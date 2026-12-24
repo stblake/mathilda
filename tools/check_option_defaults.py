@@ -264,6 +264,8 @@ SAMPLES = {
 SKIP = {
     "Plot": "graphics: renders",
     "Plot3D": "graphics: renders",
+    "DiscretePlot": "graphics: renders",
+    "RegionPlot": "graphics: renders",
     "ListPlot": "graphics: renders",
     "ParametricPlot": "graphics: renders",
     "ParametricPlot3D": "graphics: renders",

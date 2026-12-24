@@ -1244,6 +1244,21 @@ void options_register_defaults(void) {
     ob_init(&b);
     ob_add(&b, r_int("AspectRatio", 1));
     ob_add(&b, r_sym("Axes", "False"));
+    ob_add(&b, r_sym("BoundaryStyle", "Automatic"));
+    ob_add(&b, r_sym("Frame", "True"));
+    ob_add(&b, r_int("MaxRecursion", 4));
+    ob_add(&b, r_sym("Mesh", "None"));
+    ob_add(&b, r_sym("MeshStyle", "Automatic"));
+    ob_add(&b, r_sym("PlotLegends", "None"));
+    ob_add(&b, r_int("PlotPoints", 75));
+    ob_add(&b, r_sym("PlotRange", "Automatic"));
+    ob_add(&b, r_sym("PlotStyle", "Automatic"));
+    ob_add(&b, r_sym("ScalingFunctions", "None"));
+    ob_commit(&b, "RegionPlot");
+
+    ob_init(&b);
+    ob_add(&b, r_int("AspectRatio", 1));
+    ob_add(&b, r_sym("Axes", "False"));
     ob_add(&b, r_sym("ColorFunction", "Automatic"));
     ob_add(&b, r_sym("ColorFunctionScaling", "True"));
     ob_add(&b, r_sym("Frame", "True"));
@@ -1254,24 +1269,26 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("ScalingFunctions", "None"));
     ob_commit(&b, "DensityPlot");
 
-    ob_init(&b);
-    ob_add(&b, r_sym("Joined", "False"));
-    ob_add(&b, r_sym("DataRange", "Automatic"));
-    ob_add(&b, r_sym("Filling", "None"));
-    ob_add(&b, r_sym("FillingStyle", "Automatic"));
-    ob_add(&b, r_sym("PlotMarkers", "None"));
-    ob_add(&b, r_sym("PlotStyle", "Automatic"));
-    ob_add(&b, r_sym("PlotLegends", "None"));
-    ob_add(&b, r_sym("Axes", "True"));
-    /* AspectRatio -> 1/GoldenRatio (its Wolfram surface default). */
-    {
-        Expr* gr[2] = { expr_new_symbol(SYM_GoldenRatio), expr_new_integer(-1) };
-        Expr* inv = expr_new_function(expr_new_symbol(SYM_Power), gr, 2);
-        ob_add(&b, rule2(expr_new_symbol(SYM_AspectRatio), inv));
+    for (int discrete = 0; discrete <= 1; discrete++) {
+        ob_init(&b);
+        ob_add(&b, r_sym("Joined", discrete ? "Automatic" : "False"));
+        if (!discrete) ob_add(&b, r_sym("DataRange", "Automatic"));
+        ob_add(&b, r_sym("Filling", discrete ? "Automatic" : "None"));
+        ob_add(&b, r_sym("FillingStyle", "Automatic"));
+        ob_add(&b, r_sym("PlotMarkers", "None"));
+        ob_add(&b, r_sym("PlotStyle", "Automatic"));
+        ob_add(&b, r_sym("PlotLegends", "None"));
+        ob_add(&b, r_sym("Axes", "True"));
+        /* AspectRatio -> 1/GoldenRatio (its Wolfram surface default). */
+        {
+            Expr* gr[2] = { expr_new_symbol(SYM_GoldenRatio), expr_new_integer(-1) };
+            Expr* inv = expr_new_function(expr_new_symbol(SYM_Power), gr, 2);
+            ob_add(&b, rule2(expr_new_symbol(SYM_AspectRatio), inv));
+        }
+        ob_add(&b, r_sym("Frame", "False"));
+        ob_add(&b, r_sym("PlotRange", "Automatic"));
+        ob_commit(&b, discrete ? "DiscretePlot" : "ListPlot");
     }
-    ob_add(&b, r_sym("Frame", "False"));
-    ob_add(&b, r_sym("PlotRange", "Automatic"));
-    ob_commit(&b, "ListPlot");
 
     /* Graphics[] honours these via render.c's gfx_options_parse(); the set
      * mirrors that parser exactly. Alphabetical, in their Wolfram surface

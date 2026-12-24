@@ -47,9 +47,11 @@ nonzero sample is still excluded.
 | Function | Purpose | Key options |
 |----------|---------|-------------|
 | [`Plot`](#plot) | Adaptive function curve(s) of one variable | `PlotPoints`, `MaxRecursion`, `Filling`, `ColorFunction`, `RegionFunction`, `Exclusions`, `ScalingFunctions` |
+| [`DiscretePlot`](#discreteplot) | Sample a function on an iterator | `Joined`, `Filling`, `FillingStyle`, `PlotStyle`, `PlotLegends` |
 | [`ListPlot`](#listplot) | Scatter / line plot of discrete data | `Joined`, `Filling`, `DataRange`, `PlotStyle`, `ScalingFunctions` |
 | [`ParametricPlot`](#parametricplot) | Parametric curves `{fx(t), fy(t)}` (1-iter) or surfaces `{fx(t,u), fy(t,u)}` (2-iter) | `ColorFunction`, `RegionFunction`, `Mesh` |
 | [`PolarPlot`](#polarplot) | Polar curve `r(θ)` | `ColorFunction`, `PlotStyle`, `RegionFunction` |
+| [`RegionPlot`](#regionplot) | Fill the part of a rectangle satisfying a predicate | `PlotPoints`, `PlotStyle`, `BoundaryStyle`, `MaxRecursion`, `Mesh` |
 | [`ContourPlot`](#contourplot) | Iso-contour lines / filled contours of `f(x,y)` | `Contours`, `ContourStyle`, `ContourShading`, `ColorFunction`, `ContourLabels`, `ScalingFunctions` |
 | [`DensityPlot`](#densityplot) | Heatmap of `f(x,y)` | `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `ScalingFunctions` |
 | [`ArrayPlot`](#arrayplot) | Grid heatmap of a literal 2D array (no interpolation) — also a raw pixel-grid renderer for a matrix of colours | `ColorFunction`, `ColorFunctionScaling`, `Mesh`, `PlotLegends` |
@@ -1477,6 +1479,25 @@ In[5]:= ListPlot[{1, 4, 9, 16}, Filling -> Axis]
 Out[5]= -Graphics-
 ```
 
+## DiscretePlot
+
+`DiscretePlot[f, {n, nmin, nmax, dn}]` evaluates a function at the values of
+a `Table` iterator and returns one `Graphics`. The default step is 1.
+`{n, nmax}` starts at 1. Use `{n, {x1, x2, ...}}` for explicit positions.
+The samples appear in order of increasing abscissa. The iterator is local.
+
+A list of functions gives several series. Nested lists are flattened. The point, line, fill, style and
+legend code is shared with [ListPlot](#listplot). The default filling
+draws stems to the axis. `Joined -> True` connects adjacent samples and
+fills to the axis. `Filling -> None` removes the fill. A missing ordinate
+breaks a joined line. The iterator supplies the horizontal coordinates.
+
+```wolfram
+DiscretePlot[n^2, {n, 5}]
+DiscretePlot[Sin[t], {t, 0, 6, 1/2}, Filling -> None, Joined -> True]
+DiscretePlot[{x, x^2}, {x, {0, 1, 3}}, PlotStyle -> {Red, Blue}]
+```
+
 ## StreamPlot
 
 Traces **evenly-spaced** streamlines of a 2-D vector field `{vx, vy}`
@@ -1556,6 +1577,34 @@ Out[9]= -Graphics-
 (* --- Animated flow particles --- *)
 In[10]:= StreamPlot[{-y, x}, {x, -2, 2}, {y, -2, 2}, StreamAnimate -> True]
 Out[10]= -Graphics-   (* dots visibly orbit along each circular streamline *)
+```
+
+## RegionPlot
+
+`RegionPlot[pred, {x, xmin, xmax}, {y, ymin, ymax}]` fills the part of the
+rectangle where `pred` evaluates to `True`. Nested lists are flattened. A list of predicates overlays
+several regions in one `Graphics`. The full rectangle is the default plot
+range. The frame is on, the axes are off and the aspect ratio is 1.
+
+The initial sampling grid is shared with [ContourPlot](#contourplot).
+`PlotPoints` sets the number of cells along each axis (default 75) and
+accepts a pair. On edges where the predicate changes, `MaxRecursion`
+bounds the number of bisections (default 4). A component that does not
+reach any grid node can be missed. Increase `PlotPoints` for small features.
+
+`PlotStyle` and `BoundaryStyle` set the fill and outline independently.
+By default each region uses its palette colour at opacity 0.3 with a
+matching opaque outline two points wide. A fill colour supplied through
+`PlotStyle` is opaque unless an opacity is given. The automatic boundary
+keeps the palette colour. Use `None` to suppress either the fill or the
+outline. The default mesh is off. `Mesh`,
+`MeshStyle`, `ScalingFunctions` and `PlotLegends` use the shared plotting
+options.
+
+```wolfram
+RegionPlot[x^2 + y^2 < 1, {x, -2, 2}, {y, -2, 2}]
+RegionPlot[x < y && x + y < 1, {x, 0, 1}, {y, 0, 1}, BoundaryStyle -> None]
+RegionPlot[{x < 0, y > 0}, {x, -1, 1}, {y, -1, 1}, PlotStyle -> {Red, Blue}]
 ```
 
 ## ContourPlot

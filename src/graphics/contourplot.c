@@ -16,6 +16,9 @@
  *   6. Wrap everything in Graphics[...] with Plot's default options. */
 
 #include "contourplot.h"
+#include "graphics_options.h"
+#include "sym_intern.h"
+#include "internal.h"
 #include "fem.h"                   /* ContourPlot over a region */
 #include "plot_common.h"
 #include "graphics_options.h"
@@ -96,7 +99,23 @@ typedef struct {
     ScaleFnType sf_x, sf_y;
 } ContourOpts;
 
-static bool split_contour_options(Expr* res, ContourOpts* co,
+/* RegionPlot uses ContourPlot's scaled grid and level-set topology.
+ * Only the conversion from occupied cells to filled faces is new. */
+typedef struct {
+    Expr* style;
+    Expr* boundary;
+    Expr* legends;
+    Expr* mesh_style;
+    GfxMesh mesh;
+    int recursion;
+    Expr** bodies;  /* borrowed, for automatic legend labels */
+} RegionOpts;
+
+static bool region_sym(const Expr* e, const char* name) {
+    return e && e->type == EXPR_SYMBOL && e->data.symbol.name == name;
+}
+
+static bool split_contour_options(Expr* res, bool region, ContourOpts* co,
                                   Expr*** passthrough_out, size_t* pt_count_out) {
     /* 75, not the old 25: contours are plain marching-squares polylines (no
      * adaptive refinement), so the grid pitch is the facet size. At 25 a
@@ -130,7 +149,7 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
 
     bool have_axes = false, have_aspect = false, have_frame = false;
 
-#define CP_FAIL() do { free(passthrough); free(co->levels); co->levels = NULL; return false; } while(0)
+#define CP_FAIL() do { for (size_t k = 0; k < n; k++) expr_free(passthrough[k]); free(passthrough); free(co->levels); co->levels = NULL; return false; } while(0)
 
     for (size_t i = 3; i < argc; i++) {
         Expr* arg = res->data.function.args[i];
@@ -142,7 +161,7 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
         if (name == SYM_PlotPoints) {
             /* n, {nx, ny} (audit ContourPlot#1), {n} or Automatic */
             long vx = co->plot_points, vy = co->plot_points_y;
-            if (!parse_plot_points_pair("ContourPlot", rhs, &vx, &vy)) CP_FAIL();
+            if (!parse_plot_points_pair(res->data.function.head->data.symbol.name, rhs, &vx, &vy)) CP_FAIL();
             co->plot_points = (int)vx; co->plot_points_y = (int)vy;
         } else if (name == SYM_Contours) {
             co->contours_set = true;
@@ -228,7 +247,7 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
             if (name == SYM_Axes)        have_axes   = true;
             else if (name == SYM_AspectRatio) have_aspect = true;
             else if (name == SYM_Frame) {
-                if (!(rhs->type == EXPR_SYMBOL
+                if (region || !(rhs->type == EXPR_SYMBOL
                       && (rhs->data.symbol.name == SYM_False || rhs->data.symbol.name == SYM_None)))
                     have_frame = true;
             }
@@ -377,9 +396,10 @@ static void push_segment(Expr** prims, size_t* n, Pt2 a, Pt2 b) {
 
 /* Run marching squares for one cell and emit the resulting segment(s) to
  * prims[].  Returns the count of segments appended (0, 1, or 2). */
-static int cell_march(Expr** prims, size_t* n,
+static int march_edges(Expr** prims, size_t* n,
                       double xi, double yj, double dx, double dy,
-                      double v00, double v10, double v11, double v01, double level) {
+                      double v00, double v10, double v11, double v01, double level,
+                      const Pt2* cuts) {
     /* Skip any cell with a NaN corner. */
     if (!isfinite(v00) || !isfinite(v10) || !isfinite(v11) || !isfinite(v01)) return 0;
 
@@ -392,7 +412,7 @@ static int cell_march(Expr** prims, size_t* n,
     /* Bilinear centre for saddle disambiguation (states 5 and 10). */
     double ctr = (v00 + v10 + v11 + v01) * 0.25;
 
-#define EP(e) edge_pt((e), xi, yj, dx, dy, v00, v10, v11, v01, level)
+#define EP(e) (cuts ? cuts[e] : edge_pt((e), xi, yj, dx, dy, v00, v10, v11, v01, level))
 
     switch (s) {
         case 0: case 15: return 0;
@@ -433,6 +453,163 @@ static int cell_march(Expr** prims, size_t* n,
     return 0;
 }
 
+static int cell_march(Expr** prims, size_t* n,
+                      double xi, double yj, double dx, double dy,
+                      double v00, double v10, double v11, double v01, double level) {
+    return march_edges(prims, n, xi, yj, dx, dy, v00, v10, v11, v01, level, NULL);
+}
+
+static Expr* region_polygon(const Pt2* points, size_t count) {
+    Expr* pts[8];
+    for (size_t i = 0; i < count; i++) {
+        Expr* p[2] = { expr_new_real(points[i].x), expr_new_real(points[i].y) };
+        pts[i] = expr_new_function(expr_new_symbol(SYM_List), p, 2);
+    }
+    Expr* vertices = expr_new_function(expr_new_symbol(SYM_List), pts, count);
+    return expr_new_function(expr_new_symbol(SYM_Polygon), &vertices, 1);
+}
+
+/* Bisect only the edges on which the predicate changes. Adjacent cells
+ * use the same cut for their fill and for the marching-squares boundary. */
+static Pt2 region_cut(const GridCtx* ctx, const ContourOpts* co, int depth,
+                      Pt2 a, Pt2 b, bool inside_a) {
+    for (int k = 0; k < depth; k++) {
+        Pt2 mid = { a.x + 0.5 * (b.x - a.x), a.y + 0.5 * (b.y - a.y) };
+        bool yes = eval_at(ctx, scale_invert(co->sf_x, mid.x),
+                           scale_invert(co->sf_y, mid.y)) >= 0.5;
+        if (yes == inside_a) a = mid;
+        else b = mid;
+    }
+    return (Pt2){ a.x + 0.5 * (b.x - a.x), a.y + 0.5 * (b.y - a.y) };
+}
+
+/* March a binary field at 1/2. A diagonal pair of occupied corners
+ * yields two triangles, matching cell_march at a tied centre. */
+static void region_cell(const GridCtx* ctx, const ContourOpts* co, int depth,
+                        const Pt2 p[4], const bool in[4], const bool rim[4],
+                        Expr** fill, size_t* nf, Expr** line, size_t* nl) {
+    Pt2 cut[4] = {{0}}, poly[8];
+    size_t n = 0;
+    for (int i = 0; i < 4; i++) {
+        int j = (i + 1) % 4;
+        if (in[i]) poly[n++] = p[i];
+        if (in[i] != in[j]) {
+            cut[i] = region_cut(ctx, co, depth, p[i], p[j], in[i]);
+            poly[n++] = cut[i];
+        }
+        /* Include the boundary along the edge of the plot domain. */
+        if (line && rim[i] && (in[i] || in[j]))
+            push_segment(line, nl, in[i] ? p[i] : cut[i], in[j] ? p[j] : cut[i]);
+    }
+    if (fill && n) {
+        if (in[0] == in[2] && in[1] == in[3] && in[0] != in[1]) {
+            for (int i = in[0] ? 0 : 1; i < 4; i += 2) {
+                Pt2 tri[3] = { p[i], cut[i], cut[(i + 3) % 4] };
+                fill[(*nf)++] = region_polygon(tri, 3);
+            }
+        } else fill[(*nf)++] = region_polygon(poly, n);
+    }
+    if (line)
+        march_edges(line, nl, p[0].x, p[0].y, p[1].x - p[0].x, p[3].y - p[0].y,
+                    in[0], in[1], in[2], in[3], 0.5, cut);
+}
+
+/* A fill and its outline have independent styles. An explicit fill colour
+ * replaces the translucent default. Never carry its opacity to the pen. */
+static Expr* region_style(const Expr* option, size_t index, bool fill) {
+    Expr* base = palette_color(index);
+    bool scoped = false;
+    Expr* style = plot_curve_style(option, index, base, &scoped);
+    expr_free(base);
+
+    bool automatic = !option || region_sym(option, SYM_Automatic);
+    bool group = style->type == EXPR_FUNCTION && region_sym(style->data.function.head, SYM_Directive);
+    size_t n = group ? style->data.function.arg_count : 1;
+    Expr** parts = group ? style->data.function.args : &style;
+    Expr** args = malloc((n + 2) * sizeof(*args));
+    bool width = false, alpha = false;
+    for (size_t i = 0; i < n; i++) {
+        args[i] = expr_copy(parts[i]);
+        if (parts[i]->type != EXPR_FUNCTION) continue;
+        const Expr* h = parts[i]->data.function.head;
+        if (region_sym(h, SYM_AbsoluteThickness) || region_sym(h, SYM_Thickness)) width = true;
+        if (region_sym(h, SYM_Opacity)) alpha = true;
+    }
+    if (!width)
+        args[n++] = expr_new_function(expr_new_symbol(SYM_AbsoluteThickness),
+                                      (Expr*[]){ expr_new_real(2.0) }, 1);
+    if (fill && !alpha)
+        args[n++] = expr_new_function(expr_new_symbol(SYM_Opacity),
+                                      (Expr*[]){ automatic ? expr_new_real(0.3) : expr_new_integer(1) }, 1);
+    Expr* result = expr_new_function(expr_new_symbol(SYM_Directive), args, n);
+    free(args);
+    expr_free(style);
+    return result;
+}
+
+static Expr* region_primitives(const GridCtx* ctx, const ContourOpts* co,
+                               const RegionOpts* ro, size_t index, const double* grid,
+                               double x0, double x1, double y0, double y1) {
+    int nx = co->plot_points, ny = co->plot_points_y;
+    double dx = (x1 - x0) / nx, dy = (y1 - y0) / ny;
+    size_t cells = (size_t)nx * ny;
+    size_t nf = 0, nl = 0;
+    Expr** fill = region_sym(ro->style, SYM_None) ? NULL : malloc(2 * cells * sizeof(*fill));
+    Expr** line = region_sym(ro->boundary, SYM_None) ? NULL
+        : malloc((2 * cells + 2 * (size_t)nx + 2 * (size_t)ny) * sizeof(*line));
+    for (int j = 0; j < ny; j++) {
+        double y = y0 + j * dy;
+        for (int i = 0; i < nx; i++) {
+            size_t k = (size_t)j * (nx + 1) + i;
+            bool in[4] = { grid[k] >= 0.5, grid[k + 1] >= 0.5,
+                           grid[k + nx + 2] >= 0.5, grid[k + nx + 1] >= 0.5 };
+            if (!in[0] && !in[1] && !in[2] && !in[3]) continue;
+            int end = i + 1;
+            /* Merge full cells into horizontal strips. No interior edges
+             * or seams, and a full rectangle costs only ny faces. */
+            if (in[0] && in[1] && in[2] && in[3]) {
+                while (end < nx && grid[k + 2] >= 0.5 && grid[k + nx + 3] >= 0.5) {
+                    end++;
+                    k++;
+                }
+            }
+            double x = x0 + i * dx, right = x0 + end * dx;
+            /* The next row computes this exact coordinate for its lower edge. */
+            double top = y0 + (j + 1) * dy;
+            Pt2 p[4] = { {x,y}, {right,y}, {right,top}, {x,top} };
+            bool rim[4] = { j == 0, end == nx, j + 1 == ny, i == 0 };
+            region_cell(ctx, co, ro->recursion, p, in, rim, fill, &nf, line, &nl);
+            i = end - 1;
+        }
+    }
+
+    size_t n = 0, cap = 2;
+    Expr** out = malloc(cap * sizeof(*out));
+    if (nf) {
+        Expr* style = region_style(ro->style, index, true);
+        out[n++] = gfx_style_scope(style, expr_new_function(expr_new_symbol(SYM_List), fill, nf));
+    }
+    if (nl) {
+        Expr* style = region_style(ro->boundary, index, false);
+        out[n++] = gfx_style_scope(style, expr_new_function(expr_new_symbol(SYM_List), line, nl));
+    }
+    free(fill);
+    free(line);
+    if (gfx_mesh_any(&ro->mesh)) {
+        GfxGridPt* mesh = malloc((size_t)(nx + 1) * (ny + 1) * sizeof(*mesh));
+        for (int i = 0; i <= nx; i++)
+            for (int j = 0; j <= ny; j++)
+                mesh[(size_t)i * (ny + 1) + j] = (GfxGridPt){
+                    x0 + i * dx, y0 + j * dy, 0.0, grid[(size_t)j * (nx + 1) + i] >= 0.5 };
+        gfx_mesh_grid_lines(&ro->mesh, mesh, nx + 1, ny + 1, x0, x1, y0, y1,
+                            nx + 1, ny + 1, 2, expr_copy(ro->mesh_style), &out, &n, &cap);
+        free(mesh);
+    }
+    Expr* result = expr_new_function(expr_new_symbol(SYM_List), out, n);
+    free(out);
+    return result;
+}
+
 /* ------------------------------------------------------------------ */
 /* Contour-level label: Text[level, midpoint_of_first_segment]         */
 /* ------------------------------------------------------------------ */
@@ -455,11 +632,80 @@ static Expr* make_contour_label(double level, Pt2 a, Pt2 b) {
 /* Main builtin                                                         */
 /* ------------------------------------------------------------------ */
 
+static Expr* contour_grid(Expr* res, const RegionOpts* region);
+
+Expr* builtin_regionplot(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    Expr** a = res->data.function.args;
+    if (argc < 3) return NULL;
+    Expr* flat = plot_splice_option_lists(res, 3);
+    if (flat) return flat;
+    bool list = a[0]->type == EXPR_FUNCTION && region_sym(a[0]->data.function.head, SYM_List);
+    if (!list) {
+        Expr* rd = plot_redispatch_list_body(res, 2);
+        if (rd) return rd;
+    }
+
+    Expr* predicates = list ? internal_flatten((Expr*[]){ expr_copy(a[0]) }, 1) : NULL;
+    RegionOpts ro = { .recursion = 4, .bodies = list ? predicates->data.function.args : a };
+    Expr* result = NULL;
+    Expr** args = malloc(argc * sizeof(*args));
+    size_t n = 3;
+    const char* boundary = intern_symbol("BoundaryStyle");
+    for (size_t i = 3; i < argc; i++) {
+        if (!is_rule_arg(a[i])) goto done;
+        Expr* lhs = a[i]->data.function.args[0];
+        Expr* rhs = a[i]->data.function.args[1];
+        Expr** slot = NULL;
+        if (region_sym(lhs, SYM_PlotStyle)) slot = &ro.style;
+        else if (region_sym(lhs, boundary)) slot = &ro.boundary;
+        else if (region_sym(lhs, SYM_PlotLegends)) slot = &ro.legends;
+        else if (region_sym(lhs, SYM_MeshStyle)) slot = &ro.mesh_style;
+        else if (region_sym(lhs, SYM_Mesh)) gfx_mesh_option(rhs, 2, &ro.mesh);
+        else if (region_sym(lhs, SYM_MaxRecursion)) {
+            if (!gfx_max_recursion(rhs, 4, &ro.recursion)) goto done;
+        } else args[n++] = expr_copy(a[i]);
+        if (slot && !*slot) *slot = evaluate(rhs);
+    }
+
+    /* If preserves Boolean semantics in both the numeric compiler and
+     * the interpreter. A non-Boolean value does not count as true. */
+    size_t count = list ? predicates->data.function.arg_count : 1;
+    Expr** fields = malloc(count * sizeof(*fields));
+    for (size_t i = 0; i < count; i++) {
+        Expr* branch[3] = { expr_copy(ro.bodies[i]), expr_new_real(1.0), expr_new_real(0.0) };
+        fields[i] = expr_new_function(expr_new_symbol(SYM_If), branch, 3);
+    }
+    args[0] = expr_new_function(expr_new_symbol(SYM_List), fields, count);
+    free(fields);
+    args[1] = expr_copy(a[1]);
+    args[2] = expr_copy(a[2]);
+    Expr* call = expr_new_function(expr_copy(res->data.function.head), args, n);
+    n = 3;   /* call owns all entries */
+    result = contour_grid(call, &ro);
+    expr_free(call);
+
+done:
+    for (size_t i = 3; i < n; i++) expr_free(args[i]);
+    free(args);
+    expr_free(predicates);
+    expr_free(ro.style);
+    expr_free(ro.boundary);
+    expr_free(ro.legends);
+    expr_free(ro.mesh_style);
+    gfx_mesh_free(&ro.mesh);
+    return result;
+}
+
 Expr* builtin_contourplot(Expr* res) {
+    return contour_grid(res, NULL);
+}
+
+static Expr* contour_grid(Expr* res, const RegionOpts* region) {
     size_t argc = res->data.function.arg_count;
     /* ContourPlot[f, {x, y} \[Element] reg, opts]: contours on a mesh of the
      * region (numerical_calculus/fem.c) */
-    if (argc >= 2 && fem_is_region_spec(res->data.function.args[1])) return fem_contourplot(res);
+    if (!region && argc >= 2 && fem_is_region_spec(res->data.function.args[1])) return fem_contourplot(res);
     if (argc < 3) return NULL;
 
     Expr* body = res->data.function.args[0]; /* f(x,y) — held */
@@ -514,7 +760,7 @@ Expr* builtin_contourplot(Expr* res) {
     ContourOpts co;
     Expr** passthrough = NULL;
     size_t pt_count = 0;
-    if (!split_contour_options(res, &co, &passthrough, &pt_count)) {
+    if (!split_contour_options(res, region != NULL, &co, &passthrough, &pt_count)) {
         iter_spec_free(&xspec); iter_spec_free(&yspec);
         if (effective_body) expr_free(effective_body);
         return NULL; }
@@ -569,7 +815,8 @@ Expr* builtin_contourplot(Expr* res) {
             {0.923, 0.694, 0.122},  /* yellow */
         };
 
-        size_t lprim_cap = (neq > 0 ? neq : 1) * (size_t)NX * (size_t)NY * 3 + 16;
+        size_t lprim_cap = region ? neq + 1
+            : (neq > 0 ? neq : 1) * (size_t)NX * (size_t)NY * 3 + 16;
         Expr** lprims = malloc(sizeof(Expr*) * lprim_cap);
         size_t lnprim = 0;
 
@@ -613,10 +860,16 @@ Expr* builtin_contourplot(Expr* res) {
                     grid[iy * (NX + 1) + ix] = eval_at(&lctx, xi, yj);
                 }
             }
+            if (region) {
+                LENSURE(1);
+                lprims[lnprim++] = region_primitives(&lctx, &co, region, eq_i, grid,
+                                                     u_xmin, u_xmax, u_ymin, u_ymax);
+            }
             autocompiled_free(lctx.ac);
             iter_spec_restore(xspec.var, lox);
             iter_spec_restore(yspec.var, loy);
             expr_free(sub_body);
+            if (region) continue;
 
             /* Emit colour directive for this equation. */
             const double* clr = CLR[eq_i % 5];
@@ -682,7 +935,14 @@ Expr* builtin_contourplot(Expr* res) {
         emit_scaling_meta(co.sf_x, co.sf_y, &passthrough, &pt_count);
 
         /* PlotLegends -> Automatic: one swatch per equation. */
-        if (co.show_legend && neq > 0) {
+        if (region && neq > 0) {
+            Expr* legend = build_legend_meta_styled(region->legends, region->bodies,
+                                                     neq, NULL, region->style);
+            if (legend) {
+                passthrough = realloc(passthrough, sizeof(Expr*) * (pt_count + 1));
+                passthrough[pt_count++] = legend;
+            }
+        } else if (co.show_legend && neq > 0) {
             Expr** entries = malloc(sizeof(Expr*) * neq);
             for (size_t eq_i = 0; eq_i < neq; eq_i++) {
                 const double* clr = CLR[eq_i % 5];

@@ -16,6 +16,10 @@
  * helpers numericize_bound/palette_color are shared from plot.c (see plot.h). */
 
 #include "listplot.h"
+#include "checked_alloc.h"
+#include "compile/autocompile.h"
+#include "iter.h"
+#include "internal.h"
 #include "plot.h"
 #include "plot_common.h"
 #include "graphics_options.h"
@@ -216,7 +220,7 @@ static bool listplot_option_known(const Expr* key) {
     return false;
 }
 
-static bool split_options(Expr* res, ListPlotOpts* o,
+static bool split_options(Expr* res, size_t from, ListPlotOpts* o,
                           Expr*** passthrough_out, size_t* passthrough_count_out,
                           Expr** single_color_out, Expr** legends_out) {
     o->joined = false;
@@ -247,7 +251,7 @@ static bool split_options(Expr* res, ListPlotOpts* o,
         return false; \
     } while (0)
 
-    for (size_t i = 1; i < argc; i++) {
+    for (size_t i = from; i < argc; i++) {
         Expr* arg = res->data.function.args[i];
         if (!is_rule_arg(arg)) FAIL_CLEANUP();
         Expr* lhs = arg->data.function.args[0];
@@ -310,7 +314,7 @@ static bool split_options(Expr* res, ListPlotOpts* o,
                  * smuggled into the Graphics[...] result. */
                 char* ks = expr_to_string(lhs);
                 char* cs = expr_to_string(res);
-                mth_message("ListPlot", "optx", "Unknown option %s in %s.",
+                mth_message(res->data.function.head->data.symbol.name, "optx", "Unknown option %s in %s.",
                             lhs->type == EXPR_STRING ? lhs->data.string : (ks ? ks : "?"),
                             cs ? cs : "?");
                 free(ks); free(cs);
@@ -487,34 +491,91 @@ static Expr* build_listplot_legend_meta(Expr* legends, size_t nsets, Expr* singl
     return result;
 }
 
-Expr* builtin_listplot(Expr* res) {
-    size_t argc = res->data.function.arg_count;
-    if (argc < 1) return NULL;
-    Expr* data = res->data.function.args[0];
-    if (!is_list(data)) return NULL;
+/* DiscretePlot samples an iterator, then uses ListPlot's PointSets. Table
+ * supplies the lattice (including exact steps, descending and explicit
+ * lists). Keep each original abscissa for interpreted predicates such as
+ * IntegerQ, even though the numeric compiler and graphics use doubles. */
+static Expr* discrete_values(Expr* spec) {
+    Expr* args[2] = { expr_copy(spec->data.function.args[0]), expr_copy(spec) };
+    /* The internal Table wrapper materialises a packed result for its
+     * C caller, including when all abscissas are machine numbers. */
+    Expr* xs = internal_table(args, 2);
+    eval_park_unwind(xs);
+    return xs;
+}
 
+typedef struct {
+    Expr* value;  /* borrowed exact argument */
+    double x;
+} DiscreteX;
+
+static int discrete_compare(const void* a, const void* b) {
+    const DiscreteX* x = a;
+    const DiscreteX* y = b;
+    return (x->x > y->x) - (x->x < y->x);
+}
+
+static PointSet discrete_series(Expr* f, Expr* var, const DiscreteX* xs, size_t n) {
+    PointSet ps = { malloc(n * sizeof(double)), malloc(n * sizeof(double)),
+                    calloc(n, sizeof(bool)), 0 };
+    IterShadow save = iter_spec_shadow(var);
+    const Expr* vars[1] = { var };
+    AutoCompiled* ac = autocompile_new(f, vars, 1);
+    bool gap = false;
+    for (size_t i = 0; i < n && !eval_unwind_pending(); i++) {
+        double x = xs[i].x, y;
+        if (!ac || !autocompiled_eval_real(ac, &x, &y) || !isfinite(y)) {
+            iter_bind(var, xs[i].value);
+            Expr* result = eval_callback(f);
+            bool ok = to_double(result, &y) && isfinite(y);
+            expr_free(result);
+            if (!ok) { gap = true; continue; }
+        }
+        ps.brk[ps.n] = gap && ps.n > 0;
+        ps.xs[ps.n] = x;
+        ps.ys[ps.n++] = y;
+        gap = false;
+    }
+    autocompiled_free(ac);
+    iter_spec_restore(var, save);
+    return ps;
+}
+
+static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
+    Expr* data = res->data.function.args[0];
     ListPlotOpts o;
     Expr** passthrough = NULL;
     size_t passthrough_count = 0;
     Expr* single_color = NULL;
     Expr* legends = NULL;
-    if (!split_options(res, &o, &passthrough, &passthrough_count, &single_color, &legends))
+    if (!split_options(res, xs ? 2 : 1, &o, &passthrough, &passthrough_count, &single_color, &legends))
         return NULL;
 
-    size_t nsets = 0;
-    Expr** sets = classify(data, &o.dr, &nsets);
-    if (!sets) goto fail_opts;
-
-    PointSet* psets = malloc(sizeof(PointSet) * nsets);
     size_t live = 0;
-    for (size_t i = 0; i < nsets; i++) {
-        PointSet p = extract_dataset(sets[i], &o.dr);
-        if (p.n == 0) { pointset_free(&p); continue; }
-        psets[live++] = p;
+    PointSet* psets;
+    if (xs) {
+        Expr* var = res->data.function.args[1]->data.function.args[0];
+        size_t count = is_list(data) ? data->data.function.arg_count : 1;
+        psets = malloc(sizeof(PointSet) * count);
+        for (size_t i = 0; i < count && !eval_unwind_pending(); i++) {
+            Expr* body = is_list(data) ? data->data.function.args[i] : data;
+            PointSet p = discrete_series(body, var, xs, nx);
+            if (p.n == 0) { pointset_free(&p); continue; }
+            psets[live++] = p;
+        }
+    } else {
+        size_t nsets = 0;
+        Expr** sets = classify(data, &o.dr, &nsets);
+        if (!sets) goto fail_opts;
+        psets = malloc(sizeof(PointSet) * nsets);
+        for (size_t i = 0; i < nsets; i++) {
+            PointSet p = extract_dataset(sets[i], &o.dr);
+            if (p.n == 0) { pointset_free(&p); continue; }
+            psets[live++] = p;
+        }
+        free(sets);
+        if (live == 0) { free(psets); goto fail_opts; }
     }
-    free(sets);
-
-    if (live == 0) { free(psets); goto fail_opts; }
 
     /* Apply ScalingFunctions: transform coords to world space in-place. */
     if (o.sf_x != SF_NONE || o.sf_y != SF_NONE) {
@@ -605,4 +666,95 @@ fail_opts:
     expr_free(single_color);
     expr_free(legends);
     return NULL;
+}
+
+Expr* builtin_listplot(Expr* res) {
+    if (res->data.function.arg_count < 1 || !is_list(res->data.function.args[0]))
+        return NULL;
+    return plot_datasets(res, NULL, 0);
+}
+
+Expr* builtin_discreteplot(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    Expr** a = res->data.function.args;
+    if (argc < 2 || !is_list(a[1]) || a[1]->data.function.arg_count < 2
+        || a[1]->data.function.arg_count > 4
+        || a[1]->data.function.args[0]->type != EXPR_SYMBOL) return NULL;
+    Expr* flat = plot_splice_option_lists(res, 2);
+    if (flat) return flat;
+    for (size_t i = 2; i < argc; i++) if (!is_rule_arg(a[i])) return NULL;
+    if (!is_list(a[0])) {
+        Expr* rd = plot_redispatch_list_body(res, 1);
+        if (rd) return rd;
+    }
+    Expr* xs = discrete_values(a[1]);
+    if (!is_list(xs) || !xs->data.function.arg_count) {
+        if (!eval_unwind_pending()) {
+            char* spec = expr_to_string(a[1]);
+            if (is_list(xs))
+                mth_message("DiscretePlot", "eitr",
+                            "The iterator %s should correspond to a nonempty set of numbers.", spec);
+            else
+                mth_message("DiscretePlot", "iterb",
+                            "Iterator %s does not have appropriate bounds.", spec);
+            free(spec);
+        }
+        expr_free(xs);
+        return NULL;
+    }
+    /* Flatten only list structure, before evaluating any held body. */
+    Expr* data = is_list(a[0]) ? internal_flatten((Expr*[]){ expr_copy(a[0]) }, 1) : expr_copy(a[0]);
+    size_t count = is_list(data) ? data->data.function.arg_count : 1;
+    size_t nx = xs->data.function.arg_count;
+    if (!mth_alloc_ok(nx, sizeof(DiscreteX), NULL)
+        || !mth_alloc2_ok(count, nx, 3 * sizeof(Expr*))) {
+        expr_free(data);
+        expr_free(xs);
+        return mth_nomem_abort();
+    }
+
+    DiscreteX* points = malloc(nx * sizeof(*points));
+    for (size_t i = 0; i < nx; i++) {
+        points[i].value = xs->data.function.args[i];
+        if (!to_double(points[i].value, &points[i].x) || !isfinite(points[i].x)) {
+            free(points);
+            expr_free(data);
+            expr_free(xs);
+            return NULL;
+        }
+    }
+    qsort(points, nx, sizeof(*points), discrete_compare);
+
+    /* The iterator and body are held. Evaluate options just as ListPlot
+     * receives them, before placing any binding on the iterator. */
+    Expr** args = malloc(sizeof(*args) * (argc + 1));
+    args[0] = data;
+    args[1] = expr_copy(a[1]);
+    size_t n = 2;
+    bool have_fill = false;
+    for (size_t i = 2; i < argc; i++) {
+        Expr* opt = eval_callback(a[i]);
+        args[n++] = opt;
+        if (!is_rule_arg(opt)) continue;
+        Expr* key = opt->data.function.args[0];
+        if (key->type != EXPR_SYMBOL || key->data.symbol.name != SYM_Filling) continue;
+        have_fill = true;
+        Expr* val = opt->data.function.args[1];
+        if (val->type == EXPR_SYMBOL && val->data.symbol.name == SYM_Automatic) {
+            expr_free(opt);
+            n--;
+            have_fill = false;
+        }
+    }
+    if (!have_fill) {
+        Expr* kv[2] = { expr_new_symbol(SYM_Filling), expr_new_symbol(SYM_Axis) };
+        args[n++] = expr_new_function(expr_new_symbol(SYM_Rule), kv, 2);
+    }
+    Expr* call = expr_new_function(expr_copy(res->data.function.head), args, n);
+    free(args);
+    Expr* result = plot_datasets(call, points, nx);
+    free(points);
+    expr_free(call);
+    expr_free(xs);
+    return result;
 }

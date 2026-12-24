@@ -577,6 +577,14 @@ void graphics_init(void) {
         "(default None). Currently accepted but rendered with the default "
         "marker.");
 
+    symtab_add_builtin("DiscretePlot", builtin_discreteplot);
+    symtab_get_def("DiscretePlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("DiscretePlot",
+        "DiscretePlot[f, {n, nmin, nmax, dn}, opts...]\n\tPlots f at discrete values of n. "
+        "The step and lower bound default to 1. An explicit list {n, {x1, x2, ...}} "
+        "gives the sample positions. A list of functions gives several series. "
+        "Filling -> None removes the stems and Joined -> True connects adjacent samples.");
+
     symtab_add_builtin("ListPlot", builtin_listplot);
     symtab_get_def("ListPlot")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("ListPlot",
@@ -693,6 +701,17 @@ void graphics_init(void) {
         "(flat) shading with a fixed directional light; ambient 0.3, diffuse 0.7. "
         "Lighting -> None (or False): disables shading and draws surfaces in their "
         "raw PlotStyle/ColorFunction color.");
+
+    symtab_add_builtin("RegionPlot", builtin_regionplot);
+    symtab_get_def("RegionPlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    register_inert("BoundaryStyle",
+        "BoundaryStyle\n\tStyle of the boundary of a plotted region. None suppresses it.");
+    symtab_set_docstring("RegionPlot",
+        "RegionPlot[pred, {x, xmin, xmax}, {y, ymin, ymax}, opts...]\n\t"
+        "Draws the part of a rectangle where pred is True. A list of predicates "
+        "overlays multiple regions in one Graphics. PlotStyle sets the fill, "
+        "BoundaryStyle the outline. PlotPoints sets the sampling grid and "
+        "MaxRecursion limits refinement of crossings.");
 
     symtab_add_builtin("ContourPlot", builtin_contourplot);
     symtab_get_def("ContourPlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
