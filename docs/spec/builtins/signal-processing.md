@@ -128,3 +128,63 @@ MATLAB's `filtfilt`; the name is new, because WL has no such function.
   pole at z = 1, so it has no steady state); `::gust` and `::gustls`.
 - Attributes `Protected`. All surfaces; compiles as `ZeroPhaseFilter[{a, b}, x]`
   with up to three option rules.
+
+## Downsample, Upsample
+
+These are the WL heads. They are structural: they move elements and do no
+arithmetic, so any element type works, and exact or symbolic data stays exact.
+
+- `Downsample[array, n]` keeps every `n`-th element, starting with the first;
+  `Downsample[array, n, k]` starts with the `k`-th.
+- `Upsample[array, n]` inserts `n - 1` zeros after each element;
+  `Upsample[array, n, k]` places each element at position `k` of its block.
+  The zero is `0.` when every element is an approximate number, and `0`
+  otherwise.
+- `n` and `k` may be lists, one per level. A single value applies to every
+  level of a rectangular array, so `Downsample[{{1,2,3},{4,5,6},{7,8,9}}, 2]`
+  is `{{1, 3}, {7, 9}}`.
+- An offset outside `1 .. n` is an error (`::offset`).
+- A packed or NDArray buffer of any dtype is copied without unpacking, and an
+  int64 buffer stays exact (both heads are `INT64_OK`). Both compile as
+  `H[v, n]`, `H[v, n, k]`, or with literal per-level lists.
+
+## PolyphaseFilter
+
+`PolyphaseFilter[h, x, {p, q}]` upsamples `x` by `p`, filters it with the FIR
+kernel `h` and downsamples by `q`, all in one polyphase pass. Each output
+costs about `Length[h]/p` multiply-adds. This is `scipy.signal.upfirdn(h, x,
+p, q)` and MATLAB's `upfirdn`.
+
+- The result has `Floor[((Length[x] - 1) p + Length[h] - 1)/q] + 1` samples.
+- A matrix `x` is time x channels.
+- Complex `h` or `x` gives a complex result.
+
+## RationalResample
+
+`RationalResample[x, {p, q}]` resamples `x` by the factor `p/q` and returns
+`Ceiling[Length[x] p/q]` samples. This is `scipy.signal.resample_poly(x, p, q)`
+with its defaults:
+
+- the factor is reduced by its gcd;
+- the anti-aliasing filter is a Kaiser-windowed (β = 5) low-pass FIR of
+  `20 Max[p, q] + 1` taps at cutoff `1/Max[p, q]`, scaled by `p`;
+- the edges are zero-padded;
+- the work is done by `PolyphaseFilter` with the output centred.
+
+MATLAB's `resample` designs a different filter (`firls` with a Kaiser window),
+so its values differ slightly.
+
+## FourierResample
+
+`FourierResample[x, n]` resamples `x` to `n` samples by zero-padding or
+truncating its discrete Fourier transform. The signal is treated as periodic.
+This is `scipy.signal.resample(x, n)` and MATLAB's `interpft`.
+
+- When the shorter length is even, its Nyquist bin is split (upsampling) or
+  folded (downsampling) as scipy does.
+- A real `x` uses real-to-complex transforms.
+- A matrix `x` is time x channels.
+
+This head is new. It replaces the plan's `ArrayResample[..., Resampling ->
+"Fourier"]`, because WL's `ArrayResample` has no `"Fourier"` method and
+rejects it.

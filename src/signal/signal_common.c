@@ -24,6 +24,28 @@ void sig_register(const char* name, Expr* (*fn)(Expr*), uint32_t attrs,
     }
 }
 
+bool sig_is_concrete(const Expr* e) {
+    if (!e) return true;
+    switch (e->type) {
+        case EXPR_SYMBOL: {
+            const char* n = e->data.symbol.name;
+            return n == SYM_True || n == SYM_False || n == SYM_None || n == SYM_Automatic
+                || n == SYM_All || n == SYM_I || n == SYM_Pi || n == SYM_E || n == SYM_Infinity;
+        }
+        case EXPR_FUNCTION:
+            if (!sig_is_concrete(e->data.function.head)) {
+                /* a head is fine when it is a builtin symbol (List, Rule, Complex, ...) */
+                const Expr* h = e->data.function.head;
+                if (h->type != EXPR_SYMBOL) return false;
+            }
+            for (size_t i = 0; i < e->data.function.arg_count; i++)
+                if (!sig_is_concrete(e->data.function.args[i])) return false;
+            return true;
+        default:
+            return true;
+    }
+}
+
 char* sig_str(const Expr* e) {
     return expr_to_string((Expr*)e);
 }

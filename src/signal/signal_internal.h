@@ -16,6 +16,12 @@
 void sig_register(const char* name, Expr* (*fn)(Expr*), uint32_t attrs,
                   const char* doc, const char* opts);
 
+/* True when `e` holds no symbol (other than True/False/None/Automatic/I and
+ * the numeric constants): a CONCRETE argument. A head messages an invalid
+ * argument only when it is concrete; a symbolic one leaves the call
+ * unevaluated silently, as an unknown value might yet be valid. */
+bool sig_is_concrete(const Expr* e);
+
 /* An expression as a freshly malloc'd InputForm string, for messages. */
 char* sig_str(const Expr* e);
 
@@ -59,5 +65,10 @@ int sig_parse_filter(const char* head, const Expr* C, SigLFilter* f);
 
 Expr* builtin_recurrence_filter(Expr* res);
 Expr* builtin_zero_phase_filter(Expr* res);
+Expr* builtin_downsample(Expr* res);
+Expr* builtin_upsample(Expr* res);
+Expr* builtin_polyphase_filter(Expr* res);
+Expr* builtin_rational_resample(Expr* res);
+Expr* builtin_fourier_resample(Expr* res);
 
 #endif /* MATHILDA_SIGNAL_INTERNAL_H */

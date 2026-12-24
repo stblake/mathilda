@@ -22,4 +22,17 @@
     { "ZeroPhaseFilter", "Pvk",   builtin_zero_phase_filter, 'W', 0, 1, 0 },
     { "ZeroPhaseFilter", "Pvkk",  builtin_zero_phase_filter, 'W', 0, 1, 0 },
     { "ZeroPhaseFilter", "Pvkkk", builtin_zero_phase_filter, 'W', 0, 1, 0 },
+    /* Rate changes. Downsample / Upsample keep the element type (an int64
+     * array stays exact); the numeric resamplers widen to Real. */
+    { "Downsample",       "vi",   builtin_downsample,         'S', 0, 0, 0 },
+    { "Downsample",       "vii",  builtin_downsample,         'S', 0, 0, 0 },
+    { "Downsample",       "vk",   builtin_downsample,         'S', 0, 0, 0 },
+    { "Downsample",       "vkk",  builtin_downsample,         'S', 0, 0, 0 },
+    { "Upsample",         "vi",   builtin_upsample,           'S', 0, 0, 0 },
+    { "Upsample",         "vii",  builtin_upsample,           'S', 0, 0, 0 },
+    { "Upsample",         "vk",   builtin_upsample,           'S', 0, 0, 0 },
+    { "Upsample",         "vkk",  builtin_upsample,           'S', 0, 0, 0 },
+    { "PolyphaseFilter",  "avk",  builtin_polyphase_filter,   'W', 0, 1, 0 },
+    { "RationalResample", "vk",   builtin_rational_resample,  'W', 0, 0, 0 },
+    { "FourierResample",  "vi",   builtin_fourier_resample,   'W', 0, 0, 0 },
 #endif

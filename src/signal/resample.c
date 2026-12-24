@@ -1,0 +1,499 @@
+/* resample.c — rate changes.
+ *
+ *   Downsample[x, n(, k)]        every n-th element from the k-th (default 1)
+ *   Upsample[x, n(, k)]          n - 1 zeros after each element; the element
+ *                                sits at position k (default 1) of its block
+ *       (both WL; n and k may be lists, one per level; a scalar applies to
+ *        every level of a rectangular array; any element type, exact data
+ *        stays exact -- these are structural, not numeric)
+ *   PolyphaseFilter[h, x, {p, q}]    upsample by p, FIR filter with h, downsample
+ *                                    by q, in one polyphase pass
+ *                                    (scipy.signal.upfirdn, MATLAB upfirdn)
+ *   RationalResample[x, {p, q}]  resample by p/q with a Kaiser-windowed
+ *                                anti-aliasing FIR (scipy.signal.resample_poly)
+ *   FourierResample[x, n]        resample to n samples by zero-padding or
+ *                                truncating the spectrum
+ *                                (scipy.signal.resample, MATLAB interpft)
+ *
+ * The numeric heads treat a matrix as time x channels.
+ */
+#include "signal_internal.h"
+#include "sig_buf.h"
+#include "sig_design.h"
+#include "sig_fft.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "arithmetic.h"
+#include "message.h"
+#include "ndarray.h"
+#include "options.h"
+#include "pack.h"
+#include "sym_names.h"
+
+static bool is_list(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION
+        && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_List;
+}
+
+/* ------------------------------------------------------------------------ *
+ *  Downsample / Upsample
+ * ------------------------------------------------------------------------ */
+
+#define RS_MAX_RANK 16
+
+/* Depth of a rectangular List (as ArrayDepth), and its dims. */
+static int list_depth(const Expr* e, int64_t* dims) {
+    int r = 0;
+    const Expr* p = e;
+    while (is_list(p) && r < RS_MAX_RANK) {
+        dims[r++] = (int64_t)p->data.function.arg_count;
+        if (p->data.function.arg_count == 0) break;
+        p = p->data.function.args[0];
+    }
+    /* verify rectangularity level by level (cheap: compare child counts) */
+    return r;
+}
+
+static bool rect_check(const Expr* e, int lvl, int rank, const int64_t* dims) {
+    if (lvl == rank) return true;
+    if (!is_list(e) || (int64_t)e->data.function.arg_count != dims[lvl]) return false;
+    for (int64_t i = 0; i < dims[lvl]; i++)
+        if (!rect_check(e->data.function.args[i], lvl + 1, rank, dims)) return false;
+    return true;
+}
+
+/* Parse n (and offset) per level: a positive integer, or a list of them of
+ * length <= rank (the rest default to 1). */
+static bool parse_steps(const Expr* e, int rank, int64_t* out, bool offsets) {
+    for (int i = 0; i < rank; i++) out[i] = 1;
+    if (e->type == EXPR_INTEGER) {
+        if (e->data.integer < 1) return false;
+        for (int i = 0; i < rank; i++) out[i] = e->data.integer;
+        return true;
+    }
+    if (!is_list(e) || (int)e->data.function.arg_count > rank) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        const Expr* v = e->data.function.args[i];
+        if (v->type != EXPR_INTEGER || v->data.integer < 1) return false;
+        out[i] = v->data.integer;
+    }
+    (void)offsets;
+    return true;
+}
+
+static Expr* down_rec(const Expr* e, int lvl, int rank, const int64_t* n, const int64_t* k) {
+    if (lvl == rank) return expr_copy((Expr*)e);
+    int64_t d = (int64_t)e->data.function.arg_count;
+    int64_t cnt = (d >= k[lvl]) ? (d - k[lvl]) / n[lvl] + 1 : 0;
+    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)cnt);
+    for (int64_t j = 0; j < cnt; j++)
+        L->data.function.args[j] = down_rec(e->data.function.args[k[lvl] - 1 + j * n[lvl]],
+                                            lvl + 1, rank, n, k);
+    return L;
+}
+
+/* A zero block of the given (upsampled) dims below level lvl. */
+static Expr* zero_rec(int lvl, int rank, const int64_t* odims, bool inexact) {
+    if (lvl == rank) return inexact ? expr_new_real(0.0) : expr_new_integer(0);
+    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)odims[lvl]);
+    for (int64_t j = 0; j < odims[lvl]; j++)
+        L->data.function.args[j] = zero_rec(lvl + 1, rank, odims, inexact);
+    return L;
+}
+
+static Expr* up_rec(const Expr* e, int lvl, int rank, const int64_t* n, const int64_t* k,
+                    const int64_t* odims, bool inexact) {
+    if (lvl == rank) return expr_copy((Expr*)e);
+    int64_t d = (int64_t)e->data.function.arg_count;
+    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)(d * n[lvl]));
+    for (int64_t i = 0; i < d; i++)
+        for (int64_t j = 0; j < n[lvl]; j++)
+            L->data.function.args[i * n[lvl] + j] = (j == k[lvl] - 1)
+                ? up_rec(e->data.function.args[i], lvl + 1, rank, n, k, odims, inexact)
+                : zero_rec(lvl + 1, rank, odims, inexact);
+    return L;
+}
+
+/* Every leaf an approximate number: then Upsample's zero is 0., as WL's. */
+static bool all_inexact(const Expr* e, int lvl, int rank) {
+    if (lvl == rank) {
+        if (e->type == EXPR_REAL || e->type == EXPR_MPFR) return true;
+        Expr *re, *im;
+        return is_complex((Expr*)e, &re, &im) && (re->type == EXPR_REAL || im->type == EXPR_REAL);
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!all_inexact(e->data.function.args[i], lvl + 1, rank)) return false;
+    return true;
+}
+
+/* The buffer version of both: an NDArray (or packed List) of any dtype. */
+static Expr* nd_updown(const Expr* a, bool up, const int64_t* n, const int64_t* k) {
+    int rank = a->data.ndarray.rank;
+    const int64_t* dims = a->data.ndarray.dims;
+    NDType dt = a->data.ndarray.dtype;
+    size_t es = ndt_elem_size(dt);
+    int64_t odims[RS_MAX_RANK];
+    size_t tot = 1;
+    for (int i = 0; i < rank; i++) {
+        odims[i] = up ? dims[i] * n[i] : ((dims[i] >= k[i]) ? (dims[i] - k[i]) / n[i] + 1 : 0);
+        tot *= (size_t)odims[i];
+    }
+    unsigned char* out = up ? calloc(tot ? tot : 1, es) : malloc((tot ? tot : 1) * es);
+    if (!out) return NULL;
+    const unsigned char* src = (const unsigned char*)a->data.ndarray.data;
+    /* walk the output (down) or the input (up) with a multi-index */
+    int64_t idx[RS_MAX_RANK] = { 0 };
+    int64_t istr[RS_MAX_RANK], ostr[RS_MAX_RANK];
+    istr[rank-1] = 1; ostr[rank-1] = 1;
+    for (int i = rank - 2; i >= 0; i--) { istr[i] = istr[i+1] * dims[i+1]; ostr[i] = ostr[i+1] * odims[i+1]; }
+    size_t count = up ? ndarray_size(a) : tot;
+    for (size_t c = 0; c < count; c++) {
+        int64_t io = 0, oo = 0;
+        for (int i = 0; i < rank; i++) {
+            if (up) { io += idx[i] * istr[i]; oo += (idx[i] * n[i] + k[i] - 1) * ostr[i]; }
+            else    { oo += idx[i] * ostr[i]; io += (k[i] - 1 + idx[i] * n[i]) * istr[i]; }
+        }
+        memcpy(out + (size_t)oo * es, src + (size_t)io * es, es);
+        for (int i = rank - 1; i >= 0; i--) {
+            int64_t lim = up ? dims[i] : odims[i];
+            if (++idx[i] < lim) break;
+            idx[i] = 0;
+        }
+    }
+    return expr_new_ndarray_like(a, rank, odims, out, dt);
+}
+
+static Expr* updown(Expr* res, bool up) {
+    const char* head = up ? "Upsample" : "Downsample";
+    size_t argc = res->data.function.arg_count;
+    if (argc < 2 || argc > 3) return NULL;
+    Expr* const* A = res->data.function.args;
+    const Expr* x = A[0];
+    int rank;
+    int64_t dims[RS_MAX_RANK];
+    bool nd = x->type == EXPR_NDARRAY;
+    if (nd) {
+        rank = x->data.ndarray.rank;
+        if (rank > RS_MAX_RANK) return NULL;
+        for (int i = 0; i < rank; i++) dims[i] = x->data.ndarray.dims[i];
+    } else {
+        if (!is_list(x)) return NULL;
+        rank = list_depth(x, dims);
+        if (rank == 0) return NULL;
+        /* the deepest rectangular depth */
+        while (rank > 1 && !rect_check(x, 0, rank, dims)) rank--;
+        if (!rect_check(x, 0, rank, dims)) return NULL;
+    }
+    int64_t n[RS_MAX_RANK], k[RS_MAX_RANK];
+    if (!parse_steps(A[1], rank, n, false)) {
+        if (!sig_is_concrete(A[1])) return NULL;
+        char* s = sig_str(A[1]);
+        mth_message(head, "step", "%s is not a positive integer or a list of positive integers.", s);
+        free(s);
+        return NULL;
+    }
+    if (argc == 3) {
+        if (!parse_steps(A[2], rank, k, true)) {
+            if (!sig_is_concrete(A[2])) return NULL;
+            char* s = sig_str(A[2]);
+            mth_message(head, "offset", "%s is not a positive integer or a list of positive integers.", s);
+            free(s);
+            return NULL;
+        }
+        for (int i = 0; i < rank; i++) {
+            /* a scalar offset with a list of steps applies per level */
+            if (k[i] > n[i]) {
+                mth_message(head, "offset", "The offset %lld must be between 1 and the step %lld.",
+                            (long long)k[i], (long long)n[i]);
+                return NULL;
+            }
+        }
+    } else {
+        for (int i = 0; i < rank; i++) k[i] = 1;
+    }
+    if (nd) {
+        Expr* r = nd_updown(x, up, n, k);
+        return r ? r : ndarray_delist_and_reeval(res);
+    }
+    if (!up) return down_rec(x, 0, rank, n, k);
+    int64_t odims[RS_MAX_RANK];
+    for (int i = 0; i < rank; i++) odims[i] = dims[i] * n[i];
+    return up_rec(x, 0, rank, n, k, odims, all_inexact(x, 0, rank));
+}
+
+Expr* builtin_downsample(Expr* res) { return updown(res, false); }
+Expr* builtin_upsample(Expr* res)   { return updown(res, true); }
+
+/* ------------------------------------------------------------------------ *
+ *  PolyphaseFilter (upfirdn)
+ * ------------------------------------------------------------------------ */
+
+/* y[j] = sum_k h[k] u[j q - k], u the p-fold upsampled x: only the taps of
+ * one polyphase branch touch nonzero samples, so each output costs nh / p
+ * multiply-adds. Real h; x real (stride sx doubles). */
+static void upfirdn_real(const double* h, int64_t nh, const double* x, int64_t nx, ptrdiff_t sx,
+                         int64_t p, int64_t q, double* y, int64_t ny, ptrdiff_t sy) {
+    for (int64_t j = 0; j < ny; j++) {
+        int64_t n0 = j * q;
+        int64_t k0 = n0 % p;
+        int64_t i = (n0 - k0) / p;           /* x index for tap k0 */
+        double acc = 0.0;
+        for (int64_t k = k0; k < nh; k += p, i--) {
+            if (i < 0) break;
+            if (i < nx) acc += h[k] * x[i * sx];
+        }
+        y[j * sy] = acc;
+    }
+}
+
+static void upfirdn_cplx(const double* h, int64_t nh, const double* x, int64_t nx,
+                         int64_t p, int64_t q, double* y, int64_t ny) {
+    for (int64_t j = 0; j < ny; j++) {
+        int64_t n0 = j * q, k0 = n0 % p, i = (n0 - k0) / p;
+        double ar = 0.0, ai = 0.0;
+        for (int64_t k = k0; k < nh; k += p, i--) {
+            if (i < 0) break;
+            if (i < nx) {
+                ar += h[2*k] * x[2*i] - h[2*k+1] * x[2*i+1];
+                ai += h[2*k] * x[2*i+1] + h[2*k+1] * x[2*i];
+            }
+        }
+        y[2*j] = ar; y[2*j+1] = ai;
+    }
+}
+
+static int64_t upfirdn_len(int64_t nh, int64_t nx, int64_t p, int64_t q) {
+    return ((nx - 1) * p + nh - 1) / q + 1;
+}
+
+/* Run upfirdn over every channel of xb (time x channels); h real or complex
+ * (interleaved, hc). Returns the emitted result, or NULL. */
+static Expr* upfirdn_run(const double* h, int64_t nh, bool hc, const SigBuf* xb,
+                         int64_t p, int64_t q, int64_t keep_from, int64_t keep_n) {
+    int64_t nx = xb->n, nch = xb->nch;
+    int64_t ny = upfirdn_len(nh, nx, p, q);
+    if (keep_n < 0) { keep_from = 0; keep_n = ny; }
+    bool cp = hc || xb->cplx;
+    size_t w = cp ? 2 : 1;
+    double* out = malloc((size_t)((keep_n * nch) != 0 ? keep_n * nch : 1) * w * sizeof(double));
+    double* line = malloc((size_t)(ny > 0 ? ny : 1) * w * sizeof(double));
+    double* xl = malloc((size_t)(nx > 0 ? nx : 1) * 2 * sizeof(double));
+    double* hh = NULL;
+    if (!out || !line || !xl) { free(out); free(line); free(xl); return NULL; }
+    if (cp && !hc) {
+        hh = malloc((size_t)nh * 2 * sizeof(double));
+        for (int64_t k = 0; k < nh; k++) { hh[2*k] = h[k]; hh[2*k+1] = 0.0; }
+    }
+    for (int64_t c = 0; c < nch; c++) {
+        if (!cp) {
+            upfirdn_real(h, nh, xb->data + c, nx, nch, p, q, line, ny, 1);
+        } else {
+            for (int64_t i = 0; i < nx; i++) {
+                size_t s = (size_t)(i * nch + c);
+                xl[2*i] = xb->cplx ? xb->data[2*s] : xb->data[s];
+                xl[2*i+1] = xb->cplx ? xb->data[2*s+1] : 0.0;
+            }
+            upfirdn_cplx(hc ? h : hh, nh, xl, nx, p, q, line, ny);
+        }
+        for (int64_t j = 0; j < keep_n; j++) {
+            int64_t src = keep_from + j;
+            size_t d = (size_t)(j * nch + c);
+            for (size_t t = 0; t < w; t++)
+                out[w*d + t] = (src >= 0 && src < ny) ? line[w*(size_t)src + t] : 0.0;
+        }
+    }
+    free(line); free(xl); free(hh);
+    int64_t dims[2] = { keep_n, nch };
+    return sig_emit(xb->like, xb->rank, dims, out, cp);
+}
+
+/* {p, q}: two positive integers. */
+static bool parse_pq(const Expr* e, int64_t* p, int64_t* q) {
+    Expr* own = NULL;
+    const Expr* v = sig_list_view(e, &own);
+    bool ok = false;
+    if (v && v->type == EXPR_NDARRAY && v->data.ndarray.rank == 1 && v->data.ndarray.dims[0] == 2
+        && v->data.ndarray.dtype == NDT_INT64) {
+        const int64_t* d = (const int64_t*)v->data.ndarray.data;
+        *p = d[0]; *q = d[1]; ok = true;
+    } else if (is_list(v) && v->data.function.arg_count == 2
+               && v->data.function.args[0]->type == EXPR_INTEGER
+               && v->data.function.args[1]->type == EXPR_INTEGER) {
+        *p = v->data.function.args[0]->data.integer;
+        *q = v->data.function.args[1]->data.integer;
+        ok = true;
+    }
+    expr_free(own);
+    return ok && *p >= 1 && *q >= 1;
+}
+
+static void msg_pq(const char* head, const Expr* e) {
+    if (!sig_is_concrete(e)) return;
+    char* s = sig_str(e);
+    mth_message(head, "rate", "%s is not a pair {p, q} of positive integers.", s);
+    free(s);
+}
+
+Expr* builtin_polyphase_filter(Expr* res) {
+    if (res->data.function.arg_count != 3) return NULL;
+    Expr* const* A = res->data.function.args;
+    int64_t p, q;
+    if (!parse_pq(A[2], &p, &q)) { msg_pq("PolyphaseFilter", A[2]); return NULL; }
+    double* h; int64_t nh; bool hc;
+    if (!sig_vector_cplx(A[0], &h, &nh, &hc)) return NULL;
+    if (nh == 0) {
+        free(h);
+        mth_message("PolyphaseFilter", "kern", "The filter kernel must be a non-empty vector.");
+        return NULL;
+    }
+    if (!hc) for (int64_t k = 0; k < nh; k++) h[k] = h[2*k];
+    SigBuf xb;
+    if (!sig_buf_ingest(A[1], SIG_RANK1 | SIG_RANK2 | SIG_COMPLEX | SIG_NONEMPTY, &xb)) {
+        free(h); return NULL;
+    }
+    Expr* r = upfirdn_run(h, nh, hc, &xb, p, q, 0, -1);
+    free(h);
+    sig_buf_free(&xb);
+    return r;
+}
+
+/* ------------------------------------------------------------------------ *
+ *  RationalResample (resample_poly)
+ * ------------------------------------------------------------------------ */
+
+static int64_t gcd64(int64_t a, int64_t b) { while (b) { int64_t t = a % b; a = b; b = t; } return a; }
+
+Expr* builtin_rational_resample(Expr* res) {
+    if (res->data.function.arg_count != 2) return NULL;
+    Expr* const* A = res->data.function.args;
+    int64_t up, down;
+    if (!parse_pq(A[1], &up, &down)) { msg_pq("RationalResample", A[1]); return NULL; }
+    SigBuf xb;
+    if (!sig_buf_ingest(A[0], SIG_RANK1 | SIG_RANK2 | SIG_COMPLEX | SIG_NONEMPTY, &xb)) return NULL;
+    int64_t g = gcd64(up, down);
+    up /= g; down /= g;
+    int64_t n_in = xb.n;
+    if (up == 1 && down == 1) {
+        size_t w = xb.cplx ? 2 : 1;
+        size_t tot = (size_t)xb.total * w;
+        double* out = malloc((tot ? tot : 1) * sizeof(double));
+        memcpy(out, xb.data, tot * sizeof(double));
+        Expr* r = sig_emit(xb.like, xb.rank, xb.dims, out, xb.cplx);
+        sig_buf_free(&xb);
+        return r;
+    }
+    /* scipy.signal.resample_poly(window=('kaiser', 5.0), padtype='constant') */
+    int64_t n_out = n_in * up;
+    n_out = n_out / down + ((n_out % down) ? 1 : 0);
+    int64_t max_rate = up > down ? up : down;
+    double f_c = 1.0 / (double)max_rate;
+    int64_t half_len = 10 * max_rate;
+    int64_t nh = 2 * half_len + 1;
+    double* win = malloc((size_t)nh * sizeof(double));
+    double* h0 = malloc((size_t)nh * sizeof(double));
+    sig_kaiser(nh, 5.0, true, win);
+    double band[2] = { 0.0, f_c };
+    sig_firwin_core(nh, band, 1, win, true, h0);
+    for (int64_t k = 0; k < nh; k++) h0[k] *= (double)up;
+    int64_t n_pre_pad = down - half_len % down;
+    int64_t n_post_pad = 0;
+    int64_t n_pre_remove = (half_len + n_pre_pad) / down;
+    while (upfirdn_len(nh + n_pre_pad + n_post_pad, n_in, up, down) < n_out + n_pre_remove)
+        n_post_pad++;
+    int64_t nH = nh + n_pre_pad + n_post_pad;
+    double* H = calloc((size_t)nH, sizeof(double));
+    memcpy(H + n_pre_pad, h0, (size_t)nh * sizeof(double));
+    Expr* r = upfirdn_run(H, nH, false, &xb, up, down, n_pre_remove, n_out);
+    free(win); free(h0); free(H);
+    sig_buf_free(&xb);
+    return r;
+}
+
+/* ------------------------------------------------------------------------ *
+ *  FourierResample (scipy.signal.resample)
+ * ------------------------------------------------------------------------ */
+
+Expr* builtin_fourier_resample(Expr* res) {
+    if (res->data.function.arg_count != 2) return NULL;
+    Expr* const* A = res->data.function.args;
+    if (A[1]->type != EXPR_INTEGER || A[1]->data.integer < 1) {
+        if (!sig_is_concrete(A[1])) return NULL;
+        char* s = sig_str(A[1]);
+        mth_message("FourierResample", "len", "%s is not a positive integer.", s);
+        free(s);
+        return NULL;
+    }
+    int64_t num = A[1]->data.integer;
+    SigBuf xb;
+    if (!sig_buf_ingest(A[0], SIG_RANK1 | SIG_RANK2 | SIG_COMPLEX | SIG_NONEMPTY, &xb)) return NULL;
+    int64_t Nx = xb.n, nch = xb.nch;
+    bool cp = xb.cplx;
+    size_t w = cp ? 2 : 1;
+    double* out = malloc((size_t)(num * nch) * w * sizeof(double));
+    int64_t N = num < Nx ? num : Nx;
+    int64_t nyq = N / 2 + 1;
+    double scale = (double)num / (double)Nx;
+    if (!cp) {
+        int64_t nbx = Nx / 2 + 1, nby = num / 2 + 1;
+        double* xl = sig_fft_alloc((size_t)Nx);
+        double* X = sig_fft_alloc((size_t)nbx * 2);
+        double* Y = sig_fft_alloc((size_t)nby * 2);
+        double* yl = sig_fft_alloc((size_t)num);
+        for (int64_t c = 0; c < nch; c++) {
+            for (int64_t i = 0; i < Nx; i++) xl[i] = xb.data[i * nch + c];
+            sig_fft_r2c(xl, X, Nx);
+            memset(Y, 0, (size_t)nby * 2 * sizeof(double));
+            for (int64_t k = 0; k < nyq && k < nby && k < nbx; k++) { Y[2*k] = X[2*k]; Y[2*k+1] = X[2*k+1]; }
+            if (N % 2 == 0) {
+                int64_t k = N / 2;
+                if (num < Nx) { Y[2*k] *= 2.0; Y[2*k+1] *= 2.0; }
+                else if (Nx < num) { Y[2*k] *= 0.5; Y[2*k+1] *= 0.5; }
+            }
+            sig_fft_c2r(Y, yl, num);
+            double s = scale / (double)num;
+            for (int64_t i = 0; i < num; i++) out[i * nch + c] = yl[i] * s;
+        }
+        sig_fft_free(xl); sig_fft_free(X); sig_fft_free(Y); sig_fft_free(yl);
+    } else {
+        double* X = sig_fft_alloc((size_t)Nx * 2);
+        double* Y = sig_fft_alloc((size_t)num * 2);
+        for (int64_t c = 0; c < nch; c++) {
+            for (int64_t i = 0; i < Nx; i++) {
+                X[2*i] = xb.data[2*(i*nch + c)]; X[2*i+1] = xb.data[2*(i*nch + c) + 1];
+            }
+            sig_fft_c2c(X, Nx, -1);
+            memset(Y, 0, (size_t)num * 2 * sizeof(double));
+            for (int64_t k = 0; k < nyq; k++) { Y[2*k] = X[2*k]; Y[2*k+1] = X[2*k+1]; }
+            if (N > 2)
+                for (int64_t k = nyq - N; k < 0; k++) {   /* negative frequencies */
+                    Y[2*(num + k)] = X[2*(Nx + k)]; Y[2*(num + k)+1] = X[2*(Nx + k)+1];
+                }
+            if (N % 2 == 0) {
+                if (num < Nx) {
+                    /* Fold X's -N/2 bin onto +N/2: with num == N the two are
+                     * the same slot of Y (scipy's slice(-N//2, -N//2 + 1)). */
+                    int64_t k = N / 2;
+                    Y[2*k] += X[2*(Nx - k)]; Y[2*k+1] += X[2*(Nx - k)+1];
+                } else if (Nx < num) {
+                    int64_t k = N / 2;
+                    Y[2*k] *= 0.5; Y[2*k+1] *= 0.5;
+                    Y[2*(num - k)] = Y[2*k]; Y[2*(num - k)+1] = Y[2*k+1];
+                }
+            }
+            sig_fft_c2c(Y, num, +1);
+            double s = scale / (double)num;
+            for (int64_t i = 0; i < num; i++) {
+                out[2*(i*nch + c)] = Y[2*i] * s; out[2*(i*nch + c) + 1] = Y[2*i+1] * s;
+            }
+        }
+        sig_fft_free(X); sig_fft_free(Y);
+    }
+    int64_t dims[2] = { num, nch };
+    Expr* r = sig_emit(xb.like, xb.rank, dims, out, cp);
+    sig_buf_free(&xb);
+    return r;
+}

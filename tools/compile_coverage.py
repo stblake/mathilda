@@ -131,6 +131,12 @@ HEAD_SHAPES = {
         ("zp_v",  "array", "{{a, _Real, 1}, {b, _Real, 1}, {v, _Real, 1}}",
          "ZeroPhaseFilter[{a, b}, v]"),
     ],
+    "PolyphaseFilter": [
+        ("pf_v",  "array", "{{h, _Real, 1}, {v, _Real, 1}}", "PolyphaseFilter[h, v, {3, 2}]"),
+    ],
+    "RationalResample": [
+        ("rr_v",  "array", "{{v, _Real, 1}}", "RationalResample[v, {3, 2}]"),
+    ],
     # PowerMod[x, e, m]: ternary, so no generic template spells it. The scalar
     # form lowers to OP_POWMOD_I, the array form delegates to ndint_powermod
     # through A_NDFN (two trailing integers).

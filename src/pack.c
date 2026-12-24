@@ -759,6 +759,7 @@ static void pack_mark_aware_heads(void) {
          * answers in the operand's presentation. None is INT64_OK: their
          * answers are machine reals, so an int64 buffer is widened on ingest. */
         "RecurrenceFilter", "ZeroPhaseFilter",
+        "Downsample", "Upsample", "PolyphaseFilter", "RationalResample", "FourierResample",
         /* Reductions and order statistics (src/ndreduce.c, src/stats.c).
          * MinMax joined on 2026-07-31 from the coverage sweep (experiment 20).
          * It delegates to Min and Max, each of which has had a buffer path all
@@ -1498,6 +1499,9 @@ static void pack_mark_aware_heads(void) {
          * evaluator (src/convolutions.c conv_exact_int), reading an int64
          * buffer directly and answering with one when every sum fits. */
         "ListConvolve", "ListCorrelate",
+        /* Structural rate changes copy elements (src/signal/resample.c):
+         * an int64 buffer stays int64, exactly. */
+        "Downsample", "Upsample",
     };
     for (size_t i = 0; i < sizeof(INT64_OK) / sizeof(INT64_OK[0]); i++)
         symtab_set_packed_int64_ok(INT64_OK[i]);

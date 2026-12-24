@@ -142,7 +142,11 @@ static inline void sig_chk_surfaces(const char* fn, const char* const* args, int
         const char* sep = i ? ", " : "";
         p += snprintf(plain + p, sizeof plain - (size_t)p, "%s%s", sep, args[i]);
         q += snprintf(packed + q, sizeof packed - (size_t)q, "%sToPackedArray[%s]", sep, args[i]);
-        r += snprintf(nd + r, sizeof nd - (size_t)r, "%sNDArray[%s]", sep, args[i]);
+        /* NDArray[] makes float64 by default; an all-integer literal keeps
+         * its int64 dtype, as its packed form does. */
+        bool ints = strpbrk(args[i], ".I") == NULL;
+        r += snprintf(nd + r, sizeof nd - (size_t)r, ints ? "%sNDArray[%s, DataType -> \"int64\"]"
+                                                          : "%sNDArray[%s]", sep, args[i]);
     }
     snprintf(plain + p, sizeof plain - (size_t)p, "]");
     snprintf(packed + q, sizeof packed - (size_t)q, "]");
