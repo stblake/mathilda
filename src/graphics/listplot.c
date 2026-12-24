@@ -453,17 +453,19 @@ static void emit_dataset(Expr** prims, size_t* pc, const PointSet* ps,
 /* Build the internal $PlotLegendData[{color,label}, ...] metadata for the
  * renderer's draw_legend(), mirroring plot.c. `legends` (the evaluated option
  * value) is an explicit {labels...} list or Automatic; Automatic labels each
- * dataset with its 1-based index. Returns NULL if legends is None/absent. */
-static Expr* build_listplot_legend_meta(Expr* legends, size_t nsets, Expr* single_color,
-                                        const Expr* style) {
+ * dataset with its 1-based index. idx[k] is the place of the k-th drawn
+ * dataset among all those given (see plot_datasets). Returns NULL if
+ * legends is None/absent. */
+static Expr* build_listplot_legend_meta(Expr* legends, const size_t* idx, size_t nsets,
+                                        bool multi, Expr* single_color, const Expr* style) {
     if (!legends) return NULL;
     if (legends->type == EXPR_SYMBOL && legends->data.symbol.name == SYM_None) return NULL;
 
     bool explicit_list = is_list(legends);
-    bool multi = (nsets > 1);
 
-    Expr** entries = malloc(sizeof(Expr*) * (nsets ? nsets : 1));
-    for (size_t i = 0; i < nsets; i++) {
+    Expr** entries = mth_xmalloc(sizeof(Expr*) * (nsets ? nsets : 1));
+    for (size_t k = 0; k < nsets; k++) {
+        size_t i = idx[k];   /* the dataset's place among all those given */
         Expr* color = multi ? palette_color(i)
                      : (single_color && !style ? expr_copy(single_color) : palette_color(0));
         if (style) {
@@ -484,7 +486,7 @@ static Expr* build_listplot_legend_meta(Expr* legends, size_t nsets, Expr* singl
             label = expr_new_string(buf);
         }
         Expr* a[2] = { color, label };
-        entries[i] = expr_new_function(expr_new_symbol(SYM_List), a, 2);
+        entries[k] = expr_new_function(expr_new_symbol(SYM_List), a, 2);
     }
     Expr* result = expr_new_function(expr_new_symbol(SYM_PlotLegendData), entries, nsets);
     free(entries);
@@ -515,16 +517,40 @@ static int discrete_compare(const void* a, const void* b) {
     return (x->x > y->x) - (x->x < y->x);
 }
 
+/* A buffer the sample count sized could not be allocated: report
+ * General::nomem (mth_malloc_n already did) and park the system exception,
+ * so the remaining samples are skipped and the builtin's frame returns it. */
+static void discrete_park_nomem(void) {
+    Expr* t = mth_nomem_exception();
+    eval_park_unwind(t);
+    expr_free(t);
+}
+
+/* Sample one body over the iterator values.  The compiled path evaluates in
+ * machine doubles, so it is used only at machine-real abscissae: at an exact
+ * one (Integer, Rational, big integer, MPFR) a compiled Mod[3^n, 10] or
+ * Mod[n!, 1000] silently loses the exact value once it passes 2^53.  There
+ * the body is evaluated exactly, as Table[body, iter] does, and its value is
+ * then taken to a double -- so every sample is N of the Table entry. */
 static PointSet discrete_series(Expr* f, Expr* var, const DiscreteX* xs, size_t n) {
-    PointSet ps = { malloc(n * sizeof(double)), malloc(n * sizeof(double)),
-                    calloc(n, sizeof(bool)), 0 };
+    PointSet ps = { mth_malloc_n((int64_t)n, sizeof(double)), mth_malloc_n((int64_t)n, sizeof(double)),
+                    mth_calloc_n((int64_t)n, sizeof(bool)), 0 };
+    if (!ps.xs || !ps.ys || !ps.brk) {
+        pointset_free(&ps);
+        discrete_park_nomem();
+        return ps;
+    }
+    bool any_machine = false;
+    for (size_t i = 0; i < n && !any_machine; i++) any_machine = xs[i].value->type == EXPR_REAL;
     IterShadow save = iter_spec_shadow(var);
     const Expr* vars[1] = { var };
-    AutoCompiled* ac = autocompile_new(f, vars, 1);
+    AutoCompiled* ac = any_machine ? autocompile_new(f, vars, 1) : NULL;
     bool gap = false;
     for (size_t i = 0; i < n && !eval_unwind_pending(); i++) {
         double x = xs[i].x, y;
-        if (!ac || !autocompiled_eval_real(ac, &x, &y) || !isfinite(y)) {
+        bool compiled = ac && xs[i].value->type == EXPR_REAL
+                        && autocompiled_eval_real(ac, &x, &y) && isfinite(y);
+        if (!compiled) {
             iter_bind(var, xs[i].value);
             Expr* result = eval_callback(f);
             bool ok = to_double(result, &y) && isfinite(y);
@@ -551,30 +577,38 @@ static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
     if (!split_options(res, xs ? 2 : 1, &o, &passthrough, &passthrough_count, &single_color, &legends))
         return NULL;
 
-    size_t live = 0;
+    /* A dataset with no numeric point draws nothing, but it keeps its
+     * place: psets[k] is dataset idx[k] of the `total` given, and that index
+     * (not k) picks its palette colour, PlotStyle entry, Filling and legend
+     * label -- {I n, n} draws n in the second colour, labelled "second". */
+    size_t live = 0, total = 0;
     PointSet* psets;
+    size_t* idx;
     if (xs) {
         Expr* var = res->data.function.args[1]->data.function.args[0];
-        size_t count = is_list(data) ? data->data.function.arg_count : 1;
-        psets = malloc(sizeof(PointSet) * count);
-        for (size_t i = 0; i < count && !eval_unwind_pending(); i++) {
+        total = is_list(data) ? data->data.function.arg_count : 1;
+        psets = mth_xmalloc(sizeof(PointSet) * (total ? total : 1));
+        idx = mth_xmalloc(sizeof(size_t) * (total ? total : 1));
+        for (size_t i = 0; i < total && !eval_unwind_pending(); i++) {
             Expr* body = is_list(data) ? data->data.function.args[i] : data;
             PointSet p = discrete_series(body, var, xs, nx);
             if (p.n == 0) { pointset_free(&p); continue; }
+            idx[live] = i;
             psets[live++] = p;
         }
     } else {
-        size_t nsets = 0;
-        Expr** sets = classify(data, &o.dr, &nsets);
+        Expr** sets = classify(data, &o.dr, &total);
         if (!sets) goto fail_opts;
-        psets = malloc(sizeof(PointSet) * nsets);
-        for (size_t i = 0; i < nsets; i++) {
+        psets = mth_xmalloc(sizeof(PointSet) * (total ? total : 1));
+        idx = mth_xmalloc(sizeof(size_t) * (total ? total : 1));
+        for (size_t i = 0; i < total; i++) {
             PointSet p = extract_dataset(sets[i], &o.dr);
             if (p.n == 0) { pointset_free(&p); continue; }
+            idx[live] = i;
             psets[live++] = p;
         }
         free(sets);
-        if (live == 0) { free(psets); goto fail_opts; }
+        if (live == 0) { free(psets); free(idx); goto fail_opts; }
     }
 
     /* Apply ScalingFunctions: transform coords to world space in-place. */
@@ -590,7 +624,7 @@ static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
     /* several datasets, or one with a List of several styles: the style is
      * baked into the primitives (the renderer applies no base style for such
      * a List, audit Directive#1) */
-    bool multi = (live > 1) || (o.plot_style && is_list(o.plot_style)
+    bool multi = (total > 1) || (o.plot_style && is_list(o.plot_style)
                                 && o.plot_style->data.function.arg_count > 1);
     /* Worst case per dataset: 1 palette colour + (filling: style + fill shapes
      * + close + restore) + 1 Point/Line. A Joined fill emits up to 2*(n-1)
@@ -609,12 +643,12 @@ static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
         Expr* owned = NULL;
         bool scoped = false;
         if (multi || o.plot_style) {
-            Expr* base = multi ? palette_color(i) : NULL;
+            Expr* base = multi ? palette_color(idx[i]) : NULL;
             if (!base) {
                 Expr* rgb_args[3] = { expr_new_real(0.2), expr_new_real(0.4), expr_new_real(0.8) };
                 base = expr_new_function(expr_new_symbol(SYM_RGBColor), rgb_args, 3);
             }
-            owned = plot_curve_style(o.plot_style, i, base, &scoped);
+            owned = plot_curve_style(o.plot_style, idx[i], base, &scoped);
             expr_free(base);
             style = owned;
         }
@@ -623,11 +657,11 @@ static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
              * List scope so they cannot restyle the next dataset. */
             Expr** sub = malloc(sizeof(Expr*) * (3 * psets[i].n + 8));
             size_t sc = 0;
-            emit_dataset(sub, &sc, &psets[i], multi, &o, style, i);
+            emit_dataset(sub, &sc, &psets[i], multi, &o, style, idx[i]);
             prims[pc++] = expr_new_function(expr_new_symbol(SYM_List), sub, sc);
             free(sub);
         } else {
-            emit_dataset(prims, &pc, &psets[i], multi, &o, style, i);
+            emit_dataset(prims, &pc, &psets[i], multi, &o, style, idx[i]);
         }
         expr_free(owned);
     }
@@ -644,7 +678,8 @@ static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
         gfx_store_plot_range("ListPlot", passthrough, &passthrough_count, prim_list, 2, 1, NULL, NULL);
     emit_scaling_meta(o.sf_x, o.sf_y, &passthrough, &passthrough_count);
 
-    Expr* legend_meta = build_listplot_legend_meta(legends, live, single_color, o.plot_style);
+    Expr* legend_meta = build_listplot_legend_meta(legends, idx, live, multi, single_color, o.plot_style);
+    free(idx);
     expr_free(legends);
     expr_free(single_color);
 
@@ -687,9 +722,12 @@ Expr* builtin_discreteplot(Expr* res) {
         Expr* rd = plot_redispatch_list_body(res, 1);
         if (rd) return rd;
     }
+    /* Table reports a malformed iterator itself (Table::iterb); one
+     * message is enough, so ours is only for an iterator it accepted. */
+    unsigned long fired = mth_msg_fired_count();
     Expr* xs = discrete_values(a[1]);
     if (!is_list(xs) || !xs->data.function.arg_count) {
-        if (!eval_unwind_pending()) {
+        if (!eval_unwind_pending() && mth_msg_fired_count() == fired) {
             char* spec = expr_to_string(a[1]);
             if (is_list(xs))
                 mth_message("DiscretePlot", "eitr",
@@ -713,7 +751,12 @@ Expr* builtin_discreteplot(Expr* res) {
         return mth_nomem_abort();
     }
 
-    DiscreteX* points = malloc(nx * sizeof(*points));
+    DiscreteX* points = mth_malloc_n((int64_t)nx, sizeof(*points));
+    if (!points) {
+        expr_free(data);
+        expr_free(xs);
+        return mth_nomem_exception();
+    }
     for (size_t i = 0; i < nx; i++) {
         points[i].value = xs->data.function.args[i];
         if (!to_double(points[i].value, &points[i].x) || !isfinite(points[i].x)) {

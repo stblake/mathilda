@@ -1253,6 +1253,7 @@ void options_register_defaults(void) {
     ob_add(&b, r_int("PlotPoints", 75));
     ob_add(&b, r_sym("PlotRange", "Automatic"));
     ob_add(&b, r_sym("PlotStyle", "Automatic"));
+    ob_add(&b, r_sym("RegionFunction", "None"));
     ob_add(&b, r_sym("ScalingFunctions", "None"));
     ob_commit(&b, "RegionPlot");
 

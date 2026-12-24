@@ -30,6 +30,7 @@
 #include "sym_names.h"
 #include "checked_alloc.h"
 #include "print.h"
+#include "message.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -332,7 +333,9 @@ static double eval_at(const GridCtx* ctx, double x, double y) {
     Expr* yv = expr_new_real(y);
     symtab_add_own_value(ctx->xvar->data.symbol.name, ctx->xvar, xv);
     symtab_add_own_value(ctx->yvar->data.symbol.name, ctx->yvar, yv);
-    Expr* result = evaluate(ctx->body);
+    /* A user callback: a Throw / Abort it raises is parked for this frame,
+     * and every later sample returns at once without running user code. */
+    Expr* result = eval_callback(ctx->body);
     double v;
     bool ok = plot_sample_real(result, &v);
     expr_free(result);
@@ -473,14 +476,25 @@ static Expr* region_polygon(const Pt2* points, size_t count) {
     return expr_new_function(expr_new_symbol(SYM_Polygon), &vertices, 1);
 }
 
+/* Whether the data-space point (x, y) is in the plotted region: the
+ * predicate holds there (its If-wrapped field is 1) and, under a
+ * RegionFunction, that function is True there as well.  The grid and the
+ * bisection of crossings both ask this, so a RegionFunction boundary is
+ * refined exactly as a predicate boundary is. */
+static bool region_inside(const ContourOpts* co,
+                          double field, double x, double y) {
+    if (!(field >= 0.5)) return false;
+    return !co->region_function || eval_region(co->region_function, x, y);
+}
+
 /* Bisect only the edges on which the predicate changes. Adjacent cells
  * use the same cut for their fill and for the marching-squares boundary. */
 static Pt2 region_cut(const GridCtx* ctx, const ContourOpts* co, int depth,
                       Pt2 a, Pt2 b, bool inside_a) {
     for (int k = 0; k < depth; k++) {
         Pt2 mid = { a.x + 0.5 * (b.x - a.x), a.y + 0.5 * (b.y - a.y) };
-        bool yes = eval_at(ctx, scale_invert(co->sf_x, mid.x),
-                           scale_invert(co->sf_y, mid.y)) >= 0.5;
+        double mx = scale_invert(co->sf_x, mid.x), my = scale_invert(co->sf_y, mid.y);
+        bool yes = region_inside(co, eval_at(ctx, mx, my), mx, my);
         if (yes == inside_a) a = mid;
         else b = mid;
     }
@@ -526,7 +540,21 @@ static Expr* region_style(const Expr* option, size_t index, bool fill) {
     Expr* style = plot_curve_style(option, index, base, &scoped);
     expr_free(base);
 
+    /* Only a style that names a colour replaces the translucent default:
+     * PlotStyle -> Dashed keeps the palette colour, so its 30% fill too. */
     bool automatic = !option || region_sym(option, SYM_Automatic);
+    if (!automatic) {
+        const Expr* chosen = option;
+        if (chosen->type == EXPR_FUNCTION && region_sym(chosen->data.function.head, SYM_List)) {
+            size_t len = chosen->data.function.arg_count;
+            chosen = len ? chosen->data.function.args[index % len] : NULL;
+        }
+        Expr* none = expr_new_symbol(SYM_None);
+        Expr* colour = chosen ? plot_style_color(chosen, none) : expr_copy(none);
+        automatic = region_sym(colour, SYM_None);
+        expr_free(colour);
+        expr_free(none);
+    }
     bool group = style->type == EXPR_FUNCTION && region_sym(style->data.function.head, SYM_Directive);
     size_t n = group ? style->data.function.arg_count : 1;
     Expr** parts = group ? style->data.function.args : &style;
@@ -558,9 +586,26 @@ static Expr* region_primitives(const GridCtx* ctx, const ContourOpts* co,
     double dx = (x1 - x0) / nx, dy = (y1 - y0) / ny;
     size_t cells = (size_t)nx * ny;
     size_t nf = 0, nl = 0;
-    Expr** fill = region_sym(ro->style, SYM_None) ? NULL : malloc(2 * cells * sizeof(*fill));
-    Expr** line = region_sym(ro->boundary, SYM_None) ? NULL
-        : malloc((2 * cells + 2 * (size_t)nx + 2 * (size_t)ny) * sizeof(*line));
+    /* Sized by PlotPoints, which the user chose: a request past memory is
+     * General::nomem (the system exception is parked for the frame and the
+     * region is left empty), never an unchecked NULL. */
+    bool want_fill = !region_sym(ro->style, SYM_None);
+    bool want_line = !region_sym(ro->boundary, SYM_None);
+    Expr** fill = want_fill ? mth_malloc_n(2 * (int64_t)cells, sizeof(*fill)) : NULL;
+    Expr** line = want_line && (!want_fill || fill)
+        ? mth_malloc_n(2 * (int64_t)cells + 2 * (int64_t)nx + 2 * (int64_t)ny, sizeof(*line)) : NULL;
+    GfxGridPt* mesh = NULL;
+    if (gfx_mesh_any(&ro->mesh) && (!want_fill || fill) && (!want_line || line))
+        mesh = mth_malloc_n((int64_t)(nx + 1) * (ny + 1), sizeof(*mesh));
+    if ((want_fill && !fill) || (want_line && !line) || (gfx_mesh_any(&ro->mesh) && !mesh)) {
+        free(fill);
+        free(line);
+        free(mesh);
+        Expr* t = mth_nomem_exception();
+        eval_park_unwind(t);
+        expr_free(t);
+        return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    }
     for (int j = 0; j < ny; j++) {
         double y = y0 + j * dy;
         for (int i = 0; i < nx; i++) {
@@ -599,8 +644,7 @@ static Expr* region_primitives(const GridCtx* ctx, const ContourOpts* co,
     }
     free(fill);
     free(line);
-    if (gfx_mesh_any(&ro->mesh)) {
-        GfxGridPt* mesh = malloc((size_t)(nx + 1) * (ny + 1) * sizeof(*mesh));
+    if (mesh) {
         for (int i = 0; i <= nx; i++)
             for (int j = 0; j <= ny; j++)
                 mesh[(size_t)i * (ny + 1) + j] = (GfxGridPt){
@@ -638,6 +682,39 @@ static Expr* make_contour_label(double level, Pt2 a, Pt2 b) {
 
 static Expr* contour_grid(Expr* res, const RegionOpts* region);
 
+/* True when `key` names a rule in Options[head]. */
+static bool region_option_listed(const char* head, const char* key) {
+    const Expr* defs = symtab_get_options(head);
+    if (!defs || defs->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < defs->data.function.arg_count; i++) {
+        const Expr* r = defs->data.function.args[i];
+        if (r->type == EXPR_FUNCTION && r->data.function.arg_count == 2
+            && region_sym(r->data.function.args[0], key)) return true;
+    }
+    return false;
+}
+
+/* An option RegionPlot honours: its own (Options[RegionPlot], which lists
+ * RegionFunction), a Graphics option it passes to the result, or a
+ * renderer-level one the other plots also pass through.  ContourPlot's own
+ * options (Contours, ContourStyle, ColorFunction, ...) are not among them:
+ * the shared grid code would read them and draw nothing differently, so
+ * they are reported rather than silently dropped.  A string key is taken as
+ * given, as in ListPlot. */
+static bool region_option_known(const Expr* key) {
+    static const char* const extra[] = {
+        "Ticks", "FrameTicksStyle", "ImagePadding", "ImageMargins", "BaseStyle",
+        "PlotTheme", "PlotRangeClipping", "Method", "PerformanceGoal",
+    };
+    if (key->type == EXPR_STRING) return true;
+    if (key->type != EXPR_SYMBOL) return false;
+    const char* k = key->data.symbol.name;
+    if (region_option_listed("RegionPlot", k) || region_option_listed("Graphics", k)) return true;
+    for (size_t i = 0; i < sizeof(extra) / sizeof(extra[0]); i++)
+        if (strcmp(k, extra[i]) == 0) return true;
+    return false;
+}
+
 Expr* builtin_regionplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** a = res->data.function.args;
@@ -668,7 +745,19 @@ Expr* builtin_regionplot(Expr* res) {
         else if (region_sym(lhs, SYM_Mesh)) gfx_mesh_option(rhs, 2, &ro.mesh);
         else if (region_sym(lhs, SYM_MaxRecursion)) {
             if (!gfx_max_recursion(rhs, 4, &ro.recursion)) goto done;
-        } else args[n++] = expr_copy(a[i]);
+        } else if (region_option_known(lhs)) args[n++] = expr_copy(a[i]);
+        else {
+            /* Reported and declined, as ListPlot does, rather than carried
+             * into the Graphics or ignored. */
+            char* ks = expr_to_string(lhs);
+            char* cs = expr_to_string(res);
+            mth_message("RegionPlot", "optx", "Unknown option %s in %s.",
+                        lhs->type == EXPR_STRING ? lhs->data.string : (ks ? ks : "?"),
+                        cs ? cs : "?");
+            free(ks);
+            free(cs);
+            goto done;
+        }
         if (slot && !*slot) *slot = evaluate(rhs);
     }
 
@@ -862,10 +951,16 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
                 double yj = scale_invert(co.sf_y, u_ymin + iy * du_y);
                 for (int ix = 0; ix <= NX; ix++) {
                     double xi = scale_invert(co.sf_x, u_xmin + ix * du_x);
-                    grid[iy * (NX + 1) + ix] = eval_at(&lctx, xi, yj);
+                    double v = eval_at(&lctx, xi, yj);
+                    /* RegionPlot: 1 where the point is in the region, which a
+                     * RegionFunction restricts further. */
+                    if (region) v = region_inside(&co, v, xi, yj) ? 1.0 : 0.0;
+                    grid[iy * (NX + 1) + ix] = v;
                 }
             }
-            if (region) {
+            /* A Throw / Abort in the predicate replaces the result: build
+             * nothing more from a grid whose samples it cut short. */
+            if (region && !eval_unwind_pending()) {
                 LENSURE(1);
                 lprims[lnprim++] = region_primitives(&lctx, &co, region, eq_i, grid,
                                                      u_xmin, u_xmax, u_ymin, u_ymax);

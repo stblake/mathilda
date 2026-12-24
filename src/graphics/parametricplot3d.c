@@ -975,6 +975,10 @@ static Expr* coordinate_surface(Expr* res, Expr* body, Expr* angle, size_t start
     Expr* call = expr_new_function(expr_copy(res->data.function.head), args, n);
     free(args);
     Expr* expanded = plot_redispatch_list_body(call, 2);
+    if (expanded && eval_unwind_pending()) {   /* the body threw: propagate it */
+        expr_free(call);
+        return expanded;
+    }
     Expr* result = parametric3d_run(expanded ? expanded : call, labels, nlabels);
     expr_free(expanded);
     expr_free(call);

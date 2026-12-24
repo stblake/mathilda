@@ -95,7 +95,9 @@ Expr* eval_color_function3(Expr* color_fn,
  * iterator variables of the specs args[1 .. nspecs], so a global value of
  * the variable is irrelevant).  When the result is a List that differs from
  * the held body, returns the call with the evaluated body in its place, for
- * the evaluator to re-dispatch; NULL otherwise (the caller proceeds). */
+ * the evaluator to re-dispatch; NULL otherwise (the caller proceeds).  A
+ * Throw / Abort raised by the body is returned as is, for the caller to
+ * return (the plot ends there, as at a sample). */
 Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs);
 
 /* As above, also unpacking rows of coordinate tuples for curves. */

@@ -188,7 +188,9 @@ Expr* palette_color(size_t i) {
 bool eval_region(Expr* region_fn, double x, double y) {
     Expr* args2[2] = { expr_new_real(x), expr_new_real(y) };
     Expr* call2 = expr_new_function(expr_copy(region_fn), args2, 2);
-    Expr* r2 = evaluate(call2);
+    /* A user callback: a Throw / Abort it raises is parked for the plot's
+     * frame (eval_callback), not dropped with the non-Boolean value. */
+    Expr* r2 = eval_callback(call2);
     expr_free(call2); /* evaluate() borrows its argument; the call node is ours to free */
     bool true2 = (r2->type == EXPR_SYMBOL && r2->data.symbol.name == SYM_True);
     bool false2 = (r2->type == EXPR_SYMBOL && r2->data.symbol.name == SYM_False);
@@ -200,7 +202,7 @@ bool eval_region(Expr* region_fn, double x, double y) {
      * e.g. Function[x, x > 0]) -- retry with just x. */
     Expr* args1[1] = { expr_new_real(x) };
     Expr* call1 = expr_new_function(expr_copy(region_fn), args1, 1);
-    Expr* r1 = evaluate(call1);
+    Expr* r1 = eval_callback(call1);
     expr_free(call1);
     bool ok = (r1->type == EXPR_SYMBOL && r1->data.symbol.name == SYM_True);
     expr_free(r1);
@@ -1160,6 +1162,12 @@ Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
     Expr* blk = expr_new_function(expr_new_symbol(SYM_Block), (Expr*[]){ vlist, quiet }, 2);
     Expr* held = evaluate(blk);
     expr_free(blk);
+    /* The body is user code the plot evaluates anyway: a Throw / Abort it
+     * raises here (Throw["t"] on its own, k++; Abort[]) ends the plot now,
+     * rather than being dropped with the probe and raised again -- after the
+     * side effects have run a second time -- by the first sample. */
+    eval_park_unwind(held);
+    if (eval_unwind_pending()) return held;
     Expr* ev = NULL;
     if (held->type == EXPR_FUNCTION && held->data.function.head->type == EXPR_SYMBOL
         && held->data.function.head->data.symbol.name == SYM_Hold && held->data.function.arg_count == 1)
