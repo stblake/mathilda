@@ -376,7 +376,6 @@ Expr* builtin_rational_resample(Expr* res) {
     if (!sig_buf_ingest(A[0], SIG_RANK1 | SIG_RANK2 | SIG_COMPLEX | SIG_NONEMPTY, &xb)) return NULL;
     int64_t g = gcd64(up, down);
     up /= g; down /= g;
-    int64_t n_in = xb.n;
     if (up == 1 && down == 1) {
         size_t w = xb.cplx ? 2 : 1;
         size_t tot = (size_t)xb.total * w;
@@ -387,8 +386,6 @@ Expr* builtin_rational_resample(Expr* res) {
         return r;
     }
     /* scipy.signal.resample_poly(window=('kaiser', 5.0), padtype='constant') */
-    int64_t n_out = n_in * up;
-    n_out = n_out / down + ((n_out % down) ? 1 : 0);
     int64_t max_rate = up > down ? up : down;
     double f_c = 1.0 / (double)max_rate;
     int64_t half_len = 10 * max_rate;
@@ -398,7 +395,20 @@ Expr* builtin_rational_resample(Expr* res) {
     sig_kaiser(nh, 5.0, true, win);
     double band[2] = { 0.0, f_c };
     sig_firwin_core(nh, band, 1, win, true, h0);
-    for (int64_t k = 0; k < nh; k++) h0[k] *= (double)up;
+    Expr* r = sig_resample_poly_h(&xb, up, down, h0, nh);
+    free(win); free(h0);
+    sig_buf_free(&xb);
+    return r;
+}
+
+/* scipy.signal.resample_poly with a designed filter h0 (nh taps, odd or
+ * even): h0 times up, zero-padded so the output is aligned with the input
+ * (half_len = (nh - 1)/2 samples of delay removed), padtype 'constant'. */
+Expr* sig_resample_poly_h(const SigBuf* xb, int64_t up, int64_t down, const double* h0, int64_t nh) {
+    int64_t n_in = xb->n;
+    int64_t n_out = n_in * up;
+    n_out = n_out / down + ((n_out % down) ? 1 : 0);
+    int64_t half_len = (nh - 1) / 2;
     int64_t n_pre_pad = down - half_len % down;
     int64_t n_post_pad = 0;
     int64_t n_pre_remove = (half_len + n_pre_pad) / down;
@@ -406,10 +416,9 @@ Expr* builtin_rational_resample(Expr* res) {
         n_post_pad++;
     int64_t nH = nh + n_pre_pad + n_post_pad;
     double* H = calloc((size_t)nH, sizeof(double));
-    memcpy(H + n_pre_pad, h0, (size_t)nh * sizeof(double));
-    Expr* r = upfirdn_run(H, nH, false, &xb, up, down, n_pre_remove, n_out);
-    free(win); free(h0); free(H);
-    sig_buf_free(&xb);
+    for (int64_t k = 0; k < nh; k++) H[n_pre_pad + k] = h0[k] * (double)up;
+    Expr* r = upfirdn_run(H, nH, false, xb, up, down, n_pre_remove, n_out);
+    free(H);
     return r;
 }
 

@@ -282,4 +282,53 @@ void signal_init(void) {
         "OutputResponse[sys, {u1, u2, ...}] gives the output sequences of a discrete-time single-input "
         "system driven by the input sequence ui from rest.", NULL);
     sig_lti_init();
+
+    /* ---- IIR design (iirdesign.c) and second-order sections (sos.c) ---- */
+#define DESIGN_DOC(fam, extra) \
+        fam "FilterModel[n] designs an analog lowpass " extra " filter of order n with a -3 dB cutoff " \
+        "of 1; " fam "FilterModel[{n, wc}] puts the cutoff at wc; {\"Lowpass\" | \"Highpass\", n, wc} and " \
+        "{\"Bandpass\" | \"Bandstop\", n, {w1, w2}} give the band types; {\"Lowpass\", {wp, ws}, {ap, as}}, " \
+        "{\"Highpass\", {ws, wp}, {as, ap}}, {\"Bandpass\", {ws1, wp1, wp2, ws2}, {as, ap}} and " \
+        "{\"Bandstop\", {wp1, ws1, ws2, wp2}, {ap, as}} choose the least order meeting the attenuations " \
+        "(dB). A second argument names the variable. The result is a TransferFunctionModel."
+    symtab_add_builtin("ButterworthFilterModel", builtin_butterworth_filter_model);
+    sig_setup("ButterworthFilterModel", 0, DESIGN_DOC("Butterworth", "Butterworth"), NULL);
+    symtab_add_builtin("Chebyshev1FilterModel", builtin_chebyshev1_filter_model);
+    sig_setup("Chebyshev1FilterModel", 0, DESIGN_DOC("Chebyshev1", "Chebyshev type I (3.0103 dB ripple)"), NULL);
+    symtab_add_builtin("Chebyshev2FilterModel", builtin_chebyshev2_filter_model);
+    sig_setup("Chebyshev2FilterModel", 0, DESIGN_DOC("Chebyshev2",
+        "Chebyshev type II (stopband gain 1 - 1/Sqrt[2])"), NULL);
+    symtab_add_builtin("EllipticFilterModel", builtin_elliptic_filter_model);
+    sig_setup("EllipticFilterModel", 0, DESIGN_DOC("Elliptic",
+        "elliptic (3.0103 dB ripple, stopband gain 1 - 1/Sqrt[2])"), NULL);
+    symtab_add_builtin("BesselFilterModel", builtin_bessel_filter_model);
+    sig_setup("BesselFilterModel", 0, DESIGN_DOC("Bessel", "Bessel (maximally flat delay)"), NULL);
+#undef DESIGN_DOC
+    symtab_add_builtin("NotchFilterModel", builtin_notch_filter_model);
+    sig_setup("NotchFilterModel", 0,
+        "NotchFilterModel[{w0, Q}] gives the second-order digital notch filter at w0 radians per sample "
+        "(0 < w0 < Pi) with quality factor Q (-3 dB bandwidth w0/Q), SamplingPeriod -> 1 (iirnotch).", NULL);
+    symtab_add_builtin("PeakFilterModel", builtin_peak_filter_model);
+    sig_setup("PeakFilterModel", 0,
+        "PeakFilterModel[{w0, Q}] gives the second-order digital peak (resonator) filter at w0 radians per "
+        "sample with quality factor Q, SamplingPeriod -> 1 (iirpeak).", NULL);
+    symtab_add_builtin("CombFilterModel", builtin_comb_filter_model);
+    sig_setup("CombFilterModel", 0,
+        "CombFilterModel[{w0, Q}] gives the digital comb filter with notches at the multiples of w0 radians "
+        "per sample (2 Pi/w0 an integer); CombFilterModel[{\"Peak\", w0, Q}] the comb of peaks (iircomb).", NULL);
+    symtab_add_builtin("SecondOrderSections", NULL);
+    sig_setup("SecondOrderSections", 0,
+        "SecondOrderSections[m, SamplingPeriod -> tau] represents the cascade of the biquads in the rows "
+        "{b0, b1, b2, a0, a1, a2} of m. RecurrenceFilter, ZeroPhaseFilter, FrequencyResponse, GroupDelay "
+        "and TransferFunctionModel accept it.", NULL);
+    symtab_add_builtin("ToSecondOrderSections", builtin_to_second_order_sections);
+    sig_setup("ToSecondOrderSections", 0,
+        "ToSecondOrderSections[sys] gives a discrete-time single-input single-output model as "
+        "SecondOrderSections, pairing poles and zeros as scipy's zpk2sos.", NULL);
+    symtab_add_builtin("Decimate", builtin_decimate);
+    sig_setup("Decimate", 0,
+        "Decimate[list, q] keeps every q-th sample after zero-phase anti-alias filtering with an order 8 "
+        "Chebyshev type I filter (0.05 dB ripple, cutoff 0.8/q of Nyquist); Decimate[list, q, n] sets the "
+        "order; Method -> \"FIR\" uses a Hamming-window FIR of order 20 q instead.",
+        "{Method -> Automatic}");
 }

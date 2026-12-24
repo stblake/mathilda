@@ -147,6 +147,7 @@ Expr* builtin_recurrence_filter(Expr* res) {
     if (!options_extract(res, "RecurrenceFilter", ents, 1, &argc)) return NULL;
     if (argc < 2 || argc > 3) return NULL;
     Expr* const* A = res->data.function.args;
+    if (sig_is_sos(A[0])) return padgiven ? NULL : sig_sos_recurrence(res, argc);
     /* The coefficient pair may arrive auto-packed as one 2 x k array. */
     Expr* C_owned = NULL;
     const Expr* C;

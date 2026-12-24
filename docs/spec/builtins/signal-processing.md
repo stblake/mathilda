@@ -698,3 +698,73 @@ SamplingPeriod -> 1]` with the two lists padded to one length `n`. The
 
 All three heads are `AWARE` and compile when the model is a literal (`'k'`). A
 symbolic model stays unevaluated.
+
+## IIR filter design
+
+`ButterworthFilterModel`, `Chebyshev1FilterModel`, `Chebyshev2FilterModel`,
+`EllipticFilterModel` and `BesselFilterModel` (WL) give analog
+`TransferFunctionModel`s. They take these specifications:
+
+| spec | design |
+|---|---|
+| `n`, `{n, wc}` | lowpass of order `n`, -3 dB at `wc` (default 1) |
+| `{"Lowpass" \| "Highpass", n, wc}` | |
+| `{"Bandpass" \| "Bandstop", n, {w1, w2}}` | prototype of order `n` transformed with centre `Sqrt[w1 w2]` and width `w2 - w1` |
+| `{"Lowpass", {wp, ws}, {ap, as}}` | least order meeting passband attenuation `ap` and stopband attenuation `as` (dB): scipy `buttord`/`cheb1ord`/`cheb2ord`/`ellipord`, passband met exactly |
+| `{"Highpass", {ws, wp}, {as, ap}}` | |
+| `{"Bandpass", {ws1, wp1, wp2, ws2}, {as, ap}}` | |
+| `{"Bandstop", {wp1, ws1, ws2, wp2}, {ap, as}}` | WL's bandstop forms centre the band on the stopband edges, which they meet exactly |
+
+WL's defaults are read off its answers:
+- In every family, `wc` is the -3 dB frequency.
+- Chebyshev I and elliptic designs have a 3.0103 dB passband ripple
+  (`epsilon = 1`).
+- Chebyshev II and elliptic designs have a stopband gain of `1 - 1/Sqrt[2]`
+  (`20 Log10[2 + Sqrt[2]]` dB).
+- Bessel designs are magnitude-normalised (scipy `norm='mag'`). A Bessel
+  lowpass keeps WL's form `c0/theta_n(w s/wc)`, expanded.
+
+Each design is a port of scipy's algorithm:
+- prototypes `buttap`, `cheb1ap`, `cheb2ap`, `ellipap` (degree equation,
+  Landen inverse) and `besselap`;
+- transforms `lp2lp_zpk` … `lp2bs_zpk`.
+
+The models are factored into real linear and quadratic factors. WL writes
+complex linear factors instead, and for the odd orders of the ripple families
+its DC gain is -1 where Mathilda's is +1.
+
+For a digital filter, discretise the design, e.g.
+`ToDiscreteTimeModel[ButterworthFilterModel[{4, wc}], 1, z, Method ->
+{"BilinearTransform", "CriticalFrequency" -> wc}]`, then take
+`ToSecondOrderSections` of the result.
+
+### Notch, peak and comb designs (new)
+
+- `NotchFilterModel[{w0, Q}]` is scipy `iirnotch`.
+- `PeakFilterModel[{w0, Q}]` is `iirpeak`.
+- `CombFilterModel[{w0, Q}]` and `CombFilterModel[{"Peak", w0, Q}]` are
+  `iircomb` with `pass_zero=False`; `2 Pi/w0` must be an integer.
+
+Each gives a digital model with `SamplingPeriod -> 1`, `w0` in radians per
+sample. scipy's `w0` normalised to Nyquist is `w0/Pi`.
+
+### SecondOrderSections, ToSecondOrderSections (new)
+
+`SecondOrderSections[m, SamplingPeriod -> tau]` holds scipy's `sos` matrix,
+with rows `{b0, b1, b2, a0, a1, a2}`.
+- `ToSecondOrderSections[sys]` converts a discrete SISO model, as scipy
+  `tf2sos`/`zpk2sos` with pairing `'nearest'`.
+- `RecurrenceFilter[sos, x]` is `sosfilt`.
+- `ZeroPhaseFilter[sos, x, Padding -> ..., PaddingSize -> ...]` is
+  `sosfiltfilt`, with default padding `3 (2 nsec + 1 - ...)`.
+- `FrequencyResponse[sos, ...]` and `GroupDelay[sos, ...]` evaluate section by
+  section, as `sosfreqz`, without expanding.
+- `TransferFunctionModel[sos]` is the cascade as one transfer function.
+
+### Decimate (new; scipy decimate, MATLAB decimate)
+
+`Decimate[x, q]` filters with an order 8 Chebyshev I filter (0.05 dB ripple,
+cutoff `0.8/q` of Nyquist) applied with `sosfiltfilt`, then keeps every q-th
+sample. `Decimate[x, q, n]` sets the order. `Method -> "FIR"` uses a
+Hamming-window FIR of order `20 q` through `resample_poly`. Rank-2 data is
+time × channels. `Decimate` is `AWARE` and compiles.

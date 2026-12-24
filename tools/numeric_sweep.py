@@ -547,6 +547,7 @@ P("detrend", "signal", "Detrend[bv]", "ssig.detrend(bv)")
 P("covariancefunction", "signal", "CovarianceFunction[bv, {50}]", None)
 P("savitzkygolayfilter", "signal", "SavitzkyGolayFilter[bv, 5, 3]",
   "ssig.savgol_filter(bv, 11, 3)")
+P("decimate", "signal", "Decimate[bv, 4]", "ssig.decimate(bv, 4)")
 P("frequencyresponse", "signal",
   "FrequencyResponse[TransferFunctionModel[(0.2 z^2 + 0.1 z)/(z^2 - 1.2 z + 0.5), z, SamplingPeriod -> 1], u]",
   "ssig.freqz([0.2, 0.1], [1.0, -1.2, 0.5], worN=u)[1]")

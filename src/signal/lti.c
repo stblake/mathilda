@@ -66,6 +66,7 @@ static bool is_model(const Expr* e) {
     return head_is(e, "TransferFunctionModel") || head_is(e, "StateSpaceModel");
 }
 
+
 /* SignalLTI`prog[args (copied)]; NULL for $Failed or a call left unevaluated. */
 static Expr* lti_call(const char* prog, Expr* const* args, size_t n) {
     if (!lti_ensure()) return NULL;
@@ -115,8 +116,10 @@ static Expr* normalise(Expr* res, const char* prog) {
 Expr* builtin_transfer_function_model(Expr* res) {
     size_t argc = res->data.function.arg_count;
     if (argc < 1 || !lti_ensure()) return NULL;
-    if (argc == 1) return head_is(res->data.function.args[0], "StateSpaceModel")
-                          ? normalise(res, "TFNormal") : NULL;
+    if (argc == 1) {
+        if (sig_is_sos(res->data.function.args[0])) return sig_sos_to_tf(res->data.function.args[0]);
+        return head_is(res->data.function.args[0], "StateSpaceModel") ? normalise(res, "TFNormal") : NULL;
+    }
     if (tf_is_normal(res)) return NULL;
     if (res->data.function.args[1]->type != EXPR_SYMBOL) return NULL;
     return normalise(res, "TFNormal");
@@ -202,10 +205,14 @@ static bool lti_coef(const Expr* sys, LtiCoef* c) {
     Expr* arg = (Expr*)sys;
     Expr* r = lti_call("Coefficients", &arg, 1);
     if (!r) return false;
-    bool ok = is_list_n(r, 2)
-        && sig_vector_real(r->data.function.args[0], &c->b, &c->nb)
-        && sig_vector_real(r->data.function.args[1], &c->a, &c->na)
+    /* two equal-length lists arrive packed as one 2 x n array */
+    Expr* owned = NULL;
+    const Expr* v = sig_list_view(r, &owned);
+    bool ok = is_list_n(v, 2)
+        && sig_vector_real(v->data.function.args[0], &c->b, &c->nb)
+        && sig_vector_real(v->data.function.args[1], &c->a, &c->na)
         && c->na > 0 && c->nb > 0 && c->a[0] != 0.0;
+    expr_free(owned);
     expr_free(r);
     if (!ok) { lti_coef_free(c); return false; }
     Expr* t = lti_call("IsDiscrete", &arg, 1);
@@ -215,6 +222,13 @@ static bool lti_coef(const Expr* sys, LtiCoef* c) {
     expr_free(t);
     if (!ok) lti_coef_free(c);
     return ok;
+}
+
+bool sig_lti_coefficients(const Expr* sys, double** b, int64_t* nb, double** a, int64_t* na, double* tau) {
+    LtiCoef c;
+    if (!lti_coef(sys, &c)) return false;
+    *b = c.b; *nb = c.nb; *a = c.a; *na = c.na; *tau = c.tau;
+    return true;
 }
 
 /* The coefficient pair {a, b} that RecurrenceFilter takes, in powers of
@@ -285,38 +299,66 @@ static void log_deriv(const double* p, int64_t n, double zr, double zi, double* 
 }
 
 static Expr* freq_head(Expr* res, bool delay) {
-    if (res->data.function.arg_count != 2 || !is_model(res->data.function.args[0])) return NULL;
+    if (res->data.function.arg_count != 2) return NULL;
+    const Expr* sys = res->data.function.args[0];
+    /* the response as a product of sections: one for a transfer function, one
+     * per biquad for SecondOrderSections (scipy sosfreqz: no expansion) */
     LtiCoef c;
-    if (!lti_coef(res->data.function.args[0], &c)) return NULL;
+    double* sos = NULL;
+    int64_t nsec = 0;
+    if (sig_is_sos(sys)) {
+        if (!sig_sos_parse(sys, &sos, &nsec, &c.tau)) return NULL;
+        if (c.tau <= 0.0) c.tau = 1.0;
+        c.b = c.a = NULL;
+    } else {
+        if (!is_model(sys) || !lti_coef(sys, &c)) return NULL;
+        nsec = 1;
+    }
     double* om = NULL;
     int64_t n = 0;
     const Expr* w = res->data.function.args[1];
-    if (!lti_freqs(w, &c, &om, &n)) { lti_coef_free(&c); return NULL; }
+    if (!lti_freqs(w, &c, &om, &n)) { lti_coef_free(&c); free(sos); return NULL; }
     double* out = malloc((size_t)(n ? n : 1) * (delay ? 1 : 2) * sizeof(double));
     for (int64_t k = 0; k < n; k++) {
         double zr, zi;
         lti_point(&c, om[k], &zr, &zi);
+        double hr = 1.0, hi = 0.0, gr = 0.0, gi = 0.0;
+        for (int64_t s = 0; s < nsec; s++) {
+            const double* b = sos ? sos + 6 * s : c.b;
+            const double* a = sos ? sos + 6 * s + 3 : c.a;
+            int64_t nb = sos ? 3 : c.nb, na = sos ? 3 : c.na;
+            if (!delay) {
+                double br, bi, ar, ai, qr, qi;
+                sig_poly_eval(b, nb - 1, zr, zi, &br, &bi);
+                sig_poly_eval(a, na - 1, zr, zi, &ar, &ai);
+                cdiv(br, bi, ar, ai, &qr, &qi);
+                double t = hr * qr - hi * qi;
+                hi = hr * qi + hi * qr;
+                hr = t;
+            } else {
+                /* d/dw log H = (B'/B - A'/A) dz/dw */
+                double lbr, lbi, lar, lai;
+                log_deriv(b, nb, zr, zi, &lbr, &lbi);
+                log_deriv(a, na, zr, zi, &lar, &lai);
+                gr += lbr - lar;
+                gi += lbi - lai;
+            }
+        }
         if (!delay) {
-            double br, bi, ar, ai;
-            sig_poly_eval(c.b, c.nb - 1, zr, zi, &br, &bi);
-            sig_poly_eval(c.a, c.na - 1, zr, zi, &ar, &ai);
-            cdiv(br, bi, ar, ai, &out[2*k], &out[2*k+1]);
+            out[2*k] = hr;
+            out[2*k+1] = hi;
         } else {
-            /* d/dw log H = (B'/B - A'/A) dz/dw, dz/dw = I (continuous) or
-             * I tau z (discrete); the group delay is -Im of it. */
-            double lbr, lbi, lar, lai;
-            log_deriv(c.b, c.nb, zr, zi, &lbr, &lbi);
-            log_deriv(c.a, c.na, zr, zi, &lar, &lai);
-            double gr = lbr - lar, gi = lbi - lai;
-            if (c.tau != 0.0) {            /* times tau z */
+            /* dz/dw = I (continuous) or I tau z (discrete); the group delay is
+             * -Im(I g dz/dw / I) = -Re(g dz/dw / I) */
+            if (c.tau != 0.0) {
                 double tr = gr * zr - gi * zi, ti = gr * zi + gi * zr;
                 gr = c.tau * tr; gi = c.tau * ti;
             }
-            /* times I, then -Im: -Im(I g) = -Re(g) */
             out[k] = -gr;
         }
     }
     free(om);
+    free(sos);
     lti_coef_free(&c);
     const Expr* like = (w->type == EXPR_INTEGER) ? NULL : w;
     return sig_emit_vec(like, n, out, !delay);

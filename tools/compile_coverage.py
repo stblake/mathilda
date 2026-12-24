@@ -162,6 +162,9 @@ HEAD_SHAPES = {
         ("or_v", "array", "{{v, _Real, 1}}",
          "OutputResponse[TransferFunctionModel[1/(z - 0.5), z, SamplingPeriod -> 1], v]"),
     ],
+    "Decimate": [
+        ("dec_v", "array", "{{v, _Real, 1}}", "Decimate[v, 2]"),
+    ],
     "WindowSequence": [
         ("ws_n",  "array", "{{n, _Integer}}", "WindowSequence[\"Hann\", n]"),
     ],

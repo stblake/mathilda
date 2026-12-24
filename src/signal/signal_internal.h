@@ -5,6 +5,7 @@
 #define MATHILDA_SIGNAL_INTERNAL_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "expr.h"
 
@@ -118,6 +119,29 @@ Expr* builtin_group_delay(Expr* res);
 Expr* builtin_output_response(Expr* res);
 Expr* sig_lti_filter_pair(const Expr* model);
 void sig_lti_init(void);
+Expr* builtin_butterworth_filter_model(Expr* res);
+Expr* builtin_chebyshev1_filter_model(Expr* res);
+Expr* builtin_chebyshev2_filter_model(Expr* res);
+Expr* builtin_elliptic_filter_model(Expr* res);
+Expr* builtin_bessel_filter_model(Expr* res);
+Expr* builtin_notch_filter_model(Expr* res);
+Expr* builtin_peak_filter_model(Expr* res);
+Expr* builtin_comb_filter_model(Expr* res);
+Expr* builtin_to_second_order_sections(Expr* res);
+Expr* builtin_decimate(Expr* res);
+/* SecondOrderSections[m, opts] handling (sos.c) */
+bool  sig_is_sos(const Expr* e);
+bool  sig_sos_parse(const Expr* e, double** sos, int64_t* nsec, double* tau);
+Expr* sig_sos_to_tf(const Expr* sos);
+Expr* sig_sos_recurrence(Expr* res, size_t argc);
+Expr* sig_sos_zero_phase(Expr* res, size_t argc, const Expr* padopt, const Expr* sizeopt);
+/* scipy sosfiltfilt of one line in place, odd padding of `edge` samples, zi the
+ * unit steady state (sig_sosfilt_zi). */
+bool  sig_sosfiltfilt_line(const double* sos, int64_t ns, const double* zi, int64_t edge,
+                           double* x, int64_t n, ptrdiff_t stride);
+/* A SISO model's machine coefficients (descending, real; lti.c) and sampling
+ * period (0: continuous). */
+bool  sig_lti_coefficients(const Expr* sys, double** b, int64_t* nb, double** a, int64_t* na, double* tau);
 bool sig_window_eval(const char* name, bool have_param, double a, double x, double* out);
 bool sig_window_known(const char* name, bool* has_param);
 

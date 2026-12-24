@@ -52,6 +52,10 @@ static void test_models(void) {
                     " === {{1., 1.5, 1.75}}");
     sig_assert_true("RecurrenceFilter[TransferFunctionModel[1/(z - 0.5), z, SamplingPeriod -> 1], {1, 0, 0, 0}]"
                     " === {0., 1., 0.5, 0.25}");
+    /* equal-length numerator and denominator: the coefficient pair packs into
+     * one 2 x n array (declined before v0.7411) */
+    sig_assert_true("FrequencyResponse[TransferFunctionModel[(z + 0.5)/(z - 0.25), z, SamplingPeriod -> 1], {0.}]"
+                    " === {2. + 0. I}");
     /* symbolic arguments stay unevaluated */
     sig_assert_true("Head[FrequencyResponse[TransferFunctionModel[1/(s + a), s], {1.}]] === FrequencyResponse");
     sig_assert_true("Head[OutputResponse[" TFC ", {1., 2.}]] === OutputResponse");

@@ -205,6 +205,14 @@ Expr* builtin_zero_phase_filter(Expr* res) {
     if (!options_extract(res, "ZeroPhaseFilter", ents, 4, &argc)) return NULL;
     if (argc != 2) return NULL;
     Expr* const* A = res->data.function.args;
+    if (sig_is_sos(A[0])) {
+        if (methopt && !(methopt->type == EXPR_SYMBOL && methopt->data.symbol.name == SYM_Automatic)
+            && !(methopt->type == EXPR_STRING && strcmp(methopt->data.string, "Padding") == 0)) {
+            mth_message("ZeroPhaseFilter", "sosm", "Second-order sections are filtered with Method -> \"Padding\" only.");
+            return NULL;
+        }
+        return sig_sos_zero_phase(res, argc, padopt, sizeopt);
+    }
 
     SigLFilter f;
     int rc = sig_parse_filter("ZeroPhaseFilter", A[0], &f);

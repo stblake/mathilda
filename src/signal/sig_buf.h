@@ -92,6 +92,10 @@ Expr* sig_emit(const Expr* like, int rank, const int64_t* dims, double* buf, boo
 /* Rank-1 convenience for sig_emit. */
 Expr* sig_emit_vec(const Expr* like, int64_t n, double* buf, bool cplx);
 
+/* scipy.signal.resample_poly of xb by up/down with the designed filter h0
+ * (nh taps; resample.c). */
+Expr* sig_resample_poly_h(const SigBuf* xb, int64_t up, int64_t down, const double* h0, int64_t nh);
+
 /* A "list of vectors" argument as an ordinary List node. A list of equal-
  * length packed vectors is itself auto-packed into ONE rank-2 array, so a
  * coefficient pair {a, b} with Length[a] == Length[b] arrives as a 2 x k
