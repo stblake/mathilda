@@ -284,4 +284,10 @@ Expr* plot_style_color(const Expr* directive, const Expr* base);
 Expr* build_legend_meta_styled(Expr* legends, Expr** bodies, size_t nfun,
                                Expr* single_color, const Expr* style);
 
+/* build_legend_meta from already-resolved per-body styles (borrowed; e.g. the
+ * plot3d_style of each 3D curve or surface): entry i's swatch is the colour
+ * styles[i] draws in (plot_style_color), so the legend matches the picture. */
+Expr* build_legend_meta_resolved(Expr* legends, Expr** bodies, size_t nfun,
+                                 Expr* const* styles);
+
 #endif /* MATHILDA_GRAPHICS_PLOT_COMMON_H */

@@ -713,7 +713,11 @@ static Expr* make_graphics3d(Expr* prim_list, Expr** pass, size_t npass,
 
 /* ---- Entry point ---- */
 
-static Expr* parametric3d_run(Expr* res);
+/* `labels` (borrowed, may be NULL): the user's own bodies, used as the
+ * "Expressions" legend labels when a wrapper (RevolutionPlot3D,
+ * SphericalPlot3D) hands in transformed Cartesian coordinates; ignored unless
+ * there is one per plotted body. */
+static Expr* parametric3d_run(Expr* res, Expr** labels, size_t nlabels);
 
 Expr* builtin_parametricplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
@@ -726,10 +730,10 @@ Expr* builtin_parametricplot3d(Expr* res) {
     Expr* rd = plot_parametric_body(res, argc >= 3 && is_iterator_3d(res->data.function.args[2]), 3);
     if (rd) return rd;
 
-    return parametric3d_run(res);
+    return parametric3d_run(res, NULL, 0);
 }
 
-static Expr* parametric3d_run(Expr* res) {
+static Expr* parametric3d_run(Expr* res, Expr** labels, size_t nlabels) {
     size_t argc = res->data.function.arg_count;
     const char* name = res->data.function.head->data.symbol.name;
     Expr* iter1 = res->data.function.args[1];
@@ -797,15 +801,15 @@ static Expr* parametric3d_run(Expr* res) {
         size_t total = 0;
         Expr*** per_prims  = malloc(sizeof(Expr**) * nsub);
         size_t* per_counts = malloc(sizeof(size_t)  * nsub);
+        Expr**  sstyles    = malloc(sizeof(Expr*)   * (nsub ? nsub : 1));
         bool any = false;
 
         Expr* style = multi2 && !sopts.have_style ? NULL : color;
         for (size_t si = 0; si < nsub; si++) {
-            Expr* sc = plot3d_style(style, si, nsub);
+            sstyles[si] = plot3d_style(style, si, nsub);
             per_prims[si] = build_param3d_surface(sub_bodies[si], var1, var2,
                                                    t1min, t1max, t2min, t2max,
-                                                   &sopts, sc, &per_counts[si]);
-            expr_free(sc);
+                                                   &sopts, sstyles[si], &per_counts[si]);
             if (per_counts[si] > 0) any = true;
             total += per_counts[si];
         }
@@ -816,10 +820,20 @@ static Expr* parametric3d_run(Expr* res) {
 
         (void)any;   /* nothing plottable is an empty Graphics3D (audit ParametricPlot3D#2) */
 
+        /* Several surfaces: each surface's style and primitives form their
+         * own List scope, so a directive (Opacity, a colour) of one surface
+         * cannot carry over to the next. */
+        bool scope_each = nsub > 1;
         Expr** prims = malloc(sizeof(Expr*) * (total ? total : 1));
         size_t pc = 0;
         for (size_t si = 0; si < nsub; si++) {
-            for (size_t j = 0; j < per_counts[si]; j++) prims[pc++] = per_prims[si][j];
+            if (scope_each) {
+                if (per_counts[si] > 0)
+                    prims[pc++] = expr_new_function(expr_new_symbol(SYM_List),
+                                                    per_prims[si], per_counts[si]);
+            } else {
+                for (size_t j = 0; j < per_counts[si]; j++) prims[pc++] = per_prims[si][j];
+            }
             free(per_prims[si]);
         }
         free(per_prims); free(per_counts);
@@ -827,8 +841,11 @@ static Expr* parametric3d_run(Expr* res) {
         Expr* prim_list = expr_new_function(expr_new_symbol(SYM_List), prims, pc);
         free(prims);
 
-        Expr* legend_meta = build_legend_meta(legends, sub_bodies, nsub, color);
+        Expr** lab = labels && nlabels == nsub ? labels : sub_bodies;
+        Expr* legend_meta = build_legend_meta_resolved(legends, lab, nsub, sstyles);
         expr_free(legends);
+        for (size_t si = 0; si < nsub; si++) expr_free(sstyles[si]);
+        free(sstyles);
 
         Expr* g = make_graphics3d(prim_list, pass, npass, legend_meta);
         free(pass);
@@ -893,28 +910,41 @@ static Expr* parametric3d_run(Expr* res) {
          * as in the reference (audit ParametricPlot3D#2). */
         (void)any;
 
+        /* Several curves: each curve's style and primitives form their own
+         * List scope (as in the 2D Plot), so one curve's thickness or opacity
+         * cannot carry over to the next. */
+        bool scope_each = nbodies > 1;
         size_t cap = total + (multi ? nbodies : 0) + 1;
         Expr** prims = malloc(sizeof(Expr*) * cap);
         size_t pc = 0;
         for (size_t ci = 0; ci < nbodies; ci++) {
+            if (per_counts[ci] == 0) { free(per_prims[ci]); continue; }  /* an empty curve carries no style */
             /* each curve's style heads its primitives (a ColorFunction
              * colours every segment itself) */
-            if ((!sopts.color_function || multi) && per_counts[ci] > 0) {
-                prims[pc++] = cstyles[ci];       /* an empty curve carries no style */
-                cstyles[ci] = NULL;
+            bool styled = !sopts.color_function || multi;
+            if (scope_each) {
+                size_t m = per_counts[ci] + (styled ? 1 : 0), k = 0;
+                Expr** sc = malloc(sizeof(Expr*) * m);
+                if (styled) sc[k++] = expr_copy(cstyles[ci]);
+                for (size_t j = 0; j < per_counts[ci]; j++) sc[k++] = per_prims[ci][j];
+                prims[pc++] = expr_new_function(expr_new_symbol(SYM_List), sc, m);
+                free(sc);
+            } else {
+                if (styled) prims[pc++] = expr_copy(cstyles[ci]);
+                for (size_t j = 0; j < per_counts[ci]; j++) prims[pc++] = per_prims[ci][j];
             }
-            expr_free(cstyles[ci]);
-            for (size_t j = 0; j < per_counts[ci]; j++) prims[pc++] = per_prims[ci][j];
             free(per_prims[ci]);
         }
-        free(cstyles);
         free(per_prims); free(per_counts);
 
         Expr* prim_list = expr_new_function(expr_new_symbol(SYM_List), prims, pc);
         free(prims);
 
-        Expr* legend_meta = build_legend_meta(legends, bodies, nbodies, single_color);
+        Expr** lab = labels && nlabels == nbodies ? labels : bodies;
+        Expr* legend_meta = build_legend_meta_resolved(legends, lab, nbodies, cstyles);
         expr_free(legends);
+        for (size_t ci = 0; ci < nbodies; ci++) expr_free(cstyles[ci]);
+        free(cstyles);
 
         Expr* g = make_graphics3d(prim_list, pass, npass, legend_meta);
         free(pass);
@@ -929,7 +959,7 @@ static Expr* parametric3d_run(Expr* res) {
  * same iterator Block as ParametricPlot3D, before coordinate compilation.
  * The original head is retained for range and option diagnostics. */
 static Expr* coordinate_surface(Expr* res, Expr* body, Expr* angle, size_t start,
-                                const char* skip) {
+                                const char* skip, Expr** labels, size_t nlabels) {
     size_t argc = res->data.function.arg_count;
     Expr** args = malloc((argc + 1) * sizeof(*args));
     args[0] = body;
@@ -945,7 +975,7 @@ static Expr* coordinate_surface(Expr* res, Expr* body, Expr* angle, size_t start
     Expr* call = expr_new_function(expr_copy(res->data.function.head), args, n);
     free(args);
     Expr* expanded = plot_redispatch_list_body(call, 2);
-    Expr* result = parametric3d_run(expanded ? expanded : call);
+    Expr* result = parametric3d_run(expanded ? expanded : call, labels, nlabels);
     expr_free(expanded);
     expr_free(call);
     return result;
@@ -954,6 +984,32 @@ static Expr* coordinate_surface(Expr* res, Expr* body, Expr* angle, size_t start
 static bool surface_list(const Expr* e) {
     return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
         && e->data.function.head->data.symbol.name == SYM_List;
+}
+
+/* A positional argument that should be an iterator {v, min, max} but is not:
+ * report it as Plot3D does (pllim/plln/plld via plot_range_bounds). */
+static void iterator_message(const char* head, const Expr* spec) {
+    double lo, hi;
+    (void)plot_range_bounds(head, spec, &lo, &hi);
+}
+
+/* The "Expressions" legend labels of a wrapper: the user's own bodies, one per
+ * plotted surface (borrowed). A single body is one label; {f} is labelled f. */
+static Expr** user_labels(Expr* body, bool several, size_t* n) {
+    if (!several) {
+        *n = 1;
+        Expr** l = malloc(sizeof(Expr*));
+        l[0] = surface_list(body) && body->data.function.arg_count == 1
+             ? body->data.function.args[0] : body;
+        return l;
+    }
+    *n = body->data.function.arg_count;
+    Expr** l = malloc(sizeof(Expr*) * (*n ? *n : 1));
+    for (size_t i = 0; i < *n; i++) {
+        Expr* b = body->data.function.args[i];
+        l[i] = surface_list(b) && b->data.function.arg_count == 1 ? b->data.function.args[0] : b;
+    }
+    return l;
 }
 
 static Expr* unit_axis(int i) {
@@ -1009,7 +1065,11 @@ static Expr* rotate_profile(Expr* f, Expr* var, Expr* matrix) {
 Expr* builtin_revolutionplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** a = res->data.function.args;
-    if (argc < 2 || !is_iterator_3d(a[1])) return NULL;
+    if (argc < 2) return NULL;
+    if (!is_iterator_3d(a[1])) {
+        if (!is_rule_arg(a[1])) iterator_message("RevolutionPlot3D", a[1]);
+        return NULL;
+    }
     Expr* flat = plot_splice_option_lists(res, 2);
     if (flat) return flat;
     bool explicit_angle = argc > 2 && is_iterator_3d(a[2]);
@@ -1017,7 +1077,11 @@ Expr* builtin_revolutionplot3d(Expr* res) {
     const char* key = intern_symbol("RevolutionAxis");
     Expr* axis = NULL;
     for (size_t i = start; i < argc; i++) {
-        if (!is_rule_arg(a[i])) return NULL;
+        if (!is_rule_arg(a[i])) {
+            /* the third argument, when not an option, is the angle iterator */
+            if (i == 2) iterator_message("RevolutionPlot3D", a[i]);
+            return NULL;
+        }
         Expr* lhs = a[i]->data.function.args[0];
         if (!axis && lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == key)
             axis = a[i]->data.function.args[1];
@@ -1039,7 +1103,9 @@ Expr* builtin_revolutionplot3d(Expr* res) {
     Expr* matrix = expr_new_function(expr_new_symbol("RotationMatrix"), rot, 2);
     Expr* var = a[1]->data.function.args[0];
     Expr* body = NULL;
-    if (surface_list(a[0]) && a[0]->data.function.arg_count && surface_list(a[0]->data.function.args[0])) {
+    bool several = surface_list(a[0]) && a[0]->data.function.arg_count
+                   && surface_list(a[0]->data.function.args[0]);
+    if (several) {
         size_t n = a[0]->data.function.arg_count;
         Expr** profiles = malloc(n * sizeof(*profiles));
         size_t i = 0;
@@ -1055,7 +1121,11 @@ Expr* builtin_revolutionplot3d(Expr* res) {
     }
     expr_free(matrix);
     if (!body) { expr_free(angle); return NULL; }
-    return coordinate_surface(res, body, angle, start, key);
+    size_t nlab;
+    Expr** lab = user_labels(a[0], several, &nlab);
+    Expr* out = coordinate_surface(res, body, angle, start, key, lab, nlab);
+    free(lab);
+    return out;
 }
 
 /* ---- SphericalPlot3D ---- */
@@ -1080,7 +1150,13 @@ static Expr* spherical_profile(Expr* radius, Expr* t, Expr* p) {
 Expr* builtin_sphericalplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** a = res->data.function.args;
-    if (argc < 3 || !is_iterator_3d(a[1]) || !is_iterator_3d(a[2])) return NULL;
+    if (argc < 3) return NULL;
+    for (size_t k = 1; k <= 2; k++) {
+        if (!is_iterator_3d(a[k])) {
+            if (!is_rule_arg(a[k])) iterator_message("SphericalPlot3D", a[k]);
+            return NULL;
+        }
+    }
     Expr* flat = plot_splice_option_lists(res, 3);
     if (flat) return flat;
     for (size_t i = 3; i < argc; i++)
@@ -1102,5 +1178,9 @@ Expr* builtin_sphericalplot3d(Expr* res) {
         if (rd) return rd;
         body = spherical_profile(a[0], t, p);
     }
-    return coordinate_surface(res, body, expr_copy(a[2]), 3, NULL);
+    size_t nlab;
+    Expr** lab = user_labels(a[0], surface_list(a[0]), &nlab);
+    Expr* out = coordinate_surface(res, body, expr_copy(a[2]), 3, NULL, lab, nlab);
+    free(lab);
+    return out;
 }

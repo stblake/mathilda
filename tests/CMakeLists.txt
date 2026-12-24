@@ -4623,6 +4623,10 @@ add_executable(plot3d_tests test_plot3d.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(plot3d_tests PRIVATE ../src ../src/graphics)
 add_test(NAME plot3d_tests COMMAND plot3d_tests)
 
+add_executable(plot3d_styles_tests test_plot3d_styles.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(plot3d_styles_tests PRIVATE ../src ../src/graphics)
+add_test(NAME plot3d_styles_tests COMMAND plot3d_styles_tests)
+
 add_executable(graphics_options_tests test_graphics_options.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(graphics_options_tests PRIVATE ../src ../src/graphics)
 add_test(NAME graphics_options_tests COMMAND graphics_options_tests)
