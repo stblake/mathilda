@@ -193,6 +193,16 @@ static void test_check_quiet_nesting(void) {
     assert_eval_eq("TimeConstrained[Check[Quiet[While[True, 1]], 0], 0.2, t]; Check[1/0; 5, 7]", "7", 1);
 }
 
+/* sym::usage of a symbol defined in C is its docstring; a user symbol's usage
+ * is its message alone, so Unset of it is seen. */
+static void test_usage_of_kernel_symbols(void) {
+    assert_eval_eq("StringQ[Sin::usage] && StringQ[Bertrand`BertrandData::usage]", "True", 0);
+    assert_eval_eq("ugq::usage", "ugq::usage", 0);
+    assert_eval_eq("ugq::usage = \"one\"; ugq::usage", "\"one\"", 0);
+    assert_eval_eq("ugq::usage =.; ugq::usage", "ugq::usage", 0);
+    assert_eval_eq("Sin::nosuchtag", "Sin::nosuchtag", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -204,6 +214,7 @@ int main(void) {
     TEST(test_printtemporary);
     TEST(test_style_outputform);
     TEST(test_check_quiet_nesting);
+    TEST(test_usage_of_kernel_symbols);
     printf("All message tests passed.\n");
     return 0;
 }

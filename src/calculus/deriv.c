@@ -599,6 +599,72 @@ static Expr* deriv_subst_atom(const Expr* e, const Expr* from, const Expr* to) {
     free(a);
     return out;
 }
+/* Whether the pure function fn (Function[body] or Function[params, body])
+ * binds `from`: always for a Slot (#1 of a nested Function is its own
+ * argument), and for a symbol named among the params. */
+static bool deriv_function_binds(const Expr* fn, const Expr* from) {
+    if (from->type == EXPR_FUNCTION && from->data.function.head->type == EXPR_SYMBOL &&
+        from->data.function.head->data.symbol.name == SYM_Slot) return true;
+    if (fn->data.function.arg_count < 2) return false;
+    const Expr* ps = fn->data.function.args[0];
+    if (expr_eq((Expr*)ps, (Expr*)from)) return true;
+    if (ps->type == EXPR_FUNCTION && ps->data.function.head->type == EXPR_SYMBOL &&
+        ps->data.function.head->data.symbol.name == SYM_List)
+        for (size_t i = 0; i < ps->data.function.arg_count; i++)
+            if (expr_eq(ps->data.function.args[i], (Expr*)from)) return true;
+    return false;
+}
+
+/* The one bound variable of the pure function fn: *var = the symbol for
+ * Function[t, body] and Function[{t}, body], NULL for Function[body] (#1);
+ * false for any other form (several parameters). */
+static bool deriv_single_param(const Expr* fn, const Expr** var) {
+    *var = NULL;
+    if (fn->data.function.arg_count == 1) return true;
+    if (fn->data.function.arg_count != 2) return false;
+    const Expr* ps = fn->data.function.args[0];
+    if (ps->type == EXPR_SYMBOL) { *var = ps; return true; }
+    if (ps->type == EXPR_FUNCTION && ps->data.function.head->type == EXPR_SYMBOL &&
+        ps->data.function.head->data.symbol.name == SYM_List &&
+        ps->data.function.arg_count == 1 && ps->data.function.args[0]->type == EXPR_SYMBOL) {
+        *var = ps->data.function.args[0];
+        return true;
+    }
+    return false;
+}
+
+static bool deriv_is_function(const Expr* e) {
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_Function;
+}
+
+/* deriv_subst_atom respecting the binding of pure functions: a nested
+ * Function that binds `from` is copied unchanged.  The bound variable of a
+ * RootSum body is replaced by this, so the root of a nested RootSum (its own
+ * #1) is not taken for the outer one. */
+static Expr* deriv_subst_bound(const Expr* e, const Expr* from, const Expr* to) {
+    if (expr_eq((Expr*)e, (Expr*)from)) return expr_copy((Expr*)to);
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (deriv_is_function(e) && deriv_function_binds(e, from)) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = deriv_subst_bound(e->data.function.args[i], from, to);
+    Expr* out = expr_new_function(deriv_subst_bound(e->data.function.head, from, to), a, n);
+    free(a);
+    return out;
+}
+
+/* Whether t occurs inside a pure function nested in e (where a Slot put back
+ * in its place would mean that function's own argument). */
+static bool deriv_occurs_under_function(const Expr* e, const Expr* t) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (deriv_is_function(e)) return !expr_free_of(e, t);
+    if (deriv_occurs_under_function(e->data.function.head, t)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (deriv_occurs_under_function(e->data.function.args[i], t)) return true;
+    return false;
+}
+
 static Expr* d_at_array_leaves(Expr* leaf_of_f, Expr* array, Expr* nonconsts);
 static Expr* outer_d_step(Expr* f, Expr* array, Expr* nonconsts);
 
@@ -1097,21 +1163,87 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
                  *                                   ((... &) syntax)
                  * Both are produced by root_make_rootsum at different
                  * historical points; we accept either. */
+                /* Function holds its body, so a symbol of the body that has a
+                 * value (y = x^2) has not been replaced by it here, and
+                 * deriv_of would take it for a constant: D[RootSum[p, Log[x -
+                 * # y] &], x] lost the dy/dx term.  The body is evaluated
+                 * first.  A named bound variable is renamed to a private
+                 * symbol for that, one the body does not contain (a nested
+                 * RootSum): a value of the global symbol of the same name does
+                 * not apply to it. */
                 size_t fa = fn2->data.function.arg_count;
-                if (fa == 2) {
-                    Expr* bvar = fn2->data.function.args[0];
-                    Expr* body = fn2->data.function.args[1];
-                    Expr* dbody = deriv_of(body, x, nonconsts);
-                    Expr* dbody_eval = eval_and_free(dbody);
-                    Expr* new_fn2 = mk_fn2("Function",
-                        expr_copy(bvar), dbody_eval);
+                const Expr* bvar = NULL;
+                const Expr* pvar = NULL;
+                bool fok = deriv_single_param(fn2, &bvar);
+                bool pok = fn1->type == EXPR_FUNCTION && deriv_is_function(fn1) &&
+                           deriv_single_param(fn1, &pvar);
+                if (fok && pok) {
+                    Expr* body = fn2->data.function.args[fa - 1];
+                    Expr* pbody = fn1->data.function.args[fn1->data.function.arg_count - 1];
+                    Expr* bv = bvar ? expr_copy((Expr*)bvar) : mk_fn1("Slot", mk_int(1));
+                    Expr* pv = pvar ? expr_copy((Expr*)pvar) : mk_fn1("Slot", mk_int(1));
+                    char nm[64];
+                    Expr* t = NULL;
+                    for (unsigned k = 0; ; k++) {
+                        snprintf(nm, sizeof nm, "Calculus`Private`rootSumT%u", k);
+                        t = mk_sym(nm);
+                        if (expr_free_of(body, t) && expr_free_of(pbody, t)) break;
+                        expr_free(t);
+                    }
+                    Expr* g = eval_and_free(deriv_subst_bound(body, bv, t));
+                    Expr* P = eval_and_free(deriv_subst_bound(pbody, pv, t));
+                    Expr* dg = eval_and_free(deriv_of(g, x, nonconsts));
+                    Expr* Px = eval_and_free(deriv_of(P, x, nonconsts));
+                    if (!x) {
+                        /* Dt: the root's own differential is Dt[t] in dg and
+                         * in Px; it is the implicit one below. */
+                        Expr* dtt = mk_fn1("Dt", expr_copy(t));
+                        Expr* z = mk_int(0);
+                        Expr* a = eval_and_free(deriv_subst_atom(dg, dtt, z));
+                        Expr* b = eval_and_free(deriv_subst_atom(Px, dtt, z));
+                        expr_free(dg); expr_free(Px); expr_free(dtt); expr_free(z);
+                        dg = a; Px = b;
+                    }
+                    if (is_lit_zero(Px)) {
+                        expr_free(Px);
+                    } else {
+                        /* the roots move with x: t' = -P_x/P_t, so
+                         * d g(t, x) = g_x - g_t P_x/P_t */
+                        Expr* gt = deriv_of(g, t, nonconsts);
+                        Expr* Pt = deriv_of(P, t, nonconsts);
+                        dg = eval_and_free(mk_fn2("Plus", dg,
+                            mk_fn2("Times", mk_int(-1),
+                                mk_fn2("Times", gt,
+                                    mk_fn2("Times", Px,
+                                        mk_fn2("Power", Pt, mk_int(-1)))))));
+                    }
+                    expr_free(g);
+                    expr_free(P);
+                    expr_free(pv);
+                    /* back to the bound variable; a #1 under a nested
+                     * Function would be that function's own argument, so
+                     * then the body keeps t as a named parameter */
+                    if (!bvar && deriv_occurs_under_function(dg, t)) {
+                        expr_free(bv);
+                        Expr* new_fn2 = mk_fn2("Function", t, dg);
+                        return mk_fn2("RootSum", expr_copy(fn1), new_fn2);
+                    }
+                    Expr* back = deriv_subst_bound(dg, t, bv);
+                    expr_free(dg);
+                    expr_free(t);
+                    /* the parameter as it was spelled (t or {t}) */
+                    Expr* new_fn2 = bvar ? mk_fn2("Function", expr_copy(fn2->data.function.args[0]), back)
+                                         : mk_fn1("Function", back);
+                    expr_free(bv);
                     return mk_fn2("RootSum", expr_copy(fn1), new_fn2);
                 }
-                if (fa == 1) {
-                    Expr* body = fn2->data.function.args[0];
-                    Expr* dbody = deriv_of(body, x, nonconsts);
-                    Expr* dbody_eval = eval_and_free(dbody);
-                    Expr* new_fn2 = mk_fn1("Function", dbody_eval);
+                /* another form (several parameters): the body alone, as
+                 * before, when the roots cannot move (the polynomial free
+                 * of x) */
+                if (x && expr_free_of(fn1, x) && (fa == 1 || fa == 2)) {
+                    Expr* dbody = eval_and_free(deriv_of(fn2->data.function.args[fa - 1], x, nonconsts));
+                    Expr* new_fn2 = fa == 2 ? mk_fn2("Function", expr_copy(fn2->data.function.args[0]), dbody)
+                                            : mk_fn1("Function", dbody);
                     return mk_fn2("RootSum", expr_copy(fn1), new_fn2);
                 }
             }

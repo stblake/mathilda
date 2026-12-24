@@ -890,6 +890,7 @@ presentLogsRaw[F_, gens_List, x_Symbol] := Module[{e, ts, alg},
   alg = Total[Select[ts, FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &]];
   e = Total[Select[ts, !FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &]] + collectAlgebraic[alg, gens, x];
   e = e /. RootSum[q_, Function[b_]] :> rootSumContent[q, b, gens, x];
+  e = e /. RootSum[q_, Function[b_]] :> rootSumLogandPower[q, b, gens, x];
   e = combineLogs[e, x, gens];
   e = e /. {r_RootSum :> r, (h : Log | ArcTanh | ArcTan)[a_] /; !FreeQ[a, x] :> h[radicalOnlyArg[a, gens, x]]};
   e = e /. {r_RootSum :> r, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> logPower[c, u, gens, x]};
@@ -935,6 +936,58 @@ rootSumContent[q_, body_, gens_List, x_Symbol] := Module[{s = Unique["s"], b, te
       With[{h = Together[hn/hd]}, If[tr =!= 0 && !FreeQ[h, x], out += tr Log[h /. back]]]],
     {rsTerm, terms}];
   With[{fb = fam /. s -> Slot[1]}, RootSum[q, Function[fb]]] + out];
+
+rootSumLogandPower::usage = "rootSumLogandPower[q, body, gens, x] is RootSum[q, Function[body]] with each term c Log[L] of the body (c free of x, L a polynomial in one radical y of x, y^m = G, over a denominator free of y) whose logand is u (y + A)^k exactly -- modulo y^m = G and modulo q at the root -- written k c Log[y + A] + c Log[u]: k = m when L has degree m - 1 in y (m >= 3: A and u from the two leading coefficients, (y + A)^m reduced by the curve), or k = deg L for a plain power. A c Log[u] with u free of the root leaves the family as RootSum[q, c] Log[u], 0 when that trace is 0 (the content of the generator of N Delta, chapter 15). Log[u M^k] - k Log[M] - Log[u] is constant where it is defined; the RootSum is unchanged when no logand is such a power.";
+rootSumLogandPower[q_, body_, gens_List, x_Symbol] := Module[{s = Unique["s"], qp, b, terms, fam = 0, out = 0, changed = False},
+  qp = Expand[Numerator[Together[q[s]]]];
+  If[!PolynomialQ[qp, s] || !FreeQ[qp, x] || Exponent[qp, s] < 2, Return[RootSum[q, Function[body]], Module]];
+  b = Expand[slotSubstitute[body, s]];
+  terms = If[Head[b] === Plus, List @@ b, {b}];
+  Do[With[{r = Quiet[logandPowerTerm[t, s, qp, gens, x]]},
+      If[!ListQ[r], fam += t,
+        changed = True; fam += r[[1]];
+        With[{tr = If[r[[3]] === 0, 0, Together[RootSum[q, Function[Evaluate[r[[3]] /. s -> Slot[1]]]]]]},
+          If[tr =!= 0, out += tr r[[2]]]]]],
+    {t, terms}];
+  If[!changed, Return[RootSum[q, Function[body]], Module]];
+  With[{fb = fam /. s -> Slot[1]}, If[fb === 0, 0, RootSum[q, Function[fb]]]] + out];
+
+logandPowerTerm::usage = "logandPowerTerm[t, s, qp, gens, x] is {family part, L0, c0} for the term t = c Log[L] of a RootSum body in the root s of qp (rootSumLogandPower): the family part k c Log[y + A] (+ c Log[u] when u depends on s) and c0 Log[L0] the part to be summed as a trace (c0 = 0 for none); None when L is not such a power.";
+logandPowerTerm[t_, s_Symbol, qp_, gens_List, x_Symbol] := Module[
+  {lg = Cases[{t}, Log[_], {2}], c, at, rel, back, xr, y, m, G, num, den, cl, dd, ks, red, try},
+  If[Length[lg] =!= 1, Return[None, Module]];
+  c = Together[t/lg[[1]]];
+  If[!FreeQ[c, x], Return[None, Module]];
+  {at, rel, back} = presentAtoms[lg[[1, 1]], gens, x];
+  xr = Select[rel, !FreeQ[#[[3]], x] &];
+  If[Length[xr] =!= 1, Return[None, Module]];
+  {y, m, G} = xr[[1]];
+  at = Together[at]; den = Denominator[at];
+  If[!FreeQ[den, y], Return[None, Module]];
+  num = presentReduce[Expand[Numerator[at]], rel];
+  If[!PolynomialQ[num, y], Return[None, Module]];
+  dd = Exponent[num, y];
+  cl = CoefficientList[num, y];
+  (* the remainder of a polynomial in y and s by the curve, the constant  *)
+  (* radicals and q: exact zero test of the candidate                     *)
+  red[e_] := Expand[PolynomialRemainder[presentReduce[Expand[e], rel], qp, s]];
+  try[k_, mod_] := Module[{A, u, A0, u0, d},
+    If[mod,
+      A = Together[2 cl[[m - 1]]/((m - 1) cl[[m]])]; u = Together[cl[[m]]/(m A)],
+      u = Together[cl[[k + 1]]]; A = Together[cl[[k]]/(k u)]];
+    {A0, u0} = rootSumPolyMod[#, qp, s] & /@ {A, u};
+    If[!FreeQ[{A0, u0}, None] || u0 === 0 || FreeQ[A0, x], Return[None, Module]];
+    d = Numerator[Together[num - u0 (y + A0)^k]];
+    If[red[d] =!= 0, Return[None, Module]];
+    (* the spelling of A of least degree in the root (then size): x/(2 s)  *)
+    (* and not -384 x s^7, whose explicit roots are seven times larger     *)
+    A = First[SortBy[{A, A0}, {Max[Exponent[Numerator[Together[#]], s], Exponent[Denominator[Together[#]], s]] &, LeafCount}]];
+    If[FreeQ[u0, s],
+      {k c Log[(y + A) /. back], Together[u0/den] /. back, c},
+      {k c Log[(y + A) /. back] + c Log[Together[u0/den] /. back], 0, 0}]];
+  ks = Join[If[m >= 3 && dd === m - 1, {{m, True}}, {}], If[2 <= dd < m, {{dd, False}}, {}]];
+  Do[With[{r = try @@ kk}, If[ListQ[r], Return[r, Module]]], {kk, ks}];
+  None];
 
 rootContent::usage = "rootContent[p, s] is the content of the polynomial p as a polynomial in s: the gcd of its coefficients, a polynomial in the other variables.";
 rootContent[p_, s_Symbol] := With[{cl = DeleteCases[CoefficientList[p, s], 0]},

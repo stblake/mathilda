@@ -93,6 +93,13 @@
 
 tragerOption["FactoredLogands"] = True;
 tragerOption["FactoredLogandsDigits"] = 8;
+(* The second integration is given up once its form exceeds this many times    *)
+(* the leaves of the answer it would replace (and 3000): on x/((x^3 - 4)      *)
+(* Sqrt[x^3 - 1]) the factored real form had 5949 leaves against 273, its     *)
+(* presentation took 14 of the 18 s, and it was not taken in the end.         *)
+tragerOption["FactoredLogandsGrowth"] = 10;
+tragerFactoredLimit::usage = "tragerFactoredLimit is the largest LeafCount of a form of the factored answer that factoredPresentable works on (set by factoredAlternative; Infinity outside it).";
+tragerFactoredLimit = Infinity;
 
 tragerFactoredMode::usage = "tragerFactoredMode (default False) is True during the second integration of TragerIntegrate that asks the orbit construction for factored logands (tragerOrbitLogTerms calls factoredOrbitGroup) and the presentation to keep them apart (FactoredLogands.m).";
 tragerFactoredMode = False;
@@ -290,7 +297,8 @@ factoredAlternative[f_, x_Symbol, method_String, r_] := Module[{lost, r2, lost2,
       tragerNoteRoute["StableConstants"]; Return[rs, Module]]];
   (* no orbit class that factoredOrbitGroup could change: no second integration *)
   If[!TrueQ[tragerFactorableSeen], Return[r, Module]];
-  r2 = Block[{tragerFactoredMode = True}, catchTrager[tragerIntegrateBody[f, x, method]]];
+  r2 = Block[{tragerFactoredMode = True,
+      tragerFactoredLimit = Max[3000, tragerOption["FactoredLogandsGrowth"] LeafCount[r]]}, catchTrager[tragerIntegrateBody[f, x, method]]];
   If[tragerFailQ[r2] || ListQ[r2] || !FreeQ[r2, Integrate | $Failed | $Aborted], Return[r, Module]];
   r2 = stableConstants[r2, x];
   lost2 = answerDigitsLost[f, r2, x];
@@ -358,6 +366,8 @@ factoredPresentable[f_, Fx0_, x_Symbol] := Module[{passes, step},
      measured yet)}: each form is measured once *)
   step[{G_, l1_}, pass_] := Module[{G2 = pass[[2]][G], l0 = l1, l2},
     If[G2 === G, Return[{G, l1}, Module]];
+    If[LeafCount[G2] > tragerFactoredLimit,
+      Throw[tragerFail["Decline", "the factored answer is too large", <|"leaves" -> LeafCount[G2]|>], "TragerFail"]];
     G2 = stableConstants[G2, x];
     If[!FreeQ[G2, RootSum] || !FreeQ[G, RootSum],
       tragerVerbose[2, "factored presentation: " <> pass[[1]] <> " (factoredPresentable)", "leaves before -> after" -> {LeafCount[G], LeafCount[G2]},

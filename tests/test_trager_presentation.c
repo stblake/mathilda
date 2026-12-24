@@ -205,6 +205,39 @@ static void test_tidy_common_factor(void) {
     TR_TRUE("togetherAtoms[(-Sqrt[u] - Sqrt[v]) (Sqrt[u] - Sqrt[v])/(Sqrt[u] + Sqrt[v])] === -Sqrt[u] + Sqrt[v]");
 }
 
+/* Explicit roots of a rational binomial whose roots of +-1 need half angles
+ * (they were refused as too large), and the half angle over a constant radical:
+ * the real form of x/((x^3 - 4) Sqrt[x^3 - 1]) was five ArcTans, 16 s. */
+static void test_binomial_roots_and_const_radical(void) {
+    TR_TRUE("With[{rs = RootSumPresent`ExplicitRoots[z^8 + 3, z]}, Length[rs] == 8 && AllTrue[rs, PossibleZeroQ[#^8 + 3] &]]");
+    TR_TRUE("With[{rs = RootSumPresent`ExplicitRoots[z^12 + 1, z]}, Length[rs] == 12 && AllTrue[rs, PossibleZeroQ[#^12 + 1] &]]");
+    TR_TRUE("Module[{f = x/((x^3 - 4) Sqrt[x^3 - 1]), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " LeafCount[F] < 400 && FreeQ[F, RootSum | Complex] && Trager`RealJumps[f, F, x] === {} && PossibleZeroQ[D[F, x] - f]]");
+}
+
+/* A logand that is a power modulo the curve and the residue polynomial
+ * (Appendix A.5): L(gamma) = -(y + x/(2 gamma))^4/x at 768 gamma^8 + 1 = 0,
+ * so Log[L] is 4 Log[y + x/(2 gamma)] and the content's trace is 0.  Written
+ * out as the power, the real form had 3976 leaves (a 13701-leaf one with ten
+ * jumps before), 90 s. */
+static void test_logand_power(void) {
+    TR_TRUE("LoadModule[\"trager/Trager.m\"]");
+    TR_TRUE("Module[{R = 1/4 RootSum[1/768 + #1^8 &, Log[x^2 - x^4 + 48 x^3 #1^4 + 384 x^2 (-x^3 + x^5)^(1/4) #1^5"
+            " + 1152 x Sqrt[-x^3 + x^5] #1^6 + 1536 (-x^3 + x^5)^(3/4) #1^7] #1 &], R2},"
+            " R2 = R /. RootSum[q_, Function[b_]] :> Trager`Private`rootSumLogandPower[q, b, {{-x^3 + x^5, 4}}, x];"
+            " !FreeQ[R2, Log[(-x^3 + x^5)^(1/4) + x/(2 #1)]] && LeafCount[R2] < 60]");
+    /* not a power: unchanged */
+    TR_TRUE("Module[{R = RootSum[#1^3 - 2 &, Log[x + #1 (x^3 + 1)^(1/3) + #1^2] #1 &]},"
+            " (R /. RootSum[q_, Function[b_]] :> Trager`Private`rootSumLogandPower[q, b, {{x^3 + 1, 3}}, x]) === (R /. RootSum[q_, Function[b_]] :> RootSum[q, Function[Evaluate[b]]])]");
+    TR_TRUE("Module[{f = (1 - x^4)/((x^4 + x^2 + 1) (x^5 - x^3)^(1/4)), F, t0 = TimeUsed[]},"
+            " F = Integrate[f, x, Method -> \"Trager\"];"
+            " TimeUsed[] - t0 < 30 && LeafCount[F] <= 600 && FreeQ[F, RootSum | Complex | UnitStep] &&"
+            " PossibleZeroQ[D[F, x] - f] && Trager`RealJumps[f, F, x] === {} &&"
+            " Abs[N[(F /. x -> 135/100) - (F /. x -> 133/100), 20] - NIntegrate[f, {x, 133/100, 135/100}, WorkingPrecision -> 20]] < 10^-10]");
+    TR_TRUE("Trager`WithTragerOptions[{\"RealForm\" -> False}, Integrate[(1 - x^4)/((x^4 + x^2 + 1) (x^5 - x^3)^(1/4)), x, Method -> \"Trager\"]]"
+            " // Function[R, !FreeQ[R, Log[(-x^3 + x^5)^(1/4) + x/(2 #1)]] && LeafCount[R] < 60]");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
@@ -220,6 +253,8 @@ int main(void) {
     TC_TIMED(test_casus_irreducibilis_and_quartics);
     TC_TIMED(test_root_constants_radical);
     TC_TIMED(test_perfect_power_radicals);
+    TC_TIMED(test_binomial_roots_and_const_radical);
+    TC_TIMED(test_logand_power);
     TC_TIMED(test_tidy_common_factor);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);
     return 0;

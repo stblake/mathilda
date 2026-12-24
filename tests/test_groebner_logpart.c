@@ -389,17 +389,36 @@ static void test_method_and_engines(void) {
     /* TragerKauers: the engine of each component is recorded */
     TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x, Method -> \"TragerKauers\"];"
             " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerPerFactor\"}]");
-    /* the general one-point models on the TragerKauers route: the order-8
-       divisor on y^2 = x^4 + 10 x^2 - 96 x - 71 (Trager's construction before)
-       and Kauers' Example 4 on y^2 = x^2 + 1 (Kauers' heuristic before) */
+    /* the general one-point models on the TragerKauers route: the
+       per-value divisors Delta(gamma) - kappa P at the model's ordinary place
+       on y^2 = x^4 + 10 x^2 - 96 x - 71 (Trager's construction, then the
+       Q-basis stage, before) and Kauers' Example 4 on y^2 = x^2 + 1
+       (Kauers' heuristic before) */
     TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], x, Method -> \"TragerKauers\"];"
-            " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerQBasis\"}]");
+            " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerPerFactor\"}]");
     TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[Sqrt[x^2 + 1]/(x^3 + 1), x, Method -> \"TragerKauers\"];"
             " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerPerFactor\"}]");
     TR_ANTIDERIV("Sqrt[x^2 + 1]/(x^3 + 1)", "TragerKauers");
     TR_ANTIDERIV("x/Sqrt[x^4 + 10 x^2 - 96 x - 71]", "TragerKauers");
     TR_ANTIDERIV("Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1))", "TragerKauers");
     printf("  Method -> \"Groebner\" and engines: ok\n");
+}
+
+/* The per-factor stage on a one-point model of positive genus (GroebnerFirstStage):
+ * Delta(gamma) - kappa P at the model's ordinary rational place, its order by two
+ * primes with P as a "Pt" reference, the weighted test of I(N Delta(gamma)).  The
+ * stage was skipped there before: the Q-basis stage answered. */
+static void test_per_factor_positive_genus(void) {
+    TR_TRUE("With[{d = Trager`GroebnerLogPart[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], x]},"
+            " d[\"Verdict\"] === \"Elementary\" && d[\"Stage\"] === \"PerFactor\" && d[\"Orders\"] === {8, 4}]");
+    /* the same log part, and the holomorphic remainder -dx/y left over */
+    TR_TRUE("With[{d = Trager`GroebnerLogPart[(x - 1)/Sqrt[x^4 + 10 x^2 - 96 x - 71], x]},"
+            " d[\"Verdict\"] === \"NotElementary\" && d[\"Stage\"] === \"PerFactor\"]");
+    /* a per-value divisor of infinite order: no verdict there, the Q-basis stage decides */
+    TR_TRUE("With[{d = Trager`GroebnerLogPart[x/Sqrt[x^4 + x + 1], x]},"
+            " d[\"Verdict\"] === \"NotElementary\" && d[\"Stage\"] === \"QBasis\"]");
+    TR_ANTIDERIV("x/Sqrt[x^4 + 10 x^2 - 96 x - 71]", "Groebner");
+    printf("  per-factor stage, positive genus: ok\n");
 }
 
 int main(void) {
@@ -425,6 +444,7 @@ int main(void) {
     test_routines();
     test_public_values();
     test_method_and_engines();
+    test_per_factor_positive_genus();
     printf("All %d Groebner log-part assertions passed.\n", tr_assertions);
     return 0;
 }

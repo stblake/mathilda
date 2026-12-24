@@ -40,7 +40,7 @@ BeginPackage["GeneralisedGunther`", {"Mathilda`"}];
 
 GuntherIntegrate::usage = "GuntherIntegrate[f, x] integrates f in K(x, R^(1/n)) (one radicand R, a polynomial or rational function of x over Q, Q(params) or Q(theta)) as a reduced sum of Guenther pullbacks u = A/(B y^j), y^n = R, by Algorithm G of Blake's Guenther paper: Hermite step, residues, the Pade reconstruction of u and the integer N (Riemann-Hurwitz for n >= 3, the order modulo good primes for n = 2). It returns an antiderivative verified exactly (PossibleZeroQ[D[F, x] - f]) or $Failed when it declines (out of shape, not a reduced sum of pullbacks, or unverified). A decline never asserts non-elementarity.";
 
-GuntherReduce::usage = "GuntherReduce[f, r, n, m, x] runs Algorithm G on f r^(-m/n) (r a polynomial or rational function, gcd(m, n) = 1) and returns an Association: \"Status\" (\"pullback\" or \"no\"), \"Reason\", \"G\" (the Hermite part, Integral = G y^-m + ...), \"Fibres\" (one Association per fibre: \"g\" = A/B, \"beta\", \"b\", \"N\", \"d\" = deg u, \"Z\", \"MinimalPolynomial\"), \"Mobius\", \"Certified\", \"j\", \"r\", \"m\" (the normalised radicand and exponent) and \"Antiderivative\" in the user's radical R^(1/n).";
+GuntherReduce::usage = "GuntherReduce[f, r, n, m, x] runs Algorithm G on f r^(-m/n) (r a polynomial or rational function, gcd(m, n) = 1) and returns an Association: \"Status\" (\"pullback\" or \"no\"), \"Reason\", \"G\" (the Hermite part, Integral = G y^-m + ...), \"Fibres\" (one Association per fibre: \"g\" = A/B, \"beta\", \"b\", \"N\", \"d\" = deg u, \"Z\", \"MinimalPolynomial\" in the residue-field generator GeneralisedGunther`z, \"OrdersModP\" -> {{p, N_p}, ...}: the good primes used for n = 2 with the least N realised modulo p, None when none is found up to the search cap; {} for n >= 3, where N is bounded by the Riemann-Hurwitz formula), \"Mobius\", \"Certified\", \"j\", \"r\", \"m\" (the normalised radicand and exponent) and \"Antiderivative\" in the user's radical R^(1/n).";
 
 GuntherElliptic::usage = "GuntherElliptic[f, r, x] integrates f/Sqrt[r], r a squarefree cubic over Q (genus one), by Section 7 of the Guenther paper: logarithms for the torsion fibres, Carlson's CarlsonRF for a first-kind part, and an Inactive[Integrate] term for the second- and third-kind parts (the core has no R_D or R_J). Every elementary integrand comes back with no special function. The result is verified (the derivative of the closed part plus the integrand of the inactive part equals f/Sqrt[r]); $Failed otherwise.";
 
@@ -236,7 +236,10 @@ GuntherPresent[f_, F_, x_Symbol, t_?NumericQ, jumping_] := Module[{G, P},
   If[P === None || !FreeQ[P, $Failed | $Aborted], $PresentExpired, P]];
 
 (* ---- the algorithm as data ------------------------------------------------ *)
-GuntherReduce[f_, r_, n_Integer, m_Integer, x_Symbol] := Block[{$gx = x, $gMemo = <||>},
+(* The residue-field generator gz is private: the value carries the public      *)
+(* symbol GeneralisedGunther`z instead.                                        *)
+GuntherReduce[f_, r_, n_Integer, m_Integer, x_Symbol] := guntherReduce[f, r, n, m, x] /. gz -> GeneralisedGunther`z;
+guntherReduce[f_, r_, n_Integer, m_Integer, x_Symbol] := Block[{$gx = x, $gMemo = <||>},
   Module[{K0, rules, theta, comp, out, y, back},
     out = Catch[
       {K0, rules, theta} = baseField[{f, r}, x];
@@ -253,7 +256,8 @@ GuntherReduce[f_, r_, n_Integer, m_Integer, x_Symbol] := Block[{$gx = x, $gMemo 
 
 fibreData[fb_] := With[{F = fb["F"]},
   <|"g" -> Together[F["A"]/F["B"]], "beta" -> F["beta"], "b" -> F["b"], "N" -> F["N"], "d" -> F["d"],
-    "Z" -> F["Z"], "MinimalPolynomial" -> fb["minpoly"]|>];
+    "Z" -> F["Z"], "MinimalPolynomial" -> fb["minpoly"],
+    "OrdersModP" -> fb["orders"]|>];
 
 (* ---- genus one ----------------------------------------------------------- *)
 GuntherElliptic[f_, r0_, x_Symbol] := Block[{$gx = x, $gMemo = <||>}, Module[{P, K0 = fQ[], f1, r, Y, m, out, y},

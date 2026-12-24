@@ -769,7 +769,27 @@ static Expr* off_on(Expr* res, int on) {
 Expr* builtin_off(Expr* res) { return off_on(res, 0); }
 Expr* builtin_on(Expr* res)  { return off_on(res, 1); }
 
+/* sym::usage of a kernel symbol.  The usage of a symbol defined in C is its
+ * docstring (symtab_set_docstring), which only ?sym read: Sin::usage stayed
+ * unevaluated.  A usage assigned to any symbol is a DownValue of MessageName
+ * and is found after this returns NULL; a user symbol is left to it entirely,
+ * so that Clear and Unset of its usage are seen. */
+static Expr* builtin_messagename(Expr* res) {
+    const char *head, *tag;
+    if (res->data.function.arg_count != 2 || !message_name_parts(res, &head, &tag) ||
+        strcmp(tag, "usage") != 0) return NULL;
+    SymbolDef* def = symtab_lookup(head);
+    if (!def || !def->docstring || !(def->builtin_func || def->is_system)) return NULL;
+    return expr_new_string(def->docstring);
+}
+
 void message_init(void) {
+    symtab_add_builtin("MessageName", builtin_messagename);
+    symtab_set_docstring("MessageName",
+        "MessageName[sym, \"tag\"] or sym::tag\n"
+        "\tis the name of a message of the symbol sym; its value is the message text, when one\n"
+        "\tis defined.  sym::usage is the description that ?sym prints.");
+
     symtab_add_builtin("Quiet", builtin_quiet);
     symtab_get_def("Quiet")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
     symtab_set_docstring("Quiet",

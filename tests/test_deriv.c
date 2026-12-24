@@ -462,6 +462,27 @@ static void test_closed_form_memo_after_abort(void) {
           "FreeQ[Derivative[0, 14][BesselJ][n, z], Derivative]", "True");
 }
 
+/* D through a RootSum: the held body is evaluated first (a symbol with a value
+ * was taken for a constant), a global value of the bound variable does not
+ * apply to it, and roots that depend on x move (t' = -P_x/P_t). */
+static void test_rootsum_body(void) {
+    check("Block[{dy = x^2}, Together[D[RootSum[#^2 + 1 &, Log[x - # dy] &], x] - (2 + 4 x^2)/(x + x^3)]]", "0");
+    check("Block[{dt = 5}, Together[D[RootSum[Function[dt, dt^3 - dt - 1], Function[dt, Log[x - dt] dt]], x]"
+          " - (3 + 2 x)/(-1 - x + x^3)]]", "0");
+    check("Together[D[RootSum[#^2 - x &, Log[1 + x + #] &], x] - D[Log[(1 + x)^2 - x], x]]", "0");
+    check("Together[D[RootSum[Function[t, t^2 - x], Function[t, Log[1 + x + t]]], x] - D[Log[(1 + x)^2 - x], x]]", "0");
+    check("Together[Dt[RootSum[#^2 - a &, Log[b + #] &]] - (2 b Dt[b] - Dt[a])/(b^2 - a)]", "0");
+    /* nested RootSums: the root of the inner sum (its own #1) is not the outer
+     * one, and a parameter spelled {v} is a bound variable (D stayed
+     * unevaluated inside a stored Goursat residual, which PossibleZeroQ then
+     * read as zero); each against the explicit sum over the roots, at x = 1/3 */
+    check("Abs[N[(D[RootSum[#^2 - 2 &, Function[{v}, Log[x - v] RootSum[#^2 - 3 &, Log[x + v #] &]]], x]"
+          " - D[Sum[Log[x - v] Sum[Log[x + v w], {w, {Sqrt[3], -Sqrt[3]}}], {v, {Sqrt[2], -Sqrt[2]}}], x]) /. x -> 1/3, 30]] < 10^-20", "True");
+    check("Abs[N[(D[RootSum[#^2 - 2 &, Log[x - #] RootSum[#^2 - 3 &, Log[x + #] &] &], x]"
+          " - D[Sum[Log[x - v], {v, {Sqrt[2], -Sqrt[2]}}] Sum[Log[x + w], {w, {Sqrt[3], -Sqrt[3]}}], x]) /. x -> 1/3, 30]] < 10^-20", "True");
+    check("Together[D[RootSum[#^2 - x &, Function[{v}, Log[1 + x + v]]], x] - D[Log[(1 + x)^2 - x], x]]", "0");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -480,6 +501,7 @@ int main(void) {
     TEST(test_dt);
     TEST(test_equal_distribution);
     TEST(test_nonconstants);
+    TEST(test_rootsum_body);
     TEST(test_undifferentiable_subexpression);
     TEST(test_d_through_sum);
     TEST(test_builtin_applied_derivative);

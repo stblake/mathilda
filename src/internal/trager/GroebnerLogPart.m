@@ -347,8 +347,8 @@ gbPerFactorStage[ctx_Association, r_List, model_Association] := Module[
       If[#["Field"]["Type"] === "NF", #["Test"]["Generator"] /. #["Field"]["t"] -> Z, #["Test"]["Generator"]]} & /@ rows)|>];
 
 gbPerFactorStageOP::usage = "gbPerFactorStageOP[ctx, r, model] is the per-factor stage on a one-point model of a curve of genus 0: for each irreducible factor q of the residue polynomial, over K = Q(gamma), the ideal of Delta(gamma) in O_P (gbDivisorIdealModel) and its weighted test. Every divisor of degree 0 of a curve of genus 0 is principal (Riemann-Roch), so N_q = 1 with no order search and the test finds the generator u_q, div u_q = Delta(gamma) - kappa P; the stage is then complete (the remainder r - Sum_q Tr(gamma du_q/u_q) is a holomorphic differential, zero in genus 0) and never builds the field of all the residues. The format of gbPerFactorStage; \"Failed\" on a curve of positive genus.";
+gbPerFactorStageOP[ctx_Association, r_List, model_Association] /; ctx["genus"] =!= 0 := gbPerFactorStageOPGenus[ctx, r, model];
 gbPerFactorStageOP[ctx_Association, r_List, model_Association] := Module[{Z = ctx["Z"], facs, rows = {}, failed = None},
-  If[ctx["genus"] =!= 0, Return[<|"Rows" -> {}, "Failed" -> "positive genus"|>, Module]];
   facs = gbFactors[ctx];
   Do[
     If[failed === None,
@@ -365,6 +365,49 @@ gbPerFactorStageOP[ctx_Association, r_List, model_Association] := Module[{Z = ct
           gen = gbModelToXY[model, pg["Generator"]];
           AppendTo[rows, <|"Factor" -> q, "Field" -> K, "Gamma" -> gamma, "Divisor" -> {{gamma, 1}}, "Kappa" -> aI[[2]], "Order" -> 1,
             "Ideal" -> aI[[1]], "Variables" -> vars, "Test" -> Join[pg, <|"Generator" -> gen|>]|>]]]],
+    {q, facs}];
+  If[failed =!= None, Return[<|"Rows" -> rows, "Failed" -> failed|>, Module]];
+  <|"Rows" -> rows, "Logs" -> ({#["Factor"], #["Order"],
+      If[#["Field"]["Type"] === "NF", #["Test"]["Generator"] /. #["Field"]["t"] -> Z, #["Test"]["Generator"]]} & /@ rows)|>];
+
+gbPerFactorStageOPGenus::usage = "gbPerFactorStageOPGenus[ctx, r, model] is the per-factor stage (GroebnerFirstStage) on a one-point model of positive genus at its place P: for each irreducible factor q of the residue polynomial, over K = Q(gamma), kappa = deg Delta(gamma), the only possible order N_q of Delta(gamma) - kappa P (two good primes; P an ordinary rational place (a0, y0) as a \"Pt\" reference, a rational branch place as the frame root), and the weighted test of I(N_q Delta(gamma)) in O_P: a generator f has div f = N_q Delta(gamma) - N_q kappa P. \"Failed\" (no verdict: the Q-basis stage decides) when the order is infinite or not found, the test fails, or P is a place at infinity of the model's chart.";
+gbPerFactorStageOPGenus[ctx_Association, r_List, model_Association] := Module[{Z = ctx["Z"], pl = model["Place"], ref, extra, facs, rows = {}, failed = None},
+  Which[
+    ListQ[pl] && Length[pl] === 2 && rationalNumberQ[pl[[1]]] && model["Branch"] === None && rationalNumberQ[pl[[2]]] && pl[[2]] =!= 0,
+      (* P over a pole of the differential (a residue place over the same x)
+         or over a root of G: no prime keeps it apart, so no order search
+         (it ran through every prime to the search's cap, 16 s) *)
+      If[Together[ctx["E"] /. ctx["B"]["x"] -> pl[[1]]] === 0 || Together[ctx["B"]["G"] /. ctx["B"]["x"] -> pl[[1]]] === 0,
+        Return[<|"Rows" -> {}, "Failed" -> "the place of the one-point model lies over a pole of the differential"|>, Module]];
+      ref = {"Pt", pl}; extra = <|"refpt" -> pl, "alpha" -> None|>,
+    rationalNumberQ[model["Branch"]],
+      ref = {"Pinf"}; extra = <|"alpha" -> model["Branch"]|>,
+    True, Return[<|"Rows" -> {}, "Failed" -> "the place of the one-point model is not a finite rational place"|>, Module]];
+  facs = gbFactors[ctx];
+  Do[
+    If[failed === None,
+      Module[{K, gamma, octx, a1, kappa, spec, tor, Nq, aI, vars, pg, gen},
+        If[Exponent[q, Z] === 1,
+          K = baseField[]; gamma = -Coefficient[q, Z, 0]/Coefficient[q, Z, 1],
+          With[{fr = kauersFieldOfRoot[q, Z]}, K = fr["F"]; gamma = fr["gamma"]]];
+        octx = Join[ctx, <|"F" -> K, "residues" -> {gamma}|>, extra];
+        a1 = gbDivisorIdealModel[K, octx, {gamma}, {1}, model];
+        kappa = a1[[2]];
+        spec = <|"res" -> {gamma}, "b" -> {1}, "ref" -> If[ref[[1]] === "Pt", {"Pt", ref[[2]], -kappa}, {"Pinf", -kappa}]|>;
+        tor = gbTorsionOrder[octx, spec];
+        Nq = tor[[1]];
+        Which[
+          Nq === Infinity, failed = "Delta(gamma) - kappa P has infinite order for " <> ToString[q, InputForm],
+          !IntegerQ[Nq], failed = "no order of Delta(gamma) - kappa P for " <> ToString[q, InputForm],
+          True,
+            aI = If[Nq === 1, a1, gbDivisorIdealModel[K, octx, {gamma}, {Nq}, model]];
+            vars = gbModelRing[model, K][[1]];
+            pg = gbPrincipal[aI[[1]], model, vars];
+            If[!TrueQ[pg["Principal"]],
+              failed = ToString[Nq] <> " Delta(gamma) - " <> ToString[Nq kappa] <> " P is not principal for " <> ToString[q, InputForm],
+              gen = gbModelToXY[model, pg["Generator"]];
+              AppendTo[rows, <|"Factor" -> q, "Field" -> K, "Gamma" -> gamma, "Divisor" -> {{gamma, 1}}, "Kappa" -> kappa, "Order" -> Nq,
+                "Certificate" -> tor[[2]], "Ideal" -> aI[[1]], "Variables" -> vars, "Test" -> Join[pg, <|"Generator" -> gen|>]|>]]]]],
     {q, facs}];
   If[failed =!= None, Return[<|"Rows" -> rows, "Failed" -> failed|>, Module]];
   <|"Rows" -> rows, "Logs" -> ({#["Factor"], #["Order"],
@@ -737,9 +780,9 @@ gbDecideComponentCore[c_, x_Symbol, m_Integer, G_, stages_List] := Module[
               "Certificate" -> st["Certificate"],
               "Reason" -> If[StringQ[st["Certificate"][[2]]] && StringContainsQ[st["Certificate"][[2]], "GroebnerFieldDegreeMax"],
                 "ResidueFieldTooLarge", "TorsionSearch"]|>], Module]]],
-    (* the per-value divisor Delta(gamma) - kappa P needs P at infinity (the
-       C_ab frame): a one-point model at a finite place runs the Q-basis stage *)
-    {stage, If[model["Type"] === "OnePoint" && ctx["genus"] =!= 0, DeleteCases[stages, "PerFactor"], stages]}];
+    (* on a one-point model of positive genus the per-value divisor is
+       Delta(gamma) - kappa P at the model's place (gbPerFactorStageOPGenus) *)
+    {stage, stages}];
   Join[out, <|"Verdict" -> "Decline", "Certificate" -> {"Decline", "no stage decided"}, "Reason" -> "Stages", "Engine" -> None|>]];
 gbYSymbol::usage = "gbYSymbol is the curve generator Y of the one-point model (a fixed symbol).";
 

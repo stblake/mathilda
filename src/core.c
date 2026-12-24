@@ -1918,6 +1918,34 @@ static Expr* unset_lhs(Expr* lhs) {
         }
     }
 
+    /* f::tag =. removes the message: the rule is stored on MessageName
+     * (Protected), but it is f's definition, so f's protection is the one that
+     * counts -- as for Set (assignment_target_symbol).  It reported
+     * MessageName as Protected.  An unset usage of a symbol that is not a
+     * built-in also drops the docstring f::usage = "..." registered. */
+    if (symbol_name == SYM_MessageName && lhs->type == EXPR_FUNCTION &&
+        lhs->data.function.arg_count >= 2 &&
+        lhs->data.function.args[0]->type == EXPR_SYMBOL) {
+        const char* tag = lhs->data.function.args[0]->data.symbol.name;
+        if (get_attributes(tag) & ATTR_PROTECTED) {
+            mth_message("Unset", "wrsym", "Symbol %s is Protected.", tag);
+            return expr_new_symbol(SYM_DollarFailed);
+        }
+        if (symtab_remove_matching_rule(SYM_MessageName, lhs, false)) {
+            const Expr* t = lhs->data.function.args[1];
+            if (lhs->data.function.arg_count == 2 && t->type == EXPR_STRING &&
+                strcmp(t->data.string, "usage") == 0) {
+                SymbolDef* d = symtab_lookup(tag);
+                if (d && !d->builtin_func && !d->is_system) symtab_set_docstring(tag, NULL);
+            }
+            return expr_new_symbol(SYM_Null);
+        }
+        char* shown = expr_to_string_outputform(lhs);
+        mth_message("Unset", "norep", "Assignment on %s for %s not found.", tag, shown ? shown : "");
+        free(shown);
+        return expr_new_symbol(SYM_DollarFailed);
+    }
+
     /* Default[f, ...] =. removes a Default value of f: the rule is stored on
      * Default (Protected), but it is f's definition, so f's protection is the
      * one that counts -- as for Set. */

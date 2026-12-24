@@ -74,27 +74,32 @@ goodPrimeInvariants[ctx_Association] := Module[
   r];
 $goodPrimeInvariants = <||>;
 
+goodPrimeWhy::usage = "goodPrimeWhy is the reason of the last None returned by goodPrime, in the words of generalModPWhy: \"bound\" (p divides m), \"constant\" or \"residue\" (no degree-1 prime of the constant or the residue field), \"B\" (one of the finite conditions: a denominator, a leading coefficient, a discriminant, residues that collide or vanish), \"genus\", \"frame\" (G has no root mod p of multiplicity prime to m, or it meets the reference point).";
+goodPrimeWhy = None;
+radicalPrimeNone::usage = "radicalPrimeNone[why] records why in goodPrimeWhy and is None (goodPrime's failure value).";
+radicalPrimeNone[why_String] := (goodPrimeWhy = why; None);
+
 goodPrime::usage = "goodPrime[ctx, p] tests the prime p for good reduction of the component data ctx (keys \"B\", \"genus\", \"F\", \"residues\", \"N\", \"Ep\", \"Bp\"; an optional \"goodQ\" -> Function[{p, rho}, ...] adds the caller's own conditions). It returns <|\"p\" -> p, \"rho\" -> rho, \"a\" -> a|> (rho the image of the residue-field generator, None over Q; a the centre of the reduced frame mod p: the image of ctx[\"alpha\"] when given, else Infinity when gcd(deg G, m) = 1 (infinityFrameQ), else a root of G mod p of multiplicity prime to m) or None.";
 goodPrime[ctx_Association, p_Integer] := Module[
   {B = ctx["B"], x, m, G, Bp = ctx["Bp"], Ep = ctx["Ep"], F = ctx["F"], rho = None, lin, rhos, alphas, a, inv},
   x = B["x"]; m = B["m"]; G = B["G"];
-  If[Mod[m, p] === 0, Return[None]];
+  If[Mod[m, p] === 0, Return[radicalPrimeNone["bound"]]];
   (* constant field Q(i) (Phase 4.1b): reduction needs a prime of Z[i] of
      degree 1, p = 1 mod 4; I maps to gfSqrtMinusOne[p] in gfMod *)
-  If[TrueQ[tragerConstantI] && Mod[p, 4] =!= 1, Return[None]];
+  If[TrueQ[tragerConstantI] && Mod[p, 4] =!= 1, Return[radicalPrimeNone["constant"]]];
   (* radical constants (Phase 4.3b): p needs a prime of degree 1 of the
      constant field (gfConstRoot), through which gfMod reduces them *)
-  If[tragerAlgConstants =!= {} && gfConstRoot[p] === None, Return[None]];
+  If[tragerAlgConstants =!= {} && gfConstRoot[p] === None, Return[radicalPrimeNone["constant"]]];
   inv = goodPrimeInvariants[ctx];
-  If[!denominatorsPrimeToQ[inv["data"], p], Return[None]];
+  If[!denominatorsPrimeToQ[inv["data"], p], Return[radicalPrimeNone["B"]]];
   (* the residue field needs a prime of degree 1 over p: the commonest reason a
      prime fails, so it is tested before the discriminants *)
   If[F["Type"] === "NF",
-    If[!nonzeroModQ[inv["discMu"], p], Return[None]];
+    If[!nonzeroModQ[inv["discMu"], p], Return[radicalPrimeNone["B"]]];
     lin = Select[FactorList[gfMod[F["mu"], p], Modulus -> p], Exponent[#[[1]], F["t"]] === 1 &];
-    If[lin === {}, Return[None]]];
-  If[!AllTrue[inv["nonzero"], nonzeroModQ[#, p] &], Return[None]];
-  If[curveGenus[m, G, x, p] =!= ctx["genus"], Return[None]];
+    If[lin === {}, Return[radicalPrimeNone["residue"]]]];
+  If[!AllTrue[inv["nonzero"], nonzeroModQ[#, p] &], Return[radicalPrimeNone["B"]]];
+  If[curveGenus[m, G, x, p] =!= ctx["genus"], Return[radicalPrimeNone["genus"]]];
   If[F["Type"] === "NF",
     rhos = gfMod[-Coefficient[#[[1]], F["t"], 0] PowerMod[Coefficient[#[[1]], F["t"], 1], -1, p], p] & /@ lin;
     (* a field containing i ("I" -> rep(t)): t -> rho must send i where gfMod
@@ -107,20 +112,20 @@ goodPrime[ctx_Association, p_Integer] := Module[
     If[KeyExistsQ[F, "consts"],
       rhos = Select[rhos, Function[r0, AllTrue[F["consts"],
         gfMod[#[[2]] /. F["t"] -> r0, p] === gfConstImage[#[[1]], p] &]]]];
-    If[rhos === {}, Return[None]];
+    If[rhos === {}, Return[radicalPrimeNone["residue"]]];
     rho = First[rhos]];
   alphas = reduceResidue[F, #, p, rho] & /@ ctx["residues"];
-  If[MemberQ[alphas, 0] || !DuplicateFreeQ[alphas], Return[None]];
+  If[MemberQ[alphas, 0] || !DuplicateFreeQ[alphas], Return[radicalPrimeNone["B"]]];
   (* a caller's further good-reduction conditions (Bronstein's special places,
      Specialize.m brSpecialTorsionOrder): goodQ[p, rho] *)
-  If[KeyExistsQ[ctx, "goodQ"] && !TrueQ[ctx["goodQ"][p, rho]], Return[None]];
+  If[KeyExistsQ[ctx, "goodQ"] && !TrueQ[ctx["goodQ"][p, rho]], Return[radicalPrimeNone["B"]]];
   (* With the residue polynomial at hand, require it to stay squarefree with  *)
   (* no zero root mod p: then NO two residues (of any factor) collide, which  *)
   (* the per-orbit construction needs (its ctx lists only its own residue).   *)
   If[KeyExistsQ[ctx, "R"] && ctx["R"] =!= 1,
     If[!denominatorsPrimeToQ[ctx["R"], p] ||
        !nonzeroModQ[Discriminant[ctx["R"], ctx["Z"]], p] ||
-       !nonzeroModQ[ctx["R"] /. ctx["Z"] -> 0, p], Return[None]]];
+       !nonzeroModQ[ctx["R"] /. ctx["Z"] -> 0, p], Return[radicalPrimeNone["B"]]]];
   (* The reduced class arithmetic (Jacobian.m) needs a root a of G mod p of   *)
   (* multiplicity prime to m -- the image of the characteristic-0 frame root  *)
   (* when there is one, so that P reduces to P.  The ordinary point c of an   *)
@@ -138,17 +143,35 @@ goodPrime[ctx_Association, p_Integer] := Module[
         If[GCD[rootMultiplicity[fieldGF[p], G, ab, x], m] === 1, ab, None]],
     infinityFrameQ[fieldQ[], G, m, x], Infinity,
     True, First[Join[frameRoots[fieldGF[p], G, m, x], {None}]]];
-  If[a === None, Return[None]];
+  If[a === None, Return[radicalPrimeNone["frame"]]];
   If[KeyExistsQ[ctx, "refc"] && ctx["refc"] =!= None,
     If[!nonzeroModQ[G /. x -> ctx["refc"], p] || !nonzeroModQ[ctx["E"] /. x -> ctx["refc"], p] ||
-       (a =!= Infinity && gfMod[a - ctx["refc"], p] === 0), Return[None]]];
+       (a =!= Infinity && gfMod[a - ctx["refc"], p] === 0), Return[radicalPrimeNone["frame"]]]];
+  (* the ordinary place (a0, y0) of a "Pt" reference stays an ordinary place *)
+  (* off the residue places and the frame centre                             *)
+  If[KeyExistsQ[ctx, "refpt"] && ctx["refpt"] =!= None,
+    With[{a0 = ctx["refpt"][[1]], y0 = ctx["refpt"][[2]]},
+      If[!denominatorsPrimeToQ[{a0, y0}, p] || !nonzeroModQ[y0, p] || !nonzeroModQ[G /. x -> a0, p] ||
+         !nonzeroModQ[ctx["E"] /. x -> a0, p] || (a =!= Infinity && gfMod[a - a0, p] === 0),
+        Return[radicalPrimeNone["frame"]]]]];
   <|"p" -> p, "rho" -> rho, "a" -> a|>];
 
 reduceResidue::usage = "reduceResidue[F, a, p, rho] maps the element a of the residue field F to GF(p), sending the generator t to rho.";
 reduceResidue[F_Association, a_, p_Integer, rho_] :=
   gfMod[If[F["Type"] === "NF", kc[F, a] /. F["t"] -> rho, a], p];
 
+residueDivisorDegrees::usage = "residueDivisorDegrees[ctx] is the list of the degrees of the residue divisors Delta(alpha_i) of the component ctx, alpha_i its residues: the numbers of places of the remainder with that residue, as the norm degree of the ideal of Delta(alpha_i) (divisorIdeal) over the residue field.";
+residueDivisorDegrees[ctx_Association] := Table[
+  idealNormDegree[ctx["F"], ctx["B"], divisorIdeal[ctx["F"], ctx["B"], {a}, {1}, ctx["N"], ctx["Ep"], ctx["Bp"]]],
+  {a, ctx["residues"]}];
+
 orderModP::usage = "orderModP[ctx, b, gp] is the order of the class of the divisor Sum_i b_i Delta(alpha_i) of the component ctx after reduction at the good prime gp = <|\"p\" -> p, \"rho\" -> rho|>: the least M >= 1 with M delta principal over GF(p). An internal error past the Weil bound (1 + Sqrt[p])^(2 genus), which bounds the order (no other limit).";
+Trager`OrderModP::coeffs = "The coefficients `1` must be a list of `2` integers, one for each residue of the component.";
+Trager`OrderModP::degree = "The divisor with the coefficients `1` has degree `2`; only a divisor of degree 0 has a class whose order can be computed (the residue divisors have the degrees `3`).";
+orderModP[ctx_Association, b_List, gp_Association] /; !MatchQ[b, {__Integer}] || Length[b] =!= Length[ctx["residues"]] :=
+  (Message[Trager`OrderModP::coeffs, b, Length[ctx["residues"]]]; $Failed);
+orderModP[ctx_Association, b_List, gp_Association] /; residueDivisorDegrees[ctx].b =!= 0 :=
+  (Message[Trager`OrderModP::degree, b, residueDivisorDegrees[ctx].b, residueDivisorDegrees[ctx]]; $Failed);
 orderModP[ctx_Association, b_List, gp_Association] :=
   orderModPSpec[ctx, <|"res" -> ctx["residues"], "b" -> b, "ref" -> None|>, withFrameRoot[ctx, gp]];
 
@@ -213,6 +236,8 @@ goodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = 2, gp, tried =
       throwInternal["goodPrimeSearchBound", <|"primesTried" -> tried - 1, "lastPrime" -> p, "found" -> Length[found]|>]];
     p = NextPrime[p];
     gp = goodPrime[ctx, p];
+    (* the public log, shared with the general engine (Trager`$GoodPrimeLog) *)
+    If[ListQ[Trager`$GoodPrimeLog], AppendTo[Trager`$GoodPrimeLog, {p, If[gp === None, goodPrimeWhy, "good"]}]];
     tragerVerbose[2, "goodPrime " <> ToString[p], If[gp === None, "bad reduction (skipped)", "good"]];
     If[gp =!= None, AppendTo[found, gp]]];
   found];
@@ -246,8 +271,10 @@ torsionOrderWith[ctx_Association, mk_] := Module[{gps, p, q, op, oq, n0p, n0q},
 (* spec <|"res" -> {alpha_i}, "b" -> {b_i}, "ref" -> ref|>:                   *)
 (*     Sum_i b_i Delta(alpha_i) + (reference term),                           *)
 (* with ref None, {"Pinf", n} (n times the place over the characteristic-0    *)
-(* frame root ctx["alpha"]) or {"R0", c, n} (n times the m places over the    *)
-(* ordinary point x = c).  specFrameIdeal builds J = I(-D_fin) and the        *)
+(* frame root ctx["alpha"]), {"R0", c, n} (n times the m places over the      *)
+(* ordinary point x = c) or {"Pt", {a0, y0}, n} (n times the one place       *)
+(* (a0, y0), y0^m = G(a0) != 0, a0 and y0 rational: the place of a one-point *)
+(* model, GroebnerLogPart.m; ctx["refpt"] -> {a0, y0} for goodPrime).  specFrameIdeal builds J = I(-D_fin) and the        *)
 (* coefficient of P in a reduced frame; specIdealX builds I(D) in the working *)
 (* frame (no Pinf term).                                                      *)
 (* -------------------------------------------------------------------------- *)
@@ -280,6 +307,18 @@ specFrameIdeal[F_Association, fr_Association, spec_Association, red_] := Module[
   Which[
     ref === None, Null,
     ref[[1]] === "Pinf", n = ref[[2]],
+    ref[[1]] === "Pt",
+      (* the ordinary place (a0, y0) in the frame, x = a + 1/t, Yt = t^k Y  *)
+      (* (t = x, Yt = Y at infinity): t0 and Yt0 = t0^k y0, and its ideal   *)
+      (* <t - t0, Yt - Yt0> (the basis is a power basis at an ordinary     *)
+      (* point: d_1(t0) != 0).  J = I(-D) gains I(P)^(-n).                 *)
+      If[ref[[3]] =!= 0,
+        Module[{a0 = red[ref[[2, 1]]], y0 = red[ref[[2, 2]]], t0, yt0, IP},
+          t0 = If[fr["a"] === Infinity, a0, kc[F, kInv[F, kc[F, a0 - fr["a"]]]]];
+          yt0 = kc[F, y0 t0^fr["k"]];
+          IP = idealFromGenerators[F, Bt, {PadRight[{kc[F, t - t0]}, Bt["m"]],
+            PadRight[{kc[F, -yt0], Bt["d"][[2]]}, Bt["m"]]}];
+          J = idealTimes[F, Bt, J, idealPower[F, Bt, IP, -ref[[3]]]]]],
     ref[[1]] === "R0",
       (* x - c in the frame: ((a - c) t + 1)/t, or t - c at infinity *)
       poly = If[fr["a"] === Infinity, kc[F, t - red[ref[[2]]]], kc[F, (fr["a"] - red[ref[[2]]]) t + 1]];
@@ -620,7 +659,8 @@ paramGoodSpecialization[ctx_Association, spec_Association, sigma_List] := Module
       If[c0 === $Failed || Together[Gs /. x -> c0] === 0 || Together[Es /. x -> c0] === 0 ||
          Together[Bps /. x -> c0] === 0, Return[pgsFail["the reference point changes"], Module]];   (* a bare Return leaves only the With *)
       sref = {"R0", c0, sref[[3]]}]];
-  If[KeyExistsQ[spec, "facs"] || KeyExistsQ[ctx, "facs"], Return[pgsFail["factor divisors are not specialised"]]];   (* factor divisors: not used with parameters *)
+  If[KeyExistsQ[spec, "facs"] || KeyExistsQ[ctx, "facs"], Return[pgsFail["factor divisors are not specialised"]]];
+  If[MatchQ[sref, {"Pt", __}], Return[pgsFail["a reference place is not specialised"]]];   (* factor divisors: not used with parameters *)
   ctx0 = Join[ctx, <|"B" -> curveBasis[m, Gs, x], "F" -> Fs, "residues" -> ress,
     "N" -> Ns, "E" -> Es, "Ep" -> Eps, "Bp" -> Bps|>];
   If[KeyExistsQ[ctx, "R"] && ctx["R"] =!= 1, ctx0["R"] = Rs];

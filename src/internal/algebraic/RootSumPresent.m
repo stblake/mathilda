@@ -498,7 +498,12 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
   (* calls the CPU budget cannot interrupt; left as a RootSum (with formal     *)
   (* radicals, rootMaxLeaves[] bounds the constant beside them).  A trigRoot  *)
   (* counts by its modulus: its angle is one atom of each Cos and Sin         *)
-  If[!FreeQ[rs, None] || Max[LeafCount /@ (rs /. trigRoot[r_, __] :> r)] > If[ListQ[$radicals], 2, 1] rootMaxLeaves[], None, rs]];
+  (* (#^k - C, C rational: the roots are one real radical times the k-th roots *)
+  (* of +-1, whose half-angle forms have 35 to 39 leaves at #^8 + c and         *)
+  (* #^12 + 1; under the single bound they stayed RootSums that jump, while     *)
+  (* #^8 - 3 was written out)                                                  *)
+  If[!FreeQ[rs, None] || Max[LeafCount /@ (rs /. trigRoot[r_, __] :> r)] > If[ListQ[$radicals] || Length[cl] === 2 && AllTrue[cl, rationalQ], 2, 1] rootMaxLeaves[],
+    None, rs]];
 
 (* ---- the roots of an irreducible cubic over Q (TRAGER_ADVERSARIAL_R3 D09) - *)
 (* p = a z^3 + b z^2 + c z + d, z = t - b/(3 a): t^3 + P t + Q = 0, and its     *)
@@ -807,6 +812,12 @@ irrationalRootsQ[e_] := AnyTrue[Cases[e, RootSum[q_, _] :> q, {0, Infinity}],
     If[!PolynomialQ[p, z] || !AllTrue[CoefficientList[p, z], rationalQ], Return[False, Module]];
     cl = CoefficientList[p, z];
     k = GCD @@ (Flatten[Position[cl, c_ /; c =!= 0, {1}, Heads -> False]] - 1);
+    (* a binomial whose roots of +-1 need half angles (#^8 + c, c > 0): written *)
+    (* out, the real form had 17389 leaves and used up totalTime[] before the   *)
+    (* formal radicals gave 1662 ((1 - x^4)/((x^4 + x^2 + 1) (x^5 - x^3)^(1/4))) *)
+    If[k > 2 && Exponent[p, z] === k,
+      Return[With[{rs = ExplicitRoots[p, z]}, ListQ[rs] && FreeQ[rs, trigRoot] &&
+        Max[LeafCount /@ rs] > rootMaxLeaves[]], Module]];
     (* the quartics in #^k (k <= 2) of abelianRoots too *)
     If[k <= 2 && MemberQ[{3, 4}, Exponent[p, z]/k], Return[True, Module]];
     If[k < 2 || Exponent[p, z] =!= 2 k, Return[False, Module]];
@@ -1378,7 +1389,7 @@ uniformForms[a_, x_Symbol] := Module[{out = {}},
 (* Rioboo in x and in each radical generator (the radicals and the numeric    *)
 (* constants independent symbols), half angles 2 ArcTan[P/(r + Q)],           *)
 (* r^2 = P^2 + Q^2 in the radical tower.  Each under formTime[].             *)
-arcTanForms[a_, gens_List, x_Symbol] := Quiet[Module[{t = a, out = {}, at, rel, back, n0, d0, sym, sback, P, Q, add},
+arcTanForms[a_, gens_List, x_Symbol] := Quiet[Module[{t = a, out = {}, at, rel, back, n0, d0, sym, sback, P, Q, add, early = False, n1 = 0},
   (* HoldAll: the form is built under formTime[] (evaluated as the argument, *)
   (* Rioboo in x over the radicals ran unbounded, 4 s of a 3 s repair, fix C04) *)
   SetAttributes[add, HoldAll];
@@ -1392,6 +1403,7 @@ arcTanForms[a_, gens_List, x_Symbol] := Quiet[Module[{t = a, out = {}, at, rel, 
      {g, Join[{x}, Select[First /@ sback, !FreeQ[# /. sback, x] &]]}];
   (* the half angle over the generator y of index n, s = y^(n/2) *)
   add[Module[{hs = {}},
+    n1 = Length[Flatten[out]];
     {at, rel, back} = Trager`Private`presentAtoms[t, Select[gens, !FreeQ[t, #[[1]]] &], x];
     at = Together[at];
     n0 = Trager`Private`presentReduce[Numerator[at], rel]; d0 = Trager`Private`presentReduce[Denominator[at], rel];
@@ -1400,14 +1412,49 @@ arcTanForms[a_, gens_List, x_Symbol] := Quiet[Module[{t = a, out = {}, at, rel, 
           Module[{s = Unique["hs"], Ss, r},
             Ss = If[EvenQ[n], S /. y^k_. :> If[EvenQ[k], s^(k/2), Indeterminate], S];
             r = Which[FreeQ[S, Alternatives @@ (First /@ rel)], Trager`Private`squareRootPoly[S],
+                      FreeQ[S, Alternatives @@ (First /@ Select[rel, !FreeQ[#[[3]], x] &])], constRadicalSqrt[S, rel, x],
                       EvenQ[n] && FreeQ[Ss, Indeterminate] && FreeQ[Ss, Alternatives @@ (First /@ rel)],
                         With[{z = towerSqrt[Expand[Ss], s, rr[[3]]]}, If[z === None, None, z /. s -> y^(n/2)]],
                       True, None];
-            If[r =!= None, hs = Join[hs, {2 ArcTan[Together[n0/(r + d0)] /. back], 2 ArcTan[Together[n0/(d0 - r)] /. back]}]]]],
+            If[r =!= None, hs = Join[hs, {2 ArcTan[Together[n0/(r + d0)] /. back], 2 ArcTan[Together[n0/(d0 - r)] /. back]}];
+              (* over constant radicals also those of the reciprocal,        *)
+              (* ArcTan[P/Q] = +-Pi/2 - ArcTan[Q/P]: for P/Q = (D^2 - N^2)/   *)
+              (* (2 N D) they are ArcTan[N/D], the first two ArcTan[(D - N)/ *)
+              (* (D + N)], twice the size.  These are tried before Rioboo's   *)
+              (* sums, the smallest first (the search ends at the first      *)
+              (* single continuous ArcTan).  Not without constant radicals:   *)
+              (* 4 x/(w (1 + x^2 + w^2)), 0 at x = 0, came out inverted       *)
+              If[!FreeQ[S, Alternatives @@ (First /@ rel)] && FreeQ[S, Alternatives @@ (First /@ Select[rel, !FreeQ[#[[3]], x] &])],
+                early = True;
+                hs = SortBy[Join[hs, (-2 ArcTan[Together[d0/#] /. back]) & /@
+                  DeleteCases[{Expand[r + n0], Expand[n0 - r]}, 0]], LeafCount]]]]],
         {rr, Select[rel, !FreeQ[#[[3]], x] &]}]];
     hs]];
   out = Flatten[out];
+  If[early, out = RotateLeft[out, n1]];
   DeleteDuplicates[DeleteCases[out, ArcTan[a]]]]];
+
+(* The square root in Q(c)[x] of the rational function S in x whose             *)
+(* coefficients are polynomials in constant radicals c, c^n = b (the relations   *)
+(* rel of presentAtoms): numerator and denominator apart, or None.  The leading *)
+(* coefficient must be a rational square; the others follow from the top, each  *)
+(* one linear in the one looked for, and the square is compared exactly.        *)
+(* squareRootPoly factors over Q and sees no square in (x^6 + 6 c x^5 + ...)^2. *)
+constRadicalSqrt[S_, rel_List, x_Symbol] := With[
+  {n = polySqrt[Numerator[S], rel, x], d = polySqrt[Denominator[S], rel, x]},
+  If[n === None || d === None, None, n/d]];
+polySqrt[p0_, rel_List, x_Symbol] := Module[{red, p, cl, m, l, q, j},
+  red[e_] := Expand[Trager`Private`presentReduce[Expand[e], rel]];
+  p = red[p0]; cl = CoefficientList[p, x];
+  If[!OddQ[Length[cl]], Return[None]];
+  m = (Length[cl] - 1)/2; l = Last[cl];
+  If[!rationalQ[l] || l <= 0 || !rationalQ[Sqrt[l]], Return[None]];
+  l = Sqrt[l];
+  q = ConstantArray[0, m + 1]; q[[m + 1]] = l;     (* q[[i + 1]]: the coefficient of x^i *)
+  Do[q[[j + 1]] = red[(cl[[m + j + 1]] - Sum[q[[i + 1]] q[[m + j - i + 1]], {i, j + 1, m - 1}])/(2 l)],
+    {j, m - 1, 0, -1}];
+  q = q . x^Range[0, m];
+  If[red[q^2 - p] === 0, q, None]];
 
 (* the rotations ArcTan[(P - k Q)/(Q + k P)] of ArcTan[a] (rotate), cheap *)
 rotationForms[a_, x_Symbol] := Module[{sym, sback},
@@ -1878,7 +1925,7 @@ continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
       Do[With[{H = dbgTime["pinned cuts", Quiet[MemoryConstrained[Internal`CPUTimeConstrained[Block[{$fAt = <||>}, pinnedCuts[f, K, x]], pinTime[], $Failed], maxMemory[], $Failed]]]},
           dbg["pinned: ", If[H === $Failed, "FAILED", {LeafCount[H], Cases[H, _UnitStep, Infinity]}]];
           If[H =!= $Failed && H =!= K &&
-             dbgTime["pinned jumps", Quiet[Internal`CPUTimeConstrained[RealJumps[f, H, x], pinTime[], $Failed]]] === {} && ok[H] &&
+             dbgTime["pinned jumps", Quiet[Internal`CPUTimeConstrained[RealJumps[f, H, x], 2 pinTime[], $Failed]]] === {} && ok[H] &&
              dbgTime["step certificate", TrueQ[Quiet[Internal`CPUTimeConstrained[stepCertificate[H, x], pinTime[], False]]]],
             AppendTo[found, H]]],
         {K, DeleteDuplicates[{G, r[[1]]}]}];

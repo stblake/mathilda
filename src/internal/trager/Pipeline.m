@@ -638,7 +638,11 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String, "AlgebraicPa
 TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := tragerDescent @ Module[{r},
   tragerVerbose[1, "TragerIntegrateCurve", "{c(x), m, G}: c Y dx on Y^m = G" -> {a, m, G}, "method" -> method];
   r = catchTrager[integrateComponent[a, x, m, G, method]];
-  If[tragerFailQ[r], failToList[r], r]];
+  (* the curve generator, a symbol of this session (Y16), as the fixed public
+     symbol Trager`Y *)
+  Which[tragerFailQ[r], failToList[r],
+    AssociationQ[r] && MatchQ[Lookup[r, "Y", None], _Symbol?(# =!= None &)], r /. r["Y"] -> Trager`Y,
+    True, r]];
 
 (* The integrand's own logarithms (R6-B05, R6-B06).  A logarithmic          *)
 (* integrand on a curve is often Sum c_i dlog(g_i) for factors g_i of its own *)
@@ -1095,9 +1099,10 @@ presentCurveAnswer[f_, F_, Fxy_, y_Symbol, x_Symbol] := Module[{G},
 
 curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y): exactly, the numerator of the difference reduced modulo Fxy in y, when the derivative is a rational function of x and y, every RootSum of degree at most 6 whose summand is rational in its root first replaced by its exact trace (rootSumTrace, within 2 CPU seconds); a RootSum that is not so replaced, at every point (x0, y0) of the curve over six rational x0, to 60 digits.";
 curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
-  (* y a plain symbol, y' applied afterwards: a RootSum differentiated through
-     yy[x] keeps yy'[x] in its summand and can never become rational *)
-  d = D[ad, x] - D[ad, y] D[Fxy, x]/D[Fxy, y] - f;
+  (* the derivative along the curve (curveDerivative): y a plain symbol, y'
+     applied afterwards; a RootSum differentiated through yy[x] keeps yy'[x]
+     in its summand and can never become rational *)
+  d = curveDerivative[ad, Fxy, y, x] - f;
   (* a RootSum whose summand is rational in its root is the trace of that
      summand: replaced by the trace, exactly (rootSumTrace), the difference is
      a rational function of x and y and the zero test modulo the curve is a
@@ -1115,6 +1120,30 @@ curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
        derivative of the engine's own log terms): the change of variables
        and the presentation checked at points, to 60 digits, at six x0 *)
     curveAntiderivativeAtPointsQ[d, Fxy, y, x]]];
+
+curveDerivative::usage = "curveDerivative[F, Fxy, y, x] is dF/dx on the curve Fxy(x, y) = 0, the derivation d = D_x + y' D_y with y' = -Fxy_x/Fxy_y. A RootSum[P, g] in F is differentiated as one function of x and y: d of the sum is Sum_t (dg - g_t dP/P_t) over the roots t of P, the second term (the moving roots) dropped when every coefficient of dP vanishes on the curve (curveZeroQ). Its parts D_x and D_y apart carry g_t P_x/P_t and g_t P_y/P_t, which cancel only modulo the curve, and are not rational when g is a logarithm: for P with coefficients constant on the curve, such as Z^2 - (1 + x)/y^2 on y^4 = 2 (x + 1)^2, the derivative along the curve is.";
+curveDerivative[F_, Fxy_, y_Symbol, x_Symbol] := Module[{yp = -D[Fxy, x]/D[Fxy, y], rs, hs, G, dG, rules},
+  rs = DeleteDuplicates[Cases[F, _RootSum, {0, Infinity}]];
+  If[rs === {}, Return[D[F, x] + yp D[F, y], Module]];
+  hs = Table[Unique["Trager`Private`curveRS"], {Length[rs]}];
+  G = F /. Thread[rs -> (#[x, y] & /@ hs)];
+  dG = D[G, x] + yp D[G, y];
+  rules = Flatten[Table[With[{h = hs[[k]], dr = curveRootSumD[rs[[k]], yp, Fxy, y, x]},
+      {Derivative[1, 0][h][x, y] -> dr, Derivative[0, 1][h][x, y] -> 0, h[x, y] -> rs[[k]]}], {k, Length[rs]}]];
+  dG /. rules];
+
+curveRootSumD::usage = "curveRootSumD[RootSum[q, fn], yp, Fxy, y, x] is the derivative of the RootSum along the curve, y' = yp (curveDerivative).";
+curveRootSumD[RootSum[q_, fn_], yp_, Fxy_, y_Symbol, x_Symbol] := Module[{Z = Unique["Trager`Private`rsZ"], P, g, dP, dg, cs, moving},
+  (* monic in Z: the roots are those of the monic polynomial, whose
+     coefficients are the functions the roots depend on *)
+  P = Numerator[Together[q[Z]]];
+  P = If[PolynomialQ[P, Z] && Exponent[P, Z] >= 1, Expand[Together[P/Coefficient[P, Z, Exponent[P, Z]]]], P];
+  g = fn[Z];
+  dg = D[g, x] + yp D[g, y];
+  dP = Together[D[P, x] + yp D[P, y]];
+  cs = If[PolynomialQ[Numerator[dP], Z], CoefficientList[Numerator[dP], Z], {Numerator[dP]}];
+  moving = !AllTrue[cs, TrueQ[curveZeroQ[Together[#], Fxy, y]] &];
+  RootSum[q, Evaluate[(If[moving, dg - D[g, Z] dP/D[P, Z], dg]) /. Z -> #1] &]];
 
 rootSumDegree::usage = "rootSumDegree[q] is the degree of the polynomial of the RootSum function q (Infinity when it is not one).";
 rootSumDegree[q_] := Module[{Z = Unique["Trager`Private`rsD"], p}, p = Quiet[Expand[Numerator[Together[q[Z]]]]];

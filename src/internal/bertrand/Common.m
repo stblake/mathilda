@@ -20,6 +20,10 @@ btOption["RepairTime"] = 4;
 btOption["RootSumTime"] = 10;
 btOption["JumpCheckTime"] = 3;
 btOption["MaxMultiple"] = 10000;
+(* CPU seconds for one generator of n E (btGenerator): over a number field the *)
+(* Hensel lift and the half-gcd of degree n deg A grow with n and the field's   *)
+(* degree (78 E over a sextic field, Appendix A.1, did not finish in minutes)  *)
+btOption["GeneratorTime"] = 30;
 
 (* -------------------------------------------------------------------------- *)
 (* The verbose trace, Bertrand`$VerboseLevel: the shared trace of the         *)

@@ -1036,6 +1036,12 @@ QBasisDivisors[taus_List] := Module[{A, Rr, piv, N0},
 TorsionRealise[T_, pending_, Y_, bound_: 24, verbose_: False] := Catch[Module[
   {gens = T["gens"], g, q = T["q"], places, toM, add, c, realise, out = {}, rest = {}, P, got, qb, ns, terms, beta},
   g = pending[[1, 2, 1, 1]];
+  (* genus >= 2 with one place at infinity: the reduced divisors of Cantor *)
+  (* under a CPU budget: the arithmetic over the field of places with Root
+     coordinates (a quartic field: 7 s on D[Log[1 + x^2 + Sqrt[x^5 + x + 1]], x])
+     grows with the degree; past the budget the step declines as before *)
+  If[OddQ[Exponent[q, g]] && Exponent[q, g] >= 5,
+    Throw[Quiet[Internal`CPUTimeConstrained[HypTorsionRealise[T, pending, Y, Min[bound, 12], verbose], pmtHypTorsionBudget, None]], "tors"]];
   If[Exponent[q, g] =!= 3 || ! FreeQ[q, Alternatives @@ DeleteCases[gens, g]] || AnyTrue[pending, #[[2, 1, 1]] =!= g &], Throw[None, "tors"]];
   places = Cases[Flatten[Thread[{#[[2]], #[[3]]}] & /@ pending, 1], {_, tau_} /; tau =!= 0];
   If[! FreeQ[{#[[1, 2]], #[[1, 3]], #[[2]]} & /@ places, Alternatives @@ gens], Throw[None, "tors"]];
@@ -1065,6 +1071,97 @@ TorsionRealise[T_, pending_, Y_, bound_: 24, verbose_: False] := Catch[Module[
         " - (", Total[ns], ") oo has order ", got[[1]], "; logand with coefficient ", RR[beta/got[[1]]]]],
       {bn, qb}]];
   out], "tors"];
+
+(* HypTorsionRealise[T, pending, Y, bound, verbose]
+   The torsion step of Realise (Chapter 17) on y^2 = q(g), deg q = 2 genus + 1
+   >= 5 (one place at infinity), places with constant coordinates: the
+   residues of the pending places over a Q-basis (beta_j) of their Q-span,
+   tau_P = sum_j n_Pj beta_j, and each D_j = sum_P n_Pj (P - oo) realised by
+   HypSum: mu_j the least multiple <= bound with mu_j D_j principal and u_j
+   its Miller function, recorded with coefficient beta_j/mu_j.  Returns a
+   list of {coefficient, pair} (TorsionRealise's format) or None (a class of
+   order > bound, or a place with non-constant coordinates).               *)
+pmtHypTorsionBudget = 20;   (* CPU seconds for the genus >= 2 torsion step *)
+HypTorsionRealise[T_, pending_, Y_, bound_, verbose_: False] := Catch[Module[
+  {gens = T["gens"], g, q = T["q"], places, qb, out = {}, beta, ns, terms, got},
+  g = pending[[1, 2, 1, 1]];
+  If[! FreeQ[q, Alternatives @@ DeleteCases[gens, g]] || AnyTrue[pending, #[[2, 1, 1]] =!= g &], Throw[None, "htors"]];
+  places = Cases[Flatten[Thread[{#[[2]], #[[3]]}] & /@ pending, 1], {_, tau_} /; tau =!= 0];
+  If[places === {} || ! FreeQ[{#[[1, 2]], #[[1, 3]], #[[2]]} & /@ places, Alternatives @@ gens], Throw[None, "htors"]];
+  qb = QBasisDivisors[places[[All, 2]]];
+  If[qb === None, Throw[None, "htors"]];
+  Do[{beta, ns} = bn;
+    terms = Cases[Thread[{{#[[1, 2]], #[[1, 3]]} & /@ places, ns}], {_, n_} /; n != 0];
+    got = HypSum[q, g, Y, terms, bound];
+    If[got === None, Throw[None, "htors"]];
+    AppendTo[out, {RR[beta/got[[1]]], got[[2]]}];
+    pmdNote["torsionOrder", <|"divisor" -> terms, "order" -> got[[1]], "coefficient" -> RR[beta/got[[1]]]|>];
+    If[verbose, Print["      torsion (genus ", (Exponent[q, g] - 1)/2, "): the divisor ",
+      StringRiffle[(ToString[#[[2]]] <> "*(" <> ToString[#[[1, 1]], InputForm] <> ", " <> ToString[#[[1, 2]], InputForm] <> ")") & /@ terms, " + "],
+      " - (", Total[terms[[All, 2]]], ") oo has order ", got[[1]], "; logand with coefficient ", RR[beta/got[[1]]]]],
+    {bn, qb}];
+  out], "htors"];
+
+(* HypSum[q, g, Y, terms, bound]
+   On y^2 = q(g), deg q odd >= 5, terms = {{{x0, y0}, n}, ...} affine places with
+   constant coordinates: {mu, {h0, h1}}, mu <= bound least with mu S principal,
+   S = sum n (P - oo), and h = h0 + h1 y with div(h) = mu S; or None.  Cantor's
+   reduced divisors {a, b} (a monic, deg b < deg a, a | b^2 - q) carry the
+   function: with the invariant (sum so far) = (D - deg(D) oo) + div(h),
+     - a place with n < 0 is |n| times its conjugate, -(P - oo) = (Pbar - oo)
+       - div(g - x0), so h gains (g - x0)^(-|n|);
+     - the composition D1 + D2 = D3 + div(d), d = gcd(a1, a2, b1 + b2): h d;
+     - the reduction D = D' + div((y - b)/a'), a' = (q - b^2)/a, D' = {a', -b
+       mod a'} (the other intersections of y = b(g), conjugated): h (y - b)/a'.
+   Then mu S = mu (D - deg oo) + div(h^mu), and the multiples of D are summed with
+   their own functions until D_mu = 0.  The arithmetic is over the field of the
+   coordinates, every coefficient by RR (RootReduce): the zero tests are exact.  *)
+HypSum[q_, g_Symbol, Y_, terms_List, bound_Integer] := Catch[Module[
+  {gen = (Exponent[q, g] - 1)/2, cn, rem, quo, xgcd, compose, reduce, add, D = {1, 0}, num = 1, den = 1, P, n, r, E, hE, k},
+  cn[p_] := With[{cl = RR /@ CoefficientList[Expand[p], g]}, Expand[cl . g^Range[0, Length[cl] - 1]]];
+  rem[a_, b_] := cn[PolynomialRemainder[cn[a], cn[b], g]];
+  quo[a_, b_] := With[{qr = PolynomialQuotientRemainder[cn[a], cn[b], g]},
+    If[cn[qr[[2]]] =!= 0, Throw[None, "hsum"]]; cn[qr[[1]]]];
+  (* {d, s, t}: s a + t b = d, d monic *)
+  xgcd[a0_, b0_] := Module[{r0 = cn[a0], r1 = cn[b0], s0 = 1, s1 = 0, t0 = 0, t1 = 1, qq, lc},
+    While[r1 =!= 0,
+      qq = cn[PolynomialQuotient[r0, r1, g]];
+      {r0, r1} = {r1, cn[r0 - qq r1]}; {s0, s1} = {s1, cn[s0 - qq s1]}; {t0, t1} = {t1, cn[t0 - qq t1]}];
+    lc = RR[Coefficient[r0, g, Exponent[r0, g]]];
+    If[lc === 0, Throw[None, "hsum"]];
+    {cn[r0/lc], cn[s0/lc], cn[t0/lc]}];
+  (* {D3, d} with D1 + D2 = D3 + div(d) *)
+  compose[{a1_, b1_}, {a2_, b2_}] := Module[{d0, e1, e2, d, c1, c2, a, b},
+    {d0, e1, e2} = xgcd[a1, a2];
+    {d, c1, c2} = xgcd[d0, b1 + b2];
+    a = quo[a1 a2, d^2];
+    b = If[Exponent[a, g] === 0, 0, rem[quo[c1 e1 a1 b2 + c1 e2 a2 b1 + c2 (b1 b2 + q), d], a]];
+    {{a, b}, d}];
+  (* {D', factor num, factor den} with D = D' + div(num/den) *)
+  reduce[{a0_, b0_}] := Module[{a = a0, b = b0, fn = 1, fd = 1, a1, lc},
+    While[Exponent[a, g] > gen,
+      a1 = quo[q - b^2, a];
+      lc = RR[Coefficient[a1, g, Exponent[a1, g]]]; a1 = cn[a1/lc];
+      fn = PolynomialRemainder[Expand[fn (Y - b)], Y^2 - q, Y]; fd = fd a1;
+      a = a1; b = If[Exponent[a, g] === 0, 0, rem[-b, a]]];
+    {{a, b}, fn, fd}];
+  add[D1_, D2_] := Module[{c = compose[D1, D2], rd},
+    rd = reduce[c[[1]]];
+    {rd[[1]], c[[2]] rd[[2]], rd[[3]]}];
+  Do[{P, n} = term;
+    If[n < 0, P = {P[[1]], -P[[2]]}; den = den (g - P[[1]])^(-n); n = -n];
+    Do[r = add[D, {g - P[[1]], RR[P[[2]]]}];
+      D = r[[1]]; num = PolynomialRemainder[Expand[num r[[2]]], Y^2 - q, Y]; den = den r[[3]],
+      {n}],
+    {term, terms}];
+  k = 1; E = D; hE = {1, 1};
+  While[E =!= {1, 0},
+    If[k >= bound, Throw[None, "hsum"]];
+    r = add[E, D]; k++;
+    E = r[[1]]; hE = {PolynomialRemainder[Expand[hE[[1]] r[[2]]], Y^2 - q, Y], hE[[2]] r[[3]]}];
+  num = PolynomialRemainder[Expand[num^k hE[[1]]], Y^2 - q, Y]; den = den^k hE[[2]];
+  {k, Collect[Numerator[#], g, RR]/Collect[Denominator[#], g, RR] & /@
+    {Can[Coefficient[num, Y, 0]/den], Can[Coefficient[num, Y, 1]/den]}}], "hsum"];
 
 (* Laurent expansions at a place by polynomial arithmetic (no Series: the kernel's
    Series is not relied on for exactness -- Mathilda leaves a large radical quotient
@@ -1160,7 +1257,24 @@ SecondKindAtInfinityQ[T_, rem_] := Module[{dg, rr},
    f dx there minus Sum_i c_i ord_{oo_+-}(u_i) over the logands u_i already split off with
    coefficients c_i.  Returns None when no condition is needed (an odd-degree model: one
    place at infinity), "unknown" when r_+- cannot be computed (several generators and a
-   pole of f dx at infinity), else {r_+, r_-, {{c_i, ord_+(u_i), ord_-(u_i)}, ...}}.  *)
+   pole of f dx at infinity), else {r_+, r_-, {{c_i, ord_+(u_i), ord_-(u_i)}, ...}}.
+
+   Why a certificate on an even-degree model is a proof (SI II, Proposition 17.5.12(iii)
+   states the odd-degree case only).  Write y^2 = q, deg q = 2 g + 2, and let D_k be the
+   component on the k-th element of a Q-basis (of the residues and the c_i) of the residue
+   divisor of f dx - Sum_i c_i du_i/u_i, all places included, scaled to integers:
+       D_k = Sum_P n_P P + c_+ oo_+ + c_- oo_-.
+   (1) If f has an elementary integral, some multiple of D_k is principal (Corollary 7.6
+       applied to all the places, those over infinity too), so D_k is torsion.
+   (2) The residue theorem gives Sum_P n_P + c_+ + c_- = 0.  When c_+ = c_- (the condition
+       tested), Sum_P n_P = -2 c_+ is even.
+   (3) Modulo a good prime with a root r of q, R = (r, 0) has 2 R ~ oo_+ + oo_-, so
+           Sum_P n_P (P - R) ~ Sum_P n_P P + c_+ (oo_+ + oo_-) = D_k mod p:
+       the class whose order OddModel and DivisorOrderModP compute (R moved to infinity)
+       is the reduction of D_k itself, not that of a multiple of it.
+   Orders incompatible at two primes then give D_k infinite order (part (ii) of the
+   Proposition, any degree), against (1).  Without c_+ = c_- step (3) fails, and the
+   component is withheld. *)
 InfDivisorData[T_, f_, detLogs_, g_] := Module[{q = T["q"], dg, rr, vals, exact, vD, exactD, orders = {}, vu, ex},
   If[OddQ[Exponent[q, g]], Return[None]];
   dg = T["derivs"][[Position[T["gens"], g][[1, 1]]]];
@@ -3647,7 +3761,7 @@ pmtGeneratorCount[f_, x_Symbol] := Module[{logs, expo, trig, inv, groups},
 pmtConfirmCertificate::usage = "pmtConfirmCertificate[f, x, r] passes the result r of the surface integrator through unless it is a non-elementarity certificate; a certificate stands only when an independent decider confirms it -- Risch`ElementaryIntegralQ[f, x] === False for a radical-free f, a certificate of Integrate`Bronstein[f, x] otherwise -- and becomes {\"failed\", ...} otherwise. The tower builder does not prove its generators independent (adversarial review 2026-11-14: E^((2+I) x) beside E^(2 x) and E^(I x), E^x beside a flattened Sqrt[E^x + 1], and x^(x-1) beside x^x on a rebuilt tower each gave a false certificate); both deciders treat a dependent tower as undecided.";
 (* the reason of the failure tuple for a residue divisor that was neither realised
    nor certified non-torsion (the internal status of AnalyseSteps) *)
-pmtTorsionReason = "torsion divisor not realised (torsion orders are computed on elliptic cubic models only, and no non-torsion certificate applies)";
+pmtTorsionReason = "torsion divisor not realised (torsion orders are computed with one place at infinity on elliptic cubic models (order <= 24) and on y^2 = q, deg q odd (order <= 12), and no non-torsion certificate applies)";
 pmtConfirmCertificate[f_, x_Symbol, r_] := Module[{c, ks},
   (* the status protocol of the surface entry is: an antiderivative,
      {"not elementary", ...} or {"failed", reason, ...}; the internal torsion

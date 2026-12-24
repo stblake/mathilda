@@ -193,6 +193,12 @@ rationalElementInverse[F_Association, B_Association, u_List] := Module[{d, P, in
 
 tragerOrbitLogTerms::usage = "tragerOrbitLogTerms[ctx] (or tragerOrbitLogTerms[ctx, sym]) is the logarithmic part one Galois orbit of residues at a time (see the comment above): {{q, k, p}, ...} in the format of kauersLogTerms (contribution (1/k) Sum_{q(gamma)=0} gamma Log[p(gamma)]), or $Failed when some orbit divisor has no principal multiple (the caller then uses the Q-basis construction). Factors of R whose roots are rational multiples of each other (q_j(Z) = c_j^d q(Z/c_j), orbitScaleGroups) form one orbit class over Q(gamma), gamma a root of the first: the residues c_j gamma, the divisor Sum_j L c_j Delta(c_j gamma) (L the common denominator of the c_j). With a characteristic-0 frame root the divisor is completed to degree 0 by a multiple of the place P over the root (degree 1); otherwise by a multiple of (x - c)_0 after scaling by m. With sym True the divisor is symmetrised instead (residueSymmetry, msym = e): Sum_j L c_j Sum_{d | rad e} (rad e/d) mu(d) Delta(W^d - (c_j gamma)^d), of degree 0 without a reference.";
 tragerOrbitLogTerms[ctx0_Association] := tragerOrbitLogTerms[ctx0, False];
+(* a context built by hand (from componentResiduePolynomial and curveBasis) need
+   not name the curve generator: the terms are then written in Trager`Y.  Without
+   this the Missing[...] of ctx["Ysym"] was taken for the generator, and the public
+   value came back full of private symbols after a $RecursionLimit overflow *)
+tragerOrbitLogTerms[ctx0_Association, sym_] /; !KeyExistsQ[ctx0, "Ysym"] :=
+  tragerOrbitLogTerms[Append[ctx0, "Ysym" -> Trager`Y], sym];
 tragerOrbitLogTerms[ctx0_Association, sym_] := Module[
   {ctx = withFrameAlpha[ctx0], B = ctx0["B"], Z = ctx0["Z"], c, facs, groups, out = {}, failed = False,
    msym, rad, W = Unique["W"]},

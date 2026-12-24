@@ -82,14 +82,15 @@ static void test_index3_certificates(void) {
           " \"pre-pass answered: Trager's certificate\"]");
 }
 
-/* Trager proves the integral elementary: the method still declines (its answer
- * is not replaced), quickly, without the mod-p certificate search */
+/* Trager proves the integral elementary: the method skips the mod-p certificate
+ * search, and its own torsion step (genus 2, places over a quartic field)
+ * realises the divisor; it declined here before the step existed */
 static void test_elementary_known(void) {
     run("f3 = D[Log[1 + x^2 + Sqrt[x^5 + x + 1]], x];");
     TRUE_("With[{t = Timing[Integrate`ParallelMixedTower[f3, x]]},"
-          " t[[1]] < 5 && MatchQ[t[[2]], {\"failed\", _String, ___}]]");
+          " t[[1]] < 30 && PossibleZeroQ[D[t[[2]], x] - f3]]");
     TRUE_("With[{d = ParallelMixed`ParallelMixedData[f3, x]},"
-          " d[\"Verdict\"] === \"Failed\" && d[\"Torsion\"][\"NonTorsion\"] === None &&"
+          " d[\"Verdict\"] === \"Elementary\" && d[\"Torsion\"][\"NonTorsion\"] === None &&"
           " d[\"Prepasses\"][[1, \"Name\"]] === \"TragerConsult\" && d[\"Prepasses\"][[1, \"Answered\"]] === False &&"
           " d[\"Prepasses\"][[1, \"Attempts\", 1, \"Verdict\"]] === \"Elementary\"]");
     TRUE_("StringContainsQ[StringJoin[Reap[Block[{Print = Sow[StringJoin[ToString /@ {##}]] &},"
@@ -133,6 +134,28 @@ static void test_logderivatives_never_certified(void) {
           " x^3 + Sqrt[x^6 + x + 1], x + Sqrt[x^3 + 1], 2 + Sqrt[x^3 + 1], x + (x^3 + 1)^(1/3),"
           " 1 + (x^3 - x)^(1/3), x^2 + Sqrt[x^5 - x]},"
           " ParallelMixed`ParallelMixedData[Together[D[Log[#], x]], x, \"Prepasses\" -> False][\"Verdict\"] =!= \"NotElementary\" &]");
+    /* even degree, the argument beside InfDivisorData: several logands, both
+     * places at infinity in the residue divisor */
+    TRUE_("AllTrue[{Log[x^2 + Sqrt[x^4 + x + 1]], 2 Log[x - 1 + Sqrt[x^4 + 3]] + Log[x + Sqrt[x^4 + 3]],"
+          " Log[x^3 + x + Sqrt[x^6 + x + 2]]},"
+          " Quiet[ParallelMixed`ParallelMixedData[D[#, x], x, \"Prepasses\" -> False]][\"Verdict\"] =!= \"NotElementary\" &]");
+}
+
+/* The torsion step of Realise in genus >= 2 (HypSum, Cantor's reduced
+ * divisors carrying their function): the residue divisor of Appendix A.3 lies
+ * over two primes and is principal only jointly, div((y - i)/(y + i)); it was
+ * "torsion divisor not realised" (elliptic cubic models only).  The Miller
+ * functions of the orders 5 and 2 on y^2 = x^5 + 1, and no order <= 12 for a
+ * point of infinite order. */
+static void test_genus2_torsion_step(void) {
+    TRUE_("With[{f = (5 x + 1)/((x^2 - 1) Sqrt[(x + 1)^2 (x - 1)^3 - 1])},"
+          " With[{d = ParallelMixed`ParallelMixedData[f, x]},"
+          " d[\"Verdict\"] === \"Elementary\" && PossibleZeroQ[D[d[\"Result\"], x] - f]]]");
+    TRUE_("ParallelMixed`Private`HypSum[x^5 + 1, x, Y, {{{0, 1}, 1}}, 12] === {5, {-1, 1}}");
+    TRUE_("With[{r = ParallelMixed`Private`HypSum[x^5 + 1, x, Y, {{{0, 1}, 1}, {{0, -1}, -1}}, 12]},"
+          " r[[1]] === 5 && PolynomialRemainder[Expand[Together[x^5 (r[[2, 1]] + r[[2, 2]] Y)] - (Y - 1)^2], Y^2 - x^5 - 1, Y] === 0]");
+    TRUE_("ParallelMixed`Private`HypSum[x^5 + 1, x, Y, {{{-1, 0}, 1}}, 12] === {2, {1 + x, 0}}");
+    TRUE_("ParallelMixed`Private`HypSum[x^5 + 3, x, Y, {{{1, 2}, 1}}, 12] === None");
 }
 
 /* Genus 2 has no Miller functions in the method, so a residue class over a
@@ -159,6 +182,7 @@ int main(void) {
     TEST(test_index2_and_off);
     TEST(test_logderivatives_never_certified);
     TEST(test_genus2_norm_search_realises);
+    TEST(test_genus2_torsion_step);
     printf("parallelmixed_declines: %d assertions passed\n", n_assert);
     return 0;
 }

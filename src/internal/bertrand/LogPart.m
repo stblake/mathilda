@@ -38,14 +38,23 @@ btGenerator[F_Association, A_, B_, n_Integer, f_, x_Symbol] := Module[
   (* A^n is built in characteristic 0 (as in btBasisDivisor) *)
   If[n > btOption["MaxMultiple"],
     throwDecline["a torsion order is too large to build its generator", <|"n" -> n|>]];
-  An = kc[F, A^n];
-  Bn = btHensel[F, A, B, n, f, x];
   NN = n btDeg[A, x];
-  r0 = An; r1 = Bn; t0 = 0; t1 = 1;
-  While[btDeg[r1, x] > NN/2,
-    q = kQuo[F, r0, r1, x];
-    {r0, r1} = {r1, kc[F, r0 - q r1]};
-    {t0, t1} = {t1, kc[F, t0 - q t1]}];
+  (* under btOption["GeneratorTime"] CPU seconds: past it a decline naming the *)
+  (* multiple and the degree of the field, not a run of minutes               *)
+  With[{uv = Quiet[Internal`CPUTimeConstrained[
+      Module[{a0 = kc[F, A^n], b0 = btHensel[F, A, B, n, f, x], s0 = 0, s1 = 1, w0, w1},
+        w0 = a0; w1 = b0;
+        While[btDeg[w1, x] > NN/2,
+          q = kQuo[F, w0, w1, x];
+          {w0, w1} = {w1, kc[F, w0 - q w1]};
+          {s0, s1} = {s1, kc[F, s0 - q s1]}];
+        {a0, w1, s1}], btOption["GeneratorTime"], $Aborted]]},
+    If[uv === $Aborted,
+      throwDecline["the generator of " <> ToString[n] <> " E over a field of degree " <>
+        ToString[If[F["Type"] === "NF", Exponent[F["mu"], F["t"]], 1]] <> " was not built within " <>
+        ToString[btOption["GeneratorTime"]] <> " CPU seconds (btOption[\"GeneratorTime\"])",
+        <|"n" -> n, "degree" -> NN|>]];
+    {An, r1, t1} = uv];
   u = kc[F, -r1]; v = t1;
   If[2 btDeg[v, x] + 2 g + 1 > NN, btVerbose[1, "generator of n E: none (n E not principal)", "n" -> n]; Return[None, Module]];
   norm = kc[F, u^2 - f v^2];

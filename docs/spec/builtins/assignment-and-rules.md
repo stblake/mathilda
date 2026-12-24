@@ -133,6 +133,10 @@ the same machinery; the first two return the **old** value, the rest the new one
 - `Unset[lhs]` or `lhs =.`: Removes any rule whose left-hand side is `lhs`. A
   bare symbol clears its OwnValues, conditional ones (`x := v /; c`) included; a function form (`f[args]`) clears the one
   matching `DownValue` on the head symbol, leaving sibling rules untouched.
+- `f::tag =.` removes the message (v0.7397; it reported `MessageName` as Protected and
+  returned `$Failed`): `f`'s protection decides, as for `Set`, a message that is not
+  defined is `Unset::norep`, and an unset `f::usage` of a symbol that is not a built-in
+  also drops the docstring that `?f` prints.
 - Rules are removed only when their left-hand sides are identical to `lhs` *up
   to renaming of bound pattern variables* — so `f[x_] =.` removes a rule defined
   as `f[y_] := ...`, while `fact[1] =.` leaves the separate `fact[n_]` rule in

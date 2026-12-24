@@ -13,17 +13,22 @@
 (* antiderivative of f(x, s) (Theorem C, docs/notes/TRAGER_PARAMETERS.md,     *)
 (* section 13.3).                                                             *)
 (*                                                                            *)
-(* The ATOMS of an expression are the subexpressions at which a value can be  *)
-(* singular or branched: the base of a negative or fractional power and the   *)
-(* argument of Log, ArcTan or ArcTanh.  Every flat radical b^(k/q) is named   *)
-(* s_b^k with s_b^q = b, so an atom is a rational function N/D of x, p and    *)
-(* the names, N and D reduced modulo the relations.  The locus collects:      *)
-(*   - an atom free of x (Sqrt[a], 1/(4 + a)): N and D;                       *)
-(*   - an atom depending on x: the content of N and of D (the gcd of their   *)
-(*     coefficients in x and the names).  At a point off its zeros N(x, s)   *)
-(*     and D(x, s) are nonzero reduced polynomials, hence nonzero functions  *)
-(*     on the curve (y^q - b irreducible, below);                            *)
-(*   - the flat radicands b(x, p): the leading and trailing coefficients in *)
+(* The locus is the set E of SI II, Definition 14.2.1.  The ATOMS of an        *)
+(* expression are the subexpressions at which a value can be singular or      *)
+(* branched: the base of a negative or fractional power, the argument u of    *)
+(* Log, ArcTan or ArcTanh, and the denominator 1 + u^2 or 1 - u^2 of the       *)
+(* derivative of ArcTan[u] or ArcTanh[u] (u^2 + v^2 for ArcTan[u, v]).  Every *)
+(* flat radical b^(k/q) is named s_b^k with s_b^q = b, so an atom is a        *)
+(* rational function of x, p and the names.  The locus collects:              *)
+(*   - every atom through its NORM over all the names (condNormRational), a   *)
+(*     quotient of coprime polynomials in x and p: numerator and denominator  *)
+(*     when it is free of x (E1), their leading coefficients in x otherwise   *)
+(*     (E2).  The norm is the product of the values of the atom over all the  *)
+(*     choices of the roots, the principal one among them: where it is not    *)
+(*     identically 0, neither is the atom.  (The content of the coordinates,   *)
+(*     used before, misses a zero made by the relations: Sqrt[a x] - 2 Sqrt[x] *)
+(*     has the coordinates 1 and -2 and vanishes at a = 4.)                   *)
+(*   - the flat radicands b(x, p) (E3): the leading coefficients in           *)
 (*     x of their numerators and denominators and of the radical-free        *)
 (*     denominator of f (the norm over the names of the denominator of f     *)
 (*     written in them: its zeros hold every pole of f on every sheet); and,  *)
@@ -41,9 +46,8 @@
 (*     Sqrt[x/(x - b)], a = b) are both seen there;                          *)
 (*   - a RootSum[q, Function[g]]: the leading coefficient and the             *)
 (*     discriminant in Z of q (its roots stay simple and finite), and for     *)
-(*     every atom h(Z, x) of g the resultant in Z of q with the leading       *)
-(*     coefficient in x of N and of D (no root makes h identically 0 or      *)
-(*     infinite).                                                             *)
+(*     every atom h(Z, x) of g the resultant in Z of q with the polynomials   *)
+(*     (E1) and (E2) give for h (E4).                                         *)
 (* Off the union of their zeros every atom of F and f is analytic and nonzero *)
 (* at (x0, s) for x0 off a nowhere dense set, so D_x F - f, zero at the       *)
 (* generic points of a neighbourhood of (x0, s), is zero at (x0, s).          *)
@@ -84,12 +88,15 @@
 condFlatRadicalQ::usage = "condFlatRadicalQ[b] is True when the radicand b holds no radical.";
 condFlatRadicalQ[b_] := FreeQ[b, Power[_, _Rational]];
 
-condAtoms::usage = "condAtoms[e] is the list of atoms of e outside its RootSums: the bases of the fractional and negative integer powers and the arguments of Log, ArcTan and ArcTanh.";
+condAtoms::usage = "condAtoms[e] is the list of atoms of e outside its RootSums: the bases of the fractional and negative integer powers, the arguments u of Log, ArcTan and ArcTanh, and the denominators 1 + u^2 of D[ArcTan[u]], 1 - u^2 of D[ArcTanh[u]] and u^2 + v^2 of D[ArcTan[u, v]].";
 condAtoms[e_] := With[{g = e /. RootSum[__] -> 0},
   DeleteDuplicates[Join[
     Cases[{g}, Power[b_, r_Rational] :> b, {0, Infinity}],
     Cases[{g}, Power[b_, r_Integer /; r < 0] :> b, {0, Infinity}],
-    Cases[{g}, (Log | ArcTan | ArcTanh)[u__] :> Sequence[u], {0, Infinity}]]]];
+    Cases[{g}, (Log | ArcTan | ArcTanh)[u_] :> u, {0, Infinity}],
+    Cases[{g}, ArcTan[u_] :> 1 + u^2, {0, Infinity}],
+    Cases[{g}, ArcTanh[u_] :> 1 - u^2, {0, Infinity}],
+    Cases[{g}, ArcTan[u_, v_] :> u^2 + v^2, {0, Infinity}]]]];
 
 condNamed::usage = "condNamed[h, rad] is {N, D, ok}: h with each flat radical b^r written as s_b^(r q_b) (rad: the association b -> {s_b, q_b}), over a common denominator, N and D reduced modulo s_b^q_b = b; ok is False when h holds anything else (a function, a nested radical).";
 condNamed[h_, rad_Association] := Module[{g, t, n, d, red},
@@ -105,12 +112,6 @@ condNamed[h_, rad_Association] := Module[{g, t, n, d, red},
   (* a reduction through a rational radicand can bring a denominator back *)
   t = Together[n/d];
   {Numerator[t], Denominator[t], True}];
-
-condContent::usage = "condContent[p, ps] is the content of the polynomial p in all variables but the parameters ps (the gcd of its coefficients), a polynomial in ps; p itself when it involves only ps.";
-condContent[p_, ps_List] := Module[{vs = Complement[Variables[p], ps], cs},
-  If[vs === {}, Return[p, Module]];
-  cs = DeleteCases[Flatten[{CoefficientList[p, vs]}], 0];
-  If[cs === {}, 0, PolynomialGCD @@ cs]];
 
 condFactors::usage = "condFactors[polys, ps] are the distinct irreducible factors involving the parameters ps of the polynomials polys (rational functions are read through their numerator and denominator), each primitive with a positive leading coefficient.";
 condFactors[polys_List, ps_List] := Module[{ps2, fs},
@@ -179,11 +180,37 @@ condNorm::usage = "condNorm[P, cn] is the norm of the polynomial P over the name
 condNorm[P_, cn_List] := Fold[Function[{acc, t}, If[FreeQ[acc, t[[1]]], acc,
     With[{c = Together[t[[3]]]}, Resultant[acc, Expand[Denominator[c] t[[1]]^t[[2]] - Numerator[c]], t[[1]]]]]], P, cn];
 
-condLeading::usage = "condLeading[P, vs] is one nonzero coefficient of the polynomial P in the variables vs (its first in CoefficientRules order), a polynomial in the others: nonzero at s, P stays a nonzero polynomial in vs there.";
-condLeading[P_, vs_List] := With[{r = CoefficientRules[Expand[P], vs]}, If[r === {}, 0, r[[1, 2]]]];
+condNormRational::usage = "condNormRational[{N, D}, cn] is the norm over the names cn ({t, q, c}, t^q = c) of the rational function N/D of the names, a quotient {n, d} of coprime polynomials free of the names: the product of the values of N/D over all choices of the roots.";
+condNormRational[nd_List, cn_List] := Module[{nm, t},
+  (* Resultant[P, Den[c] t^q - Num[c], t] is, up to sign, Den[c]^deg_t(P) times
+     the product of P over the roots t *)
+  nm[P_] := Fold[Function[{acc, v}, If[FreeQ[acc, v[[1]]], acc^v[[2]],
+      With[{c = Together[v[[3]]], a = Together[acc]},
+        Together[Resultant[Numerator[a], Expand[Denominator[c] v[[1]]^v[[2]] - Numerator[c]], v[[1]]]/
+          (Denominator[c]^Exponent[Numerator[a], v[[1]]] Denominator[a]^v[[2]])]]]], P,
+    Select[cn, !FreeQ[nd, #[[1]]] &]];
+  t = Together[nm[nd[[1]]]/nm[nd[[2]]]];
+  {Numerator[t], Denominator[t]}];
+
+condAtomPolys::usage = "condAtomPolys[{N, D}, cn, x] is the pair of polynomials free of x that (E1) or (E2) gives for the atom N/D: the numerator and denominator of its norm over the names cn, or their leading coefficients in x; None when the norm is 0 (the names are not independent: outside the scope).";
+condAtomPolys[nd_List, cn_List, x_Symbol] := Module[{r = condNormRational[nd, cn]},
+  If[r[[1]] === 0, None, Function[p, With[{e = Expand[p]}, Coefficient[e, x, Exponent[e, x]]]] /@ r]];
+
+condSumAtomPolys::usage = "condSumAtomPolys[{N, D}, cn, x, q, z] is the list of polynomials (E4) gives for the atom N/D inside a sum over the roots of q(z): for each irreducible factor q1 of q, the resultants in z of q1 with the leading coefficients in x of the numerator and denominator of the atom's norm, each reduced modulo q1 first (a leading coefficient divisible by q1 is 0 at every root of it, and the next one leads); None when the atom vanishes or is infinite at every root of a factor.";
+condSumAtomPolys[nd_List, cn_List, x_Symbol, q_, z_Symbol] := Module[{r = condNormRational[nd, cn], out = {}, c, l},
+  Do[
+    Do[
+      c = Reverse[CoefficientList[Expand[p], x]];
+      If[c === {}, Return[None, Module]];
+      l = SelectFirst[Together[PolynomialRemainder[#, q1, z]] & /@ c, # =!= 0 &, None];
+      If[l === None, Return[None, Module]];
+      out = Join[out, {Denominator[l], If[FreeQ[l, z], Numerator[l], Resultant[Numerator[l], q1, z]]}],
+      {p, r}],
+    {q1, First /@ Select[FactorList[q], !FreeQ[#[[1]], z] &]}];
+  out];
 
 (* GenericConditions::usage is set in Trager.m (a public symbol of Trager`) *)
-GenericConditions[f_, F_, x_Symbol] := Module[{ps, kap, f1, F1, ps1, all, rads, consts, rad, cn, cnames, xnames, polys = {}, nd, den, pxs, base, z, qn, out},
+GenericConditions[f_, F_, x_Symbol] := Module[{ps, kap, f1, F1, ps1, all, rads, consts, rad, cn, cnAll, polys = {}, nd, den, pxs, base, z, qn, out},
   ps = tragerParamsOf[{f, F}, x];
   If[ps === {}, Return[{}, Module]];
   (* a parameter with radicals of its own: p = kappa^n (condKappa) *)
@@ -197,23 +224,19 @@ GenericConditions[f_, F_, x_Symbol] := Module[{ps, kap, f1, F1, ps1, all, rads, 
   rads = Select[all, !FreeQ[#, x] &];
   rad = Association[(# -> {Unique["cs"], LCM @@ Cases[{f1, F1}, Power[#, r_Rational] :> Denominator[r], {0, Infinity}]}) & /@ all];
   cn = {rad[#][[1]], rad[#][[2]], #} & /@ consts;
-  cnames = cn[[All, 1]];
-  xnames = rad[#][[1]] & /@ rads;
+  (* every name, the numeric radicals (Sqrt[3]) included: a norm holds no name *)
+  cnAll = {rad[#][[1]], rad[#][[2]], #} & /@ all;
   (* one radical of the parameters: Theorem C (the path argument); several,
      or any left after a kappa step: multiplicatively independent, or none *)
   If[(kap =!= {} && consts =!= {}) || Length[DeleteDuplicates[Together /@ consts]] > 1,
     If[!condIndependentQ[cn[[All, {3, 2}]], ps1], Return[None, Module]]];
-  (* atoms outside the RootSums: an atom free of x by its norm over the
-     names; one depending on x by the content of N and D in x and the names
-     of the radicals of x, or, when they hold radicals of the parameters,
-     by the norm of one coefficient *)
+  (* atoms outside the RootSums (E1), (E2) *)
   Do[
     nd = condNamed[h, rad];
     If[!nd[[3]], Return[None, Module]];
-    polys = Join[polys, Which[
-      FreeQ[h, x], condNorm[#, cn] & /@ nd[[1 ;; 2]],
-      FreeQ[nd[[1 ;; 2]], Alternatives @@ cnames], condContent[#, ps1] & /@ nd[[1 ;; 2]],
-      True, condNorm[condLeading[#, Prepend[xnames, x]], cn] & /@ nd[[1 ;; 2]]]],
+    nd = condAtomPolys[nd[[1 ;; 2]], cnAll, x];
+    If[nd === None, Return[None, Module]];
+    polys = Join[polys, nd],
     {h, DeleteDuplicates[Join[condAtoms[F1], condAtoms[f1]]]}];
   (* radicands and the radical-free denominator of f: degrees, and the
      squarefree profile of all of them together, read on a gcd-free base
@@ -229,9 +252,9 @@ GenericConditions[f_, F_, x_Symbol] := Module[{ps, kap, f1, F1, ps1, all, rads, 
      x^3 - 1, whose resultant with x^3 + 1 gives a^2 + a + 1.) *)
   nd = condNamed[f1, rad];
   If[!nd[[3]], Return[None, Module]];
-  den = condNorm[nd[[2]], Join[{rad[#][[1]], rad[#][[2]], #} & /@ rads, cn]];
+  den = condNorm[nd[[2]], cnAll];
   pxs = Select[Join[Flatten[{Numerator[#], Denominator[#]} & /@ (Together /@ rads)], {den}], !FreeQ[#, x] &];
-  Do[polys = Join[polys, {Coefficient[p, x, Exponent[p, x]], Coefficient[p, x, 0]}], {p, pxs}];
+  polys = Join[polys, Coefficient[#, x, Exponent[#, x]] & /@ pxs];
   base = condGcdFreeBase[pxs, x];
   Do[
     AppendTo[polys, Coefficient[base[[i]], x, Exponent[base[[i]], x]]];
@@ -249,12 +272,9 @@ GenericConditions[f_, F_, x_Symbol] := Module[{ps, kap, f1, F1, ps1, all, rads, 
       Do[
         nd = condNamed[h, rad];
         If[!nd[[3]], Return[None, Module]];
-        Do[With[{lc = condNorm[If[FreeQ[p, x], p, Coefficient[p, x, Exponent[p, x]]], cn]},
-            If[!FreeQ[lc, Alternatives @@ xnames],
-              (* a radical of x in the leading coefficient: its content *)
-              AppendTo[polys, Resultant[condContent[lc, Append[ps1, z]], qn, z]],
-              If[!FreeQ[lc, z], AppendTo[polys, Resultant[lc, qn, z]], AppendTo[polys, lc]]]],
-          {p, nd[[1 ;; 2]]}],
+        nd = condSumAtomPolys[nd[[1 ;; 2]], cnAll, x, qn, z];
+        If[nd === None, Return[None, Module]];
+        polys = Join[polys, nd],
         {h, condAtoms[body]}]],
     {rs, Cases[{F1}, RootSum[q_Function, g_Function] :> {q, g}, {0, Infinity}]}];
   out = Select[polys, FreeQ[#, x] && FreeQ[#, Alternatives @@ (First /@ Values[rad])] &];

@@ -2558,6 +2558,11 @@ Associates a named text string (a "message") with a symbol, written with the
   docstring, so `?symbol` / `Information[symbol]` display it. This is the
   idiomatic way to declare exported symbols in a `BeginPackage[...]` prologue.
 
+- `symbol::usage` for a built-in function or a System symbol with no stored message is
+  its docstring (v0.7397): `Sin::usage`, `MessageName::usage`. It was unevaluated, so
+  `?Sin` printed the text while `Sin::usage` did not. A user symbol without a message
+  stays unevaluated.
+
 **Features**: `HoldFirst`, `Protected`. An unset message stays unevaluated and
 prints in the `symbol::tag` form.
 

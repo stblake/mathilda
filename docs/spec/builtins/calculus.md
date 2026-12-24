@@ -37,6 +37,13 @@ Partial derivative.
   `x` and every limit is free of `x`; with an `x`-dependent limit the `D` stays
   unevaluated (the bound index is never leaked into the result).
 - `D[f, {x, n}, {y, m}, ...]` -- mixed multiple partial derivative.
+- **A RootSum whose polynomial depends on x** (v0.7397): `D[RootSum[P, g], x]` is
+  `RootSum[P, D[g, x] - D[g, #] D[P, x]/D[P, #] &]`: the roots move with x
+  (`t' = -P_x/P_t`). The bound variable is renamed to a private symbol free in both
+  bodies before the body is differentiated, so a body that mentions x only through the
+  root is right too. With `y = x^2`, `D[RootSum[#^2 + 1 &, Log[x - # y] &], x]` is
+  `(2 + 4 x^2)/(x + x^3)`; it was `2/(x + x^3)`, the moving roots dropped. `Dt` is the
+  same with `Dt` in place of `D`.
 - **A Root object of x** (v0.7311): `D[Root[p(#, x) &, k], x]` is
   `-p_x/p_t` at `t = Root[p(#, x) &, k]` (implicit differentiation, valid
   wherever the root is simple), so `D[Root[#^3 - # - x &, 1], x]` is
@@ -2978,7 +2985,9 @@ monotonically down.
     or through the method symbol):
     - `GeneralisedGunther\`GuntherIntegrate[f, x]` — the verified antiderivative
       or `$Failed` (unpresented);
-    - `GeneralisedGunther\`GuntherReduce[f, r, n, m, x]` — Algorithm G on
+    - `GeneralisedGunther\`GuntherReduce[f, r, n, m, x]` (v0.7397: its variable is the
+      public `GeneralisedGunther\`z`, and each fibre carries `"OrdersModP" -> {{p, N_p}, ...}`,
+      the orders at the primes used) — Algorithm G on
       `f r^(-m/n)` as data: `"Status"` (`"pullback"`/`"no"`), `"Reason"`, the
       Hermite part `"G"`, the `"Fibres"` (`"g"`, `"beta"`, `"b"`, `"N"`, `"d"`,
       `"Z"`, `"MinimalPolynomial"` — over a residue field in the generator
@@ -5676,6 +5685,13 @@ sections 9 to 15).
     zeros of its radical of a parameter, and the parameter values where a radicand, a
     denominator, a logarithm's argument or a RootSum polynomial vanishes identically or
     changes its roots.
+  - The conditions follow Definition 14.2.1 of *Symbolic Integration II* (v0.7397): the
+    atoms of a logarithm include `1 + u^2` (ArcTan) and `1 - u^2` (ArcTanh), and the
+    leading coefficients are those of the full norm in x of the numerator and the
+    denominator, not of one coefficient. `1/((x^3 + a) (x^3 + 1)^(1/3))` gives
+    `a != 0 && -1 + a != 0 && -8 + 9 a != 0 && 8 - 27 a + 27 a^2 != 0`; a = 1 and
+    `a^2 + 1 = 0` were missed before. The last two conditions are conservative: they
+    follow from the definition, and the answer may also hold there.
   - F is proven to be an antiderivative wherever no c_i vanishes (Theorem C). The
     conditions on the radicands are taken on a gcd-free base of their numerators and
     denominators (and the radical-free denominator of f), so a radicand that is not
@@ -6553,9 +6569,15 @@ divisors are not Trager's Q-basis divisors. The procedure:
    `u_i = num_i/den_i`, regular there, is `(num_i(x, Phi)/s_i)/(den_i/s_i)` with `s_i`
    the part of `den_i` at those roots, an exact quotient (`gbOPContract`). This
    closes what was declined as `"PlaceConflict"`.
-4. **Stages.** On a one-point model of positive genus only the `"QBasis"` stage
-   runs: the order of the per-value divisor `Delta(gamma) - kappa P` is computed by
-   reduction in a C_ab frame with `P` at infinity. In genus 0 every divisor of
+4. **Stages.** On a one-point model of positive genus the `"PerFactor"` stage runs at
+   the model's place `P` (v0.7397; only the `"QBasis"` stage ran there before): the order
+   of `Delta(gamma) - kappa P` is found by reduction modulo two primes with `P` as a
+   reference place of its own (an ordinary rational place `(a0, y0)`, kept ordinary and
+   off the residue places and the frame centre at every prime used; a rational branch
+   place is the frame root), then `I(N_q Delta(gamma))` has the weighted test in `O_P`. A
+   place at infinity of the model's chart, an infinite order or a failed test gives no
+   verdict, and the `"QBasis"` stage decides. `x/Sqrt[x^4 + 10 x^2 - 96 x - 71]` (two
+   places at infinity) is decided there with the orders `{8, 4}`, in 0.1 s. In genus 0 every divisor of
    degree 0 is principal (Riemann-Roch), so `N_q = 1` with no order search and the
    `"PerFactor"` stage runs on the one-point model too: it is complete there and never
    builds the field of all residues (`1/((x - 2^(1/3)) Sqrt[x^2 + 1])`: a degree-6
@@ -7169,6 +7191,15 @@ nested-radical stage "16a", before Trager (v0.6985, below).
    `$BertrandCascadeBudget`, and an answer that `RootSumPresent\`RealJumps` still sees jump
    (an `ArcTan`, or `c Log[a]` with `c` not real crossing the cut of `Log`) is declined, so the
    later stages answer; `Method -> "Bertrand"` keeps it.
+
+**Generator budget** (v0.7397). One generator of `n E` (the Hensel lift and the half-gcd of
+degree `n deg A`) has at most `btOption["GeneratorTime"]` (30) CPU seconds; past them the
+run declines with the multiple and the degree of the field. Appendix A.1,
+`(39 x^2 + 9 x - 1)/Sqrt[x^6 + 4 x^4 + 10 x^3 + 4 x^2 - 4 x + 1]`, has no rational
+Weierstrass point: its model is over a field of degree 6, and `78 E` there gives
+`{"failed", "the generator of 78 E over a field of degree 6 was not built within 30 CPU
+seconds ..."}` in 30 s, where it did not return in minutes. With `"Cascade"` it declines at
+once (`no rational Weierstrass point`), and the Trager stage answers.
 
 **Examples** (the paper's Sec 3):
 
@@ -9486,7 +9517,16 @@ read or apply the presentation's passes in `Trager``:
   (numeric).
 - `Trager`RootSumCandidates[f, F, x]`: the unverified, unrepaired real candidates for F.
 - `Trager`StepCertificate[F, x]`: True when every pinned cut of F is proved exact.
-- `Trager`ExplicitRoots[p, z]` and `[p, z, v]`: the roots of p in radicals, spelling v.
+- `Trager`ExplicitRoots[p, z]` and `[p, z, v]`: the roots of p in radicals, spelling v. A
+  rational binomial `z^k + c` whose roots of -1 need half angles (`z^8 + 3`, `z^12 + 1`) is
+  written out (v0.7397); it was None, its roots above the leaf bound.
+- `Trager`ContinuityRepair[f, F, x]` (v0.7397): `{G, jumps}`, F with each ArcTan that jumps
+  on the real domain of f replaced by the form with the same derivative and the fewest jumps.
+- `Trager`TraceRadical[g, {x, y}, q, basis]` and `Trager`Idealizer[g, {x, y}, q, basis]`
+  (v0.7397): the q-trace radical of the order spanned by basis on g(x, y) = 0, and its
+  idealizer, the steps of the Round 2 integral basis (chapter 5). On y^2 = x^3 the trace
+  radical of `{1, y}` is `{x, y}` and the idealizer `{1, y/x}`. A malformed argument is
+  `$Failed`.
 - `Trager`RealArcTanhForm[f, F, x]` (v0.7338): F with every `ArcTanh[t]` spelled so that it is
   real wherever t and f are real: `ArcTanh[1/t]` when |t| > 1 on every such interval,
   `ArcTanh[2 t/(1 + t^2)]/2` when |t| < 1 on some and > 1 on others; kept only if it verifies.
@@ -9523,7 +9563,17 @@ of the residue divisors by reduction modulo primes):
 - Set it to `{}`, and every prime the search tries appends `{p, reason}`. The reason is
   `"good"` for a good prime. Otherwise it is why the prime was rejected: `"bound"`,
   `"constant"`, `"residue"`, `"B"`, `"frame"`, `"genus"`, `"split"`, `"degrees"` or
-  `"range"`.
+  `"range"`. The radical engine (y^m = G) logs its primes too (v0.7397; the log was empty
+  for it): `"frame"` is a prime without a root of G of multiplicity prime to m, where the
+  reduced frame cannot be centred.
+- `Trager`OrderModP[ctx, b, gp]` with coefficients that are not one integer per residue is
+  `Trager`OrderModP::coeffs`, and a divisor of nonzero degree `Trager`OrderModP::degree`;
+  both return `$Failed` (they were an internal failure).
+- `Trager`TragerOrbitLogTerms` without a `"Ysym"` key takes `Trager`Y`, and the
+  four-argument `Trager`TragerIntegrateCurve` names the curve generator `Trager`Y`, not a
+  session symbol such as `Y16`.
+- The bound of the general engine (`generalCurveGoodQ`, private) is a sufficient condition
+  for a good prime: the search also accepts primes at which it is False.
 - `Trager`$GoodPrimeRecord` is then the residue-divisor record of the last prime tried.
   It lives on the shifted model x = a + 1/z: its curve record `B` has the variables
   `B["x"] = Trager`z` and `B["y"] = Trager`Y`, and its key `"Back"` maps them to the
@@ -9583,7 +9633,21 @@ its variant over a curve `{"not elementary", "holomorphic remainder: ...", bound
 (9.2(b′)), and `{"not elementary", "residue divisor not torsion: reduction mod p", ...}`
 (Proposition 9.4). A residue divisor that is neither realised nor certified
 non-torsion fails with `"torsion divisor not realised (torsion orders are computed
-on elliptic cubic models only, and no non-torsion certificate applies)"`.
+with one place at infinity on elliptic cubic models (order <= 24) and on y^2 = q, deg q
+odd (order <= 12), and no non-torsion certificate applies)"`.
+
+**The torsion step in genus >= 2** (v0.7397). On `y^2 = q`, `deg q = 2g + 1 >= 5`, the
+residue divisor of the pending places (constant coordinates) is decomposed over a
+Q-basis of the residues, and each `D_j = Sum n_P (P - oo)` is realised with Cantor's
+reduced divisors carrying their function (`HypSum`): the composition
+`D1 + D2 = D3 + div(d)`, the reduction `D = D' + div((y - b)/a')`, a place with
+`n < 0` as its conjugate over `g - x0`, and the least multiple `mu <= 12` with `mu D_j`
+principal gives the logand `u_j` with `div(u_j) = mu D_j`. The arithmetic is exact over
+the field of the coordinates, under 20 CPU seconds. A residue divisor principal only
+jointly over several primes is realised now:
+`(5 x + 1)/((x^2 - 1) Sqrt[(x + 1)^2 (x - 1)^3 - 1])`, divisor of `(y - i)/(y + i)`, was
+"torsion divisor not realised"; the method also finds
+`Log[1 + x^2 + Sqrt[x^5 + x + 1]]` itself.
 
 **Options** of `ParallelIntegrateMixed` (and `ParallelMixedData`):
 `"SplitSpecials"` (Automatic), `"Bounds"` (None: Algorithm 6), `"SpecialExponent"`

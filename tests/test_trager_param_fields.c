@@ -141,6 +141,18 @@ static void test_kappa_back_map(void) {
             " RootSum[-a^2 + a #^2 &, Log[x - a^(3/2) #] # &]");
 }
 
+static void test_condition_atoms(void) {
+    /* Definition 14.2.1: u, 1 + u^2 for ArcTan, 1 - u^2 for ArcTanh; no
+     * condition from a constant term */
+    TR_TRUE("GenericConditions[1/x, ArcTan[a] Log[x], x] === {a, 1 + a^2}");
+    TR_TRUE("Sort[GenericConditions[1/x, ArcTanh[a] Log[x], x]] === Sort[{a, -1 + a, 1 + a}]");
+    TR_TRUE("GenericConditions[1/(2 x + a + 1), Log[2 x + a + 1]/2, x] === {}");
+    /* the second review's three answers: a = 1, a = 4, a^2 + 1 = 0 were missed */
+    TR_TRUE("With[{F = ArcTanh[(x + a)/(x + 1)]}, GenericConditions[D[F, x], F, x] === {-1 + a}]");
+    TR_TRUE("With[{F = Log[Sqrt[a x] - 2 Sqrt[x]]}, Sort[GenericConditions[D[F, x], F, x]] === Sort[{a, -4 + a}]]");
+    TR_TRUE("With[{F = ArcTan[(a x - 1)/(x + a)]}, Sort[GenericConditions[D[F, x], F, x]] === Sort[{a, 1 + a^2}]]");
+}
+
 static void test_generic_conditions(void) {
     /* the exceptional locus */
     TR_TRUE("GenericConditions[1/(a + x^3)^(1/3), Integrate[1/(a + x^3)^(1/3), x, Method -> \"Trager\"], x] === {a}");
@@ -169,7 +181,7 @@ static void test_generic_conditions(void) {
     TR_TRUE("GenericConditions[1/((x^3 + a) (x^3 + 1)^(1/3)),"
             " Sqrt[3] Sqrt[a] ArcTan[x/(1 + x^3)^(1/3)]/(a - 1), x] === {a, -1 + a}");
     TR_TRUE("MatchQ[Integrate[1/((x^3 + a) (x^3 + 1)^(1/3)), x, Method -> \"Trager\", GenerateConditions -> True],"
-            " ConditionalExpression[_, a != 0 && -1 + a != 0]]");
+            " ConditionalExpression[_, a != 0 && -1 + a != 0 && -8 + 9 a != 0 && 8 - 27 a + 27 a^2 != 0]]");
     TR_TRUE("MatchQ[Integrate[(x^2 + a)^(1/3)/x, x, Method -> \"Trager\", GenerateConditions -> True],"
             " ConditionalExpression[_, a != 0]]");
     TR_TRUE("Module[{r = Integrate[x/((x^2 + a) (x^2 + 1)^(1/3)), x, Method -> \"Trager\", GenerateConditions -> True]},"
@@ -236,6 +248,7 @@ int main(void) {
     TF_TIMED(test_kummer_rationalize);
     TF_TIMED(test_kappa_back_map);
     TF_TIMED(test_generic_conditions);
+    TF_TIMED(test_condition_atoms);
     TF_TIMED(test_degree6_radicals);
     printf("trager_param_fields: %d assertions passed\n", tr_assertions);
     return 0;

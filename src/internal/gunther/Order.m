@@ -144,6 +144,7 @@ candidateN[K0_, K_, p1_, q1_, r_, n_, m_, members_, minpoly_, Nmax_] := Module[
      If[FreeQ[ords, None], Break[]],
      {Nn, 1, Max[caps]}];
   found = Select[Transpose[{#[[1]]["p"] & /@ reds, ords}], #[[2]] =!= None &];   (* {p, N_p} *)
+  $gOrders = Transpose[{#[[1]]["p"] & /@ reds, ords}];   (* for GuntherReduce's "OrdersModP" *)
   gVerbose[1, "orders modulo good primes (n = 2)", "good primes" -> (#[[1]]["p"] & /@ reds), "search caps" -> caps,
     "N_p" -> ords];
   If[Length[found] >= 2,

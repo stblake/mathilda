@@ -104,7 +104,35 @@ static void test_good_prime_log(void) {
     TR_TRUE("Trager`$GoodPrimeRecord[\"B\"][\"x\"] === Trager`z && Trager`$GoodPrimeRecord[\"B\"][\"y\"] === Trager`Y &&"
             " Trager`$GoodPrimeRecord[\"Back\"] === {Trager`z -> 1/x, Trager`Y -> y/x^2} && StringMatchQ[ToString[Trager`$GoodPrimeRecord[\"Z\"], InputForm], RegularExpression[\"(Trager`)?Z[0-9]*\"]] &&"
             " StringMatchQ[ToString[Trager`$GoodPrimeRecord[\"K\"][\"t\"], InputForm], RegularExpression[\"(Trager`)?t[0-9]*\"]]");
+    /* the radical engine writes the same log, with the reason of each prime */
+    TR_TRUE("Trager`$GoodPrimeLog = {}; opG = x^4 - 3; opE = (x^2 - 1) (x^2 + 2) opG; opB = Trager`CurveBasis[2, opG, x];"
+            " opR = Trager`ComponentResidues[x^2 + 1, opE, 2, opG, x]; opb = Flatten[opR[\"coeffs\"]];"
+            " opC = Join[opR, <|\"B\" -> opB, \"genus\" -> 1, \"N\" -> x^2 + 1, \"E\" -> opE, \"Ep\" -> D[opE, x]|>];"
+            " opP = Trager`GoodPrimes[opC, 2];"
+            " Cases[Trager`$GoodPrimeLog, {p_, \"good\"} :> p] === {11, 59} &&"
+            " MemberQ[Trager`$GoodPrimeLog, {17, \"frame\"}] && AllTrue[Trager`$GoodPrimeLog[[All, 2]], StringQ]");
+    /* a coefficient vector of the wrong length or of nonzero degree */
+    TR_TRUE("Trager`OrderModP[opC, opb, opP[[1]]] === 1");
+    TR_TRUE("Quiet[Trager`OrderModP[opC, {1}, opP[[1]]]] === $Failed && Check[Trager`OrderModP[opC, {1}, opP[[1]]], \"msg\"] === \"msg\"");
+    TR_TRUE("Quiet[Trager`OrderModP[opC, opb + UnitVector[Length[opb], 1], opP[[1]]]] === $Failed");
     TR_TRUE("Trager`$GoodPrimeLog = None; Trager`$GoodPrimeRecord = None; True");
+}
+
+/* The 4-argument TragerIntegrateCurve names the generator Trager`Y, not a
+ * symbol of the session (Y16). */
+static void test_curve_generator_name(void) {
+    TR_TRUE("With[{r = Trager`TragerIntegrateCurve[1/((x^3 - 1) (x^3 + 2)), x, 3, (x^3 + 2)^2]},"
+            " r[\"Y\"] === Trager`Y && !FreeQ[r[\"Logs\"], Trager`Y]]");
+    /* the two halves of a Round 2 step, over Q and over Q(tpa) */
+    TR_TRUE("Trager`TraceRadical[y^2 - x^3, {x, y}, x] === {x, y} && Trager`Idealizer[y^2 - x^3, {x, y}, x] === {1, y/x}");
+    TR_TRUE("FixedPoint[Trager`Idealizer[y^3 - x^5, {x, y}, x, #] &, {1, y, y^2}] === {1, y/x, y^2/x^3}");
+    TR_TRUE("Together[Last[Trager`Idealizer[y^2 - (x - tpa)^2 (x + 1), {x, y}, x - tpa]] - y/(x - tpa)] === 0");
+    TR_TRUE("Trager`Idealizer[y^2 - x^3, {x, y}, x, {1}] === $Failed");
+    TR_TRUE("Trager`ContinuityRepair[1/(1 + x^2), ArcTan[(x + 1)/(1 - x)], x] === {ArcTan[x], {}}");
+    TR_TRUE("Module[{r}, LoadModule[\"gunther/GeneralisedGunther.m\"];"
+            " r = GeneralisedGunther`GuntherReduce[x/(x^3 - 4), x^3 - 1, 2, 1, x];"
+            " r[\"Fibres\"][[1]][\"OrdersModP\"] === {{5, 3}, {11, 3}, {17, 3}} && !FreeQ[r[\"Fibres\"], GeneralisedGunther`z] &&"
+            " FreeQ[Cases[HoldComplete[r], s_Symbol :> Context[s], {0, Infinity}, Heads -> True], \"GeneralisedGunther`Private`\"]]");
 }
 
 /* A public alias catches the "TragerFail" throw of its implementation: the
@@ -351,6 +379,7 @@ int main(void) {
     test_options();
     test_constants_parameters();
     test_good_prime_log();
+    test_curve_generator_name();
     test_public_failures();
     test_public_values();
     test_twins_and_usages();

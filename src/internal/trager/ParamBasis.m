@@ -146,20 +146,58 @@ paramIntegralBasisData[g0_, y_Symbol, z_Symbol, F_Association] := Module[
     {pr, primes}];
   {M, ConstantArray[d, n]}];
 
-paramRound2Step::usage = "paramRound2Step[F, M, d, h, S, q, y, z] is one Round 2 step at the prime q of F[z] on the order with basis rows M over the denominator d (see ParamBasis.m): {M', d'} for the idealiser of the q-radical, or None when the order is q-maximal (the idealiser is the order itself).";
-paramRound2Step[F_Association, M_List, d_, h_List, S_List, q_, y_Symbol, z_Symbol] := Module[
-  {n = Length[M], t = Unique["tq"], K, phi, lift, T, ker, Jrows, H, tab, Bm, lker, U, Mn, dn, cont},
-  K = Block[{tragerParams = F["vars"]}, extField[t, q /. z -> t]];
-  phi[e_] := kc[K, e /. z -> t];
-  lift[e_] := (e /. t -> z);
+paramTraceRadical::usage = "paramTraceRadical[F, M, d, S, q, z, K, t] is the q-radical q O + (the lifts of the kernel of the trace form mod q) of the order O with basis rows M over d, S the power sums of the curve and K = F[t]/(q(t)): the matrix of its basis in the basis of O (Hermite form), or None when the trace form is nonsingular mod q (the radical is q O).";
+paramTraceRadical[F_Association, M_List, d_, S_List, q_, z_Symbol, K_Association, t_Symbol] := Module[{n = Length[M], T, ker},
   (* the trace matrix of O, T = M S M^T / d^2, polynomial over F[z] *)
   T = Map[rc[F, #/d^2] &, M . S . Transpose[M], {2}];
   If[!AllTrue[Flatten[T], PolynomialQ[#, z] &], throwInternal["paramIntegralBasisTraceNotIntegral"]];
-  (* 1. the q-radical: q O + the lifts of the kernel of T mod q *)
-  ker = kNullSpaceRight[K, Map[phi, T, {2}]];
+  ker = kNullSpaceRight[K, Map[kc[K, # /. z -> t] &, T, {2}]];
   If[ker === {}, Return[None, Module]];
-  Jrows = Join[Map[kc[F, lift[#]] &, ker, {2}], q IdentityMatrix[n]];
-  H = hnfModDet[F, Jrows, z, kc[F, q^n]];
+  hnfModDet[F, Join[Map[kc[F, # /. t -> z] &, ker, {2}], q IdentityMatrix[n]], z, kc[F, q^n]]];
+
+(* Trager`TraceRadical and Trager`Idealizer: the two halves of the step, on a  *)
+(* curve g(x, y) = 0 and an order given by its basis (elements of k(x)[y]).    *)
+round2Setting::usage = "round2Setting[g, x, y, q, basis] is {F, M, d, h, S, q} for Trager`TraceRadical and Trager`Idealizer: the base field, the order spanned by basis over k[x] as rows M (Hermite form) over d, the coefficients h of the monic g, its power sums S, q monic; or $Failed for arguments outside them.";
+round2Setting[g0_, x_Symbol, y_Symbol, q0_, basis_List] := Module[{F = baseField[], g, n, h, s, rows, d, M, q},
+  If[!PolynomialQ[g0, {x, y}] || !PolynomialQ[q0, x] || Exponent[q0, x] < 1 || Exponent[g0, y] < 1 ||
+     !FreeQ[Coefficient[g0, y, Exponent[g0, y]], x], Return[$Failed, Module]];
+  n = Exponent[g0, y];
+  g = Expand[Together[g0/Coefficient[g0, y, n]]];
+  h = Table[kc[F, Coefficient[g, y, j]], {j, 0, n - 1}];
+  q = kMonic[F, kc[F, q0], x];
+  If[Length[basis] =!= n || !AllTrue[basis, PolynomialQ[Together[#], y] || FreeQ[Denominator[Together[#]], y] &], Return[$Failed, Module]];
+  rows = paramReduceY[F, CoefficientList[#, y], h, x] & /@ (Collect[Numerator[Together[#]], y]/Denominator[Together[#]] & /@ basis);
+  d = kMonic[F, kc[F, PolynomialLCM @@ Append[Denominator[Together[#]] & /@ Flatten[rows], 1]], x];
+  M = hnf[F, Map[kc[F, Together[d #]] &, rows, {2}], x];
+  If[Length[M] =!= n || MemberQ[Diagonal[M], 0], Return[$Failed, Module]];
+  s = ConstantArray[0, 2 n - 1]; s[[1]] = n;
+  Do[s[[m + 1]] = kc[F, -(If[m <= n, m h[[n - m + 1]], 0] + Sum[h[[n - i + 1]] s[[m - i + 1]], {i, 1, Min[m - 1, n]}])],
+    {m, 1, 2 n - 2}];
+  {F, M, d, h, Table[s[[k + l - 1]], {k, n}, {l, n}], q}];
+round2Elements::usage = "round2Elements[M, d, y] is the list of the elements of k(x)[y] with coordinate rows M on 1, y, ..., over the denominator d.";
+round2Elements[M_List, d_, y_Symbol] := Together[#/d] & /@ (M . y^Range[0, Length[M] - 1]);
+round2Run::usage = "round2Run[part, g, x, y, q, basis] is Trager`TraceRadical (part \"Radical\") or Trager`Idealizer (\"Idealizer\"), the symbols of g and q other than x and y taken as parameters.";
+round2Run[part_String, g_, x_Symbol, y_Symbol, q_, basis_List] := Block[{tragerParams = Complement[Variables[{g, q, Together[basis]}], {x, y}]},
+  Catch[Module[{st = round2Setting[g, x, y, q, basis], F, M, d, h, S, qm, t = Unique["tq"], K, H},
+    If[st === $Failed, Return[$Failed, Module]];
+    {F, M, d, h, S, qm} = st;
+    If[part === "Radical",
+      K = extField[t, qm /. x -> t];
+      H = paramTraceRadical[F, M, d, S, qm, x, K, t];
+      If[H === None, H = qm IdentityMatrix[Length[M]]];
+      round2Elements[Map[kc[F, #] &, H . M, {2}], d, y],
+      H = paramRound2Step[F, M, d, h, S, qm, y, x];
+      If[H === None, round2Elements[M, d, y], round2Elements[H[[1]], H[[2]], y]]]], "TragerFail"]];
+
+paramRound2Step::usage = "paramRound2Step[F, M, d, h, S, q, y, z] is one Round 2 step at the prime q of F[z] on the order with basis rows M over the denominator d (see ParamBasis.m): {M', d'} for the idealiser of the q-radical, or None when the order is q-maximal (the idealiser is the order itself).";
+paramRound2Step[F_Association, M_List, d_, h_List, S_List, q_, y_Symbol, z_Symbol] := Module[
+  {n = Length[M], t = Unique["tq"], K, phi, lift, H, tab, Bm, lker, U, Mn, dn, cont},
+  K = Block[{tragerParams = Lookup[F, "vars", {}]}, extField[t, q /. z -> t]];
+  phi[e_] := kc[K, e /. z -> t];
+  lift[e_] := (e /. t -> z);
+  (* 1. the q-radical *)
+  H = paramTraceRadical[F, M, d, S, q, z, K, t];
+  If[H === None, Return[None, Module]];
   (* products b_i b_l in b-coordinates: (M_i * M_l mod g) . M^-1 / d *)
   tab = Table[
     paramUpperSolve[F, M, paramReduceY[F, paramPolyTimes[M[[i]], M[[l]]], h, z] ] / d,

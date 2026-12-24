@@ -1,3 +1,19 @@
+# SI II second-pass review: the Mathilda issues (2026-12-24, user: "triage and then fix each"; the named file says "None", the list is second-pass/mathilda-issues.md)
+Plan: ~/.claude/plans/cozy-wobbling-thacker-of-1939f74c-73b2-4687-9fec-462738940c30.md. Worktree Mathilda-si2, branch si2-issues.
+- [x] #18 D of a RootSum with an x-dependent polynomial (silent wrong answer); Trager verifier differentiates along the curve
+- [x] #1 GenericConditions per Definition 14.2.1 (a = 1, a = 4, a^2 + 1 = 0 found)
+- [x] #7 even-degree argument beside InfDivisorData; tests that elementary even-degree integrands are never certified
+- [x] #3 explicit roots of z^8 + c, z^12 + 1; #2 A.5 353 leaves, continuous, 2.1 s (logand power at the root); #5 4 s (goal 2 s not met)
+- [x] #10 per-factor stage on one-point models of positive genus ("Pt" reference place)
+- [x] #6 ParallelMixed torsion step in genus >= 2 (HypSum)
+- [~] #4 Bertrand A.1: declines in 30 s naming 78 E over a degree-6 field (btOption["GeneratorTime"]); no answer (it needs a generator over Q: not Bertrand's method)
+- [x] #8 #9 #11 #12 #13 #14 #15 interface; #17 TraceRadical / Idealizer / ContinuityRepair
+- [x] integrate-family after each phase; full unit tier, check-c99, check-messages before release
+
+## Review: SI II second-pass review (2026-12-24)
+- Not reached: #5's 2 s goal (4 s); #4 an answer (decline instead); the API gaps of #17 that need a design.
+- Book-side notes reported, not made (SI-II is another session's): #7 proposition narrower than the code; #16 GoursatSqrt box (no defect); transcript driver filter; the conservative conditions in ch14; transcripts that change.
+
 # NDSolve polyalgorithm follow-up (2026-12-23, user: "Yes" to fixing the 3 gaps)
 Battery: scratchpad/poly/battery{,2}.m. Three worktree agents:
 - [ ] discont: switching functions in the RHS as events + Filippov sliding (y' == -Sign[y - 0.5] -> 1e25, reference 0.5); ndsolve_discont.c, ndsolve_events.c

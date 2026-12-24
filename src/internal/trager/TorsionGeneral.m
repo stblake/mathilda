@@ -558,7 +558,7 @@ generalCurveBoundMemo[g_, y_Symbol, z_Symbol, m_Integer, Dn_] := generalCurveBou
   <|"q" -> {Coefficient[lcy, z, Exponent[lcy, z]], Coefficient[h, z, Exponent[h, z]], dh},
     "P0" -> Max[m, Exponent[h, z]]|>];
 
-generalCurveGoodQ::usage = "generalCurveGoodQ[ctx, p] is True when p lies outside the finite bad set of generalCurveBound: p > P0, the coefficients of the record's curve and of the quantities q are p-integral and every q is nonzero mod p (at the constant field's chosen degree-1 prime).";
+generalCurveGoodQ::usage = "generalCurveGoodQ[ctx, p] is True when p lies outside the finite bad set of generalCurveBound: p > P0, the coefficients of the record's curve and of the quantities q are p-integral and every q is nonzero mod p (at the constant field's chosen degree-1 prime). It is the hypothesis of Theorem G, sufficient and not necessary: False means only that the theorem does not vouch for p in advance (so for every p <= P0). The search tests each condition at such a prime all the same and uses it when all of them hold.";
 generalCurveGoodQ[ctx_Association, p_Integer] := Module[{cb = generalCurveBound[ctx]},
   cb =!= None && p > cb["P0"] && denominatorsPrimeToQ[{ctx["B"]["g"], ctx["Dn"], cb["q"]}, p] &&
     AllTrue[cb["q"], nonzeroModQ[#, p] &]];

@@ -91,6 +91,7 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
   pending = jobs;
   While[pending =!= {},
     {K, minpoly, members} = First[pending]; pending = Rest[pending];
+    $gOrders = {};
     {Ns, cert} = stage["candidateN", candidateN[K0, K, p1, q1, r, n, m, members, minpoly, nMaxDefault[]]];
     gVerbose[1, "fibre: the integer N (Order.m)", "residue field degree" -> If[minpoly === None, 1, Exponent[minpoly, gz]],
       "members (lambda, eps)" -> members[[All, {1, 2}]], "N tried" -> Ns, "certified" -> cert];
@@ -126,7 +127,7 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
     cF = stage["c_F", fibreCF[K, F, r, n, m]];
     cF = stage["trace", If[minpoly === None, Together[cF[[1]]/cF[[2]]], traceRatNF[K, cF[[1]], cF[[2]]]]];
     total = total + cF;
-    AppendTo[out["fibres"], <|"K" -> K, "minpoly" -> minpoly, "F" -> F|>]];
+    AppendTo[out["fibres"], <|"K" -> K, "minpoly" -> minpoly, "F" -> F, "orders" -> $gOrders|>]];
   (* the third-kind poles (genus one) *)
   If[pDeg[Q3] > 0,
     N3 = pMulMod[K0, p1, pInvModOrFail[K0, pQuo[K0, q1, Q3], Q3], Q3];
