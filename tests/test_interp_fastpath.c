@@ -130,29 +130,47 @@ static bool ff_close(const char* a, const char* b, double tol, double* worst) {
     return true;
 }
 
-/* The Lorenz probes (lx, ly, lz and their derivatives) read an adaptive
- * NDSolve solution of a CHAOTIC system, recorded on macOS.  Their solution
- * table is reproducible only under that libm: pow() in the step controller
- * differs by an ulp elsewhere, an ulp can flip a step's accept/reject, which
- * moves the solution by the integrator's own error (a one-ulp change of x[0]
- * moves lx[0.37] by 7e-9), and the Lorenz flow amplifies that to 5-86% by
- * t = 20.  So the recorded values are compared at 1e-13 on Apple platforms
- * (where they match to 3e-16), and elsewhere only the message flag and a finite
- * real value are checked: the stored numbers are a property of the platform's
+/* The NDSolve-derived probes (lx, ly, lz from the Lorenz system, ou from the
+ * oscillator, sol in a plot body) read ADAPTIVE solutions recorded on macOS,
+ * and an adaptive solution is reproducible only under the libm that made it:
+ * pow() in the step controller differs by an ulp elsewhere, an ulp can flip a
+ * step's accept/reject, and that moves the solution by the integrator's own
+ * error.  Measured with a one-ulp change of the initial value: ou by up to
+ * 2e-13 and its derivative by 3.6e-12 (past 1e-13, so a Linux pass of the
+ * oscillator was luck); the chaotic Lorenz flow then amplifies the same change
+ * to 7e-9 at t = 0.37 and 5-86% at t = 20.  So the recorded values (and Plot's
+ * adaptive samples of them) are compared at 1e-13 on Apple platforms, where
+ * they match to 3e-16, and elsewhere only checked to be finite reals / a
+ * non-empty sampling: the stored numbers are a property of the platform's
  * table there, not of the interpolant.  The interpolant itself is checked on
- * every platform by test_surface_bit_equality (scalar == Map == packed == NDArray ==
- * Compile, bit for bit, on these same Lorenz interpolants). */
-static bool ifp_is_lorenz_probe(const char* probe) {
-    return strstr(probe, "lx") || strstr(probe, "ly") || strstr(probe, "lz");
+ * every platform by test_surface_bit_equality (scalar == Map == packed ==
+ * NDArray == Compile, bit for bit, on lx, ly, lz and ou and their
+ * derivatives). */
+static bool ifp_from_ndsolve(const char* probe) {
+    static const char* const names[] = { "lx", "ly", "lz", "ou", "sol", NULL };
+    for (const char* q = probe; *q; ) {
+        if (isalpha((unsigned char)*q)) {
+            const char* b = q;
+            while (isalnum((unsigned char)*q)) q++;
+            for (int k = 0; names[k]; k++)
+                if ((size_t)(q - b) == strlen(names[k]) &&
+                    strncmp(b, names[k], (size_t)(q - b)) == 0)
+                    return true;
+        } else {
+            q++;
+        }
+    }
+    return false;
 }
 #ifdef __APPLE__
-#define IFP_LORENZ_VALUES_REPRODUCIBLE 1
+#define IFP_NDSOLVE_VALUES_REPRODUCIBLE 1
 #else
-#define IFP_LORENZ_VALUES_REPRODUCIBLE 0
+#define IFP_NDSOLVE_VALUES_REPRODUCIBLE 0
 #endif
 
-/* A finite machine real printed by eval_full, "1.5" or "1.5*^-7" (the Lorenz
- * probes' check where their recorded values are not reproducible). */
+/* A finite machine real printed by eval_full, "1.5" or "1.5*^-7" (the
+ * NDSolve-derived probes' check where their recorded values are not
+ * reproducible). */
 static bool ifp_finite_real(const char* v) {
     char* end = NULL;
     double d = strtod(v, &end);
@@ -168,7 +186,7 @@ static bool ifp_finite_real(const char* v) {
 /* Every probe: the value (Quiet) and whether a message was emitted (Check),
  * against the pre-change implementation. */
 static void test_against_previous_outputs(void) {
-    int n = 0;
+    int n = 0, relaxed = 0;
     double worst_all = 0.0;
     for (const IfpProbe* p = IFP_PROBES; p->probe; p++, n++) {
         char buf[512];
@@ -178,10 +196,12 @@ static void test_against_previous_outputs(void) {
         char* m = eval_ff(buf);
         double worst = 0.0;
         bool ok;
-        if (!IFP_LORENZ_VALUES_REPRODUCIBLE && ifp_is_lorenz_probe(p->probe))
+        if (!IFP_NDSOLVE_VALUES_REPRODUCIBLE && ifp_from_ndsolve(p->probe)) {
             ok = v && ifp_finite_real(v);
-        else
+            relaxed++;
+        } else {
             ok = v && ff_close(v, p->old, 1e-13, &worst);
+        }
         bool mok = m && strcmp(m, p->msg ? "True" : "False") == 0;
         if (!ok || !mok) {
             printf("FAIL: %s\n  old: %s (message %d)\n  new: %s (message %s)\n",
@@ -193,6 +213,9 @@ static void test_against_previous_outputs(void) {
     }
     printf("PASS: %d probes match the previous implementation (worst relative difference %.3g)\n",
            n, worst_all);
+    if (relaxed)
+        printf("  of which %d NDSolve-derived probes: message and a finite real only "
+               "(recorded values not reproducible on this platform)\n", relaxed);
 }
 
 /* interpreted scalar call per point == Map == packed List == visible NDArray ==
@@ -261,15 +284,24 @@ static void test_plot_samples_unchanged(void) {
         char* sel = eval_full("pts[[{1, 2, 7, -1}]]");
         char want_n[32]; snprintf(want_n, sizeof want_n, "%d", p->npts);
         double w1, w2;
-        bool ok = n && strcmp(n, want_n) == 0
-                  && tot && ff_close(tot, p->total, 1e-13, &w1)
-                  && sel && ff_close(sel, p->sel, 1e-13, &w2);
+        bool ok;
+        bool relaxed = !IFP_NDSOLVE_VALUES_REPRODUCIBLE && ifp_from_ndsolve(p->body);
+        if (relaxed)
+            ok = n && atoi(n) > 0;     /* adaptive samples of a platform-made table */
+        else
+            ok = n && strcmp(n, want_n) == 0
+                 && tot && ff_close(tot, p->total, 1e-13, &w1)
+                 && sel && ff_close(sel, p->sel, 1e-13, &w2);
         if (!ok) {
             printf("FAIL: Plot[%s]: %s points (want %d), total %s (want %s)\n",
                    p->body, n ? n : "?", p->npts, tot ? tot : "?", p->total);
             ASSERT(0);
         } else {
-            printf("PASS: Plot[%s, %s] samples unchanged (%d points)\n", p->body, p->range, p->npts);
+            if (relaxed)
+                printf("PASS: Plot[%s, %s] sampled (%s points; the recorded samples are not "
+                       "reproducible on this platform)\n", p->body, p->range, n);
+            else
+                printf("PASS: Plot[%s, %s] samples unchanged (%d points)\n", p->body, p->range, p->npts);
         }
         free(n); free(tot); free(sel);
     }
