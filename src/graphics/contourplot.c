@@ -115,7 +115,11 @@ static bool region_sym(const Expr* e, const char* name) {
     return e && e->type == EXPR_SYMBOL && e->data.symbol.name == name;
 }
 
-static bool split_contour_options(Expr* res, bool region, ContourOpts* co,
+/* height_band: a two-element numeric PlotRange is the band of heights of a
+ * scalar field.  For an equation (or a list of bodies) the plotted level is
+ * the zero of lhs - rhs, so there the rule stays an ordinary Graphics
+ * PlotRange instead of a band that would hide the curve. */
+static bool split_contour_options(Expr* res, bool region, bool height_band, ContourOpts* co,
                                   Expr*** passthrough_out, size_t* pt_count_out) {
     /* 75, not the old 25: contours are plain marching-squares polylines (no
      * adaptive refinement), so the grid pitch is the facet size. At 25 a
@@ -254,7 +258,7 @@ static bool split_contour_options(Expr* res, bool region, ContourOpts* co,
             Expr* val = evaluate(rhs);
             /* A short numeric pair is the height band, not the y axis
              * of the resulting Graphics. Keep explicit x/y ranges. */
-            if (name == SYM_PlotRange && val->type == EXPR_FUNCTION
+            if (height_band && name == SYM_PlotRange && val->type == EXPR_FUNCTION
                 && val->data.function.head->type == EXPR_SYMBOL
                 && val->data.function.head->data.symbol.name == SYM_List
                 && val->data.function.arg_count == 2) {
@@ -760,7 +764,8 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
     ContourOpts co;
     Expr** passthrough = NULL;
     size_t pt_count = 0;
-    if (!split_contour_options(res, region != NULL, &co, &passthrough, &pt_count)) {
+    if (!split_contour_options(res, region != NULL, !is_list_body && !is_equation,
+                               &co, &passthrough, &pt_count)) {
         iter_spec_free(&xspec); iter_spec_free(&yspec);
         if (effective_body) expr_free(effective_body);
         return NULL; }

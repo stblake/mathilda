@@ -406,8 +406,12 @@ typedef struct { const Expr* g; int kind; } PlotJumpArg;
 #define PLOT_MAX_JUMP_ARGS 16
 #define PLOT_MAX_JUMPS     4096
 
-static void collect_jump_args(const Expr* e, const char* var, PlotJumpArg* out, size_t* n) {
-    if (e->type != EXPR_FUNCTION || *n >= PLOT_MAX_JUMP_ARGS) return;
+/* poles selects the pole kinds (6-8) instead of the step kinds (0-5).  The
+ * two are collected into separate budgets, so a body with many reciprocals
+ * cannot crowd its step functions out of the PLOT_MAX_JUMP_ARGS slots. */
+static void collect_jump_args(const Expr* e, const char* var, bool poles,
+                              PlotJumpArg* out, size_t* n, size_t cap) {
+    if (e->type != EXPR_FUNCTION || *n >= cap) return;
     const Expr* h = e->data.function.head;
     if (h->type == EXPR_SYMBOL && e->data.function.arg_count == 1) {
         const char* hn = h->data.symbol.name;
@@ -420,9 +424,10 @@ static void collect_jump_args(const Expr* e, const char* var, PlotJumpArg* out, 
         else if (hn == SYM_Sign) kind = 5;
         else if (hn == SYM_Tan || hn == SYM_Sec) kind = 6;
         else if (hn == SYM_Cot || hn == SYM_Csc) kind = 7;
-        if (kind >= 0 && iter_expr_mentions_symbol(e->data.function.args[0], var))
+        if (kind >= 0 && (kind >= 6) == poles
+            && iter_expr_mentions_symbol(e->data.function.args[0], var))
             out[(*n)++] = (PlotJumpArg){ e->data.function.args[0], kind };
-    } else if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Power
+    } else if (poles && h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Power
                && e->data.function.arg_count == 2) {
         const Expr* power = e->data.function.args[1];
         if (power->type == EXPR_INTEGER && power->data.integer < 0
@@ -430,7 +435,7 @@ static void collect_jump_args(const Expr* e, const char* var, PlotJumpArg* out, 
             out[(*n)++] = (PlotJumpArg){ e->data.function.args[0], 8 };
     }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        collect_jump_args(e->data.function.args[i], var, out, n);
+        collect_jump_args(e->data.function.args[i], var, poles, out, n, cap);
 }
 
 /* The piece of the step function h[g] that g = v falls in. */
@@ -468,9 +473,10 @@ static void jump_bisect(int kind, PlotEvalCtx* ctx, double a, double ka, double 
  * body with no such head costs one tree walk. */
 static double* add_jump_exclusions(Expr* body, Expr* var, double xmin, double xmax,
                                    double* excl, size_t* nexcl) {
-    PlotJumpArg ja[PLOT_MAX_JUMP_ARGS];
+    PlotJumpArg ja[2 * PLOT_MAX_JUMP_ARGS];
     size_t nja = 0;
-    collect_jump_args(body, var->data.symbol.name, ja, &nja);
+    collect_jump_args(body, var->data.symbol.name, false, ja, &nja, PLOT_MAX_JUMP_ARGS);
+    collect_jump_args(body, var->data.symbol.name, true, ja, &nja, 2 * PLOT_MAX_JUMP_ARGS);
     if (nja == 0) return excl;
     size_t cap = *nexcl;
     const int grid = 400;
@@ -662,6 +668,7 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
 
     PlotPoint* pts = NULL;
     size_t npts = 0, cap = 0;
+    double wslo = scale_apply(sopts->sf_x, xmin), wshi = scale_apply(sopts->sf_x, xmax);
     for (size_t r = 0; r < nranges; r++) {
         if (!(ranges[r].lo < ranges[r].hi)) continue;
         PlotEvalCtx ctx = { .var = var, .body = body, .region_function = sopts->region_function,
@@ -670,9 +677,20 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
         double slo = scale_apply(sopts->sf_x, ranges[r].lo);
         double shi = scale_apply(sopts->sf_x, ranges[r].hi);
         if (!isfinite(slo) || !isfinite(shi) || slo >= shi) continue;
+        /* Many exclusions (Tan[1000 x] has thousands of poles) must not give
+         * every sliver the full PlotPoints grid: that multiplied the cost by
+         * the number of pieces.  A piece at least a quarter of the range keeps
+         * the full grid, so a few exclusions sample exactly as before; narrower
+         * pieces share a total budget of four grids, with at least 4 points. */
+        long rpp = sopts->plot_points;
+        double wtot = wshi - wslo;
+        if (nranges > 4 && wtot > 0) {
+            double share = ceil(4.0 * (double)rpp * (shi - slo) / wtot);
+            if (share < (double)rpp) rpp = share < 4.0 ? 4 : (long)share;
+        }
         size_t rn;
         PlotPoint* rpts = plot_sample_adaptive(plot_eval_fn, &ctx, slo, shi,
-                                                sopts->plot_points, sopts->max_recursion,
+                                                rpp, sopts->max_recursion,
                                                 sopts->max_plot_points,
                                                 sopts->yclip_lo, sopts->yclip_hi, &rn);
         if (!rpts || rn == 0) { plot_points_free(rpts); continue; }
