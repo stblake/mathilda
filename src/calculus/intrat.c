@@ -5775,9 +5775,15 @@ static Expr* intrat_integrate_rational(Expr* f, Expr* x) {
          * Phase 7 final pass: normalise ArcTan/ArcTanh argument signs.*/
         /* RealForm -> None asks for the formal log sum: no Log pair is
          * folded into an ArcTanh. */
-        Expr* simplified = ir_opts().realform == INTRAT_REALFORM_NONE
-            ? stripped : intsimp_log_to_arctanh(stripped, x);
-        if (simplified != stripped) expr_free(stripped);
+        /* intsimp_log_to_arctanh returns a new reference, which is
+         * expr_copy(stripped) -- the same pointer -- when no pair folds (an
+         * ArcTan-only answer): release stripped unconditionally, never by
+         * pointer comparison. */
+        Expr* simplified = stripped;
+        if (ir_opts().realform != INTRAT_REALFORM_NONE) {
+            simplified = intsimp_log_to_arctanh(stripped, x);
+            expr_free(stripped);
+        }
         /* Re-distribute and re-strip in case the pairing rule
          * introduces new Times[scalar, Plus[…]] or Log[c · p] shapes. */
         Expr* simplified2 = intsimp_distribute_plus(simplified);
