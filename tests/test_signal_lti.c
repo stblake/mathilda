@@ -137,9 +137,35 @@ static void test_leaks(void) {
     }
 }
 
+/* Machine models in C, factor by factor (v0.7420): a repeated root stays
+ * exact, and the answers agree with the package's on the expanded model. */
+static void test_machine_factors(void) {
+    /* the 8-fold zero at -1 of a discretised Butterworth design: sections
+     * (1, 2, 1) exactly, as scipy's butter(..., output='sos') */
+    sig_assert_true("Module[{s = First[ToSecondOrderSections[ToDiscreteTimeModel["
+                    "ButterworthFilterModel[{8, 0.3}], 1]]]},"
+                    " Length[s] == 4 && s[[2 ;; 4, 1 ;; 3]] === {{1., 2., 1.}, {1., 2., 1.}, {1., 2., 1.}}]");
+    sig_assert_true("Union[First[ZeroPoleGain[ToDiscreteTimeModel[ButterworthFilterModel[{8, 0.3}], 1]]]] === {-1.}");
+    /* the factored discrete model is the expanded one */
+    sig_assert_true("Module[{d = ToDiscreteTimeModel[ButterworthFilterModel[{4, 0.5}], 1, z], e, w = N[Range[0, 9]] 0.3},"
+                    " e = TransferFunctionModel[Expand[Numerator[d[z][[1, 1]]]]/Expand[Denominator[d[z][[1, 1]]]], z,"
+                    " SamplingPeriod -> 1];"
+                    " Max[Abs[FrequencyResponse[d, w] - FrequencyResponse[e, w]]] < 1*^-12]");
+    /* the zero-pole-gain form discretised by the bilinear rule */
+    sig_assert_true("Module[{m = TransferFunctionModel[{{{{-1.}}}, {{{-2., -3.}}}, {{2.}}}, s, \"ZeroPoleGain\"],"
+                    " d, w = {0.1, 0.7, 2.}},"
+                    " d = ToDiscreteTimeModel[m, 0.5, z];"
+                    " Max[Abs[FrequencyResponse[d, w] - (2 ((4 (Exp[I w 0.5] - 1)/(Exp[I w 0.5] + 1)) + 1)/"
+                    "(((4 (Exp[I w 0.5] - 1)/(Exp[I w 0.5] + 1)) + 2) ((4 (Exp[I w 0.5] - 1)/(Exp[I w 0.5] + 1)) + 3)))]] < 1*^-12]");
+    /* poles of a machine model, by factor; an exact model keeps exact roots */
+    sig_assert_true("Sort[First[First[TransferFunctionPoles[TransferFunctionModel[1/((s + 2.) (s^2 + 2. s + 5.)), s]]]]] == "
+                    "Sort[{-2., -1. - 2. I, -1. + 2. I}]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_machine_factors);
     TEST(test_models);
     TEST(test_discretise);
     TEST(test_numerics);

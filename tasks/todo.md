@@ -3159,8 +3159,10 @@ components, kLCM mod mu, Tuitman over K); 0 wrong answers, 0 false certificates.
 # Signal processing: at least as fast as scipy (2026-12-25, from v0.7416)
 
 Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-*.md. Survey: ~30 rows slower.
-- [ ] A  benchmark 279 covers every head with a scipy/numpy twin (min of 7, inputs precomputed)
-- [ ] B  shared adapter overhead (RecurrenceFilter order 1: 7.0 ms vs ~1.3 ms kernel)
+- [x] A  benchmark 279 covers every head with a scipy/numpy twin (101 cases, min of 7)
+- [x] B  shared adapter overhead (RecurrenceFilter order 1: 7.0 ms vs ~1.3 ms kernel) v0.7417
+- [x] D3 lifted (user, 2026-12-25): packed arrays inside List/Rule/RuleDelayed/Association;
+         status byte through containers only; nested gate skips held args; C-boundary flag
 - [ ] C  algorithmic: DPSS ratios O(M^2 K), ShortTimeFourier object, FindPeaks scale space,
          SignalPeaks Distance sort, PeakProminences packed bases, PolynomialDeconvolve
 - [ ] D  boxing/per-call: SignalPeaks pairs (kept, per user), Downsample/Upsample, MeanFilter,

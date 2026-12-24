@@ -486,6 +486,13 @@ Expr* builtin_to_second_order_sections(Expr* res) {
     if (res->data.function.arg_count != 1) return NULL;
     const Expr* sys = res->data.function.args[0];
     if (sig_is_sos(sys)) return expr_copy((Expr*)sys);
+    {
+        /* a machine model's own factors: a repeated zero stays exact */
+        double* sos = NULL;
+        int64_t ns = 0;
+        double t = 0.0;
+        if (sig_lti_num_sos(sys, &sos, &ns, &t)) return sos_expr(sos, ns, t);
+    }
     double *b = NULL, *a = NULL, tau = 0.0;
     int64_t nb = 0, na = 0;
     if (!sig_lti_coefficients(sys, &b, &nb, &a, &na, &tau)) return NULL;

@@ -615,7 +615,8 @@ algorithm and are independent of WL's scale space.
   
   It gives `{{position, value}, ...}`, 1-based.
 - `PeakProminences[x, peaks(, wlen)]` gives `{prominences, leftBases,
-  rightBases}` (scipy `peak_prominences`).
+  rightBases}` (scipy `peak_prominences`); the three are packed vectors (the
+  bases integer).
 - `PeakWidths[x, peaks(, rel)]` gives `{widths, heights, left, right}`, the
   interpolated crossings of `x[p] - rel prominence` (scipy `peak_widths`).
 
@@ -644,6 +645,16 @@ Neither head compiles: one answers an object and the other takes one.
 Models are containers in WL's forms. Their coefficients may be symbolic. The
 algebra lives in the package `src/internal/SignalLTI.m`, which is read on the
 first call of a model head.
+
+A SISO transfer function with machine coefficients is handled in C instead,
+without expanding it. Its numerator and denominator are read as products of
+factors, as the design heads write them, and each factor is rooted on its
+own, so a repeated root such as the 8-fold zero of a discretised Butterworth
+design stays exact. A model in zero-pole-gain form is read directly. This
+covers the coefficients behind the numeric heads, `ZeroPoleGain`,
+`TransferFunctionPoles` and `TransferFunctionZeros` of an inexact model, the
+bilinear `ToDiscreteTimeModel` (answered in factored form), and
+`ToSecondOrderSections`.
 
 | Form | Meaning |
 |---|---|
