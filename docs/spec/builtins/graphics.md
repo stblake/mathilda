@@ -970,7 +970,14 @@ subexpressions (located by bisection), so `Plot[Floor[x], {x, 0, 3}]` is three
 automatic points unless it contains `Automatic`. The same search splits at
 poles of `Tan`, `Cot`, `Sec` and `Csc` and at zero crossings of bases raised
 to a negative integer power, for compilable arguments. This is a sampled
-search, so closely spaced poles and tangential zeros can be missed.
+search, so closely spaced poles and tangential zeros can be missed. Pole
+candidates have their own budget of 16 subexpressions, so many reciprocals do
+not crowd out the step heads. With many exclusions (`Tan[1000 x]` has thousands
+of poles) a piece narrower than a quarter of the range gets its share of four
+`PlotPoints` grids, at least 4 points, instead of a full grid each; a piece
+wider than that samples as before. A removable singularity whose factor has a
+pole (`Tan[x] Cos[x]`, `(x^2 - 1)/(x - 1)`) is split too, with a gap of
+`1e-6` of the range.
 `Options[Plot]` lists the
 defaults the code uses (`AspectRatio -> 1/GoldenRatio`, `MaxPlotPoints ->
 Infinity`, `Mesh -> None`, `Exclusions -> Automatic`, `PlotStyle`, `Filling`,
@@ -1083,7 +1090,14 @@ Each field is compiled where possible and sampled on a rectangular grid.
 `PlotPoints` takes one count or a list of three. Each cube is divided into
 six tetrahedra. `MaxRecursion` limits bisection of crossing edges before
 linear interpolation. Increase `PlotPoints` when a feature lies entirely
-between grid nodes. Undefined samples leave holes.
+between grid nodes. Undefined samples leave holes. The body is evaluated once
+with the iterators blocked, so an equation held in a symbol (`eq = x^2 + y^2 +
+z^2 == 1; ContourPlot3D[eq, ...]`) is seen as one; a global value of an
+iterator does not reach the plot. Infinite or overflowing samples keep their
+sign. A bad `Contours` value is `ContourPlot3D::ctrs` (the default levels are
+kept, or the valid entries of a list); `Contours -> None` draws no level. Faces
+are oriented away from the inside of the field and degenerate faces are
+dropped, so a closed surface has matched, oppositely oriented edges.
 
 Use `ContourStyle` or `PlotStyle` to set the surface style. `Mesh` and
 `MeshStyle` control lines at coordinate planes. `RegionFunction` is checked
@@ -1114,7 +1128,11 @@ sides. It combines intersections with `Max`, unions with `Min` and
 complements by negation. Chained inequalities use adjacent pairs.
 Strict and non-strict bounds use the same zero-level surface. A sample
 must be strictly inside to seed a solid. Other predicates use a Boolean
-indicator.
+indicator. Where a combined `Max`/`Min` is not real (a guard such as
+`x <= 0 || Sqrt[x] < 1/2`, or `x > 0 && Log[x] < 0`), the predicate itself
+decides that node, silently; an infinite difference (`x < Infinity`) keeps its
+sign. An equation bounds no volume, so `RegionPlot3D[x == 0, ...]` draws
+nothing and `x != 0` the whole box.
 
 The sampler uses [ContourPlot3D](#contourplot3d)'s grid and surface
 extraction. `PlotPoints` controls the grid and `MaxRecursion` sets the
@@ -1406,8 +1424,13 @@ a `Graphics3D[...]` object rendered in an orbit-camera window.
 
 As in `Plot3D`, a flat `PlotStyle` list applies all its directives to a single
 curve or patch. For example, `PlotStyle -> {AbsoluteThickness[3], Green}`
-draws one thick green curve. With two curves it gives the thickness to the
-first and the colour to the second.
+stores both directives on one curve (the 3D renderer draws the colour; it has
+no line width, so the thickness is kept in the expression only). With two
+curves it gives the thickness to the first and the colour to the second. Each
+of several curves or surfaces is scoped in its own list, `{style, prims...}`,
+so a directive of one (`Opacity[0.5]`) does not reach the next, and the legend
+swatches take the colours actually drawn. `PlotStyle -> {}` keeps the default
+colour.
 
 ```mathematica
 (* --- One-iterator: space curves --- *)
@@ -1463,7 +1486,10 @@ full turn. The expression can depend on both parameters.
 `RevolutionAxis` specifies a direction through the origin. Use `"X"`,
 `"Y"`, `"Z"` or a nonzero three-vector (default `{0, 0, 1}`). Rotation
 follows `RotationMatrix[p, axis]`. Surface sampling and the other options
-are those of [ParametricPlot3D](#parametricplot3d).
+are those of [ParametricPlot3D](#parametricplot3d), so `RegionFunction` and
+`ColorFunction` receive the Cartesian point and the two parameters, not the
+radius. `PlotLegends -> "Expressions"` labels each surface with the profile as
+given. A malformed iterator is `RevolutionPlot3D::pllim`.
 
 ```wolfram
 RevolutionPlot3D[x^2, {x, 0, 1}, {p, 0, Pi}, Mesh -> None]
@@ -1479,7 +1505,10 @@ positive x axis toward the positive y axis. Angles are in radians.
 Each point is `r {Sin[t] Cos[p], Sin[t] Sin[p], Cos[t]}`.
 The radius may be negative. A list of radii gives several surfaces
 in a single `Graphics3D`. Sampling and options are those of
-[ParametricPlot3D](#parametricplot3d).
+[ParametricPlot3D](#parametricplot3d) (`RegionFunction` and `ColorFunction`
+receive the Cartesian point and the two angles, not the radius).
+`PlotLegends -> "Expressions"` labels each surface with its radius. A malformed
+iterator is `SphericalPlot3D::pllim`.
 
 ```wolfram
 SphericalPlot3D[1 + Cos[t], {t, 0, Pi}, {p, 0, 2 Pi}, Mesh -> None]
@@ -1547,6 +1576,10 @@ Out[5]= -Graphics-
 a `Table` iterator and returns one `Graphics`. The default step is 1.
 `{n, nmax}` starts at 1. Use `{n, {x1, x2, ...}}` for explicit positions.
 The samples appear in order of increasing abscissa. The iterator is local.
+Exact iterator values (integers, rationals) are evaluated exactly, as `Table`
+does, and only the result is made numeric (`DiscretePlot[Mod[3^n, 10], {n, 38,
+41}]` draws 9, 7, 1, 3); a machine-real iterator is compiled. A series with no
+numeric value keeps its place in the palette, styles and legends.
 
 A list of functions gives several series. Nested lists are flattened. The point, line, fill, style and
 legend code is shared with [ListPlot](#listplot). The default filling
@@ -1658,10 +1691,14 @@ reach any grid node can be missed. Increase `PlotPoints` for small features.
 By default each region uses its palette colour at opacity 0.3 with a
 matching opaque outline two points wide. A fill colour supplied through
 `PlotStyle` is opaque unless an opacity is given. The automatic boundary
-keeps the palette colour. Use `None` to suppress either the fill or the
+keeps the palette colour. A style without a colour (`Dashed`) keeps the 0.3
+opacity fill. Use `None` to suppress either the fill or the
 outline. The default mesh is off. `Mesh`,
 `MeshStyle`, `ScalingFunctions` and `PlotLegends` use the shared plotting
-options.
+options. `RegionFunction` restricts the region on the grid and in the edge
+refinement. An option RegionPlot does not use (`ColorFunction`, `Contours`,
+`ContourStyle`, an unknown name) is `RegionPlot::optx` and leaves the call
+unevaluated. A `Throw` or `Abort` in the predicate ends the plot.
 
 ```wolfram
 RegionPlot[x^2 + y^2 < 1, {x, -2, 2}, {y, -2, 2}]
@@ -1683,7 +1720,10 @@ ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]
 
 `HoldAll`, `Protected`. Uses marching squares with bilinear saddle-cell disambiguation. Options: see **Feature summary** above. Defaults: `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`, `PlotPoints -> 75`. `Contours -> {}` (or `0`) draws no contour lines.
 
-For a scalar field, `PlotRange -> {zmin, zmax}` selects a height band.
+For a scalar field, `PlotRange -> {zmin, zmax}` selects a height band. For
+an equation, or a list of bodies, it is an ordinary Graphics `PlotRange` (the
+plotted level of `lhs == rhs` is the zero of `lhs - rhs`, which a band would
+hide).
 The resulting 2D graphic retains the horizontal and vertical domain.
 Automatic contour levels use round steps inside the band (or inside the
 sampled range if omitted). An explicit count requests equally spaced
