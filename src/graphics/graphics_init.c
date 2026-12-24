@@ -664,6 +664,27 @@ void graphics_init(void) {
         "Lighting -> None disables shading (flat colors); default is Automatic "
         "(Lambertian shading, same as Plot3D).");
 
+    symtab_add_builtin("RevolutionPlot3D", builtin_revolutionplot3d);
+    symtab_get_def("RevolutionPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("RevolutionPlot3D",
+        "RevolutionPlot3D[f, {t, tmin, tmax}]\n"
+        "\tRevolve {t, 0, f} about the z axis through a full turn. A pair gives {x, z}, "
+        "a triple gives {x, y, z}. A list of profiles draws several surfaces.\n"
+        "RevolutionPlot3D[f, {t, tmin, tmax}, {p, pmin, pmax}]\n"
+        "\tUse the given angle range in radians. RevolutionAxis accepts \"X\", \"Y\", \"Z\" "
+        "or a nonzero direction vector. Other options as for ParametricPlot3D.");
+    symtab_get_def("RevolutionAxis")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("RevolutionAxis",
+        "RevolutionAxis\n\tAxis through the origin for RevolutionPlot3D. Default {0, 0, 1}.");
+
+    symtab_add_builtin("SphericalPlot3D", builtin_sphericalplot3d);
+    symtab_get_def("SphericalPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("SphericalPlot3D",
+        "SphericalPlot3D[r, {t, tmin, tmax}, {p, pmin, pmax}]\n"
+        "\tPlot radius r at polar angle t from +z and azimuth p from +x toward +y. "
+        "A list of radii gives several surfaces in one Graphics3D. "
+        "Options and sampling as for ParametricPlot3D.");
+
     /* Lighting is an inert option keyword recognised by the renderer. */
     symtab_get_def("Lighting")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Lighting",

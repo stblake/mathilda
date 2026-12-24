@@ -812,6 +812,23 @@ static Expr* r_list2_int(const char* nm, long i1, long i2) {
     return rule2(expr_new_symbol(nm), l);
 }
 
+static void parametric3d_defaults(OptBuf* b) {
+    ob_init(b);
+    ob_add(b, r_sym("Axes", "True"));
+    ob_add(b, r_sym("ColorFunction", "Automatic"));
+    ob_add(b, r_sym("ColorFunctionScaling", "True"));
+    ob_add(b, r_sym("Lighting", "Automatic"));
+    ob_add(b, r_sym("MaxPlotPoints", "Infinity"));
+    ob_add(b, r_int("MaxRecursion", 6));
+    ob_add(b, r_sym("Mesh", "Automatic"));
+    ob_add(b, r_sym("MeshStyle", "Automatic"));
+    ob_add(b, r_sym("PlotLegends", "None"));
+    ob_add(b, r_int("PlotPoints", 25));
+    ob_add(b, r_sym("PlotRange", "Automatic"));
+    ob_add(b, r_sym("PlotStyle", "Automatic"));
+    ob_add(b, r_sym("RegionFunction", "None"));
+}
+
 void options_register_defaults(void) {
     OptBuf b;
 
@@ -1339,21 +1356,16 @@ void options_register_defaults(void) {
      * PolarPlot (polarplot.c, which forwards to ParametricPlot with
      * PlotPoints -> 75 and AspectRatio -> Automatic): the defaults those parsers use
      * (audit ParametricPlot3D#4, PolarPlot#3). */
-    ob_init(&b);
-    ob_add(&b, r_sym("Axes", "True"));
-    ob_add(&b, r_sym("ColorFunction", "Automatic"));
-    ob_add(&b, r_sym("ColorFunctionScaling", "True"));
-    ob_add(&b, r_sym("Lighting", "Automatic"));
-    ob_add(&b, r_sym("MaxPlotPoints", "Infinity"));
-    ob_add(&b, r_int("MaxRecursion", 6));
-    ob_add(&b, r_sym("Mesh", "Automatic"));
-    ob_add(&b, r_sym("MeshStyle", "Automatic"));
-    ob_add(&b, r_sym("PlotLegends", "None"));
-    ob_add(&b, r_int("PlotPoints", 25));
-    ob_add(&b, r_sym("PlotRange", "Automatic"));
-    ob_add(&b, r_sym("PlotStyle", "Automatic"));
-    ob_add(&b, r_sym("RegionFunction", "None"));
+    parametric3d_defaults(&b);
     ob_commit(&b, "ParametricPlot3D");
+
+    parametric3d_defaults(&b);
+    Expr* axis[3] = { expr_new_integer(0), expr_new_integer(0), expr_new_integer(1) };
+    ob_add(&b, rule2(expr_new_symbol("RevolutionAxis"), list_from(axis, 3)));
+    ob_commit(&b, "RevolutionPlot3D");
+
+    parametric3d_defaults(&b);
+    ob_commit(&b, "SphericalPlot3D");
 
     ob_init(&b);
     ob_add(&b, r_sym("AspectRatio", "Automatic"));

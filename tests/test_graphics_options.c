@@ -201,6 +201,55 @@ void test_issue198_parametricplot3d_mesh_forms(void) {
 }
 
 /* ---- #199: Plot3D draws Mesh -> n as n equally spaced lines ---- */
+void test_revolutionplot3d(void) {
+    assert_eval_eq("Count[RevolutionPlot3D[x^2, {x, 0, 1}, PlotPoints -> {4, 5}, Mesh -> None], "
+                   "_Polygon, Infinity]", "12", 0);
+    assert_eval_eq("g = RevolutionPlot3D[t^2, {t, 1, 2}, {p, 0, Pi}, Mesh -> None, PlotPoints -> 3]; "
+                   "Cases[g, _Polygon, Infinity] === Cases[ParametricPlot3D[{t Cos[p], t Sin[p], t^2}, "
+                   "{t, 1, 2}, {p, 0, Pi}, Mesh -> None, PlotPoints -> 3], _Polygon, Infinity]", "True", 0);
+    assert_eval_eq("g = RevolutionPlot3D[t^2, {t, 1, 2}, {p, 0, Pi}, RevolutionAxis -> \"X\", "
+                   "PlotPoints -> 3, Mesh -> None]; Cases[g, _Polygon, Infinity] === "
+                   "Cases[ParametricPlot3D[{t, -t^2 Sin[p], t^2 Cos[p]}, {t, 1, 2}, {p, 0, Pi}, "
+                   "Mesh -> None, PlotPoints -> 3], _Polygon, Infinity]", "True", 0);
+    /* {f} is the height f; {{f1}, {f2}} lists several heights. */
+    assert_eval_eq("Cases[RevolutionPlot3D[{{t}, {t^2}}, {t, 1, 2}, PlotPoints -> 3, Mesh -> None], _Polygon, Infinity] === "
+                   "Cases[RevolutionPlot3D[{{t, t}, {t, t^2}}, {t, 1, 2}, PlotPoints -> 3, Mesh -> None], _Polygon, Infinity]",
+                   "True", 0);
+    assert_eval_eq("Cases[RevolutionPlot3D[{t^2}, {t, 1, 2}, PlotPoints -> 3, Mesh -> None], _Polygon, Infinity] === "
+                   "Cases[RevolutionPlot3D[t^2, {t, 1, 2}, PlotPoints -> 3, Mesh -> None], _Polygon, Infinity]",
+                   "True", 0);
+    assert_eval_eq("Count[RevolutionPlot3D[{2 + Cos[t], Sin[t]}, {t, 0, 2 Pi}, "
+                   "RevolutionAxis -> {1, 1, 1}, PlotPoints -> 4], _Polygon, Infinity]", "9", 0);
+    assert_eval_eq("Count[RevolutionPlot3D[{{t, t^2}, {t, 1 - t}}, {t, 0, 1}, "
+                   "PlotPoints -> 4, PlotStyle -> {Red, Blue}], _Polygon, Infinity]", "18", 0);
+    assert_eval_eq("t = 3; p = 9; {Count[RevolutionPlot3D[t + p, {t, 0, 1}, {p, 0, Pi}, "
+                   "{PlotPoints -> 4, Mesh -> None}], _Polygon, Infinity], t, p}", "{9, 3, 9}", 0);
+    assert_eval_eq("Clear[t, p, g]; Options[RevolutionPlot3D, RevolutionAxis]",
+                   "{RevolutionAxis -> {0, 0, 1}}", 0);
+    assert_eval_eq("Options[RevolutionPlot3D, Mesh] === Options[ParametricPlot3D, Mesh]", "True", 0);
+    assert_eval_eq("Quiet[Check[RevolutionPlot3D[t, {t, 0, 1}, PlotPoints -> 1], msg]]", "msg", 0);
+    assert_eval_leak_free("RevolutionPlot3D[t^2, {t, 0, 1}, PlotPoints -> 4, Mesh -> None]");
+}
+
+
+void test_sphericalplot3d(void) {
+    assert_eval_eq("g = SphericalPlot3D[1 + Cos[t], {t, 0, Pi}, {p, 0, 2 Pi}, PlotPoints -> {4, 5}, Mesh -> None]; "
+                   "{Head[g], Count[g, _Polygon, Infinity]}", "{Graphics3D, 12}", 0);
+    assert_eval_eq("Cases[g, _Polygon, Infinity] === Cases[ParametricPlot3D["
+                   "(1 + Cos[t]) {Sin[t] Cos[p], Sin[t] Sin[p], Cos[t]}, {t, 0, Pi}, {p, 0, 2 Pi}, "
+                   "PlotPoints -> {4, 5}, Mesh -> None], _Polygon, Infinity]", "True", 0);
+    assert_eval_eq("Count[SphericalPlot3D[{1, 2}, {t, 0, Pi}, {p, 0, 3 Pi/2}, PlotPoints -> 4, "
+                   "Mesh -> None, PlotStyle -> {Red, Blue}], _Polygon, Infinity]", "18", 0);
+    assert_eval_eq("radii = {1, 2}; t = 4; p = 7; {Count[SphericalPlot3D[radii, {t, 0, Pi}, "
+                   "{p, 0, Pi}, {PlotPoints -> 3, Mesh -> None}], _Polygon, Infinity], t, p}",
+                   "{8, 4, 7}", 0);
+    assert_eval_eq("Clear[g, t, p, radii]; Options[SphericalPlot3D] === Options[ParametricPlot3D]", "True", 0);
+    assert_eval_eq("Options[SphericalPlot3D[-2, {t, 0, Pi}, {p, 0, Pi}, Lighting -> None, "
+                   "PlotPoints -> 4], Lighting]", "{Lighting -> None}", 0);
+    assert_eval_leak_free("SphericalPlot3D[1 + Cos[t], {t, 0, Pi}, {p, 0, 2 Pi}, PlotPoints -> 4]");
+}
+
+
 void test_issue199_plot3d_mesh_count(void) {
     assert_eval_eq("xl[g_] := Sort[Cases[g, Line[p_] /; Length[Union[p[[All, 1]]]] == 1 :> p[[1, 1]], Infinity]]; "
                    "yl[g_] := Sort[Cases[g, Line[p_] /; Length[Union[p[[All, 2]]]] == 1 :> p[[1, 2]], Infinity]]; "
@@ -552,6 +601,10 @@ int main(void) {
     TEST(test_issue223_plotstyle_list_3d);
     TEST(test_issue197_show_keeps_3d_plotrange);
     TEST(test_issue198_parametricplot3d_mesh_forms);
+    TEST(test_revolutionplot3d);
+
+    TEST(test_sphericalplot3d);
+
     TEST(test_issue199_plot3d_mesh_count);
     TEST(test_issue200_filling_style_per_curve);
     TEST(test_issue203_plotrange_of_graphics);
