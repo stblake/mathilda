@@ -113,6 +113,10 @@ typedef struct {
     struct InterpNative** natives;
     int         nnatives, natives_cap;
 
+    /* A_NDFNV call-site descriptors (see NdFnVSite), same lifetime as `parts`. */
+    NdFnVSite** vsites;
+    int         nvsites, vsites_cap;
+
     /* B4 higher-order transform callees (see AssocCalleeSpec), same lifetime. */
     AssocCalleeSpec** callees;
     int         ncallees, callees_cap;
@@ -346,6 +350,10 @@ int emit_array (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
 int emit_logic (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
 int emit_ctrl  (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
 int emit_iter  (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
+/* Variadic delegated heads (compile_ndfnv.c, opcode A_NDFNV): 1 = lowered
+ * (*out valid iff c->ok), 0 = no row of the table fits this call, -1 = failed. */
+int emit_ndfnv (Ctx* c, const char* h, Expr** A, size_t na, Val* out);
+int infer_ndfnv(Ctx* c, const char* h, Expr** A, size_t na, CompileType* out);
 
 /* ------------------------------------------------------------------ *
  *  Module entry points (each lowered in its own .c)                   *

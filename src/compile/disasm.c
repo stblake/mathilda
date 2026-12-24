@@ -364,6 +364,12 @@ static CompileType const_type(const CompiledProgram* p, size_t at, bool* dead) {
                     if (q && idx < q->nargs) return q->arg_types[idx];
                     return CT_ERR;
                 }
+                if (c->op == OP_A_NDFNV) {   /* a run of typed scalars */
+                    const NdFnVSite* st = (const NdFnVSite*)c->imm.p;
+                    size_t idx = d - c->a;
+                    if (st && idx < (size_t)st->nsc) return (CompileType)st->sct[idx];
+                    return CT_ERR;
+                }
                 return (k == K_ARANGE) ? CT_INT : CT_ERR;   /* dims / subscripts */
             }
         }
@@ -905,6 +911,31 @@ static void render_meaning(DBuf* b, const CompiledProgram* p, size_t i, ProgList
                 db_cat(b, rd);
                 render_partspec(b, p, (const PartSpec*)c->imm.p);
                 db_catf(b, " = %s", rb);
+                return;
+            }
+            if (c->op == OP_A_NDFNV) {
+                const NdFnVSite* st = (const NdFnVSite*)c->imm.p;
+                const char* hn = nd_fnv_head_name(c->imm.p);
+                db_catf(b, "%s = %s[", rd, hn ? hn : "ndfnv");
+                unsigned ai = 0, si = 0;
+                for (int i = 0; st && i < st->nargs; i++) {
+                    char r[24];
+                    if (i) db_cat(b, ", ");
+                    char k = st->kind[i];
+                    if (k == 'a' || k == 'm' || k == 'v') {
+                        reg_name(p, c->b + ai++, r, sizeof r); db_cat(b, r);
+                    } else if (k == 'P') {
+                        char r2[24];
+                        reg_name(p, c->b + ai++, r, sizeof r);
+                        reg_name(p, c->b + ai++, r2, sizeof r2);
+                        db_catf(b, "{%s, %s}", r, r2);
+                    } else if (k == 'i' || k == 'r') {
+                        reg_name(p, c->a + si++, r, sizeof r); db_cat(b, r);
+                    } else {
+                        db_cat(b, "<literal>");
+                    }
+                }
+                db_cat(b, "]");
                 return;
             }
             if (c->op == OP_A_NDFN) {

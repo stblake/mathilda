@@ -2928,6 +2928,8 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
         free(c.llrefs);
         for (int i = 0; i < c.nnatives; i++) interp_native_free(c.natives[i]);
         free(c.natives);
+        for (int i = 0; i < c.nvsites; i++) compile_ndfnv_site_free(c.vsites[i]);
+        free(c.vsites);
         ctx_free_managed(&c);
         free(c.code); free(c.argdep); return NULL;
     }
@@ -2973,6 +2975,8 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
         free(c.llrefs);
         for (int i = 0; i < c.nnatives; i++) interp_native_free(c.natives[i]);
         free(c.natives);
+        for (int i = 0; i < c.nvsites; i++) compile_ndfnv_site_free(c.vsites[i]);
+        free(c.vsites);
         ctx_free_managed(&c);
         free(c.code); free(c.argdep); return NULL;
     }
@@ -2983,6 +2987,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     p->callees = c.callees; p->ncallees = c.ncallees;   /* B4 callees */
     p->llrefs = c.llrefs; p->nllrefs = c.nllrefs;        /* folded global lists */
     p->natives = c.natives; p->nnatives = c.nnatives;    /* InterpolatingFunctions */
+    p->vsites = c.vsites; p->nvsites = c.nvsites;        /* A_NDFNV call sites */
     p->uses_llist = c.uses_llist;
     p->code = c.code; p->n = c.n; p->nreg = nreg; p->arr_base = arr_base;
     p->tile_base = tile_base;

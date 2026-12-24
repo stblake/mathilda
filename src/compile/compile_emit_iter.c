@@ -231,6 +231,13 @@ int emit_iter(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         }
     }
 
+    /* Variadic delegated heads (compile_ndfnv.c): several arrays, scalars and
+     * compile-time literals in one call. */
+    {
+        int vr = emit_ndfnv(c, h, A, na, out);
+        if (vr != 0) return vr;
+    }
+
     /* Select / TakeWhile / LengthWhile / AllTrue / AnyTrue / NoneTrue over a
      * rank-1 array: one predicate loop, four things done with the answer.
      *

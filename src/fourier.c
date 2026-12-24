@@ -16,7 +16,7 @@
  * independently per axis (they are separable).
  *
  * Regimes:
- *   - machine  : FFTW nD plan (USE_FFTW) or a naive O(n^2) separable fallback;
+ *   - machine  : FFTW nD plan (USE_FFTW) or the O(n log n) sig_fft fallback;
  *   - arbitrary: an MPFR-complex FFT (radix-2 for powers of two, Bluestein
  *                otherwise) applied per axis;
  *   - symbolic : the exact transform built from Exp[..] roots of unity, handed
@@ -38,6 +38,7 @@
 #include "ndarray.h"
 #include "message.h"   /* mth_message: fpopt / fftl */
 #include "print.h"     /* expr_to_string */
+#include "signal/sig_fft.h"   /* sig_fft_c2c_nd: the no-FFTW fallback */
 
 #include <stdlib.h>
 #include <string.h>
@@ -228,51 +229,6 @@ static int64_t gather_index(long b, int64_t k, int64_t n) {
  *  Machine-precision path
  * ==================================================================== */
 
-#ifndef USE_FFTW
-/* Naive separable standard transform (base_sign, b = 1) on an interleaved
- * (re, im) buffer — the fallback when FFTW is unavailable. */
-static void naive_std_transform(double* buf, const int64_t* dims, int rank,
-                                int base_sign) {
-    int64_t strides[FOURIER_MAX_RANK];
-    row_major_strides(dims, rank, strides);
-    int64_t N = 1;
-    for (int i = 0; i < rank; i++) N *= dims[i];
-
-    for (int ax = 0; ax < rank; ax++) {
-        int64_t n = dims[ax], s = strides[ax];
-        double* cw = malloc((size_t)n * sizeof(double));
-        double* sw = malloc((size_t)n * sizeof(double));
-        double* tre = malloc((size_t)n * sizeof(double));
-        double* tim = malloc((size_t)n * sizeof(double));
-        for (int64_t k = 0; k < n; k++) {
-            double ang = (double)base_sign * 2.0 * M_PI * (double)k / (double)n;
-            cw[k] = cos(ang);
-            sw[k] = sin(ang);
-        }
-        for (int64_t o = 0; o < N; o++) {
-            if ((o / s) % n != 0) continue;          /* line base only */
-            for (int64_t r = 0; r < n; r++) {
-                int64_t idx = o + r * s;
-                tre[r] = buf[2 * idx];
-                tim[r] = buf[2 * idx + 1];
-            }
-            for (int64_t sidx = 0; sidx < n; sidx++) {
-                double ar = 0.0, ai = 0.0;
-                for (int64_t r = 0; r < n; r++) {
-                    int64_t w = (r * sidx) % n;
-                    double c = cw[w], sn = sw[w];
-                    ar += tre[r] * c - tim[r] * sn;
-                    ai += tre[r] * sn + tim[r] * c;
-                }
-                int64_t idx = o + sidx * s;
-                buf[2 * idx] = ar;
-                buf[2 * idx + 1] = ai;
-            }
-        }
-        free(cw); free(sw); free(tre); free(tim);
-    }
-}
-#endif
 
 /* Gather N elements of a dense buffer into an interleaved (re, im) double
  * array, specialised per dtype.
@@ -408,7 +364,9 @@ void fourier_fft_machine(double* buf, const int64_t* dims, int rank, int sign) {
                                 fsign, FFTW_ESTIMATE);
     if (p) { fftw_execute(p); fftw_destroy_plan(p); }
 #else
-    naive_std_transform(buf, dims, rank, sign);
+    /* No FFTW: the signal subsystem's O(n log n) radix-2 + Bluestein fallback
+     * (src/signal/sig_fft.c). This was a naive O(n^2) separable DFT. */
+    sig_fft_c2c_nd(buf, dims, rank, sign);
 #endif
 }
 

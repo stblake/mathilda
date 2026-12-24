@@ -361,4 +361,10 @@ size_t compiled_arg_deps(const CompiledProgram* p, int* deps, size_t cap);
 
 void compiled_free(CompiledProgram* p);
 
+/* The number of CompiledFunction calls answered by the interpreter fallback
+ * (the program failed or was never built) since startup.  A test reads it
+ * before and after a call to prove the compiled path really ran: a fallback is
+ * silent by design, so equal answers alone do not show it. */
+uint64_t compiled_function_fallback_count(void);
+
 #endif /* MATHILDA_COMPILE_H */

@@ -367,6 +367,7 @@ include_directories(../src/bitwise)
 include_directories(../src/poly)
 include_directories(../src/simp)
 include_directories(../src/stats)
+include_directories(../src/signal)
 include_directories(../src/calculus)
 include_directories(../src/sum)
 include_directories(../src/special_functions)
@@ -1414,6 +1415,7 @@ set(COMMON_SRC
     ../src/numerical_calculus/ndsolve_cvode.c
     ../src/compile/compile.c
     ../src/compile/compile_ndtables.c
+    ../src/compile/compile_ndfnv.c
     ../src/compile/compile_mgd.c
     ../src/compile/compile_mgd_special.c
     ../src/compile/compile_assoc.c
@@ -1549,6 +1551,11 @@ endif()
 # executable's link line ahead of the global libraries), so there is no
 # link-order change on any platform; it inherits all the directory-scope
 # include_directories() and add_compile_definitions() set above.
+# src/signal/ (signal processing) is globbed rather than listed: the subsystem
+# grows one translation unit per head, and a file left off a hand list links
+# in the binary (the makefile globs) but not in the suites.
+file(GLOB _mathilda_signal_src ${CMAKE_CURRENT_SOURCE_DIR}/../src/signal/*.c)
+list(APPEND COMMON_SRC ${_mathilda_signal_src})
 add_library(mathilda_common OBJECT ${COMMON_SRC})
 
 # ...and link those objects ONCE, into a shared library the suites load,
@@ -1780,6 +1787,11 @@ add_test(NAME fourier_tests COMMAND fourier_tests)
 add_executable(convolutions_tests test_convolutions.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(convolutions_tests PRIVATE ../src)
 add_test(NAME convolutions_tests COMMAND convolutions_tests)
+
+# Signal processing (src/signal/): one suite per phase; values from scipy.
+add_executable(signal_core_tests test_signal_core.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(signal_core_tests PRIVATE ../src)
+add_test(NAME signal_core_tests COMMAND signal_core_tests)
 
 add_executable(correlations_tests test_correlations.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(correlations_tests PRIVATE ../src)

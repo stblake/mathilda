@@ -828,6 +828,12 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
             *out = rt; return true;
         }
     }
+    /* Variadic delegated heads (RecurrenceFilter[{a, b}, x], ListConvolve with
+     * an overhang, the signal heads' option literals): the A_NDFNV table. */
+    {
+        int vr = infer_ndfnv(c, h, A, na, out);
+        if (vr != 0) return vr > 0;
+    }
     /* Select / TakeWhile / LengthWhile / All-, Any-, NoneTrue — one predicate
      * loop; see the emit-side block. */
     if (na == 2 && (h == SYM_Select || h == SYM_TakeWhile

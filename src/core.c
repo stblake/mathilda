@@ -1438,6 +1438,9 @@ void core_init(void) {
     void convolutions_init(void);   /* registers ListConvolve + ListCorrelate */
     convolutions_init();
 
+    void signal_init(void);   /* src/signal/: filtering, windows, spectra, LTI models */
+    signal_init();
+
     void compiled_function_init(void);   /* registers Compile[] / CompiledFunction */
     compiled_function_init();
 

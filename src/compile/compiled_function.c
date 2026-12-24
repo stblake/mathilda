@@ -749,8 +749,14 @@ bool compiled_function_same(const CompiledFunction* a, const CompiledFunction* b
 /* Interpreter fallback: substitute the args for the parameter symbols in the
  * original body and evaluate.  replace_bindings shares the arg nodes by
  * refcount, so eval_and_free just dec-refs them — the caller keeps ownership. */
+/* How many CompiledFunction calls the interpreter has answered since startup
+ * (see compiled_function_fallback_count in compile.h). */
+static uint64_t g_cf_fallbacks = 0;
+uint64_t compiled_function_fallback_count(void) { return g_cf_fallbacks; }
+
 static Expr* cf_fallback(const CompiledFunction* cf, Expr* const* args, size_t nargs) {
     if (cf->no_fallback) return NULL;
+    g_cf_fallbacks++;
     MatchEnv* env = env_new();
     for (size_t i = 0; i < nargs; i++) env_set(env, cf->arg_names[i], args[i]);
     Expr* sub = replace_bindings(cf->body, env);

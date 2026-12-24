@@ -9,7 +9,7 @@
  * regimes are handled:
  *
  *   - machine precision  : O(n log n) via FFTW (when built with USE_FFTW),
- *                          else a naive O(n^2) fallback;
+ *                          else an O(n log n) radix-2/Bluestein fallback;
  *   - arbitrary precision: a hand-rolled MPFR-complex FFT — radix-2 for
  *                          power-of-two lengths, Bluestein (chirp-z) otherwise;
  *   - symbolic           : the exact transform built from roots of unity,
@@ -44,8 +44,8 @@ void fourier_init(void);
 
 /* Pure standard unnormalised nD DFT, in place on an interleaved (re, im) double
  * buffer of length 2*prod(dims). `sign` is the exponent sign (+1 => +2πi,
- * -1 => -2πi). Uses FFTW when built with USE_FFTW, else a naive O(n^2)
- * separable fallback. */
+ * -1 => -2πi). Uses FFTW when built with USE_FFTW, else the O(n log n)
+ * radix-2 + Bluestein fallback (src/signal/sig_fft.c). */
 void fourier_fft_machine(double* buf, const int64_t* dims, int rank, int sign);
 
 #ifdef USE_MPFR

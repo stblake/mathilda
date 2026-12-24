@@ -28,6 +28,7 @@
 #include "../linalg/ndlinalg.h"  /* ndla_norm — V_NORM delegate */
 #include "../ndarray_internal.h" /* nd_parallel_for — threading the fused map loop */
 #include "../sym_names.h"        /* SYM_Association / SYM_All / SYM_Span / SYM_List */
+#include "../message.h"          /* mth_msg_suppress_push/pop around an A_NDFNV delegate */
 #include "../facint.h"           /* mth_prime_power_base_u64 — OP_PPQ_I */
 #include "../ndinteger.h"        /* ndint_* machine helpers — OP_DSIG_I / PHI_I / MU_I / JACOBI_I */
 #include "../partitions.h"       /* partitions_p_i64 / _q_i64 — OP_PARTP_I / PARTQ_I */
@@ -690,6 +691,58 @@ static bool vm_range_array_op(const Instr* c, Slot* R) {
             return true;
         }
 
+        case OP_A_NDFNV: {                /* RecurrenceFilter / PolyphaseFilter / ... */
+            const NdFnVSite* st = (const NdFnVSite*)c->imm.p;
+            if (!st || !st->spec) return false;
+            Expr* args[NDFNV_MAX_ARGS];
+            int ai = 0, si = 0;
+            bool okb = true;
+            for (int i = 0; i < st->nargs; i++) {
+                char k = st->kind[i];
+                if (k == 'a' || k == 'm' || k == 'v') {
+                    Expr* x = R[c->b + (unsigned)ai++].arr;
+                    if (!x || x->type != EXPR_NDARRAY) { okb = false; args[i] = NULL; continue; }
+                    args[i] = expr_copy(x);
+                } else if (k == 'P') {
+                    Expr* x0 = R[c->b + (unsigned)ai++].arr;
+                    Expr* x1 = R[c->b + (unsigned)ai++].arr;
+                    if (!x0 || !x1 || x0->type != EXPR_NDARRAY || x1->type != EXPR_NDARRAY) {
+                        okb = false; args[i] = NULL; continue;
+                    }
+                    Expr* pr[2] = { expr_copy(x0), expr_copy(x1) };
+                    args[i] = expr_new_function(expr_new_symbol(SYM_List), pr, 2);
+                } else if (k == 'i' || k == 'r') {
+                    unsigned char t = st->sct[si];
+                    Slot v = R[c->a + (unsigned)si++];
+                    args[i] = (t == CT_INT) ? expr_new_integer((int64_t)v.i) : expr_new_real(v.r);
+                } else {
+                    args[i] = expr_copy(st->lit[i]);
+                }
+            }
+            if (!okb) {
+                for (int i = 0; i < st->nargs; i++) expr_free(args[i]);
+                return false;
+            }
+            Expr* call = expr_new_function(expr_new_symbol(st->spec->head), args, (size_t)st->nargs);
+            if (!call) return false;
+            /* A delegate that declines may already have printed a diagnostic;
+             * the interpreter, which answers after a decline, prints it again.
+             * Quiet the delegate: a message silenced by a Quiet frame INSIDE a
+             * Check is not seen by that Check, so this changes nothing else. */
+            mth_msg_suppress_push();
+            Expr* r = st->spec->fn(call);
+            mth_msg_suppress_pop();
+            expr_free(call);
+            CompileType rt = st->result;
+            if (!r) return false;
+            if (r->type != EXPR_NDARRAY
+                || r->data.ndarray.dtype != ct_elem_ndt((unsigned)CT_ELEM(rt))
+                || r->data.ndarray.rank != CT_RANK(rt)) { expr_free(r); return false; }
+            expr_free(R[c->dst].arr);
+            R[c->dst].arr = r;
+            return true;
+        }
+
         case OP_A_NDFN: {                 /* Reverse / Sort / Flatten / Take / ... */
             const NdFnSpec* fn = (const NdFnSpec*)c->imm.p;
             Expr* src = R[c->b].arr;
@@ -764,6 +817,12 @@ static bool vm_array_op(const Instr* c, Slot* d, Slot* a, Slot* b) {
             expr_free(d->arr);
             d->arr = a->arr;
             a->arr = NULL;                /* or teardown would free it twice */
+            return true;
+
+        case OP_A_RETAIN:                 /* an owned reference to a borrowed array */
+            if (!a->arr || a->arr->type != EXPR_NDARRAY) return false;
+            expr_free(d->arr);
+            d->arr = expr_copy(a->arr);   /* a refcount bump, never a buffer copy */
             return true;
 
         /* ---- fused-loop setup (M3b) -----------------------------------
@@ -1845,6 +1904,8 @@ vm_loop:
             OP(A_PART):    do { if (!vm_range_array_op(c, R)) goto vm_fail; } while (0); NEXT();
             OP(A_PARTSET): do { if (!vm_range_array_op(c, R)) goto vm_fail; } while (0); NEXT();
             OP(A_NDFN):    do { if (!vm_range_array_op(c, R)) goto vm_fail; } while (0); NEXT();
+            OP(A_NDFNV):   do { if (!vm_range_array_op(c, R)) goto vm_fail; } while (0); NEXT();
+            OP(A_RETAIN):  ARROP();
 
             /* ---- Association read ops (B1) --------------------------------
              * `imm.p` is a program-owned AssocSpec; `flags` carries the result
@@ -2646,6 +2707,8 @@ void compiled_free(CompiledProgram* p) {
     free(p->llrefs);
     for (int i = 0; i < p->nnatives; i++) interp_native_free(p->natives[i]);
     free(p->natives);
+    for (int i = 0; i < p->nvsites; i++) compile_ndfnv_site_free(p->vsites[i]);
+    free(p->vsites);
     for (int i = 0; i < p->nmgd_consts; i++) mgd_const_free(&p->mgd_consts[i]);
     free(p->mgd_consts);
     free(p->mgd_slots);

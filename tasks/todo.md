@@ -1,3 +1,17 @@
+# Signal processing subsystem (2026-12-24, user: plan "core signal processing routines in both matlab and scipy.signal")
+Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-of-860707c4-d7bb-457c-a7b9-1c51eab72b54.md. src/signal/, machine precision only, WL names else new System` names, TF+SS core.
+- [ ] Phase 0: substrate (src/signal wiring, sig_buf, sig_fft + non-FFTW fallback, sig_poly, A_NDFNV opcode, docs page + design doc)
+- [ ] Phase 1: filtering/convolution/resampling (RecurrenceFilter, ZeroPhaseFilter, PolyphaseFilter, RationalResample, ArrayResample, Decimate, Down/Upsample, Detrend, MedianFilter 1-D, WienerFilter, SavitzkyGolay*, ChirpZTransform, AnalyticSignal, PhaseUnwrap, Correlation/CovarianceFunction, PolynomialDeconvolve, ListConvolve r2c/OA)
+- [ ] Phase 2: windows + waveforms (23 WL windows, WindowSequence, KaiserWindowParameters, Square/Sawtooth/TriangleWave, ChirpSignal, GaussianPulse, Array fast path)
+- [ ] Phase 3: spectral core + peaks (PeriodogramArray, WelchSpectrum, SpectrogramArray, ShortTimeFourier*, CepstrumArray, FindPeaks, PeakDetect, PeakProminences, PeakWidths)
+- [ ] Phase 4: LTI models (TransferFunctionModel, StateSpaceModel, SecondOrderSections, conversions, poles/zeros, FrequencyResponse, GroupDelay, OutputResponse/StateResponse, ToDiscreteTimeModel/ToContinuousTimeModel)
+- [ ] Phase 5: IIR design (Butterworth/Chebyshev1/Chebyshev2/Elliptic/Bessel FilterModel, FilterBandTransform, Notch/Peak/CombFilterModel)
+- [ ] Phase 6: FIR design (WindowedFilterKernel, Lowpass/Highpass/Bandpass/BandstopFilter, FrequencySamplingFilterKernel, LeastSquaresFilterKernel, EquirippleFilterKernel, MinimumPhaseKernel)
+- [ ] Phase 7: advanced spectral (LombScarglePeriodogram, CrossSpectralDensity, SpectralCoherence, SlepianSequences, MultitaperSpectrum, ComplexCepstrum)
+- [ ] Phase 8: system identification (TransferFunctionResidues, LevinsonDurbin, LinearPredictionCoefficients, FrequencyResponseFit, PronyFit)
+- [ ] Phase 9: spline filters (SplineFilterCoefficients, SplineFilterEvaluate, SplineSmoothingFilter, SymmetricRecurrenceFilter, GaussianSpline)
+- [ ] Phase 10: benchmark vs scipy (benchmarks/NN-signal-processing), design doc final, USE_FFTW=0 / USE_LAPACK=0 runs
+
 # Integrate Method -> "LaurentPolynomialReduction" (2026-12-24, v0.7399)
 Plan: ~/.claude/plans/we-should-implement-our-shiny-rocket-of-aa6c830c-f937-4d5e-82ab-751b04235bf1.md. Algorithm L of the Laurent paper as a .m package (src/internal/laurent/), Method only, partial answers as F + Inactive[Integrate][g, x].
 - [x] Setting / Degrees / Substitution / Descent / Finish / Frames / driver (LaurentReduction.m)

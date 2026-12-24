@@ -432,6 +432,19 @@ enum {
      * degrade path returns a nested List instead of a packed array, which is    \
      * exactly the signal to hand the call back to the interpreter. */          \
     X(A_NDFN, K_ARANGE)                                                     \
+    /* A VARIADIC delegated head (compile_ndfnv.c): several array operands, a  \
+     * run of machine scalars and compile-time literals, in any argument      \
+     * order -- RecurrenceFilter[{a, b}, x], PolyphaseFilter[h, x, {p, q}],    \
+     * WindowSequence["Hann", n].  `a` is the first of `flags` SCALAR registers\
+     * (Int/Real, typed per argument in the site), `b` the first of a run of   \
+     * CONSECUTIVE owned array registers, imm.p a program-owned NdFnVSite      \
+     * that says how to rebuild the call.  The array run is freed by the       \
+     * emitter's following ARR_FREEs, exactly as A_NDFN's operand is. */      \
+    X(A_NDFNV, K_ARANGE)                                                    \
+    /* dst array = R[a] array, one more reference (expr_copy is a refcount   \
+     * bump): moves a BORROWED array (an argument) into an owned slot of an   \
+     * A_NDFNV operand run without copying its buffer. */                    \
+    X(A_RETAIN, K_ARR)                                                      \
     /* strip-mined (tile) forms — one opcode, VBLOCK elements */           \
     X(CALL, K_CALL)   X(KERNN, K_NARY)                                     \
     /* complex n-ary kernel: complex argument run, complex result */       \
@@ -709,6 +722,8 @@ struct CompiledProgram {
     int         nllrefs;
     struct InterpNative** natives; /* [nnatives] InterpolatingFunction handles (IFN_R / V_IFN) */
     int         nnatives;
+    struct NdFnVSite** vsites; /* [nvsites] A_NDFNV call-site descriptors */
+    int         nvsites;
     bool        uses_llist;   /* any LL_* op: runs inside an undo frame */
     int         nreg;
     int         arr_base;     /* array registers are [arr_base, tile_base) */
@@ -874,6 +889,53 @@ typedef struct {
 
 /* Table lookup + static result-type resolution.  Used by the inference pass and
  * the emitter; `na` is the call's argument count (array + trailing ints). */
+/* Variadic delegated heads (A_NDFNV; table + matcher in compile_ndfnv.c).
+ *
+ * A row's `sig` spells one character per CALL argument:
+ *   'a'  rank-1 machine array          'm'  rank-2 machine array
+ *   'v'  rank-1 or rank-2 array        'i'  machine Integer scalar
+ *   'r'  machine Real scalar (an Integer argument is widened, as the
+ *        interpreter's numericalisation would)
+ *   'k'  a compile-time LITERAL: any expression free of the body's arguments
+ *        and locals (a string, an option rule, a numeric list, a filter-model
+ *        call), evaluated ONCE when the body is compiled and spliced into
+ *        every rebuilt call
+ *   'P'  a syntactic List of two rank-1 arrays, {a, b} (RecurrenceFilter's
+ *        coefficient pair, which is ragged and so cannot be one tensor)
+ * The result is an array of element type `res_elem` ('R' real, 'C' complex,
+ * 'I' integer, 'S' the element type of argument `data_arg` with Integer
+ * widened to Real) and rank `res_rank` (0 = the rank of argument
+ * `data_arg`).  `elems` gates the operand element types (NDF_* bits; 0 =
+ * any).  The delegate BORROWS the rebuilt call and returns a fresh NDArray
+ * whose dtype the VM checks against the promise, or NULL / a non-array to
+ * decline -- the interpreter then answers, with any message. */
+#define NDFNV_MAX_ARGS 8
+typedef struct {
+    const char* head;
+    const char* sig;
+    Expr* (*fn)(Expr*);
+    char        res_elem;
+    int         res_rank;
+    int         data_arg;
+    unsigned    elems;
+} NdFnVSpec;
+
+/* Program-owned per-call-site descriptor of an A_NDFNV instruction (same
+ * ownership as PartSpec: built at emit, owned by the program, freed in
+ * compiled_free). `lit` holds the evaluated literal arguments (deep, owned). */
+typedef struct NdFnVSite {
+    const NdFnVSpec* spec;
+    int           nargs;
+    char          kind[NDFNV_MAX_ARGS];   /* the row's sig, one per argument */
+    Expr*         lit[NDFNV_MAX_ARGS];    /* 'k' arguments, else NULL */
+    unsigned char sct[NDFNV_MAX_ARGS];    /* scalar run: CT_INT or CT_REAL, in order */
+    int           narr, nsc;
+    CompileType   result;
+} NdFnVSite;
+
+void compile_ndfnv_site_free(NdFnVSite* s);
+const char* nd_fnv_head_name(const void* imm);
+
 const NdFnSpec*  nd_fn_lookup(const char* h, size_t na);
 const NdFnSpec*  nd_fn_lookup_real(const char* h, size_t na);
 CompileType      nd_fn_result(const NdFnSpec* s, CompileType ta);
