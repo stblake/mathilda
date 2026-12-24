@@ -27,6 +27,7 @@
 #include "symtab.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -712,6 +713,99 @@ static void test_n_settled_integral_not_reintegrated(void) {
  * GenerateConditions -> v for a bad Method value and emitted a spurious
  * Integrate::method -- so Check[..., {Integrate::method}] fired.  The declined
  * stripped call is now the whole attempt: the cascade is not run again. */
+/* The package-backed method symbols (v0.7402): each runs its stage alone and
+ * agrees with the pinned Method, and a decline leaves it unevaluated. */
+static void test_package_method_symbols(void) {
+    assert_eval_eq("Integrate`PolyLogLadder[Log[1 + x]/x, x] === "
+                   "Integrate[Log[1 + x]/x, x, Method -> \"PolyLogLadder\"]", "True", 0);
+    assert_eval_eq("Integrate`Holonomic[x BesselJ[0, x], x]", "x BesselJ[1, x]", 0);
+    assert_eval_eq("Integrate`BesselHypergeometric[BesselJ[0, x]^2, x]",
+                   "x HypergeometricPFQ[{1/2, 1/2}, {1, 1, 3/2}, -x^2]", 0);
+    assert_eval_eq("Integrate`MeijerConvolution[Exp[-x] BesselJ[0, x], {x, 0, Infinity}]",
+                   "1/Sqrt[2]", 0);
+    assert_eval_eq("Integrate`MeijerConvolution[BesselK[0, x] Cos[b x], {x, 0, Infinity}, "
+                   "Assumptions -> b > 0]", "Pi/(2 Sqrt[1 + b^2])", 0);
+    assert_eval_eq("Integrate`Roach[BesselJ[0, x] Exp[-x], {x, 0, Infinity}]", "1/Sqrt[2]", 0);
+    assert_eval_eq("Integrate`Roach[x^2 BesselJ[0, x], x] === "
+                   "Integrate[x^2 BesselJ[0, x], x, Method -> \"Roach\"]", "True", 0);
+    assert_eval_eq("Integrate`GRTable[x Exp[x], x]", "E^x (-1 + x)", 0);
+    assert_eval_eq("Integrate`GRTable[Log[x]/(1 + x^2), {x, 0, Infinity}]", "0", 0);
+    /* declines: unevaluated, under the method's own head */
+    assert_eval_eq("Head[Integrate`Holonomic[Exp[x^2], x]]", "Integrate`Holonomic", 0);
+    assert_eval_eq("Head[Integrate`MeijerConvolution[Exp[-x] BesselJ[0, x], {x, 0, 1}]]",
+                   "Integrate`MeijerConvolution", 0);
+    assert_eval_eq("Head[Integrate`Roach[f, {x, 0}]]", "Integrate`Roach", 0);
+}
+
+/* Every Method name Integrate accepts is documented: it appears in
+ * Integrate::usage, and each method (a name with its aliases, one
+ * `if ... return METHOD_*;` of method_from_string) has an Integrate`<Name>
+ * symbol with a usage string.  Read from the source, so a method added later
+ * without its documentation fails here (18 were missing at v0.7401). */
+static void test_every_method_documented(void) {
+    const char* paths[] = { "../../src/calculus/integrate.c", "../src/calculus/integrate.c",
+                            "src/calculus/integrate.c", NULL };
+    FILE* fp = NULL;
+    for (int i = 0; paths[i] && !fp; i++) fp = fopen(paths[i], "rb");
+    ASSERT(fp != NULL);
+    fseek(fp, 0, SEEK_END);
+    long len = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    char* src = malloc((size_t)len + 1);
+    ASSERT(src != NULL && fread(src, 1, (size_t)len, fp) == (size_t)len);
+    src[len] = '\0';
+    fclose(fp);
+    char* p = strstr(src, "static IntegrateMethod method_from_string(");
+    ASSERT(p != NULL);
+    char* end = strstr(p, "\n}\n");
+    ASSERT(end != NULL);
+    *end = '\0';
+    int methods = 0, names = 0;
+    char group[1024];
+    group[0] = '\0';
+    for (char* q = p; *q; ) {
+        char* sc = strstr(q, "strcmp(s, \"");
+        char* rt = strstr(q, "return METHOD_");
+        if (sc && (!rt || sc < rt)) {
+            /* a name of the current group */
+            char* nm = sc + strlen("strcmp(s, \"");
+            char* ne = strchr(nm, '"');
+            ASSERT(ne != NULL);
+            char name[128];
+            size_t n = (size_t)(ne - nm);
+            ASSERT(n < sizeof name);
+            memcpy(name, nm, n); name[n] = '\0';
+            char in[512];
+            snprintf(in, sizeof in, "StringContainsQ[Integrate::usage, \"\\\"%s\\\"\"]", name);
+            if (strcmp(name, "Automatic") != 0) assert_eval_eq(in, "True", 0);
+            if (strlen(group) + n + 8 < sizeof group) {
+                strcat(group, group[0] ? ", \"" : "\"");
+                strcat(group, name);
+                strcat(group, "\"");
+            }
+            names++;
+            q = ne + 1;
+        } else if (rt) {
+            /* the group closes: one of its names has a documented symbol */
+            if (group[0] && strstr(group, "\"Automatic\"") == NULL) {
+                char in[1536];
+                snprintf(in, sizeof in,
+                         "AnyTrue[{%s}, MemberQ[Names[\"Integrate`*\"], \"Integrate`\" <> #] && "
+                         "StringQ[ToExpression[\"Integrate`\" <> # <> \"::usage\"]] &]", group);
+                assert_eval_eq(in, "True", 0);
+            }
+            if (group[0]) methods++;
+            group[0] = '\0';
+            q = rt + strlen("return METHOD_");
+        } else {
+            break;
+        }
+    }
+    free(src);
+    printf("  %d Method names (%d methods) documented\n", names, methods);
+    ASSERT(methods >= 40);
+}
+
 static void test_extra_options_no_spurious_method_message(void) {
     static const char* const calls[] = {
         "Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\", GenerateConditions -> False]",
@@ -772,6 +866,8 @@ void test_integrate_dispatch(void) {
     TEST(test_pinned_method_stays_in_method);
     TEST(test_n_settled_integral_not_reintegrated);
     TEST(test_extra_options_no_spurious_method_message);
+    TEST(test_package_method_symbols);
+    TEST(test_every_method_documented);
 
     printf("All Integrate dispatch tests passed!\n");
 }

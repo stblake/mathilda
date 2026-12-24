@@ -8459,6 +8459,105 @@ static Expr* builtin_integrate_body(Expr* res) {
     return result;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Method symbols of the package-backed stages                        *
+ * ------------------------------------------------------------------ *
+ * Integrate`PolyLogLadder / Holonomic / BesselHypergeometric [f, x] and
+ * Integrate`MeijerConvolution[f, {x, 0, Infinity}] run one stage alone, as
+ * every other method has a qualified symbol: the stage's own try_* (lazy
+ * load, decline tests, verification), the antiderivative or value on
+ * success, unevaluated on a decline (the Integrate`Weierstrass convention). */
+static bool intg_indef_args(Expr* res) {
+    return res->type == EXPR_FUNCTION && res->data.function.arg_count == 2 &&
+           res->data.function.args[1]->type == EXPR_SYMBOL;
+}
+static Expr* builtin_integrate_polylogladder(Expr* res) {
+    if (!intg_indef_args(res)) return NULL;
+    int pin = integrate_pin_toplevel();
+    Expr* r = try_polylogladder(res->data.function.args[0], res->data.function.args[1]);
+    g_integrate_pinned = pin;
+    return r;
+}
+static Expr* builtin_integrate_holonomic(Expr* res) {
+    if (!intg_indef_args(res)) return NULL;
+    int pin = integrate_pin_toplevel();
+    Expr* r = try_holonomic(res->data.function.args[0], res->data.function.args[1]);
+    g_integrate_pinned = pin;
+    return r;
+}
+static Expr* builtin_integrate_besselhyper(Expr* res) {
+    if (!intg_indef_args(res)) return NULL;
+    int pin = integrate_pin_toplevel();
+    Expr* r = try_besselhyper(res->data.function.args[0], res->data.function.args[1]);
+    g_integrate_pinned = pin;
+    return r;
+}
+/* [f, {x, a, b}, Assumptions -> as]: true with x, a, b, as (NULL when absent)
+ * borrowed from res; false for any other shape or option. */
+static bool intg_definite_args(Expr* res, Expr** x, Expr** a, Expr** b, Expr** as) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return false;
+    Expr* spec = res->data.function.args[1];
+    if (!head_is(spec, SYM_List) || spec->data.function.arg_count != 3 ||
+        spec->data.function.args[0]->type != EXPR_SYMBOL) return false;
+    *x = spec->data.function.args[0];
+    *a = spec->data.function.args[1];
+    *b = spec->data.function.args[2];
+    *as = NULL;
+    for (size_t t = 2; t < res->data.function.arg_count; t++) {
+        Expr* opt = res->data.function.args[t];
+        if ((head_is(opt, SYM_Rule) || head_is(opt, SYM_RuleDelayed)) &&
+            opt->data.function.arg_count == 2 &&
+            opt->data.function.args[0]->type == EXPR_SYMBOL &&
+            opt->data.function.args[0]->data.symbol.name == SYM_Assumptions) {
+            *as = opt->data.function.args[1];
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+/* Integrate`MeijerConvolution[f, {x, 0, Infinity}, Assumptions -> a]. */
+static Expr* builtin_integrate_meijerconv(Expr* res) {
+    Expr *x, *a, *b, *as;
+    if (!intg_definite_args(res, &x, &a, &b, &as)) return NULL;
+    int pin = integrate_pin_toplevel();
+    Expr* r = try_meijer_convolution(res->data.function.args[0], x, a, b, as);
+    g_integrate_pinned = pin;
+    return r;
+}
+/* Integrate`GRTable[f, x] / [f, {x, a, b}, Assumptions -> as]: the pinned
+ * method's table lookup (a ConditionalExpression answer is kept, as pinned). */
+static Expr* builtin_integrate_grtable(Expr* res) {
+    Expr *x, *a, *b, *as, *r;
+    int pin = integrate_pin_toplevel();
+    if (intg_indef_args(res))
+        r = try_grtable(res->data.function.args[0], res->data.function.args[1]);
+    else if (intg_definite_args(res, &x, &a, &b, &as))
+        r = try_grtable_definite(res->data.function.args[0], x, a, b, as, true);
+    else
+        r = NULL;
+    g_integrate_pinned = pin;
+    return r;
+}
+/* Integrate`Roach[f, x] / [f, {x, a, b}, Assumptions -> as]: the pinned
+ * method -- the indefinite G-function form unbudgeted; a definite integral
+ * by Carlson's elliptic reduction first, then the one- and two-G theorems. */
+static Expr* builtin_integrate_roach(Expr* res) {
+    Expr *x, *a, *b, *as, *r;
+    int pin = integrate_pin_toplevel();
+    if (intg_indef_args(res)) {
+        r = try_roach_indefinite(res->data.function.args[0], res->data.function.args[1], 0);
+    } else if (intg_definite_args(res, &x, &a, &b, &as)) {
+        Expr* f = res->data.function.args[0];
+        r = integrate_elliptic_try(f, x, a, b, as);
+        if (!r) r = try_roach(f, x, a, b, as, 0, false, false);
+    } else {
+        r = NULL;
+    }
+    g_integrate_pinned = pin;
+    return r;
+}
+
 void integrate_init(void) {
     /* nesting counters a TimeConstrained unwind must restore */
     tc_register_unwind_counter(&exp_rewrite_depth);
@@ -8595,6 +8694,78 @@ void integrate_init(void) {
         "in the frames tried (a decline never asserts non-elementarity). Bounded by "
         "Integrate`$LaurentPolynomialReductionBudget CPU seconds (default 30). Method only: not "
         "a stage of the Automatic cascade.");
+    /* The package-backed stages' method symbols (lazy-load their .m). */
+    symtab_add_builtin("Integrate`PolyLogLadder", builtin_integrate_polylogladder);
+    symtab_get_def("Integrate`PolyLogLadder")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`PolyLogLadder",
+        "Integrate`PolyLogLadder[f, x] integrates R0(x) + Sum R_ik(x) Log[a_i x + b_i]^k -- R "
+        "rational in x, each logarithm of a LINEAR argument, denominators of degree <= 4 with "
+        "roots of any multiplicity, symbolic parameters allowed -- in polylogarithms: in the "
+        "kernel variable W = a x + b, partial fractions over the roots of R's denominator and "
+        "the ladder Int Log[W]^k/(W - c) = Log[W]^k Log[1 - W/c] + k Sum (-1)^t (k-1)!/(k-1-t)! "
+        "Log[W]^(k-1-t) PolyLog[t+2, W/c]. Also a polynomial times a rational function of "
+        "trig, hyperbolic and exponential functions of linear arguments (x^2 Csc[x], "
+        "x/(1 + E^x)), through one exponential kernel. The answer is checked by "
+        "differentiation; unevaluated when the integrand is outside the class. Also a stage "
+        "of the Automatic cascade (src/internal/PolyLogLadder.m).");
+    symtab_add_builtin("Integrate`Holonomic", builtin_integrate_holonomic);
+    symtab_get_def("Integrate`Holonomic")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`Holonomic",
+        "Integrate`Holonomic[f, x] integrates x^alpha L(x) times monomials in Bessel (J, Y, "
+        "I, K), Airy (Ai, Bi) and trig (Sin, Cos) kernels of linear arguments by a rational "
+        "ansatz in their finite differential module: each family spans a 2-dimensional "
+        "space closed under d/dx (orders nu0 + k rewritten by the three-term recurrence), "
+        "F = x^alpha Sum c_(M,k) x^k M is sought by a linear system, exact by construction "
+        "and re-checked symbolically. The lower exponent bound is exact (the regular "
+        "singular point 0); the upper one is a heuristic (super-reduction at Infinity is "
+        "not implemented), so unevaluated means no answer in the window tried, not "
+        "non-elementary. Also a stage of the Automatic cascade (src/internal/Holonomic.m).");
+    symtab_add_builtin("Integrate`BesselHypergeometric", builtin_integrate_besselhyper);
+    symtab_get_def("Integrate`BesselHypergeometric")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`BesselHypergeometric",
+        "Integrate`BesselHypergeometric[f, x] integrates c x^m Z1(w) or c x^m Z1(w) Z2(w), "
+        "w = b x^p, Z in {BesselJ, BesselY, BesselI, BesselK}, in closed form as "
+        "HypergeometricPFQ or MeijerG: the defining series (J_mu J_nu by Chu-Vandermonde as "
+        "a 2F3), term-by-term integration of x^m w^lam pFq(kap w^2) (a Log[x] term when the "
+        "new parameter is a non-positive integer), and Mellin-Barnes MeijerG forms for "
+        "integer or symbolic orders of Y and K. For the integrals with no antiderivative in "
+        "Bessel functions (Z_nu^2, Z_nu, J_mu J_nu with mu - nu non-integer); in the "
+        "Automatic cascade it runs after Holonomic. Unevaluated outside the class "
+        "(src/internal/BesselHyper.m).");
+    symtab_add_builtin("Integrate`GRTable", builtin_integrate_grtable);
+    symtab_get_def("Integrate`GRTable")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`GRTable",
+        "Integrate`GRTable[f, x] and Integrate`GRTable[f, {x, a, b}] (option Assumptions) look "
+        "f up in the Gradshteyn & Ryzhik integral table (lazy-loaded): an indefinite entry, or a "
+        "definite one whose conditions are decided from Assumptions; a condition they leave open "
+        "gives a ConditionalExpression. A closed answer with no free symbols is checked against "
+        "NIntegrate. Unevaluated when no entry matches. Also a stage of the Automatic cascade, "
+        "where a ConditionalExpression is a decline.");
+    symtab_add_builtin("Integrate`Roach", builtin_integrate_roach);
+    symtab_get_def("Integrate`Roach")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`Roach",
+        "Integrate`Roach[f, x] and Integrate`Roach[f, {x, a, b}] (option Assumptions) integrate "
+        "by the Meijer G method (Adamchik-Marichev 1990, Roach 1996-97): each factor written as "
+        "a G function from the PBM 8.4 table (elementary, Bessel and Bessel products, Erf, Ei, "
+        "Si/Ci, Fresnel, incomplete Gamma, elliptic K/E, pFq, U, MeijerG). A definite integral "
+        "on any real interval: first R(x, Sqrt[P]), P a cubic or quartic, by Carlson's elliptic "
+        "reduction, then the one- and two-G theorems under the PBM 2.24.1 conditions; an "
+        "indefinite one by int_0^y t^(a-1) G(w t) dt = y^a G'(w y). The G result is reduced by "
+        "FunctionExpand and checked (numerically when definite, by differentiation when "
+        "indefinite); a ConditionalExpression when Assumptions do not prove the conditions. "
+        "Unbudgeted here; unevaluated on a decline (src/internal/RoachIntegrate.m).");
+    symtab_add_builtin("Integrate`MeijerConvolution", builtin_integrate_meijerconv);
+    symtab_get_def("Integrate`MeijerConvolution")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`MeijerConvolution",
+        "Integrate`MeijerConvolution[f, {x, 0, Infinity}] (option Assumptions) evaluates "
+        "C x^alpha K1(x) K2(x) over the half line by the Meijer G convolution theorem "
+        "(Prudnikov-Brychkov-Marichev 2.24.1.1): each kernel -- BesselJ, BesselY, BesselK, "
+        "BesselJ^2, E^(-p x), E^(-p x^2), Cos, Sin, (a^2 + x^2)^-r -- is written as a "
+        "G-function of u = x^2, the product integrated to one MeijerG and reduced to named "
+        "functions where possible. Valid only where each kernel identity holds at its scale "
+        "(Re b > 0 for BesselY, BesselK; Re p > 0 for E^(-p x)) and the integral converges "
+        "(Integrate`ConvergenceCertificate), both proved from Assumptions. Unevaluated on a "
+        "decline (src/internal/MeijerConvolution.m).");
     symtab_add_builtin("Integrate`VerificationStats", builtin_integrate_verification_stats);
     symtab_get_def("Integrate`VerificationStats")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`VerificationStats",
@@ -8944,8 +9115,19 @@ void integrate_init(void) {
         "  \"ChebychevAlgebraic\" — Integrate`ChebychevAlgebraic (binomial x^p (a x^r + b)^q via Chebychev's theorem)\n"
         "  \"GeneralisedGoursat\" — Integrate`GeneralisedGoursat (pseudo-elliptic F/R^p, p in {1/2,1/3,2/3,1/4,3/4}: the root-free generalisation of Goursat's reduction, with an honest verdict; src/internal/goursat)\n"
         "  \"GeneralisedGunther\" — Integrate`GeneralisedGunther (f R^(-m/n), any n: Guenther's substitution u = A/(B y^j) found by residues and a Pade reconstruction; verified; src/internal/gunther)\n"
+        "  \"LaurentPolynomialReduction\" — Integrate`LaurentPolynomialReduction (radical integrands f r^(n/m):\n"
+        "                          the Laurent polynomial substitution u = r/z^(wm), or one polynomial square root,\n"
+        "                          reducing to a rational integral (arXiv:2004.04910); verified exactly; a partial\n"
+        "                          answer is F + Inactive[Integrate][g, x]; Method only, not a cascade stage;\n"
+        "                          src/internal/laurent)\n"
         "  \"Weierstrass\"        — Integrate`Weierstrass (continuous tan(x/2) / tanh(x/2) substitution)\n"
         "  \"RischTranscendental\"       — Integrate`RischTranscendental (recursive transcendental Risch; correct by construction)\n"
+        "  \"PolyLogLadder\"      — Integrate`PolyLogLadder (R(x) Log[a x + b]^k, R rational, in polylogarithms by\n"
+        "                          partial fractions and the PolyLog ladder; also polynomial x rational trig/exp)\n"
+        "  \"Holonomic\"          — Integrate`Holonomic (x^alpha L(x) x monomials in Bessel/Airy/trig kernels by a\n"
+        "                          rational ansatz in their differential module; upper degree bound heuristic)\n"
+        "  \"BesselHypergeometric\" — Integrate`BesselHypergeometric (x^m Z1(b x^p) [Z2(b x^p)], Z a Bessel\n"
+        "                          function, as HypergeometricPFQ/MeijerG; runs after Holonomic under Automatic)\n"
         "  \"CRCTable\"           — Integrate`CRCTable (lazy-loaded CRC integral table)\n"
         "  \"GRTable\"            — the Gradshteyn & Ryzhik table (lazy-loaded; also on definite integrals)\n"
         "  \"ParallelMixedTower\" — Integrate`ParallelMixedTower (parallel Risch-Norman over a simple radical in a mixed transcendental tower; Blake II)\n"
@@ -8962,8 +9144,9 @@ void integrate_init(void) {
         "  \"NewtonLeibniz\"       — real definite integrals via F(b)-F(a) (implicit for the {x,a,b} form)\n"
         "  \"LineIntegral\"        — complex contour integrals (implicit for the {x,z0,...,zn} form)\n"
         "  \"Residue\"             — improper/periodic real definite integrals by the residue theorem\n"
-        "                          (rational/Fourier on (-Inf,Inf), rational-in-Sin/Cos over a period,\n"
-        "                          principal values, even half-lines); tried before NewtonLeibniz under Automatic\n"
+        "  (\"ContourResidue\")     (rational/Fourier on (-Inf,Inf), rational-in-Sin/Cos over a period,\n"
+        "                          principal values, even half-lines): Integrate`ContourResidue;\n"
+        "                          tried before NewtonLeibniz under Automatic\n"
         "  \"DiffUnderInt\"         — parameter-dependent definite integrals by differentiation under the\n"
         "  (\"DifferentiationUnderIntegral\") integral sign (Feynman's trick): Integrate`DiffUnderInt;\n"
         "                          Laplace/Fourier, sinc, and even-rational half-line families;\n"
@@ -8977,6 +9160,32 @@ void integrate_init(void) {
         "                          (f(a x)-f(b x))/x -> (f(0)-f(Inf)) Log[b/a], and a Log[x]^k weight;\n"
         "                          strip-gated, yielding a ConditionalExpression when\n"
         "                          Assumptions do not prove convergence; after NewtonLeibniz under Automatic\n"
+        "  Definite-only families (each also an Automatic definite stage, except as noted):\n"
+        "  \"Symmetry\"            — Integrate`Symmetry: [-c, c] or one period by parity (odd -> 0, even -> 2 x half),\n"
+        "                          0 claimed only for a convergent integral\n"
+        "  \"Beta\"                — Integrate`Beta: x^(k-1) (1-x)^(l-1) [Log[x]^i Log[1-x]^j] on [0, 1] as Beta\n"
+        "                          and its parameter derivatives\n"
+        "  \"TrigPower\"           — Integrate`TrigPower: Sin^m Cos^n over [0, Pi/2], [0, Pi], [0, 2 Pi]\n"
+        "  \"SinPowerMonomial\"    — Integrate`SinPowerMonomial: Sin[r x]^k / x^m on [0, Infinity) (a pre-pass of\n"
+        "                          RamanujanMasterTheorem under Automatic)\n"
+        "  \"OscillatoryPower\"    — Integrate`OscillatoryPower: Cos/Sin[b x^n] on [0, Infinity), Fresnel type\n"
+        "                          (through the Mellin engine)\n"
+        "  \"RationalLog\"         — Integrate`RationalLog: R(x) Log[x]^n on [0, Infinity), poles on the negative\n"
+        "                          axis, by the Mellin transform (a pre-pass of RamanujanMasterTheorem under Automatic)\n"
+        "  \"IntegralRepresentation\" — Integrate`IntegralRepresentation: half-line integrals that are classical\n"
+        "                          representations (Laplace-Bessel, Weber-Schafheitlin, BesselK, Airy, LerchPhi)\n"
+        "  \"MeijerConvolution\"   — Integrate`MeijerConvolution: C x^alpha K1(x) K2(x) on [0, Infinity) by the\n"
+        "                          G-function convolution theorem (Bessel, exp, trig, Gaussian, (a^2 + x^2)^-r kernels)\n"
+        "  \"Piecewise\"           — Integrate`Piecewise: Abs/Sign/HeavisideTheta/UnitStep/Min/Max/Piecewise\n"
+        "                          integrands, split at the proved breakpoints\n"
+        "  \"King\"                — Integrate`King: the reflection x -> a + b - x, when f(x) + f(a + b - x) is\n"
+        "  (\"Reflection\")          constant or simpler than f (1/(1 + Tan[x]^s) over [0, Pi/2])\n"
+        "  \"Glasser\"             — Integrate`Glasser: Glasser's Master Theorem on (-Infinity, Infinity), u = k x - a\n"
+        "  (\"GlasserMasterTheorem\") + Sum r/(x - b) + Tan/Cot terms with residues opposite to k (x - 1/x, x + Tan[x])\n"
+        "  \"FeynmanParameter\"    — Integrate`FeynmanParameter: (Sum c_i x^e_i)/Log[x] on [0, 1] = Sum c_i Log[e_i + 1]\n"
+        "                          (Sum c_i = 0), by differentiating under the integral sign in the exponent\n"
+        "  \"SeriesExpansion\"     — Integrate`SeriesExpansion: c R(x) Log[x]^k on [0, 1] over a 1 +/- x^d denominator,\n"
+        "  (\"SeriesTermByTerm\")    term by term and resummed (Catalan, DirichletBeta, Zeta)\n"
         "  \"Roach\"               — the Meijer G method (Adamchik-Marichev 1990, Roach 1996-97):\n"
         "                          each factor written as a G function (PBM 8.4 table: elementary,\n"
         "                          Bessel and Bessel products, Erf, Ei, Si/Ci, Fresnel, incomplete Gamma,\n"
