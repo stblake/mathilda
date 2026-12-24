@@ -130,15 +130,39 @@ static bool ff_close(const char* a, const char* b, double tol, double* worst) {
     return true;
 }
 
-/* The Lorenz probes (lx, ly, lz and their derivatives) read a CHAOTIC
- * trajectory: the step controller's pow() differs by an ulp between libms
- * (glibc vs Apple), and the Lorenz Lyapunov exponent (~0.9) amplifies that over
- * t = 13 to ~1e-13 relative in lx'[13.1] on Linux, against a reference recorded
- * on macOS (where it matches to 3e-16).  The difference lies in the solution
- * table, not in the interpolant under test, so these get a cross-platform
- * tolerance; every other probe keeps 1e-13. */
+/* The Lorenz probes (lx, ly, lz and their derivatives) read an adaptive
+ * NDSolve solution of a CHAOTIC system, recorded on macOS.  Their solution
+ * table is reproducible only under that libm: pow() in the step controller
+ * differs by an ulp elsewhere, an ulp can flip a step's accept/reject, which
+ * moves the solution by the integrator's own error (a one-ulp change of x[0]
+ * moves lx[0.37] by 7e-9), and the Lorenz flow amplifies that to 5-86% by
+ * t = 20.  So the recorded values are compared at 1e-13 on Apple platforms
+ * (where they match to 3e-16), and elsewhere only the message flag and a finite
+ * real value are checked: the stored numbers are a property of the platform's
+ * table there, not of the interpolant.  The interpolant itself is checked on
+ * every platform by test_surface_bit_equality (scalar == Map == packed == NDArray ==
+ * Compile, bit for bit, on these same Lorenz interpolants). */
 static bool ifp_is_lorenz_probe(const char* probe) {
     return strstr(probe, "lx") || strstr(probe, "ly") || strstr(probe, "lz");
+}
+#ifdef __APPLE__
+#define IFP_LORENZ_VALUES_REPRODUCIBLE 1
+#else
+#define IFP_LORENZ_VALUES_REPRODUCIBLE 0
+#endif
+
+/* A finite machine real printed by eval_full, "1.5" or "1.5*^-7" (the Lorenz
+ * probes' check where their recorded values are not reproducible). */
+static bool ifp_finite_real(const char* v) {
+    char* end = NULL;
+    double d = strtod(v, &end);
+    if (end == v || !isfinite(d)) return false;
+    if (end[0] == '*' && end[1] == '^') {
+        const char* e = end + 2;
+        (void)strtol(e, &end, 10);
+        if (end == e) return false;
+    }
+    return *end == '\0';
 }
 
 /* Every probe: the value (Quiet) and whether a message was emitted (Check),
@@ -152,9 +176,12 @@ static void test_against_previous_outputs(void) {
         char* v = eval_full(buf);
         snprintf(buf, sizeof buf, "Quiet[Check[%s; False, True]]", p->probe);
         char* m = eval_ff(buf);
-        double worst;
-        double tol = ifp_is_lorenz_probe(p->probe) ? 1e-11 : 1e-13;
-        bool ok = v && ff_close(v, p->old, tol, &worst);
+        double worst = 0.0;
+        bool ok;
+        if (!IFP_LORENZ_VALUES_REPRODUCIBLE && ifp_is_lorenz_probe(p->probe))
+            ok = v && ifp_finite_real(v);
+        else
+            ok = v && ff_close(v, p->old, 1e-13, &worst);
         bool mok = m && strcmp(m, p->msg ? "True" : "False") == 0;
         if (!ok || !mok) {
             printf("FAIL: %s\n  old: %s (message %d)\n  new: %s (message %s)\n",
