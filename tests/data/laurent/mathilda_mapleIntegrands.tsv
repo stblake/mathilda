@@ -1,0 +1,385 @@
+id	status	core	full	verified	leaves
+0	elementary	0.0028	0.0265	True	25
+1	elementary	0.0025	0.0260	True	25
+2	none	0.0054	0.0058		0
+3	elementary	0.0019	0.0188	True	14
+4	elementary	0.0014	0.0036	True	13
+5	elementary	0.0034	0.0419	True	21
+6	elementary	0.0019	0.0187	True	23
+7	elementary	0.0014	0.0036	True	13
+8	elementary	0.0034	0.0758	True	34
+9	elementary	0.0026	0.0271	True	33
+10	none	0.0055	0.0060		0
+11	elementary	0.0029	0.0285	True	33
+12	elementary	0.0042	0.0658	True	29
+13	elementary	0.0035	0.0510	True	19
+14	elementary	0.0025	0.0893	True	27
+15	elementary	0.0045	0.1279	True	67
+16	elementary	0.0034	0.0281	True	19
+17	elementary	0.0042	0.0335	True	27
+18	elementary	0.0040	0.0954	True	34
+19	elementary	0.0035	0.0273	True	17
+20	elementary	0.0033	0.0381	True	43
+21	elementary	0.0031	0.0714	True	27
+22	elementary	0.0034	0.0282	True	27
+23	elementary	0.0044	0.0364	True	40
+24	elementary	0.0027	0.0288	True	33
+25	none	0.0035	0.0038		0
+26	elementary	0.0022	0.0748	True	22
+27	elementary	0.0039	0.1057	True	29
+28	elementary	0.0029	0.0262	True	49
+29	elementary	0.0030	0.0743	True	34
+30	elementary	0.0033	0.0298	True	49
+31	elementary	0.0023	0.0252	True	39
+32	none	0.0056	0.0060		0
+33	none	0.0086	0.0095		0
+34	none	0.0060	0.0064		0
+35	none	0.0039	0.0039		0
+36	elementary	0.0034	0.1041	True	26
+37	elementary	0.0048	0.1034	True	34
+38	elementary	0.0025	0.0341	True	38
+39	elementary	0.0036	0.0778	True	32
+40	none	0.0037	0.0042		0
+41	none	0.0059	0.0063		0
+42	none	0.0063	0.0065		0
+43	none	0.0060	0.0062		0
+44	none	0.0036	0.0042		0
+45	elementary	0.0041	0.1319	True	35
+46	elementary	0.0045	0.1223	True	40
+47	elementary	0.0033	0.0389	True	46
+48	elementary	0.0024	0.0639	True	23
+49	none	0.0054	0.0058		0
+50	none	0.0034	0.0037		0
+51	none	0.0056	0.0061		0
+52	none	0.0034	0.0037		0
+53	elementary	0.0109	0.2252	True	107
+54	none	0.0057	0.0059		0
+55	elementary	0.0023	0.0356	True	38
+56	elementary	0.0030	0.0696	True	30
+57	elementary	0.0040	0.1032	True	40
+58	elementary	0.0041	0.0740	True	32
+59	none	0.0056	0.0060		0
+60	none	0.0053	0.0057		0
+61	none	0.0082	0.0089		0
+62	none	0.0037	0.0038		0
+63	elementary	0.0041	0.1199	True	42
+64	elementary	0.0026	0.0937	True	24
+65	elementary	0.0033	0.0381	True	48
+66	elementary	0.0025	0.0630	True	22
+67	elementary	0.0040	0.0997	True	34
+68	elementary	0.0034	0.0862	True	24
+69	elementary	0.0023	0.0249	True	26
+70	elementary	0.0028	0.0302	True	33
+71	elementary	0.0029	0.0302	True	33
+72	elementary	0.0031	0.0386	True	48
+73	elementary	0.0027	0.0576	True	39
+74	elementary	0.0037	0.0820	True	42
+75	elementary	0.0028	0.0318	True	49
+76	none	0.0035	0.0038		0
+77	elementary	0.0016	0.0161	True	18
+78	elementary	0.0026	0.0313	True	25
+79	elementary	0.0017	0.0165	True	18
+80	elementary	0.0021	0.0214	True	14
+81	elementary	0.0017	0.0504	True	18
+82	elementary	0.0030	0.0101	True	18
+83	elementary	0.0019	0.0154	True	14
+84	elementary	0.0016	0.0158	True	18
+85	elementary	0.0036	0.0682	True	42
+86	elementary	0.0038	0.0688	True	43
+87	elementary	0.0039	0.0346	True	57
+88	elementary	0.0031	0.0768	True	24
+89	none	0.0037	0.0039		0
+90	none	0.0037	0.0039		0
+91	none	0.0037	0.0042		0
+92	elementary	0.0043	0.1081	True	67
+93	elementary	0.0033	0.1298	True	33
+94	elementary	0.0063	0.1209	True	91
+95	elementary	0.0068	0.2217	True	80
+96	elementary	0.0033	0.1349	True	33
+97	elementary	0.0060	0.1167	True	91
+98	elementary	0.0029	0.0241	True	25
+99	elementary	0.0016	0.0161	True	18
+100	elementary	0.0017	0.0166	True	18
+101	elementary	0.0033	0.0495	True	37
+102	elementary	0.0019	0.0238	True	28
+103	elementary	0.0018	0.0253	True	28
+104	elementary	0.0018	0.0245	True	28
+105	elementary	0.0035	0.1532	True	27
+106	elementary	0.0035	0.1530	True	27
+107	none	0.0035	0.0039		0
+108	elementary	0.0018	0.0239	True	28
+109	elementary	0.0018	0.0184	True	24
+110	elementary	0.0018	0.0183	True	24
+111	elementary	0.0034	0.0295	True	34
+112	elementary	0.0050	0.0434	True	59
+113	elementary	0.0034	0.0292	True	34
+114	elementary	0.0019	0.0174	True	24
+115	none	0.0084	0.0093		0
+116	elementary	0.0018	0.0239	True	28
+117	elementary	0.0033	0.0496	True	37
+118	elementary	0.0019	0.0705	True	21
+119	elementary	0.0027	0.0326	True	19
+120	elementary	0.0019	0.0239	True	28
+121	elementary	0.0037	0.0356	True	20
+122	elementary	0.0029	0.0539	True	48
+123	none	0.0039	0.0042		0
+124	elementary	0.0025	0.0500	True	23
+125	elementary	0.0019	0.0235	True	28
+126	elementary	0.0031	0.0586	True	29
+127	elementary	0.0032	0.0589	True	29
+128	elementary	0.0042	0.0625	True	35
+129	elementary	0.0034	0.0842	True	29
+130	none	0.0043	0.0043		0
+131	elementary	0.0030	0.0636	True	62
+132	none	0.0045	0.0045		0
+133	none	0.0040	0.0042		0
+134	none	0.0039	0.0043		0
+135	elementary	0.0029	0.0255	True	19
+136	elementary	0.0048	0.1135	True	70
+137	elementary	0.0073	0.2240	True	91
+138	elementary	0.0044	0.1764	True	39
+139	elementary	0.0075	0.2222	True	91
+140	elementary	0.0040	0.1623	True	37
+141	elementary	0.0037	0.0942	True	63
+142	elementary	0.0039	0.0596	True	40
+143	elementary	0.0023	0.0239	True	28
+144	elementary	0.0045	0.0449	True	41
+145	elementary	0.0032	0.0561	True	27
+146	elementary	0.0032	0.0435	True	29
+147	elementary	0.0046	0.0395	True	39
+148	elementary	0.0033	0.0487	True	35
+149	elementary	0.0024	0.0624	True	21
+150	elementary	0.0027	0.0323	True	17
+151	elementary	0.0018	0.0227	True	26
+152	none	0.0069	0.0074		0
+153	none	0.0037	0.0040		0
+154	elementary	0.0026	0.0462	True	29
+155	elementary	0.0019	0.0237	True	26
+156	elementary	0.0044	0.0746	True	46
+157	elementary	0.0045	0.0728	True	46
+158	elementary	0.0043	0.0716	True	76
+159	elementary	0.0029	0.0713	True	17
+160	none	0.0040	0.0043		0
+161	elementary	0.0030	0.0949	True	56
+162	none	0.0041	0.0044		0
+163	none	0.0039	0.0042		0
+164	none	0.0040	0.0043		0
+165	elementary	0.0036	0.0312	True	27
+166	elementary	0.0046	0.2269	True	67
+167	elementary	0.0037	0.0995	True	61
+168	elementary	0.0050	0.2228	True	67
+169	elementary	0.0031	0.0170	True	21
+170	elementary	0.0063	0.1241	True	97
+171	elementary	0.0018	0.0233	True	26
+172	elementary	0.0036	0.0563	True	39
+173	elementary	0.0022	0.0592	True	23
+174	elementary	0.0032	0.0471	True	37
+175	elementary	0.0018	0.0191	True	24
+176	elementary	0.0018	0.0178	True	24
+177	elementary	0.0034	0.0297	True	34
+178	elementary	0.0018	0.0179	True	24
+179	elementary	0.0035	0.0299	True	34
+180	elementary	0.0018	0.0180	True	24
+181	elementary	0.0033	0.0519	True	37
+182	elementary	0.0019	0.0241	True	28
+183	elementary	0.0026	0.0466	True	33
+184	elementary	0.0042	0.0725	True	48
+185	elementary	0.0037	0.0572	True	43
+186	elementary	0.0020	0.0233	True	28
+187	elementary	0.0043	0.1786	True	54
+188	none	0.0035	0.0042		0
+189	elementary	0.0044	0.0958	True	57
+190	elementary	0.0045	0.2315	True	75
+191	elementary	0.0046	0.0834	True	52
+192	elementary	0.0043	0.1781	True	54
+193	none	0.0036	0.0038		0
+194	elementary	0.0035	0.0745	True	47
+195	elementary	0.0042	0.1756	True	52
+196	none	0.0057	0.0062		0
+197	elementary	0.0050	0.0953	True	57
+198	elementary	0.0036	0.1685	True	35
+199	elementary	0.0041	0.1766	True	51
+200	elementary	0.0020	0.0260	True	28
+201	elementary	0.0022	0.0695	True	29
+202	elementary	0.0021	0.0260	True	28
+203	elementary	0.0041	0.0727	True	57
+204	elementary	0.0020	0.0255	True	28
+205	elementary	0.0041	0.0730	True	57
+206	none	0.0061	0.0068		0
+207	none	0.0035	0.0037		0
+208	none	0.0034	0.0038		0
+209	elementary	0.0043	0.0950	True	51
+210	elementary	0.0027	0.0427	True	32
+211	elementary	0.0041	0.1792	True	56
+212	none	0.0035	0.0037		0
+213	none	0.0034	0.0042		0
+214	none	0.0084	0.0094		0
+215	elementary	0.0045	0.1013	True	45
+216	none	0.0086	0.0092		0
+217	elementary	0.0033	0.0775	True	46
+218	elementary	0.0034	0.1754	True	36
+219	elementary	0.0022	0.0301	True	35
+220	elementary	0.0022	0.0284	True	35
+221	elementary	0.0039	0.0760	True	64
+222	elementary	0.0039	0.0335	True	26
+223	elementary	0.0045	0.0926	True	56
+224	elementary	0.0041	0.1907	True	56
+225	elementary	0.0037	0.0635	True	61
+226	elementary	0.0038	0.0651	True	61
+227	elementary	0.0040	0.0658	True	50
+228	elementary	0.0022	0.0248	True	24
+229	elementary	0.0020	0.0232	True	24
+230	elementary	0.0020	0.0234	True	24
+231	elementary	0.0040	0.0646	True	45
+232	elementary	0.0028	0.0921	True	34
+233	elementary	0.0053	0.0751	True	38
+234	elementary	0.0049	0.0807	True	54
+235	elementary	0.0034	0.1646	True	33
+236	elementary	0.0068	0.0925	True	35
+237	none	0.0086	0.0094		0
+238	elementary	0.0026	0.0648	True	30
+239	elementary	0.0042	0.1209	True	76
+240	elementary	0.0039	0.0716	True	61
+241	elementary	0.0043	0.0728	True	60
+242	elementary	0.0023	0.0282	True	35
+243	elementary	0.0029	0.1087	True	41
+244	elementary	0.0495	1.1705	True	1115
+245	elementary	0.0366	1.0877	True	960
+246	elementary	0.0029	0.0822	True	30
+247	elementary	0.0043	0.1042	True	72
+248	elementary	0.0042	0.1101	True	74
+249	elementary	0.0507	1.1443	True	1118
+250	elementary	0.0027	0.1161	True	32
+251	elementary	0.0026	0.0737	True	34
+252	elementary	0.0036	0.0730	True	46
+253	none	0.0038	0.0038		0
+254	elementary	0.0045	0.0817	True	56
+255	elementary	0.0037	0.1690	True	35
+256	elementary	0.0054	0.2415	True	96
+257	elementary	0.0028	0.0736	True	37
+258	elementary	0.0044	0.1647	True	53
+259	elementary	0.0053	0.2419	True	91
+260	elementary	0.0053	0.2362	True	96
+261	elementary	0.0037	0.1530	True	46
+262	elementary	0.0055	0.2392	True	96
+263	elementary	0.0028	0.0838	True	35
+264	elementary	0.0038	0.1044	True	67
+265	elementary	0.0046	0.1137	True	76
+266	elementary	0.0509	1.1642	True	1148
+267	elementary	0.0047	0.0761	True	50
+268	elementary	0.0035	0.0649	True	44
+269	elementary	0.0052	0.1195	True	99
+270	elementary	0.0028	0.0681	True	35
+271	elementary	0.0054	0.1195	True	92
+272	elementary	0.0037	0.1601	True	35
+273	elementary	0.0056	0.1175	True	99
+274	elementary	0.0036	0.0650	True	44
+275	elementary	0.0055	0.1177	True	99
+276	elementary	0.0492	1.1556	True	1133
+277	elementary	0.0353	1.1383	True	978
+278	elementary	0.0027	0.0823	True	33
+279	elementary	0.0045	0.1100	True	75
+280	elementary	0.0421	1.1667	True	1134
+281	elementary	0.0046	0.1134	True	76
+282	elementary	0.0392	1.0942	True	1050
+283	elementary	0.0028	0.0740	True	35
+284	elementary	0.0046	0.0894	True	57
+285	elementary	0.0048	0.0873	True	56
+286	elementary	0.0049	0.0800	True	56
+287	elementary	0.0046	0.0775	True	56
+288	elementary	0.0025	0.0726	True	30
+289	elementary	0.0045	0.0735	True	51
+290	elementary	0.0490	1.1609	True	1107
+291	elementary	0.0029	0.0657	True	28
+292	elementary	0.0044	0.1069	True	73
+293	elementary	0.0034	0.1061	True	68
+294	elementary	0.0471	1.1406	True	1107
+295	none	0.0036	0.0037		0
+296	elementary	0.0033	0.0724	True	42
+297	elementary	0.0043	0.1814	True	51
+298	elementary	0.0043	0.0828	True	52
+299	elementary	0.0027	0.0464	True	35
+300	elementary	0.0044	0.0936	True	49
+301	elementary	0.0034	0.0890	True	29
+302	elementary	0.0508	1.1603	True	1141
+303	elementary	0.0387	1.1427	True	984
+304	elementary	0.0036	0.1031	True	66
+305	elementary	0.0045	0.1192	True	77
+306	elementary	0.0036	0.1592	True	31
+307	elementary	0.0049	0.0789	True	52
+308	elementary	0.0052	0.2374	True	88
+309	elementary	0.0046	0.1578	True	49
+310	elementary	0.0053	0.2347	True	84
+311	elementary	0.0039	0.1566	True	42
+312	elementary	0.0055	0.2359	True	88
+313	elementary	0.0046	0.1625	True	52
+314	elementary	0.0052	0.2320	True	88
+315	elementary	0.0519	1.1593	True	1125
+316	elementary	0.0397	1.0950	True	1045
+317	elementary	0.0412	1.1069	True	1129
+318	elementary	0.0035	0.0610	True	40
+319	elementary	0.0045	0.0765	True	50
+320	elementary	0.0052	0.1113	True	95
+321	elementary	0.0035	0.1376	True	37
+322	elementary	0.0054	0.1114	True	95
+323	elementary	0.0036	0.1473	True	29
+324	elementary	0.0034	0.0629	True	33
+325	elementary	0.0038	0.0695	True	33
+326	elementary	0.0044	0.0815	True	51
+327	elementary	0.0045	0.0851	True	54
+328	elementary	0.0045	0.0753	True	48
+329	elementary	0.0025	0.0789	True	29
+330	elementary	0.0038	0.0632	True	56
+331	elementary	0.0021	0.0252	True	30
+332	elementary	0.0040	0.0709	True	59
+333	elementary	0.0039	0.1766	True	50
+334	elementary	0.0042	0.0823	True	53
+335	none	0.0028	0.0030		0
+336	none	0.0044	0.0047		0
+337	none	0.0034	0.0037		0
+338	none	0.0034	0.0037		0
+339	none	0.0033	0.0036		0
+340	elementary	0.0038	0.0637	True	61
+341	elementary	0.0021	0.0282	True	35
+342	elementary	0.0039	0.1179	True	79
+343	elementary	0.0043	0.0827	True	102
+344	elementary	0.0022	0.0741	True	37
+345	elementary	0.0022	0.0268	True	35
+346	elementary	0.0021	0.0767	True	32
+347	elementary	0.0021	0.0210	True	29
+348	elementary	0.0020	0.0208	True	29
+349	elementary	0.0042	0.1859	True	56
+350	elementary	0.0044	0.0884	True	56
+351	elementary	0.0036	0.0600	True	56
+352	elementary	0.0035	0.0608	True	56
+353	elementary	0.0037	0.0604	True	56
+354	elementary	0.0037	0.0359	True	45
+355	elementary	0.0020	0.0186	True	23
+356	elementary	0.0042	0.0909	True	49
+357	elementary	0.0034	0.1619	True	33
+358	elementary	0.0047	0.0805	True	54
+359	elementary	0.0055	0.0682	True	33
+360	elementary	0.0054	0.0714	True	33
+361	elementary	0.0037	0.0634	True	59
+362	elementary	0.0021	0.0276	True	33
+363	elementary	0.0021	0.0260	True	33
+364	elementary	0.0021	0.0265	True	33
+365	elementary	0.0039	0.0687	True	58
+366	elementary	0.0048	0.0854	True	52
+367	elementary	0.0043	0.1763	True	54
+368	elementary	0.0044	0.2242	True	73
+369	none	0.0035	0.0040		0
+370	elementary	0.0043	0.1736	True	52
+371	elementary	0.0036	0.0754	True	47
+372	elementary	0.0042	0.1870	True	53
+373	elementary	0.0046	0.0950	True	58
+374	elementary	0.0020	0.0167	True	14
+375	elementary	0.0020	0.0186	True	23
+376	elementary	0.0027	0.0779	True	42
+377	elementary	0.0022	0.0216	True	14
+378	elementary	0.0020	0.0161	True	14
+379	elementary	0.0027	0.0338	True	23
+380	elementary	0.0028	0.0855	True	47
+381	elementary	0.0027	0.0337	True	21
+382	elementary	0.0026	0.0669	True	67
+383	elementary	0.0027	0.0280	True	23

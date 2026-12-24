@@ -10,8 +10,9 @@
  *                                         radical tower (last resort; .m)
  *
  * Method values: "Automatic" (default, full cascade), "BronsteinRational",
- * "RischTranscendental", "CRCTable", "ParallelMixedTower" (strict passthrough,
- * no fallback).  RischNorman / RischNormanBlake were removed in v0.163 --
+ * "RischTranscendental", "CRCTable", "ParallelMixedTower", "GeneralisedGoursat",
+ * "GeneralisedGunther", "LaurentPolynomialReduction", ... (each a strict
+ * passthrough, no fallback; method_from_string has the full list).  RischNorman / RischNormanBlake were removed in v0.163 --
  * ParallelMixedTower subsumes both.
  *
  * The CRC table is large and most sessions never need it, so its
@@ -2715,6 +2716,144 @@ static Expr* try_generalised_gunther(Expr* f, Expr* x) {
 }
 
 /* ------------------------------------------------------------------------- *
+ * Method: LaurentPolynomialReduction.
+ * ------------------------------------------------------------------------- *
+ * The Laurent polynomial substitution method as an algorithm (Blake,
+ * Algorithm L): f r^(n/m) reduced to A(u) Q(u)^(n/m), u a Laurent polynomial
+ * in a Moebius frame with poles among 0, oo and the rational zeros and poles
+ * of the integrand, deg Q in {1, 2}.  The type of u comes from the orders of
+ * the integrand, u from one polynomial square root and A from two remainders:
+ * nothing is searched for.  Written in Mathilda in src/internal/laurent/ (a
+ * port of the sympy reference laurent_subst.py) and loaded on first use.
+ * LaurentReduction`LaurentIntegrate[f, x] returns an antiderivative verified
+ * exactly, {"reduced", F, g} (m >= 3, quadratic Q: only the odd part of A
+ * integrates; f = D[F, x] + g, verified), or $Failed.  A decline says only
+ * that no tight Laurent reduction exists in the frames tried.  Method only:
+ * not a stage of the Automatic cascade. */
+static MthLazyLoad lr_load;   /* attempt state; see mathilda_lazy_due */
+static bool lr_load_succeeded = false;
+
+static bool lr_lazy_load(void) {
+    if (mathilda_lazy_due(&lr_load)) {
+        mth_msg_suppress_push();
+        lr_load_succeeded =
+            mathilda_lazy_load_module(&lr_load, "laurent/LaurentReduction.m") != 0;
+        mth_msg_suppress_pop();
+        if (!lr_load_succeeded)
+            mth_message("Integrate`LaurentPolynomialReduction", "nofile",
+                "cannot locate src/internal/laurent/LaurentReduction.m on disk.");
+    }
+    return lr_load_succeeded;
+}
+
+/* The CPU seconds of the presentation pass: Integrate`$LaurentPolynomialReduction
+ * PresentBudget, default 1; 0 skips the pass, Infinity removes the bound (-1).
+ * The pass is the radical engine's shared pipeline: on the two suites of the
+ * paper it costs a median 0.06 s and shrinks about half the answers, but on
+ * answers with nested constants it can take 4-6 s for a third fewer leaves,
+ * where the reduction itself took 0.05 s -- hence the short default. */
+#define LR_PRESENT_BUDGET 1.0
+static double lr_present_budget(void) {
+    Expr* v = eval_and_free(expr_new_symbol("Integrate`$LaurentPolynomialReductionPresentBudget"));
+    double b = LR_PRESENT_BUDGET;
+    if (v) {
+        if (v->type == EXPR_INTEGER && v->data.integer >= 0) b = (double)v->data.integer;
+        else if (v->type == EXPR_REAL && v->data.real >= 0) b = v->data.real;
+        else if (v->type == EXPR_SYMBOL && v->data.symbol.name == intern_symbol("Infinity")) b = -1;
+        expr_free(v);
+    }
+    return b;
+}
+
+/* LaurentReduction`LaurentIntegrate[f, x] under `budget` CPU seconds (0: none),
+ * messages muted, then an elementary answer presented by LaurentPresent under
+ * lr_present_budget() (the answer as computed is kept on expiry).  NULL when the
+ * package cannot be loaded.  Borrows f and x.  Runs in an async-jump-deferred
+ * region under integrate_method_eval_guarded, as the GeneralisedGunther
+ * symbol does: an internal exception becomes a decline ($Failed). */
+static Expr* lr_run(Expr* f, Expr* x, double budget) {
+    if (!lr_lazy_load()) return NULL;
+    Expr* call = expr_new_function(expr_new_symbol("LaurentReduction`LaurentIntegrate"),
+        (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
+    if (budget > 0)
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+            (Expr*[]){ call, expr_new_real(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
+    tc_async_defer_push();
+    mth_msg_suppress_push();
+    Expr* r = integrate_method_eval_guarded(call);
+    expr_free(call);
+    if (r && head_is(r, SYM_List) &&
+        !(r->data.function.arg_count == 3 && r->data.function.args[0]->type == EXPR_STRING &&
+          strcmp(r->data.function.args[0]->data.string, "reduced") == 0)) {
+        expr_free(r);   /* {"failed", "internal error: ..."} */
+        r = expr_new_symbol(SYM_DollarFailed);
+    }
+    double pb = (r && r->type == EXPR_FUNCTION && !head_is(r, SYM_List)) ? lr_present_budget() : 0;
+    if (pb != 0) {
+        Expr* pres = expr_new_function(expr_new_symbol("LaurentReduction`LaurentPresent"),
+            (Expr*[]){ expr_copy(f), expr_copy(r), expr_copy(x) }, 3);
+        if (pb > 0)
+            pres = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+                (Expr*[]){ pres, expr_new_real(pb), expr_copy(r) }, 3);
+        Expr* p = evaluate(pres);
+        expr_free(pres);
+        if (p && p->type == EXPR_FUNCTION) {
+            expr_free(r);
+            r = p;
+        } else if (p) {
+            expr_free(p);
+        }
+    }
+    mth_msg_suppress_pop();
+    tc_async_defer_pop();
+    return r;
+}
+
+/* Integrate`LaurentPolynomialReduction[f, x]: the verified, presented answer
+ * (or {"reduced", F, g}) under Integrate`$LaurentPolynomialReductionBudget CPU
+ * seconds (default 30; Infinity for none), $Failed on decline or exhaustion. */
+static Expr* builtin_integrate_laurent(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
+    int pin = integrate_pin_toplevel();
+    Expr* r = lr_run(res->data.function.args[0], res->data.function.args[1],
+                     cascade_budget("Integrate`$LaurentPolynomialReductionBudget", 30.0));
+    g_integrate_pinned = pin;
+    return r;
+}
+
+/* Method -> "LaurentPolynomialReduction": the antiderivative, the odd part
+ * plus Inactive[Integrate][g, x] for {"reduced", F, g} (Inactive, so the
+ * remainder is not handed to the Automatic cascade: an explicit Method runs
+ * that method alone, the GeneralisedGoursat convention), or NULL (decline). */
+static Expr* try_laurent(Expr* f, Expr* x) {
+    Expr* r = call_stage("Integrate`LaurentPolynomialReduction", f, x);
+    if (!r) return NULL;
+    if (r->type != EXPR_FUNCTION || result_is_unresolved(r, "Integrate`LaurentPolynomialReduction") ||
+        result_contains_head(r, "LaurentReduction`LaurentIntegrate")) {
+        expr_free(r);
+        return NULL;
+    }
+    if (head_is(r, SYM_List)) {
+        Expr* out = NULL;
+        if (r->data.function.arg_count == 3 && r->data.function.args[0]->type == EXPR_STRING &&
+            strcmp(r->data.function.args[0]->data.string, "reduced") == 0)
+            out = expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ expr_copy(r->data.function.args[1]),
+                           expr_new_function(
+                               expr_new_function(expr_new_symbol(SYM_Inactive),
+                                   (Expr*[]){ expr_new_symbol(SYM_Integrate) }, 1),
+                               (Expr*[]){ expr_copy(r->data.function.args[2]), expr_copy(x) }, 2) }, 2);
+        expr_free(r);
+        return out;
+    }
+    if (result_contains_head(r, "Integrate") || result_contains_head(r, "Inactive")) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
+/* ------------------------------------------------------------------------- *
  * Method: Bronstein.
  * ------------------------------------------------------------------------- *
  * Bronstein's algorithm for mixed algebraic-transcendental integrands with ONE
@@ -4275,6 +4414,7 @@ typedef enum {
     METHOD_CHEBYCHEV,
     METHOD_GENERALISED_GOURSAT, /* src/internal/goursat/GeneralisedGoursat.m */
     METHOD_GENERALISED_GUNTHER, /* src/internal/gunther/GeneralisedGunther.m */
+    METHOD_LAURENT_POLYNOMIAL_REDUCTION, /* src/internal/laurent/LaurentReduction.m */
     METHOD_WEIERSTRASS,
     METHOD_RISCH_TRANSCENDENTAL,
     METHOD_CRCTABLE,
@@ -4323,6 +4463,7 @@ static IntegrateMethod method_from_string(const char* s) {
     if (strcmp(s, "ChebychevAlgebraic") == 0) return METHOD_CHEBYCHEV;
     if (strcmp(s, "GeneralisedGoursat") == 0) return METHOD_GENERALISED_GOURSAT;
     if (strcmp(s, "GeneralisedGunther") == 0) return METHOD_GENERALISED_GUNTHER;
+    if (strcmp(s, "LaurentPolynomialReduction") == 0) return METHOD_LAURENT_POLYNOMIAL_REDUCTION;
     if (strcmp(s, "Weierstrass") == 0) return METHOD_WEIERSTRASS;
     if (strcmp(s, "RischTranscendental") == 0) return METHOD_RISCH_TRANSCENDENTAL;
     if (strcmp(s, "CRCTable")    == 0) return METHOD_CRCTABLE;
@@ -8149,6 +8290,9 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_GENERALISED_GUNTHER:
             result = try_generalised_gunther(effective_f, x);
             break;
+        case METHOD_LAURENT_POLYNOMIAL_REDUCTION:
+            result = try_laurent(effective_f, x);
+            break;
         case METHOD_WEIERSTRASS:
             result = integrate_jeffrey_full(effective_f, x);
             break;
@@ -8433,6 +8577,24 @@ void integrate_init(void) {
         "Integrate`$GeneralisedGuntherBudget CPU seconds (default 30). Also a stage of the "
         "Automatic cascade, after Bertrand and before the early Trager stage (budget "
         "$GuntherCascadeBudget; there it never issues a certificate).");
+    /* The LaurentPolynomialReduction method symbol (lazy-loads
+     * src/internal/laurent/LaurentReduction.m). */
+    symtab_add_builtin("Integrate`LaurentPolynomialReduction", builtin_integrate_laurent);
+    symtab_get_def("Integrate`LaurentPolynomialReduction")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`LaurentPolynomialReduction",
+        "Integrate`LaurentPolynomialReduction[f, x] integrates f in K(x, R^(1/n)) -- one radicand "
+        "R, a polynomial or rational function of x, over Q, Q(params) or with algebraic constants "
+        "-- by Algorithm L of Blake's Laurent paper: each component f r^(n/m) is reduced to "
+        "Integral A(u) Q(u)^(n/m) du, u a Laurent polynomial in a Moebius frame with poles among "
+        "0, oo and the rational zeros and poles of the integrand, deg Q in {1, 2}. The type of u "
+        "is read off the orders (or two residues) of the integrand, u is one polynomial square "
+        "root and A comes from two remainders; nothing is searched for. It returns the "
+        "antiderivative, verified exactly (PossibleZeroQ[D[F, x] - f]) and presented like the "
+        "radical engine's; {\"reduced\", F, g} when only the odd part of A integrates (m >= 3, "
+        "deg Q = 2; f = D[F, x] + g, verified); or $Failed when no tight Laurent reduction exists "
+        "in the frames tried (a decline never asserts non-elementarity). Bounded by "
+        "Integrate`$LaurentPolynomialReductionBudget CPU seconds (default 30). Method only: not "
+        "a stage of the Automatic cascade.");
     symtab_add_builtin("Integrate`VerificationStats", builtin_integrate_verification_stats);
     symtab_get_def("Integrate`VerificationStats")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`VerificationStats",

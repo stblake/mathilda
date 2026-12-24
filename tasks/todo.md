@@ -1,3 +1,18 @@
+# Integrate Method -> "LaurentPolynomialReduction" (2026-12-24, v0.7399)
+Plan: ~/.claude/plans/we-should-implement-our-shiny-rocket-of-aa6c830c-f937-4d5e-82ab-751b04235bf1.md. Algorithm L of the Laurent paper as a .m package (src/internal/laurent/), Method only, partial answers as F + Inactive[Integrate][g, x].
+- [x] Setting / Degrees / Substitution / Descent / Finish / Frames / driver (LaurentReduction.m)
+- [x] C wiring in integrate.c (lazy load, budgets, method symbol, docstring, presentation budget variable)
+- [x] tests/test_integrate_laurent.c (paper's examples + both suites as a ratchet), tools/laurent/{run_suites.m,compare.py}
+- [x] docs (calculus.md), changelog, version, check-c99, check-messages, integrate-family tier
+
+## Review: LaurentPolynomialReduction (2026-12-24)
+- Parity with the sympy reference: the same 190/191 and 327/384 integrals. LaurentIntegrate (verified) median 0.012 s / 0.008 s against 0.154 s / 0.082 s; through Integrate, with the presentation, 0.12 s / 0.064 s, max 1.2 s (reference 11.8 s / 1.7 s).
+- The presentation (Trager's pipeline) dominates the Integrate time: removableForm alone spent 5 s, for no change, on answers with nested constants. Its budget is Integrate`$LaurentPolynomialReductionPresentBudget, default 1 s.
+- Bug found and fixed while integrating: Integrate passes the integrand with an expanded denominator, and the residue case evaluated (z f) at 0 before cancelling (0/0), so comparison #96 declined through Integrate only.
+- integrate-family: 280 suites. Four Trager suites hit SIGALRM / failed at -j8 and pass serially (load).
+- PRE-EXISTING leak, not fixed (outside this change): Integrate[1/(1 + t^2), t, Method -> "BronsteinRational"] leaks 2 nodes (Integrate[1/(2 + t^2), t]: 14). The node is Power[t, Plus[2, -1]] built by compute_deriv (deriv.c:1064) under intrat_derivative_recognition -> intrat_d -> D -> higher_order_partial. It is only in the ArcTan case, where recognition declines; D, Together, Cancel and FreeQ on the same data do not leak at top level. Every ArcTan answer of the Laurent method inherits it; the method itself adds none (its decline path: 0).
+- Not done (paper's open items): invisible poles outside Sigma, conjugate poles over a quadratic extension, non-tight reductions (Prop. 8.1 bound), more than five centres.
+
 # SI II second-pass review: the Mathilda issues (2026-12-24, user: "triage and then fix each"; the named file says "None", the list is second-pass/mathilda-issues.md)
 Plan: ~/.claude/plans/cozy-wobbling-thacker-of-1939f74c-73b2-4687-9fec-462738940c30.md. Worktree Mathilda-si2, branch si2-issues.
 - [x] #18 D of a RootSum with an x-dependent polynomial (silent wrong answer); Trager verifier differentiates along the curve

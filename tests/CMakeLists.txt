@@ -4194,6 +4194,17 @@ foreach(_gu_idx 1 2)
     add_test(NAME ${_gu}_tests COMMAND ${_gu}_tests)
 endforeach()
 
+# LaurentPolynomialReduction (src/internal/laurent): the unit tests and the two
+# suites of arXiv:2004.04910 (tests/data/laurent), about 10 s.
+add_executable(integrate_laurent_tests test_integrate_laurent.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_laurent_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(integrate_laurent_tests gmp m ${ECM_LIB})
+else()
+    target_link_libraries(integrate_laurent_tests gmp m)
+endif()
+add_test(NAME integrate_laurent_tests COMMAND integrate_laurent_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/laurent)
+
 add_executable(generalised_goursat_stress_tests test_generalised_goursat_stress.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(generalised_goursat_stress_tests PRIVATE ../src)
 if(USE_ECM)

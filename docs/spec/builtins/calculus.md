@@ -3008,6 +3008,80 @@ monotonically down.
     `tests/data/gunther_stress.jsonl` (`tools/gunther/export_corpus.py`), runs
     with `tools/gunther/gunther_stress.py`; benchmark 265 with
     `tools/gunther/bench265.py`.
+  - `"LaurentPolynomialReduction"` — `Integrate\`LaurentPolynomialReduction[f, x]`
+    (v0.7399): the Laurent polynomial substitution method as an algorithm
+    (S. Blake, *The Laurent Polynomial Substitution Method as an Algorithm*,
+    Algorithm L), a `.m` port of its
+    SymPy reference `laurent_subst.py` in `src/internal/laurent/` (one file per
+    section of the paper). The domain is `K(x, R^(1/k))`: one radicand `R`, a
+    polynomial or a rational function of `x`, over `Q`, `Q(params)` or with
+    algebraic constants. Each eigencomponent is normalised to `f r^(n/m)` (`r`
+    an `m`-th-power-free polynomial; the radical is carried in the user's own
+    `Power[R, 1/k]`, so every rewrite is an identity on every branch) and
+    reduced to `Integral A(u) Q(u)^(n/m) du`, `deg Q` in `{1, 2}`, by a
+    substitution `u = S(z)/z^k` that is a Laurent polynomial in a Moebius frame
+    `z`. Nothing is searched for:
+    1. the pole orders `(k, l)` of `u` at `z = 0, oo` are read off the orders
+       `o_0, o_oo` of the integrand, `(o_0 + 1) : (o_oo + 1) = k : l`, or, when
+       both are `-1`, off the ratio of two residues (Theorem 3.1); integrality
+       tests reject almost every integrand with no reduction before any
+       polynomial work;
+    2. the substitution is `u = r/z^(wm)` for a linear `Q`, and for a
+       quadratic one `S` is the polynomial part of one square root of `r`
+       (at `oo` for `k < l`, of the reversal for `k > l`, the constant term
+       separately for `k = l`, with the two solutions `+-Sqrt[beta]` of the
+       exceptional case over `Q(Sqrt[beta])`; Theorem 4.2);
+    3. `A` comes from two remainders modulo `N(X) - U E(X)` (Proposition 5.1),
+       polynomials in `U` since `deg N > deg E`;
+    4. the reduced integral is rational for `q = 1` (`u = v^m`) and for
+       `m = 2` (an Euler substitution, at most one square root of a constant
+       adjoined); for `m >= 3` and `q = 2` the odd part of `A` integrates
+       through `u^2 = delta + v^m/c` and the even part is a residual on a curve
+       of positive genus;
+    5. the frames are `x`, `1/x`, `x - c`, `1/(x - c)` and
+       `(x - c1)/(x - c2)` for `c` among the rational zeros and poles of the
+       integrand (at most five centres, `0` included; Section 7), and the
+       radicand as given is tried too when it has repeated factors
+       (Remark 2.4).
+    The rational integrals are BronsteinRational's. Every answer is verified
+    exactly, `PossibleZeroQ[D[F, x] - f]`, and then presented by the radical
+    engine's shared pipeline (`LaurentReduction\`LaurentPresent` ->
+    `Trager\`Private\`presentable`) under its own CPU budget,
+    `Integrate\`$LaurentPolynomialReductionPresentBudget` (default 1 s; `0`
+    returns the answer as computed, `Infinity` removes the bound); the method's
+    own budget is `Integrate\`$LaurentPolynomialReductionBudget` (default 30 s).
+    `Integrate[(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1]), x, Method -> "LaurentPolynomialReduction"]`
+    is `-ArcTan[(Sqrt[2] x)/Sqrt[1 + x^4]]/Sqrt[2]` (`u = x^2 + 1/x^2`,
+    `A = 1/(2 u + 4)`); Günther's `(x - 1)/((x + 2) Sqrt[x^3 - 1])` reduces in
+    the frame `1/(x - 1)`. When only the odd part integrates, the answer is
+    `F + Inactive[Integrate][g, x]` with `f = D[F, x] + g` verified, and `g`
+    the even part as a rational function times the radical (the
+    GeneralisedGoursat convention: inactive, so the remainder is not handed to
+    the Automatic cascade); with no odd part the method declines. A decline
+    (`Integrate` unevaluated, the method symbol `$Failed`) says only that no
+    tight Laurent reduction exists in the frames tried, never that the
+    integral is non-elementary. Method only: not a stage of the Automatic
+    cascade. On the two suites of arXiv:2004.04910 it integrates the same 190
+    of 191 and 327 of 384 integrals as the reference. With verification
+    included, its median times are 0.012 s and 0.008 s, against the
+    reference's 0.154 s and 0.082 s on the same machine. Through `Integrate`,
+    with the presentation as well, the medians are 0.12 s and 0.064 s, and no
+    integral takes more than 1.2 s (the reference's maximum: 11.8 s and 1.7 s).
+    The package entry points (load with `LoadModule["laurent/LaurentReduction.m"]`,
+    or through the method symbol):
+    - `LaurentReduction\`LaurentIntegrate[f, x]` — the verified antiderivative,
+      `{"reduced", F, g}`, or `$Failed` (unpresented);
+    - `LaurentReduction\`LaurentReduce[f, x, u]` — per eigencomponent, the
+      reduction as data: `"Status"` (`"elementary"`, `"reduced"`, `"none"`),
+      `"Frame"`, `"q"`, `"k"`, `"l"`, `"w"`, `"m"`, `"n"`, `"u"` and `"v"` (in
+      `x` and the radical, `v^m = Q(u)`), `"Q"` and `"A"` (in the symbol `u`),
+      `"Residual"`;
+    - `LaurentReduction\`LaurentPresent[f, F, x]` and
+      `LaurentReduction\`$VerboseLevel` (the stage trace).
+    Tests: `tests/test_integrate_laurent.c`, which also runs both suites
+    (`tests/data/laurent/`). The benchmark against the reference is
+    `tools/laurent/run_suites.m` (`LR_MODE=integrate` for the full `Integrate`
+    path) with `tools/laurent/compare.py`.
   - `"Weierstrass"` — `Integrate\`Weierstrass[f, x]` (no denominator gate: applies
     to any rational function of the trig/hyperbolic kernels of `x`, including
     polynomial trig).
@@ -6842,9 +6916,10 @@ symbol in its package's context:
 | `Bertrand`$VerboseLevel` | `Method -> "Bertrand"` and the cascade's Bertrand stage |
 | `GeneralisedGoursat`$VerboseLevel` | `Method -> "GeneralisedGoursat"` and its cascade stage |
 | `GeneralisedGunther`$VerboseLevel` | `Method -> "GeneralisedGunther"` and its cascade stage |
+| `LaurentReduction`$VerboseLevel` | `Method -> "LaurentPolynomialReduction"` |
 | `ParallelMixed`$VerboseLevel` | `Method -> "ParallelMixedTower"`, its cascade stage and the special-function stage |
 
-All four share Trager's semantics. They also share its code:
+All five share Trager's semantics. They also share its code:
 `src/internal/algebraic/MethodVerbose.m` (package `MethodVerbose``) holds the printing,
 nesting, clock and elision. Each method keeps a few `HoldRest` wrappers that pass the
 method's name and the value of its level symbol. Trager's own helpers (`tragerVerbose`,
