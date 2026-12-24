@@ -132,6 +132,14 @@ Work through them in order if you're new — each one builds on the last.
     (`$AutoArrayPacking`) that you get for free; the compilable-subset cliff and
     how to see it — measured against Python 3.11 + NumPy at every step.
 
+-   :material-sine-wave: __[18. Signal processing](18-signal-processing.md)__
+
+    Signals as packed arrays; spectra, windows and leakage; Welch and
+    spectrograms; IIR design from `ButterworthFilterModel` to second-order
+    sections, zero-phase filtering, FIR design, resampling, the two peak
+    finders, envelopes, smoothing, LTI models and linear prediction — with
+    timings against scipy.
+
 -   :material-grid: __[13. BLAS kernels](13-blas.md)__
 
     Call the machine-precision BLAS kernels directly through the `` BLAS` ``

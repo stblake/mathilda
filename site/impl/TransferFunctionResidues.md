@@ -1,0 +1,11 @@
+---
+references:
+  - "A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, 3rd ed. (Pearson, 2010), ch. 3 (inverse z-transform by partial-fraction expansion)."
+  - "A. Edelman and H. Murakami, *Polynomial roots from companion matrix eigenvalues*, Math. Comp. **64** (1995) 763-776."
+source: src/signal/sysid.c, src/signal/lti.c, src/signal/sig_poly.c
+---
+**Algorithm.** `builtin_transfer_function_residues` takes the model's real coefficients from `sig_lti_coefficients` (the C factor reader or the package). A discrete model is rewritten in powers of `z^-1` (both lists left-padded to one length, trailing zeros trimmed, coefficients reversed), as scipy `residuez`; a continuous one has leading zero numerator coefficients stripped, as `residue`. The poles are the denominator's roots (`real_roots`: `sig_poly_roots` reordered so the positive-imaginary member of a pair comes first, as `numpy.roots`). A non-proper numerator is divided first (`cp_div`, a port of numpy `polydiv` that strips remainder leading terms within `10^-8` of zero) to give the direct term `k`. `unique_roots` merges poles within `10^-3` (averaging them) and counts multiplicities, `sort_poles` orders them by magnitude (stable insertion sort), and `compute_residues` follows scipy `_compute_residues`: for a simple pole `num(p)/factor(p)` with `factor` the product of the other poles' factors (`compute_factors`, by suffix products), for a pole of multiplicity `m` `m` residues by successive division of the numerator by `(v - p)`. A discrete model's residues are computed at the inverted poles and scaled by `(-p)^power / a_rev[0]`.
+
+**Data structures.** Polynomials are descending complex `CPoly` arrays (`Cx` pairs); poles with multiplicities are `PoleM` records. The three results are emitted by `sig_emit_vec`, packed real vectors when all imaginary parts are zero and packed complex vectors otherwise; `k` is `{}` for a strictly proper model.
+
+**Complexity / limits.** `O(d^3)` for the roots and `O(d^2)` per residue for degree `d`. Machine precision (exact models are numericalised); clustered poles closer than `10^-3` are treated as one repeated pole by design, as in scipy. Symbolic and MIMO models leave the call unevaluated. `TransferFunctionModel[{"Residues", r, p, k}, v]` inverts the result.

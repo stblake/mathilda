@@ -1,0 +1,11 @@
+---
+references:
+  - "T. W. Parks and C. S. Burrus, *Digital Filter Design* (Wiley, 1987)."
+  - "A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, 3rd ed. (Pearson, 2010), §7.5."
+source: src/signal/firdesign.c, src/signal/sig_iir.c
+---
+**Algorithm.** `builtin_least_squares_filter_kernel` tries the two specification parsers in turn. `type_spec` accepts `{"Lowpass" | "Highpass", wc}` or `{"Bandpass" | "Bandstop", {w1, w2}}` with `0 < w < Pi`, and tap `k` is then `ideal(b, w1, w2, k - (n-1)/2)`: the truncated ideal impulse response, which is the least-squares optimum over the full band `[0, Pi]` when no transition band is specified. Any length is accepted, with no window and no rescaling. Otherwise `multiband` parses `{{{a1, b1}, ...}, {g1, ...}(, {wt1, ...})}`: ascending edges in `[0, Pi]` (clamped to `Pi` within `1e-12`), a constant gain or a `{start, end}` linear segment per band, and positive weights. `firls` is a port of scipy's `firls` on edges normalised to Nyquist. For `M = (n-1)/2` it builds `q[k] = Sum_i wt_i (f1 sinc(f1 k) - f0 sinc(f0 k))`. It then forms the `(M+1) x (M+1)` Toeplitz-plus-Hankel matrix `Q[i,j] = q[|i-j|] + q[i+j]`, and the right side `b[k]` from the closed-form integrals of the linear gain segment against `cos(Pi k f)`. `Q` is solved by an in-place Cholesky factorisation. If a pivot falls below `1e-14 Q[j,j]` (a semidefinite system), it falls back to the Householder-QR least squares `sig_lstsq`. The half-kernel `x` is unfolded symmetrically, `h[M] = 2 x[0]` and `h[M +- k] = x[k]`.
+
+**Data structures.** The parsed bands live in an `MBand` (`edge`, `g` as start/end pairs, `wt`). `q` has length `n`, `Q` and its Cholesky factor `L` are dense row-major `(M+1)^2` doubles, and `bb` and `x` are `M+1` vectors. The result is built by `sig_emit_vec(NULL, n, h, false)` as a packed machine-real list.
+
+**Complexity / limits.** `O(n * bands)` to build `q`, `O(M^2)` to fill `Q`, and `O(M^3)` for the Cholesky solve. The multiband form needs an odd `n` (`::odd`), since the design is a type I linear-phase kernel. A malformed specification gives `::spec` (only when it is concrete), and a symbolic edge or gain leaves the call unevaluated. The kernel is not an array operation on data, so it has no packed or `Compile[]` surface. Machine precision only.

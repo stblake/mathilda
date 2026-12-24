@@ -1,0 +1,11 @@
+---
+references:
+  - "E. C. Levy, *Complex-curve fitting*, IRE Trans. Automatic Control **AC-4** (1959) 37-43."
+  - "T. W. Parks and C. S. Burrus, *Digital Filter Design* (Wiley, 1987)."
+source: src/signal/sysid.c, src/signal/sig_iir.c
+---
+**Algorithm.** `builtin_frequency_response_fit` reads `SamplingPeriod` (default 1, a positive `tau`, or `None` for continuous time), the orders `{nb, na}`, a real frequency vector and a complex response vector of equal length (`sig_vector_real`, `sig_vector_cplx`). It builds the equation-error system of MATLAB's `invfreqz`/`invfreqs` with unit weights. Each frequency `f` gives a row `D[f]`: `h_f Exp[-I (j+1) w tau]` for the `na` denominator unknowns and `-Exp[-I j w tau]` for the `nb + 1` numerator ones, against the right side `-h_f`. In continuous time the exponentials are replaced by the powers `(I w)^(na-1-j)` and `(I w)^(nb-j)`, and the right side is `-h_f (I w)^na`. The real normal equations `R th = Vd` (`R = Re(D^H D)`, `Vd = Re(D^H v)`) are solved by `sig_solve_cplx`, Gaussian elimination with partial pivoting, deliberately as MATLAB's `R\Vd` does: the columns are powers of `w`, and a rank-revealing least-squares solve misjudges their scale. The solution splits into monic `a` and `b`. A discrete model is written by `zmodel` in positive powers of `\[FormalZ]` with the given `SamplingPeriod`. A continuous one is written in descending powers of `\[FormalS]`, with no `SamplingPeriod`.
+
+**Data structures.** A dense complex `nw x (na + nb + 1)` design matrix and right side (interleaved doubles), the real `(na+nb+1)^2` normal matrix `R`, and its complex copy for the solver. The result is a `TransferFunctionModel` with machine-real coefficients.
+
+**Complexity / limits.** `O(nw (na + nb)^2)` to form the normal equations and `O((na + nb)^3)` to solve them. The normal equations square the condition number, and continuous-time columns grow like `w^na`, so high orders over wide frequency ranges lose accuracy unless the frequencies are rescaled. Only the linear equation-error fit is provided: no weights, and no Gauss–Newton output-error refinement (MATLAB's `iter` argument). A singular system declines. Machine precision only. It answers a model, so it has no `Compile[]` lowering.

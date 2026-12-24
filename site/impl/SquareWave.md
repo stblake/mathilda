@@ -1,0 +1,12 @@
+---
+references:
+  - "A. V. Oppenheim, A. S. Willsky and S. H. Nawab, *Signals and Systems*, 2nd ed. (Prentice Hall, 1997), ch. 3."
+  - "P. Virtanen et al., *SciPy 1.0: fundamental algorithms for scientific computing in Python*, Nature Methods **17** (2020) 261-272."
+source:
+  - src/signal/waveforms.c
+---
+**Algorithm.** `builtin_square_wave` calls `wave_builtin(res, WV_SQ)` in `src/signal/waveforms.c`. The machine helper is `sq_r(x)`: `frac1(x) = x - floor(x)`, then `1` if that is below `1/2` and `-1` otherwise, so the value at a jump is the right-hand limit and negative `x` wraps with period 1. One argument: a machine real runs `sq_r` and returns an exact Integer. An exact Integer or Rational runs `wave_exact`, which evaluates `If[x - Floor[x] < 1/2, 1, -1]`. An MPFR argument is lifted with `SetPrecision[x, Infinity]` and answers the exact level too. A List maps element by element. A packed list or `NDArray` is read once with `sig_buf_ingest` and written to an `int64` buffer. Two arguments `{y1, y2}`: with exact levels over a list or buffer of times, the level is *picked*, not computed (`y2` where `sq_r > 0`, `y1` otherwise), so exact levels stay exact. With machine levels the buffer form returns `(y1 + y2)/2 + (y2 - y1)/2 sq_r(t)` as reals. A scalar time goes through `rescale`, exact when everything is.
+
+**Data structures.** The unary kernel `WK_SQ` narrows to integers (`to_int_r = k_sq_toint`, `to_int_i` for an int64 input whose fractional part is 0, so every element is `1`), like `Sign` and `UnitStep`. It is registered with `symtab_set_ndarray_unary_kernel` even though the head is not `Listable` (a two-element list first argument would be ambiguous with the level form), and it is the `Compile[]` lowering of `SquareWave[x]` at scalar and rank-1 shapes, typed `Integer`. The level form `SquareWave[{y1, y2}, v]` compiles through the `"kv"` row of `src/signal/signal_compile_rows.h` with `builtin_square_wave` as delegate. A real-only row in `compile_mgd_special.c` covers `WorkingPrecision -> n`. The head is on `AWARE` in `src/pack.c`.
+
+**Complexity / limits.** One `floor` and one comparison per sample, `O(n)` for a buffer, with no Expr per element on the packed and `NDArray` paths. Symbolic and complex arguments, and symbolic levels, stay unevaluated. scipy's `signal.square(t, duty)` has a `2 pi` period, real values and a duty cycle; `SquareWave` has period 1, a fixed 50% duty cycle, and integer values.

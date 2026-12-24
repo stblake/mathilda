@@ -1,0 +1,11 @@
+---
+references:
+  - "S. J. Orfanidis, *Lecture Notes on Elliptic Filter Design* (Rutgers University, 2006)."
+  - "T. W. Parks and C. S. Burrus, *Digital Filter Design* (Wiley, 1987) (Butterworth, Chebyshev, elliptic and Bessel prototypes; order selection; frequency transformations)."
+source: src/signal/iirdesign.c, src/signal/sig_iirdesign.c
+---
+**Algorithm.** `design_head` parses the specification with `parse_spec` (an order `n`, `{n, wc}`, `{type, n, wc}`, `{type, n, {w1, w2}}`, or a minimum-order form `{type, {freqs..}, {att..}}`), designs a zero-pole-gain prototype and transforms it: `sig_lp2lp`, `sig_lp2hp`, `sig_lp2bp` (centre `Sqrt[w1 w2]`, width `w2 - w1`) and `sig_lp2bs`, ports of scipy's `lp2*_zpk` in `src/signal/sig_iirdesign.c`. `model_from_zpk` writes the result as `k * Product[real factors]` over `Product[real factors]` (`factors`: a real root as `v - r`, a conjugate pair within `10^-8` relative as `v^2 - 2 Re(p) v + |p|^2`), evaluated and wrapped as `TransferFunctionModel[{{{num}}, {{den}}}, v]`. The prototype is `sig_ellipap(n, rp, rs)`, a port of scipy `ellipap` in Orfanidis' formulation: the selectivity from the degree equation (`ellipdeg`, by its nome series), the zeros `I/(Sqrt[m] sn(j K/n, m))` from Jacobi elliptic functions (`sig_ellipj`, descending AGM then the backward phase recursion), and the poles from `sn`, `cn`, `dn` at `v0 = K r/(n K1)` with `r` from the inverse `sc` function (`arc_jac_sc1`, Landen's recursion). Complete integrals use the AGM (`sig_ellipk`). By order the ripple is 3.0103 dB and the stopband gain `1 - 1/Sqrt[2]`; the minimum-order forms use scipy `ellipord`, `n = Ceiling[K(k) K'(k1)/(K'(k) K(k1))]` from the selectivity and discrimination moduli.
+
+**Data structures.** The prototype is a `SigZPK`: interleaved complex zero and pole arrays and a real gain, grown in place by the band transforms. The output keeps the factored form, which the C model reader in `lti.c` later roots factor by factor.
+
+**Complexity / limits.** `O(n)` for the prototype and transforms, `O(n^2)` for conjugate pairing, at order `n` (1 to 120 for this family). Machine precision only; an invalid specification issues `::spec` through `mth_message` and stays unevaluated (a symbolic specification stays unevaluated silently). The result is analog: `ToDiscreteTimeModel` and `ToSecondOrderSections` make it digital.

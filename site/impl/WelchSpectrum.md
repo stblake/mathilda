@@ -1,0 +1,12 @@
+---
+references:
+  - "P. D. Welch, *The use of fast Fourier transform for the estimation of power spectra: a method based on time averaging over short, modified periodograms*, IEEE Trans. Audio Electroacoust. **15** (1967) 70-73."
+  - "F. J. Harris, *On the use of windows for harmonic analysis with the discrete Fourier transform*, Proc. IEEE **66** (1978) 51-83."
+  - "P. Virtanen et al., *SciPy 1.0: fundamental algorithms for scientific computing in Python*, Nature Methods **17** (2020) 261-272."
+source: src/signal/spectrum.c, src/signal/sig_fft.c
+---
+**Algorithm.** `welch_core(res, head, mode)` is shared by `WelchSpectrum` (mode 0), `CrossSpectralDensity` (mode 1) and `SpectralCoherence` (mode 2), a port of scipy's `_spectral_helper`. It extracts the nine options with `options_extract`, ingests the signal(s) with `sig_buf_ingest` (zero-padding the shorter of two signals), and resolves scipy's defaults: segment length `min(256, L)` (`All`: `L`, overlap 0), overlap half a segment, FFT length the segment length, constant detrending, density scaling `1/(fs Total[w^2])` or spectrum scaling `1/Total[w]^2`, one-sided for real data. The window is obtained by evaluating `WindowSequence[spec, nps, "Periodic"]` (`welch_window`). Each of the `(L - overlap)/step` segments is detrended per real and imaginary part (mean, or least-squares line), windowed, zero-padded to the FFT length and transformed by `sig_fft_c2c`; per bin it stores `Conjugate[X] Y` (and for coherence also `Abs[X]^2`, `Abs[Y]^2`), doubled on the one-sided interior bins. The segments are then averaged: the mean, or, for `Average -> "Median"`, the sorted median divided by scipy's `_median_bias` `1 + Sum[1/(2i + 1) - 1/(2i), {i, (S - 1)/2}]`. Frequencies follow `rfftfreq` (one-sided) or `fftfreq` order (two-sided).
+
+**Data structures.** Per segment, interleaved complex buffers of the FFT length for each signal, and a `segments x bins x k` array of per-segment terms (`k = 2`, or 4 for coherence) kept so the median can be taken; option errors go through `mth_message(head, "optx", ...)`. The `{f, P}` result is one `2 x m` real buffer emitted by `sig_emit` (packed, or an `NDArray` for an `NDArray` signal).
+
+**Complexity / limits.** `O(S N log N)` for `S` segments of FFT length `N`, plus `O(S log S)` per bin for the median. Matches `scipy.signal.welch` to about 1e-12 on every option. Machine precision only. Compiled through the `A_NDFNV` rows `v`, `vk`, `vkk`, `vkkk` (up to three option rules as literals).
