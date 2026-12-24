@@ -177,6 +177,8 @@ HEAD_SHAPES = {
     "SplineSmoothingFilter": [("ssf_m", "array", "{{m, _Real, 2}}", "SplineSmoothingFilter[m]")],
     "SymmetricRecurrenceFilter": [("srf_v", "array", "{{v, _Real, 1}}",
                                    "SymmetricRecurrenceFilter[v, {\"FirstOrder\", 0.6, 0.2}]")],
+    "MedianFilter": [("mdf_v", "array", "{{v, _Real, 1}}", "MedianFilter[v, 2]")],
+    "MeanFilter": [("mnf_v", "array", "{{v, _Real, 1}}", "MeanFilter[v, 2]")],
     "Decimate": [
         ("dec_v", "array", "{{v, _Real, 1}}", "Decimate[v, 2]"),
     ],

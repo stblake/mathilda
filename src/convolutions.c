@@ -32,6 +32,7 @@
 #include "message.h"   /* mth_message: klist */
 #include "print.h"     /* expr_to_string */
 #include "convolutions.h"
+#include "signal/sig_fir.h"
 #include "linkedlist.h"
 #include "sym_names.h"
 #include "symtab.h"
@@ -553,6 +554,53 @@ static void conv_odometer_next(int64_t* tvec, const int64_t* dims, int rank) {
         if (++tvec[ax] <= dims[ax]) return;
         tvec[ax] = 1;
     }
+}
+
+/* Rank-1, real, unpadded (the VALID region): the signal subsystem's FIR
+ * engine, which picks the direct sum or real-to-complex overlap-save by cost.
+ * The generic machine path reaches its FFT only past conv_prefer_fft, so the
+ * plain ListConvolve[k, list] ran the O(n m) direct loop at every size (121 ms
+ * for 10^6 x 1001; scipy's fftconvolve 62 ms). NULL to decline. */
+static Expr* conv_fir_machine(const ConvSpec* s) {
+    /* exactly the valid region: the padding (whatever its kind) is never read */
+    if (s->rank != 1) return NULL;
+    int64_t m = s->kdims[0], n = s->ldims[0];
+    if (m < 1 || n < m || s->Ldims[0] != n - m + 1) return NULL;
+    double* h = malloc((size_t)m * sizeof(double));
+    double* x = malloc((size_t)n * sizeof(double));
+    double* y = malloc((size_t)(n - m + 1) * sizeof(double));
+    bool ok = h && x && y;
+    for (int64_t o = 0; ok && o < m; o++) {
+        double re, im = 0.0;
+        if (s->ker_arr) ndt_get(s->ker_arr->data.ndarray.data, (size_t)o, s->ker_arr->data.ndarray.dtype, &re, &im);
+        else { Expr* kl = cv_ker(s, o); ok = leaf_to_cdouble(kl, &re, &im); expr_free(kl); }
+        if (im != 0.0) ok = false;
+        /* correlation is convolution with the reversed kernel */
+        h[s->mode == CONV_MODE_CORRELATE ? m - 1 - o : o] = re;
+    }
+    for (int64_t o = 0; ok && o < n; o++) {
+        double re, im = 0.0;
+        if (s->list_arr) ndt_get(s->list_arr->data.ndarray.data, (size_t)o, s->list_arr->data.ndarray.dtype, &re, &im);
+        else ok = leaf_to_cdouble(s->list_leaves[o], &re, &im);
+        if (im != 0.0) ok = false;
+        x[o] = re;
+    }
+    ok = ok && sig_fir_valid(h, m, x, n, 1, y, 1);
+    free(h); free(x);
+    if (!ok) { free(y); return NULL; }
+    int64_t L = n - m + 1;
+    Expr* r;
+    if (s->want_packed) {
+        r = conv_pack_result(s, y, L);
+    } else {
+        Expr** leaves = malloc((size_t)(L ? L : 1) * sizeof(Expr*));
+        for (int64_t o = 0; o < L; o++) leaves[o] = expr_new_real(y[o]);
+        size_t idx = 0;
+        r = conv_build(s, leaves, &idx);
+        free(leaves);
+    }
+    free(y);
+    return r;
 }
 
 static Expr* conv_direct_machine(const ConvSpec* s, bool any_complex) {
@@ -1874,7 +1922,8 @@ Expr* conv_engine(Expr* res, ConvMode mode) {
         if (cls == CLS_MACHINE) {
             /* FFT above the threshold, tight O(L*m) numeric loop below it;
              * either may return NULL (unrepresentable leaf) -> fall through. */
-            if (big) result = conv_fft_machine(&s, any_complex);
+            if (!any_complex && !s.use_L) result = conv_fir_machine(&s);
+            if (!result && big) result = conv_fft_machine(&s, any_complex);
             if (!result) result = conv_direct_machine(&s, any_complex);
         } else if (cls == CLS_ARB) {
 #ifdef USE_MPFR

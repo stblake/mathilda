@@ -773,6 +773,10 @@ static void pack_mark_aware_heads(void) {
         "ComplexCepstrum", "InverseComplexCepstrum",
         "LevinsonDurbin", "LinearPredictionCoefficients", "PronyFit", "FrequencyResponseFit",
         "SplineFilterCoefficients", "SplineFilterEvaluate", "SplineSmoothingFilter", "SymmetricRecurrenceFilter",
+        /* the data path of these image heads ingests a packed buffer directly
+         * (sig_data_window_filter); without AWARE a 10^6 packed list was
+         * unpacked into boxed Reals first, 70 ms of a 95 ms MedianFilter */
+        "MedianFilter", "MeanFilter",
         /* Reductions and order statistics (src/ndreduce.c, src/stats.c).
          * MinMax joined on 2026-07-31 from the coverage sweep (experiment 20).
          * It delegates to Min and Max, each of which has had a buffer path all

@@ -236,18 +236,62 @@ Expr* builtin_upsample(Expr* res)   { return updown(res, true); }
  * one polyphase branch touch nonzero samples, so each output costs nh / p
  * multiply-adds. Real h; x real (stride sx doubles). */
 static void upfirdn_real(const double* h, int64_t nh, const double* x, int64_t nx, ptrdiff_t sx,
-                         int64_t p, int64_t q, double* y, int64_t ny, ptrdiff_t sy) {
-    for (int64_t j = 0; j < ny; j++) {
-        int64_t n0 = j * q;
-        int64_t k0 = n0 % p;
-        int64_t i = (n0 - k0) / p;           /* x index for tap k0 */
-        double acc = 0.0;
-        for (int64_t k = k0; k < nh; k += p, i--) {
-            if (i < 0) break;
-            if (i < nx) acc += h[k] * x[i * sx];
+                         int64_t p, int64_t q, double* y, int64_t j0, int64_t ny, int64_t nyfull, ptrdiff_t sy) {
+    /* the p polyphase branches g_r[m] = h[r + m p], contiguous, so each output
+     * is one branch-free dot product over the clamped tap range (the summation
+     * order is the old strided loop's: bit-identical, ~2x faster) */
+    double* g = malloc((size_t)(nh > 0 ? nh : 1) * sizeof(double));
+    int64_t* off = malloc((size_t)(p + 1) * sizeof(int64_t));
+    int64_t* len = malloc((size_t)(p > 0 ? p : 1) * sizeof(int64_t));
+    if (!g || !off || !len) {
+        free(g); free(off); free(len);
+        for (int64_t jj = 0; jj < ny; jj++) {
+            int64_t j = j0 + jj;
+            if (j < 0 || j >= nyfull) { y[jj * sy] = 0.0; continue; }
+            int64_t n0 = j * q, k0 = n0 % p, i = (n0 - k0) / p;
+            double acc = 0.0;
+            for (int64_t k = k0; k < nh; k += p, i--) {
+                if (i < 0) break;
+                if (i < nx) acc += h[k] * x[i * sx];
+            }
+            y[jj * sy] = acc;
         }
-        y[j * sy] = acc;
+        return;
     }
+    int64_t pos = 0;
+    for (int64_t r = 0; r < p; r++) {
+        off[r] = pos;
+        int64_t cnt = 0;
+        for (int64_t k = r; k < nh; k += p) g[pos + cnt++] = h[k];
+        len[r] = cnt;
+        pos += cnt;
+    }
+    /* the phase r = (j q) mod p and i0 = (j q) div p advance by q per output:
+     * updated incrementally, two integer divisions per output cost more than
+     * a short filter's taps */
+    int64_t dq = q / p, rq = q % p;
+    int64_t jstart = j0 > 0 ? j0 : 0;
+    int64_t r = (jstart * q) % p, i0 = (jstart * q) / p;
+    for (int64_t jj = 0; jj < ny; jj++) {
+        int64_t j = j0 + jj;
+        if (j < 0 || j >= nyfull) { y[jj * sy] = 0.0; continue; }
+        if (jj > 0 && j > jstart) {
+            r += rq; i0 += dq;
+            if (r >= p) { r -= p; i0++; }
+        }
+        const double* gr = g + off[r];
+        int64_t mlo = i0 - (nx - 1) > 0 ? i0 - (nx - 1) : 0;
+        int64_t mhi = len[r] - 1 < i0 ? len[r] - 1 : i0;
+        double acc = 0.0;
+        if (sx == 1) {
+            const double* xp = x + i0;
+            for (int64_t m = mlo; m <= mhi; m++) acc += gr[m] * xp[-m];
+        } else {
+            for (int64_t m = mlo; m <= mhi; m++) acc += gr[m] * x[(i0 - m) * sx];
+        }
+        y[jj * sy] = acc;
+    }
+    free(g); free(off); free(len);
 }
 
 static void upfirdn_cplx(const double* h, int64_t nh, const double* x, int64_t nx,
@@ -280,30 +324,33 @@ static Expr* upfirdn_run(const double* h, int64_t nh, bool hc, const SigBuf* xb,
     bool cp = hc || xb->cplx;
     size_t w = cp ? 2 : 1;
     double* out = malloc((size_t)((keep_n * nch) != 0 ? keep_n * nch : 1) * w * sizeof(double));
-    double* line = malloc((size_t)(ny > 0 ? ny : 1) * w * sizeof(double));
-    double* xl = malloc((size_t)(nx > 0 ? nx : 1) * 2 * sizeof(double));
-    double* hh = NULL;
-    if (!out || !line || !xl) { free(out); free(line); free(xl); return NULL; }
-    if (cp && !hc) {
-        hh = malloc((size_t)nh * 2 * sizeof(double));
-        for (int64_t k = 0; k < nh; k++) { hh[2*k] = h[k]; hh[2*k+1] = 0.0; }
-    }
-    for (int64_t c = 0; c < nch; c++) {
-        if (!cp) {
-            upfirdn_real(h, nh, xb->data + c, nx, nch, p, q, line, ny, 1);
-        } else {
+    if (!out) return NULL;
+    double *line = NULL, *xl = NULL, *hh = NULL;
+    if (!cp) {
+        /* only the kept outputs, written in place (stride nch) */
+        for (int64_t c = 0; c < nch; c++)
+            upfirdn_real(h, nh, xb->data + c, nx, nch, p, q, out + c, keep_from, keep_n, ny, nch);
+    } else {
+        line = malloc((size_t)(ny > 0 ? ny : 1) * w * sizeof(double));
+        xl = malloc((size_t)(nx > 0 ? nx : 1) * 2 * sizeof(double));
+        if (!line || !xl) { free(out); free(line); free(xl); return NULL; }
+        if (!hc) {
+            hh = malloc((size_t)nh * 2 * sizeof(double));
+            for (int64_t k = 0; k < nh; k++) { hh[2*k] = h[k]; hh[2*k+1] = 0.0; }
+        }
+        for (int64_t c = 0; c < nch; c++) {
             for (int64_t i = 0; i < nx; i++) {
                 size_t s = (size_t)(i * nch + c);
                 xl[2*i] = xb->cplx ? xb->data[2*s] : xb->data[s];
                 xl[2*i+1] = xb->cplx ? xb->data[2*s+1] : 0.0;
             }
             upfirdn_cplx(hc ? h : hh, nh, xl, nx, p, q, line, ny);
-        }
-        for (int64_t j = 0; j < keep_n; j++) {
-            int64_t src = keep_from + j;
-            size_t d = (size_t)(j * nch + c);
-            for (size_t t = 0; t < w; t++)
-                out[w*d + t] = (src >= 0 && src < ny) ? line[w*(size_t)src + t] : 0.0;
+            for (int64_t j = 0; j < keep_n; j++) {
+                int64_t src = keep_from + j;
+                size_t d = (size_t)(j * nch + c);
+                for (size_t t = 0; t < w; t++)
+                    out[w*d + t] = (src >= 0 && src < ny) ? line[w*(size_t)src + t] : 0.0;
+            }
         }
     }
     free(line); free(xl); free(hh);

@@ -156,6 +156,8 @@ Expr* builtin_spline_smoothing_filter(Expr* res);
 Expr* builtin_symmetric_recurrence_filter(Expr* res);
 Expr* builtin_gaussian_spline(Expr* res);
 void sig_spline_init(void);
+Expr* sig_median_filter_delegate(Expr* res);
+Expr* sig_mean_filter_delegate(Expr* res);
 /* SecondOrderSections[m, opts] handling (sos.c) */
 bool  sig_is_sos(const Expr* e);
 bool  sig_sos_parse(const Expr* e, double** sos, int64_t* nsec, double* tau);

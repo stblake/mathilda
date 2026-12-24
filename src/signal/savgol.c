@@ -242,6 +242,11 @@ Expr* builtin_savitzky_golay_filter(Expr* res) {
             } else if (interp && i >= N - r) {
                 const double* w = ce + (r + (i - (N - r))) * W;   /* last window */
                 for (int64_t j = 0; j < W; j++) acc += w[j] * x[(N - W + j) * nch];
+            } else if (i >= r && i < N - r) {
+                /* interior: every tap in range, no bounds checks (same order) */
+                const double* xp = x + (i - r) * nch;
+                if (nch == 1) for (int64_t j = 0; j < W; j++) acc += c[j] * xp[j];
+                else for (int64_t j = 0; j < W; j++) acc += c[j] * xp[j * nch];
             } else {
                 for (int64_t j = 0; j < W; j++) {
                     int64_t t = i + j - r;

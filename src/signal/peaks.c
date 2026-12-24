@@ -301,6 +301,7 @@ static Expr* fp_common(Expr* res, bool detect) {
             else val = expr_new_real(xb.data[li]);
             r->data.function.args[k] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ pos, val }, 2);
         }
+        eval_stamp_list_literal(r);      /* literal pairs: no re-walk */
     }
     free(pk);
     sig_buf_free(&xb);
@@ -476,6 +477,9 @@ Expr* builtin_signal_peaks(Expr* res) {
             (Expr*[]){ expr_new_integer(pk[k] + 1), expr_new_real(x[pk[k]]) }, 2);
     free(pk); free(le); free(re); free(keep);
     sig_buf_free(&xb);
+    /* a fresh tree of Lists over literals: stamp it, so the evaluator does not
+     * re-walk 10^5 pairs (that walk was 90% of SignalPeaks on 10^6 samples) */
+    eval_stamp_list_literal(r);
     return r;
 }
 

@@ -35,6 +35,11 @@
     { "PolyphaseFilter",  "avk",  builtin_polyphase_filter,   'W', 0, 1, 0 },
     { "RationalResample", "vk",   builtin_rational_resample,  'W', 0, 0, 0 },
     { "FourierResample",  "vi",   builtin_fourier_resample,   'W', 0, 0, 0 },
+    /* MedianFilter / MeanFilter on data (the WL shrinking window) */
+    { "MedianFilter",     "vi",   sig_median_filter_delegate, 'W', 0, 0, NDF_INT | NDF_REAL },
+    { "MedianFilter",     "vk",   sig_median_filter_delegate, 'W', 0, 0, NDF_INT | NDF_REAL },
+    { "MeanFilter",       "vi",   sig_mean_filter_delegate,   'W', 0, 0, NDF_INT | NDF_REAL },
+    { "MeanFilter",       "vk",   sig_mean_filter_delegate,   'W', 0, 0, NDF_INT | NDF_REAL },
     { "WienerFilter",     "vi",   builtin_wiener_filter,      'W', 0, 0, NDF_INT | NDF_REAL },
     { "WienerFilter",     "vir",  builtin_wiener_filter,      'W', 0, 0, NDF_INT | NDF_REAL },
     /* Spectral utilities and trends. */
