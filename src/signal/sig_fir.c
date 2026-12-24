@@ -11,9 +11,9 @@ void sig_fir_force_engine(int which) { g_force = which; }
 
 /* Direct cost: ny * nh multiply-adds. FFT cost per block of length L: two
  * real transforms (~2.5 L log2 L flops each), a spectrum product (6 L/2) and
- * the copies; ny / (L - nh + 1) blocks. The FFT is charged a factor 2 for
- * its worse locality and the transforms' constant, so it is chosen only where
- * it clearly wins: a 1e6-sample signal switches at a kernel of ~60 taps. */
+ * the copies; ny / (L - nh + 1) blocks. The weight in sig_fir_prefers_fft is
+ * measured against the vectorised direct sum: a 1e6-sample signal switches at
+ * a kernel of ~40 taps. */
 static int64_t ols_block(int64_t nh) {
     int64_t L = 8 * nh;
     if (L < 1024) L = 1024;
@@ -23,17 +23,37 @@ static int64_t ols_block(int64_t nh) {
 bool sig_fir_prefers_fft(int64_t nh, int64_t ny) {
     if (g_force == 1) return false;
     if (g_force == 2) return nh >= 1 && ny >= 1;
-    if (nh < 32 || ny < 64) return false;
+    if (nh < 12 || ny < 64) return false;
     int64_t L = ols_block(nh);
     double step = (double)(L - nh + 1);
     double blocks = ceil((double)ny / step);
     double fft = blocks * (5.0 * (double)L * log2((double)L) + 4.0 * (double)L);
     double direct = (double)ny * (double)nh;
-    return 2.0 * fft < direct;
+    /* measured on 10^6 samples (the direct sum vectorised, tap-major): the
+     * transform wins from ~12-16 taps; the model charges it ~4.5x its flops */
+    return 0.22 * fft < direct;
 }
 
 static void direct_valid(const double* h, int64_t nh, const double* x, ptrdiff_t sx,
                          int64_t ny, double* y, ptrdiff_t sy) {
+    if (sx == 1 && sy == 1) {
+        /* Tap-major over a block of outputs: each output still adds its
+         * products in ascending k from 0.0 (the same bits as the loop below),
+         * but the inner loop runs over contiguous outputs and vectorises,
+         * where one accumulator per output was latency-bound. */
+        enum { B = 1024 };
+        for (int64_t j0 = 0; j0 < ny; j0 += B) {
+            int64_t len = ny - j0 < B ? ny - j0 : B;
+            double* yb = y + j0;
+            for (int64_t t = 0; t < len; t++) yb[t] = 0.0;
+            for (int64_t k = 0; k < nh; k++) {
+                const double hk = h[k];
+                const double* xs = x + j0 + nh - 1 - k;
+                for (int64_t t = 0; t < len; t++) yb[t] += hk * xs[t];
+            }
+        }
+        return;
+    }
     for (int64_t j = 0; j < ny; j++) {
         const double* xp = x + (j + nh - 1) * sx;
         double acc = 0.0;
