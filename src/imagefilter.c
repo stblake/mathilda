@@ -4523,7 +4523,7 @@ static Expr* builtin_filter_data(Expr* res) {
     Expr* data = res->data.function.args[0];
     bool is_nd = is_ndarray(data);
     if (!is_nd && !fd_is_list(data)) return ent->fn(res);    /* an Image: the image operator */
-    /* MedianFilter / MeanFilter on DATA take WL's shrinking window at the
+    /* MedianFilter / MeanFilter on DATA take a window that shrinks at the
      * edges (src/signal/windowfilter.c), not an image's replicated border:
      * MedianFilter[{1, 5, 2, 8, 3, 9, 4}, 1] begins with the median of {1, 5}. */
     if (strcmp(h, "MedianFilter") == 0 || strcmp(h, "MeanFilter") == 0)

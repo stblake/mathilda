@@ -1,4 +1,4 @@
-/* stft.c — the short-time Fourier transform (WL).
+/* stft.c — the short-time Fourier transform.
  *
  *   ShortTimeFourier[x(, n(, d(, w)))]
  *       ShortTimeFourierData[<|"Data" -> m, "PartitionSize" -> n,
@@ -7,16 +7,15 @@
  *         "FourierParameters" -> {1, -1}, "DataType" -> List,
  *         "Transform" -> ShortTimeFourier|>]
  *     where m is SpectrogramArray[x, n, d, w] -- the same partitions, padding
- *     and defaults (read off WL: the rows agree element for element).
+ *     and defaults: the rows agree element for element.
  *   stfd["Data"], stfd["PartitionSize"], ..., stfd["Properties"].
  *   InverseShortTimeFourier[stfd]  the overlap-add of the inverse Fourier
  *     transforms of the rows, (rows - 1) d + n samples, WITHOUT window
- *     normalisation (WL's definition: a windowed transform comes back
- *     windowed).
+ *     normalisation (a windowed transform comes back windowed).
  *
  * scipy.signal.stft / istft scale by the window and divide the overlap-add
  * by the summed squared window; with a COLA window and that division the
- * pair reconstructs. Here the transform is WL's.
+ * pair reconstructs. Here the transform is the one defined above.
  */
 #include "signal_internal.h"
 #include "sig_buf.h"

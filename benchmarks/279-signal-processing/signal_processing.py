@@ -5,14 +5,14 @@ Same cases, sizes and labels as ``signal_processing.m``: every signal-processing
 head that has a scipy.signal (or numpy/scipy composite) twin.  The filters are
 butter(6, 0.2) and butter(8, 0.2, output='sos'), as in the .m file.  Every input
 is precomputed outside the timed function (frequency grids, peak lists, the
-2 pi-scaled argument of a scipy wave, the Nyquist-normalised Wn of a WL
+2 pi-scaled argument of a scipy wave, the Nyquist-normalised Wn of a
 frequency in rad/sample); every case is the minimum of 7 runs after a warm-up.
 
 A head with no scipy function is timed against the composite a scipy user would
 write, and its label says so (dpss+rfft, numpy fft, numpy dot, solve_toeplitz,
 firwin+convolve, np.interp, slicing, uniform_filter1d).  The conventions each
 mapping needs are commented at the case.  "scale-space peaks vs
-find_peaks_cwt" (WL's FindPeaks against the wavelet peak finder) emits no CHECK:
+find_peaks_cwt" (scale-space FindPeaks against the wavelet peak finder) emits no CHECK:
 the two algorithms find different peak sets.  Not timed, for want of a fair
 twin: Burg linear prediction, PronyFit, FrequencyResponseFit,
 ToContinuousTimeModel; see the .m header.
@@ -85,7 +85,7 @@ check("filtfilt order 6 (10^6)", r6(ss.filtfilt(b6, a6, x)[499999]))
 bench("sosfiltfilt order 8 (10^6)", lambda: ss.sosfiltfilt(sos8, x), 7)
 check("sosfiltfilt order 8 (10^6)", r6(ss.sosfiltfilt(sos8, x)[499999]))
 
-# Wolfram's ListConvolve[h, x] is the VALID region of the convolution.
+# ListConvolve[h, x] is the VALID region of the convolution.
 bench("fftconvolve 10^6 x 1001", lambda: ss.fftconvolve(x, h, mode="valid"), 7)
 check("fftconvolve 10^6 x 1001", r6(ss.fftconvolve(x, h, mode="valid")[999]))
 
@@ -149,7 +149,7 @@ u = r / (N6 - 1) - 0.5
 tc = r / N6
 sw = r / (16 * np.pi)                     # period 16 pi samples: no sample lands on a jump
 sq_arg = 2 * np.pi * sw                  # scipy's waves have period 2 pi
-tri_arg = 2 * np.pi * (sw + 0.25)        # WL's TriangleWave starts at 0, rising
+tri_arg = 2 * np.pi * (sw + 0.25)        # TriangleWave starts at 0, rising
 
 
 def r9(v):
@@ -157,7 +157,7 @@ def r9(v):
 
 
 # ---- windows, waves, pulses ----
-# HammingWindow is WL's 25/46 Hamming on [-1/2, 1/2]
+# HammingWindow is the 25/46 Hamming on [-1/2, 1/2]
 bench("hamming window eval (10^6)", lambda: W.general_hamming(N6, 25 / 46), 7)
 check("hamming window eval (10^6)", r6(W.general_hamming(N6, 25 / 46)[250000]))
 
@@ -239,8 +239,8 @@ check("linear resample 10^6 -> 1.5 10^6 (np.interp)", r6(np.interp(xq, r, x)[600
 bench("detrend linear (10^6)", lambda: ss.detrend(x), 7)
 check("detrend linear (10^6)", r6(ss.detrend(x)[500000]))
 
-# noise power given: scipy's default averages zero-padded edge variances, WL's
-# replicated ones
+# noise power given: scipy's default averages zero-padded edge variances,
+# WienerFilter replicated ones
 bench("wiener 5 (10^6)", lambda: ss.wiener(x, 5, 0.1), 7)
 check("wiener 5 (10^6)", r6(ss.wiener(x, 5, 0.1)[500000]))
 
@@ -346,7 +346,7 @@ check("find_peaks width 2 (10^6)", len(ss.find_peaks(x, width=2)[0]))
 
 bench("scale-space peaks vs find_peaks_cwt (10^5)", lambda: ss.find_peaks_cwt(xs, [1, 2]), 7)
 
-# ---- IIR design to second-order sections, in WL's conventions: wc = 0.3
+# ---- IIR design to second-order sections, in Mathilda's conventions: wc = 0.3
 # rad/sample is the -3 dB point, the ripples 10 log10(2) and 20 log10(2 + sqrt 2)
 # dB, Bessel norm='mag'.  For Chebyshev II scipy's Wn is the stopband edge, which
 # sits at cosh(acosh(1/eps)/n) times the -3 dB frequency of the analog design.
@@ -416,7 +416,7 @@ bench("dlsim order 6 (10^6)", lambda: ss.dlsim((b6, a6, 1), x), 7)
 check("dlsim order 6 (10^6)", r6(ss.dlsim((b6, a6, 1), x)[1][499999, 0]))
 
 
-# ---- FIR: WL's band filters on data = firwin with WL's 25/46 Hamming (lowpass
+# ---- FIR: the band filters on data = firwin with the 25/46 Hamming (lowpass
 # scaled to unit DC, the others unscaled), then a centred convolution ----
 WLHAM = ("general_hamming", 25 / 46)
 

@@ -279,7 +279,10 @@ Expr* builtin_spline_filter_coefficients(Expr* res) {
     double* out = malloc((size_t)xb.total * sizeof(double));
     bool ok = true;
     if (xb.rank == 1) {
-        if (cubic && lam != 0.0) ok = cubic_smooth(xb.data, xb.n, lam, out);
+        /* a smoothing lambda at or below 1/144 has no damped-oscillation
+         * factorisation (its square roots go negative): it gives the
+         * interpolating coefficients, as the matrix path (cspline2d) does */
+        if (cubic && lam > 1.0 / 144.0) ok = cubic_smooth(xb.data, xb.n, lam, out);
         else first_order_coeff(xb.data, xb.n, cubic ? -2.0 + sqrt(3.0) : -3.0 + 2.0 * sqrt(2.0),
                                cubic ? 6.0 : 8.0, out);
     } else {
@@ -383,9 +386,18 @@ Expr* builtin_spline_smoothing_filter(Expr* res) {
         (Expr*[]){ expr_copy(res->data.function.args[0]), spec }, 2);
     SigBuf xb;
     if (!sig_buf_ingest(res->data.function.args[0], SIG_RANK2 | SIG_NONEMPTY, &xb)) { expr_free(call); return NULL; }
+    /* the coefficients' failure is reported under this head, not theirs */
+    mth_msg_suppress_push();
     Expr* ck = eval_and_free(call);
+    mth_msg_suppress_pop();
     SigBuf cb;
-    if (!sig_buf_ingest(ck, SIG_RANK2 | SIG_NONEMPTY, &cb)) { expr_free(ck); sig_buf_free(&xb); return NULL; }
+    if (!sig_buf_ingest(ck, SIG_RANK2 | SIG_NONEMPTY, &cb)) {
+        if (ck && ck->type == EXPR_FUNCTION && ck->data.function.head->type == EXPR_SYMBOL &&
+            strcmp(ck->data.function.head->data.symbol.name, "SplineFilterCoefficients") == 0)
+            mth_message("SplineSmoothingFilter", "conv",
+                        "The data are too short for the mirror-symmetric boundary sums to converge.");
+        expr_free(ck); sig_buf_free(&xb); return NULL;
+    }
     int64_t R = cb.dims[0], C = cb.dims[1];
     double* t = malloc((size_t)(R * C) * sizeof(double));
     double* out = malloc((size_t)(R * C) * sizeof(double));

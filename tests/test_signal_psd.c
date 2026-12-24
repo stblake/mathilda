@@ -1,5 +1,5 @@
 /* Signal processing Phase 3: spectral estimation -- PeriodogramArray,
- * SpectrogramArray, CepstrumArray (the Wolfram Language's own values) and
+ * SpectrogramArray, CepstrumArray (exact values) and
  * WelchSpectrum (scipy.signal.welch / periodogram, every option). */
 #include "test_signal_util.h"
 #include "signal_oracle_phase3.h"
@@ -37,7 +37,7 @@ static void test_wl_spectra(void) {
     sig_chk_vec("PeriodogramArray[" X8 ", 4, 2, {1., 0.5, 0.5, 1.}]", p8, 4, 1e-15);
     double p9[] = { 25., 2., 1., 2. };
     sig_chk_vec("PeriodogramArray[N[Range[6]], 4, 3]", p9, 4, 1e-15);
-    /* SpectrogramArray: WL's rows; the defaults n = 2^Round[Log2[L]/2 + 1], d = Round[n/3] */
+    /* SpectrogramArray: the rows; the defaults n = 2^Round[Log2[L]/2 + 1], d = Round[n/3] */
     sig_assert_true("SpectrogramArray[" X8 ", 4] == {{11, -1 + 2 I, -5, -1 - 2 I}, {14, -2 + 2 I, 2, -2 - 2 I}, "
                     "{11, -2 - 5 I, 1, -2 + 5 I}, {8, 5 - 5 I, 2, 5 + 5 I}, {5, 5 + 2 I, 1, 5 - 2 I}, "
                     "{3, -2 + 3 I, 1, -2 - 3 I}, {5, -3, -3, -3}, {8, 0, 0, 0}}");
@@ -50,7 +50,7 @@ static void test_wl_spectra(void) {
                     "SpectrogramArray[N[Range[31]]], SpectrogramArray[N[Range[64]]], SpectrogramArray[N[Range[100]]], "
                     "SpectrogramArray[N[Range[1000]]], SpectrogramArray[N[Range[4096]]], SpectrogramArray[N[Range[20]], 8, 3]} === "
                     "{{5, 4}, {6, 8}, {11, 8}, {13, 16}, {20, 16}, {48, 64}, {96, 128}, {7, 8}}");
-    /* CepstrumArray: the power cepstrum (WL's values) */
+    /* CepstrumArray: the power cepstrum */
     double c1[] = { 12.42299845424221, 0.43320908749501025, 0.03002831336988756, 0.0012222694380145359,
                     0.08276097481015166, 0.0012222694380145359, 0.03002831336988756, 0.43320908749501025 };
     sig_chk_vec("CepstrumArray[" X8 "]", c1, 8, 1e-13);
@@ -94,7 +94,7 @@ static void test_welch(void) {
     sig_chk_surfaces("WelchSpectrum", a1, 1, "{x, _Real, 1}", "WelchSpectrum[x]");
 }
 
-/* ShortTimeFourier / InverseShortTimeFourier against WL's own answers. */
+/* ShortTimeFourier / InverseShortTimeFourier. */
 static void test_stft(void) {
     const char* x10 = "N[{1, 3, 2, 5, 4, 0, -1, 2, 3, 1}]";
     sig_assert_true(fmt("Head[ShortTimeFourier[%s, 4, 2]] === ShortTimeFourierData", x10));

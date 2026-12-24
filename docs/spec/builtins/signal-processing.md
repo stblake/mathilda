@@ -3,16 +3,15 @@
 Digital signal processing: filtering, windows, spectral estimation,
 resampling, peak finding, linear time-invariant (LTI) system models, and IIR
 and FIR filter design. The scope is the core routines common to `scipy.signal`
-and MATLAB's Signal Processing Toolbox. Each one appears under its Wolfram
-Language name where WL has the function, and otherwise under a new WL-style
-name in `System``. Implemented in `src/signal/`; the design is in
+and MATLAB's Signal Processing Toolbox. Each one appears under its standard
+name where one exists, and otherwise under a new CamelCase name in
+`System``. Implemented in `src/signal/`; the design is in
 [`docs/design/signal_processing.md`](../../design/signal_processing.md).
 
 **Precision.** Signal processing is machine precision only. Exact and
 arbitrary-precision numbers in the input are numericalised to machine doubles,
 so `RecurrenceFilter[{{1, -1/2}, {1}}, {1, 0, 0}]` answers machine reals. Input
-with a non-numeric element (a symbol) stays unevaluated. This deliberately
-differs from WL, where some of these heads compute exactly.
+with a non-numeric element (a symbol) stays unevaluated. This is deliberate.
 
 **Element types are a property of the operation.** A head whose answer is
 complex in general (a spectrum, a frequency response, an analytic signal)
@@ -29,7 +28,7 @@ object (a `TransferFunctionModel`, a `ShortTimeFourierData`); each is listed in
 the audit tools' exemption lists with its reason.
 
 A rank-2 signal is time x channels (sample `t` of channel `c` is `x[[t, c]]`):
-time is level 1, as in WL's `RecurrenceFilter` and MATLAB's column convention.
+time is level 1, as in MATLAB's column convention.
 Each channel is filtered independently.
 
 ## Infrastructure (Phase 0)
@@ -67,19 +66,19 @@ The heads below share one substrate:
 ```
 
 This is `scipy.signal.lfilter(β, α, x)` and MATLAB's `filter(β, α, x)`. Note
-that the **denominator comes first**, as in WL.
+that the **denominator comes first**.
 
 - `RecurrenceFilter[{α, β}, x, yinit]` starts from the past outputs
   `yinit = {y[-1], y[-2], ...}`. Values past the filter order are ignored.
   This is equivalent to `lfilter(β, α, x, zi=lfiltic(β, α, yinit))`.
 - **Option `Padding`** (default `0`) supplies the input history
-  `x[-1], x[-2], ...`. It takes WL's `ArrayPad` vocabulary: a number,
+  `x[-1], x[-2], ...`. It takes the `ArrayPad` vocabulary: a number,
   `"Fixed"`, `"Periodic"`, `"Reflected"` or `"Reversed"`. With
   `Padding -> None` the result omits the first `q` outputs instead of
   inventing a history.
 - **Arrays of any rank** are filtered along each of their levels in turn, as a
   separable filter: `RecurrenceFilter[{{1, -0.5}, {1}}, {{1., 2.}, {3., 4.}}]`
-  filters the columns and then the rows. This is WL's behaviour. Map over the
+  filters the columns and then the rows. Map over the
   rows to filter channels independently.
 - **Types:** complex coefficients, data or initial values give a complex
   result. Exact input is numericalised (machine precision only). Symbolic
@@ -110,7 +109,7 @@ Out: {4., 5., 7.5}
 `ZeroPhaseFilter[{α, β}, x]` filters `x` forward and then backward with the
 recurrence filter `{α, β}`. The phase responses cancel, so the result has zero
 phase, and the magnitude response is squared. This is scipy's `filtfilt` and
-MATLAB's `filtfilt`; the name is new, because WL has no such function.
+MATLAB's `filtfilt`; the name is new.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -131,7 +130,7 @@ MATLAB's `filtfilt`; the name is new, because WL has no such function.
 
 ## Downsample, Upsample
 
-These are the WL heads. They are structural: they move elements and do no
+These heads are structural: they move elements and do no
 arithmetic, so any element type works, and exact or symbolic data stays exact.
 
 - `Downsample[array, n]` keeps every `n`-th element, starting with the first;
@@ -186,13 +185,13 @@ This is `scipy.signal.resample(x, n)` and MATLAB's `interpft`.
 - A matrix `x` is time x channels.
 
 This head is new. It replaces the plan's `ArrayResample[..., Resampling ->
-"Fourier"]`, because WL's `ArrayResample` has no `"Fourier"` method and
+"Fourier"]`, because `ArrayResample` has no `"Fourier"` method and
 rejects it.
 
 ## MedianFilter, MeanFilter on data
 
 `MedianFilter[data, r]` and `MeanFilter[data, r]`, applied to a data array (a
-List or an NDArray; an `Image` keeps its image operators), follow WL:
+List or an NDArray; an `Image` keeps its image operators), work as follows:
 
 - **Edges:** the window is the box of radius `r` intersected with the array,
   so it **shrinks at the edges** instead of padding.
@@ -210,14 +209,14 @@ List or an NDArray; an `Image` keeps its image operators), follow WL:
   unevaluated, since complex numbers have no order.
 
 Before v0.7406 these heads replicated the border, as an image does. That was
-wrong for data: `MeanFilter[{1, 2, 3, 4, 5}, 1]` gave `{4/3, …}` where WL
-gives `{3/2, …}`. scipy's `medfilt` zero-pads instead, so its edge values
+wrong for data: `MeanFilter[{1, 2, 3, 4, 5}, 1]` gave `{4/3, …}`; it
+is now `{3/2, …}`. scipy's `medfilt` zero-pads instead, so its edge values
 differ from both.
 
 ## WienerFilter
 
-`WienerFilter[data, r]` (WL) is the adaptive Wiener filter of
-`scipy.signal.wiener` and MATLAB's `wiener2`, with WL's border handling. Over
+`WienerFilter[data, r]` is the adaptive Wiener filter of
+`scipy.signal.wiener` and MATLAB's `wiener2`, with its own border handling. Over
 windows of radius `r` with the border **replicated**:
 
 - `mu` and `s2` are the local mean and variance;
@@ -226,7 +225,10 @@ windows of radius `r` with the border **replicated**:
 
 `WienerFilter[data, r, nu]` gives the noise power. The radius may be a list
 with one radius per level, and data of any rank is accepted. scipy
-zero-pads, so its values differ near the edges.
+zero-pads instead, so with an explicit `nu` the two agree away from the
+edges. The default `nu` averages the local variances of every window, edge
+windows included, so it differs from scipy's and the values differ
+throughout.
 
 ## AnalyticSignal
 
@@ -301,7 +303,7 @@ coefficient lists in descending powers, and the answer is `{q, r}` with
 
 ## CovarianceFunction, CorrelationFunction, AbsoluteCorrelationFunction
 
-These are the WL data forms; the stochastic-process forms are not
+These are the data forms; the stochastic-process forms are not
 implemented. The lags `hspec` are given as:
 
 - `h`: a single lag, giving a number;
@@ -319,8 +321,8 @@ The three heads are:
 
 A negative lag equals its positive twin, and a lag of `n` or more gives 0. A
 few lags are direct sums; many lags come from one FFT (the Wiener–Khinchin
-route). The data must be real. Exact data is numericalised, a deviation from
-WL. A lag list compiles; a single lag (scalar answer) does not.
+route). The data must be real. Exact data is numericalised. A lag list
+compiles; a single lag (scalar answer) does not.
 
 ## SavitzkyGolayMatrix
 
@@ -333,8 +335,8 @@ its `d`-th derivative.
   applies them. This is scipy's `savgol_coeffs(2r+1, n, d, use='dot')`.
 - **Multiple dimensions:** `{r1, r2, ...}` gives the separable
   multidimensional kernel, the outer product of the 1-D kernels; `d` may be a
-  list with one order per level. A single `r` means `{r, r}` (a matrix), as
-  in WL: `SavitzkyGolayMatrix[2, 2]` has centre `(17/35)^2`.
+  list with one order per level. A single `r` means `{r, r}` (a matrix):
+  `SavitzkyGolayMatrix[2, 2]` has centre `(17/35)^2`.
 - **Exactness:** each kernel is computed by QR least squares, and the centre
   kernel is made exactly symmetric or antisymmetric, so a zero weight is
   `0.`.
@@ -360,8 +362,8 @@ name is new.
 
 ## ArrayResample
 
-`ArrayResample[array, n]` resamples a vector to `n` values by interpolation
-(WL). `ArrayResample[array, {n1, n2, ...}]` resamples each level, separably.
+`ArrayResample[array, n]` resamples a vector to `n` values by
+interpolation. `ArrayResample[array, {n1, n2, ...}]` resamples each level, separably.
 
 - **Lengths:** each `n` may be `Scaled[s]`, which gives `Round[(N - 1) s] + 1`
   values. Every input and output length must be at least 2 (`::dims`).
@@ -369,10 +371,9 @@ name is new.
   coordinate `k (N - 1)/(n - 1)`, so the first and last samples are kept.
 - **`Resampling`:**
   - `"Linear"` (the default);
-  - `"Nearest"`, which averages the two neighbours at an exact tie, as WL
-    does;
+  - `"Nearest"`, which averages the two neighbours at an exact tie;
   - `"Quadratic"` and `"Cubic"`: **interpolating B-splines** of the signal
-    extended indefinitely by `Padding`. This is WL's definition:
+    extended indefinitely by `Padding`:
     `ArrayResample[{1., 2., 3., 4.}, 7, Resampling -> "Cubic"]` is
     `1.42644…` at 0.5 under the default `Padding -> "Fixed"`, and `1.5558…`
     with `Padding -> 0`. The coefficients come from Unser's recursive
@@ -380,18 +381,16 @@ name is new.
     `(2 - Sqrt[3])^k`.
 - **Other options:** `Padding`: `"Fixed"`, a number, `"Reflected"`,
   `"Periodic"` or `"Reversed"`. Only `Antialiasing -> False` and
-  `DataRange -> Automatic` are supported; WL's other values are messages.
-- **Types:** machine precision. WL keeps `"Linear"` on exact data exact;
-  Mathilda numericalises it. Complex data is resampled part by part.
+  `DataRange -> Automatic` are supported; other values are messages.
+- **Types:** machine precision; exact data is numericalised, under `"Linear"`
+  too. Complex data is resampled part by part.
 
-Every value above agrees with WL to about 1e-15.
 
 ## Window functions (Phase 2)
 
-These are the Wolfram Language window functions, each a function of `x` on
+These are the window functions, each a function of `x` on
 `[-1/2, 1/2]`, ends included, and 0 outside. Their attributes are `Listable`,
-`NumericFunction` and `Protected`. Each definition and default parameter was
-read off WL's exact values at `x = 1/8, 3/10, 0, 1/2`.
+`NumericFunction` and `Protected`.
 
 | Head | Definition on `|x| <= 1/2` | Parameter (default) |
 |---|---|---|
@@ -419,7 +418,7 @@ read off WL's exact values at `x = 1/8, 3/10, 0, 1/2`.
 | `KaiserWindow[x, a]` | `BesselI[0, a Sqrt[1 - 4 x^2]]/BesselI[0, a]` | `a = 3` |
 | `GaussianWindow[x, s]` | `Exp[-x^2/(2 s^2)]` | `s = 3/10` |
 
-(`ck` denotes `Cos[2 k Pi x]`.) `DolphChebyshevWindow` is defined by WL only
+(`ck` denotes `Cos[2 k Pi x]`.) `DolphChebyshevWindow` is defined only
 through its samples, so it is available as `WindowSequence[{"DolphChebyshev",
 dB}, n]`.
 
@@ -430,7 +429,7 @@ dB}, n]`.
   bit for bit. Cosines and sines of `Pi t` reduce their argument exactly, so
   the special points are exact: `HannWindow[0.5]` and `BohmanWindow[0.5]` are
   `0.`.
-- **Exact arguments** give exact answers through the closed form, as in WL:
+- **Exact arguments** give exact answers through the closed form:
   `HammingWindow[1/4]` is `25/46`. An **arbitrary-precision** argument is
   taken as its exact dyadic value, evaluated exactly and rounded once at its
   precision. Evaluating the form in MPFR left a cancellation residue at a zero
@@ -450,8 +449,8 @@ the last, the spectral convention for DFT segments (scipy `fftbins=True`).
 
 `wspec` is either
 
-- **a WL window function** (`HammingWindow`, or `{TukeyWindow, a}`), sampled
-  at `x = -1/2 + k/(n - 1)` with WL's definitions. WL's Hamming is
+- **a window function** (`HammingWindow`, or `{TukeyWindow, a}`), sampled
+  at `x = -1/2 + k/(n - 1)` with the heads' own definitions. `HammingWindow` is
   `25/46 + 21/46 cos`, not `0.54 + 0.46 cos`; or
 - **a scipy/MATLAB window name**, with scipy's exact formulas: `"Boxcar"`,
   `"Triangular"`, `"Bartlett"`, `"Hann"`, `"Hamming"` (0.54/0.46),
@@ -475,7 +474,7 @@ a transition width `w`, given as a fraction of the Nyquist frequency. This is
 
 ## SquareWave, SawtoothWave, TriangleWave
 
-These are WL's period-1 waves.
+These are period-1 waves.
 
 - `SquareWave[x]` is `1` on `[0, 1/2)` and `-1` on `[1/2, 1)`, an **exact
   Integer** even for a machine `x`.
@@ -485,7 +484,7 @@ These are WL's period-1 waves.
   level itself, so `SquareWave[{2, 5}, {0.1, 0.6}]` is `{5, 2}`.
 - Exact arguments give exact answers; symbolic and complex arguments stay
   unevaluated.
-- As in WL, the heads are not `Listable` (a List first argument would be
+- The heads are not `Listable` (a List first argument would be
   ambiguous). A List of values maps, and a packed or NDArray buffer runs the
   machine helper in one pass. `SquareWave` of a buffer is an int64 array.
 
@@ -511,7 +510,7 @@ compile with the sweep as a literal.
 
 ## PeriodogramArray
 
-`PeriodogramArray[x, n, d, w]` is WL's head. It averages, over the complete
+`PeriodogramArray[x, n, d, w]` averages, over the complete
 partitions of `x` of length `n` with offset `d` (`Partition[x, n, d]`), the
 squared magnitude of the Fourier transform of each windowed partition, scaled
 by `n/Total[w^2]`:
@@ -526,21 +525,20 @@ Mean over segments of  |Fourier[w seg, FourierParameters -> {a, b}]|^2  n / Tota
   function evaluated there, or a list of `n` weights.
 - **Partitions:** incomplete partitions are dropped. A partition longer than
   the data gives `::part`.
-- Every formula above was read off WL's outputs (for example
-  `PeriodogramArray[x, 4, 2, {1., .5, .5, 1.}]` is `19.3`).
+- For example, `PeriodogramArray[x, 4, 2, {1., .5, .5, 1.}]` is `19.3`.
 
 ## SpectrogramArray
 
-`SpectrogramArray[x, n, d, w]` (WL) gives the Fourier transforms of the
+`SpectrogramArray[x, n, d, w]` gives the Fourier transforms of the
 windowed partitions of length `n` that start every `d` samples. There are
 `Ceiling[Length[x]/d]` rows, and the last ones are padded with the final
-sample. The default `FourierParameters` is `{1, -1}`. Defaults read off WL's
-own dimensions: `n = 2^Round[Log2[Length[x]]/2 + 1]` (half to even) and
+sample. The default `FourierParameters` is `{1, -1}`. The
+defaults are `n = 2^Round[Log2[Length[x]]/2 + 1]` (half to even) and
 `d = Round[n/3]`. The result is always complex.
 
 ## CepstrumArray
 
-`CepstrumArray[x]` (WL) is the power cepstrum
+`CepstrumArray[x]` is the power cepstrum
 `Abs[InverseFourier[Log[Abs[Fourier[x]]^2]]]^2`, with
 `FourierParameters -> {1, -1}`. A zero spectral bin gives `::zero`.
 
@@ -574,15 +572,14 @@ periodogram from Welch's method. This is `scipy.signal.welch` and MATLAB's
 up to scale σ**, have sharpness at least `s` and value at least `t`; `s` may
 be `{s, σs}` and `t` may be `{t, σt}`, giving the scale each is measured at.
 `PeakDetect[list, σ, s, t]` gives 1 at the samples of those peaks (every
-sample of a plateau) and 0 elsewhere. Both are WL heads.
+sample of a plateau) and 0 elsewhere.
 
-WL does not document the construction. It was recovered from WL's own
-answers:
+The construction:
 
 - **The blur** is Lindeberg's *discrete* Gaussian, `T(n; t) = e^-t I_n(t)`
   with `t = σ^2`. It is applied incrementally: the kernel is a semigroup, so
-  each scale step convolves with a small `T(Δt)`. A sampled Gaussian kills
-  peaks 5–26% early; this kernel reproduces WL's survival thresholds.
+  each scale step convolves with a small `T(Δt)`. A sampled Gaussian would kill
+  peaks 5–26% earlier.
 - **Tracking:** every local maximum of the data (a plateau at its midpoint)
   is followed up the scales by hill-climbing on the blurred data. When two
   reach the same maximum, the one nearer it survives.
@@ -590,21 +587,21 @@ answers:
   peak's tracked position at scale `σs` (default `σ`).
 - **The value threshold** compares the blurred value at scale `σt` (default 0,
   which is the data's own value). It is inclusive.
-- **Default:** `σ = 2/3`. WL's default lies in `(0.6622, 0.6691]`.
+- **Default:** `σ = 2/3`.
 - scipy's `find_peaks` selection options (`Height`, `Threshold`, `Distance`,
   `Prominence`, `Width`, `PlateauSize`) belong to `SignalPeaks` (below), not to
-  WL's `FindPeaks`, whose arguments are the scale-space `σ`, `s` and `t`.
+  `FindPeaks`, whose arguments are the scale-space `σ`, `s` and `t`.
 - **Output:** positions and values are the **original** peak's. A plateau
   reports its midpoint (`5/2`), exact data reports exact values, and the ends
   are reflected.
 
-At `σ = 0` the agreement with WL is exact. WL follows positions continuously,
-so at `σ > 0` a sharpness cut can differ from WL's by about 1%.
+At `σ = 0` everything is exact. Positions are tracked on the sample grid, not
+continuously, so at `σ > 0` a sharpness cut near its threshold is good to about 1%.
 
 ## SignalPeaks, PeakProminences, PeakWidths
 
 These are scipy's peak tools under new names. They implement scipy's
-algorithm and are independent of WL's scale space.
+algorithm and are independent of the scale space of `FindPeaks`.
 
 - `SignalPeaks[x, opts]` is `scipy.signal.find_peaks`. It finds interior local
   maxima (a plateau reports its middle sample, `floor((left+right)/2)`) and
@@ -627,16 +624,16 @@ Positions throughout are 1-based. Every option matches scipy exactly.
 
 ## ShortTimeFourier, InverseShortTimeFourier
 
-`ShortTimeFourier[x, n, d, w]` (WL) gives a `ShortTimeFourierData` object. Its
+`ShortTimeFourier[x, n, d, w]` gives a `ShortTimeFourierData` object. Its
 `"Data"` is `SpectrogramArray[x, n, d, w]`, with the same partitions, padding
-and defaults (WL's rows agree element for element). Its properties are read
+and defaults (the rows agree element for element). Its properties are read
 as `obj["Data"]`, `obj["PartitionSize"]`, `obj["PartitionOffset"]`,
 `obj["SmoothingWindow"]`, `obj["PartitionPadding"]`, `obj["SampleRate"]`,
 `obj["FourierParameters"]` and `obj["DataType"]`; `obj["Properties"]` lists
 them.
 
 `InverseShortTimeFourier[stfd]` overlap-adds the inverse transforms of the
-rows, giving `(rows - 1) d + n` samples. As in WL there is **no** window
+rows, giving `(rows - 1) d + n` samples. There is **no** window
 normalisation, so a windowed transform comes back windowed. scipy's `istft`
 instead divides by the summed squared window, which reconstructs exactly for
 a COLA window.
@@ -645,7 +642,7 @@ Neither head compiles: one answers an object and the other takes one.
 
 ## LTI models: TransferFunctionModel, StateSpaceModel
 
-Models are containers in WL's forms. Their coefficients may be symbolic. The
+Models are containers in the forms below. Their coefficients may be symbolic. The
 algebra lives in the package `src/internal/SignalLTI.m`, which is read on the
 first call of a model head.
 
@@ -666,17 +663,17 @@ bilinear `ToDiscreteTimeModel` (answered in factored form), and
 | `TransferFunctionModel[{z, p, k}, s, "ZeroPoleGain"]` | zeros, poles and gains, kept as given |
 | `TransferFunctionModel[ssm]` | `c (s I - a)^-1 b + d`, in `\[FormalS]` (or `\[FormalZ]` for a discrete model) |
 | `StateSpaceModel[{a, b, c, d}]`, `StateSpaceModel[{a, b, c}]` | state space; `d` defaults to zeros |
-| `StateSpaceModel[tfm]` | the controllable canonical realisation (WL's: `(s+2)/(s^2+3s+1)` → `{{{0,1},{-1,-3}},{{0},{1}},{{2,1}},{{0}}}`) |
+| `StateSpaceModel[tfm]` | the controllable canonical realisation (`(s+2)/(s^2+3s+1)` → `{{{0,1},{-1,-3}},{{0},{1}},{{2,1}},{{0}}}`) |
 
 `SamplingPeriod -> tau` makes a model discrete-time. `sys[x]` gives the
 transfer-function matrix at `x`, exactly for exact `x`.
 
-- `TransferFunctionPoles[sys]` and `TransferFunctionZeros[sys]` (WL) give a
+- `TransferFunctionPoles[sys]` and `TransferFunctionZeros[sys]` give a
   matrix of root lists, exact where `Solve` is.
 - `ZeroPoleGain[sys]` (**new**; scipy `tf2zpk`, MATLAB `tf2zp`) gives
   `{zeros, poles, gain}` of a SISO model. The gain is the ratio of the leading
   coefficients.
-- `ToDiscreteTimeModel[sys, tau(, z), Method -> m]` (WL; scipy
+- `ToDiscreteTimeModel[sys, tau(, z), Method -> m]` (scipy
   `cont2discrete`, MATLAB `c2d`). The methods:
   - `"BilinearTransform"` (the default; `{"BilinearTransform",
     "CriticalFrequency" -> w}` prewarps);
@@ -686,7 +683,7 @@ transfer-function matrix at `x`, exactly for exact `x`.
     `"ZeroPoleMapping"`.
 
   A state-space model stays in state space under the hold methods.
-- `ToContinuousTimeModel[sys(, s), Method -> m]` (WL) inverts the bilinear
+- `ToContinuousTimeModel[sys(, s), Method -> m]` inverts the bilinear
   and rectangular rules.
 
 ### FrequencyResponse, GroupDelay, OutputResponse
@@ -700,7 +697,7 @@ call and run in C:
   `freqz(worN=n)`.
 - `GroupDelay[sys, ...]` (**new**; scipy `group_delay`) is `-d arg H / d w`,
   for continuous models too.
-- `OutputResponse[sys, u]` (WL; scipy `dlsim`) drives a discrete-time SISO
+- `OutputResponse[sys, u]` (scipy `dlsim`) drives a discrete-time SISO
   model from rest with the sequence `u`, giving `{{y..}}`.
 - `RecurrenceFilter[sys, x]` and `ZeroPhaseFilter[sys, x]` accept a
   discrete-time model in place of `{a, b}`.
@@ -716,7 +713,7 @@ symbolic model stays unevaluated.
 ## IIR filter design
 
 `ButterworthFilterModel`, `Chebyshev1FilterModel`, `Chebyshev2FilterModel`,
-`EllipticFilterModel` and `BesselFilterModel` (WL) give analog
+`EllipticFilterModel` and `BesselFilterModel` give analog
 `TransferFunctionModel`s. They take these specifications:
 
 | spec | design |
@@ -727,25 +724,24 @@ symbolic model stays unevaluated.
 | `{"Lowpass", {wp, ws}, {ap, as}}` | least order meeting passband attenuation `ap` and stopband attenuation `as` (dB): scipy `buttord`/`cheb1ord`/`cheb2ord`/`ellipord`, passband met exactly |
 | `{"Highpass", {ws, wp}, {as, ap}}` | |
 | `{"Bandpass", {ws1, wp1, wp2, ws2}, {as, ap}}` | |
-| `{"Bandstop", {wp1, ws1, ws2, wp2}, {ap, as}}` | WL's bandstop forms centre the band on the stopband edges, which they meet exactly |
+| `{"Bandstop", {wp1, ws1, ws2, wp2}, {ap, as}}` | the bandstop forms centre the band on the stopband edges, which they meet exactly |
 
-WL's defaults are read off its answers:
+The defaults:
 - In every family, `wc` is the -3 dB frequency.
 - Chebyshev I and elliptic designs have a 3.0103 dB passband ripple
   (`epsilon = 1`).
 - Chebyshev II and elliptic designs have a stopband gain of `1 - 1/Sqrt[2]`
   (`20 Log10[2 + Sqrt[2]]` dB).
 - Bessel designs are magnitude-normalised (scipy `norm='mag'`). A Bessel
-  lowpass keeps WL's form `c0/theta_n(w s/wc)`, expanded.
+  lowpass has the form `c0/theta_n(w s/wc)`, expanded.
 
 Each design is a port of scipy's algorithm:
 - prototypes `buttap`, `cheb1ap`, `cheb2ap`, `ellipap` (degree equation,
   Landen inverse) and `besselap`;
 - transforms `lp2lp_zpk` … `lp2bs_zpk`.
 
-The models are factored into real linear and quadratic factors. WL writes
-complex linear factors instead, and for the odd orders of the ripple families
-its DC gain is -1 where Mathilda's is +1.
+The models are factored into real linear and quadratic factors. For the odd
+orders of the ripple families the DC gain is +1.
 
 For a digital filter, discretise the design, e.g.
 `ToDiscreteTimeModel[ButterworthFilterModel[{4, wc}], 1, z, Method ->
@@ -785,12 +781,11 @@ time × channels. `Decimate` is `AWARE` and compiles.
 
 ## FIR design
 
-### LowpassFilter, HighpassFilter, BandpassFilter, BandstopFilter (WL)
+### LowpassFilter, HighpassFilter, BandpassFilter, BandstopFilter
 
 `LowpassFilter[data, wc(, n(, wfun))]` and the others filter data with a
 length-`n` windowed-sinc kernel. Frequencies are in radians per sample,
-divided by `SampleRate` when it is given. The following was recovered from
-WL's answers and is reproduced to the last bit:
+divided by `SampleRate` when it is given. The construction:
 
 - **Kernel.** The ideal response at `t = k - (n-1)/2`:
   - lowpass `sin(wc t)/(Pi t)`;
@@ -798,7 +793,7 @@ WL's answers and is reproduced to the last bit:
   - bandpass `(sin(w2 t) - sin(w1 t))/(Pi t)`;
   - bandstop as `sin(Pi t) -` the bandpass numerator.
 
-  It is multiplied by `wfun[k/(n-1) - 1/2]` (default `HammingWindow`, i.e. WL's
+  It is multiplied by `wfun[k/(n-1) - 1/2]` (default `HammingWindow`, the
   25/46 Hamming). A lowpass kernel is normalised to unit DC gain; the others
   are not. `wfun` may also be a function or the list of `n` window values.
 - **Default length.** `2 h + 1` with `h = Round[Pi/d]`, one more when that is
@@ -816,9 +811,9 @@ WL's answers and is reproduced to the last bit:
 
 | Head | scipy | Notes |
 |---|---|---|
-| `LeastSquaresFilterKernel[{"Lowpass" \| "Highpass", wc}, n]`, `[{"Bandpass" \| "Bandstop", {w1, w2}}, n]` (WL) | `firls` without a transition band | the truncated ideal response |
+| `LeastSquaresFilterKernel[{"Lowpass" \| "Highpass", wc}, n]`, `[{"Bandpass" \| "Bandstop", {w1, w2}}, n]` | `firls` without a transition band | the truncated ideal response |
 | `LeastSquaresFilterKernel[{{{a1, b1}, ...}, {g1, ...}, {wt1, ...}}, n]` | `firls` | multiband, `n` odd, a gain may be `{start, end}` (linear) |
-| `EquirippleFilterKernel[{{{a1, b1}, ...}, {g1, ...}(, {wt1, ...})}, n]` (WL) | `remez` | Parks-McClellan (the Janovetz Remez exchange scipy uses, grid density 16) |
+| `EquirippleFilterKernel[{{{a1, b1}, ...}, {g1, ...}(, {wt1, ...})}, n]` | `remez` | Parks-McClellan (the Janovetz Remez exchange scipy uses, grid density 16) |
 | `WindowedFilterKernel[{"Lowpass", wc} \| ..., n(, w)]` (new) | `firwin` | scaled to unit passband gain; `w` any `WindowSequence` spec, default `"Hamming"` (0.54/0.46) |
 | `FrequencySamplingFilterKernel[{{f1, ...}, {g1, ...}}, n(, w)]` (new) | `firwin2` | `0 = f1 <= ... <= fk = Pi`; `None` for no window |
 | `MinimumPhaseKernel[h, Method -> "Homomorphic" \| "Hilbert"]` (new) | `minimum_phase` | homomorphic agrees to rounding |

@@ -1262,7 +1262,7 @@ static bool approximate_equal_verdict(Expr* a, Expr* b, bool* unequal) {
     int v;
     if (compare_approximate(a, b, false, &v)) { *unequal = v != 0; return true; }
     /* An approximate complex number: the real and imaginary parts compared
-     * separately, each with the approximate tolerance, as the reference does
+     * separately, each with the approximate tolerance
      * ((-0.9999999999999998 + 2. I) == -1 + 2 I is True; (4.*^-16 + 2. I) == 2 I
      * is False). Before, a complex pair was compared exactly, so an FFT's
      * last-bit roundoff made == False. */

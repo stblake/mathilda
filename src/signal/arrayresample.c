@@ -1,4 +1,4 @@
-/* arrayresample.c — ArrayResample[array, dspec] (WL): resample an array to new
+/* arrayresample.c — ArrayResample[array, dspec]: resample an array to new
  * dimensions by interpolation, separably along each level.
  *
  *   dspec    n | Scaled[s] (n = Round[(N - 1) s] + 1) | a list, one per level
@@ -7,15 +7,15 @@
  *
  * The samples are corner-aligned: output k of n sits at input coordinate
  * k (N - 1)/(n - 1), so the first and last samples are kept. "Nearest"
- * averages the two neighbours at an exact tie (WL). "Quadratic" and "Cubic"
+ * averages the two neighbours at an exact tie. "Quadratic" and "Cubic"
  * are INTERPOLATING B-splines (degree 2 and 3) of the signal extended without
- * end by Padding -- WL's definition: ArrayResample[{1., 2., 3., 4.}, 7,
+ * end by Padding: ArrayResample[{1., 2., 3., 4.}, 7,
  * Resampling -> "Cubic"] is 1.42644... at 0.5 under "Fixed", 1.5558 with
  * Padding -> 0. The infinite extension is truncated at 40 samples a side;
  * the spline's influence decays as (2 - Sqrt[3])^k, below 1e-22 there.
  *
- * Machine precision (exact data is numericalised -- WL keeps "Linear" on exact
- * data exact). Antialiasing -> False and DataRange -> Automatic only.
+ * Machine precision (exact data is numericalised, under "Linear" too).
+ * Antialiasing -> False and DataRange -> Automatic only.
  */
 #include "signal_internal.h"
 #include "sig_buf.h"

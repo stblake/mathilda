@@ -259,7 +259,7 @@ void pack_gate_report(const Expr* head, const Expr* arg);
 /* ---- Packed buffers nested in expression trees (D3 lifted) -------------
  *
  * A packed list may sit inside a List, a Rule or an Association: {m, v} of a
- * packed matrix and a vector keeps the matrix a buffer, as the reference does.
+ * packed matrix and a vector keeps the matrix a buffer.
  * Every head that is not nested-aware (SymbolDef.packed_nested_ok) still sees
  * no such buffer -- the gate materialises them in its arguments and evaluate()
  * in what a builtin evaluates from C -- so code that reads a List's children

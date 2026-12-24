@@ -1,18 +1,17 @@
 /* peaks.c — peak finding.
  *
- * The Wolfram Language heads:
+ * The scale-space heads:
  *   FindPeaks[list(, sigma(, s(, t)))]   {{position, value}, ...}: the local
- *       maxima of list after a Gaussian blur of scale sigma (default 1), whose
+ *       maxima of list after a Gaussian blur of scale sigma (default 2/3), whose
  *       sharpness -- minus the second difference, of the blurred data -- is at
  *       least s (default 0) and whose value is at least t (default -Infinity).
  *       Positions are those of the ORIGINAL data's maximum under each blurred
- *       peak; a plateau reports its midpoint (possibly a half-integer, as
- *       WL's 5/2). The ends count, reflected (Padding -> "Reflected").
+ *       peak; a plateau reports its midpoint (possibly a half-integer, such
+ *       as 5/2). The ends count, reflected (Padding -> "Reflected").
  *   PeakDetect[list(, sigma(, s(, t)))]  1 at each sample of a peak FindPeaks
  *       reports (every sample of a plateau), 0 elsewhere.
- * (Verified against WL: sigma = 0 is exact, including the sharpness cut; WL's
- * blur for sigma > 0 is its own, so a sharpness cut near the boundary may
- * differ.)
+ * (sigma = 0 is exact, including the sharpness cut; for sigma > 0 a sharpness
+ * cut near its threshold is sensitive to the blur.)
  *
  * The scipy.signal heads (new):
  *   SignalPeaks[x, opts]   scipy find_peaks: interior local maxima (a plateau
@@ -47,14 +46,13 @@ static bool is_list(const Expr* e) {
         && e->data.function.head->data.symbol.name == SYM_List;
 }
 
-/* ---- the WL heads ------------------------------------------------------------ *
+/* ---- the scale-space heads --------------------------------------------------- *
  *
- * WL's FindPeaks finds "peaks that survive Gaussian blurring up to scale
- * sigma": a scale-space construction, reverse-engineered from WL's own
- * answers (each check below is a WL value):
+ * FindPeaks finds the peaks that survive Gaussian blurring up to scale
+ * sigma, a scale-space construction:
  *   - the blur is Lindeberg's DISCRETE Gaussian, T(n; t) = e^-t I_n(t) with
- *     t = sigma^2 (the sampled Gaussian kills peaks 5-26% early; this kernel
- *     reproduces WL's survival thresholds to the bisection's resolution);
+ *     t = sigma^2 (the sampled Gaussian would kill peaks 5-26%
+ *     earlier);
  *   - every local maximum of the data (a plateau at its midpoint) is
  *     followed up the scales by hill-climbing on the blurred data; when two
  *     climb to the same maximum the one nearer it survives;
@@ -62,10 +60,11 @@ static bool is_list(const Expr* e) {
  *     peak's tracked position at scale sigma_s (default sigma);
  *   - the value threshold compares the blurred value at scale sigma_t
  *     (default 0: the data's own value), inclusively;
- *   - the default sigma is 2/3 (WL's default lies in (0.6622, 0.6691]);
+ *   - the default sigma is 2/3;
  *   - positions and values are the ORIGINAL peak's; the ends are reflected.
- * WL follows positions continuously, so a sharpness cut can differ from WL's
- * by about 1% at sigma > 0; at sigma = 0 everything is exact. */
+ * Positions are tracked on the sample grid, not continuously, so a sharpness
+ * cut near its threshold is good to about 1% at sigma > 0; at sigma = 0
+ * everything is exact. */
 
 /* The discrete Gaussian kernel T(n; t), n = 0..R, normalised (T(0) + 2 sum
  * T(n) = 1), by Miller's backward recurrence for I_n(t). */
@@ -589,7 +588,7 @@ Expr* builtin_peak_widths(Expr* res) {
     }
     free(pk);
     int64_t dims[2] = { 4, m };
-    Expr* r = (m > 0) ? sig_emit(NULL, 2, dims, out, false)
+    Expr* r = (m > 0) ? sig_emit(xb.like, 2, dims, out, false)
                       : (free(out), expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
                             expr_new_function(expr_new_symbol(SYM_List), NULL, 0),
                             expr_new_function(expr_new_symbol(SYM_List), NULL, 0),

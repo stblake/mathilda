@@ -534,11 +534,11 @@ P("downsample", "signal", "Downsample[v, 3]", "v[::3].copy()")
 P("upsample", "signal", "Upsample[bv, 2]",
   "np.column_stack([bv, np.zeros_like(bv)]).ravel()")
 P("medianfilter_data", "signal", "MedianFilter[bv, 2]", None,
-  note="WL shrinks the window at the edges; scipy medfilt zero-pads")
+  note="the window shrinks at the edges; scipy medfilt zero-pads")
 P("meanfilter_data", "signal", "MeanFilter[bv, 2]", None,
-  note="WL shrinks the window at the edges")
+  note="the window shrinks at the edges")
 P("wienerfilter", "signal", "WienerFilter[bv, 2]", None,
-  note="WL replicates the border; scipy wiener zero-pads")
+  note="the border is replicated; scipy wiener zero-pads")
 P("analyticsignal", "signal", "AnalyticSignal[bv]", "ssig.hilbert(bv)")
 P("phaseunwrap", "signal", "PhaseUnwrap[10. bv]", "np.unwrap(10.0*bv)")
 P("chirpztransform", "signal", "ChirpZTransform[Take[bv, 4096], 1000]",
@@ -549,8 +549,8 @@ P("savitzkygolayfilter", "signal", "SavitzkyGolayFilter[bv, 5, 3]",
   "ssig.savgol_filter(bv, 11, 3)")
 P("decimate", "signal", "Decimate[bv, 4]", "ssig.decimate(bv, 4)")
 P("coherence", "signal", "SpectralCoherence[bv, Reverse[bv]]", "ssig.coherence(bv, bv[::-1])[1]")
-P("lowpassfilter", "signal", "LowpassFilter[bv, 0.5]", None, note="WL edge replication")
-P("bandpassfilter", "signal", "BandpassFilter[bv, {0.5, 1.5}]", None, note="WL edge replication")
+P("lowpassfilter", "signal", "LowpassFilter[bv, 0.5]", None, note="edge replication")
+P("bandpassfilter", "signal", "BandpassFilter[bv, {0.5, 1.5}]", None, note="edge replication")
 P("frequencyresponse", "signal",
   "FrequencyResponse[TransferFunctionModel[(0.2 z^2 + 0.1 z)/(z^2 - 1.2 z + 0.5), z, SamplingPeriod -> 1], u]",
   "ssig.freqz([0.2, 0.1], [1.0, -1.2, 0.5], worN=u)[1]")

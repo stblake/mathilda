@@ -253,7 +253,7 @@ static void test_wave4_filter_data(void) {
                                    "VectorQ[GaussianFilter[{1., 2., 3., 4., 5.}, 1], NumericQ]");
     audit_true("GaussianFilter#1", "GaussianFilter[{1., 2., 3., 4., 5.}, 1][[3]] == 3.");
     audit_true("GaussianFilter#1", "Dimensions[GaussianFilter[{{1., 2.}, {3., 4.}}, 1]] == {2, 2}");
-    /* WL truncates the window at the edges of DATA (an image replicates its
+    /* The window is truncated at the edges of DATA (an image replicates its
      * border): the first mean is (1 + 2)/2. This expected value was {4/3, ...}
      * (the replicated border) until v0.7406. */
     audit_true("MeanFilter#1", "MeanFilter[{1,2,3,4,5}, 1] === {3/2, 2, 3, 4, 9/2}");

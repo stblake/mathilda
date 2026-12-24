@@ -93,7 +93,7 @@ Expr* sig_sos_to_tf(const Expr* e) {
         expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ num }, 1) }, 1);
     Expr* pair = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ nm, den }, 2);
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
-        expr_new_symbol("SamplingPeriod"), tau > 0.0 ? expr_new_real(tau) : expr_new_integer(1) }, 2);
+        expr_new_symbol("SamplingPeriod"), (tau > 0.0 && tau != 1.0) ? expr_new_real(tau) : expr_new_integer(1) }, 2);
     return expr_new_function(expr_new_symbol("TransferFunctionModel"), (Expr*[]){ pair, z, rule }, 3);
 }
 

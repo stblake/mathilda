@@ -1,5 +1,5 @@
-/* Signal processing Phase 1: rate changes -- Downsample, Upsample (WL
- * semantics), PolyphaseFilter (scipy upfirdn), RationalResample (scipy
+/* Signal processing Phase 1: rate changes -- Downsample, Upsample,
+ * PolyphaseFilter (scipy upfirdn), RationalResample (scipy
  * resample_poly) and FourierResample (scipy resample). Numeric expectations
  * from tools/signal_oracle.py (signal_oracle_phase1.h). */
 #include "test_signal_util.h"
@@ -91,7 +91,7 @@ static void test_fourier_resample(void) {
                         "{FourierResample[x, 50], -FourierResample[x, 50]}]", X37_SRC));
 }
 
-/* ArrayResample against the Wolfram Language's own values. */
+/* ArrayResample. */
 static void test_array_resample(void) {
     sig_assert_true("ArrayResample[{1., 2., 3., 4.}, 7] == {1., 1.5, 2., 2.5, 3., 3.5, 4.}");
     sig_assert_true("ArrayResample[{1., 2., 3., 4.}, 3] == {1., 2.5, 4.}");

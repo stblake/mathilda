@@ -1,10 +1,9 @@
 /* Signal processing Phase 1: spectral utilities and trends -- AnalyticSignal
  * (scipy hilbert), PhaseUnwrap (numpy unwrap), ChirpZTransform (scipy czt),
  * Detrend (scipy detrend / polyfit residual), PolynomialDeconvolve (scipy
- * deconvolve), and the WL CovarianceFunction / CorrelationFunction /
+ * deconvolve), and the CovarianceFunction / CorrelationFunction /
  * AbsoluteCorrelationFunction data forms. Values from tools/signal_oracle.py
- * (signal_oracle_phase1.h) and, for the WL semantics, from the Wolfram
- * Language. */
+ * (signal_oracle_phase1.h) and, for the data forms, exact values. */
 #include "test_signal_util.h"
 #include "signal_oracle_phase1.h"
 #include <stdarg.h>
@@ -75,7 +74,7 @@ static void test_deconvolve(void) {
 }
 
 static void test_corrfn(void) {
-    /* the Wolfram Language's own values */
+    /* exact values */
     sig_assert_true("Abs[CorrelationFunction[{1., 3., 2., 5., 4.}, 2] - 0.1] < 1*^-15");
     sig_assert_true("Max[Abs[CorrelationFunction[{1., 3., 2., 5., 4.}, {0, 3}] - {1., 0., 0.1, -0.4}]] < 1*^-15");
     sig_assert_true("Max[Abs[CovarianceFunction[{1., 3., 2., 5., 4.}, {3}] - {2., 0., 0.2, -0.8}]] < 1*^-15");
@@ -92,11 +91,11 @@ static void test_corrfn(void) {
 }
 
 static void test_savgol(void) {
-    /* kernels: scipy savgol_coeffs(..., use='dot'), WL's correlation order */
+    /* kernels: scipy savgol_coeffs(..., use='dot'), in correlation order */
     sig_chk_vec("SavitzkyGolayMatrix[{2}, 2]", SG_C52, SG_C52_N, 1e-14);
     sig_chk_vec("SavitzkyGolayMatrix[{3}, 3, 1]", SG_C731, SG_C731_N, 1e-13);
     sig_chk_vec("SavitzkyGolayMatrix[{4}, 4, 2]", SG_C942, SG_C942_N, 1e-12);
-    /* WL: a single radius is a matrix, the outer product of the 1-D kernels */
+    /* a single radius is a matrix, the outer product of the 1-D kernels */
     sig_assert_true("Abs[SavitzkyGolayMatrix[2, 2][[3, 3]] - (17/35)^2] < 1*^-15");
     sig_assert_true("Max[Abs[SavitzkyGolayMatrix[2, 2] - Outer[Times, #, #] &[SavitzkyGolayMatrix[{2}, 2]]]] < 1*^-15");
     sig_assert_true("Max[Abs[SavitzkyGolayMatrix[{2, 1}, 1] - 1/15]] < 1*^-15");

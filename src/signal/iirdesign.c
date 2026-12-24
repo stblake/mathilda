@@ -1,4 +1,4 @@
-/* iirdesign.c — analog IIR filter design (WL heads) and its digital uses.
+/* iirdesign.c — analog IIR filter design and its digital uses.
  *
  *   ButterworthFilterModel[spec(, s)]   Chebyshev1FilterModel   Chebyshev2FilterModel
  *   EllipticFilterModel[spec(, s)]      BesselFilterModel
@@ -7,18 +7,16 @@
  *            | {"Lowpass", {wp, ws}, {ap, as}}  | {"Highpass", {ws, wp}, {as, ap}}
  *            | {"Bandpass", {ws1, wp1, wp2, ws2}, {as, ap}}
  *            | {"Bandstop", {wp1, ws1, ws2, wp2}, {ap, as}}      (attenuations in dB)
- *     gives an analog TransferFunctionModel. As in WL, wc is the -3 dB
+ *     gives an analog TransferFunctionModel. wc is the -3 dB
  *     frequency of every family: Chebyshev I and elliptic designs have a
  *     3.0103 dB (epsilon = 1) passband ripple, Chebyshev II and elliptic a
  *     stopband gain of 1 - 1/Sqrt[2] (20 Log10[2 + Sqrt[2]] dB), the Chebyshev
  *     II stopband edge sits where the response is -3 dB at wc, and the Bessel
  *     design is normalised in magnitude (scipy norm='mag'). The specification
  *     forms choose the least order that meets the attenuations (scipy buttord,
- *     cheb1ord, cheb2ord, ellipord: passband met exactly; WL's bandstop forms
+ *     cheb1ord, cheb2ord, ellipord: passband met exactly; the bandstop forms
  *     centre the band on the stopband edges). Results are factored into real
- *     linear and quadratic factors, machine numbers; WL's own answers have
- *     complex linear factors and, for odd orders of the ripple families, a DC
- *     gain of -1 where these have +1.
+ *     linear and quadratic factors, machine numbers.
  *
  *   NotchFilterModel[{w0, Q}(, z)], PeakFilterModel[{w0, Q}(, z)]   (new; iirnotch, iirpeak)
  *   CombFilterModel[{w0, Q}(, z)], CombFilterModel[{"Peak", w0, Q}(, z)]   (new; iircomb)
@@ -65,8 +63,8 @@ typedef struct {
     bool   by_order;
     int    n;
     double w[2];          /* wc, or {w1, w2} */
-    double f[4];          /* specification frequencies in WL's order */
-    double att[2];        /* WL's order */
+    double f[4];          /* specification frequencies, in spec order */
+    double att[2];        /* in spec order */
 } Spec;
 
 static bool head_is(const Expr* e, const char* h) {
@@ -350,7 +348,7 @@ static Expr* design_head(Expr* res, Fam fam) {
     }
     Expr* var = var_arg(res, 1, "\\[FormalS]");
     if (!var) return NULL;
-    /* WL's Bessel lowpass is c0 / theta_n(w s / wc), expanded */
+    /* the Bessel lowpass is c0 / theta_n(w s / wc), expanded */
     if (fam == F_BESSEL && sp.by_order && sp.t == T_LOW) {
         double c[26], w;
         if (!sig_bessel_poly(sp.n, c, &w)) { expr_free(var); msg_spec(fam_head(fam), res->data.function.args[0]); return NULL; }

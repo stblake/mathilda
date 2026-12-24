@@ -1,7 +1,7 @@
-/* Signal processing Phase 6: FIR design -- the WL band filters and kernels
+/* Signal processing Phase 6: FIR design -- the band filters and kernels
  * (LowpassFilter ... BandstopFilter, LeastSquaresFilterKernel,
- * EquirippleFilterKernel: the Wolfram Language's own values, including the
- * recovered default length and kernel alignment) and the scipy designs
+ * EquirippleFilterKernel: exact values, including the
+ * default length and kernel alignment) and the scipy designs
  * (firwin, firwin2, firls, remez, minimum_phase). */
 #include "test_signal_util.h"
 #include "signal_oracle_phase6.h"

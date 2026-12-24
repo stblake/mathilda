@@ -31,6 +31,13 @@ static void test_1d(void) {
                         "\"Cubic\"] - %s]] < 1*^-12", X60_SRC, X60_SRC));
 }
 
+/* a smoothing lambda at or below 1/144 gives the interpolating coefficients
+ * on a vector, as on a matrix (it produced NaNs) */
+static void test_small_lambda(void) {
+    sig_assert_true("SplineFilterCoefficients[{0., 1., 4., 9., 16., 25., 36., 49.}, {\"Cubic\", 0.005}] === "
+                    "SplineFilterCoefficients[{0., 1., 4., 9., 16., 25., 36., 49.}, \"Cubic\"]");
+}
+
 static void test_2d(void) {
     sig_chk_vec(fmt("Flatten[SplineFilterCoefficients[Partition[%s, 24], \"Cubic\"]]", IMG_SRC), CS2, CS2_N, 1e-12);
     sig_chk_vec(fmt("Flatten[SplineFilterCoefficients[Partition[%s, 24], {\"Cubic\", 2.}]]", IMG_SRC), CS2L, CS2L_N, 1e-11);
@@ -82,6 +89,7 @@ int main(void) {
     symtab_init();
     core_init();
     TEST(test_1d);
+    TEST(test_small_lambda);
     TEST(test_2d);
     TEST(test_symiir);
     TEST(test_gauss);

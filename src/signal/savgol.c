@@ -10,7 +10,7 @@
  *                                          kernel: the outer product of the
  *                                          1-D kernels (d may be a list, one
  *                                          per level)
- *   SavitzkyGolayMatrix[r, n(, d)]         the same as {r, r}: a matrix (WL)
+ *   SavitzkyGolayMatrix[r, n(, d)]         the same as {r, r}: a matrix
  *   SavitzkyGolayFilter[x, r, n(, d)]      smooth (or differentiate) x with the
  *                                          window 2r+1 and degree n
  *                                          (scipy.signal.savgol_filter, MATLAB

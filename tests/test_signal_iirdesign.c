@@ -1,6 +1,6 @@
-/* Signal processing Phase 5: IIR design -- the WL filter-model heads against
- * scipy's designs (with WL's default ripple, stopband and cutoff conventions,
- * read off WL's own answers), the notch/peak/comb designs, second-order
+/* Signal processing Phase 5: IIR design -- the filter-model heads against
+ * scipy's designs (with the default ripple, stopband and cutoff conventions),
+ * the notch/peak/comb designs, second-order
  * sections (zpk2sos, sosfilt, sosfiltfilt, sosfreqz) and Decimate. */
 #include "test_signal_util.h"
 #include "signal_oracle_phase5.h"
@@ -39,25 +39,25 @@ static void test_designs(void) {
     fr("ButterworthFilterModel[{\"Lowpass\", {1, 2}, {0.5, 40}}]", S_BUTTER_LP, S_BUTTER_LP_N, 1e-13);
 }
 
-/* The Wolfram Language's own answers. */
+/* The default designs: known coefficients and poles. */
 static void test_wl(void) {
     sig_assert_true("Abs[Abs[First[First[ButterworthFilterModel[{3, 2.}][2. I]]]] - 0.7071067811865477] < 1*^-15");
-    /* WL: 15. / (15. + 13.16754276510908 s + 4.6235781992260385 s^2 + 0.6764573740681655 s^3) */
+    /* 15. / (15. + 13.16754276510908 s + 4.6235781992260385 s^2 + 0.6764573740681655 s^3) */
     sig_assert_true("With[{m = BesselFilterModel[{3, 2.}, s]}, Max[Abs[CoefficientList[m[[1, 2, 1, 1]], s] - "
                     "{15., 13.16754276510908, 4.6235781992260385, 0.6764573740681655}]] < 1*^-13 && "
                     "m[[1, 1, 1, 1]] === 15.]");
-    /* WL's default Chebyshev II and elliptic designs (poles read off WL) */
+    /* the default Chebyshev II and elliptic designs (their poles) */
     sig_assert_true("Max[Abs[Sort[s /. NSolve[Chebyshev2FilterModel[3, s][[1, 2, 1, 1]] == 0, s]] - "
                     "Sort[{-1.7699557749986414, -0.33512312239555586 - 1.0363390875939373 I, "
                     "-0.33512312239555586 + 1.0363390875939373 I}]]] < 1*^-12");
     sig_assert_true("Max[Abs[Sort[s /. NSolve[EllipticFilterModel[3, s][[1, 2, 1, 1]] == 0, s]] - "
                     "Sort[{-0.5842545150783826, -0.03476794465847645 - 0.9902238859328364 I, "
                     "-0.03476794465847645 + 0.9902238859328364 I}]]] < 1*^-12");
-    /* WL's bandstop specification meets the stopband edges exactly */
+    /* the bandstop specification meets the stopband edges exactly */
     double bs[] = { 1.0, 0.0, 0.9999488551239646, 0.0, 0.0316227766016838, 0.0, 0.0316227766016838, 0.0 };
     sig_chk_cvec("Abs[FrequencyResponse[ButterworthFilterModel[{\"Bandstop\", {1, 2, 3, 4}, {1, 30}}], {0., 1., 2., 3.}]]",
                  bs, 4, 1e-13);
-    /* an invalid specification: WL's message, unevaluated */
+    /* an invalid specification: a message, unevaluated */
     sig_assert_true("Quiet[Head[ButterworthFilterModel[{\"Lowpass\", 3}]]] === ButterworthFilterModel");
     sig_assert_true("Head[ButterworthFilterModel[n]] === ButterworthFilterModel");
 }

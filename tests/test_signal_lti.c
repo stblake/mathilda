@@ -1,6 +1,5 @@
 /* Signal processing Phase 4: LTI models -- TransferFunctionModel,
- * StateSpaceModel and their algebra (forms and values read off the Wolfram
- * Language), and the numerical heads FrequencyResponse, GroupDelay,
+ * StateSpaceModel and their algebra (forms and exact values), and the numerical heads FrequencyResponse, GroupDelay,
  * OutputResponse and ToDiscreteTimeModel's hold methods (scipy freqs, freqz,
  * group_delay, dlsim, cont2discrete). */
 #include "test_signal_util.h"
@@ -21,7 +20,7 @@ static const char* fmt(const char* f, ...) {
  * (b, a) = ({0.2, 0.1}, {1, -1.2, 0.5}) */
 #define TFD2 "TransferFunctionModel[(0.2 z^2 + 0.1 z)/(z^2 - 1.2 z + 0.5), z, SamplingPeriod -> 1]"
 
-/* WL's forms and exact values. */
+/* Forms and exact values. */
 static void test_models(void) {
     sig_assert_true("TransferFunctionModel[1/(s + 1), s] === TransferFunctionModel[{{{1}}, 1 + s}, s]");
     sig_assert_true(TFC "[2] === {{4/11}}");
@@ -38,14 +37,14 @@ static void test_models(void) {
                     "StateSpaceModel[{{{0, 1}, {-2, -3}}, {{0}, {1}}, {{1, 0}}, {{0}}}]");
     sig_assert_true("StateSpaceModel[{{{0, 1}, {-2, -3}}, {{0}, {1}}, {{1, 0}}, {{0}}}][1] === {{1/6}}");
     sig_assert_true("ZeroPoleGain[" TFC "] === {{-2}, {(-3 - Sqrt[5])/2, (-3 + Sqrt[5])/2}, 1}");
-    /* the exact bilinear transform; WL's own answer is (10 (1 + z))/(10 (-19 + 21 z)) */
+    /* the exact bilinear transform: (10 (1 + z))/(10 (-19 + 21 z)) */
     sig_assert_true("Together[ToDiscreteTimeModel[TransferFunctionModel[1/(s + 1), s], 1/10, z][w] - "
                     "{{(1 + w)/(-19 + 21 w)}}] === {{0}}");
     sig_assert_true("ToContinuousTimeModel[ToDiscreteTimeModel[TransferFunctionModel[1/(s + 1), s], 1/10, z], s]"
                     " === TransferFunctionModel[{{{1}}, 1 + s}, s]");
     /* a MIMO matrix takes a common denominator */
     sig_assert_true("TransferFunctionModel[{{1/(s + 1), 1/s}}, s][2] === {{1/3, 1/2}}");
-    /* WL: OutputResponse of a discrete model */
+    /* OutputResponse of a discrete model */
     sig_assert_true("OutputResponse[TransferFunctionModel[1/(z - 0.5), z, SamplingPeriod -> 1], {1, 0, 0, 0}]"
                     " === {{0., 1., 0.5, 0.25}}");
     sig_assert_true("OutputResponse[TransferFunctionModel[z/(z - 0.5), z, SamplingPeriod -> 1], {1., 1., 1.}]"
@@ -157,6 +156,10 @@ static void test_machine_factors(void) {
                     " d = ToDiscreteTimeModel[m, 0.5, z];"
                     " Max[Abs[FrequencyResponse[d, w] - (2 ((4 (Exp[I w 0.5] - 1)/(Exp[I w 0.5] + 1)) + 1)/"
                     "(((4 (Exp[I w 0.5] - 1)/(Exp[I w 0.5] + 1)) + 2) ((4 (Exp[I w 0.5] - 1)/(Exp[I w 0.5] + 1)) + 3)))]] < 1*^-12]");
+    /* a malformed zero-pole-gain model (lists not wrapped as matrices) stays
+     * unevaluated rather than answering {} */
+    sig_assert_true("Head[TransferFunctionPoles[TransferFunctionModel[{{{-1}}, {{-2, -3}}, {{4}}}, s, \"ZeroPoleGain\"]]]"
+                    " === TransferFunctionPoles");
     /* poles of a machine model, by factor; an exact model keeps exact roots */
     sig_assert_true("Sort[First[First[TransferFunctionPoles[TransferFunctionModel[1/((s + 2.) (s^2 + 2. s + 5.)), s]]]]] == "
                     "Sort[{-2., -1. - 2. I, -1. + 2. I}]");

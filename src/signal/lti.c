@@ -1,4 +1,4 @@
-/* lti.c — linear time-invariant system models (WL heads).
+/* lti.c — linear time-invariant system models.
  *
  *   TransferFunctionModel[expr | {num, den} | matrix, s, opts]
  *   TransferFunctionModel[{z, p, k}, s, "ZeroPoleGain", opts]
@@ -1019,7 +1019,8 @@ Expr* builtin_output_response(Expr* res) {
     sig_lfilter_free(&f);
     sig_buf_free(&u);
     int64_t dims[2] = { 1, n };
-    return sig_emit(NULL, 2, dims, y, cx);
+    /* an NDArray input answers with an NDArray, as FrequencyResponse does */
+    return sig_emit(res->data.function.args[1], 2, dims, y, cx);
 }
 
 /* ---- application ------------------------------------------------------------------------ */

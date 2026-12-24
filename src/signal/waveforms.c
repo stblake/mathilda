@@ -1,11 +1,11 @@
 /* waveforms.c — periodic and swept test signals.
  *
- *   SquareWave[x]            +1 on [0, 1/2), -1 on [1/2, 1), period 1 (WL; an
+ *   SquareWave[x]            +1 on [0, 1/2), -1 on [1/2, 1), period 1 (an
  *                            exact Integer even for a machine x)
  *   SquareWave[{y1, y2}, x]  y2 on the first half period, y1 on the second
- *   SawtoothWave[x]          FractionalPart from 0 up to 1, period 1 (WL)
+ *   SawtoothWave[x]          FractionalPart from 0 up to 1, period 1
  *   SawtoothWave[{min, max}, x]   min + (max - min) SawtoothWave[x]
- *   TriangleWave[x]          0, 1, 0, -1 at x = 0, 1/4, 1/2, 3/4 (WL)
+ *   TriangleWave[x]          0, 1, 0, -1 at x = 0, 1/4, 1/2, 3/4
  *   TriangleWave[{min, max}, x]   centred on (min + max)/2 with half-range (max - min)/2
  *
  *   ChirpSignal[t, {f0, t1, f1}(, method)]   cos of the swept phase (scipy and
@@ -19,7 +19,7 @@
  *
  * All are element-wise in x (t). A machine argument runs a C helper, which is
  * also the packed/NDArray kernel of the one-argument forms; exact arguments
- * of the WL waves give exact answers. Symbolic and complex arguments stay
+ * of the waves give exact answers. Symbolic and complex arguments stay
  * unevaluated.
  */
 #include "signal_internal.h"
@@ -108,8 +108,8 @@ static Expr* wave_scalar(WaveKind k, const Expr* x) {
     if (is_exact_real(x)) return wave_exact(k, x);
     if (x->type == EXPR_MPFR) {
         /* arbitrary precision: the exact wave of the exact value of x, then N
-         * at x's precision (WL: SawtoothWave[N[7/10, 30]] is 0.7`30) */
-        /* SquareWave answers the exact level at any precision (WL) */
+         * at x's precision (SawtoothWave[N[7/10, 30]] is 0.7`30) */
+        /* SquareWave answers the exact level at any precision */
         Expr* f = parse_expression(k == WV_SQ ? "Function[{h, x}, h[SetPrecision[x, Infinity]]]"
                                               : "Function[{h, x}, N[h[SetPrecision[x, Infinity]], Precision[x]]]");
         const char* hn = (k == WV_SQ) ? "SquareWave" : (k == WV_SAW) ? "SawtoothWave" : "TriangleWave";
@@ -133,7 +133,7 @@ static Expr* wave_builtin(Expr* res, WaveKind k) {
     if (argc == 1) {
         const Expr* x = res->data.function.args[0];
         if (is_list(x)) {
-            /* thread (the head is not Listable in WL; a List argument maps) */
+            /* thread (the head is not Listable; a List argument maps) */
             size_t n = x->data.function.arg_count;
             Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
             for (size_t i = 0; i < n; i++) {
@@ -178,7 +178,7 @@ static Expr* wave_builtin(Expr* res, WaveKind k) {
         bool machine_spec = lo->type == EXPR_REAL && hi->type == EXPR_REAL;
         if (num && k == WV_SQ && !machine_spec && (is_list(x) || x->type == EXPR_NDARRAY)) {
             /* SquareWave picks one of the two levels: structural, so exact
-             * levels stay exact (WL: SquareWave[{2, 5}, {0.1, 0.6}] is {5, 2}). */
+             * levels stay exact (SquareWave[{2, 5}, {0.1, 0.6}] is {5, 2}). */
             SigBuf xb;
             if (sig_buf_ingest(x, SIG_RANK1, &xb)) {
                 Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)xb.n);

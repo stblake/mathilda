@@ -1,4 +1,4 @@
-/* corrfn.c — sample autocovariance / autocorrelation of data (WL).
+/* corrfn.c — sample autocovariance / autocorrelation of data.
  *
  *   CovarianceFunction[x, hspec]          (1/n) Sum[(x[t+h] - mu)(x[t] - mu)]
  *   CorrelationFunction[x, hspec]         CovarianceFunction / its lag 0

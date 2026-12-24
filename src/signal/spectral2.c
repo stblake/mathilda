@@ -13,7 +13,7 @@
  *   MultitaperSpectrum[x, nw, opts]   (new; MATLAB pmtm) {f, P}: Thomson's
  *       multitaper power spectral density with the K = 2 nw - 1 Slepian
  *       tapers. Method -> "Adaptive" (default; Thomson's iterative weights)
- *       | "Eigenvalue" | "Unity"; "Tapers" -> K; SamplingFrequency -> 1;
+ *       | "Eigenvalue" | "Unity"; Tapers -> K; SamplingFrequency -> 1;
  *       FFTLength -> Automatic (the signal length); one-sided for real data.
  *   ComplexCepstrum[x(, n)]   (new; MATLAB cceps) {xhat, nd}: the complex
  *       cepstrum Re InverseFourier[Log|X| + I unwrapped arg X] after the

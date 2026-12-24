@@ -35,7 +35,7 @@
     { "PolyphaseFilter",  "avk",  builtin_polyphase_filter,   'W', 0, 1, 0 },
     { "RationalResample", "vk",   builtin_rational_resample,  'W', 0, 0, 0 },
     { "FourierResample",  "vi",   builtin_fourier_resample,   'W', 0, 0, 0 },
-    /* MedianFilter / MeanFilter on data (the WL shrinking window) */
+    /* MedianFilter / MeanFilter on data (the shrinking window) */
     { "MedianFilter",     "vi",   sig_median_filter_delegate, 'W', 0, 0, NDF_INT | NDF_REAL },
     { "MedianFilter",     "vk",   sig_median_filter_delegate, 'W', 0, 0, NDF_INT | NDF_REAL },
     { "MeanFilter",       "vi",   sig_mean_filter_delegate,   'W', 0, 0, NDF_INT | NDF_REAL },
@@ -107,7 +107,7 @@
     { "GroupDelay",        "ka",  builtin_group_delay,        'R', 1, -1, NDF_INT | NDF_REAL },
     { "GroupDelay",        "ki",  builtin_group_delay,        'R', 1, -1, 0 },
     { "OutputResponse",    "ka",  builtin_output_response,    'W', 2, 1, 0 },
-    /* FIR design: the WL band filters (frequency, length, window and
+    /* FIR design: the band filters (frequency, length, window and
      * options as literals or scalars) and the minimum-phase conversion. */
     { "LowpassFilter",     "vr",   builtin_lowpass_filter,     'W', 0, 0, 0 },
     { "LowpassFilter",     "vri",  builtin_lowpass_filter,     'W', 0, 0, 0 },

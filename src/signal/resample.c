@@ -3,7 +3,7 @@
  *   Downsample[x, n(, k)]        every n-th element from the k-th (default 1)
  *   Upsample[x, n(, k)]          n - 1 zeros after each element; the element
  *                                sits at position k (default 1) of its block
- *       (both WL; n and k may be lists, one per level; a scalar applies to
+ *       (n and k may be lists, one per level; a scalar applies to
  *        every level of a rectangular array; any element type, exact data
  *        stays exact -- these are structural, not numeric)
  *   PolyphaseFilter[h, x, {p, q}]    upsample by p, FIR filter with h, downsample
@@ -119,7 +119,7 @@ static Expr* up_rec(const Expr* e, int lvl, int rank, const int64_t* n, const in
     return L;
 }
 
-/* Every leaf an approximate number: then Upsample's zero is 0., as WL's. */
+/* Every leaf an approximate number: then Upsample's zero is 0. */
 static bool all_inexact(const Expr* e, int lvl, int rank) {
     if (lvl == rank) {
         if (e->type == EXPR_REAL || e->type == EXPR_MPFR) return true;

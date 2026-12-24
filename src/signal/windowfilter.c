@@ -2,7 +2,7 @@
  * NDArrays; images keep their own operators in imagefilter.c), and
  * WienerFilter.
  *
- * WL semantics, checked against the Wolfram Language: at each position the
+ * At each position the
  * window is the box of radius r intersected with the array -- it SHRINKS at
  * the edges rather than padding -- so MedianFilter[{1, 5, 2, 8, 3, 9, 4}, 1]
  * is {3, 2, 5, 3, 8, 4, 6.5}: the first window is {1, 5}. The radius is a
@@ -13,8 +13,8 @@
  * sliding window for the 1-D median (O(log r + r) per sample, the r a
  * memmove), quickselect for higher ranks, and separable box sums for the mean.
  *
- * WienerFilter[data, r] (WL; the adaptive Wiener filter of scipy.signal.wiener
- * and MATLAB wiener2, but with WL's border): local mean mu and variance s2 over
+ * WienerFilter[data, r] (the adaptive Wiener filter of scipy.signal.wiener
+ * and MATLAB wiener2, but with a replicated border): local mean mu and variance s2 over
  * the window of radius r with the border REPLICATED ("Fixed" padding), noise
  * power nu = the mean of the local variances (or the third argument), and
  *     y = mu + max(s2 - nu, 0) / s2 (x - mu)        (y = mu where s2 <= nu).

@@ -1,28 +1,28 @@
-/* firdesign.c — FIR filter design and the WL band filters.
+/* firdesign.c — FIR filter design and the band filters.
  *
  *   LowpassFilter[data, wc(, n(, wfun))]          HighpassFilter[data, wc(, n(, wfun))]
  *   BandpassFilter[data, {w1, w2}(, n(, wfun))]    BandstopFilter[data, {w1, w2}(, n(, wfun))]
- *       (WL) data filtered with a length-n windowed-sinc kernel; frequencies in
+ *       data filtered with a length-n windowed-sinc kernel; frequencies in
  *       radians per sample (divided by SampleRate when given). The kernel is
  *       the ideal response h(t) at t = k - (n-1)/2,
  *           lowpass   sin(wc t)/(Pi t)          highpass  (sin(Pi t) - sin(wc t))/(Pi t)
  *           bandpass  (sin(w2 t) - sin(w1 t))/(Pi t)   bandstop  1 - bandpass (with sin(Pi t))
  *       times wfun[k/(n-1) - 1/2] (default HammingWindow; a window head, a
  *       function, or the n window values), and a lowpass kernel is normalised
- *       to unit DC gain -- all read off WL's answers. The default n is
+ *       to unit DC gain. The default n is
  *       2 h + 1 with h = Round[Pi/d] (one more when that is odd and Pi/d >= h),
  *       d the distance of the band edges from 0, Pi and each other, but at
  *       most the data length; output k is centred on sample k + Floor[n/2] -
  *       (n - 1)/2 (even kernels are half a sample late). Padding ->
  *       "Fixed" (default) | "Reflected" | "Periodic" | c | None. An array of
- *       any rank is filtered separably along every level (WL). A lowpass
+ *       any rank is filtered separably along every level. A lowpass
  *       cutoff >= Pi leaves the data unchanged.
  *
  *   LeastSquaresFilterKernel[{"Lowpass" | "Highpass", wc}, n]
- *   LeastSquaresFilterKernel[{"Bandpass" | "Bandstop", {w1, w2}}, n]   (WL: the truncated ideal response)
+ *   LeastSquaresFilterKernel[{"Bandpass" | "Bandstop", {w1, w2}}, n]   (the truncated ideal response)
  *   LeastSquaresFilterKernel[{{{a1, b1}, ...}, {g1, ...}(, {wt1, ...})}, n]   (scipy firls, n odd;
  *       a gain may be a pair {start, end} for a linear segment)
- *   EquirippleFilterKernel[{{{a1, b1}, ...}, {g1, ...}(, {wt1, ...})}, n]   (WL; scipy remez:
+ *   EquirippleFilterKernel[{{{a1, b1}, ...}, {g1, ...}(, {wt1, ...})}, n]   (scipy remez:
  *       Parks-McClellan, the Janovetz Remez exchange on a grid of density 16)
  *   WindowedFilterKernel[{"Lowpass", wc} | ..., n(, w)]   (new; scipy firwin, scaled; w any
  *       WindowSequence spec, default scipy's "hamming")
@@ -94,7 +94,7 @@ static double ideal(BType b, double w1, double w2, double t) {
 
 /* ---- windows ---------------------------------------------------------------- */
 
-/* n window values from a WL window head, a function, or an explicit list;
+/* n window values from a window head, a function, or an explicit list;
  * symmetric sampling x_k = k/(n-1) - 1/2. False when not numeric. */
 static bool window_values(const Expr* w, int64_t n, double* out) {
     if (is_list(w)) {
@@ -217,7 +217,7 @@ static Expr* band_filter(Expr* res, BType b, const char* head) {
     }
     if (n == 0) {
         n = identity ? 1 : default_length(b, w1, w2);
-        if (n > xb.n) n = xb.n;            /* WL: never longer than the data */
+        if (n > xb.n) n = xb.n;            /* never longer than the data */
     }
     double* h = malloc((size_t)n * sizeof(double));
     double* w = malloc((size_t)n * sizeof(double));
@@ -246,7 +246,7 @@ static Expr* band_filter(Expr* res, BType b, const char* head) {
     }
     Expr* r = NULL;
     if (ok) {
-        /* separable: the kernel runs along every level of the array (WL) */
+        /* separable: the kernel runs along every level of the array */
         size_t wd = xb.cplx ? 2 : 1;
         int rank = xb.rank;
         int64_t dims[SIG_MAX_RANK];
@@ -820,6 +820,7 @@ Expr* builtin_minimum_phase_kernel(Expr* res) {
     }
     SigBuf hb;
     if (!sig_buf_ingest(res->data.function.args[0], SIG_RANK1 | SIG_NONEMPTY, &hb)) return NULL;
+    const Expr* like = res->data.function.args[0];     /* an NDArray answers in kind */
     int64_t nh = hb.n;
     if (nh < 3) { sig_buf_free(&hb); return NULL; }
     int64_t nfft = (int64_t)1 << (int64_t)ceil(log2(2.0 * (double)(nh - 1) / 0.01));
@@ -900,5 +901,5 @@ Expr* builtin_minimum_phase_kernel(Expr* res) {
     double* h = malloc((size_t)nout * sizeof(double));
     memcpy(h, hm, (size_t)nout * sizeof(double));
     free(hm);
-    return emit_kernel(h, nout);
+    return sig_emit_vec(like, nout, h, false);      /* the input's presentation */
 }

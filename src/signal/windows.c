@@ -1,7 +1,7 @@
-/* windows.c — the Wolfram Language window functions, element-wise.
+/* windows.c — the window functions, element-wise.
  *
  * Every window is a function of x on [-1/2, 1/2] (0 outside, the ends
- * included), Listable | NumericFunction | Protected, as in WL:
+ * included), Listable | NumericFunction | Protected:
  *
  *   HammingWindow       25/46 + 21/46 cos 2 Pi x
  *   HannWindow[x, a]    a + (1 - a) cos 2 Pi x                   (a = 1/2)
@@ -24,15 +24,12 @@
  *   KaiserWindow[x, a]  I0(a Sqrt[1 - 4 x^2])/I0(a)               (a = 3)
  *   GaussianWindow[x, s] exp(-x^2/(2 s^2))                         (s = 3/10)
  *
- * (Each definition and default was read off the Wolfram Language's exact
- * values at x = 1/8, 3/10, 0, 1/2.)
- *
  * Three surfaces, one helper per window: a machine real argument runs the C
  * helper directly; the same helper is the element-wise ND kernel (packed
  * Lists, NDArrays) and, through the kernel registry, the Compile[] lowering
  * -- so scalar, List, packed, NDArray and Compile agree bit for bit. An exact
- * or arbitrary-precision argument evaluates the closed form (exact results,
- * as WL: HammingWindow[1/4] is 25/46). A symbolic or complex argument stays
+ * or arbitrary-precision argument evaluates the closed form (exact results:
+ * HammingWindow[1/4] is 25/46). A symbolic or complex argument stays
  * unevaluated.
  */
 #include "signal_internal.h"
@@ -216,7 +213,7 @@ static const WinDef* win_lookup(const char* name) {
     return NULL;
 }
 
-/* For WindowSequence and the spectral heads: evaluate a WL window head at a
+/* For WindowSequence and the spectral heads: evaluate a window head at a
  * machine x (with parameter a, or its default when !has_param). False when
  * `name` is not a window or the parameter is invalid. */
 bool sig_window_eval(const char* name, bool have_param, double a, double x, double* out) {

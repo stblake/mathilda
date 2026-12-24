@@ -98,7 +98,7 @@ element on the way out. `SlepianSequences[10^5, 4, 7, "Ratios"]` paid 100 ms
 for it, and `ShortTimeFourier` 470 ms of its 480.
 
 **The lift.** A packed list may now sit inside a *container* — `List`, `Rule`,
-`RuleDelayed`, `Association` — as it does in the reference. What still never
+`RuleDelayed`, `Association`. What still never
 happens is an *unaware* head meeting one:
 
 - **The packed-below status.** Every container node carries a byte

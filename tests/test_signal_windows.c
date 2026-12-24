@@ -1,5 +1,5 @@
-/* Signal processing Phase 2: windows. The Wolfram Language window heads
- * (exact values from WL at x = 1/8, 1/2, machine values at 0.3), and
+/* Signal processing Phase 2: windows. The window heads
+ * (exact values at x = 1/8, 1/2, machine values at 0.3), and
  * WindowSequence against scipy.signal.get_window / windows.* (symmetric and
  * periodic), KaiserWindowParameters against scipy kaiserord. */
 #include "test_signal_util.h"
@@ -17,7 +17,7 @@ static const char* fmt(const char* f, ...) {
 
 typedef struct { const char* head; const char* at18; const char* at12; double at03; } WCase;
 
-/* WL's exact values at 1/8 and 1/2 (compared with ==, exactly) and machine
+/* Exact values at 1/8 and 1/2 (compared with ==, exactly) and machine
  * value at 0.3. */
 static const WCase CASES[] = {
     { "HammingWindow", "25/46 + 21/(46*Sqrt[2])", "2/23", 0.4024052851766544 },
@@ -66,7 +66,7 @@ static void test_wl_windows(void) {
         sig_assert_true(fmt("%s[0.4] === First[%s[{0.4}]] === Compile[{{x, _Real}}, %s[x]][0.4]",
                             c->head, c->head, c->head));
     }
-    /* parameterised forms (WL values) */
+    /* parameterised forms */
     sig_assert_true("Simplify[HannWindow[1/8, 1/3] - (1/3 + Sqrt[2]/3)] === 0");
     sig_assert_true("Abs[HannWindow[0.3, 0.6] - 0.476393202250021] < 1*^-15");
     sig_assert_true("Abs[CosineWindow[0.3, 2.5] - 0.2648785029793099] < 1*^-15");
@@ -127,7 +127,7 @@ static void test_window_sequence(void) {
     WS("{\"Taylor\", 5, 40}", 33, W_TAYLOR2, 1e-14);
 #undef WS
 #undef WSP
-    /* a WL head: sampled at x = -1/2 + k/(n-1) (WL's definitions) */
+    /* a window head: sampled at x = -1/2 + k/(n-1) (the heads' definitions) */
     sig_assert_true("WindowSequence[HammingWindow, 5] == N[{2/23, 25/46, 1, 25/46, 2/23}]");
     sig_assert_true("WindowSequence[{TukeyWindow, 0.5}, 9] == TukeyWindow[Range[-1/2, 1/2, 1/8] // N, 0.5]");
     sig_assert_true("WindowSequence[HannWindow, 4, \"Periodic\"] == HannWindow[N[{-1/2, -1/4, 0, 1/4}]]");
@@ -140,7 +140,7 @@ static void test_window_sequence(void) {
     sig_chk_vec("KaiserWindowParameters[60, 0.05]", KORD, KORD_N, 1e-15);
 }
 
-/* Waveforms: the WL waves (WL's values) and scipy chirp / gausspulse. */
+/* Waveforms: the waves (exact values) and scipy chirp / gausspulse. */
 static void test_waveforms(void) {
     sig_assert_true("SquareWave[{0, 1/4, 1/2, 3/4, 1, -1/4, 0.3, 0.5, 0.7}] === {1, 1, -1, -1, 1, -1, 1, -1, -1}");
     sig_assert_true("SawtoothWave[{0, 1/4, 1/2, 3/4, 1, -1/4, 0.3, 0.5, 0.7}] == {0, 1/4, 1/2, 3/4, 0, 3/4, 0.3, 0.5, 0.7}");
@@ -171,7 +171,7 @@ static void test_waveforms(void) {
     sig_chk_surfaces("ChirpSignal[#1, {1, 2, 6}] &", a2, 1, "{t, _Real, 1}", "ChirpSignal[t, {1, 2, 6}]");
 }
 
-/* arbitrary precision: exact then N (SquareWave exact, as WL), and lowered in
+/* arbitrary precision: exact then N (SquareWave exact), and lowered in
  * Compile at WorkingPrecision -> 30 */
 static void test_waves_mpfr(void) {
     sig_assert_true("SquareWave[0.7`30] === -1");

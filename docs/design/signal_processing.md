@@ -7,9 +7,9 @@ This document records the decisions that shape the code.
 
 ## Decisions (user, 2026-12-24)
 
-- **Names.** A head has its Wolfram Language name where WL has the function
+- **Names.** A head keeps its standard name where one exists
   (`RecurrenceFilter`, `HammingWindow`, `PeriodogramArray`,
-  `ButterworthFilterModel`, ...). Otherwise it gets a new WL-style CamelCase
+  `ButterworthFilterModel`, ...). Otherwise it gets a new CamelCase
   name in `System`` (`ZeroPhaseFilter`, `PolyphaseFilter`, `WelchSpectrum`,
   ...).
 - **LTI objects.** `TransferFunctionModel` and `StateSpaceModel` are in scope,
@@ -152,11 +152,9 @@ factors. Second-order sections keep high-order designs well conditioned:
 `FrequencyResponse` and `GroupDelay` evaluate a `SecondOrderSections` section
 by section, as `sosfreqz` does, without expanding the cascade.
 
-## Reproducing the Wolfram Language
+## Constructions
 
-Where WL has a head but does not document its construction, the construction
-was recovered from WL's own answers (with wolframscript as a ground-truth
-oracle) and is reproduced to the last bit:
+The constructions behind heads whose definition is more than a formula:
 
 - **`FindPeaks`.** Lindeberg's discrete Gaussian scale space
   `e^-t I_n(t)` with `t = sigma^2`, applied incrementally through its
@@ -171,25 +169,20 @@ oracle) and is reproduced to the last bit:
   - Bessel uses `norm='mag'`;
   - the specification forms are scipy's `*ord`, except that bandstop meets its
     stopband edges.
-
-  These were found by least-squares fits of scipy's parametrisations to WL's
-  poles and zeros.
 - **`LowpassFilter` and its family.**
   - The kernel is the windowed ideal response, with the `sin(Pi t)` term at
     half-integer offsets for even lengths.
-  - The window is WL's own Hamming (25/46), sampled at `k/(n-1) - 1/2`.
+  - The window is `HammingWindow` (25/46), sampled at `k/(n-1) - 1/2`.
   - Only the lowpass kernel is normalised.
   - The default length is `2 h + 1`, with `h = Round[Pi/d]` (one more when
-    that is odd and `Pi/d >= h`), fitted on 150 cutoffs and capped at the data
-    length.
+    that is odd and `Pi/d >= h`), capped at the data length.
   - Even kernels lag by half a sample, padding is `"Fixed"`, and arrays are
     filtered along every level.
 - **`ShortTimeFourier`.** Its data is `SpectrogramArray`'s. The inverse is a
   plain overlap-add.
 
-Deliberate deviations:
-- WL's odd-order ripple-family designs have a DC gain of -1; Mathilda's have
-  +1.
+Conventions:
+- Odd-order ripple-family designs have a DC gain of +1.
 - Results are factored into real quadratics rather than complex linear
   factors.
 - Arithmetic is machine precision, with no significance arithmetic.
@@ -244,7 +237,7 @@ scipy's. These are the rows of the 2026-12-25 run:
 | find_peaks | 69.3 ms | 7.2 ms | 9.6 |
 
 `find_peaks` is the remaining gap, and it is not in the kernel. scipy returns
-a bare index array. `SignalPeaks` returns WL-style `{position, value}` pairs:
+a bare index array. `SignalPeaks` returns `{position, value}` pairs:
 for this signal, 2.4 × 10^5 boxed pairs to build and later free. Stamping them
 as a literal fixed point (`eval_stamp_list_literal`) removed the evaluator's
 re-walk of them, which took the call from 107 to 35 ms.
@@ -273,5 +266,4 @@ the reason recorded in `tools/compile_coverage.py`. These are:
 
 The element-wise heads (the windows, waves and `GaussianSpline`) also lower at
 `WorkingPrecision -> n`, as real-only rows of
-`src/compile/compile_mgd_special.c`. A complex argument stays unevaluated, as
-in WL.
+`src/compile/compile_mgd_special.c`. A complex argument stays unevaluated.

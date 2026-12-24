@@ -26,7 +26,7 @@ bool sig_is_concrete(const Expr* e);
 /* An expression as a freshly malloc'd InputForm string, for messages. */
 char* sig_str(const Expr* e);
 
-/* ---- padding (WL's ArrayPad vocabulary, used for a signal's history) --- */
+/* ---- padding (the ArrayPad vocabulary, used for a signal's history) --- */
 
 typedef enum {
     SIG_PAD_CONST,      /* x[-k] = c                                   */
@@ -84,7 +84,7 @@ Expr* builtin_savitzky_golay_matrix(Expr* res);
 Expr* builtin_savitzky_golay_filter(Expr* res);
 Expr* builtin_array_resample(Expr* res);
 
-/* windows.c: the WL window heads (registered by sig_windows_init) and the
+/* windows.c: the window heads (registered by sig_windows_init) and the
  * helpers WindowSequence and the spectral heads evaluate them through. */
 void sig_windows_init(void);
 Expr* builtin_window_sequence(Expr* res);

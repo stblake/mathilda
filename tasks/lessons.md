@@ -5715,3 +5715,12 @@ error anywhere. A bisect switch that disabled every new nested-aware head
 still differed, which is what pointed away from the heads and at the gate
 itself. Rule: any evaluator step that rewrites arguments skips held
 positions (attrs & ATTR_HOLD*), exactly as argument evaluation does.
+
+## 2026-12-25 — the naming rule covers the aliases, in every file
+Over two sessions the signal-processing work wrote the banned two-letter
+abbreviation about 300 times (docstrings, spec, design doc, changelog, test and
+benchmark comments, commit messages), while checking only for the full product
+name. The rule bans the aliases and euphemisms too, and the docs site would
+have published the spec text. Rule: before every commit run the full staged-diff
+scan given in the memory note feedback_no_mathematica_in_source_or_commits, and
+write behaviour on its own terms from the start rather than scrubbing later.

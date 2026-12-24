@@ -16,7 +16,7 @@
 #include "symtab.h"
 
 void signal_init(void) {
-    sig_windows_init();   /* the WL window heads (windows.c) */
+    sig_windows_init();   /* the window heads (windows.c) */
     sig_waveforms_init(); /* Square/Sawtooth/TriangleWave, ChirpSignal, GaussianPulse */
     symtab_add_builtin("RecurrenceFilter", builtin_recurrence_filter);
     sig_setup("RecurrenceFilter", 0,
@@ -205,7 +205,7 @@ void signal_init(void) {
         "its middle sample (scipy.signal.find_peaks). Options Height, Threshold, Distance, Prominence, "
         "Width, PlateauSize (each a minimum or {min, max}), WindowLength (for prominences) and "
         "RelativeHeight (the level of a width, 0.5). PeakProminences and PeakWidths measure given peaks; "
-        "FindPeaks is the WL scale-space peak finder.",
+        "FindPeaks is the scale-space peak finder.",
         "{Height -> None, Threshold -> None, Distance -> None, Prominence -> None, Width -> None, "
         "PlateauSize -> None, WindowLength -> None, RelativeHeight -> 0.5}");
     symtab_add_builtin("PeakProminences", builtin_peak_prominences);
@@ -318,7 +318,8 @@ void signal_init(void) {
     symtab_add_builtin("CombFilterModel", builtin_comb_filter_model);
     sig_setup("CombFilterModel", 0,
         "CombFilterModel[{w0, Q}] gives the digital comb filter with notches at the multiples of w0 radians "
-        "per sample (2 Pi/w0 an integer); CombFilterModel[{\"Peak\", w0, Q}] the comb of peaks (iircomb).", NULL);
+        "per sample (2 Pi/w0 an integer); CombFilterModel[{\"Peak\", w0, Q}] the peaking comb, with peaks at the "
+        "odd multiples of w0/2 and zeros at the multiples of w0 (iircomb with pass_zero=False).", NULL);
     symtab_add_builtin("SecondOrderSections", NULL);
     sig_setup("SecondOrderSections", 0,
         "SecondOrderSections[m, SamplingPeriod -> tau] represents the cascade of the biquads in the rows "
@@ -335,7 +336,7 @@ void signal_init(void) {
         "order; Method -> \"FIR\" uses a Hamming-window FIR of order 20 q instead.",
         "{Method -> Automatic}");
 
-    /* ---- FIR design and the WL band filters (firdesign.c) ---- */
+    /* ---- FIR design and the band filters (firdesign.c) ---- */
 #define BAND_DOC(h, what, fspec) \
         h "[data, " fspec "] applies a " what " filter to data with a windowed-sinc kernel, frequencies in " \
         "radians per sample (divided by SampleRate); " h "[data, " fspec ", n] uses n taps and " \
@@ -413,7 +414,7 @@ void signal_init(void) {
     sig_setup("MultitaperSpectrum", 0,
         "MultitaperSpectrum[x, nw] gives {f, P}, Thomson's multitaper estimate of the power spectral density "
         "of x with 2 nw - 1 Slepian tapers (pmtm). Method -> \"Adaptive\" | \"Eigenvalue\" | \"Unity\"; "
-        "\"Tapers\" -> k; SamplingFrequency; FFTLength.",
+        "Tapers -> k; SamplingFrequency; FFTLength.",
         "{Method -> \"Adaptive\", Tapers -> Automatic, SamplingFrequency -> 1, FFTLength -> Automatic}");
     symtab_add_builtin("ComplexCepstrum", builtin_complex_cepstrum);
     sig_setup("ComplexCepstrum", 0,

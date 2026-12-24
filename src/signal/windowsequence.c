@@ -9,9 +9,9 @@
  *                                           DFT segments; scipy fftbins=True)
  *
  * wspec is either
- *   - a Wolfram Language window head (HammingWindow, ...) or {head, a}: the
- *     head sampled at x = -1/2 + k/(n - 1) (WL's own definitions: WL's
- *     Hamming is 25/46 + 21/46 cos, not 0.54 + 0.46 cos), or
+ *   - a window head (HammingWindow, ...) or {head, a}: the
+ *     head sampled at x = -1/2 + k/(n - 1) (the heads' own definitions:
+ *     HammingWindow is 25/46 + 21/46 cos, not 0.54 + 0.46 cos), or
  *   - a scipy/MATLAB window name, with scipy's exact formulas: "Boxcar",
  *     "Triangular", "Bartlett", "Hann", "Hamming", "Blackman",
  *     "BlackmanHarris", "Nuttall", "FlatTop", "BartlettHann", "Bohman",

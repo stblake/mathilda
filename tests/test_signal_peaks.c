@@ -1,5 +1,5 @@
 /* Signal processing Phase 3b: peak finding. FindPeaks / PeakDetect against
- * the Wolfram Language's own answers (the scale-space semantics: survival
+ * exact answers (the scale-space semantics: survival
  * thresholds, the default scale, sharpness and value thresholds, plateaus,
  * reflected ends); SignalPeaks / PeakProminences / PeakWidths against
  * scipy.signal.find_peaks / peak_prominences / peak_widths. */
@@ -29,7 +29,7 @@ static void test_findpeaks_wl(void) {
     sig_assert_true("FindPeaks[{1., 3., 3., 5., 4., 0., -1., 2.}] === {{4, 5.}, {8, 2.}}");
     sig_assert_true("FindPeaks[" Y8 "] === {{5/2, 3.}, {5, 4.}, {8, 2.}}");
     sig_assert_true("FindPeaks[" Y8 ", 1] === {{5/2, 3.}, {8, 2.}}");
-    /* survival thresholds (WL: x drops its peak at 2 between 0.65 and 0.7; y
+    /* survival thresholds (x drops its peak at 2 between 0.65 and 0.7; y
      * keeps 3 peaks through 0.9, 2 through 1.3, then 1) */
     sig_assert_true("Table[Length[FindPeaks[" X8 ", s]], {s, {0.5, 0.65, 0.7, 1.2}}] === {3, 3, 2, 2}");
     sig_assert_true("Table[Length[FindPeaks[" Y8 ", s]], {s, {0.9, 1., 1.3, 1.4, 2.5}}] === {3, 2, 2, 1, 1}");
@@ -37,7 +37,7 @@ static void test_findpeaks_wl(void) {
                     "{{{5, 10.}, {9, 2.5}, {13, 4.1}}, {{5, 10.}, {9, 2.5}, {13, 4.1}}, "
                     "{{5, 10.}, {13, 4.1}}, {{5, 10.}, {13, 4.1}}}");
     sig_assert_true("FindPeaks[" D14 "] === {{5, 10.}, {9, 2.5}, {13, 4.1}}");
-    /* the default scale lies in (0.6622, 0.6691] (WL) */
+    /* the default scale lies in (0.6622, 0.6691] */
     sig_assert_true("Table[MemberQ[FindPeaks[{0., 0., 2., a, 1., 0., 0.}][[All, 1]], 5], "
                     "{a, {0.1, 0.3, 0.5, 0.7, 0.8}}] === {True, True, True, False, False}");
     /* sharpness: minus the second difference (inclusive), exact at sigma = 0 */

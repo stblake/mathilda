@@ -1,18 +1,18 @@
 /* spectrum.c — spectral estimation.
  *
- *   PeriodogramArray[x(, n(, d(, w)))]   (WL) the mean over the complete
+ *   PeriodogramArray[x(, n(, d(, w)))]   the mean over the complete
  *       partitions of length n, offset d (Partition[x, n, d]), of the squared
  *       magnitude of the Fourier transform of the windowed partition, scaled
  *       so that a window changes the level by n / Total[w^2]:
  *           Mean_seg |Fourier[w seg, FourierParameters -> {a, b}]|^2 n / Sum w^2
  *       Defaults n = Length[x], d = n, w = 1, FourierParameters -> {0, 1}.
- *       (Read off WL: PeriodogramArray[x, 4, 2, {1., .5, .5, 1.}] is 19.3.)
- *   SpectrogramArray[x(, n(, d(, w)))]   (WL) the Fourier transforms of the
+ *       (PeriodogramArray[x, 4, 2, {1., .5, .5, 1.}] is 19.3.)
+ *   SpectrogramArray[x(, n(, d(, w)))]   the Fourier transforms of the
  *       windowed partitions of length n starting every d samples, Ceiling[
  *       Length[x]/d] of them, the last ones padded with the final sample;
  *       FourierParameters -> {1, -1}. Defaults n = 2^Round[Log2[Length[x]]/2
- *       + 1], d = Round[n/3] (both read off WL's own dimensions).
- *   CepstrumArray[x]                     (WL) the power cepstrum
+ *       + 1], d = Round[n/3].
+ *   CepstrumArray[x]                     the power cepstrum
  *       |InverseFourier[Log[|Fourier[x]|^2]]|^2, FourierParameters -> {1, -1}.
  *   WelchSpectrum[x, opts]   (new; scipy.signal.welch, MATLAB pwelch) {f, P}:
  *       the frequencies and the averaged modified periodogram, with scipy's
@@ -70,7 +70,7 @@ static bool parse_fp(const Expr* v, int64_t* a, int64_t* b) {
     return ok;
 }
 
-/* Window samples for a length-n partition: a list of n numbers, a WL window
+/* Window samples for a length-n partition: a list of n numbers, a window
  * head (or {head, a}) sampled at -1/2 + k/(n - 1), or any function applied
  * to those points. NULL w means "no window" (all ones). */
 static bool window_weights(const Expr* w, int64_t n, double* out) {
@@ -182,7 +182,7 @@ Expr* builtin_periodogram_array(Expr* res) {
 
 /* ---- SpectrogramArray ------------------------------------------------------- */
 
-/* WL's Round: half to even. */
+/* Round: half to even. */
 static int64_t round_even(double v) {
     double f = floor(v), r = v - f;
     if (r > 0.5) return (int64_t)f + 1;

@@ -66,7 +66,7 @@ void sig_buf_free(SigBuf* b);
 bool sig_scalar_real(const Expr* e, double* out);
 
 /* A machine-integer argument (Integer only; a Real that happens to be whole is
- * NOT accepted, matching the WL argument checks). */
+ * NOT accepted). */
 bool sig_scalar_int(const Expr* e, int64_t* out);
 
 /* A rank-1 list of real numbers (coefficients, frequencies, ...) as a fresh

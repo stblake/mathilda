@@ -20,7 +20,7 @@
 
    CONVENTIONS.  Frequencies are in radians per sample (scipy's Nyquist-
    normalised Wn is w/Pi); positions are 1-based; Phase is in radians.  Edge
-   conventions differ where WL's do (MedianFilter and MeanFilter shrink their
+   conventions differ (MedianFilter and MeanFilter shrink their
    window at the ends, WienerFilter and the band filters replicate the border,
    scipy zero-pads or reflects), so the checks read interior samples.  Each
    case that maps a convention says how, next to it.
@@ -33,7 +33,7 @@
    filters on data (firwin + convolve), ArrayResample (np.interp), Downsample /
    Upsample (slicing), MeanFilter (ndimage.uniform_filter1d).
 
-   NO CHECK.  "scale-space peaks vs find_peaks_cwt" times FindPeaks (WL's
+   NO CHECK.  "scale-space peaks vs find_peaks_cwt" times FindPeaks (a
    Gaussian scale space) against scipy's wavelet peak finder, the nearest
    scipy function; the two algorithms find different peak sets, so the case
    emits no CHECK.
@@ -143,7 +143,7 @@ tc = r/10^6;
 sw = r/(16 N[Pi]);        (* period 16 Pi samples: no sample lands on a jump *)
 r9[v_] := Round[10^9 v];
 
-(* ---- windows, waves, pulses.  HammingWindow is WL's 25/46 Hamming on
+(* ---- windows, waves, pulses.  HammingWindow is the 25/46 Hamming on
    [-1/2, 1/2] (scipy general_hamming(n, 25/46)); WindowSequence["Hamming", n]
    is scipy's 0.54/0.46.  scipy's waves have period 2 Pi: square(2 Pi s) is
    SquareWave[s], sawtooth(2 Pi s) is SawtoothWave[{-1, 1}, s], and
@@ -199,8 +199,8 @@ bench["raw autocorrelation 100 lags (10^6, numpy dot)", AbsoluteCorrelationFunct
 check["raw autocorrelation 100 lags (10^6, numpy dot)", r6[AbsoluteCorrelationFunction[x, {100}][[51]]]];
 
 (* ---- resampling, detrending, filtering.  WienerFilter is given the noise
-   power: scipy's default averages zero-padded edge variances, WL's replicated
-   ones.  ArrayResample is corner-aligned, np.interp on linspace(0, n-1, m). ---- *)
+   power: scipy's default averages zero-padded edge variances, WienerFilter
+   replicated ones.  ArrayResample is corner-aligned, np.interp on linspace(0, n-1, m). ---- *)
 h31 = Take[x, 31];
 bench["upfirdn 31 taps 3/2 (10^6)", PolyphaseFilter[h31, x, {3, 2}];, 7];
 check["upfirdn 31 taps 3/2 (10^6)", r6[PolyphaseFilter[h31, x, {3, 2}][[600001]]]];
@@ -239,7 +239,7 @@ bench["stft 256/128 (10^6)", ShortTimeFourier[x, 256, 128];, 7];
 check["stft 256/128 (10^6)", r6[Abs[ShortTimeFourier[x, 256, 128]["Data"][[3, 6]]]]];
 
 stf = ShortTimeFourier[x, 256, 128];
-(* WL overlap-adds without dividing by the summed window, so with a boxcar
+(* InverseShortTimeFourier overlap-adds without dividing by the summed window, so with a boxcar
    and 50% overlap its interior is twice scipy's (which divides by 2) *)
 bench["istft 256/128 (10^6)", InverseShortTimeFourier[stf];, 7];
 check["istft 256/128 (10^6)", r6[InverseShortTimeFourier[stf][[500001]]/2]];
@@ -280,8 +280,8 @@ check["find_peaks width 2 (10^6)", Length[SignalPeaks[x, Width -> 2]]];
 
 bench["scale-space peaks vs find_peaks_cwt (10^5)", FindPeaks[xs];, 7];
 
-(* ---- IIR design to second-order sections.  WL's conventions (read off its
-   answers, see docs/spec): wc is the -3 dB frequency in every family; the
+(* ---- IIR design to second-order sections.  The conventions (see
+   docs/spec): wc is the -3 dB frequency in every family; the
    Chebyshev I and elliptic ripple is 10 Log10[2] dB, the Chebyshev II and
    elliptic stopband 20 Log10[2 + Sqrt[2]] dB, Bessel is magnitude-normalised.
    The bilinear transform prewarps at wc, as scipy's digital designs do.  For
@@ -342,7 +342,7 @@ check["group_delay order 6 (10^4 w)", r6[GroupDelay[tf6, w4][[2001]]]];
 bench["dlsim order 6 (10^6)", OutputResponse[tf6, x];, 7];
 check["dlsim order 6 (10^6)", r6[OutputResponse[tf6, x][[1, 500000]]]];
 
-(* ---- FIR: WL's band filters on data (firwin with WL's 25/46 Hamming, then a
+(* ---- FIR: the band filters on data (firwin with the 25/46 Hamming, then a
    convolution; the interior is padding-free) and the kernel designs ---- *)
 bench["lowpass 41 on data (firwin+convolve, 10^6)", LowpassFilter[x, 0.3, 41];, 7];
 check["lowpass 41 on data (firwin+convolve, 10^6)", r6[LowpassFilter[x, 0.3, 41][[500001]]]];

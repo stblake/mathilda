@@ -11,7 +11,7 @@
  *                 the first q outputs instead of inventing a history.
  *
  * An array of rank r is filtered along EACH of its levels in turn (a
- * separable r-dimensional filter), as WL does for a matrix. Machine
+ * separable r-dimensional filter), a matrix included. Machine
  * precision; complex coefficients or data give a complex result.
  *
  * Kernels: sig_iir.c (transposed direct form II, scipy's operation order);

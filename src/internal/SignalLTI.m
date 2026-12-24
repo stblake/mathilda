@@ -6,7 +6,7 @@
    which returns $Failed for an input outside its coverage (the builtin then
    stays unevaluated).
 
-   MODEL FORMS (the Wolfram Language's):
+   MODEL FORMS:
      TransferFunctionModel[{num, den}, v, opts]
          num a matrix of polynomials in v, den a common denominator
          polynomial (or a matrix of them); this is the normal form a rational
@@ -71,7 +71,13 @@ SignalLTI`TFNormal[___] := $Failed;
 (* The transfer functions as a matrix of rational functions of the model's
    own variable. *)
 SignalLTI`RationalForm[TransferFunctionModel[{n_, d_}, v_, ___]] /; isNormalPair[{n, d}, v] := n/d;
-SignalLTI`RationalForm[TransferFunctionModel[{z_, p_, k_}, v_, "ZeroPoleGain", ___]] :=
+(* the zero and pole entries are lists (a matrix of root lists), the gains a
+   matrix of the same shape; anything else is not this form *)
+zpkShapeQ[z_, p_, k_] :=
+  MatrixQ[k] && ArrayDepth[z] >= 2 && ArrayDepth[p] >= 2 &&
+  Dimensions[z][[1 ;; 2]] === Dimensions[k] && Dimensions[p][[1 ;; 2]] === Dimensions[k] &&
+  AllTrue[Flatten[z, 1], ListQ] && AllTrue[Flatten[p, 1], ListQ];
+SignalLTI`RationalForm[TransferFunctionModel[{z_, p_, k_}, v_, "ZeroPoleGain", ___]] /; zpkShapeQ[z, p, k] :=
   MapThread[#3 (Times @@ (v - #1))/(Times @@ (v - #2)) &, {z, p, k}, 2];
 SignalLTI`RationalForm[___] := $Failed;
 
@@ -117,7 +123,7 @@ SignalLTI`SSNormal[{a_?MatrixQ, b_?MatrixQ, c_?MatrixQ}, opts___] :=
 SignalLTI`SSNormal[tf_TransferFunctionModel, opts___] := SignalLTI`SSFromTF[tf, opts];
 SignalLTI`SSNormal[___] := $Failed;
 
-(* The controllable canonical realisation of a SISO transfer function (WL's:
+(* The controllable canonical realisation of a SISO transfer function:
    (s + 2)/(s^2 + 3 s + 1) -> {{{0, 1}, {-1, -3}}, {{0}, {1}}, {{2, 1}}, {{0}}}). *)
 SignalLTI`SSFromTF[tf_TransferFunctionModel, opts___] :=
   Module[{r = SignalLTI`RationalForm[tf], v = SignalLTI`VariableOf[tf], n, d, nc, dc, k, dd, a, b, c},
@@ -137,7 +143,7 @@ SignalLTI`SSFromTF[tf_TransferFunctionModel, opts___] :=
     c = {nc};
     StateSpaceModel[{a, b, c, {{dd}}}, Sequence @@ Join[SignalLTI`OptionsOf[tf], {opts}]]];
 
-(* C (v I - A)^-1 B + D, in a formal variable (WL uses one). *)
+(* C (v I - A)^-1 B + D, in a formal variable. *)
 SignalLTI`TFFromSS[StateSpaceModel[{a_, b_, c_, d_}, opts___]] :=
   Module[{v = If[SignalLTI`SamplingPeriodOf[opts] === None, System`\[FormalS], System`\[FormalZ]], m},
     m = If[a === {{}} || a === {}, d,
