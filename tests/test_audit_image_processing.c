@@ -253,7 +253,12 @@ static void test_wave4_filter_data(void) {
                                    "VectorQ[GaussianFilter[{1., 2., 3., 4., 5.}, 1], NumericQ]");
     audit_true("GaussianFilter#1", "GaussianFilter[{1., 2., 3., 4., 5.}, 1][[3]] == 3.");
     audit_true("GaussianFilter#1", "Dimensions[GaussianFilter[{{1., 2.}, {3., 4.}}, 1]] == {2, 2}");
-    audit_true("MeanFilter#1", "MeanFilter[{1,2,3,4,5}, 1] === {4/3, 2, 3, 4, 14/3}");
+    /* WL truncates the window at the edges of DATA (an image replicates its
+     * border): the first mean is (1 + 2)/2. This expected value was {4/3, ...}
+     * (the replicated border) until v0.7406. */
+    audit_true("MeanFilter#1", "MeanFilter[{1,2,3,4,5}, 1] === {3/2, 2, 3, 4, 9/2}");
+    audit_true("MedianFilter#1", "MedianFilter[{{1, 2, 9}, {3, 4, 5}, {6, 7, 8}}, 1] === "
+                                 "{{5/2, 7/2, 9/2}, {7/2, 5, 6}, {5, 11/2, 6}}");
     audit_true("MedianFilter#1", "MedianFilter[{1, 5, 2, 8, 3}, 1][[2 ;; 4]] === {2, 5, 3}");
     audit_true("MedianFilter#1", "MedianFilter[{{1, 2, 9}, {3, 4, 5}, {6, 7, 8}}, 1][[2, 2]] === 5");
     audit_true("DerivativeFilter#1", "DerivativeFilter[{{0.,1.,2.},{0.,1.,2.},{0.,1.,2.}}, {0,1}][[All, 2]] == {1., 1., 1.}");

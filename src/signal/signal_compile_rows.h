@@ -35,4 +35,6 @@
     { "PolyphaseFilter",  "avk",  builtin_polyphase_filter,   'W', 0, 1, 0 },
     { "RationalResample", "vk",   builtin_rational_resample,  'W', 0, 0, 0 },
     { "FourierResample",  "vi",   builtin_fourier_resample,   'W', 0, 0, 0 },
+    { "WienerFilter",     "vi",   builtin_wiener_filter,      'W', 0, 0, NDF_INT | NDF_REAL },
+    { "WienerFilter",     "vir",  builtin_wiener_filter,      'W', 0, 0, NDF_INT | NDF_REAL },
 #endif

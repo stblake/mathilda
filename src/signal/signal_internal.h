@@ -70,5 +70,6 @@ Expr* builtin_upsample(Expr* res);
 Expr* builtin_polyphase_filter(Expr* res);
 Expr* builtin_rational_resample(Expr* res);
 Expr* builtin_fourier_resample(Expr* res);
+Expr* builtin_wiener_filter(Expr* res);
 
 #endif /* MATHILDA_SIGNAL_INTERNAL_H */

@@ -191,6 +191,44 @@ static void test_zp_scipy(void) {
                      "ZeroPhaseFilter[{a, b}, x, Method -> \"Gustafsson\"]");
 }
 
+/* MedianFilter / MeanFilter on data (WL: the window shrinks at the edges)
+ * and WienerFilter (WL's border and noise estimate). Expected values are the
+ * Wolfram Language's. */
+static void test_window_filters(void) {
+    chk_str("MedianFilter[{1., 5., 2., 8., 3., 9., 4.}, 1]", "{3.0, 2.0, 5.0, 3.0, 8.0, 4.0, 6.5}");
+    chk_str("MedianFilter[{1, 5, 2, 8, 3, 9, 4}, 1]", "{3, 2, 5, 3, 8, 4, 13/2}");
+    chk_str("MedianFilter[{1., 5., 2., 8., 3., 9., 4.}, 2]", "{2.0, 3.5, 3.0, 5.0, 4.0, 6.0, 4.0}");
+    sig_assert_true("MeanFilter[{1., 5., 2., 8., 3., 9., 4.}, 1] == {3., 8/3, 5., 13/3, 20/3, 16/3, 6.5}");
+    chk_str("MeanFilter[{1, 2, 3, 4, 5}, 1]", "{3/2, 2, 3, 4, 9/2}");
+    chk_str("MedianFilter[{{1., 5., 2.}, {8., 3., 9.}, {4., 0., 6.}}, 1]",
+            "{{4.0, 4.0, 4.0}, {3.5, 4.0, 4.0}, {3.5, 5.0, 4.5}}");
+    sig_assert_true("MeanFilter[{{1., 5., 2.}, {8., 3., 9.}, {4., 0., 6.}}, 1] == "
+                    "{{4.25, 14/3, 4.75}, {3.5, 38/9, 25/6}, {3.75, 5., 4.5}}");
+    chk_str("MedianFilter[{{1, 2, 9}, {3, 4, 5}, {6, 7, 8}}, 1]", "{{5/2, 7/2, 9/2}, {7/2, 5, 6}, {5, 11/2, 6}}");
+    chk_str("MeanFilter[{{1, 2}}, 1]", "{{3/2, 3/2}}");
+    chk_str("MeanFilter[{1., 2., 3., 4., 5.}, {1}]", "{1.5, 2.0, 3.0, 4.0, 4.5}");
+    /* a long signal: the sliding median against the n-D quickselect path */
+    sig_assert_true("With[{x = Table[Sin[0.37 k] + 0.5 Cos[0.0123 k^2], {k, 0, 999}]}, "
+                    "MedianFilter[x, 7] == Flatten[MedianFilter[Transpose[{x}], {7, 0}]]]");
+    test_mute_messages();
+    chk_str("MedianFilter[{1., 2., 3., 4., 5.}, 1.5]", "MedianFilter[{1.0, 2.0, 3.0, 4.0, 5.0}, 1.5]");
+    sig_assert_true("Check[MedianFilter[{1., 2., 3.}, -1]; False, True]");
+    /* WienerFilter: WL agrees to ~1e-10 (it rounds its local variances). */
+    double w1[] = { 2.3333333333333335, 2.6666666666666665, 4.761904762496078, 5.059907832529749,
+                    5.940092167470248, 6.059907832529747, 5.6571428571684015 };
+    sig_chk_vec("WienerFilter[{1., 5., 2., 8., 3., 9., 4.}, 1]", w1, 7, 1e-9);
+    double w2[] = { 1.7500000024447213, 3.3846153809121375, 3.0000000049670534, 6.935483865339103,
+                    4.064516134660895, 7.935483865339103, 4.600000002861023 };
+    sig_chk_vec("WienerFilter[{1., 5., 2., 8., 3., 9., 4.}, 1, 2.]", w2, 7, 1e-8);
+    const char* a1[] = { "{1., 5., 2., 8., 3., 9., 4., 7., 1., 0.}" };
+    sig_chk_surfaces("MedianFilter[#1, 2] &", a1, 1, NULL, NULL);
+    sig_chk_surfaces("MeanFilter[#1, 2] &", a1, 1, NULL, NULL);
+    sig_chk_surfaces("WienerFilter[#1, 1] &", a1, 1, "{x, _Real, 1}", "WienerFilter[x, 1]");
+    int64_t d = test_eval_live_delta("{MedianFilter[{1, 5, 2, 8}, 1], MeanFilter[{{1., 2.}, {3., 4.}}, 1], "
+                                     "WienerFilter[{1., 5., 2., 8.}, 1]}", 10);
+    ASSERT_MSG(d == 0, "window filters leaked %lld bytes", (long long)d);
+}
+
 static void test_rf_leaks(void) {
     int64_t d = test_eval_live_delta(
         "RecurrenceFilter[{{1, -0.6, 0.25}, {0.2, 0.4, 0.2}}, Range[100.], {1., 2.}, Padding -> \"Fixed\"]", 20);
@@ -215,6 +253,7 @@ int main(void) {
     TEST(test_fir_engines);
     TEST(test_rf_surfaces);
     TEST(test_zp_scipy);
+    TEST(test_window_filters);
     TEST(test_rf_leaks);
     printf("All signal filter tests passed.\n");
     return 0;

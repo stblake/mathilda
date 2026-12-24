@@ -41,6 +41,7 @@
 #include "checked_alloc.h"
 #include "numeric.h"
 #include "message.h"   /* mth_message: DistanceTransform::nobg */
+#include "signal/sigproc.h"   /* sig_data_window_filter: Median/MeanFilter on data */
 #ifdef USE_FFTW
 #include <fftw3.h>
 #endif
@@ -4511,47 +4512,6 @@ static Expr* fd_call1(const char* h, Expr* a) {
     return eval_and_free(expr_new_function(expr_new_symbol(h), (Expr*[]){ a }, 1));
 }
 
-/* Exact MeanFilter of rank-1/2 exact data with an integer radius: the window mean with the
- * border replicated, as rationals. NULL when the radius is not a nonnegative integer. */
-static Expr* fd_mean_exact(const Expr* data, int rank, const Expr* rspec) {
-    if (rspec->type != EXPR_INTEGER || rspec->data.integer < 0) return NULL;
-    int64_t r = rspec->data.integer;
-    size_t h = rank == 1 ? 1 : data->data.function.arg_count;
-    size_t w = rank == 1 ? data->data.function.arg_count : data->data.function.args[0]->data.function.arg_count;
-    if ((double)(2 * r + 1) * (double)(2 * r + 1) * (double)h * (double)w > 4.0e6) return NULL;
-    #define FD_AT(i, j) (rank == 1 ? data->data.function.args[(j)] \
-                                   : data->data.function.args[(i)]->data.function.args[(j)])
-    int64_t kh = rank == 1 ? 0 : r;
-    int64_t cnt = (2 * kh + 1) * (2 * r + 1);
-    Expr** rows = malloc(sizeof(Expr*) * h);
-    for (size_t i = 0; i < h; i++) {
-        Expr** out = malloc(sizeof(Expr*) * w);
-        for (size_t j = 0; j < w; j++) {
-            Expr** terms = malloc(sizeof(Expr*) * (size_t)cnt);
-            size_t t = 0;
-            for (int64_t di = -kh; di <= kh; di++)
-                for (int64_t dj = -r; dj <= r; dj++) {
-                    size_t ii = clampi((int64_t)i + di, h), jj = clampi((int64_t)j + dj, w);
-                    terms[t++] = expr_copy(FD_AT(ii, jj));
-                }
-            Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, t);
-            free(terms);
-            Expr* q = expr_new_function(expr_new_symbol(SYM_Times),
-                (Expr*[]){ sum, expr_new_function(expr_new_symbol(SYM_Rational),
-                           (Expr*[]){ expr_new_integer(1), expr_new_integer(cnt) }, 2) }, 2);
-            out[j] = eval_and_free(q);
-        }
-        rows[i] = expr_new_function(expr_new_symbol(SYM_List), out, w);
-        free(out);
-    }
-    #undef FD_AT
-    Expr* res;
-    if (rank == 1) { res = rows[0]; }
-    else res = expr_new_function(expr_new_symbol(SYM_List), rows, h);
-    free(rows);
-    return res;
-}
-
 static Expr* builtin_filter_data(Expr* res) {
     const char* h = res->data.function.head->data.symbol.name;
     const FilterDataEntry* ent = NULL;
@@ -4563,15 +4523,16 @@ static Expr* builtin_filter_data(Expr* res) {
     Expr* data = res->data.function.args[0];
     bool is_nd = is_ndarray(data);
     if (!is_nd && !fd_is_list(data)) return ent->fn(res);    /* an Image: the image operator */
+    /* MedianFilter / MeanFilter on DATA take WL's shrinking window at the
+     * edges (src/signal/windowfilter.c), not an image's replicated border:
+     * MedianFilter[{1, 5, 2, 8, 3, 9, 4}, 1] begins with the median of {1, 5}. */
+    if (strcmp(h, "MedianFilter") == 0 || strcmp(h, "MeanFilter") == 0)
+        return sig_data_window_filter(res, strcmp(h, "MedianFilter") == 0);
     Expr* plain = is_nd ? ndarray_to_nested_list(data) : expr_copy(data);
     if (!plain) return NULL;
     bool exact, integer;
     int rank = fd_rank(plain, &exact, &integer);
     if (rank == 0) { expr_free(plain); return NULL; }
-    if (ent->mode == FD_MEAN && exact && argc == 2) {
-        Expr* m = fd_mean_exact(plain, rank, res->data.function.args[1]);
-        if (m) { expr_free(plain); return m; }
-    }
     Expr* rows = rank == 1 ? expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ plain }, 1) : plain;
     Expr* img = expr_new_function(expr_new_symbol(SYM_Image),
                                   (Expr*[]){ rows, expr_new_string("Real") }, 2);

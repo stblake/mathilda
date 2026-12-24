@@ -13,9 +13,16 @@
 #ifndef MATHILDA_SIGPROC_H
 #define MATHILDA_SIGPROC_H
 
+#include <stdbool.h>
 #include "expr.h"
 
 /* Registers every signal-processing builtin; called from core_init. */
 void signal_init(void);
+
+/* MedianFilter[data, r] / MeanFilter[data, r] on a data array (a List or an
+ * NDArray, not an Image), with WL's shrinking window at the edges: the
+ * answer, or NULL to leave the call unevaluated. Called from imagefilter.c's
+ * data dispatch. */
+Expr* sig_data_window_filter(Expr* res, bool median);
 
 #endif /* MATHILDA_SIGPROC_H */

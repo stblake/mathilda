@@ -49,4 +49,10 @@ void signal_init(void) {
         "FourierResample[x, n] resamples x to n samples by zero-padding or truncating its "
         "discrete Fourier transform (scipy.signal.resample, MATLAB interpft). The signal "
         "is treated as periodic. A matrix x is time x channels. Machine precision.", NULL);
+    sig_register("WienerFilter", builtin_wiener_filter, 0,
+        "WienerFilter[data, r] applies an adaptive Wiener filter over windows of radius r: "
+        "with the local mean mu and variance s2 (border replicated) and the noise power nu "
+        "(default: the mean local variance), each value becomes mu + Max[s2 - nu, 0]/s2 (x - mu). "
+        "WienerFilter[data, r, nu] gives the noise power. r may be a list, one per level. "
+        "Machine precision.", NULL);
 }

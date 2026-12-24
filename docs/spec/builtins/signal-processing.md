@@ -188,3 +188,42 @@ This is `scipy.signal.resample(x, n)` and MATLAB's `interpft`.
 This head is new. It replaces the plan's `ArrayResample[..., Resampling ->
 "Fourier"]`, because WL's `ArrayResample` has no `"Fourier"` method and
 rejects it.
+
+## MedianFilter, MeanFilter on data
+
+`MedianFilter[data, r]` and `MeanFilter[data, r]`, applied to a data array (a
+List or an NDArray; an `Image` keeps its image operators), follow WL:
+
+- **Edges:** the window is the box of radius `r` intersected with the array,
+  so it **shrinks at the edges** instead of padding.
+  `MedianFilter[{1, 5, 2, 8, 3, 9, 4}, 1]` is `{3, 2, 5, 3, 8, 4, 13/2}`;
+  the first window is `{1, 5}`.
+- **Radius:** a nonnegative integer, or a list with one radius per level. Any
+  rank.
+- **Exact data** gives exact answers: an even window's median is the exact
+  midpoint, and a mean is a `Rational`.
+- **Machine data** runs on buffers:
+  - the 1-D median uses a sorted sliding window;
+  - higher ranks use quickselect;
+  - the mean uses separable box sums.
+- A non-integer radius gives `::bdrad`. A complex `MedianFilter` stays
+  unevaluated, since complex numbers have no order.
+
+Before v0.7406 these heads replicated the border, as an image does. That was
+wrong for data: `MeanFilter[{1, 2, 3, 4, 5}, 1]` gave `{4/3, …}` where WL
+gives `{3/2, …}`. scipy's `medfilt` zero-pads instead, so its edge values
+differ from both.
+
+## WienerFilter
+
+`WienerFilter[data, r]` (WL) is the adaptive Wiener filter of
+`scipy.signal.wiener` and MATLAB's `wiener2`, with WL's border handling. Over
+windows of radius `r` with the border **replicated**:
+
+- `mu` and `s2` are the local mean and variance;
+- the noise power `nu` defaults to the mean of the local variances;
+- each value becomes `mu + Max[s2 - nu, 0]/s2 (x - mu)`.
+
+`WienerFilter[data, r, nu]` gives the noise power. The radius may be a list
+with one radius per level, and data of any rank is accepted. scipy
+zero-pads, so its values differ near the edges.
