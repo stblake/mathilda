@@ -1241,10 +1241,46 @@ static bool has_visible_ndarray_operand(const Expr* res) {
  * with *unequal set; the verdict is final -- an exact zero test of the
  * difference must not override it, since the difference of two approximate
  * numbers is itself approximate. */
+static bool is_inexact_number(Expr* e);
+
+#ifdef USE_MPFR
+/* One real component of a complex comparison: the approximate tolerance when
+ * either side is inexact, else an exact comparison. False when undecided. */
+static bool component_equal(Expr* x, Expr* y, bool* eq) {
+    int v;
+    if (compare_approximate(x, y, false, &v)) { *eq = v == 0; return true; }
+    bool can = false;
+    int cmp = compare_numeric(x, y, &can);
+    if (!can) return false;
+    *eq = cmp == 0;
+    return true;
+}
+#endif
+
 static bool approximate_equal_verdict(Expr* a, Expr* b, bool* unequal) {
 #ifdef USE_MPFR
     int v;
     if (compare_approximate(a, b, false, &v)) { *unequal = v != 0; return true; }
+    /* An approximate complex number: the real and imaginary parts compared
+     * separately, each with the approximate tolerance, as the reference does
+     * ((-0.9999999999999998 + 2. I) == -1 + 2 I is True; (4.*^-16 + 2. I) == 2 I
+     * is False). Before, a complex pair was compared exactly, so an FFT's
+     * last-bit roundoff made == False. */
+    Expr *ar = NULL, *ai = NULL, *br = NULL, *bi = NULL;
+    bool ac = a->type == EXPR_FUNCTION && is_complex(a, &ar, &ai);
+    bool bc = b->type == EXPR_FUNCTION && is_complex(b, &br, &bi);
+    bool areal = a->type == EXPR_REAL || a->type == EXPR_MPFR || a->type == EXPR_INTEGER
+              || a->type == EXPR_BIGINT || is_rational_like(a);
+    bool breal = b->type == EXPR_REAL || b->type == EXPR_MPFR || b->type == EXPR_INTEGER
+              || b->type == EXPR_BIGINT || is_rational_like(b);
+    if ((ac || bc) && (ac || areal) && (bc || breal) && (is_inexact_number(a) || is_inexact_number(b))) {
+        Expr* zero = expr_new_integer(0);
+        bool er, ei;
+        bool ok = component_equal(ac ? ar : a, bc ? br : b, &er)
+               && component_equal(ac ? ai : zero, bc ? bi : zero, &ei);
+        expr_free(zero);
+        if (ok) { *unequal = !(er && ei); return true; }
+    }
 #else
     (void)a; (void)b; (void)unequal;
 #endif

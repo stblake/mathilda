@@ -810,6 +810,23 @@ static void test_equal_sameq_tolerance_variables(void) {
                    "List[False, List[True, True], False, True]", 1);
 }
 
+/* An approximate complex number compares its real and imaginary parts
+ * separately, each with the approximate tolerance (the reference's answers).
+ * Before 2026-12-25 a complex pair was compared exactly, so an FFT's last-bit
+ * roundoff made == False. */
+static void test_equal_complex_tolerance(void) {
+    assert_eval_eq("(-0.9999999999999998 + 2. I) == (-1 + 2 I)", "True", 0);
+    assert_eval_eq("(-1.0000000000000002 + 2. I) == (-1. + 2. I)", "True", 0);
+    assert_eval_eq("(-1. + 2.0000000000000004 I) == (-1 + 2 I)", "True", 0);
+    assert_eval_eq("(4.*^-16 + 2. I) == 2 I", "False", 0);
+    assert_eval_eq("(1. + 1.*^-17 I) == 1", "False", 0);
+    assert_eval_eq("(1. + 2. I) == (1. + 2.0000001 I)", "False", 0);
+    assert_eval_eq("1 + 2 I == 1 + 3 I", "False", 0);
+    assert_eval_eq("{1. + 2. I} == {1 + 2 I}", "True", 0);
+    assert_eval_eq("(0. + 1. I) == I", "True", 0);
+    assert_eval_eq("Sqrt[-2.] == Sqrt[2] I", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -849,6 +866,7 @@ int main() {
     TEST(test_variadic_comparison_chains);
     TEST(test_equal_lists_tolerance);
     TEST(test_equal_approximate_tolerance);
+    TEST(test_equal_complex_tolerance);
     TEST(test_rational_approximations_of_constants);
     TEST(test_abs_does_not_mutate_shared_argument);
     TEST(test_equal_sameq_tolerance_variables);
