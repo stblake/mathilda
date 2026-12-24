@@ -804,6 +804,9 @@ void nm_local_polish(NmDriver* D, double* x, double* f_out, double* pen_out) {
             (void)fm_run_penalty(D->f_raw, D->vars, D->n, D->binds,
                                  FM_METHOD_QUASINEWTON, ge, NULL, x,
                                  use, png, D->boxes, D->opts, &fx);
+        else if (D->local_quench)
+            (void)fm_run_bfgs_local(D->f_raw, D->vars, D->n, D->binds, ge, x,
+                                    D->boxes, D->opts, &fx);
         else
             (void)fm_run_bfgs(D->f_raw, D->vars, D->n, D->binds, ge, x,
                               NULL, 0, 0.0, D->boxes, D->opts, &fx);

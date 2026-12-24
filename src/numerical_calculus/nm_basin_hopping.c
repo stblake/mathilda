@@ -138,9 +138,15 @@ void nm_basin_hopping(NmDriver* D, const NmConfig* nc, NmRng* rng,
     double* xcur   = (double*)malloc(sizeof(double) * n);
     double* xtrial = (double*)malloc(sizeof(double) * n);
 
+    /* Every quench maps a hop to the minimum of the basin it landed in: the
+     * step-capped local BFGS, not the expanding search of the driver's final
+     * polish, which may cross basins and so blur the Monte-Carlo step. */
+    bool saved_quench = D->local_quench;
+    D->local_quench = true;
     for (int64_t run = 0; run < K; run++)
         bh_run(D, rng, T, step0, interval, target, factor, niter, niter_success,
                xcur, xtrial, xbest, fbest, penbest, &have);
+    D->local_quench = saved_quench;
 
     /* Snap integer coordinates and clamp to the box, then re-score so the
      * reported point and value are consistent (the driver re-polishes this best

@@ -329,6 +329,11 @@ typedef struct {
      * freed at driver cleanup. Empty for problems without assignment structure. */
     NmOneHot*         onehots;
     size_t            n_onehots;
+    /* nm_local_polish is a basin-hopping QUENCH: an unconstrained polish uses
+     * the step-capped fm_run_bfgs_local, which stays in its basin, instead of
+     * the expanding search that lets the driver's final polish travel.  Set
+     * by nm_basin_hopping for its own run only. */
+    bool              local_quench;
 } NmDriver;
 
 /* ============================================================================
@@ -930,6 +935,14 @@ bool fm_run_bfgs(Expr* f, Expr** vars, size_t n,
                         const FmBox* boxes,
                         const FmOpts* opts,
                         double* fx_out);
+/* Step-capped Armijo BFGS on f (no penalty): stays in its starting basin.
+ * BasinHopping's quench; see findmin_bfgs.c. */
+bool fm_run_bfgs_local(Expr* f, Expr** vars, size_t n,
+                       FmVarBind* binds, Expr** g_exprs,
+                       double* x, /* in/out */
+                       const FmBox* boxes,
+                       const FmOpts* opts,
+                       double* fx_out);
 bool fm_run_cg(Expr* f, Expr** vars, size_t n,
                       FmVarBind* binds, Expr** g_exprs,
                       double* x,

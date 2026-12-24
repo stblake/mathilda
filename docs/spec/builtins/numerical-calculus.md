@@ -5533,10 +5533,15 @@ The lowest quenched point ever seen (by Deb's feasibility rules) is reported.
 (default `2`; scipy runs one); `MaxIterations` is the hop count
 (default 100 = scipy's `niter`); `"SuccessIterations" -> m` stops a run once the
 best stalls for `m` hops (scipy's `niter_success`). The quench reuses the same exact
-local optimizer as the other engines (BFGS for continuous/box problems, the
+local optimizers as the other engines (BFGS for continuous/box problems, the
 augmented-Lagrangian penalty solver for general constraints, integer descent for
 `Element[·, Integers]`), so box, general constraints, and mixed-integer domains all
-work with no Basin-Hopping-specific code. Requires a bounded box; unbounded
+work with no Basin-Hopping-specific code. One difference: the continuous quench is
+the **step-capped** BFGS (Armijo backtracking, `|α d| ≤ 1`), which stays in the
+basin it starts in, not the expanding strong-Wolfe search the final polish uses
+(that one may travel across basins, which is what a polish wants and what
+blurs a quench: under it 3-D Rastrigin missed the global minimum on 4 of 480
+seeded runs, against none with the step-capped quench). Requires a bounded box; unbounded
 coordinates use the default `±10` region. The walk is deterministic for a fixed
 `"RandomSeed"`.
 

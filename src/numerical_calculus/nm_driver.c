@@ -330,6 +330,7 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
      * the non-error path. */
     NmDriver D;
     D.onehots = NULL; D.n_onehots = 0;
+    D.local_quench = false;
 
     /* Extract integer/real domain declarations, then collect the remaining
      * constraints into boxes + general FmGenCon[] + disjunctions. */

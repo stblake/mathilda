@@ -130,6 +130,17 @@ static bool ff_close(const char* a, const char* b, double tol, double* worst) {
     return true;
 }
 
+/* The Lorenz probes (lx, ly, lz and their derivatives) read a CHAOTIC
+ * trajectory: the step controller's pow() differs by an ulp between libms
+ * (glibc vs Apple), and the Lorenz Lyapunov exponent (~0.9) amplifies that over
+ * t = 13 to ~1e-13 relative in lx'[13.1] on Linux, against a reference recorded
+ * on macOS (where it matches to 3e-16).  The difference lies in the solution
+ * table, not in the interpolant under test, so these get a cross-platform
+ * tolerance; every other probe keeps 1e-13. */
+static bool ifp_is_lorenz_probe(const char* probe) {
+    return strstr(probe, "lx") || strstr(probe, "ly") || strstr(probe, "lz");
+}
+
 /* Every probe: the value (Quiet) and whether a message was emitted (Check),
  * against the pre-change implementation. */
 static void test_against_previous_outputs(void) {
@@ -142,7 +153,8 @@ static void test_against_previous_outputs(void) {
         snprintf(buf, sizeof buf, "Quiet[Check[%s; False, True]]", p->probe);
         char* m = eval_ff(buf);
         double worst;
-        bool ok = v && ff_close(v, p->old, 1e-13, &worst);
+        double tol = ifp_is_lorenz_probe(p->probe) ? 1e-11 : 1e-13;
+        bool ok = v && ff_close(v, p->old, tol, &worst);
         bool mok = m && strcmp(m, p->msg ? "True" : "False") == 0;
         if (!ok || !mok) {
             printf("FAIL: %s\n  old: %s (message %d)\n  new: %s (message %s)\n",

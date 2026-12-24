@@ -169,12 +169,19 @@ static void test_defective(void) {
     chk_true("Eigensystem[{{2.,1.},{0.,2.}}] == {{2.,2.},{{1.,0.},{0.,0.}}}");
     chk_true("Eigenvectors[{{2.,1.,0},{0,2,1},{0,0,2}}] == {{1.,0.,0.},{0.,0.,0.},{0.,0.,0.}}");
     chk_true("Eigenvectors[{{2.,1.+I},{0.,2.}}] == {{1.,0.},{0.,0.}}");
-    /* a rotated Jordan block: rounding splits the eigenvalue into
-     * 2 +- 5*^-9 I, two different numbers, so two vectors (issue #190);
-     * a ZeroTest that calls them equal gives the zero vector */
-    chk_true("Module[{r = RotationMatrix[0.3], v}, "
-             "v = Eigenvectors[r . {{2.,1.},{0.,2.}} . Transpose[r]]; "
-             "Norm[v[[2]]] > 0.9 && Norm[v[[1]]] > 0.9]");
+    /* a rotated Jordan block: rounding usually splits the eigenvalue (Apple's
+     * libm and LAPACK give 2 +- 5*^-9 I), two different numbers, so two
+     * vectors (issue #190).  Whether the split happens depends on the
+     * platform's rounding of the rotation and of the eigensolver (glibc +
+     * reference LAPACK may return two IDENTICAL eigenvalues), so the check is
+     * the contract itself: identical eigenvalues -> a zero second vector,
+     * distinct ones -> two unit vectors.  A ZeroTest that calls them equal
+     * gives the zero vector on every platform. */
+    chk_true("Module[{r = RotationMatrix[0.3], m, ev, v}, "
+             "m = r . {{2.,1.},{0.,2.}} . Transpose[r]; "
+             "ev = Eigenvalues[m]; v = Eigenvectors[m]; "
+             "Norm[v[[1]]] > 0.9 && "
+             "If[ev[[1]] === ev[[2]], Norm[v[[2]]] == 0., Norm[v[[2]]] > 0.9]]");
     chk_true("Module[{r = RotationMatrix[0.3], v}, "
              "v = Eigenvectors[r . {{2.,1.},{0.,2.}} . Transpose[r], ZeroTest -> (Abs[#] < 10^-6 &)]; "
              "Norm[v[[2]]] == 0. && Norm[v[[1]]] > 0.9]");
@@ -183,9 +190,12 @@ static void test_defective(void) {
              "Norm[v[[1]]] > 0.9 && Norm[v[[2]]] == 0. && Norm[v[[3]]] > 0.9]");
     chk_true("Eigenvectors[{{2.,1.},{0.,2.}}, 1] == {{1.,0.}}");
     /* the same through the packed-array (NDArray) LAPACK route */
-    chk_true("Module[{m = N[RotationMatrix[0.3] . {{2,1},{0,2}} . Transpose[RotationMatrix[0.3]]], v, es}, "
+    chk_true("Module[{m = N[RotationMatrix[0.3] . {{2,1},{0,2}} . Transpose[RotationMatrix[0.3]]], v, es, two}, "
              "v = Eigenvectors[m]; es = Eigensystem[m]; "
-             "Norm[v[[2]]] > 0.9 && Norm[v[[1]]] > 0.9 && Norm[es[[2, 2]]] > 0.9 && Norm[es[[2, 1]]] > 0.9]");
+             "two = es[[1, 1]] =!= es[[1, 2]]; "
+             "es[[2]] == v && Norm[v[[1]]] > 0.9 && Norm[es[[2, 1]]] > 0.9 && "
+             "If[two, Norm[v[[2]]] > 0.9 && Norm[es[[2, 2]]] > 0.9, "
+             "Norm[v[[2]]] == 0. && Norm[es[[2, 2]]] == 0.]]");
     chk_true("Module[{m = N[RotationMatrix[0.3] . {{2,1},{0,2}} . Transpose[RotationMatrix[0.3]]], es}, "
              "es = Eigensystem[m, ZeroTest -> (Abs[#] < 10^-6 &)]; "
              "Norm[es[[2, 2]]] == 0. && Norm[es[[2, 1]]] > 0.9]");

@@ -192,7 +192,11 @@ static void test_realform_removable(void) {
  * resumes) makes the value the limit; StepCertificate proves it from the sign
  * of the leading Puiseux coefficient. */
 static void test_realform_endpoints(void) {
-    TR_TRUE("rfF4 = Integrate[x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4), x, Method -> \"Trager\"]; FreeQ[rfF4, Integrate | Complex | RootSum]");
+    /* On failure the answer itself is printed as "got:" (an intermittent
+     * Linux-CI failure under parallel load returned within ~1 s, against
+     * 16-50 s when it passes; the answer is the evidence). */
+    TR_TRUE("rfF4 = Integrate[x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4), x, Method -> \"Trager\"]; "
+            "If[FreeQ[rfF4, Integrate | Complex | RootSum], True, InputForm[rfF4]]");
     TR_TRUE("TrueQ[PossibleZeroQ[D[rfF4, x] - x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4)]]");
     TR_TRUE("RootSumPresent`StepCertificate[rfF4, x]");
     TR_TRUE("rfLimit[rfF4, -1, -1] && rfLimit[rfF4, 1, 1]");

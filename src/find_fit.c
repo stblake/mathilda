@@ -131,12 +131,26 @@ static Expr* ff_fn1(const char* h, Expr* a) {
 static Expr* ff_fn2(const char* h, Expr* a, Expr* b) {
     return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
 }
+#ifdef USE_MPFR   /* used only by the MPFR refinement */
 static Expr* ff_reals_list(const double* x, size_t n) {
     Expr** el = malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++) el[i] = expr_new_real(x[i]);
     Expr* l = ff_list_take(el, n);
     free(el);
     return l;
+}
+#endif
+
+/* A start value for the delegated solver: an MPFR number at working precision
+ * wp (bits) when wp > 0, else the machine real.  A USE_MPFR=0 build has no
+ * MPFR numbers, so it always starts from the machine real. */
+static Expr* ff_start_value(double v, long wp) {
+#ifdef USE_MPFR
+    if (wp > 0) return expr_new_mpfr_from_d(v, wp);
+#else
+    (void)wp;
+#endif
+    return expr_new_real(v);
 }
 static bool ff_is_rule(const Expr* e) {
     return e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 2 &&
@@ -2101,11 +2115,11 @@ static bool ff_delegate(FfProblem* P, Expr* objective, Expr* grad, const double*
                                 expr_new_real(P->boxes[j].lo), expr_new_real(P->boxes[j].hi) }, 3)
                             : expr_copy(P->porig[j]);
         } else if (ff_box_in_spec(P, j, nmin)) {
-            Expr* x0 = wp > 0 ? expr_new_mpfr_from_d(p[j], wp) : expr_new_real(p[j]);
+            Expr* x0 = ff_start_value(p[j], wp);
             specs[j] = ff_list_take((Expr*[]){ expr_copy(P->porig[j]), x0,
                                 ff_box_bound(&P->boxes[j], false), ff_box_bound(&P->boxes[j], true) }, 4);
         } else {
-            Expr* x0 = wp > 0 ? expr_new_mpfr_from_d(p[j], wp) : expr_new_real(p[j]);
+            Expr* x0 = ff_start_value(p[j], wp);
             specs[j] = ff_list_take((Expr*[]){ expr_copy(P->porig[j]), x0 }, 2);
         }
     }
@@ -2467,6 +2481,7 @@ static const char* const FF_PROP_NAMES[] = {
 /* The predicted response at the answer: machine values when the answer is
  * machine, else the model evaluated at the MPFR values. */
 static Expr* ff_predicted(FfProblem* P, Expr* const* vals, bool mp, const double* p) {
+#ifdef USE_MPFR
     if (P->wp_bits < 0 && vals) {        /* exact (WorkingPrecision -> Infinity) */
         Expr** xs = NULL; Expr* ys = NULL;
         ff_data_lists(P, -1, &xs, &ys);
@@ -2475,6 +2490,7 @@ static Expr* ff_predicted(FfProblem* P, Expr* const* vals, bool mp, const double
         expr_free(ys);
         if (f) return f;
     }
+#endif
 #ifdef USE_MPFR
     if (mp) {
         long bits = 0;

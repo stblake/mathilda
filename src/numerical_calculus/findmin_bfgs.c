@@ -248,6 +248,23 @@ bool g_fm_bfgs_unbounded = false;
  * machine precision: a few ulps. */
 #define FM_BFGS_XROUND(v) (8.0 * 2.220446049250313e-16 * fabs(v) + 1e-300)
 
+/* The step-capped (Armijo, |alpha d| <= 1) BFGS on f itself: a LOCAL
+ * minimizer that stays in the basin it starts in.  BasinHopping's quench needs
+ * exactly that -- Monte-Carlo minimization maps each hop to the minimum of ITS
+ * basin -- whereas the expanding strong-Wolfe search of fm_run_bfgs may leap
+ * across basins (3-D Rastrigin: 4 of 480 seeded runs one basin short under it,
+ * none under this). */
+bool fm_run_bfgs_local(Expr* f, Expr** vars, size_t n,
+                       FmVarBind* binds, Expr** g_exprs,
+                       double* x, /* in/out */
+                       const FmBox* boxes,
+                       const FmOpts* opts,
+                       double* fx_out) {
+    g_fm_bfgs_unbounded = false;
+    return fm_run_bfgs_augmented(f, vars, n, binds, g_exprs, x, NULL, 0, 0.0,
+                                 boxes, opts, fx_out);
+}
+
 bool fm_run_bfgs(Expr* f, Expr** vars, size_t n,
                         FmVarBind* binds, Expr** g_exprs,
                         double* x, /* in/out */
