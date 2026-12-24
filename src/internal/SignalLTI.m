@@ -49,6 +49,18 @@ toPair[m_?MatrixQ, v_] :=
     den = If[Length[Union[Flatten[dens]]] == 1, dens[[1, 1]], PolynomialLCM @@ Flatten[dens]];
     {Map[Expand[Cancel[# den]] &, t, {2}], den}];
 
+(* {"Residues", r, p, k} (scipy invres / invresz): consecutive equal poles
+   (within 1e-3) take increasing powers; a discrete model expands in powers of
+   1/(1 - p z^-1) with k in powers of z^-1 *)
+SignalLTI`TFNormal[{"Residues", r_List, p_List, k_List}, v_Symbol, opts___] /; Length[r] == Length[p] :=
+  Module[{tau = SignalLTI`SamplingPeriodOf[opts], m = 0, terms},
+    terms = Table[
+      m = If[i > 1 && Abs[p[[i]] - p[[i - 1]]] <= 10^-3, m + 1, 1];
+      If[tau === None, r[[i]]/(v - p[[i]])^m, r[[i]]/(1 - p[[i]]/v)^m], {i, Length[p]}];
+    TransferFunctionModel[toPair[{{Together[Total[terms] +
+        If[tau === None, If[k === {}, 0, k . v^Range[Length[k] - 1, 0, -1]],
+                         If[k === {}, 0, k . v^-Range[0, Length[k] - 1]]]]}}, v], v, opts]];
+
 SignalLTI`TFNormal[r_, v_Symbol, opts___] /; !ListQ[r] && !MatchQ[r, _StateSpaceModel] :=
   TransferFunctionModel[toPair[{{r}}, v], v, opts];
 SignalLTI`TFNormal[m_?MatrixQ, v_Symbol, opts___] /; !isNormalPair[m, v] :=

@@ -65,6 +65,8 @@ static const MgdSpecialEntry g_table[] = {
     { "ArcTanh",                1, 1, RC_ },
     { "Arg",                    1, 1, RC_ },   /* complex Arg is native   */
     { "BarnesG",                1, 1, RC_ },
+    { "BartlettHannWindow",     1, 1, R_  },   /* signal: a complex argument stays unevaluated */
+    { "BartlettWindow",         1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "BernoulliB",             2, 2, RC_ },
     { "BesselI",                2, 2, RC_ },
     { "BesselJ",                2, 2, RC_ },
@@ -73,24 +75,31 @@ static const MgdSpecialEntry g_table[] = {
     { "Beta",                   2, 4, RC_ },
     { "BetaRegularized",        3, 4, RC_ },
     { "Binomial",               2, 2, RC_ },
+    { "BlackmanHarrisWindow",   1, 1, R_  },   /* signal: a complex argument stays unevaluated */
+    { "BlackmanNuttallWindow",  1, 1, R_  },   /* signal: a complex argument stays unevaluated */
+    { "BlackmanWindow",         1, 1, R_  },   /* signal: a complex argument stays unevaluated */
+    { "BohmanWindow",           1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "CarlsonRF",              3, 3, RC_ },
     { "CatalanNumber",          1, 1, RC_ },   /* via its Gamma continuation */
     { "ChebyshevT",             2, 2, RC_ },
     { "ChebyshevU",             2, 2, RC_ },
     { "Conjugate",              1, 1, RC_ },
+    { "ConnesWindow",           1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "CosIntegral",            1, 1, RC_ },
     { "Cosh",                   1, 1, RC_ },
-    { "DawsonF",                1, 1, RC_ },
     { "CoshIntegral",           1, 1, RC_ },
+    { "CosineWindow",           1, 2, R_  },   /* signal: a complex argument stays unevaluated */
     { "Coth",                   1, 1, RC_ },
     { "Csch",                   1, 1, RC_ },
     { "CubeRoot",               1, 1, R_  },
     { "Cyclotomic",             2, 2, RC_ },   /* literal index n               */
+    { "DawsonF",                1, 1, RC_ },
     { "DirichletL",             3, 3, RCO_ },  /* complex characters */
+    { "DirichletWindow",        1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "EllipticE",              1, 2, RC_ },
-    { "EllipticNomeQ",          1, 1, RC_ },
     { "EllipticF",              2, 2, RC_ },
     { "EllipticK",              1, 1, RC_ },
+    { "EllipticNomeQ",          1, 1, RC_ },
     { "EllipticPi",             2, 3, RC_ },
     { "EllipticTheta",          3, 3, RC_ },
     { "EllipticThetaPrime",     3, 3, RC_ },
@@ -98,22 +107,29 @@ static const MgdSpecialEntry g_table[] = {
     { "Erfc",                   1, 1, RC_ },
     { "Erfi",                   1, 1, RC_ },
     { "EulerE",                 2, 2, RC_ },
+    { "ExactBlackmanWindow",    1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "ExpIntegralE",           2, 2, RC_ },
     { "ExpIntegralEi",          1, 1, RC_ },
     { "Factorial",              1, 1, RC_ },
     { "Factorial2",             1, 1, RC_ },
     { "FactorialPower",         2, 3, RC_ },
     { "Fibonacci",              1, 2, RC_ },
+    { "FlatTopWindow",          1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "FresnelC",               1, 1, RC_ },
     { "FresnelS",               1, 1, RC_ },
     { "Gamma",                  1, 3, RC_ },
     { "GammaRegularized",       2, 3, RC_ },
+    { "GaussianSpline",         2, 2, R_  },   /* signal: a complex argument stays unevaluated */
+    { "GaussianWindow",         1, 2, R_  },   /* signal: a complex argument stays unevaluated */
     { "GegenbauerC",            2, 3, RC_ },
     { "Gudermannian",           1, 1, RC_ },
+    { "HammingWindow",          1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "HankelH1",               2, 2, RCO_ },
     { "HankelH2",               2, 2, RCO_ },
-    { "Haversine",              1, 1, RC_ },
+    { "HannPoissonWindow",      1, 2, R_  },   /* signal: a complex argument stays unevaluated */
+    { "HannWindow",             1, 2, R_  },   /* signal: a complex argument stays unevaluated */
     { "HarmonicNumber",         1, 2, RC_ },
+    { "Haversine",              1, 1, RC_ },
     { "HermiteH",               2, 2, RC_ },
     { "HurwitzZeta",            2, 2, RC_ },
     { "Hyperfactorial",         1, 1, RC_ },
@@ -127,10 +143,10 @@ static const MgdSpecialEntry g_table[] = {
     { "HypergeometricPFQRegularized", 3, 3, RC_ },   /* literal parameter Lists */
     { "HypergeometricU",        3, 3, RC_ },
     { "Im",                     1, 1, RC_ },
+    { "InverseBetaRegularized", 3, 4, R_  },
+    { "InverseEllipticNomeQ",   1, 1, RC_ },
     { "InverseErf",             1, 1, R_  },
     { "InverseErfc",            1, 1, R_  },
-    { "InverseEllipticNomeQ",   1, 1, RC_ },
-    { "InverseBetaRegularized", 3, 4, R_  },
     { "InverseGammaRegularized", 2, 3, R_  },
     { "InverseGudermannian",    1, 1, RC_ },
     { "InverseHaversine",       1, 1, RC_ },
@@ -152,11 +168,14 @@ static const MgdSpecialEntry g_table[] = {
     { "JacobiSD",               2, 2, RC_ },
     { "JacobiSN",               2, 2, RC_ },
     { "JacobiZeta",             2, 2, RC_ },
+    { "KaiserBesselWindow",     1, 1, R_  },   /* signal: a complex argument stays unevaluated */
+    { "KaiserWindow",           1, 2, R_  },   /* signal: a complex argument stays unevaluated */
     { "KelvinBei",              1, 2, RC_ },
     { "KelvinBer",              1, 2, RC_ },
     { "KelvinKei",              1, 2, RC_ },
     { "KelvinKer",              1, 2, RC_ },
     { "LaguerreL",              2, 3, RC_ },
+    { "LanczosWindow",          1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "LegendreP",              2, 4, RC_ },   /* [n, m, type, x]: literal type */
     { "LegendreQ",              2, 4, RC_ },
     { "LerchPhi",               3, 3, RC_ },
@@ -175,8 +194,11 @@ static const MgdSpecialEntry g_table[] = {
     { "MathieuSPrime",          3, 3, RC_ },
     { "MeijerG",                3, 4, RC_ },   /* literal parameter Lists */
     { "Multinomial",            1, 16, RC_ },
+    { "NuttallWindow",          1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "ParabolicCylinderD",     2, 2, RC_ },
+    { "ParzenWindow",           1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "Pochhammer",             2, 2, RC_ },
+    { "PoissonWindow",          1, 2, R_  },   /* signal: a complex argument stays unevaluated */
     { "PolyGamma",              1, 2, RC_ },
     { "PolyLog",                2, 3, RC_ },   /* PolyLog[n, p, z]: literal n, p */
     { "ProductLog",             1, 2, RC_ },   /* ProductLog[k, z]: literal k    */
@@ -185,25 +207,30 @@ static const MgdSpecialEntry g_table[] = {
     { "RiemannR",               1, 1, RC_ },
     { "RiemannSiegelTheta",     1, 1, RC_ },
     { "RiemannSiegelZ",         1, 1, RC_ },
+    { "SawtoothWave",           1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "Sech",                   1, 1, RC_ },
+    { "SinIntegral",            1, 1, RC_ },
     { "Sinc",                   1, 1, RC_ },
     { "Sinh",                   1, 1, RC_ },
-    { "SinIntegral",            1, 1, RC_ },
     { "SinhIntegral",           1, 1, RC_ },
     { "SphericalBesselJ",       2, 2, RC_ },
     { "SphericalBesselY",       2, 2, RC_ },
     { "SphericalHankelH1",      2, 2, RCO_ },
     { "SphericalHankelH2",      2, 2, RCO_ },
+    { "SquareWave",             1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "StieltjesGamma",         1, 2, RC_ },   /* literal index n               */
     { "StruveH",                2, 2, RC_ },
     { "StruveL",                2, 2, RC_ },
     { "Surd",                   2, 2, R_  },
     { "Tanh",                   1, 1, RC_ },
+    { "TriangleWave",           1, 1, R_  },   /* signal: a complex argument stays unevaluated */
+    { "TukeyWindow",            1, 2, R_  },   /* signal: a complex argument stays unevaluated */
     { "WeberE",                 2, 3, RC_ },
     { "WeierstrassP",           2, 2, RC_ },   /* literal invariants {g2, g3}   */
     { "WeierstrassPPrime",      2, 2, RC_ },
     { "WeierstrassSigma",       2, 2, RC_ },
     { "WeierstrassZeta",        2, 2, RC_ },
+    { "WelchWindow",            1, 1, R_  },   /* signal: a complex argument stays unevaluated */
     { "WhittakerM",             3, 3, RC_ },
     { "WhittakerW",             3, 3, RC_ },
     { "Zeta",                   1, 2, RC_ },

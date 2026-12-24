@@ -145,6 +145,17 @@ Expr* builtin_slepian_sequences(Expr* res);
 Expr* builtin_multitaper_spectrum(Expr* res);
 Expr* builtin_complex_cepstrum(Expr* res);
 Expr* builtin_inverse_complex_cepstrum(Expr* res);
+Expr* builtin_transfer_function_residues(Expr* res);
+Expr* builtin_levinson_durbin(Expr* res);
+Expr* builtin_linear_prediction_coefficients(Expr* res);
+Expr* builtin_prony_fit(Expr* res);
+Expr* builtin_frequency_response_fit(Expr* res);
+Expr* builtin_spline_filter_coefficients(Expr* res);
+Expr* builtin_spline_filter_evaluate(Expr* res);
+Expr* builtin_spline_smoothing_filter(Expr* res);
+Expr* builtin_symmetric_recurrence_filter(Expr* res);
+Expr* builtin_gaussian_spline(Expr* res);
+void sig_spline_init(void);
 /* SecondOrderSections[m, opts] handling (sos.c) */
 bool  sig_is_sos(const Expr* e);
 bool  sig_sos_parse(const Expr* e, double** sos, int64_t* nsec, double* tau);

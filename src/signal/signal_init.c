@@ -420,4 +420,62 @@ void signal_init(void) {
     symtab_add_builtin("InverseComplexCepstrum", builtin_inverse_complex_cepstrum);
     sig_setup("InverseComplexCepstrum", 0,
         "InverseComplexCepstrum[xhat, nd] inverts ComplexCepstrum (icceps).", NULL);
+
+    /* ---- system identification (sysid.c) ---- */
+    symtab_add_builtin("TransferFunctionResidues", builtin_transfer_function_residues);
+    sig_setup("TransferFunctionResidues", 0,
+        "TransferFunctionResidues[sys] gives {r, p, k}, the partial-fraction expansion of a single-input "
+        "single-output model: residues r, poles p (repeated poles adjacent, in increasing powers) and the "
+        "direct polynomial k (residue; residuez for a discrete model, in powers of 1/(1 - p z^-1)). "
+        "TransferFunctionModel[{\"Residues\", r, p, k}, s] inverts it.", NULL);
+    symtab_add_builtin("LevinsonDurbin", builtin_levinson_durbin);
+    sig_setup("LevinsonDurbin", 0,
+        "LevinsonDurbin[r, p] solves the order-p Yule-Walker equations of the autocorrelation r by the "
+        "Levinson-Durbin recursion, giving {a, e, k}: the predictor {1, a1, ..., ap}, the prediction error "
+        "and the reflection coefficients (levinson).", NULL);
+    symtab_add_builtin("LinearPredictionCoefficients", builtin_linear_prediction_coefficients);
+    sig_setup("LinearPredictionCoefficients", 0,
+        "LinearPredictionCoefficients[x, p] gives {a, e}, the order-p linear predictor {1, a1, ..., ap} of x "
+        "and its prediction error; Method -> \"Autocorrelation\" (lpc, aryule; default), \"Burg\" "
+        "(arburg) or \"Covariance\" (arcov).", "{Method -> Automatic}");
+    symtab_add_builtin("PronyFit", builtin_prony_fit);
+    sig_setup("PronyFit", 0,
+        "PronyFit[h, {nb, na}] gives the discrete-time TransferFunctionModel with numerator order nb and "
+        "denominator order na whose impulse response fits h by Prony's method (prony); Method -> "
+        "\"SteiglitzMcBride\" refines it by five Steiglitz-McBride iterations (stmcb).",
+        "{Method -> Automatic}");
+    symtab_add_builtin("FrequencyResponseFit", builtin_frequency_response_fit);
+    sig_setup("FrequencyResponseFit", 0,
+        "FrequencyResponseFit[{w, h}, {nb, na}] gives the discrete-time TransferFunctionModel whose "
+        "frequency response best fits h at the frequencies w (radians per sample) in the equation-error "
+        "sense (invfreqz); SamplingPeriod -> None fits a continuous-time model in s (invfreqs).",
+        "{SamplingPeriod -> 1}");
+
+    /* ---- B-spline filters (spline.c) ---- */
+    symtab_add_builtin("SplineFilterCoefficients", builtin_spline_filter_coefficients);
+    sig_setup("SplineFilterCoefficients", 0,
+        "SplineFilterCoefficients[data, \"Cubic\" | \"Quadratic\"] gives the B-spline coefficients of a "
+        "vector or matrix under mirror-symmetric boundary conditions (cspline1d, qspline1d, cspline2d, "
+        "qspline2d); {\"Cubic\", lambda} smooths with the regularisation lambda.", NULL);
+    symtab_add_builtin("SplineFilterEvaluate", builtin_spline_filter_evaluate);
+    sig_setup("SplineFilterEvaluate", 0,
+        "SplineFilterEvaluate[c, xs, \"Cubic\" | \"Quadratic\"] evaluates the spline with B-spline "
+        "coefficients c at xs, mirrored outside the knots (cspline1d_eval, qspline1d_eval); "
+        "{kind, dx, x0} places the knots at x0 + k dx.", NULL);
+    symtab_add_builtin("SplineSmoothingFilter", builtin_spline_smoothing_filter);
+    sig_setup("SplineSmoothingFilter", 0,
+        "SplineSmoothingFilter[m, lambda] applies the smoothing cubic-spline filter with regularisation "
+        "lambda (default 5) to a matrix (spline_filter).", NULL);
+    symtab_add_builtin("SymmetricRecurrenceFilter", builtin_symmetric_recurrence_filter);
+    sig_setup("SymmetricRecurrenceFilter", 0,
+        "SymmetricRecurrenceFilter[x, {\"FirstOrder\", c0, z1}] filters x with the zero-phase cascade "
+        "c0/((1 - z1 z^-1)(1 - z1 z)) and SymmetricRecurrenceFilter[x, {\"SecondOrder\", r, w}] with the "
+        "second-order one of poles r E^(+-I w), under mirror-symmetric boundary conditions summed to "
+        "Tolerance (symiirorder1, symiirorder2); a matrix is filtered along its rows.",
+        "{Tolerance -> Automatic}");
+    symtab_add_builtin("GaussianSpline", builtin_gaussian_spline);
+    sig_setup("GaussianSpline", ATTR_LISTABLE | ATTR_NUMERICFUNCTION,
+        "GaussianSpline[x, n] gives the Gaussian approximation Sqrt[6/((n + 1) Pi)] Exp[-6 x^2/(n + 1)] to "
+        "the B-spline of order n (gauss_spline).", NULL);
+    sig_spline_init();
 }

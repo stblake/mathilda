@@ -106,6 +106,16 @@ static Expr* wave_scalar(WaveKind k, const Expr* x) {
         return (k == WV_SQ) ? expr_new_integer((int64_t)v) : expr_new_real(v);
     }
     if (is_exact_real(x)) return wave_exact(k, x);
+    if (x->type == EXPR_MPFR) {
+        /* arbitrary precision: the exact wave of the exact value of x, then N
+         * at x's precision (WL: SawtoothWave[N[7/10, 30]] is 0.7`30) */
+        /* SquareWave answers the exact level at any precision (WL) */
+        Expr* f = parse_expression(k == WV_SQ ? "Function[{h, x}, h[SetPrecision[x, Infinity]]]"
+                                              : "Function[{h, x}, N[h[SetPrecision[x, Infinity]], Precision[x]]]");
+        const char* hn = (k == WV_SQ) ? "SquareWave" : (k == WV_SAW) ? "SawtoothWave" : "TriangleWave";
+        Expr* call = expr_new_function(f, (Expr*[]){ expr_new_symbol(hn), expr_copy((Expr*)x) }, 2);
+        return eval_and_free(call);
+    }
     return NULL;
 }
 

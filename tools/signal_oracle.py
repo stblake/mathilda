@@ -434,9 +434,153 @@ def group_phase7():
     print(f"#define CCEPS_D_ND {nd2}")
 
 
+def levinson_ref(r, p):
+    a = np.zeros(p + 1); a[0] = 1.0; e = r[0]; k = np.zeros(p)
+    for m in range(1, p + 1):
+        acc = r[m] + sum(a[j] * r[m - j] for j in range(1, m))
+        km = -acc / e
+        a[1:m] = a[1:m] + km * a[m - 1:0:-1]
+        a[m] = km
+        e *= 1 - km * km
+        k[m - 1] = km
+    return a, e, k
+
+
+def arburg_ref(x, p):
+    N = x.size; ef = x.copy(); eb = x.copy(); a = np.array([1.0]); E = x @ x / N
+    for m in range(p):
+        efp = ef[1:]; ebp = eb[:-1]
+        km = -2 * (ebp @ efp) / (efp @ efp + ebp @ ebp)
+        ef = efp + km * ebp; eb = ebp + km * efp
+        a = np.concatenate([a, [0.0]]) + km * np.concatenate([[0.0], a[::-1]])
+        E *= 1 - km * km
+    return a, E
+
+
+def arcov_ref(x, p):
+    N = x.size
+    X = np.array([[x[p + i - j] for j in range(p + 1)] for i in range(N - p)]) / np.sqrt(N - p)
+    a = np.concatenate([[1.0], -np.linalg.lstsq(X[:, 1:], X[:, 0], rcond=None)[0]])
+    return a, abs(X[:, 0] @ (X @ a))
+
+
+def prony_ref(h, M, N):
+    K = h.size - 1
+    H = np.array([[h[i - j] if i >= j else 0.0 for j in range(K + 1)] for i in range(K + 1)])
+    H1 = H[:M + 1, :N + 1]; h1 = H[M + 1:, 0]; H2 = H[M + 1:, 1:N + 1]
+    a = np.concatenate([[1.0], -np.linalg.lstsq(H2, h1, rcond=None)[0]])
+    return a @ H1.T, a
+
+
+def stmcb_ref(h, q, p, niter=5):
+    b, a = prony_ref(h, q, p)
+    N = h.size; imp = np.zeros(N); imp[0] = 1
+    for _ in range(niter):
+        u = ss.lfilter([1.0], a, h); v = ss.lfilter([1.0], a, imp)
+        C1 = np.array([[u[i - j] if i - j >= 0 else 0 for j in range(p + 1)] for i in range(N)])
+        C2 = np.array([[v[i - j] if i - j >= 0 else 0 for j in range(q + 1)] for i in range(N)])
+        T = np.hstack([-C1, C2])
+        c = np.linalg.lstsq(T[:, 1:], -T[:, 0], rcond=None)[0]
+        a = np.concatenate([[1.0], c[:p]]); b = c[p:]
+    return b, a
+
+
+def invfreqz_ref(h, w, nb, na):
+    OM = np.exp(-1j * np.outer(np.arange(max(nb, na) + 1), w))
+    Dva = OM[1:na + 1, :].T * h[:, None]
+    Dvb = -OM[:nb + 1, :].T
+    D = np.hstack([Dva, Dvb])
+    R = np.real(D.conj().T @ D); Vd = np.real(D.conj().T @ (-h))
+    th = np.linalg.solve(R, Vd)
+    return th[na:], np.concatenate([[1.0], th[:na]])
+
+
+def invfreqs_ref(h, w, nb, na):
+    s = 1j * w
+    OM = np.array([s ** k for k in range(max(nb, na) + 1)]).T
+    Dva = OM[:, na - 1::-1] * h[:, None] if na > 0 else np.zeros((w.size, 0))
+    Dvb = -OM[:, nb::-1]
+    D = np.hstack([Dva, Dvb])
+    R = np.real(D.conj().T @ D); Vd = np.real(D.conj().T @ (-h * OM[:, na]))
+    th = np.linalg.solve(R, Vd)
+    return th[na:], np.concatenate([[1.0], th[:na]])
+
+
+def group_phase8():
+    r, p, k = ss.residue([1.0, 3.0, 2.0, 5.0], [1.0, 6.0, 11.0, 6.0])
+    emit("RES_R", r, "residue([1,3,2,5],[1,6,11,6]) r"); emit("RES_P", p, "p"); emit("RES_K", k, "k")
+    r, p, k = ss.residue([2.0, 1.0], [1.0, 4.0, 5.0, 2.0])     # (s+1)^2 (s+2): repeated
+    emit("RESR_R", r, "residue([2,1],[1,4,5,2]) r (repeated)"); emit("RESR_P", p, "p")
+    r, p, k = ss.residue([1.0, 0.0, 2.0], [1.0, 0.5, 1.0])     # complex
+    emit("RESC_R", r, "residue([1,0,2],[1,.5,1]) r"); emit("RESC_P", p, "p"); emit("RESC_K", k, "k")
+    r, p, k = ss.residuez([1.0, 0.5, 0.25], [1.0, -0.9, 0.2])
+    emit("RESZ_R", r, "residuez([1,.5,.25],[1,-.9,.2]) r"); emit("RESZ_P", p, "p"); emit("RESZ_K", k, "k")
+    x = formula_signal(400)
+    emit_src("X400_SRC", x)
+    rr = np.array([np.sum(x[:x.size - l] * x[l:]) / x.size for l in range(9)])
+    emit_src("RR_SRC", rr)
+    a, e, kk = levinson_ref(rr, 8)
+    emit("LEV_A", a, "levinson(r, 8) a"); emit("LEV_E", [e], "e"); emit("LEV_K", kk, "k")
+    a, e, _ = levinson_ref(rr, 6)
+    emit("LPC_A", a, "lpc(x400, 6)"); emit("LPC_E", [e], "e")
+    a, e = arburg_ref(x, 6)
+    emit("BURG_A", a, "arburg(x400, 6)"); emit("BURG_E", [e], "e")
+    a, e = arcov_ref(x, 6)
+    emit("COV_A", a, "arcov(x400, 6)"); emit("COV_E", [e], "e")
+    b0, a0 = [0.2, 0.3, 0.1], [1.0, -0.8, 0.5, -0.1]
+    imp = np.zeros(40); imp[0] = 1
+    hh = ss.lfilter(b0, a0, imp) + 1e-3 * np.sin(np.arange(40))
+    emit_src("HH_SRC", hh)
+    b, a = prony_ref(hh, 2, 3)
+    emit("PR_B", b, "prony(hh, 2, 3) b"); emit("PR_A", a, "a")
+    b, a = stmcb_ref(hh, 2, 3)
+    emit("ST_B", b, "stmcb(hh, 2, 3) b"); emit("ST_A", a, "a")
+    w = np.linspace(0, np.pi, 64)
+    _, H = ss.freqz(b0, a0, worN=w)
+    H = H * (1 + 0.01 * np.cos(3 * w))
+    emit_src("FW_SRC", w)
+    emit_src("FHR_SRC", H.real); emit_src("FHI_SRC", H.imag)
+    b, a = invfreqz_ref(H, w, 2, 3)
+    emit("IFZ_B", b, "invfreqz(H, w, 2, 3) b"); emit("IFZ_A", a, "a")
+    ws = np.linspace(0.01, 4, 50)
+    _, Hs = ss.freqs([1.0, 0.7], [1.0, 3.0, 2.5, 1.0], worN=ws)   # no common factor
+    emit_src("SW_SRC", ws)
+    emit_src("SHR_SRC", Hs.real); emit_src("SHI_SRC", Hs.imag)
+    b, a = invfreqs_ref(Hs, ws, 1, 3)
+    emit("IFS_B", b, "invfreqs(Hs, ws, 1, 3) b"); emit("IFS_A", a, "a")
+
+
+def group_phase9():
+    x = formula_signal(60)
+    emit_src("X60_SRC", x)
+    emit("CS1", ss.cspline1d(x), "cspline1d(x60)")
+    emit("CS1S", ss.cspline1d(x, 0.5), "cspline1d(x60, lamb=0.5)")
+    emit("QS1", ss.qspline1d(x), "qspline1d(x60)")
+    c = ss.cspline1d(x)
+    xn = np.array([-3.2, -0.5, 0.0, 0.3, 7.7, 29.5, 58.9, 59.0, 61.4, 64.0])
+    emit_src("XN_SRC", xn)
+    emit("CS1E", ss.cspline1d_eval(c, xn), "cspline1d_eval(cspline1d(x60), xn)")
+    q = ss.qspline1d(x)
+    emit("QS1E", ss.qspline1d_eval(q, xn), "qspline1d_eval(qspline1d(x60), xn)")
+    emit("CS1ED", ss.cspline1d_eval(c, xn, dx=0.5, x0=1.0), "cspline1d_eval(..., dx=.5, x0=1)")
+    k = np.arange(24, dtype=float)
+    img = np.sin(0.3 * k)[:, None] + np.cos(0.2 * k)[None, :] + 0.1 * np.outer(k, k) / 24
+    emit_src("IMG_SRC", img)
+    emit("CS2", ss.cspline2d(img), "cspline2d(img)")
+    emit("CS2L", ss.cspline2d(img, 2.0), "cspline2d(img, 2)")
+    emit("QS2", ss.qspline2d(img), "qspline2d(img)")
+    emit("SPF", ss.spline_filter(img, 3.0), "spline_filter(img, 3)")
+    x2 = formula_signal(200)
+    emit_src("X200_SRC", x2)
+    emit("SYM1", ss.symiirorder1(x2, 0.6, 0.4), "symiirorder1(x200, .6, .4)")
+    emit("SYM2", ss.symiirorder2(x2, 0.7, 0.9), "symiirorder2(x200, .7, .9)")
+    xs = np.linspace(-3, 3, 13)
+    emit("GS", ss.gauss_spline(xs, 3), "gauss_spline(linspace(-3,3,13), 3)")
+
+
 GROUPS = {"phase1": group_phase1, "phase1b": group_phase1b, "phase1c": group_phase1c,
           "phase1d": group_phase1d, "phase1e": group_phase1e, "phase2": group_phase2,
-          "phase3": group_phase3, "phase3b": group_phase3b, "phase5": group_phase5, "phase6": group_phase6, "phase7": group_phase7}
+          "phase3": group_phase3, "phase3b": group_phase3b, "phase5": group_phase5, "phase6": group_phase6, "phase7": group_phase7, "phase8": group_phase8, "phase9": group_phase9}
 
 HEADER = """/* GENERATED by tools/signal_oracle.py %s -- do not edit by hand.
  * scipy %s, numpy %s. Values print with repr() (round-trip exact). */

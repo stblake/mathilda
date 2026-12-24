@@ -171,6 +171,16 @@ static void test_waveforms(void) {
     sig_chk_surfaces("ChirpSignal[#1, {1, 2, 6}] &", a2, 1, "{t, _Real, 1}", "ChirpSignal[t, {1, 2, 6}]");
 }
 
+/* arbitrary precision: exact then N (SquareWave exact, as WL), and lowered in
+ * Compile at WorkingPrecision -> 30 */
+static void test_waves_mpfr(void) {
+    sig_assert_true("SquareWave[0.7`30] === -1");
+    sig_assert_true("Abs[SawtoothWave[0.7`30] - 7/10] < 10^-29 && Precision[SawtoothWave[0.7`30]] >= 29");
+    sig_assert_true("Abs[TriangleWave[0.7`30] + 4/5] < 10^-28");
+    sig_assert_true("Lookup[CompileDiagnostics[{{x, _Real}}, TriangleWave[x] + HannWindow[x], WorkingPrecision -> 30], "
+                    "\"Compiled\"] === True");
+}
+
 static void test_leaks(void) {
     const char* cases[] = {
         "HammingWindow[{0.1, 1/8, 0.7}]", "TukeyWindow[1/8, 1/2]", "KaiserWindow[N[Range[-5, 5]/10], 4.]",
@@ -191,6 +201,7 @@ int main(void) {
     TEST(test_wl_windows);
     TEST(test_window_sequence);
     TEST(test_waveforms);
+    TEST(test_waves_mpfr);
     TEST(test_leaks);
     printf("All signal window tests passed.\n");
     return 0;

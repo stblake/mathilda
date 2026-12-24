@@ -771,6 +771,8 @@ static void pack_mark_aware_heads(void) {
         "LowpassFilter", "HighpassFilter", "BandpassFilter", "BandstopFilter", "MinimumPhaseKernel",
         "CrossSpectralDensity", "SpectralCoherence", "LombScarglePeriodogram", "MultitaperSpectrum",
         "ComplexCepstrum", "InverseComplexCepstrum",
+        "LevinsonDurbin", "LinearPredictionCoefficients", "PronyFit", "FrequencyResponseFit",
+        "SplineFilterCoefficients", "SplineFilterEvaluate", "SplineSmoothingFilter", "SymmetricRecurrenceFilter",
         /* Reductions and order statistics (src/ndreduce.c, src/stats.c).
          * MinMax joined on 2026-07-31 from the coverage sweep (experiment 20).
          * It delegates to Min and Max, each of which has had a buffer path all

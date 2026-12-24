@@ -132,6 +132,13 @@
     { "MultitaperSpectrum", "vrk", builtin_multitaper_spectrum, 'R', 2, -1, NDF_INT | NDF_REAL },
     { "MultitaperSpectrum", "vrkk", builtin_multitaper_spectrum, 'R', 2, -1, NDF_INT | NDF_REAL },
     { "InverseComplexCepstrum", "ai", builtin_inverse_complex_cepstrum, 'R', 1, 0, NDF_INT | NDF_REAL },
+    /* spline filters */
+    { "SplineFilterCoefficients", "vk",  builtin_spline_filter_coefficients, 'W', 0, 0, NDF_INT | NDF_REAL },
+    { "SplineFilterEvaluate",  "aak", builtin_spline_filter_evaluate,  'R', 1, 1, NDF_INT | NDF_REAL },
+    { "SplineSmoothingFilter", "m",   builtin_spline_smoothing_filter, 'W', 0, 0, NDF_INT | NDF_REAL },
+    { "SplineSmoothingFilter", "mr",  builtin_spline_smoothing_filter, 'W', 0, 0, NDF_INT | NDF_REAL },
+    { "SymmetricRecurrenceFilter", "vk",  builtin_symmetric_recurrence_filter, 'W', 0, 0, NDF_INT | NDF_REAL },
+    { "SymmetricRecurrenceFilter", "vkk", builtin_symmetric_recurrence_filter, 'W', 0, 0, NDF_INT | NDF_REAL },
     { "Decimate",          "vi",  builtin_decimate,           'W', 0, 0, 0 },
     { "Decimate",          "vii", builtin_decimate,           'W', 0, 0, 0 },
     { "Decimate",          "vik", builtin_decimate,           'W', 0, 0, 0 },

@@ -837,3 +837,41 @@ They use scipy's sign conventions: symmetric tapers have a positive sum, and
 antisymmetric tapers start with a positive lobe.
 `CrossSpectralDensity` and `ComplexCepstrum` answer pairs of unlike elements,
 so they are exempt from `Compile`. The others compile.
+
+## System identification and partial fractions
+
+| Head | scipy / MATLAB | Result |
+|---|---|---|
+| `TransferFunctionResidues[sys]` (new) | `residue` / `residuez` | `{r, p, k}`, details below |
+| `TransferFunctionModel[{"Residues", r, p, k}, s(, SamplingPeriod -> tau)]` | `invres` / `invresz` | the model back |
+| `LevinsonDurbin[r, p]` (new) | `levinson` | `{a, e, k}`: predictor `{1, a1, ..., ap}`, prediction error, reflection coefficients |
+| `LinearPredictionCoefficients[x, p, Method -> m]` (new) | `lpc`/`aryule`, `arburg`, `arcov` | `{a, e}`; methods `"Autocorrelation"` (the biased autocorrelation through Levinson), `"Burg"`, `"Covariance"` |
+| `PronyFit[h, {nb, na}]` (new) | `prony`; `stmcb` with `Method -> "SteiglitzMcBride"` (five iterations) | a discrete model fitted to the impulse response |
+| `FrequencyResponseFit[{w, h}, {nb, na}]` (new) | `invfreqz`; `invfreqs` with `SamplingPeriod -> None` | an equation-error fit of a frequency response |
+
+`TransferFunctionResidues` details:
+- Poles are sorted by magnitude. Poles within 1e-3 of each other are merged
+  (averaged), and a repeated pole's residues come in increasing powers.
+- A discrete model expands in `1/(1 - p z^-1)`, with `k` in powers of `z^-1`.
+- The port keeps numpy `polydiv`'s stripping of leading remainder terms
+  below 1e-8.
+
+`FrequencyResponseFit` solves the normal equations by LU with partial
+pivoting, as MATLAB's `R\Vd` does. Its columns are powers of the frequency,
+which a rank-revealing least-squares solve misjudges.
+
+## B-spline filters (scipy)
+
+| Head | scipy | Notes |
+|---|---|---|
+| `SplineFilterCoefficients[x, "Cubic" \| "Quadratic" \| {"Cubic", lambda}]` (new) | `cspline1d`, `qspline1d`; `cspline2d`, `qspline2d` for a matrix | B-spline coefficients under mirror-symmetric boundaries; `lambda > 0` smooths |
+| `SplineFilterEvaluate[c, xs, "Cubic" \| "Quadratic" \| {kind, dx, x0}]` (new) | `cspline1d_eval`, `qspline1d_eval` | mirrored outside the knots |
+| `SplineSmoothingFilter[m(, lambda)]` (new) | `spline_filter` | `cspline2d`, then `[1, 4, 1]/6` along both levels with half-sample symmetric edges; scipy rounds that kernel to single precision (1.4e-7) |
+| `SymmetricRecurrenceFilter[x, {"FirstOrder", c0, z1} \| {"SecondOrder", r, w}]` (new) | `symiirorder1`, `symiirorder2` | the boundary sums of scipy's C layer; `Tolerance` defaults to 1e-11, its C default for doubles (cspline2d / qspline2d pass 1e-6) |
+| `GaussianSpline[x, n]` (new) | `gauss_spline` | `Sqrt[6/((n + 1) Pi)] E^(-6 x^2/(n + 1))`; Listable, exact for exact input, a machine kernel otherwise |
+
+scipy's second-order backward initial sums compare the squared term with the
+precision itself, while its forward sums compare with the precision squared.
+Mathilda reproduces that asymmetry, so the sums stop where scipy's do. Data
+too short for a sum to converge give `::conv`, where scipy raises its "did
+not converge" error.

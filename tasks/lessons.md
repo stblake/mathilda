@@ -5694,3 +5694,12 @@ the PREVIOUS release's commit. Rules: start a background job with its own
 `cd` in a separate tool call; join release steps with `&&` from `git add`
 through `git tag` (a failed commit must stop the tag); afterwards check
 `git rev-parse vX` == `git rev-parse HEAD`.
+
+## 2026-12-25 — `make check-compile-coverage` has two passes
+I ran `python3 tools/compile_coverage.py` by hand from Phase 2 (v0.7408) to
+Phase 9 and never its `--precision` pass, which the make target also runs:
+every head with a machine kernel or NumericFunction must lower at
+WorkingPrecision -> 30. The 23 windows, three waves and GaussianSpline failed
+it for six releases. Rule: run the make target (or both passes), not the
+script, before a release; a NumericFunction head needs a row in
+src/compile/compile_mgd_special.c or a PREC_EXEMPT / PREC_REAL_ONLY reason.
