@@ -50,6 +50,34 @@ void sig_lfilter_free(SigLFilter* f) {
     f->b = f->a = NULL;
 }
 
+/* Orders 3..8 with the state and the coefficients in locals: M is a
+ * compile-time constant, so the update loop unrolls and nothing is stored to
+ * memory per sample. The same updates as the general loop, in the same order. */
+#define RUN_REAL_ORDER(M)                                                          \
+static void run_real_##M(const double* b, const double* a,                         \
+                         const double* x, ptrdiff_t sx, double* y, ptrdiff_t sy,   \
+                         int64_t n, double* z, ptrdiff_t sz) {                     \
+    double bb[M + 1], aa[M + 1], zz[M];                                            \
+    for (int i = 0; i <= M; i++) { bb[i] = b[i]; aa[i] = a[i]; }                   \
+    for (int i = 0; i < M; i++) zz[i] = z[i * sz];                                 \
+    for (int64_t k = 0; k < n; k++) {                                              \
+        double xk = x[k * sx];                                                     \
+        double yk = zz[0] + bb[0] * xk;                                            \
+        for (int i = 0; i < M - 1; i++)                                            \
+            zz[i] = zz[i + 1] + xk * bb[i + 1] - yk * aa[i + 1];                   \
+        zz[M - 1] = xk * bb[M] - yk * aa[M];                                       \
+        y[k * sy] = yk;                                                            \
+    }                                                                              \
+    for (int i = 0; i < M; i++) z[i * sz] = zz[i];                                 \
+}
+RUN_REAL_ORDER(3)
+RUN_REAL_ORDER(4)
+RUN_REAL_ORDER(5)
+RUN_REAL_ORDER(6)
+RUN_REAL_ORDER(7)
+RUN_REAL_ORDER(8)
+#undef RUN_REAL_ORDER
+
 /* Real coefficients over one real line (strided, in doubles). Orders 0, 1, 2
  * are unrolled; the general loop is scipy's. */
 static void run_real(const double* b, const double* a, int64_t m,
@@ -84,14 +112,42 @@ static void run_real(const double* b, const double* a, int64_t m,
         z[0] = z0; z[sz] = z1;
         return;
     }
+    switch (m) {
+        case 3: run_real_3(b, a, x, sx, y, sy, n, z, sz); return;
+        case 4: run_real_4(b, a, x, sx, y, sy, n, z, sz); return;
+        case 5: run_real_5(b, a, x, sx, y, sy, n, z, sz); return;
+        case 6: run_real_6(b, a, x, sx, y, sy, n, z, sz); return;
+        case 7: run_real_7(b, a, x, sx, y, sy, n, z, sz); return;
+        case 8: run_real_8(b, a, x, sx, y, sy, n, z, sz); return;
+        default: break;
+    }
+    /* Higher orders: a contiguous local copy of the state (the strided state
+     * blocks vectorising the update). The same updates in the same order. */
+    double* zz = malloc((size_t)m * sizeof(double));
+    if (!zz) {
+        for (int64_t k = 0; k < n; k++) {
+            double xk = x[k * sx];
+            double yk = z[0] + b[0] * xk;
+            for (int64_t i = 0; i < m - 1; i++)
+                z[i * sz] = z[(i + 1) * sz] + xk * b[i + 1] - yk * a[i + 1];
+            z[(m - 1) * sz] = xk * b[m] - yk * a[m];
+            y[k * sy] = yk;
+        }
+        return;
+    }
+    for (int64_t i = 0; i < m; i++) zz[i] = z[i * sz];
+    const double* b1 = b + 1;
+    const double* a1 = a + 1;
     for (int64_t k = 0; k < n; k++) {
         double xk = x[k * sx];
-        double yk = z[0] + b[0] * xk;
+        double yk = zz[0] + b[0] * xk;
         for (int64_t i = 0; i < m - 1; i++)
-            z[i * sz] = z[(i + 1) * sz] + xk * b[i + 1] - yk * a[i + 1];
-        z[(m - 1) * sz] = xk * b[m] - yk * a[m];
+            zz[i] = zz[i + 1] + xk * b1[i] - yk * a1[i];
+        zz[m - 1] = xk * b[m] - yk * a[m];
         y[k * sy] = yk;
     }
+    for (int64_t i = 0; i < m; i++) z[i * sz] = zz[i];
+    free(zz);
 }
 
 /* Complex coefficients over complex data (both interleaved). */
@@ -117,8 +173,14 @@ static void run_cplx(const double* b, const double* a, int64_t m,
 
 void sig_lfilter_run(const SigLFilter* f, const double* x, double* y, int64_t n,
                      ptrdiff_t stride, bool data_cplx, double* z) {
+    sig_lfilter_run2(f, x, stride, y, stride, n, data_cplx, z);
+}
+
+void sig_lfilter_run2(const SigLFilter* f, const double* x, ptrdiff_t sx, double* y, ptrdiff_t sy,
+                      int64_t n, bool data_cplx, double* z) {
+    if (n <= 0) return;
     if (!f->cplx && !data_cplx) {
-        run_real(f->b, f->a, f->m, x, stride, y, stride, n, z, 1);
+        run_real(f->b, f->a, f->m, x, sx, y, sy, n, z, 1);
         return;
     }
     if (!f->cplx) {
@@ -126,8 +188,8 @@ void sig_lfilter_run(const SigLFilter* f, const double* x, double* y, int64_t n,
          * coefficients, so the real and imaginary parts are filtered
          * independently -- two real passes over the interleaved halves, with
          * the interleaved state's halves as their states. */
-        run_real(f->b, f->a, f->m, x, 2 * stride, y, 2 * stride, n, z, 2);
-        run_real(f->b, f->a, f->m, x + 1, 2 * stride, y + 1, 2 * stride, n, z + 1, 2);
+        run_real(f->b, f->a, f->m, x, 2 * sx, y, 2 * sy, n, z, 2);
+        run_real(f->b, f->a, f->m, x + 1, 2 * sx, y + 1, 2 * sy, n, z + 1, 2);
         return;
     }
     if (!data_cplx) {
@@ -135,7 +197,7 @@ void sig_lfilter_run(const SigLFilter* f, const double* x, double* y, int64_t n,
          * data here (the output is complex); treat a real input as such. */
         return;
     }
-    run_cplx(f->b, f->a, f->m, x, stride, y, stride, n, z);
+    run_cplx(f->b, f->a, f->m, x, sx, y, sy, n, z);
 }
 
 void sig_lfiltic(const SigLFilter* f, const double* ypast, int64_t ny,

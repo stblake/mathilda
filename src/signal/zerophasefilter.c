@@ -36,21 +36,11 @@
 
 typedef enum { ZP_ODD, ZP_EVEN, ZP_CONST, ZP_NONE } ZPPad;
 
-/* Run the filter over n samples of `x` (contiguous; complex when cp) forward
- * or reversed, from state zi * s0 where s0 is the first sample the pass
- * sees. `y` receives the outputs in the original order. */
-static void pass(const SigLFilter* f, bool cp, const double* zi, const double* x,
-                 double* y, int64_t n, bool reverse, double* z, double* tmp) {
-    int64_t m = f->m;
-    size_t w = cp ? 2 : 1;
-    const double* src = x;
-    if (reverse) {
-        for (int64_t k = 0; k < n; k++)
-            for (size_t t = 0; t < w; t++) tmp[w*k + t] = x[w*(n-1-k) + t];
-        src = tmp;
-    }
-    double s0r = src[0], s0i = cp ? src[1] : 0.0;
-    for (int64_t i = 0; i < m; i++) {
+/* The pass's initial state: zi scaled by the first sample it sees (`s0`,
+ * interleaved when cp). */
+static void scaled_state(const SigLFilter* f, bool cp, const double* zi, const double* s0, double* z) {
+    double s0r = s0[0], s0i = cp ? s0[1] : 0.0;
+    for (int64_t i = 0; i < f->m; i++) {
         if (cp) {
             double zr = f->cplx ? zi[2*i] : zi[i], zim = f->cplx ? zi[2*i+1] : 0.0;
             z[2*i] = zr * s0r - zim * s0i;
@@ -59,43 +49,53 @@ static void pass(const SigLFilter* f, bool cp, const double* zi, const double* x
             z[i] = zi[i] * s0r;
         }
     }
-    double* dst = reverse ? tmp : y;
-    sig_lfilter_run(f, src, dst, n, 1, cp, z);
-    if (reverse)
-        for (int64_t k = 0; k < n; k++)
-            for (size_t t = 0; t < w; t++) y[w*(n-1-k) + t] = tmp[w*k + t];
 }
 
-/* The padding method over one line. */
+/* The padding method over one line: x (n samples, stride xs in values) to
+ * out (stride os). Two passes over one buffer and nothing else: the forward
+ * pass reads the two constructed pads and the data where it lies, and the
+ * backward pass runs in place with a negative stride, writing the data part
+ * straight into `out` and never computing the left pad's outputs, which are
+ * discarded. The same arithmetic, in the same order, as filtering the
+ * extended line, reversing, filtering and reversing (scipy filtfilt). */
 static bool zp_pad_line(const SigLFilter* f, bool cp, const double* zi, ZPPad mode,
-                        int64_t edge, const double* x, int64_t n, double* out) {
+                        int64_t edge, const double* x, ptrdiff_t xs, int64_t n,
+                        double* out, ptrdiff_t os) {
     size_t w = cp ? 2 : 1;
     int64_t N = n + 2 * edge;
-    double* ext = malloc((size_t)N * w * sizeof(double));
     double* y = malloc((size_t)N * w * sizeof(double));
-    double* tmp = malloc((size_t)N * w * sizeof(double));
+    double* pads = malloc((size_t)(edge > 0 ? 2 * edge : 1) * w * sizeof(double));
     double* z = malloc((size_t)(f->m > 0 ? f->m : 1) * 2 * sizeof(double));
-    if (!ext || !y || !tmp || !z) { free(ext); free(y); free(tmp); free(z); return false; }
+    if (!y || !pads || !z) { free(y); free(pads); free(z); return false; }
+    double* lp = pads;                 /* the left pad, in time order */
+    double* rp = pads + w * (size_t)edge;
     for (size_t t = 0; t < w; t++) {
-        double x0 = x[t], xl = x[w*(n-1) + t];
+        double x0 = x[t], xl = x[w * (size_t)((n - 1) * xs) + t];
         for (int64_t i = 0; i < edge; i++) {
             double lv, rv;
-            int64_t li = edge - i;               /* left sample i mirrors x[edge - i] */
-            int64_t ri = n - 2 - i;              /* right sample i mirrors x[n - 2 - i] */
+            double xli = x[w * (size_t)((edge - i) * xs) + t];   /* left sample i mirrors x[edge - i] */
+            double xri = x[w * (size_t)((n - 2 - i) * xs) + t];  /* right sample i mirrors x[n - 2 - i] */
             switch (mode) {
-                case ZP_ODD:   lv = 2.0 * x0 - x[w*li + t]; rv = 2.0 * xl - x[w*ri + t]; break;
-                case ZP_EVEN:  lv = x[w*li + t];            rv = x[w*ri + t];            break;
-                default:       lv = x0;                     rv = xl;                     break;
+                case ZP_ODD:   lv = 2.0 * x0 - xli; rv = 2.0 * xl - xri; break;
+                case ZP_EVEN:  lv = xli;            rv = xri;            break;
+                default:       lv = x0;             rv = xl;             break;
             }
-            ext[w*i + t] = lv;
-            ext[w*(edge + n + i) + t] = rv;
+            lp[w*i + t] = lv;
+            rp[w*i + t] = rv;
         }
-        for (int64_t k = 0; k < n; k++) ext[w*(edge + k) + t] = x[w*k + t];
     }
-    pass(f, cp, zi, ext, y, N, false, z, tmp);
-    pass(f, cp, zi, y, y, N, true, z, tmp);
-    memcpy(out, y + w * (size_t)edge, (size_t)n * w * sizeof(double));
-    free(ext); free(y); free(tmp); free(z);
+    /* forward, from zi times the first extended sample */
+    scaled_state(f, cp, zi, edge > 0 ? lp : x, z);
+    sig_lfilter_run2(f, lp, 1, y, 1, edge, cp, z);
+    sig_lfilter_run2(f, x, xs, y + w * (size_t)edge, 1, n, cp, z);
+    sig_lfilter_run2(f, rp, 1, y + w * (size_t)(edge + n), 1, edge, cp, z);
+    /* backward, from zi times the last forward output */
+    double* last = y + w * (size_t)(N - 1);
+    scaled_state(f, cp, zi, last, z);
+    sig_lfilter_run2(f, last, -1, last, -1, edge, cp, z);
+    double* dlast = y + w * (size_t)(edge + n - 1);
+    sig_lfilter_run2(f, dlast, -1, out + w * (size_t)((n - 1) * os), -os, n, cp, z);
+    free(y); free(pads); free(z);
     return true;
 }
 
@@ -275,6 +275,13 @@ Expr* builtin_zero_phase_filter(Expr* res) {
     double* out = malloc((size_t)(n * nch) * w * sizeof(double));
     bool ok = zi && line && lout && out && (gust || sig_lfilter_zi(&f, zi));
     for (int64_t c = 0; ok && c < nch; c++) {
+        if (!gust && (!cp || f.cplx) && (xb.cplx || !cp)) {
+            /* the data's own layout: filter channel c in place of copying it
+             * out and back */
+            ok = zp_pad_line(&f, cp, zi, mode, edge, xb.data + w * (size_t)c, nch, n,
+                             out + w * (size_t)c, nch);
+            continue;
+        }
         for (int64_t k = 0; k < n; k++) {
             size_t s = (size_t)(k * nch + c);
             if (cp) { line[2*k] = xb.cplx ? xb.data[2*s] : xb.data[s];
@@ -291,13 +298,13 @@ Expr* builtin_zero_phase_filter(Expr* res) {
                 if (ok) {
                     for (int64_t k = 0; k < n; k++) rl[k] = line[w*k + part];
                     ok = gust ? zp_gust_line(&f, rl, n, irlen, ro)
-                              : zp_pad_line(&f, false, zi, mode, edge, rl, n, ro);
+                              : zp_pad_line(&f, false, zi, mode, edge, rl, 1, n, ro, 1);
                     for (int64_t k = 0; ok && k < n; k++) lout[w*k + part] = ro[k];
                 }
                 free(rl); free(ro);
             }
         } else {
-            ok = zp_pad_line(&f, cp, zi, mode, edge, line, n, lout);
+            ok = zp_pad_line(&f, cp, zi, mode, edge, line, 1, n, lout, 1);
         }
         for (int64_t k = 0; ok && k < n; k++) {
             size_t s = (size_t)(k * nch + c);

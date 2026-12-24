@@ -64,6 +64,26 @@ static void filter_line(const RFSpec* S, const double* src, int64_t L, ptrdiff_t
     int64_t q = S->q, m = S->f.m;
     bool cp = S->cplx;
     size_t w = cp ? 2 : 1;
+    if (!S->fir && S->pad.mode != SIG_PAD_NONE && dst_st == st) {
+        /* IIR with history: only the q history samples are needed (for the
+         * initial state, lfiltic); the line itself is filtered straight from
+         * src into dst -- no copy of the line in or out (in place when they
+         * coincide: each sample is read before it is written). */
+        double* xpast = work;                    /* reversed: {x[-1], x[-2], ...} */
+        for (int64_t k = 1; k <= q; k++) {
+            double vr, vi;
+            if (S->pad.mode == SIG_PAD_CONST) { vr = S->pad.cr; vi = S->pad.ci; }
+            else {
+                int64_t i = sig_pad_index(S->pad.mode, k, L);
+                vr = cp ? src[2 * i * st] : src[i * st];
+                vi = cp ? src[2 * i * st + 1] : 0.0;
+            }
+            if (cp) { xpast[2*(k-1)] = vr; xpast[2*(k-1)+1] = vi; } else xpast[k-1] = vr;
+        }
+        sig_lfiltic(&S->f, S->yinit, S->ny, xpast, q, cp, z);
+        sig_lfilter_run(&S->f, src, dst, L, st, cp, z);
+        return;
+    }
     /* Extended line: q history samples (x[-q] .. x[-1]) then the data. */
     double* ext = work;
     for (int64_t k = 1; k <= q; k++) {
@@ -276,11 +296,15 @@ static Expr* rf_impl(const Expr* C, Expr* const* A, size_t argc, const Expr* pad
         size_t w = cp ? 2 : 1;
         /* The working array, complex when the run is. */
         size_t tot = (size_t)xb.total;
-        double* cur = malloc((tot ? tot : 1) * w * sizeof(double));
-        for (size_t k = 0; k < tot; k++) {
-            if (cp) { cur[2*k] = xb.cplx ? xb.data[2*k] : xb.data[k];
-                      cur[2*k+1] = xb.cplx ? xb.data[2*k+1] : 0.0; }
-            else cur[k] = xb.data[k];
+        /* `in` is the array the next level reads: the ingested buffer itself
+         * for the first level (borrowed or not, never written), unless real data
+         * must be widened for a complex run. `cur` is the array we own. */
+        double* cur = NULL;
+        const double* in = xb.data;
+        if (cp && !xb.cplx) {
+            cur = malloc((tot ? tot : 1) * 2 * sizeof(double));
+            if (cur) for (size_t k = 0; k < tot; k++) { cur[2*k] = xb.data[k]; cur[2*k+1] = 0.0; }
+            in = cur;
         }
         int64_t maxL = 0;
         for (int i = 0; i < rank; i++) if (dims[i] > maxL) maxL = dims[i];
@@ -288,7 +312,8 @@ static Expr* rf_impl(const Expr* C, Expr* const* A, size_t argc, const Expr* pad
         double* z = malloc(((size_t)(S.f.m > 0 ? S.f.m : 1)) * 2 * sizeof(double));
         /* One level at a time: lines along axis `ax` have stride = product of
          * the later dims; the output of that level may be shorter (None). */
-        for (int ax = 0; ax < rank && cur; ax++) {
+        bool failed = (cp && !xb.cplx && !cur);
+        for (int ax = 0; ax < rank && !failed; ax++) {
             int64_t L = dims[ax];
             int64_t drop = (S.pad.mode == SIG_PAD_NONE) ? S.q : 0;
             int64_t Lout = L - drop;
@@ -297,18 +322,21 @@ static Expr* rf_impl(const Expr* C, Expr* const* A, size_t argc, const Expr* pad
             for (int i = ax + 1; i < rank; i++) inner *= dims[i];
             for (int i = 0; i < ax; i++) outer *= dims[i];
             size_t ntot = (size_t)(outer * Lout * inner);
-            double* nxt = (Lout == L) ? cur : malloc((ntot ? ntot : 1) * w * sizeof(double));
+            double* nxt = (Lout == L && cur) ? cur : malloc((ntot ? ntot : 1) * w * sizeof(double));
+            if (!nxt) { failed = true; break; }
             for (int64_t o = 0; o < outer; o++)
-                for (int64_t in = 0; in < inner; in++) {
-                    const double* src = cur + w * (size_t)(o * L * inner + in);
-                    double* dst = nxt + w * (size_t)(o * Lout * inner + in);
+                for (int64_t i = 0; i < inner; i++) {
+                    const double* src = in + w * (size_t)(o * L * inner + i);
+                    double* dst = nxt + w * (size_t)(o * Lout * inner + i);
                     filter_line(&S, src, L, inner, dst, inner, work, z);
                 }
             if (nxt != cur) { free(cur); cur = nxt; }
+            in = cur;
             dims[ax] = Lout;
         }
         free(work); free(z);
-        if (cur) result = sig_emit(xb.like, rank, dims, cur, cp);
+        if (!failed && cur) result = sig_emit(xb.like, rank, dims, cur, cp);
+        else free(cur);
     } else {
         msg_coeff(C);
     }

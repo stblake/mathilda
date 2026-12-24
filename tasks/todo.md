@@ -3154,3 +3154,16 @@ components, kLCM mod mu, Tuitman over K); 0 wrong answers, 0 false certificates.
   (2) post-processing a coefficient must precede the numeric guard, never follow it (a wrong answer
   the R4 suite caught); (3) a pre-pass that misses must cost nothing: pick its only candidate from an
   invariant (norm degrees), not by search (53 s -> 0.6 s).
+
+
+# Signal processing: at least as fast as scipy (2026-12-25, from v0.7416)
+
+Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-*.md. Survey: ~30 rows slower.
+- [ ] A  benchmark 279 covers every head with a scipy/numpy twin (min of 7, inputs precomputed)
+- [ ] B  shared adapter overhead (RecurrenceFilter order 1: 7.0 ms vs ~1.3 ms kernel)
+- [ ] C  algorithmic: DPSS ratios O(M^2 K), ShortTimeFourier object, FindPeaks scale space,
+         SignalPeaks Distance sort, PeakProminences packed bases, PolynomialDeconvolve
+- [ ] D  boxing/per-call: SignalPeaks pairs (kept, per user), Downsample/Upsample, MeanFilter,
+         MedianFilter, SavitzkyGolayMatrix, ToDiscreteTimeModel/ToSecondOrderSections in C
+- [ ] E  kernels: lfilter state in registers, remez, Fourier awkward sizes, near-1.0 rows
+- [ ] F  re-run 279 + 17 twice; every row <= 1.00 (or documented floor); docs, changelog

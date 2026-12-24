@@ -161,11 +161,12 @@ static bool line_sosfiltfilt(const double* sos, int64_t ns, double* x, int64_t n
     }
     for (int64_t j = 0; j < 2 * ns; j++) z[j] = c->zi[j] * ext[0];
     sig_sosfilt(sos, ns, ext, L, 1, z);
+    /* the backward pass in place with a negative stride (no reversal copies),
+     * stopping before the left pad, whose outputs are discarded */
     double y0 = ext[L - 1];
-    for (int64_t k = 0; k < L / 2; k++) { double t = ext[k]; ext[k] = ext[L - 1 - k]; ext[L - 1 - k] = t; }
     for (int64_t j = 0; j < 2 * ns; j++) z[j] = c->zi[j] * y0;
-    sig_sosfilt(sos, ns, ext, L, 1, z);
-    for (int64_t k = 0; k < n; k++) x[k * stride] = ext[L - 1 - e - k];
+    sig_sosfilt(sos, ns, ext + (L - 1), L - e, -1, z);
+    for (int64_t k = 0; k < n; k++) x[k * stride] = ext[e + k];
     free(ext); free(z);
     return true;
 }

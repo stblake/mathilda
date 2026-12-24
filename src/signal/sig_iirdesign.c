@@ -614,20 +614,62 @@ bool sig_zpk2sos(const SigZPK* f, double** sosp, int64_t* nsecp) {
     return true;
 }
 
-void sig_sosfilt(const double* sos, int64_t nsec, double* x, int64_t n, ptrdiff_t stride, double* zi) {
+/* sosfilt over groups of sections, sample-major within a group so the
+ * groups' recurrences overlap in the pipeline, with every state and
+ * coefficient in a local (the states would otherwise live in memory: they may
+ * alias x). Each section sees the same input sequence and does the same
+ * arithmetic in the same order as the one-sample-through-all-sections loop,
+ * so the result is bit-identical; only the interleaving changes. */
+#define SOS_SEC_LOAD(j) \
+    const double b0_##j = r[6*(j)], b1_##j = r[6*(j)+1], b2_##j = r[6*(j)+2], \
+                 a1_##j = r[6*(j)+4], a2_##j = r[6*(j)+5]; \
+    double z0_##j = z[2*(j)], z1_##j = z[2*(j)+1];
+#define SOS_SEC_STEP(j) do { \
+    double xn_ = b0_##j * xc + z0_##j; \
+    z0_##j = b1_##j * xc - a1_##j * xn_ + z1_##j; \
+    z1_##j = b2_##j * xc - a2_##j * xn_; \
+    xc = xn_; } while (0)
+#define SOS_SEC_STORE(j) z[2*(j)] = z0_##j; z[2*(j)+1] = z1_##j;
+
+static void sosfilt4(const double* r, double* x, int64_t n, ptrdiff_t stride, double* z) {
+    SOS_SEC_LOAD(0) SOS_SEC_LOAD(1) SOS_SEC_LOAD(2) SOS_SEC_LOAD(3)
     for (int64_t t = 0; t < n; t++) {
         double xc = x[t * stride];
-        for (int64_t s = 0; s < nsec; s++) {
-            const double* r = sos + 6 * s;
-            double* z = zi + 2 * s;
-            double xn = r[0] * xc + z[0];
-            z[0] = r[1] * xc - r[4] * xn + z[1];
-            z[1] = r[2] * xc - r[5] * xn;
-            xc = xn;
-        }
+        SOS_SEC_STEP(0); SOS_SEC_STEP(1); SOS_SEC_STEP(2); SOS_SEC_STEP(3);
         x[t * stride] = xc;
     }
+    SOS_SEC_STORE(0) SOS_SEC_STORE(1) SOS_SEC_STORE(2) SOS_SEC_STORE(3)
 }
+
+static void sosfilt2(const double* r, double* x, int64_t n, ptrdiff_t stride, double* z) {
+    SOS_SEC_LOAD(0) SOS_SEC_LOAD(1)
+    for (int64_t t = 0; t < n; t++) {
+        double xc = x[t * stride];
+        SOS_SEC_STEP(0); SOS_SEC_STEP(1);
+        x[t * stride] = xc;
+    }
+    SOS_SEC_STORE(0) SOS_SEC_STORE(1)
+}
+
+static void sosfilt1(const double* r, double* x, int64_t n, ptrdiff_t stride, double* z) {
+    SOS_SEC_LOAD(0)
+    for (int64_t t = 0; t < n; t++) {
+        double xc = x[t * stride];
+        SOS_SEC_STEP(0);
+        x[t * stride] = xc;
+    }
+    SOS_SEC_STORE(0)
+}
+
+void sig_sosfilt(const double* sos, int64_t nsec, double* x, int64_t n, ptrdiff_t stride, double* zi) {
+    int64_t s = 0;
+    for (; s + 4 <= nsec; s += 4) sosfilt4(sos + 6 * s, x, n, stride, zi + 2 * s);
+    for (; s + 2 <= nsec; s += 2) sosfilt2(sos + 6 * s, x, n, stride, zi + 2 * s);
+    for (; s < nsec; s++)         sosfilt1(sos + 6 * s, x, n, stride, zi + 2 * s);
+}
+#undef SOS_SEC_LOAD
+#undef SOS_SEC_STEP
+#undef SOS_SEC_STORE
 
 bool sig_sosfilt_zi(const double* sos, int64_t nsec, double* zi) {
     double scale = 1.0;

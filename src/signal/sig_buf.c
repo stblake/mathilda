@@ -3,6 +3,7 @@
 #include "sig_buf.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -105,6 +106,27 @@ static bool list_walk(const Expr* e, int lvl, int rank, const int64_t* dims,
     return true;
 }
 
+/* True when no element is an inf or a NaN. An integer reduction over the bit
+ * patterns, so it vectorises with plain SSE2 (a scalar isfinite() loop with an
+ * early exit does not, and cost ~1.5 ms per 10^6 samples, as much as the
+ * order-1 recurrence it guarded): (bits & EXP) + 2^52 carries into the sign
+ * bit exactly when the exponent field is all ones. Blocks keep the early exit
+ * cheap. */
+static bool all_finite(const double* d, size_t n) {
+    const uint64_t EXP = UINT64_C(0x7ff0000000000000), ONE = UINT64_C(0x0010000000000000);
+    for (size_t b = 0; b < n; b += 4096) {
+        size_t e = (n - b < 4096) ? n : b + 4096;
+        uint64_t bad = 0;
+        for (size_t k = b; k < e; k++) {
+            uint64_t u;
+            memcpy(&u, d + k, sizeof u);
+            bad |= (u & EXP) + ONE;
+        }
+        if (bad >> 63) return false;
+    }
+    return true;
+}
+
 static bool rank_ok(int rank, unsigned flags) {
     if (rank < 1 || rank > SIG_MAX_RANK) return false;
     if (flags & SIG_ANYRANK) return true;
@@ -144,9 +166,7 @@ bool sig_buf_ingest(const Expr* e, unsigned flags, SigBuf* out) {
         }
         /* A buffer may still hold an inf/NaN (a user-built NDArray); decline it
          * like a List leaf would be declined. */
-        size_t cnt = tot * (cplx ? 2 : 1);
-        for (size_t k = 0; k < cnt; k++)
-            if (!isfinite(out->data[k])) { sig_buf_free(out); return false; }
+        if (!all_finite(out->data, tot * (cplx ? 2 : 1))) { sig_buf_free(out); return false; }
         return true;
     }
 

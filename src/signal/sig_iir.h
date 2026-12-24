@@ -40,6 +40,12 @@ void sig_lfilter_free(SigLFilter* f);
 void sig_lfilter_run(const SigLFilter* f, const double* x, double* y, int64_t n,
                      ptrdiff_t stride, bool data_cplx, double* z);
 
+/* sig_lfilter_run with separate input and output strides (either may be
+ * negative: x = last sample, sx = -1 runs a line backwards in place, which is
+ * the reversed pass of a zero-phase filter without the two reversal copies). */
+void sig_lfilter_run2(const SigLFilter* f, const double* x, ptrdiff_t sx, double* y, ptrdiff_t sy,
+                      int64_t n, bool data_cplx, double* z);
+
 /* The initial state that makes the filter continue from past outputs
  * ypast = {y[-1], y[-2], ...} (ny of them) and past inputs
  * xpast = {x[-1], x[-2], ...} (nx), as scipy.signal.lfiltic. Values beyond
