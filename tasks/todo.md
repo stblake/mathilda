@@ -1,6 +1,6 @@
 # Signal processing subsystem (2026-12-24, user: plan "core signal processing routines in both matlab and scipy.signal")
 Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-of-860707c4-d7bb-457c-a7b9-1c51eab72b54.md. src/signal/, machine precision only, WL names else new System` names, TF+SS core.
-- [ ] Phase 0: substrate (src/signal wiring, sig_buf, sig_fft + non-FFTW fallback, sig_poly, A_NDFNV opcode, docs page + design doc)
+- [x] Phase 0: substrate (src/signal wiring, sig_buf, sig_fft + non-FFTW fallback, sig_poly, A_NDFNV opcode, docs page + design doc)
 - [ ] Phase 1: filtering/convolution/resampling (RecurrenceFilter, ZeroPhaseFilter, PolyphaseFilter, RationalResample, ArrayResample, Decimate, Down/Upsample, Detrend, MedianFilter 1-D, WienerFilter, SavitzkyGolay*, ChirpZTransform, AnalyticSignal, PhaseUnwrap, Correlation/CovarianceFunction, PolynomialDeconvolve, ListConvolve r2c/OA)
 - [ ] Phase 2: windows + waveforms (23 WL windows, WindowSequence, KaiserWindowParameters, Square/Sawtooth/TriangleWave, ChirpSignal, GaussianPulse, Array fast path)
 - [ ] Phase 3: spectral core + peaks (PeriodogramArray, WelchSpectrum, SpectrogramArray, ShortTimeFourier*, CepstrumArray, FindPeaks, PeakDetect, PeakProminences, PeakWidths)
@@ -10,6 +10,7 @@ Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-of-860707c4-
 - [ ] Phase 7: advanced spectral (LombScarglePeriodogram, CrossSpectralDensity, SpectralCoherence, SlepianSequences, MultitaperSpectrum, ComplexCepstrum)
 - [ ] Phase 8: system identification (TransferFunctionResidues, LevinsonDurbin, LinearPredictionCoefficients, FrequencyResponseFit, PronyFit)
 - [ ] Phase 9: spline filters (SplineFilterCoefficients, SplineFilterEvaluate, SplineSmoothingFilter, SymmetricRecurrenceFilter, GaussianSpline)
+- [ ] PRE-EXISTING (found 2026-12-25, outside the plan's scope): GaussianFilter on a data array differs from WL at the edges (WL GaussianFilter[{1.,5.,2.,8.,3.,9.,4.},1] starts 1.39752, Mathilda 1.42603); MedianFilter/MeanFilter edges are in Phase 1 (WL shrinks the window).
 - [ ] Phase 10: benchmark vs scipy (benchmarks/NN-signal-processing), design doc final, USE_FFTW=0 / USE_LAPACK=0 runs
 
 # Integrate Method -> "LaurentPolynomialReduction" (2026-12-24, v0.7399)

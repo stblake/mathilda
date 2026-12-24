@@ -8,4 +8,18 @@
  * rebuilt call, and returns a fresh NDArray of the promised dtype or declines.
  */
 #ifdef SIGNAL_NDFNV_ROWS
+    /* RecurrenceFilter[{a, b}, x], with initial outputs and/or a Padding rule.
+     * Rank 1 or 2 data (a matrix is filtered along both levels); complex when
+     * any operand is ('W': an all-integer call widens to Real). A complex
+     * Padding constant over real operands makes the interpreter's answer
+     * complex, which the VM's dtype check turns into a decline. */
+    { "RecurrenceFilter", "Pv",   builtin_recurrence_filter, 'W', 0, 1, 0 },
+    { "RecurrenceFilter", "Pva",  builtin_recurrence_filter, 'W', 0, 1, 0 },
+    { "RecurrenceFilter", "Pvk",  builtin_recurrence_filter, 'W', 0, 1, 0 },
+    { "RecurrenceFilter", "Pvak", builtin_recurrence_filter, 'W', 0, 1, 0 },
+    /* ZeroPhaseFilter[{a, b}, x] with up to three option rules. */
+    { "ZeroPhaseFilter", "Pv",    builtin_zero_phase_filter, 'W', 0, 1, 0 },
+    { "ZeroPhaseFilter", "Pvk",   builtin_zero_phase_filter, 'W', 0, 1, 0 },
+    { "ZeroPhaseFilter", "Pvkk",  builtin_zero_phase_filter, 'W', 0, 1, 0 },
+    { "ZeroPhaseFilter", "Pvkkk", builtin_zero_phase_filter, 'W', 0, 1, 0 },
 #endif

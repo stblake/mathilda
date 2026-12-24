@@ -63,25 +63,52 @@ bool sig_scalar_int(const Expr* e, int64_t* out) {
     return true;
 }
 
-/* Shape of a nested List of rank <= 2: dims[0] = rows, dims[1] = columns (or 0
- * when rank 1). False for a jagged or deeper structure. */
-static bool list_shape(const Expr* e, int* rank, int64_t* d0, int64_t* d1) {
-    size_t n = e->data.function.arg_count;
-    *d0 = (int64_t)n; *d1 = 0;
-    if (n == 0) { *rank = 1; return true; }
-    bool first_list = is_list(e->data.function.args[0]);
-    if (!first_list) {
-        for (size_t i = 0; i < n; i++) if (is_list(e->data.function.args[i])) return false;
-        *rank = 1; return true;
+/* Shape of a rectangular nested List: rank and dims, false when jagged or
+ * deeper than SIG_MAX_RANK. The depth is read down the first element and then
+ * every element is checked against it. */
+static bool list_dims(const Expr* e, int* rank, int64_t* dims) {
+    int r = 0;
+    const Expr* p = e;
+    while (is_list(p)) {
+        if (r >= SIG_MAX_RANK) return false;
+        dims[r++] = (int64_t)p->data.function.arg_count;
+        if (p->data.function.arg_count == 0) break;
+        p = p->data.function.args[0];
     }
-    size_t m = e->data.function.args[0]->data.function.arg_count;
-    for (size_t i = 0; i < n; i++) {
-        const Expr* row = e->data.function.args[i];
-        if (!is_list(row) || row->data.function.arg_count != m) return false;
-        for (size_t j = 0; j < m; j++) if (is_list(row->data.function.args[j])) return false;
-    }
-    *rank = 2; *d1 = (int64_t)m;
+    *rank = r;
     return true;
+}
+
+/* Walk the leaves of a rectangular list in row-major order, checking shape. */
+static bool list_walk(const Expr* e, int lvl, int rank, const int64_t* dims,
+                      double* re, double** im, size_t total, size_t* k, unsigned flags) {
+    if (lvl == rank) {
+        if (is_list(e)) return false;
+        double a, b;
+        if (!leaf_value(e, &a, &b, 0)) return false;
+        re[*k] = a;
+        if (b != 0.0 || *im) {
+            if (!(flags & SIG_COMPLEX)) return false;
+            if (!*im) {
+                *im = calloc(total ? total : 1, sizeof(double));
+                if (!*im) return false;
+            }
+            (*im)[*k] = b;
+        }
+        (*k)++;
+        return true;
+    }
+    if (!is_list(e) || (int64_t)e->data.function.arg_count != dims[lvl]) return false;
+    for (int64_t i = 0; i < dims[lvl]; i++)
+        if (!list_walk(e->data.function.args[i], lvl + 1, rank, dims, re, im, total, k, flags))
+            return false;
+    return true;
+}
+
+static bool rank_ok(int rank, unsigned flags) {
+    if (rank < 1 || rank > SIG_MAX_RANK) return false;
+    if (flags & SIG_ANYRANK) return true;
+    return (rank == 1 && (flags & SIG_RANK1)) || (rank == 2 && (flags & SIG_RANK2));
 }
 
 bool sig_buf_ingest(const Expr* e, unsigned flags, SigBuf* out) {
@@ -91,16 +118,16 @@ bool sig_buf_ingest(const Expr* e, unsigned flags, SigBuf* out) {
 
     if (is_ndarray(e)) {
         int rank = e->data.ndarray.rank;
-        if (!((rank == 1 && (flags & SIG_RANK1)) || (rank == 2 && (flags & SIG_RANK2)))) return false;
+        if (!rank_ok(rank, flags)) return false;
         NDType dt = e->data.ndarray.dtype;
         bool src_c = ndt_is_complex(dt);
         if (src_c && !(flags & SIG_COMPLEX)) return false;
-        int64_t n = e->data.ndarray.dims[0];
-        int64_t nch = (rank == 2) ? e->data.ndarray.dims[1] : 1;
-        if ((flags & SIG_NONEMPTY) && (n == 0 || nch == 0)) return false;
-        size_t tot = (size_t)n * (size_t)nch;
+        size_t tot = 1;
+        for (int i = 0; i < rank; i++) { out->dims[i] = e->data.ndarray.dims[i]; tot *= (size_t)out->dims[i]; }
+        if ((flags & SIG_NONEMPTY) && tot == 0) return false;
         bool cplx = src_c || want_c;
-        out->n = n; out->nch = nch; out->rank = rank; out->cplx = cplx; out->like = e;
+        out->n = out->dims[0]; out->nch = out->n ? (int64_t)(tot / (size_t)out->n) : 0;
+        out->rank = rank; out->total = (int64_t)tot; out->cplx = cplx; out->like = e;
         if ((dt == NDT_FLOAT64 && !cplx) || (dt == NDT_COMPLEX64 && cplx)) {
             out->data = (double*)e->data.ndarray.data;   /* borrowed, zero copy */
             out->owned = false;
@@ -124,46 +151,34 @@ bool sig_buf_ingest(const Expr* e, unsigned flags, SigBuf* out) {
     }
 
     if (!is_list(e)) return false;
-    int rank; int64_t d0, d1;
-    if (!list_shape(e, &rank, &d0, &d1)) return false;
-    if (!((rank == 1 && (flags & SIG_RANK1)) || (rank == 2 && (flags & SIG_RANK2)))) return false;
-    int64_t n = d0, nch = (rank == 2) ? d1 : 1;
-    if ((flags & SIG_NONEMPTY) && (n == 0 || nch == 0)) return false;
-    size_t tot = (size_t)n * (size_t)nch;
+    int rank;
+    int64_t dims[SIG_MAX_RANK];
+    if (!list_dims(e, &rank, dims) || !rank_ok(rank, flags)) return false;
+    size_t tot = 1;
+    for (int i = 0; i < rank; i++) tot *= (size_t)dims[i];
+    if ((flags & SIG_NONEMPTY) && tot == 0) return false;
 
     double* re = malloc((tot ? tot : 1) * sizeof(double));
     double* im = NULL;
     if (!re) return false;
-    for (int64_t t = 0; t < n; t++) {
-        const Expr* row = e->data.function.args[t];
-        for (int64_t c = 0; c < nch; c++) {
-            const Expr* leaf = (rank == 2) ? row->data.function.args[c] : row;
-            size_t k = (size_t)t * (size_t)nch + (size_t)c;
-            double a, b;
-            if (!leaf_value(leaf, &a, &b, 0)) { free(re); free(im); return false; }
-            re[k] = a;
-            if (b != 0.0 || im) {
-                if (!(flags & SIG_COMPLEX)) { free(re); free(im); return false; }
-                if (!im) {
-                    im = calloc(tot ? tot : 1, sizeof(double));
-                    if (!im) { free(re); return false; }
-                }
-                im[k] = b;
-            }
-        }
+    size_t k = 0;
+    if (!list_walk(e, 0, rank, dims, re, &im, tot, &k, flags) || k != tot) {
+        free(re); free(im); return false;
     }
-    /* A Complex leaf with a zero imaginary part (Complex[1., 0.]) never reaches
-     * the evaluator, so `im` is allocated exactly when the data is complex. */
+    /* A Complex leaf with a zero imaginary part never reaches the evaluator,
+     * so `im` is allocated exactly when the data is complex. */
     bool cplx = (im != NULL) || want_c;
     if (cplx) {
         double* d = malloc((tot ? tot : 1) * 2 * sizeof(double));
         if (!d) { free(re); free(im); return false; }
-        for (size_t k = 0; k < tot; k++) { d[2*k] = re[k]; d[2*k+1] = im ? im[k] : 0.0; }
+        for (size_t j = 0; j < tot; j++) { d[2*j] = re[j]; d[2*j+1] = im ? im[j] : 0.0; }
         free(re); free(im);
         re = d;
     }
     out->data = re; out->owned = true;
-    out->n = n; out->nch = nch; out->rank = rank; out->cplx = cplx; out->like = NULL;
+    for (int i = 0; i < rank; i++) out->dims[i] = dims[i];
+    out->n = dims[0]; out->nch = dims[0] ? (int64_t)(tot / (size_t)dims[0]) : 0;
+    out->rank = rank; out->total = (int64_t)tot; out->cplx = cplx; out->like = NULL;
     return true;
 }
 
@@ -200,9 +215,32 @@ bool sig_vector_cplx(const Expr* e, double** out, int64_t* n, bool* is_cplx) {
     return true;
 }
 
+const Expr* sig_list_view(const Expr* e, Expr** owned) {
+    *owned = NULL;
+    if (e && e->type == EXPR_NDARRAY && e->data.ndarray.rank >= 2) {
+        Expr* u = ndarray_unpack_top_level(e);
+        if (u) { *owned = u; return u; }
+    }
+    return e;
+}
+
 Expr* sig_box(double re, double im, bool cplx) {
     if (!cplx) return expr_new_real(re);
     return make_complex(expr_new_real(re), expr_new_real(im));
+}
+
+static Expr* emit_level(const double* buf, bool cplx, int rank, const int64_t* dims,
+                        int lvl, size_t* k) {
+    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)dims[lvl]);
+    for (int64_t i = 0; i < dims[lvl]; i++) {
+        if (lvl == rank - 1) {
+            size_t j = (*k)++;
+            L->data.function.args[i] = sig_box(buf[cplx ? 2*j : j], cplx ? buf[2*j+1] : 0.0, cplx);
+        } else {
+            L->data.function.args[i] = emit_level(buf, cplx, rank, dims, lvl + 1, k);
+        }
+    }
+    return L;
 }
 
 Expr* sig_emit(const Expr* like, int rank, const int64_t* dims, double* buf, bool cplx) {
@@ -220,24 +258,10 @@ Expr* sig_emit(const Expr* like, int rank, const int64_t* dims, double* buf, boo
         if (e) e->data.ndarray.present_as = NDA_HEAD_LIST;
         return e;
     }
-    /* Below the packing threshold (or with packing off): the ordinary List of
-     * boxed numbers that the same values would have been anyway. */
-    Expr* L;
-    if (rank == 1) {
-        L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)dims[0]);
-        for (int64_t k = 0; k < dims[0]; k++)
-            L->data.function.args[k] = sig_box(buf[cplx ? 2*k : k], cplx ? buf[2*k+1] : 0.0, cplx);
-    } else {
-        L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)dims[0]);
-        for (int64_t t = 0; t < dims[0]; t++) {
-            Expr* row = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)dims[1]);
-            for (int64_t c = 0; c < dims[1]; c++) {
-                size_t k = (size_t)t * (size_t)dims[1] + (size_t)c;
-                row->data.function.args[c] = sig_box(buf[cplx ? 2*k : k], cplx ? buf[2*k+1] : 0.0, cplx);
-            }
-            L->data.function.args[t] = row;
-        }
-    }
+    /* Below the packing threshold (or with packing off): the ordinary nested
+     * List of boxed numbers that the same values would have been anyway. */
+    size_t k = 0;
+    Expr* L = emit_level(buf, cplx, rank, dims, 0, &k);
     free(buf);
     return L;
 }

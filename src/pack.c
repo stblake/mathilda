@@ -754,6 +754,11 @@ static void pack_mark_aware_heads(void) {
          * pixel first. A 1024^2 float64 image through a 5x5 kernel spent its
          * time building 2 million Expr nodes, not convolving. */
         "ListConvolve", "ListCorrelate",
+        /* Signal processing (src/signal/): every numeric head reads a packed
+         * or NDArray buffer with zero copies through sig_buf_ingest and
+         * answers in the operand's presentation. None is INT64_OK: their
+         * answers are machine reals, so an int64 buffer is widened on ingest. */
+        "RecurrenceFilter", "ZeroPhaseFilter",
         /* Reductions and order statistics (src/ndreduce.c, src/stats.c).
          * MinMax joined on 2026-07-31 from the coverage sweep (experiment 20).
          * It delegates to Min and Max, each of which has had a buffer path all

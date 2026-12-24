@@ -1,8 +1,63 @@
 /* signal_internal.h — declarations shared inside src/signal/: every builtin's
- * entry point and its Compile[] delegate. Not part of the public API. */
+ * entry point, its Compile[] delegate, and the small adapters every head uses
+ * (registration, padding, messages). Not part of the public API. */
 #ifndef MATHILDA_SIGNAL_INTERNAL_H
 #define MATHILDA_SIGNAL_INTERNAL_H
 
+#include <stdbool.h>
+#include <stdint.h>
 #include "expr.h"
+
+/* ---- registration (signal_common.c) ---------------------------------- */
+
+/* Register a builtin with its attributes (ATTR_* bits; Protected is always
+ * added), its Information string, and -- when `opts` is non-NULL -- its
+ * Options[] defaults given as Mathilda source, e.g. "{Padding -> 0}". */
+void sig_register(const char* name, Expr* (*fn)(Expr*), uint32_t attrs,
+                  const char* doc, const char* opts);
+
+/* An expression as a freshly malloc'd InputForm string, for messages. */
+char* sig_str(const Expr* e);
+
+/* ---- padding (WL's ArrayPad vocabulary, used for a signal's history) --- */
+
+typedef enum {
+    SIG_PAD_CONST,      /* x[-k] = c                                   */
+    SIG_PAD_FIXED,      /* x[-k] = x[0]           ("Fixed")            */
+    SIG_PAD_PERIODIC,   /* x[-k] = x[L-k]         ("Periodic")         */
+    SIG_PAD_REFLECTED,  /* x[-k] = x[k]           ("Reflected")        */
+    SIG_PAD_REVERSED,   /* x[-k] = x[k-1]         ("Reversed")         */
+    SIG_PAD_NONE        /* no history: outputs that need it are dropped */
+} SigPadMode;
+
+typedef struct {
+    SigPadMode mode;
+    double     cr, ci;  /* the constant, for SIG_PAD_CONST */
+} SigPad;
+
+/* Parse a Padding value. False for anything not in the vocabulary. */
+bool sig_pad_parse(const Expr* v, SigPad* out);
+
+/* The index into a line of length L that the history sample x[-k] (k >= 1)
+ * reads under `mode` (FIXED / PERIODIC / REFLECTED / REVERSED); always in
+ * [0, L). */
+int64_t sig_pad_index(SigPadMode mode, int64_t k, int64_t L);
+
+/* ---- filter coefficients ---------------------------------------------- */
+
+/* Parse a filter given as RecurrenceFilter's coefficient pair {alpha, beta}
+ * (denominator first; either may be a List, a packed List or an NDArray row,
+ * and the pair may arrive auto-packed as one 2 x k array) into *f.
+ * Returns 1 on success; 0 when the coefficients are symbolic (the caller
+ * leaves the call unevaluated, silently); -1 after emitting `head`::coeff for
+ * a malformed pair (not two non-empty vectors, or alpha0 == 0). A
+ * TransferFunctionModel is not handled here yet (returns 0). */
+#include "sig_iir.h"
+int sig_parse_filter(const char* head, const Expr* C, SigLFilter* f);
+
+/* ---- builtins ---------------------------------------------------------- */
+
+Expr* builtin_recurrence_filter(Expr* res);
+Expr* builtin_zero_phase_filter(Expr* res);
 
 #endif /* MATHILDA_SIGNAL_INTERNAL_H */

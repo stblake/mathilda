@@ -27,11 +27,17 @@
 #include <stdint.h>
 #include "expr.h"
 
+/* Highest rank a signal head accepts (an N-dimensional array is filtered
+ * separably along each level by the heads that take one). */
+#define SIG_MAX_RANK 16
+
 typedef struct {
-    double*     data;   /* n*nch doubles, or 2*n*nch interleaved (re, im) */
+    double*     data;   /* total doubles, or 2*total interleaved (re, im) */
     int64_t     n;      /* samples (length of level 1) */
-    int64_t     nch;    /* channels: 1 for a rank-1 signal */
-    int         rank;   /* 1 or 2 */
+    int64_t     nch;    /* product of the remaining dims: 1 for rank 1 */
+    int         rank;   /* 1 .. SIG_MAX_RANK */
+    int64_t     dims[SIG_MAX_RANK];
+    int64_t     total;  /* number of elements (product of dims) */
     bool        cplx;   /* data is interleaved complex */
     bool        owned;  /* data was allocated by the ingest and must be freed */
     const Expr* like;   /* the NDArray operand (presentation source), or NULL */
@@ -43,6 +49,7 @@ typedef struct {
 #define SIG_COMPLEX    4u   /* accept complex data (else a complex leaf declines) */
 #define SIG_NONEMPTY   8u   /* decline an empty signal */
 #define SIG_FORCE_CPLX 16u  /* always produce an interleaved complex buffer */
+#define SIG_ANYRANK    32u  /* accept any rank 1 .. SIG_MAX_RANK */
 
 /* Read `e` (a List, packed List or NDArray of any dtype) into *out under
  * `flags`. Returns false, with *out zeroed, when `e` is not a rectangular
@@ -84,6 +91,14 @@ Expr* sig_emit(const Expr* like, int rank, const int64_t* dims, double* buf, boo
 
 /* Rank-1 convenience for sig_emit. */
 Expr* sig_emit_vec(const Expr* like, int64_t n, double* buf, bool cplx);
+
+/* A "list of vectors" argument as an ordinary List node. A list of equal-
+ * length packed vectors is itself auto-packed into ONE rank-2 array, so a
+ * coefficient pair {a, b} with Length[a] == Length[b] arrives as a 2 x k
+ * NDArray rather than a List of two Lists; this hands back its top level as
+ * a List of packed rows (owned, in *owned, to be freed by the caller), or `e`
+ * itself (and *owned = NULL) when it is not such an array. */
+const Expr* sig_list_view(const Expr* e, Expr** owned);
 
 /* A boxed machine number (Real, or Complex[Real, Real]). */
 Expr* sig_box(double re, double im, bool cplx);

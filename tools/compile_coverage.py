@@ -118,6 +118,19 @@ SHAPES = [
 # parameter LISTS around the numeric argument -- get their own probes, so the
 # tool enforces their lowering instead of carrying them in BASELINE.
 HEAD_SHAPES = {
+    # Signal processing (src/signal/): the A_NDFNV heads.  Their call shapes
+    # are a coefficient PAIR plus a signal, so no generic template spells
+    # them.
+    "RecurrenceFilter": [
+        ("rf_v",  "array", "{{a, _Real, 1}, {b, _Real, 1}, {v, _Real, 1}}",
+         "RecurrenceFilter[{a, b}, v]"),
+        ("rf_m",  "array", "{{a, _Real, 1}, {b, _Real, 1}, {m, _Real, 2}}",
+         "RecurrenceFilter[{a, b}, m]"),
+    ],
+    "ZeroPhaseFilter": [
+        ("zp_v",  "array", "{{a, _Real, 1}, {b, _Real, 1}, {v, _Real, 1}}",
+         "ZeroPhaseFilter[{a, b}, v]"),
+    ],
     # PowerMod[x, e, m]: ternary, so no generic template spells it. The scalar
     # form lowers to OP_POWMOD_I, the array form delegates to ndint_powermod
     # through A_NDFN (two trailing integers).
