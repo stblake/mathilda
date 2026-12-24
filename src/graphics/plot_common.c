@@ -1099,7 +1099,7 @@ static Expr* with_plot_body(const Expr* res, Expr* ev) {
     return out;
 }
 
-Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
+Expr* plot_eval_body_blocked(const Expr* res, size_t nspecs) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1 + nspecs) return NULL;
     const Expr* body = res->data.function.args[0];
     Expr** vars = malloc(sizeof(Expr*) * (nspecs ? nspecs : 1));
@@ -1135,7 +1135,13 @@ Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
         && held->data.function.head->data.symbol.name == SYM_Hold && held->data.function.arg_count == 1)
         ev = expr_copy(held->data.function.args[0]);
     expr_free(held);
+    return ev;
+}
+
+Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
+    Expr* ev = plot_eval_body_blocked(res, nspecs);
     if (!ev) return NULL;
+    const Expr* body = res->data.function.args[0];
     bool is_list = ev->type == EXPR_FUNCTION && ev->data.function.head->type == EXPR_SYMBOL
                    && ev->data.function.head->data.symbol.name == SYM_List;
     if (!is_list || expr_eq(ev, body)) { expr_free(ev); return NULL; }
