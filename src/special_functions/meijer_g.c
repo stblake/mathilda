@@ -76,7 +76,7 @@ static Expr* mk2(const char* h, Expr* x, Expr* y) { Expr* a[2] = { x, y }; retur
 static Expr* mk3(const char* h, Expr* x, Expr* y, Expr* z) {
     Expr* a[3] = { x, y, z }; return mk(h, 3, a);
 }
-static Expr* I_(long v) { return expr_new_integer(v); }
+static Expr* I_(int64_t v) { return expr_new_integer(v); }
 static Expr* half(void) { return mk2(SYM_Rational, I_(1), I_(2)); }
 static Expr* add(Expr* a, Expr* b) { return mk2(SYM_Plus, a, b); }
 static Expr* mul(Expr* a, Expr* b) { return mk2(SYM_Times, a, b); }
@@ -1187,7 +1187,7 @@ static Expr* mg_at_zero(const MgView* g) {
 /* sum_h t^{e_h} sum_{k<=order} c_{h,k} x^k for expansion E, with x = sgn t,
  * coefficients from the regularized series  R = sum_k prod (u)_k / (k! prod
  * Gamma(l+k)) x^k  (finite at every lower-parameter pole). */
-static Expr* mg_truncated(const MgExp* E, long order) {
+static Expr* mg_truncated(const MgExp* E, int64_t order) {
     if (E->m == 0) return I_(0);
     size_t nt = E->m;
     Expr** terms = malloc(sizeof(Expr*) * nt);
@@ -1198,7 +1198,7 @@ static Expr* mg_truncated(const MgExp* E, long order) {
          * directly from the regularized coefficients, so the shifted term is
          * already in T (a leading t^{N+1} folded into expo). */
         Expr** ks = malloc(sizeof(Expr*) * (size_t)(order + 1));
-        for (long k = 0; k <= order; k++) {
+        for (int64_t k = 0; k <= order; k++) {
             Expr* c = cp(T.C);
             for (size_t i = 0; i < T.pu; i++) c = mul(c, mk2(SYM_Pochhammer, cp(T.u[i]), I_(k)));
             for (size_t i = 0; i < T.ql; i++) {
@@ -1415,7 +1415,7 @@ static Expr* mg_log_coef(const MgExp* E, size_t h, long k, const Expr* logz) {
  * where s_h = B_h - (smallest B of its integer-spaced cluster): only those
  * absolute powers are complete, i.e. receive every cluster member's pole part,
  * so only their eps^0 coefficients are the limit. */
-static Expr* mg_truncated_log(const MgExp* E, long order) {
+static Expr* mg_truncated_log(const MgExp* E, int64_t order) {
     if (E->m == 0) return I_(0);
     /* log w = Log[z] / r, and +-: the dual expansion is in 1/w. */
     Expr* logz = mk1(SYM_Log, cp(E->z));
@@ -1433,7 +1433,7 @@ static Expr* mg_truncated_log(const MgExp* E, long order) {
             if (integer_valued(d, &v) && v > s_h) s_h = v;
             expr_free(d);
         }
-        for (long k = 0; k + s_h <= order; k++) {
+        for (int64_t k = 0; k + s_h <= order; k++) {
             Expr* c = mg_log_coef(E, h, k, logz);
             if (!c) continue;
             terms[nt++] = mul(c, tpow(E, add(cp(E->B[h]), I_(k))));
@@ -1445,11 +1445,13 @@ static Expr* mg_truncated_log(const MgExp* E, long order) {
     return s;
 }
 
-Expr* meijerg_series_terms(const Expr* call, bool at_infinity, long order) {
+Expr* meijerg_series_terms(const Expr* call, bool at_infinity, int64_t order) {
     MgView g;
     if (!mg_view(call, &g)) return NULL;
     if (order < 0) order = 0;
-    if (order > 40) order = 40;
+    /* Every term up to `order`: there is no cap (one stopped the sum at 40
+     * terms, and the series built from it then had wrong coefficients past
+     * x^40 -- Series[2 Sqrt[x] BesselK[1, 2 Sqrt[x]], {x, 0, 45}]). */
     Expr* out = NULL;
     /* At 0 the expansion in w (p <= q: for p == q it is the |z| < 1 branch,
      * the right local expansion even when m + n == p); at Infinity the dual. */

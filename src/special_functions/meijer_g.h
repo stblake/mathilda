@@ -43,6 +43,6 @@ Expr* meijerg_function_expand(const Expr* g);
  * (`at_infinity` true, p >= q), with the log case resolved by perturbation
  * (the result then carries Log[z] and PolyGamma terms). Returns an evaluated,
  * owned Expr that is a finite sum (Normal form, no O[] term), or NULL. */
-Expr* meijerg_series_terms(const Expr* g, bool at_infinity, long order);
+Expr* meijerg_series_terms(const Expr* g, bool at_infinity, int64_t order);
 
 #endif /* MATHILDA_MEIJER_G_H */
