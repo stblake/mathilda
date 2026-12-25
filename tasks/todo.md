@@ -6,7 +6,14 @@ Plan: ~/.claude/plans/happy-enchanting-flask-of-7f68191e-b662-4962-9071-29b17671
 - [x] (v0.7437-v0.7439) WS-D asymptotics + infinity remap (BesselK[nu,c x] branch, x-dependent order gating, CosIntegral/CoshIntegral I Pi, BesselJ[1] at oo, E^(2x)/Cos inside coefficients, saturating tails, PolyGamma leading term, ArcSinh at -oo, Stirling)
 - [x] (v0.7432-v0.7434) WS-E driver/SeriesCoefficient/printer (SC beyond nmax, symbolic centre widening, leading-term >= 13, multivariate inner specs, complex-centre printing, DirectedInfinity centres, SC abort/nested/overflow/unevaluated specs, pgrid message)
 - [ ] Integrate serially (bump +0.0001 each, tag), docs (calculus.md, changelog 2026-12-21), battery rerun on main, ctest -LE nightly vs baseline, check-messages, check-c99, leaks
-- [ ] Definite-integration review (separate agent, worktree, review-only): 1000+ challenging definite integrals in benchmarks/280-definite-integration/ (corpus by family, expected values derived + checked by NIntegrate and mpmath), per-process harness with RSS watchdog, REPORT.md of WRONG / divergence / crash / gap groups
+- [x] Definite-integration review (benchmarks/280-definite-integration, corpus of 1213, run at v0.7427): 1089 CORRECT + 19 CORRECT-COND (91%), 1 WRONG, 10 WRONG-DIVERGENCE, 75 UNEVAL, 11 PARTIAL, 8 TIMEOUT, 0 crash. REPORT.md has the gap groups. All four headline findings reproduce at v0.7442. Follow-ups:
+  - [ ] WRONG mul-020: Integrate[Exp[-x^2 - y^2], {x, 0, 1}, {y, 0, Sqrt[1 - x^2]}] returns a value with y in it (correct: Pi (1 - 1/E)/4); the iterated-integral driver in integrate.c treats the inner variable as a constant after the outer step fails
+  - [ ] PrincipalValue over (-Infinity, Infinity) with a real pole is rejected with idiv (rat-083/085/087/089/091/093/099/105; 1/((x^2+1)(x-1)) should be -Pi/2)
+  - [ ] div-043: x^(s-1) Exp[-x] on [0, Infinity), s < 0, prints idiv and still returns Gamma[s, 0] (GRTable entry used outside its validity)
+  - [ ] mul-023: Exp[-x-y]/(x+y) on the quarter plane is reported divergent (value 1)
+  - [ ] PossibleZeroQ false negative: -3 (Zeta[4, 1/4] - Zeta[4, 3/4])/128 + 6 DirichletBeta[4] is 0
+  - [ ] NIntegrate silent inaccuracy: (x-1)/(x^3-1) on [0, Infinity) (rel 6.6e-6), FractionalPart[1/x] on [0, 1], AiryAi over the real line (3.2e84)
+  - [ ] Gap groups (REPORT.md): parametric Abs/Sign/Piecewise answers, conditions narrower than the true region, complete elliptic K/E, x -> 1/x symmetry with symbolic exponent, special-function products, log products, Frullani/gamma combinations, Sinc not recognised
 - Not fixed (recorded): Puiseux O-term weaker than necessary (correct); log-type asymptotics (ProductLog/LogIntegral) truncation claims; N[LerchPhi[1/100,3,-1/2]] sign (outside Series)
 
 # Signal processing subsystem (2026-12-24, user: plan "core signal processing routines in both matlab and scipy.signal")
