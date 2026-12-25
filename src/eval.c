@@ -3638,6 +3638,19 @@ static inline bool eval_args_untouched(const Expr* res, Expr* const* snap, size_
     return true;
 }
 
+/* A pre-gate (before the builtin) replaced argument i of the call by its
+ * materialised form: the same value, as the plain List it would have been had
+ * it never been packed -- canonical, as a real or integer buffer's numbers and
+ * the nested gate's evaluated List are. Record that form in the settle snapshot, so a head
+ * that then declines the call settles exactly as it does on the plain List.
+ * Without this the gate's own rewrite counted as a change, the next step
+ * re-asked the declining head, and its message printed twice
+ * (Det::matsq, BandpassFilter::win on a packed integer vector). */
+static inline void settle_snap_note(Expr** snap, bool ok, size_t n, size_t i,
+                                    const Expr* old_arg, Expr* new_arg) {
+    if (ok && i < n && snap[i] == old_arg) snap[i] = new_arg;
+}
+
 /* Does the sparse gate have anything to convert in this call: a SparseArray
  * argument, or (SPG_DEEP) one inside a List argument, two levels down? */
 static bool eval_sparse_in(const Expr* e, int depth) {
@@ -4311,6 +4324,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                         ev = m;
                     }
                     res->data.function.args[i] = ev;
+                    settle_snap_note(settle_snap, settle_ok, settle_argc, i, a, ev);
                     expr_free(a);
                     *changed = true;
                     g_pack_gate_ticks++;
@@ -4433,6 +4447,13 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     }
                     pack_gate_report(head, pa);          /* MATHILDA_PACK_DIAG=gate */
                     res->data.function.args[i] = ndarray_to_nested_list(pa);
+                    /* A real or integer buffer materialises to canonical
+                     * numbers; a complex one may not (Complex[x, 0.] is x),
+                     * and the next step's evaluation is what canonicalises
+                     * it, so that node must not settle. */
+                    if (!ndt_is_complex(pa->data.ndarray.dtype))
+                        settle_snap_note(settle_snap, settle_ok, settle_argc, i, pa,
+                                         res->data.function.args[i]);
                     expr_free(pa);
                     *changed = true;
                     g_pack_gate_ticks++;

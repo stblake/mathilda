@@ -93,6 +93,29 @@ The emitter keeps the array bank in LIFO order:
 A literal (`'k'`) is any argument that uses none of the body's arguments,
 locals or slots. It is evaluated once, at compile time.
 
+A head whose array rows take a literal (a sweep, a part, options) has no ND
+kernel for its scalar shape, because the kernel registry holds bare
+`double f(double[, double])` helpers. `ChirpSignal` and `GaussianPulse` at a
+machine-scalar `t` use the *scalar rows* of `signal_compile_rows.h`
+(`SIGNAL_PKERN_ROWS`) instead:
+- a planner (`sig_chirp_run`, `sig_gausspulse_run`) reads the call, with the
+  literals evaluated and a placeholder in each run-time slot, through the
+  builtin's own argument parser, under a Quiet frame. It fills the parameter
+  prefix of an `OP_KERNN` operand run and says which argument fills each
+  run-time slot. A literal the builtin rejects makes it decline, so the call
+  stays with the interpreter, which reports it;
+- the kernel (`sig_chirp_kernn`, `sig_gausspulse_kernn`) evaluates through the
+  value function the builtin's scalar and buffer paths call, so the compiled
+  value is the interpreter's bit for bit;
+- inside a strip-mined loop the time is a tile, and the same run lowers to
+  `OP_VKERNN_R`.
+
+A literal array operand that does not type as a compiled vector, such as the
+kernel `{0.5, 1, 0.5}` (a mixed List literal stays mixed in the interpreter, so
+it is no compiled array), is passed as a `'k'` literal through rows like
+`PolyphaseFilter`'s `"kvk"`, as `RecurrenceFilter`'s literal coefficient pair
+(`"kv"`) always was.
+
 `compiled_function_fallback_count()` counts how many calls the interpreter
 answered. A test reads it before and after a compiled call to prove the
 compiled path ran, because a fallback is silent and equal answers alone do not

@@ -133,6 +133,7 @@ HEAD_SHAPES = {
     ],
     "PolyphaseFilter": [
         ("pf_v",  "array", "{{h, _Real, 1}, {v, _Real, 1}}", "PolyphaseFilter[h, v, {3, 2}]"),
+        ("pf_lit", "array", "{{v, _Real, 1}}", "PolyphaseFilter[{0.5, 1, 0.5}, v, {2, 1}]"),
     ],
     "RationalResample": [
         ("rr_v",  "array", "{{v, _Real, 1}}", "RationalResample[v, {3, 2}]"),
@@ -190,9 +191,11 @@ HEAD_SHAPES = {
     ],
     "ChirpSignal": [
         ("chs_v", "array", "{{v, _Real, 1}}", "ChirpSignal[v, {1, 2, 6}]"),
+        ("chs_x", "scalar", "{{x, _Real}}", "ChirpSignal[x, {1, 2, 6}]"),
     ],
     "GaussianPulse": [
         ("gp_v",  "array", "{{v, _Real, 1}}", "GaussianPulse[v, 1000., 0.5]"),
+        ("gp_x",  "scalar", "{{x, _Real}}", "GaussianPulse[x, 1000., 0.5]"),
     ],
     # PowerMod[x, e, m]: ternary, so no generic template spells it. The scalar
     # form lowers to OP_POWMOD_I, the array form delegates to ndint_powermod

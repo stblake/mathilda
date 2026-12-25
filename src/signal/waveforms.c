@@ -242,99 +242,178 @@ static double chirp_phase(ChirpKind k, double t, double f0, double t1, double f1
     return NAN;
 }
 
-Expr* builtin_chirp_signal(Expr* res) {
+/* The parsed call: the builtin's scalar and buffer paths, and Compile[]'s
+ * scalar lowering (OP_KERNN, through sig_chirp_kernn), all evaluate through
+ * chirp_value, so the surfaces agree bit for bit. */
+typedef struct { ChirpKind k; double f0, t1, f1, phi; bool vz; } ChirpPlan;
+
+static inline double chirp_value(const ChirpPlan* p, double t) {
+    return cos(chirp_phase(p->k, t, p->f0, p->t1, p->f1, p->vz) + p->phi);
+}
+
+/* ChirpSignal[t, {f0, t1, f1}(, method), opts] -> plan; false declines (with
+ * a message where the interpreter reports one). */
+static bool chirp_plan(Expr* res, ChirpPlan* p) {
     const Expr *popt = NULL, *vopt = NULL;
     const OptEntry ents[2] = { { "Phase", &popt, NULL }, { "VertexZero", &vopt, NULL } };
     size_t argc = res->data.function.arg_count;
-    if (!options_extract(res, "ChirpSignal", ents, 2, &argc)) return NULL;
-    if (argc < 2 || argc > 3) return NULL;
+    if (!options_extract(res, "ChirpSignal", ents, 2, &argc)) return false;
+    if (argc < 2 || argc > 3) return false;
     Expr* const* A = res->data.function.args;
     double* sp; int64_t ns;
-    if (!sig_vector_real(A[1], &sp, &ns)) return NULL;
+    if (!sig_vector_real(A[1], &sp, &ns)) return false;
     if (ns != 3 || sp[1] <= 0.0) {
         free(sp);
         mth_message("ChirpSignal", "spec", "The sweep must be {f0, t1, f1} with t1 > 0.");
-        return NULL;
+        return false;
     }
-    double f0 = sp[0], t1 = sp[1], f1 = sp[2];
+    p->f0 = sp[0]; p->t1 = sp[1]; p->f1 = sp[2];
     free(sp);
-    ChirpKind k = CH_LIN;
+    p->k = CH_LIN;
     if (argc == 3) {
         const char* m = A[2]->type == EXPR_STRING ? A[2]->data.string : "";
-        if (strcmp(m, "Linear") == 0) k = CH_LIN;
-        else if (strcmp(m, "Quadratic") == 0) k = CH_QUAD;
-        else if (strcmp(m, "Logarithmic") == 0) k = CH_LOG;
-        else if (strcmp(m, "Hyperbolic") == 0) k = CH_HYP;
+        if (strcmp(m, "Linear") == 0) p->k = CH_LIN;
+        else if (strcmp(m, "Quadratic") == 0) p->k = CH_QUAD;
+        else if (strcmp(m, "Logarithmic") == 0) p->k = CH_LOG;
+        else if (strcmp(m, "Hyperbolic") == 0) p->k = CH_HYP;
         else {
             if (sig_is_concrete(A[2]))
                 mth_message("ChirpSignal", "meth",
                             "The sweep is \"Linear\", \"Quadratic\", \"Logarithmic\" or \"Hyperbolic\".");
-            return NULL;
+            return false;
         }
     }
-    if ((k == CH_LOG && (f0 * f1 <= 0.0)) || (k == CH_HYP && (f0 == 0.0 || f1 == 0.0))) {
+    if ((p->k == CH_LOG && (p->f0 * p->f1 <= 0.0)) || (p->k == CH_HYP && (p->f0 == 0.0 || p->f1 == 0.0))) {
         mth_message("ChirpSignal", "freq", "The frequencies of this sweep must be nonzero (and of one sign).");
-        return NULL;
+        return false;
     }
-    double phi = 0.0;
+    p->phi = 0.0;
     if (popt && !(popt->type == EXPR_SYMBOL && popt->data.symbol.name == SYM_Automatic)
-        && !sig_scalar_real(popt, &phi)) return NULL;
-    bool vz = !(vopt && vopt->type == EXPR_SYMBOL && vopt->data.symbol.name == SYM_False);
+        && !sig_scalar_real(popt, &p->phi)) return false;
+    p->vz = !(vopt && vopt->type == EXPR_SYMBOL && vopt->data.symbol.name == SYM_False);
+    return true;
+}
+
+Expr* builtin_chirp_signal(Expr* res) {
+    ChirpPlan p;
+    if (!chirp_plan(res, &p)) return NULL;
+    const Expr* x = res->data.function.args[0];
     double t;
-    if (sig_scalar_real(A[0], &t)) return expr_new_real(cos(chirp_phase(k, t, f0, t1, f1, vz) + phi));
+    if (sig_scalar_real(x, &t)) return expr_new_real(chirp_value(&p, t));
     SigBuf tb;
-    if (!sig_buf_ingest(A[0], SIG_ANYRANK, &tb)) return NULL;
+    if (!sig_buf_ingest(x, SIG_ANYRANK, &tb)) return NULL;
     double* o = malloc((size_t)(tb.total ? tb.total : 1) * sizeof(double));
-    for (int64_t i = 0; i < tb.total; i++) o[i] = cos(chirp_phase(k, tb.data[i], f0, t1, f1, vz) + phi);
+    for (int64_t i = 0; i < tb.total; i++) o[i] = chirp_value(&p, tb.data[i]);
     Expr* r = sig_emit(tb.like, tb.rank, tb.dims, o, false);
     sig_buf_free(&tb);
     return r;
 }
 
+/* Compile[]'s scalar ChirpSignal: the operand run is (kind, f0, t1, f1, phi,
+ * vertex-zero, t), the parameters planned once at compile time. */
+int sig_chirp_run(Expr* call, double* run, signed char* slot_arg) {
+    ChirpPlan p;
+    if (!chirp_plan(call, &p)) return -1;
+    run[0] = (double)p.k; run[1] = p.f0; run[2] = p.t1; run[3] = p.f1;
+    run[4] = p.phi; run[5] = p.vz ? 1.0 : 0.0; run[6] = 0.0;
+    for (int i = 0; i < 6; i++) slot_arg[i] = -1;
+    slot_arg[6] = 0;                         /* the time: argument 1 */
+    return 7;
+}
+
+bool sig_chirp_kernn(const double* re, const double* im, size_t n, double* o, double* oi) {
+    (void)im;
+    if (n != 7) return false;
+    ChirpPlan p = { (ChirpKind)(int)re[0], re[1], re[2], re[3], re[4], re[5] != 0.0 };
+    *o = chirp_value(&p, re[6]);
+    *oi = 0.0;
+    return true;
+}
+
 /* ---- GaussianPulse ---------------------------------------------------------- */
 
-Expr* builtin_gaussian_pulse(Expr* res) {
+/* part: 0 in-phase, 1 quadrature, 2 envelope.  The width parameter a is
+ * computed from (fc, bw, ref) by gp_width, here and in the compiled kernel,
+ * so a run-time fc or bw gives the interpreter's value bit for bit. */
+typedef struct { int part; double fc, bw, ref; } GPPlan;
+
+static inline double gp_width(double fc, double bw, double ref) {
+    return -(M_PI * fc * bw) * (M_PI * fc * bw) / (4.0 * log(ref));
+}
+
+static inline double gp_value(int part, double a, double fc, double t) {
+    double env = exp(-a * t * t);
+    return part == 2 ? env : part == 1 ? env * sin(2.0 * M_PI * fc * t) : env * cos(2.0 * M_PI * fc * t);
+}
+
+static inline bool gp_params_ok(double fc, double bw) { return fc >= 0.0 && bw > 0.0; }
+
+static bool gp_plan(Expr* res, GPPlan* p) {
     const Expr* ropt = NULL;
     const OptEntry ents[1] = { { "ReferenceLevel", &ropt, NULL } };
     size_t argc = res->data.function.arg_count;
-    if (!options_extract(res, "GaussianPulse", ents, 1, &argc)) return NULL;
-    if (argc < 3 || argc > 4) return NULL;
+    if (!options_extract(res, "GaussianPulse", ents, 1, &argc)) return false;
+    if (argc < 3 || argc > 4) return false;
     Expr* const* A = res->data.function.args;
-    double fc, bw, bwr = -6.0;
-    if (!sig_scalar_real(A[1], &fc) || !sig_scalar_real(A[2], &bw)) return NULL;
+    double bwr = -6.0;
+    if (!sig_scalar_real(A[1], &p->fc) || !sig_scalar_real(A[2], &p->bw)) return false;
     if (ropt && !(ropt->type == EXPR_SYMBOL && ropt->data.symbol.name == SYM_Automatic)
-        && !sig_scalar_real(ropt, &bwr)) return NULL;
-    if (fc < 0.0 || bw <= 0.0 || bwr >= 0.0) {
+        && !sig_scalar_real(ropt, &bwr)) return false;
+    if (!gp_params_ok(p->fc, p->bw) || bwr >= 0.0) {
         mth_message("GaussianPulse", "args",
                     "Need fc >= 0, bandwidth bw > 0 and a ReferenceLevel below 0 dB.");
-        return NULL;
+        return false;
     }
-    int part = 0;      /* 0 in-phase, 1 quadrature, 2 envelope */
+    p->part = 0;
     if (argc == 4) {
-        const char* p = A[3]->type == EXPR_STRING ? A[3]->data.string : "";
-        if (strcmp(p, "InPhase") == 0) part = 0;
-        else if (strcmp(p, "Quadrature") == 0) part = 1;
-        else if (strcmp(p, "Envelope") == 0) part = 2;
+        const char* s = A[3]->type == EXPR_STRING ? A[3]->data.string : "";
+        if (strcmp(s, "InPhase") == 0) p->part = 0;
+        else if (strcmp(s, "Quadrature") == 0) p->part = 1;
+        else if (strcmp(s, "Envelope") == 0) p->part = 2;
         else {
             if (sig_is_concrete(A[3]))
                 mth_message("GaussianPulse", "part", "The part is \"InPhase\", \"Quadrature\" or \"Envelope\".");
-            return NULL;
+            return false;
         }
     }
-    double ref = pow(10.0, bwr / 20.0);
-    double a = -(M_PI * fc * bw) * (M_PI * fc * bw) / (4.0 * log(ref));
+    p->ref = pow(10.0, bwr / 20.0);
+    return true;
+}
+
+Expr* builtin_gaussian_pulse(Expr* res) {
+    GPPlan p;
+    if (!gp_plan(res, &p)) return NULL;
+    double a = gp_width(p.fc, p.bw, p.ref);
+    const Expr* x = res->data.function.args[0];
     double t;
-    #define GP(T) (part == 2 ? exp(-a * (T) * (T)) : part == 1 ? exp(-a * (T) * (T)) * sin(2.0 * M_PI * fc * (T)) \
-                                                         : exp(-a * (T) * (T)) * cos(2.0 * M_PI * fc * (T)))
-    if (sig_scalar_real(A[0], &t)) return expr_new_real(GP(t));
+    if (sig_scalar_real(x, &t)) return expr_new_real(gp_value(p.part, a, p.fc, t));
     SigBuf tb;
-    if (!sig_buf_ingest(A[0], SIG_ANYRANK, &tb)) return NULL;
+    if (!sig_buf_ingest(x, SIG_ANYRANK, &tb)) return NULL;
     double* o = malloc((size_t)(tb.total ? tb.total : 1) * sizeof(double));
-    for (int64_t i = 0; i < tb.total; i++) o[i] = GP(tb.data[i]);
-    #undef GP
+    for (int64_t i = 0; i < tb.total; i++) o[i] = gp_value(p.part, a, p.fc, tb.data[i]);
     Expr* r = sig_emit(tb.like, tb.rank, tb.dims, o, false);
     sig_buf_free(&tb);
     return r;
+}
+
+/* Compile[]'s scalar GaussianPulse: the operand run is (part, ref, fc, bw, t);
+ * fc and bw (arguments 2 and 3) may be run-time scalars, so the kernel checks
+ * them as the builtin does and answers NaN (the compiled domain convention)
+ * where the builtin would decline. */
+int sig_gausspulse_run(Expr* call, double* run, signed char* slot_arg) {
+    GPPlan p;
+    if (!gp_plan(call, &p)) return -1;
+    run[0] = (double)p.part; run[1] = p.ref; run[2] = p.fc; run[3] = p.bw; run[4] = 0.0;
+    slot_arg[0] = -1; slot_arg[1] = -1; slot_arg[2] = 1; slot_arg[3] = 2; slot_arg[4] = 0;
+    return 5;
+}
+
+bool sig_gausspulse_kernn(const double* re, const double* im, size_t n, double* o, double* oi) {
+    (void)im;
+    if (n != 5 || !gp_params_ok(re[2], re[3])) return false;
+    *o = gp_value((int)re[0], gp_width(re[2], re[3], re[1]), re[2], re[4]);
+    *oi = 0.0;
+    return true;
 }
 
 void sig_waveforms_init(void) {

@@ -24,6 +24,7 @@
 #include "../sym_names.h"
 #include "../convolutions.h"   /* builtin_list_convolve / _correlate */
 #include "../signal/signal_internal.h"
+#include "../message.h"     /* mth_msg_suppress_push / _pop */
 #include <stdlib.h>
 #include <string.h>
 
@@ -43,6 +44,13 @@ static const NdFnVSpec ND_FNVS[] = {
     { "ListCorrelate", "aak",  builtin_list_correlate, 'S', 0, 1, 0 },
     { "ListCorrelate", "aaik", builtin_list_correlate, 'S', 0, 1, 0 },
     { "ListCorrelate", "aakk", builtin_list_correlate, 'S', 0, 1, 0 },
+    /* A literal kernel that does not type as a compiled vector ({0.5, 1, 0.5},
+     * mixed machine types; ND_FN2S takes every kernel that does), passed to
+     * the builtin as the interpreter sees it. Such a kernel is never all
+     * integer, so the answer is inexact: 'W'. A complex kernel over real data
+     * answers complex, which the VM's dtype check turns into a decline. */
+    { "ListConvolve",  "ka",   builtin_list_convolve,  'W', 0, 1, 0 },
+    { "ListCorrelate", "ka",   builtin_list_correlate, 'W', 0, 1, 0 },
 #define SIGNAL_NDFNV_ROWS
 #include "../signal/signal_compile_rows.h"
 #undef SIGNAL_NDFNV_ROWS
@@ -197,6 +205,138 @@ static const NdFnVSpec* find_row(Ctx* c, const char* h, Expr** A, size_t na,
 }
 
 /* ------------------------------------------------------------------ *
+ *  Scalar rows: a machine-scalar data argument, parameters planned    *
+ * ------------------------------------------------------------------ */
+/* The same heads at SCALAR shape -- ChirpSignal[t, {f0, t1, f1}] with t a
+ * machine real -- cannot go through A_NDFNV, whose result is an array, and
+ * rebuilding and delegating the whole call per sample would cost the
+ * interpreter's price in the innermost loop. Instead the head's planner (in
+ * src/signal/) reads the literal parameters ONCE, at compile time, into the
+ * prefix of an OP_KERNN operand run; the data argument (and any parameter
+ * the row allows at run time) fills its slot from a register. The kernel
+ * evaluates through the builtin's own value function, so the compiled value
+ * is the interpreter's bit for bit. A literal the builtin rejects makes the
+ * planner decline, and the call stays with the interpreter, which reports it. */
+typedef int (*PKernPlan)(Expr* call, double* run, signed char* slot_arg);
+typedef struct {
+    const char* head;
+    int         min_na, max_na;
+    unsigned    rt_args;          /* arguments that may be run-time scalars */
+    PKernPlan   plan;
+    kfn_cn      kern;
+} PKernSpec;
+
+static const PKernSpec PKERNS[] = {
+#define SIGNAL_PKERN_ROWS
+#include "../signal/signal_compile_rows.h"
+#undef SIGNAL_PKERN_ROWS
+};
+#define N_PKERNS (sizeof PKERNS / sizeof PKERNS[0])
+
+typedef struct {
+    const PKernSpec* spec;
+    int         n;                              /* run length */
+    double      run[KERNN_MAX_OPERANDS];
+    signed char slot_arg[KERNN_MAX_OPERANDS];
+    bool        rt[NDFNV_MAX_ARGS];             /* argument i is a run-time scalar */
+} PKernPlanned;
+
+/* Is the call one of the rows at scalar shape?  On success *pl holds the run
+ * the planner built (a run-time argument's slot holds a placeholder). */
+static bool pkern_plan(Ctx* c, const char* h, Expr** A, size_t na, PKernPlanned* pl) {
+    const PKernSpec* sp = NULL;
+    for (size_t i = 0; i < N_PKERNS; i++)
+        if (strcmp(h, PKERNS[i].head) == 0 && (int)na >= PKERNS[i].min_na
+            && (int)na <= PKERNS[i].max_na) { sp = &PKERNS[i]; break; }
+    if (!sp || na > NDFNV_MAX_ARGS) return false;
+    for (size_t i = 0; i < na; i++) {
+        pl->rt[i] = false;
+        if (is_literal(c, A[i])) continue;
+        CompileType t;
+        if (!((sp->rt_args >> i) & 1u) || !infer_type(c, A[i], &t)
+            || (t != CT_INT && t != CT_REAL)) return false;
+        pl->rt[i] = true;
+    }
+    /* The call the planner reads: literals evaluated, run-time arguments a
+     * placeholder 1. (valid for every row's run-time parameters). Quiet: a
+     * decline here is the interpreter's to report, at run time. */
+    Expr* args[NDFNV_MAX_ARGS];
+    for (size_t i = 0; i < na; i++) {
+        args[i] = pl->rt[i] ? expr_new_real(1.0) : evaluate(A[i]);
+        if (!args[i]) {
+            for (size_t j = 0; j < i; j++) expr_free(args[j]);
+            return false;
+        }
+    }
+    Expr* call = expr_new_function(expr_new_symbol(sp->head), args, na);
+    if (!call) return false;
+    /* The data argument must be a machine scalar: an array is A_NDFNV's. */
+    bool scalar_data = call->data.function.args[0]->type == EXPR_REAL
+                    || call->data.function.args[0]->type == EXPR_INTEGER;
+    mth_msg_suppress_push();
+    int n = scalar_data ? sp->plan(call, pl->run, pl->slot_arg) : -1;
+    mth_msg_suppress_pop();
+    expr_free(call);
+    if (n < 2 || n > KERNN_MAX_OPERANDS || pl->slot_arg[n - 1] != 0) return false;
+    pl->spec = sp; pl->n = n;
+    return true;
+}
+
+static int infer_pkern(Ctx* c, const char* h, Expr** A, size_t na, CompileType* out) {
+    PKernPlanned pl;
+    if (!pkern_plan(c, h, A, na, &pl)) return 0;
+    *out = CT_REAL;
+    return 1;
+}
+
+/* Lower into one OP_KERNN (or, when the data argument is a strip-mined tile,
+ * one OP_VKERNN_R with the tile in the last slot). The run's registers are
+ * reserved first, because each operand's own lowering needs temporaries
+ * above it (the PowerMod / DirichletL discipline). */
+static int emit_pkern(Ctx* c, const char* h, Expr** A, size_t na, Val* out) {
+    PKernPlanned pl;
+    if (!pkern_plan(c, h, A, na, &pl)) return 0;
+    Slot z; memset(&z, 0, sizeof z);
+    int n = pl.n;
+    int base = alloc_temp(c);
+    for (int k = 1; k < n; k++) (void)alloc_temp(c);
+    int after = c->temp_top;
+    for (int s = 0; s < n - 1 && c->ok; s++) {
+        int ai = pl.slot_arg[s];
+        Val v;
+        if (ai >= 0 && pl.rt[ai]) {
+            if (!emit(c, A[ai], &v)) return -1;
+            if (val_is_tile(v)) { c->ok = false; return -1; }   /* parameters broadcast only */
+            coerce(c, &v, CT_REAL);
+        } else {
+            Slot k; memset(&k, 0, sizeof k); k.r = pl.run[s];
+            v = emit_const(c, k, CT_REAL);
+        }
+        if (!c->ok) return -1;
+        ins(c, OP_MOVE, (uint32_t)(base + s), (uint32_t)v.reg, 0, z);
+        c->temp_top = after;
+    }
+    if (!c->ok) return -1;
+    Val vd;
+    if (!emit(c, A[0], &vd)) return -1;
+    coerce(c, &vd, CT_REAL);
+    if (!c->ok) return -1;
+    Slot kp; memset(&kp, 0, sizeof kp); kp.p = (const void*)pl.spec->kern;
+    if (val_is_tile(vd)) {
+        int dst = alloc_tile(c);
+        ins_f(c, OP_VKERNN_R, (uint16_t)(n - 1), (uint32_t)dst, (uint32_t)base, (uint32_t)vd.reg, kp);
+        c->temp_top = (base - c->nlocals);
+        out->reg = dst; out->tmp = true; out->type = CT_REAL;
+        return c->ok ? 1 : -1;
+    }
+    ins(c, OP_MOVE, (uint32_t)(base + n - 1), (uint32_t)vd.reg, 0, z);
+    c->temp_top = (base - c->nlocals) + 1;
+    ins_f(c, OP_KERNN, (uint16_t)n, (uint32_t)base, (uint32_t)base, 0, kp);
+    out->reg = base; out->tmp = true; out->type = CT_REAL;
+    return c->ok ? 1 : -1;
+}
+
+/* ------------------------------------------------------------------ *
  *  Inference                                                          *
  * ------------------------------------------------------------------ */
 
@@ -204,7 +344,7 @@ int infer_ndfnv(Ctx* c, const char* h, Expr** A, size_t na, CompileType* out) {
     bool known;
     CompileType rt;
     const NdFnVSpec* s = find_row(c, h, A, na, &rt, &known);
-    if (!s) return 0;   /* not ours (or no row fits): the next lowering decides */
+    if (!s) return infer_pkern(c, h, A, na, out);   /* scalar shape, or not ours */
     (void)known;
     *out = rt;
     return 1;
@@ -249,7 +389,7 @@ int emit_ndfnv(Ctx* c, const char* h, Expr** A, size_t na, Val* out) {
     bool known;
     CompileType rt;
     const NdFnVSpec* sp = find_row(c, h, A, na, &rt, &known);
-    if (!sp) return 0;
+    if (!sp) return emit_pkern(c, h, A, na, out);
     (void)known;
 
     NdFnVSite* site = calloc(1, sizeof *site);

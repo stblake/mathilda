@@ -770,7 +770,13 @@ static void test_declining_call_reports_once(void) {
     msgs_fired_is("Quiet[zd = Det[zm]]", 1);
     msgs_fired_is("Quiet[za = Range[6]; Dot[za, {1, 2}]]", 1);
     msgs_fired_is("Quiet[zr = Dot[za, {1, 2}]]", 1);
-    eval_str_is("Clear[zm, zd, za, zr]", "Null");
+    /* an int64 buffer handed to a head not cleared for one: the pre-gate
+     * materialises it, and the declining head is still asked once */
+    msgs_fired_is("Quiet[zi = Range[100]; Det[zi]]", 1);
+    msgs_fired_is("Quiet[Inverse[zi]]", 1);
+    msgs_fired_is("Quiet[BandpassFilter[UnitVector[7, 4], {0.6, 1.5}, 5, {1, 1, 1}, Padding -> 0]]", 1);
+    eval_str_is("Developer`PackedArrayQ[zi]", "True");
+    eval_str_is("Clear[zm, zd, za, zr, zi]", "Null");
 }
 
 /* INERT fixed points: a symbolic fixed point survives the binding of symbols

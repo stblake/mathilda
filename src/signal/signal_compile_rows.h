@@ -33,6 +33,11 @@
     { "Upsample",         "vk",   builtin_upsample,           'S', 0, 0, 0 },
     { "Upsample",         "vkk",  builtin_upsample,           'S', 0, 0, 0 },
     { "PolyphaseFilter",  "avk",  builtin_polyphase_filter,   'W', 0, 1, 0 },
+    /* A literal kernel the array lowering cannot type, {0.5, 1, 0.5} (a List
+     * literal of mixed machine types stays mixed in the interpreter, so it is
+     * no compiled vector): handed to the delegate as the interpreter sees it,
+     * as RecurrenceFilter's literal coefficient pair ("kv") is. */
+    { "PolyphaseFilter",  "kvk",  builtin_polyphase_filter,   'W', 0, 1, 0 },
     { "RationalResample", "vk",   builtin_rational_resample,  'W', 0, 0, 0 },
     { "FourierResample",  "vi",   builtin_fourier_resample,   'W', 0, 0, 0 },
     /* MedianFilter / MeanFilter on data (the shrinking window) */
@@ -151,4 +156,14 @@
     { "ZeroPhaseFilter",   "kv",  builtin_zero_phase_filter,  'W', 0, 1, 0 },
     { "PeakWidths",       "aa",   builtin_peak_widths,        'R', 2, -1, NDF_INT | NDF_REAL },
     { "PeakWidths",       "aar",  builtin_peak_widths,        'R', 2, -1, NDF_INT | NDF_REAL },
+#endif
+
+/* Scalar rows (SIGNAL_PKERN_ROWS): a call whose data argument is a machine
+ * scalar lowers to OP_KERNN over the operand run its planner builds (see
+ * signal_internal.h). Fields: head, argument count range, the arguments that
+ * may be run-time scalars (a bit mask, bit 0 = the first), planner, kernel.
+ * Every other argument must be a compile-time literal. */
+#ifdef SIGNAL_PKERN_ROWS
+    { "ChirpSignal",   2, 5, 0x1u, sig_chirp_run,      sig_chirp_kernn },
+    { "GaussianPulse", 3, 5, 0x7u, sig_gausspulse_run, sig_gausspulse_kernn },
 #endif

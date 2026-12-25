@@ -46,7 +46,6 @@ In[1]:= cp = Compile[{{h, _Real, 1}, {v, _Real, 1}}, PolyphaseFilter[h, v, {2, 1
   ("full") convolution, starting at the first input sample.
 - A matrix `x` is time x channels. Complex `h` or `x` gives a complex result. Machine
   precision; exact input is numericalised.
-- Surfaces: plain, packed and `NDArray` signals. `Compile[]` lowers the call when the kernel
-  and signal are both array arguments of the compiled function (a literal kernel list is not
-  lowered).
+- Surfaces: plain, packed and `NDArray` signals. `Compile[]` lowers the call with the kernel as
+  an array argument of the compiled function or as a literal list, such as `{0.5, 1, 0.5}`.
 - `RationalResample` and `Decimate` (with `Method -> "FIR"`) are built on this engine.

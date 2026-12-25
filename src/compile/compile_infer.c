@@ -820,9 +820,11 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
      * which is exactly the cliff this lowering exists to remove. */
     {
         const NdFn2Spec* nf2 = nd_fn2_lookup(h, na);
-        if (nf2) {
-            CompileType ta, tb;
-            if (!infer_type(c, A[0], &ta) || !infer_type(c, A[1], &tb)) return false;
+        CompileType ta, tb;
+        /* An operand with no compiled type (a literal kernel of mixed machine
+         * types) is not refused here: the A_NDFNV table below may take it as
+         * a literal. */
+        if (nf2 && infer_type(c, A[0], &ta) && infer_type(c, A[1], &tb)) {
             CompileType rt = nd_fn2_result(nf2, ta, tb);
             if ((int)rt < 0) return false;
             *out = rt; return true;

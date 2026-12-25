@@ -41,4 +41,4 @@ In[1]:= Compile[{{v, _Real, 1}}, GaussianPulse[v, 5., 0.5]][{0., 0.1}]  (* a tim
 - `GaussianPulse[t, fc, bw]` is `Exp[-a t^2] Cos[2 Pi fc t]`, with `a = -(Pi fc bw)^2/(4 Log[10^(ref/20)])` chosen so the spectrum is `ref` dB down (`ReferenceLevel`, default `-6`) at `fc (1 ± bw/2)`. `bw` is the fractional bandwidth.
 - The fourth argument picks `"InPhase"` (default, the cosine part), `"Quadrature"` (`Exp[-a t^2] Sin[2 Pi fc t]`) or `"Envelope"` (`Exp[-a t^2]`).
 - This is `scipy.signal.gausspulse(t, fc, bw, bwr)` with `retquad`/`retenv` replaced by the part argument, and MATLAB `gauspuls`. scipy's `tpr` cutoff-time mode is not provided.
-- Requires `fc >= 0`, `bw > 0`, `ReferenceLevel < 0` (else `GaussianPulse::args`). Machine precision. A packed list or `NDArray` of times is one pass; `Compile[]` lowers a time-vector argument, not a scalar `t`.
+- Requires `fc >= 0`, `bw > 0`, `ReferenceLevel < 0` (else `GaussianPulse::args`). Machine precision. A packed list or `NDArray` of times is one pass; `Compile[]` lowers a time-vector argument and a scalar `t` (`fc` and `bw` may be run-time scalars), with the same values bit for bit.

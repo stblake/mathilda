@@ -104,6 +104,17 @@ Expr* builtin_sawtooth_wave(Expr* res);
 Expr* builtin_triangle_wave(Expr* res);
 Expr* builtin_chirp_signal(Expr* res);
 Expr* builtin_gaussian_pulse(Expr* res);
+
+/* Compile[] scalar lowering of ChirpSignal / GaussianPulse (OP_KERNN, see
+ * compile_ndfnv.c). A planner reads a call whose arguments are evaluated
+ * (a run-time argument holds a placeholder), fills the kernel's operand run
+ * and, per slot, the argument that supplies it at run time (-1: a constant);
+ * it returns the run length, or -1 where the builtin declines (with its
+ * message). The kernels evaluate through the builtin's own value functions. */
+int  sig_chirp_run(Expr* call, double* run, signed char* slot_arg);
+bool sig_chirp_kernn(const double* re, const double* im, size_t n, double* o, double* oi);
+int  sig_gausspulse_run(Expr* call, double* run, signed char* slot_arg);
+bool sig_gausspulse_kernn(const double* re, const double* im, size_t n, double* o, double* oi);
 Expr* builtin_periodogram_array(Expr* res);
 Expr* builtin_spectrogram_array(Expr* res);
 Expr* builtin_cepstrum_array(Expr* res);

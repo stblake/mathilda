@@ -55,7 +55,11 @@ The heads below share one substrate:
   literals in one call. Its first users are `ListConvolve` and `ListCorrelate`
   with an overhang and a padding, which now compile:
   `Compile[{{k, _Real, 1}, {v, _Real, 1}}, ListConvolve[k, v, {1, -1}, 0.]]`.
-  Before, only the two-argument form compiled.
+  Before, only the two-argument form compiled. A literal kernel that mixes
+  machine types (`ListConvolve[{0.5, 1, 0.5}, v]`) compiles too, passed as a
+  literal: a mixed List literal stays mixed in the interpreter, so it is not a
+  compiled vector, and the two-array lowering hands such a call on to this
+  table.
 
 ## RecurrenceFilter
 
@@ -157,6 +161,9 @@ p, q)` and MATLAB's `upfirdn`.
 - The result has `Floor[((Length[x] - 1) p + Length[h] - 1)/q] + 1` samples.
 - A matrix `x` is time x channels.
 - Complex `h` or `x` gives a complex result.
+- `Compile[]` lowers it with the kernel as an array argument, or as a literal
+  list (`PolyphaseFilter[{0.5, 1, 0.5}, v, {2, 1}]`), which is handed to the
+  filter exactly as the interpreter sees it.
 
 ## RationalResample
 
@@ -506,7 +513,12 @@ around `fc`. `part` is `"InPhase"` (the default), `"Quadrature"` or
 `"Envelope"`.
 
 Both are element-wise over a time vector, packed and NDArray-aware, and they
-compile with the sweep as a literal.
+compile at both shapes. A time vector delegates to the builtin (the sweep,
+method and options as literals). A machine-scalar `t` lowers to one `OP_KERNN`
+whose operand run holds the parameters, planned once at compile time; the
+pulse's `fc` and `bw` may be run-time scalars. Every surface evaluates through
+the same machine helper, so scalar, List, packed, NDArray and `Compile[]` agree
+bit for bit.
 
 ## PeriodogramArray
 

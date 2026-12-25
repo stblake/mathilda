@@ -65,6 +65,10 @@ static void test_upfirdn(void) {
     const char* a2[] = { H6_SRC, X37_SRC };
     sig_chk_surfaces("PolyphaseFilter[#1, #2, {5, 3}] &", a2, 2,
                      "{h, _Real, 1}, {x, _Real, 1}", "PolyphaseFilter[h, x, {5, 3}]");
+    /* a literal kernel mixing integers and reals compiles (a Real vector) */
+    const char* a1[] = { X37_SRC };
+    sig_chk_surfaces("PolyphaseFilter[{0.5, 1, 0.5}, #1, {2, 1}] &", a1, 1,
+                     "{x, _Real, 1}", "PolyphaseFilter[{0.5, 1, 0.5}, x, {2, 1}]");
 }
 
 static void test_resample_poly(void) {

@@ -219,7 +219,9 @@ int emit_iter(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
      * vector.vector Dot) depending on whether nd_fn2_result gave an array type. */
     {
         const NdFn2Spec* nf2 = nd_fn2_lookup(h, na);
-        if (nf2) {
+        CompileType ta, tb;
+        /* as at inference: an untypable operand falls to the A_NDFNV table */
+        if (nf2 && infer_type(c, A[0], &ta) && infer_type(c, A[1], &tb)) {
             Val a, b;
             if (!emit(c, A[0], &a)) return -1;
             if (!emit(c, A[1], &b)) return -1;

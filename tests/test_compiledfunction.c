@@ -1269,11 +1269,26 @@ static void test_cf_one_to_inexact_power_and_n(void) {
                    "{True, True, {1.0, 2.0, 3.0}}", 0);
 }
 
+/* A literal kernel of mixed machine types ({0.5, 1, 0.5}) is not a compiled
+ * vector -- a mixed List literal stays mixed, so {x, 1} still bails -- but a
+ * delegated head takes it as a literal, exactly as the interpreter sees it. */
+static void test_cf_mixed_literal_kernel(void) {
+    assert_eval_eq("Lookup[CompileDiagnostics[{{x, _Real}}, {x, 1}], \"Compiled\"]", "False", 0);
+    assert_eval_eq("Lookup[CompileDiagnostics[{{v, _Real, 1}}, PolyphaseFilter[{0.5, 1, 0.5}, v, {2, 1}]], \"Compiled\"]",
+                   "True", 0);
+    assert_eval_eq("Lookup[CompileDiagnostics[{{v, _Real, 1}}, ListConvolve[{0.5, 1, 0.5}, v]], \"Compiled\"]", "True", 0);
+    assert_eval_eq("With[{d = N[Range[20]]^1.5}, Compile[{{v, _Real, 1}}, ListConvolve[{0.5, 1, 0.5}, v]][d] === "
+                   "ListConvolve[{0.5, 1, 0.5}, d]]", "True", 0);
+    assert_eval_eq("With[{d = Range[20]}, Compile[{{v, _Integer, 1}}, ListCorrelate[{1/4, 1, 0.5}, v]][d] === "
+                   "ListCorrelate[{1/4, 1, 0.5}, d]]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_cf_integer);
+    TEST(test_cf_mixed_literal_kernel);
     TEST(test_cf_one_to_inexact_power_and_n);
     TEST(test_cf_order);
     TEST(test_cf_real);

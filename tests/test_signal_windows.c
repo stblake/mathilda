@@ -171,6 +171,33 @@ static void test_waveforms(void) {
     sig_chk_surfaces("ChirpSignal[#1, {1, 2, 6}] &", a2, 1, "{t, _Real, 1}", "ChirpSignal[t, {1, 2, 6}]");
 }
 
+/* The scalar shape compiles (OP_KERNN over the planned run) and agrees with
+ * the interpreter's scalar and vector answers bit for bit; an invalid literal
+ * stays with the interpreter, and a run-time fc out of range falls back to it. */
+static void test_chirp_pulse_scalar_compile(void) {
+    sig_assert_true("Lookup[CompileDiagnostics[{{x, _Real}}, ChirpSignal[x, {1, 2, 6}, \"Hyperbolic\", Phase -> 0.2]], "
+                    "\"Compiled\"] === True");
+    sig_assert_true("Lookup[CompileDiagnostics[{{x, _Real}, {fc, _Real}}, GaussianPulse[x, fc, 0.5, \"Quadrature\"]], "
+                    "\"Compiled\"] === True");
+    sig_assert_true("Lookup[CompileDiagnostics[{{x, _Real}}, ChirpSignal[x, {1, -2, 6}]], \"Compiled\"] === False");
+    sig_assert_true("Lookup[CompileDiagnostics[{{x, _Real}, {s, _Real}}, ChirpSignal[x, {1, s, 6}]], \"Compiled\"] === False");
+    const char* chirps[] = { "{1, 2, 6}", "{1, 2, 6}, \"Quadratic\", VertexZero -> False",
+                             "{1, 2, 6}, \"Logarithmic\"", "{1, 2, 6}, \"Hyperbolic\"", "{1, 2, 6}, Phase -> Pi/6" };
+    for (size_t i = 0; i < sizeof chirps / sizeof chirps[0]; i++) {
+        char q[512];
+        snprintf(q, sizeof q, "With[{t = N[Range[-40, 40]/17], f = Compile[{{x, _Real}}, ChirpSignal[x, %s]]}, "
+                 "f /@ t === (ChirpSignal[#, %s] & /@ t) === ChirpSignal[t, %s]]", chirps[i], chirps[i], chirps[i]);
+        sig_assert_true(q);
+    }
+    sig_assert_true("With[{t = N[Range[-40, 40]/17000], f = Compile[{{x, _Real}, {fc, _Real}, {bw, _Real}}, "
+                    "GaussianPulse[x, fc, bw, \"Envelope\", ReferenceLevel -> -3]]}, "
+                    "(f[#, 1000., 0.4] & /@ t) === GaussianPulse[t, 1000, 0.4, \"Envelope\", ReferenceLevel -> -3]]");
+    sig_assert_true("Quiet[Compile[{{x, _Real}, {fc, _Real}}, GaussianPulse[x, fc, 0.5]][0.1, -1.]] === "
+                    "GaussianPulse[0.1, -1., 0.5]");
+    sig_assert_true("Abs[Sum[ChirpSignal[k 0.001, {1, 1, 3}], {k, 1, 10000}] - "
+                    "Total[ChirpSignal[N[Range[10000]] 0.001, {1, 1, 3}]]] < 10^-9");
+}
+
 /* arbitrary precision: exact then N (SquareWave exact), and lowered in
  * Compile at WorkingPrecision -> 30 */
 static void test_waves_mpfr(void) {
@@ -188,6 +215,8 @@ static void test_leaks(void) {
         "WindowSequence[{KaiserWindow, 2.}, 9]", "KaiserWindowParameters[60, 0.05]",
         "SquareWave[{2, 5}, {0.1, 0.6}]", "TriangleWave[{2., 5.}, N[Range[10]/7]]",
         "ChirpSignal[N[Range[10]/7], {1, 2, 6}, \"Hyperbolic\"]", "GaussianPulse[N[Range[10]/7000], 1000, 0.5]",
+        "Compile[{{x, _Real}}, ChirpSignal[x, {1, 2, 6}, Phase -> 0.2]][0.3]",
+        "Compile[{{x, _Real}, {fc, _Real}}, GaussianPulse[x, fc, 0.5]][0.001, 1000.]",
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         int64_t d = test_eval_live_delta(cases[i], 10);
@@ -201,6 +230,7 @@ int main(void) {
     TEST(test_wl_windows);
     TEST(test_window_sequence);
     TEST(test_waveforms);
+    TEST(test_chirp_pulse_scalar_compile);
     TEST(test_waves_mpfr);
     TEST(test_leaks);
     printf("All signal window tests passed.\n");

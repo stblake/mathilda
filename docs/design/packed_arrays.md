@@ -282,6 +282,15 @@ Two details that are load-bearing rather than defensive:
   materialising here would cost `Map[#^2 &, packed]` its fast path.
 - Awareness is `packed_aware && !down_values`. `Protected` is opt-in per symbol,
   so even an aware head can carry a user `DownValue` with a structural pattern.
+- A materialisation here changes the representation, not the value, so it does
+  not stop the node from coming to rest. The settle snapshot (the arguments as
+  argument evaluation left them) records the materialised argument
+  (`settle_snap_note`), and a head that declines the plain List settles exactly
+  as it does when given that List. Counted as a change, it made the next step
+  ask the declining head again, and every message printed twice: `Det::matsq`
+  on a packed integer vector, `BandpassFilter::win` on `UnitVector[7, 4]`. A
+  complex buffer is the exception, because its materialised elements need the
+  next step to canonicalise them (`Complex[x, 0.]` is `x`).
 
 The gate is guarded by `pack_any_created()` — a flag set the first time anything
 is packed and never cleared. It runs on every function node in the system, so a
