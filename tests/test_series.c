@@ -2112,12 +2112,18 @@ static void test_series_high_order_pole_precision(void) {
     assert_fullform("Series[Exp[e]/e^14, {e, 0, 0}][[5]]", "1");
     assert_fullform("SeriesCoefficient[Exp[e]/e^14, {e, 0, -1}]", "Rational[1, 6227020800]");
     assert_fullform("SeriesCoefficient[Sqrt[1 + e]/e^20, {e, 0, -1}] == Binomial[1/2, 19]", "True");
-    /* the residue that decided the false certificate (w = I is an order-9 pole) */
+    /* the residue that decided the false certificate (w = I is an order-9
+     * pole).  The radicand is -64 at w = I with a non-real slope, so the
+     * square root -- and the residue -- changes sign across the line
+     * Re e = 0 through the pole: -5/4 for Re e >= 0 (the principal side),
+     * +5/4 for Re e < 0, carried by a locally constant unit in e. */
     assert_fullform(
-        "SeriesCoefficient[((1 - 12 w^2 + 38 w^4 - 12 w^6 + w^8)/(1 + w^2)^6 * "
+        "With[{c = SeriesCoefficient[((1 - 12 w^2 + 38 w^4 - 12 w^6 + w^8)/(1 + w^2)^6 * "
         "4 (-1 - 2 w + w^2) (-1 + 2 w + w^2)/(1 + 3 w^2 + 3 w^4 + w^6) * "
-        "Sqrt[1 + 20 w^2 - 26 w^4 + 20 w^6 + w^8]) /. w -> I + e, {e, 0, -1}]",
-        "Rational[-5, 4]");
+        "Sqrt[1 + 20 w^2 - 26 w^4 + 20 w^6 + w^8]) /. w -> I + e, {e, 0, -1}]}, "
+        "{Abs[N[c /. e -> 1/1000] + 5/4] < 10^-12, Abs[N[c /. e -> I/1000] + 5/4] < 10^-12, "
+        "Abs[N[c /. e -> -1/1000] - 5/4] < 10^-12}]",
+        "List[True, True, True]");
 }
 
 static void test_series_subtract(void) {

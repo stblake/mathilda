@@ -1510,6 +1510,89 @@ static int so_real_number_sign(Expr* c) {
     return sg;
 }
 
+/* Is c a negative real number?  Literals are read structurally (the common
+ * case costs no evaluation); other numeric constants by their N value. */
+static bool so_is_negative_real(Expr* c) {
+    if (c->type == EXPR_INTEGER) return c->data.integer < 0;
+    if (c->type == EXPR_REAL)    return c->data.real < 0;
+    int64_t p, q;
+    if (is_rational(c, &p, &q))  return p < 0;
+    if (c->type == EXPR_BIGINT || c->type == EXPR_SYMBOL) return false;
+    return so_real_number_sign(c) < 0;
+}
+
+/* Is c a numeric constant with a non-zero imaginary part?  Literal reals
+ * answer false without evaluation. */
+static bool so_is_nonreal_number(Expr* c) {
+    if (is_lit_zero(c) || c->type == EXPR_INTEGER || c->type == EXPR_REAL ||
+        c->type == EXPR_BIGINT || is_rational(c, NULL, NULL) ||
+        !expr_is_numeric_quantity(c))
+        return false;
+    Expr* nv = simp(mk_fn1("N", expr_copy(c)));
+    bool nonreal = nv->type == EXPR_FUNCTION && nv->data.function.head->type == EXPR_SYMBOL &&
+                   nv->data.function.head->data.symbol.name == SYM_Complex &&
+                   nv->data.function.arg_count == 2 &&
+                   !is_lit_zero(nv->data.function.args[1]);
+    expr_free(nv);
+    return nonreal;
+}
+
+/* Which side of the cut does c + w lie on, for a negative real c and a
+ * vanishing series w = flip * u (u->nmin >= 1, t = x - x0)?  Log and the
+ * fractional powers are cut along the negative reals, so their value at
+ * c + w is Log[-c] + I Pi S (resp. (-c)^alpha E^(2 alpha)) with S = +1 for
+ * Im w >= 0 and -1 below; taking the principal Log[c] (S = +1) put
+ * Log[-1 + I x] at +I Pi for Re x < 0, where it is -I Pi.
+ *
+ * For a real t, Im w is decided by the first non-real coefficient c_j (the
+ * real ones before it contribute nothing); for a complex t by the leading
+ * terms.  P = flip (c_1 t^e_1 + ... + c_j t^e_j) is right for both, and the
+ * unit E = I S is
+ *
+ *     E = Sqrt[-1/P] Sqrt[P]        (I for Im P >= 0, -I below),
+ *
+ * constant on each side, so it rides in the coefficients.  With t known real
+ * (tsign != 0, integer exponents) S is read off Im(c_j) tsign^e_j directly.
+ * Returns NULL -- the legacy principal sheet -- when every coefficient is a
+ * real number (u real on the real line: the usual case, and the convention
+ * the real-coefficient expansions follow) or when a symbolic coefficient
+ * precedes any non-real one. */
+static Expr* so_cut_side_unit(const SeriesObj* u, int flip, int tsign) {
+    int64_t j = -1;
+    for (size_t i = 0; i < u->coef_count; i++) {
+        Expr* c = u->coefs[i];
+        if (is_lit_zero(c) || c->type == EXPR_INTEGER || c->type == EXPR_REAL ||
+            c->type == EXPR_BIGINT || is_rational(c, NULL, NULL))
+            continue;
+        if (!expr_is_numeric_quantity(c)) return NULL;
+        if (so_is_nonreal_number(c)) { j = (int64_t)i; break; }
+    }
+    if (j < 0) return NULL;
+    if (tsign != 0 && u->den == 1) {
+        Expr* im = simp(mk_fn1("Im", mk_times(expr_new_integer(flip),
+                         mk_times(expr_copy(u->coefs[j]),
+                                  mk_power(expr_new_integer(tsign),
+                                           expr_new_integer(u->nmin + j))))));
+        int sg = so_real_number_sign(im);
+        expr_free(im);
+        if (sg != 0) return make_imag_unit_signed(sg);
+    }
+    Expr* t = build_x_minus_x0(u->x, u->x0);
+    Expr* P = expr_new_integer(0);
+    for (int64_t i = 0; i <= j; i++) {
+        if (is_lit_zero(u->coefs[i])) continue;
+        Expr* e = make_rational(u->nmin + i, u->den);
+        P = mk_plus(P, mk_times(expr_copy(u->coefs[i]), mk_power(expr_copy(t), e)));
+    }
+    expr_free(t);
+    P = simp(mk_times(expr_new_integer(flip), P));
+    Expr* E = mk_times(mk_power(simp(mk_times(expr_new_integer(-1),
+                                              mk_power(expr_copy(P), expr_new_integer(-1)))),
+                                make_rational(1, 2)),
+                       mk_power(P, make_rational(1, 2)));
+    return simp(E);
+}
+
 /* Leading coefficient of s^alpha, where s = a0 t^r (1 + u), t = x - x0,
  * r = nmin/den != 0, alpha a non-integer rational.
  *
@@ -1702,9 +1785,29 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
     so_free(u);
     if (!oneplus_pow) { so_free(s); return NULL; }
 
-    /* Step 5: scalar multiply by a0^alpha and shift by nmin*alpha/den. */
-    Expr* a0_pow_alpha = so_pow_lead_coef(a0, nmin, s->den, alpha, s->x, s->x0,
-                                          tsign, assume);
+    /* Step 5: scalar multiply by a0^alpha and shift by nmin*alpha/den.  A
+     * negative real a0 with a non-real tail w = s - a0 sits on the cut of
+     * the power: (a0 + w)^alpha = (-a0)^alpha E^(2 alpha), E = I S the side
+     * of the cut (so_cut_side_unit), since Exp[alpha (Log[-a0] + I Pi S)]
+     * and I S = Exp[I Pi S/2]. */
+    Expr* a0_pow_alpha = NULL;
+    if (nmin == 0 && so_is_negative_real(a0)) {
+        SeriesObj* w = so_alloc(s->x, s->x0, 0, s->order, s->den);
+        for (size_t i = 1; i < s->coef_count && i < w->coef_count; i++)
+            so_set_coef(w, i, expr_copy(s->coefs[i]));
+        so_trim_leading(w);
+        Expr* E = w->nmin >= 1 ? so_cut_side_unit(w, 1, tsign) : NULL;
+        so_free(w);
+        if (E) {
+            Expr* ma0 = simp(mk_times(expr_new_integer(-1), expr_copy(a0)));
+            Expr* two_alpha = simp(mk_times(expr_new_integer(2), expr_copy(alpha)));
+            a0_pow_alpha = simp(mk_times(mk_power(ma0, expr_copy(alpha)),
+                                         mk_power(E, two_alpha)));
+        }
+    }
+    if (!a0_pow_alpha)
+        a0_pow_alpha = so_pow_lead_coef(a0, nmin, s->den, alpha, s->x, s->x0,
+                                        tsign, assume);
     SeriesObj* scaled = so_scalar_mul(a0_pow_alpha, oneplus_pow);
     expr_free(a0_pow_alpha);
     so_free(oneplus_pow);
@@ -2220,6 +2323,9 @@ static SeriesObj* so_apply_log(SeriesObj* s) {
         expr_free(c); so_free(u); return NULL;
     }
     if (u->nmin < 1) { expr_free(c); so_free(u); return NULL; }
+    /* Log[c] is the principal value; for a negative real c with a non-real
+     * tail it is Log[-c] + Pi E on the side E = +-I of the cut. */
+    Expr* cut_unit = so_is_negative_real(c) ? so_cut_side_unit(u, 1, 0) : NULL;
     Expr* inv_c = simp(mk_power(expr_copy(c), expr_new_integer(-1)));
     SeriesObj* u_over_c = so_scalar_mul(inv_c, u);
     expr_free(inv_c);
@@ -2234,7 +2340,13 @@ static SeriesObj* so_apply_log(SeriesObj* s) {
         kernel_coefs_free(k, (size_t)N);
     }
     so_free(u_over_c); so_free(u);
-    Expr* log_c = simp(mk_fn1("Log", c));
+    Expr* log_c;
+    if (cut_unit) {
+        log_c = simp(mk_plus(mk_fn1("Log", mk_times(expr_new_integer(-1), c)),
+                             mk_times(mk_symbol("Pi"), cut_unit)));
+    } else {
+        log_c = simp(mk_fn1("Log", c));
+    }
     SeriesObj* c_series = so_from_constant(log_c, log_term->x, log_term->x0, log_term->order, log_term->den);
     expr_free(log_c);
     SeriesObj* r = so_add(c_series, log_term);
@@ -3845,7 +3957,11 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                      * rewrite Log[1] + Log[1 + b*x^c] reduces back to the
                      * original Log[1 + b*x^c] and we'd loop. Require a != 1. */
                     bool a_is_one = (a->type == EXPR_INTEGER && a->data.integer == 1);
-                    if (!a_is_one && !is_lit_zero(a) && !is_lit_zero(b)) {
+                    /* Log[a] + Log[1 + (b/a) x^c] takes the principal sheet:
+                     * wrong for a negative real a and a non-real b, where
+                     * the side of the cut moves with x (so_apply_log). */
+                    bool cut = so_is_negative_real(a) && so_is_nonreal_number(b);
+                    if (!a_is_one && !cut && !is_lit_zero(a) && !is_lit_zero(b)) {
                         Expr* inv_a = simp(mk_power(expr_copy(a), expr_new_integer(-1)));
                         Expr* b_over_a = simp(mk_times(b, inv_a));
                         Expr* exp_expr = (ed == 1) ? expr_new_integer(en) : make_rational(en, ed);
