@@ -787,31 +787,29 @@ static void test_series_csch(void) {
     expr_free(r);
 }
 
-/* ArcCosh[x+1] has a square-root branch point at x = 0. Mathilda now
- * emits the MMA-faithful Puiseux expansion wrapped in the
- *   (-1)^Floor[(Pi/2 - Arg[x-x0])/(2*Pi)] * SeriesData[..., nmin=1, den=2]
- * branch discriminator. The Family A branch handler (so_apply_arccosh_branch_point)
- * fires because the inner series x+1 has constant 1 at x=0. */
+/* ArcCosh[x+1] has a square-root branch point at x = 0: a Puiseux series
+ * (nmin=1, den=2) from the Family A handler (so_apply_arccosh_branch_point),
+ * which fires because the inner series x+1 has constant 1 at x=0.  The
+ * radicand q/2 = 1/2 is positive, so Sqrt[x/2] = Sqrt[1/2] Sqrt[x] in every
+ * direction and no branch factor is needed. */
 static void test_series_arccosh_branch_point(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCosh[x+1], {x, 0, 5}]",
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[x]]]]]], SeriesData[x, 0, List[Power[2, Rational[1, 2]], 0, Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, Times[Rational[3, 80], Power[2, Rational[-1, 2]]], 0, Times[Rational[-5, 448], Power[2, Rational[-1, 2]]], 0, Times[Rational[35, 9216], Power[2, Rational[-1, 2]]]], 1, 11, 2]]");
+        "SeriesData[x, 0, List[Power[2, Rational[1, 2]], 0, Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, Times[Rational[3, 80], Power[2, Rational[-1, 2]]], 0, Times[Rational[-5, 448], Power[2, Rational[-1, 2]]], 0, Times[Rational[35, 9216], Power[2, Rational[-1, 2]]]], 1, 11, 2]");
 }
 
 /* ====================================================================
- * Branch-point expansions (MMA-faithful wrapper) for the eight
- * inverse-trig / inverse-hyperbolic functions at their branch points.
+ * Branch-point expansions for the eight inverse-trig / inverse-hyperbolic
+ * functions at their branch points.
  *
- * The output shape is uniform:
- *   Plus[ f(x0),
- *         Times[log_coef, Log[x - x0]],   (Family B only)
- *         Times[ (-1)^Floor[(Pi/2 - Arg[x-x0])/(2*Pi)],
- *                SeriesData[...] ] ]
- * Family A (square-root branches): den = 2, no Log term.
- * Family B (logarithmic branches): den = 1, with Log term.
- * Composition cases (nested under another head) silently bake the
- * constant/log inside SeriesData instead of emitting the wrapper.
+ * Family A (square-root branches): one SeriesData with den = 2, f(x0) at
+ *   exponent 0 and the radical Sqrt[K (x-x0)] carried in the coefficients
+ *   as Sqrt[K (x-x0)]/Sqrt[x-x0] (a plain Sqrt[K] when K > 0).
+ * Family B (logarithmic branches): den = 1,
+ *   Plus[ f(x0) + branch correction, log_coef Log[x - x0], SeriesData[...] ].
+ * Composition cases (nested under another head) bake the constant/log
+ * inside SeriesData.  tests/test_series_branches.c checks every direction.
  * ==================================================================== */
 
 /* Family A — ArcSinh at +I (the originally reported failing case). */
@@ -819,7 +817,7 @@ static void test_series_arcsinh_branch_point_pos_i(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSinh[x], {x, I, 3}]",
-        "Plus[Times[Complex[0, Rational[1, 2]], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[Complex[0, -1], x]]]]]]], SeriesData[x, Complex[0, 1], List[Times[2, Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]], 0, Times[Complex[0, Rational[1, 6]], Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]], 0, Times[Rational[-3, 80], Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]]], 1, 7, 2]]]");
+        "SeriesData[x, Complex[0, 1], List[Times[Complex[0, Rational[1, 2]], Pi], Times[Complex[0, -1], Power[Times[Complex[0, 2], Plus[Complex[0, -1], x]], Rational[1, 2]], Power[Plus[Complex[0, -1], x], Rational[-1, 2]]], 0, Times[Rational[1, 12], Power[Times[Complex[0, 2], Plus[Complex[0, -1], x]], Rational[1, 2]], Power[Plus[Complex[0, -1], x], Rational[-1, 2]]], 0, Times[Complex[0, Rational[3, 160]], Power[Times[Complex[0, 2], Plus[Complex[0, -1], x]], Rational[1, 2]], Power[Plus[Complex[0, -1], x], Rational[-1, 2]]]], 0, 7, 2]");
 }
 
 /* Family A — ArcSinh at -I (sign flip on the constant). */
@@ -827,24 +825,24 @@ static void test_series_arcsinh_branch_point_neg_i(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSinh[x], {x, -I, 3}]",
-        "Plus[Times[Complex[0, Rational[-1, 2]], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[Complex[0, 1], x]]]]]]], SeriesData[x, Complex[0, -1], List[Times[2, Power[Complex[0, Rational[1, 2]], Rational[1, 2]]], 0, Times[Complex[0, Rational[-1, 6]], Power[Complex[0, Rational[1, 2]], Rational[1, 2]]], 0, Times[Rational[-3, 80], Power[Complex[0, Rational[1, 2]], Rational[1, 2]]]], 1, 7, 2]]]");
+        "SeriesData[x, Complex[0, -1], List[Times[Complex[0, Rational[-1, 2]], Pi], Times[Complex[0, 1], Power[Times[Complex[0, -2], Plus[Complex[0, 1], x]], Rational[1, 2]], Power[Plus[Complex[0, 1], x], Rational[-1, 2]]], 0, Times[Rational[1, 12], Power[Times[Complex[0, -2], Plus[Complex[0, 1], x]], Rational[1, 2]], Power[Plus[Complex[0, 1], x], Rational[-1, 2]]], 0, Times[Complex[0, Rational[-3, 160]], Power[Times[Complex[0, -2], Plus[Complex[0, 1], x]], Rational[1, 2]], Power[Plus[Complex[0, 1], x], Rational[-1, 2]]]], 0, 7, 2]");
 }
 
-/* Family A — ArcCosh at +1 (additive constant = 0, hence no Plus wrapper). */
+/* Family A — ArcCosh at +1 (constant 0, positive radicand 1/2). */
 static void test_series_arccosh_branch_point_pos(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCosh[x], {x, 1, 3}]",
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], SeriesData[x, 1, List[Power[2, Rational[1, 2]], 0, Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, Times[Rational[3, 80], Power[2, Rational[-1, 2]]]], 1, 7, 2]]");
+        "SeriesData[x, 1, List[Power[2, Rational[1, 2]], 0, Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, Times[Rational[3, 80], Power[2, Rational[-1, 2]]]], 1, 7, 2]");
 }
 
-/* Family A — ArcCosh at -1 (additive constant = I*Pi from principal-branch
- * ArcCosh[-1]). */
+/* Family A — ArcCosh at -1: ArcCosh[x] = Sqrt[x-1]/Sqrt[1-x] ArcCos[x],
+ * the factor being +I on and above the real axis and -I below it. */
 static void test_series_arccosh_branch_point_neg(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCosh[x], {x, -1, 3}]",
-        "Plus[Times[Complex[0, 1], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], SeriesData[x, -1, List[Times[Complex[0, -1], Power[2, Rational[1, 2]]], 0, Times[Complex[0, Rational[-1, 6]], Power[2, Rational[-1, 2]]], 0, Times[Complex[0, Rational[-3, 80]], Power[2, Rational[-1, 2]]]], 1, 7, 2]]]");
+        "SeriesData[x, -1, List[Times[Pi, Power[Plus[1, Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]], Times[-1, Power[2, Rational[1, 2]], Power[Plus[1, Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]], 0, Times[Rational[-1, 6], Power[2, Rational[-1, 2]], Power[Plus[1, Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]], 0, Times[Rational[-3, 80], Power[2, Rational[-1, 2]], Power[Plus[1, Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]]], 0, 7, 2]");
 }
 
 /* Family B — ArcTanh at +1. Log[x-1] singularity with coefficient -1/2; the
@@ -897,15 +895,13 @@ static void test_series_arccoth_branch_point_pos(void) {
         "Plus[Times[Complex[0, 1], Pi, Ceiling[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[-1, Pi], Arg[Plus[-1, x]]]]]], Times[Rational[1, 2], Log[2]], Times[Rational[-1, 2], Log[Plus[-1, x]]], SeriesData[x, 1, List[Rational[1, 4], Rational[-1, 16], Rational[1, 48]], 1, 4, 1]]");
 }
 
-/* Family A retrofit — ArcSin at +1 (existing handler now routed through
- * the same wrapper machinery). MMA emits this with the same Floor
- * discriminator outside SeriesData; pre-refactor Mathilda baked Pi/2
- * inside SeriesData. */
+/* Family A — ArcSin at +1: radicand -2, so the radical is
+ * Sqrt[2] Sqrt[1-x]/Sqrt[-1+x] times Sqrt[x-1]. */
 static void test_series_arcsin_branch_point_pos(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSin[x], {x, 1, 3}]",
-        "Plus[Times[Rational[1, 2], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], SeriesData[x, 1, List[Times[Complex[0, -1], Power[2, Rational[1, 2]]], 0, Times[Complex[0, Rational[1, 6]], Power[2, Rational[-1, 2]]], 0, Times[Complex[0, Rational[-3, 80]], Power[2, Rational[-1, 2]]]], 1, 7, 2]]]");
+        "SeriesData[x, 1, List[Times[Rational[1, 2], Pi], Times[-1, Power[2, Rational[1, 2]], Power[Plus[1, Times[-1, x]], Rational[1, 2]], Power[Plus[-1, x], Rational[-1, 2]]], 0, Times[Rational[1, 6], Power[2, Rational[-1, 2]], Power[Plus[1, Times[-1, x]], Rational[1, 2]], Power[Plus[-1, x], Rational[-1, 2]]], 0, Times[Rational[-3, 80], Power[2, Rational[-1, 2]], Power[Plus[1, Times[-1, x]], Rational[1, 2]], Power[Plus[-1, x], Rational[-1, 2]]]], 0, 7, 2]");
 }
 
 /* Composition: Sin[Series[ArcSinh[x], {x, I, 3}]] must evaluate without
@@ -1093,16 +1089,26 @@ static void test_series_arcsech_of_inverse(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSech[1/x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[Times[Complex[0, Rational[1, 2]], Pi], Complex[0, -1], 0, "
-        "Complex[0, Rational[-1, 6]], 0, Complex[0, Rational[-3, 40]]], 0, 6, 1]");
+        "SeriesData[x, 0, List[Times[Rational[1, 2], Pi, Power[Plus[1, Times[-1, x]], "
+        "Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]], Times[-1, Power[Plus[1, "
+        "Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]], 0, "
+        "Times[Rational[-1, 6], Power[Plus[1, Times[-1, x]], Rational[-1, 2]], "
+        "Power[Plus[-1, x], Rational[1, 2]]], 0, Times[Rational[-3, 40], Power[Plus[1, "
+        "Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]]], 0, 6, 1]");
 }
-/* ArcCosh around x = 0 is served by ArcCosh[u] = I*ArcCos[u] kernel. */
+/* ArcCosh around x = 0 is served by ArcCosh[u] = F ArcCos[u], with the
+ * locally constant F = Sqrt[u-1]/Sqrt[1-u] (+I on and above the real axis,
+ * -I below it, where ArcCosh[x] is -I ArcCos[x]). */
 static void test_series_arccosh_at_zero(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCosh[x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[Times[Complex[0, Rational[1, 2]], Pi], Complex[0, -1], 0, "
-        "Complex[0, Rational[-1, 6]], 0, Complex[0, Rational[-3, 40]]], 0, 6, 1]");
+        "SeriesData[x, 0, List[Times[Rational[1, 2], Pi, Power[Plus[1, Times[-1, x]], "
+        "Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]], Times[-1, Power[Plus[1, "
+        "Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]], 0, "
+        "Times[Rational[-1, 6], Power[Plus[1, Times[-1, x]], Rational[-1, 2]], "
+        "Power[Plus[-1, x], Rational[1, 2]]], 0, Times[Rational[-3, 40], Power[Plus[1, "
+        "Times[-1, x]], Rational[-1, 2]], Power[Plus[-1, x], Rational[1, 2]]]], 0, 6, 1]");
 }
 static void test_series_arctanh_of_inverse(void) {
     setup_full();
@@ -1651,24 +1657,21 @@ static void test_series_infinity_no_inv_var_leak(void) {
 }
 
 /* Puiseux expansion at branch points for ArcSin / ArcCos at x = ±1.
- * ArcSin[x] at x=1: Pi/2 - I*Sqrt[2]*Sqrt[x-1] + O[x-1]^(3/2). The
- * additive constant Pi/2 and the (-1)^Floor[(Pi/2 - Arg[x-x0])/(2 Pi)]
- * branch discriminator are emitted outside SeriesData (MMA-faithful),
- * matching the wrapper format used for ArcSinh/ArcCosh/ArcTan/ArcTanh
- * at their branch points. */
+ * ArcSin[x] at x=1: Pi/2 - Sqrt[2] Sqrt[1-x] + O[x-1]^(3/2), written with
+ * the coefficient Sqrt[2] Sqrt[1-x]/Sqrt[-1+x] of (x-1)^(1/2). */
 static void test_series_arcsin_branch_point(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSin[x], {x, 1, 1}]",
-        "Plus[Times[Rational[1, 2], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], SeriesData[x, 1, List[Times[Complex[0, -1], Power[2, Rational[1, 2]]]], 1, 3, 2]]]");
+        "SeriesData[x, 1, List[Times[Rational[1, 2], Pi], Times[-1, Power[2, Rational[1, 2]], Power[Plus[1, Times[-1, x]], Rational[1, 2]], Power[Plus[-1, x], Rational[-1, 2]]]], 0, 3, 2]");
     /* ArcSin at x = -1 is the real branch. */
     assert_fullform(
         "Series[ArcSin[x], {x, -1, 1}]",
-        "Plus[Times[Rational[-1, 2], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], SeriesData[x, -1, List[Power[2, Rational[1, 2]]], 1, 3, 2]]]");
+        "SeriesData[x, -1, List[Times[Rational[-1, 2], Pi], Power[2, Rational[1, 2]]], 0, 3, 2]");
     /* ArcCos at x = -1: constant Pi, real coefficient. */
     assert_fullform(
         "Series[ArcCos[x], {x, -1, 1}]",
-        "Plus[Pi, Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], SeriesData[x, -1, List[Times[-1, Power[2, Rational[1, 2]]]], 1, 3, 2]]]");
+        "SeriesData[x, -1, List[Pi, Times[-1, Power[2, Rational[1, 2]]]], 0, 3, 2]");
 }
 
 /* ----------------------------------------------------------------------------
@@ -2496,8 +2499,6 @@ static void test_series_stress_09(void) {
  *   Series[Log[a b + a b x], {x, 0, 2}, Assumptions -> a > 0 && b > 0]
  *       -- general Log[a b] -> Log[a] + Log[b] splitting of a product of two
  *          positive parameters is not performed (only Log[a^p] -> p Log[a]).
- *   Branch-discriminator wrapper removal: the (-1)^Floor[(Pi/2 - Arg[x-x0])/(2Pi)]
- *       wrapper at a radical branch point is not dropped under a real-x assumption.
  *   Parametric pole-vs-regular classification (whether a denominator vanishes at
  *       x0 under an assumption like a != 0) is still decided by bare evaluation.
  */

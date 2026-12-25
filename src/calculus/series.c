@@ -1491,6 +1491,8 @@ static SeriesObj* so_pow_1plus_alpha(SeriesObj* u, Expr* alpha) {
  * with u = s/(a0*(x-x0)^(nmin/den)) - 1 having u.nmin >= 1.
  * Then s^alpha = a0^alpha * (x-x0)^(nmin*alpha/den) * (1+u)^alpha. */
 static Expr* series_build_xmx0(Expr* x, Expr* x0);
+static Expr* build_x_minus_x0(Expr* x, Expr* x0);
+static Expr* make_imag_unit_signed(int sign);
 
 /* Sign of a constant that is a real NUMBER (Integer/Rational/Real, or a
  * numeric expression such as 1 - Sqrt[3] whose N value is real): +1 / -1.
@@ -2308,50 +2310,81 @@ static int so_branch_point_sign(SeriesObj* inner) {
 }
 
 /* Forward declarations for the shared branch-point helpers defined below
- * (after the so_apply_arccos block). so_apply_arc_branch_point — refactored
- * to share the same finalisation path as the new Family A / Family B
- * handlers — calls into them. */
+ * (after the so_apply_arccos block), used by the ArcSin / ArcCos core. */
 static bool branch_check_linear_inner(SeriesObj* inner, int sign_c,
                                       bool at_imag, Expr** q_out);
 static SeriesObj* family_a_alloc(SeriesCtx* ctx, int64_t user_order);
-static SeriesObj* family_a_finalize(SeriesObj* puiseux, Expr* add_const,
-                                    SeriesCtx* ctx);
 
-/* Puiseux branch-point expansion for ArcSin[c + q*w] or ArcCos[c + q*w],
- * where c = ±1, q is any non-zero Expr free of w, and the inner series is
- * exactly c + q*w (i.e. a constant + a single linear term; higher-order
- * coefficients must be zero).
+/* The branch radical of a Family A expansion: the square root of K t
+ * (t = x - x0) written as P(t) t^(1/2), i.e.
  *
- * Derivation. Starting from the integral identity
+ *     P(t) = Sqrt[K t] / Sqrt[t].
+ *
+ * Each Family A head is f(x0) + Sqrt[K t] G(t) with G analytic, and the cut
+ * of the principal Sqrt[K t] is exactly the head's own cut through x0 (see
+ * so_apply_arc_branch_point and its callers).  Splitting the radical as
+ * Sqrt[K] Sqrt[t] is wrong wherever Arg K + Arg t leaves (-Pi, Pi]: for
+ * ArcSin at 1 (K = -2) that is the whole upper half-plane.  P(t) is constant
+ * on every ray from x0, so it is carried as a coefficient (the series
+ * algebra treats it as a constant, which it is locally), and it reduces to a
+ * plain constant whenever that is exact:
+ *   - K a positive real (or assumed positive): Sqrt[K];
+ *   - t known positive (tsign = +1, e.g. the 1/x remap at +Infinity): Sqrt[K];
+ *   - t known negative: Sqrt[-K]/Sqrt[-1] = -I Sqrt[-K];
+ *   - a negative real K = -c: Sqrt[c] Sqrt[-t]/Sqrt[t].
+ * Owned result; K is borrowed. */
+static Expr* family_a_radical(Expr* K, const SeriesCtx* ctx) {
+    int ks = so_real_number_sign(K);
+    if (ks > 0 || ctx->tsign > 0 ||
+        (ks == 0 && ctx->assume && assume_known_positive(ctx->assume, K)))
+        return simp(mk_power(expr_copy(K), make_rational(1, 2)));
+    if (ctx->tsign < 0)
+        return simp(mk_times(make_imag_unit_signed(-1),
+                    mk_power(simp(mk_times(expr_new_integer(-1), expr_copy(K))),
+                             make_rational(1, 2))));
+    Expr* t = build_x_minus_x0(ctx->x, ctx->x0);
+    Expr* c;
+    Expr* k1;
+    if (ks < 0) {
+        c = simp(mk_times(expr_new_integer(-1), expr_copy(K)));
+        k1 = expr_new_integer(-1);
+    } else {
+        c = expr_new_integer(1);
+        k1 = expr_copy(K);
+    }
+    Expr* rad = mk_times(mk_power(simp(mk_times(k1, expr_copy(t))), make_rational(1, 2)),
+                         mk_power(t, make_rational(-1, 2)));
+    return simp(mk_times(mk_power(c, make_rational(1, 2)), rad));
+}
+
+/* Puiseux branch-point expansion of ArcSin[c + q w] or ArcCos[c + q w]
+ * (c = +-1, q != 0 free of w, w = x - x0), as a den-2 SeriesObj with the
+ * value f(x0) at u^0 and the k-th Puiseux term at exponent (2k+1)/2.
+ *
+ * Derivation.  From the integral identity
  *   ArcCos[1-s] = Sqrt[2s] * sum_{k>=0} b_k / (2k+1) * s^k,
- *   b_k = (2k)! / (8^k (k!)^2)
- * and ArcSin[x] = Pi/2 - ArcCos[x], plus odd symmetry ArcSin[-y] = -ArcSin[y]
- * and ArcCos[-y] = Pi - ArcCos[y] for the c=-1 case, we get:
+ *   b_k = (2k)! / (8^k (k!)^2),
+ * which holds for every complex s off the cut s < 0 (both sides are analytic
+ * there and agree on s > 0; the cut of the principal Sqrt[2s] is the cut
+ * 1 - s > 1 of ArcCos), with ArcSin[z] = Pi/2 - ArcCos[z] and
+ * ArcCos[-z] = Pi - ArcCos[z] (identities of the principal branches):
  *
- *   at c=+1, with s = -q*w:
- *     ArcCos[1+q*w] = Sqrt[-2q]*Sqrt[w] * sum (-q)^k * b_k/(2k+1) * w^k
- *     ArcSin[1+q*w] = Pi/2 - ArcCos[1+q*w]
- *   at c=-1, with s = q*w:
- *     ArcCos[-1+q*w] = Pi - Sqrt[2q]*Sqrt[w] * sum q^k * b_k/(2k+1) * w^k
- *     ArcSin[-1+q*w] = -Pi/2 + Sqrt[2q]*Sqrt[w] * sum q^k * b_k/(2k+1) * w^k
+ *   c=+1, s = -q w:  ArcCos[1+q w]  = Sqrt[-2q w] sum (-q)^k b_k/(2k+1) w^k
+ *   c=-1, s =  q w:  ArcCos[-1+q w] = Pi - Sqrt[2q w] sum q^k b_k/(2k+1) w^k
  *
- * Output uses den = 2 (half-integer exponents in w) with the constant term
- * at exponent 0 and the k-th Puiseux coefficient at exponent (2k+1)/2.
- */
-static SeriesObj* so_apply_arc_branch_point(SeriesObj* inner, int sign_c,
-                                            bool is_arcsin, int64_t user_order,
-                                            SeriesCtx* ctx) {
-    Expr* q;
-    if (!branch_check_linear_inner(inner, sign_c, /*at_imag=*/false, &q)) return NULL;
-
+ * and ArcSin = Pi/2 - ArcCos.  The radical Sqrt[2 s] is family_a_radical
+ * with K = 2 s / w, never Sqrt[K] Sqrt[w]. */
+static SeriesObj* family_a_arccos_core(int sign_c, Expr* q, bool is_arcsin,
+                                       int64_t user_order, SeriesCtx* ctx) {
     SeriesObj* r = family_a_alloc(ctx, user_order);
 
-    /* s = -sign_c * q, so Sqrt[2s] is real for q in the right domain. */
+    /* s = -sign_c * q (per unit w), the series variable of the identity. */
     Expr* s_expr = (sign_c == 1)
         ? simp(mk_times(expr_new_integer(-1), expr_copy(q)))
         : expr_copy(q);
     Expr* two_s = simp(mk_times(expr_new_integer(2), expr_copy(s_expr)));
-    Expr* sqrt_2s = simp(mk_power(two_s, make_rational(1, 2)));
+    Expr* sqrt_2s = family_a_radical(two_s, ctx);
+    expr_free(two_s);
     /* sign_adj: -1 for ArcSin@+1 or ArcCos@-1, +1 otherwise. */
     int sign_adj = is_arcsin ? -sign_c : sign_c;
     Expr* prefactor = (sign_adj == -1)
@@ -2381,17 +2414,30 @@ static SeriesObj* so_apply_arc_branch_point(SeriesObj* inner, int sign_c,
     expr_free(s_pow);
     expr_free(r_k);
     expr_free(s_expr);
-    expr_free(q);
     expr_free(prefactor);
 
-    /* Additive constant at u^0: ±Pi/2 (ArcSin) or 0/Pi (ArcCos). */
+    /* Constant at u^0: +-Pi/2 (ArcSin) or 0/Pi (ArcCos). */
     Expr* const_term;
     if (is_arcsin) {
         const_term = simp(mk_times(make_rational(sign_c, 2), mk_symbol("Pi")));
     } else {
         const_term = (sign_c == -1) ? mk_symbol("Pi") : expr_new_integer(0);
     }
-    return family_a_finalize(r, const_term, ctx);
+    if (r->coef_count > 0) so_set_coef(r, 0, const_term);
+    else                   expr_free(const_term);
+    return r;
+}
+
+/* ArcSin / ArcCos at the branch points c = +-1 of a linear inner c + q w
+ * (higher coefficients zero); see family_a_arccos_core. */
+static SeriesObj* so_apply_arc_branch_point(SeriesObj* inner, int sign_c,
+                                            bool is_arcsin, int64_t user_order,
+                                            SeriesCtx* ctx) {
+    Expr* q;
+    if (!branch_check_linear_inner(inner, sign_c, /*at_imag=*/false, &q)) return NULL;
+    SeriesObj* r = family_a_arccos_core(sign_c, q, is_arcsin, user_order, ctx);
+    expr_free(q);
+    return r;
 }
 
 /* ============================================================================
@@ -2405,19 +2451,21 @@ static SeriesObj* so_apply_arc_branch_point(SeriesObj* inner, int sign_c,
  *      ArcTan / ArcCot at x0 = ±I,  ArcTanh / ArcCoth at x0 = ±1.
  *      Output is `c_log * Log[x-x0] + regular_power_series`.
  *
- * Each handler operates in one of two modes, selected by ctx->allow_branch_wrap:
+ * Family A handlers return the whole expansion as one SeriesObj, the value
+ * f(x0) at coef[0] and the branch radical Sqrt[K (x-x0)] carried in the
+ * coefficients as Sqrt[K (x-x0)]/Sqrt[x-x0] (family_a_radical), which is
+ * exact in every direction of approach and composes under other heads as it
+ * stands.  Family B handlers operate in one of two modes, selected by
+ * ctx->allow_branch_wrap:
  *   - Wrap mode (top-level call from do_series_single): stashes the additive
- *     constant, log coefficient, and branch discriminator into ctx->pending_*,
+ *     constant and log coefficient into ctx->pending_* (discriminator 1),
  *     returns a SeriesObj with coef[0] = 0. The outermost epilogue builds
- *       Plus[add_const, log_coef*Log[x-x0], Times[disc, SeriesData[...]]]
- *     around the returned SeriesData.  Family A's disc is the multiplicative
- *     (-1)^Floor[...] sign of the square root; Family B's is 1, its branch
- *     jump being additive and folded into add_const (family_b_assemble).
+ *       Plus[add_const, log_coef*Log[x-x0], SeriesData[...]]
+ *     around the returned SeriesData; the branch jump is additive and folded
+ *     into add_const (family_b_assemble).
  *   - Inline mode (composed under another head): returns a SeriesObj with
- *     coef[0] = add_const (+ log_coef*Log[x-x0] for Family B) so callers
- *     like so_apply_sin can compose against the full value. The branch
- *     discriminator is dropped — composed branch cases give a principal-
- *     branch numerical answer without the Floor wrapper.
+ *     coef[0] = add_const + log_coef*Log[x-x0], the same branch correction
+ *     included, so callers like so_apply_sin compose against the full value.
  * ========================================================================== */
 
 /* Build the imaginary unit times an integer sign: Complex[0, sign]. */
@@ -2460,25 +2508,6 @@ static Expr* build_x_minus_x0(Expr* x, Expr* x0) {
     return simp(mk_plus(expr_copy(x), neg));
 }
 
-/* MMA-style branch discriminator (-1)^Floor[(Pi/2 - Arg[x - x0])/(2*Pi)].
- * For x on the principal sheet near x0 the Floor evaluates to 0 and the
- * factor is +1; off-sheet evaluation crosses the branch and the factor
- * flips sign. We use a uniform reference angle of Pi/2 for all eight
- * branch points; MMA varies this per head/branch but the principal-branch
- * result is identical (the Floor evaluates to 0 there in every case). */
-static Expr* make_branch_discriminator(Expr* x, Expr* x0) {
-    Expr* xmx0  = build_x_minus_x0(x, x0);
-    Expr* arg_e = mk_fn1("Arg", xmx0);
-    Expr* half_pi  = simp(mk_times(make_rational(1, 2), mk_symbol("Pi")));
-    Expr* diff     = simp(mk_plus(half_pi,
-                                  simp(mk_times(expr_new_integer(-1), arg_e))));
-    Expr* two_pi   = simp(mk_times(expr_new_integer(2), mk_symbol("Pi")));
-    Expr* inv_2pi  = simp(mk_power(two_pi, expr_new_integer(-1)));
-    Expr* ratio    = simp(mk_times(diff, inv_2pi));
-    Expr* floor_e  = mk_fn1("Floor", ratio);
-    return mk_power(expr_new_integer(-1), floor_e);
-}
-
 /* Build `factor * Log[x - x0]` as a (simplified) Expr (caller owns). */
 static Expr* build_log_term(Expr* factor, Expr* x, Expr* x0) {
     Expr* base = build_x_minus_x0(x, x0);
@@ -2513,29 +2542,6 @@ static SeriesObj* series_expand_nested(Expr* e, SeriesCtx* ctx) {
     SeriesObj* r = series_expand(e, ctx);
     ctx->allow_branch_wrap = saved;
     return r;
-}
-
-/* Assemble a Family A handler result from a Puiseux series (built with
- * coef[0] zero and Puiseux terms at coef[1..]) and the additive constant
- * f(x0). In wrap mode, stash the constant + discriminator on ctx and
- * return the SeriesObj as-is. In inline mode, place the constant at
- * coef[0] for composition. The series must already have nmin == 0 and
- * den == 2. Takes ownership of add_const. */
-static SeriesObj* family_a_finalize(SeriesObj* puiseux, Expr* add_const,
-                                    SeriesCtx* ctx) {
-    if (ctx->allow_branch_wrap) {
-        Expr* disc = make_branch_discriminator(ctx->x, ctx->x0);
-        ctx_set_branch_meta(ctx, add_const, NULL, disc);
-        /* coef[0] stays 0; wrapper builds Plus[add_const, disc*SeriesData]. */
-        return puiseux;
-    }
-    /* Inline mode: bake the constant at coef[0] for composition. */
-    if (puiseux->coef_count > 0) {
-        so_set_coef(puiseux, 0, add_const);
-    } else {
-        expr_free(add_const);
-    }
-    return puiseux;
 }
 
 /* Pre-flight check shared by all new branch-point handlers: `inner` must
@@ -2584,102 +2590,105 @@ static SeriesObj* family_b_alloc(SeriesCtx* ctx, int64_t user_order) {
  * Family A — Puiseux at branch points
  * ---------------------------------------------------------------------------- */
 
-/* ArcSinh[sign_c*I + q*w] = sign_c*I*Pi/2 + 2 * ArcSinh[Sqrt[q*w/(2*sign_c*I)]].
- * Reuses kernel_coefs("ArcSinh", ...) for the inner ArcSinh expansion.
+/* Is every coefficient of s a real number (zero included)?  Literal
+ * integers / rationals / reals are read structurally; anything else is
+ * settled by its N value, and a symbolic coefficient answers false. */
+static bool so_coefs_real_numbers(const SeriesObj* s) {
+    for (size_t i = 0; i < s->coef_count; i++) {
+        Expr* c = s->coefs[i];
+        if (c->type == EXPR_INTEGER || c->type == EXPR_REAL || c->type == EXPR_BIGINT ||
+            is_lit_zero(c))
+            continue;
+        if (c->type == EXPR_FUNCTION && c->data.function.head->type == EXPR_SYMBOL &&
+            c->data.function.head->data.symbol.name == SYM_Rational)
+            continue;
+        if (so_real_number_sign(c) == 0) return false;
+    }
+    return true;
+}
+
+/* The factor F(z) = Sqrt[z - 1]/Sqrt[1 - z] of the identity
  *
- * Leading Puiseux coefficient (matches MMA's "1+I" * (-I) = 1-I for sign=+1):
- *   c_0 = 2 / Sqrt[2*sign_c*I] * q^{1/2} = Sqrt[-2*sign_c*I*q]
- */
+ *     ArcCosh[z] = Sqrt[z - 1]/Sqrt[1 - z] ArcCos[z],
+ *
+ * which holds for every complex z (both sides are analytic off the real ray
+ * z < 1 and agree for z > 1; on the ray F = I and ArcCosh[z] = I ArcCos[z]).
+ * Near a point z0 < 1 of the real axis F is +I on and above the axis and -I
+ * below it: constant on each side, so it is carried as a coefficient.  When
+ * the series variable is real (tsign != 0) and z(x) has real coefficients,
+ * z stays on the real axis and F is the constant I.  z is borrowed; zs is
+ * z's series. Owned result. */
+static Expr* arccosh_branch_factor(Expr* z, const SeriesObj* zs, const SeriesCtx* ctx) {
+    if (ctx->tsign != 0 && so_coefs_real_numbers(zs)) return make_imag_unit_signed(1);
+    Expr* zm1 = simp(mk_plus(expr_copy(z), expr_new_integer(-1)));
+    Expr* omz = simp(mk_plus(expr_new_integer(1), mk_times(expr_new_integer(-1), expr_copy(z))));
+    return simp(mk_times(mk_power(zm1, make_rational(1, 2)),
+                         mk_power(omz, make_rational(-1, 2))));
+}
+
+/* ArcSinh at the branch points sign_c I of a linear inner sign_c I + q w.
+ * ArcSinh[z] = -I ArcSin[I z] for every z (the cuts |Im z| > 1, Re z = 0
+ * map onto ArcSin's |Re| > 1, Im = 0, and both sides agree near 0), and
+ * I z = -sign_c + (I q) w is an ArcSin branch point, so
+ *
+ *     ArcSinh[sign_c I + q w] = -I family_a_arccos_core(-sign_c, I q),
+ *
+ * whose radical Sqrt[2 sign_c I q w] has its cut on ArcSinh's own cut. */
 static SeriesObj* so_apply_arcsinh_branch_point(SeriesObj* inner, int sign_c,
                                                 int64_t user_order,
                                                 SeriesCtx* ctx) {
     Expr* q;
     if (!branch_check_linear_inner(inner, sign_c, /*at_imag=*/true, &q)) return NULL;
-
-    SeriesObj* r = family_a_alloc(ctx, user_order);
-    /* Use ArcSinh's odd kernel coefficients: ArcSinh[w] = sum_{j odd} a_j w^j.
-     * With w = Sqrt[q*v/(2*sign_c*I)] where v = w (the series variable),
-     * and the outer factor 2, we get terms at v^{(j+1)/2 - 1/2} ... wait.
-     * Cleaner: c_k = coefficient of v^((2k+1)/2) in 2*ArcSinh[Sqrt[v/(2c)]]
-     *             = 2 * arcsinh[2k+1] * (1/(2c))^{k+1/2}
-     *             = 2*arcsinh[2k+1] * (1/(2c))^k * (1/(2c))^{1/2}
-     * With an outer monomial q*v -> coefficient at v^((2k+1)/2) scales by
-     * q^{k+1/2}: c_k(q) = 2*arcsinh[2k+1] * (q/(2c))^k * (q/(2c))^{1/2}
-     * where c = sign_c*I. Set base = q/(2*sign_c*I) = -sign_c*I*q/2.
-     */
-    int64_t max_k = (r->order - 1) / 2;
-    size_t N = (size_t)(2 * max_k + 2);
-    if (N < 2) N = 2;
-    Expr** kc = kernel_coefs("ArcSinh", N);
-
-    /* base = q / (2 * sign_c * I) = -sign_c * I * q / 2 */
-    Expr* iconst = make_imag_unit_signed(-sign_c);
-    Expr* iq     = simp(mk_times(iconst, expr_copy(q)));
-    Expr* base   = simp(mk_times(make_rational(1, 2), iq));
-
-    /* sqrt_base = Sqrt[base] -- leading factor */
-    Expr* sqrt_base = simp(mk_power(expr_copy(base), make_rational(1, 2)));
-    Expr* prefactor = simp(mk_times(expr_new_integer(2), sqrt_base));
-
-    Expr* base_pow = expr_new_integer(1);  /* base^0 */
-    for (int64_t k = 0; k <= max_k; k++) {
-        size_t idx_in_r = (size_t)(2*k + 1);
-        if (idx_in_r >= r->coef_count) break;
-        /* kc[2k+1] is the ArcSinh coefficient at u^{2k+1}. */
-        Expr* ker = (2*(size_t)k + 1 < N) ? kc[2*k + 1] : expr_new_integer(0);
-        Expr* coef = simp(mk_times(expr_copy(prefactor),
-                          simp(mk_times(expr_copy(ker), expr_copy(base_pow)))));
-        so_set_coef(r, idx_in_r, coef);
-        /* Advance base_pow *= base for next iteration. */
-        Expr* next = simp(mk_times(base_pow, expr_copy(base)));
-        base_pow = next;
-    }
-    expr_free(base_pow);
-    expr_free(base);
-    expr_free(prefactor);
-    expr_free(q);
-    kernel_coefs_free(kc, N);
-
-    /* f(x0) = sign_c * I * Pi/2 = sign_c * Complex[0, 1/2] * Pi. */
-    Expr* iconst2 = expr_new_function(mk_symbol("Complex"),
-                        (Expr*[]){ expr_new_integer(0), make_rational(sign_c, 2) }, 2);
-    Expr* add_const = simp(mk_times(iconst2, mk_symbol("Pi")));
-    return family_a_finalize(r, add_const, ctx);
+    Expr* iq = simp(mk_times(make_imag_unit_signed(1), q));
+    SeriesObj* as = family_a_arccos_core(-sign_c, iq, /*is_arcsin=*/true, user_order, ctx);
+    expr_free(iq);
+    Expr* mi = make_imag_unit_signed(-1);
+    SeriesObj* r = so_scalar_mul(mi, as);
+    expr_free(mi);
+    so_free(as);
+    return r;
 }
 
-/* ArcCosh[sign_c + q*w]:
- *   sign_c = +1:  0 + 2*ArcSinh[Sqrt[q*w/2]]
- *   sign_c = -1:  I*Pi + 2*ArcSinh[Sqrt[q*w/(-2)]] - 2*ArcSinh[0] ... no.
+/* ArcCosh at the branch points sign_c = +-1 of a linear inner sign_c + q w.
  *
- * Use the identities (principal branch):
- *   ArcCosh[1 + u]  = 2*ArcSinh[Sqrt[u/2]]
- *   ArcCosh[-1 + u] = I*Pi - ArcCosh[1 - u] = I*Pi - 2*ArcSinh[Sqrt[-u/2]]
- *
- * Same Sqrt[base] * 2 * ArcSinh kernel as ArcSinh@±I; the only differences
- * are the additive constant and the sign of base. */
+ *   sign_c = +1:  ArcCosh[1 + u] = 2 ArcSinh[Sqrt[u/2]] for every u: ArcSinh
+ *                 is odd, so the right side is Sqrt[u/2] times a series in
+ *                 u, and the cut u < 0 of the radical is ArcCosh's own cut
+ *                 (-Infinity, 1).  Radical Sqrt[(q/2) w] (family_a_radical).
+ *   sign_c = -1:  ArcCosh[z] = F(z) ArcCos[z] (arccosh_branch_factor) with
+ *                 ArcCos at its branch point -1.  ArcCosh is cut along the
+ *                 whole real line through -1 (the ray z < -1 and the segment
+ *                 (-1, 1) alike), so no single radical can carry it: the
+ *                 value is I (Pi - Sqrt[2 q w] ...) on and above the axis and
+ *                 -I (Pi - Sqrt[2 q w] ...) below it.  The former
+ *                 I Pi - ArcCosh[1 - u] used +I Pi on both sides. */
 static SeriesObj* so_apply_arccosh_branch_point(SeriesObj* inner, int sign_c,
                                                 int64_t user_order,
                                                 SeriesCtx* ctx) {
     Expr* q;
     if (!branch_check_linear_inner(inner, sign_c, /*at_imag=*/false, &q)) return NULL;
 
+    if (sign_c == -1) {
+        SeriesObj* ac = family_a_arccos_core(-1, q, /*is_arcsin=*/false, user_order, ctx);
+        Expr* z = simp(mk_plus(expr_new_integer(-1),
+                               mk_times(expr_copy(q), build_x_minus_x0(ctx->x, ctx->x0))));
+        Expr* F = arccosh_branch_factor(z, inner, ctx);
+        expr_free(z);
+        SeriesObj* r = so_scalar_mul(F, ac);
+        expr_free(F); so_free(ac); expr_free(q);
+        return r;
+    }
+
     SeriesObj* r = family_a_alloc(ctx, user_order);
     int64_t max_k = (r->order - 1) / 2;
     size_t N = (size_t)(2 * max_k + 2);
     if (N < 2) N = 2;
     Expr** kc = kernel_coefs("ArcSinh", N);
 
-    /* base = q/2 (sign_c=+1) or -q/2 (sign_c=-1, with overall minus sign on
-     * the prefactor: -2*ArcSinh[Sqrt[-u/2]] ... but Sqrt[-u/2] for u>0 real
-     * is imaginary; the i absorbs into the leading Sqrt and yields the
-     * correct principal-branch result.) */
-    Expr* base = (sign_c == 1)
-        ? simp(mk_times(make_rational(1, 2), expr_copy(q)))
-        : simp(mk_times(make_rational(-1, 2), expr_copy(q)));
-
-    Expr* sqrt_base = simp(mk_power(expr_copy(base), make_rational(1, 2)));
-    Expr* sign_factor = (sign_c == 1) ? expr_new_integer(2) : expr_new_integer(-2);
-    Expr* prefactor = simp(mk_times(sign_factor, sqrt_base));
+    /* 2 ArcSinh[Sqrt[base w]] = 2 Sqrt[base w] sum_k a_{2k+1} base^k w^k,
+     * base = q/2, a_j the ArcSinh kernel coefficients. */
+    Expr* base = simp(mk_times(make_rational(1, 2), expr_copy(q)));
+    Expr* prefactor = simp(mk_times(expr_new_integer(2), family_a_radical(base, ctx)));
 
     Expr* base_pow = expr_new_integer(1);
     for (int64_t k = 0; k <= max_k; k++) {
@@ -2697,16 +2706,8 @@ static SeriesObj* so_apply_arccosh_branch_point(SeriesObj* inner, int sign_c,
     expr_free(prefactor);
     expr_free(q);
     kernel_coefs_free(kc, N);
-
-    /* f(x0): 0 at +1, I*Pi at -1. */
-    Expr* add_const;
-    if (sign_c == 1) {
-        add_const = expr_new_integer(0);
-    } else {
-        Expr* iconst = make_imag_unit_signed(1);
-        add_const = simp(mk_times(iconst, mk_symbol("Pi")));
-    }
-    return family_a_finalize(r, add_const, ctx);
+    /* ArcCosh[1] = 0: coef[0] stays 0. */
+    return r;
 }
 
 /* ----------------------------------------------------------------------------
@@ -2989,16 +2990,32 @@ static SeriesObj* so_apply_arccoth(SeriesObj* s, const SeriesCtx* ctx) {
     return r;
 }
 
-/* Apply ArcCosh[s] = I*ArcCos[s] (principal-branch identity that holds in a
- * neighbourhood of s(x0) = 0 and gives the series matching Mathematica's
- * Series[ArcCosh[x], {x, 0, n}] output: I*Pi/2 - I*x - I*x^3/6 - ...). */
-static SeriesObj* so_apply_arccosh(SeriesObj* s) {
+/* True iff e contains a SeriesData node anywhere. */
+static bool so_expr_has_seriesdata(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_SeriesData) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (so_expr_has_seriesdata(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* ArcCosh[s] for s(x0) = 0, from ArcCosh[s] = F(s) ArcCos[s] with the
+ * locally constant F = Sqrt[s - 1]/Sqrt[1 - s] (arccosh_branch_factor).
+ * ArcCosh is cut along the real axis through 0, so I ArcCos[s] alone (the
+ * former answer) is right only for Im s >= 0: ArcCosh[-I x] at real x > 0
+ * is -I ArcCos[-I x].  arg is the expression of s (borrowed), used for F
+ * as it stands -- exact in every direction -- unless it holds a SeriesData,
+ * when s's own truncation stands in. */
+static SeriesObj* so_apply_arccosh(SeriesObj* s, Expr* arg, const SeriesCtx* ctx) {
     SeriesObj* acs = so_apply_arccos(s);
     if (!acs) return NULL;
-    Expr* iconst = expr_new_function(mk_symbol("Complex"),
-                        (Expr*[]){ expr_new_integer(0), expr_new_integer(1) }, 2);
-    SeriesObj* r = so_scalar_mul(iconst, acs);
-    expr_free(iconst); so_free(acs);
+    Expr* z = so_expr_has_seriesdata(arg) ? simp(mk_fn1("Normal", so_to_expr(s)))
+                                          : expr_copy(arg);
+    Expr* F = arccosh_branch_factor(z, s, ctx);
+    expr_free(z);
+    SeriesObj* r = so_scalar_mul(F, acs);
+    expr_free(F); so_free(acs);
     return r;
 }
 
@@ -3042,16 +3059,17 @@ static SeriesObj* so_apply_sinh_or_cosh(SeriesObj* s, bool is_sinh) {
  *                  D[f, x, k=13] for ArcTan[x] at x=2 takes ~12s, versus
  *                  ~0.01s for k=3.
  *
- * MMA-faithful branch-point wrapper machinery:
+ * Branch-point wrapper machinery (Family B logarithmic branch points; the
+ * Family A square-root ones carry their branch in the coefficients):
  *   allow_branch_wrap     - true at the outermost call from do_series_single,
  *                           false in any nested composition (Plus/Times/Power
  *                           args, elementary-head inner). series_expand_nested
  *                           does the save/restore.
- *   pending_add_const     - H[x0]; populated by a branch-point handler in
- *                           wrap mode.
- *   pending_log_coef      - coefficient of Log[x - x0]; NULL for Family A.
- *   pending_discriminator - (-1)^Floor[(Pi/2 - Arg[x-x0])/(2*Pi)]; NULL
- *                           means no wrapper was emitted. The outermost
+ *   pending_add_const     - H[x0] plus the branch correction; populated by a
+ *                           branch-point handler in wrap mode.
+ *   pending_log_coef      - coefficient of Log[x - x0].
+ *   pending_discriminator - a multiplicative factor on the series (1 for
+ *                           Family B); NULL means no wrapper was emitted. The outermost
  *                           do_series_single inspects this to assemble
  *                             Plus[ add_const,
  *                                   Times[log_coef, Log[x-x0]],
@@ -4511,7 +4529,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 }
             }
             else if (head == SYM_ArcCosh) {
-                r = so_apply_arccosh(inner);
+                r = so_apply_arccosh(inner, e->data.function.args[0], ctx);
                 /* Branch points at ±1 (new): square-root Puiseux series. */
                 if (!r) {
                     int sc = so_branch_point_sign(inner);
