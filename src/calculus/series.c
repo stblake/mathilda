@@ -6263,7 +6263,11 @@ static SeriesObj* operand_to_series(Expr* op, Expr* x, Expr* x0,
          * is a constant of the x-series: it becomes a coefficient, as in the
          * reference -- a multivariate series is a series in x whose
          * coefficients are series in y. */
-        int64_t const_order = order_num - (min_nmin < 0 ? min_nmin : 0);
+        int64_t const_order;
+        if (ci_sub_i64(order_num, min_nmin < 0 ? min_nmin : 0, &const_order)) {
+            *incompatible = true;
+            return NULL;
+        }
         s = so_from_constant(op, x, x0, const_order, den);
     } else if (is_series_data(op)) {
         s = so_from_seriesdata(op);
@@ -6297,7 +6301,11 @@ static SeriesObj* operand_to_series(Expr* op, Expr* x, Expr* x0,
          * product to order_num + nmin.  Extend the constant by |min_nmin| in that
          * case (never shrink it) so the product keeps the series's own order --
          * fixes `C[k] * SeriesData[.., nmin<0, ..]` dropping O by |nmin|. */
-        int64_t const_order = order_num - (min_nmin < 0 ? min_nmin : 0);
+        int64_t const_order;
+        if (ci_sub_i64(order_num, min_nmin < 0 ? min_nmin : 0, &const_order)) {
+            *incompatible = true;
+            return NULL;
+        }
         s = so_from_constant(op, x, x0, const_order, den);
     } else if (expr_nonanalytic_in(op, x)) {
         /* Piecewise-constant / non-analytic dependence on x (Floor, Arg, ...):
@@ -6316,16 +6324,80 @@ static SeriesObj* operand_to_series(Expr* op, Expr* x, Expr* x0,
         bool x0_is_numeric = expr_is_numeric_like(x0);
         int64_t target = order_num > 0 ? order_num : 1;
         int64_t pad = x0_is_numeric ? 12 : 2;
-        SeriesCtx ctx = {
-            x, x0, target + pad, target,
-            /* allow_branch_wrap */ true,
-            /* pending_add_const  */ NULL,
-            /* pending_log_coef   */ NULL,
-            /* pending_discriminator */ NULL,
-            /* assume */ NULL,  /* SeriesData arithmetic layer carries no option. */
-            /* tsign */ (x->type == EXPR_SYMBOL) ? 0 : 1,  /* 1/x: +Infinity */
-        };
-        s = series_expand(op, &ctx);
+        /* A series at infinity is in t = 1/x, the formal variable Power[x, -1]:
+         * the operand, an expression in x, is expanded in a fresh u = 1/x about
+         * u = 0, as Series does at Infinity.  Handed to the expander with the
+         * compound variable directly, Log[1/x - 1/x^2] came back with
+         * coefficients that still depended on x. */
+        Expr* inv_u = NULL;
+        Expr* op_use = op;
+        Expr* x_use = x;
+        if (op_bv && op_bv != x) {
+            if (!(is_lit_zero(x0) && x->data.function.args[1]->type == EXPR_INTEGER &&
+                  x->data.function.args[1]->data.integer == -1)) {
+                *incompatible = true;            /* another compound variable */
+                return NULL;
+            }
+            inv_u = mk_symbol("Series`Private`invvar");
+            Expr* r = mk_power(expr_copy(inv_u), expr_new_integer(-1));
+            op_use = replace_all_of(op, op_bv, r);
+            expr_free(r);
+            x_use = inv_u;
+        }
+        /* The pad is a guess: a pole of high order eats it, and the expansion
+         * comes back short of the O-term the other operands carry
+         * ((1 + O[x]^3) + 1/Sin[x]^20 was O[x]^-6).  As Series does, re-expand
+         * with the pad widened by the measured shortfall -- numeric centres
+         * only (a symbolic centre keeps the tight pad, see builtin_series). */
+        for (int round = 0; ; round++) {
+            SeriesCtx ctx = {
+                x_use, x0, target + pad, target,
+                /* allow_branch_wrap */ true,
+                /* pending_add_const  */ NULL,
+                /* pending_log_coef   */ NULL,
+                /* pending_discriminator */ NULL,
+                /* assume */ NULL,  /* SeriesData arithmetic layer carries no option. */
+                /* tsign */ (x->type == EXPR_SYMBOL) ? 0 : 1,  /* 1/x: +Infinity */
+            };
+            s = series_expand(op_use, &ctx);
+            /* A branch-point handler that parked an additive constant, a Log
+             * coefficient or a (-1)^Floor[..] phase in the context wrote only
+             * part of the operand into s: the rest has no place in a
+             * SeriesData (O[x]^3 + ArcSin[1 - x] lost its Pi/2).  Decline. */
+            bool parked = ctx.pending_add_const || ctx.pending_log_coef ||
+                          ctx.pending_discriminator;
+            if (ctx.pending_add_const) expr_free(ctx.pending_add_const);
+            if (ctx.pending_log_coef) expr_free(ctx.pending_log_coef);
+            if (ctx.pending_discriminator) expr_free(ctx.pending_discriminator);
+            if (parked) { so_free(s); s = NULL; break; }
+            if (!s || !x0_is_numeric || round >= 4) break;
+            int64_t have, want, deficit;
+            if (ci_mul_i64(s->order, den, &have) || ci_mul_i64(order_num, s->den, &want) ||
+                have >= want)
+                break;
+            /* exponent units, rounded up */
+            deficit = (want - have + den * s->den - 1) / (den * s->den);
+            if (deficit <= 0 || deficit > 256) break;
+            so_free(s);
+            s = NULL;
+            pad += deficit;
+        }
+        if (inv_u) {
+            if (s) {
+                /* Back from u to the formal variable 1/x; a coefficient that
+                 * mentions u (Log[u]) takes u -> 1/x too. */
+                expr_free(s->x);
+                s->x = expr_copy(x);
+                for (size_t i = 0; i < s->coef_count; i++)
+                    if (!expr_free_of(s->coefs[i], inv_u)) {
+                        Expr* c = replace_all_of(s->coefs[i], inv_u, x);
+                        expr_free(s->coefs[i]);
+                        s->coefs[i] = c;
+                    }
+            }
+            expr_free(op_use);
+            expr_free(inv_u);
+        }
         if (!s) { *incompatible = true; return NULL; }
     }
 
@@ -6392,9 +6464,12 @@ static Expr* series_combine(Expr* const* args, size_t n,
         if (!is_series_data(args[i]) || !expr_eq(args[i]->data.function.args[0], x)) continue;
         Expr** sa = args[i]->data.function.args;
         int64_t scale = den / sa[5]->data.integer;
-        int64_t o = sa[4]->data.integer * scale;
+        int64_t o, nm;
+        /* An exponent past int64 on the common grid: no dense series exists
+         * there (see SO_DENSE_MAX); the operation stays unevaluated. */
+        if (ci_mul_i64(sa[4]->data.integer, scale, &o) ||
+            ci_mul_i64(sa[3]->data.integer, scale, &nm)) return NULL;
         if (o < order_num) order_num = o;
-        int64_t nm = sa[3]->data.integer * scale;
         if (nm < min_nmin) min_nmin = nm;
     }
     if (order_num == INT64_MAX) order_num = 1;
@@ -6584,27 +6659,94 @@ static Expr* series_power_impl(Expr* base, Expr* exp) {
 }
 
 /* f[s] for a numeric function f of one argument and a SeriesData s: the
- * composition, as a series about s's (x, x0) to s's order -- Sin[x + O[x]^4]
- * is x - x^3/6 + O[x]^4. Only Power (hence Exp) composed before; Sin, Cos,
- * Log, ArcTan, Sinh, ... stayed unevaluated although the expander composes
- * them (series_expand adopts an embedded SeriesData). NULL when f has no
- * series there (non-analytic, an unsupported head): the call stays as it is. */
+ * composition, as a series about s's (x, x0) -- Sin[x + O[x]^4] is
+ * x - x^3/6 + O[x]^4.  This is the expander route, taken where composition
+ * (series_apply_unary_by_composition) declines: f with a branch point or a
+ * logarithm at s's constant term (Log[x + x^2 + O[x]^4], Sqrt[...]), Log of
+ * a Laurent series, a head whose series keeps unevaluated derivatives
+ * (Zeta at 0).  NULL when f has no series there: the call stays as it is.
+ *
+ * The series is never handed to the expander itself.  With S = P + O(t^N)
+ * (P = Normal[S], t the expansion variable), f[S] is expanded as
+ * f[P + lambda t^N] for a fresh symbol lambda: the expansion of a plain
+ * expression, so no SeriesData reaches the Taylor-via-D fallback (which
+ * differentiated f[SeriesData] into Derivative[k][Re][0] coefficients and
+ * $RecursionLimit), and the O-term is read off it.  For any perturbation
+ * d = O(t^N) of P, f(P + d) - f(P) = d f'(P) + d^2 f''(P)/2 + ...; its
+ * leading exponent is exactly where lambda first appears in f(P + lambda t^N),
+ * so the coefficients below that exponent are f[S]'s and the O-term goes
+ * there: O(t^N) for f analytic with f'(s0) != 0, O(t^(N - v)) for
+ * Log[c t^v (1 + ..)], O(t^(N - v/2)) for Sqrt, and never past what the
+ * expansion itself computed (Zeta[x + O[x]^6] was claimed to O[x]^8). */
 static Expr* series_apply_unary_impl(Expr* call) {
-    if (call->type != EXPR_FUNCTION || call->data.function.arg_count != 1) return NULL;
+    if (call->type != EXPR_FUNCTION || call->data.function.arg_count != 1 ||
+        call->data.function.head->type != EXPR_SYMBOL) return NULL;
     Expr* sd = call->data.function.args[0];
     if (!is_series_data(sd)) return NULL;
-    SeriesObj* probe = so_from_seriesdata(sd);
-    if (!probe) return NULL;
-    int64_t order_num = probe->order;
-    int64_t den = probe->den;
-    so_free(probe);
+    SeriesObj* S = so_from_seriesdata(sd);
+    if (!S) return NULL;
+    so_trim_leading(S);
+    /* f[O[x]^n]: no term of the argument is known, nothing to expand. */
+    if (S->coef_count == 0) { so_free(S); return NULL; }
+    int64_t target = S->order;
+    if (S->nmin < 0 && ci_sub_i64(S->order, S->nmin, &target)) { so_free(S); return NULL; }
+    Expr* P = simp(mk_fn1("Normal", expr_copy(sd)));
+    Expr* lam = mk_symbol("Series`Private`lambda");
+    Expr* pert = mk_times(expr_copy(lam),
+                          mk_power(series_build_xmx0(S->x, S->x0), make_rational(S->order, S->den)));
+    Expr* g = simp(mk_fn1(call->data.function.head->data.symbol.name, simp(mk_plus(P, pert))));
     bool incompatible = false;
-    SeriesObj* r = operand_to_series(call, sd->data.function.args[0], sd->data.function.args[1],
-                                     order_num, den, 0, &incompatible);
-    if (!r) return NULL;
-    so_trim_leading(r);
-    Expr* out = so_to_expr(r);
-    so_free(r);
+    SeriesObj* r = NULL;
+    /* At infinity (variable Power[x, -1]) the expansion runs in a fresh
+     * u = 1/x about 0, as Series does there, and maps back: a coefficient
+     * that mentions u (Log[u]) takes u -> 1/x. */
+    Expr* bv = series_base_var(S->x);
+    Expr* u = NULL;
+    if (bv && bv != S->x) {
+        if (is_lit_zero(S->x0) && S->x->data.function.args[1]->type == EXPR_INTEGER &&
+            S->x->data.function.args[1]->data.integer == -1) {
+            u = mk_symbol("Series`Private`invvar");
+            Expr* inv = mk_power(expr_copy(u), expr_new_integer(-1));
+            Expr* gu = replace_all_of(g, bv, inv);
+            expr_free(inv);
+            expr_free(g);
+            g = gu;
+        } else {
+            expr_free(g);
+            g = NULL;
+        }
+    }
+    if (g && !series_mentions_head(g, SYM_SeriesData))
+        r = operand_to_series(g, u ? u : S->x, S->x0, target, S->den, 0, &incompatible);
+    if (r && u) {
+        expr_free(r->x);
+        r->x = expr_copy(S->x);
+        for (size_t i = 0; i < r->coef_count; i++)
+            if (!expr_free_of(r->coefs[i], u)) {
+                Expr* c = replace_all_of(r->coefs[i], u, S->x);
+                expr_free(r->coefs[i]);
+                r->coefs[i] = c;
+            }
+    }
+    if (u) expr_free(u);
+    if (g) expr_free(g);
+    so_free(S);
+    Expr* out = NULL;
+    if (r) {
+        size_t keep = r->coef_count;
+        for (size_t i = 0; i < r->coef_count; i++)
+            if (!expr_free_of(r->coefs[i], lam)) { keep = i; break; }
+        if (keep < r->coef_count) {
+            SeriesObj* c = so_alloc(r->x, r->x0, r->nmin, r->nmin + (int64_t)keep, r->den);
+            for (size_t i = 0; i < keep; i++) so_set_coef(c, i, expr_copy(r->coefs[i]));
+            so_free(r);
+            r = c;
+        }
+        so_trim_leading(r);
+        out = so_to_expr(r);
+        so_free(r);
+    }
+    expr_free(lam);
     return out;
 }
 
@@ -6672,6 +6814,7 @@ static Expr* sc_compose_template(Expr* fz, Expr* sd, const char* fname) {
     so_trim_leading(S);
     if (S->order <= 0 || (S->coef_count > 0 && S->nmin < 0)) { so_free(S); expr_free(fz); return NULL; }
     Expr* s0 = (S->coef_count > 0 && S->nmin == 0) ? expr_copy(S->coefs[0]) : expr_new_integer(0);
+    bool s_empty = S->coef_count == 0;
     /* Valuation of S - s0 (q-grid steps); O(z^(K+1)) must reach S's order. */
     int64_t v = S->order;
     for (size_t i = 0; i < S->coef_count; i++) {
@@ -6691,7 +6834,11 @@ static Expr* sc_compose_template(Expr* fz, Expr* sd, const char* fname) {
         expr_eq(F->data.function.args[1], s0) &&
         F->data.function.args[5]->type == EXPR_INTEGER && F->data.function.args[5]->data.integer == 1 &&
         expr_free_of(F->data.function.args[2], z) &&
-        !(fname && sc_mentions_derivative_of(F->data.function.args[2], fname))) {
+        !(fname && sc_mentions_derivative_of(F->data.function.args[2], fname)) &&
+        /* g Laurent at s0 and S = O(t^m) with no term known (Gamma[O[x]^3]):
+         * 1/u for u = O(t^m) is unbounded, so no O-term bounds it. */
+        !(s_empty && F->data.function.args[3]->type == EXPR_INTEGER &&
+          F->data.function.args[3]->data.integer < 0)) {
         int st;
         out = series_compose_impl(F, sd, &st);
     }
@@ -6712,7 +6859,26 @@ static Expr* series_apply_unary_by_composition(Expr* call) {
  * met while it runs is left alone instead of recursing. */
 static int g_apply_unary_depth = 0;
 
+/* Heads that are not holomorphic (Re, Conjugate, Abs, ...) or are piecewise
+ * constant: a function of a complex series variable built from them has no
+ * power series, whatever the argument's terms.  f[SeriesData] stays as it is
+ * for these.  Re[I x + O[x]^3] otherwise went through Taylor-via-D into
+ * Derivative[1][Re][0] coefficients, a wrong O-term and message spam. */
+static bool series_head_not_holomorphic(const Expr* h) {
+    if (!h || h->type != EXPR_SYMBOL) return false;
+    static const char* const bad[] = {
+        "Re", "Im", "Conjugate", "Abs", "Arg", "Sign", "RealAbs", "RealSign",
+        "Floor", "Ceiling", "Round", "IntegerPart", "FractionalPart", "Mod",
+        "Quotient", "UnitStep", "HeavisideTheta", "KroneckerDelta", "Boole",
+        "Max", "Min", "Ramp", "Clip", "UnitBox", "UnitTriangle", "Chop", NULL };
+    for (size_t i = 0; bad[i]; i++)
+        if (strcmp(h->data.symbol.name, bad[i]) == 0) return true;
+    return false;
+}
+
 Expr* series_apply_unary(Expr* call) {
+    if (call->type == EXPR_FUNCTION && series_head_not_holomorphic(call->data.function.head))
+        return NULL;
     int saved = so_guard_enter();
     Expr* r = NULL;
     /* f[a, S] with a parameter a free of the series (BesselJ[0, S],
