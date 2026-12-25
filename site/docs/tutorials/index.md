@@ -140,6 +140,14 @@ Work through them in order if you're new — each one builds on the last.
     finders, envelopes, smoothing, LTI models and linear prediction — with
     timings against scipy.
 
+-   :material-database: __[19. Scientific data I/O](19-scientific-data-io.md)__
+
+    HDF5, netCDF, GRIB and Parquet (and Matrix Market for sparse matrices)
+    through `Import` and `Export`: arrays in and out of packed buffers in bulk,
+    exact types, groups and attributes, hyperslabs, compression, missing
+    values, `NDArray` round trips, Python interoperability, and timings against
+    h5py, netCDF4, eccodes and pyarrow.
+
 -   :material-grid: __[13. BLAS kernels](13-blas.md)__
 
     Call the machine-precision BLAS kernels directly through the `` BLAS` ``
