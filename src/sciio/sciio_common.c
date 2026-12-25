@@ -14,6 +14,7 @@
 #include "sciio_internal.h"
 
 #include <math.h>
+#include <gmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -978,6 +979,7 @@ typedef struct {
     bool allow_missing;
     int64_t nmissing;
     bool mixed_ir;       /* Integer and Real seen: widen to Real */
+    bool has_negative;   /* a negative machine Integer seen (rules out kind 6) */
 } KindCtx;
 
 /* +1 / -1 when `e` is a real infinity -- the symbol Infinity, -Infinity
@@ -1014,6 +1016,8 @@ static int leaf_kind(const Expr* e)
     /* Non-finite reals written as symbols. */
     if (e->type == EXPR_SYMBOL && (e->data.symbol.name == SYM_Indeterminate)) return 2;
     if (infinity_sign(e) != 0) return 2;
+    /* an Integer in [2^63, 2^64): only an unsigned 64-bit buffer holds it */
+    if (e->type == EXPR_BIGINT && mpz_sgn(e->data.bigint) > 0 && mpz_sizeinbase(e->data.bigint, 2) <= 64) return 6;
     return 0;
 }
 
@@ -1025,9 +1029,16 @@ static bool kind_fn(const Expr* leaf, int64_t k, void* vctx)
     if (c->allow_missing && is_missing_leaf(leaf)) { c->nmissing++; return true; }
     kd = leaf_kind(leaf);
     if (kd == 0) { c->bad = true; return false; }
+    if (kd == 1 && leaf->data.integer < 0) c->has_negative = true;
     if (c->kind == 0) c->kind = kd;
     else if (c->kind != kd) {
-        if ((c->kind == 1 && kd == 2) || (c->kind == 2 && kd == 1)) { c->kind = 2; c->mixed_ir = true; }
+        if ((c->kind == 1 && kd == 6) || (c->kind == 6 && kd == 1)) {
+            /* machine Integers beside 2^63..2^64-1 values: unsigned 64-bit,
+             * which a negative value cannot join */
+            if ((kd == 1 && leaf->data.integer < 0) || c->has_negative) { c->bad = true; return false; }
+            c->kind = 6;
+        }
+        else if ((c->kind == 1 && kd == 2) || (c->kind == 2 && kd == 1)) { c->kind = 2; c->mixed_ir = true; }
         else if ((c->kind == 1 || c->kind == 2) && kd == 3) c->kind = 3;
         else if (c->kind == 3 && (kd == 1 || kd == 2)) { /* stays complex */ }
         else { c->bad = true; return false; }
@@ -1064,6 +1075,7 @@ static bool fill_fn(const Expr* leaf, int64_t k, void* vctx)
         case 3: ((double*)c->buf)[2 * k] = NAN; ((double*)c->buf)[2 * k + 1] = 0; break;
         case 4: ((uint8_t*)c->buf)[k] = 0; break;
         case 5: c->strs[k] = ""; break;
+        case 6: ((uint64_t*)c->buf)[k] = 0; break;
         }
         return true;
     }
@@ -1081,6 +1093,20 @@ static bool fill_fn(const Expr* leaf, int64_t k, void* vctx)
         break;
     case 4: ((uint8_t*)c->buf)[k] = leaf->data.symbol.name == SYM_True; break;
     case 5: c->strs[k] = leaf->data.string; break;
+    case 6: {
+        uint64_t u = 0;
+        if (leaf->type == EXPR_INTEGER) u = (uint64_t)leaf->data.integer;
+        else {
+            /* exactly: two 32-bit limbs through the GMP integer API */
+            mpz_t q;
+            mpz_init(q);
+            mpz_tdiv_q_2exp(q, leaf->data.bigint, 32);
+            u = ((uint64_t)mpz_get_ui(q) << 32) | (uint64_t)(mpz_get_ui(leaf->data.bigint) & 0xffffffffUL);
+            mpz_clear(q);
+        }
+        ((uint64_t*)c->buf)[k] = u;
+        break;
+    }
     }
     return true;
 }
@@ -1160,7 +1186,7 @@ bool sio_view_of(const Expr* e, const char* what, bool allow_missing, SioView* v
     if (kc.kind == 0) kc.kind = 2;          /* all Missing */
     {
         FillCtx fc;
-        size_t es = kc.kind == 1 ? 8 : kc.kind == 2 ? 8 : kc.kind == 3 ? 16 : kc.kind == 4 ? 1 : sizeof(char*);
+        size_t es = kc.kind == 1 || kc.kind == 2 || kc.kind == 6 ? 8 : kc.kind == 3 ? 16 : kc.kind == 4 ? 1 : sizeof(char*);
         memset(&fc, 0, sizeof fc);
         fc.kind = kc.kind;
         if (kc.kind == 5) {
@@ -1183,13 +1209,15 @@ bool sio_view_of(const Expr* e, const char* what, bool allow_missing, SioView* v
             v->type = SIO_STRING;
             v->strs = fc.strs;
         } else {
-            NDType dt = kc.kind == 1 ? NDT_INT64 : kc.kind == 2 ? NDT_FLOAT64 : kc.kind == 3 ? NDT_COMPLEX64 : NDT_BOOL;
+            /* kind 6 (unsigned 64-bit) is held in an int64-sized node, its
+             * bits unsigned: v->type says SIO_U64, which every writer reads */
+            NDType dt = kc.kind == 1 || kc.kind == 6 ? NDT_INT64 : kc.kind == 2 ? NDT_FLOAT64 : kc.kind == 3 ? NDT_COMPLEX64 : NDT_BOOL;
             int64_t one = 1;
             /* Own the buffer through a node so sio_view_free has one path. */
             v->owner = expr_new_ndarray_raw(rank > 0 ? rank : 1, rank > 0 ? dims : &one, fc.buf, dt);
             if (!v->owner) { free(fc.buf); free(fc.missing); v->missing = NULL; return false; }
             v->dtype = dt;
-            v->type = sio_type_of_dtype(dt);
+            v->type = kc.kind == 6 ? SIO_U64 : sio_type_of_dtype(dt);
             v->data = fc.buf;
         }
     }
@@ -1262,6 +1290,11 @@ bool sio_int_range_ok(const SioView* v, SioType t, const char* what)
     uint64_t hi;
     const int64_t* s = (const int64_t*)v->data;
     int64_t mn = INT64_MAX, mx = INT64_MIN;
+    if (v->type == SIO_U64) {
+        if (t == SIO_U64) return true;
+        mth_message("Export", "range", "Cannot write %s as %s: it holds integers of 2^63 or more.", what, sio_type_name(t));
+        return false;
+    }
     if (v->type != SIO_I64) {
         mth_message("Export", "dtype", "Cannot write %s, which is not integer data, as %s.", what, sio_type_name(t));
         return false;
@@ -1285,6 +1318,11 @@ void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool*
     void* out;
     *same = false;
     if (t == v->type) { *same = true; return NULL; }
+    if (v->type == SIO_U64) {
+        mth_message("Export", "range", "Cannot write %s as %s: it holds integers of 2^63 or more, which only "
+                    "\"UnsignedInteger64\" can hold.", what, sio_type_name(t));
+        return NULL;
+    }
     if (v->type == SIO_STRING || t == SIO_STRING || t == SIO_NONE || t == SIO_F16) {
         mth_message("Export", "dtype", "Cannot write %s as %s.", what, sio_type_name(t));
         return NULL;

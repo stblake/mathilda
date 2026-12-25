@@ -554,7 +554,8 @@ Expr* sio_grib_export(const SioRequest* rq)
     for (i = 0; i < v.count; i++) {
         double re, im;
         if (v.missing && v.missing[i]) { vals[i] = NAN; continue; }
-        if (v.dtype == NDT_INT64) re = (double)((const int64_t*)v.data)[i];
+        if (v.type == SIO_U64) re = (double)((const uint64_t*)v.data)[i];
+        else if (v.dtype == NDT_INT64) re = (double)((const int64_t*)v.data)[i];
         else ndt_get(v.data, (size_t)i, v.dtype, &re, &im);
         vals[i] = re;
     }

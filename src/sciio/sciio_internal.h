@@ -220,7 +220,9 @@ Expr* sio_apply_missing(Expr* arr, const uint8_t* mask, int64_t nmissing, const 
  * and `owner` holds the packed node (free with sio_view_free). Strings:
  * `strs` holds borrowed pointers (array owned by the view). */
 typedef struct {
-    SioType type;              /* SIO_I64, SIO_F64, SIO_F32, SIO_C128, SIO_C64, SIO_BOOL, SIO_STRING */
+    SioType type;              /* SIO_I64, SIO_F64, SIO_F32, SIO_C128, SIO_C64, SIO_BOOL, SIO_STRING,
+                                * or SIO_U64 (Integers up to 2^64 - 1, some >= 2^63: the
+                                * buffer is uint64 bits under dtype NDT_INT64) */
     NDType dtype;              /* in-memory dtype of `data` (numeric) */
     int rank;
     int64_t dims[SIO_MAX_RANK];

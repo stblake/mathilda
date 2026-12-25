@@ -2179,6 +2179,10 @@ Expr* sio_mtx_export(const SioRequest* rq)
             mth_message("Export", "nonnum", "Matrix Market holds numbers; the data is not numeric.");
             goto fail;
         }
+        if (view.type == SIO_U64) {
+            mth_message("Export", "range", "Matrix Market integers are signed 64-bit; the matrix holds integers of 2^63 or more.");
+            goto fail;
+        }
         o.m = view.dims[0];
         o.n = view.rank == 2 ? view.dims[1] : 1;
         o.vector = false;
