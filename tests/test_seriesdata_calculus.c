@@ -188,6 +188,16 @@ static void test_arithmetic(void) {
     assert_true("With[{r = O[x]^3 + ArcSin[1 - x]}, Head[r] =!= SeriesData || !FreeQ[r, Pi]]");
 }
 
+/* The product rule over any number of distinct log atoms (each Log[c x] has
+ * kappa 1): five atoms, past the old fixed table of four. */
+static void test_d_many_log_atoms(void) {
+    setup_full();
+    assert_true("Module[{f = x Log[x] Log[2 x] Log[3 x] Log[5 x] Log[7 x], d}, "
+                "d = D[Series[f, {x, 0, 3}], x]; "
+                "Head[d] === SeriesData && "
+                "Abs[(D[f, x] - Normal[d]) /. x -> 0.001] < 10^-9]");
+}
+
 int main(void) {
     setup_full();
     TEST(test_d_log_coefficients);
@@ -197,6 +207,7 @@ int main(void) {
     TEST(test_unary_order);
     TEST(test_compose_log_coefficients);
     TEST(test_arithmetic);
+    TEST(test_d_many_log_atoms);
     printf("All seriesdata calculus tests passed.\n");
     return 0;
 }

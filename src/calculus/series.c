@@ -6430,22 +6430,40 @@ static bool sc_is_infinite_point(const Expr* x0);
 static Expr* series_subst_structural(const Expr* e, const Expr* from, const Expr* to);
 static Expr* series_base_var(Expr* x);
 
-#define SD_MAX_LOG_ATOMS 4
-
+/* The log atoms of a coefficient table, in growable arrays: a coefficient may
+ * carry any number of distinct Log[g] atoms (each g a power of t times a
+ * constant), and the product rule handles every one of them. */
 typedef struct {
     Expr*  bv;                         /* borrowed: the symbol x */
     bool   inf;                        /* t = 1/x */
-    size_t natoms;
-    Expr*  atom[SD_MAX_LOG_ATOMS];     /* owned: Log[g] */
-    Expr*  kappa[SD_MAX_LOG_ATOMS];    /* owned: Log[g] = kappa Log[t] + const */
-    Expr*  ph[SD_MAX_LOG_ATOMS];       /* owned: placeholder symbol for atom */
+    size_t natoms, cap;
+    Expr** atom;                       /* owned: Log[g] */
+    Expr** kappa;                      /* owned: Log[g] = kappa Log[t] + const */
+    Expr** ph;                         /* owned: placeholder symbol for atom */
 } SdCalcVar;
 
 static void sdc_free(SdCalcVar* v) {
     for (size_t j = 0; j < v->natoms; j++) {
         expr_free(v->atom[j]); expr_free(v->kappa[j]); expr_free(v->ph[j]);
     }
-    v->natoms = 0;
+    free(v->atom); free(v->kappa); free(v->ph);
+    v->atom = v->kappa = v->ph = NULL;
+    v->natoms = v->cap = 0;
+}
+
+/* Room for one more atom (doubling); false only when memory runs out. */
+static bool sdc_reserve(SdCalcVar* v) {
+    if (v->natoms < v->cap) return true;
+    size_t nc = v->cap ? 2 * v->cap : 4;
+    Expr** a = realloc(v->atom,  nc * sizeof(Expr*));
+    if (a) v->atom = a;
+    Expr** k = a ? realloc(v->kappa, nc * sizeof(Expr*)) : NULL;
+    if (k) v->kappa = k;
+    Expr** h = k ? realloc(v->ph, nc * sizeof(Expr*)) : NULL;
+    if (h) v->ph = h;
+    if (!a || !k || !h) return false;
+    v->cap = nc;
+    return true;
 }
 
 /* Read the variable shape of s into v (atoms empty).  False when the series
@@ -6477,12 +6495,11 @@ static Expr* sdc_t_expr(SeriesObj* s, const SdCalcVar* v) {
 
 /* Register Log[g] (g depending on x) as a log atom: kappa with
  * g = K t^kappa, i.e. x g'/g = -kappa at infinity and (x - x0) g'/g = kappa
- * at a finite point, must come out free of x.  False when it does not (or
- * the atom table is full). */
+ * at a finite point, must come out free of x.  False when it does not. */
 static bool sdc_add_atom(SeriesObj* s, SdCalcVar* v, Expr* lg) {
     for (size_t j = 0; j < v->natoms; j++)
         if (expr_eq(v->atom[j], lg)) return true;
-    if (v->natoms == SD_MAX_LOG_ATOMS) return false;
+    if (!sdc_reserve(v)) return false;
     Expr* g = lg->data.function.args[0];
     Expr* T = v->inf ? mk_times(expr_new_integer(-1), expr_copy(v->bv)) : sdc_t_expr(s, v);
     Expr* k = simp(mk_fn1("Together",
@@ -6747,6 +6764,10 @@ static Expr* series_integrate_impl(Expr* sd, Expr* var) {
     for (size_t i = 0; i < s->coef_count; i++)
         if (!is_lit_zero(P[i]) && s->nmin + (int64_t)i + eoff == -s->den) need_log = true;
     if (need_log && v.natoms == 0) {
+        if (!sdc_reserve(&v)) {
+            sdc_free_coefs(P, s->coef_count); sdc_free(&v); so_free(s);
+            return NULL;
+        }
         v.atom[0] = mk_fn1("Log", v.inf ? expr_copy(v.bv) : sdc_t_expr(s, &v));
         v.kappa[0] = expr_new_integer(v.inf ? -1 : 1);
         v.ph[0] = mk_symbol("Series`Private`log1");
