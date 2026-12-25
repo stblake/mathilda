@@ -31,9 +31,10 @@
 #include "checked_alloc.h"
 #include "checked_int.h"   /* ci_*_i64: the dense-grid exponent arithmetic */
 
-/* Head-room over the requested order that the expansion may use: the Laurent
- * pad (12) plus the deficit-widening rounds' slack.  Bounds the order gate in
- * do_series_single. */
+/* Head-room over the requested order assumed by the up-front allocation
+ * check in do_series_single_dense (the Laurent pad of 12 and a first widening
+ * round).  Not a bound: the widening loop may go past it, and each wider
+ * grid is checked again where it is allocated (so_alloc). */
 #define SERIES_ORDER_SLACK INT64_C(64)
 #include "linkedlist.h"
 #include "series_ratpoly.h" /* FLINT truncated-series arithmetic over Q */
@@ -479,39 +480,82 @@ typedef struct {
 } SeriesCtx;
 
 static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx);
+static SeriesObj* series_plus_via_carrier(Expr* e, SeriesCtx* ctx);
+static SeriesObj* so_copy(const SeriesObj* a);
 static SeriesObj* so_from_seriesdata(Expr* sd);
 static int64_t so_first_nonzero_exp(SeriesObj* s, int64_t from_exp);
 
 /* ----------------------------------------------------------------------------
- * The dense-grid budget
+ * The dense grid and what can stop it
  *
  * A SeriesObj is dense over the common exponent denominator: one slot per step
- * of 1/den from nmin to order.  A Puiseux exponent with a large denominator
- * therefore asks for a slot count proportional to that denominator --
- * Series[1/k^(1 + 10^-13), {k, Infinity, 4}] asked so_alloc for ~10^13 slots,
- * the calloc failed and the first store segfaulted.  No dense grid that size
- * can exist, so the allocator refuses it: past SO_DENSE_MAX slots (or on an
- * int64 overflow of the exponent arithmetic, see so_rescale / lcm_i64) it
- * raises g_so_overflow and hands back an EMPTY series (order == nmin, no
- * coefficients), which every consumer already tolerates.  The flag poisons the
- * whole computation: so_to_expr refuses to build a SeriesData while it is
- * raised, so an expansion that ran out of grid is never returned as an answer
- * (an empty series would claim f = O[x]^nmin, which is false).
+ * of 1/den from nmin to order.  There is NO fixed ceiling on that slot count --
+ * Series expands to whatever order it is asked for -- so the only grids that
+ * are refused are those the machine genuinely cannot hold:
  *
- * The flag is scoped by the public entry points (so_guard_enter / _leave):
+ *   SO_OVF_GRID   an exponent on the common grid past int64 (so_rescale,
+ *                 lcm_i64, so_pow_int): Series[1/k^(1 + 10^-13), {k,
+ *                 Infinity, 4}] puts a denominator of 10^13 on the grid, and
+ *                 x^(1/10^13) + x^(1/(10^13 + 1)) has no int64 common grid;
+ *   SO_OVF_NOMEM  an allocation mth_alloc_ok refuses: more slots than the
+ *                 machine's physical memory, or past an active
+ *                 MemoryConstrained (whose frame is then tripped);
+ *   SO_OVF_ABORT  a cooperative stop: a TimeConstrained deadline passed, a
+ *                 MemoryConstrained budget was exceeded by the coefficients
+ *                 themselves, or the user interrupted (so_poll_abort).
+ *
+ * Any of them hands back an EMPTY series (order == nmin, no coefficients),
+ * which every consumer already tolerates, and poisons the whole computation:
+ * so_to_expr refuses to build a SeriesData while a flag is raised, so an
+ * expansion that was cut short is never returned as an answer (an empty series
+ * would claim f = O[x]^nmin, which is false).
+ *
+ * The flags are scoped by the public entry points (so_guard_enter / _leave):
  * each starts with a clear flag and restores the caller's on the way out, so a
- * nested Series evaluated inside a coefficient neither clears an outer
- * overflow nor leaks its own (it has already answered NULL, unevaluated, for
- * it).  do_series_single then re-expands the input with its rational
- * power factors peeled off (series_peel_rational_powers), which represents
- * x^(p/q) g(x) for any q in O(terms of g) space; only an input whose fine grid
- * is intrinsic (x^(1/10^6) + x) is declined, with Series::pgrid.
+ * nested Series evaluated inside a coefficient neither clears an outer flag
+ * nor leaks its own (it has already answered NULL, unevaluated, for it).  An
+ * abort needs no propagation: tc_deadline_passed stays true until the
+ * evaluator consumes the trip, so every enclosing loop's own poll sees it.
+ * do_series_single turns NOMEM into General::nomem (mth_nomem_abort) and an
+ * int64 grid overflow into Series::pgrid, after first re-expanding the input
+ * with its rational power factors peeled off (series_peel_rational_powers),
+ * which represents x^(p/q) g(x) for any q in O(terms of g) space.
  * -------------------------------------------------------------------------- */
-#define SO_DENSE_MAX INT64_C(65536)
+/* A PRESENTATION / STRATEGY threshold, not a limit on the order: an input
+ * whose fractional exponents need more grid slots than this (q per unit of
+ * order) tries the peeled representation first (series_peel_rational_powers),
+ * a re-indexed list longer than this keeps its power as a prefactor, and
+ * SeriesData arithmetic that would spread a few coefficients over more slots
+ * than this (x^(1/10^6) (x - x^3/6 + O[x]^5)) keeps the product as written.
+ * Each of those is a complete answer to the requested order; a fine grid that
+ * cannot be avoided (x^(1/10^6) + x) is still expanded densely. */
+#define SO_GRID_PEEL_FIRST INT64_C(65536)
+
+enum { SO_OVF_GRID = 1, SO_OVF_NOMEM = 2, SO_OVF_ABORT = 4 };
 static int g_so_overflow = 0;
 
 static int so_guard_enter(void) { int saved = g_so_overflow; g_so_overflow = 0; return saved; }
 static void so_guard_leave(int saved) { g_so_overflow = saved; }
+
+/* Cooperative stop for the expander's long loops (coefficient recurrences,
+ * kernel tables, Horner compositions, widening rounds): true once a
+ * TimeConstrained deadline has passed, a MemoryConstrained budget is
+ * exceeded, or the user interrupted.  The trip is recorded (tc_note_deadline)
+ * so the evaluator raises Abort[] at its next poll; the caller frees what it
+ * holds and declines, and SO_OVF_ABORT keeps every enclosing step from
+ * retrying.  Cheap enough to call once per coefficient: outside any
+ * constraint it is two flag tests. */
+static bool so_poll_abort(void) {
+    /* Once stopping, every poll is also a heartbeat (tc_note_deadline bumps
+     * the TimeConstrained poll count): the unwinding -- freeing grids of
+     * millions of slots -- then never looks to the asynchronous backstop like
+     * C code that stopped polling, which would jump over its frees. */
+    if (g_so_overflow & SO_OVF_ABORT) { tc_note_deadline(); return true; }
+    if (!tc_deadline_passed()) return false;
+    tc_note_deadline();
+    g_so_overflow |= SO_OVF_ABORT;
+    return true;
+}
 
 static SeriesObj* so_alloc(Expr* x, Expr* x0, int64_t nmin, int64_t order, int64_t den) {
     SeriesObj* s = calloc(1, sizeof(SeriesObj));
@@ -520,9 +564,27 @@ static SeriesObj* so_alloc(Expr* x, Expr* x0, int64_t nmin, int64_t order, int64
     s->nmin = nmin;
     s->order = order < nmin ? nmin : order;
     s->den = den <= 0 ? 1 : den;
-    int64_t count;
-    if (ci_sub_i64(s->order, s->nmin, &count) || count > SO_DENSE_MAX) {
-        g_so_overflow = 1;           /* no dense grid that size: see above */
+    int64_t count, span;
+    /* A large grid is a natural point to look at the deadline (its fill
+     * and everything computed into it are O(count)). */
+    if (!ci_sub_i64(s->order, s->nmin, &span) && span > 4096) (void)so_poll_abort();
+    if (g_so_overflow & SO_OVF_ABORT) {
+        /* A cooperative stop is in progress: every series built from here on
+         * is discarded, so it is built EMPTY -- the O(n) loops between the
+         * poll that noticed the deadline and the caller that unwinds then
+         * cost nothing, and none of them outlasts the TimeConstrained grace
+         * period (whose asynchronous backstop would leak their frames). */
+        s->order = s->nmin;
+        count = 0;
+    } else if (ci_sub_i64(s->order, s->nmin, &count)) {
+        g_so_overflow |= SO_OVF_GRID;    /* exponent span past int64: see above */
+        s->order = s->nmin;
+        count = 0;
+    } else if (count > 0 && !mth_alloc_ok(count, sizeof(Expr*), NULL)) {
+        /* Zero slots share one cached Integer, so a slot costs a pointer
+         * until it holds a coefficient; what the coefficients themselves
+         * take is charged as they are built (MemoryConstrained sees it). */
+        g_so_overflow |= SO_OVF_NOMEM;
         s->order = s->nmin;
         count = 0;
     }
@@ -530,7 +592,22 @@ static SeriesObj* so_alloc(Expr* x, Expr* x0, int64_t nmin, int64_t order, int64
     s->coef_count = (size_t)count;
     if (count > 0) {
         s->coefs = calloc((size_t)count, sizeof(Expr*));
-        for (int64_t i = 0; i < count; i++) s->coefs[i] = expr_new_integer(0);
+        if (!s->coefs) {                 /* the allocator refused after all */
+            g_so_overflow |= SO_OVF_NOMEM;
+            s->order = s->nmin;
+            s->coef_count = 0;
+            return s;
+        }
+        Expr* zero = expr_new_integer(0);
+        for (int64_t i = 0; i < count; i++) {
+            if ((i & 65535) == 65535 && so_poll_abort()) {
+                s->coef_count = (size_t)i;           /* the flag poisons s */
+                s->order = s->nmin + i;
+                break;
+            }
+            s->coefs[i] = expr_copy(zero);
+        }
+        expr_free(zero);
     }
     return s;
 }
@@ -542,6 +619,7 @@ static void so_free(SeriesObj* s) {
     if (s->coefs) {
         for (size_t i = 0; i < s->coef_count; i++) {
             if (s->coefs[i]) expr_free(s->coefs[i]);
+            if ((i & 65535) == 65535 && (g_so_overflow & SO_OVF_ABORT)) tc_note_deadline();
         }
         free(s->coefs);
     }
@@ -591,7 +669,7 @@ static SeriesObj* so_rescale(SeriesObj* s, int64_t new_den) {
     int64_t k = new_den / s->den;
     int64_t new_nmin, new_order;
     if (ci_mul_i64(s->nmin, k, &new_nmin) || ci_mul_i64(s->order, k, &new_order)) {
-        g_so_overflow = 1;                       /* exponent grid past int64 */
+        g_so_overflow |= SO_OVF_GRID;            /* exponent grid past int64 */
         return so_alloc(s->x, s->x0, 0, 0, s->den);
     }
     SeriesObj* r = so_alloc(s->x, s->x0, new_nmin, new_order, new_den);
@@ -612,7 +690,7 @@ static int64_t lcm_i64(int64_t a, int64_t b) {
     if (a == 0 || b == 0) return 0;
     int64_t r;
     if (ci_mul_i64(a / gcd_i64(a, b), b, &r)) {
-        g_so_overflow = 1;            /* a common denominator past int64 */
+        g_so_overflow |= SO_OVF_GRID; /* a common denominator past int64 */
         return a;
     }
     return r;
@@ -678,8 +756,9 @@ static SeriesObj* so_from_variable(Expr* x, Expr* x0, int64_t order, int64_t den
  * -------------------------------------------------------------------------- */
 
 static Expr* so_to_expr(const SeriesObj* s) {
-    /* An expansion that ran out of dense grid is not an answer (see
-     * SO_DENSE_MAX); the caller leaves its call unevaluated. */
+    /* An expansion that was cut short (a grid past int64, an allocation
+     * refused, a cooperative abort: see SO_OVF_*) is not an answer; the
+     * caller leaves its call unevaluated. */
     if (g_so_overflow) return NULL;
     Expr** list_args = NULL;
     if (s->coef_count > 0) {
@@ -710,12 +789,16 @@ static SeriesObj* so_add(SeriesObj* a, SeriesObj* b) {
     int64_t new_order = aa->order < bb->order ? aa->order : bb->order;
     SeriesObj* r = so_alloc(aa->x, aa->x0, new_nmin, new_order, aa->den);
     for (int64_t k = new_nmin; k < new_order; k++) {
+        if (((k - new_nmin) & 4095) == 4095 && so_poll_abort()) break;   /* flag poisons r */
         int64_t ia = k - aa->nmin;
         int64_t ib = k - bb->nmin;
         Expr* ca = (ia >= 0 && (size_t)ia < aa->coef_count) ? aa->coefs[ia] : NULL;
         Expr* cb = (ib >= 0 && (size_t)ib < bb->coef_count) ? bb->coefs[ib] : NULL;
-        /* Two rational coefficients add exactly without the evaluator. */
-        Expr* q = ca && cb ? srp_add2(ca, cb)
+        /* Two rational coefficients add exactly without the evaluator (a
+         * literal 0 plus a rational is the rational, shared, not rebuilt). */
+        Expr* q = ca && cb && is_lit_zero(ca) && srp_is_rational(cb) ? expr_copy(cb)
+                : ca && cb && is_lit_zero(cb) && srp_is_rational(ca) ? expr_copy(ca)
+                : ca && cb ? srp_add2(ca, cb)
                 : ca && srp_is_rational(ca) ? expr_copy(ca)
                 : cb && srp_is_rational(cb) ? expr_copy(cb)
                 : (!ca && !cb) ? expr_new_integer(0) : NULL;
@@ -730,8 +813,11 @@ static SeriesObj* so_add(SeriesObj* a, SeriesObj* b) {
 }
 
 static SeriesObj* so_scalar_mul(Expr* c, SeriesObj* a) {
+    /* 1 * a is a (Exp[c + u] with c = 0): share the coefficients. */
+    if (c->type == EXPR_INTEGER && c->data.integer == 1 && !g_so_overflow) return so_copy(a);
     SeriesObj* r = so_alloc(a->x, a->x0, a->nmin, a->order, a->den);
     for (size_t i = 0; i < a->coef_count; i++) {
+        if ((i & 4095) == 4095 && so_poll_abort()) break;          /* flag poisons r */
         Expr* q = srp_mul2(c, a->coefs[i]);   /* exact rational product */
         so_set_coef(r, i, q ? q : simp(mk_times(expr_copy(c), expr_copy(a->coefs[i]))));
     }
@@ -894,13 +980,44 @@ static bool so_mul_mpfr(const SeriesObj* aa, const SeriesObj* bb, SeriesObj* r,
 static SeriesObj* so_mul(SeriesObj* a, SeriesObj* b) {
     SeriesObj *aa, *bb;
     so_align_den(a, b, &aa, &bb);
+    /* The O-term of a product is set by the operands' TRUE leading exponents:
+     * a factor known to O(x^178) that vanishes to x^165 carries its O-term 13
+     * orders past its lead, and reading its untrimmed nmin (0) instead put
+     * the product's O-term 165 orders too low -- the deep-cancellation
+     * quotient f[g[x]]/g[f[x]] then needed a second, twice as wide pass.
+     * Literal leading zeros are dropped first (so_trim_leading) -- unless
+     * the true leads are so far out that their sum passes int64 (a power
+     * (x^3 + a x^4)^(4 10^18) built by squaring): the untrimmed bookkeeping
+     * then still yields the correct "zero to the order computed". */
+    {
+        size_t za = 0, zb = 0;
+        while (za < aa->coef_count && is_lit_zero(aa->coefs[za])) za++;
+        while (zb < bb->coef_count && is_lit_zero(bb->coefs[zb])) zb++;
+        int64_t ta, tb, tn, t1, t2;
+        if (!ci_add_i64(aa->nmin, (int64_t)za, &ta) && !ci_add_i64(bb->nmin, (int64_t)zb, &tb) &&
+            !ci_add_i64(ta, tb, &tn) && !ci_add_i64(aa->order, tb, &t1) &&
+            !ci_add_i64(bb->order, ta, &t2)) {
+            so_trim_leading(aa);
+            so_trim_leading(bb);
+        }
+    }
     /* result_order is min(a.order + b.nmin, b.order + a.nmin): the lowest
      * exponent at which we lose precision from either O-term contribution.
      * The sums are checked: repeated squaring (so_pow_int) doubles them. */
     int64_t result_nmin, oa, ob;
     if (ci_add_i64(aa->nmin, bb->nmin, &result_nmin) ||
         ci_add_i64(aa->order, bb->nmin, &oa) || ci_add_i64(bb->order, aa->nmin, &ob)) {
-        g_so_overflow = 1;                       /* exponent grid past int64 */
+        if (aa->nmin >= 0 && bb->nmin >= 0) {
+            /* Both factors vanish at x0 and their leads sum past int64: the
+             * product is zero to at least the smaller operand order -- a
+             * weaker but true O-term (repeated squaring of (x^3 + a x^4)
+             * towards the power 4 10^18), not an overflow. */
+            int64_t o = aa->order < bb->order ? aa->order : bb->order;
+            SeriesObj* z = so_alloc(aa->x, aa->x0, o, o, aa->den);
+            so_free(aa); so_free(bb);
+            return z;
+        }
+        g_so_overflow |= SO_OVF_GRID;            /* exponent grid past int64 */
         so_free(aa); so_free(bb);
         return so_alloc(a->x, a->x0, 0, 0, 1);
     }
@@ -928,6 +1045,7 @@ static SeriesObj* so_mul(SeriesObj* a, SeriesObj* b) {
     }
     for (size_t i = 0; i < aa->coef_count; i++) {
         if (is_lit_zero(aa->coefs[i])) continue;
+        if (so_poll_abort()) break;              /* the flag poisons r */
         for (size_t j = 0; j < bb->coef_count; j++) {
             if (is_lit_zero(bb->coefs[j])) continue;
             int64_t k = aa->nmin + (int64_t)i + bb->nmin + (int64_t)j;
@@ -956,7 +1074,7 @@ static SeriesObj* so_shift_by_rational(SeriesObj* s, int64_t p, int64_t q) {
     int64_t shift, lo, hi;
     if (ci_mul_i64(p, needed_den / q, &shift) || ci_add_i64(a->nmin, shift, &lo) ||
         ci_add_i64(a->order, shift, &hi)) {
-        g_so_overflow = 1;                       /* exponent grid past int64 */
+        g_so_overflow |= SO_OVF_GRID;            /* exponent grid past int64 */
         lo = hi = 0;
     }
     SeriesObj* r = so_alloc(a->x, a->x0, lo, hi, a->den);
@@ -994,6 +1112,22 @@ static void so_trim_leading_exact(SeriesObj* s) {
     so_trim_leading(s);
 }
 
+/* A copy of a (coefficients shared by reference). */
+static SeriesObj* so_copy(const SeriesObj* a) {
+    SeriesObj* c = calloc(1, sizeof(SeriesObj));
+    c->x = expr_copy(a->x);
+    c->x0 = expr_copy(a->x0);
+    c->nmin = a->nmin;
+    c->order = a->order;
+    c->den = a->den;
+    c->coef_count = a->coef_count;
+    if (a->coef_count) {
+        c->coefs = malloc(a->coef_count * sizeof(Expr*));
+        for (size_t i = 0; i < a->coef_count; i++) c->coefs[i] = expr_copy(a->coefs[i]);
+    }
+    return c;
+}
+
 /* Make a copy of a with leading zeros trimmed (exactly; see
  * so_trim_leading_exact). */
 static SeriesObj* so_copy_trimmed(SeriesObj* a) {
@@ -1018,8 +1152,9 @@ static size_t so_nonzero_count(SeriesObj* s) {
  * without pulling in limit.c's helper.
  *
  * The count is CAPPED: it stops once it passes SO_LEAF_COUNT_CAP and returns
- * a value above every threshold a caller compares it with (the largest is
- * SO_INV_POLY_LEAF_BUDGET), so every comparison reads the same.  Series
+ * a value above every threshold a caller compares it with (a strategy choice
+ * between two complete recurrences in so_inv), so every comparison reads the
+ * same.  Series
  * coefficients are trees with shared subtrees (expr_copy is a reference
  * bump), so an uncapped walk is exponential in the DAG size: the limit of a
  * Trager antiderivative at the branch point x = -1 of
@@ -1070,26 +1205,131 @@ static bool so_is_purely_numeric(Expr* e) {
 }
 
 /* Series inverse with symbolic coefficients, past the term count the plain
- * recurrence below is allowed.  The recurrence runs on the numerators
+ * recurrence below is used for.  The recurrence runs on the numerators
  * c_k = b_k a0^(k+1), which are POLYNOMIALS in the coefficients,
  *     c_0 = 1,   c_k = -sum_{i=1..k} a_i a0^(i-1) c_(k-i),
  * each kept canonical by Expand, so the work per term is the size of one
  * canonical polynomial rather than of a nest of unsimplified reciprocals
- * (the super-linear growth on 1/(2^x - 3^x) the plain path's cap guards
- * against); b_k = c_k a0^-(k+1).  The cap alone cut 1/Sin[Pi z] (coefficients
- * Pi^(2j+1) r_j) to two terms, so Cot[Pi z] came back as
- * 1/(Pi z) - Pi z/3 + O[z]^3 at every requested order and the residue of
- * Pi Cot[Pi z]/z^10 at 0 was unreadable.  The expansion stops early only
- * when a numerator outgrows a size budget, and a truncated result moves its
- * O-term down to the last computed term.  Consumes a. */
-#define SO_INV_POLY_LEAF_BUDGET 20000
+ * (the super-linear growth on 1/(2^x - 3^x) the plain path has); b_k = c_k
+ * a0^-(k+1).  It always computes the full requested order: there is no size
+ * budget (one used to stop it early and move the O-term down, which returned
+ * fewer terms than asked for).  Consumes a. */
+/* Coefficients as polynomials in placeholder symbols: every subexpression that
+ * is not a number, a symbol, a Plus, a Times or a non-negative integer power
+ * (E^a, Sqrt[2], Complex[..], Sin[a]) becomes a fresh symbol, the same one for
+ * equal subexpressions.  so_atoms_restore puts them back.  NULL when an
+ * inexact number is met (the FLINT path is exact). */
+typedef struct { Expr** atom; Expr** sym; size_t n, cap; } SoAtoms;
+
+static Expr* so_atomize(Expr* e, SoAtoms* t) {
+    switch (e->type) {
+        case EXPR_INTEGER: case EXPR_BIGINT: case EXPR_SYMBOL:
+            return expr_copy(e);
+        case EXPR_FUNCTION: {
+            Expr* hd = e->data.function.head;
+            const char* h = hd->type == EXPR_SYMBOL ? hd->data.symbol.name : NULL;
+            size_t na = e->data.function.arg_count;
+            if (h == SYM_Rational && na == 2) return expr_copy(e);
+            bool rec = h == SYM_Plus || h == SYM_Times ||
+                       (h == SYM_Power && na == 2 &&
+                        e->data.function.args[1]->type == EXPR_INTEGER &&
+                        e->data.function.args[1]->data.integer >= 0);
+            if (rec) {
+                size_t m = h == SYM_Power ? 1 : na;
+                Expr** args = malloc(na * sizeof(Expr*));
+                for (size_t i = 0; i < na; i++) {
+                    args[i] = i < m ? so_atomize(e->data.function.args[i], t)
+                                    : expr_copy(e->data.function.args[i]);
+                    if (!args[i]) {
+                        for (size_t j = 0; j < i; j++) expr_free(args[j]);
+                        free(args);
+                        return NULL;
+                    }
+                }
+                Expr* r = expr_new_function(expr_copy(hd), args, na);
+                free(args);
+                return r;
+            }
+            if (internal_contains_inexact(e)) return NULL;
+            for (size_t i = 0; i < t->n; i++)
+                if (expr_eq(t->atom[i], e)) return expr_copy(t->sym[i]);
+            if (t->n == t->cap) {
+                t->cap = t->cap ? 2 * t->cap : 8;
+                t->atom = realloc(t->atom, t->cap * sizeof(Expr*));
+                t->sym = realloc(t->sym, t->cap * sizeof(Expr*));
+            }
+            char name[64];
+            snprintf(name, sizeof name, "Series`Private`atom%zu", t->n);
+            t->atom[t->n] = expr_copy(e);
+            t->sym[t->n] = mk_symbol(name);
+            t->n++;
+            return expr_copy(t->sym[t->n - 1]);
+        }
+        default:
+            return NULL;                         /* Real, MPFR, String, ... */
+    }
+}
+
+static Expr* so_atoms_restore(Expr* e, const SoAtoms* t) {
+    if (e->type == EXPR_SYMBOL) {
+        for (size_t i = 0; i < t->n; i++)
+            if (e->data.symbol.name == t->sym[i]->data.symbol.name) return expr_copy(t->atom[i]);
+        return expr_copy(e);
+    }
+    if (e->type != EXPR_FUNCTION) return expr_copy(e);
+    size_t na = e->data.function.arg_count;
+    Expr** args = malloc((na ? na : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) args[i] = so_atoms_restore(e->data.function.args[i], t);
+    Expr* r = expr_new_function(so_atoms_restore(e->data.function.head, t), args, na);
+    free(args);
+    return r;
+}
+
+static void so_atoms_free(SoAtoms* t) {
+    for (size_t i = 0; i < t->n; i++) { expr_free(t->atom[i]); expr_free(t->sym[i]); }
+    free(t->atom); free(t->sym);
+}
+
+/* so_inv_symbolic_poly's numerators on FLINT (flint_series_inv_numerators):
+ * c[0..N) filled with canonical (evaluated) Exprs, or false to fall back to
+ * the Expr recurrence. */
+static bool so_inv_numerators_flint(SeriesObj* a, size_t N, Expr** c) {
+    size_t na = a->coef_count < N ? a->coef_count : N;
+    if (na == 0) return false;
+    SoAtoms t = { NULL, NULL, 0, 0 };
+    Expr** pa = malloc(na * sizeof(Expr*));
+    bool ok = true;
+    for (size_t i = 0; i < na && ok; i++) {
+        pa[i] = so_atomize(a->coefs[i], &t);
+        if (!pa[i]) { ok = false; for (size_t j = 0; j < i; j++) expr_free(pa[j]); }
+    }
+    if (ok) {
+        ok = flint_series_inv_numerators(pa, na, N, c) == 1;
+        for (size_t i = 0; i < na; i++) expr_free(pa[i]);
+    }
+    free(pa);
+    if (ok) {
+        for (size_t k = 0; k < N; k++) {
+            Expr* r = t.n ? so_atoms_restore(c[k], &t) : expr_copy(c[k]);
+            expr_free(c[k]);
+            c[k] = simp(r);
+            if (!c[k]) c[k] = expr_new_integer(0);
+        }
+    }
+    so_atoms_free(&t);
+    return ok;
+}
+
 static SeriesObj* so_inv_symbolic_poly(SeriesObj* a, size_t N) {
     Expr** c = calloc(N, sizeof(Expr*));
     Expr** a0p = calloc(N, sizeof(Expr*));     /* a0p[i] = a0^(i-1) */
     size_t got = 1;
-    c[0] = expr_new_integer(1);
-    if (N > 1) a0p[1] = expr_new_integer(1);
-    for (size_t k = 1; k < N; k++) {
+    bool native = so_inv_numerators_flint(a, N, c);
+    if (native) got = N;
+    if (!native) c[0] = expr_new_integer(1);
+    if (N > 1 && !native) a0p[1] = expr_new_integer(1);
+    for (size_t k = native ? N : 1; k < N; k++) {
+        if (so_poll_abort()) break;              /* the flag poisons the result */
         if (k >= 2) a0p[k] = simp(mk_fn1("Expand", mk_times(expr_copy(a0p[k - 1]),
                                                            expr_copy(a->coefs[0]))));
         size_t pc = 0;
@@ -1108,9 +1348,8 @@ static SeriesObj* so_inv_symbolic_poly(SeriesObj* a, size_t N) {
         Expr* ck = simp(mk_fn1("Expand", mk_times(expr_new_integer(-1), sum)));
         c[k] = ck ? ck : expr_new_integer(0);
         got = k + 1;
-        if (so_leaf_count(c[k]) > SO_INV_POLY_LEAF_BUDGET) break;
     }
-    int64_t r_order = got < N ? -a->nmin + (int64_t)got : a->order - 2 * a->nmin;
+    int64_t r_order = a->order - 2 * a->nmin;
     SeriesObj* r = so_alloc(a->x, a->x0, -a->nmin, r_order, a->den);
     for (size_t k = 0; k < got; k++) {
         Expr* bk = is_lit_zero(c[k]) ? c[k]
@@ -1134,6 +1373,59 @@ static SeriesObj* so_inv_symbolic_poly(SeriesObj* a, size_t N) {
  * expansion and, when the expansion declines with it raised, retries at a
  * wider order instead of leaving the call unevaluated. */
 static int g_so_vanished = 0;
+/* The deepest expression node whose expansion declined with g_so_vanished
+ * raised (recorded by series_expand_nested; owned): the widening loop derives
+ * how far to widen from its valuation instead of doubling blindly. */
+static Expr* g_so_vanish_node = NULL;
+
+/* A STRATEGY threshold: a divisor with at most this many nonzero terms is
+ * divided out by the long-division recurrence (srp_div_sparse), O(n) per
+ * term; a denser one by a product with its Newton inverse.  Both exact. */
+#define SO_SPARSE_DIV_TERMS 64
+
+/* Nonzero coefficients of s, all rational?  -1 when one is not rational. */
+static int64_t so_rational_nnz(const SeriesObj* s) {
+    int64_t nz = 0;
+    for (size_t i = 0; i < s->coef_count; i++) {
+        if (is_lit_zero(s->coefs[i])) continue;
+        if (!srp_is_rational(s->coefs[i])) return -1;
+        nz++;
+    }
+    return nz;
+}
+
+/* a / b for a sparse rational b and a rational a, by the long-division
+ * recurrence; the O-term is the one so_mul(a, so_inv(b)) gives.  NULL when
+ * the operands are not of that shape (the caller takes the general route). */
+static SeriesObj* so_div_sparse(SeriesObj* a_in, SeriesObj* b_in) {
+    SeriesObj *a, *b;
+    so_align_den(a_in, b_in, &a, &b);
+    so_trim_leading(a);
+    so_trim_leading_exact(b);
+    SeriesObj* r = NULL;
+    int64_t nzb = so_rational_nnz(b), nza = so_rational_nnz(a);
+    int64_t nmin, o1, o2, t2;
+    if (nzb > 0 && nzb <= SO_SPARSE_DIV_TERMS && nza >= 0 &&
+        !ci_sub_i64(a->nmin, b->nmin, &nmin) && !ci_sub_i64(a->order, b->nmin, &o1) &&
+        !ci_sub_i64(b->order, b->nmin, &t2) && !ci_sub_i64(t2, b->nmin, &t2) &&
+        !ci_add_i64(t2, a->nmin, &o2)) {
+        int64_t order = o1 < o2 ? o1 : o2;
+        r = so_alloc(a->x, a->x0, nmin, order, a->den);
+        size_t n = r->coef_count;
+        if (n > 0) {
+            Expr** out = malloc(n * sizeof(Expr*));
+            if (out && srp_div_sparse(a->coefs, a->coef_count, b->coefs, b->coef_count, n, out)) {
+                for (size_t i = 0; i < n; i++) so_set_coef(r, i, out[i]);
+            } else {
+                so_free(r);
+                r = NULL;
+            }
+            free(out);
+        }
+    }
+    so_free(a); so_free(b);
+    return r;
+}
 
 static SeriesObj* so_inv(SeriesObj* a_in) {
     SeriesObj* a = so_copy_trimmed(a_in);
@@ -1175,28 +1467,38 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
         so_free(a);
         return r;
     }
-    /* Expression-growth guardrail for series inversion with purely symbolic
-     * coefficients (e.g. polynomials in Log[2], Log[3] arising from
-     * 1/(2^x - 3^x)). Each iteration of the b[k] recurrence multiplies
-     * growing expressions, and since Mathilda's evaluator does not fully
-     * canonicalise polynomials in independent symbolic constants, the
-     * compute time per iteration can grow super-linearly. To keep Series
-     * responsive, we cap N at a limit calibrated from the total input
-     * coefficient size: small-coefficient inputs (numeric or short
-     * symbolic) get the full N, but once the input coefficients are large
-     * symbolic expressions we stop early and return a truncated series.
-     * The result is still a valid leading-term Laurent expansion; callers
-     * that only need the leading behaviour (Limit, 1/f fast paths) are
-     * unaffected, and callers that need higher-order expansions will see
-     * a smaller-than-requested O-term but not a hang. */
-    /* Count leaves in NON-ZERO coefficients only: the guardrail exists to
-     * bound symbolic blowup during the b[k] recurrence (each nonzero a[i]
-     * feeds into O(N) symbolic multiplies). Zero coefficients contribute
-     * nothing to that work but inflate a naive leaf sum for polynomials
-     * with mostly-zero coefficients like 1/(1+x^N). Purely-numeric coefs
-     * also don't grow under simp() so they don't count against the cap. */
+    /* Which recurrence (a STRATEGY choice; each computes the full order):
+     * rational coefficients go to FLINT's Newton inversion; purely numeric
+     * ones to the plain recurrence with per-term simp; symbolic ones to the
+     * plain recurrence while the expansion is short (it keeps the established
+     * coefficient spelling of short expansions) and to the polynomial-
+     * numerator recurrence so_inv_symbolic_poly past a length set by the
+     * size of the input coefficients, where the plain recurrence's nested
+     * reciprocals would grow super-linearly.  Only non-zero, non-numeric
+     * coefficients count towards that size. */
     /* Rational coefficients: Newton inversion over Q (FLINT inv_series),
      * exact to the full relative order, with no cap. */
+    /* A sparse rational series (1 - x - x^2, 1 + x^2): the long-division
+     * recurrence, O(N) per term, each step on numbers the size of the
+     * coefficient itself. */
+    {
+        int64_t nz = so_rational_nnz(a);
+        if (nz > 0 && nz <= SO_SPARSE_DIV_TERMS) {
+            Expr** out = malloc(N * sizeof(Expr*));
+            if (out && srp_div_sparse(NULL, 0, a->coefs, a->coef_count, N, out)) {
+                SeriesObj* r = so_alloc(a->x, a->x0, -a->nmin, a->order - 2 * a->nmin, a->den);
+                for (size_t i = 0; i < N; i++) {
+                    if (i < r->coef_count) so_set_coef(r, i, out[i]);
+                    else expr_free(out[i]);
+                }
+                free(out);
+                so_free(a);
+                return r;
+            }
+            free(out);
+            if (so_poll_abort()) { so_free(a); return NULL; }     /* stopped, not declined */
+        }
+    }
     {
         Expr** out = malloc(N * sizeof(Expr*));
         if (out && srp_inv_series(a->coefs, a->coef_count, N, out)) {
@@ -1217,26 +1519,20 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
         if (so_is_purely_numeric(a->coefs[i])) continue;
         total_leaves += so_leaf_count(a->coefs[i]);
     }
-    size_t N_cap;
-    if (total_leaves <= 4)        N_cap = 64;   /* numeric / trivial coefs */
-    else if (total_leaves <= 20)  N_cap = 16;
-    else if (total_leaves <= 60)  N_cap = 6;
-    else                           N_cap = 4;
-    /* Purely numeric coefficients never take the cap (see so_is_purely_numeric:
-     * they cannot blow up symbolically).  A capped inversion is TRUNCATED: its
-     * O-term moves down to the last computed term, so the series never claims
-     * coefficients it did not compute (they used to read as 0 -- the x^80
-     * coefficient of 1/(1 - x - x^2) came out 0 instead of Fibonacci[81]). */
+    /* The length past which the polynomial-numerator recurrence takes over
+     * (a strategy threshold, not a cap: see above). */
+    size_t N_plain;
+    if (total_leaves <= 4)        N_plain = 64;   /* numeric / trivial coefs */
+    else if (total_leaves <= 20)  N_plain = 16;
+    else if (total_leaves <= 60)  N_plain = 6;
+    else                           N_plain = 4;
     bool coefs_all_numeric = true;
     for (size_t i = 0; i < a->coef_count; i++) {
         if (is_lit_zero(a->coefs[i])) continue;
         if (!so_is_purely_numeric(a->coefs[i])) { coefs_all_numeric = false; break; }
     }
-    /* Past the cap, the polynomial-numerator recurrence computes the full
-     * order (so_inv_symbolic_poly); below it the plain recurrence is kept, so
-     * every short expansion keeps its established coefficient spelling. */
-    if (!coefs_all_numeric && N > N_cap) return so_inv_symbolic_poly(a, N);
-    bool capped = false;
+    if (!coefs_all_numeric && N > N_plain) return so_inv_symbolic_poly(a, N);
+#define SO_INV_PLAIN_GROWTH 2000
     Expr** b = calloc(N, sizeof(Expr*));
     Expr* inv_a0 = simp(mk_power(expr_copy(a->coefs[0]), expr_new_integer(-1)));
     b[0] = expr_copy(inv_a0);
@@ -1251,6 +1547,10 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
      * to prevent super-linear evaluation time when coefficients are
      * polynomials in independent symbolic constants like Log[2], Log[3]. */
     for (size_t k = 1; k < N; k++) {
+        if (so_poll_abort()) {                   /* the flag poisons the result */
+            for (size_t z = k; z < N; z++) b[z] = expr_new_integer(0);
+            break;
+        }
         if (coefs_all_numeric) {
             Expr* sum = expr_new_integer(0);
             for (size_t i = 1; i <= k; i++) {
@@ -1294,10 +1594,31 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
                                      mk_times(expr_copy(inv_a0), sum));
         b[k] = simp(neg_over_a0);
         if (!b[k]) b[k] = expr_new_integer(0);
+        /* Strategy switch, not a cap: the plain recurrence keeps every b_k
+         * unexpanded, which reads well for a short expansion but nests the
+         * earlier coefficients -- a Plus coefficient such as 1 + a makes the
+         * trees grow exponentially (1/(1 + a x + b x^2 + Sin[x]) took a
+         * minute at order 40).  Once a coefficient outgrows
+         * SO_INV_PLAIN_GROWTH leaves, the coefficients from there on come
+         * from the polynomial-numerator recurrence, which computes the same
+         * full order in canonical form; the ones already computed keep their
+         * plain spelling (the padding of a short expansion reaches this point
+         * without the user ever seeing those terms). */
+        if (so_leaf_count(b[k]) > SO_INV_PLAIN_GROWTH) {
+            SeriesObj* r = so_inv_symbolic_poly(so_copy(a), N);
+            for (size_t z = 0; z <= k; z++) {
+                if (z < k && z < r->coef_count) so_set_coef(r, z, b[z]);
+                else expr_free(b[z]);
+            }
+            free(b);
+            expr_free(inv_a0);
+            so_free(a);
+            return r;
+        }
     }
     expr_free(inv_a0);
 
-    int64_t r_order = capped ? -a->nmin + (int64_t)N : a->order - 2 * a->nmin;
+    int64_t r_order = a->order - 2 * a->nmin;
     SeriesObj* r = so_alloc(a->x, a->x0, -a->nmin, r_order, a->den);
     for (size_t i = 0; i < N; i++) {
         if (i < r->coef_count) so_set_coef(r, i, b[i]);
@@ -1317,6 +1638,7 @@ static SeriesObj* so_div(SeriesObj* a, SeriesObj* b) {
 }
 
 static SeriesObj* so_pow_int(SeriesObj* a, int64_t n) {
+    if (n == 1) return so_copy(a);              /* 1/b = (1/b)^1: no round trip */
     if (n == 0) {
         SeriesObj* one = so_alloc(a->x, a->x0, 0, a->order - a->nmin, a->den);
         if (one->coef_count > 0) so_set_coef(one, 0, expr_new_integer(1));
@@ -1324,7 +1646,7 @@ static SeriesObj* so_pow_int(SeriesObj* a, int64_t n) {
     }
     if (n < 0) {
         if (n == INT64_MIN) {                    /* -n is not an int64 */
-            g_so_overflow = 1;
+            g_so_overflow |= SO_OVF_GRID;
             return so_alloc(a->x, a->x0, 0, 0, 1);
         }
         SeriesObj* inv = so_inv(a);
@@ -1347,7 +1669,7 @@ static SeriesObj* so_pow_int(SeriesObj* a, int64_t n) {
                 ci_add_i64(nmin_n, (int64_t)cnt, &order_n)) {
                 for (size_t i = 0; i < cnt; i++) expr_free(out[i]);
                 free(out);
-                g_so_overflow = 1;
+                g_so_overflow |= SO_OVF_GRID;
                 return so_alloc(a->x, a->x0, 0, 0, 1);
             }
             SeriesObj* r = so_alloc(a->x, a->x0, nmin_n, order_n, a->den);
@@ -1792,7 +2114,7 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
          * nmin*p/(den*q). */
         int64_t out_p, out_q;
         if (ci_mul_i64(nmin, p, &out_p) || ci_mul_i64(s->den, q, &out_q)) {
-            g_so_overflow = 1;                   /* exponent past int64 */
+            g_so_overflow |= SO_OVF_GRID;        /* exponent past int64 */
             SeriesObj* r = so_alloc(s->x, s->x0, 0, 0, 1);
             expr_free(a0_pow); so_free(s);
             return r;
@@ -1812,7 +2134,7 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
         if (ci_mul_i64(out_p, D / out_q, &nmin_D) ||
             ci_mul_i64(s->order - nmin, D / s->den, &span) ||
             ci_add_i64(nmin_D, span, &order_D)) {
-            g_so_overflow = 1;                   /* exponent past int64 */
+            g_so_overflow |= SO_OVF_GRID;        /* exponent past int64 */
             nmin_D = order_D = 0;
         }
         SeriesObj* r = so_alloc(s->x, s->x0, nmin_D, order_D, D);
@@ -1861,7 +2183,7 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
         else { so_free(scaled); so_free(s); return NULL; }
         int64_t sp, sq;
         if (ci_mul_i64(nmin, p, &sp) || ci_mul_i64(s->den, q, &sq)) {
-            g_so_overflow = 1;                   /* exponent past int64 */
+            g_so_overflow |= SO_OVF_GRID;        /* exponent past int64 */
             final_result = so_alloc(scaled->x, scaled->x0, 0, 0, 1);
         } else {
             final_result = so_shift_by_rational(scaled, sp, sq);
@@ -1956,6 +2278,7 @@ static SeriesObj* so_compose_scalar_kernel(Expr** kernel, size_t N, SeriesObj* u
             SeriesObj* r = so_alloc(u->x, u->x0, 0, u->order, u->den);
             Expr* cpow = expr_new_integer(1);
             for (size_t k = 0; k < N && (int64_t)k * e < u->order; k++) {
+                if ((k & 1023) == 1023 && so_poll_abort()) break;     /* flag poisons r */
                 if (k > 0 && !unit) cpow = simp(mk_times(cpow, expr_copy(c)));
                 if (is_lit_zero(kernel[k])) continue;
                 Expr* v = unit ? expr_copy(kernel[k])
@@ -1994,6 +2317,7 @@ static SeriesObj* so_compose_scalar_kernel(Expr** kernel, size_t N, SeriesObj* u
     SeriesObj* result = so_from_constant(kernel[N - 1], u->x, u->x0, u->order, u->den);
     /* Iterate k = N-2, N-3, ..., 0 using a size_t-safe reverse loop. */
     for (size_t k = N - 1; k-- > 0; ) {
+        if (so_poll_abort()) break;              /* the flag poisons result */
         SeriesObj* mul = so_mul(result, u);
         so_free(result);
         result = mul;
@@ -2009,6 +2333,44 @@ static SeriesObj* so_compose_scalar_kernel(Expr** kernel, size_t N, SeriesObj* u
     return result;
 }
 
+/* F(u) for an elementary F with a FLINT series function (SRP_*), u a series
+ * with u(x0) = 0 (nmin >= 1) and rational coefficients: one Newton-iteration
+ * call in t = (x - x0)^(1/den), known to O(t^order) as the kernel composition
+ * is.  A rational MONOMIAL u (Sin[x], Exp[x/3]) is left to the kernel path,
+ * whose table is the answer rescaled -- cheaper than any series arithmetic.
+ * NULL to fall through to the kernel composition (symbolic coefficients). */
+static SeriesObj* so_elem_flint(int fn, SeriesObj* u) {
+    if (u->nmin < 1 || u->order <= u->nmin || u->coef_count == 0) return NULL;
+    size_t nz = 0;
+    for (size_t i = 0; i < u->coef_count; i++) {
+        if (is_lit_zero(u->coefs[i])) continue;
+        if (!srp_is_rational(u->coefs[i])) return NULL;
+        nz++;
+    }
+    if (nz <= 1) return NULL;
+    size_t n = (size_t)u->order;
+    Expr** uu = malloc(n * sizeof(Expr*));
+    Expr** out = malloc(n * sizeof(Expr*));
+    SeriesObj* r = NULL;
+    if (uu && out) {
+        Expr* zero = expr_new_integer(0);
+        for (size_t j = 0; j < n; j++) {
+            int64_t i = (int64_t)j - u->nmin;
+            uu[j] = (i >= 0 && (size_t)i < u->coef_count) ? u->coefs[i] : zero;
+        }
+        if (srp_elem_series(fn, uu, n, n, out)) {
+            r = so_alloc(u->x, u->x0, 0, u->order, u->den);
+            for (size_t j = 0; j < n; j++) {
+                if (j < r->coef_count) so_set_coef(r, j, out[j]);
+                else expr_free(out[j]);
+            }
+        }
+        expr_free(zero);
+    }
+    free(uu); free(out);
+    return r;
+}
+
 /* Build the Taylor series coefficients of an elementary function f(u) at
  * u = 0, as scalar Expr* values, for u-powers 0..N-1.
  *   Exp:   1, 1, 1/2, 1/6, 1/24, ...          (1/k!)
@@ -2020,10 +2382,18 @@ static SeriesObj* so_compose_scalar_kernel(Expr** kernel, size_t N, SeriesObj* u
  * Returns a newly allocated array of owned Expr*. */
 static Expr** kernel_coefs(const char* name, size_t N) {
     Expr** c = calloc(N, sizeof(Expr*));
+    /* Each table is one pass of N terms, polled for a cooperative stop: a
+     * stop leaves the rest zero and the raised flag poisons the result. */
+#define KC_POLL(k) \
+    if (((k) & 63) == 0 && so_poll_abort()) { \
+        for (size_t z_ = (k); z_ < N; z_++) if (!c[z_]) c[z_] = expr_new_integer(0); \
+        break; \
+    }
     if (strcmp(name, "Exp") == 0) {
         /* c[k] = 1/k! */
         Expr* fact = expr_new_integer(1);
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if (k > 0) fact = simp(mk_times(fact, expr_new_integer((int64_t)k)));
             c[k] = simp(mk_power(expr_copy(fact), expr_new_integer(-1)));
         }
@@ -2049,6 +2419,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         Expr* half_pi = simp(mk_times(make_rational(1, 2), expr_new_symbol(SYM_Pi)));
         Expr* a = expr_new_integer(1);                      /* a_0 */
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if (k > 0) {
                 Expr* r = make_rational((int64_t)(2 * k - 1), (int64_t)(2 * k));
                 a = simp(mk_times(a, simp(mk_power(r, expr_new_integer(2)))));
@@ -2066,12 +2437,14 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         /* Log[1+u] = sum_{k>=1} (-1)^(k-1) u^k / k */
         c[0] = expr_new_integer(0);
         for (size_t k = 1; k < N; k++) {
+            KC_POLL(k)
             int64_t sign = (k & 1) ? 1 : -1;
             c[k] = make_rational(sign, (int64_t)k);
         }
     } else if (strcmp(name, "Sin") == 0) {
         Expr* fact = expr_new_integer(1);
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if (k > 0) fact = simp(mk_times(fact, expr_new_integer((int64_t)k)));
             if (k % 2 == 0) c[k] = expr_new_integer(0);
             else {
@@ -2084,6 +2457,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
     } else if (strcmp(name, "Cos") == 0) {
         Expr* fact = expr_new_integer(1);
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if (k > 0) fact = simp(mk_times(fact, expr_new_integer((int64_t)k)));
             if (k % 2 != 0) c[k] = expr_new_integer(0);
             else {
@@ -2096,6 +2470,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
     } else if (strcmp(name, "Sinh") == 0) {
         Expr* fact = expr_new_integer(1);
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if (k > 0) fact = simp(mk_times(fact, expr_new_integer((int64_t)k)));
             if (k % 2 == 0) c[k] = expr_new_integer(0);
             else c[k] = simp(mk_power(expr_copy(fact), expr_new_integer(-1)));
@@ -2104,6 +2479,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
     } else if (strcmp(name, "Cosh") == 0) {
         Expr* fact = expr_new_integer(1);
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if (k > 0) fact = simp(mk_times(fact, expr_new_integer((int64_t)k)));
             if (k % 2 != 0) c[k] = expr_new_integer(0);
             else c[k] = simp(mk_power(expr_copy(fact), expr_new_integer(-1)));
@@ -2112,6 +2488,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
     } else if (strcmp(name, "ArcTan") == 0) {
         /* ArcTan[u] = sum_{k odd, k>=1} (-1)^((k-1)/2) u^k / k */
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if ((k & 1) == 0) { c[k] = expr_new_integer(0); continue; }
             int64_t sign = (((k - 1) / 2) & 1) ? -1 : 1;
             c[k] = make_rational(sign, (int64_t)k);
@@ -2119,6 +2496,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
     } else if (strcmp(name, "ArcTanh") == 0) {
         /* ArcTanh[u] = sum_{k odd, k>=1} u^k / k */
         for (size_t k = 0; k < N; k++) {
+            KC_POLL(k)
             if ((k & 1) == 0) c[k] = expr_new_integer(0);
             else c[k] = make_rational(1, (int64_t)k);
         }
@@ -2128,6 +2506,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         c[0] = expr_new_integer(0);
         if (N > 1) c[1] = expr_new_integer(1);
         for (size_t k = 2; k < N; k++) {
+            KC_POLL(k)
             if ((k & 1) == 0) { c[k] = expr_new_integer(0); continue; }
             int64_t m = (int64_t)(k - 1) / 2;
             int64_t num = (2*m - 1) * (2*m - 1);
@@ -2140,6 +2519,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         c[0] = expr_new_integer(0);
         if (N > 1) c[1] = expr_new_integer(1);
         for (size_t k = 2; k < N; k++) {
+            KC_POLL(k)
             if ((k & 1) == 0) { c[k] = expr_new_integer(0); continue; }
             int64_t m = (int64_t)(k - 1) / 2;
             int64_t num = -(2*m - 1) * (2*m - 1);  /* flip sign */
@@ -2153,6 +2533,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         c[0] = expr_new_integer(0);
         if (N > 1) c[1] = expr_new_integer(1);
         for (size_t k = 2; k < N; k++) {
+            KC_POLL(k)
             if ((k & 1) == 0) { c[k] = expr_new_integer(0); continue; }
             int64_t m = (int64_t)(k - 1) / 2;
             int64_t num = -(2*m - 1);
@@ -2166,6 +2547,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         c[0] = expr_new_integer(0);
         if (N > 1) c[1] = expr_new_integer(1);
         for (size_t k = 2; k < N; k++) {
+            KC_POLL(k)
             if ((k & 1) == 0) { c[k] = expr_new_integer(0); continue; }
             int64_t m = (int64_t)(k - 1) / 2;
             int64_t num = (2*m - 1);
@@ -2180,6 +2562,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         c[0] = expr_new_integer(0);
         if (N > 1) c[1] = expr_new_integer(1);
         for (size_t k = 2; k < N; k++) {
+            KC_POLL(k)
             if (k % 4 != 1) { c[k] = expr_new_integer(0); continue; }
             int64_t m = (int64_t)(k - 1) / 4;
             int64_t num = -(4*m - 3);
@@ -2197,6 +2580,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
         if (N > 2) c[2] = expr_new_integer(0);
         if (N > 3) c[3] = simp(mk_times(make_rational(1, 6), mk_symbol("Pi")));
         for (size_t k = 4; k < N; k++) {
+            KC_POLL(k)
             if (k % 4 != 3) { c[k] = expr_new_integer(0); continue; }
             int64_t m = (int64_t)(k - 3) / 4;
             int64_t num = -(4*m - 1);
@@ -2208,6 +2592,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
     } else {
         for (size_t i = 0; i < N; i++) c[i] = expr_new_integer(0);
     }
+#undef KC_POLL
     return c;
 }
 
@@ -2443,6 +2828,8 @@ static SeriesObj* so_apply_exp(SeriesObj* s) {
     SeriesObj* ex_u;
     if (so_has_symbolic_coefs(u)) {
         ex_u = so_exp_recurrence(u);
+    } else if ((ex_u = so_elem_flint(SRP_EXP, u)) != NULL) {
+        /* FLINT exp_series */
     } else {
         Expr** k = kernel_coefs("Exp", (size_t)N);
         ex_u = so_compose_scalar_kernel(k, (size_t)N, u);
@@ -2480,6 +2867,8 @@ static SeriesObj* so_apply_log(SeriesObj* s) {
     SeriesObj* log_term;
     if (so_has_symbolic_coefs(u_over_c)) {
         log_term = so_log1p_recurrence(u_over_c);
+    } else if ((log_term = so_elem_flint(SRP_LOG1P, u_over_c)) != NULL) {
+        /* FLINT log_series of 1 + u/c */
     } else {
         Expr** k = kernel_coefs("Log1p", (size_t)N);
         log_term = so_compose_scalar_kernel(k, (size_t)N, u_over_c);
@@ -2507,12 +2896,17 @@ static SeriesObj* so_apply_sin_or_cos(SeriesObj* s, bool is_sin) {
     if (u->nmin < 1) { expr_free(c); so_free(u); return NULL; }
     int64_t N = (u->order - u->nmin) / (u->nmin > 0 ? u->nmin : 1) + 2;
     if (N < 2) N = 2;
-    Expr** ks = kernel_coefs("Sin", (size_t)N);
-    Expr** kc = kernel_coefs("Cos", (size_t)N);
-    SeriesObj* su = so_compose_scalar_kernel(ks, (size_t)N, u);
-    SeriesObj* cu = so_compose_scalar_kernel(kc, (size_t)N, u);
-    kernel_coefs_free(ks, (size_t)N);
-    kernel_coefs_free(kc, (size_t)N);
+    SeriesObj* su = so_elem_flint(SRP_SIN, u);
+    SeriesObj* cu = su ? so_elem_flint(SRP_COS, u) : NULL;
+    if (!su || !cu) {
+        if (su) so_free(su);
+        Expr** ks = kernel_coefs("Sin", (size_t)N);
+        Expr** kc = kernel_coefs("Cos", (size_t)N);
+        su = so_compose_scalar_kernel(ks, (size_t)N, u);
+        cu = so_compose_scalar_kernel(kc, (size_t)N, u);
+        kernel_coefs_free(ks, (size_t)N);
+        kernel_coefs_free(kc, (size_t)N);
+    }
     Expr* sinc = simp(mk_fn1("Sin", expr_copy(c)));
     Expr* cosc = simp(mk_fn1("Cos", c));
     SeriesObj* t1, *t2;
@@ -2542,10 +2936,14 @@ static SeriesObj* so_apply_kernel_at_zero(const char* name, SeriesObj* s) {
     expr_free(c);
     if (!c_is_zero) { so_free(u); return NULL; }
     if (u->nmin < 1) { so_free(u); return NULL; }
+    int fl = strcmp(name, "ArcTan") == 0 ? SRP_ATAN : strcmp(name, "ArcTanh") == 0 ? SRP_ATANH
+           : strcmp(name, "ArcSin") == 0 ? SRP_ASIN : strcmp(name, "ArcSinh") == 0 ? SRP_ASINH : -1;
+    SeriesObj* r = fl >= 0 ? so_elem_flint(fl, u) : NULL;
+    if (r) { so_free(u); return r; }
     int64_t N = (u->order - u->nmin) / (u->nmin > 0 ? u->nmin : 1) + 2;
     if (N < 2) N = 2;
     Expr** k = kernel_coefs(name, (size_t)N);
-    SeriesObj* r = so_compose_scalar_kernel(k, (size_t)N, u);
+    r = so_compose_scalar_kernel(k, (size_t)N, u);
     kernel_coefs_free(k, (size_t)N);
     so_free(u);
     return r;
@@ -2795,10 +3193,127 @@ static void ctx_set_branch_meta(SeriesCtx* ctx,
  * friendly) rather than corrupting the outer wrap state. */
 static Expr* try_series_bessely_at_zero(Expr* f, Expr* x, int64_t n);
 
+/* ----------------------------------------------------------------------------
+ * Subexpression memo
+ *
+ * One expansion meets the same subexpression many times: Series[g[f[x]], ...]
+ * with g a sum of twelve compositions expands the inner f twelve times, and
+ * Tan[u] expands u for both its Sin and its Cos.  At high orders each repeat
+ * is the dominant cost, so the nested expansions (series_expand_nested, where
+ * no branch wrapper can be parked in the context) are memoised by
+ * (expression, x, x0, internal order, target order, side, assumptions) for
+ * the lifetime of one do_series_single_dense call: so_memo_push installs a
+ * fresh table and so_memo_pop restores the caller's, so a nested Series
+ * (a coefficient that is itself expanded) neither sees nor clobbers it.
+ * Only completed expansions are stored -- never a NULL, and never one that
+ * raised an overflow or abort flag -- so a hit is exactly what a recomputation
+ * would return.  The table is an open-addressing hash on expr_hash, doubled
+ * at half load; its entries share coefficients by reference.
+ * -------------------------------------------------------------------------- */
+typedef struct {
+    Expr* e;                 /* owned reference */
+    uint64_t h;
+    Expr* x;                 /* borrowed: compared by pointer */
+    Expr* x0;                /* owned reference */
+    int64_t order, target;
+    int tsign;
+    const AssumeCtx* assume;
+    SeriesObj* s;            /* owned */
+} SoMemoEntry;
+
+typedef struct {
+    SoMemoEntry* tab;
+    size_t cap, n;
+} SoMemo;
+
+static SoMemo* g_so_memo = NULL;
+
+static SoMemo* so_memo_push(void) {
+    SoMemo* saved = g_so_memo;
+    g_so_memo = calloc(1, sizeof(SoMemo));
+    return saved;
+}
+
+static void so_memo_pop(SoMemo* saved) {
+    SoMemo* m = g_so_memo;
+    if (m) {
+        for (size_t i = 0; i < m->cap; i++) {
+            SoMemoEntry* q = &m->tab[i];
+            if (!q->e) continue;
+            expr_free(q->e);
+            expr_free(q->x0);
+            so_free(q->s);
+        }
+        free(m->tab);
+        free(m);
+    }
+    g_so_memo = saved;
+}
+
+static SoMemoEntry* so_memo_slot(SoMemo* m, Expr* e, uint64_t h, const SeriesCtx* ctx) {
+    size_t mask = m->cap - 1;
+    for (size_t k = (size_t)h & mask; ; k = (k + 1) & mask) {
+        SoMemoEntry* q = &m->tab[k];
+        if (!q->e) return q;
+        if (q->h == h && q->x == ctx->x && q->order == ctx->order &&
+            q->target == ctx->target_order && q->tsign == ctx->tsign &&
+            q->assume == ctx->assume && expr_eq(q->x0, ctx->x0) && expr_eq(q->e, e))
+            return q;
+    }
+}
+
+static void so_memo_store(SoMemo* m, Expr* e, uint64_t h, const SeriesCtx* ctx, const SeriesObj* s) {
+    if (2 * (m->n + 1) > m->cap) {
+        size_t nc = m->cap ? 2 * m->cap : 64;
+        SoMemoEntry* nt = calloc(nc, sizeof(SoMemoEntry));
+        if (!nt) return;
+        SoMemoEntry* old = m->tab;
+        size_t oc = m->cap;
+        m->tab = nt; m->cap = nc;
+        for (size_t i = 0; i < oc; i++) {
+            if (!old[i].e) continue;
+            size_t k = (size_t)old[i].h & (nc - 1);
+            while (nt[k].e) k = (k + 1) & (nc - 1);
+            nt[k] = old[i];
+        }
+        free(old);
+    }
+    SoMemoEntry* q = so_memo_slot(m, e, h, ctx);
+    if (q->e) return;                         /* already there */
+    q->e = expr_copy(e);
+    q->h = h;
+    q->x = ctx->x;
+    q->x0 = expr_copy(ctx->x0);
+    q->order = ctx->order;
+    q->target = ctx->target_order;
+    q->tsign = ctx->tsign;
+    q->assume = ctx->assume;
+    q->s = so_copy(s);
+    m->n++;
+}
+
 static SeriesObj* series_expand_nested(Expr* e, SeriesCtx* ctx) {
     bool saved = ctx->allow_branch_wrap;
     ctx->allow_branch_wrap = false;
+    SoMemo* m = g_so_memo;
+    bool memo = m && e->type == EXPR_FUNCTION && !g_so_overflow &&
+                !ctx->pending_add_const && !ctx->pending_log_coef &&
+                !ctx->pending_discriminator && !expr_free_of(e, ctx->x);
+    uint64_t h = 0;
+    if (memo) {
+        h = expr_hash(e);
+        if (m->cap) {
+            SoMemoEntry* q = so_memo_slot(m, e, h, ctx);
+            if (q->e) { ctx->allow_branch_wrap = saved; return so_copy(q->s); }
+        }
+    }
+    int vanished_before = g_so_vanished;
     SeriesObj* r = series_expand(e, ctx);
+    if (!r && !vanished_before && g_so_vanished && !g_so_vanish_node)
+        g_so_vanish_node = expr_copy(e);      /* the deepest node that vanished */
+    if (memo && r && !g_so_overflow && !ctx->pending_add_const && !ctx->pending_log_coef &&
+        !ctx->pending_discriminator)
+        so_memo_store(m, e, h, ctx, r);
     ctx->allow_branch_wrap = saved;
     return r;
 }
@@ -3329,12 +3844,17 @@ static SeriesObj* so_apply_sinh_or_cosh(SeriesObj* s, bool is_sinh) {
     }
     int64_t N = (u->order - u->nmin) / (u->nmin > 0 ? u->nmin : 1) + 2;
     if (N < 2) N = 2;
-    Expr** ks = kernel_coefs("Sinh", (size_t)N);
-    Expr** kc = kernel_coefs("Cosh", (size_t)N);
-    SeriesObj* su = so_compose_scalar_kernel(ks, (size_t)N, u);
-    SeriesObj* cu = so_compose_scalar_kernel(kc, (size_t)N, u);
-    kernel_coefs_free(ks, (size_t)N);
-    kernel_coefs_free(kc, (size_t)N);
+    SeriesObj* su = so_elem_flint(SRP_SINH, u);
+    SeriesObj* cu = su ? so_elem_flint(SRP_COSH, u) : NULL;
+    if (!su || !cu) {
+        if (su) so_free(su);
+        Expr** ks = kernel_coefs("Sinh", (size_t)N);
+        Expr** kc = kernel_coefs("Cosh", (size_t)N);
+        su = so_compose_scalar_kernel(ks, (size_t)N, u);
+        cu = so_compose_scalar_kernel(kc, (size_t)N, u);
+        kernel_coefs_free(ks, (size_t)N);
+        kernel_coefs_free(kc, (size_t)N);
+    }
     Expr* sinc = simp(mk_fn1("Sinh", expr_copy(c)));
     Expr* cosc = simp(mk_fn1("Cosh", c));
     SeriesObj* t1, *t2;
@@ -3410,11 +3930,11 @@ static bool has_infinity(Expr* e) {
  * derivatives -- is no Taylor coefficient (series_coef_unusable): it contains
  * Infinity, ComplexInfinity or Indeterminate (a singularity of f), a
  * Derivative of a non-analytic head, or a Bessel function of symbolic order
- * left unevaluated at 0. Also caps
- * the number of D iterations at MAX_NAIVE_ORDER to avoid the exponential
- * expression-size blow-up that hits non-trivial heads like ArcCos; tests
- * that truly need more terms should go through a direct kernel path. */
-#define MAX_NAIVE_ORDER 20
+ * left unevaluated at 0.  It computes every term the expansion asks for:
+ * there is no iteration cap (one used to stop it at 20 terms and so return
+ * fewer terms than requested for every head without a kernel); a head whose
+ * derivatives grow fast is slow at a high order, and the loop polls the
+ * cooperative abort, so TimeConstrained bounds it. */
 
 /* Does g (an expression in x) vanish at x0?  The probe mutes arithmetic
  * warnings: a pole in our substitution is not the user's. */
@@ -3619,7 +4139,6 @@ static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
      * in case a surrounding operation needs a touch more precision. */
     int64_t n_iter = ctx->target_order > 0 ? ctx->target_order + 2 : ctx->order;
     if (n_iter > ctx->order) n_iter = ctx->order;
-    if (n_iter > MAX_NAIVE_ORDER) n_iter = MAX_NAIVE_ORDER;
     if (n_iter < 1) n_iter = 1;
     /* Quick singularity check before starting. The raw substitution
      * x -> x0 may leave an *unevaluated* pole (e.g. f[1/x] at x=0 becomes
@@ -3640,6 +4159,7 @@ static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
     Expr* current = expr_copy(e);
     Expr* factorial = expr_new_integer(1);
     for (int64_t k = 0; k < n_iter; k++) {
+        if (so_poll_abort()) break;              /* the flag poisons s */
         if (k > 0) factorial = simp(mk_times(factorial, expr_new_integer(k)));
         /* Evaluate f^(k)(x0) with warnings muted so an unevaluated pole in the
          * substitution collapses to ComplexInfinity / Indeterminate (detected
@@ -3710,9 +4230,8 @@ static bool series_has_nonanalytic_derivative(const Expr* e) {
  * Sqrt[w] at 0, Gamma[w] at 0), no unevaluated Derivative (Abs, Sign, Re, Arg,
  * Clip, an undefined function), no Piecewise or DiracDelta (Floor, Round,
  * UnitStep, HeavisideTheta). Any of these declines, and the caller leaves the
- * Series unevaluated as before. The number of terms is capped like
- * Taylor-via-D's; past the cap the result's order is lowered to what the terms
- * computed determine, never padded with wrong coefficients. */
+ * Series unevaluated as before. Every term the inner series' order calls for
+ * is computed (no cap, as for Taylor-via-D). */
 static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
     if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
         return NULL;
@@ -3739,17 +4258,23 @@ static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
         !expr_free_of(g0, ctx->x)) {
         expr_free(g0); so_free(u); return NULL;
     }
+    /* As Taylor-via-D, the derivatives are independent of one another, so
+     * they are taken to the TARGET order (+2), not through the Laurent pad:
+     * a pad's worth of extra derivatives of EllipticPi costs seconds and is
+     * truncated away.  Not a cap -- a widening round raises the target. */
+    {
+        int64_t want_t;
+        if (!ci_add_i64(ctx->target_order, 2, &want_t) && !ci_mul_i64(want_t, u->den, &want_t) &&
+            want_t > u->nmin && want_t < u->order) {
+            SeriesObj* t = so_alloc(u->x, u->x0, u->nmin, want_t, u->den);
+            for (size_t i = 0; i < t->coef_count && i < u->coef_count; i++)
+                so_set_coef(t, i, expr_copy(u->coefs[i]));
+            so_free(u);
+            u = t;
+        }
+    }
     /* Terms needed: k u^k contributes from exponent k nmin on, so k < order/nmin. */
     int64_t K = (u->order - 1) / u->nmin + 1;
-    if (K > MAX_NAIVE_ORDER) {
-        K = MAX_NAIVE_ORDER;
-        int64_t new_order = K * u->nmin;         /* known exactly below this */
-        SeriesObj* t = so_alloc(u->x, u->x0, u->nmin, new_order, u->den);
-        for (size_t i = 0; i < t->coef_count && i < u->coef_count; i++)
-            so_set_coef(t, i, expr_copy(u->coefs[i]));
-        so_free(u);
-        u = t;
-    }
 
     Expr* w = mk_symbol("Series`OuterTaylor`w");
     Expr** args = malloc(n * sizeof(Expr*));
@@ -3763,6 +4288,7 @@ static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
     bool ok = kernel != NULL;
     Expr* factorial = expr_new_integer(1);
     for (int64_t k = 0; ok && k < K; k++) {
+        if (so_poll_abort()) { ok = false; break; }
         if (k > 0) factorial = simp(mk_times(factorial, expr_new_integer(k)));
         if (series_has_nonanalytic_derivative(current)) { ok = false; break; }
         arith_warnings_mute_push();
@@ -3789,7 +4315,6 @@ static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
     so_free(u);
     return r;
 }
-#undef MAX_NAIVE_ORDER
 
 /* True iff `e` is an elementary head we have a direct kernel for. */
 static bool is_known_elementary(Expr* e) {
@@ -4069,10 +4594,16 @@ static int64_t series_terms_for_valuation(int64_t order, int64_t vn, int64_t vd)
     return (p + vn - 1) / vn;
 }
 
-/* Upper bound on the terms one of those finite sums may take: past it the
- * rewrite declines (the expansion is left to the generic path, or
- * unevaluated) rather than padding the tail with false zeros. */
-#define SERIES_MAX_SUM_TERMS 1024
+/* Integer parameters of the special-function rewrites below (a Bessel order,
+ * an ExpIntegralE index, a PolyGamma order, the position of a Gamma pole) are
+ * accepted over this whole range: it only keeps p + N + 2 style arithmetic
+ * inside int64.  (They were limited to |p| <= 64 / a pole >= -256.) */
+#define SERIES_PARAM_RANGE (INT64_C(1) << 60)
+
+/* The truncated-sum rewrites below (Zeta at its pole, WeierstrassP, BesselY,
+ * KelvinKer/Kei, ExpIntegralE) take as many terms as the requested order and
+ * the valuation of the inner argument call for -- there is no term cap; only
+ * an int64 overflow of that count (need < 0) declines. */
 
 /* Abs, Sign, Re, Im, Conjugate, Arg: not holomorphic at any point, so an
  * x-dependent argument gives no power series in x (Abs[x] at x0 = 1 is
@@ -4665,6 +5196,10 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 SeriesObj* poly = so_from_expanded_polynomial(e, ctx);
                 if (poly) return poly;
             }
+            {
+                SeriesObj* viac = series_plus_via_carrier(e, ctx);
+                if (viac) return viac;
+            }
             SeriesObj* acc = NULL;
             for (size_t i = 0; i < e->data.function.arg_count; i++) {
                 SeriesObj* t = series_expand_nested(e->data.function.args[i], ctx);
@@ -4677,14 +5212,58 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
         }
         /* ---- Times ---- */
         if (head && head == SYM_Times) {
+            /* A factor 1/b^k with b's series sparse and rational (a short
+             * polynomial: Sin[x]/(1 + x^2)) is divided out of the product of
+             * the other factors by the long-division recurrence instead of
+             * multiplying by its inverse (so_div_sparse) -- the same exact
+             * coefficients, without a common denominator over all of them. */
+            size_t na = e->data.function.arg_count;
+            SeriesObj** dv = calloc(na ? na : 1, sizeof(SeriesObj*));
+            int64_t* dk = calloc(na ? na : 1, sizeof(int64_t));
+            size_t nd = 0;
             SeriesObj* acc = NULL;
-            for (size_t i = 0; i < e->data.function.arg_count; i++) {
-                SeriesObj* t = series_expand_nested(e->data.function.args[i], ctx);
-                if (!t) { if (acc) so_free(acc); return NULL; }
+            bool fail = false;
+            for (size_t i = 0; i < na && !fail; i++) {
+                Expr* fi = e->data.function.args[i];
+                if (has_symbol_head(fi, "Power") && fi->data.function.arg_count == 2 &&
+                    fi->data.function.args[1]->type == EXPR_INTEGER &&
+                    fi->data.function.args[1]->data.integer < 0 &&
+                    fi->data.function.args[1]->data.integer > INT64_MIN &&
+                    !expr_free_of(fi->data.function.args[0], ctx->x)) {
+                    SeriesObj* bs = series_expand_nested(fi->data.function.args[0], ctx);
+                    int64_t nz = bs ? so_rational_nnz(bs) : -1;
+                    if (bs && nz > 0 && nz <= SO_SPARSE_DIV_TERMS) {
+                        dv[nd] = bs;
+                        dk[nd++] = -fi->data.function.args[1]->data.integer;
+                        continue;
+                    }
+                    if (bs) so_free(bs);
+                }
+                SeriesObj* t = series_expand_nested(fi, ctx);
+                if (!t) { fail = true; break; }
                 if (!acc) acc = t;
                 else { SeriesObj* mul = so_mul(acc, t); so_free(acc); so_free(t); acc = mul; }
             }
-            if (!acc) acc = so_from_constant(expr_new_integer(1), ctx->x, ctx->x0, ctx->order, 1);
+            if (!fail && !acc) acc = so_from_constant(expr_new_integer(1), ctx->x, ctx->x0, ctx->order, 1);
+            for (size_t j = 0; j < nd && !fail; j++) {
+                for (int64_t m = 0; m < dk[j] && !fail; m++) {
+                    SeriesObj* q = so_div_sparse(acc, dv[j]);
+                    if (!q && so_poll_abort()) { fail = true; break; }
+                    if (!q) {
+                        /* the numerator is not rational: multiply by the inverse */
+                        SeriesObj* inv = so_pow_int(dv[j], -(dk[j] - m));
+                        if (!inv) { fail = true; break; }
+                        q = so_mul(acc, inv);
+                        so_free(inv);
+                        m = dk[j];
+                    }
+                    so_free(acc);
+                    acc = q;
+                }
+            }
+            for (size_t j = 0; j < nd; j++) so_free(dv[j]);
+            free(dv); free(dk);
+            if (fail) { if (acc) so_free(acc); return NULL; }
             return acc;
         }
         /* ---- Power ---- */
@@ -4813,7 +5392,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
         if (head && head == SYM_Zeta && e->data.function.arg_count == 1 &&
             !expr_eq(e->data.function.args[0], ctx->x) &&
             !expr_free_of(e->data.function.args[0], ctx->x) &&
-            ctx->order >= 0 && ctx->order <= 256) {
+            ctx->order >= 0) {
             Expr* u = e->data.function.args[0];
             arith_warnings_mute_push();
             Expr* u0 = simp(mk_fn2("ReplaceAll", expr_copy(u),
@@ -4829,7 +5408,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 if (!series_inner_valuation(w, ctx, &wn, &wd)) M = -1;
                 else {
                     int64_t need = series_terms_for_valuation(ctx->order, wn, wd);
-                    if (need < 0 || need > SERIES_MAX_SUM_TERMS) M = -1;
+                    if (need < 0) M = -1;
                     else if (need > M) M = need;
                 }
             }
@@ -4861,8 +5440,8 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
          *     PolyGamma[m,u] = PolyGamma[m, u + n + 1]
          *                        - (-1)^m m! Sum_{k=0..n} (u + k)^-(m+1)
          *     Beta[a, b]     = Gamma[a] Gamma[b] / Gamma[a + b]
-         * where u(x0) = -n, n a non-negative integer (capped, so a huge negative
-         * integer cannot build an enormous product).  The product / sum rules
+         * where u(x0) = -n, n a non-negative integer (any n: a pole far out
+         * builds a long product, which is slow, not refused).  The product / sum rules
          * then yield the Laurent series: Gamma[s] at 0 -> 1/s - EulerGamma + ...,
          * PolyGamma[s] at 0 -> -1/s - EulerGamma + ... ---- */
         if (head && (head == SYM_Gamma || head == SYM_PolyGamma) &&
@@ -4876,7 +5455,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 u = e->data.function.args[0];  /* PolyGamma[u] = digamma */
             } else if (!is_gamma && e->data.function.args[0]->type == EXPR_INTEGER &&
                        e->data.function.args[0]->data.integer >= 0 &&
-                       e->data.function.args[0]->data.integer <= 64) {
+                       e->data.function.args[0]->data.integer < SERIES_PARAM_RANGE) {
                 m = e->data.function.args[0];
                 u = e->data.function.args[1];
             }
@@ -4886,7 +5465,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                                        mk_fn2("Rule", expr_copy(ctx->x), expr_copy(ctx->x0))));
                 arith_warnings_mute_pop();
                 bool pole = u0 && u0->type == EXPR_INTEGER &&
-                            u0->data.integer <= 0 && u0->data.integer >= -256;
+                            u0->data.integer <= 0 && u0->data.integer > -SERIES_PARAM_RANGE;
                 int64_t n = pole ? -u0->data.integer : 0;
                 if (u0) expr_free(u0);
                 if (pole) {
@@ -5158,8 +5737,8 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
         if (head && (head == SYM_BesselJ || head == SYM_BesselI) &&
             e->data.function.arg_count == 2 &&
             e->data.function.args[0]->type == EXPR_INTEGER &&
-            e->data.function.args[0]->data.integer >= -64 &&
-            e->data.function.args[0]->data.integer <= 64 &&
+            e->data.function.args[0]->data.integer > -SERIES_PARAM_RANGE &&
+            e->data.function.args[0]->data.integer < SERIES_PARAM_RANGE &&
             !expr_free_of(e->data.function.args[1], ctx->x)) {
             SeriesObj* inner = series_expand_nested(e->data.function.args[1], ctx);
             if (inner) {
@@ -5173,8 +5752,11 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                     bool is_j = head == SYM_BesselJ;
                     int64_t n = nu < 0 ? -nu : nu;
                     int64_t refl = (nu < 0 && is_j && (n % 2)) ? -1 : 1;
+                    /* Kernel terms u^0 .. u^(N-1); a leading power u^n past them
+                     * lies past the O-term and contributes nothing, so the
+                     * kernel is NOT stretched to reach it (a large order n
+                     * would size the table by n). */
                     int64_t N = (u->order - u->nmin) / u->nmin + 2;
-                    if (N < n + 1) N = n + 1;
                     Expr** k = calloc((size_t)N, sizeof(Expr*));
                     for (int64_t j = 0; j < N; j++) k[j] = expr_new_integer(0);
                     for (int64_t kk = 0; n + 2 * kk < N; kk++) {
@@ -5208,7 +5790,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             e->data.function.args[1]->data.function.arg_count == 2 &&
             expr_free_of(e->data.function.args[1], ctx->x) &&
             !expr_free_of(e->data.function.args[0], ctx->x) &&
-            ctx->order >= 0 && ctx->order <= 120) {
+            ctx->order >= 0) {
             Expr* u = e->data.function.args[0];
             Expr* u0 = replace_all_of(u, ctx->x, ctx->x0);
             bool zero = is_lit_zero(u0);
@@ -5222,12 +5804,13 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 int64_t K = ctx->order / 2 + 4, vn, vd;
                 int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
                              ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
-                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto weierstrass_decline;
+                if (need < 0) goto weierstrass_decline;
                 if (need / 2 + 2 > K) K = need / 2 + 2;
                 Expr** c = calloc((size_t)(K + 1), sizeof(Expr*));
                 c[2] = simp(mk_times(make_rational(1, 20), expr_copy(g2)));
                 c[3] = simp(mk_times(make_rational(1, 28), expr_copy(g3)));
                 for (int64_t k = 4; k <= K; k++) {
+                    if (so_poll_abort()) { for (int64_t z = k; z <= K; z++) c[z] = expr_new_integer(0); break; }
                     Expr** pr = malloc((size_t)(k - 3) * sizeof(Expr*));
                     size_t np = 0;
                     for (int64_t m = 2; m <= k - 2; m++)
@@ -5258,7 +5841,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             weierstrass_decline: ;
         }
         /* ---- BesselY / HankelH1 / HankelH2[p, u], p a literal integer with
-         * |p| <= 64, u(x0) = 0: Y's logarithmic series (DLMF 10.8.1, the one
+         * u(x0) = 0: Y's logarithmic series (DLMF 10.8.1, the one
          * the top-level BesselY expansion emits) in a fresh variable, put
          * back as an expression in u, and H = J +- I Y -- so the Hankel
          * functions and a composite argument expand (Series[HankelH2[0, x],
@@ -5266,10 +5849,10 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
         if (head && (head == SYM_BesselY || head == SYM_HankelH1 || head == SYM_HankelH2) &&
             e->data.function.arg_count == 2 &&
             e->data.function.args[0]->type == EXPR_INTEGER &&
-            e->data.function.args[0]->data.integer >= -64 &&
-            e->data.function.args[0]->data.integer <= 64 &&
+            e->data.function.args[0]->data.integer > -SERIES_PARAM_RANGE &&
+            e->data.function.args[0]->data.integer < SERIES_PARAM_RANGE &&
             !expr_free_of(e->data.function.args[1], ctx->x) &&
-            ctx->order >= 0 && ctx->order <= 200) {
+            ctx->order >= 0) {
             Expr* u = e->data.function.args[1];
             Expr* u0 = replace_all_of(u, ctx->x, ctx->x0);
             bool zero = is_lit_zero(u0);
@@ -5281,7 +5864,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 int64_t N = ctx->order, vn, vd;
                 int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
                              ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
-                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto bessely_decline;
+                if (need < 0) goto bessely_decline;
                 if (need > N) N = need;
                 Expr* tv = mk_symbol("Series`BesselY`t");
                 Expr* yf = mk_fn2("BesselY", expr_new_integer(p), expr_copy(tv));
@@ -5317,7 +5900,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
         if (head && (head == SYM_KelvinKer || head == SYM_KelvinKei) &&
             e->data.function.arg_count == 2 && is_lit_zero(e->data.function.args[0]) &&
             !expr_free_of(e->data.function.args[1], ctx->x) &&
-            ctx->order >= 0 && ctx->order <= 200) {
+            ctx->order >= 0) {
             Expr* u = e->data.function.args[1];
             Expr* u0 = replace_all_of(u, ctx->x, ctx->x0);
             bool zero = is_lit_zero(u0);
@@ -5328,7 +5911,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 int64_t K = ctx->order / 4 + 2, vn, vd;
                 int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
                              ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
-                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto kelvin_decline;
+                if (need < 0) goto kelvin_decline;
                 if (need / 4 + 1 > K) K = need / 4 + 1;
                 Expr** ber = malloc((size_t)(K + 1) * sizeof(Expr*));
                 Expr** bei = malloc((size_t)(K + 1) * sizeof(Expr*));
@@ -5366,7 +5949,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             }
             kelvin_decline: ;
         }
-        /* ---- ExpIntegralE[n, u], n a literal integer 1..64, u(x0) = 0: the
+        /* ---- ExpIntegralE[n, u], n a positive literal integer, u(x0) = 0: the
          * logarithmic series (DLMF 8.19.8)
          *   E_n(u) = (-u)^(n-1)/(n-1)! (psi(n) - Log[u])
          *            - Sum_{k >= 0, k != n-1} (-u)^k / ((k - n + 1) k!),
@@ -5378,21 +5961,23 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             e->data.function.arg_count == 2 &&
             e->data.function.args[0]->type == EXPR_INTEGER &&
             e->data.function.args[0]->data.integer >= 1 &&
-            e->data.function.args[0]->data.integer <= 64 &&
+            e->data.function.args[0]->data.integer < SERIES_PARAM_RANGE &&
             !expr_free_of(e->data.function.args[1], ctx->x) &&
-            ctx->order >= 0 && ctx->order <= 200) {
+            ctx->order >= 0) {
             Expr* u = e->data.function.args[1];
             Expr* u0 = replace_all_of(u, ctx->x, ctx->x0);
             bool zero = is_lit_zero(u0);
             expr_free(u0);
             if (zero) {
                 int64_t n = e->data.function.args[0]->data.integer;
-                /* The first dropped power of u is K + 1: (K + 1) v >= order. */
-                int64_t K = ctx->order + n + 2, vn, vd;
+                /* The first dropped power of u is K + 1: (K + 1) v >= order.
+                 * (Powers past the O-term contribute nothing, so K does not
+                 * grow with the index n.) */
+                int64_t K = ctx->order + 2, vn, vd;
                 int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
                              ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
-                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto expinte_decline;
-                if (need + n + 2 > K) K = need + n + 2;
+                if (need < 0) goto expinte_decline;
+                if (need + 2 > K) K = need + 2;
                 Expr** t = calloc((size_t)(K + 2), sizeof(Expr*));
                 size_t nt = 0;
                 for (int64_t k = 0; k <= K; k++) {
@@ -5423,7 +6008,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             }
             expinte_decline: ;
         }
-        /* ---- SphericalBesselY[n, u], n a literal integer 0..64: elementary
+        /* ---- SphericalBesselY[n, u], n a non-negative literal integer: elementary
          * (FunctionExpand: y_0(u) = -Cos[u]/u, ...), expanded as such -- the
          * pole at u = 0 is then the Laurent series of Cos/u^k
          * (Series[SphericalBesselY[0, x], {x, 0, 2}] = -1/x + x/2 + O[x]^3,
@@ -5432,7 +6017,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             e->data.function.arg_count == 2 &&
             e->data.function.args[0]->type == EXPR_INTEGER &&
             e->data.function.args[0]->data.integer >= 0 &&
-            e->data.function.args[0]->data.integer <= 64 &&
+            e->data.function.args[0]->data.integer < SERIES_PARAM_RANGE &&
             !expr_free_of(e->data.function.args[1], ctx->x)) {
             Expr* fe = eval_and_free(mk_fn1("FunctionExpand", expr_copy(e)));
             SeriesObj* r = NULL;
@@ -5442,7 +6027,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             if (fe) expr_free(fe);
             if (r) return r;
         }
-        /* ---- SphericalBesselJ[n, u], n a literal integer 0..64, u(x0) = 0:
+        /* ---- SphericalBesselJ[n, u], n a non-negative literal integer, u(x0) = 0:
          *     j_n(u) = Sum_k (-1)^k u^(n+2k) / (2^k k! (2n+2k+1)!!)
          * composed through u's series as BesselJ is above (Taylor-via-D hit
          * the 2/x j_1 recurrence term at 0 -- SphericalBesselJ#3 of the
@@ -5451,7 +6036,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             e->data.function.arg_count == 2 &&
             e->data.function.args[0]->type == EXPR_INTEGER &&
             e->data.function.args[0]->data.integer >= 0 &&
-            e->data.function.args[0]->data.integer <= 64 &&
+            e->data.function.args[0]->data.integer < SERIES_PARAM_RANGE &&
             !expr_free_of(e->data.function.args[1], ctx->x)) {
             SeriesObj* inner = series_expand_nested(e->data.function.args[1], ctx);
             if (inner) {
@@ -5462,8 +6047,11 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 SeriesObj* r = NULL;
                 if (zero && u->nmin >= 1) {
                     int64_t n = e->data.function.args[0]->data.integer;
+                    /* Kernel terms u^0 .. u^(N-1); a leading power u^n past them
+                     * lies past the O-term and contributes nothing, so the
+                     * kernel is NOT stretched to reach it (a large order n
+                     * would size the table by n). */
                     int64_t N = (u->order - u->nmin) / u->nmin + 2;
-                    if (N < n + 1) N = n + 1;
                     Expr** k = calloc((size_t)N, sizeof(Expr*));
                     for (int64_t j = 0; j < N; j++) k[j] = expr_new_integer(0);
                     for (int64_t kk = 0; n + 2 * kk < N; kk++) {
@@ -5503,18 +6091,20 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             else if (head == SYM_Cos)  r = so_apply_sin_or_cos(inner, false);
             else if (head == SYM_Sinh) r = so_apply_sinh_or_cosh(inner, true);
             else if (head == SYM_Cosh) r = so_apply_sinh_or_cosh(inner, false);
-            else if (head == SYM_Tan) {
-                SeriesObj* sn = so_apply_sin_or_cos(inner, true);
-                SeriesObj* cs = so_apply_sin_or_cos(inner, false);
-                if (sn && cs) r = so_div(sn, cs);
-                if (sn) so_free(sn);
-                if (cs) so_free(cs);
-            } else if (head == SYM_Tanh) {
-                SeriesObj* sn = so_apply_sinh_or_cosh(inner, true);
-                SeriesObj* cs = so_apply_sinh_or_cosh(inner, false);
-                if (sn && cs) r = so_div(sn, cs);
-                if (sn) so_free(sn);
-                if (cs) so_free(cs);
+            else if (head == SYM_Tan || head == SYM_Tanh) {
+                /* Rational u vanishing at x0: FLINT tan_series / tanh_series
+                 * directly, else Sin/Cos (Sinh/Cosh) and a division. */
+                SeriesObj* tr = so_copy_trimmed(inner);
+                r = so_elem_flint(head == SYM_Tan ? SRP_TAN : SRP_TANH, tr);
+                so_free(tr);
+                if (!r) {
+                    bool tn = head == SYM_Tan;
+                    SeriesObj* sn = tn ? so_apply_sin_or_cos(inner, true) : so_apply_sinh_or_cosh(inner, true);
+                    SeriesObj* cs = tn ? so_apply_sin_or_cos(inner, false) : so_apply_sinh_or_cosh(inner, false);
+                    if (sn && cs) r = so_div(sn, cs);
+                    if (sn) so_free(sn);
+                    if (cs) so_free(cs);
+                }
             } else if (head == SYM_Log) {
                 r = so_apply_log(inner);
             } else if (head == SYM_ArcTan) {
@@ -6348,8 +6938,12 @@ static SeriesObj* operand_to_series(Expr* op, Expr* x, Expr* x0,
          * comes back short of the O-term the other operands carry
          * ((1 + O[x]^3) + 1/Sin[x]^20 was O[x]^-6).  As Series does, re-expand
          * with the pad widened by the measured shortfall -- numeric centres
-         * only (a symbolic centre keeps the tight pad, see builtin_series). */
-        for (int round = 0; ; round++) {
+         * only (a symbolic centre keeps the tight pad, see builtin_series).
+         * No round limit: each round must gain on the last (a pole order is
+         * a fixed loss, so one widening normally suffices), and a round that
+         * gains nothing ends the loop with the honest O-term. */
+        int64_t prev_have = INT64_MIN;
+        for (;;) {
             SeriesCtx ctx = {
                 x_use, x0, target + pad, target,
                 /* allow_branch_wrap */ true,
@@ -6370,14 +6964,16 @@ static SeriesObj* operand_to_series(Expr* op, Expr* x, Expr* x0,
             if (ctx.pending_log_coef) expr_free(ctx.pending_log_coef);
             if (ctx.pending_discriminator) expr_free(ctx.pending_discriminator);
             if (parked) { so_free(s); s = NULL; break; }
-            if (!s || !x0_is_numeric || round >= 4) break;
-            int64_t have, want, deficit;
+            if (!s || !x0_is_numeric || g_so_overflow || so_poll_abort()) break;
+            int64_t have, want, deficit, dd;
             if (ci_mul_i64(s->order, den, &have) || ci_mul_i64(order_num, s->den, &want) ||
-                have >= want)
+                have >= want || have <= prev_have || ci_mul_i64(den, s->den, &dd))
                 break;
+            prev_have = have;
             /* exponent units, rounded up */
-            deficit = (want - have + den * s->den - 1) / (den * s->den);
-            if (deficit <= 0 || deficit > 256) break;
+            deficit = (want - have + dd - 1) / dd;
+            if (deficit <= 0 || ci_add_i64(pad, deficit, &deficit)) break;
+            deficit -= pad;
             so_free(s);
             s = NULL;
             pad += deficit;
@@ -6466,7 +7062,7 @@ static Expr* series_combine(Expr* const* args, size_t n,
         int64_t scale = den / sa[5]->data.integer;
         int64_t o, nm;
         /* An exponent past int64 on the common grid: no dense series exists
-         * there (see SO_DENSE_MAX); the operation stays unevaluated. */
+         * there (see SO_OVF_GRID); the operation stays unevaluated. */
         if (ci_mul_i64(sa[4]->data.integer, scale, &o) ||
             ci_mul_i64(sa[3]->data.integer, scale, &nm)) return NULL;
         if (o < order_num) order_num = o;
@@ -6485,6 +7081,21 @@ static Expr* series_combine(Expr* const* args, size_t n,
         if (!acc) {
             acc = t;
         } else {
+            /* Presentation: a common grid that would spread the operands' few
+             * coefficients over a vast run of zero slots keeps the operation
+             * unevaluated (see SO_GRID_PEEL_FIRST) -- the product of a
+             * monomial x^(1/10^6) with a short series reads better, and
+             * costs nothing, as written. */
+            int64_t d = lcm_i64(acc->den, t->den), ca, ct;
+            if (!ci_mul_i64((int64_t)acc->coef_count, d / acc->den, &ca) &&
+                !ci_mul_i64((int64_t)t->coef_count, d / t->den, &ct)) {
+                int64_t cnt = ca > ct ? ca : ct;
+                int64_t nnz = (int64_t)(so_nonzero_count(acc) + so_nonzero_count(t)) + 1;
+                if (cnt > SO_GRID_PEEL_FIRST && cnt / 64 > nnz) {
+                    so_free(acc); so_free(t);
+                    return NULL;
+                }
+            }
             SeriesObj* r = combine(acc, t);
             so_free(acc); so_free(t);
             acc = r;
@@ -6498,9 +7109,9 @@ static Expr* series_combine(Expr* const* args, size_t n,
 }
 
 /* The SeriesData entry points each run with a clear dense-grid flag (see
- * SO_DENSE_MAX): an operand whose grid cannot be held densely (two series on
- * coprime large denominators) leaves the call unevaluated, never a truncated
- * series.  The caller's flag is restored on the way out. */
+ * SO_OVF_*): an operand whose grid cannot be held densely (two series on
+ * coprime denominators whose product passes int64, or more slots than memory
+ * holds) leaves the call unevaluated, never a truncated series.  The caller's flag is restored on the way out. */
 Expr* series_combine_plus(Expr* const* args, size_t n) {
     int saved = so_guard_enter();
     Expr* r = series_combine(args, n, so_add);
@@ -6751,7 +7362,7 @@ static Expr* series_apply_unary_impl(Expr* call) {
 }
 
 /* Public faces of the SeriesData operations above, each under its own
- * dense-grid scope (see SO_DENSE_MAX and series_combine_plus). */
+ * dense-grid scope (see SO_OVF_* and series_combine_plus). */
 Expr* series_differentiate(Expr* sd, Expr* var) {
     int saved = so_guard_enter();
     Expr* r = series_differentiate_impl(sd, var);
@@ -6821,10 +7432,12 @@ static Expr* sc_compose_template(Expr* fz, Expr* sd, const char* fname) {
         int64_t e = S->nmin + (int64_t)i;
         if (e > 0 && !is_lit_zero(S->coefs[i])) { v = e; break; }
     }
+    /* g's series about s0 needs the K terms with K v < order: as many as S's
+     * own accuracy calls for, however many that is (an O-term K = 10^4 deep
+     * is a long composition, not a refusal). */
     int64_t K = (S->order + v - 1) / v;
     so_free(S);
     if (K < 1) K = 1;
-    if (K > 4096) { expr_free(s0); expr_free(fz); return NULL; }
     Expr* z = mk_symbol("$SeriesComposeVar");
     Expr* spec_args[3] = { expr_copy(z), expr_copy(s0), expr_new_integer(K) };
     Expr* spec = mk_fn(mk_symbol("List"), spec_args, 3);
@@ -9908,7 +10521,8 @@ static Expr* try_series_besselk_at_zero(Expr* f, Expr* x, int64_t n) {
     if (!expr_eq(f->data.function.args[1], x)) return NULL;
     Expr* ord = f->data.function.args[0];
     if (ord->type != EXPR_INTEGER) return NULL;       /* integer order only */
-    long p = (long)ord->data.integer;
+    int64_t p = ord->data.integer;
+    if (p == INT64_MIN) return NULL;
     if (p < 0) p = -p;                                 /* K_{-p} = K_p */
     if (n < 0) n = 0;
 
@@ -9996,8 +10610,9 @@ static Expr* try_series_bessely_at_zero(Expr* f, Expr* x, int64_t n) {
     if (!expr_eq(f->data.function.args[1], x)) return NULL;
     Expr* ord = f->data.function.args[0];
     if (ord->type != EXPR_INTEGER) return NULL;       /* integer order only */
-    long p = (long)ord->data.integer;
-    long psign = 1;                                    /* Y_{-p} = (-1)^p Y_p */
+    int64_t p = ord->data.integer;
+    if (p == INT64_MIN) return NULL;
+    int64_t psign = 1;                                    /* Y_{-p} = (-1)^p Y_p */
     if (p < 0) { if (p & 1) psign = -1; p = -p; }
     if (n < 0) n = 0;
 
@@ -10426,7 +11041,7 @@ static Expr* meijerg_series_find(const Expr* f, Expr* x, bool at0, const Expr** 
         if (!vanishes) { expr_free(mg); expr_free(scale); mg = NULL; scale = NULL; }
     }
     if (mg) {
-        Expr* E = meijerg_series_terms(mg, !at0, (long)order);
+        Expr* E = meijerg_series_terms(mg, !at0, order);
         expr_free(mg);
         if (E && bk_u) {
             /* u > 0: (u^2/4)^s -> (u/2)^(2s), Log[u^2/4] -> 2 Log[u] - 2 Log[2];
@@ -10883,9 +11498,11 @@ static Expr* try_series_gamma_at_infinity(Expr* f, Expr* x, int64_t n, bool lead
 /* ----------------------------------------------------------------------------
  * Large-denominator Puiseux factors
  *
- * The dense grid (SO_DENSE_MAX) cannot hold x^(p/q) for a large q, yet such a
+ * A dense grid holds x^(p/q) for a large q only at a cost proportional to q
+ * (and not at all once q passes int64 on the common grid), yet such a
  * factor contributes only a shift of every exponent: x^(p/q) g(x) has exactly
- * the terms of g, moved by p/q.  So when the dense expansion overflows, the
+ * the terms of g, moved by p/q.  So when the grid is fine (q slots per unit
+ * of order past SO_GRID_PEEL_FIRST) or the dense expansion overflows, the
  * factors t^(p/q) of the expansion monomial t (x at 0, x - x0 at a finite x0,
  * 1/x at Infinity, where x^e = t^-e) are peeled off a Times (or a bare Power),
  * the cofactor g is expanded on its own (coarse) grid, and the shift is put
@@ -10893,9 +11510,11 @@ static Expr* try_series_gamma_at_infinity(Expr* f, Expr* x, int64_t n, bool lead
  * then has (terms of g - 1) * D/den_g + 1 slots, which is small whenever g has
  * few terms -- one for a pure monomial, whatever q is.  The O-term follows the
  * dense convention of the ordinary path (terms of exponent < n + 1/D kept), so
- * the answer is the one a dense grid of unlimited size would give.  When even
- * the re-indexed list would not fit, the peeled power stays a prefactor,
- * x^(p/q) (g + O[x]^m), as for a symbolic exponent (try_factor_power_prefactor).
+ * the answer is the one a dense grid of unlimited size would give.  When the
+ * re-indexed list would be longer than SO_GRID_PEEL_FIRST slots -- nearly all
+ * of them zeros -- the peeled power stays a prefactor, x^(p/q) (g + O[x]^m),
+ * as for a symbolic exponent (try_factor_power_prefactor): a presentation
+ * choice between two complete answers to the same order, not a limit on it.
  * NULL when nothing can be peeled (a fine grid intrinsic to a sum such as
  * x^(1/10^6) + x) or the cofactor does not expand.
  * -------------------------------------------------------------------------- */
@@ -11006,7 +11625,7 @@ static Expr* series_peel_rational_powers(Expr* f, Expr* x, Expr* x0, int64_t n,
             }
             int64_t len = 0;
             if (fits && keep > 0 &&
-                (ci_mul_i64((int64_t)(keep - 1), K, &len) || ++len > SO_DENSE_MAX)) fits = false;
+                (ci_mul_i64((int64_t)(keep - 1), K, &len) || ++len > SO_GRID_PEEL_FIRST)) fits = false;
             if (fits && lo > hi) lo = hi;
             if (fits) {
                 Expr** dl = len > 0 ? calloc((size_t)len, sizeof(Expr*)) : NULL;
@@ -11036,9 +11655,10 @@ done:
 
 /* Series of one variable: the dense expansion, under its own dense-grid scope.
  * When the grid overflows (a Puiseux exponent with a large denominator, see
- * SO_DENSE_MAX) whatever the dense pass produced is discarded and the input is
+ * SO_OVF_*) whatever the dense pass produced is discarded and the input is
  * expanded with its rational power factors peeled off; failing that the call
- * is declined with Series::pgrid -- never a crash, never a truncated series. */
+ * reports General::nomem (memory) or Series::pgrid (an exponent grid past
+ * int64) -- never a crash, never a truncated series. */
 /* The largest denominator q of an exponent p/q on a base that involves x: the
  * dense grid needs at least q slots per unit of order.  0 when there is none. */
 static int64_t series_max_power_den(const Expr* e, Expr* x) {
@@ -11061,38 +11681,506 @@ static int64_t series_max_power_den(const Expr* e, Expr* x) {
 static Expr* do_series_single(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
                               const AssumeCtx* assume) {
     int saved = so_guard_enter();
-    /* A grid known up front not to fit (q slots per unit of order, over the
-     * requested order and the Laurent pad) skips the dense pass: it could only
-     * overflow, after spending time proportional to q in the preprocessing
-     * (Apart of k^(-7/100003) (1 + 1/k) treats k^(1/100003) as a generator of
-     * degree 100003, and did not finish in 20 s). */
+    SoMemo* saved_memo = so_memo_push();
+    /* A grid known up front to be fine (q slots per unit of order, over the
+     * requested order and the Laurent pad, past SO_GRID_PEEL_FIRST) tries the
+     * peeled representation FIRST: the dense pass would spend time
+     * proportional to q in the preprocessing (Apart of k^(-7/100003) (1 + 1/k)
+     * treats k^(1/100003) as a generator of degree 100003, and did not finish
+     * in 20 s), while the peel expands the cofactor on its own coarse grid.
+     * When the peel cannot apply, the dense pass runs after all: a fine grid
+     * is expensive, not forbidden. */
     int64_t q = series_max_power_den(f, x), need;
-    bool too_fine = q > 1 && (ci_mul_i64(q, (n < 0 ? 0 : n) + 1 + 12, &need) || need > SO_DENSE_MAX);
-    Expr* r = too_fine ? NULL : do_series_single_dense(f, x, x0, n, leading_only, assume);
-    if (too_fine || g_so_overflow) {
+    bool fine = q > 1 && (ci_mul_i64(q, (n < 0 ? 0 : n) + 1 + 12, &need) || need > SO_GRID_PEEL_FIRST);
+    Expr* r = NULL;
+    bool peeled = false;
+    if (fine) {
+        r = series_peel_rational_powers(f, x, x0, n, leading_only, assume);
+        peeled = true;
+        if (g_so_overflow & SO_OVF_ABORT) { if (r) expr_free(r); r = NULL; goto out; }
+        if (g_so_overflow) { if (r) expr_free(r); r = NULL; }
+        g_so_overflow = 0;
+    }
+    if (!r) r = do_series_single_dense(f, x, x0, n, leading_only, assume);
+    if (g_so_overflow & SO_OVF_ABORT) { if (r) expr_free(r); r = NULL; goto out; }
+    if (g_so_overflow && !peeled) {
+        /* The dense grid ran past int64 or past memory: the peel represents
+         * x^(p/q) g(x) in O(terms of g) space. */
+        int ovf = g_so_overflow;
         if (r) expr_free(r);
         g_so_overflow = 0;
         r = series_peel_rational_powers(f, x, x0, n, leading_only, assume);
-        if (!r || g_so_overflow) {
-            if (r) expr_free(r);
+        if (g_so_overflow & SO_OVF_ABORT) { if (r) expr_free(r); r = NULL; goto out; }
+        if (!r || g_so_overflow) { if (r) expr_free(r); r = NULL; g_so_overflow |= ovf; }
+    }
+    if (g_so_overflow) {
+        /* Nothing the machine can hold: memory, or an exponent grid past
+         * int64.  The only refusals Series has -- never a fixed order cap. */
+        if (r) expr_free(r);
+        if (g_so_overflow & SO_OVF_NOMEM) {
+            r = mth_nomem_abort();
+        } else {
             r = NULL;
-            /* With no fractional exponent of x in the input (q <= 1) the grid
-             * ran out because of the ORDER (Series[Exp[x], {x, 0, 10^8}]),
-             * which the fractional-exponent message misdescribed. */
-            if (q <= 1)
-                mth_message("Series", "ordlim",
-                            "the expansion to order %lld needs more than %lld coefficient "
-                            "slots; the call is left unevaluated.",
-                            (long long)n, (long long)SO_DENSE_MAX);
-            else
-                mth_message("Series", "pgrid",
-                            "the expansion needs fractional exponents on a grid finer than %lld "
-                            "coefficient slots can hold; the call is left unevaluated.",
-                            (long long)SO_DENSE_MAX);
+            mth_message("Series", "pgrid",
+                        "the expansion needs fractional exponents on a grid finer than "
+                        "64-bit exponents can index; the call is left unevaluated.");
         }
     }
+out:
+    so_memo_pop(saved_memo);
     so_guard_leave(saved);
     return r;
+}
+
+/* ----------------------------------------------------------------------------
+ * Valuation hints for the widening loop
+ *
+ * When an expansion comes back with nothing to show -- a denominator zero to
+ * the whole internal order, or a leading-term call whose coefficients are all
+ * zero -- the loop needs to know how far to widen.  series_valuation_hint
+ * DERIVES the valuation v of an expression at x0 (f = c (x - x0)^v + ...) on
+ * its own, from cheap structural rules:
+ *
+ *   constant c != 0     0                 x at 0              1
+ *   a b                 v(a) + v(b)       a^r (r rational)    r v(a)
+ *   F[u], v(u) > 0      m_F v(u), m_F the order of the zero of F at 0, read
+ *                       off a short expansion of F[w] at w = 0
+ *   F[u], v(u) = 0      0 when F[u(x0)] is provably nonzero
+ *   a + b + ...         the unique minimum of the terms' valuations
+ *   P(w) a sum whose terms all depend on x only through one subexpression w
+ *                       (g[f[x]] written out as a sum of compositions):
+ *                       m_P v(w - w0), m_P the valuation of P(y) at y = w0
+ *
+ * and only failing those (a tie in a sum with no common argument) from an
+ * expansion of that subexpression alone, doubled until a nonzero coefficient
+ * appears.  The hint is never trusted for correctness -- the widened
+ * expansion is checked like any other -- only for how far to widen, so an
+ * estimate that is low costs another round and one that is high costs extra
+ * terms that are then truncated.
+ *
+ * Returns 1 with *v set, 0 when no valuation can be derived, and -1 when the
+ * expression was found to be identically zero (literal 0, or an expansion
+ * fallback that vanished to its widening threshold and then passed the zero
+ * test).  `depth` 0 forbids the expansion fallback on e itself: the caller is
+ * the loop that is already expanding e.  Every recursive call is on a
+ * strictly smaller expression (a subterm, or P(y) with a compound w replaced
+ * by a symbol), so the recursion ends; the expansion fallback ends by the
+ * argument above (finite valuation, or the zero test).
+ * -------------------------------------------------------------------------- */
+typedef struct { int64_t n, d; } SoRat;            /* n/d, d > 0 */
+
+static bool so_rat_norm(SoRat* r) {
+    if (r->d == 0) return false;
+    if (r->d < 0) { if (r->n == INT64_MIN || r->d == INT64_MIN) return false; r->n = -r->n; r->d = -r->d; }
+    int64_t g = gcd_i64(r->n, r->d);
+    if (g > 1) { r->n /= g; r->d /= g; }
+    return true;
+}
+
+/* An Integer or a Rational of int64 parts. */
+static bool so_rat_of(const Expr* e, SoRat* r) {
+    if (e->type == EXPR_INTEGER) { r->n = e->data.integer; r->d = 1; return true; }
+    if (has_symbol_head((Expr*)e, "Rational") && e->data.function.arg_count == 2 &&
+        e->data.function.args[0]->type == EXPR_INTEGER &&
+        e->data.function.args[1]->type == EXPR_INTEGER) {
+        r->n = e->data.function.args[0]->data.integer;
+        r->d = e->data.function.args[1]->data.integer;
+        return so_rat_norm(r);
+    }
+    return false;
+}
+
+static bool so_rat_add(SoRat a, SoRat b, SoRat* out) {
+    int64_t x, y, n, d;
+    if (ci_mul_i64(a.n, b.d, &x) || ci_mul_i64(b.n, a.d, &y) || ci_add_i64(x, y, &n) ||
+        ci_mul_i64(a.d, b.d, &d)) return false;
+    out->n = n; out->d = d;
+    return so_rat_norm(out);
+}
+
+static bool so_rat_mul(SoRat a, SoRat b, SoRat* out) {
+    int64_t n, d;
+    if (ci_mul_i64(a.n, b.n, &n) || ci_mul_i64(a.d, b.d, &d)) return false;
+    out->n = n; out->d = d;
+    return so_rat_norm(out);
+}
+
+static int so_rat_cmp(SoRat a, SoRat b) {
+    /* exact for the small rationals valuations are */
+    long double x = (long double)a.n / (long double)a.d, y = (long double)b.n / (long double)b.d;
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/* ceil(v * k) for v, k >= 0; -1 on overflow or a negative product. */
+static int64_t so_rat_ceil_mul(SoRat v, SoRat k) {
+    SoRat p;
+    if (!so_rat_mul(v, k, &p) || p.n < 0) return -1;
+    return p.n / p.d + (p.n % p.d != 0);
+}
+
+/* Expand e about x0 (nested: no branch wrapper) to `order`, with the vanish
+ * flags of the enclosing expansion preserved. */
+static SeriesObj* so_hint_expand(Expr* e, Expr* x, Expr* x0, const AssumeCtx* assume,
+                                 int tsign, int64_t order) {
+    SeriesCtx c = { x, x0, order, order, false, NULL, NULL, NULL, assume, tsign };
+    int sv = g_so_vanished;
+    Expr* sn = g_so_vanish_node;
+    g_so_vanished = 0;
+    g_so_vanish_node = NULL;
+    SeriesObj* s = series_expand_nested(e, &c);
+    if (g_so_vanish_node) expr_free(g_so_vanish_node);
+    g_so_vanished = sv;
+    g_so_vanish_node = sn;
+    if (c.pending_add_const) expr_free(c.pending_add_const);
+    if (c.pending_log_coef) expr_free(c.pending_log_coef);
+    if (c.pending_discriminator) expr_free(c.pending_discriminator);
+    if (s && g_so_overflow) { so_free(s); s = NULL; }
+    return s;
+}
+
+/* The expansion fallback: expand e alone, doubling, until a nonzero
+ * coefficient appears.  After the first doubling that still finds nothing,
+ * e is put to the zero test: zero (or undecided) ends the search. */
+static int series_valuation_by_expansion(Expr* e, Expr* x, Expr* x0, const AssumeCtx* assume,
+                                         int tsign, int64_t start, SoRat* v) {
+    int64_t N = start < 2 ? 2 : start;
+    bool tested = false;
+    for (int round = 0; ; round++) {
+        if (so_poll_abort()) return 0;
+        SeriesObj* s = so_hint_expand(e, x, x0, assume, tsign, N);
+        if (!s) return 0;
+        int64_t e1 = so_first_nonzero_exp(s, s->nmin);
+        int64_t den = s->den;
+        so_free(s);
+        if (e1 != INT64_MAX) { v->n = e1; v->d = den; return so_rat_norm(v) ? 1 : 0; }
+        if (round >= 1 && !tested) {
+            tested = true;
+            ZeroTestResult zt = zero_test_decide(e);
+            if (zt == ZERO_TEST_TRUE) return -1;
+            if (zt == ZERO_TEST_UNKNOWN) return 0;
+        }
+        if (ci_add_i64(N, N, &N)) return 0;
+    }
+}
+
+/* Does e have a subtree equal to w (hash wh)? */
+static bool series_has_subtree(const Expr* e, const Expr* w, uint64_t wh) {
+    if (e->type != EXPR_FUNCTION) return expr_eq((Expr*)e, (Expr*)w);
+    if (expr_hash(e) == wh && expr_eq((Expr*)e, (Expr*)w)) return true;
+    if (series_has_subtree(e->data.function.head, w, wh)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (series_has_subtree(e->data.function.args[i], w, wh)) return true;
+    return false;
+}
+
+/* Does every occurrence of x in e lie inside a subtree equal to w? */
+static bool series_only_through(const Expr* e, const Expr* w, uint64_t wh, const Expr* x) {
+    if (e->type == EXPR_FUNCTION && expr_hash(e) == wh && expr_eq((Expr*)e, (Expr*)w)) return true;
+    if (expr_eq((Expr*)e, (Expr*)x)) return false;
+    if (e->type != EXPR_FUNCTION) return true;
+    if (!series_only_through(e->data.function.head, w, wh, x)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!series_only_through(e->data.function.args[i], w, wh, x)) return false;
+    return true;
+}
+
+/* A compound subexpression w (a function node, not e itself) through which
+ * alone every term of the sum e depends on x: g[f[x]] written out as a sum of
+ * compositions has w = f[x].  The largest such w is taken (breadth first
+ * through the first term); borrowed from e, NULL when there is none. */
+static const Expr* series_find_carrier(const Expr* e, const Expr* x) {
+    if (!has_symbol_head((Expr*)e, "Plus") || e->data.function.arg_count < 2) return NULL;
+    const Expr* t1 = e->data.function.args[0];
+    const Expr* tl = e->data.function.args[e->data.function.arg_count - 1];
+    size_t cap = 64, head = 0, tail = 0;
+    const Expr** q = malloc(cap * sizeof(Expr*));
+    if (!q) return NULL;
+    q[tail++] = t1;
+    const Expr* found = NULL;
+    while (head < tail && !found) {
+        const Expr* c = q[head++];
+        if (c->type != EXPR_FUNCTION || expr_free_of((Expr*)c, (Expr*)x)) continue;
+        /* a candidate must occur in the last term as well (cheap filter) */
+        uint64_t ch = expr_hash(c);
+        if (series_has_subtree(tl, c, ch) && series_only_through(e, c, ch, x)) { found = c; break; }
+        for (size_t i = 0; i < c->data.function.arg_count; i++) {
+            if (tail == cap) {
+                cap *= 2;
+                const Expr** nq = realloc(q, cap * sizeof(Expr*));
+                if (!nq) { free(q); return NULL; }
+                q = nq;
+            }
+            q[tail++] = c->data.function.args[i];
+        }
+    }
+    free(q);
+    return found;
+}
+
+/* A sum P(w) whose terms all depend on x only through one compound inner
+ * expression w (series_find_carrier: g[f[x]] written out as a sum of
+ * compositions), expanded as a composition: P's series in y about w0 = w(x0)
+ * to the K = ceil(order / v) terms that can reach the O-term (v the
+ * valuation of u = w - w0), and u only to the precision those terms need --
+ * order - (m - 1) v, m the first k >= 1 with p_k != 0 -- instead of every
+ * term of the sum expanding w to the full order.  For the ISSAC '97 pair the
+ * inner series is needed to 12 or 16 terms where the direct expansion took it
+ * to 178.  Taken only when it saves work (v >= 2 or m >= 2) and every
+ * coefficient involved is rational, so the result is the exact series the
+ * term-by-term expansion gives; NULL to fall through to it. */
+static SeriesObj* series_plus_via_carrier(Expr* e, SeriesCtx* ctx) {
+    if (e->data.function.arg_count < 2 || ctx->order < 2 || g_so_overflow) return NULL;
+    const Expr* wb = series_find_carrier(e, ctx->x);
+    if (!wb) return NULL;
+    Expr* w = expr_copy((Expr*)wb);
+    SeriesObj* r = NULL;
+    Expr* y = NULL;
+    Expr* P = NULL;
+    Expr* w0 = NULL;
+    SeriesObj* ps = NULL;
+    SeriesObj* ws = NULL;
+    /* 1. w0 and the valuation v of u = w - w0, from short expansions of w. */
+    int64_t v = 0;
+    for (int64_t lo = 4; ; lo = lo < ctx->order / 2 ? 2 * lo : ctx->order) {
+        if (lo > ctx->order) lo = ctx->order;
+        SeriesObj* wl = so_hint_expand(w, ctx->x, ctx->x0, ctx->assume, ctx->tsign, lo);
+        if (!wl || wl->den != 1 || (wl->coef_count > 0 && wl->nmin < 0)) { if (wl) so_free(wl); goto out; }
+        if (!w0) {
+            w0 = (wl->nmin == 0 && wl->coef_count > 0) ? expr_copy(wl->coefs[0]) : expr_new_integer(0);
+            if (!srp_is_rational(w0)) { so_free(wl); goto out; }
+        }
+        for (size_t i = 0; i < wl->coef_count; i++) {
+            int64_t ex = wl->nmin + (int64_t)i;
+            if (ex > 0 && !is_lit_zero(wl->coefs[i])) { v = ex; break; }
+        }
+        so_free(wl);
+        if (v > 0 || lo >= ctx->order) break;
+    }
+    if (v <= 0) goto out;                      /* u = O(t^order): leave it alone */
+    /* 2. P(y) about y0 = w0, to K terms. */
+    y = mk_symbol("Series`Private`cy");
+    P = simp(replace_all_of(e, w, y));
+    if (!P || !expr_free_of(P, ctx->x)) goto out;
+    int64_t K = (ctx->order + v - 1) / v;
+    {
+        SeriesCtx cy = { y, w0, K + 12, K, false, NULL, NULL, NULL, ctx->assume, 0 };
+        ps = series_expand_nested(P, &cy);
+        if (cy.pending_add_const) expr_free(cy.pending_add_const);
+        if (cy.pending_log_coef) expr_free(cy.pending_log_coef);
+        if (cy.pending_discriminator) expr_free(cy.pending_discriminator);
+    }
+    if (!ps || g_so_overflow || ps->den != 1 || (ps->coef_count > 0 && ps->nmin < 0)) goto out;
+    int64_t Kp = ps->order < K ? ps->order : K;   /* p_k known for k < Kp */
+    if (Kp < 1) goto out;
+    Expr** kern = calloc((size_t)Kp, sizeof(Expr*));
+    int64_t m = 0;
+    bool rational = true;
+    for (int64_t k = 0; k < Kp; k++) {
+        int64_t i = k - ps->nmin;
+        kern[k] = (i >= 0 && (size_t)i < ps->coef_count) ? expr_copy(ps->coefs[i]) : expr_new_integer(0);
+        if (!srp_is_rational(kern[k])) rational = false;
+        if (k >= 1 && m == 0 && !is_lit_zero(kern[k])) m = k;
+    }
+    /* 3. Worth it?  The saving is (m - 1) v orders of w, or v-fold fewer
+     * kernel terms. */
+    if (!rational || (v < 2 && m < 2)) {
+        for (int64_t k = 0; k < Kp; k++) expr_free(kern[k]);
+        free(kern);
+        goto out;
+    }
+    /* result known to n: the O-term of u^m, and of the kernel's tail */
+    int64_t n = ctx->order, cap;
+    if (ps->order < K && !ci_mul_i64(Kp, v, &cap) && cap < n) n = cap;
+    int64_t nw = n;
+    if (m >= 1) {
+        int64_t red;
+        if (!ci_mul_i64(m - 1, v, &red)) nw = n - red;
+    }
+    if (m == 0 || nw <= v) {
+        /* P(w) - p0 lies past the O-term: the constant p0 alone. */
+        r = so_from_constant(kern[0], ctx->x, ctx->x0, n, 1);
+    } else {
+        SeriesCtx cw = *ctx;
+        cw.order = nw;
+        cw.target_order = ctx->target_order < nw ? ctx->target_order : nw;
+        cw.allow_branch_wrap = false;
+        cw.pending_add_const = cw.pending_log_coef = cw.pending_discriminator = NULL;
+        ws = series_expand_nested(w, &cw);
+        if (cw.pending_add_const) expr_free(cw.pending_add_const);
+        if (cw.pending_log_coef) expr_free(cw.pending_log_coef);
+        if (cw.pending_discriminator) expr_free(cw.pending_discriminator);
+        if (ws && !g_so_overflow && ws->den == 1 && (ws->coef_count == 0 || ws->nmin >= 0)) {
+            int64_t ow = ws->order;
+            int64_t reach;
+            if (!ci_mul_i64(m - 1, v, &reach) && !ci_add_i64(reach, ow, &reach) && reach < n) n = reach;
+            Expr** uu = malloc((size_t)n * sizeof(Expr*));
+            Expr** out = malloc((size_t)n * sizeof(Expr*));
+            Expr* zero = expr_new_integer(0);
+            bool ok = uu && out;
+            for (int64_t j = 0; ok && j < n; j++) {
+                int64_t i = j - ws->nmin;
+                Expr* c = (j >= 1 && j < ow && i >= 0 && (size_t)i < ws->coef_count) ? ws->coefs[i] : zero;
+                if (!srp_is_rational(c)) ok = false;
+                uu[j] = c;
+            }
+            if (ok && srp_compose_series(kern, (size_t)Kp, uu, (size_t)n, (size_t)n, out)) {
+                r = so_alloc(ctx->x, ctx->x0, 0, n, 1);
+                for (int64_t j = 0; j < n; j++) {
+                    if ((size_t)j < r->coef_count) so_set_coef(r, (size_t)j, out[j]);
+                    else expr_free(out[j]);
+                }
+            }
+            expr_free(zero);
+            free(uu); free(out);
+        }
+    }
+    for (int64_t k = 0; k < Kp; k++) expr_free(kern[k]);
+    free(kern);
+out:
+    if (ws) so_free(ws);
+    if (ps) so_free(ps);
+    if (P) expr_free(P);
+    if (y) expr_free(y);
+    if (w0) expr_free(w0);
+    expr_free(w);
+    return r;
+}
+
+/* The order m of the zero at 0 of the one-argument head F (F[w] = c w^m +
+ * ...), 0 when F[0] != 0; false when a short expansion does not tell. */
+static bool series_head_zero_order(Expr* head, int64_t pad, SoRat* m) {
+    Expr* w = mk_symbol("Series`Private`vw");
+    Expr* zero = expr_new_integer(0);
+    Expr* Fw = simp(mk_fn(expr_copy(head), (Expr*[]){ expr_copy(w) }, 1));
+    bool ok = false;
+    SeriesObj* s = Fw ? so_hint_expand(Fw, w, zero, NULL, 0, pad < 4 ? 4 : pad) : NULL;
+    if (s) {
+        int64_t e1 = so_first_nonzero_exp(s, s->nmin);
+        if (e1 != INT64_MAX && e1 >= 0) { m->n = e1; m->d = s->den; ok = so_rat_norm(m); }
+        so_free(s);
+    }
+    if (Fw) expr_free(Fw);
+    expr_free(zero);
+    expr_free(w);
+    return ok;
+}
+
+static int series_valuation_hint(Expr* e, Expr* x, Expr* x0, const AssumeCtx* assume,
+                                 int tsign, int64_t pad, int depth, SoRat* v) {
+    if (so_poll_abort()) return 0;
+    if (expr_free_of(e, x)) {
+        if (is_lit_zero(e)) return -1;
+        v->n = 0; v->d = 1;
+        return 1;
+    }
+    if (expr_eq(e, x)) { v->n = is_lit_zero(x0) ? 1 : 0; v->d = 1; return 1; }
+    if (e->type != EXPR_FUNCTION) return 0;
+    Expr* hd = e->data.function.head;
+    const char* h = hd->type == EXPR_SYMBOL ? hd->data.symbol.name : NULL;
+    size_t na = e->data.function.arg_count;
+    if (h == SYM_Times) {
+        SoRat acc = { 0, 1 };
+        for (size_t i = 0; i < na; i++) {
+            SoRat t;
+            int r = series_valuation_hint(e->data.function.args[i], x, x0, assume, tsign, pad, depth + 1, &t);
+            if (r != 1) return r;                       /* a zero factor: zero */
+            if (!so_rat_add(acc, t, &acc)) return 0;
+        }
+        *v = acc;
+        return 1;
+    }
+    if (h == SYM_Power && na == 2) {
+        SoRat r, t;
+        if (!so_rat_of(e->data.function.args[1], &r)) return 0;
+        int k = series_valuation_hint(e->data.function.args[0], x, x0, assume, tsign, pad, depth + 1, &t);
+        if (k == -1) return r.n > 0 ? -1 : 0;
+        if (k != 1) return 0;
+        return so_rat_mul(r, t, v) ? 1 : 0;
+    }
+    if (h == SYM_Plus) {
+        SoRat mn = { 0, 1 };
+        size_t nmin = 0, nlive = 0;
+        int unknown = 0;
+        for (size_t i = 0; i < na; i++) {
+            SoRat t;
+            int r = series_valuation_hint(e->data.function.args[i], x, x0, assume, tsign, pad, depth + 1, &t);
+            if (r == -1) continue;
+            if (r == 0) { unknown = 1; break; }
+            if (nlive == 0 || so_rat_cmp(t, mn) < 0) { mn = t; nmin = 1; }
+            else if (so_rat_cmp(t, mn) == 0) nmin++;
+            nlive++;
+        }
+        if (!unknown && nlive == 0) return -1;
+        if (!unknown && nmin == 1) { *v = mn; return 1; }
+        /* A tie (or an unknown term): the common-argument rule. */
+        const Expr* w = series_find_carrier(e, x);
+        if (w) {
+            int res = 0;
+            Expr* wc = expr_copy((Expr*)w);
+            SeriesObj* ws = so_hint_expand(wc, x, x0, assume, tsign, pad);
+            if (ws) {
+                Expr* w0 = NULL;
+                SoRat vw = { 0, 1 };
+                bool have_vw = false;
+                for (size_t i = 0; i < ws->coef_count; i++) {
+                    int64_t ex = ws->nmin + (int64_t)i;
+                    if (ex < 0 && !is_lit_zero(ws->coefs[i])) { have_vw = false; w0 = NULL; break; }
+                    if (ex == 0) w0 = ws->coefs[i];
+                    if (ex > 0 && !is_lit_zero(ws->coefs[i])) {
+                        vw.n = ex; vw.d = ws->den; have_vw = so_rat_norm(&vw); break;
+                    }
+                }
+                Expr* w0c = w0 ? expr_copy(w0) : expr_new_integer(0);
+                so_free(ws);
+                if (!have_vw && is_lit_zero(w0c)) {
+                    /* w vanishes to the short order: its own hint */
+                    have_vw = series_valuation_hint(wc, x, x0, assume, tsign, pad, depth + 1, &vw) == 1 &&
+                              vw.n > 0;
+                }
+                if (have_vw && expr_free_of(w0c, x)) {
+                    Expr* y = mk_symbol("Series`Private`vy");
+                    Expr* P = simp(replace_all_of(e, wc, y));
+                    SoRat m;
+                    int pr = P ? series_valuation_hint(P, y, w0c, assume, 0, pad, depth + 1, &m) : 0;
+                    if (pr == 1 && so_rat_mul(m, vw, v)) res = 1;
+                    else if (pr == -1) res = -1;
+                    if (P) expr_free(P);
+                    expr_free(y);
+                }
+                expr_free(w0c);
+            }
+            expr_free(wc);
+            if (res != 0) return res;
+        }
+        if (depth == 0) return 0;
+        SoRat lo = (nlive > 0 && !unknown) ? mn : (SoRat){ 0, 1 };
+        int64_t start = so_rat_ceil_mul(lo, (SoRat){ 1, 1 });
+        if (start < 0 || ci_add_i64(start, pad, &start)) start = pad;
+        return series_valuation_by_expansion(e, x, x0, assume, tsign, start, v);
+    }
+    /* F[u]: one argument, a symbolic head, the only x-dependence in u. */
+    if (h && na == 1 && !expr_free_of(e->data.function.args[0], x)) {
+        Expr* u = e->data.function.args[0];
+        SoRat vu;
+        int r = series_valuation_hint(u, x, x0, assume, tsign, pad, depth + 1, &vu);
+        if (r == 1 && vu.n > 0) {
+            SoRat m;
+            if (series_head_zero_order(hd, pad, &m)) {
+                if (m.n == 0) { v->n = 0; v->d = 1; return 1; }
+                return so_rat_mul(m, vu, v) ? 1 : 0;
+            }
+        } else if (r == 1 && vu.n == 0) {
+            arith_warnings_mute_push();
+            Expr* Fu0 = eval_and_free(replace_all_of(e, x, x0));
+            arith_warnings_mute_pop();
+            bool nz = Fu0 && expr_free_of(Fu0, x) && !has_infinity(Fu0) &&
+                      expr_is_numeric_quantity(Fu0) && zero_test_decide(Fu0) == ZERO_TEST_FALSE;
+            if (Fu0) expr_free(Fu0);
+            if (nz) { v->n = 0; v->d = 1; return 1; }
+        }
+    }
+    if (depth == 0) return 0;
+    return series_valuation_by_expansion(e, x, x0, assume, tsign, pad, v);
 }
 
 static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
@@ -11171,9 +12259,12 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
      * Series[x, {x, 0, 2^62}] used to size that buffer unchecked and segfault
      * -- aborts with General::nomem, the reference's answer to a computation
      * that cannot fit.  Each slot costs at least a pointer and an Expr. */
+    /* A very negative order (the coefficients of 1/x^100 from x^-100 on)
+     * needs no slots at all; it is not a refusal. */
     if (!leading_only &&
         (n > INT64_MAX - SERIES_ORDER_SLACK ||
-         !mth_alloc_ok(n + SERIES_ORDER_SLACK, sizeof(Expr*) + sizeof(Expr), NULL))) {
+         (n + SERIES_ORDER_SLACK > 0 &&
+          !mth_alloc_ok(n + SERIES_ORDER_SLACK, sizeof(Expr*) + sizeof(Expr), NULL)))) {
         expr_free(f_eval);
         expr_free(x0_eval);
         return mth_nomem_abort();
@@ -11286,16 +12377,19 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
         if (at0 || atinf) {
             /* Expand every MeijerG / BesselK node of f in place (a product such
              * as 2 z^(a+1/2) BesselK[1, 2 Sqrt[z]] is the common shape: it is
-             * what a G^{2,0}_{0,2} reduces to). At most a few rounds: each
-             * replacement removes one node. */
-            for (int round = 0; round < 4; round++) {
+             * what a G^{2,0}_{0,2} reduces to). Every node is expanded --
+             * each replacement removes one; a replacement that leaves the
+             * expression unchanged ends the loop. */
+            for (;;) {
                 const Expr* node = NULL;
                 Expr* E = meijerg_series_find(f_eval, x, at0, &node, (n < 0 ? 0 : n) + 1);
                 if (!E) break;
                 Expr* nf = eval_and_free(replace_all_of(f_eval, (Expr*)node, E));
                 expr_free(E);
+                bool same = expr_eq(nf, f_eval);
                 expr_free(f_eval);
                 f_eval = nf;
+                if (same || so_poll_abort()) break;
             }
         }
     }
@@ -11911,8 +13005,6 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
      * tight pad only in the residues that actually need it. */
     bool x0_is_numeric = expr_is_numeric_like(x0_use);
     int64_t pad = x0_is_numeric ? 12 : 2;
-    /* Budget of a blind widening retry (below): input leaves times order. */
-#define SERIES_BLIND_RETRY_WORK INT64_C(4096)
 
     /* The pad is a guess: every order of pole that flows through so_inv /
      * so_mul (an Apart-merged denominator e^7 + e^8, 1/e^k squared up by
@@ -11922,26 +13014,49 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
      * Series[Sqrt[(1+e)^2+e^6]/(e^7 (1+e)), {e,0,0}] gave 1/e^7 + O[e]^-1
      * and SeriesCoefficient read the missing e^-1 coefficient as 0 -- a
      * zero residue that made ParallelMixedTower certify an elementary
-     * integral non-elementary.  So measure the shortfall and re-expand with
-     * the pad widened by exactly that much.  The same holds at a SYMBOLIC
-     * centre: Series[(Sin[x-a]-(x-a))/(x-a)^7, {x,a,0}] came back with every
-     * term lost (O[x-a]^-5) and SeriesCoefficient then read zeros out of the
-     * gap.  The tight symbolic pad stays (see above), so a symbolic centre
-     * pays for a wider expansion only when the first one is measurably short
-     * -- the common, DSolve-style expansion that already reaches its O-term
-     * costs nothing extra.  The loop is bounded by rounds, not by order --
-     * each round adds the measured deficit, which is finite for a fixed input.
+     * integral non-elementary.  So the expansion is repeated, wider, until it
+     * reaches the requested order.  There is no round limit and no work
+     * budget; three kinds of shortfall, each with its own widening:
      *
-     * Two more shortfalls have no deficit to measure, and widen geometrically
-     * (the part of the internal order beyond the request doubles per round):
-     *   - the leading-term form x -> x0 found no nonzero coefficient at all
-     *     (Series[x^20, x -> 0] is zero to the default internal order);
-     *   - the expansion declined because a denominator or a fractional-power
-     *     base vanished to the whole internal order (g_so_vanished:
-     *     1/(x^20 + x^21), x^13/Sin[x^13] at {x, 0, 0}).
-     * Neither retries past the round bound or the work budget below; a
-     * leading-term call that still finds nothing is left unevaluated rather
-     * than answered with a series that claims nothing (an empty O-term). */
+     *   1. MEASURED: the series came back with an O-term below the request.
+     *      Widen by exactly the shortfall (extrapolated by the last round's
+     *      yield when the loss grows with the order).  The tight symbolic pad
+     *      stays (see above), so a symbolic centre pays for a wider expansion
+     *      only when the first one is measurably short -- the common,
+     *      DSolve-style expansion that already reaches its O-term costs
+     *      nothing extra.
+     *   2. VANISHED: a denominator or fractional-power base was zero to the
+     *      whole internal order (1/(x^20 + x^21), x^13/Sin[x^13] at
+     *      {x, 0, 0}, the g[f[x]] of a deep cancellation that vanishes to
+     *      x^165).  The node that vanished is known (g_so_vanish_node), and
+     *      its valuation is DERIVED on its own (series_valuation_hint: the
+     *      structural rules for products, powers and compositions, the
+     *      common-argument rule for a sum of functions of one inner
+     *      expression, and only failing those an expansion of that node
+     *      alone), so the internal order moves to request + deficit in one
+     *      step instead of doubling the whole expansion blindly.
+     *   3. LEADING-TERM form x -> x0 with every computed coefficient zero:
+     *      the valuation of f itself is derived the same way.
+     *
+     * Only when no valuation can be derived does the order double.
+     *
+     * Termination.  A function analytic at x0 -- or Laurent or Puiseux
+     * there -- that is not identically zero has a FINITE valuation v, and
+     * every quantity the loop compares against grows with the internal
+     * order: a doubling or derived step therefore reaches v + request after
+     * finitely many rounds.  What could keep it widening forever is an
+     * IDENTICALLY ZERO expression (Sin[x]^2 + Cos[x]^2 - 1 as a denominator
+     * or in leading-term form): after the first blind round that expression
+     * is put to the zero test (zero_test_decide), and a zero verdict (or an
+     * undecided one) ends the loop -- a vanished denominator declines, an
+     * identically zero leading-term input answers 0.  An essential
+     * singularity or flat function (Exp[-1/x^2]) never comes back as a zero
+     * series: its expansion declines structurally, which is a genuine
+     * decline and leaves the loop at once.  A measured shortfall that makes
+     * no progress between two rounds (a kernel whose series is inherently
+     * finite) also ends it, with the honest O-term it has.  The cooperative
+     * poll (so_poll_abort) ends any round early under TimeConstrained,
+     * MemoryConstrained or an interrupt. */
     /* Side of the expansion point, for the branch phase of fractional powers
      * (so_pow_lead_coef): +Infinity is the u = 1/x > 0 remap; at a finite
      * point only an assumption (x > x0 / x < x0) decides it. */
@@ -11959,7 +13074,9 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
      * pass), so a widening round raises the target with the order: otherwise
      * f[x]/x^3 at {x, 0, 0} stayed one term short however wide the pad. */
     int64_t ctx_target = order;
-    int64_t f_leaves = -1;                 /* size of f_use, once a blind retry asks */
+    int64_t prev_have = INT64_MIN, prev_grow = 0;   /* measured rounds' yield */
+    bool blind_tested = false;                      /* zero test spent */
+    bool ident_zero = false;                        /* f is identically 0 */
     SeriesCtx ctx;
     for (int round = 0; ; round++) {
         SeriesCtx c0 = {
@@ -11973,49 +13090,124 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
         };
         ctx = c0;
         int saved_vanished = g_so_vanished;
+        Expr* saved_vnode = g_so_vanish_node;
         g_so_vanished = 0;
+        g_so_vanish_node = NULL;
         s = series_expand(f_use, &ctx);
         bool vanished = g_so_vanished != 0;
+        Expr* vnode = g_so_vanish_node;
         g_so_vanished = saved_vanished;
-        if (round >= 4 || g_so_overflow) break;
-        int64_t grow;                                       /* exponent units */
-        bool blind = false;                                 /* no deficit measured */
+        g_so_vanish_node = saved_vnode;
+        if (g_so_overflow || so_poll_abort()) { if (vnode) expr_free(vnode); break; }
+        int64_t grow = 0;                                   /* exponent units */
         if (!s) {
-            if (!vanished) break;                           /* a genuine decline */
-            grow = pad << round;
-            blind = true;
+            if (!vanished) { if (vnode) expr_free(vnode); break; }   /* a genuine decline */
+            /* 2. VANISHED: derive the valuation of the node that vanished.
+             * A Power[D, -k] needs D to its valuation and k times that much
+             * relative precision; any other node's pole order is -v. */
+            Expr* node = vnode ? vnode : f_use;
+            Expr* D = node;
+            SoRat k = { 1, 1 };
+            if (has_symbol_head(node, "Power") && node->data.function.arg_count == 2 &&
+                so_rat_of(node->data.function.args[1], &k) && k.n < 0) {
+                D = node->data.function.args[0];
+                k.n = -k.n;
+            } else {
+                k.n = -1;                                   /* a pole: -v(node) */
+            }
+            SoRat v;
+            int hv = series_valuation_hint(D, x_use, x0_use, assume, tsign, pad, 1, &v);
+            if (hv == 1 && k.n > 0) {
+                int64_t need = so_rat_ceil_mul(v, k);       /* order D must reach */
+                if (need > 0 && !ci_add_i64(need, pad, &grow)) {
+                    if (grow > internal_order - order) grow -= internal_order - order;
+                    else grow = pad;
+                } else {
+                    grow = 0;
+                }
+            }
+            if (grow <= 0) {
+                /* No valuation: the vanishing part might be identically zero.
+                 * Settle that once, then double. */
+                if (!blind_tested && round >= 1) {
+                    blind_tested = true;
+                    ZeroTestResult zt = zero_test_decide(D);
+                    if (zt != ZERO_TEST_FALSE) { if (vnode) expr_free(vnode); break; }
+                }
+                grow = internal_order - order > pad ? internal_order - order : pad;
+            }
+            if (vnode) expr_free(vnode);
         } else if (leading_only) {
+            if (vnode) expr_free(vnode);
             if (so_first_nonzero_exp(s, s->nmin) != INT64_MAX) break;
-            grow = pad << round;
-            blind = true;
+            /* 3. LEADING-TERM form, zero to the internal order. */
+            SoRat v;
+            int hv = series_valuation_hint(f_use, x_use, x0_use, assume, tsign, pad, 0, &v);
+            if (hv == -1) { ident_zero = true; so_free(s); s = NULL; break; }
+            if (hv == 1) {
+                int64_t need = so_rat_ceil_mul(v, (SoRat){ 1, 1 });
+                if (need >= 0 && !ci_add_i64(need, pad + 1, &grow))
+                    grow = grow > internal_order ? grow - internal_order : 0;
+                else
+                    grow = 0;
+            }
+            if (grow <= 0) {
+                if (!blind_tested && round >= 1) {
+                    blind_tested = true;
+                    ZeroTestResult zt = zero_test_decide(f_use);
+                    if (zt == ZERO_TEST_TRUE) { ident_zero = true; so_free(s); s = NULL; break; }
+                    if (zt == ZERO_TEST_UNKNOWN) break;     /* left unevaluated below */
+                }
+                grow = internal_order - order > pad ? internal_order - order : pad;
+            }
         } else {
+            if (vnode) expr_free(vnode);
+            /* 1. MEASURED shortfall. */
             int64_t want;                                   /* numerator units */
             if (ci_mul_i64(target_exp_n, s->den, &want) || want == INT64_MAX) break;
             want += 1;
             if (s->order >= want) break;
+            int64_t have = s->order / s->den;               /* exponent units */
+            /* No progress since the last round: the shortfall is not a pad
+             * effect (an inherently finite kernel); keep the honest O-term. */
+            if (prev_have != INT64_MIN && have <= prev_have) break;
             grow = (want - s->order + s->den - 1) / s->den;
+            /* The last round bought have - prev_have orders for prev_grow:
+             * when the loss grows with the order, extrapolate. */
+            if (prev_have != INT64_MIN && have - prev_have < prev_grow) {
+                int64_t scaled;
+                if (!ci_mul_i64(grow, prev_grow, &scaled)) {
+                    int64_t g2 = scaled / (have - prev_have);
+                    if (g2 > grow) grow = g2;
+                }
+            }
+            prev_have = have;
+            prev_grow = grow;
             if (grow <= 0) break;
         }
         if (ctx.pending_add_const) { expr_free(ctx.pending_add_const); ctx.pending_add_const = NULL; }
         if (ctx.pending_log_coef) { expr_free(ctx.pending_log_coef); ctx.pending_log_coef = NULL; }
         if (ctx.pending_discriminator) { expr_free(ctx.pending_discriminator); ctx.pending_discriminator = NULL; }
         if (s) { so_free(s); s = NULL; }
-        int64_t next;
-        if (ci_add_i64(internal_order, grow, &next) || next - order > 16 * SERIES_ORDER_SLACK) break;
-        /* A blind retry may be a long way from the order it needs: g[f[x]]
-         * with f, g compositions of six trigonometric heads vanishes to
-         * x^165, and re-expanding that whole tree at order 100-200 is
-         * minutes of work that Limit's series probe (which escalates its own
-         * order and moves on when Series declines) used to skip.  So a blind
-         * retry is taken only while its work -- input size times order -- is
-         * small; a small input such as 1/(x^20 + x^21) retries freely.  A
-         * measured deficit is never gated: it is what the result lacks. */
-        if (blind) {
-            if (f_leaves < 0) f_leaves = so_leaf_count(f_use);
-            if (f_leaves > SERIES_BLIND_RETRY_WORK / next) break;
+        int64_t next, nt;
+        if (ci_add_i64(internal_order, grow, &next) || ci_add_i64(ctx_target, grow, &nt)) {
+            g_so_overflow |= SO_OVF_GRID;                    /* past int64: cannot be held */
+            break;
         }
         internal_order = next;
-        ctx_target += grow;
+        ctx_target = nt;
+    }
+    if (ident_zero) {
+        /* The leading-term form of an identically zero input: its value. */
+        if (ctx.pending_add_const) expr_free(ctx.pending_add_const);
+        if (ctx.pending_log_coef) expr_free(ctx.pending_log_coef);
+        if (ctx.pending_discriminator) expr_free(ctx.pending_discriminator);
+        if (at_infinity) { expr_free(f_sub_owned); expr_free(u_sym); expr_free(x0_use); }
+        else             expr_free(x0_eval);
+        if (f_body_owned) expr_free(f_body_owned);
+        expr_free(f_eval);
+        if (prefactor) expr_free(prefactor);
+        return expr_new_integer(0);
     }
     /* A leading-term call whose expansion is zero to every order tried has no
      * leading term to report: leave it unevaluated. */
@@ -12057,7 +13249,9 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
             target_num += 1;
         }
         if (s->order > target_num) {
-            SeriesObj* t = so_alloc(s->x, s->x0, s->nmin, target_num, s->den);
+            /* A series that vanishes past the target is O[x]^target. */
+            SeriesObj* t = so_alloc(s->x, s->x0, s->nmin < target_num ? s->nmin : target_num,
+                                    target_num, s->den);
             for (size_t i = 0; i < t->coef_count && i < s->coef_count; i++) {
                 so_set_coef(t, i, expr_copy(s->coefs[i]));
             }
@@ -12995,7 +14189,12 @@ Expr* builtin_seriescoefficient(Expr* res) {
     /* Expand to an order that includes (x - x0)^k: ceil(k), at least 0. */
     int64_t order = kn <= 0 ? 0 : kn / kd + (kn % kd != 0);
     Expr* result = NULL;
-    for (int round = 0; round < 4; round++) {
+    /* Re-expand until the coefficient is determined: Series reaches the order
+     * it is asked for (see the widening loop in do_series_single_dense), so a
+     * shortfall here is rare; each retry asks for more, and one whose O-term
+     * did not move ends the loop (the call stays unevaluated). */
+    int64_t prev_nmax_q = INT64_MIN;          /* O-term of the last try, x-units */
+    for (;;) {
         Expr* call = mk_fn2("Series", expr_copy(f),
                             mk_fn(mk_symbol("List"),
                                   (Expr*[]){ expr_copy(x_arg), expr_copy(x0_arg),
@@ -13033,8 +14232,9 @@ Expr* builtin_seriescoefficient(Expr* res) {
                      * coefficient -- it is not 0.  Expand further: by the
                      * measured shortfall, plus one. */
                     int64_t more = (g - nmax) / den + 2, next;
-                    if (!ci_add_i64(order, more, &next) &&
-                        next - order <= SERIES_ORDER_SLACK) {
+                    int64_t nq = nmax / den;
+                    if (nq > prev_nmax_q && !ci_add_i64(order, more, &next)) {
+                        prev_nmax_q = nq;
                         order = next;
                         retry = true;
                     }

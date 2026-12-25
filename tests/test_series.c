@@ -127,11 +127,13 @@ static void test_series_large_puiseux_denominator(void) {
                     "Times[Power[x, Rational[1, 1000000]], SeriesData[x, 0, List[1, 0, Rational[-1, 6]], 1, 5, 1]]");
     assert_fullform("Series[(x - 1)^(1/1000000) Cos[x - 1], {x, 1, 3}]",
                     "Times[Power[Plus[-1, x], Rational[1, 1000000]], SeriesData[x, 1, List[1, 0, Rational[-1, 2]], 0, 4, 1]]");
-    /* an intrinsically fine grid is declined with Series::pgrid, not a crash */
-    assert_fullform("Quiet[Check[Series[x^(1/1000000) + x, {x, 0, 2}], \"pgrid\", Series::pgrid]]",
-                    "\"pgrid\"");
-    assert_fullform("Quiet[Series[(x + x^2)^(1/1000000), {x, 0, 2}]]",
-                    "Series[Power[Plus[x, Power[x, 2]], Rational[1, 1000000]], List[x, 0, 2]]");
+    /* an intrinsically fine grid is expanded densely: expensive, not refused */
+    assert_fullform("With[{s = Series[x^(1/1000) + x, {x, 0, 2}]}, "
+                    "{s[[4]], s[[5]], s[[6]], Normal[s] === x^(1/1000) + x}]",
+                    "List[1, 2001, 1000, True]");
+    assert_fullform("With[{s = Series[(x + x^2)^(1/1000000), {x, 0, 2}]}, "
+                    "{s[[4]], s[[5]], s[[6]], Normal[s] === x^(1/1000000) + x^(1000001/1000000)/1000000}]",
+                    "List[1, 2000001, 1000000, True]");
     assert_fullform("Normal[Series[1/k^(1 + 10^-13), {k, Infinity, 4}]]",
                     "Power[Power[k, -1], Rational[10000000000001, 10000000000000]]");
 }

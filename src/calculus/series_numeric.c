@@ -42,7 +42,12 @@
 #ifdef USE_MPFR
 #include <mpfr.h>
 
-/* Largest expansion order handled numerically (an order past it declines). */
+/* A STRATEGY threshold, not an order limit: the numeric recurrences here are
+ * O(N^2) MPFR operations, so past this order series_inexact_taylor declines
+ * and builtin_series takes the exact path (rationalise, expand through the
+ * FLINT arithmetic, numericalise), which computes every requested term.  The
+ * same holds for every other decline in this file (an integer power past
+ * 2^30, an unresolved coefficient): the exact path answers instead. */
 #define TS_MAX_TERMS 4096
 
 typedef struct {

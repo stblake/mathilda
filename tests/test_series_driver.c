@@ -194,13 +194,11 @@ static void test_complex_centre_printing(void) {
                       "E^(-1 + 2*I) + E^(-1 + 2*I) (x + 1 - 2 I) + O[x + 1 - 2 I]^2");
 }
 
-/* An order too large to expand says so (it was reported as a fractional
- * exponent grid), through the message funnel. */
+/* There is no order limit: an expansion too large to finish is stopped by the
+ * user's TimeConstrained / MemoryConstrained, never refused up front. */
 static void test_order_limit_message(void) {
-    assert_fullform("Check[Series[Exp[x], {x, 0, 100000000}], \"msg\", Series::ordlim]",
-                    "\"msg\"");
-    assert_fullform("Quiet[Series[Exp[x], {x, 0, 100000000}]]",
-                    "Series[Power[E, x], List[x, 0, 100000000]]");
+    assert_fullform("TimeConstrained[Series[Exp[x], {x, 0, 100000000}], 1]", "$Aborted");
+    assert_fullform("MemoryConstrained[Series[Exp[x], {x, 0, 100000000}], 10^7]", "$Aborted");
 }
 
 int main(void) {
