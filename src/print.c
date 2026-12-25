@@ -3087,6 +3087,17 @@ static bool series_extract_negative(Expr* x0, Expr** abs_out) {
     return false;
 }
 
+/* -v for an exact or machine real number v (integer, bigint, rational,
+ * real), freshly owned; NULL for anything else. */
+static Expr* print_negate_number(const Expr* v) {
+    int64_t rn, rd;
+    if (v->type == EXPR_INTEGER) return print_neg_int(v->data.integer);
+    if (v->type == EXPR_BIGINT) return negate_bigint((Expr*)v);
+    if (v->type == EXPR_REAL) return expr_new_real(-v->data.real);
+    if (is_rational(v, &rn, &rd) && rn != INT64_MIN) return make_rational_neg(rn, rd);
+    return NULL;
+}
+
 /* Builds (x - x0), or just x when x0 is a literal zero. The result is a
  * fresh expression owned by the caller. Negative centres are normalised
  * (e.g. x - (-2) becomes x + 2, x - (-Pi) becomes x + Pi) so that the Plus
@@ -3099,6 +3110,46 @@ static Expr* series_build_base(Expr* x, Expr* x0) {
     if (series_extract_negative(x0, &absx0)) {
         Expr* args[2] = { expr_copy(x), absx0 };
         return expr_new_function(expr_new_symbol(SYM_Plus), args, 2);
+    }
+
+    /* A complex centre a + b I is a single atom-like number to the Plus
+     * printer, so Times[-1, Complex[a, b]] printed as "- a + b I" and the
+     * base read as x - a + b I, the conjugate centre's base (centre 1 + I
+     * printed x - 1 + I).  Negate the number itself, x - (a + b I) =
+     * x + (-a) + Complex[0, -b]: as separate Plus terms the printer gives
+     * each part its own sign (x - 1 - I); a single Complex[-1, -1] term
+     * printed as x + -1 - I. */
+    if (x0->type == EXPR_FUNCTION &&
+        x0->data.function.head->type == EXPR_SYMBOL &&
+        x0->data.function.head->data.symbol.name == SYM_Complex &&
+        x0->data.function.arg_count == 2) {
+        Expr* nre = print_negate_number(x0->data.function.args[0]);
+        Expr* nim = nre ? print_negate_number(x0->data.function.args[1]) : NULL;
+        if (nre && nim) {
+            /* -b I as Times[-b, I] (I alone for -b = 1): the Plus printer
+             * signs a Times term by its leading factor (x - 3/4*I), but
+             * printed a negative Complex[0, -3/4] term as + -3/4*I. */
+            Expr* iargs[2] = { expr_new_integer(0), expr_new_integer(1) };
+            Expr* unit = expr_new_function(expr_new_symbol(SYM_Complex), iargs, 2);
+            Expr* negim;
+            if (nim->type == EXPR_INTEGER && nim->data.integer == 1) {
+                expr_free(nim);
+                negim = unit;
+            } else {
+                Expr* targs[2] = { nim, unit };
+                negim = expr_new_function(expr_new_symbol(SYM_Times), targs, 2);
+            }
+            bool re_zero = (nre->type == EXPR_INTEGER && nre->data.integer == 0) ||
+                           (nre->type == EXPR_REAL && nre->data.real == 0.0);
+            if (re_zero) {
+                expr_free(nre);
+                Expr* args[2] = { expr_copy(x), negim };
+                return expr_new_function(expr_new_symbol(SYM_Plus), args, 2);
+            }
+            Expr* args[3] = { expr_copy(x), nre, negim };
+            return expr_new_function(expr_new_symbol(SYM_Plus), args, 3);
+        }
+        if (nre) expr_free(nre);
     }
 
     Expr* neg_args[2] = { expr_new_integer(-1), expr_copy(x0) };
