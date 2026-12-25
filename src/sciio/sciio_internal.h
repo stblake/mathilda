@@ -179,6 +179,12 @@ bool sio_opt_bool(const SioRequest* rq, const char* name, bool* out);
  * mth_nomem_exception(). */
 void* sio_buf_alloc(int64_t count, size_t esz, bool* nomem);
 
+/* Buffers of at least this many bytes are pre-faulted in parallel by
+ * sio_buf_alloc (see sio_prefault). */
+#define SIO_PREFAULT_BYTES ((size_t)8 << 20)
+/* Fault in every page of a fresh buffer, spread over the thread pool. */
+void sio_prefault(void* p, size_t bytes);
+
 /* Element count of dims[0..rank), or -1 on overflow / negative dim. */
 int64_t sio_count(int rank, const int64_t* dims);
 

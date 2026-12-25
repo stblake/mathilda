@@ -57,7 +57,7 @@ void sio_hdf5_global_init(void)
 /* Bytes per block for a direct read (the destination is the read buffer) and
  * for a widening read (a scratch block that should stay in cache). */
 #define H5_DIRECT_BLOCK  ((int64_t)64 << 20)
-#define H5_WIDEN_BLOCK   ((int64_t)1 << 20)
+#define H5_WIDEN_BLOCK   ((int64_t)16 << 20)   /* widened in parallel (sio_widen) */
 
 /* ------------------------------------------------------------- the listing */
 

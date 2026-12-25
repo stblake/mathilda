@@ -600,8 +600,34 @@ void* sio_buf_alloc(int64_t count, size_t esz, bool* nomem)
         *nomem = true;
         mth_message("General", "nomem",
                     "The current computation was aborted because there was insufficient memory available to complete the computation.");
+        return NULL;
     }
+    if (bytes >= SIO_PREFAULT_BYTES) sio_prefault(p, bytes);
     return p;
+}
+
+/* Touch one byte per page of a fresh buffer, in parallel. The first write to
+ * a page of a large malloc'd block faults it in (and zeroes it), and inside a
+ * library read that happens serially, one page at a time: measured on a
+ * 10^8-double HDF5 read, the faults were half of the 0.51 s. Spread over the
+ * thread pool they cost a fraction, and the library then writes into mapped
+ * memory (0.51 s -> 0.26 s). */
+typedef struct { char* p; size_t pages; } PfCtx;
+
+static bool pf_chunk(void* vctx, size_t lo, size_t hi)
+{
+    PfCtx* c = (PfCtx*)vctx;
+    size_t i;
+    for (i = lo; i < hi; i++) c->p[i * 4096] = 0;
+    return true;
+}
+
+void sio_prefault(void* p, size_t bytes)
+{
+    PfCtx c;
+    c.p = (char*)p;
+    c.pages = bytes / 4096;
+    if (c.pages > 0) nd_parallel_for_grain(c.pages, 512, pf_chunk, &c);
 }
 
 /* Half-precision bits -> float (exact: every half is a float). */
@@ -630,7 +656,30 @@ static float half_to_float(uint16_t h)
     return f;
 }
 
+typedef struct { SioType t; const void* src; void* dst; int64_t off; } WidenCtx;
+static void sio_widen_serial(SioType t, const void* src, void* dst, int64_t off, int64_t n);
+
+static bool widen_chunk(void* vctx, size_t lo, size_t hi)
+{
+    WidenCtx* c = (WidenCtx*)vctx;
+    size_t ss = sio_type_size(c->t);
+    sio_widen_serial(c->t, (const char*)c->src + lo * ss, c->dst, c->off + (int64_t)lo, (int64_t)(hi - lo));
+    return true;
+}
+
 void sio_widen(SioType t, const void* src, void* dst, int64_t off, int64_t n)
+{
+    /* In place (src == dst, the Boolean normalisation) stays serial. */
+    if (n >= 65536 && src != dst) {
+        WidenCtx c;
+        c.t = t; c.src = src; c.dst = dst; c.off = off;
+        nd_parallel_for_grain((size_t)n, 65536, widen_chunk, &c);
+        return;
+    }
+    sio_widen_serial(t, src, dst, off, n);
+}
+
+static void sio_widen_serial(SioType t, const void* src, void* dst, int64_t off, int64_t n)
 {
     int64_t i;
     switch (t) {
@@ -1249,13 +1298,16 @@ static void int_range(SioType t, int64_t* lo, uint64_t* hi)
 }
 
 /* Parallel narrowing kernels for sio_convert_for_write. */
-typedef struct { const int64_t* src; void* dst; SioType t; } NarrowCtx;
+typedef struct { const int64_t* src; void* dst; SioType t; int64_t lo; uint64_t hi; } NarrowCtx;
 
 static bool narrow_chunk(void* vctx, size_t lo, size_t hi)
 {
     NarrowCtx* c = (NarrowCtx*)vctx;
     const int64_t* s = c->src;
     size_t i;
+    int64_t mn = INT64_MAX, mx = INT64_MIN;
+    for (i = lo; i < hi; i++) { if (s[i] < mn) mn = s[i]; if (s[i] > mx) mx = s[i]; }
+    if (hi > lo && (mn < c->lo || (mx > 0 && (uint64_t)mx > c->hi))) return false;
     switch (c->t) {
     case SIO_I8:  for (i = lo; i < hi; i++) ((int8_t*)c->dst)[i] = (int8_t)s[i]; break;
     case SIO_I16: for (i = lo; i < hi; i++) ((int16_t*)c->dst)[i] = (int16_t)s[i]; break;
@@ -1335,14 +1387,23 @@ void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool*
             return NULL;
         }
         s = (const int64_t*)v->data;
-        (void)lo; (void)hi;
-        if (!sio_int_range_ok(v, t, what)) return NULL;
+        if (v->type == SIO_U64) {
+            mth_message("Export", "range", "Cannot write %s as %s: it holds integers of 2^63 or more.", what, sio_type_name(t));
+            return NULL;
+        }
+        /* One parallel pass converts and range-checks together; on a value
+         * out of range the buffer is discarded and the offender reported. */
+        int_range(t, &lo, &hi);
         out = sio_buf_alloc(n, sio_type_size(t), &nomem);
         if (!out) return NULL;
         {
             NarrowCtx c;
-            c.src = s; c.dst = out; c.t = t;
-            nd_parallel_for((size_t)n, narrow_chunk, &c);
+            c.src = s; c.dst = out; c.t = t; c.lo = lo; c.hi = hi;
+            if (!nd_parallel_for_grain((size_t)n, 65536, narrow_chunk, &c)) {
+                free(out);
+                (void)sio_int_range_ok(v, t, what);      /* emits Export::range */
+                return NULL;
+            }
         }
         return out;
     }

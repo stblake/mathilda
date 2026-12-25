@@ -284,6 +284,11 @@ Expr* sio_grib_import(const SioRequest* rq)
     const char* key = NULL;
     const char* name = rq->elem;
     bool counted_only = false;
+    bool big_ok = false;
+    unsigned char* filled = NULL;
+    double* big = NULL;
+    int64_t big_n = -1, big_d[2] = {0, 0};
+    int big_r = 0;
 
     if (!name || strcmp(name, "Datasets") == 0) el = GE_DATASETS;
     else if (strcmp(name, "Data") == 0) el = GE_DATA;
@@ -365,6 +370,16 @@ Expr* sio_grib_import(const SioRequest* rq)
         return out;
     }
 
+    /* Several fields of one shape are decoded straight into one rank-3
+     * buffer (allocated, and pre-faulted in parallel, on the first field):
+     * a List of equal packed matrices IS that array, and building it directly
+     * saves a buffer per message and the evaluator's repack of the List. A
+     * field of another shape, or a bitmap that may produce Missing[], falls
+     * back to one array per message. */
+    big_ok = el == GE_DATA && single < 0 && nsel > 1;
+    filled = big_ok ? (unsigned char*)calloc((size_t)nsel, 1) : NULL;
+    if (big_ok && !filled) big_ok = false;
+
     /* Stream the messages; fill results[j] for every j with order[j] == idx. */
     for (k = 0; k < nmsg; k++) {
         int64_t j;
@@ -372,6 +387,64 @@ Expr* sio_grib_import(const SioRequest* rq)
         h = codes_handle_new_from_file(NULL, f, PRODUCT_GRIB, &err);
         if (!h) break;
         for (j = 0; j < nsel; j++) if ((single >= 0 ? single : order[j]) == k) { wanted = true; break; }
+        if (wanted && big_ok) {
+            size_t n = 0, got;
+            long bitmap = 0;
+            int64_t dims[2];
+            bool tr;
+            int r;
+            codes_get_size(h, "values", &n);
+            codes_get_long(h, "bitmapPresent", &bitmap);
+            r = field_shape(h, n, dims, &tr);
+            if (bitmap && rq->mv_mode != SIO_MV_NONE) big_ok = false;
+            else if (big_n < 0) {
+                bool nomem;
+                big_n = (int64_t)n; big_r = r; big_d[0] = dims[0]; big_d[1] = r == 2 ? dims[1] : 0;
+                big = (double*)sio_buf_alloc((int64_t)nsel * big_n, sizeof(double), &nomem);
+                if (!big) big_ok = false;
+            } else if ((int64_t)n != big_n || r != big_r || dims[0] != big_d[0] || (r == 2 && dims[1] != big_d[1])) {
+                big_ok = false;
+            }
+            if (big_ok) {
+                int64_t first = -1;
+                for (j = 0; j < nsel; j++) {
+                    if (order[j] != k) continue;
+                    if (first < 0) {
+                        double* slot = big + j * big_n;
+                        got = n;
+                        /* a failure leaves the slot unfilled: reported as truncated below */
+                        if (codes_get_double_array(h, "values", slot, &got) != CODES_SUCCESS || got != n) break;
+                        if (tr) {
+                            double* t = (double*)malloc(n * sizeof(double));
+                            if (!t) break;
+                            memcpy(t, slot, n * sizeof(double));
+                            if (!transpose_in_place(&t, dims[0], dims[1])) { free(t); break; }
+                            memcpy(slot, t, n * sizeof(double));
+                            free(t);
+                        }
+                        first = j;
+                    } else {
+                        memcpy(big + j * big_n, big + first * big_n, n * sizeof(double));
+                    }
+                    filled[j] = 1;
+                }
+                codes_handle_delete(h);
+                if (sio_should_stop()) break;
+                continue;
+            }
+            /* fall back: the fields decoded so far become separate arrays */
+            for (j = 0; j < nsel; j++) {
+                if (filled[j] && big) {
+                    double* c = (double*)malloc((size_t)big_n * sizeof(double));
+                    int64_t one[2];
+                    one[0] = big_d[0]; one[1] = big_d[1];
+                    if (c) memcpy(c, big + j * big_n, (size_t)big_n * sizeof(double));
+                    results[j] = c ? sio_wrap(c, NDT_FLOAT64, big_r, one, rq->array_type) : NULL;
+                }
+            }
+            free(big);
+            big = NULL;
+        }
         if (wanted) {
             Expr* v = per_message(h, el, key, rq);
             bool used = false;
@@ -387,6 +460,24 @@ Expr* sio_grib_import(const SioRequest* rq)
     }
     fclose(f);
     sio_lib_leave();
+    if (big_ok && big) {
+        bool all = true;
+        for (k = 0; k < nsel; k++) if (!filled[k]) all = false;
+        free(filled);
+        free(results);
+        free(order);
+        if (!all) {
+            free(big);
+            mth_message("Import", "fmterr", "Cannot import data as GRIB format (a message is truncated or unreadable).");
+            return sio_failed();
+        }
+        {
+            int64_t dd[3];
+            dd[0] = nsel; dd[1] = big_d[0]; dd[2] = big_d[1];
+            return sio_wrap(big, NDT_FLOAT64, big_r + 1, dd, rq->array_type);
+        }
+    }
+    free(filled);
     for (k = 0; k < nsel; k++)
         if (!results[k]) {
             int64_t j;
@@ -491,21 +582,18 @@ static bool write_field(FILE* f, const double* vals, int64_t nj, int64_t ni, lon
             goto done;
         }
     }
-    buf = (double*)malloc((size_t)n * sizeof(double));
-    if (!buf) goto done;
-    {
+    for (i = 0; i < n; i++) if (isnan(vals[i])) nmiss++;
+    if (nmiss > 0) {
+        /* missing points: a sentinel no value equals, and a bitmap */
         double sentinel = 9999.0;
+        buf = (double*)malloc((size_t)n * sizeof(double));
+        if (!buf) goto done;
         for (i = 0; i < n; i++) if (vals[i] == sentinel) { sentinel = -9.999e20; break; }
-        for (i = 0; i < n; i++) {
-            if (isnan(vals[i])) { buf[i] = sentinel; nmiss++; }
-            else buf[i] = vals[i];
-        }
-        if (nmiss > 0) {
-            codes_set_double(h, "missingValue", sentinel);
-            codes_set_long(h, "bitmapPresent", 1);
-        }
+        for (i = 0; i < n; i++) buf[i] = isnan(vals[i]) ? sentinel : vals[i];
+        codes_set_double(h, "missingValue", sentinel);
+        codes_set_long(h, "bitmapPresent", 1);
     }
-    if (codes_set_double_array(h, "values", buf, (size_t)n) != CODES_SUCCESS) {
+    if (codes_set_double_array(h, "values", buf ? buf : vals, (size_t)n) != CODES_SUCCESS) {
         mth_message("Export", "gribkey", "Cannot encode the values of the GRIB field.");
         goto done;
     }
@@ -529,7 +617,7 @@ Expr* sio_grib_export(const SioRequest* rq)
     const Expr* meta = sio_opt(rq, "Metadata");
     const Expr* geo = sio_opt(rq, "GeoPosition");
     double* vals;
-    bool ok = true, nomem;
+    bool ok = true, nomem, owned = false;
 
     sio_opt_int(rq, "Edition", &edition);
     if (edition != 1 && edition != 2) {
@@ -549,22 +637,27 @@ Expr* sio_grib_export(const SioRequest* rq)
     nj = v.dims[v.rank - 2];
     ni = v.dims[v.rank - 1];
     n = nj * ni;
-    vals = (double*)sio_buf_alloc(v.count, sizeof(double), &nomem);
-    if (!vals) { sio_view_free(&v); return mth_nomem_exception(); }
-    for (i = 0; i < v.count; i++) {
-        double re, im;
-        if (v.missing && v.missing[i]) { vals[i] = NAN; continue; }
-        if (v.type == SIO_U64) re = (double)((const uint64_t*)v.data)[i];
-        else if (v.dtype == NDT_INT64) re = (double)((const int64_t*)v.data)[i];
-        else ndt_get(v.data, (size_t)i, v.dtype, &re, &im);
-        vals[i] = re;
+    if (v.dtype == NDT_FLOAT64 && !v.missing && v.type != SIO_U64) {
+        vals = (double*)v.data;                       /* the buffer itself: no copy */
+    } else {
+        vals = (double*)sio_buf_alloc(v.count, sizeof(double), &nomem);
+        if (!vals) { sio_view_free(&v); return mth_nomem_exception(); }
+        owned = true;
+        for (i = 0; i < v.count; i++) {
+            double re, im;
+            if (v.missing && v.missing[i]) { vals[i] = NAN; continue; }
+            if (v.type == SIO_U64) re = (double)((const uint64_t*)v.data)[i];
+            else if (v.dtype == NDT_INT64) re = (double)((const int64_t*)v.data)[i];
+            else ndt_get(v.data, (size_t)i, v.dtype, &re, &im);
+            vals[i] = re;
+        }
     }
     sio_lib_enter();
     grib_quiet();
     f = fopen(rq->path, "wb");
     if (!f) {
         sio_lib_leave();
-        free(vals);
+        if (owned) free(vals);
         sio_view_free(&v);
         mth_message("Export", "noopen", "Cannot open %s.", rq->path);
         return sio_failed();
@@ -583,7 +676,7 @@ Expr* sio_grib_export(const SioRequest* rq)
     }
     if (fclose(f) != 0) ok = false;
     sio_lib_leave();
-    free(vals);
+    if (owned) free(vals);
     sio_view_free(&v);
     if (!ok) return sio_failed();
     return expr_new_string(rq->path);

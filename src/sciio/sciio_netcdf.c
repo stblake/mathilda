@@ -43,6 +43,7 @@ Expr* sio_netcdf_export(const SioRequest* rq) { return sio_nolib(rq, "libnetcdf"
 #include <netcdf.h>
 
 #define NC_BLOCK ((int64_t)64 << 20)
+#define NC_WIDEN_BLOCK ((int64_t)16 << 20)
 
 static Expr* nc_fail(const char* path)
 {
@@ -528,7 +529,8 @@ static Expr* read_var(const NcVar* v, SioSlab* slab, const SioRequest* rq)
         Expr* out;
         uint8_t* mask = NULL;
         int64_t nmiss = 0;
-        bool is_bool;
+        bool is_bool, narrow;
+        void* scratch = NULL;
 
         for (ax = 0; ax < rank; ax++)
             if (ci_mul_i64(boxn, (int64_t)count[ax], &boxn)) return mth_nomem_abort();
@@ -541,15 +543,28 @@ static Expr* read_var(const NcVar* v, SioSlab* slab, const SioRequest* rq)
         target = regular ? dest : box;
         rows = rank > 0 ? (int64_t)count[0] : 1;
         for (ax = 1; ax < rank; ax++) rowelems *= (int64_t)count[ax];
-        per = rowelems > 0 ? NC_BLOCK / (rowelems * (int64_t)esz) : rows;
+        /* A narrower integer than int64 is read raw (nc_get_vara at its own
+         * width, no libnetcdf conversion loop) into a scratch block and
+         * widened in parallel (sio_widen); everything else lands directly. */
+        narrow = sio_type_is_int(ti.t) && ti.t != SIO_I64 && ti.t != SIO_U64;
+        per = rowelems > 0 ? (narrow ? NC_WIDEN_BLOCK : NC_BLOCK) / (rowelems * (int64_t)(narrow ? sio_type_size(ti.t) : esz)) : rows;
         if (per < 1) per = 1;
+        if (per > rows) per = rows;
+        if (narrow && boxn > 0) {
+            scratch = malloc((size_t)(per * (rowelems ? rowelems : 1)) * sio_type_size(ti.t));
+            if (!scratch) { free(dest); free(box); return mth_nomem_abort(); }
+        }
         while (boxn > 0 && done < rows) {
             int64_t nb = rows - done < per ? rows - done : per;
             size_t bs[SIO_MAX_RANK], bc[SIO_MAX_RANK];
             void* at = (char*)target + (size_t)(done * rowelems) * esz;
             for (ax = 0; ax < rank; ax++) { bs[ax] = start[ax]; bc[ax] = count[ax]; }
             if (rank > 0) { bs[0] = start[0] + (size_t)done * (size_t)stride[0]; bc[0] = (size_t)nb; }
-            if (sio_type_is_int(ti.t) && ti.t != SIO_U64)
+            if (narrow) {
+                st = strided ? nc_get_vars(v->grp, v->varid, bs, bc, stride, scratch)
+                             : nc_get_vara(v->grp, v->varid, bs, bc, scratch);
+                if (st == NC_NOERR) sio_widen(ti.t, scratch, target, done * rowelems, nb * rowelems);
+            } else if (sio_type_is_int(ti.t) && ti.t != SIO_U64)
                 st = strided ? nc_get_vars_longlong(v->grp, v->varid, bs, bc, stride, (long long*)at)
                              : nc_get_vara_longlong(v->grp, v->varid, bs, bc, (long long*)at);
             else if (ti.t == SIO_U64)
@@ -566,8 +581,9 @@ static Expr* read_var(const NcVar* v, SioSlab* slab, const SioRequest* rq)
                              : nc_get_vara(v->grp, v->varid, bs, bc, at);
             if (st != NC_NOERR) break;
             done += nb;
-            if (done < rows && sio_should_stop()) { free(dest); free(box); return sio_failed(); }
+            if (done < rows && sio_should_stop()) { free(dest); free(box); free(scratch); return sio_failed(); }
         }
+        free(scratch);
         if (st != NC_NOERR) {
             free(dest); free(box);
             mth_message("Import", "fmterr", "Cannot read the data of %s (%s).", v->path, nc_strerror(st));
@@ -1076,7 +1092,10 @@ static bool def_var(int ncid, const SioExportSpec* sp, const SioDsetSpec* d, NcP
             }
         }
     }
-    if (sp->compression > 0) gzip = true;
+    /* CompressionLevel alone means shuffle + deflate, as netCDF4-python and
+     * xarray do it (the shuffle filter makes numeric data both smaller and
+     * faster to deflate); an explicit "DataEncoding" is taken as given. */
+    if (sp->compression > 0) { gzip = true; if (!d->encoding) shuffle = true; }
     if (v->rank > 0 && v->count > 0 && (gzip || shuffle || d->chunks)) {
         size_t c[SIO_MAX_RANK];
         int64_t target = ((int64_t)1 << 20) / 8, prod = 1;
