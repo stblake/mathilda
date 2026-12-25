@@ -622,7 +622,8 @@ void gfx_prims_push(Expr*** prims, size_t* n, size_t* cap, Expr* e) {
  * columns j): the runs of valid interpolated points, each a Line. */
 static size_t mesh_one_line(const GfxGridPt* grid, long n1, long n2, int dir,
                             double p, double u0, double u1, size_t dim,
-                            Expr*** prims, size_t* n, size_t* cap, Expr** style) {
+                            Expr*** prims, size_t* n, size_t* cap, Expr** style,
+                            GfxMeshCut cut, const void* data) {
     long nr = dir == 0 ? n1 : n2;          /* rows across the mesh direction */
     long nc = dir == 0 ? n2 : n1;          /* points along one mesh line */
     double f = (p - u0) / (u1 - u0) * (double)(nr - 1);
@@ -632,7 +633,8 @@ static size_t mesh_one_line(const GfxGridPt* grid, long n1, long n2, int dir,
     double t = f - (double)i;
     const double eps = 1e-9;
     size_t emitted = 0;
-    Expr** run = malloc(sizeof(Expr*) * (size_t)nc);
+    bool previous = false;
+    Expr** run = malloc(sizeof(Expr*) * ((size_t)nc + 2));
     size_t rn = 0;
     for (long j = 0; j <= nc; j++) {
         bool ok = false;
@@ -647,15 +649,35 @@ static size_t mesh_one_line(const GfxGridPt* grid, long n1, long n2, int dir,
                 q.z = A->z + t * (B->z - A->z);
             }
         }
-        if (ok) {
+        GfxGridPt add[2];
+        int count = 0;
+        if (cut && j > 0 && j < nc && (!previous || !ok)) {
+            GfxGridPt first, last;
+            if (cut(data, dir, i, j-1, p, &first, &last)) {
+                if (!previous) add[count++] = first;
+                if (!ok) {
+                    /* A partial cell can reach the next row even when a
+                     * bracketing vertex is missing. Keep the run connected
+                     * at that shared edge. Only the actual cut ends it. */
+                    bool reaches = dir ? last.x == grid[j*n2+i].x
+                                       : last.y == grid[i*n2+j].y;
+                    if (reaches) { q = last; ok = true; }
+                    else add[count++] = last;
+                }
+            }
+        }
+        previous = ok;
+        if (ok) add[count++] = q;
+        for (int k = 0; k < count; k++) {
+            q = add[k];
             if (dim == 2) {
                 Expr* a2[2] = { expr_new_real(q.x), expr_new_real(q.y) };
                 run[rn++] = mk_list(a2, 2);
             } else {
                 run[rn++] = gfx_point3(q.x, q.y, q.z);
             }
-            continue;
         }
+        if (ok) continue;
         if (rn >= 2) {
             if (*style) { gfx_prims_push(prims, n, cap, *style); *style = NULL; }
             Expr* la[1] = { mk_list(run, rn) };
@@ -674,6 +696,15 @@ size_t gfx_mesh_grid_lines(const GfxMesh* m, const GfxGridPt* grid,
                            long n1, long n2, double u0, double u1,
                            double v0, double v1, long nbase1, long nbase2,
                            size_t dim, Expr* style, Expr*** prims, size_t* n, size_t* cap) {
+    return gfx_mesh_grid_lines_clipped(m, grid, n1, n2, u0, u1, v0, v1, nbase1, nbase2,
+                                       dim, style, prims, n, cap, NULL, NULL);
+}
+
+size_t gfx_mesh_grid_lines_clipped(const GfxMesh* m, const GfxGridPt* grid,
+                           long n1, long n2, double u0, double u1,
+                           double v0, double v1, long nbase1, long nbase2,
+                           size_t dim, Expr* style, Expr*** prims, size_t* n, size_t* cap,
+                           GfxMeshCut cut, const void* data) {
     size_t emitted = 0;
     if (!style) {
         Expr* ga[1] = { expr_new_real(0.15) };
@@ -686,7 +717,7 @@ size_t gfx_mesh_grid_lines(const GfxMesh* m, const GfxGridPt* grid,
             double* ps = gfx_mesh_positions(&m->axis[dir], a0, a1, dir == 0 ? n1 : n2,
                                             dir == 0 ? nbase1 : nbase2, &np);
             for (size_t k = 0; k < np; k++)
-                emitted += mesh_one_line(grid, n1, n2, dir, ps[k], a0, a1, dim, prims, n, cap, &style);
+                emitted += mesh_one_line(grid, n1, n2, dir, ps[k], a0, a1, dim, prims, n, cap, &style, cut, data);
             free(ps);
         }
     }

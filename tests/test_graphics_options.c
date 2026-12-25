@@ -149,7 +149,7 @@ void test_issue223_plotstyle_list_3d(void) {
     /* The same without braces. */
     assert_eval_eq("ParametricPlot3D[{t, 0, 0}, {t, 0, 1}, PlotStyle -> Thickness[0.02]][[1, 1]]",
                    "Directive[RGBColor[0.4, 0.7, 1.0], Thickness[0.02]]", 0);
-    assert_eval_eq("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, PlotStyle -> Directive[Opacity[0.5]]][[1, 1]]",
+    assert_eval_eq("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, PlotStyle -> Directive[Opacity[0.5]]][[1, 1, 1]]",
                    "Directive[RGBColor[0.4, 0.7, 1.0], Opacity[0.5]]", 0);
     assert_eval_eq("Cases[Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
                    "PlotStyle -> Opacity[0.5]][[1]], _RGBColor, Infinity] === "
@@ -160,7 +160,7 @@ void test_issue223_plotstyle_list_3d(void) {
                    "Cases[Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3][[1]], _RGBColor, Infinity]",
                    "True", 0);
     assert_eval_eq("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
-                   "PlotStyle -> {{Green, Opacity[0.5]}, {Red}}][[1, 1]]",
+                   "PlotStyle -> {{Green, Opacity[0.5]}, {Red}}][[1, 1, 1]]",
                    "Directive[RGBColor[0, 1, 0], Opacity[0.5]]", 0);
     assert_eval_leak_free("ParametricPlot3D[{t, t^2, t^3}, {t, 0, 1}, "
                           "PlotStyle -> {AbsoluteThickness[3], Green}]");

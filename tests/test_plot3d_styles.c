@@ -66,11 +66,11 @@ void test_styles_scoped_per_body(void) {
                    "{" PAL0 ", " PAL1 "}", 0);
     assert_eval_eq("First /@ ParametricPlot3D[{{t, 0, 0}, {0, t, 0}}, {t, 0, 1}][[1]]",
                    "{" PAL0 ", " PAL1 "}", 0);
-    /* Opacity alone keeps the default colour, or the palette colours. */
-    assert_eval_eq("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, PlotStyle -> Opacity[0.5]][[1, 1]]",
+    /* Inside the face scope, opacity alone keeps the default colour, or the palette colours. */
+    assert_eval_eq("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, PlotStyle -> Opacity[0.5]][[1, 1, 1]]",
                    "Directive[" DEF3 ", Opacity[0.5]]", 0);
-    assert_eval_eq("First /@ Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
-                   "PlotStyle -> Opacity[0.5]][[1]]",
+    assert_eval_eq("First /@ (First /@ Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
+                   "PlotStyle -> Opacity[0.5]][[1]])",
                    "{Directive[" PAL0 ", Opacity[0.5]], Directive[" PAL1 ", Opacity[0.5]]}", 0);
     /* A one-element list of bodies is one body: both directives apply. */
     assert_eval_eq("ParametricPlot3D[{{t, t^2, t^3}}, {t, 0, 1}, "

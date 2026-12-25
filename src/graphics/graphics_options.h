@@ -194,6 +194,17 @@ size_t gfx_mesh_grid_lines(const GfxMesh* m, const GfxGridPt* grid,
                            double v0, double v1, long nbase1, long nbase2,
                            size_t dim, Expr* style, Expr*** prims, size_t* n, size_t* cap);
 
+/* Optional intersection of a mesh plane with a partially sampled cell.
+ * row is the lower grid index across the line, col the index along it.
+ * Return both endpoints in parameter order, or false for no segment. */
+typedef bool (*GfxMeshCut)(const void* data, int dir, long row, long col,
+                           double p, GfxGridPt* first, GfxGridPt* last);
+size_t gfx_mesh_grid_lines_clipped(const GfxMesh* m, const GfxGridPt* grid,
+                           long n1, long n2, double u0, double u1,
+                           double v0, double v1, long nbase1, long nbase2,
+                           size_t dim, Expr* style, Expr*** prims, size_t* n, size_t* cap,
+                           GfxMeshCut cut, const void* data);
+
 /* Mesh points along a sampled curve: the parameter values of axis `ax`
  * (Count / Positions / Full) over [u0, u1], each located on the polyline
  * (us[i], xs[i], ys[i], zs[i]) -- us increasing within a run, brk[i] set
