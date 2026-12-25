@@ -363,6 +363,19 @@ Expr* sio_nolib(const SioRequest* rq, const char* libname)
     return sio_failed();
 }
 
+/* The general-purpose formats Import / Export also offer for any file: when
+ * one of these is named and no scientific format was named explicitly, the
+ * call is left to them, so Import["f.h5", "Text"] still reads the bytes. */
+static bool is_generic_format(const char* s)
+{
+    static const char* const names[] = { "Text", "String", "Lines", "CSV", "TSV", "Table",
+                                         "Package", "Binary", "Byte", "Image", NULL };
+    int i;
+    if (!s) return false;
+    for (i = 0; names[i]; i++) if (ieq(s, names[i])) return true;
+    return false;
+}
+
 /* Import[path], Import[path, elem], Import[path, {elem, args...}],
  * Import[path, fmt], Import[path, {fmt, elem, args...}], each with options. */
 Expr* sciio_import(const Expr* call)
@@ -403,7 +416,10 @@ Expr* sciio_import(const Expr* call)
             return NULL;
         }
     }
-    if (fmt == SIO_FMT_NONE) fmt = format_from_path(path);
+    if (fmt == SIO_FMT_NONE) {
+        if (is_generic_format(rq.elem)) return NULL;   /* "Text", "Lines", ... */
+        fmt = format_from_path(path);
+    }
     if (fmt == SIO_FMT_NONE) return NULL;          /* not ours: image/text formats */
 
     rq.fmt = fmt;
@@ -466,7 +482,10 @@ Expr* sciio_export(const Expr* call)
             return NULL;
         }
     }
-    if (fmt == SIO_FMT_NONE) fmt = format_from_path(path);
+    if (fmt == SIO_FMT_NONE) {
+        if (is_generic_format(rq.elem)) return NULL;   /* "Text", "String", ... */
+        fmt = format_from_path(path);
+    }
     if (fmt == SIO_FMT_NONE) return NULL;
 
     rq.fmt = fmt;
