@@ -183,8 +183,9 @@ static void test_expansion_at_neg_infinity(void) {
 
 /* Parametric (scaled) arguments at infinity: the sign of the leading coefficient
  * selects the branch / direction. ArcTan coefficient sign; saturating heads
- * (Tanh/Erf/Erfc/Fresnel) limit to a sign-dependent constant; Ei/E_1 carry the
- * scaled asymptotic. */
+ * (Tanh/Erf/Erfc/Fresnel) keep their tail on both sides (Tanh's is beyond all
+ * orders of 1/x, so 1 + O[1/x]^(n+1)); Ei/E_1 carry the scaled asymptotic as a
+ * series in 1/x with the exponential outside. */
 static void test_parametric_at_infinity(void) {
     setup_full();
     /* ArcTan[a x] honours the sign of a (and the direction) */
@@ -194,22 +195,33 @@ static void test_parametric_at_infinity(void) {
     assert_fullform("Series[ArcTan[a x], {x, -Infinity, 1}, Assumptions -> a < 0]",
         "SeriesData[Power[x, -1], 0, List[Times[Rational[1, 2], Pi], "
         "Times[-1, Power[a, -1]]], 0, 2, 1]");                         /*  Pi/2 - 1/(a x) */
-    /* saturating heads -> sign-dependent constant limit */
-    assert_fullform("Series[Tanh[a x], {x, Infinity, 1}, Assumptions -> a > 0]", "1");
-    assert_fullform("Series[Tanh[a x], {x, Infinity, 1}, Assumptions -> a < 0]", "-1");
-    assert_fullform("Series[Erf[a x], {x, Infinity, 0}, Assumptions -> a > 0]", "1");
-    assert_fullform("Series[Erf[a x], {x, Infinity, 0}, Assumptions -> a < 0]", "-1");
-    assert_fullform("Series[Erfc[a x], {x, Infinity, 0}, Assumptions -> a > 0]", "0");
-    assert_fullform("Series[Erfc[a x], {x, Infinity, 0}, Assumptions -> a < 0]", "2");
+    /* saturating heads: sign-dependent limit plus the tail, never a bare constant */
+    assert_fullform("Series[Tanh[a x], {x, Infinity, 1}, Assumptions -> a > 0]",
+        "SeriesData[Power[x, -1], 0, List[1], 0, 2, 1]");
+    assert_fullform("Series[Tanh[a x], {x, Infinity, 1}, Assumptions -> a < 0]",
+        "SeriesData[Power[x, -1], 0, List[-1], 0, 2, 1]");
+    assert_fullform("Series[Erf[a x], {x, Infinity, 0}, Assumptions -> a > 0]",
+        "Plus[1, Times[Power[E, Times[-1, Power[a, 2], Power[x, 2]]], SeriesData[Power[x, -1], "
+        "0, List[Times[-1, Power[a, -1], Power[Pi, Rational[-1, 2]]]], 1, 2, 1]]]");
+    assert_fullform("Series[Erf[a x], {x, Infinity, 0}, Assumptions -> a < 0]",
+        "Plus[-1, Times[-1, Power[E, Times[-1, Power[a, 2], Power[x, 2]]], SeriesData[Power[x, -1], "
+        "0, List[Times[Power[a, -1], Power[Pi, Rational[-1, 2]]]], 1, 2, 1]]]");
+    assert_fullform("Series[Erfc[a x], {x, Infinity, 0}, Assumptions -> a > 0]",
+        "Times[Power[E, Times[-1, Power[a, 2], Power[x, 2]]], SeriesData[Power[x, -1], 0, "
+        "List[Times[Power[a, -1], Power[Pi, Rational[-1, 2]]]], 1, 2, 1]]");
+    assert_fullform("Series[Erfc[a x], {x, Infinity, 0}, Assumptions -> a < 0]",
+        "Plus[2, Times[-1, Power[E, Times[-1, Power[a, 2], Power[x, 2]]], SeriesData[Power[x, -1], "
+        "0, List[Times[-1, Power[a, -1], Power[Pi, Rational[-1, 2]]]], 1, 2, 1]]]");
     assert_fullform("Series[FresnelS[a x], {x, Infinity, 0}, Assumptions -> a > 0]",
-        "Rational[1, 2]");
-    /* growth/decay scaled asymptotics */
+        "Plus[Rational[1, 2], Times[Cos[Times[Rational[1, 2], Power[a, 2], Pi, Power[x, 2]]], "
+        "SeriesData[Power[x, -1], 0, List[Times[-1, Power[a, -1], Power[Pi, -1]]], 1, 2, 1]]]");
+    /* growth/decay scaled asymptotics: E^(a x) stays outside a series in 1/x */
     assert_fullform("Series[ExpIntegralEi[a x], {x, Infinity, 1}, Assumptions -> a > 0]",
-        "SeriesData[Times[Power[a, -1], Power[x, -1]], 0, "
-        "List[Power[E, Times[a, x]]], 1, 2, 1]");                      /* E^(a x)/(a x) */
+        "Times[Power[E, Times[a, x]], SeriesData[Power[x, -1], 0, "
+        "List[Power[a, -1]], 1, 2, 1]]");                              /* E^(a x)/(a x) */
     assert_fullform("Series[ExpIntegralE[1, a x], {x, Infinity, 1}, Assumptions -> a > 0]",
-        "SeriesData[Times[Power[a, -1], Power[x, -1]], 0, "
-        "List[Power[E, Times[-1, a, x]]], 1, 2, 1]");                  /* E^(-a x)/(a x) */
+        "Times[Power[E, Times[-1, a, x]], SeriesData[Power[x, -1], 0, "
+        "List[Power[a, -1]], 1, 2, 1]]");                              /* E^(-a x)/(a x) */
     /* bare E_1 asymptotic (new emitter) */
     assert_fullform("Series[ExpIntegralE[1, x], {x, Infinity, 1}]",
         "Times[Power[E, Times[-1, x]], SeriesData[Power[x, -1], 0, List[1], 1, 2, 1]]");

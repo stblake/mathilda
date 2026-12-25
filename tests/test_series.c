@@ -2065,8 +2065,8 @@ static void test_series_arguments_are_evaluated(void) {
         "List[SeriesData[x, 0, List[1], 1, 3, 1], SeriesData[x, 0, List[1, 0, Rational[-1, 2]], 0, 3, 1]]");
     /* a declined call echoes the evaluated argument, not the name */
     assert_fullform(
-        "Block[{g}, g = Gamma[x]; Series[g, {x, Infinity, 3}]]",
-        "Series[Gamma[x], List[x, Infinity, 3]]");
+        "Block[{g}, g = Abs[x]; Series[g, {x, Infinity, 3}]]",
+        "Series[Abs[x], List[x, Infinity, 3]]");
 }
 
 /* A spec variable that is not a symbol is a ROUTED DECLINE, not a wrong answer.

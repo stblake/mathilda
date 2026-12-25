@@ -8167,6 +8167,21 @@ static Expr* build_recip_seriesdata(Expr* x, Expr** coefs, size_t len,
     return series;
 }
 
+/* Tanh[x] at x = Infinity: Tanh(x) = 1 - 2/(1 + E^(2x)), and the remainder is
+ * O(E^(-2x)), smaller than every power of 1/x.  So the asymptotic power series
+ * in 1/x is exactly 1 + 0/x + 0/x^2 + ..., and 1 + O[1/x]^(n+1) is the honest
+ * answer -- a bare 1 would claim the expansion is exact.  (The exponential
+ * tail itself is a series in E^(-2x), not in 1/x, so it has no place in the
+ * SeriesData.)  Returns NULL unless f is exactly Tanh[x]. */
+static Expr* try_series_tanh_at_infinity(Expr* f, Expr* x, int64_t n) {
+    if (n < 0) n = 0;
+    if (!has_symbol_head(f, "Tanh") || f->data.function.arg_count != 1) return NULL;
+    if (!expr_eq(f->data.function.args[0], x)) return NULL;
+    Expr** coefs = calloc(1, sizeof(Expr*));
+    coefs[0] = expr_new_integer(1);
+    return build_recip_seriesdata(x, coefs, 1, 0, n);
+}
+
 /* Asymptotic (Stirling) expansion of PolyGamma[m, x] at x = Infinity
  * (DLMF 5.11.2). Digamma (m = 0):
  *
@@ -9919,6 +9934,410 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
                                     const AssumeCtx* assume);
 
 /* ----------------------------------------------------------------------------
+ * Remapping an expansion about +Infinity to another variable
+ *
+ * An at-Infinity result G is a sum/product of prefactors in the variable u
+ * (E^u, Cos[Pi/4 - u], ...) and SeriesData nodes in 1/u whose coefficients are
+ * constants (or Logs of u).  series_inf_remap rewrites it for the substitution
+ * u -> s c x, c > 0 a constant and s = +1 or -1, in the canonical form of an
+ * expansion in x: prefactors and coefficients get u -> s c x, and every
+ * SeriesData is re-expressed in the variable 1/x with the factor between the
+ * two monomials folded into its coefficients:
+ *
+ *   s = +1:  (1/(c x))^(k/d)  = c^(-k/d) (1/x)^(k/d)             (c > 0)
+ *   s = -1:  (-1/(c x))^(k/d) = c^(-k/d) (-1)^(-k/d) (1/x)^(k/d)
+ *
+ * the second on the direction of approach, x < 0, where -1/(c x) > 0 and
+ * (1/x)^(k/d) has phase e^(i Pi k/d).  A plain structural substitution would
+ * leave a SeriesData in 1/(2 x) or -1/x instead, whose "constant" coefficients
+ * then absorb the prefactors (E^(2 x) and Cos[Pi/4 + x] ended up inside the
+ * coefficient list, so D of the result was wrong).  A SeriesData in any other
+ * variable is substituted structurally.  Returns an owned, unevaluated tree.
+ * -------------------------------------------------------------------------- */
+static Expr* series_inf_remap_rec(const Expr* G, const Expr* u, const Expr* target,
+                                  Expr* x, Expr* c, int s) {
+    if (G->type == EXPR_SYMBOL && expr_eq(G, u)) return expr_copy((Expr*)target);
+    if (G->type != EXPR_FUNCTION) return expr_copy((Expr*)G);
+    size_t na = G->data.function.arg_count;
+    if (is_series_data(G) && na == 6) {
+        Expr* var = G->data.function.args[0];
+        Expr* cl  = G->data.function.args[2];
+        Expr* e3 = G->data.function.args[3];
+        Expr* e5 = G->data.function.args[5];
+        bool recip_u = has_symbol_head(var, "Power") && var->data.function.arg_count == 2 &&
+                       expr_eq(var->data.function.args[0], u) &&
+                       var->data.function.args[1]->type == EXPR_INTEGER &&
+                       var->data.function.args[1]->data.integer == -1;
+        if (recip_u && is_lit_zero(G->data.function.args[1]) && has_symbol_head(cl, "List") &&
+            e3->type == EXPR_INTEGER && e5->type == EXPR_INTEGER && e5->data.integer > 0) {
+            int64_t nmin = e3->data.integer, den = e5->data.integer;
+            size_t k = cl->data.function.arg_count;
+            Expr** nc = malloc(sizeof(Expr*) * (k ? k : 1));
+            bool unit = c->type == EXPR_INTEGER && c->data.integer == 1;
+            for (size_t i = 0; i < k; i++) {
+                Expr* ci = series_inf_remap_rec(cl->data.function.args[i], u, target, x, c, s);
+                int64_t e = nmin + (int64_t)i;
+                if (e != 0 && !is_lit_zero(ci)) {
+                    if (!unit)
+                        ci = mk_times(ci, mk_power(expr_copy(c), make_rational(-e, den)));
+                    if (s < 0)
+                        ci = mk_times(ci, mk_power(expr_new_integer(-1), make_rational(-e, den)));
+                }
+                nc[i] = simp(ci);
+            }
+            Expr* list = expr_new_function(mk_symbol("List"), nc, k);
+            free(nc);
+            Expr* sargs[6] = { mk_power(expr_copy(x), expr_new_integer(-1)), expr_new_integer(0),
+                               list, expr_copy(e3), expr_copy(G->data.function.args[4]),
+                               expr_copy(e5) };
+            return mk_fn(mk_symbol("SeriesData"), sargs, 6);
+        }
+    }
+    Expr* h = series_inf_remap_rec(G->data.function.head, u, target, x, c, s);
+    Expr** args = malloc(sizeof(Expr*) * (na ? na : 1));
+    for (size_t i = 0; i < na; i++)
+        args[i] = series_inf_remap_rec(G->data.function.args[i], u, target, x, c, s);
+    Expr* r = expr_new_function(h, args, na);
+    free(args);
+    return r;
+}
+
+static Expr* series_inf_remap(const Expr* G, const Expr* u, Expr* x, Expr* c, int s) {
+    Expr* target = simp(mk_times(expr_new_integer(s), mk_times(expr_copy(c), expr_copy(x))));
+    Expr* r = eval_and_free(series_inf_remap_rec(G, u, target, x, c, s));
+    expr_free(target);
+    return r;
+}
+
+/* True when e has an Abs / Sign / Re / Im / Arg / Conjugate node whose
+ * argument depends on x (a function that is not analytic in x). */
+static bool series_has_nonanalytic_head(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL && e->data.function.arg_count == 1) {
+        const char* nm = e->data.function.head->data.symbol.name;
+        if ((strcmp(nm, "Abs") == 0 || strcmp(nm, "Sign") == 0 || strcmp(nm, "Re") == 0 ||
+             strcmp(nm, "Im") == 0 || strcmp(nm, "Arg") == 0 || strcmp(nm, "Conjugate") == 0) &&
+            !expr_free_of(e->data.function.args[0], (Expr*)x))
+            return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (series_has_nonanalytic_head(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* Heads with a dedicated expansion at +Infinity (the try_series_*_at_infinity
+ * family and the scaled-argument handling): a constant multiple or a constant
+ * shift of one of them is expanded through it (series_inf_split), because the
+ * generic x -> 1/u path cannot expand any of them. */
+static bool series_inf_special_head(const Expr* g) {
+    static const char* const heads[] = {
+        "ExpIntegralEi", "ExpIntegralE", "SinIntegral", "CosIntegral", "SinhIntegral",
+        "CoshIntegral", "FresnelS", "FresnelC", "Erf", "Erfc", "Erfi", "LogGamma",
+        "PolyGamma", "HarmonicNumber", "Zeta", "AiryAi", "AiryBi", "AiryAiPrime",
+        "AiryBiPrime", "BesselJ", "BesselY", "BesselK", "BesselI", "HermiteH", "ArcTan",
+        "ProductLog", "Tanh", "ArcSinh", "ArcCosh", NULL };
+    if (!g || g->type != EXPR_FUNCTION || g->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* name = g->data.function.head->data.symbol.name;
+    for (size_t i = 0; heads[i]; i++)
+        if (strcmp(name, heads[i]) == 0) return true;
+    return false;
+}
+
+/* Expansion at +Infinity of a linear combination  k0 + Sum_j k_j g_j  (k free of
+ * x, each g_j a special head of series_inf_special_head) as the same
+ * combination of the expansions of the g_j.  -Erf[x] (which is what Erf[x] at
+ * -Infinity reflects to), 1 - Erf[x], 2 ArcTan[x] were all left unevaluated:
+ * the dedicated expansions match only the bare head, and the generic path
+ * cannot expand the head at all.  NULL unless every x-dependent term has that
+ * shape and expands.  In the leading-term form only a single x-dependent term
+ * is accepted, since leading terms of a sum can cancel. */
+static Expr* series_inf_split(Expr* f, Expr* x, int64_t n, bool leading_only,
+                              const AssumeCtx* assume) {
+    Expr* const* terms = &f;
+    size_t nt = 1;
+    if (has_symbol_head(f, "Plus")) { terms = f->data.function.args; nt = f->data.function.arg_count; }
+    /* Structural pass first: no expansion is attempted unless every term fits. */
+    size_t ndep = 0;
+    for (size_t i = 0; i < nt; i++) {
+        Expr* t = terms[i];
+        if (expr_free_of(t, x)) continue;
+        Expr* g = t;
+        if (has_symbol_head(t, "Times")) {
+            g = NULL;
+            for (size_t j = 0; j < t->data.function.arg_count; j++) {
+                Expr* fa = t->data.function.args[j];
+                if (expr_free_of(fa, x)) continue;
+                if (g) return NULL;           /* two x-dependent factors */
+                g = fa;
+            }
+        }
+        if (!series_inf_special_head(g)) return NULL;
+        ndep++;
+    }
+    if (ndep == 0 || (leading_only && ndep > 1)) return NULL;
+    /* A bare special head reaching here was already declined by its own
+     * expansion: nothing to split. */
+    if (nt == 1 && !has_symbol_head(f, "Times")) return NULL;
+    Expr** out = calloc(nt, sizeof(Expr*));
+    Expr* inf = mk_symbol("Infinity");
+    bool ok = true;
+    for (size_t i = 0; i < nt && ok; i++) {
+        Expr* t = terms[i];
+        if (expr_free_of(t, x)) { out[i] = expr_copy(t); continue; }
+        Expr* k = NULL; Expr* g = t;
+        if (has_symbol_head(t, "Times")) {
+            size_t na = t->data.function.arg_count, nk = 0;
+            Expr** ks = calloc(na, sizeof(Expr*));
+            for (size_t j = 0; j < na; j++) {
+                Expr* fa = t->data.function.args[j];
+                if (expr_free_of(fa, x)) ks[nk++] = expr_copy(fa); else g = fa;
+            }
+            k = expr_new_function(mk_symbol("Times"), ks, nk);
+            free(ks);
+        }
+        Expr* gs = do_series_single(g, x, inf, n, leading_only, assume);
+        if (!gs) { if (k) expr_free(k); ok = false; break; }
+        out[i] = k ? mk_times(k, gs) : gs;
+    }
+    expr_free(inf);
+    Expr* r = NULL;
+    if (ok) r = eval_and_free(expr_new_function(mk_symbol("Plus"), out, nt));
+    else for (size_t i = 0; i < nt; i++) if (out[i]) expr_free(out[i]);
+    free(out);
+    return r;
+}
+
+/* Split arg = k x + a with k, a free of x; false when arg is not linear in x. */
+static bool series_linear_parts(Expr* arg, Expr* x, Expr** k_out, Expr** a_out) {
+    Expr* zero = expr_new_integer(0);
+    Expr* a = replace_all_of(arg, x, zero);
+    expr_free(zero);
+    Expr* k = simp(mk_times(mk_plus(expr_copy(arg), mk_times(expr_new_integer(-1), expr_copy(a))),
+                            mk_power(expr_copy(x), expr_new_integer(-1))));
+    if (!expr_free_of(a, x) || !expr_free_of(k, x)) { expr_free(a); expr_free(k); return false; }
+    *k_out = k; *a_out = a;
+    return true;
+}
+
+static bool series_gamma_family(const Expr* g) {
+    return has_symbol_head((Expr*)g, "Gamma") || has_symbol_head((Expr*)g, "Factorial") ||
+           has_symbol_head((Expr*)g, "Pochhammer") || has_symbol_head((Expr*)g, "Binomial");
+}
+
+/* Accumulators of the Stirling expansion of a Gamma product (see below). */
+typedef struct {
+    Expr* A;       /* coefficient of x (Log[x] - 1)                         */
+    Expr* C;       /* exponent of x                                         */
+    Expr* K;       /* constant factor                                       */
+    Expr* Kpos;    /* constant factor built from 2 Pi and the k_i only (> 0) */
+    Expr* P;       /* x Log[P] in the exponent                              */
+    Expr** t;      /* t[m], m = 1..M: coefficient of x^-m in the exponent   */
+    int64_t M;
+} SeriesGammaAcc;
+
+static void sga_mul(Expr** acc, Expr* f) { *acc = simp(mk_times(*acc, f)); }
+static void sga_add(Expr** acc, Expr* f) { *acc = simp(mk_plus(*acc, f)); }
+
+/* Fold Gamma[arg]^e into acc: false unless arg = k x + a with k a positive
+ * rational number (k x -> +Infinity) or arg free of x (a constant factor). */
+static bool sga_gamma(SeriesGammaAcc* acc, Expr* arg, Expr* e, Expr* x) {
+    if (expr_free_of(arg, x)) {
+        sga_mul(&acc->K, mk_power(mk_fn1("Gamma", expr_copy(arg)), expr_copy(e)));
+        return true;
+    }
+    Expr *k, *a;
+    if (!series_linear_parts(arg, x, &k, &a)) return false;
+    int64_t kp, kq;
+    bool krat = (k->type == EXPR_INTEGER) || is_rational(k, &kp, &kq);
+    if (!krat || so_real_number_sign(k) <= 0) { expr_free(k); expr_free(a); return false; }
+    /* LogGamma(k x + a) ~ (k x + a - 1/2)(Log k + Log x) - k x + Log(2 Pi)/2
+     *                     + Sum_m (-1)^(m+1) B_(m+1)(a) / (m (m+1)) (k x)^-m. */
+    Expr* amh = simp(mk_plus(expr_copy(a), make_rational(-1, 2)));
+    sga_add(&acc->A, mk_times(expr_copy(e), expr_copy(k)));
+    sga_add(&acc->C, mk_times(expr_copy(e), expr_copy(amh)));
+    sga_mul(&acc->Kpos, mk_power(expr_copy(k), mk_times(expr_copy(e), expr_copy(amh))));
+    sga_mul(&acc->Kpos, mk_power(mk_times(expr_new_integer(2), mk_symbol("Pi")),
+                                 mk_times(make_rational(1, 2), expr_copy(e))));
+    sga_mul(&acc->P, mk_power(expr_copy(k), mk_times(expr_copy(e), expr_copy(k))));
+    for (int64_t m = 1; m <= acc->M; m++) {
+        Expr* bm = eval_and_free(expr_new_function(mk_symbol("BernoulliB"),
+                       (Expr*[]){ expr_new_integer(m + 1), expr_copy(a) }, 2));
+        Expr* term = mk_times(make_rational((m & 1) ? 1 : -1, m * (m + 1)),
+                     mk_times(bm, mk_times(expr_copy(e),
+                              mk_power(expr_copy(k), expr_new_integer(-m)))));
+        sga_add(&acc->t[m], term);
+    }
+    expr_free(amh); expr_free(k); expr_free(a);
+    return true;
+}
+
+/* Fold one factor b^e of the product into acc (see try_series_gamma_at_infinity). */
+static bool sga_factor(SeriesGammaAcc* acc, Expr* fac, Expr* x) {
+    if (expr_free_of(fac, x)) { sga_mul(&acc->K, expr_copy(fac)); return true; }
+    Expr* b = fac; Expr* e = NULL;
+    if (has_symbol_head(fac, "Power") && fac->data.function.arg_count == 2) {
+        b = fac->data.function.args[0];
+        Expr* ex = fac->data.function.args[1];
+        if (expr_free_of(b, x)) {
+            /* b^(p x + q): x Log[b^p] in the exponent, b^q constant. */
+            Expr *p, *q;
+            if (!series_linear_parts(ex, x, &p, &q)) return false;
+            sga_mul(&acc->P, mk_power(expr_copy(b), p));
+            sga_mul(&acc->K, mk_power(expr_copy(b), q));
+            return true;
+        }
+        if (!expr_free_of(ex, x)) return false;
+        e = ex;
+    }
+    Expr* one = expr_new_integer(1);
+    Expr* ee = e ? e : one;
+    bool ok = false;
+    if (expr_eq(b, x)) {
+        sga_add(&acc->C, expr_copy(ee));
+        ok = true;
+    } else if (has_symbol_head(b, "Gamma") && b->data.function.arg_count == 1) {
+        ok = sga_gamma(acc, b->data.function.args[0], ee, x);
+    } else if (has_symbol_head(b, "Factorial") && b->data.function.arg_count == 1) {
+        Expr* arg = simp(mk_plus(expr_copy(b->data.function.args[0]), expr_new_integer(1)));
+        ok = sga_gamma(acc, arg, ee, x);
+        expr_free(arg);
+    } else if (has_symbol_head(b, "Pochhammer") && b->data.function.arg_count == 2 &&
+               expr_free_of(b->data.function.args[0], x)) {
+        /* Pochhammer[a, z] = Gamma[a + z] / Gamma[a]. */
+        Expr* a0 = b->data.function.args[0];
+        Expr* arg = simp(mk_plus(expr_copy(a0), expr_copy(b->data.function.args[1])));
+        ok = sga_gamma(acc, arg, ee, x);
+        expr_free(arg);
+        if (ok) sga_mul(&acc->K, mk_power(mk_fn1("Gamma", expr_copy(a0)),
+                                          mk_times(expr_new_integer(-1), expr_copy(ee))));
+    } else if (has_symbol_head(b, "Binomial") && b->data.function.arg_count == 2) {
+        /* Binomial[p, q] = Gamma[p + 1] / (Gamma[q + 1] Gamma[p - q + 1]). */
+        Expr* p = b->data.function.args[0];
+        Expr* q = b->data.function.args[1];
+        Expr* g1 = simp(mk_plus(expr_copy(p), expr_new_integer(1)));
+        Expr* g2 = simp(mk_plus(expr_copy(q), expr_new_integer(1)));
+        Expr* g3 = simp(mk_plus(mk_plus(expr_copy(p), mk_times(expr_new_integer(-1), expr_copy(q))),
+                                expr_new_integer(1)));
+        Expr* me = simp(mk_times(expr_new_integer(-1), expr_copy(ee)));
+        ok = sga_gamma(acc, g1, ee, x) && sga_gamma(acc, g2, me, x) && sga_gamma(acc, g3, me, x);
+        expr_free(g1); expr_free(g2); expr_free(g3); expr_free(me);
+    }
+    expr_free(one);
+    return ok;
+}
+
+/* Stirling expansion at x = +Infinity of a product of Gamma-type factors:
+ *
+ *   f = K x^r b^(p x + q) Prod_i Gamma(k_i x + a_i)^(e_i)
+ *
+ * (Factorial, Pochhammer and Binomial rewritten through Gamma; k_i positive
+ * rationals; K, r, b, p, q, a_i, e_i free of x).  Summing DLMF 5.11.8,
+ *
+ *   LogGamma(k x + a) ~ (k x + a - 1/2) Log(k x) - k x + Log(2 Pi)/2
+ *                       + Sum_(m>=1) (-1)^(m+1) B_(m+1)(a) / (m (m+1) (k x)^m),
+ *
+ * over the factors gives Log f = A x (Log x - 1) + x Log P + C Log x + Log K'
+ * + Sum_m t_m x^-m, so
+ *
+ *   f ~ E^(A x (Log x - 1) + x Log P) * Series[K' x^C E^(Sum t_m x^-m)],
+ *
+ * where the growth stays an outer factor (as for ExpIntegralEi) and the
+ * second factor is an ordinary series in powers of x^-1 (x^C a Puiseux shift,
+ * or a peeled prefactor for symbolic C) that the generic path expands.  A
+ * ratio with A = 0 and P = 1 (Gamma[x + 1/2]/Gamma[x], Binomial[2x, x] 4^-x)
+ * is a plain power series.  NULL unless f has at least one Gamma-type factor
+ * in x and every factor has this shape. */
+static Expr* try_series_gamma_at_infinity(Expr* f, Expr* x, int64_t n, bool leading_only,
+                                          const AssumeCtx* assume) {
+    Expr* const* fa = &f;
+    size_t nf = 1;
+    if (has_symbol_head(f, "Times")) { fa = f->data.function.args; nf = f->data.function.arg_count; }
+    bool any = false;
+    for (size_t i = 0; i < nf && !any; i++) {
+        Expr* b = fa[i];
+        if (has_symbol_head(b, "Power") && b->data.function.arg_count == 2) b = b->data.function.args[0];
+        any = series_gamma_family(b) && !expr_free_of(b, x);
+    }
+    if (!any) return NULL;
+    if (n < 0) n = 0;
+
+    /* Two passes: the first (no exponent tail) finds C, which fixes how many
+     * tail terms are needed -- after the x^C shift the series must reach
+     * x^-n, so the exponent needs t_m up to m = n + C (rounded up); for a
+     * symbolic C the x^C is peeled as a prefactor and m = n suffices. */
+    SeriesGammaAcc acc;
+    acc.t = NULL;
+    bool ok = true;
+    for (int pass = 0; pass < 2 && ok; pass++) {
+        int64_t M = 0;
+        if (pass == 1) {
+            int64_t cp = 0, cq = 1;
+            if (acc.C->type == EXPR_INTEGER) { cp = acc.C->data.integer; cq = 1; }
+            else if (!is_rational(acc.C, &cp, &cq)) { cp = 0; cq = 1; }
+            int64_t cc = cp >= 0 ? (cp + cq - 1) / cq : -((-cp) / cq);   /* ceil(C) */
+            if (cc > INT32_MAX || cc < -INT32_MAX) { ok = false; break; }
+            M = n + cc + 1;
+            if (M < 1) M = 1;
+            expr_free(acc.A); expr_free(acc.C); expr_free(acc.K); expr_free(acc.P);
+            expr_free(acc.Kpos);
+        }
+        acc.A = expr_new_integer(0);
+        acc.C = expr_new_integer(0);
+        acc.K = expr_new_integer(1);
+        acc.Kpos = expr_new_integer(1);
+        acc.P = expr_new_integer(1);
+        acc.M = M;
+        if (pass == 1) {
+            acc.t = calloc((size_t)M + 1, sizeof(Expr*));
+            for (int64_t m = 0; m <= M; m++) acc.t[m] = expr_new_integer(0);
+        }
+        for (size_t i = 0; i < nf && ok; i++) ok = sga_factor(&acc, fa[i], x);
+    }
+
+    Expr* out = NULL;
+    if (ok && expr_free_of(acc.C, x)) {
+        Expr** tt = calloc((size_t)acc.M, sizeof(Expr*));
+        for (int64_t m = 1; m <= acc.M; m++)
+            tt[m - 1] = mk_times(expr_copy(acc.t[m]), mk_power(expr_copy(x), expr_new_integer(-m)));
+        Expr* tail = expr_new_function(mk_symbol("Plus"), tt, (size_t)acc.M);
+        free(tt);
+        /* Kpos is a product of powers of positive reals, so PowerExpand is
+         * exact on it; take it when it is smaller (Sqrt[2]/Sqrt[2 Pi] becomes
+         * 1/Sqrt[Pi], while Sqrt[2 Pi] stays as it is). */
+        Expr* kp = eval_and_free(mk_fn1("PowerExpand", expr_copy(acc.Kpos)));
+        if (leaf_count_internal(kp, true) < leaf_count_internal(acc.Kpos, true)) {
+            sga_mul(&acc.K, kp);
+        } else {
+            expr_free(kp);
+            sga_mul(&acc.K, expr_copy(acc.Kpos));
+        }
+        Expr* g = simp(mk_times(expr_copy(acc.K),
+                       mk_times(mk_power(expr_copy(x), expr_copy(acc.C)), mk_fn1("Exp", tail))));
+        Expr* inf = mk_symbol("Infinity");
+        Expr* gs = do_series_single(g, x, inf, n, leading_only, assume);
+        expr_free(inf);
+        expr_free(g);
+        if (gs) {
+            Expr* pre = simp(mk_plus(
+                mk_times(expr_copy(acc.A),
+                         mk_times(expr_copy(x), mk_plus(mk_fn1("Log", expr_copy(x)),
+                                                        expr_new_integer(-1)))),
+                mk_times(expr_copy(x), mk_fn1("Log", expr_copy(acc.P)))));
+            if (is_lit_zero(pre)) { out = gs; expr_free(pre); }
+            else out = simp(mk_times(mk_fn1("Exp", pre), gs));
+        }
+    }
+    if (acc.t) {
+        for (int64_t m = 0; m <= acc.M; m++) expr_free(acc.t[m]);
+        free(acc.t);
+    }
+    expr_free(acc.A); expr_free(acc.C); expr_free(acc.K); expr_free(acc.P);
+    expr_free(acc.Kpos);
+    return out;
+}
+
+/* ----------------------------------------------------------------------------
  * Large-denominator Puiseux factors
  *
  * The dense grid (SO_DENSE_MAX) cannot hold x^(p/q) for a large q, yet such a
@@ -10292,30 +10711,17 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
         expr_free(x0_eval);
         Expr* out = NULL;
         if (H) {
-            /* Coefficients of an at-infinity series are constant in x, so the
-             * reflection only flips odd-exponent terms. Keep the canonical
-             * +Infinity variable (1/x) and multiply coefficient i by
-             * (-1)^(nmin+i). Fall back to a structural x -> -x substitution for
-             * shapes that are not a plain integer-step SeriesData (a prefactor *
-             * SeriesData, or a Puiseux den > 1 asymptotic). */
-            /* (den read first: a fine-grid H -- a peeled large-denominator
-             * power, see series_peel_rational_powers -- has no dense form.) */
-            bool den1 = is_series_data(H) && H->data.function.args[5]->type == EXPR_INTEGER &&
-                        H->data.function.args[5]->data.integer == 1;
-            SeriesObj* hs = den1 ? so_from_seriesdata(H) : NULL;
-            if (hs && hs->den == 1) {
-                for (size_t i = 0; i < hs->coef_count; i++) {
-                    if ((hs->nmin + (int64_t)i) & 1) {
-                        so_set_coef(hs, i,
-                            simp(mk_times(expr_new_integer(-1),
-                                          expr_copy(hs->coefs[i]))));
-                    }
-                }
-                out = so_to_expr(hs);
-            } else {
-                out = replace_all_of(H, x, neg_x);
-            }
-            if (hs) so_free(hs);
+            /* H is an expansion of f(-x) about +Infinity; map it back with
+             * x -> -x in the canonical 1/x variable (series_inf_remap, s = -1):
+             * a term c_k (1/x)^(k/d) becomes c_k(-x) (-1)^(-k/d) (1/x)^(k/d),
+             * i.e. odd terms flip for d = 1, and the substitution also reaches
+             * the coefficients -- a Log[1/x] coefficient (ArcSinh, Log[-x],
+             * Log[x^2 + 1]) must become Log[-1/x], or the result is off by
+             * I Pi -- and the prefactors outside the SeriesData (Cos[Pi/4 - x],
+             * E^(-x^2)), which stay outside. */
+            Expr* one = expr_new_integer(1);
+            out = series_inf_remap(H, x, x, one, -1);
+            expr_free(one);
             expr_free(H);
         }
         expr_free(neg_x);
@@ -10418,27 +10824,32 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
         }
 
         /* Parametric (scaled) argument: for a recognised head H applied to a
-         * homogeneous linear argument c*x (c free of x, sign known under the
-         * assumptions), the bare-x emitters below decline (they match only the
-         * bare variable). Handle the scaling here:
-         *  - Saturating heads Erf/Erfc/Tanh/FresnelS/FresnelC limit to a constant
-         *    as the argument -> +-Infinity; emit that constant by Sign[c]. (Only
-         *    for the scaled form -- bare H[x] still goes through its own emitter,
-         *    which keeps the exponential/oscillatory tail, so that path is
-         *    byte-for-byte unchanged.)
-         *  - Growth/decay heads ExpIntegralEi, ExpIntegralE[1,.] carry a full
-         *    asymptotic: expand the bare H[u] at +Infinity and substitute
-         *    u -> c*x. Only for c>0, the direction the bare kernel covers. */
+         * homogeneous linear argument c*x (c free of x, sign known -- a real
+         * number, or under the assumptions), the bare-x emitters below decline
+         * (they match only the bare variable). Expand the bare H[u] at
+         * +Infinity and map it to u -> |c| x with series_inf_remap, which keeps
+         * prefactors outside and rescales the SeriesData coefficients; then
+         *  - saturating heads Erf/Erfc/Tanh/FresnelS/FresnelC: for c < 0 use the
+         *    symmetry H[c x] = -H[|c| x] (odd heads) or Erfc[c x] =
+         *    2 - Erfc[|c| x], so the exponential / oscillatory tail is kept on
+         *    both sides (a bare 1 or 2 claimed exactness it does not have);
+         *  - growth/decay heads ExpIntegralEi, ExpIntegralE[1,.]: c > 0 only,
+         *    the direction the bare expansion covers;
+         *  - ArcCosh/ArcSinh with c < 0: the reflections ArcCosh[c x] =
+         *    I Pi + ArcCosh[|c| x], ArcSinh[c x] = -ArcSinh[|c| x] pick the
+         *    principal branch (the direct path gives -I Pi / Log[2 c x]).
+         * A fresh variable u is essential: building H[|c| x] directly would let
+         * the odd-function fold re-negate ArcSinh / Erf and loop. */
         if (f_eval->type == EXPR_FUNCTION &&
             f_eval->data.function.head->type == EXPR_SYMBOL) {
             const char* hh = f_eval->data.function.head->data.symbol.name;
             size_t ac = f_eval->data.function.arg_count;
             Expr* arg = NULL;
-            int kind = 0;  /* 1 = saturating constant, 2 = Ei-like, 3 = E_1 (2-arg) */
+            int kind = 0;  /* 1 = odd saturating, 5 = Erfc, 2 = Ei, 3 = E_1 (2-arg), 4 = ArcCosh/ArcSinh */
             if (ac == 1) {
-                if (strcmp(hh, "Erf") == 0 || strcmp(hh, "Erfc") == 0 ||
-                    strcmp(hh, "Tanh") == 0 || strcmp(hh, "FresnelS") == 0 ||
-                    strcmp(hh, "FresnelC") == 0) kind = 1;
+                if (strcmp(hh, "Erf") == 0 || strcmp(hh, "Tanh") == 0 ||
+                    strcmp(hh, "FresnelS") == 0 || strcmp(hh, "FresnelC") == 0) kind = 1;
+                else if (strcmp(hh, "Erfc") == 0) kind = 5;
                 else if (strcmp(hh, "ExpIntegralEi") == 0) kind = 2;
                 else if (strcmp(hh, "ArcCosh") == 0 ||
                          strcmp(hh, "ArcSinh") == 0) kind = 4;
@@ -10452,30 +10863,22 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
                 Expr* c = simp(mk_times(expr_copy(arg),
                                         mk_power(expr_copy(x), expr_new_integer(-1))));
                 if (expr_free_of(c, x) && !is_lit_zero(c)) {
-                    int csign = 0;
-                    if      (assume_known_positive(assume, c)) csign = +1;
-                    else if (assume_known_negative(assume, c)) csign = -1;
-                    else if (assume) {
-                        Expr* gt = mk_fn2("Greater", expr_copy(c), expr_new_integer(0));
-                        Expr* lt = mk_fn2("Less",    expr_copy(c), expr_new_integer(0));
-                        if      (assume_reduce_entails(assume, gt) == 1) csign = +1;
-                        else if (assume_reduce_entails(assume, lt) == 1) csign = -1;
-                        expr_free(gt); expr_free(lt);
-                    }
-                    if (csign != 0 && kind == 1) {
-                        int64_t ord = leading_only ? 0 : n;
-                        Expr* lim = NULL;
-                        if (strcmp(hh, "Erf") == 0 || strcmp(hh, "Tanh") == 0)
-                            lim = expr_new_integer(csign > 0 ? 1 : -1);
-                        else if (strcmp(hh, "Erfc") == 0)
-                            lim = expr_new_integer(csign > 0 ? 0 : 2);
-                        else if (ord <= 0) /* Fresnel: 1/x oscillatory tail only drops at order 0 */
-                            lim = (csign > 0) ? make_rational(1, 2) : make_rational(-1, 2);
-                        if (lim) {
-                            expr_free(c); expr_free(f_eval); expr_free(x0_eval);
-                            return lim;
+                    int csign = so_real_number_sign(c);
+                    if (csign == 0 && assume) {
+                        if      (assume_known_positive(assume, c)) csign = +1;
+                        else if (assume_known_negative(assume, c)) csign = -1;
+                        else {
+                            Expr* gt = mk_fn2("Greater", expr_copy(c), expr_new_integer(0));
+                            Expr* lt = mk_fn2("Less",    expr_copy(c), expr_new_integer(0));
+                            if      (assume_reduce_entails(assume, gt) == 1) csign = +1;
+                            else if (assume_reduce_entails(assume, lt) == 1) csign = -1;
+                            expr_free(gt); expr_free(lt);
                         }
-                    } else if (csign > 0 && (kind == 2 || kind == 3)) {
+                    }
+                    bool go = (kind == 1 || kind == 5) ? csign != 0
+                            : (kind == 2 || kind == 3) ? csign > 0
+                            : csign < 0;                                 /* kind 4 */
+                    if (go) {
                         Expr* u = mk_symbol("$SeriesScaleVar$");
                         Expr* h_u = (kind == 3)
                             ? mk_fn2("ExpIntegralE", expr_new_integer(1), expr_copy(u))
@@ -10484,35 +10887,20 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
                         Expr* G = do_series_single(h_u, u, inf, n, leading_only, assume);
                         expr_free(h_u); expr_free(inf);
                         if (G) {
-                            Expr* res = simp(replace_all_of(G, u, arg));
-                            expr_free(G); expr_free(u); expr_free(c);
-                            expr_free(f_eval); expr_free(x0_eval);
-                            return res;
-                        }
-                        expr_free(u);
-                    } else if (csign < 0 && kind == 4) {
-                        /* Argument -> -Infinity: pick the correct principal branch
-                         * via the reflection identities
-                         *   ArcCosh[c x] = I Pi + ArcCosh[-c x],
-                         *   ArcSinh[c x] = -ArcSinh[-c x],
-                         * where -c x -> +Infinity is the direction the generic
-                         * rewrite expands correctly (the direct a<0 path gives the
-                         * wrong branch: -I Pi for ArcCosh, Log[2 a x] for ArcSinh).
-                         * Expand the bare H[u] at +Infinity, then map u -> (-c) x.
-                         * A fresh u is essential: building H[-c x] directly would
-                         * let odd_fold re-negate ArcSinh and cancel the fix. */
-                        Expr* u = mk_symbol("$SeriesScaleVar$");
-                        Expr* h_u = mk_fn1(hh, expr_copy(u));
-                        Expr* inf = mk_symbol("Infinity");
-                        Expr* G = do_series_single(h_u, u, inf, n, leading_only, assume);
-                        expr_free(h_u); expr_free(inf);
-                        if (G) {
-                            Expr* negarg = simp(mk_times(expr_new_integer(-1), expr_copy(arg)));
-                            Expr* sub = simp(replace_all_of(G, u, negarg));
-                            expr_free(G); expr_free(negarg);
-                            Expr* res = (strcmp(hh, "ArcCosh") == 0)
-                                ? simp(mk_plus(mk_times(mk_symbol("I"), mk_symbol("Pi")), sub))
-                                : simp(mk_times(expr_new_integer(-1), sub));
+                            Expr* absc = csign > 0 ? expr_copy(c)
+                                       : simp(mk_times(expr_new_integer(-1), expr_copy(c)));
+                            Expr* sub = series_inf_remap(G, u, x, absc, +1);
+                            expr_free(G); expr_free(absc);
+                            Expr* res;
+                            if (csign > 0)
+                                res = sub;
+                            else if (kind == 5)
+                                res = simp(mk_plus(expr_new_integer(2),
+                                                   mk_times(expr_new_integer(-1), sub)));
+                            else if (kind == 4 && strcmp(hh, "ArcCosh") == 0)
+                                res = simp(mk_plus(mk_times(mk_symbol("I"), mk_symbol("Pi")), sub));
+                            else
+                                res = simp(mk_times(expr_new_integer(-1), sub));
                             expr_free(u); expr_free(c);
                             expr_free(f_eval); expr_free(x0_eval);
                             return res;
@@ -10702,6 +11090,28 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
             expr_free(x0_eval);
             return plw;
         }
+        /* Tanh[x] at Infinity: 1 + O[1/x]^(n+1) (the remainder is exponentially
+         * small). */
+        Expr* th = try_series_tanh_at_infinity(f_eval, x, leading_only ? 0 : n);
+        if (th) {
+            expr_free(f_eval);
+            expr_free(x0_eval);
+            return th;
+        }
+        /* Products of Gamma-type factors: Stirling's expansion. */
+        Expr* gam = try_series_gamma_at_infinity(f_eval, x, n, leading_only, assume);
+        if (gam) {
+            expr_free(f_eval);
+            expr_free(x0_eval);
+            return gam;
+        }
+        /* A constant multiple or shift of a special head (-Erf[x], 1 - Erf[x]). */
+        Expr* spl = series_inf_split(f_eval, x, n, leading_only, assume);
+        if (spl) {
+            expr_free(f_eval);
+            expr_free(x0_eval);
+            return spl;
+        }
     }
 
     /* LogIntegral[x] = Ei(Log[x]) has no Taylor series at x = 0 -- Log[x]
@@ -10835,6 +11245,18 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
                 return plbp;
             }
         }
+    }
+
+    /* Abs, Sign, Re, Im, Arg, Conjugate of the variable at +Infinity: the
+     * x -> 1/u remap hands them to Taylor-via-D at u = 0, which produced
+     * Derivative[k][Abs][0] coefficients -- not an expansion.  They are not
+     * analytic in 1/x in any neighbourhood of Infinity, so the call is left
+     * unevaluated. */
+    if (x0_eval->type == EXPR_SYMBOL && x0_eval->data.symbol.name == SYM_Infinity &&
+        series_has_nonanalytic_head(f_eval, x)) {
+        expr_free(f_eval);
+        expr_free(x0_eval);
+        return NULL;
     }
 
     /* Apart preprocessing: if f_eval is (or contains) a rational function
