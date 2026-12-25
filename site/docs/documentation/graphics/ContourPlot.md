@@ -134,13 +134,14 @@ refinement, so contour smoothness is set by `PlotPoints`; defaults `Frame -> Tru
 
 ## References
 
-**See also:** [DensityPlot](../../graphics/DensityPlot/), [ComplexPlot](../../graphics/ComplexPlot/), [HoldAll](../../expression-information/HoldAll/), [Annulus](../../geometry/Annulus/), [NDEigensystem](../../numerical-calculus/NDEigensystem/), [NDSolve](../../numerical-calculus/NDSolve/)
+**See also:** [DensityPlot](../../graphics/DensityPlot/), [ComplexPlot](../../graphics/ComplexPlot/), [HoldAll](../../expression-information/HoldAll/), [PlotRange](../../graphics/PlotRange/), [Annulus](../../geometry/Annulus/), [NDEigensystem](../../numerical-calculus/NDEigensystem/), [NDSolve](../../numerical-calculus/NDSolve/)
 
 - W. E. Lorensen and H. E. Cline, *Marching Cubes: A High Resolution 3D Surface Construction Algorithm*, SIGGRAPH Comput. Graph. **21** (1987) 163-169 — marching squares is its 2D case.
 - Source: [`src/graphics/contourplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/contourplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
+- Tests: [`tests/test_discrete_region_plot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_discrete_region_plot.c)
 - Tests: [`tests/test_fem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fem.c)
 
 ## Notes & additional examples

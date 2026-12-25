@@ -93,18 +93,13 @@ In[21]:= Sum[Binomial[4, k] x^k, {k, 0, 4}]
 Out[21]= 1 + 4 x + 6 x^2 + 4 x^3 + x^4
 ```
 
-## Performance
+## Options & behaviour
 
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Sum 1/(k(k+1)) to n | 0.283 s | 0.032 s | 1.07 s |
-| Sum k^5 to n, closed form | 0.129 s | 0.029 s | 0.116 s |
-| Sum 1/k^2 to Infinity | 0.108 s | 0.047 s | 1.38 s |
-| Sum r^k to n, symbolic ratio | 0.03 s | 0.034 s | 0.235 s |
-| Product (1+1/k) to n | 0.02 s | 0.048 s | 0.29 s |
-| Sum Binomial[n,k] over k | 0 s | 0.04 s | 23.8 s |
+**Size limit (review 2, C10).** `Binomial[N, k]` is computed exactly only while the
+answer (bounded by `(e N / j)^j`, `j = Min[k, N - k]`) fits the exact-result cap
+of `Factorial` (`2^31` bits); past it the call stays symbolic.
+`Binomial[2^63 - 1, 2^62]` aborted the process inside GMP. `Multinomial` inherits it
+(`Multinomial[10^10, 10^10]` is `Binomial[20000000000, 10000000000]`).
 
 ## Implementation notes
 
@@ -185,16 +180,16 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/), [Gamma](../../special-functions/Gamma/)
+**See also:** [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/), [Gamma](../../special-functions/Gamma/), [Factorial](../../arithmetic/Factorial/), [Multinomial](../../arithmetic/Multinomial/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on binomial coefficients.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on the generalized binomial and its polynomial form.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 
 ## Notes & additional examples
 

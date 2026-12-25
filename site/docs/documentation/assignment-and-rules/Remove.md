@@ -78,7 +78,7 @@ Protected like every built-in
 
 ```mathematica
 In[10]:= Attributes[Remove]
-Out[10]= {HoldAll, Protected}
+Out[10]= {HoldAll, Locked, Protected}
 ```
 
 ## Options & behaviour
@@ -107,8 +107,9 @@ Its arguments arrive unevaluated, and non-symbol/non-string specs are
 ignored. A removed symbol's registered default options go with it, whereas
 `Clear` and `ClearAll` keep `Options[s]`.
 
-- `ClearAll` and `Remove` both have attributes `{HoldAll, Protected}`. Both hold
-  their arguments, so they operate on the symbol, not its current value.
+- `ClearAll` has attributes `{HoldAll, Protected}`, `Remove`
+  `{HoldAll, Locked, Protected}` (as in the reference). Both hold their
+  arguments, so they operate on the symbol, not its current value.
 - Neither affects symbols with the attribute `Protected`. This is what prevents
   `Remove`/`ClearAll` from ever deleting or wiping a built-in.
 - `ClearAll`, unlike `Clear`, also removes attributes and the usage message.
@@ -121,12 +122,16 @@ ignored. A removed symbol's registered default options go with it, whereas
   without its context, names that one symbol.
 - `Remove` emits `Remove::rmnsm` when a string spec matches nothing, and
   `Remove::rmptc` for each `Protected` symbol it skips.
+- A `Locked` symbol (issue #170): `ClearAll` emits `ClearAll::locked` and
+  clears nothing, values included (an explicitly named Locked and Protected
+  symbol gives `ClearAll::wrsym`); `Remove` emits `Remove::rmlck` ("Symbol s
+  is Locked and cannot be removed."), before the Protected check.
 
-**Attributes:** `HoldAll`, `Protected`.
+**Attributes:** `HoldAll`, `Locked`, `Protected`.
 
 ## References
 
-**See also:** [ClearAll](../../assignment-and-rules/ClearAll/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Options](../../assignment-and-rules/Options/)
+**See also:** [ClearAll](../../assignment-and-rules/ClearAll/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [Options](../../assignment-and-rules/Options/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

@@ -24,7 +24,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= Timing[Sum[i, {i, 1000}]]
-Out[1]= {0.00016, 500500}
+Out[1]= {0.000146, 500500}
 
 In[2]:= Timing[Sum[i, {i, 1, 1000000}]][[2]]
 Out[2]= 500000500000
@@ -32,18 +32,6 @@ Out[2]= 500000500000
 In[3]:= Timing[D[Tan[x]^10, x]][[2]]
 Out[3]= 10 Sec[x]^2 Tan[x]^9
 ```
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Interpolation evaluate, 20000 points | 18.9 s | 18.1 s | 0.073 s |
-| Interpolation over 10^5 array | 1.26 s | 4.57 s | 4.44 s |
-| Interpolation build, 2000 knots | 0.013 s | 0.761 s | 0.092 s |
-| Interpolation order 1 (linear) build | -- | 0.764 s | 0.014 s |
-| ListInterpolation 2-D 60x60 | -- | 0.823 s | 1.02 s |
 
 ## Implementation notes
 

@@ -1,6 +1,6 @@
 # Data Structures
 
-91 built-in function(s) in this category.
+92 built-in function(s) in this category.
 
 - [`Append`](Append.md) — Append[expr, elem] adds elem to the end of expr. On a LinkedList it gives a new LinkedList; AppendTo changes one in place.  _(Stable)_
 - [`Apply`](Apply.md) — f @@ expr or Apply[f, expr]  _(Stable)_
@@ -39,6 +39,7 @@
 - [`Key`](Key.md) — Key[k]  _(Stable)_
 - [`KeyComplement`](KeyComplement.md) — KeyComplement[{assoc1, assoc2, ...}]  _(Stable)_
 - [`KeyDrop`](KeyDrop.md) — KeyDrop[assoc, key]  |  KeyDrop[assoc, {k1, ...}]  _(Stable)_
+- [`KeyDropFrom`](KeyDropFrom.md) — KeyDropFrom[s, key]  |  KeyDropFrom[s, {keys}]  _(Stable)_
 - [`KeyExistsQ`](KeyExistsQ.md) — KeyExistsQ[assoc, key]  _(Stable)_
 - [`KeyFreeQ`](KeyFreeQ.md) — KeyFreeQ[assoc, patt]  _(Stable)_
 - [`KeyIntersection`](KeyIntersection.md) — KeyIntersection[{assoc1, assoc2, ...}]  _(Stable)_

@@ -129,7 +129,7 @@ is shared with `D`.
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
 - Tests: [`tests/test_eliminate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eliminate.c)
-- Tests: [`tests/test_package_compat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_package_compat.c)
+- Tests: [`tests/test_option_defaults.c`](https://github.com/stblake/mathilda/blob/main/tests/test_option_defaults.c)
 
 ## Notes & additional examples
 

@@ -51,19 +51,6 @@ In[10]:= GCD[Fibonacci[30], Fibonacci[18]]
 Out[10]= 8
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Discriminant of deg 20 | 2.51 s | 0.068 s | 0.182 s |
-| Expand (1+x)^400 | 0.434 s | 0.107 s | 0.003 s |
-| Cancel deg-60 over deg-58 | 0.337 s | 0.569 s | 7.37 s |
-| PolynomialGCD, coprime deg 40 | 0.252 s | 0.087 s | 0.334 s |
-| PolynomialGCD, shared deg-20 factor | 0.079 s | 0.063 s | 0.764 s |
-| PolynomialQuotient deg 60 / deg 20 | 0.063 s | 0.209 s | 0.945 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_gcd` folds the arguments pairwise. It classifies them in one pass and chooses a path: an `int64` fast path using the binary/Euclidean `gcd`/`lcm` helpers; a GMP path (`mpz_gcd`) when any argument is a `EXPR_BIGINT`; and a rational fold for rational-like inputs using the identity `gcd(a/b, c/d) = gcd(a,c)/lcm(b,d)`, accumulating numerator with `mpz_gcd` and denominator with `mpz_lcm`. `GCD[]` is `0`, `GCD[x]` is `|x|`. All numerators/denominators are taken in absolute value before folding; any non-rational argument makes the call return `NULL` (left symbolic).

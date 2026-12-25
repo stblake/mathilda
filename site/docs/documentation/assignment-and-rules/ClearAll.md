@@ -123,8 +123,9 @@ user symbol is also skipped silently, and keeps its values until it is
 `Unprotect`ed. `Protected` is the only guard (since v0.301), and every protection
 can be lifted with `Unprotect`.
 
-- `ClearAll` and `Remove` both have attributes `{HoldAll, Protected}`. Both hold
-  their arguments, so they operate on the symbol, not its current value.
+- `ClearAll` has attributes `{HoldAll, Protected}`, `Remove`
+  `{HoldAll, Locked, Protected}` (as in the reference). Both hold their
+  arguments, so they operate on the symbol, not its current value.
 - Neither affects symbols with the attribute `Protected`. This is what prevents
   `Remove`/`ClearAll` from ever deleting or wiping a built-in.
 - `ClearAll`, unlike `Clear`, also removes attributes and the usage message.
@@ -137,19 +138,23 @@ can be lifted with `Unprotect`.
   without its context, names that one symbol.
 - `Remove` emits `Remove::rmnsm` when a string spec matches nothing, and
   `Remove::rmptc` for each `Protected` symbol it skips.
+- A `Locked` symbol (issue #170): `ClearAll` emits `ClearAll::locked` and
+  clears nothing, values included (an explicitly named Locked and Protected
+  symbol gives `ClearAll::wrsym`); `Remove` emits `Remove::rmlck` ("Symbol s
+  is Locked and cannot be removed."), before the Protected check.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [Remove](../../assignment-and-rules/Remove/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Options](../../assignment-and-rules/Options/)
+**See also:** [Remove](../../assignment-and-rules/Remove/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [Options](../../assignment-and-rules/Options/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 - Tests: [`tests/test_audit_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_comparisons.c)
-- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

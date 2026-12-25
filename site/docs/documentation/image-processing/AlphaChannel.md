@@ -44,6 +44,8 @@ In[6]:= AlphaChannel[Image[{{0., 1.}, {1., 0.}}]]
 Out[6]= -Image-
 ```
 
+![2x2 result](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAQUlEQVR42u3PAQkAAAgDMLV/59tCELYG6ySpx6aeExAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELizG1MEXJhgb1YAAAAASUVORK5CYII=)
+
 Which reads back as 1 everywhere
 
 ```mathematica

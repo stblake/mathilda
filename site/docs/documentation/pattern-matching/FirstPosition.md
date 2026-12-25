@@ -122,7 +122,7 @@ four positional arguments.
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
 - Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
 - Tests: [`tests/test_firstposition.c`](https://github.com/stblake/mathilda/blob/main/tests/test_firstposition.c)
-- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
+- Tests: [`tests/test_flint_polymat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_polymat.c)
 
 ## Notes & additional examples
 

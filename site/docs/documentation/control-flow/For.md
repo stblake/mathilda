@@ -39,7 +39,8 @@ Every input below was run against the current Mathilda build and its output reco
 ### Basic examples (1)
 
 ```mathematica
-In[1]:= For[i=0, i<4, i++, Print[i]]
+In[1]:= For[i=0, i<4, i++, Print[i]] 0 1 2 3
+Out[1]= 0
 ```
 
 ### Applications (2)

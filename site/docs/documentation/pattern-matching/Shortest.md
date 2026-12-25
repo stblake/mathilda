@@ -41,8 +41,8 @@ Out[4]= {{{a, b}, {c}}, {{a}, {b, c}}}
 - Specification: [`docs/spec/builtins/pattern-matching.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/pattern-matching.md)
 - Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
 - Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
+- Tests: [`tests/test_match_descriptor.c`](https://github.com/stblake/mathilda/blob/main/tests/test_match_descriptor.c)
 - Tests: [`tests/test_match_extensive.c`](https://github.com/stblake/mathilda/blob/main/tests/test_match_extensive.c)
-- Tests: [`tests/test_replace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_replace.c)
 
 ## Notes & additional examples
 

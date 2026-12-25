@@ -1,7 +1,8 @@
 # Random Number Generation
 
-7 built-in function(s) in this category.
+8 built-in function(s) in this category.
 
+- [`Random`](Random.md) — Random[]  _(Stable)_
 - [`RandomChoice`](RandomChoice.md) — RandomChoice[{e1, e2, ...}]  _(Stable)_
 - [`RandomComplex`](RandomComplex.md) — RandomComplex[]  _(Stable)_
 - [`RandomInteger`](RandomInteger.md) — RandomInteger[{imin, imax}]  _(Stable)_

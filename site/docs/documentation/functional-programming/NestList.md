@@ -101,8 +101,8 @@ Shares all machinery with `Nest`; `n` must be a non-negative integer.
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_nestlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nestlist.c)
-- Tests: [`tests/test_numloop.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numloop.c)
+- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
+- Tests: [`tests/test_groebner_unproven.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_unproven.c)
 
 ## Notes & additional examples
 

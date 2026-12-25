@@ -75,17 +75,6 @@ Measured on arm64 Darwin at commit `2dea9cc05`.
 | list of machine reals | 10,000 | 7 us |
 | list of machine reals | 100,000 | 20 us |
 
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Clip to [0.25, 0.75] over 4x10^6 | 575 s | 1.95 s | 0.953 s |
-| Dot 6x6 x 6x6 x 10000 | 338 s | 6.36 s | 4.01 s |
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| return {real, int, mask}, then Total | 61.2 s | 0.344 s | 0.983 s |
-| Sort 4x10^6 | 42.2 s | 68.7 s | 111 s |
-| return {real, int}, then Total | 42 s | 0.219 s | 0.41 s |
-
 ## Implementation notes
 
 `builtin_total` sums the elements of a list, optionally restricted to a level range. `Total[list]` sums the top level; `Total[list, n]` sums levels 1..n; `Total[list, {n}]` sums exactly level n; `Total[list, {n1, n2}]` sums a range; `Total[list, Infinity]` sums all levels. Negative level indices count from the bottom using the list's depth (`get_depth_for_total`). The chosen levels' elements are gathered and combined with `Plus` (so the usual numeric/symbolic Plus folding applies — `Total` is just structural element collection feeding `Plus`). `Total` carries `ATTR_PROTECTED`.
@@ -117,7 +106,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 - Source: [`src/list/list_init.c`](https://github.com/stblake/mathilda/blob/main/src/list/list_init.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
+- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 - Tests: [`tests/test_algebraicnumbertrace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumbertrace.c)
-- Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
-- Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)

@@ -87,7 +87,7 @@ containing a variable in a non-polynomial position (e.g. `Sin[x]`, `1/x`, `x^(1/
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_bronstein_perf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_perf.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_intrat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_intrat.c)
+- Tests: [`tests/test_groebner_methods.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_methods.c)
 
 ## Notes & additional examples
 

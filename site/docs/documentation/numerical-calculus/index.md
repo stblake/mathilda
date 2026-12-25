@@ -1,8 +1,9 @@
 # Numerical Calculus
 
-20 built-in function(s) in this category.
+21 built-in function(s) in this category.
 
 - [`DirichletCondition`](DirichletCondition.md) — DirichletCondition[u[x, y] == h, pred] represents the boundary condition u = h on the parts  _(Stable)_
+- [`FindFit`](FindFit.md) — FindFit[data, expr, pars, vars] finds numerical values of the parameters pars that make expr the best fit to data as a function of vars; the result is {p1 -> v1, ...}.  _(Stable)_
 - [`FindMaximum`](FindMaximum.md) — FindMaximum[f, {x, x0}]  _(Stable)_
 - [`FindMinimum`](FindMinimum.md) — FindMinimum[f, {x, x0}]  _(Stable)_
 - [`ND`](ND.md) — ND[expr, x, x0]  _(Stable)_

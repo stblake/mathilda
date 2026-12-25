@@ -123,7 +123,7 @@ returned value is `expr_copy`'d. `OptionValue` is `Protected`.
 
 ## References
 
-**See also:** [Options](../../assignment-and-rules/Options/), [SetOptions](../../assignment-and-rules/SetOptions/), [DefaultValues](../../assignment-and-rules/DefaultValues/), [Set](../../assignment-and-rules/Set/), [PrependTo](../../structural-manipulation/PrependTo/), [Hold](../../expression-information/Hold/), [Integrate](../../calculus/Integrate/), [Limit](../../calculus/Limit/)
+**See also:** [Options](../../assignment-and-rules/Options/), [SetOptions](../../assignment-and-rules/SetOptions/), [DefaultValues](../../assignment-and-rules/DefaultValues/), [Set](../../assignment-and-rules/Set/), [PrependTo](../../structural-manipulation/PrependTo/), [FindMinimum](../../numerical-calculus/FindMinimum/), [FindFit](../../numerical-calculus/FindFit/), [Fit](../../linear-algebra/Fit/)
 
 - Source: [`src/options_builtin.c`](https://github.com/stblake/mathilda/blob/main/src/options_builtin.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

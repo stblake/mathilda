@@ -1,12 +1,15 @@
 # Statistics
 
-16 built-in function(s) in this category.
+19 built-in function(s) in this category.
 
+- [`BinCounts`](BinCounts.md) — BinCounts[data]  _(Stable)_
 - [`CentralMoment`](CentralMoment.md) — CentralMoment[data, r]  _(Stable)_
 - [`Commonest`](Commonest.md) — Commonest[list] gives a list of the elements that are the most common in list.  _(Stable)_
 - [`Correlation`](Correlation.md) — Correlation[v, w]  _(Stable)_
 - [`Covariance`](Covariance.md) — Covariance[v, w]  _(Stable)_
 - [`ExponentialMovingAverage`](ExponentialMovingAverage.md) — ExponentialMovingAverage[list, alpha]  _(Stable)_
+- [`GeometricMean`](GeometricMean.md) — GeometricMean[list]  _(Stable)_
+- [`HarmonicMean`](HarmonicMean.md) — HarmonicMean[list]  _(Stable)_
 - [`InterquartileRange`](InterquartileRange.md) — InterquartileRange[data]  _(Stable)_
 - [`Kurtosis`](Kurtosis.md) — Kurtosis[data]  _(Stable)_
 - [`MeanDeviation`](MeanDeviation.md) — MeanDeviation[data]  _(Stable)_

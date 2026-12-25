@@ -124,14 +124,14 @@ Memory: the builtin honours the ownership contract -- it never frees `res`, retu
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [LucasL](../../arithmetic/LucasL/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Factorial](../../arithmetic/Factorial/), [Factorial2](../../arithmetic/Factorial2/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

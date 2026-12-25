@@ -137,7 +137,7 @@ Dispatch:
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Det](../../linear-algebra/Det/)
+**See also:** [ReadProtected](../../expression-information/ReadProtected/), [NDArray](../../linear-algebra/NDArray/), [Det](../../linear-algebra/Det/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013), ch. 2.4 (SVD) and ch. 3 (LU).
 - Source: [`src/linalg/minors.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/minors.c)

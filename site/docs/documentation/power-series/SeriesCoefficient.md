@@ -87,35 +87,6 @@ O(n^2) recurrences of `E' = u' E` and `(1 + v) L' = v'`, each coefficient
 expanded in packed FLINT arithmetic, in place of composing the kernel:
 `Series[((2^x + 3^x + 5^x)/3)^(1/x), {x, 0, 4}]` takes 0.25 s (it took 24 s).
 
-## Algorithm
-
-============================================================================ series.c - Series and SeriesData ============================================================================
-
-This module implements the power-series machinery for Mathilda.
-
-SeriesData[x, x0, {a0, ..., a_{k-1}}, nmin, nmax, den] is the data head that represents a truncated power series. The i-th coefficient multiplies (x - x0)^((nmin + i)/den) and an O[x - x0]^(nmax/den) term captures the dropped higher-order terms.
-
-```text
-Series[f, {x, x0, n}]  expands f as a power series in (x - x0) up to
-```
-
-order n. Series also accepts the leading-term form Series[f, x -> x0] and the iterated multivariate form Series[f, {x, x0, nx}, {y, y0, ny}, ...]. The algorithm is a recursive "series algebra": primitive subexpressions become SeriesObj's, algebraic heads (Plus, Times, Power) combine them, and elementary heads (Exp, Log, Sin, Cos, Sinh, Cosh, Tan, Tanh) apply their known series kernels. Unknown heads fall back to naive Taylor via D[...]. Expansion about Infinity is handled by substituting x -> 1/u internally and presenting the result with Power[x, -1] as the series variable.
-
-Normal[s] drops the O-term from a SeriesData and returns an ordinary sum.
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Limit x (Log[x+1]-Log[x]) at Infinity | 1.24 s | 2.09 s | -- |
-| Limit Sin[x]/x at 0 | 0.963 s | 1.37 s | -- |
-| Limit (Exp[x]-1-x)/x^2 at 0 | 0.218 s | 1.63 s | -- |
-| Series Exp[Sin[x]] to order 20 | -- | -- | -- |
-| Series 1/(1-x-x^2) to order 60 | -- | -- | -- |
-| Series Log[1+Sin[x]] to order 24 | -- | -- | -- |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_seriescoefficient` implements `SeriesCoefficient[f, {x, x0, k}]` —
@@ -170,7 +141,7 @@ carries no NDArray/packed kernel and no `Compile[]` lowering.
 
 ## References
 
-**See also:** [SeriesData](../../power-series/SeriesData/), [Series](../../power-series/Series/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [SeriesData](../../power-series/SeriesData/), [O](../../power-series/O/), [Series](../../power-series/Series/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)

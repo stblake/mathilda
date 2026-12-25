@@ -172,6 +172,8 @@ exactly `-1`, on the branch cut of the integrand:
   `2.3118298015... - 0.2402478141... I` in 0.07 s. The likely cause is that N raises
   the precision repeatedly against an indeterminate Arb ball.
 
+Quasi-periodicity at integer multiples of the quarter period: `EllipticF[k Pi/2, m]` = `k EllipticK[m]` and `EllipticE[k Pi/2, m]` = `k EllipticE[m]` for every integer `k` (`EllipticF[Pi, m]` = `2 EllipticK[m]`, `EllipticE[Pi, 1]` = `2`).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_elliptick` tries, in this order: the pole (`ell_is_one`, which

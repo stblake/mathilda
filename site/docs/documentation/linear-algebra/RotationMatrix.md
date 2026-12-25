@@ -153,6 +153,8 @@ Attributes: Protected.
 
 - Source: [`src/linalg/rotationmatrix.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/rotationmatrix.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
+- Tests: [`tests/test_plot3d_styles.c`](https://github.com/stblake/mathilda/blob/main/tests/test_plot3d_styles.c)
 - Tests: [`tests/test_rotationmatrix.c`](https://github.com/stblake/mathilda/blob/main/tests/test_rotationmatrix.c)
 
 ## Notes & additional examples

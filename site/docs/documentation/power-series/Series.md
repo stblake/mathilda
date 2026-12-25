@@ -257,34 +257,15 @@ for numeric coefficients (`SeriesCoefficient[Series[1/(1 - x - x^2), {x, 0,
 early to bound expression growth, and the `O`-term then moves down to the
 last computed term.
 
-## Algorithm
+### Branch switches (unreleased: c-c3)
 
-============================================================================ series.c - Series and SeriesData ============================================================================
-
-This module implements the power-series machinery for Mathilda.
-
-SeriesData[x, x0, {a0, ..., a_{k-1}}, nmin, nmax, den] is the data head that represents a truncated power series. The i-th coefficient multiplies (x - x0)^((nmin + i)/den) and an O[x - x0]^(nmax/den) term captures the dropped higher-order terms.
-
-```text
-Series[f, {x, x0, n}]  expands f as a power series in (x - x0) up to
-```
-
-order n. Series also accepts the leading-term form Series[f, x -> x0] and the iterated multivariate form Series[f, {x, x0, nx}, {y, y0, ny}, ...]. The algorithm is a recursive "series algebra": primitive subexpressions become SeriesObj's, algebraic heads (Plus, Times, Power) combine them, and elementary heads (Exp, Log, Sin, Cos, Sinh, Cosh, Tan, Tanh) apply their known series kernels. Unknown heads fall back to naive Taylor via D[...]. Expansion about Infinity is handled by substituting x -> 1/u internally and presenting the result with Power[x, -1] as the series variable.
-
-Normal[s] drops the O-term from a SeriesData and returns an ordinary sum.
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Limit x (Log[x+1]-Log[x]) at Infinity | 1.24 s | 2.09 s | -- |
-| Limit Sin[x]/x at 0 | 0.963 s | 1.37 s | -- |
-| Limit (Exp[x]-1-x)/x^2 at 0 | 0.218 s | 1.63 s | -- |
-| Series Exp[Sin[x]] to order 20 | -- | -- | -- |
-| Series 1/(1-x-x^2) to order 60 | -- | -- | -- |
-| Series Log[1+Sin[x]] to order 24 | -- | -- | -- |
+- Series does not Taylor-expand at a point where its argument switches branch (a
+  `Sign`, `UnitStep`, `HeavisideTheta`, `Ramp` or `Arg` argument vanishes there, `Max`/`Min`
+  arguments meet, a `Piecewise`/`If`/`Which`/`Boole` condition is on its boundary):
+  `Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}]` stays unevaluated.
+- Under a sign assumption `Arg` of a real argument is `0` or `Pi`, and `ArcSinh` at an
+  infinite argument uses the branch of that sign:
+  `Series[ArcCsch[x], {x, 0, 1}, Assumptions -> x < 0] = -Log[2] + Log[-x] + O[x]^2`.
 
 ## Implementation notes
 
@@ -369,7 +350,7 @@ deferred. A Puiseux base at a genuine branch point is handled only where an
 explicit handler exists. This is a symbolic routine with no packed, NDArray or
 `Compile[]` surface.
 
-- The expansion is dense (one coefficient slot per exponent), so an order no machine can hold -- `Series[x, {x, 0, 2^62}]` -- emits `General::nomem` and aborts (`$Aborted`) rather than sizing the buffer unchecked; a constant is still returned verbatim at any order (audit Series#1, v0.6708).
+- The expansion is dense (one coefficient slot per exponent), so an order no machine can hold -- `Series[x, {x, 0, 2^62}]` -- emits `General::nomem` and throws the memory `SystemException` rather than sizing the buffer unchecked; a constant is still returned verbatim at any order (audit Series#1, v0.6708).
 - `Protected` only — **`Series` does not hold its arguments**, matching the reference (and `Limit`, `D` and `NSeries` here). So a *named* argument behaves exactly like the literal it stands for: `s = {x, 0, 3}; Series[Exp[x], s]` expands, `Series[Exp[x], Sequence @@ {{x, 0, 3}}]` splices, `l = {Sin[x], Cos[x]}; Series[l, {x, 0, 2}]` threads into a list of two series just as the literal list does, and a call that cannot be expanded echoes the evaluated argument rather than the name. (Through v0.235 these all froze: `Series` carried a stray `HoldAll`.)
 - **A variable naming a symbol is resolved**, because that is what ordinary argument evaluation does: `Module[{w}, w = Unique["w"]; Normal[Series[Sqrt[1 + w^4], {w, 0, 4}]]]` expands in the generated symbol and gives `1 + w11^4/2`. This matters for any `.m` routine that expands in a freshly generated symbol — without the resolution the symbol does not occur in the expression at all, the expression is *constant* in it, and the "series" is the input itself, returned silently with no message. `SeriesCoefficient` resolves the same way.
 - **Compound expansion variables** (v0.6130). As in the reference, the variable may be any expression that is not a numeric quantity and not built by `Plus`, `Times` or `Power`: `g[q]`, `a[1]`, `Log[y]`, `Derivative[1][f][x]`. Like `D`, the variable is treated as an independent symbol: it is replaced by a fresh symbol in the body and the spec, the expansion runs on that, and the variable is put back, so `Series[f[g[q]], {g[q], 0, 2}]` is `SeriesData[g[q], 0, {f[0], f'[0], f''[0]/2}, 0, 3, 1]`. `x^2`, `x + y` and `Sin[2]` still give `Series::ivar`. `SeriesCoefficient` accepts the same variables.
@@ -455,7 +436,7 @@ explicit handler exists. This is a symbolic routine with no packed, NDArray or
 
 ## References
 
-**See also:** [Normal](../../data-structures/Normal/), [SeriesData](../../power-series/SeriesData/), [ArcTan](../../elementary-functions/ArcTan/), [ArcCot](../../elementary-functions/ArcCot/), [Limit](../../calculus/Limit/), [D](../../calculus/D/), [NSeries](../../numerical-calculus/NSeries/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [Normal](../../data-structures/Normal/), [O](../../power-series/O/), [SeriesData](../../power-series/SeriesData/), [ArcTan](../../elementary-functions/ArcTan/), [ArcCot](../../elementary-functions/ArcCot/), [Limit](../../calculus/Limit/), [D](../../calculus/D/), [NSeries](../../numerical-calculus/NSeries/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 3.
 - Joel S. Cohen, *Computer Algebra and Symbolic Computation: Mathematical Methods* (A K Peters, 2003).
@@ -464,8 +445,8 @@ explicit handler exists. This is a symbolic routine with no packed, NDArray or
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_audit_power_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_power_series.c)
-- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 
 ## Notes & additional examples
 

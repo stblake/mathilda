@@ -149,6 +149,7 @@ numeric map, so no NDArray / Compile surface (documented EXEMPT); the machine Li
 - Tests: [`tests/test_audit_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_geometry.c)
 - Tests: [`tests/test_fem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fem.c)
 - Tests: [`tests/test_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_geometry.c)
+- Tests: [`tests/test_nint_region.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint_region.c)
 
 ## Notes & additional examples
 

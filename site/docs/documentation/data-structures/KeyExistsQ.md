@@ -75,8 +75,8 @@ of rules; it is a `*Q` predicate and otherwise always answers a Boolean.
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_bertrand_data.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_data.c)
 - Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
-- Tests: [`tests/test_bronstein_nf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_nf.c)
 
 ## Notes & additional examples
 

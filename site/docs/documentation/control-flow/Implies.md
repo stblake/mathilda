@@ -23,7 +23,7 @@ In[2]:= Implies[p, False]
 Out[2]= !p
 
 In[3]:= LogicalExpand[Implies[p, q]]
-Out[3]= !p || q
+Out[3]= q || !p
 ```
 
 ### Applications (5)
@@ -60,7 +60,7 @@ The definition, !p || q
 
 ```mathematica
 In[8]:= LogicalExpand[Implies[p, q]]
-Out[8]= !p || q
+Out[8]= q || !p
 ```
 
 ## Implementation notes
@@ -88,9 +88,9 @@ reasoning is done at this layer; `LogicalExpand` and `Reduce` rewrite
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_boolean.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boolean.c)
 - Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
-- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
 
 ## Notes & additional examples
 

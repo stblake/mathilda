@@ -27,7 +27,7 @@ In[2]:= Riffle[{a, b, c, d}, {x, y}]
 Out[2]= {a, x, b, y, c, x, d}
 
 In[3]:= Riffle[{a, b, c}, {x, y, z}]
-Out[3]= {a, x, b, y, c}
+Out[3]= {a, x, b, y, c, z}
 
 In[4]:= Riffle[{a}, {x, y}]
 Out[4]= {a}
@@ -94,8 +94,14 @@ Separators go only BETWEEN consecutive elements — never before the first and n
     unchanged whatever the separator is. This case is checked BEFORE the
     2n - 1 output sizing, because with n == 0 that expression underflows
     size_t to SIZE_MAX and the allocation would be nonsense.
-  - separators past the last gap are never indexed, so
-    Riffle[{a,b,c}, {x,y,z}] -> {a, x, b, y, c} simply never reaches z.
+  - separators past the last gap are never indexed when they cycle.
+```
+
+ONE EXCEPTION: a separator List exactly as long as the list (k == n) is the documented "interleave two equal-length lists" form, and the last separator follows the last element, so the output has 2n slots:
+
+```text
+    Riffle[{a,b,c}, {x,y,z}] -> {a, x, b, y, c, z}
+    Riffle[{a}, {x}]         -> {a, x}
 ```
 
 An empty separator list has nothing to interleave, so it also passes the list through unchanged; that check doubles as the guard that keeps the cycling index from dividing by zero.
@@ -132,12 +138,14 @@ argument stays unevaluated. No special attributes beyond `ATTR_PROTECTED`.
 - `Protected`.
 - Separators go only **between** consecutive elements — never before the first
   and never after the last. A list of $n$ elements has exactly $n - 1$ gaps, so
-  the result has $2n - 1$ elements.
+  the result has $2n - 1$ elements. The one exception is a `List` of exactly
+  $n$ separators: the two lists interleave completely, the last separator
+  following the last element ($2n$ elements; `Riffle[{a}, {x}]` is `{a, x}`).
 - A list of length 0 or 1 has no gaps, so it comes back **unchanged** whatever
-  the separator is.
+  the separator is (save the equal-length case above).
 - With a `List` separator of length $k$, gap $i$ (1-based) receives
-  `x[((i - 1) mod k) + 1]`. Separators beyond the last gap are simply unused, so
-  `Riffle[{a, b, c}, {x, y, z}]` never places `z`.
+  `x[((i - 1) mod k) + 1]`. When $k \ne n$, separators beyond the last gap are
+  simply unused, so `Riffle[{a, b, c}, {x, y, z, w}]` never places `z` or `w`.
 - An **empty** separator list supplies nothing, so the list passes through
   unchanged.
 - Only a `List` second argument cycles. Any other head is a single separator, so

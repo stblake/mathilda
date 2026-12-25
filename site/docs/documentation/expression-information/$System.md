@@ -47,7 +47,7 @@ A read-only system constant
 
 ```mathematica
 In[5]:= Attributes[$System]
-Out[5]= {Protected}
+Out[5]= {Locked, Protected}
 ```
 
 ## Implementation notes
@@ -58,7 +58,7 @@ Out[5]= {Protected}
 
 **Complexity / limits.** Free at run time, because nothing is probed. A build for a platform outside the ladder gets the generic fallback string for its OS branch.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

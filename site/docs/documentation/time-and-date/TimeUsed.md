@@ -72,6 +72,7 @@ packed/`Compile[]` surface.
 - Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
 - Tests: [`tests/test_audit_time_and_date.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_time_and_date.c)
 - Tests: [`tests/test_datetime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_datetime.c)
+- Tests: [`tests/test_goursat_presentation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_goursat_presentation.c)
 
 ## Notes & additional examples
 

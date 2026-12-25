@@ -53,7 +53,7 @@ Out[4]= {0.367879}
 
 ```mathematica
 In[5]:= NDSolve[{y''[x] + y[x] == 0, y[0] == 1, y'[0] == 0}, y, {x, 0, 6}]; y[3.0] /. %
-Out[5]= ReplaceAll[y[3.0], Out[-1]]
+Out[5]= y[3.0] /. Out[-1]
 ```
 
 Circle: {Cos t, -Sin t}
@@ -120,19 +120,6 @@ A first-order system: x = Cos[t]
 In[14]:= First[x[1] /. NDSolve[{x'[t] == y[t], y'[t] == -x[t], x[0] == 1, y[0] == 0}, {x, y}, {t, 0, 10}]]
 Out[14]= 0.540302
 ```
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NDS Van der Pol mu=1000 | 4.02 s | 0.234 s | 0.362 s |
-| NDS harmonic t=100 | 0.884 s | 0.475 s | 37.2 s |
-| NDS Van der Pol mu=100 | 0.647 s | 0.271 s | 0.452 s |
-| NDSolve Van der Pol mu=10 | 0.441 s | 0.566 s | 3.32 s |
-| NDS Lorenz t=5 | 0.337 s | 0.45 s | 14.4 s |
-| NDS Van der Pol mu=10 | 0.295 s | 0.559 s | 3.32 s |
 
 ## Implementation notes
 

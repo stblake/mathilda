@@ -1,6 +1,6 @@
 # Algebra
 
-44 built-in function(s) in this category.
+46 built-in function(s) in this category.
 
 - [`AlgebraicIntegerQ`](AlgebraicIntegerQ.md) — AlgebraicIntegerQ[x]  _(Stable)_
 - [`AlgebraicNumber`](AlgebraicNumber.md) — AlgebraicNumber[theta, {c0, c1, ..., cn}]  _(Stable)_
@@ -36,10 +36,12 @@
 - [`PolynomialQ`](PolynomialQ.md) — PolynomialQ[expr, var]  _(Stable)_
 - [`PolynomialQuotient`](PolynomialQuotient.md) — PolynomialQuotient[p, q, x] gives the quotient of p and q, treated as polynomials in x, with any remainder dropped.  _(Stable)_
 - [`PolynomialRemainder`](PolynomialRemainder.md) — PolynomialRemainder[p, q, x] gives the remainder from dividing p by q, treated as polynomials in x.  _(Stable)_
+- [`PolynomialSqrt`](PolynomialSqrt.md) — PolynomialSqrt[p] gives a polynomial s with s^2 == p when p is a perfect square (every non-constant irreducible factor has even multiplicity; the numeric content is carried through Sqrt), and $Failed otherwise. PolynomialSqrt[p, x] treats p as a polynomial in x.  _(Stable)_
 - [`PowerExpand`](PowerExpand.md) — PowerExpand[expr]  _(Stable)_
 - [`RatCanonCancel`](RatCanonCancel.md) — RatCanonCancel[expr]  _(Stable)_
 - [`RatCanonNormalize`](RatCanonNormalize.md) — RatCanonNormalize[expr]  _(Stable)_
 - [`Resultant`](Resultant.md) — Resultant[p, q, var]  _(Stable)_
+- [`RootApproximant`](RootApproximant.md) — RootApproximant[x] gives an algebraic number -- a rational, a quadratic radical or a Root object -- whose value matches the approximate number x to its precision, choosing the candidate whose agreement with x most exceeds the size of its minimal polynomial (lower degree on a tie); when no candidate beats coincidence, the simplest rational that reproduces x to its full precision. RootApproximant[x, n] restricts the degree to at most n. Higher input precision recovers higher-degree numbers. Exact rationals are returned unchanged; other exact numeric input is approximated at machine precision. Works for real and complex x; Listable. Option: Method -> {"DegreeCost" -> c} adds c bits of cost per degree, favouring lower-degree answers.  _(Stable)_
 - [`RootReduce`](RootReduce.md) — RootReduce[expr] canonicalises an algebraic expression: a constant algebraic number becomes a rational, a quadratic radical, or a Root object; a rational function over a radical tower has its denominator rationalised; a polynomial/rational function in a free variable has its constant-algebraic coefficients canonicalised. Threads over lists, rules (Solve results), equations, inequalities and logic. Option: Method -> "Automatic" | "Recursive" | "NumberField".  _(Stable)_
 - [`SubresultantPolynomials`](SubresultantPolynomials.md) — SubresultantPolynomials[poly1, poly2, var]  _(Stable)_
 - [`Subresultants`](Subresultants.md) — Subresultants[poly1, poly2, var]  _(Stable)_

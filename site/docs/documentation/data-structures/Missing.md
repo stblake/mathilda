@@ -69,7 +69,7 @@ third-argument default is the usual way to supply a value in place of one.
 
 ## References
 
-**See also:** [KeyUnion](../../data-structures/KeyUnion/), [JoinAcross](../../data-structures/JoinAcross/), [MissingQ](../../data-structures/MissingQ/), [DeleteMissing](../../data-structures/DeleteMissing/)
+**See also:** [KeyUnion](../../data-structures/KeyUnion/), [JoinAcross](../../data-structures/JoinAcross/), [MissingQ](../../data-structures/MissingQ/), [DeleteMissing](../../data-structures/DeleteMissing/), [ReadProtected](../../expression-information/ReadProtected/)
 
 - Source: [`src/assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/src/assoc_ops.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

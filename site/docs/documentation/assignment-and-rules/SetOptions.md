@@ -11,7 +11,7 @@ sets default options for the symbol s and returns the new Options\[s\]; the rule
 
 **`SetOptions[{s1, s2, ...}, rules]`**
 
-sets them on every symbol and returns the list of the new options.  It can change Protected symbols, and only changes existing options -- an unknown name raises SetOptions::optnf.  Use AppendTo\[Options\[s\], ...\] to add one.
+sets them on every symbol and returns the list of the new options.  It can change Protected symbols, and only changes existing options -- an unknown name raises SetOptions::optnf.  Use AppendTo\[Options\[s\], ...\] to add one. A built-in function uses its changed defaults in every user-level call that does not give the option itself.
 
 ## Examples (16)
 
@@ -177,7 +177,7 @@ the target symbol.
 
 ## References
 
-**See also:** [Options](../../assignment-and-rules/Options/), [OptionValue](../../assignment-and-rules/OptionValue/), [DefaultValues](../../assignment-and-rules/DefaultValues/), [Set](../../assignment-and-rules/Set/), [PrependTo](../../structural-manipulation/PrependTo/), [Hold](../../expression-information/Hold/), [Integrate](../../calculus/Integrate/), [Limit](../../calculus/Limit/)
+**See also:** [Options](../../assignment-and-rules/Options/), [OptionValue](../../assignment-and-rules/OptionValue/), [DefaultValues](../../assignment-and-rules/DefaultValues/), [Set](../../assignment-and-rules/Set/), [PrependTo](../../structural-manipulation/PrependTo/), [FindMinimum](../../numerical-calculus/FindMinimum/), [FindFit](../../numerical-calculus/FindFit/), [Fit](../../linear-algebra/Fit/)
 
 - Source: [`src/options_builtin.c`](https://github.com/stblake/mathilda/blob/main/src/options_builtin.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

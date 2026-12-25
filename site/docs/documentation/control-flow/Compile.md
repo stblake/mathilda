@@ -154,18 +154,6 @@ In[23]:= Compile[{{n, _Integer}}, n^20, "BigIntegers" -> True][99]
 Out[23]= 8179069375972308708891986605443361898001
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NDSolve Van der Pol mu=10 | 0.441 s | 0.566 s | 3.32 s |
-| NDSolve harmonic oscillator | 0.216 s | 0.214 s | 7.49 s |
-| NDSolve long horizon, t to 200 | 0.111 s | 0.152 s | 2.89 s |
-| NDSolve y'=-y on [0,10] | 0.065 s | 0.156 s | 2.41 s |
-| NDSolve y'=y^2 t nonlinear | 0.034 s | 0.135 s | 0.3 s |
-
 ## Implementation notes
 
 **Algorithm.** `Compile` is `HoldAll, Protected`, so the body is compiled in its

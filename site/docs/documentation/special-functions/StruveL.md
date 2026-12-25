@@ -85,6 +85,12 @@ Out[9]= 1/2 (z^nu/(2^nu Sqrt[Pi] Gamma[3/2 + nu]) + StruveL[-1 + nu, z] + Struve
 
 An inexact negative half-odd order at z = 0 gives an inexact zero (StruveL[-1.5, 0] = 0.).
 
+**Large real arguments (review 2, F11).** For a real order and a real `z > 2 prec + 64`,
+`L_nu(z) = I_nu(z) + M_nu(z)` with arb's `I_nu` and the asymptotic series of `M_nu`
+(DLMF 11.6.2), the route StruveH already took. The convergent `1F2` needed about
+`z/2` terms: `StruveL[1, 1.*^15]` never returned; it is now immediate (`Overflow[]`,
+since `e^z` is past the exponent range).
+
 ## Algorithm
 
 Mathilda -- the modified Struve function L_nu(z).

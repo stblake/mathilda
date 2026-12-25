@@ -169,19 +169,6 @@ Options:
 
 The match enumeration itself is regex_scan() in regex_common.c, shared with StringCount and StringPosition, so StringCount[s, p, opts] always equals Length[StringCases[s, p, opts]].
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Characters of 200k chars | 4.38 s | 2.54 s | 0.419 s |
-| StringSplit on space, 200k chars | 3.12 s | 4.13 s | 0.723 s |
-| StringCases regex, 200k chars | 2.36 s | 3.69 s | 3.34 s |
-| StringReplace regex, 200k chars | 1.97 s | 4.74 s | 3.35 s |
-| StringReplace literal, 200k chars | 0.332 s | 1.17 s | 0.195 s |
-| StringCount substring, 200k chars | 0.224 s | 0.364 s | 0.102 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_stringcases` seeds `Overlaps`/`IgnoreCase` from `Options[StringCases]`, so `SetOptions` takes effect, then strips trailing option rules. A single positional argument is the operator form, applied by `src/opform.c`. An optional third argument `n` (an integer `>= 0` or `Infinity`) keeps the first `n` matches, and `n = 0` gives `{}` at once. The rule set is built by `regex_rules_build_ex`, anchored only in `Overlaps -> All` mode, where whole candidate substrings are tested. `sc_scalar` calls `regex_scan_limit` once per subject. A bare pattern gives the matched substring. A `patt -> rhs` / `patt :> rhs` rule goes through `regex_rule_eval_rhs`. For a `RegularExpression` pattern a string RHS is a `$0`/`$n` template. Otherwise each pattern name is bound to the text its capture group matched (`""` for an untaken alternative) through `replace_bindings`, and the RHS is evaluated. So `(x__ ~~ "123") :> x` gives `"abc"`, and `x:DigitCharacter.. :> ToExpression[x]` gives integers. This is the issue #98 fix in v0.455: before it, names were dropped and the whole match came back.

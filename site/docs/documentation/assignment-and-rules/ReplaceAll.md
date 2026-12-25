@@ -73,9 +73,18 @@ Out[10]= 5
   `lhs :> body /; test` behaves as `lhs /; test :> body`, so a failing guard
   backtracks into other assignments of the pattern (which pair of a `Plus`)
   and then lets the next rule try; a scoped guard
-  (`lhs :> Module[{t = ...}, v /; cond]`) is evaluated in its scope. The same
+  (`lhs :> Module[{t = ...}, v /; cond]`) is evaluated in its scope, and a
+  guard ending a `CompoundExpression` (`lhs :> (s; v /; cond)`) is evaluated
+  after the statements before it (v0.7022). The same
   holds for `Replace`, `ReplaceRepeated`, `ReplaceList` and `Cases`. A `Rule`
   (`->`) keeps a `Condition` value (v0.586).
+- **A failing scoped guard of a definition backtracks too** (2026-12): for
+  `f[u_*y_^m_.] := With[{q = t[y]}, {u, y, m} /; q]` the matcher goes on to the
+  next way the pattern matches until a guard holds, as in the reference
+  (`t[y_] := y === g[x]` gives `f[a g[x] h[x]] = {a h[x], g[x], 1}`; it used to
+  stay unevaluated when the first assignment's guard failed). This applies to
+  DownValues, SubValues and UpValues; Rubi's derivative-divides rule depends on
+  it.
 - **Unevaluated replacements.** The outer `Unevaluated` of a replacement is
   removed as it is inserted: `x /. d -> Unevaluated[Sequence[]]` deletes `d`
   (also in `d^2`, giving `Power[2]` = `2`), and `Hold[d] /. d :> Unevaluated[1 + 1]`
@@ -89,7 +98,7 @@ Out[10]= 5
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Replace](../../assignment-and-rules/Replace/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Plus](../../arithmetic/Plus/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [Cases](../../data-structures/Cases/), [Rule](../../assignment-and-rules/Rule/)
+**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Replace](../../assignment-and-rules/Replace/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Plus](../../arithmetic/Plus/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [Cases](../../data-structures/Cases/)
 
 - Source: [`src/replace.c`](https://github.com/stblake/mathilda/blob/main/src/replace.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

@@ -87,8 +87,8 @@ precisely when `Element` decides (e.g. `NotElement[I, Reals] -> True`,
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
 - Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
+- Tests: [`tests/test_nsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsolve.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
-- Tests: [`tests/test_thread_not_refine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_thread_not_refine.c)
 
 ## Notes & additional examples
 

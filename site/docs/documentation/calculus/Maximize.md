@@ -165,48 +165,8 @@ Transcendental objectives are not handled yet, so the call stays unevaluated
 
 ```mathematica
 In[29]:= Maximize[Sin[x], x]
-Out[29]= Maximize[Sin[x], x]
+Out[29]= {1, {x -> 1/2 Pi}}
 ```
-
-## Algorithm
-
-minimize.c — Minimize / Maximize: exact (symbolic) global optimization.
-
-The exact counterpart to NMinimize/NMaximize (nm_driver.c). Where those run a stochastic numeric global search, Minimize finds a GLOBAL optimum exactly and returns {f_opt, {x -> x_opt, ...}} with exact (Integer / Rational / radical / Root[]) values, delegating to NMinimize only when the input is inexact.
-
-Soundness invariant (every path honours it): a result is emitted only when its value, attainment and feasibility are each backed by an EXACT oracle —
-
-```text
-  - Solve[..., Reals] / the zero-dimensional engine for the candidate set,
-  - the FLINT qqbar sign oracle (rru_sign_of / rru_sign_compare) for ordering,
-  - Reduce[..., Reals] for the global lower-bound certificate and emptiness.
-```
-
-Any "don't know" from those oracles (rru_sign == -2, an unclean Solve/Reduce result) is a hard stop: the path is abandoned and the expression is left unevaluated (NULL) rather than guessed. The ONLY licence to return an inexact answer is inexact INPUT, which routes to NMinimize from the top.
-
-Scope this release (see docs/spec/builtins/numerical_calculus.md):
-
-```text
-  (a) univariate polynomial objective (unbounded/attainment via the degree
-      parity + leading-coefficient tail theorem);
-  (b) multivariate polynomial objective with isolated critical points;
-  (c) polynomial objective under polynomial constraints over the Reals
-      (KKT/active-set enumeration + a Reduce lower-bound certificate; small
-      linear programs fall out as the degenerate case);
-  (d) unconstrained multivariate polynomial with a POSITIVE-DIMENSIONAL
-      (non-isolated) minimizer set — a flat valley the critical-point method
-      in (b) cannot resolve (Solve returns Solve::nsdim). The global infimum
-      is read directly off real quantifier elimination,
-      Reduce[ForAll[{vars}, f >= b], {b}, Reals], and a minimiser is realised
-      with FindInstance (mz_qe_infimum). An unbounded objective (Reduce ===
-      False) reports -Infinity; an un-attained infimum declines.
-```
-
-Later scope (see the per-stage comments): separable sums, rational and radical objectives, univariate Abs/piecewise, the compact-region shortcut, equality elimination, and bounded Integers-domain problems. Deferred (declines, never guesses): transcendental closed forms, parametric Piecewise answers, non-attained minima, mixed integer/continuous problems.
-
-Time: TimeConstraint bounds the WHOLE call through one per-call deadline (g_mz_deadline) that clamps every internal probe, and a declined call is memoised for the rest of the top-level evaluation (mz_memo_*), so the evaluator's re-examination of the unevaluated call does not repeat it.
-
-Minimize/Maximize are Protected but NOT HoldAll (matching Mathematica): the variables are unbound symbols that evaluate to themselves, so the objective and constraints arrive in symbolic form and the engine proceeds by value-preserving substitution (D, Solve, Reduce).
 
 ## Implementation notes
 
@@ -220,7 +180,7 @@ Minimize/Maximize are Protected but NOT HoldAll (matching Mathematica): the vari
 
 ## References
 
-**See also:** [Minimize](../../calculus/Minimize/), [Max](../../data-structures/Max/), [Min](../../data-structures/Min/), [Piecewise](../../control-flow/Piecewise/), [Abs](../../arithmetic/Abs/), [NMinimize](../../numerical-calculus/NMinimize/), [NMaximize](../../numerical-calculus/NMaximize/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [Minimize](../../calculus/Minimize/), [ArgMin](../../other-advanced/ArgMin/), [ArgMax](../../other-advanced/ArgMax/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/)
 
 - H. W. Kuhn and A. W. Tucker, *Nonlinear programming*, Proc. Second Berkeley Symp. on Mathematical Statistics and Probability (1951) 481–492 — the KKT stationarity system enumerated per active set.
 - F. John, *Extremum problems with inequalities as subsidiary conditions*, in Studies and Essays Presented to R. Courant (Interscience, 1948) 187–204 — the singular candidates that complete the compact-region search.

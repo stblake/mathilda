@@ -93,10 +93,10 @@ emits `JacobiSymbol::argrx`.
 - K. Ireland and M. Rosen, *A Classical Introduction to Modern Number Theory*, 2nd ed., Springer, 1990 — the Legendre, Jacobi and Kronecker symbols and quadratic reciprocity (Chapter 5).
 - Source: [`src/numbertheory/jacobisymbol.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/jacobisymbol.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_crypto_heads.c`](https://github.com/stblake/mathilda/blob/main/tests/test_crypto_heads.c)
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
 - Tests: [`tests/test_divisibility_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisibility_review.c)
-- Tests: [`tests/test_jacobisymbol.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jacobisymbol.c)
-- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
+- Tests: [`tests/test_experimental_ec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_experimental_ec.c)
 
 ## Notes & additional examples
 

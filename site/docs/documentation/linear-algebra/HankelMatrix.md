@@ -129,7 +129,7 @@ Diagnostics mirror Wolfram's surface text:
   two-vector form (`Compile[{{c, _Real, 1}, {r, _Real, 1}}, HankelMatrix[c, r]]`,
   rank 1 × rank 1 → rank 2) **compile**, delegating to this builtin. See
   [`packed-arrays.md`](../packed-arrays/index.md).
-- A size no machine can hold (`HankelMatrix[2^31]`) emits `General::nomem` and aborts (`$Aborted`) (audit HankelMatrix#1).
+- A size no machine can hold (`HankelMatrix[2^31]`) emits `General::nomem` and throws the memory `SystemException` (audit HankelMatrix#1).
 
 **Attributes:** `Protected`.
 

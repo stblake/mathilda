@@ -102,19 +102,20 @@ fl[x_] := x + 1
 
 ## References
 
-**See also:** [FullForm](../../expression-information/FullForm/), [UpSet](../../assignment-and-rules/UpSet/), [Information](../../expression-information/Information/)
+**See also:** [FullForm](../../expression-information/FullForm/), [UpSet](../../assignment-and-rules/UpSet/), [Information](../../expression-information/Information/), [ReadProtected](../../expression-information/ReadProtected/)
 
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
 - Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
-- Tests: [`tests/test_upvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_upvalues.c)
+- Tests: [`tests/test_print.c`](https://github.com/stblake/mathilda/blob/main/tests/test_print.c)
 
 ## Notes & additional examples
 
 ### Notes
 
-- `Definition[s]` stays unevaluated and is displayed as one line per stored rule: OwnValues as `s = v`, DownValues as `lhs := rhs`, UpValues as `s /: lhs := rhs`. With no rules it prints `Null`. `?s` and `Information[s]` add the same lines after the usage message.
+- `Definition[s]` stays unevaluated and is displayed as one line per stored rule: OwnValues as `s = v`, DownValues as `lhs := rhs`, UpValues as `s /: lhs := rhs`. With no rules it prints `Null`. `??s` and `Information[s]` add the same lines after the usage message; `?s` shows them only when `s` has no usage message.
 - The rule store does not record immediate versus delayed, so every down- and up-value is shown with `:=`.
 - Unlike Mathematica, it does not print `Attributes[s] = {...}`, Options, messages, NValues or SubValues.
 - Attributes `{HoldAll, Protected}`.

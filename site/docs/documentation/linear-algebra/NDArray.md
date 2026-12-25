@@ -107,19 +107,6 @@ In[16]:= Total[NDArray[{1., 2., 3., 4.}]]
 Out[16]= 10.0
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Transpose then Dot (fused?) | 37.1 s | 63.1 s | 18.6 s |
-| Partition window 8, offset 1 | 2.39 s | 32.7 s | 5.24 s |
-| Transpose 2000x2000 | 1.58 s | 0.736 s | 2.73 s |
-| Take rows 1;;1000 of 2000x2000 | 0.215 s | 0.275 s | 0.213 s |
-| column slice m[[All, 1]] | 0.004 s | 0.007 s | 0.001 s |
-| ArrayReshape 2x10^6 to 1000x2000 | -- | 0.119 s | 0.216 s |
-
 ## Implementation notes
 
 **What the object is, and how packing works.** `NDArray` is a first-class, visibly-distinct dense machine-precision array — an N-dimensional (rank 1..`NDARRAY_MAX_RANK` = 64), rectangular, C-order (row-major) buffer, modelled on numpy's `ndarray`. It is a real `EXPR_NDARRAY` node (`expr.h`'s `NDArrayData`) that stores a flat row-major buffer plus rank and dims directly in the `Expr`, not a nested `List[List[...]]` tree, so a recognising builtin reads the buffer instead of paying the flatten/rebuild cost. One node carries two presentations through its `present_as` field: `NDA_HEAD_NDARRAY` — a visible `NDArray[...]` the user typed, whose `Head` is `NDArray`; and `NDA_HEAD_LIST` — a *packed List*, an ordinary `List` the system chose to store densely, whose `Head` stays `List` and which the user sees as a plain list. `builtin_ndarray` builds the visible form through `ndarray_from_nested_list` and is idempotent on an array argument. Automatic packing (`src/pack.c`): `ndbuild_open` packs a produced buffer only when `pack_enabled()` holds and the element count is at least `pack_min_elements()` (`PACK_MIN_ELEMENTS`, overridable by `MATHILDA_PACK_MIN`; disabled wholesale by `MATHILDA_NO_PACK`). The evaluator's **transparency gate** (`evaluate_step` + `pack.c`'s `AWARE` list) then governs visibility: a head on `AWARE` is handed a packed buffer directly, while a head *not* on it has the packed buffer materialised into one boxed `Expr` per element before it runs — so a packed node never sits inside a plain `List` (the no-nesting invariant that keeps the gate's scan `O(argc)`), and a *visible* `NDArray` is never materialised. The ~80 element-wise-kernel heads opt in automatically via `symtab_set_ndarray_*_kernel`; `nd_present_src2` makes a visible `NDArray` dominate a packed `List` in a binary op's result.

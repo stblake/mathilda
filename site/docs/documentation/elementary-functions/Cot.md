@@ -54,7 +54,7 @@ Out[5]= -I Coth[1]
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
-- Tests: [`tests/test_compile_arbprec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_arbprec.c)
+- Tests: [`tests/test_bronstein_hypertangent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_hypertangent.c)
 
 ## Notes & additional examples
 

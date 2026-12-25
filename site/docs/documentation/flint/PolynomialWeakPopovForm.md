@@ -5,7 +5,7 @@
 
 ## Description
 
-FLINT\`PolynomialWeakPopovForm\[m, x, shifts, opts\] reduces the rows of the polynomial matrix m over K\[x\] (same module) until their leading columns are distinct: the leading column of a row maximises k deg(e\_j) + shifts\[\[j\]\], k given by "DegreeScale" -\> k (default 1), and two rows with the same leading column are reduced by cancelling the leading term of the one of greater key against x^s times the other. K and the field opts as for FLINT\`PolynomialHermiteForm. Computed via FLINT gr\_poly. Returns unevaluated if out of scope.
+FLINT\`PolynomialWeakPopovForm\[m, x, shifts, opts\] reduces the rows of the polynomial matrix m over K\[x\] (same module) until their leading columns are distinct: the leading column of a row maximises k deg(e\_j) + shifts\[\[j\]\], k given by "DegreeScale" -\> k (default 1), and two rows with the same leading column are reduced by cancelling the leading term of the one of greater key against x^s times the other. K and the field opts as for FLINT\`PolynomialHermiteForm. Over Q and Q(theta), with "Modular" -\> True, a square upper triangular m (a Hermite form) and "DegreeScale" -\> 1 is reduced by the certified multi-modular kernel (the same form, from images mod primes; default False: the direct reduction). Computed via FLINT gr\_poly. Returns unevaluated if out of scope.
 
 ## Examples (1)
 

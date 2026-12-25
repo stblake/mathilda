@@ -45,19 +45,6 @@ In[7]:= N[Exp[1], 50]
 Out[7]= 2.7182818284590452353602874713526624977572470937000
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NI 50-digit Gaussian | 6.87 s | 2.11 s | 1.1 s |
-| v^2.5 over 4x10^6 | 6.66 s | 3.79 s | 16.3 s |
-| integrate Sin[x] Exp[x] | 6.62 s | 0.726 s | 5.47 s |
-| Sin[Exp[Log[v]]] fused? | 6.52 s | 5.61 s | 42.5 s |
-| integrate Exp[x]/x (non-elementary) | 5.38 s | 0.318 s | 33.5 s |
-| Sqrt over 4x10^6 | 5.35 s | 0.444 s | 0.925 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_exp` (1-arg). Exact special values: `Exp[0] = 1`, `Exp[-Infinity] = 0`, `Exp[Infinity] = Infinity`. The notable closed-form path is **Euler's formula** for `Exp[I q Pi]`: when the argument is `Times[Complex[0,q], Pi]` with `q` an integer or rational, it rewrites to `Cos[q Pi] + I Sin[q Pi]` (which the trig kernels then evaluate to exact algebraic values). Numeric arguments go through MPFR when `USE_MPFR` — `mpfr_exp` for pure reals, the `exp(a)(cos b + i sin b)` complex helper otherwise — or `cexp` on a `double complex` for machine inputs, collapsing to a real result when the imaginary part is zero. Anything that matches none of these is returned as `Power[E, z]` (the canonical internal form for an unevaluated exponential), so `Exp` is effectively a thin front-end that produces `E^z` and lets the `Power` machinery carry the symbolic case.
@@ -73,7 +60,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_alg_curves_riemann.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_riemann.c)
 
 ## Notes & additional examples
 

@@ -81,6 +81,7 @@ Out[5]= True
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
+- Tests: [`tests/test_trager_completeness_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trager_completeness_torsion.c)
 
 ## Notes & additional examples
 

@@ -124,10 +124,12 @@ Rationals and Gaussian rationals go through `ppq_exact`, which replaces a non-in
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [PrimeQ](../../number-theory/PrimeQ/)
+**See also:** [SetOptions](../../assignment-and-rules/SetOptions/), [Pi](../../mathematical-constants/Pi/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [PrimeQ](../../number-theory/PrimeQ/)
 
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_cyclotomic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cyclotomic.c)
+- Tests: [`tests/test_option_defaults.c`](https://github.com/stblake/mathilda/blob/main/tests/test_option_defaults.c)
 - Tests: [`tests/test_primepowerq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primepowerq.c)
 
 ## Notes & additional examples

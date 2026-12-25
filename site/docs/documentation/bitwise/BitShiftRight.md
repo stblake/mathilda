@@ -129,6 +129,7 @@ Attributes Listable, Protected.
 - Source: [`src/bitwise/bitshiftright.c`](https://github.com/stblake/mathilda/blob/main/src/bitwise/bitshiftright.c)
 - Specification: [`docs/spec/builtins/bitwise.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/bitwise.md)
 - Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
+- Tests: [`tests/test_jit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jit.c)
 - Tests: [`tests/test_numeric_tower_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_stress.c)
 
 ## Notes & additional examples

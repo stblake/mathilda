@@ -51,19 +51,6 @@ In[9]:= N[Sin[1], 40]
 Out[9]= 0.8414709848078965066525023216302989996226
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Interpolation evaluate, 20000 points | 18.9 s | 18.1 s | 0.073 s |
-| NI 50-digit Gaussian | 6.87 s | 2.11 s | 1.1 s |
-| v^2.5 over 4x10^6 | 6.66 s | 3.79 s | 16.3 s |
-| integrate Sin[x] Exp[x] | 6.62 s | 0.726 s | 5.47 s |
-| Sin[Exp[Log[v]]] fused? | 6.52 s | 5.61 s | 42.5 s |
-| integrate Exp[x]/x (non-elementary) | 5.38 s | 0.318 s | 33.5 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_sin` is a single-argument cascade tried in order: (1) `strip_inverse_call(arg, "ArcSin")` collapses `Sin[ArcSin[x]] -> x`; (2) `try_simp_forward_of_inverse` rewrites `Sin` of the *other* inverse trig functions to radical forms (`Sin[ArcCos[x]] -> Sqrt[1-x^2]`, `Sin[ArcTan[x]] -> x/Sqrt[1+x^2]`); (3) `odd_fold` uses the odd symmetry `Sin[-x] -> -Sin[x]` whenever `expr_is_superficially_negative(arg)`; (4) `trig_i_fold` extracts an imaginary unit, `Sin[I y] -> I Sinh[y]`; (5) `Sin[0] = 0`. Exact special values come from `extract_pi_multiplier`, which detects `Pi` or `Times[Rational[n,d], Pi]`, handing `(n,d)` to `exact_sin`.
@@ -82,8 +69,8 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
-- Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
-- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_alg_curves_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_forms.c)
+- Tests: [`tests/test_alg_curves_object.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_object.c)
 
 ## Notes & additional examples
 

@@ -46,17 +46,6 @@ Measured on arm64 Darwin at commit `2dea9cc05`.
 | list of machine reals | 10,000 | 7 us |
 | list of machine reals | 100,000 | 21 us |
 
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Quartiles over 2x10^6 | 17.3 s | 17.2 s | 17.4 s |
-| MovingAverage window 100 | 17.2 s | 2.02 s | 4.33 s |
-| Median over 2x10^6 | 10.2 s | 7.79 s | 13.3 s |
-| Skewness over 2x10^6 | 0.618 s | 0.582 s | 3.52 s |
-| Kurtosis over 2x10^6 | 0.572 s | 0.505 s | 3.21 s |
-| StandardDeviation over 2x10^6 | 0.325 s | 0.284 s | 0.927 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_mean` first probes its argument with `MatrixQ`; if true it computes column-wise means via `apply_columnwise` (which is `Map[Mean, Transpose[matrix]]`). Otherwise it requires a `List` (`ListQ`). For a vector of length `n` it dispatches on element kinds: if any element is `EXPR_REAL`, it sums to a `double` and returns `expr_new_real(sum/n)`; if all elements are exact integers/rationals it accumulates the sum in `int64_t` numerator/denominator pairs (reducing by `gcd` each step) and returns `make_rational(sum_n, sum_d * n)`. Anything symbolic falls back to `(1/n) * (Plus @@ data)` built as `Times`/`Apply` nodes and re-evaluated.

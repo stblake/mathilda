@@ -72,19 +72,6 @@ In[15]:= N[2^(1/2), 40]
 Out[15]= 1.414213562373095048801688724209698078570
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Fourier 1200000 (mixed radix) | 12.7 s | 9.68 s | 8.53 s |
-| ListConvolve 100000 x 2048 | 9.71 s | 1.1 s | 10.2 s |
-| ListCorrelate 100000 x 2048 | 9.68 s | 1.1 s | 10.4 s |
-| Fourier 262143 (awkward size) | 5.91 s | 5.13 s | 4.42 s |
-| Fourier 2^18 (262144) | 4.46 s | 2.7 s | 2.35 s |
-| InverseFourier 2^18 | 3.37 s | 2.8 s | 2.39 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_power` evaluates `Power[base, exp]`. `Power[x]` is x; `Power[b, e1, e2, ...]` is right-associated into `Power[b, Power[e1, e2, ...]]` (right-associative grouping). The two-argument core handles, in order: infinity/`Indeterminate` algebra (`0^Infinity -> 0`, `1^Infinity -> Indeterminate` with message, `Infinity^n` by sign of n, etc.); numeric exact folding (integer/rational/bigint powers via GMP, e.g. exact `2^10`, `(1/2)^3`); inexact Real/MPFR exponentiation; partial radical simplification of `integer^(p/q)` (pulling out perfect-power factors so `Sqrt[8] -> 2 Sqrt[2]`); `(b^m)^n -> b^(m·n)` and product/zero/one identities; and `Sqrt`-style rational-exponent canonicalisation. `Sqrt[x]` is a thin wrapper (`builtin_sqrt`) that rewrites to `Power[x, 1/2]`. Symbolic cases that cannot be reduced return `NULL`, leaving the call unevaluated. `Power` is `ONEIDENTITY | LISTABLE | NUMERICFUNCTION | PROTECTED` (note: not Flat/Orderless — exponentiation is neither associative nor commutative).
@@ -101,6 +88,13 @@ Against other systems, from the benchmark suite (same input, results cross-check
   `ComplexInfinity` (`Power::infy`); a zero real part is `Indeterminate`
   (`Power::indet`). These stayed unevaluated until 2026-11-28. An undecided
   sign keeps the power.
+- An infinite base (`Infinity`, `-Infinity`, `ComplexInfinity`) to a complex
+  power `a + b I` is read the same way: `|r^(a + b I)| = r^a` while the phase
+  `b Log[r]` winds, so it is `ComplexInfinity` for `a > 0`, `0` for `a < 0`
+  and `Indeterminate` (`Infinity::indet`) for `a == 0`: `Infinity^I` is
+  `Indeterminate` (it stayed unevaluated). `(-Infinity)^Infinity` is
+  `ComplexInfinity` and `(-Infinity)^-Infinity` is `0`. `Infinity^Infinity`
+  remains `ComplexInfinity`, the documented table.
 - A finite numeric base to `Infinity` / `-Infinity` is decided by the
   certified sign of `|b| - 1` (`b^-Infinity` is `(1/b)^Infinity`): `0` inside
   the unit circle, `Infinity` for a positive real base outside it and

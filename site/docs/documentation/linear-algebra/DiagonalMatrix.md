@@ -77,7 +77,7 @@ Out[8]= {{0, 0, 1, 0, 0, 0}, {0, 0, 0, 1, 0, 0}, {0, 0, 0, 0, 1, 0}, {0, 0, 0, 0
   against NumPy's `np.diag`. The single-vector form **compiles**
   (`Compile[{{v, _Real, 1}}, DiagonalMatrix[v]]`, rank 1 → rank 2). See
   [`packed-arrays.md`](../packed-arrays/index.md).
-- An `{m, n}` no machine can hold emits `General::nomem` and aborts (`$Aborted`) (audit DiagonalMatrix#1).
+- An `{m, n}` no machine can hold emits `General::nomem` and throws the memory `SystemException` (audit DiagonalMatrix#1).
 
 **Attributes:** `Protected`.
 

@@ -99,10 +99,10 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= DSolve[y''[x] + 4 y'[x] + 5 y[x] == 0, y[x], x]
-Out[1]= {{y[x] -> (C[1] Cos[x])/E^(2 x) - (C[2] Sin[x])/E^(2 x)}}
+Out[1]= {{y[x] -> (C[1] Cos[x])/E^(2 x) + (C[2] Sin[x])/E^(2 x)}}
 
 In[2]:= DSolve[y'''[x] + 4 y'[x] == 5 y[x], y[x], x]
-Out[2]= {{y[x] -> E^x C[1] + (C[2] Cos[1/2 Sqrt[19] x])/E^(1/2 x) - (C[3] Sin[1/2 Sqrt[19] x])/E^(1/2 x)}}
+Out[2]= {{y[x] -> E^x C[1] + (C[2] Cos[1/2 Sqrt[19] x])/E^(1/2 x) + (C[3] Sin[1/2 Sqrt[19] x])/E^(1/2 x)}}
 ```
 
 BVP
@@ -130,7 +130,7 @@ Euler-Cauchy
 
 ```mathematica
 In[6]:= DSolve[x^2 y''[x] + 4 x y'[x] + 7 y[x] == 0, y[x], x]
-Out[6]= {{y[x] -> (C[1] Cos[1/2 Sqrt[19] Log[x]])/x^(3/2) - (C[2] Sin[1/2 Sqrt[19] Log[x]])/x^(3/2)}}
+Out[6]= {{y[x] -> (C[1] Cos[1/2 Sqrt[19] Log[x]])/x^(3/2) + (C[2] Sin[1/2 Sqrt[19] Log[x]])/x^(3/2)}}
 ```
 
 Airy
@@ -226,7 +226,7 @@ Out[19]= {{u -> Function[{x, y}, C[1][-I x + y] + C[2][I x + y]]}}
 
 ```mathematica
 In[20]:= DSolve`SeparationOfVariables[D[u[x,t],t] == D[u[x,t],{x,2}], u, {x,t}]
-Out[20]= {{u -> Function[{x, t}, (C[1]/E^(x Sqrt[-C[3]]) + E^(x Sqrt[-C[3]]) C[2])/E^(t C[3])]}}
+Out[20]= {{u -> Function[{x, t}, (C[1] Cos[x Sqrt[C[3]]] + C[2] Sin[x Sqrt[C[3]]])/E^(t C[3])]}}
 
 In[21]:= PDEClassify[D[u[t,x],{t,2}] == c^2 D[u[t,x],{x,2}] /. c -> 2, u, {t,x}]
 Out[21]= "Hyperbolic"
@@ -278,7 +278,7 @@ Variation of parameters; the particular needs SinIntegral and CosIntegral
 
 ```mathematica
 In[32]:= DSolve[y''[x] + 4 y[x] == Log[x], y[x], x]
-Out[32]= {{y[x] -> C[1] Cos[2 x] - C[2] Sin[2 x] + 1/4 (-Cos[2 x] CosIntegral[2 x] + Log[x] - Sin[2 x] SinIntegral[2 x])}}
+Out[32]= {{y[x] -> C[1] Cos[2 x] + C[2] Sin[2 x] + 1/4 (-Cos[2 x] CosIntegral[2 x] + Log[x] - Sin[2 x] SinIntegral[2 x])}}
 ```
 
 Clairaut: the line family plus the singular envelope -x^2/4

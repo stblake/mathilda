@@ -128,19 +128,6 @@ In[16]:= N[BesselJ[11/2, 1]]
 Out[16]= 0.0000738531
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| BesselJ[0, .] over 10^6 | 3.46e+03 s | 1.74e+03 s | 53 s |
-| Zeta over 10^6 | 8.17 s | 4.31e+03 s | 5.7 s |
-| AiryAi over 10^6 | 3.14 s | 107 s | 58.9 s |
-| PolyGamma[0, .] over 10^6 | 1.55 s | 151 s | 8.19 s |
-| Gamma over 10^6 | 1.16 s | 1.35 s | 7.34 s |
-| Erf over 10^6 | 0.968 s | 1.23 s | 7.43 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_besselj` tries three layers in order. (1) **Machine scalar**: `bessel_machine` asks the shared gate `sf_machine_scalar_args` (`sf_scalar.c`) whether every argument is a machine or exact number with at least one machine `Real`/`Complex`. If the order is real, the call goes to `sf_bessel_scalar(SF_BESSEL_J, …)` in `sf_machine_bessel.c`. On the real line, an integer order `|n| <= 200` uses libm `jn`, reflected by hand for negative `n`. Every other case goes through Amos's scheme (TOMS 644): `jy_core` evaluates `J_nu(z) = e^{i nu pi/2} I_nu(-iz)` in the right half plane. There `K_mu, K_{mu+1}` (`|mu| <= 1/2`) come from Temme's series (`|u| <= 1.25`), from Taylor continuation off tabulated nodes (`ktab_eval`, orders 0 and ±1/3), or from Steed's algorithm for Temme's CF2, and Hankel's expansion takes over for `|u| >= 21`. `I_nu` comes from the ascending series or from Miller's backward recurrence (`i_miller`), and conjugate symmetry covers `Im z < 0`. A real argument whose value is complex (`BesselJ[1/2, -2.]`) returns a `Complex`. The kernel declines `|nu| > 1000` (it has no Debye expansion), overflow and underflow, and passes them on. (2) **Exact origin**: `bessel_origin_value` classifies the order. It returns `1` (`nu = 0`), `0` (integer `n != 0` or `Re nu > 0`), `ComplexInfinity` (non-integer `Re nu < 0`) or `Indeterminate` (pure-imaginary `nu`). (3) **MPFR**: when an argument is inexact (arbitrary precision, a complex order, or a machine decline), `bj_eval` runs at the least input precision. An integer order with a real argument uses MPFR's correctly rounded `mpfr_jn`. Otherwise the complex-MPFR core `bj_core` runs. It uses the power series DLMF 10.2.2 (one `Gamma(nu+1)`, about `2|z|/ln2` guard bits for the alternating cancellation), or the asymptotic series DLMF 10.17.3 summed to optimal truncation when `|z| > 1.3·max(4, P ln2/2)` and `|arg z| < 0.9π`. Whatever stays exact goes to `bessel_symbolic_rules`, the former `src/internal/bessel.m` DownValues now in C so numeric calls no longer pay for the pattern matching. A half-integer order with a non-numeric argument becomes an elementary closed form through the up/down recurrence. A negative integer order is rewritten by `J_{-n} = (-1)^n J_n`. `bessel_z_parity_fold` applies `J_n(-z) = (-1)^n J_n(z)` for integer order. `D` lives in `calculus/deriv.c` and `Series` at 0/∞ in `calculus/series.c`.
@@ -166,7 +153,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_besselj.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselj.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_bronstein_scope.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_scope.c)
 
 ## Notes & additional examples
 

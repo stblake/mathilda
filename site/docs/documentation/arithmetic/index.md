@@ -1,6 +1,6 @@
 # Arithmetic
 
-58 built-in function(s) in this category.
+62 built-in function(s) in this category.
 
 - [`$MaxExtraPrecision`]($MaxExtraPrecision.md) — $MaxExtraPrecision  _(Stable)_
 - [`Abs`](Abs.md) — Abs[z] gives the absolute value (modulus) of numeric z, Sqrt[Re[z]^2 + Im[z]^2] for complex z; exact constants evaluate by a certified sign test (Abs[Pi - 4] = 4 - Pi).  _(Stable)_
@@ -8,6 +8,7 @@
 - [`Accuracy`](Accuracy.md) — Accuracy[x]  _(Stable)_
 - [`Arg`](Arg.md) — Arg[z] gives the argument (phase angle in (-Pi, Pi]) of numeric z; 0 for nonnegative reals, Pi for negative reals.  _(Stable)_
 - [`Binomial`](Binomial.md) — Binomial[n, m]  _(Stable)_
+- [`CatalanNumber`](CatalanNumber.md) — CatalanNumber[n]  _(Stable)_
 - [`Ceiling`](Ceiling.md) — Ceiling[x]  _(Stable)_
 - [`Complex`](Complex.md) — Complex[re, im]  _(Stable)_
 - [`ComplexExpand`](ComplexExpand.md) — ComplexExpand[expr]  _(Stable)_
@@ -56,6 +57,9 @@
 - [`SetPrecision`](SetPrecision.md) — SetPrecision[x, n]  _(Stable)_
 - [`Sign`](Sign.md) — Sign[x] gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs[z] for a nonzero numeric complex z; exact constants such as Pi - 3 or I Pi use a certified sign test.  _(Stable)_
 - [`Sqrt`](Sqrt.md) — Sqrt[z]  _(Stable)_
+- [`StirlingS1`](StirlingS1.md) — StirlingS1[n, k]  _(Stable)_
+- [`StirlingS2`](StirlingS2.md) — StirlingS2[n, k]  _(Stable)_
+- [`Subfactorial`](Subfactorial.md) — Subfactorial[n]  _(Stable)_
 - [`Subtract`](Subtract.md) — x - y or Subtract[x, y] represents x - y; rewritten by the evaluator  _(Stable)_
 - [`Times`](Times.md) — x * y * ... or Times[x, y, ...] represents a product of terms.  _(Stable)_
 - [`Total`](Total.md) — Total[list]  _(Stable)_

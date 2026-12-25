@@ -136,7 +136,7 @@ giving a list of True/False.
 - Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
-- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
+- Tests: [`tests/test_groebner_logpart.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_logpart.c)
 
 ## Notes & additional examples
 

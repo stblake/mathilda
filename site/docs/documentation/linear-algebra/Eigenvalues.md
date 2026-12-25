@@ -36,7 +36,7 @@ Quartics  -> False      (radicals for a general quartic; True forces them)
 Method    -> Automatic  (numeric-matrix method dispatch)
 ```
 
-With Cubics/Quartics -\> False (the default) a general irreducible cubic or quartic characteristic polynomial is returned as held Root\[\] objects. Special always-solvable families -- binomials, quadratic-in-x^m, and biquadratic-after-depression quartics -- are always returned in radical form regardless of these options. Method values for approximate-numeric matrices:
+ZeroTest  -\> Automatic  (accepted for consistency with Eigenvectors; the eigenvalues do not depend on it) With Cubics/Quartics -\> False (the default) a general irreducible cubic or quartic characteristic polynomial is returned as held Root\[\] objects. Special always-solvable families -- binomials, quadratic-in-x^m, and biquadratic-after-depression quartics -- are always returned in radical form regardless of these options. Method values for approximate-numeric matrices:
 
 ```text
 Automatic    selects Direct unless k is small (-> Arnoldi)

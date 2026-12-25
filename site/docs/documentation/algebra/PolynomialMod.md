@@ -85,10 +85,10 @@ standard integer/bigint arithmetic helpers.
 
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
-- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
-- Tests: [`tests/test_polymod.c`](https://github.com/stblake/mathilda/blob/main/tests/test_polymod.c)
+- Tests: [`tests/test_groebner_methods.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_methods.c)
 
 ## Notes & additional examples
 

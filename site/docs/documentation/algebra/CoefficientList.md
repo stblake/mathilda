@@ -67,6 +67,9 @@ Out[9]= {1, 4, 10, 16, 19, 16, 10, 4, 1}
   `1/(1 + x)` -- is `CoefficientList::poly` and stays unevaluated; those terms
   used to be dropped silently. An opaque x-dependent kernel (`Sin[x]`, `E^x`)
   is still a coefficient.
+- A degree too large for a dense coefficient list to index (past `2^31 - 1`,
+  `CoefficientList[x^(10^16) + 1, x]`) leaves the call unevaluated; the
+  allocation size used to overflow and abort the process (issue #172).
 
 **Attributes:** `Protected`.
 
@@ -75,10 +78,10 @@ Out[9]= {1, 4, 10, 16, 19, 16, 10, 4, 1}
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (dense polynomial coefficient vectors).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
+- Tests: [`tests/test_alg_curves_nf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_nf.c)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
-- Tests: [`tests/test_expand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expand.c)
-- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
 
 ## Notes & additional examples
 

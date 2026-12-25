@@ -128,13 +128,17 @@ argument.
 - The *arguments* of `lhs` are evaluated exactly as `Set` evaluates them, so
   `i = 2; f[i] = 1; f[i] =.` removes the `f[2]` rule, and `sv[i][j] =.` finds a
   SubValue at every level. Patterns and Hold-attributed positions stay held.
-- Always returns `Null`, whether or not a matching rule was found.
+- Returns `Null`. A function form with no matching rule is `Unset::norep`
+  ("Assignment on h for h[2] not found.") and `$Failed`, as in the reference; a
+  bare symbol with no value unsets silently (`Null`). A List unsets each
+  element: `h[1] = 1; {h[1], h[2]} =.` is `{Null, $Failed}`, with the message
+  for `h[2]`.
 
 **Attributes:** `HoldFirst`, `Protected`.
 
 ## References
 
-**See also:** [Set](../../assignment-and-rules/Set/)
+**See also:** [MessageName](../../expression-information/MessageName/), [Set](../../assignment-and-rules/Set/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

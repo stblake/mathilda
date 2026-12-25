@@ -55,19 +55,6 @@ In[9]:= Series[Sqrt[1 + x], {x, 0, 5}]
 Out[9]= 1 + 1/2 x - 1/8 x^2 + 1/16 x^3 - 5/128 x^4 + 7/256 x^5 + O[x]^6
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NI 50-digit Gaussian | 6.87 s | 2.11 s | 1.1 s |
-| NI 2-D ridge | 2.54 s | 43.5 s | 0.685 s |
-| NI oscillatory k=40 | 0.515 s | 4.05 s | 0.002 s |
-| NI oscillatory k=200 | 0.477 s | 21.5 s | 0.002 s |
-| NI oscillatory k=1000 | 0.389 s | 140 s | 0.002 s |
-| NI oscillatory k=1001 nonzero | 0.382 s | 1.03 s | 0.626 s |
-
 ## Implementation notes
 
 `builtin_sqrt` is a thin wrapper: it rewrites `Sqrt[x]` to `Power[x, Rational[1, 2]]` (via `make_rational(1, 2)`) and returns that, letting the full `Power` machinery handle all simplification (exact perfect squares, `Sqrt[8] -> 2 Sqrt[2]` radical extraction, numeric/MPFR evaluation, infinity algebra). `Sqrt` carries `LISTABLE | NUMERICFUNCTION | PROTECTED`.
@@ -85,7 +72,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
+- Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
 
 ## Notes & additional examples
 

@@ -12,7 +12,7 @@ is the generalized hypergeometric function pFq(a;b;z), the series
 <details>
 <summary>Notes</summary>
 
-Sum (prod\_i Pochhammer\[a\_i, k\] / prod\_j Pochhammer\[b\_j, k\]) z^k / k!. Common upper/lower parameters cancel; a non-positive integer upper parameter terminates the series to a polynomial. Evaluates to machine, arbitrary-precision (MPFR), and complex numbers in the convergent regime (p\<=q for all z; p==q+1 for |z|\<1), and for 2F1 in the whole plane.
+Sum (prod\_i Pochhammer\[a\_i, k\] / prod\_j Pochhammer\[b\_j, k\]) z^k / k!. Common upper/lower parameters cancel; a non-positive integer upper parameter terminates the series to a polynomial. Numeric arguments give a number correct to their precision (machine or MPFR, real or complex): p\<=q for all z, p==q+1 continued to the whole plane (cut z \> 1 from below), terminating series for every p, q.
 
 </details>
 
@@ -135,6 +135,45 @@ outside the region of convergence (for example Re(c − a − b) ≤ 0 for Gauss
 declined. An upper parameter b + n over a lower b (n = 1…12) reduces through
 P(z d/dz) when the reduced series closes.
 
+**Expansion cap (review 2, H9).** A terminating series is expanded to an explicit
+polynomial only when it has at most 2000 terms with symbolic parameters, or `10^5`
+with all-numeric ones; `HypergeometricPFQ[{-10^8, a}, {b}, z]` stays symbolic
+instead of building `10^8` Pochhammer products. Summation theorems and numeric
+evaluation still apply.
+
+### Numeric evaluation of the hypergeometric family (issue #195)
+
+Every numeric call -- every argument a number, at least one inexact -- is
+answered by the numeric evaluator only; the symbolic rewrites (the terminating
+polynomial, the closed forms) are for exact and symbolic calls. Mathilda has no
+significance arithmetic, so the precision of the answer is the minimum precision
+of the inexact arguments, and accuracy comes from the algorithm:
+
+- **Machine numbers** go through one helper shared by the scalar builtin, the
+  packed / NDArray buffers and `Compile[]` (`sf_hyp_pfq_point`,
+  `sf_hyp_u_point`): the double-precision kernels (series with measured loss and
+  a double-double re-sum, transformations, connection formulas, the ODE
+  continuation certified by a second path, asymptotic expansions, a
+  double-exponential integral for `U`) answer where they can vouch for their
+  value; everything else goes to the certified evaluator below at 53 bits, and
+  is rounded once. A value outside the normal double range is a 53-bit MPFR
+  number. The four surfaces agree bit for bit.
+- **The certified evaluator** (`flint_num_hyp_certified`, src/flint_num_bridge.c)
+  uses arb's `acb_hypgeom_0f1` / `_m` / `_u` / `_2f1` / `_pfq` and the p+1Fp
+  continuation, raising the working precision until the ball certifies the
+  requested bits (up to 65536 bits); it starts a terminating series where its
+  cancellation will be (the log2 of its largest term). If it cannot certify, the
+  call stays unevaluated rather than printing uncertified digits.
+- **Exact terminating series** (rational parameters, rational or Gaussian-rational
+  z) are summed by Horner's rule in unreduced GMP integers with one gcd.
+
+`Hypergeometric2F1[-700, 1.5, 2.5, 2.0 + I]` (issue #195) is
+`-2.94346*^102 - 9.80686*^101 I` (it was `4.77997*^337 + 2.3056*^337 I`, the explicit
+degree-700 polynomial summed in double), and the same value at 30 digits and from
+exact input. Accuracy is checked by `hypergeometric_accuracy_tests` (1309
+arb-referenced points x machine / all-machine / 30-digit / exact -> `N`); see
+`docs/design/hypergeometric_review.md`.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_hypergeometric_pfq` handles `pFq(a;b;z)`, the series
@@ -228,11 +267,15 @@ the kernel at the REPL.
   is a number.
 - **`p == q+1 >= 3` (3F2, 4F3, …) on the whole principal sheet**, machine and
   arbitrary precision (`flint_num_pfq_continued` / `flint_pfq_continued_d` in
-  `src/flint_num_bridge.c`): the series for `|z| <= 3/4`; for `|z| >= 5/4` the
+  `src/flint_num_bridge.c`): the series for `|z| <= 0.95` (up to ~13.5 wp
+  terms, which costs less than the ODE's initial state); for `|z| >= 5/4` the
   `1/z` connection formula (Slater's sum of the dual Meijer G, the same
   `mg_slater` MeijerG uses), with integer-differing upper parameters taken as
-  the limit by a certified perturbation (two perturbations must agree); in the
-  annulus between, Taylor continuation of the hypergeometric ODE
+  the limit by a certified perturbation (two perturbations must agree). In that
+  log case, while `|z| <= 1.5 + wp/96`, the walk below is used instead: it
+  needs neither the perturbation's extra `(P+1) E` bits nor its second
+  evaluation (`3F2(1/2, 1, 1; 3/2, 2; -2)` at 100 digits: 40 ms -> 8 ms).
+  Elsewhere in the annulus: Taylor continuation of the hypergeometric ODE
   `[θ ∏(θ+b−1) − z ∏(θ+a)] F = 0` from `|c0| <= 3/4` in steps of half the
   distance to `{0, 1}`, each step a transition matrix with arb error balls;
   at `z = 1` with `Re(Σb − Σa) > 0` the series plus its tail from Stirling's

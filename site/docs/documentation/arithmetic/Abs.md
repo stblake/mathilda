@@ -128,19 +128,6 @@ In[21]:= Abs[Sqrt[2]]
 Out[21]= Sqrt[2]
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| NI 50-digit Gaussian | 6.87 s | 2.11 s | 1.1 s |
-| NI 2-D ridge | 2.54 s | 43.5 s | 0.685 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_abs` tries the following cases in order. (1) An `Interval` goes to `interval_apply_function` (`iv_abs`), so `Abs[Interval[{-2, 1}]]` is `Interval[{0, 2}]`. (2) A real `AlgebraicNumber` or `Root` object is compared with 0 through FLINT `qqbar` (`flint_qqbar_compare`) and returned as itself or its negation, so it stays an exact algebraic object. (3) A `Complex[re, im]` literal, or an expression that `complex_decompose` splits into concretely numeric real and imaginary parts (a recursive Plus/Times walk that propagates Complex factors), becomes the modulus. When either part is MPFR this goes through `mpfr_hypot` at the combined precision, which is also stable when the two magnitudes are very different. Otherwise it builds `(re^2 + im^2)^(1/2)` exactly, so `Abs[3 + 4 I]` is `5` and `Abs[Sqrt[2] + Sqrt[3] I]` is `Sqrt[5]`. (4) Real leaves: `mpz_abs` for a bigint, a sign flip for an int64 (`INT64_MIN` is promoted to the bignum 2^63 instead of wrapping), `fabs` for a machine Real, `mpfr_abs` at the input precision, and `|n|/d` for a Rational, including one with bignum parts. Anything else returns `NULL`, so the call stays unevaluated.
@@ -160,7 +147,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 
 ## Notes & additional examples
 

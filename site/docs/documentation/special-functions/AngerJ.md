@@ -83,6 +83,11 @@ Out[9]= 1/2 (AngerJ[-1 + nu, z] - AngerJ[1 + nu, z])
 
 A wrong argument count prints WeberE::argt / ::argtu.
 
+**Order cap (review 2, H2).** `WeberE[n, z]` for an exact integer `n` is expanded to its
+polynomial form only for `|n| <= 2000` (LegendreP's cap); `WeberE[10^12, x]` stays
+symbolic instead of running the coefficient product until killed. Numeric arguments
+are unaffected.
+
 ## Algorithm
 
 Mathilda -- the Anger function J_nu(z) and the Weber function E_nu(z).

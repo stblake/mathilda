@@ -9,6 +9,13 @@
 
 is the absolute path of the file currently being read by -file or Get, or "" when no file is being read.
 
+<details>
+<summary>Notes</summary>
+
+System\`Private\`$InputFileName carries the same value.
+
+</details>
+
 ## Examples (6)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -67,7 +74,7 @@ Out[6]= {}
 
 ## References
 
-**See also:** [Get](../../file-io/Get/)
+**See also:** [Get](../../file-io/Get/), [Needs](../../expression-information/Needs/), [Throw](../../control-flow/Throw/)
 
 - Source: [`src/loadmodule.c`](https://github.com/stblake/mathilda/blob/main/src/loadmodule.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

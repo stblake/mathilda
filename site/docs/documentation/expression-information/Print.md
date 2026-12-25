@@ -48,7 +48,7 @@ In[5]:= Print["x = ", 2^10]
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
-- Tests: [`tests/test_linalg_conformance.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg_conformance.c)
+- Tests: [`tests/test_bertrand_verbose.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_verbose.c)
 
 ## Notes & additional examples
 

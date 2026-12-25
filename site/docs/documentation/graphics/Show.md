@@ -61,7 +61,7 @@ Out[8]= -Graphics-
 
 show.c — Show[graphics, opts...] / Show[g1, g2, ..., opts...] plus the no-Raylib graphics_show() stub. When USE_GRAPHICS is compiled in, render.c provides the real graphics_show(); this file's stub is excluded then (see the #ifndef below) so there's exactly one definition either way.
 
-Show follows Mathematica:
+Show follows the reference implementation:
 
 ```text
   Show[g, opts]           g with opts overriding its own options.
@@ -127,12 +127,14 @@ it contributes no extent; a combined object keeps only `g1`'s non-merged options
 
 ## References
 
-**See also:** [$RaylibVerbose](../../other-advanced/$RaylibVerbose/), [Plot](../../graphics/Plot/), [ListPlot](../../graphics/ListPlot/), [ParametricPlot](../../graphics/ParametricPlot/), [Plot3D](../../graphics/Plot3D/), [Animate](../../graphics/Animate/), [Manipulate](../../graphics/Manipulate/), [E](../../mathematical-constants/E/)
+**See also:** [$RaylibVerbose](../../other-advanced/$RaylibVerbose/), [Plot](../../graphics/Plot/), [ListPlot](../../graphics/ListPlot/), [ParametricPlot](../../graphics/ParametricPlot/), [PlotRange](../../graphics/PlotRange/), [GraphicsRow](../../graphics/GraphicsRow/), [GraphicsColumn](../../graphics/GraphicsColumn/), [GraphicsGrid](../../graphics/GraphicsGrid/)
 
 - Source: [`src/graphics/show.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/show.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
+- Tests: [`tests/test_graphics_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics_options.c)
+- Tests: [`tests/test_implicit3d.c`](https://github.com/stblake/mathilda/blob/main/tests/test_implicit3d.c)
 
 ## Notes & additional examples
 

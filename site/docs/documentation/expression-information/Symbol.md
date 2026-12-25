@@ -78,7 +78,7 @@ Out[8]= {g[x], f["x"], f[2]}
 - A leading backtick (`Symbol["\`x"]`) makes the name relative to the current `$Context`. An embedded backtick (`Symbol["a\`x"]`) is treated as an absolutely-qualified name. A bare name is resolved through the standard `$Context` / `$ContextPath` rules.
 - Invalid names emit `Symbol::symname` to `stderr` and leave the call unevaluated; non-string arguments also leave the call unevaluated.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

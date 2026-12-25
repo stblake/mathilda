@@ -16,11 +16,11 @@ ToRadicals can always give expressions in terms of radicals when the highest deg
 
 </details>
 
-## Examples (10)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (6)
+### Basic examples (8)
 
 ```mathematica
 In[1]:= ToRadicals[Root[Function[#^2 + 3 # + 5], 1]]
@@ -50,20 +50,32 @@ In[6]:= ToRadicals[Root[Function[#^2 - 2], 2] < 3]
 Out[6]= True
 ```
 
+```mathematica
+In[7]:= ToRadicals[RootSum[1/2 + #^3 &, 1/3 Log[(1 + 3 x^2)^(1/3)/(-1 + x) - #] #^2 &]]
+Out[7]= 1/3 (-1/2)^(2/3) Log[-(-1/2)^(1/3) + (1 + 3 x^2)^(1/3)/(-1 + x)] + Log[1/2^(1/3) + (1 + 3 x^2)^(1/3)/(-1 + x)]/(3 2^(2/3)) - ((-1)^(1/3) Log[(-1)^(2/3)/2^(1/3) + (1 + 3 x^2)^(1/3)/(-1 + x)])/(3 2^(2/3))
+```
+
+Not solvable
+
+```mathematica
+In[8]:= ToRadicals[RootSum[#^5 - # - 1 &, Log[x - #] &]]
+Out[8]= RootSum[#1^5 - #1 - 1 &, Log[x - #1] &]
+```
+
 ### Applications (4)
 
 ```mathematica
-In[7]:= ToRadicals[Root[#^2 - 2 &, 1]]
-Out[7]= -Sqrt[2]
+In[9]:= ToRadicals[Root[#^2 - 2 &, 1]]
+Out[9]= -Sqrt[2]
 
-In[8]:= ToRadicals[Root[#^2 + # - 1 &, 1]]
-Out[8]= 1/2 (-1 - Sqrt[5])
+In[10]:= ToRadicals[Root[#^2 + # - 1 &, 1]]
+Out[10]= 1/2 (-1 - Sqrt[5])
 
-In[9]:= ToRadicals[Root[1 + #1 + #1^3 &, 1]]
-Out[9]= 1/3 (3/(1/2 (27 + 3 Sqrt[93]))^(1/3) - (1/2 (27 + 3 Sqrt[93]))^(1/3))
+In[11]:= ToRadicals[Root[1 + #1 + #1^3 &, 1]]
+Out[11]= 1/3 (3/(1/2 (27 + 3 Sqrt[93]))^(1/3) - (1/2 (27 + 3 Sqrt[93]))^(1/3))
 
-In[10]:= ToRadicals[Solve[x^3 - 2 == 0, x]]
-Out[10]= {{x -> -(-2)^(1/3)}, {x -> 2^(1/3)}, {x -> (-1)^(2/3) 2^(1/3)}}
+In[12]:= ToRadicals[Solve[x^3 - 2 == 0, x]]
+Out[12]= {{x -> -(-2)^(1/3)}, {x -> 2^(1/3)}, {x -> (-1)^(2/3) 2^(1/3)}}
 ```
 
 ## Algorithm
@@ -90,8 +102,9 @@ Algorithm (per Root node):
        d == 2 : quadratic formula
        d == 3 : Cardano
        d == 4 : Ferrari (depressed quartic + resolvent cubic)
-       d >= 5 : binomial fast-path a x^n + b only; otherwise leave the
-                Root untouched.
+       d >= 5 : binomial fast-path a x^n + b; otherwise FactorList and
+                solve each factor (with multiplicity) when every factor
+                is solvable; otherwise leave the Root untouched.
      Each path produces ALL d radical roots as a freshly-owned Expr**.
   4. Select the k-th root in Mathilda's canonical Root ordering by
      computing N[Root[poly, k]] at machine precision (via
@@ -101,6 +114,14 @@ Algorithm (per Root node):
      parametric coefficients), fall back to the natural per-formula
      order with k - 1 as the index.
 ```
+
+RootSum: ToRadicals[RootSum[p, f]] expands to the sum of f over the roots of p (with multiplicity), each root Root[p, k] evaluated and then written in
+
+```text
+radicals as above.  When any root has no radical form the RootSum is left
+```
+
+untouched -- never expanded partially.
 
 Threading: the top-level walker is a structural recurrence that reconstructs every EXPR_FUNCTION node it visits, so a Root buried inside List, Equal, Less, And, Or, ... is processed identically.
 
@@ -134,9 +155,21 @@ Per `Root` node: (1) extract the polynomial body, accepting both the `Slot[1]` f
 - Binomial Root objects `Root[Function[a #^n + b], k]` are reduced to
   radicals for any degree `n`, using the principal `n`-th root multiplied
   by `(-1)^(2 (k-1) / n)`.
+- A reducible or non-squarefree polynomial of degree ≥ 5 is factored over
+  the rationals and solved factor by factor, each root repeated by its
+  multiplicity: `ToRadicals[Root[(# - 1)^2 (#^3 + 2) &, 1]]` is `-2^(1/3)`.
+  The conversion succeeds only when every factor is solvable.
 - Other Root objects of degree ≥ 5 are returned unchanged — the system
-  makes no attempt at decomposition or solvable-Galois detection (cf.
+  makes no attempt at solvable-Galois detection (cf.
   The reference's note "ToRadicals cannot find them").
+- **RootSum.** `ToRadicals[RootSum[p, f]]` expands to the explicit sum of `f`
+  over the roots of `p`, counted with multiplicity as `RootSum` and
+  `N[RootSum[...]]` count them. Each root is `Root[p, k]` (evaluated, so a
+  rational root or a root of a lower-degree factor is reduced first), written in
+  radicals as above. When any root has no radical form, the `RootSum` is left
+  unchanged; it is never expanded partially. A body that is not a `Function`
+  (`RootSum[p, f]` with a symbol `f`) is applied as `f[r]`. A `RootSum` inside a
+  larger expression is reached by the same recursive walk as `Root`.
 - The k-th radical root is selected to agree with `N[Root[poly, k]]`'s
   canonical ordering (real-first ascending, complex by `Re` / `|Im|` /
   negative-`Im` first) — each formula's natural emission order is
@@ -156,7 +189,7 @@ Per `Root` node: (1) extract the polynomial body, accepting both the `Slot[1]` f
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/), [Less](../../comparisons/Less/), [Greater](../../comparisons/Greater/), [And](../../control-flow/And/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [RootSum](../../solutions-of-equations/RootSum/), [Function](../../functional-programming/Function/), [Root](../../solutions-of-equations/Root/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/)
 
 - G. Cardano, *Ars Magna*, 1545 (cubic); L. Ferrari (quartic resolvent, via Cardano).
 - Source: [`src/radicals.c`](https://github.com/stblake/mathilda/blob/main/src/radicals.c)

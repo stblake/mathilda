@@ -73,19 +73,6 @@ In[11]:= d = Interpolation[{1, 4, 9, 16, 25}]; dd = d'; dd[2.5]
 Out[11]= 5.0
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Interpolation evaluate, 20000 points | 18.9 s | 18.1 s | 0.073 s |
-| NDS Van der Pol mu=1000 | 4.02 s | 0.234 s | 0.362 s |
-| Interpolation over 10^5 array | 1.26 s | 4.57 s | 4.44 s |
-| NDS harmonic t=100 | 0.884 s | 0.475 s | 37.2 s |
-| NDS Van der Pol mu=100 | 0.647 s | 0.271 s | 0.452 s |
-| NDS Lorenz t=5 | 0.337 s | 0.45 s | 14.4 s |
-
 ## Implementation notes
 
 **The object.** `InterpolatingFunction[domain, table, ders, orders, method,
@@ -134,7 +121,7 @@ borrowed, owned by the cache).
 
 ## References
 
-**See also:** [InputForm](../../expression-information/InputForm/), [StandardForm](../../expression-information/StandardForm/), [Function](../../functional-programming/Function/), [N](../../arithmetic/N/), [SetPrecision](../../arithmetic/SetPrecision/), [NDSolve](../../numerical-calculus/NDSolve/), [WhenEvent](../../numerical-calculus/WhenEvent/), [Check](../../control-flow/Check/)
+**See also:** [InputForm](../../expression-information/InputForm/), [StandardForm](../../expression-information/StandardForm/), [Function](../../functional-programming/Function/), [N](../../arithmetic/N/), [SetPrecision](../../arithmetic/SetPrecision/), [NDSolve](../../numerical-calculus/NDSolve/), [WhenEvent](../../numerical-calculus/WhenEvent/), [Interpolation](../../functional-programming/Interpolation/)
 
 - C. de Boor, *A Practical Guide to Splines*, rev. ed. (Springer, 2001).
 - E. H. Neville, "Iterative Interpolation", J. Indian Math. Soc. 1934.
@@ -143,7 +130,7 @@ borrowed, owned by the cache).
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_interp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interp.c)
-- Tests: [`tests/test_ndsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve.c)
+- Tests: [`tests/test_interp_fastpath.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interp_fastpath.c)
 
 ## Notes & additional examples
 

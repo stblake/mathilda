@@ -67,6 +67,11 @@ Out[10]= {9, 3, 3, 2, 6}
 > list heads are shared (reference-counted), so `IntegerDigits[Range[10^6]]`
 > takes 0.36 s (the reference: 0.47 s; before: 1.23 s).
 
+**Size limits (review 2, C7).** The padded length is checked before any path sizes a
+buffer from it: `IntegerDigits[5, 2, 2^63 - 1]` (a segfault) and
+`IntegerDigits[5, 2, 10^10]` abort with `General::nomem`; so does
+`IntegerString[n, b, len]` with an infeasible `len`.
+
 ## Implementation notes
 
 `builtin_integerdigits` returns the base-`b` digit list of `|n|` (default base 10, optional fixed length). It coerces `n` and `base` to GMP, then peels least-significant digits with a `mpz_tdiv_qr` divmod loop into a geometrically-grown `mpz_t` buffer (`O(log_b |n|)`), and emits them most-significant-first into a `List`. A length argument left-pads with zeros (or keeps only the low-order digits if shorter). Validates arity (`IntegerDigits::argb`), non-integer numeric `n` (`::int`), base `>= 2` (`::ibase`), and a non-negative machine-sized length (`::intnn`); symbolic `n` flows through as `NULL`.
@@ -93,9 +98,9 @@ Out[10]= {9, 3, 3, 2, 6}
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_lists_and_iteration.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_lists_and_iteration.c)
 - Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
 - Tests: [`tests/test_digit_count.c`](https://github.com/stblake/mathilda/blob/main/tests/test_digit_count.c)
-- Tests: [`tests/test_digit_sum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_digit_sum.c)
 
 ## Notes & additional examples
 

@@ -79,7 +79,7 @@ Out[6]= 30
 - Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
-- Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
+- Tests: [`tests/test_cyclotomic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cyclotomic.c)
 
 ## Notes & additional examples
 

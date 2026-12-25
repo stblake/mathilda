@@ -81,9 +81,10 @@ on demand by `N`.
 
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)
 - Specification: [`docs/spec/builtins/mathematical-constants.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/mathematical-constants.md)
+- Tests: [`tests/test_bertrand_hermite_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_hermite_torsion.c)
 - Tests: [`tests/test_dsolve_m19_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m19_stress.c)
 - Tests: [`tests/test_dsolve_m84_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m84_stress.c)
-- Tests: [`tests/test_gmp64_llp64.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gmp64_llp64.c)
+- Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
 
 ## Notes & additional examples
 

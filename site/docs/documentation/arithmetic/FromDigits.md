@@ -102,9 +102,9 @@ Out[10]= d0 + b d1 + b^2 d2
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
+- Tests: [`tests/test_experimental_ec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_experimental_ec.c)
 - Tests: [`tests/test_factor_digits_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_digits_review.c)
 - Tests: [`tests/test_from_digits.c`](https://github.com/stblake/mathilda/blob/main/tests/test_from_digits.c)
-- Tests: [`tests/test_hash.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hash.c)
 
 ## Notes & additional examples
 

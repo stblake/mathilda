@@ -121,7 +121,7 @@ samples. Defaults `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Plot](../../graphics/Plot/), [Arg](../../arithmetic/Arg/), [Frame](../../other-advanced/Frame/), [AspectRatio](../../other-advanced/AspectRatio/), [ImageSize](../../other-advanced/ImageSize/), [ComplexPlot3D](../../graphics/ComplexPlot3D/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Plot](../../graphics/Plot/), [Arg](../../arithmetic/Arg/), [Frame](../../other-advanced/Frame/), [AspectRatio](../../other-advanced/AspectRatio/), [PlotRange](../../graphics/PlotRange/), [ImageSize](../../other-advanced/ImageSize/), [ComplexPlot3D](../../graphics/ComplexPlot3D/)
 
 - E. Wegert, *Visual Complex Functions: An Introduction with Phase Portraits*, Birkhäuser (2012) — domain colouring / phase portraits.
 - Source: [`src/graphics/complexplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/complexplot.c)

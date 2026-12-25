@@ -61,6 +61,15 @@ In[12]:= NextPrime[2^31, 5]
 Out[12]= 2147483777
 ```
 
+## Options & behaviour
+
+**Large k (review 2, H1).** For `|k| > 10^5` the answer is indexed directly: with
+`P = PrimePi`, `NextPrime[x, k]` is `Prime[P[x] + k]` for `x >= 0` (and the signed
+analogues for negative `x` or `k`), one prime count and one gap sieve instead of `k`
+steps. When the start or the answer lies past the prime counter's range (`5*10^13`)
+the call stays unevaluated -- `NextPrime[2, 10^18]` used to step `10^18` times. A
+walk of up to `10^5` steps over large numbers polls `TimeConstrained` and interrupts.
+
 ## Implementation notes
 
 `builtin_nextprime` computes `NextPrime[x]` / `NextPrime[x, k]`. The start point is taken as `⌊x⌋` for Real/Rational and exactly for Integer/BigInt, into a GMP `mpz_t`. `k = 0` returns x unchanged. For `k > 0` it iterates GMP's `mpz_nextprime` k times (the next probable prime strictly greater than the current value). For `k < 0` it iterates `mpz_prevprime` |k| times, returning unevaluated (NULL) if it would step at or below 2 or no previous prime exists. The result is normalised via `expr_bigint_normalize`.
@@ -76,14 +85,14 @@ Out[12]= 2147483777
 
 ## References
 
-**See also:** [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/)
+**See also:** [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
-- Tests: [`tests/test_factorinteger.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorinteger.c)
-- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
+- Tests: [`tests/test_eval_fused.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_fused.c)
 
 ## Notes & additional examples
 

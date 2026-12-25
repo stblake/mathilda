@@ -150,12 +150,12 @@ Algorithm:
   Extension -> All:
     Univariate degree-1 polynomials are absolutely irreducible; everything
     else of degree >= 2 univariate splits into linear factors over C, so
-    False.  For multivariate inputs, we approximate absolute irreducibility
-    by factoring over Q(i) (catches conjugate-pair factorisations like
-    x^2 + y^2 = (x+iy)(x-iy)).  This is incomplete -- it does not detect
-    reducibility over Q(sqrt(d)) for d > 0 -- but covers the headline
-    Wolfram examples and never produces a false "irreducible" for the
-    Q(i) cases that motivate the option in practice.
+    False.  Multivariate inputs are decided exactly by specialising at a
+    smooth point and factoring once over the field of that point
+    (irr_absolute_multivariate for rational coefficients,
+    irr_absolute_algebraic for algebraic ones).  Only when no admissible
+    specialisation is found within the trial budget does the old
+    approximation (factoring over Q(i)) decide.
 
   IrreduciblePolynomialQ is registered with ATTR_LISTABLE so List inputs
   thread element-wise via the evaluator before this builtin runs; the
@@ -196,8 +196,19 @@ Algorithm:
   - `Extension -> All` (absolute irreducibility):
     * Univariate degree `1` -> `True`; degree `>= 2` -> `False` (splits
       over `C`).
-    * Multivariate -- best-effort -- factors over `Q(i)` to catch
-      conjugate-pair factorisations like `x^2 + y^2 = (x + i y)(x - i y)`.
+    * Multivariate: decided exactly. `poly` must be irreducible over the
+      field `K` of its coefficients (`Q`, or `Q(gens)` for algebraic
+      coefficients such as `Sqrt[2]`, `I` or `Root` objects). Then the other
+      variables are specialised to integers so that one variable keeps its
+      degree and the specialisation `g` is squarefree; a root `t` of `g` gives
+      a smooth point, the one absolutely irreducible component through it is
+      defined over `K(t)`, and `poly` is absolutely irreducible iff it stays
+      irreducible over `K(t)` (one `Factor` with the extension). A rational
+      smooth or unibranch point decides at once. Examples:
+      `x^2 - Sqrt[2] y^2` -> `False` (it is `(x - 2^(1/4) y)(x + 2^(1/4) y)`),
+      `y^4 - 3 Sqrt[2] (x^3 + 1)^2` -> `False`, `x^2 + y^2 + Sqrt[2]` -> `True`.
+      Only when no admissible specialisation is found within the trial budget
+      does it fall back to factoring over `Q(i)`.
 - Gaussian mode (`GaussianIntegers -> True`, or auto-on for `Complex`-bearing
   input) calls `qa_factor_with_extension` directly on a `Complex[a, b] ->
   a + b I` lifted form of `poly` so the qa-factoring path sees the imaginary
@@ -209,10 +220,11 @@ Algorithm:
 
 ## References
 
-**See also:** [Complex](../../arithmetic/Complex/), [List](../../other-advanced/List/), [Pi](../../mathematical-constants/Pi/), [Rational](../../arithmetic/Rational/), [Rule](../../assignment-and-rules/Rule/)
+**See also:** [Complex](../../arithmetic/Complex/), [List](../../other-advanced/List/), [Pi](../../mathematical-constants/Pi/), [Rational](../../arithmetic/Rational/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Factor](../../algebra/Factor/), [Rule](../../assignment-and-rules/Rule/)
 
 - Source: [`src/poly/irrpolyq.c`](https://github.com/stblake/mathilda/blob/main/src/poly/irrpolyq.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
 - Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_irreduciblepolynomialq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_irreduciblepolynomialq.c)
 

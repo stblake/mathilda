@@ -99,7 +99,7 @@ In[4]:= FindMinimum[Sin[x] Sin[2 y], {{x, 2}, {y, 2}}]
 Out[4]= {-1.0, {x -> 1.5708, y -> 2.35619}}
 
 In[5]:= FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, 0}, {y, 0}}]
-Out[5]= {0.0, {x -> 1.0, y -> 1.0}}
+Out[5]= {2.00038*^-28, {x -> 1.0, y -> 1.0}}
 
 In[6]:= FindMaximum[Cos[x], {x, 0}]
 Out[6]= {1.0, {x -> -1.32388*^-14}}
@@ -135,23 +135,11 @@ In[12]:= FindMinimum[Gamma[x], {x, 1.5}]
 Out[12]= {0.885603, {x -> 1.46163}}
 
 In[13]:= FindMinimum[(1 - x)^2 + 100 (y - x^2)^2, {{x, -1.2}, {y, 1}}, Method -> "LBFGSB"]
-Out[13]= {4.71202*^-22, {x -> 1.0, y -> 1.0}}
+Out[13]= {1.52419*^-22, {x -> 1.0, y -> 1.0}}
 
 In[14]:= FindMinimum[(x - 2)^2 + (y - 3)^2, {{x, 0, 0, 1}, {y, 0, 0, 1}}, Method -> "LBFGSB"]
 Out[14]= {5.0, {x -> 1.0, y -> 1.0}}
 ```
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| FindMinimum Rosenbrock 2-D | 0.19 s | 0.158 s | 3.57 s |
-| Fit degree-5 polynomial, 500 points | 0.096 s | 0.076 s | 0.038 s |
-| FindMinimum quadratic | 0.016 s | 0.061 s | 0.172 s |
-| Fit linear, 200 points | 0.01 s | 0.015 s | 0.015 s |
-| FindMinimum x Sin[x] on [2,6] | 0.005 s | 0.297 s | 1.14 s |
 
 ## Implementation notes
 
@@ -199,7 +187,7 @@ evaluation or non-convergence, always restoring variable bindings.
 
 ## References
 
-**See also:** [FindMaximum](../../numerical-calculus/FindMaximum/), [Block](../../scoping-constructs/Block/), [NMinimize](../../numerical-calculus/NMinimize/), [And](../../control-flow/And/), [D](../../calculus/D/), [Abs](../../arithmetic/Abs/), [HoldAll](../../expression-information/HoldAll/), [AccuracyGoal](../../other-advanced/AccuracyGoal/)
+**See also:** [FindMaximum](../../numerical-calculus/FindMaximum/), [Block](../../scoping-constructs/Block/), [FindRoot](../../calculus/FindRoot/), [NMinimize](../../numerical-calculus/NMinimize/), [And](../../control-flow/And/), [D](../../calculus/D/), [Abs](../../arithmetic/Abs/), [HoldAll](../../expression-information/HoldAll/)
 
 - J. Nocedal, S. J. Wright, *Numerical Optimization*, 2nd ed. (Springer, 2006) — BFGS, line search, conjugate gradient.
 - W. H. Press et al., *Numerical Recipes*, 3rd ed. (Cambridge, 2007) — Brent's method.
@@ -207,8 +195,8 @@ evaluation or non-convergence, always restoring variable bindings.
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_find_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_find_fit.c)
 - Tests: [`tests/test_findmin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin.c)
-- Tests: [`tests/test_findmin_cobyla.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_cobyla.c)
 
 ## Notes & additional examples
 

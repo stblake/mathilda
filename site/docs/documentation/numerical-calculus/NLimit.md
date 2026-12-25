@@ -235,7 +235,7 @@ Diagnostics (`badmeth`, `notnum`, `osc`, `noise`, `nc_warn_goal`) route through
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_nlimit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nlimit.c)
-- Tests: [`tests/test_tc_binding_unwind.c`](https://github.com/stblake/mathilda/blob/main/tests/test_tc_binding_unwind.c)
+- Tests: [`tests/test_option_defaults.c`](https://github.com/stblake/mathilda/blob/main/tests/test_option_defaults.c)
 
 ## Notes & additional examples
 

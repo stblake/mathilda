@@ -327,6 +327,14 @@ expands that representation.
 
 **Wave 5 (2026-11).** At `Infinity`, `Fibonacci` and `LucasL` of the variable are read in Binet form: `Limit[Fibonacci[n + 1]/Fibonacci[n], n -> Infinity]` is `GoldenRatio`.
 
+### Real jumps and Direction -> Automatic (unreleased: c-c3)
+
+- At a point where a head jumps on the real line (`ArcCot[g]`, `ArcCoth[g]` at `g = 0`,
+  `ArcTan[a, b]` at `b = 0, a <= 0`, `Arg[g]` at `g <= 0`) the limit is never read by
+  substitution: `Limit[ArcCot[x], x -> 0, Direction -> 1]` is `-Pi/2`, from above `Pi/2`,
+  two-sided `Indeterminate`.
+- `Direction -> Automatic` is the default (two-sided).
+
 ## Algorithm
 
 ============================================================================ limit.c -- Symbolic limits for Mathilda. ============================================================================
@@ -347,19 +355,6 @@ The series layer in Mathilda is powerful enough that it subsumes most classical 
 Memory conventions follow Mathilda standards: every helper that returns an Expr* returns a freshly-allocated tree owned by the caller. The top-level built-in returns a newly-allocated result on success (the evaluator frees the original `res` for us on a non-NULL return) or NULL to leave `res` unevaluated. In particular we never free `res` ourselves -- that would be a double-free against src/eval.c.
 
 The module is intentionally layered with small single-purpose helpers so new test failures can be addressed by extending or swapping a single layer rather than re-plumbing the whole pipeline. =========================================================================
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Limit x (Log[x+1]-Log[x]) at Infinity | 1.24 s | 2.09 s | -- |
-| Limit Sin[x]/x at 0 | 0.963 s | 1.37 s | -- |
-| Limit (Exp[x]-1-x)/x^2 at 0 | 0.218 s | 1.63 s | -- |
-| Series Exp[Sin[x]] to order 20 | -- | -- | -- |
-| Series 1/(1-x-x^2) to order 60 | -- | -- | -- |
-| Series Log[1+Sin[x]] to order 24 | -- | -- | -- |
 
 ## Implementation notes
 
@@ -487,6 +482,30 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   differ: `Limit[Sqrt[x^2]/x, x -> 0, Direction -> 1]` = `-1`,
   `Direction -> -1` = `1`, two-sided `Indeterminate`;
   `Limit[Sqrt[1 - Cos[x]]/x, x -> 0, Direction -> 1]` = `-1/Sqrt[2]`.
+- **Constant 0 or infinity to a variable power** (#151). `c^e(x)` with `c` a
+  constant 0 or infinity is locally constant: 0 / `ComplexInfinity` for
+  `Re e > 0` / `< 0` (`Infinity^e`: `Infinity` for real `e > 0`, 0 for
+  `Re e < 0`), undefined on `Re e = 0`. Likewise an infinite constant times
+  `g(x)` is the infinity in direction `Sign[g]`, and `b(x)^(+-Infinity)` is 0,
+  `Infinity` or `ComplexInfinity` according to `|b|` against 1. A pre-pass
+  that runs before the cascade, whatever the `Method`, decides the side sign
+  and swaps the node for its value on that side. A two-sided limit takes both
+  sides. `Limit[0^t, t -> 0]` is `Indeterminate`, `Direction -> -1` gives 0,
+  `Direction -> 1` gives `ComplexInfinity`. `Limit[0^(t^2), t -> 0]` is 0,
+  `Limit[0^(I t), t -> 0]` is `Indeterminate`, and
+  `Limit[Exp[t Log[0]], t -> 0, Direction -> -1]` is 0. An undecidable sign
+  leaves `Limit` unevaluated. A symbolic exponent limit gives the generic
+  `c^e0` (`Limit[0^(x + y), x -> 0]` is `0^y`). `Direction -> I` and
+  `Complexes` are taken along rays: `Limit[0^(t^2), t -> 0, Direction ->
+  Complexes]` is `Indeterminate`.
+- **Negative and complex constant bases at infinity.** If the log of `f`
+  tends to an infinity in direction `d` off the real axis, `f` tends to
+  `ComplexInfinity` when `Re d > 0` and to 0 when `Re d < 0`. For a purely
+  imaginary `d`, the limit of `Re[Log[f]]` decides: `+-Infinity` gives
+  `ComplexInfinity` / 0, and a finite value gives `Indeterminate`, since the
+  phase winds without bound. `Limit[(-2)^t, t -> Infinity]` is
+  `ComplexInfinity`, `Limit[(-1)^t, t -> Infinity]` is `Indeterminate`, and
+  `Limit[x (-1)^x, x -> Infinity]` is `ComplexInfinity`.
 - **Method** restricts the internal strategy cascade to a single named
   group. `Automatic` runs the full cascade in order; a named method runs
   only that group and leaves `Limit` unevaluated if it does not apply
@@ -751,7 +770,12 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   `r`-limit is taken, and the resulting angular form is inspected — an
   angle-free constant is the limit, while two probe directions that disagree
   yield `Indeterminate`. Direction sampling of the original integrand is used
-  only as a fallback when the polar analysis is inconclusive.
+  only as a fallback when the polar analysis is inconclusive. A value found
+  at the origin is checked on each coordinate hyperplane through it, where
+  `f` may be a different function that the generic angle cannot see. A
+  restriction that is undefined throughout (`Sin[x y]/(x y)` at `x = 0`) is
+  skipped. `Limit[x^y, {x, y} -> {0, 0}]` is `Indeterminate`, because `0^y`
+  on `x = 0` has no limit.
 - May return a finite value, `Infinity`, `-Infinity`, `ComplexInfinity`,
   `Indeterminate`, an `Interval[{lo, hi}]`, or the original expression
   unevaluated when the limit cannot be determined.
@@ -760,7 +784,7 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
 
 ## References
 
-**See also:** [Sign](../../arithmetic/Sign/), [UnitStep](../../elementary-functions/UnitStep/), [Abs](../../arithmetic/Abs/), [Log](../../elementary-functions/Log/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Plus](../../arithmetic/Plus/), [Interval](../../other-advanced/Interval/)
+**See also:** [Root](../../solutions-of-equations/Root/), [Sign](../../arithmetic/Sign/), [UnitStep](../../elementary-functions/UnitStep/), [Abs](../../arithmetic/Abs/), [Log](../../elementary-functions/Log/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Plus](../../arithmetic/Plus/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 3.
 - D. Gruntz, *On Computing Limits in a Symbolic Manipulation System*, PhD thesis, ETH Zürich, 1996.

@@ -120,23 +120,14 @@ Each head validates its arguments (the reference's messages: ::matsq for a List 
                   it); a case the MPFR kernels decline (a function with no
                   MPFR kernel, a singular matrix) runs the exact engine on the
                   rationalised input and numericalises the result back;
-  exact        -> matfunc_exact.c (Jordan form).
+  exact        -> matfunc_exact.c (Jordan form);
+  symbolic     -> matfunc_symbolic.c, whatever the numbers: a matrix with a
+                  free symbol in an entry (MatrixExp[{{1.5, 0.3}, {0.6,
+                  -0.5}} t], issue #230) cannot be loaded by the numeric
+                  kernels, so it is classified before the precision is.
 ```
 
 The ND entry points ndla_matrixexp / ndla_matrixlog / ndla_matrixfunction (declared in ndlinalg.h) are these same routines: the builtins dispatch to them first when an argument is an NDArray, and Compile[] delegates to them (src/compile/compile_ndtables.c), so the compiled answer is the interpreted one by construction.
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
-| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
 
 ## Implementation notes
 
@@ -170,7 +161,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Sqrt](../../arithmetic/Sqrt/), [MatrixExp](../../linear-algebra/MatrixExp/), [MatrixLog](../../linear-algebra/MatrixLog/), [D](../../calculus/D/)
+**See also:** [MatrixExp](../../linear-algebra/MatrixExp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Sqrt](../../arithmetic/Sqrt/)
 
 - P. I. Davies and N. J. Higham, A Schur–Parlett algorithm for computing matrix functions, *SIAM J. Matrix Anal. Appl.* 25 (2003) 464–485.
 - N. J. Higham, *Functions of Matrices: Theory and Computation* (SIAM, 2008).

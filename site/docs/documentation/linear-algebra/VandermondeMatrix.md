@@ -119,7 +119,7 @@ Diagnostics mirror Wolfram's surface text:
   `Power` cells of an integer node stay exact beside a real one.) The
   single-vector form **compiles** (`Compile[{{v, _Real, 1}}, VandermondeMatrix[v]]`,
   rank 1 → rank 2). See [`packed-arrays.md`](../packed-arrays/index.md).
-- A column count no machine can hold (`VandermondeMatrix[{x}, 10^15]`) emits `General::nomem` and aborts (`$Aborted`) (audit VandermondeMatrix#1).
+- A column count no machine can hold (`VandermondeMatrix[{x}, 10^15]`) emits `General::nomem` and throws the memory `SystemException` (audit VandermondeMatrix#1).
 
 **Attributes:** `Protected`.
 

@@ -73,7 +73,7 @@ Out[10]= 40
   unevaluated with no diagnostic, matching the reference.
 - Diagnostic: `PrimitiveRootList::argx` if not called with exactly 1
   argument.
-- The list is sized by its exact length `EulerPhi[EulerPhi[n]]`; one no machine can hold (`PrimitiveRootList[3458764513820540933]`) emits `General::nomem` and aborts (`$Aborted`) (audit PrimitiveRootList#1).
+- The list is sized by its exact length `EulerPhi[EulerPhi[n]]`; one no machine can hold (`PrimitiveRootList[3458764513820540933]`) emits `General::nomem` and throws the memory `SystemException` (audit PrimitiveRootList#1).
 
 **Attributes:** `Listable`, `Protected`.
 

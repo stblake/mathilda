@@ -127,7 +127,7 @@ fixed exact number, so asking for extra precision on `I` alone changes nothing.
   `I^2 = -1` and complex numbers are written `a + b I`.
 - `N[I] = 0. + 1. I`.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

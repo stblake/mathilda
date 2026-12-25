@@ -1,6 +1,6 @@
 # Expression Information
 
-92 built-in function(s) in this category.
+99 built-in function(s) in this category.
 
 - [`$CloudEvaluation`]($CloudEvaluation.md) — $CloudEvaluation  _(Experimental)_
 - [`$ContextAliases`]($ContextAliases.md) — $ContextAliases is an Association of context aliases "alias`" -> "ctx`":  _(Stable)_
@@ -27,11 +27,13 @@
 - [`Activate`](Activate.md) — Activate[expr] reactivates every Inactive[h] in expr (replacing Inactive[h] by h) and re-evaluates, so an inactive integral Inactive[Integrate][g,x] becomes Integrate[g,x] and evaluates.  _(Stable)_
 - [`AtomQ`](AtomQ.md) — AtomQ[expr]  _(Stable)_
 - [`Attributes`](Attributes.md) — Attributes[s] gives the list of attributes for s.  _(Stable)_
+- [`BooleanQ`](BooleanQ.md) — BooleanQ[expr] gives True if expr is either True or False, and False otherwise. Unlike TrueQ it tests the symbol, so BooleanQ[False] is True.  _(Stable)_
 - [`ByteCount`](ByteCount.md) — ByteCount[expr] gives the number of bytes used internally by Mathilda to store expr.  _(Stable)_
 - [`CForm`](CForm.md) — CForm[expr]  _(Stable)_
 - [`ClearAttributes`](ClearAttributes.md) — ClearAttributes[s, attr] removes attr from the list of attributes of s.  _(Stable)_
 - [`ComposeList`](ComposeList.md) — ComposeList[{f1, f2, ...}, x]  _(Stable)_
 - [`Composition`](Composition.md) — Composition[f1, f2, f3, ...]  _(Stable)_
+- [`DeclarePackage`](DeclarePackage.md) — DeclarePackage["context`", {"name1", "name2", ...}] declares that Needs["context`"]  _(Stable)_
 - [`Definition`](Definition.md) — Definition[s] prints the own-, down- and up-values associated with s.  _(Stable)_
 - [`Echo`](Echo.md) — Echo[expr] prints >> expr and returns expr.  _(Stable)_
 - [`Evaluate`](Evaluate.md) — Evaluate[expr]  _(Stable)_
@@ -48,17 +50,19 @@
 - [`HoldForm`](HoldForm.md) — HoldForm[expr] prints as the expression expr, with expr maintained in an unevaluated form.  _(Stable)_
 - [`Identity`](Identity.md) — Identity[expr] gives expr unchanged (the identity function).  _(Stable)_
 - [`Inactive`](Inactive.md) — Inactive[f] represents f with evaluation of its own rules suppressed, so Inactive[f][args] stays unevaluated (its arguments still evaluate).  Used to hold an integral inert, e.g. Inactive[Integrate][g, x]; Activate reverses it.  _(Stable)_
-- [`Information`](Information.md) — Information[symbol] or ?symbol returns information on symbol.  _(Stable)_
+- [`Information`](Information.md) — Information[symbol] or ??symbol gives the usage message of symbol, then its  _(Stable)_
 - [`InputForm`](InputForm.md) — InputForm[expr]  _(Stable)_
 - [`IntegerQ`](IntegerQ.md) — IntegerQ[expr]  _(Stable)_
 - [`InverseFunction`](InverseFunction.md) — InverseFunction[f]  _(Stable)_
 - [`LeafCount`](LeafCount.md) — LeafCount[expr] gives the total number of indivisible subexpressions in expr.  _(Stable)_
 - [`ListQ`](ListQ.md) — ListQ[expr] gives True if expr is a list (head List), False otherwise.  _(Stable)_
+- [`Locked`](Locked.md) — Locked  _(Stable)_
 - [`MachineNumberQ`](MachineNumberQ.md) — MachineNumberQ[expr] gives True if expr is a machine-precision real or complex number, and False otherwise.  _(Stable)_
 - [`MatrixQ`](MatrixQ.md) — MatrixQ[expr]  _(Stable)_
 - [`MaxMemoryUsed`](MaxMemoryUsed.md) — MaxMemoryUsed[] gives the peak number of bytes resident for the Mathilda process over its lifetime. The high-water mark comes from the operating system, so it catches spikes that occurred between two calls to MemoryInUse rather than only the largest value previously observed.  _(Stable)_
 - [`MemberQ`](MemberQ.md) — MemberQ[list, form] returns True if an element of list matches form, and False otherwise.  _(Stable)_
 - [`MemoryInUse`](MemoryInUse.md) — MemoryInUse[] gives the number of bytes of memory currently resident for the Mathilda process. This is the process resident set size, so unlike Mathematica's MemoryInUse it also counts the binary, the shared libraries and whatever the allocator holds without returning it to the system -- it is the figure Activity Monitor and top report, not a count of session data alone. Returns unevaluated on a platform that offers no way to ask, rather than reporting zero.  _(Stable)_
+- [`MessageName`](MessageName.md) — MessageName[sym, "tag"] or sym::tag  _(Stable)_
 - [`Names`](Names.md) — Names["string"] gives a sorted list of the names of symbols matching the string. Names[patt] matches a string pattern with metacharacters * (zero or more characters) and @ (one or more non-uppercase characters), or a RegularExpression["re"]. Names[{p1, p2, ...}] matches any of the patterns. Names[] lists all symbol names. Names are returned as they print: without their context when it is $Context or on $ContextPath.  _(Stable)_
 - [`Needs`](Needs.md) — Needs["context`"]  _(Stable)_
 - [`Negative`](Negative.md) — Negative[x]  _(Stable)_
@@ -75,7 +79,9 @@
 - [`PossibleZeroQ`](PossibleZeroQ.md) — PossibleZeroQ[expr] gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise. A symbol with no assumption is a generic complex number: expr must vanish as a function over the complex plane, not only on the real line.  _(Stable)_
 - [`Print`](Print.md) — Print[expr1, expr2, ...]  _(Stable)_
 - [`PrintTemporary`](PrintTemporary.md) — PrintTemporary[expr1, expr2, ...]  _(Stable)_
+- [`ReadProtected`](ReadProtected.md) — ReadProtected  _(Stable)_
 - [`ReleaseHold`](ReleaseHold.md) — ReleaseHold[expr]  _(Stable)_
+- [`RightComposition`](RightComposition.md) — RightComposition[f1, f2, f3, ...]  _(Stable)_
 - [`Row`](Row.md) — Row[{e1, e2, ...}] displays the ei concatenated together in a row.  _(Stable)_
 - [`Sequence`](Sequence.md) — Sequence[e1, e2, ...]  _(Stable)_
 - [`SequenceHold`](SequenceHold.md) — SequenceHold  _(Stable)_
@@ -84,6 +90,7 @@
 - [`StringQ`](StringQ.md) — StringQ[expr]  _(Stable)_
 - [`SubValues`](SubValues.md) — SubValues[f]  _(Stable)_
 - [`Symbol`](Symbol.md) — Symbol["name"]  _(Stable)_
+- [`SymbolName`](SymbolName.md) — SymbolName[symbol] gives the name of symbol as a string, with any context prefix removed.  _(Stable)_
 - [`SyntaxQ`](SyntaxQ.md) — SyntaxQ["string"]  _(Stable)_
 - [`TeXForm`](TeXForm.md) — TeXForm[expr]  _(Stable)_
 - [`ToExpression`](ToExpression.md) — ToExpression[input]  _(Stable)_

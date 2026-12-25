@@ -24,7 +24,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= {ArcCot[1], ArcCot[Sqrt[3]], ArcCot[-1 + Sqrt[2]], ArcCot[0], ArcCot[Infinity]}
-Out[1]= {1/4 Pi, 1/6 Pi, 3/8 Pi, 1/2 Pi, 0}
+Out[1]= {1/4 Pi, 1/6 Pi, ArcCot[-1 + Sqrt[2]], 1/2 Pi, 0}
 
 In[2]:= {ArcSec[2], ArcSec[Sqrt[2]], ArcSec[-1], ArcSec[0], ArcSec[-x]}
 Out[2]= {1/3 Pi, 1/4 Pi, Pi, ComplexInfinity, Pi - ArcSec[x]}
@@ -58,7 +58,7 @@ Exact angles from the forward Cot table
 
 ```mathematica
 In[9]:= {ArcCot[0], ArcCot[1], ArcCot[Sqrt[3]], ArcCot[-1 + Sqrt[2]], ArcCot[Infinity]}
-Out[9]= {1/2 Pi, 1/4 Pi, 1/6 Pi, 3/8 Pi, 0}
+Out[9]= {1/2 Pi, 1/4 Pi, 1/6 Pi, ArcCot[-1 + Sqrt[2]], 0}
 ```
 
 Equals ArcTan[1/2]
@@ -128,9 +128,9 @@ Out[15]= -1/(1 + x^2)
 - Source: [`src/trig.c`](https://github.com/stblake/mathilda/blob/main/src/trig.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_arc_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_arc_exact.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_bronstein_phase5.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase5.c)
-- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

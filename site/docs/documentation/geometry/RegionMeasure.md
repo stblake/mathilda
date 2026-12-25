@@ -139,6 +139,7 @@ The two-argument form `RegionMeasure[reg, d]` is accepted only when `d` equals t
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)
 - Tests: [`tests/test_audit_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_geometry.c)
 - Tests: [`tests/test_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_geometry.c)
+- Tests: [`tests/test_nint_region.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint_region.c)
 
 ## Notes & additional examples
 

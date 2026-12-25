@@ -46,19 +46,6 @@ In[7]:= m = {{0, 1, 2}, {-1, 0, 3}, {-2, -3, 0}}; m + Transpose[m]
 Out[7]= {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Transpose then Dot (fused?) | 37.1 s | 63.1 s | 18.6 s |
-| Partition window 8, offset 1 | 2.39 s | 32.7 s | 5.24 s |
-| Transpose 2000x2000 | 1.58 s | 0.736 s | 2.73 s |
-| Take rows 1;;1000 of 2000x2000 | 0.215 s | 0.275 s | 0.213 s |
-| column slice m[[All, 1]] | 0.004 s | 0.007 s | 0.001 s |
-| ArrayReshape 2x10^6 to 1000x2000 | -- | 0.119 s | 0.216 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_transpose` swaps the levels of a rectangular nested-`List` array. It
@@ -77,10 +64,10 @@ non-rectangular or non-`List` inputs. `ConjugateTranspose` is `Conjugate[Transpo
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed., Cambridge University Press, 2013 — the matrix transpose and index permutations of tensors.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
+- Tests: [`tests/test_alg_curves_riemann.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_riemann.c)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
 - Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
-- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 
 ## Notes & additional examples
 

@@ -24,7 +24,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= {ArcCot[1], ArcCot[Sqrt[3]], ArcCot[-1 + Sqrt[2]], ArcCot[0], ArcCot[Infinity]}
-Out[1]= {1/4 Pi, 1/6 Pi, 3/8 Pi, 1/2 Pi, 0}
+Out[1]= {1/4 Pi, 1/6 Pi, ArcCot[-1 + Sqrt[2]], 1/2 Pi, 0}
 
 In[2]:= {ArcSec[2], ArcSec[Sqrt[2]], ArcSec[-1], ArcSec[0], ArcSec[-x]}
 Out[2]= {1/3 Pi, 1/4 Pi, Pi, ComplexInfinity, Pi - ArcSec[x]}

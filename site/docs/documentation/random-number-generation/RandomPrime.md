@@ -36,13 +36,13 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= RandomPrime[100]
-Out[1]= 97
+Out[1]= 79
 
 In[2]:= RandomPrime[{10^9, 10^10}]
-Out[2]= 1048905647
+Out[2]= 1544777783
 
 In[3]:= RandomPrime[10, {4, 5}]
-Out[3]= {{7, 5, 5, 5, 5}, {2, 3, 2, 5, 3}, {3, 7, 7, 2, 7}, {7, 7, 7, 3, 7}}
+Out[3]= {{7, 2, 2, 7, 3}, {7, 7, 7, 3, 7}, {5, 7, 5, 2, 5}, {2, 3, 2, 2, 5}}
 
 In[4]:= {p, q} = RandomPrime[{2^639, 2^640}, 2]; IntegerLength[p, 2]
 Out[4]= 640
@@ -148,7 +148,9 @@ Out[13]= RandomPrime[{24, 28}]
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)
 - Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
-- Tests: [`tests/test_random.c`](https://github.com/stblake/mathilda/blob/main/tests/test_random.c)
+- Tests: [`tests/test_eval_fused.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_fused.c)
+- Tests: [`tests/test_experimental_ec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_experimental_ec.c)
+- Tests: [`tests/test_factorinteger.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorinteger.c)
 
 ## Notes & additional examples
 

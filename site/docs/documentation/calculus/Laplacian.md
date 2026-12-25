@@ -104,7 +104,7 @@ and is out of scope — or when the chart name is unrecognised (emitting
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_fem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fem.c)
-- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
+- Tests: [`tests/test_fem_evolution.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fem_evolution.c)
 
 ## Notes & additional examples
 

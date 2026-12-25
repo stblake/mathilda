@@ -101,6 +101,8 @@ See loadmodule.h for the contract. The file-reading loop here is the same one Ge
 
 Path resolution (mathilda_resolve_internal) is deliberately CWD-independent: a relocated or installed binary must still find its bundled src/internal tree — and so must an installed shared libmathilda loaded into some other program (a Python extension, a Jupyter kernel), which is located through dladdr. On glibc, readlink("/proc/self/exe") needs the POSIX feature-test macro and dladdr/Dl_info need _GNU_SOURCE to be visible under -std=c99; define it before any system header.
 
+Unconditionally, not only on __linux__: realpath (mth_input_file_enter) is XSI too, and musl-based targets that are not __linux__ -- emscripten / WebAssembly (emscripten-forge/recipes PR 8748), likewise the BSDs -- hide it under -std=c99 as glibc does. Darwin and MinGW ignore _GNU_SOURCE.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_loadmodule` takes one `EXPR_STRING` relpath, calls
@@ -184,8 +186,8 @@ part-way through a module still counts as a successful load. Attributes:
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
-- Tests: [`tests/test_mathar_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathar_corpus.c)
-- Tests: [`tests/test_names.c`](https://github.com/stblake/mathilda/blob/main/tests/test_names.c)
+- Tests: [`tests/test_goursat_presentation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_goursat_presentation.c)
+- Tests: [`tests/test_goursat_reduce_data.c`](https://github.com/stblake/mathilda/blob/main/tests/test_goursat_reduce_data.c)
 
 ## Notes & additional examples
 

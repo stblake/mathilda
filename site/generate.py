@@ -367,7 +367,37 @@ def discover_builtins():
             # in sorted order; prefer a longer docstring if a later one is richer).
             if name not in found or len(doc) > len(found[name]["doc"]):
                 found[name] = {"doc": doc.strip(), "module": rel}
+    _discover_signal_builtins(found)
     return found
+
+
+# The signal-processing heads (src/signal/) are registered by LITERAL
+# ``symtab_add_builtin("Name", fn)`` calls, but their docstrings go through the
+# ``sig_setup`` helper or are built at run time from a table (the window heads),
+# so no source form above sees them. Their names come from the literal
+# registrations and their docstrings from the binary itself (``?Name``).
+SIG_ADD_RE = re.compile(r'symtab_add_builtin\s*\(\s*"([A-Za-z][A-Za-z0-9]*)"\s*,')
+
+
+def _discover_signal_builtins(found):
+    names = {}
+    for cfile in sorted((SRC / "signal").glob("*.c")):
+        text = cfile.read_text(errors="replace")
+        for m in SIG_ADD_RE.finditer(text):
+            nm = m.group(1)
+            if nm == "Name" or nm in found or nm in names:
+                continue
+            names[nm] = cfile.relative_to(ROOT).as_posix()
+    if not names:
+        return
+    order = sorted(names)
+    res = run_session([f"?{nm}" for nm in order], timeout=120, all_results=True)
+    docs = res[0] if isinstance(res, tuple) else (res or [""] * len(order))
+    for nm, doc in zip(order, docs):
+        doc = (doc or "").strip()
+        if not doc or doc.startswith("Information::") or doc.startswith("Missing"):
+            continue
+        found[nm] = {"doc": doc, "module": names[nm]}
 
 
 DOC_CALL_ANY_RE = re.compile(r'symtab_set_docstring\s*\(')

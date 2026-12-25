@@ -301,6 +301,16 @@ Crucially, `together_recursive` never expands `Power[Plus[...], n]` — `extract
   Before → after on the shootout corpus (`benchmarks/98-rational-shootout`):
   200 linear summands 11.9 → 10.0 ms, nested depth 32 0.39 → 0.19 ms, 16
   multivariate summands 136 → 91 ms, 17 Gaussian summands 44 → 0.48 ms.
+- **Kernels of the variable beside the variable** (v0.6934). The FLINT gcd and exact
+  division abstract each kernel to a private symbol; that is sound whether or not the
+  kernels are independent (only how much cancels depends on it). A kernel was refused
+  when its argument held one of the polynomial's variables (`Sin[x^2]` beside `x`), so
+  such a gcd fell back to the classical engine, which ran past 10 s on the 6-term
+  combined residual of `D[F, x] - f` for an integrand in `Sec[x^2]`, `Tan[x^2]` and
+  `E^(x^2)`. Only an algebraic kernel (`Root`, `Surd`, `CubeRoot`, `AlgebraicNumber`)
+  whose arguments mention a variable is refused now, since it satisfies a polynomial
+  relation in that variable; that `Together` takes 0.6 ms, and `Simplify` of the residual
+  went from a 20 s timeout to `0` in 11 ms.
 - **Factored output form** (v0.6073). A call made at user level (the REPL, a
   script, or inside `Module`/`Map`/`Table`/`If` and the other scoping and
   functional heads) keeps the denominator as a product of its gcd-free basis
@@ -312,7 +322,12 @@ Crucially, `together_recursive` never expands `Power[Plus[...], n]` — `extract
   expanded denominator, that its caller reads. `MATHILDA_TOGETHER_FORM=factored`
   or `=expanded` forces one form everywhere. The level is tracked by an
   evaluator counter of nested builtin calls that skips heads marked
-  `eval_transparent` (`src/core.c`).
+  `eval_transparent` (`src/core.c`). The higher-order and pattern heads that
+  run user code (`SelectFirst`, `AnyTrue`/`AllTrue`/`NoneTrue`, `FirstCase`,
+  `FirstPosition`, `TakeWhile`, `LengthWhile`, `Cases`, `DeleteCases`, `Count`,
+  `Position`, `MemberQ`, `FreeQ`, `MatchQ`, `Pick`, `Sort`/`SortBy`,
+  `GroupBy`, `GatherBy`, `Split`/`SplitBy`, `ReplacePart`, ...) are marked
+  too, so a `Together` in their predicate answers as at top level.
 - **`Modulus -> p`** (v0.6072) combines and cancels over the integers modulo a
   prime `p` (dense `fmpz_mod_poly` for one variable, `fmpz_mod_mpoly`
   otherwise): `Together[1/(x - 1) + 1/(x + 1), Modulus -> 3]` is
@@ -375,7 +390,7 @@ Crucially, `together_recursive` never expands `Power[Plus[...], n]` — `extract
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Cancel](../../algebra/Cancel/), [Apart](../../algebra/Apart/), [Factor](../../algebra/Factor/), [FactorSquareFree](../../algebra/FactorSquareFree/), [PolynomialGCD](../../algebra/PolynomialGCD/), [PolynomialLCM](../../algebra/PolynomialLCM/)
+**See also:** [Cancel](../../algebra/Cancel/), [Apart](../../algebra/Apart/), [PolynomialGCD](../../algebra/PolynomialGCD/), [PolynomialLCM](../../algebra/PolynomialLCM/), [Factor](../../algebra/Factor/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [FactorSquareFree](../../algebra/FactorSquareFree/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on rational function arithmetic and common denominators.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on polynomial GCDs used in cancellation.
@@ -383,8 +398,8 @@ Crucially, `together_recursive` never expands `Power[Plus[...], n]` — `extract
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
-- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
-- Tests: [`tests/test_bronstein_curve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_curve.c)
+- Tests: [`tests/test_alg_curves_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_forms.c)
+- Tests: [`tests/test_alg_curves_nf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_nf.c)
 
 ## Notes & additional examples
 

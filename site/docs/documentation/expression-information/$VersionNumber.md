@@ -17,10 +17,10 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= $VersionNumber
-Out[1]= 0.6913
+Out[1]= 0.7424
 
 In[2]:= $Version
-Out[2]= "Mathilda 0.6913 (GCC 16.1.0, GMP 6.3.0, MPFR 4.2.2, FLINT 3.6.0, ECM 7.0.7, Raylib 5.5, Accelerate, ARPACK, Readline)"
+Out[2]= "Mathilda 0.7424 (GCC 16.1.0, GMP 6.3.0, MPFR 4.2.2, FLINT 3.6.0, ECM 7.0.7, Raylib 5.5, Accelerate, ARPACK, FFTW, PCRE2 10.48, Readline)"
 ```
 
 ### Applications (2)
@@ -56,7 +56,7 @@ be reassigned. The printed form drops trailing zeros (so `0.160` prints as `0.16
 the value changes every release — a stable check therefore queries it structurally
 (`Head[$VersionNumber] -> Real`) rather than against a literal.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

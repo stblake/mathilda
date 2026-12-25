@@ -132,7 +132,7 @@ Diagnostics mirror Wolfram's surface text:
   (`Compile[{{v, _Real, 1}}, ToeplitzMatrix[v]]`, rank 1 → rank 2) and the
   two-vector form (`ToeplitzMatrix[c, r]`, rank 1 × rank 1 → rank 2)
   **compile**. See [`packed-arrays.md`](../packed-arrays/index.md).
-- A size no machine can hold (`ToeplitzMatrix[2^31]`) emits `General::nomem` and aborts (`$Aborted`) (audit ToeplitzMatrix#1).
+- A size no machine can hold (`ToeplitzMatrix[2^31]`) emits `General::nomem` and throws the memory `SystemException` (audit ToeplitzMatrix#1).
 
 **Attributes:** `Protected`.
 

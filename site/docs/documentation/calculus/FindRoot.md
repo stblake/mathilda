@@ -143,18 +143,6 @@ Memory: receives `res` owned by caller (the evaluator). Returns a freshly alloca
 
 are removed before returning, even on the error path.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NSolve all roots, degree 50 | 15.9 s | 0.907 s | 0.184 s |
-| FindRoot 2x2 nonlinear system | 0.03 s | 0.046 s | 0.014 s |
-| FindRoot x^3-2x-5 | 0.017 s | 0.042 s | 0.004 s |
-| FindRoot Cos[x]==x | 0.011 s | 0.042 s | 0.003 s |
-| FindRoot Tan[x]==x near 4.5 | 0.005 s | 0.045 s | 0.005 s |
-
 ## Implementation notes
 
 **Algorithm.** `FindRoot` (`HoldAll | Protected`) does iterative numerical
@@ -200,7 +188,7 @@ fails to converge.
 
 ## References
 
-**See also:** [Block](../../scoping-constructs/Block/), [NumericQ](../../expression-information/NumericQ/), [NDSolve](../../numerical-calculus/NDSolve/), [D](../../calculus/D/), [Log](../../elementary-functions/Log/), [Zeta](../../special-functions/Zeta/), [ArcTan](../../elementary-functions/ArcTan/), [Rule](../../assignment-and-rules/Rule/)
+**See also:** [Block](../../scoping-constructs/Block/), [NumericQ](../../expression-information/NumericQ/), [NDSolve](../../numerical-calculus/NDSolve/), [SetPrecision](../../arithmetic/SetPrecision/), [D](../../calculus/D/), [Log](../../elementary-functions/Log/), [Zeta](../../special-functions/Zeta/), [ArcTan](../../elementary-functions/ArcTan/)
 
 - W. H. Press et al., *Numerical Recipes*, 3rd ed. (Cambridge, 2007) — Newton, secant, Brent's method.
 - Source: [`src/numerical_roots/findroot.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_roots/findroot.c)

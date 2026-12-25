@@ -75,19 +75,6 @@ In[7]:= Integrate[MathieuSPrime[a, q, x], x]
 Out[7]= MathieuS[a, q, x]
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| BesselJ[0, .] over 10^6 | 3.46e+03 s | 1.74e+03 s | 53 s |
-| Zeta over 10^6 | 8.17 s | 4.31e+03 s | 5.7 s |
-| AiryAi over 10^6 | 3.14 s | 107 s | 58.9 s |
-| PolyGamma[0, .] over 10^6 | 1.55 s | 151 s | 8.19 s |
-| Gamma over 10^6 | 1.16 s | 1.35 s | 7.34 s |
-| Erf over 10^6 | 0.968 s | 1.23 s | 7.43 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_mathieusprime` is `mathieu_builtin(res, "MathieuSPrime", 1, 1)`, the driver shared by all four Mathieu heads. It tries, in order: `mathieu_ndarray` for a packed/`NDArray` `z` with constant machine `a`, `q`; `mathieu_exact` (the `q = 0` closed forms and the parity rule on a superficially negative `z`); then, for inexact numeric arguments, the machine helper `sf_machine_mathieu_fn` when the lowest input precision is at most 53 bits, else the arb kernel `flint_num_mathieu` -> `mathieu_acb`. The value is the `z`-derivative of the sine Floquet sum `Sum[c_k Sin[(nu + 2k) z]]`. A plan per `(a, q)` (`build_plan`) finds the characteristic exponent `nu` from Hill's determinant (`mth_hill_cos`, or `mth_monodromy_cos` by RK4 when Hill's determinant cancels at large `q`), picks the representative with `pick_nu`, refines it by Newton on the continued-fraction consistency function (`consistency_g`), finds the dominant coefficient by inverse iteration (`dominant_index`), and builds the coefficients from two Miller sweeps glued there (`glue_coefficients`; `glue_integer` when `nu` is an integer, i.e. `a` is a characteristic value). Generic `nu` is normalised to `Sum[c_k^2] = 1`; an integer `nu` takes the DLMF normalisation. `eval_plan` sums the series by Horner in `E^(2 I z)` (a single real pass on the real stable path); the odd functions use `taylor_eval` for small `|z|`. When the machine plan declines (Floquet-sum cancellation, a degenerate normalisation), the 53-bit ball kernel answers and is demoted to a machine number.

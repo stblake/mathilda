@@ -106,6 +106,18 @@ Out[17]= Inverse[{{1, 2}, {2, 4}}]
 > `matinv_init`).  The algorithm — fraction-free Gauss-Jordan
 > elimination on the augmented matrix `[A | I]` — is unchanged.
 
+### Inverse: entries that are rational functions (v0.6950)
+
+Exact division is shared by the cofactor, elimination and RowReduce paths
+(`exact_div_wrapper`, `src/linalg/util.c`). It is attempted only when neither
+side holds a symbolic quantity to a negative power. A rational function is not a
+polynomial in its variables. `exact_poly_div` treated `-2/b`, that is `-2 b^-1`,
+as one, and its leading-term reduction never terminated. So
+`Inverse[{{-1/b, 1/b}, {1, 1}}]` hung, and so did the eigenvector matrix of
+`{{0, a}, {b, 0}}`, which DSolve's linear-system solver inverts. Such entries now
+take the plain division, and `Together` then canonicalises it:
+`Inverse[{{-1/b, 1/b}, {1, 1}}]` is `{{-b/2, 1/2}, {b/2, 1/2}}` in 0.0 s.
+
 ### Inverse: conditioning and arbitrary precision
 - A machine matrix whose LAPACK 1-norm rcond is below `10^6 eps` (probed:
   `2.215*^-10` warns, `2.23*^-10` does not) gives `Inverse::luc` and the
@@ -167,19 +179,6 @@ the caller (evaluator) retains ownership.  Every intermediate matrix
 
 allocated by Dot/Inverse/Transpose/Conjugate via eval_and_free is explicitly released.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Dot 6x6 x 6x6 x 10000 | 338 s | 6.36 s | 4.01 s |
-| Inverse 3x3 x 5000 | 2.7 s | 4.75 s | 7.67 s |
-| Det 6x6 x 5000 | 2.41 s | 5.83 s | 5.12 s |
-| LinearSolve 6x6 x 2000 | 2.31 s | 3.56 s | 3.97 s |
-| Inverse 6x6 x 2000 | 2.21 s | 2.71 s | 3.85 s |
-| Eigenvalues 6x6 x 500 | 0.679 s | 1.01 s | 2.9 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_inverse` validates that the argument is a non-empty square matrix, parses an optional `Method`, and dispatches (`MatsolMethod`) to one of three exact workers:
@@ -217,7 +216,7 @@ Inexact (`Real`/MPFR) matrices are routed through the standard `common_scan_inex
 
 ## References
 
-**See also:** [Det](../../linear-algebra/Det/), [RowReduce](../../linear-algebra/RowReduce/), [LinearSolve](../../linear-algebra/LinearSolve/), [Together](../../algebra/Together/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
+**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [RowReduce](../../linear-algebra/RowReduce/), [NullSpace](../../linear-algebra/NullSpace/), [LinearSolve](../../linear-algebra/LinearSolve/), [MatrixRank](../../linear-algebra/MatrixRank/), [Det](../../linear-algebra/Det/), [Together](../../algebra/Together/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — Gauss-Jordan elimination and matrix inversion.
 - Erwin H. Bareiss, "Sylvester's Identity and Multistep Integer-Preserving Gaussian Elimination", Mathematics of Computation 22 (1968).
@@ -226,7 +225,7 @@ Inexact (`Real`/MPFR) matrices are routed through the standard `common_scan_inex
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
 - Tests: [`tests/test_diagonal_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_diagonal_matrix_q.c)
-- Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
+- Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
 
 ## Notes & additional examples
 

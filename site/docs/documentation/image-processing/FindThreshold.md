@@ -97,10 +97,16 @@ Out[25]= 0.488235
 ```mathematica
 In[26]:= FindThreshold[Image[{{0.2, 0.3, 0.7, 0.8}}]]
 Out[26]= 0.303922
+```
 
+```mathematica
 In[27]:= Binarize[Image[{{0.2, 0.3, 0.7, 0.8}}], FindThreshold[Image[{{0.2, 0.3, 0.7, 0.8}}]]]
 Out[27]= -Image-
+```
 
+![4x1 result](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAAAYCAYAAAAF6fiUAAAAQUlEQVR42u3RQQ0AIAzAwIJ/z8MEnyVXBU3uVNPiZlbvdxMAAAIAQAAACAAAAQAgAAAEAIAAABAAAAIAQAAA6HsPFsEELOnaRJ0AAAAASUVORK5CYII=)
+
+```mathematica
 In[28]:= FindThreshold[Image[{{0.5, 0.5}, {0.5, 0.5}}]]
 Out[28]= FindThreshold[Image[NDArray[{{0.5, 0.5}, {0.5, 0.5}}], "Real"]]
 ```

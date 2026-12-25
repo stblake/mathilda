@@ -180,7 +180,7 @@ denominators.
 
 ## References
 
-**See also:** [Interpolation](../../functional-programming/Interpolation/), [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Interpolation](../../functional-programming/Interpolation/), [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [N](../../arithmetic/N/), [Modulus](../../other-advanced/Modulus/), [NDArray](../../linear-algebra/NDArray/)
 
 - J. Stoer and R. Bulirsch, *Introduction to Numerical Analysis*, 3rd ed. (Springer, 2002), §2.1 — Newton's divided differences and the Horner form.
 - K. O. Geddes, S. R. Czapor and G. Labahn, *Algorithms for Computer Algebra* (Kluwer, 1992) — exact/symbolic interpolation over a ring.

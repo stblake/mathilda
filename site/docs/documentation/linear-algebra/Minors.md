@@ -128,19 +128,6 @@ Dispatch:
       input precision.
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
-| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_minors` → `minors_run` parses `Minors[m]` (`k = min(rows, cols) - 1`), `Minors[m, k]` or `Minors[m, k, f]`. `mn_subsets` enumerates the k-subsets of the row indices and of the column indices in lexicographic order, using a C(n, k) counter from `mn_binom`. Entry `(r, c)` of the result is `Det` (or `f`) of the submatrix built from the r-th row subset and the c-th column subset. Machine input without `f` goes to `minors_machine`, which runs one partial-pivot LU determinant (`mn_det`) per submatrix on raw doubles, real or complex. Exact, symbolic, MPFR input, or any call with `f`, goes to `minors_generic`. That function builds each submatrix with `mn_sub` and evaluates `Det[sub]` or `f[sub]`. `k = 0` gives `{{1}}`; `k < 0` or `k > min(rows, cols)` gives `{}`.

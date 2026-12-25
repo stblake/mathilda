@@ -67,19 +67,6 @@ In[7]:= MapThread[f, {{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}, 2]
 Out[7]= {{f[1, 5], f[2, 6]}, {f[3, 7], f[4, 8]}}
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Clip to [0.25, 0.75] over 4x10^6 | 575 s | 1.95 s | 0.953 s |
-| MapThread[Max] over 4x10^6 | 14.8 s | 692 s | 0.772 s |
-| MapThread[Min] over 4x10^6 | 14.7 s | 687 s | 0.769 s |
-| integer Mod over 4x10^6 | 3.88 s | 0.504 s | 3.28 s |
-| a b + a over 4x10^6 | 0.754 s | 1.07 s | 1.41 s |
-| a + b over 4x10^6 | 0.383 s | 0.516 s | 0.74 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_mapthread` applies `f` across *k* lists in parallel:
@@ -115,10 +102,10 @@ entries must agree in shape down through that level or the call declines.
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
-- Tests: [`tests/test_bronstein_tower.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_tower.c)
 
 ## Notes & additional examples
 

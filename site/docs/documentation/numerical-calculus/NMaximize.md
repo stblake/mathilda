@@ -105,7 +105,7 @@ but **not** `HoldAll`, and shares `NMinimize`'s options
 
 ## References
 
-**See also:** [NMinimize](../../numerical-calculus/NMinimize/), [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [HoldAll](../../expression-information/HoldAll/), [Max](../../data-structures/Max/), [And](../../control-flow/And/), [Rule](../../assignment-and-rules/Rule/), [Or](../../control-flow/Or/)
+**See also:** [NMinimize](../../numerical-calculus/NMinimize/), [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [HoldAll](../../expression-information/HoldAll/), [Xor](../../control-flow/Xor/), [Nand](../../control-flow/Nand/), [Nor](../../control-flow/Nor/), [Implies](../../control-flow/Implies/)
 
 - R. Storn and K. Price, *Differential Evolution — a simple and efficient heuristic for global optimization over continuous spaces*, J. Global Optim. **11** (1997) 341–359.
 - K. Deb, *An efficient constraint handling method for genetic algorithms*, Comput. Methods Appl. Mech. Engrg. **186** (2000) 311–338.

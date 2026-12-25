@@ -90,7 +90,11 @@ Each head validates its arguments (the reference's messages: ::matsq for a List 
                   it); a case the MPFR kernels decline (a function with no
                   MPFR kernel, a singular matrix) runs the exact engine on the
                   rationalised input and numericalises the result back;
-  exact        -> matfunc_exact.c (Jordan form).
+  exact        -> matfunc_exact.c (Jordan form);
+  symbolic     -> matfunc_symbolic.c, whatever the numbers: a matrix with a
+                  free symbol in an entry (MatrixExp[{{1.5, 0.3}, {0.6,
+                  -0.5}} t], issue #230) cannot be loaded by the numeric
+                  kernels, so it is classified before the precision is.
 ```
 
 The ND entry points ndla_matrixexp / ndla_matrixlog / ndla_matrixfunction (declared in ndlinalg.h) are these same routines: the builtins dispatch to them first when an argument is an NDArray, and Compile[] delegates to them (src/compile/compile_ndtables.c), so the compiled answer is the interpreted one by construction.

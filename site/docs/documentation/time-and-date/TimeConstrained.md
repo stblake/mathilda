@@ -44,7 +44,7 @@ In[4]:= TimeConstrained[{TimeConstrained[While[True], 0.1, "inner"], 7}, 5]
 Out[4]= {"inner", 7}
 
 In[5]:= AbsoluteTiming[TimeConstrained[Pause[3], 0.3]]
-Out[5]= {0.309062, $Aborted}
+Out[5]= {0.308149, $Aborted}
 ```
 
 ### Applications (10)
@@ -173,6 +173,7 @@ allocations made during a deferred jump leak the same way.
 
 - `HoldAll`, `Protected`.
 - Returns the value of `expr` if it completes within `t` seconds of elapsed (wall-clock) time, as in the reference.
+- **The wake-up signal and threads** (v0.7030). The POSIX backstop is a `SIGPROF` from `ITIMER_PROF`, which is process-directed: Linux delivers it to any thread that does not block it, including OpenBLAS or FLINT pool threads created at library load. Only the thread that owns the evaluation records the timeout or takes the jump. On any other thread the handler only asks for another wake-up a millisecond of CPU later. Once installed, the handler stays installed: an external profiler's handler is put back when the call returns, but `SIG_DFL` never is. Restoring the default left a window in which a timer re-armed on another thread expired under the default action and killed the process (`groebner_methods_tests` on Linux CI). The `NDArray` element-wise workers now start with every signal blocked and defer the asynchronous unwind while they run, like every other worker pool.
 - Returns `$Aborted` if the budget is exhausted and no `failexpr` is provided.
 - Returns the (then-evaluated) value of `failexpr` if the budget is exhausted and the three-argument form is used. `failexpr` is **not** evaluated when the body completes in time.
 - `TimeConstrained[expr, Infinity]` imposes no time constraint.
@@ -237,6 +238,7 @@ allocations made during a deferred jump leak the same way.
   - Before this, a timeout that landed while a package was being read (Integrate's lazily loaded Roach engine, for example) left the session in `Roach`Private`` with `$ContextPath = {"System`"}`. Every later bare symbol then resolved to a new private symbol, so a script's own variables read back unevaluated.
   - A body that *completes* keeps its context changes, so `TimeConstrained[Begin["X`"], 1]` leaves `X`` current.
 - A timeout also restores every C nesting counter a subsystem has registered with `tc_register_unwind_counter` (v0.451) — the unwind skips their decrements, and a counter left raised changes behaviour for the rest of the session (one aborted nested `DSolve` used to leave `DSolve`'s recursion depth at 2, disabling its top-level-only methods and its failure memo).
+  - v0.6937 registered six more, each found leaking by benchmark 267's batched `Simplify` runs: the Times trig canonicaliser's suppress counter (left raised, `Cos[x] Sec[x]` stayed unevaluated for the rest of the session), `Simplify`'s Log-fusion and sign-bridge guards, the matcher's recursion depth (each backstop unwind out of a match added its skipped frames, until matching failed everywhere at `$RecursionLimit`), `Trace`'s suppression, and `Factor`'s heuristic and split depths.
 - **Nesting CLAMPS, it does not refund** (v0.253). An inner budget can only ever *shorten* the enclosing one: the inner deadline is `min(now + inner, outer deadline)`, and since the outer's deadline is an absolute instant, the time the inner call spent is charged to it automatically (the outer timer is re-armed for `outer deadline − now` on exit). So `TimeConstrained[expr, t]` is an upper bound on the whole call, however many nested budgets `expr` enters. A shorter inner budget still wins, and a computation that fits inside its budget is unaffected. Before this, both layers lifted the caller's deadline merely by entering an inner scope — the `ITIMER_PROF` layer reinstalled the outer timer at the value it held when the inner call *started*, and the cooperative layer set an inner absolute deadline that could be later than the outer's — so `TimeConstrained[TimeConstrained[<long loop>, 30], 3]` ran the loop to completion in 24.5 s. Since `Integrate`, `Simplify`, `NIntegrate` and `DSolve` all bound their own sub-steps this way, no budget was an upper bound in practice.
 - A timeout is normally a cooperative `Abort[]`: the evaluator's poll raises it and every frame unwinds through its own cleanup, so nothing is leaked. The `siglongjmp` backstop is taken only when the computation reaches no poll for 50 ms of CPU past the deadline; it skips every C frame in between, and the values those frames held (FLINT temporaries, kernel buffers, in-flight expressions; ~0.2–1 MB for a timed-out `Integrate`) are not reclaimed. C kernels that loop over library calls therefore poll `tc_deadline_passed()` between calls and decline through their cleanup instead: the number-field builder behind `PolynomialRemainder`/`Together` over algebraic constants (`flint_qqbar_alg_field_new`, and its precision escalation) and the multi-modular solver of the `ffield` library (`ff_mm_solve`) do -- a sweep of `Internal`CPUTimeConstrained[Integrate[(1 + x^2)^(1/3)/(x^2 - 1), x], t]` over t = 3 … 11 s leaked 0.4–1 MB at every t before and nothing after. A single library call that runs for seconds (a large `fmpz_poly_factor`, an LLL reduction) cannot poll, and is still unwound by the backstop.
 
@@ -244,14 +246,14 @@ allocations made during a deferred jump leak the same way.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [MemoryConstrained](../../control-flow/MemoryConstrained/), [AbortProtect](../../control-flow/AbortProtect/), [CheckAbort](../../control-flow/CheckAbort/), [Catch](../../control-flow/Catch/), [Check](../../control-flow/Check/), [Get](../../file-io/Get/), [$Context](../../scoping-constructs/$Context/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [NDArray](../../linear-algebra/NDArray/), [MemoryConstrained](../../control-flow/MemoryConstrained/), [AbortProtect](../../control-flow/AbortProtect/), [CheckAbort](../../control-flow/CheckAbort/), [Catch](../../control-flow/Catch/), [Check](../../control-flow/Check/), [Get](../../file-io/Get/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
-- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
-- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
+- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
 
 ## Notes & additional examples
 

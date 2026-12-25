@@ -9,6 +9,13 @@
 
 eliminates vars between a list/conjunction of simultaneous equations lhs == rhs, returning a balanced Equal\[\] or an And\[\] of Equal\[\]s in the remaining variables (True if the elimination ideal is empty, False if the system is inconsistent). Works on polynomial equations over Q via a lexicographic Gröbner basis with elimination block. A principal-branch inverse-function pre-pass peels single Sin/ Cos/Tan/Sinh/Cosh/Tanh/Exp/Log wrappers and emits Eliminate::ifun; non-polynomial systems otherwise return unevaluated with Eliminate::nlin.
 
+<details>
+<summary>Notes</summary>
+
+Method -\> Automatic (default) | "F4" | "F5" | "Buchberger" | "GroebnerWalk" selects the engine of that basis, with the meanings of GroebnerBasis's Method option; the eliminant is the same whatever the method.  {method, "Certify" -\> False} takes the unproven lift over Q, as for GroebnerBasis (this call only).
+
+</details>
+
 ## Examples (20)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -278,7 +285,7 @@ The algebraic path moves each equation to `lhs − rhs` form, collects all varia
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [GroebnerBasis](../../algebra/GroebnerBasis/), [Reduce](../../solutions-of-equations/Reduce/), [TrigExpand](../../elementary-functions/TrigExpand/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/)
+**See also:** [Solve](../../solutions-of-equations/Solve/), [GroebnerBasis](../../algebra/GroebnerBasis/), [I](../../mathematical-constants/I/), [Reduce](../../solutions-of-equations/Reduce/), [TrigExpand](../../elementary-functions/TrigExpand/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Log](../../elementary-functions/Log/)
 
 - T. Becker, V. Weispfenning, *Gröbner Bases* (Springer, 1993).
 - D. Cox, J. Little, D. O'Shea, *Ideals, Varieties, and Algorithms* (Springer).
@@ -286,6 +293,8 @@ The algebraic path moves each equation to `lhs − rhs` form, collects all varia
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_eliminate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eliminate.c)
+- Tests: [`tests/test_groebner_methods.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_methods.c)
+- Tests: [`tests/test_groebner_unproven.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_unproven.c)
 
 ## Notes & additional examples
 

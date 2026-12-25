@@ -7,20 +7,33 @@
 
 **`Information[symbol]`**
 
-or ?symbol returns information on symbol.
+or ??symbol gives the usage message of symbol, then its
 
-## Examples (4)
+<details>
+<summary>Notes</summary>
+
+attributes, definitions (OwnValues, DownValues, UpValues, SubValues, ...) and options. ?symbol gives the usage message alone; for a symbol with no usage it gives the definitions instead.  ?symbol is Information\[symbol, LongForm -\> False\] and ??symbol is Information\[symbol, LongForm -\> True\] (the default). ?pattern and ??pattern (with \* or @ wildcards) give the list of matching names.
+
+</details>
+
+## Examples (5)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (2)
+### Basic examples (1)
 
 ```mathematica
-In[1]:= StringQ[Information[Sin]]
-Out[1]= True
+In[1]:= f[x_] := x^2; f::usage = "f[x] squares x."; SetAttributes[f, Listable];
+```
 
-In[2]:= Head[Information[Plus]]
-Out[2]= String
+### Scope (2)
+
+```mathematica
+In[2]:= StringQ[Information[Sin]]
+Out[2]= True
+
+In[3]:= Head[Information[Plus]]
+Out[3]= String
 ```
 
 ### Applications (2)
@@ -28,15 +41,15 @@ Out[2]= String
 Information hands back the docstring as a string
 
 ```mathematica
-In[3]:= StringQ[Information[Sin]]
-Out[3]= True
+In[4]:= StringQ[Information[Sin]]
+Out[4]= True
 ```
 
 Its result is a String
 
 ```mathematica
-In[4]:= Head[Information[Plus]]
-Out[4]= String
+In[5]:= Head[Information[Plus]]
+Out[5]= String
 ```
 
 ## Implementation notes
@@ -46,6 +59,8 @@ Out[4]= String
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
+
+**See also:** [I](../../mathematical-constants/I/), [ReadProtected](../../expression-information/ReadProtected/), [Default](../../pattern-matching/Default/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

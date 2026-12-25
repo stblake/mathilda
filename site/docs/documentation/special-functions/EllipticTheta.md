@@ -137,6 +137,7 @@ Attributes: Listable, NHoldFirst, NumericFunction, Protected.
 - NIST Digital Library of Mathematical Functions, §20.2 (Jacobi theta functions).
 - Source: [`src/special_functions/elliptic_theta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/elliptic_theta.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_alg_curves_riemann.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_riemann.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_elliptic_theta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic_theta.c)
 

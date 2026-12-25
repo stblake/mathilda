@@ -1,13 +1,18 @@
 # Number Theory
 
-32 built-in function(s) in this category.
+42 built-in function(s) in this category.
 
+- [`CarmichaelLambda`](CarmichaelLambda.md) — CarmichaelLambda[n]  _(Stable)_
 - [`ChineseRemainder`](ChineseRemainder.md) — ChineseRemainder[{r1, r2, ...}, {m1, m2, ...}]  _(Stable)_
+- [`CompositeQ`](CompositeQ.md) — CompositeQ[n]  _(Stable)_
 - [`ContinuedFraction`](ContinuedFraction.md) — ContinuedFraction[x, n] gives the first n terms of the continued-fraction expansion of x, the list {a1, a2, ...} standing for a1 + 1/(a2 + 1/(a3 + ...)); truncating it gives the convergents, the best rational approximations to x.  _(Stable)_
+- [`Convergents`](Convergents.md) — Convergents[{a0, a1, ..., an}] gives the convergents p_k/q_k of the continued fraction with those terms, from p_k = a_k p_(k-1) + p_(k-2) and q_k = a_k q_(k-1) + q_(k-2) with numerator and denominator expanded; the terms may be symbolic.  _(Stable)_
 - [`CoprimeQ`](CoprimeQ.md) — CoprimeQ[n1, n2, ...] yields True if the ni are pairwise relatively prime, else False.  _(Stable)_
+- [`Cyclotomic`](Cyclotomic.md) — Cyclotomic[n, x]  _(Stable)_
 - [`DirichletCharacter`](DirichletCharacter.md) — DirichletCharacter[k, j, n]  _(Stable)_
 - [`Divisible`](Divisible.md) — Divisible[n, m] yields True if n is an integer multiple of m (m | n), else False.  _(Stable)_
 - [`DivisorSigma`](DivisorSigma.md) — DivisorSigma[k, n]  _(Stable)_
+- [`DivisorSum`](DivisorSum.md) — DivisorSum[n, form]  _(Stable)_
 - [`Divisors`](Divisors.md) — Divisors[n] gives the ascending list of the positive integers dividing n (the sign of n  _(Stable)_
 - [`EulerPhi`](EulerPhi.md) — EulerPhi[n] gives the Euler totient phi(n): the number of 1 <= k <= n coprime to n,  _(Stable)_
 - [`ExtendedGCD`](ExtendedGCD.md) — ExtendedGCD[n1, n2, ...] gives the extended GCD {g, {r1, r2, ...}}: g == GCD[n1, n2, ...] and  _(Stable)_
@@ -15,15 +20,20 @@
 - [`FromContinuedFraction`](FromContinuedFraction.md) — FromContinuedFraction[{a1, a2, ..., an}] reconstructs a1 + 1/(a2 + 1/(a3 + ... + 1/an)), the convergent of a continued fraction, in nested (un-expanded) form; the inverse of ContinuedFraction.  _(Stable)_
 - [`GCD`](GCD.md) — GCD[n1, n2, ...] gives the greatest common divisor of the ni.  _(Stable)_
 - [`IntegerPartitions`](IntegerPartitions.md) — IntegerPartitions[n]  _(Stable)_
+- [`IntegerReverse`](IntegerReverse.md) — IntegerReverse[n]  _(Stable)_
+- [`IntegerSqrt`](IntegerSqrt.md) — IntegerSqrt[n]  _(Stable)_
 - [`JacobiSymbol`](JacobiSymbol.md) — JacobiSymbol[n, m] gives the Jacobi symbol (n/m); for prime m it is the Legendre symbol, +-1 according to whether n is a quadratic residue modulo m (Euler's criterion) and 0 when m divides n, and it satisfies the law of quadratic reciprocity.  _(Stable)_
+- [`KroneckerSymbol`](KroneckerSymbol.md) — KroneckerSymbol[n, m] gives the Kronecker symbol (n/m): the Jacobi symbol extended to every integer m (even, negative or 0) and every integer n. Returns -1, 0 or 1. Listable; packed and NDArray arguments run on an int64 kernel, and it compiles. Same values as JacobiSymbol.  _(Stable)_
 - [`LCM`](LCM.md) — LCM[n1, n2, ...] gives the least common multiple of the ni.  _(Stable)_
 - [`LiouvilleLambda`](LiouvilleLambda.md) — LiouvilleLambda[n] gives the Liouville function lambda(n) = (-1)^Omega(n), where Omega(n) counts the prime factors of n with multiplicity. Completely multiplicative. A non-real Gaussian-integer argument, or GaussianIntegers -> True, is handled over Z[i].  _(Stable)_
 - [`MangoldtLambda`](MangoldtLambda.md) — MangoldtLambda[n]  _(Stable)_
+- [`ModularInverse`](ModularInverse.md) — ModularInverse[k, n] gives the modular inverse of k modulo n: the r with k r == 1 (mod n), in [0, n) for n > 0 and in (n, 0] for n < 0. Ordinary or Gaussian integers of any size. ModularInverse::ninv when gcd(k, n) != 1, ::intnz for n == 0, ::minv for any other argument (it is not Listable).  _(Stable)_
 - [`MoebiusMu`](MoebiusMu.md) — MoebiusMu[n] gives the Moebius function mu(n).  _(Stable)_
 - [`MultiplicativeOrder`](MultiplicativeOrder.md) — MultiplicativeOrder[k, n] gives the smallest m >= 1 with k^m == 1 (mod n).  _(Stable)_
 - [`NextPrime`](NextPrime.md) — NextPrime[x] gives the smallest prime above x.  _(Stable)_
 - [`PartitionsP`](PartitionsP.md) — PartitionsP[n]  _(Stable)_
 - [`PartitionsQ`](PartitionsQ.md) — PartitionsQ[n]  _(Stable)_
+- [`PerfectNumberQ`](PerfectNumberQ.md) — PerfectNumberQ[n]  _(Stable)_
 - [`PowerMod`](PowerMod.md) — PowerMod[a, b, m] gives a^b mod m, by square-and-multiply.  _(Stable)_
 - [`Prime`](Prime.md) — Prime[n] gives the n-th prime.  _(Stable)_
 - [`PrimeNu`](PrimeNu.md) — PrimeNu[n] gives nu(n), the number of distinct prime factors of n.  _(Stable)_

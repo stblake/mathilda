@@ -69,8 +69,8 @@ unevaluated.
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
-- Tests: [`tests/test_bronstein_phase3.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase3.c)
+- Tests: [`tests/test_bertrand_data.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_data.c)
+- Tests: [`tests/test_bertrand_hermite_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_hermite_torsion.c)
 
 ## Notes & additional examples
 

@@ -11,20 +11,24 @@ gives a numerical approximation to the integral of f with respect to x from xmin
 
 **`NIntegrate[f, {x, xmin, xmax}, {y, ymin, ymax}, ...]`**
 
-evaluates a multidimensional integral by adaptive cubature over a constant box, or iterated 1D quadrature when an inner bound depends on an outer variable. The variable is localised (HoldAll). xmin/xmax may be Infinity, -Infinity, or complex (a straight-line contour); extra nodes {x, x0, x1, ..., xk} give a piecewise-linear contour or mark interior singularities. Method -\> Automatic chooses globally-adaptive Gauss-Kronrod for smooth finite integrands, double-exponential (tanh-sinh / sinh-sinh / exp-sinh) for endpoint singularities and infinite ranges and high precision, a Levin/zeros scheme for oscillatory integrands, an exponential endpoint map plus integration-between-the-zeros for an oscillatory endpoint singularity, and Monte-Carlo for high dimensions and region (Boole) integrands. Machine or arbitrary precision via WorkingPrecision.
+evaluates a multidimensional integral: a product of factors in separate variables as the product of lower-dimensional integrals, adaptive cubature over a constant box (randomised quasi-Monte Carlo with an honest error behind it from 6 dimensions), and a compiled nested rule for dependent or infinite bounds and Boole/UnitStep regions (their jumps as breakpoints). The variable is localised (HoldAll). xmin/xmax may be Infinity, -Infinity, or complex (a straight-line contour); extra nodes {x, x0, x1, ..., xk} give a piecewise-linear contour or mark interior singularities. Method -\> Automatic chooses globally-adaptive Gauss-Kronrod for smooth finite integrands, double-exponential (tanh-sinh / sinh-sinh / exp-sinh) for endpoint singularities and infinite ranges and high precision, a Levin/zeros scheme for oscillatory integrands, an exponential endpoint map plus integration-between-the-zeros for an oscillatory endpoint singularity. Narrow peaks, algebraic endpoint singularities and the jumps of Floor-type and piecewise heads are found from the integrand and split at; MinRecursion -\> m starts from 2^m panels; NIntegrate::izero reports an integral whose every sample was 0; an oscillatory integral on an infinite range whose half-period integrals do not decrease warns NIntegrate::slwcon (divergent). Machine or arbitrary precision via WorkingPrecision.
+
+**`NIntegrate[f, {x, y, ...} [Element] reg]`**
+
+integrates over a region: Rectangle, Cuboid, Interval, Disk, Annulus (sectors, ellipses), Ball, Ellipsoid, Triangle, Simplex, Tetrahedron, Polygon (holes), Parallelogram, Parallelepiped, Hexahedron, Prism, Pyramid, ParametricRegion, ImplicitRegion, RegionUnion/Intersection/Difference, and the curves and surfaces Circle, Line, Sphere, RegionBoundary\[...\] (arc length / surface measure). Each region is mapped onto boxes with its Jacobian; an unsupported region emits NIntegrate::reg.
 
 <details>
 <summary>Notes</summary>
 
-Options: Method (Automatic | GlobalAdaptive | GaussKronrodRule | DoubleExponential | TrapezoidalRule | LevinRule | OscillatorySingularity | MonteCarlo | QuasiMonteCarlo | AdaptiveMonteCarlo | PrincipalValue), WorkingPrecision (default MachinePrecision), PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, Exclusions.
+Options: Method (Automatic | GlobalAdaptive | LocalAdaptive | GaussKronrodRule | LobattoKronrodRule | ClenshawCurtisRule | DoubleExponential | DoubleExponentialOscillatory | ExtrapolatingOscillatory | TrapezoidalRule | NewtonCotesRule | RiemannRule | LevinRule | OscillatorySingularity | MonteCarlo | QuasiMonteCarlo | AdaptiveMonteCarlo | AdaptiveQuasiMonteCarlo | MultiPeriodic | DuffyCoordinates | MultidimensionalRule | CartesianRule | PrincipalValue | SymbolicPreprocessing (sub-options "EvenOddSubdivision", "SymbolicPiecewiseSubdivision", "OscillatorySelection", Method) | UnitCubeRescaling (sub-options "FunctionalRangeChange", Method); rules take "Points", strategies Method -\> rule, "SingularityHandler" (Automatic | None | "IMT" | "DoubleExponential" | "SidiSin"), "SingularityDepth", "MaxErrorIncreases", "Partitioning"), WorkingPrecision (default MachinePrecision; honoured on real ranges, complex contours, rays and principal values), PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, Exclusions (None | Automatic | points), Compiled (False: interpreter samples only), EvaluationMonitor (evaluated at every sample with the variables bound). An unknown option or sub-option gives NIntegrate::optx, a bad value badopt, a malformed Method method and a non-numeric limit nlim (unevaluated); a run that misses its goal says why: ncvb (MaxRecursion), maxp (MaxPoints), eincr, slwcon, or accgl.
 
 </details>
 
-## Examples (10)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (5)
+### Scope (5)
 
 ```mathematica
 In[1]:= NIntegrate[Cos[x], {x, 0, Pi/2}]
@@ -43,23 +47,33 @@ In[5]:= NIntegrate[Exp[-x^2 - y^2], {x, -Infinity, Infinity}, {y, -Infinity, Inf
 Out[5]= 3.14159
 ```
 
+### Options (2)
+
+```mathematica
+In[6]:= Module[{c = 0}, {NIntegrate[Exp[x], {x, 0, 1}, EvaluationMonitor :> c++], c}]
+Out[6]= {1.71828, 23}
+
+In[7]:= Length[Reap[NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, EvaluationMonitor :> Sow[{x, y}]]][[2, 1]]]
+Out[7]= 17
+```
+
 ### Applications (5)
 
 ```mathematica
-In[6]:= NIntegrate[Sin[x], {x, 0, Pi}]
-Out[6]= 2.0
+In[8]:= NIntegrate[Sin[x], {x, 0, Pi}]
+Out[8]= 2.0
 
-In[7]:= NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}]
-Out[7]= 1.77245
+In[9]:= NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}]
+Out[9]= 1.77245
 
-In[8]:= NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}, WorkingPrecision -> 30]
-Out[8]= 1.77245385090551602729816748334
+In[10]:= NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}, WorkingPrecision -> 30]
+Out[10]= 1.77245385090551602729816748334
 
-In[9]:= NIntegrate[Sin[x]/x, {x, 0, Infinity}]
-Out[9]= 1.5708
+In[11]:= NIntegrate[Sin[x]/x, {x, 0, Infinity}]
+Out[11]= 1.5708
 
-In[10]:= NIntegrate[Log[x] Log[1 - x], {x, 0, 1}]
-Out[10]= 0.355066
+In[12]:= NIntegrate[Log[x] Log[1 - x], {x, 0, 1}]
+Out[12]= 0.355066
 ```
 
 ## Algorithm
@@ -84,18 +98,7 @@ singularities, infinite ranges, complex contours, arbitrary precision, multidime
 
 Memory contract: never frees `res`; returns a fresh Expr* or NULL; restores the variable binding on every return path.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NI 50-digit Gaussian | 6.87 s | 2.11 s | 1.1 s |
-| NI 2-D ridge | 2.54 s | 43.5 s | 0.685 s |
-| NI oscillatory k=40 | 0.515 s | 4.05 s | 0.002 s |
-| NI oscillatory k=200 | 0.477 s | 21.5 s | 0.002 s |
-| NI oscillatory k=1000 | 0.389 s | 140 s | 0.002 s |
-| NI oscillatory k=1001 nonzero | 0.382 s | 1.03 s | 0.626 s |
+This file holds the entry point and the top-level dispatch; the engines live in nint_*.c (file map in nint_internal.h).
 
 ## Implementation notes
 
@@ -161,7 +164,7 @@ arithmetic-warning mute so an inner iterated integral stays quiet).
 
 ## References
 
-**See also:** [BesselJ](../../special-functions/BesselJ/), [BesselY](../../special-functions/BesselY/), [BesselI](../../special-functions/BesselI/), [Block](../../scoping-constructs/Block/), [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [NDSolve](../../numerical-calculus/NDSolve/), [NDEigensystem](../../numerical-calculus/NDEigensystem/), [Log](../../elementary-functions/Log/)
+**See also:** [AccuracyGoal](../../other-advanced/AccuracyGoal/), [Sech](../../elementary-functions/Sech/), [Pi](../../mathematical-constants/Pi/), [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [Round](../../arithmetic/Round/), [IntegerPart](../../arithmetic/IntegerPart/), [FractionalPart](../../arithmetic/FractionalPart/)
 
 - R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K. Kahaner, *QUADPACK: A Subroutine Package for Automatic Integration* (Springer, 1983) — the QAG/QAGS adaptive Gauss–Kronrod strategy.
 - A. C. Genz and A. A. Malik, *An adaptive algorithm for numerical integration over an N-dimensional rectangular region*, J. Comput. Appl. Math. **6** (1980) 295–302.
@@ -170,10 +173,10 @@ arithmetic-warning mute so an inner iterated integral stays quiet).
 - D. Levin, *Fast integration of rapidly oscillatory functions*, J. Comput. Appl. Math. **67** (1996) 95–101.
 - Source: [`src/numerical_calculus/nint.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nint.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_audit_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_geometry.c)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
-- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

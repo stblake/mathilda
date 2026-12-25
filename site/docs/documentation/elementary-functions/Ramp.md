@@ -124,7 +124,7 @@ complex argument, or one whose sign cannot be certified, stays symbolic.
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
 - Tests: [`tests/test_nint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
+- Tests: [`tests/test_nint_multi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint_multi.c)
 
 ## Notes & additional examples
 

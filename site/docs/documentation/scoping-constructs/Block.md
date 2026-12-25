@@ -55,19 +55,22 @@ The body is then `evaluate`d directly — any reference to `x` anywhere in the c
   made while the symbol was blocked survived the restore, so these came back
   as `x + y` and `f[3]`.
 - **A malformed local is rejected** (audit Block#2): `Block[{1}, 2]` issues `Block::lvsym` and stays unevaluated.
+- **A Locked symbol cannot be localized** (issue #170), as in the reference: `Block[{s}, ...]`
+  issues `Block::lockv` and `Block[{s = v}, ...]` `Block::lockt`, and the Block stays
+  unevaluated. `Table`, `Module` and `With` are not affected.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Orderless](../../expression-information/Orderless/), [Message](../../control-flow/Message/), [Times](../../arithmetic/Times/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Orderless](../../expression-information/Orderless/), [Message](../../control-flow/Message/), [Times](../../arithmetic/Times/), [Table](../../lists-and-iteration/Table/), [Module](../../scoping-constructs/Module/), [With](../../scoping-constructs/With/)
 
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
-- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_alg_curves_tuitman.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_tuitman.c)
 
 ## Notes & additional examples
 

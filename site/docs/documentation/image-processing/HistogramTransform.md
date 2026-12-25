@@ -17,10 +17,14 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= dark = Image[Table[N[(i + j)/64], {i, 1, 16}, {j, 1, 16}], "Real"];
+```
 
+```mathematica
 In[2]:= HistogramTransform[dark]
 Out[2]= -Image-
 ```
+
+![16x16 result](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABdElEQVR42u3dOW7DUAwAUX8t1i7d/7TJBcgiKfgd5E3JwnA0IDFADLu11r5eAcMwROPXOI7hfJqmcD7Pczh/v9/hfFmWcL6uazjfti2c7/sezo/jCOfneYbz67rC+X3f4fx5nh/N46eMMggggAAQ8H+Z1E5N7aggJwgEEAACPq2C1E5N7WSvbwOcIAJAAAHoVUFqp6Z2svdjA5wgAkAAAehVQWqnpnay928DnCACQAAB6FVBaqemdrK/1wY4QQSAAALQq4LUTk3tZM/HBjhBBIAAAtCrgtROTe1kz9MGOEEEgAAC0KuC1E5N7WS1aQOcIAJAAAHoVUFqp6Z2sv882gAniAAQQAB6VZDaqamd7FPoNsAJIgAEEIBeFaR2amon+0YCG+AEEQACCECvClI7NbWTfTulDXCCCAABBKBXBamdmtrJfqnEBjhBBIAAAtCrgtROUe0kv1prA5wgAkAAAfgrFaR2flc7rTUb4ASBAAJAwCfxDbAPIb36YSl0AAAAAElFTkSuQmCC)
 
 Nothing in the original is above 0.5; afterwards the range is covered
 
@@ -33,6 +37,8 @@ Out[3]= {0.5, 1.0, 0.0}
 In[4]:= HistogramTransform[Image[Table[{N[i/32], N[j/32], 0.25}, {i, 1, 16}, {j, 1, 16}], "Real"]]
 Out[4]= -Image-
 ```
+
+![16x16 result](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAADs0lEQVR42u2dy27bMBRESfEhSrIs20GbLlrk//+vCJK4rvsDcxYEUlhFZ5YXhqRoxIuD4SMxxnwPQnGYgqzXRdfHUdaH41nXt1XWw1r077+ddP27rsdt0PUXfd/4Q/9d4XTX932Z9e+fkyzfw5u+TrAeKhtgA2yAZQP+X+UYsnYmahpJA9SLpoLhrikiZ33fvAClxKh/P+hvKG2HADiifw/PORz13xWnAq/0d0fVI8AtyAZYNsAGWI+joAS0k4eqaSFqz2rSWVCZDuB8hOvoLKVum36eqQHFATVtmmrSrJ8/0pebB4AszTs3jwC3IMsG2ADLBuyMgnLQFFSBjmqaoa6pqUB21Gad+dRp7sp8aoFMaQKqgSyoFMiUWobI594TNYVfHgFuQZYNsAGWDdgZBdWo6WUcNEW0RHV9nVYb0JHOfOair1Nbgyk9yJRyAjqqXV9ihuukSdPRFVKfq0eAW5BlA2yAZQN2RkEjZD4T1WGmrEHmswAdzQ0yJaCaCdYR1QarsiGUGYmORv38ETKfkvS3+w4v+sMjwC3IsgE2wLIBO6OgKWhKWSALIqpZcgM60tSxZn2dadR70wrREawjKpD5JHgRtB4pQ+YTbnr9zzvc4N0jwC3IsgE2wLIBO6OgGWbEFsiCDlA/Ah2tVWc+I1DNCplPo534sBJnJjqCzIf2so2Q+RBOvcKLfvMIcAuybIANsGzAzijoEDVdbJAFHZPOfGbIfC6Q+Sxj65oRW4BqxlFfHxKc0IBqSqOTASKsggZqCn105BHgFmQDLBtgA6xHUdARMx/NEWfIfE5wXtAEVHNKsO4IVkfTzNdIO+tr6Zr5KnTuEDz/DSiowouuHgFuQZYNsAGWDdgZBW2QXlzg7OgLZERENWvRmc8hZZjJghkxoBfKdirVgXYKZD5Qxp3vpbPuEeAWZAMsG2ADrEdR0BnWBV1gL9gT1M+wR2wFqjnQTnmgnd4saEQ6ojOoY9epiURBubPuEeAWZAMsG2ADrEdR0BNQ0JdIFFS6sqDjkGGdT+6jIMhwGtRHzHyGrr1j4ZNOQUweAW5Blg2wAZYN+FcoaOikIKCddejMgoa+LIhmxCgLovN/wu3ehzug2PmlewS4BdkAywbYAOtRFPQMe8S+4kxZHwUdgV4WpCD9TWTYyR4+4FTmn9e+BTq9U1aAO+fz59CR5RZkAywbYAOsv05BgbKgAhSkceEEe8pWqGf6j1vXj74Dd147N2X1UlD6HDo6nTwC3IIsG2ADLBuwK/0B7o5JyKtrbFUAAAAASUVORK5CYII=)
 
 ### Properties & Relations (4)
 

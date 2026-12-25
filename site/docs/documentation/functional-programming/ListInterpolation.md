@@ -128,18 +128,6 @@ Precision: machine (double) by default; if the data/argument carry MPFR arbitrar
 
 Builtin ownership: interp_apply / the Interpolation builtin return a fresh Expr* (or NULL to stay unevaluated); inputs are borrowed.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Interpolation evaluate, 20000 points | 18.9 s | 18.1 s | 0.073 s |
-| Interpolation over 10^5 array | 1.26 s | 4.57 s | 4.44 s |
-| Interpolation build, 2000 knots | 0.013 s | 0.761 s | 0.092 s |
-| Interpolation order 1 (linear) build | -- | 0.764 s | 0.014 s |
-| ListInterpolation 2-D 60x60 | -- | 0.823 s | 1.02 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_listinterpolation` is the value-only companion to
@@ -176,7 +164,7 @@ dimension.
 
 ## References
 
-**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [Interpolation](../../functional-programming/Interpolation/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [Rational](../../arithmetic/Rational/)
+**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [Interpolation](../../functional-programming/Interpolation/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [Rational](../../arithmetic/Rational/), [NDSolve](../../numerical-calculus/NDSolve/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [InputForm](../../expression-information/InputForm/)
 
 - C. de Boor, *A Practical Guide to Splines*, rev. ed. (Springer, 2001) — piecewise-polynomial interpolation on a grid.
 - Source: [`src/interp.c`](https://github.com/stblake/mathilda/blob/main/src/interp.c)

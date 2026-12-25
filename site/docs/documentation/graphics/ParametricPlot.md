@@ -136,14 +136,14 @@ invalid corner (no partial-triangle handling). Default `AspectRatio -> 1`,
 
 ## References
 
-**See also:** [Plot](../../graphics/Plot/), [PolarPlot](../../graphics/PolarPlot/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [ParametricPlot3D](../../graphics/ParametricPlot3D/), [Plot](../../graphics/Plot/), [PolarPlot](../../graphics/PolarPlot/), [HoldAll](../../expression-information/HoldAll/), [AspectRatio](../../other-advanced/AspectRatio/)
 
 - Source: [`src/graphics/parametricplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/parametricplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
-- Tests: [`tests/test_parametricplot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parametricplot.c)
+- Tests: [`tests/test_graphics_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics_options.c)
 
 ## Notes & additional examples
 

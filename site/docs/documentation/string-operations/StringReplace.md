@@ -141,19 +141,6 @@ $0/$1... for the whole match and capture groups. With several rules, at each pos
 rule order.  A list of subjects threads.
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Characters of 200k chars | 4.38 s | 2.54 s | 0.419 s |
-| StringSplit on space, 200k chars | 3.12 s | 4.13 s | 0.723 s |
-| StringCases regex, 200k chars | 2.36 s | 3.69 s | 3.34 s |
-| StringReplace regex, 200k chars | 1.97 s | 4.74 s | 3.35 s |
-| StringReplace literal, 200k chars | 0.332 s | 1.17 s | 0.195 s |
-| StringCount substring, 200k chars | 0.224 s | 0.364 s | 0.102 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_stringreplace` goes through `sr_dispatch` (shared with `StringDelete` and `StringReplaceList`). `sr_args` seeds `IgnoreCase` from `Options[StringReplace]`, strips trailing `IgnoreCase` rules, and decodes an optional occurrence limit `n` (an integer `>= 0` or `Infinity`); a single positional argument is the operator form, applied by `src/opform.c`. A subject that is not a string or a list of strings emits `StringReplace::strse`. The rules are built unanchored by `regex_rules_build_opts`, and every element must carry an RHS or the call stays unevaluated. `sr_scalar` then walks the subject with a `RegexCursor`. At each position `regex_cursor_next` returns the leftmost match over all rules, ties going to rule order. The literal text before the match is copied, and the match is replaced by `regex_rule_eval_rhs`. That helper is shared with `StringCases`/`StringSplit`. For a `RegularExpression` pattern a string RHS is a `$0`/`$n` template. Otherwise each pattern name is bound to the text it matched (`""` for an untaken alternative), substituted with the matcher's scoping-aware `replace_bindings`, and the RHS evaluated. A zero-width match copies one character (UTF-8 aware, `regex_next_char`) and moves on. Once `n` replacements are done, the rest of the subject is copied unchanged.

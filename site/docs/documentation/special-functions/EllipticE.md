@@ -173,18 +173,7 @@ exactly `-1`, on the branch cut of the integrand:
   `2.3118298015... - 0.2402478141... I` in 0.07 s. The likely cause is that N raises
   the precision repeatedly against an indeterminate Arb ball.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| BesselJ[0, .] over 10^6 | 3.46e+03 s | 1.74e+03 s | 53 s |
-| Zeta over 10^6 | 8.17 s | 4.31e+03 s | 5.7 s |
-| AiryAi over 10^6 | 3.14 s | 107 s | 58.9 s |
-| PolyGamma[0, .] over 10^6 | 1.55 s | 151 s | 8.19 s |
-| Gamma over 10^6 | 1.16 s | 1.35 s | 7.34 s |
-| Erf over 10^6 | 0.968 s | 1.23 s | 7.43 s |
+Quasi-periodicity at integer multiples of the quarter period: `EllipticF[k Pi/2, m]` = `k EllipticK[m]` and `EllipticE[k Pi/2, m]` = `k EllipticE[m]` for every integer `k` (`EllipticF[Pi, m]` = `2 EllipticK[m]`, `EllipticE[Pi, 1]` = `2`).
 
 ## Implementation notes
 

@@ -1,6 +1,6 @@
 # Structural Manipulation
 
-38 built-in function(s) in this category.
+39 built-in function(s) in this category.
 
 - [`AppendTo`](AppendTo.md) — AppendTo[x, elem]  _(Stable)_
 - [`ArrayFlatten`](ArrayFlatten.md) — ArrayFlatten[a]  _(Stable)_
@@ -19,6 +19,7 @@
 - [`FlattenAt`](FlattenAt.md) — FlattenAt[list, n]  _(Stable)_
 - [`FromCoefficientRules`](FromCoefficientRules.md) — FromCoefficientRules[{expvec -> coeff, ...}, {x1, x2, ...}] reconstructs the polynomial  _(Stable)_
 - [`Head`](Head.md) — Head[expr]  _(Stable)_
+- [`Indexed`](Indexed.md) — Indexed[expr, i] or Indexed[expr, {i, j, ...}] represents the component of expr with  _(Stable)_
 - [`IntersectingQ`](IntersectingQ.md) — IntersectingQ[a, b]  _(Stable)_
 - [`Intersection`](Intersection.md) — Intersection[list]  _(Stable)_
 - [`Length`](Length.md) — Length[expr]  _(Stable)_

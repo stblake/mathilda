@@ -83,19 +83,6 @@ In[12]:= Expand[(x + 1)^2/(y + 1)]
 Out[12]= 1/(1 + y) + (2 x)/(1 + y) + x^2/(1 + y)
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Factor x^120 - 1 | 7.01 s | 0.044 s | 3.85 s |
-| Discriminant of deg 20 | 2.51 s | 0.068 s | 0.182 s |
-| Factor dense degree 60 | 2.2 s | 0.599 s | 26.5 s |
-| Factor product of 16 quadratics | 1.29 s | 0.722 s | 27.6 s |
-| Factor sparse degree 60 | 0.532 s | 0.516 s | 9.48 s |
-| Factor product of 8 quadratics | 0.46 s | 0.191 s | 3.31 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_expand` (in `src/expand.c`) calls `expr_expand_patt(e, patt)`, a structural recursion that distributes products over sums. The dispatch by head:
@@ -117,6 +104,11 @@ A two-argument `Expand[expr, patt]` only expands subexpressions that *contain* `
   `a^2 + 2 a b + b^2`. Other settings (`Trig -> True`, a nonzero `Modulus`)
   are not implemented and leave the call unevaluated.
 - Works only on positive integer powers and distributes products over sums.
+- A sum created while multiplying out, when a radical meets itself
+  (`Sqrt[1 - 4 a]^2` is `1 - 4 a`), is distributed in turn:
+  `Expand[(1 + Sqrt[1 - 4 a])^4]` is
+  `8 + 8 Sqrt[1 - 4 a] - 32 a - 16 Sqrt[1 - 4 a] a + 16 a^2`, with no
+  `4 (1 - 4 a)` left over.
 - Threads over equations, inequalities, and lists.
 - **Polynomials over the rationals are expanded through FLINT** (packed
   `fmpq_mpoly` arithmetic), which distributes and collects like terms orders of
@@ -175,10 +167,10 @@ A two-argument `Expand[expr, patt]` only expands subexpressions that *contain* `
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (normal forms and the distributive expansion of polynomials).
 - Source: [`src/expand.c`](https://github.com/stblake/mathilda/blob/main/src/expand.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_alg_curves_nf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_nf.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 - Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
-- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 
 ## Notes & additional examples
 

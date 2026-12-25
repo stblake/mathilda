@@ -9,36 +9,43 @@
 
 gives True if expr is either True or False, and False otherwise. Unlike TrueQ it tests the symbol, so BooleanQ\[False\] is True.
 
-## Examples (4)
+## Examples (5)
 
 Every input below was run against the current Mathilda build and its output recorded.
+
+### Basic examples (1)
+
+```mathematica
+In[1]:= {BooleanQ[True], BooleanQ[False], BooleanQ[x], BooleanQ[1 < 2]}
+Out[1]= {True, True, False, True}
+```
 
 ### Applications (4)
 
 ```mathematica
-In[1]:= BooleanQ[True]
-Out[1]= True
+In[2]:= BooleanQ[True]
+Out[2]= True
 ```
 
 The inequality reduces to True first
 
 ```mathematica
-In[2]:= BooleanQ[2 > 1]
-Out[2]= True
+In[3]:= BooleanQ[2 > 1]
+Out[3]= True
 ```
 
 A plain symbol is not a boolean
 
 ```mathematica
-In[3]:= BooleanQ[x]
-Out[3]= False
+In[4]:= BooleanQ[x]
+Out[4]= False
 ```
 
 Nor is a number
 
 ```mathematica
-In[4]:= BooleanQ[1]
-Out[4]= False
+In[5]:= BooleanQ[1]
+Out[5]= False
 ```
 
 ## Implementation notes
@@ -62,8 +69,10 @@ inequality) gives `False`.
 
 ## References
 
+**See also:** [TrueQ](../../control-flow/TrueQ/)
+
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
-- Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 
 ## Notes & additional examples

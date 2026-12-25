@@ -99,12 +99,14 @@ glyphs are not yet drawn.
 
 ## References
 
-**See also:** [Plot](../../graphics/Plot/), [Show](../../graphics/Show/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [PlotRange](../../graphics/PlotRange/), [Plot](../../graphics/Plot/), [Show](../../graphics/Show/), [HoldAll](../../expression-information/HoldAll/)
 
 - Source: [`src/graphics/listplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/listplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
+- Tests: [`tests/test_discrete_region_plot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_discrete_region_plot.c)
 - Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
+- Tests: [`tests/test_graphics_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics_options.c)
 
 ## Notes & additional examples
 

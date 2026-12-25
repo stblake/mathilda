@@ -49,7 +49,7 @@ In[7]:= {ArcSinh[1.5 + 2. I], ArcCosh[2. + 1. I], ArcTanh[0.5 + 1. I]}
 Out[7]= {1.60041 + 0.887765*I, 1.46935 + 0.507356*I, 0.238878 + 0.847576*I}
 
 In[8]:= {D[ArcSinh[x], x], D[ArcCosh[x], x], D[ArcTanh[x], x]}
-Out[8]= {1/Sqrt[1 + x^2], 1/Sqrt[-1 + x^2], 1/(1 - x^2)}
+Out[8]= {1/Sqrt[1 + x^2], 1/(Sqrt[-1 + x] Sqrt[1 + x]), 1/(1 - x^2)}
 ```
 
 ### Applications (7)
@@ -100,7 +100,7 @@ The derivative
 
 ```mathematica
 In[15]:= D[ArcCosh[x], x]
-Out[15]= 1/Sqrt[-1 + x^2]
+Out[15]= 1/(Sqrt[-1 + x] Sqrt[1 + x])
 ```
 
 ## Implementation notes

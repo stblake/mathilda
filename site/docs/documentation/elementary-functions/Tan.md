@@ -42,19 +42,6 @@ In[6]:= Simplify[Tan[ArcSin[x]]]
 Out[6]= x/Sqrt[1 - x^2]
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NSolve all roots, degree 50 | 15.9 s | 0.907 s | 0.184 s |
-| integrate Sin[x] Exp[x] | 6.62 s | 0.726 s | 5.47 s |
-| integrate Exp[x]/x (non-elementary) | 5.38 s | 0.318 s | 33.5 s |
-| integrate Tan[x]^3 | 4.07 s | 0.196 s | 3.62 s |
-| integrate 1/(1+Exp[x]) | 2.43 s | 0.109 s | 3.31 s |
-| integrate Log[x]^3 | 1.59 s | 1.85 s | 10.6 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_tan` mirrors the `Sin` cascade in `src/trig.c`: `strip_inverse_call(arg, "ArcTan")` for `Tan[ArcTan[x]] -> x`; `try_simp_forward_of_inverse` for `Tan` of the other inverse trig functions (`Tan[ArcSin[x]] -> x/Sqrt[1-x^2]`, `Tan[ArcCos[x]] -> Sqrt[1-x^2]/x`, `Tan[ArcCot[x]] -> 1/x`); `odd_fold` for the odd symmetry `Tan[-x] -> -Tan[x]`; `trig_i_fold` for `Tan[I y] -> I Tanh[y]`; and `Tan[0] = 0`. Exact rational-multiple-of-`Pi` values are detected by `extract_pi_multiplier` and computed by `exact_tan` (a denominator-switch table analogous to `exact_sin`).

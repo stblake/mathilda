@@ -164,19 +164,6 @@ valid for large |w|; the recurrence psi^(n)(z) = psi^(n)(z+1) - (-1)^n n! z^(-(n
 
 Attributes: Listable, NumericFunction, Protected.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| BesselJ[0, .] over 10^6 | 3.46e+03 s | 1.74e+03 s | 53 s |
-| Zeta over 10^6 | 8.17 s | 4.31e+03 s | 5.7 s |
-| AiryAi over 10^6 | 3.14 s | 107 s | 58.9 s |
-| PolyGamma[0, .] over 10^6 | 1.55 s | 151 s | 8.19 s |
-| Gamma over 10^6 | 1.16 s | 1.35 s | 7.34 s |
-| Erf over 10^6 | 0.968 s | 1.23 s | 7.43 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_polygamma` evaluates `PolyGamma[n, z] = ψ⁽ⁿ⁾(z)`. It first tries `pg_machine`, the machine fast path. That path applies when `sf_machine_scalar_args` accepts the call and the order is an integer `0 <= n <= 40` (`SFG_POLYGAMMA_MAX_N`); the one-argument form counts as `n = 0`. It dispatches to `sf_machine_gamma.c`:

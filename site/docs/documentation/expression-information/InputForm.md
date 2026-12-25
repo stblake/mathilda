@@ -114,7 +114,7 @@ Out[12]= True
 
 ## References
 
-**See also:** [Function](../../functional-programming/Function/), [Root](../../solutions-of-equations/Root/), [RootSum](../../solutions-of-equations/RootSum/), [Integrate](../../calculus/Integrate/), [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/), [NumberForm](../../expression-information/NumberForm/), [StandardForm](../../expression-information/StandardForm/)
+**See also:** [Function](../../functional-programming/Function/), [Root](../../solutions-of-equations/Root/), [RootSum](../../solutions-of-equations/RootSum/), [Integrate](../../calculus/Integrate/), [Solve](../../solutions-of-equations/Solve/), [DSolve](../../calculus/DSolve/), [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/)
 
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

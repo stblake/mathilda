@@ -158,9 +158,9 @@ implemented. Attributes `HoldAll`, `Protected`.
 - Source: [`src/trace.c`](https://github.com/stblake/mathilda/blob/main/src/trace.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_eval_fused.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_fused.c)
+- Tests: [`tests/test_jit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jit.c)
 - Tests: [`tests/test_print.c`](https://github.com/stblake/mathilda/blob/main/tests/test_print.c)
-- Tests: [`tests/test_recursion_limit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_recursion_limit.c)
-- Tests: [`tests/test_trace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trace.c)
 
 ## Notes & additional examples
 

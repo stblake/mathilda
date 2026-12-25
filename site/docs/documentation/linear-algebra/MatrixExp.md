@@ -7,7 +7,7 @@
 
 **`MatrixExp[m]`**
 
-gives the matrix exponential of the square matrix m. MatrixExp\[m, v\] gives the matrix exponential of m applied to the vector v, without forming MatrixExp\[m\] for a machine matrix. Options: Method -\> Automatic, Parameter -\> t (computes MatrixExp\[t m\]).
+gives the matrix exponential of the square matrix m. MatrixExp\[m, v\] gives the matrix exponential of m applied to the vector v, without forming MatrixExp\[m\] for a machine matrix. A symbolic m (MatrixExp\[a t\] with a numeric a, exact or machine) gives a sum of exponentials in t, in real Cos/Sin form for a real a. Options: Method -\> Automatic, Parameter -\> t (computes MatrixExp\[t m\]).
 
 ## Examples (11)
 
@@ -96,23 +96,14 @@ Each head validates its arguments (the reference's messages: ::matsq for a List 
                   it); a case the MPFR kernels decline (a function with no
                   MPFR kernel, a singular matrix) runs the exact engine on the
                   rationalised input and numericalises the result back;
-  exact        -> matfunc_exact.c (Jordan form).
+  exact        -> matfunc_exact.c (Jordan form);
+  symbolic     -> matfunc_symbolic.c, whatever the numbers: a matrix with a
+                  free symbol in an entry (MatrixExp[{{1.5, 0.3}, {0.6,
+                  -0.5}} t], issue #230) cannot be loaded by the numeric
+                  kernels, so it is classified before the precision is.
 ```
 
 The ND entry points ndla_matrixexp / ndla_matrixlog / ndla_matrixfunction (declared in ndlinalg.h) are these same routines: the builtins dispatch to them first when an argument is an NDArray, and Compile[] delegates to them (src/compile/compile_ndtables.c), so the compiled answer is the interpreted one by construction.
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
-| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
 
 ## Implementation notes
 
@@ -147,6 +138,42 @@ Against other systems, from the benchmark suite (same input, results cross-check
   (`MatrixExp[{{0, 1}, {0, 0}}]` is `{{1, 1}, {0, 1}}`). A real exact matrix with
   complex eigenvalues is answered in real form via `ComplexExpand`
   (`MatrixExp[{{0, 1}, {-1, 0}}]` is `{{Cos[1], Sin[1]}, {-Sin[1], Cos[1]}}`).
+- **Symbolic** `m` (issue #230, `src/linalg/matfunc_symbolic.c`; shared by
+  `MatrixLog`, `MatrixFunction` and `MatrixPower`): a matrix with a free symbol
+  is classified before its precision, cheapest structure first.
+  - *Reducible*: block diagonal under a symmetric permutation, each block on
+    its own (a numeric block by the numeric kernels):
+    `MatrixExp[{{1. t, 0}, {0, 2. t}}]` is `{{E^(1. t), 0}, {0, E^(2. t)}}`.
+  - *A common symbolic scalar*, `m = s B` with `B` numeric (`MatrixExp[a t]`,
+    `MatrixExp[a (x + y)]`, `Parameter -> t`): `f(x s)` on the spectrum of `B`.
+    A **machine** `B` goes through `mf_spectral`: the Schur form, eigenvalues
+    clustered when they coincide to rounding or are defective-close relative
+    to their coupling (`|l_i - l_j|^2 <= 16 u ||B|| c_ij`), each cluster's
+    coefficient matrices `C_(c,k) = P_c N_c^k/k!` by the block Parlett
+    recurrence on basis functions, checked against `sum C_(c,0) = I` and
+    `sum mu_c C_(c,0) + C_(c,1) = B`. The answer is a sum of `E^(mu t)` with
+    machine coefficients; a complex-conjugate pair of a real `B` is written as
+    `E^(a t) (p Cos[b t] + q Sin[b t])`, so no imaginary rounding residue
+    appears, and a defective cluster gives `t^k E^(mu t)` terms instead of
+    huge cancelling coefficients. `MatrixExp[{{1.5, 0.3}, {0.6, -0.5}} t]` is
+    `{{0.0397127/E^(0.586278 t) + 0.960287 E^(1.58628 t), ...}, ...}`;
+    `MatrixExp[{{0., t}, {-t, 0.}}]` is `{{1. Cos[1. t], 1. Sin[1. t]}, ...}`
+    (coefficients to rounding); `MatrixExp[{{2., 1.}, {-1., 0.}} t]` (computed
+    eigenvalues `1 +- 9e-9`) is `{{1. E^(1. t) + 1. E^(1. t) t, ...}, ...}`.
+    An **exact** `B` takes the exact engine on `B`, so the eigenvalues are
+    `B`'s (`E^((1/2 + Sqrt[59/2]/5) t)`, not `Sqrt[47200 t^2]`) and an
+    irreducible cubic or higher gives `RootSum[p, E^(#1 t) q(#1)/p'(#1) &]`
+    in `B`'s characteristic polynomial; it evaluates to a number once `t` is
+    one. An **MPFR** `B` runs the exact engine at `B`'s precision.
+  - *Inexact without a common scalar* (`{{1.5, 0.3 t}, {0.6, -0.5}}`):
+    rationalised, exact, numericalised.
+  - *Exact*: a 2 x 2 by Sylvester's formula with the expanded discriminant
+    (the reference's form; `{{a, b}, {c, d}}` in 1 ms), otherwise the Jordan
+    engine, whose eigenvalues now carry expanded radicands.
+  - Timings (2026-12-23): machine `a t` 2 x 2 0.2 ms, 6 x 6 1.3 ms,
+    20 x 20 29 ms (all unevaluated before); exact `a t` 3 x 3 1.3 s -> 1.7 ms,
+    4 x 4 13.6 s -> 3.4 ms (LC 151151 -> 1295), 6 x 6 > 60 s -> 52 ms;
+    `{{a, b}, {c, d}}` 196 ms -> 1.2 ms. Numeric inputs are bit-identical.
 - **Machine** `m` (real or complex): Pade scaling and squaring with the
   Al-Mohy--Higham (2009) degree selection (3/5/7/9/13) and `ell(A, m)`
   backward-error correction against overscaling. A real matrix gives a real
@@ -173,7 +200,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [MatrixFunction](../../linear-algebra/MatrixFunction/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigensystem](../../linear-algebra/Eigensystem/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/), [N](../../arithmetic/N/), [ComplexExpand](../../arithmetic/ComplexExpand/), [Exp](../../elementary-functions/Exp/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [MatrixFunction](../../linear-algebra/MatrixFunction/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigensystem](../../linear-algebra/Eigensystem/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/), [N](../../arithmetic/N/), [ComplexExpand](../../arithmetic/ComplexExpand/), [MatrixLog](../../linear-algebra/MatrixLog/)
 
 - A. H. Al-Mohy and N. J. Higham, A new scaling and squaring algorithm for the matrix exponential, *SIAM J. Matrix Anal. Appl.* 31 (2009) 970–989.
 - A. H. Al-Mohy and N. J. Higham, Computing the action of the matrix exponential, *SIAM J. Sci. Comput.* 33 (2011) 488–511.

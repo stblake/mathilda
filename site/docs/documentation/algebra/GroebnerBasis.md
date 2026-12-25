@@ -20,7 +20,7 @@ aborts cleanly via the cooperative deadline hook.  Lex order can be exponentiall
 <details>
 <summary>Notes</summary>
 
-Free symbols in pi that are not in vars (and not a known constant like Pi, E, EulerGamma, ...) are auto-promoted to coefficient-ring parameters and survive in the basis polynomials. Options: MonomialOrder -\> Lexicographic (default) | DegreeReverseLexicographic | EliminationOrder | a weight matrix {{...}, ...} of integers (one column per variable, defining a custom term order); CoefficientDomain -\> Rationals (default) | Integers | RationalFunctions | InexactNumbers\[prec\]; Modulus -\> p (a prime below 2^31) computes the basis over GF(p); Sort -\> True reverses the main-variable list; ParameterVariables -\> p or {p1, ...} marks parameters explicitly (the main-variable list is then optional and is auto-derived from the polys). Method -\> Automatic (default) | "F4" | "Buchberger" | "GroebnerWalk".  Automatic runs Faugere's F4 for every GF(p) basis (Modulus -\> p, and each prime of the multi-modular routes over Q, combined by CRT and rational reconstruction) and Buchberger's algorithm elsewhere; "F4" forces the modular routes over Q (GroebnerBasis::f4na when F4 cannot apply, e.g. CoefficientDomain -\> Integers or MonomialOrder -\> EliminationOrder); "Buchberger" switches F4 off; "GroebnerWalk" converts a degree-reverse-lexicographic basis to the target order.  F5 is not implemented.  Other settings emit GroebnerBasis::nimpl and fall back; a non-prime Modulus emits GroebnerBasis::modnotimpl and the basis is computed over Q. Polynomial equations (Equal\[a, b\]) are accepted in place of polynomials; each is rewritten as a - b before computation.
+Free symbols in pi that are not in vars (and not a known constant like Pi, E, EulerGamma, ...) are auto-promoted to coefficient-ring parameters and survive in the basis polynomials. Options: MonomialOrder -\> Lexicographic (default) | DegreeReverseLexicographic | EliminationOrder | a weight matrix {{...}, ...} of integers (one column per variable, defining a custom term order); CoefficientDomain -\> Rationals (default) | Integers | RationalFunctions | InexactNumbers\[prec\]; Modulus -\> p (a prime below 2^31) computes the basis over GF(p); Sort -\> True reverses the main-variable list; ParameterVariables -\> p or {p1, ...} marks parameters explicitly (the main-variable list is then optional and is auto-derived from the polys). Method -\> Automatic (default) | "F4" | "F5" | "Buchberger" | "GroebnerWalk".  Automatic runs Faugere's F4 for every GF(p) basis (Modulus -\> p, and each prime of the multi-modular routes over Q, combined by CRT and rational reconstruction) and Buchberger's algorithm elsewhere; "F4" forces the modular routes over Q (GroebnerBasis::f4na when F4 cannot apply, e.g. CoefficientDomain -\> Integers or MonomialOrder -\> EliminationOrder); "Buchberger" switches F4 off; "GroebnerWalk" converts a degree-reverse-lexicographic basis to the target order; "F5" is "F4" with the signature-based F5 (rewrite-basis form) as the GF(p) engine instead of F4: no S-pair of a regular sequence reduces to zero (GroebnerBasis::f5na when it cannot apply).  The basis is the same reduced basis whatever the method. Method -\> {method, "Certify" -\> False} (method optional, default Automatic) skips the exact proof over Q: the lifted basis is accepted once it reproduces one more prime's image and every input reduces to 0 by it.  The result is correct with high probability but NOT proven (a basis of a larger ideal, or with wrong coefficients, is possible in principle); a failed input check falls back to more primes and then to the certified route. The default, "Certify" -\> True, is proven.  Applies to this call only (never to Solve, Reduce, ... run inside or after it); a no-op over GF(p).  Other settings emit GroebnerBasis::nimpl and fall back; a non-prime Modulus emits GroebnerBasis::modnotimpl and the basis is computed over Q. Polynomial equations (Equal\[a, b\]) are accepted in place of polynomials; each is rewritten as a - b before computation.
 
 </details>
 
@@ -90,10 +90,10 @@ Out[14]= {-1 + z^3, y^2 + y z + z^2, x + y + z}
 | -------------------- | ---------------- | --------------------------------------------------- |
 | `MonomialOrder`      | `Lexicographic`  | `Lexicographic`, `DegreeLexicographic`, `DegreeReverseLexicographic`, `EliminationOrder`, or an integer **weight matrix** `{{...}, ...}` (one column per variable) defining a custom term order. The `Negative*` orders are not well-founded (global) term orders, so they fall back to `Lexicographic` with a note. |
 | `CoefficientDomain`  | `Automatic` (`Rationals`; `InexactNumbers` for approximate input) | `Rationals`, `Automatic`, `Integers` (strong Gröbner basis over Z), `RationalFunctions` (basis over the field Q(params)), `Polynomials[x, ...]` (named symbols become coefficient-ring parameters), `InexactNumbers[p]` (monic basis with `p`-digit real coefficients) |
-| `Method`             | `Automatic`      | `Automatic`, `"F4"`, `"Buchberger"`, `"GroebnerWalk"` (v0.6463). See the **Methods** list below the table. F5 is not implemented. |
+| `Method`             | `Automatic`      | `Automatic`, `"F4"`, `"F5"`, `"Buchberger"`, `"GroebnerWalk"` (v0.6463; `"F5"` v0.6967), each optionally as `{method, "Certify" -> True \| False}`. `"Certify" -> False` gives the unproven lift over Q. See the **Methods** list and **Unproven lift over Q** above the table. |
 | `Sort`               | `False`          | `True` reverses the main-variable list before the basis is computed (matching the reference's empirical behaviour). |
 | `ParameterVariables` | (unset)          | Symbol or list of symbols treated as coefficient-ring parameters; with no positional `vars` argument the main-variable list is auto-derived from the polynomials. |
-| `Modulus`            | `0`              | `Modulus -> p` with **prime** `p` in `[2, 2^31)` computes the basis over the finite field `GF(p)` (`src/poly/gbmod.c`, `Lexicographic` / `DegreeReverseLexicographic`). A non-prime `p`, an out-of-range `p`, or a coefficient with no image in `GF(p)` falls back to the rational basis with a one-shot note. Not combined with elimination or `RationalFunctions` parameters in this version. |
+| `Modulus`            | `0`              | `Modulus -> p` with a **prime** `p` below 2^64 computes the basis over `GF(p)` (the FLINT engines; `gbmod.c` below 2^31 without FLINT), in `Lexicographic`, `DegreeLexicographic` or `DegreeReverseLexicographic`, also for the elimination form and with parameters (both plain Lex). `-p` means `p` and `0` the rationals, as for `Factor`. Since v0.6971 nothing else returns a basis: a non-prime value is `GroebnerBasis::modp`, a prime past 2^64 `::modbig`, a coefficient whose denominator `p` divides `::nmod` (1/p does not exist in GF(p)), `RationalFunctions` with parameters or `InexactNumbers` `::modnimpl`, a weight matrix `::modord`; each leaves the call unevaluated. They used to return the basis over Q. |
 
 A **weight-matrix** `MonomialOrder` must be a rectangular list of integer
 rows with exactly one column per main variable, and must define a valid
@@ -104,7 +104,15 @@ or that are used together with elimination/parameter variables, emit
 `GroebnerBasis::nimpl` and fall back to `Lexicographic`.
 
 Settings outside this table emit a `GroebnerBasis::nimpl` diagnostic to
-`stderr` and fall back to the default.  `MonomialOrder ->
+`stderr` and fall back to the default.
+
+The engines hold exponents up to 2^31 − 1 (`GB_EXP_MAX`). When an input
+exponent, or an exponent of the basis, would pass that bound, the call
+stays unevaluated with `GroebnerBasis::expbig` (`Eliminate::expbig` for
+`Eliminate`). For example, the Lex basis of three trinomials of degree
+below 4·10^4 can have an exponent near 3·10^9. Until v0.70XX such calls
+segfaulted. A big-integer exponent (`x^(10^30)`) is instead treated as an
+opaque indeterminate.  `MonomialOrder ->
 DegreeLexicographic` and the other named orders are built from a shared
 named-order weight matrix (`gb_build_order_matrix` in `src/poly/groebner.c`,
 also used by `PolynomialReduce` and the `CoefficientRules` / `MonomialList`
@@ -145,8 +153,44 @@ Otherwise the exact basis is computed and rounded.  Either way the exponent
 vectors are the exact basis's.
 
 `CoefficientDomain -> RationalFunctions` computes the basis over the field
-Q(params), where the parameters (the non-main symbols) are units.  The
-ring basis over Q[params][main vars] is computed under a block order (lex
+Q(params), where the parameters (the non-main symbols) are units.
+
+**By interpolation (unreleased: rf-modular).** The reduced basis is read off
+specialisations of the parameters (`src/poly/gb_ratfun.c`):
+
+1. At random points mod 62-bit primes, the GF(p) engine computes the
+   reduced Lex basis of the specialised system. F4 learns its trace once and
+   replays it at every later point. Images whose leading monomials differ
+   from the majority's are unlucky and dropped.
+2. Every coefficient is rebuilt as a rational function of the parameters.
+   Along a line `a = s + t z` it is a univariate rational function of `t`,
+   found by rational reconstruction. With several parameters, its `t^i`
+   coefficients are homogeneous in `z` and are interpolated over a grid of
+   directions.
+3. The coefficients are lifted over Q by CRT and rational reconstruction.
+4. The candidate is **certified exactly** over Q(params), so no answer is
+   probabilistic. Every S-pair reduces to 0 and every input reduces to 0, so
+   the input ideal lies in the candidate's. The reverse inclusion:
+   - zero-dimensional: the homogenised inputs, specialised mod a fresh prime,
+     bound the dimension of the quotient by the candidate's number of
+     standard monomials
+   - solutions at infinity (that bound is then not sharp: two circles,
+     `{x^2 - a, x y - 1}`): the dimension comes from the DRL basis of the
+     homogenised ideal `<F^h>` over Q(params), lifted the same way. For a
+     homogeneous ideal the two reductions alone certify it
+   - positive-dimensional: every candidate element reduces to 0 by that DRL
+     basis, dehomogenised.
+
+The answer is the basis the ring route returns, normalised the same way.
+Kauers' logarithmic-part system for `D[Log[x + y]]` on
+`(y^2 - a)^2 = x^3 + 1` (three generators in `x`, `y`, `Z22`) took over
+90 s that way and takes 0.01 s this way. The unit ideal is proven by the
+dimension bound alone. Small systems that took 0.2 ms by the ring route take
+about 1 ms. `TimeConstrained` stops the route at the next image. It declines,
+and the ring route answers, only when its budgets run out: degrees in the
+parameters, grid size, number of primes.
+
+**The ring route.** The ring basis over Q[params][main vars] is computed under a block order (lex
 on the main variables, then degree-reverse-lex on the parameters; full lex
 on all of them cost over a minute on a 4-unknown, 4-parameter system that
 now takes ~0.1 s) and interreduced over Q(params) with FLINT
@@ -182,22 +226,12 @@ Supported options (others emit `GroebnerBasis::nimpl`):
                       | DegreeReverseLexicographic
                       | EliminationOrder         (forced by the 3-arg form)
   CoefficientDomain  -> Rationals | Automatic    (default)
-  Method             -> Automatic (default) | "F4" | "Buchberger"
+  Method             -> Automatic (default) | "F4" | "F5" | "Buchberger"
                       | "GroebnerWalk"
+                      | {method, "Certify" -> True | False}: False takes
+                        the unproven lift over Q for this call only
+                        (gb_flint.h, gb_flint_unproven_enter)
 ```
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| GroebnerBasis cyclic-5 | 43.5 s | 18 s | 8.78e+03 s |
-| GroebnerBasis cyclic-4 | 0.223 s | 0.355 s | 0.997 s |
-| Resultant of two deg-8 polys | 0.076 s | 0.748 s | 0.696 s |
-| GroebnerBasis 3-var quadratic system | 0.048 s | 0.223 s | 0.34 s |
-| GroebnerBasis cyclic-3 | 0.041 s | 0.071 s | 0.175 s |
-| Eliminate 2 vars from 3 | 0.007 s | 0.028 s | 0.303 s |
 
 ## Implementation notes
 
@@ -240,13 +274,47 @@ For expensive target orders the front end can route through the **Gröbner walk*
   and the per-prime bases of the modular routes below -- comes from
   Faugère's F4: normal-strategy selection under the Gebauer–Möller
   criteria, symbolic preprocessing over a monomial hash table, the matrix
-  reduced against the reducer rows and the S-rows reduced before
-  (one-word branch-free accumulation below 2^32, two-word 128-bit sums for
-  62-bit primes), then a heap interreduction to the reduced basis.
-  `MATHILDA_GB_F4=off` restores Buchberger.
+  reduced against the reducer rows and the S-rows reduced before, then a
+  heap interreduction to the reduced basis.  `MATHILDA_GB_F4=off` restores
+  Buchberger.  Since v0.6968:
+  - the monomial table (`src/poly/gb_mons.h`) hashes linearly (a product's
+    hash is one addition) and carries a 64-bit divisibility mask with up to
+    eight exponent thresholds per variable, so a non-divisor is rejected by
+    one instruction; each monomial remembers its reducer, so a later round
+    scans only the elements added since;
+  - the matrix (`src/poly/gb_f4_internal.h`, shared with F5) is split
+    Faugère–Lachartre style -- pivot columns first, then the rest -- with
+    32-bit column indices and, below 2^32, 32-bit coefficients; each column
+    is reduced by a precomputed inverse, not a division, and the inner loop
+    is unrolled;
+  - the new rows of a round are put in **reduced** row echelon form before
+    they join the basis, as msolve does: unreduced, their tails held the
+    leading terms of the rows found after them, and the longer elements
+    pulled more reducer rows into later rounds (katsura-9: 41k rows, now
+    27k against msolve's 26k);
+  - each round's S-rows are reduced by the known pivots on worker threads
+    (v0.6973; the `mp_parallel_for` pool, `MATHILDA_MP_THREADS`) and the
+    remainders echelonised serially in their order, so the elements and
+    their order do not depend on the number of threads; a round inside the
+    multimodular driver's per-prime workers stays serial
+    (`MATHILDA_GB_THREADS=off` keeps every round serial); for p < 2^31 the
+    D rows go through a dense kernel (v0.6974, `src/poly/gb_dense.c`): 32-bit
+    residues, 64-bit lazy sums in [0, p^2), AVX2 when the CPU has it (chosen
+    at run time), the scalar loop otherwise -- the same residues either way;
+  - for a prime past 2^63 a 128-bit lazy sum can no longer absorb a product
+    (one nears 2^128), so each is reduced at once (no user input reached
+    that range: the multimodular primes are below 2^62 and `Modulus` stopped at
+    2^31).
+- **Output** (v0.6968): when `Plus`, `Times` and `Power` carry no user rules
+  and every variable is a plain symbol, the basis is built in canonical form
+  (the evaluator's own orderless sort) and stamped as evaluated, instead of
+  being re-evaluated: for noon-7 mod p the re-evaluation of its 71k terms
+  cost more than the Gröbner computation.  The GF(p) route also hands the
+  rational generators to the FLINT engine directly (no GF(p)-polynomial
+  round trip through `mpq`).
 - **Over Q: certified multi-modular routes.**  The fraction-free run pays
   for coefficient growth in every intermediate polynomial; the modular
-  routes compute the basis modulo 62-bit primes (batches on worker
+  routes compute the basis modulo word-size primes (batches on worker
   threads), combine the images by CRT and rational reconstruction (an
   unlucky prime -- different leading monomials -- is dropped; two primes
   agreeing against the reference replace it), and **certify** the candidate
@@ -282,6 +350,18 @@ For expensive target orders the front end can route through the **Gröbner walk*
   to 0 by the DRL basis and the leading monomials leave exactly D standard
   monomials, so LT(I) = ⟨LM(G)⟩.  Positive-dimensional ideals run Lex
   directly.  `MATHILDA_GB_FGLM_OFF=1` disables the conversion.
+- **Sparse FGLM mod p in shape position** (G3.7): every FGLM from a DRL
+  basis mod p (Lex under `Modulus`, the per-prime images of the Lex routes
+  over Q, `Solve`/`Eliminate` through them) first tries the Faugère–Mou
+  shape-position algorithm: h is the minimal polynomial of the sequence
+  r · T^j 1 (Berlekamp–Massey on 2D terms, T the multiplication by the last
+  variable, mostly shifts), and g_i = N_i / N_0 mod h from the same
+  sequence.  It is taken only when that minimal polynomial has degree D,
+  which proves shape position, so the basis is the one the dense FGLM
+  returns; anything else (not shape position, an unlucky vector over a small
+  field) runs the dense FGLM, whose matrix products now also use the sparse
+  matrices.  katsura-7 and eco-8 Lex mod 65521 ×2.8.
+  `MATHILDA_GB_SPARSEFGLM=off` disables the shape path.
 - Polynomial *equations* (`Equal[a, b]`) are accepted in place of
   polynomials; each is rewritten as `a - b` and `Expand`ed before
   conversion.
@@ -296,15 +376,29 @@ For expensive target orders the front end can route through the **Gröbner walk*
   the conventional "Gröbner basis over `Z[params][main_vars]`" form;
   consistency constraints on the parameter values themselves (purely-
   parameter polynomials) are kept in the output.
-- **Cooperative abort**: the engines check the deadline once per S-pair
-  so `TimeConstrained[GroebnerBasis[...], t]` aborts cleanly when the
-  budget expires (returns `$Aborted`); the FLINT engine polls without
-  unwinding, frees its state, then unwinds.
+- **Cooperative abort**: the engines poll the deadline
+  (`tc_deadline_passed`) once per S-pair and inside long reductions, so
+  `TimeConstrained[GroebnerBasis[...], t]` returns `$Aborted` when the
+  budget expires.  On a timeout every engine frees its state and returns;
+  no later, slower route is tried, and the timeout is recorded with
+  `tc_note_deadline` (v0.6972), which never takes TimeConstrained's
+  backstop jump, so an aborted call holds no memory.
 - **Methods** (v0.6463):
-  - `Automatic` runs Faugère's F4 (`src/poly/gb_f4.c`) for every basis over
-    GF(p): `Modulus -> p`, and each prime of the multi-modular routes over Q,
-    whose bases are combined by CRT and rational reconstruction and then
-    certified. Elsewhere it uses Buchberger's algorithm with the
+  - `Automatic` runs, for every basis over GF(p) in a degree order
+    (`Modulus -> p`, and each prime of the multi-modular routes over Q, whose
+    bases are combined by CRT and rational reconstruction and then
+    certified), the **hybrid** of v0.6969 (`gb_f5_nmod_hybrid`): the matrix
+    F5 index by index while every row is regular and no batch is cut short
+    (a regular sequence: katsura-n, eco-n, noon-n), and at the first index
+    where either fails F4, seeded with the finished indices -- a Gröbner
+    basis of the inputs before it, whose own S-pairs are not formed
+    (`gb_f4_nmod_seeded`).  Lex runs F4, and so does a system with more
+    nonzero inputs than variables, which is never a regular sequence: the
+    position-over-term order finishes the basis of each prefix of the inputs
+    at that prefix's own, higher, degree of regularity, and the later
+    equations that bring the degree down come too late (boolean MQ mod 2
+    with the field equations last: mq20 took 121–172 s, now 1.05 s).
+    `MATHILDA_GB_HYBRID=off` gives F4 alone. Elsewhere it uses Buchberger's algorithm with the
     Gebauer–Möller criteria: a small system over Q runs it directly under a
     work budget, and so do elimination orders and weight matrices.
   - `"F4"` skips that direct run, so every Q basis comes from F4 at each
@@ -313,10 +407,133 @@ For expensive target orders the front end can route through the **Gröbner walk*
     (`CoefficientDomain -> Integers`, `MonomialOrder -> EliminationOrder`,
     ...; the three-argument elimination form is covered), the Buchberger basis is returned
     with a `GroebnerBasis::f4na` note.
+  - `"F5"` (v0.6967) is `"F4"` with the signature-based F5 as the engine at
+    every prime instead of F4 (`src/poly/gb_f5.c`). It is the rewrite-basis
+    form of F5: position-over-term signatures, the principal
+    syzygies as the syzygy criterion, and the add-order rewrite criterion. No
+    S-pair of a regular sequence (katsura-n, eco-n, noon-n, a generic dense
+    system) is reduced to zero, which is the work F4 spends on its zero rows.
+    Since v0.6969 it is the **matrix** F5 in a degree order: one matrix per
+    input index and signature degree, the S-pairs and reducer rows (for each
+    column the divisor multiple of smallest signature, when that is below
+    the batch's largest) eliminated in increasing signature, so a row is
+    reduced only by rows of smaller signature; the results are added in
+    signature order, and when a reduction dropped the degree and an added
+    element creates an S-pair of smaller signature than a result not yet
+    added, the rest of the batch is queued again (`f5_batch`).  Lex keeps
+    the polynomial-at-a-time loop (`MATHILDA_GB_F5_SEQ` forces it); F5C
+    interreduction between indices is opt-in (`MATHILDA_GB_F5C`), being
+    slower on every family measured.
+    Over Q the per-prime bases are lifted and certified exactly as for F4, so
+    the certificate does not depend on the engine. A form it does not cover
+    gets the Buchberger basis with a `GroebnerBasis::f5na` note. The basis is
+    the same reduced basis as every other method's. The plan, with targets
+    and the open phases (matrix F5), is in `docs/notes/f5_plan.md`.
   - `"Buchberger"` switches F4 off for the call. The basis is the same; only
     the engine differs, which is useful for A/B comparison.
   - `"GroebnerWalk"` converts a degree-reverse-lexicographic basis along the
-    Gröbner fan.
+    Gröbner fan to a target weight-matrix order. For Lexicographic,
+    DegreeReverseLexicographic and DegreeLexicographic the target order is
+    computed directly (sugar keeps Lex tractable), so there it gives exactly
+    what `Automatic` gives.
+- **Unproven lift over Q** (`Method -> {method, "Certify" -> False}`): the
+  method name is optional (`Method -> {"Certify" -> False}` is `Automatic`),
+  and any method takes the sub-option. The default, `"Certify" -> True`, is
+  the certified basis described above. With `False`, every multi-modular
+  route over Q accepts the lifted basis **without the exact proof**:
+  - **Grevlex / DegLex.** A candidate from CRT and rational reconstruction
+    is accepted once it reproduces the image of one more prime, a prime it
+    was not built from, and every input polynomial reduces to 0 by it over
+    Q. That reduction is the one check kept. It catches the usual
+    bad-prime failure, a basis lifted from images of the wrong ideal.
+    Certificate (a), every S-pair reduced to 0 over Z, is not run, and
+    neither is (c), the Hilbert-series comparison with a homogenised image.
+    The homogenised route taken when (c) fails is skipped too. A
+    reconstruction is tried at every prime instead of at geometric
+    checkpoints, and image batches are no larger than the worker count, so
+    no image is computed after the one that settles the lift.
+  - **Lex.** The analogous steps are skipped. The shape route drops (c),
+    the homogenised staircase count, and keeps its input check (b). The
+    general route lifts the DRL basis unproven and then the Lex basis with
+    (b) alone, without (c') (membership in the certified DRL ideal) or
+    (c''). The shape route's remaining cost is building the output: the
+    quotients `x_i = q_i / h'` modulo `h`, which carry their own exact
+    check. On katsura-n Lex that cost dominates, so the unproven mode
+    saves little there.
+
+  Unlucky primes are handled as in the certified route. A prime whose
+  leading-monomial set differs from the reference's is discarded, and two
+  primes that agree with each other replace the reference.
+
+  **The images over Q, DRL and DegLex (G3.4).** Both modes, certified and
+  unproven, compute their GF(p) images the same way:
+  - The first two images come from the `Automatic` engine at 62-bit
+    primes, and a reconstruction is tried. When every element already has
+    one with at least 16 bits of slack, one more image settles the lift.
+  - Otherwise the next image runs F4 and records a **trace**: the rows of
+    every matrix (with their columns already computed), which S-rows reduce
+    to zero, the column each surviving row leads in, each new element's
+    support, and the steps of the final interreduction. Every later image
+    **replays** it at a prime below 2^31. A replay has no pair selection, no
+    symbolic preprocessing, no monomial products and no zero rows. It checks
+    every prediction: each surviving row must lead in its column, and each
+    input, new element and output element must stay in its learned support.
+    A replay that misses is recomputed from scratch; after two misses the
+    trace is learned again.
+  - A replay reproduces the learning prime's leading monomials, so an
+    unlucky learning prime would not show in the replays. The trace is
+    therefore trusted only after a second prime computed from scratch has
+    confirmed its leading monomials. If an unconfirmed trace meets other
+    leading monomials, or the reference is replaced, the trace is dropped
+    and learned again.
+  - Reconstruction is element by element. An element whose reconstruction
+    has met a prime it was not built from is not merged or reconstructed
+    again. Before an element is attempted, a sample of its coefficients is
+    reconstructed: the terms where its last attempts failed, and eight
+    spread over the element. Each element is still checked against a prime
+    its reconstruction did not use, as the whole candidate was before.
+  - With the unproven mode the budgeted direct run over Q is not tried
+    first: without the certificate's fixed costs, the lift is cheaper on
+    every small benchmark case.
+  - `Method -> "F5"` and `"Buchberger"` keep their own engines at 62-bit
+    primes. `MATHILDA_GB_TRACE=off` turns the trace off,
+    `MATHILDA_GB_QPRIME_BITS=62` keeps 62-bit replays, and
+    `MATHILDA_GB_DIRECT=on|off` forces the direct run either way.
+    `MATHILDA_GB_TRACE_MB` caps a trace (default 1024 MB).
+
+  **Failure model.** The basis is correct with high probability but is
+  **not proven**. In principle a wrong basis can be returned: a basis of a
+  larger ideal that contains every input, or coefficients that agree with
+  the true ones modulo every prime used. Either needs a coincidence modulo a
+  prime of 31 bits or more. A failed input check never returns a basis; it starts more
+  primes instead. The third failure in a route withdraws the request for
+  the rest of the call, and the certified route computes the basis.
+  Over GF(p) (`Modulus -> p`) the option is accepted and does nothing,
+  because that basis is already exact. Routes that are not multi-modular,
+  such as the direct fraction-free run for small systems and
+  `CoefficientDomain -> Integers`, are exact anyway.
+
+  **Scope.** The request covers the one call that asked for it. It is
+  recorded with the evaluator's builtin depth of that call and honoured only
+  at that depth, so Solve, Reduce, Eliminate, CAD and the other internal
+  callers never inherit it. This holds when they run after the call, and
+  also when a nested evaluation reaches them inside it. A nested
+  `GroebnerBasis` call without the option is certified. The state is
+  restored when the call returns, and the TimeConstrained unwind restores
+  it after an abort. `Eliminate` takes the same `Method` value and honours
+  it for its own basis.
+
+  Benchmark 272 at one thread, Q, certified against unproven:
+  - katsura-9 grevlex goes from 93 s to 3.9 s, reimer-6 from 89 s to
+    0.57 s, and eco-11 from 265 s to 4.2 s.
+  - cyclic-8, katsura-10/11 and eco-12, which time out certified, now
+    finish.
+  - The geometric mean of certified/unproven is 12.3 in grevlex and 2.2 in
+    Lex. Against grobx's default probabilistic mode, grevlex is now 4.8×
+    behind (it was 53× certified) and Lex 1.5×.
+  - Every unproven basis equals the certified one.
+
+  The per-case table is in `benchmarks/272-groebner-sympy-thread/README.md`.
 - **Performance note**: a positive-dimensional Lex basis can still suffer
   coefficient growth; `MonomialOrder -> DegreeReverseLexicographic` is then
   usually far faster.  `Method -> "GroebnerWalk"` converts a grevlex basis
@@ -326,7 +543,7 @@ For expensive target orders the front end can route through the **Gröbner walk*
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Eliminate](../../solutions-of-equations/Eliminate/), [Solve](../../solutions-of-equations/Solve/), [NSolve](../../numerical-calculus/NSolve/), [Expand](../../algebra/Expand/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Eliminate](../../solutions-of-equations/Eliminate/), [Solve](../../solutions-of-equations/Solve/), [NSolve](../../numerical-calculus/NSolve/), [Modulus](../../other-advanced/Modulus/), [Expand](../../algebra/Expand/)
 
 - Cox, Little & O'Shea, "Ideals, Varieties, and Algorithms" (Springer) — Buchberger's algorithm, monomial orders, and elimination.
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 21 (Gröbner bases).
@@ -338,8 +555,8 @@ For expensive target orders the front end can route through the **Gröbner walk*
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_compound_variables.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compound_variables.c)
+- Tests: [`tests/test_czichowski_logpart.c`](https://github.com/stblake/mathilda/blob/main/tests/test_czichowski_logpart.c)
 - Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
-- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 
 ## Notes & additional examples
 

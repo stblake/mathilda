@@ -33,7 +33,7 @@ Out[3]= (a + b)^2
 
 ## References
 
-**See also:** [Set](../../assignment-and-rules/Set/), [HoldPattern](../../pattern-matching/HoldPattern/), [DownValues](../../assignment-and-rules/DownValues/), [Orderless](../../expression-information/Orderless/), [PatternSequence](../../other-advanced/PatternSequence/), [OrderlessPatternSequence](../../pattern-matching/OrderlessPatternSequence/), [Longest](../../pattern-matching/Longest/), [Shortest](../../pattern-matching/Shortest/)
+**See also:** [Set](../../assignment-and-rules/Set/), [HoldPattern](../../pattern-matching/HoldPattern/), [Unset](../../assignment-and-rules/Unset/), [DownValues](../../assignment-and-rules/DownValues/), [Orderless](../../expression-information/Orderless/), [PatternSequence](../../other-advanced/PatternSequence/), [OrderlessPatternSequence](../../pattern-matching/OrderlessPatternSequence/), [Longest](../../pattern-matching/Longest/)
 
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

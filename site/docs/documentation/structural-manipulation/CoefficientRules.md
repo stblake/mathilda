@@ -116,7 +116,7 @@ and coefficient trees, so no packed/NDArray or `Compile[]` path. `Protected`.
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_coefficient_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coefficient_rules.c)
 - Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
-- Tests: [`tests/test_separable_decomposition.c`](https://github.com/stblake/mathilda/blob/main/tests/test_separable_decomposition.c)
+- Tests: [`tests/test_groebner_unproven.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_unproven.c)
 
 ## Notes & additional examples
 

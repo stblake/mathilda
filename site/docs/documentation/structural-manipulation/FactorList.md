@@ -88,19 +88,6 @@ Parsing rules on the Factor output R (a Times, a bare factor, or a number):
     irreducible factor in its own right -- is the pair {factor, 1}.
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Factor x^120 - 1 | 7.01 s | 0.044 s | 3.85 s |
-| Factor dense degree 60 | 2.2 s | 0.599 s | 26.5 s |
-| Factor product of 16 quadratics | 1.29 s | 0.722 s | 27.6 s |
-| Factor sparse degree 60 | 0.532 s | 0.516 s | 9.48 s |
-| Factor product of 8 quadratics | 0.46 s | 0.191 s | 3.31 s |
-| Factor 5-var, 4 factors | 0.377 s | 0.415 s | 20 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_factorlist` is a thin wrapper over `Factor`. It forwards
@@ -134,7 +121,11 @@ linear pass over its output. A symbolic structural head — no packed/NDArray or
   `{{1, 1}, {(x + y)^e, 3}, {x + y, -3}}`, and `FactorList[x^(1 + e) y^(2 - e)]`
   is `{{1, 1}, {x^e, 1}, {y^e, -1}, {x, 1}, {y, 2}}`. The generators come right
   after the constant, in order of appearance, and the ordinary factors keep
-  `FactorList`'s own order.
+  `FactorList`'s own order. That order comes from refactoring the restored
+  product with the generator pass switched off (v0.7029): its factors can still
+  hold splittable powers, and re-splitting them recursed without end —
+  `FactorList[-1 + E^(3 x)]` is `{{1, 1}, {-1 + E^x, 1}, {1 + E^x + E^(2 x), 1}}`,
+  not a `$RecursionLimit` message and `Hold[Factor[...]]` debris.
 - The first element is the overall numerical factor `{c, 1}` — `{1, 1}` when there is none.  A rational factor `p/q` is listed as `{p, 1}, {q, -1}`, the `{p, 1}` dropped when `p` is 1 (v0.6061): `FactorList[-15/2 (x^2 - 1)]` is `{{-15, 1}, {2, -1}, {-1 + x, 1}, {1 + x, 1}}`, `FactorList[(x^2 - 1)/(6 x + 6)]` is `{{6, -1}, {-1 + x, 1}}`.
 - Every factor has a positive leading coefficient (lexicographic, as `CoefficientRules` orders terms), its sign going into the numerical factor: `FactorList[-x - 1]` is `{{-1, 1}, {1 + x, 1}}`, `FactorList[y - x]` is `{{-1, 1}, {x - y, 1}}`. Needed since `-(1 + x)` itself evaluates to `-1 - x` (v0.591).
 - Denominator factors of a rational function appear with negative exponents.
@@ -145,14 +136,14 @@ linear pass over its output. A symbolic structural head — no packed/NDArray or
 
 ## References
 
-**See also:** [Factor](../../algebra/Factor/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
+**See also:** [Factor](../../algebra/Factor/), [$RecursionLimit](../../control-flow/$RecursionLimit/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
 
 - Source: [`src/poly/facpoly_list.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_list.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
+- Tests: [`tests/test_exponent_generators.c`](https://github.com/stblake/mathilda/blob/main/tests/test_exponent_generators.c)
 - Tests: [`tests/test_factor_baseline.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_baseline.c)
-- Tests: [`tests/test_factor_extension.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_extension.c)
 
 ## Notes & additional examples
 

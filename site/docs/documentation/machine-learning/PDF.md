@@ -84,13 +84,14 @@ kernels, against an independent Cholesky-based path that also integrates to `1`.
 
 ## References
 
-**See also:** [LearnedDistribution](../../other-advanced/LearnedDistribution/), [CDF](../../machine-learning/CDF/), [Mean](../../data-structures/Mean/)
+**See also:** [LearnedDistribution](../../other-advanced/LearnedDistribution/), [CDF](../../machine-learning/CDF/), [Quantile](../../statistics/Quantile/), [InverseCDF](../../machine-learning/InverseCDF/), [Mean](../../data-structures/Mean/), [Variance](../../data-structures/Variance/), [Piecewise](../../control-flow/Piecewise/), [GammaRegularized](../../special-functions/GammaRegularized/)
 
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
 - Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_classify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_classify.c)
 - Tests: [`tests/test_ml_dist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist.c)
+- Tests: [`tests/test_ml_dist_extra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist_extra.c)
 
 ## Notes & additional examples
 

@@ -157,6 +157,7 @@ The polynomial is built in a private internal lambda symbol; the user's second a
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
+- Tests: [`tests/test_matfunc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_matfunc.c)
 - Tests: [`tests/test_mp_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mp_linalg.c)
 
 ## Notes & additional examples

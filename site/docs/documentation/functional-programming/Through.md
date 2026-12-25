@@ -72,8 +72,9 @@ returned by `expr_copy`.
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_cyclotomic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cyclotomic.c)
 - Tests: [`tests/test_funcprog_through.c`](https://github.com/stblake/mathilda/blob/main/tests/test_funcprog_through.c)
-- Tests: [`tests/test_sparse_func.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_func.c)
+- Tests: [`tests/test_ndsolve_rk.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve_rk.c)
 
 ## Notes & additional examples
 

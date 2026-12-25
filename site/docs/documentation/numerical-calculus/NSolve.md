@@ -7,7 +7,7 @@
 
 **`NSolve[expr, vars]`**
 
-gives numerical approximations to the solutions of the equation or system expr for the variables vars, as a list of replacement-rule lists. NSolve\[expr, vars, Reals\] restricts to real solutions; the default domain is the complexes. vars may be a single variable or a list; NSolve\[{e1, e2, ...}, vars\] is the conjunction e1 && e2 && .... A working precision may be given as a trailing positional argument or via WorkingPrecision. Results: {} no solutions, {{x-\>s,...},...} the solutions (univariate roots are repeated by multiplicity), {{}} the universal solution. A univariate polynomial equation is solved with NRoots; square zero-dimensional polynomial systems use a Groebner-basis multiplication-matrix eigenvalue method (Method -\> "Symbolic" uses lexicographic elimination); other equations fall back to Solve or FindRoot seeding. Integer, real, and complex coefficients are handled at machine and arbitrary precision.
+gives numerical approximations to the solutions of the equation or system expr for the variables vars, as a list of replacement-rule lists. NSolve\[expr, vars, Reals\] restricts to real solutions; the default domain is the complexes. vars may be a single variable or a list; NSolve\[{e1, e2, ...}, vars\] is the conjunction e1 && e2 && .... A working precision may be given as a trailing positional argument or via WorkingPrecision. Results: {} no solutions, {{x-\>s,...},...} the solutions (univariate roots are repeated by multiplicity), {{}} the universal solution. A univariate polynomial equation is solved with NRoots; square zero-dimensional polynomial systems use a Groebner-basis multiplication-matrix eigenvalue method (Method -\> "Symbolic" uses lexicographic elimination); other equations fall back to Solve or FindRoot seeding. Integer, real, and complex coefficients are handled at machine and arbitrary precision. Constraints -- a != b, \<, \<=, \>, \>= and chains, Element/NotElement\[x, Reals|Integers|Complexes\], combined with And, Or, Not, Implies, Xor -- are decided on the solutions of the equations (a variable in an inequality is real; values within 2^(-p/2) of a boundary, relative to the solution scale, count as on it); one that cannot be decided numerically leaves NSolve unevaluated (NSolve::ncon).
 
 <details>
 <summary>Notes</summary>
@@ -185,16 +185,16 @@ form, default 1234). `NSolve[expr, vars, Reals]` filters to real values; the
 
 ## References
 
-**See also:** [NRoots](../../numerical-calculus/NRoots/), [Solve](../../solutions-of-equations/Solve/), [VerifySolutions](../../solutions-of-equations/VerifySolutions/), [ConditionalExpression](../../control-flow/ConditionalExpression/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [FindRoot](../../calculus/FindRoot/), [Exists](../../solutions-of-equations/Exists/)
+**See also:** [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Equivalent](../../control-flow/Equivalent/), [Not](../../control-flow/Not/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/)
 
 - H. M. Möller and H. J. Stetter, *Multivariate polynomial equations with multiple zeros solved by matrix eigenproblems*, Numer. Math. **70** (1995) 311–329.
 - D. A. Cox, J. Little and D. O'Shea, *Using Algebraic Geometry*, 2nd ed. (Springer, 2005), ch. 2 — the eigenvalue method for zero-dimensional ideals.
 - Source: [`src/numerical_roots/nsolve.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_roots/nsolve.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_findmin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin.c)
 - Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 - Tests: [`tests/test_nint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint.c)
-- Tests: [`tests/test_nroots.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nroots.c)
 
 ## Notes & additional examples
 

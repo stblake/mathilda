@@ -271,16 +271,16 @@ expand with `ComplexExpand`, before relying on that verdict.
 
 ## References
 
-**See also:** [Conjugate](../../arithmetic/Conjugate/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Abs](../../arithmetic/Abs/), [Arg](../../arithmetic/Arg/), [Sign](../../arithmetic/Sign/), [List](../../other-advanced/List/), [Piecewise](../../control-flow/Piecewise/)
+**See also:** [Degree](../../mathematical-constants/Degree/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [SeedRandom](../../random-number-generation/SeedRandom/), [RandomInteger](../../random-number-generation/RandomInteger/), [$Assumptions](../../simplification/$Assumptions/), [Block](../../scoping-constructs/Block/), [Conjugate](../../arithmetic/Conjugate/), [Re](../../arithmetic/Re/)
 
 - J. T. Schwartz, "Fast probabilistic algorithms for verification of polynomial identities", JACM 27 (1980).
 - R. Zippel, "Probabilistic algorithms for sparse polynomials", EUROSAM 1979.
 - Source: [`src/zero_test.c`](https://github.com/stblake/mathilda/blob/main/src/zero_test.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_alg_curves_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_forms.c)
 - Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
-- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 
 ## Notes & additional examples
 

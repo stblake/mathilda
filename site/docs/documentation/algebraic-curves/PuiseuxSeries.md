@@ -78,7 +78,7 @@ Back-substitution leaves only the truncation order
 
 ```mathematica
 In[10]:= f = (y^2 - x^3)^2 - x^7; f /. PuiseuxSeries[f, {x, y}, {x, 0, 4}, t]
-Out[10]= {O[t]^15, O[t]^15}
+Out[10]= {O[t]^18, O[t]^18}
 ```
 
 The property form on a curve object

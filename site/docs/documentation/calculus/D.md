@@ -128,6 +128,23 @@ Out[20]= Derivative[1][f][g[x]] Derivative[1][g][x]
 
 **Wave 5 (2026-11).** `D[f]` (no variables) is `f`. A positive bigint order differentiates until the tree vanishes (`D[x^2, {x, 10^30}]` is 0); a function that never vanishes stays `D[f, {x, n}]`. `D::dvar` routes through the message funnel.
 
+**High integer orders (review 2, H4).** `D[f, {x, n}]` no longer steps `n` times when
+the answer is reached sooner: an iterate that is 0 ends it (`D[x, {x, 10^10}]` is
+`0`), an iterate equal to one at most 8 steps back ends it by its period
+(`D[x^3 + Sin[x], {x, 10^10}]` is `Sin[x]`), an iterate `c Derivative[k][g][x]` takes
+all remaining orders at once (`D[f[x], {x, 10^10}]` is `Derivative[10^10][f][x]`),
+and a sum distributes first. Anything else still steps once per order through the
+evaluator, so `TimeConstrained` stops it. A `Derivative` order at `2^63 - 1` advances
+to a big integer instead of wrapping negative.
+
+### Inverse functions, If and Which (unreleased: c-c1)
+
+- The inverse trigonometric and hyperbolic rules follow the principal branches:
+  `D[ArcCosh[x], x] = 1/(Sqrt[x - 1] Sqrt[x + 1])` (not `1/Sqrt[x^2 - 1]`, which has the
+  wrong sign for `x < -1`), `D[ArcSech[x], x] = -1/(x^2 Sqrt[1/x - 1] Sqrt[1/x + 1])`.
+- `D` threads into the branch values of `If` and `Which`, the conditions unchanged:
+  `D[If[x > 0, x^2, x^3], x]` is `If[x > 0, 2 x, 3 x^2]`.
+
 ## Algorithm
 
 deriv.c -- Native C implementation of Mathematica-style differentiation.
@@ -225,9 +242,14 @@ the closed-form symbolic-order path.
 - **Leibniz rule** for a variable-limit definite integral:
   `D[Integrate[e, {u, a, b}], x] -> (e /. u->b) D[b,x] − (e /. u->a) D[a,x]
   + Integrate[D[e, x], {u, a, b}]` (the bound variable `u` a symbol
-  distinct from `x`). So `D[Integrate[h[u], {u,0,t}], t] -> h[t]`; this is
+  distinct from `x`, or an **indexed dummy** `K[1]`, since v0.6949). So
+  `D[Integrate[h[u], {u,0,t}], t] -> h[t]`; this is
   what lets an initial-value fit of a Green's-function convolution
-  `Integrate[K(t,s) f(s), {s,0,t}]` resolve at the base point.
+  `Integrate[K(t,s) f(s), {s,0,t}]` resolve at the base point. The same rule
+  holds for `Inactive[Integrate]`, whose inner term stays inert. An `x`-free
+  integrand contributes no third term. Before v0.6949,
+  `D[Integrate[g[K[1]], {K[1], 1, x + y}], x]` fell to the unknown-function
+  chain rule and returned a malformed `List`; it is now `g[x + y]`.
 - Differentiates `Piecewise` clause-wise:
   `D[Piecewise[{{v1, c1}, ...}, d], x]` becomes
   `Piecewise[{{D[v1, x], c1}, ...}, D[d, x]]` — the value expressions
@@ -257,7 +279,7 @@ the closed-form symbolic-order path.
 
 ## References
 
-**See also:** [Times](../../arithmetic/Times/), [Dot](../../linear-algebra/Dot/), [NonCommutativeMultiply](../../arithmetic/NonCommutativeMultiply/), [Cross](../../linear-algebra/Cross/), [Plus](../../arithmetic/Plus/), [Power](../../arithmetic/Power/), [Sqrt](../../arithmetic/Sqrt/), [Exp](../../elementary-functions/Exp/)
+**See also:** [Rationalize](../../arithmetic/Rationalize/), [Dt](../../calculus/Dt/), [Times](../../arithmetic/Times/), [Dot](../../linear-algebra/Dot/), [NonCommutativeMultiply](../../arithmetic/NonCommutativeMultiply/), [Cross](../../linear-algebra/Cross/), [Plus](../../arithmetic/Plus/), [Power](../../arithmetic/Power/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 2.
 - Source: [`src/calculus/deriv.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/deriv.c)

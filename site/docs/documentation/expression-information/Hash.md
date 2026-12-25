@@ -24,11 +24,11 @@ The "Expression" hash is computed from the internal representation of expr and m
 
 </details>
 
-## Examples (15)
+## Examples (16)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (5)
+### Basic examples (6)
 
 ```mathematica
 In[1]:= Hash[1 + 1] == Hash[2]
@@ -43,8 +43,11 @@ Out[3]= 16
 In[4]:= FromDigits[Hash[5, "Expression", "HexString"], 16] == Hash[5]
 Out[4]= True
 
-In[5]:= Hash[x, "SHA256"]
-Out[5]= Hash[x, "SHA256"]
+In[5]:= Hash["abc", "SHA256", "HexString"]
+Out[5]= "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+In[6]:= Hash["abc", "CRC32"]
+Out[6]= 891568578
 ```
 
 ### Applications (10)
@@ -52,71 +55,71 @@ Out[5]= Hash[x, "SHA256"]
 The argument is evaluated first
 
 ```mathematica
-In[6]:= Hash[1 + 1] == Hash[2]
-Out[6]= True
+In[7]:= Hash[1 + 1] == Hash[2]
+Out[7]= True
 ```
 
 A non-negative integer below 2^64
 
 ```mathematica
-In[7]:= With[{h = Hash[x^2 + y]}, IntegerQ[h] && h >= 0]
-Out[7]= True
+In[8]:= With[{h = Hash[x^2 + y]}, IntegerQ[h] && h >= 0]
+Out[8]= True
 ```
 
 Equal canonical forms give equal hashes
 
 ```mathematica
-In[8]:= Hash[a + b] == Hash[b + a]
-Out[8]= True
+In[9]:= Hash[a + b] == Hash[b + a]
+Out[9]= True
 ```
 
 The hash depends on type: exact 1 and machine 1., or a string and a symbol, differ
 
 ```mathematica
-In[9]:= {Hash[1] == Hash[1.], Hash["x"] == Hash[x]}
-Out[9]= {False, False}
+In[10]:= {Hash[1] == Hash[1.], Hash["x"] == Hash[x]}
+Out[10]= {False, False}
 ```
 
 HexString gives 16 lowercase hex digits
 
 ```mathematica
-In[10]:= StringLength[Hash["abc", "Expression", "HexString"]]
-Out[10]= 16
+In[11]:= StringLength[Hash["abc", "Expression", "HexString"]]
+Out[11]= 16
 ```
 
 Every string format encodes the same integer
 
 ```mathematica
-In[11]:= FromDigits[Hash["abc", "Expression", "HexString"], 16] == Hash["abc"]
-Out[11]= True
+In[12]:= FromDigits[Hash["abc", "Expression", "HexString"], 16] == Hash["abc"]
+Out[12]= True
 ```
 
 And so does Base36String
 
 ```mathematica
-In[12]:= FromDigits[Hash["abc", "Expression", "Base36String"], 36] == Hash["abc"]
-Out[12]= True
+In[13]:= FromDigits[Hash["abc", "Expression", "Base36String"], 36] == Hash["abc"]
+Out[13]= True
 ```
 
 A packed array hashes the same as the unpacked list
 
 ```mathematica
-In[13]:= Hash[Range[10^5]] == Hash[FromPackedArray[Range[10^5]]]
-Out[13]= True
+In[14]:= Hash[Range[10^5]] == Hash[FromPackedArray[Range[10^5]]]
+Out[14]= True
 ```
 
 No collisions among the first ten thousand integers
 
 ```mathematica
-In[14]:= Length[Union[Hash /@ Range[10^4]]]
-Out[14]= 10000
+In[15]:= Length[Union[Hash /@ Range[10^4]]]
+Out[15]= 10000
 ```
 
 Cryptographic hash types are not implemented, so the call stays unevaluated
 
 ```mathematica
-In[15]:= Hash[x, "SHA256"]
-Out[15]= Hash[x, "SHA256"]
+In[16]:= Hash[x, "SHA256"]
+Out[16]= 20553885541631119247001227156676802314981306735372789521402284493774173915265
 ```
 
 ## Implementation notes
@@ -129,31 +132,50 @@ Out[15]= Hash[x, "SHA256"]
 
 - `Protected` (not `Listable`: `Hash[{1, 2, 3}]` hashes the whole list, not element-wise).
 - The argument is evaluated first, so `Hash[1 + 1]` equals `Hash[2]`.
-- Only the default `"Expression"` hash `type` is implemented: the 64-bit FNV-1a structural
-  hash computed from `expr`'s internal representation. Like the reference's, this value is
-  **implementation-defined** — it may differ between computer systems and between versions of
-  Mathilda — so treat it as a stable key within one build, not a portable digest. Other hash
-  types (`"SHA256"`, `{"SHA", b}`, `"MD5"`, `"CRC32"`, …) are left unevaluated for now.
-- The result is a non-negative integer, returned as a bigint when it exceeds `2^63 - 1`.
-- `Hash[expr, "Expression", "format"]` renders the same hash in a string `"format"`:
-  - `"Integer"` (default) — the integer hash.
-  - `"DecimalString"` — the unsigned value in base 10.
-  - `"HexString"` — 16 lowercase hex digits, zero-padded, big-endian.
-  - `"HexStringLittleEndian"` — the same eight bytes in little-endian order.
-  - `"Base36String"` — the unsigned value in base 36 (digits `0-9`, `a-z`).
-  Unsupported formats (`"ByteArray"`, `"Base64Encoding"`, …) are left unevaluated.
+- **The `"Expression"` type** (the default) is the 64-bit FNV-1a structural hash
+  of `expr`'s internal representation. Like the reference's, this value is
+  **implementation-defined**: it may differ between systems and between versions
+  of Mathilda. Treat it as a stable key within one build, not a portable digest.
+  The result is a non-negative integer, returned as a bigint when it exceeds
+  `2^63 - 1`.
+- **Digest types** (v0.7000, `src/hash_digest.c`, portable C99 with no library):
+  - The types are `"MD5"`, `"SHA"` (SHA-1), `"SHA224"`, `"SHA256"`, `"SHA384"`,
+    `"SHA512"`, `"SHA256SHA256"`, `"SHA3-224"`, `"SHA3-256"`, `"SHA3-384"`,
+    `"SHA3-512"`, `"Keccak224"`, `"Keccak256"`, `"Keccak384"`, `"Keccak512"`,
+    `"CRC32"` and `"Adler32"`.
+  - A string hashes its UTF-8 bytes, and `ByteArray[{b1, …}]` hashes those
+    bytes. Both give the reference's values exactly: `Hash["abc", "SHA256",
+    "HexString"]` is `"ba7816bf…15ad"`.
+  - Any other expression hashes the UTF-8 text of its `InputForm`. The reference
+    hashes an undocumented internal serialisation instead, so those values
+    differ from it.
+  - `"MD2"`, `"MD4"`, `"RIPEMD160"` and `"RIPEMD160SHA256"` are valid in the
+    reference but not built here. They stay unevaluated silently.
+  - An unknown type is `Hash::invhash` and stays unevaluated.
+- **Formats**, the third argument. A digest is read as a big-endian integer:
+  - `"Integer"` (the default): that integer.
+  - `"HexString"`: lowercase hex, two digits per byte.
+  - `"HexStringLittleEndian"`: the bytes reversed.
+  - `"DecimalString"`: base 10, zero-padded to the widest value of that size,
+    which is 78 digits for 256 bits.
+  - `"Base36String"`: minimal base 36.
+  - `"Base64Encoding"`: standard base64 with padding.
+  - `"ByteArray"`: `ByteArray[{b1, …}]`.
+  - An unknown format is `Hash::uform` and stays unevaluated.
 
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [InputForm](../../expression-information/InputForm/)
 
 - G. Fowler, L. C. Noll, K.-P. Vo, D. Eastlake and T. Hansen, *The FNV Non-Cryptographic Hash Algorithm*, IETF Internet-Draft draft-eastlake-fnv.
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
-- Tests: [`tests/test_hash.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hash.c)
-- Tests: [`tests/test_numeric_tower_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_review.c)
+- Tests: [`tests/test_crypto_heads.c`](https://github.com/stblake/mathilda/blob/main/tests/test_crypto_heads.c)
+- Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
 
 ## Notes & additional examples
 

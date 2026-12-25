@@ -59,9 +59,11 @@ Every input below was run against the current Mathilda build and its output reco
 ### Basic examples (2)
 
 ```mathematica
-In[1]:= Do[Print[i], {i, 3}]
+In[1]:= Do[Print[i], {i, 3}] 1 2 3
+Out[1]= 6 Null
 
-In[2]:= Do[If[i == 3, Break[]]; Print[i], {i, 5}]
+In[2]:= Do[If[i == 3, Break[]]; Print[i], {i, 5}] 1 2
+Out[2]= 2 Null
 ```
 
 ### Applications (2)
@@ -75,6 +77,8 @@ Out[4]= 8
 ```
 
 ## Options & behaviour
+
+(`Do` returns `Null`, which the REPL does not display.)
 
 **Wave 4 G8.** A symbolic range whose length is known, `{i, a, a + 2}` ((imax - imin)/di an explicit number), iterates over its values `a, 1 + a, 2 + a` (Table too).
 
@@ -132,9 +136,9 @@ Out[4]= 8
 - Source: [`src/iter.c`](https://github.com/stblake/mathilda/blob/main/src/iter.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
+- Tests: [`tests/test_alg_curves_tuitman.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_tuitman.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
-- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 
 ## Notes & additional examples
 

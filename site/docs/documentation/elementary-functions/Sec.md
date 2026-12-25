@@ -63,7 +63,7 @@ Out[8]= 1.850815717680925617911753241398650193470
 - Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
-- Tests: [`tests/test_bronstein_trig.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_trig.c)
+- Tests: [`tests/test_bronstein_hypertangent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_hypertangent.c)
 
 ## Notes & additional examples
 

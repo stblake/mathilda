@@ -144,6 +144,7 @@ The method heads are registered with `ac_register_method`, so `Method -> "Rieman
 - Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
 - Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
 - Tests: [`tests/test_alg_curves_object.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_object.c)
+- Tests: [`tests/test_trager_general_curve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trager_general_curve.c)
 
 ## Notes & additional examples
 

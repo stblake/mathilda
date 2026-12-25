@@ -136,19 +136,6 @@ The result is the canonical Graph[List[verts], List[edges]] with vertices in fir
 
 Memory (SPEC section 4): the canonical tree is built entirely from expr_copy of the argument's parts, so `res` is never cannibalized. On success the evaluator frees `res`; on NULL it retains it. The "already canonical" case returns NULL so evaluation reaches a fixed point.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Graph construction, 40000 edges | 5.81 s | 3.98 s | 14.7 s |
-| VertexDegree, 20000 vertices | 0 s | 0.045 s | 0.981 s |
-| EdgeCount | 0 s | 0 s | 1.07 s |
-| ConnectedComponents | 0 s | 0.001 s | 6.39 s |
-| GraphDistance from vertex 1 | 0 s | 1.05e+04 s | 3.91 s |
-| FindShortestPath 1 to 10000 | 0 s | 0.692 s | 0.057 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_graph` is the canonicalising constructor. A graph that is

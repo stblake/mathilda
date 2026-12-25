@@ -37,9 +37,9 @@ Out[3]= True
 - Source: [`src/cond.c`](https://github.com/stblake/mathilda/blob/main/src/cond.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_bertrand_vs_trager.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_vs_trager.c)
 - Tests: [`tests/test_boolean.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boolean.c)
-- Tests: [`tests/test_bronstein_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_integrate.c)
-- Tests: [`tests/test_bronstein_shapeb.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_shapeb.c)
+- Tests: [`tests/test_bronstein_hypertangent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_hypertangent.c)
 
 ## Notes & additional examples
 

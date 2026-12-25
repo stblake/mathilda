@@ -113,19 +113,6 @@ the expression survives evaluation unchanged.  When the pattern does not
 
 compile a RegularExpression::regex diagnostic is emitted (still inert), and when Mathilda was built without PCRE2 a RegularExpression::regavail note is printed the first time an invalid-but-present call is seen.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Characters of 200k chars | 4.38 s | 2.54 s | 0.419 s |
-| StringSplit on space, 200k chars | 3.12 s | 4.13 s | 0.723 s |
-| StringCases regex, 200k chars | 2.36 s | 3.69 s | 3.34 s |
-| StringReplace regex, 200k chars | 1.97 s | 4.74 s | 3.35 s |
-| StringReplace literal, 200k chars | 0.332 s | 1.17 s | 0.195 s |
-| StringCount substring, 200k chars | 0.224 s | 0.364 s | 0.102 s |
-
 ## Implementation notes
 
 **Algorithm.** `RegularExpression["re"]` is an inert data head. `builtin_regularexpression` always returns `NULL`, so the expression survives evaluation unchanged and carries raw PCRE source to the string functions that consume it (`StringMatchQ`, `StringCases`, `StringReplace`, `StringSplit`, `StringPosition`, `StringCount`, …). For a single string argument it does a syntax check through the shared rule builder (`regex_rules_build_opts`). A bad pattern emits `RegularExpression::regex` through `mth_message`, which `Check`/`Quiet` see, and the head stays inert. A valid pattern is compiled once and left in the compiled-pattern cache under exactly the key the string functions look up. So `StringCases[s, RegularExpression[re]]` does not compile `re` a second time.

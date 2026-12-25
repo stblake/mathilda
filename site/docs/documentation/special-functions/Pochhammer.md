@@ -42,6 +42,10 @@ In[6]:= Pochhammer[{2, 3, 5, 7, 11}, 3]
 Out[6]= {24, 60, 210, 504, 1716}
 ```
 
+## Options & behaviour
+
+Large first argument: past `Gamma`'s double range the machine value of `Gamma(a + n)/Gamma(a)` comes from Stirling with the two large logarithms combined first, `n log(a + n) + (a - 1/2)(log1p(t) - t) - t/2 + dS` with `t = n/a`, so `Pochhammer[1.*^15, 2.5]` = `3.16228*^37` (was `Indeterminate`).
+
 ## Algorithm
 
 Mathilda -- the Pochhammer symbol (rising factorial).

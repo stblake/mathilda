@@ -181,7 +181,7 @@ owns `res` and frees it; on NULL return the caller retains ownership of `res`.
 
 ## References
 
-**See also:** [RowReduce](../../linear-algebra/RowReduce/), [LinearSolve](../../linear-algebra/LinearSolve/), [Inverse](../../linear-algebra/Inverse/), [Together](../../algebra/Together/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/)
+**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [RowReduce](../../linear-algebra/RowReduce/), [LinearSolve](../../linear-algebra/LinearSolve/), [Inverse](../../linear-algebra/Inverse/), [Together](../../algebra/Together/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/)
 
 - Source: [`src/linalg/nullspace.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/nullspace.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

@@ -49,7 +49,7 @@ An even character: the logarithmic class-number form
 
 ```mathematica
 In[7]:= DirichletL[8, 2, 1]
-Out[7]= -(Log[Sin[1/8 Pi]] - Log[Sin[3/8 Pi]])/Sqrt[2]
+Out[7]= -(-Log[Cos[1/8 Pi]] + Log[Sin[1/8 Pi]])/Sqrt[2]
 ```
 
 An imprimitive character: Pi/4 times the Euler factor 1 + 1/3

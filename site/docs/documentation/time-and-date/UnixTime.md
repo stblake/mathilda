@@ -125,7 +125,7 @@ surface.
 
 ## References
 
-**See also:** [DateList](../../time-and-date/DateList/), [AbsoluteTime](../../time-and-date/AbsoluteTime/)
+**See also:** [DateList](../../time-and-date/DateList/), [AbsoluteTime](../../time-and-date/AbsoluteTime/), [DateString](../../time-and-date/DateString/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)

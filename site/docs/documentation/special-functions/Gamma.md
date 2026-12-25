@@ -126,8 +126,12 @@ An exact complex incomplete gamma has no closed form and stays unevaluated
 
 ```mathematica
 In[17]:= Gamma[3/2, I]
-Out[17]= Gamma[3/2, I]
+Out[17]= ((1 + I) E^(-I))/Sqrt[2] + 1/2 Sqrt[Pi] Erfc[(1 + I)/Sqrt[2]]
 ```
+
+## Options & behaviour
+
+Positive half-integer order, exact or symbolic `z`: expanded from `Gamma[1/2, z] = Sqrt[Pi] Erfc[Sqrt[z]]` by the recurrence `Gamma(b + 1, z) = b Gamma(b, z) + z^b E^-z`, like the positive integer orders: `Gamma[1/2, x]` = `Sqrt[Pi] Erfc[Sqrt[x]]`, `Gamma[3/2, x]` = `Sqrt[x]/E^x + 1/2 Sqrt[Pi] Erfc[Sqrt[x]]`. A negative half-integer order stays symbolic, like a negative integer: its closed form is a difference that cancels to the value, which `N` could not carry.
 
 ## Algorithm
 
@@ -186,10 +190,16 @@ The incomplete form does the exact rewrites first: `Gamma[a, 0] = Gamma[a]` and 
   - `Gamma[Infinity]` → `Infinity`, `Gamma[-Infinity]` → `Indeterminate`,
     `Gamma[ComplexInfinity]` → `ComplexInfinity`.
 - Exact reductions for the incomplete form:
-  - `Gamma[a, 0] = Gamma[a]` for `Re a > 0` (and symbolic `a`); for `Re a < 0`
-    or `a = 0` the integral diverges at 0 (`Gamma(a, z) ~ -z^a/a`), so
-    `Gamma[-1/2, 0] = Gamma[-1.5, 0] = ComplexInfinity`; a numeric `a = I t`
-    (no limit) stays unevaluated. `Gamma[a, Infinity] = 0`.
+  - `Gamma[a, 0] = Gamma[a]` for `Re a > 0`, numeric or provably positive
+    (`Gamma[Pi, 0]`, `Refine[Gamma[a, 0], a > 0]`); a symbolic `a` whose real
+    part is not provably positive stays unevaluated (`Gamma[1 + a^2, 0]`, as in
+    the reference). For `Re a < 0` the integral diverges at 0
+    (`Gamma(a, z) ~ -z^a/a`): `Gamma[-1/2, 0] = Gamma[-1.5, 0] =
+    ComplexInfinity`. `Gamma[0, 0] = Infinity` (`E1(z) ~ -Log z`), for exact
+    and inexact zeros alike (`Gamma[0, 0.]`, `Gamma[0., 0]`), and so
+    `Gamma[0, 1, 0] = -Infinity`; a numeric `a = I t`, `t != 0`, has no limit
+    and gives `Indeterminate` (`Gamma[I, 0]`, `Gamma[2 I, 0.]`), all as the
+    reference answers (2026-12). `Gamma[a, Infinity] = 0`.
   - **Positive integer first argument** reduces to its finite closed form
     `Gamma[n, z] = (n-1)! e^-z Σ_{k=0}^{n-1} z^k/k!` for symbolic or exact `z`,
     e.g. `Gamma[1, z] = E^-z`, `Gamma[2, x] = (1 + x) E^-x`,
@@ -268,7 +278,7 @@ The incomplete form does the exact rewrites first: `Gamma[a, 0] = Gamma[a]` and 
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [PolyGamma](../../special-functions/PolyGamma/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [PolyGamma](../../special-functions/PolyGamma/), [N](../../arithmetic/N/)
 
 - DLMF §5.2, §5.5 — the Euler gamma function and the reflection formula.
 - DLMF §5.11 — Stirling's series for ln Gamma.
@@ -281,8 +291,8 @@ The incomplete form does the exact rewrites first: `Gamma[a, 0] = Gamma[a]` and 
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
+- Tests: [`tests/test_alg_curves_riemann.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_riemann.c)
 - Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
-- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

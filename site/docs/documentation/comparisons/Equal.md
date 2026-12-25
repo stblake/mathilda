@@ -94,7 +94,10 @@ trailing decimal digits ignored, default `Log10[2^7]` = 2.10721 (7 bits).
   `|x - y| <= 2^(k - a)`, `k = K min(p, 53)/53`, ``K = Internal`$EqualTolerance log2 10`` (7 by default). An exact operand (`1`, `Pi`,
   `Sqrt[2]`) has unlimited accuracy, so it compares at the approximate side's
   precision. Two machine reals keep the relative `2^-46` rule. Complex numbers
-  compare part by part.
+  compare part by part: `(-0.9999999999999998 + 2. I) == -1 + 2 I` is `True` and
+  `(4.*^-16 + 2. I) == 2 I` is `False`. Machine complex numbers do so since
+  v0.7416; before, a machine complex pair was compared exactly, so an FFT's
+  last-bit roundoff made `==` `False`.
   `N[1 - 10^-20, 30] == 1` is `False` and `N[1 - 10^-29, 30] == 1` is `True`.
   Before this, an arbitrary-precision operand was read as a double and compared
   at the machine tolerance, so `N[1 - 1192/10^30, 30] == 1` was `True` and
@@ -163,8 +166,8 @@ trailing decimal digits ignored, default `Log10[2^7]` = 2.10721 (7 bits).
 - Specification: [`docs/spec/builtins/comparisons.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/comparisons.md)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
 - Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_comparisons.c)
-- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
 
 ## Notes & additional examples
 

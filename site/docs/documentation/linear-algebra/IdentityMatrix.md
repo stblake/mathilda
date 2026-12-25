@@ -48,19 +48,6 @@ Out[5]= True
 
 - `IdentityMatrix[]` is `IdentityMatrix::argb` (between 1 and 2 arguments).
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
-| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
-
 ## Implementation notes
 
 `builtin_identitymatrix` accepts either an integer `n` (square `n×n`) or a pair `{m, n}` of integers, and constructs a `List` of `List`s with `Integer` `1` on the main diagonal (`i == j`) and `0` elsewhere. Non-integer or malformed dimension specs are returned unevaluated (`expr_copy(res)`). The output is exact integer entries; no numeric or symbolic processing is involved.
@@ -72,7 +59,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
   should be a positive machine integer or a pair of positive machine
   integers.") and stays unevaluated. A symbol, or a pair with a non-positive
   or non-integer entry (`{0, 3}`, `{2, -1}`), stays unevaluated silently.
-- A size no machine can hold (`IdentityMatrix[{2^62 + 1, 4}]`, whose `m n` overflows) emits `General::nomem` and aborts (`$Aborted`) instead of building an undersized buffer (audit IdentityMatrix#1).
+- A size no machine can hold (`IdentityMatrix[{2^62 + 1, 4}]`, whose `m n` overflows) emits `General::nomem` and throws the memory `SystemException` instead of building an undersized buffer (audit IdentityMatrix#1).
 
 **Attributes:** `Protected`.
 

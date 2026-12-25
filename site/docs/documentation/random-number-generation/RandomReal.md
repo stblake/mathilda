@@ -125,7 +125,7 @@ When a precision argument requests extended precision, the MPFR path (`randomrea
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/), [Precision](../../arithmetic/Precision/), [RandomInteger](../../random-number-generation/RandomInteger/), [RandomComplex](../../random-number-generation/RandomComplex/)
+**See also:** [RandomComplex](../../random-number-generation/RandomComplex/), [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/), [Precision](../../arithmetic/Precision/), [RandomInteger](../../random-number-generation/RandomInteger/)
 
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)

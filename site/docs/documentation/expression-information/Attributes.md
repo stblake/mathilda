@@ -47,7 +47,9 @@ Out[4]= {HoldAll, Protected}
 
 - `Attributes[s] = {attr, ...}` sets exactly those attributes (audit Attributes#1, Set#2). `ClearAttributes` treats `HoldAll` as one attribute (audit ClearAttributes#1/#2).
 - `Attributes[HoldPattern[s]]` is accepted; any other non-symbol argument gives `Attributes::ssle` and stays unevaluated.
-- `SetAttributes` / `ClearAttributes` refuse (unevaluated) a non-symbol target (`::sym`) and an unknown attribute name (`::attnf`). `ReadProtected`, `Locked` and `Stub` are accepted and not stored. `ClearAttributes["name", ...]` never creates the symbol.
+- `SetAttributes` / `ClearAttributes` refuse (unevaluated) a non-symbol target (`::sym`) and an unknown attribute name (`::attnf`). `Stub` is accepted and not stored. `ClearAttributes["name", ...]` never creates the symbol.
+- `ReadProtected` and `Locked` are stored and honoured (issue #170); see their own sections. The attribute list is sorted as the reference sorts it: `{Constant, Flat, HoldAll, HoldAllComplete, Listable, Locked, NHoldAll, NumericFunction, OneIdentity, Orderless, Protected, ReadProtected, SequenceHold, Temporary}`.
+- On a `Locked` symbol, `SetAttributes`, `ClearAttributes` and `Attributes[s] = ...` change nothing and emit `Attributes::locked` ("Symbol s is locked."); setting `Locked` again is refused the same way. `Attributes[s] = spec` still returns `spec`. With a list of targets, `SetAttributes[{u, s, w}, Flat]` sets `u` and `w` and reports `s`.
 
 ## Implementation notes
 
@@ -59,14 +61,14 @@ Out[4]= {HoldAll, Protected}
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [HoldFirst](../../other-advanced/HoldFirst/), [HoldRest](../../other-advanced/HoldRest/), [HoldAll](../../expression-information/HoldAll/), [ClearAttributes](../../expression-information/ClearAttributes/), [SetAttributes](../../expression-information/SetAttributes/)
+**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [HoldFirst](../../other-advanced/HoldFirst/), [HoldRest](../../other-advanced/HoldRest/), [HoldAll](../../expression-information/HoldAll/), [ClearAttributes](../../expression-information/ClearAttributes/), [SetAttributes](../../expression-information/SetAttributes/), [ReadProtected](../../expression-information/ReadProtected/)
 
 - Source: [`src/attr.c`](https://github.com/stblake/mathilda/blob/main/src/attr.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
-- Tests: [`tests/test_algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberdenominator.c)
-- Tests: [`tests/test_algebraicnumbernorm.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumbernorm.c)
-- Tests: [`tests/test_algebraicnumberpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberpolynomial.c)
+- Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
+- Tests: [`tests/test_alg_curves_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_forms.c)
+- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
 
 ## Notes & additional examples
 

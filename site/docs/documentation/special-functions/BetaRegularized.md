@@ -123,7 +123,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Beta](../../special-functions/Beta/), [D](../../calculus/D/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [InverseBetaRegularized](../../special-functions/InverseBetaRegularized/), [I](../../mathematical-constants/I/), [Beta](../../special-functions/Beta/), [D](../../calculus/D/)
 
 - NIST Digital Library of Mathematical Functions, §8.17 (incomplete beta function), continued fraction 8.17.22.
 - Source: [`src/special_functions/betaregularized.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/betaregularized.c)
@@ -131,6 +131,7 @@ Attributes: Listable, NumericFunction, Protected.
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_betaregularized.c`](https://github.com/stblake/mathilda/blob/main/tests/test_betaregularized.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_incgamma_beta_family.c`](https://github.com/stblake/mathilda/blob/main/tests/test_incgamma_beta_family.c)
 
 ## Notes & additional examples
 

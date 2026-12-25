@@ -87,7 +87,7 @@ Out[11]= {{1 + x}, 1}
 | -------------------- | -------------------- | -------------------------------------------------- |
 | `MonomialOrder`      | `Lexicographic`      | `Lexicographic`, `DegreeLexicographic`, `DegreeReverseLexicographic`, or an integer weight matrix. Non-well-founded (`Negative*`) orders fall back to `Lexicographic`. |
 | `CoefficientDomain`  | `RationalFunctions`  | `RationalFunctions` (the default; over the field `Q(params)`, so cofactors may carry parameter denominators), `Rationals` (over `Q`; requires every symbol to be a variable). |
-| `Modulus`            | `0`                  | `Modulus -> p` (prime `p` in `[2, 2^31)`) reduces over `GF(p)` (`gfp_divmod`, `Lexicographic` / `DegreeReverseLexicographic`; not combined with parameters). |
+| `Modulus`            | `0`                  | `Modulus -> p` (a prime `p` below 2^64; `-p` is `p`; anything else is `PolynomialReduce::modp`, unevaluated, since v0.6971 -- it reduced over Q with a note) reduces over `GF(p)` in any order: `Lexicographic` / `DegreeReverseLexicographic` by `gfp_divmod`, `DegreeLexicographic` and weight matrices by `gb_divmod_mod` (v0.6970; they were reduced in `Lexicographic` with a `nimpl` note). Not combined with parameters. |
 | `ParameterVariables` | `{}`                 | Symbol or list of symbols treated as coefficient-field parameters. |
 | `Tolerance`          | `0`                  | Only `0` is supported. |
 
@@ -128,7 +128,8 @@ Three coefficient domains are implemented:
     (rational coefficients only) cannot express those; this case runs an
     Expr-coefficient division whose coefficient arithmetic is Together/Cancel
     over Q(params) -- exact, no numeric oracle.
-  - Modulus -> p (GF(p)): via the gbmod.c gfp_divmod engine.
+  - Modulus -> p (GF(p)): Lex and DRL via the gbmod.c gfp_divmod engine;
+    every other order (DegLex, weight matrices) via gb_divmod_mod.
 ```
 
 CoefficientDomain -> Integers and InexactNumbers (+ Tolerance) are distinct ring/numeric engines and are DEFERRED: the option is accepted but the head declines (returns NULL) with a note, so behaviour is never silently wrong.
@@ -208,8 +209,8 @@ combinations decline with a note. A symbolic head — no packed/NDArray or
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
+- Tests: [`tests/test_groebner_methods.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_methods.c)
 - Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
-- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
 
 ## Notes & additional examples
 

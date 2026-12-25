@@ -110,7 +110,7 @@ polygon mesh, not a raster (400² would be ~320k triangles). Defaults
 
 ## References
 
-**See also:** [Show](../../graphics/Show/), [Plot3D](../../graphics/Plot3D/), [HoldAll](../../expression-information/HoldAll/), [ComplexPlot](../../graphics/ComplexPlot/), [Lighting](../../other-advanced/Lighting/)
+**See also:** [Show](../../graphics/Show/), [PlotRange](../../graphics/PlotRange/), [Plot3D](../../graphics/Plot3D/), [HoldAll](../../expression-information/HoldAll/), [ComplexPlot](../../graphics/ComplexPlot/), [Lighting](../../other-advanced/Lighting/)
 
 - E. Wegert, *Visual Complex Functions: An Introduction with Phase Portraits*, Birkhäuser (2012) — phase-portrait surfaces.
 - Source: [`src/graphics/complexplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/complexplot.c)

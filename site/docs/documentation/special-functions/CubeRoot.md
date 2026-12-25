@@ -124,6 +124,7 @@ Attributes: Listable, NumericFunction, Protected (both heads).
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_cuberoot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cuberoot.c)
+- Tests: [`tests/test_trager_adversarial_r6.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trager_adversarial_r6.c)
 
 ## Notes & additional examples
 

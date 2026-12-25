@@ -121,6 +121,10 @@ Out[16]= 4 + 8*I
 > All of these surfaces, plus the scalar builtin, call one helper
 > (`ndint_divisor_sigma_i64`), so they agree bit for bit.
 
+**Size limit (review 2, C8).** `sigma_k(n)` has about `|k| log2 n` bits; when no memory
+can hold it the answer is `Overflow[]` with `General::ovfl` (as for the power `n^k`).
+`DivisorSigma[2^63 - 1, 12]` died with SIGFPE inside GMP.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_divisorsigma` takes `k` and `n` (plus an optional

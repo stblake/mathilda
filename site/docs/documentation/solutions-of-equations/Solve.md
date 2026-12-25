@@ -13,6 +13,10 @@ Attempts to solve the equation or system expr for the variables vars.
 
 Solves for every variable expr mentions.
 
+**`Solve[expr, vars, elims]  |  Solve[expr, vars, elims, dom]`**
+
+Eliminates the variables elims (a symbol or list) and solves the remaining system for vars.
+
 **`Solve[expr, vars, dom]`**
 
 Solves over the domain dom.  Default Complexes; Reals filters down to real roots via per-degree discriminant and sign tests; Integers finds all integer solutions.  For a single univariate polynomial it filters the roots to concrete integers; a polynomial equation or system with constraints invokes a Diophantine engine -- linear via Hermite Normal Form, Pell and generalised/negative Pell by continued fractions, binary and ternary quadratic forms, Mordell curves, Thue equations (Tzanakis-de Weger), sum-of-three-cubes (Booker; the mod-9 impossibility globally), exponential Diophantine (Catalan, Ramanujan-Nagell), and additive power-sum searches (meet-in-the-middle).  An empty result {} is always a proof of no solution; an out-of-reach input is left unevaluated, never guessed.
@@ -119,29 +123,29 @@ Out[22]= {{x -> 1/y}}
 In[23]:= Solve[x^2 + y^2 == 1, {x, y}]
 Out[23]= {{x -> -Sqrt[1 - y^2]}, {x -> Sqrt[1 - y^2]}}
 
-In[24]:= Solve[E^(2x)-3E^x+2==0, x]
-Out[24]= {{x -> ConditionalExpression[(2*I) Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[(2*I) Pi C[1] + Log[2], Element[C[1], Integers]]}}
+In[24]:= Solve[{a == Log[k2], b == k1}, {k1, k2}]
+Out[24]= {{k1 -> b, k2 -> ConditionalExpression[E^a, -Pi < Im[a] <= Pi]}}
 
-In[25]:= Solve[Log[x]^2-3Log[x]+2==0, x]
-Out[25]= {{x -> E}, {x -> E^2}}
+In[25]:= Solve[{Y1 == x k1, Y2 == Log[x + k2]}, {k1, k2}]
+Out[25]= {{k1 -> Y1/x, k2 -> ConditionalExpression[E^Y2 - x, -Pi < Im[Y2] <= Pi]}}
 
-In[26]:= Solve[Sec[x+y]-Tan[x+y]==0, y]
-Out[26]= {}
+In[26]:= Solve[E^(2x)-3E^x+2==0, x]
+Out[26]= {{x -> ConditionalExpression[(2*I) Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[(2*I) Pi C[1] + Log[2], Element[C[1], Integers]]}}
 
-In[27]:= Tan[x+y]+Tan[-x-y]==0
-Out[27]= True
+In[27]:= Solve[Log[x]^2-3Log[x]+2==0, x]
+Out[27]= {{x -> E}, {x -> E^2}}
 
-In[28]:= Coth[x+y]-Tanh[x+y]==0
-Out[28]= Coth[x + y] - Tanh[x + y] == 0
+In[28]:= Solve[Sec[x+y]-Tan[x+y]==0, y]
+Out[28]= {}
 
-In[29]:= Solve[3 x == 1, x, Modulus -> 7]
-Out[29]= {{x -> 5}}
+In[29]:= Tan[x+y]+Tan[-x-y]==0
+Out[29]= True
 
-In[30]:= Solve[{x^2 + y^2 == 1, x == y}, {x, y}, Modulus -> 7]
-Out[30]= {{x -> 2, y -> 2}, {x -> 5, y -> 5}}
+In[30]:= Coth[x+y]-Tanh[x+y]==0
+Out[30]= Coth[x + y] - Tanh[x + y] == 0
 
-In[31]:= Solve[x^3 - 6 x^2 + 11 x - 6 == 0, x, Integers]
-Out[31]= {{x -> 1}, {x -> 2}, {x -> 3}}
+In[31]:= Solve[3 x == 1, x, Modulus -> 7]
+Out[31]= {{x -> 5}}
 ```
 
 ### Applications (9)
@@ -251,19 +255,6 @@ a non-symbol (typically because the user previously assigned
 `Solve::ivar` and returns unevaluated.
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| NSolve degree 40 | 9.27 s | 0.779 s | 341 s |
-| Discriminant of deg 20 | 2.51 s | 0.068 s | 0.182 s |
-| Solve factorable sextic | 0.469 s | 0.747 s | 1.52 s |
-| Solve sextic, root sum | 0.439 s | 0.755 s | 1.49 s |
-| Expand (1+x)^400 | 0.434 s | 0.107 s | 0.003 s |
-| Cancel deg-60 over deg-58 | 0.337 s | 0.569 s | 7.37 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_solve` is a classifier/router, not a solver: it parses options, validates the variable spec, normalises the input, then dispatches to one of five specialists in `src/solvepoly.c`, `src/solverad.c`, `src/solvelinsys.c`, `src/solvetrig.c`, `src/solveinv.c`.
@@ -305,7 +296,10 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     inverse trig/hyperbolic forms, and `Power[g, n]` for integer `n >= 2`.
     Multi-branch heads introduce a fresh integer parameter `C[k]` and wrap
     each solution in `ConditionalExpression[..., Element[C[k], Integers]]`.
-    Emits `Solve::ifun` on first use per call.  Before peeling, a residual with
+    Emits `Solve::ifun` (once per call) only where a principal branch stands
+    in for a solution set (symbolic-exponent roots, named inverses, a single
+    `ProductLog` branch); a complete `C[k]` family carries no advisory, as the
+    reference (#179).  Before peeling, a residual with
     two or more `Log` terms in the variable is fused into a single
     `Log[∏ uᵢ^{cᵢ}]` (`simp_log_fuse_all`, with a `Cancel` on the argument), so
     combined-logarithm equations such as `Log[2 t] - Log[x + t] == C[1]`,
@@ -335,8 +329,26 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     nonlinear polynomial systems whose solution set is zero-dimensional
     (finitely many solutions) via a lexicographic Gröbner basis and
     triangular back-substitution.  Positive-dimensional systems (infinitely
-    many solutions) emit `Solve::nsdim` and leave `Solve` unevaluated;
-    non-polynomial systems also stay unevaluated.
+    many solutions) emit `Solve::nsdim` and leave `Solve` unevaluated.  The
+    specialist admits polynomial equations only: an equation with a variable
+    inside a transcendental or radical kernel (`Log[k]`, `E^k`, `Sqrt[k]`,
+    `Sin[k]`) makes it decline.
+  - **Transcendental / radical systems by elimination.** When both algebraic
+    specialists decline and some equation has a variable inside such a kernel,
+    `Solve` eliminates one variable at a time: it inverts an equation in one
+    remaining variable with the single-equation solver (then, failing that, an
+    equation in several), substitutes each root into the other equations, and
+    solves the remainder with the full dispatcher.  Each root keeps the
+    single-equation form, `ConditionalExpression` included:
+    `Solve[{a == Log[k2], b == k1}, {k1, k2}]` ->
+    `{{k1 -> b, k2 -> ConditionalExpression[E^a, -Pi < Im[a] <= Pi]}}`, and
+    `Solve[{Y1 == x k1, Y2 == Log[x + k2]}, {k1, k2}]` ->
+    `{{k1 -> Y1/x, k2 -> ConditionalExpression[E^Y2 - x, -Pi < Im[Y2] <= Pi]}}`.
+    `{}` is returned only on proof: an equation in one variable with no root
+    (`{Exp[k1] == 0, k2 == 1}`), or a numeric contradiction left after
+    substitution (`{k1 == 1, Log[k2] == 2, k2 == 3}`).  A parameter condition
+    left over (`{k1 == a, Log[k1] == b}` in `{k1}`), a remainder no specialist
+    solves, or a variable no equation determines leaves `Solve` unevaluated.
   - **Equations with inequality / disequation constraints** (`Solve[eqns &&
     ineqs, vars]`): the ordinary system specialists refuse an `And` that mixes
     `==` with `<`/`>`/`!=`, so — like the `Integers` pre-pass — the two are
@@ -398,11 +410,25 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
   Modulus -> 3]` -> the three points).  A **composite** modulus is not a field,
   so systems with composite `p` are refused (unevaluated); a coefficient whose
   denominator is divisible by `p` (no image in `GF(p)`) is likewise refused.
-- Inequalities and multi-equation transcendental systems are reserved for
-  future work and currently leave `Solve[...]` unevaluated.  When the
+- Inequalities, and transcendental systems that elimination cannot reduce
+  (see above), are reserved for future work and leave `Solve[...]` unevaluated.  When the
   inverse-function specialist's outermost peel succeeds but the inner
   equation is unsolvable and the peel was over `var` itself, Solve returns
   `{{var -> InverseFunction[head][rhs]}}` under `Solve::ifun`.
+- **A power with a symbolic exponent** (v0.6951): `g(x)^p == r` with `p` free of
+  `x` and not a number is solved as `g(x) == r^(1/p)` on the principal branch,
+  under `Solve::ifun`, as the reference does:
+  - `Solve[x^p == y, x]` is `{{x -> y^(1/p)}}`;
+  - `Solve[(x + c)^p == y, x]` is `{{x -> -c + y^(1/p)}}`.
+  These stayed unevaluated before. Numeric exponents keep their own paths: all
+  roots for an integer, the radical solver for a rational.
+- **A rational power of a transcendental base** (v0.6958): `g(x)^(p/q) == r`, where
+  `g` contains `x` inside `Exp`, `Log`, a trig function and so on (`Sqrt[E^(k + x) - c]
+  == w`), is solved as `g(x) == r^(q/p)` on the principal branch under `Solve::ifun`,
+  the same rule as a symbolic exponent. The radical solver needs an algebraic radicand
+  and declines here. This is the inversion of a characteristic curve such as
+  `U == -Sqrt[E^(2 (k + x)) - k1^2]`, which stayed unevaluated before. Algebraic
+  radicands keep the radical solver: `Solve[Sqrt[x - 1] == 2, x]` is `{{x -> 5}}`.
 - **Approximate-number input**: if the equation contains any inexact numeric
   leaf (`Real` / MPFR), it is force-rationalised via the shared preprocessor
   in `src/common.c` before dispatch (so `1.5` becomes `3/2`, `N[Pi]` becomes
@@ -415,7 +441,10 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
   both as the rationalisation tolerance and as the output precision, so a
   pure 30-digit-MPFR input flows back out at 30 digits, while a mixed
   Real + MPFR input drops to machine precision (the lower of the two)
-  -- matching standard inexact-arithmetic semantics.
+  -- matching standard inexact-arithmetic semantics.  An unknown is never
+  numericalised: an indexed unknown keeps its index on both sides of the
+  rules (`Solve[1.5 f[2] == 3, f[2]]` is `{{f[2] -> 2.}}`, not `f[2.]`), so
+  `f[2] /. sol` matches.
 - Returns the solution set as a `List` of `List` of `Rule` pairs:
   - `{}` -- no solutions.
   - `{{}}` -- tautology (full-dimensional solution set).
@@ -995,7 +1024,7 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
 
 ## References
 
-**See also:** [Log](../../elementary-functions/Log/), [PolynomialGCD](../../algebra/PolynomialGCD/), [Pi](../../mathematical-constants/Pi/), [FindInstance](../../solutions-of-equations/FindInstance/), [Together](../../algebra/Together/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/)
+**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [Not](../../control-flow/Not/), [Reduce](../../solutions-of-equations/Reduce/), [Resolve](../../solutions-of-equations/Resolve/), [NSolve](../../numerical-calculus/NSolve/), [FindInstance](../../solutions-of-equations/FindInstance/), [Minimize](../../calculus/Minimize/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 14 (polynomial roots and resolution).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 9 (solving systems).
@@ -1004,7 +1033,7 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
 - Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_bronstein_hermite_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_hermite_special.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
+- Tests: [`tests/test_dsolve_pde_quasi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_pde_quasi.c)
 
 ## Notes & additional examples
 

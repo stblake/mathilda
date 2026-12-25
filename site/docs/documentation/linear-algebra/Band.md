@@ -126,9 +126,9 @@ Out[12]= Band[{1, 1}]
 - Source: [`src/sparse/sparse_build.c`](https://github.com/stblake/mathilda/blob/main/src/sparse/sparse_build.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
+- Tests: [`tests/test_ndsolve_discont.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve_discont.c)
+- Tests: [`tests/test_permanent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_permanent.c)
 - Tests: [`tests/test_projection_tensorproduct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_projection_tensorproduct.c)
-- Tests: [`tests/test_sparse_la_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_la_eigen.c)
-- Tests: [`tests/test_sparse_la_solve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_la_solve.c)
 
 ## Notes & additional examples
 

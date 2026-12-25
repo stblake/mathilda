@@ -96,19 +96,6 @@ In[10]:= Length[SingularValueList[N[{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}]]]
 Out[10]= 2
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
-| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_singularvaluelist` → `svl_run` parses the call with `svl_parse`. That covers the matrix (or a pair `{m, a}` for the generalised problem), an optional sequence spec (`k`, `-k`, `{k}`, `{i, j}`, `{i, j, s}`, `UpTo[k]`, handled by `svl_parse_seq`), and the options `Tolerance`, `Method`, `Cubics` and `Quartics`. The precision class picks the kernel. At machine precision, `svl_machine_values` calls LAPACK `gesdd` with `jobz = 'N'`, which gives values only and never forms `U` or `V`. Above 53 bits, `svd_mpfr_values` uses Householder bidiagonalisation plus bidiagonal QR for a real matrix and one-sided Jacobi for a complex one. For exact or symbolic input, `svl_exact` takes `Sqrt` of the `Eigenvalues` of the smaller Gram matrix (`ConjugateTranspose[m] . m` or `m . ConjugateTranspose[m]`), applies `Together` to each radical eigenvalue and sorts in decreasing order. Without a spec, `svl_nonzero` drops values below `tol * s_max`. The default `tol` is `max(rows, cols) ε` for a machine matrix and `0` for an exact one. An all-zero matrix keeps its zeros. With a spec, `svl_select` chooses from all `min(rows, cols)` values, zeros included. Asking for more than exist gives `::take`. The generalised pair (`svl_generalized`) is machine-only.

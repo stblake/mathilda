@@ -65,19 +65,6 @@ In[11]:= PolynomialGCD[x^4 - 2, x^2 - Sqrt[2], Extension -> Sqrt[2]]
 Out[11]= -Sqrt[2] + x^2
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Discriminant of deg 20 | 2.51 s | 0.068 s | 0.182 s |
-| Expand (1+x)^400 | 0.434 s | 0.107 s | 0.003 s |
-| Cancel deg-60 over deg-58 | 0.337 s | 0.569 s | 7.37 s |
-| PolynomialGCD, coprime deg 40 | 0.252 s | 0.087 s | 0.334 s |
-| PolynomialGCD, shared deg-20 factor | 0.079 s | 0.063 s | 0.764 s |
-| PolynomialQuotient deg 60 / deg 20 | 0.063 s | 0.209 s | 0.945 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_polynomialgcd` first strips an optional `Extension -> α` (or
@@ -119,7 +106,7 @@ ordinary `Expr` subtrees, so coefficient GCDs recurse through the same machinery
 
 ## References
 
-**See also:** [Log](../../elementary-functions/Log/), [I](../../mathematical-constants/I/), [Expand](../../algebra/Expand/), [Together](../../algebra/Together/)
+**See also:** [PolynomialLCM](../../algebra/PolynomialLCM/), [PolynomialQuotient](../../algebra/PolynomialQuotient/), [PolynomialRemainder](../../algebra/PolynomialRemainder/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/), [Modulus](../../other-advanced/Modulus/), [PolynomialExtendedGCD](../../algebra/PolynomialExtendedGCD/), [Resultant](../../algebra/Resultant/), [Log](../../elementary-functions/Log/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 6 & 11 (Euclidean and modular GCD).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 7 (polynomial GCD computation).
@@ -129,8 +116,8 @@ ordinary `Expr` subtrees, so coefficient GCDs recurse through the same machinery
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_bertrand_hermite_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_hermite_torsion.c)
 - Tests: [`tests/test_dsolve_m84_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m84_stress.c)
-- Tests: [`tests/test_eval_timestamps.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_timestamps.c)
 
 ## Notes & additional examples
 

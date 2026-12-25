@@ -51,6 +51,7 @@ EXEMPT = {
     "time-and-date/AbsoluteTime",          # wall-clock seconds; sci-notation rounding drifts
     "time-and-date/TimeConstrained",       # AbsoluteTiming of the abort varies
     "random-number-generation/RandomPrime",  # unseeded RandomPrime draws
+    "calculus/Integrate",                  # Integrate`VerificationStats[] reports wall-clock seconds
     # A multi-line Out[] containing a blank line, which extract_pairs ends at:
     "expression-information/Definition",   # attributes, blank line, then rules
     # Rendered order/grouping != execution order (generator runs spec blocks in
@@ -59,6 +60,7 @@ EXEMPT = {
     "linear-algebra/MatrixRank",    # Options examples depend on `m` set in Basic
     "machine-learning/LearnDistribution",  # Basic uses `d` defined later in Options
     "machine-learning/DimensionReduce",    # Options example reuses `d` set in Basic
+    "numerical-calculus/FindFit",          # Options examples reuse `d` set in Basic
 }
 
 

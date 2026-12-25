@@ -160,18 +160,6 @@ Precision: machine (double) by default; if the data/argument carry MPFR arbitrar
 
 Builtin ownership: interp_apply / the Interpolation builtin return a fresh Expr* (or NULL to stay unevaluated); inputs are borrowed.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Interpolation evaluate, 20000 points | 18.9 s | 18.1 s | 0.073 s |
-| Interpolation over 10^5 array | 1.26 s | 4.57 s | 4.44 s |
-| Interpolation build, 2000 knots | 0.013 s | 0.761 s | 0.092 s |
-| Interpolation order 1 (linear) build | -- | 0.764 s | 0.014 s |
-| ListInterpolation 2-D 60x60 | -- | 0.823 s | 1.02 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_interpolation` is the *builder*: it parses tabulated data
@@ -219,7 +207,7 @@ tensor-product piecewise cubic Hermite.
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_interp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interp.c)
-- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
+- Tests: [`tests/test_interp_fastpath.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interp_fastpath.c)
 
 ## Notes & additional examples
 

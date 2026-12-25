@@ -1,9 +1,10 @@
 # File I/O
 
-51 built-in function(s) in this category.
+52 built-in function(s) in this category.
 
 - [`$BaseDirectory`]($BaseDirectory.md) — $BaseDirectory  _(Stable)_
 - [`$HomeDirectory`]($HomeDirectory.md) — $HomeDirectory  _(Experimental)_
+- [`$Input`]($Input.md) — $Input  _(Experimental)_
 - [`$InputFileName`]($InputFileName.md) — $InputFileName  _(Stable)_
 - [`$InstallationDirectory`]($InstallationDirectory.md) — $InstallationDirectory  _(Experimental)_
 - [`$Path`]($Path.md) — $Path is the list of directories (strings) that Get and Needs search, in  _(Stable)_

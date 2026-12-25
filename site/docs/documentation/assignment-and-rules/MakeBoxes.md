@@ -76,7 +76,9 @@ Out[8]= {HoldAllComplete}
 **Complexity / limits.** There is no box typesetting: the boxes a rule returns are ordinary expressions, never rendered. Without a matching box rule the call is left unevaluated.
 
 - An untagged `Format` is keyed on the symbol of `expr`, or on its innermost
-  head. The stored rules are the reference's:
+  head; a `HoldPattern` wrapper is looked through (`Format[HoldPattern[f[u_]],
+  TraditionalForm] := ...` is keyed on `f`, as in the reference; Rubi's
+  `ShowStepFormatting.m` uses it). The stored rules are the reference's:
   `Format[k[x_]] := x + 1` gives `{HoldPattern[MakeBoxes[k[x_], FormatType_]] :>
   Format[x + 1, FormatType], HoldPattern[k[x_]] :> x + 1}`.
   `Format[k[x_], OutputForm] := ...` stores only the plain rule, and other
@@ -110,7 +112,7 @@ Out[8]= {HoldAllComplete}
 
 ## References
 
-**See also:** [Format](../../assignment-and-rules/Format/), [FormatValues](../../assignment-and-rules/FormatValues/), [ToString](../../expression-information/ToString/), [Hold](../../expression-information/Hold/), [HoldForm](../../expression-information/HoldForm/), [HoldPattern](../../pattern-matching/HoldPattern/), [TeXForm](../../expression-information/TeXForm/), [FullForm](../../expression-information/FullForm/)
+**See also:** [Format](../../assignment-and-rules/Format/), [FormatValues](../../assignment-and-rules/FormatValues/), [HoldPattern](../../pattern-matching/HoldPattern/), [ToString](../../expression-information/ToString/), [Hold](../../expression-information/Hold/), [HoldForm](../../expression-information/HoldForm/), [TeXForm](../../expression-information/TeXForm/), [FullForm](../../expression-information/FullForm/)
 
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

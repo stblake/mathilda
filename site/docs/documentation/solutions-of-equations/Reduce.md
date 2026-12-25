@@ -276,7 +276,7 @@ entire solution set exactly, and a literal `False` is a genuine proof of emptine
 
 ## References
 
-**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [Not](../../control-flow/Not/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Equivalent](../../control-flow/Equivalent/), [E](../../mathematical-constants/E/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [Not](../../control-flow/Not/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Xnor](../../control-flow/Xnor/), [Equivalent](../../control-flow/Equivalent/), [Nand](../../control-flow/Nand/)
 
 - Collins & Hong, "Partial Cylindrical Algebraic Decomposition for Quantifier Elimination", J. Symbolic Computation 12 (1991).
 - McCallum, "An Improved Projection Operation for Cylindrical Algebraic Decomposition", in Quantifier Elimination and Cylindrical Algebraic Decomposition (1998).

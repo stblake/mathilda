@@ -9,31 +9,38 @@
 
 gives the name of symbol as a string, with any context prefix removed.
 
-## Examples (3)
+## Examples (4)
 
 Every input below was run against the current Mathilda build and its output recorded.
+
+### Basic examples (1)
+
+```mathematica
+In[1]:= {SymbolName[Global`foo], SymbolName[System`Plus]}
+Out[1]= {"foo", "Plus"}
+```
 
 ### Applications (3)
 
 The symbol's own name as a string
 
 ```mathematica
-In[1]:= SymbolName[xyz]
-Out[1]= "xyz"
+In[2]:= SymbolName[xyz]
+Out[2]= "xyz"
 ```
 
 The context prefix is stripped
 
 ```mathematica
-In[2]:= SymbolName[Global`foo]
-Out[2]= "foo"
+In[3]:= SymbolName[Global`foo]
+Out[3]= "foo"
 ```
 
 The result is a String
 
 ```mathematica
-In[3]:= Head[SymbolName[abc]]
-Out[3]= String
+In[4]:= Head[SymbolName[abc]]
+Out[4]= String
 ```
 
 ## Implementation notes
@@ -61,11 +68,11 @@ Wrong arity declines.
 ## References
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
-- Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
-- Tests: [`tests/test_mathar_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathar_regressions.c)
-- Tests: [`tests/test_scoping_semantics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_scoping_semantics.c)
-- Tests: [`tests/test_sum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sum.c)
+- Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
+- Tests: [`tests/test_groebner_logpart.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_logpart.c)
+- Tests: [`tests/test_integrate_generalised_goursat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_generalised_goursat.c)
 
 ## Notes & additional examples
 

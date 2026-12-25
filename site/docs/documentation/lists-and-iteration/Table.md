@@ -71,18 +71,12 @@ In[10]:= Table[If[i == j, 1, 0], {i, 1, 3}, {j, 1, 3}]
 Out[10]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 ```
 
-## Performance
+## Options & behaviour
 
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Interpolation evaluate, 20000 points | 18.9 s | 18.1 s | 0.073 s |
-| Interpolation over 10^5 array | 1.26 s | 4.57 s | 4.44 s |
-| Fit degree-8 polynomial, 5000 points | 0.999 s | 1.29 s | 0.327 s |
-| LeastSquares 2000x20 | 0.496 s | 0.612 s | 0.293 s |
-| Fit trig basis, 5000 points | 0.224 s | 0.409 s | 0.092 s |
-| Fit quadratic, 5000 points | 0.223 s | 0.413 s | 0.141 s |
+**Size limits (review 2, H5).** `Table[expr, {n}]` with a count no memory can hold
+(`Table[1, {10^12}]`) aborts with `General::nomem` up front; it used to grow its
+result by doubling until `realloc` failed. `Do` has no result to size: a long `Do`
+is legitimate and stops under `TimeConstrained` or an interrupt.
 
 ## Implementation notes
 
@@ -181,14 +175,14 @@ For a single iterator the spec is parsed by the shared `iter_spec_parse` (`src/i
 
 ## References
 
-**See also:** [Range](../../lists-and-iteration/Range/), [HoldAll](../../expression-information/HoldAll/), [Do](../../control-flow/Do/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [CompiledFunction](../../control-flow/CompiledFunction/), [Rational](../../arithmetic/Rational/), [Plus](../../arithmetic/Plus/)
+**See also:** [Range](../../lists-and-iteration/Range/), [Do](../../control-flow/Do/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [HoldAll](../../expression-information/HoldAll/), [CompiledFunction](../../control-flow/CompiledFunction/), [Rational](../../arithmetic/Rational/), [Plus](../../arithmetic/Plus/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
-- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
-- Tests: [`tests/test_array_pad.c`](https://github.com/stblake/mathilda/blob/main/tests/test_array_pad.c)
-- Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
+- Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
+- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 
 ## Notes & additional examples
 

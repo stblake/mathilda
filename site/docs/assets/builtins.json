@@ -1,5 +1,13 @@
 [
   {
+    "name": "$AddOnsDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$AddOnsDirectory",
+    "url": "documentation/other-advanced/$AddOnsDirectory/"
+  },
+  {
     "name": "$Assumptions",
     "category": "Simplification",
     "slug": "simplification",
@@ -32,12 +40,36 @@
     "url": "documentation/file-io/$BaseDirectory/"
   },
   {
+    "name": "$BasePacletsDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$BasePacletsDirectory",
+    "url": "documentation/other-advanced/$BasePacletsDirectory/"
+  },
+  {
+    "name": "$BertrandCascadeBudget",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$BertrandCascadeBudget is the CPU-time budget in seconds (default 10) of the Bertrand stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one square root. Past it, or on a decline, Trager runs as before. Infinity removes the budget. An explicit Method -> \"Bertrand\" is unbudgeted.",
+    "url": "documentation/other-advanced/$BertrandCascadeBudget/"
+  },
+  {
     "name": "$BronsteinCascadeBudget",
     "category": "Calculus",
     "slug": "calculus",
     "status": "Stable",
     "summary": "$BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> \"Bronstein\" is unbudgeted.",
     "url": "documentation/calculus/$BronsteinCascadeBudget/"
+  },
+  {
+    "name": "$CacheBaseDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$CacheBaseDirectory",
+    "url": "documentation/other-advanced/$CacheBaseDirectory/"
   },
   {
     "name": "$CloudEvaluation",
@@ -88,6 +120,14 @@
     "url": "documentation/expression-information/$FrontEnd/"
   },
   {
+    "name": "$GuntherCascadeBudget",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "$GuntherCascadeBudget is the CPU-time budget in seconds (default 2) of the GeneralisedGunther stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one radicand. Past it, or on a decline, Trager runs as before; a found answer is then presented under a budget of its own. Infinity removes the budget. An explicit Method -> \"GeneralisedGunther\" uses Integrate`$GeneralisedGuntherBudget.",
+    "url": "documentation/other-advanced/$GuntherCascadeBudget/"
+  },
+  {
     "name": "$HomeDirectory",
     "category": "File I/O",
     "slug": "file-io",
@@ -102,6 +142,22 @@
     "status": "Stable",
     "summary": "$IgnoreEOF",
     "url": "documentation/control-flow/$IgnoreEOF/"
+  },
+  {
+    "name": "$InitialDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$InitialDirectory",
+    "url": "documentation/other-advanced/$InitialDirectory/"
+  },
+  {
+    "name": "$Input",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "$Input",
+    "url": "documentation/file-io/$Input/"
   },
   {
     "name": "$InputFileName",
@@ -120,6 +176,14 @@
     "url": "documentation/file-io/$InstallationDirectory/"
   },
   {
+    "name": "$IterationLimit",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Experimental",
+    "summary": "$IterationLimit",
+    "url": "documentation/control-flow/$IterationLimit/"
+  },
+  {
     "name": "$KernelCount",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -134,6 +198,14 @@
     "status": "Experimental",
     "summary": "$KernelID",
     "url": "documentation/expression-information/$KernelID/"
+  },
+  {
+    "name": "$LaunchDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$LaunchDirectory",
+    "url": "documentation/other-advanced/$LaunchDirectory/"
   },
   {
     "name": "$MachineEpsilon",
@@ -328,6 +400,14 @@
     "url": "documentation/control-flow/$RecursionLimit/"
   },
   {
+    "name": "$RootDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "$RootDirectory",
+    "url": "documentation/other-advanced/$RootDirectory/"
+  },
+  {
     "name": "$SimplifyDebug",
     "category": "Simplification",
     "slug": "simplification",
@@ -392,6 +472,14 @@
     "url": "documentation/time-and-date/$TimeUnit/"
   },
   {
+    "name": "$TopDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$TopDirectory",
+    "url": "documentation/other-advanced/$TopDirectory/"
+  },
+  {
     "name": "$TragerCascadeBudget",
     "category": "Calculus",
     "slug": "calculus",
@@ -400,12 +488,28 @@
     "url": "documentation/calculus/$TragerCascadeBudget/"
   },
   {
+    "name": "$UserAddOnsDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$UserAddOnsDirectory",
+    "url": "documentation/other-advanced/$UserAddOnsDirectory/"
+  },
+  {
     "name": "$UserBaseDirectory",
     "category": "File I/O",
     "slug": "file-io",
     "status": "Experimental",
     "summary": "$UserBaseDirectory",
     "url": "documentation/file-io/$UserBaseDirectory/"
+  },
+  {
+    "name": "$UserBasePacletsDirectory",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "$UserBasePacletsDirectory",
+    "url": "documentation/other-advanced/$UserBasePacletsDirectory/"
   },
   {
     "name": "$UserDocumentsDirectory",
@@ -464,12 +568,28 @@
     "url": "documentation/arithmetic/Abs/"
   },
   {
+    "name": "AbsoluteCorrelationFunction",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "AbsoluteCorrelationFunction[data, hspec] gives (1/n) Sum[x[t+h] x[t]], the autocorrelation of data without removing its mean, at the lags hspec.",
+    "url": "documentation/signal-processing/AbsoluteCorrelationFunction/"
+  },
+  {
     "name": "AbsoluteFileName",
     "category": "File I/O",
     "slug": "file-io",
     "status": "Stable",
     "summary": "AbsoluteFileName[\"name\"]",
     "url": "documentation/file-io/AbsoluteFileName/"
+  },
+  {
+    "name": "AbsoluteOptions",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "AbsoluteOptions[expr]",
+    "url": "documentation/graphics/AbsoluteOptions/"
   },
   {
     "name": "AbsoluteTime",
@@ -728,6 +848,14 @@
     "url": "documentation/string-operations/Alphabet/"
   },
   {
+    "name": "AnalyticSignal",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "AnalyticSignal[x] gives the analytic signal x + I HilbertTransform[x] of the real signal x, from its one-sided discrete spectrum (scipy.signal.hilbert, MATLAB hilbert). AnalyticSignal[x, n] uses an n-point transform (zero-padded or truncated). Abs gives the envelope. A matrix is time x channels. Machine precision.",
+    "url": "documentation/signal-processing/AnalyticSignal/"
+  },
+  {
     "name": "And",
     "category": "Control Flow",
     "slug": "control-flow",
@@ -960,6 +1088,22 @@
     "url": "documentation/arithmetic/Arg/"
   },
   {
+    "name": "ArgMax",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "ArgMax[f, x] / ArgMax[{f, cons}, {x, y, ...}]",
+    "url": "documentation/other-advanced/ArgMax/"
+  },
+  {
+    "name": "ArgMin",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "ArgMin[f, x] / ArgMin[{f, cons}, {x, y, ...}]",
+    "url": "documentation/other-advanced/ArgMin/"
+  },
+  {
     "name": "Array",
     "category": "Lists and Iteration",
     "slug": "lists-and-iteration",
@@ -1008,6 +1152,14 @@
     "url": "documentation/data-structures/ArrayQ/"
   },
   {
+    "name": "ArrayResample",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ArrayResample[array, n] resamples a vector to n values by interpolation; ArrayResample[array, {n1, n2, ...}] resamples each level (n or Scaled[s], which gives Round[(N - 1) s] + 1 values). The first and last samples are kept. Resampling -> \"Linear\" (default), \"Nearest\", \"Quadratic\" or \"Cubic\" (interpolating B-splines of the signal extended by Padding, default \"Fixed\"). Machine precision.",
+    "url": "documentation/signal-processing/ArrayResample/"
+  },
+  {
     "name": "ArrayReshape",
     "category": "Lists and Iteration",
     "slug": "lists-and-iteration",
@@ -1030,6 +1182,14 @@
     "status": "Stable",
     "summary": "AspectRatio",
     "url": "documentation/other-advanced/AspectRatio/"
+  },
+  {
+    "name": "Assert",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Assert[test]",
+    "url": "documentation/control-flow/Assert/"
   },
   {
     "name": "AssociateTo",
@@ -1112,6 +1272,22 @@
     "url": "documentation/linear-algebra/Band/"
   },
   {
+    "name": "BandpassFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BandpassFilter[data, {w1, w2}] applies a bandpass filter to data with a windowed-sinc kernel, frequencies in radians per sample (divided by SampleRate); BandpassFilter[data, {w1, w2}, n] uses n taps and BandpassFilter[data, {w1, w2}, n, wfun] the window wfun (a window function or n values; default HammingWindow). Padding -> \"Fixed\" (default), \"Reflected\", \"Periodic\", a constant or None. An array is filtered along every level.",
+    "url": "documentation/signal-processing/BandpassFilter/"
+  },
+  {
+    "name": "BandstopFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BandstopFilter[data, {w1, w2}] applies a bandstop filter to data with a windowed-sinc kernel, frequencies in radians per sample (divided by SampleRate); BandstopFilter[data, {w1, w2}, n] uses n taps and BandstopFilter[data, {w1, w2}, n, wfun] the window wfun (a window function or n values; default HammingWindow). Padding -> \"Fixed\" (default), \"Reflected\", \"Periodic\", a constant or None. An array is filtered along every level.",
+    "url": "documentation/signal-processing/BandstopFilter/"
+  },
+  {
     "name": "BarChart",
     "category": "Graphics",
     "slug": "graphics",
@@ -1136,6 +1312,30 @@
     "url": "documentation/special-functions/BarnesG/"
   },
   {
+    "name": "BartlettHannWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BartlettHannWindow[x] gives the BartlettHannWindow window function of x: 31/50 - 12/25 Abs[x] + 19/50 Cos[2 Pi x] for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/BartlettHannWindow/"
+  },
+  {
+    "name": "BartlettWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BartlettWindow[x] gives the BartlettWindow window function of x: 1 - 2 Abs[x] for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/BartlettWindow/"
+  },
+  {
+    "name": "BaseForm",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "BaseForm[expr, b]",
+    "url": "documentation/string-operations/BaseForm/"
+  },
+  {
     "name": "Begin",
     "category": "Scoping Constructs",
     "slug": "scoping-constructs",
@@ -1158,6 +1358,14 @@
     "status": "Stable",
     "summary": "BernoulliB[n]",
     "url": "documentation/special-functions/BernoulliB/"
+  },
+  {
+    "name": "BesselFilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BesselFilterModel[n] designs an analog lowpass Bessel (maximally flat delay) filter of order n with a -3 dB cutoff of 1; BesselFilterModel[{n, wc}] puts the cutoff at wc; {\"Lowpass\" | \"Highpass\", n, wc} and {\"Bandpass\" | \"Bandstop\", n, {w1, w2}} give the band types; {\"Lowpass\", {wp, ws}, {ap, as}}, {\"Highpass\", {ws, wp}, {as, ap}}, {\"Bandpass\", {ws1, wp1, wp2, ws2}, {as, ap}} and {\"Bandstop\", {wp1, ws1, ws2, wp2}, {ap, as}} choose the least order meeting the attenuations (dB). A second argument names the variable. The result is a TransferFunctionModel.",
+    "url": "documentation/signal-processing/BesselFilterModel/"
   },
   {
     "name": "BesselI",
@@ -1232,6 +1440,14 @@
     "url": "documentation/graphs/BetweennessCentrality/"
   },
   {
+    "name": "BinCounts",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "BinCounts[data]",
+    "url": "documentation/statistics/BinCounts/"
+  },
+  {
     "name": "Binarize",
     "category": "Image Processing",
     "slug": "image-processing",
@@ -1246,6 +1462,14 @@
     "status": "Stable",
     "summary": "Binomial[n, m]",
     "url": "documentation/arithmetic/Binomial/"
+  },
+  {
+    "name": "BinomialDistribution",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "BinomialDistribution[n, p] represents the binomial distribution of the number of successes in n >= 0 trials of probability p: PDF Binomial[n, k] p^k (1-p)^(n-k), Mean n p, Variance n p (1-p). Supported by PDF, CDF (a step function), Quantile (least k with CDF >= q) and InverseCDF.",
+    "url": "documentation/other-advanced/BinomialDistribution/"
   },
   {
     "name": "BipartiteGraphQ",
@@ -1344,6 +1568,30 @@
     "url": "documentation/other-advanced/Black/"
   },
   {
+    "name": "BlackmanHarrisWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BlackmanHarrisWindow[x] gives the BlackmanHarrisWindow window function of x: (35875 + 48829 Cos[2 Pi x] + 14128 Cos[4 Pi x] + 1168 Cos[6 Pi x])/100000 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/BlackmanHarrisWindow/"
+  },
+  {
+    "name": "BlackmanNuttallWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BlackmanNuttallWindow[x] gives the BlackmanNuttallWindow window function of x: (3635819 + 4891775 Cos[2 Pi x] + 1365995 Cos[4 Pi x] + 106411 Cos[6 Pi x])/10000000 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/BlackmanNuttallWindow/"
+  },
+  {
+    "name": "BlackmanWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BlackmanWindow[x] gives the BlackmanWindow window function of x: 21/50 + Cos[2 Pi x]/2 + 2/25 Cos[4 Pi x] for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/BlackmanWindow/"
+  },
+  {
     "name": "Blank",
     "category": "Pattern Matching",
     "slug": "pattern-matching",
@@ -1376,12 +1624,28 @@
     "url": "documentation/scoping-constructs/Block/"
   },
   {
+    "name": "BlockMap",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "BlockMap[f, list, n]",
+    "url": "documentation/functional-programming/BlockMap/"
+  },
+  {
     "name": "Blue",
     "category": "Other & Advanced",
     "slug": "other-advanced",
     "status": "Experimental",
     "summary": "Blue",
     "url": "documentation/other-advanced/Blue/"
+  },
+  {
+    "name": "BohmanWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "BohmanWindow[x] gives the BohmanWindow window function of x: (1 - 2 Abs[x]) Cos[2 Pi Abs[x]] + Sin[2 Pi Abs[x]]/Pi for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/BohmanWindow/"
   },
   {
     "name": "Boole",
@@ -1392,12 +1656,28 @@
     "url": "documentation/control-flow/Boole/"
   },
   {
+    "name": "BooleanMinimize",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "BooleanMinimize[expr]",
+    "url": "documentation/control-flow/BooleanMinimize/"
+  },
+  {
     "name": "BooleanQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "BooleanQ[expr] gives True if expr is either True or False, and False otherwise. Unlike TrueQ it tests the symbol, so BooleanQ[False] is True.",
-    "url": "documentation/other-advanced/BooleanQ/"
+    "url": "documentation/expression-information/BooleanQ/"
+  },
+  {
+    "name": "BooleanTable",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "BooleanTable[expr, {a1, ..., an}]",
+    "url": "documentation/control-flow/BooleanTable/"
   },
   {
     "name": "BoxMatrix",
@@ -1422,6 +1702,14 @@
     "status": "Experimental",
     "summary": "Brown",
     "url": "documentation/other-advanced/Brown/"
+  },
+  {
+    "name": "ButterworthFilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ButterworthFilterModel[n] designs an analog lowpass Butterworth filter of order n with a -3 dB cutoff of 1; ButterworthFilterModel[{n, wc}] puts the cutoff at wc; {\"Lowpass\" | \"Highpass\", n, wc} and {\"Bandpass\" | \"Bandstop\", n, {w1, w2}} give the band types; {\"Lowpass\", {wp, ws}, {ap, as}}, {\"Highpass\", {ws, wp}, {as, ap}}, {\"Bandpass\", {ws1, wp1, wp2, ws2}, {as, ap}} and {\"Bandstop\", {wp1, ws1, ws2, wp2}, {ap, as}} choose the least order meeting the attenuations (dB). A second argument names the variable. The result is a TransferFunctionModel.",
+    "url": "documentation/signal-processing/ButterworthFilterModel/"
   },
   {
     "name": "Byte",
@@ -1496,6 +1784,14 @@
     "url": "documentation/special-functions/CarlsonRF/"
   },
   {
+    "name": "CarmichaelLambda",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "CarmichaelLambda[n]",
+    "url": "documentation/number-theory/CarmichaelLambda/"
+  },
+  {
     "name": "Cases",
     "category": "Data Structures",
     "slug": "data-structures",
@@ -1510,6 +1806,14 @@
     "status": "Stable",
     "summary": "Catalan",
     "url": "documentation/mathematical-constants/Catalan/"
+  },
+  {
+    "name": "CatalanNumber",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "CatalanNumber[n]",
+    "url": "documentation/arithmetic/CatalanNumber/"
   },
   {
     "name": "Catch",
@@ -1542,6 +1846,14 @@
     "status": "Stable",
     "summary": "CentralMoment[data, r]",
     "url": "documentation/statistics/CentralMoment/"
+  },
+  {
+    "name": "CepstrumArray",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "CepstrumArray[list] gives the power cepstrum Abs[InverseFourier[Log[Abs[Fourier[list]]^2]]]^2 of list, with FourierParameters -> {1, -1}. Machine precision.",
+    "url": "documentation/signal-processing/CepstrumArray/"
   },
   {
     "name": "Character",
@@ -1592,6 +1904,22 @@
     "url": "documentation/other-advanced/ChartStyle/"
   },
   {
+    "name": "Chebyshev1FilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "Chebyshev1FilterModel[n] designs an analog lowpass Chebyshev type I (3.0103 dB ripple) filter of order n with a -3 dB cutoff of 1; Chebyshev1FilterModel[{n, wc}] puts the cutoff at wc; {\"Lowpass\" | \"Highpass\", n, wc} and {\"Bandpass\" | \"Bandstop\", n, {w1, w2}} give the band types; {\"Lowpass\", {wp, ws}, {ap, as}}, {\"Highpass\", {ws, wp}, {as, ap}}, {\"Bandpass\", {ws1, wp1, wp2, ws2}, {as, ap}} and {\"Bandstop\", {wp1, ws1, ws2, wp2}, {ap, as}} choose the least order meeting the attenuations (dB). A second argument names the variable. The result is a TransferFunctionModel.",
+    "url": "documentation/signal-processing/Chebyshev1FilterModel/"
+  },
+  {
+    "name": "Chebyshev2FilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "Chebyshev2FilterModel[n] designs an analog lowpass Chebyshev type II (stopband gain 1 - 1/Sqrt[2]) filter of order n with a -3 dB cutoff of 1; Chebyshev2FilterModel[{n, wc}] puts the cutoff at wc; {\"Lowpass\" | \"Highpass\", n, wc} and {\"Bandpass\" | \"Bandstop\", n, {w1, w2}} give the band types; {\"Lowpass\", {wp, ws}, {ap, as}}, {\"Highpass\", {ws, wp}, {as, ap}}, {\"Bandpass\", {ws1, wp1, wp2, ws2}, {as, ap}} and {\"Bandstop\", {wp1, ws1, ws2, wp2}, {ap, as}} choose the least order meeting the attenuations (dB). A second argument names the variable. The result is a TransferFunctionModel.",
+    "url": "documentation/signal-processing/Chebyshev2FilterModel/"
+  },
+  {
     "name": "ChebyshevT",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -1624,12 +1952,36 @@
     "url": "documentation/control-flow/CheckAbort/"
   },
   {
+    "name": "ChiSquareDistribution",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "ChiSquareDistribution[nu] represents the chi-square distribution with nu > 0 degrees of freedom: PDF x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2]) for x > 0, CDF GammaRegularized[nu/2, 0, x/2], Mean nu, Variance 2 nu. Quantile and InverseCDF give 2 InverseGammaRegularized[nu/2, 0, q].",
+    "url": "documentation/other-advanced/ChiSquareDistribution/"
+  },
+  {
     "name": "ChineseRemainder",
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
     "summary": "ChineseRemainder[{r1, r2, ...}, {m1, m2, ...}]",
     "url": "documentation/number-theory/ChineseRemainder/"
+  },
+  {
+    "name": "ChirpSignal",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ChirpSignal[t, {f0, t1, f1}] gives Cos[phase[t]] of a linear frequency sweep from f0 at t = 0 to f1 at t = t1 (scipy.signal.chirp, MATLAB chirp). ChirpSignal[t, {f0, t1, f1}, method] with method \"Linear\", \"Quadratic\", \"Logarithmic\" or \"Hyperbolic\". Options Phase -> phi (radians) and VertexZero -> True (the quadratic's vertex at t = 0).",
+    "url": "documentation/signal-processing/ChirpSignal/"
+  },
+  {
+    "name": "ChirpZTransform",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ChirpZTransform[x, m, w, a] gives the m values Sum[x[[n+1]] a^-n w^(n k), {n, 0, Length[x]-1}] for k = 0 .. m-1, the z-transform of x on the spiral a w^-k, by Bluestein's algorithm (scipy.signal.czt, MATLAB czt). Defaults m = Length[x], w = Exp[-2 Pi I/m], a = 1, which give the discrete Fourier transform. A matrix is time x channels.",
+    "url": "documentation/signal-processing/ChirpZTransform/"
   },
   {
     "name": "CholeskyDecomposition",
@@ -1792,6 +2144,22 @@
     "url": "documentation/image-processing/ColorReplace/"
   },
   {
+    "name": "CombFilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "CombFilterModel[{w0, Q}] gives the digital comb filter with notches at the multiples of w0 radians per sample (2 Pi/w0 an integer); CombFilterModel[{\"Peak\", w0, Q}] the peaking comb, with peaks at the odd multiples of w0/2 and zeros at the multiples of w0 (iircomb with pass_zero=False).",
+    "url": "documentation/signal-processing/CombFilterModel/"
+  },
+  {
+    "name": "CombinerFunction",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "CombinerFunction",
+    "url": "documentation/other-advanced/CombinerFunction/"
+  },
+  {
     "name": "Commonest",
     "category": "Statistics",
     "slug": "statistics",
@@ -1872,6 +2240,14 @@
     "url": "documentation/arithmetic/Complex/"
   },
   {
+    "name": "ComplexCepstrum",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ComplexCepstrum[x] gives {xhat, nd}: the complex cepstrum of x, computed from the unwrapped phase with the linear phase of nd samples of delay removed (cceps); ComplexCepstrum[x, n] uses n points.",
+    "url": "documentation/signal-processing/ComplexCepstrum/"
+  },
+  {
     "name": "ComplexExpand",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -1910,6 +2286,22 @@
     "status": "Stable",
     "summary": "ComposeList[{f1, f2, ...}, x]",
     "url": "documentation/expression-information/ComposeList/"
+  },
+  {
+    "name": "ComposeSeries",
+    "category": "Power Series",
+    "slug": "power-series",
+    "status": "Stable",
+    "summary": "ComposeSeries[s1, s2, ...]",
+    "url": "documentation/power-series/ComposeSeries/"
+  },
+  {
+    "name": "CompositeQ",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "CompositeQ[n]",
+    "url": "documentation/number-theory/CompositeQ/"
   },
   {
     "name": "Composition",
@@ -1976,6 +2368,14 @@
     "url": "documentation/hypergraphs/ConnectedHypergraphQ/"
   },
   {
+    "name": "ConnesWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ConnesWindow[x] gives the ConnesWindow window function of x: (1 - 4 x^2)^2 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/ConnesWindow/"
+  },
+  {
     "name": "ConstantArray",
     "category": "Lists and Iteration",
     "slug": "lists-and-iteration",
@@ -2024,6 +2424,14 @@
     "url": "documentation/graphics/ContourPlot/"
   },
   {
+    "name": "ContourPlot3D",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "ContourPlot3D[f == g, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]",
+    "url": "documentation/graphics/ContourPlot3D/"
+  },
+  {
     "name": "ContourShading",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -2046,6 +2454,14 @@
     "status": "Experimental",
     "summary": "Contours",
     "url": "documentation/other-advanced/Contours/"
+  },
+  {
+    "name": "Convergents",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "Convergents[{a0, a1, ..., an}] gives the convergents p_k/q_k of the continued fraction with those terms, from p_k = a_k p_(k-1) + p_(k-2) and q_k = a_k q_(k-1) + q_(k-2) with numerator and denominator expanded; the terms may be symbolic.",
+    "url": "documentation/number-theory/Convergents/"
   },
   {
     "name": "ConvexHullRegion",
@@ -2078,6 +2494,14 @@
     "status": "Stable",
     "summary": "Correlation[v, w]",
     "url": "documentation/statistics/Correlation/"
+  },
+  {
+    "name": "CorrelationFunction",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "CorrelationFunction[data, hspec] gives the sample autocorrelation of data (its autocovariance divided by the lag-0 value) at the lags hspec: h, {hmax}, {hmin, hmax} or {hmin, hmax, dh}.",
+    "url": "documentation/signal-processing/CorrelationFunction/"
   },
   {
     "name": "Cos",
@@ -2118,6 +2542,14 @@
     "status": "Stable",
     "summary": "CosineDistance[u, v]",
     "url": "documentation/lists-and-iteration/CosineDistance/"
+  },
+  {
+    "name": "CosineWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "CosineWindow[x] gives the CosineWindow window function of x, Cos[Pi x]^a for |x| <= 1/2 and 0 outside, with a = 1; CosineWindow[x, a] uses the parameter a.",
+    "url": "documentation/signal-processing/CosineWindow/"
   },
   {
     "name": "Cot",
@@ -2192,12 +2624,28 @@
     "url": "documentation/statistics/Covariance/"
   },
   {
+    "name": "CovarianceFunction",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "CovarianceFunction[data, hspec] gives the sample autocovariance (1/n) Sum[(x[t+h] - mu) (x[t] - mu)] of data at the lags hspec: h, {hmax}, {hmin, hmax} or {hmin, hmax, dh}.",
+    "url": "documentation/signal-processing/CovarianceFunction/"
+  },
+  {
     "name": "Cross",
     "category": "Linear Algebra",
     "slug": "linear-algebra",
     "status": "Stable",
     "summary": "Cross[a, b]",
     "url": "documentation/linear-algebra/Cross/"
+  },
+  {
+    "name": "CrossSpectralDensity",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "CrossSpectralDensity[x, y, opts] gives {f, Pxy}, the frequencies and Welch's estimate of the cross power spectral density of x and y, Pxy = Mean[Conjugate[X] Y] over the windowed segments (csd, cpsd). The options of WelchSpectrum.",
+    "url": "documentation/signal-processing/CrossSpectralDensity/"
   },
   {
     "name": "Csc",
@@ -2272,6 +2720,14 @@
     "url": "documentation/lists-and-iteration/Cycles/"
   },
   {
+    "name": "Cyclotomic",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "Cyclotomic[n, x]",
+    "url": "documentation/number-theory/Cyclotomic/"
+  },
+  {
     "name": "CylindricalDecomposition",
     "category": "Solutions of Equations",
     "slug": "solutions-of-equations",
@@ -2296,6 +2752,14 @@
     "url": "documentation/calculus/DSolve/"
   },
   {
+    "name": "Darker",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Darker[color]",
+    "url": "documentation/graphics/Darker/"
+  },
+  {
     "name": "DataType",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -2312,6 +2776,14 @@
     "url": "documentation/time-and-date/DateList/"
   },
   {
+    "name": "DateString",
+    "category": "Time and Date",
+    "slug": "time-and-date",
+    "status": "Stable",
+    "summary": "DateString[]",
+    "url": "documentation/time-and-date/DateString/"
+  },
+  {
     "name": "DaubechiesWavelet",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -2326,6 +2798,22 @@
     "status": "Stable",
     "summary": "Decapitalize[\"string\"]",
     "url": "documentation/string-operations/Decapitalize/"
+  },
+  {
+    "name": "Decimate",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "Decimate[list, q] keeps every q-th sample after zero-phase anti-alias filtering with an order 8 Chebyshev type I filter (0.05 dB ripple, cutoff 0.8/q of Nyquist); Decimate[list, q, n] sets the order; Method -> \"FIR\" uses a Hamming-window FIR of order 20 q instead.",
+    "url": "documentation/signal-processing/Decimate/"
+  },
+  {
+    "name": "DeclarePackage",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "DeclarePackage[\"context`\", {\"name1\", \"name2\", ...}] declares that Needs[\"context`\"]",
+    "url": "documentation/expression-information/DeclarePackage/"
   },
   {
     "name": "Decompose",
@@ -2486,6 +2974,14 @@
     "status": "Stable",
     "summary": "Det[m]",
     "url": "documentation/linear-algebra/Det/"
+  },
+  {
+    "name": "Detrend",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "Detrend[x] removes the least-squares straight line from x; Detrend[x, n] removes the least-squares polynomial of degree n (0: the mean); Detrend[x, n, {b1, b2, ...}] fits each segment between the 1-based breakpoints on its own (scipy.signal.detrend, MATLAB detrend). A matrix is time x channels. Machine precision.",
+    "url": "documentation/signal-processing/Detrend/"
   },
   {
     "name": "Diagonal",
@@ -2696,12 +3192,28 @@
     "url": "documentation/special-functions/DirichletL/"
   },
   {
+    "name": "DirichletWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "DirichletWindow[x] gives the DirichletWindow window function of x: 1 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/DirichletWindow/"
+  },
+  {
     "name": "Discard",
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
     "summary": "Discard[expr, crit]",
     "url": "documentation/data-structures/Discard/"
+  },
+  {
+    "name": "DiscretePlot",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "DiscretePlot[f, {n, nmin, nmax, dn}, opts...]",
+    "url": "documentation/graphics/DiscretePlot/"
   },
   {
     "name": "Discriminant",
@@ -2784,6 +3296,14 @@
     "url": "documentation/number-theory/DivisorSigma/"
   },
   {
+    "name": "DivisorSum",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "DivisorSum[n, form]",
+    "url": "documentation/number-theory/DivisorSum/"
+  },
+  {
     "name": "Divisors",
     "category": "Number Theory",
     "slug": "number-theory",
@@ -2814,6 +3334,14 @@
     "status": "Stable",
     "summary": "DownValues[s] gives a list of down-value rules for s.",
     "url": "documentation/assignment-and-rules/DownValues/"
+  },
+  {
+    "name": "Downsample",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "Downsample[array, n] keeps every n-th element of array, starting with the first; Downsample[array, n, k] starts with the k-th. n and k may be lists, one per level; a single n applies to every level of a rectangular array.",
+    "url": "documentation/signal-processing/Downsample/"
   },
   {
     "name": "Drop",
@@ -3048,6 +3576,14 @@
     "url": "documentation/special-functions/EllipticF/"
   },
   {
+    "name": "EllipticFilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "EllipticFilterModel[n] designs an analog lowpass elliptic (3.0103 dB ripple, stopband gain 1 - 1/Sqrt[2]) filter of order n with a -3 dB cutoff of 1; EllipticFilterModel[{n, wc}] puts the cutoff at wc; {\"Lowpass\" | \"Highpass\", n, wc} and {\"Bandpass\" | \"Bandstop\", n, {w1, w2}} give the band types; {\"Lowpass\", {wp, ws}, {ap, as}}, {\"Highpass\", {ws, wp}, {as, ap}}, {\"Bandpass\", {ws1, wp1, wp2, ws2}, {as, ap}} and {\"Bandstop\", {wp1, ws1, ws2, wp2}, {ap, as}} choose the least order meeting the attenuations (dB). A second argument names the variable. The result is a TransferFunctionModel.",
+    "url": "documentation/signal-processing/EllipticFilterModel/"
+  },
+  {
     "name": "EllipticK",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -3126,6 +3662,14 @@
     "status": "Stable",
     "summary": "lhs == rhs or Equal[lhs, rhs]",
     "url": "documentation/comparisons/Equal/"
+  },
+  {
+    "name": "EquirippleFilterKernel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "EquirippleFilterKernel[{{{a1, b1}, ...}, {g1, ...}}, n] gives the length-n linear-phase FIR kernel minimising the maximum weighted error over the bands {ai, bi} (radians per sample) with gains gi (Parks-McClellan, remez); a third element {wt1, ...} weights the bands.",
+    "url": "documentation/signal-processing/EquirippleFilterKernel/"
   },
   {
     "name": "Equivalent",
@@ -3222,6 +3766,14 @@
     "status": "Stable",
     "summary": "EvenQ[n] gives True if n is an even integer (Integer or BigInt), False otherwise.",
     "url": "documentation/expression-information/EvenQ/"
+  },
+  {
+    "name": "ExactBlackmanWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ExactBlackmanWindow[x] gives the ExactBlackmanWindow window function of x: (3969 + 4620 Cos[2 Pi x] + 715 Cos[4 Pi x])/9304 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/ExactBlackmanWindow/"
   },
   {
     "name": "ExactNumberQ",
@@ -3392,6 +3944,22 @@
     "url": "documentation/flint/FactorSquareFree/"
   },
   {
+    "name": "FLINT`FieldRowReduce",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`FieldRowReduce[a, x, opts] gives {r, pivots}: r the reduced row echelon form of the scalar matrix a over the field K (zero rows last) and pivots its 1-based pivot columns. K and opts as for FLINT`PolynomialHermiteForm, including \"Parameters\" -> {p1, ...} for Q(p1, ...)[t]/(mu); x names no variable of a. Computed via FLINT gr_mat_rref_fflu. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/FieldRowReduce/"
+  },
+  {
+    "name": "FLINT`FiniteFieldReduce",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`FiniteFieldReduce[e, Modulus -> p] gives the polynomial expression e over GF(p): expanded, every coefficient in {0, ..., p-1} (rational coefficients map through the inverse of their denominators). With Extension -> {t, mu} it also reduces modulo mu(t), giving the canonical form over GF(p)[t]/(mu) (t-degree < deg mu). Every other symbol is a variable. Every leaf is mapped into GF(p) and products and powers are reduced (modulo mu too) as they are formed; \"Direct\" -> False expands over Q first and reduces once (the same result). Returns unevaluated if e is not a polynomial over Q in symbols, a denominator is divisible by p, p is not a word-size prime, or mu is not a polynomial in t of positive degree.",
+    "url": "documentation/flint/FiniteFieldReduce/"
+  },
+  {
     "name": "FLINT`HurwitzZeta",
     "category": "FLINT context",
     "slug": "flint",
@@ -3432,6 +4000,14 @@
     "url": "documentation/flint/PolyGamma/"
   },
   {
+    "name": "FLINT`PolynomialCharacteristicPolynomial",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialCharacteristicPolynomial[m, x, opts] gives the coefficient list {c_0, ..., c_n} of det(T IdentityMatrix[n] - m) = Sum_k c_k T^k for the square polynomial matrix m over K[x], by Berkowitz's division-free algorithm. K and the field opts as for FLINT`PolynomialHermiteForm. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialCharacteristicPolynomial/"
+  },
+  {
     "name": "FLINT`PolynomialDetAdjugate",
     "category": "FLINT context",
     "slug": "flint",
@@ -3456,6 +4032,14 @@
     "url": "documentation/flint/PolynomialFieldGCD/"
   },
   {
+    "name": "FLINT`PolynomialFieldResultant",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialFieldResultant[a, b, x, opts] gives the resultant of a and b in K[x], an element of K. K and opts as for FLINT`PolynomialQuotientRemainder (Q, GF(p) with Modulus -> p, Q[t]/(mu) with Extension -> {t, mu}). 0 when a or b is 0. Computed via FLINT gr_poly_resultant. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialFieldResultant/"
+  },
+  {
     "name": "FLINT`PolynomialGCD",
     "category": "FLINT context",
     "slug": "flint",
@@ -3472,6 +4056,30 @@
     "url": "documentation/flint/PolynomialHermiteForm/"
   },
   {
+    "name": "FLINT`PolynomialLinearSolve",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialLinearSolve[a, b, x, opts] gives {X, d} with a . X == d b, X a polynomial matrix and d a nonzero polynomial, for the square nonsingular polynomial matrix a over K[x], K = Q or GF(p) (Modulus -> p), by fraction-free solving. Returns unevaluated if a is singular or out of scope.",
+    "url": "documentation/flint/PolynomialLinearSolve/"
+  },
+  {
+    "name": "FLINT`PolynomialPowerPrincipalRow",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialPowerPrincipalRow[m, x, {nmin, nmax}, shifts, den, table, opts] is {n, v}: the least n in nmin..nmax for which the ideal I^n, I = rows(m)/den in the algebra with structure constants table (as for \"Products\"), has an element regular at infinity, and the row v of the weak Popov form of its Hermite form that is one (the element v/den^n), computed from images modulo primes and NOT certified; None when two primes show no such n; unevaluated otherwise. Over Q and Q(theta) (Extension -> {t, mu}).",
+    "url": "documentation/flint/PolynomialPowerPrincipalRow/"
+  },
+  {
+    "name": "FLINT`PolynomialPrincipalRow",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialPrincipalRow[m, x, shifts, den, opts] decides, for the square upper triangular m over K[x] (K = Q, or Q(theta) by Extension -> {t, mu}), whether its row module has a nonzero v with deg v_j + shifts[[j]] <= deg den: None when a reduction modulo one prime of K proves there is none, {i, v} with v row i of FLINT`PolynomialWeakPopovForm[m, x, shifts] (the first such row, reconstructed alone by the certified multi-modular kernel), unevaluated when neither applies.",
+    "url": "documentation/flint/PolynomialPrincipalRow/"
+  },
+  {
     "name": "FLINT`PolynomialQuotientRemainder",
     "category": "FLINT context",
     "slug": "flint",
@@ -3480,11 +4088,27 @@
     "url": "documentation/flint/PolynomialQuotientRemainder/"
   },
   {
+    "name": "FLINT`PolynomialReducedCoordinates",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialReducedCoordinates[R, shifts, V, x, opts] gives the coordinates over K[x] of the rows of V on the rows of the square polynomial matrix R, R reduced at infinity for the column shifts (the leading coefficient vectors of its rows, at the greatest deg + shift, independent over K), by division at infinity. K and the field opts as for FLINT`PolynomialHermiteForm. Returns unevaluated if R is not reduced or a row of V is not in its row module.",
+    "url": "documentation/flint/PolynomialReducedCoordinates/"
+  },
+  {
+    "name": "FLINT`PolynomialStructureConstants",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialStructureConstants[R, Winv, gl, L, x, opts] gives the structure constants T of the basis w_i = Sum_j R[[i, j]] y^(j-1) / L of the curve Sum_j gl[[j]] y^(j-1) = 0 (gl[[-1]] a nonzero constant), with Winv[[a]] the polynomial coordinates of y^(a-1) on the basis: w_i w_j = Sum_k T[[i, j, k]] w_k, the T polynomials in x. K and the field opts as for FLINT`PolynomialHermiteForm. Computed via FLINT gr_poly. Returns unevaluated if out of scope or not integral.",
+    "url": "documentation/flint/PolynomialStructureConstants/"
+  },
+  {
     "name": "FLINT`PolynomialWeakPopovForm",
     "category": "FLINT context",
     "slug": "flint",
     "status": "Stable",
-    "summary": "FLINT`PolynomialWeakPopovForm[m, x, shifts, opts] reduces the rows of the polynomial matrix m over K[x] (same module) until their leading columns are distinct: the leading column of a row maximises k deg(e_j) + shifts[[j]], k given by \"DegreeScale\" -> k (default 1), and two rows with the same leading column are reduced by cancelling the leading term of the one of greater key against x^s times the other. K and the field opts as for FLINT`PolynomialHermiteForm. Computed via FLINT gr_poly. Returns unevaluated if out of scope.",
+    "summary": "FLINT`PolynomialWeakPopovForm[m, x, shifts, opts] reduces the rows of the polynomial matrix m over K[x] (same module) until their leading columns are distinct: the leading column of a row maximises k deg(e_j) + shifts[[j]], k given by \"DegreeScale\" -> k (default 1), and two rows with the same leading column are reduced by cancelling the leading term of the one of greater key against x^s times the other. K and the field opts as for FLINT`PolynomialHermiteForm. Over Q and Q(theta), with \"Modular\" -> True, a square upper triangular m (a Hermite form) and \"DegreeScale\" -> 1 is reduced by the certified multi-modular kernel (the same form, from images mod primes; default False: the direct reduction). Computed via FLINT gr_poly. Returns unevaluated if out of scope.",
     "url": "documentation/flint/PolynomialWeakPopovForm/"
   },
   {
@@ -3752,6 +4376,14 @@
     "url": "documentation/graphs/FindEulerianCycle/"
   },
   {
+    "name": "FindFit",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "FindFit[data, expr, pars, vars] finds numerical values of the parameters pars that make expr the best fit to data as a function of vars; the result is {p1 -> v1, ...}.",
+    "url": "documentation/numerical-calculus/FindFit/"
+  },
+  {
     "name": "FindGraphIsomorphism",
     "category": "Graphs",
     "slug": "graphs",
@@ -3862,6 +4494,14 @@
     "status": "Stable",
     "summary": "FindPath[g, s, t] finds a path from s to t, as {vertex list}, or {} (depth-first, linear time). FindPath[g, s, t, k] finds a path with at most k edges, FindPath[g, s, t, {k}] exactly k, {kmin, kmax} in a range; FindPath[g, s, t, kspec, n] finds at most n paths (n or All), shortest first. Length-bounded searches give up (unevaluated) after 5*10^7 steps.",
     "url": "documentation/graphs/FindPath/"
+  },
+  {
+    "name": "FindPeaks",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "FindPeaks[list] gives {{position, value}, ...} for the peaks of list that survive Gaussian blurring (scale space). FindPeaks[list, sigma, s, t] blurs at scale sigma (default 2/3), keeps peaks of sharpness (minus the second difference) at least s and of value at least t. A plateau reports its midpoint; the ends count (reflected). For scipy.signal.find_peaks and its selection options (Height, Threshold, Distance, Prominence, Width, PlateauSize) see SignalPeaks.",
+    "url": "documentation/signal-processing/FindPeaks/"
   },
   {
     "name": "FindRoot",
@@ -3984,6 +4624,14 @@
     "url": "documentation/expression-information/Flat/"
   },
   {
+    "name": "FlatTopWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "FlatTopWindow[x] gives the FlatTopWindow window function of x: (215578947 + 416631580 Cos[2 Pi x] + 277263158 Cos[4 Pi x] + 83578947 Cos[6 Pi x] + 6947368 Cos[8 Pi x])/1000000000 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/FlatTopWindow/"
+  },
+  {
     "name": "Flatten",
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
@@ -4022,6 +4670,38 @@
     "status": "Stable",
     "summary": "FoldList[f, x, list]",
     "url": "documentation/data-structures/FoldList/"
+  },
+  {
+    "name": "FoldPair",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "FoldPair[f, y0, list]",
+    "url": "documentation/functional-programming/FoldPair/"
+  },
+  {
+    "name": "FoldPairList",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "FoldPairList[f, y0, {a1, ..., an}]",
+    "url": "documentation/functional-programming/FoldPairList/"
+  },
+  {
+    "name": "FoldWhile",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "FoldWhile[f, x, {a1, a2, ...}, test]",
+    "url": "documentation/functional-programming/FoldWhile/"
+  },
+  {
+    "name": "FoldWhileList",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "FoldWhileList[f, x, list, test]",
+    "url": "documentation/functional-programming/FoldWhileList/"
   },
   {
     "name": "For",
@@ -4072,6 +4752,14 @@
     "url": "documentation/fourier-transforms/Fourier/"
   },
   {
+    "name": "FourierCosTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "FourierCosTransform[f, t, w]",
+    "url": "documentation/calculus/FourierCosTransform/"
+  },
+  {
     "name": "FourierDCT",
     "category": "Fourier Transforms",
     "slug": "fourier-transforms",
@@ -4094,6 +4782,30 @@
     "status": "Experimental",
     "summary": "FourierParameters is an option for Fourier and InverseFourier that",
     "url": "documentation/other-advanced/FourierParameters/"
+  },
+  {
+    "name": "FourierResample",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "FourierResample[x, n] resamples x to n samples by zero-padding or truncating its discrete Fourier transform (scipy.signal.resample, MATLAB interpft). The signal is treated as periodic. A matrix x is time x channels. Machine precision.",
+    "url": "documentation/signal-processing/FourierResample/"
+  },
+  {
+    "name": "FourierSinTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "FourierSinTransform[f, t, w]",
+    "url": "documentation/calculus/FourierSinTransform/"
+  },
+  {
+    "name": "FourierTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "FourierTransform[f, t, w]",
+    "url": "documentation/calculus/FourierTransform/"
   },
   {
     "name": "FractionalPart",
@@ -4134,6 +4846,30 @@
     "status": "Stable",
     "summary": "FreeQ[expr, form]",
     "url": "documentation/expression-information/FreeQ/"
+  },
+  {
+    "name": "FrequencyResponse",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "FrequencyResponse[sys, {w1, w2, ...}] gives the frequency response of a single-input single-output system at the angular frequencies wi: H(I w) for a continuous-time model, H(E^(I w tau)) for a discrete-time one; FrequencyResponse[sys, n] samples n frequencies on [0, Pi/tau) (freqz).",
+    "url": "documentation/signal-processing/FrequencyResponse/"
+  },
+  {
+    "name": "FrequencyResponseFit",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "FrequencyResponseFit[{w, h}, {nb, na}] gives the discrete-time TransferFunctionModel whose frequency response best fits h at the frequencies w (radians per sample) in the equation-error sense (invfreqz); SamplingPeriod -> None fits a continuous-time model in s (invfreqs).",
+    "url": "documentation/signal-processing/FrequencyResponseFit/"
+  },
+  {
+    "name": "FrequencySamplingFilterKernel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "FrequencySamplingFilterKernel[{{f1, ..., fk}, {g1, ..., gk}}, n, w] gives the length-n FIR kernel whose response interpolates the gains gi at the frequencies fi (0 = f1 <= ... <= fk = Pi, radians per sample), windowed by w (default \"Hamming\"; None for no window) (firwin2).",
+    "url": "documentation/signal-processing/FrequencySamplingFilterKernel/"
   },
   {
     "name": "FresnelC",
@@ -4240,6 +4976,14 @@
     "url": "documentation/special-functions/Gamma/"
   },
   {
+    "name": "GammaRegularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "GammaRegularized[a, z]",
+    "url": "documentation/special-functions/GammaRegularized/"
+  },
+  {
     "name": "Gather",
     "category": "Data Structures",
     "slug": "data-structures",
@@ -4272,6 +5016,30 @@
     "url": "documentation/image-processing/GaussianMatrix/"
   },
   {
+    "name": "GaussianPulse",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "GaussianPulse[t, fc, bw] gives the Gaussian-modulated sinusoid Exp[-a t^2] Cos[2 Pi fc t] whose spectrum is ReferenceLevel dB (default -6) down at the fractional bandwidth bw around fc (scipy.signal.gausspulse, MATLAB gauspuls). GaussianPulse[t, fc, bw, part] with part \"InPhase\", \"Quadrature\" or \"Envelope\".",
+    "url": "documentation/signal-processing/GaussianPulse/"
+  },
+  {
+    "name": "GaussianSpline",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "GaussianSpline[x, n] gives the Gaussian approximation Sqrt[6/((n + 1) Pi)] Exp[-6 x^2/(n + 1)] to the B-spline of order n (gauss_spline).",
+    "url": "documentation/signal-processing/GaussianSpline/"
+  },
+  {
+    "name": "GaussianWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "GaussianWindow[x] gives the GaussianWindow window function of x, Exp[-x^2/(2 a^2)] for |x| <= 1/2 and 0 outside, with a = 3/10; GaussianWindow[x, a] uses the parameter a.",
+    "url": "documentation/signal-processing/GaussianWindow/"
+  },
+  {
     "name": "GegenbauerC",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -4286,6 +5054,14 @@
     "status": "Experimental",
     "summary": "GeneratedParameters is an option for Solve specifying the",
     "url": "documentation/solutions-of-equations/GeneratedParameters/"
+  },
+  {
+    "name": "GeometricMean",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "GeometricMean[list]",
+    "url": "documentation/statistics/GeometricMean/"
   },
   {
     "name": "Get",
@@ -4488,6 +5264,38 @@
     "url": "documentation/graphs/GraphUnion/"
   },
   {
+    "name": "GraphicsArray",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "GraphicsArray[{g1, g2, ...}] / GraphicsArray[{{g11, ...}, ...}]",
+    "url": "documentation/graphics/GraphicsArray/"
+  },
+  {
+    "name": "GraphicsColumn",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "GraphicsColumn[{g1, g2, ...}, opts...]",
+    "url": "documentation/graphics/GraphicsColumn/"
+  },
+  {
+    "name": "GraphicsGrid",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "GraphicsGrid[{{g11, g12, ...}, ...}, opts...]",
+    "url": "documentation/graphics/GraphicsGrid/"
+  },
+  {
+    "name": "GraphicsRow",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "GraphicsRow[{g1, g2, ...}, opts...]",
+    "url": "documentation/graphics/GraphicsRow/"
+  },
+  {
     "name": "Gray",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -4544,6 +5352,14 @@
     "url": "documentation/data-structures/GroupBy/"
   },
   {
+    "name": "GroupDelay",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "GroupDelay[sys, {w1, w2, ...}] gives the group delay -d arg H/dw of a single-input single-output system at the angular frequencies wi (in units of the sampling period's time unit); GroupDelay[sys, n] samples n frequencies on [0, Pi/tau).",
+    "url": "documentation/signal-processing/GroupDelay/"
+  },
+  {
     "name": "GroupElements",
     "category": "Lists and Iteration",
     "slug": "lists-and-iteration",
@@ -4592,6 +5408,14 @@
     "url": "documentation/lists-and-iteration/HammingDistance/"
   },
   {
+    "name": "HammingWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "HammingWindow[x] gives the HammingWindow window function of x: 25/46 + 21/46 Cos[2 Pi x] for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/HammingWindow/"
+  },
+  {
     "name": "HankelMatrix",
     "category": "Linear Algebra",
     "slug": "linear-algebra",
@@ -4600,12 +5424,36 @@
     "url": "documentation/linear-algebra/HankelMatrix/"
   },
   {
+    "name": "HannPoissonWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "HannPoissonWindow[x] gives the HannPoissonWindow window function of x, (1 + Cos[2 Pi x])/2 Exp[-2 a Abs[x]] for |x| <= 1/2 and 0 outside, with a = 1; HannPoissonWindow[x, a] uses the parameter a.",
+    "url": "documentation/signal-processing/HannPoissonWindow/"
+  },
+  {
+    "name": "HannWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "HannWindow[x] gives the HannWindow window function of x, a + (1 - a) Cos[2 Pi x] for |x| <= 1/2 and 0 outside, with a = 1/2; HannWindow[x, a] uses the parameter a.",
+    "url": "documentation/signal-processing/HannWindow/"
+  },
+  {
     "name": "HararyGraph",
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
     "summary": "HararyGraph[k, n] gives the Harary graph: a k-connected graph on n vertices with the minimum number of edges (k >= 2, n > k).",
     "url": "documentation/graphs/HararyGraph/"
+  },
+  {
+    "name": "HarmonicMean",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "HarmonicMean[list]",
+    "url": "documentation/statistics/HarmonicMean/"
   },
   {
     "name": "HarmonicNumber",
@@ -4678,6 +5526,14 @@
     "status": "Stable",
     "summary": "HessenbergDecomposition[m]",
     "url": "documentation/linear-algebra/HessenbergDecomposition/"
+  },
+  {
+    "name": "HighpassFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "HighpassFilter[data, wc] applies a highpass filter to data with a windowed-sinc kernel, frequencies in radians per sample (divided by SampleRate); HighpassFilter[data, wc, n] uses n taps and HighpassFilter[data, wc, n, wfun] the window wfun (a window function or n values; default HammingWindow). Padding -> \"Fixed\" (default), \"Reflected\", \"Periodic\", a constant or None. An array is filtered along every level.",
+    "url": "documentation/signal-processing/HighpassFilter/"
   },
   {
     "name": "HilbertMatrix",
@@ -4894,6 +5750,14 @@
     "status": "Stable",
     "summary": "HypergeometricPFQ[{a1, ...}, {b1, ...}, z]",
     "url": "documentation/special-functions/HypergeometricPFQ/"
+  },
+  {
+    "name": "HypergeometricPFQRegularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "HypergeometricPFQRegularized[{a1, ...}, {b1, ...}, z]",
+    "url": "documentation/special-functions/HypergeometricPFQRegularized/"
   },
   {
     "name": "HypergeometricU",
@@ -5312,6 +6176,14 @@
     "url": "documentation/graphs/IndexGraph/"
   },
   {
+    "name": "Indexed",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
+    "status": "Stable",
+    "summary": "Indexed[expr, i] or Indexed[expr, {i, j, ...}] represents the component of expr with",
+    "url": "documentation/structural-manipulation/Indexed/"
+  },
+  {
     "name": "Inequality",
     "category": "Comparisons",
     "slug": "comparisons",
@@ -5332,7 +6204,7 @@
     "category": "Expression Information",
     "slug": "expression-information",
     "status": "Stable",
-    "summary": "Information[symbol] or ?symbol returns information on symbol.",
+    "summary": "Information[symbol] or ??symbol gives the usage message of symbol, then its",
     "url": "documentation/expression-information/Information/"
   },
   {
@@ -5366,6 +6238,14 @@
     "status": "Stable",
     "summary": "Insert[expr, elem, n]",
     "url": "documentation/data-structures/Insert/"
+  },
+  {
+    "name": "InsertionFunction",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "InsertionFunction",
+    "url": "documentation/other-advanced/InsertionFunction/"
   },
   {
     "name": "IntegerDigits",
@@ -5416,6 +6296,22 @@
     "url": "documentation/expression-information/IntegerQ/"
   },
   {
+    "name": "IntegerReverse",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "IntegerReverse[n]",
+    "url": "documentation/number-theory/IntegerReverse/"
+  },
+  {
+    "name": "IntegerSqrt",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "IntegerSqrt[n]",
+    "url": "documentation/number-theory/IntegerSqrt/"
+  },
+  {
     "name": "IntegerString",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -5428,7 +6324,7 @@
     "category": "Algebraic Curves",
     "slug": "algebraic-curves",
     "status": "Stable",
-    "summary": "IntegralBasis[c] gives an integral basis of the function field of the plane curve c: a list of n functions b_0 = 1, b_1, ..., b_(n-1) (n the degree of f in y) forming a basis, as a free module over Q[x], of the integral closure of Q[x] in Q(x)[y]/(f) -- the functions with no poles over the finite x-line. The curve c is an AlgebraicCurve[f, {x, y}] or AlgebraicCurve[F, {x, y, z}] object, or the two arguments f, {x, y}; f is a polynomial with rational coefficients, irreducible over the rationals. The basis is triangular, b_d = (a^d y^d + lower powers of y) / D_d(x) with D_0 | D_1 | ... and a = lc_y(f) (y itself is integral only when f is monic in y; the computation runs in the monic model w = a y). Algorithm (van Hoeij 1994): b_d starts as w b_(d-1) and, for each prime p of Q[x] whose square divides the discriminant, is replaced by (b_d + sum c_i b_i)/p, deg c_i < deg p, while some choice keeps it integral at every Puiseux branch over the roots of p -- an exact linear condition on the rational coefficients, written at one branch per Galois class (Duval's rational Newton-Puiseux over exact number fields). The result is certified by the Dedekind relation deg disc_w = 2 sum deg D_i + (ramification over the finite x-line), the ramification computed independently (::intern on a mismatch). Corresponds to Maple's algcurves[integral_basis]. The same as c[\"IntegralBasis\"].",
+    "summary": "IntegralBasis[c] gives an integral basis of the function field of the plane curve c: a list of n functions b_0 = 1, b_1, ..., b_(n-1) (n the degree of f in y) forming a basis, as a free module over Q[x], of the integral closure of Q[x] in Q(x)[y]/(f) -- the functions with no poles over the finite x-line. The curve c is an AlgebraicCurve[f, {x, y}] or AlgebraicCurve[F, {x, y, z}] object, or the two arguments f, {x, y}; f is a polynomial with rational coefficients, irreducible over the rationals. The basis is triangular, b_d = (a^d y^d + lower powers of y) / D_d(x) with D_0 | D_1 | ... and a = lc_y(f) (y itself is integral only when f is monic in y; the computation runs in the monic model w = a y). Algorithm (van Hoeij 1994): b_d starts as w b_(d-1) and, for each prime p of Q[x] whose square divides the discriminant, is replaced by (b_d + sum c_i b_i)/p, deg c_i < deg p, while some choice keeps it integral at every Puiseux branch over the roots of p -- an exact linear condition on the rational coefficients, written at one branch per Galois class (Duval's rational Newton-Puiseux over exact number fields). The result is certified by the Dedekind relation deg disc_w = 2 sum deg D_i + (ramification over the finite x-line), the ramification computed independently (::intern on a mismatch). Corresponds to Maple's algcurves[integral_basis]. The same as c[\"IntegralBasis\"]. IntegralBasis[c, Modulus -> p] gives the integral basis of the curve reduced mod the prime p > deg_y f (GF(p)[x] in place of Q[x]; coefficients 0..p-1): the same algorithm over GF(p^k) residue fields, certified by the tame Dedekind relation; ::modp when p is not prime, p <= deg_y f, the leading coefficient in y vanishes mod p, or f is not squarefree mod p. IntegralBasis[f, {x, y}, Extension -> a] gives the integral basis over the number field Q(a) (every algebraic number in f must lie in Q(a); ::extn otherwise), by the same algorithm over Q(a).",
     "url": "documentation/algebraic-curves/IntegralBasis/"
   },
   {
@@ -5528,12 +6424,28 @@
     "url": "documentation/linear-algebra/Inverse/"
   },
   {
+    "name": "InverseBetaRegularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "InverseBetaRegularized[s, a, b]",
+    "url": "documentation/special-functions/InverseBetaRegularized/"
+  },
+  {
     "name": "InverseCDF",
     "category": "Machine Learning",
     "slug": "machine-learning",
     "status": "Stable",
-    "summary": "InverseCDF[dist, q] gives the inverse of the CDF of dist at the probability q: for the continuous univariate distributions here, Quantile[dist, q] (NormalDistribution, UniformDistribution and a univariate SmoothKernel LearnedDistribution).",
+    "summary": "InverseCDF[dist, q] gives the inverse of the CDF of dist at the probability q: for the continuous univariate distributions here, Quantile[dist, q] (NormalDistribution, UniformDistribution, ExponentialDistribution, ChiSquareDistribution, BetaDistribution, GammaDistribution, ErlangDistribution, StudentTDistribution, FRatioDistribution and a univariate SmoothKernel LearnedDistribution); for BinomialDistribution and PoissonDistribution the least integer k with CDF[k] >= q.",
     "url": "documentation/machine-learning/InverseCDF/"
+  },
+  {
+    "name": "InverseComplexCepstrum",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Experimental",
+    "summary": "InverseComplexCepstrum[xhat, nd] inverts ComplexCepstrum (icceps).",
+    "url": "documentation/signal-processing/InverseComplexCepstrum/"
   },
   {
     "name": "InverseErf",
@@ -5560,6 +6472,30 @@
     "url": "documentation/fourier-transforms/InverseFourier/"
   },
   {
+    "name": "InverseFourierCosTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "InverseFourierCosTransform[F, w, t]",
+    "url": "documentation/calculus/InverseFourierCosTransform/"
+  },
+  {
+    "name": "InverseFourierSinTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "InverseFourierSinTransform[F, w, t]",
+    "url": "documentation/calculus/InverseFourierSinTransform/"
+  },
+  {
+    "name": "InverseFourierTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "InverseFourierTransform[F, w, t]",
+    "url": "documentation/calculus/InverseFourierTransform/"
+  },
+  {
     "name": "InverseFunction",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -5574,6 +6510,38 @@
     "status": "Experimental",
     "summary": "InverseFunctions is an option for Solve that enables the",
     "url": "documentation/solutions-of-equations/InverseFunctions/"
+  },
+  {
+    "name": "InverseGammaRegularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "InverseGammaRegularized[a, s]",
+    "url": "documentation/special-functions/InverseGammaRegularized/"
+  },
+  {
+    "name": "InverseLaplaceTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "InverseLaplaceTransform[F, s, t]",
+    "url": "documentation/calculus/InverseLaplaceTransform/"
+  },
+  {
+    "name": "InverseSeries",
+    "category": "Power Series",
+    "slug": "power-series",
+    "status": "Stable",
+    "summary": "InverseSeries[s]",
+    "url": "documentation/power-series/InverseSeries/"
+  },
+  {
+    "name": "InverseShortTimeFourier",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "InverseShortTimeFourier[stfd] reconstructs a signal from a ShortTimeFourierData object by overlap-adding the inverse Fourier transforms of its partitions.",
+    "url": "documentation/signal-processing/InverseShortTimeFourier/"
   },
   {
     "name": "IrreduciblePolynomialQ",
@@ -5648,6 +6616,30 @@
     "url": "documentation/linear-algebra/JordanDecomposition/"
   },
   {
+    "name": "KaiserBesselWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "KaiserBesselWindow[x] gives the KaiserBesselWindow window function of x: (402 + 498 Cos[2 Pi x] + 99 Cos[4 Pi x] + Cos[6 Pi x])/1000 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/KaiserBesselWindow/"
+  },
+  {
+    "name": "KaiserWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "KaiserWindow[x] gives the KaiserWindow window function of x, BesselI[0, a Sqrt[1 - 4 x^2]]/BesselI[0, a] for |x| <= 1/2 and 0 outside, with a = 3; KaiserWindow[x, a] uses the parameter a.",
+    "url": "documentation/signal-processing/KaiserWindow/"
+  },
+  {
+    "name": "KaiserWindowParameters",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "KaiserWindowParameters[a, w] gives {n, beta}: the number of taps and the Kaiser shape of a windowed FIR filter with a dB of stopband attenuation and a transition width w (a fraction of the Nyquist frequency), as scipy.signal.kaiserord.",
+    "url": "documentation/signal-processing/KaiserWindowParameters/"
+  },
+  {
     "name": "KaryTree",
     "category": "Graphs",
     "slug": "graphs",
@@ -5694,6 +6686,14 @@
     "status": "Stable",
     "summary": "KeyDrop[assoc, key]  |  KeyDrop[assoc, {k1, ...}]",
     "url": "documentation/data-structures/KeyDrop/"
+  },
+  {
+    "name": "KeyDropFrom",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "KeyDropFrom[s, key]  |  KeyDropFrom[s, {keys}]",
+    "url": "documentation/data-structures/KeyDropFrom/"
   },
   {
     "name": "KeyExistsQ",
@@ -5832,6 +6832,14 @@
     "url": "documentation/linear-algebra/KroneckerProduct/"
   },
   {
+    "name": "KroneckerSymbol",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "KroneckerSymbol[n, m] gives the Kronecker symbol (n/m): the Jacobi symbol extended to every integer m (even, negative or 0) and every integer n. Returns -1, 0 or 1. Listable; packed and NDArray arguments run on an int64 kernel, and it compiles. Same values as JacobiSymbol.",
+    "url": "documentation/number-theory/KroneckerSymbol/"
+  },
+  {
     "name": "Kurtosis",
     "category": "Statistics",
     "slug": "statistics",
@@ -5878,6 +6886,14 @@
     "status": "Stable",
     "summary": "LaguerreL[n, x]",
     "url": "documentation/special-functions/LaguerreL/"
+  },
+  {
+    "name": "LanczosWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "LanczosWindow[x] gives the LanczosWindow window function of x: If[x == 0, 1, Sin[2 Pi x]/(2 Pi x)] for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/LanczosWindow/"
   },
   {
     "name": "Laplacian",
@@ -5952,6 +6968,14 @@
     "url": "documentation/linear-algebra/LeastSquares/"
   },
   {
+    "name": "LeastSquaresFilterKernel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "LeastSquaresFilterKernel[{\"Lowpass\" | \"Highpass\", wc}, n] and LeastSquaresFilterKernel[{\"Bandpass\" | \"Bandstop\", {w1, w2}}, n] give the length-n FIR kernel closest in least squares to the ideal response (the truncated ideal impulse response); LeastSquaresFilterKernel[{{{a1, b1}, ...}, {g1, ...}, {wt1, ...}}, n] the weighted least-squares multiband design (firls; n odd, a gain may be {start, end}). Frequencies in radians per sample.",
+    "url": "documentation/signal-processing/LeastSquaresFilterKernel/"
+  },
+  {
     "name": "LegendreP",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -6022,6 +7046,14 @@
     "status": "Stable",
     "summary": "Level[expr, levelspec]",
     "url": "documentation/structural-manipulation/Level/"
+  },
+  {
+    "name": "LevinsonDurbin",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "LevinsonDurbin[r, p] solves the order-p Yule-Walker equations of the autocorrelation r by the Levinson-Durbin recursion, giving {a, e, k}: the predictor {1, a1, ..., ap}, the prediction error and the reflection coefficients (levinson).",
+    "url": "documentation/signal-processing/LevinsonDurbin/"
   },
   {
     "name": "LightBlue",
@@ -6112,6 +7144,14 @@
     "url": "documentation/other-advanced/LightYellow/"
   },
   {
+    "name": "Lighter",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Lighter[color]",
+    "url": "documentation/graphics/Lighter/"
+  },
+  {
     "name": "Lighting",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -6142,6 +7182,14 @@
     "status": "Partial",
     "summary": "LinearModelFit[data] fits a linear model with an intercept and returns a PredictorFunction carrying its coefficients. LinearModelFit[data, {f1, ...}, vars] fits c0 + c1 f1 + ... by least squares (data {y1, ...} at x = 1, 2, ..., or rows {x1, ..., y}) and returns a FittedModel: model[x] evaluates the fit, and \"BestFit\", \"BestFitParameters\", \"BasisFunctions\", \"Function\" are its properties. Wolfram's version returns a FittedModel with regression diagnostics (RSquared, standard errors, ANOVA); those are not implemented and are not approximated. The coefficients are the same ones Predict finds.",
     "url": "documentation/machine-learning/LinearModelFit/"
+  },
+  {
+    "name": "LinearPredictionCoefficients",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "LinearPredictionCoefficients[x, p] gives {a, e}, the order-p linear predictor {1, a1, ..., ap} of x and its prediction error; Method -> \"Autocorrelation\" (lpc, aryule; default), \"Burg\" (arburg) or \"Covariance\" (arcov).",
+    "url": "documentation/signal-processing/LinearPredictionCoefficients/"
   },
   {
     "name": "LinearSolve",
@@ -6264,6 +7312,14 @@
     "url": "documentation/graphs/LocalClusteringCoefficient/"
   },
   {
+    "name": "Locked",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Locked",
+    "url": "documentation/expression-information/Locked/"
+  },
+  {
     "name": "Log",
     "category": "Elementary Functions",
     "slug": "elementary-functions",
@@ -6312,6 +7368,14 @@
     "url": "documentation/solutions-of-equations/LogicalExpand/"
   },
   {
+    "name": "LombScarglePeriodogram",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "LombScarglePeriodogram[t, y, w] gives the Lomb-Scargle periodogram of the samples y at the times t at the angular frequencies w (lombscargle, plomb). Normalization -> \"Power\" | \"Normalize\" | \"Amplitude\"; Weights -> list; FloatingMean -> True fits an offset at every frequency.",
+    "url": "documentation/signal-processing/LombScarglePeriodogram/"
+  },
+  {
     "name": "Longest",
     "category": "Pattern Matching",
     "slug": "pattern-matching",
@@ -6358,6 +7422,14 @@
     "status": "Stable",
     "summary": "LowerTriangularize[m] gives m with every entry above the leading diagonal replaced by 0.",
     "url": "documentation/linear-algebra/LowerTriangularize/"
+  },
+  {
+    "name": "LowpassFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "LowpassFilter[data, wc] applies a lowpass filter to data with a windowed-sinc kernel, frequencies in radians per sample (divided by SampleRate); LowpassFilter[data, wc, n] uses n taps and LowpassFilter[data, wc, n, wfun] the window wfun (a window function or n values; default HammingWindow). Padding -> \"Fixed\" (default), \"Reflected\", \"Periodic\", a constant or None. An array is filtered along every level.",
+    "url": "documentation/signal-processing/LowpassFilter/"
   },
   {
     "name": "LucasL",
@@ -6512,6 +7584,14 @@
     "url": "documentation/special-functions/MathieuCharacteristicB/"
   },
   {
+    "name": "MathieuCharacteristicExponent",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MathieuCharacteristicExponent[a, q]",
+    "url": "documentation/special-functions/MathieuCharacteristicExponent/"
+  },
+  {
     "name": "MathieuS",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -6590,6 +7670,14 @@
     "status": "Stable",
     "summary": "MaxMemoryUsed[] gives the peak number of bytes resident for the Mathilda process over its lifetime. The high-water mark comes from the operating system, so it catches spikes that occurred between two calls to MemoryInUse rather than only the largest value previously observed.",
     "url": "documentation/expression-information/MaxMemoryUsed/"
+  },
+  {
+    "name": "MaxValue",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "MaxValue[f, x] / MaxValue[{f, cons}, vars]",
+    "url": "documentation/other-advanced/MaxValue/"
   },
   {
     "name": "MaximalBy",
@@ -6728,6 +7816,14 @@
     "url": "documentation/control-flow/Message/"
   },
   {
+    "name": "MessageName",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "MessageName[sym, \"tag\"] or sym::tag",
+    "url": "documentation/expression-information/MessageName/"
+  },
+  {
     "name": "Min",
     "category": "Data Structures",
     "slug": "data-structures",
@@ -6742,6 +7838,14 @@
     "status": "Stable",
     "summary": "MinMax[list]",
     "url": "documentation/data-structures/MinMax/"
+  },
+  {
+    "name": "MinValue",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "MinValue[f, x] / MinValue[{f, cons}, vars]",
+    "url": "documentation/other-advanced/MinValue/"
   },
   {
     "name": "MinimalBy",
@@ -6766,6 +7870,14 @@
     "status": "Stable",
     "summary": "Minimize[f, x]",
     "url": "documentation/calculus/Minimize/"
+  },
+  {
+    "name": "MinimumPhaseKernel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "MinimumPhaseKernel[h] converts the linear-phase FIR kernel h to a minimum-phase kernel of length Ceiling[Length[h]/2] whose magnitude response approximates the square root of h's (minimum_phase); Method -> \"Homomorphic\" (default) or \"Hilbert\".",
+    "url": "documentation/signal-processing/MinimumPhaseKernel/"
   },
   {
     "name": "Minors",
@@ -6816,6 +7928,14 @@
     "url": "documentation/arithmetic/Mod/"
   },
   {
+    "name": "ModularInverse",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "ModularInverse[k, n] gives the modular inverse of k modulo n: the r with k r == 1 (mod n), in [0, n) for n > 0 and in (n, 0] for n < 0. Ordinary or Gaussian integers of any size. ModularInverse::ninv when gcd(k, n) != 1, ::intnz for n == 0, ::minv for any other argument (it is not Listable).",
+    "url": "documentation/number-theory/ModularInverse/"
+  },
+  {
     "name": "Module",
     "category": "Scoping Constructs",
     "slug": "scoping-constructs",
@@ -6827,7 +7947,7 @@
     "name": "Modulus",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "Modulus is an option for Solve.  Solve[poly == 0, x, Modulus -> p]",
     "url": "documentation/other-advanced/Modulus/"
   },
@@ -6918,6 +8038,14 @@
     "status": "Stable",
     "summary": "MultiplicativeOrder[k, n] gives the smallest m >= 1 with k^m == 1 (mod n).",
     "url": "documentation/number-theory/MultiplicativeOrder/"
+  },
+  {
+    "name": "MultitaperSpectrum",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "MultitaperSpectrum[x, nw] gives {f, P}, Thomson's multitaper estimate of the power spectral density of x with 2 nw - 1 Slepian tapers (pmtm). Method -> \"Adaptive\" | \"Eigenvalue\" | \"Unity\"; Tapers -> k; SamplingFrequency; FFTLength.",
+    "url": "documentation/signal-processing/MultitaperSpectrum/"
   },
   {
     "name": "N",
@@ -7080,6 +8208,14 @@
     "url": "documentation/expression-information/Names/"
   },
   {
+    "name": "Nand",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Nand[e1, e2, ...]",
+    "url": "documentation/control-flow/Nand/"
+  },
+  {
     "name": "Nearest",
     "category": "Lists and Iteration",
     "slug": "lists-and-iteration",
@@ -7208,6 +8344,14 @@
     "url": "documentation/functional-programming/NoneTrue/"
   },
   {
+    "name": "Nor",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Nor[e1, e2, ...]",
+    "url": "documentation/control-flow/Nor/"
+  },
+  {
     "name": "Norm",
     "category": "Linear Algebra",
     "slug": "linear-algebra",
@@ -7254,6 +8398,14 @@
     "status": "Stable",
     "summary": "NotElement[x, dom]",
     "url": "documentation/solutions-of-equations/NotElement/"
+  },
+  {
+    "name": "NotchFilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "NotchFilterModel[{w0, Q}] gives the second-order digital notch filter at w0 radians per sample (0 < w0 < Pi) with quality factor Q (-3 dB bandwidth w0/Q), SamplingPeriod -> 1 (iirnotch).",
+    "url": "documentation/signal-processing/NotchFilterModel/"
   },
   {
     "name": "Nothing",
@@ -7334,6 +8486,22 @@
     "status": "Stable",
     "summary": "NumericQ[expr] gives True if expr is a numeric quantity, and False otherwise.",
     "url": "documentation/expression-information/NumericQ/"
+  },
+  {
+    "name": "NuttallWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "NuttallWindow[x] gives the NuttallWindow window function of x: (88942 + 121849 Cos[2 Pi x] + 36058 Cos[4 Pi x] + 3151 Cos[6 Pi x])/250000 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/NuttallWindow/"
+  },
+  {
+    "name": "O",
+    "category": "Power Series",
+    "slug": "power-series",
+    "status": "Stable",
+    "summary": "O[x]^n",
+    "url": "documentation/power-series/O/"
   },
   {
     "name": "OddQ",
@@ -7512,6 +8680,14 @@
     "url": "documentation/linear-algebra/Outer/"
   },
   {
+    "name": "OutputResponse",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "OutputResponse[sys, {u1, u2, ...}] gives the output sequences of a discrete-time single-input system driven by the input sequence ui from rest.",
+    "url": "documentation/signal-processing/OutputResponse/"
+  },
+  {
     "name": "OutputStream",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -7632,6 +8808,30 @@
     "url": "documentation/control-flow/ParallelTable/"
   },
   {
+    "name": "ParametricFunction",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "ParametricFunction[...] is the result of ParametricNDSolveValue: pf[v1, ...]",
+    "url": "documentation/other-advanced/ParametricFunction/"
+  },
+  {
+    "name": "ParametricNDSolve",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "ParametricNDSolve[eqns, u, {t, tmin, tmax}, pars]",
+    "url": "documentation/other-advanced/ParametricNDSolve/"
+  },
+  {
+    "name": "ParametricNDSolveValue",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "ParametricNDSolveValue[eqns, expr, {t, tmin, tmax}, pars]",
+    "url": "documentation/other-advanced/ParametricNDSolveValue/"
+  },
+  {
     "name": "ParametricPlot",
     "category": "Graphics",
     "slug": "graphics",
@@ -7688,6 +8888,14 @@
     "url": "documentation/number-theory/PartitionsQ/"
   },
   {
+    "name": "ParzenWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ParzenWindow[x] gives the ParzenWindow window function of x: If[Abs[x] <= 1/4, 1 - 24 x^2 + 48 Abs[x]^3, 2 (1 - 2 Abs[x])^3] for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/ParzenWindow/"
+  },
+  {
     "name": "PathGraph",
     "category": "Graphs",
     "slug": "graphs",
@@ -7720,6 +8928,46 @@
     "url": "documentation/time-and-date/Pause/"
   },
   {
+    "name": "PeakDetect",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PeakDetect[list, sigma, s, t] gives 1 at the samples of the peaks FindPeaks[list, sigma, s, t] finds and 0 elsewhere.",
+    "url": "documentation/signal-processing/PeakDetect/"
+  },
+  {
+    "name": "PeakFilterModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PeakFilterModel[{w0, Q}] gives the second-order digital peak (resonator) filter at w0 radians per sample with quality factor Q, SamplingPeriod -> 1 (iirpeak).",
+    "url": "documentation/signal-processing/PeakFilterModel/"
+  },
+  {
+    "name": "PeakProminences",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PeakProminences[x, peaks] gives {prominences, leftBases, rightBases} of the peaks at the given positions (scipy.signal.peak_prominences); PeakProminences[x, peaks, wlen] searches a window of wlen samples.",
+    "url": "documentation/signal-processing/PeakProminences/"
+  },
+  {
+    "name": "PeakWidths",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PeakWidths[x, peaks] gives {widths, heights, leftPositions, rightPositions} of the peaks at the given positions, measured at half their prominence (scipy.signal.peak_widths); PeakWidths[x, peaks, rel] at the fraction rel.",
+    "url": "documentation/signal-processing/PeakWidths/"
+  },
+  {
+    "name": "PerfectNumberQ",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "PerfectNumberQ[n]",
+    "url": "documentation/number-theory/PerfectNumberQ/"
+  },
+  {
     "name": "Perimeter",
     "category": "Computational geometry",
     "slug": "geometry",
@@ -7734,6 +8982,22 @@
     "status": "Stable",
     "summary": "PeriodMatrix[c] gives the g x 2g period matrix (A | B) of the absolutely irreducible plane curve c of genus g >= 1: A_jk and B_jk are the integrals of the j-th holomorphic differential of HolomorphicDifferentials[c] along the cycles a_k and b_k of HomologyBasis[c]. c[\"RiemannMatrix\"] gives the normalised Riemann matrix Omega = A^-1 B, symmetric with positive-definite imaginary part, ready for SiegelTheta and SiegelReduce. The curve c is an AlgebraicCurve object or the two arguments f, {x, y}. Option WorkingPrecision -> p (digits; default MachinePrecision) sets the accuracy, and the entries are returned with Precision p: each lifted path edge is cut into pieces no longer than their distance to the nearest branch point (so the quadrature converges geometrically even along an edge that passes close to a branch point), each piece is integrated by Gauss-Legendre quadrature in ball arithmetic with the number of nodes doubled until two rules agree to p digits relative to the integral, and the sheet at each node is refined by Newton. Components below 2^-(3/4 of the working bits) of the largest entry are rounding noise of an exact 0 and are returned as 0. The symmetry and positivity of Omega are checked (::riem otherwise), which certifies the cycles, the intersection numbers and the integrals together. Genus 0 gives ::genus. Corresponds to Maple's algcurves[periodmatrix].",
     "url": "documentation/algebraic-curves/PeriodMatrix/"
+  },
+  {
+    "name": "PeriodogramArray",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PeriodogramArray[list] gives the squared magnitude of the Fourier transform of list. PeriodogramArray[list, n, d, w] averages it over the partitions of length n with offset d, each multiplied by the window w (a window function or a list of weights), scaled by n/Total[w^2]. Option FourierParameters (default {0, 1}). Machine precision.",
+    "url": "documentation/signal-processing/PeriodogramArray/"
+  },
+  {
+    "name": "Permanent",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "Permanent[m]",
+    "url": "documentation/linear-algebra/Permanent/"
   },
   {
     "name": "PermutationCycles",
@@ -7782,6 +9046,14 @@
     "status": "Stable",
     "summary": "PetersenGraph[] gives the Petersen graph; PetersenGraph[n, k] the generalized Petersen graph: inner vertices 1..n with i joined to i+k (mod n), outer cycle n+1..2n, and spokes i to n+i.",
     "url": "documentation/graphs/PetersenGraph/"
+  },
+  {
+    "name": "PhaseUnwrap",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PhaseUnwrap[p] corrects the phases p by multiples of 2 Pi wherever consecutive values jump by more than Pi (numpy.unwrap, MATLAB unwrap). PhaseUnwrap[p, tol] uses the jump tolerance tol (at least half the period). Option Period (default 2 Pi). A matrix is time x channels.",
+    "url": "documentation/signal-processing/PhaseUnwrap/"
   },
   {
     "name": "Pi",
@@ -7840,6 +9112,14 @@
     "url": "documentation/graphics/Plot3D/"
   },
   {
+    "name": "PlotRange",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "PlotRange",
+    "url": "documentation/graphics/PlotRange/"
+  },
+  {
     "name": "Plus",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -7854,6 +9134,22 @@
     "status": "Stable",
     "summary": "Pochhammer[a, n]",
     "url": "documentation/special-functions/Pochhammer/"
+  },
+  {
+    "name": "PoissonDistribution",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "PoissonDistribution[mu] represents the Poisson distribution with mean mu > 0: PDF E^-mu mu^k/k!, Mean and Variance mu. Supported by PDF, CDF (a step function), Quantile (least k with CDF >= q) and InverseCDF.",
+    "url": "documentation/other-advanced/PoissonDistribution/"
+  },
+  {
+    "name": "PoissonWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PoissonWindow[x] gives the PoissonWindow window function of x, Exp[-2 a Abs[x]] for |x| <= 1/2 and 0 outside, with a = 3; PoissonWindow[x, a] uses the parameter a.",
+    "url": "documentation/signal-processing/PoissonWindow/"
   },
   {
     "name": "PolarAxes",
@@ -7886,6 +9182,14 @@
     "status": "Stable",
     "summary": "PolyLog[n, z]",
     "url": "documentation/special-functions/PolyLog/"
+  },
+  {
+    "name": "PolynomialDeconvolve",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PolynomialDeconvolve[b, a] divides the polynomial b by a, both as coefficient lists in descending powers: {q, r} with b equal to the product of a and q, plus r (scipy.signal.deconvolve, MATLAB deconv). r has Length[b] entries. Machine precision.",
+    "url": "documentation/signal-processing/PolynomialDeconvolve/"
   },
   {
     "name": "PolynomialExtendedGCD",
@@ -7961,11 +9265,19 @@
   },
   {
     "name": "PolynomialSqrt",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Algebra",
+    "slug": "algebra",
     "status": "Stable",
     "summary": "PolynomialSqrt[p] gives a polynomial s with s^2 == p when p is a perfect square (every non-constant irreducible factor has even multiplicity; the numeric content is carried through Sqrt), and $Failed otherwise. PolynomialSqrt[p, x] treats p as a polynomial in x.",
-    "url": "documentation/other-advanced/PolynomialSqrt/"
+    "url": "documentation/algebra/PolynomialSqrt/"
+  },
+  {
+    "name": "PolyphaseFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PolyphaseFilter[h, x, {p, q}] upsamples x by p, filters it with the FIR kernel h and downsamples by q, in one polyphase pass (scipy.signal.upfirdn, MATLAB upfirdn). The result has Floor[((Length[x] - 1) p + Length[h] - 1)/q] + 1 samples. A matrix x is time x channels. Machine precision.",
+    "url": "documentation/signal-processing/PolyphaseFilter/"
   },
   {
     "name": "Pop",
@@ -8200,6 +9512,14 @@
     "url": "documentation/expression-information/PrintTemporary/"
   },
   {
+    "name": "PrintableASCIIQ",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "PrintableASCIIQ[s]",
+    "url": "documentation/string-operations/PrintableASCIIQ/"
+  },
+  {
     "name": "Product",
     "category": "Calculus",
     "slug": "calculus",
@@ -8222,6 +9542,14 @@
     "status": "Stable",
     "summary": "Projection[u, v]",
     "url": "documentation/linear-algebra/Projection/"
+  },
+  {
+    "name": "PronyFit",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "PronyFit[h, {nb, na}] gives the discrete-time TransferFunctionModel with numerator order nb and denominator order na whose impulse response fits h by Prony's method (prony); Method -> \"SteiglitzMcBride\" refines it by five Steiglitz-McBride iterations (stmcb).",
+    "url": "documentation/signal-processing/PronyFit/"
   },
   {
     "name": "Protect",
@@ -8368,6 +9696,14 @@
     "url": "documentation/elementary-functions/Ramp/"
   },
   {
+    "name": "Random",
+    "category": "Random Number Generation",
+    "slug": "random-number-generation",
+    "status": "Stable",
+    "summary": "Random[]",
+    "url": "documentation/random-number-generation/Random/"
+  },
+  {
     "name": "RandomChoice",
     "category": "Random Number Generation",
     "slug": "random-number-generation",
@@ -8512,6 +9848,14 @@
     "url": "documentation/other-advanced/RationalQ/"
   },
   {
+    "name": "RationalResample",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "RationalResample[x, {p, q}] resamples x by the rational factor p/q with a Kaiser-windowed (beta 5) anti-aliasing FIR, as scipy.signal.resample_poly: the result has Ceiling[Length[x] p/q] samples. A matrix x is time x channels. Machine precision.",
+    "url": "documentation/signal-processing/RationalResample/"
+  },
+  {
     "name": "Rationalize",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -8560,6 +9904,14 @@
     "url": "documentation/file-io/ReadList/"
   },
   {
+    "name": "ReadProtected",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "ReadProtected",
+    "url": "documentation/expression-information/ReadProtected/"
+  },
+  {
     "name": "ReadString",
     "category": "File I/O",
     "slug": "file-io",
@@ -8603,7 +9955,7 @@
     "name": "Record",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "Record",
     "url": "documentation/other-advanced/Record/"
   },
@@ -8616,10 +9968,18 @@
     "url": "documentation/other-advanced/RecordSeparators/"
   },
   {
+    "name": "RecurrenceFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "RecurrenceFilter[{alpha, beta}, x] filters x with the linear recurrence alpha0 y[n] + ... + alphap y[n-p] == beta0 x[n] + ... + betaq x[n-q] (scipy.signal.lfilter, MATLAB filter). RecurrenceFilter[{alpha, beta}, x, yinit] starts from the past outputs yinit = {y[-1], y[-2], ...}. Option Padding (default 0) gives the input history x[-1], x[-2], ...: a number, \"Fixed\", \"Periodic\", \"Reflected\", \"Reversed\", or None to drop the first q outputs. An array is filtered along each of its levels. Machine precision.",
+    "url": "documentation/signal-processing/RecurrenceFilter/"
+  },
+  {
     "name": "Red",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "Red",
     "url": "documentation/other-advanced/Red/"
   },
@@ -8662,6 +10022,22 @@
     "status": "Stable",
     "summary": "RegionMember[Polygon[{{x1, y1}, ...}], {x, y}] gives True if the point lies inside or on the boundary of the simple 2D polygon, and False otherwise. Also Disk, Annulus, Rectangle, Triangle, Circle, Ball, Point, Line, planar 3D polygons, polygons with holes and multi-polygons; a list of points is tested point by point.",
     "url": "documentation/geometry/RegionMember/"
+  },
+  {
+    "name": "RegionPlot",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "RegionPlot[pred, {x, xmin, xmax}, {y, ymin, ymax}, opts...]",
+    "url": "documentation/graphics/RegionPlot/"
+  },
+  {
+    "name": "RegionPlot3D",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]",
+    "url": "documentation/graphics/RegionPlot3D/"
   },
   {
     "name": "RegularExpression",
@@ -8856,6 +10232,22 @@
     "url": "documentation/functional-programming/ReverseSortBy/"
   },
   {
+    "name": "RevolutionAxis",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Experimental",
+    "summary": "RevolutionAxis",
+    "url": "documentation/other-advanced/RevolutionAxis/"
+  },
+  {
+    "name": "RevolutionPlot3D",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "RevolutionPlot3D[f, {t, tmin, tmax}]",
+    "url": "documentation/graphics/RevolutionPlot3D/"
+  },
+  {
     "name": "RiemannR",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -8896,12 +10288,28 @@
     "url": "documentation/lists-and-iteration/Riffle/"
   },
   {
+    "name": "RightComposition",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "RightComposition[f1, f2, f3, ...]",
+    "url": "documentation/expression-information/RightComposition/"
+  },
+  {
     "name": "Root",
     "category": "Solutions of Equations",
     "slug": "solutions-of-equations",
     "status": "Stable",
     "summary": "Root[Function[t, p[t]], k]",
     "url": "documentation/solutions-of-equations/Root/"
+  },
+  {
+    "name": "RootApproximant",
+    "category": "Algebra",
+    "slug": "algebra",
+    "status": "Stable",
+    "summary": "RootApproximant[x] gives an algebraic number -- a rational, a quadratic radical or a Root object -- whose value matches the approximate number x to its precision, choosing the candidate whose agreement with x most exceeds the size of its minimal polynomial (lower degree on a tie); when no candidate beats coincidence, the simplest rational that reproduces x to its full precision. RootApproximant[x, n] restricts the degree to at most n. Higher input precision recovers higher-degree numbers. Exact rationals are returned unchanged; other exact numeric input is approximated at machine precision. Works for real and complex x; Listable. Option: Method -> {\"DegreeCost\" -> c} adds c bits of cost per degree, favouring lower-degree answers.",
+    "url": "documentation/algebra/RootApproximant/"
   },
   {
     "name": "RootMeanSquare",
@@ -8926,6 +10334,14 @@
     "status": "Stable",
     "summary": "RootSum[Function[t, p[t]], Function[t, body[t]]]",
     "url": "documentation/solutions-of-equations/RootSum/"
+  },
+  {
+    "name": "Roots",
+    "category": "Solutions of Equations",
+    "slug": "solutions-of-equations",
+    "status": "Stable",
+    "summary": "Roots[lhs == rhs, var]",
+    "url": "documentation/solutions-of-equations/Roots/"
   },
   {
     "name": "RotateLeft",
@@ -9000,6 +10416,38 @@
     "url": "documentation/comparisons/SameQ/"
   },
   {
+    "name": "SatisfiableQ",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "SatisfiableQ[bf]",
+    "url": "documentation/control-flow/SatisfiableQ/"
+  },
+  {
+    "name": "SavitzkyGolayFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SavitzkyGolayFilter[x, r, n] smooths x with a Savitzky-Golay filter over windows of 2r+1 samples and polynomials of degree n; SavitzkyGolayFilter[x, r, n, d] gives the d-th derivative (scipy.signal.savgol_filter, MATLAB sgolayfilt). Padding -> Automatic fits the end windows; \"Reflected\", \"Fixed\", \"Periodic\" or a number extend the signal. SamplingPeriod -> h scales a derivative by 1/h^d. A matrix is time x channels.",
+    "url": "documentation/signal-processing/SavitzkyGolayFilter/"
+  },
+  {
+    "name": "SavitzkyGolayMatrix",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SavitzkyGolayMatrix[{r}, n] gives the 2r+1 Savitzky-Golay weights that evaluate the least-squares polynomial of degree n at the centre of the window; SavitzkyGolayMatrix[{r}, n, d] the d-th derivative. {r1, r2, ...} gives the separable multidimensional kernel (the outer product), and a single r means {r, r}. Use with ListCorrelate.",
+    "url": "documentation/signal-processing/SavitzkyGolayMatrix/"
+  },
+  {
+    "name": "SawtoothWave",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SawtoothWave[x] gives a sawtooth wave rising from 0 to 1 over each unit period (x - Floor[x]). SawtoothWave[{min, max}, x] rises from min to max.",
+    "url": "documentation/signal-processing/SawtoothWave/"
+  },
+  {
     "name": "ScalingFunctions",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -9040,6 +10488,14 @@
     "url": "documentation/elementary-functions/Sech/"
   },
   {
+    "name": "SecondOrderSections",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SecondOrderSections[m, SamplingPeriod -> tau] represents the cascade of the biquads in the rows {b0, b1, b2, a0, a1, a2} of m. RecurrenceFilter, ZeroPhaseFilter, FrequencyResponse, GroupDelay and TransferFunctionModel accept it.",
+    "url": "documentation/signal-processing/SecondOrderSections/"
+  },
+  {
     "name": "SeedRandom",
     "category": "Random Number Generation",
     "slug": "random-number-generation",
@@ -9072,12 +10528,36 @@
     "url": "documentation/expression-information/Sequence/"
   },
   {
+    "name": "SequenceCases",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "SequenceCases[list, patt]",
+    "url": "documentation/functional-programming/SequenceCases/"
+  },
+  {
     "name": "SequenceHold",
     "category": "Expression Information",
     "slug": "expression-information",
     "status": "Stable",
     "summary": "SequenceHold",
     "url": "documentation/expression-information/SequenceHold/"
+  },
+  {
+    "name": "SequencePosition",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "SequencePosition[list, patt]",
+    "url": "documentation/functional-programming/SequencePosition/"
+  },
+  {
+    "name": "SequenceReplace",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
+    "status": "Stable",
+    "summary": "SequenceReplace[list, patt -> rhs]",
+    "url": "documentation/functional-programming/SequenceReplace/"
   },
   {
     "name": "Series",
@@ -9184,6 +10664,14 @@
     "url": "documentation/file-io/SetStreamPosition/"
   },
   {
+    "name": "ShortTimeFourier",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ShortTimeFourier[list, n, d, w] gives a ShortTimeFourierData object holding the short-time Fourier transform of list: the Fourier transforms of its windowed partitions of length n with offset d (SpectrogramArray[list, n, d, w]), with the properties \"Data\", \"PartitionSize\", \"PartitionOffset\", \"SmoothingWindow\", ... (obj[\"Properties\"]).",
+    "url": "documentation/signal-processing/ShortTimeFourier/"
+  },
+  {
     "name": "Shortest",
     "category": "Pattern Matching",
     "slug": "pattern-matching",
@@ -9222,6 +10710,14 @@
     "status": "Stable",
     "summary": "Sign[x] gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs[z] for a nonzero numeric complex z; exact constants such as Pi - 3 or I Pi use a certified sign test.",
     "url": "documentation/arithmetic/Sign/"
+  },
+  {
+    "name": "SignalPeaks",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SignalPeaks[x] gives {{position, value}, ...} for the interior local maxima of x, a plateau at its middle sample (scipy.signal.find_peaks). Options Height, Threshold, Distance, Prominence, Width, PlateauSize (each a minimum or {min, max}), WindowLength (for prominences) and RelativeHeight (the level of a width, 0.5). PeakProminences and PeakWidths measure given peaks; FindPeaks is the scale-space peak finder.",
+    "url": "documentation/signal-processing/SignalPeaks/"
   },
   {
     "name": "Signature",
@@ -9336,6 +10832,14 @@
     "url": "documentation/control-flow/SlashCommand/"
   },
   {
+    "name": "SlepianSequences",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SlepianSequences[n, nw, k] gives the k most concentrated length-n discrete prolate spheroidal (Slepian) sequences for the time-halfbandwidth product nw, as unit-energy rows (dpss); SlepianSequences[n, nw, k, \"Ratios\"] gives {tapers, concentration ratios}.",
+    "url": "documentation/signal-processing/SlepianSequences/"
+  },
+  {
     "name": "Slot",
     "category": "Functional Programming",
     "slug": "functional-programming",
@@ -9416,12 +10920,60 @@
     "url": "documentation/data-structures/SparseArray/"
   },
   {
+    "name": "SpectralCoherence",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SpectralCoherence[x, y, opts] gives {f, C}, the magnitude-squared coherence |Pxy|^2/(Pxx Pyy) of x and y from Welch estimates (coherence, mscohere).",
+    "url": "documentation/signal-processing/SpectralCoherence/"
+  },
+  {
+    "name": "SpectrogramArray",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SpectrogramArray[list, n, d, w] gives the Fourier transforms of the partitions of length n starting every d samples (Ceiling[Length[list]/d] of them, the last padded with the final sample), each multiplied by the window w. Defaults: n = 2^Round[Log2[Length[list]]/2 + 1], d = Round[n/3], FourierParameters -> {1, -1}. Machine precision.",
+    "url": "documentation/signal-processing/SpectrogramArray/"
+  },
+  {
+    "name": "SphericalPlot3D",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "SphericalPlot3D[r, {t, tmin, tmax}, {p, pmin, pmax}]",
+    "url": "documentation/graphics/SphericalPlot3D/"
+  },
+  {
     "name": "Splice",
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
     "summary": "Splice[{e1, e2, ...}]",
     "url": "documentation/data-structures/Splice/"
+  },
+  {
+    "name": "SplineFilterCoefficients",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SplineFilterCoefficients[data, \"Cubic\" | \"Quadratic\"] gives the B-spline coefficients of a vector or matrix under mirror-symmetric boundary conditions (cspline1d, qspline1d, cspline2d, qspline2d); {\"Cubic\", lambda} smooths with the regularisation lambda.",
+    "url": "documentation/signal-processing/SplineFilterCoefficients/"
+  },
+  {
+    "name": "SplineFilterEvaluate",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SplineFilterEvaluate[c, xs, \"Cubic\" | \"Quadratic\"] evaluates the spline with B-spline coefficients c at xs, mirrored outside the knots (cspline1d_eval, qspline1d_eval); {kind, dx, x0} places the knots at x0 + k dx.",
+    "url": "documentation/signal-processing/SplineFilterEvaluate/"
+  },
+  {
+    "name": "SplineSmoothingFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SplineSmoothingFilter[m, lambda] applies the smoothing cubic-spline filter with regularisation lambda (default 5) to a matrix (spline_filter).",
+    "url": "documentation/signal-processing/SplineSmoothingFilter/"
   },
   {
     "name": "Split",
@@ -9464,6 +11016,14 @@
     "url": "documentation/linear-algebra/SquareMatrixQ/"
   },
   {
+    "name": "SquareWave",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SquareWave[x] gives a square wave of period 1: 1 for 0 <= FractionalPart[x] < 1/2, -1 otherwise (an exact Integer). SquareWave[{y1, y2}, x] takes the values y2 and y1.",
+    "url": "documentation/signal-processing/SquareWave/"
+  },
+  {
     "name": "SquaredEuclideanDistance",
     "category": "Lists and Iteration",
     "slug": "lists-and-iteration",
@@ -9504,12 +11064,36 @@
     "url": "documentation/graphs/StarGraph/"
   },
   {
+    "name": "StateSpaceModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "StateSpaceModel[{a, b, c, d}] represents the system x' = a.x + b.u, y = c.x + d.u (x[k+1] = a.x[k] + b.u[k] with SamplingPeriod -> tau); StateSpaceModel[tfm] is the controllable realisation of a transfer function.",
+    "url": "documentation/signal-processing/StateSpaceModel/"
+  },
+  {
     "name": "StieltjesGamma",
     "category": "Special Functions",
     "slug": "special-functions",
     "status": "Stable",
     "summary": "StieltjesGamma[n]",
     "url": "documentation/special-functions/StieltjesGamma/"
+  },
+  {
+    "name": "StirlingS1",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "StirlingS1[n, k]",
+    "url": "documentation/arithmetic/StirlingS1/"
+  },
+  {
+    "name": "StirlingS2",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "StirlingS2[n, k]",
+    "url": "documentation/arithmetic/StirlingS2/"
   },
   {
     "name": "StreamPlot",
@@ -9792,6 +11376,14 @@
     "url": "documentation/string-operations/StringTakeDrop/"
   },
   {
+    "name": "StringTemplate",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "StringTemplate[\"text\"]",
+    "url": "documentation/string-operations/StringTemplate/"
+  },
+  {
     "name": "StringToStream",
     "category": "File I/O",
     "slug": "file-io",
@@ -9846,6 +11438,14 @@
     "status": "Stable",
     "summary": "Subdivide[n]",
     "url": "documentation/lists-and-iteration/Subdivide/"
+  },
+  {
+    "name": "Subfactorial",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "Subfactorial[n]",
+    "url": "documentation/arithmetic/Subfactorial/"
   },
   {
     "name": "Subgraph",
@@ -9924,7 +11524,7 @@
     "category": "Calculus",
     "slug": "calculus",
     "status": "Partial",
-    "summary": "Sum[f, {i, imax}] gives the sum of f for i from 1 to imax. Sum[f, {i, imin, imax}], Sum[f, {i, imin, imax, di}] and Sum[f, {i, {i1, i2, ...}}] use the standard iterator forms; multiple iterators give nested sums. Sum[f, i] gives the indefinite sum (antidifference). Symbolic and infinite sums are evaluated in closed form via Method -> \"Polynomial\" | \"Geometric\" | \"Gosper\".",
+    "summary": "Sum[f, {i, imax}] gives the sum of f for i from 1 to imax. Sum[f, {i, imin, imax}], Sum[f, {i, imin, imax, di}] and Sum[f, {i, {i1, i2, ...}}] use the standard iterator forms; multiple iterators give nested sums. Sum[f, i] gives the indefinite sum (antidifference). Symbolic and infinite sums are evaluated in closed form via Method -> \"Polynomial\" | \"Geometric\" | \"Gosper\" | \"Zeilberger\" (creative telescoping with Hyper, for definite hypergeometric sums to a symbolic bound).",
     "url": "documentation/calculus/Sum/"
   },
   {
@@ -9953,11 +11553,11 @@
   },
   {
     "name": "SymbolName",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "SymbolName[symbol] gives the name of symbol as a string, with any context prefix removed.",
-    "url": "documentation/other-advanced/SymbolName/"
+    "url": "documentation/expression-information/SymbolName/"
   },
   {
     "name": "SymmetricMatrixQ",
@@ -9966,6 +11566,14 @@
     "status": "Stable",
     "summary": "SymmetricMatrixQ[m]",
     "url": "documentation/linear-algebra/SymmetricMatrixQ/"
+  },
+  {
+    "name": "SymmetricRecurrenceFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "SymmetricRecurrenceFilter[x, {\"FirstOrder\", c0, z1}] filters x with the zero-phase cascade c0/((1 - z1 z^-1)(1 - z1 z)) and SymmetricRecurrenceFilter[x, {\"SecondOrder\", r, w}] with the second-order one of poles r E^(+-I w), under mirror-symmetric boundary conditions summed to Tolerance (symiirorder1, symiirorder2); a matrix is filtered along its rows.",
+    "url": "documentation/signal-processing/SymmetricRecurrenceFilter/"
   },
   {
     "name": "SyntaxQ",
@@ -10080,6 +11688,14 @@
     "url": "documentation/elementary-functions/Tanh/"
   },
   {
+    "name": "TautologyQ",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "TautologyQ[bf]",
+    "url": "documentation/control-flow/TautologyQ/"
+  },
+  {
     "name": "TeXForm",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -10088,12 +11704,52 @@
     "url": "documentation/expression-information/TeXForm/"
   },
   {
+    "name": "TemplateApply",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "TemplateApply[template, args]",
+    "url": "documentation/string-operations/TemplateApply/"
+  },
+  {
+    "name": "TemplateExpression",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "TemplateExpression[expr]",
+    "url": "documentation/other-advanced/TemplateExpression/"
+  },
+  {
+    "name": "TemplateObject",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "TemplateObject[{part, ...}, opts]",
+    "url": "documentation/string-operations/TemplateObject/"
+  },
+  {
+    "name": "TemplateSlot",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "TemplateSlot[n] or TemplateSlot[\"name\"]",
+    "url": "documentation/other-advanced/TemplateSlot/"
+  },
+  {
     "name": "TensorProduct",
     "category": "Linear Algebra",
     "slug": "linear-algebra",
     "status": "Stable",
     "summary": "TensorProduct[t1, t2, ...]",
     "url": "documentation/linear-algebra/TensorProduct/"
+  },
+  {
+    "name": "TextString",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "TextString[expr]",
+    "url": "documentation/string-operations/TextString/"
   },
   {
     "name": "Thinning",
@@ -10176,6 +11832,22 @@
     "url": "documentation/string-operations/ToCharacterCode/"
   },
   {
+    "name": "ToContinuousTimeModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ToContinuousTimeModel[sys, s] gives the continuous-time model a discrete-time model sys approximates, by inverting \"BilinearTransform\" (default), \"ForwardRectangularRule\" or \"BackwardRectangularRule\".",
+    "url": "documentation/signal-processing/ToContinuousTimeModel/"
+  },
+  {
+    "name": "ToDiscreteTimeModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ToDiscreteTimeModel[sys, tau, z] gives a discrete-time model with sampling period tau that approximates the continuous-time model sys. Method -> \"BilinearTransform\" (default; {\"BilinearTransform\", \"CriticalFrequency\" -> w} prewarps), \"ZeroOrderHold\", \"FirstOrderHold\", \"ImpulseInvariant\", \"ForwardRectangularRule\", \"BackwardRectangularRule\" or \"ZeroPoleMapping\".",
+    "url": "documentation/signal-processing/ToDiscreteTimeModel/"
+  },
+  {
     "name": "ToExpression",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -10230,6 +11902,14 @@
     "status": "Stable",
     "summary": "ToRadicals[expr]",
     "url": "documentation/solutions-of-equations/ToRadicals/"
+  },
+  {
+    "name": "ToSecondOrderSections",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ToSecondOrderSections[sys] gives a discrete-time single-input single-output model as SecondOrderSections, pairing poles and zeros as scipy's zpk2sos.",
+    "url": "documentation/signal-processing/ToSecondOrderSections/"
   },
   {
     "name": "ToString",
@@ -10312,6 +11992,38 @@
     "url": "documentation/expression-information/TraditionalForm/"
   },
   {
+    "name": "TransferFunctionModel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "TransferFunctionModel[expr, s] represents the transfer function expr of the complex variable s (a rational expression or a matrix of them); TransferFunctionModel[{num, den}, s] the matrix num/den; TransferFunctionModel[{z, p, k}, s, \"ZeroPoleGain\"] zeros, poles and gains; TransferFunctionModel[ssm] the transfer function of a StateSpaceModel. SamplingPeriod -> tau makes it a discrete-time model; tfm[x] evaluates it at x.",
+    "url": "documentation/signal-processing/TransferFunctionModel/"
+  },
+  {
+    "name": "TransferFunctionPoles",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "TransferFunctionPoles[sys] gives the poles of each entry of the transfer-function matrix of sys.",
+    "url": "documentation/signal-processing/TransferFunctionPoles/"
+  },
+  {
+    "name": "TransferFunctionResidues",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "TransferFunctionResidues[sys] gives {r, p, k}, the partial-fraction expansion of a single-input single-output model: residues r, poles p (repeated poles adjacent, in increasing powers) and the direct polynomial k (residue; residuez for a discrete model, in powers of 1/(1 - p z^-1)). TransferFunctionModel[{\"Residues\", r, p, k}, s] inverts it.",
+    "url": "documentation/signal-processing/TransferFunctionResidues/"
+  },
+  {
+    "name": "TransferFunctionZeros",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "TransferFunctionZeros[sys] gives the zeros of each entry of the transfer-function matrix of sys.",
+    "url": "documentation/signal-processing/TransferFunctionZeros/"
+  },
+  {
     "name": "TransformationFunctions",
     "category": "Simplification",
     "slug": "simplification",
@@ -10342,6 +12054,14 @@
     "status": "Stable",
     "summary": "TreeGraphQ[g] gives True if g is a tree: at least one vertex, connected, and with no cycles, ignoring edge direction. A disconnected forest is not a tree.",
     "url": "documentation/graphs/TreeGraphQ/"
+  },
+  {
+    "name": "TriangleWave",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "TriangleWave[x] gives a triangle wave of period 1 taking 0, 1, 0, -1 at x = 0, 1/4, 1/2, 3/4. TriangleWave[{min, max}, x] ranges from min to max.",
+    "url": "documentation/signal-processing/TriangleWave/"
   },
   {
     "name": "TrigExpand",
@@ -10382,6 +12102,14 @@
     "status": "Stable",
     "summary": "TrueQ[expr] yields True if expr is True, and False otherwise.",
     "url": "documentation/control-flow/TrueQ/"
+  },
+  {
+    "name": "TukeyWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "TukeyWindow[x] gives the TukeyWindow window function of x, If[a == 0 || Abs[x] <= (1 - a)/2, 1, (1 + Cos[2 Pi (Abs[x] - (1 - a)/2)/a])/2] for |x| <= 1/2 and 0 outside, with a = 2/3; TukeyWindow[x, a] uses the parameter a.",
+    "url": "documentation/signal-processing/TukeyWindow/"
   },
   {
     "name": "Tuples",
@@ -10600,6 +12328,14 @@
     "url": "documentation/linear-algebra/UpperTriangularize/"
   },
   {
+    "name": "Upsample",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "Upsample[array, n] inserts n - 1 zeros after each element of array; Upsample[array, n, k] puts each element at position k of its block of n. n and k may be lists, one per level.",
+    "url": "documentation/signal-processing/Upsample/"
+  },
+  {
     "name": "ValueQ",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -10638,6 +12374,14 @@
     "status": "Stable",
     "summary": "Variance[data] gives the unbiased variance estimate of the elements in data.",
     "url": "documentation/data-structures/Variance/"
+  },
+  {
+    "name": "VectorAngle",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "VectorAngle[u, v]",
+    "url": "documentation/linear-algebra/VectorAngle/"
   },
   {
     "name": "VectorPlot",
@@ -10912,6 +12656,22 @@
     "url": "documentation/graphs/WeightedGraphQ/"
   },
   {
+    "name": "WelchSpectrum",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "WelchSpectrum[x] gives {frequencies, power} by Welch's method: the average of the periodograms of overlapping windowed segments (scipy.signal.welch, MATLAB pwelch). Options SamplingFrequency (1), Window (\"Hann\"; any WindowSequence spec, periodic), SegmentLength (256 or the signal; All), Overlap (half a segment), FFTLength, Detrend (\"Constant\", \"Linear\", None), Scaling (\"Density\", \"Spectrum\"), OneSided, Average (\"Mean\", \"Median\"). SegmentLength -> All, Window -> \"Boxcar\" is scipy.signal.periodogram.",
+    "url": "documentation/signal-processing/WelchSpectrum/"
+  },
+  {
+    "name": "WelchWindow",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "WelchWindow[x] gives the WelchWindow window function of x: 1 - 4 x^2 for |x| <= 1/2, 0 outside.",
+    "url": "documentation/signal-processing/WelchWindow/"
+  },
+  {
     "name": "WheelGraph",
     "category": "Graphs",
     "slug": "graphs",
@@ -10968,6 +12728,30 @@
     "url": "documentation/special-functions/WhittakerW/"
   },
   {
+    "name": "WienerFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "WienerFilter[data, r] applies an adaptive Wiener filter over windows of radius r: with the local mean mu and variance s2 (border replicated) and the noise power nu (default: the mean local variance), each value becomes mu + Max[s2 - nu, 0]/s2 (x - mu). WienerFilter[data, r, nu] gives the noise power. r may be a list, one per level. Machine precision.",
+    "url": "documentation/signal-processing/WienerFilter/"
+  },
+  {
+    "name": "WindowSequence",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "WindowSequence[wspec, n] gives n samples of a window, symmetric (the filter-design convention); WindowSequence[wspec, n, \"Periodic\"] the periodic samples for DFT segments. wspec is a window function (HammingWindow, {TukeyWindow, a}, sampled at x = -1/2 + k/(n-1)) or a scipy/MATLAB window name: \"Hann\", \"Hamming\", \"Blackman\", \"BlackmanHarris\", \"Nuttall\", \"FlatTop\", \"Bartlett\", \"Triangular\", \"BartlettHann\", \"Bohman\", \"Parzen\", \"Cosine\", \"Lanczos\", \"Boxcar\", {\"Kaiser\", beta}, {\"Gaussian\", sigma}, {\"Tukey\", alpha}, {\"Exponential\", tau}, {\"GeneralHamming\", alpha}, {\"GeneralCosine\", {a0, a1, ...}}, {\"DolphChebyshev\", dB}, {\"Taylor\", nbar, sll}.",
+    "url": "documentation/signal-processing/WindowSequence/"
+  },
+  {
+    "name": "WindowedFilterKernel",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "WindowedFilterKernel[{\"Lowpass\" | \"Highpass\", wc} | {\"Bandpass\" | \"Bandstop\", {w1, w2}}, n, w] gives the length-n windowed-sinc FIR kernel scaled to unit gain in its passband (firwin); w is any WindowSequence specification (default \"Hamming\").",
+    "url": "documentation/signal-processing/WindowedFilterKernel/"
+  },
+  {
     "name": "With",
     "category": "Scoping Constructs",
     "slug": "scoping-constructs",
@@ -11008,6 +12792,14 @@
     "url": "documentation/file-io/WriteString/"
   },
   {
+    "name": "Xnor",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Xnor[e1, e2, ...]",
+    "url": "documentation/control-flow/Xnor/"
+  },
+  {
     "name": "Xor",
     "category": "Control Flow",
     "slug": "control-flow",
@@ -11022,6 +12814,22 @@
     "status": "Experimental",
     "summary": "Yellow",
     "url": "documentation/other-advanced/Yellow/"
+  },
+  {
+    "name": "ZeroPhaseFilter",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ZeroPhaseFilter[{alpha, beta}, x] filters x forward and then backward with the recurrence filter {alpha, beta}, giving zero phase and the squared magnitude response (scipy.signal.filtfilt, MATLAB filtfilt). Options: Padding -> \"Odd\" (default), \"Reflected\", \"Fixed\" or None for the end extension; PaddingSize -> n (default 3 Max[Length[alpha], Length[beta]]); Method -> \"Gustafsson\" for Gustafsson's optimal initial conditions, with ImpulseResponseLength -> n. A matrix is time x channels. Machine precision.",
+    "url": "documentation/signal-processing/ZeroPhaseFilter/"
+  },
+  {
+    "name": "ZeroPoleGain",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ZeroPoleGain[sys] gives {zeros, poles, gain} of a single-input single-output system, the gain being the ratio of the leading coefficients.",
+    "url": "documentation/signal-processing/ZeroPoleGain/"
   },
   {
     "name": "Zeta",

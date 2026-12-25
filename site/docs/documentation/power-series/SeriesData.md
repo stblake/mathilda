@@ -81,13 +81,13 @@ In[15]:= Normal[SeriesData[x, 0, {1, 1, 1}, 0, 3, 1]]
 Out[15]= 1 + x + x^2
 
 In[16]:= InputForm[Series[Sin[x], {x, 0, 4}]]
-Out[16]= SeriesData[x, 0, {0, 1, 0, -1/6, 0}, 0, 5, 1]
+Out[16]= SeriesData[x, 0, {1, 0, -1/6}, 1, 5, 1]
 
 In[17]:= InputForm[Series[1/(Exp[x] - 1), {x, 0, 3}]]
 Out[17]= SeriesData[x, 0, {1, -1/2, 1/12, 0, -1/720}, -1, 4, 1]
 
 In[18]:= InputForm[Series[Sqrt[x] + x, {x, 0, 2}]]
-Out[18]= SeriesData[x, 0, {0, 1, 1, 0, 0}, 0, 5, 2]
+Out[18]= SeriesData[x, 0, {1, 1}, 1, 5, 2]
 ```
 
 ## Options & behaviour
@@ -105,18 +105,18 @@ Out[18]= SeriesData[x, 0, {0, 1, 1, 0, 0}, 0, 5, 2]
 - **Integration w.r.t. the series variable** raises each term: the coefficient
   is multiplied by `den/(nmin+i+den)` and the exponent rises by one. Both `nmin`
   and `nmax` increase by `den`. The constant of integration is taken to be `0`.
-  A genuine `(x - x0)^-1` term (nonzero residue) integrates to a `Log` that
-  `SeriesData` cannot represent, so `Integrate` is left **unevaluated** in that
-  case.
+  A definite integral over the series variable integrates the truncated
+  polynomial (`Normal`), as the reference does:
+  `Integrate[Series[Cos[x], {x, 0, 5}], {x, 0, a}]` is `a - a^3/6 + a^5/120`.
+  A genuine `(x - x0)^-1` term (nonzero residue) integrates to a `Log`, which
+  becomes the coefficient of `(x - x0)^0`, as in the reference:
+  `Integrate[Series[1/x + x, {x, 0, 3}], x]` is `Log[x] + x^2/2 + O[x]^5`.
 - **With respect to a different variable** (when the expansion point `x0` is
   free of that variable), `D`/`Integrate` thread into the coefficients and keep
-  the powers of `(x - x0)` unchanged. This branch introduces no exponent shift,
-  so a coefficient that becomes zero (e.g. the `a`-derivative of an
-  `a`-independent term) is a **genuine** zero coefficient and is retained —
-  `nmin` is not raised — exactly as `Series` keeps genuine leading zeros. This
-  makes `D[Series[f, {x, x0, n}], a]` equal `Series[D[f, a], {x, x0, n}]`.
-  (Only the same-variable power rule above trims a leading zero, because its
-  exponent shift opens a phantom boundary slot.)
+  the powers of `(x - x0)` unchanged. A coefficient that becomes zero (e.g. the
+  `a`-derivative of an `a`-independent term) is dropped at either end by the
+  canonical form, as `Series` drops it, so `D[Series[f, {x, x0, n}], a]` equals
+  `Series[D[f, a], {x, x0, n}]`.
 
 ### Arithmetic on SeriesData
 
@@ -132,9 +132,17 @@ order of the operands.
   the full engine. Mixed exact/approximate coefficients (integer, bigint,
   rational, machine real, MPFR) combine per-coefficient, so adding a real folds
   it into `a0` while leaving the other coefficients exact, as in the reference.
-- **Incompatible operands** — series about a different variable or expansion
-  point — leave the `Plus`/`Times`/`Power` **unevaluated** (a symbolic sum or
-  product of the `SeriesData` objects).
+- **A series in another variable** that does not involve `x` is a constant of
+  the `x`-series: it becomes a coefficient, the canonically first variable
+  outermost, as in the reference (`Series[Sin[x], {x, 0, 5}] + Series[Sin[y],
+  {y, 0, 3}]` is a series in `x` whose constant coefficient is the `y`-series).
+  `Normal` keeps that nesting (`x (1 - y^2/2) + x^3 (-1/6 + y^2/12)`), and
+  `Series[s, {y, ...}]` of a series in `x` whose coefficients depend on `y`
+  expands each coefficient.
+- **Incompatible operands** — a series about the same variable at a different
+  point, or one whose variable occurs in the other — leave the
+  `Plus`/`Times`/`Power` **unevaluated** (a symbolic sum or product of the
+  `SeriesData` objects).
 - **Power**: integer exponents (including negative, via series inversion) and
   exponents free of the series variable are handled directly. An exponent that
   depends on the series variable, or an ordinary base raised to a series
@@ -156,11 +164,40 @@ and by the printer. The same fields mirror the in-memory `SeriesObj` struct
 computation in `series_expand`.
 
 - `Protected`.
-- `SeriesData` is a pure data head; it has no evaluator and is normally
-  produced by `Series`.
+- `SeriesData` is normally produced by `Series`. Its evaluator composes: when
+  the variable has been replaced by another series `s` (in `t` about `t0`) --
+  `Series[Sin[x], {x, 0, 5}] /. x -> Series[t + t^2, {t, 0, 5}]` -- the result is
+  the composed series in `t`, `t + t^2 - t^3/6 - t^4/2 - 59/120 t^5 + O[t]^6`.
+  `s` must tend to the expansion point: its constant term must equal `x0`
+  (`SeriesData::scmp` otherwise) and it may not be a Laurent series
+  (`SeriesData::scmn`); then the nested form stays. For `x0 = Infinity` the
+  variable is `1/x`, so `s` must diverge. Puiseux outer series take the root
+  with the `t`-power split off (`Sqrt` of `t^2 + t^3 + O[t]^6` is
+  `t + t^2/2 + ...`), Laurent outer series move the O-term down by their
+  leading exponent, symbolic coefficients are kept, and a coefficient that
+  becomes a series in `t` combines with the rest. The O-term is exact: where
+  the reference reports a shorter one for a Puiseux outer series composed
+  with an inner series of valuation above 1 (`O[t]^4` for
+  `Sqrt[x] (1 + x) + O[x]^(7/2)` at `x -> t^2 + t^3 + O[t]^6`), Mathilda keeps
+  the term it knows (`25/16 t^4 + O[t]^5`).
 - A one-argument numeric function of a `SeriesData` composes to the series'
   order: `Sin[Series[x, {x, 0, 3}]]` is `x - x^3/6 + O[x]^4`, and likewise
   `Cos`, `Log`, `Sinh`, `ArcTan`, ... (only `Power`/`Exp` composed before).
+  Where `f` has a Taylor or Laurent series about the constant term `s0` of the
+  argument, that series is composed with the argument
+  (`Gamma[1 + x + O[x]^4]` is `1 - EulerGamma x + ...`, `Gamma[x + O[x]^3]` is
+  `1/x - EulerGamma + O[x]`); branch points (`Log` at 0) keep the expander. A
+  function of a divergent (Laurent) series stays unevaluated, except `Log`
+  (`Sin[1/x + O[x]^4]`, `E^(1/x + O[x]^4)`), as in the reference.
+- A numeric function of a parameter and a series, `f[a, S]` with `a` free of
+  the series, composes the same way: `BesselJ[0, x + O[x]^5]` is
+  `1 - x^2/4 + x^4/64 + O[x]^6`.
+- A symbolic or inexact power of a series with a nonzero leading exponent keeps
+  the leading monomial outside: `(x - x^3/6 + O[x]^6)^a` is
+  `x^a (1 - a/6 x^2 + ... + O[x]^5)`. An exponent that depends on the series
+  variable is computed as `E^(exp Log[base])` through the series arithmetic, so
+  `(1 + x + O[x]^5)^(x + O[x]^5)` is known to `O[x]^6`; a constant base
+  (`2^S`) composes the series of `b^z` with `S`.
 - `Exp` of a series `u` with leading exponent `nmin` keeps every kernel term
   `u^k` with `k nmin < order`; one was missing when `nmin` did not divide the
   order, so `Exp[x^2 + O[x]^3]` and `SeriesData[x, 0, {1, 1, 0}, 0, 3, 1]^x`
@@ -171,6 +208,21 @@ computation in `series_expand`.
   without the subtraction.
 - `InputForm[...]` switches to the literal `SeriesData[x, x0, {...},
   nmin, nmax, den]` form, which round-trips through the parser.
+- **Canonical form** (the reference's): coefficients at or past the O-term are
+  dropped, trailing zero coefficients are dropped, leading ones advance `nmin`,
+  and a series with no coefficient has `nmin == nmax`
+  (`SeriesData[x, 0, {0, 0, 1, 2}, 0, 5, 1]` is `SeriesData[x, 0, {1, 2}, 2, 5, 1]`,
+  `SeriesData[x, 0, {0, 0}, 0, 5, 1]` is `SeriesData[x, 0, {}, 5, 5, 1]`). Only
+  numeric zeros are dropped (`0`, `0.`, `0``45`); `den` is never reduced.
+  `Series` and the series arithmetic return the same form, so
+  `Series[Sin[x], {x, 0, 5}] === SeriesData[x, 0, {1, 0, -1/6, 0, 1/120}, 1, 6, 1]`
+  and the O-term of a product or power reads the true leading exponent
+  (`Series[Sin[x], {x, 0, 5}]^2` is known to `O[x]^7`).
+- **A series at a number** (what `/. x -> 2` makes) has a value only where the
+  truncation does not matter, as in the reference: at the expansion point the
+  leading behaviour (0, `a0`, or `Infinity`), at distance 1 the sum of the
+  coefficients (so `Integrate[Series[Cos[x], {x, 0, 5}], {x, 0, 1}]` is
+  `101/120`); anywhere else `SeriesData::ssdn` and `Indeterminate`.
 - `FullForm[...]` shows the raw tree structure.
 - `N[SeriesData[...]]` numericalises the variable, the point and the
   coefficients and leaves `nmin`, `nmax` and `den` exact, as the reference
@@ -195,14 +247,14 @@ computation in `series_expand`.
 
 ## References
 
-**See also:** [Series](../../power-series/Series/), [Cos](../../elementary-functions/Cos/), [Log](../../elementary-functions/Log/), [Sinh](../../elementary-functions/Sinh/), [ArcTan](../../elementary-functions/ArcTan/), [Power](../../arithmetic/Power/), [Exp](../../elementary-functions/Exp/), [Normal](../../data-structures/Normal/)
+**See also:** [Series](../../power-series/Series/), [Sqrt](../../arithmetic/Sqrt/), [Cos](../../elementary-functions/Cos/), [Log](../../elementary-functions/Log/), [Sinh](../../elementary-functions/Sinh/), [ArcTan](../../elementary-functions/ArcTan/), [Power](../../arithmetic/Power/), [Exp](../../elementary-functions/Exp/)
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
 - Tests: [`tests/test_audit_power_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_power_series.c)
 - Tests: [`tests/test_compound_variables.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compound_variables.c)
-- Tests: [`tests/test_mathar_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathar_regressions.c)
+- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 
 ## Notes & additional examples
 

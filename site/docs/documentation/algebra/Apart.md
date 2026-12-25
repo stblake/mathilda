@@ -92,6 +92,17 @@ Out[12]= -1/(2 Sqrt[2] (Sqrt[2] - x)) - 1/(2 Sqrt[2] (Sqrt[2] + x))
 **Complexity / limits.** Dominated by `Factor[D]` and the `O(S^3)` `RowReduce` over symbolic entries. Partial fractions are undefined when `N`/`D` are not polynomial in the chosen variable (handled by returning the combined fraction), and the matrix path assumes integer/rational coefficient structure.
 
 - `Protected`, `Listable`.
+- **Cyclotomic denominators** (2026-12-14). A binomial denominator
+  `c x^k (x^m ± 1)` is split into cyclotomic polynomials directly
+  (`x^m - 1 = Prod_{d | m} Phi_d`), not by the general factoriser, and when the
+  whole denominator is such a squarefree binomial each numerator is read off in
+  closed form, `N (-s x P_i'/m) mod P_i` with `s = ±1`, without an extended
+  gcd. Every other denominator reduces the cofactor modulo each factor before
+  inverting it, so the gcd runs at the factor's degree. `Apart[1/(x^n - 1), x]`
+  cost about `n^2` (1.1 s at `n = 2000`, 3.6 s at `n = 4000`, nearly all of it
+  Zassenhaus recombination in the factoriser); it is now 0.03 s at `n = 10^5`
+  (36 terms). The reference returns `1/(x^n - 1)` unevaluated from
+  `n = 500` on. The answers are the same as before (the inverses are unique).
 - **Coefficients reduced over the number field** (2026-11-27). Over algebraic
   coefficients (`I`, `Sqrt[3]`, ...) each coefficient of the decomposition is
   reduced in the field (`Internal`NumberFieldCanonical`): the symbolic
@@ -125,6 +136,28 @@ Out[12]= -1/(2 Sqrt[2] (Sqrt[2] - x)) - 1/(2 Sqrt[2] (Sqrt[2] + x))
   One variable over Q(i) or a number field factors the denominator with the
   Trager engine and decomposes in `gr_poly` over the field (10 Gaussian linear
   factors 27 ms → 1.7 ms). `Extension` keeps the classical path.
+- **Radical denominators are rationalised** (unreleased, ap-apart-rationalise),
+  as the reference does: `Apart[1/(1 + Sqrt[1 + x^2])]` is
+  `-x^(-2) + Sqrt[1 + x^2]/x^2`. A kernel is `b^(p/q)` whose base is a sum,
+  product or power that depends on the variable (on `x` in `Apart[e, x]`; on
+  any non-numeric symbol in `Apart[e]`): `Sqrt[c + d x]`, `(1 + x)^(1/3)`,
+  `Sqrt[E^x]`, `Sqrt[1 + Sin[x]]`, `Sqrt[x/(1 + x)]`, nested ones
+  (`Sqrt[1 + Sqrt[1 + x]]`) and several at once. When one occurs in a
+  denominator, the denominator is multiplied by the norm cofactor over the
+  radical's field (the conjugate for a square root, `1 - r + r^2` for a cube
+  root; in general the inverse modulo `den(b) g^L - num(b)`, from
+  `PolynomialExtendedGCD`), the numerator is reduced modulo the same relation,
+  and the rational function in `x` is decomposed with the radicals as
+  parameters; a term is spread over the radical monomials of its numerator.
+  Radicals over one base share a generator (`Sqrt[1 + x]` and `(1 + x)^(1/3)`
+  are powers of `(1 + x)^(1/6)`). Left alone, as in the reference: a symbol
+  base (`Sqrt[x]`, which the generator pass decomposes in `x^(1/2)`), a number
+  (`Sqrt[2]`), a bare kernel (`Sqrt[Sin[x]]`, `Sqrt[Log[x]]`), `Sqrt[c x]`
+  with a number `c > 0`, a radical in the numerator only, and a denominator
+  whose norm vanishes (`x + Sqrt[x^2]`). Deviation: in `Apart[e, x]` a radical
+  constant in `x` (`Sqrt[1 + a]`) stays a coefficient over `Q(Sqrt[1 + a])`,
+  where the reference rationalises it too. The gate is one read-only scan; a
+  rational function never passes it.
 - **`Apart[expr]` picks the last variable** in canonical order, as the reference
   does. When the denominator is free of it, the answer is a polynomial in that
   variable with coefficients in Q(params), each kept as one factored fraction
@@ -149,7 +182,7 @@ Out[12]= -1/(2 Sqrt[2] (Sqrt[2] - x)) - 1/(2 Sqrt[2] (Sqrt[2] + x))
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [RowReduce](../../linear-algebra/RowReduce/), [Together](../../algebra/Together/)
+**See also:** [I](../../mathematical-constants/I/), [RowReduce](../../linear-algebra/RowReduce/), [PolynomialExtendedGCD](../../algebra/PolynomialExtendedGCD/), [Together](../../algebra/Together/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on partial fraction decomposition.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on partial fractions and the extended Euclidean algorithm.

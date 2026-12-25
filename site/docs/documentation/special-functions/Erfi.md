@@ -104,6 +104,12 @@ Out[12]= (2 E^z^2)/Sqrt[Pi]
 
 An arbitrary-precision argument below machine precision gives a result at that precision (Precision[Erfi[1.5`3]] is 3.), as Erf does.
 
+**Large real arguments (review 2, F11).** For `x^2 > 400` a real `Erfi[x]` (machine or
+arbitrary precision) goes to arb's kernel, which switches to the asymptotic
+expansion: `Erfi[1.*^4]` is `8.74481*^43429443` at once, where the Maclaurin series
+needed `2*10^8` MPFR steps. A value past every exponent range (`Erfi[1.*^200]`) is
+`Overflow[]`.
+
 ## Algorithm
 
 Mathilda -- the imaginary error function.

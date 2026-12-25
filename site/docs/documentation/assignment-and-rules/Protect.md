@@ -125,6 +125,10 @@ symbol emits `Set::wrsym` / `SetDelayed::wrsym` through the message funnel, so
 v0.301), and `Unprotect` always lifts it.
 
 - Both have attributes `{HoldAll, Protected}` and hold their arguments.
+- A `Locked` symbol's protection cannot change: `Protect[s]` and `Unprotect[s]`
+  return `{}` with `Protect::locked` (the tag is `Protect` for both, as in the
+  reference). `Unprotect[List]`, `Unprotect[True]` and the other Locked
+  builtins are refused this way (issue #170).
 - The typical sequence for adding rules to an existing symbol is
   `Unprotect[f]; definition; Protect[f]`.
 - This applies to builtins too: `Unprotect[Sin]` really removes `Protected`, so
@@ -136,7 +140,7 @@ v0.301), and `Unprotect` always lifts it.
 
 ## References
 
-**See also:** [Unprotect](../../assignment-and-rules/Unprotect/), [SetAttributes](../../expression-information/SetAttributes/), [ClearAttributes](../../expression-information/ClearAttributes/), [List](../../other-advanced/List/), [Head](../../structural-manipulation/Head/), [First](../../data-structures/First/), [Length](../../structural-manipulation/Length/), [Append](../../data-structures/Append/)
+**See also:** [Unprotect](../../assignment-and-rules/Unprotect/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [SetAttributes](../../expression-information/SetAttributes/), [ClearAttributes](../../expression-information/ClearAttributes/), [List](../../other-advanced/List/), [Head](../../structural-manipulation/Head/), [First](../../data-structures/First/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

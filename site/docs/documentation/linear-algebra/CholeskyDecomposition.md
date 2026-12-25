@@ -85,19 +85,6 @@ Out[9]= CholeskyDecomposition[{{1, 2}, {2, 1}}]
 
 - An exact entry beside an arbitrary-precision one is a number at the matrix precision (contagion): `CholeskyDecomposition[{{4, 0}, {0, 9.`20}}]` has the pivot `2.`20`, not the exact `2`.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
-| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_choleskydecomposition` checks the options (`chol_check_options`: only `TargetStructure`) and the order (`chol_order`, `::matsq`). It then dispatches on the precision class from `la_prec_class`. A machine matrix goes to `chol_machine`, which runs `chol_is_hermitian` and then LAPACK `dpotrf` / `zpotrf` on the upper triangle. Without LAPACK, the in-house column Cholesky `chol_fallback` is used. MPFR and exact or symbolic matrices go to `chol_generic`, which checks symmetry (`chol_generic_hermitian`) and builds the upper factor entry by entry with the classical recurrence `c[i][i] = Sqrt[m[i][i] - Σ c[k][i] Conjugate[c[k][i]]]`, `c[i][j] = (m[i][j] - Σ Conjugate[c[k][i]] c[k][j]) / c[i][i]`. `chol_pivot_bad` rejects a numeric pivot that is not positive. `chol_report` emits `::herm`, `::npdef` (exact) or `::posdef` (inexact). A symbolic matrix whose numeric pivot is not positive is left unevaluated without a message.
@@ -144,7 +131,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [Conjugate](../../arithmetic/Conjugate/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
+**See also:** [ReadProtected](../../expression-information/ReadProtected/), [Sqrt](../../arithmetic/Sqrt/), [Conjugate](../../arithmetic/Conjugate/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
 
 - N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed. (SIAM, 2002), ch. 10.
 - Source: [`src/linalg/cholesky.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/cholesky.c)

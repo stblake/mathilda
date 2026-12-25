@@ -7,7 +7,7 @@
 
 **`InverseCDF[dist, q]`**
 
-gives the inverse of the CDF of dist at the probability q: for the continuous univariate distributions here, Quantile\[dist, q\] (NormalDistribution, UniformDistribution and a univariate SmoothKernel LearnedDistribution).
+gives the inverse of the CDF of dist at the probability q: for the continuous univariate distributions here, Quantile\[dist, q\] (NormalDistribution, UniformDistribution, ExponentialDistribution, ChiSquareDistribution, BetaDistribution, GammaDistribution, ErlangDistribution, StudentTDistribution, FRatioDistribution and a univariate SmoothKernel LearnedDistribution); for BinomialDistribution and PoissonDistribution the least integer k with CDF\[k\] \>= q.
 
 ## Examples (12)
 
@@ -108,6 +108,8 @@ The result is evaluated, so exact `q` gives exact values (`InverseErfc[1]` is `0
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
 - Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_incgamma_beta_family.c`](https://github.com/stblake/mathilda/blob/main/tests/test_incgamma_beta_family.c)
+- Tests: [`tests/test_ml_dist_extra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist_extra.c)
 
 ## Notes & additional examples
 

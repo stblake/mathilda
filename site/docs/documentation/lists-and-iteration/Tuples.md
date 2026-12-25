@@ -53,6 +53,14 @@ In[8]:= Length[Tuples[{a, b, c}, 4]]
 Out[8]= 81
 ```
 
+## Options & behaviour
+
+**Size limits (review 2, C6/H5).** The answer's size (`m^k` tuples of length `k`,
+or the product of the operand lengths) is computed with overflow-checked arithmetic
+before anything is built. A result no memory can hold -- `Tuples[{1, 2}, 40]`,
+`Tuples[{1, 2}, 2^63 - 1]` -- ends with `General::nomem` and the memory `SystemException` (catchable by
+`Catch[expr, _SystemException]`; see control-flow.md) instead of running until killed or overflowing `size_t`.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_tuples` (in `src/funcprog.c`) enumerates the Cartesian product. `Tuples[{l1, ..., lk}]` takes one tuple from each list; `Tuples[list, n]` is the n-ary product of one list with itself; `Tuples[list, {n1, ..., nd}]` produces n1·…·nd-element tuples reshaped into a d-dimensional array. All three normalize to an array of source-list pointers and call the recursive `tuples_rec`.
@@ -72,10 +80,10 @@ Out[8]= 81
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 - Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_audit_lists_and_iteration.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_lists_and_iteration.c)
-- Tests: [`tests/test_distribute.c`](https://github.com/stblake/mathilda/blob/main/tests/test_distribute.c)
-- Tests: [`tests/test_factor_bz_classical.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_bz_classical.c)
 
 ## Notes & additional examples
 

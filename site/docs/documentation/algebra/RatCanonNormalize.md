@@ -143,6 +143,7 @@ Out[17]= RatCanonNormalize[1 + Sin[x]/x]
 - Source: [`src/poly/ratcanon.c`](https://github.com/stblake/mathilda/blob/main/src/poly/ratcanon.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
+- Tests: [`tests/test_integrate_adversarial_crash.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_adversarial_crash.c)
 
 ## Notes & additional examples
 

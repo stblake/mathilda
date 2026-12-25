@@ -13,14 +13,18 @@ finds a least-squares fit a1 f1 + ... + an fn to data for functions of the varia
 
 gives the coefficient vector minimizing ||m.a - v|| for design matrix m and response vector v.
 
+**`Fit[..., "prop"]`**
+
+gives a property: "BasisFunctions", "BestFit", "BestFitParameters", "Coordinates", "Data", "DesignMatrix", "FitResiduals", "Function", "PredictedResponse", "Response", or a list of them.
+
 <details>
 <summary>Notes</summary>
 
-Data may be a list of values {v1, ...} (coordinates 1, 2, ...), univariate pairs {{x, v}, ...}, or multivariate rows {{x, y, ..., v}, ...}. Options: WorkingPrecision (Automatic | n | Infinity), FitRegularization ({"Tikhonov"|"L2"|"RidgeRegression"|"LASSO"|"L1", lambda}), NormFunction.
+Data may be a list of values {v1, ...} (coordinates 1, 2, ...), univariate pairs {{x, v}, ...}, or multivariate rows {{x, y, ..., v}, ...}, as a List, packed List or NDArray. Options: WorkingPrecision (Automatic | n | Infinity), FitRegularization (None, rfun, {"Tikhonov"|"L2"|"RidgeRegression"|"LASSO"|"L1"|"Variation"|"TotalVariation"|"Curvature", lambda}, or a list of terms), NormFunction (a function, {"HuberPenalty", a}, {"DeadzoneLinearPenalty", a}, {"Penalty", pf}).
 
 </details>
 
-## Examples (10)
+## Examples (13)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -37,7 +41,7 @@ In[3]:= Fit[{{0,0,0},{1,0,1},{0,1,2},{1,1,0},{1/2,1/2,1}}, {1, x, y}, {x, y}]
 Out[3]= 0.8 - 0.5 x + 0.5 y
 ```
 
-### Options (3)
+### Options (6)
 
 ```mathematica
 In[4]:= Fit[{{0,1},{1,0},{3,2},{5,4}}, {1, x, x^2}, x, WorkingPrecision -> Infinity]
@@ -48,22 +52,31 @@ Out[5]= 0.499985 + 0.00549961 x + 0.000050496 x^2
 
 In[6]:= Fit[{{0,1},{1,0},{3,2},{5,4}}, {1, x}, x, NormFunction -> Function[Norm[#, 1]]]
 Out[6]= -1.0 + 1.0 x
+
+In[7]:= Fit[{1, 2, 4}, {1, x}, x, {"BestFitParameters", "PredictedResponse", "FitResiduals"}, WorkingPrecision -> Infinity]
+Out[7]= {{-2/3, 3/2}, {5/6, 7/3, 23/6}, {-1/6, 1/3, -1/6}}
+
+In[8]:= Fit[data, {1, x, x^2}, x, FitRegularization -> {{"Variation", 0.5}, {"Tikhonov", 0.1}}]
+Out[8]= Fit[data, {1, x, x^2}, x, FitRegularization -> {{"Variation", 0.5}, {"Tikhonov", 0.1}}]
+
+In[9]:= Fit[{{0,1},{1,0},{3,2},{5,4}}, {1, x}, x, NormFunction -> {"HuberPenalty", 0.5}]
+Out[9]= 0.0 + 0.75 x
 ```
 
 ### Applications (4)
 
 ```mathematica
-In[7]:= Fit[{1, 2, 1.3, 3.75, 2.25}, {1, x}, x]
-Out[7]= 0.785 + 0.425 x
+In[10]:= Fit[{1, 2, 1.3, 3.75, 2.25}, {1, x}, x]
+Out[10]= 0.785 + 0.425 x
 
-In[8]:= Fit[{1, 4, 9, 16}, {1, x, x^2}, x]
-Out[8]= 0.0 + 1.0 x^2
+In[11]:= Fit[{1, 4, 9, 16}, {1, x, x^2}, x]
+Out[11]= 0.0 + 1.0 x^2
 
-In[9]:= Fit[{{0, 1}, {1, 2.7}, {2, 7.4}, {3, 20.1}}, {1, x, x^2}, x]
-Out[9]= 1.25 - 2.05 x + 2.75 x^2
+In[12]:= Fit[{{0, 1}, {1, 2.7}, {2, 7.4}, {3, 20.1}}, {1, x, x^2}, x]
+Out[12]= 1.25 - 2.05 x + 2.75 x^2
 
-In[10]:= Fit[{{0, 0, 1}, {1, 0, 2}, {0, 1, 3}, {1, 1, 5}}, {1, x, y}, {x, y}]
-Out[10]= 0.75 + 1.5 x + 2.5 y
+In[13]:= Fit[{{0, 0, 1}, {1, 0, 2}, {0, 1, 3}, {1, 1, 5}}, {1, x, y}, {x, y}]
+Out[13]= 0.75 + 1.5 x + 2.5 y
 ```
 
 ## Algorithm
@@ -134,19 +147,6 @@ Memory ownership follows the standard builtin contract: the evaluator owns `res`
 subtrees.  Every intermediate built here is freed on every return path.
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Fit degree-8 polynomial, 5000 points | 0.999 s | 1.29 s | 0.327 s |
-| LeastSquares 2000x20 | 0.496 s | 0.612 s | 0.293 s |
-| Fit trig basis, 5000 points | 0.224 s | 0.409 s | 0.092 s |
-| Fit quadratic, 5000 points | 0.223 s | 0.413 s | 0.141 s |
-| FindMinimum Rosenbrock 2-D | 0.19 s | 0.158 s | 3.57 s |
-| Fit linear, 5000 points | 0.163 s | 0.274 s | 0.099 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_fit` fits a linear combination `a_1 f_1 + … + a_n f_n` of basis functions to data and returns the symbolic fit expression. `Fit[data, {f1,…,fn}, vars]` first forms the design matrix `m` (the same construction as `DesignMatrix`) and response vector `v`, solves the linear least-squares problem for the coefficient vector `a`, and reassembles `Σ a_i f_i`. `Fit[{m, v}]` solves directly given a design matrix and response. The least-squares solve is reuse-first:
@@ -164,13 +164,14 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [Conjugate](../../arithmetic/Conjugate/), [FindMinimum](../../numerical-calculus/FindMinimum/), [LeastSquares](../../linear-algebra/LeastSquares/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [Conjugate](../../arithmetic/Conjugate/), [FindMinimum](../../numerical-calculus/FindMinimum/), [Norm](../../linear-algebra/Norm/), [Clip](../../elementary-functions/Clip/), [Ramp](../../elementary-functions/Ramp/)
 
 - Source: [`src/fit.c`](https://github.com/stblake/mathilda/blob/main/src/fit.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_find_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_find_fit.c)
+- Tests: [`tests/test_find_fit_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_find_fit_stress.c)
 - Tests: [`tests/test_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fit.c)
-- Tests: [`tests/test_ml_predict.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_predict.c)
 
 ## Notes & additional examples
 

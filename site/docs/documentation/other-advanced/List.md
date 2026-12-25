@@ -32,19 +32,6 @@ In[3]:= List[1, 2, 3] === {1, 2, 3}
 Out[3]= True
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Dot 6x6 x 6x6 x 10000 | 338 s | 6.36 s | 4.01 s |
-| Sort 4x10^6 | 42.2 s | 68.7 s | 111 s |
-| gather v[[idx]], 4x10^6 | 16.8 s | 6.66 s | 7.18 s |
-| Union of 4x10^6 integers | 12.4 s | 71.1 s | 376 s |
-| Reverse 4x10^6 | 5.37 s | 0.297 s | 0.982 s |
-| Inverse 3x3 x 5000 | 2.7 s | 4.75 s | 7.67 s |
-
 ## Implementation notes
 
 **Definition.** `List[e1, e2, ...]`, written `{e1, e2, ...}`, is the fundamental
@@ -65,7 +52,7 @@ has **no** `Orderless` attribute, so `{3, 1, 2}` is not sorted. In fact `Attribu
 is empty (`{}`): it carries no attributes at all. Its uniformity is the point —
 everything is an expression, so one set of generic tools works on every list.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

@@ -212,7 +212,7 @@ graphics heads, `GraphPlot` carries no NDArray/`Compile` fast path.
 
 ## References
 
-**See also:** [ImageSize](../../other-advanced/ImageSize/), [VertexList](../../graphs/VertexList/), [FindVertexColoring](../../graphs/FindVertexColoring/)
+**See also:** [ImageSize](../../other-advanced/ImageSize/), [VertexList](../../graphs/VertexList/), [FindVertexColoring](../../graphs/FindVertexColoring/), [PlotRange](../../graphics/PlotRange/)
 
 - E. R. Gansner, Y. Koren and S. North, *Graph drawing by stress majorization*, in Graph Drawing (GD 2004), LNCS **3383**, Springer (2005) 239-250.
 - Y. Hu, *Efficient, high-quality force-directed graph drawing*, The Mathematica Journal **10** (2005) 37-71.

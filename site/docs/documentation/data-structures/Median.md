@@ -43,19 +43,6 @@ In[6]:= Median[Table[k^2, {k, 1, 10}]]
 Out[6]= 61/2
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Quartiles over 2x10^6 | 17.3 s | 17.2 s | 17.4 s |
-| MovingAverage window 100 | 17.2 s | 2.02 s | 4.33 s |
-| Median over 2x10^6 | 10.2 s | 7.79 s | 13.3 s |
-| Skewness over 2x10^6 | 0.618 s | 0.582 s | 3.52 s |
-| Kurtosis over 2x10^6 | 0.572 s | 0.505 s | 3.21 s |
-| StandardDeviation over 2x10^6 | 0.325 s | 0.284 s | 0.927 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_median` requires a `List`. If the first element is itself a `List` it treats the input as a matrix/tensor and reduces column-wise through `apply_columnwise` (`Map[Median, Transpose[...]]`). For a 1-D vector it first verifies every element is a real numeric via the helper `is_real_numeric` (which checks `NumericQ` and `FreeQ[#, I]`); non-real data prints `Median::rectn` and leaves the call unevaluated. It then evaluates `Sort[data]`: for odd `n` it returns the middle element (`sorted[n/2]`); for even `n` it returns `(sorted[n/2-1] + sorted[n/2]) / 2`, built as `Plus` then `Divide` and re-evaluated so the result stays exact (rational) when the inputs are exact. `ATTR_PROTECTED`.

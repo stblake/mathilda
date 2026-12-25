@@ -39,7 +39,7 @@ Every property the object answers; most of them are also top-level heads
 
 ```mathematica
 In[5]:= c["Properties"]
-Out[5]= {"AbelMap", "AbsolutelyIrreducibleQ", "AdjointPolynomials", "AffineCurve", "AffinePolynomial", "Degree", "Genus", "GenusCertificate", "HolomorphicDifferentials", "Homogenize", "HomologyBasis", "HyperellipticForm", "HyperellipticQ", "IntegralBasis", "Intersections", "JInvariant", "LaurentCoefficients", "MonodromyGroup", "NewtonPolygon", "Parametrization", "PeriodMatrix", "Polynomial", "ProjectiveQ", "PuiseuxSeries", "RiemannMatrix", "RiemannRochBasis", "Singularities", "Variables", "WeierstrassForm"}
+Out[5]= {"AbelMap", "AbsolutelyIrreducibleQ", "AdjointPolynomials", "AffineCurve", "AffinePolynomial", "Degree", "Genus", "GenusCertificate", "HolomorphicDifferentials", "Homogenize", "HomologyBasis", "HyperellipticForm", "HyperellipticQ", "IntegralBasis", "IntegralBasisData", "Intersections", "JInvariant", "LaurentCoefficients", "LPolynomial", "MonodromyGroup", "NewtonPolygon", "Parametrization", "PeriodMatrix", "PlaceCounts", "Polynomial", "ProjectiveQ", "PuiseuxSeries", "RiemannMatrix", "RiemannRochBasis", "Singularities", "TuitmanBadPrimes", "TuitmanLastFail", "TuitmanLPolynomialData", "Variables", "WeierstrassForm"}
 ```
 
 Basic properties of the canonical object
@@ -177,7 +177,7 @@ Property access `c["name", args...]` is routed from the evaluator's compound-hea
 - Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
 - Tests: [`tests/test_alg_curves_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_forms.c)
 - Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
-- Tests: [`tests/test_alg_curves_object.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_object.c)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 
 ## Notes & additional examples
 

@@ -47,7 +47,7 @@ A read-only system constant
 
 ```mathematica
 In[5]:= Attributes[$SystemID]
-Out[5]= {Protected}
+Out[5]= {Locked, Protected}
 ```
 
 ## Implementation notes
@@ -58,7 +58,7 @@ Out[5]= {Protected}
 
 **Complexity / limits.** O(1), with no run-time detection. It identifies the build target: two machines whose binaries share a `$SystemID` are binary compatible.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

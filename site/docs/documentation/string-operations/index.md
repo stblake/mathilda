@@ -1,8 +1,9 @@
 # String Operations
 
-44 built-in function(s) in this category.
+50 built-in function(s) in this category.
 
 - [`Alphabet`](Alphabet.md) — Alphabet[]  _(Stable)_
+- [`BaseForm`](BaseForm.md) — BaseForm[expr, b]  _(Stable)_
 - [`Capitalize`](Capitalize.md) — Capitalize["string"]  _(Stable)_
 - [`CharacterRange`](CharacterRange.md) — CharacterRange["c1", "c2"]  _(Stable)_
 - [`Characters`](Characters.md) — Characters["string"]  _(Stable)_
@@ -11,6 +12,7 @@
 - [`FromCharacterCode`](FromCharacterCode.md) — FromCharacterCode[n]  _(Stable)_
 - [`LetterQ`](LetterQ.md) — LetterQ["string"]  _(Stable)_
 - [`LowerCaseQ`](LowerCaseQ.md) — LowerCaseQ["string"]  _(Stable)_
+- [`PrintableASCIIQ`](PrintableASCIIQ.md) — PrintableASCIIQ[s]  _(Stable)_
 - [`RegularExpression`](RegularExpression.md) — RegularExpression["regex"]  _(Stable)_
 - [`StringCases`](StringCases.md) — StringCases["string", patt]  _(Stable)_
 - [`StringContainsQ`](StringContainsQ.md) — StringContainsQ["string", patt]  _(Stable)_
@@ -41,7 +43,11 @@
 - [`StringStartsQ`](StringStartsQ.md) — StringStartsQ["string", patt]  _(Stable)_
 - [`StringTake`](StringTake.md) — StringTake["string", n]  _(Stable)_
 - [`StringTakeDrop`](StringTakeDrop.md) — StringTakeDrop["string", spec]  _(Stable)_
+- [`StringTemplate`](StringTemplate.md) — StringTemplate["text"]  _(Stable)_
 - [`StringTrim`](StringTrim.md) — StringTrim["string"]  _(Stable)_
+- [`TemplateApply`](TemplateApply.md) — TemplateApply[template, args]  _(Stable)_
+- [`TemplateObject`](TemplateObject.md) — TemplateObject[{part, ...}, opts]  _(Stable)_
+- [`TextString`](TextString.md) — TextString[expr]  _(Stable)_
 - [`ToCharacterCode`](ToCharacterCode.md) — ToCharacterCode["string"]  _(Stable)_
 - [`ToLowerCase`](ToLowerCase.md) — ToLowerCase["string"]  _(Stable)_
 - [`ToUpperCase`](ToUpperCase.md) — ToUpperCase["string"]  _(Stable)_

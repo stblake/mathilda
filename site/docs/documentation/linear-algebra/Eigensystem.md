@@ -20,7 +20,7 @@ the generalized eigensystem of m with respect to a.
 <details>
 <summary>Notes</summary>
 
-Same options as Eigenvalues (Method, Cubics, Quartics).  Both parts come from ONE decomposition (numerical kernels run once with values and vectors; the symbolic path returns the eigenvalues it found the eigenvectors for), paired and ordered exactly as Eigenvalues and Eigenvectors.  Messages: ::matsq, ::seqs, ::take.
+Same options as Eigenvectors (Method, Cubics, Quartics, ZeroTest; ZeroTest -\> f groups approximate eigenvalues equal under f, see ?Eigenvectors; the eigenvalues are unchanged).  Both parts come from ONE decomposition (numerical kernels run once with values and vectors; the symbolic path returns the eigenvalues it found the eigenvectors for), paired and ordered exactly as Eigenvalues and Eigenvectors.  Messages: ::matsq, ::seqs, ::take.
 
 </details>
 
@@ -196,19 +196,6 @@ densifying (`src/sparse/sparse_la_eigen.c`, `src/linalg/krylov_schur.c`):
   `1162.53 - 0.089 I`, vector residuals `5e-2`). It remains the fallback
   without LAPACK.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
-| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
-| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
-| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
-| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
-| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_eigensystem` validates the call with `eigensystem_check`: square matrix or a `{m, a}` pencil (`::matsq`), a count spec `k`, `-k` or `UpTo[k]` (`::seqs`), and `|k| <= n` (`::take`). A call holding an `NDArray` goes to `ndla_eigensystem`. Otherwise `eigen_parse_args` and `eigen_extract_matrix_pair` read the matrix (and the optional `a` of the generalised problem). For inexact input, `eigen_numeric_dispatch` tries, in order, `banded_dispatch`, `arnoldi_dispatch` and `feast_dispatch`, each when the `Method` asks for it or `Automatic` prefers it for the shape. It falls back to `direct_dispatch`, which uses LAPACK `dsyev*` for real symmetric, `zheevd` for Hermitian, `dgeev`/`zgeev` for general and `dggev` for pencils, or an MPFR kernel above 53 bits. All of these run with `MATEIGEN_WANT_BOTH`, so values and vectors come from one decomposition and are sorted and k-selected with one permutation. Exact and symbolic input takes `eigen_vectors_symbolic`. It finds the roots of the characteristic polynomial, sorts them by descending `|λ|` and runs one null-space computation of `m - λ a` per distinct value. That path returns the eigenvalue list in the same order, and a defective eigenvalue gets zero vectors.
@@ -271,7 +258,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigenvectors](../../linear-algebra/Eigenvectors/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [NDArray](../../linear-algebra/NDArray/), [Solve](../../solutions-of-equations/Solve/), [Root](../../solutions-of-equations/Root/), [N](../../arithmetic/N/)
+**See also:** [Eigenvectors](../../linear-algebra/Eigenvectors/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [NDArray](../../linear-algebra/NDArray/), [Solve](../../solutions-of-equations/Solve/), [Root](../../solutions-of-equations/Root/), [N](../../arithmetic/N/)
 
 - Source: [`src/linalg/eigen.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/eigen.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

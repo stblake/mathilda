@@ -133,19 +133,6 @@ The delimiter pattern is translated to PCRE by the shared string-pattern engine 
 
 Zero-length substrings between two adjacent interior delimiters are kept; empty substrings at the very beginning or end are dropped unless All is given. The empty-string delimiter "" splits at every character.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Characters of 200k chars | 4.38 s | 2.54 s | 0.419 s |
-| StringSplit on space, 200k chars | 3.12 s | 4.13 s | 0.723 s |
-| StringCases regex, 200k chars | 2.36 s | 3.69 s | 3.34 s |
-| StringReplace regex, 200k chars | 1.97 s | 4.74 s | 3.35 s |
-| StringReplace literal, 200k chars | 0.332 s | 1.17 s | 0.195 s |
-| StringCount substring, 200k chars | 0.224 s | 0.364 s | 0.102 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_stringsplit` seeds `IgnoreCase` from `Options[StringSplit]` and strips trailing `IgnoreCase` rules. It takes 1–3 positional arguments and gives `StringSplit::argb` otherwise. The delimiter (default `Whitespace`) is compiled by the shared engine (`regex_rules_build_ex`). `ss_scalar` walks the subject with a `RegexCursor`, taking the leftmost match over all delimiters with ties going to list order. It pushes each inter-delimiter substring, keeping interior empties. For a `patt -> val` or `patt :> val` rule it then pushes the inserted value from `regex_rule_eval_rhs`, the binder shared with `StringCases`/`StringReplace`. So `x:DigitCharacter.. :> FromDigits[x]` inserts integers bound from the match. A third argument `n` stops after `n - 1` cuts, so the remainder is the last piece. `All` keeps the leading and trailing empty substrings, which are dropped by default. The empty delimiter `""` short-circuits to `ss_null`, a split into Unicode characters. A list of subjects threads, and non-string elements are copied through.

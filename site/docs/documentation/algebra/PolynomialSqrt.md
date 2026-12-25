@@ -9,31 +9,44 @@
 
 gives a polynomial s with s^2 == p when p is a perfect square (every non-constant irreducible factor has even multiplicity; the numeric content is carried through Sqrt), and $Failed otherwise. PolynomialSqrt\[p, x\] treats p as a polynomial in x.
 
-## Examples (3)
+## Examples (6)
 
 Every input below was run against the current Mathilda build and its output recorded.
+
+### Basic examples (3)
+
+```mathematica
+In[1]:= PolynomialSqrt[x^2 + 2 x + 1]
+Out[1]= 1 + x
+
+In[2]:= PolynomialSqrt[x^2 + 1]
+Out[2]= $Failed
+
+In[3]:= PolynomialSqrt[4 x^2 y^2, x]
+Out[3]= 2 x Sqrt[y^2]
+```
 
 ### Applications (3)
 
 (1 + x)^2
 
 ```mathematica
-In[1]:= PolynomialSqrt[x^2 + 2 x + 1]
-Out[1]= 1 + x
+In[4]:= PolynomialSqrt[x^2 + 2 x + 1]
+Out[4]= 1 + x
 ```
 
 Returned in factored form
 
 ```mathematica
-In[2]:= PolynomialSqrt[(x^2 - 1)^2]
-Out[2]= (-1 + x) (1 + x)
+In[5]:= PolynomialSqrt[(x^2 - 1)^2]
+Out[5]= (-1 + x) (1 + x)
 ```
 
 Not a perfect square
 
 ```mathematica
-In[3]:= PolynomialSqrt[x^2 + 1]
-Out[3]= $Failed
+In[6]:= PolynomialSqrt[x^2 + 1]
+Out[6]= $Failed
 ```
 
 ## Implementation notes
@@ -71,8 +84,10 @@ non-constant factor is `$Failed`.
 
 ## References
 
+**See also:** [Sqrt](../../arithmetic/Sqrt/)
+
 - Source: [`src/poly/facpoly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly.c)
-- Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_polynomialsqrt.c`](https://github.com/stblake/mathilda/blob/main/tests/test_polynomialsqrt.c)
 

@@ -33,7 +33,7 @@ Fixed for the session
 
 ```mathematica
 In[3]:= Attributes[$SystemMemory]
-Out[3]= {Protected}
+Out[3]= {Locked, Protected}
 ```
 
 ## Implementation notes
@@ -44,7 +44,7 @@ Out[3]= {Protected}
 
 **Complexity / limits.** O(1). On a platform with no way to ask, no OwnValue is stored, so `$SystemMemory` stays an unevaluated symbol rather than claiming `0`. It counts total physical memory, not free memory. For the process's own use see `MemoryInUse` and `MaxMemoryUsed`.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

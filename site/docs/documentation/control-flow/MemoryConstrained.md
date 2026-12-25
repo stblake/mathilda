@@ -118,6 +118,7 @@ Out[13]= {55, -1}
 
 - Source: [`src/memacct.c`](https://github.com/stblake/mathilda/blob/main/src/memacct.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 - Tests: [`tests/test_memory_constrained.c`](https://github.com/stblake/mathilda/blob/main/tests/test_memory_constrained.c)
 

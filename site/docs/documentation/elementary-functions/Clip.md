@@ -79,19 +79,6 @@ In[13]:= Clip[Infinity, {-2, 2}]
 Out[13]= 2
 ```
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Clip to [0.25, 0.75] over 4x10^6 | 575 s | 1.95 s | 0.953 s |
-| MapThread[Max] over 4x10^6 | 14.8 s | 692 s | 0.772 s |
-| MapThread[Min] over 4x10^6 | 14.7 s | 687 s | 0.769 s |
-| integer Mod over 4x10^6 | 3.88 s | 0.504 s | 3.28 s |
-| a b + a over 4x10^6 | 0.754 s | 1.07 s | 1.41 s |
-| a + b over 4x10^6 | 0.383 s | 0.516 s | 0.74 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_clip` accepts `Clip[x]` (clamp to `[-1, 1]`),

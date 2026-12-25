@@ -102,6 +102,8 @@ Out[12]= PolyGamma[0, z]
 
 A machine argument whose value leaves the double range gives the 53-bit extended-exponent real (LogGamma[1.*^307] ~ 7.05894*^309) instead of staying unevaluated.
 
+Machine reals on the negative axis: `log|Gamma(x)|` comes from the reflection `log(pi) - log|sin(pi x)| - LogGamma(1 - x)` with the exact distance `|x - round(x)|`, so the digits next to a negative integer survive (`LogGamma[-0.999999999]` = `20.723265865651125 - 3.14159 I`; libm's `lgamma` gave `...576333472`). The scalar, packed, NDArray and `Compile[]` surfaces share the helper.
+
 ## Algorithm
 
 Mathilda -- LogGamma[z], the log-gamma function log(Gamma(z)).

@@ -104,7 +104,7 @@ The derivative is Sinc
 
 ```mathematica
 In[13]:= D[SinIntegral[x], x]
-Out[13]= Sinc[x]
+Out[13]= Sin[x]/x
 ```
 
 ## Algorithm
@@ -167,6 +167,8 @@ Complex values use the `ncpx` toolkit.
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.
 
 ## References
+
+**See also:** [Simplify](../../simplification/Simplify/), [Sin](../../elementary-functions/Sin/), [Csc](../../elementary-functions/Csc/), [Tan](../../elementary-functions/Tan/), [Cot](../../elementary-functions/Cot/)
 
 - DLMF §6.2 — the sine integral Si.
 - DLMF §6.6.5 — convergent Maclaurin series; §6.9.1 — the E1 continued fraction; §6.12.3 — asymptotic expansion.

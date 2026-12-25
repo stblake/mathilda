@@ -1,9 +1,10 @@
 # Control Flow
 
-57 built-in function(s) in this category.
+66 built-in function(s) in this category.
 
 - [`$Epilog`]($Epilog.md) — $Epilog  _(Stable)_
 - [`$IgnoreEOF`]($IgnoreEOF.md) — $IgnoreEOF  _(Stable)_
+- [`$IterationLimit`]($IterationLimit.md) — $IterationLimit  _(Experimental)_
 - [`$MessageList`]($MessageList.md) — $MessageList  _(Stable)_
 - [`$Post`]($Post.md) — $Post  _(Stable)_
 - [`$Pre`]($Pre.md) — $Pre  _(Stable)_
@@ -13,7 +14,10 @@
 - [`Abort`](Abort.md) — Abort[]  _(Stable)_
 - [`AbortProtect`](AbortProtect.md) — AbortProtect[expr]  _(Stable)_
 - [`And`](And.md) — e1 && e2 && ... (And[e1, e2, ...])  _(Stable)_
+- [`Assert`](Assert.md) — Assert[test]  _(Stable)_
 - [`Boole`](Boole.md) — Boole[expr]  _(Stable)_
+- [`BooleanMinimize`](BooleanMinimize.md) — BooleanMinimize[expr]  _(Stable)_
+- [`BooleanTable`](BooleanTable.md) — BooleanTable[expr, {a1, ..., an}]  _(Stable)_
 - [`Break`](Break.md) — Break[] exits the nearest enclosing Do, For, or While loop.  _(Stable)_
 - [`Catch`](Catch.md) — Catch[expr]  _(Stable)_
 - [`Check`](Check.md) — Check[expr, failexpr] returns failexpr if a message is generated while evaluating expr, otherwise the value of expr.  _(Stable)_
@@ -41,6 +45,8 @@
 - [`MemoryConstrained`](MemoryConstrained.md) — MemoryConstrained[expr, b]  _(Stable)_
 - [`Message`](Message.md) — Message[sym::tag, e1, e2, ...]  _(Stable)_
 - [`Monitor`](Monitor.md) — Monitor[expr, mon]  _(Stable)_
+- [`Nand`](Nand.md) — Nand[e1, e2, ...]  _(Stable)_
+- [`Nor`](Nor.md) — Nor[e1, e2, ...]  _(Stable)_
 - [`Not`](Not.md) — Not[e] (!e) is the logical negation of e: Not[True] is False, !!a is a, a two-argument relation flips (!(x == 0) is x != 0, !(x < 1) is x >= 1) and !Element[x, d] is NotElement[x, d].  _(Stable)_
 - [`Off`](Off.md) — Off[sym::tag]  _(Stable)_
 - [`On`](On.md) — On[sym::tag]  _(Stable)_
@@ -52,10 +58,13 @@
 - [`Quiet`](Quiet.md) — Quiet[expr] evaluates expr with messages suppressed and returns its value.  _(Stable)_
 - [`Quit`](Quit.md) — Quit[] terminates the Mathilda session, running $Epilog first. Quit[n] terminates with process exit status n. Works at the REPL, in -file scripts and inside files read with Get.  _(Stable)_
 - [`Return`](Return.md) — Return[expr]  _(Stable)_
+- [`SatisfiableQ`](SatisfiableQ.md) — SatisfiableQ[bf]  _(Stable)_
 - [`SlashCommand`](SlashCommand.md) — SlashCommand["name", f, "summary"]  _(Stable)_
 - [`Switch`](Switch.md) — Switch[expr, form_1, value_1, form_2, value_2, ...]  _(Stable)_
+- [`TautologyQ`](TautologyQ.md) — TautologyQ[bf]  _(Stable)_
 - [`Throw`](Throw.md) — Throw[value]  _(Stable)_
 - [`TrueQ`](TrueQ.md) — TrueQ[expr] yields True if expr is True, and False otherwise.  _(Stable)_
 - [`Which`](Which.md) — Which[test1, value1, test2, value2, ...]  _(Stable)_
 - [`While`](While.md) — While[test, body] evaluates test, then body, repeatedly, until test first fails to give True.  _(Stable)_
+- [`Xnor`](Xnor.md) — Xnor[e1, e2, ...]  _(Stable)_
 - [`Xor`](Xor.md) — Xor[e1, e2, ...]  _(Stable)_

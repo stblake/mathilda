@@ -229,9 +229,9 @@ is itself unevaluated). For those cases, use the numerical `NResidue`.
 - Source: [`src/calculus/residue.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/residue.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_integrate_decimal_piecewise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_decimal_piecewise.c)
 - Tests: [`tests/test_integrate_gr132.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_gr132.c)
 - Tests: [`tests/test_integrate_residue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_residue.c)
-- Tests: [`tests/test_residue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_residue.c)
 
 ## Notes & additional examples
 

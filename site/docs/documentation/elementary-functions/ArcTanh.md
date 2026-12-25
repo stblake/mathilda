@@ -49,7 +49,7 @@ In[7]:= {ArcSinh[1.5 + 2. I], ArcCosh[2. + 1. I], ArcTanh[0.5 + 1. I]}
 Out[7]= {1.60041 + 0.887765*I, 1.46935 + 0.507356*I, 0.238878 + 0.847576*I}
 
 In[8]:= {D[ArcSinh[x], x], D[ArcCosh[x], x], D[ArcTanh[x], x]}
-Out[8]= {1/Sqrt[1 + x^2], 1/Sqrt[-1 + x^2], 1/(1 - x^2)}
+Out[8]= {1/Sqrt[1 + x^2], 1/(Sqrt[-1 + x] Sqrt[1 + x]), 1/(1 - x^2)}
 ```
 
 ### Applications (8)
@@ -137,7 +137,7 @@ Out[16]= -1/2 Log[1 - x] + 1/2 Log[1 + x]
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_bronstein_phase5.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase5.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_bronstein_scope.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_scope.c)
 
 ## Notes & additional examples
 

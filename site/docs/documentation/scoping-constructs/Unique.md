@@ -106,8 +106,8 @@ suffix-sharing symbol per element.
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
 - Tests: [`tests/test_audit_scoping_constructs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_scoping_constructs.c)
 - Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
+- Tests: [`tests/test_parallelmixed_data.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parallelmixed_data.c)
 - Tests: [`tests/test_parallelmixedtower.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parallelmixedtower.c)
-- Tests: [`tests/test_scoping_semantics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_scoping_semantics.c)
 
 ## Notes & additional examples
 

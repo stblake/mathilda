@@ -1,6 +1,6 @@
 # Special Functions
 
-101 built-in function(s) in this category.
+106 built-in function(s) in this category.
 
 - [`AiryAi`](AiryAi.md) — AiryAi[z]  _(Stable)_
 - [`AiryBi`](AiryBi.md) — AiryBi[z]  _(Stable)_
@@ -43,6 +43,7 @@
 - [`FresnelS`](FresnelS.md) — FresnelS[z]  _(Stable)_
 - [`FunctionExpand`](FunctionExpand.md) — FunctionExpand[expr]  _(Stable)_
 - [`Gamma`](Gamma.md) — Gamma[z]  _(Stable)_
+- [`GammaRegularized`](GammaRegularized.md) — GammaRegularized[a, z]  _(Stable)_
 - [`GegenbauerC`](GegenbauerC.md) — GegenbauerC[n, lambda, z]  _(Stable)_
 - [`HaarWavelet`](HaarWavelet.md) — HaarWavelet[] represents the Haar wavelet: phi = 1 on [0, 1), psi = 1 on (0, 1/2)  _(Stable)_
 - [`HarmonicNumber`](HarmonicNumber.md) — HarmonicNumber[n]  _(Stable)_
@@ -53,9 +54,12 @@
 - [`Hypergeometric1F1`](Hypergeometric1F1.md) — Hypergeometric1F1[a, b, z]  _(Stable)_
 - [`Hypergeometric2F1`](Hypergeometric2F1.md) — Hypergeometric2F1[a, b, c, z]  _(Stable)_
 - [`HypergeometricPFQ`](HypergeometricPFQ.md) — HypergeometricPFQ[{a1, ...}, {b1, ...}, z]  _(Stable)_
+- [`HypergeometricPFQRegularized`](HypergeometricPFQRegularized.md) — HypergeometricPFQRegularized[{a1, ...}, {b1, ...}, z]  _(Stable)_
 - [`HypergeometricU`](HypergeometricU.md) — HypergeometricU[a, b, z]  _(Stable)_
+- [`InverseBetaRegularized`](InverseBetaRegularized.md) — InverseBetaRegularized[s, a, b]  _(Stable)_
 - [`InverseErf`](InverseErf.md) — InverseErf[s]  _(Stable)_
 - [`InverseErfc`](InverseErfc.md) — InverseErfc[s]  _(Stable)_
+- [`InverseGammaRegularized`](InverseGammaRegularized.md) — InverseGammaRegularized[a, s]  _(Stable)_
 - [`JacobiP`](JacobiP.md) — JacobiP[n, a, b, x]  _(Stable)_
 - [`JacobiZeta`](JacobiZeta.md) — JacobiZeta[phi, m]  _(Stable)_
 - [`KroneckerDelta`](KroneckerDelta.md) — KroneckerDelta[n1, n2, ...]  _(Stable)_
@@ -69,6 +73,7 @@
 - [`MathieuCPrime`](MathieuCPrime.md) — MathieuCPrime[a, q, z]  _(Stable)_
 - [`MathieuCharacteristicA`](MathieuCharacteristicA.md) — MathieuCharacteristicA[r, q]  _(Stable)_
 - [`MathieuCharacteristicB`](MathieuCharacteristicB.md) — MathieuCharacteristicB[r, q]  _(Stable)_
+- [`MathieuCharacteristicExponent`](MathieuCharacteristicExponent.md) — MathieuCharacteristicExponent[a, q]  _(Stable)_
 - [`MathieuS`](MathieuS.md) — MathieuS[a, q, z]  _(Stable)_
 - [`MathieuSPrime`](MathieuSPrime.md) — MathieuSPrime[a, q, z]  _(Stable)_
 - [`MeijerG`](MeijerG.md) — MeijerG[{{a1, ..., an}, {an+1, ..., ap}}, {{b1, ..., bm}, {bm+1, ..., bq}}, z]  _(Stable)_

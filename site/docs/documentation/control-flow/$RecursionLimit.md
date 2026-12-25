@@ -38,6 +38,8 @@ A user-visible system variable seeded in `recursion_limit_init` (`src/eval.c`) w
 
 ## References
 
+**See also:** [$IterationLimit](../../control-flow/$IterationLimit/), [Hold](../../expression-information/Hold/), [Throw](../../control-flow/Throw/), [Catch](../../control-flow/Catch/), [Check](../../control-flow/Check/), [FindRoot](../../calculus/FindRoot/), [Do](../../control-flow/Do/), [Quiet](../../control-flow/Quiet/)
+
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 

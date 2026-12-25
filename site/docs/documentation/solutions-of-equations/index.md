@@ -1,6 +1,6 @@
 # Solutions of Equations
 
-20 built-in function(s) in this category.
+21 built-in function(s) in this category.
 
 - [`CountRoots`](CountRoots.md) — CountRoots[poly, x]  _(Stable)_
 - [`Cubics`](Cubics.md) — Cubics is an option for Solve that controls whether cubic  _(Experimental)_
@@ -18,6 +18,7 @@
 - [`Resolve`](Resolve.md) — Resolve[expr]  _(Stable)_
 - [`Root`](Root.md) — Root[Function[t, p[t]], k]  _(Stable)_
 - [`RootSum`](RootSum.md) — RootSum[Function[t, p[t]], Function[t, body[t]]]  _(Stable)_
+- [`Roots`](Roots.md) — Roots[lhs == rhs, var]  _(Stable)_
 - [`Solve`](Solve.md) — Solve[expr, vars]  _(Stable)_
 - [`SolveAlways`](SolveAlways.md) — SolveAlways[eqns, vars]  _(Stable)_
 - [`ToRadicals`](ToRadicals.md) — ToRadicals[expr]  _(Stable)_

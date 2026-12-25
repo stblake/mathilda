@@ -57,6 +57,14 @@ In[7]:= Table[Mod[PartitionsP[5 k + 4], 5], {k, 0, 5}]
 Out[7]= {0, 0, 0, 0, 0, 0}
 ```
 
+## Options & behaviour
+
+**Large n (review 2, F11/H6).** Past the table, `p(n)` is FLINT's Hardy-Ramanujan-Rademacher
+evaluation (`partitions_fmpz_ui`) when FLINT is linked: `PartitionsP[10^10]` takes about a
+second and `PartitionsP[10^11]` a few, where the previous engine ran past 40 s.
+`PartitionsQ` keeps its Hagis series. Past the exact-result cap of the combinatorial
+heads (`2^31` bits of answer, `n` near `3.4*10^17`) both stay symbolic.
+
 ## Algorithm
 
 partitions.c — IntegerPartitions
@@ -137,7 +145,7 @@ emits `PartitionsP::argx`.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/)
+**See also:** [N](../../arithmetic/N/), [PartitionsQ](../../number-theory/PartitionsQ/)
 
 - G. E. Andrews, *The Theory of Partitions*, Cambridge University Press, 1998.
 - H. Rademacher, "On the partition function p(n)", *Proc. London Math. Soc.* 43 (1937), 241–254 — the exact convergent series.

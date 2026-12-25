@@ -1,27 +1,42 @@
 # Other & Advanced
 
-102 built-in function(s) in this category.
+125 built-in function(s) in this category.
 
+- [`$AddOnsDirectory`]($AddOnsDirectory.md) — $AddOnsDirectory  _(Experimental)_
 - [`$AutoArrayPacking`]($AutoArrayPacking.md) — $AutoArrayPacking  _(Stable)_
 - [`$AutoCompilation`]($AutoCompilation.md) — $AutoCompilation  _(Stable)_
+- [`$BasePacletsDirectory`]($BasePacletsDirectory.md) — $BasePacletsDirectory  _(Experimental)_
+- [`$BertrandCascadeBudget`]($BertrandCascadeBudget.md) — $BertrandCascadeBudget is the CPU-time budget in seconds (default 10) of the Bertrand stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one square root. Past it, or on a decline, Trager runs as before. Infinity removes the budget. An explicit Method -> "Bertrand" is unbudgeted.  _(Experimental)_
+- [`$CacheBaseDirectory`]($CacheBaseDirectory.md) — $CacheBaseDirectory  _(Experimental)_
+- [`$GuntherCascadeBudget`]($GuntherCascadeBudget.md) — $GuntherCascadeBudget is the CPU-time budget in seconds (default 2) of the GeneralisedGunther stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one radicand. Past it, or on a decline, Trager runs as before; a found answer is then presented under a budget of its own. Infinity removes the budget. An explicit Method -> "GeneralisedGunther" uses Integrate`$GeneralisedGuntherBudget.  _(Stable)_
+- [`$InitialDirectory`]($InitialDirectory.md) — $InitialDirectory  _(Experimental)_
+- [`$LaunchDirectory`]($LaunchDirectory.md) — $LaunchDirectory  _(Experimental)_
 - [`$PlotLegendData`]($PlotLegendData.md) — $PlotLegendData[{color1, label1}, ...]  _(Stable)_
 - [`$PlotResample`]($PlotResample.md) — $PlotResample[var, {f...}, {plotPoints, maxRecursion, maxPlotPoints, mesh, regionFunction, exclusions, colorFunction, colorFunctionScaling, filling, fillingStyle}]  _(Experimental)_
 - [`$RaylibVerbose`]($RaylibVerbose.md) — $RaylibVerbose  _(Experimental)_
+- [`$RootDirectory`]($RootDirectory.md) — $RootDirectory  _(Stable)_
 - [`$StreamColorBar`]($StreamColorBar.md) — $StreamColorBar[speed_min, speed_max]  _(Stable)_
+- [`$TopDirectory`]($TopDirectory.md) — $TopDirectory  _(Experimental)_
+- [`$UserAddOnsDirectory`]($UserAddOnsDirectory.md) — $UserAddOnsDirectory  _(Experimental)_
+- [`$UserBasePacletsDirectory`]($UserBasePacletsDirectory.md) — $UserBasePacletsDirectory  _(Experimental)_
 - [`AccuracyGoal`](AccuracyGoal.md) — AccuracyGoal  _(Stable)_
 - [`AiryAiPrime`](AiryAiPrime.md) — AiryAiPrime[z]  _(Stable)_
 - [`AiryBiPrime`](AiryBiPrime.md) — AiryBiPrime[z]  _(Stable)_
+- [`ArgMax`](ArgMax.md) — ArgMax[f, x] / ArgMax[{f, cons}, {x, y, ...}]  _(Stable)_
+- [`ArgMin`](ArgMin.md) — ArgMin[f, x] / ArgMin[{f, cons}, {x, y, ...}]  _(Stable)_
 - [`AspectRatio`](AspectRatio.md) — AspectRatio  _(Stable)_
 - [`BarSpacing`](BarSpacing.md) — BarSpacing  _(Experimental)_
+- [`BinomialDistribution`](BinomialDistribution.md) — BinomialDistribution[n, p] represents the binomial distribution of the number of successes in n >= 0 trials of probability p: PDF Binomial[n, k] p^k (1-p)^(n-k), Mean n p, Variance n p (1-p). Supported by PDF, CDF (a step function), Quantile (least k with CDF >= q) and InverseCDF.  _(Stable)_
 - [`Black`](Black.md) — Black  _(Experimental)_
 - [`Blue`](Blue.md) — Blue  _(Experimental)_
-- [`BooleanQ`](BooleanQ.md) — BooleanQ[expr] gives True if expr is either True or False, and False otherwise. Unlike TrueQ it tests the symbol, so BooleanQ[False] is True.  _(Stable)_
 - [`Brown`](Brown.md) — Brown  _(Experimental)_
 - [`Byte`](Byte.md) — Byte  _(Stable)_
 - [`Character`](Character.md) — Character  _(Stable)_
 - [`ChartLabels`](ChartLabels.md) — ChartLabels  _(Experimental)_
 - [`ChartStyle`](ChartStyle.md) — ChartStyle  _(Experimental)_
+- [`ChiSquareDistribution`](ChiSquareDistribution.md) — ChiSquareDistribution[nu] represents the chi-square distribution with nu > 0 degrees of freedom: PDF x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2]) for x > 0, CDF GammaRegularized[nu/2, 0, x/2], Mean nu, Variance 2 nu. Quantile and InverseCDF give 2 InverseGammaRegularized[nu/2, 0, q].  _(Stable)_
 - [`ClassifierFunction`](ClassifierFunction.md) — ClassifierFunction[method, parameters, featureCount, k] is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and "Probabilities" to get one rule per class, "TopProbabilities" (or {"TopProbabilities", n}) for those of nonzero probability most likely first, or "Decision" for the class.  _(Stable)_
+- [`CombinerFunction`](CombinerFunction.md) — CombinerFunction  _(Experimental)_
 - [`ComplexQ`](ComplexQ.md) — ComplexQ[expr]  _(Experimental)_
 - [`ContourLabels`](ContourLabels.md) — ContourLabels  _(Experimental)_
 - [`ContourShading`](ContourShading.md) — ContourShading  _(Experimental)_
@@ -45,6 +60,7 @@
 - [`ImageSize`](ImageSize.md) — ImageSize  _(Experimental)_
 - [`InexactNumberQ`](InexactNumberQ.md) — InexactNumberQ[expr]  _(Stable)_
 - [`InputStream`](InputStream.md) — InputStream["name", n]  _(Stable)_
+- [`InsertionFunction`](InsertionFunction.md) — InsertionFunction  _(Experimental)_
 - [`Interval`](Interval.md) — Interval[{min, max}] represents the range of real values between min and max, inclusive. Interval[{a1,b1}, {a2,b2}, ...] is the union of the ranges. Arithmetic and elementary functions thread through intervals, producing rigorous enclosures; exact endpoints are kept exact.  _(Stable)_
 - [`IntervalIntersection`](IntervalIntersection.md) — IntervalIntersection[i1, i2, ...] gives the interval representing the intersection of the intervals ij (Interval[] if they are disjoint).  _(Stable)_
 - [`IntervalMemberQ`](IntervalMemberQ.md) — IntervalMemberQ[interval, x] gives True if x lies within interval, and False otherwise. IntervalMemberQ[interval, other] tests whether the interval other is wholly contained in interval.  _(Stable)_
@@ -65,7 +81,9 @@
 - [`List`](List.md) — {e1, e2, ...} or List[e1, e2, ...]  _(Stable)_
 - [`MachineIntegerQ`](MachineIntegerQ.md) — MachineIntegerQ[expr]  _(Stable)_
 - [`Magenta`](Magenta.md) — Magenta  _(Experimental)_
-- [`Modulus`](Modulus.md) — Modulus is an option for Solve.  Solve[poly == 0, x, Modulus -> p]  _(Experimental)_
+- [`MaxValue`](MaxValue.md) — MaxValue[f, x] / MaxValue[{f, cons}, vars]  _(Stable)_
+- [`MinValue`](MinValue.md) — MinValue[f, x] / MinValue[{f, cons}, vars]  _(Stable)_
+- [`Modulus`](Modulus.md) — Modulus is an option for Solve.  Solve[poly == 0, x, Modulus -> p]  _(Stable)_
 - [`NDArrayQ`](NDArrayQ.md) — NDArrayQ[expr]  _(Stable)_
 - [`NormalDistribution`](NormalDistribution.md) — NormalDistribution[mu, sigma] represents a normal distribution; NormalDistribution[] is the standard normal. Unlike a fitted model it prints its parameters in full, because they are what the user specified rather than an implementation detail.  _(Stable)_
 - [`NullRecords`](NullRecords.md) — NullRecords  _(Experimental)_
@@ -74,9 +92,12 @@
 - [`Orange`](Orange.md) — Orange  _(Experimental)_
 - [`OutputStream`](OutputStream.md) — OutputStream["name", n]  _(Stable)_
 - [`PDEClassify`](PDEClassify.md) — PDEClassify[eqn, u, {v1, v2}] classifies a second-order linear PDE by the discriminant Δ = B² − 4 A C of its principal part A u_{v1 v1} + B u_{v1 v2} + C u_{v2 v2}: "Hyperbolic" (Δ > 0, e.g. the wave equation), "Parabolic" (Δ == 0, e.g. the heat equation), or "Elliptic" (Δ < 0, e.g. Laplace's equation). Only the highest-order terms determine the type. A discriminant whose sign is not a decidable constant (a mixed-type / parameter-dependent equation such as Tricomi's y u_xx + u_yy == 0) leaves the call unevaluated.  _(Stable)_
+- [`ParametricFunction`](ParametricFunction.md) — ParametricFunction[...] is the result of ParametricNDSolveValue: pf[v1, ...]  _(Stable)_
+- [`ParametricNDSolve`](ParametricNDSolve.md) — ParametricNDSolve[eqns, u, {t, tmin, tmax}, pars]  _(Stable)_
+- [`ParametricNDSolveValue`](ParametricNDSolveValue.md) — ParametricNDSolveValue[eqns, expr, {t, tmin, tmax}, pars]  _(Stable)_
 - [`PatternSequence`](PatternSequence.md) — PatternSequence[p1, p2, ...] is a pattern object that matches a sequence of arguments, each in turn matching p1, p2, ....  _(Stable)_
 - [`Pink`](Pink.md) — Pink  _(Experimental)_
-- [`PolynomialSqrt`](PolynomialSqrt.md) — PolynomialSqrt[p] gives a polynomial s with s^2 == p when p is a perfect square (every non-constant irreducible factor has even multiplicity; the numeric content is carried through Sqrt), and $Failed otherwise. PolynomialSqrt[p, x] treats p as a polynomial in x.  _(Stable)_
+- [`PoissonDistribution`](PoissonDistribution.md) — PoissonDistribution[mu] represents the Poisson distribution with mean mu > 0: PDF E^-mu mu^k/k!, Mean and Variance mu. Supported by PDF, CDF (a step function), Quantile (least k with CDF >= q) and InverseCDF.  _(Stable)_
 - [`PrecisionGoal`](PrecisionGoal.md) — PrecisionGoal  _(Experimental)_
 - [`PredictorFunction`](PredictorFunction.md) — PredictorFunction[method, params, featureCount, extra] is the fitted object Predict returns: method "LinearRegression" (params the coefficients, intercept first; extra 0) or "NearestNeighbors" (params the training rows; extra the neighbour count). Apply it to a feature vector to get a prediction, or to "Method", "Coefficients", "FeatureCount" or "Properties" to read it (NearestNeighbors also "NeighborCount" and "TrainingData"). A one-feature model also accepts a bare scalar.  _(Stable)_
 - [`Purple`](Purple.md) — Purple  _(Experimental)_
@@ -84,16 +105,18 @@
 - [`RationalQ`](RationalQ.md) — RationalQ[expr]  _(Stable)_
 - [`Real`](Real.md) — Real  _(Stable)_
 - [`Reap`](Reap.md) — Reap[expr]  _(Stable)_
-- [`Record`](Record.md) — Record  _(Experimental)_
+- [`Record`](Record.md) — Record  _(Stable)_
 - [`RecordSeparators`](RecordSeparators.md) — RecordSeparators  _(Experimental)_
-- [`Red`](Red.md) — Red  _(Experimental)_
+- [`Red`](Red.md) — Red  _(Stable)_
+- [`RevolutionAxis`](RevolutionAxis.md) — RevolutionAxis  _(Experimental)_
 - [`ScalingFunctions`](ScalingFunctions.md) — ScalingFunctions  _(Experimental)_
 - [`Sow`](Sow.md) — Sow[e]  _(Stable)_
 - [`SplitBy`](SplitBy.md) — SplitBy[list, f]  _(Stable)_
 - [`String`](String.md) — String  _(Stable)_
 - [`StringExpression`](StringExpression.md) — StringExpression[p1, p2, ...] or p1 ~~ p2 ~~ ...  _(Stable)_
 - [`Subsets`](Subsets.md) — Subsets[list]  _(Stable)_
-- [`SymbolName`](SymbolName.md) — SymbolName[symbol] gives the name of symbol as a string, with any context prefix removed.  _(Stable)_
+- [`TemplateExpression`](TemplateExpression.md) — TemplateExpression[expr]  _(Stable)_
+- [`TemplateSlot`](TemplateSlot.md) — TemplateSlot[n] or TemplateSlot["name"]  _(Stable)_
 - [`TokenWords`](TokenWords.md) — TokenWords  _(Experimental)_
 - [`UniformDistribution`](UniformDistribution.md) — UniformDistribution[{lo, hi}] represents a continuous uniform distribution; UniformDistribution[] is uniform on {0, 1}.  _(Stable)_
 - [`VectorPoints`](VectorPoints.md) — VectorPoints  _(Experimental)_

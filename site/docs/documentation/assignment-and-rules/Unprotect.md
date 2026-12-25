@@ -124,6 +124,10 @@ arguments arrive as unevaluated names. It works on built-ins too
 sealing attribute, so nothing is beyond `Unprotect`'s reach.
 
 - Both have attributes `{HoldAll, Protected}` and hold their arguments.
+- A `Locked` symbol's protection cannot change: `Protect[s]` and `Unprotect[s]`
+  return `{}` with `Protect::locked` (the tag is `Protect` for both, as in the
+  reference). `Unprotect[List]`, `Unprotect[True]` and the other Locked
+  builtins are refused this way (issue #170).
 - The typical sequence for adding rules to an existing symbol is
   `Unprotect[f]; definition; Protect[f]`.
 - This applies to builtins too: `Unprotect[Sin]` really removes `Protected`, so
@@ -135,14 +139,14 @@ sealing attribute, so nothing is beyond `Unprotect`'s reach.
 
 ## References
 
-**See also:** [Protect](../../assignment-and-rules/Protect/), [SetAttributes](../../expression-information/SetAttributes/), [ClearAttributes](../../expression-information/ClearAttributes/), [List](../../other-advanced/List/), [Head](../../structural-manipulation/Head/), [First](../../data-structures/First/), [Length](../../structural-manipulation/Length/), [Append](../../data-structures/Append/)
+**See also:** [Protect](../../assignment-and-rules/Protect/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [SetAttributes](../../expression-information/SetAttributes/), [ClearAttributes](../../expression-information/ClearAttributes/), [List](../../other-advanced/List/), [Head](../../structural-manipulation/Head/), [First](../../data-structures/First/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 - Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
-- Tests: [`tests/test_eval_timestamps.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_timestamps.c)
+- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
 
 ## Notes & additional examples
 

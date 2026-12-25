@@ -7,7 +7,7 @@
 
 **`LogicalExpand[expr]`**
 
-Expands the logical combination expr -- of equations, inequalities and Boolean atoms -- into disjunctive normal form (an Or of Ands), applying distributive, De Morgan, idempotence, complementation and absorption laws, and expanding Implies and Xor.  Returns True for a tautology and False for a contradiction.  Every non-logical subexpression is treated as an opaque Boolean atom (no domain reasoning), so e.g. x==a and x!=a are complementary literals.
+Expands the logical combination expr -- of equations, inequalities and Boolean atoms -- into disjunctive normal form (an Or of Ands), applying distributive, De Morgan, idempotence, complementation and absorption laws, and expanding Implies and Xor.  Returns True for a tautology and False for a contradiction.  Every non-logical subexpression is treated as an opaque Boolean atom (no domain reasoning), so e.g. x==a and x!=a are complementary literals. An equation between power series (a SeriesData side) becomes one equation per power up to the lower order, the True ones dropped.
 
 ## Examples (6)
 
@@ -33,21 +33,21 @@ Material implication becomes !a || b
 
 ```mathematica
 In[3]:= LogicalExpand[Implies[a, b]]
-Out[3]= !a || b
+Out[3]= b || !a
 ```
 
 Exclusive-or expands to its two odd-parity clauses
 
 ```mathematica
 In[4]:= LogicalExpand[Xor[a, b]]
-Out[4]= a && !b || !a && b
+Out[4]= a && !b || b && !a
 ```
 
 Equivalence is both-true-or-both-false
 
 ```mathematica
 In[5]:= LogicalExpand[Equivalent[a, b]]
-Out[5]= !a && !b || b && a
+Out[5]= a && b || !a && !b
 ```
 
 Complementation collapses to False
@@ -94,7 +94,7 @@ truth of an atom like `x > 0` is never decided — that is `Reduce`'s job.
 
 ## References
 
-**See also:** [Or](../../control-flow/Or/), [And](../../control-flow/And/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Reduce](../../solutions-of-equations/Reduce/), [Element](../../simplification/Element/), [NotElement](../../solutions-of-equations/NotElement/), [Not](../../control-flow/Not/)
+**See also:** [Nand](../../control-flow/Nand/), [Nor](../../control-flow/Nor/), [Xnor](../../control-flow/Xnor/), [Or](../../control-flow/Or/), [And](../../control-flow/And/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Reduce](../../solutions-of-equations/Reduce/)
 
 - Source: [`src/solve/reduce_companions.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_companions.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)

@@ -1,6 +1,6 @@
 # Linear Algebra
 
-65 built-in function(s) in this category.
+67 built-in function(s) in this category.
 
 - [`Adjugate`](Adjugate.md) — Adjugate[m]  _(Stable)_
 - [`Band`](Band.md) — Band[{i, j, ...}] represents the positions on a diagonal starting at {i, j, ...}.  _(Stable)_
@@ -50,6 +50,7 @@
 - [`NullSpace`](NullSpace.md) — NullSpace[m]  _(Stable)_
 - [`Orthogonalize`](Orthogonalize.md) — Orthogonalize[{v1, v2, ...}]  _(Stable)_
 - [`Outer`](Outer.md) — Outer[f,list1,list2,...]  _(Stable)_
+- [`Permanent`](Permanent.md) — Permanent[m]  _(Stable)_
 - [`PositiveDefiniteMatrixQ`](PositiveDefiniteMatrixQ.md) — PositiveDefiniteMatrixQ[m]  _(Stable)_
 - [`Projection`](Projection.md) — Projection[u, v]  _(Stable)_
 - [`PseudoInverse`](PseudoInverse.md) — PseudoInverse[m]  _(Stable)_
@@ -67,3 +68,4 @@
 - [`UpperTriangularMatrixQ`](UpperTriangularMatrixQ.md) — UpperTriangularMatrixQ[m]  _(Stable)_
 - [`UpperTriangularize`](UpperTriangularize.md) — UpperTriangularize[m] gives m with every entry below the leading diagonal replaced by 0.  _(Stable)_
 - [`VandermondeMatrix`](VandermondeMatrix.md) — VandermondeMatrix[{x1, ..., xn}] gives the n x n Vandermonde matrix with entry (i, j) equal to xi^(j-1).  _(Stable)_
+- [`VectorAngle`](VectorAngle.md) — VectorAngle[u, v]  _(Stable)_

@@ -64,7 +64,7 @@ numeric kernel, so there is no packed/`Compile[]` surface to provide.
 - A real equal to the resolution of the `clock()`-based timers
   (`1 / CLOCKS_PER_SEC`), the granularity `Pause` documents itself against.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

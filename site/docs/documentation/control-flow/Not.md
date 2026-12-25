@@ -52,7 +52,7 @@ A relation chain is not flipped
 
 ```mathematica
 In[6]:= FullForm[!(x < y < z)]
-Out[6]= Not[Inequality[x, Less, y, Less, z]]
+Out[6]= Not[Less[x, y, z]]
 ```
 
 Not is not Listable, so map it over a list

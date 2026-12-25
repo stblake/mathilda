@@ -70,7 +70,7 @@ The collapse works in `Slot[1]` form: it scans the body for a literal `Plus[x, T
 
 **Limits.** Only the single Lagrange shape is recognised; any other `RootSum` (including numeric expansion over actual roots) is left unevaluated.
 
-**Attributes:** `HoldAll`, `Protected`.
+**Attributes:** `Protected`.
 
 ## References
 
@@ -78,9 +78,9 @@ The collapse works in `Slot[1]` form: it scans the body for a literal `Plus[x, T
 - Source: [`src/root.c`](https://github.com/stblake/mathilda/blob/main/src/root.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_bertrand_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_integrate.c)
 - Tests: [`tests/test_bronstein_completeness.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_completeness.c)
 - Tests: [`tests/test_bronstein_params.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_params.c)
-- Tests: [`tests/test_bronstein_phase5.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase5.c)
 
 ## Notes & additional examples
 

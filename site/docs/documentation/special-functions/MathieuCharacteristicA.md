@@ -147,6 +147,7 @@ Memory contract: builtins take ownership of res but never free it; they return N
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_mathieu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathieu.c)
+- Tests: [`tests/test_mathieu_exponent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathieu_exponent.c)
 - Tests: [`tests/test_special_zeros.c`](https://github.com/stblake/mathilda/blob/main/tests/test_special_zeros.c)
 
 ## Notes & additional examples

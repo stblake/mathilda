@@ -140,19 +140,6 @@ valid for all z != 0. On the real negative axis the real part ln|x| is used (pri
 
 Attributes: Listable, NumericFunction, Protected.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| integrate Sin[x] Exp[x] | 6.62 s | 0.726 s | 5.47 s |
-| integrate Exp[x]/x (non-elementary) | 5.38 s | 0.318 s | 33.5 s |
-| integrate Tan[x]^3 | 4.07 s | 0.196 s | 3.62 s |
-| integrate 1/(1+Exp[x]) | 2.43 s | 0.109 s | 3.31 s |
-| integrate Log[x]^3 | 1.59 s | 1.85 s | 10.6 s |
-| integrate x Exp[x^2] | 0.685 s | 0.087 s | 4.42 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_expintegralei` evaluates `Ei(z)`, which has a branch cut along `(-∞, 0)`; on the cut it returns the principal value. A machine call first passes the `sf_machine_scalar_args` gate and goes to the double kernels in `sf_machine_expint.c`.

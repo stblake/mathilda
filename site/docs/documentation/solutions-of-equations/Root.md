@@ -106,14 +106,14 @@ This file also implements the companion head `RootSum`. `builtin_rootsum` is *no
 
 ## References
 
-**See also:** [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Solve](../../solutions-of-equations/Solve/), [NRoots](../../numerical-calculus/NRoots/), [N](../../arithmetic/N/), [RootSum](../../solutions-of-equations/RootSum/), [Integrate](../../calculus/Integrate/), [Expand](../../algebra/Expand/)
+**See also:** [N](../../arithmetic/N/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Solve](../../solutions-of-equations/Solve/), [NRoots](../../numerical-calculus/NRoots/), [RootSum](../../solutions-of-equations/RootSum/), [Integrate](../../calculus/Integrate/)
 
 - Source: [`src/root.c`](https://github.com/stblake/mathilda/blob/main/src/root.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_alg_curves_riemann.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_riemann.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 - Tests: [`tests/test_algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberdenominator.c)
-- Tests: [`tests/test_algebraicnumbernorm.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumbernorm.c)
 
 ## Notes & additional examples
 

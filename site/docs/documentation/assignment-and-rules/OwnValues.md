@@ -86,12 +86,52 @@ Out[5]= {HoldPattern[a] :> 7}
     (`x_^n_.` also matches what `x_` matches), alternatives, tests and
     nonlinear patterns (`f[x_, x_]` is never taken as the more general).
     When it cannot tell, it keeps definition order.
+  - **Orderless and Flat heads** (issue #212). Inside a call on a head with
+    these attributes (`Plus`, `Times`, or a user head, read from the
+    symbol's attributes), the arguments are compared as the matcher matches
+    them, not position by position:
+    - *Orderless*: any assignment of the narrower pattern's arguments to the
+      wider one's counts, so the canonical order the two were stored in does
+      not matter. `u_/y_` is stored as `Times[u_, Power[y_, -1]]` and
+      `u_/(a_ + b_)` as `Times[Power[Plus[a_, b_], -1], u_]`; the first now
+      covers the second (`y -> a + b`). A sequence takes any subset.
+    - *Flat*: a plain blank (`u_`: no type, test or default) takes a whole
+      group of the narrower pattern's arguments, as it takes a run of
+      operands. `u_/y_` covers `u_/(a_*b_)`, stored as
+      `Times[Power[a_, -1], Power[b_, -1], u_]` (`u -> u a^-1`, `y -> b`).
+      Under a non-Orderless Flat head the group is a contiguous run.
+      Conversely, an argument that can itself take a group (a blank, an
+      optional blank, an alternative) is covered only by one that takes the
+      same groups -- never by `b_^n_.`, which under Flat takes one operand:
+      `ff[c_, d_]` matches `ff[1, 2, 3]`, `ff[b_^n_., k_^m_.]` does not.
+    - *Defaults*: an `x_.` can be left out only where its head has a
+      `Default` (built in for `Plus`, `Times`, `Power`; `Default[h] = v` for
+      a user head; or the explicit `x_:v`). `o[x_, y_.]` does not cover
+      `o[a_]` when `o` has none, since `o[1]` does not match it.
+    - *OneIdentity*: a pattern such as `c_. z_` also matches a lone `5`
+      through its default; it is covered only by a pattern that can do the
+      same (`r___ y_` cannot). Likewise `_Power` does not cover `y_^n_.`.
+    - *Cost*: the element comparisons and the search are memoised; a cheap
+      count of required arguments and a comparison of argument heads reject
+      most pairs first. The Orderless search is exponential in the number of
+      arguments, so beyond 10 arguments only the stored order is tried, and
+      beyond 16 the answer is "no".
+    So every row of the issue's table where the first pattern strictly covers
+    the second now puts the specific rule first: `u_/(a_ + b_)`,
+    `u_/(a_ + b_^2)`, `u_/(a_*b_)` and the two-argument forms, as well as the
+    sums with `b_*x_` terms. `u_/y_` against `u_/y_^2` is incomparable
+    (`z/w^2` does not match `u_/y_`) and keeps definition order. This differs
+    from the reference implementation, which keeps `u_/y_` first in every
+    quotient row: by its own documented principle it falls back to definition
+    order only when it cannot establish that one rule is more general. A
+    randomised harness, `tests/rule_order_soundness.m`, checks every cover
+    the test claims against random instances.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [DownValues](../../assignment-and-rules/DownValues/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [HoldPattern](../../pattern-matching/HoldPattern/), [Definition](../../expression-information/Definition/), [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Repeated](../../pattern-matching/Repeated/)
+**See also:** [DownValues](../../assignment-and-rules/DownValues/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [HoldPattern](../../pattern-matching/HoldPattern/), [Definition](../../expression-information/Definition/), [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Repeated](../../pattern-matching/Repeated/), [Plus](../../arithmetic/Plus/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

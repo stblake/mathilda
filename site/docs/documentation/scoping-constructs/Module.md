@@ -46,18 +46,6 @@ Out[7]= 969581/272890
 
 - **A malformed local is rejected** (audit Block#2): an entry that is neither a symbol nor `sym = v` (`Module[{f[1]}, 2]`) issues `Module::lvsym` and the call stays unevaluated. Local names of any length stay unique (audit Module#1).
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| return {real, int, mask}, then Total | 61.2 s | 0.344 s | 0.983 s |
-| return {real, int}, then Total | 42 s | 0.219 s | 0.41 s |
-| return {real, int, mask}, discarded | 41.5 s | 0.244 s | 0.972 s |
-| return ragged {n, 1000, 100}, then Total | 20.2 s | 0.033 s | 0.051 s |
-| return {real, real}, then Total | 0.89 s | 0.161 s | 0.242 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_module` (in `src/modular.c`) implements lexical scoping by **alpha-renaming** locals to unique temporaries. `Module` carries `HoldAll | Protected` (set in `src/attr.c`), so the variable list and body arrive unevaluated. The handler reads (and post-increments) the global `$ModuleNumber` counter and forms a per-invocation suffix; each local `x` (or `x = init`) becomes a fresh symbol `x$<n>` (e.g. `x$7`). Each temporary is tagged `ATTR_TEMPORARY`, and if it had an initializer (evaluated in the outer scope) that value is installed as an `OwnValue` on the renamed symbol.
@@ -67,7 +55,9 @@ The rename is applied to the body by `substitute_scoping`, a recursive tree walk
 **Limit.** Body is taken as a single expression (arg_count must be 2).
 
 - `HoldAll`, `Protected`.
-- Variables are renamed to `name$nnn` using `$ModuleNumber`.
+- Variables are renamed to `name$nnn` using `$ModuleNumber`. The name is built
+  directly rather than through `snprintf` (v0.7003): the two formatted prints per
+  local were about a fifth of a small Module function's call.
 - **`$ModuleNumber` is a counter, read through `Internal`ModuleNumber[]`** (v0.6653).
   The symbol holds the delayed OwnValue `$ModuleNumber :> Internal`ModuleNumber[]`, so
   `Module` and `Unique` advance the counter without rewriting a definition or moving the
@@ -106,8 +96,8 @@ The rename is applied to the body by `substitute_scoping`, a recursive tree walk
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
-- Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
-- Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
+- Tests: [`tests/test_alg_curves_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_forms.c)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 
 ## Notes & additional examples
 

@@ -456,7 +456,11 @@ canonical forms that the generic pipeline alone does not:
     class's indices, and `B^(p/q) = g^(p Q/q)` with `g = B^(1/Q)`: an integer
     power of one principal radical is always exact, so
     `(8 + x^3)^(5/3) = (8 + x^3) g^2`. A rational radicand `N/D` is rescaled to
-    the integral `h = D g`, `h^Q = N D^(Q - 1)`. A bare-symbol radicand `s` is
+    the integral `h = D g`, `h^Q = N D^(Q - 1)` (every generator's variable is
+    fixed before any `R` is built; until v0.6962 a later generator aliased the
+    first variable and `Sqrt[1 + 1/x^2]` beside `Sqrt[1 + x^2]` got `R = 0`, so
+    `Simplify[(2 + 3/x^4)^(5/4) - (3 + 2 x^4)^(5/4)/x^5]` was `0`, false
+    outside `|Arg[x]| < Pi/4`). A bare-symbol radicand `s` is
     eliminated, `s = t^Q` with `t` transcendental (exact on every branch, no
     dimension). No other identification is made: `Sqrt[a] Sqrt[b] -> Sqrt[a b]`
     and `(-B)^(1/2) -> I B^(1/2)` fail on part of the plane, so dependent
@@ -527,7 +531,19 @@ canonical forms that the generic pipeline alone does not:
   - a kernel (`Log[x]`, `f[x]`, `BesselJ[0, x]`)
   - a power with a symbolic exponent, split into integer powers of one generator.
     `E^(3x)` and `E^(6x)` become `g^3` and `g^6` with `g = E^x`, and
-    `E^(-I x)` becomes `(E^(I x))^-1`.
+    `E^(-I x)` becomes `(E^(I x))^-1`. A radical of a generator reads back as
+    that radical: `Sqrt[g]` is `Sqrt[E^x]`, never `E^(x/2)`, since
+    `(E^z)^(p/q) = E^(p z/q)` holds only for `-Pi < Im[z] <= Pi` (v0.6962
+    `Simplify[Sqrt[E^x] - E^(x/2)]` was `0`). Rational coefficients of one
+    exponent monomial share one generator `b^(m/L)`, `L` the lcm of their
+    denominators, after a numeric coefficient is distributed over a sum:
+    `E^x`, `E^(x/2)` and `E^((1 + x)/2)` are `g^2`, `g` and `E^(1/2) g` with
+    `g = E^(x/2)` (v0.6962). Before, `E^(x/2)` and `E^((1 + x)/2)` were
+    generators independent of `E^x`, and the dual form of
+    `Sqrt[E^(1 + x)] + E^((1 + x)/2)` divided by the hidden zero
+    `E g1 - g0^2`, so Simplify returned `0`. Generators that still share a
+    monomial (an `I`-rational or irrational coefficient) make the layer
+    decline.
 
   The layer runs only when a radicand outside the kernels holds an atom
   (`Sqrt[a + E^(3x)]`, `Sqrt[a + Log[x]]`). An atom next to radicals with plain
@@ -607,6 +623,25 @@ is off by `2 Pi I` at `x = 1 + 2 I`), and are fused under
 drive `Sqrt[x^2] -> x` / `-x` / `Abs[x]`, and integer facts drive the
 `Sin[n Pi] -> 0`, `Cos[n Pi] -> (-1)^n` family.
 
+**Radicals of sums under assumptions (v0.6963).**
+- **When it applies:** a power `b^e` whose base is a sum, with `e` not provably an
+  integer. Often the sum is a quotient in disguise, `1 + 1/x^2 = (1 + x^2)/x^2`.
+- **The rewrite:** the base is brought to its factored rational normal form
+  (`Together`, then `FactorList` over Q), `b = c Π f_i^(k_i)`. Every factor provably
+  positive under the assumptions splits out as `f_i^(k_i e)`, and the rest stays
+  together inside one power.
+- **Soundness:** for `P > 0`, `(P R)^e = P^e R^e` on the principal branch for any
+  `R` and `e`.
+- **Even powers:** a real factor to an even power splits as `|f|^(k e)`. So
+  `(x^6)^(1/3) → x^2` and `Sqrt[x^2 + 2 x y + y^2] → Abs[x + y]` for real `x, y`.
+- **Examples:** `Simplify[(1 + 1/x^2)^(3/2) - (1 + x^2)^(3/2)/x^3, x > 0]` and
+  `Simplify[Sqrt[(x - 1)/(x^2 - 1)] - 1/Sqrt[x + 1], x > 1]` are 0.
+- **When the factors are not provably positive:** they are left inside one power.
+  `Sqrt[(x - 2) (x - 3)]` is not split for `x > 0`, where both factors can be
+  negative.
+- **Cost:** one `Together` and one `FactorList`, only under assumptions and only
+  for a sum or even-power base.
+
 A **deep sign oracle** extends `Abs[g] -> ±g` and `Sqrt[g^2] -> ±g` to an
 *arbitrary* real `g` whose sign is fixed on the assumed region — not just bare
 symbols. It layers the structural provers, a decomposition of the pole-bearing
@@ -664,19 +699,6 @@ that value only when the inverse-function decider proves the difference zero:
 - A Root of a composed binomial or quadratic q(x^m) is given in radicals.
 
 **Wave 5 (2026-11).** An And/Or of real comparisons in one variable with exact polynomial sides is decided by the univariate real solver: `Simplify[x < 2 && x > 3]` is `False`, `Simplify[x > 3 && x > 2]` is `x > 3`. `Max`/`Min` are refined under the assumptions (`Simplify[Max[x, y], x > y]` is `x`). Wrong argument counts give `Simplify::argt` / `::nonopt`.
-
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Discriminant of deg 20 | 2.51 s | 0.068 s | 0.182 s |
-| Simplify quartic-to-Cos[4x] | 2.35 s | 0.003 s | 7.45 s |
-| TrigReduce product of 4 sines | 0.894 s | 0.14 s | 16.5 s |
-| Expand (1+x)^400 | 0.434 s | 0.107 s | 0.003 s |
-| Cancel deg-60 over deg-58 | 0.337 s | 0.569 s | 7.37 s |
-| PolynomialGCD, coprime deg 40 | 0.252 s | 0.087 s | 0.334 s |
 
 ## Implementation notes
 
@@ -806,6 +828,22 @@ NDArray or `Compile[]` path.
   `Factor`, `FactorSquareFree`, `Apart`, `TrigExpand`, `TrigFactor`, a
   `TrigToExp`/`ExpToTrig` roundtrip, and per-variable `Collect`, keeping the
   smallest result.
+- **Circular and hyperbolic forms are kept.** No candidate may introduce an
+  exponential that the input of the `Simplify` call lacks: none at all when the
+  input has no `E^u`, and no complex `E^(I u)` when it has only real ones.
+  `TrigToExp` still seeds the search, so an exponential intermediate that
+  collapses to an exponential-free form still wins
+  (`Simplify[Log[Cosh[x] + Sinh[x]] - x, x > 0]` is 0, and so is
+  `Simplify[Log[E^(I x)] - Log[Cos[x] + I Sin[x]]]`). The roundtrip may not
+  fold an exponential factor into a complex trig argument either. So
+  `Simplify[Cos[x] + I Sin[x]]`, `Simplify[Cosh[x] + Sinh[x]]` and
+  `Simplify[ExpToTrig[E^(I x)]]` are left as they are, as in the reference,
+  even though the exponential form is smaller. `Simplify[E^(-t) (Cos[2 t] + I
+  Sin[2 t])]` is `(Cos[t] + I Sin[t])^2/E^t`. Mixed inputs still convert:
+  `(Cosh[x] + Sinh[x])/E^x -> 1`, `E^(2 x) + Cosh[x] + Sinh[x] -> E^x + E^(2 x)`.
+  `FullSimplify` offers `TrigToExp` as one of its own transformation functions,
+  so `FullSimplify[Cos[x] + I Sin[x]]` is `E^(I x)` and
+  `FullSimplify[Cosh[x] - Sinh[x]]` is `E^(-x)`.
 - The default complexity measure is `SimplifyCount` — total subexpression count
   plus the decimal-digit count of integer leaves — so `100 Log[2]` is preferred
   over its expanded `Log[2^100]` form.
@@ -825,15 +863,15 @@ NDArray or `Compile[]` path.
 
 ## References
 
-**See also:** [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Conjugate](../../arithmetic/Conjugate/), [Abs](../../arithmetic/Abs/), [Sign](../../arithmetic/Sign/), [Variables](../../algebra/Variables/), [ExpToTrig](../../elementary-functions/ExpToTrig/), [Times](../../arithmetic/Times/)
+**See also:** [Csc](../../elementary-functions/Csc/), [Sech](../../elementary-functions/Sech/), [Csch](../../elementary-functions/Csch/), [Chop](../../elementary-functions/Chop/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Conjugate](../../arithmetic/Conjugate/), [Abs](../../arithmetic/Abs/)
 
 - Joel S. Cohen, *Computer Algebra and Symbolic Computation: Mathematical Methods* (A K Peters, 2003).
 - Source: [`src/simp/simp_builtins.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_builtins.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)
 - Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
+- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
 - Tests: [`tests/test_assuming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assuming.c)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
-- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

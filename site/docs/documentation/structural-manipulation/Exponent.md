@@ -147,19 +147,6 @@ Listable + Protected.  Listable makes Exponent[expr, {f1, f2, ...}] thread
 
 into the per-form list of exponents for free.
 
-## Performance
-
-Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
-
-| case | Mathilda | Wolfram | Python |
-|---|---:|---:|---:|
-| Discriminant of deg 20 | 2.51 s | 0.068 s | 0.182 s |
-| Expand (1+x)^400 | 0.434 s | 0.107 s | 0.003 s |
-| Cancel deg-60 over deg-58 | 0.337 s | 0.569 s | 7.37 s |
-| PolynomialGCD, coprime deg 40 | 0.252 s | 0.087 s | 0.334 s |
-| PolynomialGCD, shared deg-20 factor | 0.079 s | 0.063 s | 0.764 s |
-| PolynomialQuotient deg 60 / deg 20 | 0.063 s | 0.209 s | 0.945 s |
-
 ## Implementation notes
 
 **Algorithm.** `builtin_exponent` first expands its argument (`expr_expand`) and
@@ -214,10 +201,10 @@ makes `Exponent[expr, {f1, f2, ...}]` thread into a per-form list for free.
 
 - Source: [`src/poly/exponent.c`](https://github.com/stblake/mathilda/blob/main/src/poly/exponent.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
+- Tests: [`tests/test_alg_curves_nf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_nf.c)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
-- Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
-- Tests: [`tests/test_bronstein_field_fn.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_field_fn.c)
 
 ## Notes & additional examples
 

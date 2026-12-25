@@ -66,19 +66,20 @@ Out[9]= {False, True}
 - The first argument of `MemberQ` can have any head, not necessarily `List`.
 - Returns immediately upon finding the first match.
 - Standard level specifications are supported. The default value for `levelspec` in `MemberQ` is `{1}`.
+- **Atomic literal forms scan directly** (2026-12-14). At the default level an Integer, String or Symbol form matches an element exactly when the two are identical, so the elements are compared without a match environment each (3.6x on a 10^4-element List). `MemberQ` is on the packed-array `AWARE`/`INT64_OK` lists: over a packed or visible rank-1 int64/float64 buffer such a form is answered on the machine words (an Integer equals an int64 element; a Real element never matches an exact or symbolic atom), and every other call materialises its packed arguments in the builtin. `MemberQ[Range[10^4], k]` for 10^4 values of `k`: 5.1 s -> 0.064 s (the reference: 9.5 s packed, 2.4 s unpacked). `Compile` lowers `MemberQ[v, k]` (int or real vector, Integer `k`) to a delegate of the same builtin (`ND_REDS`).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [List](../../other-advanced/List/), [Compile](../../control-flow/Compile/)
 
 - Source: [`src/patterns.c`](https://github.com/stblake/mathilda/blob/main/src/patterns.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
-- Tests: [`tests/test_array_flatten.c`](https://github.com/stblake/mathilda/blob/main/tests/test_array_flatten.c)
-- Tests: [`tests/test_array_pad.c`](https://github.com/stblake/mathilda/blob/main/tests/test_array_pad.c)
+- Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
+- Tests: [`tests/test_alg_curves_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_forms.c)
 
 ## Notes & additional examples
 

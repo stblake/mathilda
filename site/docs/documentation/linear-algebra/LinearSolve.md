@@ -349,7 +349,7 @@ The RHS shape is normalised: a rank-1 `b` against a rank-2 `m` returns a flat so
 
 ## References
 
-**See also:** [LinearSolveFunction](../../linear-algebra/LinearSolveFunction/), [RowReduce](../../linear-algebra/RowReduce/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Inverse](../../linear-algebra/Inverse/), [Det](../../linear-algebra/Det/), [Solve](../../solutions-of-equations/Solve/), [Together](../../algebra/Together/)
+**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [RowReduce](../../linear-algebra/RowReduce/), [NullSpace](../../linear-algebra/NullSpace/), [Inverse](../../linear-algebra/Inverse/), [LinearSolveFunction](../../linear-algebra/LinearSolveFunction/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Det](../../linear-algebra/Det/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — solving linear systems by Gaussian elimination.
 - L. N. Trefethen and D. Bau III, *Numerical Linear Algebra*, SIAM, 1997 — LU factorisation and triangular solves.
@@ -358,8 +358,8 @@ The RHS shape is normalised: a rank-1 `b` against a rank-2 `m` returns a flat so
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
+- Tests: [`tests/test_find_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_find_fit.c)
 - Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
-- Tests: [`tests/test_lapack_builtin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lapack_builtin.c)
 
 ## Notes & additional examples
 

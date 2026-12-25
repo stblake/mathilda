@@ -47,7 +47,7 @@ A read-only system constant
 
 ```mathematica
 In[5]:= Attributes[$SystemWordLength]
-Out[5]= {Protected}
+Out[5]= {Locked, Protected}
 ```
 
 ## Implementation notes
@@ -58,7 +58,7 @@ Out[5]= {Protected}
 
 **Complexity / limits.** O(1). It is 64 on every current target and 32 only on a 32-bit build. It describes pointers, not Mathilda's machine integers, which are `int64_t` on every build.
 
-**Attributes:** `Protected`.
+**Attributes:** `Locked`, `Protected`.
 
 ## References
 

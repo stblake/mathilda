@@ -55,11 +55,12 @@ Out[4]= {{1, {a -> 2, b -> 3}}, fo[1, 2]}
 
 ## References
 
-**See also:** [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [Association](../../data-structures/Association/)
+**See also:** [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [Cases](../../data-structures/Cases/), [Level](../../structural-manipulation/Level/), [Count](../../data-structures/Count/), [Association](../../data-structures/Association/)
 
 - Source: [`src/options_builtin.c`](https://github.com/stblake/mathilda/blob/main/src/options_builtin.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_issue_146.c`](https://github.com/stblake/mathilda/blob/main/tests/test_issue_146.c)
 - Tests: [`tests/test_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_options.c)
 
 ## Notes & additional examples

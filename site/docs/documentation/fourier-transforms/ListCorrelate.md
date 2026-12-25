@@ -138,7 +138,7 @@ array).
 
 ## References
 
-**See also:** [ListConvolve](../../fourier-transforms/ListConvolve/), [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/)
+**See also:** [ListConvolve](../../fourier-transforms/ListConvolve/), [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, 3rd ed. (Prentice Hall, 2009), ch. 8 (the circular-convolution / DFT-product theorem).
 - M. Frigo and S. G. Johnson, *The Design and Implementation of FFTW3*, Proc. IEEE **93** (2005) 216-231.
