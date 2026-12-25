@@ -153,7 +153,7 @@ construction. `ListConvolve`/`ListCorrelate` lower inside `Compile[]` (two array
 - Tests: [`tests/test_audit_fourier_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_fourier_transforms.c)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
-- Tests: [`tests/test_convolutions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_convolutions.c)
+- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 
 ## Notes & additional examples
 

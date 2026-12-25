@@ -190,7 +190,7 @@ Out[7]= ArcTan[(-1 + 2 x)/Sqrt[3]]/(2 Sqrt[3]) + ArcTan[(1 + 2 x)/Sqrt[3]]/(2 Sq
 
 ```mathematica
 In[8]:= Integrate[1/Sqrt[x^2 + 2 x + 2], x]; Integrate`VerificationStats[]
-Out[8]= {"04 QuadraticRadicals" -> {"Pass" -> 1, "PassPowerExpand" -> 0, "Inconclusive" -> 0, "Fail" -> 0, "Skipped" -> 0, "Seconds" -> 0.003993}}
+Out[8]= {"04 QuadraticRadicals" -> {"Pass" -> 1, "PassPowerExpand" -> 0, "Inconclusive" -> 0, "Fail" -> 0, "Skipped" -> 0, "Seconds" -> 0.004096}}
 
 In[9]:= Integrate[x^2, {x, 0, 1}]
 Out[9]= 1/3

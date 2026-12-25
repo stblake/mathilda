@@ -39,7 +39,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= AbsoluteTime[]
-Out[1]= 4.00719*^9
+Out[1]= 4.0072*^9
 ```
 
 ## Options & behaviour

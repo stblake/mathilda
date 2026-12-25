@@ -36,13 +36,13 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= RandomPrime[100]
-Out[1]= 79
+Out[1]= 23
 
 In[2]:= RandomPrime[{10^9, 10^10}]
-Out[2]= 1544777783
+Out[2]= 4361918269
 
 In[3]:= RandomPrime[10, {4, 5}]
-Out[3]= {{7, 2, 2, 7, 3}, {7, 7, 7, 3, 7}, {5, 7, 5, 2, 5}, {2, 3, 2, 2, 5}}
+Out[3]= {{3, 2, 7, 3, 5}, {5, 5, 7, 5, 2}, {2, 2, 7, 2, 3}, {2, 5, 5, 2, 5}}
 
 In[4]:= {p, q} = RandomPrime[{2^639, 2^640}, 2]; IntegerLength[p, 2]
 Out[4]= 640
