@@ -8621,7 +8621,10 @@ static Expr* try_series_besselj_at_infinity(Expr* f, Expr* x, int64_t n) {
     if (!has_symbol_head(f, "BesselJ") || f->data.function.arg_count != 2)
         return NULL;
     Expr* nu = f->data.function.args[0];
-    if (!expr_eq(f->data.function.args[1], x)) return NULL;
+    /* The order must be a constant: the coefficients below are built from nu,
+     * so an order that depends on x (BesselJ[x, x], BesselJ[1/x, x]) would put
+     * x inside them -- not an expansion at all. Such a call stays unevaluated. */
+    if (!expr_eq(f->data.function.args[1], x) || !expr_free_of(nu, x)) return NULL;
 
     /* Largest k with the relevant power <= n: P power (1+4k)/2, Q power (3+4k)/2. */
     int64_t kP_max = -1, kQ_max = -1;
@@ -8678,10 +8681,13 @@ static Expr* try_series_besselj_at_infinity(Expr* f, Expr* x, int64_t n) {
 
     Expr* result = mk_times(mk_fn1("Cos", expr_copy(w0)), seriesP);
 
-    /* Q part (Sin), only if it carries any term. */
-    if (kQ_max >= 0) {
-        size_t ncoefQ = (size_t)(4 * kQ_max + 1);
-        Expr** coefQ = calloc(ncoefQ, sizeof(Expr*));
+    /* Q part (Sin).  Emitted even when it carries no term (kQ_max < 0, order
+     * 1): its first term is O(x^(-3/2)), so dropping the whole part would let
+     * the P series' O-term claim O(x^(-5/2)) accuracy the sum does not have.
+     * An empty SeriesData with nmax 3/2 carries the true truncation error. */
+    {
+        size_t ncoefQ = kQ_max >= 0 ? (size_t)(4 * kQ_max + 1) : 0;
+        Expr** coefQ = calloc(ncoefQ ? ncoefQ : 1, sizeof(Expr*));
         for (size_t i = 0; i < ncoefQ; i++) coefQ[i] = expr_new_integer(0);
         for (int64_t k = 0; k <= kQ_max; k++) {
             Expr* c = mk_times(expr_new_integer((k % 2 == 0) ? 1 : -1),
@@ -8730,7 +8736,10 @@ static Expr* try_series_hermiteh_at_infinity(Expr* f, Expr* x, int64_t n) {
     if (!has_symbol_head(f, "HermiteH") || f->data.function.arg_count != 2)
         return NULL;
     Expr* nu = f->data.function.args[0];
-    if (!expr_eq(f->data.function.args[1], x)) return NULL;
+    /* The order must be a constant: the coefficients below are built from nu,
+     * so an order that depends on x (BesselJ[x, x], BesselJ[1/x, x]) would put
+     * x inside them -- not an expansion at all. Such a call stays unevaluated. */
+    if (!expr_eq(f->data.function.args[1], x) || !expr_free_of(nu, x)) return NULL;
 
     int64_t J = n / 2;                          /* keep c_0..c_J (powers x^{-2j}) */
 
@@ -8789,7 +8798,10 @@ static Expr* try_series_bessely_at_infinity(Expr* f, Expr* x, int64_t n) {
     if (!has_symbol_head(f, "BesselY") || f->data.function.arg_count != 2)
         return NULL;
     Expr* nu = f->data.function.args[0];
-    if (!expr_eq(f->data.function.args[1], x)) return NULL;
+    /* The order must be a constant: the coefficients below are built from nu,
+     * so an order that depends on x (BesselJ[x, x], BesselJ[1/x, x]) would put
+     * x inside them -- not an expansion at all. Such a call stays unevaluated. */
+    if (!expr_eq(f->data.function.args[1], x) || !expr_free_of(nu, x)) return NULL;
 
     /* Largest k with the relevant power <= n: P power (1+4k)/2, Q power (3+4k)/2. */
     int64_t kP_max = -1, kQ_max = -1;
@@ -8851,10 +8863,13 @@ static Expr* try_series_bessely_at_infinity(Expr* f, Expr* x, int64_t n) {
     Expr* result = mk_times(expr_new_integer(-1),
                             mk_times(mk_fn1("Sin", expr_copy(w0)), seriesP));
 
-    /* Q part (Cos), only if it carries any term. */
-    if (kQ_max >= 0) {
-        size_t ncoefQ = (size_t)(4 * kQ_max + 1);
-        Expr** coefQ = calloc(ncoefQ, sizeof(Expr*));
+    /* Q part (Cos).  Emitted even when it carries no term (kQ_max < 0, order
+     * 1): its first term is O(x^(-3/2)), so dropping the whole part would let
+     * the P series' O-term claim O(x^(-5/2)) accuracy the sum does not have.
+     * An empty SeriesData with nmax 3/2 carries the true truncation error. */
+    {
+        size_t ncoefQ = kQ_max >= 0 ? (size_t)(4 * kQ_max + 1) : 0;
+        Expr** coefQ = calloc(ncoefQ ? ncoefQ : 1, sizeof(Expr*));
         for (size_t i = 0; i < ncoefQ; i++) coefQ[i] = expr_new_integer(0);
         for (int64_t k = 0; k <= kQ_max; k++) {
             Expr* c = mk_times(expr_new_integer((k % 2 == 0) ? 1 : -1),
@@ -9167,7 +9182,10 @@ static Expr* try_series_besselk_at_infinity(Expr* f, Expr* x, int64_t n) {
     if (!has_symbol_head(f, "BesselK") || f->data.function.arg_count != 2)
         return NULL;
     Expr* nu = f->data.function.args[0];
-    if (!expr_eq(f->data.function.args[1], x)) return NULL;
+    /* The order must be a constant: the coefficients below are built from nu,
+     * so an order that depends on x (BesselJ[x, x], BesselJ[1/x, x]) would put
+     * x inside them -- not an expansion at all. Such a call stays unevaluated. */
+    if (!expr_eq(f->data.function.args[1], x) || !expr_free_of(nu, x)) return NULL;
 
     int64_t kmax = n - 1;                    /* (2k+1)/2 <= n  <=>  k <= n-1/2 */
     if (kmax < 0) kmax = 0;
@@ -9234,7 +9252,10 @@ static Expr* try_series_besseli_at_infinity(Expr* f, Expr* x, int64_t n) {
     if (!has_symbol_head(f, "BesselI") || f->data.function.arg_count != 2)
         return NULL;
     Expr* nu = f->data.function.args[0];
-    if (!expr_eq(f->data.function.args[1], x)) return NULL;
+    /* The order must be a constant: the coefficients below are built from nu,
+     * so an order that depends on x (BesselJ[x, x], BesselJ[1/x, x]) would put
+     * x inside them -- not an expansion at all. Such a call stays unevaluated. */
+    if (!expr_eq(f->data.function.args[1], x) || !expr_free_of(nu, x)) return NULL;
 
     int64_t kmax = n - 1;
     if (kmax < 0) kmax = 0;
@@ -9525,6 +9546,9 @@ static Expr* try_series_lerchphi_at_zero(Expr* f, Expr* x, int64_t n) {
     Expr* s = f->data.function.args[1];
     Expr* a = f->data.function.args[2];
     if (!expr_eq(z, x)) return NULL;
+    /* s and a must be constants: the coefficients ((k+a)^2)^(-s/2) are built
+     * from them, so LerchPhi[x, s, x] would put x into every coefficient. */
+    if (!expr_free_of(s, x) || !expr_free_of(a, x)) return NULL;
     if (n < 0) return NULL;
 
     size_t ncoef = (size_t)n + 1;
@@ -10587,7 +10611,16 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
         }
         /* PolyGamma[m, x] at Infinity: digamma (m=0) has a Log[x] growth head
          * plus a Laurent tail; m>=1 is a pure 1/x Laurent series (DLMF 5.11.2). */
-        Expr* pg = try_series_polygamma_at_infinity(f_eval, x, leading_only ? 1 : n);
+        /* The leading-term form asks for order 1, but PolyGamma[m, x] starts at
+         * x^-m: for m >= 2 order 1 would hold no term at all (an empty
+         * O[1/x]^2), so ask for order m instead. */
+        int64_t pg_n = leading_only ? 1 : n;
+        if (leading_only && has_symbol_head(f_eval, "PolyGamma") &&
+            f_eval->data.function.arg_count == 2 &&
+            f_eval->data.function.args[0]->type == EXPR_INTEGER &&
+            f_eval->data.function.args[0]->data.integer > 1)
+            pg_n = f_eval->data.function.args[0]->data.integer;
+        Expr* pg = try_series_polygamma_at_infinity(f_eval, x, pg_n);
         if (pg) {
             expr_free(f_eval);
             expr_free(x0_eval);
