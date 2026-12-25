@@ -11,6 +11,7 @@
  */
 #include "series_ratpoly.h"
 #include "sym_names.h"
+#include "core.h"        /* tc_deadline_passed: the long conversion and recurrence loops poll it */
 
 #include <stdlib.h>
 
@@ -81,8 +82,12 @@ static void store(const fmpq_poly_t p, size_t n, Expr** out) {
     fmpq_t c;
     fmpq_init(c);
     slong len = fmpq_poly_length(p);
+    bool stop = false;
     for (size_t i = 0; i < n; i++) {
-        if ((slong)i >= len) { out[i] = expr_new_integer(0); continue; }
+        /* A passed deadline zero-fills the rest: the caller's own poll sees
+         * the same deadline and discards the result (series.c, SO_OVF_ABORT). */
+        if ((i & 4095) == 4095 && !stop && tc_deadline_passed()) stop = true;
+        if (stop || (slong)i >= len) { out[i] = expr_new_integer(0); continue; }
         fmpq_poly_get_coeff_fmpq(c, p, (slong)i);
         out[i] = fb_fmpq_to_expr(c);
     }
@@ -153,8 +158,10 @@ int srp_mullow(Expr* const* a, size_t na, Expr* const* b, size_t nb,
     fmpq_t c;
     fmpq_init(c);
     slong len = fmpz_poly_length(R);
+    bool stop = false;
     for (size_t i = 0; i < n; i++) {
-        if ((slong)i >= len || fmpz_is_zero(R->coeffs + i)) { out[i] = expr_new_integer(0); continue; }
+        if ((i & 4095) == 4095 && !stop && tc_deadline_passed()) stop = true;
+        if (stop || (slong)i >= len || fmpz_is_zero(R->coeffs + i)) { out[i] = expr_new_integer(0); continue; }
         size_t ia = i < na ? i : na - 1, ib = i < nb ? i : nb - 1;
         fmpz_mul(Qt, Qa + ia, Qb + ib);
         fmpz_divexact(M, R->coeffs + i, Qt);
@@ -201,7 +208,9 @@ int srp_div_sparse(Expr* const* a, size_t na, Expr* const* b, size_t nb, size_t 
     bool unit = fmpq_is_one(b0);
     fmpz_t qt, g;
     fmpz_init(qt); fmpz_init(g);
+    bool aborted = false;
     for (size_t j = 0; j < n; j++) {
+        if ((j & 1023) == 1023 && tc_deadline_passed()) { aborted = true; break; }
         if (a && j < na) fb_expr_to_fmpq(a[j], s);
         else if (!a && j == 0) fmpq_one(s);
         else fmpq_zero(s);
@@ -242,13 +251,13 @@ int srp_div_sparse(Expr* const* a, size_t na, Expr* const* b, size_t nb, size_t 
     }
     fmpz_clear(qt); fmpz_clear(g);
     for (size_t j = 0; j < n; j++) {
-        out[j] = fb_fmpq_to_expr(r + j);
+        if (!aborted) out[j] = fb_fmpq_to_expr(r + j);
         fmpq_clear(r + j);
     }
     for (size_t q = 0; q < nz; q++) fmpq_clear(bv + q);
     flint_free(r); flint_free(idx); flint_free(bv);
     fmpq_clear(b0); fmpq_clear(s); fmpq_clear(t);
-    return 1;
+    return aborted ? 0 : 1;
 }
 
 int srp_inv_series(Expr* const* a, size_t na, size_t n, Expr** out) {
