@@ -115,23 +115,21 @@ static void test_multivariate_forwarding(void) {
         "SeriesData[x, 0, List[SeriesData[y, 0, List[a, 1], 0, 2, 1], 1], 0, 2, 1]");
 }
 
-/* Abs[g] with g nonzero at the expansion point: the branch is fixed by the
- * sign of g(x0) under the assumptions (the generic sign of x - a is undecidable
- * in x). Needs the deep Reduce bridge, since the cheap prov_* layer does not
- * sign a compound value like -a. The no-assumption path keeps the Derivative
- * husk byte-for-byte. */
+/* Abs[g] with g real near the expansion point and nonzero there: the branch
+ * is fixed by the sign of g(x0) under the assumptions (the generic sign of
+ * x - a is undecidable in x). Needs the deep Reduce bridge, since the cheap
+ * prov_* layer does not sign a compound value like -a. Without x real the
+ * sign at x0 decides nothing -- Abs[x - a] is not analytic in a complex x --
+ * and the expression is kept as it stands, as with no assumption at all. */
 static void test_abs_sign_at_point(void) {
     setup_full();
-    assert_fullform("Series[Abs[x - a], {x, 0, 2}, Assumptions -> a > 0]",
+    assert_fullform("Series[Abs[x - a], {x, 0, 2}, Assumptions -> a > 0 && Element[x, Reals]]",
         "SeriesData[x, 0, List[a, -1], 0, 3, 1]");                      /* a - x */
-    assert_fullform("Series[Abs[x - a], {x, 0, 2}, Assumptions -> a < 0]",
+    assert_fullform("Series[Abs[x - a], {x, 0, 2}, Assumptions -> a < 0 && Element[x, Reals]]",
         "SeriesData[x, 0, List[Times[-1, a], 1], 0, 3, 1]");           /* x - a */
-    /* negative control: no assumption => legacy Derivative-of-Abs husk (its
-     * value term is Abs[a]: Abs[-a] evaluates, a product's numeric factor
-     * coming out of Abs) */
-    assert_fullform("Series[Abs[x - a], {x, 0, 2}]",
-        "SeriesData[x, 0, List[Abs[a], Derivative[1][Abs][Times[-1, a]], "
-        "Times[Rational[1, 2], Derivative[2][Abs][Times[-1, a]]]], 0, 3, 1]");
+    assert_fullform("Series[Abs[x - a], {x, 0, 2}, Assumptions -> a > 0]",
+        "Abs[Plus[Times[-1, a], x]]");
+    assert_fullform("Series[Abs[x - a], {x, 0, 2}]", "Abs[Plus[Times[-1, a], x]]");
 }
 
 /* Square root of an even-order zero: the leading monomial reduces as |x|^e, so

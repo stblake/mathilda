@@ -2250,9 +2250,9 @@ static void test_series_stress_01(void) {
         "SeriesData[x, 0, List[1], 1, 4, 1]");
     assert_fullform("Series[UnitStep[x], {x, 0, 2}, Assumptions -> Element[x, Reals] && x > 0]",
         "SeriesData[x, 0, List[1], 0, 3, 1]");
-    /* regression: with no assumption Abs[x] stays a symbolic Derivative Taylor row. */
-    assert_fullform("Series[Abs[x], {x, 0, 3}]",
-        "SeriesData[x, 0, List[Derivative[1][Abs][0], Times[Rational[1, 2], Derivative[2][Abs][0]], Times[Rational[1, 6], Derivative[3][Abs][0]]], 1, 4, 1]");
+    /* with no assumption Abs[x] has no series in x (it is not holomorphic):
+     * it is kept as it stands, never expanded into Derivative[k][Abs][0]. */
+    assert_fullform("Series[Abs[x], {x, 0, 3}]", "Abs[x]");
 }
 
 /* Cat 2b -- more non-analytic-of-x shapes: scaled argument, ratios that cancel
@@ -2733,7 +2733,8 @@ static void test_series_outer_taylor_puiseux(void) {
      * u^(3/2): Sqrt[2]/2 + Sqrt[2]/3 (ArcSin) + Sqrt[2]/6 (EllipticF, m = 1/2). */
     assert_outputform("Series[EllipticF[ArcSin[Sqrt[2/(z - 1)]], 1/2], {z, Infinity, 2}]",
         "Sqrt[2] Sqrt[1/z] + Sqrt[2] (1/z)^(3/2) + O[1/z]^(5/2)");
-    assert_outputform("Series[Abs[1 + Sqrt[x]], {x, 0, 2}]", "Series[Abs[1 + Sqrt[x]], {x, 0, 2}]");
+    /* Abs has no series in x: kept as it stands (never Derivative[k][Abs]) */
+    assert_outputform("Series[Abs[1 + Sqrt[x]], {x, 0, 2}]", "Abs[1 + Sqrt[x]]");
     assert_outputform("Series[Floor[1/2 + Sqrt[x]], {x, 0, 2}]",
         "Series[Floor[1/2 + Sqrt[x]], {x, 0, 2}]");
     assert_outputform("Series[HeavisideTheta[1 + Sqrt[x]], {x, 0, 1}]",

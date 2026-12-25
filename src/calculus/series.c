@@ -3407,8 +3407,10 @@ static bool has_infinity(Expr* e) {
  * a_k = (D^k f at x0) / k! for k = 0..order-1.
  *
  * Bails out (returns NULL) if the evaluated f(x0) -- or any of its
- * derivatives -- contains Infinity, ComplexInfinity or Indeterminate, so
- * we do not spin when naive Taylor has hit a singularity of f. Also caps
+ * derivatives -- is no Taylor coefficient (series_coef_unusable): it contains
+ * Infinity, ComplexInfinity or Indeterminate (a singularity of f), a
+ * Derivative of a non-analytic head, or a Bessel function of symbolic order
+ * left unevaluated at 0. Also caps
  * the number of D iterations at MAX_NAIVE_ORDER to avoid the exponential
  * expression-size blow-up that hits non-trivial heads like ArcCos; tests
  * that truly need more terms should go through a direct kernel path. */
@@ -3454,9 +3456,41 @@ static bool series_condition_boundary_at(Expr* c, Expr* x, Expr* x0) {
                                      c->data.function.args[i + 2], x, x0)) return true;
         return false;
     }
+    /* Only a boolean combination of relations is a condition whose truth is
+     * locally constant off the points where its sides meet.  Any other
+     * x-dependent predicate -- Element[x, Integers], an undefined p[x] -- may
+     * flip arbitrarily close to x0 (Boole[Element[x, Integers]] is 1 at x0 = 1
+     * and 0 beside it), so it is reported as a boundary and the caller
+     * declines instead of reading the branch off its value at x0. */
+    if (h != SYM_And && h != SYM_Or && h != SYM_Not && h != SYM_Xor &&
+        h != SYM_Nand && h != SYM_Nor && h != SYM_Implies && h != SYM_Equivalent)
+        return true;
     for (size_t i = 0; i < n; i++)
         if (series_condition_boundary_at(c->data.function.args[i], x, x0)) return true;
     return false;
+}
+
+/* Is the value of g (an expression in x) at x0 an exact number of the lattice
+ * where a step function jumps?  `half` selects the half-integers (the jumps of
+ * Round), otherwise the integers (Floor, Ceiling, IntegerPart, FractionalPart);
+ * `m`, when given, scales the lattice to the multiples of m (Mod, Quotient).
+ * A value that does not evaluate to an exact number is no jump we can see. */
+static bool series_on_jump_lattice(Expr* g, Expr* m, bool half, Expr* x, Expr* x0) {
+    if (expr_free_of(g, x)) return false;
+    Expr* q = expr_copy(g);
+    if (m) q = mk_times(q, mk_power(expr_copy(m), expr_new_integer(-1)));
+    if (half) q = mk_times(expr_new_integer(2), q);
+    arith_warnings_mute_push();
+    Expr* v = eval_and_free(replace_all_of(q, x, x0));
+    arith_warnings_mute_pop();
+    expr_free(q);
+    bool on = false;
+    if (v && v->type == EXPR_INTEGER)
+        on = !half || (v->data.integer % 2 != 0);
+    else if (v && v->type == EXPR_BIGINT)
+        on = !half || mpz_odd_p(v->data.bigint);
+    expr_free(v);
+    return on;
 }
 
 /* True iff e switches branch AT x0: a Sign / UnitStep / HeavisideTheta / Ramp /
@@ -3467,8 +3501,10 @@ static bool series_condition_boundary_at(Expr* c, Expr* x, Expr* x0) {
  * where each branch head picks one value, and built a series from them:
  * Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}] was O[x]^4.  Off its branch
  * points such a function is locally one branch, and Taylor-via-D is right.
- * Abs is not listed: its derivatives stay the symbolic Derivative[k][Abs][0],
- * so its Taylor row is formal, never a wrong value, and that row is kept. */
+ * A step function (Floor, Ceiling, Round, IntegerPart, FractionalPart, Mod,
+ * Quotient) whose argument is on a jump at x0 switches there too.  Abs is not
+ * listed: it is not analytic anywhere off the real line, so series_expand never
+ * hands it to Taylor-via-D (see series_resolve_nonholomorphic). */
 static bool series_branch_switch_at(Expr* e, Expr* x, Expr* x0) {
     if (!e || e->type != EXPR_FUNCTION || expr_free_of(e, x)) return false;
     const char* h = e->data.function.head->type == EXPR_SYMBOL
@@ -3478,6 +3514,19 @@ static bool series_branch_switch_at(Expr* e, Expr* x, Expr* x0) {
         h == SYM_HeavisideTheta || h == SYM_Ramp || h == SYM_Arg) {
         for (size_t i = 0; i < n; i++)
             if (series_vanishes_at(e->data.function.args[i], x, x0)) return true;
+    } else if ((h == SYM_Floor || h == SYM_Ceiling || h == SYM_IntegerPart ||
+                h == SYM_FractionalPart || h == SYM_Round) && n == 1) {
+        /* A step function whose argument sits on one of its jumps at x0:
+         * If[Floor[x] < 1/2, 1, 2] is 1 just left of x = 1 and 2 at and right
+         * of it, though neither side of the relation meets the other there. */
+        if (series_on_jump_lattice(e->data.function.args[0], NULL, h == SYM_Round, x, x0))
+            return true;
+    } else if ((h == SYM_Mod || h == SYM_Quotient) && n == 2 &&
+               expr_free_of(e->data.function.args[1], x)) {
+        /* Mod[g, m] and Quotient[g, m] jump where g crosses a multiple of m. */
+        if (series_on_jump_lattice(e->data.function.args[0], e->data.function.args[1],
+                                   false, x, x0))
+            return true;
     } else if (h == SYM_Max || h == SYM_Min) {
         for (size_t i = 0; i < n; i++)
             for (size_t j = i + 1; j < n; j++)
@@ -3504,6 +3553,64 @@ static bool series_branch_switch_at(Expr* e, Expr* x, Expr* x0) {
     return false;
 }
 
+/* Heads with no derivative in the complex sense: nowhere holomorphic (Abs,
+ * Sign, Re, Im, Conjugate, Arg), piecewise constant or piecewise smooth on the
+ * real line (Max, Min, Clip, the step functions, Boole, If, Piecewise, the
+ * relations a Boole or If differentiates through).  A Derivative of one of them
+ * is not a Taylor coefficient: D[Abs[x], x] stays Derivative[1][Abs][x], and
+ * Taylor-via-D used to emit Derivative[k][Abs][x0] as if it were one. */
+static bool series_nonanalytic_head(const char* h) {
+    return h == SYM_Abs || h == SYM_Sign || h == SYM_Re || h == SYM_Im ||
+           h == SYM_Conjugate || h == SYM_Arg || h == SYM_Max || h == SYM_Min ||
+           h == SYM_Clip || h == SYM_Floor || h == SYM_Ceiling || h == SYM_Round ||
+           h == SYM_IntegerPart || h == SYM_FractionalPart || h == SYM_Mod ||
+           h == SYM_Quotient || h == SYM_UnitStep || h == SYM_Boole ||
+           h == SYM_Unitize || h == SYM_Ramp || h == SYM_KroneckerDelta ||
+           h == SYM_If || h == SYM_Piecewise || h == SYM_Which ||
+           h == SYM_Less || h == SYM_LessEqual || h == SYM_Greater ||
+           h == SYM_GreaterEqual || h == SYM_Equal || h == SYM_Unequal;
+}
+
+/* A value f^(k)(x0) that cannot be a Taylor coefficient, found in one walk:
+ *   - an infinity or Indeterminate (a pole or a 0/0 at x0, as has_infinity);
+ *   - a Derivative of a non-analytic head (series_nonanalytic_head);
+ *   - a Bessel-family function left unevaluated at argument 0.  A numeric
+ *     order evaluates there (to 0, 1 or ComplexInfinity), so what survives is
+ *     a symbolic order, whose value at 0 depends on that order: BesselJ[n, 0]
+ *     and its derivatives made Series[BesselJ[n, x], {x, 0, 4}] a list of
+ *     unevaluated BesselJ[n +- k, 0], Indeterminate as numbers.
+ * The probe is purely structural, so the common path pays one tree walk, the
+ * one has_infinity already made. */
+static bool series_coef_unusable(const Expr* e) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL) {
+        const char* s = e->data.symbol.name;
+        return s == SYM_Infinity || s == SYM_ComplexInfinity || s == SYM_Indeterminate;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL) {
+        const char* h = hd->data.symbol.name;
+        if (h == SYM_DirectedInfinity || h == SYM_Indeterminate) return true;
+        if ((h == SYM_BesselJ || h == SYM_BesselI || h == SYM_BesselY ||
+             h == SYM_BesselK || h == SYM_HankelH1 || h == SYM_HankelH2) &&
+            e->data.function.arg_count == 2 && is_lit_zero(e->data.function.args[1]))
+            return true;
+    } else if (hd->type == EXPR_FUNCTION && hd->data.function.head->type == EXPR_SYMBOL &&
+               hd->data.function.head->data.symbol.name == SYM_Derivative &&
+               e->data.function.arg_count == 1 &&
+               e->data.function.args[0]->type == EXPR_SYMBOL &&
+               series_nonanalytic_head(e->data.function.args[0]->data.symbol.name)) {
+        /* e = Derivative[k...][f] with f non-analytic; the applied form
+         * Derivative[k][f][x0] reaches this through its head below. */
+        return true;
+    }
+    if (series_coef_unusable(hd)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (series_coef_unusable(e->data.function.args[i])) return true;
+    return false;
+}
+
 static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
     /* Taylor coefficients are computed independently, so there is no benefit
      * to running beyond the user's requested order -- the padding that
@@ -3524,7 +3631,7 @@ static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
     arith_warnings_mute_push();
     Expr* probe = eval_and_free(replace_all_of(e, ctx->x, ctx->x0));
     arith_warnings_mute_pop();
-    bool bad = has_infinity(probe);
+    bool bad = series_coef_unusable(probe);
     expr_free(probe);
     if (bad) return NULL;
     if (series_branch_switch_at(e, ctx->x, ctx->x0)) return NULL;
@@ -3541,7 +3648,7 @@ static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
         arith_warnings_mute_push();
         Expr* at_x0 = eval_and_free(replace_all_of(current, ctx->x, ctx->x0));
         arith_warnings_mute_pop();
-        if (has_infinity(at_x0)) {
+        if (series_coef_unusable(at_x0)) {
             expr_free(at_x0); expr_free(current); expr_free(factorial);
             so_free(s); return NULL;
         }
@@ -3746,9 +3853,13 @@ static Expr* rewrite_reciprocal_head(Expr* e) {
     return NULL;
 }
 
-/* Taylor coefficient c_k of Zeta about s = 0 (k = 0..3), matching
- * Series[Zeta[x], {x, 0, 3}]. L = Log[2 Pi]. Returns an owned, evaluated Expr;
- * StieltjesGamma[k], Zeta[3], EulerGamma, Pi and L stay symbolic. */
+/* Taylor coefficient c_k of Zeta about s = 0: closed forms for k = 0..3
+ * (L = Log[2 Pi]; StieltjesGamma[k], Zeta[3], EulerGamma, Pi and L stay
+ * symbolic) and the formal Derivative[k][Zeta][0]/k! beyond, which N
+ * evaluates.  Returns an owned, evaluated Expr.  (Beyond k = 3 this returned
+ * 0, and a Laurent caller reads those slots: Zeta[x]/x^5 needs c_4 and c_5
+ * for its x^-1 and x^0 terms, and SeriesCoefficient[Zeta[x]/x^5, {x, 0, -1}]
+ * was 0 instead of Zeta''''[0]/24 = -0.99988.) */
 static Expr* series_zeta0_coef(int64_t k) {
     Expr* L = mk_fn1("Log", mk_times(expr_new_integer(2), mk_symbol("Pi")));
     switch (k) {
@@ -3799,15 +3910,20 @@ static Expr* series_zeta0_coef(int64_t k) {
                             mk_plus(mk_plus(a5, a6), mk_plus(a7, a8)));
         return simp(mk_times(make_rational(1, 48), sum));
     }
-    default:
+    default: {
         expr_free(L);
-        return expr_new_integer(0);
+        Expr* d = mk_fn1("Derivative", expr_new_integer(k));
+        Expr* dz = mk_fn(d, (Expr*[]){ mk_symbol("Zeta") }, 1);
+        Expr* at0 = mk_fn(dz, (Expr*[]){ expr_new_integer(0) }, 1);
+        return simp(mk_times(at0, mk_power(mk_fn1("Factorial", expr_new_integer(k)),
+                                           expr_new_integer(-1))));
+    }
     }
 }
 
 /* Custom series for Zeta[x] about x0 = 1 (the Laurent expansion that defines
- * the Stieltjes constants) and x0 = 0 (low-order Taylor). Returns NULL for any
- * other expansion point, or for x0 = 0 beyond x^3, deferring to the generic
+ * the Stieltjes constants) and x0 = 0 (Taylor, closed-form coefficients up to
+ * x^3). Returns NULL for any other expansion point, deferring to the generic
  * differentiation path. */
 static SeriesObj* series_zeta_at(SeriesCtx* ctx) {
     Expr* x  = ctx->x;
@@ -3839,12 +3955,10 @@ static SeriesObj* series_zeta_at(SeriesCtx* ctx) {
         return s;
     }
 
-    /* x0 = 0:  low-order Taylor with closed-form coefficients (up to x^3).
-     * The cap is on the user-facing target order; padding coefficients beyond
-     * x^3 are zero and get truncated away by the outer Series builtin. */
+    /* x0 = 0:  Taylor, every slot of the (padded) order filled honestly --
+     * a caller dividing by a power of x reads the padding slots, so they can
+     * never be stand-in zeros. */
     if (is_lit_zero(x0)) {
-        /* target_order is the user n plus 1 (the O-term exponent); n <= 3. */
-        if (ctx->target_order > 4) return NULL;      /* beyond x^3: defer */
         SeriesObj* s = so_alloc(x, x0, 0, order, 1);
         for (size_t i = 0; i < s->coef_count; i++) {
             so_set_coef(s, i, series_zeta0_coef((int64_t)i));
@@ -3917,6 +4031,534 @@ static SeriesObj* so_from_expanded_polynomial(Expr* e, SeriesCtx* ctx) {
     return r;
 }
 
+static int64_t series_max_power_den(const Expr* e, Expr* x);
+
+/* Terms of a truncated sum Sum_k c_k u^k needed to reach the O-term, when
+ * u(x0) = 0: u^k has valuation k v (v = the valuation of u, in powers of
+ * x - x0), so the first dropped power must satisfy k_min v >= order.
+ *
+ * The rewrites below (Zeta at its pole, WeierstrassP, the Kelvin and
+ * ExpIntegralE logarithmic series, BesselY) build a FINITE sum in u and expand
+ * it as an expression -- no O-term rides along, so a term count derived from
+ * the x-order alone silently drops the tail once u vanishes slower than x:
+ * Series[ExpIntegralE[1, x^(1/4)], {x, 0, 10}] lost every term past x^(13/2)
+ * and showed zeros in their place.
+ *
+ * Returns the factor 1/v = vd/vn (as vd and vn) by which a count in powers of
+ * u must be scaled, or false when u could not be expanded or does not vanish.
+ * Analytic u (no fractional power of an x-dependent base) vanishes to an
+ * integer order >= 1, for which the callers' counts are already enough; only
+ * a fractional power costs the expansion of u. */
+static bool series_inner_valuation(Expr* u, SeriesCtx* ctx, int64_t* vn, int64_t* vd) {
+    *vn = 1; *vd = 1;
+    if (series_max_power_den(u, ctx->x) <= 1) return true;
+    SeriesObj* s = series_expand_nested(u, ctx);
+    if (!s) return false;
+    so_trim_leading_exact(s);
+    bool ok = s->coef_count > 0 && s->nmin > 0;
+    if (ok) { *vn = s->nmin; *vd = s->den; }
+    so_free(s);
+    return ok;
+}
+
+/* ceil(order * vd / vn) for a positive valuation vn/vd, or -1 on overflow. */
+static int64_t series_terms_for_valuation(int64_t order, int64_t vn, int64_t vd) {
+    int64_t p;
+    if (order <= 0) return 0;
+    if (ci_mul_i64(order, vd, &p)) return -1;
+    return (p + vn - 1) / vn;
+}
+
+/* Upper bound on the terms one of those finite sums may take: past it the
+ * rewrite declines (the expansion is left to the generic path, or
+ * unevaluated) rather than padding the tail with false zeros. */
+#define SERIES_MAX_SUM_TERMS 1024
+
+/* Abs, Sign, Re, Im, Conjugate, Arg: not holomorphic at any point, so an
+ * x-dependent argument gives no power series in x (Abs[x] at x0 = 1 is
+ * Sqrt[x Conjugate[x]] off the real line). */
+static bool series_nonholomorphic_head(const char* h) {
+    return h == SYM_Abs || h == SYM_Sign || h == SYM_Re || h == SYM_Im ||
+           h == SYM_Conjugate || h == SYM_Arg;
+}
+
+/* Sign of g on the expansion neighbourhood from the assumptions: +1 / -1 when
+ * g is provably positive / negative there, or else when g(x0) has a provable
+ * strict sign (g is continuous, so it keeps that sign near x0); 0 otherwise.
+ * The value at x0 is probed with arithmetic warnings muted (a pole in our
+ * substitution is not the user's), and the Reduce bridge signs a compound
+ * value such as -a or a - b that the cheap prov_* layer does not. */
+static int series_arg_sign(Expr* g, Expr* x, Expr* x0, const AssumeCtx* assume) {
+    if (!assume) return 0;
+    if (assume_known_positive(assume, g)) return 1;
+    if (assume_known_negative(assume, g)) return -1;
+    arith_warnings_mute_push();
+    Expr* g0 = eval_and_free(replace_all_of(g, x, x0));
+    arith_warnings_mute_pop();
+    int sg = 0;
+    if (g0 && !has_infinity(g0) && !is_lit_zero(g0)) {
+        if      (assume_known_positive(assume, g0)) sg = 1;
+        else if (assume_known_negative(assume, g0)) sg = -1;
+        else {
+            Expr* gt = mk_fn2("Greater", expr_copy(g0), expr_new_integer(0));
+            Expr* lt = mk_fn2("Less",    expr_copy(g0), expr_new_integer(0));
+            if      (assume_reduce_entails(assume, gt) == 1) sg = 1;
+            else if (assume_reduce_entails(assume, lt) == 1) sg = -1;
+            expr_free(gt);
+            expr_free(lt);
+        }
+    }
+    expr_free(g0);
+    return sg;
+}
+
+/* The analytic expression a nowhere-holomorphic head h[g] equals on the
+ * expansion neighbourhood, or NULL when there is none.  That needs g REAL
+ * near x0 (from the assumptions): then Re[g] = Conjugate[g] = g and Im[g] = 0,
+ * and with a known non-zero sign s of g, Abs[g] = s g, Sign[g] = s and
+ * Arg[g] = 0 or Pi.  A sign alone is not enough when g need not be real --
+ * Abs[1 + I x] at x = 0 is 1 + x^2/2 + ..., not 1 + I x, though its value at
+ * 0 is positive; and under x < 0, Abs[1 + Sqrt[x]] is Sqrt[1 - x], not
+ * 1 + Sqrt[x].  (A provably positive or negative g is real.)  Owned result. */
+static Expr* series_resolve_nonholomorphic(const char* h, Expr* g, Expr* x, Expr* x0,
+                                           const AssumeCtx* assume) {
+    if (!assume) return NULL;
+    int sg = 0;
+    if (assume_known_positive(assume, g)) sg = 1;
+    else if (assume_known_negative(assume, g)) sg = -1;
+    if (sg == 0 && !assume_known_real(assume, g)) return NULL;
+    if (h == SYM_Re || h == SYM_Conjugate) return expr_copy(g);
+    if (h == SYM_Im) return expr_new_integer(0);
+    if (sg == 0) sg = series_arg_sign(g, x, x0, assume);
+    if (sg == 0) return NULL;
+    if (h == SYM_Abs)
+        return sg > 0 ? expr_copy(g) : simp(mk_times(expr_new_integer(-1), expr_copy(g)));
+    if (h == SYM_Sign) return expr_new_integer(sg);
+    if (h == SYM_Arg) return sg > 0 ? expr_new_integer(0) : mk_symbol("Pi");
+    return NULL;
+}
+
+/* Value of g at x0 as a machine real, when it is a real number: true and
+ * *out set; false for a complex, symbolic or non-finite value. */
+static bool series_real_value_at(Expr* g, Expr* x, Expr* x0, double* out) {
+    arith_warnings_mute_push();
+    Expr* v = eval_and_free(mk_fn1("N", replace_all_of(g, x, x0)));
+    arith_warnings_mute_pop();
+    bool ok = false;
+    if (v && v->type == EXPR_REAL && isfinite(v->data.real)) { *out = v->data.real; ok = true; }
+    else if (v && v->type == EXPR_INTEGER) { *out = (double)v->data.integer; ok = true; }
+    expr_free(v);
+    return ok;
+}
+
+/* Strict order of two real values, with a relative margin far above the
+ * rounding of N: a near tie is no decision (exact ties at x0 are caught
+ * earlier by series_branch_switch_at). */
+static bool series_strictly_less(double a, double b) {
+    double scale = fabs(a) > fabs(b) ? fabs(a) : fabs(b);
+    return b - a > 1e-10 * (1.0 + scale);
+}
+
+/* Does e hold a branch point at x0: a fractional power or a Log of an
+ * x-dependent base that vanishes there?  Such an argument is not real on both
+ * sides of x0 (1/2 + Sqrt[x] at 0 is complex for x < 0), so a piecewise-real
+ * head of it has no branch to read off its value at x0. */
+static bool series_branch_point_inside(Expr* e, Expr* x, Expr* x0) {
+    if (!e || e->type != EXPR_FUNCTION || expr_free_of(e, x)) return false;
+    if ((has_symbol_head(e, "Power") && e->data.function.arg_count == 2 &&
+         !expr_free_of(e->data.function.args[0], x) &&
+         has_symbol_head(e->data.function.args[1], "Rational")) ||
+        (has_symbol_head(e, "Log") && e->data.function.arg_count == 1)) {
+        if (series_vanishes_at(e->data.function.args[0], x, x0)) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (series_branch_point_inside(e->data.function.args[i], x, x0)) return true;
+    return false;
+}
+
+/* The branch a piecewise-real head takes on a neighbourhood of x0 (owned), or
+ * NULL when x0 is a branch point or the values cannot be compared:
+ *   Max / Min[a1, ..., an]       the ai strictly largest / smallest at x0;
+ *   Clip[g], Clip[g, {lo, hi}], Clip[g, {lo, hi}, {vlo, vhi}]
+ *                                g strictly inside, else the bound (or the
+ *                                replacement value) on the side g is on;
+ *   Boole[c]                     1 or 0, by the truth of c at x0;
+ *   Floor, Ceiling, Round, ...   see below.
+ * Taylor-via-D differentiated these into Derivative[0, 1][Max][0, 1]. */
+static Expr* series_piecewise_branch(Expr* e, Expr* x, Expr* x0) {
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    if (series_branch_switch_at(e, x, x0) || series_branch_point_inside(e, x, x0)) return NULL;
+    if (h == SYM_Max || h == SYM_Min) {
+        if (n == 0) return NULL;
+        size_t best = 0;
+        double bv = 0.0;
+        for (size_t i = 0; i < n; i++) {
+            double v;
+            Expr* a = e->data.function.args[i];
+            if (has_symbol_head(a, "List") || !series_real_value_at(a, x, x0, &v)) return NULL;
+            bool better = h == SYM_Max ? series_strictly_less(bv, v)
+                                       : series_strictly_less(v, bv);
+            if (i == 0 || better) { best = i; bv = v; }
+        }
+        /* The winner must beat every other argument strictly. */
+        for (size_t i = 0; i < n; i++) {
+            double v;
+            if (i == best) continue;
+            series_real_value_at(e->data.function.args[i], x, x0, &v);
+            if (h == SYM_Max ? !series_strictly_less(v, bv) : !series_strictly_less(bv, v))
+                return NULL;
+        }
+        return expr_copy(e->data.function.args[best]);
+    }
+    if (h == SYM_Clip) {
+        if (n < 1 || n > 3) return NULL;
+        Expr* g = e->data.function.args[0];
+        Expr* lo = NULL; Expr* hi = NULL; Expr* vlo = NULL; Expr* vhi = NULL;
+        Expr* one = expr_new_integer(1);
+        Expr* mone = expr_new_integer(-1);
+        if (n >= 2) {
+            Expr* b = e->data.function.args[1];
+            if (!has_symbol_head(b, "List") || b->data.function.arg_count != 2) {
+                expr_free(one); expr_free(mone); return NULL;
+            }
+            lo = b->data.function.args[0]; hi = b->data.function.args[1];
+        } else { lo = mone; hi = one; }
+        if (n == 3) {
+            Expr* r = e->data.function.args[2];
+            if (!has_symbol_head(r, "List") || r->data.function.arg_count != 2) {
+                expr_free(one); expr_free(mone); return NULL;
+            }
+            vlo = r->data.function.args[0]; vhi = r->data.function.args[1];
+        }
+        Expr* out = NULL;
+        double gv, lv, hv;
+        if (expr_free_of(lo, x) && expr_free_of(hi, x) &&
+            series_real_value_at(g, x, x0, &gv) && series_real_value_at(lo, x, x0, &lv) &&
+            series_real_value_at(hi, x, x0, &hv)) {
+            if (series_strictly_less(gv, lv))      out = expr_copy(vlo ? vlo : lo);
+            else if (series_strictly_less(hv, gv)) out = expr_copy(vhi ? vhi : hi);
+            else if (series_strictly_less(lv, gv) && series_strictly_less(gv, hv))
+                out = expr_copy(g);
+        }
+        expr_free(one); expr_free(mone);
+        return out;
+    }
+    if (h == SYM_Boole && n == 1) {
+        arith_warnings_mute_push();
+        Expr* v = eval_and_free(replace_all_of(e, x, x0));
+        arith_warnings_mute_pop();
+        if (v && v->type == EXPR_INTEGER && (v->data.integer == 0 || v->data.integer == 1))
+            return v;
+        expr_free(v);
+        return NULL;
+    }
+    /* Step functions off their jumps (series_branch_switch_at has ruled the
+     * jumps out): Floor, Ceiling, Round, IntegerPart and Quotient are the
+     * integer they take at x0; FractionalPart[g] = g - IntegerPart[g(x0)] and
+     * Mod[g, m] = g - m Floor[g(x0)/m].  The argument must be real at x0 --
+     * these follow the real line. */
+    bool step1 = (h == SYM_Floor || h == SYM_Ceiling || h == SYM_Round ||
+                  h == SYM_IntegerPart || h == SYM_FractionalPart) && n == 1;
+    bool step2 = (h == SYM_Mod || h == SYM_Quotient) && n == 2 &&
+                 expr_free_of(e->data.function.args[1], x);
+    if (step1 || step2) {
+        Expr* g = e->data.function.args[0];
+        double gv;
+        if (!series_real_value_at(g, x, x0, &gv)) return NULL;
+        Expr* k;
+        if (step1) {
+            const char* kh = h == SYM_FractionalPart ? "IntegerPart" : h;
+            k = mk_fn1(kh, replace_all_of(g, x, x0));
+        } else {
+            Expr* m = e->data.function.args[1];
+            double mv;
+            if (!series_real_value_at(m, x, x0, &mv) || mv == 0.0) return NULL;
+            k = mk_fn1("Floor", mk_times(replace_all_of(g, x, x0),
+                                         mk_power(expr_copy(m), expr_new_integer(-1))));
+        }
+        arith_warnings_mute_push();
+        k = eval_and_free(k);
+        arith_warnings_mute_pop();
+        if (!k || (k->type != EXPR_INTEGER && k->type != EXPR_BIGINT)) { expr_free(k); return NULL; }
+        if (h == SYM_FractionalPart)
+            return simp(mk_plus(expr_copy(g), mk_times(expr_new_integer(-1), k)));
+        if (h == SYM_Mod)
+            return simp(mk_plus(expr_copy(g), mk_times(mk_times(expr_new_integer(-1),
+                                                                expr_copy(e->data.function.args[1])), k)));
+        return k;
+    }
+    return NULL;
+}
+
+/* BesselJ[nu, u] / BesselI[nu, u] with nu free of x and not a literal integer,
+ * u(x0) = 0, rewritten by the definition (owned), or NULL:
+ *     2^-nu u^nu Hypergeometric0F1Regularized[nu + 1, -+u^2/4]. */
+static Expr* series_bessel_0f1_rewrite(Expr* e, Expr* x, Expr* x0) {
+    if (e->data.function.arg_count != 2) return NULL;
+    Expr* nu = e->data.function.args[0];
+    Expr* u = e->data.function.args[1];
+    if (nu->type == EXPR_INTEGER || nu->type == EXPR_BIGINT || !expr_free_of(nu, x) ||
+        expr_free_of(u, x) || !series_vanishes_at(u, x, x0))
+        return NULL;
+    bool is_j = e->data.function.head->data.symbol.name == SYM_BesselJ;
+    Expr* w = mk_times(make_rational(is_j ? -1 : 1, 4), mk_power(expr_copy(u), expr_new_integer(2)));
+    Expr* f = mk_fn2("Hypergeometric0F1Regularized",
+                     mk_plus(expr_copy(nu), expr_new_integer(1)), w);
+    Expr* pre = mk_times(mk_power(expr_new_integer(2), mk_times(expr_new_integer(-1), expr_copy(nu))),
+                         mk_power(expr_copy(u), expr_copy(nu)));
+    return mk_times(pre, f);
+}
+
+/* ----------------------------------------------------------------------------
+ * Expression-level splitting (builtin_series, before the dense expansion)
+ *
+ * Two kinds of factor have no place in a SeriesObj, whose coefficients sit on
+ * a grid of fixed rational exponents:
+ *   - an OPAQUE subterm: a nowhere-holomorphic head (Abs, Sign, Re, Im,
+ *     Conjugate, Arg) of an x-dependent argument that the assumptions do not
+ *     resolve.  It is kept as it stands, outside the series: the whole
+ *     expression when it depends on x only through such subterms
+ *     (Series[Abs[x], {x, 0, 3}] = Abs[x]), a factor or summand of the series
+ *     otherwise (Abs[x - 1] SeriesData[...], Abs[x - 1] + SeriesData[...]);
+ *   - a SYMBOLIC POWER (a non-numeric exponent) of a base vanishing at
+ *     x0 = 0, whose leading monomial c x^r is pulled out as x^(r alpha) (or
+ *     (c x^r)^alpha, see below), the rest being an ordinary analytic power:
+ *     Series[Sin[x]^a, {x, 0, 4}] = x^a (1 - a x^2/6 + ...).
+ * Each returns the result, or NULL with *handled telling the caller whether to
+ * leave the call unevaluated (true) or to go on with the dense expansion.
+ * -------------------------------------------------------------------------- */
+
+static Expr* do_series_single(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
+                              const AssumeCtx* assume);
+
+/* Cheap structural pre-test: a nowhere-holomorphic head of an x-dependent
+ * argument occurs in e.  Every Series call pays this one walk. */
+static bool series_mentions_nonholomorphic(const Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count == 1 &&
+        series_nonholomorphic_head(hd->data.symbol.name) &&
+        !expr_free_of(e->data.function.args[0], x))
+        return true;
+    if (series_mentions_nonholomorphic(hd, x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (series_mentions_nonholomorphic(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* e is an opaque node: h[g], h nowhere holomorphic, g x-dependent, and no
+ * analytic resolution under the assumptions. */
+static bool series_opaque_node(Expr* e, Expr* x, Expr* x0, const AssumeCtx* assume) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL ||
+        e->data.function.arg_count != 1)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    Expr* g = e->data.function.args[0];
+    if (!series_nonholomorphic_head(h) || expr_free_of(g, x)) return false;
+    Expr* rep = series_resolve_nonholomorphic(h, g, x, x0, assume);
+    if (!rep) return true;
+    expr_free(rep);
+    return false;
+}
+
+/* 1: e depends on x only inside opaque nodes (and does through one at least,
+ * or not at all); 0: some x lies outside them; and *any set when an opaque
+ * node was met. */
+static bool series_opaque_only(Expr* e, Expr* x, Expr* x0, const AssumeCtx* assume, bool* any) {
+    if (expr_free_of(e, x)) return true;
+    if (expr_eq(e, x) || e->type != EXPR_FUNCTION) return false;
+    if (series_opaque_node(e, x, x0, assume)) { *any = true; return true; }
+    bool ok = series_opaque_only(e->data.function.head, x, x0, assume, any);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!series_opaque_only(e->data.function.args[i], x, x0, assume, any)) ok = false;
+    return ok;
+}
+
+static Expr* series_split_opaque(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
+                                 const AssumeCtx* assume, bool* handled) {
+    *handled = false;
+    if (!series_mentions_nonholomorphic(f, x)) return NULL;
+    bool any = false;
+    bool only = series_opaque_only(f, x, x0, assume, &any);
+    if (!any) return NULL;                       /* every such head resolves */
+    *handled = true;
+    if (only) return expr_copy(f);
+    bool is_times = has_symbol_head(f, "Times");
+    if (!is_times && !has_symbol_head(f, "Plus")) return NULL;
+    /* Times / Plus: opaque-only parts are kept as they are, a part that mixes
+     * an opaque subterm with x outside it is expanded on its own (and split
+     * again), and the opaque-free parts are expanded together. */
+    size_t m = f->data.function.arg_count;
+    Expr** parts = calloc(m + 1, sizeof(Expr*));
+    Expr** clean = calloc(m, sizeof(Expr*));
+    size_t np = 0, nc = 0;
+    bool ok = parts && clean;
+    for (size_t i = 0; ok && i < m; i++) {
+        Expr* a = f->data.function.args[i];
+        bool a_any = false;
+        bool a_only = series_opaque_only(a, x, x0, assume, &a_any);
+        if (!a_any) { clean[nc++] = expr_copy(a); continue; }
+        Expr* p = a_only ? expr_copy(a) : do_series_single(a, x, x0, n, leading_only, assume);
+        if (!p) ok = false; else parts[np++] = p;
+    }
+    if (ok && nc > 0) {
+        /* expr_new_function adopts the elements (not the array). */
+        Expr* rest = nc == 1 ? clean[0]
+                             : expr_new_function(mk_symbol(is_times ? "Times" : "Plus"), clean, nc);
+        nc = 0;
+        Expr* p = do_series_single(rest, x, x0, n, leading_only, assume);
+        expr_free(rest);
+        if (!p) ok = false; else parts[np++] = p;
+    }
+    for (size_t i = 0; i < nc; i++) expr_free(clean[i]);
+    free(clean);
+    if (!ok) {
+        for (size_t i = 0; i < np; i++) expr_free(parts[i]);
+        free(parts);
+        return NULL;
+    }
+    Expr* out = simp(expr_new_function(mk_symbol(is_times ? "Times" : "Plus"), parts, np));
+    free(parts);
+    return out;
+}
+
+/* Power[g, alpha] with alpha free of x and not a number (a symbolic exponent),
+ * g depending on x. */
+static bool series_symbolic_power(const Expr* e, Expr* x) {
+    if (!has_symbol_head((Expr*)e, "Power") || e->data.function.arg_count != 2) return false;
+    const Expr* a = e->data.function.args[1];
+    return !expr_free_of(e->data.function.args[0], x) && expr_free_of((Expr*)a, x) &&
+           !expr_is_numeric_quantity(a);
+}
+
+/* Leading monomial c (x - 0)^(p/q) of g at x = 0 (c owned, nonzero, free of
+ * x), from the leading-term expansion; false when g's expansion is not a
+ * plain series. */
+static bool series_leading_monomial(Expr* g, Expr* x, Expr* x0, const AssumeCtx* assume,
+                                    Expr** c, int64_t* p, int64_t* q) {
+    Expr* s = do_series_single(g, x, x0, 0, true, assume);
+    bool ok = false;
+    if (s && is_series_data(s) && s->data.function.arg_count == 6 &&
+        has_symbol_head(s->data.function.args[2], "List") &&
+        s->data.function.args[3]->type == EXPR_INTEGER &&
+        s->data.function.args[5]->type == EXPR_INTEGER &&
+        s->data.function.args[5]->data.integer > 0) {
+        Expr* cl = s->data.function.args[2];
+        for (size_t i = 0; i < cl->data.function.arg_count; i++) {
+            Expr* ci = cl->data.function.args[i];
+            if (is_lit_zero(ci)) continue;
+            if (!expr_free_of(ci, x)) break;
+            int64_t num = s->data.function.args[3]->data.integer + (int64_t)i;
+            int64_t den = s->data.function.args[5]->data.integer;
+            int64_t gg = gcd_i64(abs_i64(num), den);
+            if (gg > 1) { num /= gg; den /= gg; }
+            *c = expr_copy(ci); *p = num; *q = den;
+            ok = true;
+            break;
+        }
+    }
+    if (s) expr_free(s);
+    return ok;
+}
+
+static Expr* series_split_symbolic_powers(Expr* f, Expr* x, Expr* x0, int64_t n,
+                                          bool leading_only, const AssumeCtx* assume,
+                                          bool* handled) {
+    static int depth = 0;
+    *handled = false;
+    if (!is_lit_zero(x0) || depth > 4) return NULL;
+    bool is_times = has_symbol_head(f, "Times");
+    size_t m = is_times ? f->data.function.arg_count : 1;
+    Expr** fac = is_times ? f->data.function.args : &f;
+    /* Only a symbolic power of a non-trivial base, or a Bessel function of
+     * symbolic order, starts this; a bare x^a factor alone is the existing
+     * prefactor pass's (try_factor_power_prefactor). */
+    bool need = false;
+    for (size_t i = 0; i < m && !need; i++) {
+        Expr* a = fac[i];
+        if (series_symbolic_power(a, x) && !expr_eq(a->data.function.args[0], x) &&
+            series_vanishes_at(a->data.function.args[0], x, x0)) need = true;
+        else if ((has_symbol_head(a, "BesselJ") || has_symbol_head(a, "BesselI")) &&
+                 a->data.function.arg_count == 2 &&
+                 !expr_is_numeric_quantity(a->data.function.args[0]) &&
+                 expr_free_of(a->data.function.args[0], x) &&
+                 !expr_free_of(a->data.function.args[1], x)) need = true;
+    }
+    if (!need) return NULL;
+    /* Expand the Bessel factors into their (u/2)^nu 0F1~ form first. */
+    size_t cap = 3 * m + 1;
+    Expr** work = calloc(cap, sizeof(Expr*));
+    size_t nw = 0;
+    for (size_t i = 0; i < m; i++) {
+        Expr* a = fac[i];
+        Expr* rew = (has_symbol_head(a, "BesselJ") || has_symbol_head(a, "BesselI"))
+                        ? series_bessel_0f1_rewrite(a, x, x0) : NULL;
+        if (rew) {
+            /* rew = Times[Times[2^-nu, u^nu], 0F1~]: three factors. */
+            Expr* pre = rew->data.function.args[0];
+            work[nw++] = expr_copy(pre->data.function.args[0]);
+            work[nw++] = expr_copy(pre->data.function.args[1]);
+            work[nw++] = expr_copy(rew->data.function.args[1]);
+            expr_free(rew);
+        } else {
+            work[nw++] = expr_copy(a);
+        }
+    }
+    Expr** pre = calloc(nw, sizeof(Expr*));
+    Expr** rest = calloc(2 * nw, sizeof(Expr*));
+    size_t npre = 0, nrest = 0;
+    bool ok = true;
+    depth++;
+    for (size_t i = 0; ok && i < nw; i++) {
+        Expr* a = work[i];
+        if (!series_symbolic_power(a, x)) { rest[nrest++] = expr_copy(a); continue; }
+        Expr* g = a->data.function.args[0];
+        Expr* alpha = a->data.function.args[1];
+        if (expr_eq(g, x)) { pre[npre++] = expr_copy(a); continue; }
+        /* A base that does not vanish at 0 is an ordinary analytic power. */
+        if (!series_vanishes_at(g, x, x0)) { rest[nrest++] = expr_copy(a); continue; }
+        Expr* c; int64_t p, q;
+        if (!series_leading_monomial(g, x, x0, assume, &c, &p, &q)) { ok = false; break; }
+        if (p == 0) { expr_free(c); rest[nrest++] = expr_copy(a); continue; }
+        /* g = c x^r (1 + u), r = p/q.  g^alpha = (c x^r)^alpha (1 + u)^alpha;
+         * (c x^r)^alpha splits as c^alpha x^(r alpha) exactly when c > 0 and
+         * -1 < r <= 1 (Arg[c x^r] = r Arg[x] then stays in (-Pi, Pi]); else
+         * it is kept whole -- (-x + x^2)^b = (-x)^b (1 - x)^b. */
+        Expr* r = (q == 1) ? expr_new_integer(p) : make_rational(p, q);
+        Expr* mono = simp(mk_times(expr_copy(c), mk_power(expr_copy(x), expr_copy(r))));
+        if (so_real_number_sign(c) > 0 && p > -q && p <= q) {
+            pre[npre++] = simp(mk_power(expr_copy(x), mk_times(expr_copy(r), expr_copy(alpha))));
+            rest[nrest++] = simp(mk_power(expr_copy(c), expr_copy(alpha)));
+        } else {
+            pre[npre++] = mk_power(expr_copy(mono), expr_copy(alpha));
+        }
+        rest[nrest++] = mk_power(simp(mk_times(expr_copy(g), mk_power(mono, expr_new_integer(-1)))),
+                                 expr_copy(alpha));
+        expr_free(r);
+        expr_free(c);
+    }
+    Expr* out = NULL;
+    if (ok && npre > 0) {
+        *handled = true;
+        Expr* body = simp(expr_new_function(mk_symbol("Times"), rest, nrest));
+        nrest = 0;
+        Expr* s = do_series_single(body, x, x0, n, leading_only, assume);
+        expr_free(body);
+        if (s) {
+            Expr* pf = simp(expr_new_function(mk_symbol("Times"), pre, npre));
+            npre = 0;
+            out = mk_times(pf, s);
+        }
+    }
+    depth--;
+    for (size_t i = 0; i < npre; i++) expr_free(pre[i]);
+    for (size_t i = 0; i < nrest; i++) expr_free(rest[i]);
+    for (size_t i = 0; i < nw; i++) expr_free(work[i]);
+    free(pre); free(rest); free(work);
+    return out;
+}
+
 static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
     /* Early out: free of x => constant series. */
     if (expr_free_of(e, ctx->x)) {
@@ -3945,81 +4587,50 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
     if (e->type == EXPR_FUNCTION) {
         const char* head = (e->data.function.head->type == EXPR_SYMBOL)
                                ? e->data.function.head->data.symbol.name : NULL;
-        /* ---- Non-analytic heads under a sign/reality assumption ----
-         * Abs, Sign, UnitStep, Conjugate of an x-dependent argument have no
-         * Taylor series, but collapse to an analytic expression once the
-         * assumptions pin the argument's sign (Abs[g]->±g, Sign[g]->±1,
-         * UnitStep[g]->1/0) or reality (Conjugate[g]->g). Guarded on
-         * ctx->assume: with no assumption these fall through to Taylor-via-D
-         * exactly as before (byte-for-byte legacy). */
-        if (ctx->assume && head && e->data.function.arg_count == 1) {
-            Expr* arg = e->data.function.args[0];
-            bool argpos = assume_known_positive(ctx->assume, arg);
-            bool argneg = assume_known_negative(ctx->assume, arg);
-            /* When the generic argument sign is undecidable in x (e.g. x - a is
-             * neither provably positive nor negative), resolve it by the sign of
-             * the argument AT the expansion point: Abs/Sign/UnitStep are locally
-             * smooth/constant wherever the argument is nonzero, so the whole
-             * neighbourhood series equals the resolved one when arg(x0) has a
-             * known nonzero sign. Only for the sign-branching heads, so an
-             * ordinary single-arg head under assumptions pays nothing. The probe
-             * mutes arithmetic warnings (a pole in our substitution is not the
-             * user's) and has_infinity rejects an argument that blows up at x0. */
-            bool sign_head = (head == SYM_Abs ||
-                              head == SYM_Sign ||
-                              head == SYM_UnitStep ||
-                              head == SYM_Arg);
-            if (sign_head && !argpos && !argneg) {
-                arith_warnings_mute_push();
-                Expr* arg0 = eval_and_free(replace_all_of(arg, ctx->x, ctx->x0));
-                arith_warnings_mute_pop();
-                if (!has_infinity(arg0)) {
-                    if      (assume_known_positive(ctx->assume, arg0)) argpos = true;
-                    else if (assume_known_negative(ctx->assume, arg0)) argneg = true;
-                    else {
-                        /* The cheap prov_* layer does not sign a compound value
-                         * such as -a or a-b; the Reduce/CAD bridge does (it is
-                         * what Refine uses). Ask it for a strict sign at x0. */
-                        Expr* gt = mk_fn2("Greater", expr_copy(arg0), expr_new_integer(0));
-                        Expr* lt = mk_fn2("Less",    expr_copy(arg0), expr_new_integer(0));
-                        if      (assume_reduce_entails(ctx->assume, gt) == 1) argpos = true;
-                        else if (assume_reduce_entails(ctx->assume, lt) == 1) argneg = true;
-                        expr_free(gt);
-                        expr_free(lt);
-                    }
-                }
-                expr_free(arg0);
+        /* ---- Nowhere-holomorphic heads: Abs, Sign, Re, Im, Conjugate, Arg of
+         * an x-dependent argument have no Taylor series in x.  They collapse
+         * to an analytic expression only when the argument is real near x0
+         * with a known sign there (series_resolve_nonholomorphic); otherwise
+         * the expansion declines here, and builtin_series keeps such a factor
+         * outside the series (series_split_opaque).  Taylor-via-D used to
+         * expand them into Derivative[k][Abs][x0] "coefficients". ---- */
+        if (head && e->data.function.arg_count == 1 && series_nonholomorphic_head(head)) {
+            Expr* rep = series_resolve_nonholomorphic(head, e->data.function.args[0],
+                                                      ctx->x, ctx->x0, ctx->assume);
+            if (!rep) return NULL;
+            SeriesObj* r = series_expand_nested(rep, ctx);
+            expr_free(rep);
+            return r;
+        }
+        /* UnitStep[g] under assumptions that sign g (on the neighbourhood, or
+         * at x0 where g does not vanish): the constant 1 / 0.  With no such
+         * assumption it falls through to Taylor-via-D, which reads the same
+         * constant off the value at x0 away from a jump. */
+        if (ctx->assume && head == SYM_UnitStep && e->data.function.arg_count == 1) {
+            int sg = series_arg_sign(e->data.function.args[0], ctx->x, ctx->x0, ctx->assume);
+            if (sg != 0) {
+                Expr* c = expr_new_integer(sg > 0 ? 1 : 0);
+                SeriesObj* r = so_from_constant(c, ctx->x, ctx->x0, ctx->order, 1);
+                expr_free(c);
+                return r;
             }
-            if (head == SYM_Abs) {
-                if (argpos) return series_expand_nested(arg, ctx);
-                if (argneg) {
-                    Expr* neg = simp(mk_times(expr_new_integer(-1), expr_copy(arg)));
-                    SeriesObj* r = series_expand_nested(neg, ctx);
-                    expr_free(neg);
-                    return r;
-                }
-            } else if (head == SYM_Sign || head == SYM_UnitStep) {
-                /* Sign: +1 / -1; UnitStep: 1 / 0. */
-                bool is_sign = (head == SYM_Sign);
-                if (argpos || argneg) {
-                    int64_t v = argpos ? 1 : (is_sign ? -1 : 0);
-                    Expr* c = expr_new_integer(v);
-                    SeriesObj* r = so_from_constant(c, ctx->x, ctx->x0, ctx->order, 1);
-                    expr_free(c);
-                    return r;
-                }
-            } else if (head == SYM_Arg) {
-                /* Arg of a signed real: 0 / Pi. */
-                if (argpos || argneg) {
-                    Expr* c = argpos ? expr_new_integer(0) : mk_symbol("Pi");
-                    SeriesObj* r = so_from_constant(c, ctx->x, ctx->x0, ctx->order, 1);
-                    expr_free(c);
-                    return r;
-                }
-            } else if (head == SYM_Conjugate) {
-                if (assume_known_real(ctx->assume, arg))
-                    return series_expand_nested(arg, ctx);
-            }
+        }
+        /* ---- Piecewise-real heads expanded on their branch: Max / Min pick
+         * the argument that is strictly largest / smallest at x0, Clip the
+         * branch its argument is strictly inside, Boole the constant its
+         * condition takes, a step function the integer it takes at x0.
+         * These follow the real line; at a branch point
+         * (two arguments meeting, a clip bound or a condition boundary hit at
+         * x0) or when the values cannot be compared they decline. ---- */
+        if (head && (head == SYM_Max || head == SYM_Min || head == SYM_Clip ||
+                     head == SYM_Boole || head == SYM_Floor || head == SYM_Ceiling ||
+                     head == SYM_Round || head == SYM_IntegerPart ||
+                     head == SYM_FractionalPart || head == SYM_Mod || head == SYM_Quotient)) {
+            Expr* branch = series_piecewise_branch(e, ctx->x, ctx->x0);
+            if (!branch) return NULL;
+            SeriesObj* r = series_expand_nested(branch, ctx);
+            expr_free(branch);
+            return r;
         }
         /* Sqrt[g^2] == Abs[g]: when g's sign is known (a stronger fact than the
          * side of x0 the generic Power handler's phase uses) resolve it here,
@@ -4210,10 +4821,21 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             arith_warnings_mute_pop();
             bool at_pole = u0 && u0->type == EXPR_INTEGER && u0->data.integer == 1;
             if (u0) expr_free(u0);
+            Expr* w = at_pole ? simp(mk_plus(expr_copy(u), expr_new_integer(-1))) : NULL;
+            /* w^(M+1), the first dropped term, must lie past the O-term:
+             * (M + 1) v_w >= order (series_inner_valuation). */
+            int64_t M = ctx->order + 1, wn, wd;
             if (at_pole) {
-                Expr* w = simp(mk_plus(expr_copy(u), expr_new_integer(-1)));
+                if (!series_inner_valuation(w, ctx, &wn, &wd)) M = -1;
+                else {
+                    int64_t need = series_terms_for_valuation(ctx->order, wn, wd);
+                    if (need < 0 || need > SERIES_MAX_SUM_TERMS) M = -1;
+                    else if (need > M) M = need;
+                }
+            }
+            if (at_pole && M < 0) { expr_free(w); w = NULL; at_pole = false; }
+            if (at_pole) {
                 Expr* rewrite = mk_power(expr_copy(w), expr_new_integer(-1));
-                int64_t M = ctx->order + 1;
                 for (int64_t k = 0; k <= M; k++) {
                     Expr* c;
                     if (k == 0) c = mk_symbol("EulerGamma");
@@ -4360,6 +4982,172 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 if (r) return r;
             }
         }
+        /* ---- LogGamma[u] with u(x0) = 0: the recurrence
+         *     LogGamma[u] = LogGamma[1 + u] - Log[u],
+         * exact for every u off the cut (-Infinity, 0] and on it as well,
+         * where LogGamma and Log take their values from above alike (log
+         * Gamma(-1/2) = log Gamma(1/2) - Log[-1/2]).  LogGamma[1 + u] is
+         * analytic at 0 and Log[u] keeps its symbolic Log[x] term, so
+         * Series[LogGamma[x], {x, 0, 3}] = -Log[x] - EulerGamma x + Pi^2/12 x^2
+         * + ...; Taylor-via-D had every derivative infinite there. ---- */
+        if (head == SYM_LogGamma && e->data.function.arg_count == 1 &&
+            series_vanishes_at(e->data.function.args[0], ctx->x, ctx->x0)) {
+            Expr* u = e->data.function.args[0];
+            Expr* rew = mk_plus(mk_fn1("LogGamma", mk_plus(expr_new_integer(1), expr_copy(u))),
+                                mk_times(expr_new_integer(-1), mk_fn1("Log", expr_copy(u))));
+            SeriesObj* r = series_expand_nested(rew, ctx);
+            expr_free(rew);
+            if (r) return r;
+        }
+        /* ---- PolyLog[2, u] with u(x0) = 1: Euler's reflection
+         *     Li2(u) = Pi^2/6 - Log[u] Log[1 - u] - Li2(1 - u),
+         * which holds on the whole plane, the common cut [1, Infinity) of
+         * Li2 and Log[1 - u] included (both take their values from below
+         * there).  Li2(1 - u) then has its defining series and Log[1 - u]
+         * its symbolic leading term: Series[PolyLog[2, x], {x, 1, 2}] =
+         * Pi^2/6 + (1 - Log[1 - x]) (x - 1) + ... ---- */
+        if (head == SYM_PolyLog && e->data.function.arg_count == 2 &&
+            e->data.function.args[0]->type == EXPR_INTEGER &&
+            e->data.function.args[0]->data.integer == 2 &&
+            !expr_free_of(e->data.function.args[1], ctx->x)) {
+            Expr* u = e->data.function.args[1];
+            Expr* um1 = mk_plus(expr_copy(u), expr_new_integer(-1));
+            bool at_one = series_vanishes_at(um1, ctx->x, ctx->x0);
+            expr_free(um1);
+            if (at_one) {
+                Expr* omu = mk_plus(expr_new_integer(1), mk_times(expr_new_integer(-1), expr_copy(u)));
+                Expr* rew = mk_plus(mk_times(make_rational(1, 6),
+                                             mk_power(mk_symbol("Pi"), expr_new_integer(2))),
+                            mk_plus(mk_times(expr_new_integer(-1),
+                                             mk_times(mk_fn1("Log", expr_copy(u)),
+                                                      mk_fn1("Log", expr_copy(omu)))),
+                                    mk_times(expr_new_integer(-1),
+                                             mk_fn2("PolyLog", expr_new_integer(2), omu))));
+                SeriesObj* r = series_expand_nested(rew, ctx);
+                expr_free(rew);
+                if (r) return r;
+            }
+        }
+        /* ---- LogIntegral[u] with u(x0) = 1: LogIntegral[u] = Ei(w), w = Log[u]
+         * (the two cuts agree: (-Infinity, 1) for li, the image of Ei's
+         * (-Infinity, 0) and of Log's), and about w = 0
+         *     Ei(w) = EulerGamma + (Log[w] - Log[1/w])/2 + Sum_{k>=1} w^k/(k k!),
+         * where (Log[w] - Log[1/w])/2 is Log[w] off the negative axis and the
+         * real Log|w| on it -- Ei's value there.  The sum is composed through
+         * w's series; the Log pair keeps its symbolic leading terms in x - x0,
+         * as ExpIntegralEi does at 0. ---- */
+        if (head == SYM_LogIntegral && e->data.function.arg_count == 1) {
+            Expr* u = e->data.function.args[0];
+            Expr* um1 = mk_plus(expr_copy(u), expr_new_integer(-1));
+            bool at_one = series_vanishes_at(um1, ctx->x, ctx->x0);
+            expr_free(um1);
+            SeriesObj* ws = NULL;
+            Expr* w = at_one ? mk_fn1("Log", expr_copy(u)) : NULL;
+            if (w) ws = series_expand_nested(w, ctx);
+            SeriesObj* r = NULL;
+            if (ws) {
+                Expr* c; SeriesObj* wu;
+                so_split_constant(ws, &c, &wu);
+                if (is_lit_zero(c) && wu->nmin >= 1) {
+                    int64_t N = (wu->order - wu->nmin) / wu->nmin + 2;
+                    if (N < 2) N = 2;
+                    Expr** k = calloc((size_t)N, sizeof(Expr*));
+                    k[0] = expr_new_integer(0);
+                    for (int64_t j = 1; j < N; j++)
+                        k[j] = simp(mk_power(mk_times(expr_new_integer(j),
+                                                      mk_fn1("Factorial", expr_new_integer(j))),
+                                             expr_new_integer(-1)));
+                    SeriesObj* ein = so_compose_scalar_kernel(k, (size_t)N, wu);
+                    for (int64_t j = 0; j < N; j++) expr_free(k[j]);
+                    free(k);
+                    Expr* lp = mk_plus(mk_symbol("EulerGamma"),
+                                       mk_times(make_rational(1, 2),
+                                                mk_plus(mk_fn1("Log", expr_copy(w)),
+                                                        mk_times(expr_new_integer(-1),
+                                                                 mk_fn1("Log", mk_power(expr_copy(w),
+                                                                     expr_new_integer(-1)))))));
+                    SeriesObj* ls = ein ? series_expand_nested(lp, ctx) : NULL;
+                    expr_free(lp);
+                    if (ein && ls) r = so_add(ls, ein);
+                    if (ein) so_free(ein);
+                    if (ls) so_free(ls);
+                }
+                expr_free(c);
+                so_free(wu);
+                so_free(ws);
+            }
+            if (w) expr_free(w);
+            if (r) return r;
+        }
+        /* ---- Hypergeometric0F1[b, w] / Hypergeometric0F1Regularized[b, w],
+         * b free of x, w(x0) = 0: the defining series
+         *     0F1(; b; w) = Sum_k w^k / (k! (b)_k),
+         *     0F1~(; b; w) = Sum_k w^k / (k! Gamma[b] (b)_k),
+         * (b)_k spelled as the product b (b + 1) ... (b + k - 1), composed
+         * through w's series.  Taylor-via-D only had the formal
+         * Derivative[0, k][Hypergeometric0F1Regularized][b, 0]. ---- */
+        if ((head == SYM_Hypergeometric0F1 || head == SYM_Hypergeometric0F1Regularized) &&
+            e->data.function.arg_count == 2 && expr_free_of(e->data.function.args[0], ctx->x) &&
+            !expr_free_of(e->data.function.args[1], ctx->x)) {
+            SeriesObj* inner = series_expand_nested(e->data.function.args[1], ctx);
+            SeriesObj* r = NULL;
+            if (inner) {
+                Expr* c; SeriesObj* u;
+                so_split_constant(inner, &c, &u);
+                Expr* b = e->data.function.args[0];
+                bool reg = head == SYM_Hypergeometric0F1Regularized;
+                /* b a non-positive integer: 0F1 has a pole there (declined);
+                 * 0F1~ is entire, its terms 1/(k! Gamma[b + k]) vanishing
+                 * while b + k <= 0, which the product form would read as
+                 * 1/(ComplexInfinity 0). */
+                bool b_pole = (b->type == EXPR_INTEGER && b->data.integer <= 0) ||
+                              b->type == EXPR_BIGINT;
+                if (is_lit_zero(c) && u->nmin >= 1 && (reg || !b_pole)) {
+                    int64_t N = (u->order - u->nmin) / u->nmin + 2;
+                    if (N < 2) N = 2;
+                    Expr** k = calloc((size_t)N, sizeof(Expr*));
+                    /* den_k = k! (b)_k [Gamma[b]], built incrementally. */
+                    Expr* den = reg && !b_pole ? mk_fn1("Gamma", expr_copy(b)) : expr_new_integer(1);
+                    for (int64_t j = 0; j < N; j++) {
+                        if (j > 0)
+                            den = mk_times(den, b_pole ? expr_new_integer(j)
+                                : mk_times(expr_new_integer(j),
+                                           mk_plus(expr_copy(b), expr_new_integer(j - 1))));
+                        Expr* t = mk_power(expr_copy(den), expr_new_integer(-1));
+                        if (b_pole)
+                            t = mk_times(t, mk_power(mk_fn1("Gamma", mk_plus(expr_copy(b),
+                                                     expr_new_integer(j))), expr_new_integer(-1)));
+                        k[j] = simp(t);
+                    }
+                    expr_free(den);
+                    r = so_compose_scalar_kernel(k, (size_t)N, u);
+                    for (int64_t j = 0; j < N; j++) expr_free(k[j]);
+                    free(k);
+                }
+                expr_free(c);
+                so_free(u);
+                so_free(inner);
+            }
+            if (r) return r;
+        }
+        /* ---- BesselJ[nu, u] / BesselI[nu, u], nu free of x and not a literal
+         * integer (those have the kernel below), u(x0) = 0: the definition
+         *     J_nu(u) = (u/2)^nu 0F1~(; nu + 1; -u^2/4),
+         *     I_nu(u) = (u/2)^nu 0F1~(; nu + 1;  u^2/4),
+         * with (u/2)^nu = 2^-nu u^nu exactly (dividing by 2 > 0 leaves Arg
+         * unchanged).  A rational nu then expands through the Puiseux power;
+         * a symbolic nu declines here (u^nu is no series in x) and is taken
+         * by builtin_series, which keeps u^nu as a prefactor
+         * (series_split_symbolic_powers).  Taylor-via-D had produced
+         * BesselJ[n +- k, 0] "coefficients", Indeterminate as numbers. ---- */
+        if ((head == SYM_BesselJ || head == SYM_BesselI) && e->data.function.arg_count == 2) {
+            Expr* rew = series_bessel_0f1_rewrite(e, ctx->x, ctx->x0);
+            if (rew) {
+                SeriesObj* r = series_expand_nested(rew, ctx);
+                expr_free(rew);
+                if (r) return r;
+            }
+        }
         /* ---- BesselJ[n, u] / BesselI[n, u], n a literal integer, u(x0) = 0:
          * the defining power series composed through u's own series,
          *     J_n(u) = Sum_k (-1)^k (u/2)^(n+2k) / (k! (n+k)!),  n >= 0,
@@ -4429,7 +5217,13 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 bool prime = head == SYM_WeierstrassPPrime;
                 Expr* g2 = e->data.function.args[1]->data.function.args[0];
                 Expr* g3 = e->data.function.args[1]->data.function.args[1];
-                int64_t K = ctx->order / 2 + 4;
+                /* The first dropped term is u^(2K) (u^(2K-1) for the
+                 * derivative): 2K v >= order + v, v the valuation of u. */
+                int64_t K = ctx->order / 2 + 4, vn, vd;
+                int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
+                             ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
+                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto weierstrass_decline;
+                if (need / 2 + 2 > K) K = need / 2 + 2;
                 Expr** c = calloc((size_t)(K + 1), sizeof(Expr*));
                 c[2] = simp(mk_times(make_rational(1, 20), expr_copy(g2)));
                 c[3] = simp(mk_times(make_rational(1, 28), expr_copy(g3)));
@@ -4461,6 +5255,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 expr_free(sum);
                 if (r) return r;
             }
+            weierstrass_decline: ;
         }
         /* ---- BesselY / HankelH1 / HankelH2[p, u], p a literal integer with
          * |p| <= 64, u(x0) = 0: Y's logarithmic series (DLMF 10.8.1, the one
@@ -4481,9 +5276,16 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             expr_free(u0);
             if (zero) {
                 int64_t p = e->data.function.args[0]->data.integer;
+                /* Order of the t-series: t^N must reach x^order once t = u,
+                 * i.e. N v >= order (v the valuation of u). */
+                int64_t N = ctx->order, vn, vd;
+                int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
+                             ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
+                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto bessely_decline;
+                if (need > N) N = need;
                 Expr* tv = mk_symbol("Series`BesselY`t");
                 Expr* yf = mk_fn2("BesselY", expr_new_integer(p), expr_copy(tv));
-                Expr* ys = try_series_bessely_at_zero(yf, tv, ctx->order + (p < 0 ? -p : p) + 2);
+                Expr* ys = try_series_bessely_at_zero(yf, tv, N + (p < 0 ? -p : p) + 2);
                 expr_free(yf);
                 SeriesObj* r = NULL;
                 if (ys) {
@@ -4503,6 +5305,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 expr_free(tv);
                 if (r) return r;
             }
+            bessely_decline: ;
         }
         /* ---- KelvinKer / KelvinKei[0, u], u(x0) = 0: the logarithmic series
          * (DLMF 10.65.4), with t = u^2/4 and psi(n) = H_(n-1) - EulerGamma,
@@ -4521,7 +5324,12 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             expr_free(u0);
             if (zero) {
                 bool kei = head == SYM_KelvinKei;
-                int64_t K = ctx->order / 4 + 2;
+                /* The first dropped power of u is 4K + 4: (4K + 4) v >= order. */
+                int64_t K = ctx->order / 4 + 2, vn, vd;
+                int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
+                             ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
+                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto kelvin_decline;
+                if (need / 4 + 1 > K) K = need / 4 + 1;
                 Expr** ber = malloc((size_t)(K + 1) * sizeof(Expr*));
                 Expr** bei = malloc((size_t)(K + 1) * sizeof(Expr*));
                 Expr** rest = malloc((size_t)(K + 1) * sizeof(Expr*));
@@ -4556,6 +5364,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 expr_free(sum);
                 if (r) return r;
             }
+            kelvin_decline: ;
         }
         /* ---- ExpIntegralE[n, u], n a literal integer 1..64, u(x0) = 0: the
          * logarithmic series (DLMF 8.19.8)
@@ -4578,7 +5387,12 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             expr_free(u0);
             if (zero) {
                 int64_t n = e->data.function.args[0]->data.integer;
-                int64_t K = ctx->order + n + 2;
+                /* The first dropped power of u is K + 1: (K + 1) v >= order. */
+                int64_t K = ctx->order + n + 2, vn, vd;
+                int64_t need = series_inner_valuation(u, ctx, &vn, &vd)
+                             ? series_terms_for_valuation(ctx->order, vn, vd) : -1;
+                if (need < 0 || need > SERIES_MAX_SUM_TERMS) goto expinte_decline;
+                if (need + n + 2 > K) K = need + n + 2;
                 Expr** t = calloc((size_t)(K + 2), sizeof(Expr*));
                 size_t nt = 0;
                 for (int64_t k = 0; k <= K; k++) {
@@ -4607,6 +5421,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 expr_free(sum);
                 if (r) return r;
             }
+            expinte_decline: ;
         }
         /* ---- SphericalBesselY[n, u], n a literal integer 0..64: elementary
          * (FunctionExpand: y_0(u) = -Cos[u]/u, ...), expanded as such -- the
@@ -9267,6 +10082,21 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
     if (expr_free_of(f_eval, x)) {
         expr_free(x0_eval);
         return f_eval;
+    }
+
+    /* Opaque non-holomorphic subterms and symbolic powers of vanishing bases
+     * are kept outside the SeriesData (series_split_opaque,
+     * series_split_symbolic_powers). */
+    {
+        bool handled = false;
+        Expr* sp = series_split_opaque(f_eval, x, x0_eval, n, leading_only, assume, &handled);
+        if (!handled)
+            sp = series_split_symbolic_powers(f_eval, x, x0_eval, n, leading_only, assume, &handled);
+        if (handled) {
+            expr_free(f_eval);
+            expr_free(x0_eval);
+            return sp;
+        }
     }
 
     /* A series in another variable whose coefficients depend on x:
