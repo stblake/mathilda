@@ -1,0 +1,6 @@
+SquareWave[{0, 1/4, 1/2, 3/4}]
+SawtoothWave[{0, 1/4, 7/10, 13/10}]
+TriangleWave[{0, 1/8, 1/4, 1/2}]
+SawtoothWave[N[7/10, 30]]
+SquareWave[{-1, 1}, {0.1, 0.6}]
+SquareWave[x]

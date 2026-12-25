@@ -172,6 +172,13 @@ Numerical Optimization (`chapters/optimization.tex`), Machine Learning
 (`chapters/machine-learning.tex`) and Image Processing (`chapters/image-processing.tex`). The last
 four follow Chapter 4. Examples are in `examples/<chapter>/` and figures in `figures/<chapter>/`.
 
+**Signal Processing (2026-12-25, Verified):** `chapters/signal-processing.tex`, after Image
+Processing. Sampling and aliasing, the DFT, windows and leakage, spectral estimation (Welch,
+multitaper, Lomb–Scargle), the short-time transform, LTI models, IIR design and the bilinear
+transform, second-order sections, filtering, FIR design, multirate, peaks, the analytic signal,
+cepstra, smoothing and splines, linear prediction, and speed and compilation against SciPy.
+27 sessions in `examples/signal-processing/`, 5 figures in `figures/signal-processing/`.
+
 ## The System (Chapters 5–9)
 
 | # | Chapter | File | Status |

@@ -72,6 +72,15 @@ def render_cell(inputs, outs, plot_idx):
 
 def main():
     scripts = sorted(FIGSRC.rglob("*.m")) if FIGSRC.exists() else []
+    # Optional filter, as in build_examples.py: `gen_figures.py signal-processing`
+    # regenerates only the figures under those sub-paths of book/figures.
+    wanted = [a.rstrip("/") for a in sys.argv[1:]]
+    if wanted:
+        scripts = [m for m in scripts
+                   if any(str(m.relative_to(FIGSRC)) == w
+                          or str(m.relative_to(FIGSRC)).startswith(w + "/")
+                          or str(m.relative_to(FIGSRC).with_suffix("")) == w
+                          for w in wanted)]
     if not scripts:
         print("gen_figures: no book/figures/**/*.m found")
         return

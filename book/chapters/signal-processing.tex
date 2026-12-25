@@ -1,0 +1,1025 @@
+\chapter{Signal Processing}
+\label{ch:signal}
+
+A signal is a function of time that has been measured at regular instants. A
+microphone records the air pressure forty-eight thousand times a second, a
+seismometer records ground velocity a hundred times a second, and an
+accelerometer in a phone records three components of acceleration at a few
+hundred hertz. Once measured, the signal is a list of numbers, and signal
+processing is the mathematics of what can be learned from that list and what can
+be done to it: which frequencies it contains, how to remove the ones that are
+unwanted, how to change its sampling rate without inventing new ones, where its
+events are, and what kind of system could have produced it.
+
+The subject rests on a small number of ideas, and most of this chapter is about
+them. Sampling folds high frequencies onto low ones. The discrete Fourier
+transform turns a finite sequence into its frequencies, and a window decides how
+much one frequency leaks into the next. A linear time-invariant system is
+described completely by a rational function, its \emph{transfer function}, and a
+filter is a system designed to have a chosen transfer function. Every routine in
+the chapter is one of these ideas made executable.
+
+Mathilda's signal-processing library is a set of ordinary builtins that take
+lists and return lists. It covers the ground of \texttt{scipy.signal} and of
+MATLAB's Signal Processing Toolbox: waveforms, windows, spectra, time--frequency
+analysis, IIR and FIR filter design, filtering, multirate processing, peak
+finding, envelopes, cepstra, smoothing, linear prediction, and models of linear
+systems. Each routine reproduces its \texttt{scipy.signal} counterpart to
+rounding, including the conventions that are easy to get wrong (units,
+normalisation, edges), and its reference page names that counterpart.
+
+Three themes run through the chapter. The first is that a signal is a packed
+array, a single machine buffer, and every routine reads and writes that buffer
+without converting it. The second is checkable mathematics: Parseval's identity,
+the alias of a sampled tone, the equal ripple of an optimal filter and the
+identities of the B-spline filter are all tested directly in the sessions. The
+third is that the symbolic and numerical sides of Mathilda meet here. A transfer
+function with exact coefficients has exact poles, while the same model with
+machine coefficients drives a C kernel. Section~\ref{sec:sig-speed}, near the end,
+compares the library's speed with SciPy's.
+
+Every session uses signals built from formulas, so you can type any input and get
+exactly the output printed here.
+
+\section{Signals are sampled sequences}
+\label{sec:sig-sampling}
+
+To sample a signal, compute it on a grid of times. Here are four seconds of two
+tones, at \(50\) and \(120\) Hz, sampled at \(f_s = 1000\) Hz:
+
+\begin{codepairs}
+\pair{signal-processing/sampling/1}{The sampling rate and a grid of \(4000\)
+times, \(0, 1/f_s, 2/f_s, \ldots\). \B{Range} makes the integers and dividing by
+a machine number makes the times.}
+\pair{signal-processing/sampling/2}{The signal is ordinary arithmetic on the
+grid.}
+\pair{signal-processing/sampling/3}{It has \(4000\) samples, and it is
+\emph{packed}: one buffer of machine doubles, not \(4000\) separate numbers.}
+\pair{signal-processing/sampling/4}{The first few samples.}
+\pair{signal-processing/sampling/5}{The exact constant \mcode{2 Pi 50} beside the
+buffer did not unpack it.}
+\end{codepairs}
+
+\index{packed array!signals}Packing matters for speed and is otherwise
+invisible. \mcode{Developer`PackedArrayQ} is how you check it. Every signal routine
+in this chapter accepts a packed list and returns one, so a pipeline of them never
+converts the samples into expressions and back.\calloutnote{Performance}{Line 5 was not always true. Until version 0.7424 an
+exact numeric constant such as \mcode{Pi} or \mcode{Sqrt[2]} multiplying a packed
+array sent the product down the element-by-element list path, because the
+constant is symbolic. \mcode{Sin[2 Pi 50 t]} on \(10^6\) samples took \(1.06\) s.
+\mcode{Plus} and \mcode{Times} now take such a constant at its machine value when
+it meets a real or complex buffer, and the same expression takes \(5\) ms. The
+values are identical to the list path, and beside an integer buffer the answer
+stays exact: \mcode{Pi Range[3]} is still \mcode{\{Pi, 2 Pi, 3 Pi\}}. The case
+was found while writing the signal-processing tutorial.}
+
+\subsection{Aliasing}
+\label{ssec:sig-alias}
+
+\index{aliasing}Sampling at \(f_s\) cannot distinguish frequencies that differ
+by a multiple of \(f_s\). At the sample times \(t_k = k/f_s\),
+\[
+  \cos\bigl(2\pi (f + m f_s) t_k\bigr) = \cos(2\pi f t_k + 2\pi m k)
+  = \cos(2\pi f t_k)
+\]
+for every integer \(m\). A cosine at \(900\) Hz sampled at \(1000\) Hz is
+therefore the same sequence as a cosine at \(-100\) Hz, which is a cosine at
+\(100\) Hz. A sine changes sign:
+
+\begin{codepairs}
+\pair{signal-processing/aliasing/1}{One second at \(1\) kHz.}
+\pair{signal-processing/aliasing/2}{The \(900\) Hz and \(100\) Hz cosines agree
+at every sample, to rounding.}
+\pair{signal-processing/aliasing/3}{The \(900\) Hz sine is the negative of the
+\(100\) Hz sine.}
+\end{codepairs}
+
+Sampling therefore loses information unless the signal is limited in frequency.\calloutnote{Theory}{The Nyquist--Shannon sampling theorem\index{sampling
+theorem} says that a signal containing no frequency at or above \(f_s/2\), the
+\emph{Nyquist frequency}\index{Nyquist frequency}, is determined by its samples,
+and can be reconstructed from them by sinc interpolation. Every frequency above
+\(f_s/2\) is folded back into \([0, f_s/2]\). This is why a signal must be
+lowpass filtered before it is sampled, and before its sampling rate is reduced
+(Section~\ref{sec:sig-multirate}).}
+
+\subsection{Waveforms}
+\label{ssec:sig-waves}
+
+The periodic waveforms have period \(1\) and act element by element, like
+\B{Sin}. They are exact on exact input:
+
+\begin{codepairs}
+\pair{signal-processing/waves/1}{\B{SquareWave} is \(1\) on the first half of
+each period and \(-1\) on the second.}
+\pair{signal-processing/waves/2}{\B{SawtoothWave} is the fractional part of its
+argument, exactly.}
+\pair{signal-processing/waves/3}{\B{TriangleWave} rises from \(0\) to \(1\) and
+falls to \(-1\).}
+\pair{signal-processing/waves/4}{At arbitrary precision the exact wave is
+evaluated and then rounded at the argument's precision.}
+\pair{signal-processing/waves/5}{A two-element first argument gives the levels.}
+\pair{signal-processing/waves/6}{A symbolic argument stays unevaluated.}
+\end{codepairs}
+
+A \emph{chirp}\index{chirp} is a cosine whose frequency changes with time.
+\B{ChirpSignal}\mcode{[t, \{f0, t1, f1\}]} sweeps linearly from \(f_0\) at
+\(t = 0\) to \(f_1\) at \(t = t_1\); the phase is
+\(2\pi\bigl(f_0 t + \tfrac12\beta t^2\bigr)\) with
+\(\beta = (f_1 - f_0)/t_1\), so the instantaneous frequency
+\(\tfrac{1}{2\pi}\,d\phi/dt = f_0 + \beta t\) is linear in \(t\). The
+quadratic, logarithmic and hyperbolic sweeps are the same construction with a
+different frequency law. Half a second of a sweep from \(10\) to \(200\) Hz:
+
+\plotcell[0.62\linewidth]{signal-processing/chirp}
+
+\begin{codepairs}
+\pair{signal-processing/chirp/1}{One second at \(1\) kHz.}
+\pair{signal-processing/chirp/2}{A linear sweep from \(10\) Hz at \(t = 0\) to
+\(200\) Hz at \(t = 1\).}
+\pair{signal-processing/chirp/3}{It starts at the top of a cosine.}
+\pair{signal-processing/chirp/4}{The phase at \(t = 1/2\) is \(2\pi\cdot 28.75\),
+an exact zero of the cosine. The signal heads compute in machine precision, so the
+answer is a rounding error rather than \(0\).}
+\pair{signal-processing/chirp/5}{\B{GaussianPulse}\mcode{[t, fc, bw]} is a
+cosine at \(f_c\) under a Gaussian envelope whose bandwidth is \(b_w f_c\),
+measured \(6\) dB down.}
+\pair{signal-processing/chirp/6}{The \mcode{"Envelope"} part is the Gaussian
+alone.}
+\end{codepairs}
+
+Line 4 is worth a second look.\calloutnote{Pitfall}{The signal routines compute in machine precision
+(\(53\)-bit doubles) and do not track precision. An exact argument is converted
+to a machine number on the way in, and an output that should be exactly zero
+comes back as a rounding error, as line 4 shows. Use \B{Chop} to clean such
+values. The periodic waveforms and the window functions are the exception: they
+are exact on exact arguments and evaluate at arbitrary precision.}
+
+\section{The discrete Fourier transform}
+\label{sec:sig-dft}
+
+\index{Fourier transform!discrete}The discrete Fourier transform (DFT) of
+\(x_0, \ldots, x_{n-1}\) is
+\[
+  X_k = \sum_{j=0}^{n-1} x_j\, e^{-2\pi i jk/n}, \qquad k = 0, \ldots, n-1.
+\]
+\B{Fourier} computes it. Its default normalisation is \(1/\sqrt{n}\) with the
+opposite sign in the exponent, the convention of the physics literature. The
+option \mcode{FourierParameters -> \{1, -1\}} selects the unnormalised transform
+above, which is the convention of NumPy, MATLAB and every signal-processing
+textbook. With it, bin \(k\) (position \(k + 1\) in the list) is the frequency
+\(k f_s/n\):
+
+\begin{codepairs}
+\pair{signal-processing/dft/1}{The two-tone signal again.}
+\pair{signal-processing/dft/2}{Its transform. \(4000\) samples at \(1\) kHz give
+bins \(0.25\) Hz apart.}
+\pair{signal-processing/dft/3}{The two largest bins in the positive half, converted
+to hertz, are the two tones.}
+\pair{signal-processing/dft/4}{A sine of amplitude \(A\) whose frequency falls
+exactly on a bin gives a bin of height \(An/2\).}
+\pair{signal-processing/dft/5}{Parseval's identity\index{Parseval's identity}:
+\(\sum |x_j|^2 = \frac1n \sum |X_k|^2\).}
+\pair{signal-processing/dft/6}{For real data the transform is conjugate
+symmetric, \(X_{n-k} = \overline{X_k}\). The bin at \(-50\) Hz is the conjugate
+of the bin at \(50\) Hz.}
+\end{codepairs}
+
+The transform is computed by a fast algorithm at every length.\calloutnote{Under the hood}{\mcode{Fourier} uses FFTW when Mathilda is built with
+it, and an in-tree transform otherwise: iterative radix-2 for powers of two and
+Bluestein's chirp-\(z\) algorithm for every other length, so no length is
+\(O(n^2)\). The twiddle factors are computed from the exact angle rather than by a
+recurrence, which keeps the error at \(O(\varepsilon \log n)\). The signal
+routines share a plan cache (\texttt{src/signal/sig\_fft.c}), because Welch's
+method and the short-time transform compute many small transforms of one size,
+where planning costs as much as executing.}
+
+\section{Windows and leakage}
+\label{sec:sig-windows}
+
+\index{leakage}The DFT treats its \(n\) samples as one period of a periodic
+signal. A tone that completes a whole number of cycles in the record, like the
+\(50\) Hz tone above, lands in a single bin. Any other tone does not. The
+record then ends part-way through a cycle, the periodic extension has a jump,
+and the tone's energy spreads into every bin. This is \emph{leakage}.\calloutnote{Theory}{Truncating a signal to \(n\) samples multiplies it by a
+rectangle, and multiplication in time is convolution in frequency. The spectrum
+of the record is the true spectrum convolved with the transform of the rectangle,
+the Dirichlet kernel \(D(\omega) = \sin(n\omega/2)/\sin(\omega/2)\), whose
+sidelobes fall off only as \(1/\omega\). A window replaces the rectangle by a
+smooth taper whose transform has smaller sidelobes, at the price of a wider
+central lobe. No window has both a narrow main lobe and low sidelobes; that
+trade-off is the whole design space.}
+
+\index{window function}A window function in Mathilda is a function on
+\([-\tfrac12, \tfrac12]\), equal to \(1\) at the centre and zero outside the
+interval. The windows are exact on exact input, like the waveforms.
+\B{WindowSequence} samples a window at \(n\) points:
+
+\begin{codepairs}
+\pair{signal-processing/windows/1}{\B{HannWindow} is
+\(\tfrac12 + \tfrac12\cos 2\pi x\), exactly.}
+\pair{signal-processing/windows/2}{\B{HammingWindow} is
+\(\tfrac{25}{46} + \tfrac{21}{46}\cos 2\pi x\). Its ends are raised to
+\(\tfrac{2}{23}\), which cancels the first sidelobe.}
+\pair{signal-processing/windows/3}{\B{BlackmanWindow} adds a second cosine
+term: \(\tfrac{21}{50} + \tfrac12\cos 2\pi x + \tfrac{2}{25}\cos 4\pi x\).}
+\pair{signal-processing/windows/4}{Symbolic arguments stay unevaluated.}
+\pair{signal-processing/windows/5}{\B{KaiserWindow} has a shape parameter
+\(\beta\) that moves along the trade-off continuously.}
+\pair{signal-processing/windows/6}{The symmetric sampling, for filter design,
+includes both ends.}
+\pair{signal-processing/windows/7}{The periodic sampling, for spectral analysis,
+is one period of a window that repeats.}
+\pair{signal-processing/windows/8}{Some windows exist only as sequences. The
+Dolph--Chebyshev window has all its sidelobes at exactly \(-60\) dB.}
+\pair{signal-processing/windows/9}{\B{KaiserWindowParameters} gives the length
+and \(\beta\) of a Kaiser window for \(60\) dB of attenuation and a transition
+width of \(0.1\) of the Nyquist band.}
+\end{codepairs}
+
+Here is leakage measured. A \(52.3\) Hz tone falls between two bins. The
+function \mcode{leak} reports, in decibels, the largest bin more than \(20\) Hz
+from the tone relative to the peak:
+
+\begin{codepairs}
+\pair{signal-processing/leakage/1}{Four seconds at \(1\) kHz.}
+\pair{signal-processing/leakage/2}{A tone between bins.}
+\pair{signal-processing/leakage/3}{Bins \(0\) to \(149\) and from \(290\) on are
+more than \(20\) Hz from the tone.}
+\pair{signal-processing/leakage/4}{With no window, energy \(50\) dB below the
+peak reaches every distant bin.}
+\pair{signal-processing/leakage/5}{A Hann window pushes it down to \(-121\) dB.}
+\pair{signal-processing/leakage/6}{A four-term Blackman--Harris window reaches
+\(-128\) dB.}
+\end{codepairs}
+
+The three spectra, in decibels relative to their peaks, show the trade-off. The
+rectangle has the narrowest peak and the highest skirt. The Hann window's
+sidelobes fall away fast. The Blackman--Harris window has the widest peak and a
+floor near \(-130\) dB:
+
+\plotcell[0.7\linewidth]{signal-processing/leakage}
+
+\section{Estimating a spectrum}
+\label{sec:sig-spectra}
+
+\index{power spectral density}The squared magnitude of the DFT, scaled, is the
+\emph{periodogram}, and \B{PeriodogramArray} computes it. For a signal that
+contains noise the periodogram is a poor estimate of the power spectral density.\calloutnote{Theory}{The periodogram of white noise is a sum of the squares of two
+Gaussians at every frequency, so its standard deviation equals its mean however
+long the record is. More data gives more bins, not better ones: the periodogram is
+an \emph{inconsistent} estimator. Welch's method cuts the record into \(K\)
+overlapping segments, windows each, and averages their periodograms. The variance
+falls by about \(1/K\), and the price is resolution: each segment is shorter, so
+its bins are wider.}
+
+\B{WelchSpectrum} implements Welch's method\index{Welch's method}. It returns the
+frequencies and the densities, and \mcode{SamplingFrequency} sets the units:
+
+\begin{codepairs}
+\pair{signal-processing/welch/1}{The two tones.}
+\pair{signal-processing/welch/2}{A broadband disturbance: a sine of a quadratic
+phase, whose frequency wanders over the whole band.}
+\pair{signal-processing/welch/3}{Segments of \(256\) samples, with SciPy's default
+Hann window and half overlap.}
+\pair{signal-processing/welch/4}{\(129\) frequencies from \(0\) to \(500\) Hz, a
+bin every \(f_s/256 \approx 3.9\) Hz.}
+\pair{signal-processing/welch/5}{The largest density is at the bin nearest
+\(50\) Hz.}
+\pair{signal-processing/welch/6}{Above \(100\) Hz the largest is at the bin
+nearest \(120\) Hz.}
+\pair{signal-processing/welch/7}{The raw periodogram of the same data.}
+\pair{signal-processing/welch/8}{It has a value at all \(4000\) frequencies of
+the transform; Welch's estimate has \(129\) averaged values.}
+\end{codepairs}
+
+\index{multitaper spectrum}\index{Slepian sequences}A second way to reduce the
+variance keeps the whole record and averages over several windows instead of
+several segments. The windows are the \emph{discrete prolate spheroidal
+sequences}, or Slepian sequences, which are orthonormal and are the sequences of
+length \(n\) whose spectra are most concentrated in a band \(|f| \le W\).\calloutnote{Theory}{Slepian's concentration problem asks for the sequence of
+length \(n\) that puts the largest fraction \(\lambda\) of its energy in
+\(|f| \le W\). The answer is an eigenvector of the \(n\times n\) matrix
+\(\sin\bigl(2\pi W(j-k)\bigr)/\bigl(\pi(j-k)\bigr)\). About \(2nW\) of its
+eigenvalues are close to \(1\), so there are about \(2nW\) nearly perfectly
+concentrated tapers, and they are orthogonal. The matrix commutes with a
+tridiagonal one, so the tapers are computed from a tridiagonal eigenproblem
+rather than a dense one.}
+
+\begin{codepairs}
+\pair{signal-processing/multitaper/1}{\B{SlepianSequences}\mcode{[n, nW, k]}:
+three tapers of length \(64\) with time--half-bandwidth product \(nW = 4\).}
+\pair{signal-processing/multitaper/2}{One row per taper.}
+\pair{signal-processing/multitaper/3}{They are orthonormal.}
+\pair{signal-processing/multitaper/4}{A record of \(1024\) samples.}
+\pair{signal-processing/multitaper/5}{\B{MultitaperSpectrum}\mcode{[x, nW]}
+averages the periodograms of the record under \(2nW - 1 = 7\) tapers.}
+\pair{signal-processing/multitaper/6}{The peak is at the tone.}
+\end{codepairs}
+
+\index{Lomb--Scargle periodogram}Astronomical and medical data are often
+sampled at irregular times, and the DFT does not apply.
+\B{LombScarglePeriodogram} fits a sinusoid by least squares at each trial
+frequency, which works for any sampling:
+
+\begin{codepairs}
+\pair{signal-processing/lombscargle/1}{\(200\) random times in \([0, 10]\).}
+\pair{signal-processing/lombscargle/2}{A \(1.3\) Hz sine at those times.}
+\pair{signal-processing/lombscargle/3}{Trial angular frequencies for \(0.01\) to
+\(3\) Hz.}
+\pair{signal-processing/lombscargle/4}{The periodogram.}
+\pair{signal-processing/lombscargle/5}{Its peak is at \(1.3\) Hz, though no two
+samples are the same distance apart.}
+\end{codepairs}
+
+\section{Time and frequency}
+\label{sec:sig-stft}
+
+\index{short-time Fourier transform}The spectrum of a chirp is smeared over the
+band it sweeps, because a single transform cannot say \emph{when} each frequency
+occurred. The short-time Fourier transform takes the transforms of successive,
+overlapping frames, and the magnitude of the result as a function of time and
+frequency is the \emph{spectrogram}\index{spectrogram}. Here is the
+\(10\)--\(200\) Hz sweep, with time running to the right and frequency upward:
+
+\plotcell[0.7\linewidth]{signal-processing/spectrogram}
+
+How sharp this picture can be is limited by the frame length.\calloutnote{Theory}{The frame length sets the resolution, in both directions at
+once. A frame of \(L\) samples resolves frequencies \(f_s/L\) apart and smears time
+over \(L/f_s\), and the product of the two is fixed. This is the discrete form of
+the uncertainty principle \(\Delta t\,\Delta f \ge 1/(4\pi)\), with equality only
+for a Gaussian. Short frames show when; long frames show which frequency.}
+
+\B{SpectrogramArray} returns the complex frames, and \B{ShortTimeFourier} keeps
+them together with their parameters so that \B{InverseShortTimeFourier} can put
+the signal back together:
+
+\begin{codepairs}
+\pair{signal-processing/stft/1}{One second of the sweep.}
+\pair{signal-processing/stft/2}{Frames of \(256\) samples every \(128\).}
+\pair{signal-processing/stft/3}{Eight frames of \(256\) bins.}
+\pair{signal-processing/stft/4}{The peak bin of each of the first seven frames, in
+hertz. It climbs as the sweep does.}
+\pair{signal-processing/stft/5}{A transform with a hop of \(64\).}
+\pair{signal-processing/stft/6}{Sixteen frames.}
+\pair{signal-processing/stft/7}{The inverse adds the inverse transforms of the
+frames back in place.}
+\pair{signal-processing/stft/8}{Away from the ends, every sample was covered by
+four frames, so the overlap-add gives back exactly four times the signal.}
+\end{codepairs}
+
+Line 8 is no accident.\calloutnote{Theory}{Overlap-add inverts the short-time transform when the shifted
+windows sum to a constant, the \emph{constant overlap-add} condition\index{constant
+overlap-add}. The default frame here is rectangular with a hop of a quarter of its
+length, so the sum is \(4\) wherever four frames overlap, as line 8 shows. A Hann
+window with a hop of half its length sums to \(1\).}
+
+\section{Linear time-invariant systems}
+\label{sec:sig-lti}
+
+\index{linear time-invariant system}A system is \emph{linear} if its response to a
+sum of inputs is the sum of the responses, and \emph{time-invariant} if delaying
+the input delays the response. Such a system is determined by its response to an
+impulse, and its output is the convolution of the input with that response. A
+continuous-time system governed by a linear differential equation with constant
+coefficients has, after a Laplace transform, the \emph{transfer
+function}\index{transfer function}
+\[
+  H(s) = \frac{b_0 + b_1 s + \cdots + b_m s^m}{a_0 + a_1 s + \cdots + a_n s^n},
+\]
+and a discrete-time system governed by a linear recurrence has a rational
+\(H(z)\) in the same way, through the \(z\)-transform. The value
+\(H(i\omega)\), or \(H(e^{i\omega T})\) in discrete time, is the gain and phase
+the system applies to a sinusoid of angular frequency \(\omega\).
+
+\B{TransferFunctionModel} holds such a system, and \B{StateSpaceModel} holds its
+first-order matrix form \(\dot{x} = Ax + Bu\), \(y = Cx + Du\). With exact
+coefficients the algebra is exact:
+
+\begin{codepairs}
+\pair{signal-processing/lti/1}{A second-order system, given as a rational function
+of \(s\).}
+\pair{signal-processing/lti/2}{\B{TransferFunctionPoles} gives the roots of the
+denominator, exactly. The answer is nested once per output and input.}
+\pair{signal-processing/lti/3}{\B{TransferFunctionZeros}, the roots of the
+numerator.}
+\pair{signal-processing/lti/4}{\B{ZeroPoleGain}, the factored form.}
+\pair{signal-processing/lti/5}{The controllable canonical realisation as a state
+space model.}
+\pair{signal-processing/lti/6}{Applying the model to a value evaluates the transfer
+function. On the imaginary axis this is the frequency response.}
+\pair{signal-processing/lti/7}{Converting the state space model back gives the
+same transfer function.}
+\end{codepairs}
+
+\index{stability!of a linear system}Both poles are real and negative, so every
+mode of the system decays and the system is stable. A continuous-time system is
+stable when all its poles lie in the left half-plane, and a discrete-time system
+when all its poles lie inside the unit circle.\calloutnote{Under the hood}{The models and their algebra (normal forms,
+realisations, poles and zeros, discretisation, evaluation, residues) are written
+in Mathilda itself, in \texttt{src/internal/SignalLTI.m}, which is read the first
+time a model head is used. That is what lets the coefficients be symbolic. The
+numerical heads that take a model, such as \mcode{FrequencyResponse} and
+\mcode{RecurrenceFilter}, take its machine coefficients from that package once per
+call and run in C.}
+
+\section{Designing IIR filters}
+\label{sec:sig-iir}
+
+\index{filter!IIR}A filter with a rational transfer function and a nonconstant
+denominator has an impulse response that never ends: an \emph{infinite impulse
+response} (IIR) filter. The classical designs start from an analog lowpass
+prototype and transform it.
+
+\subsection{Analog prototypes}
+\label{ssec:sig-prototypes}
+
+\index{Butterworth filter}A Butterworth filter of order \(n\) with cutoff \(1\)
+has \(|H(i\omega)|^2 = 1/(1 + \omega^{2n})\): the response is maximally flat at
+\(\omega = 0\), falls through \(1/\sqrt2\) (\(-3\) dB) at the cutoff, and then
+falls by \(20n\) dB per decade. Its poles are the left half-plane roots of
+\(1 + (-s^2)^n = 0\), equally spaced on the unit circle:
+
+\begin{codepairs}
+\pair{signal-processing/prototypes/1}{\B{ButterworthFilterModel}\mcode{[\{n,
+wc\}, s]} for order \(3\) and cutoff \(1\), in the variable \(s\). It comes back
+factored into real linear and quadratic terms.}
+\pair{signal-processing/prototypes/2}{The poles are at angles of \(180^\circ\) and
+\(180^\circ\pm60^\circ\) on the unit circle.}
+\pair{signal-processing/prototypes/3}{The gain at the cutoff is \(1/\sqrt2\).}
+\pair{signal-processing/prototypes/4}{At \(\omega = 10\) the squared gain is
+\(1/(1 + 10^6)\), to rounding.}
+\pair{signal-processing/prototypes/5}{\B{Chebyshev1FilterModel} trades flatness
+for steepness: it ripples in the passband.}
+\pair{signal-processing/prototypes/6}{In every family the cutoff is the
+\(-3\) dB point.}
+\pair{signal-processing/prototypes/7}{The same holds for
+\B{EllipticFilterModel}.}
+\end{codepairs}
+
+The four families answer the same question differently. Butterworth is flat in
+both bands. Chebyshev type I ripples in the passband and type II in the stopband,
+and both are steeper than Butterworth at the same order. The elliptic filter
+ripples in both bands and has the steepest transition of all. Fifth-order designs
+with the same cutoff:
+
+\plotcell[0.7\linewidth]{signal-processing/responses}
+
+Each family is optimal for some criterion.\calloutnote{Theory}{The elliptic filter is optimal in a precise sense: among all
+rational filters of a given order with given passband and stopband ripples, it has
+the narrowest transition band. Its response is built from Jacobi elliptic
+functions, which is where the name comes from. \B{BesselFilterModel}, the fifth
+family, optimises something else entirely: a group delay that is as flat as
+possible, so that a pulse passes through with its shape intact.}
+
+\subsection{From analog to digital}
+\label{ssec:sig-bilinear}
+
+\index{bilinear transform}The bilinear transform maps an analog transfer function
+to a digital one by the substitution
+\[
+  s = \frac{2}{T}\,\frac{z - 1}{z + 1},
+\]
+where \(T = 1/f_s\) is the sampling period. It maps the left half-plane onto the
+inside of the unit circle, so a stable analog filter becomes a stable digital one,
+and it maps the whole imaginary axis onto the unit circle once, so there is no
+aliasing. The price is that frequencies are distorted: the analog frequency
+\(\omega_a\) lands at the digital frequency
+\(\omega_d = \tfrac{2}{T}\arctan(\omega_a T/2)\). To keep one chosen frequency in
+place, the design is first \emph{prewarped}\index{prewarping}: scaled so that this
+frequency lands exactly where it should.
+
+\begin{codepairs}
+\pair{signal-processing/bilinear/1}{The two-tone signal.}
+\pair{signal-processing/bilinear/2}{The cutoff, \(80\) Hz in radians per second.}
+\pair{signal-processing/bilinear/3}{A fourth-order analog Butterworth lowpass.}
+\pair{signal-processing/bilinear/4}{\B{ToDiscreteTimeModel} applies the bilinear
+transform with sampling period \(1/f_s\).}
+\pair{signal-processing/bilinear/5}{The same, prewarped at the cutoff.}
+\pair{signal-processing/bilinear/6}{\B{FrequencyResponse} at the cutoff. Without
+prewarping the \(-3\) dB point has moved; with it the gain is \(1/\sqrt2\)
+again.}
+\pair{signal-processing/bilinear/7}{\B{ToSecondOrderSections} factors the digital
+filter into biquads.}
+\pair{signal-processing/bilinear/8}{Each row is \(\{b_0, b_1, b_2, a_0, a_1,
+a_2\}\), SciPy's layout. The four zeros at \(z = -1\) show as the numerators
+\(\{1, 2, 1\}\).}
+\pair{signal-processing/bilinear/9}{The gain at \(50\), \(80\) and \(120\) Hz. The
+frequencies are in radians per second because the sections carry the sampling
+period.}
+\end{codepairs}
+
+The designs agree with SciPy's to rounding.\calloutnote{Under the hood}{The design heads port SciPy's prototypes and
+transforms (\texttt{src/signal/sig\_iirdesign.c}) and build each model as a
+product of real linear and quadratic factors. The roots of a real polynomial are
+made exactly conjugate-closed, because the conversions to factored and sectioned
+forms pair each complex root with its conjugate. Roots come from the eigenvalues
+of the companion matrix (LAPACK's \texttt{dgeev}, as in NumPy) polished by Newton
+steps that are kept only when they reduce \(|p|\).}
+
+\subsection{Why second-order sections}
+\label{ssec:sig-sos}
+
+\index{second-order sections}A digital filter of order \(n\) can be run directly
+from the coefficients of its numerator and denominator. That is a disaster for
+high orders. A narrow lowpass has its poles clustered near \(z = 1\), the
+coefficients of the expanded denominator are huge alternating sums, and rounding
+them moves the poles. Some move outside the unit circle, and the filter is
+unstable:
+
+\begin{codepairs}
+\pair{signal-processing/conditioning/1}{A twelfth-order Butterworth lowpass with
+its cutoff at \(1\%\) of the sampling rate.}
+\pair{signal-processing/conditioning/2}{Its denominator has degree \(12\).}
+\pair{signal-processing/conditioning/3}{An impulse.}
+\pair{signal-processing/conditioning/4}{Filtering with the model expands it into
+one recurrence of order \(12\). The output grows without bound.}
+\pair{signal-processing/conditioning/5}{The same filter as six second-order
+sections, run one after the other, is well behaved.}
+\end{codepairs}
+
+The remedy is to keep the filter factored.\calloutnote{Pitfall}{\B{RecurrenceFilter} applied to a model runs the expanded
+recurrence, exactly as \texttt{scipy.signal.lfilter} does with \texttt{b} and
+\texttt{a}. Above order six or so, convert a designed filter with
+\mcode{ToSecondOrderSections} first, which is what SciPy's
+\texttt{output='sos'} does. Each section has two poles, and the poles of a
+quadratic are insensitive to rounding of its coefficients.}
+
+\section{Filtering data}
+\label{sec:sig-filtering}
+
+\index{difference equation}\B{RecurrenceFilter}\mcode{[\{a, b\}, x]} runs the
+linear recurrence
+\[
+  a_1 y_n + a_2 y_{n-1} + \cdots = b_1 x_n + b_2 x_{n-1} + \cdots,
+\]
+which is SciPy's \texttt{lfilter(b, a, x)}. Note the order of the coefficient
+lists: \(a\) comes first.
+
+\usagebox{RecurrenceFilter}
+
+\B{ZeroPhaseFilter} runs a filter forward and then backward\index{zero-phase
+filter}:
+
+\begin{codepairs}
+\pair{signal-processing/filtering/1}{The two tones and the clean \(50\) Hz
+component.}
+\pair{signal-processing/filtering/2}{A three-point moving average: \(a = \{1\}\),
+\(b = \{\tfrac13, \tfrac13, \tfrac13\}\). The first outputs see zeros before the
+start.}
+\pair{signal-processing/filtering/3}{A first-order smoother,
+\(y_n = 0.5 y_{n-1} + 0.5 x_n\), approaching \(1\) geometrically.}
+\pair{signal-processing/filtering/4}{The prewarped fourth-order lowpass at \(80\)
+Hz, in sections.}
+\pair{signal-processing/filtering/5}{Filtered one way.}
+\pair{signal-processing/filtering/6}{\B{GroupDelay}, in seconds, times \(f_s\):
+the filter delays a \(10\) Hz component by about \(5\) samples and a \(50\) Hz one
+by \(6.5\).}
+\pair{signal-processing/filtering/7}{Filtered forward and backward.}
+\pair{signal-processing/filtering/8}{Compared with the clean tone, the one-way
+output is off by up to \(1.6\), because it is delayed. The zero-phase output is
+within \(0.035\).}
+\end{codepairs}
+
+The zero-phase filter pays for its accuracy with causality.\calloutnote{Theory}{Running a filter \(H\) forward and then backward applies
+\(H(e^{i\omega})\) and then its complex conjugate, so the result is
+\(|H(e^{i\omega})|^2\): the magnitude is squared and the phase is exactly zero.
+No delay is possible, so the filter is not causal and needs the whole record. That
+is fine for recorded data and impossible in real time.}
+
+A stretch of the input and of the two outputs. The one-way output is the
+\(50\) Hz tone shifted later; the zero-phase output lies on it:
+
+\plotcell[0.7\linewidth]{signal-processing/zerophase}
+
+\section{FIR filters}
+\label{sec:sig-fir}
+
+\index{filter!FIR}A filter whose output depends only on the current and past
+inputs, \(y_n = \sum_{k=0}^{N-1} h_k x_{n-k}\), has a \emph{finite impulse
+response} (FIR): the kernel \(h\) itself. An FIR filter has no poles away from the
+origin, so it is always stable, and if its kernel is symmetric it has \emph{linear
+phase}\index{linear phase}.\calloutnote{Theory}{If \(h_k = h_{N-1-k}\), pairing the terms \(k\) and
+\(N - 1 - k\) of \(H(e^{i\omega}) = \sum h_k e^{-ik\omega}\) gives
+\(H(e^{i\omega}) = e^{-i\omega(N-1)/2} A(\omega)\) with \(A\) real. Every frequency
+is delayed by the same \((N-1)/2\) samples, so the filter changes the shape of a
+waveform only through its magnitude response. A recursive filter cannot do this,
+which is the main reason to accept the longer kernels an FIR design needs.}
+
+Designing an FIR filter means choosing \(h\) so that \(A(\omega)\) is close to the
+ideal response. Mathilda has the three standard methods:
+
+\begin{codepairs}
+\pair{signal-processing/fir/1}{Sampling at \(1\) kHz.}
+\pair{signal-processing/fir/2}{\B{WindowedFilterKernel}: the ideal lowpass
+response (a sinc), cut to \(61\) taps by a window. This is SciPy's
+\texttt{firwin}.}
+\pair{signal-processing/fir/3}{\(61\) taps, symmetric, and summing to \(1\), so the
+gain at zero frequency is exactly \(1\).}
+\pair{signal-processing/fir/4}{A specification: gain \(1\) from \(0\) to \(70\) Hz
+and gain \(0\) from \(100\) Hz to Nyquist, in radians per sample.}
+\pair{signal-processing/fir/5}{\B{LeastSquaresFilterKernel} minimises the
+integrated squared error over the bands (\texttt{firls}).}
+\pair{signal-processing/fir/6}{\B{EquirippleFilterKernel} minimises the
+\emph{largest} error, by the Parks--McClellan algorithm (\texttt{remez}).}
+\pair{signal-processing/fir/7}{The magnitude response of a kernel, summed
+directly.}
+\pair{signal-processing/fir/8}{Grids over the passband and the stopband.}
+\pair{signal-processing/fir/9}{The equiripple filter's largest error is the same,
+\(0.0152\), in both bands.}
+\pair{signal-processing/fir/10}{The least-squares filter has a smaller error on
+average but larger peaks.}
+\end{codepairs}
+
+The equal ripple in line 9 is no coincidence.\calloutnote{Theory}{Line 9 is the Chebyshev alternation theorem\index{alternation
+theorem} at work. A linear-phase filter of length \(N\) has \(A(\omega)\) a
+polynomial of degree about \(N/2\) in \(\cos\omega\). It minimises the maximum
+weighted error over the bands if and only if the error reaches its maximum, with
+alternating signs, at least \((N+3)/2\) times. The Remez exchange algorithm finds
+those extremal frequencies by iteration. With equal weights, the optimum ripples
+by the same amount in the passband and the stopband.}
+
+For the common case there is a shortcut. \B{LowpassFilter}, \B{HighpassFilter},
+\B{BandpassFilter} and \B{BandstopFilter} design a windowed kernel, pad the ends of
+the data and filter, keeping the output aligned with the input. Kernels can also
+be applied with \B{ListConvolve}, which switches to an FFT method when the kernel
+is long.
+
+\index{minimum phase}A linear-phase filter delays everything by half its length.
+When that delay matters more than the phase, \B{MinimumPhaseKernel} converts a
+kernel into a minimum-phase one: all its zeros on or inside the unit circle, and
+its energy concentrated at the start:
+
+\begin{codepairs}
+\pair{signal-processing/minphase/1}{A \(31\)-tap linear-phase lowpass.}
+\pair{signal-processing/minphase/2}{Its minimum-phase version.}
+\pair{signal-processing/minphase/3}{Half the length.}
+\pair{signal-processing/minphase/4}{The magnitude response of a kernel.}
+\pair{signal-processing/minphase/5}{The new kernel's squared magnitude matches the
+old magnitude: the conversion takes the square root of the response, as SciPy's
+\texttt{minimum\_\allowbreak phase} does.}
+\pair{signal-processing/minphase/6}{The largest taps come first rather than in the
+middle.}
+\end{codepairs}
+
+The conversion works through the cepstrum.\calloutnote{Under the hood}{The default method is homomorphic. The logarithm of
+the magnitude response is transformed to the \emph{cepstrum}
+(Section~\ref{sec:sig-features}), the part at negative quefrencies is folded onto
+the positive ones, and the result is transformed back and exponentiated. A causal
+cepstrum is exactly the condition for minimum phase.}
+
+\section{Changing the sampling rate}
+\label{sec:sig-multirate}
+
+\index{multirate processing}\B{Downsample} keeps every \(q\)-th sample and
+\B{Upsample} inserts zeros. By themselves they alias and image, so the useful
+operations combine them with a filter. \B{PolyphaseFilter}\mcode{[h, x, \{p,
+q\}]} upsamples by \(p\), filters with \(h\) and downsamples by \(q\) (SciPy's
+\texttt{upfirdn}):
+
+\begin{codepairs}
+\pair{signal-processing/multirate/1}{Every third sample, from the first.}
+\pair{signal-processing/multirate/2}{A zero after every sample.}
+\pair{signal-processing/multirate/3}{A short kernel and a ramp.}
+\pair{signal-processing/multirate/4}{Upsample by \(2\) and filter: linear
+interpolation between the samples, at half height. Inserting zeros halves the
+average level, so an interpolation kernel for \(p = 2\) should sum to \(2\);
+this one sums to \(1\).}
+\pair{signal-processing/multirate/5}{It is the full convolution of the kernel with
+the upsampled signal, cut to the length \texttt{upfirdn} defines.}
+\pair{signal-processing/multirate/6}{With \(q = 3\), it is every third sample of
+that.}
+\pair{signal-processing/multirate/7}{The two-tone signal.}
+\pair{signal-processing/multirate/8}{\B{Decimate} by \(4\), \B{RationalResample} by
+\(3/2\), and \B{FourierResample} to \(1000\) samples.}
+\pair{signal-processing/multirate/9}{After decimation to \(250\) Hz, the \(50\) Hz
+tone keeps its full height, \(500\). The \(120\) Hz tone is just below the new
+Nyquist frequency of \(125\) Hz but above the anti-alias filter's cutoff,
+\(0.8\) of Nyquist, so it falls from \(250\) to \(2.6\).}
+\end{codepairs}
+
+Lines 5 and 6 describe what \mcode{PolyphaseFilter} computes, not how it computes it.\calloutnote{Theory}{Upsampling by \(p\) puts \(p - 1\) zeros between samples, so a direct
+convolution would spend most of its multiplications on zeros, and downsampling by
+\(q\) throws most of the outputs away. The \emph{noble identities}\index{noble
+identities} let both be avoided: split \(h\) into its \(p\) \emph{polyphase}
+components \(h_r(m) = h(mp + r)\), and each output is one short dot product of one
+component with the input. The work per output is \(N/p\) multiplications instead
+of \(N\), and outputs that are discarded are never computed.}
+
+\section{Peaks, envelopes and cepstra}
+\label{sec:sig-features}
+
+\subsection{Peaks}
+\label{ssec:sig-peaks}
+
+\index{peak finding}There are two peak finders, built for different jobs.
+\B{FindPeaks} keeps the peaks that survive Gaussian blurring. As the scale grows,
+small wiggles merge into their neighbours and disappear, and real peaks remain.
+\B{SignalPeaks} is SciPy's \texttt{find\_peaks}: every interior local maximum,
+then filtered by options.
+
+\begin{codepairs}
+\pair{signal-processing/peaks/1}{A signal with a tall peak, a double peak and
+two small ones.}
+\pair{signal-processing/peaks/2}{\mcode{FindPeaks} at scale \(0\): every local
+maximum, as \(\{\)position, value\(\}\) pairs.}
+\pair{signal-processing/peaks/3}{At scale \(1\) the two halves of the double peak
+have merged into the higher one, and only one of the two small peaks remains.}
+\pair{signal-processing/peaks/4}{\mcode{SignalPeaks} with no options: every
+interior local maximum.}
+\pair{signal-processing/peaks/5}{\mcode{Height} keeps the peaks at least \(0.5\)
+high.}
+\pair{signal-processing/peaks/6}{\mcode{Prominence} keeps peaks that rise at least
+\(1\) above the higher of their two \emph{bases}: the lowest points between the
+peak and a taller one, on either side.}
+\pair{signal-processing/peaks/7}{\mcode{Distance} keeps peaks at least \(4\)
+samples apart, the taller winning.}
+\pair{signal-processing/peaks/8}{\B{PeakProminences} gives each peak's
+prominence and the positions of its two bases.}
+\pair{signal-processing/peaks/9}{\B{PeakWidths} gives the width at half
+prominence, the height of that level, and where it crosses the signal on each
+side.}
+\end{codepairs}
+
+Prominence is the most useful single criterion, because it does not depend on the
+baseline: a small peak on a high plateau and a tall peak on the floor are judged by
+how far each rises above its own surroundings.
+
+\subsection{The analytic signal}
+\label{ssec:sig-analytic}
+
+\index{analytic signal}\index{Hilbert transform}A real signal \(x\) has a
+conjugate-symmetric spectrum, so its negative frequencies carry no information.
+Removing them and doubling the positive ones gives the \emph{analytic signal}
+\(x + i\,\mathcal{H}[x]\), where \(\mathcal{H}\) is the Hilbert transform. Its
+magnitude is the envelope of \(x\), and the derivative of its phase is the
+instantaneous frequency:
+
+\begin{codepairs}
+\pair{signal-processing/analytic/1}{Four seconds at \(1\) kHz.}
+\pair{signal-processing/analytic/2}{A \(100\) Hz carrier whose amplitude varies as
+\(1 + 0.5\cos(2\pi\cdot 2t)\).}
+\pair{signal-processing/analytic/3}{\B{AnalyticSignal}, SciPy's
+\texttt{hilbert}.}
+\pair{signal-processing/analytic/4}{Its real part is the signal.}
+\pair{signal-processing/analytic/5}{Its magnitude is the envelope: \(1.5\), \(1\)
+and \(0.5\) at \(t = 1\), \(1.125\) and \(1.25\).}
+\pair{signal-processing/analytic/6}{One second of the \(10\)--\(200\) Hz chirp.}
+\pair{signal-processing/analytic/7}{\B{PhaseUnwrap} removes the jumps of
+\(2\pi\) from the phase.}
+\pair{signal-processing/analytic/8}{The phase difference between samples \(500\)
+and \(501\), in hertz. The chirp's frequency at the midpoint, \(t = 0.4995\), is
+\(10 + 190 \times 0.4995 = 104.9\).}
+\end{codepairs}
+
+\subsection{Cepstra}
+\label{ssec:sig-cepstrum}
+
+\index{cepstrum}The \emph{cepstrum} is the inverse transform of the logarithm of
+the spectrum. An echo multiplies the spectrum by \(1 + a e^{-i\omega d}\), whose
+logarithm is periodic in frequency with period \(2\pi/d\), so in the cepstrum it
+becomes a peak at the \emph{quefrency} \(d\): the delay of the echo. The words
+``cepstrum'' and ``quefrency'' are anagrams of ``spectrum'' and ``frequency''; the
+subject is old enough to have its own jokes.
+
+\begin{codepairs}
+\pair{signal-processing/cepstrum/1}{A broadband signal of \(512\) samples.}
+\pair{signal-processing/cepstrum/2}{The signal plus an echo, delayed by \(40\)
+samples and scaled by \(0.6\).}
+\pair{signal-processing/cepstrum/3}{\B{CepstrumArray}, the power cepstrum.}
+\pair{signal-processing/cepstrum/4}{Away from the low quefrencies, where the shape
+of the spectrum lives, the largest value is at \(40\): the delay.}
+\pair{signal-processing/cepstrum/5}{\B{ComplexCepstrum} keeps the phase too, and
+reports the delay it removed to make the phase continuous.}
+\pair{signal-processing/cepstrum/6}{So \B{InverseComplexCepstrum} gives the signal
+back.}
+\end{codepairs}
+
+\section{Smoothing and splines}
+\label{sec:sig-smoothing}
+
+\index{Savitzky--Golay filter}A Savitzky--Golay filter fits a polynomial to the
+samples in a sliding window by least squares and replaces the centre sample by the
+value of the fit. That sounds like a different computation at every point, but it
+is not.\calloutnote{Theory}{For equally spaced samples, the least-squares fit of a
+polynomial of degree \(d\) to the \(2m+1\) values in a window is a linear function
+of those values, and the fitted value at the centre is a fixed weighted sum of them.
+The weights depend only on \(m\) and \(d\). So the filter is a convolution, and it
+reproduces every polynomial of degree at most \(d\) exactly. Smoothing without
+flattening peaks is the reason to use it.}
+
+\B{SavitzkyGolayFilter} applies the filter and \B{SavitzkyGolayMatrix} gives its
+weights:
+
+\begin{codepairs}
+\pair{signal-processing/smoothing/1}{The weights. For
+a window of \(5\) and degree \(2\) they are the classical
+\(\tfrac{1}{35}(-3, 12, 17, 12, -3)\), here recovered exactly.}
+\pair{signal-processing/smoothing/2}{The filter itself, of degree \(2\), leaves
+a quadratic unchanged, edges included.}
+\pair{signal-processing/smoothing/3}{A spike.}
+\pair{signal-processing/smoothing/4}{\B{MedianFilter} removes it.}
+\pair{signal-processing/smoothing/5}{\B{MeanFilter} spreads it over the window.}
+\pair{signal-processing/smoothing/6}{A slow sine plus a fast disturbance.}
+\pair{signal-processing/smoothing/7}{\B{WienerFilter} shrinks each sample toward
+its local mean, by more where the local variance is close to the noise power.}
+\pair{signal-processing/smoothing/8}{The distance from the clean sine, before and
+after.}
+\end{codepairs}
+
+\index{B-spline}A cubic spline through samples can be written as a sum of shifted
+cubic B-splines, \(s(x) = \sum_k c_k \beta^3(x - k)\). At the knots,
+\(\beta^3\) takes the values \(\tfrac16, \tfrac46, \tfrac16\), so the coefficients
+satisfy \(x_j = (c_{j-1} + 4c_j + c_{j+1})/6\). Inverting that convolution is a
+pair of first-order recursive filters, one forward and one backward, with pole
+\(z_1 = \sqrt3 - 2\). \B{SplineFilterCoefficients} runs them, and
+\B{SplineFilterEvaluate} evaluates the spline:
+
+\begin{codepairs}
+\pair{signal-processing/splines/1}{Forty samples of a slow sine.}
+\pair{signal-processing/splines/2}{The coefficients \(c_k\), as SciPy's
+\texttt{cspline1d} computes them.}
+\pair{signal-processing/splines/3}{Evaluated at the knots,
+\(0, 1, \ldots, 39\), the spline returns the samples.}
+\pair{signal-processing/splines/4}{The defining identity at one knot.}
+\pair{signal-processing/splines/5}{Between knots the spline interpolates the sine
+to about \(10^{-6}\).}
+\pair{signal-processing/splines/6}{A signal of six samples.}
+\pair{signal-processing/splines/7}{The first value is not reproduced exactly.}
+\end{codepairs}
+
+Line 7 needs explaining.\calloutnote{Pitfall}{The recursive filters need an initial value, which is an
+infinite sum over the mirror-extended signal in powers of \(z_1 \approx -0.27\).
+On a long signal the sum converges well before it runs out of samples. On six
+samples it cannot, and the value at the end is approximate, as line 7 shows.
+SciPy's \texttt{cspline1d} truncates the same sum at the length of the signal, and
+Mathilda follows it, so the two systems agree here too.}
+
+\section{Models from data}
+\label{sec:sig-estimation}
+
+\index{autocorrelation}The autocorrelation of a signal measures how much it
+resembles a shifted copy of itself. \B{CovarianceFunction} removes the mean,
+\B{CorrelationFunction} also divides by the lag-\(0\) value, and
+\B{AbsoluteCorrelationFunction} does neither:
+
+\begin{codepairs}
+\pair{signal-processing/correlation/1}{A short symmetric signal with mean
+\(1.8\).}
+\pair{signal-processing/correlation/2}{At lag \(2\) the deviations are mostly of
+opposite sign, so the correlation is negative.}
+\pair{signal-processing/correlation/3}{The autocovariance at lag \(2\):
+\(\tfrac15\bigl((-0.8)(1.2) + (0.2)(0.2) + (1.2)(-0.8)\bigr) = -0.376\).}
+\pair{signal-processing/correlation/4}{Without removing the mean:
+\(\tfrac15(1\cdot3 + 2\cdot2 + 3\cdot1) = 2\).}
+\end{codepairs}
+
+\index{linear prediction}\index{autoregressive model}An \emph{autoregressive}
+model predicts each sample from the previous \(p\):
+\(x_n \approx -\sum_{k=1}^{p} a_k x_{n-k}\). It is the all-pole filter
+\(1/A(z)\) driven by white noise, and fitting it is \emph{linear prediction}:
+
+\begin{codepairs}
+\pair{signal-processing/prediction/1}{A broadband excitation.}
+\pair{signal-processing/prediction/2}{Passed through the recurrence
+\(y_n - 1.5 y_{n-1} + 0.7 y_{n-2} = x_n\).}
+\pair{signal-processing/prediction/3}{\B{LinearPredictionCoefficients} of order
+\(2\) recovers \(\{1, -1.5, 0.7\}\), to the accuracy the finite record allows.}
+\pair{signal-processing/prediction/4}{Burg's method gives the same.}
+\pair{signal-processing/prediction/5}{\B{LevinsonDurbin} solves the normal
+equations from the autocorrelation directly. The sequence \(0.9^k\) is the
+autocorrelation of a first-order process, and only the first coefficient is
+nonzero.}
+\pair{signal-processing/prediction/6}{The impulse response of the same
+recurrence.}
+\pair{signal-processing/prediction/7}{\B{PronyFit} finds a model of the given
+orders whose impulse response matches. Its poles are the ones the recurrence
+has.}
+\pair{signal-processing/prediction/8}{The roots of \(z^2 - 1.5z + 0.7\).}
+\end{codepairs}
+
+The fit is fast because of the structure of its equations.\calloutnote{Theory}{The normal equations of linear prediction (the Yule--Walker
+equations\index{Yule--Walker equations}) have a Toeplitz matrix: entry \((j, k)\)
+is the autocorrelation at lag \(|j - k|\). The Levinson--Durbin
+recursion\index{Levinson--Durbin recursion} solves them in \(O(p^2)\) operations
+instead of the \(O(p^3)\) of Gaussian elimination, by building the solution for
+order \(k + 1\) from the one for order \(k\). Its intermediate values, the
+\emph{reflection coefficients}, all lie in \((-1, 1)\) exactly when the fitted
+filter is stable, which is why the autocorrelation method always gives a stable
+model.}
+
+\section{Speed, buffers and compilation}
+\label{sec:sig-speed}
+
+\index{signal processing!performance}A signal routine does little arithmetic per
+sample, so its speed is decided by how it moves data. Every routine in the chapter
+follows the same three-layer pattern. A kernel written in C works on raw buffers
+of doubles and never sees an expression. An adapter parses the arguments, reads
+the data straight from a packed list or an \B{NDArray}, runs the kernel, and
+returns its result as a buffer of the same kind as its input. The third layer
+makes the routine compilable.\calloutnote{Under the hood}{Every signal head is listed as packed-aware in
+\texttt{src/pack.c}, so the evaluator hands it the buffer instead of converting it
+into a list of numbers first. The layering is described in
+\texttt{docs/design/signal\_processing.md}, and \mcode{make check-packed-aware},
+\mcode{check-nd-surfaces} and \mcode{check-compile-coverage} check it
+mechanically. A routine that silently unpacked its input would still give correct
+answers, so no ordinary test could catch it.}
+
+The signal heads lower inside \B{Compile}, so a compiled function or an
+automatically compiled loop that calls them stays compiled
+(Chapter~\ref{ch:compilation}):
+
+\begin{codepairs}
+\pair{signal-processing/compile/1}{A chirp of a machine-real time compiles.}
+\pair{signal-processing/compile/2}{So does a recursive filter of a vector.}
+\pair{signal-processing/compile/3}{So does a polyphase filter whose literal kernel
+mixes integers and reals. A mixed list stays mixed in the interpreter, so it is not
+a compiled vector; the kernel is handed to the filter exactly as written.}
+\pair{signal-processing/compile/4}{A compiled logarithmic sweep.}
+\pair{signal-processing/compile/5}{Times from \(0\) to \(2\).}
+\pair{signal-processing/compile/6}{Mapped over the times, the compiled function
+gives the interpreter's vector answer bit for bit.}
+\pair{signal-processing/compile/7}{The width parameter of a Gaussian pulse's
+envelope.}
+\pair{signal-processing/compile/8}{A Riemann sum of the envelope over \(1001\)
+points, against \(\int e^{-at^2}\,dt = \sqrt{\pi/a}\).}
+\end{codepairs}
+
+The two kinds of routine lower in different ways.\calloutnote{Under the hood}{A routine that returns an array, like
+\mcode{RecurrenceFilter}, lowers to one instruction that rebuilds the call and
+hands it to the same C entry point the interpreter uses, so the compiled answer is
+the interpreted one by construction. A scalar chirp or pulse lowers differently.
+Its literal parameters are read once, at compile time, into the start of an operand
+run, and the time fills the last slot from a register. Each sample is then one call
+of the same machine function the interpreter's scalar and vector paths use, so all
+of them agree to the last bit. That lowering arrived in version 0.7426; before it, a
+scalar chirp inside a compiled body sent the whole body back to the interpreter.}
+
+Table~\ref{tab:sig-bench} compares the library with SciPy. The comparison is one of
+the weekly benchmarks in the repository's \texttt{benchmarks/} directory, number
+279. It times \(101\) cases on signals of \(10^6\) samples where the routine streams,
+against SciPy, or against NumPy for the routines SciPy lacks.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{@{}lrlr@{}}
+\toprule
+Operation & Mathilda & SciPy routine & SciPy \\
+\midrule
+\mcode{RecurrenceFilter}, order 6 & 3.4 & \texttt{lfilter} & 7.2 \\
+\mcode{ZeroPhaseFilter}, order 6 & 8.4 & \texttt{filtfilt} & 15.8 \\
+\mcode{ListConvolve}, \(10^6\times1001\) & 13.4 & \texttt{fftconvolve} & 50.9 \\
+\mcode{LowpassFilter}, 41 taps & 8.3 & \texttt{firwin} + \texttt{oaconvolve} & 21.4 \\
+\mcode{WelchSpectrum}, segments of 1024 & 25.1 & \texttt{welch} & 86.6 \\
+\mcode{ShortTimeFourier}, 256/128 & 43.5 & \texttt{ShortTimeFFT.stft} & 218.3 \\
+\mcode{InverseShortTimeFourier} & 18.8 & \texttt{ShortTimeFFT.istft} & 239.6 \\
+\mcode{RationalResample}, 3/2 & 22.1 & \texttt{resample\_poly} & 28.6 \\
+\mcode{SavitzkyGolayFilter}, 11/3 & 6.5 & \texttt{savgol\_filter} & 9.4 \\
+\mcode{AnalyticSignal} & 37.7 & \texttt{hilbert} & 45.2 \\
+Butterworth, order 8, to sections & 0.033 & \texttt{butter(output='sos')} & 0.76 \\
+\mcode{ListConvolve} 2-D, \(512^2\times15^2\) & 5.6 & \texttt{convolve} & 7.3 \\
+\bottomrule
+\end{tabular}
+\caption{Signal-processing operations in milliseconds, minimum of seven runs after
+a warm-up, on an Intel Core i9-9880H under macOS with SciPy 1.17.1 and NumPy 2.4.4
+(Python 3.11). Source: the report of \texttt{benchmarks/279-signal-processing}.}
+\label{tab:sig-bench}
+\end{table}
+
+SciPy is still faster on a handful of the \(101\) cases, and most clearly on
+\mcode{SignalPeaks}. The peak search itself is fast. The cost is in the answer:
+SciPy returns a bare array of indices, while \mcode{SignalPeaks} returns
+\(\{\)position, value\(\}\) pairs, and on a long noisy signal that means building
+hundreds of thousands of small expressions. The design table in
+\texttt{docs/design/signal\_processing.md} records the gap and its cause.
+
+Two habits keep your own code fast. Stay on the buffer: lists made by \mcode{Table},
+\mcode{Range}, arithmetic and the signal heads are packed, and
+\mcode{Developer`PackedArrayQ} tells you if something has unpacked them. And
+compile the glue: the arithmetic around the signal routines compiles, and so do
+the routines themselves.
+
+\section{Limitations}
+\label{sec:sig-limits}
+
+\begin{itemize}
+\item The routines compute in machine precision and do not track precision. Exact
+input is converted to machine numbers; only the waveforms and the window functions
+evaluate exactly and at arbitrary precision.
+\item \mcode{TransferFunctionModel} and \mcode{StateSpaceModel} support analysis,
+conversion and discretisation, in continuous and discrete time. There is no
+control-systems layer: no feedback connection of models, and no Bode, Nyquist or
+root-locus plots.
+\item Filtering with a model, rather than with its second-order sections, runs the
+expanded recurrence and is unstable for high-order narrow filters
+(Section~\ref{ssec:sig-sos}).
+\item A model built without a named variable prints with a formal symbol that some
+terminals do not display. Pass the variable as the last argument, as every
+session in this chapter does.
+\item \mcode{SignalPeaks} is several times slower than SciPy's
+\texttt{find\_peaks} on long signals with many peaks, for the reason given in
+Section~\ref{sec:sig-speed}.
+\end{itemize}
+
+The routines in this chapter return lists of numbers, and lists of numbers are
+best understood by looking at them. The next chapter is about how Mathilda draws.
