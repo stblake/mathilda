@@ -1174,9 +1174,9 @@ Samples and displays a function of two real variables as a surface.
 - `Plot3D[f, {x, xmin, xmax}, {y, ymin, ymax}]`: samples `f` over a uniform
   grid on `[xmin,xmax] x [ymin,ymax]`, opens an orbit-camera window showing
   the surface, and returns it as a `Graphics3D[{Polygon[...], ...}, opts]`
-  object. Each grid cell becomes one quad `Polygon[]`; a cell with any
-  corner that doesn't evaluate to a finite real (or fails `RegionFunction`)
-  is simply omitted, leaving a hole in the surface.
+  object. Each grid cell becomes one quad `Polygon[]`. A cell with some
+  corners outside the real domain (or failing `RegionFunction`) is clipped
+  at the boundary rather than dropped; see **Domain boundaries** below.
 - `Plot3D[{f1, f2, ...}, {x,...}, {y,...}]`: plots several surfaces over the
   same domain, each in a distinct palette colour (the same `ColorData[97]`
   palette `Plot` uses).
@@ -1184,6 +1184,28 @@ Samples and displays a function of two real variables as a surface.
 - `HoldAll`: `f` and both iterator specs are not pre-evaluated.
 
 Options: see **Feature summary** above. `HoldAll`, `Protected`. `ExclusionStyle` (default `GrayLevel[0.35]`) styles boundary edges when `RegionFunction` is active. `Options[Plot3D]` returns the full defaulted set (`Axes`, `Background`, `BoxRatios`, `ColorFunction`, `ColorFunctionScaling`, `ExclusionStyle`, `ImageSize`, `Lighting`, `MaxRecursion`, `Mesh`, `PlotLabel`, `PlotPoints`, `PlotRange`, `PlotStyle`, `RegionFunction`, `Ticks`).
+
+**Domain boundaries.** Where a cell side runs from an accepted sample to one
+that is not a finite real (or that `RegionFunction` rejects), the side is
+bisected from the accepted end with the same evaluator, and the cell becomes the
+clipped polygon (triangle to hexagon), so `Sqrt[1 - x^2 - y^2]` reaches its
+equator instead of stopping a cell short. Both cells beside a side share one
+search, so they meet at the same point and height. The cut is kept only when the
+height settles there: three probes inside the cut, each `2^-10` of the last,
+must show differences shrinking by at least half. That accepts any root
+`(c - r)^p` with `p >= 0.1` and rejects logarithmic and power poles (a cell at
+`Log[1 - x^2 - y^2]`'s rim stays open). A surface flat up to rounding noise is
+accepted as settled. A cell whose two accepted corners are diagonal is one
+hexagon when the middle of the cell is in the domain, else two triangles (the
+saddle of `Sqrt[x y]`). An isolated failed sample (`1/x` at `x = 0`) leaves its
+cells open, and features entirely between samples can be missed. Mesh lines run
+to the cut. The cut's outline is drawn in `BoundaryStyle` (default black;
+`BoundaryStyle -> None` hides it); with `RegionFunction` and no `BoundaryStyle`
+the outline keeps `ExclusionStyle`. When a style other than a plain colour is
+involved (`Opacity`, a `Directive`, an alpha colour), the faces, mesh and
+outline of each surface sit in their own sibling lists, so `PlotStyle ->
+Opacity[0.3]` makes the faces transparent and leaves the mesh and outline
+opaque.
 
 `BoxRatios -> {rx, ry, rz}` sets the display box's side-length ratios,
 independent of the data ranges (the reference semantics). The default is

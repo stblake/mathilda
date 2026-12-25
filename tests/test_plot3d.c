@@ -547,12 +547,60 @@ void test_plot3d_corner_contact(void) {
         " MaxRecursion->0,Mesh->None][[1]],_Polygon]", "10", 0);
 }
 
+void test_plot3d_slow_root_and_noise_rims(void) {
+    /* A root of any order p >= 0.1 is a finite rim: the height settles at
+     * the cut, its differences shrinking by 2^(-10p) per probe. Exponents
+     * 1/4 and 1/8 used to read as poles and lose the equator band. */
+    for (int k = 0; k < 4; k++) {
+        static const char* e[] = { "1/2", "1/3", "1/4", "1/8" };
+        char buf[512];
+        snprintf(buf, sizeof buf,
+            "Count[Plot3D[(1-x^2-y^2)^(%s), {x,-1,1}, {y,-1,1}, PlotPoints->20,"
+            " MaxRecursion->0, Mesh->None], _Polygon, Infinity]", e[k]);
+        assert_eval_eq(buf, "313", 0);
+    }
+    /* A surface that is zero up to rounding noise keeps its region rim. */
+    assert_eval_eq(
+        "Count[Plot3D[Sin[x]^2+Cos[x]^2-1, {x,-1,1}, {y,-1,1},"
+        " RegionFunction->Function[{x,y,z}, x^2+y^2<1], PlotPoints->20,"
+        " MaxRecursion->0, Mesh->None], _Polygon, Infinity]", "313", 0);
+    /* Logarithmic and power poles at the domain edge still stop short. */
+    assert_eval_eq(
+        "Max[Abs[Flatten[Cases[Plot3D[Log[1-x^2-y^2], {x,-1,1}, {y,-1,1},"
+        " PlotPoints->20, MaxRecursion->0], Polygon[v_]:>v[[All,3]], Infinity]]]] < 4",
+        "True", 0);
+    assert_eval_eq(
+        "Max[Abs[Flatten[Cases[Plot3D[1/Sqrt[1-x^2-y^2], {x,-1,1}, {y,-1,1},"
+        " PlotPoints->20, MaxRecursion->0], Polygon[v_]:>v[[All,3]], Infinity]]]] < 5",
+        "True", 0);
+}
+
+void test_plot3d_saddle_cell_splits(void) {
+    /* The centre cell of Sqrt[x y] keeps two diagonal corners. The domain
+     * does not join them, so the cell is two triangles, not a hexagon over
+     * the quadrants where x y < 0; the rim does not cross them either. */
+    assert_eval_eq(
+        "g = Plot3D[Sqrt[x y], {x,-1,1}, {y,-1,1}, PlotPoints->4, MaxRecursion->0];"
+        " {Max[Cases[g, Polygon[v_]:>Length[v], Infinity]],"
+        "  Count[Mean /@ Cases[g, Polygon[v_]:>v[[All,;;2]], Infinity], {a_,b_} /; a b < 0],"
+        "  Count[Mean /@ Cases[g, Line[v_] /; Length[v]==2 :> v[[All,;;2]], Infinity],"
+        "        {a_,b_} /; a b < -10^-6]}", "{4, 0, 0}", 0);
+    /* Domain joined across the middle, with disks cut out around (1,0)
+     * and (0,1): one hexagon, not two triangles. */
+    assert_eval_eq(
+        "Cases[Plot3D[Sqrt[((x-1)^2+y^2-1/4)(x^2+(y-1)^2-1/4)], {x,0,1}, {y,0,1},"
+        " PlotPoints->2, MaxRecursion->0, Mesh->None], Polygon[v_]:>Length[v], Infinity]",
+        "{6}", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
     core_init();
 
     TEST(test_plot3d_cut_unwind);
+    TEST(test_plot3d_slow_root_and_noise_rims);
+    TEST(test_plot3d_saddle_cell_splits);
     TEST(test_plot3d_grid_rim);
     TEST(test_plot3d_corner_contact);
     TEST(test_plot3d_independent_line_styles);

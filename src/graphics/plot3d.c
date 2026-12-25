@@ -33,7 +33,9 @@
 #include "sym_names.h"
 #include "sym_intern.h"
 #include "checked_alloc.h"   /* mth_alloc2_ok: the PlotPoints grid */
+#include <float.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 
 /* ---- PlotRange: explicit numeric z-band (mirrors plot.c's plotrange_yband) ---- */
@@ -408,7 +410,7 @@ typedef struct {
  * interval. A pole at the end of a half-open domain has no finite limit. */
 static bool edge_point(Plot3DEvalCtx* ctx, const GridPt* in, const GridPt* out,
                        ClipPt* result) {
-    double lo = 0., hi = 1., z = in->z, midpoint_z = z;
+    double lo = 0., hi = 1., z = in->z;
     bool rejected = false;
     for (int k = 0; k < 54; k++) {
         double t = (lo + hi) * .5;
@@ -423,12 +425,33 @@ static bool edge_point(Plot3DEvalCtx* ctx, const GridPt* in, const GridPt* out,
             hi = t;
             if (x != out->x || y != out->y) rejected = true;
         }
-        if (k == 25) midpoint_z = z;
     }
-    /* A square-root edge contracts by about 2^-13 in the second half of
-     * the search. Reject continuing growth, including logarithmic poles. */
-    if ((!rejected && !out->fn_ok) || fabs(z - midpoint_z) >
-            .01 * fmax(fabs(midpoint_z - in->z), fmax(fabs(in->z), fabs(z)))) return false;
+    if (!rejected && !out->fn_ok) return false;
+    /* Is the height settled at the cut? Sample at three distances inside
+     * it, each 2^-10 of the last. Near a Hoelder boundary, z ~ z* + C d^p
+     * (any root), the successive differences shrink by 2^(-10p); a
+     * logarithmic pole has equal differences and a power pole growing
+     * ones. Accepting a ratio up to 1/2 admits every exponent p >= 0.1.
+     * The floor admits a surface that is constant up to rounding noise,
+     * whose differences are noise against noise. A cut within 2^-24 of
+     * the accepted corner is that corner: the last probe would fall below
+     * the 2^-54 resolution of the search. */
+    if (lo >= 0x1p-24) {
+        double step = fmin(lo, 1. / 64) * 0x1p-6, zs[3];
+        for (int k = 0; k < 3; k++, step *= 0x1p-10) {
+            double t = lo - step;
+            if (!plot3d_eval_fn(in->x + t * (out->x - in->x),
+                                in->y + t * (out->y - in->y), ctx, &zs[k]))
+                return false;   /* an isolated failure inside, or an unwind */
+        }
+        double d1 = fabs(zs[1] - zs[0]), d2 = fabs(zs[2] - zs[1]);
+        double noise = 64 * DBL_EPSILON *
+            fmax(1., fmax(fmax(fabs(zs[0]), fabs(zs[2])), fabs(z)));
+        if (d2 > .5 * d1 + noise || fabs(z - zs[2]) > d2 + noise) return false;
+    } else {
+        lo = 0.;
+        z = in->z;
+    }
     *result = (ClipPt){ in->x + lo * (out->x - in->x),
                         in->y + lo * (out->y - in->y), z, true };
     /* The last accepted sample may be one representable step from a
@@ -440,21 +463,45 @@ static bool edge_point(Plot3DEvalCtx* ctx, const GridPt* in, const GridPt* out,
     return true;
 }
 
+/* The cut on one grid edge, shared by the two cells either side of it, so
+ * an edge is bisected once rather than once per cell (the answer is the
+ * same either way: edge_point always works from the accepted end). */
+typedef struct {
+    signed char state;  /* 0 not yet searched, 1 cut found, -1 no finite cut */
+    ClipPt pt;
+} EdgeCut;
+
 /* Clip a cell in counterclockwise order. An edge ending exactly at a
- * retained grid vertex contributes that vertex once. */
+ * retained grid vertex contributes that vertex once. edges[k] caches the
+ * cut on the side ending at the k-th corner (q3-q0, q0-q1, q1-q2, q2-q3).
+ *
+ * Returns the vertex count of the polygon in out[0..]. A cell whose two
+ * accepted corners are diagonal is ambiguous: the domain may join them
+ * across the middle (one hexagon) or keep them apart (two triangles, as
+ * at the saddle of Sqrt[x y]). The midpoints of the two chords that would
+ * bridge them decide; when either is rejected, out[0..2] and out[3..5]
+ * are the two triangles, the return value is 3 and *second is 3.
+ * Otherwise *second is 0. */
 static int clip_quad(Plot3DEvalCtx* ctx, const GridPt* q0, const GridPt* q1,
-                     const GridPt* q2, const GridPt* q3, ClipPt* out) {
+                     const GridPt* q2, const GridPt* q3, EdgeCut* edges[4],
+                     ClipPt* out, int* second) {
     const GridPt* poly[4] = { q0, q1, q2, q3 };
     int nc = 0;
+    *second = 0;
     for (int i = 0; i < 4; i++) {
         const GridPt* curr = poly[i];
         const GridPt* prev = poly[(i + 3) & 3];
         if (curr->valid != prev->valid) {
-            const GridPt* a = curr->valid ? curr : prev;
-            const GridPt* b = curr->valid ? prev : curr;
-            ClipPt cut;
-            if (!edge_point(ctx, a, b, &cut)) return 0;
-            out[nc++] = cut;
+            EdgeCut* e = edges[i];
+            if (e->state == 0) {
+                const GridPt* a = curr->valid ? curr : prev;
+                const GridPt* b = curr->valid ? prev : curr;
+                e->state = edge_point(ctx, a, b, &e->pt) ? 1 : -1;
+                /* An unwind is not a verdict on the edge; the caller stops. */
+                if (eval_unwind_pending()) return 0;
+            }
+            if (e->state < 0) return 0;
+            out[nc++] = e->pt;
         }
         if (curr->valid) {
             out[nc++] = (ClipPt){ curr->x, curr->y, curr->z, false };
@@ -469,6 +516,35 @@ static int clip_quad(Plot3DEvalCtx* ctx, const GridPt* q0, const GridPt* q1,
     if (count > 1 && out[0].x == out[count-1].x && out[0].y == out[count-1].y) {
         out[0].is_crossing = true;
         count--;
+    }
+    /* Six vertices with none merged: two diagonal corners and four cuts,
+     * laid out cut, corner, cut, cut, corner, cut from the first corner's
+     * predecessor. out[0] is always a cut, so the first corner v is 1
+     * (q0 and q2 accepted) or 2 (q1 and q3). */
+    if (nc == 6 && count == 6) {
+        int v = out[1].is_crossing ? 2 : 1;
+        /* The chords (v+1, v+2) and (v+4, v+5) cut off the two rejected
+         * corners. The hexagon is right when the middle of the cell, between
+         * them, is in the domain: probe the centre and the points halfway
+         * from it to each chord's midpoint. (A chord's own midpoint does not
+         * decide: it lies on the rejected side for a convex rejected corner
+         * as much as at a saddle; and the centre alone is not enough, as at
+         * the saddle of Sqrt[x y] it is the boundary point itself.) */
+        double cx = (q0->x + q2->x) / 2., cy = (q0->y + q2->y) / 2., z;
+        bool joined = plot3d_eval_fn(cx, cy, ctx, &z);
+        for (int k = 1; k <= 4 && joined; k += 3) {
+            const ClipPt* a = &out[(v + k) % 6];
+            const ClipPt* b = &out[(v + k + 1) % 6];
+            joined = plot3d_eval_fn((cx + (a->x + b->x) / 2.) / 2.,
+                                    (cy + (a->y + b->y) / 2.) / 2., ctx, &z);
+        }
+        if (!joined) {
+            ClipPt tri[6];
+            for (int k = 0; k < 6; k++) tri[k] = out[(v + 5 + k) % 6];
+            for (int k = 0; k < 6; k++) out[k] = tri[k];
+            *second = 3;
+            return 3;
+        }
     }
     return count;
 }
@@ -508,23 +584,33 @@ static bool mesh_cut(const void* data, int dir, long row, long col, double p,
         if (c->i < i || (c->i == i && c->j < j)) lo = m + 1;
         else hi = m;
     }
-    if (lo == cuts->count) return false;
-    const PartialCell* c = &cuts->cells[lo];
-    if (c->i != i || c->j != j) return false;
-    double low = INFINITY, high = -INFINITY;
-    for (int k = 0; k < c->count; k++) {
-        const ClipPt* a = &c->vertices[k];
-        const ClipPt* b = &c->vertices[(k + 1) % c->count];
-        double u = dir ? a->y : a->x, v = dir ? b->y : b->x;
-        if (p < fmin(u,v) || p > fmax(u,v)) continue;
-        double t = u == v ? 0. : (p-u)/(v-u);
-        GfxGridPt q = { a->x + t*(b->x-a->x), a->y + t*(b->y-a->y),
-                        a->z + t*(b->z-a->z), true };
-        double s = dir ? q.x : q.y;
-        if (s < low)  { low = s; *first = q; }
-        if (s > high) { high = s; *last = q; }
+    /* A split saddle cell holds two triangles, stored consecutively. The
+     * callback returns one segment, so a mesh line crossing both draws
+     * neither there rather than one segment bridging the gap. */
+    bool found = false;
+    for (; lo < cuts->count && cuts->cells[lo].i == i && cuts->cells[lo].j == j; lo++) {
+        const PartialCell* c = &cuts->cells[lo];
+        double low = INFINITY, high = -INFINITY;
+        GfxGridPt f = {0}, l = {0};
+        for (int k = 0; k < c->count; k++) {
+            const ClipPt* a = &c->vertices[k];
+            const ClipPt* b = &c->vertices[(k + 1) % c->count];
+            double u = dir ? a->y : a->x, v = dir ? b->y : b->x;
+            if (p < fmin(u,v) || p > fmax(u,v)) continue;
+            double t = u == v ? 0. : (p-u)/(v-u);
+            GfxGridPt q = { a->x + t*(b->x-a->x), a->y + t*(b->y-a->y),
+                            a->z + t*(b->z-a->z), true };
+            double s = dir ? q.x : q.y;
+            if (s < low)  { low = s; f = q; }
+            if (s > high) { high = s; l = q; }
+        }
+        if (!(high > low)) continue;
+        if (found) return false;
+        found = true;
+        *first = f;
+        *last = l;
     }
-    return high > low;
+    return found;
 }
 
 /* Compute the z-range [*zlo, *zhi] of all valid grid points using the same
@@ -608,7 +694,14 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                                        sopts->zclip_lo, sopts->zclip_hi, &n);
         Cuts cuts = {0};
         bool collapsed = false;
+        /* Edge cuts of the column of y-edges at x index i (left) and i+1
+         * (right), indexed by j; swapped as i advances. */
+        EdgeCut* edge_rows = NULL;
         if (!grid || eval_unwind_pending()) goto stop_surface;
+        edge_rows = calloc(2 * (size_t)n, sizeof(EdgeCut));
+        if (!edge_rows) goto out_of_memory;
+        EdgeCut* left_edges = edge_rows;
+        EdgeCut* right_edges = edge_rows + n;
 
         /* Per-surface color directive from PlotStyle (or palette fallback for
          * multi-surface plots). Each surface of several is closed into its
@@ -624,9 +717,15 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
 
         /* ---- Fill polygons ---- */
         for (long i = 0; i + 1 < n; i++) {
+            if (i > 0) {
+                EdgeCut* t = left_edges; left_edges = right_edges; right_edges = t;
+                memset(right_edges, 0, sizeof(EdgeCut) * (size_t)n);
+            }
+            EdgeCut below = {0};   /* x-edge under cell (i, j): the top of (i, j-1) */
             for (long j = 0; j + 1 < n; j++) {
                 GridPt* p00 = &grid[i * n + j],     *p10 = &grid[(i + 1) * n + j];
                 GridPt* p01 = &grid[i * n + j + 1], *p11 = &grid[(i + 1) * n + j + 1];
+                EdgeCut above = {0};
 
                 if (p00->valid && p10->valid && p01->valid && p11->valid) {
                     /* Fast path: fully inside the region. */
@@ -651,7 +750,9 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
 
                 } else if (p00->valid || p10->valid || p01->valid || p11->valid) {
                     ClipPt clipped[6];
-                    int nc = clip_quad(&ctx, p00, p10, p11, p01, clipped);
+                    EdgeCut* edges[4] = { &left_edges[j], &below, &right_edges[j], &above };
+                    int second;
+                    int nc = clip_quad(&ctx, p00, p10, p11, p01, edges, clipped, &second);
                     /* Three retained corners can be just two axes of a
                      * forbidden quadrant (Sqrt[x y]). Probe inside only
                      * when both cuts have collapsed onto those corners. */
@@ -668,42 +769,40 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                         p00->cell = CELL_COLLAPSED;
                         collapsed = true;
                     }
-                    if (nc >= 3) {
-                        if (!remember_cut(&cuts, i, j, nc, clipped)) {
-                            Expr* failure = mth_nomem_abort();
-                            eval_park_unwind(failure);
-                            expr_free(failure);
-                            goto stop_surface;
-                        }
+                    /* One polygon, or the two triangles of a split saddle. */
+                    for (int part = 0; nc >= 3 && part < (second ? 2 : 1); part++) {
+                        const ClipPt* poly = clipped + (part ? nc : 0);
+                        int m = part ? second : nc;
+                        if (!remember_cut(&cuts, i, j, m, poly)) goto out_of_memory;
                         p00->cell = CELL_PARTIAL;
                         any = true;
                         if (eff_cf) {
                             double cx = 0.0, cy = 0.0, cz = 0.0;
-                            for (int k = 0; k < nc; k++) {
-                                cx += clipped[k].x;
-                                cy += clipped[k].y;
-                                cz += clipped[k].z;
+                            for (int k = 0; k < m; k++) {
+                                cx += poly[k].x;
+                                cy += poly[k].y;
+                                cz += poly[k].z;
                             }
-                            cx /= nc; cy /= nc; cz /= nc;
+                            cx /= m; cy /= m; cz /= m;
                             PUSH(eval_color_function3(eff_cf,
                                                       cx, cy, cz,
                                                       xmin, xmax, ymin, ymax, zlo, zhi,
                                                       sopts->color_function_scaling));
                         }
-                        {
-                            Expr** verts = malloc(sizeof(Expr*) * (size_t)nc);
-                            for (int k = 0; k < nc; k++)
-                                verts[k] = gfx_point3(clipped[k].x, clipped[k].y, clipped[k].z);
-                            Expr* vlist = expr_new_function(expr_new_symbol(SYM_List),
-                                                             verts, (size_t)nc);
-                            free(verts);
-                            Expr* poly_args[1] = { vlist };
-                            PUSH(expr_new_function(expr_new_symbol(SYM_Polygon), poly_args, 1));
-                        }
+                        Expr* verts[6];
+                        for (int k = 0; k < m; k++)
+                            verts[k] = gfx_point3(poly[k].x, poly[k].y, poly[k].z);
+                        Expr* vlist = expr_new_function(expr_new_symbol(SYM_List),
+                                                         verts, (size_t)m);
+                        Expr* poly_args[1] = { vlist };
+                        PUSH(expr_new_function(expr_new_symbol(SYM_Polygon), poly_args, 1));
                     }
                 }
+                below = above;
             }
         }
+        free(edge_rows);
+        edge_rows = NULL;
 
         autocompiled_free(ac);
 
@@ -818,10 +917,17 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
         }
         continue;
 
+out_of_memory:
+        {
+            Expr* failure = mth_nomem_abort();
+            eval_park_unwind(failure);
+            expr_free(failure);
+        }
 stop_surface:
         /* Discard every surface, including any preceding complete ones.
          * Restore both iterator shadows on the ordinary exit path below. */
         autocompiled_free(ac);
+        free(edge_rows);
         free(cuts.cells);
         free(grid);
         any = false;
@@ -912,7 +1018,7 @@ Expr* builtin_plot3d(Expr* res) {
     Expr* boundary = NULL;
     for (size_t i = 0; i < passthrough_count; i++) {
         Expr* lhs = passthrough[i]->data.function.args[0];
-        if (lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == intern_symbol("BoundaryStyle")) {
+        if (lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == SYM_BoundaryStyle) {
             boundary = passthrough[i]->data.function.args[1];
             break;
         }
