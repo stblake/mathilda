@@ -1,26 +1,27 @@
 ---
 source: src/imageio.c
+references:
+  - "The HDF Group, *HDF5 Reference Manual* (H5D, H5S hyperslab selection, H5T conversion)."
+  - "Unidata, *NetCDF Users Guide* and the CF Conventions 1.8, section 2.5.1 (missing data)."
+  - "ECMWF, *ecCodes* documentation (GRIB editions 1 and 2, the message iterator and keys)."
+  - "Apache Parquet format specification (Thrift compact protocol, RLE/bit-packing hybrid, dictionary encoding)."
+  - "R. F. Boisvert, R. Pozo and K. A. Remington, *The Matrix Market Exchange Formats: Initial Design*, NISTIR 5935 (1996)."
+  - "W. D. Clinger, How to read floating point numbers accurately, PLDI 1990."
+  - "D. Lemire, Number parsing at a gigabyte per second, Software: Practice and Experience 51 (2021)."
+  - "F. Loitsch, Printing floating-point numbers quickly and accurately with integers, PLDI 2010 (Grisu2)."
 ---
-**Algorithm.** `builtin_import` decodes a raster file into an `Image`. It takes a path and an
-optional second argument that must name an image format (`"Image"`, `"PNG"`, `"JPEG"`/`"JPG"`,
-`"BMP"`, `"GIF"`, `"TGA"`, `"PNM"`); with no second argument the path must be one `is_decodable`
-recognises by extension, otherwise the call is left unevaluated (`NULL`) — so `Import` does not
-pretend to implement formats it has no decoder for, and the door stays open for non-image
-imports elsewhere. Decoding is `stbi_load(path, &w, &h, &n, 0)`: the `0` requested-channel count
-means "**however many the file has**", so a grey file stays 1-channel and an RGBA file keeps its
-alpha rather than being forced to RGB.
+**Dispatch.** `builtin_import` first offers the call to `sciio_import` (`src/sciio/sciio_common.c`), which claims it when an explicit format name (`"HDF5"`, `"NetCDF"`, `"GRIB"`, `"Parquet"`, `"MTX"`/`"MatrixMarket"`, alone or leading an element list) or the file extension names one of the five scientific array formats, and no general-purpose format (`"Text"`, `"Lines"`, ...) was asked for. The call is parsed once into a `SioRequest` -- path, element, element arguments (`{"Datasets", name, s1, ...}`), and string- or symbol-named options -- and handed to the format's reader. Anything unclaimed falls through to the raster-image and text paths unchanged.
 
-The `unsigned char` samples are scaled by `1/255` into a `double` buffer, and
-`image_build_real(buf, w, h, n)` produces a **canonical, packed `"Real"` image** — the same
-representation every filter yields, so an imported photograph is not a second-class citizen
-downstream. A missing or malformed file returns `$Failed` (`failed()`); a zero/invalid
-dimension from the decoder also returns `$Failed`.
+**Raster images.** `stbi_load(path, &w, &h, &n, 0)` (the vendored `stb_image`) decodes with the file's own channel count; samples are scaled by `1/255` and `image_build_real` returns a canonical packed `"Real"` image. A missing file is `Import::nffil`, an undecodable one `Import::fmterr`.
 
-**Data structures.** The vendored public-domain **`stb_image`** decoder
-(`src/external/stb/stb_image.h`), a transient `double` sample buffer, and the packed `Image`
-(an `NDArray`-backed real tensor) that `image_build_real` returns. No system image library is a
-build requirement; `stbi_load` frees its own pixel buffer via `stbi_image_free`.
+**Arrays: one bulk transfer into the final buffer.** Every numeric reader computes the result's shape and element count first (overflow-checked with `ci_mul_i64`, then `mth_alloc_ok` against physical memory and any `MemoryConstrained`), allocates the destination at its final dtype, and fills it with the library in blocks along the first axis -- 64 MiB per block when the file type equals the memory type, so the library writes straight into the destination; 1 MiB scratch blocks widened in a tight loop (`sio_widen`) when the file holds a narrower integer than the in-memory int64, so the widening stays cache-resident and libhdf5's generic converter never runs over the bulk. Between blocks the reader polls the user interrupt, `TimeConstrained` and `MemoryConstrained` (`sio_should_stop`) and stops cleanly; every library call is bracketed by `tc_async_defer_push/pop`, so the `TimeConstrained` backstop jump never lands inside libhdf5 or ecCodes. `sio_wrap` turns the filled buffer into a packed list (any size), a visible `NDArray`, or a List, after one branch-free threaded scan for NaN and infinities -- a packed buffer holds finite numbers only, so an array holding them comes back boxed with `Indeterminate` / `Infinity`. Missing values are applied afterwards from a mask (`sio_apply_missing`).
 
-**Complexity / limits.** `O(w·h·channels)` to decode and rescale. The fixed `1/255` scaling
-means the stored range is always `[0,1]` whatever the file's bit depth, which is what keeps
-every downstream kernel's arithmetic meaning stable (see `ImageData`). `ATTR_PROTECTED`.
+- **HDF5** (`sciio_hdf5.c`): the object tree is listed with `H5Literate` over hard links (depth-first, name order); a dataset's datatype is classified (`H5T_INTEGER` by size and sign, `H5T_FLOAT` 2/4/8 bytes, `H5T_STRING` fixed or variable, a two-member float compound named `r`/`i` as complex, the `FALSE`/`TRUE` enum as Boolean, HDF5 2's native complex class) and read with a native memory type. A hyperslab is one `H5Sselect_hyperslab` with per-axis start/stride/count; list-valued axes read their bounding box and gather (`sio_slab_gather`). Blocks of a chunked dataset are aligned to the chunk's first dimension, so no chunk is decompressed twice.
+- **netCDF** (`sciio_netcdf.c`): groups and variables are listed with `nc_inq_grps` / `nc_inq_varids`; values are read with the typed `nc_get_vara_*` / `nc_get_vars_*` getters (the `longlong` getter widens every integer type exactly), complex `{r, i}` compounds raw into the complex buffer. The CF mask (`_FillValue` or the default fill, `missing_value`, valid range) is computed in the destination type in one pass.
+- **GRIB** (`sciio_grib.c`): `codes_count_in_file`, then messages are streamed with `codes_handle_new_from_file`; a selected message is decoded once with `codes_get_double_array` into the final buffer (`missingValue` is first set to a sentinel when a bitmap is present, so masked points are recognisable), the others are released undecoded. The shape is `{Nj, Ni}` when the grid accounts for every value, transposed when `jPointsAreConsecutive`.
+- **Parquet** (`sciio_parquet*.c`): the footer is decoded by a Thrift compact-protocol reader that skips unknown fields; for each requested column chunk the bytes are read with one `fread`, pages are decompressed (snappy / zstd / zlib) straight into the output where possible, and decoded -- PLAIN by `memcpy`, dictionary indices through the RLE/bit-packed hybrid, definition levels into a null mask -- with row groups and columns split across threads (`nd_parallel_for`; callbacks touch no `Expr` and record errors for the main thread to report).
+- **Matrix Market** (`sciio_mtx.c`): the file is memory-mapped; the body is split at line boundaries into one chunk per thread; each chunk counts its lines, a prefix sum places it, and each parses into preallocated `(row, col, value)` arrays with an exact decimal parser (Clinger's fast path, Eisel-Lemire with a 128-bit power-of-five table built once with GMP, `strtod` for the rare undecidable case). A row-major file becomes the `SparsePattern`'s `colidx` and the value buffer directly; other orders take one stable two-pass counting sort (which mirrors symmetric storage at the same time), then each row is sorted only if needed, deduplicated (first wins, or summed) and cleared of zeros. `sp_new` adopts the buffers.
+
+**Data structures.** `SioRequest` (parsed call), `SioSlab` (one `SioSel` per axis: index / range / list, resolved to 0-based start, count, stride), `SioView` (a borrowed buffer for writing), the ndarray buffer (`EXPR_NDARRAY`, presented as a packed `List` or a visible `NDArray`), and for Matrix Market the CSR `SparsePattern` (`rowptr`, `colidx` as `int32` when every column index fits) with a typed value buffer (`SPV_INT64` / `SPV_F64` / `SPV_C128`).
+
+**Complexity / limits.** Reads are `O(elements)` with one pass over the destination (plus one scan for non-finite values); hyperslabs read only the selected elements. Ranks above 32 are refused. Integer types wider than 64 bits, long doubles, compounds other than complex, opaque and reference types (HDF5), user types other than complex (netCDF), and nested schemas, `INT96`, `DECIMAL` and LZ4/LZO/Brotli (Parquet) are declined with a message rather than read approximately. Every size read from a file is validated before it sizes an allocation; a truncated or corrupt file gives `Import::fmterr` and `$Failed`, never a partial result. `ATTR_PROTECTED`.

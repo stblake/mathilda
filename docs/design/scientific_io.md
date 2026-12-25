@@ -86,10 +86,12 @@ translation unit and is strict C99). The two options were:
    pool.
 4. **Correctness is bounded explicitly.** What is not implemented is
    *declined* with `Import::pqunsup` naming the feature (nested or repeated
-   schemas, an encoding or codec not supported, INT96, a
-   `FIXED_LEN_BYTE_ARRAY` other than a recognised decimal). It is never read
-   wrongly. The supported set covers every file pyarrow, pandas, polars and
-   DuckDB write for flat numeric/string/boolean tables by default.
+   schemas, INT96, `FIXED_LEN_BYTE_ARRAY`, DECIMAL, external or encrypted
+   column data) or `Import::pqcodec` (LZ4, LZO, Brotli). It is never read
+   wrongly. The supported set -- PLAIN, dictionary, RLE, BYTE_STREAM_SPLIT and
+   the three DELTA encodings, pages V1 and V2 -- covers every file pyarrow,
+   pandas, polars and DuckDB write for flat numeric/string/boolean tables by
+   default.
 
 Codecs are optional and autodetected (`USE_SNAPPY`, `USE_ZSTD`, `USE_ZLIB`). A
 file using an absent codec gives `Import::pqcodec` and `$Failed`; Export with a
@@ -250,7 +252,9 @@ Export: an `Association` of equal-length columns, or a list of rule
 - `"RowGroupSize" -> n` rows (default 1048576, the common default);
 - `"DataFormat" -> type` or `{column -> type}`;
 - `"Dictionary" -> True` dictionary-encodes string columns (default `True`
-  for strings, never for numbers).
+  for strings, falling back to PLAIN when the dictionary does not pay; never
+  for numbers);
+- `"Metadata" -> <|key -> "value"|>` the footer's key-value metadata.
 
 ### 3.5 Matrix Market
 
@@ -280,6 +284,9 @@ Import choices:
 - **Explicit zeros are dropped**: a `SparseArray`'s canonical form never
   stores its background, and `expr_eq`/`expr_hash` rely on that uniqueness.
   `"NonzeroCount"` reports what the file stored.
+- **The background follows the field**: `0` for integer and pattern files,
+  `0.` for real and complex files, so `Normal` of a real file is a packed
+  machine matrix rather than a mixture of exact zeros and reals.
 - **Array files** (dense, column-major) give a packed matrix; the format holds
   dense data and the rest of the system calls that a packed matrix.
 - Malformed input -- a bad banner, a size line that does not parse, an index
@@ -302,7 +309,9 @@ Export:
   is square and has that symmetry (exactly, element for element), halving the
   file; `"General"` forces general storage; an explicit structure that does
   not hold is `Export::mtxsym` and `$Failed`.
-- `"Comments" -> {"line", ...}` writes comment lines.
+- `"Comments" -> {"line", ...}` writes comment lines; `"DataFormat" ->
+  "Pattern"` writes positions only; `"EntryOrder" -> "ColumnMajor"` writes
+  entries sorted by column (the order of most published collections).
 - Reals are written in the **shortest form that reads back to the same
   double** (§7), so a round trip is exact.
 
@@ -553,7 +562,10 @@ All through `mth_message`, so `Quiet` and `Check` see them:
 | `Import::mtxbad` | malformed Matrix Market input, with the line number |
 | `Import::hslab` | a hyperslab spec out of range |
 | `Export::ragged`, `Export::nonnum`, `Export::dtype`, `Export::range`, `Export::missing` | data that cannot be written as asked |
-| `Export::mtxbg`, `Export::mtxsym` | Matrix Market background / structure |
+| `Export::mtxbg`, `Export::mtxsym`, `Export::mtxdim` | Matrix Market background / structure / rank |
+| `Export::pqlen`, `Export::pqname`, `Export::pqrank`, `Export::pqdata`, `Export::pqcols`, `Export::pqenc` | Parquet: columns of different lengths, a duplicate or non-string name, a column that is not a vector, data that is not a table, over 100000 columns, an encoding failure |
+| `Export::h5write`, `Export::ncwrite`, `Export::ncdim`, `Export::attr`, `Export::enc`, `Export::gribkey`, `Export::gribgeo`, `Export::gribdata` | a library refused a write; a dimension-length conflict; a bad attribute, encoding, GRIB key, grid or field |
+| `Export::noelem`, `Export::form`, `Export::optx`, `Export::noset` | an Export element, data layout or option value the format does not take |
 | `Export::noopen` | the file could not be created |
 
 ## 10. Layout

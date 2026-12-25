@@ -408,6 +408,8 @@ Out[3]= False
 Reads a raster image file and returns an `Image`, or reads a text file.
 - `Import["file"]` — decodes PNG, JPEG, BMP, GIF, TGA, PSD, HDR or PNM by content.
 - `Import["file", "Image"]` — the same, stated explicitly.
+- HDF5, netCDF, GRIB, Parquet and Matrix Market files — see **Import / Export:
+  scientific array formats** below.
 - `Import[File["file"], ...]` — the same as the string name.
 - A missing image file is `Import::nffil` and `$Failed`; one that does not decode is `Import::fmterr` and `$Failed`.
 
@@ -535,6 +537,8 @@ Writes an `Image` to a raster image file, or a `Graphics` object to an image fil
   as `"PDF"`/`"PNG"`/`"JPEG"`).
 - `Export["file.txt", expr]` and `Export["file", expr, "Text" | "Lines" | "String"]` write
   text (see **Text export** below).
+- Arrays to HDF5, netCDF, GRIB, Parquet and Matrix Market — see **Import / Export:
+  scientific array formats** below.
 
 **Features**:
 - `Protected`.
@@ -696,6 +700,308 @@ Out[2]= Export
 ```
 
 **Wave 4 G8.** Format names are case-insensitive (`"png"` is `"PNG"`). Tables export as `"CSV"` / `"TSV"` (a `.csv` / `.tsv` file; a list of lists one row per sublist, a CSV cell holding a comma or quote quoted), and an expression as `"Package"` (a `.m` / `.wl` file, in input form, read back by Get).
+
+## Import / Export: scientific array formats
+
+`Import` and `Export` read and write five array formats: **HDF5**, **netCDF**,
+**GRIB** (editions 1 and 2), **Parquet** and **Matrix Market**. The code is in
+`src/sciio/`; the design and its reasons are in
+[`docs/design/scientific_io.md`](../../design/scientific_io.md).
+
+| format | extensions | format name | library | build switch |
+|---|---|---|---|---|
+| HDF5 | `.h5 .hdf5 .he5` | `"HDF5"` | libhdf5 | `USE_HDF5` |
+| netCDF | `.nc .nc4 .cdf` | `"NetCDF"` | libnetcdf | `USE_NETCDF` |
+| GRIB | `.grib .grb .grib2 .grb2` | `"GRIB"` | ecCodes | `USE_ECCODES` |
+| Parquet | `.parquet` | `"Parquet"` | none (native C99); snappy / zstd / zlib for codecs | `USE_SNAPPY`, `USE_ZSTD`, `USE_ZLIB` |
+| Matrix Market | `.mtx .mm` | `"MTX"`, `"MatrixMarket"` | none (native C99) | always |
+
+The format is chosen by an explicit name (`Import["f", "HDF5"]`,
+`Import["f", {"HDF5", "Datasets", "/x"}]`, `Export["f", data, "HDF5"]`), else by
+the extension. A general-purpose format named explicitly (`"Text"`, `"String"`,
+`"Lines"`, ...) still reads or writes the bytes of a file with one of these
+extensions. Every library is optional: a format whose library was not compiled in
+stays recognised and gives `Import::nolib` / `Export::nolib` and `$Failed`.
+`Import[f, "Elements"]` lists a format's elements.
+
+### Common rules
+
+**Bulk, packed, typed.** Numeric data goes between the file and a packed array in
+one bulk transfer, never element by element. `Import` returns a packed array at
+any size; `Export` writes straight from the buffer of a packed list or `NDArray`
+and packs a plain `List` once first.
+
+**Type map** (file type → memory), the names `"DataFormat"` and `"ColumnTypes"`
+report:
+
+| file type | in memory |
+|---|---|
+| `"Integer8"` ... `"Integer64"`, `"UnsignedInteger8"` ... `"UnsignedInteger32"` | exact `Integer`s (int64 buffer) |
+| `"UnsignedInteger64"` | exact `Integer`s; past 2^63 an ordinary List with big `Integer`s |
+| `"Real16"` (HDF5), `"Real32"` | single-precision buffer; the elements are the floats' exact values |
+| `"Real64"` | double-precision buffer |
+| `"ComplexReal32"`, `"ComplexReal64"` | complex buffers (HDF5/netCDF: the `{r, i}` compound) |
+| `"Boolean"` | `True` / `False` (HDF5's boolean enum, netCDF's `dtype = "bool"` convention, Parquet `BOOLEAN`) |
+| `"String"` | `String`s |
+
+Only exact widenings happen on import; a type with no faithful in-memory form
+(a long double, a compound that is not complex, an opaque type, ...) is declined
+with `Import::h5type` / `Import::nctype` / `Import::pqunsup`. On export,
+`"DataFormat" -> type` chooses the file type: integer narrowing is range-checked
+(`Export::range`), real data is never written as integers (`Export::dtype`), and
+`"Real32"` rounds.
+
+**Shapes.** Rank 0 is a scalar. An array with a zero dimension is the nested
+empty List (`"Dimensions"` still reports the stored shape). Everything is
+row-major.
+
+**Non-finite numbers.** A packed array holds finite numbers only, so an array
+holding NaN or an infinity comes back as an ordinary List with `Indeterminate`,
+`Infinity` and `-Infinity` (`ComplexInfinity` for a complex infinity); on export
+these symbols are written as NaN and ±inf.
+
+**Missing values**, option `"MissingValues"`:
+
+| value | result |
+|---|---|
+| `Automatic` (default) | missing elements are `Missing[]`, in an ordinary List; with nothing missing the array stays packed |
+| `None` | the stored values (netCDF fill values, the GRIB `missingValue` sentinel), packed |
+| a machine number of the array's kind | written at missing elements; stays packed |
+| anything else | that expression at missing elements |
+
+Missing means: netCDF elements equal to `_FillValue` (or the type's default fill
+when there is none and fill is on, bytes excepted), to `missing_value`, or
+outside `valid_min` / `valid_max` / `valid_range`; GRIB bitmap points; Parquet
+nulls. HDF5 and Matrix Market have no missing values. On export `Missing[]` is a
+netCDF fill value, a GRIB bitmap point, a Parquet null.
+
+**`"ArrayType"`** -> `"Packed"` (default) | `"NDArray"` (the same buffer as a
+visible `NDArray`, dtype kept: Real32 stays `float32`) | `"List"`.
+
+**Part specs.** Wherever a hyperslab or row subset is taken, each axis takes a
+`Part` spec: `i`, `-i` (the axis is dropped), `All`, `i ;; j`, `i ;; j ;; k`
+(`k > 0`), or a list of indices. Trailing axes default to `All`. For HDF5 and
+netCDF an index/range on every axis is one strided read of only those elements;
+a list reads its bounding range and gathers.
+
+**Safety.** Every size read from a file is checked before it sizes an allocation
+(overflow-checked, within physical memory and any `MemoryConstrained`). Long
+reads poll the interrupt, `TimeConstrained` and `MemoryConstrained` between
+blocks. A corrupt or truncated file is `Import::fmterr` (or a format-specific
+tag) and `$Failed`, never a partial array.
+
+### HDF5
+
+| element | value |
+|---|---|
+| default, `"Datasets"` | dataset paths (`"/x"`, `"/grp/y"`), depth first in name order |
+| `{"Datasets", name, s1, ...}` | a dataset (a name may omit the leading `/`; an integer picks the k-th), or a hyperslab |
+| `{"Datasets", {n1, n2, ...}}` | several datasets |
+| `"Data"`, `{"Data", k \| name, s1, ...}` | `<\|path -> array\|>`; one dataset |
+| `"Attributes"`, `{"Attributes", path}` | `<\|path -> <\|key -> value\|>\|>` for `"/"`, every group and dataset |
+| `"Groups"`, `"Dimensions"`, `"DataFormat"`, `"DataEncoding"`, `"ChunkDimensions"`, `"Summary"` | per-dataset facts |
+
+```mathematica
+In[1]:= temp = Table[N[20 + i + j/10], {i, 3}, {j, 4}];
+In[2]:= Export["/tmp/demo.h5", {"/temperature" -> temp, "/station/ids" -> {101, 102, 103}, "/station/names" -> {"north", "south", "east"}}, "Datasets"]
+Out[2]= "/tmp/demo.h5"
+In[3]:= Import["/tmp/demo.h5"]
+Out[3]= {"/station/ids", "/station/names", "/temperature"}
+In[4]:= Import["/tmp/demo.h5", "DataFormat"]
+Out[4]= <|"/station/ids" -> "Integer64", "/station/names" -> "String", "/temperature" -> "Real64"|>
+In[5]:= Import["/tmp/demo.h5", {"Datasets", "/temperature", 2 ;; 3, {1, 4}}]
+Out[5]= {{22.1, 22.4}, {23.1, 23.4}}
+In[6]:= Export["/tmp/demo2.h5", {"Datasets" -> {"/counts" -> Range[10]}, "Attributes" -> {"/counts" -> {"units" -> "events", "scale" -> 0.5}}, "DataFormat" -> {"/counts" -> "Integer16"}}, "Rules"]
+Out[6]= "/tmp/demo2.h5"
+In[7]:= Import["/tmp/demo2.h5", {"Attributes", "/counts"}]
+Out[7]= <|"scale" -> 0.5, "units" -> "events"|>
+```
+
+Export forms: an array (written as `"/Dataset1"`); `{"/a" -> a, ...}`, an
+`Association`, or a lone rule (intermediate groups are created); the `"Rules"`
+form `{"Datasets" -> ..., "Attributes" -> {path -> {key -> value}}, "DataFormat" ->
+{path -> type}, "DataEncoding" -> {path -> enc}, "ChunkDimensions" -> ...}`.
+Attribute values are strings, numbers or numeric vectors.
+
+Options: `"DataFormat"`; `CompressionLevel -> 0..9` (deflate); `"DataEncoding" ->
+"GZIP" | "Shuffle" | "Fletcher32" | {...}`; `"ChunkDimensions" -> dims` (default
+about 1 MiB, whole trailing axes first, whenever a filter is used);
+`OverwriteTarget -> "Append"` adds datasets to an existing file, replacing one of
+the same name. Complex data is written as h5py's `{r, i}` compound and Booleans as
+its `FALSE`/`TRUE` enum, so h5py reads both natively. Strings are
+variable-length UTF-8.
+
+### netCDF
+
+Reads every format libnetcdf reads (netCDF-4, the netCDF-4 classic model,
+classic, 64-bit offset, CDF5); writes netCDF-4. Variables are datasets named by
+path. Elements: the HDF5 ones (`"Datasets"`, `"Data"`, `"Attributes"` with `"/"`
+for the global attributes, `"Dimensions"`, `"DataFormat"`, `"Groups"`,
+`"Summary"`) plus `"DimensionNames"` (`<|path -> {names}|>`), `"NamedDimensions"`
+(`<|name -> length|>`, group dimensions as `"/g/name"`), `"Version"` and
+`"Metadata"`. A character variable is a String per its last axis
+(`"DataFormat"` `"Character8"`).
+
+```mathematica
+In[1]:= Export["/tmp/demo.nc", {"Datasets" -> {"lat" -> {-10., 0., 10.}, "sst" -> {{15.1, Missing[]}, {27.3, 27.9}, {16.0, 15.5}}}, "DimensionNames" -> {"lat" -> {"lat"}, "sst" -> {"lat", "lon"}}, "Attributes" -> {"sst" -> {"units" -> "degC"}}}, "Rules"]
+Out[1]= "/tmp/demo.nc"
+In[2]:= Import["/tmp/demo.nc", "DimensionNames"]
+Out[2]= <|"/lat" -> {"lat"}, "/sst" -> {"lat", "lon"}|>
+In[3]:= Import["/tmp/demo.nc", {"Datasets", "sst"}]
+Out[3]= {{15.1, Missing[]}, {27.3, 27.9}, {16.0, 15.5}}
+In[4]:= Import["/tmp/demo.nc", {"Datasets", "sst"}, "MissingValues" -> -999.]
+Out[4]= {{15.1, -999.0}, {27.3, 27.9}, {16.0, 15.5}}
+```
+
+Export takes the HDF5 forms plus `"DimensionNames" -> {path -> {names}}`, which is
+how variables share a dimension (a coordinate variable and its data); unnamed axes
+are `"<var>_dim<k>"`. Booleans are written as bytes with `dtype = "bool"`, complex
+numbers as the `{r, i}` compound, `Missing[]` as the type's default fill value
+(declared as `_FillValue`). Packed variables are read as stored;
+`"ScaleOffset" -> True` applies `scale_factor` and `add_offset` (a Real64
+result).
+
+### GRIB
+
+A GRIB file is a sequence of messages, each one field on one grid; messages are
+streamed, so only one is in memory at a time and a selection skips the others
+without decoding them.
+
+| element | value |
+|---|---|
+| default, `"Datasets"` | the messages' parameter names (the `name` key) |
+| `"Data"`, `{"Data", k}` | one field per message: an `Nj x Ni` matrix in the file's scanning order (rows normally north to south) on a grid with `Ni`, `Nj`; a vector on other grids (reduced Gaussian, unstructured, spectral). `k` is a part spec over messages |
+| `"GeoPosition"`, `{"GeoPosition", k}` | `{latitudes, longitudes}`, each in the field's shape |
+| `"Metadata"`, `{"Metadata", k}`, `{"Metadata", k, "key"}` | `shortName`, `name`, `units`, `paramId`, `typeOfLevel`, `level`, dates and times, the grid keys, `edition`, `centre`, `packingType`, `bitsPerValue`, `missingValue`, `numberOfMissing`, `numberOfValues`; or any ecCodes key by name |
+| `"Dimensions"`, `"DataFormat"`, `"MessageCount"`, `"Summary"` | per-message shapes, `"Real64"`, the count, an overview |
+
+```mathematica
+In[1]:= field = Table[N[Sin[i/5] Cos[j/7]], {i, 19}, {j, 36}];
+In[2]:= Export["/tmp/demo.grib2", field, "Metadata" -> <|"shortName" -> "2t"|>]
+Out[2]= "/tmp/demo.grib2"
+In[3]:= Import["/tmp/demo.grib2"]
+Out[3]= {"2 metre temperature"}
+In[4]:= Import["/tmp/demo.grib2", {"Data", 1}] === field
+Out[4]= True
+In[5]:= geo = Import["/tmp/demo.grib2", {"GeoPosition", 1}]; {geo[[1, 1, 1]], geo[[1, -1, 1]], geo[[2, 1, 1]], geo[[2, 1, -1]]}
+Out[5]= {90.0, -90.0, 0.0, 350.0}
+```
+
+Export writes regular latitude/longitude fields: a matrix is one message, a list
+of equal-sized matrices one message each. Options: `"Metadata" -> <|key ->
+value|>` (any ecCodes key; or a list with one Association per message);
+`"GeoPosition" -> {{lat1, lon1}, {lat2, lon2}}`, the first and last grid points
+(default `{{90, 0}, {-90, 360 - 360/Ni}}`); `"Edition" -> 1 | 2` (default 2);
+`"PackingType" -> "grid_ieee"` (default: exact, 32-bit for single-precision data,
+64-bit otherwise) or `"grid_simple"` with `"BitsPerValue" -> n` (lossy, smaller).
+`Missing[]` points are written through a bitmap.
+
+### Parquet
+
+A native C99 reader and writer (no Arrow). Flat tables of numeric, Boolean and
+string columns.
+
+| element | value |
+|---|---|
+| default | `<\|column -> values\|>`, numeric columns packed |
+| `"Data"`, `{"Data", rows}` | the rows (a packed matrix when every column has one numeric type); a row subset reads only the row groups it touches |
+| `"Columns"`, `{"Columns", c}`, `{"Columns", c, rows}` | columns by name or index (or a list of them), optionally a row subset |
+| `"ColumnLabels"`, `"ColumnTypes"`, `"Dimensions"`, `"RowGroupCount"` | names, type names, `{rows, columns}`, row groups |
+| `"Metadata"`, `"Schema"`, `"Summary"` | key-value metadata; per-column physical/logical type, repetition, encodings, compression; an overview |
+
+```mathematica
+In[1]:= Export["/tmp/demo.parquet", <|"id" -> {1, 2, 3, 4}, "x" -> {0.5, 1.5, Missing[], 3.5}, "name" -> {"a", "b", "c", "d"}|>]
+Out[1]= "/tmp/demo.parquet"
+In[2]:= Import["/tmp/demo.parquet"]
+Out[2]= <|"id" -> {1, 2, 3, 4}, "x" -> {0.5, 1.5, Missing[], 3.5}, "name" -> {"a", "b", "c", "d"}|>
+In[3]:= Import["/tmp/demo.parquet", "ColumnTypes"]
+Out[3]= {"Integer64", "Real64", "String"}
+In[4]:= Import["/tmp/demo.parquet", {"Data", 2 ;; 3}]
+Out[4]= {{2, 1.5, "b"}, {3, Missing[], "c"}}
+In[5]:= Import["/tmp/demo.parquet", {"Columns", "x"}, "MissingValues" -> -1.]
+Out[5]= {0.5, 1.5, -1.0, 3.5}
+```
+
+Read: physical types `BOOLEAN`, `INT32`, `INT64`, `FLOAT`, `DOUBLE`, `BYTE_ARRAY`
+(UTF-8 strings; `ENUM` and `JSON` as strings too), with the integer logical
+types (8/16/32/64-bit, signed or unsigned); `DATE`, `TIME` and `TIMESTAMP`
+columns come back as their stored integers (`"Schema"` names the logical type).
+Encodings `PLAIN`, `PLAIN_DICTIONARY` / `RLE_DICTIONARY`, `RLE` (levels,
+Booleans), `BYTE_STREAM_SPLIT`, `DELTA_BINARY_PACKED`, `DELTA_LENGTH_BYTE_ARRAY`
+and `DELTA_BYTE_ARRAY`; data pages V1 and V2; codecs uncompressed, Snappy, ZSTD
+and GZIP (when compiled in). Row groups and columns decode in parallel, PLAIN
+pages (compressed or not) straight into the column buffer. Declined with
+`Import::pqunsup` (never misread): nested, group or repeated schemas, `INT96`,
+`FIXED_LEN_BYTE_ARRAY` (so also UUID, FLOAT16 and fixed-length decimals), the
+`DECIMAL` logical type, column data in external files, encrypted files, and
+binary values containing a NUL byte; `Import::pqcodec` for LZ4, LZO, Brotli or a
+codec not compiled in. An unsupported column fails only when its data is
+requested; the labels, types, schema and other columns still read.
+
+Export: an `Association` or list of `name -> column` (equal lengths), a matrix
+(columns `"C1"`, `"C2"`, ...) or a vector (`"C1"`). Columns with `Missing[]` are
+written `OPTIONAL` with nulls, others `REQUIRED`; strings are dictionary-encoded
+unless that does not pay (`"Dictionary" -> False` turns it off). A list of
+mixed-type rows is transposed into columns. Options: `CompressionMethod ->
+"None"` (default) `| "Snappy" | "ZSTD" | "GZIP"`, `CompressionLevel -> n`,
+`"RowGroupSize" -> n` (default 1048576 rows), `"DataFormat" -> type` or
+`{column -> type}`, `"Metadata" -> <|key -> "value"|>` (the footer's key-value
+metadata). Complex columns are refused (`Export::dtype`); columns of different
+lengths are `Export::pqlen`. Uncompressed numeric pages are written straight from
+the column buffer.
+
+### Matrix Market
+
+| element | value |
+|---|---|
+| default, `"Data"` | a `SparseArray` (coordinate files) or a packed matrix (array files) |
+| `"Comments"` | the comment lines, without the `%` |
+| `"MatrixStructure"` | `"General"`, `"Symmetric"`, `"SkewSymmetric"`, `"Hermitian"` |
+| `"DataFormat"`, `"Dimensions"`, `"NonzeroCount"`, `"Header"`, `"Summary"` | `"Real"`/`"Integer"`/`"Complex"`/`"Pattern"`, `{rows, cols}`, the entries stored, the banner, an overview |
+
+```mathematica
+In[1]:= s = SparseArray[{{1, 1} -> 2.5, {2, 3} -> -1., {3, 2} -> 4.}, {3, 4}];
+In[2]:= Export["/tmp/demo.mtx", s, "Comments" -> {"a small example"}]
+Out[2]= "/tmp/demo.mtx"
+In[3]:= ReadString["/tmp/demo.mtx"]
+Out[3]= "%%MatrixMarket matrix coordinate real general\n%a small example\n3 4 3\n1 1 2.5\n2 3 -1\n3 2 4\n"
+In[4]:= sym = SparseArray[{{1, 1} -> 1, {2, 1} -> 7, {1, 2} -> 7, {3, 3} -> 2}, {3, 3}];
+In[5]:= Export["/tmp/sym.mtx", sym]; ReadString["/tmp/sym.mtx"]
+Out[5]= "%%MatrixMarket matrix coordinate integer symmetric\n3 3 3\n1 1 1\n2 1 7\n3 3 2\n"
+In[6]:= Normal[Import["/tmp/sym.mtx"]]
+Out[6]= {{1, 7, 0}, {7, 0, 0}, {0, 0, 2}}
+In[7]:= Normal[Import["/tmp/sym.mtx", "MatrixStructure" -> "Stored"]]
+Out[7]= {{1, 0, 0}, {7, 0, 0}, {0, 0, 2}}
+```
+
+Import: symmetric, skew-symmetric and Hermitian storage is expanded (mirrored,
+negated, conjugated) unless `"MatrixStructure" -> "Stored"`; pattern entries are
+the integer `1`; the **first** of duplicate coordinates wins, the rule
+`SparseArray[{pos -> v, ...}]` itself applies, and `"DuplicateEntries" -> "Sum"`
+adds them (what a finite-element assembler wants); explicit zeros are dropped
+(a SparseArray never stores its background). The background is `0` for integer
+and pattern files and `0.` for real and complex files, so `Normal` of a real file
+is a packed matrix. The banner is case-insensitive; comments, blank lines, CRLF
+and Fortran `D` exponents are accepted. A bad banner or size line, an index out
+of range, an unparsable value, too few or too many entries, or a nonzero diagonal
+in skew-symmetric storage is `Import::mtxbad` naming the line, and `$Failed`.
+
+Export: a `SparseArray` (background 0; rank 1 is written as an `n x 1` column)
+writes coordinate format with the field from its values (exact numbers are written
+as reals); a dense matrix writes array format, or coordinate with `"MatrixFormat"
+-> "Coordinate"`. `"MatrixStructure" -> Automatic` (default) writes symmetric,
+skew-symmetric or Hermitian storage when the matrix has that symmetry exactly;
+`"General"` forces general storage; a structure that does not hold is
+`Export::mtxsym`. `"Comments" -> {lines}`, `"DataFormat" -> "Pattern"`. Reals are
+written in the shortest form that reads back to the same double, so a round trip
+is exact.
+
+Speed: the file is memory-mapped and parsed in parallel (an exact Clinger +
+Eisel-Lemire decimal parser); a row-major file becomes the CSR buffers with no
+reordering, other orders go through one stable counting sort; Export formats in
+parallel with a Grisu2 shortest-digits printer. Against scipy.io (whose backend
+is fast_matrix_market), reading 10^7 nonzeros takes 0.46× its time and writing
+0.48× (see `benchmarks/281-scientific-io/`).
 
 ## Put
 Writes one or more expressions to a file, replacing any prior contents.

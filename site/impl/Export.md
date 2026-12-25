@@ -5,6 +5,22 @@ source: src/imageio.c
 `Import[Export[f, img]]` is a one-expression round trip). The format comes from an explicit
 third-argument string, else from the path's extension.
 
+**Scientific array formats** (HDF5, netCDF, GRIB, Parquet, Matrix Market) are offered first to
+`sciio_export` (`src/sciio/`). `Export` is packed-aware, nested-aware and int64-exact, so a packed
+list or `NDArray` -- at the top level or inside the rules / Association of a multi-dataset export --
+reaches the writer as a buffer: `sio_view_of` borrows the buffer pointer (no copy) and the library
+writes from it (`H5Dwrite`, `nc_put_var`, `codes_set_double_array`, Parquet PLAIN pages, the Matrix
+Market formatter). A plain `List` is packed once (`pack_force`, or the machine-contagion pack for
+mixed Integer/Real data); strings, Booleans, `Missing[]` and non-finite symbols take a typed fill
+pass. A requested narrower file type is range-checked in one vectorised min/max pass and converted
+in parallel (`Export::range` instead of a wrapped value). HDF5 and netCDF share one export-spec
+parser (`sio_export_spec_parse`: a bare array, named datasets, or the `"Rules"` form with
+attributes, per-dataset `"DataFormat"`, `"DataEncoding"`, `"ChunkDimensions"`, `"DimensionNames"`);
+compressed datasets get ~1 MiB chunks, whole trailing axes first. The Matrix Market writer walks the
+`SparseArray`'s CSR buffers, detects symmetric / skew-symmetric / Hermitian structure exactly, and
+formats blocks of entries in parallel (Grisu2 shortest round-trip reals) before writing them in
+order. Every other writer (text, CSV, image, graphics) receives the data materialised, as before.
+
 A `Graphics`/`Graphics3D` second argument is handled first. **PDF** of 2D graphics goes through
 `graphics_export_pdf`, a dependency-free built-in vector emitter — no external library and no
 display, so it works headless; a 3D scene has no vector projection and is declined. **PNG/JPEG**
