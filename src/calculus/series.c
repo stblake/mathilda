@@ -7113,6 +7113,45 @@ static Expr* series_compose_impl(Expr* outer, Expr* inner, int* st) {
         u = S;
     }
 
+    /* A coefficient may itself depend on the outer variable x -- the Log[x]
+     * of x Log[x] = SeriesData[x, 0, {Log[x]}, 1, ..] -- and F(S) then needs
+     * S substituted there as well: c_k(x) becomes c_k(S), evaluated through
+     * the SeriesData arithmetic (Log[S] composes into Log[t^2] + t - .. for
+     * S = t^2 + t^3 + ..).  Left as it was, Log[x] stayed in a series in t.
+     * A coefficient that does not come out as a series in t, or as a
+     * constant, declines.  The variable replaced by S is the formal one:
+     * x itself, or 1/x for Power[x, -1] (a series at infinity in the form
+     * Series builds), where x is then 1/S. */
+    Expr* xb = series_base_var(oa[0]);
+    Expr* xval = NULL;                           /* the value of xb, owned */
+    if (xb == oa[0]) xval = expr_copy(inner);
+    else if (xb && oa[0]->data.function.args[1]->type == EXPR_INTEGER &&
+             oa[0]->data.function.args[1]->data.integer == -1)
+        xval = mk_power(expr_copy(inner), expr_new_integer(-1));
+    Expr** cfs = NULL;                           /* owned substituted copies */
+    bool cf_ok = true;
+    for (size_t k = 0; k < n && cf_ok; k++) {
+        if (!xb || expr_free_of(cf[k], xb)) continue;
+        if (!xval) { cf_ok = false; break; }
+        if (!cfs) {
+            cfs = calloc(n, sizeof(Expr*));
+            for (size_t j = 0; j < n; j++) cfs[j] = expr_copy(cf[j]);
+        }
+        Expr* r = replace_all_of(cf[k], xb, xval);
+        if (!is_series_data(r) && series_mentions_head(r, SYM_SeriesData)) cf_ok = false;
+        expr_free(cfs[k]);
+        cfs[k] = r;
+    }
+    if (xval) expr_free(xval);
+    if (!cf_ok || (cfs && u->coef_count == 0)) {
+        /* (an x-dependent coefficient of an empty u, Log[O[t]^2], is
+         * unbounded) */
+        if (cfs) { for (size_t j = 0; j < n; j++) expr_free(cfs[j]); free(cfs); }
+        so_free(u);
+        return NULL;
+    }
+    if (cfs) cf = cfs;
+
     Expr* out = NULL;
     if (u->coef_count == 0) {
         out = sc_compose_empty(cf, n, nmin, N, d, u);
@@ -7123,11 +7162,14 @@ static Expr* series_compose_impl(Expr* outer, Expr* inner, int* st) {
 
     SeriesObj* Y = sc_root(u, d);
     so_free(u);
-    if (!Y) return NULL;
-    int64_t cap;                                 /* the outer O-term, O(y^(N - 0)) */
-    bool ovf = ci_mul_i64(N, Y->nmin, &cap);
+    int64_t cap = 0;                             /* the outer O-term, O(y^(N - 0)) */
+    bool ovf = !Y || ci_mul_i64(N, Y->nmin, &cap);
     Expr* ye = ovf ? NULL : so_to_expr(Y);
-    if (!ye) { so_free(Y); return NULL; }
+    if (!ye) {
+        so_free(Y);
+        if (cfs) { for (size_t j = 0; j < n; j++) expr_free(cfs[j]); free(cfs); }
+        return NULL;
+    }
 
     /* P(y) = sum_k c_k y^k by Horner, through the SeriesData arithmetic. */
     Expr* acc = NULL;
@@ -7145,6 +7187,7 @@ static Expr* series_compose_impl(Expr* outer, Expr* inner, int* st) {
     so_free(O);
     so_free(Y);
     expr_free(ye);
+    if (cfs) { for (size_t j = 0; j < n; j++) expr_free(cfs[j]); free(cfs); }
     if (!oterm) { if (acc) expr_free(acc); return NULL; }
     out = acc ? simp(mk_plus(acc, oterm)) : oterm;
     if (!is_series_data(out)) { expr_free(out); return NULL; }
