@@ -1127,6 +1127,14 @@ static SeriesObj* so_inv_symbolic_poly(SeriesObj* a, size_t N) {
     return r;
 }
 
+/* Raised when an inversion or fractional power meets a series that is zero
+ * to its whole order (1/(x^20 + x^21) expanded to O[x]^13): the operation has
+ * no leading term to work from and declines, but the same expansion at a
+ * higher internal order succeeds.  do_series_single_dense clears it before an
+ * expansion and, when the expansion declines with it raised, retries at a
+ * wider order instead of leaving the call unevaluated. */
+static int g_so_vanished = 0;
+
 static SeriesObj* so_inv(SeriesObj* a_in) {
     SeriesObj* a = so_copy_trimmed(a_in);
     /* A symbolic leading coefficient that is identically zero (Sin[a]^2 +
@@ -1144,7 +1152,7 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
         so_set_coef(a, 0, expr_new_integer(0));
         so_trim_leading_exact(a);
     }
-    if (a->coef_count == 0) { so_free(a); return NULL; }
+    if (a->coef_count == 0) { so_free(a); g_so_vanished = 1; return NULL; }
 
     /* Single-term inversion: 1/(c (x-x0)^nmin) = (1/c) (x-x0)^-nmin.  The
      * RELATIVE accuracy carries over (order - nmin terms past the leading
@@ -1743,7 +1751,7 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
     }
 
     SeriesObj* s = so_copy_trimmed(s_in);
-    if (s->coef_count == 0) { so_free(s); return NULL; }
+    if (s->coef_count == 0) { so_free(s); g_so_vanished = 1; return NULL; }
     Expr* a0 = s->coefs[0];
 
     /* Build u = s / (a0 * (x-x0)^(nmin/den)) - 1, a series with nmin >= 1. */
@@ -9215,10 +9223,19 @@ static Expr* do_series_single(Expr* f, Expr* x, Expr* x0, int64_t n, bool leadin
         if (!r || g_so_overflow) {
             if (r) expr_free(r);
             r = NULL;
-            mth_message("Series", "pgrid",
-                        "the expansion needs fractional exponents on a grid finer than %lld "
-                        "coefficient slots can hold; the call is left unevaluated.",
-                        (long long)SO_DENSE_MAX);
+            /* With no fractional exponent of x in the input (q <= 1) the grid
+             * ran out because of the ORDER (Series[Exp[x], {x, 0, 10^8}]),
+             * which the fractional-exponent message misdescribed. */
+            if (q <= 1)
+                mth_message("Series", "ordlim",
+                            "the expansion to order %lld needs more than %lld coefficient "
+                            "slots; the call is left unevaluated.",
+                            (long long)n, (long long)SO_DENSE_MAX);
+            else
+                mth_message("Series", "pgrid",
+                            "the expansion needs fractional exponents on a grid finer than %lld "
+                            "coefficient slots can hold; the call is left unevaluated.",
+                            (long long)SO_DENSE_MAX);
         }
     }
     so_guard_leave(saved);
@@ -10012,6 +10029,8 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
      * tight pad only in the residues that actually need it. */
     bool x0_is_numeric = expr_is_numeric_like(x0_use);
     int64_t pad = x0_is_numeric ? 12 : 2;
+    /* Budget of a blind widening retry (below): input leaves times order. */
+#define SERIES_BLIND_RETRY_WORK INT64_C(4096)
 
     /* The pad is a guess: every order of pole that flows through so_inv /
      * so_mul (an Apart-merged denominator e^7 + e^8, 1/e^k squared up by
@@ -10022,10 +10041,25 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
      * and SeriesCoefficient read the missing e^-1 coefficient as 0 -- a
      * zero residue that made ParallelMixedTower certify an elementary
      * integral non-elementary.  So measure the shortfall and re-expand with
-     * the pad widened by exactly that much.  Numeric centres only: the tight
-     * symbolic-centre pad is deliberate (see above; residue.c compensates
-     * there).  The loop is bounded by rounds, not by order -- each round
-     * adds the measured deficit, which is finite for a fixed input. */
+     * the pad widened by exactly that much.  The same holds at a SYMBOLIC
+     * centre: Series[(Sin[x-a]-(x-a))/(x-a)^7, {x,a,0}] came back with every
+     * term lost (O[x-a]^-5) and SeriesCoefficient then read zeros out of the
+     * gap.  The tight symbolic pad stays (see above), so a symbolic centre
+     * pays for a wider expansion only when the first one is measurably short
+     * -- the common, DSolve-style expansion that already reaches its O-term
+     * costs nothing extra.  The loop is bounded by rounds, not by order --
+     * each round adds the measured deficit, which is finite for a fixed input.
+     *
+     * Two more shortfalls have no deficit to measure, and widen geometrically
+     * (the part of the internal order beyond the request doubles per round):
+     *   - the leading-term form x -> x0 found no nonzero coefficient at all
+     *     (Series[x^20, x -> 0] is zero to the default internal order);
+     *   - the expansion declined because a denominator or a fractional-power
+     *     base vanished to the whole internal order (g_so_vanished:
+     *     1/(x^20 + x^21), x^13/Sin[x^13] at {x, 0, 0}).
+     * Neither retries past the round bound or the work budget below; a
+     * leading-term call that still finds nothing is left unevaluated rather
+     * than answered with a series that claims nothing (an empty O-term). */
     /* Side of the expansion point, for the branch phase of fractional powers
      * (so_pow_lead_coef): +Infinity is the u = 1/x > 0 remap; at a finite
      * point only an assumption (x > x0 / x < x0) decides it. */
@@ -10038,10 +10072,16 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
     }
     SeriesObj* s = NULL;
     int64_t internal_order = order + pad;
+    /* The Taylor-via-D kernel stops at target_order + 2 whatever the pad
+     * (its coefficients are independent, so padding them buys nothing in one
+     * pass), so a widening round raises the target with the order: otherwise
+     * f[x]/x^3 at {x, 0, 0} stayed one term short however wide the pad. */
+    int64_t ctx_target = order;
+    int64_t f_leaves = -1;                 /* size of f_use, once a blind retry asks */
     SeriesCtx ctx;
     for (int round = 0; ; round++) {
         SeriesCtx c0 = {
-            x_use, x0_use, internal_order, order,
+            x_use, x0_use, internal_order, ctx_target,
             /* allow_branch_wrap */ true,
             /* pending_add_const  */ NULL,
             /* pending_log_coef   */ NULL,
@@ -10050,18 +10090,56 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
             /* tsign */ tsign,
         };
         ctx = c0;
+        int saved_vanished = g_so_vanished;
+        g_so_vanished = 0;
         s = series_expand(f_use, &ctx);
-        if (!s || !x0_is_numeric || leading_only || round >= 4) break;
-        int64_t want = target_exp_n * s->den + 1;           /* numerator units */
-        if (s->order >= want) break;
-        int64_t deficit = (want - s->order + s->den - 1) / s->den;  /* exponent units */
-        if (deficit <= 0) break;
+        bool vanished = g_so_vanished != 0;
+        g_so_vanished = saved_vanished;
+        if (round >= 4 || g_so_overflow) break;
+        int64_t grow;                                       /* exponent units */
+        bool blind = false;                                 /* no deficit measured */
+        if (!s) {
+            if (!vanished) break;                           /* a genuine decline */
+            grow = pad << round;
+            blind = true;
+        } else if (leading_only) {
+            if (so_first_nonzero_exp(s, s->nmin) != INT64_MAX) break;
+            grow = pad << round;
+            blind = true;
+        } else {
+            int64_t want;                                   /* numerator units */
+            if (ci_mul_i64(target_exp_n, s->den, &want) || want == INT64_MAX) break;
+            want += 1;
+            if (s->order >= want) break;
+            grow = (want - s->order + s->den - 1) / s->den;
+            if (grow <= 0) break;
+        }
         if (ctx.pending_add_const) { expr_free(ctx.pending_add_const); ctx.pending_add_const = NULL; }
         if (ctx.pending_log_coef) { expr_free(ctx.pending_log_coef); ctx.pending_log_coef = NULL; }
         if (ctx.pending_discriminator) { expr_free(ctx.pending_discriminator); ctx.pending_discriminator = NULL; }
+        if (s) { so_free(s); s = NULL; }
+        int64_t next;
+        if (ci_add_i64(internal_order, grow, &next) || next - order > 16 * SERIES_ORDER_SLACK) break;
+        /* A blind retry may be a long way from the order it needs: g[f[x]]
+         * with f, g compositions of six trigonometric heads vanishes to
+         * x^165, and re-expanding that whole tree at order 100-200 is
+         * minutes of work that Limit's series probe (which escalates its own
+         * order and moves on when Series declines) used to skip.  So a blind
+         * retry is taken only while its work -- input size times order -- is
+         * small; a small input such as 1/(x^20 + x^21) retries freely.  A
+         * measured deficit is never gated: it is what the result lacks. */
+        if (blind) {
+            if (f_leaves < 0) f_leaves = so_leaf_count(f_use);
+            if (f_leaves > SERIES_BLIND_RETRY_WORK / next) break;
+        }
+        internal_order = next;
+        ctx_target += grow;
+    }
+    /* A leading-term call whose expansion is zero to every order tried has no
+     * leading term to report: leave it unevaluated. */
+    if (s && leading_only && so_first_nonzero_exp(s, s->nmin) == INT64_MAX) {
         so_free(s);
         s = NULL;
-        internal_order += deficit;
     }
     Expr* result = NULL;
     if (s) {
@@ -10069,15 +10147,17 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
          * non-zero coefficient at exponent e1, then the next at e2, and
          * place the O-term at e2 (or e1+1 if no next term within the
          * internal expansion, or at the original target otherwise). */
+        /* so_first_nonzero_exp counts in grid steps of 1/den, so the O-term
+         * is placed in grid units too: at the next nonzero term, else one
+         * whole exponent past the leading one (Sqrt[x] + x -> Sqrt[x] +
+         * O[x]; reading the grid step as an exponent put it at x^2).  It is
+         * never placed below x^1. */
+        int64_t lead_target_num = 0;
         if (leading_only) {
-            int64_t e1 = so_first_nonzero_exp(s, 0);
-            int64_t new_target = 1;
-            if (e1 != INT64_MAX) {
-                int64_t e2 = so_first_nonzero_exp(s, e1 + 1);
-                new_target = (e2 != INT64_MAX) ? e2 : (e1 + 1);
-                if (new_target < 1) new_target = 1;
-            }
-            target_exp_n = new_target;
+            int64_t e1 = so_first_nonzero_exp(s, s->nmin);  /* found: checked above */
+            int64_t e2 = so_first_nonzero_exp(s, e1 + 1);
+            lead_target_num = (e2 != INT64_MAX) ? e2 : e1 + s->den;
+            if (lead_target_num < s->den) lead_target_num = s->den;
         }
         /* Truncate to the user-facing O-term exponent.
          * User asked for x^target_exp_n to be the first dropped term.
@@ -10087,9 +10167,12 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
          * the next valid step beyond target_exp_n. */
         int64_t target_num;
         if (leading_only) {
-            target_num = target_exp_n * s->den;  /* O-term exactly at target_exp_n. */
+            target_num = lead_target_num;        /* O-term exactly there. */
+        } else if (ci_mul_i64(target_exp_n, s->den, &target_num) ||
+                   target_num == INT64_MAX) {
+            target_num = INT64_MAX;              /* past any real order: keep all */
         } else {
-            target_num = target_exp_n * s->den + 1;
+            target_num += 1;
         }
         if (s->order > target_num) {
             SeriesObj* t = so_alloc(s->x, s->x0, s->nmin, target_num, s->den);
@@ -10333,6 +10416,178 @@ static Expr* series_restore_exact_points(Expr* out, const Expr* res) {
     return out;
 }
 
+/* ComplexInfinity, or an infinity in a non-real direction (DirectedInfinity[I]
+ * evaluates to I Infinity, DirectedInfinity[1 + I] to (1 + I)/Sqrt[2]
+ * Infinity); +-Infinity are the real ones. */
+static bool series_is_complex_infinity(const Expr* x0) {
+    if (x0->type == EXPR_SYMBOL) return x0->data.symbol.name == SYM_ComplexInfinity;
+    if (x0->type != EXPR_FUNCTION) return false;
+    if (x0->data.function.head->type == EXPR_SYMBOL &&
+        x0->data.function.head->data.symbol.name == SYM_DirectedInfinity)
+        return true;
+    switch (infinity_direction(x0, NULL)) {
+        case INF_DIR_I: case INF_DIR_NEG_I: case INF_DIR_CINF: case INF_DIR_OTHER:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* Is e a rational function of x: built from x and x-free subexpressions by
+ * Plus, Times and integer Powers? */
+static bool series_rational_in(const Expr* e, const Expr* x) {
+    if (expr_free_of((Expr*)e, (Expr*)x)) return true;
+    if (e->type == EXPR_SYMBOL) return expr_eq((Expr*)e, (Expr*)x);
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    if (h == SYM_Power)
+        return n == 2 && e->data.function.args[1]->type == EXPR_INTEGER &&
+               series_rational_in(e->data.function.args[0], x);
+    if (h != SYM_Plus && h != SYM_Times) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!series_rational_in(e->data.function.args[i], x)) return false;
+    return true;
+}
+
+/* Series[body, specs[0], ..., specs[n-1], Assumptions -> assm], evaluated.
+ * Consumes `body`; borrows the specs and assm. */
+static Expr* series_call_rest(Expr* body, Expr** specs, size_t n, Expr* assm) {
+    size_t extra = assm ? 1 : 0;
+    Expr** args = calloc(n + 1 + extra, sizeof(Expr*));
+    args[0] = body;
+    for (size_t j = 0; j < n; j++) args[j + 1] = expr_copy(specs[j]);
+    if (assm) args[n + 1] = mk_fn2("Rule", mk_symbol("Assumptions"), expr_copy(assm));
+    Expr* call = expr_new_function(mk_symbol("Series"), args, n + 1 + extra);
+    free(args);
+    return eval_and_free(call);
+}
+
+/* Does e contain a SeriesData in the variable x? */
+static bool series_has_sd_in(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (is_series_data(e) && expr_eq(e->data.function.args[0], (Expr*)x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (series_has_sd_in(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* Is e free of the variable of every spec in specs[0..n)? */
+static bool series_free_of_spec_vars(const Expr* e, Expr** specs, size_t n) {
+    for (size_t j = 0; j < n; j++) {
+        Expr* v; Expr* v0; int64_t k; bool lead;
+        if (!parse_series_spec(specs[j], &v, &v0, &k, &lead)) return false;
+        if (!expr_free_of((Expr*)e, v)) return false;
+    }
+    return true;
+}
+
+/* Apply the remaining expansion specs of a multivariate Series to the result
+ * `r` of the expansion in the outer variable x.  Consumes r; returns the
+ * result, or NULL to leave the whole call unevaluated.
+ *
+ *   - SeriesData in x: each coefficient is expanded in the remaining
+ *     variables (the coefficients are what depend on them).
+ *   - No SeriesData in x anywhere (r free of x, or a body whose x-dependence
+ *     is not a power series, x^a E^y): r as a whole is expanded in the
+ *     remaining variables -- x is a constant to them.
+ *   - Times around one SeriesData in x: a factor free of x but not of the
+ *     remaining variables is a constant of the x-expansion, so it is
+ *     multiplied into the coefficients before they are expanded; a factor
+ *     free of the remaining variables (x^a) stays outside untouched.
+ *   - Plus: each term on its own, by the same rules, except that a term
+ *     without a SeriesData in x must be free of the remaining variables (a
+ *     series in y could not be added to a series in x with series-in-y
+ *     coefficients without restructuring both).
+ * Anything else -- a factor depending on both x and an inner variable
+ * outside the series, two series factors -- declines: answering with the
+ * inner variables left unexpanded would silently skip them. */
+/* A fresh copy of the SeriesData sd with each coefficient c replaced by
+ * Series[factor c, specs...] (factor omitted when NULL).  Borrows sd. */
+static Expr* series_sd_map_rest(const Expr* sd, const Expr* factor, Expr** specs,
+                                size_t n, Expr* assm) {
+    const Expr* cl = sd->data.function.args[2];
+    size_t k = cl->data.function.arg_count;
+    Expr** nc = malloc(sizeof(Expr*) * (k ? k : 1));
+    for (size_t i = 0; i < k; i++) {
+        Expr* c = expr_copy(cl->data.function.args[i]);
+        if (factor) c = mk_times(expr_copy((Expr*)factor), c);
+        nc[i] = series_call_rest(c, specs, n, assm);
+    }
+    Expr* list = expr_new_function(mk_symbol("List"), nc, k);
+    free(nc);
+    Expr* sargs[6] = { expr_copy(sd->data.function.args[0]),
+                       expr_copy(sd->data.function.args[1]), list,
+                       expr_copy(sd->data.function.args[3]),
+                       expr_copy(sd->data.function.args[4]),
+                       expr_copy(sd->data.function.args[5]) };
+    return mk_fn(mk_symbol("SeriesData"), sargs, 6);
+}
+
+static bool series_is_sd_in(const Expr* e, const Expr* x) {
+    return is_series_data(e) && expr_eq(e->data.function.args[0], (Expr*)x) &&
+           has_symbol_head(e->data.function.args[2], "List");
+}
+
+static Expr* series_inner_specs(Expr* r, Expr* x, Expr** specs, size_t n, Expr* assm) {
+    if (!r) return NULL;
+    if (series_is_sd_in(r, x)) {
+        Expr* out = series_sd_map_rest(r, NULL, specs, n, assm);
+        expr_free(r);
+        return out;
+    }
+    if (!series_has_sd_in(r, x)) return series_call_rest(r, specs, n, assm);
+    bool is_times = has_symbol_head(r, "Times");
+    if (!is_times && !has_symbol_head(r, "Plus")) { expr_free(r); return NULL; }
+    size_t m = r->data.function.arg_count;
+    if (is_times) {
+        size_t sd_at = m;
+        Expr* absorb = NULL;            /* product of the factors to push in */
+        for (size_t i = 0; i < m; i++) {
+            Expr* a = r->data.function.args[i];
+            if (series_has_sd_in(a, x)) {
+                if (sd_at != m || !series_is_sd_in(a, x)) { sd_at = m + 1; break; }
+                sd_at = i;
+            } else if (!series_free_of_spec_vars(a, specs, n)) {
+                if (!expr_free_of(a, x)) { sd_at = m + 1; break; }
+                absorb = absorb ? mk_times(absorb, expr_copy(a)) : expr_copy(a);
+            }
+        }
+        if (sd_at >= m) { if (absorb) expr_free(absorb); expr_free(r); return NULL; }
+        Expr* nsd = series_sd_map_rest(r->data.function.args[sd_at], absorb, specs, n, assm);
+        if (absorb) expr_free(absorb);
+        Expr** fs = calloc(m, sizeof(Expr*));
+        size_t k = 0;
+        for (size_t i = 0; i < m; i++) {
+            Expr* a = r->data.function.args[i];
+            if (i == sd_at) fs[k++] = nsd;
+            else if (series_free_of_spec_vars(a, specs, n)) fs[k++] = expr_copy(a);
+        }
+        Expr* prod = expr_new_function(mk_symbol("Times"), fs, k);
+        free(fs);
+        expr_free(r);
+        return simp(prod);
+    }
+    Expr** ts = calloc(m, sizeof(Expr*));
+    for (size_t i = 0; i < m; i++) {
+        Expr* a = r->data.function.args[i];
+        Expr* t = NULL;
+        if (series_has_sd_in(a, x)) t = series_inner_specs(expr_copy(a), x, specs, n, assm);
+        else if (series_free_of_spec_vars(a, specs, n)) t = expr_copy(a);
+        if (!t) {
+            for (size_t j = 0; j < i; j++) expr_free(ts[j]);
+            free(ts);
+            expr_free(r);
+            return NULL;
+        }
+        ts[i] = t;
+    }
+    Expr* sum = expr_new_function(mk_symbol("Plus"), ts, m);
+    free(ts);
+    expr_free(r);
+    return simp(sum);
+}
+
 Expr* builtin_series(Expr* res) {
     /* Assumptions :> a is Assumptions -> a (it was taken for one more
      * expansion spec and threaded into every coefficient); Assumptions ->
@@ -10444,6 +10699,25 @@ Expr* builtin_series(Expr* res) {
         if (!parse_series_spec(specs[0], &x_arg, &x0_arg, &n_val, &leading)) {
             free(specs); assume_ctx_free(actx); return NULL;
         }
+        /* ComplexInfinity, or DirectedInfinity in a non-real direction (the
+         * real ones evaluate to +-Infinity): the finite-point machinery read
+         * the point as a number (Exp[ComplexInfinity] -> Indeterminate
+         * coefficients; 1/x came out as O[x]^3).  A rational function has
+         * one Laurent expansion in 1/x valid in every direction, the one at
+         * +Infinity, so that is the answer; anything else -- Exp's essential
+         * singularity, a branch point whose phase depends on the direction --
+         * stays unevaluated. */
+        if (series_is_complex_infinity(x0_arg)) {
+            Expr* out = NULL;
+            if (series_rational_in(f, x_arg)) {
+                Expr* inf = mk_symbol("Infinity");
+                out = do_series_single(f, x_arg, inf, n_val, leading, actx);
+                expr_free(inf);
+            }
+            free(specs);
+            assume_ctx_free(actx);
+            return out;
+        }
         Expr* out = do_series_single(f, x_arg, x0_arg, n_val, leading, actx);
         free(specs);
         assume_ctx_free(actx);
@@ -10455,41 +10729,22 @@ Expr* builtin_series(Expr* res) {
      * expand in x first, getting coefs that are expressions in y, then
      * expand each coef in y. */
     Expr* x_arg; Expr* x0_arg; int64_t n_val; bool leading;
-    if (!parse_series_spec(specs[0], &x_arg, &x0_arg, &n_val, &leading)) {
+    if (!parse_series_spec(specs[0], &x_arg, &x0_arg, &n_val, &leading) ||
+        series_is_complex_infinity(x0_arg)) {
         free(specs); assume_ctx_free(actx); return NULL;
     }
     Expr* outer = do_series_single(f, x_arg, x0_arg, n_val, leading, actx);
     if (!outer) { free(specs); assume_ctx_free(actx); return NULL; }
 
-    /* outer is SeriesData[x, x0, {a0, a1, ...}, 0, n+1, 1]. Recurse on
-     * each coefficient with the remaining specs (forwarding the Assumptions
-     * option so the inner variables see it too). */
-    if (!has_symbol_head(outer, "SeriesData") || outer->data.function.arg_count != 6) {
-        free(specs);
-        assume_ctx_free(actx);
-        return outer;
-    }
-    Expr* coefs = outer->data.function.args[2];
-    for (size_t i = 0; i < coefs->data.function.arg_count; i++) {
-        /* Build Series[ai, spec_y, spec_z, ..., Assumptions -> assm]. */
-        size_t rest = spec_count - 1;
-        size_t extra = assm ? 1 : 0;
-        Expr** new_args = calloc(rest + 1 + extra, sizeof(Expr*));
-        new_args[0] = expr_copy(coefs->data.function.args[i]);
-        for (size_t j = 0; j < rest; j++) new_args[j + 1] = expr_copy(specs[j + 1]);
-        if (assm) {
-            new_args[rest + 1] = mk_fn2("Rule", mk_symbol("Assumptions"),
-                                        expr_copy(assm));
-        }
-        Expr* call = expr_new_function(mk_symbol("Series"), new_args, rest + 1 + extra);
-        free(new_args);
-        Expr* expanded = eval_and_free(call);
-        expr_free(coefs->data.function.args[i]);
-        coefs->data.function.args[i] = expanded;
-    }
+    /* outer is usually SeriesData[x, x0, {a0, a1, ...}, ...], but it may also
+     * be free of x (Series[Exp[y], {x,0,2}, {y,0,2}]) or a SeriesData under
+     * a prefactor (x^a SeriesData[x, ...] for x^a Exp[x+y]); each shape gets
+     * the remaining specs applied (series_inner_specs), forwarding the
+     * Assumptions option so the inner variables see it too. */
+    Expr* out = series_inner_specs(outer, x_arg, specs + 1, spec_count - 1, assm);
     free(specs);
     assume_ctx_free(actx);
-    return outer;
+    return out;
 }
 
 /* SeriesCoefficient[f, {x, x0, k}] -- the coefficient of (x - x0)^k in the
@@ -10560,32 +10815,97 @@ static Expr* sd_coefficient(const Expr* sd, const Expr* const* idx, size_t nidx)
     return sd_coefficient(c, idx + 1, nidx - 1);
 }
 
+/* Does e contain a SeriesCoefficient call (an inner level that declined)? */
+static bool sc_contains_seriescoefficient(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (has_symbol_head((Expr*)e, "SeriesCoefficient")) return true;
+    if (sc_contains_seriescoefficient(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (sc_contains_seriescoefficient(e->data.function.args[i])) return true;
+    return false;
+}
+
+static bool sc_is_assumptions_rule(const Expr* e) {
+    return has_symbol_head((Expr*)e, "Rule") && e->data.function.arg_count == 2 &&
+           e->data.function.args[0]->type == EXPR_SYMBOL &&
+           e->data.function.args[0]->data.symbol.name == SYM_Assumptions;
+}
+
 Expr* builtin_seriescoefficient(Expr* res) {
-    /* SeriesCoefficient[f, {x, x0, m}, {y, y0, n}, ...]: the coefficient of
-     * x^m in f, then of y^n in that, ... (audit SeriesCoefficient#1).  The
-     * innermost call is the first spec, as in Series. */
-    if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 3) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+
+    /* SeriesCoefficient[f, spec_1, ..., spec_k, Assumptions -> a].  The
+     * option is the Assumptions of the underlying Series: the single-spec
+     * call is evaluated with $Assumptions bound to it (the default of that
+     * option), which every assumption reader of Series consults. */
+    if (res->data.function.arg_count >= 3) {
         size_t argc = res->data.function.arg_count;
+        Expr* assm = NULL;
+        size_t nspec = 0;
         for (size_t i = 1; i < argc; i++) {
             Expr* sp = res->data.function.args[i];
+            if (sc_is_assumptions_rule(sp)) { assm = sp->data.function.args[1]; continue; }
             if (!has_symbol_head(sp, "List") || sp->data.function.arg_count != 3) return NULL;
+            nspec++;
         }
-        Expr* cur = expr_new_function(mk_symbol("SeriesCoefficient"),
-                        (Expr*[]){ expr_copy(res->data.function.args[0]),
-                                   expr_copy(res->data.function.args[1]) }, 2);
-        for (size_t i = 2; i < argc; i++)
-            cur = expr_new_function(mk_symbol("SeriesCoefficient"),
-                      (Expr*[]){ cur, expr_copy(res->data.function.args[i]) }, 2);
+        if (nspec == 0) return NULL;
+        if (nspec == 1) {
+            Expr* spec = NULL;
+            for (size_t i = 1; i < argc; i++)
+                if (!sc_is_assumptions_rule(res->data.function.args[i]))
+                    spec = res->data.function.args[i];
+            Expr* inner = mk_fn2("SeriesCoefficient", expr_copy(res->data.function.args[0]),
+                                 expr_copy(spec));
+            Expr* bind = mk_fn2("Set", mk_symbol("$Assumptions"), expr_copy(assm));
+            Expr* blk = mk_fn2("Block", mk_fn(mk_symbol("List"), &bind, 1), inner);
+            Expr* r = eval_and_free(blk);
+            if (eval_is_inflight_unwind(r)) return r;
+            if (sc_contains_seriescoefficient(r)) { expr_free(r); return NULL; }
+            return r;
+        }
+        /* SeriesCoefficient[f, {x, x0, m}, {y, y0, n}, ...]: the coefficient
+         * of x^m in f, then of y^n in that, ... (audit SeriesCoefficient#1);
+         * the first spec is taken first, as in Series.  Each level is
+         * evaluated before the next one is built: a level that declines
+         * leaves the whole call unevaluated, where nesting the calls had the
+         * next level expand -- and differentiate -- the unevaluated inner
+         * SeriesCoefficient as an unknown function. */
+        Expr* cur = expr_copy(res->data.function.args[0]);
+        for (size_t i = 1; i < argc; i++) {
+            Expr* sp = res->data.function.args[i];
+            if (sc_is_assumptions_rule(sp)) continue;
+            Expr* call = assm
+                ? expr_new_function(mk_symbol("SeriesCoefficient"),
+                      (Expr*[]){ cur, expr_copy(sp),
+                                 mk_fn2("Rule", mk_symbol("Assumptions"), expr_copy(assm)) }, 3)
+                : mk_fn2("SeriesCoefficient", cur, expr_copy(sp));
+            cur = eval_and_free(call);
+            if (eval_is_inflight_unwind(cur)) return cur;
+            if (sc_contains_seriescoefficient(cur)) { expr_free(cur); return NULL; }
+        }
         return cur;
     }
-    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
 
     /* SeriesCoefficient[series, n] / [series, {n1, n2, ...}]: read the
-     * coefficient out of an already-computed SeriesData. */
+     * coefficient out of an already-computed SeriesData.  The spec form
+     * SeriesCoefficient[series, {x, x0, n}] in the series' own variable and
+     * point reads it the same way; past the O-term the series carries no
+     * information, and that call stays unevaluated. */
     {
         Expr* f0 = res->data.function.args[0];
         Expr* n0 = res->data.function.args[1];
-        if (has_symbol_head(f0, "SeriesData")) {
+        if (has_symbol_head(f0, "SeriesData") && f0->data.function.arg_count == 6) {
+            if (has_symbol_head(n0, "List") && n0->data.function.arg_count == 3 &&
+                expr_eq(n0->data.function.args[0], f0->data.function.args[0])) {
+                if (!expr_eq(n0->data.function.args[1], f0->data.function.args[1]))
+                    return NULL;
+                Expr* r = sd_coefficient(f0, (const Expr* const*)&n0->data.function.args[2], 1);
+                if (r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_Indeterminate) {
+                    expr_free(r);
+                    return NULL;
+                }
+                return r;
+            }
             if (has_symbol_head(n0, "List") && n0->data.function.arg_count >= 1)
                 return sd_coefficient(f0, (const Expr* const*)n0->data.function.args,
                                       n0->data.function.arg_count);
@@ -10772,47 +11092,82 @@ Expr* builtin_seriescoefficient(Expr* res) {
     Expr* f    = res->data.function.args[0];
     Expr* spec = res->data.function.args[1];
 
-    Expr* x_arg; Expr* x0_arg; int64_t k; bool leading;
-    if (!parse_series_spec(spec, &x_arg, &x0_arg, &k, &leading)) return NULL;
-    if (leading) return NULL;  /* {x, x0} 2-arg form has no coefficient index */
-
-    /* Expand to an order that includes (x - x0)^k. */
-    int64_t order = k > 0 ? k : 0;
-    Expr** sp = calloc(3, sizeof(Expr*));
-    sp[0] = expr_copy(x_arg);
-    sp[1] = expr_copy(x0_arg);
-    sp[2] = expr_new_integer(order);
-    Expr* spec2 = expr_new_function(mk_symbol("List"), sp, 3);
-    free(sp);
-    Expr* call = expr_new_function(mk_symbol("Series"),
-                     (Expr*[]){ expr_copy(f), spec2 }, 2);
-    Expr* s = eval_and_free(call);
-    if (!s) return NULL;
-
-    Expr* result = NULL;
-    if (has_symbol_head(s, "SeriesData") && s->data.function.arg_count == 6 &&
-        expr_eq(s->data.function.args[0], x_arg)) {
-        Expr* coefs = s->data.function.args[2];
-        Expr* nminE = s->data.function.args[3];
-        Expr* denE  = s->data.function.args[5];
-        if (coefs->type == EXPR_FUNCTION &&
-            nminE->type == EXPR_INTEGER && denE->type == EXPR_INTEGER) {
-            int64_t nmin = nminE->data.integer, den = denE->data.integer;
-            long long j = (long long)k * den - nmin;   /* power k = (nmin+j)/den */
-            size_t len = coefs->data.function.arg_count;
-            if (j >= 0 && (size_t)j < len)
-                result = expr_copy(coefs->data.function.args[(size_t)j]);
-            else
-                result = expr_new_integer(0);
-        }
-    } else if (expr_free_of(s, x_arg)) {
-        /* Series collapsed to something free of x (e.g. a constant). */
-        result = (k == 0) ? expr_copy(s) : expr_new_integer(0);
+    /* {x, x0, k}: k an integer, or a rational exponent of a Puiseux series
+     * (SeriesCoefficient[Sqrt[x] + x, {x, 0, 1/2}] is 1).  The {x, x0} and
+     * x -> x0 forms have no coefficient index. */
+    if (!has_symbol_head(spec, "List") || spec->data.function.arg_count != 3) return NULL;
+    Expr* x_arg  = spec->data.function.args[0];
+    Expr* x0_arg = spec->data.function.args[1];
+    int64_t kn, kd;
+    {
+        Expr* kE = eval_and_free(expr_copy(spec->data.function.args[2]));
+        bool ok = sd_exponent(kE, &kn, &kd);
+        expr_free(kE);
+        if (!ok) return NULL;
     }
-    /* Otherwise (composite prefactor * SeriesData, expansion in 1/x, ...)
-     * leave unevaluated. */
+    /* At +Infinity the expansion is a series in 1/x, SeriesData[1/x, 0, ...];
+     * k indexes the powers of 1/x, as at a finite point it indexes x - x0. */
+    bool at_inf = x0_arg->type == EXPR_SYMBOL && x0_arg->data.symbol.name == SYM_Infinity;
+    Expr* sd_var = at_inf ? mk_power(expr_copy(x_arg), expr_new_integer(-1)) : expr_copy(x_arg);
 
-    expr_free(s);
+    /* Expand to an order that includes (x - x0)^k: ceil(k), at least 0. */
+    int64_t order = kn <= 0 ? 0 : kn / kd + (kn % kd != 0);
+    Expr* result = NULL;
+    for (int round = 0; round < 4; round++) {
+        Expr* call = mk_fn2("Series", expr_copy(f),
+                            mk_fn(mk_symbol("List"),
+                                  (Expr*[]){ expr_copy(x_arg), expr_copy(x0_arg),
+                                             expr_new_integer(order) }, 3));
+        Expr* s = eval_and_free(call);
+        if (eval_is_inflight_unwind(s)) { expr_free(sd_var); return s; }
+        bool retry = false;
+        if (has_symbol_head(s, "SeriesData") && s->data.function.arg_count == 6 &&
+            expr_eq(s->data.function.args[0], sd_var) &&
+            (!at_inf || is_lit_zero(s->data.function.args[1]))) {
+            Expr* coefs = s->data.function.args[2];
+            Expr* nminE = s->data.function.args[3];
+            Expr* nmaxE = s->data.function.args[4];
+            Expr* denE  = s->data.function.args[5];
+            if (has_symbol_head(coefs, "List") && nminE->type == EXPR_INTEGER &&
+                nmaxE->type == EXPR_INTEGER && denE->type == EXPR_INTEGER &&
+                denE->data.integer > 0) {
+                int64_t nmin = nminE->data.integer, nmax = nmaxE->data.integer;
+                int64_t den = denE->data.integer, scaled, g;
+                /* Grid position of x^(kn/kd) is kn*den/kd (checked: an index
+                 * near the int64 range used to wrap onto the grid). */
+                if (ci_mul_i64(kn, den, &scaled)) {
+                    if (kn < 0) result = expr_new_integer(0);   /* far below nmin */
+                } else if (scaled % kd != 0) {
+                    result = expr_new_integer(0);              /* off the grid */
+                } else if ((g = scaled / kd) < nmin) {
+                    result = expr_new_integer(0);
+                } else if (g < nmax) {
+                    size_t j = (size_t)(g - nmin);
+                    result = j < coefs->data.function.arg_count
+                                 ? expr_copy(coefs->data.function.args[j])
+                                 : expr_new_integer(0);
+                } else {
+                    /* At or past the O-term the series says nothing about the
+                     * coefficient -- it is not 0.  Expand further: by the
+                     * measured shortfall, plus one. */
+                    int64_t more = (g - nmax) / den + 2, next;
+                    if (!ci_add_i64(order, more, &next) &&
+                        next - order <= SERIES_ORDER_SLACK) {
+                        order = next;
+                        retry = true;
+                    }
+                }
+            }
+        } else if (expr_free_of(s, x_arg)) {
+            /* Series collapsed to something free of x (e.g. a constant). */
+            result = (kn == 0) ? expr_copy(s) : expr_new_integer(0);
+        }
+        /* Otherwise (composite prefactor * SeriesData, unevaluated Series)
+         * leave unevaluated. */
+        expr_free(s);
+        if (!retry) break;
+    }
+    expr_free(sd_var);
     return result;
 }
 
