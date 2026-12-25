@@ -507,7 +507,12 @@ static Ts* ts_build_power(TsCtx* C, const Expr* e) {
         mpfr_t rv;
         mpfr_init2(rv, C->wp);
         if (ex->type == EXPR_INTEGER) {
-            r = ts_pow(C, b, true, (long)ex->data.integer, rv);
+            /* ts_pow takes a long and declines |k| > 2^30 itself, but long is
+             * 32 bits on LLP64: range-check the int64 exponent before the
+             * narrowing cast, or 2^32 + 3 would arrive as 3. */
+            int64_t k = ex->data.integer;
+            if (k > (INT64_C(1) << 30) || k < -(INT64_C(1) << 30)) C->ok = false;
+            else r = ts_pow(C, b, true, (long)k, rv);
         } else if (ts_numeric_value(C, ex, rv)) {
             if (mpfr_integer_p(rv) && mpfr_fits_slong_p(rv, MPFR_RNDN))
                 r = ts_pow(C, b, true, mpfr_get_si(rv, MPFR_RNDN), rv);
