@@ -350,6 +350,67 @@ if(USE_FFTW)
     endif()
 endif()
 
+# Scientific array formats (src/sciio/) -- mirror the makefile's optional,
+# autodetected HDF5 / netCDF / ecCodes and the Parquet codecs (snappy, zstd,
+# zlib). Each is optional: without one the format's Import/Export emits
+# ::nolib and the matching sciio_tests checks are skipped.
+option(USE_HDF5 "HDF5 Import/Export via libhdf5" ON)
+option(USE_NETCDF "netCDF Import/Export via libnetcdf" ON)
+option(USE_ECCODES "GRIB Import/Export via ecCodes" ON)
+option(USE_SNAPPY "Snappy codec for Parquet" ON)
+option(USE_ZSTD "ZSTD codec for Parquet" ON)
+option(USE_ZLIB "GZIP codec for Parquet" ON)
+find_package(PkgConfig QUIET)
+if(USE_ECCODES AND DEFINED ENV{ECCODES_PREFIX})
+    set(ENV{PKG_CONFIG_PATH} "$ENV{ECCODES_PREFIX}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+endif()
+foreach(_sci IN ITEMS HDF5:hdf5 NETCDF:netcdf ECCODES:eccodes ZSTD:libzstd)
+    string(REPLACE ":" ";" _sci_pair "${_sci}")
+    list(GET _sci_pair 0 _sci_var)
+    list(GET _sci_pair 1 _sci_pc)
+    if(USE_${_sci_var})
+        if(PkgConfig_FOUND)
+            pkg_check_modules(SCI_${_sci_var} QUIET ${_sci_pc})
+            if(NOT SCI_${_sci_var}_FOUND AND _sci_var STREQUAL "HDF5")
+                pkg_check_modules(SCI_HDF5 QUIET hdf5-serial)
+            endif()
+        endif()
+        if(SCI_${_sci_var}_FOUND)
+            add_compile_definitions(USE_${_sci_var})
+            include_directories(${SCI_${_sci_var}_INCLUDE_DIRS})
+            link_directories(${SCI_${_sci_var}_LIBRARY_DIRS})
+            link_libraries(${SCI_${_sci_var}_LIBRARIES})
+            if(SCI_${_sci_var}_LIBRARY_DIRS)
+                set(CMAKE_BUILD_RPATH "${CMAKE_BUILD_RPATH};${SCI_${_sci_var}_LIBRARY_DIRS}")
+            endif()
+        else()
+            message(WARNING "${_sci_pc} not detected; building tests with USE_${_sci_var}=OFF")
+            set(USE_${_sci_var} OFF)
+        endif()
+    endif()
+endforeach()
+if(USE_SNAPPY)
+    find_library(SNAPPY_LIB snappy)
+    find_path(SNAPPY_INC snappy-c.h)
+    if(SNAPPY_LIB AND SNAPPY_INC)
+        add_compile_definitions(USE_SNAPPY)
+        include_directories(${SNAPPY_INC})
+        link_libraries(${SNAPPY_LIB})
+    else()
+        set(USE_SNAPPY OFF)
+    endif()
+endif()
+if(USE_ZLIB)
+    find_package(ZLIB QUIET)
+    if(ZLIB_FOUND)
+        add_compile_definitions(USE_ZLIB)
+        include_directories(${ZLIB_INCLUDE_DIRS})
+        link_libraries(${ZLIB_LIBRARIES})
+    else()
+        set(USE_ZLIB OFF)
+    endif()
+endif()
+
 include_directories(/usr/local/include)
 # ../src is the base include dir (expr.h, symtab.h, ...). It was previously added
 # per-target via target_include_directories(<test> PRIVATE ../src); making it
@@ -1556,6 +1617,9 @@ endif()
 # in the binary (the makefile globs) but not in the suites.
 file(GLOB _mathilda_signal_src ${CMAKE_CURRENT_SOURCE_DIR}/../src/signal/*.c)
 list(APPEND COMMON_SRC ${_mathilda_signal_src})
+# src/sciio/ (scientific array formats for Import/Export) is globbed too.
+file(GLOB _mathilda_sciio_src ${CMAKE_CURRENT_SOURCE_DIR}/../src/sciio/*.c)
+list(APPEND COMMON_SRC ${_mathilda_sciio_src})
 add_library(mathilda_common OBJECT ${COMMON_SRC})
 
 # ...and link those objects ONCE, into a shared library the suites load,
@@ -1787,6 +1851,13 @@ add_test(NAME fourier_tests COMMAND fourier_tests)
 add_executable(convolutions_tests test_convolutions.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(convolutions_tests PRIVATE ../src)
 add_test(NAME convolutions_tests COMMAND convolutions_tests)
+
+# Scientific array I/O (src/sciio/): HDF5, netCDF, GRIB, Parquet, Matrix
+# Market round trips, interop-independent; checks for a library not built are
+# skipped inside the suite.
+add_executable(sciio_tests test_sciio.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(sciio_tests PRIVATE ../src)
+add_test(NAME sciio_tests COMMAND sciio_tests)
 
 # Signal processing (src/signal/): one suite per phase; values from scipy.
 add_executable(signal_core_tests test_signal_core.c $<TARGET_OBJECTS:mathilda_common>)
