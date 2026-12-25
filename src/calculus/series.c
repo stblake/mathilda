@@ -9050,14 +9050,43 @@ static Expr* try_series_ei_at_zero(Expr* f, Expr* x, int64_t n, int x_sign) {
     return series;
 }
 
-/* CosIntegral[x] at x = 0: Ci(0) = -Infinity blocks naive Taylor. Emit the
+/* Logarithm of c x for a constant c, written so that a known sign of x or of c
+ * separates the singular Log of the variable from the constant:
+ *
+ *   x > 0 known:        Log[c] + Log[x]      (arg x = 0, so the args add)
+ *   x < 0 known:        Log[-c] + Log[-x]    (-x > 0, same reason)
+ *   c > 0 (number or assumed), side unknown:  Log[c] + Log[x]
+ *   otherwise:          Log[c x]             (principal, valid everywhere)
+ *
+ * Splitting Log[c x] = Log[c] + Log[x] with nothing known is wrong whenever
+ * arg c + arg x leaves (-Pi, Pi]: CosIntegral[-x] at x < 0, or c = -1 + I/10.
+ * A difference CosIntegral[a x] - CosIntegral[b x] still cancels its Log[x]
+ * syntactically whenever the side is known, as it is under Limit. */
+static Expr* series_log_of_scaled_var(Expr* c, Expr* x, int x_sign,
+                                      const AssumeCtx* assume) {
+    bool unit = c->type == EXPR_INTEGER && c->data.integer == 1;
+    if (x_sign > 0)
+        return unit ? mk_fn1("Log", expr_copy(x))
+                    : mk_plus(mk_fn1("Log", expr_copy(c)), mk_fn1("Log", expr_copy(x)));
+    if (x_sign < 0)
+        return mk_plus(mk_fn1("Log", simp(mk_times(expr_new_integer(-1), expr_copy(c)))),
+                       mk_fn1("Log", mk_times(expr_new_integer(-1), expr_copy(x))));
+    if (unit) return mk_fn1("Log", expr_copy(x));
+    if (so_real_number_sign(c) > 0 || (assume && assume_known_positive(assume, c)))
+        return mk_plus(mk_fn1("Log", expr_copy(c)), mk_fn1("Log", expr_copy(x)));
+    return mk_fn1("Log", simp(mk_times(expr_copy(c), expr_copy(x))));
+}
+
+/* CosIntegral[c x] at x = 0: Ci(0) = -Infinity blocks naive Taylor. Emit the
  * DLMF 6.6.2 logarithmic series directly:
  *
- *   Ci(x) = EulerGamma + Log[x] + Sum_{m>=1} (-1)^m x^(2m) / (2m (2m)!),
+ *   Ci(z) = EulerGamma + Log[z] + Sum_{m>=1} (-1)^m z^(2m) / (2m (2m)!),
  *
- * i.e. the x^0 coefficient carries EulerGamma + Log[x] (or Log[-x] when the
- * Assumptions option forces x < 0) and only even powers appear thereafter. */
-static Expr* try_series_cosintegral_at_zero(Expr* f, Expr* x, int64_t n, int x_sign) {
+ * with the principal Log, valid on the whole cut plane (the sum is entire), so
+ * the x^0 coefficient is EulerGamma + Log[c x] arranged by
+ * series_log_of_scaled_var, and only even powers appear thereafter. */
+static Expr* try_series_cosintegral_at_zero(Expr* f, Expr* x, int64_t n, int x_sign,
+                                            const AssumeCtx* assume) {
     if (!has_symbol_head(f, "CosIntegral") || f->data.function.arg_count != 1)
         return NULL;
     /* Accept CosIntegral[c x] for any c free of x (the argument must vanish
@@ -9084,17 +9113,9 @@ static Expr* try_series_cosintegral_at_zero(Expr* f, Expr* x, int64_t n, int x_s
 
     size_t ncoef = (size_t)n + 1;            /* exponents 0 .. n */
     Expr** coefs = calloc(ncoef, sizeof(Expr*));
-    /* Leading term EulerGamma + Log[c x].  Split the constant Log[c] from the
-     * singular Log[x] (valid for the x -> 0+ series with c free of x) so that
-     * across a difference CosIntegral[a x] - CosIntegral[b x] the Log[x] terms
-     * cancel syntactically and the finite limit Log[a/b] survives. */
-    Expr* logx = (x_sign < 0)
-               ? mk_times(expr_new_integer(-1), expr_copy(x))
-               : expr_copy(x);
-    Expr* lead = mk_plus(mk_symbol("EulerGamma"), mk_fn1("Log", logx));
-    if (!(c->type == EXPR_INTEGER && c->data.integer == 1))
-        lead = mk_plus(lead, mk_fn1("Log", expr_copy(c)));
-    coefs[0] = eval_and_free(lead);
+    /* Leading term EulerGamma + Log[c x] (see series_log_of_scaled_var). */
+    coefs[0] = eval_and_free(mk_plus(mk_symbol("EulerGamma"),
+                                     series_log_of_scaled_var(c, x, x_sign, assume)));
     for (int64_t k = 1; k <= n; k++) {
         if (k % 2 != 0) { coefs[k] = expr_new_integer(0); continue; }
         int64_t m = k / 2;                   /* x^(2m) coefficient (-1)^m c^(2m)/(2m (2m)!) */
@@ -9122,33 +9143,45 @@ static Expr* try_series_cosintegral_at_zero(Expr* f, Expr* x, int64_t n, int x_s
     return series;
 }
 
-/* CoshIntegral[x] at x = 0: Chi(0) = -Infinity blocks naive Taylor. Emit the
- * logarithmic series directly (the trig series without the alternating sign):
+/* CoshIntegral[c x] at x = 0: Chi(0) = -Infinity blocks naive Taylor. Emit
+ * the logarithmic series directly (the trig series without the alternating
+ * sign):
  *
- *   Chi(x) = EulerGamma + Log[x] + Sum_{m>=1} x^(2m) / (2m (2m)!),
+ *   Chi(z) = EulerGamma + Log[z] + Sum_{m>=1} z^(2m) / (2m (2m)!),
  *
- * i.e. the x^0 coefficient carries EulerGamma + Log[x] (or Log[-x] when the
- * Assumptions option forces x < 0) and only even powers appear thereafter, all
- * with positive coefficient. */
-static Expr* try_series_coshintegral_at_zero(Expr* f, Expr* x, int64_t n, int x_sign) {
+ * principal Log, valid on the whole cut plane; the x^0 coefficient is
+ * EulerGamma + Log[c x] arranged by series_log_of_scaled_var (so x < 0 gives
+ * Log[-x] + I Pi, not a bare Log[-x]), and only even powers appear thereafter,
+ * each with coefficient c^(2m)/(2m (2m)!). */
+static Expr* try_series_coshintegral_at_zero(Expr* f, Expr* x, int64_t n, int x_sign,
+                                             const AssumeCtx* assume) {
     if (!has_symbol_head(f, "CoshIntegral") || f->data.function.arg_count != 1)
         return NULL;
-    if (!expr_eq(f->data.function.args[0], x)) return NULL;
+    Expr* arg = f->data.function.args[0];
+    Expr* c = NULL;
+    if (expr_eq(arg, x)) {
+        c = expr_new_integer(1);
+    } else {
+        Expr* ratio = eval_and_free(mk_times(expr_copy(arg),
+                                             mk_power(expr_copy(x), expr_new_integer(-1))));
+        if (!ratio || !expr_free_of(ratio, x)) { if (ratio) expr_free(ratio); return NULL; }
+        c = ratio;
+    }
     if (n < 0) n = 0;
 
     size_t ncoef = (size_t)n + 1;            /* exponents 0 .. n */
     Expr** coefs = calloc(ncoef, sizeof(Expr*));
-    Expr* logarg = (x_sign < 0)
-                 ? mk_times(expr_new_integer(-1), expr_copy(x))
-                 : expr_copy(x);
-    coefs[0] = simp(mk_plus(mk_symbol("EulerGamma"), mk_fn1("Log", logarg)));
+    coefs[0] = simp(mk_plus(mk_symbol("EulerGamma"),
+                            series_log_of_scaled_var(c, x, x_sign, assume)));
     for (int64_t k = 1; k <= n; k++) {
         if (k % 2 != 0) { coefs[k] = expr_new_integer(0); continue; }
-        /* x^(2m) coefficient 1/(2m (2m)!) -- positive, no sign alternation. */
+        /* x^(2m) coefficient c^(2m)/(2m (2m)!) -- no sign alternation. */
         Expr* kfact = eval_and_free(mk_fn1("Factorial", expr_new_integer(k)));
         Expr* denom = eval_and_free(mk_times(expr_new_integer(k), kfact));
-        coefs[k] = eval_and_free(mk_power(denom, expr_new_integer(-1)));
+        Expr* cpow  = eval_and_free(mk_power(expr_copy(c), expr_new_integer(k)));
+        coefs[k] = eval_and_free(mk_times(mk_power(denom, expr_new_integer(-1)), cpow));
     }
+    expr_free(c);
     Expr* coef_list = expr_new_function(mk_symbol("List"), coefs, ncoef);
     free(coefs);
 
@@ -9812,7 +9845,7 @@ static bool series_is_neg_infinity(Expr* e) {
 static Expr* meijerg_series_find(const Expr* f, Expr* x, bool at0, const Expr** node, int64_t order) {
     if (!f || f->type != EXPR_FUNCTION) return NULL;
     size_t na = f->data.function.arg_count;
-    Expr* mg = NULL; Expr* scale = NULL; Expr* zarg = NULL;
+    Expr* mg = NULL; Expr* scale = NULL; Expr* zarg = NULL; Expr* bk_u = NULL;
     if (has_symbol_head((Expr*)f, "MeijerG") && (na == 3 || na == 4) &&
         expr_free_of(f->data.function.args[0], x) && expr_free_of(f->data.function.args[1], x) &&
         (na == 3 || expr_free_of(f->data.function.args[3], x))) {
@@ -9830,7 +9863,17 @@ static Expr* meijerg_series_find(const Expr* f, Expr* x, bool at0, const Expr** 
                                          eval_and_free(mk_times(make_rational(-1, 2), expr_copy(nu)))),
                           mk_fn(mk_symbol("List"), NULL, 0));
         Expr* al = mk_fn2("List", mk_fn(mk_symbol("List"), NULL, 0), mk_fn(mk_symbol("List"), NULL, 0));
-        Expr* w = eval_and_free(mk_times(make_rational(1, 4), mk_power(expr_copy(Y), expr_new_integer(2))));
+        /* The Slater expansion is in powers and a Log of w = Y^2/4.  Built on
+         * Y itself it holds Sqrt[Y^2] and Log[Y^2], which equal Y and 2 Log[Y]
+         * only for Re Y > 0: BesselK[1, 2 x] at x < 0 came out with the wrong
+         * sign, BesselK[0, -I x] with the conjugate branch.  So expand in a
+         * placeholder u > 0, where w^s = (u/2)^(2s) and Log[w] = 2 Log[u/2]
+         * hold, and put Y back afterwards: the result is then the series of
+         * K_nu(Y) in principal powers and Log of Y, which is K_nu's principal
+         * branch on the whole cut plane |arg Y| < Pi (analytic continuation of
+         * the u-series), the value on the cut taken from above. */
+        bk_u = mk_symbol("$SeriesBesselKVar$");
+        Expr* w = eval_and_free(mk_times(make_rational(1, 4), mk_power(expr_copy(bk_u), expr_new_integer(2))));
         Expr* margs[3] = { al, bl, w };
         mg = mk_fn(mk_symbol("MeijerG"), margs, 3);      /* NOT evaluated: it would reduce back */
         scale = make_rational(1, 2);
@@ -9847,12 +9890,21 @@ static Expr* meijerg_series_find(const Expr* f, Expr* x, bool at0, const Expr** 
     if (mg) {
         Expr* E = meijerg_series_terms(mg, !at0, (long)order);
         expr_free(mg);
+        if (E && bk_u) {
+            /* u > 0: (u^2/4)^s -> (u/2)^(2s), Log[u^2/4] -> 2 Log[u] - 2 Log[2];
+             * then u -> Y (see above). */
+            Expr* pe = eval_and_free(mk_fn1("PowerExpand", E));
+            E = eval_and_free(replace_all_of(pe, bk_u, zarg));
+            expr_free(pe);
+        }
+        if (bk_u) { expr_free(bk_u); bk_u = NULL; }
         if (E) {
             *node = f;
             return scale ? eval_and_free(mk_times(scale, E)) : E;
         }
         expr_free(scale);
     }
+    if (bk_u) expr_free(bk_u);
     for (size_t i = 0; i < na; i++) {
         Expr* r = meijerg_series_find(f->data.function.args[i], x, at0, node, order);
         if (r) return r;
@@ -10715,7 +10767,8 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
         }
         /* CosIntegral[x] at x = 0: Ci(0) = -Infinity blocks naive Taylor;
          * emit the DLMF 6.6.2 logarithmic series directly. */
-        Expr* ci0 = try_series_cosintegral_at_zero(f_eval, x, leading_only ? 0 : n, x_sign);
+        Expr* ci0 = try_series_cosintegral_at_zero(f_eval, x, leading_only ? 0 : n, x_sign,
+                                                   assume);
         if (ci0) {
             expr_free(f_eval);
             expr_free(x0_eval);
@@ -10723,7 +10776,8 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
         }
         /* CoshIntegral[x] at x = 0: Chi(0) = -Infinity blocks naive Taylor;
          * emit the logarithmic series directly. */
-        Expr* chi0 = try_series_coshintegral_at_zero(f_eval, x, leading_only ? 0 : n, x_sign);
+        Expr* chi0 = try_series_coshintegral_at_zero(f_eval, x, leading_only ? 0 : n, x_sign,
+                                                   assume);
         if (chi0) {
             expr_free(f_eval);
             expr_free(x0_eval);

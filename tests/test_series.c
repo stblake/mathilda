@@ -2193,7 +2193,8 @@ static void test_series_plus_mpfr(void) {
 /* Cat 1 -- expansion-variable sign selects the Log branch of the integral
  * family (ExpIntegralEi / LogIntegral / CosIntegral / CoshIntegral) at x = 0.
  * The option form was supported before; the ambient (Assuming[] / $Assumptions /
- * Element) forms are new. x > 0 reproduces the no-assumption principal branch. */
+ * Element) forms are new. x > 0 reproduces the no-assumption principal branch.
+ * Ci and Chi keep the principal Log on the negative axis, Log[-x] + I Pi. */
 static void test_series_stress_00(void) {
     setup_full();
     assert_fullform("Series[ExpIntegralEi[x], {x, 0, 2}, Assumptions -> x < 0]",
@@ -2203,9 +2204,9 @@ static void test_series_stress_00(void) {
     assert_fullform("Series[LogIntegral[x], {x, 0, 2}, Assumptions -> x < 0]",
         "SeriesData[x, 0, List[Times[Complex[0, 1], Pi], Times[Power[Log[Times[-1, x]], -6], Plus[120, Times[24, Log[Times[-1, x]]], Times[6, Power[Log[Times[-1, x]], 2]], Times[2, Power[Log[Times[-1, x]], 3]], Power[Log[Times[-1, x]], 4], Power[Log[Times[-1, x]], 5]]]], 0, 3, 1]");
     assert_fullform("Series[CosIntegral[x], {x, 0, 4}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 0, Rational[-1, 4], 0, Rational[1, 96]], 0, 5, 1]");
+        "SeriesData[x, 0, List[Plus[EulerGamma, Times[Complex[0, 1], Pi], Log[Times[-1, x]]], 0, Rational[-1, 4], 0, Rational[1, 96]], 0, 5, 1]");
     assert_fullform("Series[CoshIntegral[x], {x, 0, 4}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 0, Rational[1, 4], 0, Rational[1, 96]], 0, 5, 1]");
+        "SeriesData[x, 0, List[Plus[EulerGamma, Times[Complex[0, 1], Pi], Log[Times[-1, x]]], 0, Rational[1, 4], 0, Rational[1, 96]], 0, 5, 1]");
     /* NEW: ambient delivery reaches the same branch decision. */
     assert_fullform("Assuming[x < 0, Series[ExpIntegralEi[x], {x, 0, 2}]]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 1, Rational[1, 4]], 0, 3, 1]");
@@ -2214,7 +2215,7 @@ static void test_series_stress_00(void) {
     assert_fullform("Series[ExpIntegralEi[x], {x, 0, 2}, Assumptions -> Element[x, Reals] && x < 0]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 1, Rational[1, 4]], 0, 3, 1]");
     assert_fullform("Assuming[x < 0, Series[CosIntegral[x], {x, 0, 4}]]",
-        "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 0, Rational[-1, 4], 0, Rational[1, 96]], 0, 5, 1]");
+        "SeriesData[x, 0, List[Plus[EulerGamma, Times[Complex[0, 1], Pi], Log[Times[-1, x]]], 0, Rational[-1, 4], 0, Rational[1, 96]], 0, 5, 1]");
     assert_fullform("Series[CoshIntegral[x], {x, 0, 4}, Assumptions -> x > 0]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[x]], 0, Rational[1, 4], 0, Rational[1, 96]], 0, 5, 1]");
 }
