@@ -448,6 +448,42 @@ static Expr* elementary_fprime(const char* name, Expr* g) {
         return mk_fn2("Times", num, mk_fn2("Power", den, mk_int(-1)));
     }
 
+    /* --- Gudermannian and its inverse: gd(g) = 2 ArcTan[Tanh[g/2]] has
+     * gd'(g) = Sech[g]; gd^-1(g) = 2 ArcTanh[Tan[g/2]] has Sec[g]. --- */
+    if (name == SYM_Gudermannian) return mk_fn1("Sech", expr_copy(g));
+    if (name == SYM_InverseGudermannian) return mk_fn1("Sec", expr_copy(g));
+
+    /* --- haversine (1 - Cos[g])/2: Sin[g]/2; its inverse 2 ArcSin[Sqrt[g]]:
+     * 1/(Sqrt[g] Sqrt[1 - g]) (kept as a product, not Sqrt[g - g^2], which
+     * differs by a sign off the segment (0, 1)). --- */
+    if (name == SYM_Haversine)
+        return mk_fn2("Times", mk_fn2("Power", mk_int(2), mk_int(-1)), mk_fn1("Sin", expr_copy(g)));
+    if (name == SYM_InverseHaversine) {
+        Expr* sq = mk_fn2("Times", mk_fn1("Sqrt", expr_copy(g)),
+                          mk_fn1("Sqrt", mk_fn2("Plus", mk_int(1), mk_neg(expr_copy(g)))));
+        return mk_fn2("Power", sq, mk_int(-1));
+    }
+
+    /* --- Dawson integral F(g) = e^(-g^2) Integrate[e^(t^2), {t, 0, g}]:
+     * F'(g) = 1 - 2 g F(g). --- */
+    if (name == SYM_DawsonF)
+        return mk_fn2("Plus", mk_int(1),
+                      mk_neg(mk_fn2("Times", mk_fn2("Times", mk_int(2), expr_copy(g)),
+                                    mk_fn1("DawsonF", expr_copy(g)))));
+
+    /* --- Barnes G: (log G)'(g) = (g - 1) PolyGamma[0, g] - g + 1/2 + Log[2 Pi]/2,
+     * so G'(g) = G(g) times that (at g = 1: (Log[2 Pi] - 1)/2). --- */
+    if (name == SYM_BarnesG) {
+        Expr* t1 = mk_fn2("Times", mk_fn2("Plus", expr_copy(g), mk_int(-1)),
+                          mk_fn2("PolyGamma", mk_int(0), expr_copy(g)));
+        Expr* half = mk_fn2("Power", mk_int(2), mk_int(-1));
+        Expr* lg = mk_fn2("Times", mk_fn2("Power", mk_int(2), mk_int(-1)),
+                          mk_fn1("Log", mk_fn2("Times", mk_int(2), mk_sym("Pi"))));
+        Expr* sum = mk_fn2("Plus", mk_fn2("Plus", t1, mk_neg(expr_copy(g))),
+                           mk_fn2("Plus", half, lg));
+        return mk_fn2("Times", mk_fn1("BarnesG", expr_copy(g)), sum);
+    }
+
     /* --- error function: d/dg Erf[g] = (2/Sqrt[Pi]) E^(-g^2). --- */
     if (name == SYM_Erf) {
         Expr* coeff = mk_fn2("Times", mk_int(2),
