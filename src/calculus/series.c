@@ -630,18 +630,19 @@ static void so_align_den(SeriesObj* a, SeriesObj* b, SeriesObj** ra, SeriesObj**
 /* Sign of a real-valued constant `c` for branch decisions: -1 / +1 when it is
  * known, 0 when it cannot be decided.  A numeric constant (radicals, Pi, ...)
  * is settled by its N value -- the case a literal-negative test misses, e.g.
- * 1/(1 - Sqrt[3]) -- and a symbolic one by the assumptions.  A complex or
- * non-finite numeric value is reported as +1, the legacy convention, so this
- * never changes a branch it cannot justify. */
+ * 1/(1 - Sqrt[3]) -- and a symbolic one by the assumptions.  A non-real
+ * numeric value has no sign and answers 0: it used to answer +1, which put
+ * ArcCot[(-1 + I) x^2 + x^3] at +Pi/2 where its value is -Pi/2. */
 static int series_real_sign(Expr* c, const AssumeCtx* assume) {
     Expr* nv = simp(mk_fn1("N", expr_copy(c)));
     int sg = 0;
     if (nv) {
+        bool cplx = nv->type == EXPR_FUNCTION && nv->data.function.head->type == EXPR_SYMBOL &&
+                    nv->data.function.head->data.symbol.name == SYM_Complex;
         if (nv->type == EXPR_REAL) sg = nv->data.real < 0 ? -1 : 1;
         else if (nv->type == EXPR_INTEGER) sg = nv->data.integer < 0 ? -1 : 1;
-        else if (nv->type == EXPR_FUNCTION && nv->data.function.head->type == EXPR_SYMBOL &&
-                 nv->data.function.head->data.symbol.name == SYM_Complex) sg = 1;
         expr_free(nv);
+        if (cplx) return 0;
     }
     if (sg != 0) return sg;
     if (!assume) return 0;
@@ -2775,8 +2776,9 @@ static SeriesObj* family_b_build_log1p_part(SeriesCtx* ctx, int64_t user_order,
  * reference writes it: Log[W t] - Log[W] - Log[t] = 2 Pi I K with
  * K = -Ceiling[(Arg[W] + Arg[t] - Pi)/(2 Pi)], W = X q.  (A multiplicative
  * (-1)^Floor[...] factor on the regular part, which this replaces, cannot
- * represent a jump of the constant.)  Composed (inline) expansions take the
- * t > 0 sheet.  Takes ownership of base, L, X, q, reg_factor, reg_alpha. */
+ * represent a jump of the constant.)  Composed (inline) expansions carry the
+ * same correction in coef[0].  Takes ownership of base, L, X, q, reg_factor,
+ * reg_alpha. */
 static SeriesObj* family_b_assemble(SeriesCtx* ctx, int64_t user_order,
                                     Expr* base, Expr* L, Expr* X, Expr* q,
                                     Expr* reg_factor, Expr* reg_alpha) {
@@ -2795,25 +2797,29 @@ static SeriesObj* family_b_assemble(SeriesCtx* ctx, int64_t user_order,
     /* Collect the constant: L Log[-2] is L (I Pi + Log[2]), left undistributed
      * by evaluation, and its Log[2] cancels against base. */
     c = simp(mk_fn1("Expand", c));
+    /* The branch correction is locally constant (a Ceiling of Args), so a
+     * composed (inline) expansion carries it in coef[0] exactly as the
+     * top-level one carries it in the additive constant: without it the
+     * inline expansion sat on the t > 0 sheet, and 2 ArcTanh[x] at x = 1 was
+     * off by 2 Pi I for x < 1. */
+    if (ctx->tsign == 0) {
+        Expr* sarg = mk_plus(mk_plus(mk_fn1("Arg", expr_copy(W)),
+                                     mk_fn1("Arg", build_x_minus_x0(ctx->x, ctx->x0))),
+                             mk_times(expr_new_integer(-1), mk_symbol("Pi")));
+        Expr* ratio = mk_times(sarg, mk_power(mk_times(expr_new_integer(2),
+                                                       mk_symbol("Pi")),
+                                              expr_new_integer(-1)));
+        Expr* K = mk_times(expr_new_integer(-1), mk_fn1("Ceiling", ratio));
+        Expr* corr = mk_times(mk_times(expr_new_integer(2),
+                                       mk_times(make_imag_unit_signed(1), mk_symbol("Pi"))),
+                              mk_times(expr_copy(L), K));
+        c = simp(mk_plus(c, simp(corr)));
+    }
+    expr_free(W);
     if (ctx->allow_branch_wrap) {
-        if (ctx->tsign == 0) {
-            Expr* sarg = mk_plus(mk_plus(mk_fn1("Arg", expr_copy(W)),
-                                         mk_fn1("Arg", build_x_minus_x0(ctx->x, ctx->x0))),
-                                 mk_times(expr_new_integer(-1), mk_symbol("Pi")));
-            Expr* ratio = mk_times(sarg, mk_power(mk_times(expr_new_integer(2),
-                                                           mk_symbol("Pi")),
-                                                  expr_new_integer(-1)));
-            Expr* K = mk_times(expr_new_integer(-1), mk_fn1("Ceiling", ratio));
-            Expr* corr = mk_times(mk_times(expr_new_integer(2),
-                                           mk_times(make_imag_unit_signed(1), mk_symbol("Pi"))),
-                                  mk_times(expr_copy(L), K));
-            c = simp(mk_plus(c, simp(corr)));
-        }
-        expr_free(W);
         ctx_set_branch_meta(ctx, c, L, expr_new_integer(1));
         return r;
     }
-    expr_free(W);
     /* Inline mode: coef[0] gets c + L * Log[x - x0]. */
     Expr* combined = simp(mk_plus(c, build_log_term(L, ctx->x, ctx->x0)));
     expr_free(L);
@@ -2957,6 +2963,19 @@ static Expr* so_half_pi_branch_const(SeriesObj* v, bool hyperbolic,
         if (hyperbolic) inv2 = mk_times(expr_new_integer(-1), inv2);
         phase = simp(mk_times(mk_times(expr_new_integer(ls ? ls : 1), base),
                               mk_fn1("Sqrt", inv2)));
+        /* A nonzero numeric M (a complex lead on the real line) makes
+         * M Sqrt[M^-2] exactly +-1 and M Sqrt[-M^-2] exactly +-I: read the
+         * sign off and drop the unreduced radical. */
+        if (expr_is_numeric_quantity(phase)) {
+            Expr* re = hyperbolic ? simp(mk_times(make_imag_unit_signed(-1), expr_copy(phase)))
+                                  : expr_copy(phase);
+            int ps = so_real_number_sign(re);
+            expr_free(re);
+            if (ps != 0) {
+                expr_free(phase);
+                phase = hyperbolic ? make_imag_unit_signed(ps) : expr_new_integer(ps);
+            }
+        }
     }
     expr_free(M); expr_free(T); expr_free(r);
     return simp(mk_times(half_pi, phase));
