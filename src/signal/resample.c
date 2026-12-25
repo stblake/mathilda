@@ -122,7 +122,7 @@ static Expr* up_rec(const Expr* e, int lvl, int rank, const int64_t* n, const in
 /* Every leaf an approximate number: then Upsample's zero is 0. */
 static bool all_inexact(const Expr* e, int lvl, int rank) {
     if (lvl == rank) {
-        if (e->type == EXPR_REAL || e->type == EXPR_MPFR) return true;
+        if (e->type == EXPR_REAL || SIG_IS_MPFR(e)) return true;
         Expr *re, *im;
         return is_complex((Expr*)e, &re, &im) && (re->type == EXPR_REAL || im->type == EXPR_REAL);
     }

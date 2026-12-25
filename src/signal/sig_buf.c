@@ -31,9 +31,11 @@ static bool leaf_value(const Expr* e, double* re, double* im, int depth) {
         case EXPR_BIGINT:
             if (!numeric_machine_value(e, re)) return false;
             *im = 0.0; return isfinite(*re);
+#ifdef USE_MPFR
         case EXPR_MPFR:
             *re = mpfr_get_d(e->data.mpfr, MPFR_RNDN); *im = 0.0;
             return isfinite(*re);
+#endif
         default: break;
     }
     if (depth > 2) return false;

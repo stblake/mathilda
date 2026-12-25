@@ -282,7 +282,7 @@ static const NDBinaryKernel* const WKB[N_WINDOWS] = {
  * If[Abs[x] > 1/2, 0, body] with x (and a) substituted, evaluated. */
 static Expr* closed_form(const WinDef* w, const Expr* x, const Expr* a) {
     char src[1024];
-    bool inexact = x->type == EXPR_MPFR || (a && a->type == EXPR_MPFR);
+    bool inexact = SIG_IS_MPFR(x) || (a && SIG_IS_MPFR(a));
     if (inexact)
         /* An arbitrary-precision argument is an exact dyadic rational: take it
          * exactly, evaluate the closed form exactly, and round once at the
@@ -307,7 +307,7 @@ static Expr* closed_form(const WinDef* w, const Expr* x, const Expr* a) {
 static bool is_exactish_real(const Expr* e) {
     /* an exact real number or an arbitrary-precision real: not a machine Real
      * (that takes the helper), not complex, not symbolic */
-    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || e->type == EXPR_MPFR) return true;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || SIG_IS_MPFR(e)) return true;
     if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
         && e->data.function.head->data.symbol.name == SYM_Rational) return true;
     if (e->type == EXPR_REAL) return false;

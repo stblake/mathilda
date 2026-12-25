@@ -7609,7 +7609,7 @@ target_include_directories(trager_adversarial_r6_tests PRIVATE ../src)
 # one group under the bare name (as r5): the end-of-file loop would otherwise run
 # "all" groups (~2 min) under the 120 s alarm of tests/test_utils.h
 add_test(NAME trager_adversarial_r6_tests COMMAND trager_adversarial_r6_tests d01)
-foreach(r6g d01 d02 root a01 d03 d05 b06 b05 b01 b02 b03 c02 c04 c03 c05 c01 d04a d04b b04)
+foreach(r6g d01 d02 root a01 d03 d05 b06 b05 b01 b02 b03 c02 c04a c04b c04c c03 c05 c01 d04a d04b b04)
   add_test(NAME trager_adversarial_r6_${r6g}_tests COMMAND trager_adversarial_r6_tests ${r6g})
 endforeach()
 add_executable(trager_schultz2015_tests test_trager_schultz2015.c $<TARGET_OBJECTS:mathilda_common>)
@@ -7690,7 +7690,12 @@ add_test(NAME goursat_presentation_tests COMMAND goursat_presentation_tests)
 
 add_executable(trager_continuity_tests test_trager_continuity.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_continuity_tests PRIVATE ../src)
-add_test(NAME trager_continuity_tests COMMAND trager_continuity_tests)
+# Several ctest groups of one executable: the whole suite took 86-98 s against
+# the 120 s alarm (the first group carries the executable's name)
+add_test(NAME trager_continuity_tests COMMAND trager_continuity_tests core)
+foreach(grp endpoints companion)
+    add_test(NAME trager_continuity_${grp}_tests COMMAND trager_continuity_tests ${grp})
+endforeach()
 
 # Orbit logands as products of small factors (src/internal/trager/FactoredLogands.m):
 # the SI II Chapter 15 answer evaluated in machine arithmetic near its real poles.

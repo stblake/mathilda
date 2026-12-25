@@ -9,6 +9,15 @@
 #include <stdint.h>
 #include "expr.h"
 
+/* True for an arbitrary-precision real leaf. EXPR_MPFR exists only in a
+ * USE_MPFR build; without MPFR no such value can arise, so the test is false
+ * and the arbitrary-precision branches it guards drop out. */
+#ifdef USE_MPFR
+#define SIG_IS_MPFR(e) ((e)->type == EXPR_MPFR)
+#else
+#define SIG_IS_MPFR(e) false
+#endif
+
 /* ---- registration (signal_common.c) ---------------------------------- */
 
 /* Give a builtin (already registered by a literal symtab_add_builtin call,

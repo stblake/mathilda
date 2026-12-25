@@ -106,7 +106,7 @@ static Expr* wave_scalar(WaveKind k, const Expr* x) {
         return (k == WV_SQ) ? expr_new_integer((int64_t)v) : expr_new_real(v);
     }
     if (is_exact_real(x)) return wave_exact(k, x);
-    if (x->type == EXPR_MPFR) {
+    if (SIG_IS_MPFR(x)) {
         /* arbitrary precision: the exact wave of the exact value of x, then N
          * at x's precision (SawtoothWave[N[7/10, 30]] is 0.7`30) */
         /* SquareWave answers the exact level at any precision */

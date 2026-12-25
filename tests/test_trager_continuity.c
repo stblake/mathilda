@@ -209,23 +209,34 @@ static void test_realform_endpoints(void) {
        left of -1 (a value 2 Pi above the limit), from above right of 1 */
     TR_TRUE("RootSumPresent`StepCertificate[ArcTan[-1, x (x^2 - 1)^(1/4)] - 2 Pi UnitStep[x + 1] + 2 Pi UnitStep[x - 1], x]");
     TR_TRUE("!RootSumPresent`StepCertificate[ArcTan[-1, x (x^2 - 1)^(1/4)] - 2 Pi UnitStep[x - 1] + 2 Pi UnitStep[x + 1], x]");
+}
+
+static void test_realform_companion(void) {
     /* its companion real on the whole line: the steps at 0 and +-3/4 keep the
        value at each step point equal to both one-sided limits */
     TR_TRUE("rfF5 = Integrate[(4 x^2 - 5)/((3 x^4 - 4)(x^2 + 1)^(1/4)), x, Method -> \"Trager\"];"
             " RootSumPresent`StepCertificate[rfF5, x] && AllTrue[{-3/4, 0, 3/4}, rfLimit[rfF5, #, -1] && rfLimit[rfF5, #, 1] &]");
 }
 
-int main(void) {
+/* Run as ctest groups (argv[1]; "all" runs every one): the whole suite took
+ * 86-98 s, against the 120 s alarm of tests/test_utils.h, and timed out on a
+ * loaded CI runner. */
+#define TC_GROUP(name, fn) if (all || strcmp(g, name) == 0) TC_TIMED(fn)
+
+int main(int argc, char** argv) {
+    const char* g = argc > 1 ? argv[1] : "all";
+    int all = strcmp(g, "all") == 0;
     tr_init();
     define_helpers();
     define_realform_helpers();
-    TC_TIMED(test_c04_reproducers);
-    TC_TIMED(test_c04_sweep);
-    TC_TIMED(test_c04_pieces);
-    TC_TIMED(test_c13);
-    TC_TIMED(test_realform_arctanh_orientation);
-    TC_TIMED(test_realform_removable);
-    TC_TIMED(test_realform_endpoints);
+    TC_GROUP("core", test_c04_reproducers);
+    TC_GROUP("core", test_c04_sweep);
+    TC_GROUP("core", test_c04_pieces);
+    TC_GROUP("core", test_c13);
+    TC_GROUP("core", test_realform_arctanh_orientation);
+    TC_GROUP("core", test_realform_removable);
+    TC_GROUP("endpoints", test_realform_endpoints);
+    TC_GROUP("companion", test_realform_companion);
     printf("trager_continuity: %d assertions passed\n", tr_assertions);
     return 0;
 }

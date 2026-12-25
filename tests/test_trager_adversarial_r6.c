@@ -244,11 +244,20 @@ static void test_c02(void) {
  * close (integrate_newton_leibniz.c, nl_collect_cuts); and at a branch point
  * the side sign of v, whose leading term is c (x - 1)^(1/4), was looked for
  * among integer orders only (limit.c, cut_side_sign). */
-static void test_c04(void) {
-    TR_TRUE("With[{f = (x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4)}, AllTrue[{{2, 10}, {1, 21/20}, {-21/20, -1}},"
-            " With[{v = Integrate[f, {x, #[[1]], #[[2]]}]}, FreeQ[v, Integrate] &&"
-            "  Abs[N[v, 40] - NIntegrate[f, {x, #[[1]], #[[2]]}, WorkingPrecision -> 40]] < 10^-30] &]]");
+/* one interval per ctest group: each definite integral costs ~30 s on its own
+ * (nothing is shared between them), and the three together sat at 92-98 s
+ * against the 120 s alarm of tests/test_utils.h */
+static void c04_interval(const char* a, const char* b) {
+    char src[512];
+    snprintf(src, sizeof src,
+             "With[{f = (x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4)},"
+             " With[{v = Integrate[f, {x, %s, %s}]}, FreeQ[v, Integrate] &&"
+             "  Abs[N[v, 40] - NIntegrate[f, {x, %s, %s}, WorkingPrecision -> 40]] < 10^-30]]", a, b, a, b);
+    TR_TRUE(src);
 }
+static void test_c04a(void) { c04_interval("2", "10"); }
+static void test_c04b(void) { c04_interval("1", "21/20"); }
+static void test_c04c(void) { c04_interval("-21/20", "-1"); }
 
 /* R6-C03 (book E2): under Method -> "TragerKauers" a general curve over Q took
  * Kauers' heuristic alone -- on the genus-3 curve of E2 it found no principal
@@ -357,7 +366,9 @@ int main(int argc, char** argv) {
     R6_GROUP("b02", test_b02);
     R6_GROUP("b03", test_b03);
     R6_GROUP("c02", test_c02);
-    R6_GROUP("c04", test_c04);
+    R6_GROUP("c04a", test_c04a);
+    R6_GROUP("c04b", test_c04b);
+    R6_GROUP("c04c", test_c04c);
     R6_GROUP("c03", test_c03);
     R6_GROUP("c05", test_c05);
     R6_GROUP("c01", test_c01);
