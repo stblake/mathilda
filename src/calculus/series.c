@@ -5822,58 +5822,319 @@ static SeriesObj* so_from_seriesdata(Expr* sd) {
     return s;
 }
 
-/* D[SeriesData[...], var] -- term-by-term differentiation. When var is the
- * series variable, apply the power rule to each term; otherwise (var free of
- * the expansion point) differentiate each coefficient, keeping the powers.
- * Returns NULL when the shape is unsupported, so the caller falls back. */
+/* ----------------------------------------------------------------------------
+ * The expansion variable t of a SeriesData, for its calculus.
+ *
+ * A series about a finite x0 is in t = x - x0; one about +-Infinity is in
+ * t = 1/x, written either SeriesData[x^-1, 0, ...] (the form Series builds) or
+ * SeriesData[x, Infinity, ...] (a literal).  Its coefficients may still depend
+ * on x through logarithms -- x Log[x] is SeriesData[x, 0, {Log[x]}, 1, ..] --
+ * so D and Integrate must treat a coefficient as a function of x too.  The one
+ * dependence handled is through "log atoms" Log[g] with g = K t^kappa (K free
+ * of x): then d Log[g] = kappa dt / t, so the derivative of a log atom lands on
+ * the same power grid as the derivative of the power t^e itself.  A coefficient
+ * that depends on x in any other way declines (NULL: the call stays as it is).
+ * -------------------------------------------------------------------------- */
+
+static bool sc_is_infinite_point(const Expr* x0);
+static Expr* series_subst_structural(const Expr* e, const Expr* from, const Expr* to);
+static Expr* series_base_var(Expr* x);
+
+#define SD_MAX_LOG_ATOMS 4
+
+typedef struct {
+    Expr*  bv;                         /* borrowed: the symbol x */
+    bool   inf;                        /* t = 1/x */
+    size_t natoms;
+    Expr*  atom[SD_MAX_LOG_ATOMS];     /* owned: Log[g] */
+    Expr*  kappa[SD_MAX_LOG_ATOMS];    /* owned: Log[g] = kappa Log[t] + const */
+    Expr*  ph[SD_MAX_LOG_ATOMS];       /* owned: placeholder symbol for atom */
+} SdCalcVar;
+
+static void sdc_free(SdCalcVar* v) {
+    for (size_t j = 0; j < v->natoms; j++) {
+        expr_free(v->atom[j]); expr_free(v->kappa[j]); expr_free(v->ph[j]);
+    }
+    v->natoms = 0;
+}
+
+/* Read the variable shape of s into v (atoms empty).  False when the series
+ * variable is neither a symbol nor Power[symbol, -1] at 0. */
+static bool sdc_init(SeriesObj* s, SdCalcVar* v) {
+    memset(v, 0, sizeof *v);
+    if (s->x->type == EXPR_SYMBOL) {
+        v->bv = s->x;
+        v->inf = sc_is_infinite_point(s->x0);
+        return true;
+    }
+    Expr* bv = series_base_var(s->x);
+    if (bv && bv != s->x && is_lit_zero(s->x0)) {
+        Expr* p = s->x->data.function.args[1];
+        if (p->type == EXPR_INTEGER && p->data.integer == -1) {
+            v->bv = bv;
+            v->inf = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* t as an expression in x: x - x0, or 1/x at infinity. */
+static Expr* sdc_t_expr(SeriesObj* s, const SdCalcVar* v) {
+    if (v->inf) return mk_power(expr_copy(v->bv), expr_new_integer(-1));
+    return series_build_xmx0(s->x, s->x0);
+}
+
+/* Register Log[g] (g depending on x) as a log atom: kappa with
+ * g = K t^kappa, i.e. x g'/g = -kappa at infinity and (x - x0) g'/g = kappa
+ * at a finite point, must come out free of x.  False when it does not (or
+ * the atom table is full). */
+static bool sdc_add_atom(SeriesObj* s, SdCalcVar* v, Expr* lg) {
+    for (size_t j = 0; j < v->natoms; j++)
+        if (expr_eq(v->atom[j], lg)) return true;
+    if (v->natoms == SD_MAX_LOG_ATOMS) return false;
+    Expr* g = lg->data.function.args[0];
+    Expr* T = v->inf ? mk_times(expr_new_integer(-1), expr_copy(v->bv)) : sdc_t_expr(s, v);
+    Expr* k = simp(mk_fn1("Together",
+                          mk_times(mk_times(mk_fn2("D", expr_copy(g), expr_copy(v->bv)), T),
+                                   mk_power(expr_copy(g), expr_new_integer(-1)))));
+    if (!expr_free_of(k, v->bv) || is_lit_zero(k)) { expr_free(k); return false; }
+    char name[48];
+    snprintf(name, sizeof name, "Series`Private`log%zu", v->natoms + 1);
+    v->atom[v->natoms] = expr_copy(lg);
+    v->kappa[v->natoms] = k;
+    v->ph[v->natoms] = mk_symbol(name);
+    v->natoms++;
+    return true;
+}
+
+/* Collect every Log[g] with g depending on x in e.  False on an atom that is
+ * not a power of t (see sdc_add_atom). */
+static bool sdc_collect_atoms(SeriesObj* s, SdCalcVar* v, Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || expr_free_of(e, v->bv)) return true;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Log &&
+        e->data.function.arg_count == 1)
+        return sdc_add_atom(s, v, e);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!sdc_collect_atoms(s, v, e->data.function.args[i])) return false;
+    return true;
+}
+
+/* The coefficients of s with every log atom replaced by its placeholder, in
+ * a fresh array (owned), or NULL when one still depends on x afterwards. */
+static Expr** sdc_abstract_coefs(SeriesObj* s, SdCalcVar* v) {
+    for (size_t i = 0; i < s->coef_count; i++)
+        if (!sdc_collect_atoms(s, v, s->coefs[i])) return NULL;
+    Expr** P = calloc(s->coef_count ? s->coef_count : 1, sizeof(Expr*));
+    for (size_t i = 0; i < s->coef_count; i++) {
+        Expr* c = expr_copy(s->coefs[i]);
+        for (size_t j = 0; j < v->natoms && !expr_free_of(c, v->bv); j++) {
+            Expr* r = series_subst_structural(c, v->atom[j], v->ph[j]);
+            expr_free(c);
+            c = r;
+        }
+        if (!expr_free_of(c, v->bv)) {
+            expr_free(c);
+            for (size_t k = 0; k < i; k++) expr_free(P[k]);
+            free(P);
+            return NULL;
+        }
+        P[i] = c;
+    }
+    return P;
+}
+
+static void sdc_free_coefs(Expr** P, size_t n) {
+    if (!P) return;
+    for (size_t i = 0; i < n; i++) expr_free(P[i]);
+    free(P);
+}
+
+/* Undo sdc_abstract_coefs on one coefficient (consumed). */
+static Expr* sdc_restore(const SdCalcVar* v, Expr* c) {
+    for (size_t j = 0; j < v->natoms; j++) {
+        if (expr_free_of(c, v->ph[j])) continue;
+        Expr* r = replace_all_of(c, v->ph[j], v->atom[j]);
+        expr_free(c);
+        c = r;
+    }
+    return c;
+}
+
+/* r->coefs[idx] += t (t consumed); out-of-range contributions sit past the
+ * O-term and are dropped. */
+static void sdc_accumulate(SeriesObj* r, int64_t idx, Expr* t) {
+    if (idx < 0 || (uint64_t)idx >= (uint64_t)r->coef_count) { expr_free(t); return; }
+    if (is_lit_zero(r->coefs[idx])) so_set_coef(r, (size_t)idx, t);
+    else so_set_coef(r, (size_t)idx, simp(mk_plus(expr_copy(r->coefs[idx]), t)));
+}
+
+/* D[SeriesData[...], var] -- term-by-term differentiation.
+ *
+ * With t the expansion variable, dt/dvar = c t^s: c = D[x - x0, var], s = 0 at
+ * a finite point (a moving point x0(var) included: D[Series[f, {x, a, n}], a]);
+ * c = -D[x, var], s = 2 at infinity (t = 1/x, dt/dx = -t^2).  Each term
+ * a_i t^e, a_i a function of var and of the log atoms L_j (d L_j / dvar =
+ * kappa_j c t^(s-1)), differentiates by the product rule to
+ *
+ *     (da_i/dvar) t^e  +  c (e a_i + sum_j kappa_j da_i/dL_j) t^(e + s - 1),
+ *
+ * the first part taken with t and the L_j held fixed.  The O-term O(t^N)
+ * moves with the second part, to O(t^(N + s - 1)), when c != 0.  When var
+ * does not move t (c == 0) only the coefficients are differentiated, and they
+ * may depend on x in any way.  NULL when the shape is unsupported; D then
+ * stays unevaluated. */
 static Expr* series_differentiate_impl(Expr* sd, Expr* var) {
+    if (!var) return NULL;
     SeriesObj* s = so_from_seriesdata(sd);
     if (!s) return NULL;
+    SdCalcVar v;
+    if (!sdc_init(s, &v)) { so_free(s); return NULL; }
+    bool wrt_x = expr_eq(v.bv, var);
+    /* A compound var (D[s, f[y]]) is held like a symbol when it does not
+     * involve x; one that does (D[s, Log[x]]) is no variable of the series. */
+    if (!wrt_x && var->type != EXPR_SYMBOL && !expr_free_of(var, v.bv)) {
+        so_free(s);
+        return NULL;
+    }
 
-    /* Differentiating with respect to a variable other than the series
-     * variable: thread D into the coefficients (powers unchanged). Only valid
-     * when the expansion point does not itself depend on var. No trimming
-     * here: the SeriesData evaluator drops a coefficient that became zero at
-     * either end (the canonical form, builtin_seriesdata), exactly as it does
-     * for Series[D[f, a]], so D[Series[f], a] == Series[D[f, a]] holds. */
-    if (!expr_eq(s->x, var)) {
-        if (!expr_free_of(s->x0, var)) { so_free(s); return NULL; }
+    /* dt/dvar = c t^s. */
+    Expr* c = NULL;
+    int64_t sh = 0;                                    /* s - 1, in units */
+    if (v.inf) {
+        if (wrt_x) { c = expr_new_integer(-1); sh = 1; }
+    } else if (wrt_x || !expr_free_of(s->x0, var)) {
+        Expr* dx0 = expr_free_of(s->x0, var) ? expr_new_integer(0)
+                  : simp(mk_fn2("D", expr_copy(s->x0), expr_copy(var)));
+        c = simp(mk_plus(expr_new_integer(wrt_x ? 1 : 0), mk_times(expr_new_integer(-1), dx0)));
+        if (!expr_free_of(c, v.bv)) { expr_free(c); so_free(s); return NULL; }
+        sh = -1;
+    }
+    if (c && is_lit_zero(c)) { expr_free(c); c = NULL; }
+
+    /* var does not move t: thread D into the coefficients (powers unchanged).
+     * No trimming here: the SeriesData evaluator drops a coefficient that
+     * became zero at either end (the canonical form, builtin_seriesdata),
+     * exactly as it does for Series[D[f, a]], so D[Series[f], a] ==
+     * Series[D[f, a]] holds. */
+    if (!c) {
         SeriesObj* r = so_alloc(s->x, s->x0, s->nmin, s->order, s->den);
-        for (size_t i = 0; i < s->coef_count; i++) {
+        for (size_t i = 0; i < s->coef_count; i++)
             so_set_coef(r, i, simp(mk_fn2("D", expr_copy(s->coefs[i]), expr_copy(var))));
-        }
         Expr* out = so_to_expr(r);
         so_free(s); so_free(r);
         return out;
     }
 
-    /* Power rule: a_i (x-x0)^((nmin+i)/den)
-     *   ->  a_i * (nmin+i)/den * (x-x0)^((nmin+i-den)/den). */
-    SeriesObj* r = so_alloc(s->x, s->x0, s->nmin - s->den, s->order - s->den, s->den);
-    for (size_t i = 0; i < s->coef_count && i < r->coef_count; i++) {
-        int64_t num = s->nmin + (int64_t)i;          /* old exponent numerator */
-        Expr* factor = make_rational(num, s->den);   /* (nmin+i)/den */
-        so_set_coef(r, i, simp(mk_times(expr_copy(s->coefs[i]), factor)));
+    Expr** P = sdc_abstract_coefs(s, &v);
+    int64_t shift, lo, hi;
+    bool atoms_ok = P != NULL;
+    /* A moving point: each atom must depend on var only through t, so that
+     * d L_j/dvar = kappa_j c / t (Log[x - a] does; Log[a (x - a)] does not). */
+    for (size_t j = 0; atoms_ok && !wrt_x && j < v.natoms; j++) {
+        Expr* g = v.atom[j]->data.function.args[0];
+        Expr* chk = simp(mk_fn1("Together", mk_plus(
+            mk_times(mk_times(mk_fn2("D", expr_copy(g), expr_copy(var)), sdc_t_expr(s, &v)),
+                     mk_power(expr_copy(g), expr_new_integer(-1))),
+            mk_times(expr_new_integer(-1), mk_times(expr_copy(v.kappa[j]), expr_copy(c))))));
+        atoms_ok = is_lit_zero(chk);
+        expr_free(chk);
     }
+    if (!atoms_ok || ci_mul_i64(sh, s->den, &shift)) {
+        expr_free(c); sdc_free(&v); sdc_free_coefs(P, s->coef_count); so_free(s);
+        return NULL;
+    }
+    /* The coefficients are free of x once the atoms are abstracted, so the
+     * held-t part da_i/dvar vanishes for var == x. */
+    bool explicit_part = !wrt_x;
+    if (ci_add_i64(s->nmin, shift, &lo) || ci_add_i64(s->order, shift, &hi)) {
+        expr_free(c); sdc_free(&v); sdc_free_coefs(P, s->coef_count); so_free(s);
+        return NULL;
+    }
+    if (explicit_part) {
+        if (s->nmin < lo) lo = s->nmin;
+        if (s->order < hi) hi = s->order;
+    }
+    SeriesObj* r = so_alloc(s->x, s->x0, lo, hi, s->den);
+    for (size_t i = 0; i < s->coef_count; i++) {
+        if (is_lit_zero(P[i])) continue;
+        int64_t num = s->nmin + (int64_t)i;            /* e = num/den */
+        Expr* t = mk_times(make_rational(num, s->den), expr_copy(P[i]));
+        for (size_t j = 0; j < v.natoms; j++)
+            if (!expr_free_of(P[i], v.ph[j]))
+                t = mk_plus(t, mk_times(expr_copy(v.kappa[j]),
+                                        mk_fn2("D", expr_copy(P[i]), expr_copy(v.ph[j]))));
+        sdc_accumulate(r, num + shift - lo, simp(mk_times(expr_copy(c), t)));
+        if (explicit_part)
+            sdc_accumulate(r, num - lo, simp(mk_fn2("D", expr_copy(P[i]), expr_copy(var))));
+    }
+    for (size_t i = 0; i < r->coef_count; i++)
+        if (!is_lit_zero(r->coefs[i])) r->coefs[i] = sdc_restore(&v, r->coefs[i]);
     so_trim_leading(r);
     Expr* out = so_to_expr(r);
+    expr_free(c);
+    sdc_free_coefs(P, s->coef_count);
+    sdc_free(&v);
     so_free(s); so_free(r);
     return out;
 }
 
-/* Integrate[SeriesData[...], var] -- term-by-term integration. When var is the
- * series variable, integrate each term (constant of integration 0, as in
- * Mathematica); otherwise (var free of the expansion point) integrate each
- * coefficient. Returns NULL when unsupported, including the residue case where
- * a nonzero coefficient sits at exponent -1 (whose integral is a Log term that
- * SeriesData cannot represent). */
+/* The antiderivative of P(L) t^e in t, P a function of the single log atom L
+ * (dL = kappa dt/t), as the coefficient of t^(e+1) (owned), or NULL.
+ *   e != -1:  sum_r (-kappa/(e+1))^r P^(r)(L) / (e+1), by repeated
+ *             integration by parts; P must be a polynomial in L (the
+ *             derivatives must reach 0, at most 64 of them);
+ *   e == -1:  (Integrate[P, L]) / kappa, the coefficient of t^0. */
+static Expr* sdc_integrate_term(Expr* P, int64_t num, int64_t den, Expr* L, Expr* kappa) {
+    if (num == -den) {
+        if (!L) return NULL;
+        Expr* q = simp(mk_fn2("Integrate", expr_copy(P), expr_copy(L)));
+        if (series_mentions_head(q, SYM_Integrate)) { expr_free(q); return NULL; }
+        return simp(mk_times(q, mk_power(expr_copy(kappa), expr_new_integer(-1))));
+    }
+    int64_t ep1;                                       /* (e + 1) den */
+    if (ci_add_i64(num, den, &ep1)) return NULL;
+    Expr* inv = make_rational(den, ep1);               /* 1/(e+1) */
+    if (!L || expr_free_of(P, L))
+        return simp(mk_times(inv, expr_copy(P)));
+    Expr* step = simp(mk_times(mk_times(expr_new_integer(-1), expr_copy(kappa)), expr_copy(inv)));
+    Expr* sum = expr_new_integer(0);
+    Expr* dr = expr_copy(P);
+    Expr* w = expr_copy(inv);                          /* (-kappa/(e+1))^r/(e+1) */
+    int r;
+    for (r = 0; r < 64 && !is_lit_zero(dr); r++) {
+        sum = mk_plus(sum, mk_times(expr_copy(w), expr_copy(dr)));
+        Expr* nd = simp(mk_fn2("D", dr, expr_copy(L)));
+        dr = nd;
+        w = simp(mk_times(w, expr_copy(step)));
+    }
+    bool done = is_lit_zero(dr);
+    expr_free(dr); expr_free(w); expr_free(step); expr_free(inv);
+    if (!done) { expr_free(sum); return NULL; }
+    return simp(sum);
+}
+
+/* Integrate[SeriesData[...], var] -- term-by-term integration, constant of
+ * integration 0.
+ *
+ * var other than x: integrate the coefficients (powers unchanged); NULL when
+ * the expansion point depends on var.  var == x: with t = x - x0 the term
+ * a(L) t^e integrates in t; at infinity (t = 1/x, dx = -dt/t^2) it is
+ * -a(L) t^(e-2) integrated in t.  A t^-1 term gives a logarithm, the
+ * coefficient of t^0: Log[t] (Log[x - x0], or Log[x] at infinity, where
+ * Log[x] = -Log[t]) when the series has no log atom yet.  At most one log
+ * atom; a coefficient that is not a polynomial in it, or depends on x in any
+ * other way, declines.  The O-term moves with the powers: O(t^(N+1)), or
+ * O(t^(N-1)) at infinity. */
 static Expr* series_integrate_impl(Expr* sd, Expr* var) {
+    if (!var || var->type != EXPR_SYMBOL) return NULL;
     SeriesObj* s = so_from_seriesdata(sd);
     if (!s) return NULL;
+    SdCalcVar v;
+    if (!sdc_init(s, &v)) { so_free(s); return NULL; }
 
-    /* Integration with respect to a variable other than the series variable:
-     * thread Integrate into the coefficients (powers unchanged). */
-    if (!expr_eq(s->x, var)) {
+    if (!expr_eq(v.bv, var)) {
         if (!expr_free_of(s->x0, var)) { so_free(s); return NULL; }
         SeriesObj* r = so_alloc(s->x, s->x0, s->nmin, s->order, s->den);
         for (size_t i = 0; i < s->coef_count; i++) {
@@ -5884,28 +6145,49 @@ static Expr* series_integrate_impl(Expr* sd, Expr* var) {
         return out;
     }
 
-    /* A (x - x0)^-1 term integrates to a Log: c Log[x - x0] becomes the
-     * coefficient of (x - x0)^0, the reference's form (Integrate[1/x + x +
-     * O[x]^4, x] is Log[x] + x^2/2 + O[x]^5). */
-
-    /* Power rule: a_i (x-x0)^((nmin+i)/den)
-     *   ->  a_i * den/(nmin+i+den) * (x-x0)^((nmin+i+den)/den). */
-    SeriesObj* r = so_alloc(s->x, s->x0, s->nmin + s->den, s->order + s->den, s->den);
-    for (size_t i = 0; i < s->coef_count && i < r->coef_count; i++) {
-        int64_t denom = s->nmin + (int64_t)i + s->den;  /* new exponent numerator */
-        if (denom == 0) {
-            /* The (x-x0)^-1 slot: c (x - x0)^-1 -> c Log[x - x0]. */
-            if (is_lit_zero(s->coefs[i])) continue;
-            Expr* t = is_lit_zero(s->x0) ? expr_copy(s->x)
-                    : mk_plus(expr_copy(s->x), mk_times(expr_new_integer(-1), expr_copy(s->x0)));
-            so_set_coef(r, i, simp(mk_times(expr_copy(s->coefs[i]), mk_fn1("Log", t))));
-            continue;
-        }
-        Expr* factor = make_rational(s->den, denom);    /* den/(nmin+i+den) */
-        so_set_coef(r, i, simp(mk_times(expr_copy(s->coefs[i]), factor)));
+    Expr** P = sdc_abstract_coefs(s, &v);
+    if (!P || v.natoms > 1) {
+        sdc_free_coefs(P, s->coef_count); sdc_free(&v); so_free(s);
+        return NULL;
     }
-    so_trim_leading(r);
-    Expr* out = so_to_expr(r);
+    /* A t^-1 term with no log atom in sight introduces Log[t] (kappa 1), or
+     * Log[x] (kappa -1) at infinity. */
+    int64_t eoff = v.inf ? -2 * s->den : 0;            /* e' = e - 2 at infinity */
+    bool need_log = false;
+    for (size_t i = 0; i < s->coef_count; i++)
+        if (!is_lit_zero(P[i]) && s->nmin + (int64_t)i + eoff == -s->den) need_log = true;
+    if (need_log && v.natoms == 0) {
+        v.atom[0] = mk_fn1("Log", v.inf ? expr_copy(v.bv) : sdc_t_expr(s, &v));
+        v.kappa[0] = expr_new_integer(v.inf ? -1 : 1);
+        v.ph[0] = mk_symbol("Series`Private`log1");
+        v.natoms = 1;
+    }
+    Expr* L = v.natoms ? v.ph[0] : NULL;
+    Expr* kappa = v.natoms ? v.kappa[0] : NULL;
+    int64_t shift = v.inf ? -s->den : s->den, lo, hi;
+    if (ci_add_i64(s->nmin, shift, &lo) || ci_add_i64(s->order, shift, &hi)) {
+        sdc_free_coefs(P, s->coef_count); sdc_free(&v); so_free(s);
+        return NULL;
+    }
+    SeriesObj* r = so_alloc(s->x, s->x0, lo, hi, s->den);
+    bool ok = true;
+    for (size_t i = 0; i < s->coef_count && ok; i++) {
+        if (is_lit_zero(P[i])) continue;
+        int64_t num = s->nmin + (int64_t)i + eoff;
+        Expr* q = sdc_integrate_term(P[i], num, s->den, L, kappa);
+        if (!q) { ok = false; break; }
+        if (v.inf) q = simp(mk_times(expr_new_integer(-1), q));
+        sdc_accumulate(r, s->nmin + (int64_t)i + shift - lo, q);
+    }
+    Expr* out = NULL;
+    if (ok) {
+        for (size_t i = 0; i < r->coef_count; i++)
+            if (!is_lit_zero(r->coefs[i])) r->coefs[i] = sdc_restore(&v, r->coefs[i]);
+        so_trim_leading(r);
+        out = so_to_expr(r);
+    }
+    sdc_free_coefs(P, s->coef_count);
+    sdc_free(&v);
     so_free(s); so_free(r);
     return out;
 }

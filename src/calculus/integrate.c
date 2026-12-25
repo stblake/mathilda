@@ -7734,8 +7734,11 @@ static Expr* builtin_integrate_body(Expr* res) {
         f->data.function.head->type == EXPR_SYMBOL &&
         f->data.function.head->data.symbol.name == SYM_SeriesData &&
         f->data.function.arg_count == 6) {
-        Expr* r = series_integrate(f, x);
-        if (r) return r;   /* residue/unsupported -> fall through, stays unevaluated */
+        /* A series the term-by-term rule declines (a coefficient depending on
+         * x other than through Log[x - x0], a moving expansion point) stays
+         * unevaluated: the cascade below would treat SeriesData as an
+         * ordinary function of its six slots. */
+        return series_integrate(f, x);
     }
 
     /* Parse the optional Method -> "..." option.  `method_sub` captures the

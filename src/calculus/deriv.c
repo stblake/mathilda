@@ -4068,10 +4068,14 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             return mk_fn2("Times", pw, deriv_of(args[0], x, nonconsts));
         }
 
-        /* --- SeriesData: term-by-term differentiation. --- */
+        /* --- SeriesData: term-by-term differentiation. A series the
+         * term-by-term rule declines stays an inert D[...]: the generic chain
+         * rule would differentiate SeriesData as a function of its six
+         * slots (Derivative[0, 1, 0, 0, 0, 0][SeriesData][...]), which is
+         * not a derivative of the series. --- */
         if (h == SYM_SeriesData && n == 6) {
             Expr* r = series_differentiate(f, x);
-            if (r) return r;
+            if (r || x) return r;
         }
 
         /* A held expression is not a function of its contents: D[Hold[x], x]
