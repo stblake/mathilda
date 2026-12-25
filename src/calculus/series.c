@@ -894,11 +894,16 @@ static bool so_mul_mpfr(const SeriesObj* aa, const SeriesObj* bb, SeriesObj* r,
 static SeriesObj* so_mul(SeriesObj* a, SeriesObj* b) {
     SeriesObj *aa, *bb;
     so_align_den(a, b, &aa, &bb);
-    int64_t result_nmin = aa->nmin + bb->nmin;
     /* result_order is min(a.order + b.nmin, b.order + a.nmin): the lowest
-     * exponent at which we lose precision from either O-term contribution. */
-    int64_t oa = aa->order + bb->nmin;
-    int64_t ob = bb->order + aa->nmin;
+     * exponent at which we lose precision from either O-term contribution.
+     * The sums are checked: repeated squaring (so_pow_int) doubles them. */
+    int64_t result_nmin, oa, ob;
+    if (ci_add_i64(aa->nmin, bb->nmin, &result_nmin) ||
+        ci_add_i64(aa->order, bb->nmin, &oa) || ci_add_i64(bb->order, aa->nmin, &ob)) {
+        g_so_overflow = 1;                       /* exponent grid past int64 */
+        so_free(aa); so_free(bb);
+        return so_alloc(a->x, a->x0, 0, 0, 1);
+    }
     int64_t result_order = oa < ob ? oa : ob;
     SeriesObj* r = so_alloc(aa->x, aa->x0, result_nmin, result_order, aa->den);
     if (so_mul_machine(aa, bb, r, result_nmin, result_order)
@@ -1124,6 +1129,21 @@ static SeriesObj* so_inv_symbolic_poly(SeriesObj* a, size_t N) {
 
 static SeriesObj* so_inv(SeriesObj* a_in) {
     SeriesObj* a = so_copy_trimmed(a_in);
+    /* A symbolic leading coefficient that is identically zero (Sin[a]^2 +
+     * Cos[a]^2 - 1) would be inverted into 1/0 coefficients: the reciprocal
+     * starts at the next term.  so_trim_leading_exact settles only numeric
+     * constants; here, where a zero lead is a wrong answer rather than a
+     * wasted term, an x-free symbolic lead is zero-tested too (memoised,
+     * and a bare symbol or polynomial is decided by the rational stage). */
+    while (a->coef_count > 0) {
+        Expr* c = a->coefs[0];
+        if (c->type != EXPR_FUNCTION || expr_is_numeric_quantity(c) ||
+            internal_contains_inexact(c) || !expr_free_of(c, a->x) ||
+            zero_test_decide(c) != ZERO_TEST_TRUE)
+            break;
+        so_set_coef(a, 0, expr_new_integer(0));
+        so_trim_leading_exact(a);
+    }
     if (a->coef_count == 0) { so_free(a); return NULL; }
 
     /* Single-term inversion: 1/(c (x-x0)^nmin) = (1/c) (x-x0)^-nmin.  The
@@ -1295,6 +1315,10 @@ static SeriesObj* so_pow_int(SeriesObj* a, int64_t n) {
         return one;
     }
     if (n < 0) {
+        if (n == INT64_MIN) {                    /* -n is not an int64 */
+            g_so_overflow = 1;
+            return so_alloc(a->x, a->x0, 0, 0, 1);
+        }
         SeriesObj* inv = so_inv(a);
         if (!inv) return NULL;
         SeriesObj* p = so_pow_int(inv, -n);
@@ -1308,8 +1332,17 @@ static SeriesObj* so_pow_int(SeriesObj* a, int64_t n) {
         size_t cnt = a->coef_count;
         Expr** out = malloc(cnt * sizeof(Expr*));
         if (out && srp_pow_trunc(a->coefs, cnt, (uint64_t)n, cnt, out)) {
-            int64_t nmin_n = a->nmin * n;
-            SeriesObj* r = so_alloc(a->x, a->x0, nmin_n, nmin_n + (int64_t)cnt, a->den);
+            /* n nmin and the O-exponent past int64 (1/(x^3 + x^4)^(4 10^18))
+             * wrapped to a garbage O-term; flag it so the call declines. */
+            int64_t nmin_n, order_n;
+            if (ci_mul_i64(a->nmin, n, &nmin_n) ||
+                ci_add_i64(nmin_n, (int64_t)cnt, &order_n)) {
+                for (size_t i = 0; i < cnt; i++) expr_free(out[i]);
+                free(out);
+                g_so_overflow = 1;
+                return so_alloc(a->x, a->x0, 0, 0, 1);
+            }
+            SeriesObj* r = so_alloc(a->x, a->x0, nmin_n, order_n, a->den);
             for (size_t i = 0; i < cnt; i++) so_set_coef(r, i, out[i]);
             free(out);
             return r;
@@ -2287,10 +2320,111 @@ static SeriesObj* so_log1p_recurrence(SeriesObj* v) {
     return r;
 }
 
-/* Apply Exp to a series. Exp[c + u] = Exp[c] * Exp[u]. */
+/* Split the r Log[x - x0] part (r rational) off a constant term c: the
+ * constant of a series of Log[f] about a zero of f carries it (Log[x] + x has
+ * constant Log[x]).  Returns c minus those terms (owned; c is borrowed) and
+ * r = *p / *q, 0/1 when there are none.  Only a plain Log[t] or a rational
+ * multiple of one is peeled -- a Log[t] inside anything else (Log[t]^2) is
+ * not a power of t and stays in the coefficient.  A rational overflowing
+ * int64 is left in place. */
+static Expr* so_peel_log_t_terms(Expr* c, Expr* t, int64_t* p, int64_t* q);
+
+/* True iff e contains Log[t] anywhere. */
+static bool so_has_log_of(const Expr* e, const Expr* t) {
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Log &&
+        e->data.function.arg_count == 1 && expr_eq(e->data.function.args[0], (Expr*)t))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (so_has_log_of(e->data.function.args[i], t)) return true;
+    return false;
+}
+
+static Expr* so_peel_log_t(Expr* c, Expr* x, Expr* x0, int64_t* p, int64_t* q) {
+    *p = 0; *q = 1;
+    if (c->type != EXPR_FUNCTION) return expr_copy(c);
+    Expr* t = build_x_minus_x0(x, x0);
+    if (!so_has_log_of(c, t)) { expr_free(t); return expr_copy(c); }
+    Expr* rest = so_peel_log_t_terms(c, t, p, q);
+    if (*p == 0) {
+        /* (Log[2] + Log[x])/2: distribute, then peel. */
+        expr_free(rest);
+        Expr* ex = simp(mk_fn1("Expand", expr_copy(c)));
+        rest = so_peel_log_t_terms(ex, t, p, q);
+        if (*p == 0) { expr_free(rest); rest = expr_copy(c); }
+        expr_free(ex);
+    }
+    expr_free(t);
+    return rest;
+}
+
+/* so_peel_log_t on the top-level terms of c; t borrowed. */
+static Expr* so_peel_log_t_terms(Expr* c, Expr* t, int64_t* p, int64_t* q) {
+    *p = 0; *q = 1;
+    if (c->type != EXPR_FUNCTION) return expr_copy(c);
+    bool is_plus = c->data.function.head->type == EXPR_SYMBOL &&
+                   c->data.function.head->data.symbol.name == SYM_Plus;
+    size_t n = is_plus ? c->data.function.arg_count : 1;
+    Expr** keep = malloc(n * sizeof(Expr*));
+    size_t nk = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* term = is_plus ? c->data.function.args[i] : c;
+        int64_t tp = 0, tq = 1;
+        Expr* lg = NULL;
+        if (term->type == EXPR_FUNCTION && term->data.function.head->type == EXPR_SYMBOL) {
+            const char* h = term->data.function.head->data.symbol.name;
+            if (h == SYM_Log && term->data.function.arg_count == 1) {
+                lg = term; tp = 1;
+            } else if (h == SYM_Times && term->data.function.arg_count == 2) {
+                Expr* f0 = term->data.function.args[0];
+                Expr* f1 = term->data.function.args[1];
+                if (f1->type == EXPR_FUNCTION && f1->data.function.head->type == EXPR_SYMBOL &&
+                    f1->data.function.head->data.symbol.name == SYM_Log &&
+                    f1->data.function.arg_count == 1 && is_rational(f0, &tp, &tq))
+                    lg = f1;
+            }
+        }
+        int64_t np, nq, a1, a2;
+        if (lg && expr_eq(lg->data.function.args[0], t) &&
+            !ci_mul_i64(*p, tq, &a1) && !ci_mul_i64(tp, *q, &a2) &&
+            !ci_add_i64(a1, a2, &np) && !ci_mul_i64(*q, tq, &nq)) {
+            int64_t g = gcd_i64(abs_i64(np), abs_i64(nq));
+            if (g) { np /= g; nq /= g; }
+            *p = np; *q = nq;
+        } else {
+            keep[nk++] = term;
+        }
+    }
+    Expr* rest;
+    if (*p == 0) {
+        *q = 1;
+        rest = expr_copy(c);
+    } else if (nk == 0) {
+        rest = expr_new_integer(0);
+    } else if (nk == 1) {
+        rest = expr_copy(keep[0]);
+    } else {
+        Expr** args = malloc(nk * sizeof(Expr*));
+        for (size_t i = 0; i < nk; i++) args[i] = expr_copy(keep[i]);
+        rest = simp(expr_new_function(mk_symbol("Plus"), args, nk));
+        free(args);
+    }
+    free(keep);
+    return rest;
+}
+
+/* Apply Exp to a series. Exp[c + u] = Exp[c] * Exp[u], with an r Log[x - x0]
+ * part of c applied as the shift (x - x0)^r: evaluating Exp[Log[x] + x]'s
+ * Exp[Log[x]] to the scalar x left the variable inside the coefficients
+ * (SeriesData[x, 0, {x, x, x/2, x/6}, 0, 4, 1], with a wrong O-term). */
 static SeriesObj* so_apply_exp(SeriesObj* s) {
-    Expr* c; SeriesObj* u;
-    so_split_constant(s, &c, &u);
+    Expr* c0; SeriesObj* u;
+    so_split_constant(s, &c0, &u);
+    if (u->nmin < 1) { expr_free(c0); so_free(u); return NULL; }
+    int64_t lp, lq;
+    Expr* c = so_peel_log_t(c0, u->x, u->x0, &lp, &lq);
+    expr_free(c0);
     /* Kernel terms u^0 .. u^K with K nmin < order, i.e. K = floor((order - 1)
      * / nmin): (order - nmin)/nmin + 1 = floor(order/nmin) is one short when
      * nmin does not divide order -- Exp[x^2 + O[x]^3] lost its x^2 (and with
@@ -2298,7 +2432,6 @@ static SeriesObj* so_apply_exp(SeriesObj* s) {
      * The +2 the sibling kernels use covers it; a spare term is truncated. */
     int64_t N = (u->order - u->nmin) / (u->nmin > 0 ? u->nmin : 1) + 2;
     if (N < 1) N = 1;
-    if (u->nmin < 1) { expr_free(c); so_free(u); return NULL; }
     SeriesObj* ex_u;
     if (so_has_symbolic_coefs(u)) {
         ex_u = so_exp_recurrence(u);
@@ -2310,6 +2443,11 @@ static SeriesObj* so_apply_exp(SeriesObj* s) {
     Expr* ex_c = simp(mk_fn1("Exp", c));
     SeriesObj* r = so_scalar_mul(ex_c, ex_u);
     expr_free(ex_c); so_free(u); so_free(ex_u);
+    if (lp != 0) {
+        SeriesObj* sh = so_shift_by_rational(r, lp, lq);
+        so_free(r);
+        r = sh;
+    }
     return r;
 }
 
@@ -3156,6 +3294,31 @@ static SeriesObj* so_apply_sinh_or_cosh(SeriesObj* s, bool is_sinh) {
     Expr* c; SeriesObj* u;
     so_split_constant(s, &c, &u);
     if (u->nmin < 1) { expr_free(c); so_free(u); return NULL; }
+    /* A constant with an r Log[x - x0] part makes Sinh[c], Cosh[c] powers of
+     * x - x0 (Sinh[Log[x]] = (x - 1/x)/2), not coefficients: go through
+     * (Exp[s] +- Exp[-s])/2, where so_apply_exp applies the powers. */
+    {
+        int64_t lp, lq;
+        Expr* rest = so_peel_log_t(c, u->x, u->x0, &lp, &lq);
+        expr_free(rest);
+        if (lp != 0) {
+            expr_free(c); so_free(u);
+            SeriesObj* ep = so_apply_exp(s);
+            SeriesObj* ms = so_neg(s);
+            SeriesObj* em = so_apply_exp(ms);
+            so_free(ms);
+            SeriesObj* r = NULL;
+            if (ep && em) {
+                SeriesObj* comb = is_sinh ? so_sub(ep, em) : so_add(ep, em);
+                Expr* half = make_rational(1, 2);
+                r = so_scalar_mul(half, comb);
+                expr_free(half); so_free(comb);
+            }
+            if (ep) so_free(ep);
+            if (em) so_free(em);
+            return r;
+        }
+    }
     int64_t N = (u->order - u->nmin) / (u->nmin > 0 ? u->nmin : 1) + 2;
     if (N < 2) N = 2;
     Expr** ks = kernel_coefs("Sinh", (size_t)N);
