@@ -1098,7 +1098,9 @@ static bool def_var(int ncid, const SioExportSpec* sp, const SioDsetSpec* d, NcP
     if (sp->compression > 0) { gzip = true; if (!d->encoding) shuffle = true; }
     if (v->rank > 0 && v->count > 0 && (gzip || shuffle || d->chunks)) {
         size_t c[SIO_MAX_RANK];
-        int64_t target = ((int64_t)1 << 20) / 8, prod = 1;
+        /* about 1 MiB of the variable's own element type, trailing axes first */
+        size_t fes = P->t == SIO_STRING ? sizeof(char*) : sio_type_size(P->t);
+        int64_t target = ((int64_t)1 << 20) / (int64_t)(fes ? fes : 8), prod = 1;
         for (ax = 0; ax < v->rank; ax++) c[ax] = 1;
         for (ax = v->rank - 1; ax >= 0; ax--) {
             if (prod * v->dims[ax] <= target) { c[ax] = (size_t)v->dims[ax]; prod *= v->dims[ax]; }

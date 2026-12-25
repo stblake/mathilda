@@ -778,7 +778,12 @@ ifeq ($(USE_ECCODES), 1)
   ECCODES_PKG_CONFIG = PKG_CONFIG_PATH="$(ECCODES_PC_PATH):$(PKGMGR_PC_PATH):$$PKG_CONFIG_PATH" pkg-config
   ifneq ($(shell $(ECCODES_PKG_CONFIG) --exists eccodes 2>/dev/null && echo y),)
     CFLAGS  += -DUSE_ECCODES $(shell $(ECCODES_PKG_CONFIG) --cflags eccodes)
-    LDFLAGS += $(shell $(ECCODES_PKG_CONFIG) --libs eccodes)
+    ECCODES_LIBS := $(shell $(ECCODES_PKG_CONFIG) --libs eccodes)
+    LDFLAGS += $(ECCODES_LIBS)
+    # A source install names its library @rpath/libeccodes.dylib and puts the
+    # matching -Wl,-rpath in its .pc; mathilda.pc's Libs.private drops -Wl
+    # flags, so that rpath is carried over explicitly (see PC_LIBS_PRIVATE).
+    ECCODES_RPATH := $(filter -Wl$(comma)-rpath$(comma)%,$(ECCODES_LIBS))
   else
     ECCODES_PROBE := $(shell f=/tmp/mathilda_ecprobe_$$$$; \
       printf '\043include <eccodes.h>\nint main(void){return codes_get_api_version() <= 0;}\n' > $$f.c 2>/dev/null && \
@@ -1106,7 +1111,7 @@ INSTALL_DATA    ?= $(INSTALL) -m 644
 
 # Libs.private for mathilda.pc: exactly what the kernel was linked against,
 # minus linker-only directives (-Wl,..., e.g. macOS header padding).
-PC_LIBS_PRIVATE = $(strip $(filter-out -Wl%,$(LDFLAGS_DEDUP)) $(EXTRA_LIBS))
+PC_LIBS_PRIVATE = $(strip $(filter-out -Wl%,$(LDFLAGS_DEDUP)) $(EXTRA_LIBS) $(ECCODES_RPATH))
 
 install: $(TARGET) libmathilda.a $(SHLIB)
 	$(INSTALL) -d "$(DESTDIR)$(bindir)"
