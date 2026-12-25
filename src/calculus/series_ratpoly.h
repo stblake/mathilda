@@ -33,6 +33,15 @@ int srp_mullow(Expr* const* a, size_t na, Expr* const* b, size_t nb,
 /* out = 1/a mod t^n.  Requires a[0] != 0 (returns 0 otherwise). */
 int srp_inv_series(Expr* const* a, size_t na, size_t n, Expr** out);
 
+/* out = a / b mod t^n for a SPARSE b (b[0] != 0, returns 0 otherwise) by the
+ * long-division recurrence out_j = (a_j - sum_{i>=1} b_i out_(j-i)) / b_0:
+ * O(n * nonzeros(b)) rational operations, each on numbers the size of the
+ * coefficients themselves -- where a product with the Newton inverse of b
+ * puts every coefficient over one common denominator (Sin[x]/(1 + x^2) to
+ * order 10^4: the 10^4! of the sine's last term).  a may be NULL (a = 1). */
+int srp_div_sparse(Expr* const* a, size_t na, Expr* const* b, size_t nb, size_t n,
+                   Expr** out);
+
 /* out = a^e mod t^n, e >= 0. */
 int srp_pow_trunc(Expr* const* a, size_t na, uint64_t e, size_t n, Expr** out);
 
@@ -48,6 +57,17 @@ int srp_compose_series(Expr* const* k, size_t nk, Expr* const* u, size_t nu,
  * dense one goes through exp((p/q) log a), quasi-linear in FLINT. */
 int srp_pow_rational(Expr* const* a, size_t na, int64_t p, int64_t q, size_t n,
                      Expr** out);
+
+/* The elementary functions of a series u with u[0] == 0 (returns 0 otherwise,
+ * or when a coefficient is not rational): out = F(u) mod t^n, by FLINT's
+ * Newton-iteration series functions -- O(M(n)) where a kernel composition
+ * (compose_series) is O(sqrt(n) M(n)) on numerators with ever larger common
+ * denominators.  SRP_LOG1P is log(1 + u). */
+enum {
+    SRP_EXP, SRP_LOG1P, SRP_SIN, SRP_COS, SRP_SINH, SRP_COSH, SRP_TAN, SRP_TANH,
+    SRP_ATAN, SRP_ATANH, SRP_ASIN, SRP_ASINH
+};
+int srp_elem_series(int fn, Expr* const* u, size_t nu, size_t n, Expr** out);
 
 /* a + b and a * b of two rational numbers, as fresh owned Exprs; NULL when
  * either is not a rational number. */

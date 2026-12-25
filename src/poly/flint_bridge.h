@@ -99,6 +99,17 @@ Expr* flint_expand_polynomial_field(const Expr* e);
  * The result is an unevaluated tree; the caller evaluates it. */
 Expr* flint_expand_polynomial_kernels(const Expr* e);
 
+/* The numerators c_0 .. c_(N-1) of the truncated inverse of a series whose
+ * coefficients a[0..na) are polynomials over Q in symbols and opaque kernels
+ * (the grammar of flint_expand_polynomial_kernels): with a0 = a[0] != 0,
+ *     c_0 = 1,   c_k = -sum_{i=1..k} a_i a0^(i-1) c_(k-i),
+ * so 1/a = sum_k c_k a0^-(k+1) t^k.  The whole recurrence runs on FLINT
+ * multivariate polynomials, each coefficient converted once in and once out
+ * (c_out[k] owned, an unevaluated sum of monomials).  Returns 1 on success, 0
+ * to decline (outside the grammar, a0 == 0, too many generators, or a passed
+ * TimeConstrained deadline); c_out is then untouched. */
+int flint_series_inv_numerators(Expr* const* a, size_t na, size_t N, Expr** c_out);
+
 /* Native field-coefficient CoefficientRules read-off.  For `poly` a polynomial
  * in the user variables vars[0..nvars) with coefficients in one number field
  * Q(theta) (rationals, AlgebraicNumber[theta,{..}] all sharing one theta, or,

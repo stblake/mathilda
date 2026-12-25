@@ -23,6 +23,7 @@
 #include "flint_qqbar.h"   /* flint_qqbar_gen_minpoly_coeffs, for field Expand */
 #include "numeric.h"       /* expr_is_numeric_quantity: constant kernels stay out */
 #include "expsplit.h"      /* symbolic-exponent powers as generators (ga atoms) */
+#include "core.h"          /* tc_deadline_passed: the series-inverse recurrence polls it */
 
 #ifdef USE_FLINT
 
@@ -980,6 +981,69 @@ static Expr* kx_mpoly_to_expr(const fmpq_mpoly_t P, const fmpq_mpoly_ctx_struct*
     Expr* r = (len == 1) ? terms[0] : expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)len);
     free(terms);
     return r;
+}
+
+/* The numerators of a truncated series inverse (see flint_bridge.h). */
+
+int flint_series_inv_numerators(Expr* const* a, size_t na, size_t N, Expr** c_out) {
+    if (na == 0 || N == 0) return 0;
+    KxGens g; memset(&g, 0, sizeof g);
+    size_t nkern = 0;
+    for (size_t i = 0; i < na; i++)
+        if (!kx_collect(a[i], &g, &nkern)) { kx_free(&g); return 0; }
+    if (g.n > BRIDGE_CTX_LEX_CAP) { kx_free(&g); return 0; }
+    const fmpq_mpoly_ctx_struct* ctx = bridge_ctx_lex((slong)g.n);
+    size_t m = na < N ? na : N;                 /* a_0 .. a_(m-1) matter */
+    fmpq_mpoly_struct* P = flint_malloc(sizeof(fmpq_mpoly_struct) * m);
+    fmpq_mpoly_struct* C = flint_malloc(sizeof(fmpq_mpoly_struct) * N);
+    for (size_t i = 0; i < m; i++) fmpq_mpoly_init(P + i, ctx);
+    for (size_t k = 0; k < N; k++) fmpq_mpoly_init(C + k, ctx);
+    int ok = 1;
+    for (size_t i = 0; i < m && ok; i++) ok = kx_to_mpoly(a[i], P + i, ctx, &g);
+    if (ok && fmpq_mpoly_is_zero(P + 0, ctx)) ok = 0;
+    if (ok) {
+        /* P_i <- a_i a0^(i-1) for i >= 1 (a0 kept in P_0 for the powers). */
+        fmpq_mpoly_t pw, t;
+        fmpq_mpoly_init(pw, ctx); fmpq_mpoly_init(t, ctx);
+        fmpq_mpoly_one(pw, ctx);
+        for (size_t i = 1; i < m; i++) {
+            if (i >= 2) fmpq_mpoly_mul(pw, pw, P + 0, ctx);
+            if (!fmpq_mpoly_is_zero(P + i, ctx)) fmpq_mpoly_mul(P + i, P + i, pw, ctx);
+        }
+        /* c_0 = 1, c_k = -sum_{i=1..k} P_i c_(k-i). */
+        fmpq_mpoly_one(C + 0, ctx);
+        for (size_t k = 1; k < N && ok; k++) {
+            if (tc_deadline_passed()) { ok = 0; break; }
+            for (size_t i = 1; i <= k && i < m; i++) {
+                if (fmpq_mpoly_is_zero(P + i, ctx) || fmpq_mpoly_is_zero(C + (k - i), ctx)) continue;
+                if (fmpq_mpoly_is_fmpq(P + i, ctx)) {
+                    fmpq_t q; fmpq_init(q);
+                    fmpq_mpoly_get_fmpq(q, P + i, ctx);
+                    fmpq_mpoly_scalar_mul_fmpq(t, C + (k - i), q, ctx);
+                    fmpq_clear(q);
+                } else {
+                    fmpq_mpoly_mul(t, P + i, C + (k - i), ctx);
+                }
+                fmpq_mpoly_sub(C + k, C + k, t, ctx);
+            }
+        }
+        fmpq_mpoly_clear(pw, ctx); fmpq_mpoly_clear(t, ctx);
+    }
+    if (ok) {
+        for (size_t k = 0; k < N; k++) {
+            c_out[k] = kx_mpoly_to_expr(C + k, ctx, &g);
+            if (!c_out[k]) {
+                for (size_t j = 0; j < k; j++) expr_free(c_out[j]);
+                ok = 0;
+                break;
+            }
+        }
+    }
+    for (size_t i = 0; i < m; i++) fmpq_mpoly_clear(P + i, ctx);
+    for (size_t k = 0; k < N; k++) fmpq_mpoly_clear(C + k, ctx);
+    flint_free(P); flint_free(C);
+    kx_free(&g);
+    return ok;
 }
 
 Expr* flint_expand_polynomial_kernels(const Expr* e) {
@@ -10220,6 +10284,9 @@ Expr* flint_multivariate_gcd(const Expr* a, const Expr* b) { (void)a; (void)b; r
 Expr* flint_expand_polynomial(const Expr* e) { (void)e; return NULL; }
 Expr* flint_expand_polynomial_field(const Expr* e) { (void)e; return NULL; }
 Expr* flint_expand_polynomial_kernels(const Expr* e) { (void)e; return NULL; }
+int flint_series_inv_numerators(Expr* const* a, size_t na, size_t N, Expr** c_out) {
+    (void)a; (void)na; (void)N; (void)c_out; return 0;
+}
 int   flint_field_monomials(const Expr* poly, Expr* const* vars, int nvars,
                             int64_t** exps_out, Expr*** coeffs_out, size_t* count_out) {
     (void)poly; (void)vars; (void)nvars;
