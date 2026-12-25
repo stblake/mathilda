@@ -712,6 +712,124 @@ ifeq ($(USE_FFTW), 1)
   endif
 endif
 
+# Scientific array formats for Import/Export (src/sciio/, see
+# docs/design/scientific_io.md). Every library is OPTIONAL and autodetected:
+# without one the format still compiles, stays recognised, and its Import /
+# Export emits Import::nolib / Export::nolib and returns $Failed. Parquet and
+# Matrix Market need no library at all (native C99); snappy / zstd / zlib only
+# add Parquet codecs.
+#   HDF5      USE_HDF5     pkg-config hdf5 (or hdf5-serial), else a probe
+#   netCDF    USE_NETCDF   pkg-config netcdf, else a probe
+#   GRIB      USE_ECCODES  pkg-config eccodes, else a probe; ECCODES_PREFIX=<dir>
+#                          points at a source install (its lib/ joins the rpath)
+#   Parquet   USE_SNAPPY / USE_ZSTD / USE_ZLIB   codecs (snappy has no .pc: probe)
+#   macOS (Homebrew):  brew install hdf5 netcdf eccodes snappy zstd
+#   Ubuntu/Debian:     sudo apt install libhdf5-dev libnetcdf-dev libeccodes-dev libsnappy-dev libzstd-dev zlib1g-dev
+#   MSYS2 (UCRT64):    pacman -S mingw-w64-ucrt-x86_64-{hdf5,netcdf,eccodes,snappy,zstd,zlib}
+USE_HDF5 ?= 1
+USE_NETCDF ?= 1
+USE_ECCODES ?= 1
+USE_SNAPPY ?= 1
+USE_ZSTD ?= 1
+USE_ZLIB ?= 1
+ifeq ($(USE_HDF5), 1)
+  ifneq ($(shell $(PKG_CONFIG) --exists hdf5 2>/dev/null && echo y),)
+    CFLAGS  += -DUSE_HDF5 $(shell $(PKG_CONFIG) --cflags hdf5)
+    LDFLAGS += $(shell $(PKG_CONFIG) --libs hdf5)
+  else ifneq ($(shell $(PKG_CONFIG) --exists hdf5-serial 2>/dev/null && echo y),)
+    CFLAGS  += -DUSE_HDF5 $(shell $(PKG_CONFIG) --cflags hdf5-serial)
+    LDFLAGS += $(shell $(PKG_CONFIG) --libs hdf5-serial)
+  else
+    HDF5_PROBE := $(shell f=/tmp/mathilda_h5probe_$$$$; \
+      printf '\043include <hdf5.h>\nint main(void){return H5open() < 0;}\n' > $$f.c 2>/dev/null && \
+      $(CC) $$f.c -o $$f $(SYSPREFIX_CFLAGS) $(PKGMGR_CFLAGS) $(SYSPREFIX_LDFLAGS) $(PKGMGR_LDFLAGS) -lhdf5 2>/dev/null && echo y; \
+      rm -f $$f.c $$f)
+    ifeq ($(HDF5_PROBE), y)
+      CFLAGS  += -DUSE_HDF5
+      LDFLAGS += -lhdf5
+    else
+      $(warning HDF5 not detected; building with USE_HDF5=0 (Import/Export of .h5 give Import::nolib))
+      $(warning   macOS (Homebrew): brew install hdf5    Ubuntu/Debian: sudo apt install libhdf5-dev)
+      override USE_HDF5 := 0
+    endif
+  endif
+endif
+ifeq ($(USE_NETCDF), 1)
+  ifneq ($(shell $(PKG_CONFIG) --exists netcdf 2>/dev/null && echo y),)
+    CFLAGS  += -DUSE_NETCDF $(shell $(PKG_CONFIG) --cflags netcdf)
+    LDFLAGS += $(shell $(PKG_CONFIG) --libs netcdf)
+  else
+    NETCDF_PROBE := $(shell f=/tmp/mathilda_ncprobe_$$$$; \
+      printf '\043include <netcdf.h>\nint main(void){return nc_inq_libvers() == 0;}\n' > $$f.c 2>/dev/null && \
+      $(CC) $$f.c -o $$f $(SYSPREFIX_CFLAGS) $(PKGMGR_CFLAGS) $(SYSPREFIX_LDFLAGS) $(PKGMGR_LDFLAGS) -lnetcdf 2>/dev/null && echo y; \
+      rm -f $$f.c $$f)
+    ifeq ($(NETCDF_PROBE), y)
+      CFLAGS  += -DUSE_NETCDF
+      LDFLAGS += -lnetcdf
+    else
+      $(warning netCDF not detected; building with USE_NETCDF=0 (Import/Export of .nc give Import::nolib))
+      $(warning   macOS (Homebrew): brew install netcdf    Ubuntu/Debian: sudo apt install libnetcdf-dev)
+      override USE_NETCDF := 0
+    endif
+  endif
+endif
+ifeq ($(USE_ECCODES), 1)
+  ECCODES_PC_PATH := $(if $(ECCODES_PREFIX),$(ECCODES_PREFIX)/lib/pkgconfig:$(ECCODES_PREFIX)/lib64/pkgconfig,)
+  ECCODES_PKG_CONFIG = PKG_CONFIG_PATH="$(ECCODES_PC_PATH):$(PKGMGR_PC_PATH):$$PKG_CONFIG_PATH" pkg-config
+  ifneq ($(shell $(ECCODES_PKG_CONFIG) --exists eccodes 2>/dev/null && echo y),)
+    CFLAGS  += -DUSE_ECCODES $(shell $(ECCODES_PKG_CONFIG) --cflags eccodes)
+    LDFLAGS += $(shell $(ECCODES_PKG_CONFIG) --libs eccodes)
+  else
+    ECCODES_PROBE := $(shell f=/tmp/mathilda_ecprobe_$$$$; \
+      printf '\043include <eccodes.h>\nint main(void){return codes_get_api_version() <= 0;}\n' > $$f.c 2>/dev/null && \
+      $(CC) $$f.c -o $$f $(SYSPREFIX_CFLAGS) $(PKGMGR_CFLAGS) $(SYSPREFIX_LDFLAGS) $(PKGMGR_LDFLAGS) -leccodes 2>/dev/null && echo y; \
+      rm -f $$f.c $$f)
+    ifeq ($(ECCODES_PROBE), y)
+      CFLAGS  += -DUSE_ECCODES
+      LDFLAGS += -leccodes
+    else
+      $(warning ecCodes not detected; building with USE_ECCODES=0 (Import/Export of GRIB give Import::nolib))
+      $(warning   macOS (Homebrew): brew install eccodes    Ubuntu/Debian: sudo apt install libeccodes-dev)
+      override USE_ECCODES := 0
+    endif
+  endif
+endif
+ifeq ($(USE_SNAPPY), 1)
+  SNAPPY_PROBE := $(shell f=/tmp/mathilda_snprobe_$$$$; \
+    printf '\043include <stddef.h>\n\043include <snappy-c.h>\nint main(void){return snappy_max_compressed_length(1) == 0;}\n' > $$f.c 2>/dev/null && \
+    $(CC) $$f.c -o $$f $(SYSPREFIX_CFLAGS) $(PKGMGR_CFLAGS) $(SYSPREFIX_LDFLAGS) $(PKGMGR_LDFLAGS) -lsnappy 2>/dev/null && echo y; \
+    rm -f $$f.c $$f)
+  ifeq ($(SNAPPY_PROBE), y)
+    CFLAGS  += -DUSE_SNAPPY
+    LDFLAGS += -lsnappy
+  else
+    $(warning snappy not detected; building with USE_SNAPPY=0 (Snappy-compressed Parquet unavailable))
+    override USE_SNAPPY := 0
+  endif
+endif
+ifeq ($(USE_ZSTD), 1)
+  ifneq ($(shell $(PKG_CONFIG) --exists libzstd 2>/dev/null && echo y),)
+    CFLAGS  += -DUSE_ZSTD $(shell $(PKG_CONFIG) --cflags libzstd)
+    LDFLAGS += $(shell $(PKG_CONFIG) --libs libzstd)
+  else
+    $(warning zstd not detected; building with USE_ZSTD=0 (ZSTD-compressed Parquet unavailable))
+    override USE_ZSTD := 0
+  endif
+endif
+ifeq ($(USE_ZLIB), 1)
+  ZLIB_PROBE := $(shell f=/tmp/mathilda_zlprobe_$$$$; \
+    printf '\043include <zlib.h>\nint main(void){return zlibVersion() == 0;}\n' > $$f.c 2>/dev/null && \
+    $(CC) $$f.c -o $$f $(SYSPREFIX_CFLAGS) $(PKGMGR_CFLAGS) $(SYSPREFIX_LDFLAGS) $(PKGMGR_LDFLAGS) -lz 2>/dev/null && echo y; \
+    rm -f $$f.c $$f)
+  ifeq ($(ZLIB_PROBE), y)
+    CFLAGS  += -DUSE_ZLIB
+    LDFLAGS += -lz
+  else
+    $(warning zlib not detected; building with USE_ZLIB=0 (GZIP-compressed Parquet unavailable))
+    override USE_ZLIB := 0
+  endif
+endif
+
 # --- Build-configuration stamp ------------------------------------------------
 # The .d files track headers, not flags: an object is "up to date" whenever it is
 # newer than its source and headers, whatever -D flags it was compiled with. The
@@ -734,7 +852,7 @@ BUILD_FLAGS_FILE = .build-flags
 BUILD_FLAGS = CC=$(CC) CFLAGS=$(CFLAGS) LDFLAGS=$(LDFLAGS) EXTRA_LIBS=$(EXTRA_LIBS)
 
 SRC_DIR = src
-SRC = $(wildcard $(SRC_DIR)/*.c) $(wildcard $(SRC_DIR)/solve/*.c) $(wildcard $(SRC_DIR)/list/*.c) $(wildcard $(SRC_DIR)/ml/*.c) $(wildcard $(SRC_DIR)/linalg/*.c) $(wildcard $(SRC_DIR)/numbertheory/*.c) $(wildcard $(SRC_DIR)/numbertheory/factorinteger/*.c) $(wildcard $(SRC_DIR)/poly/*.c) $(wildcard $(SRC_DIR)/poly/ffield/*.c) $(wildcard $(SRC_DIR)/simp/*.c) $(wildcard $(SRC_DIR)/stats/*.c) $(wildcard $(SRC_DIR)/calculus/*.c) $(wildcard $(SRC_DIR)/sum/*.c) $(wildcard $(SRC_DIR)/product/*.c) $(wildcard $(SRC_DIR)/special_functions/*.c) $(wildcard $(SRC_DIR)/compile/*.c) $(wildcard $(SRC_DIR)/numerical_calculus/*.c) $(wildcard $(SRC_DIR)/numerical_roots/*.c) $(wildcard $(SRC_DIR)/graphics/*.c) $(wildcard $(SRC_DIR)/graph/*.c) $(wildcard $(SRC_DIR)/strings/*.c) $(wildcard $(SRC_DIR)/strings/regex/*.c) $(wildcard $(SRC_DIR)/io/*.c) $(wildcard $(SRC_DIR)/bitwise/*.c) $(wildcard $(SRC_DIR)/sparse/*.c) $(wildcard $(SRC_DIR)/alg_curves/*.c) $(wildcard $(SRC_DIR)/signal/*.c) $(wildcard $(SRC_DIR)/experimental/feyncalc/*.c) $(wildcard $(SRC_DIR)/experimental/ec/*.c) $(wildcard $(SRC_DIR)/term/*.c)
+SRC = $(wildcard $(SRC_DIR)/*.c) $(wildcard $(SRC_DIR)/solve/*.c) $(wildcard $(SRC_DIR)/list/*.c) $(wildcard $(SRC_DIR)/ml/*.c) $(wildcard $(SRC_DIR)/linalg/*.c) $(wildcard $(SRC_DIR)/numbertheory/*.c) $(wildcard $(SRC_DIR)/numbertheory/factorinteger/*.c) $(wildcard $(SRC_DIR)/poly/*.c) $(wildcard $(SRC_DIR)/poly/ffield/*.c) $(wildcard $(SRC_DIR)/simp/*.c) $(wildcard $(SRC_DIR)/stats/*.c) $(wildcard $(SRC_DIR)/calculus/*.c) $(wildcard $(SRC_DIR)/sum/*.c) $(wildcard $(SRC_DIR)/product/*.c) $(wildcard $(SRC_DIR)/special_functions/*.c) $(wildcard $(SRC_DIR)/compile/*.c) $(wildcard $(SRC_DIR)/numerical_calculus/*.c) $(wildcard $(SRC_DIR)/numerical_roots/*.c) $(wildcard $(SRC_DIR)/graphics/*.c) $(wildcard $(SRC_DIR)/graph/*.c) $(wildcard $(SRC_DIR)/strings/*.c) $(wildcard $(SRC_DIR)/strings/regex/*.c) $(wildcard $(SRC_DIR)/io/*.c) $(wildcard $(SRC_DIR)/sciio/*.c) $(wildcard $(SRC_DIR)/bitwise/*.c) $(wildcard $(SRC_DIR)/sparse/*.c) $(wildcard $(SRC_DIR)/alg_curves/*.c) $(wildcard $(SRC_DIR)/signal/*.c) $(wildcard $(SRC_DIR)/experimental/feyncalc/*.c) $(wildcard $(SRC_DIR)/experimental/ec/*.c) $(wildcard $(SRC_DIR)/term/*.c)
 ifneq ($(USE_GRAPHICS), 1)
 SRC := $(filter-out $(SRC_DIR)/graphics/render.c $(SRC_DIR)/graphics/render3d.c $(SRC_DIR)/graphics/label_font.c $(SRC_DIR)/graphics/gl_probe.c, $(SRC))
 endif

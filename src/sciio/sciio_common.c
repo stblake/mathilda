@@ -1,0 +1,1678 @@
+/* sciio_common.c -- the shared layer of the scientific array I/O module:
+ * format dispatch for Import/Export, request and option parsing, the dtype
+ * map, wrapping filled buffers as packed arrays, borrowing buffers for
+ * writing, part specs, missing values and polling.
+ *
+ * See docs/design/scientific_io.md; the per-format code is in the other
+ * sciio_*.c files, each written against sciio_internal.h only.
+ */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L          /* stat */
+#endif
+
+#include "sciio.h"
+#include "sciio_internal.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+
+#include "expr.h"
+#include "ndarray.h"
+#include "pack.h"
+#include "message.h"
+#include "sym_names.h"
+#include "assoc.h"
+#include "checked_alloc.h"
+#include "checked_int.h"
+#include "memacct.h"
+#include "core.h"                 /* tc_deadline_passed, tc_note_deadline, tc_async_defer_* */
+#include "term/term_interrupt.h"  /* mth_interrupt_should_stop */
+
+
+/* ================================================================== types */
+
+static const char* const k_type_names[] = {
+    "None",
+    "Integer8", "Integer16", "Integer32", "Integer64",
+    "UnsignedInteger8", "UnsignedInteger16", "UnsignedInteger32", "UnsignedInteger64",
+    "Real16", "Real32", "Real64",
+    "ComplexReal32", "ComplexReal64",
+    "Boolean", "String"
+};
+
+const char* sio_type_name(SioType t)
+{
+    if ((int)t < 0 || (size_t)t >= sizeof k_type_names / sizeof k_type_names[0]) return "None";
+    return k_type_names[t];
+}
+
+SioType sio_type_from_name(const char* s)
+{
+    size_t i;
+    if (!s) return SIO_NONE;
+    for (i = 1; i < sizeof k_type_names / sizeof k_type_names[0]; i++)
+        if (strcmp(s, k_type_names[i]) == 0) return (SioType)i;
+    if (strcmp(s, "Byte") == 0) return SIO_U8;
+    if (strcmp(s, "Real") == 0) return SIO_F64;
+    if (strcmp(s, "Integer") == 0) return SIO_I64;
+    if (strcmp(s, "Complex") == 0) return SIO_C128;
+    return SIO_NONE;
+}
+
+size_t sio_type_size(SioType t)
+{
+    switch (t) {
+    case SIO_I8: case SIO_U8: case SIO_BOOL: return 1;
+    case SIO_I16: case SIO_U16: case SIO_F16: return 2;
+    case SIO_I32: case SIO_U32: case SIO_F32: return 4;
+    case SIO_I64: case SIO_U64: case SIO_F64: case SIO_C64: return 8;
+    case SIO_C128: return 16;
+    default: return 0;
+    }
+}
+
+bool sio_type_is_int(SioType t) { return t >= SIO_I8 && t <= SIO_U64; }
+bool sio_type_is_real(SioType t) { return t == SIO_F16 || t == SIO_F32 || t == SIO_F64; }
+bool sio_type_is_complex(SioType t) { return t == SIO_C64 || t == SIO_C128; }
+
+NDType sio_mem_dtype(SioType t)
+{
+    switch (t) {
+    case SIO_F16: case SIO_F32: return NDT_FLOAT32;
+    case SIO_F64: return NDT_FLOAT64;
+    case SIO_C64: return NDT_COMPLEX32;
+    case SIO_C128: return NDT_COMPLEX64;
+    case SIO_BOOL: return NDT_BOOL;
+    default: return NDT_INT64;
+    }
+}
+
+SioType sio_type_of_dtype(NDType dt)
+{
+    switch (dt) {
+    case NDT_FLOAT64: return SIO_F64;
+    case NDT_FLOAT32: return SIO_F32;
+    case NDT_COMPLEX64: return SIO_C128;
+    case NDT_COMPLEX32: return SIO_C64;
+    case NDT_INT64: return SIO_I64;
+    case NDT_BOOL: return SIO_BOOL;
+    }
+    return SIO_F64;
+}
+
+const char* sio_format_name(SioFormat f)
+{
+    switch (f) {
+    case SIO_FMT_HDF5: return "HDF5";
+    case SIO_FMT_NETCDF: return "NetCDF";
+    case SIO_FMT_GRIB: return "GRIB";
+    case SIO_FMT_PARQUET: return "Parquet";
+    case SIO_FMT_MTX: return "MTX";
+    default: return "None";
+    }
+}
+
+const char* const sciio_format_names[] = { "HDF5", "NetCDF", "GRIB", "Parquet", "MTX", NULL };
+
+/* ============================================================ small Exprs */
+
+Expr* sio_failed(void) { return expr_new_symbol(SYM_DollarFailed); }
+Expr* sio_str(const char* s) { return expr_new_string(s ? s : ""); }
+Expr* sio_int(int64_t v) { return expr_new_integer(v); }
+Expr* sio_missing(void) { return expr_new_function(expr_new_symbol(SYM_Missing), NULL, 0); }
+
+Expr* sio_list(Expr** items, size_t n)
+{
+    return expr_new_function(expr_new_symbol(SYM_List), n ? items : NULL, n);
+}
+
+Expr* sio_rule(Expr* k, Expr* v)
+{
+    Expr* a[2];
+    a[0] = k; a[1] = v;
+    return expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
+}
+
+Expr* sio_assoc(Expr** keys, Expr** vals, size_t n)
+{
+    Expr** rules = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    Expr* out;
+    size_t i;
+    if (!rules) {
+        for (i = 0; i < n; i++) { expr_free(keys[i]); expr_free(vals[i]); }
+        return sio_failed();
+    }
+    for (i = 0; i < n; i++) rules[i] = sio_rule(keys[i], vals[i]);
+    out = assoc_from_rules(rules, n);
+    for (i = 0; i < n; i++) expr_free(rules[i]);
+    free(rules);
+    return out;
+}
+
+Expr* sio_dims_expr(int rank, const int64_t* dims)
+{
+    Expr* items[SIO_MAX_RANK];
+    int i;
+    for (i = 0; i < rank; i++) items[i] = expr_new_integer(dims[i]);
+    return sio_list(items, (size_t)rank);
+}
+
+/* ========================================================= requests/options */
+
+static bool is_head(const Expr* e, const char* sym)
+{
+    return e && e->type == EXPR_FUNCTION && e->data.function.head &&
+           e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == sym;
+}
+
+static bool is_rule(const Expr* e)
+{
+    return (is_head(e, SYM_Rule) || is_head(e, SYM_RuleDelayed)) && e->data.function.arg_count == 2;
+}
+
+static bool ieq(const char* a, const char* b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'A' && x <= 'Z') x += 'a' - 'A';
+        if (y >= 'A' && y <= 'Z') y += 'a' - 'A';
+        if (x != y) return false;
+    }
+    return *a == *b;
+}
+
+/* An explicit format name ("HDF5", "hdf5", "NetCDF", "MatrixMarket", ...). */
+static SioFormat format_from_name(const char* s)
+{
+    if (!s) return SIO_FMT_NONE;
+    if (ieq(s, "HDF5") || ieq(s, "HDF")) return SIO_FMT_HDF5;
+    if (ieq(s, "NetCDF") || ieq(s, "NetCDF4") || ieq(s, "NC")) return SIO_FMT_NETCDF;
+    if (ieq(s, "GRIB") || ieq(s, "GRIB1") || ieq(s, "GRIB2")) return SIO_FMT_GRIB;
+    if (ieq(s, "Parquet")) return SIO_FMT_PARQUET;
+    if (ieq(s, "MTX") || ieq(s, "MatrixMarket")) return SIO_FMT_MTX;
+    return SIO_FMT_NONE;
+}
+
+/* The format a file name's extension names. */
+static SioFormat format_from_path(const char* path)
+{
+    static const struct { const char* ext; SioFormat f; } exts[] = {
+        {"h5", SIO_FMT_HDF5}, {"hdf5", SIO_FMT_HDF5}, {"he5", SIO_FMT_HDF5}, {"hdf", SIO_FMT_HDF5},
+        {"nc", SIO_FMT_NETCDF}, {"nc4", SIO_FMT_NETCDF}, {"cdf", SIO_FMT_NETCDF},
+        {"grib", SIO_FMT_GRIB}, {"grb", SIO_FMT_GRIB}, {"grib2", SIO_FMT_GRIB},
+        {"grb2", SIO_FMT_GRIB}, {"grib1", SIO_FMT_GRIB},
+        {"parquet", SIO_FMT_PARQUET}, {"pq", SIO_FMT_PARQUET},
+        {"mtx", SIO_FMT_MTX}, {"mm", SIO_FMT_MTX}
+    };
+    const char* base = path;
+    const char* dot;
+    const char* s;
+    size_t i;
+    for (s = path; *s; s++)
+        if (*s == '/' || *s == '\\') base = s + 1;
+    dot = strrchr(base, '.');
+    if (!dot || dot == base) return SIO_FMT_NONE;
+    for (i = 0; i < sizeof exts / sizeof exts[0]; i++)
+        if (ieq(dot + 1, exts[i].ext)) return exts[i].f;
+    return SIO_FMT_NONE;
+}
+
+static const char* path_of(const Expr* a)
+{
+    if (a && a->type == EXPR_STRING) return a->data.string;
+    if (is_head(a, SYM_File) && a->data.function.arg_count == 1 &&
+        a->data.function.args[0]->type == EXPR_STRING)
+        return a->data.function.args[0]->data.string;
+    return NULL;
+}
+
+static const char* opt_name(const Expr* lhs)
+{
+    if (!lhs) return NULL;
+    if (lhs->type == EXPR_STRING) return lhs->data.string;
+    if (lhs->type == EXPR_SYMBOL) return lhs->data.symbol.name;
+    return NULL;
+}
+
+const Expr* sio_opt(const SioRequest* rq, const char* name)
+{
+    int i;
+    /* Last setting wins. */
+    for (i = rq->nopts - 1; i >= 0; i--)
+        if (strcmp(rq->opts[i].name, name) == 0) return rq->opts[i].value;
+    return NULL;
+}
+
+bool sio_opt_int(const SioRequest* rq, const char* name, int64_t* out)
+{
+    const Expr* v = sio_opt(rq, name);
+    if (!v || v->type != EXPR_INTEGER) return false;
+    *out = v->data.integer;
+    return true;
+}
+
+bool sio_opt_string(const SioRequest* rq, const char* name, const char** out)
+{
+    const Expr* v = sio_opt(rq, name);
+    if (!v) return false;
+    if (v->type == EXPR_STRING) { *out = v->data.string; return true; }
+    if (v->type == EXPR_SYMBOL) { *out = v->data.symbol.name; return true; }
+    return false;
+}
+
+bool sio_opt_bool(const SioRequest* rq, const char* name, bool* out)
+{
+    const Expr* v = sio_opt(rq, name);
+    if (!v || v->type != EXPR_SYMBOL) return false;
+    if (v->data.symbol.name == SYM_True) { *out = true; return true; }
+    if (v->data.symbol.name == SYM_False) { *out = false; return true; }
+    return false;
+}
+
+/* Collect trailing options of `call` from argument index `first`; returns the
+ * number of positional arguments. False (message) on too many options. */
+static bool collect_opts(const Expr* call, SioRequest* rq, size_t* npos)
+{
+    size_t argc = call->data.function.arg_count;
+    size_t first_opt = argc;
+    size_t i;
+    while (first_opt > 1 && is_rule(call->data.function.args[first_opt - 1])) first_opt--;
+    for (i = first_opt; i < argc; i++) {
+        const Expr* r = call->data.function.args[i];
+        const char* nm = opt_name(r->data.function.args[0]);
+        if (!nm) return false;
+        if (rq->nopts >= SIO_MAX_OPTS) return false;
+        rq->opts[rq->nopts].name = nm;
+        rq->opts[rq->nopts].value = r->data.function.args[1];
+        rq->nopts++;
+    }
+    *npos = first_opt;
+    return true;
+}
+
+/* Decode the options every format shares (section 3.7). False after a message. */
+static bool decode_common_opts(SioRequest* rq)
+{
+    const Expr* v;
+    const char* s;
+    rq->array_type = SIO_AT_PACKED;
+    if (sio_opt_string(rq, "ArrayType", &s)) {
+        if (strcmp(s, "Packed") == 0 || strcmp(s, "Automatic") == 0) rq->array_type = SIO_AT_PACKED;
+        else if (strcmp(s, "NDArray") == 0) rq->array_type = SIO_AT_NDARRAY;
+        else if (strcmp(s, "List") == 0) rq->array_type = SIO_AT_LIST;
+        else {
+            mth_message(rq->is_export ? "Export" : "Import", "optx",
+                        "Value %s of option \"ArrayType\" should be \"Packed\", \"NDArray\" or \"List\".", s);
+            return false;
+        }
+    }
+    rq->mv_mode = SIO_MV_AUTO;
+    rq->mv_value = NULL;
+    v = sio_opt(rq, "MissingValues");
+    if (v) {
+        if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) rq->mv_mode = SIO_MV_AUTO;
+        else if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None) rq->mv_mode = SIO_MV_NONE;
+        else { rq->mv_mode = SIO_MV_VALUE; rq->mv_value = v; }
+    }
+    return true;
+}
+
+/* ================================================================ dispatch */
+
+typedef Expr* (*SioFn)(const SioRequest*);
+
+static Expr* run_format(const SioRequest* rq)
+{
+    static const SioFn imp[] = { NULL, sio_hdf5_import, sio_netcdf_import, sio_grib_import,
+                                 sio_parquet_import, sio_mtx_import };
+    static const SioFn exp_[] = { NULL, sio_hdf5_export, sio_netcdf_export, sio_grib_export,
+                                  sio_parquet_export, sio_mtx_export };
+    return rq->is_export ? exp_[rq->fmt](rq) : imp[rq->fmt](rq);
+}
+
+static const char* const* elements_of(SioFormat f)
+{
+    switch (f) {
+    case SIO_FMT_HDF5: return sio_hdf5_elements;
+    case SIO_FMT_NETCDF: return sio_netcdf_elements;
+    case SIO_FMT_GRIB: return sio_grib_elements;
+    case SIO_FMT_PARQUET: return sio_parquet_elements;
+    case SIO_FMT_MTX: return sio_mtx_elements;
+    default: return NULL;
+    }
+}
+
+Expr* sio_noelem(const char* elem, SioFormat fmt)
+{
+    mth_message("Import", "noelem", "The Import element \"%s\" is not present when importing as %s.",
+                elem ? elem : "", sio_format_name(fmt));
+    return sio_failed();
+}
+
+Expr* sio_nolib(const SioRequest* rq, const char* libname)
+{
+    mth_message(rq->is_export ? "Export" : "Import", "nolib",
+                "%s support was not compiled into this kernel (%s was not found at build time).",
+                sio_format_name(rq->fmt), libname);
+    return sio_failed();
+}
+
+/* Import[path], Import[path, elem], Import[path, {elem, args...}],
+ * Import[path, fmt], Import[path, {fmt, elem, args...}], each with options. */
+Expr* sciio_import(const Expr* call)
+{
+    SioRequest rq;
+    size_t npos;
+    const char* path;
+    SioFormat fmt;
+
+    if (!call || call->type != EXPR_FUNCTION || call->data.function.arg_count < 1) return NULL;
+    memset(&rq, 0, sizeof rq);
+    path = path_of(call->data.function.args[0]);
+    if (!path) return NULL;
+    if (!collect_opts(call, &rq, &npos)) return NULL;
+    if (npos < 1 || npos > 2) return NULL;
+
+    fmt = SIO_FMT_NONE;
+    if (npos == 2) {
+        const Expr* spec = call->data.function.args[1];
+        if (spec->type == EXPR_STRING) {
+            SioFormat f2 = format_from_name(spec->data.string);
+            if (f2 != SIO_FMT_NONE) fmt = f2;
+            else rq.elem = spec->data.string;
+        } else if (is_head(spec, SYM_List) && spec->data.function.arg_count >= 1 &&
+                   spec->data.function.args[0]->type == EXPR_STRING) {
+            Expr* const* a = spec->data.function.args;
+            size_t n = spec->data.function.arg_count, k = 0;
+            SioFormat f2 = format_from_name(a[0]->data.string);
+            if (f2 != SIO_FMT_NONE) { fmt = f2; k = 1; }
+            if (k < n) {
+                if (a[k]->type != EXPR_STRING) return NULL;
+                rq.elem = a[k]->data.string;
+                k++;
+            }
+            rq.elem_args = a + k;
+            rq.nelem_args = n - k;
+        } else {
+            return NULL;
+        }
+    }
+    if (fmt == SIO_FMT_NONE) fmt = format_from_path(path);
+    if (fmt == SIO_FMT_NONE) return NULL;          /* not ours: image/text formats */
+
+    rq.fmt = fmt;
+    rq.path = path;
+    rq.is_export = false;
+    if (!decode_common_opts(&rq)) return sio_failed();
+
+    if (rq.elem && strcmp(rq.elem, "Elements") == 0) {
+        const char* const* els = elements_of(fmt);
+        Expr* items[64];
+        size_t n = 0;
+        for (; els && els[n] && n < 64; n++) items[n] = expr_new_string(els[n]);
+        return sio_list(items, n);
+    }
+    if (!sio_check_readable(path)) return sio_failed();
+    return run_format(&rq);
+}
+
+/* Export[path, data], Export[path, data, fmt | elem | {fmt, elem}], options. */
+Expr* sciio_export(const Expr* call)
+{
+    SioRequest rq;
+    size_t npos;
+    const char* path;
+    SioFormat fmt = SIO_FMT_NONE;
+
+    if (!call || call->type != EXPR_FUNCTION || call->data.function.arg_count < 2) return NULL;
+    memset(&rq, 0, sizeof rq);
+    path = path_of(call->data.function.args[0]);
+    if (!path) return NULL;
+    if (!collect_opts(call, &rq, &npos)) return NULL;
+    /* collect_opts stops at argument 1; the data itself may be a Rule
+     * ("/x" -> data), which must not be taken for an option. */
+    if (npos < 2) {
+        /* Export[f, "/x" -> data, opts...]: give the first rule back as data. */
+        if (rq.nopts == 0) return NULL;
+        npos = 2;
+        memmove(rq.opts, rq.opts + 1, (size_t)(rq.nopts - 1) * sizeof rq.opts[0]);
+        rq.nopts--;
+    }
+    if (npos > 3) return NULL;
+    if (npos == 3) {
+        const Expr* spec = call->data.function.args[2];
+        if (spec->type == EXPR_STRING) {
+            SioFormat f2 = format_from_name(spec->data.string);
+            if (f2 != SIO_FMT_NONE) fmt = f2;
+            else rq.elem = spec->data.string;
+        } else if (is_head(spec, SYM_List) && spec->data.function.arg_count >= 1 &&
+                   spec->data.function.arg_count <= 2 &&
+                   spec->data.function.args[0]->type == EXPR_STRING) {
+            Expr* const* a = spec->data.function.args;
+            SioFormat f2 = format_from_name(a[0]->data.string);
+            size_t k = 0;
+            if (f2 != SIO_FMT_NONE) { fmt = f2; k = 1; }
+            if (k < spec->data.function.arg_count) {
+                if (a[k]->type != EXPR_STRING) return NULL;
+                rq.elem = a[k]->data.string;
+            }
+        } else {
+            return NULL;
+        }
+    }
+    if (fmt == SIO_FMT_NONE) fmt = format_from_path(path);
+    if (fmt == SIO_FMT_NONE) return NULL;
+
+    rq.fmt = fmt;
+    rq.path = path;
+    rq.is_export = true;
+    rq.data = call->data.function.args[1];
+    if (!decode_common_opts(&rq)) return sio_failed();
+    return run_format(&rq);
+}
+
+/* ==================================================================== files */
+
+int64_t sio_file_size(const char* path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return (int64_t)st.st_size;
+}
+
+bool sio_check_readable(const char* path)
+{
+    FILE* f = fopen(path, "rb");
+    if (!f) {
+        mth_message("Import", "nffil", "File %s not found during Import.", path);
+        return false;
+    }
+    fclose(f);
+    return true;
+}
+
+char* sio_full_path(const char* name)
+{
+    size_t n = strlen(name);
+    char* p = (char*)malloc(n + 2);
+    if (!p) return NULL;
+    if (name[0] == '/') memcpy(p, name, n + 1);
+    else { p[0] = '/'; memcpy(p + 1, name, n + 1); }
+    return p;
+}
+
+char* sio_read_file(const char* path, int64_t* len, bool* nomem)
+{
+    FILE* f;
+    int64_t sz = sio_file_size(path);
+    char* buf;
+    size_t got;
+    *nomem = false;
+    if (sz < 0) {
+        mth_message("Import", "nffil", "File %s not found during Import.", path);
+        return NULL;
+    }
+    buf = (char*)sio_buf_alloc(sz + 1, 1, nomem);
+    if (!buf) return NULL;
+    f = fopen(path, "rb");
+    if (!f) {
+        free(buf);
+        mth_message("Import", "nffil", "File %s not found during Import.", path);
+        return NULL;
+    }
+    got = sz ? fread(buf, 1, (size_t)sz, f) : 0;
+    fclose(f);
+    if ((int64_t)got != sz) {
+        free(buf);
+        mth_message("Import", "fmterr", "Cannot import data as %s format.", "the requested");
+        return NULL;
+    }
+    buf[sz] = '\0';
+    *len = sz;
+    return buf;
+}
+
+/* ================================================================== polling */
+
+bool sio_should_stop(void)
+{
+    if (mth_interrupt_should_stop()) return true;
+    if (tc_deadline_passed()) { tc_note_deadline(); return true; }
+    if (MTH_CF_POLL_DUE() && cf_abort_actionable()) return true;
+    return false;
+}
+
+void sio_lib_enter(void) { tc_async_defer_push(); }
+void sio_lib_leave(void) { tc_async_defer_pop(); }
+
+/* ================================================================ buffers */
+
+int64_t sio_count(int rank, const int64_t* dims)
+{
+    int64_t n = 1;
+    int i;
+    for (i = 0; i < rank; i++) {
+        if (dims[i] < 0) return -1;
+        if (ci_mul_i64(n, dims[i], &n)) return -1;
+    }
+    return n;
+}
+
+void* sio_buf_alloc(int64_t count, size_t esz, bool* nomem)
+{
+    void* p;
+    size_t bytes = 0;
+    *nomem = false;
+    if (count < 0 || !mth_alloc_ok(count, esz, &bytes)) {
+        *nomem = true;
+        mth_message("General", "nomem",
+                    "The current computation was aborted because there was insufficient memory available to complete the computation.");
+        return NULL;
+    }
+    p = malloc(bytes ? bytes : 1);
+    if (!p) {
+        *nomem = true;
+        mth_message("General", "nomem",
+                    "The current computation was aborted because there was insufficient memory available to complete the computation.");
+    }
+    return p;
+}
+
+/* Half-precision bits -> float (exact: every half is a float). */
+static float half_to_float(uint16_t h)
+{
+    uint32_t sign = (uint32_t)(h & 0x8000u) << 16;
+    uint32_t exp = (h >> 10) & 0x1fu;
+    uint32_t man = h & 0x3ffu;
+    uint32_t bits;
+    float f;
+    if (exp == 0) {
+        if (man == 0) bits = sign;
+        else {
+            /* subnormal half: normalise */
+            int e = -1;
+            do { man <<= 1; e++; } while (!(man & 0x400u));
+            man &= 0x3ffu;
+            bits = sign | ((uint32_t)(127 - 15 - e) << 23) | (man << 13);
+        }
+    } else if (exp == 31) {
+        bits = sign | 0x7f800000u | (man << 13);
+    } else {
+        bits = sign | ((exp + 127 - 15) << 23) | (man << 13);
+    }
+    memcpy(&f, &bits, sizeof f);
+    return f;
+}
+
+void sio_widen(SioType t, const void* src, void* dst, int64_t off, int64_t n)
+{
+    int64_t i;
+    switch (t) {
+    case SIO_I8:  { const int8_t* s = (const int8_t*)src; int64_t* d = (int64_t*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = s[i];
+                    break; }
+    case SIO_I16: { const int16_t* s = (const int16_t*)src; int64_t* d = (int64_t*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = s[i];
+                    break; }
+    case SIO_I32: { const int32_t* s = (const int32_t*)src; int64_t* d = (int64_t*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = s[i];
+                    break; }
+    case SIO_U8:  { const uint8_t* s = (const uint8_t*)src; int64_t* d = (int64_t*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = s[i];
+                    break; }
+    case SIO_U16: { const uint16_t* s = (const uint16_t*)src; int64_t* d = (int64_t*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = s[i];
+                    break; }
+    case SIO_U32: { const uint32_t* s = (const uint32_t*)src; int64_t* d = (int64_t*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = s[i];
+                    break; }
+    case SIO_F16: { const uint16_t* s = (const uint16_t*)src; float* d = (float*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = half_to_float(s[i]);
+                    break; }
+    case SIO_BOOL:{ const uint8_t* s = (const uint8_t*)src; uint8_t* d = (uint8_t*)dst + off;
+                    for (i = 0; i < n; i++) d[i] = s[i] != 0;
+                    break; }
+    default: {
+        size_t es = sio_type_size(t);
+        memcpy((char*)dst + (size_t)off * es, src, (size_t)n * es);
+        break;
+    }
+    }
+}
+
+/* The element of `buf` at k as an Expr, with non-finite reals mapped to
+ * symbols (a packed buffer holds finite numbers only, so these appear only on
+ * the boxed path): NaN -> Indeterminate, +-inf -> DirectedInfinity[+-1]; a
+ * complex with a NaN part -> Indeterminate, with an infinite part ->
+ * ComplexInfinity. */
+static Expr* elem_expr(const void* buf, int64_t k, NDType dt)
+{
+    if (dt == NDT_FLOAT64 || dt == NDT_FLOAT32) {
+        double x = dt == NDT_FLOAT64 ? ((const double*)buf)[k] : (double)((const float*)buf)[k];
+        if (isnan(x)) return expr_new_symbol(SYM_Indeterminate);
+        if (isinf(x)) {
+            Expr* a = expr_new_integer(x > 0 ? 1 : -1);
+            return expr_new_function(expr_new_symbol(SYM_DirectedInfinity), &a, 1);
+        }
+        return expr_new_real(x);
+    }
+    if (dt == NDT_COMPLEX64 || dt == NDT_COMPLEX32) {
+        double re, im;
+        ndt_get(buf, (size_t)k, dt, &re, &im);
+        if (isnan(re) || isnan(im)) return expr_new_symbol(SYM_Indeterminate);
+        if (isinf(re) || isinf(im)) return expr_new_symbol(SYM_ComplexInfinity);
+    }
+    return ndarray_buffer_element_to_expr(buf, (size_t)k, dt);
+}
+
+/* Nested List of the buffer's elements, level by level. mask/mval: masked
+ * elements become copies of mval. */
+static Expr* build_list(const void* buf, NDType dt, int rank, const int64_t* dims, int lvl,
+                        int64_t* k, const uint8_t* mask, const Expr* mval)
+{
+    int64_t n = dims[lvl], i;
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)n);
+    if (!out) return NULL;
+    for (i = 0; i < n; i++) {
+        Expr* e;
+        if (lvl + 1 < rank) e = build_list(buf, dt, rank, dims, lvl + 1, k, mask, mval);
+        else {
+            if (mask && mask[*k]) e = mval ? expr_copy((Expr*)mval) : sio_missing();
+            else e = elem_expr(buf, *k, dt);
+            (*k)++;
+        }
+        out->data.function.args[i] = e;
+    }
+    return out;
+}
+
+/* Nested empty lists for a shape with a zero dimension: the leading
+ * dimensions up to (not including) the first zero are kept. */
+static Expr* empty_nest(int rank, const int64_t* dims, int lvl)
+{
+    int64_t n, i;
+    Expr* out;
+    if (lvl >= rank || dims[lvl] == 0) return sio_list(NULL, 0);
+    n = dims[lvl];
+    out = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)n);
+    for (i = 0; i < n; i++) out->data.function.args[i] = empty_nest(rank, dims, lvl + 1);
+    return out;
+}
+
+static bool any_nonfinite(const void* buf, NDType dt, int64_t n)
+{
+    int64_t i;
+    switch (dt) {
+    case NDT_FLOAT64: { const double* d = (const double*)buf;
+        for (i = 0; i < n; i++) if (!isfinite(d[i])) return true;
+        return false; }
+    case NDT_FLOAT32: { const float* f = (const float*)buf;
+        for (i = 0; i < n; i++) if (!isfinite(f[i])) return true;
+        return false; }
+    case NDT_COMPLEX64: { const double* d = (const double*)buf;
+        for (i = 0; i < 2 * n; i++) if (!isfinite(d[i])) return true;
+        return false; }
+    case NDT_COMPLEX32: { const float* f = (const float*)buf;
+        for (i = 0; i < 2 * n; i++) if (!isfinite(f[i])) return true;
+        return false; }
+    default: return false;
+    }
+}
+
+Expr* sio_wrap(void* buf, NDType dt, int rank, const int64_t* dims, SioArrayType at)
+{
+    int64_t n = sio_count(rank, dims), k = 0;
+    Expr* out;
+    if (rank == 0) {
+        out = elem_expr(buf, 0, dt);
+        free(buf);
+        return out;
+    }
+    if (n == 0) {
+        free(buf);
+        return empty_nest(rank, dims, 0);
+    }
+    /* A packed buffer holds finite numbers only (pack.c); a file can hold NaN
+     * and infinities, which then come back on the boxed path as symbols. */
+    if (at == SIO_AT_LIST || (at == SIO_AT_PACKED && !pack_enabled()) || any_nonfinite(buf, dt, n)) {
+        out = build_list(buf, dt, rank, dims, 0, &k, NULL, NULL);
+        free(buf);
+        return out ? out : sio_failed();
+    }
+    out = expr_new_ndarray_raw(rank, dims, buf, dt);
+    if (!out) { free(buf); return sio_failed(); }
+    if (at == SIO_AT_PACKED) out->data.ndarray.present_as = NDA_HEAD_LIST;
+    return out;
+}
+
+/* Nested List of uint64 values as exact Integers (BigInts past int64). */
+static Expr* build_u64(const uint64_t* buf, int rank, const int64_t* dims, int lvl, int64_t* k)
+{
+    int64_t n = dims[lvl], i;
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)n);
+    for (i = 0; i < n; i++) {
+        Expr* e;
+        if (lvl + 1 < rank) e = build_u64(buf, rank, dims, lvl + 1, k);
+        else {
+            uint64_t v = buf[(*k)++];
+            if (v <= (uint64_t)INT64_MAX) e = expr_new_integer((int64_t)v);
+            else {
+                char s[32];
+                snprintf(s, sizeof s, "%llu", (unsigned long long)v);
+                e = expr_new_bigint_from_str(s);
+            }
+        }
+        out->data.function.args[i] = e;
+    }
+    return out;
+}
+
+Expr* sio_wrap_u64(uint64_t* buf, int rank, const int64_t* dims, SioArrayType at)
+{
+    int64_t n = sio_count(rank, dims), i, k = 0;
+    bool fits = true;
+    Expr* out;
+    for (i = 0; i < n; i++)
+        if (buf[i] > (uint64_t)INT64_MAX) { fits = false; break; }
+    if (fits) return sio_wrap(buf, NDT_INT64, rank, dims, at);   /* same bits */
+    if (rank == 0) {
+        char s[32];
+        snprintf(s, sizeof s, "%llu", (unsigned long long)buf[0]);
+        out = expr_new_bigint_from_str(s);
+    } else {
+        out = build_u64(buf, rank, dims, 0, &k);
+    }
+    free(buf);
+    return out;
+}
+
+static Expr* build_strings(char* const* s, int rank, const int64_t* dims, int lvl, int64_t* k)
+{
+    int64_t n = dims[lvl], i;
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)n);
+    for (i = 0; i < n; i++) {
+        if (lvl + 1 < rank) out->data.function.args[i] = build_strings(s, rank, dims, lvl + 1, k);
+        else {
+            const char* v = s[(*k)++];
+            out->data.function.args[i] = expr_new_string(v ? v : "");
+        }
+    }
+    return out;
+}
+
+Expr* sio_strings(char* const* s, int rank, const int64_t* dims)
+{
+    int64_t k = 0;
+    if (rank == 0) return expr_new_string(s[0] ? s[0] : "");
+    if (sio_count(rank, dims) == 0) return empty_nest(rank, dims, 0);
+    return build_strings(s, rank, dims, 0, &k);
+}
+
+Expr* sio_apply_missing(Expr* arr, const uint8_t* mask, int64_t nmissing, const SioRequest* rq)
+{
+    const Expr* mval = NULL;
+    int64_t k = 0, n, i;
+    NDType dt;
+    void* buf;
+    Expr* out;
+    if (!arr || !mask || nmissing <= 0 || rq->mv_mode == SIO_MV_NONE) return arr;
+    if (rq->mv_mode == SIO_MV_VALUE) mval = rq->mv_value;
+    if (arr->type != EXPR_NDARRAY) {
+        /* Already boxed (non-finite values, a List request): replace leaves
+         * in place, walking the nest in row-major order. */
+        Expr* stack[SIO_MAX_RANK + 1];
+        size_t idx[SIO_MAX_RANK + 1];
+        int depth = 0;
+        if (arr->type != EXPR_FUNCTION) {
+            if (mask[0]) { expr_free(arr); return mval ? expr_copy((Expr*)mval) : sio_missing(); }
+            return arr;
+        }
+        stack[0] = arr; idx[0] = 0;
+        while (depth >= 0) {
+            Expr* node = stack[depth];
+            if (idx[depth] >= node->data.function.arg_count) { depth--; if (depth >= 0) idx[depth]++; continue; }
+            {
+                Expr* ch = node->data.function.args[idx[depth]];
+                if (is_head(ch, SYM_List) && depth < SIO_MAX_RANK - 1 && ch->data.function.arg_count > 0 &&
+                    (depth + 1) < SIO_MAX_RANK) {
+                    stack[++depth] = ch; idx[depth] = 0; continue;
+                }
+                if (mask[k]) {
+                    expr_free(ch);
+                    node->data.function.args[idx[depth]] = mval ? expr_copy((Expr*)mval) : sio_missing();
+                }
+                k++;
+                idx[depth]++;
+            }
+        }
+        expr_invalidate_hash(arr);
+        return arr;
+    }
+    dt = (NDType)arr->data.ndarray.dtype;
+    n = (int64_t)ndarray_size(arr);
+    buf = arr->data.ndarray.data;
+    /* A machine number of the buffer's own kind keeps the array packed. */
+    if (mval && mval->type == EXPR_REAL && (dt == NDT_FLOAT64 || dt == NDT_FLOAT32) && isfinite(mval->data.real)) {
+        for (i = 0; i < n; i++)
+            if (mask[i]) {
+                if (dt == NDT_FLOAT64) ((double*)buf)[i] = mval->data.real;
+                else ((float*)buf)[i] = (float)mval->data.real;
+            }
+        if (dt == NDT_FLOAT64 || (double)(float)mval->data.real == mval->data.real) return arr;
+    }
+    if (mval && mval->type == EXPR_INTEGER && dt == NDT_INT64) {
+        for (i = 0; i < n; i++) if (mask[i]) ((int64_t*)buf)[i] = mval->data.integer;
+        return arr;
+    }
+    out = build_list(buf, dt, arr->data.ndarray.rank, arr->data.ndarray.dims, 0, &k, mask, mval);
+    expr_free(arr);
+    return out ? out : sio_failed();
+}
+
+/* ============================================================= write views */
+
+static bool is_missing_leaf(const Expr* e)
+{
+    return is_head(e, SYM_Missing);
+}
+
+/* Shape probe of a nested List (rectangular?). Returns false when ragged. */
+static bool probe_shape(const Expr* e, int* rank, int64_t* dims)
+{
+    int r = 0;
+    const Expr* cur = e;
+    while (is_head(cur, SYM_List) || is_packed_list(cur) || (cur && cur->type == EXPR_NDARRAY)) {
+        if (cur->type == EXPR_NDARRAY) {
+            int j;
+            for (j = 0; j < cur->data.ndarray.rank && r < SIO_MAX_RANK; j++)
+                dims[r++] = cur->data.ndarray.dims[j];
+            break;
+        }
+        if (r >= SIO_MAX_RANK) return false;
+        dims[r++] = (int64_t)cur->data.function.arg_count;
+        if (cur->data.function.arg_count == 0) break;
+        cur = cur->data.function.args[0];
+    }
+    *rank = r;
+    return true;
+}
+
+/* Walk leaves in row-major order, checking that the nest is rectangular with
+ * shape dims. Calls fn on each leaf; stops early when fn returns false. */
+typedef bool (*LeafFn)(const Expr* leaf, int64_t k, void* ctx);
+static bool walk_leaves(const Expr* e, int rank, const int64_t* dims, int lvl, int64_t* k,
+                        LeafFn fn, void* ctx)
+{
+    size_t i;
+    if (lvl == rank) return fn(e, (*k)++, ctx);
+    if (e->type == EXPR_NDARRAY) {
+        /* a packed row inside a plain list */
+        int64_t j, cnt;
+        int r = e->data.ndarray.rank, q;
+        if (r != rank - lvl) return false;
+        for (q = 0; q < r; q++) if (e->data.ndarray.dims[q] != dims[lvl + q]) return false;
+        cnt = (int64_t)ndarray_size(e);
+        for (j = 0; j < cnt; j++) {
+            Expr* leaf = ndarray_element_to_expr(e, (size_t)j);
+            bool ok = fn(leaf, (*k)++, ctx);
+            expr_free(leaf);
+            if (!ok) return false;
+        }
+        return true;
+    }
+    if (!is_head(e, SYM_List) || (int64_t)e->data.function.arg_count != dims[lvl]) return false;
+    for (i = 0; i < e->data.function.arg_count; i++)
+        if (!walk_leaves(e->data.function.args[i], rank, dims, lvl + 1, k, fn, ctx)) return false;
+    return true;
+}
+
+typedef struct {
+    int kind;            /* 0 unknown, 1 int, 2 real, 3 complex, 4 bool, 5 string */
+    bool bad;            /* a leaf no kind admits */
+    bool allow_missing;
+    int64_t nmissing;
+    bool mixed_ir;       /* Integer and Real seen: widen to Real */
+} KindCtx;
+
+static int leaf_kind(const Expr* e)
+{
+    if (e->type == EXPR_INTEGER) return 1;
+    if (e->type == EXPR_REAL) return 2;
+    if (is_head(e, SYM_Complex) && e->data.function.arg_count == 2) {
+        const Expr* a = e->data.function.args[0];
+        const Expr* b = e->data.function.args[1];
+        if ((a->type == EXPR_REAL || a->type == EXPR_INTEGER) && (b->type == EXPR_REAL || b->type == EXPR_INTEGER))
+            return 3;
+        return 0;
+    }
+    if (e->type == EXPR_SYMBOL && (e->data.symbol.name == SYM_True || e->data.symbol.name == SYM_False)) return 4;
+    if (e->type == EXPR_STRING) return 5;
+    /* Non-finite reals written as symbols. */
+    if (e->type == EXPR_SYMBOL && (e->data.symbol.name == SYM_Indeterminate)) return 2;
+    if (is_head(e, SYM_DirectedInfinity) && e->data.function.arg_count == 1 &&
+        e->data.function.args[0]->type == EXPR_INTEGER) return 2;
+    return 0;
+}
+
+static bool kind_fn(const Expr* leaf, int64_t k, void* vctx)
+{
+    KindCtx* c = (KindCtx*)vctx;
+    int kd;
+    (void)k;
+    if (c->allow_missing && is_missing_leaf(leaf)) { c->nmissing++; return true; }
+    kd = leaf_kind(leaf);
+    if (kd == 0) { c->bad = true; return false; }
+    if (c->kind == 0) c->kind = kd;
+    else if (c->kind != kd) {
+        if ((c->kind == 1 && kd == 2) || (c->kind == 2 && kd == 1)) { c->kind = 2; c->mixed_ir = true; }
+        else if ((c->kind == 1 || c->kind == 2) && kd == 3) c->kind = 3;
+        else if (c->kind == 3 && (kd == 1 || kd == 2)) { /* stays complex */ }
+        else { c->bad = true; return false; }
+    }
+    return true;
+}
+
+static double leaf_real(const Expr* e)
+{
+    if (e->type == EXPR_INTEGER) return (double)e->data.integer;
+    if (e->type == EXPR_REAL) return e->data.real;
+    if (e->type == EXPR_SYMBOL) return NAN;   /* Indeterminate */
+    if (is_head(e, SYM_DirectedInfinity))
+        return e->data.function.args[0]->data.integer > 0 ? INFINITY : -INFINITY;
+    return NAN;
+}
+
+typedef struct {
+    int kind;
+    void* buf;
+    const char** strs;
+    uint8_t* missing;
+} FillCtx;
+
+static bool fill_fn(const Expr* leaf, int64_t k, void* vctx)
+{
+    FillCtx* c = (FillCtx*)vctx;
+    if (is_missing_leaf(leaf)) {
+        c->missing[k] = 1;
+        switch (c->kind) {
+        case 1: ((int64_t*)c->buf)[k] = 0; break;
+        case 2: ((double*)c->buf)[k] = NAN; break;
+        case 3: ((double*)c->buf)[2 * k] = NAN; ((double*)c->buf)[2 * k + 1] = 0; break;
+        case 4: ((uint8_t*)c->buf)[k] = 0; break;
+        case 5: c->strs[k] = ""; break;
+        }
+        return true;
+    }
+    switch (c->kind) {
+    case 1: ((int64_t*)c->buf)[k] = leaf->data.integer; break;
+    case 2: ((double*)c->buf)[k] = leaf_real(leaf); break;
+    case 3:
+        if (is_head(leaf, SYM_Complex)) {
+            ((double*)c->buf)[2 * k] = leaf_real(leaf->data.function.args[0]);
+            ((double*)c->buf)[2 * k + 1] = leaf_real(leaf->data.function.args[1]);
+        } else {
+            ((double*)c->buf)[2 * k] = leaf_real(leaf);
+            ((double*)c->buf)[2 * k + 1] = 0.0;
+        }
+        break;
+    case 4: ((uint8_t*)c->buf)[k] = leaf->data.symbol.name == SYM_True; break;
+    case 5: c->strs[k] = leaf->data.string; break;
+    }
+    return true;
+}
+
+bool sio_view_of(const Expr* e, const char* what, bool allow_missing, SioView* v)
+{
+    int rank = 0;
+    int64_t dims[SIO_MAX_RANK];
+    int64_t n, k = 0;
+    KindCtx kc;
+    bool nomem;
+    memset(v, 0, sizeof *v);
+
+    /* A packed list or NDArray: borrow its buffer. */
+    if (e->type == EXPR_NDARRAY) {
+        int i;
+        v->rank = e->data.ndarray.rank;
+        if (v->rank > SIO_MAX_RANK) {
+            mth_message("Export", "ragged", "Cannot export %s: rank %d exceeds the maximum %d.", what, v->rank, SIO_MAX_RANK);
+            return false;
+        }
+        for (i = 0; i < v->rank; i++) v->dims[i] = e->data.ndarray.dims[i];
+        v->count = (int64_t)ndarray_size(e);
+        v->dtype = (NDType)e->data.ndarray.dtype;
+        v->type = sio_type_of_dtype(v->dtype);
+        v->data = e->data.ndarray.data;
+        return true;
+    }
+    /* A scalar. */
+    if (!is_head(e, SYM_List)) {
+        rank = 0;
+    } else if (!probe_shape(e, &rank, dims)) {
+        mth_message("Export", "ragged", "Cannot export %s: the data is not a rectangular array.", what);
+        return false;
+    }
+    n = sio_count(rank, dims);
+    if (n < 0) {
+        mth_message("Export", "ragged", "Cannot export %s: the array is too large.", what);
+        return false;
+    }
+    v->rank = rank;
+    memcpy(v->dims, dims, sizeof(int64_t) * (size_t)rank);
+    v->count = n;
+    if (n == 0) { v->type = SIO_F64; v->dtype = NDT_FLOAT64; v->data = NULL; return true; }
+
+    /* Fast path: a plain List that packs (no Missing, no strings). */
+    if (rank > 0 && !allow_missing) {
+        Expr* packed = pack_force(expr_copy((Expr*)e), false, NDT_FLOAT64);
+        if (packed && packed->type != EXPR_NDARRAY) {
+            /* mixed Integer/Real: the machine contagion pack */
+            packed = pack_force_machine(packed);
+        }
+        if (packed && packed->type == EXPR_NDARRAY && packed->data.ndarray.rank == rank) {
+            v->owner = packed;
+            v->dtype = (NDType)packed->data.ndarray.dtype;
+            v->type = sio_type_of_dtype(v->dtype);
+            v->data = packed->data.ndarray.data;
+            return true;
+        }
+        if (packed) expr_free(packed);
+    }
+
+    /* General path: classify leaves, then fill a fresh buffer. */
+    memset(&kc, 0, sizeof kc);
+    kc.allow_missing = allow_missing;
+    if (rank == 0) kind_fn(e, 0, &kc);
+    else if (!walk_leaves(e, rank, dims, 0, &k, kind_fn, &kc) && !kc.bad) {
+        mth_message("Export", "ragged", "Cannot export %s: the data is not a rectangular array.", what);
+        return false;
+    }
+    if (kc.bad) {
+        mth_message("Export", "nonnum",
+                    "Cannot export %s: the data must be machine numbers, Booleans or strings of one kind (apply N to exact or symbolic values).",
+                    what);
+        return false;
+    }
+    if (kc.kind == 0) kc.kind = 2;          /* all Missing */
+    {
+        FillCtx fc;
+        size_t es = kc.kind == 1 ? 8 : kc.kind == 2 ? 8 : kc.kind == 3 ? 16 : kc.kind == 4 ? 1 : sizeof(char*);
+        memset(&fc, 0, sizeof fc);
+        fc.kind = kc.kind;
+        if (kc.kind == 5) {
+            fc.strs = (const char**)sio_buf_alloc(n, sizeof(char*), &nomem);
+            if (!fc.strs) return false;
+        } else {
+            fc.buf = sio_buf_alloc(n, es, &nomem);
+            if (!fc.buf) return false;
+        }
+        if (kc.nmissing > 0) {
+            fc.missing = (uint8_t*)calloc((size_t)n, 1);
+            if (!fc.missing) { free(fc.buf); free((void*)fc.strs); return false; }
+        }
+        k = 0;
+        if (rank == 0) fill_fn(e, 0, &fc);
+        else walk_leaves(e, rank, dims, 0, &k, fill_fn, &fc);
+        v->missing = fc.missing;
+        v->nmissing = kc.nmissing;
+        if (kc.kind == 5) {
+            v->type = SIO_STRING;
+            v->strs = fc.strs;
+        } else {
+            NDType dt = kc.kind == 1 ? NDT_INT64 : kc.kind == 2 ? NDT_FLOAT64 : kc.kind == 3 ? NDT_COMPLEX64 : NDT_BOOL;
+            int64_t one = 1;
+            /* Own the buffer through a node so sio_view_free has one path. */
+            v->owner = expr_new_ndarray_raw(rank > 0 ? rank : 1, rank > 0 ? dims : &one, fc.buf, dt);
+            if (!v->owner) { free(fc.buf); free(fc.missing); v->missing = NULL; return false; }
+            v->dtype = dt;
+            v->type = sio_type_of_dtype(dt);
+            v->data = fc.buf;
+        }
+    }
+    return true;
+}
+
+void sio_view_free(SioView* v)
+{
+    if (v->owner) expr_free(v->owner);
+    free((void*)v->strs);
+    free(v->missing);
+    memset(v, 0, sizeof *v);
+}
+
+/* Range of an integer file type. */
+static void int_range(SioType t, int64_t* lo, uint64_t* hi)
+{
+    switch (t) {
+    case SIO_I8:  *lo = INT8_MIN;  *hi = INT8_MAX; break;
+    case SIO_I16: *lo = INT16_MIN; *hi = INT16_MAX; break;
+    case SIO_I32: *lo = INT32_MIN; *hi = INT32_MAX; break;
+    case SIO_I64: *lo = INT64_MIN; *hi = INT64_MAX; break;
+    case SIO_U8:  *lo = 0; *hi = UINT8_MAX; break;
+    case SIO_U16: *lo = 0; *hi = UINT16_MAX; break;
+    case SIO_U32: *lo = 0; *hi = UINT32_MAX; break;
+    case SIO_U64: *lo = 0; *hi = UINT64_MAX; break;
+    default: *lo = 0; *hi = 0; break;
+    }
+}
+
+void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool* same)
+{
+    int64_t n = v->count, i;
+    bool nomem;
+    void* out;
+    *same = false;
+    if (t == v->type) { *same = true; return NULL; }
+    if (v->type == SIO_STRING || t == SIO_STRING || t == SIO_NONE || t == SIO_F16) {
+        mth_message("Export", "dtype", "Cannot write %s as %s.", what, sio_type_name(t));
+        return NULL;
+    }
+    if (sio_type_is_int(t)) {
+        int64_t lo; uint64_t hi;
+        const int64_t* s;
+        if (v->type != SIO_I64) {
+            mth_message("Export", "dtype", "Cannot write %s, which is not integer data, as %s.", what, sio_type_name(t));
+            return NULL;
+        }
+        s = (const int64_t*)v->data;
+        int_range(t, &lo, &hi);
+        for (i = 0; i < n; i++)
+            if (s[i] < lo || (s[i] > 0 && (uint64_t)s[i] > hi)) {
+                mth_message("Export", "range", "Cannot write %s as %s: the value %lld is out of range.",
+                            what, sio_type_name(t), (long long)s[i]);
+                return NULL;
+            }
+        out = sio_buf_alloc(n, sio_type_size(t), &nomem);
+        if (!out) return NULL;
+        switch (t) {
+        case SIO_I8:  for (i = 0; i < n; i++) ((int8_t*)out)[i] = (int8_t)s[i]; break;
+        case SIO_I16: for (i = 0; i < n; i++) ((int16_t*)out)[i] = (int16_t)s[i]; break;
+        case SIO_I32: for (i = 0; i < n; i++) ((int32_t*)out)[i] = (int32_t)s[i]; break;
+        case SIO_U8:  for (i = 0; i < n; i++) ((uint8_t*)out)[i] = (uint8_t)s[i]; break;
+        case SIO_U16: for (i = 0; i < n; i++) ((uint16_t*)out)[i] = (uint16_t)s[i]; break;
+        case SIO_U32: for (i = 0; i < n; i++) ((uint32_t*)out)[i] = (uint32_t)s[i]; break;
+        case SIO_U64: for (i = 0; i < n; i++) ((uint64_t*)out)[i] = (uint64_t)s[i]; break;
+        default: memcpy(out, s, (size_t)n * 8); break;
+        }
+        return out;
+    }
+    if (t == SIO_BOOL) {
+        mth_message("Export", "dtype", "Cannot write %s as Boolean data.", what);
+        return NULL;
+    }
+    if (sio_type_is_real(t)) {
+        if (sio_type_is_complex(v->type) || v->type == SIO_BOOL) {
+            mth_message("Export", "dtype", "Cannot write %s as %s.", what, sio_type_name(t));
+            return NULL;
+        }
+        out = sio_buf_alloc(n, sio_type_size(t), &nomem);
+        if (!out) return NULL;
+        for (i = 0; i < n; i++) {
+            double re, im;
+            if (v->type == SIO_I64) re = (double)((const int64_t*)v->data)[i];
+            else ndt_get(v->data, (size_t)i, v->dtype, &re, &im);
+            if (t == SIO_F32) ((float*)out)[i] = (float)re;
+            else ((double*)out)[i] = re;
+        }
+        return out;
+    }
+    /* complex target */
+    if (v->type == SIO_BOOL) {
+        mth_message("Export", "dtype", "Cannot write %s as %s.", what, sio_type_name(t));
+        return NULL;
+    }
+    out = sio_buf_alloc(n, sio_type_size(t), &nomem);
+    if (!out) return NULL;
+    for (i = 0; i < n; i++) {
+        double re, im = 0.0;
+        if (v->type == SIO_I64) re = (double)((const int64_t*)v->data)[i];
+        else ndt_get(v->data, (size_t)i, v->dtype, &re, &im);
+        if (t == SIO_C64) { ((float*)out)[2 * i] = (float)re; ((float*)out)[2 * i + 1] = (float)im; }
+        else { ((double*)out)[2 * i] = re; ((double*)out)[2 * i + 1] = im; }
+    }
+    return out;
+}
+
+/* =============================================================== part specs */
+
+static bool int_of(const Expr* e, int64_t* out)
+{
+    if (e && e->type == EXPR_INTEGER) { *out = e->data.integer; return true; }
+    return false;
+}
+
+static bool sel_parse(const Expr* e, SioSel* s)
+{
+    memset(s, 0, sizeof *s);
+    if (e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_All) { s->kind = SIO_SEL_ALL; return true; }
+    if (int_of(e, &s->a)) { s->kind = SIO_SEL_INDEX; return s->a != 0; }
+    if (is_head(e, SYM_Span) && (e->data.function.arg_count == 2 || e->data.function.arg_count == 3)) {
+        const Expr* a = e->data.function.args[0];
+        const Expr* b = e->data.function.args[1];
+        s->kind = SIO_SEL_RANGE;
+        s->step = 1;
+        if (!int_of(a, &s->a)) { if (a->type == EXPR_SYMBOL && a->data.symbol.name == SYM_All) s->a = 1; else return false; }
+        if (!int_of(b, &s->b)) { if (b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_All) s->b = -1; else return false; }
+        if (e->data.function.arg_count == 3 && !int_of(e->data.function.args[2], &s->step)) return false;
+        return s->a != 0 && s->b != 0 && s->step >= 1;
+    }
+    if (is_packed_list(e) && e->data.ndarray.rank == 1 && e->data.ndarray.dtype == NDT_INT64) {
+        int64_t n = e->data.ndarray.dims[0];
+        s->kind = SIO_SEL_LIST;
+        s->list = (int64_t*)malloc((size_t)n * sizeof(int64_t));
+        if (!s->list) return false;
+        memcpy(s->list, e->data.ndarray.data, (size_t)n * sizeof(int64_t));
+        s->n = n;
+        return true;
+    }
+    if (is_head(e, SYM_List) && e->data.function.arg_count > 0) {
+        size_t i, n = e->data.function.arg_count;
+        s->kind = SIO_SEL_LIST;
+        s->list = (int64_t*)malloc(n * sizeof(int64_t));
+        if (!s->list) return false;
+        s->n = (int64_t)n;
+        for (i = 0; i < n; i++)
+            if (!int_of(e->data.function.args[i], &s->list[i]) || s->list[i] == 0) {
+                free(s->list); s->list = NULL; return false;
+            }
+        return true;
+    }
+    return false;
+}
+
+bool sio_slab_parse(Expr* const* args, size_t n, SioSlab* slab)
+{
+    size_t i;
+    memset(slab, 0, sizeof *slab);
+    if (n > SIO_MAX_RANK) return false;
+    for (i = 0; i < n; i++)
+        if (!sel_parse(args[i], &slab->sel[i])) { sio_slab_free(slab); return false; }
+    slab->nsel = (int)n;
+    return true;
+}
+
+void sio_slab_free(SioSlab* slab)
+{
+    int i;
+    for (i = 0; i < SIO_MAX_RANK; i++) { free(slab->sel[i].list); slab->sel[i].list = NULL; }
+}
+
+/* 1-based (negatives from the end) -> 0-based; -1 when out of range. */
+static int64_t norm_index(int64_t i, int64_t len)
+{
+    if (i > 0 && i <= len) return i - 1;
+    if (i < 0 && -i <= len) return len + i;
+    return -1;
+}
+
+bool sio_slab_resolve(SioSlab* slab, int rank, const int64_t* dims, int64_t* out_dims, int* out_rank)
+{
+    int ax, r = 0;
+    if (slab->nsel > rank) {
+        mth_message("Import", "hslab", "The part specification has %d axes, but the dataset has rank %d.",
+                    slab->nsel, rank);
+        return false;
+    }
+    for (ax = 0; ax < rank; ax++) {
+        SioSel* s = &slab->sel[ax];
+        int64_t len = dims[ax];
+        if (ax >= slab->nsel) s->kind = SIO_SEL_ALL;
+        switch (s->kind) {
+        case SIO_SEL_ALL:
+            s->start = 0; s->count = len; s->stride = 1;
+            out_dims[r++] = len;
+            break;
+        case SIO_SEL_INDEX: {
+            int64_t i = norm_index(s->a, len);
+            if (i < 0) goto bad;
+            s->start = i; s->count = 1; s->stride = 1;
+            break;
+        }
+        case SIO_SEL_RANGE: {
+            int64_t a = norm_index(s->a, len);
+            int64_t b = s->b == -1 && len > 0 ? len - 1 : norm_index(s->b, len);
+            if (a < 0 || b < 0) {
+                /* an empty range a;;a-1 is allowed */
+                if (len >= 0 && s->a > 0 && s->b == s->a - 1 && s->a <= len + 1) {
+                    s->start = 0; s->count = 0; s->stride = 1; out_dims[r++] = 0; break;
+                }
+                goto bad;
+            }
+            s->start = a; s->stride = s->step;
+            s->count = b >= a ? (b - a) / s->step + 1 : 0;
+            out_dims[r++] = s->count;
+            break;
+        }
+        case SIO_SEL_LIST: {
+            int64_t i, mn = INT64_MAX, mx = -1;
+            for (i = 0; i < s->n; i++) {
+                int64_t j = norm_index(s->list[i], len);
+                if (j < 0) goto bad;
+                s->list[i] = j;          /* now 0-based */
+                if (j < mn) mn = j;
+                if (j > mx) mx = j;
+            }
+            s->start = mn; s->count = mx - mn + 1; s->stride = 1;
+            out_dims[r++] = s->n;
+            break;
+        }
+        }
+        continue;
+    bad:
+        mth_message("Import", "hslab", "The part specification for axis %d is out of range for length %lld.",
+                    ax + 1, (long long)len);
+        return false;
+    }
+    *out_rank = r;
+    return true;
+}
+
+bool sio_slab_is_regular(const SioSlab* slab, int rank)
+{
+    int ax;
+    for (ax = 0; ax < rank && ax < slab->nsel; ax++)
+        if (slab->sel[ax].kind == SIO_SEL_LIST) return false;
+    return true;
+}
+
+void sio_slab_gather(const SioSlab* slab, int rank, const int64_t* box_dims,
+                     const void* box, void* out, size_t esz)
+{
+    /* Output index tuple iterates over the selected positions per axis; the
+     * box holds axes as read (LIST axes: their bounding range, others: the
+     * selected elements already). */
+    int64_t idx[SIO_MAX_RANK];
+    int64_t cnt[SIO_MAX_RANK];
+    int64_t bstride[SIO_MAX_RANK];
+    int64_t total = 1, k;
+    int ax;
+    for (ax = rank - 1; ax >= 0; ax--) {
+        bstride[ax] = ax == rank - 1 ? 1 : bstride[ax + 1] * box_dims[ax + 1];
+    }
+    for (ax = 0; ax < rank; ax++) {
+        const SioSel* s = &slab->sel[ax];
+        cnt[ax] = s->kind == SIO_SEL_LIST && ax < slab->nsel ? s->n : box_dims[ax];
+        total *= cnt[ax];
+        idx[ax] = 0;
+    }
+    for (k = 0; k < total; k++) {
+        int64_t off = 0;
+        for (ax = 0; ax < rank; ax++) {
+            const SioSel* s = &slab->sel[ax];
+            int64_t p = (s->kind == SIO_SEL_LIST && ax < slab->nsel) ? s->list[idx[ax]] - s->start : idx[ax];
+            off += p * bstride[ax];
+        }
+        memcpy((char*)out + (size_t)k * esz, (const char*)box + (size_t)off * esz, esz);
+        for (ax = rank - 1; ax >= 0; ax--) {
+            if (++idx[ax] < cnt[ax]) break;
+            idx[ax] = 0;
+        }
+    }
+}
+
+/* ===================================================================== init */
+
+void sciio_init(void)
+{
+    sio_hdf5_global_init();
+}
+
+/* ============================================================ export specs */
+
+bool sio_rules(const Expr* e, Expr* const** rules, size_t* n)
+{
+    size_t i;
+    if (!e) return false;
+    if (!(is_head(e, SYM_List) || is_head(e, SYM_Association))) return false;
+    for (i = 0; i < e->data.function.arg_count; i++)
+        if (!is_rule(e->data.function.args[i])) return false;
+    *rules = e->data.function.args;
+    *n = e->data.function.arg_count;
+    return true;
+}
+
+const char* sio_key_string(const Expr* rule)
+{
+    return opt_name(rule->data.function.args[0]);
+}
+
+static bool spec_add_dset(SioExportSpec* sp, const char* name, const Expr* data)
+{
+    SioDsetSpec* d;
+    SioDsetSpec* grown = (SioDsetSpec*)realloc(sp->dsets, (sp->ndsets + 1) * sizeof *sp->dsets);
+    if (!grown) return false;
+    sp->dsets = grown;
+    d = &sp->dsets[sp->ndsets];
+    memset(d, 0, sizeof *d);
+    d->path = sio_full_path(name);
+    if (!d->path) return false;
+    d->data = data;
+    sp->ndsets++;
+    return true;
+}
+
+static SioDsetSpec* spec_find(SioExportSpec* sp, const char* name)
+{
+    size_t i;
+    char* full = sio_full_path(name);
+    SioDsetSpec* hit = NULL;
+    if (!full) return NULL;
+    for (i = 0; i < sp->ndsets; i++)
+        if (strcmp(sp->dsets[i].path, full) == 0) { hit = &sp->dsets[i]; break; }
+    free(full);
+    return hit;
+}
+
+/* A rule list / Association of dataset name -> data. */
+static bool spec_dsets_from_rules(SioExportSpec* sp, const Expr* e)
+{
+    Expr* const* r;
+    size_t n, i;
+    bool lone = is_rule(e);
+    if (!lone && !sio_rules(e, &r, &n)) return false;
+    if (lone) { r = (Expr* const*)&e; n = 1; }
+    for (i = 0; i < n; i++) {
+        const char* k = sio_key_string(r[i]);
+        if (!k) return false;
+        if (!spec_add_dset(sp, k, r[i]->data.function.args[1])) return false;
+    }
+    return true;
+}
+
+/* path -> value assignments ("DataFormat" -> {"/x" -> "Real32"}) or a single
+ * value for every dataset. which: 0 type, 1 encoding, 2 chunks, 3 dimnames. */
+static bool spec_apply_per(SioExportSpec* sp, const Expr* v, int which, const char* what)
+{
+    Expr* const* r;
+    size_t n, i;
+    bool per = false;
+    if (is_rule(v) || sio_rules(v, &r, &n)) {
+        if (is_rule(v)) { r = (Expr* const*)&v; n = 1; }
+        per = n > 0;
+        /* {"lat", "lon"} under DimensionNames is a list of strings, not rules */
+    }
+    if (!per) {
+        for (i = 0; i < sp->ndsets; i++) {
+            SioDsetSpec* d = &sp->dsets[i];
+            if (which == 0) {
+                const char* s = v->type == EXPR_STRING ? v->data.string : NULL;
+                d->type = sio_type_from_name(s);
+                if (d->type == SIO_NONE) goto badtype;
+            } else if (which == 1) d->encoding = v;
+            else if (which == 2) d->chunks = v;
+            else d->dimnames = v;
+        }
+        return true;
+    }
+    for (i = 0; i < n; i++) {
+        const char* k = sio_key_string(r[i]);
+        const Expr* val = r[i]->data.function.args[1];
+        SioDsetSpec* d = k ? spec_find(sp, k) : NULL;
+        if (!d) {
+            mth_message("Export", "noset", "%s refers to %s, which is not among the exported datasets.",
+                        what, k ? k : "a non-string key");
+            return false;
+        }
+        if (which == 0) {
+            d->type = sio_type_from_name(val->type == EXPR_STRING ? val->data.string : NULL);
+            if (d->type == SIO_NONE) { v = val; goto badtype; }
+        } else if (which == 1) d->encoding = val;
+        else if (which == 2) d->chunks = val;
+        else d->dimnames = val;
+    }
+    return true;
+badtype:
+    mth_message("Export", "dtype", "%s is not a known data format (use \"Integer8\" ... \"Integer64\", "
+                "\"UnsignedInteger8\" ... \"UnsignedInteger64\", \"Real32\", \"Real64\", \"ComplexReal32\", "
+                "\"ComplexReal64\", \"Boolean\" or \"String\").",
+                v->type == EXPR_STRING ? v->data.string : "The value");
+    return false;
+}
+
+static bool spec_add_attrs(SioExportSpec* sp, const Expr* v)
+{
+    Expr* const* r;
+    size_t n, i;
+    if (!sio_rules(v, &r, &n)) {
+        if (!is_rule(v)) return false;
+        r = (Expr* const*)&v; n = 1;
+    }
+    for (i = 0; i < n; i++) {
+        const char* k = sio_key_string(r[i]);
+        SioAttrSpec* grown;
+        if (!k) return false;
+        grown = (SioAttrSpec*)realloc(sp->attrs, (sp->nattrs + 1) * sizeof *sp->attrs);
+        if (!grown) return false;
+        sp->attrs = grown;
+        /* "Global" is accepted for the root, as netCDF users write it. */
+        sp->attrs[sp->nattrs].path = sio_full_path(strcmp(k, "Global") == 0 ? "/" : k);
+        sp->attrs[sp->nattrs].attrs = r[i]->data.function.args[1];
+        sp->nattrs++;
+    }
+    return true;
+}
+
+static bool is_known_rules_key(const char* k)
+{
+    return strcmp(k, "Datasets") == 0 || strcmp(k, "Attributes") == 0 || strcmp(k, "DataFormat") == 0 ||
+           strcmp(k, "DataEncoding") == 0 || strcmp(k, "ChunkDimensions") == 0 ||
+           strcmp(k, "DimensionNames") == 0 || strcmp(k, "Data") == 0;
+}
+
+bool sio_export_spec_parse(const SioRequest* rq, SioExportSpec* sp)
+{
+    const Expr* data = rq->data;
+    const Expr* v;
+    Expr* const* r;
+    size_t n, i;
+    bool rules_form = false;
+    const char* s;
+    int64_t lvl;
+    memset(sp, 0, sizeof *sp);
+
+    if (rq->elem && strcmp(rq->elem, "Rules") == 0) rules_form = true;
+    else if (!rq->elem && (is_head(data, SYM_List) || is_head(data, SYM_Association)) &&
+             sio_rules(data, &r, &n) && n > 0) {
+        /* A rule list whose keys are all element names is the Rules form. */
+        bool all = true;
+        for (i = 0; i < n; i++) {
+            const char* k = sio_key_string(r[i]);
+            if (!k || !is_known_rules_key(k)) { all = false; break; }
+        }
+        rules_form = all;
+    }
+
+    if (rules_form) {
+        const Expr* dsets = NULL;
+        if (!sio_rules(data, &r, &n) && !is_rule(data)) goto badform;
+        if (is_rule(data)) { r = (Expr* const*)&data; n = 1; }
+        for (i = 0; i < n; i++) {
+            const char* k = sio_key_string(r[i]);
+            if (k && (strcmp(k, "Datasets") == 0 || strcmp(k, "Data") == 0)) dsets = r[i]->data.function.args[1];
+        }
+        if (!dsets) goto badform;
+        if (!spec_dsets_from_rules(sp, dsets)) {
+            /* "Datasets" -> array: one unnamed dataset */
+            sio_export_spec_free(sp);
+            memset(sp, 0, sizeof *sp);
+            if (!spec_add_dset(sp, "/Dataset1", dsets)) goto nomem;
+        }
+        for (i = 0; i < n; i++) {
+            const char* k = sio_key_string(r[i]);
+            const Expr* val = r[i]->data.function.args[1];
+            if (!k) goto badform;
+            if (strcmp(k, "Attributes") == 0) { if (!spec_add_attrs(sp, val)) goto badform; }
+            else if (strcmp(k, "DataFormat") == 0) { if (!spec_apply_per(sp, val, 0, "DataFormat")) goto fail; }
+            else if (strcmp(k, "DataEncoding") == 0) { if (!spec_apply_per(sp, val, 1, "DataEncoding")) goto fail; }
+            else if (strcmp(k, "ChunkDimensions") == 0) { if (!spec_apply_per(sp, val, 2, "ChunkDimensions")) goto fail; }
+            else if (strcmp(k, "DimensionNames") == 0) { if (!spec_apply_per(sp, val, 3, "DimensionNames")) goto fail; }
+        }
+    } else if (!rq->elem || strcmp(rq->elem, "Datasets") == 0 || strcmp(rq->elem, "Data") == 0) {
+        bool named = is_rule(data) ||
+                     ((is_head(data, SYM_List) || is_head(data, SYM_Association)) && sio_rules(data, &r, &n) && n > 0);
+        if (named) { if (!spec_dsets_from_rules(sp, data)) goto badform; }
+        else if (rq->elem && strcmp(rq->elem, "Datasets") == 0 && is_head(data, SYM_Association)) {
+            /* empty association: nothing to write */
+        } else if (!spec_add_dset(sp, "/Dataset1", data)) goto nomem;
+    } else {
+        mth_message("Export", "noelem", "The Export element \"%s\" is not supported for %s.",
+                    rq->elem, sio_format_name(rq->fmt));
+        return false;
+    }
+
+    /* Options applying to every dataset (per-dataset rules above win when
+     * both are given: options are applied first only where unset). */
+    v = sio_opt(rq, "DataFormat");
+    if (v) {
+        SioType t = sio_type_from_name(v->type == EXPR_STRING ? v->data.string : NULL);
+        if (t == SIO_NONE) {
+            mth_message("Export", "dtype", "%s is not a known data format.",
+                        v->type == EXPR_STRING ? v->data.string : "The DataFormat value");
+            goto fail;
+        }
+        for (i = 0; i < sp->ndsets; i++) if (sp->dsets[i].type == SIO_NONE) sp->dsets[i].type = t;
+    }
+    v = sio_opt(rq, "DataEncoding");
+    if (v) for (i = 0; i < sp->ndsets; i++) if (!sp->dsets[i].encoding) sp->dsets[i].encoding = v;
+    v = sio_opt(rq, "ChunkDimensions");
+    if (v) for (i = 0; i < sp->ndsets; i++) if (!sp->dsets[i].chunks) sp->dsets[i].chunks = v;
+    v = sio_opt(rq, "DimensionNames");
+    if (v && !spec_apply_per(sp, v, 3, "DimensionNames")) goto fail;
+    v = sio_opt(rq, "Attributes");
+    if (v && !spec_add_attrs(sp, v)) goto badform;
+    if (sio_opt_int(rq, "CompressionLevel", &lvl)) {
+        if (lvl < 0 || lvl > 9) {
+            mth_message("Export", "optx", "CompressionLevel must be an integer from 0 to 9.");
+            goto fail;
+        }
+        sp->compression = (int)lvl;
+    }
+    if (sio_opt_string(rq, "OverwriteTarget", &s) && strcmp(s, "Append") == 0) sp->append = true;
+    return true;
+
+badform:
+    mth_message("Export", "form", "The data to export to %s must be an array, a list or Association of "
+                "dataset name -> array, or the \"Rules\" form {\"Datasets\" -> ..., \"Attributes\" -> ...}.",
+                sio_format_name(rq->fmt));
+    goto fail;
+nomem:
+    mth_message("General", "nomem", "Out of memory.");
+fail:
+    sio_export_spec_free(sp);
+    return false;
+}
+
+void sio_export_spec_free(SioExportSpec* sp)
+{
+    size_t i;
+    for (i = 0; i < sp->ndsets; i++) free(sp->dsets[i].path);
+    for (i = 0; i < sp->nattrs; i++) free(sp->attrs[i].path);
+    free(sp->dsets);
+    free(sp->attrs);
+    memset(sp, 0, sizeof *sp);
+}

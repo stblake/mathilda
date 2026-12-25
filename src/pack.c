@@ -899,6 +899,10 @@ static void pack_mark_aware_heads(void) {
          * PopFirst on a packed variable go through First/Last/Most/Rest, which
          * are buffer-aware themselves. */
         "LinkedList", "Push", "Pop", "PopFirst",
+        /* Export writes an int64 buffer as Integer64 (or a narrower integer
+         * type, range-checked element by element through the exact int64
+         * values): src/sciio/, never through double. */
+        "Export",
         /* PVector[packed] copies a rank-1 int64/float64 buffer straight into
          * typed leaves (pv_push_i64 / pv_push_real, src/pvec_ops.c). */
         "PVector",
@@ -1165,6 +1169,12 @@ static void pack_mark_aware_heads(void) {
          * is an int64 buffer) or a visible NDArray, and walks it once
          * (src/contfrac.c conv_terms); its answer is a List of Rationals. */
         "Convergents",
+        /* Export writes the scientific array formats (HDF5, netCDF, GRIB,
+         * Parquet, Matrix Market; src/sciio/) straight from a packed list's or
+         * NDArray's buffer, with no materialisation. Every other writer it
+         * reaches (text, CSV, image, graphics) gets the data materialised by
+         * builtin_export itself (src/imageio.c), as the gate did before. */
+        "Export",
     };
     for (size_t i = 0; i < sizeof(AWARE) / sizeof(AWARE[0]); i++)
         symtab_set_packed_aware(AWARE[i]);
@@ -1268,7 +1278,12 @@ static void pack_mark_aware_heads(void) {
          * vector straight out of the Rule (sparse/sparse_build.c handles an
          * NDArray wherever it reads one); not nested-aware, the nested gate
          * materialised 3 x 10^6 elements of a 10^6-entry array first */
-        "SparseArray", NULL
+        "SparseArray",
+        /* Export["f.h5", <|"/a" -> packed, ...|>] and the "Rules" form hold
+         * buffers inside Rules and Associations; src/sciio/ reads each as a
+         * buffer (sio_view_of), and builtin_export materialises them for the
+         * writers that walk Lists (src/imageio.c) */
+        "Export", NULL
     };
     for (size_t i = 0; NESTED_PASS[i]; i++) symtab_set_packed_nested(NESTED_PASS[i]);
 

@@ -36,6 +36,9 @@
 #include "checked_alloc.h"  /* user-sized RandomImage buffers */
 #include "eval.h"           /* eval_and_free: RandomImage[dist, size] */
 #include "graphics/graphics_export.h"
+#include "sciio/sciio.h"    /* HDF5, netCDF, GRIB, Parquet, Matrix Market */
+#include "pack.h"           /* Export is packed-aware: materialise for the text/image writers */
+#include "ndarray.h"
 #include "graphics/render.h"       /* graphics_raster_dims: aspect-aware export sizing */
 
 /* The vendored decoders. Their diagnostics are suppressed rather than fixed: the files are
@@ -247,6 +250,13 @@ static Expr* builtin_import(Expr* res)
     size_t count, i;
 
     if (res->type != EXPR_FUNCTION) return NULL;
+
+    /* The scientific array formats (by format name or extension) come first;
+     * NULL means the call names none of them. */
+    {
+        Expr* sci = sciio_import(res);
+        if (sci) return sci;
+    }
     if (res->data.function.arg_count < 1 || res->data.function.arg_count > 2) return NULL;
 
     path = path_arg(res, 0);                /* a string or File["s"] */
@@ -334,6 +344,31 @@ static Expr* builtin_export(Expr* res)
     Expr* out;
 
     if (res->type != EXPR_FUNCTION) return NULL;
+
+    /* The scientific array formats first. Export is packed-aware (pack.c), so
+     * they receive packed lists and NDArrays as buffers and write straight
+     * from them. */
+    {
+        Expr* sci = sciio_export(res);
+        if (sci) return sci;
+    }
+    /* Every other writer below walks its data as an ordinary expression, so a
+     * packed list (top level, or nested in Lists / Rules / Associations) is
+     * materialised for them here -- what the evaluator's gate did before
+     * Export opted in. A visible NDArray is left as it is, as before. */
+    if (res->data.function.arg_count >= 2) {
+        Expr* d0 = res->data.function.args[1];
+        Expr* plain = NULL;
+        if (is_packed_list(d0)) plain = pack_unpack(d0);
+        else if (d0->type == EXPR_FUNCTION && expr_has_packed_below(d0)) plain = pack_materialize_nested(d0);
+        if (plain) {
+            Expr* ev = evaluate(plain);
+            expr_free(plain);
+            expr_free(d0);
+            res->data.function.args[1] = ev;
+            expr_invalidate_hash(res);
+        }
+    }
     /* Trailing options: ImageSize -> w (or {w, h}) resizes a raster image before
      * it is written (audit Export#5); the others are accepted and ignored. */
     size_t argc = res->data.function.arg_count;
@@ -633,6 +668,7 @@ static Expr* builtin_random_image(Expr* res)
 
 void imageio_init(void)
 {
+    sciio_init();
     symtab_add_builtin("Import", builtin_import);
     symtab_get_def("Import")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Import",
