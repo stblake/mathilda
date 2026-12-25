@@ -134,6 +134,21 @@ Out[5]= Sqrt[x] + 2 x + 3 x^(3/2) + O[x]^(7/2)
   `a`-derivative of an `a`-independent term) is dropped at either end by the
   canonical form, as `Series` drops it, so `D[Series[f, {x, x0, n}], a]` equals
   `Series[D[f, a], {x, x0, n}]`.
+- **Coefficients that depend on the series variable** (v0.7440). A coefficient
+  that is a polynomial in one log atom `Log[g]`, `g` a power of `x - x0`, is
+  differentiated by the product rule (`d Log[g] = k dx/(x - x0)` lands on the
+  same grid step as the power) and integrated by repeated parts:
+  `D[Series[x Log[x], {x, 0, 3}], x]` is `1 + Log[x] + O[x]^3`,
+  `Integrate[Series[Log[x], {x, 0, 3}], x]` is `x (-1 + Log[x]) + O[x]^5`. Any
+  other dependence on `x` leaves `D`/`Integrate` unevaluated.
+- **Series at Infinity** (v0.7440) are differentiated and integrated by the
+  chain rule on the `t = 1/x` grid: `D[Series[1/(1 + x), {x, Infinity, 3}], x]`
+  is `-1/x^2 + 2/x^3 - 3/x^4 + O[1/x]^5`; a `t^1` term integrates to `Log[x]`.
+- **A parameter of the expansion point**: `D[s, a]` for a series about `x0(a)`
+  applies `d/da (x - x0)^e = -e x0'(a) (x - x0)^(e - 1)` together with the
+  coefficient derivatives (`D[Series[Sin[x], {x, a, 2}], a]` is
+  `O[x - a]^2`). `Integrate` with respect to such a parameter, and every other
+  declined case, stays unevaluated -- never `Derivative[...][SeriesData]`.
 
 ```mathematica
 In[1]:= Integrate[Series[Exp[x], {x, 0, 8}], x]
@@ -175,6 +190,18 @@ order of the operands.
   exponents free of the series variable are handled directly. An exponent that
   depends on the series variable, or an ordinary base raised to a series
   exponent (e.g. `2^Series[...]`), is computed as `Exp[exp*Log[base]]`.
+- **A function of a series** `f[P + O[t]^N]` (v0.7441) is the expansion of
+  `f[P + l t^N]` for a fresh symbol `l`, and its O-term sits where `l` first
+  appears -- exactly the order the argument determines: `Zeta[x + O[x]^6]` has
+  `O[x]^6` (it claimed `O[x]^8`), `Log[x + x^2 + O[x]^4]` has `O[x]^3`. The
+  non-holomorphic heads (`Re`, `Im`, `Conjugate`, `Abs`, `Arg`, `Sign`) and the
+  piecewise-constant ones stay unevaluated, and so does a pole applied to a
+  series with no known term (`Gamma[O[x]^3]`).
+- An operand involving `1/x` in a sum or product of series at Infinity is
+  expanded in `1/x`; an operand whose expansion needs a constant or phase kept
+  outside the series (a branch point) declines rather than dropping it; a
+  high-order pole is re-padded so a sum such as `(1 + O[x]^3) + 1/Sin[x]^20`
+  keeps its constant term.
 
 ```mathematica
 In[1]:= Series[Exp[x], {x, 0, 2}] + 1
@@ -424,6 +451,73 @@ In[9]:= Series[{Sin[x], Cos[x], Tan[x]}, {x, 0, 5}]
 Out[9]= {x - 1/6 x^3 + 1/120 x^5 + O[x]^6, 1 - 1/2 x^2 + 1/24 x^4 + O[x]^6, x + 1/3 x^3 + 2/15 x^5 + O[x]^6}
 ```
 
+### Branch points, non-analytic heads and asymptotics (v0.7428–v0.7442)
+
+Every expansion below is checked numerically on both sides of each cut and in
+complex directions about the point.
+
+- **Square-root branch points** of `ArcSin`, `ArcCos`, `ArcSinh`, `ArcCosh` carry
+  the radical exactly as `Sqrt[K (x - x0)]/Sqrt[x - x0]` in the coefficients
+  (`Series[ArcSin[x], {x, 1, 1}]` is `Pi/2 - Sqrt[2] Sqrt[1 - x] (x - 1)^(1/2)/
+  Sqrt[-1 + x] + O[x - 1]^(3/2)`), a plain constant when `K > 0` or the side of `x0` is
+  known; `f(x0)` sits inside the `SeriesData`, and the same expansion is used
+  composed under another head (`2 ArcSin[x]`). `ArcCosh`, cut along the real
+  axis at `-1` and at a zero of its argument, uses `Sqrt[z - 1]/Sqrt[1 - z]
+  ArcCos[z]`.
+- **Logarithmic branch points** (`ArcTanh`/`ArcCoth` at `+-1`, `ArcTan`/`ArcCot`
+  at `+-I`) keep the sheet correction when composed; the `+-Pi/2` constant of
+  `ArcCot[v]`, `ArcCoth[v]` follows a complex leading coefficient.
+- **`Log` and fractional powers of `c + w`**, `c` a negative real and `w` a tail
+  with non-real coefficients, follow the side of the cut through the locally
+  constant unit `Sqrt[-1/P] Sqrt[P] = +-I` (`P` the tail up to its first
+  non-real coefficient), a constant when the side is known. A residue read off
+  such an expansion carries the unit too.
+- `Exp`/`Sinh`/`Cosh` of a series whose constant holds `r Log[x - x0]` apply it
+  as `(x - x0)^r` (`Series[Exp[Log[x] + x], {x, 0, 3}]` is `x + x^2 + x^3/2 +
+  O[x]^4`).
+- **Non-analytic heads.** `Abs`, `Sign`, `Re`, `Im`, `Conjugate`, `Arg` are kept
+  as factors outside the series (`Series[Abs[x - 1] Exp[x], {x, 0, 3}]` is
+  `Abs[-1 + x] (1 + x + x^2/2 + x^3/6 + O[x]^4)`) unless the assumptions make
+  the argument real near `x0` with a known nonzero sign there. `Max`, `Min`,
+  `Clip`, `Boole`, `Floor`, `Ceiling`, `Round`, `IntegerPart`, `FractionalPart`,
+  `Mod`, `Quotient` expand on the branch they take at `x0` and decline at a jump,
+  including a jump inside a `Piecewise`/`If` condition. A Taylor coefficient is
+  never a `Derivative` of one of these heads.
+- **New expansions.** `BesselJ`/`BesselI` of symbolic or fractional order at a
+  zero of the argument (`x^n SeriesData[...]`, through
+  `Hypergeometric0F1Regularized`, which also expands); symbolic powers of a
+  vanishing base (`Series[Sin[x]^a, {x, 0, 4}]` is `x^a (1 - a x^2/6 + ...)`);
+  `LogGamma` at `0`; `PolyLog[2, u]` at `u = 1`; `LogIntegral` at `1`; Stirling
+  expansions at `Infinity` of products of `Gamma`, `Factorial`, `Pochhammer`,
+  `Binomial` (`Gamma[x]` is `E^(x (-1 + Log[x])) (Sqrt[2 Pi] Sqrt[1/x] + ...)`);
+  `Gudermannian`, `Haversine`, `DawsonF`, `BarnesG` and their inverses through
+  their new derivative rules.
+- **Truncated sums** (`Zeta` at its pole, `WeierstrassP`, Kelvin, `ExpIntegralE`,
+  `BesselY`) count their terms from the valuation of the inner argument, so a
+  Puiseux argument such as `x^(1/4)` no longer loses terms; `Zeta` at `0` gives
+  `Derivative[k][Zeta][0]/k!` past `k = 3` instead of zeros.
+- **At `+-Infinity`** the series variable is always `1/x` with coefficients free
+  of `x`; exponential and trigonometric prefactors stay outside
+  (`Series[ExpIntegralEi[2 x], {x, Infinity, 3}]` is `E^(2 x) (1/(2 x) + ...)`),
+  and the reflection to `-Infinity` substitutes into the coefficients too
+  (`Series[ArcSinh[x], {x, -Infinity, 4}]` has the constant `-Log[2] + Log[-1/x]`).
+  `Erf`, `Erfc` and the Fresnel integrals keep their exponential or oscillatory
+  tails; `Tanh` is `+-1 + O[1/x]^(n+1)`. The hand-written expansions need
+  constant parameters (`BesselJ[x, x]` stays unevaluated); `BesselJ`/`BesselY`
+  at order 1 state their `O(x^-3/2)` error; `BesselK[nu, c x]` at `0` and
+  `CosIntegral`/`CoshIntegral` at `0` use the principal branch on the whole cut
+  plane.
+- **Driver.** A short expansion widens its internal order (symbolic centres
+  included) until the requested order is reached; the leading-term form and an
+  expansion whose denominator vanishes to the whole internal order retry at a
+  doubled order within a work budget (`Series[x^13/(1 - x), x -> 0]` is
+  `x^13 + O[x]^14`, `Series[1/(x^20 + x^21), {x, 0, 0}]` is the Laurent series
+  from `x^-20`). Multivariate `Series` expands the inner variables whatever shape
+  the outer result has. `ComplexInfinity` and complex `DirectedInfinity` centres
+  expand a rational function in `1/x` and otherwise stay unevaluated. An order
+  too large to expand reports `Series::ordlim`. A series about a complex point
+  prints its base with the centre's signs (`x - 1 - I`).
+
 ### Exact arithmetic over Q
 
 When every coefficient is a rational number -- a polynomial or rational
@@ -490,6 +584,15 @@ Gives the coefficient of `(x - x0)^k` in the power-series expansion of `f`.
   (multivariate) series (v0.6144).
 
 **Features**:
+- `SeriesCoefficient[f, {x, x0, k}]` never reads `0` at or past the O-term of
+  the expansion it computes: it re-expands at a higher order (bounded) and stays
+  unevaluated if that still falls short (v0.7432;
+  `SeriesCoefficient[1/Sin[x - a]^6, {x, a, 0}]` is `191/945`, it was `0`).
+  Several specs are evaluated one level at a time, and the call stays
+  unevaluated if a level does. The index may be rational
+  (`SeriesCoefficient[Sqrt[x] + x, {x, 0, 1/2}]` is `1`), the point may be
+  `Infinity`, `f` may be a `SeriesData` in the same variable and point, and the
+  `Assumptions` option is passed to `Series`.
 - On a `SeriesData` the coefficient is read directly: `0` below the first term
   or off the series' exponent grid (an integer `n` in a Puiseux series in
   `x^(1/2)`), `Indeterminate` at or past the `O`-term.
@@ -504,8 +607,8 @@ Gives the coefficient of `(x - x0)^k` in the power-series expansion of `f`.
   the resulting `SeriesData`; general for any head `Series` can expand, with a
   concrete integer index `k` and a finite expansion point.
 - Composite results (a prefactor times a `SeriesData`, e.g. asymptotic
-  expansions at Infinity) and non-integer indices are left unevaluated; the
-  symbolic-index general term (a Piecewise) is not produced.
+  expansions at Infinity) are left unevaluated; the symbolic-index general term
+  (a Piecewise) is not produced.
 
 ```mathematica
 In[1]:= SeriesCoefficient[BesselJ[0, x], {x, 0, 4}]
@@ -551,4 +654,8 @@ expanded in packed FLINT arithmetic, in place of composing the kernel:
   `ComposeSeries[Series[Sin[x], {x, 0, 5}], Series[t + t^2, {t, 0, 5}]]` is
   `t + t^2 - t^3/6 - t^4/2 - 59/120 t^5 + O[t]^6`. An inner series whose
   constant term is not the outer expansion point leaves the call unevaluated
-  with `SeriesData::scmp`. `Protected`.
+  with `SeriesData::scmp`. Coefficients of the outer series that depend on its
+  variable are substituted too (v0.7442):
+  `ComposeSeries[Series[x Log[x], {x, 0, 3}], Series[t^2 + t^3, {t, 0, 4}]]` is
+  `Log[t^2] t^2 + (1 + Log[t^2]) t^3 + t^4/2 + O[t]^5`; a coefficient that does
+  not become a series or a constant leaves the call unevaluated. `Protected`.

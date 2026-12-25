@@ -1,3 +1,14 @@
+# Series review + fix campaign (2026-12-25, user: "thorough review of series expansions via Series")
+Plan: ~/.claude/plans/happy-enchanting-flask-of-7f68191e-b662-4962-9071-29b1767172a1.md. Review = 4 code-read agents + 344-case battery (numeric residual oracle |f-Normal[s]|/h^nmax, real + complex direction). 279/344 clean at v0.7427; ~45 confirmed findings in 5 workstreams by series.c line range, fixed by parallel worktree agents, integrated serially with a version bump each.
+- [x] (v0.7428-v0.7431) WS-A elementary branches + SeriesObj algebra (ArcSin/ArcCos/ArcCosh/ArcSinh branch factor, inline mode, ArcCot/ArcCoth complex lead, Log/power of negative-real constant + non-real u, composed ArcTanh, Exp[Log[x]+x], so_pow_int overflow)
+- [x] (v0.7440-v0.7442) WS-B SeriesData calculus/arith (D/Integrate x-dependent coefs and at Infinity, D wrt x0 symbol, f[SeriesData] precision, ComposeSeries old variable)
+- [x] (v0.7435-v0.7436) WS-C dispatch + non-analytic + gaps (Abs/Re/Arg/... opaque, BesselJ/I symbolic order at 0, truncated-sum valuation, Zeta at 0 padding, If/Floor jump, LogGamma at 0, Sin[x]^a, PolyLog[2] at 1, LogIntegral at 1, Exp[-1/x^2], missing derivatives)
+- [x] (v0.7437-v0.7439) WS-D asymptotics + infinity remap (BesselK[nu,c x] branch, x-dependent order gating, CosIntegral/CoshIntegral I Pi, BesselJ[1] at oo, E^(2x)/Cos inside coefficients, saturating tails, PolyGamma leading term, ArcSinh at -oo, Stirling)
+- [x] (v0.7432-v0.7434) WS-E driver/SeriesCoefficient/printer (SC beyond nmax, symbolic centre widening, leading-term >= 13, multivariate inner specs, complex-centre printing, DirectedInfinity centres, SC abort/nested/overflow/unevaluated specs, pgrid message)
+- [ ] Integrate serially (bump +0.0001 each, tag), docs (calculus.md, changelog 2026-12-21), battery rerun on main, ctest -LE nightly vs baseline, check-messages, check-c99, leaks
+- [ ] Definite-integration review (separate agent, worktree, review-only): 1000+ challenging definite integrals in benchmarks/280-definite-integration/ (corpus by family, expected values derived + checked by NIntegrate and mpmath), per-process harness with RSS watchdog, REPORT.md of WRONG / divergence / crash / gap groups
+- Not fixed (recorded): Puiseux O-term weaker than necessary (correct); log-type asymptotics (ProductLog/LogIntegral) truncation claims; N[LerchPhi[1/100,3,-1/2]] sign (outside Series)
+
 # Signal processing subsystem (2026-12-24, user: plan "core signal processing routines in both matlab and scipy.signal")
 Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-of-860707c4-d7bb-457c-a7b9-1c51eab72b54.md. src/signal/, machine precision only, System` names, TF+SS core.
 - [x] Phase 0: substrate (src/signal wiring, sig_buf, sig_fft + non-FFTW fallback, sig_poly, A_NDFNV opcode, docs page + design doc)
