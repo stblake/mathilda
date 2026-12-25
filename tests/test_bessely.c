@@ -259,7 +259,7 @@ void test_bessely_series_zero() {
 void test_bessely_series_infinity() {
     /* Leading-order trig-prefactored asymptotic (DLMF 10.17.4). */
     assert_eval_eq("Series[BesselY[0, x], {x, Infinity, 1}]",
-        "-(Sqrt[2/Pi] Sqrt[1/x] + O[1/x]^(5/2)) Sin[1/4 Pi - x]", 0);
+        "Cos[1/4 Pi - x] O[1/x]^(3/2) - (Sqrt[2/Pi] Sqrt[1/x] + O[1/x]^(5/2)) Sin[1/4 Pi - x]", 0);
     /* Higher-order asymptotic reproduces the numeric value at large x. */
     assert_close(
         "(Normal[Series[BesselY[0, x], {x, Infinity, 8}]] /. x -> 50.0) - BesselY[0, 50.0]",

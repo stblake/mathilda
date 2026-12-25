@@ -247,8 +247,11 @@ static void test_stirling_gamma_products(void) {
 /* Non-analytic heads at Infinity: no Derivative[k][Abs][0] coefficients. */
 static void test_nonanalytic_at_infinity(void) {
     setup_full();
-    assert_fullform("Head[Series[Abs[x], {x, Infinity, 2}]]", "Series");
-    assert_fullform("Head[Series[x/Abs[x], {x, Infinity, 2}]]", "Series");
+    /* Abs is not holomorphic anywhere: it is kept as a factor outside the
+     * series, never expanded into Derivative[k][Abs] coefficients. */
+    assert_fullform("Series[Abs[x], {x, Infinity, 2}]", "Abs[x]");
+    assert_fullform("Series[x/Abs[x], {x, Infinity, 2}]",
+                    "Times[Power[Abs[x], -1], SeriesData[Power[x, -1], 0, List[1], -1, 3, 1]]");
 }
 
 int main(void) {

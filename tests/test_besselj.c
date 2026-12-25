@@ -267,8 +267,10 @@ void test_besselj_series_zero() {
 /* ---- Series at Infinity --------------------------------------------- */
 
 void test_besselj_series_infinity() {
+    /* the Sin part has no term below the order but still bounds the error:
+     * the expansion is good to O(x^(-3/2)), not O(x^(-5/2)) */
     assert_eval_eq("Series[BesselJ[0, x], {x, Infinity, 1}]",
-        "Cos[1/4 Pi - x] (Sqrt[2/Pi] Sqrt[1/x] + O[1/x]^(5/2))", 0);
+        "Cos[1/4 Pi - x] (Sqrt[2/Pi] Sqrt[1/x] + O[1/x]^(5/2)) + O[1/x]^(3/2) Sin[1/4 Pi - x]", 0);
     assert_eval_eq("Series[BesselJ[0, x], {x, Infinity, 2}]",
         "Cos[1/4 Pi - x] (Sqrt[2/Pi] Sqrt[1/x] + O[1/x]^(5/2)) + "
         "(-1/8 Sqrt[2/Pi] (1/x)^(3/2) + O[1/x]^(7/2)) Sin[1/4 Pi - x]", 0);

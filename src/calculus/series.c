@@ -10342,6 +10342,38 @@ static bool series_is_neg_infinity(Expr* e) {
     return false;
 }
 
+/* Log[Y] split as Log[c] + p Log[w] for Y = c w^p (c a positive real number,
+ * p rational with 0 < p <= 1; either part may be absent), or NULL when Y has
+ * another shape. The split is exact on the principal branch: Log[c u] =
+ * Log[c] + Log[u] for c > 0, and Arg[w^p] = p Arg[w] lies in (-Pi, Pi] for
+ * 0 < p <= 1. Owned result, Y borrowed. */
+static Expr* bk_log_split(const Expr* Y) {
+    const Expr* c = NULL;
+    const Expr* f = Y;
+    if (Y->type == EXPR_FUNCTION && Y->data.function.head->type == EXPR_SYMBOL &&
+        Y->data.function.head->data.symbol.name == SYM_Times) {
+        if (Y->data.function.arg_count != 2) return NULL;
+        c = Y->data.function.args[0];
+        f = Y->data.function.args[1];
+        if (so_real_number_sign((Expr*)c) <= 0) return NULL;
+    }
+    Expr* w = NULL; int64_t pn = 1, pd = 1;
+    if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+        f->data.function.head->data.symbol.name == SYM_Power && f->data.function.arg_count == 2) {
+        const Expr* pe = f->data.function.args[1];
+        if (pe->type == EXPR_INTEGER) { pn = pe->data.integer; pd = 1; }
+        else if (!is_rational((Expr*)pe, &pn, &pd)) return NULL;
+        if (!(pn > 0 && pn <= pd)) return NULL;          /* 0 < p <= 1 */
+        w = f->data.function.args[0];
+    } else {
+        if (!c) return NULL;                              /* nothing to split */
+        w = (Expr*)f;
+    }
+    Expr* lw = mk_times(make_rational(pn, pd), mk_fn1("Log", expr_copy(w)));
+    Expr* r = c ? mk_plus(mk_fn1("Log", expr_copy((Expr*)c)), lw) : lw;
+    return eval_and_free(r);
+}
+
 /* Find the first MeijerG (or BesselK, via K_nu(y) = (1/2) G^{2,0}_{0,2}(y^2/4 |
  * nu/2, -nu/2)) node of f that expands at the point -- at the origin its
  * argument must vanish there (p <= q), at +Infinity it must be the variable
@@ -10402,6 +10434,26 @@ static Expr* meijerg_series_find(const Expr* f, Expr* x, bool at0, const Expr** 
             Expr* pe = eval_and_free(mk_fn1("PowerExpand", E));
             E = eval_and_free(replace_all_of(pe, bk_u, zarg));
             expr_free(pe);
+            /* The substituted Slater sum holds Log[Y] inside products such as
+             * 2 (-2 Log[2] + 2 Log[Y/2]); once the series machinery splits
+             * Log[Y] of a monomial Y = 2 Sqrt[z] into Log[2] + Log[z]/2 those
+             * products no longer collect (the coefficient of Sqrt[z] in
+             * Series[2 z^(a+1/2) BesselK[1, 2 Sqrt[z]], {z, 0, 1}] came out as
+             * -1 + 2 EulerGamma + 2 Log[2] + 2 (-2 Log[2] + ...) - ... instead
+             * of -1 + 2 EulerGamma + Log[z]).  So split Log[Y] here, where it
+             * is exact on the principal branch -- Y = c w^p with c > 0 and
+             * 0 < p <= 1: Log[c w^p] = Log[c] + p Log[w] (Arg[w^p] = p Arg[w]
+             * stays in (-Pi, Pi]) -- and distribute the finite sum so Plus
+             * collects the pieces. */
+            Expr* lsplit = bk_log_split(zarg);
+            if (lsplit) {
+                Expr* logY = mk_fn1("Log", expr_copy(zarg));
+                Expr* logY_e = eval_and_free(expr_copy(logY));
+                Expr* t = replace_all_of(E, logY_e, lsplit);
+                expr_free(E); expr_free(logY); expr_free(logY_e); expr_free(lsplit);
+                E = eval_and_free(t);
+            }
+            E = eval_and_free(mk_fn1("Expand", E));
         }
         if (bk_u) { expr_free(bk_u); bk_u = NULL; }
         if (E) {

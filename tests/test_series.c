@@ -2063,10 +2063,11 @@ static void test_series_arguments_are_evaluated(void) {
     assert_fullform(
         "Series[{Sin[x], Cos[x]}, {x, 0, 2}]",
         "List[SeriesData[x, 0, List[1], 1, 3, 1], SeriesData[x, 0, List[1, 0, Rational[-1, 2]], 0, 3, 1]]");
-    /* a declined call echoes the evaluated argument, not the name */
+    /* a declined call echoes the evaluated argument, not the name
+     * (E^(-1/x^2) has an essential singularity at 0 and stays unevaluated) */
     assert_fullform(
-        "Block[{g}, g = Abs[x]; Series[g, {x, Infinity, 3}]]",
-        "Series[Abs[x], List[x, Infinity, 3]]");
+        "Block[{g}, g = Exp[-1/x^2]; Series[g, {x, 0, 3}]]",
+        "Series[Power[E, Times[-1, Power[x, -2]]], List[x, 0, 3]]");
 }
 
 /* A spec variable that is not a symbol is a ROUTED DECLINE, not a wrong answer.
