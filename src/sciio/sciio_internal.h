@@ -241,6 +241,10 @@ typedef struct {
 bool sio_view_of(const Expr* e, const char* what, bool allow_missing, SioView* v);
 void sio_view_free(SioView* v);
 
+/* True when every value of an int64 view fits integer file type `t`;
+ * otherwise Export::range (or Export::dtype for non-integer data) and false. */
+bool sio_int_range_ok(const SioView* v, SioType t, const char* what);
+
 /* Convert a view's numeric data to file type `t` into a fresh buffer of
  * count elements (native layout, malloc'd; caller frees). Checks ranges for
  * narrowing integer targets (Export::range) and refuses real -> integer

@@ -410,33 +410,48 @@ rectangular and of one machine type:
   uses, `pack_force_machine`), which is what writing it to a typed file means;
 - a list of Strings is a string dataset; `True`/`False` a boolean one.
 
-## 5. Missing values
+## 5. Missing values and non-finite numbers
 
-One mapping, the same in every format:
+**Non-finite numbers.** A packed buffer holds finite numbers only -- the whole
+packed-array layer assumes it (`pack.c` refuses to pack an infinity), and a
+machine `Real` holding NaN has no meaning elsewhere in the system. So an array
+read from a file that holds NaN or an infinity comes back as an ordinary List,
+with `Indeterminate` for NaN and `DirectedInfinity[1]` / `DirectedInfinity[-1]`
+(`Infinity`, `-Infinity`) for the infinities; a complex element with a NaN part
+is `Indeterminate`, with an infinite part `ComplexInfinity`. The check is one
+vectorised, threaded pass over the buffer the read has just filled. On export
+these symbols are written back as NaN / +-inf.
 
-| | float data | integer / boolean / string data |
-|---|---|---|
-| `"MissingValues" -> Automatic` (default) | missing elements are `NaN` in the packed buffer, which reads as `Indeterminate` | the result is an ordinary List with `Missing[]` at missing elements (an int64 buffer has no NaN, and widening to Real is never done silently); with nothing missing it stays packed |
-| `"MissingValues" -> None` | the stored values, unmasked (netCDF fill values, the GRIB `missingValue` sentinel) | same |
-| `"MissingValues" -> v` | every missing element is `v` (an ordinary List if any is missing) | same |
+**Missing values.** One mapping, the same in every format, chosen by
+`"MissingValues"`:
+
+| value | result |
+|---|---|
+| `Automatic` (default) | missing elements are `Missing[]`; the array is then an ordinary List (a machine buffer has no slot for a non-number). With nothing missing it stays packed |
+| `None` | the stored values, unmasked (netCDF fill values, the GRIB `missingValue` sentinel) -- always packed |
+| a machine number of the array's own kind (`-9999.` for real data, `0` for integer data) | written into the buffer at missing elements, which keeps the array packed |
+| any other expression `v` | `v` at missing elements, in an ordinary List |
+
+`Missing[]` rather than NaN by default because it is exact and visible: NaN
+compares unequal to itself, silently poisons `Total`, and would be read as
+`Indeterminate` anyway. The packed form is one option away (`None`, or a
+sentinel number) for code that wants speed.
 
 What counts as missing:
 
 - **HDF5**: nothing. HDF5's fill value is the value of unwritten storage, not
-  a mask, and NaNs are values. Data comes back as stored.
-- **netCDF**: elements equal to the variable's `_FillValue` (or the type's
-  default fill when the variable has neither `_FillValue` nor
-  `_NoFill`), to `missing_value` (a scalar or a list), or outside
-  `valid_min`/`valid_max`/`valid_range` -- the CF conventions netCDF4-python
-  masks by.
+  a mask, and NaNs are values (see above). Data comes back as stored.
+- **netCDF**: elements equal to the variable's `_FillValue` (or, when it has
+  none and fill is on, the type's default fill, except for byte types), to
+  `missing_value` (a scalar or a list), or outside
+  `valid_min`/`valid_max`/`valid_range` -- the CF rules netCDF4-python masks by.
 - **GRIB**: points the bitmap marks missing.
 - **Parquet**: nulls (definition level below the maximum).
 - **Matrix Market**: none (the format has no missing values).
 
-On export, `Indeterminate`/NaN in real data is written as NaN; `Missing[...]`
-is written as a Parquet null, as the netCDF `_FillValue` (which is then
-written as an attribute), and is refused for HDF5 integer data
-(`Export::missing`).
+On export, `Missing[...]` is written as a Parquet null, as the netCDF type's
+default fill value (declared as `_FillValue`), as a GRIB bitmap point, and is
+refused for HDF5 (`Export::nonnum`).
 
 ## 6. Performance
 

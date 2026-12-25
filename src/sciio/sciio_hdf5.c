@@ -1138,7 +1138,7 @@ static bool write_attrs(hid_t file, const SioAttrSpec* as, hid_t lcpl)
 static bool write_dataset(hid_t file, const SioExportSpec* sp, const SioDsetSpec* d, hid_t lcpl)
 {
     SioView v;
-    SioType t;
+    SioType t, mt_src;
     hid_t ft = -1, mt = -1, space = -1, dcpl = -1, ds = -1;
     void* conv = NULL;
     bool same = false, ok = false, gzip = false, shuffle = false, fletcher = false;
@@ -1147,16 +1147,25 @@ static bool write_dataset(hid_t file, const SioExportSpec* sp, const SioDsetSpec
 
     if (!sio_view_of(d->data, d->path, false, &v)) return false;
     t = d->type != SIO_NONE ? d->type : v.type;
+    mt_src = t;
     if (t != v.type && v.count > 0) {
-        conv = sio_convert_for_write(&v, t, d->path, &same);
-        if (!conv && !same) { sio_view_free(&v); return false; }
+        /* Integer narrowing: range-checked, then converted in parallel
+         * (sio_convert_for_write) -- faster than libhdf5's converter, which
+         * works through a 1 MiB type-conversion buffer. Real targets: libhdf5's
+         * hard double <-> float / int64 -> double converters, in H5Dwrite. */
+        if ((t == SIO_F32 || t == SIO_F64) && (v.type == SIO_F64 || v.type == SIO_F32 || v.type == SIO_I64)) {
+            mt_src = v.type;
+        } else {
+            conv = sio_convert_for_write(&v, t, d->path, &same);
+            if (!conv && !same) { sio_view_free(&v); return false; }
+        }
     }
     buf = conv ? conv : (v.type == SIO_STRING ? (const void*)v.strs : v.data);
     if (!parse_encoding(d->encoding, &gzip, &shuffle, &fletcher, d->path)) goto done;
     if (sp->compression > 0) gzip = true;
 
     ft = file_type(t);
-    mt = native_type(t);
+    mt = native_type(mt_src);
     if (v.rank == 0) space = H5Screate(H5S_SCALAR);
     else {
         hsize_t hd[SIO_MAX_RANK];

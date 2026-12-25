@@ -899,10 +899,6 @@ static void pack_mark_aware_heads(void) {
          * PopFirst on a packed variable go through First/Last/Most/Rest, which
          * are buffer-aware themselves. */
         "LinkedList", "Push", "Pop", "PopFirst",
-        /* Export writes an int64 buffer as Integer64 (or a narrower integer
-         * type, range-checked element by element through the exact int64
-         * values): src/sciio/, never through double. */
-        "Export",
         /* PVector[packed] copies a rank-1 int64/float64 buffer straight into
          * typed leaves (pv_push_i64 / pv_push_real, src/pvec_ops.c). */
         "PVector",
@@ -1340,6 +1336,10 @@ static void pack_mark_aware_heads(void) {
         /* An int64 buffer becomes LL_I64 storage: the same exact Integers;
          * the stack heads move values without reading an element. */
         "LinkedList", "Push", "Pop", "PopFirst",
+        /* Export writes an int64 buffer as Integer64 (or a narrower integer
+         * type, range-checked element by element through the exact int64
+         * values): src/sciio/, never through double. */
+        "Export",
         /* An int64 buffer becomes typed int64 PVector leaves: exact Integers. */
         "PVector",
         /* SparseArray keeps an int64 buffer's values as exact Integers (an

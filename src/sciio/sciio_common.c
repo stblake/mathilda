@@ -22,6 +22,7 @@
 
 #include "expr.h"
 #include "ndarray.h"
+#include "ndarray_internal.h"   /* nd_parallel_for */
 #include "pack.h"
 #include "message.h"
 #include "sym_names.h"
@@ -704,24 +705,45 @@ static Expr* empty_nest(int rank, const int64_t* dims, int lvl)
     return out;
 }
 
+/* Non-finite scan. A packed buffer holds finite numbers only, so every
+ * imported real buffer is checked once. Branch-free over blocks (the exponent
+ * field all ones means NaN or an infinity), so the loop vectorises, and split
+ * across threads for large buffers: it is one pass over memory the read has
+ * just touched. */
+typedef struct { const void* buf; int wide; volatile int found; } NfCtx;
+
+static bool nf_chunk(void* vctx, size_t lo, size_t hi)
+{
+    NfCtx* c = (NfCtx*)vctx;
+    size_t i, b;
+    for (b = lo; b < hi && !c->found; b += 4096) {
+        size_t e = b + 4096 < hi ? b + 4096 : hi;
+        unsigned bad = 0;
+        if (c->wide) {
+            const uint64_t* u = (const uint64_t*)c->buf;
+            for (i = b; i < e; i++) bad |= (unsigned)((u[i] & UINT64_C(0x7ff0000000000000)) == UINT64_C(0x7ff0000000000000));
+        } else {
+            const uint32_t* u = (const uint32_t*)c->buf;
+            for (i = b; i < e; i++) bad |= (unsigned)((u[i] & 0x7f800000u) == 0x7f800000u);
+        }
+        if (bad) c->found = 1;
+    }
+    return true;
+}
+
 static bool any_nonfinite(const void* buf, NDType dt, int64_t n)
 {
-    int64_t i;
-    switch (dt) {
-    case NDT_FLOAT64: { const double* d = (const double*)buf;
-        for (i = 0; i < n; i++) if (!isfinite(d[i])) return true;
-        return false; }
-    case NDT_FLOAT32: { const float* f = (const float*)buf;
-        for (i = 0; i < n; i++) if (!isfinite(f[i])) return true;
-        return false; }
-    case NDT_COMPLEX64: { const double* d = (const double*)buf;
-        for (i = 0; i < 2 * n; i++) if (!isfinite(d[i])) return true;
-        return false; }
-    case NDT_COMPLEX32: { const float* f = (const float*)buf;
-        for (i = 0; i < 2 * n; i++) if (!isfinite(f[i])) return true;
-        return false; }
-    default: return false;
-    }
+    NfCtx c;
+    size_t m;
+    if (dt == NDT_FLOAT64) { c.wide = 1; m = (size_t)n; }
+    else if (dt == NDT_COMPLEX64) { c.wide = 1; m = 2 * (size_t)n; }
+    else if (dt == NDT_FLOAT32) { c.wide = 0; m = (size_t)n; }
+    else if (dt == NDT_COMPLEX32) { c.wide = 0; m = 2 * (size_t)n; }
+    else return false;
+    c.buf = buf;
+    c.found = 0;
+    nd_parallel_for(m, nf_chunk, &c);
+    return c.found != 0;
 }
 
 Expr* sio_wrap(void* buf, NDType dt, int rank, const int64_t* dims, SioArrayType at)
@@ -939,6 +961,24 @@ typedef struct {
     bool mixed_ir;       /* Integer and Real seen: widen to Real */
 } KindCtx;
 
+/* +1 / -1 when `e` is a real infinity -- the symbol Infinity, -Infinity
+ * (Times[-1, Infinity]) or DirectedInfinity[+-1] -- else 0. */
+static int infinity_sign(const Expr* e)
+{
+    if (e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_Infinity) return 1;
+    if (is_head(e, SYM_DirectedInfinity) && e->data.function.arg_count == 1 &&
+        e->data.function.args[0]->type == EXPR_INTEGER && e->data.function.args[0]->data.integer != 0)
+        return e->data.function.args[0]->data.integer > 0 ? 1 : -1;
+    if (is_head(e, SYM_Times) && e->data.function.arg_count == 2) {
+        const Expr* a = e->data.function.args[0];
+        const Expr* b = e->data.function.args[1];
+        if (b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_Infinity &&
+            ((a->type == EXPR_INTEGER && a->data.integer == -1) || (a->type == EXPR_REAL && a->data.real == -1.0)))
+            return -1;
+    }
+    return 0;
+}
+
 static int leaf_kind(const Expr* e)
 {
     if (e->type == EXPR_INTEGER) return 1;
@@ -954,8 +994,7 @@ static int leaf_kind(const Expr* e)
     if (e->type == EXPR_STRING) return 5;
     /* Non-finite reals written as symbols. */
     if (e->type == EXPR_SYMBOL && (e->data.symbol.name == SYM_Indeterminate)) return 2;
-    if (is_head(e, SYM_DirectedInfinity) && e->data.function.arg_count == 1 &&
-        e->data.function.args[0]->type == EXPR_INTEGER) return 2;
+    if (infinity_sign(e) != 0) return 2;
     return 0;
 }
 
@@ -981,10 +1020,11 @@ static double leaf_real(const Expr* e)
 {
     if (e->type == EXPR_INTEGER) return (double)e->data.integer;
     if (e->type == EXPR_REAL) return e->data.real;
-    if (e->type == EXPR_SYMBOL) return NAN;   /* Indeterminate */
-    if (is_head(e, SYM_DirectedInfinity))
-        return e->data.function.args[0]->data.integer > 0 ? INFINITY : -INFINITY;
-    return NAN;
+    {
+        int sg = infinity_sign(e);
+        if (sg) return sg > 0 ? INFINITY : -INFINITY;
+    }
+    return NAN;   /* Indeterminate */
 }
 
 typedef struct {
@@ -1161,6 +1201,64 @@ static void int_range(SioType t, int64_t* lo, uint64_t* hi)
     }
 }
 
+/* Parallel narrowing kernels for sio_convert_for_write. */
+typedef struct { const int64_t* src; void* dst; SioType t; } NarrowCtx;
+
+static bool narrow_chunk(void* vctx, size_t lo, size_t hi)
+{
+    NarrowCtx* c = (NarrowCtx*)vctx;
+    const int64_t* s = c->src;
+    size_t i;
+    switch (c->t) {
+    case SIO_I8:  for (i = lo; i < hi; i++) ((int8_t*)c->dst)[i] = (int8_t)s[i]; break;
+    case SIO_I16: for (i = lo; i < hi; i++) ((int16_t*)c->dst)[i] = (int16_t)s[i]; break;
+    case SIO_I32: for (i = lo; i < hi; i++) ((int32_t*)c->dst)[i] = (int32_t)s[i]; break;
+    case SIO_U8:  for (i = lo; i < hi; i++) ((uint8_t*)c->dst)[i] = (uint8_t)s[i]; break;
+    case SIO_U16: for (i = lo; i < hi; i++) ((uint16_t*)c->dst)[i] = (uint16_t)s[i]; break;
+    case SIO_U32: for (i = lo; i < hi; i++) ((uint32_t*)c->dst)[i] = (uint32_t)s[i]; break;
+    case SIO_U64: for (i = lo; i < hi; i++) ((uint64_t*)c->dst)[i] = (uint64_t)s[i]; break;
+    default: memcpy((int64_t*)c->dst + lo, s + lo, (hi - lo) * 8); break;
+    }
+    return true;
+}
+
+typedef struct { const void* src; SioType st; void* dst; SioType t; } RealCtx;
+
+static bool real_chunk(void* vctx, size_t lo, size_t hi)
+{
+    RealCtx* c = (RealCtx*)vctx;
+    size_t i;
+    for (i = lo; i < hi; i++) {
+        double x = c->st == SIO_I64 ? (double)((const int64_t*)c->src)[i]
+                 : c->st == SIO_F64 ? ((const double*)c->src)[i] : (double)((const float*)c->src)[i];
+        if (c->t == SIO_F32) ((float*)c->dst)[i] = (float)x;
+        else ((double*)c->dst)[i] = x;
+    }
+    return true;
+}
+
+bool sio_int_range_ok(const SioView* v, SioType t, const char* what)
+{
+    int64_t lo, i, n = v->count;
+    uint64_t hi;
+    const int64_t* s = (const int64_t*)v->data;
+    int64_t mn = INT64_MAX, mx = INT64_MIN;
+    if (v->type != SIO_I64) {
+        mth_message("Export", "dtype", "Cannot write %s, which is not integer data, as %s.", what, sio_type_name(t));
+        return false;
+    }
+    int_range(t, &lo, &hi);
+    /* min / max first (a vectorisable pass), the offending value only on failure */
+    for (i = 0; i < n; i++) { if (s[i] < mn) mn = s[i]; if (s[i] > mx) mx = s[i]; }
+    if (n > 0 && (mn < lo || (mx > 0 && (uint64_t)mx > hi))) {
+        int64_t bad = mn < lo ? mn : mx;
+        mth_message("Export", "range", "Cannot write %s as %s: the value %lld is out of range.",
+                    what, sio_type_name(t), (long long)bad);
+        return false;
+    }
+    return true;
+}
+
 void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool* same)
 {
     int64_t n = v->count, i;
@@ -1180,24 +1278,14 @@ void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool*
             return NULL;
         }
         s = (const int64_t*)v->data;
-        int_range(t, &lo, &hi);
-        for (i = 0; i < n; i++)
-            if (s[i] < lo || (s[i] > 0 && (uint64_t)s[i] > hi)) {
-                mth_message("Export", "range", "Cannot write %s as %s: the value %lld is out of range.",
-                            what, sio_type_name(t), (long long)s[i]);
-                return NULL;
-            }
+        (void)lo; (void)hi;
+        if (!sio_int_range_ok(v, t, what)) return NULL;
         out = sio_buf_alloc(n, sio_type_size(t), &nomem);
         if (!out) return NULL;
-        switch (t) {
-        case SIO_I8:  for (i = 0; i < n; i++) ((int8_t*)out)[i] = (int8_t)s[i]; break;
-        case SIO_I16: for (i = 0; i < n; i++) ((int16_t*)out)[i] = (int16_t)s[i]; break;
-        case SIO_I32: for (i = 0; i < n; i++) ((int32_t*)out)[i] = (int32_t)s[i]; break;
-        case SIO_U8:  for (i = 0; i < n; i++) ((uint8_t*)out)[i] = (uint8_t)s[i]; break;
-        case SIO_U16: for (i = 0; i < n; i++) ((uint16_t*)out)[i] = (uint16_t)s[i]; break;
-        case SIO_U32: for (i = 0; i < n; i++) ((uint32_t*)out)[i] = (uint32_t)s[i]; break;
-        case SIO_U64: for (i = 0; i < n; i++) ((uint64_t*)out)[i] = (uint64_t)s[i]; break;
-        default: memcpy(out, s, (size_t)n * 8); break;
+        {
+            NarrowCtx c;
+            c.src = s; c.dst = out; c.t = t;
+            nd_parallel_for((size_t)n, narrow_chunk, &c);
         }
         return out;
     }
@@ -1212,10 +1300,15 @@ void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool*
         }
         out = sio_buf_alloc(n, sio_type_size(t), &nomem);
         if (!out) return NULL;
+        if (v->type == SIO_I64 || v->type == SIO_F64 || v->type == SIO_F32) {
+            RealCtx c;
+            c.src = v->data; c.st = v->type; c.dst = out; c.t = t;
+            nd_parallel_for((size_t)n, real_chunk, &c);
+            return out;
+        }
         for (i = 0; i < n; i++) {
             double re, im;
-            if (v->type == SIO_I64) re = (double)((const int64_t*)v->data)[i];
-            else ndt_get(v->data, (size_t)i, v->dtype, &re, &im);
+            ndt_get(v->data, (size_t)i, v->dtype, &re, &im);
             if (t == SIO_F32) ((float*)out)[i] = (float)re;
             else ((double*)out)[i] = re;
         }

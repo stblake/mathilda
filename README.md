@@ -86,6 +86,10 @@ Out[8]= 3.1415926535897932384626433832795028841971693993751
   polynomials. FLINT/arb gives rigorous numerics.
 - **Number theory.** Factorization (Pollard ρ and *p*−1, Williams *p*+1, CFRAC,
   ECM, …), modular arithmetic, discrete logarithms and Dirichlet characters.
+- **Scientific data I/O.** `Import`/`Export` of HDF5, netCDF, GRIB (editions
+  1 and 2), Parquet and Matrix Market, reading straight into packed arrays and
+  writing straight from them, with hyperslabs, compression, attributes and a
+  shared missing-value policy.
 - **And more.** Associations with O(1) lookup, strings and regular expressions,
   graphs, statistics and machine learning, Fourier transforms, image
   processing, and interactive 2D/3D graphics.
@@ -138,16 +142,21 @@ See [Prebuilt binaries](docs/building.md#prebuilt-binaries) for what each packag
 
 Mathilda needs GCC (Apple clang is rejected), GMP and MPFR. GNU Readline is
 recommended for the REPL. FLINT, GMP-ECM, LAPACK, SuiteSparse (UMFPACK,
-CHOLMOD), ARPACK, FFTW, PCRE2 and Raylib are optional and auto-detected.
+CHOLMOD), ARPACK, FFTW, PCRE2, Raylib, and the scientific file-format libraries
+(HDF5, netCDF, ecCodes for GRIB, and snappy/zstd/zlib for compressed Parquet)
+are optional and auto-detected.
 
 ```bash
 # macOS (Homebrew)
-brew install gcc gmp mpfr readline flint gmp-ecm suite-sparse arpack
+brew install gcc gmp mpfr readline flint gmp-ecm suite-sparse arpack \
+             hdf5 netcdf eccodes snappy zstd
 # macOS (MacPorts)
-sudo port install gcc14 gmp mpfr readline pkgconfig flint ecm SuiteSparse arpack
+sudo port install gcc14 gmp mpfr readline pkgconfig flint ecm SuiteSparse arpack \
+                  hdf5 netcdf eccodes snappy zstd
 # Debian / Ubuntu
 sudo apt install build-essential libgmp-dev libmpfr-dev libreadline-dev libflint-dev libecm-dev \
-                 libsuitesparse-dev libarpack2-dev
+                 libsuitesparse-dev libarpack2-dev \
+                 libhdf5-dev libnetcdf-dev libeccodes-dev libsnappy-dev libzstd-dev zlib1g-dev
 
 git clone https://github.com/stblake/mathilda.git
 cd mathilda

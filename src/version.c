@@ -6,6 +6,7 @@
  * string literals. Optional components are guarded by the exact build defines
  * the makefile emits (USE_MPFR, USE_FLINT, NO_ECM, USE_GRAPHICS, USE_LAPACK /
  * MATHILDA_USE_ACCELERATE, USE_UMFPACK, USE_ARPACK, USE_FFTW, USE_REGEX,
+ * USE_HDF5, USE_NETCDF, USE_ECCODES, USE_SNAPPY, USE_ZSTD, USE_ZLIB,
  * NO_READLINE), so the string only ever names the
  * libraries that were actually linked. No runtime work, no generated files.
  */
@@ -30,6 +31,24 @@
 #endif
 #ifdef USE_REGEX
 #include <pcre2.h>
+#endif
+/* The scientific array formats (src/sciio/): HDF5, netCDF, GRIB, and the
+ * Parquet codecs. Each header carries a compile-time version macro except
+ * snappy-c, which is named only. */
+#ifdef USE_HDF5
+#include <H5public.h>
+#endif
+#ifdef USE_NETCDF
+#include <netcdf_meta.h>
+#endif
+#ifdef USE_ECCODES
+#include <eccodes.h>
+#endif
+#ifdef USE_ZSTD
+#include <zstd.h>
+#endif
+#ifdef USE_ZLIB
+#include <zlib.h>
 #endif
 
 /* Two-level stringify so macro *values* (not names) get quoted. */
@@ -136,6 +155,46 @@
 #endif
 
 /* --- GNU Readline (no portable compile-time version macro; report name) */
+/* --- scientific array formats (src/sciio/) --------------------------- */
+#ifdef USE_HDF5
+#  define VER_HDF5 ", HDF5 " MVER_STR(H5_VERS_MAJOR) "." MVER_STR(H5_VERS_MINOR) "." MVER_STR(H5_VERS_RELEASE)
+#else
+#  define VER_HDF5 ""
+#endif
+#ifdef USE_NETCDF
+#  if defined(NC_VERSION)
+#    define VER_NETCDF ", netCDF " NC_VERSION
+#  else
+#    define VER_NETCDF ", netCDF"
+#  endif
+#else
+#  define VER_NETCDF ""
+#endif
+#ifdef USE_ECCODES
+#  if defined(ECCODES_VERSION_STR)
+#    define VER_ECCODES ", ecCodes " ECCODES_VERSION_STR
+#  else
+#    define VER_ECCODES ", ecCodes"
+#  endif
+#else
+#  define VER_ECCODES ""
+#endif
+#ifdef USE_SNAPPY
+#  define VER_SNAPPY ", snappy"
+#else
+#  define VER_SNAPPY ""
+#endif
+#ifdef USE_ZSTD
+#  define VER_ZSTD ", zstd " ZSTD_VERSION_STRING
+#else
+#  define VER_ZSTD ""
+#endif
+#ifdef USE_ZLIB
+#  define VER_ZLIB ", zlib " ZLIB_VERSION
+#else
+#  define VER_ZLIB ""
+#endif
+
 #ifndef NO_READLINE
 #  define VER_READLINE ", Readline"
 #else
@@ -155,6 +214,12 @@ static const char kVersionString[] =
     VER_ARPACK
     VER_FFTW
     VER_PCRE2
+    VER_HDF5
+    VER_NETCDF
+    VER_ECCODES
+    VER_SNAPPY
+    VER_ZSTD
+    VER_ZLIB
     VER_READLINE
     ")";
 

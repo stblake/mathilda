@@ -26,6 +26,23 @@ PICOMATH-80.
 - **Raylib** (optional, `USE_GRAPHICS`) — windowing/rendering backend for
   `Graphics[]`/`Show[]`/`Plot[]`. Autodetected via `pkg-config`; the build
   degrades gracefully to a text placeholder when absent.
+- **libhdf5** (optional, `USE_HDF5`) — `Import`/`Export` of HDF5 files
+  (`src/sciio/sciio_hdf5.c`). Autodetected via `pkg-config hdf5` (or
+  `hdf5-serial`), else a compile-link probe; without it the format stays
+  recognised and its `Import`/`Export` give `Import::nolib` / `Export::nolib`
+  and `$Failed`.
+- **libnetcdf** (optional, `USE_NETCDF`) — `Import`/`Export` of netCDF files
+  (classic, 64-bit offset, CDF5 and netCDF-4). Autodetected via
+  `pkg-config netcdf`, else a probe; degrades to `::nolib` like HDF5.
+- **ecCodes** (optional, `USE_ECCODES`) — `Import`/`Export` of GRIB editions 1
+  and 2. Autodetected via `pkg-config eccodes` (`ECCODES_PREFIX=<dir>` for a
+  source install), else a probe; degrades to `::nolib`.
+- **snappy, zstd, zlib** (optional, `USE_SNAPPY` / `USE_ZSTD` / `USE_ZLIB`) —
+  the compression codecs of the native Parquet reader/writer. Autodetected
+  (a probe for snappy, `pkg-config libzstd`, a probe for zlib); without one,
+  Parquet files using that codec give `Import::pqcodec` and uncompressed
+  Parquet still works. Parquet and Matrix Market themselves need no library.
+  See [`docs/design/scientific_io.md`](docs/design/scientific_io.md).
 
 **Companion documents:**
 - [`Mathilda_spec.md`](Mathilda_spec.md) — built-in function reference index.
