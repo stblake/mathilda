@@ -961,10 +961,146 @@ static Expr* import_body(int ncid, const SioRequest* rq)
     return out;
 }
 
+/* ------------------------------------------- classic header pre-check */
+
+/* libnetcdf sizes its header tables from the counts in a classic (CDF-1/2/5)
+ * header before checking them against the file: a 144-byte file whose
+ * dimension count is 0x80000001 made nc_open allocate gigabytes (ncdump
+ * too). So the header is walked here first, bounded: every count must fit
+ * the bytes that remain, each element costing at least its fixed fields. A
+ * netCDF-4 (HDF5) file is not touched. */
+typedef struct { FILE* f; int64_t left; bool bad; int wide; } NcHdr;
+
+static uint64_t hdr_uint(NcHdr* h, int bytes)
+{
+    unsigned char b[8];
+    uint64_t v = 0;
+    int i;
+    if (h->bad || h->left < bytes || fread(b, 1, (size_t)bytes, h->f) != (size_t)bytes) { h->bad = true; return 0; }
+    h->left -= bytes;
+    for (i = 0; i < bytes; i++) v = (v << 8) | b[i];
+    return v;
+}
+
+static void hdr_skip(NcHdr* h, uint64_t n)
+{
+    if (h->bad || n > (uint64_t)h->left) { h->bad = true; return; }
+    if (fseek(h->f, (long)n, SEEK_CUR) != 0 && n > 0) {
+        /* a long skip in chunks (fseek's offset is a long) */
+        uint64_t k = n;
+        char tmp[4096];
+        while (k > 0) {
+            size_t c = k > sizeof tmp ? sizeof tmp : (size_t)k;
+            if (fread(tmp, 1, c, h->f) != c) { h->bad = true; return; }
+            k -= c;
+        }
+    }
+    h->left -= (int64_t)n;
+}
+
+/* A count of elements each costing at least `min_bytes`. */
+static uint64_t hdr_count(NcHdr* h, uint64_t min_bytes)
+{
+    uint64_t n = hdr_uint(h, h->wide ? 8 : 4);
+    if (!h->wide && n > 0x7fffffffu) h->bad = true;
+    if (!h->bad && n > (uint64_t)h->left / (min_bytes ? min_bytes : 1)) h->bad = true;
+    return h->bad ? 0 : n;
+}
+
+static void hdr_name(NcHdr* h)
+{
+    uint64_t n = hdr_count(h, 1);
+    hdr_skip(h, (n + 3) & ~(uint64_t)3);
+}
+
+static size_t nc_classic_size(uint64_t t)
+{
+    switch (t) {
+    case 1: case 2: case 7: return 1;          /* byte, char, ubyte */
+    case 3: case 8: return 2;                  /* short, ushort */
+    case 4: case 5: case 9: return 4;          /* int, float, uint */
+    case 6: case 10: case 11: return 8;        /* double, int64, uint64 */
+    default: return 0;
+    }
+}
+
+static void hdr_atts(NcHdr* h)
+{
+    uint64_t tag = hdr_uint(h, 4), n, i;
+    n = hdr_count(h, 12);
+    if (tag == 0 && n == 0) return;            /* ABSENT */
+    if (tag != 0x0C) { h->bad = true; return; }
+    for (i = 0; i < n && !h->bad; i++) {
+        uint64_t t, cnt, bytes;
+        size_t es;
+        hdr_name(h);
+        t = hdr_uint(h, 4);
+        es = nc_classic_size(t);
+        if (!es) { h->bad = true; return; }
+        cnt = hdr_count(h, es);
+        bytes = cnt * es;
+        hdr_skip(h, (bytes + 3) & ~(uint64_t)3);
+    }
+}
+
+/* True unless `path` is a classic-format file whose header cannot be what it
+ * claims. */
+static bool nc_classic_header_ok(const char* path)
+{
+    NcHdr h;
+    unsigned char m[4];
+    uint64_t tag, n, i, ndims;
+    int64_t size = sio_file_size(path);
+    memset(&h, 0, sizeof h);
+    h.f = fopen(path, "rb");
+    if (!h.f) return true;                     /* nc_open reports it */
+    if (size < 4 || fread(m, 1, 4, h.f) != 4 || m[0] != 'C' || m[1] != 'D' || m[2] != 'F' ||
+        (m[3] != 1 && m[3] != 2 && m[3] != 5)) {
+        fclose(h.f);
+        return true;
+    }
+    h.left = size - 4;
+    h.wide = m[3] == 5;
+    (void)hdr_uint(&h, h.wide ? 8 : 4);        /* numrecs */
+    /* dimensions */
+    tag = hdr_uint(&h, 4);
+    ndims = hdr_count(&h, 8);
+    if (!(tag == 0 && ndims == 0)) {
+        if (tag != 0x0A) h.bad = true;
+        for (i = 0; i < ndims && !h.bad; i++) { hdr_name(&h); (void)hdr_uint(&h, h.wide ? 8 : 4); }
+    }
+    hdr_atts(&h);                              /* global attributes */
+    /* variables */
+    tag = hdr_uint(&h, 4);
+    n = hdr_count(&h, 24);
+    if (!(tag == 0 && n == 0)) {
+        if (tag != 0x0B) h.bad = true;
+        for (i = 0; i < n && !h.bad; i++) {
+            uint64_t nd, k;
+            hdr_name(&h);
+            nd = hdr_count(&h, h.wide ? 8 : 4);
+            for (k = 0; k < nd && !h.bad; k++) {
+                uint64_t id = hdr_uint(&h, h.wide ? 8 : 4);
+                if (id >= ndims) h.bad = true;
+            }
+            hdr_atts(&h);
+            if (!nc_classic_size(hdr_uint(&h, 4))) h.bad = true;
+            (void)hdr_uint(&h, h.wide ? 8 : 4);                 /* vsize */
+            (void)hdr_uint(&h, m[3] == 1 ? 4 : 8);              /* begin */
+        }
+    }
+    fclose(h.f);
+    return !h.bad;
+}
+
 Expr* sio_netcdf_import(const SioRequest* rq)
 {
     int ncid, st;
     Expr* out;
+    if (!nc_classic_header_ok(rq->path)) {
+        mth_message("Import", "fmterr", "Cannot import data as NetCDF format: the classic-format header is inconsistent with the file (truncated or corrupt).");
+        return sio_failed();
+    }
     sio_lib_enter();
     st = nc_open(rq->path, NC_NOWRITE, &ncid);
     if (st != NC_NOERR) {
