@@ -252,6 +252,36 @@ static void test_backsubstitution(void) {
     for (size_t i = 0; i < sizeof(eqs) / sizeof(eqs[0]); i++) run_test(eqs[i], "True");
 }
 
+/* Issue #246: a generated family parameter never reuses a head[k] the
+ * problem mentions -- the unknown included -- nor another family's, and takes
+ * the smallest free index (reference values).  ps[...] lists the parameter
+ * indices a solution set uses, per solution rule. */
+static void test_generated_parameters(void) {
+    run_test("ps[s_] := Union[Cases[s, Element[C[k_], Integers] :> k, Infinity]]; "
+             "ps[Solve[2 E^(C[1]) == 6, C[1]]]", "{2}");
+    run_test("Solve[2 E^(C[1]) == 6, C[1]]",
+             "{{C[1] -> ConditionalExpression[(2*I)*Pi*C[2] + Log[3], Element[C[2], Integers]]}}");
+    run_test("ps[Solve[Sin[C[1]] == 1/2, C[1]]]", "{2}");
+    run_test("ps[Solve[2 E^(C[1] + C[2]) == 6, C[1]]]", "{3}");
+    run_test("ps[Solve[2 E^(C[3]) == 6, C[3]]]", "{1}");
+    run_test("ps[Solve[Cos[C[2]] == 0, C[2]]]", "{1}");
+    run_test("ps[Solve[E^x == C[5], x]]", "{1}");
+    run_test("ps[Solve[E^x == C[1] + C[2] + C[4], x]]", "{3}");
+    run_test("ps[Solve[E^(C[1]) == C[2], C[1]]]", "{3}");
+    run_test("Union[Cases[Solve[E^(K[1]) == 6, K[1], GeneratedParameters -> K], "
+             "Element[K[k_], Integers] :> k, Infinity]]", "{2}");
+    /* a system: one parameter per family, shared by every branch, distinct
+     * from the other families' and from the unknowns */
+    run_test("Union[Cases[#, Element[C[k_], Integers] :> k, Infinity]] & /@ "
+             "(Solve[{Sin[C[1]] == 1/2, Sin[C[3]] == 1/2}, {C[1], C[3]}] /. "
+             "(v_ -> e_) :> {v, e})", "{{2, 4}, {2, 4}, {2, 4}, {2, 4}}");
+    run_test("Sort[Union[Cases[#, Element[C[k_], Integers] :> k, Infinity]] & /@ "
+             "Solve[Sin[x] == C[1] && Cos[y] == C[2], {x, y}]]",
+             "{{3, 4}, {3, 4}, {3, 4}, {3, 4}}");
+    /* a DSolve constant fixed by an initial value: the 2 Pi I family is C[2] */
+    run_test("ps[Solve[E^(C[1]) == 2 + C[1] - C[1], C[1]]]", "{2}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -264,6 +294,7 @@ int main(void) {
     TEST(test_constrained);
     TEST(test_reduce_and_inexact);
     TEST(test_backsubstitution);
+    TEST(test_generated_parameters);
 
     printf("All solve-exponential tests passed!\n");
     return 0;

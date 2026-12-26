@@ -59,7 +59,9 @@
 typedef struct {
     const SolveInvOpts* opts;
     Expr* dom;             /* borrowed; may be NULL                    */
-    int   param_counter;   /* mints C[1], C[2], ... per builtin_solve  */
+    int   param_counter;   /* ordinal of the last parameter minted     */
+    int*  excl;            /* sorted head[k] indices to avoid (owned)  */
+    size_t nexcl;
     int   depth;           /* recursion guard                          */
     bool  ifun_warned;     /* one-shot Solve::ifun per call            */
 } SolveInvCtx;
@@ -175,40 +177,116 @@ static void emit_ifun(SolveInvCtx* ctx) {
  *  C[k] minting.                                                      *
  * ------------------------------------------------------------------ */
 
+/* The registry: every (head, k) a Solve call has mentioned (tag NULL) or
+ * generated (tag: the unknown whose family it parameterises, owned).  A
+ * system re-solves an equation once per branch of the others; tagging lets
+ * every branch of one unknown's family share its parameter (as in the
+ * reference) while still avoiding the other families'. */
+typedef struct { const char* head; int k; Expr* tag; } ParamUse;
+static ParamUse* g_param_used = NULL;
+static size_t    g_param_n = 0, g_param_cap = 0;
+
+void solveinv_params_reset(void) {
+    for (size_t i = 0; i < g_param_n; i++)
+        if (g_param_used[i].tag) expr_free(g_param_used[i].tag);
+    g_param_n = 0;
+}
+
+static void params_add(const char* head, int k, const Expr* tag) {
+    for (size_t i = 0; i < g_param_n; i++)
+        if (g_param_used[i].k == k && g_param_used[i].head == head) return;
+    if (g_param_n == g_param_cap) {
+        size_t nc = g_param_cap ? 2 * g_param_cap : 32;
+        ParamUse* nu = realloc(g_param_used, nc * sizeof(ParamUse));
+        if (!nu) return;
+        g_param_used = nu; g_param_cap = nc;
+    }
+    g_param_used[g_param_n].head = head;
+    g_param_used[g_param_n].k = k;
+    g_param_used[g_param_n].tag = tag ? expr_copy((Expr*)tag) : NULL;
+    g_param_n++;
+}
+
+/* Calls f(head, k, data) for every head[k] in e (a symbol head, one positive
+ * integer argument). */
+static void params_walk(const Expr* e, void (*f)(const char*, int, void*), void* data) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    const Expr* h = e->data.function.head;
+    if (h && h->type == EXPR_SYMBOL && e->data.function.arg_count == 1) {
+        const Expr* a = e->data.function.args[0];
+        if (a && a->type == EXPR_INTEGER && a->data.integer > 0
+            && a->data.integer <= 1000000)
+            f(h->data.symbol.name, (int)a->data.integer, data);
+    }
+    params_walk(h, f, data);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        params_walk(e->data.function.args[i], f, data);
+}
+
+static void params_note_cb(const char* head, int k, void* data) {
+    params_add(head, k, (const Expr*)data);
+}
+
+void solveinv_params_note(const Expr* e) { params_walk(e, params_note_cb, NULL); }
+
+/* The avoided indices of one head, collected into a growable int array. */
+typedef struct { const char* head; int* v; size_t n, cap; } ExclSet;
+
+static void excl_push(ExclSet* x, int k) {
+    if (x->n == x->cap) {
+        size_t nc = x->cap ? 2 * x->cap : 16;
+        int* nv = realloc(x->v, nc * sizeof(int));
+        if (!nv) return;
+        x->v = nv; x->cap = nc;
+    }
+    x->v[x->n++] = k;
+}
+
+static void excl_cb(const char* head, int k, void* data) {
+    ExclSet* x = (ExclSet*)data;
+    if (head == x->head) excl_push(x, k);
+}
+
+static int cmp_int(const void* a, const void* b) {
+    int x = *(const int*)a, y = *(const int*)b;
+    return (x > y) - (x < y);
+}
+
+/* The indices of `head` a new family parameter must avoid: those of the
+ * equation and the unknown, and, inside a Solve, the registry's.  Sorted,
+ * duplicates removed. */
+static void params_exclusions(const Expr* equation, const Expr* var, const char* head,
+                              int** out, size_t* nout) {
+    ExclSet x = { head, NULL, 0, 0 };
+    params_walk(equation, excl_cb, &x);
+    params_walk(var, excl_cb, &x);
+    if (solve_in_progress())
+        for (size_t i = 0; i < g_param_n; i++)
+            if (g_param_used[i].head == head
+                && !(g_param_used[i].tag && expr_eq(g_param_used[i].tag, var)))
+                excl_push(&x, g_param_used[i].k);
+    if (x.n > 1) {
+        qsort(x.v, x.n, sizeof(int), cmp_int);
+        size_t m = 1;
+        for (size_t i = 1; i < x.n; i++) if (x.v[i] != x.v[m - 1]) x.v[m++] = x.v[i];
+        x.n = m;
+    }
+    *out = x.v; *nout = x.n;
+}
+
+/* The ordinal-th smallest positive index not in the sorted ctx->excl.  The
+ * ordinal (param_counter) is what the branch logic counts and rewinds, so
+ * every branch of one family shares its parameter. */
 static Expr* mint_param(SolveInvCtx* ctx) {
     int k = ++ctx->param_counter;
+    for (size_t i = 0; i < ctx->nexcl; i++) {
+        if (ctx->excl[i] <= k) k++;
+        else break;
+    }
     const char* head_name = (ctx && ctx->opts && ctx->opts->param_head)
                                 ? ctx->opts->param_head : "C";
     return expr_new_function(mk_sym(head_name),
                              (Expr*[]){ mk_int(k) }, 1);
-}
-
-/* Largest k such that param_head[k] (a positive-integer parameter) occurs in e;
- * 0 if none.  The mint counter is SEEDED with this so a freshly minted family
- * parameter (the periodic 2 Pi C[k] of an inverse-trig / Log branch) never
- * collides with a constant ALREADY present in the equation — e.g. the
- * integration constant C[1] that DSolve`Separable / DSolve`Linearizable add
- * before calling Solve.  Without the seed the index reuses C[1], and once its
- * Element[C[1], Integers] constraint is stripped the shared C[1] corrupts the
- * solution (evaluated at a non-integer it shifts y by a non-multiple of 2 Pi). */
-static int max_param_index(const Expr* e, const char* param_head) {
-    if (!e || e->type != EXPR_FUNCTION) return 0;
-    int m = 0;
-    const Expr* h = e->data.function.head;
-    if (h && h->type == EXPR_SYMBOL && h->data.symbol.name == param_head
-        && e->data.function.arg_count == 1) {
-        const Expr* a = e->data.function.args[0];
-        if (a && a->type == EXPR_INTEGER && a->data.integer > 0
-            && a->data.integer <= 1000000)
-            m = (int)a->data.integer;
-    }
-    int hm = max_param_index(h, param_head);
-    if (hm > m) m = hm;
-    for (size_t i = 0; i < e->data.function.arg_count; i++) {
-        int cm = max_param_index(e->data.function.args[i], param_head);
-        if (cm > m) m = cm;
-    }
-    return m;
 }
 
 /* ------------------------------------------------------------------ *
@@ -2179,8 +2257,13 @@ Expr* solveinv_solve_inverse_equality(Expr* equation, Expr* var,
      * solve_inner_equation goes through solveinv_drive directly with
      * the existing ctx so SOLVEINV_MAX_DEPTH is honoured. */
     const char* ph = (opts->param_head) ? opts->param_head : intern_symbol("C");
-    SolveInvCtx ctx = { opts, dom, max_param_index(equation, ph), 0, false };
-    return solveinv_drive(equation, var, &ctx);
+    SolveInvCtx ctx = { opts, dom, 0, NULL, 0, 0, false };
+    params_exclusions(equation, var, ph, &ctx.excl, &ctx.nexcl);
+    Expr* r = solveinv_drive(equation, var, &ctx);
+    free(ctx.excl);
+    /* the parameters this family took are taken for the rest of the Solve */
+    if (r && solve_in_progress()) params_walk(r, params_note_cb, var);
+    return r;
 }
 
 /* ------------------------------------------------------------------ *

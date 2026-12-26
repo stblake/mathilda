@@ -43,6 +43,17 @@ typedef struct {
     const char* param_head;  /* GeneratedParameters; interned, default "C"  */
 } SolveInvOpts;
 
+/* Generated-parameter registry (issue #246).  The family parameters
+ * head[k] of a Solve call avoid every head[k] the problem mentions and every
+ * one already generated in it (one system's equations get distinct indices),
+ * taking the smallest free indices, as the reference does:
+ * Solve[2 E^C[1] == 6, C[1]] uses C[2], Solve[E^x == C[5], x] uses C[1].
+ * Solve resets the registry at its outermost entry and exit and notes each
+ * call's own expression (nested calls included); outside a Solve only the
+ * equation and the unknown are avoided. */
+void solveinv_params_reset(void);
+void solveinv_params_note(const Expr* e);
+
 /* Internal C-callable entry point.  Borrowed args.  Returns a
  * freshly-owned `List[List[Rule[var, val]], ...]` on success, or NULL
  * when the equation is not invertible by this module. */

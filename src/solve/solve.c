@@ -1355,6 +1355,8 @@ static Expr* shield_params(const Expr* e, const char* head, bool hide) {
 static int  g_solve_depth = 0;
 static bool g_solve_ifun_fired = false;
 
+bool solve_in_progress(void) { return g_solve_depth > 0; }
+
 bool solve_ifun_claim(void) {
     if (g_solve_depth == 0) return true;      /* not under Solve: no shared scope */
     if (g_solve_ifun_fired) return false;
@@ -2164,10 +2166,15 @@ Expr* builtin_solve(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
     { Expr* cc = solver_equations_call(res, 0); if (cc) return cc; }
-    if (g_solve_depth == 0) g_solve_ifun_fired = false;
+    if (g_solve_depth == 0) { g_solve_ifun_fired = false; solveinv_params_reset(); }
+    /* Every head[k] the problem mentions -- the unknowns included, before a
+     * compound unknown such as C[1] is replaced by a placeholder -- is taken:
+     * a generated parameter must not reuse one (issue #246). */
+    solveinv_params_note(res);
     g_solve_depth++;
     Expr* r = builtin_solve_impl(res);
     if (g_solve_depth > 0) g_solve_depth--;
+    if (g_solve_depth == 0) solveinv_params_reset();
     return r;
 }
 

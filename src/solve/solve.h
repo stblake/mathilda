@@ -24,4 +24,8 @@ void roots_init(void);   /* Roots[] (src/solve/roots.c), registered by solve_ini
  * top-level Solve); marks it reported. */
 bool solve_ifun_claim(void);
 
+/* True while a Solve call is being evaluated (any depth): the scope of the
+ * generated-parameter registry (solveinv_params_*). */
+bool solve_in_progress(void);
+
 #endif /* SOLVE_H */

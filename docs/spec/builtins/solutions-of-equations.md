@@ -213,6 +213,13 @@ Attempts to solve an equation or system of equations for one or more variables.
     inverse trig/hyperbolic forms, and `Power[g, n]` for integer `n >= 2`.
     Multi-branch heads introduce a fresh integer parameter `C[k]` and wrap
     each solution in `ConditionalExpression[..., Element[C[k], Integers]]`.
+    The index is the smallest one the call has not used: not one the problem
+    mentions (the unknowns included), nor another family's, while every branch
+    of one unknown's family shares its parameter, as in the reference (issue
+    #246): `Solve[2 E^C[1] == 6, C[1]]` uses `C[2]` (it reused `C[1]`),
+    `Solve[E^x == C[5], x]` uses `C[1]`, and `Solve[{Sin[C[1]] == 1/2,
+    Sin[C[3]] == 1/2}, {C[1], C[3]}]` uses `C[2]` and `C[4]` (both families
+    shared `C[1]`).
     Emits `Solve::ifun` (once per call) only where a principal branch stands
     in for a solution set (symbolic-exponent roots, named inverses, a single
     `ProductLog` branch); a complete `C[k]` family carries no advisory, as the
