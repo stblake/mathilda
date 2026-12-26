@@ -68,7 +68,7 @@ nonzero sample is still excluded.
 | [`ContourPlot3D`](#contourplot3d) | Implicit surfaces in a box | `Contours`, `ContourStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
 | [`RegionPlot3D`](#regionplot3d) | Boundary of a region in a box | `PlotStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
 | [`Plot3D`](#plot3d) | Surface plot of `f(x,y)` with orbit camera | `PlotPoints`, `Mesh`, `ColorFunction`, `RegionFunction`, `Lighting`, `BoxRatios` |
-| [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh` |
+| [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh`, `BoundaryStyle` |
 | [`RevolutionPlot3D`](#revolutionplot3d) | Rotate one or more profiles about an axis | `RevolutionAxis`, `ParametricPlot3D` options |
 | [`SphericalPlot3D`](#sphericalplot3d) | Plot radii over polar and azimuthal angles | `ParametricPlot3D` options |
 | [`ComplexPlot3D`](#complexplot3d) | 3D surface `height=|f(z)|`, `color=Arg(f(z))` | `PlotPoints`, `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `Lighting` |
@@ -1448,6 +1448,12 @@ a `Graphics3D[...]` object rendered in an orbit-camera window.
   (issue #193).  A grid too large to allocate emits `General::nomem`.
 
 `HoldAll`, `Protected`. Options: see **Feature summary** above. `ColorFunction` receives scaled spatial `{xs,ys,zs}` coordinates (not parameter values). `RegionFunction` is tried as `f[x,y,z]` first, then `f[x,y]`. Interactive controls same as `Plot3D`.
+
+An explicit `BoundaryStyle -> {Black, Thick}` draws the outer edges of the
+sampled parameter rectangle, independently of `Mesh`. Each patch owns its
+outline, including both sides of a periodic seam. Edges without an incident
+quad are omitted. This does not trace interior cuts of `RegionFunction`.
+`None` and `Automatic` leave the outline off.
 
 As in `Plot3D`, a flat `PlotStyle` list applies all its directives to a single
 curve or patch. For example, `PlotStyle -> {AbsoluteThickness[3], Green}`
