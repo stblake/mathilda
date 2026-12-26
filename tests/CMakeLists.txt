@@ -1858,6 +1858,12 @@ add_test(NAME convolutions_tests COMMAND convolutions_tests)
 add_executable(sciio_tests test_sciio.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(sciio_tests PRIVATE ../src)
 add_test(NAME sciio_tests COMMAND sciio_tests)
+# Hostile and edge-case input for the same formats: corrupt and lying files,
+# decompression bombs, narrowing exports that cannot be exact. Library-backed
+# cases are skipped inside the suite when the library was not built.
+add_executable(sciio_adversarial_tests test_sciio_adversarial.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(sciio_adversarial_tests PRIVATE ../src)
+add_test(NAME sciio_adversarial_tests COMMAND sciio_adversarial_tests)
 
 # Signal processing (src/signal/): one suite per phase; values from scipy.
 add_executable(signal_core_tests test_signal_core.c $<TARGET_OBJECTS:mathilda_common>)
