@@ -68,7 +68,7 @@ nonzero sample is still excluded.
 | [`ContourPlot3D`](#contourplot3d) | Implicit surfaces in a box | `Contours`, `ContourStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
 | [`RegionPlot3D`](#regionplot3d) | Boundary of a region in a box | `PlotStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
 | [`Plot3D`](#plot3d) | Surface plot of `f(x,y)` with orbit camera | `PlotPoints`, `Mesh`, `ColorFunction`, `RegionFunction`, `Lighting`, `BoxRatios` |
-| [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh` |
+| [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh`, `BoundaryStyle` |
 | [`RevolutionPlot3D`](#revolutionplot3d) | Rotate one or more profiles about an axis | `RevolutionAxis`, `ParametricPlot3D` options |
 | [`SphericalPlot3D`](#sphericalplot3d) | Plot radii over polar and azimuthal angles | `ParametricPlot3D` options |
 | [`ComplexPlot3D`](#complexplot3d) | 3D surface `height=|f(z)|`, `color=Arg(f(z))` | `PlotPoints`, `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `Lighting` |
@@ -154,6 +154,7 @@ vertical margin. Giving both axes explicitly leaves zero on all sides.
 
 | Name | Aliases | Description |
 |------|---------|-------------|
+| `"BlueGreenYellow"` | — | dark blue → green → yellow (seven equally spaced RGB stops) |
 | `"Viridis"` | — | Perceptually-uniform dark-purple → teal → green → yellow (**default**) |
 | `"Magma"` | — | Black → purple → red → cream |
 | `"Plasma"` | — | Indigo → magenta → orange → yellow |
@@ -364,6 +365,9 @@ Out[2]= Thickness[Tiny]
 ```
 
 ## Directive
+On a single curve or dataset, `Plot`, `ParametricPlot` and `ListPlot` combine
+a flat list such as `PlotStyle -> {Red, Thick}` in order. A list of lists
+or several curves selects one style per curve, cycling when needed.
 A `PlotStyle` list of several styles is baked into each curve's primitives, and
 the renderer and the PDF writer apply none of them as a base style -- so
 `PlotStyle -> {Directive[Red, Thickness[0.02]], Directive[Blue]}` no longer
@@ -563,6 +567,7 @@ precisely why it is *not* perceptually uniform). The legacy ramps
 
 | Name | Aliases | Appearance |
 |------|---------|------------|
+| `"BlueGreenYellow"` | — | dark blue → green → yellow (seven equally spaced RGB stops) |
 | `"Viridis"` | — | dark purple → blue → teal → green → yellow (perceptually uniform; **the default**) |
 | `"Magma"` | — | near-black → purple → magenta-red → orange → pale cream |
 | `"Plasma"` | — | indigo → violet → magenta → orange → yellow |
@@ -786,6 +791,13 @@ Rendering options (read by `Show`/`Plot`'s renderer, stored as trailing
 | `Prolog` | none | none | extra primitive(s), drawn first in data coordinates (under the grid/axes/curve) |
 | `Epilog` | none | none | extra primitive(s), drawn last in data coordinates (on top of the curve; still pans/zooms with it) |
 | `LabelStyle` | none | none | `RGBColor`/`GrayLevel`/`Hue` fallback seeded into `AxesStyle`/`TicksStyle`/`FrameStyle` before any of those are individually resolved -- a specific one still overrides it, regardless of argument order |
+
+When a sampled curve runs away on both sides of an automatic break,
+`Plot` stores the display range on the returned graphic. The estimate uses
+the existing samples nearest uniformly spaced x positions so that extra
+refinement near a pole does not dominate it. Each curve contributes its
+own extent. The lines retain the full data for `Show[p, PlotRange -> All]`.
+This applies to ordinary unscaled line plots without filling or a region mask.
 
 **Automatic vertical range** — with `PlotRange -> Automatic` (the default),
 the y-extent is chosen to frame the visible body of the curve rather than its
@@ -1443,6 +1455,12 @@ a `Graphics3D[...]` object rendered in an orbit-camera window.
   (issue #193).  A grid too large to allocate emits `General::nomem`.
 
 `HoldAll`, `Protected`. Options: see **Feature summary** above. `ColorFunction` receives scaled spatial `{xs,ys,zs}` coordinates (not parameter values). `RegionFunction` is tried as `f[x,y,z]` first, then `f[x,y]`. Interactive controls same as `Plot3D`.
+
+An explicit `BoundaryStyle -> {Black, Thick}` draws the outer edges of the
+sampled parameter rectangle, independently of `Mesh`. Each patch owns its
+outline, including both sides of a periodic seam. Edges without an incident
+quad are omitted. This does not trace interior cuts of `RegionFunction`.
+`None` and `Automatic` leave the outline off.
 
 As in `Plot3D`, a flat `PlotStyle` list applies all its directives to a single
 curve or patch. For example, `PlotStyle -> {AbsoluteThickness[3], Green}`

@@ -176,13 +176,13 @@ static Expr* merged_plot_range(const PtrVec* gs, size_t d) {
 /* --------------------------------------------------- multi-graphic Show --- */
 
 /* One input's primitives as a directive scope: {style..., prims}. The style
- * is the input's PlotStyle as the back ends apply it to a single-curve plot
- * (a List of styles is per curve, so its first entry). */
+ * is the input's PlotStyle as applied by the window and PDF back ends.
+ * Lists of several styles are already baked into the individual curves. */
 static Expr* scoped_prims(const Expr* g) {
     const Expr* prims = g->data.function.args[0];
     const Expr* ps = graphic_option(g, SYM_PlotStyle);
     if (head_is(ps, SYM_List))
-        ps = ps->data.function.arg_count ? ps->data.function.args[0] : NULL;
+        ps = ps->data.function.arg_count == 1 ? ps->data.function.args[0] : NULL;
     if (ps && ps->type == EXPR_SYMBOL
         && (ps->data.symbol.name == SYM_None || ps->data.symbol.name == SYM_Automatic))
         ps = NULL;

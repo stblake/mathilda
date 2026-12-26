@@ -457,7 +457,7 @@ static void emit_dataset(Expr** prims, size_t* pc, const PointSet* ps,
  * dataset among all those given (see plot_datasets). Returns NULL if
  * legends is None/absent. */
 static Expr* build_listplot_legend_meta(Expr* legends, const size_t* idx, size_t nsets,
-                                        bool multi, Expr* single_color, const Expr* style) {
+                                        size_t total, bool multi, Expr* single_color, const Expr* style) {
     if (!legends) return NULL;
     if (legends->type == EXPR_SYMBOL && legends->data.symbol.name == SYM_None) return NULL;
 
@@ -471,7 +471,7 @@ static Expr* build_listplot_legend_meta(Expr* legends, const size_t* idx, size_t
         if (style) {
             /* The swatch shows the colour the dataset is drawn in. */
             bool scoped;
-            Expr* cs = plot_curve_style(style, i, color, &scoped);
+            Expr* cs = plot_series_style(style, i, total, color, &scoped);
             Expr* c2 = plot_style_color(cs, color);
             expr_free(cs);
             expr_free(color);
@@ -648,7 +648,7 @@ static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
                 Expr* rgb_args[3] = { expr_new_real(0.2), expr_new_real(0.4), expr_new_real(0.8) };
                 base = expr_new_function(expr_new_symbol(SYM_RGBColor), rgb_args, 3);
             }
-            owned = plot_curve_style(o.plot_style, idx[i], base, &scoped);
+            owned = plot_series_style(o.plot_style, idx[i], total, base, &scoped);
             expr_free(base);
             style = owned;
         }
@@ -678,7 +678,7 @@ static Expr* plot_datasets(Expr* res, const DiscreteX* xs, size_t nx) {
         gfx_store_plot_range("ListPlot", passthrough, &passthrough_count, prim_list, 2, 1, NULL, NULL);
     emit_scaling_meta(o.sf_x, o.sf_y, &passthrough, &passthrough_count);
 
-    Expr* legend_meta = build_listplot_legend_meta(legends, idx, live, multi, single_color, o.plot_style);
+    Expr* legend_meta = build_listplot_legend_meta(legends, idx, live, total, multi, single_color, o.plot_style);
     free(idx);
     expr_free(legends);
     expr_free(single_color);

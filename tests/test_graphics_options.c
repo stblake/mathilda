@@ -179,6 +179,41 @@ void test_issue197_show_keeps_3d_plotrange(void) {
                    "{PlotRange -> {{0.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}}}", 0);
 }
 
+void test_parametric_surface_outline(void) {
+    /* A different pen for each patch. Faces and edges have sibling scopes. */
+    assert_eval_eq("pen = {Red, Thickness[0.01]}; "
+                   "a = ParametricPlot3D[{u,v,0}, {u,0,1}, {v,0,1}, PlotPoints -> {3,4},"
+                   " PlotStyle -> {Green,Opacity[0.3]}, Mesh -> False, BoundaryStyle -> pen];"
+                   "{Count[a, _Polygon, Infinity], Count[a, _Line, Infinity], Options[a,BoundaryStyle]}",
+                   "{6, 10, {}}", 0);
+    assert_eval_eq("a[[1,2,1]]", "Directive[RGBColor[1, 0, 0], Thickness[0.01]]", 0);
+    assert_eval_eq("Count[a[[1,2]], _Opacity, Infinity]", "0", 0);
+    assert_eval_eq("b = ParametricPlot3D[{u,1,v}, {u,0,1}, {v,0,1}, PlotPoints -> 2,"
+                   " Mesh -> None, BoundaryStyle -> Blue];"
+                   "g = Show[a,b]; {Count[g, _Line, Infinity], g[[1,2,2,1]]}",
+                   "{14, RGBColor[0, 0, 1]}", 0);
+    assert_eval_eq("Cases[b,Line[p_] :> p,Infinity] // Flatten // Union", "{0.0, 1.0}", 0);
+    /* Omit edges with no incident face. Do not bridge a missing column. */
+    assert_eval_eq("Count[ParametricPlot3D[{u,v,0}, {u,0,4}, {v,0,1}, PlotPoints -> {5,2},"
+                   " RegionFunction -> Function[{x,y,z},x != 2], Mesh -> None,"
+                   " BoundaryStyle -> Red], _Line, Infinity]", "6", 0);
+    assert_eval_eq("Table[Count[ParametricPlot3D[{u,v,u+v}, {u,0,1}, {v,0,1}, PlotPoints -> 3,"
+                   " Mesh -> None, BoundaryStyle -> s], _Line, Infinity], {s,{Automatic,None,{}}}]",
+                   "{0, 0, 0}", 0);
+    assert_eval_eq("n = 0; g = ParametricPlot3D[{{u,v,0},{u,v,1}}, {u,0,1}, {v,0,1},"
+                   " PlotPoints -> 3, Mesh -> None, BoundaryStyle -> (n++; Red)];"
+                   "{n, Count[g, _Line, Infinity]}", "{1, 16}", 0);
+    assert_eval_leak_free("ParametricPlot3D[{u,v,u v},{u,0,1},{v,0,1},PlotPoints->3,"
+                          " BoundaryStyle->{Red,Thick}]");
+    /* The outline is in parameter space. Both sides of a periodic seam
+     * are present, as are the two open circular ends. */
+    assert_eval_eq("Count[ParametricPlot3D[{Cos[u],Sin[u],v},{u,0,2 Pi},{v,0,1},"
+                   " PlotPoints->{5,3}, Mesh->None, BoundaryStyle->Red], _Line, Infinity]", "12", 0);
+    assert_eval_eq("Count[ParametricPlot3D[{u,v,u+v},{u,0,1},{v,0,1},"
+                   " PlotPoints->3, Mesh->1, BoundaryStyle->Red], _Line, Infinity] > 8", "True", 0);
+    assert_eval_eq("Clear[a,b,g,n,pen]", "Null", 0);
+}
+
 /* ---- #198: ParametricPlot3D accepts every Mesh form ---- */
 void test_issue198_parametricplot3d_mesh_forms(void) {
     assert_eval_eq("Head /@ {ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> 3], "
@@ -811,6 +846,7 @@ int main(void) {
     TEST(test_issue196_plotstyle_on_3d_primitives);
     TEST(test_issue223_plotstyle_list_3d);
     TEST(test_issue197_show_keeps_3d_plotrange);
+    TEST(test_parametric_surface_outline);
     TEST(test_issue198_parametricplot3d_mesh_forms);
     TEST(test_revolutionplot3d);
 

@@ -165,7 +165,7 @@ void default_ramp_rgb(double t, double* r, double* g, double* b);
 
 /* Resolve a ColorFunction name string + t ∈ [0,1] to a color Expr (caller
  * owns).  Recognised names: "Viridis", "Magma", "Plasma", "Inferno", "Cividis",
- * "Haze", "Rainbow", "Temperature"/"Thermal", "CoolTones"/"Cool",
+ * "Haze", "BlueGreenYellow", "Rainbow", "Temperature"/"Thermal", "CoolTones"/"Cool",
  * "WarmTones"/"Warm", "Greyscale"/"Grayscale"/"Grey"/"Gray".
  * Returns NULL when the name is not recognised. */
 Expr* named_color_ramp(const char* name, double t);
@@ -286,7 +286,10 @@ Expr* plot3d_style(Expr* style, size_t i, size_t count);
  * curve with its own List scope. */
 Expr* plot_curve_style(const Expr* style, size_t i, const Expr* base, bool* scoped);
 
-/* The colour a curve style draws in (the first colour inside a Directive),
+/* Select from per-series styles, or combine a flat list on a single series. */
+Expr* plot_series_style(const Expr* style, size_t i, size_t count, const Expr* base, bool* scoped);
+
+/* The colour a curve style draws in (the last colour inside a Directive),
  * else a copy of `base`. Owned. Used for legend swatches. */
 Expr* plot_style_color(const Expr* directive, const Expr* base);
 

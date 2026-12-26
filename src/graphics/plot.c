@@ -117,6 +117,11 @@ static bool plot_eval_fn(double u, void* ctx_, double* y_out) {
 /* ---- Option parsing ---- */
 
 typedef struct {
+    GfxBox extent;
+    bool clipped;
+} PlotBand;
+
+typedef struct {
     long plot_points;
     int  max_recursion;
     long max_plot_points; /* <= 0 means unbounded */
@@ -142,6 +147,7 @@ typedef struct {
      * per-curve styles of a multi-curve plot are baked from it (see
      * build_plot_primitives); a single curve is styled from the option. */
     const Expr* plot_style;
+    PlotBand* band;         /* borrowed, initial automatic display only */
 } PlotSampleOpts;
 
 /* The colour a single curve is drawn in when no PlotStyle is given. */
@@ -199,6 +205,7 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
     sopts->sf_x = SF_NONE;
     sopts->sf_y = SF_NONE;
     sopts->plot_style = NULL;
+    sopts->band = NULL;
     *single_color_out = NULL;
 
     size_t argc = res->data.function.arg_count;
@@ -640,6 +647,57 @@ static Expr** build_fill_quads(const PlotPoint* pts, size_t run_start, size_t ru
     return shapes;
 }
 
+/* Adaptive samples cluster near a pole. Estimate the visible band from
+ * the samples nearest evenly spaced x positions instead, without another
+ * evaluation. Only trim a tail at an actual break, with a runaway on both
+ * sides. A steep continuous curve or a bounded step keeps its full extent. */
+static void add_plot_band(PlotBand* band, const PlotPoint* p, size_t n) {
+    double lo = p[0].y, hi = lo;
+    bool gap = false;
+    for (size_t i = 1; i < n; i++) {
+        if (p[i].y < lo) lo = p[i].y;
+        if (p[i].y > hi) hi = p[i].y;
+        if (p[i].break_before) gap = true;
+    }
+    if (gap && n >= 8) {
+        enum { BINS = 100 };
+        double ys[BINS];
+        size_t k = 0;
+        for (int j = 0; j < BINS; j++) {
+            double x = p[0].x + (p[n-1].x - p[0].x) * ((j + 0.5) / BINS);
+            while (k + 1 < n && fabs(p[k+1].x - x) < fabs(p[k].x - x)) k++;
+            ys[j] = p[k].y;
+        }
+        double a, b;
+        plot_robust_yrange(ys, BINS, &a, &b);
+        double span = b - a;
+        bool trim_lo = false, trim_hi = false;
+        for (size_t i = 2; i + 1 < n && span > 0; i++) {
+            if (!p[i].break_before || p[i-1].break_before || p[i+1].break_before) continue;
+            double l = p[i-1].y, r = p[i].y;
+            if (fabs(l - p[i-2].y) <= span || fabs(r - p[i+1].y) <= span) continue;
+            if ((l >= a - span && l <= b + span) || (r >= a - span && r <= b + span)) continue;
+            if (l == lo || r == lo) trim_lo = true;
+            if (l == hi || r == hi) trim_hi = true;
+        }
+        if (trim_lo || trim_hi) {
+            /* A pole and a finite peak can occur on the same curve. Keep
+             * both outer endpoints and every interior turning point. */
+            if (trim_lo) lo = fmin(a, fmin(p[0].y, p[n-1].y));
+            if (trim_hi) hi = fmax(b, fmax(p[0].y, p[n-1].y));
+            for (size_t i = 1; i + 1 < n; i++) {
+                if (p[i].break_before || p[i+1].break_before) continue;
+                double y = p[i].y;
+                if (y <= p[i-1].y && y <= p[i+1].y && y < lo) lo = y;
+                if (y >= p[i-1].y && y >= p[i+1].y && y > hi) hi = y;
+            }
+            band->clipped = true;
+        }
+    }
+    gfx_box_add(&band->extent, &lo, 1);
+    gfx_box_add(&band->extent, &hi, 1);
+}
+
 /* Sample one function `body` over [xmin,xmax] (split at any in-range
  * Exclusions, each sub-range subject to RegionFunction) and return its
  * primitives: an optional Filling Polygon[] per run, then either one plain
@@ -706,6 +764,7 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
     autocompiled_free(ac);
 
     if (!pts || npts == 0) { free(pts); return NULL; }
+    if (sopts->band) add_plot_band(sopts->band, pts, npts);
 
     /* Worst case: every point becomes its own colored 2-point segment (2
      * primitives each, ~2*npts) plus Filling's strip (up to 2*(npts-1)
@@ -857,7 +916,7 @@ static Expr* build_plot_primitives(Expr** bodies, size_t nfun, Expr* var,
         Expr* curve_color = single_color;
         if (multi || sopts->plot_style) {
             Expr* base = multi ? palette_color(fi) : plot_default_color();
-            styles[fi] = plot_curve_style(sopts->plot_style, fi, base, &scoped[fi]);
+            styles[fi] = plot_series_style(sopts->plot_style, fi, nfun, base, &scoped[fi]);
             expr_free(base);
             curve_color = styles[fi];
         }
@@ -1087,16 +1146,33 @@ Expr* builtin_plot(Expr* res) {
      * a body never real on the range (I x, Indeterminate, an undefined f) --
      * is an empty plot, Graphics[{}, ...], as in the reference (audit
      * Plot#2/#3), not an unevaluated call. */
+    PlotBand band = {0};
+    size_t pr = 0;
+    while (pr < passthrough_count) {
+        Expr* lhs = passthrough[pr]->data.function.args[0];
+        if (lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == SYM_PlotRange) break;
+        pr++;
+    }
+    Expr* range = pr < passthrough_count ? passthrough[pr]->data.function.args[1] : NULL;
+    if ((!range || (range->type == EXPR_SYMBOL && range->data.symbol.name == SYM_Automatic))
+        && sopts.sf_x == SF_NONE && sopts.sf_y == SF_NONE && !sopts.region_function
+        && !sopts.filling && sopts.auto_exclusions && !sopts.exclusions)
+        sopts.band = &band;
+
     Expr* prim_list = build_plot_primitives(bodies, nfun, ispec.var, xmin, xmax, &sopts, single_color);
     if (!prim_list) prim_list = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
 
     Expr* legend_meta = NULL;
-    if (sopts.plot_style) {
-        Expr* base = plot_default_color();
-        legend_meta = build_legend_meta_styled(legends, bodies, nfun, base, sopts.plot_style);
+    if (legends && nfun == 1 && sopts.plot_style) {
+        bool scoped;
+        Expr* base = head_is(sopts.plot_style, SYM_List) && sopts.plot_style->data.function.arg_count > 1
+                   ? palette_color(0) : plot_default_color();
+        Expr* style = plot_series_style(sopts.plot_style, 0, 1, base, &scoped);
+        legend_meta = build_legend_meta_resolved(legends, bodies, 1, &style);
+        expr_free(style);
         expr_free(base);
     } else {
-        legend_meta = build_legend_meta(legends, bodies, nfun, single_color);
+        legend_meta = build_legend_meta_styled(legends, bodies, nfun, single_color, sopts.plot_style);
     }
     expr_free(legends);
     expr_free(single_color);
@@ -1115,6 +1191,17 @@ Expr* builtin_plot(Expr* res) {
      * is left as given. */
     if (sopts.sf_x == SF_NONE && sopts.sf_y == SF_NONE)
         gfx_store_plot_range("Plot", passthrough, &passthrough_count, prim_list, 2, 1, &xmin, &xmax);
+
+    /* Only the display range changes. The complete lines are still available
+     * to Show[..., PlotRange -> All]. The spare padding slot is unused for
+     * an automatic range. */
+    if (band.clipped) {
+        double lo[2] = { xmin, band.extent.lo[0] }, hi[2] = { xmax, band.extent.hi[0] };
+        Expr* a[2] = { expr_new_symbol(SYM_PlotRange), gfx_range_value(lo, hi, 2) };
+        if (pr < passthrough_count) expr_free(passthrough[pr]);
+        else passthrough_count++;
+        passthrough[pr] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
+    }
 
     /* Emit $ScalingMeta when at least one axis uses a non-identity scale so
      * the renderer can draw logarithmic tick labels. */

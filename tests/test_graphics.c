@@ -227,6 +227,50 @@ void test_style_directive_symbols(void) {
     expr_free(e);
 }
 
+void test_plot_pole_range(void) {
+    /* Adaptive samples cluster at the break. Keep the samples, but expose
+     * a range representative of the visible branches to every front end. */
+    assert_eval_eq("p = Plot[1/x,{x,-1,1}]; r = PlotRange[p][[2]];"
+                   "-15 < First[r] < -8 && 8 < Last[r] < 15", "True", 0);
+    assert_eval_eq("q = Plot[1/x,{x,-1,1},PlotRange->All];"
+                   "p[[1]] === q[[1]] && Last[PlotRange[q][[2]]] > 1000", "True", 0);
+    assert_eval_eq("f[t_] = 1/t; p = Quiet[Plot[f[x],{x,-1,1},PlotRange->Automatic]];"
+                   "r = PlotRange[p][[2]]; -15 < First[r] < -8 && 8 < Last[r] < 15", "True", 0);
+    assert_eval_eq("PlotRange[Plot[1/x,{x,-1,1},PlotRange->{-4,5}]][[2]]",
+                   "{-4.0, 5.0}", 0);
+    assert_eval_eq("Last[PlotRange[Plot[1/(x^2 + 0.0001),{x,-1,1}]][[2]]] > 9999", "True", 0);
+    assert_eval_eq("r = PlotRange[Plot[{1/x,200 x},{x,-1,1}]][[2]]; r == {-200,200}", "True", 0);
+    assert_eval_eq("Abs[Last[PlotRange[Plot[1/(x-0.17),{x,-1,1}]][[2]]]] < 25", "True", 0);
+    assert_eval_eq("PlotRange[Plot[Sign[x],{x,-1,1}]][[2]]", "{-1.0, 1.0}", 0);
+    /* A resolved narrow summit elsewhere on the same branch is real. */
+    assert_eval_eq("r = PlotRange[Plot[1/x + 100 Exp[-1000 (x-0.5)^2],{x,-1,1}]][[2]];"
+                   "90 < Last[r] < 110", "True", 0);
+    assert_eval_leak_free("Plot[1/x,{x,-1,1},PlotRange->Automatic]");
+    assert_eval_eq("Clear[f,p,q,r]", "Null", 0);
+}
+
+void test_single_curve_styles(void) {
+    assert_eval_eq("s = {Thickness[0.03], Red}; "
+                   "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
+                   "a[[1,1,1]]", "Directive[Thickness[0.03], RGBColor[1, 0, 0]]", 0);
+    assert_eval_eq("a[[-1,1,1]]", "RGBColor[1, 0, 0]", 0);
+    assert_eval_eq("b = Plot[x, {x,0,1}, PlotStyle -> {Blue, Thickness[0.01]}];"
+                   "b[[1,1,1]]", "Directive[RGBColor[0, 0, 1], Thickness[0.01]]", 0);
+    assert_eval_eq("Cases[Show[a,b][[1]], _Thickness, Infinity]",
+                   "{Thickness[0.03], Thickness[0.01]}", 0);
+    assert_eval_eq("ListPlot[{1,2,3}, PlotStyle -> {PointSize[0.02], Red}][[1,1,1]]",
+                   "Directive[PointSize[0.02], RGBColor[1, 0, 0]]", 0);
+    assert_eval_eq("Plot[x, {x,0,1}, PlotStyle -> {{Red, Thickness[0.02]}, Blue}][[1,1,1]]",
+                   "Directive[RGBColor[1, 0, 0], Thickness[0.02]]", 0);
+    assert_eval_eq("Plot[x, {x,0,1}, PlotStyle -> {Red, Blue}, PlotLegends -> Automatic][[-1,1,1]]",
+                   "RGBColor[0, 0, 1]", 0);
+    /* No first-curve thickness outside its scope in Show. */
+    assert_eval_eq("p = Plot[{x,-x}, {x,0,1}, PlotStyle -> {Thickness[0.02], Blue}];"
+                   "Count[Show[p,Graphics[{}]][[1]], _Thickness, Infinity]", "1", 0);
+    assert_eval_leak_free("Show[Plot[x,{x,0,1},PlotStyle->{Red,Thick}],Graphics[{}]]");
+    assert_eval_eq("Clear[a,b,p,s]", "Null", 0);
+}
+
 /* PlotStyle -> {s1, s2, ...} was ignored for multi-curve plots (palette
  * colours only); each style is now baked into its curve, non-colour styles in
  * their own List scope, and legends show the styled colours. */
@@ -642,6 +686,31 @@ void test_densityplot_unscaled_color_function_gets_raw_value(void) {
  * reusing named_color_ramp rather than a bespoke palette. */
 void test_arrayplot_returns_graphics_head(void) {
     assert_eval_eq("Head[ArrayPlot[{{1,2},{3,4}}]]", "Graphics", 0);
+}
+
+void test_blue_green_yellow(void) {
+    /* Plot primitives and the legend use different interfaces to one ramp. */
+    const double samples[][4] = {
+        {0.0, 0.122103, 0.00901808, 0.398260},
+        {0.2, 0.0867346, 0.3233424, 0.5177146},
+        {0.5, 0.175507, 0.652273, 0.528496},
+        {1.0, 0.914809, 0.897673, 0.350652}
+    };
+    for (size_t i = 0; i < sizeof samples / sizeof samples[0]; i++) {
+        double rgb[3];
+        ASSERT(resolve_ramp_to_rgb("BlueGreenYellow", samples[i][0], rgb, rgb + 1, rgb + 2));
+        Expr* c = named_color_ramp("BlueGreenYellow", samples[i][0]);
+        ASSERT(c && c->type == EXPR_FUNCTION && c->data.function.arg_count == 3);
+        for (int j = 0; j < 3; j++) {
+            double v;
+            ASSERT(expr_to_real_double(c->data.function.args[j], &v));
+            ASSERT(fabs(rgb[j] - samples[i][j+1]) < 1e-10 && fabs(v - rgb[j]) < 1e-10);
+        }
+        expr_free(c);
+    }
+    assert_eval_eq("Length[Union[Cases[RegionPlot3D[x < 0, {x,-1,1}, {y,-1,1}, {z,2,5},"
+                   " PlotPoints -> 4, ColorFunction -> \"BlueGreenYellow\"][[1]], _RGBColor, Infinity]]] > 2",
+                   "True", 0);
 }
 
 void test_arrayplot_default_greyscale_color(void) {
@@ -1107,6 +1176,8 @@ int main(void) {
     TEST(test_show_keeps_each_plot_style);
     TEST(test_style_directive_symbols);
     TEST(test_lighter_darker);
+    TEST(test_plot_pole_range);
+    TEST(test_single_curve_styles);
     TEST(test_plot_style_per_curve);
     TEST(test_export_pdf_exact_coordinates);
     TEST(test_export_pdf_options_and_directives);
@@ -1135,6 +1206,7 @@ int main(void) {
     TEST(test_plot_legends_metadata);
     TEST(test_densityplot_unscaled_color_function_gets_raw_value);
     TEST(test_arrayplot_returns_graphics_head);
+    TEST(test_blue_green_yellow);
     TEST(test_arrayplot_default_greyscale_color);
     TEST(test_arrayplot_color_matrix_passthrough);
     TEST(test_arrayplot_mixed_numeric_and_color_cells);

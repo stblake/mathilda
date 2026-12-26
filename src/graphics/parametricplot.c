@@ -722,9 +722,9 @@ static bool has_explicit_style(Expr* res, size_t opts_start) {
 }
 
 /* Style for curve/region i of a multi-body plot (see plot_curve_style). */
-static Expr* multi_style(const Expr* style, size_t i, bool* scoped) {
+static Expr* multi_style(const Expr* style, size_t i, size_t count, bool* scoped) {
     Expr* base = palette_color(i);
-    Expr* st = plot_curve_style(style, i, base, scoped);
+    Expr* st = plot_series_style(style, i, count, base, scoped);
     expr_free(base);
     return st;
 }
@@ -860,7 +860,7 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
             /* build_param_region prepends the style directive internally, so
              * just pass region si's style (palette colour or PlotStyle entry)
              * for multi or the single color for single-surface. */
-            Expr* sc = multi2 ? multi_style(style2, si, &scoped2[si]) : color;
+            Expr* sc = multi2 ? multi_style(style2, si, nsub, &scoped2[si]) : color;
             per_prims[si] = build_param_region(sub_bodies[si], var1, var2,
                                                 t1min, t1max, t2min, t2max,
                                                 &sopts, sc, &per_counts[si]);
@@ -948,7 +948,7 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
         for (size_t ci = 0; ci < nbodies; ci++) {
             /* Curve ci's style: palette colour or PlotStyle entry (multi);
              * a single curve is styled from the PlotStyle option. */
-            if (bake) styles1[ci] = multi_style(style1, ci, &scoped1[ci]);
+            if (bake) styles1[ci] = multi_style(style1, ci, nbodies, &scoped1[ci]);
             Expr* cc = bake ? styles1[ci] : single_color;
             per_prims[ci] = build_param_curve(bodies[ci], var1, t1min, t1max,
                                                &sopts, cc, &per_counts[ci]);
@@ -964,6 +964,9 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
          * ParametricPlot#4), not an unevaluated call. */
         (void)any;
 
+        Expr* legend_meta = bake
+            ? build_legend_meta_resolved(legends, bodies, nbodies, styles1)
+            : build_legend_meta(legends, bodies, nbodies, single_color);
         size_t cap = total + (bake ? nbodies : 0) + 1;
         Expr** prims = malloc(sizeof(Expr*) * cap);
         size_t pc = 0;
@@ -987,9 +990,6 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
         Expr* prim_list = expr_new_function(expr_new_symbol(SYM_List), prims, pc);
         free(prims);
 
-        Expr* legend_meta = (multi && style1)
-            ? build_legend_meta_styled(legends, bodies, nbodies, single_color, style1)
-            : build_legend_meta(legends, bodies, nbodies, single_color);
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
