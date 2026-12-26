@@ -15,7 +15,7 @@
 - [`Format`](Format.md) — Format[expr] := rhs (or Format[expr, form] := rhs) makes expr display as rhs.  _(Stable)_
 - [`FormatValues`](FormatValues.md) — FormatValues[s] gives the list of display rules for s, defined by Format[...] := ...  _(Stable)_
 - [`Increment`](Increment.md) — Increment[x] or x++  _(Stable)_
-- [`MakeBoxes`](MakeBoxes.md) — MakeBoxes[expr, form] is the low-level box construction for expr in form.  _(Stable)_
+- [`MakeBoxes`](MakeBoxes.md) — MakeBoxes[expr, form] constructs boxes without evaluating expr.  _(Stable)_
 - [`NValues`](NValues.md) — NValues[s] gives the list of values N gives s or calls of s, defined by  _(Stable)_
 - [`OptionQ`](OptionQ.md) — OptionQ[e]  _(Stable)_
 - [`OptionValue`](OptionValue.md) — OptionValue[name] gives the value of an option named name in the  _(Stable)_

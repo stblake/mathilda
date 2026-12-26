@@ -117,6 +117,21 @@ Out[18]= SeriesData[x, 0, {1, 1}, 1, 5, 2]
   `a`-derivative of an `a`-independent term) is dropped at either end by the
   canonical form, as `Series` drops it, so `D[Series[f, {x, x0, n}], a]` equals
   `Series[D[f, a], {x, x0, n}]`.
+- **Coefficients that depend on the series variable** (v0.7440). A coefficient
+  that is a polynomial in one log atom `Log[g]`, `g` a power of `x - x0`, is
+  differentiated by the product rule (`d Log[g] = k dx/(x - x0)` lands on the
+  same grid step as the power) and integrated by repeated parts:
+  `D[Series[x Log[x], {x, 0, 3}], x]` is `1 + Log[x] + O[x]^3`,
+  `Integrate[Series[Log[x], {x, 0, 3}], x]` is `x (-1 + Log[x]) + O[x]^5`. Any
+  other dependence on `x` leaves `D`/`Integrate` unevaluated.
+- **Series at Infinity** (v0.7440) are differentiated and integrated by the
+  chain rule on the `t = 1/x` grid: `D[Series[1/(1 + x), {x, Infinity, 3}], x]`
+  is `-1/x^2 + 2/x^3 - 3/x^4 + O[1/x]^5`; a `t^1` term integrates to `Log[x]`.
+- **A parameter of the expansion point**: `D[s, a]` for a series about `x0(a)`
+  applies `d/da (x - x0)^e = -e x0'(a) (x - x0)^(e - 1)` together with the
+  coefficient derivatives (`D[Series[Sin[x], {x, a, 2}], a]` is
+  `O[x - a]^2`). `Integrate` with respect to such a parameter, and every other
+  declined case, stays unevaluated -- never `Derivative[...][SeriesData]`.
 
 ### Arithmetic on SeriesData
 
@@ -147,6 +162,18 @@ order of the operands.
   exponents free of the series variable are handled directly. An exponent that
   depends on the series variable, or an ordinary base raised to a series
   exponent (e.g. `2^Series[...]`), is computed as `Exp[exp*Log[base]]`.
+- **A function of a series** `f[P + O[t]^N]` (v0.7441) is the expansion of
+  `f[P + l t^N]` for a fresh symbol `l`, and its O-term sits where `l` first
+  appears -- exactly the order the argument determines: `Zeta[x + O[x]^6]` has
+  `O[x]^6` (it claimed `O[x]^8`), `Log[x + x^2 + O[x]^4]` has `O[x]^3`. The
+  non-holomorphic heads (`Re`, `Im`, `Conjugate`, `Abs`, `Arg`, `Sign`) and the
+  piecewise-constant ones stay unevaluated, and so does a pole applied to a
+  series with no known term (`Gamma[O[x]^3]`).
+- An operand involving `1/x` in a sum or product of series at Infinity is
+  expanded in `1/x`; an operand whose expansion needs a constant or phase kept
+  outside the series (a branch point) declines rather than dropping it; a
+  high-order pole is re-padded so a sum such as `(1 + O[x]^3) + 1/Sin[x]^20`
+  keeps its constant term.
 
 ## Implementation notes
 

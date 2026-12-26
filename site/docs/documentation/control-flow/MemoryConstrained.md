@@ -121,6 +121,7 @@ Out[13]= {55, -1}
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 - Tests: [`tests/test_memory_constrained.c`](https://github.com/stblake/mathilda/blob/main/tests/test_memory_constrained.c)
+- Tests: [`tests/test_series_driver.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series_driver.c)
 
 ## Notes & additional examples
 

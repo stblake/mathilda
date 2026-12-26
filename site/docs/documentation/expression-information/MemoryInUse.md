@@ -17,10 +17,10 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= MemoryInUse[]
-Out[1]= 15499264
+Out[1]= 18206720
 
 In[2]:= N[MemoryInUse[]/1024^2, 4]
-Out[2]= 14.82
+Out[2]= 17.40
 ```
 
 ### Applications (2)

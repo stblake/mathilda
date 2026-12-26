@@ -7,7 +7,7 @@
 
 **`MakeBoxes[expr, form]`**
 
-is the low-level box construction for expr in form. s /: MakeBoxes\[..., form\] := boxes defines FormatValues of s. Mathilda has no box typesetting, so these rules are stored but not rendered.
+constructs boxes without evaluating expr. The default form is StandardForm. TraditionalForm is also supported. s /: MakeBoxes\[..., form\] := boxes defines a formatting rule for s.
 
 ## Examples (8)
 
@@ -53,7 +53,7 @@ Without a box rule the call stays unevaluated
 
 ```mathematica
 In[7]:= MakeBoxes[q[1], StandardForm]
-Out[7]= MakeBoxes[q[1], StandardForm]
+Out[7]= RowBox[{"q", "[", "1", "]"}]
 ```
 
 The argument is held completely
@@ -101,8 +101,8 @@ Out[8]= {HoldAllComplete}
   their characters (`ToString[SequenceForm["(", 1, ") dx"]]` is `"(1) dx"`), in
   InputForm with each argument in its input form (`"a"1`), and in `TeXForm`
   with strings as `\text{...}`.
-- Mathilda has no box typesetting, so `MakeBoxes` rules other than the
-  `Format[..., form]` pairs above are stored and listed but not rendered.
+- [MakeBoxes and ToBoxes](../boxes/index.md) use matching formatting rules when
+  constructing a box tree, including rules for nested arguments.
 - `Format` is `Protected`, `FormatValues` is `HoldAll`/`Protected`, and
   `MakeBoxes` is `HoldAllComplete` (a `System` symbol). An untagged
   `MakeBoxes[...] := ...` is a DownValue of `MakeBoxes`. Assigning a format to
@@ -117,6 +117,7 @@ Out[8]= {HoldAllComplete}
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_upvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_upvalues.c)
 
 ## Notes & additional examples

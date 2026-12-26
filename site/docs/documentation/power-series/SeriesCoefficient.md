@@ -7,18 +7,23 @@
 
 **`SeriesCoefficient[f, {x, x0, k}]`**
 
-gives the coefficient of (x - x0)^k in the power-series expansion of f about x = x0. Works for a concrete integer index k and a finite expansion
+gives the coefficient of (x - x0)^k in the power-series expansion of f about x = x0, for any f that Series can expand. k is an integer, or a rational exponent of a Puiseux series; at x0 = Infinity k indexes the powers of 1/x. Protected; the expansion variable must evaluate to a symbol.
+
+**`SeriesCoefficient[f, {x, x0, m}, {y, y0, n}, ...]`**
+
+the coefficient of x^m, then of y^n in that, ...; left unevaluated when a level cannot be computed.
+
+**`SeriesCoefficient[f, spec, Assumptions -> assm]`**
+
+expands under the assumptions assm.
+
+**`SeriesCoefficient[series, {x, x0, k}]`**
+
+reads the coefficient out of a SeriesData in x about x0 (unevaluated past its O-term).
 
 **`SeriesCoefficient[series, n]`**
 
 gives the coefficient of (x - x0)^n in an existing SeriesData: 0 below the first term, Indeterminate at or past the O-term. {n1, n2, ...} indexes a nested multivariate series.
-
-<details>
-<summary>Notes</summary>
-
-point, for any f that Series can expand. Protected; the expansion variable must evaluate to a symbol.
-
-</details>
 
 ## Examples (7)
 
@@ -120,6 +125,15 @@ expansions at `Infinity`, `1/x` expansions), and non-integer indices, are left u
 other symbolic `n` declines. Being a structural head returning symbolic coefficients, it
 carries no NDArray/packed kernel and no `Compile[]` lowering.
 
+- `SeriesCoefficient[f, {x, x0, k}]` never reads `0` at or past the O-term of
+  the expansion it computes: it re-expands at a higher order until the
+  coefficient is determined, and stays unevaluated only if a retry gains nothing (v0.7432;
+  `SeriesCoefficient[1/Sin[x - a]^6, {x, a, 0}]` is `191/945`, it was `0`).
+  Several specs are evaluated one level at a time, and the call stays
+  unevaluated if a level does. The index may be rational
+  (`SeriesCoefficient[Sqrt[x] + x, {x, 0, 1/2}]` is `1`), the point may be
+  `Infinity`, `f` may be a `SeriesData` in the same variable and point, and the
+  `Assumptions` option is passed to `Series`.
 - On a `SeriesData` the coefficient is read directly: `0` below the first term
   or off the series' exponent grid (an integer `n` in a Puiseux series in
   `x^(1/2)`), `Indeterminate` at or past the `O`-term.
@@ -134,14 +148,14 @@ carries no NDArray/packed kernel and no `Compile[]` lowering.
   the resulting `SeriesData`; general for any head `Series` can expand, with a
   concrete integer index `k` and a finite expansion point.
 - Composite results (a prefactor times a `SeriesData`, e.g. asymptotic
-  expansions at Infinity) and non-integer indices are left unevaluated; the
-  symbolic-index general term (a Piecewise) is not produced.
+  expansions at Infinity) are left unevaluated; the symbolic-index general term
+  (a Piecewise) is not produced.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [SeriesData](../../power-series/SeriesData/), [O](../../power-series/O/), [Series](../../power-series/Series/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [SeriesData](../../power-series/SeriesData/), [Series](../../power-series/Series/), [O](../../power-series/O/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)

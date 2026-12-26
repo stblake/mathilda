@@ -1,6 +1,6 @@
 # Other & Advanced
 
-125 built-in function(s) in this category.
+127 built-in function(s) in this category.
 
 - [`$AddOnsDirectory`]($AddOnsDirectory.md) — $AddOnsDirectory  _(Experimental)_
 - [`$AutoArrayPacking`]($AutoArrayPacking.md) — $AutoArrayPacking  _(Stable)_
@@ -81,6 +81,7 @@
 - [`List`](List.md) — {e1, e2, ...} or List[e1, e2, ...]  _(Stable)_
 - [`MachineIntegerQ`](MachineIntegerQ.md) — MachineIntegerQ[expr]  _(Stable)_
 - [`Magenta`](Magenta.md) — Magenta  _(Experimental)_
+- [`MakeExpression`](MakeExpression.md) — MakeExpression[boxes, form] reads boxes into HoldComplete[expr].  _(Stable)_
 - [`MaxValue`](MaxValue.md) — MaxValue[f, x] / MaxValue[{f, cons}, vars]  _(Stable)_
 - [`MinValue`](MinValue.md) — MinValue[f, x] / MinValue[{f, cons}, vars]  _(Stable)_
 - [`Modulus`](Modulus.md) — Modulus is an option for Solve.  Solve[poly == 0, x, Modulus -> p]  _(Stable)_
@@ -117,6 +118,7 @@
 - [`Subsets`](Subsets.md) — Subsets[list]  _(Stable)_
 - [`TemplateExpression`](TemplateExpression.md) — TemplateExpression[expr]  _(Stable)_
 - [`TemplateSlot`](TemplateSlot.md) — TemplateSlot[n] or TemplateSlot["name"]  _(Stable)_
+- [`ToBoxes`](ToBoxes.md) — ToBoxes[expr, form] evaluates expr and constructs boxes.  _(Stable)_
 - [`TokenWords`](TokenWords.md) — TokenWords  _(Experimental)_
 - [`UniformDistribution`](UniformDistribution.md) — UniformDistribution[{lo, hi}] represents a continuous uniform distribution; UniformDistribution[] is uniform on {0, 1}.  _(Stable)_
 - [`VectorPoints`](VectorPoints.md) — VectorPoints  _(Experimental)_

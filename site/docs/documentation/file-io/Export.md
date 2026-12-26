@@ -7,9 +7,16 @@
 
 **`Export["file", obj]`**
 
-writes obj to a file, choosing the format from the file extension; Export\["file", obj, "FMT"\] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. The text formats "Text" (the default for .txt: a string as its characters, a list one element per line, anything else in input form), "Lines" (one element per line) and "String" (the bytes exactly) write what Import reads back in the same format. Returns the file name, so Import\[Export\[f, img\]\] round-trips; $Failed with Export::nodir or OpenWrite::noopen when the file cannot be written, and Export::infer for a name with no extension and no format.
+writes obj to a file, choosing the format from the file extension; Export\["file", obj, "FMT"\] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. The text formats "Text" (the default for .txt: a string as its characters, a list one element per line, anything else in input form), "Lines" (one element per line) and "String" (the bytes exactly) write what Import reads back in the same format.
 
-## Examples (23)
+<details>
+<summary>Notes</summary>
+
+Scientific array formats (by extension or name: HDF5, NetCDF, GRIB, Parquet, MTX) are written straight from the buffer of a packed array or NDArray; a plain List is packed first. Data must be rectangular machine numbers, Booleans or Strings: ragged data is Export::ragged, symbolic or exact non-integer data Export::nonnum. HDF5 and NetCDF: Export\[f, array\] writes "/Dataset1"; Export\[f, {"/a" -\> a, ...}\] (or an Association, or with the element "Datasets") writes named datasets, creating groups; Export\[f, {"Datasets" -\> {...}, "Attributes" -\> {path -\> {key -\> value}}, "DataFormat" -\> {path -\> type}, "DataEncoding" -\> {...}, "DimensionNames" -\> {path -\> {names}}}, "Rules"\] is the full form. Options: "DataFormat" -\> "Integer8" ... "Integer64", "UnsignedInteger8" ... "UnsignedInteger64", "Real32", "Real64", "ComplexReal32", "ComplexReal64" (integer narrowing is range-checked, Export::range); CompressionLevel -\> 0..9 (deflate); "DataEncoding" -\> "GZIP" | "Shuffle" | "Fletcher32" | a list; "ChunkDimensions" -\> dims; OverwriteTarget -\> "Append" adds to an existing file. Missing\[\] is written as the NetCDF fill value. GRIB: Export\[f, field\] writes one regular latitude/longitude message, Export\[f, {f1, f2, ...}\] several; options "Metadata" -\> \<|key -\> value|\> (any ecCodes key, or one Association per message), "GeoPosition" -\> {{lat1, lon1}, {lat2, lon2}} (first and last grid points), "Edition" -\> 1 | 2, "PackingType" -\> "grid\_ieee" (default, exact) | "grid\_simple" with "BitsPerValue" -\> n. Missing\[\] points go in the bitmap. Parquet: an Association or list of name -\> column, a matrix (columns "C1", ...) or a vector; options CompressionMethod -\> "None" | "Snappy" | "ZSTD" | "GZIP", CompressionLevel, "RowGroupSize" -\> n, "DataFormat"; Missing\[\] is written as null. MTX: a SparseArray writes coordinate format (integer, real or complex from its values; the background must be 0), a dense matrix writes array format ("MatrixFormat" -\> "Coordinate" for coordinate); "MatrixStructure" -\> Automatic (default: symmetric, skew-symmetric or Hermitian storage when the matrix has that symmetry) | "General" | ...; "Comments" -\> {lines}. Reals are written in the shortest form that reads back exactly. Returns the file name, so Import\[Export\[f, x\], ...\] round-trips; $Failed with Export::nodir or OpenWrite::noopen (Export::noopen for the array formats) when the file cannot be written, Export::infer for a name with no extension and no format, and Export::nolib when an array format's library was not compiled in.
+
+</details>
+
+## Examples (34)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -100,7 +107,7 @@ In[19]:= Head[Export["/tmp/mathilda_doc_vol.png", Image3D[Table[0.5, {z, 1, 2}, 
 Out[19]= Export
 ```
 
-### Applications (4)
+### Applications (15)
 
 An 8x12 grey image
 
@@ -115,16 +122,84 @@ In[21]:= Export["/tmp/mathilda_export.png", img]
 Out[21]= "/tmp/mathilda_export.png"
 ```
 
-```mathematica
-In[22]:= FileExistsQ["/tmp/mathilda_export.png"]
-Out[22]= True
-```
-
 {width, height} = {12, 8}
 
 ```mathematica
-In[23]:= ImageDimensions[Import["/tmp/mathilda_export.png"]]
-Out[23]= {12, 8}
+In[22]:= ImageDimensions[Import["/tmp/mathilda_export.png"]]
+Out[22]= {12, 8}
+```
+
+An array is written as the dataset /Dataset1
+
+```mathematica
+In[23]:= Export["/tmp/mathilda_export.h5", RandomReal[1, {200, 300}]]
+Out[23]= "/tmp/mathilda_export.h5"
+```
+
+Datasets in groups, attributes and a stored type
+
+```mathematica
+In[24]:= Export["/tmp/mathilda_export2.h5", {"Datasets" -> {"/counts" -> Range[10], "/grid/x" -> N[Range[5]]}, "Attributes" -> {"/counts" -> {"units" -> "events"}, "/" -> {"title" -> "demo"}}, "DataFormat" -> {"/counts" -> "Integer16"}}, "Rules"]
+Out[24]= "/tmp/mathilda_export2.h5"
+```
+
+```mathematica
+In[25]:= Import["/tmp/mathilda_export2.h5", "DataFormat"]
+Out[25]= <|"/counts" -> "Integer16", "/grid/x" -> "Real64"|>
+```
+
+Narrowing is range-checked: 200 does not fit, so nothing is written
+
+```mathematica
+In[26]:= Quiet[Export["/tmp/mathilda_export3.h5", {1, 200, 3}, "DataFormat" -> "Integer8"]]
+Out[26]= $Failed
+```
+
+Deflate, in ~1 MiB chunks
+
+```mathematica
+In[27]:= Export["/tmp/mathilda_export4.h5", N[Range[10^5]], CompressionLevel -> 6];
+```
+
+```mathematica
+In[28]:= {FileSize["/tmp/mathilda_export4.h5"], Import["/tmp/mathilda_export4.h5", "DataEncoding"]}
+Out[28]= {116409, <|"/Dataset1" -> "GZIP"|>}
+```
+
+NetCDF variables sharing the dimension lat
+
+```mathematica
+In[29]:= Export["/tmp/mathilda_export.nc", {"Datasets" -> {"lat" -> {-10., 0., 10.}, "t" -> {{1., 2.}, {3., 4.}, {5., 6.}}}, "DimensionNames" -> {"lat" -> {"lat"}, "t" -> {"lat", "lon"}}}, "Rules"];
+```
+
+```mathematica
+In[30]:= Import["/tmp/mathilda_export.nc", "NamedDimensions"]
+Out[30]= <|"lat" -> 3, "lon" -> 2|>
+```
+
+A matrix is written as columns C1, C2, ...
+
+```mathematica
+In[31]:= Export["/tmp/mathilda_export.parquet", RandomInteger[100, {1000, 3}], CompressionMethod -> "ZSTD"];
+```
+
+```mathematica
+In[32]:= Import["/tmp/mathilda_export.parquet", "ColumnLabels"]
+Out[32]= {"C1", "C2", "C3"}
+```
+
+A SparseArray, from its compressed rows
+
+```mathematica
+In[33]:= Export["/tmp/mathilda_export.mtx", SparseArray[{{1, 2} -> 0.1, {3, 1} -> -2.5}, {3, 3}]]
+Out[33]= "/tmp/mathilda_export.mtx"
+```
+
+Reals in the shortest form that reads back exactly
+
+```mathematica
+In[34]:= ReadString["/tmp/mathilda_export.mtx"]
+Out[34]= "%%MatrixMarket matrix coordinate real general\n3 3 2\n1 2 0.1\n3 1 -2.5\n"
 ```
 
 ## Options & behaviour
@@ -221,6 +296,22 @@ WHAT A SAMPLE MEANS. A decoded 8-bit sample is scaled by 1/255 into the unit int
 `Import[Export[f, img]]` is a one-expression round trip). The format comes from an explicit
 third-argument string, else from the path's extension.
 
+**Scientific array formats** (HDF5, netCDF, GRIB, Parquet, Matrix Market) are offered first to
+`sciio_export` (`src/sciio/`). `Export` is packed-aware, nested-aware and int64-exact, so a packed
+list or `NDArray` -- at the top level or inside the rules / Association of a multi-dataset export --
+reaches the writer as a buffer: `sio_view_of` borrows the buffer pointer (no copy) and the library
+writes from it (`H5Dwrite`, `nc_put_var`, `codes_set_double_array`, Parquet PLAIN pages, the Matrix
+Market formatter). A plain `List` is packed once (`pack_force`, or the machine-contagion pack for
+mixed Integer/Real data); strings, Booleans, `Missing[]` and non-finite symbols take a typed fill
+pass. A requested narrower file type is range-checked in one vectorised min/max pass and converted
+in parallel (`Export::range` instead of a wrapped value). HDF5 and netCDF share one export-spec
+parser (`sio_export_spec_parse`: a bare array, named datasets, or the `"Rules"` form with
+attributes, per-dataset `"DataFormat"`, `"DataEncoding"`, `"ChunkDimensions"`, `"DimensionNames"`);
+compressed datasets get ~1 MiB chunks, whole trailing axes first. The Matrix Market writer walks the
+`SparseArray`'s CSR buffers, detects symmetric / skew-symmetric / Hermitian structure exactly, and
+formats blocks of entries in parallel (Grisu2 shortest round-trip reals) before writing them in
+order. Every other writer (text, CSV, image, graphics) receives the data materialised, as before.
+
 A `Graphics`/`Graphics3D` second argument is handled first. **PDF** of 2D graphics goes through
 `graphics_export_pdf`, a dependency-free built-in vector emitter — no external library and no
 display, so it works headless; a 3D scene has no vector projection and is declined. **PNG/JPEG**
@@ -284,6 +375,17 @@ need `USE_GRAPHICS` and a GUI session and otherwise return `$Failed` gracefully;
 PDF still works. On raster export, samples outside the unit interval are **clamped**
 (not wrapped), and `NaN` clamps to `0`. An `Image3D` is declined rather than
 silently reduced to a slice. Writing is by the vendored `stb_image_write`.
+
+**Scientific array formats.** HDF5, netCDF, GRIB, Parquet and Matrix Market are
+written straight from the buffer of a packed array or `NDArray`, with no
+materialisation; a plain `List` is packed once first. The data must be rectangular
+machine numbers, Booleans or strings (`Export::ragged`, `Export::nonnum` otherwise).
+`"DataFormat"` chooses the stored type and integer narrowing is range-checked;
+`CompressionLevel` / `"DataEncoding"` / `CompressionMethod` compress; `Missing[]`
+becomes a netCDF fill value, a GRIB bitmap point or a Parquet null. GRIB fields are
+IEEE-packed by default, so a round trip is exact; Matrix Market writes symmetric
+storage when the matrix is symmetric. Each format's library is optional; without it
+`Export::nolib`.
 
 There is no in-memory file target, so `Export` necessarily touches the filesystem;
 these examples write under `/tmp`.

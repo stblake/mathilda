@@ -127,7 +127,7 @@ A branch point, with Mathematica's (-1)^Floor[...] sheet discriminator
 
 ```mathematica
 In[20]:= Series[ArcSin[x], {x, 1, 1}]
-Out[20]= 1/2 Pi + (-1)^Floor[(1/2 Pi - Arg[-1 + x])/(2 Pi)] (-I Sqrt[2] Sqrt[x - 1] + O[x - 1]^(3/2))
+Out[20]= 1/2 Pi - (Sqrt[2] Sqrt[1 - x] Sqrt[x - 1])/Sqrt[-1 + x] + O[x - 1]^(3/2)
 ```
 
 Assumptions simplify Sqrt[a^2] to a in every coefficient
@@ -200,7 +200,8 @@ The engine computes series at a padded internal order (user order + 12 by defaul
 - **What went wrong.** `Series[Sqrt[(1+e)^2+e^6]/(e^7 (1+e)), {e,0,0}]` gave `1/e^7 + O[e]^-1`, and
   `SeriesCoefficient` read the missing `e^-1` coefficient as 0.
 - **The fix.** `do_series_single` now measures any shortfall and re-expands with the pad widened by exactly that
-  much, for at most 4 rounds. The symbolic-centre pad stays tight on purpose; `residue.c` compensates there.
+  much, as many rounds as it takes (see "Any number of terms" below). The symbolic-centre pad stays tight on
+  purpose; a symbolic centre pays for a wider expansion only when the first one is measurably short.
 - **A related fix.** The single-term branch of `so_inv` no longer overstates the precision of a truncated monomial:
   its O-term moves to `order - 2 nmin`.
 
@@ -219,7 +220,7 @@ A factor of `x^alpha` with `alpha` symbolic (non-integer, non-rational) is pulle
 - **Monomial binomial** `(a + b x^m)^alpha` with `alpha` non-integer. The generic path factors out `a`, forms `u = (b/a) x^m`, and feeds `(1+u)^alpha` through Horner composition. When `u` is a single-term series (exactly one non-zero coefficient in `SeriesObj` terms) we skip the `O(N^2)` convolution and emit `binomial(alpha, k) * (b/a)^k` directly at exponent `k*m`. This covers `Sqrt[1+x]`, `(1 - x^2)^(1/2)`, `(1+x)^(-1/2)`, `(2 + 3x)^(1/3)`, `(1+x)^n` with symbolic `n`, and Puiseux bases like `(1+x^(1/2))^(1/2)`.
 - **split-two-term probe** (`series_split_two_term` in `series.h`). Structural decomposition of `e` into `a + b*x^(p/q)` without running the full series-expansion pipeline. Feeds the Log fast path and the Apart gate; exposed for unit testing.
 - **Log fast path**: when `arg` matches `a + b x^(p/q)` with `a, b` both free of `x` and `a != 1`, rewrite `Log[a + b x^c]` as `Log[a] + Log[1 + (b/a) x^c]` and let the `Log1p` kernel compose with a pure monomial. Maxima's `sp2log` uses the same identity.
-- **Large Puiseux denominators.** The internal series is dense over its common exponent denominator: one slot per `1/q` step. A grid of more than 65536 slots is never allocated (`Series[1/k^(1 + 10^-13), {k, Infinity, 4}]` asked for ~10^13 and segfaulted). Instead the factors `t^(p/q)` of the expansion monomial (`x`, `x - x0`, or `1/x` at `Infinity`) are peeled off a product, the cofactor is expanded on its own grid, and its `SeriesData` is re-indexed onto the common denominator. A monomial is then one coefficient whatever `q` is: `Series[1/k^(1 + 10^-13), {k, Infinity, 4}]` is `SeriesData[1/k, 0, {1}, 10000000000001, 40000000000001, 10000000000000]`, and `Series[x^(1/1000000), {x, 0, 4}]` is `SeriesData[x, 0, {1}, 1, 4000001, 1000000]`. The O-term follows the ordinary convention (terms below `n + 1/D`). When even the re-indexed list would exceed the budget, the peeled power stays a prefactor, as for a symbolic exponent: `Series[x^(1/1000000) Sin[x], {x, 0, 4}]` is `x^(1/1000000) (x - x^3/6 + O[x]^5)`. A grid that is intrinsically fine, such as `x^(1/1000000) + x` or `(x + x^2)^(1/1000000)`, is declined with `Series::pgrid` and stays unevaluated. A grid known up front to exceed the budget skips the dense pass, and with it the preprocessing (Apart treated `k^(1/100003)` as a generator of degree 100003 and did not finish). `SeriesData` arithmetic whose common grid cannot be held densely stays unevaluated.
+- **Large Puiseux denominators.** The internal series is dense over its common exponent denominator: one slot per `1/q` step, so a large `q` costs slots in proportion. There is no fixed slot limit; the factors `t^(p/q)` of the expansion monomial (`x`, `x - x0`, or `1/x` at `Infinity`) are peeled off a product first whenever the grid would be fine (more than 65536 slots -- a strategy choice), the cofactor is expanded on its own grid, and its `SeriesData` is re-indexed onto the common denominator. A monomial is then one coefficient whatever `q` is: `Series[1/k^(1 + 10^-13), {k, Infinity, 4}]` is `SeriesData[1/k, 0, {1}, 10000000000001, 40000000000001, 10000000000000]`, and `Series[x^(1/1000000), {x, 0, 4}]` is `SeriesData[x, 0, {1}, 1, 4000001, 1000000]`. The O-term follows the ordinary convention (terms below `n + 1/D`). When the re-indexed list would be longer than 65536 slots, nearly all zeros, the peeled power stays a prefactor, as for a symbolic exponent: `Series[x^(1/1000000) Sin[x], {x, 0, 4}]` is `x^(1/1000000) (x - x^3/6 + O[x]^5)` -- a presentation choice between two complete answers; `SeriesData` arithmetic that would spread a few coefficients over that many slots likewise keeps the product as written. A grid that is intrinsically fine, such as `x^(1/1000000) + x` or `(x + x^2)^(1/1000000)`, is expanded densely: it costs time and memory in proportion to `q` (a few seconds and a list of 2000001 slots for `x^(1/1000000) + x` to order 2) but is not refused. A grid known up front to be fine skips straight to the peel, and with it the preprocessing (Apart treated `k^(1/100003)` as a generator of degree 100003 and did not finish). Only a grid that cannot exist is refused: a common denominator or an exponent past 64-bit integers reports `Series::pgrid`, and more slots than the machine's memory (or an active `MemoryConstrained`) can hold reports `General::nomem`.
 - **Apart preprocessing**: if the input contains `Power[p(x), -n]` for `p` a polynomial in `x`, run `Apart[f, x]` to decompose into partial fractions before expanding. Composite denominators like `1/((1-x)(1-2x)(1-3x))` then break up into geometric-series pieces that hit the monomial fast path. Gated by a polynomial check so non-rational denominators (e.g. `1/(Exp[x] - 1 - x)`) bypass Apart and fall through to the generic `so_inv` path. Also skipped when the input carries an **irrational algebraic number** (a radical of a literal number such as `Sqrt[3]` or `(-1)^(1/3)`, a `Root`, an `AlgebraicNumber`): Apart treats such a constant as an independent transcendental, never applies `Sqrt[3]^2 = 3` in its partial-fraction linear solve, and its cost grows steeply with the denominator's degree. The double pole of `1/(1 + x^2 + x^4)^2` at `1/2 + I Sqrt[3]/2`, shifted to `w^2 (6 - 6 I Sqrt[3] + ...)` of degree 8, spent over 120 s in Apart; the direct `so_inv` inversion takes milliseconds.
 
 **Branch-point expansion for inverse trig / hyperbolic heads** (reference-faithful). All eight `Arc*` heads expand at their branch points. Two mathematical families:
@@ -239,6 +240,126 @@ Examples:
 
 For expansion points that are not branch points (e.g. `Series[ArcSinh[x], {x, 1 + I, 3}]`, `Series[ArcSin[x], {x, 1/2, 3}]`), `series_expand` falls back to naive Taylor via repeated `D`. The fallback caps iterations and bails out on `Infinity` / `Indeterminate` derivatives so unknown heads cannot spin the engine. The singularity probe **evaluates** the substituted `f^(k)(x0)` with arithmetic warnings muted before testing for infinities, so an *unevaluated* pole produced by the substitution (e.g. `f[1/x]` at `x = 0` becoming `f[1/0]`) collapses to `ComplexInfinity` / `Indeterminate` and is detected cleanly — it no longer spills a spurious `Power::infy: 1/0` to stderr before the guard fires. So heads with no recognised expansion at the requested point (e.g. `Series[Gamma[x], {x, Infinity, 2}]`) return unevaluated silently rather than with a stray warning.
 
+### Branch points, non-analytic heads and asymptotics (v0.7428–v0.7442)
+
+Every expansion below is checked numerically on both sides of each cut and in
+complex directions about the point.
+
+- **Square-root branch points** of `ArcSin`, `ArcCos`, `ArcSinh`, `ArcCosh` carry
+  the radical exactly as `Sqrt[K (x - x0)]/Sqrt[x - x0]` in the coefficients
+  (`Series[ArcSin[x], {x, 1, 1}]` is `Pi/2 - Sqrt[2] Sqrt[1 - x] (x - 1)^(1/2)/
+  Sqrt[-1 + x] + O[x - 1]^(3/2)`), a plain constant when `K > 0` or the side of `x0` is
+  known; `f(x0)` sits inside the `SeriesData`, and the same expansion is used
+  composed under another head (`2 ArcSin[x]`). `ArcCosh`, cut along the real
+  axis at `-1` and at a zero of its argument, uses `Sqrt[z - 1]/Sqrt[1 - z]
+  ArcCos[z]`.
+- **Logarithmic branch points** (`ArcTanh`/`ArcCoth` at `+-1`, `ArcTan`/`ArcCot`
+  at `+-I`) keep the sheet correction when composed; the `+-Pi/2` constant of
+  `ArcCot[v]`, `ArcCoth[v]` follows a complex leading coefficient.
+- **`Log` and fractional powers of `c + w`**, `c` a negative real and `w` a tail
+  with non-real coefficients, follow the side of the cut through the locally
+  constant unit `Sqrt[-1/P] Sqrt[P] = +-I` (`P` the tail up to its first
+  non-real coefficient), a constant when the side is known. A residue read off
+  such an expansion carries the unit too.
+- `Exp`/`Sinh`/`Cosh` of a series whose constant holds `r Log[x - x0]` apply it
+  as `(x - x0)^r` (`Series[Exp[Log[x] + x], {x, 0, 3}]` is `x + x^2 + x^3/2 +
+  O[x]^4`).
+- **Non-analytic heads.** `Abs`, `Sign`, `Re`, `Im`, `Conjugate`, `Arg` are kept
+  as factors outside the series (`Series[Abs[x - 1] Exp[x], {x, 0, 3}]` is
+  `Abs[-1 + x] (1 + x + x^2/2 + x^3/6 + O[x]^4)`) unless the assumptions make
+  the argument real near `x0` with a known nonzero sign there. `Max`, `Min`,
+  `Clip`, `Boole`, `Floor`, `Ceiling`, `Round`, `IntegerPart`, `FractionalPart`,
+  `Mod`, `Quotient` expand on the branch they take at `x0` and decline at a jump,
+  including a jump inside a `Piecewise`/`If` condition. A Taylor coefficient is
+  never a `Derivative` of one of these heads.
+- **New expansions.** `BesselJ`/`BesselI` of symbolic or fractional order at a
+  zero of the argument (`x^n SeriesData[...]`, through
+  `Hypergeometric0F1Regularized`, which also expands); symbolic powers of a
+  vanishing base (`Series[Sin[x]^a, {x, 0, 4}]` is `x^a (1 - a x^2/6 + ...)`)
+  `LogGamma` at `0`; `PolyLog[2, u]` at `u = 1`; `LogIntegral` at `1`; Stirling
+  expansions at `Infinity` of products of `Gamma`, `Factorial`, `Pochhammer`,
+  `Binomial` (`Gamma[x]` is `E^(x (-1 + Log[x])) (Sqrt[2 Pi] Sqrt[1/x] + ...)`)
+  `Gudermannian`, `Haversine`, `DawsonF`, `BarnesG` and their inverses through
+  their new derivative rules.
+- **Truncated sums** (`Zeta` at its pole, `WeierstrassP`, Kelvin, `ExpIntegralE`,
+  `BesselY`) count their terms from the valuation of the inner argument, so a
+  Puiseux argument such as `x^(1/4)` no longer loses terms; `Zeta` at `0` gives
+  `Derivative[k][Zeta][0]/k!` past `k = 3` instead of zeros.
+- **At `+-Infinity`** the series variable is always `1/x` with coefficients free
+  of `x`; exponential and trigonometric prefactors stay outside
+  (`Series[ExpIntegralEi[2 x], {x, Infinity, 3}]` is `E^(2 x) (1/(2 x) + ...)`),
+  and the reflection to `-Infinity` substitutes into the coefficients too
+  (`Series[ArcSinh[x], {x, -Infinity, 4}]` has the constant `-Log[2] + Log[-1/x]`).
+  `Erf`, `Erfc` and the Fresnel integrals keep their exponential or oscillatory
+  tails; `Tanh` is `+-1 + O[1/x]^(n+1)`. The hand-written expansions need
+  constant parameters (`BesselJ[x, x]` stays unevaluated); `BesselJ`/`BesselY`
+  at order 1 state their `O(x^-3/2)` error; `BesselK[nu, c x]` at `0` and
+  `CosIntegral`/`CoshIntegral` at `0` use the principal branch on the whole cut
+  plane.
+- **Driver.** A short expansion widens its internal order (symbolic centres
+  included) until the requested order is reached; the leading-term form and an
+  expansion whose denominator vanishes to the whole internal order derive the
+  order they need from a valuation (`Series[x^13/(1 - x), x -> 0]` is
+  `x^13 + O[x]^14`, `Series[1/(x^20 + x^21), {x, 0, 0}]` is the Laurent series
+  from `x^-20`; see "Any number of terms"). Multivariate `Series` expands the
+  inner variables whatever shape the outer result has. `ComplexInfinity` and
+  complex `DirectedInfinity` centres expand a rational function in `1/x` and
+  otherwise stay unevaluated. There is no order limit (`Series::ordlim` is
+  gone): an order the machine cannot hold reports `General::nomem`. A series
+  about a complex point prints its base with the centre's signs (`x - 1 - I`).
+
+### Any number of terms
+
+`Series` returns as many terms as it is asked for. No fixed ceiling refuses an
+order, truncates a kernel, or lowers the `O`-term: an expensive expansion runs
+and takes longer, and `TimeConstrained` / `MemoryConstrained` are the way to
+bound it (every long loop polls them, so
+`TimeConstrained[Series[Exp[x], {x, 0, 10^7}], 1]` returns `$Aborted` within
+about a second, and `MemoryConstrained[Series[Exp[x], {x, 0, 10^8}], 10^8]`
+aborts up front).
+
+- **Removed limits.** The dense-grid maximum of 65536 slots behind
+  `Series::ordlim` (`Series[Exp[x], {x, 0, 10^5}]` was refused); the
+  symbolic-inverse size budget that stopped early and moved the `O`-term down
+  the 1024-term and order-200 gates of the truncated-sum rewrites (`Zeta` at its
+  pole, `WeierstrassP`, `BesselY`, `KelvinKer`/`Kei`, `ExpIntegralE`); the
+  4096-term limit of `f[SeriesData]` composition; the 20-term limit of
+  Taylor-via-`D` and of the outer Taylor composition (they returned fewer terms
+  than requested); the 40-term limit of the `MeijerG` Slater sum (the series
+  built from it had wrong coefficients past `x^40`); the round limits and the
+  work budget of the widening loops; `SeriesCoefficient`'s bounded
+  re-expansion.
+- **Widening.** A measured shortfall widens by exactly the shortfall. A
+  denominator (or fractional-power base) that vanishes to the whole internal
+  order, and a leading-term call whose coefficients are all zero, derive the
+  needed order from the valuation of that part alone: products, powers and
+  compositions add and multiply valuations, `F[u]` with `u -> 0` has the
+  valuation of `u` times the order of the zero of `F`, and a sum whose terms all
+  depend on `x` only through one inner expression `w` (a composition `g[f[x]]`
+  written out as a sum) has `m v(w)`, `m` the valuation of the sum as a function
+  of `w`. The deep cancellation `f[g[x]]/g[f[x]]` of the ISSAC '97 family, whose
+  denominator vanishes to `x^165`, widens to that order in one step. Only when
+  no valuation can be derived does the order double.
+- **Termination.** An expression analytic at the point (or Laurent or Puiseux
+  there) and not identically zero has a finite valuation, so the widening
+  reaches it. An identically zero expression is settled by the zero test after
+  the first blind round: `Series[Sin[x]^2 + Cos[x]^2 - 1, x -> 0]` is `0`, and
+  `1/(Sin[x]^2 + Cos[x]^2 - 1)` stays unevaluated at once. An essential
+  singularity (`Exp[-1/x^2]`) declines structurally and never widens. A
+  shortfall that does not shrink between two rounds (a kernel whose series is
+  inherently finite) keeps its honest `O`-term.
+- **Strategy thresholds that remain** choose between complete methods and never
+  change the answer: the plain versus polynomial-numerator recurrence of the
+  symbolic inverse, the numeric (`series_numeric.c`, up to order 4096) versus
+  exact path for inexact input, and the 65536-slot peel / presentation choice
+  for fine Puiseux grids.
+- **Speed at large orders.** Rational compositions with `Exp`, `Log`, `Sin`,
+  `Cos`, `Tan`, `Sinh`, `Cosh`, `Tanh`, `ArcTan`, `ArcTanh`, `ArcSin`,
+  `ArcSinh` use FLINT's Newton-iteration series functions instead of a kernel
+  composition; repeated subexpressions are expanded once per call (a memo keyed
+  by expression and order); the symbolic inverse runs on FLINT multivariate
+  polynomials over the coefficients' symbols and kernels.
+
 ### Exact arithmetic over Q
 
 When every coefficient is a rational number -- a polynomial or rational
@@ -252,10 +373,13 @@ product, and `Series[f[x], {x, 0, 25}]` for a sum of twelve 3-fold Sin/Tan/
 Sinh/Tanh compositions about 30 ms. An expanded polynomial at `0` is read off
 as its coefficient list, and a rational function over Q is expanded directly
 rather than through `Apart`. Series inversion is exact to the requested order
-for numeric coefficients (`SeriesCoefficient[Series[1/(1 - x - x^2), {x, 0,
-100}], 100]` is `Fibonacci[101]`); with symbolic coefficients it may stop
-early to bound expression growth, and the `O`-term then moves down to the
-last computed term.
+(`SeriesCoefficient[Series[1/(1 - x - x^2), {x, 0, 100}], 100]` is
+`Fibonacci[101]`), symbolic coefficients included: past a short expansion, or
+once the plain recurrence's unexpanded coefficients start to nest, the
+numerators `c_k = b_k a0^(k+1)` are computed as canonical polynomials (on FLINT
+multivariate polynomials when every coefficient is a polynomial over Q in
+symbols and kernels), so `Series[1/(1 + a x + b x^2 + Sin[x]), {x, 0, 200}]`
+has all 201 terms.
 
 ### Branch switches (unreleased: c-c3)
 

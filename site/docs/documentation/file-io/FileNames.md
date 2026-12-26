@@ -124,6 +124,7 @@ Out[8]= {}
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
+- Tests: [`tests/test_sciio_adversarial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sciio_adversarial.c)
 
 ## Notes & additional examples
 

@@ -13,6 +13,10 @@ parses input (a String) as Mathilda input and returns the resulting expression a
 
 uses interpretation rules for the specified form: InputForm or FullForm (a line break ends a statement) or StandardForm (line breaks are whitespace).
 
+**`ToExpression[boxes]`**
+
+or ToExpression\[boxes, form\] reads and evaluates StandardForm (the default) or TraditionalForm boxes; boxes that do not parse give ToExpression::esntx and $Failed.
+
 **`ToExpression[input, form, h]`**
 
 wraps the head h around the parsed statements before evaluation: ToExpression\["a = 2\n b = 3", InputForm, Hold\] is Hold\[a = 2, b = 3\].

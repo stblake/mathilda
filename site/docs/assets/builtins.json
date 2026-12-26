@@ -3892,7 +3892,7 @@
     "category": "File I/O",
     "slug": "file-io",
     "status": "Stable",
-    "summary": "Export[\"file\", obj] writes obj to a file, choosing the format from the file extension; Export[\"file\", obj, \"FMT\"] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. The text formats \"Text\" (the default for .txt: a string as its characters, a list one element per line, anything else in input form), \"Lines\" (one element per line) and \"String\" (the bytes exactly) write what Import reads back in the same format. Returns the file name, so Import[Export[f, img]] round-trips; $Failed with Export::nodir or OpenWrite::noopen when the file cannot be written, and Export::infer for a name with no extension and no format.",
+    "summary": "Export[\"file\", obj] writes obj to a file, choosing the format from the file extension; Export[\"file\", obj, \"FMT\"] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. The text formats \"Text\" (the default for .txt: a string as its characters, a list one element per line, anything else in input form), \"Lines\" (one element per line) and \"String\" (the bytes exactly) write what Import reads back in the same format.",
     "url": "documentation/file-io/Export/"
   },
   {
@@ -7468,8 +7468,16 @@
     "category": "Assignment and Rules",
     "slug": "assignment-and-rules",
     "status": "Stable",
-    "summary": "MakeBoxes[expr, form] is the low-level box construction for expr in form.",
+    "summary": "MakeBoxes[expr, form] constructs boxes without evaluating expr.",
     "url": "documentation/assignment-and-rules/MakeBoxes/"
+  },
+  {
+    "name": "MakeExpression",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "MakeExpression[boxes, form] reads boxes into HoldComplete[expr].",
+    "url": "documentation/other-advanced/MakeExpression/"
   },
   {
     "name": "MangoldtLambda",
@@ -11822,6 +11830,14 @@
     "status": "Stable",
     "summary": "Timing[expr] evaluates expr, and returns a list of the time in seconds used, together with the result obtained.",
     "url": "documentation/time-and-date/Timing/"
+  },
+  {
+    "name": "ToBoxes",
+    "category": "Other & Advanced",
+    "slug": "other-advanced",
+    "status": "Stable",
+    "summary": "ToBoxes[expr, form] evaluates expr and constructs boxes.",
+    "url": "documentation/other-advanced/ToBoxes/"
   },
   {
     "name": "ToCharacterCode",

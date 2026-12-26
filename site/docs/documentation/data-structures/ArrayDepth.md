@@ -81,7 +81,7 @@ Out[7]= 2
 - Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
 - Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
 - Tests: [`tests/test_number_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_number_atomicity.c)
-- Tests: [`tests/test_sparsearray.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparsearray.c)
+- Tests: [`tests/test_sciio.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sciio.c)
 
 ## Notes & additional examples
 
