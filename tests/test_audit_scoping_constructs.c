@@ -67,7 +67,8 @@ static void test_wave4_g4_scoping(void) {
     audit_chk("Block#2", "Block[{bx = 1, by}, {bx, by}]", "{1, by}");
     audit_run("r1g4 = Module[{vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv = 1}, Hold[vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv]]; r2g4 = Module[{vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv = 2}, Hold[vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv]]");
     audit_chk("Module#1", "{ReleaseHold[r1g4], ReleaseHold[r2g4]}", "{1, 2}");
-    audit_chk("With#3", "Check[With[{x}, x], fired, With::lvset]", "fired");
+    audit_chk("With#3", "Check[With[{x}, x], fired, With::lvws]", "fired");
+    audit_chk("With#3", "Check[With[{f[1] = 2}, 3], fired, With::lvset]", "fired");
     audit_chk("With#3", "Quiet[{With[{x}, x], With[{1 = 2}, 3], With[{f[1] = 2}, 3]}]", "{With[{x}, x], With[{1 = 2}, 3], With[{f[1] = 2}, 3]}");
     audit_chk("With#4", "With[{x = 1}, {y = x + 1}, y]", "2");
     audit_chk("With#4", "With[{x = 1}, {y = x + 1}, {z = y + x}, {x, y, z}]", "{1, 2, 3}");
@@ -75,6 +76,29 @@ static void test_wave4_g4_scoping(void) {
     audit_chk("Unique#1", "Quiet[{Unique[\"a b\"], Unique[\"\"]}]", "{Unique[\"a b\"], Unique[\"\"]}");
     audit_chk("Unique#2", "Attributes[Evaluate[Unique[yg4, {Flat, Orderless}]]]", "{Flat, Orderless, Temporary}");
     audit_chk("Unique#2", "Attributes[Evaluate[Unique[yg4, Temporary]]]", "{Temporary}");
+}
+
+/* Issue #232: x := v is a local spec of Module and Block, as of With: held,
+ * re-evaluated at each use; in Module it refers to the symbols outside, in
+ * Block it sees the Block's own locals.  Reference values throughout. */
+static void test_issue232_delayed_locals(void) {
+    audit_chk("#232", "Module[{c := {1, 2}}, c]", "{1, 2}");
+    audit_chk("#232", "Block[{c := {1, 2}}, c]", "{1, 2}");
+    audit_chk("#232", "With[{c := {1, 2}}, c]", "{1, 2}");
+    audit_chk("#232", "n232 = 0; Module[{c := (n232 = n232 + 1)}, c; c; c]; n232", "3");
+    audit_chk("#232", "n232 = 0; Block[{c := (n232 = n232 + 1)}, c; c; c]; n232", "3");
+    audit_chk("#232", "Module[{a232 = 1, b := a232}, {a232, b}]", "{1, a232}");
+    audit_chk("#232", "Block[{a232 = 1, b := a232}, b]", "1");
+    audit_chk("#232", "q232 = 5; Module[{c := q232^2}, q232 = 3; c]", "9");
+    audit_chk("#232", "Module[{c := 1}, c = 5; c]", "5");
+    audit_chk("#232", "Block[{c232 := 7}, OwnValues[c232]]", "{HoldPattern[c232] :> 7}");
+    audit_chk("#232", "MatchQ[Module[{c := x232}, OwnValues[c]], {Verbatim[HoldPattern][_Symbol] :> x232}]",
+              "True");
+    audit_chk("#232", "c232", "c232");                /* the Block restored it */
+    audit_chk("#232", "Check[Module[{c := 1, c = 2}, c], fired, Module::dup]", "fired");
+    audit_chk("#232", "Check[Module[{f[x_] := x^2}, 1], fired, Module::lvset]", "fired");
+    audit_chk("#232", "Check[Block[{f[x] := 2}, 1], fired, Block::lvset]", "fired");
+    audit_chk("#232", "Quiet[Module[{f[x_] := x^2}, 1]]", "Module[{f[x_] := x^2}, 1]");
 }
 
 /* Wave 5 G4: argument counts, ::lvlist for a non-List spec, ::dup. */
@@ -108,6 +132,7 @@ int main(void) {
     TEST(test_with_pattern_names);
     TEST(test_with_capture);
     TEST(test_wave4_g4_scoping);
+    TEST(test_issue232_delayed_locals);
     TEST(test_wave5_g4_scoping);
     TEST(test_wave6_g1_scoping);
     return audit_finish("audit_scoping_constructs");

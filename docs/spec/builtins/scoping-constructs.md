@@ -20,6 +20,7 @@ enclosing `With` or `Function` substitutes into an iterator spec too:
 Implements lexical scoping by creating unique local variables.
 - `Module[{x, y, ...}, expr]`
 - `Module[{x = x0, ...}, expr]`
+- `Module[{x := x0, ...}, expr]`
 
 **Features**:
 - `HoldAll`, `Protected`.
@@ -60,7 +61,8 @@ Out[1]= 3
 In[2]:= x
 Out[2]= 1
 ```
-- **A malformed local is rejected** (audit Block#2): an entry that is neither a symbol nor `sym = v` (`Module[{f[1]}, 2]`) issues `Module::lvsym` and the call stays unevaluated. Local names of any length stay unique (audit Module#1).
+- **A delayed local** `x := x0` holds `x0` unevaluated and evaluates it at each use, as in the reference (issue #232): `n = 0; Module[{c := (n = n + 1)}, c; c; c]; n` is `3`. Its value is not renamed: it refers to the symbols outside, so `Module[{a = 1, b := a}, {a, b}]` is `{1, a}`. `OwnValues` shows the local's rule as `:>`.
+- **A malformed local is rejected** (audit Block#2): an entry that is neither a symbol nor an assignment to one (`Module[{f[1]}, 2]`) issues `Module::lvsym`, an assignment to a non-symbol (`Module[{f[x_] := x^2}, 1]`) `Module::lvset`, and the call stays unevaluated. Local names of any length stay unique (audit Module#1).
 
 ## Conditions at the end of a scoping construct
 In a definition, a right-hand side that is `Module`, `With` or `Block`
@@ -94,6 +96,7 @@ f[2] /. f[x_] :> (Null; 0 /; OddQ[x])          (* f[2] *)
 Implements dynamic scoping by temporarily overriding symbol values.
 - `Block[{x, y, ...}, expr]`
 - `Block[{x = x0, ...}, expr]`
+- `Block[{x := x0, ...}, expr]`
 
 **Features**:
 - `HoldAll`, `Protected`.
@@ -113,7 +116,8 @@ Implements dynamic scoping by temporarily overriding symbol values.
   with `f[a_] := a^2`, `Block[{f}, f[3]]` is `9`. Before, the fixed-point stamp
   made while the symbol was blocked survived the restore, so these came back
   as `x + y` and `f[3]`.
-- **A malformed local is rejected** (audit Block#2): `Block[{1}, 2]` issues `Block::lvsym` and stays unevaluated.
+- **A delayed local** `x := x0` holds `x0` and evaluates it at each use (issue #232), with the Block's locals in force: `Block[{a = 1, b := a}, b]` is `1`. The symbol's own definitions are restored on exit as for any local.
+- **A malformed local is rejected** (audit Block#2): `Block[{1}, 2]` issues `Block::lvsym`, `Block[{f[x] := 2}, 1]` `Block::lvset`, and the call stays unevaluated.
 - **A Locked symbol cannot be localized** (issue #170), as in the reference: `Block[{s}, ...]`
   issues `Block::lockv` and `Block[{s = v}, ...]` `Block::lockt`, and the Block stays
   unevaluated. `Table`, `Module` and `With` are not affected.

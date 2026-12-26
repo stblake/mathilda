@@ -4475,8 +4475,11 @@ void info_init(void) {
         "ClearAttributes[s, {attr1, attr2, ...}] removes several attributes at a time.\n"
         "ClearAttributes[{s1, s2, ...}, attrs] removes attributes from several symbols at a time.");
     symtab_set_docstring("CompoundExpression", "expr1; expr2; ... evaluates its arguments in sequence, returning the last result.");
-    symtab_set_docstring("Module", "Module[{x, y, ...}, expr] specifies that x, y, ... are local variables.");
-    symtab_set_docstring("Block", "Block[{x, y, ...}, expr] evaluates expr with local values for x, y, ....");
+    symtab_set_docstring("Module", "Module[{x, y, ...}, expr] specifies that x, y, ... are local variables. "
+        "Module[{x = x0, ...}, expr] gives x the initial value x0; Module[{x := x0, ...}, expr] the delayed value x0, "
+        "evaluated at each use (referring to the symbols outside the Module).");
+    symtab_set_docstring("Block", "Block[{x, y, ...}, expr] evaluates expr with local values for x, y, .... "
+        "Block[{x = x0, ...}, expr] gives x the value x0 for the duration; Block[{x := x0, ...}, expr] the delayed value x0.");
     symtab_set_docstring("With", "With[{x = x0, ...}, expr] specifies that x should be replaced by x0 throughout expr.");
     symtab_set_docstring("Unique", "Unique[x] generates a new symbol x$nnn (numbered by $ModuleNumber); Unique[\"x\"] generates xnnn; Unique[] generates $nnn; Unique[{x, ...}] gives a list of fresh symbols. Each is Temporary and never previously used.");
     symtab_set_docstring("Return",

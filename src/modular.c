@@ -945,12 +945,13 @@ Expr* scoping_avoid_values(Expr* e, Expr* const* vals, size_t nvals,
 
 /* The local a binding-list entry names: a bare Symbol or Set[sym, v] (and, for
  * With, SetDelayed[sym, v]); NULL for any other shape. */
-static const char* scoping_entry_name(const Expr* v, bool delayed_ok) {
-    if (v->type == EXPR_SYMBOL) return delayed_ok ? NULL : v->data.symbol.name;
+static const char* scoping_entry_name(const Expr* v, bool is_with) {
+    if (v->type == EXPR_SYMBOL) return is_with ? NULL : v->data.symbol.name;
     if (v->type != EXPR_FUNCTION || v->data.function.arg_count != 2
         || v->data.function.head->type != EXPR_SYMBOL) return NULL;
     const char* h = v->data.function.head->data.symbol.name;
-    if (h != SYM_Set && !(delayed_ok && h == SYM_SetDelayed)) return NULL;
+    /* x := v is a local spec of all three, as in the reference (issue #232) */
+    if (h != SYM_Set && h != SYM_SetDelayed) return NULL;
     const Expr* l = v->data.function.args[0];
     return l->type == EXPR_SYMBOL ? l->data.symbol.name : NULL;
 }
@@ -1008,8 +1009,9 @@ static bool block_reject_locked(Expr* vars) {
     return false;
 }
 
-/* Is every entry of the binding list `vars` a well-formed local spec (a Symbol
- * or Set[sym, v] for Module/Block; Set/SetDelayed[sym, v] for With)?  Else
+/* Is every entry of the binding list `vars` a well-formed local spec (a Symbol,
+ * Set[sym, v] or SetDelayed[sym, v] for Module/Block; Set/SetDelayed[sym, v]
+ * for With)?  Else
  * report Head::lvsym (Module, Block) or With::lvset and return true: the
  * construct stays unevaluated, as in the reference.  Skipping the entry, as
  * this did before, silently ran the body with the spec ignored (audit Block#2,
@@ -1021,10 +1023,23 @@ static bool scoping_reject_bad_specs(const char* head, Expr* vars, bool is_with)
         if (scoping_entry_name(v, is_with)) continue;
         char* spec = expr_to_string(vars);
         char* bad = expr_to_string(v);
-        if (is_with)
+        /* the reference's three messages: an assignment to a non-symbol
+         * (lvset), a With variable without a value (lvws), anything else
+         * (lvsym) */
+        bool assign = v->type == EXPR_FUNCTION && v->data.function.arg_count == 2
+                      && v->data.function.head->type == EXPR_SYMBOL
+                      && (v->data.function.head->data.symbol.name == SYM_Set
+                          || v->data.function.head->data.symbol.name == SYM_SetDelayed);
+        if (assign) {
+            char* lhs = expr_to_string(v->data.function.args[0]);
             mth_message(head, "lvset",
-                        "Local variable specification %s contains %s, which is not an assignment to a symbol.",
-                        spec ? spec : "", bad ? bad : "");
+                        "Local variable specification %s contains %s, which is an assignment to %s; only assignments to symbols are allowed.",
+                        spec ? spec : "", bad ? bad : "", lhs ? lhs : "");
+            free(lhs);
+        } else if (is_with && v->type == EXPR_SYMBOL)
+            mth_message(head, "lvws",
+                        "Variable %s in local variable specification %s requires a value.",
+                        bad ? bad : "", spec ? spec : "");
         else
             mth_message(head, "lvsym",
                         "Local variable specification %s contains %s, which is not a symbol or an assignment to a symbol.",
@@ -1060,6 +1075,14 @@ static void module_number_digits(char* out, long long v) {
     if (v < 0) out[k++] = '-';
     while (n) out[k++] = tmp[--n];
     out[k] = '\0';
+}
+
+/* Mark the OwnValue rule `lhs` of `def` as a delayed one (x := v), so
+ * OwnValues shows it as :> -- its stored value is the held v, re-evaluated at
+ * every use either way. */
+static void scoping_mark_delayed(SymbolDef* def, const Expr* lhs) {
+    for (Rule* r = def ? def->own_values : NULL; r; r = r->next)
+        if (expr_eq(r->pattern, (Expr*)lhs)) { r->delayed = 1; return; }
 }
 
 Expr* builtin_module(Expr* res) {
@@ -1098,6 +1121,7 @@ Expr* builtin_module(Expr* res) {
         Expr* v = vars->data.function.args[i];
         const char* orig_name = NULL;
         Expr* init_val = NULL;
+        bool delayed = false;
 
         if (v->type == EXPR_SYMBOL) {
             orig_name = v->data.symbol.name;
@@ -1109,6 +1133,15 @@ Expr* builtin_module(Expr* res) {
                  * body is skipped); the locals made so far are released below. */
                 if (eval_is_inflight_unwind(init_val)) { module_thrown = init_val; break; }
             }
+        } else if (v->type == EXPR_FUNCTION && v->data.function.head->data.symbol.name == SYM_SetDelayed
+                   && v->data.function.arg_count == 2
+                   && v->data.function.args[0]->type == EXPR_SYMBOL) {
+            /* x := v: the local holds v unevaluated and evaluates it at each
+             * use.  As in the reference, v is not renamed: it refers to the
+             * symbols outside (Module[{a = 1, b := a}, {a, b}] is {1, a}). */
+            orig_name = v->data.function.args[0]->data.symbol.name;
+            init_val = expr_copy(v->data.function.args[1]);
+            delayed = true;
         }
 
         if (orig_name) {
@@ -1147,6 +1180,7 @@ Expr* builtin_module(Expr* res) {
                     symtab_bind_fresh_local(ld, new_node->replacement, init_val);
                 else
                     symtab_add_own_value_def(ld, new_node->replacement, init_val);
+                if (delayed) scoping_mark_delayed(ld, new_node->replacement);
             }
         }
     }
@@ -1555,6 +1589,7 @@ void* mth_block_enter(Expr* const* specs, size_t n) {
         Expr* v = specs[i];
         const char* name = NULL;
         Expr* init_val = NULL;
+        bool delayed = false;
 
         if (v->type == EXPR_SYMBOL) {
             name = v->data.symbol.name;
@@ -1566,6 +1601,14 @@ void* mth_block_enter(Expr* const* specs, size_t n) {
                  * (mth_block_thrown) skips the body and restores the frame. */
                 if (eval_is_inflight_unwind(init_val)) { frame->thrown = init_val; break; }
             }
+        } else if (v->type == EXPR_FUNCTION && v->data.function.head->data.symbol.name == SYM_SetDelayed
+                   && v->data.function.arg_count == 2
+                   && v->data.function.args[0]->type == EXPR_SYMBOL) {
+            /* x := v (issue #232): held, evaluated at each use -- with the
+             * Block's own locals in force (dynamic scope). */
+            name = v->data.function.args[0]->data.symbol.name;
+            init_val = expr_copy(v->data.function.args[1]);
+            delayed = true;
         }
 
         if (name) {
@@ -1610,7 +1653,8 @@ void* mth_block_enter(Expr* const* specs, size_t n) {
             }
 
             if (init_val) {
-                symtab_add_own_value(name, (v->type == EXPR_SYMBOL ? v : v->data.function.args[0]), init_val);
+                symtab_add_own_value_as(name, (v->type == EXPR_SYMBOL ? v : v->data.function.args[0]),
+                                        init_val, delayed);
                 expr_free(init_val);
             }
         }
