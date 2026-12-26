@@ -978,7 +978,7 @@ static void mpfr_put_precision_mark(mpfr_prec_t bits) {
 
 /* InputForm / FullForm text of an MPFR real, which re-reads to the same
  * value at the same precision. */
-static void print_mpfr_input(const mpfr_t x) {
+static void print_mpfr_input(const mpfr_t x, bool box) {
     mpfr_prec_t bits = mpfr_get_prec(x);
     if (!mpfr_number_p(x)) { print_mpfr_display(x, false); return; }
     if (bits == 53 && !mpfr_zero_p(x)) { print_mpfr_machine(x, true, false); return; }
@@ -988,7 +988,7 @@ static void print_mpfr_input(const mpfr_t x) {
         return;
     }
     /* 1 + ceil(bits log10 2) digits name every bits-bit value uniquely. */
-    long n = 1 + (long)ceil((double)bits * MTH_LOG10_2);
+    long n = box ? mpfr_known_digits(bits) : 1 + (long)ceil((double)bits * MTH_LOG10_2);
     long e = 0;
     char* D = mpfr_sig_digits(x, n, MPFR_RNDN, &e);
     if (!D) { printf("<mpfr print error>"); return; }
@@ -1145,7 +1145,7 @@ void expr_print_fullform(Expr* e) {
         case EXPR_MPFR:
             /* Display: every known digit, trailing zeros included;
              * InputForm/FullForm: the re-readable digits`prec spelling. */
-            if (g_inputform_depth > 0) print_mpfr_input(e->data.mpfr);
+            if (g_inputform_depth > 0) print_mpfr_input(e->data.mpfr,false);
             else print_mpfr_display(e->data.mpfr, false);
             break;
 #endif
@@ -2881,6 +2881,23 @@ char* expr_to_string_inputform_display(Expr* e) {
     g_apply_formats = saved_af;
     expr_free(wrapper);
     return out;
+}
+
+/* A box displays known digits. InputForm adds guard digits so the
+ * value can be reconstructed at the original bit precision. */
+char* print_box_atom(Expr* e) {
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) {
+        StrCapture* c = str_capture_open();
+        if (c) {
+            FILE* prev = mth_out_push(c->f);
+            print_mpfr_input(e->data.mpfr,true);
+            mth_out_pop(prev);
+            return str_capture_finish(c);
+        }
+    }
+#endif
+    return expr_to_string(e);
 }
 
 char* expr_to_string_fullform(Expr* e) {

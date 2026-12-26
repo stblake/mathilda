@@ -55,6 +55,49 @@ static void held_products(void) {
     assert_eval_leak_free("MakeExpression[MakeBoxes[(a/b/c)/d]]");
 }
 
+static void operators(void) {
+    assert_eval_eq("MakeBoxes[-(-a)] === RowBox[{\"-\",RowBox[{\"(\","
+                   "RowBox[{\"-\",\"a\"}],\")\"}]}]", "True", 0);
+    assert_eval_eq("MakeBoxes[n!!] === RowBox[{\"n\",\"!!\"}]", "True", 0);
+    assert_eval_eq("MakeBoxes[x_:0] === RowBox[{\"x_\",\":\",\"0\"}]", "True", 0);
+    assert_eval_eq("MakeBoxes[##&] === RowBox[{\"##1\",\"&\"}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[(-i)++]] === HoldComplete[(-i)++]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[++j]] === HoldComplete[++j]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[(a&&b)&&c]] === HoldComplete[(a&&b)&&c]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[(a;b);c]] === HoldComplete[(a;b);c]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[x\\[Element]Reals]] === HoldComplete[Element[x,Reals]]",
+                   "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[RightArrow[a,b]]] === HoldComplete[RightArrow[a,b]]",
+                   "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[(u\\[Cross]v)\\[Union]w]] === "
+                   "HoldComplete[Union[Cross[u,v],w]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[f::usage]] === HoldComplete[MessageName[f,\"usage\"]]",
+                   "True", 0);
+#if UP_VALUES
+    assert_eval_leak_free("MakeExpression[MakeBoxes[TagSetDelayed[f,f[x_],x]]]");
+#endif
+}
+
+static void order_and_precision(void) {
+    assert_eval_eq("MakeBoxes[1+x^2,TraditionalForm] === "
+                   "RowBox[{SuperscriptBox[\"x\",\"2\"],\"+\",\"1\"}]", "True", 0);
+    assert_eval_eq("MakeBoxes[x^(-3/2)] === SuperscriptBox[\"x\","
+                   "RowBox[{RowBox[{\"-\",\"3\"}],\"/\",\"2\"}]]", "True", 0);
+    assert_eval_eq("ToBoxes[x^(-3/2)] === FractionBox[\"1\",SuperscriptBox[\"x\","
+                   "RowBox[{\"3\",\"/\",\"2\"}]]]", "True", 0);
+    assert_eval_eq("ToBoxes[-2 I] === RowBox[{RowBox[{\"-\",\"2\"}],\" \","
+                   "\"\\[ImaginaryI]\"}]", "True", 0);
+    assert_eval_eq("MakeBoxes[123456789.123] === \"1.23456789123`*^8\"", "True", 0);
+    assert_eval_eq("MakeBoxes[0.00001] === \"0.00001`\"", "True", 0);
+    assert_eval_eq("MakeBoxes[0.000001] === \"1.`*^-6\"", "True", 0);
+#ifdef USE_MPFR
+    assert_eval_eq("MakeBoxes[1.5`20] === \"1.5`20.\"", "True", 0);
+#endif
+    assert_eval_eq("MakeExpression[MakeBoxes[Log[2,x],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[Log[2,x]]", "True", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[ArcTan[x],TraditionalForm],TraditionalForm]");
+}
+
 static void invalid_input(void) {
     assert_eval_eq("Head[MakeExpression[RowBox[{\"x\",\"+\"}]]]", "ErrorBox", 0);
     assert_eval_eq("Head[MakeExpression[RowBox[{}]]]", "ErrorBox", 0);
@@ -65,6 +108,9 @@ static void invalid_input(void) {
 }
 
 static void nested_rules(void) {
+    assert_eval_eq("dest=0;MakeExpression[MakeBoxes[Put[x,dest++]]];dest", "0", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Put[a,Divide[x,y]]]] === "
+                   "HoldComplete[Put[a,Divide[x,y]]]", "True", 0);
     assert_eval_eq("hits=0;tick[]:=(hits++;2);MakeBoxes[tick[]];hits", "0", 0);
     assert_eval_eq("ToBoxes[tick[]];hits", "1", 0);
     assert_eval_eq("MakeExpression[MakeBoxes[tick[]]];hits", "1", 0);
@@ -82,6 +128,8 @@ int main(void) {
     TEST(layout);
     TEST(read_back);
     TEST(held_products);
+    TEST(operators);
+    TEST(order_and_precision);
     TEST(invalid_input);
     TEST(nested_rules);
     return 0;

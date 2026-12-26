@@ -1783,6 +1783,7 @@ bool box_extend_row(Expr** left, const char* h, Expr* right) {
     bool compare = is_chain_compare_head(h) || h == SYM_Unequal;
     if ((compare || is_nary_compare_head(h) || h == SYM_Plus || h == SYM_Times ||
          h == SYM_Dot || h == SYM_And || h == SYM_Or || h == SYM_Alternatives ||
+         h == SYM_Composition || h == SYM_RightComposition || box_named_flat(h) ||
          h == SYM_StringJoin || h == SYM_CompoundExpression || h == SYM_NonCommutativeMultiply) &&
         extend_flat_head(*left,h,right)) return true;
     return compare && fold_into_inequality(left,h,right);

@@ -65,9 +65,23 @@ automatically define an inverse.
 
 The built-in layouts cover atoms, arithmetic, calls, lists, comparisons,
 rules, logical operators, derivatives, factorials, parts, subscripts,
-pure functions and `HoldForm`. A rectangular list in `TraditionalForm`
-uses a parenthesized grid. The reader recognizes the `Subsuperscript`
-template and keeps other named templates as data. It does not implement
-user-defined template interpretation or preserve arbitrary styling options.
-These functions construct and interpret box expressions. The notebook
-renderer and the syntax for linear box escapes are unchanged.
+patterns, increments, pure functions and `HoldForm`. Named infix operators
+use the parser's character table. Repeated operators can need explicit
+parentheses even when their arguments have the same precedence.
+
+`TraditionalForm` can reorder sums and products for display. For example,
+`1 + x^2` displays the power before the constant. A rectangular list uses a
+parenthesized grid. Machine numbers use scientific notation when the decimal
+exponent is at most −6 or at least 6.
+
+The reader recognizes built-in templates for number domains, `Abs`, `Mod`,
+`Subsuperscript`, transposes and conjugation. It keeps unknown named templates
+as data. `Put` and `PutAppend` use a held `InterpretationBox` for a non-string
+destination. Use `MakeExpression` to inspect such input without writing a
+file. `ToExpression` can execute the resulting operation.
+
+General template interpretation, arbitrary styling options and notebook
+rendering are outside this interface. Linear box escapes retain their text
+input path. For a reproducible set of operator examples, run
+`python3 tools/box_operator_checks.py examples.m` from the repository root.
+Add `--nested` to generate the larger held read-back set.
