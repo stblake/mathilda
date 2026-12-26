@@ -34,6 +34,10 @@
 #include "memacct.h"
 #include "core.h"                 /* tc_deadline_passed, tc_note_deadline, tc_async_defer_* */
 #include "term/term_interrupt.h"  /* mth_interrupt_should_stop */
+#include "mtime.h"                /* mth_mono_seconds */
+#ifdef USE_MPFR
+#include <mpfr.h>
+#endif
 
 
 /* ================================================================== types */
@@ -1101,15 +1105,41 @@ static int infinity_sign(const Expr* e)
     return 0;
 }
 
+/* A machine-precision real held as MPFR: the numeric tower keeps a machine
+ * number outside the normal double range (a subnormal) as a 53-bit MPFR, but
+ * it is still a double -- the one an imported file gave, or one arithmetic
+ * produced -- and is written as one. Only the machine-precision class (at
+ * most 53 bits) with a finite double image qualifies: an arbitrary-precision
+ * number must be N'd to machine precision first, like an exact one. */
+static bool machine_mpfr(const Expr* e, double* out)
+{
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR && mpfr_get_prec(e->data.mpfr) <= 53) {
+        double d = mpfr_get_d(e->data.mpfr, MPFR_RNDN);
+        if (isfinite(d) || mpfr_inf_p(e->data.mpfr)) {
+            if (out) *out = d;
+            return true;
+        }
+    }
+#else
+    (void)e; (void)out;
+#endif
+    return false;
+}
+
+static bool is_real_leaf(const Expr* e)
+{
+    return e->type == EXPR_REAL || e->type == EXPR_INTEGER || machine_mpfr(e, NULL);
+}
+
 static int leaf_kind(const Expr* e)
 {
     if (e->type == EXPR_INTEGER) return 1;
-    if (e->type == EXPR_REAL) return 2;
+    if (e->type == EXPR_REAL || machine_mpfr(e, NULL)) return 2;
     if (is_head(e, SYM_Complex) && e->data.function.arg_count == 2) {
         const Expr* a = e->data.function.args[0];
         const Expr* b = e->data.function.args[1];
-        if ((a->type == EXPR_REAL || a->type == EXPR_INTEGER) && (b->type == EXPR_REAL || b->type == EXPR_INTEGER))
-            return 3;
+        if (is_real_leaf(a) && is_real_leaf(b)) return 3;
         return 0;
     }
     if (e->type == EXPR_SYMBOL && (e->data.symbol.name == SYM_True || e->data.symbol.name == SYM_False)) return 4;
@@ -1149,8 +1179,10 @@ static bool kind_fn(const Expr* leaf, int64_t k, void* vctx)
 
 static double leaf_real(const Expr* e)
 {
+    double d;
     if (e->type == EXPR_INTEGER) return (double)e->data.integer;
     if (e->type == EXPR_REAL) return e->data.real;
+    if (machine_mpfr(e, &d)) return d;
     {
         int sg = infinity_sign(e);
         if (sg) return sg > 0 ? INFINITY : -INFINITY;
