@@ -1,0 +1,728 @@
+/* Box trees are ordinary expressions. Walk borrowed source nodes and return
+ * owned trees. No part of an input expression is evaluated for layout. */
+#include "boxes.h"
+#include "common.h"
+#include "checked_alloc.h"
+#include "sym_intern.h"
+#include "arithmetic.h"
+#include "message.h"
+#include "print.h"
+#include "stack_guard.h"
+#include "sym_names.h"
+#include "symtab.h"
+#include "utf8.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+typedef struct {
+    const char* form;
+    bool traditional;
+    bool evaluated;
+    unsigned rewrites;
+} Layout;
+
+typedef struct {
+    const char* head;
+    int precedence;
+    size_t side;
+} Parent;
+
+static Expr* walk(Layout* l, Expr* e, const Parent* parent);
+static Expr* operand(Layout* l, Expr* e, const char* head, int prec, size_t side) {
+    Parent parent = {head, prec, side};
+    return walk(l, e, &parent);
+}
+
+
+static bool integer(Expr* e, int64_t n) {
+    return e->type == EXPR_INTEGER && e->data.integer == n;
+}
+
+/* The expression constructor adopts children and copies the pointer array. */
+static Expr* node(const char* head, Expr** a, size_t n) {
+    return expr_new_function(expr_new_symbol(head), a, n);
+}
+#define BOX(h, ...) node(h, (Expr*[]){__VA_ARGS__}, sizeof((Expr*[]){__VA_ARGS__})/sizeof(Expr*))
+#define ROW(...) BOX(SYM_RowBox, BOX(SYM_List, __VA_ARGS__))
+
+static Expr* text(const char* s) { return expr_new_string(s); }
+
+static Expr* glyph(const char* name) {
+    char b[5];
+    long cp = u8_named_char(name, strlen(name));
+    if (cp < 0) return text(name);
+    return expr_new_string_n(b, u8_encode((uint32_t)cp, b));
+}
+
+static Expr* row(Expr** v, size_t n) {
+    Expr* r = n == 1 ? v[0] : BOX(SYM_RowBox, node(SYM_List, v, n));
+    free(v);
+    return r;
+}
+
+static Expr* group(Expr* inside) {
+    return ROW(text("("), inside, text(")"));
+}
+
+static Expr* commas(Layout* l, Expr** a, size_t n) {
+    if (!n) return text("");
+    Expr** v = mth_xmalloc((2*n-1) * sizeof(*v));
+    for (size_t i = 0; i < n; i++) {
+        if (i) v[2*i-1] = text(",");
+        v[2*i] = walk(l, a[i], 0);
+    }
+    return row(v, 2*n-1);
+}
+
+static Expr* delimit(Layout* l, Expr* left, Expr** a, size_t n, Expr* right) {
+    if (!n) return ROW(left, right);
+    return ROW(left, commas(l, a, n), right);
+}
+
+static Expr* atom(Expr* e) {
+    if (e->type == EXPR_SYMBOL) {
+        const char* s = e->data.symbol.name;
+        if (s == SYM_Pi) return glyph("Pi");
+        if (s == SYM_E) return glyph("ExponentialE");
+        if (s == SYM_I) return glyph("ImaginaryI");
+        if (s == SYM_Infinity) return glyph("Infinity");
+    }
+    char* s = e->type == EXPR_REAL ? expr_to_string_inputform_display(e) : expr_to_string(e);
+    Expr* result;
+    if (e->type == EXPR_REAL && !strchr(s, '`')) {
+        char* exp = strstr(s, "*^");
+        size_t split = exp ? (size_t)(exp-s) : strlen(s);
+        size_t digits = split;
+        if (digits >= 2 && !strncmp(s+digits-2, ".0", 2)) digits--;
+        char* buf = malloc(strlen(s)+2);
+        if (buf) {
+            memcpy(buf,s,digits);
+            buf[digits] = 96; /* precision marker before a scientific exponent */
+            strcpy(buf+digits+1,s+split);
+            free(s);
+            s = buf;
+        }
+    }
+    if (*s == '-' && e->type != EXPR_SYMBOL)
+        result = ROW(text("-"), text(s+1));
+    else result = text(s);
+    free(s);
+    return result;
+}
+
+static Expr* sum(Layout* l, Expr** a, size_t n, int prec) {
+    if (n == 1) return ROW(text("+"), operand(l,a[0],SYM_Plus,prec,0));
+    Expr** v = mth_xmalloc((2*n-1)*sizeof(*v));
+    /* TraditionalForm moves a leading numeric constant past the variables. */
+    if (l->traditional && l->evaluated && n == 2 && expr_is_numeric_like(a[0]) &&
+        a[1]->type == EXPR_SYMBOL) {
+        Expr* pos = NULL;
+        bool minus = print_extract_negative(a[0], &pos);
+        v[0] = operand(l, a[1], SYM_Plus, prec, 0);
+        v[1] = text(minus ? "-" : "+");
+        v[2] = operand(l, minus ? pos : a[0], SYM_Plus, prec, minus);
+        if (minus) expr_free(pos);
+        return row(v, 3);
+    }
+    Expr* first = NULL;
+    if (l->traditional && head_is(a[0],SYM_Times) &&
+        print_extract_negative(a[0],&first) && first->type == EXPR_SYMBOL)
+        v[0] = ROW(text("-"),ROW(walk(l,first,0)));
+    else v[0] = operand(l, a[0], SYM_Plus, prec, 0);
+    if (first) expr_free(first);
+    for (size_t i = 1; i < n; i++) {
+        Expr* pos = NULL;
+        bool minus = print_extract_negative(a[i], &pos);
+        /* A negative coefficient can itself be a held product. Subtract
+         * its positive part before choosing the width of a fraction. */
+        if (!minus && head_is(a[i],SYM_Times) && a[i]->data.function.arg_count > 1) {
+            Expr* leading = NULL;
+            if (print_extract_negative(a[i]->data.function.args[0], &leading)) {
+                pos = expr_unshare(expr_copy(a[i]));
+                expr_free(pos->data.function.args[0]);
+                pos->data.function.args[0] = leading;
+                minus = true;
+            }
+        }
+        v[2*i-1] = text(minus ? "-" : "+");
+        v[2*i] = operand(l, minus ? pos : a[i], SYM_Plus, prec, minus);
+        if (minus) expr_free(pos);
+    }
+    return row(v, 2*n-1);
+}
+
+static Expr* reciprocal_base(Expr* e) {
+    if (head_is(e,SYM_Power) && e->data.function.arg_count == 2 &&
+        integer(e->data.function.args[1],-1)) return e->data.function.args[0];
+    return NULL;
+}
+
+/* Recognize held Times[a,Power[b,-1]] and evaluated Rational[a,b]. */
+static Expr* quotient_denominator(Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.arg_count != 2) return NULL;
+    Expr* rhs = e->data.function.args[1];
+    if (head_is(e,SYM_Rational) || head_is(e,SYM_Divide)) return rhs;
+    return head_is(e,SYM_Times) ? reciprocal_base(rhs) : NULL;
+}
+
+static Expr* root_index(Expr* e) {
+    Expr* den = quotient_denominator(e);
+    return den && integer(e->data.function.args[0],1) ? den : NULL;
+}
+
+/* Traditional function names whose argument is shown in parentheses. */
+static const struct { const char* head; const char* name; } names[] = {
+        {"Sin","sin"},{"Cos","cos"},{"Tan","tan"},{"Cot","cot"},{"Sec","sec"},{"Csc","csc"},
+        {"Sinh","sinh"},{"Cosh","cosh"},{"Tanh","tanh"},{"Coth","coth"},
+        {"Log","log"},{"Exp","exp"}
+    };
+
+const char* box_traditional_head(const char* spelling) {
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (!strcmp(spelling,names[i].name)) return names[i].head;
+    return NULL;
+}
+
+static const char* traditional_name(Expr* h) {
+    if (h->type != EXPR_SYMBOL) return NULL;
+    const char* name = h->data.symbol.name;
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (!strcmp(name,names[i].head)) return names[i].name;
+    return NULL;
+}
+
+static Expr* power(Layout* l, Expr* base, Expr* exp, int prec) {
+    Expr* index = root_index(exp);
+    if (index && integer(index, 2)) return BOX(SYM_SqrtBox, walk(l, base, 0));
+    if (index && l->traditional && index->type == EXPR_INTEGER && index->data.integer > 2)
+        return BOX(SYM_RadicalBox, walk(l, base, 0), walk(l, index, 0));
+    Expr* den = quotient_denominator(exp);
+    Expr* num = den ? exp->data.function.args[0] : NULL;
+    if (den && integer(den,2) && integer(num,-1))
+        return BOX(SYM_FractionBox,text("1"),BOX(SYM_SqrtBox,walk(l,base,0)));
+    Expr* pos = NULL;
+    if (expr_is_numeric_like(exp) && print_extract_negative(exp, &pos)) {
+        Expr* divisor = integer(pos, 1) ? walk(l, base, 0) : power(l, base, pos, prec);
+        expr_free(pos);
+        return BOX(SYM_FractionBox, text("1"), divisor);
+    }
+    /* Simple fractions in a superscript use a slash. */
+    Expr* sup = den && num->type != EXPR_FUNCTION && den->type != EXPR_FUNCTION
+        ? ROW(walk(l,num,0),text("/"),walk(l,den,0)) : walk(l,exp,0);
+    const char* fn = l->traditional && base->type == EXPR_FUNCTION
+        ? traditional_name(base->data.function.head) : NULL;
+    if (fn && base->data.function.arg_count == 1)
+        return ROW(BOX(SYM_SuperscriptBox, text(fn), sup), text("("),
+                   walk(l, base->data.function.args[0], 0), text(")"));
+    if (head_is(base, SYM_Subscript) && base->data.function.arg_count == 2) {
+        Expr** a = base->data.function.args;
+        return BOX(SYM_SubsuperscriptBox, walk(l, a[0], 0), walk(l, a[1], 0), sup);
+    }
+    return BOX(SYM_SuperscriptBox, operand(l, base, SYM_Power, prec, 0), sup);
+}
+
+/* Split products before layout: a horizontal bar groups either side and
+ * absorbs numeric denominators. Keep a held negative factor distinct from
+ * a leading minus on an evaluated product. */
+typedef struct {
+    Expr** v;
+    size_t n, cap;
+} Factors;
+
+static void append_factor(Factors* f, Expr* value) {
+    if (f->n == f->cap) {
+        f->cap = f->cap ? 2*f->cap : 4;
+        f->v = mth_xrealloc(f->v, f->cap*sizeof(*f->v));
+    }
+    f->v[f->n++] = value;
+}
+
+/* A nested product contributes at most one factor on each side. In
+ * (a/b/c)/d the denominator is (b c) d, not a flat list of three. */
+static void append_product(Factors* to, Factors* part) {
+    if (!part->n) return;
+    append_factor(to,part->n == 1 ? part->v[0] : node(SYM_Times,part->v,part->n));
+    free(part->v);
+}
+
+static void collect_factors(Expr* f, Factors* num, Factors* den) {
+    MTH_STACK_CHECK();
+    if (head_is(f,SYM_Times) && f->data.function.arg_count > 1) {
+        Factors top = {0}, bottom = {0};
+        for (size_t i = 0; i < f->data.function.arg_count; i++) {
+            Expr* child = f->data.function.args[i];
+            Expr* divisor = reciprocal_base(child);
+            if (divisor && integer(divisor,1)) continue;
+            collect_factors(child,&top,&bottom);
+        }
+        append_product(num,&top);
+        append_product(den,&bottom);
+        return;
+    }
+    if (head_is(f,SYM_Rational) && is_rational_like(f)) {
+        collect_factors(f->data.function.args[0],num,den);
+        append_factor(den,expr_copy(f->data.function.args[1]));
+        return;
+    }
+    if (head_is(f,SYM_Power) && f->data.function.arg_count == 2) {
+        Expr** a = f->data.function.args;
+        Expr* pos = NULL;
+        if (!integer(a[0],1) && expr_is_numeric_like(a[1]) && print_extract_negative(a[1],&pos)) {
+            if (integer(pos,1)) {
+                expr_free(pos);
+                append_factor(den,expr_copy(a[0]));
+            } else append_factor(den,BOX(SYM_Power,expr_copy(a[0]),pos));
+            return;
+        }
+    }
+    if (!integer(f,1)) append_factor(num,expr_copy(f));
+}
+
+static Expr* factor_row(Layout* l, Factors* factors, int prec, bool minus) {
+    size_t n = factors->n;
+    if (!n) { free(factors->v); return text("1"); }
+    Expr** v = mth_xmalloc((2*n-1)*sizeof(*v));
+    for (size_t i = 0; i < n; i++) {
+        if (i) v[2*i-1] = text(" ");
+        Expr* f = factors->v[i];
+        v[2*i] = n == 1 && !minus ? walk(l,f,0) : operand(l,f,SYM_Times,prec,i);
+        if (!i && minus) v[0] = ROW(text("-"),v[0]);
+        expr_free(f);
+    }
+    free(factors->v);
+    return row(v,2*n-1);
+}
+
+/* A numeric coefficient stays beside a long numerator. Short sums and
+ * single calls fit above the bar. Powers and roots group their arguments. */
+static bool wide_factor(Expr* f) {
+    MTH_STACK_CHECK();
+    if (f->type != EXPR_FUNCTION) return false;
+    Expr** a = f->data.function.args;
+    size_t n = f->data.function.arg_count;
+    if (head_is(f,SYM_Plus)) {
+        if (n != 2 || a[0]->type == EXPR_FUNCTION) return true;
+        Expr* second = a[1];
+        if (head_is(second,SYM_Times) && second->data.function.arg_count == 2 &&
+            integer(second->data.function.args[0],-1)) second = second->data.function.args[1];
+        return second->type == EXPR_FUNCTION;
+    }
+    if (head_is(f,SYM_Power) && n == 2)
+        return head_is(a[0], SYM_Plus) || head_is(a[0], SYM_Times) || wide_factor(a[0]);
+    if (head_is(f,SYM_Times) || head_is(f,SYM_Sqrt) || head_is(f,SYM_Subscript))
+        return false;
+    return n > 1 || (n == 1 && a[0]->type == EXPR_FUNCTION);
+}
+
+static Expr* product(Layout* l, Expr* e, int prec) {
+    Expr** a = e->data.function.args;
+    size_t n = e->data.function.arg_count;
+    Factors num = {0}, den = {0};
+    if (head_is(e,SYM_Rational)) collect_factors(e,&num,&den);
+    else for (size_t i = 0; i < n; i++) collect_factors(a[i],&num,&den);
+    if (den.n && num.n == 1 && head_is(num.v[0],SYM_Times)) {
+        Expr* top = num.v[0];
+        num.n = 0;
+        for (size_t i = 0; i < top->data.function.arg_count; i++)
+            append_factor(&num,expr_copy(top->data.function.args[i]));
+        expr_free(top);
+    }
+    if (!den.n && num.n < 2) {
+        for (size_t i = 0; i < num.n; i++) expr_free(num.v[i]);
+        num.n = 0;
+        if (!l->evaluated && n == 2 && integer(a[0],-1) && head_is(a[1],SYM_Times)) {
+            free(num.v);
+            return ROW(text("-"),operand(l,a[1],SYM_Times,prec,0));
+        }
+        /* Keep explicit ones if dropping them would erase the Times head. */
+        size_t nonunit = 0;
+        for (size_t i = 0; i < n; i++) nonunit += !integer(a[i],1);
+        for (size_t i = 0; i < n; i++)
+            if (nonunit < 2 || !integer(a[i],1)) append_factor(&num,expr_copy(a[i]));
+    }
+    Expr* top = NULL;
+    Expr* bottom = NULL;
+    bool neg_top = num.n && !head_is(num.v[0],SYM_Times) && print_extract_negative(num.v[0],&top);
+    bool neg_bottom = den.n == 1 && print_extract_negative(den.v[0],&bottom);
+    bool minus = neg_top != neg_bottom;
+    if (neg_top && neg_bottom) {
+        expr_free(top);
+        expr_free(bottom);
+    } else if (neg_bottom) {
+        expr_free(den.v[0]);
+        den.v[0] = bottom;
+    } else if (neg_top) {
+        expr_free(num.v[0]);
+        num.v[0] = top;
+        if (integer(top,1) && num.n > 1) {
+            expr_free(top);
+            num.n--;
+            memmove(num.v,num.v+1,num.n*sizeof(*num.v));
+        }
+    }
+    /* Only small integer denominators split off as coefficients. */
+    if (den.n == 1 && den.v[0]->type == EXPR_INTEGER &&
+        den.v[0]->data.integer > 0 && den.v[0]->data.integer < 999 && num.n) {
+        size_t start = expr_is_integer_like(num.v[0]) ? 1 : 0;
+        size_t count = num.n - start;
+        bool wide = count > 3;
+        for (size_t i = start; i < num.n; i++) {
+            Expr* f = num.v[i];
+            wide |= wide_factor(f) || (minus && (head_is(f,SYM_Plus) || head_is(f,SYM_Times)));
+            if (count >= 2 && f->type == EXPR_FUNCTION &&
+                !head_is(f,SYM_Subscript) && !(count == 2 && head_is(f,SYM_Power)))
+                wide = true;
+        }
+        if (wide) {
+            Expr* numerator = text("1");
+            if (num.n > 1 && expr_is_integer_like(num.v[0])) {
+                expr_free(numerator);
+                numerator = walk(l,num.v[0],0);
+                expr_free(num.v[0]);
+                num.n--;
+                memmove(num.v,num.v+1,num.n*sizeof(*num.v));
+            }
+            Expr* coeff = BOX(SYM_FractionBox,numerator,factor_row(l,&den,prec,false));
+            Expr** v = mth_xmalloc((2*num.n+1)*sizeof(*v));
+            v[0] = minus ? ROW(text("-"),coeff) : coeff;
+            for (size_t i = 0; i < num.n; i++) {
+                v[2*i+1] = text(" ");
+                v[2*i+2] = operand(l,num.v[i],SYM_Times,prec,i+1);
+                expr_free(num.v[i]);
+            }
+            free(num.v);
+            return row(v,2*num.n+1);
+        }
+    }
+    if (den.n && !minus && num.n && head_is(num.v[0],SYM_Times)) {
+        Expr* pos = NULL;
+        if (print_extract_negative(num.v[0],&pos)) {
+            expr_free(num.v[0]);
+            num.v[0] = pos;
+            minus = true;
+        }
+    }
+    if (l->traditional && num.n == 2 && !den.n) {
+        Expr* b = num.v[1];
+        if (!expr_is_numeric_like(num.v[0]) && ((b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_I) || b->type == EXPR_INTEGER)) {
+            num.v[1] = num.v[0];
+            num.v[0] = b;
+        }
+    }
+    top = factor_row(l,&num,prec,minus && !den.n);
+    if (!den.n) return top;
+    Expr* fraction = BOX(SYM_FractionBox,top,factor_row(l,&den,prec,false));
+    return minus ? ROW(text("-"),fraction) : fraction;
+}
+
+/* Display spelling only. The ordinary printer and parser own precedence
+ * and associativity. A leading backslash denotes a named character. */
+typedef struct {
+    const char** head;
+    const char* standard;
+    const char* traditional;
+    bool binary;
+} BoxOperator;
+
+static const BoxOperator operators[] = {
+    {&SYM_Dot, ".", NULL, false},
+    {&SYM_Less, "<", NULL, false}, {&SYM_Greater, ">", NULL, false},
+    {&SYM_Equal, "\\Equal", "\\LongEqual", false},
+    {&SYM_Unequal, "\\NotEqual", NULL, false},
+    {&SYM_LessEqual, "\\LessEqual", NULL, false},
+    {&SYM_GreaterEqual, "\\GreaterEqual", NULL, false},
+    {&SYM_Rule, "\\Rule", NULL, true}, {&SYM_RuleDelayed, "\\RuleDelayed", NULL, true},
+    {&SYM_And, "&&", "\\And", false}, {&SYM_Or, "||", "\\Or", false},
+    {&SYM_Alternatives, "|", NULL, false}, {&SYM_Condition, "/;", NULL, true},
+    {&SYM_Set, "=", NULL, true}, {&SYM_SetDelayed, ":=", NULL, true},
+    {&SYM_CompoundExpression, ";", NULL, false},
+    {&SYM_Apply, "@@", NULL, true}, {&SYM_Map, "/@", NULL, true},
+    {&SYM_MapAll, "//@", NULL, true}, {&SYM_ReplaceAll, "/.", NULL, true},
+    {&SYM_ReplaceRepeated, "//.", NULL, true}, {&SYM_StringJoin, "<>", NULL, false},
+    {&SYM_AddTo, "+=", NULL, true}, {&SYM_SubtractFrom, "-=", NULL, true},
+    {&SYM_TimesBy, "*=", NULL, true}, {&SYM_DivideBy, "/=", NULL, true},
+    {&SYM_NonCommutativeMultiply, "**", NULL, false}, {&SYM_PatternTest, "?", NULL, true},
+    {&SYM_Span, ";;", NULL, false}, {&SYM_SameQ, "===", NULL, false},
+    {&SYM_UnsameQ, "=!=", NULL, false}
+};
+
+bool box_has_infix(const char* h) {
+    if (h == SYM_Plus || h == SYM_Times || h == SYM_Power || h == SYM_Divide) return true;
+    for (size_t i = 0; i < sizeof operators / sizeof operators[0]; i++)
+        if (h == *operators[i].head) return true;
+    return false;
+}
+
+static Expr* op_token(Layout* l, const char* h, size_t count) {
+    for (size_t i = 0; i < sizeof operators / sizeof operators[0]; i++) {
+        const BoxOperator* op = &operators[i];
+        if (h != *op->head || (op->binary && count != 2)) continue;
+        const char* s = l->traditional && op->traditional ? op->traditional : op->standard;
+        return *s == '\\' ? glyph(s+1) : text(s);
+    }
+    return NULL;
+}
+
+static Expr* pattern_box(Expr* e) {
+    const char* prefix = "";
+    if (head_is(e, SYM_Pattern) && e->data.function.arg_count == 2 &&
+        e->data.function.args[0]->type == EXPR_SYMBOL) {
+        prefix = e->data.function.args[0]->data.symbol.name;
+        e = e->data.function.args[1];
+    }
+    const char* blank = head_is(e,SYM_Blank) ? "_" : head_is(e,SYM_BlankSequence) ? "__" :
+                        head_is(e,SYM_BlankNullSequence) ? "___" : NULL;
+    if (!blank || e->data.function.arg_count > 1) return NULL;
+    const char* suffix = "";
+    if (e->data.function.arg_count) {
+        if (e->data.function.args[0]->type != EXPR_SYMBOL) return NULL;
+        suffix = e->data.function.args[0]->data.symbol.name;
+    }
+    size_t size = strlen(prefix)+strlen(blank)+strlen(suffix)+1;
+    char* s = malloc(size);
+    if (!s) return NULL;
+    snprintf(s,size,"%s%s%s",prefix,blank,suffix);
+    return expr_new_string_adopt(s);
+}
+
+static Expr* inequality(Layout* l, Expr** a, size_t n, int prec) {
+    if (n < 3 || !(n%2)) return NULL;
+    Expr** v = mth_xmalloc(n*sizeof(*v));
+    for (size_t i = 0; i < n; i++) {
+        if (!(i%2)) v[i] = operand(l, a[i], SYM_Inequality, prec, i);
+        else if (a[i]->type != EXPR_SYMBOL || !(v[i] = op_token(l,a[i]->data.symbol.name,2))) {
+            while (i) expr_free(v[--i]);
+            free(v);
+            return NULL;
+        }
+    }
+    return row(v,n);
+}
+
+static Expr* derivative(Layout* l, Expr* head, Expr* f) {
+    Expr** orders = head->data.function.args;
+    size_t n = head->data.function.arg_count;
+    Expr* mark;
+    if (n == 1 && (integer(orders[0], 1) || integer(orders[0], 2)))
+        mark = integer(orders[0], 1) ? glyph("Prime") : text("\u2032\u2032");
+    else mark = BOX(SYM_TagBox, group(commas(l, orders, n)), expr_new_symbol(SYM_Derivative));
+    return BOX(SYM_SuperscriptBox, operand(l, f, SYM_Derivative, print_expr_precedence(head), 0), mark,
+               BOX(SYM_Rule, expr_new_symbol(SYM_MultilineFunction), expr_new_symbol(SYM_None)));
+}
+
+static Expr* call(Layout* l, Expr* name, Expr** a, size_t n, int prec) {
+    Expr* fn = operand(l, name, NULL, prec, 0);
+    if (l->traditional && !head_is(name, SYM_Derivative) &&
+        !(name->type == EXPR_SYMBOL && (name->data.symbol.name == SYM_Association || name->data.symbol.name == SYM_Join))) {
+        if (name->type == EXPR_FUNCTION &&
+            (!head_is(name->data.function.head, SYM_Derivative) ||
+             (name->data.function.arg_count && name->data.function.args[0]->type == EXPR_FUNCTION)))
+            return ROW(fn, glyph("InvisibleApplication"), delimit(l,text("("),a,n,text(")")));
+        const char* display = traditional_name(name);
+        if (display && n == 1) {
+            expr_free(fn);
+            fn = text(display);
+        }
+        if (!n) return ROW(fn, text("("), text(")"));
+        return ROW(fn, text("("), commas(l, a, n), text(")"));
+    }
+    if (!n) return ROW(fn, text("["), text("]"));
+    return ROW(fn, text("["), commas(l, a, n), text("]"));
+}
+
+/* TraditionalForm lays out a rectangular list as a parenthesized grid.
+ * A ragged or one-dimensional list keeps its ordinary braces. */
+static Expr* matrix(Layout* l, Expr** a, size_t n) {
+    if (!n || !head_is(a[0], SYM_List)) return NULL;
+    size_t cols = a[0]->data.function.arg_count;
+    if (!cols) return NULL;
+    for (size_t i = 0; i < n; i++)
+        if (!head_is(a[i], SYM_List) || a[i]->data.function.arg_count != cols) return NULL;
+    Expr** rows = mth_xmalloc(n*sizeof(*rows));
+    Expr** cells = mth_xmalloc(cols*sizeof(*cells));
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = 0; j < cols; j++) cells[j] = walk(l, a[i]->data.function.args[j], 0);
+        rows[i] = node(SYM_List, cells, cols);
+    }
+    Expr* grid = BOX(SYM_GridBox, node(SYM_List, rows, n),
+        BOX(SYM_Rule, expr_new_symbol("RowSpacings"), expr_new_integer(1)),
+        BOX(SYM_Rule, expr_new_symbol("ColumnSpacings"), expr_new_integer(1)),
+        BOX(SYM_Rule, expr_new_symbol("RowAlignments"), expr_new_symbol("Baseline")),
+        BOX(SYM_Rule, expr_new_symbol("ColumnAlignments"), expr_new_symbol("Center")));
+    free(cells);
+    free(rows);
+    return ROW(text("("), glyph("NoBreak"), grid, glyph("NoBreak"), text(")"));
+}
+
+static Expr* function_box(Layout* l, Expr* e, int prec) {
+    Expr* head = e->data.function.head;
+    Expr** a = e->data.function.args;
+    size_t n = e->data.function.arg_count;
+    if (head->type != EXPR_SYMBOL) {
+        if (n == 1 && head_is(head, SYM_Derivative) && head->data.function.arg_count)
+            return derivative(l, head, a[0]);
+        return call(l, head, a, n, prec);
+    }
+    const char* h = head->data.symbol.name;
+    if (h == SYM_Pattern || h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence) {
+        Expr* pattern = pattern_box(e);
+        if (pattern) return pattern;
+    }
+    if (h == SYM_Inequality) {
+        Expr* parts = inequality(l,a,n,prec);
+        if (parts) return parts;
+    }
+    if (h == SYM_Function && n == 2 && l->traditional)
+        return ROW(walk(l,a[0],0),glyph("Function"),walk(l,a[1],0));
+    if (h == SYM_List && l->traditional) {
+        Expr* grid = matrix(l, a, n);
+        if (grid) return grid;
+    }
+    if (h == SYM_List) return delimit(l, text("{"), a, n, text("}"));
+    if (h == SYM_Association && l->evaluated)
+        return delimit(l, glyph("LeftAssociation"), a, n, glyph("RightAssociation"));
+    if (h == SYM_Plus && n) return sum(l, a, n, prec);
+    if (h == SYM_Times && n > 1) return product(l,e,prec);
+    if (h == SYM_Rational && is_rational_like(e)) return product(l,e,prec);
+    if (h == SYM_Power && n == 2) return power(l, a[0], a[1], prec);
+    if ((h == SYM_Rational || h == SYM_Divide) && n == 2)
+        return BOX(SYM_FractionBox, walk(l, a[0], 0), walk(l, a[1], 0));
+    if (h == SYM_Sqrt && n == 1) return BOX(SYM_SqrtBox, walk(l, a[0], 0));
+    if (h == SYM_DirectedInfinity && n == 1 && integer(a[0], 1)) return glyph("Infinity");
+    if (h == SYM_Complex && n == 2) {
+        Expr* im = glyph("ImaginaryI");
+        Expr* abs = NULL;
+        bool minus = print_extract_negative(a[1], &abs);
+        Expr* c = minus ? abs : a[1];
+        if (!integer(c, 1)) im = ROW(walk(l, c, 0), text(" "), im);
+        if (minus) expr_free(abs);
+        if (integer(a[0], 0)) return minus ? ROW(text("-"), im) : im;
+        return ROW(walk(l, a[0], 0), text(minus ? "-" : "+"), im);
+    }
+    if (h == SYM_Not && n == 1)
+        return ROW(l->traditional ? glyph("Not") : text("!"), operand(l, a[0], h, prec, 0));
+    if (h == SYM_Factorial && n == 1) return ROW(operand(l, a[0], h, prec, 0), text("!"));
+    if (h == SYM_HoldForm && n == 1)
+        return BOX(SYM_TagBox, walk(l, a[0], 0), expr_new_symbol(SYM_HoldForm));
+    if (h == SYM_Function && n == 1) return ROW(operand(l, a[0], h, prec, 0), text("&"));
+    if (h == SYM_Slot && n == 1 && a[0]->type == EXPR_INTEGER) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "#%lld", (long long)a[0]->data.integer);
+        return text(buf);
+    }
+    if (h == SYM_Part && n > 1)
+        return ROW(operand(l, a[0], h, prec, 0), glyph("LeftDoubleBracket"),
+                   commas(l, a+1, n-1), glyph("RightDoubleBracket"));
+    if (h == SYM_Subscript && n >= 2)
+        return BOX(SYM_SubscriptBox, walk(l, a[0], 0), commas(l, a+1, n-1));
+    if (h == SYM_Subsuperscript && n == 3)
+        return BOX(SYM_TemplateBox, BOX(SYM_List, walk(l,a[0],0), walk(l,a[1],0), walk(l,a[2],0)),
+                   text("Subsuperscript"),
+                   BOX(SYM_Rule, expr_new_symbol(SYM_SyntaxForm), expr_new_symbol(SYM_SubsuperscriptBox)));
+    if (n >= 2) {
+        Expr* op = op_token(l,h,n);
+        if (op && (h == SYM_ReplaceRepeated || h == SYM_ReplaceAll))
+            return ROW(operand(l,a[0],h,prec,0),op,glyph("VeryThinSpace"),operand(l,a[1],h,prec,1));
+        if (op) {
+            Expr** v = mth_xmalloc((2*n-1)*sizeof(*v));
+            for (size_t i = 0; i < n; i++) {
+                if (i) v[2*i-1] = expr_copy(op);
+                v[2*i] = operand(l, a[i], h, prec, i);
+            }
+            expr_free(op);
+            return row(v, 2*n-1);
+        }
+    }
+    return call(l, head, a, n, prec);
+}
+
+/* Grouping depends on the parent and on which operand is being printed.
+ * A row's visual boundaries alone do not disambiguate repeated postfix
+ * operators, a nested comparison, or a left-nested right-associative rule. */
+static bool needs_parentheses(Layout* l, Expr* e, int prec, const Parent* parent) {
+    if (!parent) return false;
+    const char* h = parent->head;
+    if (h == SYM_Or && head_is(e, SYM_And)) return true;
+    if (h == SYM_Not && head_is(e, SYM_Not)) return l->traditional;
+    if (h == SYM_Factorial && head_is(e, SYM_Factorial)) return true;
+    if (h == SYM_Power && head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* idx = root_index(e->data.function.args[1]);
+        if (idx && integer(idx,2)) return false;
+    }
+    if (h == SYM_Times || h == SYM_Power || h == SYM_Factorial || h == SYM_Part ||
+        h == SYM_Derivative || !h) {
+        Expr* pos = NULL;
+        if (print_extract_negative(e, &pos)) {
+            expr_free(pos);
+            return h != SYM_Times || parent->side != 0 || l->traditional;
+        }
+    }
+    if (prec != parent->precedence) return prec < parent->precedence;
+    if (h == SYM_Rule || h == SYM_RuleDelayed || h == SYM_Set || h == SYM_SetDelayed)
+        return parent->side == 0;
+    if (h == SYM_Plus) return true;
+    return h == SYM_Power || h == SYM_Dot || h == SYM_Times ||
+           h == SYM_Equal || h == SYM_Unequal || h == SYM_Less || h == SYM_Greater ||
+           h == SYM_LessEqual || h == SYM_GreaterEqual || h == SYM_Inequality;
+}
+
+static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
+    MTH_STACK_CHECK();
+    if (symtab_format_value_count && l->rewrites == FORMAT_DEPTH_LIMIT)
+        mth_message("Format", "forml", "Recursion depth limit $RecursionLimit exceeded while formatting output.");
+    if (symtab_format_value_count && l->rewrites < FORMAT_DEPTH_LIMIT) {
+        Expr* request = BOX(SYM_MakeBoxes, expr_copy(e), expr_new_symbol(l->form));
+        Expr* custom = print_box_rule(request);
+        expr_free(request);
+        /* A user row may contain an infix operator at any precedence. */
+        if (custom) return parent && head_is(custom, SYM_RowBox) ? group(custom) : custom;
+        Expr* replacement = print_form_format_rewrite(e, l->form);
+        if (!replacement) replacement = print_form_format_rewrite(e, NULL);
+        if (replacement) {
+            if (!expr_eq(e, replacement)) {
+                l->rewrites++;
+                Expr* b = walk(l, replacement, parent);
+                l->rewrites--;
+                expr_free(replacement);
+                return b;
+            }
+            mth_message("Format", "forml", "The format rule returned its input.");
+            expr_free(replacement);
+        }
+    }
+    int prec = print_expr_precedence(e);
+    Expr* b = e->type == EXPR_FUNCTION ? function_box(l, e, prec) : atom(e);
+    return needs_parentheses(l, e, prec, parent) ? group(b) : b;
+}
+
+static Expr* layout(Expr* request, bool evaluated) {
+    size_t n = request->data.function.arg_count;
+    if (n != 1 && n != 2) return NULL;
+    Expr** a = request->data.function.args;
+    const char* form = n == 1 ? SYM_StandardForm :
+        a[1]->type == EXPR_SYMBOL ? a[1]->data.symbol.name : NULL;
+    if (form != SYM_StandardForm && form != SYM_TraditionalForm) {
+        mth_message(evaluated ? "ToBoxes" : "MakeBoxes", "boxfmt",
+                    "Expected StandardForm or TraditionalForm as the box format.");
+        return NULL;
+    }
+    Layout l = {form, form == SYM_TraditionalForm, evaluated, 0};
+    Expr* b = walk(&l, a[0], 0);
+    return evaluated && l.traditional ? BOX(SYM_FormBox, b, expr_new_symbol(form)) : b;
+}
+
+Expr* boxes_make(Expr* call) { return layout(call, false); }
+Expr* builtin_toboxes(Expr* call) { return layout(call, true); }
+
+Expr* builtin_makeexpression(Expr* call) {
+    size_t n = call->data.function.arg_count;
+    if (n != 1 && n != 2) return NULL;
+    Expr** a = call->data.function.args;
+    if (n == 2 && a[1]->type != EXPR_SYMBOL) return NULL;
+    const char* form = n == 2 ? a[1]->data.symbol.name : SYM_StandardForm;
+    if (form != SYM_StandardForm && form != SYM_TraditionalForm) return NULL;
+    Expr* result = lb_read_boxes(a[0], form);
+    if (!result) return BOX(SYM_ErrorBox, BOX(SYM_ErrorBox, expr_copy(a[0])));
+    return BOX(SYM_HoldComplete, result);
+}

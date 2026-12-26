@@ -37,6 +37,9 @@
  */
 
 #include "linear_boxes.h"
+#include "boxes.h"
+#include "stack_guard.h"
+#include "common.h"
 #include "parse.h"
 #include "expr.h"
 #include "print.h"
@@ -139,7 +142,335 @@ static const char* group_close(const char* p, const char** cend) {
 
 static bool group_text(const char* p, const char* end, Buf* out);
 
-/* Lower a parsed box expression to InputForm text. */
+/* Direct box input: parse only individual leaves. RowBox boundaries carry
+ * syntax (notably adjacent symbol tokens); joining the strings loses it.
+ * Each successful read owns its result, which is still unevaluated. */
+static Expr* read_box(Expr* box, bool traditional);
+
+static Expr* tree(const char* head, Expr** v, size_t n) {
+    return expr_new_function(expr_new_symbol(head), v, n);
+}
+#define TREE(h, ...) tree(h, (Expr*[]){__VA_ARGS__}, sizeof((Expr*[]){__VA_ARGS__})/sizeof(Expr*))
+
+static bool token(Expr* e, const char* s) {
+    return e->type == EXPR_STRING && !strcmp(e->data.string, s);
+}
+
+static bool mark(Expr* e, const char* name) {
+    if (e->type != EXPR_STRING) return false;
+    size_t n = strlen(e->data.string), i = 0;
+    if (!n) return false;
+    uint32_t cp = u8_decode(e->data.string, n, &i);
+    return i == n && (long)cp == u8_named_char(name, strlen(name));
+}
+
+static Expr* quotient(Expr* a, Expr* b) {
+    Expr* inv = TREE(SYM_Power, b, expr_new_integer(-1));
+    if (box_extend_row(&a, SYM_Times, inv)) return a;
+    return TREE(SYM_Times, a, inv);
+}
+
+static Expr* negative(Expr* x) {
+    if (x->type == EXPR_INTEGER || x->type == EXPR_BIGINT) {
+        Expr* r = print_negate_integer(x);
+        expr_free(x);
+        return r;
+    }
+    if (x->type == EXPR_REAL) {
+        Expr* r = expr_new_real(-x->data.real);
+        expr_free(x);
+        return r;
+    }
+#ifdef USE_MPFR
+    if (x->type == EXPR_MPFR) {
+        Expr* r = expr_new_mpfr_bits(mpfr_get_prec(x->data.mpfr));
+        mpfr_neg(r->data.mpfr,x->data.mpfr,MPFR_RNDN);
+        expr_free(x);
+        return r;
+    }
+#endif
+    return TREE(SYM_Times, expr_new_integer(-1), x);
+}
+
+static Expr* list_contents(Expr* e) {
+    if (!head_is(e, SYM_RowBox) || e->data.function.arg_count != 1) return NULL;
+    Expr* list = e->data.function.args[0];
+    return head_is(list, SYM_List) ? list : NULL;
+}
+
+static void release_args(Expr** a, size_t n) {
+    for (size_t i = 0; i < n; i++) expr_free(a[i]);
+    free(a);
+}
+
+/* Apply an owned head to a possibly nested comma row. The optional first
+ * argument belongs to Part and Subscript, whose base sits outside the row. */
+static Expr* application(Expr* head, Expr* first, Expr** v, size_t n, bool trad) {
+    Expr* list = n == 1 ? list_contents(v[0]) : NULL;
+    if (list && list->data.function.arg_count > 1 && token(list->data.function.args[1], ",")) {
+        n = list->data.function.arg_count;
+        v = list->data.function.args;
+    }
+    Expr** args = malloc((n+1)*sizeof(*args));
+    if (!args) {
+        expr_free(head);
+        if (first) expr_free(first);
+        return NULL;
+    }
+    size_t count = 0;
+    if (first) args[count++] = first;
+    for (size_t i = 0; i < n; i += 2) {
+        if (i && !token(v[i-1], ",")) goto fail;
+        Expr* arg = read_box(v[i], trad);
+        if (!arg) goto fail;
+        args[count++] = arg;
+    }
+    if (n && !(n%2)) goto fail;
+    Expr* result = expr_new_function(head, args, count);
+    free(args);
+    return result;
+fail:
+    expr_free(head);
+    release_args(args, count);
+    return NULL;
+}
+
+typedef struct {
+    Expr** tokens;
+    size_t n, pos;
+    bool trad;
+} RowReader;
+
+/* Whitespace and two adjacent operands both denote a product. */
+static const char* infix(Expr* e, int* prec, bool* right) {
+    if (mark(e, "LongEqual") || mark(e, "Equal")) return box_operator("==", prec, right);
+    if (mark(e, "NotEqual")) return box_operator("!=", prec, right);
+    if (mark(e, "And")) return box_operator("&&", prec, right);
+    if (mark(e, "Or")) return box_operator("||", prec, right);
+    if (mark(e, "LessEqual")) return box_operator("<=", prec, right);
+    if (mark(e, "GreaterEqual")) return box_operator(">=", prec, right);
+    if (mark(e, "Rule")) return box_operator("->", prec, right);
+    if (mark(e, "RuleDelayed")) return box_operator(":>", prec, right);
+    if (token(e, " ")) return box_operator("*", prec, right);
+    return e->type == EXPR_STRING ? box_operator(e->data.string, prec, right) : NULL;
+}
+
+static Expr* read_infix(RowReader* r, int limit) {
+    MTH_STACK_CHECK();
+    if (r->pos == r->n) return NULL;
+    Expr* token0 = r->tokens[r->pos++];
+    Expr* left;
+    if (token(token0, "-") || token(token0, "!") || mark(token0, "Not")) {
+        int prec;
+        bool right;
+        bool neg = token(token0, "-");
+        box_operator(neg ? "*" : "&&", &prec, &right);
+        left = read_infix(r, prec+1);
+        if (!left) return NULL;
+        left = neg ? negative(left) : TREE(SYM_Not, left);
+    } else left = read_box(token0, r->trad);
+    if (!left) return NULL;
+    bool bare = false;
+    while (r->pos < r->n) {
+        int prec;
+        bool right;
+        Expr* tok = r->tokens[r->pos];
+        const char* h = infix(tok, &prec, &right);
+        bool implicit = !h;
+        if (implicit) h = box_operator("*", &prec, &right);
+        if (prec < limit) break;
+        if (!implicit) r->pos++;
+        if (r->pos < r->n && mark(r->tokens[r->pos],"VeryThinSpace")) r->pos++;
+        Expr* other = read_infix(r, prec + !right);
+        if (!other) { expr_free(left); return NULL; }
+        if (token(tok, "-")) other = negative(other);
+        if (h == SYM_Divide) left = quotient(left, other);
+        else if (!bare || !box_extend_row(&left,h,other)) left = TREE(h, left, other);
+        bare = true;
+    }
+    return left;
+}
+
+static Expr* read_row(Expr** v, size_t n, bool trad) {
+    if (!n) return NULL;
+    Expr* last = v[n-1];
+    if (n == 1) return read_box(v[0], trad);
+    if (n == 3 && token(v[0], "(") && token(last, ")")) return read_box(v[1], trad);
+    if (n == 5 && token(v[0], "(") && token(last, ")") &&
+        mark(v[1], "NoBreak") && mark(v[3], "NoBreak")) return read_box(v[2], trad);
+    if (token(v[0], "{") && token(last, "}"))
+        return application(expr_new_symbol(SYM_List), NULL, v+1, n-2, trad);
+    if (mark(v[0], "LeftAssociation") && mark(last, "RightAssociation"))
+        return application(expr_new_symbol(SYM_Association), NULL, v+1, n-2, trad);
+    if (n == 2 && token(v[0], "+")) {
+        Expr* arg = read_box(last,trad);
+        return arg ? TREE(SYM_Plus,arg) : NULL;
+    }
+    if (n == 2 && (token(last, "&") || token(last, "!"))) {
+        Expr* arg = read_box(v[0], trad);
+        return arg ? TREE(token(last,"&") ? SYM_Function : SYM_Factorial, arg) : NULL;
+    }
+    if (n == 3 && mark(v[1],"Function")) {
+        Expr* args[] = {v[0],NULL,v[2]};
+        args[1] = expr_new_string(",");
+        Expr* result = application(expr_new_symbol(SYM_Function),NULL,args,3,trad);
+        expr_free(args[1]);
+        return result;
+    }
+    if (n == 3 && trad && mark(v[1],"InvisibleApplication")) {
+        Expr* args = list_contents(v[2]);
+        if (!args || args->data.function.arg_count < 2) return NULL;
+        size_t count = args->data.function.arg_count;
+        Expr** inner = args->data.function.args;
+        if (!token(inner[0],"(") || !token(inner[count-1],")")) return NULL;
+        Expr* head = read_box(v[0],trad);
+        return head ? application(head,NULL,inner+1,count-2,trad) : NULL;
+    }
+    bool part = n >= 4 && mark(v[1], "LeftDoubleBracket") && mark(last, "RightDoubleBracket");
+    if (n >= 3 && (part || (token(v[1],"[") && token(last,"]")) ||
+                   (trad && token(v[1],"(") && token(last,")")))) {
+        Expr* power = NULL;
+        Expr* name = v[0];
+        if (trad && head_is(name,SYM_SuperscriptBox) && name->data.function.arg_count == 2 &&
+            name->data.function.args[0]->type == EXPR_STRING &&
+            box_traditional_head(name->data.function.args[0]->data.string)) {
+            power = name->data.function.args[1];
+            name = name->data.function.args[0];
+        }
+        const char* builtin = trad && name->type == EXPR_STRING ? box_traditional_head(name->data.string) : NULL;
+        Expr* fn = builtin ? expr_new_symbol(builtin) : read_box(name,trad);
+        if (!fn) return NULL;
+        Expr* result = part ? application(expr_new_symbol(SYM_Part), fn, v+2, n-3, trad)
+                            : application(fn, NULL, v+2, n-3, trad);
+        if (trad && result && head_is(result, SYM_Exp) && result->data.function.arg_count == 1) {
+            Expr* exp = expr_copy(result->data.function.args[0]);
+            expr_free(result);
+            result = TREE(SYM_Power,expr_new_symbol(SYM_E),exp);
+        }
+        if (!power || !result) return result;
+        Expr* exponent = read_box(power,trad);
+        if (!exponent) { expr_free(result); return NULL; }
+        return TREE(SYM_Power,result,exponent);
+    }
+    RowReader r = {v,n,0,trad};
+    return read_infix(&r,0);
+}
+
+static Expr* read_grid(Expr* list, bool trad) {
+    if (!head_is(list,SYM_List)) return NULL;
+    size_t n = list->data.function.arg_count;
+    Expr** rows = malloc(n*sizeof(*rows));
+    if (n && !rows) return NULL;
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = list->data.function.args[i];
+        if (!head_is(r,SYM_List)) { release_args(rows,i); return NULL; }
+        size_t cols = r->data.function.arg_count;
+        Expr** cells = malloc(cols*sizeof(*cells));
+        if (cols && !cells) { release_args(rows,i); return NULL; }
+        for (size_t j = 0; j < cols; j++) {
+            cells[j] = read_box(r->data.function.args[j],trad);
+            if (!cells[j]) { release_args(cells,j); release_args(rows,i); return NULL; }
+        }
+        rows[i] = tree(SYM_List,cells,cols);
+        free(cells);
+    }
+    Expr* result = tree(SYM_List,rows,n);
+    free(rows);
+    return result;
+}
+
+const char* lb_box_symbol(Expr* b) {
+    if (b->type != EXPR_STRING || (unsigned char)b->data.string[0] < 128) return NULL;
+    if (mark(b,"Pi")) return SYM_Pi;
+    if (mark(b,"ImaginaryI")) return SYM_I;
+    if (mark(b,"ExponentialE")) return SYM_E;
+    if (mark(b,"Infinity")) return SYM_Infinity;
+    return NULL;
+}
+
+static Expr* read_box(Expr* b, bool trad) {
+    MTH_STACK_CHECK();
+    if (b->type == EXPR_STRING) {
+        const char* symbol = lb_box_symbol(b);
+        if (symbol) return expr_new_symbol(symbol);
+        return parse_expression(b->data.string);
+    }
+    if (b->type != EXPR_FUNCTION || b->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* h = b->data.function.head->data.symbol.name;
+    Expr** a = b->data.function.args;
+    size_t n = b->data.function.arg_count;
+    if (!n) return NULL;
+    if (h == SYM_RowBox) {
+        Expr* list = list_contents(b);
+        return list ? read_row(list->data.function.args,list->data.function.arg_count,trad) : NULL;
+    }
+    if (h == SYM_FormBox && n == 2 && a[1]->type == EXPR_SYMBOL) {
+        const char* form = a[1]->data.symbol.name;
+        if (form == SYM_TraditionalForm || form == SYM_StandardForm)
+            return read_box(a[0],form == SYM_TraditionalForm);
+        return NULL;
+    }
+    if (h == SYM_GridBox) return read_grid(a[0],trad);
+    if (h == SYM_TemplateBox && n >= 2 && token(a[1],"Subsuperscript") &&
+        head_is(a[0],SYM_List) && a[0]->data.function.arg_count == 3) {
+        Expr** args = a[0]->data.function.args;
+        Expr* pieces[3];
+        for (size_t i = 0; i < 3; i++) {
+            pieces[i] = read_box(args[i],trad);
+            if (!pieces[i]) {
+                while (i) expr_free(pieces[--i]);
+                return NULL;
+            }
+        }
+        return tree(SYM_Subsuperscript,pieces,3);
+    }
+    /* Keep user templates opaque. Never invoke an interpretation function. */
+    if (h == SYM_TemplateBox && n >= 2 && head_is(a[0],SYM_List) &&
+        a[1]->type == EXPR_STRING) return expr_copy(b);
+    Expr* x = read_box(a[0],trad);
+    if (!x) return NULL;
+    if (h == SYM_SqrtBox && n == 1) return TREE(SYM_Sqrt,x);
+    if (h == SYM_TagBox && n >= 2 && a[1]->type == EXPR_SYMBOL && a[1]->data.symbol.name == SYM_HoldForm)
+        return TREE(SYM_HoldForm,x);
+    if (n < 2) { expr_free(x); return NULL; }
+    if (h == SYM_SubscriptBox) return application(expr_new_symbol(SYM_Subscript), x, a+1, 1, trad);
+    if (h == SYM_SuperscriptBox) {
+        Expr* d = NULL;
+        if (mark(a[1],"Prime") || token(a[1],"\u2032\u2032"))
+            d = TREE(SYM_Derivative,expr_new_integer(mark(a[1],"Prime") ? 1 : 2));
+        if (head_is(a[1],SYM_TagBox) && a[1]->data.function.arg_count >= 2) {
+            Expr** tag = a[1]->data.function.args;
+            Expr* content = list_contents(tag[0]);
+            if (tag[1]->type == EXPR_SYMBOL && tag[1]->data.symbol.name == SYM_Derivative &&
+                content && content->data.function.arg_count == 3)
+                d = application(expr_new_symbol(SYM_Derivative),NULL,content->data.function.args+1,1,trad);
+        }
+        if (d) return expr_new_function(d,&x,1);
+    }
+    Expr* y = read_box(a[1],trad);
+    if (!y) { expr_free(x); return NULL; }
+    if (h == SYM_FractionBox && n == 2) return quotient(x,y);
+    if (h == SYM_RadicalBox && n == 2) return TREE(SYM_Power,x,quotient(expr_new_integer(1),y));
+    if (h == SYM_SuperscriptBox) return TREE(SYM_Power,x,y);
+    if (h == SYM_SubsuperscriptBox && n == 3) {
+        Expr* z = read_box(a[2],trad);
+        if (z) return TREE(SYM_Power,TREE(SYM_Subscript,x,y),z);
+    }
+    expr_free(x);
+    expr_free(y);
+    return NULL;
+}
+
+Expr* lb_read_boxes(Expr* box, const char* form) {
+    if (form != SYM_StandardForm && form != SYM_TraditionalForm) return NULL;
+    int old = parse_set_quiet(1);
+    Expr* result = read_box(box,form == SYM_TraditionalForm);
+    parse_set_quiet(old);
+    if (result) parse_materialize_user_symbols(result);
+    return result;
+}
+
+/* Lower a parsed box expression to InputForm text for linear input. */
 static bool box_to_text(const Expr* b, Buf* out) {
     if (b->type == EXPR_STRING) { buf_str(out, b->data.string); return true; }
     if (b->type != EXPR_FUNCTION || b->data.function.head->type != EXPR_SYMBOL) {

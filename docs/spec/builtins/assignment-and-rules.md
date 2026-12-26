@@ -773,8 +773,8 @@ Out[2]= {1.25, 1.2500000000000000000}
   their characters (`ToString[SequenceForm["(", 1, ") dx"]]` is `"(1) dx"`), in
   InputForm with each argument in its input form (`"a"1`), and in `TeXForm`
   with strings as `\text{...}`.
-- Mathilda has no box typesetting, so `MakeBoxes` rules other than the
-  `Format[..., form]` pairs above are stored and listed but not rendered.
+- [MakeBoxes and ToBoxes](boxes.md) use matching formatting rules when
+  constructing a box tree, including rules for nested arguments.
 - `Format` is `Protected`, `FormatValues` is `HoldAll`/`Protected`, and
   `MakeBoxes` is `HoldAllComplete` (a `System` symbol). An untagged
   `MakeBoxes[...] := ...` is a DownValue of `MakeBoxes`. Assigning a format to

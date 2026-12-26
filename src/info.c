@@ -4440,9 +4440,15 @@ void info_init(void) {
         "\tThe rules are FormatValues of expr's symbol; ToString and the REPL\n"
         "\tapply them, InputForm and FullForm do not.");
     symtab_set_docstring("MakeBoxes",
-        "MakeBoxes[expr, form] is the low-level box construction for expr in form.\n"
-        "\ts /: MakeBoxes[..., form] := boxes defines FormatValues of s. Mathilda\n"
-        "\thas no box typesetting, so these rules are stored but not rendered.");
+        "MakeBoxes[expr, form] constructs boxes without evaluating expr.\n"
+        "\tThe default form is StandardForm. TraditionalForm is also supported.\n"
+        "\ts /: MakeBoxes[..., form] := boxes defines a formatting rule for s.");
+    symtab_set_docstring("ToBoxes",
+        "ToBoxes[expr, form] evaluates expr and constructs boxes.\n"
+        "\tThe default is StandardForm. TraditionalForm returns a FormBox.");
+    symtab_set_docstring("MakeExpression",
+        "MakeExpression[boxes, form] reads boxes into HoldComplete[expr].\n"
+        "\tThe default is StandardForm. TraditionalForm is also supported.");
 #if UP_VALUES
     symtab_set_docstring("UpValues",
         "UpValues[s] gives a list of up-value rules for s (values for g[..,s,..] or "
@@ -4988,6 +4994,8 @@ void info_init(void) {
         "\tuses interpretation rules for the specified form: InputForm or\n"
         "\tFullForm (a line break ends a statement) or StandardForm (line\n"
         "\tbreaks are whitespace).\n"
+        "ToExpression[boxes, form]\n"
+        "\treads and evaluates StandardForm or TraditionalForm boxes.\n"
         "ToExpression[input, form, h]\n"
         "\twraps the head h around the parsed statements before evaluation:\n"
         "\tToExpression[\"a = 2\\n b = 3\", InputForm, Hold] is Hold[a = 2, b = 3].\n"

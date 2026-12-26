@@ -1,4 +1,5 @@
 #include "parse.h"
+#include "boxes.h"
 #include "stack_guard.h"   /* mth_stack_low: the parser's depth bound */
 #include "utf8.h"   /* \[Name] / \:hhhh escapes in string literals */
 #include "linear_boxes.h"   /* \!\( ... \) */
@@ -1774,6 +1775,29 @@ static OperatorDef get_operator(const char* pos) {
     }
 
     return def;
+}
+
+/* Only use on fresh trees built at this row level. Explicitly grouped
+ * operands retain their own head, even inside another like operator. */
+bool box_extend_row(Expr** left, const char* h, Expr* right) {
+    bool compare = is_chain_compare_head(h) || h == SYM_Unequal;
+    if ((compare || is_nary_compare_head(h) || h == SYM_Plus || h == SYM_Times ||
+         h == SYM_Dot || h == SYM_And || h == SYM_Or || h == SYM_Alternatives ||
+         h == SYM_StringJoin || h == SYM_CompoundExpression || h == SYM_NonCommutativeMultiply) &&
+        extend_flat_head(*left,h,right)) return true;
+    return compare && fold_into_inequality(left,h,right);
+}
+
+/* A RowBox infix must occupy one complete token. Reuse the Pratt
+ * parser's operator definitions and association, even for named glyphs. */
+const char* box_operator(const char* token, int* prec, bool* right) {
+    OperatorDef op = get_operator(token);
+    if (!op.head_name || op.len <= 0 || (size_t)op.len != strlen(token)) return NULL;
+    const char* h = intern_symbol(op.head_name);
+    if (!box_has_infix(h)) return NULL;
+    *prec = op.prec;
+    *right = op.right_assoc;
+    return h;
 }
 
 // Parses primary expressions (atoms, lists, functions, parens)

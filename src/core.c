@@ -177,6 +177,7 @@
 #include "trig_canon.h"     /* trig_canon_suppress_counter */
 #include "flint_num_bridge.h"   /* flint_cert_binding_clear (timeout unwind) */
 #include "print.h"
+#include "boxes.h"
 #include "options.h"   /* options_is_option_arg, options_find */
 #include "print_fortran.h"
 #include "print_lean.h"
@@ -1016,7 +1017,9 @@ void core_init(void) {
     symtab_add_builtin("FullForm", builtin_fullform);
     symtab_add_builtin("InputForm", builtin_inputform);
     symtab_add_builtin("TeXForm", builtin_texform);
-    symtab_add_builtin("MakeBoxes", builtin_makeboxes);   /* user box rules (FormatValues) */
+    symtab_add_builtin("MakeBoxes", builtin_makeboxes);
+    symtab_add_builtin("ToBoxes", builtin_toboxes);
+    symtab_add_builtin("MakeExpression", builtin_makeexpression);
     symtab_add_builtin("FortranForm", builtin_texform);   /* inert wrapper; rendered by print_fortran.c */
     symtab_add_builtin("CForm", builtin_texform);         /* inert wrapper; rendered by print_fortran.c */
     symtab_add_builtin("LeanForm", builtin_texform);      /* inert wrapper; rendered by print_lean.c */
@@ -6731,6 +6734,17 @@ Expr* builtin_toexpression(Expr* res) {
     if (argc < 1 || argc > 3) return NULL;
 
     Expr* input = res->data.function.args[0];
+    if (argc >= 2 && res->data.function.args[1]->type == EXPR_SYMBOL) {
+        const char* form = res->data.function.args[1]->data.symbol.name;
+        /* Leave ordinary strings with the statement parser below. A
+         * standalone named character can have special box semantics. */
+        if ((form == SYM_StandardForm && input->type == EXPR_FUNCTION) ||
+            form == SYM_TraditionalForm || (form == SYM_StandardForm && lb_box_symbol(input))) {
+            Expr* e = lb_read_boxes(input, form);
+            if (e) return argc == 3
+                ? expr_new_function(expr_copy(res->data.function.args[2]), &e, 1) : e;
+        }
+    }
     if (input->type != EXPR_STRING) {
         /* A non-string, as the reference treats it: alone, an atom is its own
          * value (ToExpression[4] is 4, ToExpression[x] is x) and anything else
