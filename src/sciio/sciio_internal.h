@@ -151,6 +151,10 @@ typedef struct {
 
     /* Export: the data (borrowed). */
     const Expr* data;
+    /* Export: the file to create -- a temporary beside `path`, renamed over
+     * it once complete (sciio_export), or `path` itself for "OverwriteTarget"
+     * -> "Append". Messages and the result name `path`. */
+    const char* write_path;
 
     /* Options (borrowed). */
     SioOpt opts[SIO_MAX_OPTS];

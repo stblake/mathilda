@@ -7,7 +7,10 @@
  * sciio_*.c files, each written against sciio_internal.h only.
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L          /* stat */
+#define _POSIX_C_SOURCE 200809L          /* stat, chmod, access, realpath */
+#endif
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700                /* realpath on glibc */
 #endif
 
 #include "sciio.h"
@@ -21,6 +24,11 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>                          /* _access */
+#else
+#include <unistd.h>                      /* access */
+#endif
 
 #include "expr.h"
 #include "ndarray.h"
@@ -342,6 +350,120 @@ static Expr* run_format(const SioRequest* rq)
     return rq->is_export ? exp_[rq->fmt](rq) : imp[rq->fmt](rq);
 }
 
+/* Run the format with the TimeConstrained backstop deferred for the whole
+ * call. The readers and writers poll (sio_should_stop) and return cleanly;
+ * what the backstop jump would do instead is unwind from the middle of a
+ * parse or a library, or -- when a long library call let its grace period
+ * pass -- from the evaluator's next step while this call's result (hundreds
+ * of MB) is still held, leaking it on every abort. So on a stop the result is
+ * dropped here, before the jump can find it; the evaluator then raises the
+ * recorded abort. */
+static Expr* run_guarded(const SioRequest* rq)
+{
+    Expr* out;
+    sio_lib_enter();
+    out = run_format(rq);
+    if (out && sio_should_stop()) {
+        expr_free(out);
+        out = sio_failed();
+    }
+    sio_lib_leave();
+    return out;
+}
+
+/* Export writes a temporary file beside the target and renames it over the
+ * target only once the whole file is written. So a failed Export -- a value a
+ * writer refuses halfway through a list of datasets, a library error, an
+ * interrupt, TimeConstrained -- leaves an existing file as it was and never
+ * leaves a partial one that reads as valid but short. The exception is
+ * "OverwriteTarget" -> "Append" (HDF5, netCDF), which by definition changes
+ * the existing file in place.
+ *
+ * The target is resolved through symbolic links (the link stays a link to the
+ * rewritten file), an existing target that is not writable is refused as
+ * before (a rename would replace a read-only file), and the new file keeps
+ * the old one's permission bits. */
+static bool target_writable(const char* path)
+{
+#ifdef _WIN32
+    return _access(path, 2) == 0;
+#else
+    return access(path, W_OK) == 0;
+#endif
+}
+
+static char* temp_beside(const char* target)
+{
+    static unsigned long seq = 0;
+    const char* base = target;
+    const char* s;
+    const char* dot;
+    size_t stem, n = strlen(target);
+    char* t = (char*)malloc(n + 64);
+    unsigned long tag = (unsigned long)(mth_mono_seconds() * 1e6) ^ ((unsigned long)(uintptr_t)t >> 4);
+    if (!t) return NULL;
+    for (s = target; *s; s++) if (*s == '/' || *s == '\\') base = s + 1;
+    dot = strrchr(base, '.');
+    stem = dot && dot != base ? (size_t)(dot - target) : n;
+    /* keep the extension: some writers read it (classic vs netCDF-4, ...) */
+    memcpy(t, target, stem);
+    snprintf(t + stem, n + 64 - stem, ".~sciio%lx_%lu%s", tag & 0xffffffUL, ++seq, target + stem);
+    return t;
+}
+
+static Expr* export_atomic(SioRequest* rq)
+{
+    const char* s;
+    char* target = NULL;
+    char* tmp = NULL;
+    struct stat st;
+    bool existed;
+    Expr* out;
+    bool append = (rq->fmt == SIO_FMT_HDF5 || rq->fmt == SIO_FMT_NETCDF) &&
+                  sio_opt_string(rq, "OverwriteTarget", &s) && strcmp(s, "Append") == 0;
+
+    rq->write_path = rq->path;
+    if (append) return run_guarded(rq);
+#ifndef _WIN32
+    target = realpath(rq->path, NULL);         /* NULL when it does not exist yet */
+#endif
+    if (!target) {
+        size_t n = strlen(rq->path);
+        target = (char*)malloc(n + 1);
+        if (!target) return mth_nomem_abort();
+        memcpy(target, rq->path, n + 1);
+    }
+    existed = stat(target, &st) == 0;
+    if (existed && !target_writable(target)) {
+        mth_message("Export", "noopen", "Cannot open %s.", rq->path);
+        free(target);
+        return sio_failed();
+    }
+    tmp = temp_beside(target);
+    if (!tmp) { free(target); return mth_nomem_abort(); }
+    rq->write_path = tmp;
+    out = run_guarded(rq);
+    if (out && out->type == EXPR_STRING) {
+        bool ok;
+#ifndef _WIN32
+        if (existed) (void)chmod(tmp, st.st_mode & 07777);
+        ok = rename(tmp, target) == 0;
+#else
+        ok = (!existed || remove(target) == 0) && rename(tmp, target) == 0;
+#endif
+        if (!ok) {
+            mth_message("Export", "noopen", "Cannot write %s.", rq->path);
+            expr_free(out);
+            out = sio_failed();
+        }
+    }
+    remove(tmp);                               /* nothing there after a rename */
+    free(tmp);
+    free(target);
+    rq->write_path = rq->path;
+    return out;
+}
+
 static const char* const* elements_of(SioFormat f)
 {
     switch (f) {
@@ -441,7 +563,7 @@ Expr* sciio_import(const Expr* call)
         return sio_list(items, n);
     }
     if (!sio_check_readable(path)) return sio_failed();
-    return run_format(&rq);
+    return run_guarded(&rq);
 }
 
 /* Export[path, data], Export[path, data, fmt | elem | {fmt, elem}], options. */
@@ -499,7 +621,7 @@ Expr* sciio_export(const Expr* call)
     rq.is_export = true;
     rq.data = call->data.function.args[1];
     if (!decode_common_opts(&rq)) return sio_failed();
-    return run_format(&rq);
+    return export_atomic(&rq);
 }
 
 /* ==================================================================== files */

@@ -1192,9 +1192,9 @@ Expr* sio_netcdf_export(const SioRequest* rq)
             fclose(probe);
             st = nc_open(rq->path, NC_WRITE, &ncid);
             if (st == NC_NOERR) nc_redef(ncid);
-        } else st = nc_create(rq->path, NC_NETCDF4 | NC_CLOBBER, &ncid);
+        } else st = nc_create(rq->write_path, NC_NETCDF4 | NC_CLOBBER, &ncid);
     } else {
-        st = nc_create(rq->path, NC_NETCDF4 | NC_CLOBBER, &ncid);
+        st = nc_create(rq->write_path, NC_NETCDF4 | NC_CLOBBER, &ncid);
     }
     if (st != NC_NOERR) {
         sio_lib_leave();

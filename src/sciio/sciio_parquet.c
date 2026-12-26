@@ -2529,7 +2529,7 @@ ioerr:
     mth_message("Export", "noopen", "Cannot write %s.", rq->path);
 fail_close:
     if (fp) { fclose(fp); fp = NULL; }
-    remove(rq->path);
+    remove(rq->write_path);
 fail:
     result = sio_failed();
 done:

@@ -1212,6 +1212,12 @@ static Expr* build_coord(ParseCtx* c, bool sum)
         x.bstart[x.nb] = acc;
         nd_parallel_for_grain((size_t)x.ns, 1, radix_pass1, &x);
         free(c->rows); c->rows = NULL;
+        /* Polls between the phases: each is a pass over every entry, and an
+         * interrupt or TimeConstrained must not wait for all of them. */
+        if (sio_should_stop()) {
+            free(x.sb); free(x.bstart); free(x.trow); free(x.tcol); free(x.tval); free(rowptr);
+            return sio_failed();
+        }
         free(c->cols); c->cols = NULL;
         free(c->vals); c->vals = NULL;
         colidx = sio_buf_alloc(total, isz, &nomem);
@@ -1226,6 +1232,7 @@ static Expr* build_coord(ParseCtx* c, bool sum)
         rowptr[m] = total;
         free(x.sb); free(x.bstart); free(x.trow); free(x.tcol); free(x.tval);
         if (x.nomem) { free(rowptr); free(colidx); free(vals); return mth_nomem_abort(); }
+        if (sio_should_stop()) { free(rowptr); free(colidx); free(vals); return sio_failed(); }
     }
     free(c->rows); c->rows = NULL;
     free(c->cols); c->cols = NULL;
@@ -1246,6 +1253,7 @@ static Expr* build_coord(ParseCtx* c, bool sum)
         if (!f.newcnt) { free(rowptr); free(colidx); free(vals); return mth_nomem_exception(); }
         nd_parallel_for_grain((size_t)m, 4096, rowfix_chunk, &f);
         if (f.nomem) { free(f.newcnt); free(rowptr); free(colidx); free(vals); return mth_nomem_abort(); }
+        if (sio_should_stop()) { free(f.newcnt); free(rowptr); free(colidx); free(vals); return sio_failed(); }
         if (f.ovf) {
             free(f.newcnt); free(rowptr); free(colidx); free(vals);
             mtx_bad(0, "the sum of duplicate integer entries overflows 64 bits");
@@ -2259,7 +2267,7 @@ Expr* sio_mtx_export(const SioRequest* rq)
     }
     if (o.sym == MS_HERMITIAN && o.field != MV_COMPLEX) o.sym = MS_SYMMETRIC;
 
-    fp = fopen(rq->path, "wb");
+    fp = fopen(rq->write_path, "wb");
     if (!fp) {
         mth_message("Export", "noopen", "Cannot open %s.", rq->path);
         goto fail;
@@ -2286,6 +2294,9 @@ Expr* sio_mtx_export(const SioRequest* rq)
         if (fclose(fp) != 0) ok = false;
     }
     if (!ok) {
+        /* A partial file is not left looking like a matrix (an interrupt or
+         * TimeConstrained stops write_body between blocks). */
+        remove(rq->write_path);
         if (!sio_should_stop())
             mth_message("Export", "noopen", "Cannot write %s.", rq->path);
         goto fail;

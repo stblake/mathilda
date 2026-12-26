@@ -654,7 +654,7 @@ Expr* sio_grib_export(const SioRequest* rq)
     }
     sio_lib_enter();
     grib_quiet();
-    f = fopen(rq->path, "wb");
+    f = fopen(rq->write_path, "wb");
     if (!f) {
         sio_lib_leave();
         if (owned) free(vals);
@@ -673,6 +673,7 @@ Expr* sio_grib_export(const SioRequest* rq)
             meta->data.function.args[0]->data.function.head->data.symbol.name == SYM_Association)
             mk = meta->data.function.args[k];
         ok = write_field(f, vals + k * n, nj, ni, (long)edition, mk, geo, packing, bits, v.type == SIO_F32);
+        if (ok && k + 1 < nf && sio_should_stop()) ok = false;   /* the partial file is discarded */
     }
     if (fclose(f) != 0) ok = false;
     sio_lib_leave();

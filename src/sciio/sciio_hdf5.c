@@ -1225,9 +1225,9 @@ Expr* sio_hdf5_export(const SioRequest* rq)
     if (sp.append) {
         FILE* probe = fopen(rq->path, "rb");
         if (probe) { fclose(probe); file = H5Fopen(rq->path, H5F_ACC_RDWR, H5P_DEFAULT); }
-        else file = H5Fcreate(rq->path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+        else file = H5Fcreate(rq->write_path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     } else {
-        file = H5Fcreate(rq->path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+        file = H5Fcreate(rq->write_path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     }
     if (file < 0) {
         sio_lib_leave();
