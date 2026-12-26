@@ -307,7 +307,7 @@ static const char* field_name(MtxField f)
 /* ================================================================ parsing */
 
 /* Per-chunk error codes. */
-enum { PE_NONE = 0, PE_INDEX, PE_ROW, PE_COL, PE_VALUE, PE_TRAIL, PE_INTOVF, PE_SKEWDIAG, PE_MEM };
+enum { PE_NONE = 0, PE_INDEX, PE_ROW, PE_COL, PE_VALUE, PE_TRAIL, PE_INTOVF, PE_SKEWDIAG, PE_HERMDIAG, PE_MEM };
 
 typedef struct {
     /* input */
@@ -393,6 +393,7 @@ static bool parse_coord_chunk(void* vctx, size_t lo, size_t hi)
     const int64_t m = h->m, n = h->n;
     const MtxField field = h->field;
     const bool skew = h->sym == MS_SKEW && !c->stored;
+    const bool herm = h->sym == MS_HERMITIAN && !c->stored;
     size_t ci;
     for (ci = lo; ci < hi; ci++) {
         const char* p = c->cb[ci];
@@ -453,6 +454,10 @@ static bool parse_coord_chunk(void* vctx, size_t lo, size_t hi)
                     if (!p) PFAIL(PE_VALUE);
                     ((double*)c->vals)[2 * k] = re;
                     ((double*)c->vals)[2 * k + 1] = im;
+                    /* A Hermitian matrix has a real diagonal: mirroring and
+                     * conjugating cannot make a complex one Hermitian, so it
+                     * is malformed storage, as a skew diagonal entry is. */
+                    if (herm && i == j && im != 0.0) PFAIL(PE_HERMDIAG);
                     if (re == 0.0 && im == 0.0) zeros++;
                     else if (skew && i == j) PFAIL(PE_SKEWDIAG);
                 }
@@ -551,6 +556,7 @@ static bool parse_array_chunk(void* vctx, size_t lo, size_t hi)
                 while (p < e && is_blank(*p)) p++;
                 p = sio_parse_double(p, e, &im);
                 if (!p) PFAIL(PE_VALUE);
+                if (h->sym == MS_HERMITIAN && i == j && im != 0.0) PFAIL(PE_HERMDIAG);
                 d[2 * (i * n + j)] = re;
                 d[2 * (i * n + j) + 1] = im;
                 if (i != j && !full) {
@@ -624,6 +630,7 @@ static void report_parse_error(const ParseCtx* c, int64_t ci)
     case PE_TRAIL: mtx_bad(line, "unexpected text after the entry"); break;
     case PE_INTOVF: mtx_bad(line, "integer value outside the 64-bit range"); break;
     case PE_SKEWDIAG: mtx_bad(line, "nonzero diagonal entry in a skew-symmetric matrix"); break;
+    case PE_HERMDIAG: mtx_bad(line, "complex diagonal entry in a Hermitian matrix (its diagonal is real)"); break;
     default: mtx_bad(line, "invalid entry"); break;
     }
 }
@@ -1958,6 +1965,13 @@ static void* convert_boxed(const SparseArray* sa, MtxField* field)
     Expr* const* ev = (Expr* const*)sa->vals;
     double* out;
     bool cplx = false, allint = true;
+    /* An Integer past 64 bits has no Matrix Market form: a real would round
+     * it, so it is refused, as in a dense matrix. */
+    for (k = 0; k < nnz; k++)
+        if (ev[k]->type == EXPR_BIGINT) {
+            mth_message("Export", "range", "Matrix Market integers are signed 64-bit; the SparseArray holds an integer outside that range.");
+            return NULL;
+        }
     for (k = 0; k < nnz; k++) if (ev[k]->type != EXPR_INTEGER) { allint = false; break; }
     if (allint) {
         int64_t* iv = malloc(sizeof(int64_t) * (size_t)(nnz ? nnz : 1));
