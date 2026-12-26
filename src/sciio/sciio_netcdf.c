@@ -346,66 +346,119 @@ static bool var_shape(int grp, int varid, int* rank, int64_t* dims, int* dimids)
     return true;
 }
 
-/* The missing-value mask of n elements in `buf` (dtype dt) per the CF rules
- * netCDF4-python masks by. Returns the count; *mask is malloc'd when > 0. */
+/* An integer attribute's values, exactly: through nc_get_att_longlong (or
+ * _ulonglong), never through a double, which cannot hold every int64. */
+static bool att_ints(int grp, int varid, const char* name, bool uns, int64_t* out, size_t cap, size_t* n)
+{
+    nc_type xt;
+    size_t len;
+    if (nc_inq_att(grp, varid, name, &xt, &len) != NC_NOERR) return false;
+    if (xt == NC_CHAR || xt == NC_STRING || len == 0 || len > cap) return false;
+    if (xt == NC_FLOAT || xt == NC_DOUBLE) {
+        /* a real attribute on an integer variable: only an integral value
+         * in range can equal an element */
+        double d[16];
+        size_t k, m = 0;
+        if (len > 16 || nc_get_att_double(grp, varid, name, d) != NC_NOERR) return false;
+        for (k = 0; k < len; k++) {
+            if (!(d[k] == floor(d[k])) || !(d[k] >= -9223372036854775808.0) || !(d[k] < 18446744073709551616.0)) continue;
+            if (uns) { if (d[k] < 0) continue; ((uint64_t*)out)[m++] = (uint64_t)d[k]; }
+            else { if (d[k] >= 9223372036854775808.0) continue; out[m++] = (int64_t)d[k]; }
+        }
+        *n = m;
+        return true;
+    }
+    if (uns) {
+        if (nc_get_att_ulonglong(grp, varid, name, (unsigned long long*)(void*)out) != NC_NOERR) return false;
+    } else {
+        if (nc_get_att_longlong(grp, varid, name, (long long*)(void*)out) != NC_NOERR) return false;
+    }
+    *n = len;
+    return true;
+}
+
+/* The missing-value mask of n elements in `buf` (dtype dt; uint64 bits for an
+ * unsigned 64-bit variable) per the CF rules netCDF4-python masks by. Integer
+ * variables compare exactly as integers (a double comparison masked 2^53 for a
+ * fill of 2^53 + 1, and missed the int64 default fill, which no double holds);
+ * a NaN fill or missing value masks NaN. Returns the count; *mask is malloc'd
+ * when > 0. */
 static int64_t nc_mask(int grp, int varid, const NcTypeInfo* ti, const void* buf, NDType dt, int64_t n,
                        uint8_t** mask)
 {
     double fills[8], miss[16], vmin = -INFINITY, vmax = INFINITY, vr[2];
+    int64_t ifills[8], imiss[16], ivr[2], ivmin = 0, ivmax = 0;
+    bool has_ivmin = false, has_ivmax = false;
     size_t nf = 0, nm = 0, k;
     int64_t i, cnt = 0;
     int no_fill = 0;
     bool has_fill_att;
+    const bool isint = dt == NDT_INT64;
+    const bool uns = ti->t == SIO_U64;
     *mask = NULL;
     if (n <= 0) return 0;
-    has_fill_att = att_doubles(grp, varid, "_FillValue", fills, 1, &nf);
+    has_fill_att = isint ? att_ints(grp, varid, "_FillValue", uns, ifills, 8, &nf)
+                         : att_doubles(grp, varid, "_FillValue", fills, 8, &nf);
     if (!has_fill_att) {
         /* the type's default fill, unless fill is off; bytes are never masked
          * by default (their whole range is valid data) */
         if (ti->t != SIO_I8 && ti->t != SIO_U8 && ti->t != SIO_BOOL) {
-            double dflt[1];
             unsigned char raw[16];
             if (nc_inq_var_fill(grp, varid, &no_fill, raw) == NC_NOERR && !no_fill) {
-                switch (ti->xtype) {
-                case NC_SHORT: dflt[0] = NC_FILL_SHORT; break;
-                case NC_USHORT: dflt[0] = NC_FILL_USHORT; break;
-                case NC_INT: dflt[0] = NC_FILL_INT; break;
-                case NC_UINT: dflt[0] = (double)NC_FILL_UINT; break;
-                case NC_INT64: dflt[0] = (double)NC_FILL_INT64; break;
-                case NC_UINT64: dflt[0] = (double)NC_FILL_UINT64; break;
-                case NC_FLOAT: dflt[0] = NC_FILL_FLOAT; break;
-                case NC_DOUBLE: dflt[0] = NC_FILL_DOUBLE; break;
-                default: nf = 0; goto nodflt;
-                }
-                fills[0] = dflt[0];
                 nf = 1;
+                switch (ti->xtype) {
+                case NC_SHORT: ifills[0] = NC_FILL_SHORT; break;
+                case NC_USHORT: ifills[0] = NC_FILL_USHORT; break;
+                case NC_INT: ifills[0] = NC_FILL_INT; break;
+                case NC_UINT: ifills[0] = (int64_t)NC_FILL_UINT; break;
+                case NC_INT64: ifills[0] = (int64_t)NC_FILL_INT64; break;
+                case NC_UINT64: ((uint64_t*)ifills)[0] = (uint64_t)NC_FILL_UINT64; break;
+                case NC_FLOAT: fills[0] = NC_FILL_FLOAT; break;
+                case NC_DOUBLE: fills[0] = NC_FILL_DOUBLE; break;
+                default: nf = 0; break;
+                }
             }
         }
     }
-nodflt:
-    att_doubles(grp, varid, "missing_value", miss, 16, &nm);
-    if (att_doubles(grp, varid, "valid_range", vr, 2, &k) && k == 2) { vmin = vr[0]; vmax = vr[1]; }
-    else {
-        double v1[1];
-        if (att_doubles(grp, varid, "valid_min", v1, 1, &k)) vmin = v1[0];
-        if (att_doubles(grp, varid, "valid_max", v1, 1, &k)) vmax = v1[0];
+    if (isint) {
+        att_ints(grp, varid, "missing_value", uns, imiss, 16, &nm);
+        if (att_ints(grp, varid, "valid_range", uns, ivr, 2, &k) && k == 2) {
+            ivmin = ivr[0]; ivmax = ivr[1]; has_ivmin = has_ivmax = true;
+        } else {
+            int64_t v1[1];
+            if (att_ints(grp, varid, "valid_min", uns, v1, 1, &k) && k == 1) { ivmin = v1[0]; has_ivmin = true; }
+            if (att_ints(grp, varid, "valid_max", uns, v1, 1, &k) && k == 1) { ivmax = v1[0]; has_ivmax = true; }
+        }
+        if (nf == 0 && nm == 0 && !has_ivmin && !has_ivmax) return 0;
+    } else {
+        att_doubles(grp, varid, "missing_value", miss, 16, &nm);
+        if (att_doubles(grp, varid, "valid_range", vr, 2, &k) && k == 2) { vmin = vr[0]; vmax = vr[1]; }
+        else {
+            double v1[1];
+            if (att_doubles(grp, varid, "valid_min", v1, 1, &k)) vmin = v1[0];
+            if (att_doubles(grp, varid, "valid_max", v1, 1, &k)) vmax = v1[0];
+        }
+        if (nf == 0 && nm == 0 && vmin == -INFINITY && vmax == INFINITY) return 0;
     }
-    if (nf == 0 && nm == 0 && vmin == -INFINITY && vmax == INFINITY) return 0;
 
     for (i = 0; i < n; i++) {
         bool m = false;
-        if (dt == NDT_INT64) {
+        if (isint && uns) {
+            uint64_t x = ((const uint64_t*)buf)[i];
+            for (k = 0; k < nf && !m; k++) m = x == ((const uint64_t*)ifills)[k];
+            for (k = 0; k < nm && !m; k++) m = x == ((const uint64_t*)imiss)[k];
+            if (!m && ((has_ivmin && x < (uint64_t)ivmin) || (has_ivmax && x > (uint64_t)ivmax))) m = true;
+        } else if (isint) {
             int64_t x = ((const int64_t*)buf)[i];
-            double xd = (double)x;
-            for (k = 0; k < nf && !m; k++) m = (double)x == fills[k] && (int64_t)fills[k] == x;
-            for (k = 0; k < nm && !m; k++) m = xd == miss[k] && (int64_t)miss[k] == x;
-            if (!m && (xd < vmin || xd > vmax)) m = true;
+            for (k = 0; k < nf && !m; k++) m = x == ifills[k];
+            for (k = 0; k < nm && !m; k++) m = x == imiss[k];
+            if (!m && ((has_ivmin && x < ivmin) || (has_ivmax && x > ivmax))) m = true;
         } else if (dt == NDT_FLOAT64 || dt == NDT_FLOAT32) {
             double x = dt == NDT_FLOAT64 ? ((const double*)buf)[i] : (double)((const float*)buf)[i];
             for (k = 0; k < nf && !m; k++)
-                m = dt == NDT_FLOAT32 ? (float)x == (float)fills[k] : x == fills[k];
+                m = isnan(fills[k]) ? isnan(x) : dt == NDT_FLOAT32 ? (float)x == (float)fills[k] : x == fills[k];
             for (k = 0; k < nm && !m; k++)
-                m = dt == NDT_FLOAT32 ? (float)x == (float)miss[k] : x == miss[k];
+                m = isnan(miss[k]) ? isnan(x) : dt == NDT_FLOAT32 ? (float)x == (float)miss[k] : x == miss[k];
             if (!m && (x < vmin || x > vmax)) m = true;
         }
         if (m) {
@@ -595,7 +648,15 @@ static Expr* read_var(const NcVar* v, SioSlab* slab, const SioRequest* rq)
             sio_slab_gather(slab, rank, bd, box, dest, esz);
             free(box);
         }
-        if (ti.t == SIO_U64) return sio_wrap_u64((uint64_t*)dest, orank, odims, rq->array_type);
+        if (ti.t == SIO_U64) {
+            /* masked like any integer variable (it was returned unmasked) */
+            if (rq->mv_mode != SIO_MV_NONE)
+                nmiss = nc_mask(v->grp, v->varid, &ti, dest, NDT_INT64, total, &mask);
+            out = sio_wrap_u64((uint64_t*)dest, orank, odims, rq->array_type);
+            if (nmiss > 0) out = sio_apply_missing(out, mask, nmiss, rq);
+            free(mask);
+            return out;
+        }
 
         /* The xarray convention: an integer variable with dtype = "bool". */
         is_bool = sio_type_is_int(ti.t) && att_is(v->grp, v->varid, "dtype", "bool");
@@ -721,8 +782,14 @@ static Expr* named_dims_expr(const NcList* L)
     size_t n = 0, cap = 0;
     Expr* out;
     for (g = 0; g < L->ng; g++) {
-        int nd = 0, ids[NC_MAX_DIMS], i;
-        if (nc_inq_dimids(L->grps[g], &nd, ids, 0) != NC_NOERR) continue;
+        int nd = 0, i;
+        int* ids;
+        /* netCDF-4 allows more than NC_MAX_DIMS dimensions in a group (a
+         * fixed int[NC_MAX_DIMS] here overflowed the stack): count first */
+        if (nc_inq_dimids(L->grps[g], &nd, NULL, 0) != NC_NOERR || nd <= 0) continue;
+        ids = (int*)malloc((size_t)nd * sizeof(int));
+        if (!ids) continue;
+        if (nc_inq_dimids(L->grps[g], &nd, ids, 0) != NC_NOERR) { free(ids); continue; }
         for (i = 0; i < nd; i++) {
             char nm[NC_MAX_NAME + 1];
             size_t len;
@@ -745,6 +812,7 @@ static Expr* named_dims_expr(const NcList* L)
             vals[n] = expr_new_integer((int64_t)len);
             n++;
         }
+        free(ids);
     }
     out = sio_assoc(keys, vals, n);
     free(keys);
