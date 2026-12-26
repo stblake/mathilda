@@ -12,6 +12,7 @@
 
 #include "sciio.h"
 #include "sciio_internal.h"
+#include "sciio_numfmt.h"
 
 #include <math.h>
 #include <gmp.h>
@@ -1374,6 +1375,19 @@ static bool narrow_chunk(void* vctx, size_t lo, size_t hi)
 
 typedef struct { const void* src; SioType st; void* dst; SioType t; } RealCtx;
 
+/* Narrowing to single precision rounds -- that is what asking for Real32
+ * means -- but a finite double at or past the rounding threshold of FLT_MAX
+ * (2^128 - 2^103: the midpoint between FLT_MAX and 2^128, which ties to the
+ * even 2^128) has no float: the conversion would be Infinity, a different
+ * number, and in C it is undefined. Range-checked like an integer narrowing.
+ * NaN and the infinities convert to themselves. */
+#define SIO_F32_OVERFLOW 340282356779733661637539395458142568448.0   /* 2^128 - 2^103 */
+
+static bool f32_fits(double x)
+{
+    return !(x >= SIO_F32_OVERFLOW || x <= -SIO_F32_OVERFLOW) || isinf(x);
+}
+
 static bool real_chunk(void* vctx, size_t lo, size_t hi)
 {
     RealCtx* c = (RealCtx*)vctx;
@@ -1381,10 +1395,35 @@ static bool real_chunk(void* vctx, size_t lo, size_t hi)
     for (i = lo; i < hi; i++) {
         double x = c->st == SIO_I64 ? (double)((const int64_t*)c->src)[i]
                  : c->st == SIO_F64 ? ((const double*)c->src)[i] : (double)((const float*)c->src)[i];
-        if (c->t == SIO_F32) ((float*)c->dst)[i] = (float)x;
+        if (c->t == SIO_F32) {
+            if (!f32_fits(x)) return false;
+            ((float*)c->dst)[i] = (float)x;
+        }
         else ((double*)c->dst)[i] = x;
     }
     return true;
+}
+
+/* Export::range for a double with no single-precision value; returns NULL. */
+static void* f32_range_fail(void* out, const SioView* v, SioType t, const char* what)
+{
+    int64_t i;
+    double bad = 0.0;
+    for (i = 0; i < v->count; i++) {
+        double re, im = 0.0;
+        if (v->type == SIO_F64) re = ((const double*)v->data)[i];
+        else ndt_get(v->data, (size_t)i, v->dtype, &re, &im);
+        if (!f32_fits(re)) { bad = re; break; }
+        if (!f32_fits(im)) { bad = im; break; }
+    }
+    free(out);
+    {
+        char num[SIO_DOUBLE_BUFSZ];
+        sio_format_double(bad, num);
+        mth_message("Export", "range", "Cannot write %s as %s: the value %s is outside the single-precision range.",
+                    what, sio_type_name(t), num);
+    }
+    return NULL;
 }
 
 bool sio_int_range_ok(const SioView* v, SioType t, const char* what)
@@ -1472,13 +1511,16 @@ void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool*
         if (v->type == SIO_I64 || v->type == SIO_F64 || v->type == SIO_F32) {
             RealCtx c;
             c.src = v->data; c.st = v->type; c.dst = out; c.t = t;
-            nd_parallel_for((size_t)n, real_chunk, &c);
+            if (!nd_parallel_for((size_t)n, real_chunk, &c)) return f32_range_fail(out, v, t, what);
             return out;
         }
         for (i = 0; i < n; i++) {
             double re, im;
             ndt_get(v->data, (size_t)i, v->dtype, &re, &im);
-            if (t == SIO_F32) ((float*)out)[i] = (float)re;
+            if (t == SIO_F32) {
+                if (!f32_fits(re)) return f32_range_fail(out, v, t, what);
+                ((float*)out)[i] = (float)re;
+            }
             else ((double*)out)[i] = re;
         }
         return out;
@@ -1494,6 +1536,7 @@ void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool*
         double re, im = 0.0;
         if (v->type == SIO_I64) re = (double)((const int64_t*)v->data)[i];
         else ndt_get(v->data, (size_t)i, v->dtype, &re, &im);
+        if (t == SIO_C64 && (!f32_fits(re) || !f32_fits(im))) return f32_range_fail(out, v, t, what);
         if (t == SIO_C64) { ((float*)out)[2 * i] = (float)re; ((float*)out)[2 * i + 1] = (float)im; }
         else { ((double*)out)[2 * i] = re; ((double*)out)[2 * i + 1] = im; }
     }

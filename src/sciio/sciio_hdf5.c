@@ -1151,9 +1151,13 @@ static bool write_dataset(hid_t file, const SioExportSpec* sp, const SioDsetSpec
     if (t != v.type && v.count > 0) {
         /* Integer narrowing: range-checked, then converted in parallel
          * (sio_convert_for_write) -- faster than libhdf5's converter, which
-         * works through a 1 MiB type-conversion buffer. Real targets: libhdf5's
-         * hard double <-> float / int64 -> double converters, in H5Dwrite. */
-        if ((t == SIO_F32 || t == SIO_F64) && (v.type == SIO_F64 || v.type == SIO_F32 || v.type == SIO_I64)) {
+         * works through a 1 MiB type-conversion buffer. Real targets that
+         * cannot overflow: libhdf5's hard float -> double / int64 -> real
+         * converters, in H5Dwrite. Double -> float can overflow, and
+         * libhdf5 would write that silently: it goes through the checked
+         * sio_convert_for_write. */
+        if ((t == SIO_F32 || t == SIO_F64) && (v.type == SIO_F64 || v.type == SIO_F32 || v.type == SIO_I64) &&
+            !(t == SIO_F32 && v.type == SIO_F64)) {
             mt_src = v.type;
         } else {
             conv = sio_convert_for_write(&v, t, d->path, &same);
