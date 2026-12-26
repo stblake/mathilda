@@ -40,6 +40,7 @@
 #include "checked_alloc.h"
 #include "checked_int.h"
 #include "memacct.h"
+#include "eval.h"                 /* evaluate: directions of complex infinities */
 #include "core.h"                 /* tc_deadline_passed, tc_note_deadline, tc_async_defer_* */
 #include "term/term_interrupt.h"  /* mth_interrupt_should_stop */
 #include "mtime.h"                /* mth_mono_seconds */
@@ -871,8 +872,38 @@ static Expr* elem_expr(const void* buf, int64_t k, NDType dt)
     if (dt == NDT_COMPLEX64 || dt == NDT_COMPLEX32) {
         double re, im;
         ndt_get(buf, (size_t)k, dt, &re, &im);
+        /* A complex number with an infinite part is infinite even when the
+         * other part is NaN (C99 Annex G): its direction is kept when the
+         * other part is a number -- (inf, 3.) is Infinity, (-2., -inf)
+         * -I Infinity, (inf, -inf) DirectedInfinity[(1 - I)/Sqrt[2]] --
+         * and unknown (ComplexInfinity) when it is NaN. A NaN part without
+         * an infinite one is Indeterminate. Mapping every infinite element
+         * to ComplexInfinity lost its direction, and Export could not write
+         * it back at all. */
+        if (isinf(re) || isinf(im)) {
+            /* the eight directions, each evaluated (normalised) once */
+            static Expr* cache[9];
+            int dr = isinf(re) ? (re > 0 ? 1 : -1) : 0, di = isinf(im) ? (im > 0 ? 1 : -1) : 0;
+            int slot = (dr + 1) * 3 + (di + 1);
+            if (isnan(re) || isnan(im)) return expr_new_symbol(SYM_ComplexInfinity);
+            if (!cache[slot]) {
+                Expr* dir;
+                Expr* call;
+                if (di == 0) dir = expr_new_integer(dr);
+                else {
+                    Expr* parts[2];
+                    parts[0] = expr_new_integer(dr);
+                    parts[1] = expr_new_integer(di);
+                    dir = expr_new_function(expr_new_symbol(SYM_Complex), parts, 2);
+                }
+                call = expr_new_function(expr_new_symbol(SYM_DirectedInfinity), &dir, 1);
+                cache[slot] = evaluate(call);
+                expr_free(call);
+                if (!cache[slot]) return expr_new_symbol(SYM_ComplexInfinity);
+            }
+            return expr_copy(cache[slot]);
+        }
         if (isnan(re) || isnan(im)) return expr_new_symbol(SYM_Indeterminate);
-        if (isinf(re) || isinf(im)) return expr_new_symbol(SYM_ComplexInfinity);
     }
     return ndarray_buffer_element_to_expr(buf, (size_t)k, dt);
 }
@@ -1249,6 +1280,62 @@ static bool machine_mpfr(const Expr* e, double* out)
     return false;
 }
 
+/* A complex infinity -- ComplexInfinity, or an infinity whose direction is
+ * not real (DirectedInfinity[I], and the same value as a list may hold it,
+ * Times[I, Infinity]) -- and the IEEE parts it is written as: an
+ * infinite part (signed) along each axis its direction has a component on,
+ * 0 along the other; for ComplexInfinity, which has no direction,
+ * (inf, NaN), which reads back as ComplexInfinity. The direction is asked
+ * of the evaluator (N[Sign[e]]), only for an expression built on
+ * DirectedInfinity. */
+static bool complex_infinity(const Expr* e, double* re, double* im)
+{
+    bool infinite = false;
+    size_t i;
+    if ((e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_ComplexInfinity) ||
+        (is_head(e, SYM_DirectedInfinity) && e->data.function.arg_count == 0)) {
+        if (re) { *re = INFINITY; *im = NAN; }
+        return true;
+    }
+    if (is_head(e, SYM_DirectedInfinity) && e->data.function.arg_count == 1) {
+        const Expr* d = e->data.function.args[0];
+        if (d->type == EXPR_INTEGER || d->type == EXPR_REAL) return false;     /* a real infinity */
+        infinite = true;
+    } else if (is_head(e, SYM_Times)) {
+        for (i = 0; i < e->data.function.arg_count; i++) {
+            const Expr* f = e->data.function.args[i];
+            if (is_head(f, SYM_DirectedInfinity) ||
+                (f->type == EXPR_SYMBOL && f->data.symbol.name == SYM_Infinity)) infinite = true;
+        }
+    }
+    if (!infinite) return false;
+    {
+        Expr* a = expr_copy((Expr*)e);
+        Expr* sg = expr_new_function(expr_new_symbol(SYM_Sign), &a, 1);
+        Expr* call = expr_new_function(expr_new_symbol(SYM_N), &sg, 1);
+        Expr* n = evaluate(call);
+        double dr = 0.0, di = 0.0;
+        bool ok = false;
+        expr_free(call);
+        if (n && is_head(n, SYM_Complex) && n->data.function.arg_count == 2) {
+            const Expr* x = n->data.function.args[0];
+            const Expr* y = n->data.function.args[1];
+            if ((x->type == EXPR_REAL || x->type == EXPR_INTEGER) && (y->type == EXPR_REAL || y->type == EXPR_INTEGER)) {
+                dr = x->type == EXPR_REAL ? x->data.real : (double)x->data.integer;
+                di = y->type == EXPR_REAL ? y->data.real : (double)y->data.integer;
+                ok = di != 0.0;
+            }
+        }
+        if (n) expr_free(n);
+        if (!ok) return false;
+        if (re) {
+            *re = dr > 0 ? INFINITY : dr < 0 ? -INFINITY : 0.0;
+            *im = di > 0 ? INFINITY : -INFINITY;
+        }
+        return true;
+    }
+}
+
 static bool is_real_leaf(const Expr* e)
 {
     return e->type == EXPR_REAL || e->type == EXPR_INTEGER || machine_mpfr(e, NULL);
@@ -1269,6 +1356,7 @@ static int leaf_kind(const Expr* e)
     /* Non-finite reals written as symbols. */
     if (e->type == EXPR_SYMBOL && (e->data.symbol.name == SYM_Indeterminate)) return 2;
     if (infinity_sign(e) != 0) return 2;
+    if (complex_infinity(e, NULL, NULL)) return 3;
     /* an Integer in [2^63, 2^64): only an unsigned 64-bit buffer holds it */
     if (e->type == EXPR_BIGINT && mpz_sgn(e->data.bigint) > 0 && mpz_sizeinbase(e->data.bigint, 2) <= 64) return 6;
     return 0;
@@ -1338,6 +1426,7 @@ static bool fill_fn(const Expr* leaf, int64_t k, void* vctx)
     case 1: ((int64_t*)c->buf)[k] = leaf->data.integer; break;
     case 2: ((double*)c->buf)[k] = leaf_real(leaf); break;
     case 3:
+        if (complex_infinity(leaf, &((double*)c->buf)[2 * k], &((double*)c->buf)[2 * k + 1])) break;
         if (is_head(leaf, SYM_Complex)) {
             ((double*)c->buf)[2 * k] = leaf_real(leaf->data.function.args[0]);
             ((double*)c->buf)[2 * k + 1] = leaf_real(leaf->data.function.args[1]);
@@ -1765,7 +1854,7 @@ void sio_slab_free(SioSlab* slab)
 static int64_t norm_index(int64_t i, int64_t len)
 {
     if (i > 0 && i <= len) return i - 1;
-    if (i < 0 && -i <= len) return len + i;
+    if (i < 0 && i >= -len) return len + i;     /* not -i: INT64_MIN has no negation */
     return -1;
 }
 
