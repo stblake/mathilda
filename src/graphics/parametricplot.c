@@ -729,6 +729,23 @@ static Expr* multi_style(const Expr* style, size_t i, size_t count, bool* scoped
     return st;
 }
 
+/* Legend of a plot with no per-body styles. For a single curve or region
+ * the swatch is the colour its PlotStyle draws in: the last colour of a list
+ * or Directive, the entry of a one-entry list (as the renderer reads it), and
+ * the default curve colour for a style without one (Automatic, None, Thick)
+ * -- never the style itself, which is not a colour. */
+static Expr* unstyled_legend_meta(Expr* legends, Expr** bodies, size_t n, const Expr* style) {
+    const Expr* s = style;
+    if (head_is(s, SYM_List) && s->data.function.arg_count == 1) s = s->data.function.args[0];
+    Expr* rgb_a[3] = { expr_new_real(0.2), expr_new_real(0.4), expr_new_real(0.8) };
+    Expr* base = expr_new_function(expr_new_symbol(SYM_RGBColor), rgb_a, 3);
+    Expr* colour = s ? plot_style_color(s, base) : expr_copy(base);
+    Expr* meta = build_legend_meta(legends, bodies, n, colour);
+    expr_free(colour);
+    expr_free(base);
+    return meta;
+}
+
 /* Append n prims to out[*pc], wrapped in their own List scope when the
  * curve's style carries non-colour directives. Takes the prims array. */
 static void append_curve(Expr** out, size_t* pc, Expr** prims, size_t n, bool scoped) {
@@ -886,7 +903,7 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
 
         Expr* legend_meta = (multi2 && style2)
             ? build_legend_meta_styled(legends, sub_bodies, nsub, color, style2)
-            : build_legend_meta(legends, sub_bodies, nsub, color);
+            : unstyled_legend_meta(legends, sub_bodies, nsub, color);
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
@@ -966,7 +983,7 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
 
         Expr* legend_meta = bake
             ? build_legend_meta_resolved(legends, bodies, nbodies, styles1)
-            : build_legend_meta(legends, bodies, nbodies, single_color);
+            : unstyled_legend_meta(legends, bodies, nbodies, single_color);
         size_t cap = total + (bake ? nbodies : 0) + 1;
         Expr** prims = malloc(sizeof(Expr*) * cap);
         size_t pc = 0;

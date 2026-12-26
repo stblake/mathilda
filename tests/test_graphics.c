@@ -271,6 +271,20 @@ void test_single_curve_styles(void) {
     assert_eval_eq("Clear[a,b,p,s]", "Null", 0);
 }
 
+/* A single ParametricPlot curve or region put its PlotStyle itself in the
+ * legend's colour slot: Automatic, {} or Thickness[Large] instead of a colour. */
+void test_parametricplot_single_legend_colour(void) {
+    assert_eval_eq("Table[ParametricPlot[{t, t^2}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}][[-1,1,1]],"
+                   " {s, {Automatic, {}, None, Thick, {Thick}, Red, {Red}, {Thick, Red}}}]",
+                   "{RGBColor[0.2, 0.4, 0.8], RGBColor[0.2, 0.4, 0.8], RGBColor[0.2, 0.4, 0.8], "
+                   "RGBColor[0.2, 0.4, 0.8], RGBColor[0.2, 0.4, 0.8], RGBColor[1, 0, 0], "
+                   "RGBColor[1, 0, 0], RGBColor[1, 0, 0]}", 0);
+    assert_eval_eq("Table[ParametricPlot[{u, v}, {u,0,1}, {v,0,1}, PlotPoints -> 3, PlotStyle -> s,"
+                   " PlotLegends -> {\"a\"}][[-1,1,1]], {s, {Automatic, Thick, {Red, Thick}, Directive[Thick, Blue]}}]",
+                   "{RGBColor[0.2, 0.4, 0.8], RGBColor[0.2, 0.4, 0.8], RGBColor[1, 0, 0], RGBColor[0, 0, 1]}", 0);
+    assert_eval_leak_free("ParametricPlot[{t, t^2}, {t,0,1}, PlotStyle -> Thick, PlotLegends -> Automatic]");
+}
+
 /* PlotStyle -> {s1, s2, ...} was ignored for multi-curve plots (palette
  * colours only); each style is now baked into its curve, non-colour styles in
  * their own List scope, and legends show the styled colours. */
@@ -1178,6 +1192,7 @@ int main(void) {
     TEST(test_lighter_darker);
     TEST(test_plot_pole_range);
     TEST(test_single_curve_styles);
+    TEST(test_parametricplot_single_legend_colour);
     TEST(test_plot_style_per_curve);
     TEST(test_export_pdf_exact_coordinates);
     TEST(test_export_pdf_options_and_directives);
