@@ -67,11 +67,14 @@ The built-in layouts cover atoms, arithmetic, calls, lists, comparisons,
 rules, logical operators, derivatives, factorials, parts, subscripts,
 patterns, increments, pure functions and `HoldForm`. Named infix operators
 use the parser's character table. Repeated operators can need explicit
-parentheses even when their arguments have the same precedence.
+parentheses even when their arguments have the same precedence. In
+`HoldForm[a+b]^2` the parentheses enclose the entire tagged sum.
 
 `TraditionalForm` can reorder sums and products for display. For example,
 `1 + x^2` displays the power before the constant. A rectangular list uses a
-parenthesized grid. Machine numbers use scientific notation when the decimal
+parenthesized grid. Ordinary system calls keep square brackets, while
+user functions and familiar mathematical functions use parentheses.
+Machine numbers use scientific notation when the decimal
 exponent is at most −6 or at least 6.
 
 The reader recognizes built-in templates for number domains, `Abs`, `Mod`,

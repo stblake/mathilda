@@ -98,6 +98,31 @@ static void order_and_precision(void) {
     assert_eval_leak_free("MakeExpression[MakeBoxes[ArcTan[x],TraditionalForm],TraditionalForm]");
 }
 
+static void grouping_and_calls(void) {
+    assert_eval_eq("MakeBoxes[HoldForm[a+b]^2] === SuperscriptBox["
+                   "RowBox[{\"(\",MakeBoxes[HoldForm[a+b]],\")\"}],\"2\"]", "True", 0);
+    assert_eval_eq("MakeBoxes[HoldForm[-1]^2] === SuperscriptBox["
+                   "RowBox[{\"(\",MakeBoxes[HoldForm[-1]],\")\"}],\"2\"]", "True", 0);
+    assert_eval_eq("MakeBoxes[HoldForm[a+b] c] === RowBox[{"
+                   "RowBox[{\"(\",MakeBoxes[HoldForm[a+b]],\")\"}],\" \",\"c\"}]", "True", 0);
+    assert_eval_eq("MakeBoxes[Sqrt[x]!] === RowBox[{SqrtBox[\"x\"],\"!\"}]", "True", 0);
+    assert_eval_eq("ToBoxes[I/3] === FractionBox[MakeBoxes[I],\"3\"]", "True", 0);
+    assert_eval_eq("ToBoxes[1-I/3] === RowBox[{\"1\",\"-\",ToBoxes[I/3]}]", "True", 0);
+    assert_eval_eq("MakeBoxes[f[x]+2 f'[x]+f''[x],TraditionalForm][[1,1]] === "
+                   "MakeBoxes[f''[x],TraditionalForm]", "True", 0);
+    assert_eval_eq("MakeBoxes[a (b c) d,TraditionalForm][[1,3]]", "\"d\"", 0);
+    assert_eval_eq("MakeBoxes[Times[x],TraditionalForm] === MakeBoxes[Times[x]]", "True", 0);
+    assert_eval_eq("MakeBoxes[Sequence[x],TraditionalForm] === MakeBoxes[Sequence[x]]", "True", 0);
+    assert_eval_eq("MakeBoxes[Head[x],TraditionalForm] === MakeBoxes[Head[x]]", "True", 0);
+    assert_eval_eq("MakeBoxes[a[b],TraditionalForm][[1,2]]", "\"(\"", 0);
+    assert_eval_eq("MakeBoxes[AiryAi[x,y],TraditionalForm][[1,2]]", "\"(\"", 0);
+    assert_eval_eq("MakeBoxes[myFn[x],TraditionalForm][[1,2]]", "\"(\"", 0);
+    assert_eval_eq("Check[MakeBoxes[],42,MakeBoxes::argt]", "42", 0);
+    assert_eval_eq("Check[MakeBoxes[a,b,c],42,MakeBoxes::argt]", "42", 0);
+    assert_eval_leak_free("ToBoxes[-2 I/3]");
+    assert_eval_leak_free("ToBoxes[I x/3]");
+}
+
 static void invalid_input(void) {
     assert_eval_eq("Head[MakeExpression[RowBox[{\"x\",\"+\"}]]]", "ErrorBox", 0);
     assert_eval_eq("Head[MakeExpression[RowBox[{}]]]", "ErrorBox", 0);
@@ -130,6 +155,7 @@ int main(void) {
     TEST(held_products);
     TEST(operators);
     TEST(order_and_precision);
+    TEST(grouping_and_calls);
     TEST(invalid_input);
     TEST(nested_rules);
     return 0;

@@ -2,6 +2,7 @@
  * owned trees. No part of an input expression is evaluated for layout. */
 #include "boxes.h"
 #include "common.h"
+#include "context.h"
 #include "checked_alloc.h"
 #include "sym_intern.h"
 #include "arithmetic.h"
@@ -177,7 +178,7 @@ static bool negative_term(Expr* e) {
 }
 
 static const U8CharInfo* named_infix(const char* h);
-static int function_order(Expr* x, Expr* y);
+static int function_order(Expr* x, Expr* y, bool sum);
 
 /* TraditionalForm orders monomials by variable, then descending exponent.
  * Calls with mathematical notation participate through the variable in
@@ -245,7 +246,7 @@ static int term_order(const void* lhs, const void* rhs) {
     if (fx != fy) return fx ? 1 : -1;
     if (x->type != y->type && (x->type == EXPR_SYMBOL || y->type == EXPR_SYMBOL))
         return x->type == EXPR_SYMBOL ? 1 : -1;
-    int cmp = function_order(x,y);
+    int cmp = function_order(x,y,true);
     if (cmp) return cmp;
     if (ap != bp) return ap ? -1 : 1;
     return expr_compare(b,a);
@@ -275,14 +276,16 @@ static int factor_order(const void* lhs, const void* rhs) {
     if (placeholder(a) != placeholder(b)) return placeholder(a) ? -1 : 1;
     bool sa = head_is(monomial(a),SYM_Plus), sb = head_is(monomial(b),SYM_Plus);
     if (sa != sb) return sa ? 1 : -1;
-    return function_order(a,b);
+    if (head_is(a,SYM_Times) != head_is(b,SYM_Times))
+        return head_is(a,SYM_Times) ? 1 : -1;
+    return function_order(a,b,false);
 }
 
 static Expr* sum(Layout* l, Expr** a, size_t n, int prec) {
     if (n == 1) return ROW(text("+"), operand(l,a[0],SYM_Plus,prec,0));
     Expr** v = mth_xmalloc((2*n-1)*sizeof(*v));
     Expr* first = NULL;
-    if (l->traditional && head_is(a[0],SYM_Times) && print_extract_negative(a[0],&first))
+    if (l->traditional && print_extract_negative(a[0],&first))
         v[0] = ROW(text("-"),ROW(walk(l,first,0)));
     else v[0] = operand(l, a[0], SYM_Plus, prec, 0);
     if (first) expr_free(first);
@@ -344,7 +347,19 @@ static size_t function_rank(Expr* h) {
     return n;
 }
 
-static int function_order(Expr* x, Expr* y) {
+/* In sums group derivatives with their function, highest order first.
+ * Products retain the ordinary order of the factors. */
+static Expr* derivative_base(Expr* h, Expr** order) {
+    if (h->type == EXPR_FUNCTION && h->data.function.arg_count == 1 &&
+        head_is(h->data.function.head,SYM_Derivative) &&
+        h->data.function.head->data.function.arg_count == 1) {
+        *order = h->data.function.head->data.function.args[0];
+        return h->data.function.args[0];
+    }
+    return h;
+}
+
+static int function_order(Expr* x, Expr* y, bool sum) {
     if (x->type == EXPR_FUNCTION && y->type == EXPR_FUNCTION &&
         x->data.function.arg_count == 1 && y->data.function.arg_count == 1) {
         Expr* ax = x->data.function.args[0];
@@ -353,8 +368,21 @@ static int function_order(Expr* x, Expr* y) {
         if (fx != fy) return fx ? 1 : -1;
         int cmp = expr_compare(ax,ay);
         if (cmp) return cmp;
-        size_t rx = function_rank(x->data.function.head), ry = function_rank(y->data.function.head);
+        Expr* hx = x->data.function.head;
+        Expr* hy = y->data.function.head;
+        Expr *dx = NULL, *dy = NULL;
+        if (sum) {
+            hx = derivative_base(hx,&dx);
+            hy = derivative_base(hy,&dy);
+        }
+        size_t rx = function_rank(hx), ry = function_rank(hy);
         if (rx != ry) return rx < ry ? -1 : 1;
+        if (dx || dy) {
+            cmp = expr_compare(hx,hy);
+            if (cmp) return cmp;
+            if (!dx || !dy) return dx ? -1 : 1;
+            return expr_compare(dy,dx);
+        }
     }
     return expr_compare(x,y);
 }
@@ -453,6 +481,12 @@ static void collect_factors(Expr* f, Factors* num, Factors* den) {
         }
         append_product(num,&top);
         append_product(den,&bottom);
+        return;
+    }
+    if (pure_imaginary(f) && head_is(f->data.function.args[1],SYM_Rational) &&
+        is_rational_like(f->data.function.args[1])) {
+        collect_factors(f->data.function.args[1],num,den);
+        append_factor(num,expr_new_symbol(SYM_I));
         return;
     }
     if (head_is(f,SYM_Rational) && is_rational_like(f)) {
@@ -747,15 +781,20 @@ static Expr* derivative(Layout* l, Expr* head, Expr* f) {
 static bool square_brackets(Expr* name) {
     if (name->type != EXPR_SYMBOL) return false;
     const char* h = name->data.symbol.name;
-    static const char* const heads[] = {
-        "Association","Join","Apply","Pattern","Optional","Hold","HoldComplete","HoldPattern","Defer",
-        "Derivative","Get","Information","ForAll","Exists","NotExists","Product","Sum",
-        "Integral","ContourIntegral","DoubleContourIntegral","ClockwiseContourIntegral",
-        "CounterClockwiseContourIntegral","RoundImplies","Piecewise","ContinuedFractionK"
+    /* Ordinary system calls use brackets regardless of Hold or Flat.
+     * User functions and conventional mathematical notation use parentheses. */
+    if (strcmp(context_home(h,symtab_lookup(h)),"System`") || traditional_name(name)) return false;
+    /* Invisible script bases are typesetting characters, not system calls. */
+    if (!strcmp(h,"InvisiblePrefixScriptBase") || !strcmp(h,"InvisiblePostfixScriptBase")) return false;
+    static const char* const math[] = {
+        "AiryAi","AiryBi","Arg","Conjugate","CosIntegral","CoshIntegral","Csch",
+        "Degree","E","Erf","Erfc","Erfi","ExpIntegralEi","FractionalPart","GCD",
+        "Gudermannian","Haversine","I","Im","Infinity","LCM","LogGamma","LogIntegral",
+        "Max","Min","O","Pi","Re","Residue","Sech","Sign","SinIntegral","Sinc","SinhIntegral"
     };
-    for (size_t i = 0; i < sizeof heads / sizeof heads[0]; i++)
-        if (!strcmp(h,heads[i])) return true;
-    return false;
+    for (size_t i = 0; i < sizeof math / sizeof math[0]; i++)
+        if (!strcmp(h,math[i])) return false;
+    return true;
 }
 
 static Expr* call(Layout* l, Expr* name, Expr** a, size_t n, int prec) {
@@ -868,13 +907,21 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
     if (h == SYM_Sqrt && n == 1) return BOX(SYM_SqrtBox, walk(l, a[0], 0));
     if (h == SYM_DirectedInfinity && n == 1 && integer(a[0], 1)) return glyph("Infinity");
     if (h == SYM_Complex && n == 2) {
-        Expr* im = glyph("ImaginaryI");
+        Expr* im;
         Expr* abs = NULL;
         bool minus = print_extract_negative(a[1], &abs);
         Expr* c = minus ? abs : a[1];
-        if (!integer(c, 1))
-            im = ROW(walk(l,integer(a[0],0) ? a[1] : c,0),text(" "),im);
-        else if (minus && integer(a[0],0)) im = ROW(text("-"),im);
+        if (head_is(c,SYM_Rational) && is_rational_like(c)) {
+            Expr* term = BOX(SYM_Times,expr_copy(c),expr_new_symbol(SYM_I));
+            im = product(l,term,print_expr_precedence(term));
+            expr_free(term);
+            if (minus && integer(a[0],0)) im = ROW(text("-"),im);
+        } else {
+            im = glyph("ImaginaryI");
+            if (!integer(c, 1))
+                im = ROW(walk(l,integer(a[0],0) ? a[1] : c,0),text(" "),im);
+            else if (minus && integer(a[0],0)) im = ROW(text("-"),im);
+        }
         if (minus) expr_free(abs);
         if (integer(a[0],0)) return im;
         Expr* real = walk(l,a[0],0);
@@ -966,7 +1013,8 @@ static bool needs_parentheses(Layout* l, Expr* e, int prec, const Parent* parent
     if (h == SYM_Not && head_is(e, SYM_Not)) return l->traditional;
     if ((h == SYM_Factorial || h == SYM_Factorial2) &&
         (head_is(e,SYM_Factorial) || head_is(e,SYM_Factorial2))) return true;
-    if (h == SYM_Power && head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+    if ((h == SYM_Power || h == SYM_Factorial || h == SYM_Factorial2) &&
+        head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
         Expr* idx = root_index(e->data.function.args[1]);
         if (idx && integer(idx,2)) return false;
     }
@@ -987,6 +1035,15 @@ static bool needs_parentheses(Layout* l, Expr* e, int prec, const Parent* parent
     return h == SYM_Power || h == SYM_Dot || h == SYM_Times ||
            h == SYM_Equal || h == SYM_Unequal || h == SYM_Less || h == SYM_Greater ||
            h == SYM_LessEqual || h == SYM_GreaterEqual || h == SYM_Inequality;
+}
+
+static int box_precedence(Expr* e) {
+    int prec = print_expr_precedence(e);
+    if (prec == 9500 && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL) {
+        const U8CharInfo* ci = named_infix(e->data.function.head->data.symbol.name);
+        if (ci) prec = ci->prec;
+    }
+    return prec;
 }
 
 static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
@@ -1013,18 +1070,25 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
             expr_free(replacement);
         }
     }
-    int prec = print_expr_precedence(e);
-    if (prec == 9500 && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL) {
-        const U8CharInfo* ci = named_infix(e->data.function.head->data.symbol.name);
-        if (ci) prec = ci->prec;
-    }
+    int prec = box_precedence(e);
     Expr* b = e->type == EXPR_FUNCTION ? function_box(l, e, prec) : atom(e);
+    /* HoldForm hides the head. Group the whole TagBox like its contents. */
+    if (parent && head_is(e,SYM_HoldForm) && e->data.function.arg_count == 1) {
+        do {
+            e = e->data.function.args[0];
+        } while (head_is(e,SYM_HoldForm) && e->data.function.arg_count == 1);
+        prec = box_precedence(e);
+    }
     return needs_parentheses(l, e, prec, parent) ? group(b) : b;
 }
 
 static Expr* layout(Expr* request, bool evaluated) {
     size_t n = request->data.function.arg_count;
-    if (n != 1 && n != 2) return NULL;
+    if (n != 1 && n != 2) {
+        const char* name = evaluated ? "ToBoxes" : "MakeBoxes";
+        mth_message(name, "argt", "%s called with %zu arguments; 1 or 2 arguments are expected.", name, n);
+        return NULL;
+    }
     Expr** a = request->data.function.args;
     const char* form = n == 1 ? SYM_StandardForm :
         a[1]->type == EXPR_SYMBOL ? a[1]->data.symbol.name : NULL;
