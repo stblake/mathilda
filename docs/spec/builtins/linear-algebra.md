@@ -1768,9 +1768,10 @@ Gives the rank of a matrix.
 - `MatrixRank[m, Tolerance -> t]`
 - `MatrixRank[m, Method -> "<name>", Tolerance -> t]`
 
-The machine elimination divides by Smith's scaled complex division, so a
-matrix of entries near `1e160` or `1e-170` has the rank of its unscaled
-pattern (it was undercounted when `|b|^2` overflowed; audit MatrixRank#1).
+The rank of a machine matrix is the number of its singular values `s_i > 0`
+with `s_i >= tol s_1`: exactly the values `SingularValueList` keeps, so the two
+agree on every matrix (issue #247; `MatrixRank[{{1., 1.}, {1., 1. + 1.*^-15}}]`
+was `2`, and a decimal projection of rank 2 was `3`).
 
 **Features**:
 - `Protected`.
@@ -1791,11 +1792,19 @@ pattern (it was undercounted when `|b|^2` overflowed; audit MatrixRank#1).
     / `"OneStepRowReduction"` / `"CofactorExpansion"`). The FLINT kernel is
     also exposed directly as `` FLINT`MatrixRank `` (see *Structural
     Manipulation*).
-  - *Numerical path* (any inexact leaf, or any explicit `Tolerance`):
-    runs partial-pivot Gaussian forward-elimination over a portable
-    `double`-complex kernel with tolerance-aware pivot selection: a
-    column is skipped when its largest sub-pivot `|entry|` is `<= t`.
-    `Method` does not affect this path.
+  - *Machine path* (any machine-precision leaf): counts the singular values
+    at or above `tol s_1`. A Gaussian elimination runs first and its count is
+    taken when it comes with a **proof** that it equals the singular-value
+    count: a bound on the Schur complement from above (`s_{k+1}` under the cut)
+    and on the pivot block from below (`s_k` at or above it), with the
+    rounding of the elimination bounded and subtracted. The block bound comes
+    from the comparison matrices (O(n^2)), else from the explicit triangular
+    inverses; from 128 rows and columns the LU and the inverses are LAPACK's.
+    That settles full-rank and well-separated deficient matrices without an
+    SVD; the singular values (LAPACK `gesdd`, values only) are computed for the
+    rest. Real matrices are eliminated in real arithmetic. Without LAPACK, or
+    with a non-finite entry, the former pivot count is used. `Method` does not
+    affect this path.
     An inexact matrix that also holds free symbols gets its *generic*
     rank on this path: each symbol is replaced by a fixed complex value
     off every proper subvariety, rows and then columns are scaled to unit
@@ -1809,15 +1818,19 @@ pattern (it was undercounted when `|b|^2` overflowed; audit MatrixRank#1).
     rule). `MatrixRank[N[HilbertMatrix[40], 100]]` is `40` (condition number
     `~10^58`: far beyond machine precision, far within 100 digits); until
     v0.6226 it was rounded to doubles and answered `21`.
-- **Tolerance** accepted forms:
-  - `Tolerance -> Automatic` (default) — `max(rows, cols) *
-    MachineEpsilon * Max[|entries|]` for inexact matrices; `0`
-    otherwise (so integer / rational input agrees with the exact
-    path).
-  - `Tolerance -> 0` — no tolerance; even arbitrarily small entries
-    count.
-  - `Tolerance -> <non-negative number>` — Integer, Real, Rational,
-    or a `Power[10, k]`-style expression resolved via `N[...]`.
+- **Tolerance** accepted forms (machine matrices; an exact matrix gets its
+  exact rank whatever the `Tolerance`, as in the reference:
+  `MatrixRank[{{1, 1}, {1, 1}}, Tolerance -> 2]` is `1`, it was `0`):
+  - `Tolerance -> Automatic` (default) — `100 $MachineEpsilon`, relative to the
+    largest singular value (the reference's cut, independent of the
+    dimensions: `MatrixRank[DiagonalMatrix[{1., 99.9 $MachineEpsilon}]]` is `1`,
+    with `100 $MachineEpsilon` it is `2`; `MatrixRank[N[HilbertMatrix[12]]]` is
+    `10`).
+  - `Tolerance -> 0` — every nonzero singular value counts.
+  - `Tolerance -> <non-negative number>` — relative to the largest singular
+    value (`MatrixRank[DiagonalMatrix[{1000., 1.*^-10}], Tolerance -> 1.*^-12]`
+    is `1`); Integer, Real, Rational, or a `Power[10, k]`-style expression
+    resolved via `N[...]`.
 - Issues `MatrixRank::matrix` and returns unevaluated if the
   argument is not a non-empty rank-2 tensor.
 - Issues `MatrixRank::opt` and returns unevaluated for an unknown
@@ -2257,8 +2270,10 @@ Gives the singular values of a matrix.
   (`"Arnoldi"` accepted; dense input runs the direct method), `Cubics`,
   `Quartics` (passed to `Eigenvalues` for exact input).
 - Tolerance (reference semantics): a value `s` is dropped when
-  `s < tol * s_max`. `Automatic` is `max(rows, cols) * $MachineEpsilon` for
-  machine input, about `8 max(rows, cols) 2^-bits` at arbitrary precision, and
+  `s < tol * s_max`. `Automatic` is `100 $MachineEpsilon` for machine input
+  (the reference's cut, the one `MatrixRank` counts by, so the two agree:
+  `Length[SingularValueList[N[HilbertMatrix[12]]]]` is `10`; it was
+  `max(rows, cols) $MachineEpsilon` and `11`; issue #247), about `8 max(rows, cols) 2^-bits` at arbitrary precision, and
   exact zeros only for exact input. An all-zero matrix keeps its zeros
   (`{0, 0}`), as the reference does. With an explicit `k` every value is a
   candidate (`SingularValueList[{{1, 2}, {2, 4}}, 2]` is `{5, 0}`).

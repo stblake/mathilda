@@ -9,8 +9,9 @@
  *   Options: Tolerance, Method (Automatic | "Arnoldi"), Cubics, Quartics.
  *
  * Reference semantics (wolframscript): a value s is dropped when
- * s < tol * s_max (tol: the Tolerance value, or max(rows, cols) * eps for a
- * machine matrix and 0 for an exact one); an all-zero matrix keeps its zeros
+ * s < tol * s_max (tol: the Tolerance value, or MATRANK_MACHINE_TOL =
+ * 100 eps for a machine matrix -- the cut MatrixRank counts by, so the two
+ * agree (issue #247) -- and 0 for an exact one); an all-zero matrix keeps its zeros
  * ({0, 0}); with an explicit k every value is a candidate and asking for more
  * than exist gives ::take.
  *
@@ -38,6 +39,7 @@
 #include "attr.h"
 #include "sym_names.h"
 #include "message.h"
+#include "matrank.h"     /* MATRANK_MACHINE_TOL: the cut MatrixRank counts by */
 
 #include <float.h>
 #include <math.h>
@@ -274,7 +276,7 @@ static Expr* svl_machine(const SvlArgs* a, const Expr* m, bool* failed) {
     double* S = svl_machine_values(m, &r, &c);
     if (!S) return NULL;
     int mn = r < c ? r : c;
-    double tol = a->tol_auto ? (double)(r > c ? r : c) * DBL_EPSILON : a->tol;
+    double tol = a->tol_auto ? MATRANK_MACHINE_TOL : a->tol;
     int nz = svl_nonzero(S, mn, tol);
     for (int i = nz; i < mn; i++) S[i] = 0.0;   /* under the tolerance: 0., as the reference */
     int* idx = (int*)malloc(sizeof(int) * (size_t)(mn > 0 ? mn : 1) * 2 + sizeof(int));

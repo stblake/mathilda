@@ -18,6 +18,7 @@
  */
 
 #include "ndlinalg.h"
+#include "matrank.h"     /* matrank_machine_real */
 #include "numarray.h"
 #include "ndarray.h"
 #include "pack.h"
@@ -908,35 +909,15 @@ Expr* ndla_matrixrank(Expr* res)
     if (!na_load_matrix(arg, false, false, &r, &c, &A))
         return linalg_delist_and_reeval(res);
 
+    /* the singular values at or above 100 eps s_1, as MatrixRank of the
+     * List and SingularValueList (matrank_machine_real) */
     double maxabs = 0.0;
     for (size_t i = 0; i < (size_t)r * (size_t)c; i++) {
         double v = fabs(A[i]); if (v > maxabs) maxabs = v;
     }
-    double tol = (double)((r > c) ? r : c) * 2.220446049250313e-16 * maxabs;
-
-    int rank = 0;
-    for (int col = 0, row = 0; col < c && row < r; col++) {
-        int piv = row; double mx = fabs(A[(size_t)row * c + col]);
-        for (int i = row + 1; i < r; i++) {
-            double v = fabs(A[(size_t)i * c + col]);
-            if (v > mx) { mx = v; piv = i; }
-        }
-        if (mx <= tol) continue;                     /* no pivot in this column */
-        if (piv != row)
-            for (int j = 0; j < c; j++) {
-                double t = A[(size_t)row * c + j];
-                A[(size_t)row * c + j] = A[(size_t)piv * c + j];
-                A[(size_t)piv * c + j] = t;
-            }
-        double d = A[(size_t)row * c + col];
-        for (int i = row + 1; i < r; i++) {
-            double f = A[(size_t)i * c + col] / d;
-            if (f != 0.0)
-                for (int j = col; j < c; j++)
-                    A[(size_t)i * c + j] -= f * A[(size_t)row * c + j];
-        }
-        rank++; row++;
-    }
+    double fb_tol = (double)((r > c) ? r : c) * 2.220446049250313e-16 * maxabs;
+    int rank = matrank_machine_real(A, r, c, MATRANK_MACHINE_TOL, fb_tol);
+    if (rank < 0) { free(A); return linalg_delist_and_reeval(res); }
     free(A);
     return expr_new_integer(rank);
 }

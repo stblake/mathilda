@@ -272,10 +272,67 @@ static void test_matrank_tolerance_spec(void) {
 /* Exact matrix with explicit Tolerance -> still works via numerical
  * path (since the integer-valued matrix is trivially convertible). */
 static void test_matrank_exact_with_tolerance(void) {
-    /* {{1, 1}, {1, 1}} - rank 1 regardless of tolerance up to 1. */
+    /* An exact matrix gets its exact rank: Tolerance does not apply to it
+     * (reference: 1, 1, 2, 2).  It was an absolute pivot threshold, and
+     * MatrixRank[{{1, 1}, {1, 1}}, Tolerance -> 2] was 0. */
     assert_rank_eq("MatrixRank[{{1, 1}, {1, 1}}, Tolerance -> 0]", 1);
-    /* With Tolerance > 1: everything counts as zero -> rank 0. */
-    assert_rank_eq("MatrixRank[{{1, 1}, {1, 1}}, Tolerance -> 2]", 0);
+    assert_rank_eq("MatrixRank[{{1, 1}, {1, 1}}, Tolerance -> 2]", 1);
+    assert_rank_eq("MatrixRank[{{1, 0}, {0, 10^-20}}, Tolerance -> 10^-10]", 2);
+    assert_rank_eq("MatrixRank[{{1/2, 0}, {0, 10^-30}}, Tolerance -> 1/10]", 2);
+}
+
+/* Issue #247: the rank of a machine matrix is the number of singular values
+ * s_i > 0 with s_i >= tol s_1 (tol = 100 eps, or the Tolerance, relative to
+ * s_1) -- the values SingularValueList keeps.  Reference values throughout. */
+static void test_matrank_machine_singular_values(void) {
+    /* the issue's two matrices */
+    assert_rank_eq("MatrixRank[{{1., 1.}, {1., 1. + 1.*^-15}}]", 1);
+    assert_rank_eq("Module[{s = {{1.7, -0.4, 0.3}, {0.2, 1.1, -0.9}, {-0.8, 0.5, 1.3}, "
+                   "{0.6, -1.2, 0.7}, {1.4, 0.9, -0.1}}}, "
+                   "MatrixRank[IdentityMatrix[5] - s . PseudoInverse[s]]]", 2);
+    assert_rank_eq("Length[SingularValueList[{{1., 1.}, {1., 1. + 1.*^-15}}]]", 1);
+    assert_rank_eq("MatrixRank[{{1., 1.}, {1., 1. + 1.*^-15}}, Tolerance -> 10^-10]", 1);
+    /* the cut: 99.9 eps dropped, 100 eps kept, whatever the dimension */
+    assert_rank_eq("MatrixRank[DiagonalMatrix[{1., 99.9 $MachineEpsilon}]]", 1);
+    assert_rank_eq("MatrixRank[DiagonalMatrix[{1., 100 $MachineEpsilon}]]", 2);
+    assert_rank_eq("MatrixRank[DiagonalMatrix[{3., 296 $MachineEpsilon}]]", 1);
+    assert_rank_eq("MatrixRank[DiagonalMatrix[{3., 300 $MachineEpsilon}]]", 2);
+    assert_rank_eq("MatrixRank[DiagonalMatrix[Join[ConstantArray[1., 99], {96 $MachineEpsilon}]]]", 99);
+    assert_rank_eq("MatrixRank[DiagonalMatrix[Join[ConstantArray[1., 99], {104 $MachineEpsilon}]]]", 100);
+    assert_rank_eq("Length[SingularValueList[DiagonalMatrix[{1., 50 $MachineEpsilon}]]]", 1);
+    assert_rank_eq("MatrixRank[N[HilbertMatrix[12]]]", 10);
+    assert_rank_eq("Length[SingularValueList[N[HilbertMatrix[12]]]]", 10);
+    assert_rank_eq("MatrixRank[N[HilbertMatrix[14]]]", 11);
+    /* an explicit Tolerance is relative to the largest singular value */
+    assert_rank_eq("MatrixRank[DiagonalMatrix[{1000., 1.*^-10}], Tolerance -> 1.*^-12]", 1);
+    assert_rank_eq("MatrixRank[DiagonalMatrix[{1.*^-3, 1.*^-10}], Tolerance -> 1.*^-8]", 2);
+    assert_rank_eq("MatrixRank[{{1., 2.}, {3., 4.}}, Tolerance -> 0.07]", 1);
+    assert_rank_eq("MatrixRank[{{1., 2.}, {3., 4.}}, Tolerance -> 2]", 0);
+    assert_rank_eq("MatrixRank[{{1., 0.}, {0., 0.}}, Tolerance -> 0]", 1);
+    assert_rank_eq("MatrixRank[{{0., 0.}, {0., 0.}}]", 0);
+    /* exactly and numerically deficient, square and rectangular, complex */
+    assert_rank_eq("MatrixRank[{{1., 2.}, {2., 4.}}]", 1);
+    assert_rank_eq("MatrixRank[{{1., 2., 3.}, {4., 5., 6.}, {7., 8., 9.}}]", 2);
+    assert_rank_eq("MatrixRank[{{1., 2.}, {3., 4.}, {5., 6.}}]", 2);
+    assert_rank_eq("MatrixRank[{{1., 2., 3.}, {2., 4., 6.}}]", 1);
+    assert_rank_eq("MatrixRank[{{1. + 2. I, 2.}, {2. + 4. I, 4.}}]", 1);
+    assert_rank_eq("MatrixRank[{{1 + 2. I, 2.}, {2. + 4. I, 4. + 1.*^-15}}]", 1);
+    assert_rank_eq("MatrixRank[{{1., Pi}, {2., 2 Pi + 1.*^-15}}]", 1);
+    assert_rank_eq("MatrixRank[{{1.*^-200, 0.}, {0., 1.*^-200}}]", 2);
+    assert_rank_eq("MatrixRank[{{1.*^300, 0.}, {0., 1.*^300}}]", 2);
+    /* products of random factors: the rank of the product, at every size
+     * (the elimination proof, the LAPACK path from 128, and the SVD) */
+    assert_rank_eq("SeedRandom[5]; Table[MatrixRank[RandomReal[{-1, 1}, {n, n - 2}] . "
+                   "RandomReal[{-1, 1}, {n - 2, n}]] - (n - 2), {n, {4, 10, 20, 60, 150, 300}}] "
+                   "=== {0, 0, 0, 0, 0, 0} // Boole", 1);
+    assert_rank_eq("SeedRandom[6]; Table[MatrixRank[RandomReal[{-1, 1}, {n, n}]] - n, "
+                   "{n, {2, 7, 33, 90, 200}}] === {0, 0, 0, 0, 0} // Boole", 1);
+    assert_rank_eq("SeedRandom[7]; Module[{m = RandomReal[{-1, 1}, {40, 7}] . RandomReal[{-1, 1}, {7, 90}]}, "
+                   "{MatrixRank[m], MatrixRank[Transpose[m]], MatrixRank[m + 0. I], "
+                   "Length[SingularValueList[m]]} === {7, 7, 7, 7} // Boole]", 1);
+    /* NDArray and packed inputs agree with the List */
+    assert_rank_eq("MatrixRank[NDArray[{{1., 1.}, {1., 1. + 1.*^-15}}]]", 1);
+    assert_rank_eq("MatrixRank[Developer`ToPackedArray[N[HilbertMatrix[12]]]]", 10);
 }
 
 static void test_matrank_tolerance_rational(void) {
@@ -475,6 +532,7 @@ int main(void) {
     TEST(test_matrank_complex_dep);
     TEST(test_matrank_tolerance_spec);
     TEST(test_matrank_exact_with_tolerance);
+    TEST(test_matrank_machine_singular_values);
     TEST(test_matrank_inexact_symbolic_generic);
     TEST(test_matrank_tolerance_rational);
     TEST(test_matrank_tolerance_invalid);

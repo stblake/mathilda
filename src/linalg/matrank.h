@@ -23,16 +23,31 @@
  *                                  rectangular m).
  *
  * Tolerance accepted forms:
- *   Tolerance -> Automatic       -- machine-precision default for inexact m
- *   Tolerance -> 0               -- structural zero only
- *   Tolerance -> <non-neg num>   -- treat |entry| <= t as zero.
+ *   Tolerance -> Automatic       -- MATRANK_MACHINE_TOL for machine m
+ *   Tolerance -> <non-neg num>   -- relative to the largest singular value
  *
- * For exact (integer / rational / symbolic) input the Method option
- * routes through RowReduce and the rank is the number of non-zero
- * rows.  For numerical input (or when Tolerance is supplied) MatrixRank
- * runs a partial-pivot Gaussian elimination over `double _Complex` with
- * tolerance-aware pivot selection.
+ * Exact (integer / rational / symbolic) input routes through FLINT or
+ * RowReduce (the Method option) and the rank is the number of non-zero
+ * rows; a Tolerance does not apply to it.  Machine input counts the
+ * singular values s_i > 0 with s_i >= tol * s_1, as SingularValueList
+ * keeps them (matrank_machine_real; see matrank.c for the elimination
+ * certificate that settles the full-rank case without an SVD).
+ * Arbitrary-precision input eliminates at its own precision.
  */
+#include <float.h>
+
+/* The default relative tolerance on machine singular values, shared by
+ * MatrixRank and SingularValueList: a singular value below
+ * 100 eps * s_1 counts as zero (the reference's cut, measured: 99.9 eps
+ * is dropped, 100 eps kept, independent of the dimensions). */
+#define MATRANK_MACHINE_TOL (100.0 * DBL_EPSILON)
+
+/* Rank of the r x c real row-major machine matrix A (borrowed): the number
+ * of singular values s_i > 0 with s_i >= tol_rel * s_1.  `fb_tol` is the
+ * absolute pivot tolerance of the Gaussian-elimination fallback used only
+ * without LAPACK or for non-finite entries.  -1 on allocation failure. */
+int matrank_machine_real(const double* A, int r, int c, double tol_rel, double fb_tol);
+
 Expr* builtin_matrixrank(Expr* res);
 void  matrank_init(void);
 
