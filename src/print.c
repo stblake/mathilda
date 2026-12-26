@@ -11,6 +11,7 @@
 #include "stack_guard.h"
 #include "pvec.h"
 #include "print.h"
+#include "boxes.h"
 #include "linkedlist.h"
 #include "print_fortran.h"
 #include "print_lean.h"
@@ -158,7 +159,8 @@ static bool assoc_prints_special(const Expr* e) {
 /* Returns a fresh expression holding -b, where b is a bigint node. The result
  * is normalised back to a machine int when it fits. Used by the Plus printers
  * to pull the sign of a negative bigint term onto the operator. */
-static Expr* negate_bigint(Expr* b) {
+Expr* print_negate_integer(Expr* b) {
+    if (b->type == EXPR_INTEGER) return print_neg_int(b->data.integer);
     mpz_t n;
     mpz_init(n);
     mpz_neg(n, b->data.bigint);
@@ -275,7 +277,7 @@ static bool print_rational_is_numeric(const Expr* e) {
            expr_is_integer_like(e->data.function.args[1]);
 }
 
-static int get_expr_prec(Expr* e) {
+int print_expr_precedence(Expr* e) {
     if (e->type != EXPR_FUNCTION) return 9500;
     if (e->data.function.head->type != EXPR_SYMBOL) return 9500;
     
@@ -385,7 +387,7 @@ static void print_standard(Expr* e, int parent_prec);
  * f /@ x, f @@ x, f //@ x, x /. r, x //. r, a; b, i++, i--, ++i, --i,
  * x += d (-=, *=, /=), i;;j;;k, s <> t -- printed as they are typed, so a
  * held body (Definition, Hold, InputForm) reads like its source and parses
- * back to the same expression.  Called with my_prec = get_expr_prec(e); the
+ * back to the same expression.  Called with my_prec = print_expr_precedence(e); the
  * caller has opened any parentheses.  False when e is not one of these
  * shapes (get_expr_prec gave it the application level 9500). */
 static bool print_operator_form(Expr* e, const char* head, int my_prec) {
@@ -474,7 +476,6 @@ static bool is_hold_pattern(const Expr* e) {
     return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
            e->data.function.head->data.symbol.name == SYM_HoldPattern;
 }
-#define FORMAT_DEPTH_LIMIT 256
 
 /* The display rewrite of e under its symbol's FormatValues, its right-hand
  * side evaluated; NULL when no rule applies.
@@ -564,8 +565,8 @@ static Expr* format_value_rewrite(Expr* e, const char* form) {
  * evaluating MakeBoxes never consulted, so the call stayed unevaluated (audit
  * MakeBoxes#1).  Only rules written as MakeBoxes rules are used here: the
  * MakeBoxes[lhs, FormatType_] :> Format[rhs, FormatType] rule a Format
- * assignment installs is the printer's, not a box value.  NULL leaves the call. */
-Expr* builtin_makeboxes(Expr* res) {
+ * assignment installs is the printer's, not a box value.  NULL selects the default box layout. */
+Expr* print_box_rule(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     if (!symtab_format_value_count) return NULL;
     const Expr* k = res->data.function.args[0];
@@ -589,6 +590,10 @@ Expr* builtin_makeboxes(Expr* res) {
         if (out) return out;
     }
     return NULL;
+}
+
+Expr* builtin_makeboxes(Expr* res) {
+    return boxes_make(res);
 }
 
 /* Format[f[...], form] := rhs rewrite of e for a named form (FortranForm,
@@ -973,7 +978,7 @@ static void mpfr_put_precision_mark(mpfr_prec_t bits) {
 
 /* InputForm / FullForm text of an MPFR real, which re-reads to the same
  * value at the same precision. */
-static void print_mpfr_input(const mpfr_t x) {
+static void print_mpfr_input(const mpfr_t x, bool box) {
     mpfr_prec_t bits = mpfr_get_prec(x);
     if (!mpfr_number_p(x)) { print_mpfr_display(x, false); return; }
     if (bits == 53 && !mpfr_zero_p(x)) { print_mpfr_machine(x, true, false); return; }
@@ -983,7 +988,7 @@ static void print_mpfr_input(const mpfr_t x) {
         return;
     }
     /* 1 + ceil(bits log10 2) digits name every bits-bit value uniquely. */
-    long n = 1 + (long)ceil((double)bits * MTH_LOG10_2);
+    long n = box ? mpfr_known_digits(bits) : 1 + (long)ceil((double)bits * MTH_LOG10_2);
     long e = 0;
     char* D = mpfr_sig_digits(x, n, MPFR_RNDN, &e);
     if (!D) { printf("<mpfr print error>"); return; }
@@ -1140,7 +1145,7 @@ void expr_print_fullform(Expr* e) {
         case EXPR_MPFR:
             /* Display: every known digit, trailing zeros included;
              * InputForm/FullForm: the re-readable digits`prec spelling. */
-            if (g_inputform_depth > 0) print_mpfr_input(e->data.mpfr);
+            if (g_inputform_depth > 0) print_mpfr_input(e->data.mpfr,false);
             else print_mpfr_display(e->data.mpfr, false);
             break;
 #endif
@@ -1666,7 +1671,7 @@ static void print_standard_impl(Expr* e, int parent_prec) {
         return;
     }
 
-    int my_prec = get_expr_prec(e);
+    int my_prec = print_expr_precedence(e);
     bool need_parens = (my_prec < parent_prec);
 
     if (need_parens) printf("(");
@@ -2258,7 +2263,7 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                     to_print = t_copy;
                 } else if (arg->type == EXPR_BIGINT && mpz_sgn(arg->data.bigint) < 0) {
                     is_negative = true;
-                    t_copy = negate_bigint(arg);
+                    t_copy = print_negate_integer(arg);
                     to_print = t_copy;
                 } else if (arg->type == EXPR_REAL && arg->data.real < 0) {
                     is_negative = true;
@@ -2302,7 +2307,7 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                             is_negative = true;
                             t_copy = expr_unshare(expr_copy(arg));
                             expr_free(t_copy->data.function.args[0]);
-                            t_copy->data.function.args[0] = negate_bigint(f_arg);
+                            t_copy->data.function.args[0] = print_negate_integer(f_arg);
 
                             if (t_copy->data.function.args[0]->type == EXPR_INTEGER &&
                                 t_copy->data.function.args[0]->data.integer == 1 &&
@@ -2878,6 +2883,23 @@ char* expr_to_string_inputform_display(Expr* e) {
     return out;
 }
 
+/* A box displays known digits. InputForm adds guard digits so the
+ * value can be reconstructed at the original bit precision. */
+char* print_box_atom(Expr* e) {
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) {
+        StrCapture* c = str_capture_open();
+        if (c) {
+            FILE* prev = mth_out_push(c->f);
+            print_mpfr_input(e->data.mpfr,true);
+            mth_out_pop(prev);
+            return str_capture_finish(c);
+        }
+    }
+#endif
+    return expr_to_string(e);
+}
+
 char* expr_to_string_fullform(Expr* e) {
     StrCapture* c = str_capture_open();
     if (!c) return NULL;
@@ -3037,13 +3059,13 @@ static int64_t abs_i64(int64_t v) { return v < 0 ? -v : v; }
  * -Pi = Times[-1, Pi] and -1/E = Times[-1, Power[E, -1]] are normalised.
  * Without this, series_build_base would wrap such an x0 in Times[-1, x0]
  * and the Plus printer would emit a double minus ("x - -Pi"). */
-static bool series_extract_negative(Expr* x0, Expr** abs_out) {
+bool print_extract_negative(Expr* x0, Expr** abs_out) {
     int64_t rn, rd;
     if (x0->type == EXPR_INTEGER && x0->data.integer < 0) {
         *abs_out = print_neg_int(x0->data.integer); return true;
     }
     if (x0->type == EXPR_BIGINT && mpz_sgn(x0->data.bigint) < 0) {
-        *abs_out = negate_bigint(x0); return true;
+        *abs_out = print_negate_integer(x0); return true;
     }
     if (x0->type == EXPR_REAL && x0->data.real < 0.0) {
         *abs_out = expr_new_real(-x0->data.real); return true;
@@ -3060,7 +3082,7 @@ static bool series_extract_negative(Expr* x0, Expr** abs_out) {
         if (f->type == EXPR_INTEGER && f->data.integer < 0)
             negf = print_neg_int(f->data.integer);
         else if (f->type == EXPR_BIGINT && mpz_sgn(f->data.bigint) < 0)
-            negf = negate_bigint(f);
+            negf = print_negate_integer(f);
         else if (f->type == EXPR_REAL && f->data.real < 0.0)
             negf = expr_new_real(-f->data.real);
         else if (is_rational(f, &rn, &rd) && rn < 0)
@@ -3092,7 +3114,7 @@ static bool series_extract_negative(Expr* x0, Expr** abs_out) {
 static Expr* print_negate_number(const Expr* v) {
     int64_t rn, rd;
     if (v->type == EXPR_INTEGER) return print_neg_int(v->data.integer);
-    if (v->type == EXPR_BIGINT) return negate_bigint((Expr*)v);
+    if (v->type == EXPR_BIGINT) return print_negate_integer((Expr*)v);
     if (v->type == EXPR_REAL) return expr_new_real(-v->data.real);
     if (is_rational(v, &rn, &rd) && rn != INT64_MIN) return make_rational_neg(rn, rd);
     return NULL;
@@ -3107,7 +3129,7 @@ static Expr* series_build_base(Expr* x, Expr* x0) {
     if (x0->type == EXPR_REAL && x0->data.real == 0.0) return expr_copy(x);
 
     Expr* absx0 = NULL;
-    if (series_extract_negative(x0, &absx0)) {
+    if (print_extract_negative(x0, &absx0)) {
         Expr* args[2] = { expr_copy(x), absx0 };
         return expr_new_function(expr_new_symbol(SYM_Plus), args, 2);
     }
@@ -3879,7 +3901,7 @@ static void print_tex_impl(Expr* e, int parent_prec) {
         }
     }
 
-    int my_prec = get_expr_prec(e);
+    int my_prec = print_expr_precedence(e);
     bool need_parens = (my_prec < parent_prec);
     if (need_parens) printf("\\left(");
 
@@ -4116,7 +4138,7 @@ static void print_tex_impl(Expr* e, int parent_prec) {
                 if (arg->type == EXPR_INTEGER && arg->data.integer < 0) {
                     is_neg = true; owned = print_neg_int(arg->data.integer); to_print = owned;
                 } else if (arg->type == EXPR_BIGINT && mpz_sgn(arg->data.bigint) < 0) {
-                    is_neg = true; owned = negate_bigint(arg); to_print = owned;
+                    is_neg = true; owned = print_negate_integer(arg); to_print = owned;
                 } else if (arg->type == EXPR_REAL && arg->data.real < 0.0) {
                     is_neg = true; owned = expr_new_real(-arg->data.real); to_print = owned;
                 } else if (arg->type == EXPR_FUNCTION && arg->data.function.head->type == EXPR_SYMBOL
@@ -4139,7 +4161,7 @@ static void print_tex_impl(Expr* e, int parent_prec) {
                         is_neg = true;
                         owned = expr_unshare(expr_copy(arg));
                         expr_free(owned->data.function.args[0]);
-                        owned->data.function.args[0] = negate_bigint(f0);
+                        owned->data.function.args[0] = print_negate_integer(f0);
                         if (owned->data.function.args[0]->type == EXPR_INTEGER &&
                             owned->data.function.args[0]->data.integer == 1 &&
                             owned->data.function.arg_count > 1) {
@@ -4191,7 +4213,7 @@ static void print_tex_impl(Expr* e, int parent_prec) {
                 printf(" ");
                 for (size_t j = 0; j < row->data.function.arg_count; j++) {
                     Expr* r = row->data.function.args[j];
-                    int rprec = get_expr_prec(r);
+                    int rprec = print_expr_precedence(r);
                     if (j > 0) printf(", & ");
                     print_tex(r->data.function.args[0], rprec);
                     printf(r->data.function.head->data.symbol.name == SYM_Rule

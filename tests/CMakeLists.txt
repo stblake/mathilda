@@ -483,6 +483,7 @@ set(COMMON_SRC
     ../src/expr_gmp64.c
     ../src/parse.c
     ../src/linear_boxes.c
+    ../src/boxes.c
     ../src/eval.c
     ../src/eval_fused.c
     ../src/trace.c
@@ -2523,6 +2524,9 @@ add_test(NAME unitize_tests COMMAND unitize_tests)
 
 add_executable(symbol_tests test_symbol.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(symbol_tests PRIVATE ../src)
+
+add_executable(boxes_tests test_boxes.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(boxes_tests PRIVATE ../src)
 
 add_executable(tostring_toexpression_tests test_tostring_toexpression.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(tostring_toexpression_tests PRIVATE ../src)
