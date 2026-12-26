@@ -227,6 +227,28 @@ void test_style_directive_symbols(void) {
     expr_free(e);
 }
 
+void test_plot_pole_range(void) {
+    /* Adaptive samples cluster at the break. Keep the samples, but expose
+     * a range representative of the visible branches to every front end. */
+    assert_eval_eq("p = Plot[1/x,{x,-1,1}]; r = PlotRange[p][[2]];"
+                   "-15 < First[r] < -8 && 8 < Last[r] < 15", "True", 0);
+    assert_eval_eq("q = Plot[1/x,{x,-1,1},PlotRange->All];"
+                   "p[[1]] === q[[1]] && Last[PlotRange[q][[2]]] > 1000", "True", 0);
+    assert_eval_eq("f[t_] = 1/t; p = Quiet[Plot[f[x],{x,-1,1},PlotRange->Automatic]];"
+                   "r = PlotRange[p][[2]]; -15 < First[r] < -8 && 8 < Last[r] < 15", "True", 0);
+    assert_eval_eq("PlotRange[Plot[1/x,{x,-1,1},PlotRange->{-4,5}]][[2]]",
+                   "{-4.0, 5.0}", 0);
+    assert_eval_eq("Last[PlotRange[Plot[1/(x^2 + 0.0001),{x,-1,1}]][[2]]] > 9999", "True", 0);
+    assert_eval_eq("r = PlotRange[Plot[{1/x,200 x},{x,-1,1}]][[2]]; r == {-200,200}", "True", 0);
+    assert_eval_eq("Abs[Last[PlotRange[Plot[1/(x-0.17),{x,-1,1}]][[2]]]] < 25", "True", 0);
+    assert_eval_eq("PlotRange[Plot[Sign[x],{x,-1,1}]][[2]]", "{-1.0, 1.0}", 0);
+    /* A resolved narrow summit elsewhere on the same branch is real. */
+    assert_eval_eq("r = PlotRange[Plot[1/x + 100 Exp[-1000 (x-0.5)^2],{x,-1,1}]][[2]];"
+                   "90 < Last[r] < 110", "True", 0);
+    assert_eval_leak_free("Plot[1/x,{x,-1,1},PlotRange->Automatic]");
+    assert_eval_eq("Clear[f,p,q,r]", "Null", 0);
+}
+
 void test_single_curve_styles(void) {
     assert_eval_eq("s = {Thickness[0.03], Red}; "
                    "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
@@ -1154,6 +1176,7 @@ int main(void) {
     TEST(test_show_keeps_each_plot_style);
     TEST(test_style_directive_symbols);
     TEST(test_lighter_darker);
+    TEST(test_plot_pole_range);
     TEST(test_single_curve_styles);
     TEST(test_plot_style_per_curve);
     TEST(test_export_pdf_exact_coordinates);

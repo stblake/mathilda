@@ -792,6 +792,13 @@ Rendering options (read by `Show`/`Plot`'s renderer, stored as trailing
 | `Epilog` | none | none | extra primitive(s), drawn last in data coordinates (on top of the curve; still pans/zooms with it) |
 | `LabelStyle` | none | none | `RGBColor`/`GrayLevel`/`Hue` fallback seeded into `AxesStyle`/`TicksStyle`/`FrameStyle` before any of those are individually resolved -- a specific one still overrides it, regardless of argument order |
 
+When a sampled curve runs away on both sides of an automatic break,
+`Plot` stores the display range on the returned graphic. The estimate uses
+the existing samples nearest uniformly spaced x positions so that extra
+refinement near a pole does not dominate it. Each curve contributes its
+own extent. The lines retain the full data for `Show[p, PlotRange -> All]`.
+This applies to ordinary unscaled line plots without filling or a region mask.
+
 **Automatic vertical range** — with `PlotRange -> Automatic` (the default),
 the y-extent is chosen to frame the visible body of the curve rather than its
 raw min/max. A function with an asymptote (e.g. `Tan`, `Sec`, `1/x`, `Gamma`)
