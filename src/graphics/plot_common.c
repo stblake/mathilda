@@ -658,11 +658,21 @@ static void jet_rgb(double t, double* r, double* g, double* b) {
     *b = jet_channel(t, bx, by, 5);
 }
 
-/* matplotlib_family_rgb — resolve a table/formula-driven RGB ramp (the
- * perceptually-uniform maps, plus "Haze" and the classic "Jet") by name to raw
+/* The seven equally spaced stops of ColorData["BlueGreenYellow"]. */
+static const double blue_green_yellow_stops[][3] = {
+    {0.122103,  0.00901808, 0.398260},
+    {0.0839935, 0.279645,   0.510102},
+    {0.097699,  0.498132,   0.548165},
+    {0.175507,  0.652273,   0.528496},
+    {0.329526,  0.762208,   0.474596},
+    {0.571909,  0.839991,   0.408102},
+    {0.914809,  0.897673,   0.350652}
+};
+
+/* Resolve a table/formula-driven RGB ramp by name to raw
  * RGB. Returns 1 on a hit, 0 otherwise. Shared by both named_color_ramp (Expr)
  * and resolve_ramp_to_rgb (raw) so the plot and its legend bar cannot drift. */
-static int matplotlib_family_rgb(const char* name, double t,
+static int table_or_formula_rgb(const char* name, double t,
                                  double* r, double* g, double* b) {
     if (strcmp(name, "Viridis") == 0) { ramp_lerp(t, viridis_stops, NULL, 32, r, g, b); return 1; }
     if (strcmp(name, "Magma")   == 0) { ramp_lerp(t, magma_stops,   NULL, 32, r, g, b); return 1; }
@@ -670,6 +680,10 @@ static int matplotlib_family_rgb(const char* name, double t,
     if (strcmp(name, "Inferno") == 0) { ramp_lerp(t, inferno_stops, NULL, 32, r, g, b); return 1; }
     if (strcmp(name, "Cividis") == 0) { ramp_lerp(t, cividis_stops, NULL, 32, r, g, b); return 1; }
     if (strcmp(name, "Haze")    == 0) { ramp_lerp(t, haze_stops,    haze_pos, 7, r, g, b); return 1; }
+    if (strcmp(name, "BlueGreenYellow") == 0) {
+        ramp_lerp(t, blue_green_yellow_stops, NULL, 7, r, g, b);
+        return 1;
+    }
     if (strcmp(name, "Jet")     == 0) { jet_rgb(t, r, g, b); return 1; }
     if (strcmp(name, "Cyclic") == 0) { cyclic_phase_rgb(t, r, g, b); return 1; }
     return 0;
@@ -690,9 +704,9 @@ Expr* named_color_ramp(const char* name, double t) {
     if (t < 0.0) t = 0.0;
     if (t > 1.0) t = 1.0;
 
-    {   /* Viridis/Magma/Plasma/Inferno/Cividis/Haze/Jet — all RGBColor ramps. */
+    {   /* RGBColor ramps shared with the legend. */
         double rv, gv, bv;
-        if (matplotlib_family_rgb(name, t, &rv, &gv, &bv)) {
+        if (table_or_formula_rgb(name, t, &rv, &gv, &bv)) {
             Expr* a[3] = { expr_new_real(rv), expr_new_real(gv), expr_new_real(bv) };
             return expr_new_function(expr_new_symbol(SYM_RGBColor), a, 3);
         }
@@ -795,7 +809,7 @@ static void hue_to_rgb(double h, double* r, double* g, double* b) {
 int resolve_ramp_to_rgb(const char* name, double t, double* r, double* g, double* b) {
     if (t < 0.0) t = 0.0;
     if (t > 1.0) t = 1.0;
-    if (matplotlib_family_rgb(name, t, r, g, b)) return 1;
+    if (table_or_formula_rgb(name, t, r, g, b)) return 1;
     if (strcmp(name, "Rainbow") == 0) {
         hue_to_rgb(t * 0.8, r, g, b); return 1;
     }

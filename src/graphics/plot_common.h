@@ -165,7 +165,7 @@ void default_ramp_rgb(double t, double* r, double* g, double* b);
 
 /* Resolve a ColorFunction name string + t ∈ [0,1] to a color Expr (caller
  * owns).  Recognised names: "Viridis", "Magma", "Plasma", "Inferno", "Cividis",
- * "Haze", "Rainbow", "Temperature"/"Thermal", "CoolTones"/"Cool",
+ * "Haze", "BlueGreenYellow", "Rainbow", "Temperature"/"Thermal", "CoolTones"/"Cool",
  * "WarmTones"/"Warm", "Greyscale"/"Grayscale"/"Grey"/"Gray".
  * Returns NULL when the name is not recognised. */
 Expr* named_color_ramp(const char* name, double t);

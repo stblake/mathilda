@@ -154,6 +154,7 @@ vertical margin. Giving both axes explicitly leaves zero on all sides.
 
 | Name | Aliases | Description |
 |------|---------|-------------|
+| `"BlueGreenYellow"` | — | dark blue → green → yellow (seven equally spaced RGB stops) |
 | `"Viridis"` | — | Perceptually-uniform dark-purple → teal → green → yellow (**default**) |
 | `"Magma"` | — | Black → purple → red → cream |
 | `"Plasma"` | — | Indigo → magenta → orange → yellow |
@@ -563,6 +564,7 @@ precisely why it is *not* perceptually uniform). The legacy ramps
 
 | Name | Aliases | Appearance |
 |------|---------|------------|
+| `"BlueGreenYellow"` | — | dark blue → green → yellow (seven equally spaced RGB stops) |
 | `"Viridis"` | — | dark purple → blue → teal → green → yellow (perceptually uniform; **the default**) |
 | `"Magma"` | — | near-black → purple → magenta-red → orange → pale cream |
 | `"Plasma"` | — | indigo → violet → magenta → orange → yellow |

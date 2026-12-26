@@ -644,6 +644,31 @@ void test_arrayplot_returns_graphics_head(void) {
     assert_eval_eq("Head[ArrayPlot[{{1,2},{3,4}}]]", "Graphics", 0);
 }
 
+void test_blue_green_yellow(void) {
+    /* Plot primitives and the legend use different interfaces to one ramp. */
+    const double samples[][4] = {
+        {0.0, 0.122103, 0.00901808, 0.398260},
+        {0.2, 0.0867346, 0.3233424, 0.5177146},
+        {0.5, 0.175507, 0.652273, 0.528496},
+        {1.0, 0.914809, 0.897673, 0.350652}
+    };
+    for (size_t i = 0; i < sizeof samples / sizeof samples[0]; i++) {
+        double rgb[3];
+        ASSERT(resolve_ramp_to_rgb("BlueGreenYellow", samples[i][0], rgb, rgb + 1, rgb + 2));
+        Expr* c = named_color_ramp("BlueGreenYellow", samples[i][0]);
+        ASSERT(c && c->type == EXPR_FUNCTION && c->data.function.arg_count == 3);
+        for (int j = 0; j < 3; j++) {
+            double v;
+            ASSERT(expr_to_real_double(c->data.function.args[j], &v));
+            ASSERT(fabs(rgb[j] - samples[i][j+1]) < 1e-10 && fabs(v - rgb[j]) < 1e-10);
+        }
+        expr_free(c);
+    }
+    assert_eval_eq("Length[Union[Cases[RegionPlot3D[x < 0, {x,-1,1}, {y,-1,1}, {z,2,5},"
+                   " PlotPoints -> 4, ColorFunction -> \"BlueGreenYellow\"][[1]], _RGBColor, Infinity]]] > 2",
+                   "True", 0);
+}
+
 void test_arrayplot_default_greyscale_color(void) {
     assert_eval_eq(
         "Union[Cases[ArrayPlot[{{1,2},{3,4}}], GrayLevel[__], Infinity]]",
@@ -1135,6 +1160,7 @@ int main(void) {
     TEST(test_plot_legends_metadata);
     TEST(test_densityplot_unscaled_color_function_gets_raw_value);
     TEST(test_arrayplot_returns_graphics_head);
+    TEST(test_blue_green_yellow);
     TEST(test_arrayplot_default_greyscale_color);
     TEST(test_arrayplot_color_matrix_passthrough);
     TEST(test_arrayplot_mixed_numeric_and_color_cells);
