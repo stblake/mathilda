@@ -584,7 +584,7 @@ int64_t sio_count(int rank, const int64_t* dims)
     return n;
 }
 
-void* sio_buf_alloc(int64_t count, size_t esz, bool* nomem)
+static void* buf_alloc(int64_t count, size_t esz, bool* nomem, bool prefault)
 {
     void* p;
     size_t bytes = 0;
@@ -602,8 +602,18 @@ void* sio_buf_alloc(int64_t count, size_t esz, bool* nomem)
                     "The current computation was aborted because there was insufficient memory available to complete the computation.");
         return NULL;
     }
-    if (bytes >= SIO_PREFAULT_BYTES) sio_prefault(p, bytes);
+    if (prefault && bytes >= SIO_PREFAULT_BYTES) sio_prefault(p, bytes);
     return p;
+}
+
+void* sio_buf_alloc(int64_t count, size_t esz, bool* nomem)
+{
+    return buf_alloc(count, esz, nomem, true);
+}
+
+void* sio_buf_alloc_lazy(int64_t count, size_t esz, bool* nomem)
+{
+    return buf_alloc(count, esz, nomem, false);
 }
 
 /* Touch one byte per page of a fresh buffer, in parallel. The first write to

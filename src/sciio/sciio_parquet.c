@@ -52,6 +52,9 @@
 #include "sym_names.h"
 #include "assoc.h"
 #include "pack.h"
+#include "checked_alloc.h"      /* mth_alloc_ok */
+#include "checked_int.h"        /* ci_add_i64 */
+#include "meminfo.h"            /* meminfo_physical */
 
 const char* const sio_parquet_elements[] = {
     "ColumnLabels", "Columns", "ColumnTypes", "Data", "Dimensions", "Metadata",
@@ -84,6 +87,7 @@ typedef struct {
     SioType* ctype;       /* SIO_NONE: not readable (unsup[c] says why) */
     char**   unsup;
     int64_t* rg_start;    /* nrg + 1 row offsets */
+    uint64_t mem_cap;     /* physical memory: no one buffer a task grows may pass it */
 } PqFile;
 
 static void pqf_free(PqFile* f)
@@ -201,6 +205,10 @@ static int pqf_open(const char* path, PqFile* f)
         return -1;
     }
     f->file_size = size;
+    {
+        uint64_t phys = 0;
+        f->mem_cap = meminfo_physical(&phys) && phys > 0 ? phys : (uint64_t)SIZE_MAX / 2;
+    }
 
     /* Schema: a root group whose children are all leaves, none repeated. */
     const PqSchemaEl* root = &f->m.schema[0];
@@ -270,6 +278,9 @@ corrupt:
 }
 
 /* ===================================================== chunk decoding */
+
+/* Slack on the bounds of a page's uncompressed size (decode_chunk). */
+#define PQ_PAGE_SLACK ((uint64_t)16 << 20)
 
 /* A buffered reader over one column chunk [pos, end) of the file. */
 typedef struct {
@@ -368,12 +379,17 @@ static size_t phys_size(int phys)
 static int64_t arena_put(PqTask* t, const uint8_t* s, size_t n)
 {
     if (memchr(s, 0, n)) {
-        task_fail(t, 2, "a string value contains a NUL byte (binary data that has no string form)");
+        task_fail(t, 2, "binary data (a value holds a NUL byte, which a String cannot)");
         return -1;
     }
     if (t->alen + n + 1 > t->acap) {
-        size_t nc = t->acap ? t->acap : 4096;
-        while (nc < t->alen + n + 1) nc *= 2;
+        size_t need = t->alen + n + 1, nc = t->acap ? t->acap : 4096;
+        /* DELTA_BYTE_ARRAY shares prefixes, so a few bytes of page can stand
+         * for any number of long strings: the arena is the one buffer whose
+         * size the page does not bound. It may not outgrow memory. */
+        if ((uint64_t)need > t->f->mem_cap) { task_fail(t, 3, "out of memory"); return -1; }
+        while (nc < need) nc *= 2;
+        if ((uint64_t)nc > t->f->mem_cap) nc = need;
         char* na = (char*)realloc(t->arena, nc);
         if (!na) { task_fail(t, 3, "out of memory"); return -1; }
         t->arena = na;
@@ -463,7 +479,13 @@ static bool decode_dict_page(PqTask* t, int phys, SioType ct, int enc, const uin
         task_fail(t, 2, "a dictionary page in an encoding other than PLAIN");
         return false;
     }
-    if (n < 0 || (uint64_t)n > len * 8 + 8) { task_fail(t, 1, "the dictionary page size is inconsistent"); return false; }
+    /* Every entry takes stored bytes (a bit for a boolean, the 4-byte length
+     * of a string): a count the page cannot hold sizes nothing. */
+    {
+        uint64_t need = n < 0 ? 0 : phys == PQ_BOOLEAN ? ((uint64_t)n + 7) / 8
+                      : phys == PQ_BYTE_ARRAY ? 4 * (uint64_t)n : (uint64_t)n * phys_size(phys);
+        if (n < 0 || need > (uint64_t)len) { task_fail(t, 1, "the dictionary page size is inconsistent"); return false; }
+    }
     size_t es = ct == SIO_STRING ? sizeof(int64_t) : mem_size(ct);
     free(d->vals);
     d->vals = malloc((n > 0 ? (size_t)n : 1) * es);
@@ -473,8 +495,11 @@ static bool decode_dict_page(PqTask* t, int phys, SioType ct, int enc, const uin
     d->ct = ct;
     int64_t r = decode_plain(t, phys, ct, p, len, n, d->vals, (int64_t*)d->vals);
     if (r < 0) { task_fail(t, 1, "the dictionary page is truncated"); return false; }
+    if ((uint64_t)r != (uint64_t)len) { task_fail(t, 1, "the dictionary page's length does not match its entry count"); return false; }
     return true;
 }
+
+#define PQ_LEN_MISMATCH "a data page's length does not match its value count"
 
 /* Decode `cnt` values of encoding `enc` from p[0..len) into the compact
  * destination (in-memory elements at out, or string slots). */
@@ -492,11 +517,16 @@ static bool decode_values(PqTask* t, int phys, SioType ct, int enc, const uint8_
             if (r >= 0) for (int64_t k = 0; k < cnt; k++) put_off(so, k, offs[k]);
             free(offs);
             if (r < 0) { task_fail(t, 1, "a data page is truncated"); return false; }
+            if ((uint64_t)r != (uint64_t)len) { task_fail(t, 1, PQ_LEN_MISMATCH); return false; }
             return true;
         }
-        if (decode_plain(t, phys, ct, p, len, cnt, out, NULL) < 0) {
-            task_fail(t, 1, "a data page is truncated");
-            return false;
+        /* A PLAIN page holds exactly its values: bytes left over mean the
+         * page is not what the metadata says (an INT64 page under an INT32
+         * schema reads as twice as many small numbers). */
+        {
+            int64_t r = decode_plain(t, phys, ct, p, len, cnt, out, NULL);
+            if (r < 0) { task_fail(t, 1, "a data page is truncated"); return false; }
+            if ((uint64_t)r != (uint64_t)len) { task_fail(t, 1, PQ_LEN_MISMATCH); return false; }
         }
         return true;
     }
@@ -678,6 +708,7 @@ static void decode_chunk(PqTask* t)
     uint8_t* ubuf = NULL; size_t ucap = 0;      /* decompressed page */
     uint8_t* lev = NULL; size_t levcap = 0;
     int64_t done = 0;
+    uint64_t ubytes = 0;                        /* uncompressed page bytes so far, headers included */
 
     memset(&dict, 0, sizeof dict);
     memset(&r, 0, sizeof r);
@@ -734,6 +765,26 @@ static void decode_chunk(PqTask* t)
             task_fail(t, 1, "a data page holds more values than its row group");
             break;
         }
+        /* The uncompressed size sizes a buffer before anything in the page is
+         * checked, and a few kilobytes of zstd or gzip expand to gigabytes. So
+         * it is bounded by what the page can hold: a fixed-width value costs at
+         * most 8 bytes (DELTA: 64 bits plus the block headers), a level or a
+         * dictionary index at most a 1-value RLE run (2 or 5 bytes), so 16
+         * bytes a value, plus slack for DELTA's padded final miniblock. Strings
+         * have no such bound; their pages may not outgrow what the chunk
+         * declares (checked up front against memory, read_columns), and no
+         * buffer may outgrow memory. */
+        if (phys != PQ_BYTE_ARRAY && (uint64_t)usz > 16 * (uint64_t)(nlev < 0 ? 0 : nlev) + PQ_PAGE_SLACK) {
+            task_fail(t, 1, "a page's uncompressed size is far larger than its values can need");
+            break;
+        }
+        ubytes += (uint64_t)hl + (uint64_t)usz;
+        if (phys == PQ_BYTE_ARRAY && cm->total_uncompressed > 0 &&
+            ubytes > (uint64_t)cm->total_uncompressed + (uint64_t)cm->total_uncompressed / 8 + PQ_PAGE_SLACK) {
+            task_fail(t, 1, "the pages hold more bytes than the column chunk declares");
+            break;
+        }
+        if ((uint64_t)usz > f->mem_cap) { task_fail(t, 3, "out of memory"); break; }
 
         /* Fast path: an uncompressed PLAIN V1 page of a required fixed-width
          * column whose width is the in-memory width -- straight into dest. */
@@ -937,6 +988,24 @@ static bool read_columns(const PqFile* f, const char* path, const int* cols, int
     int64_t span = re - rs;
     nrg_sel = (size_t)(rg1 - rg0);
     int ntask = (int)nrg_sel * nc;
+    /* String pages are bounded only by what their chunks declare: what all
+     * of them declare is checked against memory (and MemoryConstrained)
+     * before anything is decoded. */
+    {
+        int64_t sbytes = 0;
+        for (int i = 0; i < nc; i++) {
+            if (f->ctype[cols[i]] != SIO_STRING) continue;
+            for (int r = rg0; r < rg1; r++) {
+                int64_t u = f->m.rgs[r].cols[cols[i]].total_uncompressed;
+                if (u > 0 && ci_add_i64(sbytes, u, &sbytes)) sbytes = INT64_MAX;
+            }
+        }
+        if (sbytes > 0 && !mth_alloc_ok(sbytes, 1, NULL)) {
+            mth_message("General", "nomem",
+                        "The current computation was aborted because there was insufficient memory available to complete the computation.");
+            return false;
+        }
+    }
     PqTask* tasks = (PqTask*)calloc((ntask > 0 ? (size_t)ntask : 1), sizeof(PqTask));
     if (!tasks) { mth_message("General", "nomem", "Out of memory."); return false; }
 
@@ -944,7 +1013,9 @@ static bool read_columns(const PqFile* f, const char* path, const int* cols, int
         int c = cols[i];
         out[i].col = c;
         out[i].ct = f->ctype[c];
-        out[i].buf = sio_buf_alloc(span > 0 ? span : 1, mem_size(f->ctype[c]), &nomem);
+        /* Not pre-faulted: the row count is the footer's, which the pages can
+         * still contradict, and a lying count must not cost memory. */
+        out[i].buf = sio_buf_alloc_lazy(span > 0 ? span : 1, mem_size(f->ctype[c]), &nomem);
         if (!out[i].buf) { ok = false; break; }
         if (f->m.schema[f->leaf[c]].repetition == PQ_OPTIONAL) {
             out[i].mask = (uint8_t*)calloc((size_t)(span > 0 ? span : 1), 1);

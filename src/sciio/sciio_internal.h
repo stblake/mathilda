@@ -179,6 +179,12 @@ bool sio_opt_bool(const SioRequest* rq, const char* name, bool* out);
  * mth_nomem_exception(). */
 void* sio_buf_alloc(int64_t count, size_t esz, bool* nomem);
 
+/* sio_buf_alloc without the pre-fault, for a buffer sized by a count the
+ * file can still contradict while it is decoded (a Parquet footer's row
+ * count): the pages are touched only as decoded values land in them, so a
+ * lying count costs address space and not memory. */
+void* sio_buf_alloc_lazy(int64_t count, size_t esz, bool* nomem);
+
 /* Buffers of at least this many bytes are pre-faulted in parallel by
  * sio_buf_alloc (see sio_prefault). */
 #define SIO_PREFAULT_BYTES ((size_t)8 << 20)
