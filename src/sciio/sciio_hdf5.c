@@ -61,13 +61,54 @@ void sio_hdf5_global_init(void)
 
 /* ------------------------------------------------------------- the listing */
 
+/* An object's identity within its file: the token (1.12+) or the address. */
+#if H5_VERSION_GE(1, 12, 0)
+typedef H5O_token_t H5ObjKey;
+#else
+typedef haddr_t H5ObjKey;
+#endif
+
 typedef struct {
     char** paths;
     unsigned char* is_group;
     size_t n, cap;
-    int depth;
+    H5ObjKey* seen;            /* groups already listed */
+    size_t nseen, capseen;
     bool fail;
 } H5List;
+
+static bool obj_key(hid_t obj, H5ObjKey* key)
+{
+#if H5_VERSION_GE(1, 12, 0)
+    H5O_info2_t oi;
+    if (H5Oget_info3(obj, &oi, H5O_INFO_BASIC) < 0) return false;
+    *key = oi.token;
+#else
+    H5O_info_t oi;
+    if (H5Oget_info2(obj, &oi, H5O_INFO_BASIC) < 0) return false;
+    *key = oi.addr;
+#endif
+    return true;
+}
+
+/* Record a group; false when it was listed already (a second hard link to
+ * it, or a cycle back to an ancestor). */
+static bool first_visit(H5List* L, hid_t grp)
+{
+    H5ObjKey k;
+    size_t i;
+    if (!obj_key(grp, &k)) return true;
+    for (i = 0; i < L->nseen; i++) if (memcmp(&L->seen[i], &k, sizeof k) == 0) return false;
+    if (L->nseen == L->capseen) {
+        size_t nc = L->capseen ? 2 * L->capseen : 16;
+        H5ObjKey* s = (H5ObjKey*)realloc(L->seen, nc * sizeof(H5ObjKey));
+        if (!s) { L->fail = true; return false; }
+        L->seen = s;
+        L->capseen = nc;
+    }
+    L->seen[L->nseen++] = k;
+    return true;
+}
 
 static void list_free(H5List* L)
 {
@@ -75,6 +116,7 @@ static void list_free(H5List* L)
     for (i = 0; i < L->n; i++) free(L->paths[i]);
     free(L->paths);
     free(L->is_group);
+    free(L->seen);
     memset(L, 0, sizeof *L);
 }
 
@@ -106,15 +148,19 @@ typedef struct {
 
 static herr_t visit_cb(hid_t g, const char* name, const H5L_info_t* info, void* op);
 
+/* Every group is listed once, under the first path that reaches it (the
+ * rule h5py's visititems follows): hard links can make cycles (a group
+ * holding a link to an ancestor), which were followed to a depth cap of 64
+ * -- hundreds of thousands of bogus paths, a "Data" that re-read one dataset
+ * until killed -- while a legitimately deeper file was silently cut at the
+ * same cap. A second hard link to a group is not followed; its datasets are
+ * listed under the first path, and every path still reads by name. */
 static void list_group(hid_t grp, const char* prefix, H5List* L)
 {
     VisitCtx c;
-    if (L->depth > 64 || L->n > 1000000) return;    /* cycles through hard links */
     c.L = L;
     c.prefix = prefix;
-    L->depth++;
     H5Literate(grp, H5_INDEX_NAME, H5_ITER_INC, NULL, visit_cb, &c);
-    L->depth--;
 }
 
 static herr_t visit_cb(hid_t g, const char* name, const H5L_info_t* info, void* op)
@@ -133,8 +179,10 @@ static herr_t visit_cb(hid_t g, const char* name, const H5L_info_t* info, void* 
     if (obj < 0) { free(full); return 0; }
     t = H5Iget_type(obj);
     if (t == H5I_GROUP) {
-        if (!list_add(c->L, full, true)) c->L->fail = true;
-        else list_group(obj, full, c->L);
+        if (first_visit(c->L, obj)) {
+            if (!list_add(c->L, full, true)) c->L->fail = true;
+            else list_group(obj, full, c->L);
+        }
     } else if (t == H5I_DATASET) {
         if (!list_add(c->L, full, false)) c->L->fail = true;
     }
@@ -384,6 +432,33 @@ static bool read_numeric(hid_t obj, bool is_attr, const H5TypeInfo* ti, hid_t ft
     return ok;
 }
 
+/* A dataset whose filter pipeline names a filter this libhdf5 lacks (h5py's
+ * LZF, a plugin) is not corrupt: say which filter. True when reported. */
+static bool report_missing_filter(hid_t obj, bool is_attr, const char* what)
+{
+    hid_t dcpl;
+    int nf, i;
+    bool done = false;
+    if (is_attr) return false;
+    dcpl = H5Dget_create_plist(obj);
+    if (dcpl < 0) return false;
+    nf = H5Pget_nfilters(dcpl);
+    for (i = 0; i < nf && !done; i++) {
+        unsigned flags = 0, cd[8];
+        size_t ncd = 8;
+        char name[64];
+        H5Z_filter_t id = H5Pget_filter2(dcpl, (unsigned)i, &flags, &ncd, cd, sizeof name, name, NULL);
+        if (id >= 0 && H5Zfilter_avail(id) <= 0) {
+            name[sizeof name - 1] = '\0';
+            mth_message("Import", "fmterr", "Cannot read the data of %s: it is compressed with HDF5 filter %d%s%s%s, which this libhdf5 does not have.",
+                        what, (int)id, name[0] ? " (" : "", name, name[0] ? ")" : "");
+            done = true;
+        }
+    }
+    H5Pclose(dcpl);
+    return done;
+}
+
 /* Strings of a dataset (whole or a regular selection) or attribute, as a
  * malloc'd array of malloc'd strings. */
 static char** read_strings(hid_t obj, bool is_attr, const H5TypeInfo* ti, hid_t ft, int r,
@@ -426,7 +501,15 @@ static char** read_strings(hid_t obj, bool is_attr, const H5TypeInfo* ti, hid_t 
         free(raw);
     } else {
         size_t sz = ti->str_size;
-        char* raw = (char*)malloc((size_t)(n ? n : 1) * sz + 1);
+        char* raw;
+        /* the string size comes from the file (up to 4 GB a string) */
+        if (!mth_alloc2_ok(n ? n : 1, (int64_t)sz + 1, 1)) {
+            free(out); H5Tclose(mt);
+            mth_message("General", "nomem",
+                        "The current computation was aborted because there was insufficient memory available to complete the computation.");
+            return NULL;
+        }
+        raw = (char*)malloc((size_t)(n ? n : 1) * sz + 1);
         H5Tset_size(mt, sz);
         H5Tset_strpad(mt, ti->pad);
         if (!raw) { free(out); H5Tclose(mt); return NULL; }
@@ -500,7 +583,11 @@ static Expr* read_object(hid_t obj, bool is_attr, const char* what, SioSlab* sla
     H5Sget_simple_extent_dims(sp, hd, NULL);
     H5Sclose(sp);
     for (ax = 0; ax < r; ax++) {
-        if (hd[ax] > (hsize_t)INT64_MAX) { H5Tclose(ft); return sio_failed(); }
+        if (hd[ax] > (hsize_t)INT64_MAX) {
+            H5Tclose(ft);
+            mth_message("Import", "fmterr", "Cannot import data as HDF5 format: %s has a dimension past 2^63.", what);
+            return sio_failed();
+        }
         dims[ax] = (int64_t)hd[ax];
     }
     if (!slab) { memset(&whole, 0, sizeof whole); slab = &whole; }
@@ -559,7 +646,8 @@ static Expr* read_object(hid_t obj, bool is_attr, const char* what, SioSlab* sla
             !read_numeric(obj, is_attr, &ti, ft, r, starts, strides, counts, regular ? dest : box, boxn, &stopped)) {
             free(dest); free(box); H5Tclose(ft);
             if (stopped) return sio_failed();
-            mth_message("Import", "fmterr", "Cannot read the data of %s (the file may be truncated or corrupt).", what);
+            if (!report_missing_filter(obj, is_attr, what))
+                mth_message("Import", "fmterr", "Cannot read the data of %s (the file may be truncated or corrupt).", what);
             return sio_failed();
         }
         H5Tclose(ft);
@@ -755,25 +843,15 @@ static Expr* per_dataset(hid_t file, const H5List* L, DsetFact fact)
     return out;
 }
 
-static bool dataset_exists(const H5List* L, const char* full)
-{
-    size_t i;
-    for (i = 0; i < L->n; i++)
-        if (!L->is_group[i] && strcmp(L->paths[i], full) == 0) return true;
-    return false;
-}
-
 static Expr* read_dataset(hid_t file, const H5List* L, const char* name, SioSlab* slab, const SioRequest* rq)
 {
     char* full = sio_full_path(name);
     hid_t ds;
     Expr* out;
     if (!full) return mth_nomem_abort();
-    if (!dataset_exists(L, full)) {
-        out = sio_noelem(full, SIO_FMT_HDF5);
-        free(full);
-        return out;
-    }
+    /* A path the listing does not hold (a second hard link to a group, a
+     * soft link) still names a dataset if HDF5 resolves it to one. */
+    (void)L;
     ds = H5Dopen2(file, full, H5P_DEFAULT);
     if (ds < 0) { out = sio_noelem(full, SIO_FMT_HDF5); free(full); return out; }
     out = read_object(ds, false, full, slab, rq);
@@ -798,6 +876,7 @@ static Expr* import_body(hid_t file, const SioRequest* rq)
     Expr* out = NULL;
     const char* el = rq->elem;
     memset(&L, 0, sizeof L);
+    (void)first_visit(&L, file);               /* a link back to the root is a cycle too */
     list_group(file, "/", &L);
     if (L.fail) { list_free(&L); return mth_nomem_abort(); }
 
