@@ -774,6 +774,38 @@ static Expr* empty_nest(int rank, const int64_t* dims, int lvl)
     return out;
 }
 
+/* The nested empty List of a shape with a zero dimension, or NULL after
+ * General::nomem. The shape comes from the file, and the List has one node
+ * per position above the first zero: {3*10^9, 0} is three billion empty
+ * Lists although the file holds no element at all. So the node count is
+ * computed (overflow-checked) and checked against memory -- and any
+ * MemoryConstrained frame -- before anything is built, as for any other
+ * size a file declares. */
+static Expr* empty_array(int rank, const int64_t* dims)
+{
+    int64_t cells = 0;
+    if (!mth_shape_cells(dims, (size_t)rank, &cells) || !mth_alloc_ok(cells, sizeof(Expr), NULL)) {
+        mth_message("General", "nomem",
+                    "The current computation was aborted because there was insufficient memory available to complete the computation.");
+        return NULL;
+    }
+    return empty_nest(rank, dims, 0);
+}
+
+/* A boxed result costs one Expr per element (and one per List above it) where
+ * the buffer cost 1-16 bytes: an array that holds a NaN, or a missing value,
+ * or a uint64 past 2^63, is several times its buffer once boxed. Check that
+ * before building it, so a large file comes back as General::nomem rather
+ * than a fill that runs the machine out of memory. */
+static bool boxed_ok(int rank, const int64_t* dims)
+{
+    int64_t cells = 0;
+    if (mth_shape_cells(dims, (size_t)rank, &cells) && mth_alloc_ok(cells, sizeof(Expr), NULL)) return true;
+    mth_message("General", "nomem",
+                "The current computation was aborted because there was insufficient memory available to complete the computation.");
+    return false;
+}
+
 /* Non-finite scan. A packed buffer holds finite numbers only, so every
  * imported real buffer is checked once. Branch-free over blocks (the exponent
  * field all ones means NaN or an infinity), so the loop vectorises, and split
@@ -826,11 +858,13 @@ Expr* sio_wrap(void* buf, NDType dt, int rank, const int64_t* dims, SioArrayType
     }
     if (n == 0) {
         free(buf);
-        return empty_nest(rank, dims, 0);
+        out = empty_array(rank, dims);
+        return out ? out : sio_failed();
     }
     /* A packed buffer holds finite numbers only (pack.c); a file can hold NaN
      * and infinities, which then come back on the boxed path as symbols. */
     if (at == SIO_AT_LIST || (at == SIO_AT_PACKED && !pack_enabled()) || any_nonfinite(buf, dt, n)) {
+        if (!boxed_ok(rank, dims)) { free(buf); return sio_failed(); }
         out = build_list(buf, dt, rank, dims, 0, &k, NULL, NULL);
         free(buf);
         return out ? out : sio_failed();
@@ -875,6 +909,8 @@ Expr* sio_wrap_u64(uint64_t* buf, int rank, const int64_t* dims, SioArrayType at
         char s[32];
         snprintf(s, sizeof s, "%llu", (unsigned long long)buf[0]);
         out = expr_new_bigint_from_str(s);
+    } else if (!boxed_ok(rank, dims)) {
+        out = sio_failed();
     } else {
         out = build_u64(buf, rank, dims, 0, &k);
     }
@@ -900,7 +936,11 @@ Expr* sio_strings(char* const* s, int rank, const int64_t* dims)
 {
     int64_t k = 0;
     if (rank == 0) return expr_new_string(s[0] ? s[0] : "");
-    if (sio_count(rank, dims) == 0) return empty_nest(rank, dims, 0);
+    if (sio_count(rank, dims) == 0) {
+        Expr* out = empty_array(rank, dims);
+        return out ? out : sio_failed();
+    }
+    if (!boxed_ok(rank, dims)) return sio_failed();
     return build_strings(s, rank, dims, 0, &k);
 }
 
@@ -960,6 +1000,7 @@ Expr* sio_apply_missing(Expr* arr, const uint8_t* mask, int64_t nmissing, const 
         for (i = 0; i < n; i++) if (mask[i]) ((int64_t*)buf)[i] = mval->data.integer;
         return arr;
     }
+    if (!boxed_ok(arr->data.ndarray.rank, arr->data.ndarray.dims)) { expr_free(arr); return sio_failed(); }
     out = build_list(buf, dt, arr->data.ndarray.rank, arr->data.ndarray.dims, 0, &k, mask, mval);
     expr_free(arr);
     return out ? out : sio_failed();
