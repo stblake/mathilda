@@ -2283,7 +2283,7 @@ Expr* sio_parquet_export(const SioRequest* rq)
     ColSet cs;
     WCol* cols = NULL;
     int nc = 0;
-    int64_t nrows = 0;
+    int64_t nrows = 0, nrg64 = 0;
     bool bad = false;
     FILE* fp = NULL;
     Expr* result = NULL;
@@ -2299,9 +2299,13 @@ Expr* sio_parquet_export(const SioRequest* rq)
     int codec = parse_codec(rq, &bad);
     if (bad) return sio_failed();
     int64_t level = -1;
-    (void)sio_opt_int(rq, "CompressionLevel", &level);
+    if (sio_opt(rq, "CompressionLevel") && !sio_opt_int(rq, "CompressionLevel", &level)) {
+        mth_message("Export", "optx", "\"CompressionLevel\" must be an integer.");
+        return sio_failed();
+    }
+    if (level > 22) level = 22;                 /* ZSTD's maximum; GZIP clamps to 9 itself */
     int64_t rgsize = 1048576;
-    if (sio_opt_int(rq, "RowGroupSize", &rgsize) && rgsize < 1) {
+    if (sio_opt(rq, "RowGroupSize") && (!sio_opt_int(rq, "RowGroupSize", &rgsize) || rgsize < 1)) {
         mth_message("Export", "optx", "\"RowGroupSize\" must be a positive integer.");
         return sio_failed();
     }
@@ -2331,13 +2335,59 @@ Expr* sio_parquet_export(const SioRequest* rq)
         }
     }
 
-    fp = fopen(rq->path, "wb");
+    /* Options naming what is not there are refused, not ignored: a
+     * "DataFormat" rule for a column that does not exist (a misspelt name
+     * would silently write the default type), a "Metadata" value that is
+     * not a string (the footer holds strings). */
+    {
+        const Expr* df = sio_opt(rq, "DataFormat");
+        const Expr* md = sio_opt(rq, "Metadata");
+        if (df && df->type == EXPR_FUNCTION)
+            for (size_t i = 0; i < df->data.function.arg_count; i++) {
+                const Expr* r = df->data.function.args[i];
+                const char* k = pq_is_rule(r) ? key_name(r->data.function.args[0]) : NULL;
+                int c;
+                if (!k) {
+                    mth_message("Export", "optx", "\"DataFormat\" should be a type name or a list of column -> type rules.");
+                    goto fail;
+                }
+                for (c = 0; c < nc && strcmp(cols[c].name, k) != 0; c++) {}
+                if (c == nc) {
+                    mth_message("Export", "optx", "\"DataFormat\" names the column \"%s\", which is not among the columns written.", k);
+                    goto fail;
+                }
+            }
+        if (md) {
+            bool okm = md->type == EXPR_FUNCTION;
+            for (size_t i = 0; okm && i < md->data.function.arg_count; i++) {
+                const Expr* r = md->data.function.args[i];
+                okm = pq_is_rule(r) && key_name(r->data.function.args[0]) &&
+                      r->data.function.args[1]->type == EXPR_STRING;
+            }
+            if (!okm) {
+                mth_message("Export", "optx", "\"Metadata\" should be an Association or a list of rules of strings to strings.");
+                goto fail;
+            }
+        }
+    }
+
+    /* Row groups: ceil(nrows / rgsize) without forming nrows + rgsize,
+     * which overflows for a large "RowGroupSize" (2^63 - 1 wrapped to a
+     * negative count and wrote a corrupt footer). */
+    nrg64 = nrows / rgsize + (nrows % rgsize != 0);
+    if (nrg64 > INT32_MAX || nrg64 * (int64_t)nc > INT32_MAX) {
+        mth_message("Export", "optx", "\"RowGroupSize\" -> %lld makes %lld row groups of %d columns; use larger row groups.",
+                    (long long)rgsize, (long long)nrg64, nc);
+        goto fail;
+    }
+
+    fp = fopen(rq->write_path, "wb");
     if (!fp) {
         mth_message("Export", "noopen", "Cannot open %s.", rq->path);
         goto fail;
     }
     {
-        int nrg = (int)((nrows + rgsize - 1) / rgsize);
+        int nrg = (int)nrg64;
         int64_t ntask = (int64_t)nrg * nc;
         PqBuf foot;
         int64_t fpos = 4;
