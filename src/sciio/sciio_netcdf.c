@@ -872,8 +872,12 @@ static Expr* import_body(int ncid, const SioRequest* rq)
                 for (i = 0; i < n; i++) {
                     const Expr* s = sel->data.function.args[i];
                     const NcVar* v = s->type == EXPR_STRING ? find_var(&L, s->data.string) : NULL;
-                    items[i] = v ? read_var(v, NULL, rq)
-                                 : sio_noelem(s->type == EXPR_STRING ? s->data.string : "Datasets", SIO_FMT_NETCDF);
+                    /* the part spec applies to each variable, each with
+                     * its own copy (resolving rewrites a spec in place) */
+                    SioSlab each;
+                    if (!v) items[i] = sio_noelem(s->type == EXPR_STRING ? s->data.string : "Datasets", SIO_FMT_NETCDF);
+                    else if (!sio_slab_parse(rq->elem_args + 1, rq->nelem_args - 1, &each)) items[i] = sio_failed();
+                    else { items[i] = read_var(v, &each, rq); sio_slab_free(&each); }
                 }
                 out = sio_list(items, n);
                 free(items);
@@ -1131,6 +1135,7 @@ static bool def_var(int ncid, const SioExportSpec* sp, const SioDsetSpec* d, NcP
         dimids[ax] = dim_for(g, nm, v->dims[ax], d->path);
         if (dimids[ax] < 0) return false;
     }
+    if (v->rank > 0 && !sio_chunks_ok(d->chunks, v->rank, d->path)) return false;
     if (sio_type_is_complex(P->t)) xt = complex_type(g, P->t);
     else xt = nc_xtype(P->t);
     if (xt == NC_NAT) {
@@ -1306,7 +1311,12 @@ Expr* sio_netcdf_export(const SioRequest* rq)
         }
         for (k = 0; k < n && ok; k++) {
             const char* key = sio_key_string(r[k]);
-            ok = key && put_att(g, varid, key, r[k]->data.function.args[1]);
+            if (!key) {
+                mth_message("Export", "attr", "An attribute of %s is not named by a string.", as->path);
+                ok = false;
+                break;
+            }
+            ok = put_att(g, varid, key, r[k]->data.function.args[1]);
         }
     }
     if (ok && nc_enddef(ncid) != NC_NOERR) ok = false;

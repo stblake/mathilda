@@ -1455,6 +1455,17 @@ static bool fill_fn(const Expr* leaf, int64_t k, void* vctx)
     return true;
 }
 
+/* Every List of an empty array has the probed length at its level. */
+static bool empty_rectangular(const Expr* e, int rank, const int64_t* dims, int lvl)
+{
+    size_t i;
+    if (lvl >= rank) return true;
+    if (!is_head(e, SYM_List) || (int64_t)e->data.function.arg_count != dims[lvl]) return false;
+    for (i = 0; i < e->data.function.arg_count; i++)
+        if (!empty_rectangular(e->data.function.args[i], rank, dims, lvl + 1)) return false;
+    return true;
+}
+
 bool sio_view_of(const Expr* e, const char* what, bool allow_missing, SioView* v)
 {
     int rank = 0;
@@ -1494,7 +1505,17 @@ bool sio_view_of(const Expr* e, const char* what, bool allow_missing, SioView* v
     v->rank = rank;
     memcpy(v->dims, dims, sizeof(int64_t) * (size_t)rank);
     v->count = n;
-    if (n == 0) { v->type = SIO_F64; v->dtype = NDT_FLOAT64; v->data = NULL; return true; }
+    if (n == 0) {
+        /* The shape probe follows the first element at each level and stops
+         * at the first empty one, and with no leaves the walk below never
+         * runs: {{}, {1, 2}} was written as an empty {2, 0} array. */
+        if (rank > 0 && !empty_rectangular(e, rank, dims, 0)) {
+            mth_message("Export", "ragged", "Cannot export %s: the data is not a rectangular array.", what);
+            return false;
+        }
+        v->type = SIO_F64; v->dtype = NDT_FLOAT64; v->data = NULL;
+        return true;
+    }
 
     /* Fast path: a plain List that packs (no Missing, no strings). */
     if (rank > 0 && !allow_missing) {
@@ -1784,6 +1805,22 @@ void* sio_convert_for_write(const SioView* v, SioType t, const char* what, bool*
         else { ((double*)out)[2 * i] = re; ((double*)out)[2 * i + 1] = im; }
     }
     return out;
+}
+
+bool sio_chunks_ok(const Expr* chunks, int rank, const char* what)
+{
+    size_t i;
+    if (!chunks || (chunks->type == EXPR_SYMBOL && chunks->data.symbol.name == SYM_Automatic)) return true;
+    if (is_head(chunks, SYM_List) && (int)chunks->data.function.arg_count == rank) {
+        for (i = 0; i < chunks->data.function.arg_count; i++) {
+            const Expr* c = chunks->data.function.args[i];
+            if (c->type != EXPR_INTEGER || c->data.integer < 1) break;
+        }
+        if (i == chunks->data.function.arg_count) return true;
+    }
+    mth_message("Export", "optx", "\"ChunkDimensions\" for %s should be Automatic or a list of %d positive integers.",
+                what, rank);
+    return false;
 }
 
 /* =============================================================== part specs */
@@ -2193,8 +2230,8 @@ bool sio_export_spec_parse(const SioRequest* rq, SioExportSpec* sp)
     if (v && !spec_apply_per(sp, v, 3, "DimensionNames")) goto fail;
     v = sio_opt(rq, "Attributes");
     if (v && !spec_add_attrs(sp, v)) goto badform;
-    if (sio_opt_int(rq, "CompressionLevel", &lvl)) {
-        if (lvl < 0 || lvl > 9) {
+    if (sio_opt(rq, "CompressionLevel")) {
+        if (!sio_opt_int(rq, "CompressionLevel", &lvl) || lvl < 0 || lvl > 9) {
             mth_message("Export", "optx", "CompressionLevel must be an integer from 0 to 9.");
             goto fail;
         }

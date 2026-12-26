@@ -906,8 +906,12 @@ static Expr* import_body(hid_t file, const SioRequest* rq)
                 Expr** items = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
                 for (i = 0; i < n; i++) {
                     const Expr* s = sel->data.function.args[i];
-                    if (s->type == EXPR_STRING) items[i] = read_dataset(file, &L, s->data.string, NULL, rq);
-                    else items[i] = sio_noelem("Datasets", SIO_FMT_HDF5);
+                    /* the part spec applies to each dataset; resolving
+                     * rewrites a spec in place, so each gets its own copy */
+                    SioSlab each;
+                    if (s->type != EXPR_STRING) items[i] = sio_noelem("Datasets", SIO_FMT_HDF5);
+                    else if (!sio_slab_parse(rq->elem_args + 1, rq->nelem_args - 1, &each)) items[i] = sio_failed();
+                    else { items[i] = read_dataset(file, &L, s->data.string, &each, rq); sio_slab_free(&each); }
                 }
                 out = sio_list(items, n);
                 free(items);
@@ -1207,7 +1211,11 @@ static bool write_attrs(hid_t file, const SioAttrSpec* as, hid_t lcpl)
     }
     for (i = 0; i < n && ok; i++) {
         const char* k = sio_key_string(r[i]);
-        if (!k) { ok = false; break; }
+        if (!k) {
+            mth_message("Export", "attr", "An attribute of %s is not named by a string.", as->path);
+            ok = false;
+            break;
+        }
         ok = write_attr_value(obj, k, r[i]->data.function.args[1]);
     }
     H5Oclose(obj);
@@ -1260,6 +1268,7 @@ static bool write_dataset(hid_t file, const SioExportSpec* sp, const SioDsetSpec
         hsize_t c[SIO_MAX_RANK];
         size_t esz = t == SIO_STRING ? sizeof(char*) : sio_type_size(t);
         auto_chunk(v.rank, v.dims, esz, c);
+        if (!sio_chunks_ok(d->chunks, v.rank, d->path)) goto done;
         if (d->chunks && d->chunks->type == EXPR_FUNCTION &&
             (int)d->chunks->data.function.arg_count == v.rank) {
             for (ax = 0; ax < v.rank; ax++) {
@@ -1319,7 +1328,10 @@ Expr* sio_hdf5_export(const SioRequest* rq)
     for (i = 0; i < sp.ndsets && ok; i++) ok = write_dataset(file, &sp, &sp.dsets[i], lcpl);
     for (i = 0; i < sp.nattrs && ok; i++) ok = write_attrs(file, &sp.attrs[i], lcpl);
     H5Pclose(lcpl);
-    if (H5Fclose(file) < 0) ok = false;
+    if (H5Fclose(file) < 0 && ok) {
+        mth_message("Export", "h5write", "Cannot finish writing %s.", rq->path);
+        ok = false;
+    }
     sio_lib_leave();
     sio_export_spec_free(&sp);
     if (!ok) return sio_failed();

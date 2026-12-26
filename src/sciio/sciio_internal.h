@@ -223,10 +223,11 @@ Expr* sio_strings(char* const* s, int rank, const int64_t* dims);
 /* Apply the request's missing-value policy (docs section 5) to a wrapped
  * numeric array. `mask[k]` nonzero marks element k missing (row-major over the
  * array's elements); `nmissing` is how many. Consumes `arr`, returns the result.
- * For SIO_MV_NONE the array is returned unchanged. For SIO_MV_AUTO, float
- * arrays get NaN at missing elements (still packed); integer / boolean arrays
- * become an ordinary List with Missing[] there. For SIO_MV_VALUE every
- * missing element becomes the value (an ordinary List). */
+ * For SIO_MV_NONE the array is returned unchanged. For SIO_MV_AUTO the
+ * array becomes an ordinary List with Missing[] at missing elements. For
+ * SIO_MV_VALUE a machine number of the array's own kind is written into the
+ * buffer (still packed); any other value makes an ordinary List with the value
+ * at missing elements. */
 Expr* sio_apply_missing(Expr* arr, const uint8_t* mask, int64_t nmissing, const SioRequest* rq);
 
 /* ------------------------------------------------------- Expr -> buffer */
@@ -341,6 +342,12 @@ typedef struct {
     int compression;       /* CompressionLevel, 0 = none */
     bool append;           /* OverwriteTarget -> "Append" */
 } SioExportSpec;
+
+/* "ChunkDimensions" for a dataset of rank `rank`: absent, Automatic, or a list
+ * of `rank` positive integers (larger ones are clamped to the dimension).
+ * False after Export::optx -- a wrong value is refused, not replaced by the
+ * automatic chunk. */
+bool sio_chunks_ok(const Expr* chunks, int rank, const char* what);
 
 /* Parse an Export request into datasets and attributes (section 3.1): a bare
  * array (-> "/Dataset1"), named datasets (rules / Association, element
