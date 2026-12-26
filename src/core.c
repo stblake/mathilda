@@ -6734,15 +6734,25 @@ Expr* builtin_toexpression(Expr* res) {
     if (argc < 1 || argc > 3) return NULL;
 
     Expr* input = res->data.function.args[0];
+    /* Boxes: read with the box reader. Leave ordinary strings with the
+     * statement parser below; a standalone named character can have special
+     * box semantics. Without a form, a box is read as StandardForm. */
+    const char* box_form = NULL;
     if (argc >= 2 && res->data.function.args[1]->type == EXPR_SYMBOL) {
         const char* form = res->data.function.args[1]->data.symbol.name;
-        /* Leave ordinary strings with the statement parser below. A
-         * standalone named character can have special box semantics. */
-        if ((form == SYM_StandardForm && input->type == EXPR_FUNCTION) ||
-            form == SYM_TraditionalForm || (form == SYM_StandardForm && lb_box_symbol(input))) {
-            Expr* e = lb_read_boxes(input, form);
-            if (e) return argc == 3
-                ? expr_new_function(expr_copy(res->data.function.args[2]), &e, 1) : e;
+        if ((form == SYM_StandardForm || form == SYM_TraditionalForm) &&
+            (input->type == EXPR_FUNCTION || lb_box_symbol(input)))
+            box_form = form;
+    } else if (argc == 1 && lb_is_box(input)) box_form = SYM_StandardForm;
+    if (box_form) {
+        Expr* e = lb_read_boxes(input, box_form);
+        if (e) return argc == 3
+            ? expr_new_function(expr_copy(res->data.function.args[2]), &e, 1) : e;
+        if (lb_is_box(input)) {
+            char* shown = expr_to_string_outputform(input);
+            mth_message("ToExpression", "esntx", "Could not parse %s as input.", shown ? shown : "");
+            free(shown);
+            return expr_new_symbol(SYM_DollarFailed);
         }
     }
     if (input->type != EXPR_STRING) {
@@ -6775,15 +6785,16 @@ Expr* builtin_toexpression(Expr* res) {
         const char* form_name = form_arg->data.symbol.name;
         if (form_name != SYM_InputForm
             && form_name != SYM_FullForm
-            && form_name != SYM_StandardForm) {
+            && form_name != SYM_StandardForm
+            && form_name != SYM_TraditionalForm) {
             return NULL;
         }
     }
 
-    /* InputForm/FullForm read line-oriented statements; StandardForm treats
-     * line breaks as whitespace (issue #108). */
-    int line_statements = argc < 2
-        || res->data.function.args[1]->data.symbol.name != SYM_StandardForm;
+    /* InputForm/FullForm read line-oriented statements; StandardForm and
+     * TraditionalForm treat line breaks as whitespace (issue #108). */
+    const char* text_form = argc < 2 ? NULL : res->data.function.args[1]->data.symbol.name;
+    int line_statements = text_form != SYM_StandardForm && text_form != SYM_TraditionalForm;
     const char* err_pos = NULL;
 
     /* Without a wrapper head, statements are parsed and EVALUATED one at a

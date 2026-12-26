@@ -26,8 +26,9 @@ ToBoxes[f[x], TraditionalForm]
 (* FormBox[RowBox[{"f", "(", "x", ")"}], TraditionalForm] *)
 ```
 
-A tagged rule can supply the boxes for a head even when it occurs inside
-another expression. Call `MakeBoxes` on the arguments to format them in
+A rule for `MakeBoxes`, tagged (`h /: MakeBoxes[h[...], form] := ...`) or
+untagged (`MakeBoxes[h[...], form] := ...`), supplies the boxes for a head
+even when it occurs inside another expression. Call `MakeBoxes` on the arguments to format them in
 the same form. See [FormatValues](assignment-and-rules.md#format-formatvalues-makeboxes)
 for rule storage and lookup.
 
@@ -54,6 +55,11 @@ ToExpression[b, StandardForm]
 ToExpression[b, StandardForm, HoldComplete]
 (* HoldComplete[2 + 3] *)
 ```
+
+`MakeExpression` returns `ErrorBox[ErrorBox[boxes]]` for boxes it cannot
+read. `ToExpression` issues `ToExpression::esntx` and returns `$Failed`.
+Without a form, `ToExpression[boxes]` reads StandardForm boxes. A string
+with `TraditionalForm` is read like a `StandardForm` string.
 
 The reader parses each token separately. Adjacent `"u"` and `"v"` in a row
 denote a product, while `"uv"` is a single symbol. Some source expressions
@@ -85,6 +91,7 @@ file. `ToExpression` can execute the resulting operation.
 
 General template interpretation, arbitrary styling options and notebook
 rendering are outside this interface. Linear box escapes retain their text
-input path. For a reproducible set of operator examples, run
-`python3 tools/box_operator_checks.py examples.m` from the repository root.
-Add `--nested` to generate the larger held read-back set.
+input path. `make check-box-operators` compares the layout of every parser
+operator, in both forms, with the snapshot in
+`tests/data/box_operator_layouts.txt`; `python3 tools/box_operator_checks.py
+--nested` reads back every ordered pair of operators.

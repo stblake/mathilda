@@ -48,7 +48,11 @@ static SymbolAttr builtin_attrs[] = {
     {"Default", ATTR_PROTECTED},
     {"Format", ATTR_PROTECTED},
     {"MakeBoxes", ATTR_HOLDALLCOMPLETE},
-    {"InterpretationBox", ATTR_HOLDALLCOMPLETE | ATTR_PROTECTED | ATTR_READPROTECTED},
+    /* No ReadProtected: Mathilda's own symbols never hide their definitions. */
+    {"InterpretationBox", ATTR_HOLDALLCOMPLETE | ATTR_PROTECTED},
+    {"ToBoxes", ATTR_PROTECTED},
+    /* Not Protected, like MakeBoxes: user rules may extend it. */
+    {"MakeExpression", ATTR_LISTABLE},
 #if UP_VALUES
     {"UpValues", ATTR_HOLDALL | ATTR_PROTECTED},
     {"UpSet", ATTR_HOLDFIRST | ATTR_PROTECTED | ATTR_SEQUENCEHOLD},

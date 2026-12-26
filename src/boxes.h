@@ -12,6 +12,7 @@ bool box_extend_row(Expr** left, const char* head, Expr* right);
 const char* box_traditional_head(const char* spelling);
 const char* box_operator(const char* token, int* prec, bool* right);
 const char* lb_box_symbol(Expr* box);
+bool lb_is_box(const Expr* box);
 Expr* lb_read_boxes(Expr* box, const char* form);
 Expr* builtin_toboxes(Expr* call);
 Expr* builtin_makeexpression(Expr* call);

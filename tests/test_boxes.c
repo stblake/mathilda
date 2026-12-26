@@ -147,6 +147,36 @@ static void nested_rules(void) {
     assert_eval_leak_free("ToBoxes[branded[tagged[x]]]");
 }
 
+/* Review fixes: untagged rules, attributes, ToExpression on bad boxes. */
+static void review_fixes(void) {
+    /* An untagged MakeBoxes rule is a DownValue; it applies when nested and
+     * for the one-argument form, as a tagged rule does. */
+    assert_eval_eq("MakeBoxes[ub[x_],StandardForm] := RowBox[{\"U\",MakeBoxes[x]}];"
+                   "MakeBoxes[ub[1]] === RowBox[{\"U\",\"1\"}]", "True", 0);
+    assert_eval_eq("MakeBoxes[g[ub[1]]] === RowBox[{\"g\",\"[\",RowBox[{\"U\",\"1\"}],\"]\"}]",
+                   "True", 0);
+    assert_eval_eq("ToBoxes[{ub[2]}] === RowBox[{\"{\",RowBox[{\"U\",\"2\"}],\"}\"}]", "True", 0);
+    assert_eval_eq("MakeBoxes[uc[x_],StandardForm] /; x > 0 := \"pos\";"
+                   "MakeBoxes[{uc[1],uc[-1]}] === RowBox[{\"{\",RowBox[{\"pos\",\",\","
+                   "MakeBoxes[uc[-1]]}],\"}\"}]", "True", 0);
+    assert_eval_leak_free("MakeBoxes[h[ub[1], ub[ub[2]]]]");
+    /* Attributes: no ReadProtected on a System symbol. */
+    assert_eval_eq("Attributes[InterpretationBox]", "{HoldAllComplete, Protected}", 0);
+    assert_eval_eq("Attributes[ToBoxes]", "{Protected}", 0);
+    assert_eval_eq("Attributes[MakeExpression]", "{Listable}", 0);
+    /* Boxes that do not parse: ToExpression::esntx and $Failed. */
+    assert_eval_eq("Quiet[ToExpression[RowBox[{\"1\",\"+\"}],StandardForm]]", "$Failed", 0);
+    assert_eval_eq("Check[ToExpression[RowBox[{\"1\",\"+\"}],TraditionalForm],bad,"
+                   "ToExpression::esntx]", "bad", 0);
+    assert_eval_eq("Quiet[ToExpression[FractionBox[\"x\"],StandardForm,HoldComplete]]", "$Failed", 0);
+    assert_eval_eq("ToExpression[RowBox[{\"2\",\"+\",\"3\"}]]", "5", 0);
+    assert_eval_leak_free("Quiet[ToExpression[RowBox[{\"1\",\"+\"}]]]");
+    /* A TraditionalForm string is read by the statement parser. */
+    assert_eval_eq("ToExpression[\"x\\n y\",TraditionalForm,HoldComplete]",
+                   "HoldComplete[Times[x, y]]", 1);
+    assert_eval_eq("Quiet[ToExpression[\"1+\",TraditionalForm]]", "$Failed", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -158,5 +188,6 @@ int main(void) {
     TEST(grouping_and_calls);
     TEST(invalid_input);
     TEST(nested_rules);
+    TEST(review_fixes);
     return 0;
 }

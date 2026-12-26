@@ -1227,6 +1227,14 @@ check-tutorials: $(if $(MATHILDA_BIN),,$(TARGET))
 check-c99:
 	python3 tools/check_c99_portability.py
 
+# `make check-box-operators` -- MakeBoxes layouts of every parser operator, in
+# StandardForm and TraditionalForm, against tests/data/box_operator_layouts.txt
+# (accept an intended change with `python3 tools/box_operator_checks.py
+# --update`). `python3 tools/box_operator_checks.py --nested` is the exhaustive
+# read-back sweep over every ordered pair of operators.
+check-box-operators: Mathilda
+	python3 tools/box_operator_checks.py
+
 # `make check-interval` — randomised stress test of Interval[] arithmetic against
 # the inclusion (containment) guarantee, plus exactness and determinism. Needs a
 # built ./Mathilda and python3, so it is not part of `all` (same status as
@@ -1632,7 +1640,7 @@ print-flags:
 print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
-.PHONY: bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
+.PHONY: check-box-operators bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
         check-messages check-tc-unwind check-option-defaults check-setoptions-isolation check-corpus-indvar \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \

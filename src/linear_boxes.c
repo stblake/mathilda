@@ -460,6 +460,14 @@ static Expr* read_grid(Expr* list, bool trad) {
     return result;
 }
 
+/* A box expression: a call whose head is one of the *Box symbols. */
+bool lb_is_box(const Expr* b) {
+    if (b->type != EXPR_FUNCTION || b->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = b->data.function.head->data.symbol.name;
+    size_t n = strlen(h);
+    return n > 3 && !strcmp(h + n - 3, "Box");
+}
+
 const char* lb_box_symbol(Expr* b) {
     if (b->type != EXPR_STRING || (unsigned char)b->data.string[0] < 128) return NULL;
     if (mark(b,"Pi")) return SYM_Pi;
@@ -474,7 +482,12 @@ static Expr* read_box(Expr* b, bool trad) {
     if (b->type == EXPR_STRING) {
         const char* symbol = lb_box_symbol(b);
         if (symbol) return expr_new_symbol(symbol);
-        return parse_expression(b->data.string);
+        /* Quiet only around the parse: the walk itself can abandon to a
+         * recovery frame (MTH_STACK_CHECK), which would leave it set. */
+        int old = parse_set_quiet(1);
+        Expr* leaf = parse_expression(b->data.string);
+        parse_set_quiet(old);
+        return leaf;
     }
     if (b->type != EXPR_FUNCTION || b->data.function.head->type != EXPR_SYMBOL) return NULL;
     const char* h = b->data.function.head->data.symbol.name;
@@ -561,9 +574,7 @@ static Expr* read_box(Expr* b, bool trad) {
 
 Expr* lb_read_boxes(Expr* box, const char* form) {
     if (form != SYM_StandardForm && form != SYM_TraditionalForm) return NULL;
-    int old = parse_set_quiet(1);
     Expr* result = read_box(box,form == SYM_TraditionalForm);
-    parse_set_quiet(old);
     if (result) parse_materialize_user_symbols(result);
     return result;
 }

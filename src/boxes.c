@@ -11,6 +11,7 @@
 #include "stack_guard.h"
 #include "sym_names.h"
 #include "symtab.h"
+#include "eval.h"
 #include "utf8.h"
 #include <stdlib.h>
 #include <string.h>
@@ -1050,8 +1051,21 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
     MTH_STACK_CHECK();
     if (symtab_format_value_count && l->rewrites == FORMAT_DEPTH_LIMIT)
         mth_message("Format", "forml", "Recursion depth limit $RecursionLimit exceeded while formatting output.");
+    /* An untagged MakeBoxes[lhs, form] := boxes is a DownValue of MakeBoxes.
+     * It supplies the boxes for e wherever e occurs, as a tagged rule does,
+     * and for the one-argument MakeBoxes[e] (form StandardForm). */
+    if (l->rewrites < FORMAT_DEPTH_LIMIT && symtab_get_down_values(SYM_MakeBoxes)) {
+        Expr* request = BOX(SYM_MakeBoxes, expr_copy(e), expr_new_symbol(l->form));
+        Expr* rewritten = apply_down_values(request);
+        expr_free(request);
+        if (rewritten) {
+            Expr* custom = evaluate(rewritten);
+            expr_free(rewritten);
+            return parent && head_is(custom, SYM_RowBox) ? group(custom) : custom;
+        }
+    }
     if (symtab_format_value_count && l->rewrites < FORMAT_DEPTH_LIMIT) {
-        Expr* request = BOX("MakeBoxes", expr_copy(e), expr_new_symbol(l->form));
+        Expr* request = BOX(SYM_MakeBoxes, expr_copy(e), expr_new_symbol(l->form));
         Expr* custom = print_box_rule(request);
         expr_free(request);
         /* A user row may contain an infix operator at any precedence. */
