@@ -22,6 +22,7 @@
  */
 #include "sciio_internal.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,10 +48,6 @@ Expr* sio_grib_export(const SioRequest* rq) { return sio_nolib(rq, "ecCodes"); }
 #else /* USE_ECCODES */
 
 #include <eccodes.h>
-
-/* The value ecCodes is told to return at bitmap-masked points, so they can be
- * told from data (a decoded GRIB value is never this large). */
-#define GRIB_MASK_SENTINEL 1.0e300
 
 static void silent_log(const codes_context* c, int level, const char* mesg)
 {
@@ -161,50 +158,125 @@ static bool transpose_in_place(double** buf, int64_t nj, int64_t ni)
     return true;
 }
 
+/* The value count of a message, checked against what the message itself
+ * says before it sizes a buffer: the grid's point count, and, for packed
+ * values, the bits the data section must then hold. A crafted header claiming 10^8 values in a 200-byte message made
+ * Import allocate (and pre-fault) 800 MB per message before ecCodes refused
+ * to decode it. A constant field (0 bits a value) is honest at any size; its
+ * buffer is not pre-faulted either (field_of), so it costs memory only as the
+ * decode fills it. -1 after Import::fmterr. */
+static int64_t checked_count(codes_handle* h)
+{
+    size_t n = 0;
+    long pts = 0, bits = 0, coded = 0, total = 0;
+    if (codes_get_size(h, "values", &n) != CODES_SUCCESS || n > (size_t)INT64_MAX) goto bad;
+    if (codes_get_long(h, "numberOfDataPoints", &pts) == CODES_SUCCESS && pts >= 0 && (size_t)pts != n) goto bad;
+    if (codes_get_long(h, "bitsPerValue", &bits) == CODES_SUCCESS && bits > 0 &&
+        codes_get_long(h, "numberOfCodedValues", &coded) == CODES_SUCCESS && coded > 0 &&
+        codes_get_long(h, "totalLength", &total) == CODES_SUCCESS && total > 0) {
+        double need = (double)coded * (double)bits / 8.0;
+        if (need > (double)total) goto bad;
+    }
+    return (int64_t)n;
+bad:
+    mth_message("Import", "fmterr", "Cannot import data as GRIB format: a message's value count does not match its grid and data section (the file is truncated or corrupt).");
+    return -1;
+}
+
+/* The bitmap of a message whose bitmapPresent is set: mask[k] = 1 where point
+ * k is missing, in the message's storage order. Read from the bitmap itself --
+ * comparing decoded values with a sentinel took any real value equal to the
+ * sentinel for a missing point. NULL (no message) when the key is absent;
+ * *nmiss counts the missing points. */
+static uint8_t* bitmap_mask(codes_handle* h, size_t n, int64_t* nmiss)
+{
+    size_t len = 0, i;
+    long* bm;
+    uint8_t* mask;
+    *nmiss = 0;
+    if (codes_get_size(h, "bitmap", &len) != CODES_SUCCESS || len != n) return NULL;
+    bm = (long*)malloc((n ? n : 1) * sizeof(long));
+    mask = (uint8_t*)calloc(n ? n : 1, 1);
+    if (!bm || !mask || codes_get_long_array(h, "bitmap", bm, &len) != CODES_SUCCESS || len != n) {
+        free(bm); free(mask);
+        return NULL;
+    }
+    for (i = 0; i < n; i++) if (bm[i] == 0) { mask[i] = 1; (*nmiss)++; }
+    free(bm);
+    return mask;
+}
+
+/* mask (stored j-fastest: Ni rows of Nj) -> Nj x Ni row-major, as the values. */
+static bool transpose_mask(uint8_t** mask, int64_t nj, int64_t ni)
+{
+    uint8_t* t = (uint8_t*)malloc((size_t)(nj * ni));
+    int64_t i, j;
+    if (!t) return false;
+    for (i = 0; i < ni; i++)
+        for (j = 0; j < nj; j++) t[j * ni + i] = (*mask)[i * nj + j];
+    free(*mask);
+    *mask = t;
+    return true;
+}
+
 /* Decode a double-array key of a message into a shaped array. which: 0 the
- * values (with the missing-value policy), 1 latitudes, 2 longitudes. */
+ * values (with the missing-value policy), 1 latitudes, 2 longitudes. NULL
+ * after a message: the caller fails the whole Import (a partial result is
+ * never returned). */
 static Expr* field_of(codes_handle* h, int which, const SioRequest* rq)
 {
-    size_t n = 0, got;
+    size_t n, got;
     double* buf;
-    int64_t dims[2];
+    int64_t dims[2], cnt;
     int rank;
     bool tr, nomem;
     long bitmap = 0;
-    int64_t nmiss = 0, i;
+    int64_t nmiss = 0;
     uint8_t* mask = NULL;
     Expr* out;
     const char* key = which == 0 ? "values" : which == 1 ? "latitudes" : "longitudes";
 
-    if (codes_get_size(h, "values", &n) != CODES_SUCCESS) {
-        mth_message("Import", "fmterr", "Cannot import data as GRIB format.");
-        return sio_failed();
-    }
-    buf = (double*)sio_buf_alloc((int64_t)n, sizeof(double), &nomem);
-    if (!buf) return mth_nomem_exception();
-    if (which == 0 && rq->mv_mode != SIO_MV_NONE &&
-        codes_get_long(h, "bitmapPresent", &bitmap) == CODES_SUCCESS && bitmap)
-        codes_set_double(h, "missingValue", GRIB_MASK_SENTINEL);
+    cnt = checked_count(h);
+    if (cnt < 0) return NULL;
+    n = (size_t)cnt;
+    /* Not pre-faulted: pages are touched only as the decode fills them. */
+    buf = (double*)sio_buf_alloc_lazy(cnt, sizeof(double), &nomem);
+    if (!buf) return NULL;
     got = n;
-    if (codes_get_double_array(h, key, buf, &got) != CODES_SUCCESS || got != n) {
-        free(buf);
-        mth_message("Import", "fmterr", "Cannot decode the %s of a GRIB message (the file may be truncated or corrupt).", key);
-        return sio_failed();
+    {
+        int rc = codes_get_double_array(h, key, buf, &got);
+        if (rc != CODES_SUCCESS || got != n) {
+            free(buf);
+            /* ecCodes' reason: a packing this build of it cannot decode
+             * (JPEG 2000, CCSDS) is not a corrupt file */
+            mth_message("Import", "fmterr", "Cannot decode the %s of a GRIB message (%s).", key,
+                        rc != CODES_SUCCESS ? codes_get_error_message(rc) : "the value count is wrong");
+            return NULL;
+        }
+    }
+    if (which == 0 && rq->mv_mode != SIO_MV_NONE &&
+        codes_get_long(h, "bitmapPresent", &bitmap) == CODES_SUCCESS && bitmap) {
+        mask = bitmap_mask(h, n, &nmiss);
+        if (!mask) {
+            free(buf);
+            mth_message("Import", "fmterr", "Cannot read the bitmap of a GRIB message (the file may be truncated or corrupt).");
+            return NULL;
+        }
     }
     rank = field_shape(h, n, dims, &tr);
-    if (tr && !transpose_in_place(&buf, dims[0], dims[1])) { free(buf); return mth_nomem_abort(); }
-    if (which == 0 && bitmap && rq->mv_mode != SIO_MV_NONE) {
-        for (i = 0; i < (int64_t)n; i++)
-            if (buf[i] == GRIB_MASK_SENTINEL) {
-                if (!mask) { mask = (uint8_t*)calloc(n, 1); if (!mask) { free(buf); return mth_nomem_abort(); } }
-                mask[i] = 1;
-                buf[i] = 0.0;
-                nmiss++;
-            }
+    if (tr && (!transpose_in_place(&buf, dims[0], dims[1]) || (mask && !transpose_mask(&mask, dims[0], dims[1])))) {
+        free(buf); free(mask);
+        mth_message("General", "nomem", "Out of memory.");
+        return NULL;
+    }
+    if (mask) {
+        int64_t i;
+        for (i = 0; i < (int64_t)n; i++) if (mask[i]) buf[i] = 0.0;
     }
     out = sio_wrap(buf, NDT_FLOAT64, rank, dims, rq->array_type);
     if (nmiss > 0) out = sio_apply_missing(out, mask, nmiss, rq);
     free(mask);
+    if (out && out->type == EXPR_SYMBOL && out->data.symbol.name == SYM_DollarFailed) { expr_free(out); return NULL; }
     return out;
 }
 
@@ -249,7 +321,8 @@ static Expr* per_message(codes_handle* h, GribEl el, const char* key, const SioR
     case GE_GEO: {
         Expr* items[2];
         items[0] = field_of(h, 1, rq);
-        items[1] = field_of(h, 2, rq);
+        items[1] = items[0] ? field_of(h, 2, rq) : NULL;
+        if (!items[1]) { if (items[0]) expr_free(items[0]); return NULL; }
         return sio_list(items, 2);
     }
     case GE_DIMS: {
@@ -268,7 +341,7 @@ static Expr* per_message(codes_handle* h, GribEl el, const char* key, const SioR
         return v ? v : sio_missing();
     }
     }
-    return sio_failed();
+    return NULL;
 }
 
 Expr* sio_grib_import(const SioRequest* rq)
@@ -285,10 +358,13 @@ Expr* sio_grib_import(const SioRequest* rq)
     const char* name = rq->elem;
     bool counted_only = false;
     bool big_ok = false;
+    bool bad_msg = false;           /* a message failed (its message was emitted) */
     unsigned char* filled = NULL;
     double* big = NULL;
     int64_t big_n = -1, big_d[2] = {0, 0};
     int big_r = 0;
+    int64_t* slot_head = NULL;
+    int64_t* slot_next = NULL;
 
     if (!name || strcmp(name, "Datasets") == 0) el = GE_DATASETS;
     else if (strcmp(name, "Data") == 0) el = GE_DATA;
@@ -302,6 +378,14 @@ Expr* sio_grib_import(const SioRequest* rq)
         if (rq->elem_args[1]->type != EXPR_STRING) return sio_noelem("Metadata", SIO_FMT_GRIB);
         el = GE_META_KEY;
         key = rq->elem_args[1]->data.string;
+    }
+    /* A field is selected by message only: arguments past the message
+     * selection (and the key, for "Metadata") were silently ignored, so
+     * {"Data", 2, 3} returned the whole field. */
+    if ((counted_only && rq->nelem_args > 0) || rq->nelem_args > (size_t)(el == GE_META_KEY ? 2 : 1)) {
+        mth_message("Import", "hslab", "The GRIB element \"%s\" takes %s.", name,
+                    counted_only ? "no arguments" : el == GE_META_KEY ? "a message selection and a key" : "one message selection");
+        return sio_failed();
     }
 
     sio_lib_enter();
@@ -380,35 +464,51 @@ Expr* sio_grib_import(const SioRequest* rq)
     filled = big_ok ? (unsigned char*)calloc((size_t)nsel, 1) : NULL;
     if (big_ok && !filled) big_ok = false;
 
+    /* The slots each message fills, as lists (head[k], then next[j]): a
+     * search of the whole selection per message made a selection of n of n
+     * messages O(n^2). */
+    if (single >= 0) { order = order ? order : (int64_t*)malloc(sizeof(int64_t)); if (order) order[0] = single; }
+    slot_head = order ? (int64_t*)malloc((size_t)(nmsg > 0 ? nmsg : 1) * sizeof(int64_t)) : NULL;
+    slot_next = order ? (int64_t*)malloc((size_t)(nsel > 0 ? nsel : 1) * sizeof(int64_t)) : NULL;
+    if (!slot_head || !slot_next) {
+        free(slot_head); free(slot_next); free(results); free(order); free(filled);
+        fclose(f); sio_lib_leave();
+        return mth_nomem_abort();
+    }
+    for (k = 0; k < nmsg; k++) slot_head[k] = -1;
+    for (k = nsel - 1; k >= 0; k--) { slot_next[k] = slot_head[order[k]]; slot_head[order[k]] = k; }
+
     /* Stream the messages; fill results[j] for every j with order[j] == idx. */
     for (k = 0; k < nmsg; k++) {
         int64_t j;
-        bool wanted = false;
+        bool wanted = slot_head[k] >= 0;
         h = codes_handle_new_from_file(NULL, f, PRODUCT_GRIB, &err);
         if (!h) break;
-        for (j = 0; j < nsel; j++) if ((single >= 0 ? single : order[j]) == k) { wanted = true; break; }
         if (wanted && big_ok) {
             size_t n = 0, got;
             long bitmap = 0;
-            int64_t dims[2];
+            int64_t dims[2], cnt = checked_count(h), total;
             bool tr;
             int r;
-            codes_get_size(h, "values", &n);
+            if (cnt < 0) { codes_handle_delete(h); bad_msg = true; break; }
+            n = (size_t)cnt;
             codes_get_long(h, "bitmapPresent", &bitmap);
             r = field_shape(h, n, dims, &tr);
             if (bitmap && rq->mv_mode != SIO_MV_NONE) big_ok = false;
             else if (big_n < 0) {
                 bool nomem;
                 big_n = (int64_t)n; big_r = r; big_d[0] = dims[0]; big_d[1] = r == 2 ? dims[1] : 0;
-                big = (double*)sio_buf_alloc((int64_t)nsel * big_n, sizeof(double), &nomem);
+                /* Not pre-faulted, and sized from a message already checked:
+                 * the other messages must match it to be stacked. */
+                if (ci_mul_i64(nsel, big_n, &total)) total = -1;
+                big = (double*)sio_buf_alloc_lazy(total, sizeof(double), &nomem);
                 if (!big) big_ok = false;
             } else if ((int64_t)n != big_n || r != big_r || dims[0] != big_d[0] || (r == 2 && dims[1] != big_d[1])) {
                 big_ok = false;
             }
             if (big_ok) {
                 int64_t first = -1;
-                for (j = 0; j < nsel; j++) {
-                    if (order[j] != k) continue;
+                for (j = slot_head[k]; j >= 0; j = slot_next[j]) {
                     if (first < 0) {
                         double* slot = big + j * big_n;
                         got = n;
@@ -448,11 +548,11 @@ Expr* sio_grib_import(const SioRequest* rq)
         if (wanted) {
             Expr* v = per_message(h, el, key, rq);
             bool used = false;
-            for (j = 0; j < nsel; j++)
-                if ((single >= 0 ? single : order[j]) == k) {
-                    results[j] = used ? expr_copy(v) : v;
-                    used = true;
-                }
+            if (!v) { codes_handle_delete(h); bad_msg = true; break; }
+            for (j = slot_head[k]; j >= 0; j = slot_next[j]) {
+                results[j] = used ? expr_copy(v) : v;
+                used = true;
+            }
             if (!used) expr_free(v);
         }
         codes_handle_delete(h);
@@ -460,6 +560,13 @@ Expr* sio_grib_import(const SioRequest* rq)
     }
     fclose(f);
     sio_lib_leave();
+    free(slot_head);
+    free(slot_next);
+    if (bad_msg) {
+        for (k = 0; k < nsel; k++) if (results[k]) expr_free(results[k]);
+        free(results); free(order); free(filled); free(big);
+        return sio_failed();
+    }
     if (big_ok && big) {
         bool all = true;
         for (k = 0; k < nsel; k++) if (!filled[k]) all = false;
@@ -533,6 +640,7 @@ static bool write_field(FILE* f, const double* vals, int64_t nj, int64_t ni, lon
     size_t nr, r;
     if (!h) { mth_message("Export", "gribkey", "The GRIB sample for edition %ld is not available.", edition); return false; }
     lon2 = 360.0 - 360.0 / (double)ni;
+    if (nj == 1) lat2 = lat1;                  /* one row: first and last point share it */
     if (geo) {
         const Expr* p1 = geo->type == EXPR_FUNCTION && geo->data.function.arg_count == 2 ? geo->data.function.args[0] : NULL;
         const Expr* p2 = p1 ? geo->data.function.args[1] : NULL;
@@ -541,6 +649,13 @@ static bool write_field(FILE* f, const double* vals, int64_t nj, int64_t ni, lon
               real_of(p1->data.function.args[0], &lat1) && real_of(p1->data.function.args[1], &lon1) &&
               real_of(p2->data.function.args[0], &lat2) && real_of(p2->data.function.args[1], &lon2))) {
             mth_message("Export", "gribgeo", "\"GeoPosition\" must be {{lat1, lon1}, {lat2, lon2}}, the first and last grid points.");
+            codes_handle_delete(h);
+            return false;
+        }
+        if (!(fabs(lat1) <= 90.0 && fabs(lat2) <= 90.0 && isfinite(lon1) && isfinite(lon2)) ||
+            (nj == 1 && lat1 != lat2) || (ni == 1 && lon1 != lon2) || (nj > 1 && lat1 == lat2) || (ni > 1 && lon1 == lon2)) {
+            mth_message("Export", "gribgeo", "\"GeoPosition\" {{%g, %g}, {%g, %g}} does not describe a %lld x %lld grid (latitudes lie in [-90, 90]; distinct first and last points span a dimension of more than one point).",
+                        lat1, lon1, lat2, lon2, (long long)nj, (long long)ni);
             codes_handle_delete(h);
             return false;
         }
@@ -561,6 +676,10 @@ static bool write_field(FILE* f, const double* vals, int64_t nj, int64_t ni, lon
             codes_set_double(h, "jDirectionIncrementInDegrees", dj))
             codes_set_long(h, "ijDirectionIncrementGiven", 0);   /* not representable: omit */
         codes_set_long(h, "jScansPositively", lat2 > lat1 ? 1 : 0);
+        /* a last longitude below the first: the points run west, as given
+         * (left at 0, ecCodes reads the span as wrapping east through 360,
+         * with an increment that no longer matches the one set above) */
+        codes_set_long(h, "iScansNegatively", lon2 < lon1 ? 1 : 0);
     }
     if (meta) {
         if (!sio_rules(meta, &rules, &nr)) {
@@ -571,11 +690,31 @@ static bool write_field(FILE* f, const double* vals, int64_t nj, int64_t ni, lon
             const char* k = sio_key_string(rules[r]);
             if (!k || !set_key(h, k, rules[r]->data.function.args[1])) goto done;
         }
+        /* a key that reshapes the grid (Ni, Nj, gridType, ...) must leave it
+         * holding exactly this field's points */
+        {
+            long gi = -1, gj = -1;
+            if (codes_get_long(h, "Ni", &gi) != CODES_SUCCESS || codes_get_long(h, "Nj", &gj) != CODES_SUCCESS ||
+                (int64_t)gi != ni || (int64_t)gj != nj) {
+                mth_message("Export", "gribkey", "After \"Metadata\" the grid is no longer the field's %lld x %lld regular grid.",
+                            (long long)nj, (long long)ni);
+                goto done;
+            }
+        }
     }
     {
         size_t len = strlen(packing);
-        int rc = codes_set_string(h, "packingType", packing, &len);
+        long sample_bits = 0, now_bits = 0;
+        int rc;
+        codes_get_long(h, "bitsPerValue", &sample_bits);
+        rc = codes_set_string(h, "packingType", packing, &len);
         if (rc) { mth_message("Export", "gribkey", "Cannot use the packing %s (%s).", packing, codes_get_error_message(rc)); goto done; }
+        /* Changing the packing can reset bitsPerValue to 0 (grid_complex does),
+         * which encodes a constant field: keep the sample's width unless one
+         * was asked for. */
+        if (bits <= 0 && strcmp(packing, "grid_ieee") != 0 &&
+            codes_get_long(h, "bitsPerValue", &now_bits) == CODES_SUCCESS && now_bits == 0)
+            codes_set_long(h, "bitsPerValue", sample_bits > 0 ? sample_bits : 16);
         if (strcmp(packing, "grid_ieee") == 0 && edition == 2) codes_set_long(h, "precision", single_prec ? 1 : 2);
         if (bits > 0 && codes_set_long(h, "bitsPerValue", (long)bits)) {
             mth_message("Export", "gribkey", "Cannot set BitsPerValue to %lld.", (long long)bits);
@@ -584,11 +723,24 @@ static bool write_field(FILE* f, const double* vals, int64_t nj, int64_t ni, lon
     }
     for (i = 0; i < n; i++) if (isnan(vals[i])) nmiss++;
     if (nmiss > 0) {
-        /* missing points: a sentinel no value equals, and a bitmap */
-        double sentinel = 9999.0;
+        /* missing points: a sentinel no value equals, and a bitmap. 9999 by
+         * convention; if a value is 9999, just past the largest value (a
+         * fixed second choice could be a value too, and read back missing). */
+        double sentinel = 9999.0, mx = -HUGE_VAL;
         buf = (double*)malloc((size_t)n * sizeof(double));
         if (!buf) goto done;
-        for (i = 0; i < n; i++) if (vals[i] == sentinel) { sentinel = -9.999e20; break; }
+        for (i = 0; i < n; i++) {
+            if (vals[i] == sentinel) sentinel = HUGE_VAL;
+            if (!isnan(vals[i]) && vals[i] > mx) mx = vals[i];
+        }
+        if (sentinel == HUGE_VAL) {
+            sentinel = mx < DBL_MAX ? nextafter(mx > 1e300 ? mx : 1e300, HUGE_VAL) : -DBL_MAX;
+            for (i = 0; i < n; i++)
+                if (vals[i] == sentinel) {
+                    mth_message("Export", "gribdata", "Cannot mark the missing points: every candidate sentinel is a value of the field.");
+                    goto done;
+                }
+        }
         for (i = 0; i < n; i++) buf[i] = isnan(vals[i]) ? sentinel : vals[i];
         codes_set_double(h, "missingValue", sentinel);
         codes_set_long(h, "bitmapPresent", 1);
@@ -619,13 +771,36 @@ Expr* sio_grib_export(const SioRequest* rq)
     double* vals;
     bool ok = true, nomem, owned = false;
 
-    sio_opt_int(rq, "Edition", &edition);
-    if (edition != 1 && edition != 2) {
+    /* Options are checked before anything is written: a wrong value is a
+     * message, never ignored (a non-integer "Edition" or "BitsPerValue" was)
+     * and never passed to ecCodes to fail halfway through a file (an unknown
+     * packing also made it list the valid ones on stderr, past Quiet). */
+    if (sio_opt(rq, "Edition") && (!sio_opt_int(rq, "Edition", &edition) || (edition != 1 && edition != 2))) {
         mth_message("Export", "optx", "\"Edition\" must be 1 or 2.");
         return sio_failed();
     }
-    sio_opt_string(rq, "PackingType", &packing);
-    sio_opt_int(rq, "BitsPerValue", &bits);
+    if (sio_opt(rq, "PackingType")) {
+        static const char* const known[] = {
+            "grid_ieee", "grid_simple", "grid_complex", "grid_complex_spatial_differencing",
+            "grid_second_order", "grid_simple_log_preprocessing", "grid_jpeg", "grid_ccsds", "grid_png", NULL
+        };
+        int q = 0;
+        if (sio_opt_string(rq, "PackingType", &packing))
+            for (q = 0; known[q] && strcmp(known[q], packing) != 0; q++) {}
+        if (!sio_opt_string(rq, "PackingType", &packing) || !known[q]) {
+            mth_message("Export", "optx", "\"PackingType\" should be \"grid_ieee\", \"grid_simple\", \"grid_complex\", "
+                        "\"grid_complex_spatial_differencing\", \"grid_second_order\", \"grid_simple_log_preprocessing\", "
+                        "\"grid_jpeg\", \"grid_ccsds\" or \"grid_png\".");
+            return sio_failed();
+        }
+    }
+    /* Up to 32 bits a value: a wider simple packing is past what ecCodes
+     * encodes correctly (59 to 63 bits gave wrong values), and past the
+     * point of a lossy packing -- grid_ieee is exact. */
+    if (sio_opt(rq, "BitsPerValue") && (!sio_opt_int(rq, "BitsPerValue", &bits) || bits < 1 || bits > 32)) {
+        mth_message("Export", "optx", "\"BitsPerValue\" must be an integer from 1 to 32 (use \"PackingType\" -> \"grid_ieee\" for exact values).");
+        return sio_failed();
+    }
     if (!sio_view_of(rq->data, "the GRIB field", true, &v)) return sio_failed();
     if (v.type == SIO_STRING || v.type == SIO_BOOL || sio_type_is_complex(v.type) || (v.rank != 2 && v.rank != 3) ||
         v.count == 0) {
