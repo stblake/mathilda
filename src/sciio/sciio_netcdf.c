@@ -1049,7 +1049,8 @@ static bool nc_classic_header_ok(const char* path)
 {
     NcHdr h;
     unsigned char m[4];
-    uint64_t tag, n, i, ndims;
+    uint64_t tag, n, i, ndims, numrecs;
+    uint64_t* dlen = NULL;
     int64_t size = sio_file_size(path);
     memset(&h, 0, sizeof h);
     h.f = fopen(path, "rb");
@@ -1061,13 +1062,15 @@ static bool nc_classic_header_ok(const char* path)
     }
     h.left = size - 4;
     h.wide = m[3] == 5;
-    (void)hdr_uint(&h, h.wide ? 8 : 4);        /* numrecs */
+    numrecs = hdr_uint(&h, h.wide ? 8 : 4);
     /* dimensions */
     tag = hdr_uint(&h, 4);
     ndims = hdr_count(&h, 8);
     if (!(tag == 0 && ndims == 0)) {
         if (tag != 0x0A) h.bad = true;
-        for (i = 0; i < ndims && !h.bad; i++) { hdr_name(&h); (void)hdr_uint(&h, h.wide ? 8 : 4); }
+        dlen = (uint64_t*)calloc((size_t)(ndims ? ndims : 1), sizeof(uint64_t));
+        if (!dlen) h.bad = true;
+        for (i = 0; i < ndims && !h.bad; i++) { hdr_name(&h); dlen[i] = hdr_uint(&h, h.wide ? 8 : 4); }
     }
     hdr_atts(&h);                              /* global attributes */
     /* variables */
@@ -1076,19 +1079,33 @@ static bool nc_classic_header_ok(const char* path)
     if (!(tag == 0 && n == 0)) {
         if (tag != 0x0B) h.bad = true;
         for (i = 0; i < n && !h.bad; i++) {
-            uint64_t nd, k;
+            uint64_t nd, k, begin, es;
+            /* the data must lie in the file: a 144-byte file declaring a
+             * 2.4 GB variable had it allocated before the read failed */
+            double bytes = 1.0;
+            bool record = false;
             hdr_name(&h);
             nd = hdr_count(&h, h.wide ? 8 : 4);
             for (k = 0; k < nd && !h.bad; k++) {
                 uint64_t id = hdr_uint(&h, h.wide ? 8 : 4);
                 if (id >= ndims) h.bad = true;
+                else if (k == 0 && dlen[id] == 0) record = true;
+                else bytes *= (double)dlen[id];
             }
             hdr_atts(&h);
-            if (!nc_classic_size(hdr_uint(&h, 4))) h.bad = true;
+            es = nc_classic_size(hdr_uint(&h, 4));
+            if (!es) h.bad = true;
             (void)hdr_uint(&h, h.wide ? 8 : 4);                 /* vsize */
-            (void)hdr_uint(&h, m[3] == 1 ? 4 : 8);              /* begin */
+            begin = hdr_uint(&h, m[3] == 1 ? 4 : 8);
+            bytes *= (double)es;
+            if (!h.bad && record) {
+                if (numrecs != (h.wide ? UINT64_MAX : 0xffffffffu)) bytes *= (double)numrecs;   /* not streaming */
+                else bytes = 0;
+            }
+            if (!h.bad && bytes > 0 && (double)begin + bytes > (double)size) h.bad = true;
         }
     }
+    free(dlen);
     fclose(h.f);
     return !h.bad;
 }
