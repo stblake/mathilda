@@ -410,6 +410,46 @@ static void test_interpolation_derivative(void) {
     run_close("Interpolation[{1,2,3,5,8,5}, InterpolationOrder->1]'[2.5]", 1.0, 1e-9);
 }
 
+/* Issue #248: on unevenly spaced data the default method builds the stencil of
+ * each segment from the data nearest to it -- grown from the segment toward the
+ * nearer neighbour of the midpoint, ties balanced -- not a window centred by
+ * index.  The expected values are the reference's. */
+static void test_uneven_stencil(void) {
+#define UNEV1 "Interpolation[{{0,0},{1,2},{5,1},{6,4},{7,0},{8,3}}]"
+#define UNEV2 "Interpolation[{{0,0},{1,2},{2,1},{3,4},{9,0},{10,3}}]"
+    /* the two examples of the issue: cubic through x = 5,6,7,8 and 0,1,2,3 */
+    run_close(UNEV1 "[5.9]", 4.246, 1e-12);
+    run_close(UNEV2 "[2.2]", 1.056, 1e-12);
+    run_close(UNEV1 "'[5.5]", 2.4166666666666665, 1e-12);
+    run_close(UNEV1 "[0.5]", 1.31875, 1e-12);
+    /* [3, 9]: neighbours 2 and 10 equally far, then 1 vs 10 -> {2, 3, 9, 10} */
+    run_close(UNEV2 "[6.]", 2.0, 1e-12);
+    /* even spacing is unchanged */
+    run_close("Interpolation[{{0,0},{1,2},{2,1},{3,4},{4,0},{5,3}}][2.2]", 1.632, 1e-12);
+    /* other orders: order 2 adds the nearer neighbour (a tie goes right) */
+    run_close("Interpolation[{{0,0},{1,2},{5,1},{6,4},{7,0},{8,3}}, InterpolationOrder->2][3.]", -1.1, 1e-12);
+    run_close("Interpolation[{{0,0},{1,2},{5,1},{6,4},{7,0},{8,3}}, InterpolationOrder->2][7.5]", 0.625, 1e-12);
+    run_close("Interpolation[{{0,0},{1,2},{5,1},{6,4},{7,0},{8,3}}, InterpolationOrder->4][3.]", -3.4, 1e-12);
+    run_close("Interpolation[{{0,0},{1,2},{5,1},{6,4},{7,0},{8,3}}, InterpolationOrder->4][5.5]",
+              3.844866071428571, 1e-12);
+    /* a float grid meant to be uniform counts as uniform despite its rounding:
+     * every order-2 tie goes right, as on an exact grid */
+    run_close("Interpolation[Table[{x, x^3 - x}, {x, 0, 1, 0.1}], InterpolationOrder->2][0.15]", -0.147, 1e-12);
+    run_close("Interpolation[Table[{x, x^3 - x}, {x, 0, 1, 0.1}], InterpolationOrder->2][0.55]", -0.384, 1e-12);
+    /* periodic: the same rule, cyclically */
+    run_close("Interpolation[{{0,1},{1,3},{4,0},{5,2},{6,-1},{9,1}}, PeriodicInterpolation->True][0.5]",
+              2.052083333333333, 1e-12);
+    run_close("Interpolation[{{0,1},{1,3},{4,0},{5,2},{6,-1},{9,1}}, PeriodicInterpolation->True][8.]",
+              -0.8, 1e-12);
+    /* tensor product: the rule per dimension */
+    run_close("Interpolation[Flatten[Table[{{{0,1,5,6,7,8}[[i]], {0,2,3,4,10,11}[[j]]}, "
+              "Mod[i^2 + 3 j^3 + i j, 7]}, {i, 6}, {j, 6}], 1]][5.9, 3.5]", 2.0705312500000006, 1e-12);
+    /* arbitrary precision chooses the same stencil */
+    run_mpfr("Interpolation[N[{{0,0},{1,2},{5,1},{6,4},{7,0},{8,3}}, 30]][N[59/10, 30]]", 4.246, 1e-15);
+#undef UNEV1
+#undef UNEV2
+}
+
 /* Unsupported and malformed inputs are left unevaluated. */
 static void test_interpolation_unsupported(void) {
     run_unevaluated("Interpolation[{1}]");                 /* too few points */
@@ -797,6 +837,7 @@ int main(void) {
     test_interpolation_immediate();
     test_interpolation_order();
     test_interpolation_derivative();
+    test_uneven_stencil();
     test_interpolation_unsupported();
 
     test_method_spline();

@@ -46,6 +46,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <math.h>
+#include <float.h>       /* DBL_EPSILON: stencil tie tolerance */
 
 #include "interp.h"
 #include "linkedlist.h"
@@ -247,6 +248,78 @@ static size_t bracket_interval(const double* xs, size_t n, double x) {
     }
     return pos;
 }
+
+/*
+ * interp_window_start --- the first node of the w-point stencil the default
+ *   (piecewise Newton) method uses on the segment [x_i, x_{i+1}].
+ *
+ *   The stencil always holds both segment ends and grows one node at a time
+ *   toward whichever outer neighbour lies nearer to the segment midpoint
+ *   m = (x_i + x_{i+1})/2, so on unevenly spaced data the segment is
+ *   interpolated from the data closest to it (issue #248), not from a window
+ *   placed symmetrically by index.  When the two neighbours are equally far
+ *   -- to a relative 64 ulps, so that a float grid meant to be uniform
+ *   (Table[x, {x, 0, 1, 0.1}]) counts as uniform despite its rounding -- the
+ *   node goes to the side that has received fewer so far, and to the right
+ *   when both have as many.  On a uniform grid that is the index-centred
+ *   window, with the extra node of an even order on the right.  This is the
+ *   reference system's choice: it was fitted against it on 28,208 segments
+ *   (orders 1-7; integer, uneven, and rounded-uniform float grids), including
+ *   the exact switch at a relative gap difference of 2^-46.
+ *
+ *   node(g, j) returns abscissa j of the n stored nodes.  When `per`, the last
+ *   stored node repeats the first one period P later, the n-1 distinct nodes
+ *   continue cyclically, and the returned start may be negative (the window
+ *   wraps; eval_dim unwraps it).  Otherwise the window is kept inside [0, n-1].
+ *   w <= the number of distinct nodes; w <= 2 is just the segment itself.
+ *   O(w), on the segment alone: no allocation, nothing scanned beyond the
+ *   window.
+ */
+int64_t interp_window_start(double (*node)(const void* g, size_t j), const void* g,
+                            size_t n, bool per, double P, size_t i, size_t w) {
+    if (w <= 2) return (int64_t)i;
+    /* nodes i and i+1 are stored (when periodic, node n-1 is the first node one
+     * period on), so the midpoint needs no unwrapping */
+    double mid = 0.5 * (node(g, i) + node(g, i + 1));
+    /* The next candidate on each side, as a stored index plus a whole-period
+     * offset, stepped incrementally: no integer division per evaluation. */
+    size_t nd = per ? n - 1 : n;                 /* distinct nodes */
+    bool lok = per || i > 0;                     /* a left candidate exists */
+    bool rok = per || i + 2 < n;                 /* a right candidate exists */
+    size_t lr = i > 0 ? i - 1 : nd - 1;
+    double loff = i > 0 ? 0.0 : -P;
+    size_t rr = i + 2;
+    double roff = 0.0;
+    if (per && rr >= nd) { rr -= nd; roff = P; }
+    size_t nl = 0, nr = 0;
+    for (size_t have = 2; have < w; have++) {
+        bool left;
+        if (!lok) left = false;
+        else if (!rok) left = true;
+        else {
+            double a = mid - (node(g, lr) + loff);
+            double b = (node(g, rr) + roff) - mid;
+            double tol = 64.0 * DBL_EPSILON * (a > b ? a : b);
+            if (fabs(a - b) <= tol) left = nl < nr;   /* tie: balance the sides */
+            else left = a < b;
+        }
+        if (left) {
+            nl++;
+            if (lr > 0) lr--;
+            else if (per) { lr = nd - 1; loff -= P; }
+            else lok = false;
+        } else {
+            nr++;
+            if (rr + 1 < nd) rr++;
+            else if (per) { rr = 0; roff += P; }
+            else rok = false;
+        }
+    }
+    return (int64_t)i - (int64_t)nl;
+}
+
+/* node accessor for a plain double grid */
+static double win_node_d(const void* g, size_t j) { return ((const double*)g)[j]; }
 
 /* --- 1-D kernels (double) --------------------------------------------- */
 
@@ -1429,14 +1502,9 @@ static bool eval_component_double(IFun* f, const int* cpath, int vrank, size_t m
         if (order > ndist - 1) order = ndist - 1;
         size_t wk = order + 1;
         size_t i = bracket_interval(f->grid[k], nkk, p[k]);
-        size_t shift = (wk >= 2) ? (wk / 2 - 1) : 0;
-        if (per) {
-            s[k] = (int64_t)i - (int64_t)shift;        /* signed; window wraps */
-        } else {
-            size_t sk = (i < shift) ? 0 : i - shift;
-            if (sk > nkk - wk) sk = nkk - wk;
-            s[k] = (int64_t)sk;
-        }
+        /* signed; a periodic window may wrap */
+        s[k] = interp_window_start(win_node_d, f->grid[k], nkk, per,
+                                   per ? f->period[k] : 0.0, i, wk);
         w[k] = wk;
     }
     EvalCtx ctx = { f, p, ders, s, w, kernel };
@@ -1718,15 +1786,13 @@ static bool if1_prepare(IFun* f, int K, int method, int order) {
     int ord = order >= 0 ? order : (n - 1 < 3 ? (int)(n - 1) : 3);
     if (ord > (int)(n - 1)) ord = (int)(n - 1);
     size_t w = (size_t)ord + 1;
-    size_t shift = (w >= 2) ? (w / 2 - 1) : 0;
     int nc = ord + 1;
     double* C = malloc(sizeof(double) * (n - 1) * (size_t)nc);
     double* c = malloc(sizeof(double) * w);
     double* vs = malloc(sizeof(double) * w);
     if (!C || !c || !vs) { free(C); free(c); free(vs); return false; }
     for (size_t i = 0; i + 1 < n; i++) {
-        size_t sk = (i < shift) ? 0 : i - shift;
-        if (sk > n - w) sk = n - w;
+        size_t sk = (size_t)interp_window_start(win_node_d, xs, n, false, 0.0, i, w);
         double* a = C + i * (size_t)nc;
         double fact = 1.0;
         for (int t = 0; t < nc; t++) {

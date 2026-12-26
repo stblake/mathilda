@@ -361,7 +361,19 @@ first and last values differ are not periodic: `Interpolation::periodic` says so
 and an exact query at the upper end (`p[5]`) answers the lower end's value, as a
 machine query (`p[5.0]`) does.
 
-**Methods.** Value-only data uses sliding-window Newton interpolation by default.
+**Methods.** Value-only data uses piecewise Newton interpolation by default: on
+each segment `[x_i, x_{i+1}]` the polynomial through `order + 1` consecutive data
+points. The stencil holds both segment ends and grows one point at a time toward
+whichever outer neighbour is nearer the segment midpoint; neighbours equally far
+(to 64 ulps, so a rounded float grid such as `Table[x, {x, 0, 1, 0.1}]` counts as
+uniform) are taken alternately, the first on the right. On uniform data that is
+the index-centred window; on uneven data the segment is interpolated from the
+points nearest it, as the reference does (issue #248):
+`Interpolation[{{0,0}, {1,2}, {5,1}, {6,4}, {7,0}, {8,3}}][5.9]` is `4.246` (the
+cubic through x = 5, 6, 7, 8; it was `3.9465`, through 1, 5, 6, 7). Periodic data
+uses the same rule cyclically, every dimension of a grid uses it, and machine,
+arbitrary-precision, vectorised and `Compile[]` evaluations choose the same
+stencil.
 
 - `Method -> "Spline"` — natural cubic spline (C², second derivative zero at the
   ends; reduces to linear for two points).

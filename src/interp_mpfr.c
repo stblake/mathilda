@@ -108,6 +108,11 @@ static size_t grid_index_m(mpfr_t* g, size_t len, const mpfr_t v) {
     return (lo < len && mpfr_equal_p(g[lo], v)) ? lo : len;
 }
 
+/* node accessor for interp_window_start over an mpfr grid */
+static double win_node_m(const void* g, size_t j) {
+    return mpfr_get_d(((mpfr_t*)g)[j], MPFR_RNDN);
+}
+
 /* largest i with grid[i] <= x, clamped to [0, n-2] */
 static size_t bracket_m(mpfr_t* xs, size_t n, const mpfr_t x) {
     if (mpfr_lessequal_p(x, xs[0])) return 0;
@@ -864,9 +869,10 @@ static bool eval_component_mpfr(MFun* f, const int* cpath, int vrank, size_t m,
             if (order > ndist - 1) order = ndist - 1;
             size_t wk = order + 1;
             size_t i = bracket_m(f->grid[k], nkk, p[k]);
-            size_t shift = (wk >= 2) ? (wk / 2 - 1) : 0;
-            if (per) s[k] = (int64_t)i - (int64_t)shift;
-            else { size_t sk = (i < shift) ? 0 : i - shift; if (sk > nkk - wk) sk = nkk - wk; s[k] = (int64_t)sk; }
+            /* the machine evaluator's stencil rule (interp_window_start);
+             * the choice reads the abscissae at double precision only */
+            s[k] = interp_window_start(win_node_m, f->grid[k], nkk, per,
+                                       per ? mpfr_get_d(f->period[k], MPFR_RNDN) : 0.0, i, wk);
             w[k] = wk;
         }
         MCtx ctx = { f, p, ders, s, w, kernel, prec };

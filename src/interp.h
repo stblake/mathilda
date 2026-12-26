@@ -16,6 +16,9 @@
 #ifndef INTERP_H
 #define INTERP_H
 
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
 #include "expr.h"
 
 /* Largest number of supplied derivatives per node ({x, y, y', ..., y^(K)})
@@ -27,6 +30,18 @@
 /* Interpolation also answers property queries: ifun["Domain"],
  * ifun["Coordinates"], ifun["Grid"], ifun["ValuesOnGrid"],
  * ifun["InterpolationOrder"] and ifun["Properties"] (via interp_apply). */
+
+/*
+ * interp_window_start --- first node of the w-point stencil of the default
+ *   (Newton) method on segment [x_i, x_{i+1}] of an n-node grid whose
+ *   abscissa j is node(g, j): grown from the segment toward the nearer outer
+ *   neighbour, ties balanced.  `per`: the grid is periodic with period P (the
+ *   last node repeats the first) and the start may be negative.  Shared by the
+ *   machine (interp.c) and MPFR (interp_mpfr.c) evaluators so both choose the
+ *   same stencil.  See interp.c.
+ */
+int64_t interp_window_start(double (*node)(const void* g, size_t j), const void* g,
+                            size_t n, bool per, double P, size_t i, size_t w);
 
 /* Register InterpolatingFunction in the symbol table (attributes only). */
 void interp_init(void);
