@@ -131,6 +131,15 @@ case-sensitive, as everywhere else; an unknown element gives
 Dataset names are full paths: `"/x"`, `"/grp/y"`. A name without a leading
 slash is accepted and means the same path.
 
+The listing (`"Datasets"`, `"Groups"`, `"Data"`, ...) visits each group once,
+under the first path that reaches it -- the rule h5py's `visititems` follows,
+by object token (address before HDF5 1.12). Hard links can make cycles (a group
+holding a link to an ancestor); with no visited set they were followed to a
+depth cap of 64 (hundreds of thousands of bogus paths), which also silently cut
+legitimately deep files. There is no depth cap. A second hard link to a group is
+not listed again, and soft and external links are not followed by the listing,
+but `{"Datasets", name}` reads any path HDF5 resolves to a dataset.
+
 | element | value |
 |---|---|
 | default, `"Datasets"` | list of dataset paths, in depth-first group order |
@@ -221,7 +230,29 @@ message, `Export[f, {f1, f2, ...}]` several; options:
   is 2, `.grib`/`.grb` is 2 unless set).
 - `"PackingType"`: `"grid_ieee"` (default: lossless, 32-bit for a float32
   field and 64-bit otherwise in GRIB2, 32-bit in GRIB1) or `"grid_simple"`
-  with `"BitsPerValue" -> n` (lossy, the GRIB norm, much smaller).
+  with `"BitsPerValue" -> n` (lossy, the GRIB norm, much smaller); also
+  `"grid_complex"`, `"grid_complex_spatial_differencing"`,
+  `"grid_second_order"`, `"grid_simple_log_preprocessing"` and, where the
+  linked ecCodes has them, `"grid_jpeg"`, `"grid_ccsds"`, `"grid_png"`. A
+  packing outside that list is `Export::optx` before ecCodes sees it (ecCodes
+  would also print the valid ones on stderr, past `Quiet`). A packing that
+  resets the bit width (grid_complex does) keeps the sample's width unless
+  `"BitsPerValue"` is given.
+- `"BitsPerValue"` is an integer from 1 to 32: wider simple packings are past
+  what ecCodes encodes correctly (59-63 bits gave wrong values) and past the
+  point of a lossy packing, for which `grid_ieee` is exact.
+- Every option is checked before anything is written (a non-integer
+  `"Edition"` or `"BitsPerValue"` is `Export::optx`, not ignored).
+- Geometry: latitudes lie in [-90, 90]; a last longitude below the first
+  runs west (`iScansNegatively`); a one-row field has one latitude;
+  distinct first and last points span a dimension of more than one point
+  (`Export::gribgeo`). `"Metadata"` that reshapes the grid (`Ni`, `Nj`,
+  `gridType`) is `Export::gribkey`.
+- Missing points are written through a bitmap with a sentinel no value of
+  the field equals (9999, else just past the largest value).
+
+`{"Data", k}` takes one message selection; further arguments (and an argument
+to `"MessageCount"` or `"Summary"`) are `Import::hslab`.
 
 ### 3.4 Parquet
 
@@ -289,6 +320,13 @@ Import choices:
   machine matrix rather than a mixture of exact zeros and reals.
 - **Array files** (dense, column-major) give a packed matrix; the format holds
   dense data and the rest of the system calls that a packed matrix.
+- **Storage that cannot be what its banner says is malformed**: a nonzero
+  diagonal entry in skew-symmetric storage, and a complex diagonal entry in
+  Hermitian storage (a Hermitian matrix has a real diagonal; mirroring and
+  conjugating cannot make a complex one Hermitian). `"MatrixStructure" ->
+  "Stored"` returns the stored triangle as written, unchecked. An entry above
+  the diagonal in symmetric storage is mirrored like any other, so a file
+  holding both (i, j) and (j, i) has a duplicate, and the first wins.
 - Malformed input -- a bad banner, a size line that does not parse, an index
   out of range, a value that does not parse, fewer entries than the size line
   promises, or more -- is `Import::mtxbad` naming the line, and `$Failed`.
@@ -298,7 +336,9 @@ Export:
 
 - A `SparseArray` (rank 1 is written as an `n x 1` column, rank 2 as is)
   writes `coordinate`; the field is `integer`, `real` or `complex` from the
-  value kind (exact rationals and other exact numbers are written as reals).
+  value kind (exact rationals and other exact numbers are written as reals;
+  an Integer past 64 bits is `Export::range`, as in a dense matrix, since a
+  real would round it).
   A background other than 0 is refused (`Export::mtxbg`): the format has
   no background.
 - A dense matrix (List, packed, `NDArray`) writes `array` format;
@@ -371,7 +411,13 @@ column is refused on export).
 value outside [-32768, 32767] is `Export::range` and `$Failed`, not a
 wrapped value. `"Real32"` on float64 data rounds (that is what asking for
 Real32 means) and is the one lossy conversion, which the user requested by
-name. An integer type on real data is `Export::dtype`.
+name -- but a finite double at or past FLT_MAX's rounding threshold
+(2^128 - 2^103) has no float at all: it would become Infinity, a different
+number (and the C conversion is undefined), so it is `Export::range` like an
+integer narrowing. The infinities and NaN convert to themselves. HDF5's
+double-to-float conversion therefore goes through the checked converter, not
+libhdf5's (which would write the infinity silently). An integer type on real
+data is `Export::dtype`.
 
 ### 4.2 Shapes
 
@@ -417,7 +463,12 @@ rectangular and of one machine type:
   `$Failed` (`N` it first);
 - mixed Integer/Real data packs to Real (the contagion rule linear algebra
   uses, `pack_force_machine`), which is what writing it to a typed file means;
-- a list of Strings is a string dataset; `True`/`False` a boolean one.
+- a list of Strings is a string dataset; `True`/`False` a boolean one;
+- a machine-precision real held as MPFR -- the numeric tower's form for a
+  machine number outside the normal range, i.e. a subnormal -- is written as
+  its double (a file holding a subnormal must survive Import, `Normal`,
+  Export); an arbitrary-precision real is refused like an exact one (`N`
+  it first).
 
 ## 5. Missing values and non-finite numbers
 
@@ -426,10 +477,23 @@ packed-array layer assumes it (`pack.c` refuses to pack an infinity), and a
 machine `Real` holding NaN has no meaning elsewhere in the system. So an array
 read from a file that holds NaN or an infinity comes back as an ordinary List,
 with `Indeterminate` for NaN and `DirectedInfinity[1]` / `DirectedInfinity[-1]`
-(`Infinity`, `-Infinity`) for the infinities; a complex element with a NaN part
-is `Indeterminate`, with an infinite part `ComplexInfinity`. The check is one
+(`Infinity`, `-Infinity`) for the infinities. A complex element with an
+infinite part is infinite even if the other part is NaN (as in C99 Annex G):
+its direction is kept when the other part is a number -- `(inf, 3.)` is
+`Infinity`, `(-2., -inf)` is `-I Infinity`, `(inf, -inf)` is
+`DirectedInfinity[(1 - I)/Sqrt[2]]` -- and it is `ComplexInfinity` (no
+direction) when the other part is NaN; a NaN part without an infinite one is
+`Indeterminate`. Export writes these back: `ComplexInfinity` as `(inf, NaN)`,
+which reads back as `ComplexInfinity`, a directed infinity as an infinite part
+along each axis its direction has a component on and 0 along the other. (Every
+infinite element used to become `ComplexInfinity`, losing its direction, and
+Export refused it.) The finite part of an infinite complex number, and the
+other part of a NaN one, are not kept: they have no meaning once the number is
+infinite or indeterminate. The check is one
 vectorised, threaded pass over the buffer the read has just filled. On export
-these symbols are written back as NaN / +-inf.
+these symbols are written back as NaN / +-inf (`-Infinity` round trips as
+-inf in every format that holds floats). A NaN's payload is not kept:
+`Indeterminate` has none, so a NaN comes back as the canonical quiet NaN.
 
 **Missing values.** One mapping, the same in every format, chosen by
 `"MissingValues"`:
@@ -454,6 +518,10 @@ What counts as missing:
   none and fill is on, the type's default fill, except for byte types), to
   `missing_value` (a scalar or a list), or outside
   `valid_min`/`valid_max`/`valid_range` -- the CF rules netCDF4-python masks by.
+  Integer variables (unsigned 64-bit included) compare as integers, the
+  attributes read with `nc_get_att_longlong`: through a double, a fill of
+  2^53 + 1 masked 2^53, and the int64 default fill (which no double holds)
+  never masked. A NaN fill or missing value masks NaN.
 - **GRIB**: points the bitmap marks missing.
 - **Parquet**: nulls (definition level below the maximum).
 - **Matrix Market**: none (the format has no missing values).
@@ -486,12 +554,25 @@ refused for HDF5 (`Export::nonnum`).
   before anything is allocated, and checked with `mth_alloc_ok`, so a file
   declaring a 2^60-element dataset or an `nnz` of 10^15 is `General::nomem`
   at once and a `MemoryConstrained` budget is honoured.
+- **No pre-fault for a count the file can contradict.** A buffer is
+  pre-faulted (in parallel, `sio_prefault`) when its size is known to be
+  honest -- an HDF5 dataspace, a Matrix Market header already checked
+  against the body. A Parquet footer's row count and a GRIB message's value
+  count are only proven by decoding, so those buffers are allocated with
+  `sio_buf_alloc_lazy`: a lying count costs address space, not memory, and
+  an honest one faults its pages in as the decode fills them.
 - **Interruptible.** Long reads proceed in blocks; between blocks the reader
   polls the user interrupt, `TimeConstrained` and `MemoryConstrained` and
-  stops cleanly (closing handles, freeing buffers). Library calls are
-  bracketed by `tc_async_defer_push/pop`, so the `TimeConstrained` backstop
-  never jumps out of the middle of libhdf5 or ecCodes, whose internal state
-  would not survive it.
+  stops cleanly (closing handles, freeing buffers). Every `Import` and
+  `Export` runs with the `TimeConstrained` backstop deferred
+  (`tc_async_defer_push/pop` around the whole format call, `run_guarded`),
+  so the backstop never jumps out of the middle of libhdf5, ecCodes or a
+  native parse, whose state would not survive it; and a result finished
+  after a stop was requested is dropped before control returns to the
+  evaluator. Without that, a long library call that let the backstop's grace
+  period pass ended with the backstop jumping out of the evaluator's next
+  step while the result -- hundreds of MB -- was still held, leaking it on
+  every abort.
 
 ## 7. Matrix Market speed
 
@@ -529,8 +610,17 @@ number printer.
 Every size read from a file is validated before it sizes an allocation:
 
 - HDF5/netCDF: rank <= 32; dims non-negative; the product checked with
-  `ci_mul_i64`, then `mth_alloc_ok(count, elem)`; string lengths capped by the
-  library's own allocation.
+  `ci_mul_i64`, then `mth_alloc_ok(count, elem)`; a fixed-length string type's
+  size (up to 4 GB a string) times the count is checked the same way. No
+  fixed `NC_MAX_*` array receives a count netCDF-4 can exceed (a group may
+  hold more than 1024 dimensions).
+- netCDF classic files (CDF-1, -2, -5): libnetcdf sizes its header tables from
+  the header's counts before checking them (a 144-byte file whose dimension
+  count read 0x80000001 cost gigabytes in `nc_open`, `ncdump` alike), so the
+  header is walked first, bounded: every count must fit the bytes that
+  remain, every type be a classic type, every dimension id be in range, and
+  every variable's data (`begin` + size; `numrecs` records for a record
+  variable) lie inside the file.
 - Parquet: the footer length must fit in the file; every Thrift length, list
   count and page size is bounded by the bytes remaining; `num_values` of a
   page must agree with the row group; decompressed sizes are checked against
@@ -542,9 +632,69 @@ Every size read from a file is validated before it sizes an allocation:
 - GRIB: message sizes come from ecCodes, which validates them; the value count
   is checked against `Ni * Nj` before the buffer is allocated.
 
+Beyond those:
+
+- **Parquet pages.** A page's uncompressed size sizes its buffer before
+  anything in the page is checked, and a few kilobytes of zstd or gzip
+  expand to gigabytes. A fixed-width page is bounded by what its values can
+  need: 16 bytes a value (a value is at most 8 bytes, DELTA's 64 bits plus
+  block headers; a level or dictionary index at most a one-value RLE run)
+  plus 16 MiB of slack for DELTA's padded final miniblock. String pages have
+  no such bound; they may not outgrow what their column chunk declares
+  (`total_uncompressed_size`, with slack), and what all requested chunks
+  declare is checked against memory and `MemoryConstrained` before decoding.
+  No buffer a decode task grows may pass physical memory -- including the
+  string arena, which DELTA_BYTE_ARRAY's shared prefixes can grow from a few
+  page bytes. A dictionary's entry count must fit its page's bytes. A PLAIN
+  page (and a dictionary page) must be exactly as long as its count says:
+  bytes left over mean the page is not what the metadata says -- an INT64
+  page under an INT32 schema reads as twice as many small numbers.
+- **GRIB messages.** The value count must equal the grid's
+  `numberOfDataPoints` and, for packed values, fit the data section
+  (`numberOfCodedValues * bitsPerValue <= 8 * totalLength`) before it sizes a
+  buffer; a constant field (0 bits a value) is honest at any size. Missing
+  points come from the bitmap itself, never from comparing decoded values
+  with a sentinel (which took a real value equal to the sentinel for a
+  missing point). Known upstream defect: ecCodes (2.50) leaks its read
+  buffer, about 100 KB, each time it reads a corrupt or truncated message
+  (`read_any`, reached from `codes_count_in_file` and
+  `codes_handle_new_from_file` alike), so every failed Import of such a file
+  leaks that much; there is no entry point that avoids it.
+- **Boxed and empty results.** A shape with a zero dimension is the nested
+  empty List -- one List per position above the first zero, so `{10^11, 0}`
+  from a 40-byte header would be 10^11 Lists -- and a boxed result (NaN,
+  missing values, uint64 past 2^63, strings) is one Expr per element. Both
+  node counts are checked against memory (`mth_shape_cells`,
+  `mth_alloc_ok`) before anything is built.
+
 A corrupt or truncated file gives `Import::fmterr` (or a format-specific tag)
 and `$Failed`. It never crashes, never allocates unbounded memory, and never
-returns a partial array as if it were whole.
+returns a partial array as if it were whole -- nor a whole result with
+`$Failed` standing in for one undecodable part.
+
+### 8.1 Export is atomic
+
+Export writes a temporary file beside the target (`<stem>.~sciio<tag><ext>`:
+the extension is kept, since writers read it) and renames it over the target
+only when the writer succeeded and no stop is pending; otherwise the temporary
+is removed. So a failed Export -- an option or value refused partway through a
+list of datasets or messages, a library error, an interrupt, `TimeConstrained`
+or `MemoryConstrained` -- leaves an existing file exactly as it was and never
+leaves a partial file that would read back as valid but short. (Writing in
+place, a GRIB Export refused at its second message left a valid one-message
+file, an unknown packing truncated the old file to nothing, and an aborted
+HDF5 or netCDF Export wrote the complete file and answered `$Aborted`.)
+
+- The target is resolved through symbolic links, so a link stays a link to the
+  rewritten file.
+- A target that exists but is not writable is refused (`Export::noopen`), as
+  opening it for writing was; a rename alone would replace a read-only file.
+- The new file keeps the old one's permission bits.
+- `OverwriteTarget -> "Append"` (HDF5, netCDF) changes the existing file in
+  place, by definition; an append interrupted midway can leave the datasets
+  written so far.
+- Writers create `SioRequest.write_path`; messages and the result name the
+  target.
 
 ## 9. Messages
 

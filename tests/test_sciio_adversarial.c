@@ -41,6 +41,9 @@
 #ifdef USE_ECCODES
 #include <eccodes.h>
 #endif
+#ifdef USE_NETCDF
+#include <netcdf.h>
+#endif
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>                 /* symlink */
@@ -421,6 +424,150 @@ static void test_mtx(void)
     FAILS("Export[\"$Db.mtx\", SparseArray[{{1, 1} -> 0.5, {2, 2} -> 2^64}]]");
 }
 
+/* ======================================================= HDF5 */
+
+static void test_hdf5(void)
+{
+#ifdef USE_HDF5
+    char path[1024];
+    hid_t f, g, sp, ds, st;
+    hsize_t one[1] = { 8 };
+    int k;
+    /* A hard link back to the root made a cycle the listing followed to a
+     * depth cap: hundreds of thousands of bogus paths, and "Data" re-read one
+     * dataset until killed. Each group is now listed once. */
+    snprintf(path, sizeof path, "%scycle.h5", D);
+    f = H5Fcreate(path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    g = H5Gcreate2(f, "/g", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    sp = H5Screate_simple(1, one, NULL);
+    ds = H5Dcreate2(g, "x", H5T_NATIVE_DOUBLE, sp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    H5Dclose(ds);
+    H5Lcreate_hard(f, "/", g, "up", H5P_DEFAULT, H5P_DEFAULT);
+    H5Lcreate_hard(f, "/g", g, "self", H5P_DEFAULT, H5P_DEFAULT);
+    H5Gclose(g);
+    H5Fclose(f);
+    TRUE_("Import[\"$Dcycle.h5\"] === {\"/g/x\"} && Import[\"$Dcycle.h5\", \"Groups\"] === {\"/\", \"/g\"}");
+    TRUE_("Keys[Import[\"$Dcycle.h5\", \"Data\"]] === {\"/g/x\"}");
+    /* a second path to the same dataset still reads by name */
+    TRUE_("Length[Import[\"$Dcycle.h5\", {\"Datasets\", \"/g/self/up/g/x\"}]] === 8");
+
+    /* ... and the same cap silently cut a legitimately deep file */
+    snprintf(path, sizeof path, "%sdeep.h5", D);
+    f = H5Fcreate(path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    g = f;
+    for (k = 0; k < 120; k++) {
+        hid_t ng = H5Gcreate2(g, "n", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+        if (g != f) H5Gclose(g);
+        g = ng;
+    }
+    ds = H5Dcreate2(g, "leaf", H5T_NATIVE_DOUBLE, sp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    H5Dclose(ds);
+    H5Gclose(g);
+    H5Fclose(f);
+    TRUE_("Length[Import[\"$Ddeep.h5\", \"Groups\"]] === 121 && Length[Import[\"$Ddeep.h5\", {\"Datasets\", 1}]] === 8");
+
+    /* A fixed-length string type of 2^31 bytes sized count x size unchecked:
+     * eight elements asked for 16 GB. */
+    snprintf(path, sizeof path, "%sbigstr.h5", D);
+    f = H5Fcreate(path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    st = H5Tcopy(H5T_C_S1);
+    H5Tset_size(st, (size_t)1 << 31);
+    ds = H5Dcreate2(f, "/big", st, sp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    if (ds >= 0) {
+        H5Dclose(ds);
+        FAILS("Import[\"$Dbigstr.h5\", {\"Datasets\", \"/big\"}]");
+    }
+    H5Tclose(st);
+    H5Sclose(sp);
+    H5Fclose(f);
+
+    /* Ragged data whose first row is empty was written as an empty {2, 0}
+     * array (the rows dropped). */
+    FAILS("Export[\"$Drag.h5\", {{}, {1, 2}}]");
+    TRUE_("(Export[\"$Drag2.h5\", {{}, {}}]; Import[\"$Drag2.h5\", \"Dimensions\"] === <|\"/Dataset1\" -> {2, 0}|>)");
+    /* A part spec after a list of datasets was dropped. */
+    TRUE_("(Export[\"$Dms.h5\", {\"/a\" -> Range[5], \"/b\" -> {{1, 2}, {3, 4}}}, \"Datasets\"];"
+          " Import[\"$Dms.h5\", {\"Datasets\", {\"/a\", \"/b\"}, {2, 1}}] === {{2, 1}, {{3, 4}, {1, 2}}})");
+    /* option values refused, not replaced */
+    FAILS("Export[\"$Dopt.h5\", {1., 2.}, CompressionLevel -> \"x\"]");
+    FAILS("Export[\"$Dopt.h5\", {1., 2.}, \"ChunkDimensions\" -> {0}]");
+    FAILS("Export[\"$Dopt.h5\", {1., 2.}, \"ChunkDimensions\" -> {1, 1}]");
+    FAILS("Export[\"$Dopt.h5\", {\"Datasets\" -> {\"/x\" -> {1.}}, \"Attributes\" -> {\"/x\" -> {1 -> 2}}}, \"Rules\"]");
+#endif
+}
+
+/* ======================================================= netCDF */
+
+static void test_netcdf(void)
+{
+#ifdef USE_NETCDF
+    char path[1024];
+    int nc, d, v, k;
+    /* More than NC_MAX_DIMS (1024) dimensions in a group overflowed a fixed
+     * stack array in "NamedDimensions" (a crash). */
+    snprintf(path, sizeof path, "%sdims.nc", D);
+    if (nc_create(path, NC_NETCDF4 | NC_CLOBBER, &nc) == NC_NOERR) {
+        for (k = 0; k < 1100; k++) {
+            char nm[32];
+            snprintf(nm, sizeof nm, "d%d", k);
+            nc_def_dim(nc, nm, 1, &d);
+        }
+        nc_def_var(nc, "v", NC_DOUBLE, 1, &d, &v);
+        nc_close(nc);
+        TRUE_("Length[Import[\"$Ddims.nc\", \"NamedDimensions\"]] === 1100");
+    }
+    /* Integer fill values compared through a double: a fill of 2^53 + 1
+     * masked 2^53 and kept itself, and the int64 default fill (no double
+     * holds it) never masked, so Missing[] did not round trip. */
+    snprintf(path, sizeof path, "%sf53.nc", D);
+    if (nc_create(path, NC_NETCDF4 | NC_CLOBBER, &nc) == NC_NOERR) {
+        long long fill = 9007199254740993LL, data[4] = { 9007199254740993LL, 9007199254740992LL, 1, 2 };
+        unsigned long long ufill = 7, udata[4] = { 7, 1, 2, 3 };
+        double nan = HUGE_VAL - HUGE_VAL, ddata[4];
+        int vu, vd;
+        ddata[0] = nan; ddata[1] = 1; ddata[2] = 2; ddata[3] = 3;
+        nc_def_dim(nc, "x", 4, &d);
+        nc_def_var(nc, "v", NC_INT64, 1, &d, &v);
+        nc_def_var_fill(nc, v, 0, &fill);
+        nc_def_var(nc, "u", NC_UINT64, 1, &d, &vu);
+        nc_def_var_fill(nc, vu, 0, &ufill);
+        nc_def_var(nc, "f", NC_DOUBLE, 1, &d, &vd);
+        nc_def_var_fill(nc, vd, 0, &nan);
+        nc_enddef(nc);
+        nc_put_var_longlong(nc, v, data);
+        nc_put_var_ulonglong(nc, vu, udata);
+        nc_put_var_double(nc, vd, ddata);
+        nc_close(nc);
+        TRUE_("Import[\"$Df53.nc\", {\"Datasets\", \"/v\"}] === {Missing[], 9007199254740992, 1, 2}");
+        /* unsigned 64-bit variables were never masked; a NaN fill never matched */
+        TRUE_("Import[\"$Df53.nc\", {\"Datasets\", \"/u\"}] === {Missing[], 1, 2, 3}");
+        TRUE_("Import[\"$Df53.nc\", {\"Datasets\", \"/f\"}] === {Missing[], 1., 2., 3.}");
+    }
+    /* A 40-byte classic file declaring 2^31 - 1 dimensions: libnetcdf sizes
+     * its table from the count before checking it (gigabytes; ncdump too).
+     * The classic header is now walked, bounded, before nc_open. */
+    {
+        static const unsigned char cdf[40] = {
+            'C', 'D', 'F', 1, 0, 0, 0, 0,  0, 0, 0, 0x0a, 0x7f, 0xff, 0xff, 0xff,
+            0, 0, 0, 1, 'x', 0, 0, 0,  0, 0, 0, 5,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0 };
+        /* a 96-byte file declaring a 2.4 GB variable, read before its data
+         * was found missing */
+        static const unsigned char big[96] = {
+            'C', 'D', 'F', 1, 0, 0, 0, 0,  0, 0, 0, 0x0a, 0, 0, 0, 1,
+            0, 0, 0, 1, 'x', 0, 0, 0,  0x24, 0, 0, 0x10,  0, 0, 0, 0,  0, 0, 0, 0,
+            0, 0, 0, 0x0b, 0, 0, 0, 1,  0, 0, 0, 1, 'w', 0, 0, 0,  0, 0, 0, 1, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0, 4,  0, 0, 0, 0x40,  0, 0, 0, 0x50 };
+        write_bytes("bomb.nc", cdf, sizeof cdf);
+        FAILS("Import[\"$Dbomb.nc\", \"Dimensions\"]");
+        write_bytes("big.nc", big, sizeof big);
+        FAILS("Import[\"$Dbig.nc\", \"Data\"]");
+    }
+    TRUE_("(Export[\"$Dm64.nc\", {1, Missing[], 3}, \"DataFormat\" -> \"Integer64\"];"
+          " Import[\"$Dm64.nc\", {\"Datasets\", 1}] === {1, Missing[], 3})");
+    FAILS("Export[\"$Dopt.nc\", {1., 2.}, \"ChunkDimensions\" -> {0}]");
+#endif
+}
+
 /* ======================================================= GRIB */
 
 static void test_grib(void)
@@ -563,6 +710,8 @@ int main(void)
     test_complex_infinities();
     test_parquet();
     test_mtx();
+    test_hdf5();
+    test_netcdf();
     test_grib();
     test_atomic_export();
 
@@ -575,9 +724,15 @@ int main(void)
         if (corpus && *corpus && strlen(corpus) < 900 && !strchr(corpus, '"')) {
             char cmd[1200];
             snprintf(cmd, sizeof cmd,
-                     "Length[Scan[(Quiet[Import[#]]; Quiet[Import[#, \"Data\"]]) &, FileNames[\"*\", \"%s\"]]]", corpus);
-            run(cmd);
-            printf("corpus %s imported\n", corpus);
+                     "Total[Map[(Catch[Quiet[Import[#]], _SystemException]; Catch[Quiet[Import[#, \"Data\"]], _SystemException]; 1) &,"
+                     " FileNames[\"*\", \"%s\"]]]", corpus);
+            {
+                Expr* r = eval_src(cmd);
+                char* t = r ? expr_to_string(r) : NULL;
+                printf("corpus %s: %s files imported\n", corpus, t ? t : "?");
+                free(t);
+                if (r) expr_free(r);
+            }
         }
     }
 

@@ -261,6 +261,26 @@ def same_values(a, b):
         return True, ""
     if a.shape != b.shape:
         return False, "shape %s vs %s" % (a.shape, b.shape)
+    if a.dtype.kind == "c" or b.dtype.kind == "c":
+        # documented (scientific_io.md section 5): an infinite complex number
+        # keeps only its direction (or is ComplexInfinity when its other part
+        # is NaN), and a NaN one is Indeterminate; the other part is not kept
+        def canon(z):
+            re, im = float(z.real), float(z.imag)
+            if math.isinf(re) or math.isinf(im):
+                if math.isnan(re) or math.isnan(im):
+                    return ("ComplexInfinity",)
+                return ("inf", (re > 0) - (re < 0) if math.isinf(re) else 0, (im > 0) - (im < 0) if math.isinf(im) else 0)
+            if math.isnan(re) or math.isnan(im):
+                return ("Indeterminate",)
+            # the sign of a zero imaginary part is not kept when the array
+            # is boxed (an element is non-finite): the system reads a complex
+            # number with a zero imaginary part as the Real
+            return (re, math.copysign(1, re), im, math.copysign(1, im) if im != 0 else 0)
+        for idx, (x, y) in enumerate(zip(np.asarray(a, dtype=np.complex128).ravel(), np.asarray(b, dtype=np.complex128).ravel())):
+            if canon(x) != canon(y):
+                return False, "element %d: %r vs %r" % (idx, x, y)
+        return True, ""
     if a.dtype.kind in "fc" or b.dtype.kind in "fc":
         ar, br = np.asarray(a, dtype=np.complex128), np.asarray(b, dtype=np.complex128)
         for x, y in ((ar.real, br.real), (ar.imag, br.imag)):
@@ -600,7 +620,10 @@ def mode_mutate(a, runner):
     def work(batch):
         res = []
         while batch:
-            code = "".join('Print["@@%d"]; Quiet[Import[%s]; Import[%s, %s]];\n'
+            # an allocation no memory can meet is General::nomem and a
+            # SystemException, the kernel's answer everywhere: caught, it is
+            # a refusal, not a failure
+            code = "".join('Print["@@%d"]; Catch[Quiet[Import[%s]; Import[%s, %s]], _SystemException];\n'
                            % (k, mstr(p), mstr(p), mstr(r.choice(ELEMENTS[f]))) for k, (p, f) in enumerate(batch))
             code += 'Print["@@done"];\n'
             rc, text, killed, peak = runner.run(code, timeout=120)

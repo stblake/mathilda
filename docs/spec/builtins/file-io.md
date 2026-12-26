@@ -749,7 +749,10 @@ Only exact widenings happen on import; a type with no faithful in-memory form
 with `Import::h5type` / `Import::nctype` / `Import::pqunsup`. On export,
 `"DataFormat" -> type` chooses the file type: integer narrowing is range-checked
 (`Export::range`), real data is never written as integers (`Export::dtype`), and
-`"Real32"` rounds.
+`"Real32"` rounds -- a finite value past the single-precision range, which would
+become Infinity, is `Export::range` too. A machine-precision real held as MPFR
+(a subnormal) is written as its double; an arbitrary-precision number needs `N`
+first.
 
 **Shapes.** Rank 0 is a scalar. An array with a zero dimension is the nested
 empty List (`"Dimensions"` still reports the stored shape). Everything is
@@ -757,8 +760,10 @@ row-major.
 
 **Non-finite numbers.** A packed array holds finite numbers only, so an array
 holding NaN or an infinity comes back as an ordinary List with `Indeterminate`,
-`Infinity` and `-Infinity` (`ComplexInfinity` for a complex infinity); on export
-these symbols are written as NaN and ±inf.
+`Infinity` and `-Infinity`; a complex element with an infinite part keeps its
+direction (`I Infinity`, `DirectedInfinity[(1 - I)/Sqrt[2]]`, ...), or is
+`ComplexInfinity` when its other part is NaN. On export these symbols are written
+as NaN and ±inf. A NaN's payload is not kept (`Indeterminate` has none).
 
 **Missing values**, option `"MissingValues"`:
 
@@ -771,7 +776,8 @@ these symbols are written as NaN and ±inf.
 
 Missing means: netCDF elements equal to `_FillValue` (or the type's default fill
 when there is none and fill is on, bytes excepted), to `missing_value`, or
-outside `valid_min` / `valid_max` / `valid_range`; GRIB bitmap points; Parquet
+outside `valid_min` / `valid_max` / `valid_range` (integers compared exactly; a
+NaN fill masks NaN); GRIB bitmap points; Parquet
 nulls. HDF5 and Matrix Market have no missing values. On export `Missing[]` is a
 netCDF fill value, a GRIB bitmap point, a Parquet null.
 
@@ -788,7 +794,18 @@ a list reads its bounding range and gathers.
 (overflow-checked, within physical memory and any `MemoryConstrained`). Long
 reads poll the interrupt, `TimeConstrained` and `MemoryConstrained` between
 blocks. A corrupt or truncated file is `Import::fmterr` (or a format-specific
-tag) and `$Failed`, never a partial array.
+tag) and `$Failed`, never a partial array. Hostile sizes are bounded too: a
+compressed Parquet page may not expand past what its values can need, a GRIB
+message's value count must match its grid and data section, and an empty shape
+such as `{10^11, 0}` (10^11 empty Lists) is checked against memory before it is
+built.
+
+**Export is atomic.** Export writes a temporary file beside the target and
+renames it over the target only when the whole file is written: a failed,
+interrupted or time-constrained Export leaves an existing file as it was and
+never leaves a partial one. Symbolic links are followed, a read-only target is
+refused, and the file keeps its permission bits. `OverwriteTarget -> "Append"`
+(HDF5, netCDF) changes the file in place.
 
 ### HDF5
 
@@ -817,6 +834,11 @@ In[7]:= Import["/tmp/demo2.h5", {"Attributes", "/counts"}]
 Out[7]= <|"scale" -> 0.5, "units" -> "events"|>
 ```
 
+The listing visits each group once, under the first path that reaches it (hard
+links may form cycles); a dataset reads by any path HDF5 resolves. A dataset
+compressed with a filter libhdf5 lacks (h5py's LZF, ...) names the filter in its
+`Import::fmterr`.
+
 Export forms: an array (written as `"/Dataset1"`); `{"/a" -> a, ...}`, an
 `Association`, or a lone rule (intermediate groups are created); the `"Rules"`
 form `{"Datasets" -> ..., "Attributes" -> {path -> {key -> value}}, "DataFormat" ->
@@ -824,7 +846,7 @@ form `{"Datasets" -> ..., "Attributes" -> {path -> {key -> value}}, "DataFormat"
 Attribute values are strings, numbers or numeric vectors.
 
 Options: `"DataFormat"`; `CompressionLevel -> 0..9` (deflate); `"DataEncoding" ->
-"GZIP" | "Shuffle" | "Fletcher32" | {...}`; `"ChunkDimensions" -> dims` (default
+"GZIP" | "Shuffle" | "Fletcher32" | {...}`; `"ChunkDimensions" -> dims` (positive integers, one per axis; default
 about 1 MiB, whole trailing axes first, whenever a filter is used);
 `OverwriteTarget -> "Append"` adds datasets to an existing file, replacing one of
 the same name. Complex data is written as h5py's `{r, i}` compound and Booleans as
@@ -893,8 +915,15 @@ value|>` (any ecCodes key; or a list with one Association per message);
 `"GeoPosition" -> {{lat1, lon1}, {lat2, lon2}}`, the first and last grid points
 (default `{{90, 0}, {-90, 360 - 360/Ni}}`); `"Edition" -> 1 | 2` (default 2);
 `"PackingType" -> "grid_ieee"` (default: exact, 32-bit for single-precision data,
-64-bit otherwise) or `"grid_simple"` with `"BitsPerValue" -> n` (lossy, smaller).
-`Missing[]` points are written through a bitmap.
+64-bit otherwise) or `"grid_simple"` with `"BitsPerValue" -> n`, n from 1 to 32
+(lossy, smaller); also `"grid_complex"`, `"grid_complex_spatial_differencing"`,
+`"grid_second_order"`, `"grid_simple_log_preprocessing"`, and `"grid_jpeg"`,
+`"grid_ccsds"`, `"grid_png"` where ecCodes has them. Option values are checked
+before anything is written (`Export::optx`). `"GeoPosition"` latitudes lie in
+[-90, 90], and a last longitude below the first runs west; `"Metadata"` may not
+reshape the grid (`Export::gribkey`). `Missing[]` points are written through a
+bitmap, and read back from the bitmap. `{"Data", k}` takes one message
+selection (`Import::hslab` for more).
 
 ### Parquet
 
@@ -946,7 +975,9 @@ mixed-type rows is transposed into columns. Options: `CompressionMethod ->
 "None"` (default) `| "Snappy" | "ZSTD" | "GZIP"`, `CompressionLevel -> n`,
 `"RowGroupSize" -> n` (default 1048576 rows), `"DataFormat" -> type` or
 `{column -> type}`, `"Metadata" -> <|key -> "value"|>` (the footer's key-value
-metadata). Complex columns are refused (`Export::dtype`); columns of different
+metadata). Option values of the wrong kind, a `"DataFormat"` rule naming a
+column that is not written, and a non-string `"Metadata"` value are
+`Export::optx`. Complex columns are refused (`Export::dtype`); columns of different
 lengths are `Export::pqlen`. Uncompressed numeric pages are written straight from
 the column buffer.
 
@@ -983,12 +1014,13 @@ adds them (what a finite-element assembler wants); explicit zeros are dropped
 and pattern files and `0.` for real and complex files, so `Normal` of a real file
 is a packed matrix. The banner is case-insensitive; comments, blank lines, CRLF
 and Fortran `D` exponents are accepted. A bad banner or size line, an index out
-of range, an unparsable value, too few or too many entries, or a nonzero diagonal
-in skew-symmetric storage is `Import::mtxbad` naming the line, and `$Failed`.
+of range, an unparsable value, too few or too many entries, a nonzero diagonal
+in skew-symmetric storage, or a complex diagonal in Hermitian storage is
+`Import::mtxbad` naming the line, and `$Failed`.
 
 Export: a `SparseArray` (background 0; rank 1 is written as an `n x 1` column)
 writes coordinate format with the field from its values (exact numbers are written
-as reals); a dense matrix writes array format, or coordinate with `"MatrixFormat"
+as reals; an Integer past 64 bits is `Export::range`); a dense matrix writes array format, or coordinate with `"MatrixFormat"
 -> "Coordinate"`. `"MatrixStructure" -> Automatic` (default) writes symmetric,
 skew-symmetric or Hermitian storage when the matrix has that symmetry exactly;
 `"General"` forces general storage; a structure that does not hold is
