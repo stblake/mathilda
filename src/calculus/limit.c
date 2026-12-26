@@ -1703,6 +1703,21 @@ static bool series_coefs_mention(Expr* s, Expr* x) {
     return false;
 }
 
+/* Do the coefficients of a SeriesData (bare, or the series factor of a Times)
+ * mention x?  Unlike series_coefs_mention, a prefactor outside the series
+ * (the x^(1/2) of a Puiseux term at Infinity) does not count. */
+static bool series_data_coefs_mention(Expr* s, Expr* x) {
+    if (!s) return false;
+    if (head_is(s, SYM_SeriesData) && s->data.function.arg_count == 6)
+        return expr_contains(s->data.function.args[2], x);
+    if (head_is(s, SYM_Times))
+        for (size_t i = 0; i < s->data.function.arg_count; i++)
+            if (head_is(s->data.function.args[i], SYM_SeriesData) &&
+                series_data_coefs_mention(s->data.function.args[i], x))
+                return true;
+    return false;
+}
+
 /* s is SeriesData[v, v0, {0, ..., 0}, nmin, nmax, den] with nmax/den > 0: f
  * is O((x - x0)^(nmax/den)), every computed coefficient literally zero. */
 static bool series_is_zero_positive_order(Expr* s) {
@@ -1759,11 +1774,16 @@ static Expr* series_probe_limit(Expr* f_use, Expr* x_use, Expr* x0_use,
          * Sqrt[x^2]/x of Sqrt[x^2]), escalating to higher order won't help
          * and is expensive (O(k^3) for common heads). Short-circuit and hand
          * off to the caller / the later layers. */
-        /* The order-0 probe only looks for a leading term that settles the
-         * limit at once; one that does not (a Puiseux prefactor outside the
-         * SeriesData, a term that needs a higher order) is not "stuck" --
-         * the probe goes on to LIMIT_SERIES_START_ORDER as it always did. */
-        stuck = k > 0 && (result == NULL) && s && expr_contains(s, x_use);
+        /* At order 0 only a SeriesData coefficient that mentions x is stuck:
+         * the reader has already taken the Limit of that coefficient (the
+         * Log tower of Gruntz 8.19 is its own x^0 coefficient), and the
+         * order-4 probe would take it again -- at every level of that
+         * recursion, doubling the work per level.  A failed order-0 probe for
+         * any other reason (a Puiseux prefactor outside the SeriesData, a
+         * term that needs a higher order) goes on to LIMIT_SERIES_START_ORDER
+         * as it always did. */
+        stuck = (result == NULL) && s &&
+                (k > 0 ? expr_contains(s, x_use) : series_data_coefs_mention(s, x_use));
         if (result && sheeted_out) *sheeted_out = series_coefs_mention(s, x_use);
         expr_free(s);
         if (result) break;
