@@ -227,6 +227,28 @@ void test_style_directive_symbols(void) {
     expr_free(e);
 }
 
+void test_single_curve_styles(void) {
+    assert_eval_eq("s = {Thickness[0.03], Red}; "
+                   "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
+                   "a[[1,1,1]]", "Directive[Thickness[0.03], RGBColor[1, 0, 0]]", 0);
+    assert_eval_eq("a[[-1,1,1]]", "RGBColor[1, 0, 0]", 0);
+    assert_eval_eq("b = Plot[x, {x,0,1}, PlotStyle -> {Blue, Thickness[0.01]}];"
+                   "b[[1,1,1]]", "Directive[RGBColor[0, 0, 1], Thickness[0.01]]", 0);
+    assert_eval_eq("Cases[Show[a,b][[1]], _Thickness, Infinity]",
+                   "{Thickness[0.03], Thickness[0.01]}", 0);
+    assert_eval_eq("ListPlot[{1,2,3}, PlotStyle -> {PointSize[0.02], Red}][[1,1,1]]",
+                   "Directive[PointSize[0.02], RGBColor[1, 0, 0]]", 0);
+    assert_eval_eq("Plot[x, {x,0,1}, PlotStyle -> {{Red, Thickness[0.02]}, Blue}][[1,1,1]]",
+                   "Directive[RGBColor[1, 0, 0], Thickness[0.02]]", 0);
+    assert_eval_eq("Plot[x, {x,0,1}, PlotStyle -> {Red, Blue}, PlotLegends -> Automatic][[-1,1,1]]",
+                   "RGBColor[0, 0, 1]", 0);
+    /* No first-curve thickness outside its scope in Show. */
+    assert_eval_eq("p = Plot[{x,-x}, {x,0,1}, PlotStyle -> {Thickness[0.02], Blue}];"
+                   "Count[Show[p,Graphics[{}]][[1]], _Thickness, Infinity]", "1", 0);
+    assert_eval_leak_free("Show[Plot[x,{x,0,1},PlotStyle->{Red,Thick}],Graphics[{}]]");
+    assert_eval_eq("Clear[a,b,p,s]", "Null", 0);
+}
+
 /* PlotStyle -> {s1, s2, ...} was ignored for multi-curve plots (palette
  * colours only); each style is now baked into its curve, non-colour styles in
  * their own List scope, and legends show the styled colours. */
@@ -1132,6 +1154,7 @@ int main(void) {
     TEST(test_show_keeps_each_plot_style);
     TEST(test_style_directive_symbols);
     TEST(test_lighter_darker);
+    TEST(test_single_curve_styles);
     TEST(test_plot_style_per_curve);
     TEST(test_export_pdf_exact_coordinates);
     TEST(test_export_pdf_options_and_directives);

@@ -286,7 +286,10 @@ Expr* plot3d_style(Expr* style, size_t i, size_t count);
  * curve with its own List scope. */
 Expr* plot_curve_style(const Expr* style, size_t i, const Expr* base, bool* scoped);
 
-/* The colour a curve style draws in (the first colour inside a Directive),
+/* Select from per-series styles, or combine a flat list on a single series. */
+Expr* plot_series_style(const Expr* style, size_t i, size_t count, const Expr* base, bool* scoped);
+
+/* The colour a curve style draws in (the last colour inside a Directive),
  * else a copy of `base`. Owned. Used for legend swatches. */
 Expr* plot_style_color(const Expr* directive, const Expr* base);
 

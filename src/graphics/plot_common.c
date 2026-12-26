@@ -1097,6 +1097,13 @@ Expr* plot_curve_style(const Expr* style, size_t i, const Expr* base, bool* scop
     return resolve_style(s, base, scoped);
 }
 
+Expr* plot_series_style(const Expr* style, size_t i, size_t count, const Expr* base, bool* scoped) {
+    if (count == 1 && head_named(style, SYM_List) && style->data.function.arg_count
+        && !head_named(style->data.function.args[0], SYM_List))
+        return resolve_style(style, base, scoped);
+    return plot_curve_style(style, i, base, scoped);
+}
+
 static Expr* plot3d_base_color(size_t i, size_t count) {
     if (count > 1) return palette_color(i);
     Expr* rgb[3] = { expr_new_real(0.4), expr_new_real(0.7), expr_new_real(1.0) };
@@ -1126,8 +1133,8 @@ Expr* plot3d_style(Expr* style, size_t i, size_t count) {
 Expr* plot_style_color(const Expr* directive, const Expr* base) {
     if (is_color_head(directive)) return expr_copy((Expr*)directive);
     if (head_named(directive, SYM_Directive) || head_named(directive, SYM_List)) {
-        for (size_t i = 0; i < directive->data.function.arg_count; i++) {
-            const Expr* a = directive->data.function.args[i];
+        for (size_t i = directive->data.function.arg_count; i > 0; i--) {
+            const Expr* a = directive->data.function.args[i - 1];
             if (is_color_head(a)) return expr_copy((Expr*)a);
         }
     }

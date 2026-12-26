@@ -365,6 +365,9 @@ Out[2]= Thickness[Tiny]
 ```
 
 ## Directive
+On a single curve or dataset, `Plot`, `ParametricPlot` and `ListPlot` combine
+a flat list such as `PlotStyle -> {Red, Thick}` in order. A list of lists
+or several curves selects one style per curve, cycling when needed.
 A `PlotStyle` list of several styles is baked into each curve's primitives, and
 the renderer and the PDF writer apply none of them as a base style -- so
 `PlotStyle -> {Directive[Red, Thickness[0.02]], Directive[Blue]}` no longer

@@ -857,7 +857,7 @@ static Expr* build_plot_primitives(Expr** bodies, size_t nfun, Expr* var,
         Expr* curve_color = single_color;
         if (multi || sopts->plot_style) {
             Expr* base = multi ? palette_color(fi) : plot_default_color();
-            styles[fi] = plot_curve_style(sopts->plot_style, fi, base, &scoped[fi]);
+            styles[fi] = plot_series_style(sopts->plot_style, fi, nfun, base, &scoped[fi]);
             expr_free(base);
             curve_color = styles[fi];
         }
@@ -1091,12 +1091,16 @@ Expr* builtin_plot(Expr* res) {
     if (!prim_list) prim_list = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
 
     Expr* legend_meta = NULL;
-    if (sopts.plot_style) {
-        Expr* base = plot_default_color();
-        legend_meta = build_legend_meta_styled(legends, bodies, nfun, base, sopts.plot_style);
+    if (legends && nfun == 1 && sopts.plot_style) {
+        bool scoped;
+        Expr* base = head_is(sopts.plot_style, SYM_List) && sopts.plot_style->data.function.arg_count > 1
+                   ? palette_color(0) : plot_default_color();
+        Expr* style = plot_series_style(sopts.plot_style, 0, 1, base, &scoped);
+        legend_meta = build_legend_meta_resolved(legends, bodies, 1, &style);
+        expr_free(style);
         expr_free(base);
     } else {
-        legend_meta = build_legend_meta(legends, bodies, nfun, single_color);
+        legend_meta = build_legend_meta_styled(legends, bodies, nfun, single_color, sopts.plot_style);
     }
     expr_free(legends);
     expr_free(single_color);
