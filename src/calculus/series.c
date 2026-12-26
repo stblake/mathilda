@@ -482,6 +482,8 @@ typedef struct {
 static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx);
 static SeriesObj* series_plus_via_carrier(Expr* e, SeriesCtx* ctx);
 static SeriesObj* so_copy(const SeriesObj* a);
+static bool so_has_algebraic(Expr* e);
+static Expr* so_canon_coef(Expr* c, const Expr* x);
 static SeriesObj* so_from_seriesdata(Expr* sd);
 static int64_t so_first_nonzero_exp(SeriesObj* s, int64_t from_exp);
 
@@ -1057,7 +1059,7 @@ static SeriesObj* so_mul(SeriesObj* a, SeriesObj* b) {
         }
     }
     for (size_t idx = 0; idx < r->coef_count; idx++)
-        so_set_coef(r, idx, coef_cancel(expr_copy(r->coefs[idx])));
+        so_set_coef(r, idx, so_canon_coef(coef_cancel(expr_copy(r->coefs[idx])), r->x));
     so_free(aa); so_free(bb);
     return r;
 }
@@ -1219,9 +1221,95 @@ static bool so_is_purely_numeric(Expr* e) {
  * (E^a, Sqrt[2], Complex[..], Sin[a]) becomes a fresh symbol, the same one for
  * equal subexpressions.  so_atoms_restore puts them back.  NULL when an
  * inexact number is met (the FLINT path is exact). */
-typedef struct { Expr** atom; Expr** sym; size_t n, cap; } SoAtoms;
+typedef struct { int64_t n, d; } SoRat;            /* n/d, d > 0 */
+
+static bool so_rat_norm(SoRat* r) {
+    if (r->d == 0) return false;
+    if (r->d < 0) { if (r->n == INT64_MIN || r->d == INT64_MIN) return false; r->n = -r->n; r->d = -r->d; }
+    int64_t g = gcd_i64(r->n, r->d);
+    if (g > 1) { r->n /= g; r->d /= g; }
+    return true;
+}
+
+/* An Integer or a Rational of int64 parts. */
+static bool so_rat_of(const Expr* e, SoRat* r) {
+    if (e->type == EXPR_INTEGER) { r->n = e->data.integer; r->d = 1; return true; }
+    if (has_symbol_head((Expr*)e, "Rational") && e->data.function.arg_count == 2 &&
+        e->data.function.args[0]->type == EXPR_INTEGER &&
+        e->data.function.args[1]->type == EXPR_INTEGER) {
+        r->n = e->data.function.args[0]->data.integer;
+        r->d = e->data.function.args[1]->data.integer;
+        return so_rat_norm(r);
+    }
+    return false;
+}
+
+typedef struct {
+    Expr** atom; Expr** sym; size_t n, cap;
+    /* DAG memo: a coefficient built by a recurrence shares subtrees, and its
+     * TREE size can be exponential in its node count (R6-D04b), so each
+     * distinct node is atomized once and its result shared. */
+    Expr** mk; Expr** mv; size_t mcap, mn;
+} SoAtoms;
+
+static Expr* so_atomize_node(Expr* e, SoAtoms* t);
+
+static size_t so_ptr_hash(const Expr* e, size_t mask) {
+    uintptr_t u = (uintptr_t)e;
+    u ^= u >> 17; u *= (uintptr_t)0x9E3779B97F4A7C15ULL; u ^= u >> 29;
+    return (size_t)u & mask;
+}
 
 static Expr* so_atomize(Expr* e, SoAtoms* t) {
+    if (e->type != EXPR_FUNCTION) return so_atomize_node(e, t);
+    if (t->mcap) {
+        size_t k = so_ptr_hash(e, t->mcap - 1);
+        while (t->mk[k]) {
+            if (t->mk[k] == e) return t->mv[k] ? expr_copy(t->mv[k]) : NULL;
+            k = (k + 1) & (t->mcap - 1);
+        }
+    }
+    Expr* r = so_atomize_node(e, t);
+    if (2 * (t->mn + 1) > t->mcap) {
+        size_t nc = t->mcap ? 2 * t->mcap : 256;
+        Expr** nk = calloc(nc, sizeof(Expr*));
+        Expr** nv = calloc(nc, sizeof(Expr*));
+        for (size_t i = 0; i < t->mcap; i++) {
+            if (!t->mk[i]) continue;
+            size_t k = so_ptr_hash(t->mk[i], nc - 1);
+            while (nk[k]) k = (k + 1) & (nc - 1);
+            nk[k] = t->mk[i]; nv[k] = t->mv[i];
+        }
+        free(t->mk); free(t->mv);
+        t->mk = nk; t->mv = nv; t->mcap = nc;
+    }
+    size_t k = so_ptr_hash(e, t->mcap - 1);
+    while (t->mk[k]) k = (k + 1) & (t->mcap - 1);
+    t->mk[k] = expr_copy(e);                    /* keeps the key alive */
+    t->mv[k] = r ? expr_copy(r) : NULL;
+    t->mn++;
+    return r;
+}
+
+/* The placeholder symbol of the atom a (consumed); the same one for equal
+ * atoms. */
+static Expr* so_atom_symbol(Expr* a, SoAtoms* t) {
+    for (size_t i = 0; i < t->n; i++)
+        if (expr_eq(t->atom[i], a)) { expr_free(a); return expr_copy(t->sym[i]); }
+    if (t->n == t->cap) {
+        t->cap = t->cap ? 2 * t->cap : 8;
+        t->atom = realloc(t->atom, t->cap * sizeof(Expr*));
+        t->sym = realloc(t->sym, t->cap * sizeof(Expr*));
+    }
+    char name[64];
+    snprintf(name, sizeof name, "Series`Private`atom%zu", t->n);
+    t->atom[t->n] = a;
+    t->sym[t->n] = mk_symbol(name);
+    t->n++;
+    return expr_copy(t->sym[t->n - 1]);
+}
+
+static Expr* so_atomize_node(Expr* e, SoAtoms* t) {
     switch (e->type) {
         case EXPR_INTEGER: case EXPR_BIGINT: case EXPR_SYMBOL:
             return expr_copy(e);
@@ -1251,19 +1339,23 @@ static Expr* so_atomize(Expr* e, SoAtoms* t) {
                 return r;
             }
             if (internal_contains_inexact(e)) return NULL;
-            for (size_t i = 0; i < t->n; i++)
-                if (expr_eq(t->atom[i], e)) return expr_copy(t->sym[i]);
-            if (t->n == t->cap) {
-                t->cap = t->cap ? 2 * t->cap : 8;
-                t->atom = realloc(t->atom, t->cap * sizeof(Expr*));
-                t->sym = realloc(t->sym, t->cap * sizeof(Expr*));
+            /* b^(p/q) and b^-k are powers of ONE atom, b^(1/q) / b^(-1/q) /
+             * b^-1: the radicals of a branch-point expansion (Sqrt[1 + x],
+             * (1 + x)^(-3/2), ...) otherwise become a separate generator each,
+             * well past what a polynomial context holds. */
+            if (h == SYM_Power && na == 2) {
+                SoRat ex;
+                if (so_rat_of(e->data.function.args[1], &ex) && (ex.d > 1 || ex.n < 0) &&
+                    ex.n != INT64_MIN && !(ex.d == 1 && ex.n == -1)) {
+                    int64_t k = ex.n < 0 ? -ex.n : ex.n;
+                    Expr* root = mk_power(expr_copy(e->data.function.args[0]),
+                                          ex.d > 1 ? make_rational(ex.n < 0 ? -1 : 1, ex.d)
+                                                   : expr_new_integer(-1));
+                    Expr* sym = so_atom_symbol(root, t);
+                    return k == 1 ? sym : mk_power(sym, expr_new_integer(k));
+                }
             }
-            char name[64];
-            snprintf(name, sizeof name, "Series`Private`atom%zu", t->n);
-            t->atom[t->n] = expr_copy(e);
-            t->sym[t->n] = mk_symbol(name);
-            t->n++;
-            return expr_copy(t->sym[t->n - 1]);
+            return so_atom_symbol(expr_copy(e), t);
         }
         default:
             return NULL;                         /* Real, MPFR, String, ... */
@@ -1288,6 +1380,11 @@ static Expr* so_atoms_restore(Expr* e, const SoAtoms* t) {
 static void so_atoms_free(SoAtoms* t) {
     for (size_t i = 0; i < t->n; i++) { expr_free(t->atom[i]); expr_free(t->sym[i]); }
     free(t->atom); free(t->sym);
+    for (size_t i = 0; i < t->mcap; i++) {
+        if (t->mk[i]) expr_free(t->mk[i]);
+        if (t->mv[i]) expr_free(t->mv[i]);
+    }
+    free(t->mk); free(t->mv);
 }
 
 /* so_inv_symbolic_poly's numerators on FLINT (flint_series_inv_numerators):
@@ -1296,7 +1393,13 @@ static void so_atoms_free(SoAtoms* t) {
 static bool so_inv_numerators_flint(SeriesObj* a, size_t N, Expr** c) {
     size_t na = a->coef_count < N ? a->coef_count : N;
     if (na == 0) return false;
-    SoAtoms t = { NULL, NULL, 0, 0 };
+    /* Radicals and Root objects become independent generators here, so their
+     * relations (Sqrt[b]^2 = b) are never applied and the numerators swell:
+     * such coefficients take the Expr recurrence, which canonicalises each
+     * term in its algebraic tower (so_canon_coef). */
+    for (size_t i = 0; i < na; i++)
+        if (so_has_algebraic(a->coefs[i])) return false;
+    SoAtoms t = { NULL, NULL, 0, 0, NULL, NULL, 0, 0 };
     Expr** pa = malloc(na * sizeof(Expr*));
     bool ok = true;
     for (size_t i = 0; i < na && ok; i++) {
@@ -1330,8 +1433,9 @@ static SeriesObj* so_inv_symbolic_poly(SeriesObj* a, size_t N) {
     if (N > 1 && !native) a0p[1] = expr_new_integer(1);
     for (size_t k = native ? N : 1; k < N; k++) {
         if (so_poll_abort()) break;              /* the flag poisons the result */
-        if (k >= 2) a0p[k] = simp(mk_fn1("Expand", mk_times(expr_copy(a0p[k - 1]),
-                                                           expr_copy(a->coefs[0]))));
+        if (k >= 2) a0p[k] = so_canon_coef(simp(mk_fn1("Expand", mk_times(expr_copy(a0p[k - 1]),
+                                                                         expr_copy(a->coefs[0])))),
+                                           a->x);
         size_t pc = 0;
         Expr** parts = calloc(k, sizeof(Expr*));
         for (size_t i = 1; i <= k; i++) {
@@ -1345,11 +1449,11 @@ static SeriesObj* so_inv_symbolic_poly(SeriesObj* a, size_t N) {
         else if (pc == 1) sum = parts[0];
         else              sum = expr_new_function(mk_symbol("Plus"), parts, pc);
         free(parts);
-        Expr* ck = simp(mk_fn1("Expand", mk_times(expr_new_integer(-1), sum)));
+        Expr* ck = so_canon_coef(simp(mk_fn1("Expand", mk_times(expr_new_integer(-1), sum))), a->x);
         c[k] = ck ? ck : expr_new_integer(0);
         got = k + 1;
     }
-    int64_t r_order = a->order - 2 * a->nmin;
+    int64_t r_order = -a->nmin + (int64_t)N;    /* = a->order - 2 nmin for the full N */
     SeriesObj* r = so_alloc(a->x, a->x0, -a->nmin, r_order, a->den);
     for (size_t k = 0; k < got; k++) {
         Expr* bk = is_lit_zero(c[k]) ? c[k]
@@ -1531,6 +1635,12 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
         if (is_lit_zero(a->coefs[i])) continue;
         if (!so_is_purely_numeric(a->coefs[i])) { coefs_all_numeric = false; break; }
     }
+    /* Symbolic coefficients enter the recurrences in canonical form
+     * (so_canon_coef): a phase or radical coefficient left as built makes
+     * every term computed from it larger than the last. */
+    if (!coefs_all_numeric)
+        for (size_t i = 0; i < a->coef_count; i++)
+            a->coefs[i] = so_canon_coef(a->coefs[i], a->x);
     if (!coefs_all_numeric && N > N_plain) return so_inv_symbolic_poly(a, N);
 #define SO_INV_PLAIN_GROWTH 2000
     Expr** b = calloc(N, sizeof(Expr*));
@@ -1592,7 +1702,7 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
         free(parts);
         Expr* neg_over_a0 = mk_times(expr_new_integer(-1),
                                      mk_times(expr_copy(inv_a0), sum));
-        b[k] = simp(neg_over_a0);
+        b[k] = so_canon_coef(simp(neg_over_a0), a->x);
         if (!b[k]) b[k] = expr_new_integer(0);
         /* Strategy switch, not a cap: the plain recurrence keeps every b_k
          * unexpanded, which reads well for a short expansion but nests the
@@ -1618,7 +1728,7 @@ static SeriesObj* so_inv(SeriesObj* a_in) {
     }
     expr_free(inv_a0);
 
-    int64_t r_order = a->order - 2 * a->nmin;
+    int64_t r_order = -a->nmin + (int64_t)N;    /* = a->order - 2 nmin for the full N */
     SeriesObj* r = so_alloc(a->x, a->x0, -a->nmin, r_order, a->den);
     for (size_t i = 0; i < N; i++) {
         if (i < r->coef_count) so_set_coef(r, i, b[i]);
@@ -2224,6 +2334,77 @@ static bool expr_contains_radical(Expr* e) {
     return true;
 }
 
+/* A radical (Power[b, p/q]) or a Root object anywhere in e. */
+static bool so_has_algebraic(Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL && e->data.function.head->data.symbol.name == SYM_Root)
+        return true;
+    if (expr_contains_radical(e)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (so_has_algebraic(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* A STRATEGY threshold (presentation-neutral): an algebraic coefficient past
+ * this many leaves is put in the canonical form of its algebraic tower. */
+#define SO_CANON_LEAVES 200
+
+/* The coefficient c (consumed) in a canonical form, where an expression tree
+ * would swell:
+ *   - c depends on the expansion variable x (a branch phase kept symbolic,
+ *     Sqrt[-1 - x]/Sqrt[1 + x] at x0 = -1, constant on each side): always.
+ *     Such a coefficient is an element of Q(x)(radicals), and products of
+ *     phases come back as rational functions that cancel -- 1 - 2/(1 + x) -
+ *     2 x/(1 + x) is -1 -- which no evaluation rule applies, so every term
+ *     built from them grew with its index;
+ *   - c free of x, carrying radicals or Root objects, past SO_CANON_LEAVES.
+ * The field arithmetic of K = Q(params)(radicals) (flint_algebraic_field_
+ * canonical, the engine behind RootReduce) applies Sqrt[b]^2 = b and the
+ * cancellation; a rational function of x alone (a phase squared) is reduced
+ * by Together over Q(x), and one with a transcendental kernel (Log[x]) is
+ * left as it is.  A 712-leaf
+ * phase power is 37 leaves canonical.  At a branch point with radical
+ * coefficients (the one-sided limits of a Trager ArcTanh term, R6-D04b) the
+ * expansion otherwise swelled without bound: this, not a cap, keeps each term
+ * cheap.  Kept as computed when the canonical form is not available or not
+ * smaller. */
+/* Does x occur in e only under Plus, Times and Power (no kernel such as
+ * Log[x] or Sin[x] around it)? */
+static bool so_x_algebraic_only(const Expr* e, const Expr* x) {
+    if (e->type != EXPR_FUNCTION) return true;
+    const Expr* h = e->data.function.head;
+    const char* n = h->type == EXPR_SYMBOL ? h->data.symbol.name : NULL;
+    if (n != SYM_Plus && n != SYM_Times && n != SYM_Power && !expr_free_of((Expr*)e, (Expr*)x))
+        return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!so_x_algebraic_only(e->data.function.args[i], x)) return false;
+    return true;
+}
+
+static Expr* so_canon_coef(Expr* c, const Expr* x) {
+    if (!c || c->type != EXPR_FUNCTION) return c;
+    /* x-dependence through a kernel (Log[x] beside a Laurent term) is not a
+     * phase: such a coefficient keeps its spelling. */
+    bool dep = x && !expr_free_of(c, (Expr*)x);
+    if (dep && !so_x_algebraic_only(c, x)) return c;
+    bool alg = so_has_algebraic(c);
+    if (!dep && (!alg || so_leaf_count(c) <= SO_CANON_LEAVES)) return c;
+    int64_t lc = so_leaf_count(c);
+    Expr* r = alg ? flint_algebraic_field_canonical(c) : flint_rational_together(c);
+    if (r && so_leaf_count(r) <= lc) { expr_free(c); return r; }
+    if (r) expr_free(r);
+    /* Out of the fast kernels' scope (I and Sqrt[2] beside a rational
+     * function of x): the general Together -- for an algebraic phase only;
+     * a coefficient carrying Log[x] or another kernel keeps its spelling
+     * (flint_rational_together declines it above). */
+    if (dep && alg) {
+        r = simp(mk_fn1("Together", expr_copy(c)));
+        if (r && so_leaf_count(r) <= lc) { expr_free(c); return r; }
+        if (r) expr_free(r);
+    }
+    return c;
+}
+
 /* Distribute-and-collect any radical-bearing coefficients in place, so they
  * stay compact (Sqrt[2]*(a+b Sqrt[2]) -> a Sqrt[2] + 2b) instead of nesting
  * deeper on every composition step (issue #41). Expand performs exactly the
@@ -2240,7 +2421,7 @@ static void so_normalize_radical_coefs(SeriesObj* s) {
     for (size_t i = 0; i < s->coef_count; i++) {
         if (so_leaf_count(s->coefs[i]) > 128 || expr_contains_radical(s->coefs[i])) {
             Expr* e = s->coefs[i];
-            s->coefs[i] = simp(mk_fn1("Expand", e));
+            s->coefs[i] = so_canon_coef(simp(mk_fn1("Expand", e)), s->x);
         }
     }
 }
@@ -11788,29 +11969,6 @@ out:
  * by a symbol), so the recursion ends; the expansion fallback ends by the
  * argument above (finite valuation, or the zero test).
  * -------------------------------------------------------------------------- */
-typedef struct { int64_t n, d; } SoRat;            /* n/d, d > 0 */
-
-static bool so_rat_norm(SoRat* r) {
-    if (r->d == 0) return false;
-    if (r->d < 0) { if (r->n == INT64_MIN || r->d == INT64_MIN) return false; r->n = -r->n; r->d = -r->d; }
-    int64_t g = gcd_i64(r->n, r->d);
-    if (g > 1) { r->n /= g; r->d /= g; }
-    return true;
-}
-
-/* An Integer or a Rational of int64 parts. */
-static bool so_rat_of(const Expr* e, SoRat* r) {
-    if (e->type == EXPR_INTEGER) { r->n = e->data.integer; r->d = 1; return true; }
-    if (has_symbol_head((Expr*)e, "Rational") && e->data.function.arg_count == 2 &&
-        e->data.function.args[0]->type == EXPR_INTEGER &&
-        e->data.function.args[1]->type == EXPR_INTEGER) {
-        r->n = e->data.function.args[0]->data.integer;
-        r->d = e->data.function.args[1]->data.integer;
-        return so_rat_norm(r);
-    }
-    return false;
-}
-
 static bool so_rat_add(SoRat a, SoRat b, SoRat* out) {
     int64_t x, y, n, d;
     if (ci_mul_i64(a.n, b.d, &x) || ci_mul_i64(b.n, a.d, &y) || ci_add_i64(x, y, &n) ||

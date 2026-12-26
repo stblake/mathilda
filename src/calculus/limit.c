@@ -73,7 +73,13 @@
 /* Configuration                                                           */
 /* ---------------------------------------------------------------------- */
 
-/* Starting order for series-based evaluation; doubled up to the cap. */
+/* Orders of the series probe: first the leading term alone (order 0), then
+ * LIMIT_SERIES_START_ORDER, doubled up to the cap.  Series returns every term
+ * it is asked for, so asking for four orders where the constant term already
+ * decides the limit pays for three orders of coefficients -- at a branch point
+ * with radical coefficients (the one-sided limits of a Trager ArcTanh term)
+ * those are the whole cost: seconds to minutes for what order 0 settles in
+ * milliseconds. */
 #define LIMIT_SERIES_START_ORDER   4
 #define LIMIT_SERIES_MAX_ORDER    32
 
@@ -1718,9 +1724,9 @@ static Expr* series_probe_limit(Expr* f_use, Expr* x_use, Expr* x0_use,
     Expr* result = NULL;
     bool stuck = false;
     if (sheeted_out) *sheeted_out = false;
-    for (int64_t k = LIMIT_SERIES_START_ORDER;
+    for (int64_t k = 0;
          k <= LIMIT_SERIES_MAX_ORDER;
-         k *= 2) {
+         k = k == 0 ? LIMIT_SERIES_START_ORDER : 2 * k) {
         Expr* spec = expr_new_function(
             mk_sym("List"),
             (Expr*[]){ expr_copy(x_use), expr_copy(x0_use), mk_int(k) }, 3);
@@ -1753,7 +1759,11 @@ static Expr* series_probe_limit(Expr* f_use, Expr* x_use, Expr* x0_use,
          * Sqrt[x^2]/x of Sqrt[x^2]), escalating to higher order won't help
          * and is expensive (O(k^3) for common heads). Short-circuit and hand
          * off to the caller / the later layers. */
-        stuck = (result == NULL) && s && expr_contains(s, x_use);
+        /* The order-0 probe only looks for a leading term that settles the
+         * limit at once; one that does not (a Puiseux prefactor outside the
+         * SeriesData, a term that needs a higher order) is not "stuck" --
+         * the probe goes on to LIMIT_SERIES_START_ORDER as it always did. */
+        stuck = k > 0 && (result == NULL) && s && expr_contains(s, x_use);
         if (result && sheeted_out) *sheeted_out = series_coefs_mention(s, x_use);
         expr_free(s);
         if (result) break;

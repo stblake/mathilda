@@ -983,14 +983,133 @@ static Expr* kx_mpoly_to_expr(const fmpq_mpoly_t P, const fmpq_mpoly_ctx_struct*
     return r;
 }
 
+/* DAG-aware conversion for the series numerators.  Series coefficients are
+ * expression DAGs (expr_copy shares a subtree by reference), and one built by
+ * a recurrence can have a TREE size exponential in its node count; walking it
+ * as a tree (kx_collect / kx_to_mpoly) then never finishes -- the one-sided
+ * limit of ArcTanh at a branch point (R6-D04b) spent minutes in that walk.
+ * These visit each distinct node once: a pointer-keyed table remembers the
+ * nodes already collected and the polynomial already computed for each. */
+typedef struct {
+    const Expr** key;
+    fmpq_mpoly_struct* val;     /* NULL for the collect pass's visited set */
+    size_t cap, n;
+} DagMemo;
+
+static size_t dag_hash(const Expr* e, size_t mask) {
+    uintptr_t u = (uintptr_t)e;
+    u ^= u >> 17; u *= (uintptr_t)0x9E3779B97F4A7C15ULL; u ^= u >> 29;
+    return (size_t)u & mask;
+}
+
+/* Index of e (inserting it when absent: *fresh = 1), or (size_t)-1 on OOM. */
+static size_t dag_slot(DagMemo* m, const Expr* e, const fmpq_mpoly_ctx_struct* ctx, int* fresh) {
+    *fresh = 0;
+    if (2 * (m->n + 1) > m->cap) {
+        size_t nc = m->cap ? 2 * m->cap : 256;
+        const Expr** nk = calloc(nc, sizeof(Expr*));
+        fmpq_mpoly_struct* nv = ctx ? flint_malloc(sizeof(fmpq_mpoly_struct) * nc) : NULL;
+        if (!nk || (ctx && !nv)) { free(nk); if (nv) flint_free(nv); return (size_t)-1; }
+        for (size_t i = 0; i < m->cap; i++) {
+            if (!m->key[i]) continue;
+            size_t k = dag_hash(m->key[i], nc - 1);
+            while (nk[k]) k = (k + 1) & (nc - 1);
+            nk[k] = m->key[i];
+            if (ctx) nv[k] = m->val[i];          /* struct move */
+        }
+        free(m->key);
+        if (m->val) flint_free(m->val);
+        m->key = nk; m->val = nv; m->cap = nc;
+    }
+    size_t k = dag_hash(e, m->cap - 1);
+    while (m->key[k] && m->key[k] != e) k = (k + 1) & (m->cap - 1);
+    if (!m->key[k]) {
+        m->key[k] = e;
+        m->n++;
+        *fresh = 1;
+        if (ctx) fmpq_mpoly_init(m->val + k, ctx);
+    }
+    return k;
+}
+
+static void dag_free(DagMemo* m, const fmpq_mpoly_ctx_struct* ctx) {
+    if (m->val)
+        for (size_t i = 0; i < m->cap; i++)
+            if (m->key[i]) fmpq_mpoly_clear(m->val + i, ctx);
+    free(m->key);
+    if (m->val) flint_free(m->val);
+    memset(m, 0, sizeof *m);
+}
+
+/* kx_collect, each distinct node once. */
+static int dag_collect(Expr* e, KxGens* g, DagMemo* seen) {
+    if (e->type == EXPR_FUNCTION) {
+        int fresh;
+        if (dag_slot(seen, e, NULL, &fresh) == (size_t)-1) return 0;
+        if (!fresh) return 1;
+        const Expr* h = e->data.function.head;
+        const char* n = (h && h->type == EXPR_SYMBOL) ? h->data.symbol.name : NULL;
+        size_t na = e->data.function.arg_count;
+        if (n == SYM_Plus || n == SYM_Times) {
+            for (size_t i = 0; i < na; i++)
+                if (!dag_collect(e->data.function.args[i], g, seen)) return 0;
+            return 1;
+        }
+        if (n == SYM_Power) {
+            if (na != 2) return 0;
+            const Expr* x = e->data.function.args[1];
+            if (x->type != EXPR_INTEGER || x->data.integer < 0) return 0;
+            return dag_collect(e->data.function.args[0], g, seen);
+        }
+    }
+    size_t nk = 0;
+    return kx_collect(e, g, &nk);
+}
+
+/* kx_to_mpoly, each distinct node once (its polynomial is remembered). */
+static int dag_to_mpoly(Expr* e, fmpq_mpoly_t out, const fmpq_mpoly_ctx_struct* ctx, KxGens* g,
+                        DagMemo* memo) {
+    const Expr* h = (e->type == EXPR_FUNCTION) ? e->data.function.head : NULL;
+    const char* n = (h && h->type == EXPR_SYMBOL) ? h->data.symbol.name : NULL;
+    if (n != SYM_Plus && n != SYM_Times && n != SYM_Power) return kx_to_mpoly(e, out, ctx, g);
+    int fresh;
+    size_t k = dag_slot(memo, e, ctx, &fresh);
+    if (k == (size_t)-1) return 0;
+    if (!fresh) { fmpq_mpoly_set(out, memo->val + k, ctx); return 1; }
+    fmpq_mpoly_t acc, t;
+    fmpq_mpoly_init(acc, ctx); fmpq_mpoly_init(t, ctx);
+    int ok = 1;
+    if (n == SYM_Power) {
+        ok = dag_to_mpoly(e->data.function.args[0], t, ctx, g, memo) &&
+             bridge_qpow(acc, t, (ulong)e->data.function.args[1]->data.integer, ctx);
+    } else {
+        if (n == SYM_Plus) fmpq_mpoly_zero(acc, ctx); else fmpq_mpoly_one(acc, ctx);
+        for (size_t i = 0; i < e->data.function.arg_count && ok; i++) {
+            ok = dag_to_mpoly(e->data.function.args[i], t, ctx, g, memo);
+            if (!ok) break;
+            if (n == SYM_Plus) fmpq_mpoly_add(acc, acc, t, ctx);
+            else fmpq_mpoly_mul(acc, acc, t, ctx);
+        }
+    }
+    if (ok) {
+        /* the table may have grown during the recursion: find the slot again */
+        k = dag_slot(memo, e, ctx, &fresh);
+        if (k == (size_t)-1) ok = 0;
+        else { fmpq_mpoly_set(memo->val + k, acc, ctx); fmpq_mpoly_set(out, acc, ctx); }
+    }
+    fmpq_mpoly_clear(acc, ctx); fmpq_mpoly_clear(t, ctx);
+    return ok;
+}
+
 /* The numerators of a truncated series inverse (see flint_bridge.h). */
 
 int flint_series_inv_numerators(Expr* const* a, size_t na, size_t N, Expr** c_out) {
     if (na == 0 || N == 0) return 0;
     KxGens g; memset(&g, 0, sizeof g);
-    size_t nkern = 0;
+    DagMemo seen; memset(&seen, 0, sizeof seen);
     for (size_t i = 0; i < na; i++)
-        if (!kx_collect(a[i], &g, &nkern)) { kx_free(&g); return 0; }
+        if (!dag_collect(a[i], &g, &seen)) { dag_free(&seen, NULL); kx_free(&g); return 0; }
+    dag_free(&seen, NULL);
     if (g.n > BRIDGE_CTX_LEX_CAP) { kx_free(&g); return 0; }
     const fmpq_mpoly_ctx_struct* ctx = bridge_ctx_lex((slong)g.n);
     size_t m = na < N ? na : N;                 /* a_0 .. a_(m-1) matter */
@@ -999,7 +1118,11 @@ int flint_series_inv_numerators(Expr* const* a, size_t na, size_t N, Expr** c_ou
     for (size_t i = 0; i < m; i++) fmpq_mpoly_init(P + i, ctx);
     for (size_t k = 0; k < N; k++) fmpq_mpoly_init(C + k, ctx);
     int ok = 1;
-    for (size_t i = 0; i < m && ok; i++) ok = kx_to_mpoly(a[i], P + i, ctx, &g);
+    {
+        DagMemo memo; memset(&memo, 0, sizeof memo);
+        for (size_t i = 0; i < m && ok; i++) ok = dag_to_mpoly(a[i], P + i, ctx, &g, &memo);
+        dag_free(&memo, ctx);
+    }
     if (ok && fmpq_mpoly_is_zero(P + 0, ctx)) ok = 0;
     if (ok) {
         /* P_i <- a_i a0^(i-1) for i >= 1 (a0 kept in P_0 for the powers). */
