@@ -6948,7 +6948,143 @@ static Expr* integrate_definite_inexact_infinite(Expr* res) {
     return num;
 }
 
+/* ---- A limit that names the integration variable (issue #225) ----------
+ *
+ * The variable of a definite integral is local to its integrand (and to the
+ * limits of the specs inside it), so Integrate[f[t], {t, 0, t}] is
+ * Integrate[f[u], {u, 0, t}] with the t of the limit free.  Run as written, the
+ * definite stages read the limit's t as the variable: the Newton-Leibniz stage
+ * threw the answer away as a leaked antiderivative and an improper-integral
+ * stage returned the value at an infinite limit (Integrate[E^(-t), {t, 0, t}]
+ * was 1).  intg_scope_bound_vars renames such a variable to a fresh t$nnn
+ * (mth_scratch_symbol, reclaimed afterwards) in the integrand and in the limits
+ * of the specs it encloses; the user's Assumptions keep naming the free t. */
+
+static bool intg_mentions_sym(const Expr* e, const char* name) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (intg_mentions_sym(e->data.function.head, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (intg_mentions_sym(e->data.function.args[i], name)) return true;
+    return false;
+}
+
+/* `e` with every occurrence of the symbol `name` replaced by `to`; a new tree
+ * that shares every untouched subtree (expr_copy is a reference). */
+static Expr* intg_rename_sym(Expr* e, const char* name, Expr* to) {
+    if (e->type == EXPR_SYMBOL && e->data.symbol.name == name) return expr_copy(to);
+    if (e->type != EXPR_FUNCTION || !intg_mentions_sym(e, name)) return expr_copy(e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = intg_rename_sym(e->data.function.args[i], name, to);
+    Expr* out = expr_new_function(intg_rename_sym(e->data.function.head, name, to), a, n);
+    free(a);
+    return out;
+}
+
+#define INTG_MAX_RENAMED 8
+
+/* The renames in force, innermost last, for integrate_display_form: fresh
+ * name -> the user's name (both interned).  A nested definite integral may push
+ * more; the depth is a TimeConstrained unwind counter. */
+#define INTG_RENAME_STACK 32
+static int g_intg_renamed_n = 0;
+static const char* g_intg_renamed_fresh[INTG_RENAME_STACK];
+static const char* g_intg_renamed_orig[INTG_RENAME_STACK];
+
+Expr* integrate_display_form(Expr* e) {
+    Expr* out = expr_copy(e);
+    for (int i = g_intg_renamed_n - 1; i >= 0; i--) {
+        if (!intg_mentions_sym(out, g_intg_renamed_fresh[i])) continue;
+        Expr* orig = expr_new_symbol(g_intg_renamed_orig[i]);
+        Expr* back = intg_rename_sym(out, g_intg_renamed_fresh[i], orig);
+        expr_free(orig);
+        expr_free(out);
+        out = back;
+    }
+    return out;
+}
+
+/* A copy of the definite call `res` in which each spec variable that occurs
+ * in its own limits is renamed, or NULL when none does.  The fresh names are
+ * stored in fresh[0..*nfresh), and the names they replace in orig[] (interned;
+ * the returned call keeps the symbols alive).  A variable that an inner spec
+ * binds again is left alone. */
+static Expr* intg_scope_bound_vars(Expr* res, const char** fresh, const char** orig,
+                                   size_t* nfresh) {
+    *nfresh = 0;
+    if (res->type != EXPR_FUNCTION) return NULL;
+    size_t argc = res->data.function.arg_count;
+    size_t ns = 0;
+    while (1 + ns < argc && integrate_line_is_contour_spec(res->data.function.args[1 + ns])) ns++;
+    Expr* cur = NULL;
+    for (size_t k = 1; k <= ns && *nfresh < INTG_MAX_RENAMED; k++) {
+        Expr* work = cur ? cur : res;
+        Expr* sp = work->data.function.args[k];
+        if (!head_is(sp, SYM_List) || sp->data.function.arg_count < 2) continue;
+        Expr* x = sp->data.function.args[0];
+        if (x->type != EXPR_SYMBOL) continue;
+        const char* xn = x->data.symbol.name;
+        bool in_limits = false;
+        for (size_t i = 1; i < sp->data.function.arg_count && !in_limits; i++)
+            in_limits = intg_mentions_sym(sp->data.function.args[i], xn);
+        if (!in_limits) continue;
+        bool rebound = false;
+        for (size_t j = k + 1; j <= ns && !rebound; j++) {
+            Expr* sj = work->data.function.args[j];
+            rebound = head_is(sj, SYM_List) && sj->data.function.arg_count >= 1 &&
+                      sj->data.function.args[0]->type == EXPR_SYMBOL &&
+                      sj->data.function.args[0]->data.symbol.name == xn;
+        }
+        if (rebound) continue;
+        Expr* s = mth_scratch_symbol(xn);
+        Expr** a = malloc(argc * sizeof(Expr*));
+        a[0] = eval_and_free(intg_rename_sym(work->data.function.args[0], xn, s));
+        for (size_t j = 1; j < argc; j++) {
+            Expr* sj = work->data.function.args[j];
+            if (j < k || j > ns) { a[j] = expr_copy(sj); continue; }
+            size_t m = sj->data.function.arg_count;
+            Expr** b = malloc(m * sizeof(Expr*));
+            for (size_t i = 0; i < m; i++) {
+                Expr* p = sj->data.function.args[i];
+                if (j == k) b[i] = i == 0 ? expr_copy(s) : expr_copy(p);
+                else b[i] = i == 0 ? expr_copy(p) : eval_and_free(intg_rename_sym(p, xn, s));
+            }
+            a[j] = expr_new_function(expr_copy(sj->data.function.head), b, m);
+            free(b);
+        }
+        Expr* next = expr_new_function(expr_copy(work->data.function.head), a, argc);
+        free(a);
+        orig[*nfresh] = xn;
+        fresh[(*nfresh)++] = s->data.symbol.name;
+        expr_free(s);
+        if (cur) expr_free(cur);
+        cur = next;
+    }
+    return cur;
+}
+
 static Expr* integrate_definite_scoped(Expr* res) {
+    {
+        const char* fresh[INTG_MAX_RENAMED];
+        const char* orig[INTG_MAX_RENAMED];
+        size_t nfresh = 0;
+        Expr* res2 = intg_scope_bound_vars(res, fresh, orig, &nfresh);
+        if (res2) {
+            int saved_n = g_intg_renamed_n;
+            for (size_t i = 0; i < nfresh && g_intg_renamed_n < INTG_RENAME_STACK; i++) {
+                g_intg_renamed_fresh[g_intg_renamed_n] = fresh[i];
+                g_intg_renamed_orig[g_intg_renamed_n++] = orig[i];
+            }
+            Expr* r = integrate_definite_scoped(res2);
+            g_intg_renamed_n = saved_n;
+            /* a value still naming a renamed variable is not an answer */
+            for (size_t i = 0; r && i < nfresh; i++)
+                if (intg_mentions_sym(r, fresh[i])) { expr_free(r); r = NULL; }
+            expr_free(res2);
+            return r;
+        }
+    }
     if (g_integrate_definite_depth == 0) {
         Expr* ri = integrate_definite_inexact_infinite(res);
         if (ri) return ri;
@@ -8574,6 +8710,7 @@ void integrate_init(void) {
      * must not leave the definite depth raised, or every later Integrate::nonelem
      * would be deferred forever. */
     tc_register_unwind_counter(&g_integrate_definite_depth);
+    tc_register_unwind_counter(&g_intg_renamed_n);
     tc_register_unwind_counter(&g_integrate_pinned);
     tc_register_unwind_counter(integrate_idiv_defer_counter());
     /* Raised around speculative quadratures all over DSolve; a TimeConstrained abort

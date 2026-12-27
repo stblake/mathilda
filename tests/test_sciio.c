@@ -423,11 +423,37 @@ static void test_netcdf(void)
 
 /* ======================================================================= GRIB */
 
+#ifdef USE_ECCODES
+/* The directory of ecCodes' sample messages, or NULL.  codes_samples_path
+ * gives a search path, colon-separated once ECCODES_SAMPLES_PATH is set (the
+ * variable's directories come first); the first entry that holds the sample
+ * the tests read is used. */
+static const char* grib_samples_dir(void)
+{
+    static char dir[1024];
+    const char* path = codes_samples_path(NULL);
+    while (path && *path) {
+        const char* end = strchr(path, ':');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        if (n > 0 && n < sizeof dir - 32) {
+            char probe[1100];
+            struct stat st;
+            memcpy(dir, path, n);
+            dir[n] = '\0';
+            snprintf(probe, sizeof probe, "%s/regular_ll_sfc_grib2.tmpl", dir);
+            if (stat(probe, &st) == 0) return dir;
+        }
+        path = end ? end + 1 : NULL;
+    }
+    return NULL;
+}
+#endif
+
 static void test_grib(void)
 {
 #ifdef USE_ECCODES
     char buf[2048];
-    const char* samples = codes_samples_path(NULL);
+    const char* samples = grib_samples_dir();
     /* ecCodes' own sample messages (edition 1 and 2, regular and reduced grids) */
     if (samples) {
         snprintf(buf, sizeof buf, "Import[\"%s/regular_ll_sfc_grib2.tmpl\", {\"GRIB\", \"Dimensions\"}] === {{31, 16}}", samples);
@@ -447,6 +473,14 @@ static void test_grib(void)
         snprintf(buf, sizeof buf, "Module[{d = Import[\"%s/reduced_gg_pl_32_grib2.tmpl\", {\"GRIB\", \"Data\", 1}]}, "
                  "PackedArrayQ[d] && ArrayDepth[d] === 1]", samples);
         sciio_check_true(buf, __FILE__, __LINE__);
+    } else {
+        /* an ecCodes whose compiled-in paths are gone (an install moved after
+         * it was built) cannot decode anything: say so, not a skip */
+        const char* p = codes_samples_path(NULL);
+        fprintf(stderr, "ecCodes sample messages not found in \"%s\" "
+                "(set ECCODES_SAMPLES_PATH and ECCODES_DEFINITION_PATH, or reinstall ecCodes)\n",
+                p ? p : "");
+        sciio_check_true("False", __FILE__, __LINE__);
     }
 
     /* round trips: exact (IEEE packing) in both editions, several messages */

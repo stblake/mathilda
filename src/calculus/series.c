@@ -5174,12 +5174,18 @@ static bool series_leading_monomial(Expr* g, Expr* x, Expr* x0, const AssumeCtx*
     return ok;
 }
 
+/* Nesting depth of series_split_symbolic_powers (it recurses through the
+ * expander, at most 4 deep).  File-scope so series_init can register it with
+ * the TimeConstrained unwind registry: a deadline that fires inside the pass
+ * skips the decrement, and a depth left raised disabled the pass for the rest
+ * of the session. */
+static int g_split_powers_depth = 0;
+
 static Expr* series_split_symbolic_powers(Expr* f, Expr* x, Expr* x0, int64_t n,
                                           bool leading_only, const AssumeCtx* assume,
                                           bool* handled) {
-    static int depth = 0;
     *handled = false;
-    if (!is_lit_zero(x0) || depth > 4) return NULL;
+    if (!is_lit_zero(x0) || g_split_powers_depth > 4) return NULL;
     bool is_times = has_symbol_head(f, "Times");
     size_t m = is_times ? f->data.function.arg_count : 1;
     Expr** fac = is_times ? f->data.function.args : &f;
@@ -5221,7 +5227,7 @@ static Expr* series_split_symbolic_powers(Expr* f, Expr* x, Expr* x0, int64_t n,
     Expr** rest = calloc(2 * nw, sizeof(Expr*));
     size_t npre = 0, nrest = 0;
     bool ok = true;
-    depth++;
+    g_split_powers_depth++;
     for (size_t i = 0; ok && i < nw; i++) {
         Expr* a = work[i];
         if (!series_symbolic_power(a, x)) { rest[nrest++] = expr_copy(a); continue; }
@@ -5263,7 +5269,7 @@ static Expr* series_split_symbolic_powers(Expr* f, Expr* x, Expr* x0, int64_t n,
             out = mk_times(pf, s);
         }
     }
-    depth--;
+    g_split_powers_depth--;
     for (size_t i = 0; i < npre; i++) expr_free(pre[i]);
     for (size_t i = 0; i < nrest; i++) expr_free(rest[i]);
     for (size_t i = 0; i < nw; i++) expr_free(work[i]);
@@ -14440,6 +14446,7 @@ void series_init(void) {
     /* restored on a TimeConstrained timeout unwind (a deadline check can fire
      * inside the expander that g_apply_unary_depth guards) */
     tc_register_unwind_counter(&g_apply_unary_depth);
+    tc_register_unwind_counter(&g_split_powers_depth);
     symtab_add_builtin("SeriesData", builtin_seriesdata);
     symtab_get_def("SeriesData")->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("O", builtin_O);

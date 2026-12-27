@@ -4670,6 +4670,21 @@ In[1]:= Integrate[1/Sqrt[x^2 + 2 x + 2], x]; Integrate`VerificationStats[]
 Out[1]= {04 QuadraticRadicals -> {Pass -> 1, PassPowerExpand -> 0, Inconclusive -> 0, Fail -> 0, Skipped -> 0, Seconds -> 0.0112}}
 ```
 
+### The variable of a definite integral is local (issue #225; v0.7476)
+
+The variable of `Integrate[f, {x, a, b}]` belongs to the integrand (and to the
+limits of any spec written after it), not to its own limits. So in
+`Integrate[E^(-t), {t, 0, t}]` the `t` of the upper limit is free, and the value
+is `1 - E^(-t)`, the same as `Integrate[E^(-u), {u, 0, t}]`. When a limit
+mentions the spec's own variable, the definite driver renames that variable to a
+fresh `t$nnn` in the integrand and in the limits of the specs inside it, and
+integrates that. A value that still names the fresh symbol is discarded, and the
+call stays as written. `Assumptions` keep naming the free `t`, and
+`Integrate::idiv` names the variable as the user wrote it. In an iterated
+integral, `Integrate[x y, {x, 0, x}, {y, 0, x}]` is `x^4/8`: the inner limit's
+`x` is the outer variable, and the outer limit's `x` is free. A variable that an
+inner spec binds again (`{t, 0, t}, {t, 0, 1}`) is left alone.
+
 ### Definite integration (Newton-Leibniz)
 
 `Integrate[f, {x, xmin, xmax}]` gives the definite integral by the

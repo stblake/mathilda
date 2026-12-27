@@ -84,6 +84,13 @@ extern int g_integrate_no_hypergeometric;
  * once per top-level cascade) and the message.  Borrows `f` and `x`. */
 void integrate_announce_nonelementary(Expr* f, Expr* x);
 
+/* A definite integral whose limit names its own variable runs with the
+ * variable renamed to a fresh t$nnn (issue #225).  A diagnostic that prints
+ * part of the problem passes it through here first: the result is a new
+ * expression with every active renamed variable mapped back to the name the
+ * user wrote (a plain reference to `e` when none is active).  Borrows `e`. */
+Expr* integrate_display_form(Expr* e);
+
 /* Registers `Integrate` in the symbol table along with its docstring
  * and attributes.  Also calls `intrat_init()` to register every
  * `Integrate`...` package builtin so they are available before the

@@ -520,6 +520,38 @@ static void test_nl_pythagorean_symbolic_coefficient(void) {
     check_nomsg("Integrate[Cos[v]^2 Cos[2 v], {v, 0, 2 Pi}]", "1/2 Pi");
 }
 
+/* Issue #225: the variable of a definite integral is local, so its name may
+ * appear in its own limits; the t of the limit is then free.  These used to
+ * give the value at an infinite limit (Integrate[E^(-t), {t, 0, t}] was 1) or
+ * stay unevaluated.  Values from the reference (equal forms). */
+static void test_limit_names_variable(void) {
+    check_eq("Integrate[E^(-t), {t, 0, t}]", "1 - E^(-t)");
+    check_eq("Integrate[E^(-t) Sin[t], {t, 0, t}]", "1/2 - (Cos[t] + Sin[t])/(2 E^t)");
+    check_eq("Integrate[E^(-t), {t, 0, 2 t}]", "1 - E^(-2 t)");
+    check_eq("Integrate[1, {t, 0, t}]", "t");
+    check_eq("Integrate[2 t, {t, 0, t}]", "t^2");
+    check_eq("Integrate[Sin[t], {t, 0, t}]", "1 - Cos[t]");
+    check_eq("Integrate[1, {t, t, 1}]", "1 - t");
+    check_eq("Integrate[t, {t, t, t^2}]", "-1/2 t^2 + 1/2 t^4");
+    check_eq("Integrate[E^(-t^2), {t, -t, t}]", "Sqrt[Pi] Erf[t]");
+    check_eq("Integrate[1/t, {t, 1, t}, Assumptions -> t > 1]", "Log[t]");
+    check_eq("Integrate[Exp[-s t], {t, 0, t}]", "1/s - 1/(E^(s t) s)");
+    /* the same as with another name for the variable */
+    check_eq("Integrate[1/(1 + t^2), {t, 0, t}] === Integrate[1/(1 + x^2), {x, 0, t}]", "True");
+    /* a contour spec */
+    check_eq("Integrate[t, {t, 0, I t}]", "-1/2 t^2");
+    check_eq("Integrate[t, {t, 0, t, 2 t}]", "2 t^2");
+    /* iterated: an inner limit naming the outer variable is bound by it; an
+     * outer limit naming it is free */
+    check_eq("Integrate[x y, {x, 0, x}, {y, 0, x}]", "1/8 x^4");
+    check_eq("Integrate[t y, {t, 0, t}, {y, 0, t}]", "1/8 t^4");
+    check_eq("Integrate[t, {t, 0, 1}, {t, 0, t}]", "1/6");
+    /* an integral that does not close stays as written, with no t$nnn */
+    check_eq("Integrate[f[t], {t, 0, t}]", "Integrate[f[t], {t, 0, t}]");
+    check_eq("Quiet[Integrate[1/t^2, {t, -1, t}, Assumptions -> t > 1]]",
+             "Integrate[1/t^2, {t, -1, t}, Assumptions -> t > 1]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -555,6 +587,7 @@ int main(void) {
     TEST(test_nl_exponential_denominator);
     TEST(test_nl_assuming_default_assumptions);
     TEST(test_nl_pythagorean_symbolic_coefficient);
+    TEST(test_limit_names_variable);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }
