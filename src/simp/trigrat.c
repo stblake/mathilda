@@ -41,6 +41,10 @@
  *      Sech/Csch.
  *  10. Final leaf-count gate: return only if STRICTLY smaller than the
  *      input. Otherwise return NULL.
+ *  11. On a win, the multiple-angle contraction: each group of addends
+ *      sharing a trig-free factor is re-expressed with TrigReduce (the
+ *      Fourier basis, dual to the single-angle normal form above) when that
+ *      is strictly smaller -- Sin[5 y], not 16 Cos[y]^4 Sin[y] - ... .
  */
 
 #include "trigrat.h"
@@ -56,6 +60,7 @@
 #include "simp.h"
 #include "sym_names.h"
 #include "flint_qqbar.h"
+#include "trig_fourier.h"
 
 /* ----------------------------------------------------------------------- */
 /* Tunables                                                                */
@@ -1473,6 +1478,233 @@ static bool tr_contains_algebraic_root(const Expr* e) {
     return false;
 }
 
+/* ----------------------------------------------------------------------- */
+/* Multiple-angle contraction of the result (issue #292).                 */
+/*                                                                         */
+/* The normal form above is computed in the SINGLE-angle basis: a compound */
+/* argument is TrigExpand'ed (Sin[5 y] -> 16 Cos[y]^4 Sin[y] - ...), and   */
+/* the ideal reduction leaves a polynomial in Sin[u], Cos[u].  That is the */
+/* right basis to compute in, not always the right one to present: the    */
+/* result of D[Integrate[...]] residuals came back as                      */
+/*   x^2 Cos[y] + Sin[y] - 12 Cos[y]^2 Sin[y] + 16 Cos[y]^4 Sin[y]         */
+/* where x^2 Cos[y] + Sin[5 y] is the same function, and since this stage  */
+/* returns ahead of the bottom-up search nothing contracted it.            */
+/*                                                                         */
+/* The dual basis is the Fourier one, {Cos[k u], Sin[k u]}, and TrigReduce */
+/* is the change of basis.  It is chosen PER GROUP: the addends of a Plus  */
+/* are grouped by their trig-free factor (x^2, Log[x], 1, ...), each       */
+/* group's trig polynomial is reduced, and the reduced form replaces the   */
+/* group only when it is strictly smaller -- x Sin[y]^2 stays while the    */
+/* Sin[5 y] group beside it contracts (a whole-expression TrigReduce would */
+/* also turn x Sin[y]^2 into x/2 - x Cos[2 y]/2).  Fractions and powers    */
+/* are entered (numerator and denominator are Plus factors of a Times).    */
+/*                                                                         */
+/* Cost: only reached when the stage has already won, and only when some  */
+/* addend carries a trig monomial of degree >= 2 (below that nothing can   */
+/* contract): one TrigReduce of each small group.                          */
+/* ----------------------------------------------------------------------- */
+
+static bool tr_is_trig_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    return h == SYM_Sin || h == SYM_Cos || h == SYM_Sinh || h == SYM_Cosh;
+}
+
+/* True when e contains a Sin/Cos/Sinh/Cosh anywhere. */
+static bool tr_has_trig(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (tr_is_trig_head(e)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (tr_has_trig(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Degree of one factor in the trig kernels: Sin[u] -> 1, Cos[u]^k -> k. */
+static int64_t tr_term_trig_degree(const Expr* t);
+static int64_t tr_factor_trig_degree(const Expr* f) {
+    if (tr_is_trig_head(f)) return 1;
+    if (f && f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL
+        && f->data.function.head->data.symbol.name == SYM_Plus) {
+        int64_t d = 0;                       /* Log[x] (4 Cos[y]^2 Sin[y] - Sin[y]) */
+        for (size_t i = 0; i < f->data.function.arg_count; i++) {
+            int64_t di = tr_term_trig_degree(f->data.function.args[i]);
+            if (di > d) d = di;
+        }
+        return d;
+    }
+    if (f && f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL
+        && f->data.function.head->data.symbol.name == SYM_Power
+        && f->data.function.arg_count == 2 && tr_is_trig_head(f->data.function.args[0])
+        && f->data.function.args[1]->type == EXPR_INTEGER)
+        return f->data.function.args[1]->data.integer;
+    return 0;
+}
+
+static bool tr_head_is(const Expr* e, const char* h) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == h;
+}
+
+/* Total trig degree of an addend (a product of factors, or one factor). */
+static int64_t tr_term_trig_degree(const Expr* t) {
+    if (!tr_head_is(t, SYM_Times)) return tr_factor_trig_degree(t);
+    int64_t d = 0;
+    for (size_t i = 0; i < t->data.function.arg_count; i++)
+        d += tr_factor_trig_degree(t->data.function.args[i]);
+    return d;
+}
+
+/* True when some Plus in e has an addend of trig degree >= 2: the cheap gate
+ * in front of the contraction. */
+static bool tr_contractible(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (tr_head_is(e, SYM_Plus)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (tr_term_trig_degree(e->data.function.args[i]) >= 2) return true;
+        return false;
+    }
+    if (tr_head_is(e, SYM_Times) || tr_head_is(e, SYM_Power)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (tr_contractible(e->data.function.args[i])) return true;
+    }
+    return false;
+}
+
+/* Split an addend into its trig-free factor (*key) and the rest (*trig, which
+ * carries the numeric coefficient).  Both owned; *key is 1 when there is no
+ * trig-free factor. */
+static void tr_split_trig(const Expr* t, Expr** key, Expr** trig) {
+    size_t n = tr_head_is(t, SYM_Times) ? t->data.function.arg_count : 1;
+    const Expr* const* f = tr_head_is(t, SYM_Times)
+        ? (const Expr* const*)t->data.function.args : &t;
+    Expr** kf = malloc(sizeof(Expr*) * n);
+    Expr** tf = malloc(sizeof(Expr*) * n);
+    size_t nk = 0, nt = 0;
+    for (size_t i = 0; i < n; i++) {
+        bool num = f[i]->type == EXPR_INTEGER || f[i]->type == EXPR_BIGINT
+                || f[i]->type == EXPR_REAL || tr_head_is(f[i], SYM_Rational)
+                || tr_head_is(f[i], SYM_Complex);
+        if (num || tr_has_trig(f[i])) tf[nt++] = expr_copy((Expr*)f[i]);
+        else kf[nk++] = expr_copy((Expr*)f[i]);
+    }
+    *key = nk == 0 ? tr_int(1) : nk == 1 ? kf[0]
+         : expr_new_function(expr_new_symbol(SYM_Times), kf, nk);
+    *trig = nt == 0 ? tr_int(1) : nt == 1 ? tf[0]
+          : expr_new_function(expr_new_symbol(SYM_Times), tf, nt);
+    free(kf); free(tf);
+}
+
+static Expr* tr_contract(const Expr* e);
+
+/* Group the addends of a Plus by trig-free factor; contract each group whose
+ * TrigReduce is strictly smaller, keep the others' addends as they were. */
+static Expr* tr_contract_plus(const Expr* e) {
+    size_t n = e->data.function.arg_count;
+    Expr** keys = malloc(sizeof(Expr*) * n);
+    Expr** trigs = malloc(sizeof(Expr*) * n);
+    int* grp = malloc(sizeof(int) * n);
+    bool* done = calloc(n, sizeof(bool));
+    for (size_t i = 0; i < n; i++) {
+        /* every addend joins its key's group: -x belongs with 2 x Cos[y]^2
+         * (together x Cos[2 y]), and -1 with Cosh[y]^2 */
+        tr_split_trig(e->data.function.args[i], &keys[i], &trigs[i]);
+        grp[i] = (int)i;
+        for (size_t j = 0; j < i && keys[i]; j++)
+            if (grp[j] == (int)j && expr_eq(keys[j], keys[i])) { grp[i] = (int)j; break; }
+    }
+    size_t cap = n;
+    Expr** out = malloc(sizeof(Expr*) * cap);
+    size_t no = 0;
+    bool changed = false;
+    for (size_t i = 0; i < n; i++) {
+        if (done[i]) continue;
+        /* the group led by i */
+        size_t m = 0;
+        int64_t maxdeg = 0;
+        for (size_t j = i; j < n; j++)
+            if (grp[j] == (int)i) {
+                m++;
+                int64_t d = tr_term_trig_degree(trigs[j]);
+                if (d > maxdeg) maxdeg = d;
+            }
+        /* the group's trig polynomial in the Fourier basis (trig_fourier.c),
+         * distributed over the key: the stage's result stays a flat sum, the
+         * shape it always had (a product (..)/2 sent the post-passes into a
+         * nested zero-factor Simplify, 8 ms on a 1.5 ms input) */
+        Expr** red = NULL;
+        size_t nred = 0;
+        bool take = false;
+        if (maxdeg >= 2) {
+            Expr** parts = malloc(sizeof(Expr*) * m);
+            size_t k = 0, s_old = 0;
+            for (size_t j = i; j < n; j++)
+                if (grp[j] == (int)i) {
+                    parts[k++] = expr_copy(trigs[j]);
+                    s_old += simp_default_complexity(e->data.function.args[j]);
+                }
+            Expr* sum = m == 1 ? parts[0]
+                      : expr_new_function(expr_new_symbol(SYM_Plus), parts, m);
+            free(parts);
+            if (trig_fourier_terms(sum, keys[i], &red, &nred)) {
+                size_t s_new = 0;
+                for (size_t r = 0; r < nred; r++) s_new += simp_default_complexity(red[r]);
+                take = s_new < s_old;
+                if (!take) {
+                    for (size_t r = 0; r < nred; r++) expr_free(red[r]);
+                    free(red);
+                    red = NULL;
+                }
+            }
+            expr_free(sum);
+        }
+        if (take) {
+            if (no + nred > cap) {
+                cap = no + nred + n;
+                out = realloc(out, sizeof(Expr*) * cap);
+            }
+            for (size_t r = 0; r < nred; r++) out[no++] = red[r];
+            free(red);
+            changed = true;
+            for (size_t j = i; j < n; j++)
+                if (grp[j] == (int)i) done[j] = true;
+        } else {
+            for (size_t j = i; j < n; j++)
+                if (grp[j] == (int)i) {
+                    out[no++] = expr_copy(e->data.function.args[j]);
+                    done[j] = true;
+                }
+        }
+    }
+    for (size_t i = 0; i < n; i++) { expr_free(keys[i]); expr_free(trigs[i]); }
+    free(keys); free(trigs); free(grp); free(done);
+    Expr* r;
+    if (changed) {
+        r = evaluate_and_free_plus(out, no);
+    } else {
+        for (size_t i = 0; i < no; i++) expr_free(out[i]);
+        r = expr_copy((Expr*)e);
+    }
+    free(out);
+    return r;
+}
+
+/* The contraction of e: a Plus is regrouped, a Times or Power entered (the
+ * numerator and denominator of a fraction).  Owned; a copy when nothing
+ * contracts. */
+static Expr* tr_contract(const Expr* e) {
+    if (tr_head_is(e, SYM_Plus)) return tr_contract_plus(e);
+    if ((tr_head_is(e, SYM_Times) || tr_head_is(e, SYM_Power)) && tr_contractible(e)) {
+        size_t n = e->data.function.arg_count;
+        Expr** a = malloc(sizeof(Expr*) * n);
+        for (size_t i = 0; i < n; i++) a[i] = tr_contract(e->data.function.args[i]);
+        Expr* r = eval_and_free(expr_new_function(expr_copy(e->data.function.head), a, n));
+        free(a);
+        return r;
+    }
+    return expr_copy((Expr*)e);
+}
+
 static Expr* simp_trig_rational_impl(const Expr* input,
                                      const AssumeCtx* ctx,
                                      const Expr* complexity_func) {
@@ -1624,6 +1856,15 @@ static Expr* simp_trig_rational_impl(const Expr* input,
     /* Step 10: strict leaf-count gate. */
     size_t out_score = simp_default_complexity(evald);
     if (out_score < in_score) {
+        /* Step 11: present it in multiple angles where that is smaller. */
+        if (tr_contractible(evald)) {
+            Expr* con = tr_contract(evald);
+            if (con && simp_default_complexity(con) < out_score) {
+                expr_free(evald);
+                return con;
+            }
+            expr_free(con);
+        }
         return evald;
     }
     expr_free(evald);

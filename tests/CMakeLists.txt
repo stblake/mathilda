@@ -844,6 +844,7 @@ set(COMMON_SRC
     ../src/replace.c
     ${CMAKE_SOURCE_DIR}/../src/simp/trigsimp.c
     ${CMAKE_SOURCE_DIR}/../src/simp/trigrat.c
+    ${CMAKE_SOURCE_DIR}/../src/simp/trig_fourier.c
     ${CMAKE_SOURCE_DIR}/../src/simp/radrat.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_constfield.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_bessel.c

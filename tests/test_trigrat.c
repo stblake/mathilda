@@ -15,6 +15,7 @@
 #include "test_utils.h"
 #include "symtab.h"
 #include "core.h"
+#include "trig_fourier.h"
 #include <time.h>
 
 #define TEST(func) do { printf("Running test: %s\n", #func); func(); } while(0)
@@ -217,6 +218,121 @@ void test_trigrat_half_angle_preserved(void) {
                    "1/2 Tan[1/2 x]", 0);
 }
 
+/* ---- Fourier (multiple-angle) contraction, issue #292 ---- */
+
+/* trig_fourier_terms(poly, key) must be an identity: TrigToExp of
+ * (sum of the terms) - key*poly ExpandAll's to exactly 0 (an exact test in
+ * exponentials, for circular and hyperbolic kernels alike).  `want` (or NULL) is the
+ * expected InputForm of the sum, for the presentation cases. */
+static void check_fourier(const char* poly_s, const char* key_s, const char* want) {
+    Expr* pe = parse_expression(poly_s);
+    Expr* poly = evaluate(pe);
+    Expr* ke = parse_expression(key_s);
+    Expr* key = evaluate(ke);
+    Expr** t = NULL;
+    size_t nt = 0;
+    bool ok = trig_fourier_terms(poly, key, &t, &nt);
+    if (!ok) { printf("FAIL: trig_fourier_terms declined %s\n", poly_s); ASSERT(ok); }
+    Expr* sum = expr_new_function(expr_new_symbol("Plus"), t, nt);
+    free(t);
+    Expr* sumv = evaluate(sum);
+    Expr* diff = expr_new_function(expr_new_symbol("ExpandAll"), (Expr*[]){
+        expr_new_function(expr_new_symbol("TrigToExp"), (Expr*[]){
+            expr_new_function(expr_new_symbol("Subtract"), (Expr*[]){
+                expr_copy(sumv),
+                expr_new_function(expr_new_symbol("Times"), (Expr*[]){ expr_copy(key), expr_copy(poly) }, 2)
+            }, 2) }, 1) }, 1);
+    Expr* dv = evaluate(diff);
+    char* ds = expr_to_string(dv);
+    if (strcmp(ds, "0") != 0) {
+        char* ss = expr_to_string(sumv);
+        printf("FAIL: Fourier form of %s is %s; residual %s\n", poly_s, ss, ds);
+        free(ss);
+        ASSERT_STR_EQ(ds, "0");
+    }
+    if (want) {
+        Expr* we = parse_expression(want);
+        Expr* wv = evaluate(we);
+        if (!expr_eq(wv, sumv)) {
+            char* ss = expr_to_string(sumv);
+            printf("FAIL: Fourier form of %s is %s, expected %s\n", poly_s, ss, want);
+            ASSERT_STR_EQ(ss, want);
+        }
+        expr_free(we); expr_free(wv);
+    }
+    free(ds);
+    expr_free(pe); expr_free(poly); expr_free(ke); expr_free(key);
+    expr_free(sum); expr_free(sumv); expr_free(diff); expr_free(dv);
+}
+
+static void check_fourier_declines(const char* poly_s) {
+    Expr* pe = parse_expression(poly_s);
+    Expr* poly = evaluate(pe);
+    Expr* key = expr_new_integer(1);
+    Expr** t = NULL;
+    size_t nt = 0;
+    bool ok = trig_fourier_terms(poly, key, &t, &nt);
+    if (ok) { printf("FAIL: trig_fourier_terms accepted %s\n", poly_s); ASSERT(!ok); }
+    expr_free(pe); expr_free(poly); expr_free(key);
+}
+
+void test_trig_fourier_identity(void) {
+    check_fourier("Sin[y] - 12 Cos[y]^2 Sin[y] + 16 Cos[y]^4 Sin[y]", "1", "Sin[5 y]");
+    check_fourier("2 Cos[y]^2 - 1", "x", "x Cos[2 y]");
+    check_fourier("4 Cos[y]^2 Sin[y] - Sin[y]", "Log[x]", "Log[x] Sin[3 y]");
+    check_fourier("Sin[y]^2", "1", "1/2 - Cos[2 y]/2");
+    check_fourier("Sin[x] Cos[y]", "1", "Sin[x - y]/2 + Sin[x + y]/2");
+    check_fourier("Sin[a] Cos[b] + Cos[a] Sin[b]", "1", "Sin[a + b]");
+    check_fourier("Cos[a] Cos[b] + Sin[a] Sin[b]", "1", "Cos[a - b]");
+    check_fourier("Sin[y]^2 + Cos[y]^2", "z", "z");
+    check_fourier("Sin[y]^7 Cos[y]^4 - 3/7 Cos[y]^9", "1", NULL);
+    check_fourier("(Sin[x] + 2 Cos[y])^3 (1 - Sin[x] Cos[x])", "1", NULL);
+    check_fourier("(2 + I) Sin[y]^3 + I Cos[y]", "1", NULL);
+    check_fourier("Sin[2 y]^2 Cos[y]", "1", NULL);
+    check_fourier("Sin[x + y] Cos[x - y]", "1", NULL);
+    /* hyperbolic */
+    check_fourier("2 Cosh[y]^2 - 1", "1", "Cosh[2 y]");
+    check_fourier("Cosh[y]^2 - Sinh[y]^2", "1", "1");
+    check_fourier("4 Sinh[y]^3 + 3 Sinh[y]", "1", "Sinh[3 y]");
+    check_fourier("Sinh[x] Cosh[y]^3 - 5 Sinh[y]^2", "w", NULL);
+    /* identically zero: no terms */
+    check_fourier("Sin[2 y] - 2 Sin[y] Cos[y] + 0", "1", "0");
+}
+
+void test_trig_fourier_declines(void) {
+    check_fourier_declines("Sin[y] Cosh[y]");              /* circular with hyperbolic */
+    check_fourier_declines("Sqrt[2] Sin[y]^2");            /* inexact-free but not rational */
+    check_fourier_declines("0.5 Sin[y]^2");                /* a machine coefficient */
+    check_fourier_declines("x Sin[y]^2");                  /* a non-trig factor */
+    check_fourier_declines("Sin[y]^(-2)");                 /* a negative power */
+    check_fourier_declines("Tan[y]^2");                    /* not a Sin/Cos kernel */
+}
+
+/* Through Simplify: the trig-rational stage presents its result in multiple
+ * angles where that is smaller (issue #292), per group of addends. */
+void test_trigrat_multiple_angle_contraction(void) {
+    assert_eval_eq("Module[{f}, f[x_, y_] = Integrate[x ((t x)^2 + 2 t x Sin[t y]) + "
+                   "y (Sin[5 t y] + (t x)^2 Cos[t y]), {t, 0, 1}]; "
+                   "Simplify[{D[f[x, y], x], D[f[x, y], y]}] == "
+                   "Simplify[{x^2 + 2 x Sin[y], x^2 Cos[y] + Sin[5 y]}]]", "True", 0);
+    const char* pad = "((4 (-(y Cos[y]) + Sin[y]))/y^3 + (2 (2 y Cos[y] + (-2 + y^2) Sin[y]))/y^3 "
+                      "- (2 Cos[y] + (-2 + y^2) Cos[y])/y^2 - (2 Sin[y])/y + Cos[y])";
+    char buf[1024];
+    snprintf(buf, sizeof buf, "Simplify[%s + Log[x] Sin[3 y] + Sin[5 y] + Cos[2 y] x] === "
+             "x Cos[2 y] + Log[x] Sin[3 y] + Sin[5 y]", pad);
+    assert_eval_eq(buf, "True", 0);
+    /* idempotent */
+    snprintf(buf, sizeof buf, "With[{r = Simplify[%s + x^2 Cos[y] + Sin[5 y]]}, "
+             "r === x^2 Cos[y] + Sin[5 y] && Simplify[r] === r]", pad);
+    assert_eval_eq(buf, "True", 0);
+    /* hyperbolic, and a flat sum (no nested zero-factor Simplify) */
+    snprintf(buf, sizeof buf, "Simplify[%s + Sinh[3 y] + Sinh[y]^2 + z Cosh[2 y]] === "
+             "-1/2 + Cosh[2 y]/2 + z Cosh[2 y] + Sinh[3 y]", pad);
+    assert_eval_eq(buf, "True", 0);
+    snprintf(buf, sizeof buf, "Simplify[%s + Sin[5 y]]", pad);
+    assert_eval_leak_free(buf);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -235,6 +351,9 @@ int main(void) {
     TEST(test_trigrat_sqrt_cot_rational_combos);
     TEST(test_trigrat_double_angle_preserved);
     TEST(test_trigrat_half_angle_preserved);
+    TEST(test_trig_fourier_identity);
+    TEST(test_trig_fourier_declines);
+    TEST(test_trigrat_multiple_angle_contraction);
 
     printf("All trigrat tests passed!\n");
     return 0;
