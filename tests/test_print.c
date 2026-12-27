@@ -835,6 +835,30 @@ void test_latex_rational_exact() {
               "-9223372036854775808/5 + a");
 }
 
+/* Issue #304: the notebook's typeset forms had no arm for an arbitrary-
+ * precision real, so Hypergeometric2F1[1, 1, 2, 2.0`11] = a - b I showed as
+ * "+i" (both parts EMPTY); a negative imaginary part printed "a+-b i", and a
+ * machine exponent %g's "e-25". */
+void test_latex_complex_and_mpfr() {
+    check_tex("1.5`11", "1.5000000000", NULL);
+    check_tex("x - 1.5`11", "-1.5000000000+x", NULL);
+    check_tex("x - 1.5`11 y", "x-1.5000000000\\,y", NULL);
+    check_tex("x^2.5`11", "x^{2.5000000000}", NULL);
+    check_tex("1.5`11 - 2.5`11 I", "1.5000000000-2.5000000000i", NULL);
+    check_tex("Hypergeometric2F1[1, 1, 2, 2.0`11]",
+              "-5.5825834521\\times 10^{-25}-1.5707963268i", NULL);
+    check_tex("1.5 - 2.5 I", "1.5-2.5i", NULL);
+    check_tex("1.5*^-25 + 2.5 I", "1.5\\times 10^{-25}+2.5i", NULL);
+    check_tex("{3.5*^30, 2.5*^7}", "\\{3.5\\times 10^{30}, 2.5\\times 10^7\\}", NULL);
+    check_tex("1 - I/2", "1-\\frac{1}{2}i", NULL);
+    check_tex("3 - I", "3-i", NULL);
+    check_tex("-I", "-i", NULL);
+    check_tex("(1 + 2 I) x", "(1+2i)\\,x", NULL);
+    check_tex("2 I x", "2i\\,x", NULL);
+    check_tex("(2 I)^x", "(2i)^{x}", NULL);
+    check_tex("x^-1.5", "x^{-1.5}", NULL);
+}
+
 void test_latex_integer_coefficient_over_denominator() {
     /* gh #143: Simplify[4 Cos[4x]^2/(1 - Sin[4x])^2 - 4 Sin[4x]/(1 - Sin[4x])]
      * is -4/(-1 + Sin[4 x]) = Times[-4, Power[-1 + Sin[4 x], -1]]. The
@@ -946,6 +970,7 @@ int main() {
     TEST(test_selectable_standardform);
     TEST(test_latex_integer_coefficient_over_denominator);
     TEST(test_latex_rational_exact);
+    TEST(test_latex_complex_and_mpfr);
     TEST(test_radical_body_unbracketed);
     TEST(test_texform_fraction_parenthesisation);
     TEST(test_texform_pure_functions);

@@ -111,5 +111,6 @@ Detailed feature-addition and bug-fix notes, organized by week (Mon – Sun, key
 | 2026-12-07 → 2026-12-13 | [`changelog/2026-12-07.md`](docs/spec/changelog/2026-12-07.md) |
 | 2026-12-14 → 2026-12-20 | [`changelog/2026-12-14.md`](docs/spec/changelog/2026-12-14.md) |
 | 2026-12-21 → 2026-12-27 | [`changelog/2026-12-21.md`](docs/spec/changelog/2026-12-21.md) |
+| 2026-12-28 → 2027-01-03 | [`changelog/2026-12-28.md`](docs/spec/changelog/2026-12-28.md) |
 
 New entries land in the file for the current week (use the Monday-date of that week as the filename, format `YYYY-MM-DD.md`). When a change touches a built-in's documented behavior, the corresponding `docs/spec/builtins/*.md` file is updated as well; the changelog records the rationale and timing.

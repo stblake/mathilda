@@ -222,6 +222,16 @@ static int expr_prec(const Expr* e) {
     if (e->type == EXPR_INTEGER || e->type == EXPR_REAL ||
         e->type == EXPR_BIGINT  || e->type == EXPR_SYMBOL ||
         e->type == EXPR_STRING)  return PREC_ATOM;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR)    return PREC_ATOM;
+#endif
+    /* Complex[a, b] is typeset a + b i, a sum, so a product or power holding
+     * it brackets it: (1+2 i) x. With a the exact 0 it is b i, which a product
+     * need not bracket (2 i x) but a power's base must ((2 i)^x). */
+    if (head_is(e, SYM_Complex) && e->data.function.arg_count == 2) {
+        const Expr* re = e->data.function.args[0];
+        return (re->type == EXPR_INTEGER && re->data.integer == 0) ? PREC_POW : PREC_ADD;
+    }
     if (head_is(e, SYM_Plus))    return PREC_ADD;
     if (head_is(e, SYM_Times))   return PREC_MUL;
     if (head_is(e, SYM_Power))   return PREC_POW;
@@ -352,6 +362,53 @@ static void to_latex_operand(LBuf* b, const Expr* e, int need_prec) {
 /* True if e is the integer -1 */
 static int is_neg_one(const Expr* e) {
     return e && e->type == EXPR_INTEGER && e->data.integer == -1;
+}
+
+/* Real atoms: a machine double (EXPR_REAL) or an arbitrary-precision MPFR.
+ * Both are typeset by lb_cat_real, and both take part in the sign handling
+ * that turns a + (-b) into a - b; before issue #304 an MPFR had no arm here
+ * at all and rendered as the EMPTY string, so the notebook showed
+ * 1.5`11 - 2.5`11 I as "+i". */
+static int is_real_atom(const Expr* e) {
+    if (!e) return 0;
+    if (e->type == EXPR_REAL) return 1;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return 1;
+#endif
+    return 0;
+}
+
+static int real_is_negative(const Expr* e) {
+    if (!e) return 0;
+    if (e->type == EXPR_REAL) return e->data.real < 0;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return mpfr_sgn(e->data.mpfr) < 0;
+#endif
+    return 0;
+}
+
+/* Append the real atom e -- or |e| when `abs` is set -- as TeXForm spells it:
+ * a machine real with %g's six digits, an MPFR with the digits its precision
+ * carries (print.c's display rule), and an exponent as \times 10^{k}, never
+ * %g's "e-25", which KaTeX would set as the letter e. */
+static void lb_cat_real(LBuf* b, const Expr* e, int abs) {
+    if (e->type == EXPR_REAL) {
+        double v = e->data.real == 0.0 ? 0.0 : e->data.real;   /* no -0 */
+        if (abs) v = fabs(v);
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%g", v);
+        char* ep = isfinite(v) ? strpbrk(buf, "eE") : NULL;
+        if (!ep) { lb_cat(b, buf); return; }
+        int k = atoi(ep + 1);
+        *ep = '\0';
+        lb_cat(b, buf);
+        lb_catf(b, k >= 0 && k < 10 ? "\\times 10^%d" : "\\times 10^{%d}", k);
+        return;
+    }
+    char* t = expr_number_to_tex((Expr*)e);
+    if (!t) return;
+    lb_cat(b, (abs && t[0] == '-') ? t + 1 : t);
+    free(t);
 }
 
 /* Get the numeric value of an atom; returns 0 and sets ok=0 on failure */
@@ -641,6 +698,8 @@ static size_t count_nodes_capped(const Expr* e, size_t cap) {
 }
 
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec);
+static int  is_negative_term(const Expr* e);
+static void render_negate(LBuf* b, const Expr* e);
 
 /* The argument list of a call, `[a, b, ...]`, in the buffer's notation.
  * StandardForm brackets grow with the arguments (Sin[1/2] must not clip its
@@ -683,11 +742,8 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
         }
         return;
     }
-    if (e->type == EXPR_REAL) {
-        /* Use up to 6 significant digits; strip trailing zeros */
-        char buf[64];
-        snprintf(buf, sizeof(buf), "%g", e->data.real == 0.0 ? 0.0 : e->data.real);
-        lb_cat(b, buf);
+    if (is_real_atom(e)) {
+        lb_cat_real(b, e, 0);
         return;
     }
     if (e->type == EXPR_BIGINT) {
@@ -838,10 +894,24 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
 
     /* ---- Complex[a, b] → a + b i ---- */
     if (hname == SYM_Complex && argc == 2) {
-        to_latex_prec(b, args[0], PREC_ADD);
-        lb_cat(b, "+");
-        to_latex_prec(b, args[1], PREC_MUL);
-        if (b->std) lb_cat(b, "\\,");
+        /* a - b i for a negative imaginary part (was "a+-b i"); an exact 0 real
+         * part and an exact unit imaginary part are left out, as for I. */
+        const Expr* re = args[0];
+        const Expr* im = args[1];
+        int neg  = is_negative_term(im);
+        int unit = im->type == EXPR_INTEGER &&
+                   (im->data.integer == 1 || im->data.integer == -1);
+        if (!(re->type == EXPR_INTEGER && re->data.integer == 0)) {
+            to_latex_prec(b, re, PREC_ADD);
+            lb_cat(b, neg ? "-" : "+");
+        } else if (neg) {
+            lb_cat(b, "-");
+        }
+        if (!unit) {
+            if (neg) render_negate(b, im);
+            else     to_latex_prec(b, im, PREC_MUL);
+            if (b->std) lb_cat(b, "\\,");
+        }
         render_symbol(b, "I");
         return;
     }
@@ -1198,12 +1268,12 @@ static void render_rational_abs(LBuf* b, const Expr* e) {
 static int is_negative_term(const Expr* e) {
     if (!e) return 0;
     if (e->type == EXPR_INTEGER) return e->data.integer < 0;
-    if (e->type == EXPR_REAL)    return e->data.real < 0;
+    if (is_real_atom(e))         return real_is_negative(e);
     if (is_neg_rational(e))      return 1;
     if (head_is(e, SYM_Times) && e->data.function.arg_count >= 1) {
         const Expr* first = e->data.function.args[0];
         if (first->type == EXPR_INTEGER && first->data.integer < 0) return 1;
-        if (first->type == EXPR_REAL    && first->data.real    < 0) return 1;
+        if (is_real_atom(first) && real_is_negative(first)) return 1;
         if (is_neg_rational(first)) return 1;
     }
     return 0;
@@ -1212,7 +1282,7 @@ static int is_negative_term(const Expr* e) {
 /* Return -e (negate a negative term) for display as subtraction */
 static void render_negate(LBuf* b, const Expr* e) {
     if (e->type == EXPR_INTEGER) { lb_catf(b, "%lld", (long long)-e->data.integer); return; }
-    if (e->type == EXPR_REAL)    { lb_catf(b, "%g",             -e->data.real);     return; }
+    if (is_real_atom(e))         { lb_cat_real(b, e, 1); return; }
     if (is_neg_rational(e))      { render_rational_abs(b, e); return; }
     if (head_is(e, SYM_Times) && e->data.function.arg_count >= 2) {
         /* Times[-c, rest...] with c a positive integer, real or rational
@@ -1228,6 +1298,11 @@ static void render_negate(LBuf* b, const Expr* e) {
             if (first->data.integer != -1) pos = expr_new_integer(-first->data.integer);
         } else if (first->type == EXPR_REAL && first->data.real < 0) {
             pos = expr_new_real(-first->data.real);
+#ifdef USE_MPFR
+        } else if (first->type == EXPR_MPFR && mpfr_sgn(first->data.mpfr) < 0) {
+            pos = expr_new_mpfr_copy(first->data.mpfr);
+            mpfr_neg(pos->data.mpfr, pos->data.mpfr, MPFR_RNDN);
+#endif
         } else if (is_neg_rational(first)) {
             Expr* r[2] = { int_negate(first->data.function.args[0]),
                            expr_copy(first->data.function.args[1]) };

@@ -2976,6 +2976,95 @@ Expr* numeric_demote_machine_precision(Expr* r) {
     return numeric_lower_mpfr_to_machine(r);
 }
 
+/* E13 (issue #304): an arbitrary-precision argument below machine precision --
+ * an MPFR narrower than 53 bits, 2.0`10 -- keeps its precision through a
+ * numeric head, as it does through Sin or Gamma. Many special-function paths
+ * clamp their working precision to 53 bits (the arb bridge's hc_gov_bits, the
+ * series governors), so their answer came back as a 53-bit value that E1 then
+ * demoted to a machine double: Precision[Hypergeometric2F1[1, 1, 2, 0.5`10]]
+ * was MachinePrecision, as for about 85 heads (Bessel*, Zeta, Elliptic*,
+ * Jacobi*, ...). Rather than retune each governor, the evaluator's net rounds
+ * such a machine-precision result to the argument's width: the value was
+ * computed with at least as many bits as it now carries.
+ *
+ * numeric_call_submachine_width returns that width -- the narrowest MPFR
+ * width among the call's arguments (Complex parts and the elements of a List
+ * argument included) when it is below 53 -- or 0: no such argument, or a machine Real among them (machine
+ * contagion: 1.5 + 2.0`10 is a machine number, so the result stays machine).
+ * It stops at the first machine Real, so a machine call pays one type test. */
+static long submachine_leaf(const Expr* e, long w) {
+    if (e->type == EXPR_REAL) return -1;
+    if (e->type == EXPR_MPFR) {
+        long b = (long)mpfr_get_prec(e->data.mpfr);
+        return (b < 53 && (w == 0 || b < w)) ? b : w;
+    }
+    return w;
+}
+
+/* One argument: a number, a Complex of numbers, or -- one level only -- a
+ * List of those (HypergeometricPFQ's and MeijerG's parameter lists, where a
+ * machine 2. must still make the call machine precision). -1 on a machine
+ * Real, else the running narrowest sub-53-bit width. */
+static long submachine_arg(const Expr* a, long w, int depth) {
+    if (a->type != EXPR_FUNCTION) return submachine_leaf(a, w);
+    Expr *re, *im;
+    if (is_complex((Expr*)a, &re, &im)) {
+        if ((w = submachine_leaf(re, w)) < 0) return -1;
+        return submachine_leaf(im, w);
+    }
+    if (depth == 0 && a->data.function.head->type == EXPR_SYMBOL &&
+        a->data.function.head->data.symbol.name == SYM_List) {
+        for (size_t i = 0; i < a->data.function.arg_count; i++)
+            if ((w = submachine_arg(a->data.function.args[i], w, 1)) < 0) return -1;
+    }
+    return w;
+}
+
+long numeric_call_submachine_width(const Expr* call) {
+    if (!call || call->type != EXPR_FUNCTION) return 0;
+    long w = 0;
+    for (size_t i = 0; i < call->data.function.arg_count; i++)
+        if ((w = submachine_arg(call->data.function.args[i], w, 0)) < 0) return 0;
+    return w;
+}
+
+/* One machine-precision part (a double or a 53-bit MPFR) as a w-bit MPFR;
+ * NULL for any other part, which leaves the result alone. */
+static Expr* part_to_width(const Expr* p, long w) {
+    Expr* r;
+    if (p->type == EXPR_REAL) {
+        if (!isfinite(p->data.real)) return NULL;
+        r = expr_new_mpfr_bits((mpfr_prec_t)w);
+        mpfr_set_d(r->data.mpfr, p->data.real, MPFR_RNDN);
+        return r;
+    }
+    if (p->type == EXPR_MPFR && mpfr_get_prec(p->data.mpfr) == 53) {
+        r = expr_new_mpfr_bits((mpfr_prec_t)w);
+        mpfr_set(r->data.mpfr, p->data.mpfr, MPFR_RNDN);
+        return r;
+    }
+    return NULL;
+}
+
+Expr* numeric_raise_to_submachine_width(Expr* r, long w) {
+    if (!r || w <= 0) return r;
+    if (r->type == EXPR_REAL || r->type == EXPR_MPFR) {
+        Expr* n = part_to_width(r, w);
+        if (!n) return r;
+        expr_free(r);
+        return n;
+    }
+    Expr *re, *im;
+    if (r->type != EXPR_FUNCTION || !is_complex(r, &re, &im)) return r;
+    if (re->type != EXPR_REAL && re->type != EXPR_MPFR) return r;
+    if (im->type != EXPR_REAL && im->type != EXPR_MPFR) return r;
+    Expr* nre = part_to_width(re, w);
+    Expr* nim = nre ? part_to_width(im, w) : NULL;
+    if (!nim) { if (nre) expr_free(nre); return r; }
+    expr_free(r);
+    return make_complex(nre, nim);
+}
+
 /* D5 (numeric-tower review, decided 2026-11-17): a result that is zero only
  * because MPFR's exponent range ran out underneath it is Underflow[] (signed
  * like the zero: -Underflow[]), with General::unfl, mirroring Overflow[] past
@@ -3394,6 +3483,8 @@ Expr* numeric_note_extended(Expr* r) { return r; }
 uint64_t numeric_extended_count(void) { return 0; }
 Expr* numeric_lower_mpfr_to_machine(Expr* r) { return r; }
 Expr* numeric_demote_machine_precision(Expr* r) { return r; }
+long numeric_call_submachine_width(const Expr* call) { (void)call; return 0; }
+Expr* numeric_raise_to_submachine_width(Expr* r, long w) { (void)w; return r; }
 Expr* numeric_underflow_if_zero(Expr* r) { return r; }
 bool numeric_unfl_deferred(void) { return false; }
 #endif /* USE_MPFR */

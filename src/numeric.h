@@ -470,6 +470,15 @@ Expr* numeric_lower_mpfr_to_machine(Expr* r);
  * parts) that fits a normal double becomes the machine number. Consumes r. */
 Expr* numeric_demote_machine_precision(Expr* r);
 
+/* E13 (issue #304): an MPFR argument narrower than 53 bits keeps its width
+ * through a numeric head. numeric_call_submachine_width(call) is the narrowest
+ * such width among call's arguments (one level into a List), or 0 when there is none or a
+ * machine Real is among them (machine contagion). numeric_raise_to_submachine_
+ * width(r, w) rounds a machine-precision result (a double, a 53-bit MPFR, or a
+ * Complex of those) to w bits; anything else is returned as is. Consumes r. */
+long numeric_call_submachine_width(const Expr* call);
+Expr* numeric_raise_to_submachine_width(Expr* r, long w);
+
 /* D5: with MPFR's underflow flag raised by the call, a zero result is
  * Underflow[] (or -Underflow[]) with General::unfl. Consumes r. */
 Expr* numeric_underflow_if_zero(Expr* r);

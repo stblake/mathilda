@@ -3482,6 +3482,15 @@ static void print_tex_number(Expr* e) {
     }
 }
 
+char* expr_number_to_tex(Expr* e) {
+    StrCapture* c = str_capture_open();
+    if (!c) return NULL;
+    FILE* prev = mth_out_push(c->f);
+    print_tex_number(e);
+    mth_out_pop(prev);
+    return str_capture_finish(c);
+}
+
 /* A string inside \text{...}: the characters TeX treats specially are
  * escaped, so the output compiles ("a_b%" is \text{a\_b\%}). */
 static void print_tex_text(const char* s) {

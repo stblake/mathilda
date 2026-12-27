@@ -5099,6 +5099,20 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                                  ret->data.function.head->type == EXPR_SYMBOL &&
                                  ret->data.function.head->data.symbol.name == SYM_Complex)))
                                 ret = numeric_note_extended(numeric_demote_machine_precision(ret));
+                            /* E13 (issue #304): an argument below machine
+                             * precision (2.0`10) keeps its precision: a
+                             * machine-precision result, from a head whose
+                             * working precision is clamped to 53 bits, is
+                             * rounded to the argument's width. The argument
+                             * scan stops at the first machine Real, so only
+                             * a machine-typed result pays for it. */
+                            if (!defer && (ret->type == EXPR_REAL ||
+                                (ret->type == EXPR_FUNCTION && ret->data.function.arg_count == 2 &&
+                                 ret->data.function.head->type == EXPR_SYMBOL &&
+                                 ret->data.function.head->data.symbol.name == SYM_Complex))) {
+                                long w = numeric_call_submachine_width(res);
+                                if (w > 0) ret = numeric_raise_to_submachine_width(ret, w);
+                            }
                             /* D5: a zero that is only an MPFR underflow */
                             unfl_here = mpfr_underflow_p() != 0;
                             if (unfl_here && !defer) ret = numeric_underflow_if_zero(ret);

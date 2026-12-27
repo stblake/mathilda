@@ -49,6 +49,11 @@ char* expr_to_string_fullform(Expr* e);
 char* expr_to_string_fullform_display(Expr* e);
 char* expr_to_string_inputform_display(Expr* e);
 char* expr_to_string_outputform(Expr* e);   /* strings unquoted, as Print */
+/* A number atom (integer, real, bigint, MPFR) spelled as TeXForm prints it:
+ * the display digits, an exponent as \times 10^{e}. malloc'd; NULL on
+ * allocation failure. The notebook's typeset forms (print_latex.c) use it for
+ * an arbitrary-precision real, whose digit count follows its precision. */
+char* expr_number_to_tex(Expr* e);
 /* What Definition[name] displays, as a malloc'd string; omit_own_values
  * leaves out the OwnValues (UP_VALUES builds only). */
 char* definition_to_string(const char* name, bool omit_own_values);

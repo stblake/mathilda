@@ -618,6 +618,33 @@ static void test_e1_demote(void) {
     chk_true("!MachineNumberQ[1.*^308 10.] && !MachineNumberQ[N[2, 30] 10^300]");
 }
 
+/* E13 (issue #304): an MPFR argument narrower than 53 bits keeps its precision
+ * through every numeric head. About 85 heads clamped their working precision
+ * to 53 bits and E1 demoted the answer to a double, so
+ * Precision[Hypergeometric2F1[1, 1, 2, 0.5`10]] was MachinePrecision. A
+ * machine Real beside it still makes the call machine precision. */
+static void test_e13_submachine_precision_kept(void) {
+    chk("Precision[Hypergeometric2F1[1, 1, 2, 0.5`10]]", "10.0");
+    chk("Precision[Hypergeometric2F1[1, 1, 2, 2.0`10]]", "10.0");
+    chk("Precision[Hypergeometric1F1[1, 2, 0.5`8]]", "8.0");
+    chk("Precision[Zeta[1.5`5]]", "5.0");
+    chk("Precision[BesselJ[1, 0.5`8]]", "8.0");
+    chk("Precision[JacobiSN[0.37`8, 0.5`8]]", "8.0");
+    chk("Precision[EllipticK[0.37`3]]", "3.0");
+    chk("Precision[Gamma[0.5`8]]", "8.0");
+    chk("Hypergeometric2F1[1, 1, 2, 0.5`10]", "1.386294361");
+    /* the value is the 53-bit one rounded to the argument's width */
+    chk_true("Abs[Hypergeometric2F1[1, 1, 2, 0.5`10] - Log[4.]] < 10^-9");
+    /* machine contagion */
+    chk("Precision[BesselJ[1., 0.5`8]]", "MachinePrecision");
+    chk("Precision[Hypergeometric2F1[1, 1, 2., 0.5`10]]", "MachinePrecision");
+    chk("Precision[HypergeometricPFQ[{1, 1}, {2.}, 0.5`10]]", "MachinePrecision");
+    chk("Precision[HypergeometricPFQ[{1, 1}, {2`8}, 1/2]]", "8.0");
+    chk("Precision[Hypergeometric2F1[1, 1, 2, 0.5]]", "MachinePrecision");
+    /* the narrowest argument governs */
+    chk("Precision[BesselJ[1.`20, 0.5`8]]", "8.0");
+}
+
 /* C9a / C9b: a machine real always shows a decimal point and *^ (it re-reads
  * as a Real); a 53-bit MPFR is machine precision and prints like one. */
 static void test_c9_printing(void) {
@@ -759,6 +786,7 @@ int main(void) {
     TEST(test_d7b_min_max_precision);
     TEST(test_d5_underflow);
     TEST(test_e1_demote);
+    TEST(test_e13_submachine_precision_kept);
     TEST(test_c9_printing);
     TEST(test_e3_rational_power_past_cap);
     TEST(test_f6_binomial_real);
