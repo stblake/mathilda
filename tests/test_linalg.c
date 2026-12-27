@@ -60,6 +60,17 @@ void test_cross() {
 }
 
 void test_norm() {
+    run_test("Norm[nv]", "Norm[nv]");
+    run_test("Norm[nv, 1]", "Norm[nv, 1]");
+    run_test("Norm[nv] /. nv -> {3, 4}", "5");
+    run_test("Norm[nv, 1] /. nv -> {3, 4}", "7");
+    run_test("Norm[nv] /. nv -> {{1, 0}, {0, 1}}", "1");
+    run_test("Norm[nv] /. nv -> -3", "3");
+    run_test("Norm[nf[t]] /. nf[t] -> {3, 4}", "5");
+    run_test("Norm[Pi]", "Pi");
+    run_test("Norm[I]", "1");
+    run_test("Norm[Infinity]", "Infinity");
+    run_test("Norm[Indeterminate]", "Indeterminate");
     run_test("Norm[{x, y, z}]", "Power[Plus[Power[Abs[x], 2], Power[Abs[y], 2], Power[Abs[z], 2]], Rational[1, 2]]");
     run_test("Norm[-2 + I]", "Power[5, Rational[1, 2]]");
     run_test("CompoundExpression[Set[v, List[1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1]], Norm[v]]", "Power[5, Rational[1, 2]]");
