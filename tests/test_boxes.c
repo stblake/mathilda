@@ -177,6 +177,20 @@ static void review_fixes(void) {
     assert_eval_eq("Quiet[ToExpression[\"1+\",TraditionalForm]]", "$Failed", 0);
 }
 
+static void rule_priority(void) {
+    assert_eval_eq("MakeBoxes[badge[x_],fm_] := \"plain\";"
+                   "badge /: MakeBoxes[badge[x_],fm_] := \"tagged\";"
+                   "{MakeBoxes[badge[1],StandardForm],ToBoxes[badge[1]],MakeBoxes[{badge[1]}][[1,2]]}",
+                   "{\"tagged\", \"tagged\", \"tagged\"}",0);
+    assert_eval_eq("Clear[badge];ToBoxes[badge[1]]","\"plain\"",0);
+    assert_eval_eq("MakeBoxes[marked[x_],fm_]:=\"plain\";Format[marked[x_]]:=displayed[x];"
+                   "MakeBoxes[marked[1],StandardForm] === MakeBoxes[displayed[1]]","True",0);
+    assert_eval_eq("hits=0;MakeBoxes[guarded[x_],fm_] /; (hits++;False) := \"no\";"
+                   "MakeBoxes[guarded[1],StandardForm];hits","1",0);
+    assert_eval_eq("hits=0;MakeBoxes[step[x_],fm_] := (hits++;MakeBoxes[x,fm]);"
+                   "{ToBoxes[step[step[2]]],hits}","{\"2\", 2}",0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -189,5 +203,6 @@ int main(void) {
     TEST(invalid_input);
     TEST(nested_rules);
     TEST(review_fixes);
+    TEST(rule_priority);
     return 0;
 }

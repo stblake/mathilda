@@ -28,7 +28,8 @@ ToBoxes[f[x], TraditionalForm]
 
 A rule for `MakeBoxes`, tagged (`h /: MakeBoxes[h[...], form] := ...`) or
 untagged (`MakeBoxes[h[...], form] := ...`), supplies the boxes for a head
-even when it occurs inside another expression. Call `MakeBoxes` on the arguments to format them in
+even when it occurs inside another expression. Tagged rules and applicable
+format rules take precedence over an untagged rule. Call `MakeBoxes` on the arguments to format them in
 the same form. See [FormatValues](assignment-and-rules.md#format-formatvalues-makeboxes)
 for rule storage and lookup.
 
