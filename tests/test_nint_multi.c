@@ -581,6 +581,41 @@ static void test_reported(void) {
                  "Pi/2", 1e-10);
 }
 
+/* issue #271: a discontinuity at WorkingPrecision.  The MPFR rules were told
+ * only the PrecisionGoal (AccuracyGoal -> 3 still ran to ten digits), and the
+ * Automatic cascade had no subdivision rule for an interior jump or kink it
+ * was not told of (an inner NIntegrate, a black box): tanh-sinh took 585 000
+ * samples on Min[1, 1/(2 x)] and the 2-D integral did not finish in minutes. */
+static void test_issue_271(void) {
+#define Q271 "NIntegrate[If[x y < 1/2, 1, 0], {x, 0, 1}, {y, 0, 1}, " \
+             "WorkingPrecision -> 20, AccuracyGoal -> 3]"
+#define Q271_30 "NIntegrate[If[x y < 1/2, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 30]"
+    ASSERT_CLOSE(Q271, "(1 + Log[2])/2", 1e-3);
+    ASSERT_FASTER(Q271, 3.0);
+    ASSERT_REL(Q271_30, "(1 + Log[2])/2", 1e-25);
+    ASSERT_FASTER(Q271_30, 3.0);
+#undef Q271
+#undef Q271_30
+    /* black boxes: the jump and the kink are found by bisection */
+    char* d = eval_str("hj271[x_?NumericQ] := If[x < 1/Sqrt[2], 1, 0]; "
+                       "hk271[x_?NumericQ] := (n271++; Min[1, 1/(2 x)]); Null");
+    free(d);
+    ASSERT_REL("NIntegrate[hj271[x], {x, 0, 1}, WorkingPrecision -> 30]", "1/Sqrt[2]", 1e-25);
+    ASSERT_SILENT("NIntegrate[hj271[x], {x, 0, 1}, WorkingPrecision -> 30]");
+    ASSERT_REL("NIntegrate[hk271[x], {x, 0, 1}, WorkingPrecision -> 30]", "(1 + Log[2])/2", 1e-25);
+    /* AccuracyGoal reaches the MPFR rules: a three-digit goal costs few samples */
+    ASSERT_EQ_STR("n271 = 0; v271 = NIntegrate[hk271[x], {x, 0, 1}, WorkingPrecision -> 20, "
+                  "AccuracyGoal -> 3]; {n271 < 2000, Abs[v271 - (1 + Log[2])/2] < 10^-3}",
+                  "{True, True}");
+    ASSERT_REL("NIntegrate[Abs[Sin[10 x]], {x, 0, 3}, WorkingPrecision -> 30]",
+               "Integrate[Abs[Sin[10 x]], {x, 0, 3}]", 1e-25);
+    ASSERT_SILENT("NIntegrate[Abs[Sin[10 x]], {x, 0, 3}, WorkingPrecision -> 30]");
+    /* the bisection stage never certifies a divergent end (its double-
+     * exponential end handler would have returned 6.5*10^570, silently) */
+    ASSERT_EQ_STR("Check[NIntegrate[x^(-3/2), {x, 0, 1}, WorkingPrecision -> 30]; \"none\", "
+                  "\"msg\"]", "\"msg\"");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -602,6 +637,7 @@ int main(void) {
     TEST(test_interpreted);
     TEST(test_memory_loop);
     TEST(test_reported);
+    TEST(test_issue_271);
 
     printf("All tests passed!\n");
     return 0;

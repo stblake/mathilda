@@ -103,6 +103,11 @@ typedef struct {
     /* set (when non-NULL) by a machine run whose singular end holds more of
      * the integral than the double can resolve -- see nrm_end_resolved */
     bool*         lost;
+    /* > 0: stop (not converged) once the estimated error has not halved over
+     * this many consecutive splits -- the Automatic cascade's bisection stage
+     * (ni_rules_mpfr_auto_bisect), whose integrand may carry noise above the
+     * goal (an inner NIntegrate) that no subdivision can get under */
+    long          stall_splits;
 } NrCfg;
 
 static NrKind nr_kind_of(NiRuleKind k) {
@@ -166,6 +171,7 @@ static void nr_cfg_from_opts(const NiOpts* o, NrCfg* c) {
     c->reltol = 0.0; c->abstol = 0.0;
     c->raw_err = false;
     c->lost = NULL;
+    c->stall_splits = 0;
 }
 
 /* ------------------------------------------------------------------ *
@@ -325,6 +331,8 @@ static NrStatus nr_global(const NrBackend* B, const NrCfg* cfg) {
     }
     double prev = nr_err_val(&te);
     long nsplit = 0, incr = 0, iter = 0;
+    double best = prev;
+    long best_at = 0;
     for (;;) {
         if (++iter % NR_RECOMPUTE_EVERY == 0) nr_err_recompute(&te, B);
         double tol = fmax(cfg->abstol, cfg->reltol * B->total_mag(B->st));
@@ -356,6 +364,10 @@ static NrStatus nr_global(const NrBackend* B, const NrCfg* cfg) {
             }
         }
         prev = now;
+        if (cfg->stall_splits > 0) {
+            if (isfinite(now) && (!isfinite(best) || now < 0.5 * best)) { best = now; best_at = nsplit; }
+            else if (nsplit - best_at > cfg->stall_splits) break;      /* stalled */
+        }
     }
 out:
     free(kids);
@@ -1254,6 +1266,36 @@ static bool nr_mpfr(DeQuadSampleMPFR f, void* fc, mpfr_srcptr a, mpfr_srcptr b,
 bool ni_rules_mpfr_finite(NiCtx* ctx, mpfr_srcptr a, mpfr_srcptr b, const NiOpts* o,
                           mpfr_t re, mpfr_t im, double* abserr) {
     return nr_mpfr(ni_sample_mpfr, ctx, a, b, o, re, im, abserr);
+}
+
+/* The Automatic MPFR cascade's bisection stage (ni_mpfr_finite): the global
+ * Gauss-Kronrod strategy with bisection only (no singularity handler), its
+ * depth to the working precision (one bisection per bit approaches a jump),
+ * at most `max_eval` samples, the goal of the MPFR rules (ni_mpfr_reltol and
+ * the AccuracyGoal), and stopped once it stalls.  True only for a converged
+ * result, never with a message: a decline leaves the integral to the
+ * cascade's next rule. */
+bool ni_rules_mpfr_auto_bisect(NiCtx* ctx, mpfr_srcptr a, mpfr_srcptr b, const NiOpts* o,
+                               long max_eval, mpfr_t re, mpfr_t im, double* abserr) {
+    NrCfg cfg;
+    nr_cfg_from_opts(o, &cfg);
+    cfg.handler = NI_SH_NONE;
+    cfg.reltol = ni_mpfr_reltol(o);
+    cfg.abstol = (o->acc_goal_user && o->acc_goal > 0.0 && isfinite(o->acc_goal))
+               ? pow(10.0, -o->acc_goal) : 0.0;
+    if (o->max_recursion < 0) cfg.max_depth = (int)(o->bits + 16);
+    if (o->max_points <= 0) cfg.max_eval = max_eval;
+    if (cfg.max_split < cfg.max_eval) cfg.max_split = cfg.max_eval;
+    cfg.max_err_incr = -1;
+    cfg.stall_splits = 64;
+    *abserr = 0.0;
+    if (mpfr_equal_p(a, b)) {
+        mpfr_set_zero(re, 1); mpfr_set_zero(im, 1);
+        return true;
+    }
+    bool have;
+    NrStatus st = nr_integrate_mpfr(ni_sample_mpfr, ctx, a, b, &cfg, o->bits, re, im, abserr, &have, NULL);
+    return have && st == NR_ST_CONV;
 }
 #endif /* USE_MPFR */
 

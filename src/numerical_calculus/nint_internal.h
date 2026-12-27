@@ -347,6 +347,13 @@ typedef struct {
     bool         ucr;
     bool         ucr_frc;
     Expr*        ucr_method;
+    /* An estimate of the magnitude of the integral over the range the MPFR
+     * rules are integrating (a machine-precision L1 probe, set by
+     * ni_mpfr_finite; 0: none).  It turns an explicit AccuracyGoal into the
+     * relative tolerance those rules take (ni_mpfr_reltol): before, they were
+     * told only the PrecisionGoal, and AccuracyGoal -> 3 at WorkingPrecision
+     * -> 20 still ran to ten digits (issue #271). */
+    double       mp_abs_mag;
 } NiOpts;
 
 /* The preprocessing steps "SymbolicPreprocessing" switches (NiOpts.pp_off). */
@@ -696,6 +703,8 @@ NiAtt ni_rules_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o);
 /* The same at the working precision (ctx in MPFR mode); (re, im) at o->bits. */
 bool ni_rules_mpfr_finite(NiCtx* ctx, mpfr_srcptr a, mpfr_srcptr b, const NiOpts* o,
                           mpfr_t re, mpfr_t im, double* abserr);
+bool ni_rules_mpfr_auto_bisect(NiCtx* ctx, mpfr_srcptr a, mpfr_srcptr b, const NiOpts* o,
+                               long max_eval, mpfr_t re, mpfr_t im, double* abserr);
 #endif
 /* Infinite real ranges under a named rule method, and the oscillatory methods
  * on any real range.  *handled false: not this module's (nothing done). */

@@ -818,6 +818,16 @@ double ni_mpfr_reltol(const NiOpts* o) {
     if (pg < 1.0) pg = 1.0;
     double rt = pow(10.0, -pg);
     if (!(rt > 0.0)) rt = 1e-300;   /* double underflow guard at very high precision */
+    /* An explicit AccuracyGoal: the goal is met once the error is below
+     * max(10^-AccuracyGoal, |I| 10^-PrecisionGoal), so the rules, which take
+     * a relative tolerance only, are asked for 10^-AccuracyGoal / |I| when
+     * that is the looser.  |I| is bounded by the L1 estimate mp_abs_mag
+     * (>= |I|), which keeps the absolute error below 10^-AccuracyGoal. */
+    if (o->acc_goal_user && o->acc_goal > 0.0 && isfinite(o->acc_goal)
+        && o->mp_abs_mag > 0.0 && isfinite(o->mp_abs_mag)) {
+        double ra = pow(10.0, -o->acc_goal) / o->mp_abs_mag;
+        if (ra > rt) rt = ra > 0.1 ? 0.1 : ra;
+    }
     return rt;
 }
 
@@ -866,6 +876,7 @@ void ni_opts_init(NiOpts* o, NiContext* cx) {
     o->monitor = NULL;
     o->pp_off = 0;
     o->ucr = false; o->ucr_frc = true; o->ucr_method = NULL;
+    o->mp_abs_mag = 0.0;
 }
 
 /* The equally-spaced rule a fixed-rule Method names (TrapezoidalRule,

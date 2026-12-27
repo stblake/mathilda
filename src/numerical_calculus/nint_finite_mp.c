@@ -1025,8 +1025,95 @@ static int ni_mpfr_endpoint_shift(NiCtx* ctx, double a, double b, const NiOpts* 
     return 1;
 }
 
-bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o,
+/* The sample budget of the Automatic cascade's bisection stage (above it,
+ * the integral is left to tanh-sinh).  A jump costs about one panel pair (42
+ * samples) per bit of the goal, a kink one per two bits: Abs[Sin[10 x]] on
+ * [0, 3] (nine kinks) needs about 18 000 samples for 28 digits, and a smaller
+ * budget cut it off into tanh-sinh's 4 s and NIntegrate::slwcon.  The stage
+ * runs only on an integrand smooth at both ends (ni_mpfr_ends_smooth), so a
+ * budget spent without converging is a rare interior feature, not every
+ * singular or divergent integral. */
+#define NI_MPFR_AUTO_GA_SAMPLES 40000
+
+/* The L1 norm of the integrand over [a, b], estimated at machine precision
+ * by a 16-point Gauss-Legendre rule (0 when a sample has no finite double
+ * value): the magnitude that turns an AccuracyGoal into the MPFR rules'
+ * relative tolerance (NiOpts.mp_abs_mag). */
+static double ni_mpfr_l1_probe(NiCtx* ctx, double a, double b) {
+    static const double xg[8] = { 0.0950125098376374, 0.2816035507792589, 0.4580167776572274,
+        0.6178762444026438, 0.7554044083550030, 0.8656312023878318, 0.9445750230732326,
+        0.9894009349916499 };
+    static const double wg[8] = { 0.1894506104550685, 0.1826034150449236, 0.1691565193950025,
+        0.1495959888165767, 0.1246289712555339, 0.0951585116824928, 0.0622535239386479,
+        0.0271524594117541 };
+    if (!isfinite(a) || !isfinite(b) || a == b) return 0.0;
+    /* the probe's machine samples are not the integrand's delivered
+     * precision (NiContext.sample_bits; as in ni_sample_mpfr_guarded) */
+    long sbits_saved = ctx->cx->sample_bits;
+    double c = 0.5 * (a + b), h = 0.5 * (b - a), s = 0.0;
+    bool ok = true;
+    for (int i = 0; i < 8 && ok; i++)
+        for (int sg = -1; sg <= 1 && ok; sg += 2) {
+            double _Complex v;
+            if (ni_probe_machine(ctx, c + sg * h * xg[i], &v) <= 0) { ok = false; break; }
+            double m = cabs(v);
+            if (!isfinite(m)) { ok = false; break; }
+            s += wg[i] * m;
+        }
+    ctx->cx->sample_bits = sbits_saved;
+    return ok ? fabs(h) * s : 0.0;
+}
+
+/* Is the integrand smooth up to both ends of [a, b], at machine precision?
+ * The values and the difference quotients |f(e + 2d) - f(e + d)| / d at
+ * d = (b - a) 10^-k, k = 1..8, from each end e: an end is taken as singular
+ * when either grows by more than 10^2 over the eight decades (1/Sqrt[1 - x],
+ * Log[x]/Sqrt[x], and also the bounded x^(1/3 + I/5) and Sqrt[x], whose
+ * derivative is unbounded), or when a sample has no finite double value.  The
+ * gate of the Automatic cascade's bisection stage: an end singularity is
+ * tanh-sinh's case, and bisection towards one only reaches the strategy's goal
+ * with digits short of the result's label.  The probe leaves the context's
+ * record of delivered precision as it was. */
+static bool ni_mpfr_ends_smooth(NiCtx* ctx, double a, double b) {
+    if (!isfinite(a) || !isfinite(b) || a == b) return false;
+    long sbits_saved = ctx->cx->sample_bits;
+    bool beyond_saved = ctx->cx->beyond;
+    double span = b - a;
+    bool smooth = true;
+    for (int side = -1; side <= 1 && smooth; side += 2) {
+        double e = side > 0 ? a : b;
+        double v0 = 0.0, s0 = 0.0, vmax = 0.0, smax = 0.0;
+        for (int k = 1; k <= 8 && smooth; k++) {
+            double d = span * pow(10.0, -(double)k) * (side > 0 ? 1.0 : -1.0);
+            double _Complex f1, f2;
+            if (ni_probe_machine(ctx, e + d, &f1) <= 0 || ni_probe_machine(ctx, e + 2.0 * d, &f2) <= 0) {
+                smooth = false; break;
+            }
+            double m = cabs(f1), sl = cabs(f2 - f1) / fabs(d);
+            if (!isfinite(m) || !isfinite(sl)) { smooth = false; break; }
+            if (k == 1) { v0 = m; s0 = sl; }
+            if (m > vmax) vmax = m;
+            if (sl > smax) smax = sl;
+        }
+        /* relative growth only (scale-free); a zero first sample makes any
+         * later nonzero one count as growth, which only declines the stage */
+        if (smooth && vmax > 1e2 * fmax(v0, 1e-300)) smooth = false;
+        if (smooth && smax > 1e2 * fmax(s0, 1e-300)) smooth = false;
+    }
+    ctx->cx->sample_bits = sbits_saved;
+    ctx->cx->beyond = beyond_saved;
+    return smooth;
+}
+
+bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o_in,
                            mpfr_t re, mpfr_t im, double* abserr) {
+    /* an explicit AccuracyGoal reaches the rules through the magnitude of the
+     * integral (ni_mpfr_reltol) */
+    NiOpts oo = *o_in;
+    const NiOpts* o = &oo;
+    if (oo.acc_goal_user && oo.acc_goal > 0.0 && isfinite(oo.acc_goal) && !(oo.mp_abs_mag > 0.0)
+        && ctx->map_mode == NI_MAP_AFFINE)
+        oo.mp_abs_mag = ni_mpfr_l1_probe(ctx, a, b);
     if (o->method == NI_AUTO && !ni_rules_engaged(o)) {
         bool sconv = false;
         if (ni_mpfr_endpoint_shift(ctx, a, b, o, re, im, abserr, &sconv) == 1)
@@ -1134,6 +1221,41 @@ bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o,
         if (!got && o->method == NI_AUTO
             && ni_mpfr_rc(ctx, DEN_RC_FINITE, am, bm, o, 0, re, im, abserr) == 1) {
             got = true; conv = true;
+        }
+        /* The globally adaptive Gauss-Kronrod strategy (nint_rules.c, with
+         * its double-exponential singularity handler on the end panels) before
+         * the plain tanh-sinh rule.  Tanh-sinh refines the whole range at once
+         * and so converges only algebraically across an interior kink or jump
+         * it was not told of -- an inner NIntegrate of an iterated integral,
+         * a black-box f[x_?NumericQ]: Min[1, 1/(2x)] at 20 digits took 585 000
+         * samples and ended with NIntegrate::slwcon, where bisection towards
+         * the kink converges in about a hundred (issue #271).  Kept only when
+         * it converged; tanh-sinh then runs as before.
+         *
+         * Bisection only (SingularityHandler -> None), within a bounded number
+         * of samples, stopped once it stalls (an inner NIntegrate's noise
+         * above the goal: ni_rules_mpfr_auto_bisect), and only when the
+         * integrand is smooth at both ends (ni_mpfr_ends_smooth).  An end singularity is the tanh-sinh rule's case, and
+         * the cascade's detectors above have already sent the integrable ones
+         * (powers, boundary layers) to their rules.  The strategy's
+         * double-exponential end-panel handler is fooled by a non-integrable one,
+         * returning a "converged" 6.5*10^570 for x^(-3/2) on [0, 1] at 30 digits.
+         * Without it, the panels at such an end never converge, the budget runs
+         * out, and the integral goes on to tanh-sinh and its slwcon diagnosis. */
+        if (!got && o->method == NI_AUTO && ctx->map_mode == NI_MAP_AFFINE
+            && creal(ctx->x_scale) == 1.0 && cimag(ctx->x_scale) == 0.0
+            && creal(ctx->x_shift) == 0.0 && cimag(ctx->x_shift) == 0.0
+            && ni_mpfr_ends_smooth(ctx, a, b)) {
+            mpfr_t gre, gim;
+            mpfr_init2(gre, bits); mpfr_init2(gim, bits);
+            double gerr = 0.0;
+            if (ni_rules_mpfr_auto_bisect(ctx, am, bm, o, NI_MPFR_AUTO_GA_SAMPLES, gre, gim, &gerr)
+                && mpfr_number_p(gre) && mpfr_number_p(gim)) {
+                mpfr_set(re, gre, MPFR_RNDN); mpfr_set(im, gim, MPFR_RNDN);
+                *abserr = gerr;
+                got = true; conv = true;
+            }
+            mpfr_clears(gre, gim, (mpfr_ptr)0);
         }
         if (!got)
             conv = denint_tanhsinh_mpfr(ni_sample_mpfr, ctx, am, bm, bits,
