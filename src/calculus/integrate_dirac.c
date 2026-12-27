@@ -247,7 +247,9 @@ static Expr* sift_term(const Expr* term, const Expr* x, const Expr* lo, const Ex
         Expr* diff = eval_take(mk_fn1("Simplify",
                           mk_fn2("Plus", cp(arg),
                                  mk_fn2("Times", expr_new_integer(-1), recon))));
-        linear = (diff->type == EXPR_INTEGER && diff->data.integer == 0);
+        /* A machine shift can leave 0.0 after reconstruction. */
+        linear = (diff->type == EXPR_INTEGER && diff->data.integer == 0)
+              || (diff->type == EXPR_REAL && diff->data.real == 0.0);
         expr_free(diff);
         if (!linear) { expr_free(alpha); return NULL; }
     }
