@@ -176,6 +176,32 @@ static void test_logpart_remainder_qi(void) {
     BR_ANTIDERIV("I/(x Sqrt[Log[x]]) + 1/(x Sqrt[Log[x]] (1 + Log[x]))", "Bronstein");
 }
 
+/* Issue #293: the Gaussian Erf rule took the root of -a literally, so
+ * E^(-x^2/(2 d^2)) integrated with Sqrt[1/(2 d^2)] and the definite integral
+ * over {-s d, s d} stayed Sqrt[1/d^2] d Erf[Sqrt[1/d^2] d s/Sqrt[2]] -- equal to
+ * Erf[s/Sqrt[2]] (the factor is +-1, Erf is odd) but not recognisably.  Any
+ * root gives an antiderivative, so a radical-free one is taken when it exists
+ * without bringing in I. */
+static void test_gaussian_root_choice(void) {
+    BR_TRUE("Integrate[Exp[-(x/d)^2/2]/(d Sqrt[2 Pi]), {x, -s d, s d}] =="
+            " Integrate[Exp[-t^2/2]/Sqrt[2 Pi], {t, -s, s}]");
+    BR_TRUE("Integrate[Exp[-(x/d)^2/2]/(d Sqrt[2 Pi]), x] === Erf[x/(Sqrt[2] d)]/2");
+    BR_TRUE("Integrate[Exp[-x^2/d^2], x] === d Sqrt[Pi] Erf[x/d]/2");
+    BR_TRUE("Integrate[Exp[-x^2/(2 d^2)], {x, a, b}] ==="
+            " Expand[d Sqrt[Pi] (Erf[b/(Sqrt[2] d)] - Erf[a/(Sqrt[2] d)])/Sqrt[2]]");
+    /* PowerExpand would bring in I here: the literal root stays */
+    BR_TRUE("Integrate[Exp[a x^2], x] === -Sqrt[Pi] Erf[a x/Sqrt[-a]]/(2 Sqrt[-a])");
+    /* every form differentiates back, at complex parameters (either root) */
+    const char* fs[] = { "Exp[-x^2/(2 d^2) + b x]", "Exp[-x^2/(4 a^2 b^4)]", "Exp[-3 x^2/(2 d^2)]",
+                         "Exp[-x^2/(d^2 + 1)]", "Exp[-(x - m)^2/(2 d^2)]", NULL };
+    for (int i = 0; fs[i]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "Chop[N[(D[Integrate[%s, x], x] - %s) /. {a -> 0.7 + 0.2 I,"
+                 " b -> -1.3, d -> -0.6 + 0.4 I, m -> 0.3, x -> 0.45}]] == 0", fs[i], fs[i]);
+        BR_TRUE(buf);
+    }
+}
+
 int main(void) {
     br_init();
     test_zero_algebraic_constant();
@@ -192,6 +218,7 @@ int main(void) {
     test_eiq_transcendental_constant();
     test_bronstein_placeholder();
     test_trager_gaussian_trace();
+    test_gaussian_root_choice();
     BR_DONE("adversarial_regressions_tests");
     return 0;
 }

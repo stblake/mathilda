@@ -150,12 +150,39 @@ static Expr* rt_try_erf(Expr* f, Expr* x) {
     }
     if (kp) {
         /* Integral of E^((a2/2)x^2 + b1 x), a = a2/2, b = b1:
-         *   E^(-b^2/(4a)) * (-Sqrt[Pi] Erf[(b+2a x)/(2 Sqrt[-a])] / (2 Sqrt[-a]))
-         * where -b^2/(4a) = -b1^2/(2 a2) is the completing-the-square shift. */
-        Expr* erfpart = rt_template(
+         *   E^(-b^2/(4a)) * (-Sqrt[Pi] Erf[(b+2a x)/(2 r)] / (2 r)),  r^2 = -a
+         * where -b^2/(4a) = -b1^2/(2 a2) is the completing-the-square shift.
+         *
+         * ANY root r of -a gives an antiderivative: d/dx of Erf[(b + 2a x)/(2r)]/r
+         * carries 2a/r^2 E^(-(b + 2a x)^2/(4 r^2)), which only sees r^2.  So the
+         * root is chosen for its form (issue #293): PowerExpand[Sqrt[-a]] when its
+         * square is exactly -a and it brings in no I, else Sqrt[-a].  For
+         * E^(-x^2/(2 d^2)) that is r = 1/(Sqrt[2] d), not Sqrt[1/(2 d^2)], so the
+         * antiderivative is d Sqrt[Pi/2] Erf[x/(Sqrt[2] d)] and a definite integral
+         * over {-s d, s d} reduces to Erf[s/Sqrt[2]] for every d, where the literal
+         * root left Sqrt[1/d^2] d Erf[Sqrt[1/d^2] d s/Sqrt[2]] (equal, as that
+         * factor is +-1 and Erf is odd, but not recognisably so). */
+        Expr* q = rt_template("-rmA2/2", names, vals, 3);
+        Expr* root = q ? rt_eval1("Sqrt", expr_copy(q)) : NULL;
+        Expr* pe = root ? rt_eval1("PowerExpand", expr_copy(root)) : NULL;
+        if (pe && !expr_eq(pe, root) && rt_free_of_head(pe, "Complex")) {
+            Expr* chk = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
+                               (Expr*[]){ expr_copy(pe), expr_new_integer(2) }, 2),
+                           expr_new_function(expr_new_symbol(SYM_Times),
+                               (Expr*[]){ expr_new_integer(-1), expr_copy(q) }, 2) }, 2));
+            if (chk && rt_is_zero(chk)) { expr_free(root); root = pe; pe = NULL; }
+            expr_free(chk);
+        }
+        expr_free(pe);
+        expr_free(q);
+        const char* en[4] = { "rmA2", "rmB", "x", "rmR" };
+        Expr* ev[4] = { a2, b1, x, root };
+        Expr* erfpart = root ? rt_template(
             "E^(-rmB^2/(2*rmA2)) *"
-            " (-(Sqrt[Pi]*Erf[(rmB + rmA2*x)/(2*Sqrt[-rmA2/2])])/(2*Sqrt[-rmA2/2]))",
-            names, vals, 3);
+            " (-(Sqrt[Pi]*Erf[(rmB + rmA2*x)/(2*rmR)])/(2*rmR))",
+            en, ev, 4) : NULL;
+        expr_free(root);
         if (erfpart) {
             /* Correct by construction: ld = f'/f is a degree-1 polynomial,
              * so f = K' E^(a x^2 + b x) exactly and this is its integral. */

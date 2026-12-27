@@ -3253,7 +3253,13 @@ monotonically down.
         `Integrate[3 x^2 Cos[x Log x] - x^3 (1 + Log x) Sin[x Log x], x] =
         x^3 Cos[x Log x]`; the non-elementary siblings (`Cos[x Log x]`, `x^x`)
         still decline;
-      - `K E^(a x^2 + b x + c)` (`a != 0`) → `Erf`/`Erfi` (Gaussian fast-path);
+      - `K E^(a x^2 + b x + c)` (`a != 0`) → `Erf`/`Erfi` (Gaussian fast-path).
+        The rule needs a root `r` of `-a`, and either root gives an antiderivative.
+        It takes `PowerExpand[Sqrt[-a]]` when that squares exactly to `-a` and
+        brings in no `I`; otherwise it takes `Sqrt[-a]` (v0.7482, issue #293). So
+        `Integrate[E^(-x^2/(2 d^2)), x] = d Sqrt[Pi/2] Erf[x/(Sqrt[2] d)]`, no
+        longer in terms of `Sqrt[1/(2 d^2)]`, and the integral of the scaled
+        Gaussian density over `{-s d, s d}` is `Erf[s/Sqrt[2]]` for every `d`;
       - `g E^f` with `f = p/q`, `q = s^2` a perfect square → up to two `Erfi`
         error-function terms (Cherry 1989 §3, completing-square), emitted in the
         same solve as the `ei` terms: `Integrate[(1/x+1/x^2)E^(1/x^2),x] =
