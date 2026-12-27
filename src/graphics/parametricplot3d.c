@@ -402,7 +402,8 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
         } else if (name == SYM_PlotStyle) {
             /* Styles go on the primitives, not into the picture's options
              * (graphics_options.h; issue #196). */
-            Expr* v = evaluate(rhs);
+            Expr* v = plot_style_checked(evaluate(rhs));
+            if (!v) continue;
             if (v->type == EXPR_SYMBOL
                 && (v->data.symbol.name == SYM_Automatic || v->data.symbol.name == SYM_None)) {
                 expr_free(v);

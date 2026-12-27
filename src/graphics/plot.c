@@ -276,9 +276,11 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
             parse_scaling_functions(v, &sopts->sf_x, &sopts->sf_y);
             expr_free(v);
         } else if (name == SYM_PlotStyle) {
+            Expr* style = plot_style_checked(evaluate(rhs));
+            if (!style) continue;
             have_style = true;
             if (*single_color_out) expr_free(*single_color_out);
-            *single_color_out = evaluate(rhs);   /* evaluate() borrows its argument */
+            *single_color_out = style;
             Expr* a[2] = { expr_copy(lhs), expr_copy(*single_color_out) };
             passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
         } else if (name == SYM_AspectRatio) {

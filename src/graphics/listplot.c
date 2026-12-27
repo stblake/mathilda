@@ -288,9 +288,11 @@ static bool split_options(Expr* res, size_t from, ListPlotOpts* o,
             if (*legends_out) expr_free(*legends_out);
             *legends_out = expr_copy(rhs);
         } else if (name == SYM_PlotStyle) {
+            Expr* style = plot_style_checked(expr_copy(rhs));
+            if (!style) continue;
             have_style = true;
             if (*single_color_out) expr_free(*single_color_out);
-            *single_color_out = expr_copy(rhs);
+            *single_color_out = style;
             Expr* a[2] = { expr_copy(lhs), expr_copy(*single_color_out) };
             passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
         } else if (name == SYM_AspectRatio) {

@@ -286,6 +286,10 @@ Expr* plot3d_style(Expr* style, size_t i, size_t count);
  * curve with its own List scope. */
 Expr* plot_curve_style(const Expr* style, size_t i, const Expr* base, bool* scoped);
 
+/* Consume an evaluated PlotStyle and return its owned, cleaned value.
+ * On invalid input issue General::plsty and return NULL for defaults. */
+Expr* plot_style_checked(Expr* style);
+
 /* Select from per-series styles, or combine a flat list on a single series. */
 Expr* plot_series_style(const Expr* style, size_t i, size_t count, const Expr* base, bool* scoped);
 
