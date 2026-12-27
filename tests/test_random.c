@@ -1469,6 +1469,25 @@ static void test_random_legacy_ranges(void) {
     assert_eval("And @@ Table[With[{v = Random[Complex]}, 0 <= Re[v] <= 1 && 0 <= Im[v] <= 1], {200}]", "True");
 }
 
+static void test_random_legacy_integer_endpoints(void) {
+    /* Compare a seeded sequence, so a wrong endpoint cannot pass by chance
+     * just because one draw was inside both ranges. */
+    assert_eval("SeedRandom[19]; a=Table[Random[Integer,{1,5.5}],{32}];"
+                "SeedRandom[19]; a===Table[RandomInteger[{1,5}],{32}]", "True");
+    assert_eval("SeedRandom[19]; a=Table[Random[Integer,5.5],{32}];"
+                "SeedRandom[19]; a===Table[RandomInteger[5],{32}]", "True");
+    assert_eval("SeedRandom[19]; a=Table[Random[Integer,-3.5],{32}];"
+                "SeedRandom[19]; a===Table[RandomInteger[{-3,0}],{32}]", "True");
+    assert_eval("SeedRandom[19]; a=Table[Random[Integer,{-1.2,-4.7}],{32}];"
+                "SeedRandom[19]; a===Table[RandomInteger[{-4,-2}],{32}]", "True");
+    assert_eval("Random[Integer,{1.9,2.1}]", "2");
+    assert_eval("Random[Integer,{1/2,3/2}]", "1");
+    assert_eval("Random[Integer,{Pi,4}]", "4");
+    assert_eval("Random[Integer,{2^64+1/2,2^64+3/2}]", "18446744073709551617");
+    assert_eval("Quiet[Random[Integer,{2.1,2.9}]]", "Random[Integer, {2.1, 2.9}]");
+    assert_eval("Quiet[RandomInteger[{1,5.5}]]", "RandomInteger[{1, 5.5}]");
+}
+
 static void test_random_legacy_precision(void) {
     assert_eval("Precision[Random[Real, {0, 1}, 30]]", "30.0");
     assert_eval("Precision[Random[Complex, {0, 1 + I}, 25]]", "25.0");
@@ -1624,6 +1643,7 @@ int main(void) {
     TEST(test_random_legacy_heads);
     TEST(test_random_legacy_same_stream);
     TEST(test_random_legacy_ranges);
+    TEST(test_random_legacy_integer_endpoints);
     TEST(test_random_legacy_precision);
     TEST(test_random_legacy_unevaluated);
 
