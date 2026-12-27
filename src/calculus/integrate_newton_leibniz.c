@@ -43,6 +43,7 @@
  */
 
 #include "integrate_newton_leibniz.h"
+#include "integrate.h"   /* integrate_display_form */
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -1013,11 +1014,15 @@ int* integrate_idiv_defer_counter(void) { return &g_idiv_hold; }
  * mechanisms can report divergence with the same diagnostic. */
 void integrate_emit_idiv(Expr* f, Expr* a, Expr* b) {
     if (g_idiv_hold > 0) { g_idiv_pending = true; return; }
+    f = integrate_display_form(f);
+    a = integrate_display_form(a);
+    b = integrate_display_form(b);
     char* fs = expr_to_string(f);
     char* as = expr_to_string(a);
     char* bs = expr_to_string(b);
     mth_message("Integrate", "idiv", "Integral of %s does not converge on {%s, %s}.", fs ? fs : "?", as ? as : "?", bs ? bs : "?");
     free(fs); free(as); free(bs);
+    expr_free(f); expr_free(a); expr_free(b);
 }
 
 /* Numerically cross-check a symbolic definite value `V` against NIntegrate.

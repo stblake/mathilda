@@ -33,6 +33,7 @@
  */
 
 #include "integrate_line.h"
+#include "integrate.h"   /* integrate_display_form */
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -616,11 +617,15 @@ static bool line_value_matches(Expr* V, double rn, double in) {
  * ---------------------------------------------------------------------- */
 
 static void line_emit_idiv(Expr* f, Expr* a, Expr* b) {
+    f = integrate_display_form(f);
+    a = integrate_display_form(a);
+    b = integrate_display_form(b);
     char* fs = expr_to_string(f);
     char* as = expr_to_string(a);
     char* bs = expr_to_string(b);
     mth_message("Integrate", "idiv", "Integral of %s does not converge on the contour {%s, %s}.", fs ? fs : "?", as ? as : "?", bs ? bs : "?");
     free(fs); free(as); free(bs);
+    expr_free(f); expr_free(a); expr_free(b);
 }
 
 /* Contour integral of f along the single straight segment a -> b. */
