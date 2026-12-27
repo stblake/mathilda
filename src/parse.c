@@ -2275,6 +2275,7 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
          * `*`, leaving it for the caller to report as "Extra characters after
          * expression", which is how `?Find*` failed. The pattern is passed on
          * as a String, which Information already accepts. */
+        while (*s->pos == ' ' || *s->pos == '\t') s->pos++;
         const char* start = s->pos;
         const char* p = start;
         bool wild = false;
@@ -2295,7 +2296,12 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
             return expr_new_function(expr_new_symbol(SYM_Information), args, 2);
         }
         Expr* sym = parse_symbol(s);
-        if (!sym) { expr_free(lf_rule); return NULL; }
+        /* A missing name must fail the parse before an enclosing Set runs. */
+        if (!sym || s->pos == start) {
+            expr_free(sym);
+            expr_free(lf_rule);
+            return NULL;
+        }
         Expr* args[2] = { sym, lf_rule };
         left = expr_new_function(expr_new_symbol(SYM_Information), args, 2);
         return left; // ?symbol is top-level only usually
