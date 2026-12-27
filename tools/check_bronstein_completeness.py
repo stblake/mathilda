@@ -149,8 +149,16 @@ BASELINE_C = {
     # cost; an AlgebraicNumber representation would lift the cap) -- a "no" is
     # not a theorem.
     "base: algebraic constants outside the exact mode",
-    # ... and the tower stack (k(x)[tau] arithmetic) has no exact mode over Q(alpha)
+    # ... and the tower stack (k(x)[tau] arithmetic) runs an exact mode over
+    # Q(i)(theta) since v0.7478 (issue #288, g_rde_talg).  It stays marked when
+    # the field cannot be built: a non-real atom (a complex Root), a minimal
+    # polynomial that splits over Q(i), or ToNumberField declining;
     "tower: algebraic constants (no exact tower arithmetic)",
+    # and when a step of the solve meets an algebraic number outside Q(theta)
+    # (a residue or log argument that extends the constant field) or a
+    # canonicalisation that does not reduce: the field would have to grow
+    # mid-solve
+    "tower: algebraic constants (a step left the field Q(theta))",
     # Phase 2b F8 (v0.6601): the hypertangent top.  a(i) = 0 cannot occur after
     # the normal denominator (a is special-free) and a residual not divisible by
     # t^2 + 1 is a normaliser failure; both are defensive.  CancelTan's q(i) must

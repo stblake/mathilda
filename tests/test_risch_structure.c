@@ -134,6 +134,40 @@ static void test_deep_tower(void) {
     run_test("Risch`ExpReducible[t3, x, {{t3, \"Exp\", t3}}]", "False");
 }
 
+/* ---- Transcendental constants (issue #288) ----------------------------
+ * An algebraically independent set of constants is a set of indeterminates
+ * (Lindemann-Weierstrass, Nesterenko); an open case stays undecided. */
+static void test_span_transcendental_constants(void) {
+    run_test("Risch`RationalSpan[-I Pi, {-I}, {x}]", "False");          /* E^(I Pi x) beside E^(I x) */
+    run_test("Risch`RationalSpan[2 Pi, {Pi}, {x}]", "List[2]");
+    run_test("Risch`RationalSpan[Pi x, {x}, {x}]", "False");
+    run_test("Risch`RationalSpan[Pi + 1, {Pi, 1}, {x}]", "List[1, 1]");
+    run_test("Risch`RationalSpan[Pi^2, {Pi, 1}, {x}]", "False");
+    run_test("Risch`RationalSpan[Log[2] x, {x}, {x}]", "False");
+    run_test("Risch`RationalSpan[E^2, {E}, {x}]", "False");
+    run_test("Risch`RationalSpan[E^Sqrt[2], {E}, {x}]", "False");      /* Lindemann-Weierstrass */
+    run_test("Risch`RationalSpan[E^Sqrt[2] + 3 E, {E^Sqrt[2], E}, {x}]", "List[1, 3]");
+    run_test("Risch`RationalSpan[E^Pi, {Pi}, {x}]", "False");           /* Nesterenko */
+    /* open problems and unclassified constants: undecided, never False */
+    run_test("Risch`RationalSpan[E, {Pi}, {x}]", "$Failed");
+    run_test("Risch`RationalSpan[Sqrt[Pi], {1}, {x}]", "$Failed");
+    run_test("Risch`RationalSpan[EulerGamma, {1}, {x}]", "$Failed");
+}
+
+/* ---- Algebraic constants: the split over Q(theta) (issue #288) -------- */
+static void test_span_algebraic_constants(void) {
+    run_test("Risch`RationalSpan[Sqrt[2], {1}, {x}]", "False");
+    run_test("Risch`RationalSpan[I Sqrt[2] x, {I x, Sqrt[2] x}, {x}]", "False");
+    run_test("Risch`RationalSpan[Sqrt[8] x, {Sqrt[2] x}, {x}]", "List[2]");
+    run_test("Risch`RationalSpan[(1 + Sqrt[2])/(x - Sqrt[2]), "
+             "{1/(x - Sqrt[2]), Sqrt[2]/(x - Sqrt[2])}, {x}]", "List[1, 1]");
+    run_test("Risch`RationalSpan[Sqrt[6], {Sqrt[2], Sqrt[3]}, {x}]", "False");
+    run_test("Risch`RationalSpan[2^(2/3) + 2^(1/3), {2^(1/3), 2^(2/3)}, {x}]", "List[1, 1]");
+    /* a parametric log-derivative question of an E^(I Sqrt[2] x) tower */
+    run_test("Risch`RationalSpan[I Sqrt[2] - 1/(2 t), {I, 1/t, Sqrt[2] I}, {x, t}]",
+             "List[0, Rational[-1, 2], 1]");
+}
+
 /* ---- Robustness ------------------------------------------------------- */
 static void test_structure_robustness(void) {
     run_test("Head[Risch`LogReducible[x]] === Risch`LogReducible", "True");        /* arity */
@@ -153,11 +187,13 @@ static void test_structure_tristate(void) {
     run_test("Risch`ArcTanReducible[x, x, {{t1, \"Foo\", 1}}]", "$Failed");
     run_test("Risch`LogarithmicDerivativeOfRadical[1/x, x, {{t1, \"Bar\", 1}}]", "$Failed");
     /* a non-rational UNIQUE solution (c = Sqrt[2]) proves there is no rational
-     * relation (review F9, v0.6599; it was $Failed); an underdetermined or
-     * transcendental one stays undecided */
+     * relation (review F9, v0.6599; it was $Failed); a transcendental one is
+     * decided too since v0.7478 (issue #288: Pi is an indeterminate over Qbar),
+     * while constants of unknown independence stay undecided */
     run_test("Risch`RationalSpan[Sqrt[2]/x, {1/x}, {x}]", "False");
     run_test("Risch`RationalSpan[(1 + Sqrt[2])/x, {(2 + 2 Sqrt[2])/x}, {x}]", "List[Rational[1, 2]]");
-    run_test("Risch`RationalSpan[Pi/x, {1/x}, {x}]", "$Failed");
+    run_test("Risch`RationalSpan[Pi/x, {1/x}, {x}]", "False");
+    run_test("Risch`RationalSpan[E/x, {Pi/x}, {x}]", "$Failed");
     /* proofs stay False */
     run_test("Risch`LogReducible[x + 1, x, {{t1, \"Log\", 1/x}}]", "False");
     run_test("Risch`RationalSpan[1/(x + 1), {1/x}, {x}]", "False");
@@ -217,6 +253,8 @@ int main(void) {
     TEST(test_structure_robustness);
     TEST(test_structure_tristate);
     TEST(test_structure_parameters);
+    TEST(test_span_transcendental_constants);
+    TEST(test_span_algebraic_constants);
 
     printf("All risch_structure tests passed.\n");
     return 0;

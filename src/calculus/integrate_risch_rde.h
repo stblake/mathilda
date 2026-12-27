@@ -61,6 +61,7 @@ Expr* rde_tower(Expr* f, Expr* g, RdeCtx* C);
 /* The base RDE's algebraic-constant mode flag, for the TimeConstrained unwind
  * registry (integrate_risch_transcendental_init). */
 int* rde_alg_mode_ptr(void);
+int* rde_talg_mode_ptr(void);   /* the tower RDE's algebraic mode (issue #288) */
 
 /* The parametric Risch DE (Bronstein [SI] ch. 7, ParamRischDE; campaign step
  * 3a): g is linear in the unknown constant symbols `unknowns` (a List, borrowed;

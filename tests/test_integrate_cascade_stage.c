@@ -26,6 +26,12 @@ int main(void) {
      * stage is reported */
     TR_TRUE("(Integrate[Sin[x] + Exp[x], x]; StringQ[Integrate`$LastCascadeStage] && "
             "Integrate`$LastCascadeStage =!= \"None\")");
+    /* issue #288: two frequencies with an irrational ratio.  The structure
+     * theorem decides the tower over Q(Pi), so RischTranscendental certifies
+     * and the elementary-only ParallelMixedTower search (46 s before) is
+     * skipped */
+    TR_TRUE("MatchQ[Quiet[Integrate[Cos[Pi x]^2 Exp[-Sin[x]], x]], _Integrate]");
+    TR_EQ("Integrate`$LastCascadeStage", "\"RischTranscendental (certificate)\"");
     /* nothing answers, nothing proved: None */
     TR_TRUE("(Quiet[Integrate[f[x], x]]; Integrate`$LastCascadeStage === None)");
     printf("integrate_cascade_stage_tests: %d assertions passed\n", tr_assertions);

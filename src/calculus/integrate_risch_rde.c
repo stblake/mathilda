@@ -62,6 +62,56 @@ static Expr* rde_alg_gcd(Expr* a, Expr* b);
 static Expr* rde_alg_xgcd_s(Expr* b, Expr* a);
 static bool  rde_has_alg_const(const Expr* e);
 
+/* ---- The tower's algebraic-constant mode (issue #288) -------------------
+ * The tower stack above the base field (rde_tower and its boxes) computes over
+ * k(x)[tau] with the lower monomials as coefficient variables.  With algebraic
+ * constants there -- a frequency E^(I Sqrt[2] x), a coefficient 1 + Sqrt[3] --
+ * Together/Cancel/PolynomialRemainder are not canonical (a zero coefficient
+ * stays unreduced, an algebraic denominator is never combined), so every "no"
+ * of the stack was marked uncertain and E^-Sin[x] Cos[Sqrt[2] x] was never
+ * decided.  While g_rde_talg is set, every canonicalisation of the stack is
+ * exact over the field Q(i)(theta):
+ *
+ *   theta    one primitive element of Q(atoms) for every real algebraic atom
+ *            of the problem (ToNumberField), with minimal polynomial m(T)
+ *            irreducible over Q(i) (checked; Gaussian constants stay Complex,
+ *            which Together and the polynomial builtins handle exactly);
+ *   canon    an element e of Q(i)(theta)(vars) is written with every atom as
+ *            its polynomial in a symbol T, combined by Together into N/D,
+ *            D inverted modulo m (PolynomialExtendedGCD in T), N reduced
+ *            modulo m -- the unique form  Sum_{j<deg m} c_j(vars) T^j / D(vars)
+ *            with D free of T -- and T put back as theta.  Its zero is the
+ *            structural 0, its degrees and leading coefficients are the true
+ *            ones, because the coordinates over Q(i)(vars) are unique.
+ *
+ * Division, remainder and the extended gcd in tau become exact Euclidean loops
+ * over that form, the raw Together/Cancel/Expand calls of the stack are routed
+ * through it (rde_ev1), and FactorList factors over Q(i)(theta) (the
+ * logarithmic-derivative candidates of rc_param_log_deriv must be the
+ * irreducibles of the true constant field).  An atom outside the field met
+ * during the solve sets g_rde_talg_bad, and the "no" is then marked uncertain
+ * as before; so is a problem whose field could not be built. */
+static int   g_rde_talg     = 0;     /* tc_register_unwind_counter (integrate_risch_transcendental_init) */
+static int   g_rde_talg_bad = 0;     /* an atom outside Q(theta), or a step that did not reduce */
+static Expr* g_rde_talg_T     = NULL;  /* the symbol T */
+static Expr* g_rde_talg_theta = NULL;  /* theta, as T is written back */
+static Expr* g_rde_talg_min   = NULL;  /* m(T) */
+static Expr** g_rde_talg_back = NULL;  /* T^j, j < deg m, in a basis of products of the atoms */
+static size_t g_rde_talg_d    = 0;
+static Expr** g_rde_talg_atom = NULL;  /* the real algebraic atoms ... */
+static Expr** g_rde_talg_poly = NULL;  /* ... and each as a polynomial in T */
+static size_t g_rde_talg_n    = 0;
+int* rde_talg_mode_ptr(void) { return &g_rde_talg; }
+static Expr* rde_talg_canon(Expr* e);                    /* consumes e */
+static Expr* rde_talg_part(Expr* e, int part);           /* consumes e */
+static Expr* rde_talg_divmod(Expr* a, Expr* b, Expr* v, Expr** rem);
+static inline Expr* rde_hook(Expr* r) {
+    if (!r) return r;
+    if (g_rde_alg) return rde_algc(r);
+    if (g_rde_talg) return rde_talg_canon(r);
+    return r;
+}
+
 /* ---- Parametric mode (C completeness campaign, step 3a) -----------------
  * The parametric Risch DE  D y + f y = g0 + Sum c_i g_i  asks for y AND
  * constants c_i ([SI] ch. 7, ParamRischDE).  rde_tower_param runs the ordinary
@@ -128,6 +178,7 @@ static Expr* rde_num(Expr* e) {
         Expr *n, *d;
         if (rde_alg_frac(e, &n, &d)) { expr_free(d); return n; }
     }
+    if (g_rde_talg && !g_rde_alg) return rde_talg_part(expr_copy(e), 0);
     Expr* r = rt_eval1("Numerator", rt_eval1("Together", expr_copy(e)));
     return g_rde_alg ? rde_algc(r) : r;
 }
@@ -136,6 +187,7 @@ static Expr* rde_den(Expr* e) {
         Expr *n, *d;
         if (rde_alg_frac(e, &n, &d)) { expr_free(n); return d; }
     }
+    if (g_rde_talg && !g_rde_alg) return rde_talg_part(expr_copy(e), 1);
     Expr* r = rt_eval1("Denominator", rt_eval1("Together", expr_copy(e)));
     return g_rde_alg ? rde_algc(r) : r;
 }
@@ -162,6 +214,13 @@ static Expr* rde_quot(Expr* a, Expr* b, Expr* x) {
         if (r) expr_free(r);
         if (q) return q;
     }
+    if (g_rde_talg && !g_rde_alg) {
+        Expr* r = NULL;
+        Expr* q = rde_talg_divmod(a, b, x, &r);
+        if (r) expr_free(r);
+        if (q) return q;
+        g_rde_talg_bad = 1;
+    }
     return rt_eval3("PolynomialQuotient", expr_copy(a), expr_copy(b), expr_copy(x));
 }
 static Expr* rde_rem(Expr* a, Expr* b, Expr* x) {
@@ -171,24 +230,31 @@ static Expr* rde_rem(Expr* a, Expr* b, Expr* x) {
         if (q) expr_free(q);
         if (r) return r;
     }
+    if (g_rde_talg && !g_rde_alg) {
+        Expr* r = NULL;
+        Expr* q = rde_talg_divmod(a, b, x, &r);
+        if (q) expr_free(q);
+        if (r) return r;
+        g_rde_talg_bad = 1;
+    }
     return rt_eval3("PolynomialRemainder", expr_copy(a), expr_copy(b), expr_copy(x));
 }
 /* Expanded / cancelled arithmetic (args not consumed). */
 static Expr* rde_mul(Expr* a, Expr* b) {
     Expr* r = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_copy(a), expr_copy(b) }, 2));
-    return g_rde_alg ? rde_algc(r) : r;
+    return rde_hook(r);
 }
 static Expr* rde_add(Expr* a, Expr* b) {
     Expr* r = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ expr_copy(a), expr_copy(b) }, 2));
-    return g_rde_alg ? rde_algc(r) : r;
+    return rde_hook(r);
 }
 static Expr* rde_sub(Expr* a, Expr* b) {
     Expr* r = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ expr_copy(a), expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(b) }, 2) }, 2));
-    return g_rde_alg ? rde_algc(r) : r;
+    return rde_hook(r);
 }
 /* Field quotient a/b, FULLY reduced (args not consumed).  Uses Together, not
  * Cancel: `Cancel` does not reduce a ratio whose operands are themselves nested
@@ -201,7 +267,7 @@ static Expr* rde_divq(Expr* a, Expr* b) {
     Expr* r = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_copy(a), expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(b), expr_new_integer(-1) }, 2) }, 2));
-    return g_rde_alg ? rde_algc(r) : r;
+    return rde_hook(r);
 }
 /* Canonical form of a tower field element (arg not consumed):
  * Expand[Cancel[Together[e]]] — Together first combines nested rationals into a
@@ -216,7 +282,7 @@ static Expr* rde_divq(Expr* a, Expr* b) {
  * regressions traced to exactly these two gaps). */
 static Expr* rde_canon(Expr* e) {
     Expr* r = rt_eval1("Expand", rt_eval1("Cancel", rt_eval1("Together", expr_copy(e))));
-    return g_rde_alg ? rde_algc(r) : r;
+    return rde_hook(r);
 }
 /* Leading coefficient of poly p in x (0 if p == 0). */
 static Expr* rde_lc(Expr* p, Expr* x) {
@@ -738,6 +804,517 @@ static Expr* rde_polyrischde_integrate(Expr* c, Expr* x, long n) {
  * and the tower: defined after the k(x)(tau) helpers below (rc_weak_normalizer). */
 static Expr* rde_weak_normalizer(Expr* f, Expr* x);
 
+/* ---- the tower's algebraic-constant mode (see g_rde_talg above) ---- */
+static Expr* rde_mk2(const char* h, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
+}
+static bool rde_is_ratnum(const Expr* e) {
+    return e && (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || rt_head_is((Expr*)e, "Rational"));
+}
+/* p/q of a Rational exponent with machine-size parts; false otherwise. */
+static bool rde_ratexp(const Expr* ex, long* p, long* q) {
+    if (!rt_head_is((Expr*)ex, "Rational")) return false;
+    const Expr* a = ex->data.function.args[0];
+    const Expr* b = ex->data.function.args[1];
+    if (a->type != EXPR_INTEGER || b->type != EXPR_INTEGER) return false;
+    *p = (long)a->data.integer; *q = (long)b->data.integer;
+    return *q > 0;
+}
+/* e with every algebraic atom written as its polynomial in T (owned,
+ * unevaluated).  A radical b^(p/q) that is not itself an atom is reached
+ * through an atom a = b^(p0/q) of the same base and index: with
+ * u p0 + v q = 1, b^(1/q) = a^u b^v, so b^(p/q) = (a^u b^v)^p.  Anything else
+ * algebraic is left in place, and rde_talg_canon then sees it (bad). */
+static Expr* rde_talg_subst(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    for (size_t i = 0; i < g_rde_talg_n; i++)
+        if (expr_eq((Expr*)e, g_rde_talg_atom[i])) return expr_copy(g_rde_talg_poly[i]);
+    if (g_rde_talg_theta && expr_eq((Expr*)e, g_rde_talg_theta)) return expr_copy(g_rde_talg_T);
+    if (rt_head_is((Expr*)e, "Power") && e->data.function.arg_count == 2
+        && rde_is_ratnum(e->data.function.args[0])) {
+        long p, q;
+        if (rde_ratexp(e->data.function.args[1], &p, &q)) {
+            for (size_t i = 0; i < g_rde_talg_n; i++) {
+                Expr* a = g_rde_talg_atom[i];
+                long p0, q0;
+                if (!rt_head_is(a, "Power") || !expr_eq(a->data.function.args[0], e->data.function.args[0])
+                    || !rde_ratexp(a->data.function.args[1], &p0, &q0) || q0 != q) continue;
+                /* extended Euclid: u p0 + v q = g */
+                long r0 = p0, r1 = q, u0 = 1, u1 = 0, v0 = 0, v1 = 1;
+                while (r1) { long t = r0 / r1, r2 = r0 - t * r1, u2 = u0 - t * u1, v2 = v0 - t * v1;
+                             r0 = r1; r1 = r2; u0 = u1; u1 = u2; v0 = v1; v1 = v2; }
+                if (r0 < 0) { r0 = -r0; u0 = -u0; v0 = -v0; }
+                if (r0 != 1) continue;
+                Expr* root = rde_mk2(SYM_Times,
+                    rde_mk2(SYM_Power, expr_copy(g_rde_talg_poly[i]), expr_new_integer(u0)),
+                    rde_mk2(SYM_Power, expr_copy(a->data.function.args[0]), expr_new_integer(v0)));
+                return rde_mk2(SYM_Power, root, expr_new_integer(p));
+            }
+        }
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = rde_talg_subst(e->data.function.args[i]);
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return r;
+}
+/* True when e mentions T. */
+static bool rde_talg_has_T(Expr* e) { return !rt_free_of_x(e, g_rde_talg_T); }
+/* N, a polynomial in T of degree < deg m, written back over the constants:
+ * in the basis of products of the atoms when one was built (so Sqrt[2] and
+ * Sqrt[3] stay radicals, Sqrt[6] beside them, instead of powers of a degree-4
+ * Root), else with T as theta.  Consumes N. */
+static Expr* rde_talg_back(Expr* N) {
+    if (!g_rde_talg_back)
+        return rt_eval2("ReplaceAll", N, rde_mk2(SYM_Rule, expr_copy(g_rde_talg_T), expr_copy(g_rde_talg_theta)));
+    Expr* cl = rt_eval2("CoefficientList", N, expr_copy(g_rde_talg_T));
+    if (!cl || !rt_head_is(cl, "List") || cl->data.function.arg_count > g_rde_talg_d) {
+        if (cl) expr_free(cl);
+        return NULL;
+    }
+    size_t n = cl->data.function.arg_count;
+    Expr** ts = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t j = 0; j < n; j++)
+        ts[j] = rde_mk2(SYM_Times, expr_copy(cl->data.function.args[j]), expr_copy(g_rde_talg_back[j]));
+    expr_free(cl);
+    Expr* r = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), ts, n));
+    free(ts);
+    return r;
+}
+/* The exact reduced fraction of e over Q(i)(theta)(vars) (see g_rde_talg):
+ * *n (expanded, deg_theta < deg m, written with theta) and *d (free of
+ * theta, Together's normalisation), owned; e borrowed.  False when e leaves
+ * the field or a step does not reduce. */
+static bool rde_talg_nd(Expr* e, Expr** n_out, Expr** d_out) {
+    *n_out = *d_out = NULL;
+    Expr* sub = rt_eval1("Together", rde_talg_subst(e));
+    if (!sub || rde_has_alg_const(sub) || (g_rde_talg_theta && !rt_free_of_x(sub, g_rde_talg_theta))) {
+        if (sub) expr_free(sub);
+        return false;
+    }
+    Expr* N = rt_eval1("Numerator", expr_copy(sub));
+    Expr* D = rt_eval1("Denominator", sub);
+    Expr* M = g_rde_talg_min;
+    Expr* T = g_rde_talg_T;
+    bool ok = N && D;
+    if (ok && rde_talg_has_T(D)) {
+        /* D^-1 mod m: s D + t m = g, g in Q(i)(vars)* (m is irreducible over
+         * Q(i)(vars), so g is a unit unless D == 0 in the field) */
+        Expr* eg = rt_eval3("PolynomialExtendedGCD", expr_copy(D), expr_copy(M), expr_copy(T));
+        Expr* g = (eg && rt_head_is(eg, "List") && eg->data.function.arg_count == 2)
+            ? eg->data.function.args[0] : NULL;
+        Expr* cof = g ? eg->data.function.args[1] : NULL;
+        if (!g || rde_talg_has_T(g) || rt_is_zero(g) || !cof || !rt_head_is(cof, "List")
+            || cof->data.function.arg_count != 2) ok = false;
+        else {
+            Expr* ns = rt_eval1("Together", rde_mk2(SYM_Times, N,
+                rde_mk2(SYM_Times, expr_copy(cof->data.function.args[0]),
+                        rde_mk2(SYM_Power, expr_copy(g), expr_new_integer(-1)))));
+            N = NULL;
+            expr_free(D);
+            N = ns ? rt_eval1("Numerator", expr_copy(ns)) : NULL;
+            D = ns ? rt_eval1("Denominator", ns) : NULL;
+            ok = N && D && !rde_talg_has_T(D);
+        }
+        if (eg) expr_free(eg);
+    }
+    if (ok) {
+        Expr* Rn = rt_eval3("PolynomialRemainder", rt_eval1("Expand", N), expr_copy(M), expr_copy(T));
+        N = NULL;
+        if (Rn && rt_is_poly(Rn, T) && (rt_is_zero(Rn) || rt_degree(Rn, T) < rt_degree(M, T))) {
+            /* the common content of the T-coordinates and D */
+            Expr* q = rt_eval1("Together", rde_mk2(SYM_Times, Rn, rde_mk2(SYM_Power, D, expr_new_integer(-1))));
+            D = NULL;
+            if (q) {
+                Expr* qn = rt_eval1("Expand", rt_eval1("Numerator", expr_copy(q)));
+                Expr* qd = rt_eval1("Denominator", q);
+                if (qn && qd && !rde_talg_has_T(qd)) {
+                    *n_out = rde_talg_back(qn);
+                    *d_out = qd;
+                    qn = qd = NULL;
+                }
+                if (qn) expr_free(qn);
+                if (qd) expr_free(qd);
+            }
+        } else if (Rn) expr_free(Rn);
+    }
+    if (N) expr_free(N);
+    if (D) expr_free(D);
+    if (*n_out && *d_out) return true;
+    if (*n_out) expr_free(*n_out);
+    if (*d_out) expr_free(*d_out);
+    *n_out = *d_out = NULL;
+    return false;
+}
+/* True when e carries a constant of the mode's field. */
+static bool rde_talg_touches(Expr* e) {
+    return rde_has_alg_const(e) || (g_rde_talg_theta && !rt_free_of_x(e, g_rde_talg_theta));
+}
+/* The exact canonical form over Q(i)(theta)(vars): the reduced fraction,
+ * expanded like rde_canon's Expand[Cancel[Together[.]]]; consumes e.  On a
+ * failure the plain form is returned and the mode is marked bad, so no "no" of
+ * this solve is read as a theorem. */
+static Expr* rde_talg_canon(Expr* e) {
+    if (!e) return e;
+    if (!rde_talg_touches(e))
+        return rt_eval1("Expand", rt_eval1("Cancel", rt_eval1("Together", e)));
+    Expr *n, *d;
+    if (!rde_talg_nd(e, &n, &d)) {
+        g_rde_talg_bad = 1;
+        return rt_eval1("Expand", rt_eval1("Cancel", rt_eval1("Together", e)));
+    }
+    expr_free(e);
+    return rt_eval1("Expand", rde_mk2(SYM_Times, n, rde_mk2(SYM_Power, d, expr_new_integer(-1))));
+}
+/* Numerator (part 0) or denominator (part 1) of the exact reduced fraction;
+ * consumes e. */
+static Expr* rde_talg_part(Expr* e, int part) {
+    if (!e) return e;
+    if (rde_talg_touches(e)) {
+        Expr *n, *d;
+        if (rde_talg_nd(e, &n, &d)) {
+            expr_free(e);
+            if (part == 0) { expr_free(d); return n; }
+            expr_free(n); return d;
+        }
+        g_rde_talg_bad = 1;
+    }
+    return rt_eval1(part == 0 ? "Numerator" : "Denominator", rt_eval1("Together", e));
+}
+/* Exact division in v over Q(i)(theta)(lower vars): quotient (owned), *rem
+ * owned; NULL when b is 0 or the loop did not terminate. */
+static Expr* rde_talg_divmod(Expr* a, Expr* b, Expr* v, Expr** rem) {
+    *rem = NULL;
+    Expr* A = rde_talg_canon(expr_copy(a));
+    Expr* B = rde_talg_canon(expr_copy(b));
+    long db = B ? rt_degree(B, v) : -1;
+    if (!A || !B || db < 0 || rt_is_zero(B) || !rt_is_poly(A, v) || !rt_is_poly(B, v)) {
+        if (A) expr_free(A);
+        if (B) expr_free(B);
+        return NULL;
+    }
+    Expr* lcb = rt_coeff(B, v, db);
+    Expr* Q = expr_new_integer(0);
+    long guard = rt_degree(A, v) + 2;
+    while (A && Q && !rt_is_zero(A) && guard-- > 0) {
+        long da = rt_degree(A, v);
+        if (da < db) break;
+        Expr* c = rde_talg_canon(rde_mk2(SYM_Times, rt_coeff(A, v, da),
+            rde_mk2(SYM_Power, expr_copy(lcb), expr_new_integer(-1))));
+        Expr* term = rde_mk2(SYM_Times, c, rde_mk2(SYM_Power, expr_copy(v), expr_new_integer(da - db)));
+        Expr* Qn = rde_talg_canon(rde_mk2(SYM_Plus, Q, expr_copy(term)));
+        Expr* An = rde_talg_canon(rde_mk2(SYM_Plus, A,
+            expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(-1), term, expr_copy(B) }, 3)));
+        Q = Qn; A = An;
+    }
+    bool done = A && Q && (rt_is_zero(A) || rt_degree(A, v) < db);
+    expr_free(lcb); expr_free(B);
+    if (!done) { if (Q) expr_free(Q); if (A) expr_free(A); return NULL; }
+    *rem = A;
+    return Q;
+}
+/* {1, {s, 0}} with s b == 1 (mod a) in v, for a, b coprime (the shape of
+ * PolynomialExtendedGCD that rde_spde_field reads); NULL otherwise. */
+static Expr* rde_talg_xgcd(Expr* b, Expr* a, Expr* v) {
+    Expr* r0 = rde_talg_canon(expr_copy(b));
+    Expr* r1 = rde_talg_canon(expr_copy(a));
+    Expr* s0 = expr_new_integer(1);
+    Expr* s1 = expr_new_integer(0);
+    bool ok = r0 && r1;
+    while (ok && !rt_is_zero(r1)) {
+        Expr* r2 = NULL;
+        Expr* q = rde_talg_divmod(r0, r1, v, &r2);
+        if (!q || !r2) { if (q) expr_free(q); if (r2) expr_free(r2); ok = false; break; }
+        Expr* s2 = rde_talg_canon(rde_mk2(SYM_Plus, s0, expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_new_integer(-1), q, expr_copy(s1) }, 3)));
+        expr_free(r0); r0 = r1; r1 = r2; s0 = s1; s1 = s2;
+        if (!s1) { ok = false; break; }
+    }
+    Expr* res = NULL;
+    if (ok && r0 && rt_degree(r0, v) == 0 && !rt_is_zero(r0) && s0) {
+        Expr* s = rde_talg_canon(rde_mk2(SYM_Times, expr_copy(s0),
+            rde_mk2(SYM_Power, expr_copy(r0), expr_new_integer(-1))));
+        if (s) res = rde_mk2(SYM_List, expr_new_integer(1),
+                             rde_mk2(SYM_List, s, expr_new_integer(0)));
+    }
+    if (r0) expr_free(r0);
+    if (r1) expr_free(r1);
+    if (s0) expr_free(s0);
+    if (s1) expr_free(s1);
+    return res;
+}
+/* The mode's field: the atoms with their polynomials in T (the original
+ * atoms first, then the basis products registered by rde_talg_basis), theta,
+ * m(T) and the back-substitution basis.  One struct serves the live mode and
+ * the memo. */
+typedef struct {
+    size_t n; Expr** atom; Expr** poly;
+    Expr* theta; Expr* min;
+    size_t d; Expr** back;
+} RdeTalgField;
+static void rde_talg_field_free(RdeTalgField* F) {
+    for (size_t i = 0; i < F->n; i++) { expr_free(F->atom[i]); expr_free(F->poly[i]); }
+    free(F->atom); free(F->poly);
+    for (size_t j = 0; F->back && j < F->d; j++) expr_free(F->back[j]);
+    free(F->back);
+    if (F->theta) expr_free(F->theta);
+    if (F->min) expr_free(F->min);
+    memset(F, 0, sizeof *F);
+}
+static void rde_talg_field_copy(RdeTalgField* to, const RdeTalgField* F) {
+    to->n = F->n;
+    to->atom = malloc((F->n ? F->n : 1) * sizeof(Expr*));
+    to->poly = malloc((F->n ? F->n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < F->n; i++) { to->atom[i] = expr_copy(F->atom[i]); to->poly[i] = expr_copy(F->poly[i]); }
+    to->theta = expr_copy(F->theta);
+    to->min = expr_copy(F->min);
+    to->d = F->d;
+    to->back = NULL;
+    if (F->back) {
+        to->back = malloc(F->d * sizeof(Expr*));
+        for (size_t j = 0; j < F->d; j++) to->back[j] = expr_copy(F->back[j]);
+    }
+}
+/* Free the live mode's field. */
+static void rde_talg_clear(void) {
+    RdeTalgField F = { g_rde_talg_n, g_rde_talg_atom, g_rde_talg_poly,
+                       g_rde_talg_theta, g_rde_talg_min, g_rde_talg_d, g_rde_talg_back };
+    rde_talg_field_free(&F);
+    g_rde_talg_atom = g_rde_talg_poly = g_rde_talg_back = NULL;
+    g_rde_talg_theta = g_rde_talg_min = NULL;
+    g_rde_talg_n = g_rde_talg_d = 0;
+    if (g_rde_talg_T) expr_free(g_rde_talg_T);
+    g_rde_talg_T = NULL;
+}
+/* Install F (copied) as the live mode's field. */
+static void rde_talg_install(const RdeTalgField* F) {
+    RdeTalgField L;
+    rde_talg_field_copy(&L, F);
+    g_rde_talg_n = L.n; g_rde_talg_atom = L.atom; g_rde_talg_poly = L.poly;
+    g_rde_talg_theta = L.theta; g_rde_talg_min = L.min;
+    g_rde_talg_d = L.d; g_rde_talg_back = L.back;
+    g_rde_talg_T = expr_new_symbol("Risch`Private`rdeAlgT");
+    g_rde_talg = 1; g_rde_talg_bad = 0;
+}
+/* A basis of Q(theta) over Q made of products of the atoms, and T^j in it
+ * (F->back).  The products prod a_i^e_i (0 <= e_i < deg a_i) span the field;
+ * their coordinates modulo m(T) are read off, d independent ones are kept, and
+ * the inverse of their coordinate matrix gives T^j = Sum_k c_jk prod_k.  Each
+ * kept product that evaluates to a new atom (Sqrt[6] from Sqrt[2] Sqrt[3]) is
+ * registered with its polynomial, so a written-back element substitutes back
+ * exactly.  Leaves F->back NULL (theta is written back) on any failure. */
+static void rde_talg_basis(RdeTalgField* F, size_t na, Expr* T) {
+    size_t d = (size_t)rt_degree(F->min, T);
+    if (d < 1 || d > 64) return;
+    long* deg = malloc(na * sizeof(long));
+    size_t total = 1;
+    bool ok = true;
+    for (size_t i = 0; i < na && ok; i++) {
+        Expr* mp = rt_eval2("MinimalPolynomial", expr_copy(F->atom[i]), expr_copy(T));
+        deg[i] = mp ? rt_degree(mp, T) : -1;
+        if (mp) expr_free(mp);
+        if (deg[i] < 1) ok = false;
+        else { total *= (size_t)deg[i]; if (total > 512) ok = false; }
+    }
+    Expr** val = calloc(d, sizeof(Expr*));
+    Expr** vec = calloc(d, sizeof(Expr*));   /* coordinate rows, kept ones */
+    Expr** pol = calloc(d, sizeof(Expr*));
+    size_t nk = 0;
+    long* e = calloc(na ? na : 1, sizeof(long));
+    for (size_t it = 0; ok && it < total && nk < d; it++) {
+        /* the product and its polynomial */
+        Expr** vf = malloc((na + 1) * sizeof(Expr*));
+        Expr** pf = malloc((na + 1) * sizeof(Expr*));
+        for (size_t i = 0; i < na; i++) {
+            vf[i] = rde_mk2(SYM_Power, expr_copy(F->atom[i]), expr_new_integer(e[i]));
+            pf[i] = rde_mk2(SYM_Power, expr_copy(F->poly[i]), expr_new_integer(e[i]));
+        }
+        vf[na] = expr_new_integer(1); pf[na] = expr_new_integer(1);
+        Expr* v = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times), vf, na + 1));
+        Expr* pp = rt_eval3("PolynomialRemainder",
+            rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Times), pf, na + 1)),
+            expr_copy(F->min), expr_copy(T));
+        free(vf); free(pf);
+        Expr* cl = pp ? rt_eval2("CoefficientList", expr_copy(pp), expr_copy(T)) : NULL;
+        if (!v || !pp || !cl || !rt_head_is(cl, "List") || cl->data.function.arg_count > d) ok = false;
+        else {
+            Expr** row = malloc(d * sizeof(Expr*));
+            for (size_t j = 0; j < d; j++)
+                row[j] = j < cl->data.function.arg_count ? expr_copy(cl->data.function.args[j]) : expr_new_integer(0);
+            vec[nk] = expr_new_function(expr_new_symbol(SYM_List), row, d);
+            free(row);
+            Expr** rows = malloc((nk + 1) * sizeof(Expr*));
+            for (size_t k = 0; k <= nk; k++) rows[k] = expr_copy(vec[k]);
+            Expr* rk = rt_eval1("MatrixRank", expr_new_function(expr_new_symbol(SYM_List), rows, nk + 1));
+            free(rows);
+            if (rk && rk->type == EXPR_INTEGER && rk->data.integer == (int64_t)(nk + 1)) {
+                val[nk] = v; pol[nk] = pp; v = pp = NULL; nk++;
+            } else { expr_free(vec[nk]); vec[nk] = NULL; }
+            if (rk) expr_free(rk);
+        }
+        if (v) expr_free(v);
+        if (pp) expr_free(pp);
+        if (cl) expr_free(cl);
+        for (size_t i = 0; i < na; i++) { if (++e[i] < deg[i]) break; e[i] = 0; }   /* next exponent vector */
+    }
+    Expr* inv = NULL;
+    if (ok && nk == d) {
+        Expr** rows = malloc(d * sizeof(Expr*));
+        for (size_t k = 0; k < d; k++) rows[k] = expr_copy(vec[k]);
+        /* rows are the products' coordinates: prod_k = Sum_j R[k][j] T^j, so
+         * T^j = Sum_k (R^-1)[j][k] prod_k */
+        inv = rt_eval1("Inverse", expr_new_function(expr_new_symbol(SYM_List), rows, d));
+        free(rows);
+        if (!inv || !rt_head_is(inv, "List") || inv->data.function.arg_count != d) ok = false;
+    } else ok = false;
+    if (ok) {
+        F->back = malloc(d * sizeof(Expr*));
+        F->d = d;
+        for (size_t j = 0; j < d; j++) {
+            Expr* rj = inv->data.function.args[j];
+            Expr** ts = malloc(d * sizeof(Expr*));
+            for (size_t k = 0; k < d; k++)
+                ts[k] = rde_mk2(SYM_Times, expr_copy(rj->data.function.args[k]), expr_copy(val[k]));
+            F->back[j] = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), ts, d));
+            free(ts);
+            if (!F->back[j]) ok = false;
+        }
+        /* register the products that are new atoms */
+        for (size_t k = 0; ok && k < d; k++) {
+            Expr* v = val[k];
+            if (v->type != EXPR_FUNCTION || !(rt_head_is(v, "Power") || rt_head_is(v, "Root"))) continue;
+            bool seen = false;
+            for (size_t i = 0; i < F->n; i++) if (expr_eq(F->atom[i], v)) seen = true;
+            if (seen) continue;
+            F->atom = realloc(F->atom, (F->n + 1) * sizeof(Expr*));
+            F->poly = realloc(F->poly, (F->n + 1) * sizeof(Expr*));
+            F->atom[F->n] = expr_copy(v);
+            F->poly[F->n] = expr_copy(pol[k]);
+            F->n++;
+        }
+        if (!ok) {
+            for (size_t j = 0; j < d; j++) if (F->back[j]) expr_free(F->back[j]);
+            free(F->back); F->back = NULL; F->d = 0;
+        }
+    }
+    if (inv) expr_free(inv);
+    for (size_t k = 0; k < d; k++) {
+        if (val[k]) expr_free(val[k]);
+        if (vec[k]) expr_free(vec[k]);
+        if (pol[k]) expr_free(pol[k]);
+    }
+    free(val); free(vec); free(pol); free(e); free(deg);
+}
+/* A small memo of built fields, keyed by the atom list. */
+#define RDE_TALG_CACHE 8
+typedef struct { Expr* key; bool ok; RdeTalgField F; } RdeTalgCache;
+static RdeTalgCache g_talg_cache[RDE_TALG_CACHE];
+static size_t g_talg_cache_next = 0;
+/* Build the field Q(theta) of the algebraic atoms of f, g and the tower's
+ * derivation up to level m, and switch the mode on.  False (mode off) when
+ * there is no atom or the field cannot be built. */
+static bool rde_talg_enter(Expr* f, Expr* g, RdeCtx* C) {
+    rde_talg_clear();   /* a mode a TimeConstrained unwind switched off */
+    Expr** atoms = NULL; size_t na = 0, cap = 0;
+    rc_collect_alg_atoms(f, &atoms, &na, &cap);
+    rc_collect_alg_atoms(g, &atoms, &na, &cap);
+    for (long j = 0; j <= C->m; j++) rc_collect_alg_atoms(C->T->Dcoef[j], &atoms, &na, &cap);
+    if (na == 0) { free(atoms); return false; }
+    Expr** al = malloc(na * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) al[i] = expr_copy(atoms[i]);
+    free(atoms);
+    Expr* key = expr_new_function(expr_new_symbol(SYM_List), al, na);   /* adopts al[] */
+    free(al);
+    /* the field of an atom set is a pure function of it: memoised, as one
+     * decision runs many tower RDEs over the same constants and the
+     * primitive-element search (qqbar) would dominate */
+    for (size_t c = 0; c < RDE_TALG_CACHE; c++) {
+        if (!g_talg_cache[c].key || !expr_eq(g_talg_cache[c].key, key)) continue;
+        expr_free(key);
+        if (!g_talg_cache[c].ok) return false;
+        rde_talg_install(&g_talg_cache[c].F);
+        return true;
+    }
+    RdeTalgField F;
+    memset(&F, 0, sizeof F);
+    Expr* T = expr_new_symbol("Risch`Private`rdeAlgT");
+    bool ok = true;
+    for (size_t i = 0; i < na && ok; i++) {
+        /* real atoms only: Gaussian constants stay Complex */
+        Expr* im = rt_eval1("Im", expr_copy(key->data.function.args[i]));
+        ok = im && rt_is_zero(im);
+        if (im) expr_free(im);
+    }
+    Expr* nf = ok ? rt_eval1("ToNumberField", expr_copy(key)) : NULL;
+    ok = nf && rt_head_is(nf, "List") && nf->data.function.arg_count == na;
+    if (ok) {
+        F.n = na;
+        F.atom = calloc(na, sizeof(Expr*));
+        F.poly = calloc(na, sizeof(Expr*));
+        for (size_t i = 0; i < na; i++) F.atom[i] = expr_copy(key->data.function.args[i]);
+    }
+    for (size_t i = 0; ok && i < na; i++) {
+        Expr* an = nf->data.function.args[i];
+        if (!rt_head_is(an, "AlgebraicNumber") || an->data.function.arg_count != 2
+            || !rt_head_is(an->data.function.args[1], "List")) { ok = false; break; }
+        if (!F.theta) F.theta = expr_copy(an->data.function.args[0]);
+        else if (!expr_eq(F.theta, an->data.function.args[0])) { ok = false; break; }
+        Expr* cl = an->data.function.args[1];
+        size_t nc = cl->data.function.arg_count;
+        Expr** ts = malloc((nc ? nc : 1) * sizeof(Expr*));
+        for (size_t k = 0; k < nc; k++)
+            ts[k] = rde_mk2(SYM_Times, expr_copy(cl->data.function.args[k]),
+                            rde_mk2(SYM_Power, expr_copy(T), expr_new_integer((long)k)));
+        F.poly[i] = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), ts, nc));
+        free(ts);
+        if (!F.poly[i]) ok = false;
+    }
+    if (nf) expr_free(nf);
+    if (ok && F.theta) F.min = rt_eval2("MinimalPolynomial", expr_copy(F.theta), expr_copy(T));
+    ok = ok && F.min && rt_is_poly(F.min, T) && rt_degree(F.min, T) >= 1 && !rde_has_alg_const(F.min);
+    if (ok) {
+        /* irreducible over Q(i): one non-constant factor of full degree */
+        Expr* fl = rt_eval2("FactorList", expr_copy(F.min), rde_mk2(SYM_Rule,
+            expr_new_symbol(SYM_Extension), expr_new_symbol(SYM_I)));
+        size_t nonconst = 0;
+        if (fl && rt_head_is(fl, "List")) {
+            for (size_t k = 0; k < fl->data.function.arg_count; k++) {
+                Expr* pr = fl->data.function.args[k];
+                if (rt_head_is(pr, "List") && pr->data.function.arg_count == 2
+                    && rt_degree(pr->data.function.args[0], T) >= 1) nonconst++;
+            }
+        } else nonconst = 2;
+        if (fl) expr_free(fl);
+        ok = nonconst == 1;
+    }
+    if (ok) rde_talg_basis(&F, na, T);
+    expr_free(T);
+    /* record the verdict (a failure too: it is as costly to repeat) */
+    RdeTalgCache* ce = &g_talg_cache[g_talg_cache_next];
+    g_talg_cache_next = (g_talg_cache_next + 1) % RDE_TALG_CACHE;
+    if (ce->key) expr_free(ce->key);
+    rde_talg_field_free(&ce->F);
+    ce->key = key;
+    ce->ok = ok;
+    if (ok) { rde_talg_install(&F); ce->F = F; }
+    else rde_talg_field_free(&F);
+    return ok;
+}
+/* rt_eval1 for the tower stack: in the mode, the canonicalising heads return
+ * the exact form, and the heads that read a fraction's parts read them off it. */
+static Expr* rde_ev1(const char* h, Expr* a) {
+    if (!g_rde_talg || g_rde_alg) return rt_eval1(h, a);
+    const char* ih = intern_symbol(h);
+    if (ih == intern_symbol("Together") || ih == intern_symbol("Cancel") || ih == intern_symbol("Expand"))
+        return rde_talg_canon(a);
+    if (ih == intern_symbol("Numerator")) return rde_talg_part(a, 0);
+    if (ih == intern_symbol("Denominator")) return rde_talg_part(a, 1);
+    if (ih == intern_symbol("Variables")) return rt_eval1(h, rde_talg_canon(a));
+    return rt_eval1(h, a);
+}
+
 /* RischDE in the base field C(x): solve D y + f y = g for y in C(x).  Returns y
  * (owned) or NULL for "no solution" (the term is non-elementary in this field).
  * Pipeline: weak-normalize f, then RdeNormalDenominator reduces to the
@@ -1027,6 +1604,11 @@ static Expr* rc_rem(Expr* a, Expr* b, RdeCtx* C) {
     Expr* r = rde_canon(q); expr_free(q); return r;
 }
 static Expr* rc_xgcd(Expr* a, Expr* b, RdeCtx* C) {
+    if (g_rde_talg && !g_rde_alg) {
+        Expr* r = rde_talg_xgcd(a, b, C->tau);
+        if (!r) g_rde_talg_bad = 1;
+        return r;
+    }
     return rt_eval3("PolynomialExtendedGCD", expr_copy(a), expr_copy(b), expr_copy(C->tau));
 }
 /* gcd in tau over the coefficient field k(x).  At base (tau = x over Q) the
@@ -1172,9 +1754,9 @@ static int rde_normal_denominator_field(Expr* f, Expr* g, RdeCtx* C,
      * RdeSpecialDenomExp. */
     Expr* aa = rde_mul(dn, h);
     Expr* dh = rc_D(h, C);
-    Expr* dhf = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+    Expr* dhf = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_copy(dn), expr_copy(h), expr_copy(f) }, 3));
-    Expr* dndh = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+    Expr* dndh = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_copy(dn), dh }, 2));         /* adopts dh */
     Expr* bbraw = expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ dhf, expr_new_function(expr_new_symbol(SYM_Times),
@@ -1214,9 +1796,9 @@ static bool rc_is_antiderivative(Expr* R, Expr* F, RdeCtx* C) {
     if (!dR) return false;
     Expr* d = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ dR,
         expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(F) }, 2) }, 2);
-    Expr* t = rt_eval1("Together", d);
-    Expr* nm = t ? rt_eval1("Numerator", t) : NULL;
-    Expr* ex = nm ? rt_eval1("Expand", nm) : NULL;
+    Expr* t = rde_ev1("Together", d);
+    Expr* nm = t ? rde_ev1("Numerator", t) : NULL;
+    Expr* ex = nm ? rde_ev1("Expand", nm) : NULL;
     bool z = ex && rt_is_zero(ex);
     if (ex) expr_free(ex);
     return z;
@@ -1266,7 +1848,7 @@ static Expr* rc_arctan_to_logs(Expr* R) {
     Expr* rule2 = expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){ lhs2, rhs2 }, 2);
     Expr* rl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ rule, rule2 }, 2);
     Expr* out = rt_eval2("ReplaceAll", R, rl);   /* adopts R */
-    return out ? rt_eval1("Expand", out) : NULL;
+    return out ? rde_ev1("Expand", out) : NULL;
 }
 
 /* Integrate F (an element of K = K_m, C's field) inside K, three ways (campaign
@@ -1395,7 +1977,7 @@ static void rde_special_denom_exp(Expr* a, Expr* b, Expr* c, RdeCtx* C,
         if (a0 && !rt_is_zero(a0)) {
             Expr* b0 = rt_eval2("ReplaceAll", expr_copy(b), expr_new_function(
                 expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(C->tau), expr_new_integer(0) }, 2));
-            Expr* alpha = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* alpha = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), b0,
                     expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(a0), expr_new_integer(-1) }, 2) }, 3));  /* adopts b0 */
@@ -1414,7 +1996,7 @@ static void rde_special_denom_exp(Expr* a, Expr* b, Expr* c, RdeCtx* C,
     Expr* tauN = rc_tau_pow(N, C);
     *a_out = rde_mul(a, tauN);                       /* a tau^N */
     /* b + n a eta, then * tau^N. */
-    Expr* naeta = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+    Expr* naeta = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_new_integer(n), expr_copy(a), expr_copy(eta) }, 3));
     Expr* bsum = expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ expr_copy(b), naeta }, 2);        /* adopts naeta */
@@ -1507,12 +2089,12 @@ static int rc_re_im(Expr* s, Expr** re, Expr** im) {
     expr_free(sb);
     Expr* half = expr_new_function(expr_new_symbol(SYM_Rational),
         (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }, 2);
-    Expr* r = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+    Expr* r = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ sum, expr_copy(half) }, 2));                        /* adopts sum */
     Expr* i2 = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ half,
         expr_new_function(expr_new_symbol(SYM_Complex),
             (Expr*[]){ expr_new_integer(0), expr_new_integer(-1) }, 2) }, 2);  /* -I/2 */
-    Expr* m = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+    Expr* m = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ dif, i2 }, 2));                                     /* (s - sb)/(2I) */
     bool ok = r && m && rt_free_of_head(r, "Complex") && rt_free_of_head(m, "Complex");
     if (!ok) { if (r) expr_free(r); if (m) expr_free(m); return 0; }
@@ -1542,11 +2124,11 @@ static void rde_special_denom_tan(Expr* a, Expr* b, Expr* c, RdeCtx* C,
         Expr* ai = rc_at_i(a, C);
         Expr* bi = rc_at_i(b, C);
         if (ai && bi && !rt_is_zero(ai)) {
-            Expr* f = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* f = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), expr_copy(bi),
                     expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(ai), expr_new_integer(-1) }, 2) }, 3));
-            Expr* e2 = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* e2 = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(2), expr_new_symbol(SYM_I), expr_copy(eta) }, 3));
             long mm = 0; Expr* z = NULL;
             int pl = (f && e2) ? rc_param_log_deriv(f, e2, C, &mm, &z) : -1;
@@ -1575,7 +2157,7 @@ static void rde_special_denom_tan(Expr* a, Expr* b, Expr* c, RdeCtx* C,
         expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(p), expr_new_integer(N - n) }, 2) }, 2);
     *c_out = rde_canon(ct); expr_free(ct);
-    *hs_out = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Power),
+    *hs_out = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ expr_copy(p), expr_new_integer(-n) }, 2));
     expr_free(pN); expr_free(p);
 }
@@ -1593,7 +2175,7 @@ static long rde_bound_degree_tan(Expr* a, Expr* b, Expr* c, RdeCtx* C) {
         Expr* lcb = rc_lc(b, C);
         Expr* den = rde_mul(lca, C->T->Dcoef[C->m]);
         Expr* q = rde_divq(lcb, den);
-        Expr* m = q ? rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* m = q ? rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), q }, 2)) : NULL;
         if (m && m->type == EXPR_INTEGER && (long)m->data.integer > n) n = (long)m->data.integer;
         if (m && m->type == EXPR_BIGINT) rde_cert_mark("RdeBoundDegreeTan: bound out of range");
@@ -1615,7 +2197,7 @@ static Expr* rc_rde_residual(Expr* c, Expr* p, Expr* b, RdeCtx* C) {
 }
 /* lc-term coef * tau^m */
 static Expr* rc_term(Expr* coef, long m, RdeCtx* C) {
-    return rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
+    return rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ coef, rc_tau_pow(m, C) }, 2));        /* adopts coef */
 }
 static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n);
@@ -1644,7 +2226,7 @@ static Expr* rde_nocancel2_tan(Expr* b, Expr* c, RdeCtx* C, long n) {
         long m = dc - 1;
         if (m > n) { fail = true; break; }
         Expr* lcc = rc_lc(cc, C);
-        Expr* me = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* me = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(m), expr_copy(eta) }, 2));
         Expr* co = rde_divq(lcc, me);
         expr_free(lcc); expr_free(me);
@@ -1670,7 +2252,7 @@ static Expr* rde_nocancel3_tan(Expr* b, Expr* c, RdeCtx* C, long n) {
     long M = -1;
     {
         Expr* r = rde_divq(b1, eta);
-        Expr* mr = r ? rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* mr = r ? rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), r }, 2)) : NULL;
         if (mr && mr->type == EXPR_INTEGER && mr->data.integer >= 0) M = (long)mr->data.integer;
         if (mr && mr->type == EXPR_BIGINT) rde_cert_mark("PolyRischDENoCancel3: resonance out of range");
@@ -1694,7 +2276,7 @@ static Expr* rde_nocancel3_tan(Expr* b, Expr* c, RdeCtx* C, long n) {
             expr_free(cc); cc = expr_new_integer(0);
             break;
         }
-        Expr* u = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+        Expr* u = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(m), expr_copy(eta) }, 2), expr_copy(b1) }, 2));
         Expr* cm = rc_coeff(cc, m + 1, C);
@@ -1726,7 +2308,7 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
         return rde_tower(b0, c, &Clo);
     }
     Expr* eta = C->T->Dcoef[C->m];
-    Expr* bi = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+    Expr* bi = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ expr_copy(b0), expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-n), expr_copy(eta), expr_new_symbol(SYM_I) }, 3) }, 2));
     Expr* ci = rc_at_i(c, C);
@@ -1734,7 +2316,7 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
     /* s is unique unless the homogeneous equation has a solution in k(i)* */
     int hom = -1;
     if (bi) {
-        Expr* mb = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* mb = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(bi) }, 2));
         long mm = 0; Expr* z = NULL;
         hom = mb ? rc_param_log_deriv(mb, NULL, C, &mm, &z) : -1;
@@ -1750,7 +2332,7 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
             Expr* imt = rde_mul(im, C->tau);
             Expr* q0 = rde_add(imt, re);                /* Im(s) tau + Re(s) */
             expr_free(imt); expr_free(re); expr_free(im);
-            Expr* bt = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus),
+            Expr* bt = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(b0), expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-n), expr_copy(eta), expr_copy(C->tau) }, 3) }, 2));
             Expr* r = rc_rde_residual(c, q0, bt, C);
@@ -1798,7 +2380,7 @@ static long rde_bound_degree_exp(Expr* a, Expr* b, Expr* c, RdeCtx* C) {
         Expr* lca = rc_lc(a, C);
         Expr* lcb = rc_lc(b, C);
         if (lca && !rt_is_zero(lca)) {
-            Expr* alpha = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* alpha = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), expr_copy(lcb),
                     expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(lca), expr_new_integer(-1) }, 2) }, 3));
@@ -1844,7 +2426,7 @@ static long rde_bound_degree_prim(Expr* a, Expr* b, Expr* c, RdeCtx* C) {
         if (db == da - 1 && da >= 1) {
             Expr* lcb = rc_lc(b, C); Expr* lca = rc_lc(a, C);
             Expr* mm = rde_divq(lcb, lca);
-            Expr* mmn = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* mmn = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), mm }, 2));
             if (mmn && mmn->type == EXPR_INTEGER && (long)mmn->data.integer > n)
                 n = (long)mmn->data.integer;
@@ -1856,7 +2438,7 @@ static long rde_bound_degree_prim(Expr* a, Expr* b, Expr* c, RdeCtx* C) {
     Expr* lca = rc_lc(a, C);
     Expr* lcb = rc_lc(b, C);
     if (db == da - 1 && da >= 1) {
-        Expr* alpha = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* alpha = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(lcb),
                 expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(lca), expr_new_integer(-1) }, 2) }, 3));
@@ -1869,7 +2451,7 @@ static long rde_bound_degree_prim(Expr* a, Expr* b, Expr* c, RdeCtx* C) {
         if (sv) expr_free(sv);
         if (alpha) expr_free(alpha);
     } else if (db == da) {
-        Expr* alpha = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* alpha = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(lcb),
                 expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(lca), expr_new_integer(-1) }, 2) }, 3));
@@ -1886,7 +2468,7 @@ static long rde_bound_degree_prim(Expr* a, Expr* b, Expr* c, RdeCtx* C) {
             Expr* cd = rc_coeff(sum, da - 1, C);
             Expr* den = rde_mul(z, lca);
             Expr* beta = rde_divq(cd, den);
-            Expr* mbeta = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* mbeta = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), beta }, 2));   /* adopts beta */
             Expr* sv = NULL;
             int li = mbeta ? rc_limited_integrate_prim(mbeta, C, &sv) : -1;
@@ -2002,7 +2584,7 @@ Expr* rde_polyrischde_nocancel_field(Expr* b, Expr* c, RdeCtx* C, long n) {
         Expr* lcc = rc_lc(cc, C);
         Expr* coeff = rde_divq(lcc, lcb);           /* lc(c)/lc(b) in k(x) */
         expr_free(lcc);
-        Expr* p = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* p = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ coeff, expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(C->tau), expr_new_integer(m) }, 2) }, 2));  /* adopts coeff */
         Expr* nq = rde_add(q, p);
@@ -2046,9 +2628,9 @@ static bool rc_is_tower_rational(Expr* e, RdeCtx* C) {
     for (long j = 0; j <= C->m; j++) vv[j + 1] = expr_copy(C->T->t[j]);
     Expr* vlist = expr_new_function(expr_new_symbol(SYM_List), vv, nv);
     free(vv);
-    Expr* tog = rt_eval1("Together", expr_copy(e));
-    Expr* num = tog ? rt_eval1("Numerator", expr_copy(tog)) : NULL;
-    Expr* den = tog ? rt_eval1("Denominator", expr_copy(tog)) : NULL;
+    Expr* tog = rde_ev1("Together", expr_copy(e));
+    Expr* num = tog ? rde_ev1("Numerator", expr_copy(tog)) : NULL;
+    Expr* den = tog ? rde_ev1("Denominator", expr_copy(tog)) : NULL;
     if (tog) expr_free(tog);
     Expr* pqn = num ? rt_eval2("PolynomialQ", num, expr_copy(vlist)) : NULL;
     Expr* pqd = den ? rt_eval2("PolynomialQ", den, expr_copy(vlist)) : NULL;
@@ -2070,7 +2652,7 @@ static bool rc_is_tower_rational(Expr* e, RdeCtx* C) {
 static int rde_cancel_logderiv(Expr* c, Expr* z, long mm, RdeCtx* C, long n, Expr** q_out) {
     *q_out = NULL;
     Expr* w = mm == 0 ? expr_copy(z)
-            : rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+            : rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
                   (Expr*[]){ expr_copy(z), expr_new_function(expr_new_symbol(SYM_Power),
                       (Expr*[]){ expr_copy(C->tau), expr_new_integer(mm) }, 2) }, 2));
     Expr* F = rde_divq(c, w);
@@ -2091,13 +2673,13 @@ static int rde_cancel_logderiv(Expr* c, Expr* z, long mm, RdeCtx* C, long n, Exp
         Expr* qn;
         if (rc_ispoly(q, C)) qn = rc_coeff(q, at, C);
         else {
-            Expr* sh = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* sh = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(q), expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(C->tau), expr_new_integer(-at) }, 2) }, 2));
             qn = sh ? rt_eval2("ReplaceAll", sh, expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ expr_copy(C->tau), expr_new_integer(0) }, 2)) : NULL;
         }
-        Expr* lam = qn ? rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* lam = qn ? rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), qn, expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(z), expr_new_integer(-1) }, 2) }, 3)) : NULL;
         /* lambda must be a constant */
@@ -2140,7 +2722,7 @@ static Expr* rde_polyrischde_cancel_par(Expr* b, Expr* c, RdeCtx* C, long n) {
     Expr* eta = (kind == RT_EXP) ? C->T->Dcoef[C->m] : NULL;
     Expr* z = NULL;                                  /* homogeneous solution (primitive top) */
     if (kind != RT_EXP) {
-        Expr* mb = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* mb = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(b) }, 2));
         long mm = 0;
         int br = mb ? rc_param_log_deriv(mb, NULL, C, &mm, &z) : -1;
@@ -2161,7 +2743,7 @@ static Expr* rde_polyrischde_cancel_par(Expr* b, Expr* c, RdeCtx* C, long n) {
     for (long m = n; m >= 0; m--) {
         Expr* cm = (rc_deg(cc, C) >= m) ? rc_coeff(cc, m, C) : expr_new_integer(0);
         Expr* coef = (kind == RT_EXP)
-            ? rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
+            ? rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(b), expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(m), expr_copy(eta) }, 2) }, 2))
             : expr_copy(b);
@@ -2175,10 +2757,10 @@ static Expr* rde_polyrischde_cancel_par(Expr* b, Expr* c, RdeCtx* C, long n) {
         }
         if (rt_is_zero(s)) { expr_free(s); continue; }
         Expr* stm = m == 0 ? expr_copy(s)
-            : rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            : rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
                   (Expr*[]){ expr_copy(s), rc_tau_pow(m, C) }, 2));
         expr_free(s);
-        q = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
+        q = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
             (Expr*[]){ q, expr_copy(stm) }, 2));
         Expr* Dstm = rc_D(stm, C);
         Expr* bstm = rde_mul(b, stm);
@@ -2207,7 +2789,7 @@ static Expr* rde_polyrischde_cancel(Expr* b, Expr* c, RdeCtx* C, long n) {
      * a proof.  Undecided: a failed pass proves nothing. */
     int branch;
     {
-        Expr* mb = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* mb = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(b) }, 2));
         long mm = 0; Expr* z = NULL;
         branch = mb ? rc_param_log_deriv(mb, eta, C, &mm, &z) : -1;
@@ -2241,7 +2823,7 @@ static Expr* rde_polyrischde_cancel(Expr* b, Expr* c, RdeCtx* C, long n) {
         Expr* lcc = rc_lc(cc, C);                    /* leading coeff, in k */
         Expr* coef;                                  /* b + m*eta (exp) or b (prim) */
         if (kind == RT_EXP)
-            coef = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
+            coef = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(b), expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(m), expr_copy(eta) }, 2) }, 2));
         else
@@ -2254,15 +2836,15 @@ static Expr* rde_polyrischde_cancel(Expr* b, Expr* c, RdeCtx* C, long n) {
         if (m == 0) stm = expr_copy(s);
         else {
             Expr* tm = rc_tau_pow(m, C);
-            stm = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            stm = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(s), tm }, 2));  /* adopts tm */
         }
         expr_free(s);
-        q = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
+        q = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Plus),
             (Expr*[]){ q, expr_copy(stm) }, 2));      /* q += stm; adopts old q */
         /* cc -= b*stm + D(stm). */
         Expr* Dstm = rc_D(stm, C);
-        Expr* bstm = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* bstm = rde_ev1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(b), expr_copy(stm) }, 2));
         {   /* cc -= b stm + D stm, canonicalized (Cancel works term by term on a
              * sum, leaving a cancelled leading coefficient unreduced). */
@@ -2323,8 +2905,8 @@ static void rc_collect_alg_atoms(Expr* e, Expr*** out, size_t* na, size_t* cap) 
  * RootReduce[R(n)] == 0. */
 static int rc_pos_int_roots_alg(Expr* R, Expr* z, long* roots, size_t cap, size_t* n) {
     *n = 0;
-    Expr* t = rt_eval1("Together", expr_copy(R));
-    Expr* num = t ? rt_eval1("Expand", rt_eval1("Numerator", t)) : NULL;
+    Expr* t = rde_ev1("Together", expr_copy(R));
+    Expr* num = t ? rde_ev1("Expand", rde_ev1("Numerator", t)) : NULL;
     if (!num) return 0;
     Expr** atoms = NULL; size_t na = 0, acap = 0;
     rc_collect_alg_atoms(num, &atoms, &na, &acap);
@@ -2357,7 +2939,7 @@ static int rc_pos_int_roots_alg(Expr* R, Expr* z, long* roots, size_t cap, size_
         N = rt_eval2("ReplaceAll", expr_copy(num), rl);
         for (size_t i = 0; N && i < na; i++)
             N = rt_eval3("Resultant", N, expr_copy(rels[i]), expr_copy(syms[i]));
-        if (N) N = rt_eval1("Expand", N);
+        if (N) N = rde_ev1("Expand", N);
     } else for (size_t i = 0; i < nd; i++) expr_free(rules[i]);
     for (size_t i = 0; i < nd; i++) { if (rels[i]) expr_free(rels[i]); expr_free(syms[i]); }
     free(rels); free(syms); free(rules); free(atoms);
@@ -2369,7 +2951,7 @@ static int rc_pos_int_roots_alg(Expr* R, Expr* z, long* roots, size_t cap, size_
             for (size_t i = 0; i < nc; i++) {
                 Expr* v = rt_eval2("ReplaceAll", expr_copy(num), expr_new_function(expr_new_symbol(SYM_Rule),
                     (Expr*[]){ expr_copy(z), expr_new_integer(cand[i]) }, 2));
-                Expr* vr = v ? rt_eval1("RootReduce", v) : NULL;
+                Expr* vr = v ? rde_ev1("RootReduce", v) : NULL;
                 bool zero = vr && rt_is_zero(vr);
                 if (vr) expr_free(vr);
                 if (!vr) { res = 0; break; }
@@ -2384,12 +2966,12 @@ static int rc_pos_int_roots_alg(Expr* R, Expr* z, long* roots, size_t cap, size_
 static int rc_pos_int_roots(Expr* R, Expr* z, long* roots, size_t cap, size_t* n) {
     *n = 0;
     if (rde_has_alg_const(R)) return rc_pos_int_roots_alg(R, z, roots, cap, n);
-    Expr* tog = rt_eval1("Together", expr_copy(R));
-    Expr* num = tog ? rt_eval1("Numerator", tog) : NULL;
-    num = num ? rt_eval1("Expand", num) : NULL;
+    Expr* tog = rde_ev1("Together", expr_copy(R));
+    Expr* num = tog ? rde_ev1("Numerator", tog) : NULL;
+    num = num ? rde_ev1("Expand", num) : NULL;
     if (!num) return 0;
     if (rt_is_zero(num)) { expr_free(num); return 0; }   /* R == 0: every z, undecided */
-    Expr* vars = rt_eval1("Variables", expr_copy(num));
+    Expr* vars = rde_ev1("Variables", expr_copy(num));
     Expr* zl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(z) }, 1);
     Expr* rest = vars ? rt_eval2("Complement", vars, zl) : NULL;
     if (!vars) expr_free(zl);
@@ -2399,13 +2981,13 @@ static int rc_pos_int_roots(Expr* R, Expr* z, long* roots, size_t cap, size_t* n
         cs = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ num }, 1);
     } else if (rest) {
         Expr* cr = rt_eval2("CoefficientRules", num, rest);
-        cs = cr ? rt_eval1("Values", cr) : NULL;
+        cs = cr ? rde_ev1("Values", cr) : NULL;
     } else expr_free(num);
     if (!cs) return 0;
     Expr* G = rt_eval2("Apply", expr_new_symbol(SYM_PolynomialGCD), cs);
     if (!G) return 0;
     if (rt_is_zero(G)) { expr_free(G); return 0; }
-    Expr* fl = rt_eval1("FactorList", G);
+    Expr* fl = rde_ev1("FactorList", G);
     int ok = fl && rt_head_is(fl, "List");
     for (size_t i = 0; ok && i < fl->data.function.arg_count; i++) {
         Expr* pr = fl->data.function.args[i];               /* {factor, multiplicity} */
@@ -2414,13 +2996,13 @@ static int rc_pos_int_roots(Expr* R, Expr* z, long* roots, size_t cap, size_t* n
         if (rt_degree(fac, z) != 1) continue;               /* constant or irreducible deg >= 2 */
         Expr* a1 = rt_coeff(fac, z, 1);
         Expr* a0 = rt_coeff(fac, z, 0);
-        Expr* root = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* root = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), a0, expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ a1, expr_new_integer(-1) }, 2) }, 3));   /* adopts a0, a1 */
         if (!root) { ok = 0; break; }
         if (root->type == EXPR_BIGINT) {
             /* a positive bigint residue is a real (if absurd) residue: undecided */
-            Expr* pos = rt_eval1("Positive", expr_copy(root));
+            Expr* pos = rde_ev1("Positive", expr_copy(root));
             bool p = pos && pos->type == EXPR_SYMBOL && pos->data.symbol.name == intern_symbol("True");
             if (pos) expr_free(pos);
             if (p) ok = 0;
@@ -2473,10 +3055,19 @@ static int rc_param_log_deriv(Expr* f, Expr* eta, RdeCtx* C, long* m_out, Expr**
      * -2 I/(x^2 + 1) = D log((x + I)/(x - I)) is a logarithmic derivative whose
      * Q-factors x^2 + 1 alone do not span it (review F8). */
     bool gauss = !rt_free_of_head(f, "Complex") || (eta && !rt_free_of_head(eta, "Complex"));
-    Expr* fl = gauss
+    /* in the tower's algebraic mode: over Q(i)(theta), the true constant field
+     * (a factor x - Sqrt[2] of x^2 - 2 has its own log-derivative) */
+    Expr* fl;
+    if (g_rde_talg && !g_rde_alg) {
+        Expr* ext = gauss ? rde_mk2(SYM_List, expr_new_symbol(SYM_I), expr_copy(g_rde_talg_theta))
+                          : expr_copy(g_rde_talg_theta);
+        fl = rt_eval2("FactorList", rde_talg_canon(prod), expr_new_function(expr_new_symbol(SYM_Rule),
+              (Expr*[]){ expr_new_symbol(SYM_Extension), ext }, 2));
+        if (!fl || !rt_head_is(fl, "List")) g_rde_talg_bad = 1;
+    } else fl = gauss
         ? rt_eval2("FactorList", prod, expr_new_function(expr_new_symbol(SYM_Rule),
               (Expr*[]){ expr_new_symbol(SYM_Extension), expr_new_symbol(SYM_I) }, 2))
-        : rt_eval1("FactorList", prod);
+        : rde_ev1("FactorList", prod);
     if (!fl || !rt_head_is(fl, "List")) { if (fl) expr_free(fl); expr_free(vars); return -1; }
     size_t cap = fl->data.function.arg_count + 3 * (size_t)(lo + 2) + 1;
     Expr** gens = malloc(cap * sizeof(Expr*));
@@ -2519,7 +3110,7 @@ static int rc_param_log_deriv(Expr* f, Expr* eta, RdeCtx* C, long* m_out, Expr**
         RdeCtx Ck = { C->T, lo, C->x, lo >= 0 ? C->T->t[lo] : C->x };
         Expr* Dp = rc_D(p, &Ck);
         if (!Dp) { rc = -1; break; }
-        gens[ng] = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        gens[ng] = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ Dp, expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(p), expr_new_integer(-1) }, 2) }, 2));
         base[ng] = expr_copy(p); kind[ng] = 1; ng++;
@@ -2539,7 +3130,7 @@ static int rc_param_log_deriv(Expr* f, Expr* eta, RdeCtx* C, long* m_out, Expr**
         Expr* tj = C->T->t[j];
         Expr* ej = C->T->Dcoef[j];
         if (C->T->tsg[j] == 1 && !gauss) {
-            gens[ng] = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
+            gens[ng] = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(2), expr_copy(ej), expr_copy(tj) }, 3));
             base[ng] = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
                 expr_new_function(expr_new_symbol(SYM_Power),
@@ -2553,10 +3144,10 @@ static int rc_param_log_deriv(Expr* f, Expr* eta, RdeCtx* C, long* m_out, Expr**
                 ? expr_new_function(expr_new_symbol(SYM_Complex),
                       (Expr*[]){ expr_new_integer(0), expr_new_integer(sgn) }, 2)
                 : expr_new_integer(sgn);
-            gens[ng] = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
+            gens[ng] = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(ej), expr_new_function(expr_new_symbol(SYM_Plus),
                     (Expr*[]){ expr_copy(tj), expr_copy(r) }, 2) }, 2));
-            base[ng] = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus),
+            base[ng] = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(tj), expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-1), r }, 2) }, 2));      /* adopts r */
             kind[ng] = 1; ng++;
@@ -2584,7 +3175,7 @@ static int rc_param_log_deriv(Expr* f, Expr* eta, RdeCtx* C, long* m_out, Expr**
             }
             if (rc == 1)
                 *z_out = nf == 0 ? expr_new_integer(1)
-                       : rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times), facs, nf));
+                       : rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times), facs, nf));
             else for (size_t i = 0; i < nf; i++) expr_free(facs[i]);
             free(facs);
             expr_free(co);
@@ -2618,27 +3209,27 @@ static Expr* rc_weak_normalizer(Expr* f, RdeCtx* C) {
         Expr* d1 = rc_quot(dstar, gds, C);
         expr_free(ddn); expr_free(g); expr_free(dstar); expr_free(gds);
         if (rc_deg(d1, C) >= 1) {
-            Expr* A = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+            Expr* A = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(f), expr_copy(den) }, 2));
             Expr* E = rc_quot(den, d1, C);
             Expr* Dd1 = rc_D(d1, C);
             Expr* z = expr_new_symbol("Risch`Private`rdeWNz");
-            Expr* P = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+            Expr* P = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(A), expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-1), expr_copy(z), expr_copy(E), expr_copy(Dd1) }, 4) }, 2));
-            Expr* Pn = P ? rt_eval1("Numerator", P) : NULL;
-            Expr* d1t = rt_eval1("Together", expr_copy(d1));
-            Expr* d1n = d1t ? rt_eval1("Numerator", d1t) : NULL;
+            Expr* Pn = P ? rde_ev1("Numerator", P) : NULL;
+            Expr* d1t = rde_ev1("Together", expr_copy(d1));
+            Expr* d1n = d1t ? rde_ev1("Numerator", d1t) : NULL;
             Expr* R = (Pn && d1n) ? rt_eval3("Resultant", d1n, Pn, expr_copy(C->tau)) : NULL;
             long roots[64]; size_t nr = 0;
             int ok = R && rc_pos_int_roots(R, z, roots, 64, &nr);
             if (R) expr_free(R);
             if (!ok) { expr_free(q); q = NULL; }
             for (size_t i = 0; ok && i < nr; i++) {
-                Expr* An = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+                Expr* An = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
                     (Expr*[]){ expr_copy(A), expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_integer(-roots[i]), expr_copy(E), expr_copy(Dd1) }, 3) }, 2));
-                Expr* Ann = An ? rt_eval1("Numerator", An) : NULL;
+                Expr* Ann = An ? rde_ev1("Numerator", An) : NULL;
                 Expr* gn = Ann ? rc_gcd(Ann, d1, C) : NULL;
                 if (Ann) expr_free(Ann);
                 if (!gn) { expr_free(q); q = NULL; break; }
@@ -2693,13 +3284,13 @@ static Expr* rde_tower_mobius(Expr* f, Expr* g, RdeCtx* C, Expr* alpha) {
         rde_cert_mark("tower: split tangent top, Dtheta/theta not in k");
         return NULL;
     }
-    Expr* f2 = rt_eval1("Together", rt_eval2("ReplaceAll", expr_copy(f), expr_copy(to)));
-    Expr* g2 = rt_eval1("Together", rt_eval2("ReplaceAll", expr_copy(g), expr_copy(to)));
+    Expr* f2 = rde_ev1("Together", rt_eval2("ReplaceAll", expr_copy(f), expr_copy(to)));
+    Expr* g2 = rde_ev1("Together", rt_eval2("ReplaceAll", expr_copy(g), expr_copy(to)));
     Expr* y = NULL;
     if (f2 && g2) {
         RdeCtx C2 = { &T2, C->m, C->x, T2.t[C->m] };
         Expr* y2 = rde_tower(f2, g2, &C2);
-        if (y2) y = rt_eval1("Together", rt_eval2("ReplaceAll", y2, expr_copy(from)));
+        if (y2) y = rde_ev1("Together", rt_eval2("ReplaceAll", y2, expr_copy(from)));
     }
     if (f2) expr_free(f2);
     if (g2) expr_free(g2);
@@ -2708,7 +3299,47 @@ static Expr* rde_tower_mobius(Expr* f, Expr* g, RdeCtx* C, Expr* alpha) {
     return y;
 }
 
+static Expr* rde_tower_impl(Expr* f, Expr* g, RdeCtx* C);
+/* True when f, g or the derivation up to level m carries an algebraic constant. */
+static bool rde_tower_has_alg(Expr* f, Expr* g, RdeCtx* C) {
+    if (rde_has_alg_const(f) || rde_has_alg_const(g)) return true;
+    for (long j = 0; j <= C->m; j++) if (rde_has_alg_const(C->T->Dcoef[j])) return true;
+    return false;
+}
+/* The tower's algebraic mode around one outermost tower solve (g_rde_talg):
+ * entered when the problem carries an algebraic constant, left with the field
+ * freed; a solve during which the mode went bad, or one whose field could not
+ * be built, keeps the old mark -- a solution is still certified by the
+ * identity gate, but a "no" proves nothing. */
+static int rde_talg_begin(Expr* f, Expr* g, RdeCtx* C) {
+    if (g_rde_talg || g_rde_alg || C->m < 0 || !rde_tower_has_alg(f, g, C)) return 0;
+    if (!rde_talg_enter(f, g, C)) {
+        rde_cert_mark("tower: algebraic constants (no exact tower arithmetic)");
+        return 0;
+    }
+    return 1;
+}
+static void rde_talg_end(int began) {
+    if (!began) return;
+    if (g_rde_talg_bad) rde_cert_mark("tower: algebraic constants (a step left the field Q(theta))");
+    g_rde_talg = 0; g_rde_talg_bad = 0;
+    rde_talg_clear();
+}
+/* Answers are written with theta; a Root theta goes back to radicals. */
+static Expr* rde_talg_unroot(Expr* y) {
+    if (!y || rt_free_of_head(y, "Root")) return y;
+    Expr* rr = rt_eval1("ToRadicals", expr_copy(y));
+    if (rr && rt_free_of_head(rr, "Root")) { expr_free(y); return rr; }
+    if (rr) expr_free(rr);
+    return y;
+}
 Expr* rde_tower(Expr* f, Expr* g, RdeCtx* C) {
+    int began = rde_talg_begin(f, g, C);
+    Expr* y = rde_tower_impl(f, g, C);
+    rde_talg_end(began);
+    return began ? rde_talg_unroot(y) : y;
+}
+static Expr* rde_tower_impl(Expr* f, Expr* g, RdeCtx* C) {
     if (rt_is_zero(g)) return expr_new_integer(0);
     if (C->m < 0) return rde_base(f, g, C->x);
     RtKind kind = C->T->kind[C->m];
@@ -2742,8 +3373,7 @@ Expr* rde_tower(Expr* f, Expr* g, RdeCtx* C) {
      * certified by the identity gate, but a "no" proves nothing.  Hidden until
      * v0.6606 by the base RDE's own marks: D[(1 + Sqrt[3]) E^((1 + Sqrt[2]) u)
      * u^(2 Sqrt[2])/(1 + Sqrt[2] u)] was then certified non-elementary. */
-    if (rde_has_alg_const(f) || rde_has_alg_const(g))
-        rde_cert_mark("tower: algebraic constants (no exact tower arithmetic)");
+    /* (the exact mode is managed by the rde_tower wrapper: rde_talg_begin) */
     /* The hypertangent boxes assume sqrt(-1) is not in k, so that t^2 + 1 is
      * irreducible (Bronstein 5.10, 6.2).  Over k(i) it splits into t - i and
      * t + i, two special factors with independent orders, and a one-sided pole
@@ -2881,16 +3511,16 @@ Expr* rde_tower(Expr* f, Expr* g, RdeCtx* C) {
     if (result) {
         Expr* Dy = rc_D(result, C);
         Expr* fy = rde_mul(f, result);
-        Expr* mg = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
+        Expr* mg = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(g) }, 2));
         Expr* resid = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ Dy, fy, mg }, 3);
-        Expr* tog = rt_eval1("Together", resid);
-        Expr* rnum = tog ? rt_eval1("Numerator", tog) : NULL;
+        Expr* tog = rde_ev1("Together", resid);
+        Expr* rnum = tog ? rde_ev1("Numerator", tog) : NULL;
         /* Expand the numerator: Together clears denominators but does NOT expand
          * products, so a genuinely-zero residual with an unexpanded factor (e.g.
          * D_tower of a polynomial-coefficient exp term, t*(x-1)) is only reduced to
          * 0 after Expand. */
-        Expr* rexp = rnum ? rt_eval1("Expand", rnum) : NULL;
+        Expr* rexp = rnum ? rde_ev1("Expand", rnum) : NULL;
         bool good = rexp && rt_is_zero(rexp);
         /* parametric: the residual, linear in the c_i, is the constraint (a
          * residual the unknowns cancelled out of is one too: dropped parts that
@@ -2911,9 +3541,9 @@ static bool rde_identity_holds(Expr* y, Expr* f, Expr* g, RdeCtx* C) {
     Expr* fy = rde_mul(f, y);
     Expr* resid = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ Dy, fy,
         expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(g) }, 2) }, 3);
-    Expr* tog = rt_eval1("Together", resid);
-    Expr* num = tog ? rt_eval1("Numerator", tog) : NULL;
-    Expr* ex = num ? rt_eval1("Expand", num) : NULL;
+    Expr* tog = rde_ev1("Together", resid);
+    Expr* num = tog ? rde_ev1("Numerator", tog) : NULL;
+    Expr* ex = num ? rde_ev1("Expand", num) : NULL;
     bool ok = ex && rt_is_zero(ex);
     if (ex) expr_free(ex);
     return ok;
@@ -2929,7 +3559,7 @@ static Expr* rde_par_subst(Expr* e, Expr* rules, Expr* unk) {
             (Expr*[]){ expr_copy(unk->data.function.args[j]), expr_new_integer(0) }, 2);
     Expr* zl = expr_new_function(expr_new_symbol(SYM_List), zr, nu);
     free(zr);
-    Expr* out = rt_eval1("Together", rt_eval2("ReplaceAll", r, zl));
+    Expr* out = rde_ev1("Together", rt_eval2("ReplaceAll", r, zl));
     return out;
 }
 
@@ -2981,7 +3611,7 @@ int rde_tower_param(Expr* f, Expr* g, RdeCtx* C, Expr* unknowns,
                 tm[k] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(cons[k]),
                     expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(w), expr_new_integer((int64_t)k) }, 2) }, 2);
-            Expr* lhs = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), tm, ncons));
+            Expr* lhs = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), tm, ncons));
             free(tm);
             size_t nv = (C->T ? C->T->n : 0) + 2;
             Expr** vv = malloc(nv * sizeof(Expr*));

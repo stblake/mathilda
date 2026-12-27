@@ -1,5 +1,25 @@
 # Lessons learned
 
+## When a decision procedure is "undecided" on constants, fix the constant field, not the instance (issue #288, 2026-12-27)
+
+- The issue asked for faster declines on two non-elementary integrals. The first
+  diagnosis ("Risch can't separate x and Pi x") pointed at a special case, but
+  the user asked for the structure theorems to be fixed "in a completely general
+  way", and then for the Sqrt[2] analogue too. The general shape: every
+  "undecided" verdict caused by constants is a statement about the constant
+  field. Make each layer exact over the largest field the mathematics decides:
+  algebraic constants by a primitive element and reduction mod its minimal
+  polynomial, and transcendental ones as indeterminates only where a theorem
+  (Lindemann-Weierstrass, Nesterenko) gives algebraic independence. Leave the
+  open cases (Pi with E) undecided.
+- Rule: before scoping a fix to the reported inputs, ask which layer's
+  deficiency they expose, and list the sibling classes (transcendental vs.
+  algebraic constants, span vs. tower RDE vs. field decision) in the plan.
+- Test expectations of `$Failed`/undecided can encode the deficiency itself
+  (`RationalSpan[Pi/x, {1/x}]` expected `$Failed`). When a fix turns one into a
+  proof, update it with the reason, and add a test that the genuinely open case
+  stays undecided.
+
 ## A parametric A/B: a new stage reachable from inside another method shows up as that method's regression (2026-11-16)
 
 - Admitting parameters at the Trager stage also admitted them in the Trager call

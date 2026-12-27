@@ -17,6 +17,7 @@
 #include "integrate.h"           /* g_integrate_depth (nonelem-message gating) */
 #include "integrate_risch_rde.h"
 #include "risch_util.h"
+#include "risch_structure.h"  /* risch_constant_transcendence_basis */
 #include "mtime.h"
 #include "risch_tower.h"
 #include "risch_field_integrate.h"
@@ -666,6 +667,77 @@ static bool rt_pi_is_a_parameter(Expr* f, Expr* x) {
     return only;
 }
 
+/* The transcendental constants of f as generic parameters (issue #288): the
+ * general form of rt_pi_is_a_parameter.
+ *
+ * The decision is made over Q(i)(params), and a verdict there is generic: it
+ * holds for parameter values outside a proper Zariski-closed set defined over
+ * Qbar (Prop. T1).  A point whose coordinates are ALGEBRAICALLY INDEPENDENT
+ * over Qbar lies in no such set.  So when the transcendental constants of f
+ * form such a set (risch_constant_transcendence_basis: Pi; E^a and Log[a] for
+ * algebraic a; E^a_1..E^a_k with Q-independent a_j, Lindemann-Weierstrass;
+ * Pi with E^(q Pi Sqrt[d]), Nesterenko), replacing each by a fresh parameter
+ * and deciding the result decides f: Cos[Pi x]^2 E^-Sin[x], E^(E x) Log[x]-free
+ * forms, E^(Sqrt[2] x) Cos[x] are decided like Cos[a x]^2 E^-Sin[x].
+ *
+ * The decision must not create a transcendental constant of its own, which
+ * would be the SAME number as a parameter and break the genericity: Log[-1]
+ * = I Pi from a logarithm (or Log[2 u] split into Log[2] + Log[u]) and Log[2]
+ * from debasing 2^x.  So f may carry no logarithmic kernel of x (Log,
+ * LogIntegral, the inverse trigonometric and hyperbolic functions) and no
+ * power with an x-dependent exponent on a base other than E; trigonometric and
+ * hyperbolic kernels are exponentials and create none.  The canonical form is
+ * checked again for a surviving constant.  Returns RT_DEC_UNKNOWN when any of
+ * this fails, so the caller's verdict is never weakened. */
+static bool rt_has_logkernel_of_x(const Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL && !rt_free_of_x((Expr*)e, x)) {
+        static const char* const heads[] = { "Log", "LogIntegral", "ArcSin", "ArcCos", "ArcTan",
+            "ArcCot", "ArcSec", "ArcCsc", "ArcSinh", "ArcCosh", "ArcTanh", "ArcCoth", "ArcSech",
+            "ArcCsch", NULL };
+        const char* h = e->data.function.head->data.symbol.name;
+        for (int i = 0; heads[i]; i++)
+            if (h == intern_symbol(heads[i])) return true;
+        if (h == intern_symbol("Power") && e->data.function.arg_count == 2
+            && !rt_free_of_x(e->data.function.args[1], x)
+            && !(e->data.function.args[0]->type == EXPR_SYMBOL
+                 && e->data.function.args[0]->data.symbol.name == intern_symbol("E")))
+            return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rt_has_logkernel_of_x(e->data.function.args[i], x)) return true;
+    return false;
+}
+static RtDecision rt_decide_constants_as_parameters(Expr* f, Expr* x) {
+    if (rt_has_logkernel_of_x(f, x)) return RT_DEC_UNKNOWN;
+    Expr** atoms = NULL; size_t na = 0;
+    if (!risch_constant_transcendence_basis(f, &atoms, &na) || na == 0) {
+        for (size_t i = 0; i < na; i++) expr_free(atoms[i]);
+        free(atoms);
+        return RT_DEC_UNKNOWN;
+    }
+    Expr** rules = malloc(na * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) {
+        char name[32];
+        snprintf(name, sizeof name, "rmTcParam%zu", i);
+        rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+            (Expr*[]){ atoms[i], expr_new_symbol(name) }, 2);    /* adopts atoms[i] */
+    }
+    free(atoms);
+    Expr* fp = rt_eval2("ReplaceAll", expr_copy(f),
+                        expr_new_function(expr_new_symbol(SYM_List), rules, na));
+    free(rules);
+    RtDecision vc = RT_DEC_UNKNOWN;
+    if (fp && !rt_has_transcendental_constant(fp, x) && !rt_has_logkernel_of_x(fp, x)) {
+        Expr* fc = rt_canon_log_args(fp, x);
+        if (fc && !rt_has_transcendental_constant(fc, x))
+            vc = rt_decide_field_canon(fc, x);
+        if (fc) expr_free(fc);
+    }
+    if (fp) expr_free(fp);
+    return vc;
+}
+
 static RtDecision rt_decide_field(Expr* f, Expr* x) {
     /* Scope guard: an algebraic function of x (radical / Surd / Root) puts the
      * integrand outside the purely-transcendental tower the field decision is a
@@ -678,11 +750,18 @@ static RtDecision rt_decide_field(Expr* f, Expr* x) {
     /* a transcendental constant (Log[2], also one rt_canon_log_args split off
      * Log[2 u]) enlarges the constant field beyond Q(i): a "no" over Q(i) is
      * not a proof (rt_has_transcendental_constant) */
-    if (vc == RT_DEC_NONELEMENTARY &&
+    /* ...unless those constants are algebraically independent and the
+     * decision with them as generic parameters agrees (or, where the
+     * decision over the constants themselves was undecided, decides). */
+    if (vc != RT_DEC_ELEMENTARY &&
         (rt_has_transcendental_constant(f, x) || rt_has_transcendental_constant(fc, x))
         && !rt_pi_is_a_parameter(f, x)) {
-        vc = RT_DEC_UNKNOWN;
-        rde_cert_mark("decide: transcendental constant");
+        RtDecision vp = rt_decide_constants_as_parameters(f, x);
+        if (vp == RT_DEC_NONELEMENTARY) vc = vp;
+        else if (vc == RT_DEC_NONELEMENTARY) {
+            vc = RT_DEC_UNKNOWN;
+            rde_cert_mark("decide: transcendental constant");
+        }
     }
     expr_free(fc);
     return vc;
@@ -1483,6 +1562,7 @@ void integrate_risch_transcendental_init(void) {
     tc_register_unwind_counter(&rt_in_flat_gate);
     tc_register_unwind_counter(&rt_in_logcombine);
     tc_register_unwind_counter(rde_alg_mode_ptr());   /* the base RDE's algebraic mode */
+    tc_register_unwind_counter(rde_talg_mode_ptr());  /* the tower RDE's algebraic mode */
     tc_register_unwind_counter(rde_par_mode_ptr());   /* the parametric RDE (step 3a) */
     risch_verbose_init();                              /* Risch`$VerboseLevel */
     rt_install("Integrate`RischTranscendental", builtin_rischtranscendental,
