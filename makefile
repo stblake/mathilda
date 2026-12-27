@@ -721,7 +721,8 @@ endif
 #   HDF5      USE_HDF5     pkg-config hdf5 (or hdf5-serial), else a probe
 #   netCDF    USE_NETCDF   pkg-config netcdf, else a probe
 #   GRIB      USE_ECCODES  pkg-config eccodes, else a probe; ECCODES_PREFIX=<dir>
-#                          points at a source install (its lib/ joins the rpath)
+#                          points at a source install (its lib/ joins the rpath);
+#                          unset, ~/.local/eccodes, ~/.local, /opt/eccodes are tried
 #   Parquet   USE_SNAPPY / USE_ZSTD / USE_ZLIB   codecs (snappy has no .pc: probe)
 #   macOS (Homebrew):  brew install hdf5 netcdf eccodes snappy zstd
 #   Ubuntu/Debian:     sudo apt install libhdf5-dev libnetcdf-dev libeccodes-dev libsnappy-dev libzstd-dev zlib1g-dev
@@ -774,6 +775,15 @@ ifeq ($(USE_NETCDF), 1)
   endif
 endif
 ifeq ($(USE_ECCODES), 1)
+  # No ECCODES_PREFIX and no package-manager ecCodes: take a source install
+  # from the usual per-user places (ECMWF's build instructions install with an
+  # explicit prefix), so a plain `make` finds the one the test build finds.
+  ifeq ($(strip $(ECCODES_PREFIX)),)
+    ifeq ($(shell PKG_CONFIG_PATH="$(PKGMGR_PC_PATH):$$PKG_CONFIG_PATH" pkg-config --exists eccodes 2>/dev/null && echo y),)
+      ECCODES_PREFIX := $(firstword $(foreach d,$(HOME)/.local/eccodes $(HOME)/.local /opt/eccodes,\
+        $(if $(wildcard $(d)/lib/pkgconfig/eccodes.pc $(d)/lib64/pkgconfig/eccodes.pc),$(d))))
+    endif
+  endif
   ECCODES_PC_PATH := $(if $(ECCODES_PREFIX),$(ECCODES_PREFIX)/lib/pkgconfig:$(ECCODES_PREFIX)/lib64/pkgconfig,)
   ECCODES_PKG_CONFIG = PKG_CONFIG_PATH="$(ECCODES_PC_PATH):$(PKGMGR_PC_PATH):$$PKG_CONFIG_PATH" pkg-config
   ifneq ($(shell $(ECCODES_PKG_CONFIG) --exists eccodes 2>/dev/null && echo y),)
