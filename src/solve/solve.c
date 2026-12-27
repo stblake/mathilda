@@ -1373,6 +1373,20 @@ static bool is_relation_conjunct(const Expr* e) {
         || head_is(e, SYM_Inequality);
 }
 
+/* Inspect the original shape before the single-variable dispatch strips
+ * singleton lists. In particular, {{eq, cond}} is not a flat system. */
+static bool is_mixed_relation_list(const Expr* e) {
+    if (!head_is(e, SYM_List)) return false;
+    bool equation = false, condition = false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        const Expr* item = e->data.function.args[i];
+        if (head_is(item, SYM_Equal)) equation = true;
+        else if (is_relation_conjunct(item)) condition = true;
+        else return false;
+    }
+    return equation && condition;
+}
+
 /* x0 + N C[k] (N a nonzero integer, x0 an integer) inside
  * ConditionalExpression[_, Element[C[k], Integers]]: sets *x0 / *n (borrowed
  * evaluation results, owned by the caller) and returns true. */
@@ -2612,7 +2626,18 @@ static Expr* builtin_solve_impl(Expr* res) {
      * constraint at all, in which case we fall through to the ordinary
      * dispatch. */
     {
-        Expr* cout = reduce_zerodim_solve(expr, vars, dom, &opts.poly);
+        /* Give only this pre-pass a conjunction. Keep the original list for
+         * the other specialists if the pre-pass declines. */
+        Expr* conj = NULL;
+        if (head_is(expr, SYM_List) && is_mixed_relation_list(res->data.function.args[0])) {
+            conj = expr_unshare(expr_copy(expr));
+            if (conj && conj != expr) {
+                expr_free(conj->data.function.head);
+                conj->data.function.head = expr_new_symbol(SYM_And);
+            }
+        }
+        Expr* cout = reduce_zerodim_solve(conj ? conj : expr, vars, dom, &opts.poly);
+        expr_free(conj);
         if (cout) { expr_free(expr); out = cout; goto solve_finish; }
     }
 

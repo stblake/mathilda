@@ -222,6 +222,20 @@ static void test_complex_boolean(void) {
     run_test("Reduce[{}]", "True");
 }
 
+static void test_solve_mixed_list(void) {
+    run_test("Solve[{x+y==1,x-y==0,y!=0},{x,y}]",
+             "List[List[Rule[x, Rational[1, 2]], Rule[y, Rational[1, 2]]]]");
+    run_test("Solve[{x^2==4,x<0},x]", "List[List[Rule[x, -2]]]");
+    run_test("Solve[{x<0,x^2==4},x]", "List[List[Rule[x, -2]]]");
+    run_test("Solve[{x^2==4,x!=2},x]", "List[List[Rule[x, -2]]]");
+    run_test("Solve[{x^2==4,x>3},x]", "List[]");
+    run_test("Solve[{x^2==4},x]", "List[List[Rule[x, -2]], List[Rule[x, 2]]]");
+    /* Neither an inconsistent list of inequalities nor a nested list is
+     * an equation system with side conditions. */
+    run_test("Head[Solve[{x<0,x>1},x]]", "Solve");
+    run_test("Head[Solve[{{x^2==4,x<0}},x]]", "Solve");
+}
+
 /* A parameter atom (free of the variables) in a zero-dimensional conjunct is
  * a condition on the branch, not an equation to solve: handed to Solve it made
  * the system inconsistent, and Reduce answered False. */
@@ -2026,6 +2040,7 @@ int main(void) {
     TEST(test_equations);
     TEST(test_equations_decline);
     TEST(test_complex_boolean);
+    TEST(test_solve_mixed_list);
     TEST(test_zerodim_parameter_atoms);
     TEST(test_domain_and_inferred_vars);
     TEST(test_timeconstrained_preempt);
