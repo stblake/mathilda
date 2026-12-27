@@ -1383,6 +1383,22 @@ void test_repeated_print_roundtrip() {
  * letter is stored as UTF-8, so the escape, the hex escape and the raw
  * character are the same symbol. */
 #define MU "\xce\xbc"
+static void test_prefix_signs(void) {
+    assert_parse_eq("±x", "PlusMinus[x]");
+    assert_parse_eq("∓x", "MinusPlus[x]");
+    assert_parse_eq("\\[PlusMinus]x^2 y", "Times[PlusMinus[Power[x, 2]], y]");
+    assert_parse_eq("\\[MinusPlus]x.y", "MinusPlus[Dot[x, y]]");
+    assert_parse_eq("±x*y", "Times[PlusMinus[x], y]");
+    assert_parse_eq("±∓x", "PlusMinus[MinusPlus[x]]");
+    assert_parse_eq("a+±b", "Plus[a, PlusMinus[b]]");
+    assert_parse_eq("a±b+c", "Plus[PlusMinus[a, b], c]");
+    assert_parse_eq("a∓b", "MinusPlus[a, b]");
+    assert_parse_fails("±");
+    assert_parse_fails("x∓");
+    assert_eval_eq("ToExpression[FromCharacterCode[{177,100}],InputForm,HoldComplete]",
+                   "HoldComplete[PlusMinus[d]]", 1);
+}
+
 void test_named_characters_in_source() {
     /* Letters form identifiers, whatever the spelling. */
     assert_parse_eq("\\[Mu]+1",            "Plus[" MU ", 1]");
@@ -1620,6 +1636,7 @@ int main() {
     TEST(test_toexpression_sequencing);
     TEST(test_unclosed_paren_rejected);
     TEST(test_reading_creates_symbols);
+    TEST(test_prefix_signs);
     TEST(test_named_characters_in_source);
     TEST(test_flat_chain_provenance);
     TEST(test_linear_box_syntax);

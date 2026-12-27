@@ -2102,11 +2102,19 @@ static Expr* parse_primary(ParserState* s) {
     }
 }
 
+/* PlusMinus and MinusPlus have infix entries. At the start of an
+ * operand they bind like unary minus, above Times and below Dot. */
+static int named_prefix_precedence(const U8CharInfo* ci) {
+    if (!ci || !ci->head) return 0;
+    if (ci->cp == 0x00B1 || ci->cp == 0x2213) return 5100;
+    return ci->cls == U8C_PREFIX ? ci->prec : 0;
+}
+
 /* Does the parser position start a named-character prefix operator? */
 static bool named_prefix(const ParserState* s) {
     size_t n = 0;
     const U8CharInfo* ci = src_special(s->pos, &n);
-    return ci && ci->cls == U8C_PREFIX && ci->head;
+    return named_prefix_precedence(ci) != 0;
 }
 
 static bool can_start_primary(const char* p) {
@@ -2351,7 +2359,7 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
         size_t n = 0;
         const U8CharInfo* ci = src_special(s->pos, &n);
         s->pos += n;
-        Expr* right = parse_expression_prec(s, ci->prec);
+        Expr* right = parse_expression_prec(s, named_prefix_precedence(ci));
         if (!right) return NULL;
         Expr* args[1] = { right };
         left = expr_new_function(expr_new_symbol(ci->head), args, 1);
