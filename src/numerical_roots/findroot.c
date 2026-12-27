@@ -4006,9 +4006,202 @@ static Expr* fr_fresh_symbol(unsigned* k) {
     return expr_new_symbol(buf);
 }
 
+/* ------------------------------------------------------------------ *
+ *  Equations that are not equations (issue #294)                      *
+ * ------------------------------------------------------------------ *
+ * The solver reads lhs == rhs as the residual lhs - rhs.  That is only sound
+ * while the equation is still an equation: g[t] == g[t], Cos[t] == Cos[t] or
+ * 1 == 1 evaluate to True, and their residual is identically 0, so every start
+ * point looked like a root and FindRoot returned it.  The reference evaluates
+ * the equations first and then rejects a Boolean: FindRoot::nlnum for a scalar
+ * equation (or a system whose every component collapsed), FindRoot::eqlist
+ * when only some components of a list did, FindRoot::nveq when a conjunction
+ * lost a member.  A literal 0 residual (FindRoot[0, {t, 3}]) stays accepted.
+ *
+ * The test runs on the equations as written, BEFORE {a, b} == {c, d} is
+ * threaded into a == c && b == d: a vector equation is ONE equation, so
+ * {x, y} == {x, y} is rejected while {x^2, y} == {2, y} -- whose second
+ * component cancels -- is solved, as in the reference.  The threaded and
+ * rewritten calls that follow re-enter findroot_impl with
+ * g_fr_equations_checked set, so their components are not re-tested.
+ *
+ * Each Equal is evaluated inside Block[{vars}, ...] (an indexed variable c[1]
+ * blocks its head c), so a global value of a search variable cannot decide
+ * it -- its value leaves the Block under HoldComplete, since the Block's
+ * result is otherwise re-evaluated with the globals restored -- and quietly: a function that only makes sense at numbers
+ * (NIntegrate[...]) must not print its complaints about the symbolic probe.
+ * Only Equal members are probed: a bare expression is a residual already. */
+
+/* Set by a caller that re-enters findroot_impl with equations that were
+ * already checked (threaded or rewritten forms); consumed on entry. */
+static bool g_fr_equations_checked = false;
+
+/* True for the symbols True / False. */
+static bool fr_is_boolean(const Expr* e) {
+    return e && e->type == EXPR_SYMBOL
+        && (e->data.symbol.name == SYM_True || e->data.symbol.name == SYM_False);
+}
+
+/* The variables of the search specification of `res` and their first start
+ * values: a scalar {x, x0, ...}, a system {{x, x0}, {y, y0}, ...}, or the
+ * system given as separate arguments {x, x0}, {y, y0}, ....  Borrowed
+ * pointers; false when the spec is of no such shape (the caller then leaves
+ * the diagnosis to the solver). */
+static bool fr_spec_vars(const Expr* res, const Expr*** vars, const Expr*** x0s, size_t* n) {
+    const Expr* spec = res->data.function.args[1];
+    if (!fr_is_list_expr(spec) || spec->data.function.arg_count == 0) return false;
+    bool sys = fr_is_list_expr(spec->data.function.args[0]);
+    size_t m = 1;
+    const Expr* const* specs = &spec;
+    if (sys) {
+        m = spec->data.function.arg_count;
+        specs = (const Expr* const*)spec->data.function.args;
+    } else {
+        /* FindRoot[eqns, {x, x0}, {y, y0}, ...] */
+        size_t argc = res->data.function.arg_count;
+        while (1 + m < argc && fr_is_list_expr(res->data.function.args[1 + m])
+               && res->data.function.args[1 + m]->data.function.arg_count >= 2) m++;
+        specs = (const Expr* const*)res->data.function.args + 1;
+    }
+    *vars = malloc(sizeof(Expr*) * m);
+    *x0s = malloc(sizeof(Expr*) * m);
+    for (size_t i = 0; i < m; i++) {
+        if (!fr_is_list_expr(specs[i]) || specs[i]->data.function.arg_count < 2) {
+            free(*vars); free(*x0s);
+            return false;
+        }
+        (*vars)[i] = specs[i]->data.function.args[0];
+        (*x0s)[i] = specs[i]->data.function.args[1];
+    }
+    *n = m;
+    return true;
+}
+
+/* Returns true (with the message issued) when the equations of `res` =
+ * FindRoot[eqns, spec, ...] are Boolean, so the call must stay unevaluated. */
+static bool fr_reject_boolean_equations(const Expr* res) {
+    const Expr* eqs = res->data.function.args[0];
+    bool conj = head_is(eqs, SYM_And);
+    bool multi = conj || fr_is_list_expr(eqs);
+    size_t m = multi ? eqs->data.function.arg_count : 1;
+    const Expr* const* comp = multi ? (const Expr* const*)eqs->data.function.args : &eqs;
+
+    /* nothing to decide unless some member is an equation or a Boolean */
+    bool any = false;
+    for (size_t i = 0; i < m && !any; i++)
+        any = head_is(comp[i], SYM_Equal) || fr_is_boolean(comp[i]);
+    if (!any) return false;
+
+    const Expr **vars = NULL, **x0s = NULL;
+    size_t nv = 0;
+    if (!fr_spec_vars(res, &vars, &x0s, &nv)) return false;
+    Expr** scope = malloc(sizeof(Expr*) * nv);
+    size_t ns = 0;
+    for (size_t i = 0; i < nv; i++) {
+        const Expr* v = vars[i];
+        const Expr* s = v->type == EXPR_SYMBOL ? v
+                      : fr_is_indexed_atom(v) ? v->data.function.head : NULL;
+        if (!s) continue;
+        bool dup = false;                     /* c[1], c[2] block c once */
+        for (size_t j = 0; j < ns && !dup; j++)
+            dup = scope[j]->data.symbol.name == s->data.symbol.name;
+        if (!dup) scope[ns++] = expr_copy((Expr*)s);
+    }
+    Expr* blockvars = expr_new_function(expr_new_symbol(SYM_List), scope, ns);
+    free(scope);
+
+    /* the members, Equal ones evaluated in the Block, quietly */
+    Expr** val = malloc(sizeof(Expr*) * m);
+    size_t ntriv = 0;
+    bool unwound = false;
+    mth_msg_suppress_push();
+    unsigned long fired = mth_msg_fired_count();
+    for (size_t i = 0; i < m; i++) {
+        if (!unwound && head_is(comp[i], SYM_Equal)) {
+            /* Block[{vars}, HoldComplete @@ {eq}]: the value leaves the Block
+             * held, or it would be re-evaluated where the globals are back */
+            Expr* lst = expr_new_function(expr_new_symbol(SYM_List),
+                (Expr*[]){ expr_copy((Expr*)comp[i]) }, 1);
+            Expr* app = expr_new_function(expr_new_symbol(SYM_Apply),
+                (Expr*[]){ expr_new_symbol(SYM_HoldComplete), lst }, 2);
+            Expr* blk = expr_new_function(expr_new_symbol(SYM_Block),
+                (Expr*[]){ expr_copy(blockvars), app }, 2);
+            Expr* held = eval_and_free(blk);
+            if (eval_unwind_pending()) unwound = true;
+            if (head_is(held, SYM_HoldComplete) && held->data.function.arg_count == 1) {
+                val[i] = held->data.function.args[0];
+                held->data.function.args[0] = NULL;
+                expr_free(held);
+            } else {
+                val[i] = held;
+            }
+        } else {
+            val[i] = expr_copy((Expr*)comp[i]);
+        }
+        if (fr_is_boolean(val[i])) ntriv++;
+    }
+    mth_msg_fired_restore(fired);
+    mth_msg_suppress_pop();
+    expr_free(blockvars);
+
+    bool reject = unwound || ntriv > 0;
+    if (!unwound && ntriv > 0) {
+        Expr* shown = expr_new_function(expr_new_symbol(SYM_List), val, m);
+        val = NULL;                              /* consumed */
+        if (ntriv == m) {
+            /* FindRoot::nlnum, at the start point as the reference reports it */
+            Expr** vv = malloc(sizeof(Expr*) * nv);
+            Expr** pv = malloc(sizeof(Expr*) * nv);
+            for (size_t i = 0; i < nv; i++) {
+                vv[i] = expr_copy((Expr*)vars[i]);
+                pv[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
+                                                        (Expr*[]){ expr_copy((Expr*)x0s[i]) }, 1));
+            }
+            Expr* ve = expr_new_function(expr_new_symbol(SYM_List), vv, nv);
+            Expr* pe = expr_new_function(expr_new_symbol(SYM_List), pv, nv);
+            free(vv); free(pv);
+            char* fs = expr_to_string(shown);
+            char* vs = expr_to_string(ve);
+            char* ps = expr_to_string(pe);
+            fr_warn("nlnum", "The function value %s is not a list of numbers with "
+                    "dimensions {%zu} at %s = %s.", fs ? fs : "?", m, vs ? vs : "?",
+                    ps ? ps : "?");
+            free(fs); free(vs); free(ps);
+            expr_free(ve); expr_free(pe);
+        } else if (conj) {
+            /* the conjunction drops its True members: fewer equations */
+            char* rs = expr_to_string((Expr*)res);
+            fr_warn("nveq", "The number of equations does not match the number of "
+                    "variables in %s.", rs ? rs : "?");
+            free(rs);
+        } else {
+            char* fs = expr_to_string(shown);
+            fr_warn("eqlist", "In the first argument %s only some of the components "
+                    "are equations.", fs ? fs : "?");
+            free(fs);
+        }
+        expr_free(shown);
+    }
+    if (val) {
+        for (size_t i = 0; i < m; i++) expr_free(val[i]);
+        free(val);
+    }
+    free(vars); free(x0s);
+    return reject;
+}
+
+/* findroot_impl on a rewritten call whose equations were already checked;
+ * `call` is consumed. */
+static Expr* findroot_impl(Expr* res);
+static Expr* fr_impl_checked(Expr* call) {
+    g_fr_equations_checked = true;
+    Expr* out = findroot_impl(call);       /* consumes the flag on entry */
+    expr_free(call);
+    return out;
+}
+
 /* *handled = false when the call needs no rewrite; otherwise the result (or
  * NULL: the call stays unevaluated, messages already issued). */
-static Expr* findroot_impl(Expr* res);
 static Expr* fr_rewrite_solve(Expr* res, size_t pos_end, bool* handled) {
     *handled = false;
     Expr* f_raw = res->data.function.args[0];
@@ -4159,8 +4352,8 @@ static Expr* fr_rewrite_solve(Expr* res, size_t pos_end, bool* handled) {
     for (size_t i = pos_end; i < argc; i++) na[2 + i - pos_end] = expr_copy(res->data.function.args[i]);
     Expr* call = expr_new_function(expr_new_symbol(SYM_FindRoot), na, nargc);
     free(na);
-    Expr* sol = findroot_impl(call);
-    expr_free(call);
+    /* the equations were checked as written; fe holds them evaluated */
+    Expr* sol = fr_impl_checked(call);
 
     /* Map the rules back onto the original variables. */
     Expr* out = NULL;
@@ -4209,9 +4402,15 @@ static Expr* fr_rewrite_solve(Expr* res, size_t pos_end, bool* handled) {
 }
 
 static Expr* findroot_impl(Expr* res) {
+    bool checked = g_fr_equations_checked;
+    g_fr_equations_checked = false;        /* a nested FindRoot is checked anew */
     if (!res || res->type != EXPR_FUNCTION) return NULL;
-    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
-    { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
+    /* g[t] == g[t] is True, not an equation (issue #294); before threading */
+    if (!checked && res->data.function.arg_count >= 2 && fr_reject_boolean_equations(res))
+        return NULL;
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161); the threaded
+     * call is solved here, its components already checked above */
+    { Expr* te = equation_lists_call(res, 0, false); if (te) return fr_impl_checked(te); }
     size_t argc = res->data.function.arg_count;
     if (argc < 2) {
         fr_warn("argt", "needs at least 2 arguments; got %zu", argc);
@@ -4253,7 +4452,7 @@ static Expr* findroot_impl(Expr* res) {
             for (size_t i = pos_end; i < argc; i++) na[2 + i - pos_end] = expr_copy(res->data.function.args[i]);
             Expr* call = expr_new_function(expr_copy(res->data.function.head), na, nargc);
             free(na);
-            return call;
+            return fr_impl_checked(call);
         }
     }
     if (pos_end != 2) {

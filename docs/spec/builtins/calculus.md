@@ -11362,13 +11362,37 @@ The scalar option values (`Method`, `WorkingPrecision`, `MaxIterations`,
 `MaxIterations -> 2 n` works inside `Block`/`Module`; `Jacobian` and the
 monitors stay held.
 
+**Equations that evaluate to True or False (v0.7481, issue #294).** An
+equation `lhs == rhs` is solved as the residual `lhs - rhs`. That only works
+while it is still an equation. `g[t] == g[t]`, `Cos[t] == Cos[t]` and `1 == 1`
+evaluate to `True`; their residual is identically zero, so the start point was
+returned as a root. Each `Equal` is now evaluated first, inside
+`Block[{vars}, ...]` (an indexed variable `c[1]` blocks `c`, so a global value
+of a search variable cannot decide it) and quietly. If it gives `True` or
+`False`, the call stays unevaluated:
+
+- `FindRoot::nlnum` when every equation is Boolean: a scalar equation, every
+  member of a system, or a whole vector equation such as
+  `{x, y} == {x, y}`;
+- `FindRoot::eqlist` when only some members of a list are Boolean
+  (`{x == x, y^2 == 2}`);
+- `FindRoot::nveq` when a member of a conjunction is (`x + y == 3 && x == x`).
+
+The check reads the equations as written, before `{a, b} == {c, d}` is threaded,
+so a vector equation is judged as one equation: `{x^2, y} == {2, y}` is still
+solved (`{x -> 1.41421, y -> 1.}`), as in the reference. A literal zero residual
+(`FindRoot[0, {t, 3}]`) and an equation that is zero only numerically
+(`Sin[t]^2 + Cos[t]^2 == 1`) are not Boolean and are still accepted.
+
 ### Diagnostics (stderr)
 
 | Tag         | Triggered when |
 |-------------|----------------|
 | `FindRoot::argt`    | Wrong arg count. |
 | `FindRoot::ivar`    | Malformed variable spec. |
-| `FindRoot::nlnum`   | `f` or its derivative did not evaluate to a number (after the step backtracking above). |
+| `FindRoot::nlnum`   | `f` or its derivative did not evaluate to a number (after the step backtracking above), or every equation evaluates to `True`/`False`. |
+| `FindRoot::eqlist`  | Some, but not all, members of a list of equations evaluate to `True`/`False`. |
+| `FindRoot::nveq`    | A member of a conjunction `e1 && e2 && ...` evaluates to `True`/`False`. |
 | `FindRoot::systno`  | The equations' widths do not add up to the number of variables. |
 | `FindRoot::cvmit`   | `MaxIterations` exhausted (the last iterate is still returned). |
 | `FindRoot::noconv`  | Divergence (non-finite step), or a horizontal secant. |

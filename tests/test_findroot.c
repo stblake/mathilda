@@ -986,6 +986,60 @@ static void test_audit3_singular_and_brent(void) {
     assert_eval_leak_free("Quiet[FindRoot[{x + y == 1, 2 x + 2 y == 3}, {{x, 0}, {y, 0}}]]");
 }
 
+/* Issue #294: an equation that evaluates to True/False is not an equation.
+ * Its residual lhs - rhs is identically 0 (or a constant), so the start point
+ * was returned as a root.  Checked on the equations as written, so a vector
+ * equation whose components partly cancel is still solved. */
+static void test_boolean_equations_rejected(void) {
+    mute_stderr_once();
+    /* scalar: ::nlnum, unevaluated (every method, every spec shape) */
+    check_eq("Check[FindRoot[g[t] == g[t], {t, 3}], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_eq("Quiet[FindRoot[g[t] == g[t], {t, 3}]]",
+             "FindRoot[Equal[g[t], g[t]], List[t, 3]]");
+    check_eq("Quiet[FindRoot[Cos[t] == Cos[t], {t, 3}]]",
+             "FindRoot[Equal[Cos[t], Cos[t]], List[t, 3]]");
+    check_eq("Quiet[FindRoot[1 == 1, {t, 3}]]", "FindRoot[Equal[1, 1], List[t, 3]]");
+    check_eq("Quiet[FindRoot[1 == 2, {t, 3}]]", "FindRoot[Equal[1, 2], List[t, 3]]");
+    check_eq("Check[FindRoot[g[t] == g[t], {t, 2, 4}], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_eq("Check[FindRoot[g[t] == g[t], {t, 2, 1, 5}], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_eq("Check[FindRoot[g[t] == g[t], {t, 3}, WorkingPrecision -> 30], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_eq("Check[FindRoot[{x == x}, {x, 1}], \"m\", FindRoot::nlnum]", "\"m\"");
+    /* a literal zero residual stays accepted; a residual that is only
+     * numerically zero is not a Boolean */
+    check_eq("FindRoot[0, {t, 3}]", "List[Rule[t, 3.0]]");
+    check_eq("Quiet[FindRoot[Sin[t]^2 + Cos[t]^2 == 1, {t, 3}]]", "List[Rule[t, 3.0]]");
+    /* a global value of the variable does not decide the equation */
+    check_true("Block[{t = 5}, Abs[FindRoot[t^2 == 2, {t, 1}][[1, 2]] - Sqrt[2.]] < 1.*^-12]");
+    check_true("Block[{c}, c[1] = 7; With[{r = FindRoot[{c[1]^2 == 2, c[2] == 1}, "
+               "{{c[1], 1}, {c[2], 1}}]}, r[[All, 1]] === {c[1], c[2]} && "
+               "Abs[r[[1, 2]] - Sqrt[2.]] < 1.*^-12 && Abs[r[[2, 2]] - 1] < 1.*^-12]]");
+    /* systems: some components Boolean -> ::eqlist; all -> ::nlnum */
+    check_eq("Check[FindRoot[{x == x, y^2 == 2}, {{x, 1}, {y, 1}}], \"m\", FindRoot::eqlist]", "\"m\"");
+    check_eq("Quiet[FindRoot[{x == x, y^2 == 2}, {{x, 1}, {y, 1}}]]",
+             "FindRoot[List[Equal[x, x], Equal[Power[y, 2], 2]], List[List[x, 1], List[y, 1]]]");
+    check_eq("Check[FindRoot[{x == x, y == y}, {{x, 1}, {y, 1}}], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_eq("Check[FindRoot[{c[1] == c[1], c[2] == 1}, {{c[1], 1}, {c[2], 1}}], \"m\", "
+             "FindRoot::eqlist]", "\"m\"");
+    check_eq("Check[FindRoot[{x == x, y == 1}, {{x, I}, {y, 1}}], \"m\", FindRoot::eqlist]", "\"m\"");
+    /* a conjunction loses its True members: ::nveq */
+    check_eq("Check[FindRoot[x + y == 3 && x == x, {{x, 1}, {y, 1}}], \"m\", FindRoot::nveq]", "\"m\"");
+    /* vector equations: one equation, judged whole */
+    check_eq("Check[FindRoot[{x, y} == {x, y}, {{x, 1}, {y, 1}}], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_eq("Check[FindRoot[{x, y} == {x, y}, {x, 1}, {y, 1}], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_eq("Check[FindRoot[v == v, {v, {1, 2}}], \"m\", FindRoot::nlnum]", "\"m\"");
+    check_true("With[{r = FindRoot[{x^2, y} == {2, y}, {{x, 1}, {y, 1}}]}, "
+               "Abs[(x /. r) - Sqrt[2.]] < 1.*^-12 && (y /. r) == 1.]");
+    check_true("With[{r = FindRoot[{x^2, y} == {2, y}, {x, 1}, {y, 1}]}, "
+               "Abs[(x /. r) - Sqrt[2.]] < 1.*^-12 && (y /. r) == 1.]");
+    /* the probe is quiet: a function of numbers only says nothing */
+    check_true("Abs[(a /. Check[FindRoot[NIntegrate[Exp[-a s], {s, 0, 1}] == 1/2, {a, 1}], "
+               "{a -> 0}]) - 1.5936242600400401] < 1.*^-8");
+    assert_eval_leak_free("Quiet[FindRoot[g[t] == g[t], {t, 3}]]");
+    assert_eval_leak_free("Quiet[FindRoot[{x == x, y^2 == 2}, {{x, 1}, {y, 1}}]]");
+    assert_eval_leak_free("Quiet[FindRoot[{x, y} == {x, y}, {x, 1}, {y, 1}]]");
+    assert_eval_leak_free("FindRoot[{x^2, y} == {2, y}, {{x, 1}, {y, 1}}]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1071,6 +1125,7 @@ int main(void) {
     TEST(test_audit3_forms);
     TEST(test_audit3_affine_covariant_newton);
     TEST(test_audit3_singular_and_brent);
+    TEST(test_boolean_equations_rejected);
 
     printf("All FindRoot tests passed!\n");
     return 0;

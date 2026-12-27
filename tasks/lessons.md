@@ -5744,3 +5744,7 @@ name. The rule bans the aliases and euphemisms too, and the docs site would
 have published the spec text. Rule: before every commit run the full staged-diff
 scan given in the memory note feedback_no_mathematica_in_source_or_commits, and
 write behaviour on its own terms from the start rather than scrubbing later.
+
+## 2026-12-28 — FindRoot #294: test scope
+- Correction: ran the full `ctest -LE nightly` tier (and then reran unrelated Trager/ParallelMixed timeouts) for a FindRoot-only fix. The user: only test suites that use FindRoot.
+- Rule: a fix confined to one builtin is verified by that builtin's own suite (`findroot_tests`) plus the gates the change touches (`check-messages`, `check-c99`). Do not run the full tier or debug suites that never call the changed code.
