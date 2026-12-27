@@ -1488,23 +1488,25 @@ static void test_review_f6_f9(void) {
     assert_eval_eq("Risch`RationalSpan[Sqrt[2], {2}, {u}]", "False", 0);
     assert_eval_eq("Risch`RationalSpan[3 u + 3 Sqrt[2] u, {(1 + Sqrt[2]) u}, {u}]", "{3}", 0);
     assert_eval_eq("Risch`RationalSpan[2 Sqrt[2], {Sqrt[2]}, {u}]", "{2}", 0);
-    assert_eval_eq("Risch`RationalSpan[Pi, {1}, {u}]", "$Failed", 0);   /* transcendental: open */
+    assert_eval_eq("Risch`RationalSpan[Pi, {1}, {u}]", "False", 0);   /* Pi is transcendental (issue #288) */
+    assert_eval_eq("Risch`RationalSpan[E, {Pi}, {u}]", "$Failed", 0);   /* Pi beside E: open */
     /* F9: certificates (FriCAS: Ei) */
     assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[E^(Sqrt[2] u) + E^(2 u)/u, u]]", "False", 0);
     assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[E^(Sqrt[2] u) (2 + u) + E^(2 u)/(u - a), u]]", "False", 0);
     /* u^Sqrt[2] = E^(Sqrt[2] Log[u]): a tower Risch DE over Q(Sqrt[2]) (coefficient
        1 + Sqrt[2]/u).  Certified False up to v0.6605; since v0.6606 the tower RDE
        over algebraic constants proves nothing (its k(x)[t] arithmetic is not
-       canonical over Q(alpha) -- a false certificate was found the same way), so
-       it is undecided until the tower gains the exact mode.  Never True. */
-    assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[E^u u^Sqrt[2]/(1 + u), u]] =!= True", "True", 0);
+       canonical over Q(alpha) -- a false certificate was found the same way).
+       Since v0.7478 (issue #288) the tower RDE has the exact mode over
+       Q(i)(theta), and it is certified again. */
+    assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[E^u u^Sqrt[2]/(1 + u), u]]", "False", 0);
     assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[E^(Sqrt[2] u)/u, u]]", "False", 0);
     /* the RDE over Q(Sqrt[2]) */
     assert_eval_eq("With[{q = Sqrt[2] u^2/(1 + u)}, Risch`RischDE[2 + Sqrt[2], Together[D[q, u] + (2 + Sqrt[2]) q], u] - q // Together]", "0", 0);
     assert_eval_eq("With[{q = Sqrt[2] u^2/(1 + u)}, Risch`RischDE[1 + Sqrt[3], Together[D[q, u] + (1 + Sqrt[3]) q], u] - q // Together]", "0", 0);
     /* the hunt's reproducers: elementary */
     assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[Expand[D[(Sqrt[2] E^(2 u + Sqrt[2] u) u^2)/(1 + u), u]], u]]", "True", 0);
-    assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[Expand[D[(Sqrt[2] E^(Sqrt[2] u + Sqrt[3] u) u^2)/(1 + u), u]], u]] =!= False", "True", 0);
+    assert_eval_eq("Quiet[Risch`ElementaryIntegralQ[Expand[D[(Sqrt[2] E^(Sqrt[2] u + Sqrt[3] u) u^2)/(1 + u), u]], u]]", "True", 0);
     /* a TimeConstrained abort inside the decision must not leave decide mode
        set: the flags are restored by the unwind registry.  Case 34 integrates
        only outside decide mode (the integrator's whole-tower mapping). */

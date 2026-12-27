@@ -126,6 +126,28 @@ static void test_true_elementary(void) {
     assert_true("E^x Sin[x]");             /* damped oscillation                 */
 }
 
+/* ---- Constants in the tower (issue #288) ------------------------------------
+ * Frequencies with an irrational ratio: transcendental constants as generic
+ * parameters (an algebraically independent set), algebraic constants through
+ * the exact arithmetic over Q(theta).  The derivatives check that neither
+ * mechanism ever certifies an elementary integrand. */
+static void test_constants_in_tower(void) {
+    assert_false("E^(-Sin[x]) Cos[Pi x]^2");
+    assert_false("E^Sin[x] Cos[Pi x]");
+    assert_false("Sin[x^2] E^(-Cos[x])");
+    assert_false("E^(-Sin[x]) Cos[E^Sqrt[2] x]");
+    assert_false("E^(-Sin[x]) Cos[Sqrt[2] x]");
+    assert_false("E^(-Sin[x]) Cos[Sqrt[2] x] Cos[Sqrt[3] x]");
+    assert_false("E^(-Sin[x]) Cos[2^(1/3) x]");
+    assert_true("D[E^Sin[x] Cos[Pi x], x]");
+    assert_true("D[E^(Sqrt[2] x) Cos[x], x]");
+    assert_true("D[E^(-Sin[x]) Cos[Sqrt[2] x], x]");
+    assert_true("D[E^Sin[x] Sin[Pi x] Cos[Sqrt[2] x], x]");
+    /* Pi beside E: their algebraic independence is an open problem */
+    assert_undecided("E^(-Sin[x]) Cos[E x] Cos[Pi x]");
+    assert_undecided("E^(-Sin[x]) Cos[EulerGamma x]");
+}
+
 /* ---- Undecided: outside the transcendental-tower field scope --------------- */
 static void test_undecided_out_of_scope(void) {
     assert_undecided("1/Sqrt[1 + x^3]");   /* algebraic (elliptic) — no log/exp tower */
@@ -150,6 +172,7 @@ int main(void) {
     TEST(test_false_trig_frontend);
     TEST(test_true_elementary);
     TEST(test_undecided_out_of_scope);
+    TEST(test_constants_in_tower);
     printf("All ElementaryIntegralQ tests passed.\n");
 
     symtab_clear();

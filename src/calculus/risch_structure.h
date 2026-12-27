@@ -44,6 +44,18 @@
 Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
                           const Expr* vars, bool* failed);
 
+/* The transcendental constants of e (issue #288).  True when every constant
+ * of e that is not an explicit algebraic number is one of Pi, E, E^a, Log[a]
+ * (a algebraic) or E^(q Pi Sqrt[d]), and the set of them is ALGEBRAICALLY
+ * INDEPENDENT over Qbar by Lindemann-Weierstrass or Nesterenko (see the
+ * block comment in risch_structure.c); *atoms (owned array of owned atoms,
+ * compound atoms before Pi and E, possibly empty) then lists them.  False when
+ * a constant is unclassified or no theorem covers the set: an open question
+ * (Pi beside E), never a "no".  Such a set may be replaced by fresh symbolic
+ * parameters: an identity, or a generic-parameter verdict, over Qbar(T) holds
+ * at an algebraically independent point. */
+bool risch_constant_transcendence_basis(const Expr* e, Expr*** atoms, size_t* natoms);
+
 /* Register the Risch` structure-theorem builtins.  Called from integrate_init(). */
 void integrate_risch_structure_init(void);
 

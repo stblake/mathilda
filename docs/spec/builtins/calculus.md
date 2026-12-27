@@ -3125,7 +3125,26 @@ monotonically down.
     elementary (v0.6599): `TrigToExp[u^5 ArcTan[u]^3]` takes 0.1 s (it was 16–18 s).
     `Risch`RationalSpan` decides Q-linear relations over algebraic constants: a
     unique non-rational solution, `RootReduce`d, is a proof (v0.6599), so
-    `E^(Sqrt[2] u) + E^(2 u)/u` and `E^u u^Sqrt[2]/(1 + u)` are certified.  Cases:
+    `E^(Sqrt[2] u) + E^(2 u)/u` and `E^u u^Sqrt[2]/(1 + u)` are certified.
+    Since v0.7478 (issue #288) the decision is exact over every constant field the
+    known transcendence theorems reach. Algebraic constants are split over a
+    primitive element θ (`ToNumberField`): the identity's numerator, reduced modulo
+    the minimal polynomial of θ, must vanish coordinate-wise, a system over Q (the
+    `iota` split of Q(i) is the case θ = i). A set of transcendental constants that
+    is algebraically independent becomes a set of indeterminates: `Pi`, `E^a` and
+    `Log[a]` for algebraic `a` on their own, `E^a1, ..., E^ak` with Q-independent
+    `a_j` (Lindemann-Weierstrass), and `Pi` with `E^(q Pi Sqrt[d])` (Nesterenko).
+    Anything else is undecided (`Pi` with `E` is an open problem). The field
+    decision takes the same route: an integrand's independent transcendental
+    constants become generic parameters, unless it has a logarithmic kernel or a
+    non-`E` exponential, which could make the same constant inside the tower. The
+    tower Risch DE runs an exact mode over Q(i)(θ): every canonical form is the
+    unique reduced fraction `Sum c_j(vars) θ^j / D(vars)`, written back in a basis
+    of products of the atoms, with exact Euclidean division and gcd, and
+    `FactorList` over Q(i)(θ). So `E^-Sin[x] Cos[Pi x]^2`, `Sin[x^2] E^-Cos[x]`,
+    `E^-Sin[x] Cos[Sqrt[2] x]`, `E^-Sin[x] Cos[Sqrt[2] x] Cos[Sqrt[3] x]` and
+    `E^-Sin[x] Cos[2^(1/3) x]` are certified not elementary, and their elementary
+    neighbours (`D[E^-Sin[x] Cos[Sqrt[2] x], x]`) are decided `True`.  Cases:
       - rational: delegated to `Integrate\`BronsteinRational`;
       - logarithmic polynomial `P(x, Log[u])`: the recursive primitive-
         polynomial coefficient matching, with a limited-integration oracle that
