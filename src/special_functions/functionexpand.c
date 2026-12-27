@@ -938,7 +938,28 @@ static Expr* fe_bessel_definition(const Expr* e) {
     return fp_eval(fp_fn(SYM_Expand, 1, fp_eval(body)));
 }
 
-static Expr* fe_walk(const Expr* e, bool* changed, int which) {
+/* The analytic extension of Binet's formula uses Cos[Pi n], not (-1)^n.
+ * Handle exact nonintegral and complex indices as well as symbolic ones. */
+static Expr* fe_binet(const Expr* e, const Expr* integer_index) {
+    bool fib = fe_is_head(e, SYM_Fibonacci);
+    if (!fib && !fe_is_head(e, SYM_LucasL)) return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr* const* args = e->data.function.args;
+    if (n == 1) {
+        if (integer_index && expr_eq(args[0], integer_index)) return NULL;
+        return fe_apply(fib
+            ? "((((1+Sqrt[5])/2)^#1 - ((1+Sqrt[5])/2)^(-#1) Cos[Pi #1])/Sqrt[5])&"
+            : "(((1+Sqrt[5])/2)^#1 + ((1+Sqrt[5])/2)^(-#1) Cos[Pi #1])&", args, n);
+    }
+    if (n == 2)
+        return fe_apply(fib
+            ? "((((#2+Sqrt[4+#2^2])/2)^#1 - ((#2+Sqrt[4+#2^2])/2)^(-#1) Cos[Pi #1])/Sqrt[4+#2^2])&"
+            : "(((#2+Sqrt[4+#2^2])/2)^#1 + ((#2+Sqrt[4+#2^2])/2)^(-#1) Cos[Pi #1])&", args, n);
+    return NULL;
+}
+
+static Expr* fe_walk_assuming(const Expr* e, bool* changed, int which,
+                              const Expr* integer_index) {
     /* GoldenRatio = (1 + Sqrt[5])/2 (FunctionExpand#3) */
     if (e && e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_GoldenRatio) {
         *changed = true;
@@ -950,7 +971,7 @@ static Expr* fe_walk(const Expr* e, bool* changed, int which) {
     bool any = false;
     for (size_t i = 0; i < n; i++) {
         bool c = false;
-        a[i] = fe_walk(e->data.function.args[i], &c, which);
+        a[i] = fe_walk_assuming(e->data.function.args[i], &c, which, integer_index);
         any |= c;
     }
     Expr* node = expr_new_function(expr_copy(e->data.function.head), a, n);
@@ -1005,10 +1026,15 @@ static Expr* fe_walk(const Expr* e, bool* changed, int which) {
         if (!s) s = fe_pcfd_integer(node);
     }
     if (!s && (which & FE_BESSEL)) s = fe_bessel_definition(node);
+    if (!s && which == FE_ALL) s = fe_binet(node, integer_index);
     if (!s && (which & FE_GAMMA)) s = fe_gamma_form(node);
     if (!s && (which & (FE_ROOTS | FE_PGAMMA))) s = fe_polygamma_closed(node);
     if (s) { expr_free(node); node = s; *changed = true; }
     return node;
+}
+
+static Expr* fe_walk(const Expr* e, bool* changed, int which) {
+    return fe_walk_assuming(e, changed, which, NULL);
 }
 
 /* Split a term c P (P a sum, c the product of the other factors) into its
@@ -1088,7 +1114,16 @@ Expr* builtin_function_expand(Expr* res) {
     size_t na = res->data.function.arg_count;
     if (na != 1 && na != 2) return NULL;
     bool changed = false;
-    Expr* out = fe_walk(res->data.function.args[0], &changed, FE_ALL);
+    /* An explicit Element[n, Integers] keeps Fibonacci[n] and LucasL[n]
+     * compact. Other indices in the same expression still expand. */
+    const Expr* assum = na == 2 ? res->data.function.args[1] : NULL;
+    const Expr* integer_index = NULL;
+    if (fe_is_head(assum, SYM_Element) && assum->data.function.arg_count == 2) {
+        const Expr* domain = assum->data.function.args[1];
+        if (domain->type == EXPR_SYMBOL && domain->data.symbol.name == SYM_Integers)
+            integer_index = assum->data.function.args[0];
+    }
+    Expr* out = fe_walk_assuming(res->data.function.args[0], &changed, FE_ALL, integer_index);
     /* Unchanged: hand back the (already evaluated) argument itself. */
     if (out && changed) out = fe_cancel_pairs(eval_and_free(out));
     return out;
