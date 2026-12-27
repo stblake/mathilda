@@ -220,6 +220,14 @@ static Expr* term_variable(Expr* e) {
     return first;
 }
 
+static bool display_term(Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    return h == SYM_Style || h == SYM_Row || !strcmp(h,"Grid") || !strcmp(h,"Column") ||
+           !strcmp(h,"Invisible") || !strcmp(h,"Superscript") ||
+           !strcmp(h,"MatrixForm") || !strcmp(h,"TableForm");
+}
+
 static int term_order(const void* lhs, const void* rhs) {
     Expr* a = *(Expr* const*)lhs;
     Expr* b = *(Expr* const*)rhs;
@@ -230,6 +238,7 @@ static int term_order(const void* lhs, const void* rhs) {
     bool na = expr_is_numeric_like(a), nb = expr_is_numeric_like(b);
     if (na != nb) return na ? 1 : -1;
     if (na) return expr_compare(b,a);
+    if (display_term(a) != display_term(b)) return display_term(a) ? 1 : -1;
     bool ap = head_is(a,SYM_Power) && a->data.function.arg_count == 2;
     bool bp = head_is(b,SYM_Power) && b->data.function.arg_count == 2;
     Expr* x = ap ? a->data.function.args[0] : a;
@@ -253,7 +262,21 @@ static int term_order(const void* lhs, const void* rhs) {
     return expr_compare(b,a);
 }
 
+/* A styled numeric coefficient still precedes variables. A held fraction
+ * can contain a product and an inverse even before evaluation. */
+static bool numeric_content(Expr* e) {
+    MTH_STACK_CHECK();
+    if (expr_is_numeric_like(e)) return true;
+    if (head_is(e,SYM_Style) && e->data.function.arg_count)
+        return numeric_content(e->data.function.args[0]);
+    if (!head_is(e,SYM_Times) && !head_is(e,SYM_Power) && !head_is(e,SYM_Divide)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!numeric_content(e->data.function.args[i])) return false;
+    return e->data.function.arg_count != 0;
+}
+
 static bool numeric_factor(Expr* e) {
+    if (head_is(e,SYM_Style)) return numeric_content(e);
     if (expr_is_numeric_like(e) || imag_factor(e)) return true;
     if (!head_is(e,SYM_Plus) || !e->data.function.arg_count) return false;
     for (size_t i = 0; i < e->data.function.arg_count; i++) {
@@ -525,6 +548,10 @@ static Expr* factor_row(Layout* l, Factors* factors, int prec, bool minus) {
     return row(v,2*n-1);
 }
 
+static bool scripted(Expr* f) {
+    return head_is(f,SYM_Subscript) || head_is(f,intern_symbol("Superscript"));
+}
+
 /* A numeric coefficient stays beside a long numerator. Short sums and
  * single calls fit above the bar. Powers and roots group their arguments. */
 static bool wide_factor(Expr* f) {
@@ -541,7 +568,7 @@ static bool wide_factor(Expr* f) {
     }
     if (head_is(f,SYM_Power) && n == 2)
         return head_is(a[0], SYM_Plus) || head_is(a[0], SYM_Times) || wide_factor(a[0]);
-    if (head_is(f,SYM_Times) || head_is(f,SYM_Sqrt) || head_is(f,SYM_Subscript))
+    if (head_is(f,SYM_Times) || head_is(f,SYM_Sqrt) || scripted(f))
         return false;
     return n > 1 || (n == 1 && a[0]->type == EXPR_FUNCTION);
 }
@@ -602,7 +629,7 @@ static Expr* product(Layout* l, Expr* e, int prec) {
             Expr* f = num.v[i];
             wide |= wide_factor(f) || (minus && (head_is(f,SYM_Plus) || head_is(f,SYM_Times)));
             if (count >= 2 && f->type == EXPR_FUNCTION &&
-                !head_is(f,SYM_Subscript) && !(count == 2 && head_is(f,SYM_Power)))
+                !scripted(f) && !(count == 2 && head_is(f,SYM_Power)))
                 wide = true;
         }
         if (wide) {
@@ -784,6 +811,7 @@ static bool square_brackets(Expr* name) {
     const char* h = name->data.symbol.name;
     /* Ordinary system calls use brackets regardless of Hold or Flat.
      * User functions and conventional mathematical notation use parentheses. */
+    if (!strcmp(h,"Superscript") || !strcmp(h,"Invisible")) return true;
     if (strcmp(context_home(h,symtab_lookup(h)),"System`") || traditional_name(name)) return false;
     /* Invisible script bases are typesetting characters, not system calls. */
     if (!strcmp(h,"InvisiblePrefixScriptBase") || !strcmp(h,"InvisiblePostfixScriptBase")) return false;
@@ -817,28 +845,516 @@ static Expr* call(Layout* l, Expr* name, Expr** a, size_t n, int prec) {
     return ROW(fn, text("["), commas(l, a, n), text("]"));
 }
 
-/* TraditionalForm lays out a rectangular list as a parenthesized grid.
- * A ragged or one-dimensional list keeps its ordinary braces. */
-static Expr* matrix(Layout* l, Expr** a, size_t n) {
-    if (!n || !head_is(a[0], SYM_List)) return NULL;
-    size_t cols = a[0]->data.function.arg_count;
-    if (!cols) return NULL;
-    for (size_t i = 0; i < n; i++)
-        if (!head_is(a[i], SYM_List) || a[i]->data.function.arg_count != cols) return NULL;
-    Expr** rows = mth_xmalloc(n*sizeof(*rows));
-    Expr** cells = mth_xmalloc(cols*sizeof(*cells));
-    for (size_t i = 0; i < n; i++) {
-        for (size_t j = 0; j < cols; j++) cells[j] = walk(l, a[i]->data.function.args[j], 0);
-        rows[i] = node(SYM_List, cells, cols);
+static Expr* option(const char* name, Expr* value) {
+    return BOX(SYM_Rule,expr_new_symbol(name),value);
+}
+
+static Expr* boxed_list(Layout* l, Expr** a, size_t n) {
+    Expr** items = n ? mth_xmalloc(n*sizeof(*items)) : NULL;
+    for (size_t i = 0; i < n; i++) items[i] = walk(l,a[i],0);
+    Expr* result = node(SYM_List,items,n);
+    free(items);
+    return result;
+}
+
+/* Common option lookup. Grid and Column emit options in table order.
+ * The display wrappers retain the original rules in their tags. */
+enum GridSetting {
+    G_ALIGN, G_BACKGROUND, G_DIVIDERS, G_FRAME, G_SIZE, G_STYLE, G_SPACING,
+    G_COUNT, T_HEADINGS = G_COUNT, T_DIRECTION, T_COUNT
+};
+static const struct {
+    const char* name;
+    const char* box_name;
+    bool both;
+    const char* table_name;
+} grid_options[T_COUNT] = {
+    {"Alignment",  "GridBoxAlignment",  false, "TableAlignments"},
+    {"Background", "GridBoxBackground", false, NULL},
+    {"Dividers",   "GridBoxDividers",   true,  NULL},
+    {"Frame",      "GridBoxFrame",      true,  NULL},
+    {"ItemSize",   "GridBoxItemSize",   false, NULL},
+    {"ItemStyle",  "GridBoxItemStyle",  true,  NULL},
+    {"Spacings",   "GridBoxSpacings",   false, "TableSpacing"},
+    {NULL, NULL, false, "TableHeadings"},
+    {NULL, NULL, false, "TableDirections"}
+};
+
+static bool symbol_named(Expr* e, const char* name) {
+    return e && e->type == EXPR_SYMBOL && !strcmp(e->data.symbol.name,name);
+}
+
+static bool list_size(Expr* e, size_t n) {
+    return head_is(e,SYM_List) && e->data.function.arg_count == n;
+}
+
+static bool layout_settings(Expr** args, size_t count, Expr** settings, bool display, bool column) {
+    for (size_t i = 1; i < count; i++) {
+        Expr* rule = args[i];
+        if (!head_is(rule,SYM_Rule) || rule->data.function.arg_count != 2) {
+            if (!column || i != 1) return false;
+            settings[G_ALIGN] = rule;
+            continue;
+        }
+        int k = 0;
+        for (; k < (display ? T_COUNT : G_COUNT); k++) {
+            const char* name = display ? grid_options[k].table_name : grid_options[k].name;
+            if (name && symbol_named(rule->data.function.args[0],name)) {
+                if (!settings[k]) settings[k] = rule->data.function.args[1];
+                break;
+            }
+        }
+        if (display && k == T_COUNT) return false;
     }
-    Expr* grid = BOX(SYM_GridBox, node(SYM_List, rows, n),
-        BOX(SYM_Rule, expr_new_symbol("RowSpacings"), expr_new_integer(1)),
-        BOX(SYM_Rule, expr_new_symbol("ColumnSpacings"), expr_new_integer(1)),
-        BOX(SYM_Rule, expr_new_symbol("RowAlignments"), expr_new_symbol("Baseline")),
-        BOX(SYM_Rule, expr_new_symbol("ColumnAlignments"), expr_new_symbol("Center")));
-    free(cells);
+    return true;
+}
+
+static Expr* grid_item(Layout* l, Expr* x) {
+    if (symbol_named(x,"SpanFromLeft") || symbol_named(x,"SpanFromAbove") ||
+        symbol_named(x,"SpanFromBoth")) return glyph(x->data.symbol.name);
+    return walk(l,x,0);
+}
+
+/* Keep the raw list structure. Walking the whole list in TraditionalForm
+ * would introduce a second pair of matrix delimiters. */
+typedef enum { RECTANGLE, TRANSPOSED, AS_COLUMN, PAD_GRID, PAD_TABLE } GridShape;
+
+static Expr* matrix(Layout* l, Expr** a, size_t n, bool table, bool vector, bool inner, Expr** settings);
+
+static Expr* grid_cells(Layout* l, Expr** a, size_t n, GridShape shape, bool table) {
+    size_t cols = 0;
+    if (shape != AS_COLUMN) {
+        for (size_t i = 0; i < n; i++) {
+            bool list = head_is(a[i],SYM_List);
+            if (!list && shape != PAD_TABLE) return NULL;
+            size_t width = list ? a[i]->data.function.arg_count : 1;
+            if ((shape == RECTANGLE || shape == TRANSPOSED) && i && width != cols) return NULL;
+            if (width > cols) cols = width;
+        }
+        if (!cols) return NULL;
+    }
+    size_t height = shape == TRANSPOSED ? cols : n;
+    size_t width = shape == TRANSPOSED ? n : cols;
+    Expr** rows = mth_xmalloc(height*sizeof(*rows));
+    for (size_t i = 0; i < height; i++) {
+        if (shape == AS_COLUMN) rows[i] = BOX(SYM_List,grid_item(l,a[i]));
+        else {
+            Expr** cells = mth_xmalloc(width*sizeof(*cells));
+            for (size_t j = 0; j < width; j++) {
+                Expr* row = a[shape == TRANSPOSED ? j : i];
+                size_t col = shape == TRANSPOSED ? i : j;
+                bool list = head_is(row,SYM_List);
+                if (col >= (list ? row->data.function.arg_count : 1)) {
+                    cells[j] = text(shape == PAD_TABLE ? "\"\"" : "");
+                    continue;
+                }
+                Expr* x = list ? row->data.function.args[col] : row;
+                Expr* cell = NULL;
+                if ((shape == RECTANGLE || shape == TRANSPOSED) &&
+                    head_is(x,SYM_List) && x->data.function.arg_count) {
+                    Expr** sub = x->data.function.args;
+                    size_t len = x->data.function.arg_count;
+                    cell = matrix(l,sub,len,table,false,true,NULL);
+                    if (!cell) cell = matrix(l,sub,len,table,true,true,NULL);
+                }
+                cells[j] = cell ? cell : grid_item(l,x);
+            }
+            rows[i] = node(SYM_List,cells,width);
+            free(cells);
+        }
+    }
+    Expr* result = node(SYM_List,rows,height);
     free(rows);
-    return ROW(text("("), glyph("NoBreak"), grid, glyph("NoBreak"), text(")"));
+    return result;
+}
+
+static bool is_automatic(Expr* e) {
+    return e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_Automatic;
+}
+
+static Expr* grid_axis(const char* axis, const char* value) {
+    return BOX(SYM_Rule,text(axis),BOX(SYM_List,BOX(SYM_List,expr_new_symbol(value))));
+}
+
+static Expr* label_box(Layout* l, Expr* labels, size_t i) {
+    if (is_automatic(labels)) {
+        Expr* index = expr_new_integer((int64_t)i+1);
+        Expr* result = atom(index);
+        expr_free(index);
+        return result;
+    }
+    if (i < labels->data.function.arg_count)
+        return BOX(SYM_TagBox,walk(l,labels->data.function.args[i],0),expr_new_symbol(SYM_HoldForm));
+    Expr* blank = BOX("StyleBox",text("\"\uF3A0\""),option("ShowStringCharacters",expr_new_symbol(SYM_False)));
+    return BOX(SYM_TagBox,blank,BOX(SYM_Function,BOX("StyleForm",BOX(SYM_Slot,expr_new_integer(1)),
+        option("ShowStringCharacters",expr_new_symbol(SYM_False)))));
+}
+
+static Expr* heading_divider(const char* axis, bool labels, bool vector) {
+    if (!labels) return grid_axis(axis,SYM_False);
+    Expr* lines = vector
+        ? BOX(SYM_List,expr_new_symbol(SYM_False),BOX(SYM_List,expr_new_symbol(SYM_True)),expr_new_symbol(SYM_False))
+        : BOX(SYM_List,expr_new_symbol(SYM_False),expr_new_symbol(SYM_True),
+              BOX(SYM_List,expr_new_symbol(SYM_False)),expr_new_symbol(SYM_False));
+    return BOX(SYM_Rule,text(axis),lines);
+}
+
+/* Headings occupy display cells only. A headed grid records the axes so
+ * the reader can discard labels without interpreting them as data. */
+static Expr* add_headings(Layout* l, Expr* rows, Expr* left, Expr* top) {
+    size_t n = rows->data.function.arg_count;
+    size_t cols = rows->data.function.args[0]->data.function.arg_count;
+    size_t width = cols+(left != NULL);
+    Expr** v = mth_xmalloc((n+1)*sizeof(*v));
+    Expr** cells = mth_xmalloc(width*sizeof(*cells));
+    if (top) {
+        if (left) cells[0] = BOX("StyleBox",glyph("Null"),option("ShowStringCharacters",expr_new_symbol(SYM_False)));
+        for (size_t j = 0; j < cols; j++) cells[j+(left != NULL)] = label_box(l,top,j);
+        v[0] = node(SYM_List,cells,width);
+    }
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = rows->data.function.args[i];
+        if (left) cells[0] = label_box(l,left,i);
+        for (size_t j = 0; j < cols; j++) cells[j+(left != NULL)] = expr_copy(r->data.function.args[j]);
+        v[i+(top != NULL)] = node(SYM_List,cells,width);
+    }
+    Expr* result = node(SYM_List,v,n+(top != NULL));
+    expr_free(rows);
+    free(cells);
+    free(v);
+    return result;
+}
+
+static Expr* axis_labels(Expr* headings, size_t index) {
+    if (!headings) return NULL;
+    if (is_automatic(headings)) return headings;
+    if (!head_is(headings,SYM_List) || index >= headings->data.function.arg_count) return NULL;
+    Expr* value = headings->data.function.args[index];
+    return is_automatic(value) || head_is(value,SYM_List) ? value : NULL;
+}
+
+static Expr* matrix(Layout* l, Expr** a, size_t n, bool table, bool vector, bool inner, Expr** settings) {
+    MTH_STACK_CHECK();
+    if (!n) return NULL;
+    Expr* headings = settings ? settings[T_HEADINGS] : NULL;
+    Expr* dir = settings ? settings[T_DIRECTION] : NULL;
+    if (dir && head_is(dir,SYM_List) && dir->data.function.arg_count) dir = dir->data.function.args[0];
+    bool flip = symbol_named(dir,"Row");
+    GridShape shape = vector ? AS_COLUMN : (flip ? TRANSPOSED : RECTANGLE);
+    Expr* rows = vector && flip ? BOX(SYM_List,boxed_list(l,a,n)) : grid_cells(l,a,n,shape,table);
+    if (!rows) return NULL;
+    Expr* left = axis_labels(headings,flip ? 1 : 0);
+    Expr* top = vector && !flip ? NULL : axis_labels(headings,flip ? 0 : 1);
+    if (left || top) rows = add_headings(l,rows,left,top);
+    bool numeric = vector && !flip;
+    for (size_t i = 0; numeric && i < n; i++) numeric = expr_is_numeric_like(a[i]);
+    const char* align = table || (vector && flip) ? "Left" : "Center";
+    const char* baseline = "Baseline";
+    Expr* spacing[2] = {NULL,NULL};
+    if (settings) {
+        Expr* spec = settings[G_ALIGN];
+        bool pair = spec && list_size(spec,2);
+        Expr* x = pair ? spec->data.function.args[flip] : spec;
+        Expr* y = pair ? spec->data.function.args[!flip] : spec;
+        if (symbol_named(x,"Left") || symbol_named(x,"Right") || symbol_named(x,"Center"))
+            align = x->data.symbol.name;
+        if (symbol_named(y,"Top") || symbol_named(y,"Bottom") || (pair && symbol_named(y,"Center")))
+            baseline = y->data.symbol.name;
+        spec = settings[G_SPACING];
+        for (size_t i = 0; i < 2; i++) {
+            Expr* value = spec && list_size(spec,2) ? spec->data.function.args[i] : (i ? NULL : spec);
+            if (value && expr_is_numeric_like(value)) spacing[i] = value;
+        }
+    }
+    Expr* v[7];
+    size_t k = 0;
+    v[k++] = rows;
+    if (numeric) v[k++] = option("ColumnAlignments",expr_new_symbol(align));
+    if (!vector || !flip)
+        v[k++] = option("RowSpacings",spacing[flip] ? expr_copy(spacing[flip]) :
+            (table && inner && !flip ? expr_new_real(0.5) : expr_new_integer(table && flip ? 3 : 1)));
+    if (!vector || flip) {
+        v[k++] = option("ColumnSpacings",spacing[!flip] ? expr_copy(spacing[!flip]) :
+                        expr_new_integer(table && !flip ? 3 : 1));
+        v[k++] = option("RowAlignments",expr_new_symbol(baseline));
+    }
+    if (!numeric) v[k++] = option("ColumnAlignments",expr_new_symbol(align));
+    if (left || top)
+        v[k++] = option("GridBoxDividers",BOX(SYM_List,heading_divider("Columns",left != NULL,vector),
+                                             heading_divider("Rows",top != NULL,vector)));
+    if ((vector && !flip) || left || top) v[k++] = option("ColumnAlignments",expr_new_symbol("Left"));
+    Expr* grid = node(SYM_GridBox,v,k);
+    if (vector && flip) grid = BOX(SYM_TagBox,grid,expr_new_symbol(SYM_Row));
+    else if (vector) grid = BOX(SYM_TagBox,grid,expr_new_symbol(left ? "OutputFormsDump`HeadedColumn" : "Column"));
+    else if (left || top) grid = BOX(SYM_TagBox,grid,BOX(SYM_List,
+        expr_new_symbol(left ? "OutputFormsDump`HeadedRows" : SYM_None),
+        expr_new_symbol(top ? "OutputFormsDump`HeadedColumns" : SYM_None)));
+    if (table) return grid;
+    return ROW(text("("),glyph("NoBreak"),grid,glyph("NoBreak"),text(")"));
+}
+
+static Expr* display_form(Layout* l, const char* h, Expr** args, size_t count) {
+    Expr* settings[T_COUNT] = {0};
+    if (!layout_settings(args,count,settings,true,false)) return NULL;
+    Expr* list = args[0];
+    bool array = head_is(list,SYM_List);
+    Expr** a = array ? list->data.function.args : NULL;
+    size_t n = array ? list->data.function.arg_count : 0;
+    bool vector = true;
+    for (size_t i = 0; i < n; i++)
+        if (head_is(a[i],SYM_List)) { vector = false; break; }
+    bool table = !strcmp(h,"TableForm");
+    Expr* body = matrix(l,a,n,table,vector,false,settings);
+    if (!body && n && !vector) {
+        if (!table) body = matrix(l,a,n,false,true,false,settings);
+        else {
+            Expr* rows = grid_cells(l,a,n,PAD_TABLE,true);
+            if (rows) {
+                /* Empty string padding would lose the original row lengths. */
+                Expr* grid = BOX(SYM_GridBox,rows,
+                    option("RowAlignments",expr_new_symbol("Baseline")),
+                    option("ColumnAlignments",expr_new_symbol("Left")),
+                    option("RowSpacings",expr_new_integer(1)),
+                    option("ColumnSpacings",expr_new_integer(3)));
+                return BOX("InterpretationBox",grid,BOX(h,expr_copy(list)));
+            }
+        }
+    }
+    if (!body) body = walk(l,list,0);
+    Expr* var = expr_new_symbol("BoxForm`e$");
+    Expr** v = mth_xmalloc(count*sizeof(*v));
+    v[0] = expr_copy(var);
+    for (size_t i = 1; i < count; i++) v[i] = expr_copy(args[i]);
+    Expr* wrapper = node(h,v,count);
+    free(v);
+    return BOX(SYM_TagBox,body,BOX(SYM_Function,var,wrapper));
+}
+
+static Expr* axis_value(enum GridSetting k, Expr* v) {
+    if (head_is(v,SYM_List)) return expr_copy(v);
+    if (k == G_DIVIDERS || k == G_FRAME) {
+        if (symbol_named(v,"All")) return BOX(SYM_List,BOX(SYM_List,expr_new_symbol(SYM_True)));
+        if (symbol_named(v,"Center"))
+            return BOX(SYM_List,expr_new_symbol(SYM_False),BOX(SYM_List,expr_new_symbol(SYM_True)),
+                       expr_new_symbol(SYM_False));
+        if (symbol_named(v,"True"))
+            return BOX(SYM_List,expr_new_symbol(SYM_True),node(SYM_List,NULL,0),expr_new_symbol(SYM_True));
+        if (k == G_FRAME && (symbol_named(v,"None") || symbol_named(v,"False"))) return expr_copy(v);
+    }
+    if (k == G_SIZE && symbol_named(v,"Full")) return BOX(SYM_List,BOX(SYM_List,expr_new_symbol("All")));
+    return BOX(SYM_List,BOX(SYM_List,expr_copy(v)));
+}
+
+static Expr* grid_setting(enum GridSetting k, Expr* spec, bool column) {
+    if (k == G_FRAME && (symbol_named(spec,"True") || is_automatic(spec))) {
+        Expr* span = BOX(SYM_List,expr_new_integer(1),expr_new_integer(-1));
+        Expr* corners = BOX(SYM_List,span,expr_copy(span));
+        return BOX(SYM_List,BOX(SYM_Rule,text("ColumnsIndexed"),
+            BOX(SYM_List,BOX(SYM_Rule,corners,expr_copy(spec)))));
+    }
+    Expr* x = spec;
+    Expr* y = NULL;
+    if (k == G_ALIGN && list_size(spec,1)) {
+        x = spec->data.function.args[0];
+    } else if (list_size(spec,2)) {
+        x = spec->data.function.args[0];
+        y = spec->data.function.args[1];
+    } else if (column && k == G_SPACING) {
+        x = NULL;
+        y = spec;
+    } else if (grid_options[k].both ||
+               (k == G_SIZE && (is_automatic(spec) || symbol_named(spec,"Full")))) y = spec;
+    Expr* c = x ? BOX(SYM_Rule,text("Columns"),axis_value(k,x)) : grid_axis("Columns","Automatic");
+    if (!y || symbol_named(y,"Inherited")) return BOX(SYM_List,c);
+    return BOX(SYM_List,c,BOX(SYM_Rule,text("Rows"),axis_value(k,y)));
+}
+
+static Expr* grid_layout(Layout* l, Expr** args, size_t count, bool column) {
+    Expr* settings[G_COUNT] = {0};
+    if (!layout_settings(args,count,settings,false,column)) return NULL;
+    Expr* list = args[0];
+    size_t n = list->data.function.arg_count;
+    Expr* rows = n ? grid_cells(l,list->data.function.args,n,column ? AS_COLUMN : PAD_GRID,false)
+                   : BOX(SYM_List,BOX(SYM_List,text("")));
+    if (!rows) return NULL;
+    Expr** v = mth_xmalloc((count+G_COUNT+2)*sizeof(*v));
+    size_t len = 0;
+    v[len++] = rows;
+    for (int k = 0; k < G_COUNT; k++) {
+        if (k == G_BACKGROUND && !column) v[len++] = option("AutoDelete",expr_new_symbol(SYM_False));
+        if (k == G_DIVIDERS && column) v[len++] = option("DefaultBaseStyle",text("Column"));
+        Expr* value = NULL;
+        if (settings[k]) value = grid_setting(k,settings[k],column);
+        else if (k == G_ALIGN && column) value = BOX(SYM_List,grid_axis("Columns","Left"));
+        else if (k == G_SIZE) value = BOX(SYM_List,grid_axis("Columns","Automatic"),grid_axis("Rows","Automatic"));
+        if (value) v[len++] = option(grid_options[k].box_name,value);
+    }
+    /* Pass through unrecognized rules rather than discarding the grid. */
+    for (size_t i = 1; i < count; i++) {
+        Expr* rule = args[i];
+        if (!head_is(rule,SYM_Rule) || rule->data.function.arg_count != 2) continue;
+        int k = 0;
+        while (k < G_COUNT && !symbol_named(rule->data.function.args[0],grid_options[k].name)) k++;
+        if (k == G_COUNT) v[len++] = expr_copy(rule);
+    }
+    const char* tag = column ? "Column" : "Grid";
+    Expr* result = BOX(SYM_TagBox,node(SYM_GridBox,v,len),text(tag));
+    free(v);
+    return n ? result : BOX("InterpretationBox",result,BOX(tag,expr_copy(list)));
+}
+
+static Expr* read_axis(enum GridSetting k, Expr* x) {
+    if (list_size(x,1) && list_size(x->data.function.args[0],1)) {
+        Expr* value = x->data.function.args[0]->data.function.args[0];
+        if (k == G_DIVIDERS || k == G_FRAME) {
+            if (symbol_named(value,"True")) return expr_new_symbol("All");
+            return expr_copy(x);
+        }
+        if (k == G_SIZE && symbol_named(value,"All")) return expr_new_symbol("Full");
+        return expr_copy(value);
+    }
+    if ((k == G_DIVIDERS || k == G_FRAME) && list_size(x,3)) {
+        Expr** a = x->data.function.args;
+        if (symbol_named(a[0],"False") && symbol_named(a[2],"False") &&
+            list_size(a[1],1) && symbol_named(a[1]->data.function.args[0],"True"))
+            return expr_new_symbol("Center");
+        if (symbol_named(a[0],"True") && symbol_named(a[2],"True") && list_size(a[1],0))
+            return expr_new_symbol(SYM_True);
+    }
+    return expr_copy(x);
+}
+
+static Expr* read_setting(enum GridSetting k, Expr* spec) {
+    if (!head_is(spec,SYM_List)) return NULL;
+    Expr *x = NULL, *y = NULL;
+    for (size_t i = 0; i < spec->data.function.arg_count; i++) {
+        Expr* rule = spec->data.function.args[i];
+        if (!head_is(rule,SYM_Rule) || rule->data.function.arg_count != 2) return NULL;
+        Expr** a = rule->data.function.args;
+        if (a[0]->type != EXPR_STRING) return NULL;
+        const char* axis = a[0]->data.string;
+        if (!strcmp(axis,"Columns")) x = a[1];
+        else if (!strcmp(axis,"Rows")) y = a[1];
+        else if (k == G_FRAME && !strcmp(axis,"ColumnsIndexed") && list_size(a[1],1)) {
+            Expr* edge = a[1]->data.function.args[0];
+            if (!head_is(edge,SYM_Rule) || edge->data.function.arg_count != 2) return NULL;
+            Expr* v = edge->data.function.args[1];
+            return symbol_named(v,"True") || is_automatic(v) ? expr_copy(v) : NULL;
+        }
+    }
+    if (!x && !y) return NULL;
+    Expr* c = x ? read_axis(k,x) : expr_new_symbol("Inherited");
+    if (!y && k != G_SPACING && k != G_SIZE && !(k == G_ALIGN && head_is(c,SYM_List))) return c;
+    Expr* r = y ? read_axis(k,y) : expr_new_symbol("Inherited");
+    if (k == G_ALIGN && symbol_named(c,"Left") && symbol_named(r,"Top")) {
+        expr_free(c);
+        return r;
+    }
+    if (k != G_SIZE && k != G_SPACING && expr_eq(c,r)) {
+        expr_free(r);
+        return c;
+    }
+    return BOX(SYM_List,c,r);
+}
+
+/* Adopt the decoded cells. Options are inspected as data only. */
+Expr* box_grid_expression(Expr* grid, Expr* data, bool column) {
+    Expr* settings[G_COUNT] = {0};
+    for (size_t i = 1; i < grid->data.function.arg_count; i++) {
+        Expr* rule = grid->data.function.args[i];
+        if (!head_is(rule,SYM_Rule) || rule->data.function.arg_count != 2) continue;
+        for (int k = 0; k < G_COUNT; k++)
+            if (symbol_named(rule->data.function.args[0],grid_options[k].box_name) && !settings[k])
+                settings[k] = rule->data.function.args[1];
+    }
+    Expr* v[1+G_COUNT];
+    size_t n = 1;
+    v[0] = data;
+    for (int k = 0; k < G_COUNT; k++) {
+        Expr* value = NULL;
+        if (settings[k]) {
+            value = read_setting(k,settings[k]);
+            if (!value) {
+                while (n) expr_free(v[--n]);
+                return NULL;
+            }
+        } else if (k == G_SIZE)
+            value = BOX(SYM_List,expr_new_symbol("Inherited"),expr_new_symbol("Inherited"));
+        if (column && k == G_ALIGN && symbol_named(value,"Left")) expr_free(value);
+        else if (value) v[n++] = option(grid_options[k].name,value);
+    }
+    return node(column ? "Column" : "Grid",v,n);
+}
+
+static Expr* row_template(Layout* l, Expr* list, Expr* sep) {
+    Expr** a = list->data.function.args;
+    size_t n = list->data.function.arg_count;
+    if (!sep || (sep->type == EXPR_STRING && !*sep->data.string))
+        return BOX(SYM_TemplateBox,boxed_list(l,a,n),text("RowDefault"));
+    bool string = sep->type == EXPR_STRING;
+    size_t offset = string ? 2 : 1;
+    Expr** v = mth_xmalloc((n+offset)*sizeof(*v));
+    if (string) v[0] = !strcmp(sep->data.string," ") ? glyph("ThinSpace") : expr_copy(sep);
+    v[offset-1] = walk(l,sep,0);
+    for (size_t i = 0; i < n; i++) v[i+offset] = walk(l,a[i],0);
+    Expr* items = node(SYM_List,v,n+offset);
+    free(v);
+    return BOX(SYM_TemplateBox,items,text(string ? "RowWithSeparators" : "RowWithSeparator"));
+}
+
+static Expr* style_layout(Layout* l, Expr** a, size_t n) {
+    /* A held colour name is still a symbol. Only literal directives can
+     * be used without evaluating a Style argument. */
+    for (size_t i = 1; i < n; i++) {
+        Expr* e = a[i];
+        if (e->type == EXPR_STRING || expr_is_numeric_like(e) ||
+            head_is(e,SYM_Rule) || head_is(e,SYM_RGBColor) || head_is(e,SYM_GrayLevel) ||
+            head_is(e,SYM_Hue) || head_is(e,SYM_CMYKColor) ||
+            head_is(e,SYM_Opacity)) continue;
+        if (e->type != EXPR_SYMBOL) return NULL;
+        const char* h = e->data.symbol.name;
+        if (strcmp(h,"Bold") && strcmp(h,"Italic") && strcmp(h,"Underlined") &&
+            strcmp(h,"Plain") && strcmp(h,"Small") && strcmp(h,"Large")) return NULL;
+    }
+    Expr** v = mth_xmalloc((n+1)*sizeof(*v));
+    v[0] = walk(l,a[0],0);
+    for (size_t i = 1; i < n; i++) v[i] = expr_copy(a[i]);
+    v[n] = option("StripOnInput",expr_new_symbol(SYM_False));
+    Expr* result = node("StyleBox",v,n+1);
+    free(v);
+    return result;
+}
+
+static Expr* piecewise_layout(Layout* l, Expr* branches, Expr* fallback) {
+    size_t n = branches->data.function.arg_count;
+    Expr** a = branches->data.function.args;
+    if (!n) return NULL;
+    for (size_t i = 0; i < n; i++)
+        if (!head_is(a[i],SYM_List) || a[i]->data.function.arg_count != 2) return NULL;
+    Expr** rows = mth_xmalloc((n+1)*sizeof(*rows));
+    for (size_t i = 0; i < n; i++)
+        rows[i] = boxed_list(l,a[i]->data.function.args,2);
+    /* TraditionalForm elides exact zero after two or more branches,
+     * even for independent conditions. */
+    if (fallback && !(l->traditional && n > 1 && integer(fallback,0)))
+        rows[n++] = BOX(SYM_List,walk(l,fallback,0),
+            BOX(SYM_TagBox,text("True"),text("PiecewiseDefault"),option("AutoDelete",expr_new_symbol(SYM_True))));
+    Expr* cells = node(SYM_List,rows,n);
+    free(rows);
+    Expr* grid = BOX(SYM_GridBox,cells,
+        option("ColumnAlignments",BOX(SYM_List,expr_new_symbol("Left"))),
+        option("ColumnSpacings",expr_new_real(1.2)),
+        option("ColumnWidths",expr_new_symbol(SYM_Automatic)),
+        option("AllowedDimensions",BOX(SYM_List,expr_new_integer(2),expr_new_symbol(SYM_Automatic))),
+        option("Selectable",expr_new_symbol(SYM_True)),option("Editable",expr_new_symbol(SYM_True)));
+    Expr* outer = BOX(SYM_GridBox,BOX(SYM_List,BOX(SYM_List,glyph("Piecewise"),grid)),
+        option("ColumnAlignments",BOX(SYM_List,expr_new_symbol("Left"))),
+        option("ColumnSpacings",expr_new_real(0.5)),option("ColumnWidths",expr_new_symbol(SYM_Automatic)));
+    return BOX(SYM_TagBox,outer,text("Piecewise"),option("SyntaxForm",expr_new_symbol(SYM_Equal)),
+        option("SelectWithContents",expr_new_symbol(SYM_True)),
+        option("StripWrapperBoxes",expr_new_symbol(SYM_True)),
+        option("Selectable",expr_new_symbol(SYM_False)),option("Editable",expr_new_symbol(SYM_False)),
+        option("DeleteWithContents",expr_new_symbol(SYM_True)));
 }
 
 static Expr* function_box(Layout* l, Expr* e, int prec) {
@@ -851,6 +1367,31 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
         return call(l, head, a, n, prec);
     }
     const char* h = head->data.symbol.name;
+    if (n && (!strcmp(h,"MatrixForm") || !strcmp(h,"TableForm"))) {
+        Expr* layout = display_form(l,h,a,n);
+        if (layout) return layout;
+    }
+    if (n == 2 && !strcmp(h,"Superscript"))
+        return BOX(SYM_TemplateBox,boxed_list(l,a,n),text(h),
+                   option("SyntaxForm",expr_new_symbol(SYM_SuperscriptBox)));
+    if (n == 1 && !strcmp(h,"Invisible"))
+        return BOX("StyleBox",walk(l,a[0],0),option("ShowContents",expr_new_symbol(SYM_False)),
+                   option("StripOnInput",expr_new_symbol(SYM_False)));
+    if (n && head_is(a[0],SYM_List)) {
+        if (!strcmp(h,"Grid") || !strcmp(h,"Column")) {
+            Expr* grid = grid_layout(l,a,n,!strcmp(h,"Column"));
+            if (grid) return grid;
+        }
+        if (h == SYM_Row && n <= 2) return row_template(l,a[0],n == 2 ? a[1] : NULL);
+        if (h == SYM_Piecewise && n <= 2) {
+            Expr* pw = piecewise_layout(l,a[0],n == 2 ? a[1] : NULL);
+            if (pw) return pw;
+        }
+    }
+    if (h == SYM_Style && n) {
+        Expr* style = style_layout(l,a,n);
+        if (style) return style;
+    }
     if (h == SYM_Pattern || h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence) {
         Expr* pattern = pattern_box(e);
         if (pattern) return pattern;
@@ -875,7 +1416,7 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
                            text("("),walk(l,a[0],0),text(")"));
     }
     if (h == SYM_List && l->traditional) {
-        Expr* grid = matrix(l, a, n);
+        Expr* grid = matrix(l,a,n,false,false,false,NULL);
         if (grid) return grid;
     }
     if (h == SYM_List) return delimit(l, text("{"), a, n, text("}"));
@@ -939,9 +1480,9 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
         }
         if (!strcmp(h,"Del") || !strcmp(h,"Square") || !strcmp(h,"DifferentialD") ||
             !strcmp(h,"CapitalDifferentialD") || !strcmp(h,"ProbabilityPr") || !strcmp(h,"ExpectationE"))
-            return ROW(glyph(h),walk(l,a[0],0));
+            return ROW(glyph(h),operand(l,a[0],h,prec,0));
         if (h == SYM_Transpose || h == SYM_ConjugateTranspose || (l->traditional && h == SYM_Conjugate))
-            return BOX(SYM_TemplateBox, BOX(SYM_List,walk(l,a[0],0)), text(h),
+            return BOX(SYM_TemplateBox, BOX(SYM_List,operand(l,a[0],h,prec,0)), text(h),
                        BOX(SYM_Rule,expr_new_symbol(SYM_SyntaxForm),expr_new_symbol(SYM_SuperscriptBox)));
         if (h == SYM_CubeRoot)
             return BOX(SYM_RadicalBox,walk(l,a[0],0),text("3"),
@@ -1028,6 +1569,7 @@ static bool needs_parentheses(Layout* l, Expr* e, int prec, const Parent* parent
         }
     }
     if (prec != parent->precedence) return prec < parent->precedence;
+    if (h && head_is(e,SYM_Plus) && named_infix(h)) return true;
     if (h == SYM_Rule || h == SYM_RuleDelayed || h == SYM_Set || h == SYM_SetDelayed)
         return parent->side == 0;
     if (h == SYM_Plus || (h && head_is(e,h) && (h == SYM_CompoundExpression ||
@@ -1041,7 +1583,9 @@ static bool needs_parentheses(Layout* l, Expr* e, int prec, const Parent* parent
 static int box_precedence(Expr* e) {
     int prec = print_expr_precedence(e);
     if (prec == 9500 && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL) {
-        const U8CharInfo* ci = named_infix(e->data.function.head->data.symbol.name);
+        const char* h = e->data.function.head->data.symbol.name;
+        if (!strcmp(h,"ApplyTo")) return 500;
+        const U8CharInfo* ci = named_infix(h);
         if (ci) prec = ci->prec;
     }
     return prec;
@@ -1088,12 +1632,31 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
     }
     int prec = box_precedence(e);
     Expr* b = e->type == EXPR_FUNCTION ? function_box(l, e, prec) : atom(e);
-    /* HoldForm hides the head. Group the whole TagBox like its contents. */
-    if (parent && head_is(e,SYM_HoldForm) && e->data.function.arg_count == 1) {
-        do {
-            e = e->data.function.args[0];
-        } while (head_is(e,SYM_HoldForm) && e->data.function.arg_count == 1);
+    /* Wrap the complete tag or style, using the visible content for
+     * grouping. A held, unrecognized directive still prints as a call. */
+    Expr* visible = b;
+    while (parent && e->type == EXPR_FUNCTION && e->data.function.arg_count &&
+           visible->type == EXPR_FUNCTION && visible->data.function.arg_count &&
+           ((head_is(e,SYM_HoldForm) && head_is(visible,SYM_TagBox)) ||
+                      ((head_is(e,SYM_Style) || head_is(e,intern_symbol("Invisible"))) &&
+                       head_is(visible,intern_symbol("StyleBox"))))) {
+        e = e->data.function.args[0];
+        visible = visible->data.function.args[0];
         prec = box_precedence(e);
+    }
+    if (visible != b && head_is(visible,SYM_FractionBox) && head_is(b,intern_symbol("StyleBox")))
+        return b;
+    if (parent && (parent->head == SYM_Power || parent->head == SYM_Conjugate ||
+                   parent->head == SYM_Transpose || parent->head == SYM_ConjugateTranspose) &&
+        head_is(e,intern_symbol("Superscript")) &&
+        head_is(visible,SYM_TemplateBox)) return group(b);
+    /* The piecewise grid carries SyntaxForm -> Equal. Comparisons and
+     * edge operators need a visible boundary on either side. */
+    if (parent && head_is(e,SYM_Piecewise) && head_is(visible,SYM_TagBox)) {
+        const char* h = parent->head;
+        if (parent->precedence >= 3200 || h == SYM_DirectedEdge || h == SYM_UndirectedEdge)
+            return group(b);
+        return b;
     }
     return needs_parentheses(l, e, prec, parent) ? group(b) : b;
 }
@@ -1128,7 +1691,7 @@ Expr* builtin_makeexpression(Expr* call) {
     if (n == 2 && a[1]->type != EXPR_SYMBOL) return NULL;
     const char* form = n == 2 ? a[1]->data.symbol.name : SYM_StandardForm;
     if (form != SYM_StandardForm && form != SYM_TraditionalForm) return NULL;
-    Expr* result = lb_read_boxes(a[0], form);
+    Expr* result = lb_read_boxes(a[0], form, false);
     if (!result) return BOX(SYM_ErrorBox, BOX(SYM_ErrorBox, expr_copy(a[0])));
     return BOX(SYM_HoldComplete, result);
 }

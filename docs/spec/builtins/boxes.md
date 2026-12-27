@@ -68,6 +68,66 @@ share the same display. For example, reading the square-root box for
 `x^(1/2)` gives `HoldComplete[Sqrt[x]]`. A custom display rule does not
 automatically define an inverse.
 
+## Grids, rows and styles
+
+`MatrixForm` and `TableForm` are display wrappers. Their boxes read back as
+the underlying data. A vector stays one-dimensional. For a ragged matrix,
+each row appears as a list in a single column. Higher-dimensional arrays
+use nested grids. For vectors and rectangular tables, `TableHeadings`
+can supply labels or request automatic numbering. The reader drops
+these labels and keeps the data. Use `TableAlignments` and `TableSpacing`
+to set alignment and spacing. With `TableDirections -> Row`, a rectangular
+table reads back in its displayed, transposed order.
+
+A ragged `Grid` inserts empty cells, which read back as `Null`. `Grid` and
+`Column` keep their heads and record their item sizes when read back.
+
+```wl
+MakeExpression[MakeBoxes[MatrixForm[{a, b}]]]
+(* HoldComplete[{a, b}] *)
+
+MakeExpression[MakeBoxes[TableForm[{{a, b}, {c, d}}, TableDirections -> Row]]]
+(* HoldComplete[{{a, c}, {b, d}}] *)
+
+MakeExpression[MakeBoxes[Column[{a, b}]]]
+(* HoldComplete[Column[{a, b}, ItemSize -> {Automatic, Automatic}]] *)
+
+MakeBoxes[Row[{x, y}]]
+(* TemplateBox[{"x", "y"}, "RowDefault"] *)
+```
+
+The grid writer translates common settings for `Alignment`, `Background`,
+`Dividers`, `Frame`, `ItemSize`, `ItemStyle` and `Spacings` into grid box
+options. `Column[{a, b}, Center]` sets the column alignment. Unrecognized
+rules remain on the `GridBox`. The reader restores only recognized settings
+and can normalize their values. The span markers `SpanFromLeft`,
+`SpanFromAbove` and `SpanFromBoth` survive the round trip.
+
+`Row` accepts an optional separator. A single space displays as a thin
+space and reads back as the original separator. An empty row uses a
+placeholder.
+`Superscript[x, y]` uses a template to distinguish it from a power.
+`Invisible[x]` uses a style with `ShowContents -> False`. It reads back
+as `Invisible[x]` with `MakeExpression` and as `x` with `ToExpression`.
+
+A `Piecewise` grid keeps the conditions in order and distinguishes a
+default value from an explicit `True` condition. In `TraditionalForm`,
+the writer omits an exact zero default following two or more branches.
+
+`Style` supports literal directives such as `Bold`, `Italic`, a font size,
+`RGBColor`, `Hue`, `CMYKColor`, `Opacity` and `GrayLevel`. Use `ToBoxes` to resolve a named color first.
+`MakeExpression` retains styles marked `StripOnInput -> False`.
+`ToExpression` removes ordinary style wrappers even when the result is
+held. A style inside a `Row` template stays in the row.
+
+```wl
+s = MakeBoxes[Style[x, Bold]];
+MakeExpression[s]
+(* HoldComplete[Style[x, Bold]] *)
+ToExpression[s, StandardForm, HoldComplete]
+(* HoldComplete[x] *)
+```
+
 ## Scope
 
 The built-in layouts cover atoms, arithmetic, calls, lists, comparisons,

@@ -123,6 +123,112 @@ static void grouping_and_calls(void) {
     assert_eval_leak_free("ToBoxes[I x/3]");
 }
 
+static void structured_layout(void) {
+    assert_eval_eq("MakeExpression[MakeBoxes[MatrixForm[{{1,2},{3,4}}]/z]] === "
+                   "HoldComplete[{{1,2},{3,4}}/z]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[MatrixForm[{x,y}]]] === "
+                   "HoldComplete[{x,y}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[TableForm[{{x},{y,z}}]]] === "
+                   "HoldComplete[{{x},{y,z}}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Grid[{{a},{b,c}},Frame->All]]] === "
+                   "HoldComplete[Grid[{{a,Null},{b,c}},Frame->All,ItemSize->{Automatic,Automatic}]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Column[{x,y},Right]]] === "
+                   "HoldComplete[Column[{x,y},Alignment->Right,ItemSize->{Automatic,Automatic}]]", "True", 0);
+    assert_eval_eq("MakeBoxes[Row[{x,y}]] === TemplateBox[{\"x\",\"y\"},\"RowDefault\"]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Row[{a,b},\",\"]]] === "
+                   "HoldComplete[Row[{a,b},\",\"]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Piecewise[{{a,x<0},{b,x>=0}},c]]] === "
+                   "HoldComplete[Piecewise[{{a,x<0},{b,x>=0}},c]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Piecewise[{{a,p},{b,q}},0],TraditionalForm],"
+                   "TraditionalForm] === HoldComplete[Piecewise[{{a,p},{b,q}}]]", "True", 0);
+    assert_eval_leak_free("MakeBoxes[Grid[{{1,2},{3}},Alignment->Center,Frame->True]]");
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Column[{Row[{x,y}],a/b}]]]");
+    assert_eval_leak_free("MakeExpression[ToBoxes[Piecewise[{{x,x>0}},-1]]]");
+}
+
+static void styled_input(void) {
+    assert_eval_eq("MakeBoxes[Style[x,Bold]] === StyleBox[\"x\",Bold,StripOnInput->False]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Style[x,Bold]]] === "
+                   "HoldComplete[Style[x,Bold]]", "True", 0);
+    assert_eval_eq("ToExpression[MakeBoxes[Style[x,Bold]],StandardForm,HoldComplete] === "
+                   "HoldComplete[x]", "True", 0);
+    assert_eval_eq("ToExpression[ToBoxes[Row[{Style[x,Bold],z}]],StandardForm,HoldComplete] === "
+                   "HoldComplete[Row[{Style[x,Bold],z}]]", "True", 0);
+    assert_eval_eq("hits=0; MakeBoxes[Row[{Style[hits++,Bold],Column[{hits++}]}]]; hits","0",0);
+    assert_eval_eq("ToBoxes[Style[hits++,Bold]]; hits","1",0);
+    assert_eval_leak_free("MakeExpression[ToBoxes[Row[{Style[x,Red],Style[y,Blue]}]]]");
+    assert_eval_leak_free("MakeExpression[TagBox[GridBox[{{\"x\",\"y\"}}],\"Column\"]]");
+    assert_eval_leak_free("MakeExpression[TagBox[GridBox[{{\"x\"}}],\"Piecewise\"]]");
+    assert_eval_leak_free("MakeExpression[TemplateBox[{},\"RowWithSeparator\"]]");
+    assert_eval_leak_free("MakeExpression[StyleBox[RowBox[{}],Bold,StripOnInput->False]]");
+}
+
+static void layout_options(void) {
+    assert_eval_eq("MakeExpression[MakeBoxes[MatrixForm[{{1,2},{3}}]]] === "
+                   "HoldComplete[{{1,2},{3}}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[MatrixForm[{{{1,2},{3,4}},{{5,6},{7,8}}}]]] === "
+                   "HoldComplete[{{{1,2},{3,4}},{{5,6},{7,8}}}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[MatrixForm[{{a,b},{c,d}},"
+                   "TableHeadings->{Automatic,Automatic}]]] === HoldComplete[{{a,b},{c,d}}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[TableForm[{a,b},TableHeadings->{{x,y}}]]] === "
+                   "HoldComplete[{a,b}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Column[{a,b},Center,Frame->All]]] === "
+                   "HoldComplete[Column[{a,b},Alignment->Center,Frame->All,"
+                   "ItemSize->{Automatic,Automatic}]]", "True", 0);
+    assert_eval_eq("MakeBoxes[Grid[{{a,b}},UnusualOption->3]][[1,4]] === "
+                   "(UnusualOption->3)", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Grid[{{a,b}},Spacings->{2,3},Alignment->Left,"
+                   "ItemStyle->Bold,Frame->All,Dividers->All,ItemSize->4]]] === "
+                   "HoldComplete[Grid[{{a,b}},Alignment->Left,Dividers->All,Frame->All,"
+                   "ItemSize->{4,Inherited},ItemStyle->Bold,Spacings->{2,3}]]", "True", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Grid[{{x}},Background->Yellow,ItemSize->3]]]");
+    assert_eval_leak_free("MakeExpression[MakeBoxes[MatrixForm[{{}},TableHeadings->Automatic]]]");
+    assert_eval_leak_free("MakeExpression[TagBox[GridBox[{{\"x\"},42}],\"Grid\"]]");
+}
+
+static void table_options(void) {
+    assert_eval_eq("MakeExpression[MakeBoxes[TableForm[{{a,b,c},{d,e,f}},TableDirections->Row,"
+                   "TableHeadings->Automatic]]] === HoldComplete[{{a,d},{b,e},{c,f}}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[MatrixForm[{x,y},TableDirections->Row]]] === "
+                   "HoldComplete[{x,y}]", "True", 0);
+    assert_eval_eq("MakeBoxes[TableForm[{{a,b}},TableSpacing->{2,4},TableAlignments->{Right,Top}]]"
+                   "[[1]] === GridBox[{{\"a\",\"b\"}},RowSpacings->2,ColumnSpacings->4,"
+                   "RowAlignments->Top,ColumnAlignments->Right]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Grid[{{a,SpanFromLeft},{SpanFromAbove,SpanFromBoth}},"
+                   "Alignment->{{Left,Right}}]]] === HoldComplete[Grid[{{a,SpanFromLeft},"
+                   "{SpanFromAbove,SpanFromBoth}},Alignment->{{Left,Right},Inherited},"
+                   "ItemSize->{Automatic,Automatic}]]", "True", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[TableForm[{{a,b},{c,d}},TableDirections->Row,"
+                          "TableSpacing->{2,4},TableHeadings->Automatic]]]");
+    assert_eval_leak_free("MakeExpression[TagBox[GridBox[{42}],Row]]");
+}
+
+static void separators_and_styles(void) {
+    assert_eval_eq("MakeBoxes[Row[{a,b},\" \"]][[1,1]] === \"\\[ThinSpace]\"", "True", 0);
+    assert_eval_eq("MakeBoxes[Row[{a,b},\"  \"]][[1,1]] === \"  \"", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Row[{a,b},\" \"]]] === "
+                   "HoldComplete[Row[{a,b},\" \"]]", "True", 0);
+    assert_eval_eq("MakeBoxes[Style[x,Hue[0.3],Opacity[0.5]]] === "
+                   "StyleBox[\"x\",Hue[0.3],Opacity[0.5],StripOnInput->False]", "True", 0);
+    assert_eval_eq("Head[ToBoxes[Style[1/2,Red]^2][[1]]] === StyleBox", "True", 0);
+    assert_eval_eq("Head[ToBoxes[Style[-1/2,Bold]^2][[1]]] === RowBox", "True", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Style[x,CMYKColor[0,1,1,0]]]]");
+}
+
+static void display_grouping(void) {
+    assert_eval_eq("MakeBoxes[Style[a+b,Bold]^2][[1,1,1]]", "\"(\"", 0);
+    assert_eval_eq("MakeBoxes[Piecewise[{{a,p}},b]^2][[1,1,1]]", "\"(\"", 0);
+    assert_eval_eq("MakeBoxes[Superscript[x,y]^2] === SuperscriptBox[RowBox[{\"(\","
+                   "TemplateBox[{\"x\",\"y\"},\"Superscript\",SyntaxForm->SuperscriptBox],"
+                   "\")\"}],\"2\"]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Superscript[x,y]/z]] === "
+                   "HoldComplete[Superscript[x,y]/z]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Invisible[x]]] === HoldComplete[Invisible[x]]", "True", 0);
+    assert_eval_eq("ToExpression[MakeBoxes[Invisible[x]],StandardForm,HoldComplete] === "
+                   "HoldComplete[x]", "True", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Superscript[x,Invisible[y]]]]");
+}
+
 static void invalid_input(void) {
     assert_eval_eq("Head[MakeExpression[RowBox[{\"x\",\"+\"}]]]", "ErrorBox", 0);
     assert_eval_eq("Head[MakeExpression[RowBox[{}]]]", "ErrorBox", 0);
@@ -200,6 +306,12 @@ int main(void) {
     TEST(operators);
     TEST(order_and_precision);
     TEST(grouping_and_calls);
+    TEST(structured_layout);
+    TEST(styled_input);
+    TEST(layout_options);
+    TEST(table_options);
+    TEST(separators_and_styles);
+    TEST(display_grouping);
     TEST(invalid_input);
     TEST(nested_rules);
     TEST(review_fixes);
