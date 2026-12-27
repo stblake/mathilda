@@ -478,6 +478,52 @@ running) are decided by ball arithmetic and, for an algebraic zero, its minimal 
   phase winds without bound. `Limit[(-2)^t, t -> Infinity]` is
   `ComplexInfinity`, `Limit[(-1)^t, t -> Infinity]` is `Indeterminate`, and
   `Limit[x (-1)^x, x -> Infinity]` is `ComplexInfinity`.
+- **Exponential polynomials with constant bases** (v0.7484, issue #291;
+  `src/calculus/limit_expoly.c`). This covers any rational function of atoms
+  `b^(k G(x))`. The bases `b` are free of `x` and may be numbers or
+  parameters of any sign or phase. All atoms share one real scale
+  `G -> +-Infinity`, and the coefficients can be any expressions in `x`. The
+  limit is decided from moduli alone. A monomial `prod A_j^e_j` has modulus
+  `B^G` with `B = prod |b_j|^(k_j e_j)`, and its phase has modulus 1. So
+  comparing two terms needs only `beta = B/B*` against 1, which `Refine`
+  decides from the assumptions (`Abs[r] < 1` from `-1 < r < 1`), and the
+  growth `l = lim Log|c|/G` of the coefficient ratio: the term vanishes when
+  `l = -Infinity`, or when `E^l beta < 1`. Limit picks the dominant monomial
+  of the denominator. If every other numerator term is negligible against
+  it, the answer is the limit of the ratio of the two coefficients of that
+  monomial. If instead one numerator monomial dominates and outgrows the
+  denominator, the answer is `ComplexInfinity`, or a signed infinity when
+  every base involved is positive. Three further rules handle atoms inside
+  other functions:
+  - When `f` depends on `x` only through one atom `t`, and `t -> 0`, the
+    answer is the complex limit at `t = 0`, read from the Laurent series. A
+    gate requires every head to be analytic at `t = 0` and keeps every `Log`
+    and fractional power off its branch cut.
+  - A subterm that vanishes at `t = 0` is written as `c t^k Phi` with
+    `Phi -> 1`.
+  - `Log[E] = Log[m*] + Log[E/m*]`, where the dominant monomial `m*` of `E`
+    has positive bases.
+
+  `Limit[(1 - r^n)/(1 - r), n -> Infinity, Assumptions -> -1 < r < 1]` is
+  `1/(1 - r)`, under `Abs[r] < 1` too. More examples:
+  - `Limit[1/(1 + (-1/2)^n), n -> Infinity]` is `1`. It was `Infinity`.
+  - `Limit[((-2)^n + 1)/((-2)^n + 3), n -> Infinity]` is `1`.
+  - `Limit[n p (1 - p)^(n - 1), n -> Infinity, Assumptions -> 0 < p < 2]` is
+    `0`.
+  - `Limit[(r^n - 1)/(r^n + 1), n -> Infinity, Assumptions -> r < -1]` is
+    `1`.
+  - `Limit[Log[1 + (-1/2)^n]/(-1/2)^n, n -> Infinity]` is `1`.
+  - `Limit[(1 + (-1/2)^n)^n, n -> Infinity]` is `1`.
+  - `Limit[(a^n + b^n)^(1/n), n -> Infinity, Assumptions -> a > b > 0]` is
+    `a`.
+
+  Some inputs stay unevaluated. Without an assumption, or under
+  `-1 <= r < 1`, a symbolic base cannot be classified. Two scales together
+  (`2^n` and `2^(n^2)`) are also left alone. An oscillation that does not
+  wash out (`(2^n + (-2)^n)/2^n`) is left to the oscillatory layer, which
+  returns `Indeterminate`. A parameter that the assumptions allow to be zero
+  is treated as nonzero: the answer holds for generic parameter values, as
+  elsewhere in `Limit`.
 - **Method** restricts the internal strategy cascade to a single named
   group. `Automatic` runs the full cascade in order; a named method runs
   only that group and leaves `Limit` unevaluated if it does not apply

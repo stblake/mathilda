@@ -45,6 +45,7 @@
                           * internal probes would otherwise emit while poking
                           * at candidate sub-expressions. */
 #include "sym_names.h"
+#include "limit_expoly.h" /* exponential polynomials with constant bases */
 #include "simp.h"         /* AssumeCtx + assume_known_* : assumption-aware
                           * parameter sign/magnitude reasoning (Limit[x^n, ...,
                           * Assumptions -> n > 0], ambient Assuming[]/$Assumptions) */
@@ -4734,6 +4735,35 @@ static Expr* osc_at_finite_side(Expr* f, LimitCtx* ctx, int side) {
     return r;
 }
 
+/* ---------------------------------------------------------------------- */
+/* Exponential-polynomial layer (src/calculus/limit_expoly.c).             */
+/*                                                                         */
+/* A rational function of atoms b^(k G(x)) with constant bases of any sign  */
+/* or phase and one real scale G -> +/-Infinity: the geometric sum          */
+/* (1 - r^n)/(1 - r) under -1 < r < 1, ((-2)^n + 1)/((-2)^n + 3). The       */
+/* module compares moduli |b|^(k G) through the assumptions and asks this   */
+/* adapter for the sub-limits of the atom-free coefficients.                */
+/* ---------------------------------------------------------------------- */
+static Expr* expoly_bound(Expr* g, void* vctx) {
+    LimitCtx* ctx = (LimitCtx*)vctx;
+    if (!contains_bounded_head(g)) return NULL;
+    return magnitude_upper_bound(g, ctx->x, true);
+}
+
+static Expr* layer_exp_polynomial(Expr* f, LimitCtx* ctx) {
+    int side;
+    switch (ctx->dir) {
+        case LIMIT_DIR_FROMABOVE: side = +1; break;
+        case LIMIT_DIR_FROMBELOW: side = -1; break;
+        case LIMIT_DIR_TWOSIDED:
+        case LIMIT_DIR_REALS:     side =  0; break;
+        default:                  return NULL;   /* complex approach */
+    }
+    if (ctx->depth >= LIMIT_MAX_DEPTH - 2) return NULL;
+    return limit_expoly(f, ctx->x, ctx->point, side, ctx->assume != NULL,
+                        osc_sublimit, expoly_bound, ctx);
+}
+
 static Expr* layer_oscillatory(Expr* f, LimitCtx* ctx) {
     if (ctx->dir == LIMIT_DIR_COMPLEX || ctx->dir == LIMIT_DIR_IMAGINARY)
         return NULL;   /* the whole analysis is on the real line */
@@ -5690,6 +5720,13 @@ static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
      * zero of g is resolved before L'Hospital / Series can latch onto
      * Derivative[1][Abs][...] as a "clean" answer. */
     TRY(LIMIT_M_SUBSTITUTION, layer_abs_rewrite(f, ctx));
+
+    /* Exponential polynomials with constant bases of any sign or phase,
+     * decided by comparing moduli |b|^G under the assumptions (#291). Before
+     * the analytic layers, which read r^n with r of unknown sign as an
+     * ordinary exponential: 1/(1 + (-1/2)^n) at Infinity came back Infinity.
+     * Engages only when some base is not a positive number. */
+    TRY(LIMIT_M_ASYMPTOTIC, layer_exp_polynomial(f, ctx));
 
     /* f[g(x)] at +/-Infinity via the head's own value there (Erf, Tanh,
      * ArcTan, Exp, Gamma, ...). Generalises the old ArcTan/ArcCot rule. */

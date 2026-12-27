@@ -1092,6 +1092,7 @@ set(COMMON_SRC
     ../src/calculus/limit.c
     ../src/calculus/limit_leadterm.c
     ../src/calculus/limit_osc.c
+    ../src/calculus/limit_expoly.c
     ../src/calculus/gruntz.c
     ../src/calculus/residue.c
     ../src/context.c
@@ -5046,6 +5047,16 @@ else()
     target_link_libraries(limit_oscillatory_tests gmp m)
 endif()
 add_test(NAME limit_oscillatory_tests COMMAND limit_oscillatory_tests)
+
+add_executable(limit_expoly_tests test_limit_expoly.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(limit_expoly_tests PRIVATE ../src ../src/calculus)
+if(USE_ECM)
+    target_link_libraries(limit_expoly_tests gmp m ${ECM_LIB})
+    add_dependencies(limit_expoly_tests build_ecm)
+else()
+    target_link_libraries(limit_expoly_tests gmp m)
+endif()
+add_test(NAME limit_expoly_tests COMMAND limit_expoly_tests)
 
 add_executable(gruntz_tests test_gruntz.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(gruntz_tests PRIVATE ../src)
