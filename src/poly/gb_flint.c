@@ -237,6 +237,7 @@ typedef struct {
     slong i, j;         /* basis indices, i < j */
     ulong* lcm;         /* nv exponents (owned) */
     ulong sugar;
+    ulong mask;         /* the lcm's variables (gf_mask), for criterion B */
     int dead;
 } GfPair;
 
@@ -516,6 +517,7 @@ static void gf_push_pair(Gf* G, slong i, slong j, ulong* lcm, ulong sugar) {
     }
     GfPair* q = G->P + G->np++;
     q->i = i; q->j = j; q->lcm = lcm; q->sugar = sugar; q->dead = 0;
+    q->mask = ~UWORD(0);            /* none known: every test runs */
 }
 
 /* The sugar of the pair (i, j) with lcm l. */
@@ -527,41 +529,89 @@ static ulong gf_pair_sugar(const Gf* G, slong i, slong j, const ulong* l) {
 }
 
 /* Register basis element h (already stored, its lm set): the Gebauer-Moeller
- * UPDATE of the pair set and of the reducer set. */
+ * UPDATE of the pair set and of the reducer set.
+ *
+ * The chain criterion keeps a candidate (g, h) exactly when no other
+ * candidate's lcm properly divides its lcm and it has the smallest g of its
+ * equal-lcm group.  The candidates are taken by increasing lcm degree (then
+ * g) and each is tested only against the survivors before it: a proper
+ * divisor has a smaller degree, an equal lcm of smaller g comes first, and a
+ * dead divisor has a surviving divisor of its own.  lcm(b, h) | lcm(a, h) is
+ * tested as lm(b) | lcm(a, h).  Masks (one bit per variable, mod 64: the
+ * variable occurs) filter every divisibility test, and the old pairs carry
+ * their lcm's mask for criterion B.  The certificate (a) builds the pair set
+ * of a whole candidate basis this way, one element at a time: with the
+ * quadratic all-against-all test this was cubic in the basis. */
+static ulong gf_mask(const ulong* e, slong nv) {
+    ulong m = 0;
+    for (slong v = 0; v < nv; v++) if (e[v]) m |= UWORD(1) << (v & (FLINT_BITS - 1));
+    return m;
+}
+
+typedef struct { ulong deg; slong a; } GfCand;
+static int gf_cand_cmp(const void* x, const void* y) {
+    const GfCand* p = x; const GfCand* q = y;
+    if (p->deg != q->deg) return p->deg < q->deg ? -1 : 1;
+    return p->a < q->a ? -1 : (p->a > q->a);
+}
+
 static void gf_update(Gf* G, slong h) {
     slong nv = G->nv;
     const ulong* t = G->lm + h * nv;
-    /* the candidates (g, h), g active */
+    ulong tmask = gf_mask(t, nv);
+    /* the candidates (g, h), g active, by increasing g */
     slong nc = 0;
     slong* cg = flint_malloc((size_t)(G->nb + 1) * sizeof(slong));
     ulong* cl = flint_malloc((size_t)((G->nb + 1) * nv) * sizeof(ulong));
+    ulong* cm = flint_malloc((size_t)(G->nb + 1) * sizeof(ulong));     /* lcm masks */
+    ulong* gm = flint_malloc((size_t)(G->nb + 1) * sizeof(ulong));     /* lm(g) masks */
     char* keep = flint_malloc((size_t)(G->nb + 1));
+    GfCand* ord = flint_malloc((size_t)(G->nb + 1) * sizeof(GfCand));
+    slong* surv = flint_malloc((size_t)(G->nb + 1) * sizeof(slong));
     for (slong g = 0; g < h; g++) {
         if (!G->active[g]) continue;
+        const ulong* eg = G->lm + g * nv;
+        ulong* l = cl + nc * nv;
+        ulong d = 0;
+        for (slong v = 0; v < nv; v++) { l[v] = eg[v] > t[v] ? eg[v] : t[v]; d += l[v]; }
         cg[nc] = g;
-        gf_lcm(cl + nc * nv, G->lm + g * nv, t, nv);
-        keep[nc] = 1;
+        gm[nc] = gf_mask(eg, nv);
+        cm[nc] = gm[nc] | tmask;
+        ord[nc].deg = d; ord[nc].a = nc;
+        keep[nc] = 0;
         nc++;
     }
-    /* chain criterion on the new pairs: drop (g, h) when another candidate's
-     * lcm properly divides its lcm; of equal lcms keep one, and none of them
-     * when one is coprime (the product criterion would discard it) */
-    for (slong a = 0; a < nc; a++) {
-        for (slong b = 0; b < nc && keep[a]; b++) {
-            if (a == b || !keep[b]) continue;
-            const ulong* la = cl + a * nv; const ulong* lb = cl + b * nv;
-            if (!gf_divides(lb, la, nv)) continue;
-            int equal = memcmp(la, lb, (size_t)nv * sizeof(ulong)) == 0;
-            if (!equal || b < a) keep[a] = 0;
+    qsort(ord, (size_t)nc, sizeof(GfCand), gf_cand_cmp);
+    /* chain criterion */
+    slong ns = 0;
+    for (slong i = 0; i < nc; i++) {
+        slong a = ord[i].a;
+        const ulong* la = cl + a * nv;
+        ulong ma = cm[a];
+        int k = 1;
+        for (slong s = 0; s < ns && k; s++) {
+            slong b = surv[s];
+            if (gm[b] & ~ma) continue;
+            if (gf_divides(G->lm + cg[b] * nv, la, nv)) k = 0;
         }
+        if (k) { keep[a] = 1; surv[ns++] = a; }
     }
-    for (slong a = 0; a < nc; a++) {
+    /* product criterion: an equal-lcm group with a coprime member goes
+     * (equal lcms have equal degrees: a run of ord) */
+    for (slong i = 0; i < nc; i++) {
+        slong a = ord[i].a;
         if (!keep[a]) continue;
-        /* equal-lcm group with a coprime member: all useless */
+        const ulong* la = cl + a * nv;
         int coprime = gf_coprime(G->lm + cg[a] * nv, t, nv);
-        for (slong b = 0; b < nc && !coprime; b++) {
-            if (b == a) continue;
-            if (memcmp(cl + a * nv, cl + b * nv, (size_t)nv * sizeof(ulong)) == 0 &&
+        for (slong j = i + 1; j < nc && ord[j].deg == ord[i].deg && !coprime; j++) {
+            slong b = ord[j].a;
+            if (cm[b] == cm[a] && memcmp(la, cl + b * nv, (size_t)nv * sizeof(ulong)) == 0 &&
+                gf_coprime(G->lm + cg[b] * nv, t, nv))
+                coprime = 1;
+        }
+        for (slong j = i - 1; j >= 0 && ord[j].deg == ord[i].deg && !coprime; j--) {
+            slong b = ord[j].a;
+            if (cm[b] == cm[a] && memcmp(la, cl + b * nv, (size_t)nv * sizeof(ulong)) == 0 &&
                 gf_coprime(G->lm + cg[b] * nv, t, nv))
                 coprime = 1;
         }
@@ -571,14 +621,14 @@ static void gf_update(Gf* G, slong h) {
     ulong* l1 = G->tmp; ulong* l2 = G->tmp + nv;
     for (slong k = 0; k < G->np; k++) {
         GfPair* q = G->P + k;
-        if (q->dead || !gf_divides(t, q->lcm, nv)) continue;
+        if (q->dead || (tmask & ~q->mask) || !gf_divides(t, q->lcm, nv)) continue;
         gf_lcm(l1, G->lm + q->i * nv, t, nv);
         gf_lcm(l2, G->lm + q->j * nv, t, nv);
         if (memcmp(l1, q->lcm, (size_t)nv * sizeof(ulong)) != 0 &&
             memcmp(l2, q->lcm, (size_t)nv * sizeof(ulong)) != 0)
             q->dead = 1;
     }
-    /* compact, then add the new pairs */
+    /* compact, then add the new pairs (by increasing g, as before) */
     slong w = 0;
     for (slong k = 0; k < G->np; k++) {
         if (G->P[k].dead) { flint_free(G->P[k].lcm); continue; }
@@ -590,8 +640,10 @@ static void gf_update(Gf* G, slong h) {
         ulong* l = flint_malloc((size_t)nv * sizeof(ulong));
         memcpy(l, cl + a * nv, (size_t)nv * sizeof(ulong));
         gf_push_pair(G, cg[a], h, l, gf_pair_sugar(G, cg[a], h, l));
+        G->P[G->np - 1].mask = cm[a];
     }
-    flint_free(cg); flint_free(cl); flint_free(keep);
+    flint_free(cg); flint_free(cl); flint_free(cm); flint_free(gm); flint_free(keep);
+    flint_free(ord); flint_free(surv);
     /* the reducer set: h replaces every element whose lm it divides */
     for (slong g = 0; g < h; g++)
         if (G->active[g] && gf_divides(t, G->lm + g * nv, nv)) G->active[g] = 0;
@@ -667,6 +719,10 @@ static int gf_run(Gf* G) {
                 if ((flint_bitcnt_t)(b < 0 ? -b : b) > G->budget_bits) { G->over = 1; ok = 0; break; }
             }
             gf_add(G, s, d > q.sugar ? d : q.sugar);
+            /* a nonzero constant: the ideal is the whole ring, and the
+             * constant alone is its reduced basis -- every other element is
+             * now inactive, and no pair can change that */
+            if (d == 0) break;
         }
     }
     GF_TRACE("[run] mod %d ord %d pairs %ld elements %ld ok %d over %d\n", G->mod, G->ord, (long)done_pairs, (long)G->nb, ok, G->over);

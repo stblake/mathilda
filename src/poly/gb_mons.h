@@ -59,6 +59,10 @@
 #include <flint/mpoly.h>
 #include "gb_prof.h"        /* gbm_profile, GBC_WIDEN */
 
+/* The hash table's slot layout (GbMons.tab): tag over id + 1. */
+#define GBM_TAG_HI (~UWORD(0) << 32)
+#define GBM_TAG_LO (~UWORD(0) >> 32)
+
 /* Lane formats: 8-, 16- and 64-bit lanes. */
 #define GBM_FMT_8  0
 #define GBM_FMT_16 1
@@ -87,7 +91,11 @@ typedef struct {
     ulong* mask;        /* divisibility mask (gbm_mask) */
     ulong* hash;        /* the LINEAR hash: sum of e[v] * rv[v] (gbm_hash) */
     slong n, cap;
-    slong* tab; slong tcap; int tlg;    /* open addressing, id + 1; tcap = 2^tlg */
+    ulong* tab; slong tcap; int tlg;    /* open addressing, tcap = 2^tlg: a slot holds
+                                         * the hash's high 32 bits over id + 1 (low 32
+                                         * bits; 0 empty), so a probe that meets another
+                                         * monomial is rejected without reading its
+                                         * hash, and a hit reads only its packed words */
     ulong* rv;          /* nv random odd multipliers of the hash */
     int mbits;          /* mask thresholds per variable (1 when nv > 64) */
     ulong onebits;      /* the "exponent >= 1" bit of every variable */
@@ -253,7 +261,7 @@ static inline void gbm_init(GbMons* M, slong nv, int ord) {
     memset(M, 0, sizeof *M);
     M->nv = nv; M->ord = ord;
     M->tlg = 10; M->tcap = WORD(1) << M->tlg;
-    M->tab = flint_calloc((size_t)M->tcap, sizeof(slong));
+    M->tab = flint_calloc((size_t)M->tcap, sizeof(ulong));
     M->rv = flint_malloc((size_t)(nv ? nv : 1) * sizeof(ulong));
     ulong z = UWORD(0x243F6A8885A308D3);            /* splitmix64: fixed, reproducible */
     for (slong v = 0; v < nv; v++) {
@@ -314,9 +322,10 @@ static inline void gbm_widen(GbMons* M, ulong d) {
 static inline slong gbm_id_pe(GbMons* M, const ulong* p, ulong h, ulong d, const ulong* e) {
     slong nw = M->nw;
     ulong at = gbm_slot(M, h);
-    while (M->tab[at]) {
-        slong k = M->tab[at] - 1;
-        if (M->hash[k] == h) {
+    ulong tag = h & GBM_TAG_HI, sl;
+    while ((sl = M->tab[at]) != 0) {
+        if ((sl & GBM_TAG_HI) == tag) {
+            slong k = (slong)(sl & GBM_TAG_LO) - 1;
             const ulong* pk = M->pk + k * nw;
             slong w = 0;
             while (w < nw && pk[w] == p[w]) w++;
@@ -335,15 +344,15 @@ static inline slong gbm_id_pe(GbMons* M, const ulong* p, ulong h, ulong d, const
     memcpy(M->pk + k * nw, p, (size_t)nw * sizeof(ulong));
     if (!e) { gbm_unpack(M, p, M->ue); e = M->ue; }
     M->deg[k] = d; M->mask[k] = gbm_mask(M, e); M->hash[k] = h;
-    M->tab[at] = k + 1;
+    M->tab[at] = tag | (ulong)(k + 1);
     if (2 * M->n > M->tcap) {                         /* rehash */
         flint_free(M->tab);
         M->tlg++; M->tcap *= 2;
-        M->tab = flint_calloc((size_t)M->tcap, sizeof(slong));
+        M->tab = flint_calloc((size_t)M->tcap, sizeof(ulong));
         for (slong i = 0; i < M->n; i++) {
             ulong a = gbm_slot(M, M->hash[i]);
             while (M->tab[a]) a = (a + 1) & (ulong)(M->tcap - 1);
-            M->tab[a] = i + 1;
+            M->tab[a] = (M->hash[i] & GBM_TAG_HI) | (ulong)(i + 1);
         }
     }
     return k;
@@ -579,7 +588,7 @@ static inline void gbm_profile(const GbMons* M) {
     int64_t sum = 0;
     for (slong a = 0; a < M->tcap; a++) {
         if (!M->tab[a]) continue;
-        ulong home = gbm_slot(M, M->hash[M->tab[a] - 1]);
+        ulong home = gbm_slot(M, M->hash[(slong)(M->tab[a] & GBM_TAG_LO) - 1]);
         sum += (int64_t)(((ulong)a - home) & (ulong)(M->tcap - 1)) + 1;
     }
     gbp_cnt[GBC_TABLE] = M->n; gbp_cnt[GBC_TABLE_NV] = M->nv; gbp_cnt[GBC_PROBE_SUM] = sum;

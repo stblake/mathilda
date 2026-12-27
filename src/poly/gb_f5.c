@@ -95,14 +95,31 @@ static void f5_elt_unpack(GbMons* M, F5Elt* g) {
  * input -1 - gen itself (the signature e_i). */
 typedef struct { slong sm, si, gen; } F5Pair;
 
-/* The known syzygy signatures of one index: monomial ids, minimal. */
-typedef struct { slong* m; slong n, c; } F5Syz;
+/* The known syzygy signatures of one index: monomial ids, minimal, with
+ * their divisibility masks alongside (mk[k] = the table's mask of m[k]).
+ * Almost every S-pair candidate dies by this criterion (noon-8 mod p: 99 %
+ * of 1.18 million), after a scan that averaged 450 entries: the masks are
+ * read contiguously, not through the table, and the entry that killed a
+ * candidate moves to the front (the set is all that matters, not its
+ * order), so the next candidate -- usually of the same element, with a
+ * similar signature -- meets it first. */
+typedef struct { slong* m; ulong* mk; slong n, c; } F5Syz;
+
+/* Entry k of h to the front (order is immaterial; see F5Syz). */
+static void f5_syz_front(F5Syz* h, slong k) {
+    if (k == 0) return;
+    slong m = h->m[k]; ulong mk = h->mk[k];
+    h->m[k] = h->m[0]; h->mk[k] = h->mk[0];
+    h->m[0] = m; h->mk[0] = mk;
+}
 
 typedef struct {
     GbMons M;
     nmod_t mod;
     slong nv;
     F5Elt* G; slong ng, cg;             /* the signature basis, increasing signature */
+    slong* glm; ulong* glk;             /* by element (room for cg): its leading monomial's id
+                                         * and mask, side by side for f5_divisors' scan */
     F5Syz* H; slong nidx;               /* syzygy signatures, by index */
     F5Pair* Q; slong nq, cq;            /* min-heap of S-pairs by signature */
     slong* in_len; slong** in_mon; ulong** in_cf;   /* the inputs, by index */
@@ -204,10 +221,13 @@ static F5Pair f5_pair_pop(F5* S) {
 /*  Syzygies and rewriters                                             */
 /* ------------------------------------------------------------------ */
 
-static int f5_syz_divides(const F5* S, slong sm, slong si) {
-    const F5Syz* h = S->H + si;
-    for (slong k = 0; k < h->n; k++)
-        if (gbm_divides(&S->M, h->m[k], sm)) return 1;
+static int f5_syz_divides(F5* S, slong sm, slong si) {
+    F5Syz* h = S->H + si;
+    ulong em = S->M.mask[sm];
+    for (slong k = 0; k < h->n; k++) {
+        if (h->mk[k] & ~em) continue;
+        if (gbm_divides(&S->M, h->m[k], sm)) { f5_syz_front(h, k); return 1; }
+    }
     return 0;
 }
 
@@ -216,11 +236,13 @@ static int f5_syz_divides(const F5* S, slong sm, slong si) {
  * and interning them all filled the table with monomials never used again
  * (reimer-6: 1.8 million candidates for 4800 pairs kept). */
 static int f5_syz_divides_raw(F5* S, const ulong* e, GbmVec* V, slong si) {
-    const F5Syz* h = S->H + si;
+    F5Syz* h = S->H + si;
     if (!h->n) return 0;
     ulong em = gbm_mask(&S->M, e);
-    for (slong k = 0; k < h->n; k++)
-        if (gbm_divides_vec(&S->M, h->m[k], V, em)) return 1;
+    for (slong k = 0; k < h->n; k++) {
+        if (h->mk[k] & ~em) continue;
+        if (gbm_divides_vec(&S->M, h->m[k], V, em)) { f5_syz_front(h, k); return 1; }
+    }
     return 0;
 }
 
@@ -230,12 +252,14 @@ static void f5_syz_add(F5* S, slong sm, slong si) {
     F5Syz* h = S->H + si;
     slong w = 0;
     for (slong k = 0; k < h->n; k++)
-        if (!gbm_divides(&S->M, sm, h->m[k])) h->m[w++] = h->m[k];
+        if (!gbm_divides(&S->M, sm, h->m[k])) { h->m[w] = h->m[k]; h->mk[w] = h->mk[k]; w++; }
     h->n = w;
     if (h->n == h->c) {
         h->c = h->c ? 2 * h->c : 16;
         h->m = flint_realloc(h->m, (size_t)h->c * sizeof(slong));
+        h->mk = flint_realloc(h->mk, (size_t)h->c * sizeof(ulong));
     }
+    h->mk[h->n] = S->M.mask[sm];
     h->m[h->n++] = sm;
 }
 
@@ -260,10 +284,13 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
     if (S->ng == S->cg) {
         S->cg = S->cg ? 2 * S->cg : 64;
         S->G = flint_realloc(S->G, (size_t)S->cg * sizeof(F5Elt));
+        S->glm = flint_realloc(S->glm, (size_t)S->cg * sizeof(slong));
+        S->glk = flint_realloc(S->glk, (size_t)S->cg * sizeof(ulong));
     }
     slong k = S->ng++;
     F5Elt* b = S->G + k;
     b->len = len; b->mon = mon; b->cf = cf; b->sm = sm; b->si = si;
+    S->glm[k] = mon[0]; S->glk[k] = S->M.mask[mon[0]];
     f5_elt_unpack(&S->M, b);
     b->cf32 = NULL;
     if (S->small) {
@@ -336,9 +363,10 @@ static void f5_grow(F5* S, slong id) {
 static const slong* f5_divisors(F5* S, slong m, slong* n) {
     if (S->dscan[m] < S->ng) {
         ulong mmask = S->M.mask[m];
+        const ulong* glk = S->glk;
         for (slong k = S->dscan[m]; k < S->ng; k++) {
-            slong lg = S->G[k].mon[0];
-            if (S->M.mask[lg] & ~mmask) continue;
+            if (glk[k] & ~mmask) continue;
+            slong lg = S->glm[k];
             if (!gbm_divides(&S->M, lg, m)) continue;
             if (S->dn[m] == S->dc[m]) {
                 S->dc[m] = S->dc[m] ? 2 * S->dc[m] : 4;
@@ -856,6 +884,8 @@ static int f5_interreduce_lower(F5* S, slong bi, const nmod_mpoly_ctx_t ctx) {
         if (S->ng == S->cg) {
             S->cg = S->cg ? 2 * S->cg : 64;
             S->G = flint_realloc(S->G, (size_t)S->cg * sizeof(F5Elt));
+            S->glm = flint_realloc(S->glm, (size_t)S->cg * sizeof(slong));
+            S->glk = flint_realloc(S->glk, (size_t)S->cg * sizeof(ulong));
         }
         F5Elt* g = S->G + S->ng++;
         g->len = r->length;
@@ -869,6 +899,7 @@ static int f5_interreduce_lower(F5* S, slong bi, const nmod_mpoly_ctx_t ctx) {
             if (g->cf32) g->cf32[t] = (uint32_t)r->coeffs[t];
         }
         g->sm = S->one; g->si = bi - 1;
+        S->glm[S->ng - 1] = g->mon[0]; S->glk[S->ng - 1] = S->M.mask[g->mon[0]];
         f5_elt_unpack(&S->M, g);
         nmod_mpoly_clear(R + k, ctx);
     }
@@ -886,9 +917,9 @@ static void f5_clear(F5* S) {
     for (slong k = 0; k < S->ng; k++) {
         flint_free(S->G[k].mon); flint_free(S->G[k].cf); flint_free(S->G[k].cf32); flint_free(S->G[k].lx);
     }
-    flint_free(S->G);
+    flint_free(S->G); flint_free(S->glm); flint_free(S->glk);
     for (slong i = 0; i < S->nidx; i++) {
-        flint_free(S->H[i].m);
+        flint_free(S->H[i].m); flint_free(S->H[i].mk);
         flint_free(S->in_mon[i]); flint_free(S->in_cf[i]);
     }
     flint_free(S->H); flint_free(S->in_mon); flint_free(S->in_cf); flint_free(S->in_len);
@@ -1139,24 +1170,24 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
     if (gbp_on) gbm_profile(&S.M);
     if (ok) {
         /* the Groebner basis, as nmod_mpoly, to its reduced form */
-        gbp_switch(GBP_CONV);
-        slong ng = 0;
-        nmod_mpoly_struct* B = flint_malloc((size_t)(S.ng ? S.ng : 1) * sizeof(nmod_mpoly_struct));
-        for (slong k = 0; k < S.ng; k++) {
-            const F5Elt* g = S.G + k;
-            if (unit && S.M.deg[g->mon[0]] != 0) continue;
-            nmod_mpoly_struct* b = B + ng++;
-            nmod_mpoly_init(b, ctx);
-            for (slong t = 0; t < g->len; t++)
-                nmod_mpoly_push_term_ui_ui(b, g->cf[t], f5_ex(&S, g->mon[t]), ctx);
-        }
-        f5_clear(&S);
-        int exp2 = 0;
+        /* the elements, in F5's own monomial table, handed to the final
+         * interreduction as they are (gb_f4_reduce_table takes the table
+         * and the term arrays) */
         gbp_switch(GBP_FINISH);
-        ok = gb_f4_reduce_nmod(B, ng, ctx, Gout, ngout, &exp2);
-        gbp_switch(GBP_CONV);
-        for (slong k = 0; k < ng; k++) nmod_mpoly_clear(B + k, ctx);
-        flint_free(B);
+        slong ng = 0;
+        slong* blen = flint_malloc((size_t)(S.ng ? S.ng : 1) * sizeof(slong));
+        slong** bmon = flint_malloc((size_t)(S.ng ? S.ng : 1) * sizeof(slong*));
+        ulong** bcf = flint_malloc((size_t)(S.ng ? S.ng : 1) * sizeof(ulong*));
+        for (slong k = 0; k < S.ng; k++) {
+            F5Elt* g = S.G + k;
+            if (unit && S.M.deg[g->mon[0]] != 0) continue;
+            blen[ng] = g->len; bmon[ng] = g->mon; bcf[ng] = g->cf; ng++;
+            g->mon = NULL; g->cf = NULL;
+        }
+        int exp2 = 0;
+        ok = gb_f4_reduce_table(&S.M, ng, blen, bmon, bcf, ctx, Gout, ngout, &exp2);
+        flint_free(blen); flint_free(bmon); flint_free(bcf);
+        f5_clear(&S);
         gbp_switch(ph);
         if (!ok) { *expired = 1; return 0; }
         f5_hits++;

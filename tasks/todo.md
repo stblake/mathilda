@@ -3131,6 +3131,17 @@ Approved by the user after the 272 study (benchmarks/272-groebner-sympy-thread).
   - [x] G3.7 (Faugere-Mou shape-position FGLM mod p, src/poly/gb_fglm_sparse.c, exact (taken only when Berlekamp-Massey proves degree D), dense fallback now on sparse matrices; katsura-7 and eco-8 Lex mod p x2.8 (FGLM ÷10 / ÷4.6), Q Lex rows 3-19 %, noon-5 x1.2 (not in shape position: the x2.7 estimate cannot apply); identical bases on every 272 Lex row at 65521/2^31/7/3/Q/unproven + elimination + 3,750-system fuzz; review §9.14) Lex: sparse FGLM for shape position (after G3.1-G3.4 move the DRL side).
   - Rerun benchmark 272 after each step; record in its README Runs section.
 
+## GroebnerBasis G4: profiling round against grobx (2026-12-28)
+
+Profiled the 273 corpus outliers and the 272 large rows (MATHILDA_GB_PROFILE, `sample`). Gate per step: same `Hash` of every basis as the previous build on the 202 corpus instances below 0.5 s published grobx time, the differential fuzz (gfp 1-6, dense 1-3, q 1-2 against the old binary), the Groebner suites, then the full unit tier.
+- [x] G4.1 F5 -> final interreduction in F5's own table (gb_f4_reduce_table): katsura-10 mod p x1.25, eco-11 x1.29.
+- [x] G4.2 F4 pair update (f4_update): unpacked leading monomials, OR masks, survivors-only chain test, counting sort, coprime candidates not formed (divr marks), contiguous pair masks for criterion B: sat-pret60-25 mod p 0.30 -> 0.063 s.
+- [x] G4.3 Sparse heap reduction for very sparse F4 matrices, filled-in rows back to the dense scan (GB_SPARSE_K = 32): brent-232 mod p 0.45 -> 0.13 s.
+- [x] G4.4 Exact engine gf_update (survivors-only), unit stops gf_run: sat-pret60-25 over Q 2.3 -> 0.63 s, brent-223 over Q 3.2 -> 1.3 s.
+- [x] G4.5 F5 syzygy masks contiguous + move-to-front, contiguous leading-monomial masks in f5_divisors, tagged hash slots in gb_mons.h: noon-8 mod p x1.4.
+- [ ] G4.6 gf_pick as a heap (the exact engine's pick was a linear scan: most of brent-223's fallback).
+- [ ] Open: Q certified is certificate (a) (S-pairs over Z by quasidivrem): 65-94 % of katsura-8, eco-8, reimer-5, FourBodyProblem; level with grobx checker=0, far from grobx's probabilistic default. Large F5 rows: output path (GBPoly mpq per term, Expr build) is ~20 % of katsura-11 mod p; the reduction itself (98.5 M entries) is the rest of the gap.
+
 ## Pinned Integrate methods that still reach the Automatic cascade (audit 2026-12-07, after v0.7023)
 
 Trager, TragerKauers, Bertrand, Bronstein, GeneralisedGoursat and Roach are clean (`Integrate`PinnedCascadeCount[]` stays 0). The others, from the audit (file:line at v0.7023; a = the method's own recursion, b = hand-off to other stages, c = rational/polynomial sub-integral that could take `Method -> "BronsteinRational"` when pinned):

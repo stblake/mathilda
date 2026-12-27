@@ -204,6 +204,9 @@ typedef struct {
     ulong* sugar;
     char* active;           /* in the minimal set the pairs are formed from */
     F4Pair* P; slong np, cp;
+    ulong* PM;              /* by pair (with P): its lcm's divisibility mask, read
+                             * contiguously by criterion B, which scans every pair
+                             * for every new element (brent-232: 17 million) */
     ulong* tmp;             /* nv scratch */
     /* the reducer of each monomial id: rbest[m] the shortest element whose
      * leading monomial divides m among B[0..rscan[m]) (-1: none).  Elements
@@ -211,6 +214,11 @@ typedef struct {
      * only scans the elements added since (f4_reducer) */
     slong* rbest; slong* rscan; slong rcap;
     ulong* lmask;           /* by element: the divisibility mask of its leading monomial */
+    ulong* lx; slong lxn, lxc;  /* by element: its leading monomial unpacked (nv words),
+                                 * rows 0..lxn filled (f4_lx_fill), room for lxc */
+    char* divr;             /* by element (room for lxc): its leading monomial properly
+                             * divides that of an element added after it while it was
+                             * active (f4_update; never cleared: an over-estimate) */
     int small;              /* p < 2^32: one-word matrix arithmetic, 32-bit coefficients */
     ulong trace;            /* a hash of every element added, in order (gb_f4_nmod_traced) */
     GbF4Trace* T;           /* the run being learned (gb_f4_nmod_learn), else NULL */
@@ -237,47 +245,108 @@ static int f4_lcm_is(const F4* S, slong a, slong b, slong l) { return gbm_lcm_is
 /* Register the new element h (Gebauer-Moeller).  The lcm of each candidate
  * pair (g, h) is kept as an exponent vector with its degree and mask until
  * the criteria have run: only the pairs that survive are interned (interning
- * every candidate filled the table with monomials never used again). */
-typedef struct { slong g; ulong deg, mask, hash; slong at; } F4Cand;
+ * every candidate filled the table with monomials never used again).
+ *
+ * The cost is in the candidates, one per active element and new element
+ * (sat-pret60-25 mod p: 686,000 candidates over 1,498 elements of 60
+ * variables, and 89 % of the call in this function), so each is made from
+ * the elements' unpacked leading monomials (S->lx, unpacked once per
+ * element), its mask is the OR of the two leading monomials' masks (the
+ * divisibility mask is unary per variable, so the mask of a max is the OR of
+ * the masks), and its hash is computed only when it survives.  The chain
+ * criterion tests each candidate only against the survivors so far (a dead
+ * divisor has a surviving divisor of its own), and lcm(b, t) | lcm(a, t) is
+ * tested as lm(b) | lcm(a, t), t dividing both. */
+typedef struct { slong g; ulong deg, mask; slong at; } F4Cand;
 static int f4_cand_cmp(const void* x, const void* y) {
     const F4Cand* a = x; const F4Cand* b = y;
     if (a->deg != b->deg) return a->deg < b->deg ? -1 : 1;
     return a->g < b->g ? -1 : (a->g > b->g);
 }
+
+/* S->lx rows for every element (the leading monomials never change while
+ * pairs are formed): filled up to S->nb. */
+static void f4_lx_fill(F4* S) {
+    slong nv = S->M.nv ? S->M.nv : 1;
+    if (S->lxn >= S->nb) return;
+    if (S->lxc < S->nb) {
+        S->lxc = S->nb > 2 * S->lxc ? S->nb : 2 * S->lxc;
+        S->lx = flint_realloc(S->lx, (size_t)S->lxc * (size_t)nv * sizeof(ulong));
+        S->divr = flint_realloc(S->divr, (size_t)S->lxc);
+    }
+    for (slong k = S->lxn; k < S->nb; k++) { gbm_exp(&S->M, S->B[k].mon[0], S->lx + k * nv); S->divr[k] = 0; }
+    S->lxn = S->nb;
+}
+
 static void f4_update(F4* S, slong h) {
     slong t = S->B[h].mon[0];
     slong nv = S->M.nv;
     slong nc = 0;
+    f4_lx_fill(S);
     F4Cand* C = flint_malloc((size_t)(h + 1) * sizeof(F4Cand));
     ulong* L = flint_malloc((size_t)(h + 1) * (size_t)(nv ? nv : 1) * sizeof(ulong));
     char* keep = flint_malloc((size_t)(h + 1));
-    ulong* et = flint_malloc((size_t)(2 * (nv ? nv : 1)) * sizeof(ulong));
-    ulong* eg = et + nv;
-    gbm_exp(&S->M, t, et);
+    /* the survivors of the chain criterion: their elements' masks and
+     * leading monomials side by side (the scan is nc x survivors) */
+    ulong* smask = flint_malloc((size_t)(h + 1) * sizeof(ulong));
+    const ulong** sx = flint_malloc((size_t)(h + 1) * sizeof(ulong*));
+    const ulong* et = S->lx + h * nv;
+    ulong tmask = S->M.mask[t];
+    ulong dmin = ~UWORD(0), dmax = 0, dt = S->M.deg[t];
+    /* A candidate whose leading monomials are coprime is dropped itself (by
+     * the chain criterion or the product criterion), and its lcm lm(g) t
+     * divides lcm(g', t) only when lm(g) | lm(g') (on the variables of t,
+     * lm(g) is 0): unless lm(g) divides another active leading monomial, it
+     * kills no other candidate and joins no equal-lcm group, and it is not
+     * formed at all (sat-pret60-25 mod p: most candidates).  An active lm
+     * divides another only through the inputs, which F4 adds unreduced; such
+     * g are marked in divr when the relation arises. */
     for (slong g = 0; g < h; g++) {
         if (!S->active[g]) continue;
-        gbm_exp(&S->M, S->B[g].mon[0], eg);
+        ulong dg = S->M.deg[S->B[g].mon[0]];
+        int skipcop = dg > 0 && !S->divr[g];
+        if (skipcop && !(S->lmask[g] & tmask & S->M.onebits)) continue;     /* coprime */
+        const ulong* eg = S->lx + g * nv;
         ulong* l = L + nc * nv;
         ulong d = 0;
         for (slong v = 0; v < nv; v++) { l[v] = eg[v] > et[v] ? eg[v] : et[v]; d += l[v]; }
-        C[nc].g = g; C[nc].deg = d; C[nc].mask = gbm_mask(&S->M, l);
-        C[nc].hash = gbm_hash(&S->M, l); C[nc].at = nc;
+        if (d == dt && dg < dt) S->divr[g] = 1;         /* lm(g) properly divides t */
+        if (skipcop && d == dg + dt) continue;                                /* coprime */
+        C[nc].g = g; C[nc].deg = d; C[nc].mask = S->lmask[g] | tmask; C[nc].at = nc;
+        if (d < dmin) dmin = d;
+        if (d > dmax) dmax = d;
         nc++;
     }
     /* by lcm degree (then element): a strict divisor of an lcm has a smaller
      * degree, so each candidate is tested only against the survivors before
-     * it -- a dead divisor has a surviving divisor of its own */
-    qsort(C, (size_t)nc, sizeof(F4Cand), f4_cand_cmp);
+     * it.  The candidates come in increasing g, so a stable counting sort by
+     * degree gives that order when the degrees span a small range */
+    if (nc > 1) {
+        ulong span = dmax - dmin;
+        if (span < (ulong)(4 * nc + 1024)) {
+            slong* cnt = flint_calloc((size_t)span + 2, sizeof(slong));
+            F4Cand* D = flint_malloc((size_t)nc * sizeof(F4Cand));
+            for (slong a = 0; a < nc; a++) cnt[C[a].deg - dmin + 1]++;
+            for (ulong k = 1; k <= span + 1; k++) cnt[k] += cnt[k - 1];
+            for (slong a = 0; a < nc; a++) D[cnt[C[a].deg - dmin]++] = C[a];
+            memcpy(C, D, (size_t)nc * sizeof(F4Cand));
+            flint_free(D); flint_free(cnt);
+        } else
+            qsort(C, (size_t)nc, sizeof(F4Cand), f4_cand_cmp);
+    }
+    slong ns = 0;
     for (slong a = 0; a < nc; a++) {
         keep[a] = 1;
         const ulong* la = L + C[a].at * nv;
-        for (slong b = 0; b < a && keep[a]; b++) {
-            if (!keep[b] || (C[b].mask & ~C[a].mask)) continue;
-            const ulong* lb = L + C[b].at * nv;
+        ulong ma = C[a].mask;
+        for (slong q = 0; q < ns; q++) {
+            if (smask[q] & ~ma) continue;
+            const ulong* eb = sx[q];
             slong v = 0;
-            while (v < nv && lb[v] <= la[v]) v++;
-            if (v == nv) keep[a] = 0;       /* strict divisor, or an equal lcm kept before */
+            while (v < nv && eb[v] <= la[v]) v++;
+            if (v == nv) { keep[a] = 0; break; }    /* strict divisor, or an equal lcm kept before */
         }
+        if (keep[a]) { smask[ns] = S->lmask[C[a].g]; sx[ns] = S->lx + C[a].g * nv; ns++; }
     }
     /* the product criterion: an equal-lcm group with a coprime member goes */
     for (slong a = 0; a < nc; a++) {
@@ -285,13 +354,13 @@ static void f4_update(F4* S, slong h) {
         const ulong* la = L + C[a].at * nv;
         int cop = 0;
         for (slong b = a; b < nc && C[b].deg == C[a].deg && !cop; b++) {
-            if (C[b].hash != C[a].hash) continue;
+            if (C[b].mask != C[a].mask) continue;
             const ulong* lb = L + C[b].at * nv;
             if (b != a && memcmp(la, lb, (size_t)nv * sizeof(ulong)) != 0) continue;
             cop = f4_coprime(S, S->B[C[b].g].mon[0], t);
         }
         for (slong b = a - 1; b >= 0 && C[b].deg == C[a].deg && !cop; b--) {
-            if (C[b].hash != C[a].hash) continue;
+            if (C[b].mask != C[a].mask) continue;
             const ulong* lb = L + C[b].at * nv;
             if (memcmp(la, lb, (size_t)nv * sizeof(ulong)) != 0) continue;
             cop = f4_coprime(S, S->B[C[b].g].mon[0], t);
@@ -301,12 +370,17 @@ static void f4_update(F4* S, slong h) {
     /* criterion B on the old pairs */
     slong w = 0;
     for (slong k = 0; k < S->np; k++) {
-        F4Pair* q = S->P + k;
         int dead = 0;
-        if (gbm_divides(&S->M, t, q->lcm))
-            dead = !f4_lcm_is(S, S->B[q->i].mon[0], t, q->lcm)
-                && !f4_lcm_is(S, S->B[q->j].mon[0], t, q->lcm);
-        if (!dead) S->P[w++] = *q;
+        if (!(tmask & ~S->PM[k])) {
+            const F4Pair* q = S->P + k;
+            if (gbm_divides(&S->M, t, q->lcm))
+                dead = !f4_lcm_is(S, S->B[q->i].mon[0], t, q->lcm)
+                    && !f4_lcm_is(S, S->B[q->j].mon[0], t, q->lcm);
+        }
+        if (!dead) {
+            if (w != k) { S->P[w] = S->P[k]; S->PM[w] = S->PM[k]; }
+            w++;
+        }
     }
     S->np = w;
     for (slong a = 0; a < nc; a++) {
@@ -314,12 +388,15 @@ static void f4_update(F4* S, slong h) {
         if (S->np == S->cp) {
             S->cp = S->cp ? 2 * S->cp : 64;
             S->P = flint_realloc(S->P, (size_t)S->cp * sizeof(F4Pair));
+            S->PM = flint_realloc(S->PM, (size_t)S->cp * sizeof(ulong));
         }
-        slong l = gbm_id_h(&S->M, L + C[a].at * nv, C[a].hash);
+        const ulong* la = L + C[a].at * nv;
+        slong l = gbm_id_h(&S->M, la, gbm_hash(&S->M, la));
+        S->PM[S->np] = C[a].mask;
         F4Pair* q = S->P + S->np++;
         q->i = C[a].g; q->j = h; q->lcm = l; q->deg = f4_pair_deg(S, C[a].g, h, l);
     }
-    flint_free(C); flint_free(L); flint_free(keep); flint_free(et);
+    flint_free(C); flint_free(L); flint_free(keep); flint_free(smask); flint_free(sx);
     for (slong g = 0; g < h; g++)
         if (S->active[g] && gbm_divides(&S->M, t, S->B[g].mon[0])) S->active[g] = 0;
     S->active[h] = 1;
@@ -759,18 +836,159 @@ void gb_rows_put(GbRowCache* C, slong key, slong u, const slong* mon, slong len,
 typedef struct {
     const GbMat* X; const F4* S; const F4Rows* red; const slong* colof; slong ncols;
     ulong** dcf; uint32_t** dcol; slong* dlen;
+    int sparse;             /* reduce by f4_reduce_sparse (a very sparse matrix) */
     volatile int expired;
 } F4RedJob;
+
+/* The row loaded in acc at columns rc[0..rn) (distinct), reduced by the
+ * pivot rows as gb_mat_reduce does, but visiting only the columns the row
+ * and its reducers touch, in increasing order, through a min-heap -- not
+ * every column from the first to the last.  On the boolean-like systems
+ * (brent, sat, colour) a round's matrix has 20,000 columns and rows of two
+ * or three entries: gb_mat_reduce's dense scan of the span was the whole
+ * cost of the reduction (brent-223 over Q: 256 ms for 65,000 multiply-adds).
+ * The arithmetic is exact mod p column by column, so the surviving entries
+ * are those of gb_mat_reduce.  The surviving columns, ascending, go to
+ * out[0..*nout) with their entries reduced mod p in acc; every other column
+ * is left zero.  heap and mark are scratch (the heap sized for every column;
+ * mark zero on entry and exit).
+ *
+ * A row that fills in is handed to the dense scan once its pending columns
+ * are more than 1/GB_SPARSE_K of the span still ahead: the heap then costs
+ * more than the scan (Geometry.Chou.393_1 mod p: rows of a few entries that
+ * fill to thousands, 3.2x slower on the heap alone).  Then
+ * *sw is the first column not yet visited and *swlast the last one any
+ * entry reached; the caller finishes with gb_mat_reduce from *sw (every
+ * entry is below p, a valid accumulator for it).  Otherwise *sw is -1. */
+/* The heap hands a row to the dense scan once GB_SPARSE_K times its pending
+ * columns exceed the span still ahead: a heap step costs about that many
+ * dense column visits.  Measured mod 65521 (K = 4, 8, 16, 32, 64):
+ * Geometry.Chou.451_1 0.48, 0.38, 0.33, 0.31, 0.32 s (the dense scan alone
+ * 0.31 s); brent-232 0.14 s at every K up to 32 (0.45 s dense). */
+#define GB_SPARSE_K 32
+static void f4_reduce_sparse(const GbMat* X, ulong* acc, const uint32_t* rc, slong rn,
+                             uint32_t* heap, char* mark, uint32_t* out, slong* nout,
+                             slong* sw, slong* swlast) {
+    slong hn = 0, no = 0, lastseen = -1;
+    *sw = -1;
+    nmod_t mod = X->mod;
+    slong st = X->small ? 1 : 2;
+#define F4H_PUSH(cv) do { uint32_t c_ = (cv); slong i_ = hn++; \
+        while (i_ > 0) { slong u_ = (i_ - 1) / 2; if (heap[u_] <= c_) break; heap[i_] = heap[u_]; i_ = u_; } \
+        heap[i_] = c_; } while (0)
+    for (slong t = 0; t < rn; t++) {
+        mark[rc[t]] = 1; F4H_PUSH(rc[t]);
+        if ((slong)rc[t] > lastseen) lastseen = rc[t];
+    }
+    while (hn) {
+        if (GB_SPARSE_K * hn > lastseen - (slong)heap[0]) {
+            /* filled in: the dense scan from here */
+            for (slong i = 0; i < hn; i++) mark[heap[i]] = 0;
+            *sw = heap[0]; *swlast = lastseen;
+            break;
+        }
+        uint32_t c = heap[0], x0 = heap[--hn];
+        {   /* pop */
+            slong i = 0;
+            for (;;) {
+                slong l = 2 * i + 1, r = l + 1, b = i;
+                uint32_t bv = x0;
+                if (l < hn && heap[l] < bv) { b = l; bv = heap[l]; }
+                if (r < hn && heap[r] < bv) { b = r; bv = heap[r]; }
+                if (b == i) break;
+                heap[i] = heap[b]; i = b;
+            }
+            if (hn) heap[i] = x0;
+        }
+        mark[c] = 0;
+        ulong x;
+        if (X->small) NMOD_RED(x, acc[c], mod);
+        else NMOD2_RED2(x, acc[2 * c + 1], acc[2 * c], mod);
+        acc[st * c] = x; if (st == 2) acc[2 * c + 1] = 0;
+        if (!x) continue;
+        slong pr = X->prow[c];
+        if (pr < 0) { out[no++] = c; continue; }
+        GBP_COUNT(GBC_APPLY, 1); GBP_COUNT(GBC_MADD, X->len[pr] - 1);
+        acc[st * c] = 0;
+        ulong a = mod.n - x;
+        const uint32_t* pcol = X->col[pr];
+        slong pl = X->len[pr];
+        if (X->small) {
+            const uint32_t* pc = X->cf32[pr];
+            for (slong t = 1; t < pl; t++) {
+                uint32_t cc = pcol[t];
+                ulong v = acc[cc] + a * (ulong)pc[t];          /* < p + p^2 < 2^64 */
+                NMOD_RED(acc[cc], v, mod);
+                if (!mark[cc]) { mark[cc] = 1; F4H_PUSH(cc); }
+            }
+            if (X->cmax[pr] > lastseen) lastseen = X->cmax[pr];
+        } else {
+            const ulong* pc = X->cf[pr];
+            for (slong t = 1; t < pl; t++) {
+                uint32_t cc = pcol[t];
+                acc[2 * cc] = nmod_add(acc[2 * cc], nmod_mul(a, pc[t], mod), mod);
+                acc[2 * cc + 1] = 0;
+                if (!mark[cc]) { mark[cc] = 1; F4H_PUSH(cc); }
+            }
+            if (X->cmax[pr] > lastseen) lastseen = X->cmax[pr];
+        }
+    }
+#undef F4H_PUSH
+    *nout = no;
+}
 
 static void f4_red_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
     (void)chunk;
     F4RedJob* J = vctx;
     const GbMat* X = J->X;
     ulong* acc = flint_calloc((size_t)(2 * (J->ncols ? J->ncols : 1)), sizeof(ulong));
+    uint32_t *heap = NULL, *rc = NULL, *out = NULL; char* mark = NULL;
+    slong rcap = 0;
+    if (J->sparse) {
+        heap = flint_malloc((size_t)(J->ncols ? J->ncols : 1) * sizeof(uint32_t));
+        out = flint_malloc((size_t)(J->ncols ? J->ncols : 1) * sizeof(uint32_t));
+        mark = flint_calloc((size_t)(J->ncols ? J->ncols : 1), 1);
+    }
     for (int64_t k = lo; k < hi; k++) {
         if (((k - lo) & 63) == 63 && (J->expired || tc_deadline_passed())) { J->expired = 1; break; }
         const F4Row* w = J->red->r + k;
         const F4Poly* f = J->S->B + w->poly;
+        if (J->sparse) {
+            if (f->len > rcap) { rcap = 2 * f->len; rc = flint_realloc(rc, (size_t)rcap * sizeof(uint32_t)); }
+            for (slong t = 0; t < f->len; t++) {
+                slong c = J->colof[w->mon[t]];
+                rc[t] = (uint32_t)c;
+                if (X->small) acc[c] = f->cf[t];
+                else { acc[2 * c] = f->cf[t]; acc[2 * c + 1] = 0; }
+            }
+            slong no, sw, swlast;
+            f4_reduce_sparse(X, acc, rc, f->len, heap, mark, out, &no, &sw, &swlast);
+            slong st = X->small ? 1 : 2;
+            if (sw >= 0) {
+                /* filled in: the rest by the dense scan, its survivors after
+                 * the heap's (every column it leaves is reduced mod p) */
+                slong nnz2, last2 = swlast;
+                gb_mat_reduce(X, acc, sw, &last2, &nnz2);
+                for (slong c = sw; c <= last2; c++) {
+                    if (st == 2) acc[2 * c + 1] = 0;
+                    if (acc[st * c]) out[no++] = (uint32_t)c;
+                }
+            }
+            if (no == 0) { J->dlen[k] = 0; continue; }
+            slong lead = out[0];
+            /* monic, as gb_mat_extract; acc cleared at the survivors */
+            ulong inv = n_invmod(acc[st * lead], X->mod.n);
+            ulong* cf = flint_malloc((size_t)no * sizeof(ulong));
+            uint32_t* col = flint_malloc((size_t)no * sizeof(uint32_t));
+            for (slong q = 0; q < no; q++) {
+                uint32_t c = out[q];
+                cf[q] = q == 0 ? 1 : nmod_mul(acc[st * c], inv, X->mod);
+                col[q] = c;
+                acc[st * c] = 0; if (st == 2) acc[2 * c + 1] = 0;
+            }
+            J->dcf[k] = cf; J->dcol[k] = col; J->dlen[k] = no;
+            continue;
+        }
         slong first = J->ncols, last = -1;
         for (slong t = 0; t < f->len; t++) {
             slong c = J->colof[w->mon[t]];
@@ -787,6 +1005,7 @@ static void f4_red_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
         flint_free(cf32);
     }
     flint_free(acc);
+    flint_free(heap); flint_free(out); flint_free(mark); flint_free(rc);
 }
 
 /* Phase 2 of a round's S-rows on the DENSE D block: the D rows (columns
@@ -1270,7 +1489,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     }
     gbp_switch(GBP_RED_SPARSE);
     F4RedJob J;
-    J.X = &X; J.S = S; J.red = &red; J.colof = colof; J.ncols = ncols; J.expired = 0;
+    J.X = &X; J.S = S; J.red = &red; J.colof = colof; J.ncols = ncols; J.expired = 0; J.sparse = 0;
     J.dcf = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(ulong*));
     J.dcol = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(uint32_t*));
     J.dlen = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(slong));
@@ -1281,6 +1500,14 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
          * rows x entries) */
         double nnzA = 0.0;
         for (slong k = 0; k < npv; k++) nnzA += (double)X.len[k];
+        /* very sparse (pivot rows of a few entries over many columns): the
+         * heap path, which visits only the columns a row touches.
+         * MATHILDA_GB_SPARSE_RED=off keeps the dense scan (A/B) */
+        {
+            const char* e = getenv("MATHILDA_GB_SPARSE_RED");
+            int off = e && strcmp(e, "off") == 0;
+            J.sparse = !off && npv > 0 && nnzA * 64.0 < (double)npv * (double)ncols;
+        }
         double work = f4_threads_on() ? 0.5 * (double)red.n * nnzA : 0.0;
         if (mp_parallel_for(f4_red_task, &J, red.n, work) > 1) f4_par_rounds++;
     }
@@ -1739,8 +1966,8 @@ static void f4_state_init(F4* S, const nmod_mpoly_ctx_t ctx) {
 static void f4_state_clear(F4* S) {
     if (gbp_on) gbm_profile(&S->M);
     for (slong k = 0; k < S->nb; k++) f4_poly_clear(S->B + k);
-    flint_free(S->B); flint_free(S->sugar); flint_free(S->active); flint_free(S->P);
-    flint_free(S->tmp); flint_free(S->rbest); flint_free(S->rscan); flint_free(S->lmask);
+    flint_free(S->B); flint_free(S->sugar); flint_free(S->active); flint_free(S->P); flint_free(S->PM);
+    flint_free(S->tmp); flint_free(S->rbest); flint_free(S->rscan); flint_free(S->lmask); flint_free(S->lx); flint_free(S->divr);
     gb_rows_clear(&S->RC);
     gbm_clear(&S->M);
 }
@@ -1963,7 +2190,7 @@ static int f4_run(const nmod_mpoly_struct* Gs, slong ns,
         slong w = 0;
         for (slong k = 0; k < S.np; k++) {
             if (S.P[k].deg == dmin) sel[ns++] = S.P[k];
-            else S.P[w++] = S.P[k];
+            else { S.PM[w] = S.PM[k]; S.P[w++] = S.P[k]; }
         }
         S.np = w;
         gbp_switch(ph);
@@ -2016,6 +2243,54 @@ int gb_f4_reduce_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_
     if (!ok) *expired = 1;
     f4_state_clear(&S);
     flint_free(ex);
+    return ok;
+}
+
+int gb_f4_reduce_table(GbMons* M, slong n, slong* len, slong** mon, ulong** cf,
+                       const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, slong* ng, int* expired) {
+    *expired = 0; *G = NULL; *ng = 0;
+    /* every exponent below 2^20, as gb_f4_reduce_nmod demands of its inputs
+     * (f4_degrees_ok): only a monomial of total degree past it can fail */
+    {
+        int big = 0;
+        ulong* e = flint_malloc((size_t)(M->nv ? M->nv : 1) * sizeof(ulong));
+        for (slong k = 0; k < n && !big; k++)
+            for (slong t = 0; t < len[k] && !big; t++) {
+                slong id = mon[k][t];
+                if (M->deg[id] <= (UWORD(1) << 20)) continue;
+                gbm_exp(M, id, e);
+                for (slong v = 0; v < M->nv; v++) if (e[v] > (UWORD(1) << 20)) big = 1;
+            }
+        flint_free(e);
+        if (big) {
+            for (slong k = 0; k < n; k++) { flint_free(mon[k]); flint_free(cf[k]); }
+            gbm_clear(M);
+            memset(M, 0, sizeof *M);
+            return 0;
+        }
+    }
+    F4 S; f4_state_init(&S, ctx);
+    gbm_clear(&S.M);
+    S.M = *M;                               /* the caller's table: its ids stay valid */
+    memset(M, 0, sizeof *M);
+    S.B = flint_malloc((size_t)(n ? n : 1) * sizeof(F4Poly));
+    S.sugar = flint_calloc((size_t)(n ? n : 1), sizeof(ulong));
+    S.active = flint_malloc((size_t)(n ? n : 1));
+    S.cb = n ? n : 1;
+    for (slong k = 0; k < n; k++) {
+        if (!len[k]) { flint_free(mon[k]); flint_free(cf[k]); continue; }
+        F4Poly* f = S.B + S.nb;
+        f->len = len[k]; f->mon = mon[k]; f->cf = cf[k]; f->cf32 = NULL;
+        if (f->cf[0] != 1) {                /* monic */
+            ulong inv = n_invmod(f->cf[0], ctx->mod.n);
+            for (slong t = 0; t < f->len; t++) f->cf[t] = nmod_mul(f->cf[t], inv, ctx->mod);
+        }
+        S.active[S.nb] = 1;
+        S.nb++;
+    }
+    int ok = f4_finish(&S, ctx, G, ng);
+    if (!ok) *expired = 1;
+    f4_state_clear(&S);
     return ok;
 }
 

@@ -32,6 +32,8 @@
 #include <stdint.h>
 #include <flint/flint.h>
 #include <flint/nmod.h>
+#include <flint/nmod_mpoly.h>
+#include "gb_mons.h"
 
 /* The pivot rows of one matrix, by pivot number: columns and coefficients
  * (32-bit coefficients when p < 2^32, else full words), and the pivot of each
@@ -146,6 +148,23 @@ int gb_rows_get(GbRowCache* C, slong key, slong u, slong* mon, slong len);
  * of a table of ntab entries; past 2^32 nothing is kept); with defer, only
  * mark it the first time. */
 void gb_rows_put(GbRowCache* C, slong key, slong u, const slong* mon, slong len, slong ntab);
+
+/* ------------------------------------------------------------------ */
+/*  The reduced basis from an engine's own table                       */
+/* ------------------------------------------------------------------ */
+
+/* The reduced basis of the Groebner basis g_0..g_(n-1) given in the monomial
+ * table *M, as gb_f4_reduce_nmod: element k has len[k] terms, descending,
+ * monomial ids mon[k] and coefficients cf[k] (made monic here).  M and every
+ * mon[k] / cf[k] are TAKEN (M is left zeroed: gbm_clear on it is a no-op);
+ * len, mon and cf themselves stay the caller's.  An engine that already
+ * holds its basis in a GbMons (F5) hands it over without the round trip
+ * through nmod_mpoly and a second table: on katsura-11 mod p that round
+ * trip re-interned 2,048 elements' terms.  1; 0 on the deadline (*expired),
+ * or, *expired 0, when an exponent passes 2^20 (as gb_f4_reduce_nmod
+ * declines such inputs; everything taken is freed either way). */
+int gb_f4_reduce_table(GbMons* M, slong n, slong* len, slong** mon, ulong** cf,
+                       const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, slong* ng, int* expired);
 
 #endif /* USE_FLINT */
 #endif /* GB_F4_INTERNAL_H */
