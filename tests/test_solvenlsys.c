@@ -271,6 +271,98 @@ static void test_parametric_square_discriminant(void) {
              "List[Rule[x, Times[Rational[1, 2], Power[a, -1], Plus[Times[-1, b], Power[Plus[Power[b, 2], Times[-4, a, c]], Rational[1, 2]]]]]]]");
 }
 
+/* FullForm of the evaluated `input` (owned). */
+static char* eval_fullform(const char* input) {
+    Expr* e = parse_expression(input);
+    ASSERT(e != NULL);
+    Expr* res = evaluate(e);
+    char* str = expr_to_string_fullform(res);
+    expr_free(res);
+    expr_free(e);
+    return str;
+}
+
+/* Two spellings of one system must give the same answer, and a solved one. */
+static void run_same(const char* a, const char* b) {
+    char* sa = eval_fullform(a);
+    char* sb = eval_fullform(b);
+    if (strcmp(sa, sb) != 0 || strncmp(sa, "List[List[", 10) != 0) {
+        printf("FAIL: order dependence\n  %s -> %s\n  %s -> %s\n", a, sa, b, sb);
+        free(sa); free(sb);
+        ASSERT(0);
+        return;
+    }
+    printf("PASS: %s == %s -> %s\n", a, b, sa);
+    free(sa); free(sb);
+}
+
+/* Every branch of Solve[eqs, vars] satisfies eqs: the residuals, with the
+ * parameters `params` and C[1] -> 1 substituted, vanish to 25 digits. */
+static void run_residual(const char* eqs, const char* vars, const char* params) {
+    char buf[1024];
+    snprintf(buf, sizeof buf,
+        "Module[{s = Quiet[Solve[%s, %s]]}, Head[s] === List && Length[s] > 0 && "
+        "And @@ Table[Max[Abs[N[((%s /. Equal -> Subtract) /. Normal[br] "
+        "/. C[1] -> 1) /. %s, 40]]] < 10^-25, {br, s}]]",
+        eqs, vars, eqs, params);
+    run_test(buf, "True");
+}
+
+/* Issue #254: the elimination pivot is chosen by how hard each (equation,
+ * variable) pair is to invert -- an affine occurrence before one inside a
+ * transcendental kernel -- with canonical tie-breaking, and a pivot whose
+ * remainder no solver inverts hands over to the next.  The answer no longer
+ * depends on the order the equations or the variables are written in. */
+static void test_elimination_pivot_order_independent(void) {
+    const char* w = "List[List[Rule[x, Plus[-1, z, Times[-1, ProductLog[Power[E, Plus[-1, z]]]]]], "
+                    "Rule[y, Plus[z, Times[-1, ProductLog[Power[E, Plus[-1, z]]]]]]]]";
+    /* The issue's two inputs. */
+    run_test("Quiet[Solve[{y == x + 1, z == E^x + y}, {x, y}]]", w);
+    run_test("Quiet[Solve[{z == E^x + y, y == x + 1}, {x, y}]]", w);
+    /* Reversed variable list, both equation orders. */
+    run_same("Quiet[Solve[{y == x + 1, z == E^x + y}, {y, x}]]",
+             "Quiet[Solve[{z == E^x + y, y == x + 1}, {y, x}]]");
+    run_residual("{z == E^x + y, y == x + 1}", "{y, x}", "{z -> 37/10}");
+    /* The reporter's eliminated form, as a system. */
+    run_same("Quiet[Solve[{u == E^(-x) + y, y == x + v}, {x, y}]]",
+             "Quiet[Solve[{y == x + v, u == E^(-x) + y}, {x, y}]]");
+    run_residual("{u == E^(-x) + y, y == x + v}", "{x, y}", "{u -> 7/10, v -> 1/3}");
+
+    /* Three-variable chains: linear in y, Log / Exp / Sin of x. */
+    run_same("Quiet[Solve[{w == y + 2 x, y == z + 1, a == Log[x] + z}, {x, y, z}]]",
+             "Quiet[Solve[{a == Log[x] + z, y == z + 1, w == y + 2 x}, {x, y, z}]]");
+    run_residual("{a == Log[x] + z, y == z + 1, w == y + 2 x}", "{z, x, y}",
+                 "{a -> 23/10, w -> 13/10}");
+    run_same("Quiet[Solve[{y == 2 x + 1, z == y - x, a == Sin[x] + z - x}, {x, y, z}]]",
+             "Quiet[Solve[{a == Sin[x] + z - x, z == y - x, y == 2 x + 1}, {x, y, z}]]");
+    run_residual("{a == Sin[x] + z - x, z == y - x, y == 2 x + 1}", "{z, x, y}",
+                 "{a -> 23/10}");
+
+    /* Two linear equations and a transcendental one. */
+    run_same("Quiet[Solve[{x + y + z == a, x - y == 1, z == E^x}, {x, y, z}]]",
+             "Quiet[Solve[{z == E^x, x - y == 1, x + y + z == a}, {x, y, z}]]");
+    run_residual("{z == E^x, x - y == 1, x + y + z == a}", "{z, y, x}", "{a -> 23/10}");
+    run_same("Quiet[Solve[{x + 2 y == a, 3 x - y == w, z == Log[x + y]}, {x, y, z}]]",
+             "Quiet[Solve[{z == Log[x + y], 3 x - y == w, x + 2 y == a}, {x, y, z}]]");
+    run_residual("{z == Log[x + y], 3 x - y == w, x + 2 y == a}", "{y, z, x}",
+                 "{a -> 23/10, w -> 13/10}");
+
+    /* Negative cases.  An affine pivot with a numeric coefficient is exact,
+     * so an empty remainder proves there is no solution, in either order. */
+    run_test("Quiet[Solve[{y == x + 1, E^x == y - x - 1}, {x, y}]]", "List[]");
+    run_test("Quiet[Solve[{E^x == y - x - 1, y == x + 1}, {y, x}]]", "List[]");
+    /* A parametric coefficient a, but the affine pivot in x is exact. */
+    run_test("Quiet[Solve[{a y == x + 1, E^x == a y - x - 1}, {x, y}]]", "List[]");
+    /* A variable no equation determines still declines, in either order. */
+    run_test("Quiet[Solve[{a == E^x + z, y == z + 1}, {x, y, z}]]",
+             "Solve[List[Equal[a, Plus[Power[E, x], z]], Equal[y, Plus[1, z]]], List[x, y, z]]");
+    run_test("Quiet[Solve[{y == z + 1, a == E^x + z}, {z, y, x}]]",
+             "Solve[List[Equal[y, Plus[1, z]], Equal[a, Plus[Power[E, x], z]]], List[z, y, x]]");
+    /* A remainder no solver inverts (x - Sin[x] == 1) declines every pivot. */
+    run_test("Solve[x + y == 1 && Sin[x] + y == 0, {x, y}]",
+             "Solve[And[Equal[Plus[x, y], 1], Equal[Plus[y, Sin[x]], 0]], List[x, y]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -289,6 +381,7 @@ int main(void) {
     test_single_eq_multivar();
     test_non_polynomial();
     test_transcendental_system_by_elimination();
+    test_elimination_pivot_order_independent();
     test_unexpanded_two_circles();
     test_unexpanded_product();
     test_parametric_square_discriminant();

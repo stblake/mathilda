@@ -259,18 +259,30 @@ Attempts to solve an equation or system of equations for one or more variables.
     `Sin[k]`) makes it decline.
   - **Transcendental / radical systems by elimination.** When both algebraic
     specialists decline and some equation has a variable inside such a kernel,
-    `Solve` eliminates one variable at a time: it inverts an equation in one
-    remaining variable with the single-equation solver (then, failing that, an
-    equation in several), substitutes each root into the other equations, and
-    solves the remainder with the full dispatcher.  Each root keeps the
+    `Solve` eliminates one variable at a time: it inverts an equation for one
+    variable with the single-equation solver, substitutes each root into the
+    other equations, and solves the remainder with the full dispatcher.  The
+    pivot (equation, variable) is ranked, not taken by position, so the answer
+    does not depend on the order of the equations or the variables (issue
+    #254): an equation in one remaining variable first, then by difficulty --
+    the polynomial degree of the equation in the variable (an affine
+    occurrence first), then a variable that enters only rationally, then one
+    inside a transcendental or radical kernel -- with canonical order breaking
+    ties.  A pivot whose remainder no solver inverts hands over to the next
+    one.  `Solve[{z == E^x + y, y == x + 1}, {x, y}]` and its reversal both give
+    `{{x -> -1 + z - ProductLog[E^(-1 + z)], y -> z - ProductLog[E^(-1 + z)]}}`.
+    Each root keeps the
     single-equation form, `ConditionalExpression` included:
     `Solve[{a == Log[k2], b == k1}, {k1, k2}]` ->
     `{{k1 -> b, k2 -> ConditionalExpression[E^a, -Pi < Im[a] <= Pi]}}`, and
     `Solve[{Y1 == x k1, Y2 == Log[x + k2]}, {k1, k2}]` ->
     `{{k1 -> Y1/x, k2 -> ConditionalExpression[E^Y2 - x, -Pi < Im[Y2] <= Pi]}}`.
     `{}` is returned only on proof: an equation in one variable with no root
-    (`{Exp[k1] == 0, k2 == 1}`), or a numeric contradiction left after
-    substitution (`{k1 == 1, Log[k2] == 2, k2 == 3}`).  A parameter condition
+    (`{Exp[k1] == 0, k2 == 1}`), a numeric contradiction left after
+    substitution (`{k1 == 1, Log[k2] == 2, k2 == 3}`), or an empty remainder
+    behind a pivot affine with a nonzero numeric coefficient, whose single root
+    holds for every value of the other variables
+    (`{y == x + 1, E^x == y - x - 1}`).  A parameter condition
     left over (`{k1 == a, Log[k1] == b}` in `{k1}`), a remainder no specialist
     solves, or a variable no equation determines leaves `Solve` unevaluated.
   - **Equations with inequality / disequation constraints** (`Solve[eqns &&

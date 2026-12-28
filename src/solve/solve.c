@@ -1068,6 +1068,118 @@ static void elim_split(const Expr* v, Expr** val, Expr** cond) {
     }
 }
 
+/* ---- Pivot choice ------------------------------------------------------ *
+ *
+ * The answer must not depend on the order the equations or the variables were
+ * written in, so the pivot is chosen by how hard it is to invert, not by
+ * position (issue #254: {z == E^x + y, y == x + 1} pivoted on x inside E^x,
+ * whose root family Log[z - y] + 2 I Pi C[1] leaves a remainder no solver
+ * inverts, while the reversed order pivoted on the affine y and found
+ * ProductLog).  A pivot (equation i, variable j) is ranked by
+ *   1. pass: an equation in ONE variable first -- its {} is a proof -- then
+ *      the variables of an equation in several;
+ *   2. cost (elim_pivot_cost): the polynomial degree of the equation in the
+ *      variable, so an affine occurrence (a unique root, rational in the rest)
+ *      comes first; a variable in a denominator next; a variable inside a
+ *      transcendental or radical kernel last;
+ *   3. ties: canonical order of the equation, then of the variable, so two
+ *      spellings of one system take the same pivot and give the same answer. */
+
+typedef struct { size_t eq, var; int pass, cost; } ElimPivot;
+
+#define ELIM_COST_RATIONAL 64
+#define ELIM_COST_KERNEL   128
+
+/* Polynomial degree of `e` in the symbol `v`, or -1 when `e` is not a
+ * polynomial in v (v in a denominator, a fractional power, or a kernel). */
+static long elim_poly_degree(const Expr* e, const char* v) {
+    if (!expr_mentions_symbol(e, v)) return 0;
+    if (e->type == EXPR_SYMBOL) return 1;          /* mentions v: is v */
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return -1;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t na = e->data.function.arg_count;
+    if (h == SYM_Plus || h == SYM_Equal) {
+        long d = 0;
+        for (size_t k = 0; k < na; k++) {
+            long dk = elim_poly_degree(e->data.function.args[k], v);
+            if (dk < 0) return -1;
+            if (dk > d) d = dk;
+        }
+        return d;
+    }
+    if (h == SYM_Times) {
+        long d = 0;
+        for (size_t k = 0; k < na; k++) {
+            long dk = elim_poly_degree(e->data.function.args[k], v);
+            if (dk < 0) return -1;
+            d += dk;
+            if (d > ELIM_COST_RATIONAL) return ELIM_COST_RATIONAL;
+        }
+        return d;
+    }
+    if (h == SYM_Power && na == 2
+        && e->data.function.args[1]->type == EXPR_INTEGER
+        && e->data.function.args[1]->data.integer > 0) {
+        long db = elim_poly_degree(e->data.function.args[0], v);
+        if (db < 0) return -1;
+        int64_t n = e->data.function.args[1]->data.integer;
+        if (n >= ELIM_COST_RATIONAL || db * n >= ELIM_COST_RATIONAL)
+            return ELIM_COST_RATIONAL;
+        return db * (long)n;
+    }
+    return -1;
+}
+
+/* How hard `eq` is to invert for `v`: its degree in v when it is a polynomial
+ * in v; ELIM_COST_RATIONAL when v enters only rationally (a denominator);
+ * ELIM_COST_KERNEL when v sits inside a transcendental or radical kernel. */
+static int elim_pivot_cost(const Expr* eq, const Expr* v) {
+    long d = elim_poly_degree(eq, v->data.symbol.name);
+    if (d > 0) return (int)(d < ELIM_COST_RATIONAL ? d : ELIM_COST_RATIONAL - 1);
+    Expr* const one[1] = { (Expr*)v };
+    return elim_var_in_kernel(eq, one, 1) ? ELIM_COST_KERNEL : ELIM_COST_RATIONAL;
+}
+
+/* True iff `eq` is affine in `v` with a nonzero NUMERIC coefficient
+ * (y == x + 1, 2 y - Sin[x] == a): its one root holds for every value of the
+ * other variables, unlike x y == 1's x -> 1/y (wrong at y = 0).  An empty
+ * remainder behind such a pivot is therefore a proof that the system has no
+ * solution, not merely a generic one. */
+static bool elim_pivot_exact(const Expr* eq, const Expr* v) {
+    if (elim_poly_degree(eq, v->data.symbol.name) != 1) return false;
+    Expr* lhs = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ expr_copy(eq->data.function.args[0]),
+                   expr_new_function(expr_new_symbol(SYM_Times),
+                       (Expr*[]){ expr_new_integer(-1),
+                                  expr_copy(eq->data.function.args[1]) }, 2) }, 2);
+    Expr* coef = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
+        (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+                       (Expr*[]){ lhs }, 1)),
+                   expr_copy((Expr*)v) }, 2));
+    bool ok = !elim_has_free_symbol(coef)
+              && !head_is(coef, SYM_Coefficient)
+              && zero_test_decide(coef) == ZERO_TEST_FALSE;
+    expr_free(coef);
+    return ok;
+}
+
+/* Strict "a ranks before b" (see the block comment above). */
+static bool elim_pivot_before(const ElimPivot* a, const ElimPivot* b,
+                              Expr* const* eqs, Expr* const* vs) {
+    if (a->pass != b->pass) return a->pass < b->pass;
+    if (a->cost != b->cost) return a->cost < b->cost;
+    if (a->eq != b->eq) {
+        int c = expr_compare(eqs[a->eq], eqs[b->eq]);
+        if (c != 0) return c < 0;
+    }
+    if (a->var != b->var) {
+        int c = expr_compare(vs[a->var], vs[b->var]);
+        if (c != 0) return c < 0;
+    }
+    return false;
+}
+
 /* Solve the system `eqs` (evaluated equations, borrowed) for `vs` (symbols,
  * borrowed).  Returns an owned List of branches, each a List of Rule[v, value]
  * covering every variable of `vs` in that order; {} only on proof; NULL to
@@ -1090,148 +1202,169 @@ static Expr* solve_by_elimination(Expr* const* eqs, size_t neq,
         if (d < 0) return NULL;
     }
 
-    /* Pivots: equations in ONE variable first (their {} is a proof), then
-     * each variable of an equation in several (whose {} holds only for
-     * generic values of the others, so it never ends the search). */
-    for (int pass = 0; pass < 2; pass++) {
-        for (size_t i = 0; i < neq; i++) {
-            size_t cnt = elim_count_vars(eqs[i], vs, nv);
-            if (pass == 0 ? cnt != 1 : cnt < 2) continue;
-            for (size_t j = 0; j < nv; j++) {
-                Expr* v = vs[j];
-                if (!expr_mentions_symbol(eqs[i], v->data.symbol.name)) continue;
-                Expr* roots = elim_call_solve(expr_copy(eqs[i]), expr_copy(v),
-                                              tail, ntail);
-                if (!elim_answer_ok(roots, &vs[j], 1)) { expr_free(roots); continue; }
-                if (roots->data.function.arg_count == 0) {
-                    if (pass == 0) return roots;     /* proof: no root at all */
-                    expr_free(roots);
-                    continue;
-                }
-
-                /* The other variables. */
-                Expr** rv = (Expr**)malloc(sizeof(Expr*) * nv);
-                size_t nrv = 0;
-                for (size_t k = 0; k < nv; k++) if (k != j) rv[nrv++] = vs[k];
-
-                Expr** out = NULL; size_t nout = 0, cap = 0;
-                bool declined = false;
-                for (size_t r = 0; r < roots->data.function.arg_count && !declined; r++) {
-                    Expr* vval; Expr* vcond;
-                    elim_split(elim_lookup_rule(roots->data.function.args[r], v)
-                                   ->data.function.args[1], &vval, &vcond);
-                    Expr* vrule = expr_new_function(expr_new_symbol(SYM_Rule),
-                                      (Expr*[]){ expr_copy(v), expr_copy(vval) }, 2);
-
-                    /* Substitute into the other equations; settle the ones
-                     * left without a variable. */
-                    Expr** rest = (Expr**)malloc(sizeof(Expr*) * neq);
-                    size_t nrest = 0;
-                    bool refuted = false;
-                    for (size_t k = 0; k < neq && !declined && !refuted; k++) {
-                        if (k == i) continue;
-                        Expr* s = elim_subst(eqs[k], vrule);
-                        if (nrv > 0 && elim_mentions_var(s, rv, nrv)) {
-                            rest[nrest++] = s;
-                            continue;
-                        }
-                        int d = elim_decide(s);
-                        expr_free(s);
-                        if (d == 0) refuted = true;
-                        else if (d < 0) declined = true;
-                    }
-
-                    Expr* sub = NULL;            /* branches for rv */
-                    if (!declined && !refuted) {
-                        if (nrv == 0) {
-                            Expr* none = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
-                            sub = expr_new_function(expr_new_symbol(SYM_List),
-                                                    (Expr*[]){ none }, 1);
-                        } else if (nrest == 0) {
-                            declined = true;     /* a variable nothing determines */
-                        } else {
-                            Expr** ec = (Expr**)malloc(sizeof(Expr*) * nrest);
-                            for (size_t k = 0; k < nrest; k++) ec[k] = expr_copy(rest[k]);
-                            Expr** vc = (Expr**)malloc(sizeof(Expr*) * nrv);
-                            for (size_t k = 0; k < nrv; k++) vc[k] = expr_copy(rv[k]);
-                            sub = elim_call_solve(
-                                expr_new_function(expr_new_symbol(SYM_List), ec, nrest),
-                                expr_new_function(expr_new_symbol(SYM_List), vc, nrv),
-                                tail, ntail);
-                            free(ec); free(vc);
-                            if (!elim_answer_ok(sub, rv, nrv)) {
-                                expr_free(sub); sub = NULL; declined = true;
-                            }
-                        }
-                    }
-                    for (size_t k = 0; k < nrest; k++) expr_free(rest[k]);
-                    free(rest);
-
-                    /* Compose: v's value and condition, rewritten in the
-                     * parameters through each branch of the remainder. */
-                    for (size_t b = 0; sub && b < sub->data.function.arg_count && !declined; b++) {
-                        Expr* br = sub->data.function.args[b];
-                        Expr** plain = (Expr**)malloc(sizeof(Expr*) * (nrv ? nrv : 1));
-                        for (size_t k = 0; k < nrv; k++) {
-                            Expr* pv; Expr* pc;
-                            elim_split(elim_lookup_rule(br, rv[k])->data.function.args[1],
-                                       &pv, &pc);
-                            if (pc) expr_free(pc);
-                            plain[k] = expr_new_function(expr_new_symbol(SYM_Rule),
-                                           (Expr*[]){ expr_copy(rv[k]), pv }, 2);
-                        }
-                        Expr* plist = expr_new_function(expr_new_symbol(SYM_List), plain, nrv);
-                        free(plain);
-                        Expr* value = elim_subst(vval, plist);
-                        if (vcond) {
-                            Expr* fc = elim_subst(vcond, plist);
-                            value = eval_and_free(expr_new_function(
-                                expr_new_symbol(SYM_ConditionalExpression),
-                                (Expr*[]){ value, fc }, 2));
-                        }
-                        expr_free(plist);
-
-                        Expr** rules = (Expr**)malloc(sizeof(Expr*) * nv);
-                        for (size_t k = 0; k < nv; k++) {
-                            rules[k] = (k == j)
-                                ? expr_new_function(expr_new_symbol(SYM_Rule),
-                                      (Expr*[]){ expr_copy(vs[k]), expr_copy(value) }, 2)
-                                : expr_copy(elim_lookup_rule(br, vs[k]));
-                        }
-                        expr_free(value);
-                        Expr* tuple = expr_new_function(expr_new_symbol(SYM_List), rules, nv);
-                        free(rules);
-                        bool dup = false;
-                        for (size_t q = 0; q < nout && !dup; q++) dup = expr_eq(out[q], tuple);
-                        if (dup) { expr_free(tuple); continue; }
-                        if (nout >= ELIM_MAX_BRANCHES) { expr_free(tuple); declined = true; break; }
-                        if (nout == cap) {
-                            cap = cap ? cap * 2 : 4;
-                            out = (Expr**)realloc(out, sizeof(Expr*) * cap);
-                        }
-                        out[nout++] = tuple;
-                    }
-                    if (sub) expr_free(sub);
-                    expr_free(vrule);
-                    expr_free(vval);
-                    if (vcond) expr_free(vcond);
-                }
-                free(rv);
-                expr_free(roots);
-                /* An empty set read off a multi-variable pivot is only generic
-                 * (its roots hold for generic values of the other variables),
-                 * so it is no proof: decline. */
-                if (declined || (pass == 1 && nout == 0)) {
-                    for (size_t q = 0; q < nout; q++) expr_free(out[q]);
-                    free(out);
-                    return NULL;
-                }
-                Expr* res = expr_new_function(expr_new_symbol(SYM_List), out, nout);
-                free(out);
-                return res;
+    /* Pivots (see elim_pivot_before): every (equation, variable) pair the
+     * equation mentions, easiest first.  A pivot whose elimination declines
+     * -- its roots do not substitute into a remainder the dispatcher can
+     * solve -- hands over to the next one; only when every pivot declines
+     * does the system. */
+    size_t ncand = 0;
+    ElimPivot* cand = (ElimPivot*)malloc(sizeof(ElimPivot) * (neq * nv > 0 ? neq * nv : 1));
+    for (size_t i = 0; i < neq; i++) {
+        size_t cnt = elim_count_vars(eqs[i], vs, nv);
+        if (cnt == 0) continue;
+        for (size_t j = 0; j < nv; j++) {
+            if (!expr_mentions_symbol(eqs[i], vs[j]->data.symbol.name)) continue;
+            ElimPivot pv;
+            pv.eq = i; pv.var = j; pv.pass = cnt == 1 ? 0 : 1;
+            pv.cost = elim_pivot_cost(eqs[i], vs[j]);
+            size_t at = ncand;                   /* insertion sort: n is tiny */
+            while (at > 0 && elim_pivot_before(&pv, &cand[at - 1], eqs, vs)) {
+                cand[at] = cand[at - 1];
+                at--;
             }
+            cand[at] = pv;
+            ncand++;
         }
     }
+
+    for (size_t c = 0; c < ncand; c++) {
+        size_t i = cand[c].eq, j = cand[c].var;
+        int pass = cand[c].pass;
+        Expr* v = vs[j];
+        Expr* roots = elim_call_solve(expr_copy(eqs[i]), expr_copy(v),
+                                      tail, ntail);
+        if (!elim_answer_ok(roots, &vs[j], 1)) { expr_free(roots); continue; }
+        if (roots->data.function.arg_count == 0) {
+            if (pass == 0) { free(cand); return roots; }  /* proof: no root */
+            expr_free(roots);
+            continue;
+        }
+
+        /* The other variables. */
+        Expr** rv = (Expr**)malloc(sizeof(Expr*) * nv);
+        size_t nrv = 0;
+        for (size_t k = 0; k < nv; k++) if (k != j) rv[nrv++] = vs[k];
+
+        Expr** out = NULL; size_t nout = 0, cap = 0;
+        bool declined = false;
+        for (size_t r = 0; r < roots->data.function.arg_count && !declined; r++) {
+            Expr* vval; Expr* vcond;
+            elim_split(elim_lookup_rule(roots->data.function.args[r], v)
+                           ->data.function.args[1], &vval, &vcond);
+            Expr* vrule = expr_new_function(expr_new_symbol(SYM_Rule),
+                              (Expr*[]){ expr_copy(v), expr_copy(vval) }, 2);
+
+            /* Substitute into the other equations; settle the ones
+             * left without a variable. */
+            Expr** rest = (Expr**)malloc(sizeof(Expr*) * neq);
+            size_t nrest = 0;
+            bool refuted = false;
+            for (size_t k = 0; k < neq && !declined && !refuted; k++) {
+                if (k == i) continue;
+                Expr* s = elim_subst(eqs[k], vrule);
+                if (nrv > 0 && elim_mentions_var(s, rv, nrv)) {
+                    rest[nrest++] = s;
+                    continue;
+                }
+                int d = elim_decide(s);
+                expr_free(s);
+                if (d == 0) refuted = true;
+                else if (d < 0) declined = true;
+            }
+
+            Expr* sub = NULL;            /* branches for rv */
+            if (!declined && !refuted) {
+                if (nrv == 0) {
+                    Expr* none = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+                    sub = expr_new_function(expr_new_symbol(SYM_List),
+                                            (Expr*[]){ none }, 1);
+                } else if (nrest == 0) {
+                    declined = true;     /* a variable nothing determines */
+                } else {
+                    Expr** ec = (Expr**)malloc(sizeof(Expr*) * nrest);
+                    for (size_t k = 0; k < nrest; k++) ec[k] = expr_copy(rest[k]);
+                    Expr** vc = (Expr**)malloc(sizeof(Expr*) * nrv);
+                    for (size_t k = 0; k < nrv; k++) vc[k] = expr_copy(rv[k]);
+                    sub = elim_call_solve(
+                        expr_new_function(expr_new_symbol(SYM_List), ec, nrest),
+                        expr_new_function(expr_new_symbol(SYM_List), vc, nrv),
+                        tail, ntail);
+                    free(ec); free(vc);
+                    if (!elim_answer_ok(sub, rv, nrv)) {
+                        expr_free(sub); sub = NULL; declined = true;
+                    }
+                }
+            }
+            for (size_t k = 0; k < nrest; k++) expr_free(rest[k]);
+            free(rest);
+
+            /* Compose: v's value and condition, rewritten in the
+             * parameters through each branch of the remainder. */
+            for (size_t b = 0; sub && b < sub->data.function.arg_count && !declined; b++) {
+                Expr* br = sub->data.function.args[b];
+                Expr** plain = (Expr**)malloc(sizeof(Expr*) * (nrv ? nrv : 1));
+                for (size_t k = 0; k < nrv; k++) {
+                    Expr* pv; Expr* pc;
+                    elim_split(elim_lookup_rule(br, rv[k])->data.function.args[1],
+                               &pv, &pc);
+                    if (pc) expr_free(pc);
+                    plain[k] = expr_new_function(expr_new_symbol(SYM_Rule),
+                                   (Expr*[]){ expr_copy(rv[k]), pv }, 2);
+                }
+                Expr* plist = expr_new_function(expr_new_symbol(SYM_List), plain, nrv);
+                free(plain);
+                Expr* value = elim_subst(vval, plist);
+                if (vcond) {
+                    Expr* fc = elim_subst(vcond, plist);
+                    value = eval_and_free(expr_new_function(
+                        expr_new_symbol(SYM_ConditionalExpression),
+                        (Expr*[]){ value, fc }, 2));
+                }
+                expr_free(plist);
+
+                Expr** rules = (Expr**)malloc(sizeof(Expr*) * nv);
+                for (size_t k = 0; k < nv; k++) {
+                    rules[k] = (k == j)
+                        ? expr_new_function(expr_new_symbol(SYM_Rule),
+                              (Expr*[]){ expr_copy(vs[k]), expr_copy(value) }, 2)
+                        : expr_copy(elim_lookup_rule(br, vs[k]));
+                }
+                expr_free(value);
+                Expr* tuple = expr_new_function(expr_new_symbol(SYM_List), rules, nv);
+                free(rules);
+                bool dup = false;
+                for (size_t q = 0; q < nout && !dup; q++) dup = expr_eq(out[q], tuple);
+                if (dup) { expr_free(tuple); continue; }
+                if (nout >= ELIM_MAX_BRANCHES) { expr_free(tuple); declined = true; break; }
+                if (nout == cap) {
+                    cap = cap ? cap * 2 : 4;
+                    out = (Expr**)realloc(out, sizeof(Expr*) * cap);
+                }
+                out[nout++] = tuple;
+            }
+            if (sub) expr_free(sub);
+            expr_free(vrule);
+            expr_free(vval);
+            if (vcond) expr_free(vcond);
+        }
+        free(rv);
+        expr_free(roots);
+        /* An empty set read off a multi-variable pivot is only generic
+         * (its roots hold for generic values of the other variables),
+         * so it is no proof -- unless the pivot is affine with a numeric
+         * coefficient, whose root is exact: decline otherwise. */
+        if (declined
+            || (pass == 1 && nout == 0 && !elim_pivot_exact(eqs[i], v))) {
+            for (size_t q = 0; q < nout; q++) expr_free(out[q]);
+            free(out);
+            continue;                    /* try the next pivot */
+        }
+        Expr* res = expr_new_function(expr_new_symbol(SYM_List), out, nout);
+        free(out);
+        free(cand);
+        return res;
+    }
+    free(cand);
     return NULL;
 }
 
