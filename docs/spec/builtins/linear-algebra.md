@@ -980,6 +980,7 @@ split off, see `Abs` in arithmetic.md) and `Power` rule
 `{{x}}` stays `Sqrt[x Conjugate[x]]`, the largest singular value, as there.
 
 - A string order other than `"Frobenius"` is `Norm::ptype`, unevaluated. A scalar's `Norm[x, p]` is `Abs[x]` for every order `p`.
+- An argument of unknown shape (a symbol, or any expression that is not a numeric quantity) leaves `Norm` unevaluated (issue #253, PR #301): `Norm[v] /. v -> {3, 4}` is `5`. Only a numeric scalar (`Norm[Pi]`, `Norm[I]`, `Norm[Infinity]`) becomes `Abs`.
 
 ## Normalize
 Gives the normalized form of a scalar, vector, or tensor.
@@ -994,6 +995,7 @@ Gives the normalized form of a scalar, vector, or tensor.
 - `Normalize[expr, f]` is `expr / f[expr]`, again with the zero short-circuit.
 - The short-circuit is triggered only by a literal numeric zero (Integer, Real, BigInt, MPFR) in the evaluated norm — a symbolic norm that happens to be zero stays in the symbolic division so the user can see what they wrote.
 - Wrong arity (`0` or `≥ 3` arguments) prints `Normalize::argt` and leaves the call unevaluated.
+- When the default `Norm` stays unevaluated (an argument of unknown shape), `Normalize` stays unevaluated too, so the zero check still applies after a substitution (`Normalize[v] /. v -> {0, 0}` is `{0, 0}`). An explicit norm function still forms the quotient: `Normalize[v, f]` is `v/f[v]`.
 
 ```mathematica
 In[1]:= Normalize[{1, 5, 1}]

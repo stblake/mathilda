@@ -339,6 +339,7 @@ follows `SeedRandom`, and reports errors through the replacement's messages.
 | `Random[type, {min, max}]`, `Random[type, max]` | `RandomReal`, `RandomInteger` or `RandomComplex` of the range |
 | `Random[Real \| Complex, range, n]` | the same with `WorkingPrecision -> n` |
 
+- `Random[Integer, range]` draws from the integers in the closed interval, whatever its endpoints (issue #265, PR #303): they are rounded inward, in either order, and a single endpoint `m` means the interval between 0 and `m` (`Random[Integer, {1, 5.5}]` is `RandomInteger[{1, 5}]`, `Random[Integer, -3.5]` is `RandomInteger[{-3, 0}]`). An interval with no integer gives `Random::randn` and stays unevaluated. `RandomInteger` itself still requires integer bounds.
 - Any other argument list stays unevaluated (`Random[Foo]`, `Random[Integer, {1, 2}, 5]`).
 - Attributes: `{Protected}`.
 - A seeded `Random[Real, range]` gives the same number as `RandomReal[range]`.

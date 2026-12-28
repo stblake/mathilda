@@ -108,6 +108,8 @@ spellings work everywhere (design: `docs/design/graphics_options.md`):
 | `Filling` | `Axis`, `Bottom`, `Top`, `y`, `{i -> target}`, `{i -> {target, style}}` (only the curves listed) |
 | `FillingStyle` | a style, or a list cycled over the curves; the style inside `{target, style}` wins |
 
+**Checking `PlotStyle`.** `Plot`, `ListPlot`, `ParametricPlot`, `ParametricPlot3D` and `PolarPlot` check the evaluated value once (PR #296). Every entry of a list, at any depth, must be a colour, a graphics directive (`Thickness[...]`, `Dashing[...]`, `Opacity[...]`, `EdgeForm[...]` and so on), `Thick`/`Thin`/`Dashed`/`Dotted`/`DotDashed`, `Automatic` or `None`. Otherwise the option gives `General::plsty` and is ignored, so every curve and its legend use the default styles. Inside `Directive`, unsupported entries are dropped silently and the rest kept: `Directive[Red, .015]` is red.
+
 **What a plot stores.** Styles go on the primitives: a 3D plot's `PlotStyle`
 heads its surface's or curve's own primitives and is not an option of the
 `Graphics3D` (2D `Plot`/`ListPlot` keep `PlotStyle` as a renderer hint for

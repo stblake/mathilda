@@ -5235,6 +5235,7 @@ ones, bottom-up (`src/special_functions/functionexpand.c`):
   Sin[z]/z^2`, `FunctionExpand[HankelH1[1/2, z]]` = `Sqrt[2/Pi] (Sin[z] - I
   Cos[z])/Sqrt[z]` (expanded); a symbolic order stays a `BesselJ[1/2 + n, z]`.
   The heads themselves are unchanged outside `FunctionExpand`.
+- **Fibonacci, LucasL** (one and two arguments) → Binet's formula in its analytic form (issue #286, PR #297), with `Cos[Pi n]` in place of `(-1)^n` so it holds at non-integer and complex indices: `FunctionExpand[Fibonacci[n]]` = `(((1+Sqrt[5])/2)^n - ((1+Sqrt[5])/2)^(-n) Cos[Pi n])/Sqrt[5]`, and `Fibonacci[n, x]` with `(x + Sqrt[4 + x^2])/2` as the base. An assumption `Element[n, Integers]` keeps the one-argument form at that index.
 - **PolyGamma[n, q]** at a positive rational `q` (v0.6131): integer `q`, every
   order, as `n! ((-1)^(n+1) (Zeta[n+1] - HarmonicNumber[q-1, n+1]))`
   (`2 (9/8 - Zeta[3])` for `PolyGamma[2, 3]`); half-integer `q`, every order;
