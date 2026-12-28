@@ -725,6 +725,18 @@ static void test_n_settled_integral_not_reintegrated(void) {
  * stripped call is now the whole attempt: the cascade is not run again. */
 /* The package-backed method symbols (v0.7402): each runs its stage alone and
  * agrees with the pinned Method, and a decline leaves it unevaluated. */
+/* Issue #280: on a real range Re / Im / Conjugate / Arg / Abs / Sign of the
+ * variable are refined under the range fact; a complex line is left alone. */
+static void test_real_range_refine(void) {
+    assert_eval_eq("Integrate[E^(2 Re[y]), {y, 0, 5}]", "-1/2 + 1/2 E^10", 0);
+    assert_eval_eq("Integrate[Re[y], {y, 0, 5}]", "25/2", 0);
+    assert_eval_eq("Integrate[Sin[Re[y]] + Im[y] + Conjugate[y]^2 + Abs[y], {y, -1, 5}]",
+                   "55 + 2 Sin[2] Sin[3]", 0);
+    assert_eval_eq("Integrate[E^(2 Re[y]), {y, 0, t}, Assumptions -> t > 0]", "-1/2 + 1/2 E^(2 t)", 0);
+    assert_eval_eq("Integrate[Arg[y], {y, -2, -1}]", "Pi", 0);
+    assert_eval_eq("Head[Integrate[E^(2 Re[y]), {y, 0, I}]]", "Integrate", 0);
+}
+
 static void test_package_method_symbols(void) {
     assert_eval_eq("Integrate`PolyLogLadder[Log[1 + x]/x, x] === "
                    "Integrate[Log[1 + x]/x, x, Method -> \"PolyLogLadder\"]", "True", 0);
@@ -878,6 +890,7 @@ void test_integrate_dispatch(void) {
     TEST(test_n_settled_integral_not_reintegrated);
     TEST(test_extra_options_no_spurious_method_message);
     TEST(test_package_method_symbols);
+    TEST(test_real_range_refine);
     TEST(test_every_method_documented);
 
     printf("All Integrate dispatch tests passed!\n");

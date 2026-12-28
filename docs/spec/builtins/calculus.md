@@ -4919,6 +4919,16 @@ integral, `Integrate[x y, {x, 0, x}, {y, 0, x}]` is `x^4/8`: the inner limit's
 `x` is the outer variable, and the outer limit's `x` is free. A variable that an
 inner spec binds again (`{t, 0, t}, {t, 0, 1}`) is left alone.
 
+### The integrand on its real range (issue #280)
+
+Over a real-axis spec the variable is real. An integrand that applies `Re`,
+`Im`, `Conjugate`, `Arg`, `Abs` or `Sign` to an expression in it is therefore
+refined, ahead of every stage, under the spec's own range fact (`a < x < b`
+when the order is proved, `Min[a, b] <= x <= Max[a, b]` otherwise) and the
+assumptions. The fact fails only at the endpoints, a null set, so the integral
+is unchanged. `Integrate[E^(2 Re[y]), {y, 0, 5}]` is `(E^10 - 1)/2`, and
+`Integrate[Arg[y], {y, -2, -1}]` is `Pi`. A complex line is not refined.
+
 ### Definite integration (Newton-Leibniz)
 
 `Integrate[f, {x, xmin, xmax}]` gives the definite integral by the

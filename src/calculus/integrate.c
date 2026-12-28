@@ -5243,6 +5243,44 @@ static Expr* ira_range_fact(const Expr* x, const Expr* a, const Expr* b, const E
     return out;
 }
 
+/* ---- the integrand on its real range (issue #280) --------------------------
+ *
+ * Over a real range the variable is real, so Re[x] is x, Im[x] is 0,
+ * Conjugate[x] is x, and Abs / Arg / Sign of an expression in x resolve where
+ * its sign is known on the range.  No stage reads those heads that way:
+ * Integrate[E^(2 Re[y]), {y, 0, 5}] stayed unevaluated (the indefinite cascade
+ * rightly declines E^(2 Re[y]) for a complex y).  So an integrand carrying one
+ * of them over x is refined under the range fact of its own spec (and the
+ * assumptions), which holds on the whole range but its endpoints -- a null
+ * set, so the integral is unchanged.  Returns the refined integrand (owned)
+ * or NULL when there is nothing to refine or Refine leaves it as it is. */
+static bool irr_has_real_part_head(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if ((head_is(e, SYM_Re) || head_is(e, SYM_Im) || head_is(e, SYM_Conjugate) ||
+         head_is(e, SYM_Arg) || head_is(e, SYM_Abs) || head_is(e, SYM_Sign)) &&
+        e->data.function.arg_count == 1 && pmt_depends(e->data.function.args[0], x))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (irr_has_real_part_head(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+static Expr* integrate_real_range_refine(const Expr* f, const Expr* x, const Expr* a,
+                                         const Expr* b, const Expr* assumptions) {
+    if (x->type != EXPR_SYMBOL || !irr_has_real_part_head(f, x)) return NULL;
+    Expr* ctx = ira_context(assumptions, NULL, 0);
+    Expr* fact = ira_range_fact(x, a, b, ctx);
+    if (!fact) { expr_free(ctx); return NULL; }
+    Expr* as = (ctx->type == EXPR_SYMBOL && ctx->data.symbol.name == SYM_True)
+             ? fact
+             : expr_new_function(expr_new_symbol(SYM_And), (Expr*[]){ ctx, fact }, 2);
+    if (as == fact) expr_free(ctx);
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Refine),
+                  (Expr*[]){ expr_copy((Expr*)f), as }, 2));
+    if (!r || expr_eq(r, (Expr*)f)) { if (r) expr_free(r); return NULL; }
+    return r;
+}
+
 /* The assumptions under which spec k (1-based) of res is integrated: the user's
  * option conjoined with the range facts of specs 1..k-1.  Owned, or NULL when
  * no fact applies (the caller then uses the user's option unchanged). */
@@ -5381,6 +5419,10 @@ static Expr* integrate_definite(Expr* res) {
             r = NULL;
             bool diverges = false;
             if (mech == METHOD_AUTOMATIC) cur = integrate_pythagorean_prepass(cur, x);
+            {   /* Re / Im / Conjugate / Abs / Arg / Sign of x on its real range */
+                Expr* rr = integrate_real_range_refine(cur, x, a, b, assumptions);
+                if (rr) { expr_free(cur); cur = rr; }
+            }
             /* Exact identities, ahead of every method: an empty interval
              * integrates to 0, and a DiracDelta[linear] integrand sifts to a
              * point value (impulse / Green's-function forcing).  DiracDelta is
