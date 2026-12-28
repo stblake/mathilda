@@ -188,9 +188,10 @@ static Expr* auto_variable_list(const Expr* expr) {
 
 /* System-solver method selection. */
 typedef enum {
-    NSM_AUTOMATIC = 0,   /* eigenvalue (endomorphism) engine               */
-    NSM_HOMOTOPY,        /* routed to the eigenvalue engine for now        */
-    NSM_SYMBOLIC         /* skip the numeric system engine; use Solve      */
+    NSM_AUTOMATIC = 0,   /* homotopy or eigenvalue engine, by structure    */
+    NSM_HOMOTOPY,        /* total-degree homotopy where it applies         */
+    NSM_SYMBOLIC,        /* skip the numeric system engine; use Solve      */
+    NSM_ENDOMORPHISM     /* the eigenvalue (endomorphism) engine only      */
 } NSolveMethod;
 
 typedef struct {
@@ -248,7 +249,8 @@ static void nsolve_apply_option(const Expr* rule, NSolveOpts* o) {
             const char* s = rhs->data.string;
             if (strcmp(s, "Symbolic") == 0)            o->method = NSM_SYMBOLIC;
             else if (strcmp(s, "Homotopy") == 0)       o->method = NSM_HOMOTOPY;
-            else /* EndomorphismMatrix / Monodromy / ... */ o->method = NSM_AUTOMATIC;
+            else if (strcmp(s, "EndomorphismMatrix") == 0) o->method = NSM_ENDOMORPHISM;
+            else /* Monodromy / ... */                 o->method = NSM_AUTOMATIC;
         }
         return;
     }
@@ -741,11 +743,14 @@ static Expr* nsolve_system_path(Expr* expr, Expr* varlist, bool reals_only,
     if (all_poly) {
         int verify = (o->verify != 0);      /* Automatic (-1) and True (1) both verify */
         if (o->method != NSM_SYMBOLIC) {
-            /* Default: eigenvalue / multiplication-matrix engine. */
-            out = nsolve_polynomial_system(polys, (int)nres, vars, nvar,
-                                           NSYS_ENDOMORPHISM, reals_only,
-                                           want_machine, bits, o->max_roots,
-                                           verify, o->seed);
+            NSysMethod m = o->method == NSM_HOMOTOPY ? NSYS_HOMOTOPY
+                         : o->method == NSM_ENDOMORPHISM ? NSYS_ENDOMORPHISM
+                         : NSYS_AUTOMATIC;
+            int dim = 0;
+            out = nsolve_polynomial_system(polys, (int)nres, vars, nvar, m,
+                                           reals_only, want_machine, bits,
+                                           o->max_roots, verify, o->seed, &dim);
+            (void)dim;
         }
         /* Method -> "Symbolic", or eigenvalue engine bailed: elimination. */
         if (!out) {

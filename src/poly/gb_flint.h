@@ -76,13 +76,14 @@ int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
 int gb_flint_lex_inexact(GBPoly* const* F, size_t n, long bits,
                          GBPoly*** out, size_t* out_n);
 
-/* The quotient ring of a zero-dimensional ideal over Q for the eigenvalue
- * method: d standard monomials of the DRL basis (*B_out, d rows of n_vars
- * ints) and the multiplication matrices (*M_out, n_vars blocks of d x d mpq,
- * M[(v d + r) d + c] = coefficient of b_r in NF(x_v b_c)).  Returns 1 (d = 0
- * for the unit ideal), 0 to decline.  Caller frees both (mpq_clear each). */
-int gb_flint_quotient(GBPoly* const* F, size_t n, int maxd,
-                      int** B_out, int* d_out, mpq_t** M_out);
+/* The quotient ring Q[X]/<F> for NSolve's eigenvalue method (certified
+ * reduced DRL basis).  1: zero-dimensional -- d standard monomials in *B_out
+ * (d rows of n_vars ints, row 0 the monomial 1) and the reduced basis in
+ * *G_out (nG_out GBPolys); d = 0 is the unit ideal.  2: positive-dimensional,
+ * *dim_out the dimension.  0: decline.  The caller frees B (free) and G
+ * (gb_basis_free). */
+int gb_flint_quotient(GBPoly* const* F, size_t n, int** B_out, int* d_out,
+                      GBPoly*** G_out, size_t* nG_out, int* dim_out);
 
 /* Lex over Q: the modular shape-position route first (on = 1, the default)
  * or not (0) -- for A/B tests against the exact routes; the environment

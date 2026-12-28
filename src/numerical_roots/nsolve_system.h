@@ -1,16 +1,18 @@
 /* nsolve_system.h — numerical solver for square polynomial systems.
  *
- * Two methods, both returning every isolated complex solution of a
- * zero-dimensional square system  f_1 == ... == f_n == 0  in variables
- * x_1 .. x_n:
+ * Two engines, both returning every isolated complex solution of a
+ * zero-dimensional system  f_1 == ... == f_m == 0  in variables x_1 .. x_n:
  *
- *   NSYS_HOMOTOPY      total-degree polynomial homotopy continuation
- *                      (the gamma-trick start system + predictor/corrector
- *                      path tracking, then Newton refinement).
- *   NSYS_ENDOMORPHISM  the eigenvalue / multiplication-matrix method:
- *                      Groebner basis over Q, quotient-ring monomial basis,
- *                      eigenstructure of multiplication by a generic linear
- *                      form.
+ *   total-degree homotopy continuation (gamma-trick start system, RK4
+ *       predictor / Newton corrector path tracking, Newton refinement), used
+ *       for a square system with no solutions at infinity -- where every path
+ *       ends at a finite solution and the count prod deg f_i is exact;
+ *   the eigenvalue / multiplication-matrix method: certified Groebner basis
+ *       over Q, quotient-ring monomial basis, eigenvectors of multiplication
+ *       by a generic linear form (matrices in floating point), Newton polish.
+ *
+ * NSYS_AUTOMATIC picks by that structure; NSYS_HOMOTOPY is the same (the
+ * homotopy where it applies); NSYS_ENDOMORPHISM forces the eigenvalue method.
  *
  * Both build their numeric work from exact Expr coefficients, so integer,
  * rational, real, and complex coefficients are all supported, with solutions
@@ -18,9 +20,11 @@
  *
  * Returns a freshly owned List of solution rule-lists
  *   {{x -> r, y -> s, ...}, ...}
- * or NULL when the system is outside the supported envelope (non-square,
- * positive-dimensional, too large, or not a numeric polynomial system in the
- * given variables), letting the caller fall back or leave NSolve unevaluated.
+ * or NULL when the system is outside the supported envelope (positive-
+ * dimensional, not a numeric polynomial system in the given variables, or
+ * the engines could not finish), letting the caller fall back or leave
+ * NSolve unevaluated.  A positive-dimensional system sets *dim_out (when not
+ * NULL) to the dimension of its solution set, else *dim_out is 0.
  */
 #ifndef MATHILDA_NSOLVE_SYSTEM_H
 #define MATHILDA_NSOLVE_SYSTEM_H
@@ -28,12 +32,12 @@
 #include "expr.h"
 #include <stdbool.h>
 
-typedef enum { NSYS_HOMOTOPY = 0, NSYS_ENDOMORPHISM } NSysMethod;
+typedef enum { NSYS_HOMOTOPY = 0, NSYS_ENDOMORPHISM, NSYS_AUTOMATIC } NSysMethod;
 
 Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
                                NSysMethod method, bool reals_only,
                                bool want_machine, long bits, long max_roots,
-                               int verify, unsigned long seed);
+                               int verify, unsigned long seed, int* dim_out);
 
 /* Elimination / triangular solver (Method -> "Symbolic", and the fallback
  * for nsolve_polynomial_system): a lexicographic Gröbner basis solved by

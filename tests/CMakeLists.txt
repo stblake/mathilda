@@ -2540,6 +2540,12 @@ add_test(NAME nsolve_bnp_tests COMMAND nsolve_bnp_tests)
 add_executable(nsolve_stress_tests test_nsolve_stress.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nsolve_stress_tests PRIVATE ../src ../src/numerical_roots)
 
+add_executable(nsolve_system_scale_tests test_nsolve_system_scale.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nsolve_system_scale_tests PRIVATE ../src ../src/numerical_roots)
+
+add_executable(nsolve_system_stress_tests test_nsolve_system_stress.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nsolve_system_stress_tests PRIVATE ../src ../src/numerical_roots)
+
 add_executable(clearall_remove_protect_tests test_clearall_remove_protect.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(clearall_remove_protect_tests PRIVATE ../src)
 

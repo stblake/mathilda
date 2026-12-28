@@ -4410,16 +4410,51 @@ int gb_flint_buchberger(GBPoly* const* F, size_t n, GBPoly*** out, size_t* out_n
     return gf_basis(F, n, 0, out, out_n);
 }
 
-/* The quotient ring Q[X]/<F> of a zero-dimensional ideal: its standard
- * monomials (DRL basis, FLINT engine) and the multiplication matrices, for
- * the eigenvalue method of NSolve.  *B_out: d exponent rows of n_vars ints;
- * *M_out: n_vars d x d matrices, M[(v d + r) d + c] = the coefficient of
- * standard monomial r in NF(x_v b_c), as mpq (caller mpq_clears and frees
- * both).  Returns 1, or 0 to decline (no FLINT, not zero-dimensional,
- * d > maxd, unit ideal -> *d_out = 0 with return 1). */
-int gb_flint_quotient(GBPoly* const* F, size_t n, int maxd,
-                      int** B_out, int* d_out, mpq_t** M_out) {
-    *B_out = NULL; *d_out = 0; *M_out = NULL;
+/* The Krull dimension of K[X]/<lms>, a monomial ideal given by its nl
+ * generators (rows of nv exponents): the size of the largest set U of
+ * variables such that no generator is supported inside U.  A depth-first
+ * search over the variables, keeping a candidate set and pruning when even
+ * adding every remaining variable cannot beat the best so far.  The
+ * dimension of an ideal and of its initial ideal agree, so this is the
+ * dimension of the solution set. */
+static int gf_mono_dim_rec(const ulong* lms, slong nl, slong nv, slong v,
+                           ulong* inU, int size, int best) {
+    if (size + (int)(nv - v) <= best) return best;
+    if (v == nv) return size;
+    /* take x_v into U when no generator then lies inside U */
+    inU[v] = 1;
+    int ok = 1;
+    for (slong i = 0; i < nl && ok; i++) {
+        const ulong* l = lms + i * nv;
+        if (!l[v]) continue;
+        int inside = 1;
+        for (slong w = 0; w <= v && inside; w++) if (l[w] && !inU[w]) inside = 0;
+        for (slong w = v + 1; w < nv && inside; w++) if (l[w]) inside = 0;
+        if (inside) ok = 0;
+    }
+    if (ok) best = gf_mono_dim_rec(lms, nl, nv, v + 1, inU, size + 1, best);
+    inU[v] = 0;
+    return gf_mono_dim_rec(lms, nl, nv, v + 1, inU, size, best);
+}
+
+/* The quotient ring Q[X]/<F>, for the eigenvalue method of NSolve: the
+ * certified reduced DRL basis (FLINT engine) and, when the ideal is
+ * zero-dimensional, its standard monomials.
+ *
+ *   1: zero-dimensional.  *B_out: d exponent rows of n_vars ints (row 0 is
+ *      the monomial 1); *G_out: the reduced basis, nG_out elements (GBPolys
+ *      shaped like F[0], integer coefficients), for the caller's normal
+ *      forms.  The unit ideal is d = 0 with no basis.
+ *   2: positive-dimensional; *dim_out is the dimension of the solution set.
+ *   0: decline (no FLINT, or the basis could not be computed in time).
+ *
+ * The multiplication matrices are deliberately not built here: exact normal
+ * forms over Q (coefficients of hundreds of digits for Katsura-9) were most
+ * of an NSolve, and the numerical method only needs them in floating point,
+ * which the caller builds from the basis by the border recursion. */
+int gb_flint_quotient(GBPoly* const* F, size_t n, int** B_out, int* d_out,
+                      GBPoly*** G_out, size_t* nG_out, int* dim_out) {
+    *B_out = NULL; *d_out = 0; *G_out = NULL; *nG_out = 0; *dim_out = 0;
     if (!gf_enabled() || n == 0) return 0;
     const GBPoly* f0 = NULL;
     for (size_t i = 0; i < n; i++) if (F[i]->n_terms) { f0 = F[i]; break; }
@@ -4437,35 +4472,44 @@ int gb_flint_quotient(GBPoly* const* F, size_t n, int maxd,
         if (unit) {
             done = 1;                                     /* no solutions */
         } else {
-            GfMon S; gfm_init(&S, nv);
-            if (gf_staircase(&Dg, idx, nd, &S, maxd)) {
-                slong D = S.n;
-                fmpz* num = _fmpz_vec_init(nv * D * D);
-                fmpz* den = _fmpz_vec_init(nv * D);
-                if (gf_mult_matrices(&Dg, idx, nd, &S, num, den) && !Dg.expired) {
+            /* the leading monomials, and a pure power of every variable
+             * (zero-dimensional) or the dimension */
+            ulong* lms = flint_malloc((size_t)((nd ? nd : 1) * nv) * sizeof(ulong));
+            for (slong i = 0; i < nd; i++)
+                memcpy(lms + i * nv, Dg.lm + idx[i] * nv, (size_t)nv * sizeof(ulong));
+            ulong* inU = flint_calloc((size_t)nv, sizeof(ulong));
+            int dim = gf_mono_dim_rec(lms, nd, nv, 0, inU, 0, -1);
+            flint_free(inU);
+            if (dim > 0) {
+                *dim_out = dim; done = 2;
+            } else {
+                /* the staircase lies in the box of the pure powers: its
+                 * product bounds the count (saturating) */
+                slong box = 1;
+                for (slong v = 0; v < nv; v++) {
+                    ulong lo = 0;
+                    for (slong i = 0; i < nd; i++) {
+                        const ulong* l = lms + i * nv;
+                        int pure = l[v] > 0;
+                        for (slong w = 0; w < nv && pure; w++) if (w != v && l[w]) pure = 0;
+                        if (pure && (lo == 0 || l[v] < lo)) lo = l[v];
+                    }
+                    if (lo == 0) { box = -1; break; }     /* cannot happen: dim 0 */
+                    if (box > WORD_MAX / (slong)lo) box = WORD_MAX; else box *= (slong)lo;
+                }
+                GfMon S; gfm_init(&S, nv);
+                if (box > 0 && gf_staircase(&Dg, idx, nd, &S, box)) {
+                    slong D = S.n;
                     int* B = malloc(sizeof(int) * (size_t)(D * nv));
                     for (slong i = 0; i < D * nv; i++) B[i] = gb_exp_from_u64(S.ex[i]);
-                    mpq_t* M = malloc(sizeof(mpq_t) * (size_t)(nv * D * D));
-                    mpz_t zn, zd; mpz_init(zn); mpz_init(zd);
-                    for (slong v = 0; v < nv; v++)
-                        for (slong c = 0; c < D; c++) {
-                            fmpz_get_mpz(zd, den + v * D + c);
-                            for (slong r = 0; r < D; r++) {
-                                mpq_t* q = M + (v * D + r) * D + c;
-                                mpq_init(*q);
-                                fmpz_get_mpz(zn, num + (v * D + c) * D + r);
-                                mpq_set_num(*q, zn);
-                                mpq_set_den(*q, zd);
-                                mpq_canonicalize(*q);
-                            }
-                        }
-                    mpz_clear(zn); mpz_clear(zd);
-                    *B_out = B; *d_out = (int)D; *M_out = M; done = 1;
+                    GBPoly** G = malloc(sizeof(GBPoly*) * (size_t)(nd ? nd : 1));
+                    for (slong i = 0; i < nd; i++) G[i] = gf_to_gbpoly(&Dg, idx[i], f0);
+                    *B_out = B; *d_out = (int)D; *G_out = G; *nG_out = (size_t)nd;
+                    done = 1;
                 }
-                _fmpz_vec_clear(num, nv * D * D);
-                _fmpz_vec_clear(den, nv * D);
+                gfm_clear(&S);
             }
-            gfm_clear(&S);
+            flint_free(lms);
         }
     }
     flint_free(idx);
@@ -4590,9 +4634,10 @@ long gb_flint_trace_misses(void) { return 0; }
 static int gf_force_modular_depth_stub = 0;
 int* gb_flint_force_modular_counter(void) { return &gf_force_modular_depth_stub; }
 
-int gb_flint_quotient(GBPoly* const* F, size_t n, int maxd,
-                      int** B_out, int* d_out, mpq_t** M_out) {
-    (void)F; (void)n; (void)maxd; *B_out = NULL; *d_out = 0; *M_out = NULL; return 0;
+int gb_flint_quotient(GBPoly* const* F, size_t n, int** B_out, int* d_out,
+                      GBPoly*** G_out, size_t* nG_out, int* dim_out) {
+    (void)F; (void)n; *B_out = NULL; *d_out = 0; *G_out = NULL; *nG_out = 0; *dim_out = 0;
+    return 0;
 }
 
 int gb_flint_lex_inexact(GBPoly* const* F, size_t n, long bits,
