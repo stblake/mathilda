@@ -501,6 +501,16 @@ static void test_crctable_polynomial_hyperbolic(void) {
         "- x/Cosh[2 x]^4]", "0", 0);
 }
 
+static void test_impulse_machine_shift(void) {
+    assert_eval_eq("Integrate[DiracDelta[x - 0.5], {x, 0, 1}]", "1", 0);
+    assert_eval_eq("Integrate[DiracDelta[x - 1/2], {x, 0, 1}]", "1", 0);
+    assert_eval_eq("Integrate[x DiracDelta[2 x - 1.0], {x, 0, 1}]", "0.25", 0);
+    assert_eval_eq("Integrate[DiracDelta[x - 1.5], {x, 0, 1}]", "0", 0);
+    assert_eval_eq("Integrate[DiracDelta[x^2 - 0.25], {x, 0, 1}]", "1.0", 0);
+    assert_eval_eq("Integrate[Sin[t - x] DiracDelta[x - 2.5], {x, 0, t}, Assumptions -> t > 0]",
+                   "HeavisideTheta[-2.5 + t] Sin[-2.5 + t]", 0);
+}
+
 /* Linearity distributes a product over a sum factor (try_linearity).  Integrate
  * is linear, so c (g + h) integrates term-by-term; without this the un-distributed
  * product Times[E^{-9x}, Plus[...]] of exponentials took the exponential-
@@ -857,6 +867,7 @@ void test_integrate_dispatch(void) {
     TEST(test_arctanh_real_branch);
     TEST(test_root_kernel_keeps_radicals);
     TEST(test_linearity_distributes_product);
+    TEST(test_impulse_machine_shift);
     TEST(test_step_and_impulse_indefinite);
     TEST(test_definite_only_methods_on_indefinite);
     TEST(test_exp_log_recombination);
