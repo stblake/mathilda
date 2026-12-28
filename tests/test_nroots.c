@@ -641,6 +641,65 @@ static void test_sparse_edges(void) {
     ASSERT_TRUE("Length[NSolve[x^1001 + x + 1 == 0, x, Reals]] == 1");
 }
 
+/* Complex coefficients through the adaptive engine (complex double,
+ * double-double and MPFR phases), against independent 60-digit solves. */
+#define NR_VS60(p, n, opts, tol) \
+    "Module[{a = x /. NSolve[" p " == 0, x" opts "], b = x /. NSolve[" p " == 0, x, WorkingPrecision -> 60]}, " \
+    "Length[a] == Exponent[" p ", x] && Length[a] >= " n " - 1 && Max[Table[If[a[[i]] == 0, 0, Min[Abs[SetPrecision[a[[i]], 60] - b]]/Abs[a[[i]]]], {i, Length[a]}]] < " tol "]"
+static void test_complex_adaptive(void) {
+    /* Dense Gaussian-integer coefficients, degrees 10 and 200: 2 ulp. */
+    ASSERT_TRUE(NR_VS60("Sum[(Mod[7 k^2 + 3, 19] - 9 + I (Mod[5 k^3 + 1, 17] - 8)) x^k, {k, 0, 10}]", "10", "", "2^-51"));
+    ASSERT_TRUE(NR_VS60("Sum[(Mod[7 k^2 + 3, 19] - 9 + I (Mod[5 k^3 + 1, 17] - 8)) x^k, {k, 0, 200}]", "200", "", "2^-51"));
+    /* The complex path was the LAPACK companion matrix: now the engine's. */
+    ASSERT_TRUE("Module[{s = Internal`NRootsEngineStats[]}, "
+                "NSolve[Sum[(Mod[7 k^2 + 3, 19] - 9 + I (Mod[5 k^3 + 1, 17] - 8)) x^k, {k, 0, 60}] == 0, x]; "
+                "(\"DenseSolves\" /. Internal`NRootsEngineStats[]) > (\"DenseSolves\" /. s)]");
+    /* Rational complex parts, Wilkinson-type imaginary shifts, a huge spread. */
+    ASSERT_TRUE(NR_VS60("Sum[(1/(k + 1) + I k/7) x^k, {k, 0, 30}]", "30", "", "2^-51"));
+    ASSERT_TRUE(NR_VS60("Expand[Product[x - k I, {k, 1, 15}]]", "15", "", "2^-50"));
+    ASSERT_TRUE(NR_VS60("x^50 + (10^100 + I) x^3 + I 10^-50", "50", "", "2^-51"));
+    /* Machine and 40-digit complex coefficients (solved at their exact value). */
+    ASSERT_TRUE(NR_VS60("Sum[(N[Sin[k]] + I N[Cos[3 k]]) x^k, {k, 0, 60}]", "60", "", "2^-50"));
+    ASSERT_TRUE(NR_VS60("Sum[(N[Sin[k], 40] + I N[Cos[3 k], 40]) x^k, {k, 0, 40}]", "40", "", "2^-50"));
+    /* WorkingPrecision 30 / 50. */
+    ASSERT_TRUE(NR_VS60("Sum[(Mod[7 k^2 + 3, 19] - 9 + I (Mod[5 k^3 + 1, 17] - 8)) x^k, {k, 0, 60}]", "60",
+                        ", WorkingPrecision -> 30", "10^-29"));
+    ASSERT_TRUE(NR_VS60("Sum[(Mod[7 k^2 + 3, 19] - 9 + I (Mod[5 k^3 + 1, 17] - 8)) x^k, {k, 0, 40}]", "40",
+                        ", WorkingPrecision -> 50", "10^-49"));
+    /* Lacunary complex: the sparse path. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^2000 + I x + 1 == 0, x]}, Length[r] == 2000 && "
+                NR_RELSTEP("x^2000 + I x + 1", "40") " < 2^-50 && Length[Union[Round[r, 10.^-10]]] == 2000]");
+}
+
+/* Edge cases of complex input: zero imaginary parts, real up to a unit,
+ * purely imaginary, a zero constant term, multiple roots, inexact clusters. */
+static void test_complex_edges(void) {
+    /* Purely imaginary coefficients and (1 + 2 I) times a real polynomial:
+     * the real path's roots, conjugate pairs exactly conjugate. */
+    ASSERT_TRUE("(x /. NSolve[I x^3 + 2 I == 0, x]) == (x /. NSolve[x^3 + 2 == 0, x])");
+    ASSERT_TRUE("Module[{r = x /. NSolve[(1 + 2 I) (x^5 - 3 x + 1) == 0, x]}, "
+                "r == (x /. NSolve[x^5 - 3 x + 1 == 0, x]) && "
+                "Sort[Select[r, Im[#] > 0 &]] == Sort[Conjugate[Select[r, Im[#] < 0 &]]]]");
+    ASSERT_TRUE("(x /. NSolve[(1. + 0. I) x^4 - (2. + 0. I) == 0, x]) == (x /. NSolve[x^4 - 2. == 0, x])");
+    /* A zero constant term: the root 0, the rest from the engine. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^3 (x^40 + I x + 2) == 0, x]}, Length[r] == 43 && "
+                "Count[r, _?(# == 0 &)] == 3 && Module[{q = Select[r, # != 0 &]}, "
+                "Max[Abs[(x^40 + I x + 2 /. x -> SetPrecision[#, 40])]/(Abs[40 x^39 + I /. x -> SetPrecision[#, 40]] Abs[#]) & /@ q] < 2^-50]]");
+    /* Multiple complex roots of exact input: squarefree factors over Q(i),
+     * identical copies. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[Expand[(x - I)^3 (x + 2 - I)^2 (x - 5)] == 0, x]}, "
+                "Length[r] == 6 && Count[r, _?(Abs[# - I] < 10^-15 &)] == 3 && "
+                "Count[r, _?(Abs[# + 2 - I] < 10^-15 &)] == 2]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[Expand[(x^20 + I x + 1)^2 (x - 3 I)^3] == 0, x]}, "
+                "Length[r] == 43 && Length[Union[r]] == 21]");
+    /* An inexact cluster: the 4-fold root at its mean. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[Expand[(x - (1.1 + 0.5 I))^4] == 0, x]}, "
+                "Length[r] == 4 && Length[Union[r]] == 1 && Abs[r[[1]] - (1.1 + 0.5 I)] < 10^-14]");
+    /* Linear and quadratic complex input. */
+    ASSERT_TRUE("Abs[(x /. NSolve[(2 + I) x - (1 + 3 I) == 0, x])[[1]] - (1 + I)] < 10^-15");
+    ASSERT_TRUE("Max[Abs[Sort[x /. NSolve[x^2 + I == 0, x]] - Sort[{(1 - I)/Sqrt[2], -(1 - I)/Sqrt[2]}]]] < 10^-15");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -673,6 +732,8 @@ int main(void) {
     TEST(test_binomial_closed_form);
     TEST(test_sparse_lacunary);
     TEST(test_sparse_edges);
+    TEST(test_complex_adaptive);
+    TEST(test_complex_edges);
 
     printf("All nroots_tests passed.\n");
     return 0;

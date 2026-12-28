@@ -54,6 +54,13 @@
 #include <flint/fmpz.h>
 #include <flint/fmpz_poly.h>
 #include <flint/fmpz_poly_factor.h>
+#include <flint/nmod_poly.h>
+#include <flint/fmpz_vec.h>
+#include <flint/fmpq_poly.h>
+#include <flint/nf.h>
+#include <flint/nf_elem.h>
+#include <flint/gr.h>
+#include <flint/gr_poly.h>
 #endif
 
 /* ------------------------------------------------------------------ *
@@ -250,6 +257,52 @@ static ZUPoly* nr_coeffs_to_zupoly(Expr** coeffs, int d) {
     return z;
 }
 
+/* A complex polynomial with exactly convertible coefficients as Gaussian
+ * integers: (re[k] + i im[k]) = L c_k, L the lcm of every denominator (same
+ * roots).  Machine and MPFR parts are taken at their exact dyadic value, as
+ * for real coefficients. */
+typedef struct { int d; mpz_t* re; mpz_t* im; } NrGauss;
+
+static void nr_gauss_free(NrGauss* g) {
+    if (!g) return;
+    for (int k = 0; k <= g->d; k++) { mpz_clear(g->re[k]); mpz_clear(g->im[k]); }
+    free(g->re); free(g->im); free(g);
+}
+
+static NrGauss* nr_coeffs_to_gauss(Expr** coeffs, int d) {
+    int m = 2 * (d + 1);
+    mpz_t* num = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)m);
+    mpz_t* den = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)m);
+    for (int j = 0; j < m; j++) { mpz_init(num[j]); mpz_init_set_ui(den[j], 1); }
+    bool ok = true;
+    for (int k = 0; k <= d && ok; k++) {
+        Expr *a = coeffs[k], *b = NULL;
+        Expr *re, *im;
+        if (is_complex(coeffs[k], &re, &im)) { a = re; b = im; }
+        if (!nr_exact_rational(a, num[2 * k], den[2 * k])) ok = false;
+        if (ok && b && !nr_exact_rational(b, num[2 * k + 1], den[2 * k + 1])) ok = false;
+    }
+    NrGauss* g = NULL;
+    if (ok) {
+        mpz_t L, f; mpz_init_set_ui(L, 1); mpz_init(f);
+        for (int j = 0; j < m; j++) mpz_lcm(L, L, den[j]);
+        g = (NrGauss*)malloc(sizeof(NrGauss));
+        g->d = d;
+        g->re = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)(d + 1));
+        g->im = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)(d + 1));
+        for (int k = 0; k <= d; k++) {
+            mpz_divexact(f, L, den[2 * k]);
+            mpz_init(g->re[k]); mpz_mul(g->re[k], num[2 * k], f);
+            mpz_divexact(f, L, den[2 * k + 1]);
+            mpz_init(g->im[k]); mpz_mul(g->im[k], num[2 * k + 1], f);
+        }
+        mpz_clear(L); mpz_clear(f);
+    }
+    for (int j = 0; j < m; j++) { mpz_clear(num[j]); mpz_clear(den[j]); }
+    free(num); free(den);
+    return g;
+}
+
 /* ------------------------------------------------------------------ *
  *  Coefficient extraction:  equation + var -> NrPoly at working prec
  *
@@ -260,10 +313,11 @@ static ZUPoly* nr_coeffs_to_zupoly(Expr** coeffs, int d) {
  * ------------------------------------------------------------------ */
 static NrPoly* nr_build_poly(Expr* equation, Expr* var, mpfr_prec_t wp,
                              bool* was_constant, bool* constant_zero,
-                             ZUPoly** out_zpoly) {
+                             ZUPoly** out_zpoly, NrGauss** out_gauss) {
     *was_constant = false;
     *constant_zero = false;
     if (out_zpoly) *out_zpoly = NULL;
+    if (out_gauss) *out_gauss = NULL;
 
     /* The equation is evaluated before NRoots sees it, so a numeric (in)equality
      * may already have collapsed:  1 == 0 -> False,  1 == 1 -> True. */
@@ -354,6 +408,9 @@ static NrPoly* nr_build_poly(Expr* equation, Expr* var, mpfr_prec_t wp,
      * and the adaptive-precision engine: rational coefficients are cleared
      * of denominators (same roots). */
     if (out_zpoly && !fail) *out_zpoly = nr_coeffs_to_zupoly(coeffs, d);
+    /* Non-real exact (or exactly convertible) coefficients: Gaussian
+     * integers for the adaptive engine. */
+    if (out_gauss && !fail && !(out_zpoly && *out_zpoly)) *out_gauss = nr_coeffs_to_gauss(coeffs, d);
     for (int k = 0; k <= d; k++) expr_free(coeffs[k]);
     free(coeffs);
     expr_free(expanded);
@@ -821,7 +878,7 @@ static int nr_solve_exact(const ZUPoly* zp, NrMethod method, int max_iter,
                 frc = 0;
             } else
             frc = (di - z0 >= 1)
-                ? nr_aberth_exact((const mpz_t*)(facs[k]->c + z0), di - z0,
+                ? nr_aberth_exact((const mpz_t*)(facs[k]->c + z0), NULL, di - z0,
                                   target_bits, fr, wp, &unc)
                 : 0;
             if (frc == 0) {
@@ -847,6 +904,282 @@ static int nr_solve_exact(const ZUPoly* zp, NrMethod method, int max_iter,
     free(facs); free(mults);
     if (rc == 0 && fill != d) rc = -1;
     return rc;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Complex (Gaussian-integer) coefficients
+ *
+ *  The adaptive engine runs on c_k = re_k + i im_k directly (complex
+ *  double / double-double / MPFR evaluation, the same certification).  Its
+ *  certificates assume simple roots, so the polynomial is first shown
+ *  squarefree modulo a prime P = 1 (mod 4), where i maps to a square root of
+ *  -1: reduction Z[i] -> F_P is a ring map that keeps the degree, so a
+ *  squarefree image means a nonzero discriminant over Q(i).  A polynomial
+ *  that fails the test at three primes is decomposed over Q(i) (FLINT's
+ *  generic squarefree factorisation over the number field Q(i)); without
+ *  FLINT it goes to the fixed-precision engines.
+ * ------------------------------------------------------------------ */
+
+static uint64_t nr_powmod(uint64_t b, uint64_t e, uint64_t P) {
+    uint64_t r = 1;
+    b %= P;
+    while (e) {
+        if (e & 1) r = r * b % P;      /* operands < 2^31: no overflow */
+        b = b * b % P;
+        e >>= 1;
+    }
+    return r;
+}
+
+/* A square root of -1 modulo the prime P = 1 (mod 4): c^((P-1)/4) for the
+ * first quadratic non-residue c. */
+static uint64_t nr_sqrtm1(uint64_t P) {
+    for (uint64_t c = 2;; c++)
+        if (nr_powmod(c, (P - 1) / 2, P) == P - 1) return nr_powmod(c, (P - 1) / 4, P);
+}
+
+#ifndef USE_FLINT
+/* Degree of gcd(a, b) over F_P (a, b reduced, destroyed). */
+static int nr_gcd_degree_modp(uint64_t* a, int da, uint64_t* b, int db, uint64_t P) {
+    while (da >= 0 && a[da] == 0) da--;
+    while (db >= 0 && b[db] == 0) db--;
+    while (db >= 0) {
+        /* a <- a mod b */
+        uint64_t inv = nr_powmod(b[db], P - 2, P);
+        while (da >= db) {
+            uint64_t q = a[da] * inv % P;
+            for (int j = 0; j <= db; j++)
+                a[da - db + j] = (a[da - db + j] + (P - q) * b[j]) % P;
+            while (da >= 0 && a[da] == 0) da--;
+        }
+        uint64_t* t = a; a = b; b = t;
+        int td = da; da = db; db = td;
+    }
+    return da;
+}
+#endif
+
+/* Is sum (re_k + i im_k) x^k (degree n >= 1) squarefree over Q(i)?  1 if
+ * shown so modulo one of three primes; 0 otherwise (not squarefree, or three
+ * unlucky primes -- either way the caller decomposes). */
+static int nr_gauss_squarefree(const mpz_t* re, const mpz_t* im, int n) {
+    static const uint64_t primes[3] = { UINT64_C(2147483629), UINT64_C(2147483549),
+                                        UINT64_C(2147483497) };
+    int result = 0;
+    uint64_t* f = (uint64_t*)malloc(sizeof(uint64_t) * (size_t)(n + 1));
+    uint64_t* g = (uint64_t*)malloc(sizeof(uint64_t) * (size_t)(n + 1));
+    for (int pi = 0; pi < 3 && !result; pi++) {
+        uint64_t P = primes[pi], sq = nr_sqrtm1(P);   /* i mod P */
+        for (int k = 0; k <= n; k++) {
+            uint64_t a = mpz_fdiv_ui(re[k], (unsigned long)P);
+            uint64_t b = mpz_fdiv_ui(im[k], (unsigned long)P);
+            f[k] = (a + b * sq % P) % P;
+        }
+        if (f[n] == 0) continue;
+        for (int k = 0; k < n; k++) g[k] = (uint64_t)(k + 1) % P * f[k + 1] % P;
+#ifdef USE_FLINT
+        nmod_poly_t A, B, G;
+        nmod_poly_init(A, (mp_limb_t)P); nmod_poly_init(B, (mp_limb_t)P); nmod_poly_init(G, (mp_limb_t)P);
+        for (int k = 0; k <= n; k++) nmod_poly_set_coeff_ui(A, k, (ulong)f[k]);
+        for (int k = 0; k < n; k++) nmod_poly_set_coeff_ui(B, k, (ulong)g[k]);
+        nmod_poly_gcd(G, A, B);
+        if (nmod_poly_degree(G) == 0) result = 1;
+        nmod_poly_clear(A); nmod_poly_clear(B); nmod_poly_clear(G);
+#else
+        if (nr_gcd_degree_modp(f, n, g, n - 1, P) == 0) result = 1;
+#endif
+    }
+    free(f); free(g);
+    return result;
+}
+
+/* Roots of a squarefree Gaussian-integer polynomial (degree n >= 1, leading
+ * coefficient nonzero): zero roots, a binomial in closed form, otherwise the
+ * adaptive engine.  0 or -1 (engine decline). */
+static int nr_gauss_solve_sqfree(const mpz_t* re, const mpz_t* im, int n, long target_bits,
+                                 mpfr_prec_t wp, ncpx* roots, int* unc) {
+    int z0 = 0;
+    while (z0 < n && mpz_sgn(re[z0]) == 0 && mpz_sgn(im[z0]) == 0) z0++;
+    for (int i = n - z0; i < n; i++) ncpx_set_ui(&roots[i], 0);
+    int m = n - z0, nz = 0;
+    if (m == 0) return 0;
+    for (int k = z0 + 1; k < n; k++) if (mpz_sgn(re[k]) || mpz_sgn(im[k])) nz++;
+    if (nz == 0) {
+        ncpx a, b;
+        ncpx_init(&a, wp); ncpx_init(&b, wp);
+        mpfr_set_z(a.re, re[n], MPFR_RNDN); mpfr_set_z(a.im, im[n], MPFR_RNDN);
+        mpfr_set_z(b.re, re[z0], MPFR_RNDN); mpfr_set_z(b.im, im[z0], MPFR_RNDN);
+        nr_binomial_roots(&a, &b, m, roots, wp);
+        ncpx_clear(&a); ncpx_clear(&b);
+        return 0;
+    }
+    int u = 0;
+    int rc = nr_aberth_exact((const mpz_t*)(re + z0), (const mpz_t*)(im + z0), m,
+                             target_bits, roots, wp, &u);
+    *unc += u;
+    return rc;
+}
+
+#ifdef USE_FLINT
+/* Squarefree decomposition over Q(i): fills the factors (Gaussian integers,
+ * denominators cleared) and multiplicities.  -1 when FLINT declines. */
+static int nr_gauss_sqfree_decompose(const mpz_t* re, const mpz_t* im, int n,
+                                     NrGauss*** facs_out, int** mults_out, int* nf_out) {
+    fmpq_poly_t mod, q;
+    fmpq_poly_init(mod); fmpq_poly_init(q);
+    fmpq_poly_set_coeff_si(mod, 2, 1); fmpq_poly_set_coeff_si(mod, 0, 1);   /* X^2 + 1 */
+    /* The context owns its number field (gr_ctx_clear frees it); its data
+     * slot is the nf_struct pointer. */
+    gr_ctx_t ctx; gr_ctx_init_nf(ctx, mod);
+    nf_struct* nf = (nf_struct*)gr_ctx_data_as_ptr(ctx);
+    gr_poly_t F; gr_poly_init(F, ctx);
+    nf_elem_t e; nf_elem_init(e, nf);
+    fmpz_t fz; fmpz_init(fz);
+    fmpq_t fq; fmpq_init(fq);
+    int status = GR_SUCCESS;
+    for (int k = 0; k <= n; k++) {
+        fmpq_poly_zero(q);
+        fmpz_set_mpz(fz, re[k]); fmpq_poly_set_coeff_fmpz(q, 0, fz);
+        fmpz_set_mpz(fz, im[k]); fmpq_poly_set_coeff_fmpz(q, 1, fz);
+        nf_elem_set_fmpq_poly(e, q, nf);
+        status |= gr_poly_set_coeff_scalar(F, k, e, ctx);
+    }
+    gr_ptr c = gr_heap_init(ctx);
+    gr_poly_vec_t fac; gr_poly_vec_init(fac, 0, ctx);
+    fmpz_vec_t ex; fmpz_vec_init(ex, 0);
+    status |= gr_poly_factor_squarefree(c, fac, ex, F, ctx);
+    int rc = -1;
+    if (status == GR_SUCCESS) {
+        int nfac = (int)fac->length;
+        NrGauss** facs = (NrGauss**)malloc(sizeof(NrGauss*) * (size_t)(nfac ? nfac : 1));
+        int* mults = (int*)malloc(sizeof(int) * (size_t)(nfac ? nfac : 1));
+        mpz_t L, num, den, f;
+        mpz_init(L); mpz_init(num); mpz_init(den); mpz_init(f);
+        for (int i = 0; i < nfac; i++) {
+            gr_poly_struct* P = gr_poly_vec_entry_ptr(fac, i, ctx);
+            int dg = (int)gr_poly_length(P, ctx) - 1;
+            NrGauss* G = (NrGauss*)malloc(sizeof(NrGauss));
+            G->d = dg;
+            G->re = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)(dg + 1));
+            G->im = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)(dg + 1));
+            /* two passes: the lcm of the denominators, then the numerators */
+            mpz_set_ui(L, 1);
+            for (int pass = 0; pass < 2; pass++)
+                for (int k = 0; k <= dg; k++) {
+                    status |= gr_poly_get_coeff_scalar(e, P, k, ctx);
+                    nf_elem_get_fmpq_poly(q, e, nf);
+                    for (int part = 0; part < 2; part++) {
+                        fmpq_poly_get_coeff_fmpq(fq, q, part);
+                        fmpz_get_mpz(num, fmpq_numref(fq));
+                        fmpz_get_mpz(den, fmpq_denref(fq));
+                        if (pass == 0) { mpz_lcm(L, L, den); continue; }
+                        mpz_divexact(f, L, den);
+                        mpz_t* dst = part ? &G->im[k] : &G->re[k];
+                        mpz_init(*dst);
+                        mpz_mul(*dst, num, f);
+                    }
+                }
+            facs[i] = G;
+            mults[i] = (int)fmpz_get_si(ex->entries + i);
+        }
+        mpz_clear(L); mpz_clear(num); mpz_clear(den); mpz_clear(f);
+        *facs_out = facs; *mults_out = mults; *nf_out = nfac;
+        rc = 0;
+    }
+    fmpz_vec_clear(ex);
+    gr_poly_vec_clear(fac, ctx);
+    gr_heap_clear(c, ctx);
+    fmpq_clear(fq); fmpz_clear(fz);
+    nf_elem_clear(e, nf);
+    gr_poly_clear(F, ctx);
+    gr_ctx_clear(ctx);
+    fmpq_poly_clear(mod); fmpq_poly_clear(q);
+    return rc;
+}
+#endif
+
+/* Exact complex coefficients.  A polynomial that is real up to a unit
+ * (c_k conj(c_m) real for every k, c_m the first nonzero coefficient:
+ * purely imaginary coefficients, (1 + 2 I) times a real polynomial) is
+ * solved as the real polynomial sum Re(c_k conj c_m) x^k -- the same roots,
+ * by the real path, conjugate pairs exact (*is_real = 1).  Otherwise the
+ * squarefree factors go to the complex adaptive engine.  Returns 0, or -1
+ * for the fixed-precision fallback. */
+static int nr_solve_gauss(const NrGauss* g, NrMethod method, int max_iter, mpfr_prec_t wp,
+                          long target_bits, ncpx* roots, bool want_machine,
+                          int* uncertified, bool* certified, int* is_real) {
+    int d = g->d;
+    *uncertified = 0; *certified = true; *is_real = 0;
+    if (!(method == NR_AUTO || method == NR_ABERTH) || d < 1) return -1;
+    int m0 = 0;
+    while (m0 <= d && mpz_sgn(g->re[m0]) == 0 && mpz_sgn(g->im[m0]) == 0) m0++;
+    if (m0 > d || (mpz_sgn(g->re[d]) == 0 && mpz_sgn(g->im[d]) == 0)) return -1;
+    bool prop = true;
+    mpz_t a, b;
+    mpz_init(a); mpz_init(b);
+    for (int k = m0; k <= d && prop; k++) {
+        mpz_mul(a, g->im[k], g->re[m0]);
+        mpz_mul(b, g->re[k], g->im[m0]);
+        if (mpz_cmp(a, b) != 0) prop = false;     /* Im(c_k conj c_m) != 0 */
+    }
+    if (prop) {
+        ZUPoly* z = zupoly_new(d + 1);
+        for (int k = 0; k <= d; k++) {
+            mpz_mul(a, g->re[k], g->re[m0]);
+            mpz_addmul(a, g->im[k], g->im[m0]);
+            zupoly_setcoef(z, k, a);
+        }
+        zupoly_normalize(z);
+        mpz_clear(a); mpz_clear(b);
+        int rc = (d >= 2) ? nr_solve_exact(z, method, max_iter, wp, target_bits, roots,
+                                           want_machine, uncertified, certified)
+                          : -1;
+        if (d == 1) {
+            /* -c_0/c_1, real */
+            mpfr_t t; mpfr_init2(t, wp + 64);
+            mpfr_set_z(roots[0].re, *zupoly_getcoef(z, 0), MPFR_RNDN);
+            mpfr_set_z(t, *zupoly_getcoef(z, 1), MPFR_RNDN);
+            mpfr_div(roots[0].re, roots[0].re, t, MPFR_RNDN);
+            mpfr_neg(roots[0].re, roots[0].re, MPFR_RNDN);
+            mpfr_set_zero(roots[0].im, 1);
+            mpfr_clear(t);
+            rc = 0;
+        }
+        zupoly_free(z);
+        if (rc == 0) *is_real = 1;
+        return rc;
+    }
+    mpz_clear(a); mpz_clear(b);
+    if (nr_gauss_squarefree(g->re, g->im, d))
+        return nr_gauss_solve_sqfree((const mpz_t*)g->re, (const mpz_t*)g->im, d,
+                                     target_bits, wp, roots, uncertified);
+#ifdef USE_FLINT
+    NrGauss** facs = NULL; int* mults = NULL; int nf = 0;
+    if (nr_gauss_sqfree_decompose((const mpz_t*)g->re, (const mpz_t*)g->im, d,
+                                  &facs, &mults, &nf) != 0)
+        return -1;
+    int fill = 0, rc = 0;
+    for (int k = 0; k < nf && rc == 0; k++) {
+        int di = facs[k]->d;
+        if (di <= 0) continue;
+        ncpx* fr = (ncpx*)malloc(sizeof(ncpx) * (size_t)di);
+        for (int j = 0; j < di; j++) ncpx_init(&fr[j], wp);
+        rc = nr_gauss_solve_sqfree((const mpz_t*)facs[k]->re, (const mpz_t*)facs[k]->im, di,
+                                   target_bits, wp, fr, uncertified);
+        if (rc == 0)
+            for (int j = 0; j < di; j++)
+                for (int r = 0; r < mults[k]; r++)
+                    if (fill < d) ncpx_set(&roots[fill++], &fr[j]);
+        for (int j = 0; j < di; j++) ncpx_clear(&fr[j]);
+        free(fr);
+    }
+    for (int k = 0; k < nf; k++) nr_gauss_free(facs[k]);
+    free(facs); free(mults);
+    if (rc == 0 && fill != d) rc = -1;
+    return rc;
+#else
+    return -1;
+#endif
 }
 
 /* ------------------------------------------------------------------ *
@@ -1712,9 +2045,11 @@ Expr* builtin_nroots(Expr* res) {
 
     bool was_constant = false, constant_zero = false;
     ZUPoly* zp = NULL;
-    NrPoly* p = nr_build_poly(equation, var, wp, &was_constant, &constant_zero, &zp);
+    NrGauss* gz = NULL;
+    NrPoly* p = nr_build_poly(equation, var, wp, &was_constant, &constant_zero, &zp, &gz);
     if (!p) {
         if (zp) zupoly_free(zp);
+        nr_gauss_free(gz);
         if (was_constant)
             return expr_new_symbol(constant_zero ? SYM_True : SYM_False);
         return NULL;  /* diagnostic already emitted */
@@ -1733,10 +2068,17 @@ Expr* builtin_nroots(Expr* res) {
     int poly_is_real;
     int n_uncert = 0;
     bool exact_certified = false;
+    int greal = 0;
     if (zp && zp->deg == d && d >= 2
         && nr_solve_exact(zp, opts.method, max_iter, wp, solve_bits, roots,
                           want_machine, &n_uncert, &exact_certified) == 0) {
         rc = 0; poly_is_real = 1;
+    } else if (gz && gz->d == d && d >= 2
+               && nr_solve_gauss(gz, opts.method, max_iter, wp, solve_bits, roots,
+                                 want_machine, &n_uncert, &exact_certified, &greal) == 0) {
+        /* Complex coefficients through the adaptive engine (zgeev, the
+         * companion path below, only on a decline). */
+        rc = 0; poly_is_real = greal;
     } else {
         exact_certified = false;
         rc = nr_solve(p, opts.method, max_iter, wp, roots, want_machine);
@@ -1782,6 +2124,7 @@ Expr* builtin_nroots(Expr* res) {
                         : exact_certified ? NR_CLUSTER_NONE : NR_CLUSTER_WINDOW;
 
     if (zp) zupoly_free(zp);
+    nr_gauss_free(gz);
 
     if (rc != 0) {
         nr_warn("conv", "root-finding did not converge.");

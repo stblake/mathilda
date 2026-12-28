@@ -2215,6 +2215,30 @@ path (a test hook). The conjugate pairing and the inexact-input condition
 estimate also run in `O(n log n)` / `O(t)` per root (both were `O(n^2)`, most
 of the time at degree `10^4`).
 
+**Complex coefficients** run through the same adaptive engine. Gaussian
+rational, machine and arbitrary-precision complex coefficients are taken at
+their exact (dyadic) value and cleared of denominators to Gaussian integers
+`re_k + i im_k`; the double, double-double and MPFR phases evaluate complex
+coefficients by complex Horner (compensated: the imaginary coefficient sum is
+one more error-free transformation, the bound one bit wider) or by the sparse
+evaluator, with the same Newton-quotient certification, exponent scaling and
+Newton-polygon starts on `|c_k|`. A polynomial that is real up to a unit
+(`c_k conj(c_m)` real for all `k`: purely imaginary coefficients, `(1 + 2 I)`
+times a real polynomial, zero imaginary parts) is solved as the real polynomial
+`Re(c_k conj c_m)`, with exactly conjugate pairs. The engine's certificates
+assume simple roots, so the polynomial is first shown squarefree modulo a prime
+`P = 1 (mod 4)` (where `i` is a square root of `-1`; the reduction keeps the
+degree, so a squarefree image means a nonzero discriminant over `Q(i)`); one
+that fails at three primes is decomposed over `Q(i)` by FLINT's squarefree
+factorisation in the number field, and its factors' roots are emitted with
+their multiplicities (`Expand[(x - I)^3 (x + 2 - I)^2 (x - 5)]` gives `I` three
+times exactly). The LAPACK companion matrix (`zgeev`) is kept only as the
+fallback for an engine decline (root radii beyond `2^+-800` of each other) and,
+without FLINT, for a non-squarefree exact complex polynomial. Random dense
+Gaussian-integer polynomials of degree 200 / 400 / 800 take 0.010 / 0.042 /
+0.12 s (degree 200 was 0.27 s), every root within 2 ulp of a 60-digit solve;
+`x^10000 + (2 + I) x^37 - 2 I` takes 0.17 s.
+
 ### Methods (`Method -> …`)
 
 | Method | Algorithm |

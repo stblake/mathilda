@@ -301,8 +301,11 @@ typedef struct {
 
 typedef struct {
     int          n;
-    const mpz_t* z;         /* exact integer coefficients c[0..n]          */
-    double*      cm;        /* DPE mantissas of c_k (signed)               */
+    const mpz_t* z;         /* exact integer coefficients c[0..n] (real    */
+    const mpz_t* zi;        /* parts) and imaginary parts (NULL if real)   */
+    int          cplx;      /* zi != NULL                                  */
+    double*      cm;        /* DPE mantissas of c_k (signed; real part)    */
+    double*      ci;        /* imaginary mantissas (same exponent), or 0   */
     long*        ce;        /* DPE exponents                               */
     double*      acm;       /* |cm|                                        */
     CoefLevel*   lev;       /* cache, index = prec / 64                    */
@@ -317,7 +320,9 @@ typedef struct {
     long         demax;
     double*      dc;
     double*      dl;
-    double*      dac;       /* |dc[k]|                                     */
+    double*      dci;       /* imaginary parts (complex input), else NULL  */
+    double*      dli;
+    double*      dac;       /* |dc[k] + i dci[k]|                          */
     /* Sparse mode (sparse != 0, see ad_choose_sparse): every evaluation runs
      * over the t nonzero terms only, z^gap by binary powering. */
     int          sparse;
@@ -345,37 +350,43 @@ static mpfr_t* ad_coeffs(AdState* st, mpfr_prec_t P) {
     CoefLevel* L = &st->lev[idx];
     if (!L->c) {
         L->prec = P;
-        if (st->sparse) {
-            /* c_j at [j], e_j c_j at [t + j] (each rounded once). */
-            int t = st->t;
-            L->c = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)(2 * t));
-            mpz_t m; mpz_init(m);
-            for (int j = 0; j < t; j++) {
-                long k = st->se[j];
-                mpfr_init2(L->c[j], P);
-                mpfr_set_z(L->c[j], st->z[k], MPFR_RNDN);
-                mpfr_mul_2si(L->c[j], L->c[j], st->sig * k, MPFR_RNDN);
-                mpz_mul_ui(m, st->z[k], (unsigned long)k);
-                mpfr_init2(L->c[t + j], P);
-                mpfr_set_z(L->c[t + j], m, MPFR_RNDN);
-                mpfr_mul_2si(L->c[t + j], L->c[t + j], st->sig * k, MPFR_RNDN);
+        int cells = st->sparse ? 2 * st->t : st->n + 1;
+        L->c = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)(cells * (st->cplx ? 2 : 1)));
+        for (int part = 0; part < (st->cplx ? 2 : 1); part++) {
+            const mpz_t* src = part ? st->zi : st->z;
+            mpfr_t* dst = L->c + (size_t)part * (size_t)cells;
+            if (st->sparse) {
+                /* c_j at [j], e_j c_j at [t + j] (each rounded once); the
+                 * imaginary parts in the second half. */
+                int t = st->t;
+                mpz_t m; mpz_init(m);
+                for (int j = 0; j < t; j++) {
+                    long k = st->se[j];
+                    mpfr_init2(dst[j], P);
+                    mpfr_set_z(dst[j], src[k], MPFR_RNDN);
+                    mpfr_mul_2si(dst[j], dst[j], st->sig * k, MPFR_RNDN);
+                    mpz_mul_ui(m, src[k], (unsigned long)k);
+                    mpfr_init2(dst[t + j], P);
+                    mpfr_set_z(dst[t + j], m, MPFR_RNDN);
+                    mpfr_mul_2si(dst[t + j], dst[t + j], st->sig * k, MPFR_RNDN);
+                }
+                mpz_clear(m);
+            } else {
+                for (int k = 0; k <= st->n; k++) {
+                    mpfr_init2(dst[k], P);
+                    mpfr_set_z(dst[k], src[k], MPFR_RNDN);
+                    if (st->sig) mpfr_mul_2si(dst[k], dst[k], st->sig * (long)k, MPFR_RNDN);
+                }
             }
-            mpz_clear(m);
-            return L->c;
-        }
-        L->c = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)(st->n + 1));
-        for (int k = 0; k <= st->n; k++) {
-            mpfr_init2(L->c[k], P);
-            mpfr_set_z(L->c[k], st->z[k], MPFR_RNDN);
-            if (st->sig) mpfr_mul_2si(L->c[k], L->c[k], st->sig * (long)k, MPFR_RNDN);
         }
     }
     return L->c;
 }
 
-/* Number of MPFR cells in one coefficient level. */
+/* Number of MPFR cells in one coefficient level (real parts, then the
+ * imaginary parts of complex input). */
 static int ad_level_cells(const AdState* st) {
-    return st->sparse ? 2 * st->t : st->n + 1;
+    return (st->sparse ? 2 * st->t : st->n + 1) * (st->cplx ? 2 : 1);
 }
 
 /* log2 of  sum_k |c_k| r^k  (r = |z| > 0), by DPE Horner on |c_k|. */
@@ -402,7 +413,7 @@ static void ad_eval_dpe(const AdState* st, double zr, double zi, Dpe* p, Dpe* d)
         /* b = b*z + c_k */
         double br = b.re * zr - b.im * zi, bi = b.re * zi + b.im * zr;
         b.re = br; b.im = bi;
-        Dpe c = { st->cm[k], 0.0, st->ce[k] };
+        Dpe c = { st->cm[k], st->cplx ? st->ci[k] : 0.0, st->ce[k] };
         dpe_add(&b, &c);
         dpe_norm(&b);
     }
@@ -430,15 +441,16 @@ typedef struct { Dpe N; double lp, ld, lab; } AdEval;
 static void ad_eval_dbl(const AdState* st, double zr, double zi, AdEval* out) {
     int n = st->n;
     const double* c = st->dc;
+    const double* ci = st->dci;           /* NULL: real coefficients */
     const double* ac = st->dac;
     double r = hypot(zr, zi);
     double sr, si, dr = 0.0, di = 0.0, A;
     if (r <= 1.0) {
-        sr = c[n]; si = 0.0; A = ac[n];
+        sr = c[n]; si = ci ? ci[n] : 0.0; A = ac[n];
         for (int k = n - 1; k >= 0; k--) {
             double tr = dr * zr - di * zi + sr, ti = dr * zi + di * zr + si;
             dr = tr; di = ti;
-            tr = sr * zr - si * zi + c[k]; ti = sr * zi + si * zr;
+            tr = sr * zr - si * zi + c[k]; ti = sr * zi + si * zr + (ci ? ci[k] : 0.0);
             sr = tr; si = ti;
             A = A * r + ac[k];
         }
@@ -451,11 +463,11 @@ static void ad_eval_dbl(const AdState* st, double zr, double zi, AdEval* out) {
         return;
     }
     double wr = zr / r / r, wi = -zi / r / r, rw = 1.0 / r;
-    sr = c[0]; si = 0.0; A = ac[0];
+    sr = c[0]; si = ci ? ci[0] : 0.0; A = ac[0];
     for (int k = 1; k <= n; k++) {
         double tr = dr * wr - di * wi + sr, ti = dr * wi + di * wr + si;
         dr = tr; di = ti;
-        tr = sr * wr - si * wi + c[k]; ti = sr * wi + si * wr;
+        tr = sr * wr - si * wi + c[k]; ti = sr * wi + si * wr + (ci ? ci[k] : 0.0);
         sr = tr; si = ti;
         A = A * rw + ac[k];
     }
@@ -501,15 +513,16 @@ static inline void ad_two_prod_s(double a, double b, double bh, double bl,
  * of ~gamma_4n^2 A, as if computed in twice the working precision.  The
  * derivative (only a correction needs it) and A = sum |a_j| |t|^j are plain
  * double. */
-static void ad_comp_horner(int n, const double* cf, const double* cl, const double* ac,
-                           double tr, double ti,
+static void ad_comp_horner(int n, const double* cf, const double* cl, const double* cfi,
+                           const double* cli, const double* ac, double tr, double ti,
                            double* hr, double* hi, double* er, double* ei,
                            double* dr_out, double* di_out, double* A_out) {
     double trh, trl, tih, til;
     ad_split(tr, &trh, &trl);
     ad_split(ti, &tih, &til);
     double rt = hypot(tr, ti);
-    double sr = cf[0], si = 0.0, Er = cl[0], Ei = 0.0, dr = 0.0, di = 0.0, A = ac[0];
+    double sr = cf[0], si = cfi ? cfi[0] : 0.0, Er = cl[0], Ei = cfi ? cli[0] : 0.0;
+    double dr = 0.0, di = 0.0, A = ac[0];
     for (int k = 1; k <= n; k++) {
         double x;
         x = dr * tr - di * ti + sr; di = dr * ti + di * tr + si; dr = x;
@@ -521,8 +534,10 @@ static void ad_comp_horner(int n, const double* cf, const double* cl, const doub
         ad_two_sum(p1, -p2, &ur, &e5);
         ad_two_sum(p3, p4, &ui, &e6);
         ad_two_sum(ur, cf[k], &nr, &e7);
+        double e8 = 0.0, lim = 0.0;
+        if (cfi) { double ni; ad_two_sum(ui, cfi[k], &ni, &e8); ui = ni; lim = cli[k]; }
         /* the local errors, carried by a plain Horner of their own */
-        double lr = e1 - e2 + e5 + e7 + cl[k], li = e3 + e4 + e6;
+        double lr = e1 - e2 + e5 + e7 + cl[k], li = e3 + e4 + e6 + e8 + lim;
         x = Er * tr - Ei * ti + lr; Ei = Er * ti + Ei * tr + li; Er = x;
         sr = nr; si = ui;
         A = A * rt + ac[k];
@@ -536,6 +551,7 @@ static void ad_comp_horner(int n, const double* cf, const double* cl, const doub
  * the bound.  `rev` holds the coefficients in reversed Horner order (c_0
  * first) for the |z| > 1 orientation; `fwd` in forward order (c_n first). */
 static void ad_eval_comp(const AdState* st, const double* fwd, const double* fwdl,
+                         const double* fwdi, const double* fwdli,
                          const double* fwda, double zhr, double zhi, double zlr,
                          double zli, AdEval* out, double* leb) {
     int n = st->n;
@@ -543,9 +559,10 @@ static void ad_eval_comp(const AdState* st, const double* fwd, const double* fwd
     double hr, hi, er, ei, dr, di, A;
     /* gamma_4n^2-type bound for the compensated sum, plus the Taylor and
      * derivative terms of the dd point and the reversal (all O(n^2) u^2 A). */
-    double lfac = log2(32.0 * (double)n * (double)n + 8.0 * (double)n + 64.0) - 106.0;
+    double lfac = log2(32.0 * (double)n * (double)n + 8.0 * (double)n + 64.0) - 106.0
+                + (st->cplx ? 1.0 : 0.0);   /* complex coefficients: one more sum a step */
     if (r <= 1.0) {
-        ad_comp_horner(n, fwd, fwdl, fwda, zhr, zhi, &hr, &hi, &er, &ei, &dr, &di, &A);
+        ad_comp_horner(n, fwd, fwdl, fwdi, fwdli, fwda, zhr, zhi, &hr, &hi, &er, &ei, &dr, &di, &A);
         double tr = er + (zlr * dr - zli * di), ti = ei + (zlr * di + zli * dr);
         double pr = hr + tr, pi = hi + ti;
         out->lp = log2(hypot(pr, pi));
@@ -570,7 +587,7 @@ static void ad_eval_comp(const AdState* st, const double* fwd, const double* fwd
     double fr = ((1.0 - a1) + a2) - (b1 - b2) - (zlr * whr - zli * whi);
     double fi = -(a3 + a4) - (b3 + b4) - (zlr * whi + zli * whr);
     double wlr = whr * fr - whi * fi, wli = whr * fi + whi * fr;
-    ad_comp_horner(n, st->dc, st->dl, st->dac, whr, whi, &hr, &hi, &er, &ei, &dr, &di, &A);
+    ad_comp_horner(n, st->dc, st->dl, st->dci, st->dli, st->dac, whr, whi, &hr, &hi, &er, &ei, &dr, &di, &A);
     double tr = er + (wlr * dr - wli * di), ti = ei + (wlr * di + wli * dr);
     double qr = hr + tr, qi = hi + ti;
     double ur = (double)n * qr - (whr * dr - whi * di);
@@ -593,8 +610,41 @@ static void ad_eval_comp(const AdState* st, const double* fwd, const double* fwd
  * and the quotient Q of p by (X^2 - t X + s) has coefficients b_2..b_n, so
  *     p'(z) = (z - conj z) Q(z) + b_1,  Q(z) by the same recurrence.
  * Outputs are written to pr, pi, dr, di (initialised by the caller at P). */
+/* r = a b in MPFR (r distinct from a and b; t1, t2 scratch at r's
+ * precision). */
+static void ad_mpc_mul(mpfr_t rr, mpfr_t ri, mpfr_srcptr ar, mpfr_srcptr ai,
+                       mpfr_srcptr br, mpfr_srcptr bi, mpfr_t t1) {
+    mpfr_mul(rr, ar, br, MPFR_RNDN);
+    mpfr_mul(t1, ai, bi, MPFR_RNDN);
+    mpfr_sub(rr, rr, t1, MPFR_RNDN);
+    mpfr_mul(ri, ar, bi, MPFR_RNDN);
+    mpfr_mul(t1, ai, br, MPFR_RNDN);
+    mpfr_add(ri, ri, t1, MPFR_RNDN);
+}
+
+/* Complex coefficients: complex Horner, b <- b z + c_k, d <- d z + b (an
+ * error within the same 8 n^2 u A factor as the Clenshaw form). */
+static void ad_eval_mp_cplx(AdState* st, mpfr_srcptr x, mpfr_srcptr y, mpfr_prec_t P,
+                            mpfr_t pr, mpfr_t pi, mpfr_t dr, mpfr_t di) {
+    mpfr_t* c = ad_coeffs(st, P);
+    int n = st->n;
+    mpfr_t* ci = c + (n + 1);
+    mpfr_t ur, ui, t1;
+    mpfr_inits2(P, ur, ui, t1, (mpfr_ptr)0);
+    mpfr_set(pr, c[n], MPFR_RNDN); mpfr_set(pi, ci[n], MPFR_RNDN);
+    mpfr_set_zero(dr, 1); mpfr_set_zero(di, 1);
+    for (int k = n - 1; k >= 0; k--) {
+        ad_mpc_mul(ur, ui, dr, di, x, y, t1);
+        mpfr_add(dr, ur, pr, MPFR_RNDN); mpfr_add(di, ui, pi, MPFR_RNDN);
+        ad_mpc_mul(ur, ui, pr, pi, x, y, t1);
+        mpfr_add(pr, ur, c[k], MPFR_RNDN); mpfr_add(pi, ui, ci[k], MPFR_RNDN);
+    }
+    mpfr_clears(ur, ui, t1, (mpfr_ptr)0);
+}
+
 static void ad_eval_mp(AdState* st, mpfr_srcptr x, mpfr_srcptr y, mpfr_prec_t P,
                        mpfr_t pr, mpfr_t pi, mpfr_t dr, mpfr_t di) {
+    if (st->cplx) { ad_eval_mp_cplx(st, x, y, P, pr, pi, dr, di); return; }
     mpfr_t* c = ad_coeffs(st, P);
     int n = st->n;
     mpfr_t t, s, b0, b1, b2, e0, e1, e2, u;
@@ -751,17 +801,6 @@ static void ad_sp_eval_dd(const AdState* st, double zhr, double zhi, double zlr,
     ad_sp_finish(st, &zd, &p, &s1, ad_sp_K(st, 16.0, 3.0), -106.0, o);
 }
 
-/* r = a b in MPFR (r distinct from a and b; t1, t2 scratch at r's
- * precision). */
-static void ad_mpc_mul(mpfr_t rr, mpfr_t ri, mpfr_srcptr ar, mpfr_srcptr ai,
-                       mpfr_srcptr br, mpfr_srcptr bi, mpfr_t t1) {
-    mpfr_mul(rr, ar, br, MPFR_RNDN);
-    mpfr_mul(t1, ai, bi, MPFR_RNDN);
-    mpfr_sub(rr, rr, t1, MPFR_RNDN);
-    mpfr_mul(ri, ar, bi, MPFR_RNDN);
-    mpfr_mul(t1, ai, br, MPFR_RNDN);
-    mpfr_add(ri, ri, t1, MPFR_RNDN);
-}
 
 /* Sparse evaluation in MPFR at precision P: p(z) and S1 = z p'(z) as DPE
  * (the callers need only their logarithms and the quotient), with the error
@@ -786,8 +825,11 @@ static void ad_sp_eval_mp(AdState* st, mpfr_srcptr x, mpfr_srcptr y, mpfr_prec_t
     mpfr_ptr br = st->sw[0], bi = st->sw[1], Zr = st->sw[2], Zi = st->sw[3];
     mpfr_ptr rr = st->sw[4], ri = st->sw[5], ur = st->sw[6], ui = st->sw[7], t1 = st->sw[8];
     mpfr_ptr p0r = st->sw[9], p0i = st->sw[10], p1r = st->sw[11], p1i = st->sw[12];
-    mpfr_set(p0r, c[t - 1], MPFR_RNDN); mpfr_set_zero(p0i, 1);
-    mpfr_set(p1r, c[2 * t - 1], MPFR_RNDN); mpfr_set_zero(p1i, 1);
+    mpfr_t* cim = st->cplx ? c + 2 * t : NULL;      /* imaginary parts */
+    mpfr_set(p0r, c[t - 1], MPFR_RNDN);
+    mpfr_set(p1r, c[2 * t - 1], MPFR_RNDN);
+    if (cim) { mpfr_set(p0i, cim[t - 1], MPFR_RNDN); mpfr_set(p1i, cim[2 * t - 1], MPFR_RNDN); }
+    else { mpfr_set_zero(p0i, 1); mpfr_set_zero(p1i, 1); }
     for (int j = t - 2; j >= 0; j--) {
         long g = st->se[j + 1] - st->se[j];
         /* Z = z^g, right-to-left binary powering. */
@@ -807,9 +849,11 @@ static void ad_sp_eval_mp(AdState* st, mpfr_srcptr x, mpfr_srcptr y, mpfr_prec_t
         }
         /* b0 = b0 Z + c_j,  b1 = b1 Z + e_j c_j */
         ad_mpc_mul(rr, ri, p0r, p0i, Zr, Zi, t1);
-        mpfr_add(p0r, rr, c[j], MPFR_RNDN); mpfr_set(p0i, ri, MPFR_RNDN);
+        mpfr_add(p0r, rr, c[j], MPFR_RNDN);
+        if (cim) mpfr_add(p0i, ri, cim[j], MPFR_RNDN); else mpfr_set(p0i, ri, MPFR_RNDN);
         ad_mpc_mul(rr, ri, p1r, p1i, Zr, Zi, t1);
-        mpfr_add(p1r, rr, c[t + j], MPFR_RNDN); mpfr_set(p1i, ri, MPFR_RNDN);
+        mpfr_add(p1r, rr, c[t + j], MPFR_RNDN);
+        if (cim) mpfr_add(p1i, ri, cim[t + j], MPFR_RNDN); else mpfr_set(p1i, ri, MPFR_RNDN);
     }
     Dpe z, p, s1;
     ad_mp_to_dpe(x, y, &z);
@@ -843,7 +887,7 @@ static void ad_mp_to_ddpe(mpfr_srcptr re, mpfr_srcptr im, DDpe* out) {
 /* Build the term list of the scaled polynomial (after st->sig is fixed). */
 static void ad_sparse_setup(AdState* st) {
     int n = st->n, t = 0;
-    for (int k = 0; k <= n; k++) if (mpz_sgn(st->z[k])) t++;
+    for (int k = 0; k <= n; k++) if (st->acm[k] != 0.0) t++;
     st->t = t;
     st->se = (long*)malloc(sizeof(long) * (size_t)t);
     st->spc = (Dpe*)malloc(sizeof(Dpe) * (size_t)t);
@@ -851,26 +895,35 @@ static void ad_sparse_setup(AdState* st) {
     st->sdc = (DDpe*)malloc(sizeof(DDpe) * (size_t)t);
     st->sdd = (DDpe*)malloc(sizeof(DDpe) * (size_t)t);
     st->slac = (double*)malloc(sizeof(double) * (size_t)t);
-    mpfr_t v; mpfr_init2(v, 128);
+    mpfr_t v, w; mpfr_inits2(128, v, w, (mpfr_ptr)0);
     mpz_t m; mpz_init(m);
     int j = 0;
     for (int k = 0; k <= n; k++) {
-        if (!mpz_sgn(st->z[k])) continue;
+        if (st->acm[k] == 0.0) continue;
         st->se[j] = k;
         mpfr_set_z(v, st->z[k], MPFR_RNDN);
         mpfr_mul_2si(v, v, st->sig * (long)k, MPFR_RNDN);
-        ad_mp_to_ddpe(v, NULL, &st->sdc[j]);
+        if (st->cplx) {
+            mpfr_set_z(w, st->zi[k], MPFR_RNDN);
+            mpfr_mul_2si(w, w, st->sig * (long)k, MPFR_RNDN);
+        }
+        ad_mp_to_ddpe(v, st->cplx ? w : NULL, &st->sdc[j]);
         mpz_mul_ui(m, st->z[k], (unsigned long)k);
         mpfr_set_z(v, m, MPFR_RNDN);
         mpfr_mul_2si(v, v, st->sig * (long)k, MPFR_RNDN);
-        ad_mp_to_ddpe(v, NULL, &st->sdd[j]);
+        if (st->cplx) {
+            mpz_mul_ui(m, st->zi[k], (unsigned long)k);
+            mpfr_set_z(w, m, MPFR_RNDN);
+            mpfr_mul_2si(w, w, st->sig * (long)k, MPFR_RNDN);
+        }
+        ad_mp_to_ddpe(v, st->cplx ? w : NULL, &st->sdd[j]);
         st->spc[j] = ddpe_to_dpe(&st->sdc[j]);
         st->spd[j] = ddpe_to_dpe(&st->sdd[j]);
         st->slac[j] = dpe_log2abs(&st->spc[j]);
         j++;
     }
     mpz_clear(m);
-    mpfr_clear(v);
+    mpfr_clears(v, w, (mpfr_ptr)0);
     st->sK = 0.0;
     for (j = 0; j + 1 < t; j++)
         st->sK += (double)(ad_pow_mults(st->se[j + 1] - st->se[j]) + 1);
@@ -886,8 +939,8 @@ static int ad_initial_points(const AdState* st, double* zr, double* zi) {
     int* hull = (int*)malloc(sizeof(int) * (size_t)(n + 1));
     int np = 0, hn = 0, ok = 1;
     for (int k = 0; k <= n; k++) {
-        if (st->cm[k] == 0.0) continue;
-        lk[np] = log2(fabs(st->cm[k])) + (double)st->ce[k];
+        if (st->acm[k] == 0.0) continue;
+        lk[np] = log2(st->acm[k]) + (double)st->ce[k];
         kk[np] = k; np++;
     }
     for (int i = 0; i < np; i++) {
@@ -1487,7 +1540,7 @@ static int ad_choose_sparse(const AdState* st) {
 static long ad_spread(const AdState* st, long sig) {
     long mn = LONG_MAX, mx = LONG_MIN;
     for (int k = 0; k <= st->n; k++) {
-        if (st->cm[k] == 0.0) continue;
+        if (st->acm[k] == 0.0) continue;
         long e = st->ce[k] + sig * (long)k;
         if (e < mn) mn = e;
         if (e > mx) mx = e;
@@ -1503,8 +1556,8 @@ static bool ad_radius_range(const AdState* st, long sig, double* rmin, double* r
     int* kk = (int*)malloc(sizeof(int) * (size_t)(n + 1));
     int* hull = (int*)malloc(sizeof(int) * (size_t)(n + 1));
     for (int k = 0; k <= n; k++) {
-        if (st->cm[k] == 0.0) continue;
-        lk[np] = log2(fabs(st->cm[k])) + (double)(st->ce[k] + sig * (long)k);
+        if (st->acm[k] == 0.0) continue;
+        lk[np] = log2(st->acm[k]) + (double)(st->ce[k] + sig * (long)k);
         kk[np] = k; np++;
     }
     for (int i = 0; i < np; i++) {
@@ -1538,7 +1591,7 @@ static void ad_state_free(AdState* st) {
     }
     free(st->lev);
     free(st->cm); free(st->acm); free(st->ce);
-    free(st->dc); free(st->dl); free(st->dac);
+    free(st->dc); free(st->dl); free(st->dac); free(st->ci); free(st->dci); free(st->dli);
     free(st->se); free(st->spc); free(st->spd); free(st->sdc); free(st->sdd);
     free(st->slac);
     if (st->swz) for (int q = 0; q < 14; q++) mpfr_clear(st->sw[q]);
@@ -1547,21 +1600,37 @@ static void ad_state_free(AdState* st) {
 /* ------------------------------------------------------------------ *
  *  Driver
  * ------------------------------------------------------------------ */
-static int ad_solve(const mpz_t* coef, int n, long target_bits,
+/* c_k = coef[k] + i coefi[k] (coefi NULL: real) is zero. */
+static int ad_coef_zero(const mpz_t* coef, const mpz_t* coefi, long k) {
+    return mpz_sgn(coef[k]) == 0 && (!coefi || mpz_sgn(coefi[k]) == 0);
+}
+
+static int ad_solve(const mpz_t* coef, const mpz_t* coefi, int n, long target_bits,
                     ncpx* roots, mpfr_prec_t wp, int* uncertified) {
     if (uncertified) *uncertified = 0;
-    if (n < 1 || mpz_sgn(coef[n]) == 0 || mpz_sgn(coef[0]) == 0) return -1;
+    if (n < 1 || ad_coef_zero(coef, coefi, n) || ad_coef_zero(coef, coefi, 0)) return -1;
 
     AdState st;
     memset(&st, 0, sizeof st);
-    st.n = n; st.z = coef;
+    st.n = n; st.z = coef; st.zi = coefi; st.cplx = coefi != NULL;
     st.cm = (double*)malloc(sizeof(double) * (size_t)(n + 1));
     st.acm = (double*)malloc(sizeof(double) * (size_t)(n + 1));
     st.ce = (long*)malloc(sizeof(long) * (size_t)(n + 1));
+    if (st.cplx) st.ci = (double*)malloc(sizeof(double) * (size_t)(n + 1));
     for (int k = 0; k <= n; k++) {
-        long e = 0;
+        long e = 0, ei = 0;
         double m = mpz_sgn(coef[k]) ? mpz_get_d_2exp(&e, coef[k]) : 0.0;
-        st.cm[k] = m; st.acm[k] = fabs(m); st.ce[k] = e;
+        if (st.cplx) {
+            /* (re, im) mantissas over the larger of the two exponents. */
+            double mi = mpz_sgn(coefi[k]) ? mpz_get_d_2exp(&ei, coefi[k]) : 0.0;
+            if (m == 0.0) e = ei;
+            else if (mi != 0.0 && ei > e) { m = ldexp(m, (int)(e - ei > -1100 ? e - ei : -1100)); e = ei; }
+            else if (mi != 0.0) mi = ldexp(mi, (int)(ei - e > -1100 ? ei - e : -1100));
+            st.ci[k] = mi;
+            st.cm[k] = m; st.acm[k] = hypot(m, mi); st.ce[k] = e;
+        } else {
+            st.cm[k] = m; st.acm[k] = fabs(m); st.ce[k] = e;
+        }
     }
     st.log2n2 = log2(8.0 * (double)n * (double)n);
 
@@ -1569,7 +1638,7 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
      * as given (before the exponent scaling below). */
     double maxbits = 0.0;
     for (int k = 0; k <= n; k++) {
-        double b = (st.cm[k] != 0.0) ? (double)st.ce[k] : 0.0;
+        double b = (st.acm[k] != 0.0) ? (double)st.ce[k] : 0.0;
         if (b > maxbits) maxbits = b;
     }
 
@@ -1582,7 +1651,7 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
     {
         long emn = LONG_MAX, emx = LONG_MIN;
         for (int k = 0; k <= n; k++) {
-            if (st.cm[k] == 0.0) continue;
+            if (st.acm[k] == 0.0) continue;
             if (st.ce[k] < emn) emn = st.ce[k];
             if (st.ce[k] > emx) emx = st.ce[k];
         }
@@ -1609,7 +1678,7 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
             best += (long)floor(0.5 * (rmin + rmax) + 0.5);
         st.sig = best;
         if (best != 0)
-            for (int k = 0; k <= n; k++) if (st.cm[k] != 0.0) st.ce[k] += best * (long)k;
+            for (int k = 0; k <= n; k++) if (st.acm[k] != 0.0) st.ce[k] += best * (long)k;
     }
 
     /* Double mode when the scaled coefficients fit one double exponent range
@@ -1617,7 +1686,7 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
     {
         long emn = LONG_MAX, emx = LONG_MIN;
         for (int k = 0; k <= n; k++) {
-            if (st.cm[k] == 0.0) continue;
+            if (st.acm[k] == 0.0) continue;
             if (st.ce[k] < emn) emn = st.ce[k];
             if (st.ce[k] > emx) emx = st.ce[k];
         }
@@ -1627,17 +1696,29 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
             st.dc = (double*)malloc(sizeof(double) * (size_t)(n + 1));
             st.dl = (double*)malloc(sizeof(double) * (size_t)(n + 1));
             st.dac = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            if (st.cplx) {
+                st.dci = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+                st.dli = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            }
             mpfr_t v; mpfr_init2(v, 160);
             for (int k = 0; k <= n; k++) {
-                if (st.cm[k] == 0.0) { st.dc[k] = st.dl[k] = st.dac[k] = 0.0; continue; }
-                st.dc[k] = ldexp(st.cm[k], (int)(st.ce[k] - emx));
-                /* lo part: the rest of c_k 2^(sig k - emx) (to 160 bits; the
-                 * remainder is far below the compensated bound) */
-                mpfr_set_z(v, coef[k], MPFR_RNDN);
-                mpfr_mul_2si(v, v, st.sig * (long)k - emx, MPFR_RNDN);
-                mpfr_sub_d(v, v, st.dc[k], MPFR_RNDN);
-                st.dl[k] = mpfr_get_d(v, MPFR_RNDN);
-                st.dac[k] = fabs(st.dc[k]);
+                if (st.acm[k] == 0.0) {
+                    st.dc[k] = st.dl[k] = st.dac[k] = 0.0;
+                    if (st.cplx) st.dci[k] = st.dli[k] = 0.0;
+                    continue;
+                }
+                for (int part = 0; part < (st.cplx ? 2 : 1); part++) {
+                    double* hi = part ? st.dci : st.dc;
+                    double* lo = part ? st.dli : st.dl;
+                    hi[k] = ldexp(part ? st.ci[k] : st.cm[k], (int)(st.ce[k] - emx));
+                    /* lo part: the rest of c_k 2^(sig k - emx) (to 160 bits;
+                     * the remainder is far below the compensated bound) */
+                    mpfr_set_z(v, part ? coefi[k] : coef[k], MPFR_RNDN);
+                    mpfr_mul_2si(v, v, st.sig * (long)k - emx, MPFR_RNDN);
+                    mpfr_sub_d(v, v, hi[k], MPFR_RNDN);
+                    lo[k] = mpfr_get_d(v, MPFR_RNDN);
+                }
+                st.dac[k] = st.cplx ? hypot(st.dc[k], st.dci[k]) : fabs(st.dc[k]);
             }
             mpfr_clear(v);
         }
@@ -1661,9 +1742,9 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
 
     /* ---- 0. Real roots, largest first, while the polynomial looks
      * real-rooted (all of them for an orthogonal polynomial). ---- */
-    /* (Not in sparse mode: a lacunary polynomial has at most 2t - 1 real
+    /* (Not for complex coefficients, nor in sparse mode: a lacunary polynomial has at most 2t - 1 real
      * roots, and the walk's dense evaluations would cost O(n) each.) */
-    int nfound = st.sparse ? 0 : ad_real_walk(&st, T, Tp, xr);
+    int nfound = (st.sparse || st.cplx) ? 0 : ad_real_walk(&st, T, Tp, xr);
 
     double* zr = (double*)malloc(sizeof(double) * (size_t)n);
     double* zi = (double*)malloc(sizeof(double) * (size_t)n);
@@ -1793,18 +1874,26 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
      * phase needed two or three ~100-bit evaluations a root.  A root it
      * cannot certify (ill-conditioned, clustered, or stalling) continues
      * in the MPFR phase from the double-double iterate. ---- */
-    double lfac_c = log2(32.0 * (double)n * (double)n + 8.0 * (double)n + 64.0) - 106.0;
+    double lfac_c = log2(32.0 * (double)n * (double)n + 8.0 * (double)n + 64.0) - 106.0
+                  + (st.cplx ? 1.0 : 0.0);
     if (st.sparse) lfac_c = log2(1.01 * ad_sp_K(&st, 16.0, 3.0)) - 106.0;
     if ((st.dmode || st.sparse) && -lfac_c - (double)(T + 2) >= 8.0) {
         double* fwd = NULL;
         double* fwdl = NULL;
+        double* fwdi = NULL;
+        double* fwdli = NULL;
         double* fwda = NULL;
         if (!st.sparse) {
             fwd = (double*)malloc(sizeof(double) * (size_t)(n + 1));
             fwdl = (double*)malloc(sizeof(double) * (size_t)(n + 1));
             fwda = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            if (st.cplx) {
+                fwdi = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+                fwdli = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            }
             for (int k = 0; k <= n; k++) {
                 fwd[k] = st.dc[n - k]; fwdl[k] = st.dl[n - k]; fwda[k] = st.dac[n - k];
+                if (st.cplx) { fwdi[k] = st.dci[n - k]; fwdli[k] = st.dli[n - k]; }
             }
         }
         double lnd = log2((double)n * (double)n + 1.0) - 53.0;   /* p' bound */
@@ -1823,7 +1912,7 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
                     ev.N = sv.N; ev.lp = sv.lp; ev.ld = sv.ld; ev.lab = sv.lab;
                     leb = sv.leb;
                 } else {
-                    ad_eval_comp(&st, fwd, fwdl, fwda, zhr, zhi, zlr, zli, &ev, &leb);
+                    ad_eval_comp(&st, fwd, fwdl, fwdi, fwdli, fwda, zhr, zhi, zlr, zli, &ev, &leb);
                     if (!(ev.ld > ev.lab - lz + lnd + 8.0)) break;   /* p' unresolved */
                 }
                 if (ev.lp <= leb + 8.0) {
@@ -1857,7 +1946,7 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
             if (ok) done[i] = 1;
             else P[i] = 128;      /* the compensated evaluation did not suffice */
         }
-        free(fwd); free(fwdl); free(fwda);
+        free(fwd); free(fwdl); free(fwda); free(fwdi); free(fwdli);
     }
 
     /* ---- 2. Multiprecision phase. ---- */
@@ -1957,42 +2046,50 @@ static int ad_solve(const mpz_t* coef, int n, long target_bits,
  *  removes the g-fold symmetry that slows Aberth (iterates spread over g
  *  equivalent sectors).
  * ------------------------------------------------------------------ */
-int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
+int nr_aberth_exact(const mpz_t* coef, const mpz_t* coefi, int n, long target_bits,
                     ncpx* roots, mpfr_prec_t wp, int* uncertified) {
     if (uncertified) *uncertified = 0;
-    if (n < 1 || mpz_sgn(coef[n]) == 0 || mpz_sgn(coef[0]) == 0) return -1;
+    if (n < 1 || ad_coef_zero(coef, coefi, n) || ad_coef_zero(coef, coefi, 0)) return -1;
     long g = 0;
     for (int k = 1; k <= n; k++) {
-        if (!mpz_sgn(coef[k])) continue;
+        if (ad_coef_zero(coef, coefi, k)) continue;
         long a = g, b = k;
         while (b) { long r = a % b; a = b; b = r; }
         g = a;
         if (g == 1) break;
     }
-    if (g <= 1) return ad_solve(coef, n, target_bits, roots, wp, uncertified);
+    if (g <= 1) return ad_solve(coef, coefi, n, target_bits, roots, wp, uncertified);
     g_ad_stats[4]++;
 
     int m = (int)(n / g);
     /* Shallow read-only views of the coefficients of q. */
     mpz_t* qc = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)(m + 1));
-    for (int j = 0; j <= m; j++) qc[j][0] = coef[(long)j * g][0];
+    mpz_t* qi = coefi ? (mpz_t*)malloc(sizeof(mpz_t) * (size_t)(m + 1)) : NULL;
+    for (int j = 0; j <= m; j++) {
+        qc[j][0] = coef[(long)j * g][0];
+        if (qi) qi[j][0] = coefi[(long)j * g][0];
+    }
     ncpx* yr = (ncpx*)malloc(sizeof(ncpx) * (size_t)m);
     for (int j = 0; j < m; j++) ncpx_init(&yr[j], wp);
     int rc;
     if (m == 1) {
-        /* y = -c_0 / c_g, exactly rounded. */
-        mpfr_set_z(yr[0].re, qc[0], MPFR_RNDN);
-        mpfr_t d; mpfr_init2(d, wp + 64);
-        mpfr_set_z(d, qc[1], MPFR_RNDN);
-        mpfr_div(yr[0].re, yr[0].re, d, MPFR_RNDN);
-        mpfr_neg(yr[0].re, yr[0].re, MPFR_RNDN);
-        mpfr_set_zero(yr[0].im, 1);
-        mpfr_clear(d);
+        /* y = -c_0 / c_g (complex division at wp + 64, then rounded). */
+        ncpx a, b;
+        ncpx_init(&a, wp + 64); ncpx_init(&b, wp + 64);
+        mpfr_set_z(a.re, qc[0], MPFR_RNDN); mpfr_set_z(b.re, qc[1], MPFR_RNDN);
+        if (qi) { mpfr_set_z(a.im, qi[0], MPFR_RNDN); mpfr_set_z(b.im, qi[1], MPFR_RNDN); }
+        else { mpfr_set_zero(a.im, 1); mpfr_set_zero(b.im, 1); }
+        ncpx q; ncpx_init(&q, wp + 64);
+        ncpx_div(&q, &a, &b, wp + 64);
+        mpfr_neg(yr[0].re, q.re, MPFR_RNDN);
+        mpfr_neg(yr[0].im, q.im, MPFR_RNDN);
+        if (!qi) mpfr_set_zero(yr[0].im, 1);
+        ncpx_clear(&a); ncpx_clear(&b); ncpx_clear(&q);
         rc = 0;
     } else {
-        rc = ad_solve((const mpz_t*)qc, m, target_bits, yr, wp, uncertified);
+        rc = ad_solve((const mpz_t*)qc, (const mpz_t*)qi, m, target_bits, yr, wp, uncertified);
     }
-    free(qc);
+    free(qc); free(qi);
     if (rc == 0) {
         if (uncertified) *uncertified *= (int)g;
         int lg = 0;
