@@ -1595,9 +1595,19 @@ static const char* HR_TIDY_DEF[] = {
      * explicit around D and folded back after, so no rule on Derivative
      * itself is installed: a SubValue on Derivative would be visible to
      * every user of SubValues[Derivative]. */
-    "Hrep`dth[Hrep`e_] := (Hrep`w D[Hrep`e /. Hrep`I[Hrep`n_, Hrep`w] :>"
-    " Hrep`w^(-Hrep`n/2) BesselI[Hrep`n, 2 Sqrt[Hrep`w]], Hrep`w]) /."
-    " BesselI[Hrep`m_, 2 Sqrt[Hrep`w]] :> Hrep`w^(Hrep`m/2) Hrep`I[Hrep`m, Hrep`w]",
+    /* Hrep`L[nu, w] = w^(-(nu+1)/2) L_nu(2 sqrt w)
+     *              = sum w^k/(Gamma(k+3/2) Gamma(k+nu+3/2)),
+     * the Struve kernel, entire in w like Hrep`I. Its derivative carries the
+     * inhomogeneous term of the Struve equation, a rational function of w,
+     * once the powers of w are collected. At a negated argument it is named
+     * by StruveH, since (-u)^(-(nu+1)/2) L_nu(2 sqrt(-u)) = u^(-(nu+1)/2)
+     * H_nu(2 sqrt u) term by term in the series. */
+    "Hrep`dth[Hrep`e_] := (Hrep`w D[Hrep`e /. {Hrep`I[Hrep`n_, Hrep`w] :>"
+    " Hrep`w^(-Hrep`n/2) BesselI[Hrep`n, 2 Sqrt[Hrep`w]], Hrep`L[Hrep`n_, Hrep`w] :>"
+    " Hrep`w^(-(Hrep`n + 1)/2) StruveL[Hrep`n, 2 Sqrt[Hrep`w]]}, Hrep`w]) /."
+    " {BesselI[Hrep`m_, 2 Sqrt[Hrep`w]] :> Hrep`w^(Hrep`m/2) Hrep`I[Hrep`m, Hrep`w],"
+    " StruveL[Hrep`m_, 2 Sqrt[Hrep`w]] :> Hrep`w^((Hrep`m + 1)/2) Hrep`L[Hrep`m, Hrep`w]} /."
+    " Power[Hrep`w, Hrep`p_] :> Power[Hrep`w, Expand[Hrep`p]]",
     "Hrep`Ired[Hrep`e_] := Module[{Hrep`ks = DeleteDuplicates[Cases[Hrep`e, Hrep`I[_, _], {0, Infinity}]],"
     " Hrep`g, Hrep`r = Hrep`e},"
     "  Hrep`g = GatherBy[Hrep`ks, {#[[2]], If[IntegerQ[#[[1]]], 0, #[[1]] - Floor[#[[1]]]]} &];"
@@ -1606,9 +1616,15 @@ static const char* HR_TIDY_DEF[] = {
     "      (Hrep`I[Hrep`n - 2, Hrep`x] - (Hrep`n - 1) Hrep`I[Hrep`n - 1, Hrep`x])/Hrep`x],"
     "   {Hrep`gg, Hrep`g}]; Hrep`r]",
     "Hrep`Inamed[Hrep`e_] := Hrep`e /. {"
-    " Hrep`I[Hrep`n_, Hrep`x_] /; MatchQ[Hrep`x, Times[-1, _] | Times[_?Negative, _]] :>"
+    " Hrep`I[Hrep`n_, Hrep`x_] /; Hrep`neg[Hrep`x] :>"
     "   With[{Hrep`u = -Hrep`x}, Hrep`u^(-Hrep`n/2) BesselJ[Hrep`n, 2 Sqrt[Hrep`u]]],"
-    " Hrep`I[Hrep`n_, Hrep`x_] :> Hrep`x^(-Hrep`n/2) BesselI[Hrep`n, 2 Sqrt[Hrep`x]]}",
+    " Hrep`I[Hrep`n_, Hrep`x_] :> Hrep`x^(-Hrep`n/2) BesselI[Hrep`n, 2 Sqrt[Hrep`x]],"
+    " Hrep`L[Hrep`n_, Hrep`x_] /; Hrep`neg[Hrep`x] :>"
+    "   With[{Hrep`u = -Hrep`x}, Hrep`u^(-(Hrep`n + 1)/2) StruveH[Hrep`n, 2 Sqrt[Hrep`u]]],"
+    " Hrep`L[Hrep`n_, Hrep`x_] :> Hrep`x^(-(Hrep`n + 1)/2) StruveL[Hrep`n, 2 Sqrt[Hrep`x]]}",
+    /* a negated argument: -u, or a negative number times u, or a negative number */
+    "Hrep`neg[Hrep`x_] := MatchQ[Hrep`x, Times[-1, _] | Times[_?Negative, __]] ||"
+    " (NumericQ[Hrep`x] && TrueQ[Hrep`x < 0])",
     /* A coefficient: factored over one denominator; when it carries a
      * radical, Simplify merges (z - 1)/Sqrt[1 - z] into -Sqrt[1 - z]. */
     "Hrep`co[Hrep`c_] := With[{Hrep`f = Factor[Together[Hrep`c]]},"
@@ -1627,6 +1643,14 @@ static const char* HR_TIDY_DEF[] = {
     " StruveL[Hrep`n_Integer /; Hrep`n >= 2, Hrep`x_] :>"
     "   StruveL[Hrep`n - 2, Hrep`x] - 2 (Hrep`n - 1)/Hrep`x StruveL[Hrep`n - 1, Hrep`x]"
     "   - (Hrep`x/2)^(Hrep`n - 1)/(Sqrt[Pi] Gamma[Hrep`n + 1/2]),"
+    /* StruveH, DLMF 11.4.23:
+     *   H_(nu-1) + H_(nu+1) = (2 nu/x) H_nu + (x/2)^nu/(Sqrt[Pi] Gamma[nu + 3/2]). */
+    " StruveH[Hrep`n_Integer /; Hrep`n >= 2, Hrep`x_] :>"
+    "   2 (Hrep`n - 1)/Hrep`x StruveH[Hrep`n - 1, Hrep`x] - StruveH[Hrep`n - 2, Hrep`x]"
+    "   + (Hrep`x/2)^(Hrep`n - 1)/(Sqrt[Pi] Gamma[Hrep`n + 1/2]),"
+    " StruveH[Hrep`n_Integer /; Hrep`n < 0, Hrep`x_] :>"
+    "   2 (Hrep`n + 1)/Hrep`x StruveH[Hrep`n + 1, Hrep`x] - StruveH[Hrep`n + 2, Hrep`x]"
+    "   + (Hrep`x/2)^(Hrep`n + 1)/(Sqrt[Pi] Gamma[Hrep`n + 5/2]),"
     /* Kelvin functions, DLMF 10.63.1 with (f, g) = (ber, bei) or (ker, kei):
      *   f_(n-1) + f_(n+1) = -(Sqrt[2] n/x) (f_n - g_n),
      *   g_(n-1) + g_(n+1) = -(Sqrt[2] n/x) (f_n + g_n),   f_(-n) = (-1)^n f_n. */
@@ -1672,9 +1696,10 @@ Expr* hr_tidy(Expr* r) {
     bool finite_in = closed_finite(r);
     Expr* keep = finite_in ? expr_copy(r) : NULL;
     Expr* t = ev(mk1("Hrep`tidy", ev(mk1("Hrep`Ired", r))));
-    if (mentions(t, "Hrep`I")) t = ev(mk1("Hrep`tidy", ev(mk1("Hrep`Inamed", t))));
+    if (mentions(t, "Hrep`I") || mentions(t, "Hrep`L"))
+        t = ev(mk1("Hrep`tidy", ev(mk1("Hrep`Inamed", t))));
     if (!has_free_symbol(t)) t = ev(mk1("Hrep`const", t));
-    if (keep && !closed_finite(t) && !mentions(keep, "Hrep`I")) {
+    if (keep && !closed_finite(t) && !mentions(keep, "Hrep`I") && !mentions(keep, "Hrep`L")) {
         expr_free(t);
         return keep;
     }

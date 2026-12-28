@@ -5416,6 +5416,20 @@ lookup certificates).
   (Roach's gallery 1F3(1/2; −1/3, −1/2, −2/3; z), in his printed form) and
   `0F3(; 1/4, 1/2, 3/4; z)` = `(cos 4z^(1/4) + cosh 4z^(1/4))/2` come out
   this way.
+- **Bessel and Struve kernels.** The 0F1 family and the Struve 1F2 family
+  are written in the entire kernels `Hrep`I[ν, w] = w^(−ν/2) I_ν(2√w)` and
+  `Hrep`L[ν, w] = w^(−(ν+1)/2) L_ν(2√w)` (Σ wᵏ/(Γ(k+3/2) Γ(k+ν+3/2))), and so
+  is the integral-of-I0 certificate 1F2(1/2; 1, 3/2). θ is taken through
+  `D` of the named function and folded back, with the powers of w
+  collected (L's derivative carries the inhomogeneous term of the Struve
+  equation, a rational function of w). Named at the end, a kernel at a
+  negated argument −u becomes `BesselJ` / `StruveH` of `2√u`, term by term
+  in the series: `FunctionExpand[HypergeometricPFQ[{1}, {3/2, 3/2}, -z]]` is
+  `Pi StruveH[0, 2 Sqrt[z]]/(4 Sqrt[z])`, where it was `StruveL` of an
+  imaginary argument, and a pure-Bessel member of the integral-of-I0
+  lattice at −z (`1F2(3/2; 1/2, 2; −z) = 2 J0 − J1/√z`) no longer leaves
+  uncancelled `BesselI`·`StruveL` products of `Sqrt[-z]` (issue #283).
+  Integer orders of `StruveH` reduce to 0 and 1 by DLMF 11.4.23.
 - **Transformations.** When the direct routes fail, 2F1 also tries its
   Euler and two Pfaff images and 1F1 its Kummer image. The cheap routes run
   on every image before any integration is attempted.

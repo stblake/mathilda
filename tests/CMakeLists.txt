@@ -7165,6 +7165,19 @@ else()
 endif()
 add_test(NAME integrate_kummer_tests COMMAND integrate_kummer_tests)
 
+# WallisSeries definite-integration stage (src/internal/WallisSeries.m,
+# issue #283): trigonometric polynomial times E^/Cos/Sin/Cosh/Sinh of
+# a Sin[x] + b Cos[x] over k Pi/2 bounds -> BesselI/J, StruveL/H.
+add_executable(integrate_wallis_tests test_integrate_wallis.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_wallis_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(integrate_wallis_tests gmp m ${ECM_LIB})
+    add_dependencies(integrate_wallis_tests build_ecm)
+else()
+    target_link_libraries(integrate_wallis_tests gmp m)
+endif()
+add_test(NAME integrate_wallis_tests COMMAND integrate_wallis_tests)
+
 # Elliptic definite-integration stage (src/calculus/integrate_elliptic.c):
 # R(x, Sqrt[P]) with P cubic/quartic via Carlson -> Legendre.
 add_executable(integrate_elliptic_tests test_integrate_elliptic.c $<TARGET_OBJECTS:mathilda_common>)

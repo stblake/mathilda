@@ -95,14 +95,18 @@ static const HrCert CERTS[] = {
       "BesselI[" AL " - 1/2, Sqrt[" W "]]^2",
       "!(IntegerQ[2 " AL "] && " AL " <= 0)", 1 },
 
-    /* 1F2(1; 3/2, nu + 3/2; w) = Gamma(3/2) Gamma(nu + 3/2) w^(-(nu+1)/2) L_nu(2 sqrt w) */
+    /* 1F2(1; 3/2, nu + 3/2; w) = Gamma(3/2) Gamma(nu + 3/2) w^(-(nu+1)/2) L_nu(2 sqrt w),
+     * written in the entire Struve kernel Hrep`L[nu, w] = w^(-(nu+1)/2) L_nu(2 sqrt w),
+     * so a negated argument is named by StruveH (DLMF 11.2.1, 11.2.2) */
     { 1, 2, { "1" }, { "3/2", AL " + 3/2" },
-      "Gamma[3/2] Gamma[" AL " + 3/2] " W "^(-(" AL " + 1)/2) StruveL[" AL ", 2 Sqrt[" W "]]",
+      "Gamma[3/2] Gamma[" AL " + 3/2] Hrep`L[" AL ", " W "]",
       "!(IntegerQ[2 " AL "] && " AL " <= -3/2)", 1 },
-    /* 1F2(1/2; 1, 3/2; w) = I0(2 sqrt w) - Pi/2 (L0 I1 - L1 I0)(2 sqrt w): the integral of I0 */
+    /* 1F2(1/2; 1, 3/2; w) = I0(2 sqrt w) - Pi/2 (L0 I1 - L1 I0)(2 sqrt w): the integral of I0,
+     * in the kernels (I0 = Hrep`I[0], I1 = Sqrt[w] Hrep`I[1], L0 = Sqrt[w] Hrep`L[0],
+     * L1 = w Hrep`L[1]); at a negated argument it reads in J0, J1, H0, H1 */
     { 1, 2, { "1/2" }, { "1", "3/2" },
-      "BesselI[0, 2 Sqrt[" W "]] - Pi/2 (StruveL[0, 2 Sqrt[" W "]] BesselI[1, 2 Sqrt[" W "]]"
-      " - StruveL[1, 2 Sqrt[" W "]] BesselI[0, 2 Sqrt[" W "]])", NULL, 0 },
+      "Hrep`I[0, " W "] - Pi/2 " W " (Hrep`L[0, " W "] Hrep`I[1, " W "]"
+      " - Hrep`L[1, " W "] Hrep`I[0, " W "])", NULL, 0 },
 
     /* ---- 0F3: Kelvin functions ------------------------------------- */
     /* 0F3(; 1/2, (nu+1)/2, (nu+2)/2; w) = Gamma(nu+1) (y/2)^-nu (I_nu(y) + J_nu(y))/2,

@@ -192,6 +192,36 @@ static void test_struve(void) {
     check_closed("HypergeometricPFQ[{1}, {3/2, 7/3}, z]", "{}", "7/10");
 }
 
+/* The Struve kernel at a negated argument (issue #283): 1F2 of the Struve
+ * class at -w^2/4 reads in StruveH and BesselJ of w, with no imaginary
+ * argument left, as the Bessel kernel already did. L_nu(I y) is
+ * I^(nu+1) H_nu(y) up to the branch of the power, so the series in w is
+ * named by H directly. */
+static void test_struve_negated(void) {
+    assert_eval_eq("FunctionExpand[HypergeometricPFQ[{1}, {3/2, 3/2}, -z]]",
+                   "(Pi StruveH[0, 2 Sqrt[z]])/(4 Sqrt[z])", 0);
+    assert_eval_eq("FunctionExpand[HypergeometricPFQ[{1}, {3/2, 3/2}, -1/4]]",
+                   "1/2 Pi StruveH[0, 1]", 0);
+    check_closed("HypergeometricPFQ[{1}, {3/2, 3/2}, -z]", "{}", "7/10");
+    check_closed("HypergeometricPFQ[{2}, {3/2, 5/2}, -z]", "{}", "13/10");
+    check_closed("HypergeometricPFQ[{3}, {3/2, 3/2}, -z]", "{}", "5/2");
+    check_closed("HypergeometricPFQ[{1}, {3/2, 7/2}, -z]", "{}", "2");
+    check_closed("HypergeometricPFQ[{1}, {3/2, -1/2}, -z]", "{}", "5/2");
+    check_closed("HypergeometricPFQ[{1}, {3/2, 11/6}, -z]", "{}", "5/2");
+    /* the integral-of-I0 certificate in kernels: J0, J1, H0, H1 at -z */
+    check_closed("HypergeometricPFQ[{1/2}, {1, 3/2}, -z]", "{}", "3");
+    /* a pure-Bessel member of that lattice: the Struve products cancel */
+    assert_eval_eq("FunctionExpand[HypergeometricPFQ[{3/2}, {1/2, 2}, -z]]",
+                   "2 BesselJ[0, 2 Sqrt[z]] - BesselJ[1, 2 Sqrt[z]]/Sqrt[z]", 0);
+    check_closed("HypergeometricPFQ[{3/2}, {1/2, 2}, -z]", "{}", "7/3");
+    assert_eval_eq("FreeQ[FunctionExpand[HypergeometricPFQ[{2}, {3/2, 5/2}, -z]], StruveL | Complex]",
+                   "True", 0);
+    /* integer orders of StruveH reduce to 0 and 1 */
+    assert_eval_eq("FreeQ[FunctionExpand[HypergeometricPFQ[{1}, {3/2, 9/2}, -z]],"
+                   " StruveH[n_ /; n > 1 || n < 0, _]]", "True", 0);
+    check_closed("HypergeometricPFQ[{1}, {3/2, 9/2}, -z]", "{}", "3/10");
+}
+
 /* The closed form of `f` against the pFq series through z^8: at z = +-1/10
  * the difference from the degree-8 partial sum must be no larger than the
  * first omitted term allows (3 |t_9| |z|^9), so a wrong coefficient of any
@@ -345,6 +375,7 @@ int main(void) {
     TEST(test_meijer);
     TEST(test_unit_g);
     TEST(test_struve);
+    TEST(test_struve_negated);
     TEST(test_kelvin);
     TEST(test_duplication);
     TEST(test_constant_tidy);

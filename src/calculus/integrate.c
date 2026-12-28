@@ -4450,6 +4450,7 @@ typedef enum {
     METHOD_KING,             /* definite-only: general King reflection x -> a+b-x */
     METHOD_GLASSER,          /* definite-only: Glasser's Master Theorem over the whole line */
     METHOD_FEYNMAN_PARAM,    /* definite-only: parameter/Frullani-log (Sum c x^e)/Log[x] on [0,1] */
+    METHOD_WALLIS_SERIES,    /* definite-only: trig poly x E^(a Sin + b Cos) over k Pi/2 bounds */
     METHOD_INVALID
 } IntegrateMethod;
 
@@ -4504,6 +4505,7 @@ static IntegrateMethod method_from_string(const char* s) {
     if (strcmp(s, "King") == 0 || strcmp(s, "Reflection") == 0) return METHOD_KING;
     if (strcmp(s, "Glasser") == 0 || strcmp(s, "GlasserMasterTheorem") == 0) return METHOD_GLASSER;
     if (strcmp(s, "FeynmanParameter") == 0) return METHOD_FEYNMAN_PARAM;
+    if (strcmp(s, "WallisSeries") == 0) return METHOD_WALLIS_SERIES;
     return METHOD_INVALID;
 }
 
@@ -4647,7 +4649,8 @@ static bool definite_parse_method(Expr* opt, const char** name,
         m == METHOD_OSC_POWER || m == METHOD_RATIONAL_LOG ||
         m == METHOD_INTEGRAL_REP || m == METHOD_MEIJER_CONV ||
         m == METHOD_ROACH || m == METHOD_PIECEWISE ||
-        m == METHOD_GRTABLE || m == METHOD_GLASSER) return true;
+        m == METHOD_GRTABLE || m == METHOD_GLASSER ||
+        m == METHOD_WALLIS_SERIES) return true;
     *name = rhs->data.string;   /* borrowed: valid while `res` is alive */
     return true;
 }
@@ -4744,6 +4747,95 @@ static Expr* try_kummer_loggamma(Expr* f, Expr* x, Expr* a, Expr* b) {
     if ((r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_DollarFailed) ||
         result_contains_head(r, "Integrate") ||
         result_contains_head(r, "KummerLogGamma`Run")) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
+/* Definite stage: a trigonometric polynomial times E^, Cos, Sin, Cosh or
+ * Sinh of a Sin[x] + b Cos[x], over an interval with endpoints at integer
+ * multiples of Pi/2 (src/internal/WallisSeries.m): the integral
+ * representations of BesselI/J and StruveL/H.  The kernel's power series is
+ * integrated term by term (Wallis), the two parity halves summed as 1F2 by
+ * their term ratio and reduced by FunctionExpand.  Exact by construction.
+ *
+ * The gate is structural and cheap: both endpoints k Pi/2 for an integer k,
+ * and a kernel head whose argument carries Sin[x] or Cos[x].  Everything else
+ * pays two tree walks. */
+static MthLazyLoad wls_load;   /* attempt state; see mathilda_lazy_due */
+static bool wls_load_succeeded = false;
+
+/* e is k Pi/2 for an integer k: 0, Pi, n Pi, (n/2) Pi */
+static bool wls_half_pi_multiple(const Expr* e) {
+    if (e->type == EXPR_INTEGER) return e->data.integer == 0;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_Pi;
+    if (!head_is(e, SYM_Times) || e->data.function.arg_count != 2) return false;
+    const Expr* c = e->data.function.args[0];
+    const Expr* p = e->data.function.args[1];
+    if (!(p->type == EXPR_SYMBOL && p->data.symbol.name == SYM_Pi)) return false;
+    if (c->type == EXPR_INTEGER) return true;
+    if (head_is(c, SYM_Rational) && c->data.function.arg_count == 2) {
+        const Expr* d = c->data.function.args[1];
+        return d->type == EXPR_INTEGER && d->data.integer == 2;
+    }
+    return false;
+}
+
+/* e contains Sin[x] or Cos[x] */
+static bool wls_has_trig_of(const Expr* e, const Expr* x) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if ((head_is(e, SYM_Sin) || head_is(e, SYM_Cos)) && e->data.function.arg_count == 1 &&
+        expr_eq(e->data.function.args[0], x))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (wls_has_trig_of(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* e contains E^u, Cos[u], Sin[u], Cosh[u] or Sinh[u] with u carrying Sin[x]
+ * or Cos[x] */
+static bool wls_has_kernel(const Expr* e, const Expr* x) {
+    if (e->type != EXPR_FUNCTION) return false;
+    size_t n = e->data.function.arg_count;
+    const Expr* u = NULL;
+    if (head_is(e, SYM_Power) && n == 2 && e->data.function.args[0]->type == EXPR_SYMBOL &&
+        e->data.function.args[0]->data.symbol.name == SYM_E)
+        u = e->data.function.args[1];
+    else if (n == 1 && (head_is(e, SYM_Cos) || head_is(e, SYM_Sin) ||
+                        head_is(e, SYM_Cosh) || head_is(e, SYM_Sinh)))
+        u = e->data.function.args[0];
+    if (u && wls_has_trig_of(u, x)) return true;
+    for (size_t i = 0; i < n; i++)
+        if (wls_has_kernel(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+static Expr* try_wallis_series(Expr* f, Expr* x, Expr* a, Expr* b) {
+    if (!wls_half_pi_multiple(a) || !wls_half_pi_multiple(b)) return NULL;
+    if (!wls_has_kernel(f, x)) return NULL;
+    if (mathilda_lazy_due(&wls_load)) {
+        mth_msg_suppress_push();
+        wls_load_succeeded = mathilda_lazy_load_module(&wls_load, "WallisSeries.m") != 0;
+        mth_msg_suppress_pop();
+        if (!wls_load_succeeded)
+            mth_message("Integrate`WallisSeries", "nofile",
+                "cannot locate src/internal/WallisSeries.m on disk.");
+    }
+    if (!wls_load_succeeded) return NULL;
+    Expr* call = expr_new_function(expr_new_symbol("WallisSeries`Run"),
+        (Expr*[]){ expr_copy(f), expr_copy(x), expr_copy(a), expr_copy(b) }, 4);
+    mth_msg_suppress_push();
+    Expr* r = evaluate(call);
+    mth_msg_suppress_pop();
+    expr_free(call);
+    if (!r) return NULL;
+    if ((r->type == EXPR_SYMBOL && (r->data.symbol.name == SYM_DollarFailed ||
+                                    r->data.symbol.name == SYM_Indeterminate ||
+                                    r->data.symbol.name == SYM_ComplexInfinity)) ||
+        result_has_singular_value(r) ||
+        result_contains_head(r, "Integrate") ||
+        result_contains_head(r, "WallisSeries`Run")) {
         expr_free(r);
         return NULL;
     }
@@ -5345,6 +5437,14 @@ static Expr* integrate_definite(Expr* res) {
              * inside a Plus/Times of x. */
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_GLASSER))
                 r = integrate_glasser_try(cur, x, a, b, assumptions);
+            /* Trigonometric polynomial times E^/Cos/Sin/Cosh/Sinh of
+             * a Sin[x] + b Cos[x] over k Pi/2 bounds: the Bessel and Struve
+             * integral representations, exact by term-by-term Wallis
+             * integration and 1F2 summation.  Ahead of Residue, which owns
+             * only the full-period members and took seconds on a symbolic
+             * coefficient; two structural walks reject everything else. */
+            if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_WALLIS_SERIES))
+                r = try_wallis_series(cur, x, a, b);
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_RESIDUE))
                 r = integrate_residue_try(cur, x, a, b, assumptions, &diverges,
                                           principal_value);
@@ -5531,7 +5631,8 @@ static Expr* integrate_definite(Expr* res) {
                 mech != METHOD_MEIJER_CONV && mech != METHOD_ROACH &&
                 mech != METHOD_PIECEWISE && mech != METHOD_SERIES &&
                 mech != METHOD_KING && mech != METHOD_FEYNMAN_PARAM &&
-                mech != METHOD_GRTABLE && mech != METHOD_GLASSER) {
+                mech != METHOD_GRTABLE && mech != METHOD_GLASSER &&
+                mech != METHOD_WALLIS_SERIES) {
                 /* Under PrincipalValue in the automatic cascade the Roach PV
                  * fallback below may still close what Newton-Leibniz reports
                  * divergent, so its idiv is held until that has run. */
@@ -8689,6 +8790,7 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_KING:
         case METHOD_GLASSER:
         case METHOD_FEYNMAN_PARAM:
+        case METHOD_WALLIS_SERIES:
             /* Definite-only mechanisms: each evaluates an integral over an
              * interval and has no antiderivative to offer, so the indefinite
              * Integrate[f, x, Method -> <one of them>] is left unevaluated
@@ -8839,6 +8941,16 @@ static Expr* builtin_integrate_meijerconv(Expr* res) {
     if (!intg_definite_args(res, &x, &a, &b, &as)) return NULL;
     int pin = integrate_pin_toplevel();
     Expr* r = try_meijer_convolution(res->data.function.args[0], x, a, b, as);
+    g_integrate_pinned = pin;
+    return r;
+}
+/* Integrate`WallisSeries[f, {x, a, b}]: the Bessel/Struve integral
+ * representations over k Pi/2 bounds. */
+static Expr* builtin_integrate_wallis(Expr* res) {
+    Expr *x, *a, *b, *as;
+    if (!intg_definite_args(res, &x, &a, &b, &as)) return NULL;
+    int pin = integrate_pin_toplevel();
+    Expr* r = try_wallis_series(res->data.function.args[0], x, a, b);
     g_integrate_pinned = pin;
     return r;
 }
@@ -9074,6 +9186,16 @@ void integrate_init(void) {
         "FunctionExpand and checked (numerically when definite, by differentiation when "
         "indefinite); a ConditionalExpression when Assumptions do not prove the conditions. "
         "Unbudgeted here; unevaluated on a decline (src/internal/RoachIntegrate.m).");
+    symtab_add_builtin("Integrate`WallisSeries", builtin_integrate_wallis);
+    symtab_get_def("Integrate`WallisSeries")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`WallisSeries",
+        "Integrate`WallisSeries[f, {x, a, b}] evaluates a trigonometric polynomial times "
+        "E^, Cos, Sin, Cosh or Sinh of a Sin[x] + b Cos[x] over endpoints that are integer "
+        "multiples of Pi/2 (the Bessel and Struve integral representations): the kernel's "
+        "power series is integrated term by term (Wallis integrals), each parity half summed "
+        "as a 1F2 from its term ratio and reduced to BesselI/J, StruveL/H or elementary "
+        "functions by FunctionExpand. a Sin[x] + b Cos[x] with both a, b non-zero needs whole "
+        "periods. Exact; unevaluated on a decline (src/internal/WallisSeries.m).");
     symtab_add_builtin("Integrate`MeijerConvolution", builtin_integrate_meijerconv);
     symtab_get_def("Integrate`MeijerConvolution")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`MeijerConvolution",
@@ -9504,6 +9626,9 @@ void integrate_init(void) {
         "  (\"GlasserMasterTheorem\") + Sum r/(x - b) + Tan/Cot terms with residues opposite to k (x - 1/x, x + Tan[x])\n"
         "  \"FeynmanParameter\"    — Integrate`FeynmanParameter: (Sum c_i x^e_i)/Log[x] on [0, 1] = Sum c_i Log[e_i + 1]\n"
         "                          (Sum c_i = 0), by differentiating under the integral sign in the exponent\n"
+        "  \"WallisSeries\"        — Integrate`WallisSeries: trig polynomial x E^/Cos/Sin/Cosh/Sinh of\n"
+        "                          a Sin[x] + b Cos[x] over k Pi/2 bounds -> BesselI/J, StruveL/H (term-by-term\n"
+        "                          Wallis integrals summed as 1F2; a and b both non-zero: whole periods)\n"
         "  \"SeriesExpansion\"     — Integrate`SeriesExpansion: c R(x) Log[x]^k on [0, 1] over a 1 +/- x^d denominator,\n"
         "  (\"SeriesTermByTerm\")    term by term and resummed (Catalan, DirichletBeta, Zeta)\n"
         "  \"Roach\"               — the Meijer G method (Adamchik-Marichev 1990, Roach 1996-97):\n"

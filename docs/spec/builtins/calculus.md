@@ -4048,6 +4048,46 @@ monotonically down.
     (`Integrate\`Glasser[f, {x, -Infinity, Infinity}]`); see **Glasser's Master
     Theorem** below. Under Automatic it runs after Piecewise and before Residue
     and Symmetry.
+  - `"WallisSeries"` (issue #283) — the integral representations of the Bessel
+    and Struve functions (DLMF 10.9, 10.32, 11.5; G&R 3.71x-3.93x): a
+    trigonometric polynomial times `E^`, `Cos`, `Sin`, `Cosh` or `Sinh` of
+    `a Sin[x] + b Cos[x]` (plus a constant, and an integer multiple of `x`
+    inside `Cos`/`Sin`), over `{x, a, b}` with both endpoints integer multiples
+    of `Pi/2` (`src/internal/WallisSeries.m`). The method:
+    1. the kernel functions are written in exponentials
+       `E^(c0 + I m x + α Sin[x] + β Cos[x]) P(Sin[x], Cos[x])`, and
+       `E^(I m x) = (Cos[x] + I Sin[x])^m` joins the polynomial `P`;
+    2. with both `α`, `β` non-zero, the reflection `x = θ0 - t` turns the
+       argument into `R Sin[t]`, `R^2 = α^2 + β^2`; this keeps a whole number
+       of periods, and over part of a period the stage declines;
+    3. the interval is cut into quarter periods, each mapped onto
+       `J(c; p, q) = ∫_0^(Pi/2) E^(c Sin[t]) Sin[t]^p Cos[t]^q dt` (quarters are
+       grouped by residue mod 4, so a long interval costs nothing more);
+    4. `J` is integrated term by term in its power series (Wallis integrals
+       `Beta[(k+1)/2, (q+1)/2]/2`). Each parity half is a hypergeometric
+       series in `c^2`, summed exactly from its term ratio:
+       `J = B((p+1)/2, (q+1)/2)/2 1F2((p+1)/2; 1/2, (p+q+2)/2; c^2/4) +
+       c B((p+2)/2, (q+1)/2)/2 1F2((p+2)/2; 3/2, (p+q+3)/2; c^2/4)`;
+    5. each `1F2` is reduced by `FunctionExpand` (Roach's formula
+       representations) to `BesselI`/`StruveL` (or `BesselJ`/`StruveH` for a
+       circular kernel, from the argument `-w^2/4`) or elementary functions,
+       and an `A K_0 + B K_1` answer is written `λ K_n` when the Lommel
+       recurrence shows it is one.
+
+    The answer is exact; no quadrature is consulted. Examples:
+    `Integrate[Exp[Sin[x]], {x, 0, Pi}]` is `Pi (BesselI[0, 1] + StruveL[0, 1])`,
+    `Integrate[Cos[n x - z Sin[x]], {x, 0, Pi}]` is `Pi BesselJ[n, z]` (n = 2, 3, ...),
+    `Integrate[Exp[z Cos[x]] Cos[5 x], {x, 0, Pi}]` is `Pi BesselI[5, z]`,
+    `Integrate[Sin[z Sin[x]], {x, 0, Pi}]` is `Pi StruveH[0, z]`,
+    `Integrate[Exp[-z Cos[x]], {x, 0, Pi/2}]` is `Pi (BesselI[0, z] - StruveL[0, z])/2`,
+    `Integrate[Exp[a Sin[x] + b Cos[x]], {x, 0, 2 Pi}]` is
+    `2 Pi BesselI[0, Sqrt[a^2 + b^2]]`. It declines a non-polynomial
+    trigonometric factor (`Tan[x]`, `1/x`), a kernel argument not linear in
+    `Sin[x]`, `Cos[x]` (`Sin[x]^2`, `Sin[2 x]`), a non-integer frequency, an
+    endpoint off the `Pi/2` grid, and `α`, `β` both non-zero over part of a
+    period. A symbolic frequency `Cos[n x]` is outside the class. Under
+    Automatic it runs after Glasser and before Residue (two structural tree
+    walks reject every other integrand).
   - `"Beta"` — Euler-Beta reduction on `[0,1]`
     (`Integrate\`Beta[f, {x, 0, 1}]`): `x^(k-1) (1-x)^(l-1) → Beta[k, l]`, with
     `Log[x]^i Log[1-x]^j` weights giving the mixed parameter derivative of
@@ -4280,7 +4320,7 @@ monotonically down.
   `LineIntegral`, `Residue`, `DiffUnderInt`, `RamanujanMasterTheorem`,
   `Symmetry`, `Beta`, `TrigPower`, `SinPowerMonomial`, `OscillatoryPower`,
   `RationalLog`, `IntegralRepresentation`, `MeijerConvolution`, `Piecewise`,
-  `SeriesExpansion`, `King`, `FeynmanParameter`, `Glasser`) on the indefinite
+  `SeriesExpansion`, `King`, `FeynmanParameter`, `Glasser`, `WallisSeries`) on the indefinite
   `Integrate[f, x, …]` form is a no-op: it stays unevaluated, at once and with
   no message (a recognised method that does not apply declines silently).
   `Roach` is not definite-only: its indefinite form (Adamchik-Marichev eq. 26)
