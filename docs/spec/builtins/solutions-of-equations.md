@@ -304,6 +304,17 @@ Attempts to solve an equation or system of equations for one or more variables.
   places cannot be isolated, and Solve stays unevaluated.  Likewise any
   answer whose rule `v -> rhs` still has `v` free in `rhs` is a
   restatement of the equation, and Solve returns unevaluated (issue #252).
+- **Periodic families under side relations (issue #261).**  For one
+  equation in one variable conjoined with relations
+  (`Exp[I x] == 1 && 0 <= x <= 13`, `Exp[x] == 1 && -10 < Im[x] < 10`,
+  `Sin[x] == 0 && 0 <= x <= 6`), the equation is solved alone. Each family
+  `x0 + p C[k]` is then intersected with the relations: the body is
+  substituted, `C[k]` (an integer, so real) is `ComplexExpand`ed, and the
+  relations are solved for `C[k]` over the Integers. A finite value is kept
+  when the relations decide `True` at it. No recognizer of the periodic head
+  is involved. Relations on `Im[x]` or `Abs[x]` do not force `x` real:
+  `Exp[x] == 1 && -10 < Im[x] < 10` gives `{0, -2 Pi I, 2 Pi I}`. It used to
+  give only `0`.
 - Acts as a router that classifies its input and dispatches to a specialist:
   - Single equality, single variable -> `Solve`SolvePolynomialEquality` (below).
   - Single equality, single variable, polynomial specialist declines because

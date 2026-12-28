@@ -2091,6 +2091,22 @@ static bool scan_piecewise(const Expr* e, const Expr* vars, bool* only_abs,
     return found;
 }
 
+/* True when the conjunction `expr` has its equations free of piecewise heads
+ * of the variables (those belong to the Reduce route, which splits on their
+ * cases); the side relations may use any head (Abs[x] < 10). */
+static bool family_equation_plain(const Expr* expr, const Expr* vars) {
+    if (!head_is(expr, SYM_And) && !head_is(expr, SYM_List)) return false;
+    for (size_t i = 0; i < expr->data.function.arg_count; i++) {
+        const Expr* c = expr->data.function.args[i];
+        if (!head_is(c, SYM_Equal)) continue;
+        bool only_abs = true;
+        const Expr* abs[2] = { NULL, NULL };
+        size_t nabs = 0;
+        if (scan_piecewise(c, vars, &only_abs, abs, &nabs)) return false;
+    }
+    return true;
+}
+
 /* Reduce's answer `r` (borrowed) as a Solve rule list over `vars`, or NULL
  * when it is not a finite union of points (an interval, a family, a residual
  * condition). */
@@ -2249,6 +2265,145 @@ static Expr* solve_periodic_region_via_reduce(const Expr* expr, const Expr* vars
     expr_free(r);
     if (out) out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sort), &out, 1));
     return out;
+}
+
+/* Solve[eq && rel1 && ..., x] (Complexes or Reals) for one equation whose
+ * solutions include a periodic family x0 + p C[k], C[k] in Integers, with
+ * side relations that select finitely many members: Exp[I x] == 1 &&
+ * 0 <= x <= 13, Exp[x] == 1 && -10 < Im[x] < 10, Sin[x] == 0 && 0 <= x <= 6.
+ * The equation is solved alone; each finite value is kept when the relations
+ * decide True at it, and each family is intersected with them by substituting
+ * its body into the relations (ComplexExpand: C[k] is an integer, so real) and
+ * solving those for C[k] over the Integers -- a finite set of integers, whose
+ * members are substituted back.  This needs no recognizer of the periodic head:
+ * every family the equation solvers produce is handled alike.  NULL (decline)
+ * when a relation is undecided at a value, a family meets an unbounded or
+ * undecided integer set, or the equation is not solved. */
+static Expr* solve_family_constrained(const Expr* expr, const Expr* var, const Expr* dom) {
+    if (!var || var->type != EXPR_SYMBOL) return NULL;
+    if (dom && !(dom->type == EXPR_SYMBOL && (dom->data.symbol.name == SYM_Reals ||
+                                              dom->data.symbol.name == SYM_Complexes)))
+        return NULL;
+    if (!head_is(expr, SYM_And) && !head_is(expr, SYM_List)) return NULL;
+    size_t n = expr->data.function.arg_count, ieq = n;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* c = expr->data.function.args[i];
+        if (head_is(c, SYM_Equal)) { if (ieq != n) return NULL; ieq = i; }
+        else if (!is_relation_conjunct(c)) return NULL;
+    }
+    if (ieq == n || n < 2) return NULL;
+    const Expr* eq = expr->data.function.args[ieq];
+    Expr* sols = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve),
+        dom ? (Expr*[]){ expr_copy((Expr*)eq), expr_copy((Expr*)var), expr_copy((Expr*)dom) }
+            : (Expr*[]){ expr_copy((Expr*)eq), expr_copy((Expr*)var) }, dom ? 3 : 2));
+    if (!head_is(sols, SYM_List)) { expr_free(sols); return NULL; }
+    /* only worth it when some solution is a family (else the ordinary
+     * zero-dimensional filtering already applies) */
+    bool any_family = false;
+    for (size_t i = 0; i < sols->data.function.arg_count && !any_family; i++) {
+        const Expr* row = sols->data.function.args[i];
+        const Expr* rule = (head_is(row, SYM_List) && row->data.function.arg_count == 1)
+                         ? row->data.function.args[0] : NULL;
+        any_family = rule && head_is(rule, SYM_Rule) && rule->data.function.arg_count == 2 &&
+                     head_is(rule->data.function.args[1], SYM_ConditionalExpression);
+    }
+    if (!any_family) { expr_free(sols); return NULL; }
+
+    Expr** rels = (Expr**)malloc(n * sizeof(Expr*));
+    size_t nr = 0;
+    for (size_t i = 0; i < n; i++)
+        if (i != ieq) rels[nr++] = expr_copy(expr->data.function.args[i]);
+    Expr* cons = expr_new_function(expr_new_symbol(SYM_And), rels, nr);
+    free(rels);
+
+    size_t ns = sols->data.function.arg_count, nk = 0, cap = 16;
+    Expr** kept = (Expr**)malloc(cap * sizeof(Expr*));
+    bool ok = true;
+    for (size_t i = 0; i < ns && ok; i++) {
+        const Expr* row = sols->data.function.args[i];
+        const Expr* rule = (head_is(row, SYM_List) && row->data.function.arg_count == 1)
+                         ? row->data.function.args[0] : NULL;
+        if (!rule || !head_is(rule, SYM_Rule) || rule->data.function.arg_count != 2) { ok = false; break; }
+        const Expr* v = rule->data.function.args[1];
+        Expr** vals = NULL;
+        size_t nv = 0;
+        if (head_is(v, SYM_ConditionalExpression) && v->data.function.arg_count == 2) {
+            const Expr* c = v->data.function.args[1];
+            if (!head_is(c, SYM_Element) || c->data.function.arg_count != 2 ||
+                !head_is(c->data.function.args[0], SYM_C) ||
+                !(c->data.function.args[1]->type == EXPR_SYMBOL &&
+                  c->data.function.args[1]->data.symbol.name == SYM_Integers)) { ok = false; break; }
+            const Expr* ck = c->data.function.args[0];
+            const Expr* body = v->data.function.args[0];
+            /* the relations on the family, with C[k] real: an inequation in C[k] */
+            Expr* sub = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                (Expr*[]){ expr_copy(cons), expr_new_function(expr_new_symbol(SYM_Rule),
+                    (Expr*[]){ expr_copy((Expr*)var), expr_copy((Expr*)body) }, 2) }, 2));
+            Expr* kv = mth_scratch_symbol("Solve$k");
+            Expr* sub2 = eval_and_free(expr_new_function(expr_new_symbol(SYM_ComplexExpand),
+                (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                    (Expr*[]){ sub, expr_new_function(expr_new_symbol(SYM_Rule),
+                        (Expr*[]){ expr_copy((Expr*)ck), expr_copy(kv) }, 2) }, 2)) }, 1));
+            mth_msg_suppress_push();
+            Expr* pts = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+                (Expr*[]){ sub2, expr_copy(kv), expr_new_symbol(SYM_Integers) }, 3));
+            mth_msg_suppress_pop();
+            const Expr* const* alts = NULL;
+            size_t na = 0;
+            if (pts->type == EXPR_SYMBOL && pts->data.symbol.name == SYM_False) na = 0;
+            else if (head_is(pts, SYM_Or)) { alts = (const Expr* const*)pts->data.function.args;
+                                             na = pts->data.function.arg_count; }
+            else if (head_is(pts, SYM_Equal)) { alts = (const Expr* const*)&pts; na = 1; }
+            else ok = false;
+            vals = (Expr**)malloc((na ? na : 1) * sizeof(Expr*));
+            for (size_t j = 0; j < na && ok; j++) {
+                const Expr* eqj = alts[j];
+                if (!head_is(eqj, SYM_Equal) || eqj->data.function.arg_count != 2 ||
+                    !expr_eq(eqj->data.function.args[0], kv) ||
+                    !expr_is_integer_like(eqj->data.function.args[1])) { ok = false; break; }
+                vals[nv++] = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                    (Expr*[]){ expr_copy((Expr*)body), expr_new_function(expr_new_symbol(SYM_Rule),
+                        (Expr*[]){ expr_copy((Expr*)ck), expr_copy(eqj->data.function.args[1]) }, 2) }, 2));
+            }
+            expr_free(pts);
+            expr_free(kv);
+        } else {
+            /* a single value: the relations must decide at it */
+            Expr* t = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify),
+                (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                    (Expr*[]){ expr_copy(cons), expr_new_function(expr_new_symbol(SYM_Rule),
+                        (Expr*[]){ expr_copy((Expr*)var), expr_copy((Expr*)v) }, 2) }, 2)) }, 1));
+            vals = (Expr**)malloc(sizeof(Expr*));
+            if (t->type == EXPR_SYMBOL && t->data.symbol.name == SYM_True) vals[nv++] = expr_copy((Expr*)v);
+            else if (!(t->type == EXPR_SYMBOL && t->data.symbol.name == SYM_False)) ok = false;
+            expr_free(t);
+        }
+        for (size_t j = 0; j < nv; j++) {
+            if (!ok) { expr_free(vals[j]); continue; }
+            bool dup = false;
+            for (size_t q = 0; q < nk && !dup; q++) dup = expr_eq(kept[q], vals[j]);
+            if (dup) { expr_free(vals[j]); continue; }
+            if (nk == cap) { cap *= 2; kept = (Expr**)realloc(kept, cap * sizeof(Expr*)); }
+            kept[nk++] = vals[j];
+        }
+        free(vals);
+    }
+    expr_free(cons);
+    expr_free(sols);
+    if (!ok) {
+        for (size_t q = 0; q < nk; q++) expr_free(kept[q]);
+        free(kept);
+        return NULL;
+    }
+    Expr** rows = (Expr**)malloc((nk ? nk : 1) * sizeof(Expr*));
+    for (size_t q = 0; q < nk; q++)
+        rows[q] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Rule),
+                (Expr*[]){ expr_copy((Expr*)var), kept[q] }, 2) }, 1);
+    free(kept);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), rows, nk);
+    free(rows);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Sort), &out, 1));
 }
 
 /* Solve[eq && rel1 && ..., x, Integers] for a single equation the Diophantine
@@ -2862,6 +3017,18 @@ static Expr* builtin_solve_impl(Expr* res) {
          * solve_finish). */
         lone_multivar_int_eq = is_single_multivar_equation(expr, vars);
         int_has_params = has_free_parameter(expr, vars);
+    }
+
+    /* One equation with a periodic family of solutions, and side relations
+     * selecting finitely many members (Exp[I x] == 1 && 0 <= x <= 13):
+     * intersect each family with the relations over the integer parameter.
+     * Ahead of the zero-dimensional pre-pass (which keeps only the principal
+     * member) and the Reduce routes (which read every relation as forcing a
+     * real variable): Exp[x] == 1 && -10 < Im[x] < 10 lost its members
+     * +-2 Pi I. */
+    if (vars->type == EXPR_SYMBOL && family_equation_plain(expr, vars)) {
+        Expr* fout = solve_family_constrained(expr, vars, dom);
+        if (fout) { expr_free(expr); out = fout; goto solve_finish; }
     }
 
     /* Equations-with-constraints pre-pass (Complexes / Reals): Solve[eqns &&

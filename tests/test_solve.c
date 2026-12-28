@@ -1343,6 +1343,27 @@ static void run_same(const char* a, const char* b) {
     expr_free(ra); expr_free(rb); expr_free(ea); expr_free(eb);
 }
 
+/* Issue #261: one equation with a periodic family of solutions and side
+ * relations selecting finitely many members.  Each family is intersected with
+ * the relations over its integer parameter, whatever head made it periodic;
+ * relations on Im[x] / Abs[x] do not force a real variable. */
+static void test_family_with_relations(void) {
+    run_test("Solve[Sin[x] == 0 && 0 <= x <= 6, x]",
+             "List[List[Rule[x, 0]], List[Rule[x, Pi]]]");
+    run_test("Solve[Exp[I x] == 1 && 0 <= x <= 13, x]",
+             "List[List[Rule[x, 0]], List[Rule[x, Times[2, Pi]]], List[Rule[x, Times[4, Pi]]]]");
+    run_test("Solve[Exp[x] == 1 && -10 < Im[x] < 10, x]",
+             "List[List[Rule[x, 0]], List[Rule[x, Times[Complex[0, -2], Pi]]], "
+             "List[Rule[x, Times[Complex[0, 2], Pi]]]]");
+    run_test("Solve[Exp[x] == 1 && Abs[x] < 10, x]",
+             "List[List[Rule[x, 0]], List[Rule[x, Times[Complex[0, -2], Pi]]], "
+             "List[Rule[x, Times[Complex[0, 2], Pi]]]]");
+    run_test("Solve[Exp[2 I x] == -1 && 0 <= x <= 7, x]",
+             "List[List[Rule[x, Times[Rational[1, 2], Pi]]], List[Rule[x, Times[Rational[3, 2], Pi]]]]");
+    run_test("Solve[Sin[x] == 0 && 0 <= x <= 6 && x != Pi, x]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[Sin[x] == 2 && 0 <= x <= 6, x]", "List[]");
+}
+
 /* Issue #252: a compound unknown occurring inside an operator that binds one
  * of its symbols is a different object there, and is not substituted; when it
  * cannot be isolated Solve stays unevaluated, and no rule may name its own
@@ -2213,6 +2234,7 @@ int main(void) {
     TEST(test_special_function_inverses);
     TEST(test_affine_layer_peeling);
     TEST(test_scoped_compound_unknown);
+    TEST(test_family_with_relations);
     TEST(test_canonical_form_groups);
     TEST(test_piecewise_heads);
     TEST(test_reals_parametric_offsets);
