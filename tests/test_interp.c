@@ -810,6 +810,19 @@ static void test_packed_table(void) {
     run_fullform("ListInterpolation[{1,4,9,16}][3]", "9");
 }
 
+/* Issue #263: exact numeric data that is not rational (Sqrt[10], Pi) is read
+ * at the evaluation precision -- values, coordinates and arguments alike. */
+static void test_exact_irrational_data(void) {
+    run_val("Interpolation[{{0, 0}, {10, Sqrt[10]}}][5.]", 1.5811388300841895, 1e-12);
+    run_val("Interpolation[{{0, 0}, {10, Sqrt[10]}}][5]", 1.5811388300841895, 1e-12);
+    run_val("Interpolation[{{0, 0}, {5, Pi}, {10, Sqrt[10]}, {12, 1}}][5.]", 3.141592653589793, 1e-12);
+    run_val("Interpolation[{{0, 0}, {5, Pi}, {10, Sqrt[10]}, {12, 1}}][6.]", 3.5806447697573605, 1e-12);
+    run_val("Interpolation[{Pi, E, 1, 2}][2.5]", -3.141592653589793/16 + 9*2.718281828459045/16 + 7.0/16, 1e-12);  /* Lagrange */
+    run_val("Interpolation[{{0, 0}, {10, Sqrt[10]}}][Pi]", 0.99345882657961, 1e-12);
+    run_mpfr("Interpolation[{{0, 0}, {10, Sqrt[10]}}][5`30]", 1.5811388300841898, 1e-15);
+    run_unevaluated("Interpolation[{{0, 0}, {10, x}}][5.]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -823,6 +836,7 @@ int main(void) {
     test_unevaluated();
     test_malformed();
     test_printing();
+    test_exact_irrational_data();
     test_derivatives_1d();
     test_derivative_object();
     test_d_chain_rule();

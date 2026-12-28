@@ -115,6 +115,18 @@ static bool node_to_double(const Expr* e, double* out) {
         mpz_clears(num, den, NULL);
         return true;
     }
+    /* An exact real numeric quantity (Sqrt[10], Pi, 2 Pi/3, Log[2]) as a datum,
+     * a coordinate or an argument: its machine value (issue #263 --
+     * Interpolation[{{0, 0}, {10, Sqrt[10]}}][5.] stayed unevaluated).  The
+     * table keeps the exact datum; an arbitrary-precision evaluation
+     * numericalizes the table at its own precision. */
+    if ((e->type == EXPR_FUNCTION || e->type == EXPR_SYMBOL) && expr_is_numeric_quantity(e)) {
+        Expr* r = numericalize(e, numeric_machine_spec());
+        bool ok = r && r->type == EXPR_REAL && isfinite(r->data.real);
+        if (ok) *out = r->data.real;
+        if (r) expr_free(r);
+        return ok;
+    }
     return false;
 }
 
@@ -156,7 +168,11 @@ static bool is_coord_like(const Expr* e) {
  * reference does (its domain prints {0., 3.14159}).  NULL when e is already a
  * real atom or does not evaluate to a real number. */
 static Expr* interp_numeric_coord(const Expr* e) {
-    if (!e || is_scalar_real(e) || !expr_is_numeric_quantity(e)) return NULL;
+    if (!e || e->type == EXPR_INTEGER || e->type == EXPR_REAL || e->type == EXPR_BIGINT
+#ifdef USE_MPFR
+        || e->type == EXPR_MPFR
+#endif
+        || is_rational_like(e) || !expr_is_numeric_quantity(e)) return NULL;
     Expr* r = numericalize(e, numeric_machine_spec());
     if (r && is_scalar_real(r)) return r;
     if (r) expr_free(r);

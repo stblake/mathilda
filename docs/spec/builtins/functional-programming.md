@@ -343,6 +343,13 @@ object that agrees with `data` at every supplied point. The data may be given as
 `Interpolation[data, x]` builds the function and immediately evaluates it at the
 point `x` (a number, or an `{x, y, ...}` coordinate list in m-D).
 
+Values, coordinates and arguments may be exact numeric quantities that are not
+rational (`Sqrt[10]`, `Pi`, `Log[2]`). They are read at the evaluation
+precision: machine for a machine argument, the argument's own precision for an
+arbitrary-precision one. The stored table keeps the exact data (issue #263):
+`Interpolation[{{0, 0}, {10, Sqrt[10]}}][5.]` is `1.58114` and
+`Interpolation[{{0, 0}, {10, Sqrt[10]}}][5`30]` is `Sqrt[10]/2` to 30 digits.
+
 **Complex values.** The values may be complex (`Interpolation[{1, I, -1, -I}]`).
 Interpolation is linear in the values, so the interpolant is the real-part
 interpolant plus `I` times the imaginary-part one, exactly; the object keeps the

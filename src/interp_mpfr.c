@@ -44,6 +44,17 @@ static bool nm_set(const Expr* e, mpfr_t out) {
     mpfr_t im; mpfr_init2(im, mpfr_get_prec(out));
     bool inexact;
     bool ok = get_approx_mpfr(e, out, im, &inexact);
+    if (!ok && e && (e->type == EXPR_FUNCTION || e->type == EXPR_SYMBOL)
+        && expr_is_numeric_quantity(e)) {
+        /* An exact numeric quantity (Sqrt[10], Pi) as a datum: its value at
+         * the working precision, with guard bits (issue #263). */
+        NumericSpec spec;
+        spec.mode = NUMERIC_MODE_MPFR;
+        spec.bits = (long)mpfr_get_prec(out) + 16;
+        Expr* r = numericalize(e, spec);
+        if (r) ok = get_approx_mpfr(r, out, im, &inexact);
+        if (r) expr_free(r);
+    }
     if (ok && !mpfr_zero_p(im)) ok = false;
     mpfr_clear(im);
     return ok;
