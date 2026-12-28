@@ -271,6 +271,93 @@ static Expr* beta_polygamma_to_zeta(Expr* v) {
     return eval_take(mk_fn2("ReplaceAll", v, rule));
 }
 
+/* ---- polynomial prefactors, by linearity (issue #269) --------------------
+ *
+ * P(x) x^(k-1) (1-x)^(l-1) with P a polynomial in x whose coefficients are
+ * free of x: Sum_j p_j Beta[k + j, l].  The centred moment (x - a/(a+b))^2
+ * times a Beta density did not match the kernel scan, and the cascade ground
+ * for a minute on it while each monomial moment closed in a millisecond.  The
+ * factors that are polynomials in x are expanded, and every term c_j x^j kernel
+ * is integrated by the monomial stage; the terms' convergence conditions are
+ * conjoined.  Declines when no factor is a polynomial or the rest is not a Beta
+ * kernel. */
+static bool beta_is_poly_factor(const Expr* g, const Expr* x) {
+    if (free_of_x(g, x) || is_symbol(g, x)) return false;
+    Expr* q = eval_take(mk_fn2("PolynomialQ", cp(g), cp(x)));
+    bool ok = sym_is(q, "True");
+    expr_free(q);
+    return ok;
+}
+
+static Expr* integrate_beta_poly_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) {
+    if (!head_name_is(f, "Times") && !head_name_is(f, "Power")) return NULL;
+    size_t n = head_name_is(f, "Times") ? f->data.function.arg_count : 1;
+    Expr* const* fs = head_name_is(f, "Times") ? f->data.function.args : &f;
+    Expr** poly = malloc(n * sizeof(Expr*));
+    Expr** rest = malloc(n * sizeof(Expr*));
+    size_t np = 0, nr = 0;
+    for (size_t i = 0; i < n; i++) {
+        /* (1 - x)^k and x^k are kernel factors already */
+        if (beta_is_poly_factor(fs[i], x) && !is_one_minus_x(fs[i], x) &&
+            !(head_name_is(fs[i], "Power") && (is_symbol(fs[i]->data.function.args[0], x) ||
+                                              is_one_minus_x(fs[i]->data.function.args[0], x))))
+            poly[np++] = cp(fs[i]);
+        else rest[nr++] = cp(fs[i]);
+    }
+    Expr* out = NULL;
+    if (np > 0) {
+        Expr* P = eval_take(mk_fn1("Expand", mk_fn("Times", poly, np)));
+        Expr* K = nr == 0 ? mk_int(1) : nr == 1 ? rest[0] : mk_fn("Times", rest, nr);
+        Expr* cl = eval_take(mk_fn2("CoefficientList", P, cp(x)));
+        if (head_name_is(cl, "List") && cl->data.function.arg_count > 0) {
+            size_t nc = cl->data.function.arg_count;
+            Expr** vals = calloc(nc, sizeof(Expr*));
+            Expr** conds = calloc(nc, sizeof(Expr*));
+            size_t nv = 0, ncond = 0;
+            bool ok = true;
+            for (size_t j = 0; j < nc && ok; j++) {
+                Expr* cj = cl->data.function.args[j];
+                if (cj->type == EXPR_INTEGER && cj->data.integer == 0) continue;
+                Expr* term = eval_take(Times_(Times_(cp(cj), mk_fn2("Power", cp(x), mk_int((long)j))),
+                                              cp(K)));
+                Expr* v = integrate_beta_try(term, x, a, b, assumptions);
+                expr_free(term);
+                if (!v) { ok = false; break; }
+                if (head_name_is(v, "ConditionalExpression") && v->data.function.arg_count == 2) {
+                    vals[nv++] = cp(v->data.function.args[0]);
+                    conds[ncond++] = cp(v->data.function.args[1]);
+                    expr_free(v);
+                } else vals[nv++] = v;
+            }
+            if (ok && nv > 0) {
+                Expr* sum = simp2(mk_fn("Plus", vals, nv), assumptions);  /* adopts the elements */
+                nv = 0;
+                /* The integral converges exactly when its lowest-order term
+                 * does: near 0 the sum behaves like p_j0 x^j0 K, and the strip
+                 * of every higher term x^j K contains that one's (x^(j - j0)
+                 * is bounded on [0, 1]).  So the first condition is the
+                 * integral's. */
+                if (ncond > 0) {
+                    Expr* c = simp(cp(conds[0]));
+                    out = sym_is(c, "True") ? sum : mk_fn2("ConditionalExpression", sum, c);
+                    if (sym_is(c, "True")) expr_free(c);
+                } else out = sum;
+            } else {
+                for (size_t j = 0; j < nv; j++) expr_free(vals[j]);
+            }
+            for (size_t j = 0; j < ncond; j++) expr_free(conds[j]);
+            free(conds);
+            free(vals);
+        }
+        expr_free(cl);
+        expr_free(K);
+    } else {
+        for (size_t i = 0; i < nr; i++) expr_free(rest[i]);
+    }
+    free(poly); free(rest);
+    return out;
+}
+
 Expr* integrate_beta_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) {
     if (!f || !x || !a || !b || x->type != EXPR_SYMBOL) return NULL;
     if (!contains_symbol(f, x)) return NULL;
@@ -282,7 +369,7 @@ Expr* integrate_beta_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
     for_each_factor(f, beta_visit, &c);
     if (!c.ok) {
         expr_free(c.aexp); expr_free(c.bexp); expr_free(c.C);
-        return NULL;
+        return integrate_beta_poly_try(f, x, a, b, assumptions);
     }
     /* Beta arguments k = aexp + 1, l = bexp + 1. */
     Expr* A = simp(Plus_(c.aexp, mk_int(1)));

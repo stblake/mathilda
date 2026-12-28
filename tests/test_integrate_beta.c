@@ -333,6 +333,23 @@ static void test_series_parameters(void) {
              "Integrate");
 }
 
+/* Issue #269: a polynomial prefactor of a Beta kernel, by linearity -- every
+ * expanded term is a monomial Beta integral; the condition is the lowest-order
+ * term's.  The centred moment took ~40 s through the general cascade. */
+static void test_beta_polynomial_prefactor(void) {
+    check_timed_value("(x - a/(a + b))^2 (1 - x)^(b - 1) x^(a - 1)/Beta[a, b]", "{x, 0, 1}",
+                      ", GenerateConditions -> False, Assumptions -> {a > 0, b > 0}",
+                      "(a b)/((a + b)^2 (1 + a + b))", "{a -> 3/2, b -> 5/2}", 2);
+    check_eq("Integrate[(x - a/(a + b))^2 (1 - x)^(b - 1) x^(a - 1)/Beta[a, b], {x, 0, 1}]",
+             "ConditionalExpression[(a b)/((a + b)^2 (1 + a + b)), Re[a] > 0 && Re[b] > 0]");
+    check_eq("Integrate[(x^2 + x) x^(a - 1) (1 - x)^(b - 1), {x, 0, 1}]",
+             "ConditionalExpression[Beta[1 + a, b] + Beta[2 + a, b], Re[a] > -1 && Re[b] > 0]");
+    check_timed_value("(1 + x)^2 Sqrt[x] (1 - x)^(1/3)", "{x, 0, 1}", "",
+                      "(235 Sqrt[Pi] Gamma[4/3])/(69 Gamma[23/6])", "{}", 2);
+    check_eq("Integrate[(x^2 - 2 x + 3) Log[x] x^a, {x, 0, 1}, Assumptions -> a > 0]",
+             "-3/(1 + a)^2 + 2/(2 + a)^2 - 1/(3 + a)^2");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -343,6 +360,7 @@ int main(void) {
     TEST(test_tanbeta);
     TEST(test_invtrig_beta);
     TEST(test_beta_gate_refine);
+    TEST(test_beta_polynomial_prefactor);
 
     TEST(test_beta_unit);
     TEST(test_beta_logweight);

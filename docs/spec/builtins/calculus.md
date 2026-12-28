@@ -4111,6 +4111,11 @@ monotonically down.
     `Integrate[Log[1-x]/x, {x,0,1}]` → `-Pi^2/6`). `PolyGamma[n, k]` at positive
     integers in the value is written with `Zeta[n+1]`. The boundary
     substitution is a muted probe, so it raises no `Infinity::indet`.
+    A polynomial prefactor `P(x)` of the kernel `x^(k-1) (1-x)^(l-1)` is
+    expanded by linearity into `Sum p_j Beta[k + j, l]`, with the convergence
+    condition of the lowest-order term (issue #269): the centred Beta moment
+    `Integrate[(x - a/(a+b))^2 x^(a-1) (1-x)^(b-1)/Beta[a, b], {x, 0, 1}]` is
+    `a b/((a+b)^2 (1+a+b))` in 0.03 s.
   - `"TrigPower"` — `Sin[x]^m Cos[x]^n` over a canonical trig interval
     (`Integrate\`TrigPower[f, {x, 0, c}]`): over `[0, Pi/2]` it is
     `Beta[(m+1)/2, (n+1)/2]/2`; over `[0, Pi]`/`[0, 2Pi]` the standard parity
