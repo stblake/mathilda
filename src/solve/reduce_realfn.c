@@ -206,6 +206,33 @@ bool reduce_stmt_has_realfn(const Expr* e, const Expr* x) {
     return false;
 }
 
+/* A non-holomorphic head over x: a selector (Abs, Max, Min, the piecewise
+ * builtins), an integer-part head, or a real-part extractor.  These only make
+ * sense read over the Reals, so the default-domain dispatch keeps sending them
+ * to the sign diagram. */
+static bool has_nonanalytic_over(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if ((h == SYM_Abs || h == SYM_Floor || h == SYM_Ceiling || h == SYM_Round
+             || h == SYM_IntegerPart || h == SYM_FractionalPart || h == SYM_Mod
+             || h == SYM_Max || h == SYM_Min || h == SYM_Piecewise || h == SYM_Sign
+             || h == SYM_UnitStep || h == SYM_Ramp || h == SYM_Clip
+             || h == SYM_HeavisideTheta || h == SYM_Boole || h == SYM_UnitBox
+             || h == SYM_Re || h == SYM_Im || h == SYM_Arg || h == SYM_Conjugate)
+            && contains_x(e, x))
+            return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_nonanalytic_over(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+bool reduce_stmt_is_analytic_equation(const Expr* e, const Expr* x) {
+    if (!is_head(e, SYM_Equal) || e->data.function.arg_count != 2) return false;
+    return !has_nonanalytic_over(e, x);
+}
+
 /* True iff `e` mentions any of the `nv` reduce variables. */
 static bool contains_any_var(const Expr* e, Expr** vars, int nv) {
     for (int i = 0; i < nv; i++) if (contains_x(e, vars[i])) return true;

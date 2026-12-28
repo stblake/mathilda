@@ -2224,6 +2224,106 @@ static void test_surd_real_root(void) {
     run_test("Reduce[x^(2/3) == 4, x, Reals]", "Equal[x, 8]");
 }
 
+/* ------------------------------------------------------------------ *
+ *  Principal-branch inverses over the default (Complexes) domain.     *
+ *                                                                     *
+ *  A single equation built from holomorphic heads (Log, radicals,     *
+ *  inverse trig/hyperbolic, ProductLog) used to be force-routed to the *
+ *  real sign diagram, which cannot see a non-real solution:           *
+ *  Reduce[Log[x] == I Pi, x] was False (Log[-1] == I Pi).  It now     *
+ *  stays on the Complexes path and is inverted by Solve, which keeps  *
+ *  a root only when the right side lies in the inverse's range.       *
+ * ------------------------------------------------------------------ */
+
+/* Every root x == v in the Reduce answer satisfies resid(v) == 0, and there
+ * is at least one. */
+static void run_roots_satisfy(const char* reduce_call, const char* resid) {
+    char buf[1024];
+    snprintf(buf, sizeof buf,
+             "With[{vs = Cases[{%s}, Equal[x, v_] :> v, Infinity]}, "
+             "Length[vs] > 0 && And @@ (PossibleZeroQ[(%s) /. x -> #] & /@ vs)]",
+             reduce_call, resid);
+    run_test(buf, "True");
+}
+
+static void test_principal_branch_ranges(void) {
+    /* Log: x == E^c iff -Pi < Im[c] <= Pi (both boundaries). */
+    run_test("Reduce[Log[x] == I Pi, x]", "Equal[x, -1]");
+    run_roots_satisfy("Reduce[Log[x] == I Pi, x]", "Log[x] - I Pi");
+    run_test("Reduce[Log[x] == -I Pi, x]", "False");
+    run_test("PossibleZeroQ[Log[E^(-I Pi)] + I Pi]", "False");   /* the candidate fails */
+    run_test("Reduce[Log[x] == 2 + I Pi/2, x]", "Equal[x, Times[Complex[0, 1], Power[E, 2]]]");
+    run_roots_satisfy("Reduce[Log[x] == 2 + I Pi/2, x]", "Log[x] - 2 - I Pi/2");
+    run_test("Reduce[Log[x] == I Pi + 1, x]", "Equal[x, Times[-1, E]]");
+    run_roots_satisfy("Reduce[Log[x] == I Pi + 1, x]", "Log[x] - 1 - I Pi");
+    run_test("Reduce[Log[x] == 1 - I Pi, x]", "False");
+    run_test("Reduce[Log[x] == a, x]",
+             "And[Inequality[Times[-1, Pi], Less, Im[a], LessEqual, Pi], Equal[x, Power[E, a]]]");
+    run_test("Reduce[Log[x] == I Pi, x, Complexes]", "Equal[x, -1]");
+    run_test("Reduce[Log[x] == I Pi, x, Reals]", "False");
+    run_test("Reduce[Log[x]^2 == -1, x]",
+             "Or[Equal[x, Power[E, Complex[0, -1]]], Equal[x, Power[E, Complex[0, 1]]]]");
+    run_roots_satisfy("Reduce[Log[x]^2 == -1, x]", "Log[x]^2 + 1");
+    run_test("Reduce[Log[x^2] == I Pi, x]", "Or[Equal[x, Complex[0, -1]], Equal[x, Complex[0, 1]]]");
+    run_roots_satisfy("Reduce[Log[x^2] == I Pi, x]", "Log[x^2] - I Pi");
+    run_test("Reduce[Log[x^2] == -I Pi, x]", "False");
+
+    /* ArcSin / ArcCos: the vertical strip with half of each edge. */
+    run_test("Reduce[ArcSin[x] == Pi/2 + I, x]", "False");
+    run_test("Reduce[ArcSin[x] == -Pi/2 + I, x]", "Equal[x, Times[-1, Cosh[1]]]");
+    run_roots_satisfy("Reduce[ArcSin[x] == -Pi/2 + I, x]", "ArcSin[x] + Pi/2 - I");
+    run_test("Reduce[ArcSin[x] == 2, x]", "False");
+    run_test("Reduce[ArcCos[x] == I, x]", "Equal[x, Cosh[1]]");
+    run_roots_satisfy("Reduce[ArcCos[x] == I, x]", "ArcCos[x] - I");
+    run_test("Reduce[ArcCos[x] == -I, x]", "False");
+    run_test("Reduce[ArcCos[x] == Pi, x]", "Equal[x, -1]");
+
+    /* ArcTan: the edges are Re == -Pi/2 with Im < 0 and Re == Pi/2 with
+     * Im > 0 (ArcTan[2 I] = Pi/2 + I Log[3]/2); they were swapped. */
+    run_test("Reduce[ArcTan[x] == Pi/2, x]", "False");
+    run_test("Reduce[ArcTan[x] == 1, x]", "Equal[x, Tan[1]]");
+    run_test("Reduce[ArcTan[x] == -Pi/2 + I, x]", "False");
+    run_test("Reduce[ArcTan[x] == -Pi/2 - I, x]", "Equal[x, Times[Complex[0, -1], Coth[1]]]");
+    run_roots_satisfy("Reduce[ArcTan[x] == -Pi/2 - I, x]", "ArcTan[x] + Pi/2 + I");
+    run_test("Reduce[ArcTan[x] == a, x]",
+             "And[Or[And[Equal[Re[a], Times[Rational[-1, 2], Pi]], Less[Im[a], 0]], "
+             "Inequality[Times[Rational[-1, 2], Pi], Less, Re[a], Less, Times[Rational[1, 2], Pi]], "
+             "And[Equal[Re[a], Times[Rational[1, 2], Pi]], Greater[Im[a], 0]]], Equal[x, Tan[a]]]");
+
+    /* Principal radicals: Sqrt reaches Re > 0 and the upper imaginary axis. */
+    run_test("Reduce[Sqrt[x] == I, x]", "Equal[x, -1]");
+    run_roots_satisfy("Reduce[Sqrt[x] == I, x]", "Sqrt[x] - I");
+    run_test("Reduce[Sqrt[x] == -I, x]", "False");
+    run_test("Reduce[Sqrt[x] == 1 + I, x]", "Equal[x, Complex[0, 2]]");
+    run_test("Reduce[Sqrt[x] == -1, x]", "False");
+    /* A parametric root Solve cannot verify carries its residual check. */
+    run_test("Reduce[Sqrt[x] == a, x]",
+             "And[Equal[0, Plus[Times[-1, a], Power[Power[a, 2], Rational[1, 2]]]], Equal[x, Power[a, 2]]]");
+    run_test("Reduce[x^(1/3) == E^(I Pi/3), x]", "Equal[x, -1]");
+    run_test("Reduce[x^(1/3) == E^(-I Pi/3), x]", "False");
+    run_test("Reduce[x^(1/3) == -1, x]", "False");
+
+    /* ProductLog: W_k[w E^w] == w decides the range of branch k. */
+    run_test("Reduce[ProductLog[x] == -1, x]", "Equal[x, Times[-1, Power[E, -1]]]");
+    run_test("Reduce[ProductLog[x] == -2, x]", "False");
+    run_test("Reduce[ProductLog[x] == I Pi/2, x]", "Equal[x, Times[Rational[-1, 2], Pi]]");
+    run_roots_satisfy("Reduce[ProductLog[x] == I Pi/2, x]", "ProductLog[x] - I Pi/2");
+    run_test("Reduce[ProductLog[x] == -I Pi/2, x]", "False");
+    run_test("Reduce[ProductLog[x] == -1 + I, x]", "False");
+    run_test("Reduce[ProductLog[-1, x] == -2, x]", "Equal[x, Times[-2, Power[E, -2]]]");
+    run_roots_satisfy("Reduce[ProductLog[-1, x] == -2, x]", "ProductLog[-1, x] + 2");
+
+    /* Inverse hyperbolics: a value off the principal range has no preimage. */
+    run_test("Reduce[ArcCosh[x] == -1, x]", "False");
+    run_test("Reduce[ArcSinh[x] == I Pi, x]", "False");
+    run_test("Reduce[ArcCosh[x] == I Pi, x]", "Equal[x, -1]");
+    run_roots_satisfy("Reduce[ArcCosh[x] == I Pi, x]", "ArcCosh[x] - I Pi");
+
+    /* A branch-point probe (W_0 at -1/(2 Sqrt[E])) leaks no N::meprec. */
+    run_test("Check[Reduce[ProductLog[x] == -1/2, x], \"msg\"]",
+             "Equal[x, Times[Rational[-1, 2], Power[E, Rational[-1, 2]]]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -2241,6 +2341,7 @@ int main(void) {
     TEST(test_timeconstrained_preempt);
     TEST(test_sos_emptiness);
     TEST(test_transcendental_log_exp);
+    TEST(test_principal_branch_ranges);
     TEST(test_trig_pair);
     TEST(test_periodic_conj_region);
     TEST(test_periodic_composite_region);

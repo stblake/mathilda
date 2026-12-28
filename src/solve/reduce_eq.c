@@ -13,6 +13,7 @@
 #include "zero_test.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 /* ------------------------------------------------------------------ *
  *  Expr-level polynomial helpers (via evaluate)                       *
@@ -1087,6 +1088,38 @@ Expr* reduce_reals_rhs_assumption(const Expr* eq, const Expr* var) {
     return out;
 }
 
+/* True iff `e` contains a generated parameter head[k] (C[1], ...). */
+static bool has_generated_param(const Expr* e, const char* head) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (head && h->type == EXPR_SYMBOL && strcmp(h->data.symbol.name, head) == 0)
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_generated_param(e->data.function.args[i], head)) return true;
+    return false;
+}
+
+/* Solve keeps a root with free parameters that it could not verify (the
+ * principal branch may hold for some parameter values only: Sqrt[x] == a has
+ * the root a^2 only where a is in the range of Sqrt).  Reduce's answer must be
+ * the whole truth, so such a root carries its own validity: the residual at
+ * the root vanishes.  Returns that condition (owned, `0 == r`), or NULL when
+ * the root needs none -- no free parameter, a periodic family (its C[k]
+ * condition is the solver's own), or a residual that is identically zero. */
+static Expr* parametric_root_condition(const Expr* poly, const Expr* var,
+                                       const Expr* val, const ReduceOpts* opts) {
+    if (!has_free_symbol(val)) return NULL;
+    if (has_generated_param(val, opts && opts->param_head ? opts->param_head : "C"))
+        return NULL;
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+        (Expr*[]){ expr_copy((Expr*)poly),
+                   expr_new_function(expr_new_symbol(SYM_Rule),
+                       (Expr*[]){ expr_copy((Expr*)var), expr_copy((Expr*)val) }, 2) }, 2));
+    if (zero_test_decide(r) == ZERO_TEST_TRUE) { expr_free(r); return NULL; }
+    return expr_new_function(expr_new_symbol(SYM_Equal),
+        (Expr*[]){ expr_new_integer(0), r }, 2);
+}
+
 Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
                                const Expr* dom, const ReduceOpts* opts) {
     /* Re-enter Solve[poly == 0, var (, dom)]; base args are adopted by the
@@ -1100,13 +1133,22 @@ Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
     base[nb++] = eqn;
     base[nb++] = expr_copy((Expr*)var);
     if (dom) base[nb++] = expr_copy((Expr*)dom);
-    Expr* sols = eval_and_free(reduce_opts_build_solve(base, nb, opts));
+    /* Solve::nongen ("some solutions may not be valid for some parameter
+     * values") is Solve's caveat for an unverified parametric root; Reduce
+     * does not pass such a root on unconditionally (the residual check
+     * below), so the caveat is moot here. */
+    Expr* sols = eval_and_free(expr_new_function(expr_new_symbol(SYM_Quiet),
+        (Expr*[]){ reduce_opts_build_solve(base, nb, opts),
+                   expr_new_function(expr_new_symbol(SYM_MessageName),
+                       (Expr*[]){ expr_new_symbol(SYM_Solve),
+                                  expr_new_string("nongen") }, 2) }, 2));
 
     /* Solve declined (unevaluated / non-list): let the caller fall back. */
     if (!is_head(sols, SYM_List)) { expr_free(sols); return NULL; }
 
     /* Over Reals, keep only the real members of each periodic family. */
-    if (dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals) {
+    bool reals = dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals;
+    if (reals) {
         Expr* assume = reduce_reals_rhs_assumption(poly, var);
         sols = reduce_collapse_reals_assuming(sols, false, assume);
         expr_free(assume);
@@ -1147,6 +1189,11 @@ Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
         } else {
             term = expr_new_function(expr_new_symbol(SYM_Equal),
                 (Expr*[]){ expr_copy((Expr*)var), expr_copy(val) }, 2);
+            /* Over the Reals the parameters are real and the Reals
+             * collapse above has already judged each root. */
+            Expr* chk = reals ? NULL : parametric_root_condition(poly, var, val, opts);
+            if (chk) term = expr_new_function(expr_new_symbol(SYM_And),
+                                              (Expr*[]){ chk, term }, 2);
         }
         terms[nt++] = term;
     }
@@ -1161,6 +1208,13 @@ Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
     if (all_values) {
         for (size_t i = 0; i < nt; i++) expr_free(terms[i]);
         free(terms);
+        /* Solve's {{}} ("every value") is generic: across a branch cut it can
+         * fail (Sqrt[z^2] == z is false at z = -1).  Reduce passes it on only
+         * when the residual is identically zero; otherwise it declines. */
+        if (zero_test_decide(poly) != ZERO_TEST_TRUE) {
+            expr_free(all_values);
+            return NULL;
+        }
         return all_values;
     }
     if (nt == 0) { free(terms); return expr_new_symbol(SYM_False); }  /* {} */

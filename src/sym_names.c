@@ -645,6 +645,7 @@ const char* SYM_PutAppend = NULL;
 const char* SYM_QRDecomposition = NULL;
 const char* SYM_Quartics = NULL;
 const char* SYM_Quit = NULL;
+const char* SYM_Quiet = NULL;
 const char* SYM_Quotient = NULL;
 const char* SYM_QuotientRemainder = NULL;
 const char* SYM_Radius = NULL;
@@ -1982,6 +1983,7 @@ void sym_names_init(void) {
     SYM_QRDecomposition            = intern_symbol("QRDecomposition");
     SYM_Quartics                   = intern_symbol("Quartics");
     SYM_Quit                       = intern_symbol("Quit");
+    SYM_Quiet                      = intern_symbol("Quiet");
     SYM_Quotient                   = intern_symbol("Quotient");
     SYM_QuotientRemainder          = intern_symbol("QuotientRemainder");
     SYM_Radius                     = intern_symbol("Radius");

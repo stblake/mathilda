@@ -257,6 +257,33 @@ static bool reduce_is_pure_exp_resid(const Expr* resid, const Expr* var) {
     return reduce_is_transcendental_resid(resid, var) && !reduce_has_log(resid, var);
 }
 
+/* True iff `e` applies a principal-branch inverse to `var`: Log, a radical
+ * g^(p/q), an inverse trig or hyperbolic function, or ProductLog.  Such a
+ * residual is never a polynomial in var, and its complete solution set over
+ * the Complexes is Solve's: each inverse is single-valued, and Solve keeps a
+ * candidate only when the right side lies in the inverse's range (the strip
+ * -Pi < Im <= Pi for Log, Re > 0 or the boundary for Sqrt, ...). */
+static bool reduce_has_inverse_head(const Expr* e, const Expr* var) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    size_t n = e->data.function.arg_count;
+    if (h && h->type == EXPR_SYMBOL && n >= 1 && reduce_contains_var(e, var)) {
+        const char* hn = h->data.symbol.name;
+        if (((hn == SYM_Log || hn == SYM_ProductLog) && n <= 2)
+            || (n == 1 && (hn == SYM_ArcSin || hn == SYM_ArcCos || hn == SYM_ArcTan
+            || hn == SYM_ArcCot || hn == SYM_ArcSec || hn == SYM_ArcCsc
+            || hn == SYM_ArcSinh || hn == SYM_ArcCosh || hn == SYM_ArcTanh
+            || hn == SYM_ArcCoth || hn == SYM_ArcSech || hn == SYM_ArcCsch)))
+            return true;
+        if (hn == SYM_Power && n == 2 && is_head(e->data.function.args[1], SYM_Rational)
+            && reduce_contains_var(e->data.function.args[0], var))
+            return true;
+    }
+    for (size_t i = 0; i < n; i++)
+        if (reduce_has_inverse_head(e->data.function.args[i], var)) return true;
+    return false;
+}
+
 /* True iff `e` holds an explicit non-real number: the symbol I or a Complex[...]. */
 static bool reduce_has_complex_number(const Expr* e) {
     if (!e) return false;
@@ -1900,7 +1927,14 @@ static Expr* reduce_impl(Expr* res) {
         }
         expr_free(split);
     }
-    if (nv == 1 && reals_dom && reduce_stmt_has_realfn(expr, vlist[0])) {
+    /* ... but not a single holomorphic equation over the default domain: its
+     * solutions may be non-real (Log[x] == I Pi at x = -1, Sqrt[x] == I at
+     * x = -1), which the real sign diagram cannot see -- it answered False.
+     * That equation stays on the Complexes path and is inverted on the
+     * principal branches by Solve (reduce_has_inverse_head below). */
+    bool cx_analytic_eq = dom == NULL && nv == 1
+                       && reduce_stmt_is_analytic_equation(expr, vlist[0]);
+    if (nv == 1 && reals_dom && !cx_analytic_eq && reduce_stmt_has_realfn(expr, vlist[0])) {
         force_reals = true;
         bool changed = false;
         Expr* pre = reduce_realfn_preprocess(expr, vlist[0], &changed);
@@ -1994,12 +2028,18 @@ static Expr* reduce_impl(Expr* res) {
                  * it back through Solve -- which combines multi-log residuals
                  * and inverts Exp kernels -- and render the rule-list as a
                  * logical formula.  Falls through when Solve declines. */
-                if (reduce_is_transcendental_resid(apoly, vlist[0])
+                bool inverse = reduce_has_inverse_head(apoly, vlist[0]);
+                if (inverse
+                    || reduce_is_transcendental_resid(apoly, vlist[0])
                     || reduce_is_trig_resid(apoly, vlist[0])
                     || reduce_is_circular_trig_resid(apoly, vlist[0])) {
                     out = reduce_eq_transcendental(apoly, vlist[0], dom, &opts);
                 }
-                if (!out) {
+                /* A principal-branch inverse is not a polynomial: when Solve
+                 * cannot invert it (Sqrt[z^2] == z, whose solution set is a
+                 * half-plane) the statement is left unevaluated, never handed
+                 * to the polynomial engine. */
+                if (!out && !inverse) {
                     /* Phase 1: single univariate polynomial equation. */
                     bool ok2 = true;
                     RForm* sol = reduce_eq_univariate(apoly, vlist[0],

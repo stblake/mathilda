@@ -32,6 +32,14 @@ typedef struct { Expr* poly; bool strict; } RDomCon;
  * radical.  Drives reduce.c's decision to route to the Reals and preprocess. */
 bool reduce_stmt_has_realfn(const Expr* e, const Expr* x);
 
+/* True iff `e` is a single equation lhs == rhs whose every head over `x` is
+ * holomorphic away from its branch cuts (Log, radicals, inverse trig, ...; no
+ * Abs, Floor/Mod, piecewise selector, Re/Im/Arg/Conjugate).  Over the default
+ * Complexes such an equation can have non-real solutions (Log[x] == I Pi at
+ * x = -1), so reduce.c must not route it to the real sign diagram: it is
+ * inverted on the principal branches instead, as Solve does. */
+bool reduce_stmt_is_analytic_equation(const Expr* e, const Expr* x);
+
 /* True iff `e` contains a selector piecewise head (Abs/Max/Min/Piecewise/Sign/
  * UnitStep/Ramp/Clip/HeavisideTheta/Boole/UnitBox) with one of the `nv` reduce
  * `vars` under it.  Drives the multivariate dispatch to case-split the piecewise

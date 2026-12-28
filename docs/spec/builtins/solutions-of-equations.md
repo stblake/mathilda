@@ -1194,6 +1194,33 @@ variable and parameter occurs inside a Surd argument, so all of them are real.
 - `Reduce[Surd[x^2, 3] == -4, x]` is `False`.
 - `Reduce[x^(1/3) == -1, x, Reals]` stays `False` (the principal power).
 
+**Principal-branch inverses over the Complexes.** A single equation in one
+variable whose heads are holomorphic (`Log`, radicals `u^(p/q)`, the inverse
+trigonometric and hyperbolic functions, `ProductLog`; no `Abs`, `Floor`/`Mod`,
+piecewise selector or `Re`/`Im`/`Arg`/`Conjugate`) stays on the Complexes
+path with no domain given. Before, the real sign diagram took it, and that
+cannot see a non-real solution: `Reduce[Log[x] == I Pi, x]` was `False`. Solve
+inverts it now, keeping a root only when the right side lies in the range of
+the principal branch:
+- `Log`: `-Pi < Im[c] <= Pi`. `Reduce[Log[x] == I Pi, x]` is `x == -1`,
+  `Log[x] == -I Pi` is `False`, `Log[x] == 2 + I Pi/2` is `x == I E^2`, and
+  `Log[x^2] == I Pi` is `x == -I || x == I`.
+- `ArcSin`/`ArcCos`/`ArcTan`: a vertical strip with half of each edge. The
+  `ArcTan` edges are `Re == -Pi/2` with `Im < 0` and `Re == Pi/2` with `Im > 0`
+  (they were swapped in Solve's condition too).
+- `Sqrt`, `x^(1/n)`: the sector `-Pi/n < Arg <= Pi/n`. `Sqrt[x] == I` is
+  `x == -1` and `Sqrt[x] == -I` is `False`.
+- `ProductLog[k, _]`, the other inverse hyperbolics and `ArcCot`/`ArcSec`/
+  `ArcCsc`: a numeric `c` is in the range iff `F^-1[F[c]] == c`, formed exactly
+  and decided at 30 digits. So `ProductLog[x] == -2` is `False` in Solve and in
+  Reduce, `ArcCosh[x] == -1` is `False`, and `ProductLog[x] == I Pi/2` is
+  `x == -Pi/2`.
+- A root with a free parameter that Solve cannot verify carries its residual
+  check: `Reduce[Sqrt[x] == a, x]` is `0 == -a + Sqrt[a^2] && x == a^2`, as in
+  the reference. A Solve "every value" answer (`{{}}`) is passed on only when
+  the residual is identically zero, so `Reduce[Sqrt[z^2] == z, z]` is left
+  unevaluated rather than `True`.
+
 **Audit wave 4.** When the engines decline: `lhs != rhs` in one variable over the complexes is the complement of the points of `lhs == rhs`; a product equal to 0 is the union of its factors' zero sets; over the reals a linear inequality with a parametric coefficient and a quadratic equation with parametric coefficients are split on the sign of the coefficient / discriminant; over the integers a bounded statement (bounds from the real projection, or from its inequality conjuncts) is enumerated (`Reduce[Mod[x, 3] == 1 && 0 < x < 10, x, Integers]`). Quantifiers inside And/Or/Not are eliminated first (`Reduce[ForAll[x, x^2 >= 0] && a > 0, a, Reals]` is `a > 0`). Cell samples are exact, so bounds past the machine integers and narrow cells (`0 < x < 10^-10`) are handled.
 
 **Boolean combinations over the Complexes (2026-11-28; `src/solve/reduce_cxbool.c`).** A statement built with `And`, `Or`, `Not`, `Implies`, `Xor`, `Xnor`, `Equivalent`, `Nand`, `Nor` from univariate polynomial equations and inequations with exact numeric coefficients is decided by one algorithm. The squarefree parts of the atoms `p_i = lhs - rhs` are refined into a gcd-free basis `b_1, ..., b_m` (pairwise coprime, the gcd taken over the coefficient field, `Extension -> Automatic`; the power of the variable splits off as in a squarefree factorization). All roots of one `b_j` give every atom the same truth value (`p_i(r) == 0` iff `b_j` divides `p_i`). The formula is evaluated on each `b_j` and at a generic point. A generically false formula is the disjunction of `x == r` over the roots of the `b_j` where it holds, in canonical order. A generically true one is the generic set minus the roots where it fails, spelled `b_j1 b_j2 ... != 0` (monic, cleared of integer denominators). When a coefficient is not algebraic (`E`, `Pi`, `Log[2]`), the gcd treats it as an indeterminate, so each coprimality verdict is certified by a nonzero resultant; an undecided one declines.

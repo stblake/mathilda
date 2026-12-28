@@ -641,6 +641,7 @@ extern const char* SYM_PutAppend;
 extern const char* SYM_QRDecomposition;
 extern const char* SYM_Quartics;
 extern const char* SYM_Quit;
+extern const char* SYM_Quiet;
 extern const char* SYM_Quotient;
 extern const char* SYM_QuotientRemainder;
 extern const char* SYM_Radius;

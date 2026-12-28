@@ -704,12 +704,13 @@ static bool peel_arccos(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
  * forms below explicitly for the common cases. */
 static Expr* trivial_true_cond(void) { return mk_true(); }
 
-/* ArcTan[g] == a -> g == Tan[a].  Mathematica's strip condition spans
- * a half-open vertical strip plus two edge cases on the imaginary
- * boundary; the user's prompt encodes it as
- *   -Pi/2 < Re[a] < Pi/2
- *   || (Re[a] == -Pi/2 && Im[a] > 0)
- *   || (Re[a] == Pi/2  && Im[a] < 0)
+/* ArcTan[g] == a -> g == Tan[a].  The range of the principal ArcTan is
+ * the open strip -Pi/2 < Re < Pi/2 plus half of each edge: the branch cuts
+ * (-I Infinity, -I] and [I, I Infinity) map to Re == -Pi/2 with Im < 0 and
+ * Re == Pi/2 with Im > 0 (ArcTan[2 I] = Pi/2 + I Log[3]/2), so
+ *   (Re[a] == -Pi/2 && Im[a] < 0)
+ *   || -Pi/2 < Re[a] < Pi/2
+ *   || (Re[a] == Pi/2 && Im[a] > 0)
  */
 static bool peel_arctan(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                         Branch* out, size_t* n_out) {
@@ -724,11 +725,11 @@ static bool peel_arctan(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
         expr_copy(hi));
     Expr* edge_lo = mk_fn2("And",
         mk_fn2("Equal", expr_copy(re_a), expr_copy(lo)),
-        mk_fn2("Greater", expr_copy(im_a), mk_int(0)));
+        mk_fn2("Less", expr_copy(im_a), mk_int(0)));
     Expr* edge_hi = mk_fn2("And",
         mk_fn2("Equal", expr_copy(re_a), expr_copy(hi)),
-        mk_fn2("Less", expr_copy(im_a), mk_int(0)));
-    Expr* cond = mk_fn3("Or", mid, edge_lo, edge_hi);
+        mk_fn2("Greater", expr_copy(im_a), mk_int(0)));
+    Expr* cond = mk_fn3("Or", edge_lo, mid, edge_hi);
     expr_free(re_a); expr_free(im_a);
     expr_free(lo);   expr_free(hi);
 
@@ -739,58 +740,61 @@ static bool peel_arctan(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     return true;
 }
 
-/* Single-branch inverse-head dispatch with a placeholder true cond.
- * Used for the inverse forms where encoding the exact Mathematica
- * principal-strip predicate is not worth the verbosity for v1; the
- * user gets g == head_inv[a] which is the correct value on the
- * principal branch. */
-static bool peel_inv_with_true(const char* head_inv_name,
+static bool inverse_reaches(Expr* back, const Expr* w);
+
+/* Single-branch inverse ArcF[g] == a  ->  g == F[a].  The principal ArcF
+ * takes the value a only on its range, so a numeric `a` outside it gives no
+ * solution (ArcCosh[x] == -1, ArcSinh[x] == I Pi: ArcF[F[a]] != a, decided by
+ * inverse_reaches); a symbolic `a` keeps the generic root with a True
+ * condition (Reduce attaches the residual check to such a root). */
+static bool peel_inv_with_true(const char* head_inv_name, const char* arc_name,
                                Expr* g, Expr* a,
                                Expr* var, SolveInvCtx* ctx,
                                Branch* out, size_t* n_out) {
     (void)var; (void)ctx;
-    out[0].inner_eq  = eval_and_free(mk_fn2("Equal", expr_copy(g),
-                                    mk_fn1(head_inv_name, expr_copy(a))));
-    out[0].condition = trivial_true_cond();
+    Expr* fa = eval_and_free(mk_fn1(head_inv_name, expr_copy(a)));
+    bool reached = inverse_reaches(mk_fn1(arc_name, expr_copy(fa)), a);
+    out[0].inner_eq  = eval_and_free(mk_fn2("Equal", expr_copy(g), fa));
+    out[0].condition = reached ? trivial_true_cond() : mk_sym("False");
     *n_out = 1;
     return true;
 }
 
 static bool peel_arccot(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                         Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Cot", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Cot", "ArcCot", g, a, var, ctx, out, n_out);
 }
 static bool peel_arcsec(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                         Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Sec", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Sec", "ArcSec", g, a, var, ctx, out, n_out);
 }
 static bool peel_arccsc(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                         Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Csc", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Csc", "ArcCsc", g, a, var, ctx, out, n_out);
 }
 static bool peel_arcsinh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                          Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Sinh", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Sinh", "ArcSinh", g, a, var, ctx, out, n_out);
 }
 static bool peel_arccosh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                          Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Cosh", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Cosh", "ArcCosh", g, a, var, ctx, out, n_out);
 }
 static bool peel_arctanh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                          Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Tanh", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Tanh", "ArcTanh", g, a, var, ctx, out, n_out);
 }
 static bool peel_arccoth(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                          Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Coth", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Coth", "ArcCoth", g, a, var, ctx, out, n_out);
 }
 static bool peel_arcsech(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                          Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Sech", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Sech", "ArcSech", g, a, var, ctx, out, n_out);
 }
 static bool peel_arccsch(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                          Branch* out, size_t* n_out) {
-    return peel_inv_with_true("Csch", g, a, var, ctx, out, n_out);
+    return peel_inv_with_true("Csch", "ArcCsch", g, a, var, ctx, out, n_out);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1126,6 +1130,64 @@ static bool principal_power_reaches(const Expr* w, const Expr* p) {
     return arg > -bound + eps && arg <= bound + eps;
 }
 
+/* The range check shared by every principal-branch inverse whose range has
+ * no closed-form test here.  An inverse F^-1 takes the value w iff
+ * F^-1[F[w]] == w: Solve's candidate g == F[w] of F^-1[g] == w is a solution
+ * exactly then.  `back` is F^-1[F[w]] (adopted), formed exactly so that a
+ * value on a branch-cut image lands ON the cut (I Pi/2 E^(I Pi/2) == -Pi/2,
+ * whose W_0 is I Pi/2) rather than on a rounded side of it.  False only when
+ * w is numeric and back - w is provably nonzero (its magnitude at 30 digits
+ * exceeds 10^-10: ProductLog[x] == -2, W_0[-2/E^2] = -0.406...); True when
+ * reached or undecided (symbolic w, a branch point the 30-digit value cannot
+ * resolve).  The numeric probe is internal: its diagnostics (N::meprec at a
+ * branch point) are neither printed nor seen by Check[]. */
+static bool inverse_reaches(Expr* back, const Expr* w) {
+    Expr* nq = eval_and_free(mk_fn1("NumericQ", expr_copy((Expr*)w)));
+    bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+    expr_free(nq);
+    if (!numeric) { expr_free(back); return true; }
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* d = eval_and_free(mk_fn2("Plus", back, mk_neg(expr_copy((Expr*)w))));
+    bool reached = true;
+    if (!(d->type == EXPR_INTEGER && d->data.integer == 0)) {
+        Expr* far = eval_and_free(mk_fn2("Greater",
+            mk_fn1("Abs", mk_fn2("N", d, mk_int(30))),
+            mk_fn2("Power", mk_int(10), mk_int(-10))));
+        d = NULL;
+        reached = !(far->type == EXPR_SYMBOL && far->data.symbol.name == SYM_True);
+        expr_free(far);
+    }
+    expr_free(d);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return reached;
+}
+
+/* Does branch k of ProductLog take the value w?  W_k(z) == w forces
+ * z == w E^w, so: is W_k[w E^w] == w (inverse_reaches)?  A non-integer
+ * branch index is undecided (True). */
+static bool productlog_reaches(const Expr* k, const Expr* w) {
+    if (k && k->type != EXPR_INTEGER) return true;
+    Expr* z = eval_and_free(mk_fn2("Times", expr_copy((Expr*)w),
+                                   mk_pow(mk_E(), expr_copy((Expr*)w))));
+    Expr* wk = k ? mk_fn2("ProductLog", expr_copy((Expr*)k), z) : mk_fn1("ProductLog", z);
+    return inverse_reaches(wk, w);
+}
+
+/* The real values of branch k of ProductLog (`pl` the ProductLog[...] call,
+ * c the value): W_0 covers [-1, Infinity), W_-1 covers (-Infinity, -1], and
+ * every other branch is never real.  A symbolic branch index: the W_0 range,
+ * as before. */
+static Expr* productlog_real_cond(const Expr* pl, const Expr* c) {
+    const Expr* k = pl->data.function.arg_count == 2 ? pl->data.function.args[0] : NULL;
+    if (k && k->type == EXPR_INTEGER && k->data.integer == -1)
+        return mk_fn2("LessEqual", expr_copy((Expr*)c), mk_int(-1));
+    if (k && k->type == EXPR_INTEGER && k->data.integer != 0)
+        return mk_sym("False");
+    return mk_fn2("GreaterEqual", expr_copy((Expr*)c), mk_int(-1));
+}
+
 /* Special functions with a named inverse in the variable argument.  `pos` is
  * the argument holding the variable, `arity` the argument count, `inv` the
  * inverse head and `inv_pos` where the right side c goes in it (the other
@@ -1415,6 +1477,20 @@ static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
      * inversion (pow_n = -1). */
     {
         Expr* inv = named_inverse_rhs(payload, var, new_rhs);
+        if (inv && h == SYM_ProductLog
+            && !productlog_reaches(payload->data.function.arg_count == 2
+                                       ? payload->data.function.args[0] : NULL,
+                                   new_rhs)) {
+            /* w outside the range of the branch (ProductLog[x] == -2):
+             * no solution, exactly as for a principal power. */
+            expr_free(inv);
+            out->g = expr_copy(payload->data.function.args[payload->data.function.arg_count - 1]);
+            out->new_rhs = new_rhs;
+            out->head = SYM_Power;
+            out->pow_n = -2;
+            expr_free(payload);
+            return true;
+        }
         if (inv) {
             size_t vpos = 0;
             for (size_t i = 0; i < payload->data.function.arg_count; i++)
@@ -1425,7 +1501,7 @@ static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
             out->pow_n = -1;
             out->named = true;
             out->real_cond = (h == SYM_ProductLog)
-                ? mk_fn2("GreaterEqual", expr_copy(new_rhs), mk_int(-1))
+                ? productlog_real_cond(payload, new_rhs)
                 : named_inverse_real_cond(inv);
             expr_free(new_rhs);
             expr_free(payload);

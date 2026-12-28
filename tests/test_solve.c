@@ -2082,6 +2082,32 @@ static void test_list_equations_thread(void) {
     run_test("{1, 2} == {1, 2}", "True");
 }
 
+/* Principal-branch ranges of the inverses Solve peels: a right side outside
+ * the range has no preimage (ProductLog[x] == -2: W_0[-2/E^2] != -2), the
+ * ArcTan edges are Re == -Pi/2 with Im < 0 and Re == Pi/2 with Im > 0, and
+ * the real range of ProductLog[-1, _] is (-Infinity, -1]. */
+static void test_inverse_principal_ranges(void) {
+    run_test("Solve[ProductLog[x] == -2, x]", "List[]");
+    run_test("Solve[ProductLog[x] == I Pi/2, x]",
+             "List[List[Rule[x, Times[Rational[-1, 2], Pi]]]]");
+    run_test("Solve[ArcCosh[x] == -1, x]", "List[]");
+    run_test("Solve[ArcSinh[x] == I Pi, x]", "List[]");
+    run_test("Solve[ArcTan[x] == -Pi/2 + I, x]", "List[]");
+    run_test("Solve[ArcTan[x] == -Pi/2 - I, x]",
+             "List[List[Rule[x, Times[Complex[0, -1], Coth[1]]]]]");
+    run_test("Solve[ArcTan[x] == a, x]",
+             "List[List[Rule[x, ConditionalExpression[Tan[a], Or["
+             "And[Equal[Re[a], Times[Rational[-1, 2], Pi]], Less[Im[a], 0]], "
+             "Inequality[Times[Rational[-1, 2], Pi], Less, Re[a], Less, Times[Rational[1, 2], Pi]], "
+             "And[Equal[Re[a], Times[Rational[1, 2], Pi]], Greater[Im[a], 0]]]]]]]");
+    run_test("Solve[ProductLog[-1, x] == -1/2, x, Reals]", "List[]");
+    run_test("Solve[ProductLog[-1, x] == -2, x, Reals]",
+             "List[List[Rule[x, Times[-2, Power[E, -2]]]]]");
+    /* The roots kept do satisfy the equation. */
+    run_test("PossibleZeroQ[ProductLog[-Pi/2] - I Pi/2]", "True");
+    run_test("PossibleZeroQ[ArcTan[-I Coth[1]] + Pi/2 + I]", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -2095,6 +2121,7 @@ int main(void) {
     TEST(test_quadratic_complex_and_reals);
     TEST(test_quadratic_content_cancelled);
     TEST(test_inverse_function);
+    TEST(test_inverse_principal_ranges);
     TEST(test_inverse_trig_coincident_branches);
     TEST(test_multiplicity);
     TEST(test_pre_factored_cubic);
