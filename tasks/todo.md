@@ -3141,6 +3141,7 @@ Profiled the 273 corpus outliers and the 272 large rows (MATHILDA_GB_PROFILE, `s
 - [x] G4.5 F5 syzygy masks contiguous + move-to-front, contiguous leading-monomial masks in f5_divisors, tagged hash slots in gb_mons.h: noon-8 mod p x1.4.
 - [x] G4.6 gf_pick as a heap with lazy deletion (the exact engine's pick was a linear scan: most of brent-223's fallback), coprime candidates not formed in gf_update, mask filter in gf_divisor: brent-223 over Q 1.25 -> 0.55 s, sat-pret60-25 over Q 0.57 -> 0.24 s.
 - [x] G4.7 f4_update_sparse above 24 variables (tests on the leading monomials' supports; MATHILDA_GB_SPARSE_UPDATE_NV=0 forces it, fuzz 0 mismatches that way): bivium-112 mod 2 0.32 -> 0.12 s.
+- [x] G4.8 Mod 2: bit rows only when the reducer rows average at least 1/256 of the columns: sr-12..15 x1.7-2.2 (sr-15 12.3 -> 5.5 s), the mq/hfe/mqbool rows level.
 - [x] Measured and dropped: Automatic engine at 31-bit primes instead of F4 trace replays for the unproven Q lift (katsura-9 3.5 -> 5.8 s, cyclic-7 1.5 -> 3.5 s: the replays win).
 - [ ] Open: Q certified is certificate (a) (S-pairs over Z by quasidivrem): 65-94 % of katsura-8, eco-8, reimer-5, FourBodyProblem; level with grobx checker=0, far from grobx's probabilistic default. Large F5 rows: output path (GBPoly mpq per term, Expr build) is ~20 % of katsura-11 mod p; the reduction itself (98.5 M entries) is the rest of the gap.
 

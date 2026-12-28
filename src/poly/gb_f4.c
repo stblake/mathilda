@@ -1665,13 +1665,18 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     J.dcf = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(ulong*));
     J.dcol = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(uint32_t*));
     J.dlen = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(slong));
-    int g2 = f4_round_gf2(S, &X, &red, colof, ncols, ncf, owned, srcrow, &npv);   /* G3.6; -1: not taken */
+    double nnzA = 0.0;
+    for (slong k = 0; k < npv; k++) nnzA += (double)X.len[k];
+    /* p = 2: bit rows (G3.6), unless the matrix is so sparse that a bit row
+     * (ncols / 64 words per update) costs more than the sparse rows with the
+     * heap (sr-12 mod 2: reducer rows of about 60 entries over 92,000
+     * columns, 11.2 s on bit rows against 7.2 s) */
+    int g2 = nnzA * 256.0 < (double)npv * (double)ncols ? -1
+           : f4_round_gf2(S, &X, &red, colof, ncols, ncf, owned, srcrow, &npv);   /* -1: not taken */
     if (g2 < 0) {
         /* the cost, in multiply-adds: measured, an S-row meets about half of
          * the pivot block's entries (katsura-9 mod p: 327M against 0.65 x
          * rows x entries) */
-        double nnzA = 0.0;
-        for (slong k = 0; k < npv; k++) nnzA += (double)X.len[k];
         /* very sparse (pivot rows of a few entries over many columns): the
          * heap path, which visits only the columns a row touches.
          * MATHILDA_GB_SPARSE_RED=off keeps the dense scan (A/B) */
