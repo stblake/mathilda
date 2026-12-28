@@ -1,3 +1,11 @@
+# NSolve over Reals for transcendental systems (issue #277; DONE v0.7493; user 2026-12-28: "fully general, algorithmic improvements, not patches; >= 20 similar examples and stress tests")
+- [x] src/numerical_roots/nsolve_bnp.{c,h}: native interval tape (outward-rounded interval arithmetic + forward-mode interval AD; + - * / int and real powers, Exp Log Sqrt Sin Cos Tan Cot Sec Csc ArcTan ArcSin ArcCos Sinh Cosh Tanh Abs; domain clipping; overflow-safe bounds), CSE by hash
+- [x] Branch-and-prune: exclusion by natural extension; Krawczyk K(X) with Y = mid(J(X))^-1: K in int(X) proves a unique root (Newton-polished), K /\ X = {} discards, else prune + bisect in asinh scale; clusters of unresolved minimal boxes -> Newton + residual check; box/time budget polled (tc_deadline_passed), abort-protected
+- [x] Over-determined (m > n): certify on a square subset, other equations must contain 0 on the certified box and vanish at the root; under-determined: decline
+- [x] Wire into builtin_nsolve for Reals: after the polynomial engines and Solve, before the grid seeder; WorkingPrecision -> FindRoot polish; MaxRoots
+- [x] tests/test_nsolve_bnp.c: >= 20 coupled exp/trig/log/hyperbolic systems with exact reference roots (issue's Sqrt[Log[2]]), 1-4 variables, no-root systems, singular roots, domain edges, many roots, timeouts, leaks; stress driver
+- [x] Docs (numerical-calculus.md NSolve section, changelog), version bump, commit, close #277
+
 # PRs #249 and #250 (user, 2026-12-26) -- DONE v0.7469/v0.7471: thorough review, then merge to main after the cap-removal agent finishes
 - [x] (merged v0.7471, 1 review fix) Review #249 (graphics: Show curve styles, ParametricPlot3D BoundaryStyle, BlueGreenYellow, pole range) in a worktree; fixes on top, no bump
 - [x] (merged v0.7469, review fixes: untagged MakeBoxes rules, esntx, attributes, check-box-operators snapshot) Review #250 (Boxes part 1: MakeBoxes/ToBoxes/MakeExpression; touches parse/print/attr/info/core; check tools/box_operator_checks.py for external-oracle use)

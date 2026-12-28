@@ -1531,6 +1531,7 @@ set(COMMON_SRC
     ../src/numerical_roots/nroots_adaptive.c
     ../src/numerical_roots/nsolve.c
     ../src/numerical_roots/nsolve_system.c
+    ../src/numerical_roots/nsolve_bnp.c
     ../src/numerical_roots/nsolve_constraints.c
     ../src/graphics/graphics_init.c
     ../src/graphics/graphics_json.c
@@ -2529,6 +2530,11 @@ target_include_directories(nroots_tests PRIVATE ../src ../src/numerical_roots)
 
 add_executable(nsolve_tests test_nsolve.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nsolve_tests PRIVATE ../src ../src/numerical_roots)
+
+add_executable(nsolve_bnp_tests test_nsolve_bnp.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(nsolve_bnp_tests m)
+target_include_directories(nsolve_bnp_tests PRIVATE ../src)
+add_test(NAME nsolve_bnp_tests COMMAND nsolve_bnp_tests)
 
 add_executable(nsolve_stress_tests test_nsolve_stress.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nsolve_stress_tests PRIVATE ../src ../src/numerical_roots)

@@ -2229,6 +2229,52 @@ Implemented in `src/numerical_roots/nsolve.{c}` (dispatcher),
 `nsolve_system.{c,h}` (the polynomial-system engine) and
 `nsolve_constraints.{c,h}` (constraints, below). Attribute: `Protected`.
 
+### Real solutions of elementary-function systems (v0.7493, issue #277)
+
+Over `Reals`, a system that the polynomial engines do not take is solved by
+interval branch-and-prune (`src/numerical_roots/nsolve_bnp.{c,h}`), before
+Solve. The residuals compile to a native tape that encloses each residual and
+its gradient over a box of machine intervals. The arithmetic is outward-rounded
+with forward-mode interval automatic differentiation, and covers `+ - * /`,
+integer and real powers, `Exp`, `Log`, `Sqrt`, `Sin` … `Csc`, `ArcSin`,
+`ArcCos`, `ArcTan`, `Sinh` … `Csch` and `Abs`. Arguments are clipped to the
+real domain of `Log`, `Sqrt`, `ArcSin`, …, and a box wholly outside a domain
+holds no solution. Over the region `[-10^15, 10^15]^n` a box is:
+
+- discarded when some residual's enclosure excludes 0. The test uses the
+  natural extension and the mean-value form. Overflowing bounds clamp to
+  `±DBL_MAX`, and sign certificates keep an underflowed but strictly positive
+  bound (`E^x` on `x <= -746`) away from 0, so a sum of exponentials has no
+  zero "at infinity".
+- proven to hold exactly one root when the Krawczyk image
+  `K(X) = m - Y F(m) + (I - Y J(X)) (X - m)` lies in its interior, with
+  `Y ≈ mid(J(X))^-1` inverted after row equilibration. The root is then
+  polished by Newton.
+- discarded when `K(X)` misses `X`, and otherwise pruned to `K(X) ∩ X`, then
+  bisected in asinh scale, so a side from 1 to 10^15 splits geometrically.
+
+Small undecided boxes are certified by ε-inflation. This handles a root on a
+bisection plane, which is never interior to either half. If inflation fails
+but Newton (Levenberg–Marquardt where the Jacobian is singular) settles nearby
+on a zero, the box is at a singular root. Such boxes are merged into clusters
+and accepted on a residual below 1e-9 of the running-error magnitude of the
+equation's own terms (Higham §3.3). That makes the test scale-free:
+`E^x - 10^100 y` has a machine residual of about 1e84 at its root.
+Over-determined systems prune with every equation, certify with a square subset
+chosen per box by row pivoting, and check the rest at the root.
+Under-determined systems decline. A search that passes 300000 boxes or 5000
+roots (the mark of infinitely many real roots) also declines, and Solve runs as
+before. `WorkingPrecision` polishes each certified root with `FindRoot`.
+
+`NSolve[{x Exp[x^2] == 2 y, y Exp[y^2] == 2 x}, {x, y}, Reals]` is
+`{{x -> -0.832555, y -> -0.832555}, {x -> 0., y -> 0.}, {x -> 0.832555, y -> 0.832555}}`
+(±`Sqrt[Log[2]]`) in about 1 ms; before, it stayed unevaluated.
+`Sin[x y] == 1/2` on `x^2 + 4 y^2 == 5` gives its eight real solutions, where
+Solve gave families over an integer parameter. The extraneous-root filter of
+the Solve path also compares the residual with the scale of its terms
+(relative once that passes 1), so `NSolve[{E^x == 10^100 y, y == 1}, {x, y}, Reals]`
+is `{{x -> 230.259, y -> 1.}}` and no longer `{}`.
+
 ### Constraints: inequations, inequalities, domains, logic (issue #226)
 
 A system may carry, besides its equations, constraints that cut the solution

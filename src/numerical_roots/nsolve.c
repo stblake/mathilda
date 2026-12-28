@@ -64,6 +64,7 @@
 #include "nsolve_system.h"   /* nsolve_polynomial_system */
 #include "nsolve_constraints.h" /* inequations / inequalities / domains */
 #include "findroot.h"        /* builtin_findroot */
+#include "nsolve_bnp.h"      /* interval branch-and-prune over the reals */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 
 #include <math.h>
@@ -488,6 +489,23 @@ static bool nsolve_number_abs(Expr* e, double* mag) {
     return ok;
 }
 
+/* The term magnitude of a residual: the same expression with every operand of
+ * Plus and Times in absolute value (Abs of each other subterm).  At a solution
+ * it is the scale of the residual's own terms, the size its roundoff is
+ * relative to: E^x - 10^100 at x = Log[10^100] has a machine residual of ~1e84
+ * against terms of ~1e100.  Owned; `e` borrowed. */
+static Expr* residual_term_magnitude(const Expr* e) {
+    if (is_head(e, SYM_Plus) || is_head(e, SYM_Times)) {
+        size_t n = e->data.function.arg_count;
+        Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) a[i] = residual_term_magnitude(e->data.function.args[i]);
+        Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
+        free(a);
+        return r;
+    }
+    return expr_new_function(expr_new_symbol(SYM_Abs), (Expr*[]){ expr_copy((Expr*)e) }, 1);
+}
+
 /* True if a single solution `sol` ({var -> val, ...}) is provably extraneous for
  * the equation / system `expr`: substituting it into some equation's residual
  * numericalizes to a value clearly away from zero, or (under `reals_only`) a
@@ -525,13 +543,25 @@ static bool solution_is_extraneous(Expr* expr, Expr* sol, bool reals_only) {
     }
     for (size_t i = 0; i < neq; i++) {
         Expr* resid  = equation_residual(eqs[i]);  /* lhs - rhs (owned) */
+        Expr* tmag   = resid ? residual_term_magnitude(resid) : NULL;
         Expr* subbed = expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                            (Expr*[]){ resid, expr_copy(sol) }, 2);
         Expr* ev = eval_and_free(subbed);
         double mag;
         bool isnum = nsolve_number_abs(ev, &mag);
         expr_free(ev);
-        if (isnum && mag > 1e-6) return true;      /* provably wrong */
+        /* the tolerance is relative to the scale of the residual's terms once
+         * that passes 1 (absolute 1e-6 below it, as before) */
+        double scale = 1.0;
+        if (isnum && mag > 1e-6 && tmag) {
+            Expr* ms = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                           (Expr*[]){ expr_copy(tmag), expr_copy(sol) }, 2));
+            double sv;
+            if (ms && nsolve_number_abs(ms, &sv) && sv > 1.0) scale = sv;
+            if (ms) expr_free(ms);
+        }
+        if (tmag) expr_free(tmag);
+        if (isnum && mag > 1e-6 * scale) return true;      /* provably wrong */
     }
     return false;
 }
@@ -726,6 +756,69 @@ static Expr* nsolve_system_path(Expr* expr, Expr* varlist, bool reals_only,
     }
     for (size_t i = 0; i < nres; i++) expr_free(polys[i]);
     free(polys);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Real solutions by interval branch-and-prune (issue #277)
+ * ------------------------------------------------------------------ */
+
+/* Every real solution of an elementary-function system (nsolve_bnp.h): a
+ * square or over-determined system in `varlist` whose residuals compile to the
+ * interval tape.  The search is certified (Krawczyk) at machine precision; a
+ * higher WorkingPrecision polishes each root with FindRoot.  NULL when the
+ * system is not of that kind, or when the search ran out of budget (the
+ * likely sign of infinitely many roots), so the caller's next method runs.
+ * Borrowed arguments. */
+static Expr* nsolve_bnp_path(Expr* expr, Expr* varlist, bool want_machine,
+                             long bits, long max_roots) {
+    Expr** resid = NULL; size_t nres = 0, cap = 0;
+    bool bad = false;
+    collect_residuals_rec(expr, &resid, &nres, &cap, &bad);
+    Expr* out = NULL;
+    if (!bad && nres > 0) {
+        for (size_t i = 0; i < nres; i++) resid[i] = eval_and_free(resid[i]);
+        BnpStatus st = nsolve_bnp_reals(resid, nres, varlist->data.function.args,
+                                        varlist->data.function.arg_count, max_roots, &out);
+        if (st != BNP_OK) out = NULL;
+    }
+    if (out && !want_machine && out->data.function.arg_count > 0) {
+        /* FindRoot at the requested precision from each certified root */
+        size_t nv = varlist->data.function.arg_count;
+        long digits = (long)numeric_bits_to_digits(bits);
+        size_t ns = out->data.function.arg_count;
+        Expr** pol = malloc(ns * sizeof(Expr*));
+        bool ok = true;
+        for (size_t k = 0; k < ns && ok; k++) {
+            Expr* sol = out->data.function.args[k];
+            Expr** eqs = malloc(nres * sizeof(Expr*));
+            for (size_t i = 0; i < nres; i++)
+                eqs[i] = expr_new_function(expr_new_symbol(SYM_Equal),
+                             (Expr*[]){ expr_copy(resid[i]), expr_new_integer(0) }, 2);
+            Expr** st = malloc(nv * sizeof(Expr*));
+            for (size_t j = 0; j < nv; j++)
+                st[j] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+                            expr_copy(varlist->data.function.args[j]),
+                            expr_copy(sol->data.function.args[j]->data.function.args[1]) }, 2);
+            Expr* call = expr_new_function(expr_new_symbol("FindRoot"), (Expr*[]){
+                expr_new_function(expr_new_symbol(SYM_List), eqs, nres),
+                expr_new_function(expr_new_symbol(SYM_List), st, nv),
+                expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+                    expr_new_symbol("WorkingPrecision"), expr_new_integer(digits) }, 2) }, 3);
+            free(eqs); free(st);
+            pol[k] = eval_and_free(call);
+            if (!pol[k] || !is_head(pol[k], SYM_List) || pol[k]->data.function.arg_count != nv) ok = false;
+        }
+        if (ok) {
+            expr_free(out);
+            out = expr_new_function(expr_new_symbol(SYM_List), pol, ns);
+        } else {
+            for (size_t k = 0; k < ns; k++) if (pol[k]) expr_free(pol[k]);
+        }
+        free(pol);
+    }
+    for (size_t i = 0; i < nres; i++) expr_free(resid[i]);
+    free(resid);
     return out;
 }
 
@@ -1217,6 +1310,20 @@ Expr* builtin_nsolve(Expr* res) {
      * positive-dimensional, or inexact-nonlinear systems -> Solve fallback. */
     if (!out && nvars >= 2 && !integers_dom) {
         out = nsolve_system_path(expr, varlist, reals_only, want_machine, bits, &opts);
+    }
+
+    /* Over the reals, a system the polynomial engines did not take: every root
+     * by certified interval branch-and-prune (issue #277), before Solve.  A
+     * completed search is complete (each root proven by the Krawczyk test, the
+     * rest of the region excluded), where Solve over inverse functions is
+     * explicitly not (Solve::ifun) and returns families over an integer
+     * parameter (ConditionalExpression[..., C[1] in Integers]) for a set that
+     * may well be finite: Sin[x y] == 1/2 on the bounded ellipse
+     * x^2 + 4 y^2 == 5 has eight real solutions.  A search that runs out of
+     * budget (the mark of infinitely many roots) or a system outside the tape's
+     * functions declines, and Solve runs as before. */
+    if (!out && reals_only && !integers_dom) {
+        out = nsolve_bnp_path(expr, varlist, want_machine, bits, opts.max_roots);
     }
 
     /* Fallback: Solve symbolically, then numericalise. */
