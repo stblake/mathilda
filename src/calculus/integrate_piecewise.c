@@ -18,6 +18,7 @@
 #include "sym_names.h"
 #include "parse.h"
 #include "arithmetic.h"   /* make_rational */
+#include "core.h"         /* tc_register_unwind_counter */
 
 #include <string.h>
 #include <stdbool.h>
@@ -1248,6 +1249,191 @@ static Expr* pw_family_rules(void) {
     return rules;
 }
 
+/* ---- case split on an undecided breakpoint (issue #260) ----------------
+ *
+ * Integrate[UnitStep[1 - x], {x, 0, t}, Assumptions -> t > 0]: where the
+ * breakpoint 1 lies against t is not decided, so neither the split nor the
+ * branch of a single piece can be chosen.  The breakpoint c lies in exactly one
+ * of four configurations, each a conjunction of order relations:
+ *     a < c < b          (interior)
+ *     b < c < a          (interior of a reversed range)
+ *     c <= a && c <= b   (below both bounds)
+ *     c >= a && c >= b   (above both bounds)
+ * Each configuration not refuted by the assumptions is integrated with it
+ * added to them -- c is then decided -- and the values are combined into a
+ * Piecewise over the configurations (the last one its default: together they
+ * cover every real placement).  Any configuration that does not close leaves
+ * the integral unevaluated.  The breakpoints already split on are kept on a
+ * stack: one still undecided under its own configuration declines instead of
+ * splitting again, so the recursion is bounded by the number of breakpoints. */
+
+#define PW_SPLIT_MAX 64
+static int g_pw_split_n = 0;                 /* a TimeConstrained unwind counter */
+static const Expr* g_pw_split_pts[PW_SPLIT_MAX];
+
+/* True when Refine[cond, as] is False: the configuration cannot occur. */
+static bool pw_refuted(const Expr* cond, const Expr* as) {
+    Expr* call = as ? mk_fn2("Refine", cp(cond), cp(as)) : mk_fn1("Refine", cp(cond));
+    Expr* r = eval_take(call);
+    bool f = sym_is(r, "False");
+    if (r) expr_free(r);
+    return f;
+}
+
+/* A configuration condition in its simplest form: Simplify merges the order
+ * relations (c <= 0 && c <= 3 is c <= 0), then Refine drops what the
+ * assumptions already imply.  Consumes cond. */
+static Expr* pw_tidy_condition(Expr* cond, const Expr* as) {
+    Expr* s = eval_take(mk_fn1("Simplify", cond));
+    if (!as) return s;
+    return eval_take(mk_fn2("Refine", s, cp(as)));
+}
+
+/* -v, with the sign taken into each value of a Piecewise (Simplify leaves
+ * -Piecewise[...] as it is). */
+static Expr* pw_negate(Expr* v) {
+    if (head_name_is(v, "Piecewise") && v->data.function.arg_count >= 1 &&
+        head_name_is(v->data.function.args[0], "List")) {
+        Expr* rl = v->data.function.args[0];
+        size_t n = rl->data.function.arg_count;
+        Expr** rows = malloc((n ? n : 1) * sizeof(Expr*));
+        for (size_t j = 0; j < n; j++) {
+            Expr* r = rl->data.function.args[j];
+            rows[j] = (head_name_is(r, "List") && r->data.function.arg_count == 2)
+                ? mk_fn2("List", eval_take(neg_of(cp(r->data.function.args[0]))),
+                         cp(r->data.function.args[1]))
+                : cp(r);
+        }
+        Expr* d = v->data.function.arg_count >= 2
+                ? eval_take(neg_of(cp(v->data.function.args[1]))) : expr_new_integer(0);
+        Expr* out = mk_fn2("Piecewise", expr_new_function(expr_new_symbol(SYM_List), rows, n), d);
+        free(rows);
+        expr_free(v);
+        return eval_take(out);
+    }
+    return eval_take(neg_of(v));
+}
+
+/* The integral as a Piecewise over the configurations conds[0..n) -- order
+ * relations that together cover every real placement -- each integrated with
+ * it added to the assumptions.  `key` names the decision being split (a
+ * breakpoint, or the pair of bounds for the orientation) for the stack that
+ * bounds the recursion.  Consumes conds[]. */
+static Expr* pw_split_cases(const Expr* f, const Expr* x, const Expr* a, const Expr* b,
+                            Expr** conds, int n, const Expr* key, const Expr* as) {
+    bool stacked = false;
+    for (int i = 0; i < g_pw_split_n; i++)
+        if (expr_eq(g_pw_split_pts[i], key)) stacked = true;
+    if (stacked || g_pw_split_n >= PW_SPLIT_MAX) {
+        for (int k = 0; k < n; k++) expr_free(conds[k]);
+        return NULL;
+    }
+    Expr** vals = calloc((size_t)n, sizeof(Expr*));
+    Expr** shown = calloc((size_t)n, sizeof(Expr*));
+    bool ok = true;
+    int live = 0;
+    g_pw_split_pts[g_pw_split_n++] = key;
+    for (int k = 0; k < n && ok; k++) {
+        if (!conds[k] || pw_refuted(conds[k], as)) continue;
+        Expr* as2 = as ? mk_fn2("And", cp(as), cp(conds[k])) : cp(conds[k]);
+        vals[k] = integrate_piecewise_try((Expr*)f, (Expr*)x, (Expr*)a, (Expr*)b, as2);
+        if (!vals[k]) ok = false;
+        else {
+            /* the configuration as the user's assumptions state it (1 < t) */
+            shown[k] = pw_tidy_condition(cp(conds[k]), as);
+            live++;
+        }
+        expr_free(as2);
+    }
+    g_pw_split_n--;
+    Expr* out = NULL;
+    if (ok && live > 0) {
+        /* Rows in first-match order.  A configuration whose value is itself a
+         * Piecewise (a further undecided breakpoint) contributes its rows with
+         * the configuration conjoined, then its default under the
+         * configuration alone; the last configuration's rows need no
+         * conjunct, since every earlier configuration has been matched. */
+        int last = -1;
+        size_t cap = 0;
+        for (int k = 0; k < n; k++) if (vals[k]) {
+            last = k;
+            cap += 1 + (head_name_is(vals[k], "Piecewise") && vals[k]->data.function.arg_count >= 1
+                        ? vals[k]->data.function.args[0]->data.function.arg_count : 0);
+        }
+        Expr** rows = malloc((cap ? cap : 1) * sizeof(Expr*));
+        size_t nrows = 0;
+        Expr* deflt = NULL;
+        for (int k = 0; k < n; k++) {
+            if (!vals[k]) continue;
+            Expr* v = vals[k];
+            bool inner = head_name_is(v, "Piecewise") && v->data.function.arg_count >= 1 &&
+                         head_name_is(v->data.function.args[0], "List");
+            if (inner) {
+                Expr* rl = v->data.function.args[0];
+                for (size_t j = 0; j < rl->data.function.arg_count; j++) {
+                    Expr* r = rl->data.function.args[j];
+                    if (!head_name_is(r, "List") || r->data.function.arg_count != 2) continue;
+                    Expr* cnd = k == last ? cp(r->data.function.args[1])
+                              : pw_tidy_condition(mk_fn2("And", cp(shown[k]),
+                                                         cp(r->data.function.args[1])), as);
+                    rows[nrows++] = mk_fn2("List", cp(r->data.function.args[0]), cnd);
+                }
+                Expr* d = v->data.function.arg_count >= 2 ? cp(v->data.function.args[1])
+                                                          : expr_new_integer(0);
+                if (k == last) deflt = d;
+                else rows[nrows++] = mk_fn2("List", d, cp(shown[k]));
+            } else if (k == last) {
+                deflt = cp(v);
+            } else {
+                rows[nrows++] = mk_fn2("List", cp(v), cp(shown[k]));
+            }
+        }
+        /* A trailing row with the default's value is the default (first
+         * match): drop it, so the orientation split of a range whose two sides
+         * agree leaves no trace. */
+        while (nrows > 0) {
+            Expr* r = rows[nrows - 1];
+            Expr* vd = eval_take(mk_fn1("Simplify", mk_fn2("Subtract",
+                                         cp(r->data.function.args[0]), cp(deflt))));
+            bool same = vd->type == EXPR_INTEGER && vd->data.integer == 0;
+            expr_free(vd);
+            if (!same) break;
+            expr_free(r);
+            nrows--;
+        }
+        Expr* pw = nrows == 0 ? deflt
+                 : mk_fn2("Piecewise", expr_new_function(expr_new_symbol(SYM_List), rows, nrows),
+                          deflt);
+        free(rows);
+        out = eval_take(mk_fn1("Quiet", as ? mk_fn2("Simplify", pw, cp(as))
+                                            : mk_fn1("Simplify", pw)));
+    }
+    for (int k = 0; k < n; k++) {
+        if (conds[k]) expr_free(conds[k]);
+        if (vals[k]) expr_free(vals[k]);
+        if (shown[k]) expr_free(shown[k]);
+    }
+    free(vals); free(shown);
+    return out;
+}
+
+/* The four placements of the breakpoint c against [a, b] (see above). */
+static Expr* pw_split_on_breakpoint(const Expr* f, const Expr* x, const Expr* a,
+                                    const Expr* b, const Expr* c, const Expr* as) {
+    /* The interior configurations need the orientation they name. */
+    bool fwd_refuted = refine_true(mk_fn2("LessEqual", cp(b), cp(a)), as);
+    bool rev_refuted = refine_true(mk_fn2("LessEqual", cp(a), cp(b)), as);
+    Expr* conds[4] = {
+        fwd_refuted ? NULL :
+        mk_fn2("And", mk_fn2("Less", cp(a), cp(c)), mk_fn2("Less", cp(c), cp(b))),
+        rev_refuted ? NULL :
+        mk_fn2("And", mk_fn2("Less", cp(b), cp(c)), mk_fn2("Less", cp(c), cp(a))),
+        mk_fn2("And", mk_fn2("LessEqual", cp(c), cp(a)), mk_fn2("LessEqual", cp(c), cp(b))),
+        mk_fn2("And", mk_fn2("GreaterEqual", cp(c), cp(a)), mk_fn2("GreaterEqual", cp(c), cp(b))),
+    };
+    return pw_split_cases(f, x, a, b, conds, 4, c, as);
+}
+
 Expr* integrate_piecewise_try(Expr* f, Expr* x, Expr* a, Expr* b,
                               Expr* assumptions) {
     if (!f || !x || !a || !b || x->type != EXPR_SYMBOL) return NULL;
@@ -1295,11 +1481,56 @@ Expr* integrate_piecewise_try(Expr* f, Expr* x, Expr* a, Expr* b,
         if (fn) expr_free(fn);
         return v;
     }
+    /* A reversed interval: the integral is minus the one over [b, a].  The
+     * interior test below reads a < c < b, so a breakpoint of a reversed range
+     * was never interior and one branch was integrated over the whole of it
+     * (Integrate[UnitStep[1 - x], {x, 3, 0}] was 0). */
+    if (refine_true(mk_fn2("Less", cp(b), cp(a)), assumptions)) {
+        bp_free(&all);
+        Expr* v = integrate_piecewise_try((Expr*)ff, x, b, a, assumptions);
+        if (fn) expr_free(fn);
+        return v ? pw_negate(v) : NULL;
+    }
+    /* Finite bounds of undecided order (Integrate[Min[x^2, 1], {x, 0, t}]):
+     * which side of a is b?  Split, so that every piece below is a forward
+     * range and its test point lies between its ends.  b == a is the value 0,
+     * which both sides reach continuously. */
+    if (all.n > 0 && !is_pos_infinity(a) && !is_neg_infinity(a) &&
+        !is_pos_infinity(b) && !is_neg_infinity(b) &&
+        !refine_true(mk_fn2("Less", cp(a), cp(b)), assumptions)) {
+        bp_free(&all);
+        Expr* conds[2] = { mk_fn2("Less", cp(a), cp(b)), mk_fn2("Less", cp(b), cp(a)) };
+        Expr* key = mk_fn2("List", cp(a), cp(b));
+        Expr* v = pw_split_cases(ff, x, a, b, conds, 2, key, assumptions);
+        expr_free(key);
+        if (fn) expr_free(fn);
+        return v;
+    }
     BPSet inside; bp_init(&inside);
+    const Expr* undecided = NULL;
     for (int i = 0; i < all.n; i++) {
-        if (lt_bound(a, all.pts[i], assumptions) &&
-            lt_bound(all.pts[i], b, assumptions))
-            bp_add(&inside, cp(all.pts[i]));
+        const Expr* c = all.pts[i];
+        if (lt_bound(a, c, assumptions) && lt_bound(c, b, assumptions)) {
+            bp_add(&inside, cp(c));
+            continue;
+        }
+        /* Outside is proved when c <= a or c >= b (either bound may be
+         * infinite, when lt_bound already decides). */
+        bool outside = (!is_pos_infinity(a) && !is_neg_infinity(a) &&
+                        refine_true(mk_fn2("LessEqual", cp(c), cp(a)), assumptions)) ||
+                       (!is_pos_infinity(b) && !is_neg_infinity(b) &&
+                        refine_true(mk_fn2("GreaterEqual", cp(c), cp(b)), assumptions)) ||
+                       is_neg_infinity(b) || is_pos_infinity(a);
+        if (!outside && !undecided) undecided = c;
+    }
+    /* A breakpoint whose position against a symbolic bound (or a symbolic
+     * breakpoint against the bounds) is not decided: split on where it lies. */
+    if (undecided) {
+        bp_free(&inside);
+        Expr* v = pw_split_on_breakpoint(ff, x, a, b, undecided, assumptions);
+        bp_free(&all);
+        if (fn) expr_free(fn);
+        return v;
     }
     bp_free(&all);
 
@@ -1751,6 +1982,7 @@ Expr* builtin_integrate_piecewise(Expr* res) {
 }
 
 void integrate_piecewise_init(void) {
+    tc_register_unwind_counter(&g_pw_split_n);
     symtab_add_builtin("Integrate`Piecewise", builtin_integrate_piecewise);
     symtab_get_def("Integrate`Piecewise")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`Piecewise",
