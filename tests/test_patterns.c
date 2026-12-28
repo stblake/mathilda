@@ -129,6 +129,110 @@ void test_memberq() {
                    "{True, False}", 0);
 }
 
+/* Alternatives whose branches share a pattern name.  The branches are tried
+ * in order; a name bound by a failed branch is unbound before the next one is
+ * tried, so the second branch is free to bind it afresh; a name of a branch
+ * not taken is Sequence[] on the right-hand side.  Each consumer reaches the
+ * matcher by its own route (Cases, ReplaceAll, Replace, ReplaceList, MatchQ,
+ * Position, Count, DeleteCases, FreeQ, Switch, DownValues, Dispatch, string
+ * patterns), so each is pinned.  Every expected value was checked once
+ * against the reference. */
+void test_alternatives_shared_names() {
+    /* every consumer */
+    assert_eval_eq("Cases[{f[1], g[2]}, f[x_] | g[x_] :> x]", "{1, 2}", 0);
+    assert_eval_eq("Cases[{f[1], g[2]}, f[x_] | g[x_] -> x]", "{1, 2}", 0);
+    assert_eval_eq("Cases[{{f[1]}, {g[2]}}, f[x_] | g[x_] :> x, Infinity]", "{1, 2}", 0);
+    assert_eval_eq("Cases[{f[1], g[2], f[3]}, f[x_] | g[x_] :> x, 1, 2]", "{1, 2}", 0);
+    assert_eval_eq("{f[1], g[2]} /. (f[x_] | g[x_] :> x)", "{1, 2}", 0);
+    assert_eval_eq("{f[1], g[2]} //. (f[x_] | g[x_] :> x)", "{1, 2}", 0);
+    assert_eval_eq("{f[1], g[2]} /. Dispatch[{f[x_] | g[x_] :> x, h[y_] :> y}]", "{1, 2}", 0);
+    assert_eval_eq("Replace[g[2], f[x_] | g[x_] :> x]", "2", 0);
+    assert_eval_eq("Replace[{f[1], g[2]}, f[x_] | g[x_] :> x, {1}]", "{1, 2}", 0);
+    assert_eval_eq("ReplaceList[f[1], f[x_] | f[y_] :> {x, y}]", "{{1}, {1}}", 0);
+    assert_eval_eq("ReplaceList[p[1, 2], p[x_, _] | p[_, x_] :> x]", "{1, 2}", 0);
+    assert_eval_eq("ReplaceList[q[a, b], q[x_, y_] | q[y_, x_] :> {x, y}]", "{{a, b}, {b, a}}", 0);
+    assert_eval_eq("MatchQ[g[2], f[x_] | g[x_]]", "True", 0);
+    assert_eval_eq("Position[{f[1], {g[2]}}, f[x_] | g[x_]]", "{{1}, {2, 1}}", 0);
+    assert_eval_eq("Count[{f[1], g[2], h[3]}, f[x_] | g[x_]]", "2", 0);
+    assert_eval_eq("Count[{f[1], {g[2]}}, f[x_] | g[x_], Infinity]", "2", 0);
+    assert_eval_eq("DeleteCases[{f[1], g[2], h[3]}, f[x_] | g[x_]]", "{h[3]}", 0);
+    assert_eval_eq("DeleteCases[{f[1], {g[2]}, h[3]}, f[x_] | g[x_], Infinity]", "{{}, h[3]}", 0);
+    assert_eval_eq("FreeQ[{g[2]}, f[x_] | g[x_]]", "False", 0);
+    assert_eval_eq("Select[{f[1], g[2], h[3]}, MatchQ[#, f[x_] | g[x_]] &]", "{f[1], g[2]}", 0);
+    assert_eval_eq("Switch[g[5], f[x_] | g[x_], 1, _, 2]", "1", 0);
+    assert_eval_eq("ClearAll[alth]; alth[f[x_] | g[x_]] := x; {alth[f[1]], alth[g[2]], alth[k[3]]}",
+                   "{1, 2, alth[k[3]]}", 0);
+    assert_eval_eq("ClearAll[alth]; alth[f[x_] | g[x_]] := {x}; alth[h[y_]] := y; "
+                   "{alth[f[1]], alth[g[2]], alth[h[3]]}", "{{1}, {2}, 3}", 0);
+    assert_eval_eq("ClearAll[alth]; alth[f[x_] | g[x_], x_] := x; {alth[f[1], 1], alth[g[2], 2], alth[g[2], 3]}",
+                   "{1, 2, alth[g[2], 3]}", 0);
+    assert_eval_eq("ClearAll[alth]; alth[x_, f[x_] | g[x_]] := x; {alth[1, f[1]], alth[2, g[2]], alth[2, g[3]]}",
+                   "{1, 2, alth[2, g[3]]}", 0);
+    assert_eval_eq("ClearAll[alth]; alth[p[x_, _] | p[_, x_]] /; x > 1 := x; "
+                   "{alth[p[1, 2]], alth[p[2, 1]], alth[p[0, 0]]}", "{2, 2, alth[p[0, 0]]}", 0);
+    /* the pattern held in a variable, under Module, with the name globally set */
+    assert_eval_eq("Module[{x}, Cases[{f[1], g[2]}, f[x_] | g[x_] :> x]]", "{1, 2}", 0);
+    assert_eval_eq("altp = f[x_] | g[x_]; Cases[{f[1], g[2]}, altp :> x]", "{1, 2}", 0);
+    assert_eval_eq("x = 7; altr = Cases[{f[1], g[2]}, f[x_] | g[x_] :> x]; Clear[x]; altr", "{1, 2}", 0);
+    /* string patterns */
+    assert_eval_eq("StringCases[\"a1b22\", (x : DigitCharacter ..) | (\"b\" ~~ x : DigitCharacter ..) :> x]",
+                   "{\"1\", \"22\"}", 0);
+
+    /* nested Alternatives */
+    assert_eval_eq("Cases[{f[g[1]], f[h[2]], k[3]}, f[g[x_] | h[x_]] | k[x_] :> x]", "{1, 2, 3}", 0);
+    assert_eval_eq("Cases[{f[1], g[f[2]]}, f[x_] | g[f[x_]] | g[x_] :> x]", "{1, 2}", 0);
+    assert_eval_eq("Cases[{f[1, 2], f[3, g[3]], f[4, h[4]]}, f[x_, g[x_] | h[x_]] :> x]", "{3, 4}", 0);
+
+    /* different variable sets: the missing name is Sequence[] */
+    assert_eval_eq("Cases[{f[1, 2], g[3]}, f[x_, y_] | g[x_] :> {x, y}]", "{{1, 2}, {3}}", 0);
+    assert_eval_eq("Cases[{f[1, 2], g[3]}, f[x_, y_] | g[x_] :> Hold[x, y]]", "{Hold[1, 2], Hold[3]}", 0);
+    assert_eval_eq("Cases[{g[3]}, f[x_, y_] | g[x_] :> Length[{y}]]", "{0}", 0);
+    assert_eval_eq("Cases[{f[1, 2], g[3]}, f[x_, y_] | g[x_] :> f[y]]", "{f[2], f[]}", 0);
+    assert_eval_eq("Cases[{f[1], g[2]}, f[x_] | g[x_] | h[y_] :> {x, y}]", "{{1}, {2}}", 0);
+    assert_eval_eq("ReplaceList[s[1, 2], s[x_ | y_, x_ | y_] :> {x, y}]", "{{1, 2}, {2, 1}}", 0);
+    assert_eval_eq("Cases[{f[1, 2], g[2, 3]}, f[x_, y_] | g[y_, x_] :> {x, y}]", "{{1, 2}, {3, 2}}", 0);
+
+    /* Condition / PatternTest inside a branch, and over the whole alternation */
+    assert_eval_eq("Cases[{f[1], f[-1], g[-2]}, (f[x_] /; x > 0) | g[x_] :> x]", "{1, -2}", 0);
+    assert_eval_eq("Cases[{f[1], g[2]}, (f[x_] /; x > 1) | (g[x_] /; x > 1) :> x]", "{2}", 0);
+    assert_eval_eq("Cases[{f[1], g[2]}, f[x_?(# > 1 &)] | g[x_] :> x]", "{2}", 0);
+    assert_eval_eq("Cases[{p[1, 2], p[2, 1]}, (p[x_, _] | p[_, x_]) /; x > 1 :> x]", "{2, 2}", 0);
+    assert_eval_eq("Cases[{f[1, 2], g[2, 1]}, f[x_, y_] | g[y_, x_] /; x < y :> {x, y}]",
+                   "{{1, 2}, {1, 2}}", 0);
+
+    /* a name repeated within a branch */
+    assert_eval_eq("Cases[{f[1, 1], f[1, 2], g[2, 2]}, f[x_, x_] | g[x_, x_] :> x]", "{1, 2}", 0);
+    assert_eval_eq("Cases[{f[1, 2], f[2, 2]}, f[x_, x_] | f[x_, _] :> x]", "{1, 2}", 0);
+    assert_eval_eq("Cases[{f[g[1], 2], f[g[2], 2]}, f[g[x_], x_] | f[g[_], x_] :> x]", "{2, 2}", 0);
+    assert_eval_eq("{f[1, 1], f[1, 2]} /. f[x_, x_] | f[x_, y_] :> {x}", "{{1}, {1}}", 0);
+    assert_eval_eq("Cases[{{f[1], g[1]}, {g[2], f[2]}, {g[1], g[2]}}, {f[x_] | g[x_], f[x_] | g[x_]} :> x]",
+                   "{1, 2}", 0);
+    assert_eval_eq("Cases[{s[1, 1, 1], s[1, 2, 2], s[1, 2, 1]}, s[x_, (y_ | x_) ..] :> {x, y}]",
+                   "{{1, 1}, {1, 2}, {1, 2}}", 0);
+
+    /* Orderless / Flat heads in a branch */
+    assert_eval_eq("Cases[{a + b, c d}, (x_ + _) | (x_ _) :> x]", "{b, d}", 0);
+    assert_eval_eq("Cases[{1 + a, 2 b}, (x_Integer + _) | (x_Integer _) :> x]", "{1, 2}", 0);
+    assert_eval_eq("Cases[{Sin[1] + 2, 3 Cos[4]}, (x_?NumericQ + _) | (_ x_Cos) :> x]", "{Sin[1], Cos[4]}", 0);
+    assert_eval_eq("ReplaceList[f[1] + g[2] + h[2], (f[x_] | g[x_]) + h[x_] + r___ :> {x, {r}}]",
+                   "{{2, {f[1]}}}", 0);
+    assert_eval_eq("Cases[{f[1] + g[2] + h[2], f[3] + h[3]}, (f[x_] | g[x_]) + h[x_] + ___ :> x]", "{2, 3}", 0);
+    assert_eval_eq("SetAttributes[altoo, Orderless]; "
+                   "Cases[{altoo[1, a], altoo[b, 2]}, altoo[x_Integer, _] | altoo[_, x_Symbol] :> x]", "{1, 2}", 0);
+    assert_eval_eq("SetAttributes[altff, Flat]; Cases[{altff[1, 2, 3]}, altff[x_, 3] | altff[1, x_] :> x]",
+                   "{altff[1, 2]}", 0);
+
+    /* negative cases: no branch matches, or the shared name is inconsistent */
+    assert_eval_eq("Cases[{h[1], f[1, 2]}, f[x_] | g[x_] :> x]", "{}", 0);
+    assert_eval_eq("MatchQ[h[2], f[x_] | g[x_]]", "False", 0);
+    assert_eval_eq("MatchQ[{f[1], g[2]}, {f[x_] | g[x_], f[x_] | g[x_]}]", "False", 0);
+    assert_eval_eq("MatchQ[{g[1], f[1]}, {f[x_] | g[x_], f[x_] | g[x_]}]", "True", 0);
+    assert_eval_eq("Cases[{f[1, 2], f[3, g[4]]}, f[x_, g[x_] | h[x_]] :> x]", "{}", 0);
+    assert_eval_eq("Cases[{f[1], g[1]}, (f[x_] /; x > 1) | (g[x_] /; x > 1) :> x]", "{}", 0);
+    assert_eval_eq("Position[{h[1], f[1, 2]}, f[x_] | g[x_]]", "{}", 0);
+    assert_eval_eq("Count[{h[1], f[1, 2]}, f[x_] | g[x_]]", "0", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -138,6 +242,7 @@ int main() {
     TEST(test_position);
     TEST(test_count);
     TEST(test_memberq);
+    TEST(test_alternatives_shared_names);
     
     printf("All patterns tests passed!\n");
     symtab_clear();
