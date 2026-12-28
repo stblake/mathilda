@@ -5748,3 +5748,7 @@ write behaviour on its own terms from the start rather than scrubbing later.
 ## 2026-12-28 — FindRoot #294: test scope
 - Correction: ran the full `ctest -LE nightly` tier (and then reran unrelated Trager/ParallelMixed timeouts) for a FindRoot-only fix. The user: only test suites that use FindRoot.
 - Rule: a fix confined to one builtin is verified by that builtin's own suite (`findroot_tests`) plus the gates the change touches (`check-messages`, `check-c99`). Do not run the full tier or debug suites that never call the changed code.
+
+## 2026-12-28: verify an agent's side-bug list before dispatching fixes
+The Solve canonical-form agent reported four "bugs in other parts of the system"; I relayed them and launched four fix agents without checking. Three were not bugs: `NumberQ[Overflow[]]` is True in the reference (deliberate since v0.6618), `Cases` with shared-name Alternatives was correct (a misread probe), and `Solve[x^(1/3) == -1, x, Reals]` is `{}` in the reference too (principal power; the real gap was Surd).
+Rule: an agent's incidental finding is a hypothesis. Before relaying it as a bug or dispatching a fix, reproduce it on the current binary AND check the reference's answer once (wolframscript, one-off). Say "unverified" when relaying it otherwise.
