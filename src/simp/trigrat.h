@@ -37,4 +37,13 @@ Expr* simp_trig_rational(const Expr* input,
                          const AssumeCtx* ctx,
                          const Expr* complexity_func);
 
+/*
+ * The multiple-angle contraction of e (owned; a copy when nothing
+ * contracts): the addends of each Plus grouped by trig-free factor, and each
+ * group re-expressed in the Fourier basis (TrigReduce, trig_fourier.h) when
+ * that is strictly smaller -- Sin[5 y], not 16 Cos[y]^4 Sin[y] - ... .  Times
+ * and Power are entered (numerator and denominator).  `e` is borrowed.
+ */
+Expr* trigrat_contract(const Expr* e);
+
 #endif /* MATHILDA_TRIGRAT_H */

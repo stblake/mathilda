@@ -25,6 +25,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "expr.h"
 #include "risch_util.h"   /* shared rt_ eval/predicate/poly helpers */
 
@@ -121,6 +122,29 @@ Expr* rt_build_deriv_rules(RtTower* T, Expr* x);  /* List[Rule[var, Dvar], ...] 
 bool  rt_tower_mobius(RtTower* T, size_t m, Expr* alpha, RtTower* T2,
                       Expr** to_theta, Expr** from_theta);
 void  rt_tower_mobius_free(RtTower* T2);
+
+/* The Z-lattice of exponents p_0..p_{s-1} modulo constants over the variables
+ * `vars` (a non-empty List): by the structure theorem (Bronstein Cor. 9.3.1)
+ * E^(p_i) -- and the circular / hyperbolic functions of the p_i -- are
+ * algebraically dependent exactly through it.  On success:
+ *   gen[0..r)  owned generators g_j, each an INTEGER combination of the p_i,
+ *              Q-linearly independent modulo constants (never constant);
+ *   coord[i]   owned row n_i (length r) with p_i = sum_j n_ij g_j + c_i, or
+ *              NULL when the span test for p_i was undecided (p_i left out);
+ *   cnst[i]    the exact constant c_i (owned, Together form), NULL with coord.
+ * A constant p_i has the zero row and c_i = p_i.  "Modulo constants" is the
+ * derivative (one variable) or the gradient (several: encoded as one span
+ * over fresh multipliers, risch_tower.c).  False -- L empty -- on an integer
+ * overflow or a failed exact step.  Calls the evaluator.  Release with
+ * rt_lattice_free(L, s). */
+typedef struct {
+    size_t    r;
+    Expr**    gen;
+    int64_t** coord;
+    Expr**    cnst;
+} RtLattice;
+bool  rt_lattice_build(Expr* const* p, size_t s, const Expr* vars, RtLattice* L);
+void  rt_lattice_free(RtLattice* L, size_t s);
 
 /* Structural (non-evaluating) substitution of tower kernels -> tower variables. */
 Expr* rt_subst_kernels(Expr* e, RtTower* T);

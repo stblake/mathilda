@@ -558,199 +558,303 @@ static bool rt_hnf_rows(int64_t** A, int64_t** U, size_t s, size_t r) {
     return k == r;
 }
 
-/* The exponential lattice.  The commensurability classes and the composite
- * classes give a level to every class primitive p_i that is not a rational
- * multiple, or an integer combination, of the others.  That misses a lattice
- * with a generator none of the p_i is: x + x^2, 5 x/2 + x^2, x and x^2 span
- * (x/2) Z + x^2 Z, so E^(5 x/2 + x^2) = (E^(x/2))^5 E^(x^2) needs a level
+/* The Z-lattice of a set of exponents modulo constants (rt_lattice_build,
+ * declared in risch_tower.h).
+ *
+ * By the structure theorem (Bronstein, Symbolic Integration I, Cor. 9.3.1(ii))
+ * the exponentials E^(p_i) -- and so the circular and hyperbolic functions of
+ * the p_i, their kernels E^(I p_i), E^(p_i) -- are algebraically dependent
+ * over the constants exactly when the p_i are Q-linearly dependent modulo
+ * constants.  Over a Q-basis B of the p_i modulo constants (risch_rational_span
+ * of the derivatives Dp_i against the Db_k), each p_i = sum_k m_ik b_k +
+ * kappa_i, kappa_i constant.  The Hermite normal form of the rows D m_i (D the
+ * common denominator) gives a basis h_j of their Z-span and the unimodular U
+ * with h_j = sum_i U_ji D m_i.  The generator g_j = sum_i U_ji p_i is an
+ * INTEGER combination of the p_i (so E^(g_j) is a monomial in their kernels'
+ * field up to a constant, and no fractional constant such as E^(1/2) is
+ * introduced by choosing it), and p_i = sum_j n_ij g_j + c_i with n_ij
+ * integers and c_i an exact constant.  A generator is never constant: H is
+ * nonsingular over a basis independent modulo constants (and each Dg_j is
+ * checked nonzero).
+ *
+ * "Modulo constants" is read off the derivative.  Over one variable x that is
+ * Dp = D[p, x].  Over several, v_1..v_k, it is the gradient, encoded as the one
+ * expression sum_l lambda_l D[p, v_l] with fresh symbols lambda_l joining the
+ * variables: risch_rational_span matches coefficients over C(vars), so a span
+ * of such expressions is a span of every partial derivative at once.  (A span
+ * of the exponents themselves against {1} sees rational offsets only, and took
+ * -I - I u and 2 I u for independent -- the lattice then had the constant
+ * generator E^(-I), a level of derivative 0 beside Z = E^I, and the decision a
+ * false "no" (gausshunt seed 1702).) */
+
+/* The derivative of p modulo constants over `vars` (see above); owned. */
+static Expr* rt_lattice_deriv(const Expr* p, const Expr* vars, Expr* const* lam) {
+    size_t nv = vars->data.function.arg_count;
+    if (nv == 1)
+        return rt_eval1("Together", rt_eval2("D", expr_copy((Expr*)p),
+                                             expr_copy(vars->data.function.args[0])));
+    Expr** tm = malloc(nv * sizeof(Expr*));
+    for (size_t l = 0; l < nv; l++)
+        tm[l] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(lam[l]),
+            expr_new_function(expr_new_symbol("D"), (Expr*[]){ expr_copy((Expr*)p),
+                expr_copy(vars->data.function.args[l]) }, 2) }, 2);
+    Expr* s = expr_new_function(expr_new_symbol(SYM_Plus), tm, nv);
+    free(tm);
+    return rt_eval1("Together", rt_eval_own(s));
+}
+
+void rt_lattice_free(RtLattice* L, size_t s) {
+    if (!L) return;
+    if (L->gen) { for (size_t j = 0; j < L->r; j++) if (L->gen[j]) expr_free(L->gen[j]); free(L->gen); }
+    if (L->coord) { for (size_t i = 0; i < s; i++) free(L->coord[i]); free(L->coord); }
+    if (L->cnst) { for (size_t i = 0; i < s; i++) if (L->cnst[i]) expr_free(L->cnst[i]); free(L->cnst); }
+    L->gen = NULL; L->coord = NULL; L->cnst = NULL; L->r = 0;
+}
+
+bool rt_lattice_build(Expr* const* p, size_t s, const Expr* vars, RtLattice* L) {
+    L->r = 0; L->gen = NULL; L->coord = NULL; L->cnst = NULL;
+    if (s == 0 || !vars || vars->type != EXPR_FUNCTION || vars->data.function.arg_count == 0)
+        return false;
+    size_t nv = vars->data.function.arg_count;
+    /* the variables of the span: vars, then (several variables) the lambdas */
+    Expr** lam = NULL;
+    Expr* spanv;
+    if (nv == 1) spanv = expr_copy((Expr*)vars);
+    else {
+        lam = malloc(nv * sizeof(Expr*));
+        Expr** vv = malloc(2 * nv * sizeof(Expr*));
+        for (size_t l = 0; l < nv; l++) {
+            char nm[48];
+            snprintf(nm, sizeof nm, "Risch`Private`rtLam%zu", l + 1);
+            lam[l] = expr_new_symbol(nm);
+            vv[l] = expr_copy(vars->data.function.args[l]);
+            vv[nv + l] = expr_copy(lam[l]);
+        }
+        spanv = expr_new_function(expr_new_symbol(SYM_List), vv, 2 * nv);
+        free(vv);
+    }
+    bool ok = true;
+    Expr** dp = malloc(s * sizeof(Expr*));
+    bool* act = malloc(s * sizeof(bool));       /* non-constant and spanned */
+    bool* cst = malloc(s * sizeof(bool));       /* constant */
+    for (size_t i = 0; i < s; i++) {
+        dp[i] = rt_lattice_deriv(p[i], vars, lam);
+        cst[i] = dp[i] && rt_is_zero(dp[i]);
+        act[i] = dp[i] && !cst[i];
+    }
+    /* (a) the basis B and the rational coordinates mn/md of each active p_i,
+     * smallest first, so B (and the generators) are the simplest exponents */
+    size_t* B = malloc(s * sizeof(size_t));
+    size_t nb = 0;
+    int64_t** mn = calloc(s, sizeof(int64_t*));
+    int64_t** md = calloc(s, sizeof(int64_t*));
+    size_t* ord = malloc(s * sizeof(size_t));
+    for (size_t i = 0; i < s; i++) ord[i] = i;
+    for (size_t a = 1; a < s; a++)
+        for (size_t b = a; b > 0 && rt_leaves(p[ord[b]]) < rt_leaves(p[ord[b - 1]]); b--) {
+            size_t t = ord[b]; ord[b] = ord[b - 1]; ord[b - 1] = t;
+        }
+    for (size_t oi = 0; oi < s && ok; oi++) {
+        size_t i = ord[oi];
+        if (!act[i]) continue;
+        mn[i] = calloc(s, sizeof(int64_t));
+        md[i] = calloc(s, sizeof(int64_t));
+        for (size_t k = 0; k < s; k++) md[i][k] = 1;
+        Expr** gens = malloc((nb + 1) * sizeof(Expr*));
+        for (size_t k = 0; k < nb; k++) gens[k] = dp[B[k]];
+        bool failed = false;
+        Expr* co = risch_rational_span(dp[i], gens, nb, spanv, &failed);
+        free(gens);
+        if (failed) {                         /* undecided: p_i left out */
+            act[i] = false; free(mn[i]); free(md[i]); mn[i] = md[i] = NULL;
+            if (co) expr_free(co);
+            continue;
+        }
+        if (!co) { mn[i][nb] = 1; B[nb++] = i; continue; }
+        if (co->type != EXPR_FUNCTION || co->data.function.arg_count != nb) ok = false;
+        for (size_t k = 0; k < nb && ok; k++)
+            if (!rt_rat_parts(co->data.function.args[k], &mn[i][k], &md[i][k])) ok = false;
+        expr_free(co);
+    }
+    free(ord);
+    size_t r = nb;
+    size_t sa = 0;
+    for (size_t i = 0; i < s; i++) if (act[i]) sa++;
+    /* (b) integer rows R_i = D m_i over the active p_i */
+    int64_t D = 1;
+    for (size_t i = 0; i < s && ok; i++) {
+        if (!act[i]) continue;
+        for (size_t k = 0; k < r && ok; k++) {
+            int64_t g = rt_gcd_i64(D, md[i][k]);
+            if (ci_mul_i64(D / g, md[i][k] < 0 ? -md[i][k] : md[i][k], &D)) ok = false;
+        }
+    }
+    size_t* ai = malloc((sa ? sa : 1) * sizeof(size_t));   /* active row -> p index */
+    int64_t** A = calloc(sa ? sa : 1, sizeof(int64_t*));
+    int64_t** R = calloc(sa ? sa : 1, sizeof(int64_t*));
+    int64_t** U = calloc(sa ? sa : 1, sizeof(int64_t*));
+    size_t q = 0;
+    for (size_t i = 0; i < s; i++) {
+        if (!act[i]) continue;
+        ai[q] = i;
+        A[q] = calloc(r ? r : 1, sizeof(int64_t)); R[q] = calloc(r ? r : 1, sizeof(int64_t));
+        U[q] = calloc(sa, sizeof(int64_t)); U[q][q] = 1;
+        for (size_t k = 0; k < r && ok; k++)
+            if (ci_mul_i64(mn[i][k], D / md[i][k], &A[q][k])) ok = false;
+        for (size_t k = 0; k < r; k++) R[q][k] = A[q][k];
+        q++;
+    }
+    for (size_t i = 0; i < s; i++) { free(mn[i]); free(md[i]); }
+    free(mn); free(md); free(B);
+    if (ok && r > 0) ok = rt_hnf_rows(A, U, sa, r);
+    /* (c) the generators g_j = sum_i U_ji p_i, exactly */
+    Expr** gen = calloc(r ? r : 1, sizeof(Expr*));
+    for (size_t j = 0; j < r && ok; j++) {
+        Expr** tm = malloc(sa * sizeof(Expr*));
+        size_t nt = 0;
+        for (size_t i = 0; i < sa; i++)
+            if (U[j][i]) tm[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(U[j][i]), expr_copy(p[ai[i]]) }, 2);
+        gen[j] = nt ? rt_eval1("Together", rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), tm, nt))) : NULL;
+        free(tm);
+        if (!gen[j] || rt_is_zero(gen[j])) ok = false;
+        else {                                  /* never a constant generator */
+            Expr* dg = rt_lattice_deriv(gen[j], vars, lam);
+            if (!dg || rt_is_zero(dg)) ok = false;
+            if (dg) expr_free(dg);
+        }
+    }
+    /* (d) integer coordinates n_i (H is triangular) and the exact constants */
+    int64_t** coord = calloc(s, sizeof(int64_t*));
+    Expr** cnst = calloc(s, sizeof(Expr*));
+    for (size_t i = 0; i < s && ok; i++)          /* constants: zero coordinates */
+        if (cst[i]) {
+            coord[i] = calloc(r ? r : 1, sizeof(int64_t));
+            cnst[i] = rt_eval1("Together", expr_copy(p[i]));
+            if (!cnst[i]) ok = false;
+        }
+    for (size_t i = 0; i < sa && ok; i++) {
+        int64_t* v = malloc((r ? r : 1) * sizeof(int64_t));
+        memcpy(v, R[i], r * sizeof(int64_t));
+        int64_t* nc = calloc(r ? r : 1, sizeof(int64_t));
+        for (size_t j = 0; j < r && ok; j++) {
+            if (v[j] % A[j][j] != 0) { ok = false; break; }
+            nc[j] = v[j] / A[j][j];
+            if (nc[j] && rt_row_axpy(v, A[j], -nc[j], r)) ok = false;
+        }
+        for (size_t j = 0; j < r && ok; j++) if (v[j] != 0) ok = false;
+        free(v);
+        if (!ok) { free(nc); break; }
+        Expr** tm = malloc((r + 1) * sizeof(Expr*));
+        size_t nt = 0;
+        tm[nt++] = expr_copy(p[ai[i]]);
+        for (size_t j = 0; j < r; j++)
+            if (nc[j]) tm[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(-nc[j]), expr_copy(gen[j]) }, 2);
+        Expr* c = rt_eval1("Together", rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), tm, nt)));
+        free(tm);
+        /* c is constant by construction; checked, since a span over an
+         * algebraic constant field is a decision only up to its solve */
+        Expr* dc = c ? rt_lattice_deriv(c, vars, lam) : NULL;
+        if (!c || !dc || !rt_is_zero(dc)) {
+            ok = false; free(nc);
+            if (c) expr_free(c);
+        } else { coord[ai[i]] = nc; cnst[ai[i]] = c; }
+        if (dc) expr_free(dc);
+    }
+    for (size_t i = 0; i < sa; i++) { free(A[i]); free(R[i]); free(U[i]); }
+    free(A); free(R); free(U); free(ai);
+    for (size_t i = 0; i < s; i++) if (dp[i]) expr_free(dp[i]);
+    free(dp); free(act); free(cst);
+    if (lam) { for (size_t l = 0; l < nv; l++) expr_free(lam[l]); free(lam); }
+    expr_free(spanv);
+    L->r = r; L->gen = gen; L->coord = coord; L->cnst = cnst;
+    if (!ok) { rt_lattice_free(L, s); return false; }
+    return true;
+}
+
+/* The exponential lattice of a tower.  The commensurability classes and the
+ * composite classes give a level to every class primitive p_i that is not a
+ * rational multiple, or an integer combination, of the others.  That misses a
+ * lattice with a generator none of the p_i is: x + x^2, 5 x/2 + x^2, x and x^2
+ * span (x/2) Z + x^2 Z, so E^(5 x/2 + x^2) = (E^(x/2))^5 E^(x^2) needs a level
  * E^(x/2) that does not occur (f12-elem-7: "dependent monomials").
  *
- * Over a Q-basis B of the p_i modulo constants (risch_rational_span of p_i'
- * against the b_k'), each p_i = sum_k m_ik b_k + kappa_i, kappa_i constant.
- * The Hermite normal
- * form of the rows D m_i (D the common denominator) gives a basis h_j of their
- * Z-span and the unimodular U with h_j = sum_i U_ji D m_i.  The generator
- * g_j = sum_i U_ji p_i is an INTEGER combination of the p_i (so E^(g_j) is a
- * monomial in their kernels' field up to a constant, and no fractional
- * constant such as E^(1/2) is introduced by choosing it), and
- * p_i = sum_j n_ij g_j + c_i with n_ij integers.  The constant c_i is computed
- * exactly; a p_i with c_i != 0 is left out of the lattice (its relation holds
- * only up to a constant, which rt_dependent_exp_rule handles with its own
- * Gaussian-integer test, or not at all), and the lattice is recomputed
- * without it (Pi + 2 u beside u, -I - I u beside 2 I u).  A p_i whose span
- * test fails is left out from the start.  A generator is never constant:
- * H is nonsingular over a basis independent modulo constants (and each g_j'
- * is checked nonzero).
+ * The lattice is rt_lattice_build's over {x}, under two policies of the
+ * tower.  A p_i with c_i != 0 is left out (its relation holds only up to a
+ * constant, which rt_dependent_exp_rule handles with its own Gaussian-integer
+ * test, or not at all), and the lattice is recomputed without it (Pi + 2 u
+ * beside u, -I - I u beside 2 I u).  And the lattice is returned only when it
+ * brings a generator the existing classes do not have: some h_j is not
+ * +-D m_i of any p_i, i.e. some generator is not +-p_i.
  *
  * Consulted only for a tower found dependent without it (rt_tower_build_elim
  * sets g_rt_lattice), so an independent tower never pays for it.
  *
  * Returns the number r of generators, with *syn_out (owned exponents g_j) and
  * *coord_out[i] (owned n_i, or NULL for a p_i left out); 0 when the lattice
- * brings nothing the existing classes do not (every h_j is +-D m_i of some
- * p_i, or no relation), or on any failure -- the caller then builds the tower
- * exactly as before. */
+ * brings nothing the existing classes do not (every generator is +-p_i, or no
+ * relation), or on any failure -- the caller then builds the tower exactly as
+ * before. */
 /* Set by rt_tower_build_elim while it rebuilds a dependent tower. */
 static bool g_rt_lattice = false;
 
 static size_t rt_exp_lattice(Expr** p, size_t s, Expr* x, Expr*** syn_out, int64_t*** coord_out) {
     *syn_out = NULL; *coord_out = NULL;
     if (s < 2) return 0;
-    /* independence MODULO CONSTANTS is read off the derivatives: a span of
-     * the exponents themselves against {1} sees rational offsets only, and
-     * took -I - I u and 2 I u for independent -- the lattice then had the
-     * constant generator E^(-I), a level of derivative 0 beside Z = E^I,
-     * and the decision a false "no" (gausshunt seed 1702) */
     bool* act = malloc(s * sizeof(bool));
-    Expr** dp = malloc(s * sizeof(Expr*));
-    for (size_t i = 0; i < s; i++) {
-        dp[i] = rt_eval1("Together", rt_eval2("D", expr_copy(p[i]), expr_copy(x)));
-        act[i] = dp[i] && !rt_is_zero(dp[i]);
-    }
+    for (size_t i = 0; i < s; i++) act[i] = true;
+    Expr** sub = malloc(s * sizeof(Expr*));
+    size_t* ai = malloc(s * sizeof(size_t));
     Expr* xl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(x) }, 1);
     size_t result = 0;
-    for (int round = 0; round < (int)s + 1 && result == 0; round++) {
-        /* (a) the basis B and the rational coordinates mn/md of each active p_i */
-        size_t* B = malloc(s * sizeof(size_t));
-        size_t nb = 0;
-        int64_t** mn = calloc(s, sizeof(int64_t*));
-        int64_t** md = calloc(s, sizeof(int64_t*));
-        bool bad = false;
-        /* smallest first, so B (and the generators) are the simplest exponents */
-        size_t* ord = malloc(s * sizeof(size_t));
-        for (size_t i = 0; i < s; i++) ord[i] = i;
-        for (size_t a = 1; a < s; a++)
-            for (size_t b = a; b > 0 && rt_leaves(p[ord[b]]) < rt_leaves(p[ord[b - 1]]); b--) {
-                size_t t = ord[b]; ord[b] = ord[b - 1]; ord[b - 1] = t;
-            }
-        for (size_t oi = 0; oi < s && !bad; oi++) {
-            size_t i = ord[oi];
-            if (!act[i]) continue;
-            mn[i] = calloc(s, sizeof(int64_t));
-            md[i] = calloc(s, sizeof(int64_t));
-            for (size_t k = 0; k < s; k++) md[i][k] = 1;
-            Expr** gens = malloc((nb + 1) * sizeof(Expr*));
-            for (size_t k = 0; k < nb; k++) gens[k] = dp[B[k]];
-            bool failed = false;
-            Expr* co = risch_rational_span(dp[i], gens, nb, xl, &failed);
-            free(gens);
-            if (failed) { act[i] = false; free(mn[i]); free(md[i]); mn[i] = md[i] = NULL; if (co) expr_free(co); continue; }
-            if (!co) { mn[i][nb] = 1; B[nb++] = i; continue; }
-            if (co->type != EXPR_FUNCTION || co->data.function.arg_count != nb) bad = true;
-            for (size_t k = 0; k < nb && !bad; k++)
-                if (!rt_rat_parts(co->data.function.args[k], &mn[i][k], &md[i][k])) bad = true;
-            expr_free(co);
-        }
-        free(ord);
+    for (int round = 0; round < (int)s + 1; round++) {
         size_t sa = 0;
-        for (size_t i = 0; i < s; i++) if (act[i]) sa++;
-        size_t r = nb;
-        if (bad || sa <= r || r == 0) {             /* no relation left (or failure) */
-            for (size_t i = 0; i < s; i++) { free(mn[i]); free(md[i]); }
-            free(mn); free(md); free(B);
-            break;
+        for (size_t i = 0; i < s; i++) if (act[i]) { ai[sa] = i; sub[sa++] = p[i]; }
+        if (sa < 2) break;
+        RtLattice L;
+        if (!rt_lattice_build(sub, sa, xl, &L)) break;
+        /* constants and undecided spans are out of the lattice for good */
+        size_t nact = 0;
+        for (size_t i = 0; i < sa; i++) {
+            bool zero = true;
+            if (L.coord[i]) for (size_t j = 0; j < L.r; j++) if (L.coord[i][j]) zero = false;
+            if (!L.coord[i] || zero) act[ai[i]] = false;
+            else nact++;
         }
-        /* (b) integer rows R_i = D m_i over the active p_i */
-        int64_t D = 1;
-        for (size_t i = 0; i < s && !bad; i++) {
-            if (!act[i]) continue;
-            for (size_t k = 0; k < r && !bad; k++) {
-                int64_t g = rt_gcd_i64(D, md[i][k]);
-                if (ci_mul_i64(D / g, md[i][k] < 0 ? -md[i][k] : md[i][k], &D)) bad = true;
-            }
-        }
-        size_t* ai = malloc(sa * sizeof(size_t));   /* active row -> p index */
-        int64_t** A = calloc(sa, sizeof(int64_t*));
-        int64_t** R = calloc(sa, sizeof(int64_t*));
-        int64_t** U = calloc(sa, sizeof(int64_t*));
-        size_t q = 0;
-        for (size_t i = 0; i < s; i++) {
-            if (!act[i]) continue;
-            ai[q] = i;
-            A[q] = calloc(r, sizeof(int64_t)); R[q] = calloc(r, sizeof(int64_t));
-            U[q] = calloc(sa, sizeof(int64_t)); U[q][q] = 1;
-            for (size_t k = 0; k < r && !bad; k++)
-                if (ci_mul_i64(mn[i][k], D / md[i][k], &A[q][k])) bad = true;
-            for (size_t k = 0; k < r; k++) R[q][k] = A[q][k];
-            q++;
-        }
-        for (size_t i = 0; i < s; i++) { free(mn[i]); free(md[i]); }
-        free(mn); free(md); free(B);
-        if (!bad) bad = !rt_hnf_rows(A, U, sa, r);
-        /* (c) the generators g_j = sum_i U_ji p_i, exactly */
-        Expr** syn = calloc(r, sizeof(Expr*));
-        for (size_t j = 0; j < r && !bad; j++) {
-            Expr** tm = malloc(sa * sizeof(Expr*));
-            size_t nt = 0;
-            for (size_t i = 0; i < sa; i++)
-                if (U[j][i]) tm[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
-                    (Expr*[]){ expr_new_integer(U[j][i]), expr_copy(p[ai[i]]) }, 2);
-            syn[j] = nt ? rt_eval1("Together", rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), tm, nt))) : NULL;
-            free(tm);
-            if (!syn[j] || rt_is_zero(syn[j])) bad = true;
-            else {                                  /* never a constant level */
-                Expr* dg = rt_eval1("Together", rt_eval2("D", expr_copy(syn[j]), expr_copy(x)));
-                if (!dg || rt_is_zero(dg)) bad = true;
-                if (dg) expr_free(dg);
-            }
-        }
-        /* (d) integer coordinates n_i (H is triangular) and the exact constants */
-        int64_t** co = calloc(s, sizeof(int64_t*));
+        if (L.r == 0 || nact <= L.r) { rt_lattice_free(&L, sa); break; }   /* no relation */
         bool dropped = false;
-        for (size_t i = 0; i < sa && !bad; i++) {
-            int64_t* v = malloc(r * sizeof(int64_t));
-            memcpy(v, R[i], r * sizeof(int64_t));
-            int64_t* nc = calloc(r, sizeof(int64_t));
-            for (size_t j = 0; j < r && !bad; j++) {
-                if (v[j] % A[j][j] != 0) { bad = true; break; }
-                nc[j] = v[j] / A[j][j];
-                if (nc[j] && rt_row_axpy(v, A[j], -nc[j], r)) bad = true;
-            }
-            for (size_t j = 0; j < r && !bad; j++) if (v[j] != 0) bad = true;
-            free(v);
-            if (bad) { free(nc); break; }
-            Expr** tm = malloc((r + 1) * sizeof(Expr*));
-            size_t nt = 0;
-            tm[nt++] = expr_copy(p[ai[i]]);
-            for (size_t j = 0; j < r; j++)
-                if (nc[j]) tm[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
-                    (Expr*[]){ expr_new_integer(-nc[j]), expr_copy(syn[j]) }, 2);
-            Expr* c = rt_eval1("Together", rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), tm, nt)));
-            free(tm);
-            bool zero = c && rt_is_zero(c);
-            if (c) expr_free(c);
-            if (!zero) { act[ai[i]] = false; dropped = true; free(nc); }
-            else co[ai[i]] = nc;
-        }
-        /* (e) is there a generator the classes do not already have? */
+        for (size_t i = 0; i < sa; i++)
+            if (act[ai[i]] && !rt_is_zero(L.cnst[i])) { act[ai[i]] = false; dropped = true; }
+        if (dropped) { rt_lattice_free(&L, sa); continue; }
         bool novel = false;
-        for (size_t j = 0; j < r && !bad && !dropped && !novel; j++) {
+        for (size_t j = 0; j < L.r && !novel; j++) {
             bool seen = false;
             for (size_t i = 0; i < sa && !seen; i++) {
-                bool pl = true, mi = true;
-                for (size_t k = 0; k < r; k++) {
-                    if (R[i][k] != A[j][k]) pl = false;
-                    if (R[i][k] != -A[j][k]) mi = false;
+                if (!act[ai[i]]) continue;
+                bool unit = true;
+                for (size_t k = 0; k < L.r && unit; k++) {
+                    int64_t want = k == j ? 1 : 0;
+                    if (L.coord[i][k] != want && L.coord[i][k] != -want) unit = false;
                 }
-                seen = pl || mi;
+                if (unit && L.coord[i][j] != 0) seen = true;
             }
             if (!seen) novel = true;
         }
-        if (!bad && !dropped && novel) {
-            result = r;
-            *syn_out = syn; syn = NULL;
-            *coord_out = co; co = NULL;
+        if (novel) {
+            result = L.r;
+            *syn_out = L.gen; L.gen = NULL;
+            int64_t** co = calloc(s, sizeof(int64_t*));
+            for (size_t i = 0; i < sa; i++)
+                if (act[ai[i]]) { co[ai[i]] = L.coord[i]; L.coord[i] = NULL; }
+            *coord_out = co;
+            L.r = 0;
         }
-        if (syn) { for (size_t j = 0; j < r; j++) if (syn[j]) expr_free(syn[j]); free(syn); }
-        if (co) { for (size_t i = 0; i < s; i++) free(co[i]); free(co); }
-        for (size_t i = 0; i < sa; i++) { free(A[i]); free(R[i]); free(U[i]); }
-        free(A); free(R); free(U); free(ai);
-        if (bad || (!dropped && result == 0)) break;  /* failure, or nothing novel */
+        rt_lattice_free(&L, sa);
+        break;
     }
     expr_free(xl);
-    for (size_t i = 0; i < s; i++) if (dp[i]) expr_free(dp[i]);
-    free(dp);
-    free(act);
+    free(sub); free(ai); free(act);
     return result;
 }
 

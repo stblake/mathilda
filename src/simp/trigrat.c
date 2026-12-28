@@ -1705,6 +1705,10 @@ static Expr* tr_contract(const Expr* e) {
     return expr_copy((Expr*)e);
 }
 
+Expr* trigrat_contract(const Expr* e) {
+    return e ? tr_contract(e) : NULL;
+}
+
 static Expr* simp_trig_rational_impl(const Expr* input,
                                      const AssumeCtx* ctx,
                                      const Expr* complexity_func) {

@@ -5,6 +5,7 @@
 #include "simp_stats.h"
 #include "radrat.h"
 #include "simp_trigexp_zero.h"
+#include "simp_trig_multiangle.h"
 #include "arithmetic.h"
 #include "attr.h"
 #include "common.h"
@@ -1725,6 +1726,10 @@ typedef struct {
     const Expr* parent;     /* the Power, or the call */
     size_t pos;             /* argument index in parent */
     Expr* expanded;         /* Expand of the slot */
+    uint64_t place;         /* hash of the place (expn_same_place) */
+    uint64_t eh;            /* hash of expanded (0 when NULL) */
+    bool twin;              /* a slot in the same place has the same expansion
+                               and a different spelling */
 } ExpSlot;
 
 static long expn_leaves(const Expr* e) {
@@ -1757,6 +1762,15 @@ static bool expn_is_slot(const Expr* e, size_t pos) {
            h != SYM_Rational && h != SYM_Complex;
 }
 
+/* A hash of the place of slot (e, pos): equal for slots expn_same_place
+ * accepts. */
+static uint64_t expn_place_hash(const Expr* e, size_t pos) {
+    uint64_t h = expr_hash(e->data.function.head) * UINT64_C(0x9E3779B97F4A7C15) + (uint64_t)pos;
+    if (expn_head_is(e, SYM_Power)) h ^= expr_hash(e->data.function.args[0]) * UINT64_C(0xC2B2AE3D27D4EB4F);
+    else h ^= (uint64_t)e->data.function.arg_count * UINT64_C(0x165667B19E3779F9);
+    return h;
+}
+
 static void expn_collect(const Expr* e, ExpSlot** v, size_t* n, size_t* cap) {
     if (e->type != EXPR_FUNCTION) return;
     for (size_t i = 0; i < e->data.function.arg_count; i++) {
@@ -1765,6 +1779,9 @@ static void expn_collect(const Expr* e, ExpSlot** v, size_t* n, size_t* cap) {
             (*v)[*n].parent = e;
             (*v)[*n].pos = i;
             (*v)[*n].expanded = expr_expand(e->data.function.args[i]);
+            (*v)[*n].place = expn_place_hash(e, i);
+            (*v)[*n].eh = (*v)[*n].expanded ? expr_hash((*v)[*n].expanded) : 0;
+            (*v)[*n].twin = false;
             (*n)++;
         }
         expn_collect(e->data.function.args[i], v, n, cap);
@@ -1781,36 +1798,122 @@ static bool expn_same_place(const ExpSlot* a, const ExpSlot* b) {
     return a->parent->data.function.arg_count == b->parent->data.function.arg_count;
 }
 
-/* The replacement for slot (parent, pos), freshly owned, or NULL to keep it. */
-static Expr* expn_choice(const Expr* parent, size_t pos, const ExpSlot* v, size_t n) {
+/* Slot lookup by (parent, pos): open addressing over the first index of
+ * each key (a shared subtree is one parent node met several times; its slots
+ * are identical). */
+typedef struct { size_t* idx; size_t cap; const ExpSlot* v; } ExpIndex;
+
+static uint64_t expn_key_hash(const Expr* parent, size_t pos) {
+    uint64_t h = (uint64_t)(uintptr_t)parent * UINT64_C(0x9E3779B97F4A7C15) + pos;
+    return h ^ (h >> 29);
+}
+
+static void expn_index_build(ExpIndex* X, const ExpSlot* v, size_t n) {
+    X->v = v;
+    X->cap = 16;
+    while (X->cap < 2 * n) X->cap *= 2;
+    X->idx = malloc(X->cap * sizeof(size_t));
+    for (size_t k = 0; k < X->cap; k++) X->idx[k] = SIZE_MAX;
     for (size_t i = 0; i < n; i++) {
-        if (v[i].parent != parent || v[i].pos != pos || !v[i].expanded) continue;
-        const Expr* p = parent->data.function.args[pos];
-        for (size_t j = 0; j < n; j++)
-            if (j != i && v[j].expanded && expn_same_place(&v[i], &v[j]) &&
-                !expr_eq(v[j].parent->data.function.args[v[j].pos], (Expr*)p) &&
-                expr_eq(v[j].expanded, v[i].expanded)) {
-                Expr* f = eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor),
-                              (Expr*[]){ expr_copy(v[i].expanded) }, 1));
-                if (f && expr_eq(f, (Expr*)p)) { expr_free(f); return NULL; }
-                return f;
-            }
-        if (expn_head_is(parent, SYM_Power) && !expr_eq(v[i].expanded, (Expr*)p) &&
-            expn_leaves(v[i].expanded) < expn_leaves(p))
-            return expr_copy(v[i].expanded);
-        return NULL;
+        size_t k = (size_t)expn_key_hash(v[i].parent, v[i].pos) & (X->cap - 1);
+        for (;;) {
+            size_t j = X->idx[k];
+            if (j == SIZE_MAX) { X->idx[k] = i; break; }
+            if (v[j].parent == v[i].parent && v[j].pos == v[i].pos) break;   /* keep the first */
+            k = (k + 1) & (X->cap - 1);
+        }
     }
+}
+
+static const ExpSlot* expn_index_find(const ExpIndex* X, const Expr* parent, size_t pos) {
+    size_t k = (size_t)expn_key_hash(parent, pos) & (X->cap - 1);
+    for (;;) {
+        size_t j = X->idx[k];
+        if (j == SIZE_MAX) return NULL;
+        if (X->v[j].parent == parent && X->v[j].pos == pos) return &X->v[j];
+        k = (k + 1) & (X->cap - 1);
+    }
+}
+
+static const ExpSlot* g_expn_sort_v;
+static int expn_sort_cmp(const void* pa, const void* pb) {
+    const ExpSlot* a = &g_expn_sort_v[*(const size_t*)pa];
+    const ExpSlot* b = &g_expn_sort_v[*(const size_t*)pb];
+    if (a->place != b->place) return a->place < b->place ? -1 : 1;
+    if (a->eh != b->eh) return a->eh < b->eh ? -1 : 1;
+    return 0;
+}
+
+/* Mark the twins: slots in the same place with the same expansion and a
+ * different spelling.  Sorted by (place, expansion) hashes, only the slots of
+ * one run can be twins; within a run, the slots are split into classes of
+ * exactly equal place and expansion, and every member of a class with two
+ * distinct spellings is a twin.  O(n log n) where the pairwise scan was
+ * O(n^2) (0.28 s of a 0.31 s Simplify on the 6x6 determinant of #274, whose
+ * 720 products repeat the same 36 arguments). */
+static void expn_mark_twins(ExpSlot* v, size_t n) {
+    size_t* ord = malloc((n ? n : 1) * sizeof(size_t));
+    for (size_t i = 0; i < n; i++) ord[i] = i;
+    g_expn_sort_v = v;
+    qsort(ord, n, sizeof(size_t), expn_sort_cmp);
+    g_expn_sort_v = NULL;
+    size_t* cls = malloc((n ? n : 1) * sizeof(size_t));     /* class leader of each run member */
+    size_t* lead = malloc((n ? n : 1) * sizeof(size_t));
+    for (size_t a = 0; a < n; ) {
+        size_t b = a + 1;
+        while (b < n && v[ord[b]].place == v[ord[a]].place && v[ord[b]].eh == v[ord[a]].eh) b++;
+        if (b - a >= 2 && v[ord[a]].expanded) {
+            size_t nl = 0;
+            for (size_t k = a; k < b; k++) {
+                ExpSlot* s = &v[ord[k]];
+                if (!s->expanded) { cls[k - a] = SIZE_MAX; continue; }
+                size_t c = nl;
+                for (size_t l = 0; l < nl; l++)
+                    if (expn_same_place(&v[lead[l]], s) && expr_eq(v[lead[l]].expanded, s->expanded)) { c = l; break; }
+                if (c == nl) lead[nl++] = ord[k];
+                cls[k - a] = c;
+            }
+            for (size_t l = 0; l < nl; l++) {
+                const Expr* first = v[lead[l]].parent->data.function.args[v[lead[l]].pos];
+                bool two = false;
+                for (size_t k = a; k < b && !two; k++) {
+                    const ExpSlot* s = &v[ord[k]];
+                    if (cls[k - a] == l && !expr_eq(s->parent->data.function.args[s->pos], (Expr*)first)) two = true;
+                }
+                if (two)
+                    for (size_t k = a; k < b; k++) if (cls[k - a] == l) v[ord[k]].twin = true;
+            }
+        }
+        a = b;
+    }
+    free(ord); free(cls); free(lead);
+}
+
+/* The replacement for slot (parent, pos), freshly owned, or NULL to keep it. */
+static Expr* expn_choice(const Expr* parent, size_t pos, const ExpIndex* X) {
+    const ExpSlot* s = expn_index_find(X, parent, pos);
+    if (!s || !s->expanded) return NULL;
+    const Expr* p = parent->data.function.args[pos];
+    if (s->twin) {
+        Expr* f = eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor),
+                      (Expr*[]){ expr_copy(s->expanded) }, 1));
+        if (f && expr_eq(f, (Expr*)p)) { expr_free(f); return NULL; }
+        return f;
+    }
+    if (expn_head_is(parent, SYM_Power) && !expr_eq(s->expanded, (Expr*)p) &&
+        expn_leaves(s->expanded) < expn_leaves(p))
+        return expr_copy(s->expanded);
     return NULL;
 }
 
-static Expr* expn_rebuild(const Expr* e, const ExpSlot* v, size_t n, bool* changed) {
+static Expr* expn_rebuild(const Expr* e, const ExpIndex* X, bool* changed) {
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
     size_t m = e->data.function.arg_count;
     Expr** a = malloc((m ? m : 1) * sizeof(Expr*));
     for (size_t i = 0; i < m; i++) {
-        Expr* ch = expn_is_slot(e, i) ? expn_choice(e, i, v, n) : NULL;
+        Expr* ch = expn_is_slot(e, i) ? expn_choice(e, i, X) : NULL;
         if (ch) { a[i] = ch; *changed = true; }
-        else a[i] = expn_rebuild(e->data.function.args[i], v, n, changed);
+        else a[i] = expn_rebuild(e->data.function.args[i], X, changed);
     }
     Expr* r = expr_new_function(expr_copy(e->data.function.head), a, m);
     free(a);
@@ -1825,10 +1928,14 @@ static Expr* simp_normalize_exponents(const Expr* e) {
     expn_collect(e, &v, &n, &cap);
     Expr* out = NULL;
     if (n) {
+        expn_mark_twins(v, n);
+        ExpIndex X;
+        expn_index_build(&X, v, n);
         bool changed = false;
-        Expr* r = expn_rebuild(e, v, n, &changed);
+        Expr* r = expn_rebuild(e, &X, &changed);
         if (changed) out = eval_and_free(r);
         else expr_free(r);
+        free(X.idx);
     }
     for (size_t i = 0; i < n; i++) expr_free(v[i].expanded);
     free(v);
@@ -3610,6 +3717,27 @@ static Expr* builtin_simplify_core(Expr* res) {
         SS_RUN(SS_CONSTFIELD_TRIG, tz, simp_constant_field_trig_zero(expr));
         if (tz) { won_stage = SS_CONSTFIELD_TRIG; best = tz; }
     }
+    /* Circular and hyperbolic functions of related arguments (Sin[t] beside
+     * Sin[2 t] and Sin[t]^5, Sinh[x + y] beside Sinh[x], E^(I x) beside
+     * Cos[x]): the structure theorem gives the Z-lattice of the arguments
+     * modulo constants (rt_lattice_build), over whose generators every kernel
+     * is a polynomial in Sin and Cos, and the ideal of the Pythagorean
+     * relations makes that a canonical form (simp_trig_multiangle.h).  Its 0
+     * is a proof, taken at once -- the singular trigonometric determinant of
+     * issue #274 ran the bottom-up search past 60 s.  A nonzero canonical form
+     * that is strictly smaller stands in for the bottom-up search below on
+     * inputs past TMA_FORM_FLOOR leaves, where that search is impractical;
+     * smaller inputs keep the search's richer heuristics. */
+    Expr* tma_form = NULL;
+    if (use_builtin && !best) {
+        enum { TMA_FORM_FLOOR = 200 };
+        Expr* tm = NULL;
+        bool want = simp_default_complexity(expr) >= TMA_FORM_FLOOR;
+        SS_RUN(SS_TRIG_MULTIANGLE, tm, simp_trig_multiangle(expr, want));
+        if (tm && tm->type == EXPR_INTEGER && tm->data.integer == 0) {
+            won_stage = SS_TRIG_MULTIANGLE; best = tm;
+        } else tma_form = tm;
+    }
     /* A radical inside another's radicand (FriCAS's ArcTan[c/(k Sqrt[A + B
      * Sqrt[1 + x]] + M)]): every engine below declines the nested radical, the
      * generator engine after seconds.  When the inner radical is of a radicand
@@ -3850,6 +3978,10 @@ static Expr* builtin_simplify_core(Expr* res) {
             } else if (tr) {
                 won_stage = SS_TRIG_RATIONAL;
                 best = tr;
+            } else if (tma_form) {
+                won_stage = SS_TRIG_MULTIANGLE;
+                best = tma_form;
+                tma_form = NULL;
             } else {
                 SS_RUN(SS_BOTTOMUP_TOP, best, simp_bottomup(expr, ctx, opt_complexity, &memo, 0));
             }
@@ -3857,6 +3989,7 @@ static Expr* builtin_simplify_core(Expr* res) {
     }
     /* The pipeline ran on the pre-pass's rewrite, which stands when nothing
      * scored lower; the input is the input again for the polish below. */
+    if (tma_form) { expr_free(tma_form); tma_form = NULL; }
     expr = expr_in;
     if (cf_pre) {
         if (!best || score_with_func(cf_pre, opt_complexity) < score_with_func(best, opt_complexity)) {

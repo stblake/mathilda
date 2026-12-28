@@ -879,6 +879,7 @@ set(COMMON_SRC
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_bottomup.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_builtins.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_trigexp_zero.c
+    ${CMAKE_SOURCE_DIR}/../src/simp/simp_trig_multiangle.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_transform.c
     ../src/complex.c
     ../src/complex_expand.c
@@ -1789,6 +1790,11 @@ add_executable(trigexp_zero_tests test_trigexp_zero.c $<TARGET_OBJECTS:mathilda_
 target_link_libraries(trigexp_zero_tests m)
 target_include_directories(trigexp_zero_tests PRIVATE ../src)
 add_test(NAME trigexp_zero_tests COMMAND trigexp_zero_tests)
+
+add_executable(trig_multiangle_tests test_trig_multiangle.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(trig_multiangle_tests m)
+target_include_directories(trig_multiangle_tests PRIVATE ../src)
+add_test(NAME trig_multiangle_tests COMMAND trig_multiangle_tests)
 
 add_executable(rootreduce_tests test_rootreduce.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(rootreduce_tests PRIVATE ../src)

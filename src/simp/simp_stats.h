@@ -31,6 +31,7 @@
     X(SS_CORE,            "Core")                              \
     X(SS_CONSTFIELD_PRE,  "ConstantFieldPre")                  \
     X(SS_CONSTFIELD_TRIG, "ConstantFieldTrig")                 \
+    X(SS_TRIG_MULTIANGLE, "TrigMultipleAngle")                 \
     X(SS_INNER_RADICAL,   "InnerRadical")                      \
     X(SS_RATIONAL_TOP,    "RationalTop")                       \
     X(SS_TRIGEXP_VANISH,  "TrigExpVanish")                     \
