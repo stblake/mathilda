@@ -129,6 +129,10 @@ static void test_wave5_g5(void) {
     audit_chk("Refine#2", "{Refine[Max[x, y], x > y], Refine[Min[x, 0], x > 0], Refine[UnitStep[x], x > 0], Refine[Boole[x > 0], x > 1], Refine[Piecewise[{{1, x > 0}, {2, True}}], x > 1]}", "{x, 0, 1, 1, 1}");
     audit_chk("Refine#3", "{Refine[Sqrt[x^4], Element[x, Reals]], Refine[Sqrt[x^4], x < 0], Refine[Abs[x]^2, Element[x, Reals]]}", "{x^2, x^2, x^2}");
     audit_chk("Simplify#4", "{Simplify[x < 2 && x > 3], Simplify[x > 3 && x > 2], Simplify[x < 2 || x > 1]}", "{False, x > 3, True}");
+    /* order relations merge under assumptions too, and per variable when the
+     * conjunction mentions several; the assumption-refined form wins when
+     * smaller */
+    audit_chk("Simplify#4b", "{Simplify[1 < t && 2 < t, t > 0], Simplify[t > -1 && t < 5, t > 0], Simplify[x > 1 && y > 0 && x > 2 && y > 3], Simplify[x > 1 || y > 0 || x > 2], Simplify[x > 1 && x > 2 && x + y > 0], Simplify[t > 3 && t > 1, Element[t, Reals]]}", "{t > 2, t < 5, x > 2 && y > 3, x > 1 || y > 0, x > 2 && x + y > 0, t > 3}");
     audit_chk("Simplify#5", "Check[Simplify[], fired, Simplify::argt]", "fired");
     audit_chk("Simplify#5", "Check[Simplify[x, y, z], fired, Simplify::nonopt]", "fired");
     audit_chk("Simplify#5", "Quiet[Simplify[x, y, z]]", "Simplify[x, y, z]");

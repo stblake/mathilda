@@ -2494,18 +2494,82 @@ static size_t simp_leafcount(const Expr* e) {
 static int g_simp_ui_depth = 0;
 int* simp_ui_depth_counter(void) { return &g_simp_ui_depth; }
 
-static Expr* simp_univariate_inequalities(const Expr* e) {
-    if (g_simp_ui_depth > 0) return NULL;
-    if (!(head_is(e, SYM_And) || head_is(e, SYM_Or))) return NULL;
-    Expr* var = NULL;
-    bool ok = simp_ineq_leaves(e, &var, 0);
-    if (!ok || !var) { if (var) expr_free(var); return NULL; }
+/* The Reduce form of a univariate boolean combination `e` of relations in
+ * `var` (consumed), or NULL when it is not strictly smaller. */
+static Expr* simp_reduce_univariate(const Expr* e, Expr* var) {
     g_simp_ui_depth++;
     Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
                   (Expr*[]){ expr_copy((Expr*)e), var, expr_new_symbol(SYM_Reals) }, 3));
     if (g_simp_ui_depth > 0) g_simp_ui_depth--;
     if (!r || eval_is_inflight_unwind(r) || head_is(r, SYM_Reduce) ||
         !(r->type == EXPR_SYMBOL || simp_leafcount(r) < simp_leafcount(e))) {
+        if (r) expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
+/* Merge the order relations of a boolean combination.  When the whole of `e`
+ * is univariate it is reduced at once.  Otherwise the top-level operands of an
+ * And (Or) are grouped by the one variable each mentions -- an operand that is
+ * a univariate combination of relations -- and every group of two or more is
+ * reduced on its own: x > 1 && y > 0 && x > 2 is x > 2 && y > 0.  Operands
+ * coupling several variables (x + y > 0) or that are not relations are kept as
+ * they are.  Each Reduce is an equivalence over the Reals, so the result is
+ * equivalent to `e` under any assumptions; it is returned only when strictly
+ * smaller than `e`. */
+static Expr* simp_univariate_inequalities(const Expr* e) {
+    if (g_simp_ui_depth > 0) return NULL;
+    if (!(head_is(e, SYM_And) || head_is(e, SYM_Or))) return NULL;
+    Expr* var = NULL;
+    if (simp_ineq_leaves(e, &var, 0) && var) return simp_reduce_univariate(e, var);
+    if (var) expr_free(var);
+
+    size_t n = e->data.function.arg_count;
+    Expr** vars = calloc(n, sizeof(Expr*));        /* operand -> its variable */
+    for (size_t i = 0; i < n; i++) {
+        Expr* v = NULL;
+        if (simp_ineq_leaves(e->data.function.args[i], &v, 0) && v) vars[i] = v;
+        else if (v) expr_free(v);
+    }
+    Expr** out = calloc(n, sizeof(Expr*));
+    size_t nout = 0;
+    bool changed = false;
+    bool* used = calloc(n, sizeof(bool));
+    for (size_t i = 0; i < n; i++) {
+        if (used[i]) continue;
+        used[i] = true;
+        if (!vars[i]) { out[nout++] = expr_copy(e->data.function.args[i]); continue; }
+        size_t cnt = 1;
+        for (size_t j = i + 1; j < n; j++)
+            if (!used[j] && vars[j] && expr_eq(vars[i], vars[j])) cnt++;
+        if (cnt == 1) { out[nout++] = expr_copy(e->data.function.args[i]); continue; }
+        Expr** g = malloc(cnt * sizeof(Expr*));
+        size_t ng = 0;
+        g[ng++] = expr_copy(e->data.function.args[i]);
+        for (size_t j = i + 1; j < n; j++)
+            if (!used[j] && vars[j] && expr_eq(vars[i], vars[j])) {
+                used[j] = true;
+                g[ng++] = expr_copy(e->data.function.args[j]);
+            }
+        Expr* grp = expr_new_function(expr_copy(e->data.function.head), g, ng);
+        free(g);
+        Expr* r = simp_reduce_univariate(grp, expr_copy(vars[i]));
+        if (r) { changed = true; out[nout++] = r; expr_free(grp); }
+        else out[nout++] = grp;      /* flattened by the evaluation below */
+    }
+    for (size_t i = 0; i < n; i++) if (vars[i]) expr_free(vars[i]);
+    free(vars);
+    free(used);
+    if (!changed) {
+        for (size_t i = 0; i < nout; i++) expr_free(out[i]);
+        free(out);
+        return NULL;
+    }
+    Expr* r = eval_and_free(expr_new_function(expr_copy(e->data.function.head), out, nout));
+    free(out);
+    if (!r || eval_is_inflight_unwind(r) || !(r->type == EXPR_SYMBOL ||
+        simp_leafcount(r) < simp_leafcount(e))) {
         if (r) expr_free(r);
         return NULL;
     }
@@ -3088,9 +3152,34 @@ static Expr* builtin_simplify_impl(Expr* res) {
             if (v) expr_free(v);
         }
     }
-    if (res->type == EXPR_FUNCTION && res->data.function.arg_count == 1) {
+    /* Order relations are merged first (an equivalence over the Reals, hence
+     * under any assumptions too).  With assumptions there are two candidates,
+     * and the smaller is taken: the merged form simplified under them
+     * (Simplify[1 < t && 2 < t, t > 0] is t > 2), and the original simplified
+     * under them relation by relation with the merge held off
+     * (Simplify[t > -1 && t < 5, t > 0] is t < 5, where the merged -1 < t < 5
+     * is larger).  The merged form is not an And/Or of relations it could
+     * merge again, so neither evaluation comes back here. */
+    if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1) {
         Expr* ui = simp_univariate_inequalities(res->data.function.args[0]);
-        if (ui) return ui;
+        if (ui && (res->data.function.arg_count == 1 || ui->type == EXPR_SYMBOL))
+            return ui;
+        if (ui) {
+            size_t argc = res->data.function.arg_count;
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), NULL, argc);
+            call->data.function.args[0] = ui;
+            for (size_t i = 1; i < argc; i++)
+                call->data.function.args[i] = expr_copy(res->data.function.args[i]);
+            Expr* merged = eval_and_free(call);
+            if (!merged || eval_is_inflight_unwind(merged)) return merged;
+            g_simp_ui_depth++;
+            Expr* plain = evaluate(res);
+            if (g_simp_ui_depth > 0) g_simp_ui_depth--;
+            if (!plain || eval_is_inflight_unwind(plain)) { expr_free(merged); return plain; }
+            if (simp_leafcount(plain) < simp_leafcount(merged)) { expr_free(merged); return plain; }
+            expr_free(plain);
+            return merged;
+        }
     }
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1) {
         Expr* bm = simp_boolean_minimize(res->data.function.args[0]);
