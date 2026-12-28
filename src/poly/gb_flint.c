@@ -214,6 +214,13 @@ static int gf_divides(const ulong* a, const ulong* b, slong nv) {     /* a | b *
     return 1;
 }
 
+/* The variables of e, one bit each (mod 64): a divisibility filter. */
+static ulong gf_mask(const ulong* e, slong nv) {
+    ulong m = 0;
+    for (slong v = 0; v < nv; v++) if (e[v]) m |= UWORD(1) << (v & (FLINT_BITS - 1));
+    return m;
+}
+
 static int gf_coprime(const ulong* a, const ulong* b, slong nv) {
     for (slong v = 0; v < nv; v++) if (a[v] && b[v]) return 0;
     return 1;
@@ -238,6 +245,8 @@ typedef struct {
     ulong* lcm;         /* nv exponents (owned) */
     ulong sugar;
     ulong mask;         /* the lcm's variables (gf_mask), for criterion B */
+    ulong deg;          /* the lcm's total degree */
+    ulong seq;          /* order of creation: the tie-break of gf_pick */
     int dead;
 } GfPair;
 
@@ -251,6 +260,9 @@ typedef struct {
     fmpz_mpoly_struct* zb;
     nmod_mpoly_struct* mb;
     ulong* lm;                  /* nb * nv */
+    ulong* lmk; slong lmkn;     /* gf_mask of lm, filled for elements 0..lmkn (gf_add) */
+    char* divr;                 /* by element (0..lmkn): its lm properly divides the lm
+                                 * of an element added after it while it was active */
     ulong* sugar;
     char* active;               /* still in the reducer set */
     slong nb, cap;
@@ -259,8 +271,12 @@ typedef struct {
     slong budget_pairs; flint_bitcnt_t budget_bits; int over;
     double budget_seconds;      /* and a CPU-time budget (0: none) */
     int expired;                /* the deadline passed inside a reduction */
-    GfPair* P;
+    GfPair* P;          /* a min-heap in gf_pop's order (gf_pair_less); pairs
+                         * criterion B kills stay in it, marked dead, until
+                         * they reach the top or outnumber the live ones */
     slong np, capp;
+    slong ndead;        /* dead pairs among P[0..np) */
+    ulong pseq;         /* pairs created so far */
     /* GF(p) heap-division workspace: a pointer per reducer, the quotients */
     nmod_mpoly_struct** mq; nmod_mpoly_struct** mr;
     slong nq;                   /* quotient slots initialised */
@@ -283,6 +299,7 @@ static void gf_clear(Gf* G) {
     for (slong k = 0; k < G->nq; k++) { nmod_mpoly_clear(G->mq[k], G->M); flint_free(G->mq[k]); }
     for (slong k = 0; k < G->np; k++) flint_free(G->P[k].lcm);
     flint_free(G->zb); flint_free(G->mb); flint_free(G->lm); flint_free(G->sugar);
+    flint_free(G->lmk); flint_free(G->divr);
     flint_free(G->active); flint_free(G->P);
     flint_free(G->mq); flint_free(G->mr);
     flint_free(G->tmp);
@@ -302,6 +319,8 @@ static void gf_grow(Gf* G) {
     if (G->mod) G->mb = flint_realloc(G->mb, (size_t)nc * sizeof(nmod_mpoly_struct));
     else        G->zb = flint_realloc(G->zb, (size_t)nc * sizeof(fmpz_mpoly_struct));
     G->lm = flint_realloc(G->lm, (size_t)(nc * G->nv) * sizeof(ulong));
+    G->lmk = flint_realloc(G->lmk, (size_t)nc * sizeof(ulong));
+    G->divr = flint_realloc(G->divr, (size_t)nc);
     G->sugar = flint_realloc(G->sugar, (size_t)nc * sizeof(ulong));
     G->active = flint_realloc(G->active, (size_t)nc);
     if (G->mod) {
@@ -365,8 +384,11 @@ static slong gf_reducers(Gf* G, slong skip, int only_active) {
 static slong gf_divisor(const Gf* G, const ulong* ex, const fmpz_t coeff, slong skip, int only_active) {
     slong best = -1, nv = G->nv;
     int best_unit = 0;
+    ulong em = gf_mask(ex, nv);
     for (slong k = 0; k < G->nb; k++) {
-        if ((only_active && !G->active[k]) || k == skip || !gf_divides(G->lm + k * nv, ex, nv)) continue;
+        if ((only_active && !G->active[k]) || k == skip) continue;
+        if (k < G->lmkn && (G->lmk[k] & ~em)) continue;
+        if (!gf_divides(G->lm + k * nv, ex, nv)) continue;
         /* a reducer whose leading coefficient divides the term's needs no
          * scaling of the remainder (a = 1): preferred, then the shortest */
         int unit = fmpz_divisible(coeff, G->zb[k].coeffs + 0);
@@ -517,6 +539,7 @@ static void gf_push_pair(Gf* G, slong i, slong j, ulong* lcm, ulong sugar) {
     }
     GfPair* q = G->P + G->np++;
     q->i = i; q->j = j; q->lcm = lcm; q->sugar = sugar; q->dead = 0;
+    q->deg = gf_deg(lcm, G->nv); q->seq = G->pseq++;
     q->mask = ~UWORD(0);            /* none known: every test runs */
 }
 
@@ -542,11 +565,6 @@ static ulong gf_pair_sugar(const Gf* G, slong i, slong j, const ulong* l) {
  * their lcm's mask for criterion B.  The certificate (a) builds the pair set
  * of a whole candidate basis this way, one element at a time: with the
  * quadratic all-against-all test this was cubic in the basis. */
-static ulong gf_mask(const ulong* e, slong nv) {
-    ulong m = 0;
-    for (slong v = 0; v < nv; v++) if (e[v]) m |= UWORD(1) << (v & (FLINT_BITS - 1));
-    return m;
-}
 
 typedef struct { ulong deg; slong a; } GfCand;
 static int gf_cand_cmp(const void* x, const void* y) {
@@ -554,6 +572,9 @@ static int gf_cand_cmp(const void* x, const void* y) {
     if (p->deg != q->deg) return p->deg < q->deg ? -1 : 1;
     return p->a < q->a ? -1 : (p->a > q->a);
 }
+
+static void gf_heapify(Gf* G);
+static void gf_sift_up(Gf* G, slong i);
 
 static void gf_update(Gf* G, slong h) {
     slong nv = G->nv;
@@ -568,14 +589,22 @@ static void gf_update(Gf* G, slong h) {
     char* keep = flint_malloc((size_t)(G->nb + 1));
     GfCand* ord = flint_malloc((size_t)(G->nb + 1) * sizeof(GfCand));
     slong* surv = flint_malloc((size_t)(G->nb + 1) * sizeof(slong));
+    /* A candidate whose leading monomials are coprime is not formed unless
+     * lm(g) divides another active lm (divr): it is dropped itself, and it
+     * kills no other candidate (as in F4's f4_update) */
+    ulong dt = gf_deg(t, nv);
     for (slong g = 0; g < h; g++) {
         if (!G->active[g]) continue;
+        int skipcop = !G->divr[g];
+        if (skipcop && !(G->lmk[g] & tmask) && G->lmk[g]) continue;          /* coprime */
         const ulong* eg = G->lm + g * nv;
         ulong* l = cl + nc * nv;
-        ulong d = 0;
-        for (slong v = 0; v < nv; v++) { l[v] = eg[v] > t[v] ? eg[v] : t[v]; d += l[v]; }
+        ulong d = 0, dg = 0;
+        for (slong v = 0; v < nv; v++) { l[v] = eg[v] > t[v] ? eg[v] : t[v]; d += l[v]; dg += eg[v]; }
+        if (d == dt && dg < dt) G->divr[g] = 1;          /* lm(g) properly divides t */
+        if (skipcop && dg > 0 && d == dg + dt) continue;                      /* coprime */
         cg[nc] = g;
-        gm[nc] = gf_mask(eg, nv);
+        gm[nc] = G->lmk[g];
         cm[nc] = gm[nc] | tmask;
         ord[nc].deg = d; ord[nc].a = nc;
         keep[nc] = 0;
@@ -625,22 +654,30 @@ static void gf_update(Gf* G, slong h) {
         gf_lcm(l1, G->lm + q->i * nv, t, nv);
         gf_lcm(l2, G->lm + q->j * nv, t, nv);
         if (memcmp(l1, q->lcm, (size_t)nv * sizeof(ulong)) != 0 &&
-            memcmp(l2, q->lcm, (size_t)nv * sizeof(ulong)) != 0)
+            memcmp(l2, q->lcm, (size_t)nv * sizeof(ulong)) != 0) {
             q->dead = 1;
+            G->ndead++;
+        }
     }
-    /* compact, then add the new pairs (by increasing g, as before) */
-    slong w = 0;
-    for (slong k = 0; k < G->np; k++) {
-        if (G->P[k].dead) { flint_free(G->P[k].lcm); continue; }
-        G->P[w++] = G->P[k];
+    /* the dead pairs stay in the heap (gf_pop drops them) until they are
+     * the majority: then the heap is compacted and rebuilt */
+    if (2 * G->ndead > G->np) {
+        slong w = 0;
+        for (slong k = 0; k < G->np; k++) {
+            if (G->P[k].dead) { flint_free(G->P[k].lcm); continue; }
+            G->P[w++] = G->P[k];
+        }
+        G->np = w; G->ndead = 0;
+        gf_heapify(G);
     }
-    G->np = w;
+    /* the new pairs (by increasing g, as before) */
     for (slong a = 0; a < nc; a++) {
         if (!keep[a]) continue;
         ulong* l = flint_malloc((size_t)nv * sizeof(ulong));
         memcpy(l, cl + a * nv, (size_t)nv * sizeof(ulong));
         gf_push_pair(G, cg[a], h, l, gf_pair_sugar(G, cg[a], h, l));
         G->P[G->np - 1].mask = cm[a];
+        gf_sift_up(G, G->np - 1);
     }
     flint_free(cg); flint_free(cl); flint_free(cm); flint_free(gm); flint_free(keep);
     flint_free(ord); flint_free(surv);
@@ -650,17 +687,58 @@ static void gf_update(Gf* G, slong h) {
     G->active[h] = 1;
 }
 
-/* The next pair: smallest sugar, then smallest lcm. */
-static slong gf_pick(const Gf* G) {
-    slong best = -1;
-    for (slong k = 0; k < G->np; k++) {
-        const GfPair* q = G->P + k;
-        if (best < 0) { best = k; continue; }
-        const GfPair* b = G->P + best;
-        if (q->sugar != b->sugar) { if (q->sugar < b->sugar) best = k; continue; }
-        if (gf_cmp(q->lcm, b->lcm, G->nv, G->ord) > 0) best = k;
+/* The pair order: smallest sugar, then smallest lcm, then the older pair. */
+static int gf_pair_less(const Gf* G, const GfPair* a, const GfPair* b) {
+    if (a->sugar != b->sugar) return a->sugar < b->sugar;
+    if (G->ord != ORD_LEX && a->deg != b->deg) return a->deg < b->deg;
+    int c = gf_cmp(a->lcm, b->lcm, G->nv, G->ord);
+    if (c) return c > 0;
+    return a->seq < b->seq;
+}
+
+static void gf_sift_down(Gf* G, slong i) {
+    GfPair x = G->P[i];
+    for (;;) {
+        slong l = 2 * i + 1, r = l + 1, b = i;
+        const GfPair* bv = &x;
+        if (l < G->np && gf_pair_less(G, G->P + l, bv)) { b = l; bv = G->P + l; }
+        if (r < G->np && gf_pair_less(G, G->P + r, bv)) { b = r; bv = G->P + r; }
+        if (b == i) break;
+        G->P[i] = G->P[b]; i = b;
     }
-    return best;
+    G->P[i] = x;
+}
+
+static void gf_sift_up(Gf* G, slong i) {
+    GfPair x = G->P[i];
+    while (i > 0) {
+        slong u = (i - 1) / 2;
+        if (!gf_pair_less(G, &x, G->P + u)) break;
+        G->P[i] = G->P[u]; i = u;
+    }
+    G->P[i] = x;
+}
+
+/* The pairs into heap order (after a compaction). */
+static void gf_heapify(Gf* G) {
+    for (slong i = G->np / 2 - 1; i >= 0; i--) gf_sift_down(G, i);
+}
+
+/* The next pair, removed: the heap's top.  It was a linear scan of every
+ * pair, the larger part of the fraction-free engine's time on systems with
+ * many pairs (brent-223 over Q, whose basis is {1}).  The ties of equal sugar
+ * and lcm now go to the older pair; the scan took the first in the array,
+ * which the removals reorder.  The reduced basis does not depend on it. */
+static int gf_pop(Gf* G, GfPair* out) {
+    while (G->np > 0) {
+        GfPair top = G->P[0];
+        G->P[0] = G->P[--G->np];
+        if (G->np) gf_sift_down(G, 0);
+        if (top.dead) { flint_free(top.lcm); G->ndead--; continue; }
+        *out = top;
+        return 1;
+    }
+    return 0;
 }
 
 /* Store the (nonzero, normalised) polynomial *h as a new basis element with
@@ -680,6 +758,10 @@ static void gf_add(Gf* G, void* h, ulong sugar) {
     G->sugar[k] = sugar;
     G->active[k] = 0;
     G->nb++;
+    for (; G->lmkn < G->nb; G->lmkn++) {
+        G->lmk[G->lmkn] = gf_mask(G->lm + G->lmkn * G->nv, G->nv);
+        G->divr[G->lmkn] = 0;
+    }
     gf_update(G, k);
 }
 
@@ -694,15 +776,14 @@ static int gf_run(Gf* G) {
      * machine is busy.  mth_cpu_seconds rather than clock(), which is elapsed
      * time on Windows. */
     double t_start = G->budget_seconds > 0 ? mth_cpu_seconds() : 0.0;
-    while (G->np > 0) {
+    while (G->np > G->ndead) {
         if (tc_deadline_passed()) { ok = 0; break; }
         ++done_pairs;
         if (G->budget_pairs && done_pairs > G->budget_pairs) { G->over = 1; ok = 0; break; }
         if (G->budget_seconds > 0 && (done_pairs & 7) == 0 &&
             mth_cpu_seconds() - t_start > G->budget_seconds) { G->over = 1; ok = 0; break; }
-        slong k = gf_pick(G);
-        GfPair q = G->P[k];
-        G->P[k] = G->P[--G->np];
+        GfPair q;
+        if (!gf_pop(G, &q)) break;
         gf_spoly(G, s, q.i, q.j, q.lcm);
         flint_free(q.lcm);
         gf_reduce(G, s, -1, 0);
@@ -3335,6 +3416,14 @@ static int gf_verify_basis(Gf* V, const fmpz_mpoly_struct* C, slong nc,
             V->sugar[j] = 0;
             V->active[j] = 1;
         }
+    }
+    if (V->ndead) {                     /* the live pairs only (their order is immaterial) */
+        slong w = 0;
+        for (slong k = 0; k < V->np; k++) {
+            if (V->P[k].dead) { flint_free(V->P[k].lcm); continue; }
+            V->P[w++] = V->P[k];
+        }
+        V->np = w; V->ndead = 0;
     }
     GfVerifyJob J;
     J.V = V; J.Fz = Fz; J.Zc = Zc; J.n = n; J.P = V->P; J.np = pairs ? V->np : 0;

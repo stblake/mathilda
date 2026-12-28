@@ -103,6 +103,10 @@ typedef struct { slong len; slong* mon; ulong* cf; uint32_t* cf32; } F4Poly;
 
 typedef struct { slong i, j, lcm; ulong deg; } F4Pair;
 
+/* Above this many variables the pair update runs on the leading monomials'
+ * supports (f4_update_sparse). */
+#define GB_F4_SPARSE_NV 24
+
 /* ------------------------------------------------------------------ */
 /*  The trace (gb_f4_nmod_learn / gb_f4_nmod_replay)                   */
 /* ------------------------------------------------------------------ */
@@ -216,6 +220,11 @@ typedef struct {
     ulong* lmask;           /* by element: the divisibility mask of its leading monomial */
     ulong* lx; slong lxn, lxc;  /* by element: its leading monomial unpacked (nv words),
                                  * rows 0..lxn filled (f4_lx_fill), room for lxc */
+    uint32_t* sp; slong* spo; slong* spn; slong spc;  /* by element (room for lxc): the
+                             * variables of its leading monomial, sp[spo[k] ..
+                             * spo[k] + spn[k]) (f4_lx_fill; read by f4_update_sparse) */
+    slong sparse_nv;        /* f4_update_sparse above this many variables
+                             * (GB_F4_SPARSE_NV; MATHILDA_GB_SPARSE_UPDATE_NV) */
     char* divr;             /* by element (room for lxc): its leading monomial properly
                              * divides that of an element added after it while it was
                              * active (f4_update; never cleared: an over-estimate) */
@@ -273,9 +282,171 @@ static void f4_lx_fill(F4* S) {
         S->lxc = S->nb > 2 * S->lxc ? S->nb : 2 * S->lxc;
         S->lx = flint_realloc(S->lx, (size_t)S->lxc * (size_t)nv * sizeof(ulong));
         S->divr = flint_realloc(S->divr, (size_t)S->lxc);
+        S->spo = flint_realloc(S->spo, (size_t)S->lxc * sizeof(slong));
+        S->spn = flint_realloc(S->spn, (size_t)S->lxc * sizeof(slong));
     }
-    for (slong k = S->lxn; k < S->nb; k++) { gbm_exp(&S->M, S->B[k].mon[0], S->lx + k * nv); S->divr[k] = 0; }
+    for (slong k = S->lxn; k < S->nb; k++) {
+        ulong* e = S->lx + k * nv;
+        gbm_exp(&S->M, S->B[k].mon[0], e);
+        S->divr[k] = 0;
+        slong used = k ? S->spo[k - 1] + S->spn[k - 1] : 0, c = 0;
+        for (slong v = 0; v < S->M.nv; v++) c += e[v] != 0;
+        if (used + c > S->spc) {
+            S->spc = 2 * (used + c) + 64;
+            S->sp = flint_realloc(S->sp, (size_t)S->spc * sizeof(uint32_t));
+        }
+        S->spo[k] = used; S->spn[k] = c;
+        for (slong v = 0, q = 0; v < S->M.nv; v++) if (e[v]) S->sp[used + q++] = (uint32_t)v;
+    }
     S->lxn = S->nb;
+}
+
+/* f4_update for many variables (bivium: 414, sat: 60, brent: 32): the same
+ * candidates, criteria and pairs, in the same order, with every test run
+ * over the leading monomials' supports (a few variables) instead of nv
+ * words.  lcm(g, t) is never formed for a candidate, only for a pair that
+ * survives: its degree is deg g + deg t - sum over the shared variables of
+ * the smaller exponent, the chain test lm(b) | lcm(a, t) reads
+ * max(lm(a)[v], t[v]) for v in the support of lm(b), and two lcms are equal
+ * when they agree on the union of the two supports (t's other variables
+ * are common).  On bivium-112 mod 2 the dense update was 74 % of the call. */
+static int f4_lcm_eq_sparse(const F4* S, slong ga, slong gb, const ulong* et) {
+    slong nv = S->M.nv;
+    const ulong* ea = S->lx + ga * nv; const ulong* eb = S->lx + gb * nv;
+    for (int r = 0; r < 2; r++) {
+        slong g = r ? gb : ga;
+        const uint32_t* sp = S->sp + S->spo[g];
+        for (slong q = 0; q < S->spn[g]; q++) {
+            uint32_t v = sp[q];
+            ulong x = ea[v] > et[v] ? ea[v] : et[v], y = eb[v] > et[v] ? eb[v] : et[v];
+            if (x != y) return 0;
+        }
+    }
+    return 1;
+}
+
+static void f4_update_sparse(F4* S, slong h) {
+    slong t = S->B[h].mon[0];
+    slong nv = S->M.nv;
+    slong nc = 0;
+    F4Cand* C = flint_malloc((size_t)(h + 1) * sizeof(F4Cand));
+    char* keep = flint_malloc((size_t)(h + 1));
+    ulong* smask = flint_malloc((size_t)(h + 1) * sizeof(ulong));
+    slong* sg = flint_malloc((size_t)(h + 1) * sizeof(slong));
+    ulong* la = flint_malloc((size_t)(nv ? nv : 1) * sizeof(ulong));
+    const ulong* et = S->lx + h * nv;
+    ulong tmask = S->M.mask[t];
+    ulong dmin = ~UWORD(0), dmax = 0, dt = S->M.deg[t];
+    for (slong g = 0; g < h; g++) {
+        if (!S->active[g]) continue;
+        ulong dg = S->M.deg[S->B[g].mon[0]];
+        int skipcop = dg > 0 && !S->divr[g];
+        if (skipcop && !(S->lmask[g] & tmask & S->M.onebits)) continue;     /* coprime */
+        const ulong* eg = S->lx + g * nv;
+        const uint32_t* gsp = S->sp + S->spo[g];
+        ulong shared = 0;
+        int gdivt = 1;
+        for (slong q = 0; q < S->spn[g]; q++) {
+            uint32_t v = gsp[q];
+            ulong a = eg[v], b = et[v];
+            shared += a < b ? a : b;
+            if (a > b) gdivt = 0;
+        }
+        if (gdivt && dg < dt) S->divr[g] = 1;           /* lm(g) properly divides t */
+        if (skipcop && shared == 0) continue;                                 /* coprime */
+        ulong d = dg + dt - shared;
+        C[nc].g = g; C[nc].deg = d; C[nc].mask = S->lmask[g] | tmask; C[nc].at = nc;
+        if (d < dmin) dmin = d;
+        if (d > dmax) dmax = d;
+        nc++;
+    }
+    if (nc > 1) {
+        ulong span = dmax - dmin;
+        if (span < (ulong)(4 * nc + 1024)) {
+            slong* cnt = flint_calloc((size_t)span + 2, sizeof(slong));
+            F4Cand* D = flint_malloc((size_t)nc * sizeof(F4Cand));
+            for (slong a = 0; a < nc; a++) cnt[C[a].deg - dmin + 1]++;
+            for (ulong k = 1; k <= span + 1; k++) cnt[k] += cnt[k - 1];
+            for (slong a = 0; a < nc; a++) D[cnt[C[a].deg - dmin]++] = C[a];
+            memcpy(C, D, (size_t)nc * sizeof(F4Cand));
+            flint_free(D); flint_free(cnt);
+        } else
+            qsort(C, (size_t)nc, sizeof(F4Cand), f4_cand_cmp);
+    }
+    /* the chain criterion: lm(b) | lcm(a, t) on the support of lm(b) */
+    slong ns = 0;
+    for (slong a = 0; a < nc; a++) {
+        keep[a] = 1;
+        const ulong* ea = S->lx + C[a].g * nv;
+        ulong ma = C[a].mask;
+        for (slong q = 0; q < ns && keep[a]; q++) {
+            if (smask[q] & ~ma) continue;
+            slong gb = sg[q];
+            const ulong* eb = S->lx + gb * nv;
+            const uint32_t* bsp = S->sp + S->spo[gb];
+            slong r = 0, bn = S->spn[gb];
+            for (; r < bn; r++) {
+                uint32_t v = bsp[r];
+                ulong m = ea[v] > et[v] ? ea[v] : et[v];
+                if (eb[v] > m) break;
+            }
+            if (r == bn) keep[a] = 0;
+        }
+        if (keep[a]) { smask[ns] = S->lmask[C[a].g]; sg[ns] = C[a].g; ns++; }
+    }
+    /* the product criterion */
+    for (slong a = 0; a < nc; a++) {
+        if (!keep[a]) continue;
+        int cop = 0;
+        for (slong b = a; b < nc && C[b].deg == C[a].deg && !cop; b++) {
+            if (C[b].mask != C[a].mask) continue;
+            if (b != a && !f4_lcm_eq_sparse(S, C[a].g, C[b].g, et)) continue;
+            cop = f4_coprime(S, S->B[C[b].g].mon[0], t);
+        }
+        for (slong b = a - 1; b >= 0 && C[b].deg == C[a].deg && !cop; b--) {
+            if (C[b].mask != C[a].mask) continue;
+            if (!f4_lcm_eq_sparse(S, C[a].g, C[b].g, et)) continue;
+            cop = f4_coprime(S, S->B[C[b].g].mon[0], t);
+        }
+        if (cop) keep[a] = 0;
+    }
+    /* criterion B on the old pairs */
+    slong w = 0;
+    for (slong k = 0; k < S->np; k++) {
+        int dead = 0;
+        if (!(tmask & ~S->PM[k])) {
+            const F4Pair* q = S->P + k;
+            if (gbm_divides(&S->M, t, q->lcm))
+                dead = !f4_lcm_is(S, S->B[q->i].mon[0], t, q->lcm)
+                    && !f4_lcm_is(S, S->B[q->j].mon[0], t, q->lcm);
+        }
+        if (!dead) {
+            if (w != k) { S->P[w] = S->P[k]; S->PM[w] = S->PM[k]; }
+            w++;
+        }
+    }
+    S->np = w;
+    for (slong a = 0; a < nc; a++) {
+        if (!keep[a]) continue;
+        if (S->np == S->cp) {
+            S->cp = S->cp ? 2 * S->cp : 64;
+            S->P = flint_realloc(S->P, (size_t)S->cp * sizeof(F4Pair));
+            S->PM = flint_realloc(S->PM, (size_t)S->cp * sizeof(ulong));
+        }
+        slong g = C[a].g;
+        const ulong* eg = S->lx + g * nv;
+        memcpy(la, et, (size_t)nv * sizeof(ulong));
+        const uint32_t* gsp = S->sp + S->spo[g];
+        for (slong q = 0; q < S->spn[g]; q++) { uint32_t v = gsp[q]; if (eg[v] > la[v]) la[v] = eg[v]; }
+        slong l = gbm_id_h(&S->M, la, gbm_hash(&S->M, la));
+        S->PM[S->np] = C[a].mask;
+        F4Pair* q = S->P + S->np++;
+        q->i = g; q->j = h; q->lcm = l; q->deg = f4_pair_deg(S, g, h, l);
+    }
+    flint_free(C); flint_free(keep); flint_free(smask); flint_free(sg); flint_free(la);
+    for (slong g = 0; g < h; g++)
+        if (S->active[g] && gbm_divides(&S->M, t, S->B[g].mon[0])) S->active[g] = 0;
+    S->active[h] = 1;
 }
 
 static void f4_update(F4* S, slong h) {
@@ -283,6 +454,7 @@ static void f4_update(F4* S, slong h) {
     slong nv = S->M.nv;
     slong nc = 0;
     f4_lx_fill(S);
+    if (nv > S->sparse_nv) { f4_update_sparse(S, h); return; }
     F4Cand* C = flint_malloc((size_t)(h + 1) * sizeof(F4Cand));
     ulong* L = flint_malloc((size_t)(h + 1) * (size_t)(nv ? nv : 1) * sizeof(ulong));
     char* keep = flint_malloc((size_t)(h + 1));
@@ -1958,6 +2130,13 @@ static void f4_state_init(F4* S, const nmod_mpoly_ctx_t ctx) {
     gbm_init(&S->M, ctx->minfo->nvars, (int)ctx->minfo->ord);
     gb_rows_init(&S->RC);
     S->RC.defer = 1;                /* F4 repeats fewer rows than F5: keep on the second build */
+    {
+        /* the pair update's sparse form above GB_F4_SPARSE_NV variables;
+         * MATHILDA_GB_SPARSE_UPDATE_NV=n moves the threshold (tests: 0
+         * runs it everywhere) */
+        const char* e = getenv("MATHILDA_GB_SPARSE_UPDATE_NV");
+        S->sparse_nv = e && *e ? atol(e) : GB_F4_SPARSE_NV;
+    }
     S->mod = ctx->mod;
     S->small = ctx->mod.n < (UWORD(1) << 32);
     S->tmp = flint_malloc((size_t)ctx->minfo->nvars * sizeof(ulong));
@@ -1967,7 +2146,7 @@ static void f4_state_clear(F4* S) {
     if (gbp_on) gbm_profile(&S->M);
     for (slong k = 0; k < S->nb; k++) f4_poly_clear(S->B + k);
     flint_free(S->B); flint_free(S->sugar); flint_free(S->active); flint_free(S->P); flint_free(S->PM);
-    flint_free(S->tmp); flint_free(S->rbest); flint_free(S->rscan); flint_free(S->lmask); flint_free(S->lx); flint_free(S->divr);
+    flint_free(S->tmp); flint_free(S->rbest); flint_free(S->rscan); flint_free(S->lmask); flint_free(S->lx); flint_free(S->divr); flint_free(S->sp); flint_free(S->spo); flint_free(S->spn);
     gb_rows_clear(&S->RC);
     gbm_clear(&S->M);
 }

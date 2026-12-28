@@ -3139,7 +3139,9 @@ Profiled the 273 corpus outliers and the 272 large rows (MATHILDA_GB_PROFILE, `s
 - [x] G4.3 Sparse heap reduction for very sparse F4 matrices, filled-in rows back to the dense scan (GB_SPARSE_K = 32): brent-232 mod p 0.45 -> 0.13 s.
 - [x] G4.4 Exact engine gf_update (survivors-only), unit stops gf_run: sat-pret60-25 over Q 2.3 -> 0.63 s, brent-223 over Q 3.2 -> 1.3 s.
 - [x] G4.5 F5 syzygy masks contiguous + move-to-front, contiguous leading-monomial masks in f5_divisors, tagged hash slots in gb_mons.h: noon-8 mod p x1.4.
-- [ ] G4.6 gf_pick as a heap (the exact engine's pick was a linear scan: most of brent-223's fallback).
+- [x] G4.6 gf_pick as a heap with lazy deletion (the exact engine's pick was a linear scan: most of brent-223's fallback), coprime candidates not formed in gf_update, mask filter in gf_divisor: brent-223 over Q 1.25 -> 0.55 s, sat-pret60-25 over Q 0.57 -> 0.24 s.
+- [x] G4.7 f4_update_sparse above 24 variables (tests on the leading monomials' supports; MATHILDA_GB_SPARSE_UPDATE_NV=0 forces it, fuzz 0 mismatches that way): bivium-112 mod 2 0.32 -> 0.12 s.
+- [x] Measured and dropped: Automatic engine at 31-bit primes instead of F4 trace replays for the unproven Q lift (katsura-9 3.5 -> 5.8 s, cyclic-7 1.5 -> 3.5 s: the replays win).
 - [ ] Open: Q certified is certificate (a) (S-pairs over Z by quasidivrem): 65-94 % of katsura-8, eco-8, reimer-5, FourBodyProblem; level with grobx checker=0, far from grobx's probabilistic default. Large F5 rows: output path (GBPoly mpq per term, Expr build) is ~20 % of katsura-11 mod p; the reduction itself (98.5 M entries) is the rest of the gap.
 
 ## Pinned Integrate methods that still reach the Automatic cascade (audit 2026-12-07, after v0.7023)
