@@ -2393,8 +2393,9 @@ The dispatcher routes each input to the most specific method:
 | Input | Method |
 |-------|--------|
 | Univariate polynomial | `NRoots` (multiplicity repeated; `Reals` discards complex roots). |
-| Square / zero-dimensional polynomial system | **Eigenvalue / multiplication-matrix** (Möller–Stetter): the quotient ring `Q[x]/I` and its exact multiplication matrices come from the FLINT DRL engine; eigenvectors of multiplication by a random linear form (LAPACK first, MPFR on retry) seed each solution, coordinates read off as `(M_{x_i} v)[j]/v[j]`, then **Newton-polished on the original equations** and verified by a relative residual. Every isolated solution is returned, with multiplicity: the quotient dimension is the count, a candidate rejected by the residual or two well-separated eigenvalues landing on one point (a lost solution) redoes the eigenproblem with another linear form at twice the precision (Katsura-5: 32 of 32, a degree-7/8 bivariate system: 56 of 56). |
-| Square polynomial system, `Method -> "Symbolic"` (and the eigenvalue fallback) | **Elimination**: a lexicographic Gröbner basis is solved triangularly by NRoots back-substitution, verifying each completed tuple. |
+| Square polynomial system with no solutions at infinity | **Total-degree homotopy continuation**. When the top-degree forms of `f_1 .. f_n` have only the trivial common zero, Bezout's theorem gives exactly `prod deg f_i` solutions with multiplicity, all finite. The test is exact and cheap: a Gröbner basis of the top forms modulo the prime `2^61 - 1` is zero-dimensional (a zero resultant over Q stays zero mod p, so a pass is never wrong). Every path of `H = (1-t) γ (x_i^d_i - 1) + t f` (random `γ`) is tracked in double precision (RK4 predictor, Newton corrector, adaptive step), its endpoint Newton-polished on `f` and verified; the answer is complete when the distinct endpoints number `prod deg f_i`. Paths that failed or collided are re-tracked with tighter tolerances while a round gains solutions; a shortfall (a multiple root) hands over to the eigenvalue engine. No Gröbner basis and no exact arithmetic: Katsura-9 (512 solutions) 0.37 s, quads-8 (256) 0.26 s. `WorkingPrecision -> n` refines every endpoint by Newton at `n` digits. |
+| Any other zero-dimensional polynomial system | **Eigenvalue / multiplication-matrix** (Möller–Stetter): the certified reduced DRL basis over Q (FLINT) gives the quotient ring `Q[x]/I` and its standard monomials; the multiplication matrices are built in **floating point** by the border recursion `NF(x_w m'') = Σ a_j NF(x_w b_j)` from the basis (double for LAPACK, MPFR for the rescue), not by exact normal forms over Q. Eigenvectors of multiplication by a random linear form seed each solution, coordinates read off as `(M_{x_i} v)[j]/v[j]`, then **Newton-polished on the original equations** (an over-determined system on a random square-up, verified on every equation) and verified by a relative residual. Every isolated solution is returned, with multiplicity: the quotient dimension is the count; LAPACK attempts with fresh linear forms are merged while they add solutions, then MPFR attempts at doubling precision. There is **no cap on the quotient dimension** (the old `NSYS_MAX_DIM = 256` sent cyclic-7 to `Solve`, which returned `{}`): cyclic-7 gives all 924 solutions in 4.3 s. |
+| Positive-dimensional polynomial system | **Witness points**: `NSolve::infsolns` ("Infinite solution set has dimension at least d. Returning intersection of solutions with `a . x` == 1."), and the solutions of the system with that random hyperplane added, repeated until zero-dimensional (`RandomSeeding` seeds the hyperplane). Cyclic-4 gives the 4 points of its degree-4 curve on the slice; lower-dimensional components are not sampled, as in the reference. |
 | Linear / underdetermined / radical / inverse-function | `Solve`, numericalized to the working precision (underdetermined systems give a parametric family; inconsistent give `{}`). |
 | Univariate non-polynomial Solve cannot reduce | **FindRoot grid-seeding** (best-effort, a finite sample). |
 
@@ -2410,7 +2411,11 @@ symbolically, so a candidate whose residual numericalizes clearly away from
 zero is dropped, and under `Reals` a manifestly complex root is dropped too
 (`NSolve[Sqrt[x] + 3 x^(1/3) == 5, x]` → `{{x -> 1.80863}}`, not the two
 extraneous complex roots `Solve` reports). Solutions that do not numericalize
-(symbolic, or `ConditionalExpression` families with free parameters) are kept.
+(symbolic, or `ConditionalExpression` families with free parameters) are kept;
+but a result that should have become numeric and did not -- a parameter-free
+`Root` that `N` could not evaluate, an `Overflow[]`, `Indeterminate` -- is not
+an answer: the call stays unevaluated with `NSolve::nsmet` instead of
+returning it, or the empty list a filter would make of it.
 
 Guards prevent run-away inputs: a univariate polynomial whose literal degree
 exceeds **10000** (e.g. `x^1000000 - 2 x + 3`) is left unevaluated with an
@@ -2425,8 +2430,16 @@ Options: `MaxRoots` (cap on the count), `Method`
 `WorkingPrecision`, `AccuracyGoal` (default `MachinePrecision`) and
 `PrecisionGoal` (default `Automatic`) — the absolute / relative residual a
 solution must meet in the combined tolerance — `VerifySolutions`,
-`RandomSeeding` (seeds the generic linear form). The four methods agree on the
-same solution set.
+`RandomSeeding` (seeds the generic linear form, the homotopy's `γ` and the
+slicing hyperplanes). `Automatic` and `"Homotopy"` use the homotopy where it
+applies (square, no solutions at infinity) and the eigenvalue engine
+elsewhere; `"EndomorphismMatrix"` forces the eigenvalue engine. The four
+methods agree on the same solution set.
+
+Timings (seconds; the reference in parentheses): Katsura-7/8/9 0.05 / 0.15 /
+0.37 (0.30 / 1.02 / 10.3); quads-6/7/8 0.03 / 0.09 / 0.26 (0.05 / 0.19 /
+0.59); eco-8/9/10 0.10 / 0.53 / 4.4 (1.24 / 1.9 / 3.2); cyclic-6/7 0.09 / 4.3
+(0.93 / 11.7, which finds 914 of the 924 solutions).
 
 ### Beyond / unlike the reference's NSolve
 
@@ -2439,8 +2452,9 @@ quantified systems (`Exists`); bounded-region holomorphic / special-function
 solving; and full transcendental completeness (grid-seeding samples a bounded
 region only). Constraints are decided on the finite solution set of the
 equations (see above), so an underdetermined system with constraints is
-left to `Solve`. `"Homotopy"` is routed to
-the eigenvalue engine (no continuation tracker).
+left to `Solve`. The homotopy is total-degree only (no polyhedral start
+system), so a square system with solutions at infinity goes to the eigenvalue
+engine.
 
 ### Examples
 

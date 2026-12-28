@@ -808,7 +808,49 @@ static Expr* nsolve_system_path(Expr* expr, Expr* varlist, bool reals_only,
             out = nsolve_polynomial_system(polys, (int)nres, vars, nvar, m,
                                            reals_only, want_machine, bits,
                                            o->max_roots, verify, o->seed, &dim);
-            (void)dim;
+            if (!out && dim > 0) {
+                /* Positive-dimensional: witness points.  Intersect with
+                 * random hyperplanes  a . x == 1  (NSolve::infsolns for each)
+                 * until the system is zero-dimensional, then solve that. */
+                uint64_t st = (uint64_t)o->seed * UINT64_C(2862933555777941757)
+                            + UINT64_C(3037000493);
+                while (!out && dim > 0) {
+                    Expr** terms = malloc(sizeof(Expr*) * (size_t)nvar);
+                    for (int k = 0; k < nvar; k++) {
+                        st = st * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+                        int64_t num = (int64_t)((st >> 33) % 300001u) - 150000;
+                        if (num == 0) num = 1;
+                        st = st * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+                        int64_t den = (int64_t)((st >> 33) % 180001u) + 20000;
+                        terms[k] = expr_new_function(expr_new_symbol(SYM_Times),
+                                       (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rational),
+                                                      (Expr*[]){ expr_new_integer(num),
+                                                                 expr_new_integer(den) }, 2),
+                                                  expr_copy(vars[k]) }, 2);
+                    }
+                    Expr* form = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                                                                 terms, (size_t)nvar));
+                    free(terms);
+                    char* shown = expr_to_string(form);
+                    mth_message("NSolve", "infsolns",
+                                "Infinite solution set has dimension at least %d. "
+                                "Returning intersection of solutions with %s == 1.",
+                                dim, shown ? shown : "?");
+                    free(shown);
+                    polys = realloc(polys, sizeof(Expr*) * (nres + 1));
+                    polys[nres++] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                                        (Expr*[]){ form, expr_new_integer(-1) }, 2));
+                    dim = 0;
+                    out = nsolve_polynomial_system(polys, (int)nres, vars, nvar, m,
+                                                   reals_only, want_machine, bits,
+                                                   o->max_roots, verify, o->seed, &dim);
+                }
+                if (!out) {
+                    for (size_t i = 0; i < nres; i++) expr_free(polys[i]);
+                    free(polys);
+                    return NULL;
+                }
+            }
         }
         /* Method -> "Symbolic", or eigenvalue engine bailed: elimination. */
         if (!out) {

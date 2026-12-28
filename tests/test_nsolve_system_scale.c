@@ -166,6 +166,26 @@ static void test_elimination_complete(void) {
     ASSERT_TRUE("complete[katsura[4], 16, 60, Method -> \"Symbolic\"]");
 }
 
+/* Positive-dimensional systems: NSolve::infsolns and witness points on a
+ * random slice a . x == 1 (the reference's behaviour), instead of
+ * Solve::nsdim. */
+static void test_positive_dimensional(void) {
+    /* cyclic-4: a curve of degree 4 -- four witness points, each on the
+     * variety, whatever the seed */
+    ASSERT_TRUE("Check[NSolve[Thread[cyclic[4][[1]] == 0], cyclic[4][[2]]], \"msg\","
+                " NSolve::infsolns] === \"msg\"");
+    ASSERT_TRUE("Module[{r = Quiet[NSolve[Thread[cyclic[4][[1]] == 0], cyclic[4][[2]]],"
+                " NSolve::infsolns]}, Length[r] == 4 && Max[Abs[cyclic[4][[1]] /. r]] < 10^-10]");
+    ASSERT_TRUE("Module[{r = Quiet[NSolve[Thread[cyclic[4][[1]] == 0], cyclic[4][[2]],"
+                " RandomSeeding -> 7], NSolve::infsolns]},"
+                " Length[r] == 4 && Max[Abs[cyclic[4][[1]] /. r]] < 10^-10]");
+    /* a circle: two witness points */
+    ASSERT_TRUE("Module[{r = Quiet[NSolve[x^2 + y^2 == 1, {x, y}], NSolve::infsolns]},"
+                " Length[r] == 2 && Max[Abs[(x^2 + y^2 - 1) /. r]] < 10^-12]");
+    /* Quiet suppresses it */
+    ASSERT_TRUE("Check[Quiet[NSolve[x^2 + y^2 == 1, {x, y}]], \"msg\"] =!= \"msg\"");
+}
+
 /* Decline, don't guess: a Solve result N cannot make numeric is not an
  * answer, but a parameter is (the reference returns Root objects in a). */
 static void test_symbolic_parameters_kept(void) {
@@ -204,6 +224,7 @@ int main(void) {
     TEST(test_past_old_cap);
     TEST(test_special_cases);
     TEST(test_elimination_complete);
+    TEST(test_positive_dimensional);
     TEST(test_symbolic_parameters_kept);
     TEST(test_time_constrained);
     TEST(test_memory_loop);
