@@ -41,6 +41,10 @@
 
 #define SUM_HG_MAX_DEGREE 256   /* cap on the linear-factor deflation loop */
 
+/* Set while Sum`Tail reads off a tail series; see hg_sum_from's boundary
+ * gate. */
+static bool g_hg_tail_mode = false;
+
 /* True iff e still contains a pFq anywhere -- HypergeometricPFQ or a named
  * Hypergeometric0F1/1F1/2F1, which keep their head unevaluated -- i.e. the
  * pFq did not reduce to a closed form. */
@@ -266,14 +270,32 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
     Expr* tshift = sum_subst(fx, var, nv);
     expr_free(nv);
     Expr* ratio_raw = expr_new_function(expr_new_symbol(SYM_Times),
-                          (Expr*[]){ tshift,
+                          (Expr*[]){ expr_copy(tshift),
                                      expr_new_function(expr_new_symbol(SYM_Power),
-                                         (Expr*[]){ fx, sum_int(-1) }, 2) }, 2);
+                                         (Expr*[]){ expr_copy(fx), sum_int(-1) }, 2) }, 2);
     Expr* simp = sum_eval("Simplify", (Expr*[]){ ratio_raw }, 1);
     Expr* ratio = sum_eval("Together", (Expr*[]){ simp }, 1);
     Expr* num = sum_eval("Numerator", (Expr*[]){ expr_copy(ratio) }, 1);
     Expr* den = sum_eval("Denominator", (Expr*[]){ ratio }, 1);
 
+    /* Simplify keeps a factorial quotient whose rational reduction is not
+     * smaller: 1/(2 n + 2 k + 4)! over 1/(2 n + 2 k + 2)! stays a quotient of
+     * factorials, while the reciprocal ratio (2 n + 2 k + 2)!/(2 n + 2 k + 4)!
+     * reduces.  Read the ratio as 1/(t(k)/t(k+1)) before giving up. */
+    if (!hg_poly_in(num, var) || !hg_poly_in(den, var)) {
+        expr_free(num); expr_free(den);
+        Expr* inv_raw = expr_new_function(expr_new_symbol(SYM_Times),
+                            (Expr*[]){ expr_copy(fx),
+                                       expr_new_function(expr_new_symbol(SYM_Power),
+                                           (Expr*[]){ expr_copy(tshift), sum_int(-1) }, 2) }, 2);
+        Expr* inv = sum_eval("Simplify", (Expr*[]){ inv_raw }, 1);
+        Expr* r2 = sum_eval("Together", (Expr*[]){
+                       expr_new_function(expr_new_symbol(SYM_Power),
+                           (Expr*[]){ inv, sum_int(-1) }, 2) }, 1);
+        num = sum_eval("Numerator", (Expr*[]){ expr_copy(r2) }, 1);
+        den = sum_eval("Denominator", (Expr*[]){ r2 }, 1);
+    }
+    expr_free(tshift); expr_free(fx);
     if (!hg_poly_in(num, var) || !hg_poly_in(den, var)) {
         expr_free(num); expr_free(den);
         return NULL;
@@ -409,7 +431,7 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
             return NULL;
         }
     }
-    bool diverges = false, boundary = false;
+    bool diverges = false, boundary = false, boundary_proved = false;
     if (nterm) {
         /* terminating: a polynomial, no convergence question */
     } else if (up_n > lo_n + 1) {
@@ -440,13 +462,19 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
                  * and elsewhere on |z| == 1 iff Re s > -1 (sigma < 0: Kummer at
                  * -1).  A symbolic sigma is left to the assumptions: the boundary
                  * path below still returns only a genuine closed form. */
-                Expr* nsig = sum_eval("N", (Expr*[]){ tot }, 1);
+                /* Expanded first: parameters in a symbolic bound, 1/2 (5 + 2 k)
+                 * and 1/2 (3 + 2 k), cancel only once distributed. */
+                Expr* nsig = sum_eval("N", (Expr*[]){ sum_eval("Expand", (Expr*[]){ tot }, 1) }, 1);
                 bool z_is_one = (z->type == EXPR_INTEGER && z->data.integer == 1);
-                bool numeric = nsig->type == EXPR_REAL;
+                /* N of an exactly cancelling exponent (the parameters k + 3/2
+                 * and k + 5/2 of a tail) stays the exact integer. */
+                bool numeric = nsig->type == EXPR_REAL || nsig->type == EXPR_INTEGER;
+                double sig = nsig->type == EXPR_REAL ? nsig->data.real
+                           : nsig->type == EXPR_INTEGER ? (double)nsig->data.integer : 0.0;
                 double lim = z_is_one ? -1.0 : 0.0;
-                bool converges = numeric ? (nsig->data.real < lim - 1e-9) : true;
+                bool converges = numeric ? (sig < lim - 1e-9) : true;
                 expr_free(nsig);
-                if (converges) boundary = true;
+                if (converges) { boundary = true; boundary_proved = numeric; }
                 else diverges = true;
             }
         }
@@ -473,7 +501,10 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
      * actually reduced it to a genuine closed form (e.g. a very-well-poised
      * Ramanujan 4F3 -> 2/Pi); if it stayed a HypergeometricPFQ, returning it would
      * fabricate the divergent analytic continuation, so we leave Sum[...] held. */
-    if (boundary && hg_contains_pfq(result)) {
+    /* The tail stage (g_hg_tail_mode) keeps a pFq whose convergence on the
+     * circle was PROVED from a numeric growth exponent: the series converges
+     * there, so by Abel's theorem its value is the pFq's -- no continuation. */
+    if (boundary && hg_contains_pfq(result) && !(g_hg_tail_mode && boundary_proved)) {
         expr_free(result);
         if (tail) expr_free(tail);
         return NULL;
@@ -873,6 +904,7 @@ static Expr* hg_finish_finite(Expr* r, Expr* f, Expr* var, Expr* imin, Expr* ima
 }
 
 static Expr* hg_stage(Expr* res);
+static Expr* hg_expand_pfq_atoms(const Expr* e);
 
 /* The stage is an internal computation: the series it reads off is probed at
  * poles (1/0 at a lower parameter), and a message from that must neither print
@@ -956,6 +988,14 @@ static Expr* hg_stage(Expr* res) {
     }
     if (nterm) expr_free(nterm);
     if (!r) return NULL;
+    /* A pFq that FunctionExpand reduces is presented reduced: Sum[1/n!^2,
+     * {n, 0, Infinity}] is BesselI[0, 2], not HypergeometricPFQ[{}, {1}, 1]
+     * (which HypergeometricPFQ itself leaves alone). */
+    if (hg_contains_pfq(r)) {
+        Expr* rx = hg_expand_pfq_atoms(r);
+        expr_free(r);
+        r = rx;
+    }
     /* A terminating sum to a symbolic bound comes out of the Gauss / Kummer /
      * Saalschutz theorems as a Gamma ratio in the bound's symbol, and the
      * integer bound can sit on a pole of every factor:
@@ -972,7 +1012,175 @@ static Expr* hg_stage(Expr* res) {
     return r;
 }
 
+/* ------------------------------------------------------------------ */
+/*  Sum`Tail: a partial sum as the whole series minus its tail          */
+/* ------------------------------------------------------------------ */
+
+/* Every pFq subterm of e that FunctionExpand turns into a pFq-free form is
+ * replaced by it (1F1(1; b; z) -> incomplete Gamma, 1F1(a; a + 1; z) ->
+ * incomplete Gamma, 0F1 -> Bessel, ...); the others are kept.  Owned. */
+static bool hg_has_complex(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_I;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Complex) return true;
+    if (hg_has_complex(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (hg_has_complex(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* An expansion that brings in I (the tail of (-1)^n/(2 n)! as incomplete
+ * Gammas at +-I) is no simplification of a real pFq: the pFq is kept. */
+static Expr* hg_expand_pfq_atoms(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* hn = h->data.symbol.name;
+        if (hn == SYM_HypergeometricPFQ || hn == SYM_Hypergeometric0F1 ||
+            hn == SYM_Hypergeometric1F1 || hn == SYM_Hypergeometric2F1) {
+            Expr* fe = sum_eval("FunctionExpand", (Expr*[]){ expr_copy((Expr*)e) }, 1);
+            if (fe && !hg_contains_pfq(fe) && !hg_has_singular(fe)
+                && (hg_has_complex(e) || !hg_has_complex(fe))) return fe;
+            if (fe) expr_free(fe);
+            return expr_copy((Expr*)e);
+        }
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = hg_expand_pfq_atoms(e->data.function.args[i]);
+    Expr* out = expr_new_function(expr_copy((Expr*)h), a, n);
+    free(a);
+    return eval_and_free(out);
+}
+
+/* S - T simplified, also with S in exponential form, the smaller kept (its
+ * LeafCount in *leaves): the tail of 1/(2 n)! comes out in E^(+-1)
+ * Gamma[2 k + 2, +-1], against which S = Cosh[1] cancels only as
+ * (E + 1/E)/2.  Borrowed arguments; owned result. */
+static Expr* hg_tail_combine(Expr* S, Expr* T, int64_t* leaves_out) {
+    Expr* r = NULL;
+    int64_t rleaves = INT64_MAX;
+    for (int pass = 0; pass < 2; pass++) {
+        Expr* Sp = pass ? sum_eval("TrigToExp", (Expr*[]){ expr_copy(S) }, 1) : expr_copy(S);
+        if (pass && expr_eq(Sp, S)) { expr_free(Sp); break; }
+        Expr* d = sum_sub(Sp, T);
+        expr_free(Sp);
+        Expr* ds = sum_eval("Simplify", (Expr*[]){ expr_copy(d) }, 1);
+        if (ds && !hg_has_singular(ds)) { expr_free(d); d = ds; }
+        else if (ds) expr_free(ds);
+        Expr* lc = sum_eval("LeafCount", (Expr*[]){ expr_copy(d) }, 1);
+        int64_t leaves = lc && lc->type == EXPR_INTEGER ? lc->data.integer : INT64_MAX - 1;
+        if (lc) expr_free(lc);
+        if (leaves < rleaves) { if (r) expr_free(r); r = d; rleaves = leaves; }
+        else expr_free(d);
+    }
+    *leaves_out = rleaves;
+    return r;
+}
+
+/*
+ * Sum`Tail[f, k, imin, imax], imax a finite symbolic bound (Sum`Gosper and
+ * Zeilberger having found no closed form):
+ *
+ *     Sum_{k=imin}^{imax} t(k) = Sum_{k=imin}^{Infinity} t(k)
+ *                                - Sum_{m=0}^{Infinity} t(imax + 1 + m).
+ *
+ * The identity is exact whenever the infinite series converges; the tail of
+ * a hypergeometric term is t(imax + 1) pFq(...) with parameters in imax, read
+ * off exactly like an infinite series from a symbolic lower bound.  So every
+ * hypergeometric term whose infinite series has a closed form gets a closed
+ * form to a symbolic bound:
+ *
+ *     Sum[z^n/n!, {n, 0, k}]      = E^z Gamma[k + 1, z]/k!
+ *     Sum[1/(2 n)!, {n, 0, k}]    = Cosh[1] - pFq({1}, {k + 3/2, k + 2}, 1/4)/(2 k + 2)!
+ *
+ * The tail's pFq is FunctionExpand-ed where that removes it (1F1(1; b; z) is
+ * an incomplete Gamma).  The infinite sum must be a genuine closed form --
+ * free of Sum and of pFq, finite -- and the result is verified against
+ * direct enumeration at small integer bounds (hg_finish_finite).  The tail is
+ * read first: it is cheap and fails at once for a non-hypergeometric term,
+ * before the infinite sum's cascade is paid for.
+ */
+static Expr* hg_tail_stage(Expr* f, Expr* var, Expr* imin, Expr* imax) {
+    if (is_infinity_sym(imax) || expr_is_integer_like(imax)) return NULL;
+    if (is_infinity_sym(imin)) return NULL;
+    {
+        Expr* ni = sum_eval("Times", (Expr*[]){ sum_int(-1), expr_new_symbol(SYM_Infinity) }, 2);
+        bool lower_inf = expr_eq(imin, ni) || expr_eq(imax, ni);
+        expr_free(ni);
+        if (lower_inf) return NULL;
+    }
+    if (!sum_free_of(imin, var) || !sum_free_of(imax, var)) return NULL;
+
+    /* The tail Sum_{m>=0} t(imax + 1 + m). */
+    Expr* hip = sum_eval("Plus", (Expr*[]){ expr_copy(imax), sum_int(1) }, 2);
+    Expr* sh = sum_eval("Plus", (Expr*[]){ expr_copy(var), expr_copy(hip) }, 2);
+    Expr* f2 = sum_subst(f, var, sh);
+    expr_free(sh); expr_free(hip);
+    Expr* zero = sum_int(0);
+    int64_t split = -1;
+    bool saved = g_hg_tail_mode;
+    g_hg_tail_mode = true;
+    Expr* T = hg_sum_from(f2, var, zero, NULL, &split);
+    g_hg_tail_mode = saved;
+    expr_free(zero); expr_free(f2);
+    if (!T) return NULL;
+    if (hg_has_singular(T)) { expr_free(T); return NULL; }
+    Expr* Tx = hg_expand_pfq_atoms(T);
+
+    /* The whole series. */
+    Expr* spec = expr_new_function(expr_new_symbol(SYM_List),
+                     (Expr*[]){ expr_copy(var), expr_copy(imin), expr_new_symbol(SYM_Infinity) }, 3);
+    Expr* S = sum_eval("Sum", (Expr*[]){ expr_copy(f), spec }, 2);
+    bool ok = S && !hg_has_singular(S) && !hg_contains_pfq(S);
+    if (ok) {
+        Expr* fq = sum_eval("FreeQ", (Expr*[]){ expr_copy(S), expr_new_symbol(SYM_Sum) }, 2);
+        ok = fq && fq->type == EXPR_SYMBOL && fq->data.symbol.name == SYM_True;
+        if (fq) expr_free(fq);
+    }
+    if (!ok) { if (S) expr_free(S); expr_free(T); expr_free(Tx); return NULL; }
+
+    /* The tail with its pFq expanded (Tx) and as read off (T): each gives a
+     * candidate, and the expanded one is kept unless it is more than half as
+     * large again -- x^(2 n)/(2 n)!'s tail expands into incomplete Gammas of
+     * Sqrt[x^2] many times the size of its pFq. */
+    int64_t lx = 0, lr = 0;
+    Expr* r = hg_tail_combine(S, Tx, &lx);
+    if (!expr_eq(Tx, T)) {
+        Expr* rr = hg_tail_combine(S, T, &lr);
+        if (!r || (rr && 2 * lx > 3 * lr)) { if (r) expr_free(r); r = rr; }
+        else if (rr) expr_free(rr);
+    }
+    expr_free(S); expr_free(T); expr_free(Tx);
+    if (!r) return NULL;
+
+    Expr* vs = sum_eval("Variables", (Expr*[]){ expr_copy(imax) }, 1);
+    r = hg_finish_finite(r, f, var, imin, imax, vs);
+    expr_free(vs);
+    return r;
+}
+
+static Expr* builtin_sum_tail(Expr* res) {
+    Expr *f, *var, *imin, *imax;
+    bool definite;
+    if (!sum_stage_args(res, &f, &var, &imin, &imax, &definite) || !definite) return NULL;
+    mth_msg_suppress_push();
+    Expr* r = hg_tail_stage(f, var, imin, imax);
+    mth_msg_suppress_pop();
+    return r;
+}
+
 void sum_hypergeometric_init(void) {
+    symtab_add_builtin("Sum`Tail", builtin_sum_tail);
+    symtab_get_def("Sum`Tail")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Sum`Tail",
+        "Sum`Tail[f, k, imin, imax]\n"
+        "\tInternal Sum stage: a sum to a finite symbolic bound imax of a\n"
+        "\thypergeometric term as the infinite sum minus its tail\n"
+        "\tt(imax + 1) HypergeometricPFQ[...], when the infinite sum has a closed\n"
+        "\tform.  Unevaluated otherwise.");
     symtab_add_builtin("Sum`Hypergeometric", builtin_sum_hypergeometric);
     symtab_get_def("Sum`Hypergeometric")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Sum`Hypergeometric",

@@ -416,6 +416,27 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
 
 ## Limit
 
+**Partial sums and products (issue #279).** The limit of the partial sums of a series is the
+series. When the limit variable enters a `Sum` or `Product` only through its bounds, and the
+upper bound goes to `Infinity` (or the lower bound to `-Infinity`), the limit is the infinite
+sum or product. Sum and Product decide convergence themselves, so a divergent series stays
+unevaluated. A partial sum with a finite value inside a `Plus` or `Times` is replaced by that
+value, and the limit of the rest is taken. A partial sum whose limit is infinite is left in
+place, so `k (s_k - S)` is not taken apart. The asymptotics also cover incomplete
+`Gamma[s, z]` of large order, `Gamma[s] - z^s E^(-z)/s`, and `pFq` whose lower parameters go to
+`Infinity`, which tends to 1:
+
+```
+In[1]:= Limit[Sum[1/n!, {n, 0, k}], k -> Infinity]
+Out[1]= E
+In[2]:= Limit[Sum[1/(n^2 + 1), {n, -k, k}], k -> Infinity]
+Out[2]= Pi Coth[Pi]
+In[3]:= Limit[Product[1 + 1/n^2, {n, 1, k}], k -> Infinity]
+Out[3]= Sinh[Pi]/Pi
+In[4]:= Limit[k (Sum[1/n^2, {n, 1, k}] - Pi^2/6), k -> Infinity]
+Out[4]= -1
+```
+
 **Exact constants (unreleased, review R3 D02/D04).** A sign or a zero that decides a limit is
 proved, never read off a machine value: the side of a branch cut (`cut_numeric_sign`) and a
 denominator that vanishes at an algebraic point only as an unsimplified expression (a
@@ -10576,6 +10597,36 @@ Out[4]= 1 + Pi/2
 In[5]:= Sum[1/Binomial[2 k, k], {k, 0, Infinity}]
 Out[5]= 4/3 + 2 Pi/(9 Sqrt[3])
 ```
+
+### Sum`Tail
+
+`Sum`Tail[f, k, imin, imax]` is the last stage tried for a finite symbolic bound `imax`. It
+writes the sum as the whole series minus its tail:
+
+    Sum_{k=imin}^{imax} t(k) = Sum_{k=imin}^{Infinity} t(k) - t(imax + 1) pFq(...)
+
+This identity is exact whenever the series converges. The tail of a hypergeometric term is
+read off from the symbolic lower bound `imax + 1`, like any infinite series. On `|z| = 1` it is
+kept only when convergence is proved from a numeric growth exponent. Where `FunctionExpand`
+reduces the tail's pFq (`1F1(1; b; z)` gives an incomplete `Gamma`, an alternating rational
+term gives `PolyGamma`), the reduced form is used unless it is more than half as large again.
+The infinite sum must be a finite closed form with no `Sum` or `pFq` in it, and each result is
+checked against direct summation at small integer bounds.
+
+```
+In[1]:= Sum[1/n!, {n, 0, k}]
+Out[1]= (E Gamma[1 + k, 1])/Factorial[k]
+In[2]:= Sum[(-1)^n/(2 n + 1), {n, 0, k}]
+Out[2]= 1/4 (Pi + (-1)^k (-PolyGamma[0, 1/4 (3 + 2 k)] + PolyGamma[0, 1/4 (5 + 2 k)]))
+In[3]:= Sum[1/n!^2, {n, 0, k}]
+Out[3]= BesselI[0, 2] - HypergeometricPFQ[{1}, {2 + k, 2 + k}, 1]/Factorial[1 + k]^2
+```
+
+`Sum`Hypergeometric` now presents a pFq that `FunctionExpand` reduces in its reduced form, so
+`Sum[1/n!^2, {n, 0, Infinity}]` is `BesselI[0, 2]`. A bilateral series that no stage closes,
+or that a stage misread as `Indeterminate`, is `f(0)` plus its two halves from 1. The value is
+kept only when both halves converge, so `Sum[1/(n^2 + 1), {n, -Infinity, Infinity}]` is
+`Pi Coth[Pi]`.
 
 ### Sum`Zeilberger
 

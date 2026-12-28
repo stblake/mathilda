@@ -234,6 +234,10 @@ static Expr* dispatch_def_stages(SumMethod method, Expr* f, Expr* var,
                 if (z) { if (r) expr_free(r); r = z; }
             }
             if (!r) r = try_def("Sum`Lambert", f, var, imin, imax);
+            /* Last resort for a finite symbolic bound: the whole series minus
+             * its hypergeometric tail (Sum`Tail, sum_hypergeometric.c). */
+            if (!r && !is_infinity_sym(imax) && !expr_is_integer_like(imax))
+                r = try_def("Sum`Tail", f, var, imin, imax);
             return r;
         }
         case SUM_METHOD_POLYNOMIAL:   return try_def("Sum`Polynomial", f, var, imin, imax);
@@ -884,6 +888,67 @@ static SumFreeVerdict sum_index_free_verdict(Expr* f, IterSpec* s, Expr** value)
 
 static Expr* sum_spec_scoped(Expr* f, IterSpec s, SumMethod method);
 
+static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method);
+
+/* imin == -Infinity and imax == +Infinity? */
+static bool sum_bilateral_infinite(Expr* imin, Expr* imax) {
+    if (!(imax->type == EXPR_SYMBOL && imax->data.symbol.name == SYM_Infinity)) return false;
+    Expr* ninf = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_Infinity) }, 2));
+    bool lo = expr_eq(imin, ninf);
+    expr_free(ninf);
+    return lo;
+}
+
+/* Does e contain a Sum (an unevaluated half)? */
+static bool sum_contains_sum(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Sum) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (sum_contains_sum(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* f(0) + Sum_{n>=1} f(n) + Sum_{n>=1} f(-n), or NULL unless f(0) is finite
+ * and both halves are finite closed forms.  The halves start at 1, the form
+ * the stages close best (from 0, 1/(n^2 + 1) comes out in PolyGamma[0, +-I]). */
+static Expr* sum_bilateral_split(Expr* f, Expr* var, SumMethod method) {
+    Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer(-1), expr_copy(var) }, 2);
+    Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(var), neg }, 2);
+    Expr* fneg = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                    (Expr*[]){ expr_copy(f), rule }, 2));
+    Expr* r0 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Rule),
+                    (Expr*[]){ expr_copy(var), expr_new_integer(0) }, 2));
+    mth_msg_suppress_push();
+    Expr* f0 = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                    (Expr*[]){ expr_copy(f), r0 }, 2));
+    mth_msg_suppress_pop();
+    if (!f0 || sum_nonfinite(f0)) { if (f0) expr_free(f0); expr_free(fneg); return NULL; }
+    Expr* s1 = expr_new_function(expr_new_symbol(SYM_List),
+                    (Expr*[]){ expr_copy(var), expr_new_integer(1), expr_new_symbol(SYM_Infinity) }, 3);
+    Expr* s2 = expr_new_function(expr_new_symbol(SYM_List),
+                    (Expr*[]){ expr_copy(var), expr_new_integer(1), expr_new_symbol(SYM_Infinity) }, 3);
+    Expr* a = sum_one_spec(f, s1, method);
+    Expr* b = a ? sum_one_spec(fneg, s2, method) : NULL;
+    expr_free(s1); expr_free(s2); expr_free(fneg);
+    Expr* r = NULL;
+    if (a && b && !sum_contains_sum(a) && !sum_contains_sum(b)
+        && !sum_nonfinite(a) && !sum_nonfinite(b)) {
+        r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ f0, a, b }, 3));
+        a = b = f0 = NULL;
+        Expr* rs = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify),
+                        (Expr*[]){ expr_copy(r) }, 1));
+        if (rs && !sum_nonfinite(rs)) { expr_free(r); r = rs; }
+        else if (rs) expr_free(rs);
+    }
+    if (a) expr_free(a);
+    if (b) expr_free(b);
+    if (f0) expr_free(f0);
+    return r;
+}
+
 static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
     /* Indefinite form Sum[f, i]: spec is a bare symbol. */
     if (spec->type == EXPR_SYMBOL) {
@@ -1128,6 +1193,15 @@ static Expr* sum_spec_scoped(Expr* f, IterSpec s, SumMethod method) {
     }
 
     Expr* r = dispatch_def(method, f, s.var, s.imin, s.imax);
+    /* A bilateral series no stage closes (or one a stage misreads as
+     * Indeterminate -- Sum[1/(n^2 + 1), {n, -Infinity, Infinity}] was) is
+     * the sum of its two one-sided halves, Sum_{n>=0} f(n) + Sum_{n>=1} f(-n),
+     * when both converge (each is then a closed form free of Sum). */
+    if ((!r || (r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_Indeterminate))
+        && sum_bilateral_infinite(s.imin, s.imax)) {
+        Expr* split = sum_bilateral_split(f, s.var, method);
+        if (split) { if (r) expr_free(r); r = split; }
+    }
     iter_spec_free(&s);
     return r;
 }

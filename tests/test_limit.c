@@ -1476,6 +1476,32 @@ static void test_limit_multivariate_axis_restriction(void) {
     check("Limit[x^2 y/(x^2 + y^2), {x, y} -> {0, 0}]", "0");
 }
 
+/* #279: the limit of the partial sums of a series is the series (the
+ * variable only in the iterator bounds; a lower bound -> -Infinity, Product,
+ * and a partial sum inside a Plus / Times with a finite value); incomplete
+ * Gamma of large order; pFq with lower parameters -> Infinity. */
+static void test_limit_partial_sums(void) {
+    check("Limit[Sum[1/n!, {n, 0, k}], k -> Infinity]", "E");
+    check("Limit[Sum[1/(n!)^2, {n, 0, k}], k -> Infinity]", "BesselI[0, 2]");
+    check("Limit[Sum[(-1)^n/(2 n + 1), {n, 0, k}], k -> Infinity]", "1/4 Pi");
+    check("Limit[Sum[(-1)^n/(2 n)!, {n, 0, k}], k -> Infinity]", "Cos[1]");
+    check("Limit[Sum[1/n!, {n, 0, 2 k}], k -> Infinity]", "E");
+    check("Limit[Sum[1/n^3, {n, 1, k^2}], k -> Infinity]", "Zeta[3]");
+    check("Limit[Sum[1/(n^2 + 1), {n, -k, k}], k -> Infinity]", "Pi Coth[Pi]");
+    check("Limit[Sum[(-1)^n/(2 n + 1), {n, 0, 1/x}], x -> 0, Direction -> \"FromAbove\"]", "1/4 Pi");
+    check("Limit[Sum[2^n/n!, {n, 0, k}] k/(k + 1), k -> Infinity]", "E^2");
+    check("Limit[Sum[1/n!, {n, 0, k}] - 1/k, k -> Infinity]", "E");
+    check("Limit[Product[1 - 1/(n + 1)^2, {n, 1, k}], k -> Infinity]", "1/2");
+    check("Limit[Product[1 + 1/n^2, {n, 1, k}], k -> Infinity]", "Sinh[Pi]/Pi");
+    /* the cancelling k (s_k - S) is not taken apart */
+    check("Limit[k (Sum[1/n^2, {n, 1, k}] - Pi^2/6), k -> Infinity]", "-1");
+    check("Limit[Gamma[k + 1, 1]/Gamma[k + 1], k -> Infinity]", "1");
+    check("Limit[E Gamma[k + 1, 1]/k!, k -> Infinity]", "E");
+    check("Limit[HypergeometricPFQ[{1}, {3/2 + k, 2 + k}, -1/4], k -> Infinity]", "1");
+    /* a partial sum the rule cannot resolve keeps its iterator intact */
+    check("Limit[Sum[f[n], {n, 1, k}], k -> Infinity]", "Limit[Sum[f[n], {n, 1, k}], k -> Infinity]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1534,6 +1560,7 @@ int main(void) {
     TEST(test_limit_asymptotic_remainder);
     TEST(test_limit_composed_cancellation);
     TEST(test_limit_puiseux_special_and_numeric_factor);
+    TEST(test_limit_partial_sums);
 
     printf("All limit tests passed.\n");
     return 0;

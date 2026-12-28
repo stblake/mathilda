@@ -6,20 +6,13 @@
 # that now passes -- delete its line in the commit that fixes it.  Do not add
 # a line for an existing record to silence a regression.
 num-empty-inf            # WRONG   S5
-num-zero-inf             # UNEVAL  S5
 faul-step2               # UNEVAL  G4
 faul-step3               # UNEVAL  G4
 gos-binom-alt            # WRONG   S4
 gos-alt-k-binom          # WRONG   S4
-gos-binom-km             # UNEVAL  G5
 hyp-alt-binom-sq         # WRONG   S4
 hyp-dixon                # WRONG   S9
-hyp-binom-to-nm1         # UNEVAL  G5
 zb-binom-2k              # UNEVAL  G5
-zb-binom-2n-half         # UNEVAL  G5
-zb-binom-nk-2k           # UNEVAL  G5
-hyp-pochhammer           # UNEVAL  G0
-rat-alt-harmonic         # UNEVAL  G1
 rat-symbolic-p           # UNEVAL  G1
 fin-fibonacci            # UNEVAL  G6/G7
 fin-fibonacci-sq         # UNEVAL  G6/G7
@@ -29,7 +22,6 @@ fin-log                  # UNEVAL  G6/G7
 fin-log-ratio            # UNEVAL  G6/G7
 fin-harmonic-sum         # UNEVAL  G6/G7
 fin-k-harmonic           # UNEVAL  G6/G7
-fin-xk-over-k            # UNEVAL  G6/G7
 fin-2k-over-k            # UNEVAL  G6/G7
 fin-floor                # UNEVAL  G6/G7
 fin-mod                  # UNEVAL  G6/G7
@@ -41,9 +33,6 @@ inf-kronecker            # UNEVAL  G8
 inf-step2-basel          # UNEVAL  G4
 inf-step2-geom           # UNEVAL  G4
 inf-deg7-3               # TIMEOUT H1
-rng-2side-k2p1           # WRONG   S5
-rng-2side-half           # WRONG   S5
-rng-2side-alt-half       # WRONG   S5
 rng-2side-abs            # UNEVAL  S5
 div-assumed-x            # WRONG   S10
 prod-k2p1                # UNEVAL  G8
@@ -57,5 +46,4 @@ prod-gamma-body          # UNEVAL  G8
 iprod-cantor             # UNEVAL  G8
 iprod-k-3                # UNEVAL  G8
 iprod-alt-pairs          # UNEVAL  G8
-hyp-interior-zero-fin    # UNEVAL  G0  (declines: an interior zero on a finite symbolic range)
 inf-hurwitz-sym          # UNEVAL  G2  (symbolic lower bound; reference: PolyGamma[1, m])

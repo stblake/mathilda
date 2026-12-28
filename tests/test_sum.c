@@ -454,6 +454,32 @@ int main(void) {
     check("Check[Sum[Binomial[n, k]/(k + 1), {k, 0, n}], fail]", "(-1 + 2^(1 + n))/(1 + n)");
     check("Check[Sum[Binomial[n, k] (-1)^k k^2, {k, 0, n}], fail]", "0");
 
+    /* ---- #279: Sum`Tail -- a sum to a symbolic bound as the whole series
+     * minus its hypergeometric tail t(k + 1) pFq(...), the pFq reduced by
+     * FunctionExpand where that is no larger ---- */
+    check("Sum[1/n!, {n, 0, k}]", "(E Gamma[1 + k, 1])/Factorial[k]");
+    check("Sum[x^n/n!, {n, 0, k}]", "(E^x Gamma[1 + k, x])/Factorial[k]");
+    check("Sum[(-1)^n/n!, {n, 0, k}]", "Gamma[1 + k, -1]/(E Factorial[k])");
+    check("Sum[3^n/n!, {n, 2, k}]", "-4 + (E^3 Gamma[1 + k, 3])/Factorial[k]");
+    check("Sum[1/(n! (n + 3)), {n, 0, k}]", "-2 + (-2 - k + E Gamma[4 + k, 1])/Factorial[3 + k]");
+    check("Sum[(-1)^n/(2 n + 1), {n, 0, k}]",
+          "1/4 (Pi + (-1)^k (-PolyGamma[0, 1/4 (3 + 2 k)] + PolyGamma[0, 1/4 (5 + 2 k)]))");
+    check("Sum[(-1)^n/(n + 1), {n, 0, k}]",
+          "Log[2] + 1/2 (-1)^k (-PolyGamma[0, 1/2 (2 + k)] + PolyGamma[0, 1/2 (3 + k)])");
+    check("Sum[1/(2 n)!, {n, 0, k}]",
+          "Cosh[1] - HypergeometricPFQ[{1}, {3/2 + k, 2 + k}, 1/4]/Factorial[2 (1 + k)]");
+    check("Sum[1/n!^2, {n, 0, k}]",
+          "BesselI[0, 2] - HypergeometricPFQ[{1}, {2 + k, 2 + k}, 1]/Factorial[1 + k]^2");
+    /* the pFq a stage reads off is presented reduced */
+    check("Sum[1/n!^2, {n, 0, Infinity}]", "BesselI[0, 2]");
+    /* a divergent series has no tail: unevaluated */
+    check("Sum[2^n/n, {n, 1, k}]", "Sum[2^n/n, {n, 1, k}]");
+    check("Sum[k!, {k, 0, n}]", "Sum[Factorial[k], {k, 0, n}]");
+    /* a bilateral series no stage closes is f(0) plus its two halves
+     * (it was Indeterminate) */
+    check("Sum[1/(n^2 + 1), {n, -Infinity, Infinity}]", "Pi Coth[Pi]");
+    check("Sum[1/(k + 1/2)^2, {k, -Infinity, Infinity}]", "Pi^2");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);
         return 1;

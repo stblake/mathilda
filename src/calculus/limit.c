@@ -328,6 +328,10 @@ static bool is_discontinuous_head(const char* name) {
 
 static bool is_known_head_symbol(const char* name) {
     if (is_discontinuous_head(name)) return false;
+    /* A List is a container, continuous elementwise; it carries no builtin
+     * (it is inert), and the parameter lists of HypergeometricPFQ[{a}, {b}, z]
+     * made every pFq in the variable opaque. */
+    if (name == SYM_List) return true;
     SymbolDef* def = symtab_get_def(name);
     return def->builtin_func || def->down_values || def->own_values;
 }
@@ -340,7 +344,10 @@ static bool contains_opaque_head_over(Expr* e, Expr* x) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     if (e->data.function.head->type == EXPR_SYMBOL) {
         const char* name = e->data.function.head->data.symbol.name;
-        if (!is_known_head_symbol(name)) {
+        /* A partial sum / product is not continuous in its bounds: one the
+         * partial-sum rule (try_partial_sum_limit) did not resolve must not
+         * have the point substituted into its iterator. */
+        if (!is_known_head_symbol(name) || name == SYM_Sum || name == SYM_Product) {
             for (size_t i = 0; i < e->data.function.arg_count; i++) {
                 if (expr_contains(e->data.function.args[i], x)) return true;
             }
@@ -4237,9 +4244,119 @@ static Expr* sfa_harmonic(Expr* f, LimitCtx* ctx) {
     return res;
 }
 
+/* Does the sub-limit of g at the point equal +Infinity? */
+static bool sfa_tends_to_infinity(Expr* g, LimitCtx* ctx) {
+    LimitCtx sl = *ctx; sl.depth += 1;
+    Expr* gc = expr_copy(g);
+    Expr* lg = compute_limit(gc, &sl); expr_free(gc);
+    bool inf = lg && is_infinity_sym(lg);
+    if (lg) expr_free(lg);
+    return inf;
+}
+
+/* #279: incomplete Gamma[s, z] of large ORDER, s -> +Infinity with z free of
+ * x (any complex z).  Gamma[s, z] = Gamma[s] - gamma[s, z] and
+ *     gamma[s, z] = z^s E^(-z) Sum_{j>=0} z^j/((s)(s + 1)...(s + j))
+ *                 = z^s E^(-z)/s (1 + O(1/s))      (DLMF 8.7.1),
+ * so Gamma[s, z] = Gamma[s] - z^s E^(-z)/s + O(z^s E^(-z)/s^2).  The
+ * regularised ratio Gamma[k + 1, z]/k! -> 1, which is what the partial sums
+ * of an exponential series E^z Gamma[k + 1, z]/k! tend to. */
+static Expr* sfa_incomplete_gamma_large_order(Expr* f, LimitCtx* ctx) {
+    if (!is_infinity_sym(ctx->point)) return NULL;
+    Expr* e = find_fn_subterm(f, "Gamma", 2, ctx->x);
+    if (!e) return NULL;
+    Expr* s = e->data.function.args[0];
+    Expr* z = e->data.function.args[1];
+    if (free_of(s, ctx->x) || !free_of(z, ctx->x)) return NULL;
+    if (!sfa_tends_to_infinity(s, ctx)) return NULL;
+    /* For z not a positive number the leading gamma term z^s E^(-z)/s
+     * oscillates in sign ((-1)^(2 k + 2)); it is carried only as the
+     * remainder, of magnitude |z|^s/s, so an answer that needs it declines. */
+    if (!(expr_is_numeric_quantity(z) && literal_sign(z) > 0)) {
+        Expr* rem = simp(mk_fn2("Times", mk_fn2("Power", mk_fn1("Abs", expr_copy(z)), expr_copy(s)),
+                                mk_fn2("Power", expr_copy(s), mk_int(-1))));
+        return sfa_finish(f, ctx, e, mk_fn1("Gamma", expr_copy(s)), rem);
+    }
+    /* z^s E^(-z)/s */
+    Expr* lead = simp(mk_fn2("Times",
+        mk_fn2("Times", mk_fn2("Power", expr_copy(z), expr_copy(s)),
+                        mk_fn1("Exp", mk_neg(expr_copy(z)))),
+        mk_fn2("Power", expr_copy(s), mk_int(-1))));
+    Expr* repl = simp(mk_fn2("Plus", mk_fn1("Gamma", expr_copy(s)), mk_neg(expr_copy(lead))));
+    Expr* rem = simp(mk_fn2("Times", lead, mk_fn2("Power", expr_copy(s), mk_int(-1))));
+    return sfa_finish(f, ctx, e, repl, rem);
+}
+
+/* The parameter lists of a generalized hypergeometric call: *ups / *los
+ * borrowed argument arrays, *z its argument.  HypergeometricPFQ[{a}, {b}, z]
+ * and the named 0F1 / 1F1 / 2F1. */
+static bool sfa_pfq_parts(Expr* e, Expr*** ups, size_t* nu, Expr*** los, size_t* nl, Expr** z) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    Expr** a = e->data.function.args;
+    size_t n = e->data.function.arg_count;
+    if (h == SYM_HypergeometricPFQ && n == 3 && head_is(a[0], SYM_List) && head_is(a[1], SYM_List)) {
+        *ups = a[0]->data.function.args; *nu = a[0]->data.function.arg_count;
+        *los = a[1]->data.function.args; *nl = a[1]->data.function.arg_count;
+        *z = a[2];
+        return true;
+    }
+    if (h == SYM_Hypergeometric0F1 && n == 2) { *ups = a; *nu = 0; *los = a;     *nl = 1; *z = a[1]; return true; }
+    if (h == SYM_Hypergeometric1F1 && n == 3) { *ups = a; *nu = 1; *los = a + 1; *nl = 1; *z = a[2]; return true; }
+    if (h == SYM_Hypergeometric2F1 && n == 4) { *ups = a; *nu = 2; *los = a + 2; *nl = 1; *z = a[3]; return true; }
+    return false;
+}
+
+/* First pFq subterm of e that contains x. */
+static Expr* sfa_find_pfq(Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    Expr **u = NULL, **l = NULL, *z = NULL; size_t nu = 0, nl = 0;
+    if (sfa_pfq_parts(e, &u, &nu, &l, &nl, &z) && expr_contains(e, x)) return e;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        Expr* r = sfa_find_pfq(e->data.function.args[i], x);
+        if (r) return r;
+    }
+    return NULL;
+}
+
+/* #279: pFq({a}, {b}, z) -> 1 when its lower parameters that involve x tend
+ * to +Infinity and everything else (the upper parameters, z) is free of x:
+ * the m-th term z^m prod (a)_m/(prod (b)_m m!) carries (b_inf)_m in its
+ * denominator and dominated convergence sends every m >= 1 term to 0.  The
+ * series must converge for the x-free parameters: p <= q, or p = q + 1 with
+ * |z| < 1.  The first omitted term is O(1/b_inf).  This is the tail
+ * t(k + 1) pFq(..., k + c, ...) of a partial sum (Sum`Tail). */
+static Expr* sfa_pfq_large_lower(Expr* f, LimitCtx* ctx) {
+    if (!is_infinity_sym(ctx->point)) return NULL;
+    Expr* e = sfa_find_pfq(f, ctx->x);
+    if (!e) return NULL;
+    Expr **u = NULL, **l = NULL, *z = NULL; size_t nu = 0, nl = 0;
+    sfa_pfq_parts(e, &u, &nu, &l, &nl, &z);
+    if (!free_of(z, ctx->x)) return NULL;
+    for (size_t i = 0; i < nu; i++) if (!free_of(u[i], ctx->x)) return NULL;
+    Expr* binf = NULL;
+    for (size_t j = 0; j < nl; j++) {
+        if (free_of(l[j], ctx->x)) continue;
+        if (!sfa_tends_to_infinity(l[j], ctx)) return NULL;
+        if (!binf) binf = l[j];
+    }
+    if (!binf) return NULL;
+    if (nu > nl + 1) return NULL;
+    if (nu == nl + 1) {
+        Expr* az = simp(mk_fn1("N", mk_fn1("Abs", expr_copy(z))));
+        bool inside = az && az->type == EXPR_REAL && az->data.real < 1.0 - 1e-12;
+        if (az) expr_free(az);
+        if (!inside) return NULL;
+    }
+    Expr* rem = mk_fn2("Power", expr_copy(binf), mk_int(-1));
+    return sfa_finish(f, ctx, e, mk_int(1), rem);
+}
+
 static Expr* layer_special_fn_asymptotic(Expr* f, LimitCtx* ctx) {
     Expr* r;
     if ((r = sfa_harmonic(f, ctx)))          return r;
+    if ((r = sfa_incomplete_gamma_large_order(f, ctx))) return r;
+    if ((r = sfa_pfq_large_lower(f, ctx)))   return r;
     if ((r = sfa_gamma_ratio(f, ctx)))       return r;
     if ((r = sfa_gamma_stirling(f, ctx)))    return r;
     if ((r = sfa_zeta(f, ctx)))              return r;
@@ -5525,9 +5642,112 @@ static Expr* lim_resolve_zero_power_husk(Expr* r) {
     return NULL;
 }
 
+/* ---------------------------------------------------------------------- */
+/* Partial sums and products (#279)                                        */
+/*                                                                         */
+/* The limit of the partial sums of a series IS the series: for a summand   */
+/* free of x,                                                              */
+/*     Limit[Sum[t(n), {n, a, b(x)}], x -> x0] = Sum[t(n), {n, a, Infinity}] */
+/* whenever b(x) -> +Infinity, the right side convergent or properly        */
+/* divergent (the partial sums s_N have that limit as N -> Infinity, and     */
+/* s_{Floor[b(x)]} runs through them).  Likewise a lower bound -> -Infinity, */
+/* both bounds (a convergent bilateral series), and Product.  Sum decides     */
+/* the series itself and leaves a divergent one unevaluated (Sum::div), so   */
+/* an answer is only taken when it is free of Sum/Product.                  */
+/* ---------------------------------------------------------------------- */
+
+/* The limit of the single partial sum/product node e, or NULL. */
+static Expr* psl_node_limit(Expr* e, LimitCtx* ctx) {
+    if (!(head_is(e, SYM_Sum) || head_is(e, SYM_Product)) || e->data.function.arg_count != 2)
+        return NULL;
+    Expr* body = e->data.function.args[0];
+    Expr* it = e->data.function.args[1];
+    if (!head_is(it, SYM_List)) return NULL;
+    size_t ic = it->data.function.arg_count;
+    if (ic != 2 && ic != 3) return NULL;
+    Expr* n = it->data.function.args[0];
+    if (n->type != EXPR_SYMBOL || expr_eq(n, ctx->x) || !free_of(body, ctx->x)) return NULL;
+    Expr* lo = ic == 3 ? it->data.function.args[1] : NULL;
+    Expr* hi = it->data.function.args[ic - 1];
+    if (free_of(hi, ctx->x) && (!lo || free_of(lo, ctx->x))) return NULL;
+
+    LimitCtx sub = *ctx; sub.depth += 1;
+    int hi_inf = 0, lo_inf = 0;          /* +1: hi -> +Infinity; -1: lo -> -Infinity */
+    if (!free_of(hi, ctx->x)) {
+        Expr* hc = expr_copy(hi);
+        Expr* lh = compute_limit(hc, &sub); expr_free(hc);
+        if (lh && is_infinity_sym(lh)) hi_inf = 1;
+        if (lh) expr_free(lh);
+        if (!hi_inf) return NULL;
+    }
+    if (lo && !free_of(lo, ctx->x)) {
+        Expr* lc = expr_copy(lo);
+        Expr* ll = compute_limit(lc, &sub); expr_free(lc);
+        if (ll && is_neg_infinity(ll)) lo_inf = -1;
+        if (ll) expr_free(ll);
+        if (!lo_inf) return NULL;
+    }
+    Expr* nlo = lo_inf ? mk_neg(mk_sym("Infinity")) : (lo ? expr_copy(lo) : mk_int(1));
+    Expr* nhi = hi_inf ? mk_sym("Infinity") : expr_copy(hi);
+    Expr* spec = expr_new_function(mk_sym("List"), (Expr*[]){ expr_copy(n), nlo, nhi }, 3);
+    Expr* call = expr_new_function(expr_copy(e->data.function.head),
+                                   (Expr*[]){ expr_copy(body), spec }, 2);
+    mth_msg_suppress_push();
+    Expr* v = simp(call);
+    mth_msg_suppress_pop();
+    bool ok = v && !contains_head_symbol(v, SYM_Sum) && !contains_head_symbol(v, SYM_Product)
+              && !expr_contains(v, ctx->x) && !is_indeterminate(v) && !is_complex_infinity(v);
+    /* A properly divergent value is the limit of a one-sided series only: a
+     * bilateral sum diverging to Infinity says nothing of the symmetric
+     * partial sums. */
+    if (ok && is_divergent(v) && hi_inf && lo_inf) ok = false;
+    if (!ok) { if (v) expr_free(v); return NULL; }
+    return v;
+}
+
+static bool psl_is_node(Expr* e, Expr* x) {
+    return (head_is(e, SYM_Sum) || head_is(e, SYM_Product)) && expr_contains(e, x);
+}
+
+/* f itself a partial sum/product, or a Plus / Times of terms some of which
+ * are: each such term with a FINITE limit S is replaced by S (finite and
+ * nonzero for a Times factor) and the limit of the rest taken -- lim (s + g)
+ * = S + lim g and lim (s g) = S lim g hold whenever S is finite (nonzero) and
+ * lim g exists, finite or not.  A term whose limit is infinite is left, so
+ * the cancelling k (s_k - S) is never taken apart. */
+static Expr* try_partial_sum_limit(Expr* f, LimitCtx* ctx) {
+    if (!contains_head_symbol(f, SYM_Sum) && !contains_head_symbol(f, SYM_Product)) return NULL;
+    if (psl_is_node(f, ctx->x)) return psl_node_limit(f, ctx);
+    bool plus = head_is(f, SYM_Plus), times = head_is(f, SYM_Times);
+    if (!plus && !times) return NULL;
+    size_t n = f->data.function.arg_count;
+    Expr** a = (Expr**)malloc(n * sizeof(Expr*));
+    bool changed = false;
+    for (size_t i = 0; i < n; i++) {
+        Expr* t = f->data.function.args[i];
+        Expr* v = psl_is_node(t, ctx->x) ? psl_node_limit(t, ctx) : NULL;
+        if (v && (is_divergent(v) || (times && is_lit_zero(v)))) { expr_free(v); v = NULL; }
+        if (v) { a[i] = v; changed = true; }
+        else a[i] = expr_copy(t);
+    }
+    Expr* g = expr_new_function(expr_copy(f->data.function.head), a, n);
+    free(a);
+    if (!changed) { expr_free(g); return NULL; }
+    Expr* gs = simp(g);
+    LimitCtx sub = *ctx; sub.depth += 1;
+    Expr* r = compute_limit(gs, &sub);
+    expr_free(gs);
+    return r;
+}
+
 static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
     if (ctx->depth >= LIMIT_MAX_DEPTH) return NULL;
     ctx->depth++;
+
+    {
+        Expr* ps = try_partial_sum_limit(f_in, ctx);
+        if (ps) { ctx->depth--; return ps; }
+    }
 
     /* Opaque-head limits that must precede the opaque-head gate (which rejects
      * Floor/Ceiling/FractionalPart/Mod outright) and continuous substitution:
