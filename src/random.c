@@ -3209,10 +3209,60 @@ done:
     return out;
 }
 
+/* Convert one legacy endpoint without narrowing an exact integer to double. */
+static bool legacy_round(Expr* x, const char* head, mpz_t value) {
+    if (expr_is_integer_like(x)) { expr_set_mpz(x, value); return true; }
+    if (!expr_is_numeric_quantity(x)) return false;
+    Expr* call = expr_new_function(expr_new_symbol(head), (Expr*[]){expr_copy(x)}, 1);
+    Expr* r = evaluate(call);
+    expr_free(call);
+    bool ok = expr_is_integer_like(r);
+    if (ok) expr_set_mpz(r, value);
+    expr_free(r);
+    return ok;
+}
+
+/* Random[Integer, range] draws from the integers in a closed interval,
+ * in either endpoint order. RandomInteger itself requires integer bounds. */
+static Expr* legacy_integer_draw(Expr* res) {
+    Expr* range = res->data.function.args[1];
+    mpz_t lo, hi, a, b;
+    mpz_inits(lo, hi, a, b, NULL);
+    bool ok = parse_range(range, lo, hi);
+    if (ok) {
+        if (mpz_cmp(lo, hi) > 0) mpz_swap(lo, hi);
+    } else {
+        Expr* x = NULL;
+        Expr* y = range;
+        if (range->type == EXPR_FUNCTION && range->data.function.head->type == EXPR_SYMBOL
+            && range->data.function.head->data.symbol.name == SYM_List
+            && range->data.function.arg_count == 2) {
+            x = range->data.function.args[0];
+            y = range->data.function.args[1];
+        }
+        /* A single endpoint starts at zero. Take the lesser ceiling
+         * and greater floor, comparing only integers even at high precision. */
+        ok = (!x || (legacy_round(x, SYM_Ceiling, lo) && legacy_round(x, SYM_Floor, hi)))
+          && legacy_round(y, SYM_Ceiling, a) && legacy_round(y, SYM_Floor, b);
+        if (ok && mpz_cmp(a, lo) < 0) mpz_swap(lo, a);
+        if (ok && mpz_cmp(b, hi) > 0) mpz_swap(hi, b);
+    }
+    Expr* out = NULL;
+    if (ok && mpz_cmp(lo, hi) <= 0) {
+        out = random_integer_range(lo, hi);
+    } else {
+        char* rs = expr_to_string(range);
+        mth_message("Random", "randn", "Range specification %s in Random[Integer, %s] "
+                    "is not a valid number or pair of numbers.", rs ? rs : "?", rs ? rs : "?");
+        free(rs);
+    }
+    mpz_clears(lo, hi, a, b, NULL);
+    return out;
+}
+
 /* Random[...]: the superseded form, kept because older programs use it
- * (issue #202).  Each form is rewritten to its replacement and evaluated,
- * so it draws from the same generator, honours SeedRandom, and reports
- * errors through the replacement's own messages:
+ * (issue #202). The integer range form uses the same generator directly
+ * after rounding. The other forms delegate to their replacements.
  *   Random[]                    RandomReal[]
  *   Random[Real | Integer | Complex]          RandomReal[] | RandomInteger[] | RandomComplex[]
  *   Random[type, range]         RandomType[range]
@@ -3232,6 +3282,7 @@ static Expr* builtin_random(Expr* res) {
         else return NULL;
         /* Integers carry no precision: Random[Integer, range, n] is not a form. */
         if (argc == 3 && tn == SYM_Integer) return NULL;
+        if (argc == 2 && tn == SYM_Integer) return legacy_integer_draw(res);
     }
     Expr* args[2];
     size_t n = 0;
