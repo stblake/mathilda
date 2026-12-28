@@ -2545,10 +2545,13 @@ but a result that should have become numeric and did not -- a parameter-free
 an answer: the call stays unevaluated with `NSolve::nsmet` instead of
 returning it, or the empty list a filter would make of it.
 
-Guards prevent run-away inputs: a univariate polynomial whose literal degree
-exceeds **10000** (e.g. `x^1000000 - 2 x + 3`) is left unevaluated with an
-`NSolve::deg` message rather than handed to the (simultaneous) `NRoots` engine
-or to `Solve`; and a radical exponent whose denominator-LCM exceeds the radical
+Guards prevent run-away inputs: a univariate polynomial whose roots cannot all
+be held in memory (one rule per root, checked against physical memory and
+`MemoryConstrained`, e.g. `x^(10^30) - 2 x + 3`) is left unevaluated with an
+`NSolve::deg` message. Any representable degree is solved:
+`x^1000000 - 2 x + 3` returns its million roots in about 7 s, and
+`TimeConstrained` stops it promptly (until v0.7509 a fixed limit of 10000
+refused it); and a radical exponent whose denominator-LCM exceeds the radical
 solver's cap (e.g. `x^(123451/67890)`) makes the `Solve` radical path bail
 instead of building an astronomically high-degree polynomial — `NSolve` then
 falls back to grid-seeding for any real roots.

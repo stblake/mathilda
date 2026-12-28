@@ -177,8 +177,14 @@ static void test_radical_verification(void) {
 }
 
 static void test_degree_and_lcm_guards(void) {
-    /* Enormous polynomial degree: leave unevaluated rather than hang. */
-    ASSERT_TRUE("Head[NSolve[x^1000000-2 x+3==0, x, MaxRoots->3]] === NSolve");
+    /* The degree is bounded by memory, not by a fixed number: a degree whose
+     * roots cannot all be held is declined (NSolve::deg) ... */
+    ASSERT_TRUE("Head[Quiet[NSolve[x^(10^30)-2 x+3==0, x]]] === NSolve");
+    /* ... and any representable degree is solved, sparse-fast, every root a
+     * root (the former fixed cap of 10000 refused this one). */
+    ASSERT_TRUE("With[{r = NSolve[x^20000-2 x+3==0, x]}, Length[r] == 20000 && "
+                "Max[Abs[(x^20000-2 x+3)/(Abs[x]^20000+2 Abs[x]+3) /. r]] < 10^-10]");  /* n eps ~ 4e-12 */
+    ASSERT_TRUE("Length[NSolve[x^20000-2 x+3==0, x, MaxRoots->3]] == 3");
     /* Absurd radical denominator (x^(p/67890)): the radical path bails on the
      * LCM cap, so NSolve must not hang (here the grid seeder still finds real
      * roots that all satisfy the equation). */

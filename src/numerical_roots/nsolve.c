@@ -69,14 +69,17 @@
 
 #include <math.h>
 #include <gmp.h>
+#include "checked_alloc.h"   /* mth_alloc_ok, mth_count_mul */
 #ifdef USE_MPFR
 #include <mpfr.h>
 #endif
 
-/* Largest univariate polynomial degree NSolve will hand to the (simultaneous)
- * NRoots engine.  Beyond this, computing every root is infeasible and would
- * hang, so NSolve leaves the input unevaluated with an NSolve::deg message. */
-#define NSOLVE_MAX_POLY_DEGREE 10000
+/* NSolve of a univariate polynomial returns one {x -> v} rule per root, so the
+ * degree it can solve is bounded by memory, not by a fixed number: a degree
+ * whose result list cannot be allocated (mth_alloc_ok: physical memory and
+ * MemoryConstrained) is declined with NSolve::deg.  Each rule is at least
+ * these many expression nodes (List, Rule, the variable, the value). */
+#define NSOLVE_NODES_PER_ROOT 4
 
 /* ------------------------------------------------------------------ *
  *  Small Expr helpers
@@ -370,26 +373,37 @@ static bool expr_mentions(const Expr* e, const Expr* var) {
     return false;
 }
 
-/* Cheap structural check (no dense-polynomial materialisation): is there a
- * Power[b, n] with a literal integer exponent n > cap whose base b mentions
- * `var`?  Used to bail on absurd-degree inputs (x^1000000) before the polynomial
- * machinery — which would otherwise allocate a million-entry coefficient array
- * just to discover the degree. */
-static bool has_huge_power(const Expr* e, const Expr* var, long cap) {
-    if (!e || e->type != EXPR_FUNCTION) return false;
-    if (is_head(e, SYM_Power) && e->data.function.arg_count == 2) {
-        Expr* ex = e->data.function.args[1];
-        bool too_big = false;
-        if (ex->type == EXPR_BIGINT) too_big = true;          /* > any long cap */
-        else if (ex->type == EXPR_INTEGER && (long)ex->data.integer > cap)
-            too_big = true;
-        if (too_big && expr_mentions(e->data.function.args[0], var))
-            return true;
+/* Largest literal integer exponent on a power whose base mentions `var`, by a
+ * cheap structural walk (no dense-polynomial materialisation); INT64_MAX for a
+ * bignum exponent. */
+static int64_t max_literal_degree(const Expr* e, const Expr* var) {
+    if (!e || e->type != EXPR_FUNCTION) return 0;
+    int64_t m = 0;
+    if (is_head(e, SYM_Power) && e->data.function.arg_count == 2 &&
+        expr_mentions(e->data.function.args[0], var)) {
+        const Expr* ex = e->data.function.args[1];
+        if (ex->type == EXPR_BIGINT) return INT64_MAX;
+        if (ex->type == EXPR_INTEGER && ex->data.integer > m) m = ex->data.integer;
     }
-    if (has_huge_power(e->data.function.head, var, cap)) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (has_huge_power(e->data.function.args[i], var, cap)) return true;
-    return false;
+    int64_t h = max_literal_degree(e->data.function.head, var);
+    if (h > m) m = h;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        int64_t a = max_literal_degree(e->data.function.args[i], var);
+        if (a > m) m = a;
+    }
+    return m;
+}
+
+/* Can the solution list of a polynomial in `var` be held at all?  It has one
+ * rule per root, so a degree whose rules cannot be allocated is declined up
+ * front (with NSolve::deg) instead of failing deep inside the engines. */
+static bool degree_fits_memory(const Expr* e, const Expr* var) {
+    int64_t d = max_literal_degree(e, var);
+    if (d <= 0) return true;
+    if (d == INT64_MAX) return false;
+    int64_t nodes;
+    if (!mth_count_mul(d, NSOLVE_NODES_PER_ROOT, &nodes)) return false;
+    return mth_alloc_ok(nodes, sizeof(Expr), NULL);
 }
 
 /* Try the polynomial path.  Returns the solution list on success, or NULL to
@@ -1198,8 +1212,8 @@ static Expr* nsolve_constrained(Expr* expr, Expr* eqexpr, Expr** cons, size_t nc
     if (c && !integers_dom && eqexpr) {
         if (nvars == 1) {
             Expr* var = varlist->data.function.args[0];
-            if (has_huge_power(eqexpr, var, NSOLVE_MAX_POLY_DEGREE)) {
-                mth_message("NSolve", "deg", "the polynomial degree exceeds the supported limit (%d); leaving unevaluated.", NSOLVE_MAX_POLY_DEGREE);
+            if (!degree_fits_memory(eqexpr, var)) {
+                mth_message("NSolve", "deg", "the polynomial's roots cannot all be held in the available memory; leaving unevaluated.");
                 nsolve_cons_free(c);
                 return NULL;
             }
@@ -1511,13 +1525,12 @@ Expr* builtin_nsolve(Expr* res) {
     Expr* out = NULL;
     if (nvars == 1 && !integers_dom) {
         Expr* var = varlist->data.function.args[0];
-        /* Degree guard: the NRoots engine (Aberth) computes every root, and
-         * Solve cannot factor a degree-millions polynomial either, so an
-         * enormous literal exponent (e.g. x^1000000 - 2 x + 3) would hang both
-         * paths regardless of MaxRoots.  Bail cheaply, leaving NSolve
-         * unevaluated, before either path is entered. */
-        if (has_huge_power(expr, var, NSOLVE_MAX_POLY_DEGREE)) {
-            mth_message("NSolve", "deg", "the polynomial degree exceeds the supported limit (%d); leaving unevaluated.", NSOLVE_MAX_POLY_DEGREE);
+        /* Memory guard: the result has one rule per root, so a degree whose
+         * rules cannot be allocated is declined before either path is entered
+         * (x^(10^30) - 2 x + 3).  Any representable degree is solved: the
+         * NRoots engines are sparse-aware and poll TimeConstrained. */
+        if (!degree_fits_memory(expr, var)) {
+            mth_message("NSolve", "deg", "the polynomial's roots cannot all be held in the available memory; leaving unevaluated.");
             expr_free(varlist);
             return NULL;
         }
