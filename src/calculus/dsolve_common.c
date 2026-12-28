@@ -1009,6 +1009,141 @@ static bool ds_branch_ic_local_ok(const DSolveProblem* P, const Expr* body) {
     return true;
 }
 
+/* ---- explicit local solution of an initial-value problem (#262, #266) ----
+ *
+ * A method may answer an IVP with an implicit relation F(x, y[x]) == c that is
+ * not globally invertible: ArcSin[y[t]] - t/3 == ArcSin[1/5] holds on every
+ * branch, while y == Sin[t/3 + ArcSin[1/5]] solves y' == Sqrt[1 - y^2]/3 only
+ * where the cosine is positive.  An IVP asks for the solution THROUGH its
+ * initial point, though, and there the explicit inverse is the answer -- the
+ * local solution, as the reference returns it (pendulum: -t + 2 EllipticF[y/2, 4]
+ * == 0 is y == 2 JacobiAmplitude[t/2, 4]).
+ *
+ * So each implicit branch is solved for y[x], and a candidate body (a
+ * ConditionalExpression's value: its condition is the inverse's principal
+ * range, which the local test below decides at the initial point) replaces the
+ * relation when
+ *   - it meets EVERY initial condition exactly (PossibleZeroQ of the value or
+ *     derivative at the point minus the imposed value), and
+ *   - the ODE residual is numerically zero (< 1e-9) on BOTH sides of the first
+ *     condition's point (x0 +- 1e-3, +- 3e-3, parameters instantiated as
+ *     ds_branch_ic_local_ok does).
+ * A relation with no such body is kept as it is.  Independent of the method
+ * that produced the relation. */
+static bool ds_body_meets_conditions(const DSolveProblem* P, const Expr* body) {
+    const char* xvar = P->ind_names[0];
+    for (size_t c = 0; c < P->ncond; c++) {
+        if (P->conds[c].fi != 0) return false;
+        Expr* d = expr_copy((Expr*)body);
+        for (int k = 0; k < P->conds[c].order; k++) d = ds_d(d, expr_new_symbol(xvar));
+        d = ds_subst(d, expr_new_symbol(xvar), expr_copy(P->conds[c].point));
+        Expr* diff = eval_and_free(ds_call2(SYM_Plus, d,
+                         ds_call2(SYM_Times, expr_new_integer(-1), expr_copy(P->conds[c].value))));
+        Expr* z = eval_and_free(ds_call1("PossibleZeroQ", diff));
+        bool ok = z && z->type == EXPR_SYMBOL && z->data.symbol.name == SYM_True;
+        expr_free(z);
+        if (!ok) return false;
+    }
+    return true;
+}
+
+static bool ds_body_locally_solves(const DSolveProblem* P, const Expr* body) {
+    const char* xvar = P->ind_names[0];
+    const Expr* x0 = P->conds[0].point;
+    if (!x0 || !ds_free_of(x0, xvar)) return false;
+    static const double hs[] = { 1e-3, -1e-3, 3e-3, -3e-3 };
+    for (size_t e = 0; e < P->neq; e++) {
+        Expr* sub = ds_branch_residual(P, body, e);
+        if (!sub) return false;
+        if (ds_has_undefined_function(sub) || ds_has_head(sub, SYM_Integrate)) {
+            expr_free(sub); return false;
+        }
+        for (int i = 0; i < 4; i++) {
+            Expr* xt = eval_and_free(ds_call2(SYM_Plus, expr_copy((Expr*)x0), expr_new_real(hs[i])));
+            Expr* at = ds_subst_generics(ds_subst(expr_copy(sub), expr_new_symbol(xvar), xt), xvar);
+            Expr* mg = eval_and_free(ds_call1("Abs", eval_and_free(ds_call1("N", at))));
+            double mag = (mg && mg->type == EXPR_REAL)    ? mg->data.real
+                       : (mg && mg->type == EXPR_INTEGER) ? (double)mg->data.integer : NAN;
+            expr_free(mg);
+            if (!(mag < 1e-9)) { expr_free(sub); return false; }
+        }
+        expr_free(sub);
+    }
+    return true;
+}
+
+/* The explicit local solution body for the implicit relation `rel`, or NULL. */
+static Expr* ds_explicit_from_relation(const DSolveProblem* P, const Expr* rel) {
+    const char* yname = P->fun_names[0];
+    const char* xvar = P->ind_names[0];
+    Expr* yx = ds_make_funcapp(yname, 0, xvar);
+    mth_msg_suppress_push();
+    unsigned long fired = mth_msg_fired_count();
+    Expr* sol = ds_solve(expr_copy((Expr*)rel), expr_copy(yx));
+    mth_msg_fired_restore(fired);
+    mth_msg_suppress_pop();
+    Expr* found = NULL;
+    if (head_is(sol, SYM_List)) {
+        for (size_t i = 0; i < sol->data.function.arg_count && !found; i++) {
+            const Expr* row = sol->data.function.args[i];
+            if (!head_is(row, SYM_List) || row->data.function.arg_count != 1) continue;
+            const Expr* rule = row->data.function.args[0];
+            if (!head_is(rule, SYM_Rule) || rule->data.function.arg_count != 2 ||
+                !expr_eq(rule->data.function.args[0], yx)) continue;
+            const Expr* v = rule->data.function.args[1];
+            if (head_is(v, SYM_ConditionalExpression) && v->data.function.arg_count == 2)
+                v = v->data.function.args[0];
+            if (ds_contains(v, yname)) continue;
+            if (ds_body_meets_conditions(P, v) && ds_body_locally_solves(P, v))
+                found = expr_copy((Expr*)v);
+        }
+    }
+    expr_free(sol);
+    expr_free(yx);
+    return found;
+}
+
+Expr* dsolve_explicit_local_ivp(const DSolveProblem* P, Expr* result) {
+    if (!result || P->is_pde || P->nfun != 1 || P->ncond == 0 || P->neq == 0 ||
+        !head_is(result, SYM_List)) return result;
+    const char* yname = P->fun_names[0];
+    const char* xvar = P->ind_names[0];
+    size_t nb = result->data.function.arg_count;
+    Expr** rows = mth_xmalloc((nb ? nb : 1) * sizeof(Expr*));
+    bool changed = false;
+    for (size_t b = 0; b < nb; b++) {
+        const Expr* row = result->data.function.args[b];
+        Expr* body = NULL;
+        if (head_is(row, SYM_List) && row->data.function.arg_count == 1 &&
+            head_is(row->data.function.args[0], SYM_Equal) &&
+            ds_contains(row->data.function.args[0], yname))
+            body = ds_explicit_from_relation(P, row->data.function.args[0]);
+        if (!body) { rows[b] = expr_copy((Expr*)row); continue; }
+        changed = true;
+        Expr* lhs; Expr* rhs;
+        if (P->applied) {
+            lhs = ds_make_funcapp(yname, 0, xvar);
+            rhs = body;
+        } else {
+            lhs = expr_new_symbol(yname);
+            rhs = expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){
+                expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_new_symbol(xvar) }, 1),
+                body }, 2);
+        }
+        rows[b] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ lhs, rhs }, 2) }, 1);
+    }
+    if (!changed) {
+        for (size_t b = 0; b < nb; b++) expr_free(rows[b]);
+        free(rows);
+        return result;
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), rows, nb);
+    free(rows);
+    expr_free(result);
+    return out;
+}
+
 bool ds_branch_num_ok(const DSolveProblem* P, const Expr* body) {
     if (P->nfun != 1) return true;                 /* systems verified separately */
     const char* xvar  = P->ind_names[0];

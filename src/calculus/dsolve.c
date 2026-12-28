@@ -1025,6 +1025,7 @@ Expr* builtin_dsolve(Expr* res) {
     }
 
     result = ds_collapse_identities(result);
+    if (result && g_dsolve_depth == 0) result = dsolve_explicit_local_ivp(&P, result);
 
     if (!result && g_dsolve_depth == 0) ds_fail_record(heq, hv, (int)method);
     dsolve_problem_free(&P);

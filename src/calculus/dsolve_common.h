@@ -88,6 +88,11 @@ Expr* dsolve_run(DSolveProblem* P, DSolveTryFn fn);
  * when no explicit y[x] -> body inversion exists (e.g. homogeneous log-spirals).
  * `dsolve_method_builtin_implicit` is the strict pinned-method entry. */
 Expr* dsolve_run_implicit(DSolveProblem* P, DSolveTryFn fn);
+/* An IVP answer's implicit branches F(x, y[x]) == c replaced by the explicit
+ * LOCAL solution through the initial point, when Solve inverts the relation to a
+ * body that meets every condition exactly and solves the ODE on both sides of
+ * the point (issues #262, #266).  Other branches are kept.  Consumes `result`. */
+Expr* dsolve_explicit_local_ivp(const DSolveProblem* P, Expr* result);
 Expr* dsolve_method_builtin_implicit(Expr* res, DSolveTryFn fn);
 
 /* First-integral LHS G with G == C[1] equivalent to `rel` (an Equal carrying the

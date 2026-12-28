@@ -1314,6 +1314,17 @@ answer reads step by step: `DSolve[{y'[t] + y[t] == UnitStep[t - 1], y[0] == 0},
 y[t], t]` is `(1 - E^(1 - t)) UnitStep[-1 + t]`, not
 `(-E UnitStep[-1 + t] + E^t UnitStep[-1 + t])/E^t`.
 
+**Explicit local solutions of IVPs (issues #262, #266).** When a method answers
+an initial-value problem with an implicit relation `F(x, y[x]) == c`, DSolve
+solves the relation for `y[x]`. It returns the explicit body, the local solution
+through the initial point, when that body meets every condition exactly and
+solves the ODE on both sides of the point. So
+`DSolve[{y'[t] == 1/3 Sqrt[1 - y[t]^2], y[0] == 1/5}, y[t], t]` is
+`{{y[t] -> Sin[t/3 + ArcSin[1/5]]}}`, and the pendulum
+`DSolve[{y''[t] == -Sin[y[t]], y[0] == 0, y'[0] == 1}, y[t], t]` is
+`{{y[t] -> 2 JacobiAmplitude[t/2, 4]}}`. A general solution keeps its implicit
+first integral, which holds on every branch.
+
 Like `Integrate`, `DSolve` is a **cascade polyalgorithm**: it tries a sequence
 of methods, and `DSolve[eqn, y, x, Method -> "<name>"]` dispatches directly to a
 single one (strict, no fallback). Each method is also callable as

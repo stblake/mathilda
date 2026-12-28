@@ -4110,6 +4110,22 @@ static void t_issue191_decimal_nonelementary_ivp(void) {
                "15, $Aborted], HoldPattern[{{y[x] -> E^(2.0 x + Sin[x])/(2.0 + Integrate[E^(2.0 K_ + Sin[K_]), {K_, 0.0, x}])}}]]");
 }
 
+/* Issues #262 / #266: an IVP answered by an implicit relation is given as the
+ * explicit LOCAL solution through the initial point when Solve inverts it to a
+ * body meeting every condition and solving the ODE on both sides of the point;
+ * the general solution keeps its implicit first integral. */
+static void t_issue262_explicit_local_ivp(void) {
+    check_form("DSolve[{y'[t] == 1/3 Sqrt[1 - y[t]^2], y[0] == 1/5}, y[t], t]",
+               "{{y[t] -> Sin[t/3 + ArcSin[1/5]]}}");
+    check_form("DSolve[{y'[t] == 1/3 Sqrt[1 - y[t]^2], y[0] == 1/5}, y, t]",
+               "{{y -> Function[{t}, Sin[t/3 + ArcSin[1/5]]]}}");
+    check_form("DSolve[{y''[t] == -Sin[y[t]], y[0] == 0, y'[0] == 1}, y[t], t]",
+               "{{y[t] -> 2 JacobiAmplitude[t/2, 4]}}");
+    check_form("DSolve[{y'[x] == Sqrt[1 - y[x]^2], y[0] == 0}, y[x], x]", "{{y[x] -> Sin[x]}}");
+    check_form("DSolve[y'[t] == 1/3 Sqrt[1 - y[t]^2], y[t], t]",
+               "{{-t/3 + ArcSin[y[t]] == C[1]}}");
+}
+
 int main(void) {
     /* The shared alarm(120) in test_utils.h is too short for this suite:
      * 293 tests, ~175 s measured (2026-10-26); the heavy ones are no-crash and
@@ -4456,6 +4472,7 @@ int main(void) {
     TEST(t_decimal_resonance_and_systems);
     TEST(t_issue189_symbolic_oscillator);
     TEST(t_issue191_decimal_nonelementary_ivp);
+    TEST(t_issue262_explicit_local_ivp);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;
