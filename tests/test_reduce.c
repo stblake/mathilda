@@ -1717,6 +1717,130 @@ static void test_periodic_conj_region(void) {
     run_not_contains("Reduce[Sin[x] == 1/2 && x > 0, x]", "False");
 }
 
+/* A periodic equation of a NON-LINEAR argument, f[A(x)] == c, over a bounded
+ * region (reduce_trigregion.c, tr_periodic_region_composite).  Solve's
+ * x-families are non-linear in the parameter (x -> Sqrt[Pi + 2 Pi C[1]] with
+ * C[1] >= 0); the linear enumerator took them for isolated values, failed the
+ * re-check of each and answered a WRONG `False`.  It now works in u = A(x).
+ *
+ * Every answer is checked two ways that do not use Reduce:
+ *   - w4Check substitutes each root into the equation at 60 digits and into
+ *     the region, and checks the roots are distinct;
+ *   - the expected root COUNT comes from the monotone inverse: on the region
+ *     A is monotone, so each level u = a + p k inside A's image contributes
+ *     exactly one root -- e.g. Sin[x^2] == 0 on [0, 5] has the levels k Pi in
+ *     [0, 25], Floor[25/Pi] + 1 = 8 of them.
+ * The exact forms are the reference's. */
+static void test_periodic_composite_region(void) {
+    run_test("w4Roots[r_] := Which[r === False, {}, Head[r] === Or, Last /@ (List @@ r), "
+             "Head[r] === Equal, {Last[r]}, True, $Failed]", "Null");
+    run_test("w4Check[r_, f_, reg_, n_] := With[{s = w4Roots[r]}, ListQ[s] && "
+             "Length[s] == n && Length[Union[N[s, 30]]] == n && "
+             "And @@ (Abs[N[f[#], 60]] < 10^-50 & /@ s) && "
+             "And @@ (TrueQ[reg[#]] & /@ s)]", "Null");
+
+    /* The reported case: 8 roots Sqrt[k Pi], k = 0..7. */
+    run_test("Reduce[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals] === "
+             "(x == 0 || x == Sqrt[Pi] || x == 2*Sqrt[Pi] || x == Sqrt[2*Pi] || "
+             "x == Sqrt[3*Pi] || x == Sqrt[5*Pi] || x == Sqrt[6*Pi] || x == Sqrt[7*Pi])",
+             "True");
+    run_test("w4Check[Reduce[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals], "
+             "Sin[#^2] &, 0 <= # <= 5 &, Floor[25/Pi] + 1]", "True");
+    /* Strict bounds drop the boundary root x == 0. */
+    run_test("w4Check[Reduce[Sin[x^2] == 0 && 0 < x < 5, x, Reals], "
+             "Sin[#^2] &, 0 < # < 5 &, Floor[25/Pi]]", "True");
+    /* A root ON a closed bound is kept, on an open bound dropped. */
+    run_test("Reduce[Sin[x^2] == 0 && 0 < x <= Sqrt[Pi], x, Reals]",
+             "Equal[x, Power[Pi, Rational[1, 2]]]");
+    run_test("Reduce[Sin[x^2] == 0 && 0 < x < Sqrt[Pi], x, Reals]", "False");
+
+    /* Sin[x^k]. */
+    run_test("Reduce[Sin[x^3] == 0 && 0 <= x <= 2, x, Reals] === "
+             "(x == 0 || x == Pi^(1/3) || x == (2*Pi)^(1/3))", "True");
+    run_test("w4Check[Reduce[Sin[x^3] == 0 && 0 <= x <= 2, x, Reals], "
+             "Sin[#^3] &, 0 <= # <= 2 &, Floor[8/Pi] + 1]", "True");
+    run_test("w4Check[Reduce[Sin[x^5] == 0 && 0 <= x <= 3, x, Reals], "
+             "Sin[#^5] &, 0 <= # <= 3 &, Floor[243/Pi] + 1]", "True");
+
+    /* Cos[x^2 + 1]: levels Pi/2 + k Pi in [1, 10]. */
+    run_test("Reduce[Cos[x^2 + 1] == 0 && 0 <= x <= 3, x, Reals] === "
+             "(x == Sqrt[(-2 + Pi)/2] || x == Sqrt[(-2 + 3*Pi)/2] || "
+             "x == Sqrt[(-2 + 5*Pi)/2])", "True");
+    run_test("w4Check[Reduce[Cos[x^2 + 1] == 0 && 0 <= x <= 3, x, Reals], "
+             "Cos[#^2 + 1] &, 0 <= # <= 3 &, "
+             "Floor[(10 - Pi/2)/Pi] - Ceiling[(1 - Pi/2)/Pi] + 1]", "True");
+
+    /* Sin[Sqrt[x]] and Tan[x^2]. */
+    run_test("Reduce[Sin[Sqrt[x]] == 0 && 0 <= x <= 50, x, Reals] === "
+             "(x == 0 || x == Pi^2 || x == 4*Pi^2)", "True");
+    run_test("w4Check[Reduce[Sin[Sqrt[x]] == 0 && 0 <= x <= 50, x, Reals], "
+             "Sin[Sqrt[#]] &, 0 <= # <= 50 &, Floor[Sqrt[50]/Pi] + 1]", "True");
+    run_test("Reduce[Tan[x^2] == 0 && 0 <= x <= 3, x, Reals] === "
+             "(x == 0 || x == Sqrt[Pi] || x == Sqrt[2*Pi])", "True");
+    run_test("Reduce[Tan[x^2] == 1 && 0 <= x <= 2, x, Reals] === "
+             "(x == Sqrt[Pi]/2 || x == Sqrt[5*Pi]/2)", "True");
+
+    /* A non-zero level: Sin[x^2] == 1/2, two families Pi/6, 5 Pi/6 + 2 k Pi. */
+    run_test("Reduce[Sin[x^2] == 1/2 && 0 <= x <= 3, x, Reals] === "
+             "(x == Sqrt[Pi/6] || x == Sqrt[(5*Pi)/6] || x == Sqrt[(13*Pi)/6] || "
+             "x == Sqrt[(17*Pi)/6])", "True");
+    run_test("w4Check[Reduce[Sin[x^2] == 1/2 && 0 <= x <= 3, x, Reals], "
+             "Sin[#^2] - 1/2 &, 0 <= # <= 3 &, "
+             "(Floor[(9 - Pi/6)/(2 Pi)] + 1) + (Floor[(9 - 5 Pi/6)/(2 Pi)] + 1)]", "True");
+
+    /* A negative interval: the decreasing branch x = -Sqrt[u], levels k Pi
+     * in [1, 9]. */
+    run_test("Reduce[Sin[x^2] == 0 && -3 <= x <= -1, x, Reals] === "
+             "(x == -Sqrt[Pi] || x == -Sqrt[2*Pi])", "True");
+    run_test("w4Check[Reduce[Sin[x^2] == 0 && -3 <= x <= -1, x, Reals], "
+             "Sin[#^2] &, -3 <= # <= -1 &, Floor[9/Pi] - Ceiling[1/Pi] + 1]", "True");
+    /* An interval straddling 0: both branches, x == 0 once. */
+    run_test("Reduce[Sin[x^2] == 0 && -3 <= x <= 3, x, Reals] === "
+             "(x == 0 || x == -Sqrt[Pi] || x == Sqrt[Pi] || x == -Sqrt[2*Pi] || "
+             "x == Sqrt[2*Pi])", "True");
+
+    /* An excluded point. */
+    run_test("w4Check[Reduce[Sin[x^2] == 0 && 0 <= x <= 5 && x != Sqrt[Pi], x, Reals], "
+             "Sin[#^2] &, 0 <= # <= 5 && # != Sqrt[Pi] &, Floor[25/Pi]]", "True");
+    /* An unbounded region whose image is bounded (1/x on x >= 1/7). */
+    run_test("Reduce[Sin[1/x] == 0 && x >= 1/7, x, Reals] === "
+             "(x == 1/(2*Pi) || x == Pi^(-1))", "True");
+    /* Hyperbolic: only the real level ArcSinh[2]. */
+    run_test("Reduce[Sinh[x^2] == 2 && -2 <= x <= 2, x, Reals] === "
+             "(x == -Sqrt[ArcSinh[2]] || x == Sqrt[ArcSinh[2]])", "True");
+
+    /* NEGATIVE cases: no root -> False (u in [1.21, 2.89] misses Pi). */
+    run_test("Reduce[Sin[x^2] == 0 && 11/10 <= x <= 17/10, x, Reals]", "False");
+    run_test("Reduce[Sin[x^2] == 2 && 0 <= x <= 5, x, Reals]", "False");
+    run_test("Reduce[Sin[x^2] == 0 && 3 < x < 2, x, Reals]", "False");
+    /* ... and declines: infinitely many roots (unbounded image) are left
+     * unevaluated, never a wrong False. */
+    run_contains("Reduce[Sin[x^2] == 0 && x >= 0, x, Reals]", "Reduce[");
+    run_contains("Reduce[Sin[1/x] == 0 && -1 <= x <= 1, x, Reals]", "Reduce[");
+
+    /* Solve agrees with Reduce. */
+    run_test("Sort[x /. Solve[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals]] === "
+             "Sort[w4Roots[Reduce[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals]]]", "True");
+    run_test("Length[Solve[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals]]", "8");
+    run_test("Sort[x /. Solve[Cos[x^2 + 1] == 0 && 0 <= x <= 3, x, Reals]] === "
+             "Sort[w4Roots[Reduce[Cos[x^2 + 1] == 0 && 0 <= x <= 3, x, Reals]]]", "True");
+    run_test("Solve[Sin[x^2] == 0 && 11/10 <= x <= 17/10, x, Reals]", "List[]");
+    run_test("Solve[Sin[x] == 0 && 0 <= x <= 10, x, Reals] === "
+             "{{x -> 0}, {x -> Pi}, {x -> 2*Pi}, {x -> 3*Pi}}", "True");
+
+    /* The linear path: canonical order (x == 0 first) and a common
+     * denominator for a shifted family, as in the reference. */
+    run_test("Reduce[Sin[x] == 0 && -10 <= x <= 10, x, Reals] === "
+             "(x == 0 || x == -3*Pi || x == -2*Pi || x == -Pi || x == Pi || "
+             "x == 2*Pi || x == 3*Pi)", "True");
+    run_test("Reduce[Sin[2 x + 1] == 0 && 0 <= x <= 5, x, Reals] === "
+             "(x == (-1 + Pi)/2 || x == (-1 + 2*Pi)/2 || x == (-1 + 3*Pi)/2)", "True");
+    run_test("Reduce[Cos[3 x - 2] == 1/2 && 0 <= x <= 2, x, Reals] === "
+             "(x == (6 - Pi)/9 || x == (6 + Pi)/9)", "True");
+    run_test("Reduce[Sin[x] == 0 && 0 <= x <= 10 && x != Pi, x, Reals] === "
+             "(x == 0 || x == 2*Pi || x == 3*Pi)", "True");
+}
+
 /* A trig/hyperbolic INEQUALITY conjoined with bounding inequalities is
  * sign-decomposed over the bounded window (reduce_trig_ineq_region): the zeros
  * of the trig atoms cut it into sign-constant cells, each cell is tested at a
@@ -2048,6 +2172,7 @@ int main(void) {
     TEST(test_transcendental_log_exp);
     TEST(test_trig_pair);
     TEST(test_periodic_conj_region);
+    TEST(test_periodic_composite_region);
     TEST(test_trig_ineq_region);
     TEST(test_reals_parametric_families);
     TEST(test_reals_unknown_roots_decline);

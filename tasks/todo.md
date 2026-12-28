@@ -1,3 +1,10 @@
+# NSolve: fix every deficiency of the adversarial review (user 2026-12-28: "Each of these deficiencies in NSolve should be fixed"; report scratchpad nsolve_review/REPORT.md)
+- [ ] W1 transcendental/constrained (nsolve_bnp.c, nsolve.c bnp/seed/constrained): degenerate-contact spurious roots, 16-root cap + grid removed, infinite sets -> unevaluated + message, constraints into bnp, domain-edge certificate, compactified line, negative bases, scale-free tolerances, WP on over-determined, double-root accuracy, sorting, ProductLog
+- [ ] W2 polynomial systems (nsolve_system.c, nsolve_via_solve): NSYS_MAX_DIM removed, scale to 512/924 roots (katsura9, cyclic7, quads8), no silent {}, positive-dim -> NSolve::infsolns + witness points, perf within 2x of the reference
+- [ ] W3 univariate (nroots*.c): tiny roots (exponent scaling), Aberth perf deg 200-400 and sparse x^1000-1, multiple-root accuracy
+- [ ] W4 Reduce[Sin[x^2]==0 && 0<=x<=5] False (reduce*.c), whole composite-argument class
+- [ ] Lead: serial integration (one bump+tag per substantive commit), changelog, docs, union suites, final before/after probe table, worktree cleanup
+
 # FullSimplify: relation tables for the Gamma family (issue #284; DONE v0.7494; user 2026-12-28: "add extensive tables of relations for the gamma and related functions in FullSimplify")
 - [x] Conditional table src/simp/simp_sf_gamma_cond.c (Gamma[a,0], GammaRegularized[a,0|0,z], BetaRegularized[0|1,..], Log[Gamma], inverse compositions, Schwarz Conjugate, pre-order Abs^2); hooked into the structural walker, Simplify's final assumption pass (simp_has_rounding_head) and an engine pass; replaces the symbol-only Gamma[x,0] string rule
 - [x] Engine (simp_sf_gamma.c): GammaRegularized/BetaRegularized canon + refold, Beta[z0,z1,a,b], BetaRegularized symmetry, incomplete-Beta lattice (2 coordinates), Factorial2 parity canon, Hyperfactorial/Subfactorial lattices, E^(k LogGamma), LogGamma reflection (0<w<1), Pochhammer/Binomial upper negation (integer index), Beta refold across a shifted basis

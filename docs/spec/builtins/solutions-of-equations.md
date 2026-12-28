@@ -1206,6 +1206,31 @@ is moot from inside `Reduce`. Genuine `Solve` diagnostics (`Solve::svars`,
   `Reduce[Sin[x] == 2 && 0 < x < 2 Pi, x] -> False`.  On this shape the sign
   diagram is not run, so an **unbounded** region (`Sin[x] == 1/2 && x > 0`) is
   left unevaluated rather than answered wrongly.
+  The roots are listed in canonical (`Sort`) order, as the reference lists
+  them (`x == 0 || x == -Pi || x == Pi`), and a shifted family member is put
+  over a common denominator (`Sin[2 x + 1] == 0` gives `x == (-1 + Pi)/2`).
+  A `!=` exclusion over the variable may join the bounds.
+- **Composite argument** (`tr_periodic_region_composite`): when every periodic
+  head has the same argument `A(x)` and `A` is non-linear in `x`
+  (`Sin[x^2]`, `Cos[x^2 + 1]`, `Sin[Sqrt[x]]`, `Tan[x^2]`, `Sin[1/x]`), Solve's
+  `x`-families are non-linear in the parameter and cannot be enumerated
+  directly (this returned a wrong `False`).  The equation is solved in
+  `u = A(x)` into its linear families, interval arithmetic encloses `A`'s image
+  of the region (which may itself be unbounded: `1/x` on `x >= 1/7`), the
+  members inside the enclosure are enumerated, and
+  `Reduce[A == u_k && region, x, Reals]` returns each member's roots, one per
+  monotone branch of `A`.  Roots are shown in canonical radical form
+  (`Sqrt[8 Pi]/2 -> Sqrt[2 Pi]`).  Examples:
+  `Reduce[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals] -> x == 0 || x == Sqrt[Pi] ||
+  x == 2 Sqrt[Pi] || x == Sqrt[2 Pi] || ... || x == Sqrt[7 Pi]`;
+  `Reduce[Cos[x^2 + 1] == 0 && 0 <= x <= 3, x, Reals] -> x == Sqrt[(-2 + Pi)/2]
+  || x == Sqrt[(-2 + 3 Pi)/2] || x == Sqrt[(-2 + 5 Pi)/2]`;
+  `Reduce[Sin[x^2] == 0 && -3 <= x <= -1, x, Reals] -> x == -Sqrt[Pi] ||
+  x == -Sqrt[2 Pi]`; `Reduce[Sin[x^2] == 0 && 11/10 <= x <= 17/10, x, Reals] ->
+  False`.  An unbounded image (`Sin[x^2] == 0 && x >= 0`, `Sin[1/x] == 0` on
+  `[-1, 1]`: infinitely many roots) is left unevaluated.
+  `Solve` answers the same conjunctions through `Reduce`:
+  `Solve[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals]` gives the 8 rules.
 - **Trig/hyperbolic inequality with a bounding region** (same file,
   `reduce_trig_ineq_region`): a conjunction `And[<trig/hyperbolic inequality
   over the variable>, <inequalities>…]` over the Reals is sign-decomposed over

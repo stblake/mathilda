@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <math.h>
 
+#include "core.h"   /* tc_deadline_passed / tc_note_deadline */
 #include "eval.h"
 #include "expr.h"
 #include "reduce_eq.h"
@@ -501,9 +502,23 @@ static Expr* tr_periodic_region_parametric(const Expr* sols, const Expr* peq,
     return eval_and_free(out);
 }
 
+static Expr* tr_canon_root(Expr* c);
+static Expr* tr_cands_to_or(CandVec* cands, const Expr* var);
+static Expr* tr_periodic_region_composite(const Expr* peq, const Expr* region_stmt,
+                                          const Expr* var, const ReduceOpts* opts,
+                                          bool* handled);
+
 /* ------------------------------------------------------------------ *
  *  Driver                                                             *
  * ------------------------------------------------------------------ */
+
+/* A member of a linear family a + p k with a rational shift is presented
+ * over a common denominator, as the reference does: Sin[2 x + 1] == 0 gives
+ * x == (-1 + Pi)/2, not -1/2 + Pi/2.  `c` adopted. */
+static Expr* tr_present_linear(Expr* c) {
+    if (!head_is(c, SYM_Plus)) return c;
+    return eval_and_free(mk_fn1(SYM_Together, c));
+}
 
 Expr* reduce_periodic_region(const Expr* peq, const Expr* region_stmt,
                              const Expr* var, const ReduceOpts* opts) {
@@ -533,6 +548,14 @@ Expr* reduce_periodic_region(const Expr* peq, const Expr* region_stmt,
             return out;
         }
         free((void*)ps);
+    }
+
+    /* A non-linear argument (Sin[x^2], Cos[x^2 + 1], Sin[Sqrt[x]]): Solve's
+     * x-families are non-linear in the parameter; enumerate in u = A(x). */
+    {
+        bool handled = false;
+        Expr* out = tr_periodic_region_composite(peq, region_stmt, var, opts, &handled);
+        if (handled) { expr_free(sols); return out; }
     }
 
     /* The full statement, for the exact re-check of every candidate. */
@@ -574,7 +597,7 @@ Expr* reduce_periodic_region(const Expr* peq, const Expr* region_stmt,
         if (!param) {
             /* Isolated solution: verify directly against the full statement. */
             Expr* c = eval_and_free(expr_copy((Expr*)value));
-            if (tr_verify(full, var, c)) cand_add(&cands, c);
+            if (tr_verify(full, var, c)) cand_add(&cands, tr_present_linear(c));
             else expr_free(c);
             continue;
         }
@@ -594,7 +617,7 @@ Expr* reduce_periodic_region(const Expr* peq, const Expr* region_stmt,
              * the full statement (which enforces the region). */
             if (offset_real) {
                 Expr* c = eval_and_free(a);   /* adopts a */
-                if (tr_verify(full, var, c)) cand_add(&cands, c);
+                if (tr_verify(full, var, c)) cand_add(&cands, tr_present_linear(c));
                 else expr_free(c);
             } else {
                 expr_free(a);
@@ -628,7 +651,7 @@ Expr* reduce_periodic_region(const Expr* peq, const Expr* region_stmt,
             }
             for (long kk = kmin; kk <= kmax; kk++) {
                 Expr* cand = tr_subst(valK, ksym, expr_new_integer((int64_t)kk));
-                if (tr_verify(full, var, cand)) cand_add(&cands, cand);
+                if (tr_verify(full, var, cand)) cand_add(&cands, tr_present_linear(cand));
                 else expr_free(cand);
             }
         }
@@ -645,22 +668,7 @@ Expr* reduce_periodic_region(const Expr* peq, const Expr* region_stmt,
         free(cands.a);
         return NULL;
     }
-    if (cands.n == 0) { free(cands.a); return expr_new_symbol(SYM_False); }
-
-    qsort(cands.a, cands.n, sizeof(Cand), cand_cmp);
-
-    Expr* out;
-    if (cands.n == 1) {
-        out = mk_fn2(SYM_Equal, expr_copy((Expr*)var), cands.a[0].e);
-    } else {
-        Expr** terms = (Expr**)malloc(cands.n * sizeof(Expr*));
-        for (size_t i = 0; i < cands.n; i++)
-            terms[i] = mk_fn2(SYM_Equal, expr_copy((Expr*)var), cands.a[i].e);
-        out = expr_new_function(expr_new_symbol(SYM_Or), terms, cands.n);
-        free(terms);
-    }
-    free(cands.a);   /* the Expr*s were adopted by the Equal[] nodes */
-    return eval_and_free(out);
+    return tr_cands_to_or(&cands, var);
 }
 
 /* ================================================================== *
@@ -1053,4 +1061,400 @@ Expr* reduce_trig_ineq_region(const Expr* conj, const Expr* var,
                  : expr_new_function(expr_new_symbol(SYM_Or), terms, nouts);
     free(terms);
     return eval_and_free(result);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Root presentation: canonical radical form + canonical order        *
+ * ------------------------------------------------------------------ */
+
+/* Integer `m` (Integer/BigInt), returned as its largest perfect n-th power
+ * root factor: m = f^n * s with s n-th-power free.  Read off the evaluator's
+ * own radical simplification (Power[8, 1/2] -> 2 Sqrt[2]).  Owned f. */
+static Expr* tr_pow_factor(const Expr* m, int64_t n) {
+    Expr* r = eval_and_free(mk_fn2(SYM_Power, expr_copy((Expr*)m),
+        expr_new_function(expr_new_symbol(SYM_Rational),
+            (Expr*[]){ expr_new_integer(1), expr_new_integer(n) }, 2)));
+    Expr* f = NULL;
+    if (expr_is_integer_like(r)) f = expr_copy(r);
+    else if (head_is(r, SYM_Times) && r->data.function.arg_count == 2
+             && expr_is_integer_like(r->data.function.args[0])
+             && head_is(r->data.function.args[1], SYM_Power))
+        f = expr_copy(r->data.function.args[0]);
+    else f = expr_new_integer(1);
+    expr_free(r);
+    return f;
+}
+
+/* Present a real root in the canonical radical form `s Power[B, 1/n]`: the
+ * rational coefficient goes under the radical and only perfect n-th powers of
+ * the radicand's rational content stay outside -- Sqrt[8 Pi]/2 -> Sqrt[2 Pi],
+ * Sqrt[-8 (2 - 3 Pi)]/4 -> Sqrt[(-2 + 3 Pi)/2], Sqrt[32 Pi]/2 -> 2 Sqrt[2 Pi].
+ * Polynomial root formulas (the quadratic formula's Sqrt[b^2 - 4ac]/(2a))
+ * otherwise leave a value whose form depends on the route that produced it.
+ * Any other shape is returned unchanged; so is a rewrite that does not agree
+ * numerically with the input (a safety net, never expected to fire).
+ * `c` is adopted. */
+static Expr* tr_canon_root(Expr* c) {
+    const Expr* coef = NULL;
+    const Expr* pw = c;
+    if (head_is(c, SYM_Times) && c->data.function.arg_count == 2
+        && (expr_is_integer_like(c->data.function.args[0])
+            || head_is(c->data.function.args[0], SYM_Rational))) {
+        coef = c->data.function.args[0];
+        pw = c->data.function.args[1];
+    }
+    if (!head_is(pw, SYM_Power) || pw->data.function.arg_count != 2) return c;
+    const Expr* ex = pw->data.function.args[1];
+    if (!head_is(ex, SYM_Rational)
+        || ex->data.function.args[0]->type != EXPR_INTEGER
+        || ex->data.function.args[0]->data.integer != 1
+        || ex->data.function.args[1]->type != EXPR_INTEGER) return c;
+    int64_t n = ex->data.function.args[1]->data.integer;
+    const Expr* B = pw->data.function.args[0];
+    double cd, bd;
+    if (n < 2 || !tr_to_double(c, &cd) || !tr_to_double(B, &bd) || bd <= 0.0)
+        return c;
+
+    /* B2 = Together[|coef|^n B]; sign kept outside. */
+    bool neg = false;
+    Expr* acoef = coef ? eval_and_free(mk_fn1(SYM_Abs, expr_copy((Expr*)coef)))
+                       : expr_new_integer(1);
+    if (coef) {
+        double k;
+        if (tr_to_double(coef, &k)) neg = (k < 0);
+    }
+    Expr* B2 = eval_and_free(mk_fn1(SYM_Together, mk_fn2(SYM_Times,
+        mk_fn2(SYM_Power, acoef, expr_new_integer(n)), expr_copy((Expr*)B))));
+
+    /* Split B2 = q * rest with q its rational content. */
+    Expr* q;
+    Expr* rest;
+    if (head_is(B2, SYM_Times) && B2->data.function.arg_count >= 2
+        && (expr_is_integer_like(B2->data.function.args[0])
+            || head_is(B2->data.function.args[0], SYM_Rational))) {
+        q = expr_copy(B2->data.function.args[0]);
+        rest = eval_and_free(mk_fn2(SYM_Times, expr_copy(B2),
+                    mk_fn2(SYM_Power, expr_copy(q), expr_new_integer(-1))));
+    } else {
+        q = expr_new_integer(1);
+        rest = expr_copy(B2);
+    }
+    expr_free(B2);
+    Expr* qn = eval_and_free(mk_fn1(SYM_Numerator, expr_copy(q)));
+    Expr* qd = eval_and_free(mk_fn1(SYM_Denominator, q));
+    Expr* fn = tr_pow_factor(qn, n);
+    Expr* fd = tr_pow_factor(qd, n);
+    /* inner = (qn / fn^n) / (qd / fd^n) * rest;  out = +-(fn/fd) inner^(1/n) */
+    Expr* inner = mk_fn2(SYM_Times,
+        mk_fn2(SYM_Times, qn, mk_fn2(SYM_Power, expr_copy(fn), expr_new_integer(-n))),
+        mk_fn2(SYM_Times,
+               mk_fn2(SYM_Power, qd, expr_new_integer(-1)),
+               mk_fn2(SYM_Times, mk_fn2(SYM_Power, expr_copy(fd), expr_new_integer(n)),
+                      rest)));
+    Expr* rad = mk_fn2(SYM_Power, inner,
+        expr_new_function(expr_new_symbol(SYM_Rational),
+            (Expr*[]){ expr_new_integer(1), expr_new_integer(n) }, 2));
+    Expr* scale = mk_fn2(SYM_Times, fn, mk_fn2(SYM_Power, fd, expr_new_integer(-1)));
+    if (neg) scale = mk_fn2(SYM_Times, expr_new_integer(-1), scale);
+    Expr* out = eval_and_free(mk_fn2(SYM_Times, scale, rad));
+
+    double od;
+    if (!tr_to_double(out, &od)
+        || fabs(od - cd) > 1e-12 * (fabs(cd) > 1.0 ? fabs(cd) : 1.0)) {
+        expr_free(out);
+        return c;
+    }
+    expr_free(c);
+    return out;
+}
+
+/* The candidates as `var == c1 || var == c2 || ...` in Sort's canonical
+ * order (the reference orders a finite root set canonically, not by value:
+ * x == 0 || x == -Pi || x == Pi).  Consumes the candidate Exprs. */
+static Expr* tr_cands_to_or(CandVec* cands, const Expr* var) {
+    if (cands->n == 0) { free(cands->a); cands->a = NULL; return expr_new_symbol(SYM_False); }
+    Expr** es = (Expr**)malloc(cands->n * sizeof(Expr*));
+    for (size_t i = 0; i < cands->n; i++) es[i] = cands->a[i].e;
+    size_t n = cands->n;
+    free(cands->a);
+    cands->a = NULL; cands->n = cands->cap = 0;
+    Expr* lst = expr_new_function(expr_new_symbol(SYM_List), es, n);
+    free(es);
+    Expr* sorted = eval_and_free(mk_fn1(SYM_Sort, lst));
+    if (!head_is(sorted, SYM_List)) {   /* cannot happen; keep it sound */
+        expr_free(sorted);
+        return NULL;
+    }
+    size_t m = sorted->data.function.arg_count;
+    Expr** terms = (Expr**)malloc((m ? m : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < m; i++)
+        terms[i] = mk_fn2(SYM_Equal, expr_copy((Expr*)var),
+                          expr_copy(sorted->data.function.args[i]));
+    expr_free(sorted);
+    Expr* out = (m == 1) ? terms[0]
+              : expr_new_function(expr_new_symbol(SYM_Or), terms, m);
+    free(terms);
+    return eval_and_free(out);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Composite argument: f[A(x)] == c with A non-linear in x            *
+ *  (Sin[x^2] == 0 && 0 <= x <= 5)                                      *
+ * ------------------------------------------------------------------ */
+
+static bool tr_is_periodic_head(const char* h) {
+    return is_pole_free_trig(h) || is_pole_bearing_trig(h)
+        || h == SYM_Coth || h == SYM_Csch;
+}
+
+/* Find the single var-bearing argument A shared by every periodic head over
+ * `var` in `e`.  false when two such heads have different arguments. */
+static bool tr_kernel_arg(const Expr* e, const Expr* var, const Expr** A) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && e->data.function.arg_count == 1
+        && tr_is_periodic_head(h->data.symbol.name)
+        && tr_contains_var(e->data.function.args[0], var)) {
+        const Expr* a = e->data.function.args[0];
+        if (*A && !expr_eq(*A, a)) return false;
+        *A = a;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!tr_kernel_arg(e->data.function.args[i], var, A)) return false;
+    return true;
+}
+
+/* Parse a Reduce[..., var, Reals] region into intervals whose sides may be
+ * infinite (a missing bound is +-Infinity): the image of an unbounded piece
+ * under A can still be bounded (1/x on x >= 1).  Owned Exprs in `out`.
+ * false => an atom that is not a plain bound on var. */
+static bool tr_region_pieces(const Expr* region, const Expr* var, EIvlVec* out) {
+    if (is_false_sym(region)) return true;
+    if (is_true_sym(region)) {
+        eivl_push(out, eval_and_free(mk_fn2(SYM_Times, expr_new_integer(-1),
+                                            expr_new_symbol(SYM_Infinity))),
+                  expr_new_symbol(SYM_Infinity));
+        return true;
+    }
+    if (head_is(region, SYM_Or)) {
+        for (size_t i = 0; i < region->data.function.arg_count; i++)
+            if (!tr_region_pieces(region->data.function.args[i], var, out))
+                return false;
+        return true;
+    }
+    bool is_and = head_is(region, SYM_And);
+    size_t n = is_and ? region->data.function.arg_count : 1;
+    const Expr *lo = NULL, *hi = NULL;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* atom = is_and ? region->data.function.args[i] : region;
+        const Expr *alo = NULL, *ahi = NULL;
+        if (!tr_atom_exact_bound(atom, var, &alo, &ahi)) return false;
+        lo = tighter_lo(lo, alo);
+        hi = tighter_hi(hi, ahi);
+    }
+    eivl_push(out,
+        lo ? expr_copy((Expr*)lo)
+           : eval_and_free(mk_fn2(SYM_Times, expr_new_integer(-1),
+                                  expr_new_symbol(SYM_Infinity))),
+        hi ? expr_copy((Expr*)hi) : expr_new_symbol(SYM_Infinity));
+    return true;
+}
+
+/* Enclosure [*lo, *hi] of A over the interval [a, b] by interval arithmetic
+ * (A /. var -> Interval[{a, b}]).  false when the image is not a finite
+ * Interval (a pole, a domain edge the interval code leaves unevaluated). */
+static bool tr_image_enclosure(const Expr* A, const Expr* var,
+                               const Expr* a, const Expr* b,
+                               double* lo, double* hi) {
+    Expr* ivl = mk_fn1(SYM_Interval, mk_fn2(SYM_List, expr_copy((Expr*)a),
+                                                     expr_copy((Expr*)b)));
+    Expr* img = tr_subst(A, var, eval_and_free(ivl));
+    bool ok = head_is(img, SYM_Interval) && img->data.function.arg_count >= 1;
+    bool first = true;
+    for (size_t i = 0; ok && i < img->data.function.arg_count; i++) {
+        const Expr* p = img->data.function.args[i];
+        double pl, ph;
+        if (!head_is(p, SYM_List) || p->data.function.arg_count != 2
+            || !tr_to_double(p->data.function.args[0], &pl)
+            || !tr_to_double(p->data.function.args[1], &ph)) { ok = false; break; }
+        if (first || pl < *lo) *lo = pl;
+        if (first || ph > *hi) *hi = ph;
+        first = false;
+    }
+    expr_free(img);
+    return ok;
+}
+
+/* Add the roots of `A == uk && region_stmt` (over the Reals) to `cands`.
+ * The per-member equation has no periodic head, so Reduce decides it with its
+ * algebraic / elementary engines, and returns exactly the real roots in the
+ * region -- the inverse branches of A meeting the level set uk.  false =>
+ * Reduce did not return a finite point set (decline). */
+static bool tr_member_roots(const Expr* A, const Expr* uk, const Expr* region_stmt,
+                            const Expr* var, CandVec* cands) {
+    Expr* sys = mk_fn2(SYM_And, mk_fn2(SYM_Equal, expr_copy((Expr*)A), expr_copy((Expr*)uk)),
+                       expr_copy((Expr*)region_stmt));
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ sys, expr_copy((Expr*)var), expr_new_symbol(SYM_Reals) }, 3));
+    bool ok = true;
+    if (is_false_sym(r)) { expr_free(r); return true; }
+    size_t n = head_is(r, SYM_Or) ? r->data.function.arg_count : 1;
+    for (size_t i = 0; i < n && ok; i++) {
+        const Expr* t = head_is(r, SYM_Or) ? r->data.function.args[i] : r;
+        if (!head_is(t, SYM_Equal) || t->data.function.arg_count != 2
+            || !expr_eq(t->data.function.args[0], var)
+            || tr_contains_var(t->data.function.args[1], var)) { ok = false; break; }
+        Expr* c = expr_copy(t->data.function.args[1]);
+        /* Sanity: A(c) - uk must not be provably non-zero. */
+        Expr* d = tr_subst(A, var, expr_copy(c));
+        Expr* diff = eval_and_free(mk_fn2(SYM_Plus, d,
+            mk_fn2(SYM_Times, expr_new_integer(-1), expr_copy((Expr*)uk))));
+        bool bad = (zero_test_decide(diff) == ZERO_TEST_FALSE);
+        expr_free(diff);
+        if (bad) { expr_free(c); ok = false; break; }
+        cand_add(cands, tr_canon_root(c));
+    }
+    expr_free(r);
+    return ok;
+}
+
+/* Reduce[peq && region_stmt, var, Reals] for peq = F(A(var)), every periodic
+ * head of which has the same argument A, non-linear in var.
+ *
+ * Solve's x-families for such an equation are non-linear in the family
+ * parameter (x -> Sqrt[Pi + 2 Pi C[1]] with C[1] >= 0), which the linear
+ * enumeration below cannot bound; it used to take them for isolated values,
+ * fail their re-check and answer a WRONG False.  Instead work in u = A(x):
+ *   1. solve F(u) == 0 over the Reals into the LINEAR families u = a + p k;
+ *   2. enclose A's image of the region by interval arithmetic -> [U0, U1],
+ *      which bounds k (widened by one each side);
+ *   3. for each member u_k, Reduce[A == u_k && region, var, Reals] returns the
+ *      roots -- one per monotone branch of A crossing the level u_k.
+ * *handled is false when the shape does not apply (linear A, two different
+ * arguments, a var outside the periodic heads); then the caller continues.
+ * NULL with *handled = true is a decline (leave unevaluated). */
+static Expr* tr_periodic_region_composite(const Expr* peq, const Expr* region_stmt,
+                                          const Expr* var, const ReduceOpts* opts,
+                                          bool* handled) {
+    *handled = false;
+    const Expr* A = NULL;
+    if (!tr_kernel_arg(peq, var, &A) || !A) return NULL;
+    /* Linear A: the direct family enumeration handles it. */
+    Expr* dA = eval_and_free(mk_fn2(SYM_D, expr_copy((Expr*)A), expr_copy((Expr*)var)));
+    bool linear = !tr_contains_var(dA, var);
+    expr_free(dA);
+    if (linear) return NULL;
+
+    Expr* usym = expr_new_symbol("$ReduceRegionU");
+    Expr* peq_u = eval_and_free(mk_fn2(SYM_ReplaceAll, expr_copy((Expr*)peq),
+                                       mk_fn2(SYM_Rule, expr_copy((Expr*)A), expr_copy(usym))));
+    if (tr_contains_var(peq_u, var)) {        /* var also outside the kernel */
+        expr_free(peq_u); expr_free(usym);
+        return NULL;
+    }
+    *handled = true;
+
+    /* Region pieces over var and the image enclosure of each. */
+    Expr* regionX = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ expr_copy((Expr*)region_stmt), expr_copy((Expr*)var),
+                   expr_new_symbol(SYM_Reals) }, 3));
+    EIvlVec pieces = {0};
+    bool ok = tr_region_pieces(regionX, var, &pieces);
+    expr_free(regionX);
+    Ivl* imgs = ok && pieces.n ? (Ivl*)malloc(pieces.n * sizeof(Ivl)) : NULL;
+    for (size_t i = 0; ok && i < pieces.n; i++)
+        ok = tr_image_enclosure(A, var, pieces.a[i].lo, pieces.a[i].hi,
+                                &imgs[i].lo, &imgs[i].hi);
+    size_t npieces = pieces.n;
+    for (size_t i = 0; i < pieces.n; i++) {
+        expr_free(pieces.a[i].lo); expr_free(pieces.a[i].hi);
+    }
+    free(pieces.a);
+    if (!ok) { free(imgs); expr_free(peq_u); expr_free(usym); return NULL; }
+
+    /* The u-families. */
+    Expr* base[3] = { peq_u, expr_copy(usym), expr_new_symbol(SYM_Reals) };
+    Expr* sols = eval_and_free(reduce_opts_build_solve(base, 3, opts));
+    if (!head_is(sols, SYM_List)) {
+        expr_free(sols); free(imgs); expr_free(usym);
+        return NULL;
+    }
+
+    CandVec cands = {0};
+    bool declined = false;
+    for (size_t i = 0; i < sols->data.function.arg_count && !declined; i++) {
+        const Expr* row = sols->data.function.args[i];
+        if (!head_is(row, SYM_List) || row->data.function.arg_count != 1
+            || !head_is(row->data.function.args[0], SYM_Rule)
+            || !expr_eq(row->data.function.args[0]->data.function.args[0], usym)) {
+            declined = true; break;
+        }
+        const Expr* val = row->data.function.args[0]->data.function.args[1];
+        const Expr* value = val;
+        const Expr* param = NULL;
+        if (head_is(val, SYM_ConditionalExpression) && val->data.function.arg_count == 2) {
+            const Expr* cond = val->data.function.args[1];
+            if (!(head_is(cond, SYM_Element) && cond->data.function.arg_count == 2
+                  && cond->data.function.args[1]->type == EXPR_SYMBOL
+                  && cond->data.function.args[1]->data.symbol.name == SYM_Integers)) {
+                declined = true; break;
+            }
+            value = val->data.function.args[0];
+            param = cond->data.function.args[0];
+        }
+        if (!param) {                          /* an isolated level u0 */
+            if (!tr_im_is_zero(value)) continue;
+            declined = !tr_member_roots(A, value, region_stmt, var, &cands);
+            continue;
+        }
+        /* value = a + p param, linear in the parameter. */
+        Expr* p = eval_and_free(mk_fn2(SYM_Coefficient,
+                        expr_copy((Expr*)value), expr_copy((Expr*)param)));
+        Expr* a = tr_subst(value, param, expr_new_integer(0));
+        Expr* chk = eval_and_free(mk_fn1(SYM_Expand, mk_fn2(SYM_Plus,
+            expr_copy((Expr*)value),
+            mk_fn2(SYM_Times, expr_new_integer(-1),
+                   mk_fn2(SYM_Plus, expr_copy(a),
+                          mk_fn2(SYM_Times, expr_copy(p), expr_copy((Expr*)param)))))));
+        bool lin = (zero_test_decide(chk) == ZERO_TEST_TRUE);
+        expr_free(chk);
+        bool preal = lin && tr_im_is_zero(p);
+        bool areal = lin && tr_im_is_zero(a);
+        double pd = 0.0, ad = 0.0;
+        if (!lin) { expr_free(p); expr_free(a); declined = true; break; }
+        if (!preal) {
+            /* Non-real period (Sinh, Exp): only the k = 0 member can be real. */
+            expr_free(p);
+            if (areal) declined = !tr_member_roots(A, a, region_stmt, var, &cands);
+            expr_free(a);
+            continue;
+        }
+        bool num = areal && tr_to_double(p, &pd) && pd != 0.0 && tr_to_double(a, &ad);
+        expr_free(p); expr_free(a);
+        if (!areal) continue;                  /* real period, complex offset */
+        if (!num) { declined = true; break; }
+        for (size_t j = 0; j < npieces && !declined; j++) {
+            double k0 = (imgs[j].lo - ad) / pd, k1 = (imgs[j].hi - ad) / pd;
+            if (k0 > k1) { double t = k0; k0 = k1; k1 = t; }
+            /* Widen by one so no borderline member is lost to rounding; a
+             * member outside the image simply has no root in the region. */
+            int64_t kmin = (int64_t)floor(k0) - 1, kmax = (int64_t)ceil(k1) + 1;
+            for (int64_t kk = kmin; kk <= kmax && !declined; kk++) {
+                if (tc_deadline_passed()) { tc_note_deadline(); declined = true; break; }
+                if (eval_abort_raised()) { declined = true; break; }
+                Expr* uk = tr_subst(value, param, expr_new_integer(kk));
+                declined = !tr_member_roots(A, uk, region_stmt, var, &cands);
+                expr_free(uk);
+            }
+        }
+    }
+    expr_free(sols);
+    free(imgs);
+    expr_free(usym);
+    if (declined) {
+        for (size_t i = 0; i < cands.n; i++) expr_free(cands.a[i].e);
+        free(cands.a);
+        return NULL;
+    }
+    return tr_cands_to_or(&cands, var);
 }

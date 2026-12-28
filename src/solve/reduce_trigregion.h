@@ -39,6 +39,12 @@
 Expr* reduce_periodic_region(const Expr* peq, const Expr* region_stmt,
                              const Expr* var, const ReduceOpts* opts);
 
+/* True iff `conj` is the shape reduce_periodic_region solves over the Reals:
+ * an `And` of ONE periodic (circular-trig / hyperbolic) equation over `var`
+ * with inequalities, `!=` exclusions and parameter relations.  Solve uses it to
+ * answer such a conjunction through Reduce (defined in reduce.c). */
+bool reduce_is_periodic_region_conj(const Expr* conj, const Expr* var);
+
 /* Solve a univariate conjunction over the Reals that contains at least one
  * trig/hyperbolic INEQUALITY over `var` together with inequalities that bound
  * `var` to a finite region, e.g.

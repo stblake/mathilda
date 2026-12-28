@@ -42,6 +42,7 @@
 #include "solvepoly.h"
 #include "reduce_zerodim.h"
 #include "reduce_eq.h"     /* reduce_collapse_reals_family_values: real members of a family */
+#include "reduce_trigregion.h"   /* reduce_is_periodic_region_conj */
 #include "solverad.h"
 #include "solvetrig.h"
 #include "solvetrigpair.h"
@@ -2065,6 +2066,31 @@ static Expr* solve_piecewise_via_reduce(const Expr* expr, const Expr* vars, cons
     return out;
 }
 
+/* Solve[f[A(x)] == c && bounds, x, Reals] for a periodic f: the bounded
+ * region selects finitely many members of the periodic families, which
+ * Reduce's periodic-region enumerator lists (Solve[Sin[x^2] == 0 &&
+ * 0 <= x <= 5, x, Reals] stayed unevaluated).  NULL when not this shape or
+ * Reduce's answer is not a finite point set. */
+static Expr* solve_periodic_region_via_reduce(const Expr* expr, const Expr* vars,
+                                              const Expr* dom) {
+    /* No domain is fine too: the bounds force a real variable. */
+    if (dom && !(dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals))
+        return NULL;
+    const Expr* v = vars;
+    if (head_is(v, SYM_List) && v->data.function.arg_count == 1) v = v->data.function.args[0];
+    if (!v || v->type != EXPR_SYMBOL || !reduce_is_periodic_region_conj(expr, v))
+        return NULL;
+    mth_msg_suppress_push();
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ expr_copy((Expr*)expr), expr_copy((Expr*)vars),
+                   expr_new_symbol(SYM_Reals) }, 3));
+    mth_msg_suppress_pop();
+    Expr* out = head_is(r, SYM_Reduce) ? NULL : reduce_answer_to_rules(r, vars);
+    expr_free(r);
+    if (out) out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sort), &out, 1));
+    return out;
+}
+
 /* Solve[eq && rel1 && ..., x, Integers] for a single equation the Diophantine
  * pre-pass declined (a transcendental eq: Sin[Pi x/2] == 1 && 0 < x < 10).
  * Solve the equation alone over the Integers, then keep the members that
@@ -2648,6 +2674,12 @@ static Expr* builtin_solve_impl(Expr* res) {
      * unevaluated while Reduce gave x == -4 || x == 6). */
     {
         Expr* pout = solve_piecewise_via_reduce(expr, vars, dom);
+        if (pout) { expr_free(expr); out = pout; goto solve_finish; }
+    }
+
+    /* One periodic equation conjoined with bounds over the Reals. */
+    {
+        Expr* pout = solve_periodic_region_via_reduce(expr, vars, dom);
         if (pout) { expr_free(expr); out = pout; goto solve_finish; }
     }
 

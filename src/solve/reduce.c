@@ -384,6 +384,16 @@ static bool reduce_is_param_relation(const Expr* atom, const Expr* var) {
     return is_rel && !reduce_contains_var(atom, var);
 }
 
+/* True iff `atom` is `lhs != rhs` over `var` with no trig/hyperbolic head over
+ * var: a point excluded from the region (Sin[x^2] == 0 && 0 <= x <= 5 &&
+ * x != Sqrt[Pi]).  The periodic-region enumerator re-checks every member
+ * against the whole statement, and Reduce splits the region around it. */
+static bool reduce_is_plain_uneq_over_var(const Expr* atom, const Expr* var) {
+    return is_head(atom, SYM_Unequal) && atom->data.function.arg_count == 2
+        && reduce_contains_var(atom, var)
+        && reduce_count_trig_over_var(atom, var) == 0;
+}
+
 /* Recognise `And[<one periodic equation over var>, <inequalities over var>…]`.
  * On success sets *peq_out to the (borrowed) periodic-equation atom and returns
  * a NEW `And` of the remaining constraint atoms (owned; a lone atom is returned
@@ -399,7 +409,8 @@ static Expr* reduce_periodic_conj_split(const Expr* conj, const Expr* var,
             if (peq) return NULL;               /* more than one periodic eq */
             peq = a;
         } else if (!reduce_is_ineq_over_var(a, var)
-                   && !reduce_is_param_relation(a, var)) {
+                   && !reduce_is_param_relation(a, var)
+                   && !reduce_is_plain_uneq_over_var(a, var)) {
             return NULL;                        /* an atom we do not handle */
         }
     }
@@ -414,6 +425,15 @@ static Expr* reduce_periodic_conj_split(const Expr* conj, const Expr* var,
     free(rest);
     *peq_out = peq;
     return region;
+}
+
+bool reduce_is_periodic_region_conj(const Expr* conj, const Expr* var) {
+    if (!var || var->type != EXPR_SYMBOL) return false;
+    const Expr* peq = NULL;
+    Expr* region = reduce_periodic_conj_split(conj, var, &peq);
+    if (!region) return false;
+    expr_free(region);
+    return true;
 }
 
 /* True iff `atom` is an inequality (`<`, `<=`, `>`, `>=`, `!=`, Inequality) with
