@@ -1824,29 +1824,69 @@ A residual with infinitely many real roots (`Sin[x] > 0`, `x Sin[x] < 1`) or no
 provable bound (`Sqrt[x] > Cos[x]`) is still left unevaluated rather than
 decided from one sample cell.
 
-**Relations on Re/Im/Abs/Arg of a complex variable (2026-12-29).** These
-functions are real for every complex `x`, so a relation on them constrains
-`x` without making it real. Reduce used to read `x` as real, which gave
-`Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x]` as `x == 0` and
-`Reduce[x^2 == -1 && Im[x] > 0, x]` as `False`. Such an And is now reduced in
-two steps:
+**Complex variables seen through real quantities (2026-12-29).** With no
+domain, Reduce reads as real only the quantities that appear algebraically in
+an ordering inequality. A variable that occurs inside `Re`, `Im`, `Abs`, `Arg`
+or `Conjugate`, or inside a non-algebraic term of an inequality
+(`Exp[x/2] > 0` asserts `Exp[x/2]` real, not `x`), stays complex.
+`src/solve/reduce_cxmixed.c` decides such statements, for the default domain
+and for `Complexes`, before any engine that would read the variable as real.
+It uses three strategies:
 
-1. The equations are solved alone over the Complexes. The answer is a union
-   of cases `x == v`, some of which may be families in `C[k]`.
-2. The relations are checked at each case. At a finite value they become a
-   condition, which is reduced over the Reals in any real variables of the
-   statement. On a family, ComplexExpand turns them into relations in the
-   integer `C[k]`, which are reduced over the Integers. A finite set of
-   integers is substituted back one member at a time; any other set is kept as
-   a condition on `C[k]`.
+1. **Equations first.** The holomorphic equations are reduced alone over the
+   Complexes. The other conditions are then translated into real conditions
+   at each case: `l > r` becomes `Im[l - r] == 0 && Re[l] > Re[r]`, with the
+   family parameters `C[k]` and the real variables read as real.
+   - A family's conditions are a statement about integers. Periodic terms in
+     `C[k]` (`Cos[Pi C[k]]`, which comes from `Exp[I Pi C[k]]`) are removed by
+     splitting `C[k]` into residue classes modulo their period.
+   - What is left is reduced over the Integers. When real variables are
+     present, it is reduced over the Reals in `(C[k], reals)` and the `C[k]`
+     part is then intersected with the integers.
+   - A finite integer set is substituted back member by member. Anything else
+     stays as the condition on `C[k]`.
+   - A variable the equations leave free is handled by a recursive Reduce at
+     each case.
+2. **Realification.** `x = a + I b` with real `a`, `b`. The statement is
+   reduced over the Reals and read back with `a -> Re[x]` and `b -> Im[x]`. A
+   point `a == p && b == q` becomes `x == p + I q`. This decides dependent
+   quantities.
+3. **A single quantity.** A variable seen only through one `Re`, `Im`, `Abs`
+   or `Arg` of a polynomial is that real quantity, within its range
+   (`Abs >= 0`, `-Pi < Arg <= Pi`). A lone `Abs[x] > 1` or `Abs[x] == 1`
+   stays as written.
+
+A top-level Or is reduced disjunct by disjunct. A statement that no strategy
+decides stays unevaluated, never read as real.
 
 ```
 Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x]   (* x == -2 I Pi || x == 0 || x == 2 I Pi *)
-Reduce[x^4 == 1 && Arg[x] > 0, x]           (* x == -1 || x == I *)
 Reduce[Exp[x] == 1 && Im[x] > 0, x]         (* C[1] ∈ Integers && C[1] >= 1 && x == 2 I Pi C[1] *)
+Reduce[Exp[x] == 1 && Exp[x/2] > 0, x]      (* C[1] ∈ Integers && x == 4 I Pi C[1] *)
+Reduce[Exp[x] == 1 && Im[x] < y && y < 7, {x, y}]
+                                            (* C[1] ∈ Integers && C[1] <= 1 && 2 Pi C[1] < y < 7 && x == 2 I Pi C[1] *)
+Reduce[x == y + 1 && Im[x] > 0, {x, y}]     (* x == 1 + y && Im[y] > 0 *)
+Reduce[Abs[x] == 1 && Re[x] == 0, x]        (* x == -I || x == I *)
+Reduce[Abs[x] < 1 && Re[x] > 2, x]          (* False *)
+Reduce[Arg[x] > 4, x]                       (* False *)
 ```
 
-A statement that mixes a family with a real variable stays unevaluated.
+The strategies needed four general extensions of Reduce, which apply to any
+statement:
+
+- **Fourier-Motzkin over exact real constants.** Coefficients may be `Pi`,
+  `E`, radicals and combinations of them, with signs decided by `Sign`:
+  `Reduce[Pi k < y && y < 7, {k, y}, Reals]` is `k < 7/Pi && Pi k < y < 7`.
+- **Free variables over the Complexes.** When more variables than equations
+  are given, the trailing variables are solved for and the leading ones are
+  parameters: `Reduce[x^2 + y^2 == 1, {x, y}]` is
+  `y == -Sqrt[1 - x^2] || y == Sqrt[1 - x^2]`.
+- **Disjoint blocks.** A conjunction whose conjuncts share no variable is
+  reduced block by block. The `C[k]` of later blocks are renumbered:
+  `Reduce[Exp[x] == 1 && Exp[y] == 1, {x, y}]` has `C[1]` and `C[2]`.
+- **Integer enumeration.** The bounding box at every level of a multivariate
+  integer statement comes from that variable's own inequalities when the
+  real projection fails. Irrational bounds work.
 
 **Integers from a real interval (2026-12-29).** A univariate statement over
 the Integers that the other engines decline is reduced over the Reals. Each

@@ -31,6 +31,7 @@
 #include "reduce_companions.h"
 #include "reduce_trigregion.h"
 #include "reduce_cxbool.h"
+#include "reduce_cxmixed.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,6 @@
 #include "sym_names.h"
 #include "numeric.h"         /* numeric_machine_value, expr_is_numeric_quantity */
 #include "simp_internal.h"   /* is_real_constant_symbol: exclude Pi/E/... from inferred vars */
-#include "modular.h"   /* mth_scratch_symbol */
 #include "common.h"   /* comparison_chains_call */
 
 /* ------------------------------------------------------------------ *
@@ -928,313 +928,6 @@ static Expr* cx_split_conjunction(const Expr* expr, Expr** v, int nv, bool* hand
     return out;
 }
 
-/* ------------------------------------------------------------------ *
- *  Equations in a complex variable, relations on its real functions   *
- *                                                                     *
- *  Re[x], Im[x], Abs[x] and Arg[x] are real for every complex x, so a *
- *  relation on them (-10 < Im[x] < 10, Abs[x] < 4) constrains x       *
- *  without making it real.  Reading x as real gave                    *
- *  Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x] as x == 0, and          *
- *  Reduce[x^2 == -1 && Im[x] > 0, x] as False.  Such a statement is   *
- *  reduced in two steps: the equations alone over the Complexes,      *
- *  which gives a union of cases x == v, possibly a family in C[k]     *
- *  (C[k] in Integers) and possibly with side conditions; then the     *
- *  relations, at each case.  At a finite value they evaluate to a     *
- *  condition (often True/False).  On a family they become relations   *
- *  in the integer C[k] -- ComplexExpand reads it as real, the other   *
- *  symbols stay complex -- which Reduce solves over the Integers: a   *
- *  finite set is substituted back member by member, anything else is  *
- *  kept as the condition on C[k].                                     *
- * ------------------------------------------------------------------ */
-
-/* Does every occurrence of a var of cv in `e` lie inside Re/Im/Abs/Arg? */
-static bool cx_only_in_real_valued(const Expr* e, Expr** cv, int ncv) {
-    if (e->type == EXPR_SYMBOL) return !cx_has_any(e, cv, ncv);
-    if (e->type != EXPR_FUNCTION) return true;
-    if ((is_head(e, SYM_Re) || is_head(e, SYM_Im) || is_head(e, SYM_Abs) ||
-         is_head(e, SYM_Arg)) && e->data.function.arg_count == 1)
-        return true;
-    if (!cx_only_in_real_valued(e->data.function.head, cv, ncv)) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!cx_only_in_real_valued(e->data.function.args[i], cv, ncv)) return false;
-    return true;
-}
-
-/* Append to `out` the free symbols among the arguments of `e` (heads are
- * skipped), other than the numeric constants and `skip`. */
-static void cx_free_symbols(const Expr* e, const Expr* skip, Expr*** out, int* n, int* cap) {
-    if (e->type == EXPR_SYMBOL) {
-        const char* nm = e->data.symbol.name;
-        if (nm == SYM_I || is_real_constant_symbol(nm) || (skip && expr_eq(e, skip))) return;
-        Expr* probe = eval_and_free(expr_new_function(expr_new_symbol(SYM_NumericQ),
-            (Expr*[]){ expr_copy((Expr*)e) }, 1));
-        bool numeric = is_sym(probe, SYM_True);
-        expr_free(probe);
-        if (numeric) return;
-        for (int i = 0; i < *n; i++) if (expr_eq((*out)[i], e)) return;
-        if (*n == *cap) {
-            *cap = *cap ? 2 * *cap : 4;
-            *out = (Expr**)realloc(*out, (size_t)*cap * sizeof(Expr*));
-        }
-        (*out)[(*n)++] = expr_copy((Expr*)e);
-        return;
-    }
-    if (e->type != EXPR_FUNCTION) return;
-    bool chain = is_head(e, SYM_Inequality);
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!(chain && (i % 2) == 1))                  /* the relation symbols */
-            cx_free_symbols(e->data.function.args[i], skip, out, n, cap);
-}
-
-/* `rels` (borrowed) at one case `d` of the equations' answer, whose atoms are
- * in a[0..na): x == v for every var of cv, Element[C[k], Integers] for its
- * family parameters, and other conditions.  The owned answer for this case
- * (False when the relations exclude it), or NULL to decline. */
-static Expr* cx_case_with_relations(const Expr* rels, Expr* const* a, size_t na,
-                                    Expr** cv, int ncv, const Expr* rvars) {
-    Expr** rules = (Expr**)malloc((size_t)ncv * sizeof(Expr*));
-    Expr** ks = (Expr**)malloc((na ? na : 1) * sizeof(Expr*));
-    Expr** rest = (Expr**)malloc((na ? na : 1) * sizeof(Expr*));
-    int nk = 0;
-    size_t nrest = 0;
-    for (int j = 0; j < ncv; j++) rules[j] = NULL;
-    bool ok = true;
-    for (size_t i = 0; i < na && ok; i++) {
-        const Expr* c = a[i];
-        if (is_head(c, SYM_Element) && c->data.function.arg_count == 2 &&
-            is_head(c->data.function.args[0], SYM_C) &&
-            is_sym(c->data.function.args[1], SYM_Integers)) {
-            ks[nk++] = c->data.function.args[0];
-            continue;
-        }
-        rest[nrest++] = (Expr*)c;
-        if (is_head(c, SYM_Equal) && c->data.function.arg_count == 2) {
-            for (int j = 0; j < ncv; j++)
-                if (expr_eq(c->data.function.args[0], cv[j]) && !rules[j] &&
-                    !cx_has_any(c->data.function.args[1], cv, ncv))
-                    rules[j] = expr_new_function(expr_new_symbol(SYM_Rule),
-                        (Expr*[]){ expr_copy(cv[j]), expr_copy(c->data.function.args[1]) }, 2);
-        }
-    }
-    for (int j = 0; j < ncv; j++) if (!rules[j]) ok = false;
-    Expr* out = NULL;
-    if (ok) {
-        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, (size_t)ncv);
-        for (int j = 0; j < ncv; j++) rules[j] = NULL;
-        Expr* at = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
-            (Expr*[]){ expr_copy((Expr*)rels), rl }, 2));
-        Expr** parts = (Expr**)malloc((nrest + 2) * sizeof(Expr*));
-        if (nk == 0) {
-            /* a finite value: the relations are a condition at it, reduced
-             * over the Reals in the real vars when there are any */
-            if (rvars) {
-                mth_msg_suppress_push();
-                at = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
-                    (Expr*[]){ at, expr_copy((Expr*)rvars), expr_new_symbol(SYM_Reals) }, 3));
-                mth_msg_suppress_pop();
-                if (!at || is_head(at, SYM_Reduce) || eval_is_inflight_unwind(at)) ok = false;
-            }
-            for (size_t i = 0; i < nrest; i++) parts[i] = expr_copy(rest[i]);
-            parts[nrest] = at;
-            out = eval_and_free(expr_new_function(expr_new_symbol(SYM_And), parts, nrest + 1));
-        } else if (rvars) {
-            /* a family in the integers and real vars together: decline */
-            expr_free(at);
-            ok = false;
-        } else {
-            /* a family: the relations in the integers C[k], read as reals */
-            Expr** kv = (Expr**)malloc((size_t)nk * sizeof(Expr*));
-            Expr** kr = (Expr**)malloc((size_t)nk * sizeof(Expr*));
-            Expr** kb = (Expr**)malloc((size_t)nk * sizeof(Expr*));
-            for (int i = 0; i < nk; i++) {
-                kv[i] = mth_scratch_symbol("Reduce$k");
-                kr[i] = expr_new_function(expr_new_symbol(SYM_Rule),
-                    (Expr*[]){ expr_copy(ks[i]), expr_copy(kv[i]) }, 2);
-                kb[i] = expr_new_function(expr_new_symbol(SYM_Rule),
-                    (Expr*[]){ expr_copy(kv[i]), expr_copy(ks[i]) }, 2);
-            }
-            Expr* atk = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
-                (Expr*[]){ at, expr_new_function(expr_new_symbol(SYM_List), kr, (size_t)nk) }, 2));
-            free(kr);
-            Expr** others = NULL;
-            int no = 0, ocap = 0;
-            for (int i = 0; i < nk; i++) {
-                int before = no;
-                cx_free_symbols(atk, kv[i], &others, &no, &ocap);
-                /* a scratch k collected for another k is not complex */
-                for (int q = before; q < no; q++)
-                    for (int r = 0; r < nk; r++)
-                        if (expr_eq(others[q], kv[r])) { expr_free(others[q]); others[q] = others[--no]; q--; break; }
-            }
-            Expr* ol = expr_new_function(expr_new_symbol(SYM_List), others, (size_t)no);
-            free(others);
-            Expr* real = eval_and_free(expr_new_function(expr_new_symbol(SYM_ComplexExpand),
-                (Expr*[]){ atk, ol }, 2));
-            Expr* kl = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)nk);
-            for (int i = 0; i < nk; i++) kl->data.function.args[i] = expr_copy(kv[i]);
-            mth_msg_suppress_push();
-            Expr* pts = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
-                (Expr*[]){ real, kl, expr_new_symbol(SYM_Integers) }, 3));
-            mth_msg_suppress_pop();
-            Expr* back = expr_new_function(expr_new_symbol(SYM_List), kb, (size_t)nk);
-            free(kb);
-            if (!pts || is_head(pts, SYM_Reduce) || eval_is_inflight_unwind(pts)) {
-                ok = false;
-            } else if (is_sym(pts, SYM_False)) {
-                out = expr_new_symbol(SYM_False);
-            } else {
-                /* each alternative: a point of the k's is substituted into the
-                 * case, any other condition is kept on C[k] */
-                const Expr* const* alts = is_head(pts, SYM_Or)
-                    ? (const Expr* const*)pts->data.function.args : (const Expr* const*)&pts;
-                size_t nalt = is_head(pts, SYM_Or) ? pts->data.function.arg_count : 1;
-                Expr** pieces = (Expr**)malloc(nalt * sizeof(Expr*));
-                for (size_t q = 0; q < nalt; q++) {
-                    const Expr* p = alts[q];
-                    const Expr* const* ps = is_head(p, SYM_And)
-                        ? (const Expr* const*)p->data.function.args : (const Expr* const*)&p;
-                    size_t np = is_head(p, SYM_And) ? p->data.function.arg_count : 1;
-                    Expr** pr = (Expr**)malloc((size_t)nk * sizeof(Expr*));
-                    int npr = 0;
-                    for (size_t t = 0; t < np; t++)
-                        for (int i = 0; i < nk; i++)
-                            if (is_head(ps[t], SYM_Equal) && ps[t]->data.function.arg_count == 2 &&
-                                expr_eq(ps[t]->data.function.args[0], kv[i]) &&
-                                expr_is_integer_like(ps[t]->data.function.args[1]))
-                                pr[npr++] = expr_new_function(expr_new_symbol(SYM_Rule),
-                                    (Expr*[]){ expr_copy(ks[i]), expr_copy(ps[t]->data.function.args[1]) }, 2);
-                    Expr* caseand = expr_new_function(expr_new_symbol(SYM_And), NULL, nrest);
-                    for (size_t i = 0; i < nrest; i++) caseand->data.function.args[i] = expr_copy(rest[i]);
-                    if (npr == nk && (size_t)nk == np) {
-                        pieces[q] = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
-                            (Expr*[]){ caseand, expr_new_function(expr_new_symbol(SYM_List), pr, (size_t)npr) }, 2));
-                    } else {
-                        for (int i = 0; i < npr; i++) expr_free(pr[i]);
-                        Expr** el = (Expr**)malloc(((size_t)nk + 2) * sizeof(Expr*));
-                        for (int i = 0; i < nk; i++)
-                            el[i] = expr_new_function(expr_new_symbol(SYM_Element),
-                                (Expr*[]){ expr_copy(ks[i]), expr_new_symbol(SYM_Integers) }, 2);
-                        el[nk] = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
-                            (Expr*[]){ expr_copy((Expr*)p), expr_copy(back) }, 2));
-                        el[nk + 1] = caseand;
-                        pieces[q] = eval_and_free(expr_new_function(expr_new_symbol(SYM_And), el, (size_t)nk + 2));
-                        free(el);
-                    }
-                    free(pr);
-                }
-                out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Or), pieces, nalt));
-                free(pieces);
-            }
-            if (pts) expr_free(pts);
-            expr_free(back);
-            for (int i = 0; i < nk; i++) expr_free(kv[i]);
-            free(kv);
-        }
-        free(parts);
-    }
-    for (int j = 0; j < ncv; j++) if (rules[j]) expr_free(rules[j]);
-    free(rules); free(ks); free(rest);
-    if (!ok && out) { expr_free(out); out = NULL; }
-    return out;
-}
-
-/* Reduce the And `expr` (borrowed) whose complex vars cv occur in its
- * equations and, in its relations, only inside Re/Im/Abs/Arg (see above).
- * Sets *handled when the shape applies; the answer, or NULL to leave Reduce
- * unevaluated -- never the reading of cv as real. */
-static Expr* cx_equations_then_relations(const Expr* expr, Expr** v, int nv,
-                                         const bool* alg, bool* handled) {
-    *handled = false;
-    if (!is_head(expr, SYM_And)) return NULL;
-    Expr** cv = (Expr**)malloc((size_t)(nv ? nv : 1) * sizeof(Expr*));
-    Expr** rv = (Expr**)malloc((size_t)(nv ? nv : 1) * sizeof(Expr*));
-    int ncv = 0, nrv = 0;
-    for (int i = 0; i < nv; i++) {
-        if (!reduce_contains_var(expr, v[i])) continue;
-        if (alg[i]) rv[nrv++] = v[i];      /* real: algebraic in a relation */
-        else cv[ncv++] = v[i];
-    }
-    size_t n = expr->data.function.arg_count, ne = 0, ni = 0;
-    Expr** eqs = (Expr**)malloc(n * sizeof(Expr*));
-    Expr** rels = (Expr**)malloc(n * sizeof(Expr*));
-    bool ok = ncv > 0;
-    for (size_t i = 0; i < n && ok; i++) {
-        Expr* c = expr->data.function.args[i];
-        if (cx_stmt_has_ineq(c)) {
-            if (!cx_only_in_real_valued(c, cv, ncv)) ok = false;
-            rels[ni++] = c;
-        } else eqs[ne++] = c;
-    }
-    if (ok && (ne == 0 || ni == 0)) ok = false;
-    /* relations that leave the complex vars alone are the disjoint split's
-     * (cx_split_conjunction): (x == -I || x == I) && y > 0 */
-    bool touches = false;
-    for (size_t i = 0; ok && i < ni && !touches; i++) touches = cx_has_any(rels[i], cv, ncv);
-    if (!touches) ok = false;
-    /* a real var stays out of the equations (it is solved for in the
-     * relations, at each case) */
-    for (int j = 0; ok && j < nrv; j++)
-        for (size_t i = 0; i < ne && ok; i++)
-            if (reduce_contains_var(eqs[i], rv[j])) ok = false;
-    /* every complex var must be fixed by the equations */
-    for (int j = 0; ok && j < ncv; j++) {
-        bool in_eq = false;
-        for (size_t i = 0; i < ne && !in_eq; i++) in_eq = reduce_contains_var(eqs[i], cv[j]);
-        if (!in_eq) ok = false;
-    }
-    Expr* out = NULL;
-    if (ok) {
-        *handled = true;
-        Expr** a = (Expr**)malloc(ne * sizeof(Expr*));
-        for (size_t i = 0; i < ne; i++) a[i] = expr_copy(eqs[i]);
-        Expr* estmt = ne == 1 ? a[0] : expr_new_function(expr_new_symbol(SYM_And), a, ne);
-        free(a);
-        a = (Expr**)malloc(ni * sizeof(Expr*));
-        for (size_t i = 0; i < ni; i++) a[i] = expr_copy(rels[i]);
-        Expr* rstmt = ni == 1 ? a[0] : expr_new_function(expr_new_symbol(SYM_And), a, ni);
-        free(a);
-        Expr* cl = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)ncv);
-        for (int j = 0; j < ncv; j++) cl->data.function.args[j] = expr_copy(cv[j]);
-        Expr* re = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
-            (Expr*[]){ estmt, cl }, 2));
-        Expr* rvl = NULL;
-        if (nrv > 0) {
-            rvl = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)nrv);
-            for (int j = 0; j < nrv; j++) rvl->data.function.args[j] = expr_copy(rv[j]);
-        }
-        if (re && eval_is_inflight_unwind(re)) out = re;
-        else if (!re || is_head(re, SYM_Reduce) || is_sym(re, SYM_True)) expr_free(re);
-        else if (is_sym(re, SYM_False)) out = re;
-        else {
-            const Expr* const* ds = is_head(re, SYM_Or)
-                ? (const Expr* const*)re->data.function.args : (const Expr* const*)&re;
-            size_t nd = is_head(re, SYM_Or) ? re->data.function.arg_count : 1;
-            Expr** pieces = (Expr**)malloc(nd * sizeof(Expr*));
-            size_t np = 0;
-            bool good = true;
-            for (size_t i = 0; i < nd && good; i++) {
-                const Expr* d = ds[i];
-                Expr* const* at = is_head(d, SYM_And) ? d->data.function.args : (Expr* const*)&d;
-                size_t na = is_head(d, SYM_And) ? d->data.function.arg_count : 1;
-                Expr* p = cx_case_with_relations(rstmt, at, na, cv, ncv, rvl);
-                if (!p) good = false;
-                else if (eval_is_inflight_unwind(p)) { good = false; out = p; }
-                else pieces[np++] = p;
-            }
-            if (good)
-                out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Or), pieces, np));
-            else
-                for (size_t i = 0; i < np; i++) expr_free(pieces[i]);
-            free(pieces);
-            expr_free(re);
-        }
-        expr_free(rvl);
-        expr_free(rstmt);
-    }
-    free(eqs); free(rels); free(cv); free(rv);
-    return out;
-}
-
 /* Reduce `expr` (borrowed) in `vars` over the default domain when it holds an
  * inequality.  Sets *handled and returns the answer (NULL = leave Reduce
  * unevaluated); leaves *handled false to take the ordinary path. */
@@ -1268,11 +961,8 @@ static Expr* reduce_cx_ineq(const Expr* expr, Expr* vars, bool* handled) {
             if (!in_cv) ok = false;
         }
     if (!ok) {
-        free(cv);
-        Expr* r = cx_equations_then_relations(expr, v, nv, alg, handled);
-        free(alg);
-        if (*handled) { free(v); return r; }
-        r = cx_split_conjunction(expr, v, nv, handled);
+        free(alg); free(cv);
+        Expr* r = cx_split_conjunction(expr, v, nv, handled);
         free(v);
         return r;
     }
@@ -1818,16 +1508,21 @@ static bool rfb_int_points(Expr* stmt, Expr** vl, int k, int nv, Expr** fixed,
     }
     Expr* b = rfb_reduce(body, x, SYM_Reals);
     if (!b && is_head(stmt, SYM_And)) {
-        /* bounds from the inequality conjuncts alone */
+        /* bounds from the inequality conjuncts in x alone (no later variable):
+         * dropping the others only widens the box, and every lattice point is
+         * checked against the whole statement at the leaf */
         size_t m = stmt->data.function.arg_count, j = 0;
         Expr** ineq = malloc(m * sizeof(Expr*));
         for (size_t i = 0; i < m; i++) {
             Expr* q = stmt->data.function.args[i];
-            if (is_head(q, SYM_Less) || is_head(q, SYM_LessEqual) || is_head(q, SYM_Greater) ||
-                is_head(q, SYM_GreaterEqual) || is_head(q, SYM_Inequality))
+            bool later = false;
+            for (int t = k + 1; t < nv && !later; t++) later = reduce_contains_var(q, vl[t]);
+            if (!later && reduce_contains_var(q, x) &&
+                (is_head(q, SYM_Less) || is_head(q, SYM_LessEqual) || is_head(q, SYM_Greater) ||
+                 is_head(q, SYM_GreaterEqual) || is_head(q, SYM_Inequality)))
                 ineq[j++] = expr_copy(q);
         }
-        if (j > 0 && k + 1 == nv) {
+        if (j > 0) {
             Expr* conj = (j == 1) ? ineq[0] : expr_new_function(expr_new_symbol(SYM_And), ineq, j);
             b = rfb_reduce(conj, x, SYM_Reals);
         } else {
@@ -2025,6 +1720,149 @@ static Expr* rfb_integer_from_reals(const Expr* expr, const Expr* vars) {
     return out;
 }
 
+/* Count the equations of a conjunction of equations (0 when `e` is not one:
+ * an inequality, an Or, a Not ...). */
+static size_t rfb_equation_count(const Expr* e) {
+    if (is_head(e, SYM_Equal)) return 1;
+    if (!is_head(e, SYM_And)) return 0;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!is_head(e->data.function.args[i], SYM_Equal)) return 0;
+    return e->data.function.arg_count;
+}
+
+/* (f) equations over the Complexes with more variables than equations: the
+ * trailing variables are solved for, the leading ones are parameters, and the
+ * parametric reduction's case split on them completes the answer --
+ * Reduce[x^2 == y, {x, y}] is y == x^2, Reduce[x y == 1, {x, y}] is
+ * x != 0 && y == 1/x.  As many trailing variables are taken as there are
+ * equations first, then fewer. */
+static Expr* rfb_trailing_vars(const Expr* expr, const Expr* vars) {
+    int nv = 0;
+    Expr** vl = collect_vars((Expr*)vars, &nv);
+    size_t neq = rfb_equation_count(expr);
+    Expr* out = NULL;
+    if (vl && nv >= 2 && neq > 0) {
+        int m = (int)neq < nv - 1 ? (int)neq : nv - 1;
+        for (; m >= 1 && !out; m--) {
+            Expr* sub = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)m);
+            for (int i = 0; i < m; i++) sub->data.function.args[i] = expr_copy(vl[nv - m + i]);
+            Expr* r = rfb_reduce(expr_copy((Expr*)expr), sub, NULL);
+            expr_free(sub);
+            if (r && eval_is_inflight_unwind(r)) { out = r; break; }
+            out = r;
+        }
+    }
+    free(vl);
+    return out;
+}
+
+/* The largest k of a C[k] in e (0 when none). */
+static int64_t rfb_max_param(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return 0;
+    if (is_head(e, SYM_C) && e->data.function.arg_count == 1 &&
+        e->data.function.args[0]->type == EXPR_INTEGER)
+        return e->data.function.args[0]->data.integer;
+    int64_t m = 0;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        int64_t k = rfb_max_param(e->data.function.args[i]);
+        if (k > m) m = k;
+    }
+    return m;
+}
+
+/* Copy of e with every C[k] renumbered C[k + off]. */
+static Expr* rfb_shift_params(const Expr* e, int64_t off) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (is_head(e, SYM_C) && e->data.function.arg_count == 1 &&
+        e->data.function.args[0]->type == EXPR_INTEGER)
+        return expr_new_function(expr_new_symbol(SYM_C),
+            (Expr*[]){ expr_new_integer(e->data.function.args[0]->data.integer + off) }, 1);
+    size_t n = e->data.function.arg_count;
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), NULL, n);
+    for (size_t i = 0; i < n; i++) r->data.function.args[i] = rfb_shift_params(e->data.function.args[i], off);
+    return r;
+}
+
+/* (g) a conjunction whose conjuncts fall into blocks sharing no variable:
+ * each block is reduced in its own variables and the answers are joined, the
+ * generated parameters of later blocks renumbered so two families stay
+ * independent -- Reduce[Exp[x] == 1 && Exp[y] == 1, {x, y}] has C[1] and
+ * C[2].  A block that stays unevaluated leaves the whole unevaluated. */
+static Expr* rfb_disjoint_blocks(const Expr* expr, const Expr* vars, const char* dom) {
+    if (!is_head(expr, SYM_And)) return NULL;
+    int nv = 0;
+    Expr** vl = collect_vars((Expr*)vars, &nv);
+    size_t n = expr->data.function.arg_count;
+    if (!vl || nv < 2 || n < 2) { free(vl); return NULL; }
+    /* union-find over the conjuncts, joined by a shared variable */
+    int* comp = malloc(n * sizeof(int));
+    for (size_t i = 0; i < n; i++) comp[i] = (int)i;
+    for (int k = 0; k < nv; k++) {
+        int first = -1;
+        for (size_t i = 0; i < n; i++) {
+            if (!reduce_contains_var(expr->data.function.args[i], vl[k])) continue;
+            if (first < 0) { first = comp[i]; continue; }
+            int old = comp[i];
+            for (size_t j = 0; j < n; j++) if (comp[j] == old) comp[j] = first;
+        }
+    }
+    int ncomp = 0;
+    for (size_t i = 0; i < n; i++) {
+        bool seen = false;
+        for (size_t j = 0; j < i; j++) if (comp[j] == comp[i]) seen = true;
+        if (!seen) ncomp++;
+    }
+    Expr* out = NULL;
+    if (ncomp >= 2) {
+        Expr** parts = malloc((size_t)ncomp * sizeof(Expr*));
+        int np = 0;
+        int64_t off = 0;
+        bool ok = true;
+        for (size_t i = 0; i < n && ok; i++) {
+            bool seen = false;
+            for (size_t j = 0; j < i; j++) if (comp[j] == comp[i]) seen = true;
+            if (seen) continue;
+            Expr* conj = expr_new_function(expr_new_symbol(SYM_And), NULL, 0);
+            size_t nc = 0;
+            Expr** cs = malloc(n * sizeof(Expr*));
+            for (size_t j = i; j < n; j++) if (comp[j] == comp[i]) cs[nc++] = expr_copy(expr->data.function.args[j]);
+            expr_free(conj);
+            conj = nc == 1 ? cs[0] : expr_new_function(expr_new_symbol(SYM_And), cs, nc);
+            free(cs);
+            Expr** bv = malloc((size_t)nv * sizeof(Expr*));
+            int nb = 0;
+            for (int k = 0; k < nv; k++) if (reduce_contains_var(conj, vl[k])) bv[nb++] = vl[k];
+            Expr* r;
+            if (nb == 0) r = eval_and_free(conj);
+            else {
+                Expr* bl = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)nb);
+                for (int k = 0; k < nb; k++) bl->data.function.args[k] = expr_copy(bv[k]);
+                r = rfb_reduce(conj, bl, dom);
+                expr_free(bl);
+            }
+            free(bv);
+            if (!r || eval_is_inflight_unwind(r)) {
+                if (r) { for (int t = 0; t < np; t++) expr_free(parts[t]); np = 0; out = r; }
+                ok = false;
+                break;
+            }
+            if (off > 0) { Expr* sh = rfb_shift_params(r, off); expr_free(r); r = sh; }
+            int64_t m = rfb_max_param(r);
+            if (m > off) off = m;
+            parts[np++] = r;
+        }
+        if (ok) {
+            Expr* a = eval_and_free(expr_new_function(expr_new_symbol(SYM_And), parts, (size_t)np));
+            out = eval_and_free(expr_new_function(expr_new_symbol(SYM_LogicalExpand), (Expr*[]){ a }, 1));
+        } else {
+            for (int t = 0; t < np; t++) expr_free(parts[t]);
+        }
+        free(parts);
+    }
+    free(comp); free(vl);
+    return out;
+}
+
 static Expr* reduce_fallbacks(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -2035,9 +1873,14 @@ static Expr* reduce_fallbacks(Expr* res) {
     if (dom && dom->type != EXPR_SYMBOL) return NULL;
     if (!reduce_valid_vars(vars)) return NULL;
     const char* d = dom ? dom->data.symbol.name : NULL;
+    {
+        Expr* r = rfb_disjoint_blocks(expr, vars, d);
+        if (r) return r;
+    }
     if (!d || d == SYM_Complexes) {
         Expr* r = rfb_unequal(expr, vars);
         if (!r) r = rfb_product_zero(expr, vars);
+        if (!r) r = rfb_trailing_vars(expr, vars);
         return r;
     }
     if (d == SYM_Reals) {
@@ -2205,6 +2048,20 @@ Expr* builtin_reduce(Expr* res) {
     }
     mth_msg_ifun_suppress_push();
     Expr* out = NULL;
+    /* Complex variables constrained through non-holomorphic quantities
+     * (reduce_cxmixed.h) come before the polynomial decision procedure,
+     * which would read Im[x] as an opaque atom. */
+    if (res && res->type == EXPR_FUNCTION
+        && (res->data.function.arg_count == 2
+            || (res->data.function.arg_count == 3
+                && is_sym(res->data.function.args[2], SYM_Complexes)))
+        && !reduce_is_domain_symbol(res->data.function.args[1])
+        && reduce_valid_vars(res->data.function.args[1])) {
+        bool handled = false;
+        Expr* r = reduce_cx_mixed(res->data.function.args[0], res->data.function.args[1],
+                                  res->data.function.arg_count == 3, &handled);
+        if (handled) { mth_msg_ifun_suppress_pop(); return r; }
+    }
     /* A Boolean combination of univariate polynomial (in)equations over the
      * Complexes: the gcd-free-basis decision procedure (reduce_cxbool.h). */
     if (res && res->type == EXPR_FUNCTION
@@ -2328,6 +2185,19 @@ static Expr* reduce_impl(Expr* res) {
         expr_free(owned_list);
         expr_free(owned_vars);
         return r;
+    }
+
+    /* A complex variable constrained through Re/Im/Abs/Arg/Conjugate, or
+     * through a non-algebraic term of an inequality next to an equation, is
+     * not real: reduce_cxmixed.h.  Before every engine that would read it so. */
+    if (dom == NULL || (dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Complexes)) {
+        bool handled = false;
+        Expr* r = reduce_cx_mixed(expr, vars, dom != NULL, &handled);
+        if (handled) {
+            expr_free(owned_list);
+            expr_free(owned_vars);
+            return r;
+        }
     }
 
     /* No domain and an inequality: real only what appears algebraically in

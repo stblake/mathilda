@@ -576,10 +576,9 @@ static void test_parametric_systems_decline(void) {
     run_test("Reduce[x^2 + y^2 == 1 && x == 0, {x, y}]",
              "Or[And[Equal[x, 0], Equal[y, -1]], And[Equal[x, 0], Equal[y, 1]]]");
     /* A single non-linear equation in two variables is positive-dimensional
-     * (a curve): zero-dim declines (parametric), CAD over Complexes is unwired,
-     * so Reduce stays unevaluated. */
-    run_test("Reduce[x^2 + y^2 == 1, {x, y}]",
-             "Reduce[Equal[Plus[Power[x, 2], Power[y, 2]], 1], List[x, y]]");
+     * (a curve): the trailing variable is solved for, the leading one is a
+     * parameter (rfb_trailing_vars), as the reference writes it. */
+    run_test("Reduce[x^2 + y^2 == 1, {x, y}] === (y == -Sqrt[1 - x^2] || y == Sqrt[1 - x^2])", "True");
 }
 
 /* ------------------------------------------------------------------ *
@@ -870,10 +869,9 @@ static void test_cad_real(void) {
     run_test("Reduce[x^2 > 1, {x, y}, Reals]",
              "Or[Less[x, -1], Greater[x, 1]]");
 
-    /* Nonlinear multivariate equation over Complexes still needs the (deferred)
-     * equational CAD route: declines. */
-    run_test("Reduce[x^2 + y^2 == 1, {x, y}]",
-             "Reduce[Equal[Plus[Power[x, 2], Power[y, 2]], 1], List[x, y]]");
+    /* Nonlinear multivariate equation over Complexes: the trailing variable
+     * in terms of the leading ones. */
+    run_test("Reduce[x y == 1, {x, y}] === (x != 0 && y == 1/x)", "True");
 }
 
 /* Phase 6d: n-variable (nu>=3) CAD over the Reals (recursive McCallum
@@ -1481,9 +1479,9 @@ static void test_find_instance(void) {
     run_test("FindInstance[x^2 == 2, x]",
              "List[List[Rule[x, Times[-1, Power[2, Rational[1, 2]]]]]]");
     run_test("FindInstance[x^3 - 2 x + 1 == 0, x]", "List[List[Rule[x, 1]]]");
-    /* Complexes system Reduce declines on -> Solve fallback, free vars -> 0 */
-    run_test("FindInstance[x^2 - y z == 1, {x, y, z}]",
-             "List[List[Rule[x, -1], Rule[y, 0], Rule[z, 0]]]");
+    /* Complexes system with free variables: any instance on the surface */
+    run_test("With[{r = FindInstance[x^2 - y z == 1, {x, y, z}]}, "
+             "Length[r] == 1 && (x^2 - y z /. r[[1]]) == 1]", "True");
 
     /* Reals: inequality sign diagram, disk interior, linear system */
     run_test("FindInstance[x^5 - 2 x + 1 < 0, x, Reals]", "List[List[Rule[x, -3]]]");
@@ -2211,10 +2209,13 @@ static void test_cx_default_domain_ineq(void) {
     run_test("Resolve[ForAll[x, x^2 + 1 > 0]]", "True");
 }
 
-/* Relations on Re/Im/Abs/Arg of a complex variable constrain it without
- * making it real: the equations are solved over the Complexes, the relations
- * filter each case, and a family's relations become an integer set in C[k]. */
+/* Complex variables constrained through Re/Im/Abs/Arg/Conjugate, or through
+ * a non-algebraic term of an inequality next to an equation, stay complex
+ * (reduce_cxmixed.c).  Three strategies: equations first (with families in
+ * C[k], their periodic residues, real variables and variables the equations
+ * leave free), realification x = a + I b, and a single ranged quantity. */
 static void test_cx_relations_on_real_functions(void) {
+    /* equations first: finite values and families */
     run_test("Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x] === (x == -2 I Pi || x == 0 || x == 2 I Pi)", "True");
     run_test("Reduce[Exp[x] == 1 && Abs[x] < 10, x] === (x == -2 I Pi || x == 0 || x == 2 I Pi)", "True");
     run_test("Reduce[x^2 == -1 && Im[x] > 0, x]", "Equal[x, Complex[0, 1]]");
@@ -2224,9 +2225,55 @@ static void test_cx_relations_on_real_functions(void) {
     run_test("Reduce[Exp[x] == 2 && Abs[Im[x]] < 4, x]", "Equal[x, Log[2]]");
     run_test("Reduce[x^2 == -1 && y^2 == -4 && Im[x] > 0 && Im[y] < 0, {x, y}] === (x == I && y == -2 I)", "True");
     run_test("Reduce[x^2 == -1 && Im[x] < y && y < 0, {x, y}]", "And[Equal[x, Complex[0, -1]], Inequality[-1, Less, y, Less, 0]]");
+    run_test("Reduce[Exp[x] == 1 && Im[x] != 0 && Abs[x] < 10, x] === (x == -2 I Pi || x == 2 I Pi)", "True");
+    run_test("Reduce[Exp[x] == 1 && Im[x] >= 0 && Re[x] == 0, x] === (Element[C[1], Integers] && C[1] >= 0 && x == 2 I Pi C[1])", "True");
+    run_test("Reduce[Exp[x] == 1 && Re[x] == 0, x] === (Element[C[1], Integers] && x == 2 I Pi C[1])", "True");
+    run_test("Reduce[{Exp[x] == 1, Im[x] > 0, Im[x] < 7}, x]", "Equal[x, Times[Complex[0, 2], Pi]]");
+    run_test("Reduce[Exp[x] == 1 && Im[x] > a, x] === (Element[C[1], Integers] && C[1] > a/(2 Pi) && x == 2 I Pi C[1])", "True");
+    run_test("Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x, Complexes] === (x == -2 I Pi || x == 0 || x == 2 I Pi)", "True");
+    /* families with real variables, free and coupled */
+    run_test("Reduce[Exp[x] == 1 && Im[x] > 0 && y > 0, {x, y}] === "
+             "(Element[C[1], Integers] && C[1] >= 1 && y > 0 && x == 2 I Pi C[1])", "True");
+    run_test("Reduce[Exp[x] == 1 && Im[x] < y && y < 7, {x, y}]",
+             "And[Element[C[1], Integers], LessEqual[C[1], 1], Inequality[Times[2, Pi, C[1]], Less, y, Less, 7], "
+             "Equal[x, Times[Complex[0, 2], Pi, C[1]]]]");
+    /* a relation asserting a non-real-valued term real: periodic residues */
+    run_test("Reduce[Exp[x] == 1 && Exp[x/2] > 0, x] === (Element[C[1], Integers] && x == 4 I Pi C[1])", "True");
+    run_test("Reduce[Exp[x] == 1 && Exp[x/2] > 0 && Abs[x] < 20, x] === (x == -4 I Pi || x == 0 || x == 4 I Pi)", "True");
+    run_test("Reduce[Exp[x] == 1 && Exp[x/3] != 1 && Abs[x] < 13, x] === "
+             "(x == -4 I Pi || x == -2 I Pi || x == 2 I Pi || x == 4 I Pi)", "True");
+    /* two families, coupled through their imaginary parts */
+    run_test("Reduce[Exp[x] == 1 && Exp[y] == 1 && Im[x] + Im[y] == 0 && Abs[x] < 7 && Abs[y] < 7, {x, y}] === "
+             "(x == -2 I Pi && y == 2 I Pi || x == 0 && y == 0 || x == 2 I Pi && y == -2 I Pi)", "True");
+    /* variables the equations leave free */
+    run_test("Reduce[x == y + 1 && Im[x] > 0, {x, y}] === (x == 1 + y && Im[y] > 0)", "True");
+    run_test("Reduce[x^2 == y && Im[x] > 0, {x, y}] === (y == x^2 && Im[x] > 0)", "True");
+    /* Boolean structure */
+    run_test("Reduce[Exp[x] == 1 || Im[x] > 0, x] === (Element[C[1], Integers] && x == 2 I Pi C[1] || Im[x] > 0)", "True");
+    run_test("Reduce[(Exp[x] == 1 && Im[x] > 0) || (x^2 == -1 && Im[x] < 0), x] === "
+             "(Element[C[1], Integers] && C[1] >= 1 && x == 2 I Pi C[1] || x == -I)", "True");
+    /* realification: dependent quantities */
+    run_test("Reduce[Abs[x] < 1 && Re[x] > 2, x]", "False");
+    run_test("Reduce[Abs[x - 1] < 1 && Abs[x + 1] < 1, x]", "False");
+    run_test("Reduce[Abs[x] == 1 && Re[x] == 0, x] === (x == -I || x == I)", "True");
+    run_test("Reduce[x Conjugate[x] == 1 && Im[x] == 0, x] === (x == -1 || x == 1)", "True");
+    run_test("Reduce[Re[x] == 0 && Im[x] > 0, x] === (Re[x] == 0 && Im[x] > 0)", "True");
+    /* a single ranged quantity */
+    run_test("Reduce[Abs[x] == -1, x]", "False");
+    run_test("Reduce[Arg[x] > 4, x]", "False");
+    run_test("Reduce[Abs[x] == 1, x]", "Equal[Abs[x], 1]");
+    run_test("Reduce[Re[x] == 1, x]", "Equal[Re[x], 1]");
     /* integers of a real interval with irrational endpoints */
     run_test("Reduce[Pi k > 1, k, Integers]", "GreaterEqual[k, 1]");
     run_test("Reduce[k < Sqrt[2] || k > 2 Pi, k, Integers] === (k <= 1 || k >= 7)", "True");
+    run_test("Reduce[2 Pi Abs[a] < 7 && 2 Pi Abs[b] < 7 && 2 Pi a + 2 Pi b == 0, {a, b}, Integers] === "
+             "(a == -1 && b == 1 || a == 0 && b == 0 || a == 1 && b == -1)", "True");
+    /* Fourier-Motzkin over exact real constants */
+    run_test("Reduce[Pi k < y && y < 7, {k, y}, Reals]",
+             "And[Less[k, Times[7, Power[Pi, -1]]], Inequality[Times[k, Pi], Less, y, Less, 7]]");
+    /* equation blocks sharing no variable */
+    run_test("Reduce[Exp[x] == 1 && Exp[y] == 1, {x, y}] === "
+             "(Element[C[1], Integers] && Element[C[2], Integers] && x == 2 I Pi C[1] && y == 2 I Pi C[2])", "True");
 }
 
 /* The real root Surd[g, n] through an auxiliary unknown under Exists; the

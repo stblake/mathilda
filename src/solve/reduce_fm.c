@@ -10,6 +10,7 @@
 
 #include "eval.h"
 #include "sym_names.h"
+#include "simp_internal.h"   /* is_real_constant_symbol */
 
 #include <stdlib.h>
 
@@ -32,6 +33,49 @@ static bool is_head(const Expr* e, const char* name) {
         && e->data.function.head->data.symbol.name == name;
 }
 
+/* An exact real constant built from rationals and the real constant symbols
+ * (Pi, E, ...) through Plus, Times and Power: 2 Pi, Sqrt[2] + Pi, 7/Pi.  The
+ * system's coefficients live in the ordered field these generate, and
+ * Fourier-Motzkin needs nothing of it but +, *, / and a decided sign.  Without
+ * them Reduce[2 Pi k < y && y < 7, {k, y}, Reals] was left unevaluated. */
+static bool is_real_const_tree(const Expr* e) {
+    switch (e->type) {
+        case EXPR_INTEGER: case EXPR_BIGINT: return true;
+        case EXPR_SYMBOL: return is_real_constant_symbol(e->data.symbol.name);
+        case EXPR_FUNCTION: {
+            if (e->data.function.head->type != EXPR_SYMBOL) return false;
+            const char* h = e->data.function.head->data.symbol.name;
+            if (h != SYM_Rational && h != SYM_Plus && h != SYM_Times && h != SYM_Power)
+                return false;
+            for (size_t i = 0; i < e->data.function.arg_count; i++)
+                if (!is_real_const_tree(e->data.function.args[i])) return false;
+            /* a power of a negative base to a fractional exponent is not real */
+            if (h == SYM_Power && e->data.function.arg_count == 2 &&
+                e->data.function.args[1]->type != EXPR_INTEGER) {
+                Expr* sg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sign),
+                    (Expr*[]){ expr_copy(e->data.function.args[0]) }, 1));
+                bool pos = sg->type == EXPR_INTEGER && sg->data.integer == 1;
+                expr_free(sg);
+                if (!pos) return false;
+            }
+            return true;
+        }
+        default: return false;
+    }
+}
+
+/* The sign of an exact real constant (is_real_const_tree), or 2 when Sign
+ * does not decide it. */
+static int real_const_sign(const Expr* e) {
+    Expr* sg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sign),
+        (Expr*[]){ expr_copy((Expr*)e) }, 1));
+    int r = 2;
+    if (sg && sg->type == EXPR_INTEGER && sg->data.integer >= -1 && sg->data.integer <= 1)
+        r = (int)sg->data.integer;
+    if (sg) expr_free(sg);
+    return r;
+}
+
 static bool is_num_scalar(const Expr* e) {
     switch (e->type) {
         case EXPR_INTEGER: case EXPR_BIGINT: case EXPR_REAL:
@@ -39,7 +83,11 @@ static bool is_num_scalar(const Expr* e) {
         case EXPR_MPFR:
 #endif
             return true;
-        case EXPR_FUNCTION: return is_head(e, SYM_Rational);
+        case EXPR_FUNCTION:
+            if (is_head(e, SYM_Rational)) return true;
+            return is_real_const_tree(e) && real_const_sign(e) != 2;
+        case EXPR_SYMBOL:
+            return is_real_const_tree(e);
         default: return false;
     }
 }
@@ -55,6 +103,10 @@ static int q_sign(const Expr* e) {
         const Expr* nu = e->data.function.args[0];
         if (nu->type == EXPR_INTEGER) return (nu->data.integer > 0) - (nu->data.integer < 0);
         if (nu->type == EXPR_BIGINT)  return mpz_sgn(nu->data.bigint);
+    }
+    if (is_real_const_tree(e)) {
+        int r = real_const_sign(e);
+        if (r != 2) return r;
     }
     return 0;
 }

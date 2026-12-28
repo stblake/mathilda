@@ -234,7 +234,7 @@
   {"int-ray-two-sided",  x^2 >= 9,                         x,       Integers,  "solved"},
   {"dec-rf-freeparam",   Sqrt[x] == a,                     x,       Reals,     "decline"},
   {"dec-bad-domain",     x^2 == 4,                         x,       Booleans,  "decline"},
-  {"dec-nl-eq-complex",  x^2 + y^2 == 1,                   {x, y},  Automatic, "decline"},
+  {"nl-eq-complex",      x^2 + y^2 == 1,                   {x, y},  Automatic, "solved"},
   (* A univariate inequation over the Complexes is decided: the solution set
    * of p(x) != 0 is C minus the finitely many roots of p, which Reduce spells
    * with the squarefree polynomial, b(x) != 0 (so x != 0 is itself the

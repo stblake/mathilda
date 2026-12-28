@@ -1346,6 +1346,7 @@ set(COMMON_SRC
     ../src/solve/reduce_real_util.c
     ../src/solve/reduce_univar.c
     ../src/solve/reduce_cxbool.c
+    ../src/solve/reduce_cxmixed.c
     ../src/solve/reduce_fm.c
     ../src/solve/reduce_int.c
     ../src/solve/reduce_sys.c
