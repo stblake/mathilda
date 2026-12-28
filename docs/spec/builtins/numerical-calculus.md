@@ -2239,6 +2239,15 @@ Gaussian-integer polynomials of degree 200 / 400 / 800 take 0.010 / 0.042 /
 0.12 s (degree 200 was 0.27 s), every root within 2 ulp of a 60-digit solve;
 `x^10000 + (2 + I) x^37 - 2 I` takes 0.17 s.
 
+`TimeConstrained` and `MemoryConstrained` reach every engine loop (the
+adaptive double, double-double and MPFR phases, the real walk, the Aberth
+phases, sparse Newton, the complex path, the fixed-precision Aberth and
+Jenkins-Traub engines, and the O(n^2) post-processing estimates): the engines
+count work and read the deadline every ~2^18 flops, run abort-protected (the
+asynchronous backstop never unwinds through them), and on a stop return and
+free everything; the call gives `$Aborted`. `TimeConstrained[NRoots[p == 0, x,
+PrecisionGoal -> 60], 0.2]` for a dense degree-20000 `p` returns after 0.21 s.
+
 ### Methods (`Method -> …`)
 
 | Method | Algorithm |

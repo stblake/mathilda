@@ -46,6 +46,8 @@
 #include "poly/zupoly.h"    /* exact integer polynomials for squarefree decomposition */
 #include "linalg/eigen.h"   /* eigen_all_eigenvalues_real_mpfr */
 #include "linalg/lapack.h"  /* mat_lapack_zgeev — machine companion fast path */
+#include "core.h"           /* tc_deadline_passed, tc_note_deadline */
+#include "funcprog.h"       /* abort_protect_push / pop */
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -133,6 +135,26 @@ void nr_newton_polish(const NrPoly* p, ncpx* z, mpfr_prec_t wp, int max_iter) {
     mpfr_clear(an); mpfr_clear(az); mpfr_clear(bound);
     mpfr_clear(tol); mpfr_clear(mag);
 }
+
+/* ------------------------------------------------------------------ *
+ *  TimeConstrained / MemoryConstrained polling (see nroots_internal.h).
+ *  Work is counted in ~double-flop units; the deadline is read every 2^18
+ *  units (~0.1-0.3 ms of engine time), so the overhead is one clock read
+ *  per ~10^5 flops.
+ * ------------------------------------------------------------------ */
+static double g_nr_work = 0.0;
+static int g_nr_stopped = 0;
+
+bool nr_poll(double work) {
+    if (g_nr_stopped) return true;
+    g_nr_work += work;
+    if (g_nr_work < 262144.0) return false;
+    g_nr_work = 0.0;
+    if (tc_deadline_passed()) { g_nr_stopped = 1; return true; }
+    return false;
+}
+bool nr_poll_stopped(void) { return g_nr_stopped != 0; }
+void nr_poll_reset(void) { g_nr_stopped = 0; g_nr_work = 0.0; }
 
 /* ------------------------------------------------------------------ *
  *  Numeric leaf -> ncpx
@@ -886,7 +908,8 @@ static int nr_solve_exact(const ZUPoly* zp, NrMethod method, int max_iter,
                 *uncertified += unc;
             }
         }
-        if (frc != 0) {
+        if (frc != 0 && nr_poll_stopped()) frc = -1;      /* timed out: no fallback */
+        else if (frc != 0) {
             *certified = false;
             NrPoly* fp = nr_zupoly_to_nrpoly(facs[k], wp);
             frc = nr_solve(fp, method, max_iter, wp, fr, want_machine);
@@ -946,6 +969,7 @@ static int nr_gcd_degree_modp(uint64_t* a, int da, uint64_t* b, int db, uint64_t
     while (db >= 0) {
         /* a <- a mod b */
         uint64_t inv = nr_powmod(b[db], P - 2, P);
+        if (nr_poll(4.0 * (double)da * (double)(db + 1))) return 1;   /* timed out */
         while (da >= db) {
             uint64_t q = a[da] * inv % P;
             for (int j = 0; j <= db; j++)
@@ -1150,9 +1174,10 @@ static int nr_solve_gauss(const NrGauss* g, NrMethod method, int max_iter, mpfr_
         return rc;
     }
     mpz_clear(a); mpz_clear(b);
-    if (nr_gauss_squarefree(g->re, g->im, d))
+    if (nr_gauss_squarefree(g->re, g->im, d) && !nr_poll_stopped())
         return nr_gauss_solve_sqfree((const mpz_t*)g->re, (const mpz_t*)g->im, d,
                                      target_bits, wp, roots, uncertified);
+    if (nr_poll_stopped()) return -1;
 #ifdef USE_FLINT
     NrGauss** facs = NULL; int* mults = NULL; int nf = 0;
     if (nr_gauss_sqfree_decompose((const mpz_t*)g->re, (const mpz_t*)g->im, d,
@@ -1331,6 +1356,7 @@ static bool nr_root_conds(const NrPoly* p, const ncpx* roots, int nr, double* co
         for (int k = 0; k <= n; k++)
             if (ca[k] != 0.0) { kk[m] = k; lc[m] = log2(ca[k]); ac[m] = atan2(ci[k], cr[k]); m++; }
         for (int i = 0; i < nr; i++) {
+            if (nr_poll(40.0 * m)) { cond[i] = INFINITY; continue; }
             double zr = mpfr_get_d(roots[i].re, MPFR_RNDN);
             double zi = mpfr_get_d(roots[i].im, MPFR_RNDN);
             double r = hypot(zr, zi);
@@ -1356,6 +1382,7 @@ static bool nr_root_conds(const NrPoly* p, const ncpx* roots, int nr, double* co
         return true;
     }
     for (int i = 0; i < nr; i++) {
+        if (nr_poll(10.0 * n)) { cond[i] = INFINITY; continue; }
         double zr = mpfr_get_d(roots[i].re, MPFR_RNDN);
         double zi = mpfr_get_d(roots[i].im, MPFR_RNDN);
         double r = hypot(zr, zi);
@@ -1850,6 +1877,7 @@ static void nr_goal_errors(const NrPoly* p, const ncpx* roots, int n,
 
     for (int i = 0; i < n; i++) {
         gerr[i] = 0.0; gtol[i] = 1.0;
+        if (nr_poll(8.0 * (double)(p->deg + 1) * (double)(wp / 32 + 1))) continue;
         nr_poly_eval(p, &roots[i], &val, &der, wp);
         ncpx_abs(dm, &der);
         /* |p'(z)| |z| below A(|z|) 2^-(wp/2), A(r) = sum |c_k| r^k, signals a
@@ -2069,6 +2097,12 @@ Expr* builtin_nroots(Expr* res) {
     int n_uncert = 0;
     bool exact_certified = false;
     int greal = 0;
+    /* The engines run no evaluator code: inside an abort-protected region
+     * TimeConstrained's asynchronous backstop never unwinds through (and
+     * leaks) their frames; they poll nr_poll and return, and the timeout is
+     * recorded below. */
+    nr_poll_reset();
+    abort_protect_push();
     if (zp && zp->deg == d && d >= 2
         && nr_solve_exact(zp, opts.method, max_iter, wp, solve_bits, roots,
                           want_machine, &n_uncert, &exact_certified) == 0) {
@@ -2079,6 +2113,8 @@ Expr* builtin_nroots(Expr* res) {
         /* Complex coefficients through the adaptive engine (zgeev, the
          * companion path below, only on a decline). */
         rc = 0; poly_is_real = greal;
+    } else if (nr_poll_stopped()) {
+        rc = -1; poly_is_real = p->is_real;
     } else {
         exact_certified = false;
         rc = nr_solve(p, opts.method, max_iter, wp, roots, want_machine);
@@ -2126,8 +2162,10 @@ Expr* builtin_nroots(Expr* res) {
     if (zp) zupoly_free(zp);
     nr_gauss_free(gz);
 
-    if (rc != 0) {
-        nr_warn("conv", "root-finding did not converge.");
+    if (rc != 0 || nr_poll_stopped()) {
+        abort_protect_pop();
+        if (nr_poll_stopped()) tc_note_deadline();      /* the evaluator aborts */
+        else nr_warn("conv", "root-finding did not converge.");
         for (int i = 0; i < d; i++) ncpx_clear(&roots[i]);
         free(roots);
         mpfr_clear(rfloor);
@@ -2139,8 +2177,15 @@ Expr* builtin_nroots(Expr* res) {
     int* realf = (int*)malloc(sizeof(int) * (size_t)d);
     nr_postprocess(roots, realf, d, poly_is_real, rfloor, wp, target_bits,
                    cmode, p, eps_bits, gerr, gtol);
+    abort_protect_pop();
     mpfr_clear(rfloor);
     nr_poly_free(p);
+    if (nr_poll_stopped()) {
+        tc_note_deadline();
+        for (int i = 0; i < d; i++) ncpx_clear(&roots[i]);
+        free(roots); free(realf); free(gerr); free(gtol);
+        return NULL;
+    }
 
     if (gerr) {
         for (int i = 0; i < d; i++)

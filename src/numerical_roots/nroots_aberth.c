@@ -138,6 +138,9 @@ int nr_aberth(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp) {
         for (int i = 0; i < n; i++) {
             if (done[i]) continue;
             all_done = 0;
+            /* TimeConstrained: one evaluation plus the repulsion sum, both
+             * O(n) MPFR complex operations. */
+            if (nr_poll(320.0 * (double)n * (double)(wp / 64 + 1))) break;
 
             nr_poly_eval(p, &roots[i], &val, &der, wp);
             ncpx_abs(dmag, &der);
@@ -179,10 +182,15 @@ int nr_aberth(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp) {
             if (mpfr_cmp(wabs, bound) <= 0) done[i] = 1;
         }
         if (all_done) converged = 1;
+        if (nr_poll_stopped()) break;
     }
 
     /* Final polish on the original polynomial (cleans up any laggards). */
-    for (int i = 0; i < n; i++) nr_newton_polish(p, &roots[i], wp, 8);
+    int stopped = nr_poll_stopped();
+    for (int i = 0; i < n && !stopped; i++) {
+        if (nr_poll(80.0 * (double)n * (double)(wp / 64 + 1))) break;
+        nr_newton_polish(p, &roots[i], wp, 8);
+    }
 
     ncpx_clear(&newt); ncpx_clear(&S); ncpx_clear(&diff);
     ncpx_clear(&inv); ncpx_clear(&prod); ncpx_clear(&denom);
@@ -191,7 +199,7 @@ int nr_aberth(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp) {
     mpfr_clear(tol); mpfr_clear(wabs); mpfr_clear(zabs);
     mpfr_clear(bound); mpfr_clear(dmag);
     free(done);
-    return 0;
+    return nr_poll_stopped() ? -2 : 0;
 }
 
 #endif /* USE_MPFR */

@@ -143,12 +143,16 @@ static int jt_one_zero(const ncpx* P, int n, ncpx* H, const ncpx* s0,
     mpfr_div_2si(rtol, rtol, (long)wp - 12, MPFR_RNDN);
 
     /* Stage 2: fixed shift s0 (shape H). */
-    for (int i = 0; i < 10; i++) jt_next_h(P, n, H, s0, wp);
+    for (int i = 0; i < 10; i++) {
+        if (nr_poll(240.0 * (double)n * (double)(wp / 64 + 1))) break;   /* TimeConstrained (stage 3 sees it too) */
+        jt_next_h(P, n, H, s0, wp);
+    }
 
     /* Stage 3: variable shift, cubically convergent. */
     ncpx_set(&s, s0);
     int ok = 0;
     for (int it = 0; it < 200; it++) {
+        if (nr_poll(240.0 * (double)n * (double)(wp / 64 + 1))) break;   /* TimeConstrained */
         jt_next_h(P, n, H, &s, wp);
         jt_eval(P, n, &s, &Ps, wp);
         jt_eval(H, n - 1, &s, &Hs, wp);
@@ -220,7 +224,7 @@ int nr_jenkinstraub(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp) 
     int found = 0;
     int n = n0;
     int rc = 0;
-    while (n >= 1 && rc == 0) {
+    while (n >= 1 && rc == 0 && !nr_poll_stopped()) {
         if (n == 1) {
             /* root = -P0/P1 */
             ncpx_div(&roots[found], &P[0], &P[1], wp);
@@ -240,13 +244,14 @@ int nr_jenkinstraub(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp) 
             mpfr_div_ui(H[i].re, H[i].re, (unsigned long)n, MPFR_RNDN);
             mpfr_div_ui(H[i].im, H[i].im, (unsigned long)n, MPFR_RNDN);
         }
-        for (int i = 0; i < 5; i++) jt_next_h(P, n, H, &czero, wp);
+        for (int i = 0; i < 5 && !nr_poll(240.0 * (double)n * (double)(wp / 64 + 1)); i++)
+            jt_next_h(P, n, H, &czero, wp);
 
         /* Stage 2/3: sweep shift angles on the Cauchy circle. */
         double beta = jt_cauchy_radius(P, n, wp);
         int got = 0;
         double angle = 49.0 * M_PI / 180.0;
-        for (int tries = 0; tries < 12 && !got; tries++) {
+        for (int tries = 0; tries < 12 && !got && !nr_poll_stopped(); tries++) {
             ncpx_set_d(&s0, beta * cos(angle), beta * sin(angle));
             /* Rebuild H from P' for each fresh shift attempt. */
             for (int i = 0; i < n; i++) {
@@ -256,7 +261,8 @@ int nr_jenkinstraub(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp) 
                 mpfr_div_ui(H[i].re, H[i].re, (unsigned long)n, MPFR_RNDN);
                 mpfr_div_ui(H[i].im, H[i].im, (unsigned long)n, MPFR_RNDN);
             }
-            for (int i = 0; i < 5; i++) jt_next_h(P, n, H, &czero, wp);
+            for (int i = 0; i < 5 && !nr_poll(240.0 * (double)n * (double)(wp / 64 + 1)); i++)
+                jt_next_h(P, n, H, &czero, wp);
             if (jt_one_zero(P, n, H, &s0, &zero, wp)) got = 1;
             angle += 94.0 * M_PI / 180.0;
         }

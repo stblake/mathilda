@@ -15,6 +15,7 @@
 
 #include <mpfr.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include "numeric_complex.h"   /* ncpx + ncpx_* */
 
 /* Dense univariate polynomial with complex MPFR coefficients.
@@ -72,6 +73,17 @@ int nr_aberth_exact(const mpz_t* coef, const mpz_t* coefi, int n, long target_bi
  * Aberth, exponent-gcd reductions}; and the evaluation-path override
  * (0 = cost model, > 0 sparse, < 0 dense) for tests and benchmarks. */
 void nr_adaptive_stats(int64_t out[5]);
+
+/* TimeConstrained / MemoryConstrained polling for the engines.  nr_poll(w)
+ * adds w units of work (about one double flop each) and, every ~2^18 units,
+ * asks tc_deadline_passed(); once that has said yes it stays true (sticky)
+ * until nr_poll_reset(), so every loop up the call chain exits promptly and
+ * frees what it holds.  nr_poll_stopped() reads the flag without polling.
+ * The builtin resets it, runs the engines inside abort_protect_push/pop, and
+ * on a stop records the timeout (tc_note_deadline) and returns. */
+bool nr_poll(double work);
+bool nr_poll_stopped(void);
+void nr_poll_reset(void);
 void nr_adaptive_force_mode(int mode);
 
 #endif /* USE_MPFR */

@@ -700,6 +700,33 @@ static void test_complex_edges(void) {
     ASSERT_TRUE("Max[Abs[Sort[x /. NSolve[x^2 + I == 0, x]] - Sort[{(1 - I)/Sqrt[2], -(1 - I)/Sqrt[2]}]]] < 10^-15");
 }
 
+/* TimeConstrained / MemoryConstrained reach every engine loop: the call
+ * returns $Aborted promptly (wall time bounded), and the engine is usable
+ * afterwards (the stop flag is reset per call). */
+static void test_time_constrained(void) {
+    /* Dense degree 20000 at 60 digits (the adaptive MPFR phases). */
+    ASSERT_TRUE("Module[{p = Sum[(Mod[7 k^2 + 3, 19] - 9) x^k, {k, 0, 20000}], r}, "
+                "r = AbsoluteTiming[TimeConstrained[NRoots[p == 0, x, PrecisionGoal -> 60], 0.2]]; "
+                "r[[2]] === $Aborted && r[[1]] < 1.5]");
+    /* Hard sparse (per-root Newton), complex (Gaussian path), Jenkins-Traub
+     * and the fixed-precision fallback for root radii far apart. */
+    ASSERT_TRUE("Module[{r = AbsoluteTiming[TimeConstrained[NRoots[x^20000 + 3 x^7919 - x^13 + 2 == 0, x, "
+                "PrecisionGoal -> 60], 0.2]]}, r[[2]] === $Aborted && r[[1]] < 1.5]");
+    ASSERT_TRUE("Module[{r = AbsoluteTiming[TimeConstrained[NRoots[Sum[(Mod[7 k^2 + 3, 19] - 9 + "
+                "I (Mod[5 k^3 + 1, 17] - 8)) x^k, {k, 0, 3000}] == 0, x, PrecisionGoal -> 60], 0.2]]}, "
+                "r[[2]] === $Aborted && r[[1]] < 1.5]");
+    ASSERT_TRUE("Module[{r = AbsoluteTiming[TimeConstrained[NRoots[Sum[(Mod[7 k^2 + 3, 19] - 9) x^k, "
+                "{k, 0, 3000}] == 0, x, Method -> \"JenkinsTraub\", PrecisionGoal -> 40], 0.2]]}, "
+                "r[[2]] === $Aborted && r[[1]] < 1.5]");
+    ASSERT_TRUE("Module[{r = AbsoluteTiming[TimeConstrained[NRoots[10^-1000 x^3000 + x^2 + "
+                "Sum[(Mod[7 k^2 + 3, 19] - 9) x^k, {k, 0, 3000}] - 1 == 0, x, PrecisionGoal -> 40], 0.3]]}, "
+                "r[[2]] === $Aborted && r[[1]] < 1.6]");
+    ASSERT_TRUE("MemoryConstrained[NRoots[Sum[(Mod[7 k^2 + 3, 19] - 9) x^k, {k, 0, 20000}] == 0, x, "
+                "PrecisionGoal -> 60], 10^6] === $Aborted");
+    /* The next call runs normally. */
+    ASSERT_TRUE("Length[NRoots[x^1000 + x + 1 == 0, x]] == 1000");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -734,6 +761,7 @@ int main(void) {
     TEST(test_sparse_edges);
     TEST(test_complex_adaptive);
     TEST(test_complex_edges);
+    TEST(test_time_constrained);
 
     printf("All nroots_tests passed.\n");
     return 0;

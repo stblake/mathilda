@@ -741,6 +741,19 @@ static double ad_sp_K(const AdState* st, double km, double ka) {
     return km * st->sK + ka * (double)(st->t - 1) + 2.0;
 }
 
+/* Work units (~double flops) of one evaluation, for nr_poll: kind 0 double
+ * (with the O(n) repulsion sum of an Aberth step), 1 double-double, 2 MPFR
+ * at precision P. */
+static double ad_work(const AdState* st, int kind, mpfr_prec_t P) {
+    double terms = st->sparse ? st->sK + 2.0 * (double)st->t : (double)st->n;
+    double lim = (double)(P / 64 + 1);
+    switch (kind) {
+        case 0:  return 10.0 * terms + 10.0 * (double)st->n;
+        case 1:  return 100.0 * terms + 10.0 * (double)st->n;
+        default: return 160.0 * terms * lim + 10.0 * (double)st->n;
+    }
+}
+
 /* log2 A(r), A(r) = sum_j |c_j| r^(e_j), from l2r = log2 r. */
 static double ad_sp_log2A(const AdState* st, double l2r) {
     double mx = -INFINITY;
@@ -1108,6 +1121,7 @@ static int ad_real_walk(AdState* st, long T, mpfr_prec_t Tp, mpfr_t* rr) {
         int ok = 0;
         P_first = 0;
         for (int it = 0; it < 100; it++) {
+            if (nr_poll(ad_work(st, 2, P))) break;            /* timed out */
             mpfr_set_prec(p, P); mpfr_set_prec(d, P); mpfr_set_prec(h, P);
             ad_eval_real_mp(st, x, P, p, d, h);
             double xd = mpfr_get_d(x, MPFR_RNDN);
@@ -1401,6 +1415,7 @@ static void ad_sp_newton(AdState* st, long T, double* zr, double* zi,
     mpfr_t pr, pi, dr, di, a;
     mpfr_inits2(64, pr, pi, dr, di, a, (mpfr_ptr)0);
     for (int i = 0; i < n; i++) {
+        if (nr_poll_stopped()) break;
         if (done[i]) continue;
         double z_r = zr[i], z_i = zi[i];
         int stage_ok = 0;
@@ -1410,6 +1425,7 @@ static void ad_sp_newton(AdState* st, long T, double* zr, double* zi,
             int bad = 0;
             for (;;) {
                 SpEv ev;
+                if (nr_poll(ad_work(st, 0, 0))) break;
                 ad_sp_eval_d(st, z_r, z_i, &ev);
                 if (!(ev.ld > ev.ledb + 2.0)) break;
                 if (ev.lp <= ev.leb + 1.0) { stage_ok = 1; break; }
@@ -1435,6 +1451,7 @@ static void ad_sp_newton(AdState* st, long T, double* zr, double* zi,
             double prev = INFINITY;
             for (;;) {
                 SpEv ev;
+                if (nr_poll(ad_work(st, 1, 0))) break;
                 ad_sp_eval_dd(st, zhr, zhi, zlr, zli, &ev);
                 double lz = log2(hypot(zhr, zhi));
                 if (!(ev.ld > ev.ledb + 8.0)) break;
@@ -1465,6 +1482,7 @@ static void ad_sp_newton(AdState* st, long T, double* zr, double* zi,
         mpfr_set_d(xi[i], zhi, MPFR_RNDN); mpfr_add_d(xi[i], xi[i], zli, MPFR_RNDN);
         zr[i] = zhr; zi[i] = zhi;
         if (ok) { done[i] = 1; continue; }
+        if (nr_poll_stopped()) break;
         /* ---- MPFR ---- */
         {
             mpfr_prec_t P = (mpfr_prec_t)((T + 64 + 63) / 64 * 64);
@@ -1472,6 +1490,7 @@ static void ad_sp_newton(AdState* st, long T, double* zr, double* zi,
             int stall = 0;
             while (P <= Pcap) {
                 SpEv ev;
+                if (nr_poll(ad_work(st, 2, P))) break;
                 double za = hypot(zr[i], zi[i]);
                 double lz = log2(za);
                 ad_eval_root_mp(st, xr[i], xi[i], za, P, pr, pi, dr, di, &ev);
@@ -1817,6 +1836,7 @@ static int ad_solve(const mpz_t* coef, const mpz_t* coefi, int n, long target_bi
         int active = 0;
         for (int i = 0; i < n; i++) {
             if (done[i] || frozen[i]) continue;
+            if (nr_poll(ad_work(&st, 0, 0))) break;
             Dpe N = { 0.0, 0.0, 0 }, w;
             double lab, lp, ld;
             double leb;
@@ -1852,7 +1872,7 @@ static int ad_solve(const mpz_t* coef, const mpz_t* coefi, int n, long target_bi
             double lz = log2(hypot(zr[i], zi[i]));
             if (lw - lz <= -40.0) frozen[i] = 1;   /* hand over to MPFR */
         }
-        if (active == 0) break;
+        if (active == 0 || nr_poll_stopped()) break;
     }
 
     mpfr_prec_t* P = (mpfr_prec_t*)malloc(sizeof(mpfr_prec_t) * (size_t)n);
@@ -1899,10 +1919,12 @@ static int ad_solve(const mpz_t* coef, const mpz_t* coefi, int n, long target_bi
         double lnd = log2((double)n * (double)n + 1.0) - 53.0;   /* p' bound */
         for (int i = 0; i < n; i++) {
             if (done[i]) continue;
+            if (nr_poll_stopped()) break;
             double zhr = zr[i], zhi = zi[i], zlr = 0.0, zli = 0.0;
             double prev_rel = INFINITY;
             int ok = 0;
             for (;;) {
+                if (nr_poll(ad_work(&st, 1, 0))) break;
                 AdEval ev; double leb;
                 double lz = log2(hypot(zhr, zhi));
                 if (st.sparse) {
@@ -1956,10 +1978,11 @@ static int ad_solve(const mpz_t* coef, const mpz_t* coefi, int n, long target_bi
     mpfr_inits2(64, pr, pi, dr, di, (mpfr_ptr)0);
     int remaining = 0;
     for (int i = 0; i < n; i++) if (!done[i]) remaining++;
-    while (remaining > 0) {
+    while (remaining > 0 && !nr_poll_stopped()) {
         int progressed = 0;
         for (int i = 0; i < n; i++) {
             if (done[i]) continue;
+            if (nr_poll(ad_work(&st, 2, P[i]))) break;
             if (iters[i]++ > max_it || P[i] > Pcap) {
                 done[i] = 1; remaining--;
                 if (uncertified) (*uncertified)++;
@@ -2031,7 +2054,7 @@ static int ad_solve(const mpz_t* coef, const mpz_t* coefi, int n, long target_bi
     free(xr); free(xi); free(P); free(iters);
     free(zr); free(zi); free(done); free(frozen);
     ad_state_free(&st);
-    return 0;
+    return nr_poll_stopped() ? -2 : 0;     /* -2: TimeConstrained / MemoryConstrained */
 }
 
 /* ------------------------------------------------------------------ *
