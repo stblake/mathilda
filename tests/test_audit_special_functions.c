@@ -975,6 +975,23 @@ static void test_wave5_more(void) {
     audit_true("BesselYZero#2", "Abs[N[BesselYZero[0, 10^6 + 1]] - 3141593.43898896] < 10^-6");
     audit_true("FunctionExpand#3", "FunctionExpand[HarmonicNumber[n]] === EulerGamma + PolyGamma[0, 1 + n]");
     audit_true("FunctionExpand#3", "FunctionExpand[ChebyshevT[n, x]] === Cos[n ArcCos[x]]");
+    /* Issue 286: the analytic continuation uses Cos[Pi n], even off the integers. */
+    audit_true("FunctionExpand#286", "FunctionExpand[Fibonacci[n]] === "
+               "(((1+Sqrt[5])/2)^n - ((1+Sqrt[5])/2)^(-n) Cos[Pi n])/Sqrt[5]");
+    audit_true("FunctionExpand#286", "FunctionExpand[LucasL[-n]] === "
+               "((1+Sqrt[5])/2)^(-n) + ((1+Sqrt[5])/2)^n Cos[Pi n]");
+    audit_true("FunctionExpand#286", "FreeQ[FunctionExpand[{Fibonacci[I],Fibonacci[n+I]}], Fibonacci]");
+    audit_true("FunctionExpand#286", "FreeQ[FunctionExpand[{LucasL[1/2],LucasL[-I]}], LucasL]");
+    audit_true("FunctionExpand#286", "FunctionExpand[{Fibonacci[n],LucasL[m]},Element[n,Integers]] === "
+               "{Fibonacci[n],FunctionExpand[LucasL[m]]}");
+    audit_true("FunctionExpand#286", "Abs[N[FunctionExpand[Fibonacci[I]]] - N[Fibonacci[I]]] < 10^-12");
+    audit_true("FunctionExpand#286", "Abs[N[FunctionExpand[LucasL[1/2]]] - Sqrt[(1+Sqrt[5.])/2]] < 10^-12");
+    audit_true("FunctionExpand#286", "FunctionExpand[Fibonacci[n,x]] === "
+               "(((x+Sqrt[4+x^2])/2)^n - ((x+Sqrt[4+x^2])/2)^(-n) Cos[Pi n])/Sqrt[4+x^2]");
+    audit_true("FunctionExpand#286", "FunctionExpand[LucasL[n,x]] === "
+               "((x+Sqrt[4+x^2])/2)^n + ((x+Sqrt[4+x^2])/2)^(-n) Cos[Pi n]");
+    audit_true("FunctionExpand#286", "FunctionExpand[{Fibonacci[-5],LucasL[-5]}] === {5,-11}");
+    audit_true("FunctionExpand#286", "FunctionExpand[Fibonacci[n],Element[n,Integers]] === Fibonacci[n]");
     audit_true("FunctionExpand#3", "FunctionExpand[GoldenRatio] === (1 + Sqrt[5])/2");
     audit_true("CubeRoot#3", "Integrate[CubeRoot[x], x] === 3/4 x Surd[x, 3]");
     audit_true("CubeRoot#3", "Integrate[x^2 Surd[x, 5], x] === 5/16 x^3 Surd[x, 5]");
