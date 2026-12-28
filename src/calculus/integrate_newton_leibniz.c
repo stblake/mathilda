@@ -193,16 +193,154 @@ static bool nl_has_x_denominator(const Expr* e, const Expr* x) {
  * form a complex logarithm takes in real form.  It jumps by Pi wherever the
  * quotient's denominator crosses zero, so F(b) - F(a) is wrong when that
  * happens inside (a, b) -- the antiderivative is only piecewise continuous.
- * Same fingerprint class as nl_has_arctrig_over_pole: validate before trusting. */
-static bool nl_has_arctan_of_quotient(const Expr* e, const Expr* x) {
+ * Same fingerprint class as nl_has_arctrig_over_pole: validate before trusting
+ * -- unless its poles are proved absent from (a, b), nl_arctan_quotient_hazard
+ * below. */
+
+/* ---- the ArcTan-of-a-quotient hazard, decided exactly (issue #273) --------
+ *
+ * ArcTan[u] (one argument) is continuous wherever u is finite, so it can jump
+ * only at a pole of u; for u algebraic in x (Plus, Times, rational powers, and
+ * x-free factors) a pole is a zero of the base of a negative power.  When every
+ * such base is PROVED nonvanishing on the open interval (a, b) -- Reduce of
+ * base == 0 && a < x < b && assumptions, over every variable it names, is
+ * False -- the kernel is continuous there and no numeric cross-check is
+ * needed.  That cross-check cannot run on a symbolic parameter, so the
+ * semicircle Integrate[Sqrt[1 + a - y^2], {y, -Sqrt[1 + a], Sqrt[1 + a]},
+ * Assumptions -> a > 0] (and the same on {-1, 1}) stayed unevaluated: its
+ * antiderivative's ArcTan[y/Sqrt[1 + a - y^2]] has its poles at the endpoints,
+ * which the one-sided endpoint limits handle. */
+static bool nl_is_algebraic_in(const Expr* e, const Expr* x) {
+    if (!contains_symbol(e, x)) return true;
+    if (e->type == EXPR_SYMBOL) return true;
+    if (e->type != EXPR_FUNCTION) return true;
+    if (head_name_is(e, "Plus") || head_name_is(e, "Times")) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!nl_is_algebraic_in(e->data.function.args[i], x)) return false;
+        return true;
+    }
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2) {
+        const Expr* ex = e->data.function.args[1];
+        bool rat = ex->type == EXPR_INTEGER ||
+                   (head_name_is(ex, "Rational") && ex->data.function.arg_count == 2);
+        return rat && nl_is_algebraic_in(e->data.function.args[0], x);
+    }
+    return false;
+}
+
+/* The bases of the negative powers in `e` that depend on x, appended. */
+static void nl_neg_power_bases(const Expr* e, const Expr* x, Expr*** v, size_t* n) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2) {
+        const Expr* ex = e->data.function.args[1];
+        bool neg = (ex->type == EXPR_INTEGER && ex->data.integer < 0) ||
+                   (head_name_is(ex, "Rational") && ex->data.function.arg_count == 2 &&
+                    ex->data.function.args[0]->type == EXPR_INTEGER &&
+                    ex->data.function.args[0]->data.integer < 0);
+        if (neg && contains_symbol(e->data.function.args[0], x)) {
+            *v = realloc(*v, (*n + 1) * sizeof(Expr*));
+            (*v)[(*n)++] = expr_copy(e->data.function.args[0]);
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        nl_neg_power_bases(e->data.function.args[i], x, v, n);
+}
+
+/* The distinct non-numeric symbol leaves of `e` (not heads), appended: the
+ * variables a Reduce certificate quantifies over. */
+static void nl_collect_param_syms(const Expr* e, Expr*** v, size_t* n) {
+    if (!e) return;
+    if (e->type == EXPR_SYMBOL) {
+        if (expr_is_numeric_quantity((Expr*)e)) return;
+        const char* nm = e->data.symbol.name;
+        if (!strcmp(nm, "True") || !strcmp(nm, "False") || !strcmp(nm, "Infinity")) return;
+        for (size_t i = 0; i < *n; i++) if ((*v)[i]->data.symbol.name == nm) return;
+        *v = realloc(*v, (*n + 1) * sizeof(Expr*));
+        (*v)[(*n)++] = expr_copy((Expr*)e);
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        nl_collect_param_syms(e->data.function.args[i], v, n);
+}
+
+/* g (x-dependent, algebraic) proved to have no zero with x in (a, b). */
+static bool nl_proved_nonvanishing(const Expr* g, const Expr* x, Expr* a, Expr* b,
+                                   Expr* assumptions) {
+    /* A radical vanishes where its radicand does: reduce to the radicand. */
+    while (head_name_is(g, "Power") && g->data.function.arg_count == 2)
+        g = g->data.function.args[0];
+    Expr* conds = mk_fn2("Equal", expr_copy((Expr*)g), expr_new_integer(0));
+    if (!is_neg_infinity_form(a))
+        conds = mk_fn2("And", conds, mk_fn2("Less", expr_copy(a), expr_copy((Expr*)x)));
+    if (!is_infinity_sym(b))
+        conds = mk_fn2("And", conds, mk_fn2("Less", expr_copy((Expr*)x), expr_copy(b)));
+    if (assumptions) conds = mk_fn2("And", conds, expr_copy(assumptions));
+    /* every variable: x and the parameters (non-numeric symbol leaves) */
+    Expr** syms = NULL; size_t ns = 0;
+    nl_collect_param_syms(conds, &syms, &ns);
+    Expr* vs = expr_new_function(mk_sym("List"), syms, ns);
+    free(syms);
+    mth_msg_suppress_push();
+    unsigned long fired = mth_msg_fired_count();
+    Expr* r = eval_take(mk_fn3("Reduce", conds, vs, mk_sym("Reals")));
+    mth_msg_fired_restore(fired);
+    mth_msg_suppress_pop();
+    bool ok = r && r->type == EXPR_SYMBOL && strcmp(r->data.symbol.name, "False") == 0;
+    if (r) expr_free(r);
+    return ok;
+}
+
+/* nl_has_arctan_of_quotient, with each candidate's poles tested: true unless
+ * every ArcTan / ArcCot of an x-quotient in F is proved continuous on (a, b). */
+/* a < b proved (numerically for numeric bounds, else by Refine under the
+ * assumptions): the open interval (a, b) of the certificate is the range, and
+ * the endpoint limits approach a from above and b from below.  Without it
+ * the range may be reversed -- Integrate[Sqrt[s^2 - x^2], {x, 0, s}] for an
+ * unconstrained s -- where (a, b) is empty and the certificate vacuous. */
+static bool nl_forward_range(Expr* a, Expr* b, Expr* assumptions) {
+    if (is_neg_infinity_form(a) || is_infinity_sym(b)) return true;
+    Expr* call = assumptions ? mk_fn2("Refine", mk_fn2("Less", expr_copy(a), expr_copy(b)),
+                                      expr_copy(assumptions))
+                             : mk_fn1("Refine", mk_fn2("Less", expr_copy(a), expr_copy(b)));
+    Expr* r = eval_take(call);
+    bool ok = r && r->type == EXPR_SYMBOL && strcmp(r->data.symbol.name, "True") == 0;
+    if (r) expr_free(r);
+    return ok;
+}
+
+static bool nl_arctan_quotient_hazard(const Expr* e, const Expr* x, Expr* a, Expr* b,
+                                      Expr* assumptions);
+
+/* Entry: the per-kernel certificate needs a proved forward range. */
+static bool nl_arctan_quotient_hazard_top(const Expr* F, const Expr* x, Expr* a, Expr* b,
+                                          Expr* assumptions) {
+    if (!nl_has_x_denominator(F, x)) return false;
+    bool fwd = nl_forward_range(a, b, assumptions);
+    return nl_arctan_quotient_hazard(F, x, fwd ? a : NULL, fwd ? b : NULL, assumptions);
+}
+
+static bool nl_arctan_quotient_hazard(const Expr* e, const Expr* x, Expr* a, Expr* b,
+                                      Expr* assumptions) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     if ((head_name_is(e, "ArcTan") || head_name_is(e, "ArcCot")) &&
         e->data.function.arg_count == 1 &&
-        nl_has_x_denominator(e->data.function.args[0], x))
-        return true;
-    if (nl_has_arctan_of_quotient(e->data.function.head, x)) return true;
+        nl_has_x_denominator(e->data.function.args[0], x)) {
+        const Expr* u = e->data.function.args[0];
+        if (!a || !b || !nl_is_algebraic_in(u, x)) return true;   /* no certificate */
+        Expr** bs = NULL; size_t nb = 0;
+        nl_neg_power_bases(u, x, &bs, &nb);
+        bool hazard = nb == 0;
+        for (size_t i = 0; i < nb; i++) {
+            if (!hazard && !nl_proved_nonvanishing(bs[i], x, a, b, assumptions)) hazard = true;
+            expr_free(bs[i]);
+        }
+        free(bs);
+        if (hazard) return true;
+    }
+    if (nl_arctan_quotient_hazard(e->data.function.head, x, a, b, assumptions)) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (nl_has_arctan_of_quotient(e->data.function.args[i], x)) return true;
+        if (nl_arctan_quotient_hazard(e->data.function.args[i], x, a, b, assumptions)) return true;
     return false;
 }
 
@@ -2717,7 +2855,7 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
      * radicand vanishes inside (a,b) all mean F could carry an uncorrected
      * branch jump and must be cross-checked. */
     bool F_triggers = nl_has_step_head(F, x) || nl_has_arctrig_over_pole(F, x)
-                      || nl_has_arctan_of_quotient(F, x)
+                      || nl_arctan_quotient_hazard_top(F, x, a, b, assumptions)
                       || nl_find_radical_hazard(F, x, a, b)
                       || nl_has_exp_polylog(F, x)
                       || nl_has_elliptic_head(F, x);

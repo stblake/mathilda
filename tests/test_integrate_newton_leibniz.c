@@ -565,6 +565,26 @@ static void test_algebraic_endpoint_side(void) {
              "-(54*I) (I Pi + Log[4 Sqrt[3]])");
 }
 
+/* Issue #273: an ArcTan of an x-quotient in the antiderivative is a jump
+ * hazard only at a zero of a denominator base inside (a, b); when Reduce
+ * proves there is none, under the assumptions and on a proved forward range,
+ * no numeric cross-check (impossible with a symbolic parameter) is needed. */
+static void test_arctan_quotient_certificate(void) {
+    check_eq("Integrate[Sqrt[1 + a - y^2], {y, -Sqrt[1 + a], Sqrt[1 + a]}, Assumptions -> a > 0]",
+             "1/2 (1 + a) Pi");
+    check_eq("Integrate[Sqrt[1 + a - y^2], {y, -1, 1}, Assumptions -> a > 0]",
+             "Sqrt[a] + (1 + a) ArcTan[1/Sqrt[a]]");
+    check_eq("Integrate[Sqrt[a + b - y^2], {y, -Sqrt[a + b], Sqrt[a + b]}, Assumptions -> a > 0 && b > 0]",
+             "1/2 (a + b) Pi");
+    check_eq("Integrate[y^2 Sqrt[1 + a - y^2], {y, -Sqrt[1 + a], Sqrt[1 + a]}, Assumptions -> a > 0]",
+             "1/8 (1 + a)^2 Pi");
+    /* an unproved orientation keeps the hazard: the sign-aware answer */
+    check_eq("Integrate[Sqrt[s^2 - x^2], {x, 0, s}]", "1/4 Pi s Sqrt[s^2]");
+    /* a pole inside the range is still found */
+    check_eq("Quiet[Integrate[Sqrt[1 - x^2]/x, {x, -1, 1}]]",
+             "Integrate[Sqrt[1 - x^2]/x, {x, -1, 1}]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -602,6 +622,7 @@ int main(void) {
     TEST(test_nl_pythagorean_symbolic_coefficient);
     TEST(test_limit_names_variable);
     TEST(test_algebraic_endpoint_side);
+    TEST(test_arctan_quotient_certificate);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }

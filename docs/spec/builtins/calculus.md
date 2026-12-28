@@ -4964,6 +4964,14 @@ exposed explicitly as `Integrate\`NewtonLeibniz[f, {x, xmin, xmax}]` and as
    A symbolic-exponent boundary value `0^e` is settled by `Refine` under the
    assumptions (`Integrate[x^n, {x, 0, 1}, Method -> "NewtonLeibniz",
    Assumptions -> n > -1] = 1/(1 + n)`).
+4. **Continuity of an `ArcTan` of a quotient (issue #273).** `ArcTan[u]` in `F`
+   with `u` algebraic in `x` can jump only at a zero of the base of a negative
+   power in `u`. On a range proved forward under the assumptions, `Reduce` of
+   `base == 0 && a < x < b && assumptions` over every variable either proves
+   there is no such zero, or the value goes to the numeric cross-check, which a
+   symbolic parameter rules out. So `Integrate[Sqrt[1 + a - y^2], {y, -Sqrt[1 + a],
+   Sqrt[1 + a]}, Assumptions -> a > 0]` is `(1 + a) Pi/2`, whose `ArcTan[y/Sqrt[1 + a - y^2]]`
+   has its poles at the endpoints.
 
 `Integrate[f, {x, a, b}, {y, c, d}, …]` gives the iterated multiple integral,
 reduced innermost-first (the last spec is the inner integral), so an inner
