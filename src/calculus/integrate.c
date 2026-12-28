@@ -41,6 +41,7 @@
 #include "integrate_linratiorad.h"
 #include "integrate_chebychev.h"
 #include "integrate_fresnel.h"
+#include "integrate_gaussian.h"
 #include "integrate_gammapower.h"
 #include "integrate_logbyparts.h"
 #include "integrate_jeffrey.h"
@@ -5313,6 +5314,15 @@ static Expr* integrate_definite(Expr* res) {
              * other integrand. */
             if (!r && (mech == METHOD_AUTOMATIC || mech == METHOD_PIECEWISE))
                 r = integrate_piecewise_try(cur, x, a, b, assumptions);
+            /* Polynomial times Gaussians (issue #270): the endpoint values of
+             * the completed square, with the convergence condition Re[A] > 0
+             * decided under the assumptions.  Ahead of residue / Newton-Leibniz
+             * / the table stages, which ground for seconds on a symbolic or
+             * transcendental coefficient in front of the square. */
+            if (!r && mech == METHOD_AUTOMATIC && integrate_gaussian_gate(cur, x)) {
+                r = integrate_gaussian_definite_try(cur, x, a, b, assumptions);
+                DEFINITE_STOP_IF_DIVERGENT();
+            }
             /* An integrand carrying an arbitrary/undefined function cannot be
              * closed by the improper/parametric methods; under Automatic they
              * are skipped for it (they churn for seconds before declining),
@@ -5746,7 +5756,7 @@ typedef enum {
     IP_GOURSAT, IP_PMS, IP_ROACH, IP_RISCHEARLY, IP_SPECIALBYPARTS, IP_EXPREWRITE, IP_RESUMED,
     IP_TRAGERNESTED, IP_BERTRAND, IP_GUNTHER, IP_TRAGERCONST,
     IP_RESUMEDBRONSTEIN, IP_RESUMEDNESTED, IP_RESUMEDCONST,
-    IP_ELLIPTICTRIG, IP_SAWTOOTH,
+    IP_ELLIPTICTRIG, IP_SAWTOOTH, IP_GAUSSIAN,
     IP_NSTAGES
 } IntegrateProfStage;
 
@@ -5761,7 +5771,7 @@ static const char* const ip_stage_name[IP_NSTAGES] = {
     "17b Trager resumed", "16a Trager (nested radicals)", "08a Bertrand",
     "08a+ GeneralisedGunther", "18b Trager (algebraic constants)",
     "17c Bronstein resumed", "17d Trager (nested) resumed", "21 Trager (constants) resumed",
-    "01c EllipticTrig", "01d InverseTrigSawtooth"
+    "01c EllipticTrig", "01d InverseTrigSawtooth", "07b Gaussian"
 };
 
 /* The public name of each stage, the value of Integrate`$LastCascadeStage
@@ -5781,7 +5791,7 @@ static const char* const ip_stage_public[IP_NSTAGES] = {
     "TragerResumed", "TragerNested", "Bertrand",
     "GeneralisedGunther", "TragerConstants",
     "BronsteinResumed", "TragerNestedResumed", "TragerConstantsResumed",
-    "EllipticTrig", "InverseTrigSawtooth"
+    "EllipticTrig", "InverseTrigSawtooth", "Gaussian"
 };
 
 /* Integrate`$LastCascadeStage bookkeeping, outermost Automatic frame only:
@@ -6458,6 +6468,104 @@ static Expr* intg_exponent_split(const Expr* f, const Expr* x) {
     return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ kv, gv }, 2);
 }
 
+/* ---- variable-free factors out of a definite integral (issue #270) ----
+ *
+ * exp(A + B) = exp(A) exp(B): the part A of an exponent that is free of every
+ * integration variable, found at any depth of the exponent as written (a sum,
+ * and a variable-free multiple of a sum: -Pi ((x - 6)^2 + (y - 3)^2) gives
+ * A = -Pi (y - 3)^2 and B = -Pi (x - 6)^2, without expanding either), moves
+ * into a constant factor with the variable-free factors of the integrand.
+ * The cascade then sees the integrand with no constant in it: the stages that
+ * complete a square, read a Mellin exponent or take limits at the endpoints
+ * never carry the parameters of the constant through their algebra. */
+static bool ixs_free(const Expr* e, Expr* const* vars, size_t nv) {
+    for (size_t i = 0; i < nv; i++) if (ies_has(e, vars[i])) return false;
+    return true;
+}
+
+/* u = A + B with A variable-free; *A, *B owned (unevaluated sums). */
+static void ixs_split_exponent(const Expr* u, Expr* const* vars, size_t nv, Expr** A, Expr** B) {
+    if (ixs_free(u, vars, nv)) { *A = expr_copy((Expr*)u); *B = expr_new_integer(0); return; }
+    if (head_is(u, SYM_Plus)) {
+        size_t n = u->data.function.arg_count;
+        Expr** as = malloc(n * sizeof(Expr*));
+        Expr** bs = malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++)
+            ixs_split_exponent(u->data.function.args[i], vars, nv, &as[i], &bs[i]);
+        *A = expr_new_function(expr_new_symbol(SYM_Plus), as, n);
+        *B = expr_new_function(expr_new_symbol(SYM_Plus), bs, n);
+        free(as); free(bs);
+        return;
+    }
+    if (head_is(u, SYM_Times)) {
+        /* c * inner, c variable-free and exactly one dependent factor */
+        size_t n = u->data.function.arg_count, dep = n, ndep = 0;
+        for (size_t i = 0; i < n; i++)
+            if (!ixs_free(u->data.function.args[i], vars, nv)) { dep = i; ndep++; }
+        if (ndep == 1) {
+            Expr *a1, *b1;
+            ixs_split_exponent(u->data.function.args[dep], vars, nv, &a1, &b1);
+            Expr** as = malloc(n * sizeof(Expr*));
+            Expr** bs = malloc(n * sizeof(Expr*));
+            for (size_t i = 0; i < n; i++) {
+                as[i] = i == dep ? a1 : expr_copy(u->data.function.args[i]);
+                bs[i] = i == dep ? b1 : expr_copy(u->data.function.args[i]);
+            }
+            *A = expr_new_function(expr_new_symbol(SYM_Times), as, n);
+            *B = expr_new_function(expr_new_symbol(SYM_Times), bs, n);
+            free(as); free(bs);
+            return;
+        }
+    }
+    *A = expr_new_integer(0);
+    *B = expr_copy((Expr*)u);
+}
+
+/* {K, g} with f == K g, K the variable-free factors of f and of its
+ * exponentials' exponents, or NULL when there is nothing to move. */
+static Expr* intg_extract_constant_factor(const Expr* f, Expr* const* vars, size_t nv) {
+    if (ixs_free(f, vars, nv)) return NULL;
+    size_t nf = head_is(f, SYM_Times) ? f->data.function.arg_count : 1;
+    Expr* const* fa = head_is(f, SYM_Times) ? f->data.function.args : (Expr* const*)&f;
+    Expr** ks = malloc(nf * sizeof(Expr*));
+    Expr** gs = malloc(nf * sizeof(Expr*));
+    size_t nk = 0, ng = 0;
+    for (size_t i = 0; i < nf; i++) {
+        const Expr* t = fa[i];
+        /* an explicit number stays with the integrand: 2 x integrates to x^2,
+         * not 2 (x^2/2) */
+        bool number = t->type == EXPR_INTEGER || t->type == EXPR_BIGINT || t->type == EXPR_REAL
+                   || head_is(t, SYM_Rational) || head_is(t, SYM_Complex);
+        if (number) { gs[ng++] = expr_copy((Expr*)t); continue; }
+        if (ixs_free(t, vars, nv)) { ks[nk++] = expr_copy((Expr*)t); continue; }
+        if (ies_is_exp(t)) {
+            Expr *A, *B;
+            ixs_split_exponent(t->data.function.args[1], vars, nv, &A, &B);
+            Expr* Av = eval_and_free(A);
+            if (Av && !(Av->type == EXPR_INTEGER && Av->data.integer == 0)) {
+                ks[nk++] = expr_new_function(expr_new_symbol(SYM_Power),
+                               (Expr*[]){ expr_new_symbol(SYM_E), Av }, 2);
+                gs[ng++] = expr_new_function(expr_new_symbol(SYM_Power),
+                               (Expr*[]){ expr_new_symbol(SYM_E), B }, 2);
+                continue;
+            }
+            if (Av) expr_free(Av);
+            expr_free(B);
+        }
+        gs[ng++] = expr_copy((Expr*)t);
+    }
+    if (nk == 0) { for (size_t i = 0; i < ng; i++) expr_free(gs[i]); free(ks); free(gs); return NULL; }
+    Expr* K = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), ks, nk));
+    Expr* g = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), gs, ng));
+    free(ks); free(gs);
+    if (!K || !g || (K->type == EXPR_INTEGER && K->data.integer == 1) || ixs_free(g, vars, nv)) {
+        if (K) expr_free(K);
+        if (g) expr_free(g);
+        return NULL;
+    }
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ K, g }, 2);
+}
+
 /* ---- symbolic bounds over a rational integrand's real poles ---- */
 static Expr* isb_f(const char* h, size_t n, Expr** a) {
     return expr_new_function(expr_new_symbol(h), a, n);
@@ -6992,8 +7100,31 @@ static int g_intg_renamed_n = 0;
 static const char* g_intg_renamed_fresh[INTG_RENAME_STACK];
 static const char* g_intg_renamed_orig[INTG_RENAME_STACK];
 
+/* The integrands moved out of their constant factor by
+ * intg_extract_constant_factor, innermost last: a message about the extracted
+ * integrand g names the integrand as the user gave it.  Owned copies, freed
+ * when the slot is reused; the depth is a TimeConstrained unwind counter. */
+#define INTG_DISP_STACK 8
+static int g_intg_disp_n = 0;
+static Expr* g_intg_disp_g[INTG_DISP_STACK];
+static Expr* g_intg_disp_f[INTG_DISP_STACK];
+static int g_intg_extracting = 0;   /* once: g has no constant factor left */
+
+static void intg_disp_push(const Expr* g, const Expr* f) {
+    if (g_intg_disp_n >= INTG_DISP_STACK) return;
+    int i = g_intg_disp_n;
+    if (g_intg_disp_g[i]) expr_free(g_intg_disp_g[i]);
+    if (g_intg_disp_f[i]) expr_free(g_intg_disp_f[i]);
+    g_intg_disp_g[i] = expr_copy((Expr*)g);
+    g_intg_disp_f[i] = expr_copy((Expr*)f);
+    g_intg_disp_n++;
+}
+
 Expr* integrate_display_form(Expr* e) {
-    Expr* out = expr_copy(e);
+    Expr* out = NULL;
+    for (int i = g_intg_disp_n - 1; i >= 0 && !out; i--)
+        if (g_intg_disp_g[i] && expr_eq(e, g_intg_disp_g[i])) out = expr_copy(g_intg_disp_f[i]);
+    if (!out) out = expr_copy(e);
     for (int i = g_intg_renamed_n - 1; i >= 0; i--) {
         if (!intg_mentions_sym(out, g_intg_renamed_fresh[i])) continue;
         Expr* orig = expr_new_symbol(g_intg_renamed_orig[i]);
@@ -7089,10 +7220,49 @@ static Expr* integrate_definite_scoped(Expr* res) {
         Expr* ri = integrate_definite_inexact_infinite(res);
         if (ri) return ri;
     }
+    /* Variable-free factors out first, the x-free parts of exponents included
+     * (see intg_extract_constant_factor): Integrate[K g, specs] = K
+     * Integrate[g, specs], for one spec or several. */
+    if (g_integrate_definite_depth == 0 && !g_intg_extracting && res->type == EXPR_FUNCTION
+        && res->data.function.arg_count >= 2) {
+        Expr* vars[16];
+        size_t nv = 0;
+        for (size_t i = 1; i < res->data.function.arg_count && nv < 16; i++) {
+            Expr* sp = res->data.function.args[i];
+            if (!head_is(sp, SYM_List) || sp->data.function.arg_count < 2
+                || sp->data.function.args[0]->type != EXPR_SYMBOL) break;
+            vars[nv++] = sp->data.function.args[0];
+        }
+        Expr* kg = nv ? intg_extract_constant_factor(res->data.function.args[0], vars, nv) : NULL;
+        if (kg) {
+            size_t n = res->data.function.arg_count;
+            Expr** a = malloc(n * sizeof(Expr*));
+            a[0] = expr_copy(kg->data.function.args[1]);
+            for (size_t i = 1; i < n; i++) a[i] = expr_copy(res->data.function.args[i]);
+            Expr* res2 = expr_new_function(expr_copy(res->data.function.head), a, n);
+            free(a);
+            int disp_saved = g_intg_disp_n;
+            intg_disp_push(kg->data.function.args[1], res->data.function.args[0]);
+            g_intg_extracting++;
+            Expr* r2 = integrate_definite_scoped(res2);
+            g_intg_extracting--;
+            g_intg_disp_n = disp_saved;
+            expr_free(res2);
+            Expr* out = r2 ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                                 (Expr*[]){ expr_copy(kg->data.function.args[0]), r2 }, 2))
+                           : NULL;
+            expr_free(kg);
+            return out;
+        }
+    }
     g_integrate_definite_depth++;
     int pin_saved = integrate_pin_set(integrate_definite_method_pinned(res));
+    unsigned long idiv0 = integrate_idiv_emitted_count();
     Expr* r = integrate_definite(res);
     g_integrate_pinned = pin_saved;
+    /* a proved divergence is final: no rewritten retry (it would only say
+     * Integrate::idiv a second time, for the rewritten integrand) */
+    bool proved_divergent = integrate_idiv_emitted_count() != idiv0;
     /* Exponent normal form, once, at the outermost definite frame.  The family
      * recognisers read an exponential's exponent as a polynomial (or Laurent
      * polynomial) in x with no constant term, so a factored exponent hides the
@@ -7102,7 +7272,7 @@ static Expr* integrate_definite_scoped(Expr* res) {
      * exponent into a constant factor K, and retry on the rest when that
      * changed the integrand.  (The evaluator would fold E^c back into the
      * exponent, so K stays outside the Integrate.) */
-    if (!r && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION
+    if (!r && !proved_divergent && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION
         && res->data.function.arg_count >= 2
         && head_is(res->data.function.args[1], SYM_List)
         && res->data.function.args[1]->data.function.arg_count == 3) {
@@ -7126,9 +7296,9 @@ static Expr* integrate_definite_scoped(Expr* res) {
         }
         if (kg) expr_free(kg);
     }
-    if (!r && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
+    if (!r && !proved_divergent && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
         r = integrate_symbolic_bounds_conditional(res);
-    if (!r && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
+    if (!r && !proved_divergent && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
         r = integrate_symbolic_bounds_rescale(res);
     g_integrate_definite_depth--;
     return r;
@@ -8127,6 +8297,14 @@ static Expr* builtin_integrate_body(Expr* res) {
              * the square (the trig sibling of the Gaussian -> Erf recognizer),
              * deterministic and diff-back verified. */
             IP_STAGE(IP_FRESNEL,      try_fresnel(effective_f, x));
+            /* Polynomial times Gaussians -> Erf by completing the square once
+             * per exponent (issue #270): closed form, no search, and the
+             * x-free part of each exponent stays one factor E^k.  Ahead of
+             * RischTranscendental, whose Erfi form with unnormalised symbolic
+             * coefficients ((5 Pi^2 + 72 Pi^3)/(5 Pi^(5/2) + 72 Pi^(7/2)))
+             * cost the definite integral of the issue 19 s of limits. */
+            if (integrate_gaussian_gate(effective_f, x))
+                IP_STAGE(IP_GAUSSIAN, integrate_gaussian_indefinite_try(effective_f, x));
             /* Symbolic power times an exponential -> incomplete Gamma.  Before the
              * general stages because they SEARCH on this shape (12.9 s to decline on
              * x^n E^(-x)); gated to a symbolic exponent, so nothing with a numeric
@@ -8711,6 +8889,8 @@ void integrate_init(void) {
      * would be deferred forever. */
     tc_register_unwind_counter(&g_integrate_definite_depth);
     tc_register_unwind_counter(&g_intg_renamed_n);
+    tc_register_unwind_counter(&g_intg_disp_n);
+    tc_register_unwind_counter(&g_intg_extracting);
     tc_register_unwind_counter(&g_integrate_pinned);
     tc_register_unwind_counter(integrate_idiv_defer_counter());
     /* Raised around speculative quadratures all over DSolve; a TimeConstrained abort

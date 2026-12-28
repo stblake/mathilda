@@ -4762,6 +4762,75 @@ In[1]:= Integrate[1/Sqrt[x^2 + 2 x + 2], x]; Integrate`VerificationStats[]
 Out[1]= {04 QuadraticRadicals -> {Pass -> 1, PassPowerExpand -> 0, Inconclusive -> 0, Fail -> 0, Skipped -> 0, Seconds -> 0.0112}}
 ```
 
+### Polynomials times Gaussians, and constants out of the integral (issue #270)
+
+**Constant factors out first.** A definite integral, with one range spec or
+several, moves every factor free of all its integration variables out before
+any method runs, and with them the variable-free part of each exponential's
+exponent: `exp(A + B) = exp(A) exp(B)`, with `A` found at any depth of the
+exponent as written (a sum, or a variable-free multiple of a sum), without
+expanding it. `-Pi ((x - 6)^2 + (y - 3)^2)` gives `A = -Pi (y - 3)^2` and
+`B = -Pi (x - 6)^2`. The integral of the rest is multiplied by the constant; a
+`ConditionalExpression` takes the factor inside. `Integrate::idiv` still names
+the integrand as given.
+
+**The Gaussian stage** (`src/calculus/integrate_gaussian.c`; indefinite cascade
+right after Fresnel, `Integrate\`$LastCascadeStage` `"Gaussian"`; definite
+cascade right after the piecewise split, ahead of residue and Newton-Leibniz).
+It owns finite sums of `K x^n E^(Q(x))` with `K` free of `x` and `Q` a quadratic
+in `x`, with any `x`-free coefficients: `Pi`, `E`, `Sqrt[2]`, symbols and
+complex numbers. Before matching:
+- the `x`-free factors are set aside;
+- `Sin`/`Cos`/`Sinh`/`Cosh` of a polynomial become exponentials, so
+  `E^(-a x^2) Cos[b x]` is two Gaussians;
+- an `x`-free base is read as `c^u = E^(u Log[c])`;
+- the exponents of the exponential factors of each term are added, so a
+  product of Gaussians is one square.
+
+Terms with the same expanded exponent are grouped and the square is completed
+once per group. With `A = -Coefficient[Q, x, 2]` and vertex
+`h = Coefficient[Q, x, 1]/(2 A)`, the constant `k = Q(h)` is found by
+substituting `h` into the exponent as written, so `x`-free parts stay one factor
+`E^k` (`E^(-Pi (y - 3)^2)`) and never enter the polynomial coefficients. The
+moments `I_m = INT t^m E^(-A t^2) dt` satisfy
+`I_m = -t^(m-1) E^(-A t^2)/(2 A) + (m - 1)/(2 A) I_(m-2)`, with
+`I_0 = Sqrt[Pi]/(2 Sqrt[A]) Erf[Sqrt[A] t]`. The antiderivative is
+`E^k (R(t) E^(-A t^2) + B Sqrt[Pi]/(2 Sqrt[A]) Erf[Sqrt[A] t])`, `t = x - h`.
+`Erf[s t]/s` is even in `s`, so this holds for every `A != 0`. A real negative
+`A` (`E^(+x^2)`) is written with `Erfi`.
+
+Definite integrals evaluate that bracket at the endpoints. At an infinite
+endpoint the bracket tends to `R -> 0` and `Erf -> +-1` exactly when
+`Re[A] > 0`, which is the convergence condition. That condition is reduced under
+the assumptions:
+- proved: dropped;
+- `Re[A] < 0` proved: `Integrate::idiv`, and the integral stays unevaluated;
+- undecided: carried as `ConditionalExpression[..., Re[a] > 0]`;
+- `Re[A] == 0` (the Fresnel line): declined to the stages that own it.
+
+Groups that share `E^k` (the two halves of a `Cosh`) are merged, so their `Erf`
+terms cancel. When the integrand is real and only `TrigToExp` made the value
+complex, `E^(r + I q)` is rewritten as `E^r (Cos[q] + I Sin[q])` (an identity
+for every value of the symbols) and the conjugate halves cancel.
+
+```
+Integrate[(x + y) E^(-Pi ((x - 6)^2 + (y - 3)^2)), {x, 0, Infinity}]
+  = (1/(2 E^(36 Pi) Pi) + (6 + y) (1 + Erf[6 Sqrt[Pi]])/2)/E^(Pi (-3 + y)^2)   (* 1 ms; was 23 s *)
+Integrate[(x + y) E^(-a ((x - 6)^2 + (y - 3)^2)), {x, 0, Infinity}, Assumptions -> a > 0]
+  = (1/(2 a E^(36 a)) + Sqrt[Pi] (6 + y) (1 + Erf[6 Sqrt[a]])/(2 Sqrt[a]))/E^(a (-3 + y)^2)   (* was > 60 s *)
+Integrate[x E^(-(x - 1)^2) Sin[b x], {x, -Infinity, Infinity}, Assumptions -> b > 0]
+  = Sqrt[Pi] (b Cos[b] + 2 Sin[b])/(2 E^(b^2/4))                 (* was unevaluated after 20 s *)
+Integrate[E^(-Pi x^2) Cosh[x], {x, 0, Infinity}]             = E^(1/(4 Pi))/2
+Integrate[E^(-a (x - 1)^2), {x, -Infinity, Infinity}]        = ConditionalExpression[Sqrt[Pi]/Sqrt[a], Re[a] > 0]
+Integrate[x^2 E^(-a x^2 + b x), x]
+  = -E^(b x - a x^2) (b + 2 a x)/(4 a^2) + (2 a + b^2) E^(b^2/(4 a)) Sqrt[Pi] Erf[(-b + 2 a x)/(2 Sqrt[a])]/(8 a^(5/2))
+```
+
+Tests: `tests/test_integrate_gaussian.c` covers the issue's input and its exact
+form, 25 nearby classes, double integrals, antiderivatives, and the divergent
+and conditional cases. Every value is checked against a 30-digit `NIntegrate`,
+within a time bound.
+
 ### The variable of a definite integral is local (issue #225; v0.7476)
 
 The variable of `Integrate[f, {x, a, b}]` belongs to the integrand (and to the
@@ -8204,7 +8273,7 @@ numbers. Most are the `Method -> "..."` name of the stage's algorithm.
 | rational functions | `"BronsteinRational"` |
 | linear / quadratic / linear-ratio radicals | `"LinearRadicals"`, `"QuadraticRadicals"`, `"LinearRatioRadicals"` |
 | Chebychev binomials (both slots) | `"ChebychevAlgebraic"` |
-| Fresnel, Gamma power | `"Fresnel"`, `"GammaPower"` |
+| Fresnel, Gaussian, Gamma power | `"Fresnel"`, `"Gaussian"`, `"GammaPower"` |
 | Bertrand, GeneralisedGunther, early Trager, Bronstein | `"Bertrand"`, `"GeneralisedGunther"`, `"Trager"`, `"Bronstein"` |
 | early Risch probe, recursive Risch | `"RischTranscendentalEarly"`, `"RischTranscendental"` |
 | linearity, linear-argument substitution, Weierstrass | `"Linearity"`, `"LinearArgument"`, `"Weierstrass"` |

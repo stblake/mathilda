@@ -1012,8 +1012,12 @@ int* integrate_idiv_defer_counter(void) { return &g_idiv_hold; }
 /* Emit the Mathematica-style Integrate::idiv warning to stderr, naming the
  * integrand and interval.  Shared (declared in the header) so other definite
  * mechanisms can report divergence with the same diagnostic. */
+static unsigned long g_idiv_emitted = 0;
+unsigned long integrate_idiv_emitted_count(void) { return g_idiv_emitted; }
+
 void integrate_emit_idiv(Expr* f, Expr* a, Expr* b) {
     if (g_idiv_hold > 0) { g_idiv_pending = true; return; }
+    g_idiv_emitted++;
     f = integrate_display_form(f);
     a = integrate_display_form(a);
     b = integrate_display_form(b);

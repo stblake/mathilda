@@ -1171,6 +1171,7 @@ set(COMMON_SRC
     ../src/calculus/integrate_linratiorad.c
     ../src/calculus/integrate_chebychev.c
     ../src/calculus/integrate_fresnel.c
+    ../src/calculus/integrate_gaussian.c
     ../src/calculus/integrate_gammapower.c
     ../src/calculus/integrate_jeffrey.c
     ../src/calculus/integrate_linarg.c
@@ -3078,6 +3079,9 @@ add_test(NAME cherry_polylog_exp_tests COMMAND cherry_polylog_exp_tests)
 add_executable(integrate_fresnel_tests test_integrate_fresnel.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_fresnel_tests PRIVATE ../src ../src/calculus)
 add_test(NAME integrate_fresnel_tests COMMAND integrate_fresnel_tests)
+add_executable(integrate_gaussian_tests test_integrate_gaussian.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_gaussian_tests PRIVATE ../src ../src/calculus)
+add_test(NAME integrate_gaussian_tests COMMAND integrate_gaussian_tests)
 add_executable(integrate_gammapower_tests test_integrate_gammapower.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_gammapower_tests PRIVATE ../src ../src/calculus)
 add_test(NAME integrate_gammapower_tests COMMAND integrate_gammapower_tests)

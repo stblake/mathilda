@@ -246,24 +246,25 @@ static void test_definite_never_nonelem(void) {
     check_prints("Integrate[1/(1 + (x - Tan[x])^2), {x, 0, 1}]", "nonelem", 0);
     check_prints("Integrate[x^x, {x, 1, 2}]", "nonelem", 0);
     check_prints("Integrate[x^x, {x, 0, Infinity}]", "nonelem", 0);
-    check_prints("Integrate[Exp[x^2] Sin[x], {x, a, b}]", "nonelem", 0);
+    /* (Exp[x^3]: Exp[x^2] Sin[x] has an Erfi antiderivative since issue #270) */
+    check_prints("Integrate[Exp[x^3] Sin[x], {x, a, b}]", "nonelem", 0);
     check_prints("Integrate[Sin[x - 1/x]/(x - 1/x), {x, -Infinity, Infinity}]", "::", 0);
     check_prints("Integrate[1/Sqrt[x^3 + 1], {x, 0, 1}, Method -> \"Trager\"]", "nonelem", 0);
-    check_prints("Integrate[Exp[x^2] Sin[x], {x, 0, 1}, Method -> \"Bronstein\"]", "nonelem", 0);
-    check_prints("Integrate[Exp[x^2] Sin[x], {x, 0, 1}, Method -> \"RischTranscendental\"]",
+    check_prints("Integrate[Exp[x^3] Sin[x], {x, 0, 1}, Method -> \"Bronstein\"]", "nonelem", 0);
+    check_prints("Integrate[Exp[x^3] Sin[x], {x, 0, 1}, Method -> \"RischTranscendental\"]",
                  "nonelem", 0);
-    check_prints("Integrate[Exp[x^2] Sin[x], {x, 0, 1}, Method -> \"ParallelMixedTower\"]",
+    check_prints("Integrate[Exp[x^3] Sin[x], {x, 0, 1}, Method -> \"ParallelMixedTower\"]",
                  "nonelem", 0);
     /* a multiple integral and a complex line */
     check_prints("Integrate[x^x y, {x, 1, 2}, {y, 0, 1}]", "nonelem", 0);
-    check_prints("Integrate[Exp[x^2] Sin[x], {x, 0, 1 + I}]", "nonelem", 0);
+    check_prints("Integrate[Exp[x^3] Sin[x], {x, 0, 1 + I}]", "nonelem", 0);
     /* Check sees nothing to fail */
     check_true("Check[Integrate[x^x, {x, 1, 2}], failed] === Integrate[x^x, {x, 1, 2}]");
     check_true("Check[Integrate[1/Sqrt[x^3 + 1], {x, 0, 1}, Method -> \"Trager\"], failed] =!= failed");
 
     /* the indefinite integral keeps its message, Check and Quiet unchanged */
     check_prints("Integrate[x^x, x]", "Integrate::nonelem", 1);
-    check_prints("Integrate[Exp[x^2] Sin[x], x]", "Integrate::nonelem", 1);
+    check_prints("Integrate[Exp[x^3] Sin[x], x]", "Integrate::nonelem", 1);
     check_prints("Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\"]", "Integrate::nonelem", 1);
     check_prints("Integrate[1/(1 + (x + Tan[x])^2), x]", "Integrate::nonelem", 1);
     check_prints("Quiet[Integrate[x^x, x]]", "nonelem", 0);
@@ -273,7 +274,7 @@ static void test_definite_never_nonelem(void) {
     check_prints("Integrate[x^x, {x, 1, 2}]; Integrate[x^x, x]", "Integrate::nonelem", 1);
     /* ...even in the same command, where the definite call's Newton-Leibniz
      * probe recorded the failure in the per-command memo (a silent record) */
-    check_prints("{Integrate[Exp[x^2] Cos[2 x], {x, 0, 1}], Integrate[Exp[x^2] Cos[2 x], x]}",
+    check_prints("{Integrate[Exp[x^3] Cos[2 x], {x, 0, 1}], Integrate[Exp[x^3] Cos[2 x], x]}",
                  "Integrate::nonelem", 1);
 }
 

@@ -78,6 +78,9 @@ bool nl_numeric_is_complex_as(Expr* e, Expr* as);
  * mechanisms (e.g. the residue method) report a conclusively divergent
  * integral with the same diagnostic. */
 void integrate_emit_idiv(Expr* f, Expr* a, Expr* b);
+/* How many Integrate::idiv messages integrate_emit_idiv has said (not held):
+ * a caller compares two readings to learn whether a call proved divergence. */
+unsigned long integrate_idiv_emitted_count(void);
 
 /* Hold the idiv diagnostic of one cascade region.  Under PrincipalValue the
  * Newton-Leibniz stage reports idiv when it cannot form the PV, but a later

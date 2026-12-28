@@ -59,7 +59,7 @@ static void test_no_spurious_nonelem(void) {
     assert_eval_hard("Quiet[Check[Integrate[x^x, {x, 1, 2}], failed]] === "
                      "Integrate[x^x, {x, 1, 2}]", "True");
     /* The indefinite surface is unchanged: a proved decline still speaks. */
-    assert_eval_hard("Check[Integrate[Exp[x^2] Sin[x], x], failed]", "failed");
+    assert_eval_hard("Check[Integrate[Exp[x^3] Sin[x], x], failed]", "failed");
 }
 
 /* Assert Simplify[<expr> - <expected>, <assum>] === 0. */
