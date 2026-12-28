@@ -4800,7 +4800,14 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 }
 #endif
                 }
-                Expr* down = (up || nofire || ovf_no_rules) ? NULL : apply_down_values_def(hdef, res);
+                /* Let the layout walker try tagged rules first, once, even
+                 * for a direct MakeBoxes call with an explicit form. */
+                bool box_layout = head_name == SYM_MakeBoxes && hdef &&
+                    hdef->builtin_func == builtin_makeboxes &&
+                    (argc == 1 || (argc == 2 && res->data.function.args[1]->type == EXPR_SYMBOL &&
+                     (res->data.function.args[1]->data.symbol.name == SYM_StandardForm ||
+                      res->data.function.args[1]->data.symbol.name == SYM_TraditionalForm)));
+                Expr* down = (up || nofire || ovf_no_rules || box_layout) ? NULL : apply_down_values_def(hdef, res);
                 if (dep_frame) {
                     /* A message a builtin emitted from C is an effect a reused
                      * verdict would no longer produce. */

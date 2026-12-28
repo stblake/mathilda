@@ -6745,7 +6745,7 @@ Expr* builtin_toexpression(Expr* res) {
             box_form = form;
     } else if (argc == 1 && lb_is_box(input)) box_form = SYM_StandardForm;
     if (box_form) {
-        Expr* e = lb_read_boxes(input, box_form);
+        Expr* e = lb_read_boxes(input, box_form, true);
         if (e) return argc == 3
             ? expr_new_function(expr_copy(res->data.function.args[2]), &e, 1) : e;
         if (lb_is_box(input)) {

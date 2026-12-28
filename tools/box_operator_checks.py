@@ -69,6 +69,12 @@ def operators(src: Path) -> dict[str, str]:
         BlankNullSequence="BlankNullSequence[]", TagSetDelayed="TagSetDelayed[a,b,c]",
         TagUnset="TagUnset[a,b]", Inequality="a<b<=c",
     )
+    cases.update(
+        MatrixForm="MatrixForm[{{a,b}}]", TableForm="TableForm[{{a,b}}]",
+        Grid="Grid[{{a,b}}]", Column="Column[{a,b}]", Row="Row[{a,b}]",
+        PiecewiseCases="Piecewise[{{a,b>0}},c]", Style="Style[a+b,Bold]",
+        Superscript="Superscript[a,b]", Invisible="Invisible[a+b]",
+    )
     return cases
 
 
