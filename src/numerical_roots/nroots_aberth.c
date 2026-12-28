@@ -67,21 +67,30 @@ static void aberth_initial_points(const NrPoly* p, ncpx* roots, mpfr_prec_t wp) 
     }
 
     /* Walk hull edges; each edge of horizontal length dk seeds dk points on a
-     * circle of radius exp((l_a - l_b)/dk). */
+     * circle of radius exp((l_a - l_b)/dk).  The radius is formed in MPFR:
+     * this engine is the fallback for polynomials whose root radii leave the
+     * double range (10^-1000 x^3 + x - 1), where exp() in double overflowed
+     * to inf and every iterate became NaN. */
     int idx = 0;
     double sigma = 0.7;   /* global rotation, keeps starts off the real axis */
+    mpfr_t rr;
+    mpfr_init2(rr, wp);
     for (int e = 0; e + 1 < hn; e++) {
         int ia = hull[e], ib = hull[e + 1];
         int dk = kk[ib] - kk[ia];
         if (dk <= 0) continue;
-        double r = exp((lk[ia] - lk[ib]) / (double)dk);
+        mpfr_set_d(rr, (lk[ia] - lk[ib]) / (double)dk, MPFR_RNDN);
+        mpfr_exp(rr, rr, MPFR_RNDN);
         double edgephase = 2.0 * M_PI * (double)e / (double)(n > 0 ? n : 1);
         for (int t = 0; t < dk && idx < n; t++) {
             double theta = (2.0 * M_PI / (double)dk) * (double)t + sigma + edgephase;
-            ncpx_set_d(&roots[idx], r * cos(theta), r * sin(theta));
+            ncpx_set_d(&roots[idx], cos(theta), sin(theta));
+            mpfr_mul(roots[idx].re, roots[idx].re, rr, MPFR_RNDN);
+            mpfr_mul(roots[idx].im, roots[idx].im, rr, MPFR_RNDN);
             idx++;
         }
     }
+    mpfr_clear(rr);
     /* Defensive: if rounding left points unfilled, scatter them on a unit
      * circle (should not happen for a deflated polynomial). */
     for (; idx < n; idx++) {
@@ -159,10 +168,13 @@ int nr_aberth(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp) {
 
             ncpx_sub(&roots[i], &roots[i], &w);
 
+            /* Relative step test: a floor of 1 made it absolute below
+             * |z| = 1, so a root of modulus 10^-600 was "converged" at its
+             * starting point. */
             ncpx_abs(wabs, &w);
             ncpx_abs(zabs, &roots[i]);
-            mpfr_set_ui(bound, 1, MPFR_RNDN);
-            if (mpfr_cmp(zabs, bound) > 0) mpfr_set(bound, zabs, MPFR_RNDN);
+            mpfr_set(bound, zabs, MPFR_RNDN);
+            if (mpfr_zero_p(bound)) mpfr_set_ui(bound, 1, MPFR_RNDN);
             mpfr_mul(bound, bound, tol, MPFR_RNDN);
             if (mpfr_cmp(wabs, bound) <= 0) done[i] = 1;
         }

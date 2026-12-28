@@ -432,6 +432,92 @@ static void test_quadratic_closed_form(void) {
     ASSERT_TRUE("Length[NSolve[(0.5 + t 0.6 - 1)^2 + (0.1 + t 0.8 - 1)^2 == 1/9, t, Reals]] == 2");
 }
 
+
+/* ---------------------------------------------------------------------- */
+/* Item: roots far from modulus 1.  The answer is checked against the closed
+ * form, or against the 40-digit solve of the same exact (dyadic) polynomial;
+ * a machine answer outside [$MinMachineNumber, $MaxMachineNumber] is the
+ * 53-bit MPFR of that value, never 0. or Infinity. */
+static void test_extreme_root_scales(void) {
+    /* 1.*^200 x^2 - 1.*^-200: the clustering floor 1 merged +-1.*^-200 into 0. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[1.*^200 x^2 - 1.*^-200 == 0, x]}, "
+                "Length[r] == 2 && Max[Abs[r 10^200 - {-1, 1}]] < 10^-14]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[x^2 - 1.*^-40 == 0, x])[[All, 2]]}, "
+                "Max[Abs[r 10^20 - {-1, 1}]] < 10^-14]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[1.*^-300 x^2 - 1.*^300 == 0, x]}, "
+                "Max[Abs[r 10^-300 - {-1, 1}]] < 10^-14]");
+    /* Below DBL_MIN: a machine-precision MPFR, not 0. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[10^400 x - 1 == 0, x]}, "
+                "Length[r] == 1 && Abs[r[[1]] 10^400 - 1] < 10^-15 && "
+                "Precision[r[[1]]] === MachinePrecision]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^5 - 10^-2000 == 0, x, Reals]}, "
+                "Length[r] == 1 && Abs[r[[1]] 10^400 - 1] < 10^-15]");
+    /* Multi-scale: roots 1 and +-10^500 I; +-10^-600 I next to -10^600. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[10^-1000 x^3 + x - 1 == 0, x]}, "
+                "Length[r] == 3 && Abs[r[[1]] - 1] < 10^-15 && "
+                "Max[Abs[r[[2 ;; 3]] 10^-500 - {-I, I}]] < 10^-14]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^3 + 10^600 x^2 + 10^-600 == 0, x]}, "
+                "Length[r] == 3 && Abs[r[[1]] 10^-600 + 1] < 10^-14 && "
+                "Max[Abs[r[[2 ;; 3]] 10^600 - {-I, I}]] < 10^-14]");
+    /* Wide exact and machine coefficient ranges, against 40 digits. */
+    ASSERT_TRUE("Module[{p = 10^300 x^5 - 3 x^2 + 10^-300, a, b}, "
+                "a = x /. NSolve[p == 0, x]; b = x /. NSolve[p == 0, x, WorkingPrecision -> 40]; "
+                "Length[a] == 5 && Max[Table[Min[Abs[a[[i]] - b]]/Abs[a[[i]]], {i, 5}]] < 10^-15]");
+    ASSERT_TRUE("Module[{p = -0.5346931889039572 - 6.717507412758588*^-76 x + "
+                "1.8467735937138707*^126 x^2 - 5.584406768041559*^189 x^3 + "
+                "1.7064185917126372*^-127 x^13, a, b}, "
+                "a = x /. NSolve[p == 0, x]; "
+                "b = x /. NSolve[Rationalize[p, 0] == 0, x, WorkingPrecision -> 40]; "
+                "Length[a] == 13 && Max[Table[Min[Abs[a[[i]] - b]]/Abs[a[[i]]], {i, 13}]] < 10^-14]");
+    /* Iterates crowded together are not roots: a cluster of six roots of
+     * modulus 10^-30 among coefficients 10^0 .. 10^180. */
+    ASSERT_TRUE("Module[{p = Sum[(Mod[k^3 7 + 11, 1000003] - 500000) 10^(Mod[k, 7] 30) x^k, {k, 0, 60}], a, b}, "
+                "a = x /. NSolve[p == 0, x]; b = x /. NSolve[p == 0, x, WorkingPrecision -> 60]; "
+                "Length[a] == 60 && Max[Table[Min[Abs[a[[i]] - b]]/Abs[a[[i]]], {i, 60}]] < 10^-15]");
+    /* Negative cases: no real root at any scale. */
+    ASSERT_TRUE("NSolve[1.*^200 x^2 + 1.*^-200 == 0, x, Reals] === {}");
+    ASSERT_TRUE("NSolve[x^4 + 10^-800 == 0, x, Reals] === {}");
+    /* A certified tiny real part of a complex root is kept. */
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[x^2 - 2 10^-9 x + 10^-18 + 2677 == 0, x])[[All, 2]]}, "
+                "Max[Abs[Re[r] - 10^-9]] < 10^-24 && Max[Abs[Abs[Im[r]] - Sqrt[2677.]]] < 10^-12]");
+}
+
+/* Item: multiple roots.  Exact input carries exact multiplicities (the
+ * squarefree decomposition), so nothing is merged that is not identical;
+ * inexact input is merged by its backward error, at the cluster mean. */
+static void test_multiple_roots(void) {
+    ASSERT_TRUE("Module[{r = x /. NSolve[(x - 1)^20 == 0, x]}, Length[r] == 20 && Union[r] === {1.}]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[Expand[(x - 1)^20] == 0, x]}, Length[r] == 20 && Union[r] === {1.}]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[Expand[(x - 1.1)^5] == 0, x])[[All, 2]]}, "
+                "Length[r] == 5 && Length[Union[r]] == 1 && Abs[r[[1]] - 11/10] < 10^-15]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[Expand[(x - 1.1)^20] == 0, x])[[All, 2]]}, "
+                "Length[r] == 20 && Length[Union[r]] == 1 && Abs[r[[1]] - 11/10] < 10^-14]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[Expand[(x - 1.1)^3 (x - 2.3)^2] == 0, x])[[All, 2]]}, "
+                "Length[Union[r]] == 2 && Max[Abs[r - {11/10, 11/10, 11/10, 23/10, 23/10}]] < 10^-13]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[Expand[(x^2 + 1.)^3] == 0, x])[[All, 2]]}, "
+                "Length[Union[r]] == 2 && Max[Abs[r - {-I, -I, -I, I, I, I}]] < 10^-14]");
+    ASSERT_TRUE("Check[Module[{r = (List @@ NRoots[Expand[(x - (1. + 2. I))^3] == 0, x])[[All, 2]]}, "
+                "Length[Union[r]] == 1 && Abs[r[[1]] - (1 + 2 I)] < 10^-14], fired, NRoots::accgl]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[Expand[(x - 1/10)^4] == 0., x]}, "
+                "Length[Union[r]] == 1 && Abs[r[[1]] - 1/10] < 10^-15]");
+    /* 30-digit input: the mean to the input's own precision. */
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[N[Expand[(x - 11/10)^5], 30] == 0, x])[[All, 2]]}, "
+                "Length[Union[r]] == 1 && Abs[r[[1]] - 11/10] < 10^-15]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[N[Expand[(x - 11/10)^5 (x + 3)], 30] == 0, x, "
+                "PrecisionGoal -> 25])[[All, 2]]}, Length[Union[r]] == 2 && "
+                "Max[Abs[r[[2 ;; 6]] - 11/10]] < 10^-20]");
+    /* Negative cases: distinct roots are not merged. */
+    ASSERT_TRUE("Length[Union[(List @@ NRoots[Expand[(x - 1.)(x - 1.001)] == 0, x])[[All, 2]]]] == 2");
+    ASSERT_TRUE("Length[Union[(List @@ NRoots[Expand[(x - 1.)(x - 1.0000001)] == 0, x])[[All, 2]]]] == 2");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[(x - 1)^2 - 10^-20 == 0, x])[[All, 2]]}, "
+                "Abs[r[[2]] - r[[1]] - 2 10^-10] < 10^-15]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[x^3 - 1.*^-30 == 0, x])[[All, 2]]}, "
+                "Length[Union[r]] == 3 && Max[Abs[r^3 10^30 - 1]] < 10^-14]");
+    /* A pseudo-cluster test never fires on a well-separated inexact root
+     * set (the Wilkinson expansion at machine precision: 20 distinct). */
+    ASSERT_TRUE("Length[Union[x /. NSolve[N[Expand[Product[x - k, {k, 20}]]] == 0, x]]] == 20");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -458,6 +544,8 @@ int main(void) {
     TEST(test_machine_high_degree);
     TEST(test_wilkinson);
     TEST(test_mixed_high_degree);
+    TEST(test_extreme_root_scales);
+    TEST(test_multiple_roots);
 
     printf("All nroots_tests passed.\n");
     return 0;

@@ -2094,10 +2094,31 @@ A root of multiplicity `k` appears as `k` identical equations; a degree-1
 polynomial yields a single bare equation (no `Or`). A numerically vacuous
 equation collapses first: `NRoots[1==0, x]` → `False`, `NRoots[1==1, x]` → `True`;
 an equation free of `var` that is not numeric (`NRoots[y^2 == 1, x]`) gives
-`NRoots::nnum` and stays unevaluated.  Roots are clustered and their noise
-components chopped relative to the root scale (Cauchy's lower bound on the
-nonzero roots), not to 1, so small distinct roots survive:
-`NRoots[10^20 x^2 - 1 == 0, x]` is `x == -1.*^-10 || x == 1.*^-10`.
+`NRoots::nnum` and stays unevaluated.  Noise components are chopped relative
+to the root scale (Cauchy's lower bound on the nonzero roots), not to 1, for
+exact and inexact coefficients alike, so small distinct roots survive:
+`NRoots[10^20 x^2 - 1 == 0, x]` is `x == -1.*^-10 || x == 1.*^-10`, and
+`NSolve[1.*^200 x^2 - 1.*^-200 == 0, x]` is `{{x -> -1.*^-200}, {x -> 1.*^-200}}`.
+A machine-precision root outside the normal double range is the 53-bit MPFR of
+its value: `NSolve[10^400 x - 1 == 0, x]` is `{{x -> 1.*^-400}}`, not `0.`.
+
+**Multiple roots.** Exact input carries exact multiplicities (the squarefree
+decomposition below), so nothing is merged that is not identical:
+`NRoots[(x-1)^2 - 10^-20 == 0, x]` keeps `0.9999999999` and `1.0000000001`.
+For *inexact* input a group of `m` roots is reported as an `m`-fold root at the
+group mean when it is isolated (every other root more than 3 times the group's
+radius away) and the polynomial has an `m`-fold root there within its backward
+error: `|p^(k)(c)/k!| <= K eps sum_j binom(j,k) |a_j| |c|^(j-k)` for `k < m`,
+with `eps = 2^-b` for the narrowest input precision `b` and `K = 2(n+1)`.  The
+mean of a cluster is well conditioned where its members are not:
+`NRoots[Expand[(x - 1.1)^5] == 0, x]` is five copies of `1.1` (the members of
+the exact dyadic polynomial scatter by `~eps^(1/5)`), likewise
+`Expand[(x - 1.1)^20]`, `Expand[(x^2 + 1.)^3]` and complex clusters.  Inexact
+input is solved to at least its own precision, so the mean of a 30-digit
+cluster is good to the input's digits.  Noise in a component of an inexact
+root is judged by that root's forward error (`K eps` times its condition);
+for a certified exact root only a component below the target precision is
+noise (`1.7*^-9 - 51.74 I` keeps its real part).
 
 Implemented in `src/numerical_roots/nroots.{c,h}` (orchestration +
 CompanionMatrix), `nroots_aberth.{c,h}` (Aberth–Ehrlich + Bini initialization +

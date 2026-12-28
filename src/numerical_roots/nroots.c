@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <limits.h>
 
 #include "expr.h"
 #include "eval.h"
@@ -115,8 +116,8 @@ void nr_newton_polish(const NrPoly* p, ncpx* z, mpfr_prec_t wp, int max_iter) {
 
         ncpx_abs(an, &step);
         ncpx_abs(az, z);
-        mpfr_set_ui(bound, 1, MPFR_RNDN);
-        if (mpfr_cmp(az, bound) > 0) mpfr_set(bound, az, MPFR_RNDN);
+        mpfr_set(bound, az, MPFR_RNDN);         /* relative, at every scale */
+        if (mpfr_zero_p(bound)) mpfr_set_ui(bound, 1, MPFR_RNDN);
         mpfr_mul(bound, bound, tol, MPFR_RNDN);
         if (mpfr_cmp(an, bound) <= 0) break;
     }
@@ -768,27 +769,9 @@ static int nr_solve_exact(const ZUPoly* zp, NrMethod method, int max_iter,
  *  Post-processing: chop, canonical sort, multiplicity clustering
  * ------------------------------------------------------------------ */
 
-/* Canonical ordering, mirroring root_numeric.c:
+/* Canonical ordering, mirroring root_numeric.c (nr_sort_cmp below):
  *  reals (ascending), then complex by Re ascending, |Im| ascending,
  *  more-negative Im first. */
-static int nr_canon_cmp(const ncpx* a, int areal, const ncpx* b, int breal,
-                        mpfr_prec_t wp) {
-    if (areal && !breal) return -1;
-    if (!areal && breal) return  1;
-    int c = mpfr_cmp(a->re, b->re);
-    if (c != 0) return c < 0 ? -1 : 1;
-    if (areal && breal) return 0;
-    mpfr_t aa, bb; mpfr_init2(aa, wp); mpfr_init2(bb, wp);
-    mpfr_abs(aa, a->im, MPFR_RNDN);
-    mpfr_abs(bb, b->im, MPFR_RNDN);
-    c = mpfr_cmp(aa, bb);
-    mpfr_clear(aa); mpfr_clear(bb);
-    if (c != 0) return c < 0 ? -1 : 1;
-    int sa = mpfr_sgn(a->im), sb = mpfr_sgn(b->im);
-    if (sa < sb) return -1;
-    if (sa > sb) return  1;
-    return 0;
-}
 
 /* |a - b| <= tol * max(floor, |a|) ?  `floor` is the polynomial's root scale
  * (nr_root_floor); NULL means 1, the scale-free floor. */
@@ -813,19 +796,6 @@ static bool nr_close_scaled(const ncpx* a, const ncpx* b, const mpfr_t tol,
 static bool nr_close(const ncpx* a, const ncpx* b, const mpfr_t tol,
                      mpfr_prec_t wp) {
     return nr_close_scaled(a, b, tol, NULL, wp);
-}
-
-/* Shallow swap of two ncpx cells (moves the mpfr limb handles). */
-static void nr_swap_ncpx(ncpx* a, ncpx* b) { ncpx t = *a; *a = *b; *b = t; }
-
-/* Does `e` hold an approximate number? */
-static bool nr_has_inexact(const Expr* e) {
-    if (!e) return false;
-    if (e->type == EXPR_REAL || e->type == EXPR_MPFR) return true;
-    if (e->type != EXPR_FUNCTION) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (nr_has_inexact(e->data.function.args[i])) return true;
-    return false;
 }
 
 /* NRoots#1: the root scale below which a "relative" window turns absolute.
@@ -857,8 +827,262 @@ static void nr_root_floor(mpfr_t out, const NrPoly* p, mpfr_prec_t wp) {
     mpfr_clear(a); mpfr_clear(m); mpfr_clear(clo);
 }
 
+/* The narrowest precision (bits) of an approximate number in `e`: 53 for a
+ * machine real, the MPFR precision otherwise; 0 when `e` is exact. */
+static long nr_input_bits(const Expr* e) {
+    if (!e) return 0;
+    if (e->type == EXPR_REAL) return 53;
+    if (e->type == EXPR_MPFR) return (long)mpfr_get_prec(e->data.mpfr);
+    if (e->type != EXPR_FUNCTION) return 0;
+    long b = 0;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        long bi = nr_input_bits(e->data.function.args[i]);
+        if (bi > 0 && (b == 0 || bi < b)) b = bi;
+    }
+    return b;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Pseudo-multiple roots of an inexact polynomial
+ *
+ *  A polynomial with approximate coefficients only determines its roots up
+ *  to its backward error.  Taken at its exact (dyadic) value, the expansion
+ *  of (x - 1.1)^5 has five distinct roots spread over a disc of radius
+ *  ~eps^(1/5); within the coefficient uncertainty it IS (x - 1.1)^5, and the
+ *  answer is the 5-fold root 1.1 -- the cluster mean, which unlike the
+ *  individual roots is well conditioned (the sum of a cluster's roots is
+ *  analytic in the coefficients).
+ *
+ *  A group of m roots is merged when (a) it is isolated -- every other root is
+ *  more than 3 times the group's radius away -- and (b) the polynomial has an
+ *  m-fold root at the group mean c within its backward error:
+ *      |p^(k)(c)/k!| <= K eps  sum_j binom(j,k) |a_j| |c|^(j-k),  k < m,
+ *  i.e. a coefficient perturbation of relative size K eps moves the first m
+ *  Taylor coefficients at c to zero.  eps = 2^-b for the narrowest input
+ *  precision b, and K = 2(n + 1) -- the backward error of evaluating a degree-n
+ *  polynomial in that precision (gamma_2n), which also covers the few ulps an
+ *  inexact Expand leaves in each coefficient.  Only ill-conditioned roots can
+ *  be cluster members (a root of an m-cluster has relative condition at least
+ *  ~(K eps)^(-1/2)), so groups are searched among those alone.
+ * ------------------------------------------------------------------ */
+
+/* log2 relative condition  A(|z|) / (|p'(z)| |z|),  A(r) = sum |a_k| r^k, of
+ * every root, in double: the coefficients are normalised to max |a_k| = 1 and
+ * p is evaluated forward for |z| <= 1, reversed (in 1/z) for |z| > 1, so no
+ * term exceeds 1 and A stays above the smallest coefficient.  Returns false
+ * (cond untouched) when the coefficient magnitudes span more than the double
+ * exponent range. */
+static bool nr_root_conds(const NrPoly* p, const ncpx* roots, int nr, double* cond) {
+    int n = p->deg;
+    long emax = LONG_MIN, emin = LONG_MAX;
+    for (int k = 0; k <= n; k++) {
+        if (!mpfr_zero_p(p->c[k].re)) {
+            long e = (long)mpfr_get_exp(p->c[k].re);
+            if (e > emax) emax = e;
+            if (e < emin) emin = e;
+        }
+        if (!mpfr_zero_p(p->c[k].im)) {
+            long e = (long)mpfr_get_exp(p->c[k].im);
+            if (e > emax) emax = e;
+            if (e < emin) emin = e;
+        }
+    }
+    if (emax == LONG_MIN || emax - emin > 1000) return false;
+    double* cr = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+    double* ci = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+    double* ca = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+    mpfr_t t; mpfr_init2(t, 53);
+    for (int k = 0; k <= n; k++) {
+        mpfr_mul_2si(t, p->c[k].re, -emax, MPFR_RNDN); cr[k] = mpfr_get_d(t, MPFR_RNDN);
+        mpfr_mul_2si(t, p->c[k].im, -emax, MPFR_RNDN); ci[k] = mpfr_get_d(t, MPFR_RNDN);
+        ca[k] = hypot(cr[k], ci[k]);
+    }
+    mpfr_clear(t);
+    for (int i = 0; i < nr; i++) {
+        double zr = mpfr_get_d(roots[i].re, MPFR_RNDN);
+        double zi = mpfr_get_d(roots[i].im, MPFR_RNDN);
+        double r = hypot(zr, zi);
+        if (r == 0.0 || !isfinite(r)) { cond[i] = INFINITY; continue; }
+        double sr, si, dr = 0.0, di = 0.0, A, num;
+        if (r <= 1.0) {
+            sr = cr[n]; si = ci[n]; A = ca[n];
+            for (int k = n - 1; k >= 0; k--) {
+                double tr = dr * zr - di * zi + sr, ti = dr * zi + di * zr + si;
+                dr = tr; di = ti;
+                tr = sr * zr - si * zi + cr[k]; ti = sr * zi + si * zr + ci[k];
+                sr = tr; si = ti;
+                A = A * r + ca[k];
+            }
+            num = hypot(dr, di) * r;
+        } else {
+            double wr = zr / (r * r), wi = -zi / (r * r), rw = 1.0 / r;
+            sr = cr[0]; si = ci[0]; A = ca[0];
+            for (int k = 1; k <= n; k++) {
+                double tr = dr * wr - di * wi + sr, ti = dr * wi + di * wr + si;
+                dr = tr; di = ti;
+                tr = sr * wr - si * wi + cr[k]; ti = sr * wi + si * wr + ci[k];
+                sr = tr; si = ti;
+                A = A * rw + ca[k];
+            }
+            /* |p'(z)| |z| / A(|z|) = |n q - w q'| / A_rev(1/|z|). */
+            double ur = (double)n * sr - (wr * dr - wi * di);
+            double ui = (double)n * si - (wr * di + wi * dr);
+            num = hypot(ur, ui);
+        }
+        cond[i] = (num > 0.0) ? log2(A) - log2(num) : INFINITY;
+    }
+    free(cr); free(ci); free(ca);
+    return true;
+}
+
+/* Does p have an m-fold root at c within the relative coefficient
+ * perturbation `keps`?  The first m Taylor coefficients at c, by m passes of
+ * the in-place Taylor shift, against the same shift of |a_j| at |c|. */
+static bool nr_pseudo_multiple(const NrPoly* p, const ncpx* c, int m, double keps,
+                               mpfr_prec_t wp) {
+    int n = p->deg;
+    ncpx* b = (ncpx*)malloc(sizeof(ncpx) * (size_t)(n + 1));
+    mpfr_t* ab = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)(n + 1));
+    for (int j = 0; j <= n; j++) {
+        ncpx_init(&b[j], wp); ncpx_set(&b[j], &p->c[j]);
+        mpfr_init2(ab[j], 64); ncpx_abs(ab[j], &p->c[j]);
+    }
+    ncpx t; ncpx_init(&t, wp);
+    mpfr_t ca, mag, lim;
+    mpfr_init2(ca, 64); mpfr_init2(mag, 64); mpfr_init2(lim, 64);
+    ncpx_abs(ca, c);
+    /* Rounding of the shift itself at wp, on top of the backward error. */
+    double thr = keps + (double)(4 * (n + 1)) * ldexp(1.0, -(int)wp);
+    bool ok = true;
+    for (int k = 0; k < m && ok; k++) {
+        for (int j = n - 1; j >= k; j--) {
+            ncpx_mul(&t, c, &b[j + 1], wp);
+            ncpx_add(&b[j], &b[j], &t);
+            mpfr_fma(ab[j], ca, ab[j + 1], ab[j], MPFR_RNDU);
+        }
+        ncpx_abs(mag, &b[k]);
+        mpfr_mul_d(lim, ab[k], thr, MPFR_RNDU);
+        if (mpfr_cmp(mag, lim) > 0) ok = false;
+    }
+    for (int j = 0; j <= n; j++) { ncpx_clear(&b[j]); mpfr_clear(ab[j]); }
+    free(b); free(ab);
+    ncpx_clear(&t);
+    mpfr_clear(ca); mpfr_clear(mag); mpfr_clear(lim);
+    return ok;
+}
+
+typedef struct { double d; int j; } NrDist;
+static int nr_dist_cmp(const void* a, const void* b) {
+    double x = ((const NrDist*)a)->d, y = ((const NrDist*)b)->d;
+    return (x > y) - (x < y);
+}
+
+/* Merge the pseudo-multiple root groups of an inexact polynomial (see the
+ * block comment above): each group's members are set to its mean. */
+static void nr_pseudo_cluster(const NrPoly* p, ncpx* roots, int* realf, int n,
+                              int poly_is_real, long eps_bits, mpfr_srcptr rfloor,
+                              mpfr_prec_t wp, long target_bits, double* gerr,
+                              const double* cond, long* cbits) {
+    if (n < 2 || eps_bits <= 0 || !cond) return;
+    double keps = 2.0 * (double)(p->deg + 1) * ldexp(1.0, -(int)eps_bits);
+    /* A member of an m-cluster (m >= 2) has condition >= ~(K eps)^(-1/2);
+     * 4 bits of slack for the estimate. */
+    double cthr = 0.5 * -log2(keps) - 4.0;
+    int ncand = 0;
+    for (int i = 0; i < n; i++) if (cond[i] >= cthr) ncand++;
+    if (ncand < 2) return;
+
+    double* dre = (double*)malloc(sizeof(double) * (size_t)n);
+    double* dim = (double*)malloc(sizeof(double) * (size_t)n);
+    for (int i = 0; i < n; i++) {
+        dre[i] = mpfr_get_d(roots[i].re, MPFR_RNDN);
+        dim[i] = mpfr_get_d(roots[i].im, MPFR_RNDN);
+    }
+    int* grouped = (int*)calloc((size_t)n, sizeof(int));
+    NrDist* ds = (NrDist*)malloc(sizeof(NrDist) * (size_t)n);
+    ncpx cen; ncpx_init(&cen, wp);
+    mpfr_t chop, bound, are;
+    mpfr_init2(chop, wp); mpfr_init2(bound, wp); mpfr_init2(are, wp);
+    mpfr_set_ui(chop, 1, MPFR_RNDN);
+    mpfr_div_2si(chop, chop, target_bits / 2, MPFR_RNDN);
+
+    for (int i = 0; i < n; i++) {
+        if (grouped[i] || cond[i] < cthr) continue;
+        int nd = 0;
+        for (int j = 0; j < n; j++) {
+            if (j == i) continue;
+            ds[nd].d = hypot(dre[j] - dre[i], dim[j] - dim[i]);
+            ds[nd].j = j; nd++;
+        }
+        qsort(ds, (size_t)nd, sizeof(NrDist), nr_dist_cmp);
+        /* Group = i and its m-1 nearest neighbours, every one an ungrouped
+         * candidate, isolated from the rest by a factor 3. */
+        for (int m = 2; m <= n; m++) {
+            int jl = ds[m - 2].j;
+            if (grouped[jl] || cond[jl] < cthr) break;
+            double rho = ds[m - 2].d;
+            if (m - 1 < nd && !(ds[m - 1].d > 3.0 * rho)) continue;
+            ncpx_set(&cen, &roots[i]);
+            for (int q = 0; q < m - 1; q++) ncpx_add(&cen, &cen, &roots[ds[q].j]);
+            mpfr_div_ui(cen.re, cen.re, (unsigned long)m, MPFR_RNDN);
+            mpfr_div_ui(cen.im, cen.im, (unsigned long)m, MPFR_RNDN);
+            if (!nr_pseudo_multiple(p, &cen, m, keps, wp)) continue;
+            /* A real polynomial's cluster about a real point is conjugate
+             * symmetric: its mean is real up to rounding. */
+            int creal = 0;
+            if (poly_is_real) {
+                mpfr_abs(are, cen.re, MPFR_RNDN);
+                mpfr_set(bound, rfloor, MPFR_RNDN);
+                if (mpfr_cmp(are, bound) > 0) mpfr_set(bound, are, MPFR_RNDN);
+                mpfr_mul(bound, bound, chop, MPFR_RNDN);
+                mpfr_abs(are, cen.im, MPFR_RNDN);
+                if (mpfr_cmp(are, bound) <= 0) { mpfr_set_zero(cen.im, 1); creal = 1; }
+            }
+            if (mpfr_zero_p(cen.im)) creal = 1;
+            ncpx_set(&roots[i], &cen); realf[i] = creal; grouped[i] = 1;
+            if (gerr) gerr[i] = 0.0;
+            cbits[i] = target_bits / 2;
+            for (int q = 0; q < m - 1; q++) {
+                int j = ds[q].j;
+                ncpx_set(&roots[j], &cen); realf[j] = creal; grouped[j] = 1;
+                if (gerr) gerr[j] = 0.0;
+                cbits[j] = target_bits / 2;
+            }
+            break;
+        }
+    }
+    ncpx_clear(&cen);
+    mpfr_clear(chop); mpfr_clear(bound); mpfr_clear(are);
+    free(ds); free(grouped); free(dre); free(dim);
+}
+
+/* Canonical-order comparator for qsort over root references. */
+typedef struct { ncpx z; int real; double ge, gt; } NrSortRec;
+static int nr_sort_cmp(const void* a, const void* b) {
+    const NrSortRec* x = (const NrSortRec*)a;
+    const NrSortRec* y = (const NrSortRec*)b;
+    if (x->real && !y->real) return -1;
+    if (!x->real && y->real) return  1;
+    int c = mpfr_cmp(x->z.re, y->z.re);
+    if (c != 0) return c < 0 ? -1 : 1;
+    if (x->real && y->real) return 0;
+    c = mpfr_cmpabs(x->z.im, y->z.im);
+    if (c != 0) return c < 0 ? -1 : 1;
+    int sa = mpfr_sgn(x->z.im), sb = mpfr_sgn(y->z.im);
+    return (sa > sb) - (sa < sb);
+}
+
+/* Window clustering modes for nr_postprocess. */
+typedef enum {
+    NR_CLUSTER_NONE = 0,  /* certified exact roots: multiplicities are exact  */
+    NR_CLUSTER_WINDOW,    /* exact input, fixed-precision engine: sqrt(eps)   */
+    NR_CLUSTER_PSEUDO     /* inexact input: pseudo-multiple groups            */
+} NrClusterMode;
+
 static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
-                           mpfr_srcptr rfloor, mpfr_prec_t wp, long target_bits) {
+                           mpfr_srcptr rfloor, mpfr_prec_t wp, long target_bits,
+                           NrClusterMode cmode, const NrPoly* p, long eps_bits,
+                           double* gerr, double* gtol) {
     double rfloor_d = mpfr_get_d(rfloor, MPFR_RNDD);
     /* 1. Chop a component that is pure numerical noise relative to the other
      *    (for all polynomials): a near-real root prints as  a, a near-imaginary
@@ -868,7 +1092,29 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
     mpfr_init2(chop, wp); mpfr_init2(scale, wp);
     mpfr_init2(aim, wp); mpfr_init2(are, wp); mpfr_init2(bound, wp);
     mpfr_set_ui(chop, 1, MPFR_RNDN);
-    mpfr_div_2si(chop, chop, target_bits / 2, MPFR_RNDN);  /* 2^-(target/2) */
+    /* Certified exact roots are accurate to target_bits: only a part below
+     * that is noise (1.7*10^-9 - 51.74 I keeps its real part).  Otherwise
+     * a part below 2^-(target/2) of the other is treated as noise. */
+    long chop_bits = (cmode == NR_CLUSTER_NONE) ? target_bits - 2 : target_bits / 2;
+    mpfr_div_2si(chop, chop, chop_bits, MPFR_RNDN);
+    /* Inexact input: a root's noise level is its forward error, K eps times
+     * its condition (nr_root_conds), so a well-conditioned root keeps a small
+     * genuine part (-9.5*10^-6 - 1.7*10^6 I) that 2^-(target/2) chopped.
+     * cbits[i] is the per-root chop exponent, never coarser than before. */
+    long* cbits = (long*)malloc(sizeof(long) * (size_t)(n ? n : 1));
+    double* cond = NULL;
+    for (int i = 0; i < n; i++) cbits[i] = chop_bits;
+    if (cmode == NR_CLUSTER_PSEUDO && p && eps_bits > 0) {
+        cond = (double*)malloc(sizeof(double) * (size_t)(n ? n : 1));
+        if (!nr_root_conds(p, roots, n, cond))
+            for (int i = 0; i < n; i++) cond[i] = INFINITY;
+        double lk = eps_bits - log2(2.0 * (double)(p->deg + 1));
+        for (int i = 0; i < n; i++) {
+            double cb = floor(lk - cond[i]) - 2.0;
+            if (cb > (double)(target_bits - 2)) cb = (double)(target_bits - 2);
+            if (cb > (double)chop_bits) cbits[i] = (long)cb;
+        }
+    }
 
     for (int i = 0; i < n; i++) {
         mpfr_abs(aim, roots[i].im, MPFR_RNDN);
@@ -876,13 +1122,13 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
         /* chop Im if negligible vs Re. */
         mpfr_set(bound, rfloor, MPFR_RNDN);
         if (mpfr_cmp(are, bound) > 0) mpfr_set(bound, are, MPFR_RNDN);
-        mpfr_mul(bound, bound, chop, MPFR_RNDN);
+        mpfr_mul_2si(bound, bound, -cbits[i], MPFR_RNDN);
         if (mpfr_cmp(aim, bound) <= 0) mpfr_set_zero(roots[i].im, 1);
         /* else chop Re if negligible vs Im. */
         else {
             mpfr_set(bound, rfloor, MPFR_RNDN);
             if (mpfr_cmp(aim, bound) > 0) mpfr_set(bound, aim, MPFR_RNDN);
-            mpfr_mul(bound, bound, chop, MPFR_RNDN);
+            mpfr_mul_2si(bound, bound, -cbits[i], MPFR_RNDN);
             if (mpfr_cmp(are, bound) <= 0) mpfr_set_zero(roots[i].re, 1);
         }
         realf[i] = mpfr_zero_p(roots[i].im) ? 1 : 0;
@@ -909,6 +1155,7 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
         dre[i] = mpfr_get_d(roots[i].re, MPFR_RNDN);
         dim[i] = mpfr_get_d(roots[i].im, MPFR_RNDN);
     }
+    if (cmode == NR_CLUSTER_WINDOW) {
     int* grp = (int*)malloc(sizeof(int) * (size_t)n);
     for (int i = 0; i < n; i++) grp[i] = -1;
     int ng = 0;
@@ -948,7 +1195,12 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
         }
     }
     free(grp);
+    }
     free(dre); free(dim);
+    if (cmode == NR_CLUSTER_PSEUDO && p)
+        nr_pseudo_cluster(p, roots, realf, n, poly_is_real, eps_bits, rfloor, wp,
+                          target_bits, gerr, cond, cbits);
+    free(cond);
 
     /* 3. Conjugate-pair symmetrization (real-coefficient polynomials only):
      *     complex roots come in exact conjugate pairs.  Average each pair's Re
@@ -960,13 +1212,23 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
         mpfr_init2(t1, wp); mpfr_init2(t2, wp); mpfr_init2(scl, wp);
         mpfr_init2(tolp, wp);
         mpfr_set_ui(tolp, 1, MPFR_RNDN);
-        mpfr_div_2si(tolp, tolp, target_bits / 2, MPFR_RNDN);   /* 2^-(target/2) */
+        mpfr_div_2si(tolp, tolp, chop_bits, MPFR_RNDN);
         int* paired = (int*)calloc((size_t)n, sizeof(int));
         for (int a = 0; a < n; a++) {
             if (realf[a] || paired[a]) continue;
             int best = -1;
+            double ar_d = mpfr_get_d(roots[a].re, MPFR_RNDN);
+            double ai_d = mpfr_get_d(roots[a].im, MPFR_RNDN);
+            double sc_d = fabs(ar_d) > fabs(ai_d) ? fabs(ar_d) : fabs(ai_d);
+            if (sc_d < rfloor_d) sc_d = rfloor_d;
+            double tolp_d = ldexp(1.0, -(int)chop_bits);
             for (int b = a + 1; b < n; b++) {
                 if (realf[b] || paired[b]) continue;
+                /* Double prefilter (an O(n^2) MPFR scan was the cost at
+                 * degree 1000): rules out pairs well outside the window. */
+                if (fabs(mpfr_get_d(roots[b].re, MPFR_RNDN) - ar_d) > 2.0 * tolp_d * sc_d + 0x1p-48 * sc_d
+                    || fabs(mpfr_get_d(roots[b].im, MPFR_RNDN) + ai_d) > 2.0 * tolp_d * sc_d + 0x1p-48 * sc_d)
+                    continue;
                 mpfr_sub(t1, roots[a].re, roots[b].re, MPFR_RNDN); mpfr_abs(t1, t1, MPFR_RNDN);
                 mpfr_add(t2, roots[a].im, roots[b].im, MPFR_RNDN); mpfr_abs(t2, t2, MPFR_RNDN);
                 mpfr_abs(scl, roots[a].re, MPFR_RNDN);
@@ -1001,19 +1263,26 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
             mpfr_abs(aim, roots[i].im, MPFR_RNDN);
             mpfr_set(bound, rfloor, MPFR_RNDN);
             if (mpfr_cmp(aim, bound) > 0) mpfr_set(bound, aim, MPFR_RNDN);
-            mpfr_mul(bound, bound, chop, MPFR_RNDN);
+            mpfr_mul_2si(bound, bound, -cbits[i], MPFR_RNDN);
             if (mpfr_cmp(are, bound) <= 0) mpfr_set_zero(roots[i].re, 1);
         }
     }
+    free(cbits);
 
-    /* 4. Canonical insertion sort (n small). */
-    for (int i = 1; i < n; i++) {
-        for (int j = i; j > 0; j--) {
-            if (nr_canon_cmp(&roots[j], realf[j], &roots[j-1], realf[j-1], wp) >= 0)
-                break;
-            nr_swap_ncpx(&roots[j], &roots[j-1]);
-            int t = realf[j]; realf[j] = realf[j-1]; realf[j-1] = t;
+    /* 4. Canonical sort (shallow moves of the mpfr handles). */
+    {
+        NrSortRec* rec = (NrSortRec*)malloc(sizeof(NrSortRec) * (size_t)(n ? n : 1));
+        for (int i = 0; i < n; i++) {
+            rec[i].z = roots[i]; rec[i].real = realf[i];
+            rec[i].ge = gerr ? gerr[i] : 0.0; rec[i].gt = gtol ? gtol[i] : 1.0;
         }
+        qsort(rec, (size_t)n, sizeof(NrSortRec), nr_sort_cmp);
+        for (int i = 0; i < n; i++) {
+            roots[i] = rec[i].z; realf[i] = rec[i].real;
+            if (gerr) gerr[i] = rec[i].ge;
+            if (gtol) gtol[i] = rec[i].gt;
+        }
+        free(rec);
     }
 
     mpfr_clear(chop); mpfr_clear(scale);
@@ -1022,8 +1291,29 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
 }
 
 /* Build a numeric Expr from one root at the target precision. */
+/* Is the MPFR value a machine number when rounded to a double (zero, or a
+ * normal double)?  Outside [DBL_MIN, DBL_MAX] the machine-precision value is
+ * a 53-bit MPFR, per the numeric tower's machine boundary. */
+static bool nr_fits_machine(mpfr_srcptr v) {
+    if (mpfr_zero_p(v)) return true;
+    double d = mpfr_get_d(v, MPFR_RNDN);
+    return isfinite(d) && fabs(d) >= DBL_MIN;
+}
+
 static Expr* nr_root_to_expr(const ncpx* z, int isreal, long target_bits,
                              bool want_machine) {
+    if (want_machine && !(nr_fits_machine(z->re) && (isreal || nr_fits_machine(z->im)))) {
+        /* 1/10^400: 1.*^-400, not 0.  A zero part stays the machine 0. */
+        mpfr_t r, im; mpfr_init2(r, 53); mpfr_init2(im, 53);
+        mpfr_set(r, z->re, MPFR_RNDN);
+        mpfr_set(im, z->im, MPFR_RNDN);
+        Expr* re_e = mpfr_zero_p(r) ? expr_new_real(0.0) : expr_new_mpfr_copy(r);
+        Expr* out = isreal ? re_e
+                  : make_complex(re_e, mpfr_zero_p(im) ? expr_new_real(0.0)
+                                                       : expr_new_mpfr_copy(im));
+        mpfr_clear(r); mpfr_clear(im);
+        return out;
+    }
     if (isreal) {
         if (want_machine) return expr_new_real(mpfr_get_d(z->re, MPFR_RNDN));
         mpfr_t r; mpfr_init2(r, target_bits);
@@ -1059,46 +1349,51 @@ static Expr* nr_root_to_expr(const ncpx* z, int isreal, long target_bits,
  * factor) are accurate by construction, so they are skipped; this keeps a
  * well-conditioned polynomial from ever raising a spurious warning.
  *
- * Returns true and sets *worst_err / *worst_tol for the root that most exceeds
- * its tolerance; false when every checked root meets its goal. */
-static bool nr_goal_shortfall(const NrPoly* p, const ncpx* roots, int n,
-                              double acc_goal, double prec_goal, double wp_digits,
-                              mpfr_prec_t wp, double* worst_err, double* worst_tol) {
+ * Fills gerr[i] / gtol[i] for every root (gerr[i] = 0 for a skipped root); the
+ * caller compares them after post-processing, which permutes the arrays with
+ * the roots and clears the entries of roots merged into a pseudo-multiple
+ * group (whose mean, not the member, is the answer). */
+static void nr_goal_errors(const NrPoly* p, const ncpx* roots, int n,
+                           double acc_goal, double prec_goal, double wp_digits,
+                           mpfr_prec_t wp, double* gerr, double* gtol) {
     ncpx val, der;
     ncpx_init(&val, wp); ncpx_init(&der, wp);
     mpfr_t maxc, negl, dm, vm, zm, t;
     mpfr_init2(maxc, wp); mpfr_init2(negl, wp); mpfr_init2(dm, wp);
     mpfr_init2(vm, wp); mpfr_init2(zm, wp); mpfr_init2(t, wp);
 
-    mpfr_set_zero(maxc, 1);
-    for (int i = 0; i <= p->deg; i++) {
-        ncpx_abs(t, &p->c[i]);
-        if (mpfr_cmp(t, maxc) > 0) mpfr_set(maxc, t, MPFR_RNDN);
-    }
-    /* |p'| below maxc * 2^-(wp/2) signals a multiple / clustered root. */
-    mpfr_set(negl, maxc, MPFR_RNDN);
-    mpfr_div_2si(negl, negl, (long)wp / 2, MPFR_RNDN);
+    mpfr_t* ac = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)(p->deg + 1));
+    for (int i = 0; i <= p->deg; i++) { mpfr_init2(ac[i], 64); ncpx_abs(ac[i], &p->c[i]); }
 
-    bool shortfall = false;
-    double we = 0.0, wt = 0.0;
     for (int i = 0; i < n; i++) {
+        gerr[i] = 0.0; gtol[i] = 1.0;
         nr_poly_eval(p, &roots[i], &val, &der, wp);
         ncpx_abs(dm, &der);
-        if (mpfr_cmp(dm, negl) <= 0) continue;         /* multiple/clustered: skip */
+        /* |p'(z)| |z| below A(|z|) 2^-(wp/2), A(r) = sum |c_k| r^k, signals a
+         * multiple / clustered root: skip.  (Relative to the polynomial's
+         * size AT z -- against max |c_k| every root of modulus 10^-600
+         * looked multiple and went unchecked.) */
+        ncpx_abs(zm, &roots[i]);
+        mpfr_set(maxc, ac[p->deg], MPFR_RNDN);
+        for (int k = p->deg - 1; k >= 0; k--) {
+            mpfr_mul(maxc, maxc, zm, MPFR_RNDN);
+            mpfr_add(maxc, maxc, ac[k], MPFR_RNDN);
+        }
+        mpfr_div_2si(negl, maxc, (long)wp / 2, MPFR_RNDN);
+        mpfr_mul(t, dm, zm, MPFR_RNDN);
+        if (mpfr_cmp(t, negl) <= 0) continue;          /* multiple/clustered: skip */
         ncpx_abs(vm, &val);
         mpfr_div(t, vm, dm, MPFR_RNDN);                /* |p/p'| ~ error in the root */
-        double err = mpfr_get_d(t, MPFR_RNDN);
-        ncpx_abs(zm, &roots[i]);
-        double tol = nc_combined_tol(acc_goal, prec_goal,
-                                     mpfr_get_d(zm, MPFR_RNDN), wp_digits);
-        if (err > tol && (err - tol) > (we - wt)) { we = err; wt = tol; shortfall = true; }
+        gerr[i] = mpfr_get_d(t, MPFR_RNDN);
+        gtol[i] = nc_combined_tol(acc_goal, prec_goal,
+                                  mpfr_get_d(zm, MPFR_RNDN), wp_digits);
     }
+    for (int i = 0; i <= p->deg; i++) mpfr_clear(ac[i]);
+    free(ac);
 
     ncpx_clear(&val); ncpx_clear(&der);
     mpfr_clear(maxc); mpfr_clear(negl); mpfr_clear(dm);
     mpfr_clear(vm); mpfr_clear(zm); mpfr_clear(t);
-    *worst_err = we; *worst_tol = wt;
-    return shortfall;
 }
 
 #endif /* USE_MPFR */
@@ -1255,9 +1550,15 @@ Expr* builtin_nroots(Expr* res) {
         if (target_bits <= 53) { target_bits = 53; want_machine = true; }
         else want_machine = false;
     }
-    long guard = target_bits / 2;
+    /* Inexact input is solved to (at least) its own precision: the mean of a
+     * pseudo-multiple group (nr_pseudo_cluster) is only as good as its
+     * members, and the group test resolves the polynomial at that
+     * precision.  The answer is still rounded to target_bits. */
+    long eps_bits = nr_input_bits(equation);
+    long solve_bits = (eps_bits > target_bits) ? eps_bits : target_bits;
+    long guard = solve_bits / 2;
     if (guard < 48) guard = 48;
-    mpfr_prec_t wp = (mpfr_prec_t)(target_bits + guard);
+    mpfr_prec_t wp = (mpfr_prec_t)(solve_bits + guard);
 
     bool was_constant = false, constant_zero = false;
     ZUPoly* zp = NULL;
@@ -1283,7 +1584,7 @@ Expr* builtin_nroots(Expr* res) {
     int n_uncert = 0;
     bool exact_certified = false;
     if (zp && zp->deg == d && d >= 2
-        && nr_solve_exact(zp, opts.method, max_iter, wp, target_bits, roots,
+        && nr_solve_exact(zp, opts.method, max_iter, wp, solve_bits, roots,
                           want_machine, &n_uncert, &exact_certified) == 0) {
         rc = 0; poly_is_real = 1;
     } else {
@@ -1292,11 +1593,15 @@ Expr* builtin_nroots(Expr* res) {
         poly_is_real = p->is_real;
     }
 
-    /* Goal acceptance: check the raw roots against the AccuracyGoal/PrecisionGoal
-     * tolerance while p is still alive.  On a shortfall we still return the best
-     * roots (accuracy is never a reason to leave NRoots unevaluated). */
+    /* Goal acceptance: each raw root's error estimate against the
+     * AccuracyGoal/PrecisionGoal tolerance while p is still alive (compared
+     * after post-processing, see nr_goal_errors).  On a shortfall we still
+     * return the best roots (accuracy is never a reason to leave NRoots
+     * unevaluated). */
     bool goal_short = false;
     double goal_err = 0.0, goal_tol = 0.0;
+    double* gerr = NULL;
+    double* gtol = NULL;
     if (rc == 0 && exact_certified) {
         /* The adaptive engine judged every root against the exact coefficients
          * with an evaluation error bound; re-checking at wp would only measure
@@ -1304,38 +1609,55 @@ Expr* builtin_nroots(Expr* res) {
         goal_short = n_uncert > 0;
         goal_err = 1.0; goal_tol = pow(2.0, -(double)target_bits);
     } else if (rc == 0) {
-        goal_short = nr_goal_shortfall(p, roots, d, opts.acc_goal, opts.prec_goal,
-                                       numeric_bits_to_digits(target_bits), wp,
-                                       &goal_err, &goal_tol);
+        gerr = (double*)malloc(sizeof(double) * (size_t)d);
+        gtol = (double*)malloc(sizeof(double) * (size_t)d);
+        nr_goal_errors(p, roots, d, opts.acc_goal, opts.prec_goal,
+                       numeric_bits_to_digits(target_bits), wp, gerr, gtol);
     }
 
     mpfr_t rfloor;
     mpfr_init2(rfloor, wp);
-    /* The root-scale floor needs exact coefficients: an inexact multiple root
-     * is only known to ~eps^(1/m) relative, and the tighter window split
-     * (x - 1.*10^-3)^3 into three distinct roots.  Inexact (or non-rational)
-     * coefficients keep the scale-free floor 1.  (zp alone does not tell: a
-     * machine real converts to its exact dyadic rational.) */
-    if (zp && !nr_has_inexact(equation)) nr_root_floor(rfloor, p, wp);
-    else    mpfr_set_ui(rfloor, 1, MPFR_RNDN);
+    /* The root scale below which the chopping and pairing windows turn
+     * absolute (Cauchy's lower root bound).  It is the polynomial's own
+     * scale, exact or not: a floor of 1 for inexact input merged the roots
+     * +-1.*^-200 of 1.*^200 x^2 - 1.*^-200 into 0. */
+    nr_root_floor(rfloor, p, wp);
+
+    /* How multiple roots are recognised.  Certified exact roots carry exact
+     * multiplicities from the squarefree decomposition (identical copies), so
+     * nothing is merged: (x-1)^2 - 10^-20 keeps 1 +- 10^-10.  Inexact input is
+     * merged by its backward error (nr_pseudo_cluster); exact input through a
+     * fixed-precision engine by the sqrt(eps) window. */
+    NrClusterMode cmode = (eps_bits > 0) ? NR_CLUSTER_PSEUDO
+                        : exact_certified ? NR_CLUSTER_NONE : NR_CLUSTER_WINDOW;
 
     if (zp) zupoly_free(zp);
-    nr_poly_free(p);
 
     if (rc != 0) {
         nr_warn("conv", "root-finding did not converge.");
         for (int i = 0; i < d; i++) ncpx_clear(&roots[i]);
         free(roots);
         mpfr_clear(rfloor);
+        nr_poly_free(p);
+        free(gerr); free(gtol);
         return NULL;
     }
 
+    int* realf = (int*)malloc(sizeof(int) * (size_t)d);
+    nr_postprocess(roots, realf, d, poly_is_real, rfloor, wp, target_bits,
+                   cmode, p, eps_bits, gerr, gtol);
+    mpfr_clear(rfloor);
+    nr_poly_free(p);
+
+    if (gerr) {
+        for (int i = 0; i < d; i++)
+            if (gerr[i] > gtol[i] && (gerr[i] - gtol[i]) > (goal_err - goal_tol)) {
+                goal_err = gerr[i]; goal_tol = gtol[i]; goal_short = true;
+            }
+        free(gerr); free(gtol);
+    }
     if (goal_short && !g_arith_warnings_muted)
         nc_warn_goal("NRoots", goal_err, goal_tol);
-
-    int* realf = (int*)malloc(sizeof(int) * (size_t)d);
-    nr_postprocess(roots, realf, d, poly_is_real, rfloor, wp, target_bits);
-    mpfr_clear(rfloor);
 
     /* Assemble  var==r1 || ... || var==rd  (bare equation for d == 1). */
     Expr* out;
