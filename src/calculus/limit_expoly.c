@@ -78,6 +78,7 @@
 #include "sym_names.h"
 #include "arithmetic.h"   /* is_infinity_sym */
 #include "numeric.h"      /* expr_is_numeric_quantity */
+#include "core.h"         /* tc_register_unwind_counter */
 
 #include <gmp.h>
 #include <stdbool.h>
@@ -1130,6 +1131,13 @@ Expr* limit_expoly(Expr* f, Expr* x, Expr* point, int side, bool assumed,
     bool at_pinf = is_infinity_sym(point), at_ninf = is_neg_infinity(point);
     if (!at_pinf && !at_ninf && side == 0) return NULL;   /* two-sided finite point */
     if (!has_atom_power(f, x)) return NULL;
+    /* A TimeConstrained unwind skips the decrement below; registered once so
+     * the counter is restored on a timeout (check-tc-unwind). */
+    static bool nesting_registered = false;
+    if (!nesting_registered) {
+        tc_register_unwind_counter(&g_expoly_nesting);
+        nesting_registered = true;
+    }
     if (g_expoly_nesting >= EXPOLY_MAX_NESTING) return NULL;
 
     ExpolyScan s;
