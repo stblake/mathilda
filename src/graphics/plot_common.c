@@ -1044,6 +1044,73 @@ bool gfx_dash_pts(const Expr* d, double plot_w, double* out, int max, int* n) {
     return true;
 }
 
+/* After evaluation a named colour or line style has its directive form.
+ * Inspect only the containers, never the numbers inside Thickness, etc. */
+static bool style_leaf(Expr* s) {
+    if (is_color_head(s) || is_rule_arg(s) ||
+        sym_named(s, SYM_Automatic) || sym_named(s, SYM_None) ||
+        sym_named(s, SYM_Thick) || sym_named(s, SYM_Thin) ||
+        sym_named(s, SYM_Dashed) || sym_named(s, SYM_Dotted) || sym_named(s, SYM_DotDashed))
+        return true;
+    if (s->type != EXPR_FUNCTION || s->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = s->data.function.head->data.symbol.name;
+    if (h == SYM_Thickness || h == SYM_AbsoluteThickness || h == SYM_Opacity ||
+        h == SYM_PointSize || h == SYM_AbsolutePointSize || h == SYM_Arrowheads ||
+        h == SYM_Dashing || h == SYM_AbsoluteDashing)
+        return true;
+    /* Some graphics directives have no interned SYM_ constant. */
+    static const char* const other[] = {
+        "EdgeForm", "FaceForm", "CapForm", "JoinForm", "Glow", "Specularity",
+        "Texture", "VertexColors", "SurfaceAppearance", "MaterialShading",
+        "LABColor", "LCHColor", "LUVColor", "XYZColor", "Darker", "Lighter",
+        "ColorData", "HatchFilling", "PatternFilling", "AbsoluteArrowheads"
+    };
+    for (size_t i = 0; i < sizeof other / sizeof other[0]; ++i)
+        if (strcmp(h, other[i]) == 0) return true;
+    return false;
+}
+
+/* Borrow s and return an owned style. A bad entry invalidates a whole
+ * style list, but Directive silently ignores bad entries. Never mutate
+ * the option value: it may still belong to a stored definition. */
+static Expr* clean_style(Expr* s, bool in_directive) {
+    bool directive = head_named(s, SYM_Directive);
+    if (!directive && !head_named(s, SYM_List))
+        return style_leaf(s) ? expr_copy(s) : NULL;
+    size_t count = s->data.function.arg_count;
+    if (!count) return expr_copy(s);
+    Expr** items = malloc(count * sizeof(*items));
+    if (!items) return NULL;
+    size_t n = 0;
+    for (size_t i = 0; i < count; ++i) {
+        Expr* item = clean_style(s->data.function.args[i], in_directive || directive);
+        if (item) items[n++] = item;
+        else if (!in_directive && !directive) {
+            while (n) expr_free(items[--n]);
+            free(items);
+            return NULL;
+        }
+    }
+    Expr* result = expr_new_function(expr_copy(s->data.function.head), items, n);
+    free(items);
+    return result;
+}
+
+Expr* plot_style_checked(Expr* style) {
+    if (!style) return NULL;
+    Expr* result = clean_style(style, false);
+    if (!result) {
+        char* text = expr_to_string(style);
+        mth_message("General", "plsty",
+                    "The value of the option PlotStyle -> %s is not a style or set of styles.",
+                    text ? text : "?");
+        free(text);
+    }
+    expr_free(style);
+    return result;
+}
+
 /* Append style `s` to the directive list, flattening List/Directive. */
 static void style_collect(const Expr* s, Expr*** items, size_t* n, size_t* cap,
                           bool* has_color, bool* has_other) {

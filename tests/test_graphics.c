@@ -547,6 +547,36 @@ void test_prolog_epilog_passthrough(void) {
         "{RGBColor[1, 0, 0], Point[{0, 0}]}", 0);
 }
 
+void test_plot_style_validation(void) {
+    assert_eval_eq("Quiet[Plot[x,{x,0,1},PlotStyle->{Red,0.015}]] === Plot[x,{x,0,1}]", "True", 0);
+    assert_eval_eq("Quiet[Plot[x,{x,0,1},PlotStyle->1/20]] === Plot[x,{x,0,1}]", "True", 0);
+    assert_eval_eq("Quiet[ListPlot[{1,2},PlotStyle->{Blue,0.015}]] === ListPlot[{1,2}]", "True", 0);
+    assert_eval_eq("Quiet[ParametricPlot[{x,x},{x,0,1},PlotStyle->{Red,0.015}]] === "
+                   "ParametricPlot[{x,x},{x,0,1}]", "True", 0);
+    assert_eval_eq("FreeQ[Plot[x,{x,0,1},PlotStyle->{Red,Thickness[0.015]}],_Thickness]", "False", 0);
+    assert_eval_eq("FreeQ[ListPlot[{1,2},PlotStyle->{Blue,PointSize[0.03]}],_PointSize]", "False", 0);
+    assert_eval_eq("Quiet[Plot[{x,x^2},{x,0,1},PlotStyle->{{Red,0.015},{Blue,0.015}},"
+                   "PlotLegends->{\"a\",\"b\"}]] === Plot[{x,x^2},{x,0,1},PlotLegends->{\"a\",\"b\"}]", "True", 0);
+    assert_eval_eq("Quiet[Plot[x,{x,0,1},PlotStyle->{{{Red,badPen}}}]] === Plot[x,{x,0,1}]", "True", 0);
+    assert_eval_eq("Quiet[ListPlot[{1,2},PlotStyle->{Red,\"abc\"}]] === ListPlot[{1,2}]", "True", 0);
+    assert_eval_eq("Quiet[ParametricPlot[{x,x},{x,0,1},PlotStyle->badPen[1]]] === "
+                   "ParametricPlot[{x,x},{x,0,1}]", "True", 0);
+    assert_eval_eq("Quiet[PolarPlot[1,{x,0,1},PlotStyle->badPen]] === PolarPlot[1,{x,0,1}]", "True", 0);
+    assert_eval_eq("Quiet[ParametricPlot3D[{x,x,x},{x,0,1},PlotStyle->{{Red,1}}]] === "
+                   "ParametricPlot3D[{x,x,x},{x,0,1}]", "True", 0);
+    assert_eval_eq("s = Directive[Red,0.015,badPen,badPen[2],\"abc\",Directive[Thick,3]];"
+                   "a = Plot[x,{x,0,1},PlotStyle->s,PlotLegends->{\"x\"}];"
+                   "a === Plot[x,{x,0,1},PlotStyle->Directive[Red,Directive[Thick]],"
+                   "PlotLegends->{\"x\"}]", "True", 0);
+    assert_eval_eq("a[[-1,1,1]]", "RGBColor[1, 0, 0]", 0);
+    assert_eval_eq("Length[s]", "6", 0);
+    assert_eval_eq("Plot[x,{x,0,1},PlotStyle->Directive[Red,{badPen,Blue}]] === "
+                   "Plot[x,{x,0,1},PlotStyle->Directive[Red,{Blue}]]", "True", 0);
+    assert_eval_eq("Clear[s,a]", "Null", 0);
+    assert_eval_leak_free("Quiet[Plot[x,{x,0,1},PlotStyle->{{Red,Thick},{Blue,badPen}}]]");
+    assert_eval_leak_free("Plot[x,{x,0,1},PlotStyle->Directive[Red,0.015]]");
+}
+
 void test_named_color_constants_resolve(void) {
     /* Bare Graphics[] isn't Held, so named colors resolve at construction
      * time regardless of Plot's evaluate-once-in-split_options fix. */
@@ -1212,6 +1242,7 @@ int main(void) {
     TEST(test_plot_range_padding_passthrough);
     TEST(test_grid_lines_passthrough);
     TEST(test_prolog_epilog_passthrough);
+    TEST(test_plot_style_validation);
     TEST(test_named_color_constants_resolve);
     TEST(test_hue_color_directive);
     TEST(test_cmykcolor_directive);

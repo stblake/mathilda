@@ -399,9 +399,11 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
             sopts->color_function_scaling = !(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_False);
             expr_free(v);
         } else if (name == SYM_PlotStyle) {
+            Expr* style = plot_style_checked(evaluate(rhs));
+            if (!style) continue;
             have_style = true;
             if (*single_color_out) expr_free(*single_color_out);
-            *single_color_out = evaluate(rhs);   /* evaluate() borrows its argument */
+            *single_color_out = style;
             Expr* a[2] = { expr_copy(lhs), expr_copy(*single_color_out) };
             pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
         } else if (name == SYM_AspectRatio) {
