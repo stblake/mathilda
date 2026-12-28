@@ -135,6 +135,15 @@ static void test_scalar_pure_imag(void) {
 
 /* --- Symbolic vectors ------------------------------------------------ */
 
+static void test_unknown_shape(void) {
+    assert_eval_eq("Normalize[nv]", "Normalize[nv]", 0);
+    assert_eval_eq("Normalize[nv] /. nv -> {3, 4}", "{3/5, 4/5}", 0);
+    assert_eval_eq("Normalize[nv] /. nv -> {0, 0}", "{0, 0}", 0);
+    assert_eval_eq("Normalize[nv] /. nv -> 0", "0", 0);
+    assert_eval_eq("Normalize[nv, Norm]", "nv/Norm[nv]", 0);
+    assert_eval_eq("Normalize[nv, f]", "nv/f[nv]", 0);
+}
+
 static void test_symbolic_vec(void) {
     assert_eval_eq("Normalize[{x, y}]",
                    "{x/Sqrt[Abs[x]^2 + Abs[y]^2], y/Sqrt[Abs[x]^2 + Abs[y]^2]}",
@@ -296,6 +305,7 @@ int main(void) {
     TEST(test_scalar_complex);
     TEST(test_scalar_pure_imag);
 
+    TEST(test_unknown_shape);
     TEST(test_symbolic_vec);
 
     TEST(test_custom_norm_symbol);

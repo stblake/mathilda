@@ -96,7 +96,16 @@ Expr* builtin_normalize(Expr* res) {
     }
     Expr* norm_call = expr_new_function(
         fhead, (Expr*[]){ expr_copy(expr) }, 1);
-    Expr* norm_val = eval_and_free(norm_call);
+    Expr* norm_val = evaluate(norm_call);
+    /* If the default Norm is still unresolved, a later substitution may
+     * produce a zero vector. Keep the zero check until its shape is known.
+     * An explicitly supplied norm function still forms the quotient. */
+    bool unresolved = argc == 1 && expr_eq(norm_val, norm_call);
+    expr_free(norm_call);
+    if (unresolved) {
+        expr_free(norm_val);
+        return NULL;
+    }
 
     if (norm_is_numeric_zero(norm_val)) {
         expr_free(norm_val);

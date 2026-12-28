@@ -23,6 +23,7 @@
 #include "ndarray.h"   /* ndarray_from_nested_list, NDT_* */
 #include "common.h"    /* common_scan_inexact — machine vs MPFR gate below */
 #include "eval.h"
+#include "numeric.h"
 #include "sym_names.h"
 #include "message.h"   /* mth_message: Norm::ptype */
 #include "print.h"     /* expr_to_string */
@@ -354,6 +355,11 @@ Expr* builtin_norm(Expr* res) {
     if (rank < 0) return NULL; // jagged array
 
     if (rank == 0) {
+        /* An unknown shape is not necessarily scalar. Keep Norm intact so
+         * a later substitution can still supply a vector or matrix. */
+        if (!expr_is_numeric_quantity(expr) &&
+            !(expr->type == EXPR_SYMBOL && expr->data.symbol.name == SYM_Indeterminate))
+            return NULL;
         /* Scalar: Norm[x] and Norm[x, p] are Abs[x] for every order p (the
          * p-norm of a one-element vector). */
         Expr* args[1] = { expr_copy(expr) };
