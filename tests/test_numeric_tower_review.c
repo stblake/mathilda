@@ -468,6 +468,29 @@ static void test_open_items_logbig_binomial_surrogates(void) {
     /* the surrogates are numbers: predicates and canonical order */
     chk("{NumericQ[Overflow[]], NumericQ[Underflow[]], NumberQ[Overflow[]], InexactNumberQ[Underflow[]], MachineNumberQ[Overflow[]], ExactNumberQ[Underflow[]]}",
         "{True, True, True, True, False, False}");
+    /* Pinned against both reference kernels (a report asked for NumberQ[Overflow[]]
+     * to be False; the reference says True): the range surrogates are inexact
+     * numbers, the indeterminate and infinite values are not numbers at all. */
+    chk("Table[{NumberQ[v], NumericQ[v], InexactNumberQ[v], ExactNumberQ[v], IntegerQ[v]}, "
+        "{v, {Overflow[], Underflow[]}}]",
+        "{{True, True, True, False, False}, {True, True, True, False, False}}");
+    chk("Table[{NumberQ[v], NumericQ[v], InexactNumberQ[v], ExactNumberQ[v]}, "
+        "{v, {Indeterminate, ComplexInfinity, Infinity, -Infinity, DirectedInfinity[I]}}]",
+        "{{False, False, False, False}, {False, False, False, False}, {False, False, False, False}, "
+        "{False, False, False, False}, {False, False, False, False}}");
+    /* genuine numbers are untouched: machine, bignum, rational, complex, MPFR */
+    chk("Table[{NumberQ[v], NumericQ[v], InexactNumberQ[v]}, "
+        "{v, {1.5, 2^200, 3/7, 2 + 3 I, 1.5 - I, N[Pi, 40]}}]",
+        "{{True, True, True}, {True, True, False}, {True, True, False}, "
+        "{True, True, False}, {True, True, True}, {True, True, True}}");
+    /* arithmetic: the surrogate absorbs numeric operands, keeps symbolic ones */
+    chk("{Overflow[] + 1, 2 Overflow[], 2.5 Overflow[], Overflow[] + 1.5, -Overflow[], "
+        "Overflow[] + Overflow[], Overflow[] - Overflow[], Overflow[]^0, Sqrt[Overflow[]], "
+        "N[Overflow[]], Chop[Overflow[]], Overflow[] + I}",
+        "{Overflow[], Overflow[], Overflow[], Overflow[], Overflow[], Overflow[], Overflow[], "
+        "1, Overflow[], Overflow[], Overflow[], Overflow[]}");
+    chk("Quiet[Exp[10.^20]]", "Overflow[]");
+    chk_true("NumberQ[Quiet[Exp[10.^20]]] && NumberQ[Quiet[2^(2^70)]]");
     chk("Sort[{x, Overflow[], 2, Underflow[], a, -Underflow[], 0, -1}]",
         "{-1, -Underflow[], 0, Underflow[], 2, Overflow[], a, x}");
     chk_true("FullForm[x + Overflow[]] === FullForm[Plus[Overflow[], x]] && First[x + Overflow[]] === Overflow[]");
