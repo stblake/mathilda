@@ -1824,11 +1824,36 @@ A residual with infinitely many real roots (`Sin[x] > 0`, `x Sin[x] < 1`) or no
 provable bound (`Sqrt[x] > Cos[x]`) is still left unevaluated rather than
 decided from one sample cell.
 
-**Known deficiency (2026-12-29).** A relation on a real-valued function of the
-variable (`Im[x]`, `Re[x]`, `Abs[x]`) is read as forcing the variable itself
-real. So `Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x]` gives `x == 0` instead
-of `x == -2 I Pi || x == 0 || x == 2 I Pi`. Solve routes around this (issue
-#261). Reproducer: `tasks/reduce_complex_relations/`.
+**Relations on Re/Im/Abs/Arg of a complex variable (2026-12-29).** These
+functions are real for every complex `x`, so a relation on them constrains
+`x` without making it real. Reduce used to read `x` as real, which gave
+`Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x]` as `x == 0` and
+`Reduce[x^2 == -1 && Im[x] > 0, x]` as `False`. Such an And is now reduced in
+two steps:
+
+1. The equations are solved alone over the Complexes. The answer is a union
+   of cases `x == v`, some of which may be families in `C[k]`.
+2. The relations are checked at each case. At a finite value they become a
+   condition, which is reduced over the Reals in any real variables of the
+   statement. On a family, ComplexExpand turns them into relations in the
+   integer `C[k]`, which are reduced over the Integers. A finite set of
+   integers is substituted back one member at a time; any other set is kept as
+   a condition on `C[k]`.
+
+```
+Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x]   (* x == -2 I Pi || x == 0 || x == 2 I Pi *)
+Reduce[x^4 == 1 && Arg[x] > 0, x]           (* x == -1 || x == I *)
+Reduce[Exp[x] == 1 && Im[x] > 0, x]         (* C[1] ∈ Integers && C[1] >= 1 && x == 2 I Pi C[1] *)
+```
+
+A statement that mixes a family with a real variable stays unevaluated.
+
+**Integers from a real interval (2026-12-29).** A univariate statement over
+the Integers that the other engines decline is reduced over the Reals. Each
+interval's endpoints are then rounded with Floor/Ceiling, so any exact real
+works: `Reduce[Pi k > 1, k, Integers]` is `k >= 1`, and
+`Reduce[k < Sqrt[2] || k > 2 Pi, k, Integers]` is `k <= 1 || k >= 7`. A
+bounded interval lists its points.
 
 ## Exists
 

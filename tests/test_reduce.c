@@ -2211,6 +2211,24 @@ static void test_cx_default_domain_ineq(void) {
     run_test("Resolve[ForAll[x, x^2 + 1 > 0]]", "True");
 }
 
+/* Relations on Re/Im/Abs/Arg of a complex variable constrain it without
+ * making it real: the equations are solved over the Complexes, the relations
+ * filter each case, and a family's relations become an integer set in C[k]. */
+static void test_cx_relations_on_real_functions(void) {
+    run_test("Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x] === (x == -2 I Pi || x == 0 || x == 2 I Pi)", "True");
+    run_test("Reduce[Exp[x] == 1 && Abs[x] < 10, x] === (x == -2 I Pi || x == 0 || x == 2 I Pi)", "True");
+    run_test("Reduce[x^2 == -1 && Im[x] > 0, x]", "Equal[x, Complex[0, 1]]");
+    run_test("Reduce[x^2 == -4 && Abs[x] < 3, x] === (x == -2 I || x == 2 I)", "True");
+    run_test("Reduce[x^4 == 1 && Arg[x] > 0, x] === (x == -1 || x == I)", "True");
+    run_test("Reduce[Exp[x] == 1 && Im[x] > 0, x] === (Element[C[1], Integers] && C[1] >= 1 && x == 2 I Pi C[1])", "True");
+    run_test("Reduce[Exp[x] == 2 && Abs[Im[x]] < 4, x]", "Equal[x, Log[2]]");
+    run_test("Reduce[x^2 == -1 && y^2 == -4 && Im[x] > 0 && Im[y] < 0, {x, y}] === (x == I && y == -2 I)", "True");
+    run_test("Reduce[x^2 == -1 && Im[x] < y && y < 0, {x, y}]", "And[Equal[x, Complex[0, -1]], Inequality[-1, Less, y, Less, 0]]");
+    /* integers of a real interval with irrational endpoints */
+    run_test("Reduce[Pi k > 1, k, Integers]", "GreaterEqual[k, 1]");
+    run_test("Reduce[k < Sqrt[2] || k > 2 Pi, k, Integers] === (k <= 1 || k >= 7)", "True");
+}
+
 /* The real root Surd[g, n] through an auxiliary unknown under Exists; the
  * principal power x^(1/3) of a negative x stays non-real over the Reals.
  * Expected values are the reference's. */
@@ -2329,6 +2347,7 @@ int main(void) {
     core_init();
 
     TEST(test_cx_default_domain_ineq);
+    TEST(test_cx_relations_on_real_functions);
 
     TEST(test_decides_true);
     TEST(test_decides_false);
