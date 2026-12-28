@@ -67,10 +67,23 @@
 #include <gmp.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
+
+/* Engine counters since startup (Internal`NRootsEngineStats): dense and
+ * sparse solves, sparse roots certified by per-root Newton, sparse roots
+ * left to Aberth, exponent-gcd reductions.  g_ad_force_mode: 0 = cost
+ * model, > 0 forces sparse mode, < 0 dense (a test and benchmark hook). */
+static int64_t g_ad_stats[5];
+static int g_ad_force_mode = 0;
+
+void nr_adaptive_stats(int64_t out[5]) {
+    for (int k = 0; k < 5; k++) out[k] = g_ad_stats[k];
+}
+void nr_adaptive_force_mode(int mode) { g_ad_force_mode = mode; }
 
 /* ------------------------------------------------------------------ *
  *  DPE (double mantissa, long exponent) helpers
@@ -133,6 +146,149 @@ static double dpe_log2abs(const Dpe* a) {
     return log2(m) + (double)a->e;
 }
 
+/* a * b (complex DPE).  Relative error <= sqrt(5) u (the textbook bound for
+ * a complex product of rounded real products); the exponents add exactly. */
+static inline Dpe dpe_mul(const Dpe* a, const Dpe* b) {
+    Dpe r = { a->re * b->re - a->im * b->im, a->re * b->im + a->im * b->re, a->e + b->e };
+    dpe_norm(&r);
+    return r;
+}
+
+/* Number of complex multiplications binary powering spends on z^g (g >= 1):
+ * floor(log2 g) squarings and popcount(g) - 1 accumulations. */
+static int ad_pow_mults(long g) {
+    int m = -1;
+    for (long h = g; h; h >>= 1) m += 1 + (int)(h & 1);
+    return m - 1 < 0 ? 0 : m - 1;
+}
+
+/* z^g (g >= 1) by binary powering, right to left; exactly ad_pow_mults(g)
+ * rounded products, each relative error <= sqrt(5) u. */
+static Dpe dpe_powi(const Dpe* z, long g) {
+    Dpe base = *z, r = { 1.0, 0.0, 0 };
+    int have = 0;
+    for (;;) {
+        if (g & 1) { if (have) r = dpe_mul(&r, &base); else { r = base; have = 1; } }
+        g >>= 1;
+        if (!g) break;
+        base = dpe_mul(&base, &base);
+    }
+    return r;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Double-double complex with a long exponent ("DDpe"):
+ *  ((hr + lr) + i (hi + li)) 2^e, hr/hi kept within [2^-200, 2^200].
+ *  The sparse compensated evaluator's arithmetic.  Error bounds (Joldes,
+ *  Muller & Popescu 2017): the accurate double-word sum has relative error
+ *  <= 3u^2, the double-word product <= 7u^2 (u = 2^-53); a complex product
+ *  of double words therefore has relative error <= sqrt(2) (7 + 3) u^2 + ...
+ *  < 16 u^2, a complex sum <= 3 u^2 of the sum of the moduli.
+ * ------------------------------------------------------------------ */
+typedef struct { double hr, lr, hi, li; long e; } DDpe;
+
+static inline void dd_two_sum(double a, double b, double* s, double* e) {
+    double x = a + b, bb = x - a;
+    *s = x; *e = (a - (x - bb)) + (b - bb);
+}
+static inline void dd_fast_two_sum(double a, double b, double* s, double* e) {
+    double x = a + b;
+    *s = x; *e = b - (x - a);
+}
+static inline void dd_two_prod(double a, double b, double* p, double* e) {
+#ifdef FP_FAST_FMA
+    *p = a * b; *e = fma(a, b, -*p);
+#else
+    double t = 134217729.0 * a, ah = t - (t - a), al = a - ah;
+    t = 134217729.0 * b;
+    double bh = t - (t - b), bl = b - bh;
+    double x = a * b;
+    *p = x; *e = ((ah * bh - x) + ah * bl + al * bh) + al * bl;
+#endif
+}
+/* (ah + al) + (bh + bl), accurate (AccurateDWPlusDW). */
+static inline void dd_add(double ah, double al, double bh, double bl, double* sh, double* sl) {
+    double s, t, u, v;
+    dd_two_sum(ah, bh, &s, &t);
+    dd_two_sum(al, bl, &u, &v);
+    t += u;
+    dd_fast_two_sum(s, t, &s, &t);
+    t += v;
+    dd_fast_two_sum(s, t, sh, sl);
+}
+/* (ah + al)(bh + bl) (DWTimesDW). */
+static inline void dd_mul(double ah, double al, double bh, double bl, double* ph, double* pl) {
+    double c, e;
+    dd_two_prod(ah, bh, &c, &e);
+    e += ah * bl + al * bh;
+    dd_fast_two_sum(c, e, ph, pl);
+}
+
+static void ddpe_norm(DDpe* a) {
+    double m = fabs(a->hr) > fabs(a->hi) ? fabs(a->hr) : fabs(a->hi);
+    if (m == 0.0) { a->e = 0; a->lr = a->li = 0.0; return; }
+    if (m > DPE_HI || m < DPE_LO) {
+        int k; (void)frexp(m, &k);
+        a->hr = ldexp(a->hr, -k); a->lr = ldexp(a->lr, -k);
+        a->hi = ldexp(a->hi, -k); a->li = ldexp(a->li, -k);
+        a->e += k;
+    }
+}
+
+static DDpe ddpe_mul(const DDpe* a, const DDpe* b) {
+    double p1h, p1l, p2h, p2l, p3h, p3l, p4h, p4l;
+    DDpe r;
+    dd_mul(a->hr, a->lr, b->hr, b->lr, &p1h, &p1l);
+    dd_mul(a->hi, a->li, b->hi, b->li, &p2h, &p2l);
+    dd_mul(a->hr, a->lr, b->hi, b->li, &p3h, &p3l);
+    dd_mul(a->hi, a->li, b->hr, b->lr, &p4h, &p4l);
+    dd_add(p1h, p1l, -p2h, -p2l, &r.hr, &r.lr);
+    dd_add(p3h, p3l, p4h, p4l, &r.hi, &r.li);
+    r.e = a->e + b->e;
+    ddpe_norm(&r);
+    return r;
+}
+
+/* a += b.  An operand more than 1100 binades below the other is dropped
+ * (an absolute error below 2^-1000 of the result's modulus). */
+static void ddpe_add(DDpe* a, const DDpe* b) {
+    if (b->hr == 0.0 && b->hi == 0.0) return;
+    if (a->hr == 0.0 && a->hi == 0.0) { *a = *b; return; }
+    long d = b->e - a->e;
+    DDpe x = *b;
+    if (d > 0) {
+        if (d > 1100) { *a = *b; return; }
+        a->hr = ldexp(a->hr, (int)-d); a->lr = ldexp(a->lr, (int)-d);
+        a->hi = ldexp(a->hi, (int)-d); a->li = ldexp(a->li, (int)-d);
+        a->e = b->e;
+    } else if (d < 0) {
+        if (d < -1100) return;
+        x.hr = ldexp(x.hr, (int)d); x.lr = ldexp(x.lr, (int)d);
+        x.hi = ldexp(x.hi, (int)d); x.li = ldexp(x.li, (int)d);
+    }
+    dd_add(a->hr, a->lr, x.hr, x.lr, &a->hr, &a->lr);
+    dd_add(a->hi, a->li, x.hi, x.li, &a->hi, &a->li);
+    ddpe_norm(a);
+}
+
+static DDpe ddpe_powi(const DDpe* z, long g) {
+    DDpe base = *z, r = { 1.0, 0.0, 0.0, 0.0, 0 };
+    int have = 0;
+    for (;;) {
+        if (g & 1) { if (have) r = ddpe_mul(&r, &base); else { r = base; have = 1; } }
+        g >>= 1;
+        if (!g) break;
+        base = ddpe_mul(&base, &base);
+    }
+    return r;
+}
+
+static Dpe ddpe_to_dpe(const DDpe* a) {
+    Dpe r = { a->hr + a->lr, a->hi + a->li, a->e };
+    dpe_norm(&r);
+    return r;
+}
+
 /* ------------------------------------------------------------------ *
  *  Engine state
  * ------------------------------------------------------------------ */
@@ -162,6 +318,20 @@ typedef struct {
     double*      dc;
     double*      dl;
     double*      dac;       /* |dc[k]|                                     */
+    /* Sparse mode (sparse != 0, see ad_choose_sparse): every evaluation runs
+     * over the t nonzero terms only, z^gap by binary powering. */
+    int          sparse;
+    int          t;
+    long*        se;        /* exponents of the nonzero terms, ascending   */
+    Dpe*         spc;       /* c_j  2^(sig e_j)   as DPE                   */
+    Dpe*         spd;       /* e_j c_j 2^(sig e_j) as DPE                  */
+    DDpe*        sdc;       /* the same as double-double                  */
+    DDpe*        sdd;
+    double*      slac;      /* log2 |c_j 2^(sig e_j)|                      */
+    double       sK;        /* sum over the gaps of (ad_pow_mults + 1):    */
+                            /* the complex products one evaluation rounds  */
+    mpfr_t       sw[14];    /* ad_sp_eval_mp scratch: [0..8] at Pz,        */
+    mpfr_prec_t  swz, swp;  /* [9..13] at P (0 = not initialised)          */
 } AdState;
 
 static mpfr_t* ad_coeffs(AdState* st, mpfr_prec_t P) {
@@ -175,6 +345,24 @@ static mpfr_t* ad_coeffs(AdState* st, mpfr_prec_t P) {
     CoefLevel* L = &st->lev[idx];
     if (!L->c) {
         L->prec = P;
+        if (st->sparse) {
+            /* c_j at [j], e_j c_j at [t + j] (each rounded once). */
+            int t = st->t;
+            L->c = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)(2 * t));
+            mpz_t m; mpz_init(m);
+            for (int j = 0; j < t; j++) {
+                long k = st->se[j];
+                mpfr_init2(L->c[j], P);
+                mpfr_set_z(L->c[j], st->z[k], MPFR_RNDN);
+                mpfr_mul_2si(L->c[j], L->c[j], st->sig * k, MPFR_RNDN);
+                mpz_mul_ui(m, st->z[k], (unsigned long)k);
+                mpfr_init2(L->c[t + j], P);
+                mpfr_set_z(L->c[t + j], m, MPFR_RNDN);
+                mpfr_mul_2si(L->c[t + j], L->c[t + j], st->sig * k, MPFR_RNDN);
+            }
+            mpz_clear(m);
+            return L->c;
+        }
         L->c = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)(st->n + 1));
         for (int k = 0; k <= st->n; k++) {
             mpfr_init2(L->c[k], P);
@@ -183,6 +371,11 @@ static mpfr_t* ad_coeffs(AdState* st, mpfr_prec_t P) {
         }
     }
     return L->c;
+}
+
+/* Number of MPFR cells in one coefficient level. */
+static int ad_level_cells(const AdState* st) {
+    return st->sparse ? 2 * st->t : st->n + 1;
 }
 
 /* log2 of  sum_k |c_k| r^k  (r = |z| > 0), by DPE Horner on |c_k|. */
@@ -463,6 +656,224 @@ static void ad_mp_to_dpe(mpfr_srcptr re, mpfr_srcptr im, Dpe* out) {
     out->re = (mr == 0.0 || e - er > 1100) ? 0.0 : ldexp(mr, (int)(er - e));
     out->im = (mi == 0.0 || e - ei > 1100) ? 0.0 : ldexp(mi, (int)(ei - e));
     out->e = e;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Sparse evaluation (lacunary polynomials)
+ *
+ *  With t nonzero terms c_j x^(e_j), e_0 = 0 < e_1 < ... < e_{t-1} = n,
+ *  sparse Horner runs over the terms only,
+ *      b <- b z^(e_{j+1} - e_j) + c_j,     j = t-2, ..., 0,
+ *  each power by binary powering: O(sum_j log2 gap_j) <= O(t log2(n/t))
+ *  complex products instead of n.  The same pass, with e_j c_j in place of
+ *  c_j, gives S1 = z p'(z), so the Newton quotient is N = z p / S1.  All
+ *  values carry a separate exponent (DPE / DDpe / MPFR), so |z|^n neither
+ *  overflows nor underflows at any degree.
+ *
+ *  Error analysis.  Written as b_j = (b_{j+1} Z_j (1 + mu_j) + c_j)(1 + a_j)
+ *  with Z_j = z^g (1 + d_j), each term c_j z^(e_j) of the result carries the
+ *  relative perturbation of every step below it, so to first order
+ *      |p~(z) - p(z)| <= K u A(|z|),   A(r) = sum_j |c_j| r^(e_j),
+ *      K = km sum_j (m_j + 1) + ka (t - 1) + 2,
+ *  m_j = ad_pow_mults(gap_j), km / ka the relative error of one complex
+ *  product / sum in units u: 4 / 1 in double and in MPFR (sqrt 5, resp.
+ *  2 sqrt 2, rounded up; u = 2^-53 resp. 2^-P), 16 / 3 in double-double
+ *  (u^2 = 2^-106, see DDpe); the 2 covers the rounding of the coefficients.
+ *  The bound is used as 1.01 K u A (second-order terms, K u < 1e-3 always).
+ *  For S1 the coefficients are e_j c_j <= n c_j:  |S1~ - S1| <= 1.01 (K + 1)
+ *  u n A.  Binary powering's log2(gap) products per term are exactly what
+ *  K counts, so the bound is sound for every gap size; it is used by every
+ *  certification test exactly where the dense bound was.
+ * ------------------------------------------------------------------ */
+typedef struct { Dpe N; double lp, ld, lab, leb, ledb; } SpEv;
+
+static double ad_sp_K(const AdState* st, double km, double ka) {
+    return km * st->sK + ka * (double)(st->t - 1) + 2.0;
+}
+
+/* log2 A(r), A(r) = sum_j |c_j| r^(e_j), from l2r = log2 r. */
+static double ad_sp_log2A(const AdState* st, double l2r) {
+    double mx = -INFINITY;
+    for (int j = 0; j < st->t; j++) {
+        double v = st->slac[j] + (double)st->se[j] * l2r;
+        if (v > mx) mx = v;
+    }
+    double s = 0.0;
+    for (int j = 0; j < st->t; j++)
+        s += exp2(st->slac[j] + (double)st->se[j] * l2r - mx);
+    return mx + log2(s);
+}
+
+/* Fill the log-scale outputs and N = z p / S1 of an evaluation. */
+static void ad_sp_finish(const AdState* st, const Dpe* z, const Dpe* p, const Dpe* s1,
+                         double K, double lu, SpEv* o) {
+    double lz = dpe_log2abs(z);
+    o->lp = dpe_log2abs(p);
+    o->ld = dpe_log2abs(s1) - lz;
+    o->lab = ad_sp_log2A(st, lz);
+    o->leb = o->lab + log2(1.01 * K) + lu;
+    o->ledb = o->lab + log2(1.01 * (K + 1.0) * (double)st->n) + lu - lz;
+    if ((s1->re == 0.0 && s1->im == 0.0) || !isfinite(lz)) {
+        o->N.re = o->N.im = 0.0; o->N.e = 0; o->ld = -INFINITY;
+    } else {
+        Dpe zp = dpe_mul(z, p);
+        dpe_div(&zp, s1, &o->N);
+    }
+}
+
+/* Sparse evaluation in double (DPE). */
+static void ad_sp_eval_d(const AdState* st, double zr, double zi, SpEv* o) {
+    int t = st->t;
+    Dpe z = { zr, zi, 0 };
+    dpe_norm(&z);
+    Dpe b0 = st->spc[t - 1], b1 = st->spd[t - 1];
+    for (int j = t - 2; j >= 0; j--) {
+        Dpe Z = dpe_powi(&z, st->se[j + 1] - st->se[j]);
+        b0 = dpe_mul(&b0, &Z); dpe_add(&b0, &st->spc[j]);
+        b1 = dpe_mul(&b1, &Z); dpe_add(&b1, &st->spd[j]);
+    }
+    ad_sp_finish(st, &z, &b0, &b1, ad_sp_K(st, 4.0, 1.0), -53.0, o);
+}
+
+/* Sparse evaluation in double-double at z = (zhr + zlr) + i (zhi + zli). */
+static void ad_sp_eval_dd(const AdState* st, double zhr, double zhi, double zlr,
+                          double zli, SpEv* o) {
+    int t = st->t;
+    DDpe z = { zhr, zlr, zhi, zli, 0 };
+    ddpe_norm(&z);
+    DDpe b0 = st->sdc[t - 1], b1 = st->sdd[t - 1];
+    for (int j = t - 2; j >= 0; j--) {
+        DDpe Z = ddpe_powi(&z, st->se[j + 1] - st->se[j]);
+        b0 = ddpe_mul(&b0, &Z); ddpe_add(&b0, &st->sdc[j]);
+        b1 = ddpe_mul(&b1, &Z); ddpe_add(&b1, &st->sdd[j]);
+    }
+    Dpe zd = ddpe_to_dpe(&z), p = ddpe_to_dpe(&b0), s1 = ddpe_to_dpe(&b1);
+    ad_sp_finish(st, &zd, &p, &s1, ad_sp_K(st, 16.0, 3.0), -106.0, o);
+}
+
+/* r = a b in MPFR (r distinct from a and b; t1, t2 scratch at r's
+ * precision). */
+static void ad_mpc_mul(mpfr_t rr, mpfr_t ri, mpfr_srcptr ar, mpfr_srcptr ai,
+                       mpfr_srcptr br, mpfr_srcptr bi, mpfr_t t1) {
+    mpfr_mul(rr, ar, br, MPFR_RNDN);
+    mpfr_mul(t1, ai, bi, MPFR_RNDN);
+    mpfr_sub(rr, rr, t1, MPFR_RNDN);
+    mpfr_mul(ri, ar, bi, MPFR_RNDN);
+    mpfr_mul(t1, ai, br, MPFR_RNDN);
+    mpfr_add(ri, ri, t1, MPFR_RNDN);
+}
+
+/* Sparse evaluation in MPFR at precision P: p(z) and S1 = z p'(z) as DPE
+ * (the callers need only their logarithms and the quotient), with the error
+ * bounds of the analysis above.  The powers of z are formed at
+ * max(P, prec z), so z itself is never rounded. */
+static void ad_sp_eval_mp(AdState* st, mpfr_srcptr x, mpfr_srcptr y, mpfr_prec_t P,
+                          SpEv* o) {
+    mpfr_t* c = ad_coeffs(st, P);
+    int t = st->t;
+    mpfr_prec_t Pz = P;
+    if (mpfr_get_prec(x) > Pz) Pz = mpfr_get_prec(x);
+    if (mpfr_get_prec(y) > Pz) Pz = mpfr_get_prec(y);
+    /* Scratch kept in the state (an evaluation is a few hundred products;
+     * fourteen inits and clears per call were a third of its time). */
+    if (st->swz == 0) {
+        for (int q = 0; q < 9; q++) mpfr_init2(st->sw[q], Pz);
+        for (int q = 9; q < 14; q++) mpfr_init2(st->sw[q], P);
+        st->swz = Pz; st->swp = P;
+    }
+    if (st->swz != Pz) { for (int q = 0; q < 9; q++) mpfr_set_prec(st->sw[q], Pz); st->swz = Pz; }
+    if (st->swp != P) { for (int q = 9; q < 14; q++) mpfr_set_prec(st->sw[q], P); st->swp = P; }
+    mpfr_ptr br = st->sw[0], bi = st->sw[1], Zr = st->sw[2], Zi = st->sw[3];
+    mpfr_ptr rr = st->sw[4], ri = st->sw[5], ur = st->sw[6], ui = st->sw[7], t1 = st->sw[8];
+    mpfr_ptr p0r = st->sw[9], p0i = st->sw[10], p1r = st->sw[11], p1i = st->sw[12];
+    mpfr_set(p0r, c[t - 1], MPFR_RNDN); mpfr_set_zero(p0i, 1);
+    mpfr_set(p1r, c[2 * t - 1], MPFR_RNDN); mpfr_set_zero(p1i, 1);
+    for (int j = t - 2; j >= 0; j--) {
+        long g = st->se[j + 1] - st->se[j];
+        /* Z = z^g, right-to-left binary powering. */
+        int have = 0;
+        mpfr_set(br, x, MPFR_RNDN); mpfr_set(bi, y, MPFR_RNDN);
+        for (;;) {
+            if (g & 1) {
+                if (have) {
+                    ad_mpc_mul(ur, ui, Zr, Zi, br, bi, t1);
+                    mpfr_swap(Zr, ur); mpfr_swap(Zi, ui);
+                } else { mpfr_set(Zr, br, MPFR_RNDN); mpfr_set(Zi, bi, MPFR_RNDN); have = 1; }
+            }
+            g >>= 1;
+            if (!g) break;
+            ad_mpc_mul(ur, ui, br, bi, br, bi, t1);
+            mpfr_swap(br, ur); mpfr_swap(bi, ui);
+        }
+        /* b0 = b0 Z + c_j,  b1 = b1 Z + e_j c_j */
+        ad_mpc_mul(rr, ri, p0r, p0i, Zr, Zi, t1);
+        mpfr_add(p0r, rr, c[j], MPFR_RNDN); mpfr_set(p0i, ri, MPFR_RNDN);
+        ad_mpc_mul(rr, ri, p1r, p1i, Zr, Zi, t1);
+        mpfr_add(p1r, rr, c[t + j], MPFR_RNDN); mpfr_set(p1i, ri, MPFR_RNDN);
+    }
+    Dpe z, p, s1;
+    ad_mp_to_dpe(x, y, &z);
+    ad_mp_to_dpe(p0r, p0i, &p);
+    ad_mp_to_dpe(p1r, p1i, &s1);
+    ad_sp_finish(st, &z, &p, &s1, ad_sp_K(st, 4.0, 1.0), -(double)P, o);
+}
+
+/* MPFR pair (im may be NULL) -> DDpe, to double-double accuracy. */
+static void ad_mp_to_ddpe(mpfr_srcptr re, mpfr_srcptr im, DDpe* out) {
+    memset(out, 0, sizeof *out);
+    long e = LONG_MIN;
+    if (!mpfr_zero_p(re)) e = (long)mpfr_get_exp(re);
+    if (im && !mpfr_zero_p(im) && (long)mpfr_get_exp(im) > e) e = (long)mpfr_get_exp(im);
+    if (e == LONG_MIN) return;
+    mpfr_t v; mpfr_init2(v, mpfr_get_prec(re) + (im ? mpfr_get_prec(im) : 0) + 64);
+    for (int part = 0; part < 2; part++) {
+        mpfr_srcptr a = part ? im : re;
+        if (!a || mpfr_zero_p(a)) continue;
+        mpfr_mul_2si(v, a, -e, MPFR_RNDN);
+        double h = mpfr_get_d(v, MPFR_RNDN);
+        mpfr_sub_d(v, v, h, MPFR_RNDN);
+        double l = mpfr_get_d(v, MPFR_RNDN);
+        if (part) { out->hi = h; out->li = l; } else { out->hr = h; out->lr = l; }
+    }
+    out->e = e;
+    mpfr_clear(v);
+    ddpe_norm(out);
+}
+
+/* Build the term list of the scaled polynomial (after st->sig is fixed). */
+static void ad_sparse_setup(AdState* st) {
+    int n = st->n, t = 0;
+    for (int k = 0; k <= n; k++) if (mpz_sgn(st->z[k])) t++;
+    st->t = t;
+    st->se = (long*)malloc(sizeof(long) * (size_t)t);
+    st->spc = (Dpe*)malloc(sizeof(Dpe) * (size_t)t);
+    st->spd = (Dpe*)malloc(sizeof(Dpe) * (size_t)t);
+    st->sdc = (DDpe*)malloc(sizeof(DDpe) * (size_t)t);
+    st->sdd = (DDpe*)malloc(sizeof(DDpe) * (size_t)t);
+    st->slac = (double*)malloc(sizeof(double) * (size_t)t);
+    mpfr_t v; mpfr_init2(v, 128);
+    mpz_t m; mpz_init(m);
+    int j = 0;
+    for (int k = 0; k <= n; k++) {
+        if (!mpz_sgn(st->z[k])) continue;
+        st->se[j] = k;
+        mpfr_set_z(v, st->z[k], MPFR_RNDN);
+        mpfr_mul_2si(v, v, st->sig * (long)k, MPFR_RNDN);
+        ad_mp_to_ddpe(v, NULL, &st->sdc[j]);
+        mpz_mul_ui(m, st->z[k], (unsigned long)k);
+        mpfr_set_z(v, m, MPFR_RNDN);
+        mpfr_mul_2si(v, v, st->sig * (long)k, MPFR_RNDN);
+        ad_mp_to_ddpe(v, NULL, &st->sdd[j]);
+        st->spc[j] = ddpe_to_dpe(&st->sdc[j]);
+        st->spd[j] = ddpe_to_dpe(&st->sdd[j]);
+        st->slac[j] = dpe_log2abs(&st->spc[j]);
+        j++;
+    }
+    mpz_clear(m);
+    mpfr_clear(v);
+    st->sK = 0.0;
+    for (j = 0; j + 1 < t; j++)
+        st->sK += (double)(ad_pow_mults(st->se[j + 1] - st->se[j]) + 1);
 }
 
 /* ------------------------------------------------------------------ *
@@ -782,6 +1193,296 @@ static int ad_real_walk(AdState* st, long T, mpfr_prec_t Tp, mpfr_t* rr) {
     return found;
 }
 
+/* ------------------------------------------------------------------ *
+ *  One MPFR evaluation of p, p' at x + i y (either representation)
+ * ------------------------------------------------------------------ */
+static void ad_eval_root_mp(AdState* st, mpfr_srcptr x, mpfr_srcptr y, double za,
+                            mpfr_prec_t P, mpfr_t pr, mpfr_t pi, mpfr_t dr, mpfr_t di,
+                            SpEv* o) {
+    if (st->sparse) { ad_sp_eval_mp(st, x, y, P, o); return; }
+    mpfr_set_prec(pr, P); mpfr_set_prec(pi, P);
+    mpfr_set_prec(dr, P); mpfr_set_prec(di, P);
+    ad_eval_mp(st, x, y, P, pr, pi, dr, di);
+    Dpe p, d;
+    ad_mp_to_dpe(pr, pi, &p);
+    ad_mp_to_dpe(dr, di, &d);
+    double lz = log2(za);
+    o->lab = ad_log2_absbound(st, za);
+    o->leb = o->lab - (double)P + st->log2n2;
+    o->ledb = o->leb - lz;
+    o->lp = dpe_log2abs(&p);
+    o->ld = dpe_log2abs(&d);
+    if (o->ld == -INFINITY) { o->N.re = o->N.im = 0.0; o->N.e = 0; }
+    else dpe_div(&p, &d, &o->N);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Sparse mode: per-root Newton certified by disjoint inclusion discs
+ *
+ *  Aberth's simultaneous iteration costs O(n) per root and step for the
+ *  repulsion sum, O(n^2) a sweep whatever the evaluation costs -- at degree
+ *  10^4 that, not p, is the bill.  A lacunary polynomial does not need it:
+ *  its roots lie near the circles of its Newton polygon, at the angles of
+ *  each edge's binomial (ad_edge_points), so plain Newton from those points
+ *  converges in a few steps per root at O(t log n) a step.  What Newton alone
+ *  cannot promise is that the n iterates reach n DIFFERENT roots; that is
+ *  certified afterwards.  For any z,
+ *      |p(z)/p'(z)| = 1 / |sum_k 1/(z - xi_k)| >= min_k |z - xi_k| / n,
+ *  so the disc D(z, n |p/p'|) holds a root of p; with the evaluation error
+ *  bounds, rho = n (|p~| + E_p) / (|p~'| - E_p') is a guaranteed radius.
+ *  Discs that are pairwise disjoint hold pairwise different roots.  Every
+ *  root whose disc meets an already accepted one, or whose Newton run did
+ *  not certify, goes back to its Bini starting point and is found by the
+ *  Aberth phases with the accepted roots fixed (they repel through S_i).
+ *  The per-root acceptance test is the engine's usual one (step below
+ *  2^-(T+6) |z| and evaluation uncertainty below 2^-(T+2) |z|).
+ * ------------------------------------------------------------------ */
+
+/* Starting points on the Newton polygon edges of the sparse polynomial: for
+ * the edge from vertex a to vertex b (dk = e_b - e_a), the dk roots of the
+ * edge binomial c_b x^dk + c_a, i.e. modulus |c_a/c_b|^(1/dk) and angles
+ * (arg(-c_a/c_b) + 2 pi k)/dk -- the leading-order roots of p near that
+ * circle.  Returns 0 if a radius leaves the double range. */
+static int ad_edge_points(const AdState* st, double* zr, double* zi) {
+    int t = st->t, hn = 0, idx = 0, n = st->n;
+    int* hull = (int*)malloc(sizeof(int) * (size_t)t);
+    for (int i = 0; i < t; i++) {
+        while (hn >= 2) {
+            int a = hull[hn - 2], b = hull[hn - 1];
+            double cross = (double)(st->se[b] - st->se[a]) * (st->slac[i] - st->slac[a])
+                         - (st->slac[b] - st->slac[a]) * (double)(st->se[i] - st->se[a]);
+            if (cross >= 0.0) hn--; else break;
+        }
+        hull[hn++] = i;
+    }
+    int ok = 1;
+    for (int e = 0; e + 1 < hn && ok; e++) {
+        int a = hull[e], b = hull[e + 1];
+        long dk = st->se[b] - st->se[a];
+        double l2r = (st->slac[a] - st->slac[b]) / (double)dk;
+        if (l2r > AD_MAXL2R || l2r < -AD_MAXL2R) { ok = 0; break; }
+        /* arg(-c_a / c_b) */
+        const Dpe* ca = &st->spc[a];
+        const Dpe* cb = &st->spc[b];
+        double ph = atan2(-ca->im, -ca->re) - atan2(cb->im, cb->re);
+        double r = exp2(l2r);
+        for (long k = 0; k < dk && idx < n; k++) {
+            double th = (ph + 2.0 * M_PI * (double)k) / (double)dk;
+            zr[idx] = r * cos(th); zi[idx] = r * sin(th); idx++;
+        }
+    }
+    free(hull);
+    for (; idx < n; idx++) {
+        double th = 2.0 * M_PI * (double)idx / (double)n + 0.7;
+        zr[idx] = cos(th); zi[idx] = sin(th);
+    }
+    return ok;
+}
+
+/* log2(2^a + 2^b) and log2(2^a - 2^b) (a > b, else -inf). */
+static double ad_lsum(double a, double b) {
+    if (a < b) { double t = a; a = b; b = t; }
+    if (b == -INFINITY) return a;
+    return a + log2(1.0 + exp2(b - a));
+}
+static double ad_ldiff(double a, double b) {
+    if (!(a > b)) return -INFINITY;
+    if (b == -INFINITY) return a;
+    return a + log2(1.0 - exp2(b - a));
+}
+
+/* log2 of the guaranteed inclusion radius n (|p| + E_p) / (|p'| - E_p'). */
+static double ad_disc_l2(const AdState* st, const SpEv* ev) {
+    double den = ad_ldiff(ev->ld, ev->ledb);
+    if (den == -INFINITY) return INFINITY;
+    return log2((double)st->n) + ad_lsum(ev->lp, ev->leb) - den;
+}
+
+typedef struct { double re; int i; } AdKey;
+static int ad_key_cmp(const void* a, const void* b) {
+    double x = ((const AdKey*)a)->re, y = ((const AdKey*)b)->re;
+    return (x > y) - (x < y);
+}
+
+/* Keep a pairwise-disjoint subset of the accepted discs D(z_i, 2^lrho_i):
+ * a disc meeting a kept one (with a 2^-50 |z| margin for the double
+ * distances) is rejected (done[i] = 0).  Sorted by real part, so each disc
+ * is compared only with the kept discs within reach: O(n log n). */
+static void ad_disjoint_filter(int n, const double* zr, const double* zi,
+                               const double* lrho, int* done) {
+    AdKey* key = (AdKey*)malloc(sizeof(AdKey) * (size_t)(n ? n : 1));
+    int m = 0;
+    for (int i = 0; i < n; i++) if (done[i]) { key[m].re = zr[i]; key[m].i = i; m++; }
+    qsort(key, (size_t)m, sizeof(AdKey), ad_key_cmp);
+    int* kept = (int*)malloc(sizeof(int) * (size_t)(m ? m : 1));
+    double* kr = (double*)malloc(sizeof(double) * (size_t)(m ? m : 1));
+    int nk = 0;
+    double rmax = 0.0;
+    for (int s = 0; s < m; s++) {
+        int i = key[s].i;
+        double ai = hypot(zr[i], zi[i]);
+        double ri = exp2(lrho[i]) + 0x1p-50 * ai;
+        int clash = 0;
+        for (int q = nk - 1; q >= 0; q--) {
+            int k = kept[q];
+            if (zr[i] - zr[k] > ri + rmax) break;
+            double rk = kr[q];
+            if (hypot(zr[i] - zr[k], zi[i] - zi[k]) <= ri + rk) { clash = 1; break; }
+        }
+        if (clash) { done[i] = 0; continue; }
+        kept[nk] = i; kr[nk] = ri; nk++;
+        if (ri > rmax) rmax = ri;
+    }
+    free(key); free(kept); free(kr);
+}
+
+/* Newton from (zr[i], zi[i]) for every root, in double, then double-double,
+ * then MPFR as each needs; on success done[i] = 1, the root in xr/xi (and
+ * zr/zi), lrho[i] the log2 inclusion radius about it. */
+static void ad_sp_newton(AdState* st, long T, double* zr, double* zi,
+                         mpfr_t* xr, mpfr_t* xi, int* done, double* lrho,
+                         mpfr_prec_t Pcap) {
+    int n = st->n;
+    double tolw = -(double)(T + 6), tolu = -(double)(T + 2);
+    int use_dd = -(log2(1.01 * ad_sp_K(st, 16.0, 3.0)) - 106.0) - (double)(T + 2) >= 8.0;
+    mpfr_t pr, pi, dr, di, a;
+    mpfr_inits2(64, pr, pi, dr, di, a, (mpfr_ptr)0);
+    for (int i = 0; i < n; i++) {
+        if (done[i]) continue;
+        double z_r = zr[i], z_i = zi[i];
+        int stage_ok = 0;
+        /* ---- double ---- */
+        {
+            double best = INFINITY;
+            int bad = 0;
+            for (;;) {
+                SpEv ev;
+                ad_sp_eval_d(st, z_r, z_i, &ev);
+                if (!(ev.ld > ev.ledb + 2.0)) break;
+                if (ev.lp <= ev.leb + 1.0) { stage_ok = 1; break; }
+                int we = (int)(ev.N.e > 1100 ? 1100 : ev.N.e < -1100 ? -1100 : ev.N.e);
+                double wr = ldexp(ev.N.re, we), wi = ldexp(ev.N.im, we);
+                double nr_ = z_r - wr, ni_ = z_i - wi;
+                if (!isfinite(nr_) || !isfinite(ni_) || (nr_ == 0.0 && ni_ == 0.0)) break;
+                double rel = dpe_log2abs(&ev.N) - log2(hypot(z_r, z_i));
+                z_r = nr_; z_i = ni_;
+                if (rel <= -48.0) { stage_ok = 1; break; }
+                if (rel < best - 1.0) { best = rel; bad = 0; }
+                else if (++bad >= 4) break;      /* no quadratic convergence */
+            }
+        }
+        if (!stage_ok) continue;
+        zr[i] = z_r; zi[i] = z_i;
+        /* ---- double-double ---- */
+        double zhr = z_r, zhi = z_i, zlr = 0.0, zli = 0.0;
+        /* (Run also when double-double cannot certify the target: its ~100
+         * bits save the MPFR stage a Newton step.) */
+        int ok = 0;
+        {
+            double prev = INFINITY;
+            for (;;) {
+                SpEv ev;
+                ad_sp_eval_dd(st, zhr, zhi, zlr, zli, &ev);
+                double lz = log2(hypot(zhr, zhi));
+                if (!(ev.ld > ev.ledb + 8.0)) break;
+                double lunc = ev.leb - ev.ld - lz;
+                if (ev.lp <= ev.leb + 8.0) {
+                    if (use_dd && lunc <= tolu) { ok = 1; lrho[i] = ad_disc_l2(st, &ev); }
+                    break;
+                }
+                int we = (int)(ev.N.e > 1100 ? 1100 : ev.N.e < -1100 ? -1100 : ev.N.e);
+                double wr = ldexp(ev.N.re, we), wi = ldexp(ev.N.im, we);
+                if (!isfinite(wr) || !isfinite(wi)) break;
+                double h, l;
+                dd_two_sum(zhr, -wr, &h, &l); l += zlr;
+                zhr = h + l; zlr = l - (zhr - h);
+                dd_two_sum(zhi, -wi, &h, &l); l += zli;
+                zhi = h + l; zli = l - (zhi - h);
+                double lN = dpe_log2abs(&ev.N);
+                double rel = lN - lz;
+                if (use_dd && rel <= tolw && lunc <= tolu) {
+                    ok = 1; lrho[i] = ad_lsum(ad_disc_l2(st, &ev), lN);
+                    break;
+                }
+                if (!(rel < prev - 2.0)) break;
+                prev = rel;
+            }
+        }
+        mpfr_set_d(xr[i], zhr, MPFR_RNDN); mpfr_add_d(xr[i], xr[i], zlr, MPFR_RNDN);
+        mpfr_set_d(xi[i], zhi, MPFR_RNDN); mpfr_add_d(xi[i], xi[i], zli, MPFR_RNDN);
+        zr[i] = zhr; zi[i] = zhi;
+        if (ok) { done[i] = 1; continue; }
+        /* ---- MPFR ---- */
+        {
+            mpfr_prec_t P = (mpfr_prec_t)((T + 64 + 63) / 64 * 64);
+            double prev = INFINITY;
+            int stall = 0;
+            while (P <= Pcap) {
+                SpEv ev;
+                double za = hypot(zr[i], zi[i]);
+                double lz = log2(za);
+                ad_eval_root_mp(st, xr[i], xi[i], za, P, pr, pi, dr, di, &ev);
+                if (!(ev.ld > ev.ledb + 8.0)) { P *= 2; continue; }
+                double lunc = ev.leb - ev.ld - lz;
+                if (ev.lp <= ev.leb + 8.0) {
+                    if (lunc <= tolu) { ok = 1; lrho[i] = ad_disc_l2(st, &ev); break; }
+                    P *= 2; continue;
+                }
+                mpfr_set_prec(a, 64);
+                if (ev.N.re != 0.0) {
+                    mpfr_set_d(a, ev.N.re, MPFR_RNDN); mpfr_mul_2si(a, a, ev.N.e, MPFR_RNDN);
+                    mpfr_sub(xr[i], xr[i], a, MPFR_RNDN);
+                }
+                if (ev.N.im != 0.0) {
+                    mpfr_set_d(a, ev.N.im, MPFR_RNDN); mpfr_mul_2si(a, a, ev.N.e, MPFR_RNDN);
+                    mpfr_sub(xi[i], xi[i], a, MPFR_RNDN);
+                }
+                zr[i] = mpfr_get_d(xr[i], MPFR_RNDN);
+                zi[i] = mpfr_get_d(xi[i], MPFR_RNDN);
+                double lN = dpe_log2abs(&ev.N);
+                double rel = lN - lz;
+                if (rel <= tolw && lunc <= tolu) {
+                    ok = 1; lrho[i] = ad_lsum(ad_disc_l2(st, &ev), lN);
+                    break;
+                }
+                if (rel < prev - 2.0) { prev = rel; stall = 0; }
+                else if (++stall >= 2) break;
+                /* precision for ~24 correct bits of the next residual */
+                double rel_next = (rel < -4.0) ? 3.0 * rel : rel;
+                if (rel_next < -(double)(T + 8)) rel_next = -(double)(T + 8);
+                double lp_next = (rel < -4.0) ? ev.ld + lz + rel_next : ev.lp;
+                double needd = ev.lab - lp_next + (ev.leb - ev.lab + (double)P) + 24.0;
+                mpfr_prec_t need = (needd < 64.0) ? 64 : (mpfr_prec_t)ceil(needd);
+                need = (need + 63) / 64 * 64;
+                if (need > P) P = need;
+            }
+        }
+        if (ok) done[i] = 1;
+    }
+    mpfr_clears(pr, pi, dr, di, a, (mpfr_ptr)0);
+}
+
+/* Cost model for the evaluation path.  A sparse evaluation costs one DPE
+ * complex product per power multiplication plus two products and sums per
+ * term, W = sum_j (m_j + 1) + 2 t, against n Horner steps for the dense one,
+ * and sparse mode also replaces most of Aberth's O(n^2) sweeps by per-root
+ * Newton.  End to end (NRoots of x^n + 1 + t - 2 random terms, both paths
+ * forced; n = 400 and 1600, t = 10 ... 400) the two take equal time at
+ * W/n ~ 0.6-0.7 (n = 400, t = 40: 0.022 s each; n = 1600: sparse 0.28 s vs
+ * dense 0.38 s at W/n = 0.44, 0.47 s vs 0.39 s at W/n = 0.70); sparse
+ * mode is chosen below W/n = 1/2.  Dense input (W/n >= 3) never takes it. */
+static int ad_choose_sparse(const AdState* st) {
+    int n = st->n, t = 0;
+    double mults = 0.0;
+    long prev = -1;
+    for (int k = 0; k <= n; k++) {
+        if (st->acm[k] == 0.0) continue;
+        if (prev >= 0) mults += (double)(ad_pow_mults(k - prev) + 1);
+        prev = k; t++;
+    }
+    return mults + 2.0 * (double)t < 0.5 * (double)n;
+}
+
 /* Spread of the scaled coefficient exponents  max - min of e_k + sig k. */
 static long ad_spread(const AdState* st, long sig) {
     long mn = LONG_MAX, mx = LONG_MIN;
@@ -831,18 +1532,22 @@ static bool ad_radius_range(const AdState* st, long sig, double* rmin, double* r
 static void ad_state_free(AdState* st) {
     for (int l = 0; l < st->nlev; l++) {
         if (!st->lev[l].c) continue;
-        for (int k = 0; k <= st->n; k++) mpfr_clear(st->lev[l].c[k]);
+        int cells = ad_level_cells(st);
+        for (int k = 0; k < cells; k++) mpfr_clear(st->lev[l].c[k]);
         free(st->lev[l].c);
     }
     free(st->lev);
     free(st->cm); free(st->acm); free(st->ce);
     free(st->dc); free(st->dl); free(st->dac);
+    free(st->se); free(st->spc); free(st->spd); free(st->sdc); free(st->sdd);
+    free(st->slac);
+    if (st->swz) for (int q = 0; q < 14; q++) mpfr_clear(st->sw[q]);
 }
 
 /* ------------------------------------------------------------------ *
  *  Driver
  * ------------------------------------------------------------------ */
-int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
+static int ad_solve(const mpz_t* coef, int n, long target_bits,
                     ncpx* roots, mpfr_prec_t wp, int* uncertified) {
     if (uncertified) *uncertified = 0;
     if (n < 1 || mpz_sgn(coef[n]) == 0 || mpz_sgn(coef[0]) == 0) return -1;
@@ -938,6 +1643,12 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
         }
     }
 
+    /* Sparse mode: the evaluation path by the cost model, the term list at
+     * the final scaling. */
+    st.sparse = g_ad_force_mode ? (g_ad_force_mode > 0) : ad_choose_sparse(&st);
+    g_ad_stats[st.sparse ? 1 : 0]++;
+    if (st.sparse) ad_sparse_setup(&st);
+
     long T = target_bits;
     double tolu = -(double)(T + 2);      /* log2 relative uncertainty bound  */
     mpfr_prec_t Tp = wp > (mpfr_prec_t)(T + 16) ? wp : (mpfr_prec_t)(T + 16);
@@ -950,7 +1661,9 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
 
     /* ---- 0. Real roots, largest first, while the polynomial looks
      * real-rooted (all of them for an orthogonal polynomial). ---- */
-    int nfound = ad_real_walk(&st, T, Tp, xr);
+    /* (Not in sparse mode: a lacunary polynomial has at most 2t - 1 real
+     * roots, and the walk's dense evaluations would cost O(n) each.) */
+    int nfound = st.sparse ? 0 : ad_real_walk(&st, T, Tp, xr);
 
     double* zr = (double*)malloc(sizeof(double) * (size_t)n);
     double* zi = (double*)malloc(sizeof(double) * (size_t)n);
@@ -977,6 +1690,41 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
         }
     }
     double tolw = -(double)(T + 6);      /* log2 relative correction bound   */
+
+    /* Cap on the evaluation precision (MPFR phases): far beyond any
+     * cancellation an integer polynomial of this size can exhibit
+     * (Mahler-type separation bounds are O(n (log n + coefficient bits))). */
+    double pcap_d = 4.0 * ((double)n * (log2((double)n) + 2.0) + 2.0 * maxbits) + (double)T + 256.0;
+    if (pcap_d > 4.0e6) pcap_d = 4.0e6;
+    mpfr_prec_t Pcap = (mpfr_prec_t)pcap_d;
+
+    /* ---- 0b. Sparse mode: per-root Newton from the edge-binomial points,
+     * certified by disjoint inclusion discs; the rest go back to their Bini
+     * points for the Aberth phases. ---- */
+    if (st.sparse) {
+        double* er = (double*)malloc(sizeof(double) * (size_t)n);
+        double* ei = (double*)malloc(sizeof(double) * (size_t)n);
+        double* lrho = (double*)malloc(sizeof(double) * (size_t)n);
+        if (ad_edge_points(&st, er, ei)) {
+            for (int i = 0; i < n; i++) { zr[i] = er[i]; zi[i] = ei[i]; }
+            ad_sp_newton(&st, T, zr, zi, xr, xi, done, lrho, Pcap);
+            ad_disjoint_filter(n, zr, zi, lrho, done);
+            { int c = 0; for (int i = 0; i < n; i++) c += done[i];
+              g_ad_stats[2] += c; g_ad_stats[3] += n - c; }
+            /* A root Newton missed is near the edge point it started from
+             * (each edge point stands for one root nearby), so Aberth starts
+             * there: the missing roots are found locally among the fixed
+             * ones, not by crossing the whole root ring from a Bini point.
+             * A start on the real axis is nudged off it, since a real
+             * iterate of a real polynomial cannot leave the axis. */
+            for (int i = 0; i < n; i++)
+                if (!done[i]) {
+                    zr[i] = er[i]; zi[i] = ei[i];
+                    if (zi[i] == 0.0) zi[i] = 0x1p-20 * fabs(zr[i]);
+                }
+        }
+        free(er); free(ei); free(lrho);
+    }
     /* DPE freeze threshold: p(z) must carry at least ~10 significant bits
      * above the (typical, sqrt(n)-scaled) rounding error of the double Horner
      * sum for the correction to mean anything. */
@@ -990,18 +1738,26 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
             if (done[i] || frozen[i]) continue;
             Dpe N = { 0.0, 0.0, 0 }, w;
             double lab, lp, ld;
-            if (st.dmode) {
+            double leb;
+            if (st.sparse) {
+                SpEv ev;
+                ad_sp_eval_d(&st, zr[i], zi[i], &ev);
+                if (!(ev.ld > ev.ledb)) { frozen[i] = 1; continue; }
+                N = ev.N; lp = ev.lp; ld = ev.ld; lab = ev.lab;
+                leb = ev.leb;
+            } else if (st.dmode) {
                 AdEval ev;
                 ad_eval_dbl(&st, zr[i], zi[i], &ev);
                 N = ev.N; lp = ev.lp; ld = ev.ld; lab = ev.lab;
+                leb = lab + u_dpe;
             } else {
                 Dpe p, d;
                 ad_eval_dpe(&st, zr[i], zi[i], &p, &d);
                 lab = ad_log2_absbound(&st, hypot(zr[i], zi[i]));
                 lp = dpe_log2abs(&p); ld = dpe_log2abs(&d);
                 if (ld != -INFINITY) dpe_div(&p, &d, &N);
+                leb = lab + u_dpe;
             }
-            double leb = lab + u_dpe;
             if (lp <= leb + 1.0 || ld == -INFINITY) { frozen[i] = 1; continue; }
             active++;
             double sr, si;
@@ -1038,12 +1794,18 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
      * cannot certify (ill-conditioned, clustered, or stalling) continues
      * in the MPFR phase from the double-double iterate. ---- */
     double lfac_c = log2(32.0 * (double)n * (double)n + 8.0 * (double)n + 64.0) - 106.0;
-    if (st.dmode && -lfac_c - (double)(T + 2) >= 8.0) {
-        double* fwd = (double*)malloc(sizeof(double) * (size_t)(n + 1));
-        double* fwdl = (double*)malloc(sizeof(double) * (size_t)(n + 1));
-        double* fwda = (double*)malloc(sizeof(double) * (size_t)(n + 1));
-        for (int k = 0; k <= n; k++) {
-            fwd[k] = st.dc[n - k]; fwdl[k] = st.dl[n - k]; fwda[k] = st.dac[n - k];
+    if (st.sparse) lfac_c = log2(1.01 * ad_sp_K(&st, 16.0, 3.0)) - 106.0;
+    if ((st.dmode || st.sparse) && -lfac_c - (double)(T + 2) >= 8.0) {
+        double* fwd = NULL;
+        double* fwdl = NULL;
+        double* fwda = NULL;
+        if (!st.sparse) {
+            fwd = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            fwdl = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            fwda = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            for (int k = 0; k <= n; k++) {
+                fwd[k] = st.dc[n - k]; fwdl[k] = st.dl[n - k]; fwda[k] = st.dac[n - k];
+            }
         }
         double lnd = log2((double)n * (double)n + 1.0) - 53.0;   /* p' bound */
         for (int i = 0; i < n; i++) {
@@ -1053,9 +1815,17 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
             int ok = 0;
             for (;;) {
                 AdEval ev; double leb;
-                ad_eval_comp(&st, fwd, fwdl, fwda, zhr, zhi, zlr, zli, &ev, &leb);
                 double lz = log2(hypot(zhr, zhi));
-                if (!(ev.ld > ev.lab - lz + lnd + 8.0)) break;   /* p' unresolved */
+                if (st.sparse) {
+                    SpEv sv;
+                    ad_sp_eval_dd(&st, zhr, zhi, zlr, zli, &sv);
+                    if (!(sv.ld > sv.ledb + 8.0)) break;         /* p' unresolved */
+                    ev.N = sv.N; ev.lp = sv.lp; ev.ld = sv.ld; ev.lab = sv.lab;
+                    leb = sv.leb;
+                } else {
+                    ad_eval_comp(&st, fwd, fwdl, fwda, zhr, zhi, zlr, zli, &ev, &leb);
+                    if (!(ev.ld > ev.lab - lz + lnd + 8.0)) break;   /* p' unresolved */
+                }
                 if (ev.lp <= leb + 8.0) {
                     if (leb - ev.ld - lz <= tolu) ok = 1;
                     break;
@@ -1091,12 +1861,6 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
     }
 
     /* ---- 2. Multiprecision phase. ---- */
-    /* Cap on the evaluation precision: far beyond any cancellation an integer
-     * polynomial of this size can exhibit (Mahler-type separation bounds are
-     * O(n (log n + coefficient bits))). */
-    double pcap_d = 4.0 * ((double)n * (log2((double)n) + 2.0) + 2.0 * maxbits) + (double)T + 256.0;
-    if (pcap_d > 4.0e6) pcap_d = 4.0e6;
-    mpfr_prec_t Pcap = (mpfr_prec_t)pcap_d;
     int max_it = 80;
 
     mpfr_t pr, pi, dr, di;
@@ -1114,18 +1878,14 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
             }
             progressed = 1;
             mpfr_prec_t Pi = P[i];
-            mpfr_set_prec(pr, Pi); mpfr_set_prec(pi, Pi);
-            mpfr_set_prec(dr, Pi); mpfr_set_prec(di, Pi);
-            ad_eval_mp(&st, xr[i], xi[i], Pi, pr, pi, dr, di);
-            Dpe p, d, N, w;
-            ad_mp_to_dpe(pr, pi, &p);
-            ad_mp_to_dpe(dr, di, &d);
             double za = hypot(zr[i], zi[i]);
             double lz = log2(za);
-            double lab = ad_log2_absbound(&st, za);
-            double leb = lab - (double)Pi + st.log2n2;
-            double lp = dpe_log2abs(&p), ld = dpe_log2abs(&d);
-            if (ld == -INFINITY || ld <= leb - lz + 8.0) {
+            SpEv ev;
+            ad_eval_root_mp(&st, xr[i], xi[i], za, Pi, pr, pi, dr, di, &ev);
+            Dpe N = ev.N, w;
+            double lab = ev.lab, leb = ev.leb, lp = ev.lp, ld = ev.ld;
+            double lkf = leb - lab + (double)Pi;   /* log2 of the error factor */
+            if (ld == -INFINITY || ld <= ev.ledb + 8.0) {
                 /* p' unresolved: double the precision. */
                 P[i] = Pi * 2; continue;
             }
@@ -1136,7 +1896,6 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
                 if (leb - ld - lz <= tolu) { done[i] = 1; remaining--; continue; }
                 P[i] = Pi * 2; continue;
             }
-            dpe_div(&p, &d, &N);
             double sr, si;
             ad_repulsion(n, i, zr, zi, xr, xi, &sr, &si);
             ad_aberth_corr(&N, sr, si, &w);
@@ -1165,7 +1924,7 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
             double rel_next = (rel < -4.0) ? 3.0 * rel : rel;
             if (rel_next < -(double)(T + 8)) rel_next = -(double)(T + 8);
             double lp_next = (rel < -4.0) ? ld + lz + rel_next : lp;
-            double needd = lab - lp_next + st.log2n2 + 24.0;
+            double needd = lab - lp_next + lkf + 24.0;
             mpfr_prec_t need = (needd < 64.0) ? 64 : (mpfr_prec_t)ceil(needd);
             need = (need + 63) / 64 * 64;
             if (need > Pi || rel < -4.0) P[i] = need;
@@ -1184,6 +1943,93 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
     free(zr); free(zi); free(done); free(frozen);
     ad_state_free(&st);
     return 0;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Public entry: exponent-gcd reduction, then the solver
+ *
+ *  p(x) = q(x^g) with g = gcd of the exponents of the nonzero terms (c_0 != 0
+ *  here) has the roots x = y^(1/g) e^(2 pi i k/g), k < g, for each root y of
+ *  q, which has degree n/g.  An x root formed from y in relative precision
+ *  2^-T has relative error at most 2^-T / g + the rounding of the root
+ *  extraction (done with log2(g) + 16 guard bits), so a certified y gives
+ *  a certified x.  It turns x^5000 - 3 x^2500 + 1 into a quadratic, and it
+ *  removes the g-fold symmetry that slows Aberth (iterates spread over g
+ *  equivalent sectors).
+ * ------------------------------------------------------------------ */
+int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
+                    ncpx* roots, mpfr_prec_t wp, int* uncertified) {
+    if (uncertified) *uncertified = 0;
+    if (n < 1 || mpz_sgn(coef[n]) == 0 || mpz_sgn(coef[0]) == 0) return -1;
+    long g = 0;
+    for (int k = 1; k <= n; k++) {
+        if (!mpz_sgn(coef[k])) continue;
+        long a = g, b = k;
+        while (b) { long r = a % b; a = b; b = r; }
+        g = a;
+        if (g == 1) break;
+    }
+    if (g <= 1) return ad_solve(coef, n, target_bits, roots, wp, uncertified);
+    g_ad_stats[4]++;
+
+    int m = (int)(n / g);
+    /* Shallow read-only views of the coefficients of q. */
+    mpz_t* qc = (mpz_t*)malloc(sizeof(mpz_t) * (size_t)(m + 1));
+    for (int j = 0; j <= m; j++) qc[j][0] = coef[(long)j * g][0];
+    ncpx* yr = (ncpx*)malloc(sizeof(ncpx) * (size_t)m);
+    for (int j = 0; j < m; j++) ncpx_init(&yr[j], wp);
+    int rc;
+    if (m == 1) {
+        /* y = -c_0 / c_g, exactly rounded. */
+        mpfr_set_z(yr[0].re, qc[0], MPFR_RNDN);
+        mpfr_t d; mpfr_init2(d, wp + 64);
+        mpfr_set_z(d, qc[1], MPFR_RNDN);
+        mpfr_div(yr[0].re, yr[0].re, d, MPFR_RNDN);
+        mpfr_neg(yr[0].re, yr[0].re, MPFR_RNDN);
+        mpfr_set_zero(yr[0].im, 1);
+        mpfr_clear(d);
+        rc = 0;
+    } else {
+        rc = ad_solve((const mpz_t*)qc, m, target_bits, yr, wp, uncertified);
+    }
+    free(qc);
+    if (rc == 0) {
+        if (uncertified) *uncertified *= (int)g;
+        int lg = 0;
+        while (lg < 62 && (INT64_C(1) << lg) < (int64_t)g) lg++;
+        mpfr_prec_t gp = wp + (mpfr_prec_t)lg + 16;
+        mpfr_t r, th, pi2, c, s, wr, wi, ur, ui, t1;
+        mpfr_inits2(gp, r, th, pi2, c, s, wr, wi, ur, ui, t1, (mpfr_ptr)0);
+        mpfr_const_pi(pi2, MPFR_RNDN);
+        mpfr_mul_2ui(pi2, pi2, 1, MPFR_RNDN);
+        mpfr_div_ui(pi2, pi2, (unsigned long)g, MPFR_RNDN);   /* 2 pi / g */
+        mpfr_sin_cos(s, c, pi2, MPFR_RNDN);                    /* omega    */
+        for (int j = 0; j < m; j++) {
+            /* x_0 = |y|^(1/g) e^(i arg(y)/g) */
+            mpfr_hypot(r, yr[j].re, yr[j].im, MPFR_RNDN);
+            mpfr_rootn_ui(r, r, (unsigned long)g, MPFR_RNDN);
+            mpfr_atan2(th, yr[j].im, yr[j].re, MPFR_RNDN);
+            mpfr_div_ui(th, th, (unsigned long)g, MPFR_RNDN);
+            mpfr_sin_cos(wi, wr, th, MPFR_RNDN);
+            mpfr_mul(wr, wr, r, MPFR_RNDN);
+            mpfr_mul(wi, wi, r, MPFR_RNDN);
+            for (long k = 0; k < g; k++) {
+                ncpx* x = &roots[(long)j * g + k];
+                mpfr_set(x->re, wr, MPFR_RNDN);
+                mpfr_set(x->im, wi, MPFR_RNDN);
+                /* w *= omega (g - 1 products: the guard bits cover them) */
+                mpfr_mul(ur, wr, c, MPFR_RNDN); mpfr_mul(t1, wi, s, MPFR_RNDN);
+                mpfr_sub(ur, ur, t1, MPFR_RNDN);
+                mpfr_mul(ui, wr, s, MPFR_RNDN); mpfr_mul(t1, wi, c, MPFR_RNDN);
+                mpfr_add(ui, ui, t1, MPFR_RNDN);
+                mpfr_swap(wr, ur); mpfr_swap(wi, ui);
+            }
+        }
+        mpfr_clears(r, th, pi2, c, s, wr, wi, ur, ui, t1, (mpfr_ptr)0);
+    }
+    for (int j = 0; j < m; j++) ncpx_clear(&yr[j]);
+    free(yr);
+    return rc;
 }
 
 #endif /* USE_MPFR */

@@ -14,6 +14,7 @@
 #ifdef USE_MPFR
 
 #include <mpfr.h>
+#include <stdint.h>
 #include "numeric_complex.h"   /* ncpx + ncpx_* */
 
 /* Dense univariate polynomial with complex MPFR coefficients.
@@ -64,6 +65,13 @@ int nr_jenkinstraub(const NrPoly* p, ncpx* roots, int max_iter, mpfr_prec_t wp);
  * exponent range) — the caller then uses a fixed-precision engine. */
 int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
                     ncpx* roots, mpfr_prec_t wp, int* uncertified);
+
+/* Counters of the adaptive engine since startup: {dense solves, sparse
+ * solves, sparse roots certified by per-root Newton, sparse roots left to
+ * Aberth, exponent-gcd reductions}; and the evaluation-path override
+ * (0 = cost model, > 0 sparse, < 0 dense) for tests and benchmarks. */
+void nr_adaptive_stats(int64_t out[5]);
+void nr_adaptive_force_mode(int mode);
 
 #endif /* USE_MPFR */
 

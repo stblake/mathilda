@@ -982,6 +982,46 @@ static bool nr_root_conds(const NrPoly* p, const ncpx* roots, int nr, double* co
         ca[k] = hypot(cr[k], ci[k]);
     }
     mpfr_clear(t);
+    /* Lacunary polynomial: the estimate over the t nonzero terms only, each
+     * term k c_k z^k as 2^(log2|k c_k| + k log2 r) e^(i (arg c_k + k theta)),
+     * scaled by the largest term (an O(n^2) dense pass was most of NRoots'
+     * time for a machine-coefficient x^10000 + 1.5 x^37 - 2).  A condition
+     * estimate needs only a few correct digits; the angle k theta carries an
+     * absolute error ~k 2^-53, far below that. */
+    int nzc = 0;
+    for (int k = 0; k <= n; k++) if (ca[k] != 0.0) nzc++;
+    if (16 * nzc < n) {
+        int* kk = (int*)malloc(sizeof(int) * (size_t)nzc);
+        double* lc = (double*)malloc(sizeof(double) * (size_t)nzc);
+        double* ac = (double*)malloc(sizeof(double) * (size_t)nzc);
+        int m = 0;
+        for (int k = 0; k <= n; k++)
+            if (ca[k] != 0.0) { kk[m] = k; lc[m] = log2(ca[k]); ac[m] = atan2(ci[k], cr[k]); m++; }
+        for (int i = 0; i < nr; i++) {
+            double zr = mpfr_get_d(roots[i].re, MPFR_RNDN);
+            double zi = mpfr_get_d(roots[i].im, MPFR_RNDN);
+            double r = hypot(zr, zi);
+            if (r == 0.0 || !isfinite(r)) { cond[i] = INFINITY; continue; }
+            double lr = log2(r), th = atan2(zi, zr), mx = -INFINITY;
+            for (int q = 0; q < m; q++) {
+                double v = lc[q] + (double)kk[q] * lr;
+                if (v > mx) mx = v;
+            }
+            double A = 0.0, sr = 0.0, si = 0.0;
+            for (int q = 0; q < m; q++) {
+                double mag = exp2(lc[q] + (double)kk[q] * lr - mx);
+                double ang = ac[q] + (double)kk[q] * th;
+                A += mag;
+                sr += (double)kk[q] * mag * cos(ang);
+                si += (double)kk[q] * mag * sin(ang);
+            }
+            double num = hypot(sr, si);
+            cond[i] = (num > 0.0) ? log2(A) - log2(num) : INFINITY;
+        }
+        free(kk); free(lc); free(ac);
+        free(cr); free(ci); free(ca);
+        return true;
+    }
     for (int i = 0; i < nr; i++) {
         double zr = mpfr_get_d(roots[i].re, MPFR_RNDN);
         double zi = mpfr_get_d(roots[i].im, MPFR_RNDN);
@@ -1163,6 +1203,13 @@ typedef enum {
     NR_CLUSTER_PSEUDO     /* inexact input: pseudo-multiple groups            */
 } NrClusterMode;
 
+typedef struct { double re; int i; } NrReKey;
+static int nr_rekey_cmp(const void* a, const void* b) {
+    double x = ((const NrReKey*)a)->re, y = ((const NrReKey*)b)->re;
+    if (x != y) return (x > y) - (x < y);
+    return ((const NrReKey*)a)->i - ((const NrReKey*)b)->i;
+}
+
 static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
                            mpfr_srcptr rfloor, mpfr_prec_t wp, long target_bits,
                            NrClusterMode cmode, const NrPoly* p, long eps_bits,
@@ -1298,21 +1345,40 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
         mpfr_set_ui(tolp, 1, MPFR_RNDN);
         mpfr_div_2si(tolp, tolp, chop_bits, MPFR_RNDN);
         int* paired = (int*)calloc((size_t)n, sizeof(int));
+        /* Double copies, and the complex roots sorted by real part: the
+         * partner of a is searched only among the roots whose real part is
+         * within the window (an O(n^2) scan of mpfr_get_d was most of the
+         * time at degree 10^4).  The chosen partner is still the first b > a
+         * that passes, as in a plain scan. */
+        double* pre = (double*)malloc(sizeof(double) * (size_t)(n ? n : 1));
+        double* pim = (double*)malloc(sizeof(double) * (size_t)(n ? n : 1));
+        NrReKey* srt = (NrReKey*)malloc(sizeof(NrReKey) * (size_t)(n ? n : 1));
+        int ns = 0;
+        for (int i = 0; i < n; i++) {
+            pre[i] = mpfr_get_d(roots[i].re, MPFR_RNDN);
+            pim[i] = mpfr_get_d(roots[i].im, MPFR_RNDN);
+            if (!realf[i]) { srt[ns].re = pre[i]; srt[ns].i = i; ns++; }
+        }
+        qsort(srt, (size_t)ns, sizeof(NrReKey), nr_rekey_cmp);
         for (int a = 0; a < n; a++) {
             if (realf[a] || paired[a]) continue;
             int best = -1;
-            double ar_d = mpfr_get_d(roots[a].re, MPFR_RNDN);
-            double ai_d = mpfr_get_d(roots[a].im, MPFR_RNDN);
+            double ar_d = pre[a];
+            double ai_d = pim[a];
             double sc_d = fabs(ar_d) > fabs(ai_d) ? fabs(ar_d) : fabs(ai_d);
             if (sc_d < rfloor_d) sc_d = rfloor_d;
             double tolp_d = ldexp(1.0, -(int)chop_bits);
-            for (int b = a + 1; b < n; b++) {
-                if (realf[b] || paired[b]) continue;
-                /* Double prefilter (an O(n^2) MPFR scan was the cost at
-                 * degree 1000): rules out pairs well outside the window. */
-                if (fabs(mpfr_get_d(roots[b].re, MPFR_RNDN) - ar_d) > 2.0 * tolp_d * sc_d + 0x1p-48 * sc_d
-                    || fabs(mpfr_get_d(roots[b].im, MPFR_RNDN) + ai_d) > 2.0 * tolp_d * sc_d + 0x1p-48 * sc_d)
-                    continue;
+            double win = 2.0 * tolp_d * sc_d + 0x1p-48 * sc_d;
+            int lo = 0, hi = ns;                  /* first srt[].re >= ar - win */
+            while (lo < hi) {
+                int mid = lo + (hi - lo) / 2;
+                if (srt[mid].re < ar_d - win) lo = mid + 1; else hi = mid;
+            }
+            for (int q = lo; q < ns && srt[q].re <= ar_d + win; q++) {
+                int b = srt[q].i;
+                if (b <= a || paired[b]) continue;
+                if (best >= 0 && b > best) continue;
+                if (fabs(pim[b] + ai_d) > win) continue;
                 mpfr_sub(t1, roots[a].re, roots[b].re, MPFR_RNDN); mpfr_abs(t1, t1, MPFR_RNDN);
                 mpfr_add(t2, roots[a].im, roots[b].im, MPFR_RNDN); mpfr_abs(t2, t2, MPFR_RNDN);
                 mpfr_abs(scl, roots[a].re, MPFR_RNDN);
@@ -1321,7 +1387,7 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
                 mpfr_set(bound, rfloor, MPFR_RNDN);
                 if (mpfr_cmp(scl, bound) > 0) mpfr_set(bound, scl, MPFR_RNDN);
                 mpfr_mul(bound, bound, tolp, MPFR_RNDN);
-                if (mpfr_cmp(t1, bound) <= 0 && mpfr_cmp(t2, bound) <= 0) { best = b; break; }
+                if (mpfr_cmp(t1, bound) <= 0 && mpfr_cmp(t2, bound) <= 0) best = b;
             }
             if (best >= 0) {
                 int b = best;
@@ -1334,7 +1400,7 @@ static void nr_postprocess(ncpx* roots, int* realf, int n, int poly_is_real,
                 paired[a] = paired[b] = 1;
             }
         }
-        free(paired);
+        free(paired); free(pre); free(pim); free(srt);
         mpfr_clear(t1); mpfr_clear(t2); mpfr_clear(scl); mpfr_clear(tolp);
     }
 
@@ -2093,7 +2159,51 @@ Expr* nroots_root_complex(Expr* poly, Expr* var, int64_t k, long target_bits,
 /* ================================================================== *
  *  Registration
  * ================================================================== */
+#ifdef USE_MPFR
+/* Internal`NRootsEngineStats[] -- the adaptive engine's counters. */
+static Expr* builtin_nroots_stats(Expr* res) {
+    if (res->data.function.arg_count != 0) return NULL;
+    int64_t v[5];
+    nr_adaptive_stats(v);
+    static const char* names[5] = { "DenseSolves", "SparseSolves", "SparseNewtonCertified",
+                                    "SparseAberthRoots", "ExponentGCDReductions" };
+    Expr* r[5];
+    for (int k = 0; k < 5; k++)
+        r[k] = expr_new_function(expr_new_symbol(SYM_Rule),
+                   (Expr*[]){ expr_new_string(names[k]), expr_new_integer(v[k]) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), r, 5);
+}
+
+/* Internal`SetNRootsEvaluationPath["Sparse" | "Dense" | Automatic]. */
+static Expr* builtin_nroots_set_path(Expr* res) {
+    if (res->data.function.arg_count != 1) return NULL;
+    Expr* a = res->data.function.args[0];
+    int mode;
+    if (a->type == EXPR_SYMBOL && a->data.symbol.name == SYM_Automatic) mode = 0;
+    else if (a->type == EXPR_STRING && strcmp(a->data.string, "Sparse") == 0) mode = 1;
+    else if (a->type == EXPR_STRING && strcmp(a->data.string, "Dense") == 0) mode = -1;
+    else return NULL;
+    nr_adaptive_force_mode(mode);
+    return expr_new_symbol(SYM_Null);
+}
+#endif
+
 void nroots_init(void) {
+#ifdef USE_MPFR
+    symtab_add_builtin("Internal`NRootsEngineStats", builtin_nroots_stats);
+    symtab_get_def("Internal`NRootsEngineStats")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Internal`NRootsEngineStats",
+        "Internal`NRootsEngineStats[] gives counters of the exact-coefficient NRoots "
+        "engine since startup: dense and sparse (lacunary) solves, sparse roots "
+        "certified by per-root Newton and left to Aberth, and exponent-gcd "
+        "reductions p(x) = q(x^g).");
+    symtab_add_builtin("Internal`SetNRootsEvaluationPath", builtin_nroots_set_path);
+    symtab_get_def("Internal`SetNRootsEvaluationPath")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Internal`SetNRootsEvaluationPath",
+        "Internal`SetNRootsEvaluationPath[\"Sparse\" | \"Dense\" | Automatic] forces "
+        "the NRoots evaluation path (Automatic: the cost model in the number of "
+        "terms and the degree); a test and benchmark hook.");
+#endif
     symtab_add_builtin("NRoots", builtin_nroots);
     /* Protected only.  The equation is evaluated normally (constants fold, the
      * variable stays symbolic); coefficients are numericalised after symbolic

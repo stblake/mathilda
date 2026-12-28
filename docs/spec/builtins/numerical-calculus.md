@@ -2185,6 +2185,36 @@ polynomials), clustered so multiple roots print identically, canonically ordered
 (reals ascending, then complex by Re, then |Im|, negative Im first), and rounded
 to the target precision.
 
+**Lacunary polynomials** take a sparse path in the same engine. First every
+polynomial `q(x^g)`, `g` the gcd of the exponents, is solved as `q` of degree
+`n/g` and its roots' `g`-th roots taken (`x^5000 - 3 x^2500 + 1` is a
+quadratic). Then a cost model picks the evaluation: with `t` nonzero terms,
+sparse Horner `b <- b z^gap + c_j` costs `W = sum_j (log2 gap_j + 1) + 2t`
+complex products against `n` dense Horner steps; sparse is chosen below
+`W/n = 1/2` (measured end to end, the two break even at `W/n ~ 0.6-0.7`), so
+dense input never takes it. Every value carries its own exponent (DPE,
+double-double with exponent, MPFR), so `|z|^n` neither overflows nor
+underflows, and the same pass gives `z p'(z)`. The error bound is derived for
+binary powering: a term passes through every power below it, so
+`|p~ - p| <= 1.01 K u sum_j |c_j| |z|^e_j` with
+`K = 4 sum_j (m_j + 1) + (t - 1) + 2`, `m_j` the products of the `j`-th power
+(16 and 3 in place of 4 and 1 for double-double, `u^2 = 2^-106`); every
+certification test uses it where the dense bound was. In sparse mode each root
+is found by plain Newton (double, then double-double, then MPFR as needed) from
+its Newton-polygon edge binomial's root (modulus `|c_a/c_b|^(1/dk)`, angle
+`(arg(-c_a/c_b) + 2 pi k)/dk`), and the run is certified afterwards: the disc
+`D(z, n (|p| + E_p)/(|p'| - E_p'))` holds a root of `p`, so pairwise disjoint
+discs hold pairwise different roots (an `O(n log n)` sweep). Roots whose discs
+meet, or whose Newton run did not certify, restart from their edge point in
+the Aberth phases with the certified roots fixed. `x^1000 + x + 1` takes
+0.005 s (was 0.094 s), `x^2000 + 7 x^999 + 3` 0.013 s, `x^10000 + x^37 - 2`
+0.06 s (0.25 s at `WorkingPrecision -> 30`), every root within 1 ulp.
+`Internal`NRootsEngineStats[]` counts dense and sparse solves, Newton-certified
+and Aberth roots and gcd reductions; `Internal`SetNRootsEvaluationPath` forces a
+path (a test hook). The conjugate pairing and the inexact-input condition
+estimate also run in `O(n log n)` / `O(t)` per root (both were `O(n^2)`, most
+of the time at degree `10^4`).
+
 ### Methods (`Method -> …`)
 
 | Method | Algorithm |

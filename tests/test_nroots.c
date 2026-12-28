@@ -565,6 +565,82 @@ static void test_binomial_closed_form(void) {
     ASSERT_TRUE("NSolve[x^1000 + 1 == 0, x, Reals] === {}");
 }
 
+/* Sparse (lacunary) path: evaluation over the nonzero terms, per-root Newton
+ * certified by disjoint inclusion discs, exponent-gcd reduction. */
+#define NR_RELSTEP(p, prec) \
+    "Max[Abs[(" p ") /. x -> SetPrecision[#, " prec "]]/(Abs[D[" p ", x] /. x -> SetPrecision[#, " prec "]] Abs[#]) & /@ r]"
+static void test_sparse_lacunary(void) {
+    /* Root count, every root a genuine root to ~1 ulp (relative Newton step
+     * at 40 digits), all distinct, and the sparse path taken. */
+    ASSERT_TRUE("Module[{s0 = \"SparseSolves\" /. Internal`NRootsEngineStats[], "
+                "r = x /. NSolve[x^1000 + x + 1 == 0, x]}, Length[r] == 1000 && "
+                NR_RELSTEP("x^1000 + x + 1", "40") " < 2^-50 && "
+                "Length[Union[Round[r, 10.^-10]]] == 1000 && "
+                "(\"SparseSolves\" /. Internal`NRootsEngineStats[]) > s0]");
+    /* Trinomials of high degree. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^2000 + 7 x^999 + 3 == 0, x]}, Length[r] == 2000 && "
+                NR_RELSTEP("x^2000 + 7 x^999 + 3", "40") " < 2^-50 && "
+                "Length[Union[Round[r, 10.^-10]]] == 2000]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^10000 + x^37 - 2 == 0, x]}, Length[r] == 10000 && "
+                NR_RELSTEP("x^10000 + x^37 - 2", "30") " < 2^-50 && "
+                "Length[Union[Round[r, 10.^-9]]] == 10000]");
+    /* Against an independent 50-digit solve (each machine root within 2 ulp
+     * of a 50-digit root). */
+    ASSERT_TRUE("Module[{a = x /. NSolve[x^300 - 5 x^7 + 3 x^2 - 1 == 0, x], "
+                "b = x /. NSolve[x^300 - 5 x^7 + 3 x^2 - 1 == 0, x, WorkingPrecision -> 50]}, "
+                "Length[a] == 300 && Precision[b] >= 49 && "
+                "Max[Table[Min[Abs[SetPrecision[a[[i]], 50] - b]]/Abs[a[[i]]], {i, 300}]] < 2^-51]");
+    /* WorkingPrecision 30 against 50. */
+    ASSERT_TRUE("Module[{a = x /. NSolve[x^400 + 7 x^199 + 3 == 0, x, WorkingPrecision -> 30], "
+                "b = x /. NSolve[x^400 + 7 x^199 + 3 == 0, x, WorkingPrecision -> 50]}, "
+                "Length[a] == 400 && Precision[a] >= 29 && "
+                "Max[Table[Min[Abs[a[[i]] - b]]/Abs[a[[i]]], {i, 400}]] < 10^-29]");
+    /* Machine coefficients and a huge spread of coefficient magnitudes. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^2000 + 1.5 x^999 - 0.25 == 0, x]}, Length[r] == 2000 && "
+                NR_RELSTEP("x^2000 + 3/2 x^999 - 1/4", "40") " < 2^-50]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^800 + 10^200 x^3 + 1 == 0, x]}, Length[r] == 800 && "
+                NR_RELSTEP("x^800 + 10^200 x^3 + 1", "260") " < 2^-50 && "
+                "Length[Union[Transpose[{Round[Log[Abs[r]], 10.^-8], Round[Arg[r], 10.^-9]}]]] == 800]");
+    /* Same roots with the path forced each way. */
+    ASSERT_TRUE("Module[{a, b}, Internal`SetNRootsEvaluationPath[\"Dense\"]; "
+                "a = x /. NSolve[x^600 - x^599 - 1 == 0, x]; "
+                "Internal`SetNRootsEvaluationPath[\"Sparse\"]; "
+                "b = x /. NSolve[x^600 - x^599 - 1 == 0, x]; "
+                "Internal`SetNRootsEvaluationPath[Automatic]; "
+                "Length[a] == 600 && Max[Abs[a - b]/Abs[a]] < 2^-50]");
+}
+
+/* Dense input keeps the dense path; edge cases of the sparse one. */
+static void test_sparse_edges(void) {
+    ASSERT_TRUE("Module[{s = Internal`NRootsEngineStats[], t}, "
+                "NSolve[Sum[(Mod[7 k^2 + 3, 19] - 9) x^k, {k, 0, 200}] == 0, x]; "
+                "t = Internal`NRootsEngineStats[]; "
+                "(\"DenseSolves\" /. t) > (\"DenseSolves\" /. s) && "
+                "(\"SparseSolves\" /. t) == (\"SparseSolves\" /. s)]");
+    /* Multiple roots: every root of x^500 - 1 twice (squarefree split). */
+    ASSERT_TRUE("Module[{r = x /. NSolve[Expand[(x^500 - 1)^2] == 0, x]}, Length[r] == 1000 && "
+                "Length[Union[r]] == 500 && Max[Abs[r^500 - 1]] < 10^-12]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[Expand[(x^300 + x + 1)^2] == 0, x]}, Length[r] == 600 && "
+                "Length[Union[r]] == 300 && " NR_RELSTEP("x^300 + x + 1", "40") " < 2^-50]");
+    /* Zero constant term: the roots at 0, the rest solved sparse. */
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^5 (x^700 + x^3 + 2) == 0, x]}, Length[r] == 705 && "
+                "Count[r, 0 | 0.] == 5 && Module[{q = DeleteCases[r, 0 | 0.]}, "
+                "Max[Abs[(x^700 + x^3 + 2 /. x -> SetPrecision[#, 40])]/(Abs[700 x^699 + 3 x^2 /. x -> SetPrecision[#, 40]] Abs[#]) & /@ q] < 2^-50]]");
+    /* Every exponent even (gcd 200): solved as a quintic in x^200;
+     * conjugate pairs exact for the real polynomial. */
+    ASSERT_TRUE("Module[{g = \"ExponentGCDReductions\" /. Internal`NRootsEngineStats[], "
+                "r = x /. NSolve[x^1000 + 3 x^400 - 2 == 0, x]}, Length[r] == 1000 && "
+                NR_RELSTEP("x^1000 + 3 x^400 - 2", "40") " < 2^-50 && "
+                "Sort[Select[r, Im[#] > 0 &]] == Sort[Conjugate[Select[r, Im[#] < 0 &]]] && "
+                "(\"ExponentGCDReductions\" /. Internal`NRootsEngineStats[]) > g]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^5000 - 3 x^2500 + 1 == 0, x, WorkingPrecision -> 30]}, "
+                "Length[r] == 5000 && Precision[r] >= 29 && "
+                "Max[Abs[r^5000 - 3 r^2500 + 1]/(Abs[5000 r^4999 - 7500 r^2499] Abs[r])] < 10^-29]");
+    /* No real root (x^1000 + x + 1 > 0 on the reals). */
+    ASSERT_TRUE("NSolve[x^1000 + x + 1 == 0, x, Reals] === {}");
+    ASSERT_TRUE("Length[NSolve[x^1001 + x + 1 == 0, x, Reals]] == 1");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -595,6 +671,8 @@ int main(void) {
     TEST(test_multiple_roots);
     TEST(test_dense_high_degree_certified);
     TEST(test_binomial_closed_form);
+    TEST(test_sparse_lacunary);
+    TEST(test_sparse_edges);
 
     printf("All nroots_tests passed.\n");
     return 0;
