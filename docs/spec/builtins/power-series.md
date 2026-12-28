@@ -300,10 +300,16 @@ Produces the power-series expansion of an expression about a point.
   `Gamma[1 + Sqrt[x]]`, `EllipticPi[n, Sqrt[x], m]`,
   `ExpIntegralEi[1 + Sqrt[x]]` and `EllipticF[ArcSin[Sqrt[2/(z - 1)]], m]` at
   `z = Infinity` all expand. Analyticity is read off the derivatives: every
-  `f^(k)(g0)` must be finite and closed. An unevaluated `Derivative` (`Abs`,
-  `Sign`, `Re`, `Clip`, an undefined `g`, `Zeta` in its argument), a
-  `Piecewise` (`Floor`, `Round`, `UnitStep`) or a `DiracDelta`
-  (`HeavisideTheta`) declines, and so does a pole or branch point at `g0`.
+  `f^(k)(g0)` must be finite. A `Derivative` of a non-analytic head (`Abs`,
+  `Sign`, `Re`, `Clip`), a `Piecewise` (`Floor`, `Round`, `UnitStep`) or a
+  `DiracDelta` (`HeavisideTheta`) declines, and so does a pole or branch point
+  at `g0`. A `Derivative` of any other symbol is a formal Taylor coefficient,
+  as Taylor-via-`D` gives for `g[x]` (issue #285): an undefined `g` is
+  expanded formally, so `Series[g[Sqrt[y]], {y, 0, 1}]` is
+  `SeriesData[y, 0, {g[0], g'[0], g''[0]/2}, 0, 3, 2]`, and
+  `g[y^(1/3)]`, `g[a + Sqrt[y]]`, `g[b, Sqrt[y]]` (a `Derivative[0, k]`
+  coefficient), `g'[Sqrt[y]]` and `Zeta[2 + Sqrt[x]]` (`Zeta'[2]`) expand
+  the same way.
 - Handles Taylor expansions for smooth functions, Laurent expansions where the function has a pole at `x0`, Puiseux expansions for fractional-power cases such as `Sqrt[Sin[x]]`, and logarithmic expansions for cases like `x^x` where `Log[x]` survives as a symbolic coefficient.
 - `Gamma`, `PolyGamma` and `Beta` expand at their **poles** (an argument whose
   value at `x0` is a non-positive integer `−n`). The argument is shifted off the

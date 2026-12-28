@@ -4366,23 +4366,41 @@ static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
     return s;
 }
 
-/* True iff `e` holds a head that marks a derivative as not a closed analytic
- * form: an unevaluated Derivative (Abs', Sign', Re', Clip', an undefined f'),
- * a Piecewise (Floor', Round', Ramp', UnitStep'), or a distribution (DiracDelta
- * from HeavisideTheta'). */
-static bool series_has_nonanalytic_derivative(const Expr* e) {
-    if (!e || e->type != EXPR_FUNCTION) return false;
+/* The coefficient test of series_outer_taylor_compose, applied to f^(k) in the
+ * slot placeholder and to its value f^(k)(g0): true iff e holds a head that
+ * makes it no Taylor coefficient.  That is series_coef_unusable (an infinity,
+ * a Derivative of a non-analytic head, a Bessel function of symbolic order at
+ * 0), plus a Piecewise or DiracDelta (the derivatives of Floor, UnitStep,
+ * HeavisideTheta, ...) and a Derivative of anything but a symbol.  A
+ * Derivative[k...][f] of an analytic or undefined symbol f is accepted: it is
+ * the formal coefficient Taylor-via-D also leaves for f[x] (issue #285). */
+static bool series_outer_coef_walk(const Expr* e);
+static bool series_outer_coef_unusable(const Expr* e) {
+    if (!e) return true;
+    if (series_coef_unusable(e)) return true;
+    return series_outer_coef_walk(e);
+}
+
+/* The structural half of series_outer_coef_unusable (series_coef_unusable has
+ * already walked the whole tree). */
+static bool series_outer_coef_walk(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
     const Expr* h = e->data.function.head;
     if (h->type == EXPR_SYMBOL) {
         const char* n = h->data.symbol.name;
         if (n == SYM_Piecewise || n == SYM_DiracDelta) return true;
-    }
-    if (h->type == EXPR_FUNCTION && h->data.function.head->type == EXPR_SYMBOL &&
-        h->data.function.head->data.symbol.name == SYM_Derivative)
+    } else if (h->type == EXPR_FUNCTION && h->data.function.head->type == EXPR_SYMBOL &&
+               h->data.function.head->data.symbol.name == SYM_Derivative) {
+        /* e = Derivative[k...][f]: f must be a symbol (a pure function's
+         * derivative left unevaluated is no closed coefficient).  Its applied
+         * form Derivative[k...][f][w] reaches here through its head. */
+        return e->data.function.arg_count != 1 ||
+               e->data.function.args[0]->type != EXPR_SYMBOL;
+    } else if (series_outer_coef_walk(h)) {
         return true;
-    if (series_has_nonanalytic_derivative(h)) return true;
+    }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (series_has_nonanalytic_derivative(e->data.function.args[i])) return true;
+        if (series_outer_coef_walk(e->data.function.args[i])) return true;
     return false;
 }
 
@@ -4407,14 +4425,27 @@ static bool series_has_nonanalytic_derivative(const Expr* e) {
  * elliptic antiderivative) stayed unevaluated.
  *
  * Analyticity is read off the derivatives themselves: f^(k)(g0) must be finite
- * and closed -- no infinity or Indeterminate (a pole or branch point at g0:
- * Sqrt[w] at 0, Gamma[w] at 0), no unevaluated Derivative (Abs, Sign, Re, Arg,
- * Clip, an undefined function), no Piecewise or DiracDelta (Floor, Round,
- * UnitStep, HeavisideTheta). Any of these declines, and the caller leaves the
- * Series unevaluated as before. Every term the inner series' order calls for
+ * -- no infinity or Indeterminate (a pole or branch point at g0: Sqrt[w] at 0,
+ * Gamma[w] at 0), no Derivative of a non-analytic head (Abs, Sign, Re, Arg,
+ * Clip), no Piecewise or DiracDelta (Floor, Round, UnitStep, HeavisideTheta);
+ * see series_outer_coef_unusable. Any of these declines, and the caller leaves
+ * the Series unevaluated as before. A Derivative of any other symbol is a
+ * formal Taylor coefficient, exactly as Taylor-via-D emits it for g[x]: so
+ * Series[g[Sqrt[y]], {y, 0, 1}] is g[0] + g'[0] Sqrt[y] + g''[0]/2 y + O[y]^(3/2)
+ * (issue #285), where the composite's first y-derivative is already infinite
+ * at 0 and Taylor-via-D cannot. Every term the inner series' order calls for
  * is computed (no cap, as for Taylor-via-D). */
 static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
-    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    /* The head is a symbol f, or a formal derivative Derivative[k...][f] of
+     * one (g'[Sqrt[y]], as Taylor-via-D expands g'[y]). */
+    const Expr* hd = e->data.function.head;
+    if (hd->type != EXPR_SYMBOL &&
+        !(hd->type == EXPR_FUNCTION && hd->data.function.head->type == EXPR_FUNCTION &&
+          has_symbol_head(hd->data.function.head, "Derivative") &&
+          hd->data.function.arg_count == 1 &&
+          hd->data.function.args[0]->type == EXPR_SYMBOL &&
+          !series_nonanalytic_head(hd->data.function.args[0]->data.symbol.name)))
         return NULL;
     /* Not a function of its slot: a branch switch at x0, or a structural
      * argument (Piecewise's clause list) that a placeholder cannot stand for. */
@@ -4471,11 +4502,11 @@ static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
     for (int64_t k = 0; ok && k < K; k++) {
         if (so_poll_abort()) { ok = false; break; }
         if (k > 0) factorial = simp(mk_times(factorial, expr_new_integer(k)));
-        if (series_has_nonanalytic_derivative(current)) { ok = false; break; }
+        if (series_outer_coef_unusable(current)) { ok = false; break; }
         arith_warnings_mute_push();
         Expr* at = eval_and_free(replace_all_of(current, w, g0));
         arith_warnings_mute_pop();
-        if (!at || has_infinity(at) || series_has_nonanalytic_derivative(at) ||
+        if (!at || has_infinity(at) || series_outer_coef_unusable(at) ||
             !expr_free_of(at, w)) {
             if (at) expr_free(at);
             ok = false; break;

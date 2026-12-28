@@ -12,7 +12,8 @@
  * an If condition; and the expansions added for LogGamma at 0, symbolic powers
  * of a vanishing base, Bessel functions of symbolic order, PolyLog[2, u] at
  * u = 1, LogIntegral at 1, 0F1, and the derivative rules of Gudermannian,
- * Haversine, DawsonF and BarnesG.
+ * Haversine, DawsonF and BarnesG; and an undefined function of a Puiseux
+ * argument (issue #285).
  *
  * Exact forms are compared through InputForm where the form is canonical;
  * elsewhere the residual N[(f - Normal[s]) /. x -> x0 + h] is checked to
@@ -251,6 +252,89 @@ static void test_derivative_rules(void) {
     assert_residual("DawsonF[x]", "1", 4);
 }
 
+/* ---- C9: an undefined function of a Puiseux argument (issue #285).  The
+ * composite's first y-derivative is infinite at 0, so Taylor-via-D cannot
+ * expand it; the outer-Taylor composition does, with the formal coefficients
+ * Derivative[k][g][g0]/k! that Taylor-via-D leaves for g[y]. ---- */
+static void test_undefined_of_puiseux(void) {
+    setup_full();
+    /* the issue's case: orders 0, 1/2, 1 */
+    assert_input("Series[g[Sqrt[y]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0], Derivative[1][g][0], Derivative[2][g][0]/2}, 0, 3, 2]");
+    /* a cube root: denominator 3 */
+    assert_input("Series[g[y^(1/3)], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0], Derivative[1][g][0], Derivative[2][g][0]/2, Derivative[3][g][0]/6}, 0, 4, 3]");
+    /* a scaled inner argument */
+    assert_input("Series[g[2 Sqrt[y]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0], 2*Derivative[1][g][0], 2*Derivative[2][g][0]}, 0, 3, 2]");
+    /* a symbolic expansion point of the outer function */
+    assert_input("Series[g[a + Sqrt[y]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[a], Derivative[1][g][a], Derivative[2][g][a]/2}, 0, 3, 2]");
+    /* a Puiseux inner series with two terms */
+    assert_input("Series[g[Sqrt[y] + y], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0], Derivative[1][g][0], Derivative[1][g][0] + Derivative[2][g][0]/2}, 0, 3, 2]");
+    /* a power of the composite */
+    assert_input("Series[g[Sqrt[y]]^2, {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0]^2, 2*g[0]*Derivative[1][g][0], Derivative[1][g][0]^2 + g[0]*Derivative[2][g][0]}, 0, 3, 2]");
+    /* a product of two composites */
+    assert_input("Series[g[Sqrt[y]] h[Sqrt[y]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0]*h[0], h[0]*Derivative[1][g][0] + g[0]*Derivative[1][h][0], Derivative[1][g][0]*Derivative[1][h][0] + (h[0]*Derivative[2][g][0])/2 + (g[0]*Derivative[2][h][0])/2}, 0, 3, 2]");
+    /* a sum with a head that has its own kernel */
+    assert_input("Series[g[Sqrt[y]] + Sin[Sqrt[y]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0], 1 + Derivative[1][g][0], Derivative[2][g][0]/2}, 0, 3, 2]");
+    /* a finite expansion point other than 0 */
+    assert_input("Series[g[Sqrt[x - 1]], {x, 1, 1}]",
+                 "SeriesData[x, 1, {g[0], Derivative[1][g][0], Derivative[2][g][0]/2}, 0, 3, 2]");
+    /* the x-dependent slot first ... */
+    assert_input("Series[g[Sqrt[y], b], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0, b], Derivative[1, 0][g][0, b], Derivative[2, 0][g][0, b]/2}, 0, 3, 2]");
+    /* ... or second */
+    assert_input("Series[g[b, Sqrt[y]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[b, 0], Derivative[0, 1][g][b, 0], Derivative[0, 2][g][b, 0]/2}, 0, 3, 2]");
+    /* a quotient by an analytic factor */
+    assert_input("Series[g[Sqrt[y]]/(1 + y), {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[0], Derivative[1][g][0], -g[0] + Derivative[2][g][0]/2}, 0, 3, 2]");
+    /* a Puiseux inner argument with a gap: exponents 3/2 and 3 */
+    assert_input("Series[g[y^(3/2)], {y, 0, 3}]",
+                 "SeriesData[y, 0, {g[0], 0, 0, Derivative[1][g][0], 0, 0, Derivative[2][g][0]/2}, 0, 7, 2]");
+    /* at Infinity */
+    assert_input("Series[g[1/Sqrt[y]], {y, Infinity, 1}]",
+                 "SeriesData[y^(-1), 0, {g[0], Derivative[1][g][0], Derivative[2][g][0]/2}, 0, 3, 2]");
+    /* a known head of the composite */
+    assert_input("Series[Exp[g[Sqrt[y]]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {E^g[0], E^g[0]*Derivative[1][g][0], E^g[0]*(Derivative[1][g][0]^2/2 + Derivative[2][g][0]/2)}, 0, 3, 2]");
+    /* nested undefined heads */
+    assert_input("Series[g[h[Sqrt[y]]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {g[h[0]], Derivative[1][g][h[0]]*Derivative[1][h][0], (Derivative[1][h][0]^2*Derivative[2][g][h[0]])/2 + (Derivative[1][g][h[0]]*Derivative[2][h][0])/2}, 0, 3, 2]");
+    /* a formal derivative as the head */
+    assert_input("Series[g'[Sqrt[y]], {y, 0, 1}]",
+                 "SeriesData[y, 0, {Derivative[1][g][0], Derivative[2][g][0], Derivative[3][g][0]/2}, 0, 3, 2]");
+    /* an analytic inner function of a Puiseux argument */
+    assert_input("Series[g[Sin[Sqrt[y]]], {y, 0, 2}]",
+                 "SeriesData[y, 0, {g[0], Derivative[1][g][0], Derivative[2][g][0]/2, -1/6*Derivative[1][g][0] + Derivative[3][g][0]/6, -1/6*Derivative[2][g][0] + Derivative[4][g][0]/24}, 0, 5, 2]");
+    /* under an assumption */
+    assert_input("Series[g[Sqrt[y]], {y, 0, 1}, Assumptions -> y > 0]",
+                 "SeriesData[y, 0, {g[0], Derivative[1][g][0], Derivative[2][g][0]/2}, 0, 3, 2]");
+    /* a cancelling difference: only g'[0] y^2 is left */
+    assert_input("Series[g[Sqrt[y] + y^2] - g[Sqrt[y]], {y, 0, 2}]",
+                 "SeriesData[y, 0, {Derivative[1][g][0]}, 4, 5, 2]");
+    /* the expansion is the z-series of g[z] at twice the order, with z = Sqrt[y] */
+    assert_eval_eq("Simplify[Normal[Series[g[Sqrt[y]], {y, 0, 2}]] - "
+                   "(Normal[Series[g[z], {z, 0, 4}]] /. z -> Sqrt[y])]", "0", 1);
+    /* a concrete g reproduces the expansion of the concrete composite */
+    assert_eval_eq("Simplify[(Normal[Series[g[Sqrt[y]], {y, 0, 3}]] /. g -> Cos) - "
+                   "Normal[Series[Cos[Sqrt[y]], {y, 0, 3}]]]", "0", 1);
+    assert_eval_eq("Simplify[(Normal[Series[g[a + y^(1/3)], {y, 0, 1}]] /. g -> Exp) - "
+                   "Normal[Series[Exp[a + y^(1/3)], {y, 0, 1}]]]", "0", 1);
+    assert_eval_eq("Simplify[(Normal[Series[g[Sqrt[y]], {y, 0, 2}]] /. g -> (1/(1 - #) &)) - "
+                   "Normal[Series[1/(1 - Sqrt[y]), {y, 0, 2}]]]", "0", 1);
+    /* still declined: a Derivative of a non-analytic head is no coefficient,
+     * a step function and a nowhere-holomorphic head are not expanded */
+    assert_input("Series[Abs'[Sqrt[y]], {y, 0, 1}]", "Series[Derivative[1][Abs][Sqrt[y]], {y, 0, 1}]");
+    assert_input("Series[Floor[1 + Sqrt[y]], {y, 0, 1}]", "Series[Floor[1 + Sqrt[y]], {y, 0, 1}]");
+    assert_input("Series[Re[g[Sqrt[y]]], {y, 0, 1}]", "Re[g[Sqrt[y]]]");
+}
+
 int main(void) {
     TEST(test_nonholomorphic_opaque);
     TEST(test_piecewise_branches);
@@ -260,6 +344,7 @@ int main(void) {
     TEST(test_zeta_at_zero);
     TEST(test_new_expansions);
     TEST(test_derivative_rules);
+    TEST(test_undefined_of_puiseux);
     printf("All series dispatch tests passed.\n");
     return 0;
 }

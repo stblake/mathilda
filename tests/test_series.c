@@ -2743,7 +2743,11 @@ static void test_series_outer_taylor_puiseux(void) {
         "Series[Floor[1/2 + Sqrt[x]], {x, 0, 2}]");
     assert_outputform("Series[HeavisideTheta[1 + Sqrt[x]], {x, 0, 1}]",
         "Series[HeavisideTheta[1 + Sqrt[x]], {x, 0, 1}]");
-    assert_outputform("Series[g[Sqrt[x]], {x, 0, 1}]", "Series[g[Sqrt[x]], {x, 0, 1}]");
+    /* An undefined g is formally analytic, as Taylor-via-D treats g[x]: the
+     * coefficients are Derivative[k][g][0]/k! (issue #285; it used to be left
+     * unevaluated). */
+    assert_outputform("Series[g[Sqrt[x]], {x, 0, 1}]",
+        "g[0] + Derivative[1][g][0] Sqrt[x] + 1/2 Derivative[2][g][0] x + O[x]^(3/2)");
 }
 
 /* Issue #158: a SeriesData whose variable has been replaced by another series
