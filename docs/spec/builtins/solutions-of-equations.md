@@ -2718,6 +2718,18 @@ input.
 - Additive-shift isolation pre-pass: equations of the form
   `c * head[g(x)] + free_of_var == 0` are reduced to
   `head[g(x)] == new_rhs` before head dispatch.
+- Affine layers are peeled first, at any depth (issue #258): while `var`
+  sits in one summand `c (p + q)` with `c` and `q` free of `var` and `var`
+  in the one summand `p`, the coefficient is distributed over that layer
+  (`c p + c q`), exactly as the expanded form spells it, so
+  `(1 + Erf[s])/2 == 1/4` and `1/2 + Erf[s]/2 == 1/4` both give
+  `s -> -InverseErf[1/2]`, `2 (1 + 3 (4 + Sin[x])) == 7` reaches the `Sin`
+  peel, and `(a + b Exp[x]) c == d` gets the expanded form's solution and
+  conditions. A layer under an invertible head (`(1 + ArcTan[x])^3 == 8`,
+  `Sqrt[1 + Erfc[s]/3] == 2`) is peeled when the inner equation re-enters.
+  Each round strictly decreases the leaf count of the `var`-carrying
+  summands; a sum with `var` in two summands (`2 (x + Sin[x]) == 1`) is left
+  as it is.
 - Multi-branch heads introduce a fresh integer parameter `C[k]` (head
   controlled by the parent `Solve`'s `GeneratedParameters` option) and
   wrap each branch in `ConditionalExpression[..., Element[C[k], Integers]]`.

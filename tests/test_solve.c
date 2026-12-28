@@ -1325,6 +1325,86 @@ static void test_reals_parametric_offsets(void) {
              "And[Greater[a, 0], Equal[x, Log[Power[a, Rational[1, 2]]]]]");
 }
 
+/* Both inputs evaluate to the same FullForm. */
+static void run_same(const char* a, const char* b) {
+    Expr* ea = parse_expression(a);
+    Expr* eb = parse_expression(b);
+    ASSERT(ea && eb);
+    Expr* ra = evaluate(ea);
+    Expr* rb = evaluate(eb);
+    char* sa = expr_to_string_fullform(ra);
+    char* sb = expr_to_string_fullform(rb);
+    if (strcmp(sa, sb) != 0)
+        printf("FAIL: %s\n  vs  %s\n  got: %s\n  and: %s\n", a, b, sa, sb);
+    else
+        printf("PASS: %s == %s -> %s\n", a, b, sa);
+    ASSERT(strcmp(sa, sb) == 0);
+    free(sa); free(sb);
+    expr_free(ra); expr_free(rb); expr_free(ea); expr_free(eb);
+}
+
+/* Issue #258: the variable under constant affine layers -- c (p + q) with c
+ * and q free of it, at any depth, and under an invertible head -- is exposed
+ * by distributing the coefficient over the one layer, so the unexpanded form
+ * gets the expanded form's answer and conditions.  A sum with the variable in
+ * two summands is not distributed. */
+static void test_affine_layer_peeling(void) {
+    const char* erf =
+        "List[List[Rule[s, Times[-1, InverseErf[Rational[1, 2]]]]]]";
+    run_test("Solve[(1 + Erf[s])/2 == 1/4, s]", erf);
+    run_test("Solve[1/2 + Erf[s]/2 == 1/4, s]", erf);
+    run_test("Solve[(1 + Erf[s])/2 == 1/4, s, Reals]", erf);
+    run_test("Solve[3 (2 + Log[x])/5 == 1, x]",
+             "List[List[Rule[x, Power[E, Rational[-1, 3]]]]]");
+    run_test("Solve[(a + b Exp[x]) c == d, x]",
+             "List[List[Rule[x, ConditionalExpression[Plus[Times[Complex[0, 2], Pi, C[1]], "
+             "Log[Times[Power[b, -1], Power[c, -1], Plus[Times[-1, a, c], d]]]], "
+             "Element[C[1], Integers]]]]]");
+    run_test("Solve[2 (1 + 3 (4 + Sin[x])) == 7, x]",
+             "List[List[Rule[x, ConditionalExpression[Plus[Pi, ArcSin[Rational[19, 6]], "
+             "Times[2, Pi, C[1]]], Element[C[1], Integers]]]], "
+             "List[Rule[x, ConditionalExpression[Plus[Times[-1, ArcSin[Rational[19, 6]]], "
+             "Times[2, Pi, C[1]]], Element[C[1], Integers]]]]]");
+    run_test("Solve[(1 + ArcTan[x])^3 == 8, x]", "List[List[Rule[x, Tan[1]]]]");
+    run_test("Solve[Sqrt[1 + Erfc[s]/3] == 1, s]", "List[]");
+    run_test("Solve[Sqrt[1 + Erfc[s]/3] == 2, s]",
+             "List[List[Rule[s, InverseErfc[9]]]]");
+    run_test("Solve[5 (x Exp[x] + 1) == 2, x]",
+             "List[List[Rule[x, ProductLog[Rational[-3, 5]]]]]");
+    run_test("Solve[2 (3^x + 1) == 5, x, Reals]",
+             "List[List[Rule[x, Times[Log[Rational[3, 2]], Power[Log[3], -1]]]]]");
+
+    /* Expanded and unexpanded forms agree, conditions included. */
+    run_same("Solve[(a + b Exp[x]) c == d, x]", "Solve[a c + b c Exp[x] == d, x]");
+    run_same("Solve[(a + b Exp[x]) c == d, x, Reals]",
+             "Solve[a c + b c Exp[x] == d, x, Reals]");
+    run_same("Solve[2 (1 + 3 (4 + Sin[x])) == 7, x]", "Solve[26 + 6 Sin[x] == 7, x]");
+    run_same("Solve[3 (2 + Log[x])/5 == 1, x]", "Solve[6/5 + 3 Log[x]/5 == 1, x]");
+    run_same("Solve[(1 + Log[x])/(2 + a) == b, x]",
+             "Solve[1/(2 + a) + Log[x]/(2 + a) == b, x]");
+    run_same("Solve[k (1 + Erf[s])/2 == 1/4, s]", "Solve[k/2 + k Erf[s]/2 == 1/4, s]");
+    run_same("Solve[2 (3^x + 1) == 5, x]", "Solve[2 + 2 3^x == 5, x]");
+    run_same("Solve[3 (Exp[x] + Exp[2 x]) == 6, x]", "Solve[3 Exp[x] + 3 Exp[2 x] == 6, x]");
+
+    /* Every answer satisfies its equation. */
+    run_test("Chop[N[((1 + Erf[s])/2 - 1/4) /. Solve[(1 + Erf[s])/2 == 1/4, s]]]", "List[0]");
+    run_test("Chop[N[(2 (1 + 3 (4 + Sin[x])) - 7) /. Solve[2 (1 + 3 (4 + Sin[x])) == 7, x] /. C[1] -> 2]]",
+             "List[0, 0]");
+    run_test("Chop[N[((1 + ArcTan[x])^3 - 8) /. Solve[(1 + ArcTan[x])^3 == 8, x]]]", "List[0]");
+    run_test("Chop[N[(5 (x Exp[x] + 1) - 2) /. Solve[5 (x Exp[x] + 1) == 2, x]]]", "List[0]");
+    run_test("Chop[N[(3 (2 + Log[x])/5 - 1) /. Solve[3 (2 + Log[x])/5 == 1, x]]]", "List[0]");
+    run_test("Chop[N[((a + b Exp[x]) c - d) /. Solve[(a + b Exp[x]) c == d, x] "
+             "/. {C[1] -> 1, a -> 2, b -> 3, c -> 5, d -> 7}]]", "List[0]");
+    run_test("Chop[N[(Sqrt[1 + Erfc[s]/3] - 2) /. Solve[Sqrt[1 + Erfc[s]/3] == 2, s]]]", "List[0]");
+
+    /* The variable in two summands: nothing is isolated or distributed. */
+    run_test("Solve[2 (x + Sin[x]) == 1, x]",
+             "Solve[Equal[Times[2, Plus[x, Sin[x]]], 1], x]");
+    run_test("Solve[3 + 2 (x + Sin[x]) == 1, x]",
+             "Solve[Equal[Plus[3, Times[2, Plus[x, Sin[x]]]], 1], x]");
+    run_test("Solve[x + Erf[x] == 1, x]", "Solve[Equal[Plus[x, Erf[x]], 1], x]");
+}
+
 /* Issue #163: special functions with a named inverse (expected values are the
  * reference's; Erf[z]^2 == c is the reference's InverseErf[-Sqrt[c]] after
  * InverseErf's odd-symmetry canonicalisation). */
@@ -1994,6 +2074,7 @@ int main(void) {
     TEST(test_zero_product_symbolic_powers);
     TEST(test_zero_product_systems);
     TEST(test_special_function_inverses);
+    TEST(test_affine_layer_peeling);
     TEST(test_piecewise_heads);
     TEST(test_reals_parametric_offsets);
     TEST(test_rationals_domain);

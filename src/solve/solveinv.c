@@ -35,6 +35,7 @@
 #include <string.h>
 
 #include "attr.h"
+#include "core.h"     /* leaf_count_internal(): the affine-peel measure */
 #include "eval.h"
 #include "expr.h"
 #include "message.h"   /* mth_msg_suppressed(): quiet internal probes */
@@ -1231,6 +1232,87 @@ static bool split_coeff_payload(Expr* term, Expr* var,
     return true;
 }
 
+/* Split `residual` into its one var-carrying summand and the sum of the
+ * var-free summands (0 when there are none).  False when var occurs in no
+ * summand or in more than one.  Both outputs are fresh. */
+static bool split_var_summand(Expr* residual, Expr* var,
+                              Expr** var_part_out, Expr** free_part_out) {
+    if (!is_plus(residual)) {
+        if (!contains_var(residual, var)) return false;
+        *var_part_out = expr_copy(residual);
+        *free_part_out = mk_int(0);
+        return true;
+    }
+    size_t n = residual->data.function.arg_count, nv = 0, vi = 0, nf = 0;
+    for (size_t i = 0; i < n; i++)
+        if (contains_var(residual->data.function.args[i], var)) { nv++; vi = i; }
+    if (nv != 1) return false;
+    Expr** free_acc = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++)
+        if (i != vi) free_acc[nf++] = expr_copy(residual->data.function.args[i]);
+    *var_part_out = expr_copy(residual->data.function.args[vi]);
+    if (nf == 0) {
+        *free_part_out = mk_int(0);
+        free(free_acc);
+    } else if (nf == 1) {
+        *free_part_out = free_acc[0];
+        free(free_acc);
+    } else {
+        *free_part_out = eval_and_free(expr_new_function(mk_sym("Plus"), free_acc, nf));
+        free(free_acc);
+    }
+    return true;
+}
+
+/* Leaf count of the var-carrying summands of `e` (all of `e` if not a sum). */
+static int64_t var_weight(Expr* e, Expr* var) {
+    if (!is_plus(e)) return contains_var(e, var) ? leaf_count_internal(e, true) : 0;
+    int64_t w = 0;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (contains_var(e->data.function.args[i], var))
+            w += leaf_count_internal(e->data.function.args[i], true);
+    return w;
+}
+
+/* Expose the variable-bearing kernel of `residual` (consumed) by peeling its
+ * affine layers, at any depth:  while var sits in a single summand c * P,
+ * with c free of var and P a sum whose var also sits in a single summand
+ * p (P = p + q), the residual c P + f is rewritten c p + (c q + f) --
+ * the coefficient is distributed over that one layer, exactly as the
+ * expanded form spells it.  (1 + Erf[s])/2 - 1/4 becomes Erf[s]/2 + 1/4 and
+ * 2 (1 + 3 (4 + Sin[x])) - 7 becomes 6 Sin[x] + 19 over two rounds, so the
+ * expanded and unexpanded forms reach the same peels below (explog, the log
+ * fuse, the invertible heads, Lambert) and give the same answers and
+ * conditions; a layer under an invertible head is exposed when the inner
+ * equation re-enters the driver.  Each round must strictly decrease the leaf
+ * count of the var-carrying summands (c p is smaller than c P), which bounds
+ * the loop even if the evaluator re-canonicalises.  A residual where var is
+ * in two summands, at either level, is returned unchanged, so a sum that
+ * cannot be isolated is never distributed. */
+static Expr* peel_affine_layers(Expr* residual, Expr* var) {
+    for (;;) {
+        Expr *var_part = NULL, *free_part = NULL, *coeff = NULL, *payload = NULL;
+        Expr *p = NULL, *q = NULL;
+        if (!split_var_summand(residual, var, &var_part, &free_part)) return residual;
+        bool ok = split_coeff_payload(var_part, var, &coeff, &payload)
+                  && is_plus(payload) && split_var_summand(payload, var, &p, &q);
+        expr_free(var_part); expr_free(payload);
+        if (!ok) {
+            expr_free(free_part); expr_free(coeff);
+            return residual;
+        }
+        Expr* next = eval_and_free(mk_fn3("Plus",
+            mk_fn2("Times", expr_copy(coeff), p),
+            mk_fn2("Times", coeff, q), free_part));
+        if (var_weight(next, var) >= var_weight(residual, var)) {
+            expr_free(next);
+            return residual;
+        }
+        expr_free(residual);
+        residual = next;
+    }
+}
+
 static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
     if (!residual || !var || !out) return false;
     out->g = NULL; out->new_rhs = NULL; out->head = NULL; out->pow_n = 0;
@@ -1238,42 +1320,7 @@ static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
 
     Expr* var_part = NULL;
     Expr* free_part = NULL;
-
-    if (is_plus(residual)) {
-        size_t n = residual->data.function.arg_count;
-        Expr** var_acc = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
-        Expr** free_acc = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
-        size_t nv = 0, nf = 0;
-        for (size_t i = 0; i < n; i++) {
-            Expr* t = residual->data.function.args[i];
-            if (contains_var(t, var)) var_acc[nv++] = expr_copy(t);
-            else                       free_acc[nf++] = expr_copy(t);
-        }
-        if (nv == 1) {
-            var_part = var_acc[0];
-        } else {
-            for (size_t i = 0; i < nv; i++) expr_free(var_acc[i]);
-            for (size_t i = 0; i < nf; i++) expr_free(free_acc[i]);
-            free(var_acc); free(free_acc);
-            return false;
-        }
-        free(var_acc);
-        if (nf == 0) {
-            free_part = mk_int(0);
-        } else if (nf == 1) {
-            free_part = free_acc[0];
-        } else {
-            free_part = expr_new_function(mk_sym("Plus"), free_acc, nf);
-            free(free_acc);
-            free_acc = NULL;
-            free_part = eval_and_free(free_part);
-        }
-        if (free_acc) free(free_acc);
-    } else {
-        if (!contains_var(residual, var)) return false;
-        var_part = expr_copy(residual);
-        free_part = mk_int(0);
-    }
+    if (!split_var_summand(residual, var, &var_part, &free_part)) return false;
 
     /* var_part = coeff * payload (payload contains var). */
     Expr* coeff = NULL;
@@ -2083,6 +2130,7 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
     Expr* rhs = equation->data.function.args[1];
     Expr* residual = eval_and_free(mk_fn2("Plus",
         expr_copy(lhs), mk_neg(expr_copy(rhs))));
+    residual = peel_affine_layers(residual, var);
 
     /* Combine any multi-term log block over `var` into a single Log[R(var)].
      * A residual like Log[2t] - Log[t+x] - C[1] has two var-containing terms,
