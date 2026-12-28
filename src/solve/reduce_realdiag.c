@@ -237,7 +237,9 @@ static bool has_free_parameter(const RForm* F, const Expr* x) {
 /* Class of N[poly /. x -> s]: 0 numerically zero, 1 non-real, 2 real nonzero,
  * -1 not a finite number. */
 static int unrooted_class_at(const Expr* poly, const Expr* x, double s) {
-    Expr* v = subst_eval(poly, x, expr_new_real(s));
+    Expr* sv = expr_new_real(s);
+    Expr* v = subst_eval(poly, x, sv);     /* subst_eval borrows the sample */
+    expr_free(sv);
     Expr* n = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
         (Expr*[]){ v }, 1));
     int cls = -1;
@@ -432,7 +434,13 @@ static bool sort_dedup_bp(Expr** bp, int* m) {
         bool dup = false;
         while (j >= 0) {
             int c = cmp_bp(bp[j], key);
-            if (c == -2) return false;
+            if (c == -2) {
+                /* Put key back in the hole the shifts opened, so bp[0..*m)
+                 * is still a permutation of the owned breakpoints for the
+                 * caller to free (else key leaks and bp[j+2] is freed twice). */
+                bp[j + 1] = key;
+                return false;
+            }
             if (c == 0) { dup = true; break; }
             if (c < 0) break;                 /* bp[j] < key: position found */
             bp[j + 1] = bp[j];

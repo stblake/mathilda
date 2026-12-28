@@ -113,6 +113,10 @@ static Expr** collect_breakpoints(const RForm* F, const Expr* x, int* m_out,
         }
         if (*ok && mn != i) { Expr* t = roots[i]; roots[i] = roots[mn]; roots[mn] = t; }
     }
+    /* An undecidable comparison (-Sqrt[a] vs Sqrt[a] with a symbolic, or a
+     * pair the exact oracle cannot order) leaves every root still owned here:
+     * the dedup pass below never runs, so release them before declining. */
+    if (!*ok) { for (int i = 0; i < nr; i++) expr_free(roots[i]); free(roots); return NULL; }
     int m = 0;
     Expr** bp = malloc((size_t)(nr + 1) * sizeof(Expr*));
     for (int i = 0; *ok && i < nr; i++) {

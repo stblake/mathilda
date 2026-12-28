@@ -381,6 +381,40 @@ static void test_sos_emptiness(void) {
  *  Phase 2 - univariate real sign diagram                            *
  * ------------------------------------------------------------------ */
 
+/* Breakpoint-ordering leaks.  The univariate sign diagram declines when the
+ * exact oracle cannot order two roots (-Sqrt[a] vs Sqrt[a] for a parameter
+ * a), and that decline used to drop every collected root without freeing it
+ * (reduce_univar.c collect_breakpoints): x^2 == Pi leaked 6 blocks per call,
+ * the composite Sin[x^2] region one set per family member.  The general sign
+ * diagram's insertion sort (reduce_realdiag.c sort_dedup_bp) lost the key and
+ * duplicated a neighbour on the same decline, and its unrooted-residual probe
+ * leaked the machine-real sample at every probe point (x Sin[x] < 1 on a
+ * bounded interval).  Each input must hold no memory across repeated
+ * evaluation, answer or decline. */
+static void test_breakpoint_decline_leak_free(void) {
+    assert_eval_leak_free("Reduce[x^2 == Pi, x, Reals]");
+    assert_eval_leak_free("Reduce[0 <= Pi k <= 5, k, Reals]");
+    assert_eval_leak_free("Reduce[x^2 == a, x, Reals]");
+    assert_eval_leak_free("Reduce[x^2 < Pi, x, Reals]");
+    assert_eval_leak_free("Reduce[x^2 + a == 0, x, Reals]");
+    assert_eval_leak_free("Reduce[x^2 > a, x, Reals]");          /* declines */
+    assert_eval_leak_free("Reduce[x^3 - 2 x == 1, x, Reals]");
+    assert_eval_leak_free("Reduce[Pi x + E == 0, x]");
+    assert_eval_leak_free("Reduce[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals]");
+    /* The certified root isolation behind this one fills a bounded cache on
+     * its second call (a one-time 168 bytes, none after), so warm it twice. */
+    {
+        Expr* w = parse_expression("Reduce[x Sin[x] < 1 && -5 < x < 5, x]");
+        expr_free(evaluate(w));
+        expr_free(w);
+    }
+    assert_eval_leak_free("Reduce[x Sin[x] < 1 && -5 < x < 5, x]");
+    run_test("Reduce[x^2 == Pi, x, Reals]",
+             "Or[Equal[x, Times[-1, Power[Pi, Rational[1, 2]]]], Equal[x, Power[Pi, Rational[1, 2]]]]");
+    run_test("Reduce[0 <= Pi k <= 5, k, Reals]",
+             "Inequality[0, LessEqual, k, LessEqual, Times[5, Power[Pi, -1]]]");
+}
+
 static void test_real_inequalities(void) {
     run_test("Reduce[x^2 > 1, x, Reals]",  "Or[Less[x, -1], Greater[x, 1]]");
     run_test("Reduce[x^2 >= 1, x, Reals]", "Or[LessEqual[x, -1], GreaterEqual[x, 1]]");
@@ -2184,6 +2218,7 @@ int main(void) {
     TEST(test_no_ifun_message);
     TEST(test_list_equations_thread);
     TEST(test_real_inequalities);
+    TEST(test_breakpoint_decline_leak_free);
     TEST(test_rational_inequalities);
     TEST(test_linear_systems);
     TEST(test_parametric_systems);
