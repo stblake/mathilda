@@ -1037,15 +1037,21 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
                 if (under) cv_ok = false;
             } else if (cv_ok && CT_IS_ARRAY(out.type) && out.v.a
                        && out.v.a->type == EXPR_NDARRAY
-                       && !ndt_is_complex(out.v.a->data.ndarray.dtype)
                        && out.v.a->data.ndarray.dtype != NDT_INT64
                        && out.v.a->data.ndarray.dtype != NDT_BOOL) {
                 /* A machine array result: the flag (raised on this thread --
                  * a buffer large enough to be split across worker threads
                  * raises it there, so only the subnormal-entry scan sees it)
                  * or a degenerate entry hands the call to the interpreter:
-                 * Compile[{{v, _Real, 1}}, v v][{1.*^-200, 2.}] was {0., 4.}. */
-                if (cvm_underflowed() || ndred_result_degenerate(out.v.a)) {
+                 * Compile[{{v, _Real, 1}}, v v][{1.*^-200, 2.}] was {0., 4.}.
+                 * A complex array is scanned too: a real-typed step that went
+                 * non-real (LOG_R of a negative) leaves a NaN that R2C carries
+                 * into a complex entry, and
+                 * Compile[{{u, _Real}}, {Log[1 - u] + ArcTanh[u], ArcCoth[u]}][1.0001]
+                 * returned {nan - 1.5708 I, 4.95177}.  The underflow flag stays
+                 * a real-array test, as before. */
+                bool cplx = ndt_is_complex(out.v.a->data.ndarray.dtype);
+                if ((!cplx && cvm_underflowed()) || ndred_result_degenerate(out.v.a)) {
                     expr_free(out.v.a);
                     cv_ok = false;
                 }

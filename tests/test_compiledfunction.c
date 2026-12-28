@@ -1283,11 +1283,24 @@ static void test_cf_mixed_literal_kernel(void) {
                    "ListCorrelate[{1/4, 1, 0.5}, d]]", "True", 0);
 }
 
+/* A real-typed step that goes non-real (Log of a negative) inside a body
+ * whose result is a COMPLEX array leaves a NaN entry; the result scan must
+ * hand that call to the interpreter, as it does for real arrays and scalars.
+ * Through the DownValue JIT the poisoned answer also came back for every
+ * later call of the same function. */
+static void test_cf_complex_array_nan_entry(void) {
+    assert_eval_eq("Compile[{{u, _Real}}, {Log[1 - u] + ArcTanh[u], ArcCoth[u]}][1.0001] == "
+                   "{Log[1 - 1.0001] + ArcTanh[1.0001], ArcCoth[1.0001]}", "True", 0);
+    assert_eval_eq("Module[{f, r}, f[u_] := {ArcTanh[u] - Log[1 - u], ArcCoth[u]}; N[f[1.0001], 20]; "
+                   "r = f[1.0002]; r == {ArcTanh[1.0002] - Log[1 - 1.0002], ArcCoth[1.0002]}]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_cf_integer);
+    TEST(test_cf_complex_array_nan_entry);
     TEST(test_cf_mixed_literal_kernel);
     TEST(test_cf_one_to_inexact_power_and_n);
     TEST(test_cf_order);

@@ -1047,6 +1047,15 @@ expression would.
   `NDSolve` an underflowed sample is kept: it only feeds a sum or a sample
   point. A buffer split across worker threads raises the flag there, so for
   such an array result only a subnormal entry is detected.
+- **Non-finite entries of a complex array fall back** (2026-12-29). A
+  real-typed step that goes non-real, such as `Log` of a negative, leaves a NaN.
+  When the result is a complex array, that NaN sits in a complex entry, and the
+  result scan used to skip complex arrays. So
+  `Compile[{{u, _Real}}, {Log[1 - u] + ArcTanh[u], ArcCoth[u]}][1.0001]` was
+  `{nan - 1.5708 I, 4.95177}`. Through the DownValue JIT, every later call of
+  an `f[u_] := {...}` with that body gave the same wrong value. A complex array
+  is now scanned for NaN, infinite and subnormal entries like a real one, and
+  such a call is answered by the interpreter.
 - **The object** (v0.6060). `Head` gives `CompiledFunction`, so does part 0,
   and `_CompiledFunction` matches it. The `CompiledFunction` symbol is
   `HoldAll`, `NHoldAll` and `Protected`, as in the reference less
