@@ -1977,6 +1977,130 @@ static Expr* resolve_maxmin(const Expr* e, const Expr* x, int* failed) {
     return r;
 }
 
+/* ---------------------------------------------------------------------- */
+/* Branch constants.  The mrv engine works with real exp-log functions; an */
+/* imaginary constant (I Pi from a Log of a negative quantity, I Pi/2 from */
+/* ArcTanh past +-1) makes its series step abstain, and the leading-order  */
+/* fallback then cannot see a cancellation between two logarithms:         */
+/* 2 ArcTanh[1 - 2 z] - Log[1 - z] at z -> 1+ came out -Infinity, though   */
+/* the two I Pi's and the two Log[z - 1]'s cancel and the limit is 0.      */
+/* Three passes bring such an expression into the engine's class:          */
+/*   - ArcTanh/ArcCoth of an argument tending to +-1 -- a logarithmic      */
+/*     singularity, where the generic "function of a tractable argument"   */
+/*     rule is unsound -- are written as logarithms, by the identities     */
+/*     that hold on every branch Mathilda evaluates:                       */
+/*     ArcTanh[u] = (Log[1 + u] - Log[1 - u])/2, ArcCoth[u] = ArcTanh[1/u];*/
+/*   - a Log[g] of an eventually negative g is Log[-g] + I Pi (principal); */
+/*   - the result, linear in the imaginary constants, is split as A + I B  */
+/*     with A and B real, and their limits are taken separately.           */
+/* ---------------------------------------------------------------------- */
+
+/* Copy of e with ArcTanh/ArcCoth of an argument tending to +-1 in Log form. */
+static Expr* gz_inverse_hyp_logs(const Expr* e, const Expr* x) {
+    if (e->type != EXPR_FUNCTION || !has_x(e, x)) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** args = n ? (Expr**)malloc(n * sizeof(Expr*)) : NULL;
+    for (size_t i = 0; i < n; i++) args[i] = gz_inverse_hyp_logs(e->data.function.args[i], x);
+    Expr* node = expr_new_function(expr_copy(e->data.function.head), args, n);
+    if (args) free(args);
+    bool tanh = head_is(node, SYM_ArcTanh), coth = head_is(node, SYM_ArcCoth);
+    if ((tanh || coth) && n == 1 && has_x(node->data.function.args[0], x)) {
+        Expr* u = node->data.function.args[0];
+        int saved = g_fail;
+        Expr* L = limitinf(u, x);
+        bool at_pm1 = !g_fail && L && L->type == EXPR_INTEGER &&
+                      (L->data.integer == 1 || L->data.integer == -1);
+        g_fail = saved;
+        if (L) expr_free(L);
+        if (at_pm1) {
+            Expr* v = coth ? simp(mk_pow(expr_copy(u), mk_int(-1))) : expr_copy(u);
+            Expr* r = simp(mk_times(mk_fn2("Rational", mk_int(1), mk_int(2)),
+                mk_plus(mk_log(mk_plus(mk_int(1), expr_copy(v))),
+                        mk_neg(mk_log(mk_plus(mk_int(1), mk_neg(v)))))));
+            expr_free(node);
+            return r;
+        }
+    }
+    return node;
+}
+
+/* Copy of e with every Log[g] of an eventually negative real g (decided by
+ * the sign oracle) on the principal branch: Log[-g] + I Pi. */
+static Expr* gz_log_branches(const Expr* e, const Expr* x) {
+    if (e->type != EXPR_FUNCTION || !has_x(e, x)) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** args = n ? (Expr**)malloc(n * sizeof(Expr*)) : NULL;
+    for (size_t i = 0; i < n; i++) args[i] = gz_log_branches(e->data.function.args[i], x);
+    Expr* node = expr_new_function(expr_copy(e->data.function.head), args, n);
+    if (args) free(args);
+    if (is_log(node) && has_x(node->data.function.args[0], x) &&
+        !contains_complex_head(node->data.function.args[0])) {
+        int saved = g_fail;
+        int sg = gz_sign(node->data.function.args[0], x);
+        bool neg = !g_fail && sg == -1;
+        g_fail = saved;
+        if (neg) {
+            Expr* r = simp(mk_plus(mk_log(simp(mk_neg(expr_copy(node->data.function.args[0])))),
+                                   mk_times(mk_sym("I"), mk_sym("Pi"))));
+            expr_free(node);
+            return r;
+        }
+    }
+    return node;
+}
+
+/* Split e, linear in its Complex constants, as A + I B with A and B free of
+ * Complex (owned, unevaluated).  False when a Complex sits anywhere else
+ * than in a sum or product (inside a Log, an exponent, ...). */
+static bool gz_reim_split(const Expr* e, Expr** A, Expr** B) {
+    if (!contains_complex_head(e)) { *A = expr_copy((Expr*)e); *B = mk_int(0); return true; }
+    if (head_is(e, SYM_Complex) && e->data.function.arg_count == 2) {
+        *A = expr_copy(e->data.function.args[0]);
+        *B = expr_copy(e->data.function.args[1]);
+        return true;
+    }
+    if (head_is(e, SYM_Plus)) {
+        Expr* sa = mk_int(0); Expr* sb = mk_int(0);
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            Expr *a, *b;
+            if (!gz_reim_split(e->data.function.args[i], &a, &b)) {
+                expr_free(sa); expr_free(sb); return false;
+            }
+            sa = mk_plus(sa, a); sb = mk_plus(sb, b);
+        }
+        *A = sa; *B = sb;
+        return true;
+    }
+    if (head_is(e, SYM_Times)) {
+        /* (a1 + I b1)(a2 + I b2) = (a1 a2 - b1 b2) + I (a1 b2 + a2 b1) */
+        Expr* pa = mk_int(1); Expr* pb = mk_int(0);
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            Expr *a, *b;
+            if (!gz_reim_split(e->data.function.args[i], &a, &b)) {
+                expr_free(pa); expr_free(pb); return false;
+            }
+            Expr* na = mk_plus(mk_times(expr_copy(pa), expr_copy(a)),
+                               mk_neg(mk_times(expr_copy(pb), expr_copy(b))));
+            Expr* nb = mk_plus(mk_times(pa, b), mk_times(a, pb));
+            pa = na; pb = nb;
+        }
+        *A = pa; *B = pb;
+        return true;
+    }
+    return false;
+}
+
+/* The limit at +oo of a real exp-log e: the semi-tractable pre-pass or the
+ * mrv engine.  NULL on failure. */
+static Expr* gz_limit_real(const Expr* e, const Expr* x) {
+    if (!has_x(e, x)) return expr_copy((Expr*)e);
+    if (contains_semitractable(e)) return gruntz_semitractable_limit(e, x);
+    Expr* r = limitinf(e, x);
+    if (g_fail || !r) { if (r) expr_free(r); return NULL; }
+    if (has_x(r, x) || !gz_result_ok(r)) { expr_free(r); return NULL; }
+    return r;
+}
+
 static Expr* gruntz_limit_impl(Expr* f, Expr* x, Expr* point, int dir, int depth) {
     if (!f || !x || !point) return NULL;
     if (x->type != EXPR_SYMBOL) return NULL;
@@ -2037,8 +2161,11 @@ static Expr* gruntz_limit_impl(Expr* f, Expr* x, Expr* point, int dir, int depth
         return NULL; /* unsupported point */
     }
 
+    { Expr* il = gz_inverse_hyp_logs(e0, x); expr_free(e0); e0 = il; }
     e0 = gz_powerexpand(e0, x);
     { Expr* sp = gz_split_const_exp(e0, x); expr_free(e0); e0 = sp; }
+    { Expr* lb = gz_log_branches(e0, x); expr_free(e0); e0 = lb; }
+    g_fail = 0; g_work = 0; cache_clear_all();
 
     /* Resolve Max/Min by eventual dominance before the mrv engine (which has no
      * generic Max/Min rule). An unresolvable comparison is an honest abstention. */
@@ -2049,6 +2176,37 @@ static Expr* gruntz_limit_impl(Expr* f, Expr* x, Expr* point, int dir, int depth
         e0 = rmm;
         if (mmfail) { expr_free(e0); return NULL; }
         g_fail = 0; g_work = 0; cache_clear_all();
+    }
+
+    /* Imaginary branch constants: the real and imaginary parts separately
+     * (see gz_reim_split).  A finite imaginary part beside an infinite real
+     * part is dropped, as the engine reports such a limit; an infinite
+     * imaginary part is an abstention. */
+    if (contains_complex_head(e0)) {
+        Expr *A, *B;
+        if (gz_reim_split(e0, &A, &B)) {
+            A = simp(A);
+            B = simp(B);
+            if (!contains_complex_head(A) && !contains_complex_head(B)) {
+                expr_free(e0);
+                if (is_lit_zero(B)) {
+                    expr_free(B);
+                    e0 = A;
+                } else {
+                    Expr* ra = gz_limit_real(A, x);
+                    g_fail = 0; g_work = 0; cache_clear_all();
+                    Expr* rb = ra ? gz_limit_real(B, x) : NULL;
+                    expr_free(A); expr_free(B);
+                    Expr* r = NULL;
+                    if (ra && rb && !is_infinity_val(rb))
+                        r = is_infinity_val(ra) ? expr_copy(ra)
+                          : simp(mk_plus(expr_copy(ra), mk_times(mk_sym("I"), expr_copy(rb))));
+                    if (ra) expr_free(ra);
+                    if (rb) expr_free(rb);
+                    return r;
+                }
+            } else { expr_free(A); expr_free(B); }
+        }
     }
 
     /* Phase 2: a special function with an essential singularity at infinity

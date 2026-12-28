@@ -416,10 +416,27 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
 
 ## Limit
 
-**Known deficiency (2026-12-29).** `Limit[2 ArcTanh[1 - 2 z] - Log[1 - z], z -> 1,
-Direction -> "FromAbove", Method -> "Gruntz"]` is `-Infinity`, though the limit
-is 0. The Automatic cascade answers 0 through the series layer. Reproducer:
-`tasks/limit_gruntz_log_cancellation/`.
+**Gruntz: imaginary branch constants (2026-12-29).** The mrv engine works
+with real exp-log functions. An `I Pi` from a Log of a negative quantity, or
+the `I Pi/2` of ArcTanh past ±1, made its series step abstain, and the
+leading-order fallback then missed cancelling logarithms. So
+`Limit[2 ArcTanh[1 - 2 z] - Log[1 - z], z -> 1, Direction -> "FromAbove",
+Method -> "Gruntz"]` was `-Infinity`; the limit is 0. Before the engine runs:
+
+- ArcTanh and ArcCoth of an argument that tends to ±1 are written as
+  logarithms: `ArcTanh[u] = (Log[1 + u] - Log[1 - u])/2` and
+  `ArcCoth[u] = ArcTanh[1/u]`. These identities hold on every branch Mathilda
+  evaluates.
+- A `Log[g]` whose argument the sign oracle finds eventually negative becomes
+  `Log[-g] + I Pi`.
+- An expression that is linear in its imaginary constants is split as
+  `A + I B`. The limits of `A` and `B` are taken separately. A finite
+  imaginary part next to an infinite real part is dropped, and an infinite
+  imaginary part is an abstention.
+
+`Limit[Log[1 - x - x^2] - 2 Log[x], x -> Infinity, Method -> "Gruntz"]` is
+`I Pi`, and `Log[2 - 2 z] - Log[2 z] - Log[1 - z]` at `z -> 1` from above is
+0. That one used to stay unevaluated.
 
 **Cancelled leading coefficients (issue #289).** The leading-term reader
 treats a coefficient as zero when the tester proves it, including:

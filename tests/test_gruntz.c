@@ -457,6 +457,24 @@ static void test_standard_forms(void) {
     assert_eval_eq("Limit[E^x/x, x -> -Infinity, Method -> \"Gruntz\"]", "0", 0);
 }
 
+/* Imaginary branch constants: a Log of an eventually negative quantity is
+ * put on the principal branch (Log[-g] + I Pi), ArcTanh/ArcCoth at +-1 are
+ * written as logarithms, and real and imaginary parts are taken apart, so
+ * cancelling logarithms are seen.  2 ArcTanh[1 - 2 z] - Log[1 - z] at
+ * z -> 1+ was -Infinity. */
+static void test_branch_constants(void) {
+#define GZ_ABOVE(f, pt, ans) \
+    assert_eval_eq("Limit[" f ", z -> " pt ", Direction -> \"FromAbove\", Method -> \"Gruntz\"]", ans, 0)
+    GZ_ABOVE("2 ArcTanh[1 - 2 z] - Log[1 - z]", "1", "0");
+    GZ_ABOVE("2 ArcTanh[1 - 2 z] - Log[z - 1]", "1", "I Pi");
+    GZ_ABOVE("Log[2 - 2 z] - Log[2 z] - Log[1 - z]", "1", "0");
+    GZ_ABOVE("ArcTanh[1 - 2 z] + Log[z - 1]", "1", "-Infinity");
+#undef GZ_ABOVE
+    GRUNTZ("ArcTanh[-1 - 2/x] - Log[-1/x]/2", "0");
+    GRUNTZ("Log[-1/x] + Log[x]", "I Pi");
+    GRUNTZ("Log[1 - x - x^2] - 2 Log[x]", "I Pi");
+}
+
 /* The engine is wired into Limit's Automatic cascade as a fallback: these
  * hard limits must resolve WITHOUT an explicit Method. */
 static void test_automatic_fallback(void) {
@@ -551,6 +569,7 @@ int main(void) {
     TEST(test_thesis_special);
     TEST(test_thesis_loggamma);
     TEST(test_thesis_gamma);
+    TEST(test_branch_constants);
     TEST(test_automatic_fallback);
     TEST(test_honest_abstentions);
 
