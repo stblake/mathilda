@@ -416,6 +416,14 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
 
 ## Limit
 
+**One-sided limits expand on their side (issue #272).** At a finite point, a
+`Direction -> "FromBelow"` / `"FromAbove"` limit gives its series probe the side
+assumption from the first expansion. The sign of `x - x0` then resolves the
+branch phase of every fractional power of a vanishing base as it is built. The
+side-blind expansion carried those phases symbolically, canonicalised each one
+at length, and re-expanded with the side anyway. A Newton-Leibniz endpoint of
+`(12 - x^2)^(3/2)` at `2 Sqrt[3]` went from 1.7 s to 0.07 s.
+
 **Partial sums and products (issue #279).** The limit of the partial sums of a series is the
 series. When the limit variable enters a `Sum` or `Product` only through its bounds, and the
 upper bound goes to `Infinity` (or the lower bound to `-Infinity`), the limit is the infinite

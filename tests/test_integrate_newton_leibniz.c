@@ -552,6 +552,19 @@ static void test_limit_names_variable(void) {
              "Integrate[1/t^2, {t, -1, t}, Assumptions -> t > 1]");
 }
 
+/* Issue #272: a one-sided limit at a finite point expands on its own side from
+ * the start, so a Newton-Leibniz endpoint at an algebraic branch point
+ * (x = 2 Sqrt[3]) no longer canonicalises symbolic branch phases (1.7 s). */
+static void test_algebraic_endpoint_side(void) {
+    check_eq("With[{t = AbsoluteTiming[Integrate[(12 - x^2)^(3/2), {x, -2 Sqrt[3], 2 Sqrt[3]}]]}, "
+             "{t[[1]] < 0.5, t[[2]]}]", "{True, 54 Pi}");
+    check_eq("With[{t = AbsoluteTiming[Integrate[(2 - x^2)^(3/2), {x, -Sqrt[2], Sqrt[2]}]]}, "
+             "{t[[1]] < 0.5, t[[2]]}]", "{True, 3/2 Pi}");
+    check_eq("Integrate[(12 - x^2)^(3/2), {x, 0, 2 Sqrt[3]}]", "27 Pi");
+    check_eq("Limit[Integrate[(12 - x^2)^(3/2), x], x -> 2 Sqrt[3], Direction -> \"FromBelow\"]",
+             "-(54*I) (I Pi + Log[4 Sqrt[3]])");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -588,6 +601,7 @@ int main(void) {
     TEST(test_nl_assuming_default_assumptions);
     TEST(test_nl_pythagorean_symbolic_coefficient);
     TEST(test_limit_names_variable);
+    TEST(test_algebraic_endpoint_side);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }

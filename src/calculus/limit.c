@@ -1863,8 +1863,27 @@ static Expr* layer2_series(Expr* f, LimitCtx* ctx) {
     }
 
     bool stuck = false, sheeted = false;
+    /* A one-sided limit at a finite point expands on its own side from the
+     * start: the side assumption gives Series the sign of x - x0, which
+     * resolves every branch phase of a fractional power of a vanishing base
+     * as it is built.  Expanded side-blind, the coefficients carried those
+     * phases symbolically ((t^2)^(1/4)/((-t)^(1/4) t^(1/4))), each sent to
+     * the algebraic-field canonicaliser as four independent radicals over
+     * Q(x), 0.27 s apiece for nothing, before the probe got stuck and
+     * re-expanded with the side anyway (issue #272: a Newton-Leibniz endpoint
+     * of (12 - x^2)^(3/2) at 2 Sqrt[3] cost 1.7 s). */
+    Expr* side_as = NULL;
+    if (!y_sym && !is_divergent(ctx->point) && ctx->x->type == EXPR_SYMBOL &&
+        free_of(ctx->point, ctx->x) &&
+        (ctx->dir == LIMIT_DIR_FROMABOVE || ctx->dir == LIMIT_DIR_FROMBELOW))
+        side_as = series_side_assumption(ctx, ctx->dir);
     Expr* result = series_probe_limit(f_use, x_use, x0_use, effective_dir,
-                                      ctx, NULL, &stuck, &sheeted);
+                                      ctx, side_as, &stuck, &sheeted);
+    if (side_as) {
+        expr_free(side_as);
+        /* already the side's expansion: no per-sheet re-derivation below */
+        sheeted = false;
+    }
     /* A nonzero value read off a one-sheet expansion (coefficients carrying
      * Log[x - a] or a phase) is the x > a side's value only: re-derive it per
      * side below.  2 ArcTanh[1 - 2 z] - Log[1 - z] at z -> 1 expands, side
