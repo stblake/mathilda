@@ -438,6 +438,11 @@ static void test_scoped_condition_backtracks(void) {
     assert_eval_eq("scbf[a h[x]]", "scbf[a h[x]]", 0);       /* no match has a true guard */
     eval_and_drop("scbg[u_*y_^m_.] := Module[{q = y === ExpIntegralEi[b z]}, {u, y, m} /; q]");
     assert_eval_eq("scbg[E^(b z) ExpIntegralEi[b z]/z]", "{E^(b z)/z, ExpIntegralEi[b z], 1}", 0);
+    /* A failed sequence match must leave a stored If value intact. */
+    eval_and_drop("scif[x_,rest___] := With[{a=x}, If[a>0,11,22] /; a!=0]");
+    assert_eval_eq("scif[0]", "scif[0]", 0);
+    assert_eval_eq("scif[1]", "11", 0);
+    assert_eval_eq("scif[-1]", "22", 0);
 }
 
 static void test_scoped_condition_rules(void) {

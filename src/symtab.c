@@ -1493,7 +1493,9 @@ static bool rhs_has_scoped_condition(Expr* rhs) {
  * $ScopedConditionFail$, so evaluating it either yields the rule's value or F.
  * The guards run innermost first, as the same chain does when it is hoisted
  * off a top-level right-hand side or written on the left-hand side. */
-static Expr* scoped_condition_rewrite(Expr* rhs) {
+/* For backtracking, build a Boolean test directly. The user's value can
+ * itself be an If shared with the stored rule. Never walk into or edit it. */
+static Expr* scoped_condition_rewrite(Expr* rhs, bool test_only) {
     Expr* root = expr_unshare(expr_copy(rhs));
     Expr** slot = &root;
     Expr** next;
@@ -1508,12 +1510,12 @@ static Expr* scoped_condition_rewrite(Expr* rhs) {
     size_t n = 0;
     Expr* cur = cond;
     while (head_sym_is(cur, SYM_Condition, 2)) { n++; cur = cur->data.function.args[0]; }
-    Expr* acc = expr_copy(cur);                      /* val */
+    Expr* acc = test_only ? expr_new_symbol(SYM_True) : expr_copy(cur);
     cur = cond;
     for (size_t k = 0; k < n; k++) {
         Expr* tq = expr_new_function(expr_new_symbol(SYM_TrueQ),
                                      (Expr*[]){ expr_copy(cur->data.function.args[1]) }, 1);
-        Expr* ifargs[3] = { tq, acc, expr_new_symbol(SYM_ScopedConditionFail) };
+        Expr* ifargs[3] = { tq, acc, expr_new_symbol(test_only ? SYM_False : SYM_ScopedConditionFail) };
         acc = expr_new_function(expr_new_symbol(SYM_If), ifargs, 3);
         cur = cur->data.function.args[0];
     }
@@ -1526,7 +1528,7 @@ static Expr* scoped_condition_rewrite(Expr* rhs) {
  * when the scoped guard did not give True (the rule does not apply).  An
  * in-flight Throw/Abort is returned as the value. */
 static Expr* try_scoped_condition(Expr* bound) {
-    Expr* rw = scoped_condition_rewrite(bound);
+    Expr* rw = scoped_condition_rewrite(bound, false);
     Expr* v = evaluate(rw);
     expr_free(rw);
     if (v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_ScopedConditionFail) {
@@ -1534,32 +1536,6 @@ static Expr* try_scoped_condition(Expr* bound) {
         return NULL;
     }
     return v;
-}
-
-/* The guard of a scoped-condition right-hand side as a test: the rewrite of
- * scoped_condition_rewrite with the value replaced by True and the failure
- * sentinel by False (the statements before the guard and the scoping locals
- * kept, so the guard sees what it sees in the rule). */
-static Expr* scoped_guard_test(Expr* rhs) {
-    Expr* rw = scoped_condition_rewrite(rhs);
-    /* Walk to the If chain the rewrite left in tail position. */
-    Expr** slot = &rw;
-    Expr** next;
-    while ((next = scoped_tail_slot(slot)) != NULL) slot = next;
-    Expr* cur = *slot;
-    while (head_sym_is(cur, SYM_If, 3)) {
-        Expr* fail = cur->data.function.args[2];
-        if (fail->type == EXPR_SYMBOL && fail->data.symbol.name == SYM_ScopedConditionFail) {
-            expr_free(fail);
-            cur->data.function.args[2] = expr_new_symbol(SYM_False);
-        }
-        Expr* val = cur->data.function.args[1];
-        if (head_sym_is(val, SYM_If, 3)) { cur = val; continue; }
-        expr_free(val);
-        cur->data.function.args[1] = expr_new_symbol(SYM_True);
-        break;
-    }
-    return rw;
 }
 
 /* A scoped guard that fails rejects THIS match, not the rule: the matcher
@@ -1619,7 +1595,7 @@ static bool pattern_may_rematch(const Expr* p) {
 
 static Expr* scoped_condition_backtrack(Expr* expr, Rule* rule, const char* head) {
     if (!pattern_may_rematch(rule->pattern)) return NULL;
-    Expr* test = scoped_guard_test(rule->replacement);
+    Expr* test = scoped_condition_rewrite(rule->replacement, true);
     Expr* pat = expr_new_function(expr_new_symbol(SYM_Condition),
                                   (Expr*[]){ expr_copy(rule->pattern), test }, 2);
     MatchEnv* env = env_new();
