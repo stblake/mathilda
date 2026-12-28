@@ -208,6 +208,16 @@ static Expr* pole_gate(Expr* sols, Expr* D, Expr* var,
     if (!sols || !head_is_sym(sols, SYM_List)) return sols;
     Expr** poles = NULL; size_t np = 0, cap = 0;
     collect_pole_factors(D, var, &poles, &np, &cap);
+    /* The denominator as a whole too: a sum such as Cos[x] Cos[y] -
+     * Sin[x] Sin[y] (TrigExpand of Cos[x + y]) vanishes on a family where
+     * none of its primary-trig leaves does. */
+    if (var_in(D, var)) {
+        if (np == cap) {
+            cap = cap ? cap * 2 : 4;
+            poles = (Expr**)realloc(poles, sizeof(Expr*) * cap);
+        }
+        poles[np++] = D;
+    }
     if (np == 0) { free(poles); return sols; }
 
     size_t nrows = sols->data.function.arg_count;

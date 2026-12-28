@@ -1405,6 +1405,99 @@ static void test_affine_layer_peeling(void) {
     run_test("Solve[x + Erf[x] == 1, x]", "Solve[Equal[Plus[x, Erf[x]], 1], x]");
 }
 
+/* The canonical form (src/solve/solve_canon.h, docs/design/
+ * solve_canonical_form.md): equivalent spellings reach the same specialist
+ * and get the same answer.  Each group pairs a spelling with its canonical
+ * twin (run_same) and checks the answer by substitution. */
+static void test_canonical_form_groups(void) {
+    /* A constant scale, irrational included, is divided out. */
+    run_same("Solve[{(2 + Sqrt[3]) (x^2 + y^2) == 25 (2 + Sqrt[3]), "
+             "(2 + Sqrt[3]) (x - y) == 2 + Sqrt[3]}, {x, y}]",
+             "Solve[{x^2 + y^2 == 25, x - y == 1}, {x, y}]");
+    run_same("Solve[{(x + y)/2 == 3/2, 3 (x - y) == 3}, {x, y}]",
+             "Solve[{x + y == 3, x - y == 1}, {x, y}]");
+    run_test("Solve[(2 + Sqrt[3]) x/(x - 1) == 2 (2 + Sqrt[3])/(x - 1), x]",
+             "List[List[Rule[x, 2]]]");                     /* the pole x == 1 is no root */
+    run_same("Solve[(2 + Sqrt[3]) (x^2 - 5 x + 6) == 0, x, Integers]",
+             "Solve[x^2 - 5 x + 6 == 0, x, Integers]");
+    run_same("Solve[(2 + Sqrt[3]) (x^2 + y^2) == 0, {x, y}, Reals]",
+             "Solve[x^2 + y^2 == 0, {x, y}, Reals]");
+    run_same("Solve[-2 (x^2 - 4 x y + 4 y^2 - 3 x) == 0, {x, y}, Integers]",
+             "Solve[x^2 - 4 x y + 4 y^2 - 3 x == 0, {x, y}, Integers]");
+    run_test("Union[Flatten[Table[Simplify[(3 x - x^2 + 4 x y - 4 y^2) /. "
+             "(Solve[3 x - x^2 + 4 x y - 4 y^2 == 0, {x, y}, Integers] /. C[1] -> k)], {k, -3, 3}]]]",
+             "List[0]");                                     /* the negated parabola */
+
+    /* Affine layers over a sum of kernels, and the equation scaled. */
+    run_same("Solve[3 (Log[x] + Log[1 + x]) == 3 Log[6], x, Reals]",
+             "Solve[Log[x] + Log[1 + x] == Log[6], x, Reals]");
+    run_same("Solve[(Log[x] + Log[1 + x])/Log[6] == 1, x, Reals]",
+             "Solve[Log[x] + Log[1 + x] == Log[6], x, Reals]");
+    run_same("Solve[-2 (Log[x] - Log[x - 1]) == -2, x]",
+             "Solve[Log[x] - Log[x - 1] == 1, x]");
+    run_same("Solve[(2 + (1 + 2^x)/3)/2 == 5/2, x, Reals]",
+             "Solve[(1 + 2^x)/3 == 3, x, Reals]");
+    run_same("Solve[(5 - E^(-x) + x)/2 == 5/2, x]", "Solve[x == E^(-x), x]");
+    run_same("Solve[{(5 - E^x - y + z)/2 == 5/2, (4 - x + y)/2 == 5/2}, {x, y}]",
+             "Solve[{z == E^x + y, y == x + 1}, {x, y}]");
+
+    /* A polynomial in one kernel, factored or expanded: the full families. */
+    run_same("Solve[(E^x - 1) (E^x - 2) == 0, x]", "Solve[E^(2 x) - 3 E^x + 2 == 0, x]");
+    run_test("Solve[(E^x - 1) (E^x - 2) == 0, x]",
+             "List[List[Rule[x, ConditionalExpression[Times[Complex[0, 2], Pi, C[1]], "
+             "Element[C[1], Integers]]]], List[Rule[x, ConditionalExpression[Plus[Times["
+             "Complex[0, 2], Pi, C[1]], Log[2]], Element[C[1], Integers]]]]]");
+    run_same("Solve[(Sin[x] - 1) (2 Sin[x] + 1) == 0, x]",
+             "Solve[2 Sin[x]^2 - Sin[x] - 1 == 0, x]");
+    run_same("Solve[Sin[x] (2 Cos[x] - 1) == 0, x]", "Solve[2 Cos[x] Sin[x] == Sin[x], x]");
+    run_same("Solve[-(E^(x/2) (-2 + E^(x/2))) == 0, x]", "Solve[2 E^(x/2) == E^x, x]");
+
+    /* Several kernels, expanded or factored: the zero-product split. */
+    run_same("Solve[y^2 Cos[y] - Cos[y] == 0, y]", "Solve[(y^2 - 1) Cos[y] == 0, y]");
+    run_test("Solve[y^2 Cos[y] - Cos[y] == 0, y]",
+             "List[List[Rule[y, -1]], List[Rule[y, 1]], List[Rule[y, Times[Rational[-1, 2], Pi]]], "
+             "List[Rule[y, Times[Rational[1, 2], Pi]]]]");
+    run_same("Solve[2 x^a - 3 x^(1 + a) == 0, x]", "Solve[x^a (2 - 3 x) == 0, x]");
+
+    /* One exponential generator: E^(+-I x), E^(x/2) and E^x, 2^x. */
+    run_test("Chop[N[(E^(I x) + E^(-I x) - 1) /. Solve[E^(I x) + E^(-I x) == 1, x] /. C[1] -> 2]]",
+             "List[0, 0]");
+    run_test("Chop[N[((I/2) E^(-I x) - (I/2) E^(I x) - 1/2) /. "
+             "Solve[(I/2) E^(-I x) - (I/2) E^(I x) == 1/2, x] /. C[1] -> -1]]", "List[0, 0]");
+    run_test("Chop[N[(E^x + E^(-x) - 3) /. Solve[E^x + E^(-x) == 3, x] /. C[1] -> 1]]",
+             "List[0, 0]");
+    run_test("Chop[N[(2^x + 2^(x + 1) - 6) /. Solve[2^x + 2^(x + 1) == 6, x] /. C[1] -> 1]]",
+             "List[0]");
+
+    /* A pole cancelled by Together is still a pole. */
+    run_test("Solve[(Cos[x] Cos[y] - Sin[x] Sin[y])^(-1) - (Cos[y] Sin[x])/(Cos[x] Cos[y] - "
+             "Sin[x] Sin[y]) - (Cos[x] Sin[y])/(Cos[x] Cos[y] - Sin[x] Sin[y]) == 0, y]",
+             "List[]");
+
+    /* A principal power never equals a value outside its range. */
+    run_test("Solve[Sqrt[E^c] == -5, c]", "List[]");
+    run_test("Solve[Sqrt[Log[x]] == -2, x]", "List[]");
+    run_test("Solve[Sqrt[1 - 4 (1 - E^(-2 c))] == -5, c]", "List[]");
+
+    /* Element conditions are the domain argument when they mean the same. */
+    run_same("Solve[E^x == 5 && Element[x, Reals], x]", "Solve[E^x == 5, x, Reals]");
+    run_same("Solve[x^2 + 1 == 2 x && Element[x, Reals], x]", "Solve[x^2 + 1 == 2 x, x, Reals]");
+    run_same("Solve[x^2 + y^2 == 2 && x == y && Element[{x, y}, Reals], {x, y}]",
+             "Solve[{x^2 + y^2 == 2, x == y}, {x, y}, Reals]");
+    run_test("Solve[Sqrt[x - 1] == 2 && Element[x, Reals], x]", "List[List[Rule[x, 5]]]");
+    run_test("Solve[Log[x] == I Pi && Element[x, Reals], x]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[x^(1/3) == -1 && Element[x, Reals], x]", "List[]");
+
+    /* Constraints: scaled bounds, and a list of relations is a conjunction. */
+    run_same("Solve[{1 + Factorial[n] == m^2, n > 0, m > 0, n < 30}, {n, m}, Integers]",
+             "Solve[1 + Factorial[n] == m^2 && n > 0 && m > 0 && n < 30, {n, m}, Integers]");
+    run_same("Solve[3 (1 + Factorial[n]) == 3 m^2 && 3 n > 0 && 3 m > 0 && 3 n < 90, {n, m}, Integers]",
+             "Solve[1 + Factorial[n] == m^2 && n > 0 && m > 0 && n < 30, {n, m}, Integers]");
+    run_test("Solve[m^2 - Factorial[n] == 1 && n > 0 && m > 0 && n < 30, {n, m}, Integers]",
+             "List[List[Rule[n, 4], Rule[m, 5]], List[Rule[n, 5], Rule[m, 11]], "
+             "List[Rule[n, 7], Rule[m, 71]]]");
+}
+
 /* Issue #163: special functions with a named inverse (expected values are the
  * reference's; Erf[z]^2 == c is the reference's InverseErf[-Sqrt[c]] after
  * InverseErf's odd-symmetry canonicalisation). */
@@ -2075,6 +2168,7 @@ int main(void) {
     TEST(test_zero_product_systems);
     TEST(test_special_function_inverses);
     TEST(test_affine_layer_peeling);
+    TEST(test_canonical_form_groups);
     TEST(test_piecewise_heads);
     TEST(test_reals_parametric_offsets);
     TEST(test_rationals_domain);

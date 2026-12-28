@@ -12,6 +12,7 @@
  * wired on top of this skeleton in later phases.
  */
 #include "reduce.h"
+#include "solve_canon.h"   /* Element conditions as the domain */
 #include "stack_guard.h"
 #include "reduce_form.h"
 #include "reduce_opts.h"
@@ -1566,10 +1567,125 @@ static Expr* reduce_fallbacks(Expr* res) {
     return NULL;
 }
 
+/* Element[vars, Reals] over a statement whose values may be non-real (Log,
+ * a fractional power): the variables are real, the function values need not
+ * be.  Two shapes are decided (est is consumed, edom is NULL here):
+ *   - only inequalities, and no head that is real at non-real arguments
+ *     (Abs, Re, Im, Arg, Conjugate): an inequality compares real quantities,
+ *     so the statement is the same over the Reals domain;
+ *   - otherwise, the Complexes answer when it is a disjunction of points
+ *     v == value, keeping the points with a provably real value.
+ * NULL (unevaluated) in every other case, or when a value's reality is
+ * undecided. */
+static bool reduce_er_has_complex_real_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (is_head(e, SYM_Abs) || is_head(e, SYM_Re) || is_head(e, SYM_Im)
+        || is_head(e, SYM_Arg) || is_head(e, SYM_Conjugate)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (reduce_er_has_complex_real_head(e->data.function.args[i])) return true;
+    return false;
+}
+
+static bool reduce_er_only_ineqs(const Expr* e) {
+    if (is_head(e, SYM_And) || is_head(e, SYM_List)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!reduce_er_only_ineqs(e->data.function.args[i])) return false;
+        return true;
+    }
+    return is_head(e, SYM_Less) || is_head(e, SYM_Greater) || is_head(e, SYM_LessEqual)
+        || is_head(e, SYM_GreaterEqual) || is_head(e, SYM_Inequality);
+}
+
+static int reduce_er_value_real(const Expr* v) {   /* 1 real, 0 non-real, -1 undecided */
+    Expr* im = eval_and_free(expr_new_function(expr_new_symbol(SYM_Im),
+                                               (Expr*[]){ expr_copy((Expr*)v) }, 1));
+    Expr* z = eval_and_free(expr_new_function(expr_new_symbol(SYM_PossibleZeroQ),
+                                              (Expr*[]){ expr_copy(im) }, 1));
+    int r = -1;
+    if (is_sym(z, SYM_True)) r = 1;
+    else {
+        Expr* nq = eval_and_free(expr_new_function(expr_new_symbol(SYM_NumericQ),
+                                                   (Expr*[]){ expr_copy(im) }, 1));
+        if (is_sym(nq, SYM_True) && is_sym(z, SYM_False)) r = 0;
+        expr_free(nq);
+    }
+    expr_free(im); expr_free(z);
+    return r;
+}
+
+static Expr* reduce_element_reals(Expr* est, const Expr* vars, Expr* edom) {
+    expr_free(edom);
+    if (reduce_er_only_ineqs(est) && !reduce_er_has_complex_real_head(est)) {
+        Expr* call = expr_new_function(expr_new_symbol(SYM_Reduce),
+            (Expr*[]){ est, expr_copy((Expr*)vars), expr_new_symbol(SYM_Reals) }, 3);
+        return call;
+    }
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+                  (Expr*[]){ est, expr_copy((Expr*)vars) }, 2));
+    if (is_sym(r, SYM_False)) return r;
+    size_t n = is_head(r, SYM_Or) ? r->data.function.arg_count : 1;
+    Expr** kept = (Expr**)malloc(sizeof(Expr*) * n);
+    size_t nk = 0;
+    bool ok = true;
+    for (size_t i = 0; i < n && ok; i++) {
+        const Expr* d = is_head(r, SYM_Or) ? r->data.function.args[i] : r;
+        if (!is_head(d, SYM_Equal) || d->data.function.arg_count != 2
+            || d->data.function.args[0]->type != EXPR_SYMBOL
+            || reduce_contains_var(d->data.function.args[1], d->data.function.args[0])) {
+            ok = false;
+            break;
+        }
+        int re = reduce_er_value_real(d->data.function.args[1]);
+        if (re < 0) ok = false;
+        else if (re == 1) kept[nk++] = expr_copy((Expr*)d);
+    }
+    expr_free(r);
+    if (!ok) {
+        for (size_t i = 0; i < nk; i++) expr_free(kept[i]);
+        free(kept);
+        return NULL;
+    }
+    Expr* out = (nk == 0) ? expr_new_symbol(SYM_False)
+              : (nk == 1) ? kept[0]
+              : expr_new_function(expr_new_symbol(SYM_Or), kept, nk);
+    free(kept);
+    return out;
+}
+
 Expr* builtin_reduce(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
     { Expr* cc = solver_equations_call(res, 0); if (cc) return cc; }
+    /* Element conditions naming every variable are the domain argument when
+     * the two mean the same (solve_canon_element_domain); the rewritten call
+     * is re-evaluated. */
+    if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 2
+        && !reduce_is_domain_symbol(res->data.function.args[1])
+        && reduce_valid_vars(res->data.function.args[1])) {
+        size_t argc = res->data.function.arg_count;
+        const Expr* dom = (argc >= 3 && reduce_is_domain_symbol(res->data.function.args[2]))
+                        ? res->data.function.args[2] : NULL;
+        size_t rest = dom ? 3 : 2;
+        Expr *est = NULL, *edom = NULL;
+        bool real_filter = false;
+        if (solve_canon_element_domain(res->data.function.args[0], res->data.function.args[1],
+                                       dom, &est, &edom, &real_filter)) {
+            if (real_filter) {
+                Expr* r = reduce_element_reals(est, res->data.function.args[1], edom);
+                if (r) return r;
+            } else {
+                Expr** na = (Expr**)malloc((argc + 1) * sizeof(Expr*));
+                size_t w = 0;
+                na[w++] = est;
+                na[w++] = expr_copy(res->data.function.args[1]);
+                na[w++] = edom;
+                for (size_t i = rest; i < argc; i++) na[w++] = expr_copy(res->data.function.args[i]);
+                Expr* call = expr_new_function(expr_copy(res->data.function.head), na, w);
+                free(na);
+                return call;
+            }
+        }
+    }
     if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1) {
         bool reals = false;
         for (size_t i = 1; i < res->data.function.arg_count; i++) {
@@ -1772,6 +1888,7 @@ static Expr* reduce_impl(Expr* res) {
                 if (is_head(r, SYM_Reduce)) expr_free(r);
                 else out = r;
             }
+            free(vlist);
             expr_free(owned_list);
             expr_free(owned_vars);
             return out;

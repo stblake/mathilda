@@ -286,7 +286,20 @@ static bool chn_invariants_hold(Expr* const* a, const DSolveProblem* P, Expr* co
         /* refuse only a DECIDED non-zero: opaque constants (f[0], f[1]) leave
          * zero_test undecided on a true invariant, and the verifier judges the
          * answer anyway */
-        bool bad = !ds_is_zero(L) && zero_test_decide(L) == ZERO_TEST_FALSE;
+        bool bad = false;
+        if (!ds_is_zero(L)) {
+            ZeroTestResult z = zero_test_decide(L);
+            if (z == ZERO_TEST_FALSE) bad = true;
+            else if (z != ZERO_TEST_TRUE) {
+                /* Undecided: an invariant valid on one region only (a Solve
+                 * root through a principal Sqrt, Solve::nongen) is not zero
+                 * at a generic point, which PossibleZeroQ's sampling sees; a
+                 * true invariant is zero identically, opaque constants too. */
+                Expr* pz = eval_and_free(ds_call1(SYM_PossibleZeroQ, expr_copy(L)));
+                bad = pz && pz->type == EXPR_SYMBOL && pz->data.symbol.name == SYM_False;
+                expr_free(pz);
+            }
+        }
         expr_free(L);
         if (bad) return false;
     }

@@ -68,6 +68,14 @@ Expr* solvetrig_solve_poly_in_kernel(Expr* equation,
  * Together / Expand cost on polynomial-only inputs. */
 bool solvetrig_has_trig(const Expr* expr, const Expr* var);
 
+/* Principal values of an equation that is a rational function of one
+ * exponential generator u = E^(g) (circular and hyperbolic functions read
+ * through TrigToExp): each root u0 of the u-equation gives g == Log[u0],
+ * the principal branch, solved for var.  The zero-product split's answer for
+ * a factor (x Sin[x] == 0 and x (E^(I x) - E^(-I x)) == 0 alike give x == 0).
+ * NULL when the equation is not of that shape or a root does not solve. */
+Expr* solvetrig_solve_exp_principal(Expr* equation, Expr* var);
+
 /* Registration hook. */
 void solvetrig_init(void);
 

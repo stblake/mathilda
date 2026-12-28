@@ -661,15 +661,39 @@ static void test_inequality_defaults_reals(void) {
  *  Reduce unevaluated -- never a wrong (or guessed) formula.         *
  * ------------------------------------------------------------------ */
 
+/* Element conditions naming every variable are the domain argument when the
+ * two mean the same (solve_canon_element_domain); otherwise an inequality
+ * compares real quantities, and a Complexes disjunction of points is filtered
+ * by reality. */
+static void test_element_domain(void) {
+    run_same("Reduce[3 + 2 x > 5 && Element[x, Reals], x]", "Reduce[3 + 2 x > 5, x, Reals]");
+    run_same("Reduce[x^3 - x >= 0 && Element[x, Reals], x]", "Reduce[x^3 - x >= 0, x, Reals]");
+    run_same("Reduce[(1 + Erf[x])/2 < 3/4 && Element[x, Reals], x]",
+             "Reduce[(1 + Erf[x])/2 < 3/4, x, Reals]");
+    run_same("Reduce[x^2 - 5 x + 6 == 0 && Element[x, Reals], x]",
+             "Reduce[x^2 - 5 x + 6 == 0, x, Reals]");
+    run_same("Reduce[Log[x] < 1 && Element[x, Reals], x]", "Reduce[Log[x] < 1, x, Reals]");
+    run_same("Reduce[Sqrt[x] > x - 2 && Element[x, Reals], x]",
+             "Reduce[Sqrt[x] > x - 2, x, Reals]");
+    run_test("Reduce[(Log[x] - 1)/2 == 1 && Element[x, Reals], x]", "Equal[x, Power[E, 3]]");
+    run_test("Reduce[Sqrt[x + 5] == x - 1 && Element[x, Reals], x]", "Equal[x, 4]");
+    run_test("Reduce[Log[x] < 1 && Element[x, Reals], x]", "Inequality[0, Less, x, Less, E]");
+    /* Abs is real at complex arguments: no inequality shortcut (over the
+     * Reals domain Sqrt[x] would have to be real, dropping x < -1). */
+    run_test("Reduce[Abs[Sqrt[x]] > 1 && Element[x, Reals], x]",
+             "Reduce[And[Greater[Power[Abs[x], Rational[1, 2]], 1], Element[x, Reals]], x]");
+}
+
 static void test_decline_soundness(void) {
     /* Unsupported / unknown domains. */
     run_test("Reduce[x^2 == 4, x, Booleans]",
              "Reduce[Equal[Power[x, 2], 4], x, Booleans]");
     run_test("Reduce[x^2 == 4, x, GaussianIntegers]",
              "Reduce[Equal[Power[x, 2], 4], x, GaussianIntegers]");
-    /* Element condition without a domain argument. */
+    /* An Element condition naming every variable is the domain argument
+     * (solve_canon_element_domain). */
     run_test("Reduce[Element[x, Integers] && x^2 < 5, x]",
-             "Reduce[And[Element[x, Integers], Less[Power[x, 2], 5]], x]");
+             "Or[Equal[x, -2], Equal[x, -1], Equal[x, 0], Equal[x, 1], Equal[x, 2]]");
     /* (Multivariate nonlinear over Reals and parametric-linear real systems are
      * now solved by the CAD engine -- see test_cad_real.) */
     /* Free parameter in a univariate real inequality/equation. */
@@ -2227,6 +2251,7 @@ int main(void) {
     TEST(test_rational_domain);
     TEST(test_inequality_defaults_reals);
     TEST(test_decline_soundness);
+    TEST(test_element_domain);
     TEST(test_complex_valued_inequalities);
     TEST(test_real_functions);
     TEST(test_piecewise_functions);

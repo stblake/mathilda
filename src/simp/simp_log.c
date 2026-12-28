@@ -479,6 +479,10 @@ static bool symbols_all_real(const AssumeCtx* ctx, const Expr* e) {
     if (!e) return true;
     if (e->type == EXPR_SYMBOL) return prov_re(ctx, e);
     if (e->type != EXPR_FUNCTION) return true;
+    /* A complex literal (Complex[-1, 1]) is a non-real leaf: comparing it
+     * with 0 is no positivity question (and raised Greater::nord). */
+    if (e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_Complex) return false;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (!symbols_all_real(ctx, e->data.function.args[i])) return false;
     return true;

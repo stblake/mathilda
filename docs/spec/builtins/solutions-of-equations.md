@@ -4,6 +4,69 @@ The equation solver and its supporting machinery: `Solve`, `Reduce`, the quantif
 
 ## Solve
 
+**Canonical form (form invariance; `src/solve/solve_canon.c`,
+[`docs/design/solve_canonical_form.md`](../../design/solve_canonical_form.md)).**
+Every equation goes through one canonical spelling before any specialist sees
+it, so equivalent inputs get the same answer:
+- **The residual.** `lhs - rhs` is flattened into terms `c t`, with every
+  constant coefficient distributed over every sum it multiplies, at any depth.
+- **One kernel.** A polynomial in one kernel is expanded. Here `E^(x/2)`,
+  `E^x`, `E^(-I x)`, `Sin[x]` and `Cos[2 x]` all count as one exponential
+  generator.
+- **Several kernels.** The residual is factored over its kernels.
+- **The scale.** The variable-free scale is divided out, and one variable term
+  is isolated (`t == -c0/c1`).
+
+What this means for the answers:
+- **Constant scales.** `3 (Log[x] + Log[1 + x]) == 3 Log[6]`,
+  `(Log[x] + Log[1 + x])/Log[6] == 1` and
+  `(2 + Sqrt[3]) (x^2 + y^2) == 25 (2 + Sqrt[3])` (in a system) solve like
+  their unscaled forms.
+- **One kernel, factored.** `(E^x - 1) (E^x - 2) == 0` gives the families
+  `2 I Pi C[1]` and `Log[2] + 2 I Pi C[1]`, like `E^(2 x) - 3 E^x + 2 == 0`.
+  The zero-product split, with principal values, is kept for factors in
+  different kernels (`x Sin[x] == 0`).
+- **Several kernels, expanded.** `y^2 Cos[y] - Cos[y] == 0` gives `-1, 1, -Pi/2,
+  Pi/2`, like `(y^2 - 1) Cos[y] == 0`.
+- **Constraints.** Inequality constraints are scaled the same way: `3 n > 0` is
+  `n > 0`. A list that mixes equations with other relations is their
+  conjunction.
+
+`make check-solve-invariance` (`tools/solve_form_invariance.m`) audits this
+with about 2300 equivalent-form pairs and keeps a ratchet of the explained
+exceptions.
+
+**Element conditions as the domain.** `Element[v, D]` conjuncts that name every
+variable act as the domain argument:
+- **Integers and Complexes:** always.
+- **Reals:** when every value of the statement is real at real arguments.
+  `Solve[E^x == 5 && Element[x, Reals], x]` is `{{x -> Log[5]}}`.
+- **Otherwise** (`Log`, `Sqrt`, ...), the Complexes answer is restricted to its
+  provably real solutions:
+  - `Solve[Sqrt[x - 1] == 2 && Element[x, Reals], x]` is `{{x -> 5}}`;
+  - `Solve[Log[x] == I Pi && Element[x, Reals], x]` is `{{x -> -1}}`, which the
+    Reals domain would exclude;
+  - `Solve[x^(1/3) == -1 && Element[x, Reals], x]` is `{}`.
+  - A value whose reality depends on a parameter leaves the call unevaluated.
+
+**Soundness fixes found by the audit:**
+- **Principal powers.** A principal power equated to a value outside its range
+  has no solution: `Solve[Sqrt[E^c] == -5, c]` and `Solve[Sqrt[Log[x]] == -2, x]`
+  are `{}` (they returned the solutions of the `+5` and `+2` equations).
+- **Poles cancelled by `Together`.** A pole that `Together` cancels is still
+  excluded: the `TrigExpand` spelling of `Sec[x + y] - Tan[x + y] == 0` is `{}`.
+  The trig-pair pole gate tests the whole denominator, and the exponential
+  kernel and `TrigToExp` paths take their exclusions before `Together`.
+- **Exponential generators.** A rational function of one exponential generator
+  is solved, `E^(I x) + E^(-I x) == 1` and `2^x + 2^(x + 1) == 6` included.
+  Before, only polynomials in `E^(n x)` with an integer `n` were.
+- **The integer engine** reads the negated and scaled spellings:
+  - the parabolic binary quadratic with a negative leading coefficient
+    (`3 x - x^2 + 4 x y - 4 y^2 == 0`) returned a family off the curve;
+  - the bounded power leaf `m^2 - n! == 1` now solves like `n! + 1 == m^2`;
+  - `Solve[{1 + n! == m^2, n > 0, ...}, {n, m}, Integers]` (a list) returned a
+    wrong `{}`.
+
 **`Modulus -> 0`**, the registered default (`Options[Solve]`), is characteristic 0: the ordinary solve. It reached the modular solver, which declined, and the call stayed unevaluated.
 
 **Equations between lists (issue #161).** Every solver reads an equation
@@ -1074,6 +1137,22 @@ gives the Pell family, indexed by `Element[C[1], Integers] && C[1] >= 1`.
 **Wave 5 (2026-11).** `Solve::ifun` is reported once per top-level `Solve` call.
 
 ## Reduce
+
+**Element conditions as the domain (`solve_canon_element_domain`).**
+`Element[v, D]` conjuncts that name every variable act as the domain argument.
+For the Reals this holds when every value of the statement is real at real
+arguments:
+- `Reduce[3 + 2 x > 5 && Element[x, Reals], x]` is `x > 1`;
+- `Reduce[Element[x, Integers] && x^2 < 5, x]` is
+  `x == -2 || x == -1 || x == 0 || x == 1 || x == 2`.
+
+Otherwise:
+- **A pure-inequality statement** without `Abs`/`Re`/`Im`/`Arg`/`Conjugate` is
+  reduced over the Reals, since an inequality compares real quantities:
+  `Reduce[Log[x] < 1 && Element[x, Reals], x]` is `0 < x < E`.
+- **A Complexes answer that is a disjunction of points** keeps the points with
+  a provably real value: `Reduce[Sqrt[x + 5] == x - 1 && Element[x, Reals], x]`
+  is `x == 4`.
 
 **Audit wave 4.** When the engines decline: `lhs != rhs` in one variable over the complexes is the complement of the points of `lhs == rhs`; a product equal to 0 is the union of its factors' zero sets; over the reals a linear inequality with a parametric coefficient and a quadratic equation with parametric coefficients are split on the sign of the coefficient / discriminant; over the integers a bounded statement (bounds from the real projection, or from its inequality conjuncts) is enumerated (`Reduce[Mod[x, 3] == 1 && 0 < x < 10, x, Integers]`). Quantifiers inside And/Or/Not are eliminated first (`Reduce[ForAll[x, x^2 >= 0] && a > 0, a, Reals]` is `a > 0`). Cell samples are exact, so bounds past the machine integers and narrow cells (`0 < x < 10^-10`) are handled.
 
@@ -2718,18 +2797,17 @@ input.
 - Additive-shift isolation pre-pass: equations of the form
   `c * head[g(x)] + free_of_var == 0` are reduced to
   `head[g(x)] == new_rhs` before head dispatch.
-- Affine layers are peeled first, at any depth (issue #258): while `var`
-  sits in one summand `c (p + q)` with `c` and `q` free of `var` and `var`
-  in the one summand `p`, the coefficient is distributed over that layer
-  (`c p + c q`), exactly as the expanded form spells it, so
+- Affine layers are flattened first, at any depth (issue #258; the canonical
+  form's flattening, `solve_canon_flatten`): every coefficient free of `var`
+  is distributed over every sum it multiplies (`c p + c q`), exactly as the
+  expanded form spells it, so
   `(1 + Erf[s])/2 == 1/4` and `1/2 + Erf[s]/2 == 1/4` both give
   `s -> -InverseErf[1/2]`, `2 (1 + 3 (4 + Sin[x])) == 7` reaches the `Sin`
   peel, and `(a + b Exp[x]) c == d` gets the expanded form's solution and
   conditions. A layer under an invertible head (`(1 + ArcTan[x])^3 == 8`,
   `Sqrt[1 + Erfc[s]/3] == 2`) is peeled when the inner equation re-enters.
-  Each round strictly decreases the leaf count of the `var`-carrying
-  summands; a sum with `var` in two summands (`2 (x + Sin[x]) == 1`) is left
-  as it is.
+  A sum with `var` in two summands is distributed too (`2 (x + Sin[x]) == 1`
+  is `2 x + 2 Sin[x] == 1`, which no peel isolates).
 - Multi-branch heads introduce a fresh integer parameter `C[k]` (head
   controlled by the parent `Solve`'s `GeneratedParameters` option) and
   wrap each branch in `ConditionalExpression[..., Element[C[k], Integers]]`.

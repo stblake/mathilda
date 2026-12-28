@@ -46,6 +46,7 @@
 #include "solverad.h"
 #include "solvetrig.h"
 #include "solvetrigpair.h"
+#include "solve_canon.h"   /* the canonical spelling every specialist sees */
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "symtab.h"
@@ -714,6 +715,68 @@ static Expr* filter_reals_solutions(Expr* out) {
     return result;
 }
 
+/* Element[vars, Reals] over a statement whose function values may be
+ * non-real: the Complexes answer `out` (consumed) restricted to the
+ * solutions whose every value is real.  Families a + b C[k] are first
+ * collapsed to their real members (Reduce's collapse); a value whose reality
+ * is undecided (a symbolic parameter) leaves the whole call unevaluated
+ * (NULL), never a guess. */
+static bool mentions_integer_family(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Element) && e->data.function.arg_count == 2
+        && e->data.function.args[1]->type == EXPR_SYMBOL
+        && e->data.function.args[1]->data.symbol.name == SYM_Integers) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mentions_integer_family(e->data.function.args[i])) return true;
+    return false;
+}
+
+static Expr* element_reals_filter(Expr* out) {
+    if (!out || !head_is(out, SYM_List)) { expr_free(out); return NULL; }
+    if (mentions_integer_family(out)) {
+        Expr* coll = reduce_collapse_reals_assuming(expr_copy(out), true, NULL);
+        expr_free(out);
+        if (!coll || !head_is(coll, SYM_List)) { expr_free(coll); return NULL; }
+        out = coll;
+    }
+    size_t n = out->data.function.arg_count;
+    Expr** kept = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
+    size_t nk = 0;
+    bool undecided = false;
+    for (size_t i = 0; i < n && !undecided; i++) {
+        const Expr* sol = out->data.function.args[i];
+        bool real = true;
+        for (size_t j = 0; head_is(sol, SYM_List) && j < sol->data.function.arg_count
+                           && real && !undecided; j++) {
+            const Expr* rule = sol->data.function.args[j];
+            if (!head_is(rule, SYM_Rule) || rule->data.function.arg_count != 2) continue;
+            Expr* v = rule->data.function.args[1];
+            Expr* im = eval_and_free(expr_new_function(expr_new_symbol(SYM_Im),
+                                                       (Expr*[]){ expr_copy(v) }, 1));
+            Expr* z = eval_and_free(expr_new_function(expr_new_symbol(SYM_PossibleZeroQ),
+                                                      (Expr*[]){ expr_copy(im) }, 1));
+            if (z && z->type == EXPR_SYMBOL && z->data.symbol.name == SYM_True) {
+                /* real */
+            } else if (value_is_provably_nonreal(v)) {
+                real = false;
+            } else {
+                undecided = true;
+            }
+            expr_free(im); expr_free(z);
+        }
+        if (real && !undecided) kept[nk++] = expr_copy((Expr*)sol);
+    }
+    expr_free(out);
+    if (undecided) {
+        for (size_t i = 0; i < nk; i++) expr_free(kept[i]);
+        free(kept);
+        return NULL;
+    }
+    Expr* r = expr_new_function(expr_new_symbol(SYM_List), kept, nk);
+    free(kept);
+    return r;
+}
+
 /* True iff `val` is provably NOT an integer: a concrete numeric value that
  * does not sit on an integer.  Symbolic / parametric values (free variables,
  * ConditionalExpression, un-numericalizable Root objects) are not provably
@@ -1366,87 +1429,6 @@ static Expr* solve_by_elimination(Expr* const* eqs, size_t neq,
     }
     free(cand);
     return NULL;
-}
-
-/* ---- Element[v, Integers] constraints name the domain ----------------- */
-
-/* Append the conjuncts of e (List and And flattened) to *out. Borrowed. */
-static void sl_conjuncts(const Expr* e, const Expr*** out, size_t* n, size_t* cap) {
-    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
-        && (e->data.function.head->data.symbol.name == SYM_List
-            || e->data.function.head->data.symbol.name == SYM_And)) {
-        for (size_t i = 0; i < e->data.function.arg_count; i++)
-            sl_conjuncts(e->data.function.args[i], out, n, cap);
-        return;
-    }
-    if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
-    (*out)[(*n)++] = e;
-}
-
-/* Element[v, Integers] / Element[{v, w}, Integers] / Element[v | w, Integers]:
- * mark each named variable of vars (vs[0..nv)) in covered[]. */
-static bool sl_integer_element(const Expr* c, Expr* const* vs, size_t nv, bool* covered) {
-    if (!(c->type == EXPR_FUNCTION && c->data.function.head->type == EXPR_SYMBOL
-          && c->data.function.head->data.symbol.name == SYM_Element
-          && c->data.function.arg_count == 2
-          && c->data.function.args[1]->type == EXPR_SYMBOL
-          && c->data.function.args[1]->data.symbol.name == SYM_Integers)) return false;
-    const Expr* w = c->data.function.args[0];
-    size_t nw = 1;
-    Expr* const* ws = (Expr* const*)&w;
-    if (w->type == EXPR_FUNCTION && w->data.function.head->type == EXPR_SYMBOL
-        && (w->data.function.head->data.symbol.name == SYM_List
-            || w->data.function.head->data.symbol.name == SYM_Alternatives)) {
-        nw = w->data.function.arg_count; ws = w->data.function.args;
-    }
-    for (size_t i = 0; i < nw; i++) {
-        bool hit = false;
-        for (size_t j = 0; j < nv; j++)
-            if (expr_eq(ws[i], vs[j])) { covered[j] = true; hit = true; }
-        if (!hit) return false;          /* a non-variable: keep it as a constraint */
-    }
-    return true;
-}
-
-/* Solve[{eqns, Element[x, Integers], Element[y, Integers], ...}, {x, y}] over
- * Complexes (or with no domain) is the Diophantine problem
- * Solve[{eqns, ...}, {x, y}, Integers]: the reference treats domain
- * memberships of every variable as the domain itself.  Returns the rewritten
- * call (the evaluator re-runs it), or NULL when some variable is not
- * constrained to the integers. */
-static Expr* solve_element_domain(Expr* res, Expr* vars, Expr* dom, size_t pos_end) {
-    if (dom && !(dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Complexes)) return NULL;
-    size_t nv = 1;
-    Expr* const* vs = &vars;
-    if (vars->type == EXPR_FUNCTION) { nv = vars->data.function.arg_count; vs = vars->data.function.args; }
-    if (nv == 0) return NULL;
-    const Expr** cj = NULL;
-    size_t n = 0, cap = 0;
-    sl_conjuncts(res->data.function.args[0], &cj, &n, &cap);
-    bool* covered = calloc(nv, sizeof(bool));
-    bool* drop = calloc(n ? n : 1, sizeof(bool));
-    size_t ndrop = 0;
-    for (size_t i = 0; i < n; i++)
-        if (sl_integer_element(cj[i], vs, nv, covered)) { drop[i] = true; ndrop++; }
-    bool all = ndrop > 0;
-    for (size_t j = 0; j < nv; j++) all = all && covered[j];
-    Expr* out = NULL;
-    if (all && ndrop < n) {
-        Expr** keep = malloc(sizeof(Expr*) * n);
-        size_t nk = 0;
-        for (size_t i = 0; i < n; i++) if (!drop[i]) keep[nk++] = expr_copy((Expr*)cj[i]);
-        size_t argc = res->data.function.arg_count;
-        Expr** na = malloc(sizeof(Expr*) * (argc + 1));
-        size_t w = 0;
-        na[w++] = expr_new_function(expr_new_symbol(SYM_List), keep, nk);
-        na[w++] = expr_copy(vars);
-        na[w++] = expr_new_symbol(SYM_Integers);
-        for (size_t i = pos_end; i < argc; i++) na[w++] = expr_copy(res->data.function.args[i]);
-        out = expr_new_function(expr_copy(res->data.function.head), na, w);
-        free(keep); free(na);
-    }
-    free(cj); free(covered); free(drop);
-    return out;
 }
 
 /* Copy of `e` with every generated parameter head[k] (positive integer k)
@@ -2520,9 +2502,28 @@ static Expr* builtin_solve_impl(Expr* res) {
         return NULL;
     }
 
+    /* Element conditions naming every variable are the domain argument
+     * (solve_canon_element_domain decides when the two mean the same). */
     {
-        Expr* re = solve_element_domain(res, vars, dom, pos_end);
-        if (re) return re;
+        Expr *est = NULL, *edom = NULL;
+        bool real_filter = false;
+        if (solve_canon_element_domain(res->data.function.args[0], vars, dom, &est, &edom,
+                                       &real_filter)) {
+            size_t nargs = argc - pos_end + (edom ? 3 : 2);
+            Expr** na = (Expr**)malloc(nargs * sizeof(Expr*));
+            size_t w = 0;
+            na[w++] = est;
+            na[w++] = expr_copy(vars);
+            if (edom) na[w++] = edom;
+            for (size_t i = pos_end; i < argc; i++) na[w++] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), na, nargs);
+            free(na);
+            if (!real_filter) return call;
+            /* The variables are real, the function values need not be: the
+             * Complexes answer restricted to its real solutions. */
+            Expr* cx = eval_and_free(call);
+            return element_reals_filter(cx);
+        }
     }
 
     /* Over the reals a sum of even-power monomials with coefficients of one
@@ -2532,13 +2533,19 @@ static Expr* builtin_solve_impl(Expr* res) {
     if (dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals &&
         head_is(res->data.function.args[0], SYM_Equal) &&
         res->data.function.args[0]->data.function.arg_count == 2) {
-        Expr* eq = res->data.function.args[0];
+        /* On the canonical spelling: (2 + Sqrt[3]) (x^2 + y^2) == 0 is
+         * x^2 + y^2 == 0. */
+        Expr* const* cvs = head_is(vars, SYM_List) ? vars->data.function.args : &vars;
+        size_t cnv = head_is(vars, SYM_List) ? vars->data.function.arg_count : 1;
+        Expr* ceq = solve_canon_equation(res->data.function.args[0], cvs, cnv, true);
+        Expr* eq = ceq ? ceq : res->data.function.args[0];
         Expr* p = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                       (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
                           (Expr*[]){ expr_copy(eq->data.function.args[0]),
                                      eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                          (Expr*[]){ expr_new_integer(-1),
                                                     expr_copy(eq->data.function.args[1]) }, 2)) }, 2)) }, 1));
+        expr_free(ceq);
         bool sos = head_is(p, SYM_Plus) && p->data.function.arg_count >= 2;
         int sign = 0;
         size_t nt = sos ? p->data.function.arg_count : 0;
@@ -2681,6 +2688,25 @@ static Expr* builtin_solve_impl(Expr* res) {
         Expr* rationalised = common_rationalize_input(expr, inexact.min_bits);
         expr_free(expr);
         expr = rationalised;
+    }
+
+    /* The canonical spelling (solve_canon.h): every equation lhs == rhs
+     * becomes T == F with the variable-free scale divided out, constant
+     * factors distributed at every depth and a polynomial in one kernel
+     * expanded, so equivalent spellings reach the same specialist.  Not under
+     * Modulus, where dividing by a rational scale is not an identity. */
+    bool nested_list = false;
+    if (head_is(res->data.function.args[0], SYM_List))
+        for (size_t i = 0; i < res->data.function.args[0]->data.function.arg_count; i++)
+            if (head_is(res->data.function.args[0]->data.function.args[i], SYM_List))
+                nested_list = true;
+    /* A nested list {{x^2 == 4, x < 0}} is no system of equations and
+     * inequalities (the reference leaves it unevaluated): left as it is. */
+    if (!opts.modulus && !nested_list) {
+        bool changed = false;
+        Expr* canon = solve_canon_statement(expr, vars, true, &changed);
+        expr_free(expr);
+        expr = canon;
     }
 
     /* True/False short-circuits regardless of the var shape.
@@ -2910,6 +2936,17 @@ static Expr* builtin_solve_impl(Expr* res) {
              * is split factor by factor (issues #164, #165). */
             if (g_solve_principal > 0 && opts.inv.enabled)
                 out = solve_principal_single(expr, var);
+            /* A factor that is a rational function of one exponential
+             * generator (E^(I x) - E^(-I x), Sin[x] - Cos[x]): the principal
+             * value of each generator root, as for a single kernel. */
+            if (!out && g_solve_principal > 0 && opts.inv.enabled) {
+                out = solvetrig_solve_exp_principal(expr, var);
+                if (out && !mth_msg_ifun_suppressed() && solve_ifun_claim())
+                    mth_message("Solve", "ifun",
+                        "Inverse functions are being used by Solve, "
+                        "so some solutions may not be found; "
+                        "use Reduce for complete solution information.");
+            }
             if (!out && opts.inv.enabled)
                 out = solve_zero_product(expr, var, dom);
             if (!out)

@@ -267,6 +267,54 @@ static Expr* concat_solutions(Expr* a, Expr* b) {
     return out;
 }
 
+/* The product of the var-dependent denominators of `e` (the bases b of
+ * every b^n with n < 0 numeric), or NULL when there is none.  Taken BEFORE
+ * Together: a pole cancelled against the numerator (Sec[t] - Tan[t] =
+ * (1 - Sin[t])/Cos[t] has the removable 0/0 at Sin[t] == 1) is still a pole
+ * of the input, so a root there must be dropped. */
+static void denominators_walk(const Expr* e, const Expr* var, Expr*** acc,
+                              size_t* n, size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION || !var_in(e, var)) return;
+    if (head_is_sym(e, SYM_Power) && e->data.function.arg_count == 2
+        && var_in(e->data.function.args[0], var)) {
+        const Expr* x = e->data.function.args[1];
+        bool neg = (x->type == EXPR_INTEGER && x->data.integer < 0)
+                || (head_is_sym(x, SYM_Rational) && x->data.function.args[0]->type == EXPR_INTEGER
+                    && x->data.function.args[0]->data.integer < 0);
+        if (neg) {
+            if (*n == *cap) {
+                *cap = *cap ? 2 * *cap : 4;
+                *acc = (Expr**)realloc(*acc, *cap * sizeof(Expr*));
+            }
+            (*acc)[(*n)++] = expr_copy(e->data.function.args[0]);
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        denominators_walk(e->data.function.args[i], var, acc, n, cap);
+}
+
+static Expr* denominators_product(const Expr* e, const Expr* var) {
+    Expr** acc = NULL;
+    size_t n = 0, cap = 0;
+    denominators_walk(e, var, &acc, &n, &cap);
+    if (n == 0) { free(acc); return NULL; }
+    Expr* p = expr_new_function(mk_sym("Times"), acc, n);
+    free(acc);
+    return p;
+}
+
+/* Does the polynomial-in-u `excl` (may be NULL) vanish at u = u_val? */
+static bool vanishes_at(const Expr* excl, const Expr* usym, const Expr* u_val) {
+    if (!excl) return false;
+    Expr* at = eval_and_free(internal_replace_all((Expr*[]){ expr_copy((Expr*)excl),
+                   mk_fn2("Rule", expr_copy((Expr*)usym), expr_copy((Expr*)u_val)) }, 2));
+    at = eval_and_free(mk_fn1("Together", at));
+    Expr* z = eval_and_free(mk_fn1("PossibleZeroQ", at));
+    bool r = z && z->type == EXPR_SYMBOL && z->data.symbol.name == SYM_True;
+    expr_free(z);
+    return r;
+}
+
 /* ------------------------------------------------------------------ *
  *  Public entry.                                                     *
  * ------------------------------------------------------------------ */
@@ -355,6 +403,18 @@ Expr* solvetrig_solve_trig_equality(Expr* equation, Expr* var,
     /* 1. TrigToExp: every trig head over var becomes Exp[m*I*var]. */
     Expr* exp_form = eval_and_free(mk_fn1("TrigToExp", residual));
 
+    /* The denominators of the input, in u: their zeros are poles. */
+    Expr* excl = NULL;
+    {
+        Expr* dp = denominators_product(exp_form, var);
+        if (dp) {
+            SubstState dst = { 0, 0, false, false };
+            excl = substitute_walk(dp, var, &dst);
+            if (excl && dst.bad) { expr_free(excl); excl = NULL; }
+            expr_free(dp);
+        }
+    }
+
     /* 2. Together: collapse Tan/Cot/Sec/Csc-introduced denominators
      *    into a single Numerator/Denominator pair. */
     Expr* together = eval_and_free(
@@ -371,6 +431,7 @@ Expr* solvetrig_solve_trig_equality(Expr* equation, Expr* var,
     expr_free(numer);
     if (!in_u || st.bad || !st.any_seen) {
         if (in_u) expr_free(in_u);
+        expr_free(excl);
         return NULL;
     }
 
@@ -390,6 +451,7 @@ Expr* solvetrig_solve_trig_equality(Expr* equation, Expr* var,
         bool zero = (in_u->type == EXPR_INTEGER
                      && in_u->data.integer == 0);
         expr_free(in_u);
+        expr_free(excl);
         if (zero) {
             Expr* empty = expr_new_function(mk_sym("List"), NULL, 0);
             return expr_new_function(mk_sym("List"),
@@ -405,9 +467,10 @@ Expr* solvetrig_solve_trig_equality(Expr* equation, Expr* var,
     Expr* u_solutions = solvepoly_solve_polynomial_equality(
         u_eq, var, NULL /* Complexes */, &polyopts);
     expr_free(u_eq);
-    if (!u_solutions) return NULL;
+    if (!u_solutions) { expr_free(excl); return NULL; }
     if (!head_is_sym(u_solutions, SYM_List)) {
         expr_free(u_solutions);
+        expr_free(excl);
         return NULL;
     }
 
@@ -421,11 +484,13 @@ Expr* solvetrig_solve_trig_equality(Expr* equation, Expr* var,
         if (!head_is_sym(rule, SYM_Rule)
             || rule->data.function.arg_count != 2) continue;
         Expr* u_val = rule->data.function.args[1];
+        if (vanishes_at(excl, var, u_val)) continue;     /* a pole of the input */
         Expr* branch = unwind_u_root(u_val, var, dom, opts);
         if (!branch) continue;
         aggregate = concat_solutions(aggregate, branch);
     }
     expr_free(u_solutions);
+    expr_free(excl);
 
     /* 8. Canonicalise each branch: TrigToExp unwinding leaves complex
      *    logarithms that Simplify collapses to Pi-multiple form. */
@@ -455,82 +520,154 @@ Expr* solvetrig_solve_trig_equality(Expr* equation, Expr* var,
 /* Fresh temporary symbol standing for the kernel u = g(x). */
 #define KERNEL_USYM "Solve`kernelU"
 
-/* Extract the (real) integer exponent multiplier n from a Power[E, e]
- * exponent `e` of the shape `var` (n=1) or `Times[int..., var]`.  Any
- * non-integer, non-var factor makes this fail. */
-static bool extract_real_exp_n(const Expr* e, const Expr* var, int64_t* n) {
-    if (e->type == EXPR_SYMBOL && var->type == EXPR_SYMBOL
-        && e->data.symbol.name == var->data.symbol.name) {
-        *n = 1;
-        return true;
-    }
-    if (!head_is_sym(e, SYM_Times)) return false;
-    bool seen_var = false, have = false;
-    int64_t acc = 1;
-    for (size_t i = 0; i < e->data.function.arg_count; i++) {
-        const Expr* a = e->data.function.args[i];
-        if (a->type == EXPR_SYMBOL && var->type == EXPR_SYMBOL
-            && a->data.symbol.name == var->data.symbol.name) {
-            if (seen_var) return false;
-            seen_var = true;
-        } else if (a->type == EXPR_INTEGER) {
-            acc *= a->data.integer;
-            have = true;
-        } else {
-            return false;   /* non-integer, non-var factor */
-        }
-    }
-    if (!seen_var) return false;
-    *n = have ? acc : 1;
-    return true;
+/* The exponential generator of an equation.  Every exponential b^e with a
+ * var-free base and a var-dependent exponent is E^(L), L = e Log[b] (L = e
+ * for b = E), and L = g + f with g the var-dependent summands.  When every g
+ * is a rational multiple q_i of the first one, g0, all of them are integer
+ * powers of the one generator u = E^(g0 / D), D the least common
+ * denominator of the q_i:  b^e = E^f u^(q_i D).  So E^(x/2) and E^x share
+ * u = E^(x/2), E^(I x) and E^(-I x) share u = E^(I x), and 2^x, 2^(x + 1)
+ * share u = E^(x Log[2]).  ExpGen collects the (g, f) pairs. */
+typedef struct {
+    Expr** g;          /* var-dependent exponent parts */
+    size_t n, cap;
+    bool bad;          /* the variable occurs outside every exponential */
+} ExpGen;
+
+static void expgen_free(ExpGen* st) {
+    for (size_t i = 0; i < st->n; i++) expr_free(st->g[i]);
+    free(st->g);
 }
 
-typedef struct {
-    int64_t min_m, max_m;
-    bool any_seen, bad;
-} SubstReal;
-
-/* Replace every Power[E, c*var] by Power[usym, c]; any bare var (or var
- * outside an admissible exponential) sets st->bad. */
-static Expr* subst_exp_real_walk(const Expr* e, const Expr* var,
-                                 const Expr* usym, SubstReal* st) {
-    if (!e || st->bad) return NULL;
-    if (e->type == EXPR_SYMBOL && var->type == EXPR_SYMBOL
-        && e->data.symbol.name == var->data.symbol.name) {
-        st->bad = true;
-        return NULL;
+/* Split L into its var-dependent summands (g) and the rest (f). */
+static void split_exponent(const Expr* L, const Expr* var, Expr** g, Expr** f) {
+    if (!head_is_sym(L, SYM_Plus)) {
+        *g = expr_copy((Expr*)L);
+        *f = mk_int(0);
+        return;
     }
-    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = L->data.function.arg_count, ng = 0, nf = 0;
+    Expr** gs = (Expr**)malloc(n * sizeof(Expr*));
+    Expr** fs = (Expr**)malloc(n * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        Expr* a = expr_copy(L->data.function.args[i]);
+        if (var_in(a, var)) gs[ng++] = a; else fs[nf++] = a;
+    }
+    *g = eval_and_free(expr_new_function(mk_sym("Plus"), gs, ng));
+    *f = eval_and_free(expr_new_function(mk_sym("Plus"), fs, nf));
+    free(gs); free(fs);
+}
 
-    if (head_is_sym(e, SYM_Power) && e->data.function.arg_count == 2) {
-        const Expr* base = e->data.function.args[0];
-        const Expr* exp_ = e->data.function.args[1];
-        if (base->type == EXPR_SYMBOL && base->data.symbol.name == SYM_E
-            && var_in(exp_, var)) {
-            int64_t m;
-            if (!extract_real_exp_n(exp_, var, &m)) { st->bad = true; return NULL; }
-            if (!st->any_seen) { st->min_m = st->max_m = m; st->any_seen = true; }
-            else { if (m < st->min_m) st->min_m = m; if (m > st->max_m) st->max_m = m; }
-            return mk_pow(expr_copy((Expr*)usym), mk_int(m));
+/* The exponent L of an exponential b^e (var-free b, var-dependent e), or
+ * NULL when `e` is not one. */
+static Expr* exp_exponent(const Expr* e, const Expr* var) {
+    if (!head_is_sym(e, SYM_Power) || e->data.function.arg_count != 2) return NULL;
+    const Expr* base = e->data.function.args[0];
+    const Expr* ex = e->data.function.args[1];
+    if (var_in(base, var) || !var_in(ex, var)) return NULL;
+    if (base->type == EXPR_SYMBOL && base->data.symbol.name == SYM_E)
+        return expr_copy((Expr*)ex);
+    return eval_and_free(mk_fn2("Times", expr_copy((Expr*)ex),
+                                mk_fn1("Log", expr_copy((Expr*)base))));
+}
+
+static void expgen_scan(const Expr* e, const Expr* var, ExpGen* st) {
+    if (st->bad || !var_in(e, var)) return;
+    if (e->type != EXPR_FUNCTION) { st->bad = true; return; }    /* the bare variable */
+    Expr* L = exp_exponent(e, var);
+    if (L) {
+        Expr *g = NULL, *f = NULL;
+        split_exponent(L, var, &g, &f);
+        expr_free(L); expr_free(f);
+        for (size_t i = 0; i < st->n; i++)
+            if (expr_eq(st->g[i], g)) { expr_free(g); return; }
+        if (st->n == st->cap) {
+            st->cap = st->cap ? 2 * st->cap : 4;
+            st->g = (Expr**)realloc(st->g, st->cap * sizeof(Expr*));
         }
+        st->g[st->n++] = g;
+        return;
+    }
+    if (!head_is_sym(e, SYM_Plus) && !head_is_sym(e, SYM_Times)
+        && !head_is_sym(e, SYM_Power)) { st->bad = true; return; }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        expgen_scan(e->data.function.args[i], var, st);
+}
+
+/* Rewrite every exponential of `e` as E^f u^m over the generator g0 / D. */
+static Expr* expgen_subst(const Expr* e, const Expr* var, const Expr* g0, const Expr* D,
+                          const Expr* usym) {
+    if (!var_in(e, var)) return expr_copy((Expr*)e);
+    Expr* L = exp_exponent(e, var);
+    if (L) {
+        Expr *g = NULL, *f = NULL;
+        split_exponent(L, var, &g, &f);
+        expr_free(L);
+        Expr* m = eval_and_free(mk_fn1("Together", mk_fn2("Times",
+                      mk_fn2("Times", g, expr_copy((Expr*)D)),
+                      mk_pow(expr_copy((Expr*)g0), mk_int(-1)))));
+        return mk_fn2("Times", mk_pow(mk_sym("E"), f), mk_pow(expr_copy((Expr*)usym), m));
     }
     size_t n = e->data.function.arg_count;
     Expr** args = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
-    for (size_t i = 0; i < n; i++) {
-        args[i] = subst_exp_real_walk(e->data.function.args[i], var, usym, st);
-        if (st->bad) { for (size_t j = 0; j < i; j++) expr_free(args[j]); free(args); return NULL; }
-    }
+    for (size_t i = 0; i < n; i++)
+        args[i] = expgen_subst(e->data.function.args[i], var, g0, D, usym);
     Expr* out = expr_new_function(expr_copy(e->data.function.head), args, n);
     free(args);
     return out;
+}
+
+/* Orient the generator: a first exponent with a negative numeric factor
+ * (-2 c) is negated, so u = E^(2 c) rather than E^(-2 c) -- the same set of
+ * monomials, spelled with the positive orientation. */
+static void expgen_orient(ExpGen* st) {
+    const Expr* g = st->g[0];
+    const Expr* c = head_is_sym(g, SYM_Times) && g->data.function.arg_count > 0
+                  ? g->data.function.args[0] : NULL;
+    bool neg = c && ((c->type == EXPR_INTEGER && c->data.integer < 0)
+                     || (head_is_sym(c, SYM_Rational)
+                         && c->data.function.args[0]->type == EXPR_INTEGER
+                         && c->data.function.args[0]->data.integer < 0));
+    if (neg) st->g[0] = eval_and_free(mk_neg(st->g[0]));
+}
+
+/* The least common denominator D of the ratios g_i / g0, or NULL when one of
+ * them is not a rational number. */
+static Expr* expgen_denominator(const ExpGen* st) {
+    Expr** dens = (Expr**)malloc(st->n * sizeof(Expr*));
+    bool ok = true;
+    for (size_t i = 0; i < st->n; i++) {
+        Expr* q = eval_and_free(mk_fn1("Together", mk_fn2("Times", expr_copy(st->g[i]),
+                      mk_pow(expr_copy(st->g[0]), mk_int(-1)))));
+        bool rat = q->type == EXPR_INTEGER || q->type == EXPR_BIGINT
+                || head_is_sym(q, SYM_Rational);
+        if (!rat) { ok = false; expr_free(q); dens[i] = NULL; continue; }
+        dens[i] = mk_fn1("Denominator", q);
+    }
+    Expr* D = NULL;
+    if (ok) D = eval_and_free(expr_new_function(mk_sym("LCM"), dens, st->n));
+    else for (size_t i = 0; i < st->n; i++) expr_free(dens[i]);
+    free(dens);
+    return D;
 }
 
 /* Solve poly(usym) == 0 and unwind each root u0 through `kernel == u0`
  * (kernel is Power[E,var] for the exponential path, or H[x] for the
  * generic path).  Returns the concatenated solution List, or NULL if any
  * root fails to unwind (so the caller can fall through). */
+static Expr* solve_u_and_unwind_excl(Expr* poly_in_u, Expr* usym, Expr* kernel,
+                                     Expr* var, Expr* dom, const SolveInvOpts* opts,
+                                     const Expr* excl);
 static Expr* solve_u_and_unwind(Expr* poly_in_u, Expr* usym, Expr* kernel,
                                 Expr* var, Expr* dom, const SolveInvOpts* opts) {
+    return solve_u_and_unwind_excl(poly_in_u, usym, kernel, var, dom, opts, NULL);
+}
+
+/* As solve_u_and_unwind, skipping each root u0 at which `excl` (a polynomial
+ * in usym, the denominator of the u-form) vanishes: a pole of the input. */
+static Expr* solve_u_and_unwind_excl(Expr* poly_in_u, Expr* usym, Expr* kernel,
+                                     Expr* var, Expr* dom, const SolveInvOpts* opts,
+                                     const Expr* excl) {
     Expr* u_eq = eval_and_free(mk_fn2("Equal", expr_copy(poly_in_u), mk_int(0)));
     SolvePolyOpts po = { false, false };
     Expr* u_sols = solvepoly_solve_polynomial_equality(u_eq, usym, NULL, &po);
@@ -553,6 +690,7 @@ static Expr* solve_u_and_unwind(Expr* poly_in_u, Expr* usym, Expr* kernel,
         Expr* rule = sol->data.function.args[0];
         if (!head_is_sym(rule, SYM_Rule) || rule->data.function.arg_count != 2) continue;
         Expr* u_val = rule->data.function.args[1];
+        if (vanishes_at(excl, usym, u_val)) continue;     /* a pole of the input */
         Expr* eq = eval_and_free(mk_fn2("Equal", expr_copy(kernel), expr_copy(u_val)));
         Expr* branch = solveinv_solve_inverse_equality(eq, var, dom, opts);
         expr_free(eq);
@@ -564,23 +702,90 @@ static Expr* solve_u_and_unwind(Expr* poly_in_u, Expr* usym, Expr* kernel,
     return agg;
 }
 
-/* Exponential kernel: E^(c x).  Returns NULL if the residual is not a
- * polynomial in E^x. */
+/* Exponential kernel: a rational function of one exponential generator
+ * u = E^(g0/D) (see ExpGen).  The residual becomes N(u)/Q(u); the roots of
+ * N that are not roots of Q (poles of the input) are unwound through
+ * E^(g0/D) == u0.  NULL when the residual is not of that shape. */
 static Expr* try_exp_kernel(Expr* residual, Expr* var, Expr* usym,
                             Expr* dom, const SolveInvOpts* opts) {
-    SubstReal st = { 0, 0, false, false };
-    Expr* in_u = subst_exp_real_walk(residual, var, usym, &st);
-    if (!in_u || st.bad || !st.any_seen) { if (in_u) expr_free(in_u); return NULL; }
-    if (st.min_m < 0) {
-        in_u = eval_and_free(mk_fn2("Times", in_u,
-            mk_pow(expr_copy(usym), mk_int(-st.min_m))));
+    ExpGen st = { NULL, 0, 0, false };
+    expgen_scan(residual, var, &st);
+    if (st.bad || st.n == 0) { expgen_free(&st); return NULL; }
+    expgen_orient(&st);
+    Expr* D = expgen_denominator(&st);
+    if (!D) { expgen_free(&st); return NULL; }
+    Expr* in_u = eval_and_free(expgen_subst(residual, var, st.g[0], D, usym));
+    Expr* excl = denominators_product(in_u, usym);   /* before Together cancels */
+    in_u = eval_and_free(mk_fn1("Together", in_u));
+    Expr* num = eval_and_free(mk_fn1("Numerator", expr_copy(in_u)));
+    Expr* den = eval_and_free(mk_fn1("Denominator", in_u));
+    num = eval_and_free(internal_expand((Expr*[]){ num }, 1));
+    Expr* out = NULL;
+    /* N(u) need not be a polynomial: a radical of one (an IVP constant fit
+     * leaves E^(-2 c) Sqrt[8 E^(4 c) + 4 E^(2 c)] == 4) goes to the radical
+     * specialist inside solve_u_and_unwind, which verifies its roots. */
+    if (!var_in(num, var) && !var_in(den, var) && var_in(num, usym)) {
+        Expr* kernel = mk_pow(mk_sym("E"), eval_and_free(mk_fn2("Times",
+                           expr_copy(st.g[0]), mk_pow(expr_copy(D), mk_int(-1)))));
+        out = solve_u_and_unwind_excl(num, usym, kernel, var, dom, opts, excl);
+        expr_free(kernel);
     }
-    in_u = eval_and_free(internal_expand((Expr*[]){ in_u }, 1));
-    if (var_in(in_u, var) || !var_in(in_u, usym)) { expr_free(in_u); return NULL; }
-    Expr* kernel = mk_pow(mk_sym("E"), expr_copy(var));   /* E^var */
-    Expr* out = solve_u_and_unwind(in_u, usym, kernel, var, dom, opts);
-    expr_free(kernel);
-    expr_free(in_u);
+    expr_free(num); expr_free(den); expr_free(D); expr_free(excl);
+    expgen_free(&st);
+    return out;
+}
+
+Expr* solvetrig_solve_exp_principal(Expr* equation, Expr* var) {
+    if (!equation || !var || !head_is_sym(equation, SYM_Equal)
+        || equation->data.function.arg_count != 2) return NULL;
+    Expr* residual = eval_and_free(mk_fn2("Plus", expr_copy(equation->data.function.args[0]),
+                                          mk_neg(expr_copy(equation->data.function.args[1]))));
+    if (solvetrig_has_trig(residual, var))
+        residual = eval_and_free(mk_fn1("TrigToExp", residual));
+    ExpGen st = { NULL, 0, 0, false };
+    expgen_scan(residual, var, &st);
+    if (!st.bad && st.n > 0) expgen_orient(&st);
+    Expr* D = (st.bad || st.n == 0) ? NULL : expgen_denominator(&st);
+    if (!D) { expgen_free(&st); expr_free(residual); return NULL; }
+    Expr* usym = mk_sym(KERNEL_USYM);
+    Expr* in_u = eval_and_free(expgen_subst(residual, var, st.g[0], D, usym));
+    expr_free(residual);
+    Expr* excl = denominators_product(in_u, usym);
+    in_u = eval_and_free(mk_fn1("Together", in_u));
+    Expr* num = eval_and_free(internal_expand((Expr*[]){
+                    eval_and_free(mk_fn1("Numerator", in_u)) }, 1));
+    Expr* gen = eval_and_free(mk_fn2("Times", expr_copy(st.g[0]),
+                                     mk_pow(expr_copy(D), mk_int(-1))));
+    Expr* out = NULL;
+    if (!var_in(num, var) && var_in(num, usym) && is_polynomial(num, &usym, 1)) {
+        Expr* u_eq = eval_and_free(mk_fn2("Equal", expr_copy(num), mk_int(0)));
+        SolvePolyOpts po = { false, false };
+        Expr* u_sols = solvepoly_solve_polynomial_equality(u_eq, usym, NULL, &po);
+        expr_free(u_eq);
+        if (u_sols && head_is_sym(u_sols, SYM_List)) {
+            Expr* agg = expr_new_function(mk_sym("List"), NULL, 0);
+            bool ok = true;
+            for (size_t i = 0; i < u_sols->data.function.arg_count && ok; i++) {
+                Expr* sol = u_sols->data.function.args[i];
+                if (!head_is_sym(sol, SYM_List) || sol->data.function.arg_count != 1) continue;
+                Expr* rule = sol->data.function.args[0];
+                if (!head_is_sym(rule, SYM_Rule) || rule->data.function.arg_count != 2) continue;
+                Expr* u0 = rule->data.function.args[1];
+                if (u0->type == EXPR_INTEGER && u0->data.integer == 0) continue;   /* E^g != 0 */
+                if (vanishes_at(excl, usym, u0)) continue;
+                Expr* s = eval_and_free(mk_fn2("Solve",
+                    mk_fn2("Equal", expr_copy(gen), mk_fn1("Log", expr_copy(u0))),
+                    expr_copy(var)));
+                if (!head_is_sym(s, SYM_List)) { ok = false; expr_free(s); break; }
+                agg = concat_solutions(agg, s);
+            }
+            if (ok) out = eval_and_free(mk_fn1("Sort", eval_and_free(mk_fn1("DeleteDuplicates", agg))));
+            else expr_free(agg);
+        }
+        expr_free(u_sols);
+    }
+    expr_free(gen); expr_free(num); expr_free(excl); expr_free(D); expr_free(usym);
+    expgen_free(&st);
     return out;
 }
 

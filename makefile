@@ -1404,6 +1404,16 @@ check-feyncalc: Mathilda
 check-differentialforms: Mathilda
 	python3 tools/check_differentialforms.py $(DF_ARGS)
 
+# `make check-solve-invariance` — do equivalent spellings of an equation get
+# the same answer from Solve and Reduce? tools/solve_form_invariance.m rewrites
+# every corpus case (sides swapped, one side, Expand/Factor/Together/Apart,
+# scaled, nested in an affine layer, equations/variables reordered, Element
+# conditions for a domain, ...) and compares the answer SETS by substitution
+# and numeric point clouds. A ratchet: $sfiBaseline lists the explained
+# divergences; a new one fails. See docs/design/solve_canonical_form.md.
+check-solve-invariance: Mathilda
+	./Mathilda -file tools/solve_form_invariance.m
+
 # `make check-corpus-indvar` — does every DSolve corpus record ask the question
 # the book printed? A converted record can PARSE cleanly and still encode a
 # DIFFERENT equation, because the converter promoted a PARAMETER to the
@@ -1651,7 +1661,7 @@ print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
 .PHONY: check-box-operators bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
-        check-messages check-tc-unwind check-option-defaults check-setoptions-isolation check-corpus-indvar \
+        check-messages check-tc-unwind check-option-defaults check-setoptions-isolation check-corpus-indvar check-solve-invariance \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \
         check-fastpath-sweep check-menu-ids check-pipe-protocol bench-gap bench-integrate-rational bench-integrate-rational-grid check-diophantine-heldout print-cc print-flags print-libs

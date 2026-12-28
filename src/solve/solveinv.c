@@ -35,7 +35,6 @@
 #include <string.h>
 
 #include "attr.h"
-#include "core.h"     /* leaf_count_internal(): the affine-peel measure */
 #include "eval.h"
 #include "expr.h"
 #include "message.h"   /* mth_msg_suppressed(): quiet internal probes */
@@ -43,6 +42,7 @@
 #include "simp/simp_log.h"   /* simp_log_fuse_all(): combine multi-log residuals */
 #include "solve_explog.h"     /* exact log-linear exponential equations */
 #include "solverad.h"
+#include "solve_canon.h"   /* solve_canon_flatten: the affine layers */
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "symtab.h"
@@ -1098,6 +1098,34 @@ typedef struct {
     Expr* real_cond;    /* named: condition for a real value (owned) or NULL */
 } Isolation;
 
+/* Can the principal power z^p (p = m/n rational, 0 < p < 1) take the value
+ * w?  Its values have argument in (-p Pi, p Pi] (and 0), so a numeric w
+ * outside that sector is never reached: Sqrt[z] == -5 has no solution.  True
+ * when reachable or undecided (symbolic w, a boundary within rounding). */
+static bool principal_power_reaches(const Expr* w, const Expr* p) {
+    if (!head_is(p, SYM_Rational) || p->data.function.arg_count != 2) return true;
+    const Expr* m = p->data.function.args[0];
+    const Expr* n = p->data.function.args[1];
+    if (m->type != EXPR_INTEGER || n->type != EXPR_INTEGER
+        || m->data.integer <= 0 || m->data.integer >= n->data.integer) return true;
+    Expr* nq = eval_and_free(mk_fn1("NumericQ", expr_copy((Expr*)w)));
+    bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+    expr_free(nq);
+    if (!numeric) return true;
+    Expr* a = eval_and_free(mk_fn1("N", mk_fn1("Arg", expr_copy((Expr*)w))));
+    Expr* z = eval_and_free(mk_fn1("N", expr_copy((Expr*)w)));
+    double arg = 0.0;
+    bool have = a && a->type == EXPR_REAL;
+    if (have) arg = a->data.real;
+    bool zero = z && ((z->type == EXPR_REAL && z->data.real == 0.0)
+                      || (z->type == EXPR_INTEGER && z->data.integer == 0));
+    expr_free(a); expr_free(z);
+    if (!have || zero) return true;
+    double bound = 3.141592653589793 * (double)m->data.integer / (double)n->data.integer;
+    const double eps = 1e-12;
+    return arg > -bound + eps && arg <= bound + eps;
+}
+
 /* Special functions with a named inverse in the variable argument.  `pos` is
  * the argument holding the variable, `arity` the argument count, `inv` the
  * inverse head and `inv_pos` where the right side c goes in it (the other
@@ -1264,55 +1292,6 @@ static bool split_var_summand(Expr* residual, Expr* var,
     return true;
 }
 
-/* Leaf count of the var-carrying summands of `e` (all of `e` if not a sum). */
-static int64_t var_weight(Expr* e, Expr* var) {
-    if (!is_plus(e)) return contains_var(e, var) ? leaf_count_internal(e, true) : 0;
-    int64_t w = 0;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (contains_var(e->data.function.args[i], var))
-            w += leaf_count_internal(e->data.function.args[i], true);
-    return w;
-}
-
-/* Expose the variable-bearing kernel of `residual` (consumed) by peeling its
- * affine layers, at any depth:  while var sits in a single summand c * P,
- * with c free of var and P a sum whose var also sits in a single summand
- * p (P = p + q), the residual c P + f is rewritten c p + (c q + f) --
- * the coefficient is distributed over that one layer, exactly as the
- * expanded form spells it.  (1 + Erf[s])/2 - 1/4 becomes Erf[s]/2 + 1/4 and
- * 2 (1 + 3 (4 + Sin[x])) - 7 becomes 6 Sin[x] + 19 over two rounds, so the
- * expanded and unexpanded forms reach the same peels below (explog, the log
- * fuse, the invertible heads, Lambert) and give the same answers and
- * conditions; a layer under an invertible head is exposed when the inner
- * equation re-enters the driver.  Each round must strictly decrease the leaf
- * count of the var-carrying summands (c p is smaller than c P), which bounds
- * the loop even if the evaluator re-canonicalises.  A residual where var is
- * in two summands, at either level, is returned unchanged, so a sum that
- * cannot be isolated is never distributed. */
-static Expr* peel_affine_layers(Expr* residual, Expr* var) {
-    for (;;) {
-        Expr *var_part = NULL, *free_part = NULL, *coeff = NULL, *payload = NULL;
-        Expr *p = NULL, *q = NULL;
-        if (!split_var_summand(residual, var, &var_part, &free_part)) return residual;
-        bool ok = split_coeff_payload(var_part, var, &coeff, &payload)
-                  && is_plus(payload) && split_var_summand(payload, var, &p, &q);
-        expr_free(var_part); expr_free(payload);
-        if (!ok) {
-            expr_free(free_part); expr_free(coeff);
-            return residual;
-        }
-        Expr* next = eval_and_free(mk_fn3("Plus",
-            mk_fn2("Times", expr_copy(coeff), p),
-            mk_fn2("Times", coeff, q), free_part));
-        if (var_weight(next, var) >= var_weight(residual, var)) {
-            expr_free(next);
-            return residual;
-        }
-        expr_free(residual);
-        residual = next;
-    }
-}
-
 static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
     if (!residual || !var || !out) return false;
     out->g = NULL; out->new_rhs = NULL; out->head = NULL; out->pow_n = 0;
@@ -1379,6 +1358,17 @@ static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
              * needs an algebraic radicand and declines, so the same principal-
              * branch inversion applies, g == w^(1/p) (Sqrt: g == w^2). */
             bool rat_transc = head_is(exp_, SYM_Rational) && has_transcendental_in(base, var);
+            if (rat_transc && !principal_power_reaches(new_rhs, exp_)) {
+                /* g^(m/n) == w with w outside the range of the principal
+                 * power (Sqrt[g] == -5): no solution.  Squaring would
+                 * return the solutions of Sqrt[g] == 5 as well. */
+                out->g = expr_copy(base);
+                out->new_rhs = new_rhs;
+                out->head = SYM_Power;
+                out->pow_n = -2;
+                expr_free(payload);
+                return true;
+            }
             if (!numeric_exp || rat_transc) {
                 out->g = expr_copy(base);
                 out->new_rhs = eval_and_free(mk_pow(new_rhs, mk_pow(expr_copy(exp_), mk_int(-1))));
@@ -2130,7 +2120,15 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
     Expr* rhs = equation->data.function.args[1];
     Expr* residual = eval_and_free(mk_fn2("Plus",
         expr_copy(lhs), mk_neg(expr_copy(rhs))));
-    residual = peel_affine_layers(residual, var);
+    /* Constant factors distributed over every sum at any depth (the
+     * canonical form's affine flattening, solve_canon.h): (1 + Erf[s])/2 -
+     * 1/4 is Erf[s]/2 + 1/4, so the peels below see the expanded spelling
+     * also when an inner equation re-enters the driver. */
+    {
+        Expr* flat = solve_canon_flatten(residual, &var, 1);
+        expr_free(residual);
+        residual = flat;
+    }
 
     /* Combine any multi-term log block over `var` into a single Log[R(var)].
      * A residual like Log[2t] - Log[t+x] - C[1] has two var-containing terms,
@@ -2159,6 +2157,12 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
         return lw;
     }
     expr_free(residual);
+
+    /* A principal power equated to a value it never takes. */
+    if (iso.head == SYM_Power && iso.pow_n == -2) {
+        expr_free(iso.g); expr_free(iso.new_rhs); expr_free(iso.real_cond);
+        return empty_list();
+    }
 
     /* Power with a symbolic exponent: g == rhs^(1/p), principal branch. */
     if (iso.head == SYM_Power && iso.pow_n == -1) {

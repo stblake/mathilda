@@ -105,7 +105,11 @@ static Expr* bqf_parabolic(SICtx* c, int Xv, int Yv,
                && mpz_sgn(c1) >= 0 && (mpz_sgn(c1) == 0 || mpz_perfect_square_p(c1)));
     if (ok) {
         mpz_sqrt(sqa, a1); mpz_sqrt(sqc, c1);
-        mpz_set_si(sb, mpz_sgn(B) >= 0 ? 1 : -1);         /* sign of B (0 -> +1) */
+        /* The square is g (sqa x + sb sqc y)^2 with sb the sign of the cross
+         * coefficient B/g -- not of B: with A < 0, g < 0 flips it (the
+         * negated -x^2 + 4 x y - 4 y^2 + 3 x got a family off the curve). */
+        mpz_set_si(sb, (mpz_sgn(B) >= 0) == (mpz_sgn(g) > 0) ? 1 : -1);
+        if (mpz_sgn(B) == 0) mpz_set_si(sb, 1);
         /* _c = sb*sqc*D - sqa*E. */
         mpz_mul(cc, sb, sqc); mpz_mul(cc, cc, D);
         mpz_mul(tmp, sqa, E); mpz_sub(cc, cc, tmp);

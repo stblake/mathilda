@@ -84,11 +84,44 @@ Expr* si_solve_bounded_powerleaf(Expr* expr, Expr** var, int n) {
     MPoly* testQ = relation_to_mpoly(&c, eqn->data.function.args[0], eqn->data.function.args[1]);
     if (testQ) { mpoly_free(testQ); for (int i = 0; i < c.nbc; i++) mpoly_free(c.bc[i].Q); return NULL; }
 
-    /* Identify the power-leaf side and the evaluable target side. */
-    Expr *A = eqn->data.function.args[0], *B = eqn->data.function.args[1];
+    /* Identify the power-leaf term and the evaluable target, from the
+     * residual A - B rather than from the sides, so every spelling is read
+     * alike: n! + 1 == m^2, m^2 - n! == 1 and n! - m^2 == -1 are all
+     * m^2 == n! + 1.  A term k m^e (k a nonzero integer) whose m occurs in
+     * no other term gives m^e == -(rest)/k. */
+    Expr* R = eval_and_free(mk_fn2("Plus", expr_copy(eqn->data.function.args[0]),
+                  mk_fn2("Times", mk_int(-1), expr_copy(eqn->data.function.args[1]))));
     int leaf = -1, e = 0; Expr* target = NULL;
-    if (si_power_leaf_side(A, B, var, n, &leaf, &e)) target = B;
-    else if (si_power_leaf_side(B, A, var, n, &leaf, &e)) target = A;
+    {
+        bool plus = R->type == EXPR_FUNCTION && R->data.function.head->type == EXPR_SYMBOL
+                 && R->data.function.head->data.symbol.name == SYM_Plus;
+        size_t nt = plus ? R->data.function.arg_count : 1;
+        for (size_t i = 0; i < nt && leaf < 0; i++) {
+            Expr* t = plus ? R->data.function.args[i] : R;
+            Expr* pw = t;
+            Expr* k = NULL;
+            if (is_fun(t, SYM_Times, 2) && t->data.function.args[0]->type == EXPR_INTEGER
+                && t->data.function.args[0]->data.integer != 0) {
+                k = t->data.function.args[0];
+                pw = t->data.function.args[1];
+            }
+            Expr** rest = (Expr**)malloc(sizeof(Expr*) * (nt ? nt : 1));
+            size_t nr = 0;
+            for (size_t j = 0; j < nt; j++)
+                if (j != i) rest[nr++] = expr_copy(R->data.function.args[j]);
+            Expr* restE = eval_and_free(expr_new_function(mk_sym("Plus"), rest, nr));
+            free(rest);
+            int lf = -1, ee = 0;
+            if (si_power_leaf_side(pw, restE, var, n, &lf, &ee)) {
+                leaf = lf; e = ee;
+                target = eval_and_free(mk_fn2("Times", mk_fn2("Times", mk_int(-1), restE),
+                             mk_fn2("Power", k ? expr_copy(k) : mk_int(1), mk_int(-1))));
+            } else {
+                expr_free(restE);
+            }
+        }
+    }
+    expr_free(R);
     if (leaf < 0) { for (int i = 0; i < c.nbc; i++) mpoly_free(c.bc[i].Q); return NULL; }
 
     /* Parse constraints for the OTHER variables' bounds (skip the equation). */
@@ -103,7 +136,11 @@ Expr* si_solve_bounded_powerleaf(Expr* expr, Expr** var, int n) {
         ov[nov++] = i;
         box *= (long double)(c.hi[i] - c.lo[i] + 1);
     }
-    if (!ok || box > 5.0e6L) { for (int i = 0; i < c.nbc; i++) mpoly_free(c.bc[i].Q); return NULL; }
+    if (!ok || box > 5.0e6L) {
+        for (int i = 0; i < c.nbc; i++) mpoly_free(c.bc[i].Q);
+        expr_free(target);
+        return NULL;
+    }
 
     /* Enumerate the other variables; solve m by an exact e-th root. */
     Expr** sols = NULL; int nsol = 0, cap = 0;
@@ -165,6 +202,7 @@ Expr* si_solve_bounded_powerleaf(Expr* expr, Expr** var, int n) {
     for (int i = 0; i < c.nbc; i++) mpoly_free(c.bc[i].Q);
     for (int i = 0; i < c.neq; i++) mpoly_free(c.eq[i]);
 
+    expr_free(target);
     Expr* result = mk_list(sols, (size_t)nsol);
     free(sols);
     return result;
