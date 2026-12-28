@@ -2120,6 +2120,11 @@ root is judged by that root's forward error (`K eps` times its condition);
 for a certified exact root only a component below the target precision is
 noise (`1.7*^-9 - 51.74 I` keeps its real part).
 
+A **binomial** `a x^m + b` is solved in closed form, `|b/a|^(1/m)` times the
+`m`-th roots of `-b/a`'s direction, from MPFR's correctly rounded root and
+sine/cosine (roots on an axis exactly on it): `NSolve[x^1000 - 1 == 0, x]`
+takes 9 ms, `x^2000 - 3` 27 ms.
+
 Implemented in `src/numerical_roots/nroots.{c,h}` (orchestration +
 CompanionMatrix), `nroots_aberth.{c,h}` (Aberth–Ehrlich + Bini initialization +
 shared `ncpx` polynomial helpers), and `nroots_jt.{c,h}` (Jenkins–Traub).
@@ -2156,8 +2161,23 @@ with the found roots divided out implicitly — globally and monotonically
 convergent while every remaining root is real (orthogonal polynomials, Wilkinson
 polynomials), each next search starting from a safe Newton bound or the
 extrapolated root sequence. The walk stops at the first sign of a non-real root
-and Aberth (DPE starting phase, then per-root MPFR precision) completes the
-rest with the found roots held fixed. `NSolve[LaguerreL[1000, x] == 0, x,
+and Aberth completes the rest with the found roots held fixed: a double
+phase, then a compensated phase, then per-root MPFR precision for whatever is
+left.  The polynomial is first scaled, `x = 2^s y` with the power of two that
+minimises the spread of the coefficient exponents (re-centred on the
+Newton-polygon radii when those leave `2^+-800`), which is exact.  When the
+scaled coefficients fit one double exponent range, the double phase evaluates
+in plain doubles, forward for `|z| <= 1` and on the reversed polynomial in
+`1/z` beyond, so no term exceeds 1 (otherwise in DPE, a double mantissa with a
+separate exponent).  The compensated phase then certifies most roots without
+MPFR: one or two Aberth steps from a double-double iterate, `p` by compensated
+Horner (an error `~n^2 u^2 sum |c_k| |z|^k`, as if in twice the precision).  A
+step certifies only through the Newton quotient `p/p'` (a small Aberth step can
+also mean an iterate crowded by others).  Dense integer polynomials of degree
+200 / 400 / 800 take 0.005 / 0.016 / 0.063 s (were 0.035 / 0.13 / 0.50).
+Root radii beyond `2^+-800` of each other fall back to the fixed-precision
+Aberth engine, whose starting radii and convergence tests are relative at
+every scale (`10^-1000 x^3 + x - 1` has roots `1`, `+-10^500 I`). `NSolve[LaguerreL[1000, x] == 0, x,
 WorkingPrecision -> 50]` takes a few seconds (it did not finish in 600 s), all
 1000 roots real and correct to 50 digits; the machine-precision call returns
 correct doubles rather than overflowing. Results are then noise-chopped, conjugate-symmetrized (for real

@@ -65,6 +65,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <gmp.h>
+#include <limits.h>
+#include <stdbool.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -75,11 +77,16 @@
  * ------------------------------------------------------------------ */
 
 /* A complex value (re + i im) * 2^e.  Normalised lazily: the mantissas are
- * kept within [2^-400, 2^400] in magnitude (or are zero). */
+ * kept within [2^-200, 2^200] in magnitude (or are zero), so a product with
+ * an iterate of modulus up to 2^800 (AD_MAXL2R) stays finite. */
 typedef struct { double re, im; long e; } Dpe;
 
-#define DPE_HI 0x1p400
-#define DPE_LO 0x1p-400
+/* Largest log2 modulus of an iterate the double / DPE phases hold (the
+ * root radii after the exponent scaling must lie within 2^+-AD_MAXL2R). */
+#define AD_MAXL2R 800.0
+
+#define DPE_HI 0x1p200
+#define DPE_LO 0x1p-200
 
 static void dpe_norm(Dpe* a) {
     double m = fabs(a->re) > fabs(a->im) ? fabs(a->re) : fabs(a->im);
@@ -110,6 +117,15 @@ static void dpe_add(Dpe* a, const Dpe* b) {
     dpe_norm(a);
 }
 
+/* N = p / d as DPE (d != 0). */
+static void dpe_div(const Dpe* p, const Dpe* d, Dpe* out) {
+    double den = d->re * d->re + d->im * d->im;
+    out->re = (p->re * d->re + p->im * d->im) / den;
+    out->im = (p->im * d->re - p->re * d->im) / den;
+    out->e = p->e - d->e;
+    dpe_norm(out);
+}
+
 /* log2 |a| (or -inf for zero). */
 static double dpe_log2abs(const Dpe* a) {
     double m = hypot(a->re, a->im);
@@ -136,6 +152,16 @@ typedef struct {
     CoefLevel*   lev;       /* cache, index = prec / 64                    */
     int          nlev;
     double       log2n2;    /* log2(8 n^2): Clenshaw error-bound factor    */
+    long         sig;       /* exponent scaling: the engine solves for y,  */
+                            /* x = 2^sig y (coefficients c_k 2^(sig k))    */
+    /* Double mode (dmode != 0): c_k 2^(sig k - demax) = dc[k] + dl[k], every
+     * |dc[k]| in [2^-1002, 1), so plain double evaluation, oriented to keep
+     * every term below 1, can neither overflow nor lose the result. */
+    int          dmode;
+    long         demax;
+    double*      dc;
+    double*      dl;
+    double*      dac;       /* |dc[k]|                                     */
 } AdState;
 
 static mpfr_t* ad_coeffs(AdState* st, mpfr_prec_t P) {
@@ -153,6 +179,7 @@ static mpfr_t* ad_coeffs(AdState* st, mpfr_prec_t P) {
         for (int k = 0; k <= st->n; k++) {
             mpfr_init2(L->c[k], P);
             mpfr_set_z(L->c[k], st->z[k], MPFR_RNDN);
+            if (st->sig) mpfr_mul_2si(L->c[k], L->c[k], st->sig * (long)k, MPFR_RNDN);
         }
     }
     return L->c;
@@ -187,6 +214,184 @@ static void ad_eval_dpe(const AdState* st, double zr, double zi, Dpe* p, Dpe* d)
         dpe_norm(&b);
     }
     *p = b; *d = q;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Double mode: plain and compensated double evaluation
+ *
+ *  For |z| <= 1 Horner runs forward on the normalised coefficients; for
+ *  |z| > 1 on the reversed polynomial q(w) = w^n p(1/w) at w = 1/z, so that
+ *  every term |c_k| |z|^k (resp. |c_k| |w|^(n-k)) is at most 1 and the
+ *  absolute-value bound A is at least the smallest coefficient: nothing
+ *  overflows and nothing that matters underflows.  With p(z) = z^n q(w) and
+ *  p'(z) = z^(n-1) (n q - w q'), only logarithms of |z|^n are ever formed.
+ *
+ *  The result of either evaluator is an AdEval: the Newton quotient
+ *  N = p/p' (DPE), and log2 |p|, log2 |p'|, log2 A (all in the same scaled
+ *  units, so only their differences matter to the callers).
+ * ------------------------------------------------------------------ */
+typedef struct { Dpe N; double lp, ld, lab; } AdEval;
+
+/* Plain double Horner; the double-mode replacement for ad_eval_dpe +
+ * ad_log2_absbound in the DPE phase. */
+static void ad_eval_dbl(const AdState* st, double zr, double zi, AdEval* out) {
+    int n = st->n;
+    const double* c = st->dc;
+    const double* ac = st->dac;
+    double r = hypot(zr, zi);
+    double sr, si, dr = 0.0, di = 0.0, A;
+    if (r <= 1.0) {
+        sr = c[n]; si = 0.0; A = ac[n];
+        for (int k = n - 1; k >= 0; k--) {
+            double tr = dr * zr - di * zi + sr, ti = dr * zi + di * zr + si;
+            dr = tr; di = ti;
+            tr = sr * zr - si * zi + c[k]; ti = sr * zi + si * zr;
+            sr = tr; si = ti;
+            A = A * r + ac[k];
+        }
+        out->lp = log2(hypot(sr, si));
+        out->ld = log2(hypot(dr, di));
+        out->lab = log2(A);
+        Dpe P = { sr, si, 0 }, D = { dr, di, 0 };
+        if (dr == 0.0 && di == 0.0) { out->N.re = out->N.im = 0.0; out->N.e = 0; }
+        else { dpe_norm(&P); dpe_norm(&D); dpe_div(&P, &D, &out->N); }
+        return;
+    }
+    double wr = zr / r / r, wi = -zi / r / r, rw = 1.0 / r;
+    sr = c[0]; si = 0.0; A = ac[0];
+    for (int k = 1; k <= n; k++) {
+        double tr = dr * wr - di * wi + sr, ti = dr * wi + di * wr + si;
+        dr = tr; di = ti;
+        tr = sr * wr - si * wi + c[k]; ti = sr * wi + si * wr;
+        sr = tr; si = ti;
+        A = A * rw + ac[k];
+    }
+    /* u = n q - w q' */
+    double ur = (double)n * sr - (wr * dr - wi * di);
+    double ui = (double)n * si - (wr * di + wi * dr);
+    double lr = log2(r);
+    out->lp = (double)n * lr + log2(hypot(sr, si));
+    out->ld = (double)(n - 1) * lr + log2(hypot(ur, ui));
+    out->lab = (double)n * lr + log2(A);
+    /* N = z q / u, with z scaled by its binary exponent. */
+    int ez; (void)frexp(r, &ez);
+    double zsr = ldexp(zr, -ez), zsi = ldexp(zi, -ez);
+    Dpe P = { zsr * sr - zsi * si, zsr * si + zsi * sr, ez }, D = { ur, ui, 0 };
+    if (ur == 0.0 && ui == 0.0) { out->N.re = out->N.im = 0.0; out->N.e = 0; }
+    else { dpe_norm(&P); dpe_norm(&D); dpe_div(&P, &D, &out->N); }
+}
+
+/* Error-free transformations.  ad_two_prod_s takes b pre-split (bh, bl). */
+static inline void ad_two_sum(double a, double b, double* s, double* e) {
+    double x = a + b, bb = x - a;
+    *s = x; *e = (a - (x - bb)) + (b - bb);
+}
+static inline void ad_split(double a, double* h, double* l) {
+    double t = 134217729.0 * a;               /* 2^27 + 1 */
+    *h = t - (t - a); *l = a - *h;
+}
+static inline void ad_two_prod_s(double a, double b, double bh, double bl,
+                                 double* p, double* e) {
+#ifdef FP_FAST_FMA
+    (void)bh; (void)bl;
+    *p = a * b; *e = fma(a, b, -*p);
+#else
+    double ah, al; ad_split(a, &ah, &al);
+    double x = a * b;
+    *p = x; *e = ((ah * bh - x) + ah * bl + al * bh) + al * bl;
+#endif
+}
+
+/* Compensated Horner (Graillat, Langlois & Louvet) of h(t) = sum_j a_j t^j
+ * given in Horner order cf[0..n] (cf[0] the leading coefficient), lo parts
+ * cl[], at the double point t: h(t) = (hr + i hi) + (er + i ei) with an error
+ * of ~gamma_4n^2 A, as if computed in twice the working precision.  The
+ * derivative (only a correction needs it) and A = sum |a_j| |t|^j are plain
+ * double. */
+static void ad_comp_horner(int n, const double* cf, const double* cl, const double* ac,
+                           double tr, double ti,
+                           double* hr, double* hi, double* er, double* ei,
+                           double* dr_out, double* di_out, double* A_out) {
+    double trh, trl, tih, til;
+    ad_split(tr, &trh, &trl);
+    ad_split(ti, &tih, &til);
+    double rt = hypot(tr, ti);
+    double sr = cf[0], si = 0.0, Er = cl[0], Ei = 0.0, dr = 0.0, di = 0.0, A = ac[0];
+    for (int k = 1; k <= n; k++) {
+        double x;
+        x = dr * tr - di * ti + sr; di = dr * ti + di * tr + si; dr = x;
+        double p1, e1, p2, e2, p3, e3, p4, e4, ur, e5, ui, e6, nr, e7;
+        ad_two_prod_s(sr, tr, trh, trl, &p1, &e1);
+        ad_two_prod_s(si, ti, tih, til, &p2, &e2);
+        ad_two_prod_s(sr, ti, tih, til, &p3, &e3);
+        ad_two_prod_s(si, tr, trh, trl, &p4, &e4);
+        ad_two_sum(p1, -p2, &ur, &e5);
+        ad_two_sum(p3, p4, &ui, &e6);
+        ad_two_sum(ur, cf[k], &nr, &e7);
+        /* the local errors, carried by a plain Horner of their own */
+        double lr = e1 - e2 + e5 + e7 + cl[k], li = e3 + e4 + e6;
+        x = Er * tr - Ei * ti + lr; Ei = Er * ti + Ei * tr + li; Er = x;
+        sr = nr; si = ui;
+        A = A * rt + ac[k];
+    }
+    *hr = sr; *hi = si; *er = Er; *ei = Ei;
+    *dr_out = dr; *di_out = di; *A_out = A;
+}
+
+/* Evaluate at the double-double point z = (zhr + zlr) + i (zhi + zli),
+ * compensated: p(z) = p(zh) + zl p'(zh) + O(|zl|^2 p''), the last term below
+ * the bound.  `rev` holds the coefficients in reversed Horner order (c_0
+ * first) for the |z| > 1 orientation; `fwd` in forward order (c_n first). */
+static void ad_eval_comp(const AdState* st, const double* fwd, const double* fwdl,
+                         const double* fwda, double zhr, double zhi, double zlr,
+                         double zli, AdEval* out, double* leb) {
+    int n = st->n;
+    double r = hypot(zhr, zhi);
+    double hr, hi, er, ei, dr, di, A;
+    /* gamma_4n^2-type bound for the compensated sum, plus the Taylor and
+     * derivative terms of the dd point and the reversal (all O(n^2) u^2 A). */
+    double lfac = log2(32.0 * (double)n * (double)n + 8.0 * (double)n + 64.0) - 106.0;
+    if (r <= 1.0) {
+        ad_comp_horner(n, fwd, fwdl, fwda, zhr, zhi, &hr, &hi, &er, &ei, &dr, &di, &A);
+        double tr = er + (zlr * dr - zli * di), ti = ei + (zlr * di + zli * dr);
+        double pr = hr + tr, pi = hi + ti;
+        out->lp = log2(hypot(pr, pi));
+        out->ld = log2(hypot(dr, di));
+        out->lab = log2(A);
+        *leb = out->lab + lfac;
+        Dpe P = { pr, pi, 0 }, D = { dr, di, 0 };
+        if (dr == 0.0 && di == 0.0) { out->N.re = out->N.im = 0.0; out->N.e = 0; }
+        else { dpe_norm(&P); dpe_norm(&D); dpe_div(&P, &D, &out->N); }
+        return;
+    }
+    /* w = 1/z as a double-double: wh = 1/zh, then wl = wh e with
+     * e = 1 - z wh formed from the exact products zh wh. */
+    double whr = zhr / r / r, whi = -zhi / r / r;
+    double a1, b1, a2, b2, a3, b3, a4, b4;
+    double whrh, whrl, whih, whil;
+    ad_split(whr, &whrh, &whrl); ad_split(whi, &whih, &whil);
+    ad_two_prod_s(zhr, whr, whrh, whrl, &a1, &b1);
+    ad_two_prod_s(zhi, whi, whih, whil, &a2, &b2);
+    ad_two_prod_s(zhr, whi, whih, whil, &a3, &b3);
+    ad_two_prod_s(zhi, whr, whrh, whrl, &a4, &b4);
+    double fr = ((1.0 - a1) + a2) - (b1 - b2) - (zlr * whr - zli * whi);
+    double fi = -(a3 + a4) - (b3 + b4) - (zlr * whi + zli * whr);
+    double wlr = whr * fr - whi * fi, wli = whr * fi + whi * fr;
+    ad_comp_horner(n, st->dc, st->dl, st->dac, whr, whi, &hr, &hi, &er, &ei, &dr, &di, &A);
+    double tr = er + (wlr * dr - wli * di), ti = ei + (wlr * di + wli * dr);
+    double qr = hr + tr, qi = hi + ti;
+    double ur = (double)n * qr - (whr * dr - whi * di);
+    double ui = (double)n * qi - (whr * di + whi * dr);
+    double lr = log2(r);
+    out->lp = (double)n * lr + log2(hypot(qr, qi));
+    out->ld = (double)(n - 1) * lr + log2(hypot(ur, ui));
+    out->lab = (double)n * lr + log2(A);
+    *leb = out->lab + lfac;
+    int ez; (void)frexp(r, &ez);
+    double zsr = ldexp(zhr, -ez), zsi = ldexp(zhi, -ez);
+    Dpe P = { zsr * qr - zsi * qi, zsr * qi + zsi * qr, ez }, D = { ur, ui, 0 };
+    if (ur == 0.0 && ui == 0.0) { out->N.re = out->N.im = 0.0; out->N.e = 0; }
+    else { dpe_norm(&P); dpe_norm(&D); dpe_div(&P, &D, &out->N); }
 }
 
 /* MPFR Clenshaw evaluation of p(z) and p'(z) at z = x + i y, precision P.
@@ -260,15 +465,6 @@ static void ad_mp_to_dpe(mpfr_srcptr re, mpfr_srcptr im, Dpe* out) {
     out->e = e;
 }
 
-/* N = p / d as DPE (d != 0). */
-static void dpe_div(const Dpe* p, const Dpe* d, Dpe* out) {
-    double den = d->re * d->re + d->im * d->im;
-    out->re = (p->re * d->re + p->im * d->im) / den;
-    out->im = (p->im * d->re - p->re * d->im) / den;
-    out->e = p->e - d->e;
-    dpe_norm(out);
-}
-
 /* ------------------------------------------------------------------ *
  *  Newton-polygon starting points (Bini 1996), on log2|c_k|.
  * ------------------------------------------------------------------ */
@@ -299,7 +495,7 @@ static int ad_initial_points(const AdState* st, double* zr, double* zi) {
         int dk = kk[ib] - kk[ia];
         if (dk <= 0) continue;
         double l2r = (lk[ia] - lk[ib]) / (double)dk;
-        if (l2r > 900.0 || l2r < -900.0) { ok = 0; break; }
+        if (l2r > AD_MAXL2R || l2r < -AD_MAXL2R) { ok = 0; break; }
         double r = exp2(l2r);
         double ph = 2.0 * M_PI * (double)e / (double)n;
         for (int t = 0; t < dk && idx < n; t++) {
@@ -333,7 +529,15 @@ static void ad_repulsion(int n, int i, const double* zr, const double* zi,
             mpfr_clear(a);
             m2 = dr * dr + di * di;
         }
-        if (m2 == 0.0 || !isfinite(m2)) continue;
+        if (!(m2 >= 0x1p-1000 && m2 <= 0x1p1000)) {
+            /* |z_i - z_j| beyond the range where its square is a normal
+             * double (iterates near 2^+-500 and beyond): scale first. */
+            double sc = fabs(dr) > fabs(di) ? fabs(dr) : fabs(di);
+            if (sc == 0.0 || !isfinite(sc)) continue;
+            double ur = dr / sc, ui = di / sc, um = (ur * ur + ui * ui) * sc;
+            ar += ur / um; ai -= ui / um;
+            continue;
+        }
         ar += dr / m2; ai -= di / m2;
     }
     *sr = ar; *si = ai;
@@ -425,7 +629,7 @@ static int ad_real_walk(AdState* st, long T, mpfr_prec_t Tp, mpfr_t* rr) {
         if (v > lB) lB = v;
     }
     lB += 1.0;
-    if (!(lB < 900.0 && lB > -900.0)) return 0;
+    if (!(lB < AD_MAXL2R && lB > -AD_MAXL2R)) return 0;
 
     mpfr_t x, p, d, h, a, G, g, hh;
     mpfr_prec_t Pc = Tp + 64;                       /* step arithmetic   */
@@ -578,6 +782,63 @@ static int ad_real_walk(AdState* st, long T, mpfr_prec_t Tp, mpfr_t* rr) {
     return found;
 }
 
+/* Spread of the scaled coefficient exponents  max - min of e_k + sig k. */
+static long ad_spread(const AdState* st, long sig) {
+    long mn = LONG_MAX, mx = LONG_MIN;
+    for (int k = 0; k <= st->n; k++) {
+        if (st->cm[k] == 0.0) continue;
+        long e = st->ce[k] + sig * (long)k;
+        if (e < mn) mn = e;
+        if (e > mx) mx = e;
+    }
+    return mx - mn;
+}
+
+/* log2 of the smallest and largest Newton-polygon radius of p(2^sig y):
+ * the slopes of the upper convex hull of (k, log2 |c_k| + sig k). */
+static bool ad_radius_range(const AdState* st, long sig, double* rmin, double* rmax) {
+    int n = st->n, np = 0, hn = 0;
+    double* lk = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+    int* kk = (int*)malloc(sizeof(int) * (size_t)(n + 1));
+    int* hull = (int*)malloc(sizeof(int) * (size_t)(n + 1));
+    for (int k = 0; k <= n; k++) {
+        if (st->cm[k] == 0.0) continue;
+        lk[np] = log2(fabs(st->cm[k])) + (double)(st->ce[k] + sig * (long)k);
+        kk[np] = k; np++;
+    }
+    for (int i = 0; i < np; i++) {
+        while (hn >= 2) {
+            int a = hull[hn - 2], b = hull[hn - 1];
+            double cross = (double)(kk[b] - kk[a]) * (lk[i] - lk[a])
+                         - (lk[b] - lk[a]) * (double)(kk[i] - kk[a]);
+            if (cross >= 0.0) hn--; else break;
+        }
+        hull[hn++] = i;
+    }
+    bool any = false;
+    *rmin = INFINITY; *rmax = -INFINITY;
+    for (int e = 0; e + 1 < hn; e++) {
+        int ia = hull[e], ib = hull[e + 1];
+        double l2r = (lk[ia] - lk[ib]) / (double)(kk[ib] - kk[ia]);
+        if (l2r < *rmin) *rmin = l2r;
+        if (l2r > *rmax) *rmax = l2r;
+        any = true;
+    }
+    free(lk); free(kk); free(hull);
+    return any;
+}
+
+static void ad_state_free(AdState* st) {
+    for (int l = 0; l < st->nlev; l++) {
+        if (!st->lev[l].c) continue;
+        for (int k = 0; k <= st->n; k++) mpfr_clear(st->lev[l].c[k]);
+        free(st->lev[l].c);
+    }
+    free(st->lev);
+    free(st->cm); free(st->acm); free(st->ce);
+    free(st->dc); free(st->dl); free(st->dac);
+}
+
 /* ------------------------------------------------------------------ *
  *  Driver
  * ------------------------------------------------------------------ */
@@ -598,6 +859,84 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
         st.cm[k] = m; st.acm[k] = fabs(m); st.ce[k] = e;
     }
     st.log2n2 = log2(8.0 * (double)n * (double)n);
+
+    /* Cap on the evaluation precision (phase 2), from the coefficient sizes
+     * as given (before the exponent scaling below). */
+    double maxbits = 0.0;
+    for (int k = 0; k <= n; k++) {
+        double b = (st.cm[k] != 0.0) ? (double)st.ce[k] : 0.0;
+        if (b > maxbits) maxbits = b;
+    }
+
+    /* Exponent scaling x = 2^sig y: the power of two that minimises the
+     * spread of the coefficient exponents e_k + sig k (a convex, piecewise
+     * linear function of sig; integer ternary search).  It centres the
+     * Newton polygon on the unit circle, so a single-scale polynomial
+     * (1.*^200 x^2 - 1.*^-200) has its roots at modulus ~1 and
+     * coefficients of one size; scaling by a power of two is exact. */
+    {
+        long emn = LONG_MAX, emx = LONG_MIN;
+        for (int k = 0; k <= n; k++) {
+            if (st.cm[k] == 0.0) continue;
+            if (st.ce[k] < emn) emn = st.ce[k];
+            if (st.ce[k] > emx) emx = st.ce[k];
+        }
+        /* spread(sig) >= |sig| n - spread(0): beyond 2 spread(0)/n + 1 no
+         * sig can beat sig = 0. */
+        long range = (emx - emn) * 2 / n + 1;
+        long lo = -range, hi = range;
+        while (hi - lo > 2) {
+            long m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+            if (ad_spread(&st, m1) <= ad_spread(&st, m2)) hi = m2; else lo = m1;
+        }
+        long best = 0, bs = ad_spread(&st, 0);
+        for (long sg = lo; sg <= hi; sg++) {
+            long sp = ad_spread(&st, sg);
+            if (sp < bs) { bs = sp; best = sg; }
+        }
+        /* The double and DPE phases hold iterates as doubles of modulus at
+         * most 2^AD_MAXL2R: if the Newton-polygon radii at this scaling
+         * leave that range, centre them instead (a multi-scale polynomial,
+         * roots from 2^-200 to 2^1000). */
+        double rmin, rmax;
+        if (ad_radius_range(&st, best, &rmin, &rmax)
+            && (rmax > AD_MAXL2R || rmin < -AD_MAXL2R))
+            best += (long)floor(0.5 * (rmin + rmax) + 0.5);
+        st.sig = best;
+        if (best != 0)
+            for (int k = 0; k <= n; k++) if (st.cm[k] != 0.0) st.ce[k] += best * (long)k;
+    }
+
+    /* Double mode when the scaled coefficients fit one double exponent range
+     * (see ad_eval_dbl). */
+    {
+        long emn = LONG_MAX, emx = LONG_MIN;
+        for (int k = 0; k <= n; k++) {
+            if (st.cm[k] == 0.0) continue;
+            if (st.ce[k] < emn) emn = st.ce[k];
+            if (st.ce[k] > emx) emx = st.ce[k];
+        }
+        if (emx - emn <= 1000) {
+            st.dmode = 1;
+            st.demax = emx;
+            st.dc = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            st.dl = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            st.dac = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+            mpfr_t v; mpfr_init2(v, 160);
+            for (int k = 0; k <= n; k++) {
+                if (st.cm[k] == 0.0) { st.dc[k] = st.dl[k] = st.dac[k] = 0.0; continue; }
+                st.dc[k] = ldexp(st.cm[k], (int)(st.ce[k] - emx));
+                /* lo part: the rest of c_k 2^(sig k - emx) (to 160 bits; the
+                 * remainder is far below the compensated bound) */
+                mpfr_set_z(v, coef[k], MPFR_RNDN);
+                mpfr_mul_2si(v, v, st.sig * (long)k - emx, MPFR_RNDN);
+                mpfr_sub_d(v, v, st.dc[k], MPFR_RNDN);
+                st.dl[k] = mpfr_get_d(v, MPFR_RNDN);
+                st.dac[k] = fabs(st.dc[k]);
+            }
+            mpfr_clear(v);
+        }
+    }
 
     long T = target_bits;
     double tolu = -(double)(T + 2);      /* log2 relative uncertainty bound  */
@@ -633,13 +972,7 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
         if (!okp) {
             for (int i = 0; i < n; i++) { mpfr_clear(xr[i]); mpfr_clear(xi[i]); }
             free(xr); free(xi); free(zr); free(zi); free(done); free(frozen);
-            for (int l = 0; l < st.nlev; l++) {
-                if (!st.lev[l].c) continue;
-                for (int k = 0; k <= n; k++) mpfr_clear(st.lev[l].c[k]);
-                free(st.lev[l].c);
-            }
-            free(st.lev);
-            free(st.cm); free(st.acm); free(st.ce);
+            ad_state_free(&st);
             return -1;
         }
     }
@@ -655,15 +988,22 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
         int active = 0;
         for (int i = 0; i < n; i++) {
             if (done[i] || frozen[i]) continue;
-            Dpe p, d, N, w;
-            ad_eval_dpe(&st, zr[i], zi[i], &p, &d);
-            double za = hypot(zr[i], zi[i]);
-            double lab = ad_log2_absbound(&st, za);
-            double lp = dpe_log2abs(&p), ld = dpe_log2abs(&d);
+            Dpe N = { 0.0, 0.0, 0 }, w;
+            double lab, lp, ld;
+            if (st.dmode) {
+                AdEval ev;
+                ad_eval_dbl(&st, zr[i], zi[i], &ev);
+                N = ev.N; lp = ev.lp; ld = ev.ld; lab = ev.lab;
+            } else {
+                Dpe p, d;
+                ad_eval_dpe(&st, zr[i], zi[i], &p, &d);
+                lab = ad_log2_absbound(&st, hypot(zr[i], zi[i]));
+                lp = dpe_log2abs(&p); ld = dpe_log2abs(&d);
+                if (ld != -INFINITY) dpe_div(&p, &d, &N);
+            }
             double leb = lab + u_dpe;
             if (lp <= leb + 1.0 || ld == -INFINITY) { frozen[i] = 1; continue; }
             active++;
-            dpe_div(&p, &d, &N);
             double sr, si;
             ad_repulsion(n, i, zr, zi, NULL, NULL, &sr, &si);
             ad_aberth_corr(&N, sr, si, &w);
@@ -678,7 +1018,6 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
         if (active == 0) break;
     }
 
-    /* ---- 2. Multiprecision phase. ---- */
     mpfr_prec_t* P = (mpfr_prec_t*)malloc(sizeof(mpfr_prec_t) * (size_t)n);
     int* iters = (int*)calloc((size_t)n, sizeof(int));
     for (int i = 0; i < n; i++) {
@@ -688,14 +1027,73 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
         }
         P[i] = 64;
     }
+
+    /* ---- 1b. Compensated phase (double mode).  The DPE/double phase leaves
+     * each root at the double rounding level, short of the T + 6 bits it
+     * must be certified to.  One or two Aberth steps from a double-double
+     * iterate, with p evaluated by compensated Horner (an error ~n^2 u^2 A,
+     * as if in twice the precision), certify every root whose condition
+     * leaves room under that bound -- in double arithmetic, where the MPFR
+     * phase needed two or three ~100-bit evaluations a root.  A root it
+     * cannot certify (ill-conditioned, clustered, or stalling) continues
+     * in the MPFR phase from the double-double iterate. ---- */
+    double lfac_c = log2(32.0 * (double)n * (double)n + 8.0 * (double)n + 64.0) - 106.0;
+    if (st.dmode && -lfac_c - (double)(T + 2) >= 8.0) {
+        double* fwd = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+        double* fwdl = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+        double* fwda = (double*)malloc(sizeof(double) * (size_t)(n + 1));
+        for (int k = 0; k <= n; k++) {
+            fwd[k] = st.dc[n - k]; fwdl[k] = st.dl[n - k]; fwda[k] = st.dac[n - k];
+        }
+        double lnd = log2((double)n * (double)n + 1.0) - 53.0;   /* p' bound */
+        for (int i = 0; i < n; i++) {
+            if (done[i]) continue;
+            double zhr = zr[i], zhi = zi[i], zlr = 0.0, zli = 0.0;
+            double prev_rel = INFINITY;
+            int ok = 0;
+            for (;;) {
+                AdEval ev; double leb;
+                ad_eval_comp(&st, fwd, fwdl, fwda, zhr, zhi, zlr, zli, &ev, &leb);
+                double lz = log2(hypot(zhr, zhi));
+                if (!(ev.ld > ev.lab - lz + lnd + 8.0)) break;   /* p' unresolved */
+                if (ev.lp <= leb + 8.0) {
+                    if (leb - ev.ld - lz <= tolu) ok = 1;
+                    break;
+                }
+                double sr, si;
+                ad_repulsion(n, i, zr, zi, NULL, NULL, &sr, &si);
+                Dpe w;
+                ad_aberth_corr(&ev.N, sr, si, &w);
+                int we = (int)(w.e > 1100 ? 1100 : w.e < -1100 ? -1100 : w.e);
+                double wr = ldexp(w.re, we), wi = ldexp(w.im, we);
+                if (!isfinite(wr) || !isfinite(wi)) break;
+                double h, l;
+                ad_two_sum(zhr, -wr, &h, &l); l += zlr;
+                zhr = h + l; zlr = l - (zhr - h);
+                ad_two_sum(zhi, -wi, &h, &l); l += zli;
+                zhi = h + l; zli = l - (zhi - h);
+                zr[i] = zhr; zi[i] = zhi;
+                /* The step size certifies only through the Newton quotient:
+                 * a small Aberth step 1/(1/N - S) can also mean a large
+                 * repulsion (an iterate crowded by others, not at a root). */
+                double lw = dpe_log2abs(&w), lN = dpe_log2abs(&ev.N);
+                double rel = (lw > lN ? lw : lN) - lz;
+                if (rel <= tolw && leb - ev.ld - lz <= tolu) { ok = 1; break; }
+                if (!(rel < prev_rel - 2.0)) break;              /* stalling */
+                prev_rel = rel;
+            }
+            mpfr_set_d(xr[i], zhr, MPFR_RNDN); mpfr_add_d(xr[i], xr[i], zlr, MPFR_RNDN);
+            mpfr_set_d(xi[i], zhi, MPFR_RNDN); mpfr_add_d(xi[i], xi[i], zli, MPFR_RNDN);
+            if (ok) done[i] = 1;
+            else P[i] = 128;      /* the compensated evaluation did not suffice */
+        }
+        free(fwd); free(fwdl); free(fwda);
+    }
+
+    /* ---- 2. Multiprecision phase. ---- */
     /* Cap on the evaluation precision: far beyond any cancellation an integer
      * polynomial of this size can exhibit (Mahler-type separation bounds are
      * O(n (log n + coefficient bits))). */
-    double maxbits = 0.0;
-    for (int k = 0; k <= n; k++) {
-        double b = (st.cm[k] != 0.0) ? (double)st.ce[k] : 0.0;
-        if (b > maxbits) maxbits = b;
-    }
     double pcap_d = 4.0 * ((double)n * (log2((double)n) + 2.0) + 2.0 * maxbits) + (double)T + 256.0;
     if (pcap_d > 4.0e6) pcap_d = 4.0e6;
     mpfr_prec_t Pcap = (mpfr_prec_t)pcap_d;
@@ -757,8 +1155,8 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
             }
             zr[i] = mpfr_get_d(xr[i], MPFR_RNDN);
             zi[i] = mpfr_get_d(xi[i], MPFR_RNDN);
-            double lw = dpe_log2abs(&w);
-            double rel = lw - lz;
+            double lw = dpe_log2abs(&w), lN = dpe_log2abs(&N);
+            double rel = (lw > lN ? lw : lN) - lz;   /* see the compensated phase */
             double lunc = leb - ld - lz;         /* log2 relative uncertainty */
             if (rel <= tolw && lunc <= tolu) { done[i] = 1; remaining--; continue; }
             /* Precision for the next step: enough for ~24 correct bits of the
@@ -777,19 +1175,14 @@ int nr_aberth_exact(const mpz_t* coef, int n, long target_bits,
     mpfr_clears(pr, pi, dr, di, (mpfr_ptr)0);
 
     for (int i = 0; i < n; i++) {
-        mpfr_set(roots[i].re, xr[i], MPFR_RNDN);
-        mpfr_set(roots[i].im, xi[i], MPFR_RNDN);
+        /* x = 2^sig y, exactly. */
+        mpfr_mul_2si(roots[i].re, xr[i], st.sig, MPFR_RNDN);
+        mpfr_mul_2si(roots[i].im, xi[i], st.sig, MPFR_RNDN);
         mpfr_clear(xr[i]); mpfr_clear(xi[i]);
     }
     free(xr); free(xi); free(P); free(iters);
-    for (int l = 0; l < st.nlev; l++) {
-        if (!st.lev[l].c) continue;
-        for (int k = 0; k <= n; k++) mpfr_clear(st.lev[l].c[k]);
-        free(st.lev[l].c);
-    }
-    free(st.lev);
     free(zr); free(zi); free(done); free(frozen);
-    free(st.cm); free(st.acm); free(st.ce);
+    ad_state_free(&st);
     return 0;
 }
 

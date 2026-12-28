@@ -518,6 +518,53 @@ static void test_multiple_roots(void) {
     ASSERT_TRUE("Length[Union[x /. NSolve[N[Expand[Product[x - k, {k, 20}]]] == 0, x]]] == 20");
 }
 
+/* Item: the double / compensated phases of the adaptive engine.  Every
+ * machine root of high-degree dense polynomials (exact, machine, complex-
+ * rooted) must agree with the 40-digit solve to a few ulps. */
+static bool machine_matches_wp(const char* poly, int n, const char* tol) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+        "Module[{p = %s, a, b}, a = x /. NSolve[p == 0, x]; "
+        "b = x /. NSolve[Rationalize[p, 0] == 0, x, WorkingPrecision -> 40]; "
+        "Length[a] == %d && Max[Table[Min[Abs[a[[i]] - b]]/Abs[a[[i]]], {i, %d}]] < %s]",
+        poly, n, n, tol);
+    return lang_true(buf);
+}
+
+static void test_dense_high_degree_certified(void) {
+    ASSERT_MSG(machine_matches_wp("Sum[(Mod[k 7919 + 13, 201] - 100) x^k, {k, 0, 400}]", 400, "10^-15"),
+               "dense integer degree 400");
+    ASSERT_MSG(machine_matches_wp("Sum[N[Mod[k 7919 + 13, 201] - 100] x^k, {k, 0, 200}]", 200, "10^-15"),
+               "dense machine degree 200");
+    ASSERT_MSG(machine_matches_wp("Sum[(Mod[k^2 31 + 7, 1009] - 504) 2^(Mod[k, 5] 40) x^k, {k, 0, 150}]", 150, "10^-15"),
+               "dense degree 150, coefficients 2^0..2^160");
+    /* The same at 30 digits: past the compensated phase, the MPFR phase. */
+    ASSERT_TRUE("Module[{p = Sum[(Mod[k 7919 + 13, 201] - 100) x^k, {k, 0, 100}], a, b}, "
+                "a = x /. NSolve[p == 0, x, WorkingPrecision -> 30]; "
+                "b = x /. NSolve[p == 0, x, WorkingPrecision -> 60]; "
+                "Length[a] == 100 && Max[Table[Min[Abs[a[[i]] - b]]/Abs[a[[i]]], {i, 100}]] < 10^-29]");
+}
+
+/* Item: a binomial a x^m + b in closed form (roots of unity times a
+ * radius), exact and complex coefficients, axis roots exactly on the axis. */
+static void test_binomial_closed_form(void) {
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^1000 - 1 == 0, x]}, Length[r] == 1000 && "
+                "Count[r, _Real] == 2 && Max[Abs[r^1000 - 1]] < 10^-12 && "
+                "Length[Union[Round[Arg[r] 500/Pi]]] == 1000]");
+    ASSERT_TRUE("Module[{r = x /. NSolve[x^2000 - 3 == 0, x]}, Length[r] == 2000 && "
+                "Max[Abs[r^2000/3 - 1]] < 10^-12 && Max[Abs[Abs[r] - 3^(1/2000)]] < 10^-15]");
+    ASSERT_TRUE("(List @@ NRoots[x^6 - 64 == 0, x])[[All, 2]] == "
+                "{-2., 2., -1. - Sqrt[3.] I, -1. + Sqrt[3.] I, 1. - Sqrt[3.] I, 1. + Sqrt[3.] I}");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[x^4 + 16 == 0, x])[[All, 2]]}, Max[Abs[r^4 + 16]] < 10^-13]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[x^4 - I == 0, x])[[All, 2]]}, Length[r] == 4 && Max[Abs[r^4 - I]] < 10^-14]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[2 x^3 + 54 == 0, x, PrecisionGoal -> 30])[[All, 2]]}, "
+                "r[[1]] == -3 && Max[Abs[r^3 + 27]] < 10^-27]");
+    ASSERT_TRUE("Module[{r = (List @@ NRoots[x^5 (x^3 - 8) == 0, x])[[All, 2]]}, "
+                "Count[r, 0.] == 5 && MemberQ[r, 2.] && Length[r] == 8]");
+    ASSERT_TRUE("Length[NSolve[x^999 - 1 == 0, x, Reals]] == 1");
+    ASSERT_TRUE("NSolve[x^1000 + 1 == 0, x, Reals] === {}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -546,6 +593,8 @@ int main(void) {
     TEST(test_mixed_high_degree);
     TEST(test_extreme_root_scales);
     TEST(test_multiple_roots);
+    TEST(test_dense_high_degree_certified);
+    TEST(test_binomial_closed_form);
 
     printf("All nroots_tests passed.\n");
     return 0;

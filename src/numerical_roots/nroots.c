@@ -474,6 +474,71 @@ static int nr_companion_machine(const NrPoly* p, ncpx* roots, mpfr_prec_t wp) {
     return 0;
 }
 
+/* The m roots of the binomial  a x^m + b  (a, b != 0) in closed form:
+ * x_k = R exp(i (phi + 2 pi k) / m),  R = |b/a|^(1/m),  phi = arg(-b/a),
+ * k = 0..m-1, each formed at wp + 32 bits from MPFR's correctly rounded
+ * root and sin/cos -- relative error a few 2^-(wp+32), so certified to any
+ * target below wp.  For real a, b the angle is pi t / m with an integer t
+ * (t = 2k, or 2k + 1 when -b/a < 0), and a root on an axis (t = 0 or m:
+ * real; 2t = m or 3m: imaginary) is set exactly there.  O(m) where an
+ * iterative solver is O(m^2) a sweep (x^2000 - 3). */
+static void nr_binomial_roots(const ncpx* a, const ncpx* b, int m, ncpx* out,
+                              mpfr_prec_t wp) {
+    mpfr_prec_t hp = wp + 32;
+    ncpx q; ncpx_init(&q, hp);
+    ncpx_div(&q, b, a, hp);
+    ncpx_neg(&q, &q);                                   /* -b/a */
+    mpfr_t R, phi, ang, sn, cs, pi;
+    mpfr_inits2(hp, R, phi, ang, sn, cs, pi, (mpfr_ptr)0);
+    ncpx_abs(R, &q);
+    mpfr_rootn_ui(R, R, (unsigned long)m, MPFR_RNDN);
+    mpfr_const_pi(pi, MPFR_RNDN);
+    bool real_q = mpfr_zero_p(q.im) != 0;
+    bool neg_q = real_q && mpfr_sgn(q.re) < 0;
+    if (!real_q) ncpx_arg(phi, &q);
+    for (int k = 0; k < m; k++) {
+        if (real_q) {
+            long t = 2L * k + (neg_q ? 1 : 0);          /* angle = pi t / m */
+            if (t % m == 0) {                           /* on the real axis */
+                mpfr_set(out[k].re, R, MPFR_RNDN);
+                if ((t / m) % 2) mpfr_neg(out[k].re, out[k].re, MPFR_RNDN);
+                mpfr_set_zero(out[k].im, 1);
+                continue;
+            }
+            if ((2 * t) % m == 0) {                     /* imaginary axis */
+                mpfr_set_zero(out[k].re, 1);
+                mpfr_set(out[k].im, R, MPFR_RNDN);
+                if (((2 * t) / m) % 4 == 3) mpfr_neg(out[k].im, out[k].im, MPFR_RNDN);
+                continue;
+            }
+            mpfr_mul_si(ang, pi, t, MPFR_RNDN);
+            mpfr_div_ui(ang, ang, (unsigned long)m, MPFR_RNDN);
+        } else {
+            mpfr_mul_si(ang, pi, 2L * k, MPFR_RNDN);
+            mpfr_add(ang, ang, phi, MPFR_RNDN);
+            mpfr_div_ui(ang, ang, (unsigned long)m, MPFR_RNDN);
+        }
+        mpfr_sin_cos(sn, cs, ang, MPFR_RNDN);
+        mpfr_mul(out[k].re, R, cs, MPFR_RNDN);
+        mpfr_mul(out[k].im, R, sn, MPFR_RNDN);
+    }
+    mpfr_clears(R, phi, ang, sn, cs, pi, (mpfr_ptr)0);
+    ncpx_clear(&q);
+}
+
+/* Is p (deg >= 1) a binomial c_n x^n + c_lo x^lo?  Sets *lo. */
+static bool nr_is_binomial(const NrPoly* p, int* lo) {
+    int n = p->deg, l = -1;
+    for (int k = 0; k < n; k++) {
+        if (mpfr_zero_p(p->c[k].re) && mpfr_zero_p(p->c[k].im)) continue;
+        if (l >= 0) return false;
+        l = k;
+    }
+    if (l < 0) return false;
+    *lo = l;
+    return true;
+}
+
 /* ------------------------------------------------------------------ *
  *  Engine dispatch with trailing-zero (x^m) deflation.
  *  `roots` is caller-owned, length p->deg, every cell ncpx_init'd at wp.
@@ -504,8 +569,13 @@ static int nr_solve(const NrPoly* p, NrMethod method, int max_iter,
     if (r.deg >= 1) {
         /* Automatic machine-precision request: LAPACK companion first
          * (numpy.roots), falling back to the MPFR engine on any refusal. */
-        int done = 0;
-        if (want_machine && (method == NR_AUTO || method == NR_COMPANION)) {
+        int done = 0, lo = 0;
+        if (r.deg >= 2 && (method == NR_AUTO || method == NR_ABERTH)
+            && nr_is_binomial(&r, &lo) && lo == 0) {
+            nr_binomial_roots(&r.c[r.deg], &r.c[0], r.deg, roots, wp);
+            done = 1;
+        }
+        if (!done && want_machine && (method == NR_AUTO || method == NR_COMPANION)) {
             if (nr_companion_machine(&r, roots, wp) == 0) done = 1;
         }
         if (!done) {
@@ -736,6 +806,20 @@ static int nr_solve_exact(const ZUPoly* zp, NrMethod method, int max_iter,
             int z0 = 0;
             while (z0 < di && mpz_sgn(facs[k]->c[z0]) == 0) z0++;
             int unc = 0;
+            int nz = 0;     /* nonzero coefficients above c_z0 */
+            for (int j = z0 + 1; j <= di && nz < 2; j++)
+                if (mpz_sgn(facs[k]->c[j]) != 0) nz++;
+            if (di - z0 >= 2 && nz == 1) {
+                /* a x^m + b: closed form (squarefree, so z0 <= 1). */
+                ncpx a, b;
+                ncpx_init(&a, wp); ncpx_init(&b, wp);
+                mpfr_set_z(a.re, facs[k]->c[di], MPFR_RNDN);
+                mpfr_set_z(b.re, facs[k]->c[z0], MPFR_RNDN);
+                mpfr_set_zero(a.im, 1); mpfr_set_zero(b.im, 1);
+                nr_binomial_roots(&a, &b, di - z0, fr, wp);
+                ncpx_clear(&a); ncpx_clear(&b);
+                frc = 0;
+            } else
             frc = (di - z0 >= 1)
                 ? nr_aberth_exact((const mpz_t*)(facs[k]->c + z0), di - z0,
                                   target_bits, fr, wp, &unc)
