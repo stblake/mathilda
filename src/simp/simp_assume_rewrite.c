@@ -932,6 +932,14 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
     if (!e) return NULL;
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
 
+    /* Pre-order rows of the Gamma family's relation table (Abs[Gamma[w]]^2,
+     * which the complex-part rewrite of the inner Abs would otherwise
+     * expand first). */
+    {
+        Expr* pre = gamma_cond_rewrite_pre(e, ctx);
+        if (pre) { *changed = 1; return pre; }
+    }
+
     size_t n = e->data.function.arg_count;
     Expr** args = (Expr**)calloc(n ? n : 1, sizeof(Expr*));
     for (size_t i = 0; i < n; i++)
@@ -942,6 +950,14 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
     if (node->data.function.head->type != EXPR_SYMBOL) return node;
     const char* h = node->data.function.head->data.symbol.name;
     size_t nn = node->data.function.arg_count;
+
+    /* The Gamma family's conditional relation table (Gamma[a, 0] -> Gamma[a]
+     * for Re a > 0, Log[Gamma[x]] -> LogGamma[x] for x > 0, ...): see
+     * simp_sf_gamma_cond.c.  Each row only ever shrinks the call. */
+    {
+        Expr* out = gamma_cond_rewrite(node, ctx);
+        if (out) { expr_free(node); *changed = 1; return out; }
+    }
 
     if (nn == 1) {
         Expr* a0 = node->data.function.args[0];
@@ -1750,9 +1766,6 @@ Expr* apply_assumption_rules(const Expr* input, const AssumeCtx* ctx) {
         /* HeavisideTheta[x], UnitStep[x] -> 1 for x > 0 (HeavisideTheta#1) */
         SEP(); EMIT("HeavisideTheta[%s] :> 1", x);
         SEP(); EMIT("UnitStep[%s] :> 1", x);
-        /* Gamma[x, 0] -> Gamma[x]  for x > 0 (Re x > 0; the builtin keeps
-         * Gamma[x, 0] for a symbolic x, as the reference does) */
-        SEP(); EMIT("Gamma[%s, 0] :> Gamma[%s]", x, x);
         /* Arg[x] -> 0  for x > 0 (positive real) */
         SEP(); EMIT("Arg[%s] :> 0", x);
         /* Conjugate[x] -> x  for x > 0 (x is real) */

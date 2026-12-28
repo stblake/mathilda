@@ -834,6 +834,43 @@ sign (`Log[2 Sec[x] - 2 Tan[x]] -> Log[2] - ArcTanh[Sin[x]]`), matching whicheve
 factored or distributed form the pipeline produces; a symbolic or negative
 coefficient, or an unequal pair, is left untouched (no branch is crossed).
 
+**Gamma-family relation tables** (issue #284, v0.7494). `Simplify` and
+`FullSimplify` carry two tables for the Gamma family. Both are derived in
+[`docs/design/simp_special_functions.md`](../../design/simp_special_functions.md),
+§3.5–3.9.
+
+- **Conditional table** (`src/simp/simp_sf_gamma_cond.c`). Each row is an
+  evaluation that holds only where its condition holds, and it fires only when
+  the assumptions **prove** that condition. Arguments may be compound and the
+  condition may be stated on `Re`:
+  - `Gamma[a, 0] → Gamma[a]` and `GammaRegularized[a, 0] → 1`, for Re a > 0;
+  - `GammaRegularized[a, 0, z] → 1 − GammaRegularized[a, z]`, for Re a > 0;
+  - `BetaRegularized[0, a, b] → 0` (Re a > 0) and `BetaRegularized[1, a, b] → 1` (Re b > 0);
+  - `Log[Gamma[x]] → LogGamma[x]`, for x > 0;
+  - `InverseGammaRegularized[a, GammaRegularized[a, z]] → z`, for a, z > 0;
+  - `InverseBetaRegularized[BetaRegularized[z, a, b], a, b] → z`, for 0 < z < 1 and a, b > 0;
+  - the right inverses (`GammaRegularized[a, InverseGammaRegularized[a, s]] → s`), with no condition;
+  - Schwarz reflection `Conjugate[f[w]] → f[Conjugate[w]]` and `Abs[f[w]]^2 → f[w] f[Conjugate[w]]`, over real symbols, for the meromorphic heads that are real on the real axis (`Gamma`, `Pochhammer`, `Beta`, `Factorial`, `Binomial`, `BarnesG`, `PolyGamma[k, ·]`). The `Abs` form is kept only when the product then collapses.
+
+  `FullSimplify[Gamma[1 + a, 0], a > 0]` is `Gamma[1 + a]`,
+  `FullSimplify[Gamma[x, 0], Re[x] > 0]` is `Gamma[x]`, and
+  `FullSimplify[Abs[Gamma[1/2 + I y]]^2, Element[y, Reals]]` is `Pi Sech[Pi y]`.
+  `Refine[Abs[Gamma[I y]]^2, Element[y, Reals]]` gives `Pi Csch[Pi y]/y`;
+  `Simplify` keeps the input there, because the result scores higher.
+- **Equivalences in the special-function engine.** These are scored, so each is kept only when it simplifies:
+  - **Regularized forms:** `Gamma[a, z]/Gamma[a] ↔ GammaRegularized[a, z]` and `Beta[z, a, b]/Beta[a, b] ↔ BetaRegularized[z, a, b]`; the symmetry `BetaRegularized[z, a, b] + BetaRegularized[1 − z, b, a] = 1`; and the generalized forms `Beta[z0, z1, a, b]` and `GammaRegularized[a, z0, z1]`.
+  - **Incomplete-Beta lattice:** recurrences in both parameters, so `Beta[z, a + 1, b] + Beta[z, a, b + 1]` is `Beta[z, a, b]`.
+  - **Recurrences for `Hyperfactorial` and `Subfactorial`.**
+  - **`Factorial2` with an argument of known parity:** `Factorial2[2 n + 1]/Factorial2[2 n − 1]` is `1 + 2 n` for integer n.
+  - **LogGamma:** `E^(k LogGamma[z]) → Gamma[z]^k`, and the reflection `LogGamma[w] + LogGamma[1 − w] → Log[Pi Csc[Pi w]]` for 0 < w < 1.
+  - **Upper negation for an integer index:** `Pochhammer[x, n] = (−1)^n Pochhammer[1 − x − n, n]` and `Binomial[x, k] = (−1)^k Binomial[k − x − 1, k]`.
+  - **Beta refold across a shifted basis:** `Beta[a + 1, b] + Beta[a, b + 1]` is `Beta[a, b]`.
+
+The final consolidation sweep accepts a tie in complexity only when it adds no
+`Times` node. `FullSimplify[Gamma[1 + a]]` therefore stays `Gamma[1 + a]`,
+where it used to become `a Gamma[a]`, while `x Gamma[x]` still folds to
+`Gamma[1 + x]`.
+
 One transformation is always passed, whatever the heads: the **separable
 stage** (v0.6178), which offers a multivariate exact polynomial as a minimal sum
 of separable products through `SeparablePolynomialDecomposition` (see its

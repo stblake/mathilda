@@ -217,9 +217,17 @@ ExpForm[expr_] := If[FreeQ[expr, Sin | Cos | Tan | Cot | Sec | Csc |
    function -- before evaluation. We therefore avoid Module locals inside those
    nested pure functions, which would NOT close over them, and recompute
    score[r] inline instead. *)
+(* A tie is a re-packaging, so it must move in the consolidating direction:
+   a strictly simpler candidate is always taken, an equal one only when it
+   does not add Times nodes (x Gamma[x] -> Gamma[1 + x] folds a factor in;
+   the search's own lowering rule Gamma[1 + a] -> a Gamma[a] would split one
+   out, which turned FullSimplify[Gamma[1 + a]] into a Gamma[a]). *)
+TimesCount[e_] := Count[e, _Times, {0, Infinity}, Heads -> False];
 Consolidate[r_, fns_, score_] := Module[{cands},
     cands = Select[Map[Function[f, f[r]], fns],
-                   (UnsameQ[#, r] && score[#] <= score[r])&];
+                   (UnsameQ[#, r] &&
+                    (score[#] < score[r] ||
+                     (score[#] == score[r] && TimesCount[#] <= TimesCount[r])))&];
     If[cands === {}, r, First[cands]]
 ];
 

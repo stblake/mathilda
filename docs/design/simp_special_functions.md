@@ -227,6 +227,139 @@ right-hand side), and `m = 2` is Legendre's duplication formula. It is applied t
 heuristic expansion (one Gamma becomes m), not a decision procedure, and is
 attempted for `m ≤ 16`.
 
+### 3.5 The conditional relation table (`simp_sf_gamma_cond.c`)
+
+Some relations of the family are **evaluations** that hold only on part of
+the parameter space. Each such row only ever shrinks the call, so it needs no
+scoring: it fires exactly when its condition is **proved** from the
+assumptions, and an undecided condition leaves the call alone. The table is
+consulted in three places:
+
+- the bottom-up structural walker of `simp_assume_rewrite.c`, so it runs under
+  `Refine`, `Simplify` and `FullSimplify` with assumptions;
+- the final assumption pass of `Simplify`, so a bare input such as
+  `GammaRegularized[a, 0]` is not lost by the search;
+- a pass of the engine (`pass_cond_table`), so the unconditional rows fire
+  without assumptions and the conditional rows reach terms that the family
+  stage produced.
+
+Conditions are proved by `prov_pos`, then by the Reduce/CAD bridge
+(`assume_reduce_entails`, which shifts bounds: `3 + 2a > 0` from `a > −1`).
+`Re x > 0` also accepts a fact `Re[s] > c` (c ≥ 0), or `Re[s] ≥ c` (c > 0),
+with `x − s` a nonnegative constant.
+
+| row | relation | condition | derivation |
+|---|---|---|---|
+| C1 | `Gamma[a, 0] = Gamma[a]` | Re a > 0 | `Γ(a, 0) = ∫_0^∞ t^(a−1) e^(−t) dt`, Euler's integral, which converges iff Re a > 0. For Re a ≤ 0 the value is infinite or undefined, so the row must not fire. |
+| C2 | `GammaRegularized[a, 0] = 1` | Re a > 0 | `Q(a, 0) = Γ(a, 0)/Γ(a)`, then C1 |
+| C3 | `GammaRegularized[a, 0, z] = 1 − GammaRegularized[a, z]` | Re a > 0 | `Q(a, z0, z1) = Q(a, z0) − Q(a, z1)`, then C2 |
+| C4 | `BetaRegularized[0, a, b] = 0` | Re a > 0 | `I_z(a, b) = z^a/(a B(a,b)) ₂F₁(a, 1−b; a+1; z)`, which tends to 0 as z → 0 iff Re a > 0 |
+| C5 | `BetaRegularized[1, a, b] = 1` | Re b > 0 | `I_z(a, b) = 1 − I_{1−z}(b, a)`, then C4 with the roles swapped |
+| C6 | `Log[Gamma[x]] = LogGamma[x]` | x > 0 | Γ(x) > 0 there and the principal LogGamma is real. Off the axis the two differ by 2πik: at x = −5/2 the difference is −4πi. |
+| C7 | `InverseGammaRegularized[a, GammaRegularized[a, z]] = z` | a > 0, z > 0 | for a > 0, `z ↦ Q(a, z)` is a strictly decreasing bijection (0, ∞) → (0, 1) |
+| C8 | `InverseBetaRegularized[BetaRegularized[z, a, b], a, b] = z` | 0 < z < 1, a, b > 0 | `z ↦ I_z(a, b)` is a strictly increasing bijection (0, 1) → (0, 1) |
+| C9 | `GammaRegularized[a, InverseGammaRegularized[a, s]] = s`, and the same for Beta | none | the inverse functions are right inverses by definition |
+| C10 | `Conjugate[f[w…]] = f[Conjugate[w]…]` | every symbol real | Schwarz reflection: each f is meromorphic and real on the real axis |
+| C11 | `Abs[f[w]]^(2k) = (f[w] f[Conjugate[w]])^k`, kept only when the engine collapses the product | every symbol real | `|f(w)|² = f(w) conj f(w)`, then C10 |
+
+The f of C10 and C11 are `Gamma`, `Factorial`, `BarnesG`, `Pochhammer`,
+`Beta`, `Binomial`, and `PolyGamma[k, ·]` with a literal k ≥ 0. LogGamma and
+the incomplete Gamma are excluded, because their branch cuts lie on the real
+axis, where the reflection fails.
+
+C11 runs **pre-order**: otherwise the walker's complex-part rewrite expands the
+inner `Abs[Gamma[I y]]` into `Sqrt[Re² + Im²]` first. It accepts the engine's
+result by the engine's own rule (strictly simpler, or every kernel eliminated
+within twice the score). So `Refine[Abs[Gamma[I y]]^2, y ∈ Reals]` is
+`Pi Csch[Pi y]/y`; `Simplify` keeps the input, which scores lower.
+
+These rows replace the earlier symbol-only string rule
+`Gamma[x, 0] :> Gamma[x]`, which fired only for a bare positive symbol
+(issue #284: `Gamma[1 + a, 0]` with a > 0 was missed).
+
+### 3.6 Regularized forms
+
+    GammaRegularized[a, z]        = Gamma[a, z]/Gamma[a]
+    GammaRegularized[a, z0, z1]   = (Gamma[a, z0] − Gamma[a, z1])/Gamma[a]
+    BetaRegularized[z, a, b]      = Beta[z, a, b] Gamma[a + b]/(Gamma[a] Gamma[b])
+    BetaRegularized[z0, z1, a, b] = (Beta[z1, a, b] − Beta[z0, a, b]) Gamma[a + b]/(Gamma[a] Gamma[b])
+    Beta[z0, z1, a, b]            = Beta[z1, a, b] − Beta[z0, a, b]
+
+These are the definitions. The regularized heads are canonicalised onto the
+unregularized ones when the expression holds at least two Gamma-family atoms,
+so a lone `GammaRegularized[a, z]` is never expanded for nothing. The refold
+pass `pass_refold_regularized` turns `Gamma[a, z]/Gamma[a]`,
+`Beta[z, a, b]/Beta[a, b]` and `Beta[z, a, b] Gamma[a+b]/(Gamma[a] Gamma[b])`
+back into the regularized heads. It runs whatever the input was written with,
+so `FullSimplify[Gamma[a, z]/Gamma[a]]` is `GammaRegularized[a, z]`. A sum over
+a common denominator is folded term by term after expansion.
+
+**Symmetry.** Substituting t → 1 − t in `B_w(b, a) = ∫_0^w t^(b−1) (1−t)^(a−1) dt`
+gives `B_w(b, a) = B(a, b) − B_{1−w}(a, b)`. `Beta[w, b, a]` is reflected only
+when `Beta[1 − w, a + i, b + j]` (i, j integers) is present, and only on the
+side whose first argument is the canonically later of {w, 1 − w}. Then
+`BetaRegularized[z, a, b] + BetaRegularized[1 − z, b, a]` is 1. The identity
+holds on the plane cut along (−∞, 0] and [1, ∞), and it was checked at a
+complex w.
+
+### 3.7 Incomplete Beta lattice
+
+`Beta[z, a, b]` is a rank-1 affine family with the two coordinates (a, b).
+
+| direction | up matrix | derivation |
+|---|---|---|
+| a | `[[a/(a+b), −z^a (1−z)^b/(a+b)]]` | `d/dt [t^a (1−t)^b] = a t^(a−1)(1−t)^b − b t^a (1−t)^(b−1)`, integrated from 0 to z, gives `z^a(1−z)^b = a B_z(a, b+1) − b B_z(a+1, b)`. With `B_z(a, b) = B_z(a+1, b) + B_z(a, b+1)` (split t^(a−1)(1−t)^(b−1) as t + (1−t)), solve for `B_z(a+1, b)`. |
+| b | `[[b/(a+b), z^a (1−z)^b/(a+b)]]` | the same two relations, solved for `B_z(a, b+1)` |
+
+Both were checked at 30 digits at a real point and a complex point. For a
+lattice of two or more coordinates, the engine also tries the componentwise
+minimum of the family's points as a basis. That minimum need not be a point
+itself: `Beta[z, a + 1, b] + Beta[z, a, b + 1]` collapses only on
+`Beta[z, a, b]`.
+
+### 3.8 Factorial-type heads and integer negation
+
+| head | relation | derivation |
+|---|---|---|
+| `Factorial2[m]` | `2^q Γ(q + 1/2)/√π`, q = (m+1)/2 provably an integer | `(2q−1)!! = (2q)!/(2^q q!)`, then Legendre's duplication. It extends to odd negative m by `m!! = (m+2)!!/(m+2)`, which the Gamma form obeys: `(−1)!! = 1` and `(−3)!! = −1`. |
+| `Factorial2[m]` | `2^h Γ(h + 1)`, h = m/2 provably an integer | `(2h)!! = 2^h h!` |
+| `Hyperfactorial[z]` | up matrix `[[(z+1)^(z+1), 0]]` | `H(n) = ∏ k^k`; the K-function continuation `H(z) = K(z+1)` has the same functional equation (checked at z = 1.3 and 2.5) |
+| `Subfactorial[z]` | up matrix `[[z+1, (−1)^(z+1)]]` | `!z = Γ(z+1, −1)/e`, and `Γ(a+1, x) = a Γ(a, x) + x^a e^(−x)` at x = −1 |
+
+**Upper negation.** For an integer n, `Pochhammer[x, n] = (−1)^n Pochhammer[1 − x − n, n]`.
+For n ≥ 0, reverse the n factors of `x(x+1)…(x+n−1)` and negate each one. For
+n < 0, use `Pochhammer[x, n] = 1/Pochhammer[x + n, −n]` and the n ≥ 0 case.
+Likewise `Binomial[x, k] = (−1)^k Binomial[k − x − 1, k]` for an integer k;
+both sides vanish for k < 0. Both are applied in the canon step to an atom
+whose first argument reads negative, when the index is provably an integer,
+so they meet the positive-reading spelling of the same lattice. The result
+keeps its head, and the next canon round turns it into Gamma when the root
+warrants. A non-integer index is left alone, because the identity fails there.
+
+**Shifted Beta refold.** The family stage can put `Gamma[u + w]` on a shifted
+basis, leaving `(a + b) Gamma[a] Gamma[b]/Gamma[1 + a + b]`. The Beta refold
+therefore accepts `Gamma[u] Gamma[w]/Gamma[u + w + m]` for an integer
+|m| ≤ 4, as `Beta[u, w]` times the Pochhammer factor, and
+`Beta[a + 1, b] + Beta[a, b + 1]` is `Beta[a, b]`.
+
+### 3.9 LogGamma passes
+
+- `E^(k LogGamma[z] + r) → Gamma[z]^k E^r` for an integer k. The principal
+  LogGamma is a logarithm of Gamma, so `E^LogGamma[z] = Gamma[z]` off the poles.
+- `LogGamma[w] + LogGamma[1 − w] → Log[Pi] − Log[Sin[Pi w]]` when the
+  assumptions prove 0 < w < 1. Both sides are real there, and their
+  exponentials agree by Euler's reflection. At w = 7/3 the two sides differ
+  by −2πi, so the condition is necessary.
+
+### 3.10 Memo keys
+
+A canon hook that memoises a whole-root quantity (the Gamma-type and
+family-atom counts) keys the memo on the root **and**
+`sf_canon_generation()`, which is bumped by every top-level canon walk. Keying
+on the root pointer alone returned a stale count once a later root was
+allocated at a freed root's address. The result was that a test passed or
+failed depending on which expressions had been simplified before it.
+
 ## 4. PolyGamma, HarmonicNumber, the zeta family (`simp_sf_zeta.c`)
 
 ### 4.1 Recurrences (rank 1, affine)

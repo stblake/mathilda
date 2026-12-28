@@ -850,6 +850,7 @@ set(COMMON_SRC
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_bessel.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_engine.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_gamma.c
+    ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_gamma_cond.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_zeta.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_errexp.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_orthopoly.c

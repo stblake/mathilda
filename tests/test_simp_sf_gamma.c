@@ -329,6 +329,216 @@ static void test_gamma_incomplete(void) {
     sf_identity("Gamma[a + 1, z] - a Gamma[a, z] - z^a E^-z");
 }
 
+/* ---- the conditional relation table (simp_sf_gamma_cond.c) ---------------- *
+ *
+ *   Gamma(a, 0) = Gamma(a)                            Re a > 0  (Euler integral)
+ *   Q(a, 0) = 1,  Q(a, 0, z) = 1 - Q(a, z)            Re a > 0
+ *   I_0(a, b) = 0  (Re a > 0),  I_1(a, b) = 1  (Re b > 0)
+ *   log Gamma(x) = LogGamma(x)                        x > 0
+ *   Q^-1(a, Q(a, z)) = z  (a, z > 0);  I^-1(I_z(a,b), a, b) = z  (0 < z < 1)
+ *   Q(a, Q^-1(a, s)) = s                              (right inverse)
+ *
+ * Positive argument shapes under a > 0, b > 0; the real sample points
+ * satisfy every condition (a, b > 0, 0 < z < 1). */
+
+static const char* POS_ARGS[] = { "a", "1 + a", "3 + 2 a", "a + 1/2", "3 a", "a + b" };
+#define N_POS_ARGS (sizeof POS_ARGS / sizeof POS_ARGS[0])
+#define POS_ASSUM "a > 0 && b > 0 && 0 < z < 1"
+
+static void test_cond_table(void) {
+    sf_family("GammaCond");
+    for (size_t i = 0; i < N_POS_ARGS; i++) {
+        const char* A = POS_ARGS[i];
+        sf_zero_assuming(FMT("Gamma[%s, 0] - Gamma[%s]", A, A), POS_ASSUM, SF_REAL_PTS, 2);
+        sf_zero_assuming(FMT("GammaRegularized[%s, 0] - 1", A), POS_ASSUM, SF_REAL_PTS, 2);
+        sf_zero_assuming(FMT("GammaRegularized[%s, 0, z] + GammaRegularized[%s, z] - 1", A, A),
+                         POS_ASSUM, SF_REAL_PTS, 2);
+        sf_zero_assuming(FMT("BetaRegularized[0, %s, b]", A), POS_ASSUM, SF_REAL_PTS, 2);
+        sf_zero_assuming(FMT("BetaRegularized[1, b, %s] - 1", A), POS_ASSUM, SF_REAL_PTS, 2);
+        sf_zero_assuming(FMT("Log[Gamma[%s]] - LogGamma[%s]", A, A), POS_ASSUM, SF_REAL_PTS, 2);
+        sf_zero_assuming(FMT("InverseGammaRegularized[%s, GammaRegularized[%s, z]] - z", A, A),
+                         POS_ASSUM, SF_REAL_PTS, 2);
+        sf_zero_assuming(FMT("InverseBetaRegularized[BetaRegularized[z, %s, b], %s, b] - z", A, A),
+                         POS_ASSUM, SF_REAL_PTS, 2);
+        /* the inverse has no numeric value at a complex point: real points */
+        sf_zero_at(FMT("GammaRegularized[%s, InverseGammaRegularized[%s, t]] - t", A, A), SF_REAL_PTS, 2);
+    }
+    /* issue #284, verbatim */
+    sf_to_assuming("Gamma[1 + a, 0]", "a > 0", "Gamma[1 + a]", SF_REAL_PTS, 2);
+    sf_to_assuming("Gamma[x, 0]", "Re[x] > 0", "Gamma[x]", SF_DEFAULT_PTS, 3);
+    sf_to_assuming("Gamma[x + 2, 0]", "Re[x] > 0", "Gamma[2 + x]", SF_DEFAULT_PTS, 3);
+    sf_zero_at("BetaRegularized[InverseBetaRegularized[t, a, b], a, b] - t", SF_REAL_PTS, 2);
+    /* the conditions are necessary: each declines when it is not proved */
+    sf_unchanged("Gamma[a, 0]");
+    sf_unchanged_assuming("Gamma[-1 + a, 0]", "a > 0");       /* Re(a - 1) may be <= 0 */
+    sf_unchanged_assuming("Gamma[x, 0]", "Re[x] > -1");
+    sf_unchanged("GammaRegularized[a, 0]");
+    sf_unchanged_assuming("BetaRegularized[1, a, b]", "a > 0");   /* needs Re b > 0 */
+    sf_unchanged_assuming("Log[Gamma[a]]", "Element[a, Reals]");  /* Gamma(-5/2) < 0 */
+    sf_unchanged("InverseGammaRegularized[a, GammaRegularized[a, z]]");
+    sf_unchanged_assuming("InverseBetaRegularized[BetaRegularized[z, a, b], a, b]",
+                          "a > 0 && b > 0 && z > 0");
+}
+
+/* ---- regularized and incomplete Beta forms ----------------------------------- *
+ *
+ *   Q(a, z) = Gamma(a, z)/Gamma(a);  I_z(a, b) = B_z(a, b)/B(a, b)
+ *   I_z(a, b) + I_{1-z}(b, a) = 1                (substitute t -> 1 - t)
+ *   B_z(a+1, b) = (a B_z(a, b) - z^a (1-z)^b)/(a + b)
+ *   B_z(a, b+1) = (b B_z(a, b) + z^a (1-z)^b)/(a + b)
+ *       (differentiate z^a (1-z)^b and integrate from 0 to z) */
+
+static const char* REG_A[] = { "a", "a + 1/2", "2 a", "b" };
+static const char* REG_B[] = { "b", "c", "b + 1/3" };
+
+static void test_regularized(void) {
+    sf_family("Regularized");
+    for (size_t i = 0; i < 4; i++) {
+        sf_zero(FMT("Gamma[%s, z]/Gamma[%s] - GammaRegularized[%s, z]", REG_A[i], REG_A[i], REG_A[i]));
+        sf_zero(FMT("GammaRegularized[%s, z, t] + GammaRegularized[%s, t] - GammaRegularized[%s, z]",
+                    REG_A[i], REG_A[i], REG_A[i]));
+        for (size_t j = 0; j < 3; j++) {
+            const char* A = REG_A[i];
+            const char* B = REG_B[j];
+            if (strcmp(A, B) == 0) continue;
+            sf_zero(FMT("Beta[z, %s, %s]/Beta[%s, %s] - BetaRegularized[z, %s, %s]", A, B, A, B, A, B));
+            sf_zero(FMT("BetaRegularized[z, %s, %s] + BetaRegularized[1 - z, %s, %s] - 1", A, B, B, A));
+            sf_zero(FMT("Beta[z, %s + 1, %s] - ((%s) Beta[z, %s, %s] - z^(%s) (1 - z)^(%s))/(%s + %s)",
+                        A, B, A, A, B, A, B, A, B));
+            sf_zero(FMT("Beta[z, %s, %s + 1] - ((%s) Beta[z, %s, %s] + z^(%s) (1 - z)^(%s))/(%s + %s)",
+                        A, B, B, A, B, A, B, A, B));
+            sf_zero(FMT("Beta[z, %s + 1, %s] + Beta[z, %s, %s + 1] - Beta[z, %s, %s]", A, B, A, B, A, B));
+        }
+    }
+    sf_to("Gamma[a, z]/Gamma[a]", "GammaRegularized[a, z]");
+    sf_to("Beta[z, a, b]/Beta[a, b]", "BetaRegularized[z, a, b]");
+    sf_to("Beta[a, b] BetaRegularized[z, a, b]", "Beta[z, a, b]");
+    sf_to("Beta[a + 1, b] + Beta[a, b + 1]", "Beta[a, b]");
+    sf_zero("Beta[z, t, a, b] + Beta[z, a, b] - Beta[t, a, b]");
+    sf_unchanged("Gamma[a, z] + GammaRegularized[b, z]");
+}
+
+/* ---- factorial-type heads ------------------------------------------------------ *
+ *
+ *   (2q-1)!! = 2^q Gamma(q + 1/2)/Sqrt(Pi), (2h)!! = 2^h h!   (q, h integers)
+ *   H(z+1) = (z+1)^(z+1) H(z)                  (hyperfactorial)
+ *   !(z+1) = (z+1) !z + (-1)^(z+1)             (!z = Gamma(z+1, -1)/e) */
+
+static const char* INT_PTS[] = { "{n -> 3, k -> 2, a -> 6/5, b -> 7/3, x -> 17/10}",
+                                 "{n -> 6, k -> 4, a -> 2/3, b -> 13/5, x -> 37/10}" };
+
+static void test_factorial_type(void) {
+    sf_family("FactorialType");
+    /* (x/2 + 1)^(x/2 + 1) is left out: the input's own spelling normalises to
+     * 2^(-1 - x/2) (2 + x)^(1 + x/2), which Power's normal form does not
+     * meet with the engine's -- a Power-normalisation limit, not a Gamma one */
+    static const char* X[] = { "x", "2 x", "x + 1/3", "a + b", "x - 1/4" };
+    for (size_t i = 0; i < 5; i++) {
+        sf_zero_at(FMT("Hyperfactorial[%s - 1] - Hyperfactorial[%s]/(%s)^(%s)", X[i], X[i], X[i], X[i]),
+                   SF_REAL_PTS, 2);
+    }
+    for (size_t i = 0; i < 5; i++)
+        for (int k = 1; k <= 4; k++) {
+            char prod[512] = "1";
+            for (int j = 1; j <= k; j++) {
+                char t[96];
+                snprintf(t, sizeof t, " (%s + %d)^(%s + %d)", X[i], j, X[i], j);
+                strcat(prod, t);
+            }
+            sf_zero_at(FMT("Hyperfactorial[%s + %d] - %s Hyperfactorial[%s]", X[i], k, prod, X[i]),
+                       SF_REAL_PTS, 2);
+        }
+    for (int k = 1; k <= 4; k++) {
+        sf_zero_assuming(FMT("Subfactorial[n + 1] - (n + 1) Subfactorial[n] - (-1)^(n + 1)"),
+                         "Element[n, Integers] && n > 0", INT_PTS, 2);
+        char want[32];
+        snprintf(want, sizeof want, "%d + 2 n", 2 * k + 1);
+        sf_to_assuming(FMT("Factorial2[2 n + %d]/Factorial2[2 n + %d]", 2 * k + 1, 2 * k - 1),
+                       "Element[n, Integers] && n > 0", want, INT_PTS, 2);
+    }
+    for (int k = 1; k <= 6; k++) {
+        /* (2n + 2k - 1)!! = (2n - 1)!! prod_{j=1..k} (2n + 2j - 1); even: (2n + 2k)!! = (2n)!! prod (2n + 2j) */
+        char po[256] = "1", pe[256] = "1";
+        for (int j = 1; j <= k; j++) {
+            char t[32];
+            snprintf(t, sizeof t, " (2 n + %d)", 2 * j - 1); strcat(po, t);
+            snprintf(t, sizeof t, " (2 n + %d)", 2 * j);     strcat(pe, t);
+        }
+        sf_zero_assuming(FMT("Factorial2[2 n + %d] - %s Factorial2[2 n - 1]", 2 * k - 1, po),
+                         "Element[n, Integers] && n > 0", INT_PTS, 2);
+        sf_zero_assuming(FMT("Factorial2[2 n + %d] - %s Factorial2[2 n]", 2 * k, pe),
+                         "Element[n, Integers] && n > 0", INT_PTS, 2);
+    }
+    /* Subfactorial over several shifts: !(n+k) from !n by the recurrence */
+    for (int k = 2; k <= 5; k++) {
+        char rhs[1024] = "Subfactorial[n]";
+        for (int j = 1; j <= k; j++) {
+            char t[1024];
+            snprintf(t, sizeof t, "((n + %d) (%s) + (-1)^(n + %d))", j, rhs, j);
+            strcpy(rhs, t);
+        }
+        sf_zero_assuming(FMT("Subfactorial[n + %d] - %s", k, rhs), "Element[n, Integers] && n > 0", INT_PTS, 2);
+    }
+    sf_to("Hyperfactorial[n]/Hyperfactorial[n - 1]", "n^n");
+    sf_to_assuming("Subfactorial[n] - n Subfactorial[n - 1]", "Element[n, Integers] && n > 0", "(-1)^n",
+                   INT_PTS, 2);
+    sf_unchanged("Factorial2[2 n - 1]");                 /* parity unknown */
+    sf_unchanged("Hyperfactorial[x] + Hyperfactorial[y]");
+}
+
+/* ---- LogGamma, mirror symmetry, integer negation -------------------------------- *
+ *
+ *   E^LogGamma(z) = Gamma(z)                     (principal LogGamma)
+ *   LogGamma(w) + LogGamma(1-w) = Log(Pi) - Log(Sin(Pi w))      0 < w < 1
+ *   conj Gamma(z) = Gamma(conj z)                (Schwarz reflection)
+ *   |Gamma(1/2 + i y)|^2 = Pi Sech(Pi y),  |Gamma(i y)|^2 = Pi Csch(Pi y)/y
+ *   (x)_n = (-1)^n (1-x-n)_n,  C(x, k) = (-1)^k C(k-x-1, k)   (n, k integers) */
+
+static const char* UNIT_PTS[] = { "{t -> 7/10, q -> 1/3}", "{t -> 1/5, q -> 2/7}" };
+
+static void test_loggamma_mirror(void) {
+    sf_family("LogGammaMirror");
+    for (size_t i = 0; i < N_S_ARGS; i++) {
+        sf_zero(FMT("E^LogGamma[%s] - Gamma[%s]", S_ARGS[i], S_ARGS[i]));
+        sf_zero(FMT("E^(-LogGamma[%s]) - 1/Gamma[%s]", S_ARGS[i], S_ARGS[i]));
+        sf_zero(FMT("E^(2 LogGamma[%s]) - Gamma[%s]^2", S_ARGS[i], S_ARGS[i]));
+        sf_zero(FMT("E^(LogGamma[%s] - LogGamma[%s + 1]) - 1/(%s)", S_ARGS[i], S_ARGS[i], S_ARGS[i]));
+    }
+    static const char* U[] = { "t", "q", "t/2", "1 - t", "(t + q)/2" };
+    for (size_t i = 0; i < 5; i++)
+        sf_zero_assuming(FMT("LogGamma[%s] + LogGamma[1 - (%s)] - Log[Pi] + Log[Sin[Pi (%s)]]",
+                             U[i], U[i], U[i]),
+                         "0 < t < 1 && 0 < q < 1", UNIT_PTS, 2);
+    sf_unchanged("LogGamma[t] + LogGamma[1 - t]");        /* off (0, 1): 2 Pi I k */
+    static const char* M[][2] = {
+        { "Gamma[x + I y]",         "Gamma[x - I y]" },
+        { "Pochhammer[x + I y, 3]", "Pochhammer[x - I y, 3]" },
+        { "Beta[x + I y, x]",       "Beta[x - I y, x]" },
+        { "BarnesG[x + I y]",       "BarnesG[x - I y]" },
+        { "PolyGamma[1, x + I y]",  "PolyGamma[1, x - I y]" },
+        { "Factorial[x + I y]",     "Factorial[x - I y]" },
+    };
+    static const char* PTS_XY[] = { "{x -> 17/10, y -> 29/10}", "{x -> -3/7, y -> 1/9}" };
+    for (size_t i = 0; i < 6; i++)
+        sf_zero_assuming(FMT("Conjugate[%s] - %s", M[i][0], M[i][1]), "Element[x | y, Reals]", PTS_XY, 2);
+    sf_unchanged("Conjugate[LogGamma[x + I y]]");          /* branch cut on the real axis */
+    sf_to_assuming("Abs[Gamma[1/2 + I y]]^2", "Element[y, Reals]", "Pi Sech[Pi y]", SF_REAL_PTS, 2);
+    sf_case();
+    sf_expect("refine", "Refine[Abs[Gamma[I y]]^2, Element[y, Reals]]", "(Pi Csch[Pi y])/y");
+    static const char* NEG[] = { "-a", "-a - 1/2", "-2 a", "-a - b" };
+    for (size_t i = 0; i < 4; i++) {
+        sf_zero_assuming(FMT("Pochhammer[%s, n] - (-1)^n Pochhammer[1 - (%s) - n, n]", NEG[i], NEG[i]),
+                         "Element[n, Integers]", INT_PTS, 2);
+        sf_zero_assuming(FMT("Binomial[%s, k] - (-1)^k Binomial[k - (%s) - 1, k]", NEG[i], NEG[i]),
+                         "Element[k, Integers]", INT_PTS, 2);
+    }
+    sf_unchanged("Pochhammer[-a, n] - (-1)^n Pochhammer[1 + a - n, n]");   /* n not integer */
+    for (size_t i = 0; i < 4; i++)
+        sf_zero_assuming(FMT("Pochhammer[%s, n] Pochhammer[1 - (%s), n] - (-1)^n Pochhammer[1 - (%s) - n, n]"
+                             " Pochhammer[1 - (%s), n]", NEG[i], NEG[i], NEG[i], NEG[i]),
+                         "Element[n, Integers]", INT_PTS, 2);
+}
+
 /* ---- soundness ---------------------------------------------------------------- */
 
 static void test_unchanged(void) {
@@ -365,6 +575,10 @@ int main(void) {
     TEST(test_loggamma);
     TEST(test_barnesg);
     TEST(test_gamma_incomplete);
+    TEST(test_cond_table);
+    TEST(test_regularized);
+    TEST(test_factorial_type);
+    TEST(test_loggamma_mirror);
     TEST(test_unchanged);
     TEST(test_fast);
     return sf_finish("simp_sf_gamma", 1500);

@@ -37,6 +37,13 @@ one.
 
 **Attributes**: `Listable`, `NumericFunction`, `Protected`.
 
+**Simplification** (v0.7494). `Gamma[a, 0]` with a symbolic `a` stays, but
+`Simplify` and `FullSimplify` reduce it to `Gamma[a]` whenever the
+assumptions prove Re a > 0, including for compound arguments:
+`FullSimplify[Gamma[1 + a, 0], a > 0]` is `Gamma[1 + a]` (issue #284). The
+whole Gamma family's relation tables, conditional and unconditional, are in
+the FullSimplify section of `simplification.md`.
+
 **Features**:
 - Exact reductions for `Gamma[z]`:
   - Positive integers: `Gamma[n] = (n-1)!` (exact, with GMP BigInt for large `n`).

@@ -137,6 +137,18 @@ bool prov_even(const AssumeCtx* ctx, const Expr* x);
 
 Expr* apply_assumption_rules(const Expr* input, const AssumeCtx* ctx);
 
+/* simp_sf_gamma_cond.c: the Gamma family's conditional relation table.  An
+ * owned, evaluated replacement for `node` when one of its rows applies and
+ * its condition is proved under ctx (ctx may be NULL), else NULL. */
+Expr* gamma_cond_rewrite(const Expr* node, const AssumeCtx* ctx);
+/* The table's pre-order rows (Abs[f[w]]^2), tried before the children of
+ * `node` are rewritten; same contract as gamma_cond_rewrite. */
+Expr* gamma_cond_rewrite_pre(const Expr* node, const AssumeCtx* ctx);
+/* Could some row of that table rewrite this call (head test only)? */
+bool  gamma_cond_relevant(const Expr* node);
+/* Is x provably > 0 (cheap prover, then the Reduce/CAD bridge)? */
+bool  gamma_cond_pos(const AssumeCtx* ctx, const Expr* x);
+
 /* ------------------------------------------------------------------ */
 /* simp_trig_roundtrip.c                                              */
 /* ------------------------------------------------------------------ */

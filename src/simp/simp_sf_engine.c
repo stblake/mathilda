@@ -1114,6 +1114,24 @@ static size_t candidate_bases(const Fam* f, const Fam* g, int64_t* out, size_t c
                 if (!dup && nc < cap) { memcpy(&out[nc * ns], k, sizeof(int64_t) * ns); nc++; }
             }
     }
+    /* A lattice of two or more coordinates also tries the componentwise
+     * minimum of the family's points, which need not be a point itself:
+     * Beta[z, a + 1, b] + Beta[z, a, b + 1] collapses only on Beta[z, a, b]. */
+    if (ns >= 2 && !g && f->n >= 2 && nc < cap) {
+        int64_t k[SF_MAX_SHIFT];
+        for (size_t j = 0; j < ns; j++) {
+            k[j] = f->off[j];
+            for (size_t i = 1; i < f->n; i++)
+                if (f->off[i * ns + j] < k[j]) k[j] = f->off[i * ns + j];
+        }
+        bool dup = false;
+        for (size_t q = 0; q < nc && !dup; q++) {
+            bool same = true;
+            for (size_t j = 0; j < ns && same; j++) same = out[q * ns + j] == k[j];
+            dup = same;
+        }
+        if (!dup) { memcpy(&out[nc * ns], k, sizeof(int64_t) * ns); nc++; }
+    }
     return nc;
 }
 
@@ -1166,7 +1184,13 @@ static Expr* rewrite_at(const Expr* cur, const Fam* f, const Fam* g, const int64
 static Expr* canon_walk_d(const Expr* e, const Expr* root, const AssumeCtx* ctx,
                           bool* changed, int depth);
 
+/* Generation of the current top-level canon walk (see sf_canon_generation). */
+static uint64_t g_canon_gen = 0;
+
+uint64_t sf_canon_generation(void) { return g_canon_gen; }
+
 static Expr* canon_walk(const Expr* e, const Expr* root, const AssumeCtx* ctx, bool* changed) {
+    g_canon_gen++;
     return canon_walk_d(e, root, ctx, changed, 0);
 }
 

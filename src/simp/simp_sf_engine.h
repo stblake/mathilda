@@ -163,6 +163,13 @@ bool sf_reflection_flips(const Expr* mu, int64_t k);
  * common denominator.  Owned result or NULL (e borrowed, R/vars borrowed). */
 Expr* sf_reduce_modulo(const Expr* e, const Expr* R, Expr* const* vars, size_t nv);
 
+/* A counter bumped at the start of every top-level canon walk.  A canon
+ * hook that memoises a whole-root quantity must key the memo on
+ * (root, generation), never on the root pointer alone: a later root can be
+ * allocated at a freed root's address, and the pointer-only memo then
+ * returns the earlier root's value. */
+uint64_t sf_canon_generation(void);
+
 /* Does `e` contain a call of `head` (cheap tree walk)? */
 bool sf_contains_head(const Expr* e, const char* head);
 

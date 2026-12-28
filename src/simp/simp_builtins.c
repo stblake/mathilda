@@ -1703,6 +1703,9 @@ static bool simp_has_rounding_head(const Expr* e) {
         if (h == SYM_Re || h == SYM_Im || h == SYM_Conjugate ||
             h == SYM_Abs || h == SYM_Arg || h == SYM_Sign)
             return true;
+        /* The Gamma family's conditional relation table:
+         * Simplify[GammaRegularized[a, 0], a > 0] = 1 (simp_sf_gamma_cond.c). */
+        if (gamma_cond_relevant(e)) return true;
     }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (simp_has_rounding_head(e->data.function.args[i])) return true;
