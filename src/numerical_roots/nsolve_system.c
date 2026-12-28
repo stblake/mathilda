@@ -1896,9 +1896,92 @@ typedef struct {
     Expr** vars; int nvar;
     bool   reals_only, want_machine;
     long   target_bits, max_roots;
+    long   work_bits;  /* NRoots / back-substitution precision of this pass */
     double tol;
     Expr** sols; int nsol, solcap;
+    bool failed;       /* a branch could not be completed: decline        */
+    long counted;      /* verified complete tuples (real or not)          */
+    void* pol;         /* ElimPolish (MPFR builds), or NULL               */
 } ElimCtx;
+
+#ifdef USE_MPFR
+/* Newton polish of each completed tuple on the original system: the
+ * back-substituted values carry the error of every NRoots call above them,
+ * and a residual test of the raw values dropped correct solutions (quads-5
+ * returned 16 of its 32). */
+typedef struct { SysP* Ssq; SysP* Sfull; int nfull; GBPoly** Fsq; mpfr_prec_t wp; } ElimPolish;
+
+/* A numeric value into z; false when it is not a number. */
+static bool elim_value_to_ncpx(const Expr* v, ncpx* z) {
+    if (v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
+        && v->data.function.head->data.symbol.name == SYM_Complex
+        && v->data.function.arg_count == 2) {
+        ncpx a, b; ncpx_init(&a, mpfr_get_prec(z->re)); ncpx_init(&b, mpfr_get_prec(z->re));
+        bool ok = elim_value_to_ncpx(v->data.function.args[0], &a)
+               && elim_value_to_ncpx(v->data.function.args[1], &b);
+        if (ok) { mpfr_set(z->re, a.re, MPFR_RNDN); mpfr_set(z->im, b.re, MPFR_RNDN); }
+        ncpx_clear(&a); ncpx_clear(&b);
+        return ok;
+    }
+    mpfr_set_zero(z->im, 1);
+    switch (v->type) {
+    case EXPR_INTEGER: mpfr_set_si(z->re, (long)v->data.integer, MPFR_RNDN); return true;
+    case EXPR_BIGINT:  mpfr_set_z(z->re, v->data.bigint, MPFR_RNDN); return true;
+    case EXPR_REAL:    mpfr_set_d(z->re, v->data.real, MPFR_RNDN); return true;
+    case EXPR_MPFR:    mpfr_set(z->re, v->data.mpfr, MPFR_RNDN); return true;
+    default: break;
+    }
+    if (v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
+        && v->data.function.head->data.symbol.name == SYM_Rational
+        && v->data.function.arg_count == 2) {
+        mpq_t q; mpq_init(q);
+        mpz_t a; mpz_init(a);
+        bool ok = expr_is_integer_like(v->data.function.args[0])
+               && expr_is_integer_like(v->data.function.args[1]);
+        if (ok) {
+            expr_to_mpz(v->data.function.args[0], a); mpq_set_num(q, a);
+            expr_to_mpz(v->data.function.args[1], a);
+        }
+        if (ok && mpz_sgn(a) != 0) { mpq_set_den(q, a); mpq_canonicalize(q); mpfr_set_q(z->re, q, MPFR_RNDN); }
+        else ok = false;
+        mpz_clear(a); mpq_clear(q);
+        return ok;
+    }
+    return false;
+}
+#endif
+
+/* A machine or arbitrary-precision number, possibly Complex / Rational. */
+static bool elim_value_is_number(const Expr* v) {
+    if (!v) return false;
+    if (v->type == EXPR_INTEGER || v->type == EXPR_BIGINT || v->type == EXPR_REAL) return true;
+#ifdef USE_MPFR
+    if (v->type == EXPR_MPFR) return true;
+#endif
+    if (v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
+        && (v->data.function.head->data.symbol.name == SYM_Complex
+            || v->data.function.head->data.symbol.name == SYM_Rational)) {
+        for (size_t i = 0; i < v->data.function.arg_count; i++)
+            if (!elim_value_is_number(v->data.function.args[i])) return false;
+        return true;
+    }
+    return false;
+}
+
+/* True iff e is a polynomial expression in `var` whose coefficients are all
+ * numbers: its only symbol is var, under Plus / Times / Power.  An Overflow[]
+ * or Indeterminate coefficient (a substitution into a basis with enormous
+ * coefficients) is not, and must not reach NRoots (NRoots::nnum). */
+static bool elim_numeric_poly(const Expr* e, const Expr* var) {
+    if (elim_value_is_number(e)) return true;
+    if (e->type == EXPR_SYMBOL) return expr_eq((Expr*)e, (Expr*)var);
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h != SYM_Plus && h != SYM_Times && h != SYM_Power) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!elim_numeric_poly(e->data.function.args[i], var)) return false;
+    return true;
+}
 
 static bool value_is_complex(const Expr* v) {
     return v->type == EXPR_FUNCTION
@@ -1908,23 +1991,91 @@ static bool value_is_complex(const Expr* v) {
 
 /* `assigned` is a List of rules (x->val) for the last `depth` variables. */
 static void elim_rec(ElimCtx* c, Expr* assigned, int depth) {
+    if (c->failed) return;
     if (c->max_roots >= 0 && c->nsol >= c->max_roots) return;
+    if (tc_deadline_passed()) { c->failed = true; return; }
 
     if (depth == c->nvar) {
-        if (residual_with_rules(c->orig, c->norig, assigned) > c->tol) return;
-        Expr** rules = (Expr**)malloc(sizeof(Expr*) * (size_t)c->nvar);
-        for (int i = 0; i < c->nvar; i++) {
-            Expr* val = NULL;
+        /* the values in variable order (borrowed) */
+        Expr** val = (Expr**)calloc((size_t)c->nvar + 1, sizeof(Expr*));
+        for (int i = 0; i < c->nvar; i++)
             for (size_t a = 0; a < assigned->data.function.arg_count; a++) {
                 Expr* rule = assigned->data.function.args[a];
                 if (expr_eq(rule->data.function.args[0], c->vars[i])) {
-                    val = rule->data.function.args[1]; break;
+                    val[i] = rule->data.function.args[1]; break;
                 }
             }
-            rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
-                          (Expr*[]){ expr_copy(c->vars[i]),
-                                     val ? expr_copy(val) : expr_new_integer(0) }, 2);
+        Expr** out = (Expr**)calloc((size_t)c->nvar + 1, sizeof(Expr*));
+        bool verified = false, is_real = true;
+        double vt = pow(2.0, -0.5 * (double)c->target_bits);
+        (void)vt;                               /* the MPFR polish only */
+#ifdef USE_MPFR
+        if (c->pol) {
+            ElimPolish* P = (ElimPolish*)c->pol;
+            ncpx* x = (ncpx*)malloc(sizeof(ncpx) * ((size_t)c->nvar + 1));
+            bool conv = true;
+            for (int i = 0; i < c->nvar; i++) {
+                ncpx_init(&x[i], P->wp);
+                if (!val[i] || !elim_value_to_ncpx(val[i], &x[i])) conv = false;
+            }
+            if (conv) {
+                double rr = sys_polish(P->Ssq, c->nvar, x, P->wp);
+                if (P->Sfull != P->Ssq) {
+                    ncpx* f = (ncpx*)malloc(sizeof(ncpx) * (size_t)P->nfull);
+                    double* sc = (double*)malloc(sizeof(double) * (size_t)P->nfull);
+                    for (int i = 0; i < P->nfull; i++) ncpx_init(&f[i], P->wp);
+                    sys_eval(P->Sfull, P->nfull, c->nvar, x, P->wp, f, NULL, sc);
+                    double rf = sys_relres(f, sc, P->nfull);
+                    if (rf > rr) rr = rf;
+                    for (int i = 0; i < P->nfull; i++) ncpx_clear(&f[i]);
+                    free(f); free(sc);
+                }
+                verified = rr <= vt;
+                for (int i = 0; i < c->nvar && verified; i++) {
+                    double re = mpfr_get_d(x[i].re, MPFR_RNDN), im = mpfr_get_d(x[i].im, MPFR_RNDN);
+                    bool real = fabs(im) <= vt * (1.0 + fabs(re));
+                    if (!real) is_real = false;
+                    if (c->want_machine) {
+                        out[i] = real ? expr_new_real(re)
+                               : expr_new_function(expr_new_symbol(SYM_Complex),
+                                     (Expr*[]){ expr_new_real(re), expr_new_real(im) }, 2);
+                    } else {
+                        mpfr_t rr2, ii; mpfr_init2(rr2, c->target_bits); mpfr_init2(ii, c->target_bits);
+                        mpfr_set(rr2, x[i].re, MPFR_RNDN);
+                        if (real) mpfr_set_zero(ii, 1); else mpfr_set(ii, x[i].im, MPFR_RNDN);
+                        out[i] = numeric_mpfr_make_complex(rr2, ii);
+                        mpfr_clear(rr2); mpfr_clear(ii);
+                    }
+                }
+            }
+            for (int i = 0; i < c->nvar; i++) ncpx_clear(&x[i]);
+            free(x);
         }
+#endif
+        if (!verified) {
+            /* not polishable (or the polish stalled at a multiple root):
+             * the raw values against the original residuals */
+            for (int i = 0; i < c->nvar; i++) if (out[i]) { expr_free(out[i]); out[i] = NULL; }
+            is_real = true;
+            verified = c->work_bits == c->target_bits
+                    && residual_with_rules(c->orig, c->norig, assigned) <= c->tol;
+            for (int i = 0; i < c->nvar && verified; i++) {
+                out[i] = val[i] ? expr_copy(val[i]) : expr_new_integer(0);
+                if (value_is_complex(out[i])) is_real = false;
+            }
+        }
+        free(val);
+        if (verified) c->counted++;
+        if (!verified || (c->reals_only && !is_real)) {
+            for (int i = 0; i < c->nvar; i++) if (out[i]) expr_free(out[i]);
+            free(out);
+            return;
+        }
+        Expr** rules = (Expr**)malloc(sizeof(Expr*) * (size_t)c->nvar);
+        for (int i = 0; i < c->nvar; i++)
+            rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+                          (Expr*[]){ expr_copy(c->vars[i]), out[i] }, 2);
+        free(out);
         if (c->nsol == c->solcap) {
             c->solcap = c->solcap ? c->solcap * 2 : 8;
             c->sols = realloc(c->sols, sizeof(Expr*) * (size_t)c->solcap);
@@ -1947,7 +2098,8 @@ static void elim_rec(ElimCtx* c, Expr* assigned, int depth) {
                        (Expr*[]){ expr_copy(c->gb[g]), expr_copy(assigned) }, 2);
         Expr* sub = eval_and_free(ra);
         bool usable = is_polynomial(sub, &tvar, 1)
-                   && get_degree_poly(sub, tvar) >= 1;
+                   && get_degree_poly(sub, tvar) >= 1
+                   && elim_numeric_poly(sub, tvar);
         for (int j = 0; usable && j <= c->nvar - 2 - depth; j++)
             if (contains_any_symbol_from(sub, c->vars[j])) usable = false;
         if (usable) {
@@ -1959,13 +2111,21 @@ static void elim_rec(ElimCtx* c, Expr* assigned, int depth) {
         }
         expr_free(sub);
     }
-    if (!best) return;  /* no triangular generator on this branch */
+    /* No triangular generator on this branch: its solutions cannot be
+     * enumerated, so the whole answer would be incomplete -- decline. */
+    if (!best) { c->failed = true; return; }
 
     int nv = 0;
-    Expr** vals = elim_nroots(best, tvar, c->want_machine, c->target_bits, &nv);
+    Expr** vals = elim_nroots(best, tvar, c->work_bits <= 53, c->work_bits, &nv);
     expr_free(best);
-    for (int i = 0; i < nv; i++) {
-        if (!(c->reals_only && value_is_complex(vals[i]))) {
+    if (!vals) { c->failed = true; return; }
+    for (int i = 0; i < nv; i++)
+        if (!elim_value_is_number(vals[i])) c->failed = true;
+    /* every branch, real or not: completeness is counted on all of them,
+     * and a real solution may pass through a complex partial value only
+     * by rounding (the polish decides) */
+    for (int i = 0; i < nv && !c->failed; i++) {
+        {
             size_t na = assigned->data.function.arg_count;
             Expr** na2 = (Expr**)malloc(sizeof(Expr*) * (na + 1));
             for (size_t a = 0; a < na; a++) na2[a] = expr_copy(assigned->data.function.args[a]);
@@ -2002,13 +2162,13 @@ Expr* nsolve_system_eliminate(Expr** polys, int npoly, Expr** vars, int nvar,
 
     size_t nG = 0;
     GBPoly** G = gb_groebner_walk(F, (size_t)nF, GB_ORDER_LEX, NULL, &nG);
-    for (int i = 0; i < nF; i++) gb_poly_free(F[i]);
-    free(F);
-    if (!G || nG == 0) { if (G) gb_basis_free(G, nG); return NULL; }
+#define ELIM_FREE_F() do { for (int i_ = 0; i_ < nF; i_++) gb_poly_free(F[i_]); free(F); } while (0)
+    if (!G || nG == 0) { if (G) gb_basis_free(G, nG); ELIM_FREE_F(); return NULL; }
 
     for (size_t i = 0; i < nG; i++)
         if (gb_poly_is_constant(G[i]) && !gb_poly_is_zero(G[i])) {
             gb_basis_free(G, nG);
+            ELIM_FREE_F();
             return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
         }
 
@@ -2027,14 +2187,41 @@ Expr* nsolve_system_eliminate(Expr** polys, int npoly, Expr** vars, int nvar,
         bool zerodim = true;
         for (int k = 0; k < nvar; k++) if (!haspp[k]) { zerodim = false; break; }
         free(haspp);
-        if (!zerodim) { gb_basis_free(G, nG); return NULL; }
+        if (!zerodim) { gb_basis_free(G, nG); ELIM_FREE_F(); return NULL; }
     }
+
+    long target_bits = want_machine ? 53 : bits;
+    /* The solution count with multiplicity (the staircase of the Lex basis),
+     * and the polish on the original system. */
+    long dstair = 0;
+#ifdef USE_MPFR
+    ElimPolish pol; memset(&pol, 0, sizeof pol);
+    bool have_pol = false;
+    {
+        int* Bst = NULL;
+        int dd = nsys_staircase(G, nG, nvar, &Bst);
+        free(Bst);
+        if (dd > 0) dstair = dd;
+        if (nF >= nvar) {
+            long guard = target_bits / 2; if (guard < 32) guard = 32;
+            pol.wp = (mpfr_prec_t)(target_bits + guard);
+            pol.nfull = nF;
+            pol.Sfull = sys_build(F, nF, nvar);
+            if (nF == nvar) pol.Ssq = pol.Sfull;
+            else {
+                uint64_t st = 1234u;
+                pol.Fsq = nsys_square_up(F, nF, nvar, &st);
+                pol.Ssq = sys_build(pol.Fsq, nvar, nvar);
+            }
+            have_pol = true;
+        }
+    }
+#endif
 
     Expr** gbE = (Expr**)malloc(sizeof(Expr*) * nG);
     for (size_t i = 0; i < nG; i++) gbE[i] = gb_to_expr(G[i], vars);
     gb_basis_free(G, nG);
 
-    long target_bits = want_machine ? 53 : bits;
     double tol = pow(10.0, -0.5 * numeric_bits_to_digits(target_bits));
     if (tol < 1e-6) tol = 1e-6;
 
@@ -2043,14 +2230,59 @@ Expr* nsolve_system_eliminate(Expr** polys, int npoly, Expr** vars, int nvar,
     c.vars = vars; c.nvar = nvar; c.reals_only = reals_only;
     c.want_machine = want_machine; c.target_bits = target_bits;
     c.max_roots = max_roots; c.tol = tol;
-    c.sols = NULL; c.nsol = 0; c.solcap = 0;
+    c.pol = NULL;
+#ifdef USE_MPFR
+    if (have_pol) c.pol = &pol;
+#endif
 
-    Expr* empty = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
-    elim_rec(&c, empty, 0);
-    expr_free(empty);
+    /* Back-substitution passes.  The Lex basis of a dense system has
+     * coefficients of hundreds of digits, so machine-precision NRoots and
+     * substitution lose solutions (or overflow); a pass short of the
+     * staircase count is redone at twice the precision, as long as a pass
+     * verifies more solutions than the one before. */
+    long score_prev = -2;
+    c.work_bits = target_bits;
+    for (;;) {
+        c.sols = NULL; c.nsol = 0; c.solcap = 0;
+        c.failed = false; c.counted = 0;
+        Expr* empty = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+        abort_protect_push();
+        elim_rec(&c, empty, 0);
+        abort_protect_pop();
+        expr_free(empty);
+        bool capped_ = c.max_roots >= 0 && c.nsol >= c.max_roots;
+        if (!c.failed && c.counted > 0 && (capped_ || c.counted >= dstair)) break;
+        long score = c.failed ? -1 : c.counted;
+        if (dstair == 0 || score <= score_prev || tc_deadline_passed()) break;
+        score_prev = score;
+        for (int i = 0; i < c.nsol; i++) expr_free(c.sols[i]);
+        free(c.sols);
+        c.work_bits *= 2;
+    }
 
     for (size_t i = 0; i < nG; i++) expr_free(gbE[i]);
     free(gbE);
+
+    /* A branch that failed, or no solution at all from a non-unit ideal
+     * (every tuple lost to the residual check, not proven absent), or fewer
+     * verified solutions than the Lex staircase counts: decline rather than
+     * return an incomplete or empty set as if it were the answer. */
+#ifdef USE_MPFR
+    if (have_pol) {
+        if (pol.Ssq != pol.Sfull) sys_free(pol.Ssq, nvar);
+        sys_free(pol.Sfull, nF);
+        if (pol.Fsq) { for (int i = 0; i < nvar; i++) gb_poly_free(pol.Fsq[i]); free(pol.Fsq); }
+    }
+#endif
+    ELIM_FREE_F();
+#undef ELIM_FREE_F
+    bool capped = c.max_roots >= 0 && c.nsol >= c.max_roots;
+    if (c.failed || c.counted == 0 || (!capped && c.counted < dstair)) {
+        if (tc_deadline_passed()) tc_note_deadline();
+        for (int i = 0; i < c.nsol; i++) expr_free(c.sols[i]);
+        free(c.sols);
+        return NULL;
+    }
 
     Expr* out = expr_new_function(expr_new_symbol(SYM_List), c.sols, (size_t)c.nsol);
     free(c.sols);

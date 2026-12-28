@@ -622,6 +622,50 @@ static Expr* nsolve_hide_params(const Expr* e, Expr*** pairs, size_t* n, size_t*
     return out;
 }
 
+/* True iff e holds a free symbol in argument position other than a named
+ * numeric constant (Pi, E, ...): a symbolic parameter of the system. */
+static bool nsolve_has_param(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) {
+        double v;
+        return !numeric_constant_machine_value(e->data.symbol.name, &v);
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nsolve_has_param(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* True iff a numericalised Solve result is not a set of numbers: it still
+ * holds an algebraic number N could not evaluate (a Root or AlgebraicNumber
+ * free of parameters), a leftover solver call, or an overflow / indeterminate
+ * value.  Symbolic parameters -- a Root in a parameter a, as the reference
+ * returns for x^5 + a x + 1 == 0, or another solve variable (y -> -Sin[x]) --
+ * and the C[k] of a periodic family are fine. */
+static bool nsolve_result_unusable(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) {
+        const char* s = e->data.symbol.name;
+        return s == SYM_Indeterminate || s == SYM_ComplexInfinity;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* s = h->data.symbol.name;
+        if ((s == SYM_Root || s == SYM_AlgebraicNumber) && !nsolve_has_param(e))
+            return true;
+        if (s == SYM_NRoots || s == SYM_Solve || s == SYM_NSolve
+            || s == SYM_Overflow || s == SYM_Underflow)
+            return true;
+        /* the left side of a rule is the variable itself */
+        if (s == SYM_Rule && e->data.function.arg_count == 2)
+            return nsolve_result_unusable(e->data.function.args[1]);
+    } else if (nsolve_result_unusable(h)) {
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nsolve_result_unusable(e->data.function.args[i])) return true;
+    return false;
+}
+
 static Expr* nsolve_via_solve(Expr* expr, Expr* varlist,
                               Expr* dom, bool want_machine, long bits,
                               long max_roots) {
@@ -638,6 +682,9 @@ static Expr* nsolve_via_solve(Expr* expr, Expr* varlist,
 
     /* Solve returned unevaluated -> NSolve cannot handle this input. */
     if (is_head(sol, SYM_Solve)) { expr_free(sol); return NULL; }
+    /* Anything but a list of solutions (an unfinished computation, $Aborted
+     * under a time limit) is not an answer either. */
+    if (!is_head(sol, SYM_List)) { expr_free(sol); return NULL; }
 
     Expr** pairs = NULL; size_t npairs = 0, pcap = 0;
     Expr* hidden = nsolve_hide_params(sol, &pairs, &npairs, &pcap);
@@ -655,6 +702,17 @@ static Expr* nsolve_via_solve(Expr* expr, Expr* varlist,
      * satisfy the original equation, and (under Reals) manifestly complex roots.
      * Solve can leave such extraneous roots when it cannot discharge the
      * substitution branch symbolically. */
+    /* A Root that N could not evaluate or an overflowed coefficient means
+     * Solve's result did not become numeric, and passing it on (or the empty list a filter
+     * then makes of it) would be a wrong answer.  The call stays
+     * unevaluated, with a message. */
+    if (!is_head(numeric, SYM_List) || nsolve_result_unusable(numeric)) {
+        expr_free(numeric);
+        mth_message("NSolve", "nsmet",
+                    "This system cannot be solved with the methods available to NSolve.");
+        return NULL;
+    }
+
     bool reals_only = dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals;
     numeric = filter_solutions(numeric, expr, reals_only);
 

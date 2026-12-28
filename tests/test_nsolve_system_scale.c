@@ -154,6 +154,25 @@ static void test_special_cases(void) {
     ASSERT_TRUE("NSolve[{x y == 1, x + y == 1, x - y == 3}, {x, y}] === {}");
 }
 
+/* Method -> "Symbolic" (elimination): the back-substitution used to drop
+ * solutions whose machine-precision values failed the residual test --
+ * quads-5 returned 16 of its 32 and quads-4 14 of 16.  A pass short of the
+ * Lex staircase count is redone at higher precision, each tuple is polished
+ * on the original system, and an incomplete pass declines instead of
+ * returning a subset. */
+static void test_elimination_complete(void) {
+    ASSERT_TRUE("complete[quads[4], 16, 60, Method -> \"Symbolic\"]");
+    ASSERT_TRUE("complete[quads[5], 32, 60, Method -> \"Symbolic\"]");
+    ASSERT_TRUE("complete[katsura[4], 16, 60, Method -> \"Symbolic\"]");
+}
+
+/* Decline, don't guess: a Solve result N cannot make numeric is not an
+ * answer, but a parameter is (the reference returns Root objects in a). */
+static void test_symbolic_parameters_kept(void) {
+    ASSERT_TRUE("Module[{r = NSolve[x^5 + a x + 1 == 0, x]},"
+                " ListQ[r] && Length[r] == 5 && !FreeQ[r, a]]");
+}
+
 /* TimeConstrained stops the engines cleanly. */
 static void test_time_constrained(void) {
     ASSERT_TRUE("TimeConstrained[NSolve[Thread[cyclic[7][[1]] == 0], cyclic[7][[2]]],"
@@ -184,6 +203,8 @@ int main(void) {
     TEST(test_eigen_route);
     TEST(test_past_old_cap);
     TEST(test_special_cases);
+    TEST(test_elimination_complete);
+    TEST(test_symbolic_parameters_kept);
     TEST(test_time_constrained);
     TEST(test_memory_loop);
 
