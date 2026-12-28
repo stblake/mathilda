@@ -850,3 +850,74 @@ Expr* nsolve_cons_filter(const NsCons* c, Expr* lst, bool strict, bool* undecida
     expr_free(lst);
     return out;
 }
+
+/* ------------------------------------------------------------------ *
+ *  Inequalities as residuals, for the real branch-and-prune search
+ * ------------------------------------------------------------------ */
+
+/* g = b - a, evaluated (an owned Expr) */
+static Expr* nc_diff(const Expr* b, const Expr* a) {
+    Expr* na = expr_new_function(expr_new_symbol(SYM_Times),
+                   (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)a) }, 2);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                             (Expr*[]){ expr_copy((Expr*)b), na }, 2));
+}
+
+static void nc_push_ineq(Expr*** g, bool** s, size_t* n, size_t* cap, Expr* e, bool strict) {
+    if (*n == *cap) {
+        *cap = *cap ? 2 * *cap : 8;
+        *g = realloc(*g, *cap * sizeof(Expr*));
+        *s = realloc(*s, *cap * sizeof(bool));
+    }
+    (*g)[*n] = e; (*s)[*n] = strict; (*n)++;
+}
+
+/* one relation a op b as g op' 0 with g >= 0 (or > 0) */
+static void nc_rel_ineq(Expr*** g, bool** s, size_t* n, size_t* cap,
+                        int kind, const Expr* a, const Expr* b) {
+    if (kind == NK_LT || kind == NK_LE) nc_push_ineq(g, s, n, cap, nc_diff(b, a), kind == NK_LT);
+    else                                nc_push_ineq(g, s, n, cap, nc_diff(a, b), kind == NK_GT);
+}
+
+bool nsolve_cons_inequalities(Expr* const* cons, size_t ncons,
+                              Expr*** g_out, bool** strict_out, size_t* n_out) {
+    Expr** g = NULL; bool* s = NULL; size_t n = 0, cap = 0;
+    bool ok = true;
+    for (size_t c = 0; c < ncons && ok; c++) {
+        const Expr* e = cons[c];
+        if (e->type != EXPR_FUNCTION) { ok = false; break; }
+        size_t na = e->data.function.arg_count;
+        Expr* const* a = e->data.function.args;
+        if (nc_is_head(e, SYM_Unequal)) continue;                 /* decided on the roots */
+        if (nc_is_head(e, SYM_Element)) {
+            if (na == 2 && nc_is_sym(a[1], SYM_Reals)) continue;  /* the search is real */
+            ok = false; break;
+        }
+        if (nc_is_head(e, SYM_Inequality)) {
+            if (na < 3 || na % 2 == 0) { ok = false; break; }
+            for (size_t i = 1; i < na && ok; i += 2) {
+                int k = nc_rel_kind(a[i]);
+                if (k != NK_LT && k != NK_LE && k != NK_GT && k != NK_GE) {
+                    if (k == NK_NE) continue;
+                    ok = false; break;
+                }
+                nc_rel_ineq(&g, &s, &n, &cap, k, a[i - 1], a[i + 1]);
+            }
+            continue;
+        }
+        int k = nc_rel_kind(e->data.function.head);
+        if ((k == NK_LT || k == NK_LE || k == NK_GT || k == NK_GE) && na >= 2) {
+            for (size_t i = 0; i + 1 < na; i++) nc_rel_ineq(&g, &s, &n, &cap, k, a[i], a[i + 1]);
+            continue;
+        }
+        ok = false;
+    }
+    if (!ok) {
+        for (size_t i = 0; i < n; i++) expr_free(g[i]);
+        free(g); free(s);
+        *g_out = NULL; *strict_out = NULL; *n_out = 0;
+        return false;
+    }
+    *g_out = g; *strict_out = s; *n_out = n;
+    return true;
+}

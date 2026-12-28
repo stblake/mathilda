@@ -870,49 +870,85 @@ static Expr* nsolve_system_path(Expr* expr, Expr* varlist, bool reals_only,
 
 /* Every real solution of an elementary-function system (nsolve_bnp.h): a
  * square or over-determined system in `varlist` whose residuals compile to the
- * interval tape.  The search is certified (Krawczyk) at machine precision; a
- * higher WorkingPrecision polishes each root with FindRoot.  NULL when the
- * system is not of that kind, or when the search ran out of budget (the
- * likely sign of infinitely many roots), so the caller's next method runs.
- * Borrowed arguments. */
+ * interval tape, subject to the inequality constraints g_k > 0 (strict[k]) or
+ * g_k >= 0.  The search is certified (Krawczyk) at machine precision; a higher
+ * WorkingPrecision polishes each root with FindRoot on the square system that
+ * certified it (its rows of an over-determined system, or the deflated system
+ * of a singular root), so the answer carries the requested precision.  Returns
+ * the solution list on BNP_OK and NULL otherwise, with the outcome in *status
+ * (BNP_INFINITE / BNP_UNRESOLVED also set *where for the message).  Borrowed
+ * arguments. */
 static Expr* nsolve_bnp_path(Expr* expr, Expr* varlist, bool want_machine,
-                             long bits, long max_roots) {
+                             long bits, long max_roots,
+                             Expr* const* ineqs, const bool* strict, size_t nineq,
+                             BnpStatus* status, Expr** where) {
     Expr** resid = NULL; size_t nres = 0, cap = 0;
     bool bad = false;
     collect_residuals_rec(expr, &resid, &nres, &cap, &bad);
     Expr* out = NULL;
+    Expr* polish = NULL;
+    *status = BNP_DECLINE;
     if (!bad && nres > 0) {
         for (size_t i = 0; i < nres; i++) resid[i] = eval_and_free(resid[i]);
-        BnpStatus st = nsolve_bnp_reals(resid, nres, varlist->data.function.args,
-                                        varlist->data.function.arg_count, max_roots, &out);
-        if (st != BNP_OK) out = NULL;
+        BnpOpts bo = { ineqs, strict, nineq, max_roots };
+        *status = nsolve_bnp_reals(resid, nres, varlist->data.function.args,
+                                   varlist->data.function.arg_count, &bo, &out,
+                                   want_machine ? NULL : &polish, where);
+        if (*status != BNP_OK) out = NULL;
     }
-    if (out && !want_machine && out->data.function.arg_count > 0) {
-        /* FindRoot at the requested precision from each certified root */
+    if (out && polish && out->data.function.arg_count > 0) {
+        /* FindRoot at the requested precision on each root's square system */
         size_t nv = varlist->data.function.arg_count;
         long digits = (long)numeric_bits_to_digits(bits);
         size_t ns = out->data.function.arg_count;
-        Expr** pol = malloc(ns * sizeof(Expr*));
+        Expr** pol = calloc(ns, sizeof(Expr*));
         bool ok = true;
         for (size_t k = 0; k < ns && ok; k++) {
-            Expr* sol = out->data.function.args[k];
-            Expr** eqs = malloc(nres * sizeof(Expr*));
-            for (size_t i = 0; i < nres; i++)
+            Expr* P = polish->data.function.args[k];
+            Expr* peqs = P->data.function.args[0];
+            Expr* pvars = P->data.function.args[1];
+            Expr* pstart = P->data.function.args[2];
+            size_t q = pvars->data.function.arg_count;
+            Expr** eqs = malloc(q * sizeof(Expr*));
+            Expr** st = malloc(q * sizeof(Expr*));
+            for (size_t i = 0; i < q; i++) {
                 eqs[i] = expr_new_function(expr_new_symbol(SYM_Equal),
-                             (Expr*[]){ expr_copy(resid[i]), expr_new_integer(0) }, 2);
-            Expr** st = malloc(nv * sizeof(Expr*));
-            for (size_t j = 0; j < nv; j++)
-                st[j] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
-                            expr_copy(varlist->data.function.args[j]),
-                            expr_copy(sol->data.function.args[j]->data.function.args[1]) }, 2);
-            Expr* call = expr_new_function(expr_new_symbol("FindRoot"), (Expr*[]){
-                expr_new_function(expr_new_symbol(SYM_List), eqs, nres),
-                expr_new_function(expr_new_symbol(SYM_List), st, nv),
+                             (Expr*[]){ expr_copy(peqs->data.function.args[i]), expr_new_integer(0) }, 2);
+                st[i] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+                            expr_copy(pvars->data.function.args[i]),
+                            expr_copy(pstart->data.function.args[i]) }, 2);
+            }
+            Expr* call = expr_new_function(expr_new_symbol(SYM_FindRoot), (Expr*[]){
+                expr_new_function(expr_new_symbol(SYM_List), eqs, q),
+                expr_new_function(expr_new_symbol(SYM_List), st, q),
                 expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
-                    expr_new_symbol("WorkingPrecision"), expr_new_integer(digits) }, 2) }, 3);
+                    expr_new_symbol(SYM_WorkingPrecision), expr_new_integer(digits) }, 2) }, 3);
             free(eqs); free(st);
-            pol[k] = eval_and_free(call);
-            if (!pol[k] || !is_head(pol[k], SYM_List) || pol[k]->data.function.arg_count != nv) ok = false;
+            /* a certified simple root: FindRoot's diagnostics are not the user's */
+            mth_msg_suppress_push();
+            Expr* fr = eval_and_free(call);
+            mth_msg_suppress_pop();
+            /* pick the original variables out of the rules */
+            Expr** rules = malloc(nv * sizeof(Expr*));
+            size_t got = 0;
+            if (fr && is_head(fr, SYM_List)) {
+                for (size_t j = 0; j < nv; j++) {
+                    Expr* v = varlist->data.function.args[j];
+                    for (size_t r = 0; r < fr->data.function.arg_count; r++) {
+                        Expr* rule = fr->data.function.args[r];
+                        if (is_head(rule, SYM_Rule) && rule->data.function.arg_count == 2 &&
+                            expr_eq(rule->data.function.args[0], v)) {
+                            rules[got++] = expr_copy(rule);
+                            break;
+                        }
+                    }
+                    if (got != j + 1) break;
+                }
+            }
+            if (got == nv) pol[k] = expr_new_function(expr_new_symbol(SYM_List), rules, nv);
+            else { for (size_t j = 0; j < got; j++) expr_free(rules[j]); ok = false; }
+            free(rules);
+            if (fr) expr_free(fr);
         }
         if (ok) {
             expr_free(out);
@@ -922,9 +958,27 @@ static Expr* nsolve_bnp_path(Expr* expr, Expr* varlist, bool want_machine,
         }
         free(pol);
     }
+    if (polish) expr_free(polish);
     for (size_t i = 0; i < nres; i++) expr_free(resid[i]);
     free(resid);
     return out;
+}
+
+/* The message for a branch-and-prune search that could not return a finite,
+ * certified solution list (and that Solve could not answer either). */
+static void nsolve_bnp_message(Expr* expr, BnpStatus st, Expr* where) {
+    char* shown = expr_to_string(expr);
+    char* at = where ? expr_to_string(where) : NULL;
+    if (st == BNP_INFINITE)
+        mth_message("NSolve", "infsol",
+                    "The real solution set of %s is infinite, or accumulates where machine arithmetic cannot isolate its points: an oscillating function's argument is unbounded near %s. NSolve returns finite solution sets only; bounds on the variables make it finite.",
+                    shown ? shown : "?", at ? at : "the boundary of the region");
+    else if (st == BNP_UNRESOLVED)
+        mth_message("NSolve", "nsing",
+                    "The real solutions of %s near %s could not be isolated and certified: the solution set there is not zero-dimensional, or a solution is singular beyond what machine arithmetic resolves.",
+                    shown ? shown : "?", at ? at : "a cluster");
+    free(shown);
+    free(at);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1012,10 +1066,22 @@ static Expr* findroot_at(Expr* residual, Expr* var, double re0, double im0,
 }
 
 /* Seed FindRoot from a grid and collect distinct verified roots of a single
- * non-polynomial equation.  Inherently incomplete (a finite sample).  With
- * `cons` non-NULL only roots satisfying the constraints are kept (and count
- * towards the cap); an undecidable root is dropped -- the seeder never saw the
- * constraints, so it cannot vouch for one. */
+ * non-polynomial equation over the COMPLEXES.  Inherently incomplete (a finite
+ * sample of what is in general an infinite set of complex roots, as the
+ * reference's own answer is), and therefore never used over the reals: there
+ * the branch-and-prune search is complete or declines (issue #277 review,
+ * item 2).  With `cons` non-NULL only roots satisfying the constraints are kept
+ * (and count towards the cap); an undecidable root is dropped -- the seeder
+ * never saw the constraints, so it cannot vouch for one.  The roots are
+ * returned sorted by real part, then imaginary part. */
+static const double* seed_re;
+static const double* seed_im;
+static int seed_cmp(const void* a, const void* b) {
+    int i = *(const int*)a, j = *(const int*)b;
+    if (seed_re[i] != seed_re[j]) return seed_re[i] < seed_re[j] ? -1 : 1;
+    if (seed_im[i] != seed_im[j]) return seed_im[i] < seed_im[j] ? -1 : 1;
+    return 0;
+}
 static Expr* nsolve_seed_transcendental(Expr* expr, Expr* var, bool reals_only,
                                         bool want_machine, long bits,
                                         long max_roots, const NsCons* cons) {
@@ -1060,12 +1126,15 @@ static Expr* nsolve_seed_transcendental(Expr* expr, Expr* var, bool reals_only,
         }
     }
     expr_free(residual);
-    free(gr); free(gi);
 
-    if (nv == 0) { free(vals); return NULL; }
+    if (nv == 0) { free(vals); free(gr); free(gi); return NULL; }
+    int* ord = malloc(sizeof(int) * (size_t)nv);
+    for (int i = 0; i < nv; i++) ord[i] = i;
+    seed_re = gr; seed_im = gi;
+    qsort(ord, (size_t)nv, sizeof(int), seed_cmp);
     Expr** sols = (Expr**)malloc(sizeof(Expr*) * (size_t)nv);
-    for (int i = 0; i < nv; i++) sols[i] = make_rule_list(var, vals[i]);
-    free(vals);
+    for (int i = 0; i < nv; i++) sols[i] = make_rule_list(var, vals[ord[i]]);
+    free(vals); free(ord); free(gr); free(gi);
     Expr* out = expr_new_function(expr_new_symbol(SYM_List), sols, (size_t)nv);
     free(sols);
     /* snap the values the constraints show real */
@@ -1087,10 +1156,18 @@ static Expr* nsolve_seed_transcendental(Expr* expr, Expr* var, bool reals_only,
  *     system), and their finite solution set is filtered by the predicate.
  *     The engines never see the constraints; a solution the predicate cannot
  *     decide sends the whole system on to step 3.
- *  3. Otherwise Solve gets the WHOLE system (constraints included), and its
+ *  3. Over the reals (the domain, or every variable in an inequality), a
+ *     system the polynomial engines did not take goes to the interval
+ *     branch-and-prune search WITH the constraints: their simple bounds are
+ *     its initial box, and every inequality prunes each box it certainly
+ *     fails -- so a constraint also bounds a set that is infinite without it
+ *     (Tan[x] == x && 0 < x < 20).  Its complete answer is filtered by the
+ *     predicate (the tolerance semantics); an infinite or unresolved set goes
+ *     on to Solve, and a message if that declines too.
+ *  4. Otherwise Solve gets the WHOLE system (constraints included), and its
  *     numericalised answer is filtered again where decidable.
- *  4. Last, a univariate non-polynomial equation is grid-seeded, the
- *     predicate deciding which roots count.
+ *  5. Last, over the complexes only, a univariate non-polynomial equation is
+ *     grid-seeded, the predicate deciding which roots count.
  * MaxRoots applies after filtering.  A constraint that cannot be compiled
  * (a parameter, an unsupported domain) is never dropped: only step 3 runs, and
  * if Solve declines NSolve stays unevaluated with NSolve::ncon. */
@@ -1133,12 +1210,49 @@ static Expr* nsolve_constrained(Expr* expr, Expr* eqexpr, Expr** cons, size_t nc
         if (out) out = nsolve_cons_filter(c, out, true, &undecidable);
     }
 
+    /* the real branch-and-prune search, constraints included */
+    BnpStatus bst = BNP_DECLINE;
+    Expr* bwhere = NULL;
+    bool real_dom = reals_only;
+    if (!out && !undecidable && c && !integers_dom && eqexpr) {
+        Expr** gq = NULL; bool* gs = NULL; size_t ng = 0;
+        if (nsolve_cons_inequalities(cons, ncons, &gq, &gs, &ng)) {
+            /* a variable in an inequality is real; all of them: a real search */
+            if (!real_dom && ng > 0) {
+                real_dom = true;
+                for (size_t j = 0; j < nvars && real_dom; j++) {
+                    bool in = false;
+                    for (size_t k = 0; k < ng && !in; k++) in = expr_mentions(gq[k], varlist->data.function.args[j]);
+                    if (!in) real_dom = false;
+                }
+            }
+            if (real_dom) {
+                out = nsolve_bnp_path(eqexpr, varlist, want_machine, bits, -1, gq, gs, ng, &bst, &bwhere);
+                if (out) out = nsolve_cons_filter(c, out, false, NULL);
+            }
+            for (size_t k = 0; k < ng; k++) expr_free(gq[k]);
+            free(gq); free(gs);
+        }
+        if (bst == BNP_TIMEOUT) {
+            nsolve_cons_free(c);
+            if (bwhere) expr_free(bwhere);
+            return NULL;
+        }
+    }
+
     if (!out) {
         out = nsolve_via_solve(expr, varlist, dom, want_machine, bits, -1);
         if (out && c) out = nsolve_cons_filter(c, out, false, NULL);
     }
+    if (!out && (bst == BNP_INFINITE || bst == BNP_UNRESOLVED)) {
+        nsolve_bnp_message(expr, bst, bwhere);
+        nsolve_cons_free(c);
+        if (bwhere) expr_free(bwhere);
+        return NULL;
+    }
+    if (bwhere) expr_free(bwhere);
 
-    if (!out && c && eqexpr && nvars == 1 && !integers_dom) {
+    if (!out && c && eqexpr && nvars == 1 && !integers_dom && !real_dom) {
         Expr* var = varlist->data.function.args[0];
         out = nsolve_seed_transcendental(eqexpr, var, reals_only, want_machine,
                                          bits, opts->max_roots, c);
@@ -1427,18 +1541,29 @@ Expr* builtin_nsolve(Expr* res) {
      * x^2 + 4 y^2 == 5 has eight real solutions.  A search that runs out of
      * budget (the mark of infinitely many roots) or a system outside the tape's
      * functions declines, and Solve runs as before. */
+    BnpStatus bst = BNP_DECLINE;
+    Expr* bwhere = NULL;
     if (!out && reals_only && !integers_dom) {
-        out = nsolve_bnp_path(expr, varlist, want_machine, bits, opts.max_roots);
+        out = nsolve_bnp_path(expr, varlist, want_machine, bits, opts.max_roots,
+                              NULL, NULL, 0, &bst, &bwhere);
+        if (bst == BNP_TIMEOUT) { expr_free(varlist); return NULL; }
     }
 
-    /* Fallback: Solve symbolically, then numericalise. */
+    /* Fallback: Solve symbolically, then numericalise.  For a real set the
+     * search found infinite this is where a family over an integer parameter
+     * (Sin[x] == 0) comes from; if Solve declines too, NSolve stays
+     * unevaluated with the search's message -- never a partial list. */
     if (!out) {
         out = nsolve_via_solve(expr, varlist, dom, want_machine, bits, opts.max_roots);
     }
+    if (!out && (bst == BNP_INFINITE || bst == BNP_UNRESOLVED))
+        nsolve_bnp_message(expr, bst, bwhere);
+    if (bwhere) expr_free(bwhere);
 
-    /* Last resort for a univariate non-polynomial equation Solve could not
-     * reduce: seed FindRoot from a grid (best-effort, finite sample). */
-    if (!out && nvars == 1 && !integers_dom) {
+    /* Last resort over the complexes for a univariate non-polynomial equation
+     * Solve could not reduce: seed FindRoot from a grid (a finite sample).
+     * Never over the reals, where the search above is complete or declines. */
+    if (!out && nvars == 1 && !integers_dom && !reals_only) {
         Expr* var = varlist->data.function.args[0];
         out = nsolve_seed_transcendental(expr, var, reals_only, want_machine,
                                          bits, opts.max_roots, NULL);

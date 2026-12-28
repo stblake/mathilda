@@ -3486,6 +3486,10 @@ QPochhammer[0, q] = 1. For |q| near 1 the product is replaced by its log series 
 
 ## ProductLog
 
+`LambertW[z]` and `LambertW[k, z]` are names of `ProductLog[z]` and
+`ProductLog[k, z]`: they evaluate to the `ProductLog` form (attributes
+`Listable`, `Protected`), so `N`, `D`, `Solve` and `NSolve` see one head.
+
 - `ProductLog[z]` — the principal branch W₀(z) of the Lambert W function, the
   solution `w` of `z = w e^w` that is real for `z ≥ -1/e`.
 - `ProductLog[k, z]` — the k-th branch Wₖ(z) (`k` any integer, `k = 0`

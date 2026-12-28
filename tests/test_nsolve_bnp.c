@@ -175,9 +175,15 @@ static void test_options(void) {
 }
 
 static void test_declines(void) {
-    /* infinitely many real roots: the search runs out of budget and declines */
+    /* infinitely many real roots: the search detects the infinite set and
+     * hands it to Solve, which (since the order-independent elimination of
+     * v0.7501) returns the two periodic families; each must satisfy the
+     * system for every integer C[1] (checked at 0 and 1) */
     double t0 = seconds();
-    T("Head[NSolve[{Sin[x] == y, Cos[x] == y}, {x, y}, Reals]] === NSolve");
+    T("Module[{r = NSolve[{Sin[x] == y, Cos[x] == y}, {x, y}, Reals]}, "
+      "Length[r] == 2 && !FreeQ[r, C[1]] && "
+      "Max[Abs[Flatten[Table[{Sin[x] - y, Cos[x] - y} /. "
+      "(r /. ConditionalExpression[v_, _] :> v) /. C[1] -> k, {k, 0, 1}]]]] < 10^-12]");
     printf("  infinite-family decline: %.3f s\n", seconds() - t0);
     ASSERT(seconds() - t0 < 10.0);
     T("Head[NSolve[{E^x == y}, {x, y}, Reals]] === NSolve");          /* under-determined */
@@ -255,17 +261,218 @@ static void test_planted_wild(void) {
 }
 
 static void test_timeout_and_leaks(void) {
-    T("TimeConstrained[NSolve[{Sin[x] == y, Cos[x] == y}, {x, y}, Reals], 0.01, True] === True");
+    /* an infinite family is declined at once now (no budget to exhaust);
+     * the deadline is exercised by a long complete search instead */
+    T("TimeConstrained[NSolve[{Sin[x] == y, y == x/10^7}, {x, y}, Reals], 0.01, True] === True");
     assert_eval_eq("1 + 1", "2", 0);
     assert_eval_leak_free("NSolve[{x Exp[x^2] == 2 y, y Exp[y^2] == 2 x}, {x, y}, Reals]");
     assert_eval_leak_free("NSolve[{Sin[x] == y, Sin[y] == x}, {x, y}, Reals]");
     assert_eval_leak_free("NSolve[{E^x == 2, E^x == 3}, {x}, Reals]");
 }
 
+
+/* ==================================================================== */
+/*  Review fixes (NSolve campaign, items 1-9)                           */
+/* ==================================================================== */
+
+/* bnpOk[sol, vars, eqs]: a sorted list of distinct solutions, each one
+ * satisfying every equation at 30 digits to 1e-9 of the scale of its two
+ * sides (an independent check by substitution, not NSolve's own test). */
+static void setup_review(void) {
+    run("bnpOk[sol_List, vars_, eqs_] := Sort[sol] === sol && DuplicateFreeQ[vars /. sol] && "
+        "AllTrue[sol, Function[s, AllTrue[eqs, Abs[N[(#[[1]] - #[[2]]) /. s, 30]] <= "
+        "10^-9 (1 + Abs[N[#[[1]] /. s]] + Abs[N[#[[2]] /. s]]) &]]]");
+    run("bnpOk[___] := False");
+    /* unevaluated with a message from the NSolve family */
+    run("SetAttributes[bnpDeclines, HoldFirst]; "
+        "bnpDeclines[e_] := Module[{r}, Check[r = e; False, True] && Head[r] === NSolve]");
+}
+
+/* 1. A degenerate contact is one root, certified by the derivative hierarchy
+ * (Rolle), not a cloud of points with a small residual. */
+static void test_degenerate_contact(void) {
+    T("bnpChk[NSolve[Exp[x] == 1 + x + x^2/2 + x^3/6, x, Reals], {x}, {{0}}]");     /* e^x - T3 = x^4/24 + ... */
+    T("bnpChk[NSolve[Cos[x] == 1 - x^2/2, x, Reals], {x}, {{0}}]");                 /* x^4/24 + ... */
+    T("bnpChk[NSolve[x Sin[x] == 0 && -1 < x < 1, x, Reals], {x}, {{0}}]");         /* double root */
+    T("bnpChk[NSolve[(x - 1)^2 (E^x - E) == 0, x, Reals], {x}, {{1}}]");            /* triple root */
+    T("bnpChk[NSolve[Sinh[x] == x + x^3/6, x, Reals], {x}, {{0}}]");                /* x^5/120 + ... */
+    /* the double root is located at the simple root of the derivative: full precision */
+    T("With[{s = NSolve[Sin[x] == 1 && 0 < x < 3, x, Reals]}, Length[s] == 1 && "
+      "Abs[(x /. s[[1]]) - N[Pi/2]] <= 2 $MachineEpsilon]");
+    T("With[{s = NSolve[Cos[x] == -1 && 0 < x < 5, x, Reals]}, Length[s] == 1 && "
+      "Abs[(x /. s[[1]]) - N[Pi]] <= 4 $MachineEpsilon]");
+    /* negative: a near-contact with no root (the remainder x^4/24 + ... is
+     * positive), and one with two (x^4/24 ~ 10^-6 at x ~ +-0.0699) */
+    T("NSolve[Exp[x] == 1 + x + x^2/2 + x^3/6 - 10^-6, x, Reals] === {}");
+    T("With[{s = NSolve[Exp[x] == 1 + x + x^2/2 + x^3/6 + 10^-6, x, Reals]}, Length[s] == 2 && "
+      "bnpOk[s, {x}, {Exp[x] == 1 + x + x^2/2 + x^3/6 + 10^-6}] && Abs[Abs[x /. s[[1]]] - 0.0699] < 0.001]");
+    T("NSolve[Cos[x] == 1 - x^2/2 - 10^-6, x, Reals] === {}");
+}
+
+/* 2. No truncation: a finite set is found completely, an infinite one is
+ * declined with a message. */
+static void test_complete_or_decline(void) {
+    double t0 = seconds();
+    T("Length[NSolve[Sin[x] == x/10000, x, Reals]] == 6367");
+    double dt = seconds() - t0;
+    printf("  Sin[x] == x/10000 (6367 roots): %.3f s\n", dt);
+    ASSERT(dt < 5.0);
+    /* the count of x/1000 against sign changes on a grid finer than the root
+     * spacing near the last tangency */
+    T("With[{s = NSolve[Sin[x] == x/1000, x, Reals]}, Length[s] == "
+      "Count[Partition[Sign[Table[Sin[t] - t/1000, {t, -1000.000317, 1000, 1/200}]], 2, 1], {a_, b_} /; a != b] "
+      "&& bnpOk[s, {x}, {Sin[x] == x/1000}]]");
+    T("bnpOk[NSolve[Sin[x] == x/50, x, Reals], {x}, {Sin[x] == x/50}]");
+    /* infinitely many: unevaluated with NSolve::infsol, never a partial list */
+    T("bnpDeclines[NSolve[Tan[x] == x, x, Reals]]");
+    T("bnpDeclines[NSolve[Tan[x] == 2 x + 1, x, Reals]]");
+    T("bnpDeclines[NSolve[Sin[x] == 1/x, x, Reals]]");
+    /* ... or answered by Solve with a family over an integer parameter */
+    T("!FreeQ[NSolve[Sin[Exp[x]] == 1/3, x, Reals], ConditionalExpression]");
+    /* accumulation at a finite point (a pole of the argument) */
+    T("bnpDeclines[NSolve[x Sin[1/x] == x^2, x, Reals]]");
+    /* MaxRoots asks for some of an infinite set: true roots, at most that many */
+    T("With[{s = NSolve[Tan[x] == x, x, Reals, MaxRoots -> 3]}, ListQ[s] && Length[s] <= 3 && "
+      "AllTrue[x /. s, Abs[Tan[#] - #] < 10^-8 (1 + Abs[#]) &]]");
+    /* bounded oscillation at infinity is excluded by the other term: finite */
+    T("bnpOk[NSolve[Sin[x] == x/20 + Sin[x/3]/100, x, Reals], {x}, {Sin[x] == x/20 + Sin[x/3]/100}]");
+}
+
+/* 3. Constraints feed the search: bounds give the initial box, inequalities
+ * prune, and a constraint bounds an otherwise infinite set. */
+static void test_constrained(void) {
+    T("With[{s = NSolve[{Sin[x] + y^2 == 1, x - Cos[y] == 0, -5 < x < 5, -5 < y < 5}, {x, y}, Reals]}, "
+      "Length[s] == 2 && bnpOk[s, {x, y}, {Sin[x] + y^2 == 1, x - Cos[y] == 0}]]");
+    T("With[{s = NSolve[{Sin[x] == y, x^2 + y^2 == 1/4, x > 0}, {x, y}, Reals]}, "
+      "Length[s] == 1 && (x /. s[[1]]) > 0 && bnpOk[s, {x, y}, {Sin[x] == y, x^2 + y^2 == 1/4}]]");
+    T("bnpChk[NSolve[{E^x + y == 3, x^2 + y^2 == 4, y > 0}, {x, y}, Reals], {x, y}, {{0, 2}}]");
+    T("bnpChk[NSolve[Sin[x^2] == 0 && 0 <= x <= 5, x, Reals], {x}, Table[{Sqrt[k Pi]}, {k, 0, 7}]]");
+    T("bnpChk[NSolve[x Sin[1/x] == 0 && 1/10 < x < 1, x, Reals], {x}, {{1/(3 Pi)}, {1/(2 Pi)}, {1/Pi}}]");
+    T("bnpChk[NSolve[Sin[1/x] == 0 && 1/100 < x < 1, x, Reals], {x}, Table[{1/(k Pi)}, {k, 1, 31}]]");
+    /* the triple root at 0 is exactly 0, so 0 < x drops it */
+    T("With[{s = NSolve[Tan[x] == x && 0 < x < 20, x, Reals]}, Length[s] == 5 && Min[x /. s] > 4 && "
+      "bnpOk[s, {x}, {Tan[x] == x}]]");
+    T("With[{s = NSolve[Tan[x] == x && 0 <= x < 20, x, Reals]}, Length[s] == 6 && s[[1]] === {x -> 0.}]");
+    /* an inequality that is not a bound prunes */
+    T("With[{s = NSolve[{Sin[x] == y, x^2 + y^2 < 4}, {x, y}, Reals]}, ListQ[s] || Head[s] === NSolve]");
+    T("bnpChk[NSolve[{Cos[x] == y, x == y, x^2 + y^2 <= 2}, {x, y}, Reals], {x, y}, "
+      "{{x, x} /. FindRoot[Cos[x] == x, {x, 0.7}]}] && "
+      "NSolve[{Cos[x] == y, x == y, x^2 + y^2 <= 1}, {x, y}, Reals] === {}");
+    /* without Reals, inequalities on every variable make the search real */
+    T("Module[{s = x /. NSolve[Sin[x] == 0 && 0 < x < 10, x]}, Length[s] == 3 && Max[Abs[Sort[s] - {Pi, 2 Pi, 3 Pi}]] < 10^-12]");
+    /* bounded: infinite without the constraint, finite with it */
+    T("Length[NSolve[Sin[x] == 0 && -10 < x < 10, x, Reals]] == 7");
+    T("bnpDeclines[NSolve[Sin[x] == 1/2 && x > 0, x, Reals]] || "
+      "!FreeQ[NSolve[Sin[x] == 1/2 && x > 0, x, Reals], C]");
+    /* negative: a constraint excluding every root */
+    T("NSolve[Sin[x] == 0 && 1/10 < x < 3, x, Reals] === {}");
+}
+
+/* 4. Domain edges: Krawczyk never certifies a box its evaluation clipped. */
+static void test_domain_edge(void) {
+    /* s = Sqrt[x - 1/3] >= 0 solves s^3 - s^2 + 1/1000 == 0 */
+    T("With[{s = NSolve[(x - 1/3)^(3/2) - (x - 1/3) + 1/1000 == 0, x, Reals], "
+      "r = Select[s /. NSolve[s^3 - s^2 + 1/1000 == 0, s, Reals], # >= 0 &]}, "
+      "bnpChk[s, {x}, List /@ (1/3 + r^2)]]");
+    T("NSolve[(x - 1/3)^(3/2) == -1/1000, x, Reals] === {}");
+    T("bnpChk[NSolve[Sqrt[x] == 0, x, Reals], {x}, {{0}}]");
+    T("bnpChk[NSolve[Sqrt[x - 2] + x == 2, x, Reals], {x}, {{2}}]");     /* root at the edge */
+    T("bnpChk[NSolve[ArcSin[x] == Pi/2, x, Reals], {x}, {{1}}]");
+    T("NSolve[Log[x] + Sqrt[-x] == 0, x, Reals] === {}");                /* disjoint domains */
+}
+
+/* 5. No fixed box: the compactified line. */
+static void test_whole_line(void) {
+    T("With[{s = NSolve[Log[x] == 40, x, Reals]}, Length[s] == 1 && Abs[(x /. s[[1]])/E^40 - 1] < 10^-14]");
+    T("With[{s = NSolve[Log[Log[x]] == 6, x, Reals]}, Length[s] == 1 && Abs[Log[x /. s[[1]]]/E^6 - 1] < 10^-13]");
+    T("bnpChk[NSolve[Exp[-x^2] == 10^-300, x, Reals], {x}, {{-Sqrt[300 Log[10]]}, {Sqrt[300 Log[10]]}}]");
+    T("With[{s = NSolve[x == 10^200 + Sin[x]/10^300, x, Reals]}, Length[s] == 1 && Abs[(x /. s[[1]])/10^200 - 1] < 10^-14]");
+    /* exp against a polynomial at every scale (log-magnitude arithmetic) */
+    T("bnpOk[NSolve[Exp[x] == x^5, x, Reals], {x}, {Exp[x] == x^5}] && Length[NSolve[Exp[x] == x^5, x, Reals]] == 2");
+    T("NSolve[Exp[x] + Exp[-x] == 1, x, Reals] === {}");
+}
+
+/* 6. A negative base is real at integer exponents (the principal value):
+ * the three branches. */
+static void test_negative_bases(void) {
+    T("bnpChk[NSolve[x^x == 1/4, x, Reals], {x}, {{-2}}]");
+    T("bnpChk[NSolve[x^x == -1/27, x, Reals], {x}, {{-3}}]");
+    T("bnpChk[NSolve[(-2)^x == 4, x, Reals], {x}, {{2}}]");
+    T("bnpChk[NSolve[(-2)^x == -8, x, Reals], {x}, {{3}}]");
+    T("bnpChk[NSolve[(-3)^x == 1/9, x, Reals], {x}, {{-2}}]");
+    T("bnpChk[NSolve[x^x == 27, x, Reals], {x}, {{3}}]");
+    /* exact on the integer: pow, not E^(x Log[2]) */
+    T("NSolve[(-2)^x == -8, x, Reals] === {{x -> 3.}}");
+    /* negative: no integer exponent hits it */
+    T("NSolve[x^x == 1/3, x, Reals] === {}");
+    T("NSolve[(-2)^x == 3, x, Reals] === {}");
+    T("NSolve[(-2)^x == -2/3, x, Reals] === {}");
+}
+
+/* 7. Scale-free tolerances. */
+static void test_scale_free(void) {
+    T("NSolve[E^(x - 10^6) - x + 999999 + 1/10000 == 0, x, Reals] === {}");
+    T("With[{s = NSolve[E^(x - 10^6) - x + 999999 - 1/10000 == 0, x, Reals]}, Length[s] == 2 && "
+      "Abs[(x /. s[[2]]) - (x /. s[[1]]) - 0.0282843] < 10^-6]");
+    T("bnpChk[NSolve[(E^(x - 10^9) - 1) (E^(x - 10^9 - 5) - 1) == 0, x, Reals], {x}, {{10^9}, {10^9 + 5}}]");
+    T("With[{s = NSolve[(E^x - 1)^2 (E^(x - 1/10^7) - 1)^2 == 0, x, Reals]}, Length[s] == 2 && "
+      "s[[1]] === {x -> 0.} && Abs[(x /. s[[2]]) 10^7 - 1] < 10^-6]");
+    T("bnpChk[NSolve[(Exp[x] - 1) (Exp[x] - 1 - 10^-12) == 0, x, Reals], {x}, {{0}, {Log[1 + 10^-12]}}]");
+    T("bnpChk[NSolve[{Exp[x] == y, y == 10^-200 + 1}, {x, y}, Reals], {x, y}, {{Log[1 + 10^-200], 1}}]");
+}
+
+/* 8. WorkingPrecision on an over-determined system: the square subset that
+ * certified the root, polished at the requested precision. */
+static void test_precision_overdetermined(void) {
+    T("Check[With[{s = NSolve[{E^x == y, y == 2, x == Log[y]}, {x, y}, Reals, WorkingPrecision -> 30]}, "
+      "Length[s] == 1 && Precision[x /. s[[1]]] >= 25 && Abs[(x /. s[[1]]) - Log[2]] < 10^-25], False]");
+    T("With[{s = NSolve[{Sin[x] == Cos[y], x + y == Pi/2, x^2 + y^2 == 2}, {x, y}, Reals, WorkingPrecision -> 40]}, "
+      "Length[s] == 2 && Precision[s] >= 35 && "
+      "Abs[(x /. s[[1]]) - (Pi/4 - Sqrt[1 - Pi^2/16])] < 10^-35]");
+    /* a singular root polished on its deflated (derivative) system */
+    T("With[{s = NSolve[Sin[x] == 1 && 0 < x < 3, x, Reals, WorkingPrecision -> 30]}, "
+      "Length[s] == 1 && Abs[(x /. s[[1]]) - Pi/2] < 10^-28]");
+}
+
+/* 9. Heads on the tape; canonical order. */
+static void test_heads_and_order(void) {
+    T("bnpChk[NSolve[ProductLog[x] == 1, x, Reals], {x}, {{E}}]");
+    T("bnpChk[NSolve[LambertW[x] == 1, x, Reals], {x}, {{E}}]");
+    T("bnpChk[NSolve[ProductLog[-1, x] == -2, x, Reals], {x}, {{-2/E^2}}]");
+    T("bnpChk[NSolve[ArcSinh[x] == 1, x, Reals], {x}, {{Sinh[1]}}]");
+    T("bnpChk[NSolve[ArcCosh[x] == 2, x, Reals], {x}, {{Cosh[2]}}]");
+    T("bnpChk[NSolve[ArcTanh[x] == 1/2, x, Reals], {x}, {{Tanh[1/2]}}]");
+    T("bnpChk[NSolve[ArcCot[x] == 1, x, Reals], {x}, {{Cot[1]}}]");
+    T("bnpChk[NSolve[CubeRoot[x] == -2, x, Reals], {x}, {{-8}}]");
+    T("bnpChk[NSolve[Surd[x, 5] + 2 == 0, x, Reals], {x}, {{-32}}]");
+    T("NSolve[x^(1/3) == -2, x, Reals] === {}");                       /* principal value */
+    T("With[{s = NSolve[Sin[x] == x/30, x, Reals]}, Sort[s] === s]");
+    T("With[{s = NSolve[{Cos[x] == y, y^2 + x^2/100 == 1}, {x, y}, Reals]}, Sort[s] === s && Length[s] > 2]");
+}
+
+/* Under-determined in effect: a curve or interval of solutions is declined,
+ * not enumerated. */
+static void test_non_isolated(void) {
+    T("bnpDeclines[NSolve[Abs[x] == x, x, Reals]]");
+    T("bnpDeclines[NSolve[{Sin[x] == y, 2 Sin[x] == 2 y}, {x, y}, Reals]]");
+}
+
+static void test_review_leaks(void) {
+    assert_eval_leak_free("NSolve[Exp[x] == 1 + x + x^2/2 + x^3/6, x, Reals]");
+    assert_eval_leak_free("NSolve[x^x == 1/4, x, Reals]");
+    assert_eval_leak_free("Quiet[NSolve[Tan[x] == x, x, Reals]]");
+    assert_eval_leak_free("NSolve[Tan[x] == x && 0 < x < 20, x, Reals]");
+    assert_eval_leak_free("NSolve[{Sin[x] == y, Sin[y] == x}, {x, y}, Reals]");
+    assert_eval_leak_free("NSolve[{E^x == y, y == 2, x == Log[y]}, {x, y}, Reals, WorkingPrecision -> 30]");
+    T("TimeConstrained[NSolve[Sin[x] == x/10^7, x, Reals], 0.05, True] === True");
+    assert_eval_eq("1 + 1", "2", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
     setup();
+    setup_review();
 
     TEST(test_issue_277);
     TEST(test_exact_two_variables);
@@ -279,6 +486,17 @@ int main(void) {
     TEST(test_planted_coercive);
     TEST(test_planted_wild);
     TEST(test_timeout_and_leaks);
+    TEST(test_degenerate_contact);
+    TEST(test_complete_or_decline);
+    TEST(test_constrained);
+    TEST(test_domain_edge);
+    TEST(test_whole_line);
+    TEST(test_negative_bases);
+    TEST(test_scale_free);
+    TEST(test_precision_overdetermined);
+    TEST(test_heads_and_order);
+    TEST(test_non_isolated);
+    TEST(test_review_leaks);
 
     printf("All nsolve_bnp tests passed!\n");
     return 0;

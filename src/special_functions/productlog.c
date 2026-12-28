@@ -623,9 +623,28 @@ Expr* builtin_productlog(Expr* res) {
 /* Registration                                                       */
 /* ------------------------------------------------------------------ */
 
+/* LambertW[z] and LambertW[k, z] are the names of ProductLog[z] and
+ * ProductLog[k, z]: they evaluate to it (as in the reference), so every
+ * consumer -- N, D, Solve, NSolve -- sees the one head. */
+static Expr* builtin_lambertw(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    if (argc < 1 || argc > 2) return NULL;
+    Expr** a = malloc(sizeof(Expr*) * argc);
+    for (size_t i = 0; i < argc; i++) a[i] = expr_copy(res->data.function.args[i]);
+    Expr* r = expr_new_function(expr_new_symbol(SYM_ProductLog), a, argc);
+    free(a);
+    return r;
+}
+
 void productlog_init(void) {
     symtab_add_builtin("ProductLog", builtin_productlog);
     symtab_get_def("ProductLog")->attributes |=
         (ATTR_LISTABLE | ATTR_NUMERICFUNCTION | ATTR_PROTECTED);
     /* Docstring lives in info.c (info_init). */
+    symtab_add_builtin("LambertW", builtin_lambertw);
+    symtab_get_def("LambertW")->attributes |= (ATTR_LISTABLE | ATTR_PROTECTED);
+    symtab_set_docstring("LambertW",
+        "LambertW[z] is ProductLog[z], the principal branch of the Lambert W function "
+        "(the solution w of z == w E^w); LambertW[k, z] is the k-th branch ProductLog[k, z]. "
+        "Evaluates to the ProductLog form.");
 }

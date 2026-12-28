@@ -2278,34 +2278,98 @@ Solve. The residuals compile to a native tape that encloses each residual and
 its gradient over a box of machine intervals. The arithmetic is outward-rounded
 with forward-mode interval automatic differentiation, and covers `+ - * /`,
 integer and real powers, `Exp`, `Log`, `Sqrt`, `Sin` … `Csc`, `ArcSin`,
-`ArcCos`, `ArcTan`, `Sinh` … `Csch` and `Abs`. Arguments are clipped to the
-real domain of `Log`, `Sqrt`, `ArcSin`, …, and a box wholly outside a domain
-holds no solution. Over the region `[-10^15, 10^15]^n` a box is:
+`ArcCos`, `ArcTan`, `ArcCot`, `ArcSec`, `ArcCsc`, `Sinh` … `Csch`, `ArcSinh` …
+`ArcCsch`, `Abs`, `CubeRoot`, `Surd`, and `ProductLog` (branches 0 and -1;
+`LambertW` evaluates to it). Arguments are clipped to the real domain of `Log`,
+`Sqrt`, `ArcSin`, …, and a box wholly outside a domain holds no solution; a
+box whose evaluation was clipped is never certified by Krawczyk (the theorem
+needs the function defined on the whole box), so a root next to a domain edge
+is isolated from the edge first. There is no fixed search box (since the NSolve
+review, items 4–5): the region is the whole machine line in every variable,
+bisected in the compact coordinate `t = asinh(x)`, cut down by the constraints'
+bounds. An enclosure that leaves the double range keeps an enclosure of
+`log|value|` (log-magnitude arithmetic), so `E^x` against `x^3` is decided at
+`x = 10^200` as well as at `x = 10`, and `NSolve[Log[x] == 40, x, Reals]` is
+`{{x -> 2.35385*^17}}`. A box is:
 
-- discarded when some residual's enclosure excludes 0. The test uses the
-  natural extension and the mean-value form. Overflowing bounds clamp to
-  `±DBL_MAX`, and sign certificates keep an underflowed but strictly positive
-  bound (`E^x` on `x <= -746`) away from 0, so a sum of exponentials has no
-  zero "at infinity".
+- discarded when some residual's enclosure excludes 0, or a constraint is
+  certainly violated on it. The test uses the natural extension and the
+  mean-value form; sign certificates keep an underflowed but strictly
+  positive bound (`E^x` on `x <= -746`) away from 0.
 - proven to hold exactly one root when the Krawczyk image
   `K(X) = m - Y F(m) + (I - Y J(X)) (X - m)` lies in its interior, with
   `Y ≈ mid(J(X))^-1` inverted after row equilibration. The root is then
-  polished by Newton.
+  polished by Newton and its certificate tightened to a box of the size of the
+  last Newton step.
 - discarded when `K(X)` misses `X`, and otherwise pruned to `K(X) ∩ X`, then
-  bisected in asinh scale, so a side from 1 to 10^15 splits geometrically.
+  bisected.
 
-Small undecided boxes are certified by ε-inflation. This handles a root on a
-bisection plane, which is never interior to either half. If inflation fails
-but Newton (Levenberg–Marquardt where the Jacobian is singular) settles nearby
-on a zero, the box is at a singular root. Such boxes are merged into clusters
-and accepted on a residual below 1e-9 of the running-error magnitude of the
-equation's own terms (Higham §3.3). That makes the test scale-free:
-`E^x - 10^100 y` has a machine residual of about 1e84 at its root.
-Over-determined systems prune with every equation, certify with a square subset
-chosen per box by row pivoting, and check the rest at the root.
-Under-determined systems decline. A search that passes 300000 boxes or 5000
-roots (the mark of infinitely many real roots) also declines, and Solve runs as
-before. `WorkingPrecision` polishes each certified root with `FindRoot`.
+**Finite or infinite.** By Khovanskii's theorem a system of exponentials,
+logarithms, powers, arctangents, … and circular functions of *bounded*
+arguments has finitely many non-degenerate real roots on a bounded region; so
+infinitely many isolated real roots need a circular function whose argument is
+unbounded on the solution region — at infinity (`Tan[x] == x`) or at a pole of
+the argument (`x Sin[1/x] == x^2` at 0). The search first surveys the region:
+a box that is not excluded and has such an argument (its enclosure reaches
+±Infinity, the compactification's boundary read as Infinity) is split until it
+is excluded, free of the oscillation, or cannot be split. One that cannot be
+split means the solution set is infinite (or beyond what doubles can isolate),
+and NSolve does not return a partial list: Solve is tried (`Sin[x] == 0` gives
+a family over an integer parameter, as the reference does), and otherwise
+NSolve stays unevaluated with `NSolve::infsol`. With `MaxRoots -> k` the
+oscillating region is skipped and at most `k` true roots come back. Otherwise
+the search runs to completion — no box or root budget, only
+`TimeConstrained` / `MemoryConstrained` polling — so
+`NSolve[Sin[x] == x/10000, x, Reals]` returns all 6367 roots (0.07–0.13 s).
+
+**Singular roots and tolerances.** Every tolerance is scale-free: "zero within
+roundoff" is `|f(x)| <= 4 E(x)` with `E` the first-order rounding-error bound of
+the evaluation at `x` (Higham §3.3, propagated through products relatively, so
+`(E^x - 1)^2` near 0 is still resolved); boxes are minimal at a few ulps; two
+roots are one when one lies in the other's certified box; an extra equation of
+an over-determined system must have an enclosure holding 0 on the certified
+box. Undecided boxes — zero within roundoff over the whole box, or inside the
+roundoff blob of a zero Newton converged to (the blob is measured along the
+smallest singular direction of `J`) — are merged into clusters, and a cluster
+counts only with a certificate:
+
+- one variable: Rolle. When `f^(K)` has no zero on the cluster, the roots of
+  `f^(j+1)` cut it into pieces on which `f^(j)` is monotone; each piece holds
+  a root of `f^(j)` exactly when the signs at its ends differ (bisection to the
+  last bit), and a root of `f^(j+1)` is a (multiple) root of `f^(j)` when
+  `f^(j)`'s enclosure there holds 0. That is complete for the cluster:
+  `Exp[x] == 1 + x + x^2/2 + x^3/6` gives `{{x -> 0.}}` (it gave 16 points),
+  and `Sin[x] == 1` is located at the root of `Cos`, to the last bit.
+- several variables: isosingular deflation (Hauenstein–Wampler) — the minors
+  bordering a nonsingular block of the Jacobian are appended until it has full
+  rank at the point, and the deflated system is searched on the cluster's box.
+- a pole (`Tan[x] - x` at `Pi/2`) is told from a root by the reciprocal over a
+  common denominator being bounded there.
+
+A cluster that cannot be certified leaves NSolve unevaluated with
+`NSolve::nsing` (a non-isolated set such as `Abs[x] == x`, or a singularity
+beyond machine arithmetic) — never a silently kept or dropped point.
+
+**Negative bases.** `b^g` with a variable exponent is real for `b < 0` only at
+integer `g` (the principal value, as `FunctionDomain[x^x, x]` says). It is
+solved in three branches: `b > 0`; `b < 0` with `(-b)^g` and the equation
+`Sin[Pi g/2] == 0`; `b < 0` with `-(-b)^g` and `Cos[Pi g/2] == 0`. So
+`NSolve[x^x == 1/4, x, Reals]` is `{{x -> -2.}}` and `NSolve[(-2)^x == -8, x, Reals]`
+is `{{x -> 3.}}`. A constant base is evaluated with `pow`, exact at integers.
+
+**Constraints.** With constraints over the reals (or with every variable in
+an inequality), the search runs with them: affine bounds give the initial
+box, every inequality prunes, and the answer is filtered with the constraint
+tolerance rule below. `NSolve[Tan[x] == x && 0 < x < 20, x, Reals]` is the
+five positive roots (the triple root at 0 is exactly 0, so `0 < x` drops it),
+`NSolve[Sin[1/x] == 0 && 1/100 < x < 1, x, Reals]` the 31 roots `1/(k Pi)`.
+The FindRoot grid seeder is no longer used over the reals (it remains, as a
+sample, for transcendental equations over the complexes).
+
+`WorkingPrecision` polishes each certified root with `FindRoot` on the square
+system that certified it — its rows of an over-determined system, or the
+derivative / deflated system of a singular root — so an over-determined system
+at 30 digits returns 30-digit numbers without `FindRoot::systno`.
 
 `NSolve[{x Exp[x^2] == 2 y, y Exp[y^2] == 2 x}, {x, y}, Reals]` is
 `{{x -> -0.832555, y -> -0.832555}, {x -> 0., y -> 0.}, {x -> 0.832555, y -> 0.832555}}`

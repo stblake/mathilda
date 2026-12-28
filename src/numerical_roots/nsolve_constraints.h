@@ -86,4 +86,14 @@ int nsolve_cons_check(const NsCons* c, const Expr* sol, double S);
  * solver that produced `lst`); otherwise it is kept (the solver saw them). */
 Expr* nsolve_cons_filter(const NsCons* c, Expr* lst, bool strict, bool* undecidable);
 
+/* The constraints as inequalities for the real branch-and-prune search: each
+ * comparison a < b, a <= b, a > b, a >= b (also in chains and Inequality) as a
+ * residual g with g > 0 (*strict) or g >= 0.  Unequal and Element[_, Reals]
+ * add nothing (the first is decided on the roots, the second is what the
+ * search assumes).  False (nothing written) when some constraint is of
+ * another kind -- an Element of another domain, a logical connective.  The
+ * owned arrays are freed by the caller (each g, then both arrays). */
+bool nsolve_cons_inequalities(Expr* const* cons, size_t ncons,
+                              Expr*** g_out, bool** strict_out, size_t* n_out);
+
 #endif /* MATHILDA_NSOLVE_CONSTRAINTS_H */
