@@ -2458,7 +2458,8 @@ The dispatcher routes each input to the most specific method:
 |-------|--------|
 | Univariate polynomial | `NRoots` (multiplicity repeated; `Reals` discards complex roots). |
 | Square polynomial system with no solutions at infinity | **Total-degree homotopy continuation**. When the top-degree forms of `f_1 .. f_n` have only the trivial common zero, Bezout's theorem gives exactly `prod deg f_i` solutions with multiplicity, all finite. The test is exact and cheap: a Gröbner basis of the top forms modulo the prime `2^61 - 1` is zero-dimensional (a zero resultant over Q stays zero mod p, so a pass is never wrong). Every path of `H = (1-t) γ (x_i^d_i - 1) + t f` (random `γ`) is tracked in double precision (RK4 predictor, Newton corrector, adaptive step), its endpoint Newton-polished on `f` and verified; the answer is complete when the distinct endpoints number `prod deg f_i`. Paths that failed or collided are re-tracked with tighter tolerances while a round gains solutions; a shortfall (a multiple root) hands over to the eigenvalue engine. No Gröbner basis and no exact arithmetic: Katsura-9 (512 solutions) 0.37 s, quads-8 (256) 0.26 s. `WorkingPrecision -> n` refines every endpoint by Newton at `n` digits. |
-| Any other zero-dimensional polynomial system | **Eigenvalue / multiplication-matrix** (Möller–Stetter): the certified reduced DRL basis over Q (FLINT) gives the quotient ring `Q[x]/I` and its standard monomials; the multiplication matrices are built in **floating point** by the border recursion `NF(x_w m'') = Σ a_j NF(x_w b_j)` from the basis (double for LAPACK, MPFR for the rescue), not by exact normal forms over Q. Eigenvectors of multiplication by a random linear form seed each solution, coordinates read off as `(M_{x_i} v)[j]/v[j]`, then **Newton-polished on the original equations** (an over-determined system on a random square-up, verified on every equation) and verified by a relative residual. Every isolated solution is returned, with multiplicity: the quotient dimension is the count; LAPACK attempts with fresh linear forms are merged while they add solutions, then MPFR attempts at doubling precision. There is **no cap on the quotient dimension** (the old `NSYS_MAX_DIM = 256` sent cyclic-7 to `Solve`, which returned `{}`): cyclic-7 gives all 924 solutions in 4.3 s. |
+| Square polynomial system with solutions at infinity | **Polyhedral (BKK) homotopy** (`src/numerical_roots/nsolve_polyhedral.c`). The Bezout number overcounts, so the engine tracks one path per unit of **mixed volume** MV of the Newton polytopes (Bernstein's bound on the isolated solutions in the torus, exact for generic coefficients). The count is taken in `(C*)^n` when no solution can have a zero coordinate (every `f_i` has a constant term, or for each `x_k` some `f_i` is a nonzero constant at `x_k = 0`), else the origin is added to every support (the Li–Wang shift) and MV bounds the solutions in `C^n`. Mixed cells come from a random integer lifting by depth-first enumeration over the lower edges, with a pairwise relation table, a dynamic level order and a one-point look-ahead; feasibility is a warm-started phase-1 simplex on the Farkas system, and a subtree is pruned only when the Farkas vector of the final basis is re-solved and checked **exactly** (Bareiss in exact doubles / int64 / GMP), so floating point can never lose a cell. A leaf is decided exactly; a degenerate lifting (a point exactly on a cell's face) is redrawn. Each cell's binomial start system is solved through a column Hermite normal form (GMP). Stage 1 tracks the lifted homotopy `Σ c_a x^a t^w(a)` (random unit `c_a`) in `v = -log(-log t)`, which spreads terms with very different exponents evenly; stage 2 tracks `(1-s) γ G + s F` to the target. RK4 predictor with error-based step control, Newton corrector, Newton polish and residual verification. **Completeness** is by count: the endpoints include every isolated solution with its multiplicity, so MV pairwise-distinct verified solutions are all of them. Anything short (a diverging path, a cluster that persists, a multiple root, `MV = 0`) is not returned: the certified Gröbner engine below decides. The engine is skipped when MV cannot be below the Bezout number (every Newton polytope a full simplex `d_i Δ`, or the computed MV equal to it). eco-10 (256 solutions, Bezout 13122) 0.46 s, eco-12 (1024) 6.2 s; cyclic-7 (924) 0.56 s; a random sparse 5-variable system with MV 1087, 0.18 s. |
+| Any other zero-dimensional polynomial system, and every shortfall of the homotopies | **Eigenvalue / multiplication-matrix** (Möller–Stetter): the certified reduced DRL basis over Q (FLINT) gives the quotient ring `Q[x]/I` and its standard monomials; the multiplication matrices are built in **floating point** by the border recursion `NF(x_w m'') = Σ a_j NF(x_w b_j)` from the basis (double for LAPACK, MPFR for the rescue), not by exact normal forms over Q. Eigenvectors of multiplication by a random linear form seed each solution, coordinates read off as `(M_{x_i} v)[j]/v[j]`, then **Newton-polished on the original equations** (an over-determined system on a random square-up, verified on every equation) and verified by a relative residual. Every isolated solution is returned, with multiplicity: the quotient dimension is the count; LAPACK attempts with fresh linear forms are merged while they add solutions, then MPFR attempts at doubling precision. There is **no cap on the quotient dimension** (the old `NSYS_MAX_DIM = 256` sent cyclic-7 to `Solve`, which returned `{}`): cyclic-7 gives all 924 solutions in 4.3 s. |
 | Positive-dimensional polynomial system | **Witness points**: `NSolve::infsolns` ("Infinite solution set has dimension at least d. Returning intersection of solutions with `a . x` == 1."), and the solutions of the system with that random hyperplane added, repeated until zero-dimensional (`RandomSeeding` seeds the hyperplane). Cyclic-4 gives the 4 points of its degree-4 curve on the slice; lower-dimensional components are not sampled, as in the reference. |
 | Linear / underdetermined / radical / inverse-function | `Solve`, numericalized to the working precision (underdetermined systems give a parametric family; inconsistent give `{}`). |
 | Univariate non-polynomial Solve cannot reduce | **FindRoot grid-seeding** (best-effort, a finite sample). |
@@ -2494,16 +2495,27 @@ Options: `MaxRoots` (cap on the count), `Method`
 `WorkingPrecision`, `AccuracyGoal` (default `MachinePrecision`) and
 `PrecisionGoal` (default `Automatic`) — the absolute / relative residual a
 solution must meet in the combined tolerance — `VerifySolutions`,
-`RandomSeeding` (seeds the generic linear form, the homotopy's `γ` and the
-slicing hyperplanes). `Automatic` and `"Homotopy"` use the homotopy where it
-applies (square, no solutions at infinity) and the eigenvalue engine
-elsewhere; `"EndomorphismMatrix"` forces the eigenvalue engine. The four
-methods agree on the same solution set.
+`RandomSeeding` (seeds the generic linear form, the homotopies' `γ`, the
+lifting and start coefficients, and the slicing hyperplanes). `Automatic` and
+`"Homotopy"` use the total-degree homotopy for a square system with no
+solutions at infinity, the polyhedral homotopy for one with solutions at
+infinity whose mixed volume is below its Bezout number, and the eigenvalue
+engine elsewhere and as the fallback; `"EndomorphismMatrix"` forces the
+eigenvalue engine. The four methods agree on the same solution set.
 
-Timings (seconds; the reference in parentheses): Katsura-7/8/9 0.05 / 0.15 /
-0.37 (0.30 / 1.02 / 10.3); quads-6/7/8 0.03 / 0.09 / 0.26 (0.05 / 0.19 /
-0.59); eco-8/9/10 0.10 / 0.53 / 4.4 (1.24 / 1.9 / 3.2); cyclic-6/7 0.09 / 4.3
-(0.93 / 11.7, which finds 914 of the 924 solutions).
+Engine choice, measured (2026-12-28, loaded 8-core machine): the top-form
+Gröbner test that selects the total-degree route stays first because it is
+cheap for dense systems, where computing the mixed volume is not (quads-8:
+26 s of cell enumeration, against 0.28 s for the whole total-degree solve).
+For eco-n and cyclic-n the polyhedral engine beats the eigenvalue engine by
+8-9x on eco-10 and cyclic-7 (3.5 s -> 0.46 s and 5.1 s -> 0.56 s in one session) and past 160x from eco-11 on.
+Systems with fully dense Newton polytopes skip the mixed volume altogether.
+
+Timings (seconds, loaded machine; the reference in parentheses): Katsura-7/8/9
+0.06 / 0.15 / 0.41 (0.30 / 1.02 / 10.3); quads-6/7/8 0.03 / 0.10 / 0.31
+(0.05 / 0.19 / 0.59); eco-8/9/10 0.05 / 0.17 / 0.46 (1.24 / 1.9 / 3.2),
+eco-11/12 1.3 / 6.2 (the eigenvalue engine: over 200 s); cyclic-6/7 0.06 /
+0.56 (0.93 / 11.7, which finds 914 of the 924 solutions).
 
 ### Beyond / unlike the reference's NSolve
 
@@ -2516,9 +2528,11 @@ quantified systems (`Exists`); bounded-region holomorphic / special-function
 solving; and full transcendental completeness (grid-seeding samples a bounded
 region only). Constraints are decided on the finite solution set of the
 equations (see above), so an underdetermined system with constraints is
-left to `Solve`. The homotopy is total-degree only (no polyhedral start
-system), so a square system with solutions at infinity goes to the eigenvalue
-engine.
+left to `Solve`. A deficient system -- mixed volume above the number of
+finite solutions -- is handed from the polyhedral engine to the eigenvalue
+engine even when every missing path visibly diverges, since a numerical
+divergence verdict is not a proof; for a large quotient (a random sparse
+6-variable system with MV 7191 and 7188 finite roots) that fallback is slow.
 
 ### Examples
 

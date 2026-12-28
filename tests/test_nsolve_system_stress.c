@@ -93,6 +93,26 @@ static void test_quads(void) {
 static void test_eco(void) {
     ASSERT_TRUE("complete[eco[9], 128, 60]");
     ASSERT_TRUE("complete[eco[10], 256, 120]");
+    /* the polyhedral engine: MV = 2^(n-2) paths instead of 2 3^(n-2) */
+    ASSERT_TRUE("complete[eco[11], 512, 120]");
+    ASSERT_TRUE("complete[eco[12], 1024, 300]");
+    ASSERT_TRUE("completeWP[eco[9], 128, 120, 30]");
+}
+
+/* Random sparse systems (three terms and a constant per equation, fixed
+ * seed), whose mixed volume is the exact count for generic coefficients:
+ * every root, far below the Bezout number. */
+static void test_sparse(void) {
+    run("sparse[n_, seed_] := (SeedRandom[seed]; Module[{v = Table[Symbol[\"z\" <> ToString[i]], {i, n}]},"
+        " {Table[Sum[RandomInteger[{-9, 9}] Times @@ (v^RandomInteger[{0, 3}, n]), {3}]"
+        " + RandomInteger[{1, 9}], {n}], v}])");
+    /* residuals of large roots are judged relative to the terms */
+    run("completeRel[{eqs_, vars_}, budget_] := Module[{r},"
+        " r = TimeConstrained[NSolve[Thread[eqs == 0], vars], budget, $TimedOut];"
+        " {Length[r], ListQ[r] && distinct[vars /. r] && Max[Table[Max[Abs[eqs /. s] /"
+        " (1 + Max[Abs[vars /. s]])^9], {s, r}]] < 10^-9}]");
+    ASSERT_TRUE("Module[{c = completeRel[sparse[4, 11], 60]}, c[[2]] && c[[1]] > 0]");
+    ASSERT_TRUE("Module[{c = completeRel[sparse[5, 3], 120]}, c[[2]] && c[[1]] > 0]");
 }
 
 static void test_cyclic(void) {
@@ -110,6 +130,7 @@ int main(void) {
     TEST(test_quads);
     TEST(test_eco);
     TEST(test_cyclic);
+    TEST(test_sparse);
 
     printf("All nsolve_system_stress_tests passed.\n");
     return 0;

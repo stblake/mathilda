@@ -2,7 +2,7 @@
  * nsolve_system.c — numerical solver for zero-dimensional polynomial systems.
  *
  * Implements nsolve_polynomial_system() (see nsolve_system.h) for systems
- * f_1 == ... == f_m == 0 in variables x_1..x_n.  Two engines, chosen by the
+ * f_1 == ... == f_m == 0 in variables x_1..x_n.  Three engines, chosen by the
  * structure of the system (not by its size):
  *
  *   Total-degree homotopy (square systems with no solutions at infinity).
@@ -21,8 +21,15 @@
  *      and dense random systems are of this kind; their Gröbner bases over Q
  *      carry coefficients of hundreds to thousands of digits.
  *
+ *   Polyhedral (BKK) homotopy (nsolve_polyhedral.c), square systems with
+ *      solutions at infinity whose mixed volume is below the Bezout number
+ *      (eco-n, cyclic-n, sparse systems): one path per unit of mixed
+ *      volume, complete when that many distinct roots verify; any shortfall
+ *      goes on to the eigenvalue engine.
+ *
  *   Eigenvalue / multiplication-matrix method (Möller–Stetter), every other
- *      zero-dimensional system.  The certified reduced DRL basis over Q gives
+ *      zero-dimensional system, and every shortfall of the homotopies.  The
+ *      certified reduced DRL basis over Q gives
  *      the quotient ring A = Q[x]/I, a d-dimensional vector space on the
  *      standard monomials B.  For a generic linear form l the map
  *      M_l : g -> l g mod I has eigenvalues l(p) over the solutions p and
@@ -81,6 +88,7 @@
 #include "linalg/eigen.h"
 #include "linalg/lapack.h"    /* mat_lapack_dgeev: double eigenvector seeds */
 #include "nroots.h"           /* builtin_nroots */
+#include "nsolve_polyhedral.h" /* nsph_solve: the polyhedral homotopy */
 
 #ifdef USE_MPFR
 /* Total degree (max over terms of the exponent sum) of a GBPoly. */
@@ -1159,6 +1167,26 @@ done:
     return ok;
 }
 
+/* Every Newton polytope is the full simplex d_i Delta: each f_i has a
+ * constant term and every pure power x_k^d_i (d_i its total degree).  Its
+ * mixed volume is then the Bezout number. */
+static bool nsys_full_simplices(GBPoly* const* F, int n) {
+    for (int i = 0; i < n; i++) {
+        int dg = gbpoly_total_degree(F[i]);
+        bool has_c = false;
+        int npure = 0;
+        for (size_t t = 0; t < F[i]->n_terms; t++) {
+            const int* e = F[i]->exps + t * (size_t)n;
+            int nz = 0, at = -1;
+            for (int k = 0; k < n; k++) if (e[k]) { nz++; at = k; }
+            if (nz == 0) has_c = true;
+            else if (nz == 1 && e[at] == dg) npure++;
+        }
+        if (!has_c || npure != n) return false;
+    }
+    return true;
+}
+
 /* Union-find root of a path's endpoint cluster. */
 static int hc_find(int* par, int a) {
     while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; }
@@ -1705,8 +1733,23 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
 
     abort_protect_push();
 
-    /* 2. Square, no solutions at infinity: the total-degree homotopy. */
-    if (method != NSYS_ENDOMORPHISM && nF == nvar && nsys_no_roots_at_infinity(F, nF)) {
+    /* 2. Square systems: the homotopy engines, chosen by structure.
+     *
+     *   - Total-degree homotopy when the top-degree forms have only the
+     *     trivial common zero: no solutions at infinity, the Bezout number
+     *     is the exact count, and the test is one Groebner basis of the top
+     *     forms modulo a prime (cheap next to anything below).
+     *   - Otherwise there are solutions at infinity and the Bezout number
+     *     overcounts.  The polyhedral homotopy tracks one path per unit of
+     *     mixed volume MV instead -- unless MV cannot be below the Bezout
+     *     number: when every Newton polytope is the full simplex d_i Delta
+     *     (MV = Bezout exactly, checked without computing MV), or when the
+     *     computed MV equals it.  Then the true count is below MV and
+     *     tracking could only come up short, so nothing is tracked.
+     * Either homotopy returns only an answer it has proved complete;
+     * anything else goes to the certified Groebner/eigenvalue engine. */
+    bool square = method != NSYS_ENDOMORPHISM && nF == nvar;
+    if (square && nsys_no_roots_at_infinity(F, nF)) {
         int64_t Bc = 1;
         bool fits = true;
         for (int i = 0; i < nF && fits; i++) {
@@ -1723,6 +1766,37 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
                 if (tc_deadline_passed()) timed_out = true;
             }
         }
+    } else if (square && !nsys_full_simplices(F, nF)) {
+        if (tc_deadline_passed()) { timed_out = true; goto finish; }
+        int64_t bez = 1;
+        for (int i = 0; i < nF; i++) {
+            int dg = gbpoly_total_degree(F[i]);
+            if (dg < 1 || bez > INT64_MAX / dg) { bez = INT64_MAX; break; }
+            bez *= dg;
+        }
+        double* roots = NULL; int nr = 0;
+        int r = nsph_solve(F, nF, &st, same_tol, bez, &roots, &nr);
+        if (r < 0) timed_out = true;
+        else if (r == 1) {
+            mpfr_prec_t wp0 = 64;
+            ncpx* coord = (ncpx*)malloc(sizeof(ncpx) * (size_t)nvar);
+            for (int i = 0; i < nvar; i++) ncpx_init(&coord[i], wp0);
+            for (int k = 0; k < nr; k++) {
+                for (int i = 0; i < nvar; i++)
+                    ncpx_set_d(&coord[i], roots[2 * ((size_t)k * nvar + i)],
+                               roots[2 * ((size_t)k * nvar + i) + 1]);
+                solset_add(&acc, coord, 1, wp0);
+            }
+            for (int i = 0; i < nvar; i++) ncpx_clear(&coord[i]);
+            free(coord);
+            if (target_bits <= 53 || nsys_refine_all(&acc, Ssq, nvar, wp, target_bits)) {
+                have = true; d = nr;
+            } else {
+                solset_clear(&acc);
+                if (tc_deadline_passed()) timed_out = true;
+            }
+        }
+        free(roots);
     }
     if (have || timed_out) goto finish;
     if (tc_deadline_passed()) { timed_out = true; goto finish; }

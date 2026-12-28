@@ -11,6 +11,12 @@
  *   - the Precision of arbitrary-precision answers.
  * The large members of the families (Katsura-9, cyclic-7, ...) are in
  * test_nsolve_system_stress.c, which carries the nightly label.
+ *
+ * The polyhedral (BKK) engine is checked at two levels: its mixed volume
+ * against values from the literature and hand computations (through the C
+ * entry point nsph_mixed_volume), and NSolve's answers together with the
+ * engine's own record of the run (nsph_last_stats: the bound, the outcome,
+ * whether the Li-Wang shift was used).
  */
 
 #include "core.h"
@@ -20,6 +26,10 @@
 #include "print.h"
 #include "symtab.h"
 #include "test_utils.h"
+#include "nsolve_polyhedral.h"
+
+#define ASSERT_EQ_INT(a, b) ASSERT_MSG((long long)(a) == (long long)(b), "%s = %lld, expected %lld", #a, (long long)(a), (long long)(b))
+#include "poly/groebner.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -193,10 +203,144 @@ static void test_symbolic_parameters_kept(void) {
                 " ListQ[r] && Length[r] == 5 && !FreeQ[r, a]]");
 }
 
+
+/* ---- polyhedral homotopy ------------------------------------------------ */
+
+/* The mixed volume of the polynomials `polys` (a list in the language) in
+ * `vars`, through nsph_mixed_volume, with the origin added to every support
+ * when `augment`. */
+static int64_t mixed_volume(const char* polys, const char* vars, int augment) {
+    char buf[512];
+    snprintf(buf, sizeof buf, "Expand[%s]", polys);         /* GBPoly wants expanded input */
+    Expr* P = parse_expression(buf);
+    Expr* Pe = evaluate(P); expr_free(P);
+    Expr* V = parse_expression(vars);
+    Expr* Ve = evaluate(V); expr_free(V);
+    int n = (int)Ve->data.function.arg_count;
+    ASSERT((int)Pe->data.function.arg_count == n);
+    GBPoly** F = (GBPoly**)malloc(sizeof(GBPoly*) * (size_t)n);
+    for (int i = 0; i < n; i++) {
+        F[i] = gb_from_expr(Pe->data.function.args[i], Ve->data.function.args, n,
+                            GB_ORDER_GREVLEX, 0, NULL);
+        ASSERT(F[i] != NULL);
+    }
+    int64_t mv = nsph_mixed_volume(F, n, augment, 12345u);
+    /* a different lifting gives the same volume */
+    int64_t mv2 = nsph_mixed_volume(F, n, augment, 987654321u);
+    ASSERT_MSG(mv == mv2, "mixed volume depends on the lifting: %lld vs %lld",
+               (long long)mv, (long long)mv2);
+    for (int i = 0; i < n; i++) gb_poly_free(F[i]);
+    free(F);
+    expr_free(Pe); expr_free(Ve);
+    return mv;
+}
+
+static void test_mixed_volume(void) {
+    /* hand computations */
+    ASSERT_EQ_INT(mixed_volume("{x + y - 1, x - y - 2}", "{x, y}", 0), 1);
+    /* a binomial system: |det {{3, 2}, {1, 4}}| */
+    ASSERT_EQ_INT(mixed_volume("{x^3 y^2 - 1, x y^4 - 2}", "{x, y}", 0), 10);
+    /* dense quadric and x y + 1: the Bezout number 4 */
+    ASSERT_EQ_INT(mixed_volume("{x^2 + y^2 + x + y + 1, x y + 1}", "{x, y}", 0), 4);
+    /* no constant terms: in the torus, the width 2 of P1 across the
+     * segment P2 = [(1,0), (1,1)]; with the origin added, area(P1 + P2) -
+     * area(P1) - area(P2) = 13/2 - 2 - 1/2 */
+    ASSERT_EQ_INT(mixed_volume("{x^2 + y^2 + x + y, x y + x}", "{x, y}", 0), 2);
+    ASSERT_EQ_INT(mixed_volume("{x^2 + y^2 + x + y, x y + x}", "{x, y}", 1), 4);
+    /* x y - 1, x^2 y - x - 1: area(P1 + P2) - area(P2) = 3/2 - 1/2 */
+    ASSERT_EQ_INT(mixed_volume("{x y - 1, x^2 y - x - 1}", "{x, y}", 0), 1);
+    /* parallel segments: 0 */
+    ASSERT_EQ_INT(mixed_volume("{x y - 1, 2 x y - 2}", "{x, y}", 0), 0);
+    /* the literature: cyclic-n 70 / 156, eco-n 2^(n-2), Katsura-n 2^n */
+    ASSERT_EQ_INT(mixed_volume("cyclic[5][[1]]", "cyclic[5][[2]]", 0), 70);
+    ASSERT_EQ_INT(mixed_volume("cyclic[6][[1]]", "cyclic[6][[2]]", 0), 156);
+    ASSERT_EQ_INT(mixed_volume("eco[6][[1]]", "eco[6][[2]]", 0), 16);
+    ASSERT_EQ_INT(mixed_volume("eco[8][[1]]", "eco[8][[2]]", 0), 64);
+    ASSERT_EQ_INT(mixed_volume("katsura[4][[1]]", "katsura[4][[2]]", 1), 16);
+}
+
+static NsphStats last_stats(void) { NsphStats s; nsph_last_stats(&s); return s; }
+
+/* Systems with solutions at infinity go to the polyhedral engine, which
+ * proves its answer complete by count: MV distinct verified roots. */
+static void test_polyhedral_route(void) {
+    ASSERT_TRUE("complete[eco[8], 64, 60]");
+    NsphStats s = last_stats();
+    ASSERT_EQ_INT(s.outcome, NSPH_COMPLETE);
+    ASSERT_EQ_INT(s.mixed_volume, 64);
+    ASSERT_EQ_INT(s.affine, 0);            /* every eco polynomial has a constant */
+    ASSERT_TRUE("complete[cyclic[5], 70, 60]");
+    s = last_stats();
+    ASSERT_EQ_INT(s.outcome, NSPH_COMPLETE);
+    ASSERT_EQ_INT(s.affine, 0);            /* c1 ... c5 = 1 excludes zero coordinates */
+    /* a binomial system: the start system is the system */
+    ASSERT_TRUE("complete[{{x^3 y^2 - 1, x y^4 - 2}, {x, y}}, 10, 60]");
+    ASSERT_EQ_INT(last_stats().outcome, NSPH_COMPLETE);
+    /* WorkingPrecision: the roots refined to 30 digits */
+    ASSERT_TRUE("completeWP[eco[6], 16, 60, 30]");
+    ASSERT_EQ_INT(last_stats().outcome, NSPH_COMPLETE);
+    /* a sparse system below its Bezout number 5 4 4 = 80; the eigenvalue
+     * engine agrees on the count */
+    ASSERT_TRUE("complete[{{x^3 y z - 2, y^3 x - z - 1, z^3 y - x + 3}, {x, y, z}}, 32, 60]");
+    ASSERT_EQ_INT(last_stats().outcome, NSPH_COMPLETE);
+    ASSERT_EQ_INT(last_stats().mixed_volume, 32);
+    ASSERT_TRUE("complete[{{x^3 y z - 2, y^3 x - z - 1, z^3 y - x + 3}, {x, y, z}}, 32, 60,"
+                " Method -> \"EndomorphismMatrix\"]");
+    /* ... and a product of a binomial with a linear factor */
+    ASSERT_TRUE("complete[{{(x^3 y^2 - 1) (x - 2), x y^4 - 2}, {x, y}}, 14, 60]");
+    ASSERT_EQ_INT(last_stats().outcome, NSPH_COMPLETE);
+    /* Reals keeps exactly the real members */
+    ASSERT_TRUE("Module[{rr = NSolve[Thread[eco[7][[1]] == 0], eco[7][[2]], Reals],"
+                " rc = NSolve[Thread[eco[7][[1]] == 0], eco[7][[2]]]},"
+                " Length[rr] == Count[rc, s_ /; Max[Abs[Im[eco[7][[2]] /. s]]] < 10^-8] &&"
+                " FreeQ[rr, Complex]]");
+}
+
+/* Roots with zero coordinates: no polynomial has a constant term and x = 0
+ * is not excluded, so the bound needs the Li-Wang shift (origin added to
+ * every support, target coefficient 0) and the endpoints in C^n count.
+ * x (y^2 - 1 + x^2 y) = 0, y (x^2 - 1) = 0: the origin and x = +-1 with
+ * y^2 + y - 1 = 0, five simple roots. */
+static void test_polyhedral_zero_coordinates(void) {
+    run("zc = {{x y^2 - x + x^3 y, x^2 y - y}, {x, y}}");
+    ASSERT_TRUE("complete[zc, 5, 60]");
+    NsphStats s = last_stats();
+    ASSERT_EQ_INT(s.affine, 1);
+    ASSERT_EQ_INT(s.outcome, NSPH_COMPLETE);
+    ASSERT_TRUE("MemberQ[Round[10^8 {x, y} /. NSolve[Thread[zc[[1]] == 0], zc[[2]]]], {0, 0}]");
+    ASSERT_TRUE("Sort[Round[10^6 Select[{x, y} /. NSolve[Thread[zc[[1]] == 0], zc[[2]]],"
+                " #[[1]] != 0 &]]] == Sort[Round[10^6 N[Flatten[Table[{s, t},"
+                " {s, {-1, 1}}, {t, (-1 + {-1, 1} Sqrt[5])/2}], 1]]]]");
+}
+
+/* A deficient system -- mixed volume above the root count -- is never
+ * answered by the polyhedral engine: the shortfall goes to the certified
+ * Groebner engine.  x y = 1 and x^2 y - x - 1 = 0 (i.e. x - x - 1 = 0) has
+ * no solution though MV = 1; (x - 1)^2 y = 0, x y = 1 has the double root
+ * (1, 1), reported twice. */
+static void test_polyhedral_fallback(void) {
+    ASSERT_TRUE("NSolve[{x y == 1, x^2 y - x - 1 == 0}, {x, y}] === {}");
+    NsphStats s = last_stats();
+    ASSERT_EQ_INT(s.mixed_volume, 1);
+    ASSERT_EQ_INT(s.outcome, NSPH_SHORT);
+    ASSERT_TRUE("Module[{r = NSolve[{x y == 1, (x - 1)^2 y == 0}, {x, y}]},"
+                " Length[r] == 2 && Max[Abs[({x, y} /. r) - 1]] < 10^-6]");
+    ASSERT_EQ_INT(last_stats().outcome, NSPH_SHORT);
+    /* MV = 0 with a curve of solutions: no conclusion from the bound */
+    ASSERT_TRUE("Check[NSolve[{x y == 1, 2 x y == 2}, {x, y}], \"msg\", NSolve::infsolns]"
+                " === \"msg\"");
+    ASSERT_EQ_INT(last_stats().outcome, NSPH_ZERO_BOUND);
+}
+
 /* TimeConstrained stops the engines cleanly. */
 static void test_time_constrained(void) {
+    ASSERT_TRUE("TimeConstrained[NSolve[Thread[cyclic[7][[1]] == 0], cyclic[7][[2]],"
+                " Method -> \"EndomorphismMatrix\"], 0.3, $TimedOut] === $TimedOut");
+    /* the polyhedral engine, in its cell enumeration and in its tracking */
+    ASSERT_TRUE("TimeConstrained[NSolve[Thread[eco[12][[1]] == 0], eco[12][[2]]],"
+                " 0.2, $TimedOut] === $TimedOut");
     ASSERT_TRUE("TimeConstrained[NSolve[Thread[cyclic[7][[1]] == 0], cyclic[7][[2]]],"
-                " 0.3, $TimedOut] === $TimedOut");
+                " 0.1, $TimedOut] === $TimedOut");
     /* and the session goes on */
     ASSERT_TRUE("complete[katsura[3], 8, 60]");
 }
@@ -210,6 +354,9 @@ static void test_memory_loop(void) {
         run("NSolve[Thread[quads[4][[1]] == 0], quads[4][[2]], Method -> \"Symbolic\"]");
         run("NSolve[{x^2 + y^2 == 1, x + y == 1, x - y == 1}, {x, y}]");
         run("NSolve[{(x - 1)^2 == 0, y - x == 0}, {x, y}]");
+        run("NSolve[Thread[eco[6][[1]] == 0], eco[6][[2]]]");
+        run("NSolve[{x y == 1, x^2 y - x - 1 == 0}, {x, y}]");
+        run("NSolve[{x y^2 - x + x^3 y == 0, x^2 y - y == 0}, {x, y}, WorkingPrecision -> 25]");
     }
 }
 
@@ -226,6 +373,10 @@ int main(void) {
     TEST(test_elimination_complete);
     TEST(test_positive_dimensional);
     TEST(test_symbolic_parameters_kept);
+    TEST(test_mixed_volume);
+    TEST(test_polyhedral_route);
+    TEST(test_polyhedral_zero_coordinates);
+    TEST(test_polyhedral_fallback);
     TEST(test_time_constrained);
     TEST(test_memory_loop);
 
