@@ -40,10 +40,19 @@
 #define MATHILDA_INTEGRATE_KING_H
 
 #include "expr.h"
+#include <stdbool.h>
 
 /* General King reflection on a finite interval [a,b].  Borrowed args;
  * assumptions may be NULL.  Returns a fresh value or NULL to fall through. */
 Expr* integrate_king_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions);
+
+/* True when the reflection x -> a+b-x maps an exponential kernel E^p of f
+ * (p a polynomial of degree >= 2 in x, after TrigToExp) to one algebraically
+ * independent of f's: p(a+b-x) -+ p(x) is not constant.  Then f(x) and
+ * f(a+b-x) share no relation through that kernel -- f is not reflection-
+ * invariant and f + f(a+b-x) is never simpler -- so a stage that would test
+ * either by Simplify declines at once (issue #275).  Borrowed args. */
+bool integrate_king_reflection_independent(Expr* f, Expr* x, Expr* a, Expr* b);
 
 /* Explicit builtin.  Strict: NULL on any non-applicable input. */
 Expr* builtin_integrate_king(Expr* res);

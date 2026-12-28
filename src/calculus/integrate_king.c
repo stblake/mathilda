@@ -282,9 +282,62 @@ static int g_king_depth = 0;
  * Cos[1 - x]/(1 + Sin[1 - x]^2)) expands Sin[1 - x] and Cos[1 - x] and ground
  * for minutes ahead of a Newton-Leibniz answer a twentieth of a second away:
  * Integrate[Cos[x]/(1 + Sin[x]^2), {x, 0, 1}] took 58 s. */
+/* See integrate_king.h.  Over C(x) the exponentials E^p, E^q of polynomials
+ * are algebraically dependent only when a rational combination of p and q is
+ * constant; a kernel E^p, deg p >= 2, whose reflected exponent differs from
+ * +-p by a non-constant polynomial adds a new transcendental to the reflected
+ * expression.  Simplify of x Sin[Pi x^4/2] + (4 - x) Sin[Pi (4 - x)^4/2] (the
+ * averaged sum) and of Sin[Pi (4 - x)^4/2] - Sin[Pi x^4/2] (the invariance
+ * test of the x g(x) form) expanded the shifted quartic phase for 26 s ahead
+ * of a Newton-Leibniz FresnelS a millisecond away.  Linear exponents are the
+ * lattice kernels_shrink measures; other exponents are left to the stages. */
+static bool king_kernel_poly_exponent(const Expr* u, const Expr* x) {
+    Expr* q = eval_take(mk_fn2("PolynomialQ", cp(u), cp(x)));
+    bool poly = sym_is(q, "True");
+    if (q) expr_free(q);
+    if (!poly) return false;
+    Expr* d = eval_take(mk_fn2("Exponent", cp(u), cp(x)));
+    bool hi = d && d->type == EXPR_INTEGER && d->data.integer >= 2;
+    if (d) expr_free(d);
+    return hi;
+}
+
+static bool king_reflection_independent_walk(const Expr* e, const Expr* x, const Expr* reflx) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return false;
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
+        sym_is(e->data.function.args[0], "E") &&
+        king_kernel_poly_exponent(e->data.function.args[1], x)) {
+        const Expr* u = e->data.function.args[1];
+        Expr* ur = eval_take(mk_fn2("ReplaceAll", cp(u), mk_fn2("Rule", cp(x), cp(reflx))));
+        bool dependent = false;
+        for (int sgn = -1; sgn <= 1 && !dependent; sgn += 2) {
+            Expr* diff = eval_take(mk_fn1("Expand", Plus_(cp(ur), Times_(mk_int(-sgn), cp(u)))));
+            dependent = diff && !contains_symbol(diff, x);
+            if (diff) expr_free(diff);
+        }
+        expr_free(ur);
+        if (!dependent) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (king_reflection_independent_walk(e->data.function.args[i], x, reflx)) return true;
+    return false;
+}
+
+bool integrate_king_reflection_independent(Expr* f, Expr* x, Expr* a, Expr* b) {
+    if (!f || !x || !a || !b) return false;
+    Expr* t = ev1("TrigToExp", cp(f));
+    if (!t) return false;
+    Expr* reflx = eval_take(Plus_(cp(a), Plus_(cp(b), Times_(mk_int(-1), cp(x)))));
+    bool ind = king_reflection_independent_walk(t, x, reflx);
+    expr_free(reflx);
+    expr_free(t);
+    return ind;
+}
+
 static Expr* king_average(Expr* f, Expr* h, Expr* x, Expr* a, Expr* b,
                           Expr* assumptions) {
     if (g_king_depth > 0) { expr_free(h); return NULL; }
+    if (integrate_king_reflection_independent(f, x, a, b)) { expr_free(h); return NULL; }
     /* an internal probe: a transient 1/0 inside Simplify must not surface */
     arith_warnings_mute_push();
     Expr* hs = ev1("Together", ev1("TrigToExp", cp(h)));

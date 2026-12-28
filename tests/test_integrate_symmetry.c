@@ -239,6 +239,22 @@ static void test_pinned_method_silent(void) {
              "1/4 Pi");
 }
 
+/* Issue #275: a reflection that maps an exponential kernel with a polynomial
+ * exponent of degree >= 2 to an independent one (p(a+b-x) -+ p(x) not
+ * constant) can neither average to something simpler nor leave g invariant;
+ * both King forms decline before any Simplify, and Newton-Leibniz answers. */
+static void test_king_independent_reflection(void) {
+    check_eq("With[{t = AbsoluteTiming[Integrate[x Sin[Pi x^4/2], {x, 0, 4}]]}, {t[[1]] < 2, t[[2]]}]",
+             "{True, 1/2 FresnelS[16]}");
+    check_eq("With[{t = AbsoluteTiming[Integrate[x Sin[Pi x^4/2], {x, 0, 6}]]}, {t[[1]] < 2, t[[2]]}]",
+             "{True, 1/2 FresnelS[36]}");
+    check_eq("Head[Integrate`King[x Sin[Pi x^4/2], {x, 0, 4}]]", "Integrate`King");
+    /* a symmetric phase keeps the reflection: (x - 2)^2 reflects to itself */
+    check_eq("Integrate[x Sin[(x - 2)^2], {x, 0, 4}]",
+             "2 Sqrt[2] Sqrt[Pi] FresnelS[(2 Sqrt[2])/Sqrt[Pi]]");
+    check_eq("Integrate[x Sin[x]/(1 + Cos[x]^2), {x, 0, Pi}]", "1/4 Pi^2");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -247,6 +263,7 @@ int main(void) {
     TEST(test_king_averaging);
     TEST(test_king_average_lattice);
     TEST(test_pinned_method_silent);
+    TEST(test_king_independent_reflection);
     TEST(test_piecewise_nested_and_family);
 
     TEST(test_unit_odd);

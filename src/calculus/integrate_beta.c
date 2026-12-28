@@ -16,6 +16,7 @@
 
 #include "integrate_beta.h"
 #include "integrate_converge.h"
+#include "integrate_king.h"   /* integrate_king_reflection_independent */
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -1065,7 +1066,10 @@ Expr* integrate_kingreflect_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assump
     Expr* g = eval_take(mk_fn1("Cancel", mk_fn2("Times", cp(f), Pow_(cp(x), mk_int(-1)))));
     if (!g || !contains_symbol(g, x)) { if (g) expr_free(g); return NULL; }
 
-    /* g must be invariant under x -> b - x. */
+    /* g must be invariant under x -> b - x -- impossible when the reflection
+     * maps a kernel of g to an independent one, which is decided without the
+     * Simplify below (issue #275). */
+    if (integrate_king_reflection_independent(g, x, a, b)) { expr_free(g); return NULL; }
     Expr* refl = eval_take(mk_fn2("ReplaceAll", cp(g),
                      mk_fn2("Rule", cp(x),
                             mk_fn2("Plus", cp(b), mk_fn2("Times", mk_int(-1), cp(x))))));

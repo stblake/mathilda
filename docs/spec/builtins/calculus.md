@@ -4313,6 +4313,13 @@ monotonically down.
     of `x` (`f[x] - f[1 - x]`), which declines silently: its numeric screen
     avoids the reflection's fixed point `(a+b)/2`, where such an integrand
     cancels to a number. Under Automatic it runs before Newton-Leibniz.
+    Both forms decline at once, before any `Simplify`, when the reflection maps
+    an exponential kernel `E^p` (`p` a polynomial of degree >= 2 after
+    `TrigToExp`) to one algebraically independent of `f`'s, i.e. when
+    `p(a+b-x) -+ p(x)` is not constant (issue #275). The reflected expression
+    then carries a new transcendental, so it is never simpler and `g` is never
+    invariant. `Integrate[x Sin[Pi x^4/2], {x, 0, 4}]` (`FresnelS[16]/2`) went
+    from over 30 s to 0.01 s.
     The `NIntegrate` cross-checks of King, Newton-Leibniz, `"LineIntegral"`,
     `"DiffUnderInt"` and the assumption-region sampler share one silent probe
     (`integrate_nintegrate_probe`, `src/calculus/integrate_sample.c`): it runs
