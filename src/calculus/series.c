@@ -6108,6 +6108,45 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             }
             bessely_decline: ;
         }
+        /* ---- BesselY / HankelH1 / HankelH2[p, u], p a NON-integer rational,
+         * u(x0) = 0: DLMF 10.2.3, Y_p = (J_p Cos[p Pi] - J_{-p})/Sin[p Pi],
+         * exact for non-integer p, and H = J +- I Y; the J_{+-p} expand by
+         * their Puiseux series (issue #289: Sqrt[x] BesselY[1/4, x^2/2], the
+         * second solution of y'' + x^2 y == 0, had no series at 0, so the
+         * initial conditions there could not be fitted and DSolve returned
+         * {}). ---- */
+        if (head && (head == SYM_BesselY || head == SYM_HankelH1 || head == SYM_HankelH2) &&
+            e->data.function.arg_count == 2 &&
+            head_is(e->data.function.args[0], SYM_Rational) &&
+            !expr_free_of(e->data.function.args[1], ctx->x) &&
+            ctx->order >= 0) {
+            Expr* u = e->data.function.args[1];
+            Expr* u0 = replace_all_of(u, ctx->x, ctx->x0);
+            bool zero = is_lit_zero(u0);
+            expr_free(u0);
+            if (zero) {
+                Expr* p = e->data.function.args[0];
+                Expr* ppi = mk_times(expr_copy(p), mk_symbol("Pi"));
+                Expr* y = mk_times(
+                    mk_fn2("Plus",
+                           mk_times(mk_fn2("BesselJ", expr_copy(p), expr_copy(u)),
+                                    mk_fn1("Cos", expr_copy(ppi))),
+                           mk_times(expr_new_integer(-1),
+                                    mk_fn2("BesselJ", mk_times(expr_new_integer(-1), expr_copy(p)),
+                                           expr_copy(u)))),
+                    mk_power(mk_fn1("Sin", ppi), expr_new_integer(-1)));
+                Expr* ex = y;
+                if (head != SYM_BesselY) {
+                    int sg = head == SYM_HankelH1 ? 1 : -1;
+                    ex = mk_fn2("Plus", mk_fn2("BesselJ", expr_copy(p), expr_copy(u)),
+                                mk_times(make_complex(expr_new_integer(0), expr_new_integer(sg)), y));
+                }
+                Expr* exs = simp(ex);
+                SeriesObj* r = series_expand_nested(exs, ctx);
+                expr_free(exs);
+                if (r) return r;
+            }
+        }
         /* ---- KelvinKer / KelvinKei[0, u], u(x0) = 0: the logarithmic series
          * (DLMF 10.65.4), with t = u^2/4 and psi(n) = H_(n-1) - EulerGamma,
          *   ker u = -Log[u/2] ber u + Pi/4 bei u + Sum (-1)^k psi(2k+1) t^(2k)/((2k)!)^2

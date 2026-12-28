@@ -3041,6 +3041,19 @@ static void test_series_monomial_compose(void) {
                    "SeriesData[z, 0, {32, 0, -80/3, 0, 92/9, 0, -454/189}, 5, 13, 1]", 0);
 }
 
+/* Issue #289: BesselY / HankelH of non-integer order at a zero of the
+ * argument, by Y_p = (J_p Cos[p Pi] - J_{-p})/Sin[p Pi] (DLMF 10.2.3). */
+static void test_series_bessely_fractional(void) {
+    assert_outputform("Normal[Series[BesselY[1/4, z], {z, 0, 1}]] - "
+                      "(-2^(3/4)/(Gamma[3/4] z^(1/4)) + z^(1/4)/(2^(1/4) Gamma[5/4])) // Simplify",
+                      "0");
+    assert_outputform("Simplify[Normal[Series[HankelH1[1/3, z], {z, 0, 1}]] - "
+                      "(BesselJ[1/3, z] + I (BesselJ[1/3, z] Cos[Pi/3] - BesselJ[-1/3, z])/Sin[Pi/3] "
+                      "// Series[#, {z, 0, 1}] & // Normal)]", "0");
+    assert_outputform("Limit[Sqrt[x] BesselY[1/4, x^2/2], x -> 0, Direction -> \"FromAbove\"]",
+                      "-2/Gamma[3/4]");
+}
+
 int main(void) {
     TEST(test_series_taylor_exp);
     TEST(test_series_large_puiseux_denominator);
@@ -3241,6 +3254,7 @@ int main(void) {
     TEST(test_series_multivariate_nesting);
     TEST(test_series_integrate_residue);
     TEST(test_series_inverse_puiseux);
+    TEST(test_series_bessely_fractional);
 
     printf("All series tests passed.\n");
     return 0;

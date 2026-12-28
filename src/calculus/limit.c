@@ -1455,6 +1455,51 @@ static Expr* layer1_fast_paths(Expr* f, LimitCtx* ctx) {
  * the input is not a SeriesData / the direction disagreement is
  * ambiguous. Fills *unbounded_sign with -1/0/+1 when the answer is a
  * directional infinity (caller may re-sign). */
+static Expr* series_side_assumption(LimitCtx* ctx, int side);
+
+/* The zero test of a leading-coefficient candidate free of the expansion
+ * variable: a product is zero when one factor is, so each factor is tested
+ * apart -- the tester's sampler substitutes symbols, not a generated constant
+ * C[2], and so could not decide C[2] (Gamma[-1/7] terms that cancel) as a
+ * whole (issue #289). */
+/* The parameters of c: its generated constants C[k] and non-numeric symbols. */
+static void rlt_params(const Expr* e, Expr*** v, size_t* n) {
+    if (!e) return;
+    bool param = (e->type == EXPR_SYMBOL && !expr_is_numeric_quantity((Expr*)e)) ||
+                 (head_is((Expr*)e, SYM_C) && e->data.function.arg_count == 1);
+    if (param) {
+        for (size_t i = 0; i < *n; i++) if (expr_eq((*v)[i], (Expr*)e)) return;
+        *v = realloc(*v, (*n + 1) * sizeof(Expr*));
+        (*v)[(*n)++] = expr_copy((Expr*)e);
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        rlt_params(e->data.function.args[i], v, n);
+}
+
+static bool rlt_coef_zero(const Expr* c) {
+    if (zero_test_decide(c) == ZERO_TEST_TRUE) return true;
+    /* A polynomial in its parameters is zero exactly when every one of its
+     * (numeric) coefficients is. */
+    Expr** ps = NULL; size_t np = 0;
+    rlt_params(c, &ps, &np);
+    if (np == 0) { free(ps); return false; }
+    Expr* pl = expr_new_function(mk_sym("List"), ps, np);
+    free(ps);
+    Expr* cr = simp(mk_fn2("CoefficientRules", expr_copy((Expr*)c), pl));
+    bool zero = head_is(cr, SYM_List);
+    for (size_t i = 0; zero && i < cr->data.function.arg_count; i++) {
+        const Expr* r = cr->data.function.args[i];
+        if (!head_is((Expr*)r, SYM_Rule) || r->data.function.arg_count != 2) { zero = false; break; }
+        const Expr* q = r->data.function.args[1];
+        zero = expr_is_numeric_quantity((Expr*)q) &&
+               (is_lit_zero((Expr*)q) || zero_test_decide(q) == ZERO_TEST_TRUE);
+    }
+    if (cr) expr_free(cr);
+    return zero;
+}
+
 static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
     /* s may be free of x (Series returned a constant) -- just return it. */
     if (!s) return NULL;
@@ -1519,9 +1564,33 @@ static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
     while (k < kn) {
         Expr* ck = coefs->data.function.args[k];
         if (is_lit_zero(ck)) { k++; continue; }
+        /* An x-free coefficient may carry the problem's parameters (the
+         * constants C[k] of a DSolve basis, a symbolic a): the tester's
+         * verdict on it is as good as on a pure constant. */
         if (ck->type == EXPR_FUNCTION && !head_is(ck, SYM_Rational) &&
-            !head_is(ck, SYM_Complex) && expr_is_numeric_quantity(ck) &&
-            zero_test_decide(ck) == ZERO_TEST_TRUE) { k++; continue; }
+            !head_is(ck, SYM_Complex) && !expr_contains(ck, ctx->x) &&
+            rlt_coef_zero(ck)) { k++; continue; }
+        /* A coefficient that mentions x only through a branch phase which is
+         * constant on the approach side ((x^(5/2))^(4/5)/x^2 is 1 for x > 0)
+         * is read on that side: simplified under the side assumption, an
+         * x-free constant the tester proves zero is a zero coefficient.  The
+         * second Bessel solution Sqrt[x] BesselY[1/5, 2 x^(5/2)/5] has such a
+         * cancelled x^(-1) term in its derivative (Gamma[-1/5] = -5 Gamma[4/5]),
+         * which read as a pole made y'(0+) infinite, so DSolve could not fit
+         * y'[0] (issue #289). */
+        /* (Only with a further coefficient to read: a last coefficient keeps
+         * the recursive limit below, which an all-zero series would forfeit to
+         * the caller's stuck bail.) */
+        if (ck->type == EXPR_FUNCTION && expr_contains(ck, ctx->x) && k + 1 < kn &&
+            (ctx->dir == LIMIT_DIR_FROMABOVE || ctx->dir == LIMIT_DIR_FROMBELOW) &&
+            !is_divergent(ctx->point) && free_of(ctx->point, ctx->x)) {
+            Expr* as = series_side_assumption(ctx, ctx->dir);
+            Expr* cs = simp(mk_fn2("Simplify", expr_copy(ck), as));
+            bool zero = cs && !expr_contains(cs, ctx->x) &&
+                        (is_lit_zero(cs) || rlt_coef_zero(cs));
+            if (cs) expr_free(cs);
+            if (zero) { k++; continue; }
+        }
         break;
     }
     if (k == kn) {

@@ -2247,11 +2247,23 @@ static Expr* ds_singular_condition(const Expr* e, const char* xvar, const Expr* 
             if (n == cap) { cap *= 2; eqs = mth_xrealloc(eqs, sizeof(Expr*) * cap); }
             eqs[n++] = ds_call2(SYM_Equal, expr_new_integer(0), expr_copy((Expr*)v));
         }
-        /* Evaluate; drop the equations that hold identically. */
+        /* Evaluate; drop the equations that hold identically -- also one whose
+         * lhs - rhs the zero tester proves 0, a special-function cancellation
+         * Series leaves unsimplified (Gamma[-1/5] beside -5 Gamma[4/5]): kept,
+         * it read c C[2] == 0 with c == 0 as C[2] == 0, over-determined the
+         * fit, and a regular IVP came back as {} (issue #289). */
         size_t w = 0;
         for (size_t k = 0; k < n; k++) {
             Expr* q = eval_and_free(eqs[k]);
-            if (q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True) expr_free(q);
+            bool ident = q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True;
+            if (!ident && head_is(q, SYM_Equal) && q->data.function.arg_count == 2) {
+                Expr* d = eval_and_free(ds_call2(SYM_Plus, expr_copy(q->data.function.args[0]),
+                              ds_call2(SYM_Times, expr_new_integer(-1),
+                                       expr_copy(q->data.function.args[1]))));
+                ident = zero_test_decide(d) == ZERO_TEST_TRUE;
+                expr_free(d);
+            }
+            if (ident) expr_free(q);
             else eqs[w++] = q;
         }
         out = expr_new_function(expr_new_symbol(SYM_List), eqs, w);
@@ -2436,6 +2448,81 @@ static Expr* dsolve_fit_constants(const DSolveProblem* P, const Expr* body,
     return r;   /* still inert: dsolve_run activates after ds_real_form */
 }
 
+/* True when the conditions' point x0 is an ORDINARY point of P's single
+ * linear ODE sum_k c_k(x) y^(k)(x) = r(x): the leading coefficient is nonzero
+ * at x0 and every coefficient (and r) divided by it is finite there.  Only then
+ * is the IVP's solution analytic at x0, on both sides of it. */
+static bool ds_linear_ordinary_point(const DSolveProblem* P) {
+    if (P->nfun != 1 || P->neq != 1 || P->ncond == 0) return false;
+    const char* yname = P->fun_names[0];
+    const char* xvar = P->ind_names[0];
+    int n = P->max_order[0];
+    const Expr* x0 = P->conds[0].point;
+    for (size_t c = 1; c < P->ncond; c++)
+        if (!expr_eq(P->conds[c].point, (Expr*)x0)) return false;
+    Expr* res = eval_and_free(ds_call1(SYM_Expand, expr_copy(P->eq_residuals[0])));
+    Expr* rest = expr_copy(res);
+    Expr** cs = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
+    for (int k = 0; k <= n; k++) {
+        Expr* yk = ds_make_funcapp(yname, k, xvar);
+        cs[k] = eval_and_free(ds_call2(intern_symbol("Coefficient"), expr_copy(res), expr_copy(yk)));
+        rest = eval_and_free(ds_call2(SYM_Plus, rest,
+                   ds_call2(SYM_Times, expr_new_integer(-1), ds_call2(SYM_Times, expr_copy(cs[k]), yk))));
+    }
+    bool ok = !ds_contains(rest, yname) && !ds_contains(cs[n], yname);
+    for (int k = 0; k < n && ok; k++) ok = !ds_contains(cs[k], yname);
+    if (ok) {
+        Expr* lead = eval_and_free(ds_subst(expr_copy(cs[n]), expr_new_symbol(xvar), expr_copy((Expr*)x0)));
+        ok = !ds_nonfinite(lead) && zero_test_decide(lead) == ZERO_TEST_FALSE;
+        for (int k = 0; k <= n && ok; k++) {
+            Expr* rk = k < n ? cs[k] : rest;
+            Expr* q = eval_and_free(ds_subst(
+                ds_call2(SYM_Times, expr_copy(rk), ds_call2(SYM_Power, expr_copy(cs[n]), expr_new_integer(-1))),
+                expr_new_symbol(xvar), expr_copy((Expr*)x0)));
+            ok = !ds_nonfinite(q);
+            expr_free(q);
+        }
+        expr_free(lead);
+    }
+    for (int k = 0; k <= n; k++) expr_free(cs[k]);
+    free(cs);
+    expr_free(rest); expr_free(res);
+    return ok;
+}
+
+/* False only when some condition is PROVABLY violated from below: the x0-
+ * limit of the body's derivative differs from the imposed value (a limit
+ * that cannot be taken keeps the fit). */
+static bool ds_fit_meets_conditions_below(const DSolveProblem* P, const Expr* body) {
+    const char* xvar = P->ind_names[0];
+    for (size_t c = 0; c < P->ncond; c++) {
+        if (P->conds[c].fi != 0) continue;
+        Expr* d = expr_copy((Expr*)body);
+        for (int k = 0; k < P->conds[c].order; k++) d = ds_d(d, expr_new_symbol(xvar));
+        mth_msg_suppress_push();
+        unsigned long fired = mth_msg_fired_count();
+        Expr* lim = eval_and_free(expr_new_function(expr_new_symbol(intern_symbol("Limit")),
+            (Expr*[]){ d,
+                       expr_new_function(expr_new_symbol(SYM_Rule),
+                           (Expr*[]){ expr_new_symbol(xvar), expr_copy(P->conds[c].point) }, 2),
+                       expr_new_function(expr_new_symbol(SYM_Rule),
+                           (Expr*[]){ expr_new_symbol(intern_symbol("Direction")),
+                                      expr_new_string("FromBelow") }, 2) }, 3));
+        mth_msg_fired_restore(fired);
+        mth_msg_suppress_pop();
+        bool decided = lim && !ds_has_head(lim, intern_symbol("Limit"));
+        bool differs = false;
+        if (decided) {
+            Expr* diff = eval_and_free(ds_call2(SYM_Plus, lim,
+                             ds_call2(SYM_Times, expr_new_integer(-1), expr_copy(P->conds[c].value))));
+            differs = ds_nonfinite(diff) || zero_test_decide(diff) == ZERO_TEST_FALSE;
+            expr_free(diff);
+        } else if (lim) expr_free(lim);
+        if (differs) return false;
+    }
+    return true;
+}
+
 static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
                                        bool* no_solution, int* fit_state) {
     if (no_solution) *no_solution = false;
@@ -2445,6 +2532,7 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
     ds_collect_consts(body, &params, &npar);
     if (npar == 0) return expr_copy((Expr*)body);
     const char* xvar = P->ind_names[0];
+    bool one_sided = false;   /* a condition's value came from the x0+ limit */
 
     /* Trivial-solution fast path.  A homogeneous linear IVP whose conditions are the
      * COMPLETE zero derivative-ladder y^(k)(x0)==0 for k=0..n-1 at a SINGLE base point
@@ -2551,7 +2639,9 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
                            expr_new_function(expr_new_symbol(SYM_Rule),
                                (Expr*[]){ expr_new_symbol(intern_symbol("Direction")),
                                           expr_new_string("FromAbove") }, 2) }, 3));
-            if (lim && !ds_has_head(lim, intern_symbol("Limit"))) { expr_free(atpt); atpt = lim; }
+            if (lim && !ds_has_head(lim, intern_symbol("Limit"))) {
+                expr_free(atpt); atpt = lim; one_sided = true;
+            }
             else if (lim) expr_free(lim);
         }
         if (ds_nonfinite(atpt)) {
@@ -2729,6 +2819,16 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
             if (!bad && P->max_order[0] == 1) bad = !ds_branch_num_ok(P, fitted);
             if (bad) *fit_state = FIT_UNDEF;
         }
+        /* Fitted through the one-sided limit at an ORDINARY point of a linear
+         * ODE: the solution through x0 lives on both sides of it, so the fitted
+         * body must meet the conditions from below as well.  A basis with a
+         * branch point at x0 (Sqrt[x] BesselY[1/4, x^2/2] for y'' + x^2 y == 0
+         * at 0, issue #289) fits from above but is complex below: that is the
+         * solution on x > 0 only, not the IVP's.  The method has not solved the
+         * IVP (FIT_UNDECIDED); a basis analytic at x0 may. */
+        if (*fit_state == FIT_OK && applied && one_sided && P->nfun == 1 &&
+            ds_linear_ordinary_point(P) && !ds_fit_meets_conditions_below(P, fitted))
+            *fit_state = FIT_UNDECIDED;
     }
     return fitted;
 }

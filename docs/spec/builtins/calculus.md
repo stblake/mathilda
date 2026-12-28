@@ -416,6 +416,21 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
 
 ## Limit
 
+**Known deficiency (2026-12-29).** `Limit[2 ArcTanh[1 - 2 z] - Log[1 - z], z -> 1,
+Direction -> "FromAbove", Method -> "Gruntz"]` is `-Infinity`, though the limit
+is 0. The Automatic cascade answers 0 through the series layer. Reproducer:
+`tasks/limit_gruntz_log_cancellation/`.
+
+**Cancelled leading coefficients (issue #289).** The leading-term reader
+treats a coefficient as zero when the tester proves it, including:
+- a coefficient carrying the problem's parameters (`C[k]`, symbols), when it is
+  a polynomial in them whose numeric coefficients all vanish;
+- on a one-sided approach, a coefficient that depends on `x` only through a
+  phase that is constant on that side, simplified under the side assumption.
+
+`Gamma[-1/5]` beside `-5 Gamma[4/5]` no longer makes a pole out of a finite
+limit.
+
 **One-sided limits expand on their side (issue #272).** At a finite point, a
 `Direction -> "FromBelow"` / `"FromAbove"` limit gives its series probe the side
 assumption from the first expansion. The sign of `x - x0` then resolves the
@@ -1321,6 +1336,17 @@ those steps (no Simplify; kept only when no larger), so an integrating-factor
 answer reads step by step: `DSolve[{y'[t] + y[t] == UnitStep[t - 1], y[0] == 0},
 y[t], t]` is `(1 - E^(1 - t)) UnitStep[-1 + t]`, not
 `(-E UnitStep[-1 + t] + E^t UnitStep[-1 + t])/E^t`.
+
+**Fits at a branch point of the basis (issue #289).** An initial condition
+at a point where the general solution's basis is singular is read through its
+one-sided limit. `BesselY` and `HankelH` of non-integer order have their
+series at a zero of the argument (`Y_p = (J_p Cos[p Pi] - J_{-p})/Sin[p Pi]`).
+A singular-part fit equation that the zero tester proves to hold identically
+is dropped. At an ordinary point of a linear ODE, a fit made from above must
+also meet the conditions from below: a basis complex for `x < 0` is the
+solution on one side only. The method then leaves the IVP to the cascade, and
+`DSolve[{y''[x] + x^2 y[x] == 0, y[0] == 1, y'[0] == -1}, y[x], x]` is a
+`Hypergeometric1F1` form valid on the whole line. It used to be `{}`.
 
 **Explicit local solutions of IVPs (issues #262, #266).** When a method answers
 an initial-value problem with an implicit relation `F(x, y[x]) == c`, DSolve

@@ -4126,6 +4126,45 @@ static void t_issue262_explicit_local_ivp(void) {
                "{{-t/3 + ArcSin[y[t]] == C[1]}}");
 }
 
+/* Issue #289: a regular IVP at the branch point of a Bessel basis
+ * (Sqrt[x] J/Y_nu[c x^k]).  The one-sided values of the basis at 0 are read
+ * (BesselY of non-integer order has a series there; a cancelled leading
+ * Laurent coefficient beside the constants C[k] reads as zero), but at an
+ * ORDINARY point the fit must also hold from below: a basis that is complex
+ * for x < 0 is the solution on x > 0 only, so another method answers with a
+ * form valid on both sides, or DSolve stays unevaluated -- never {}. */
+static void t_issue289_bessel_basis_ivp(void) {
+    const char* solved[][2] = {
+        { "y''[x] + x^2 y[x] == 0", "{y[0] == 1, y'[0] == -1}" },
+        { "y''[x] + x^2 y[x] == 0", "{y[0] == 0, y'[0] == 1}" },
+        { "y''[x] + x^4 y[x] == 0", "{y[0] == 0, y'[0] == 1}" },
+    };
+    for (size_t i = 0; i < sizeof solved / sizeof solved[0]; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf,
+            "Module[{s = DSolve[Join[{%s}, %s], y[x], x], nd, g}, "
+            "MatchQ[s, {{y[x] -> _}}] && (g = y[x] /. s[[1]]; "
+            "nd = NDSolve[Join[{%s}, %s], y, {x, -2, 2}]; "
+            "Max[Table[Abs[N[g /. x -> t] - (y[t] /. nd[[1]])], {t, {-1.5, -0.5, 0.5, 1., 1.7}}]] < 10^-6)]",
+            solved[i][0], solved[i][1], solved[i][0], solved[i][1]);
+        check_true(buf);
+    }
+    /* odd powers: the Bessel fit holds on x > 0 only -- unevaluated, not {} */
+    const char* declined[][2] = {
+        { "y''[x] + x^3 y[x] == 0", "{y[0] == 1, y'[0] == 1}" },
+        { "y''[x] - x^3 y[x] == 0", "{y[0] == 2, y'[0] == 1}" },
+    };
+    for (size_t i = 0; i < sizeof declined / sizeof declined[0]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "DSolve[Join[{%s}, %s], y[x], x] =!= {}",
+                 declined[i][0], declined[i][1]);
+        check_true(buf);
+    }
+    /* a singular point keeps its one-sided fit */
+    check_form("DSolve[{x y''[x] + y'[x] + x y[x] == 0, y[0] == 1}, y[x], x]",
+               "{{y[x] -> BesselJ[0, x]}}");
+}
+
 int main(void) {
     /* The shared alarm(120) in test_utils.h is too short for this suite:
      * 293 tests, ~175 s measured (2026-10-26); the heavy ones are no-crash and
@@ -4473,6 +4512,7 @@ int main(void) {
     TEST(t_issue189_symbolic_oscillator);
     TEST(t_issue191_decimal_nonelementary_ivp);
     TEST(t_issue262_explicit_local_ivp);
+    TEST(t_issue289_bessel_basis_ivp);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;
