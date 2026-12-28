@@ -11263,6 +11263,16 @@ Iterative numerical root finder.  Implemented natively in C in
 `Block`-style local binding of the search variables so the user's
 global symbol table is not perturbed during iteration.
 
+**Symbolic first evaluation (issue #255).** The first argument is evaluated
+once inside `Block[{vars}, ...]`, with the variables symbolic, before any trial
+value reaches it. So an equation held in a variable (`eqn = 0.2268 - r == 0;
+FindRoot[eqn, {r, 0.2}]`) is seen as an equation, and `D[f[y], y] == 1` is
+differentiated to `2 y == 1` instead of becoming `D[0.09, 0.3]`. When the first
+argument as written already evaluates to numeric residuals at the start point,
+it is iterated on directly. That way `ChebyshevT[50, x]` keeps its stable
+recurrence rather than being expanded into a degree-50 polynomial whose
+cancellation costs eleven digits.
+
 ### Forms
 
 - `FindRoot[f, {x, x0}]` -- Newton from a single start.

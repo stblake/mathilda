@@ -1040,6 +1040,25 @@ static void test_boolean_equations_rejected(void) {
     assert_eval_leak_free("FindRoot[{x^2, y} == {2, y}, {{x, 1}, {y, 1}}]");
 }
 
+/* Issue #255: the first argument is evaluated once with the variables
+ * symbolic (Block-localized) before the numeric iteration: an equation held in
+ * a variable is an equation, and D[f[y], y] is differentiated before a trial
+ * value of y reaches it. */
+static void test_symbolic_first_evaluation(void) {
+    check_eq("Block[{eqn = 0.2268 - r == 0}, FindRoot[eqn, {r, 0.2}]]",
+             "List[Rule[r, 0.2268]]");
+    check_true("Block[{f}, f[y_] := y^2; Abs[(y /. FindRoot[D[f[y], y] == 1, {y, 0.3}]) - 0.5] < 1.*^-12]");
+    check_true("Block[{eqs = {a + b == 3, a - b == 1}}, "
+               "Norm[({a, b} /. FindRoot[eqs, {{a, 0}, {b, 0}}]) - {2, 1}] < 1.*^-12]");
+    check_true("Block[{res = r^3 - 2}, Abs[(r /. FindRoot[res, {r, 1}]) - 2^(1/3)] < 1.*^-12]");
+    /* a global value of the variable still does not leak into the equation */
+    check_true("Block[{x = 5, e = x^2 == 2}, True] && "
+               "Block[{x = 5}, Abs[FindRoot[D[x^3/3, x] == 2, {x, 1}][[1, 2]] - Sqrt[2.]] < 1.*^-12]");
+    /* a numeric-only function is left alone by the symbolic pass */
+    check_true("Block[{g}, g[x_?NumericQ] := x^2 - 2; Abs[(x /. FindRoot[g[x], {x, 1}]) - Sqrt[2.]] < 1.*^-12]");
+    assert_eval_leak_free("Block[{eqn = 0.2268 - r == 0}, FindRoot[eqn, {r, 0.2}]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1126,6 +1145,7 @@ int main(void) {
     TEST(test_audit3_affine_covariant_newton);
     TEST(test_audit3_singular_and_brent);
     TEST(test_boolean_equations_rejected);
+    TEST(test_symbolic_first_evaluation);
 
     printf("All FindRoot tests passed!\n");
     return 0;

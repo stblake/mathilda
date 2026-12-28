@@ -4077,6 +4077,52 @@ static bool fr_spec_vars(const Expr* res, const Expr*** vars, const Expr*** x0s,
     return true;
 }
 
+/* The Block variable list {x, y, c, ...} that localizes the search variables
+ * vars[0..nv): a symbol itself, an indexed variable c[1] its head c (once). */
+static Expr* fr_block_scope(const Expr** vars, size_t nv) {
+    Expr** scope = malloc(sizeof(Expr*) * (nv ? nv : 1));
+    size_t ns = 0;
+    for (size_t i = 0; i < nv; i++) {
+        const Expr* v = vars[i];
+        const Expr* s = v->type == EXPR_SYMBOL ? v
+                      : fr_is_indexed_atom(v) ? v->data.function.head : NULL;
+        if (!s) continue;
+        bool dup = false;                     /* c[1], c[2] block c once */
+        for (size_t j = 0; j < ns && !dup; j++)
+            dup = scope[j]->data.symbol.name == s->data.symbol.name;
+        if (!dup) scope[ns++] = expr_copy((Expr*)s);
+    }
+    Expr* blockvars = expr_new_function(expr_new_symbol(SYM_List), scope, ns);
+    free(scope);
+    return blockvars;
+}
+
+/* `e` evaluated inside Block[{vars}, ...] -- the search variables symbolic,
+ * whatever global values they carry -- and quietly; the value leaves the Block
+ * under HoldComplete so the restored globals cannot reach it.  *unwound is set
+ * when an Abort or a timeout is pending (the value is then meaningless). */
+static Expr* fr_eval_symbolic(const Expr* e, Expr* blockvars, bool* unwound) {
+    Expr* lst = expr_new_function(expr_new_symbol(SYM_List),
+        (Expr*[]){ expr_copy((Expr*)e) }, 1);
+    Expr* app = expr_new_function(expr_new_symbol(SYM_Apply),
+        (Expr*[]){ expr_new_symbol(SYM_HoldComplete), lst }, 2);
+    Expr* blk = expr_new_function(expr_new_symbol(SYM_Block),
+        (Expr*[]){ expr_copy(blockvars), app }, 2);
+    mth_msg_suppress_push();
+    unsigned long fired = mth_msg_fired_count();
+    Expr* held = eval_and_free(blk);
+    mth_msg_fired_restore(fired);
+    mth_msg_suppress_pop();
+    *unwound = eval_unwind_pending();
+    if (head_is(held, SYM_HoldComplete) && held->data.function.arg_count == 1) {
+        Expr* v = held->data.function.args[0];
+        held->data.function.args[0] = NULL;
+        expr_free(held);
+        return v;
+    }
+    return held;
+}
+
 /* Returns true (with the message issued) when the equations of `res` =
  * FindRoot[eqns, spec, ...] are Boolean, so the call must stay unevaluated. */
 static bool fr_reject_boolean_equations(const Expr* res) {
@@ -4095,53 +4141,19 @@ static bool fr_reject_boolean_equations(const Expr* res) {
     const Expr **vars = NULL, **x0s = NULL;
     size_t nv = 0;
     if (!fr_spec_vars(res, &vars, &x0s, &nv)) return false;
-    Expr** scope = malloc(sizeof(Expr*) * nv);
-    size_t ns = 0;
-    for (size_t i = 0; i < nv; i++) {
-        const Expr* v = vars[i];
-        const Expr* s = v->type == EXPR_SYMBOL ? v
-                      : fr_is_indexed_atom(v) ? v->data.function.head : NULL;
-        if (!s) continue;
-        bool dup = false;                     /* c[1], c[2] block c once */
-        for (size_t j = 0; j < ns && !dup; j++)
-            dup = scope[j]->data.symbol.name == s->data.symbol.name;
-        if (!dup) scope[ns++] = expr_copy((Expr*)s);
-    }
-    Expr* blockvars = expr_new_function(expr_new_symbol(SYM_List), scope, ns);
-    free(scope);
+    Expr* blockvars = fr_block_scope(vars, nv);
 
     /* the members, Equal ones evaluated in the Block, quietly */
     Expr** val = malloc(sizeof(Expr*) * m);
     size_t ntriv = 0;
     bool unwound = false;
-    mth_msg_suppress_push();
-    unsigned long fired = mth_msg_fired_count();
     for (size_t i = 0; i < m; i++) {
-        if (!unwound && head_is(comp[i], SYM_Equal)) {
-            /* Block[{vars}, HoldComplete @@ {eq}]: the value leaves the Block
-             * held, or it would be re-evaluated where the globals are back */
-            Expr* lst = expr_new_function(expr_new_symbol(SYM_List),
-                (Expr*[]){ expr_copy((Expr*)comp[i]) }, 1);
-            Expr* app = expr_new_function(expr_new_symbol(SYM_Apply),
-                (Expr*[]){ expr_new_symbol(SYM_HoldComplete), lst }, 2);
-            Expr* blk = expr_new_function(expr_new_symbol(SYM_Block),
-                (Expr*[]){ expr_copy(blockvars), app }, 2);
-            Expr* held = eval_and_free(blk);
-            if (eval_unwind_pending()) unwound = true;
-            if (head_is(held, SYM_HoldComplete) && held->data.function.arg_count == 1) {
-                val[i] = held->data.function.args[0];
-                held->data.function.args[0] = NULL;
-                expr_free(held);
-            } else {
-                val[i] = held;
-            }
-        } else {
+        if (!unwound && head_is(comp[i], SYM_Equal))
+            val[i] = fr_eval_symbolic(comp[i], blockvars, &unwound);
+        else
             val[i] = expr_copy((Expr*)comp[i]);
-        }
         if (fr_is_boolean(val[i])) ntriv++;
     }
-    mth_msg_fired_restore(fired);
-    mth_msg_suppress_pop();
     expr_free(blockvars);
 
     bool reject = unwound || ntriv > 0;
@@ -4401,10 +4413,111 @@ static Expr* fr_rewrite_solve(Expr* res, size_t pos_end, bool* handled) {
     return out;
 }
 
+/* The first argument of the top-level call evaluated once with the search
+ * variables symbolic, as FindRoot (HoldAll) is specified to do before it
+ * iterates numerically: an equation held in a variable (eqn = a - r == 0) is
+ * then seen as an equation, and D[f[y], y] is 2 y before any trial value of y
+ * reaches it (issue #255).  NULL when that changes nothing (or the spec has no
+ * readable variables); otherwise the rewritten call, owned. */
+/* True when the first argument `f` AS WRITTEN is already a numeric function
+ * of the variables: with each symbol variable Block-bound to its numeric start
+ * value, every residual component (lhs - rhs of an Equal, else the member
+ * itself) evaluates to a number.  Iterating on `f` directly is then never less
+ * accurate than on its symbolic evaluation -- ChebyshevT[50, x] is evaluated
+ * by its stable recurrence, not as the expanded degree-50 polynomial whose
+ * cancellation costs eleven digits.  Quiet; false for any other spec shape. */
+static bool fr_numeric_as_written(const Expr* f, const Expr** vars, const Expr** x0s,
+                                  size_t nv, bool* unwound) {
+    bool conj = head_is(f, SYM_And);
+    bool multi = conj || fr_is_list_expr(f);
+    size_t m = multi ? f->data.function.arg_count : 1;
+    const Expr* const* comp = multi ? (const Expr* const*)f->data.function.args : &f;
+    if (m == 0) return false;
+    Expr** bind = malloc(sizeof(Expr*) * (nv ? nv : 1));
+    for (size_t i = 0; i < nv; i++) {
+        if (vars[i]->type != EXPR_SYMBOL) {
+            for (size_t j = 0; j < i; j++) expr_free(bind[j]);
+            free(bind);
+            return false;
+        }
+        bind[i] = expr_new_function(expr_new_symbol(SYM_Set), (Expr*[]){
+            expr_copy((Expr*)vars[i]),
+            expr_new_function(expr_new_symbol(SYM_N), (Expr*[]){ expr_copy((Expr*)x0s[i]) }, 1) }, 2);
+    }
+    Expr* blockvars = expr_new_function(expr_new_symbol(SYM_List), bind, nv);
+    free(bind);
+    Expr** rs = malloc(sizeof(Expr*) * m);
+    for (size_t i = 0; i < m; i++) {
+        const Expr* c = comp[i];
+        if (head_is(c, SYM_Equal) && c->data.function.arg_count == 2)
+            rs[i] = expr_new_function(expr_new_symbol(SYM_Subtract), (Expr*[]){
+                expr_copy(c->data.function.args[0]), expr_copy(c->data.function.args[1]) }, 2);
+        else
+            rs[i] = expr_copy((Expr*)c);
+    }
+    Expr* lst = expr_new_function(expr_new_symbol(SYM_List), rs, m);
+    free(rs);
+    Expr* test = expr_new_function(expr_new_symbol(SYM_VectorQ),
+        (Expr*[]){ lst, expr_new_symbol(SYM_NumericQ) }, 2);
+    Expr* blk = expr_new_function(expr_new_symbol(SYM_Block),
+        (Expr*[]){ blockvars, test }, 2);
+    mth_msg_suppress_push();
+    unsigned long fired = mth_msg_fired_count();
+    Expr* v = eval_and_free(blk);
+    mth_msg_fired_restore(fired);
+    mth_msg_suppress_pop();
+    *unwound = eval_unwind_pending();
+    bool ok = !*unwound && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
+    expr_free(v);
+    return ok;
+}
+
+static Expr* fr_symbolic_call(Expr* res, bool* unwound) {
+    *unwound = false;
+    if (res->data.function.arg_count < 2) return NULL;
+    const Expr **vars = NULL, **x0s = NULL;
+    size_t nv = 0;
+    if (!fr_spec_vars(res, &vars, &x0s, &nv)) return NULL;
+    Expr* blockvars = fr_block_scope(vars, nv);
+    Expr* f = fr_eval_symbolic(res->data.function.args[0], blockvars, unwound);
+    expr_free(blockvars);
+    if (*unwound || expr_eq(f, res->data.function.args[0]) ||
+        fr_numeric_as_written(res->data.function.args[0], vars, x0s, nv, unwound)) {
+        free(vars); free(x0s);
+        expr_free(f);
+        return NULL;
+    }
+    free(vars); free(x0s);
+    size_t argc = res->data.function.arg_count;
+    Expr** na = malloc(argc * sizeof(Expr*));
+    na[0] = f;
+    for (size_t i = 1; i < argc; i++) na[i] = expr_copy(res->data.function.args[i]);
+    Expr* call = expr_new_function(expr_copy(res->data.function.head), na, argc);
+    free(na);
+    return call;
+}
+
+/* Set while the call re-entering findroot_impl carries the symbolically
+ * evaluated first argument; consumed on entry. */
+static bool g_fr_symbolic_done = false;
+
 static Expr* findroot_impl(Expr* res) {
     bool checked = g_fr_equations_checked;
     g_fr_equations_checked = false;        /* a nested FindRoot is checked anew */
+    bool symbolic_done = g_fr_symbolic_done;
+    g_fr_symbolic_done = false;
     if (!res || res->type != EXPR_FUNCTION) return NULL;
+    if (!checked && !symbolic_done) {
+        bool unwound = false;
+        Expr* call = fr_symbolic_call(res, &unwound);
+        if (unwound) return NULL;
+        if (call) {
+            g_fr_symbolic_done = true;
+            Expr* out = findroot_impl(call);
+            expr_free(call);
+            return out;
+        }
+    }
     /* g[t] == g[t] is True, not an equation (issue #294); before threading */
     if (!checked && res->data.function.arg_count >= 2 && fr_reject_boolean_equations(res))
         return NULL;
