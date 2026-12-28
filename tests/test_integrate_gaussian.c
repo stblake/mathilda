@@ -69,6 +69,27 @@ static void test_issue_270(void) {
     assert_definite("(x + y) E^(-(x - 6)^2)", "{x, 0, Infinity}", "", "{y -> 13/10}", "10^-18", "1/2");
 }
 
+/* Issue #276: a normalised first moment over a finite interval.  The
+ * x-free denominator comes out before any method runs (v0.7510), so exact
+ * and decimal endpoints both close fast; the exact answer equals the
+ * reference's value. */
+static void test_issue_276(void) {
+    ASSERT(eval_is(
+        "Simplify[Integrate[x (a + Exp[-(x - 3)^2])/(3 a + Sqrt[Pi] Erf[3]/2), {x, 0, 3}] - "
+        "(-1 + 9 a + Exp[-9] + 3 Sqrt[Pi] Erf[3])/(6 a + Sqrt[Pi] Erf[3])] === 0", "True"));
+    assert_definite("x (a + Exp[-(x - 3)^2])/(3 a + Sqrt[Pi] Erf[3]/2)", "{x, 0, 3}", "",
+                    "{a -> 7/5}", "10^-18", "1/2");
+    assert_definite("x (a + Exp[-(x - 3)^2])/(3 a + Sqrt[Pi] Erf[3]/2)", "{x, 0, 3}",
+                    ", Assumptions -> a > 0", "{a -> 7/5}", "10^-18", "1/2");
+    /* decimal endpoints: a closed form in a, matching NIntegrate to machine accuracy */
+    assert_definite("x (a + Exp[-(x - 3)^2])/(3 a + Sqrt[Pi] Erf[3]/2)", "{x, 0., 3.}", "",
+                    "{a -> 7/5}", "10^-12", "1/2");
+    /* the same shape with other x-free normalisations and moments */
+    assert_definite("x^2 (a + Exp[-(x - 3)^2])/(a^2 + Pi)", "{x, 0, 3}", "", "{a -> 7/5}", "10^-18", "1/2");
+    assert_definite("x (b + Exp[-c (x - 1)^2])/(1 + b Erf[2])", "{x, -1, 2}", "",
+                    "{b -> 3/4, c -> 5/2}", "10^-18", "1");
+}
+
 /* The nearby classes (the numbering of the issue's reply). */
 static void test_classes(void) {
     const char* yv = "{y -> 13/10}";
@@ -171,6 +192,7 @@ static void test_negative(void) {
 int main(void) {
     core_init();
     TEST(test_issue_270);
+    TEST(test_issue_276);
     TEST(test_classes);
     TEST(test_multiple);
     TEST(test_indefinite);
