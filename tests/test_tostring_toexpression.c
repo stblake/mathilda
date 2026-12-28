@@ -96,6 +96,22 @@ void test_toexpression_parse_failure(void) {
     assert_eval_eq("ToExpression[\"]\"]", "$Failed", 0);
 }
 
+static void test_information_operand(void) {
+    /* Do not evaluate Set with an empty Information name. */
+    assert_eval_eq("Quiet[ToExpression[\"infoQ=?\"]]", "$Failed", 0);
+    assert_eval_eq("ValueQ[infoQ]", "False", 0);
+    assert_eval_eq("Quiet[ToExpression[\"infoQ=??\"]]", "$Failed", 0);
+    assert_eval_eq("ValueQ[infoQ]", "False", 0);
+    assert_eval_eq("Quiet[ToExpression[\"infoQ=?? \"]]", "$Failed", 0);
+    assert_eval_eq("ValueQ[infoQ]", "False", 0);
+    assert_eval_eq("ToExpression[\"infoQ=??Sin\",InputForm,HoldComplete]",
+                   "HoldComplete[Set[infoQ, Information[Sin, Rule[LongForm, True]]]]", 1);
+    assert_eval_eq("ToExpression[\"infoQ=?? Sin\",InputForm,HoldComplete]",
+                   "HoldComplete[Set[infoQ, Information[Sin, Rule[LongForm, True]]]]", 1);
+    assert_eval_eq("ToExpression[\"infoQ=?Si*\",InputForm,HoldComplete]",
+                   "HoldComplete[Set[infoQ, Information[\"Si*\", Rule[LongForm, False]]]]", 1);
+}
+
 void test_toexpression_non_string(void) {
     /* An atom is its own value, as in the reference (v0.6015); a compound
      * non-string is ToExpression::notstrbox and $Failed. */
@@ -131,6 +147,7 @@ int main(void) {
     TEST(test_toexpression_form);
     TEST(test_toexpression_with_hold);
     TEST(test_toexpression_parse_failure);
+    TEST(test_information_operand);
     TEST(test_toexpression_non_string);
     TEST(test_toexpression_listable);
     TEST(test_roundtrip);
