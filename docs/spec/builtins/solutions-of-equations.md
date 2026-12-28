@@ -1824,6 +1824,12 @@ A residual with infinitely many real roots (`Sin[x] > 0`, `x Sin[x] < 1`) or no
 provable bound (`Sqrt[x] > Cos[x]`) is still left unevaluated rather than
 decided from one sample cell.
 
+**Known deficiency (2026-12-29).** A relation on a real-valued function of the
+variable (`Im[x]`, `Re[x]`, `Abs[x]`) is read as forcing the variable itself
+real. So `Reduce[Exp[x] == 1 && -10 < Im[x] < 10, x]` gives `x == 0` instead
+of `x == -2 I Pi || x == 0 || x == 2 I Pi`. Solve routes around this (issue
+#261). Reproducer: `tasks/reduce_complex_relations/`.
+
 ## Exists
 
 **Audit wave 4.** `Resolve` eliminates quantifiers nested in a logical combination (`Resolve[!ForAll[x, x^2 > 0], Reals]` is True).

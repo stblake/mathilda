@@ -1017,6 +1017,11 @@ In[5]:= SeparablePolynomialDecomposition[Sqrt[a] x, {a}, {x}]
 Out[5]= $Failed
 ```
 
+**Known deficiency (2026-12-29).** `Simplify[1 < t && 2 < t, t > 0]` leaves
+the conjunction as it is, though `Simplify[1 < t && 2 < t]` gives `t > 2`.
+With assumptions, the relational merging of the plain call is skipped.
+Reproducer: `tasks/simplify_assumed_conjunction/`.
+
 ## SimplifyCount
 
 **Audit wave 4.** Bignum digit counts are exact (`SimplifyCount[10^20 - 1]` is 20).
