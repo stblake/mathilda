@@ -13,6 +13,7 @@
  */
 #include "reduce.h"
 #include "solve_canon.h"   /* Element conditions as the domain */
+#include "solve_surd.h"    /* Surd[g, n]: the real root under an Exists */
 #include "stack_guard.h"
 #include "reduce_form.h"
 #include "reduce_opts.h"
@@ -1686,6 +1687,10 @@ Expr* builtin_reduce(Expr* res) {
             }
         }
     }
+    /* A real n-th root Surd[g, n] of a variable-dependent g: an auxiliary
+     * unknown under Exists, over the Reals (solve_surd.h).  The rewritten
+     * call is re-evaluated. */
+    { Expr* sr = reduce_surd(res); if (sr) return sr; }
     if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1) {
         bool reals = false;
         for (size_t i = 1; i < res->data.function.arg_count; i++) {

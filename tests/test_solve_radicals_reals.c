@@ -137,6 +137,88 @@ static void test_explicit_radical_extraneous(void) {
     run_test("Solve[Sqrt[x] == x - 2, x, Reals]", "List[List[Rule[x, 4]]]");
 }
 
+/* ------------------------------------------------------------------ *
+ *  Rational powers of a negative base, and the real root Surd         *
+ * ------------------------------------------------------------------ *
+ * x^(p/q) is the PRINCIPAL power in every domain, as in the reference:
+ * (-1)^(1/3) == 1/2 + Sqrt[3] I/2, so x^(1/3) == -1 has no solution even
+ * over the Reals, whatever the parity of q.  The real root is Surd[x, q]:
+ * Surd[x, 3] == -1 has x == -1, and the variables a Surd argument mentions
+ * are real.  Expected values are the reference's. */
+
+/* The principal reading of x^(p/q), odd and even q, Reals and default. */
+static void test_principal_power_negative_base(void) {
+    run_test("{(-1)^(1/3) == -1, Surd[-1, 3] == -1, (-8)^(1/3) == -2, Surd[-8, 3] == -2}",
+             "List[False, True, False, True]");
+    run_test("Solve[x^(1/3) == -1, x]", "List[]");
+    run_test("Solve[x^(1/3) == -1, x, Reals]", "List[]");
+    run_test("Solve[x^(1/5) == -2, x, Reals]", "List[]");
+    run_test("Solve[(x - 1)^(1/3) == -2, x, Reals]", "List[]");
+    run_test("Solve[x^(3/5) == -8, x, Reals]", "List[]");
+    run_test("Solve[x^(3/5) == 8, x, Reals]", "List[List[Rule[x, 32]]]");
+    run_test("Solve[x^(-1/3) == -2, x, Reals]", "List[]");
+    run_test("Solve[x^(2/3) == 4, x, Reals]", "List[List[Rule[x, 8]]]");
+    run_test("Solve[x^(1/3) + x == 0, x, Reals]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[x^(1/3) == x, x, Reals]", "List[List[Rule[x, 0]], List[Rule[x, 1]]]");
+    /* even denominators */
+    run_test("Solve[x^(1/2) == -1, x, Reals]", "List[]");
+    run_test("Solve[x^(1/4) == 2, x, Reals]", "List[List[Rule[x, 16]]]");
+    run_test("Solve[x^(3/4) == 8, x, Reals]", "List[List[Rule[x, 16]]]");
+    /* NSolve reads them the same way; Surd is its real root */
+    run_test("NSolve[x^(1/3) == -1, x, Reals]", "List[]");
+    run_test("NSolve[x^(3/5) == -8, x, Reals]", "List[]");
+    run_test("NSolve[Surd[x, 3] == -1, x, Reals]", "List[List[Rule[x, -1.0]]]");
+}
+
+/* Solve with Surd: every domain, nested, inverted, several Surds. */
+static void test_surd_solve(void) {
+    run_test("Solve[Surd[x, 3] == -1, x]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[Surd[x, 3] == -1, x, Reals]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[Surd[x, 3] == -1, x, Complexes]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[Surd[x, 5] == -2, x]", "List[List[Rule[x, -32]]]");
+    run_test("Solve[Surd[x - 1, 3] == -2, x, Reals]", "List[List[Rule[x, -7]]]");
+    run_test("Solve[Surd[x, 3] == x, x]",
+             "List[List[Rule[x, -1]], List[Rule[x, 0]], List[Rule[x, 1]]]");
+    run_test("Solve[Surd[x^2, 3] == 4, x]", "List[List[Rule[x, -8]], List[Rule[x, 8]]]");
+    /* x = 8 I gives Surd[-64, 3] == -4, but a Surd argument's variable is real */
+    run_test("Solve[Surd[x^2, 3] == -4, x]", "List[]");
+    run_test("Solve[Surd[x, 3] == I, x]", "List[]");
+    run_test("Solve[Surd[x, 3] == Sqrt[2], x]",
+             "List[List[Rule[x, Times[2, Power[2, Rational[1, 2]]]]]]");
+    run_test("Solve[Surd[x, -3] == -2, x]", "List[List[Rule[x, Rational[-1, 8]]]]");
+    run_test("Solve[Surd[Surd[x, 3] + 1, 3] == -1, x]", "List[List[Rule[x, -8]]]");
+    run_test("Solve[Surd[x, 3] + Surd[x, 5] == -2, x, Reals]", "List[List[Rule[x, -1]]]");
+    /* a variable outside every Surd keeps the Complexes */
+    run_test("Solve[Surd[x, 3] == -1 && y^2 == -1, {x, y}]",
+             "List[List[Rule[x, -1], Rule[y, Complex[0, -1]]], "
+             "List[Rule[x, -1], Rule[y, Complex[0, 1]]]]");
+    run_test("Solve[Surd[x, 3] == -2, x, Integers]", "List[List[Rule[x, -8]]]");
+    run_test("Solve[Surd[x, 3] == 3/2, x, Integers]", "List[]");
+}
+
+/* Even degree: the non-negative root, defined for a non-negative radicand. */
+static void test_surd_even_degree(void) {
+    run_test("Solve[Surd[x, 2] == -1, x]", "List[]");
+    run_test("Solve[Surd[x, 4] == 2, x, Reals]", "List[List[Rule[x, 16]]]");
+    run_test("Solve[Surd[x, 4] == -2, x]", "List[]");
+    run_test("Solve[Surd[x, 2] == a, x, Reals]",
+             "List[List[Rule[x, ConditionalExpression[Power[a, 2], GreaterEqual[a, 0]]]]]");
+}
+
+/* Every answer satisfies its equation under the real-root reading; an
+ * undecidable parameter leaves the call unevaluated, never a guess. */
+static void test_surd_substitution(void) {
+    run_test("And @@ ((Surd[x, 3] == x) /. Solve[Surd[x, 3] == x, x])", "True");
+    run_test("And @@ ((Surd[x^2, 3] == 4) /. Solve[Surd[x^2, 3] == 4, x])", "True");
+    run_test("And @@ ((Surd[x - 1, 3] == -2) /. Solve[Surd[x - 1, 3] == -2, x, Reals])", "True");
+    run_test("And @@ ((Surd[x, 3] + Surd[x, 5] == -2) /. "
+             "Solve[Surd[x, 3] + Surd[x, 5] == -2, x, Reals])", "True");
+    run_test("With[{s = Solve[Surd[x, 3] + x == 1, x, Reals]}, "
+             "{Length[s], Abs[N[(Surd[x, 3] + x - 1) /. s[[1]]]] < 10^-12}]",
+             "List[1, True]");
+    run_test("Solve[Surd[x, 3] == y, x]", "Solve[Equal[Surd[x, 3], y], x]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -149,6 +231,10 @@ int main(void) {
     TEST(test_no_regression_complexes);
     TEST(test_reals_filter_conservative);
     TEST(test_explicit_radical_extraneous);
+    TEST(test_principal_power_negative_base);
+    TEST(test_surd_solve);
+    TEST(test_surd_even_degree);
+    TEST(test_surd_substitution);
     printf("All solve radicals/reals tests passed!\n");
     return 0;
 }

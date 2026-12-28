@@ -47,6 +47,7 @@
 #include "solvetrig.h"
 #include "solvetrigpair.h"
 #include "solve_canon.h"   /* the canonical spelling every specialist sees */
+#include "solve_surd.h"    /* Surd[g, n]: the real root, through an auxiliary unknown */
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "symtab.h"
@@ -2524,6 +2525,13 @@ static Expr* builtin_solve_impl(Expr* res) {
             Expr* cx = eval_and_free(call);
             return element_reals_filter(cx);
         }
+    }
+
+    /* A real n-th root Surd[g, n] of a variable-dependent g: one auxiliary
+     * unknown per Surd, kept where it is the real root (solve_surd.h). */
+    {
+        Expr* sr = solve_surd(res, pos_end, vars, dom);
+        if (sr) return sr;
     }
 
     /* Over the reals a sum of even-power monomials with coefficients of one

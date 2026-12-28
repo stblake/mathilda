@@ -1393,6 +1393,7 @@ set(COMMON_SRC
     ../src/solve/solveinv.c
     ../src/solve/solve_explog.c
     ../src/solve/solve_canon.c
+    ../src/solve/solve_surd.c
     ../src/solve/solve_intfam.c
     ../src/solve/solvetrig.c
     ../src/solve/solvetrigpair.c

@@ -67,6 +67,35 @@ variable act as the domain argument:
   - `Solve[{1 + n! == m^2, n > 0, ...}, {n, m}, Integers]` (a list) returned a
     wrong `{}`.
 
+**Rational powers and the real root `Surd` (`src/solve/solve_surd.c`).**
+`x^(p/q)` is the principal power in every domain, as in the reference:
+`(-1)^(1/3)` is `1/2 + Sqrt[3] I/2`, so `Solve[x^(1/3) == -1, x, Reals]`,
+`Solve[x^(3/5) == -8, x, Reals]` and `NSolve[x^(1/3) == -1, x, Reals]` are `{}`
+whatever the parity of `q`. The real root is `Surd[g, n]`. Each distinct
+`Surd[g, n]` of a variable-dependent `g` becomes an auxiliary unknown `u`
+(`1/u` for `n < 0`) with `u^|n| == g`. A solution survives when `u` is the
+real root: `u` real, `u >= 0` for even `n`, `u != 0` for negative `n`. The
+variables that a Surd argument mentions are real, as in the reference;
+other variables keep the domain of the call.
+- `Solve[Surd[x, 3] == -1, x]` is `{{x -> -1}}` in every domain, and
+  `Solve[Surd[x, 3] == x, x]` is `{{x -> -1}, {x -> 0}, {x -> 1}}`.
+- `Solve[Surd[x^2, 3] == -4, x]` and `Solve[Surd[x, 3] == I, x]` are `{}`.
+- `Solve[Surd[x, -3] == -2, x]` is `{{x -> -1/8}}`, and the nested
+  `Solve[Surd[Surd[x, 3] + 1, 3] == -1, x]` is `{{x -> -8}}`.
+- `Solve[Surd[x, 3] == -1 && y^2 == -1, {x, y}]` keeps `y -> +-I`.
+- `Solve[Surd[x, 3] == -2, x, Integers]` is `{{x -> -8}}`.
+- An undecided sign over the Reals is a condition:
+  `Solve[Surd[x, 2] == a, x, Reals]` is
+  `{{x -> ConditionalExpression[a^2, a >= 0]}}`.
+- An undecided reality over the Complexes leaves the call unevaluated
+  (`Solve[Surd[x, 3] == y, x]`).
+- When the variables occur only inside Surd arguments, the statement is first
+  solved for the unknowns, then the radicands for the variables. This keeps
+  the polynomial-system solver from having to carry algebraic coefficients
+  (`Solve[Surd[x, 3] == Sqrt[2], x]` is `{{x -> 2 Sqrt[2]}}`); its machine
+  Groebner path declines any system with an irrational constant, such as
+  `Solve[{u == Sqrt[2], u^3 == x}, {x, u}]`.
+
 **`Modulus -> 0`**, the registered default (`Options[Solve]`), is characteristic 0: the ordinary solve. It reached the modular solver, which declined, and the call stayed unevaluated.
 
 **Equations between lists (issue #161).** Every solver reads an equation
@@ -1153,6 +1182,17 @@ Otherwise:
 - **A Complexes answer that is a disjunction of points** keeps the points with
   a provably real value: `Reduce[Sqrt[x + 5] == x - 1 && Element[x, Reals], x]`
   is `x == 4`.
+
+**The real root `Surd` (`src/solve/solve_surd.c`).** A statement with
+`Surd[g, n]` of a variable-dependent `g` is reduced as
+`Exists[u, stmt' && u^|n| == g (&& u >= 0 for even n, && u != 0 for n < 0)]`
+over the Reals. With no domain, or over the Complexes, this applies when every
+variable and parameter occurs inside a Surd argument, so all of them are real.
+- `Reduce[Surd[x, 3] == -1, x]` is `x == -1`.
+- `Reduce[Surd[x, 3] < -1, x, Reals]` is `x < -1`.
+- `Reduce[Surd[x, 2] < 2, x, Reals]` is `0 <= x < 4`.
+- `Reduce[Surd[x^2, 3] == -4, x]` is `False`.
+- `Reduce[x^(1/3) == -1, x, Reals]` stays `False` (the principal power).
 
 **Audit wave 4.** When the engines decline: `lhs != rhs` in one variable over the complexes is the complement of the points of `lhs == rhs`; a product equal to 0 is the union of its factors' zero sets; over the reals a linear inequality with a parametric coefficient and a quadratic equation with parametric coefficients are split on the sign of the coefficient / discriminant; over the integers a bounded statement (bounds from the real projection, or from its inequality conjuncts) is enumerated (`Reduce[Mod[x, 3] == 1 && 0 < x < 10, x, Integers]`). Quantifiers inside And/Or/Not are eliminated first (`Reduce[ForAll[x, x^2 >= 0] && a > 0, a, Reals]` is `a > 0`). Cell samples are exact, so bounds past the machine integers and narrow cells (`0 < x < 10^-10`) are handled.
 

@@ -2211,6 +2211,19 @@ static void test_cx_default_domain_ineq(void) {
     run_test("Resolve[ForAll[x, x^2 + 1 > 0]]", "True");
 }
 
+/* The real root Surd[g, n] through an auxiliary unknown under Exists; the
+ * principal power x^(1/3) of a negative x stays non-real over the Reals.
+ * Expected values are the reference's. */
+static void test_surd_real_root(void) {
+    run_test("Reduce[Surd[x, 3] == -1, x]", "Equal[x, -1]");
+    run_test("Reduce[Surd[x, 3] < -1, x, Reals]", "Less[x, -1]");
+    run_test("Reduce[Surd[x, 2] < 2, x, Reals]", "Inequality[0, LessEqual, x, Less, 4]");
+    run_test("Reduce[Surd[x^2, 3] == -4, x]", "False");
+    run_test("Reduce[Surd[x, 3] == x, x]", "Or[Equal[x, -1], Equal[x, 0], Equal[x, 1]]");
+    run_test("Reduce[x^(1/3) == -1, x, Reals]", "False");
+    run_test("Reduce[x^(2/3) == 4, x, Reals]", "Equal[x, 8]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -2285,6 +2298,7 @@ int main(void) {
     TEST(test_option_workingprecision);
     TEST(test_option_method);
     TEST(test_option_peeling);
+    TEST(test_surd_real_root);
 
     printf("All reduce tests passed!\n");
     return 0;
