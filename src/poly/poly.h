@@ -169,6 +169,13 @@ void  poly_kernel_map_free(PolyKernelMap* map);
  * wrapper): an opaque atom to every kernel -> generator substitution, which is
  * unsound inside it (Integrate[1/g, x] == x/g for a generator symbol g). */
 bool  poly_is_binding_operator(const Expr* e);
+/* True when the binding operator `e` (poly_is_binding_operator) makes some
+ * occurrence of `target` inside it a different object from the same
+ * expression outside it: `e` binds or differentiates in a symbol that
+ * `target` mentions (Integrate[f[y[t]], {t, 0, t}] for target y[t]), or `e`
+ * is an opaque wrapper (Hold, Inactive, DSolve, ...) and contains `target`.
+ * A substitution target -> value is then unsound inside `e`. */
+bool  poly_binding_operator_captures(const Expr* e, const Expr* target);
 
 void poly_init(void);
 

@@ -1343,6 +1343,23 @@ static void run_same(const char* a, const char* b) {
     expr_free(ra); expr_free(rb); expr_free(ea); expr_free(eb);
 }
 
+/* Issue #252: a compound unknown occurring inside an operator that binds one
+ * of its symbols is a different object there, and is not substituted; when it
+ * cannot be isolated Solve stays unevaluated, and no rule may name its own
+ * unknown on the right. */
+static void test_scoped_compound_unknown(void) {
+    run_test("Solve[Integrate[y'[t]/Sqrt[y[t]], {t, 0, t}] == t, y[t]]",
+             "Solve[Equal[Integrate[Times[Power[y[t], Rational[-1, 2]], Derivative[1][y][t]], "
+             "List[t, 0, t]], t], y[t]]");
+    run_test("Solve[Integrate[y'[t]/y[t]^(2/3), {t, 0, t}] == t, y[t]]",
+             "Solve[Equal[Integrate[Times[Power[y[t], Rational[-2, 3]], Derivative[1][y][t]], "
+             "List[t, 0, t]], t], y[t]]");
+    /* A binder over another symbol leaves the unknown substitutable. */
+    run_test("Solve[Integrate[y[t] s, {s, 0, 1}] == 1, y[t]]", "List[List[Rule[y[t], 2]]]");
+    run_test("Solve[y[t]^2 == 4, y[t]]",
+             "List[List[Rule[y[t], -2]], List[Rule[y[t], 2]]]");
+}
+
 /* Issue #258: the variable under constant affine layers -- c (p + q) with c
  * and q free of it, at any depth, and under an invertible head -- is exposed
  * by distributing the coefficient over the one layer, so the unexpanded form
@@ -2195,6 +2212,7 @@ int main(void) {
     TEST(test_zero_product_systems);
     TEST(test_special_function_inverses);
     TEST(test_affine_layer_peeling);
+    TEST(test_scoped_compound_unknown);
     TEST(test_canonical_form_groups);
     TEST(test_piecewise_heads);
     TEST(test_reals_parametric_offsets);

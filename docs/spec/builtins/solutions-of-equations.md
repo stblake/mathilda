@@ -296,6 +296,14 @@ Attempts to solve an equation or system of equations for one or more variables.
   `x^4 == (x^2)^2` are not yet recognised, so `Solve[x^4 - 1 == 0,
   x^2]` returns the substituted form rather than `{{x^2 -> 1},
   {x^2 -> -1}}`.
+  The substitution does not reach inside an operator that binds or
+  differentiates in a symbol of the unknown (an unevaluated
+  `Integrate`/`Sum`/`D`/`Limit`/`Table`, a `Function`, a `Module`, a
+  `Hold`): in `Integrate[y'[t]/Sqrt[y[t]], {t, 0, t}]` the `y[t]` under
+  the integral is not the unknown `y[t]`.  An unknown left only in such
+  places cannot be isolated, and Solve stays unevaluated.  Likewise any
+  answer whose rule `v -> rhs` still has `v` free in `rhs` is a
+  restatement of the equation, and Solve returns unevaluated (issue #252).
 - Acts as a router that classifies its input and dispatches to a specialist:
   - Single equality, single variable -> `Solve`SolvePolynomialEquality` (below).
   - Single equality, single variable, polynomial specialist declines because

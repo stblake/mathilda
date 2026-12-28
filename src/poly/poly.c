@@ -992,6 +992,76 @@ bool poly_is_binding_operator(const Expr* e) {
            hn == SYM_Series;
 }
 
+/* True iff the symbol `name` (interned) occurs anywhere in `e`, heads included. */
+static bool pbo_mentions(const Expr* e, const char* name) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (pbo_mentions(e->data.function.head, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pbo_mentions(e->data.function.args[i], name)) return true;
+    return false;
+}
+
+static bool pbo_contains(const Expr* e, const Expr* t) {
+    if (expr_eq(e, t)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (pbo_contains(e->data.function.head, t)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pbo_contains(e->data.function.args[i], t)) return true;
+    return false;
+}
+
+/* The variable a binder spec names: x of x, {x, ...}, x -> a, x = v, x := v;
+ * NULL for any other shape. */
+static const Expr* pbo_spec_var(const Expr* s) {
+    if (s->type == EXPR_SYMBOL) return s;
+    if (s->type != EXPR_FUNCTION || s->data.function.head->type != EXPR_SYMBOL ||
+        s->data.function.arg_count < 1) return NULL;
+    const char* h = s->data.function.head->data.symbol.name;
+    if (h == SYM_List || h == SYM_Rule || h == SYM_Set || h == SYM_SetDelayed) {
+        const Expr* v = s->data.function.args[0];
+        return v->type == EXPR_SYMBOL ? v : NULL;
+    }
+    return NULL;
+}
+
+/* True when one of the specs args[from..to) names a variable `target` mentions;
+ * a List of specs ({x, y} of Module, {x -> 0, y -> 0} of Limit) is read element
+ * by element as well as as one spec. */
+static bool pbo_specs_capture(const Expr* e, size_t from, size_t to, const Expr* target) {
+    for (size_t i = from; i < to && i < e->data.function.arg_count; i++) {
+        const Expr* s = e->data.function.args[i];
+        const Expr* v = pbo_spec_var(s);
+        if (v && pbo_mentions(target, v->data.symbol.name)) return true;
+        if (s->type == EXPR_FUNCTION && s->data.function.head->type == EXPR_SYMBOL &&
+            s->data.function.head->data.symbol.name == SYM_List)
+            for (size_t j = 0; j < s->data.function.arg_count; j++) {
+                const Expr* w = pbo_spec_var(s->data.function.args[j]);
+                if (w && pbo_mentions(target, w->data.symbol.name)) return true;
+            }
+    }
+    return false;
+}
+
+bool poly_binding_operator_captures(const Expr* e, const Expr* target) {
+    if (!poly_is_binding_operator(e) || !pbo_contains(e, target)) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_SYMBOL) return true;              /* Inactive[op][...] */
+    const char* hn = h->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    /* The iterator and differentiation heads: every spec after the body. */
+    if (hn == SYM_Integrate || hn == SYM_D || hn == SYM_Dt || hn == SYM_Sum ||
+        hn == SYM_Product || hn == SYM_NIntegrate || hn == SYM_NSum ||
+        hn == SYM_NProduct || hn == SYM_Table || hn == SYM_Do ||
+        hn == SYM_Limit || hn == SYM_Series)
+        return pbo_specs_capture(e, 1, n, target);
+    /* Function[x, body] / Function[{x, y}, body]; Function[body] binds slots. */
+    if (hn == SYM_Function) return n >= 2 && pbo_specs_capture(e, 0, 1, target);
+    if (hn == SYM_Module || hn == SYM_With || hn == SYM_Block)
+        return pbo_specs_capture(e, 0, 1, target);
+    return true;                     /* Hold*, Unevaluated, Inactive, DSolve */
+}
+
 /* Opaque analytic-kernel heads: Log / (inverse) circular & hyperbolic. A radical
  * inside such a kernel's argument (e.g. Log[.../Sqrt[3]]) is part of that opaque
  * generator of the outer rational function, NOT a free algebraic generator — so

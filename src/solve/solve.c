@@ -55,6 +55,7 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "core.h"      /* tc_register_unwind_counter */
 #include "simp_internal.h"   /* is_real_constant_symbol: Pi/E/... are never implicit vars */
+#include "poly.h"            /* poly_binding_operator_captures: scoped occurrences */
 
 /* ------------------------------------------------------------------ *
  *  Option parsing.                                                    *
@@ -379,6 +380,11 @@ static Expr* gen_fresh_var(void) {
 static Expr* subst_expr(Expr* e, Expr* from, Expr* to) {
     if (!e) return NULL;
     if (expr_eq(e, from)) return expr_copy(to);
+    /* Inside an operator that binds or differentiates in a symbol of `from`
+     * (Integrate[y'[t]/Sqrt[y[t]], {t, 0, t}] for the unknown y[t]) the
+     * occurrence is a different object, and replacing it is unsound (#252):
+     * the subtree is kept, so the unknown stays visible and Solve declines. */
+    if (poly_binding_operator_captures(e, from)) return expr_copy(e);
     if (e->type == EXPR_FUNCTION) {
         Expr* new_head = subst_expr(e->data.function.head, from, to);
         size_t n = e->data.function.arg_count;
@@ -391,6 +397,44 @@ static Expr* subst_expr(Expr* e, Expr* from, Expr* to) {
         return result;
     }
     return expr_copy(e);
+}
+
+/* True iff `target` occurs in `e` outside every operator that binds or
+ * differentiates in one of its symbols (poly_binding_operator_captures): an
+ * occurrence a substitution target -> value would reach. */
+static bool occurs_free(const Expr* e, const Expr* target) {
+    if (expr_eq(e, target)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (poly_binding_operator_captures(e, target)) return false;
+    if (occurs_free(e->data.function.head, target)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (occurs_free(e->data.function.args[i], target)) return true;
+    return false;
+}
+
+/* True iff `e` mentions `target` anywhere, scoped occurrences included. */
+static bool occurs_anywhere(const Expr* e, const Expr* target) {
+    if (expr_eq(e, target)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (occurs_anywhere(e->data.function.head, target)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (occurs_anywhere(e->data.function.args[i], target)) return true;
+    return false;
+}
+
+/* True iff some rule v -> rhs of the solution set `out` has `v` free in `rhs`:
+ * the unknown was not isolated (y[t] -> -(y[t] - y[0])^2/t^2, #252), and the
+ * "solution" is a restatement of the equation, not an answer. */
+static bool solution_restates_unknown(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && (h->data.symbol.name == SYM_Rule ||
+                                   h->data.symbol.name == SYM_RuleDelayed) &&
+        e->data.function.arg_count == 2)
+        return occurs_free(e->data.function.args[1], e->data.function.args[0]);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (solution_restates_unknown(e->data.function.args[i])) return true;
+    return false;
 }
 
 /* Reverse pass: replace every fresh-symbol leaf in `e` with the
@@ -2676,6 +2720,18 @@ static Expr* builtin_solve_impl(Expr* res) {
         vars, &expr, subs, &vars_subst);
     vars = vars_subst;  /* dispatch sees the symbol-only spec */
 
+    /* A compound unknown that survives the substitution occurs only inside an
+     * operator binding one of its symbols: no specialist can isolate it, so
+     * Solve stays unevaluated (#252). */
+    for (size_t i = 0; i < n_subs; i++) {
+        if (occurs_anywhere(expr, subs[i].original)) {
+            expr_free(expr);
+            expr_free(vars_subst);
+            free(subs);
+            return NULL;
+        }
+    }
+
     /* Approximate-number preprocessing: if the equation system contains
      * any inexact numeric leaf, force-rationalise it so the downstream
      * specialists (polynomial / linear-system) -- which assume exact
@@ -3165,6 +3221,12 @@ solve_finish:
     }
     expr_free(vars_subst);
     free(subs);
+
+    /* A rule whose right side still names its unknown is no solution. */
+    if (out && solution_restates_unknown(out)) {
+        expr_free(out);
+        return NULL;
+    }
 
     return out;  /* evaluator frees res on non-NULL return */
 }
