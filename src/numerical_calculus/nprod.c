@@ -384,6 +384,36 @@ static Expr* np_head_product(Expr* f, Expr* spec, long peel, double digits) {
  * with only NProduct::accgl), then whether the product tends to 0.  Returns
  * PROD_CONV_DIV (with *grows when |partial products| -> Infinity),
  * PROD_CONV_ZERO, or PROD_CONV_UNKNOWN for "sum the logarithm". */
+/* Limit[f, k -> Infinity] read as a verdict: a number of modulus > 1 or an
+ * infinity -> DIV (growing); modulus < 1 -> ZERO; modulus 1 but not 1 (a
+ * factor -> -1, say) -> DIV; anything else (1, unresolved, an envelope) ->
+ * UNKNOWN.  Called inside np_classify's quiet region. */
+static ProductConvergence np_factor_limit_test(Expr* f, Expr* k, bool* grows) {
+    Expr* rule = np_fn2("Rule", expr_copy(k), expr_new_symbol(SYM_Infinity));
+    Expr* L = eval_and_free(np_fn2("Limit", expr_copy(f), rule));
+    ProductConvergence v = PROD_CONV_UNKNOWN;
+    double re, im;
+    if (!L) return v;
+    if ((L->type == EXPR_SYMBOL && (L->data.symbol.name == SYM_Infinity
+                                    || L->data.symbol.name == SYM_ComplexInfinity))
+        || (L->type == EXPR_FUNCTION && L->data.function.head->type == EXPR_SYMBOL
+            && L->data.function.head->data.symbol.name == SYM_DirectedInfinity)) {
+        *grows = true; v = PROD_CONV_DIV;
+    } else {
+        Expr* NL = eval_and_free(np_apply1("N", expr_copy(L)));
+        if (np_to_complex(NL, &re, &im)) {
+            const double eps = 1e-10;
+            double m = hypot(re, im);
+            if (m > 1.0 + eps) { *grows = true; v = PROD_CONV_DIV; }
+            else if (m < 1.0 - eps) v = PROD_CONV_ZERO;
+            else if (hypot(re - 1.0, im) > eps) v = PROD_CONV_DIV;
+        }
+        expr_free(NL);
+    }
+    expr_free(L);
+    return v;
+}
+
 static ProductConvergence np_classify(Expr* body, Expr* spec, bool* grows) {
     *grows = false;
     Expr* tq = np_apply1("Quiet", np_table(np_apply1("N", expr_copy(body)), spec, 7, 7));
@@ -404,6 +434,14 @@ static ProductConvergence np_classify(Expr* body, Expr* spec, bool* grows) {
          * turns f into a constant and a convergent product into 0. (issue 149) */
         IterShadow sh = iter_spec_shadow(spec->data.function.args[0]);
         v = product_term_test(f, spec->data.function.args[0], grows);
+        /* The factor test proper: a factor whose limit is a number other
+         * than 1 (or an infinity) leaves no convergent product.  The growth
+         * test above does not read a limit like E: NProduct[(1 + 1/k^2)^(k^2),
+         * {k, 1, Infinity}] (factors -> E) went on extrapolating a divergent
+         * log-sum and never returned, where Product said Product::div at
+         * once. */
+        if (v == PROD_CONV_UNKNOWN)
+            v = np_factor_limit_test(f, spec->data.function.args[0], grows);
         if (v == PROD_CONV_UNKNOWN &&
             product_convergence(f, spec->data.function.args[0]) == PROD_CONV_ZERO)
             v = PROD_CONV_ZERO;
@@ -469,6 +507,16 @@ static bool np_apply_option(Expr* rule, NpOpts* o) {
  * scanned over its first NP_ZERO_SCAN_FIN factors only). */
 #define NP_ZERO_SCAN_INF 1024
 #define NP_ZERO_SCAN_FIN 100000
+#define NP_ZERO_SCAN_EXACT 64
+
+/* True when the spec's upper bound evaluates to an infinity. */
+static bool np_is_infinity_spec(Expr* spec) {
+    size_t n = spec->data.function.arg_count;
+    Expr* hi = eval_and_free(expr_copy(spec->data.function.args[n == 2 ? 1 : 2]));
+    bool inf = np_is_infinity(hi);
+    expr_free(hi);
+    return inf;
+}
 
 /* True when one of the leading factors f(imin + j di) is numerically 0. */
 static bool np_has_zero_factor(Expr* body, Expr* spec) {
@@ -492,20 +540,40 @@ static bool np_has_zero_factor(Expr* body, Expr* spec) {
         count = c > NP_ZERO_SCAN_FIN ? NP_ZERO_SCAN_FIN : (long)c;
     }
     expr_free(hi);
-    Expr* table = np_table(np_apply1("N", expr_copy(body)), spec, 0, count - 1);
-    Expr* qt = np_apply1("Quiet", table);
-    Expr* vals = pack_eval_plain(qt);
-    expr_free(qt);
+    /* The leading NP_ZERO_SCAN_EXACT factors are evaluated exactly, then
+     * numericalized (an exact zero such as Sin[Pi k] stays exactly 0).  The
+     * rest of an infinite scan uses N[f] formed once, symbolically: exact
+     * values of a factor like (1 + 1/k^2)^(k^2) at k ~ 1000 are rationals of
+     * millions of digits, and the 1024-factor exact scan never returned
+     * (NProduct[(1 + 1/k^2)^(k^2), {k, 1, Infinity}] hung where Product says
+     * Product::div at once). */
     bool zero = false;
-    if (vals && vals->type == EXPR_FUNCTION && vals->data.function.head->type == EXPR_SYMBOL
-        && vals->data.function.head->data.symbol.name == SYM_List) {
-        for (size_t i = 0; i < vals->data.function.arg_count; i++) {
-            double re, im;
-            if (np_to_complex(vals->data.function.args[i], &re, &im)
-                && re == 0.0 && im == 0.0) { zero = true; break; }
+    long split = (count > NP_ZERO_SCAN_EXACT && np_is_infinity_spec(spec))
+                     ? NP_ZERO_SCAN_EXACT : count;
+    for (int pass = 0; pass < 2 && !zero; pass++) {
+        long a = pass == 0 ? 0 : split, b = pass == 0 ? split - 1 : count - 1;
+        if (a > b) continue;
+        Expr* fb;
+        if (pass == 0) {
+            fb = np_apply1("N", expr_copy(body));
+        } else {
+            fb = np_block_eval(np_apply1("N", expr_copy(body)), spec);
+            if (!fb) break;
         }
+        Expr* table = np_table(fb, spec, a, b);
+        Expr* qt = np_apply1("Quiet", table);
+        Expr* vals = pack_eval_plain(qt);
+        expr_free(qt);
+        if (vals && vals->type == EXPR_FUNCTION && vals->data.function.head->type == EXPR_SYMBOL
+            && vals->data.function.head->data.symbol.name == SYM_List) {
+            for (size_t i = 0; i < vals->data.function.arg_count; i++) {
+                double re, im;
+                if (np_to_complex(vals->data.function.args[i], &re, &im)
+                    && re == 0.0 && im == 0.0) { zero = true; break; }
+            }
+        }
+        expr_free(vals);
     }
-    expr_free(vals);
     return zero;
 }
 

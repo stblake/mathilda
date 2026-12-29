@@ -205,6 +205,20 @@ static void test_divergence_direction(void) {
     /* convergent products are untouched */
     ASSERT_CLOSE("NProduct[1 - 1/Prime[k]^2, {k, 1, Infinity}]", "6/Pi^2", 1e-14);
     ASSERT_CLOSE("NProduct[1 - 1/k^2, {k, 2, Infinity}]", "1/2", 1e-14);
+    /* Review 2026-12-29 H1: factors -> E (a limit, not a growth rate).  The
+     * 1024-factor exact zero scan used to build rationals of millions of
+     * digits and never returned; now NProduct::div at once. */
+    s = eval_str("Quiet[Check[TimeConstrained[NProduct[(1 + 1/k^2)^(k^2), {k, 1, Infinity}], 20, to], w22div, NProduct::div]]");
+    ASSERT_STR_EQ(s, "w22div");
+    free(s);
+    /* factors -> 1/2: the product is 0 */
+    s = np_quiet_check("NProduct[1/2 + 1/k, {k, 1, Infinity}]");
+    ASSERT_STR_EQ(s, "w22zero");
+    free(s);
+    /* a zero factor past the exact-scan prefix is still found (k = 100) */
+    s = np_quiet_check("NProduct[1 - 100^2/k^2, {k, 1, Infinity}]");
+    ASSERT_STR_EQ(s, "w22zero");
+    free(s);
     /* VerifyConvergence -> False skips every test */
     s = eval_str("Head[Quiet[NProduct[1 - 1/(2 k), {k, 1, Infinity}, VerifyConvergence -> False]]]");
     ASSERT_STR_EQ(s, "Real");
