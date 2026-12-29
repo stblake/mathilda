@@ -4,7 +4,11 @@
 - [x] S3 C driver (fork per record, timeout, baseline ratchet) as a nightly ctest (name contains "stress")
 - [x] S4 run, triage (8 WRONG + 1 crash + 1 unsound region fixed): every WRONG first (soundness), then OVERREACH, then GAP clusters by root cause
 - [x] S5 first fix round v0.7549: 724/805 PASS, 0 WRONG; 81 baselined (GAP clusters: parametric Kummer with general b, condensation with symbolic p, Ermakoff/Bertrand records with exp levels, Exp[-a n^2 + b n] timeout, Prime Leibniz, parity Max)
-- [ ] S6 remaining GAP clusters, each with its records moving to PASS; baseline for the rest; docs + changelog + version per substantive commit
+- [x] S6 second round v0.7550: 772/805 PASS, 0 WRONG, 33 baselined (exp(c Log^2) levels, vdC/Diophantine theorem gaps, evaluator-rewritten Abel terms, parity Max, Exp[-a n^2 + b n] Simplify timeout)
+- [ ] S7 (optional) remaining 33, each with its records moving to PASS; baseline for the rest; docs + changelog + version per substantive commit
+
+# QUEUED after S6 (user 2026-12-29): Assumptions in SumConvergence -- assumptions must shape the decision (signs of exponents, reality of bases, integer/parity of parameters, ranges that cross boundaries), not only refine the final condition; build 100+ difficult examples where convergence depends on the assumptions non-trivially (corpus_assumptions.m in the stress format), then implement.
+# QUEUED: adversarial review findings (scratchpad review_limit / review_sum / review_product REPORT.md): Limit ~77 WRONG (complex Direction, Re/Im/Abs treated as constants in the series layer, multivariate path dependence, L'Hospital accepting Interval, squeeze bound sign, Gruntz safe-list Tan/Sec), Sum 12 WRONG classes (bilateral Indeterminate, machine-number precision in geometric / rational stages, Assumptions ignored, Binomial first-term zero, hockey-stick 0^(-1-m)), Product 6 (complex-s Euler products, -Infinity lower bound, Bessel zeros nu <= -1, |q| = 1 q-products, Check[] leaks).
 
 # SumConvergence Methods (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
 - [x] M1 suboptions + GaussTest, BertrandTest(Depth), KummerTest(Sequence), CondensationTest(Sequence), ErmakoffTest

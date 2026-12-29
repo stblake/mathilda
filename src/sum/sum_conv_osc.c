@@ -179,15 +179,33 @@ static PhaseKind phase_of(Expr* phi, Expr* k, Expr* as, Expr** e_out) {
 
 /* The single oscillating factor of f: E^(I phi), Sin[phi], Cos[phi] with phi
  * real.  Returns its index, sets owned *phi; -1 when none or several. */
-static int osc_factor(Expr* f, Expr* k, Expr* as, Expr** phi) {
+static int osc_factor(Expr* f, Expr* k, Expr* as, Expr** phi, Expr** amp_extra) {
     *phi = NULL;
+    *amp_extra = NULL;
     size_t nf = hd(f, "Times") ? argc(f) : 1;
     int at = -1;
     for (size_t i = 0; i < nf; i++) {
         Expr* g = hd(f, "Times") ? arg(f, i) : f;
         if (sum_free_of(g, k)) continue;
         Expr* p = NULL;
+        Expr* extra = NULL;
         if ((hd(g, "Sin") || hd(g, "Cos")) && argc(g) == 1) p = cp(arg(g, 0));
+        else if (hd(g, "Power") && argc(g) == 2 && expr_eq(arg(g, 0), k) && !sum_free_of(arg(g, 1), k)) {
+            /* k^(w0 + I c k) is k^w0 E^(I c k Log[k]) -- the evaluator's form
+             * of an n Log[n] phase */
+            Expr* w = ev(fn1("Expand", cp(arg(g, 1))));
+            Expr* wk = ev(fn(("Coefficient"), (Expr*[]){ cp(w), cp(k), mi(1) }, 3));
+            Expr* w0 = ev(fn2("Plus", cp(w), fn2("Times", mi(-1), fn2("Times", cp(wk), cp(k)))));
+            Expr* c = ev(fn2("Times", fn2("Times", mi(-1), ms("I")), cp(wk)));     /* -I wk */
+            if (sum_free_of(w0, k) && sum_free_of(wk, k) && !is_int(wk, 0) &&
+                real_under(c, as)) {
+                p = ev(fn2("Times", c, fn2("Times", cp(k), fn1("Log", cp(k)))));
+                extra = ev(fn2("Power", cp(k), cp(w0)));
+                c = NULL;
+            }
+            if (c) expr_free(c);
+            expr_free(w); expr_free(wk); expr_free(w0);
+        }
         else if (hd(g, "Power") && argc(g) == 2 && is_sym(arg(g, 0), "E")) {
             Expr* r = ev(fn2("Times", fn2("Times", mi(-1), ms("I")), cp(arg(g, 1))));   /* -I w */
             if (!sum_free_of(r, k)) p = r; else expr_free(r);
@@ -196,9 +214,14 @@ static int osc_factor(Expr* f, Expr* k, Expr* as, Expr** phi) {
         Expr* ctx = fn2("Greater", cp(k), mi(0));
         Expr* full = as ? ev(fn2("And", cp(as), ctx)) : ev(ctx);
         bool real = truthy(ev(fn2("Refine", fn2("Element", cp(p), ms("Reals")), full)));
-        if (!real) { expr_free(p); continue; }
-        if (at >= 0) { expr_free(p); expr_free(*phi); *phi = NULL; return -1; }
-        at = (int)i; *phi = p;
+        if (!real) { expr_free(p); if (extra) expr_free(extra); continue; }
+        if (at >= 0) {
+            expr_free(p); if (extra) expr_free(extra);
+            expr_free(*phi); *phi = NULL;
+            if (*amp_extra) { expr_free(*amp_extra); *amp_extra = NULL; }
+            return -1;
+        }
+        at = (int)i; *phi = p; *amp_extra = extra;
     }
     return at;
 }
@@ -208,13 +231,15 @@ static int osc_factor(Expr* f, Expr* k, Expr* as, Expr** phi) {
 static bool vdc_regions(Expr* f, Expr* k, Expr* as, Expr** conv, Expr** div, bool* exact) {
     *conv = NULL; *div = NULL; *exact = false;
     Expr* phi = NULL;
-    int at = osc_factor(f, k, as, &phi);
+    Expr* extra = NULL;
+    int at = osc_factor(f, k, as, &phi, &extra);
     if (at < 0) return false;
     Expr* e = NULL;
     PhaseKind kind = phase_of(phi, k, as, &e);
     expr_free(phi);
-    if (kind == PH_NONE) return false;
+    if (kind == PH_NONE) { if (extra) expr_free(extra); return false; }
     Expr* A = product_without(f, (size_t)at);
+    if (extra) A = ev(fn2("Times", A, extra));
     Expr *alpha = NULL, *beta = NULL;
     bool ok = amplitude(A, k, as, &alpha, &beta);
     expr_free(A);

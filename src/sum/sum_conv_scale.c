@@ -750,6 +750,8 @@ static bool rd(Expr* e, Rd* r, SumScale* s) {
             }
             expr_free(c);
         }
+        if ((hd(e, "Tanh") || hd(e, "Coth")) && grows_real(x, r))
+            return true;                     /* -> 1, exponentially fast */
         if (hd(e, "Sin") || hd(e, "Tan") || hd(e, "Sinh") || hd(e, "Tanh") ||
             hd(e, "ArcSin") || hd(e, "ArcSinh") || hd(e, "ArcTanh")) {
             if (polyq(x, k)) return false;

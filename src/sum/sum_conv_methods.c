@@ -158,6 +158,8 @@ bool sum_conv_method_parse(const Expr* opt, SumConvMethod* m) {
 /*  Shared pieces                                                       */
 /* ------------------------------------------------------------------ */
 
+static bool real_term(const Expr* e, Expr* n, Expr* as);
+
 static Expr* limit_inf(Expr* e, Expr* n) {            /* consumes e */
     Expr* call = fn("Internal`CPUTimeConstrained",
                     (Expr*[]){ fn2("Limit", e, fn2("Rule", cp(n), ms("Infinity"))), mi(3),
@@ -287,12 +289,95 @@ static Expr* inverse_ratio(Expr* f, Expr* n) {
  * or f is real-valued at the integers (parameters real under the assumptions,
  * no I) and its scale record has a positive real base and real exponents --
  * then f ~ C exp(real growth) with C a real constant. */
+/* Provably real at the large positive integers, structurally: numbers and
+ * symbols real under the assumptions (n itself), sums and products of real
+ * parts, Power with an integer exponent or an eventually positive base,
+ * Gamma / Factorial / Pochhammer / Binomial / HarmonicNumber of real arguments
+ * (real where defined), Log / Sqrt of eventually positive real arguments,
+ * Exp of real arguments.  Refine cannot see Gamma[n + a] / Gamma[n + b] as real. */
+static bool real_param(const Expr* e, Expr* as) {
+    Expr* q = ev(fn2("Element", cp(e), ms("Reals")));
+    if (!is_sym(q, "True") && as) { Expr* t = ev(fn2("Refine", q, cp(as))); q = t; }
+    return truthy(q);
+}
+
+static bool eventually_positive(const Expr* e, Expr* n, Expr* as);
+
+static bool real_term(const Expr* e, Expr* n, Expr* as) {
+    if (!e) return false;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || e->type == EXPR_REAL) return true;
+    if (e->type == EXPR_SYMBOL) return expr_eq((Expr*)e, n) || real_param(e, as);
+    if (e->type != EXPR_FUNCTION) return false;
+    if (hd(e, "Rational")) return true;
+    if (sum_free_of((Expr*)e, n)) return real_param(e, as);
+    if (hd(e, "Plus") || hd(e, "Times")) {
+        for (size_t i = 0; i < argc(e); i++) if (!real_term(arg(e, i), n, as)) return false;
+        return true;
+    }
+    if (hd(e, "Power") && argc(e) == 2) {
+        if (!real_term(arg(e, 1), n, as) || !real_term(arg(e, 0), n, as)) return false;
+        return arg(e, 1)->type == EXPR_INTEGER || eventually_positive(arg(e, 0), n, as);
+    }
+    if (hd(e, "Gamma") || hd(e, "Factorial") || hd(e, "Pochhammer") || hd(e, "Binomial") ||
+        hd(e, "HarmonicNumber") || hd(e, "Exp") || hd(e, "ArcTan") || hd(e, "Sin") || hd(e, "Cos") ||
+        hd(e, "Tanh") || hd(e, "Prime") || hd(e, "Fibonacci")) {
+        for (size_t i = 0; i < argc(e); i++) if (!real_term(arg(e, i), n, as)) return false;
+        return true;
+    }
+    if ((hd(e, "Log") || hd(e, "Sqrt")) && argc(e) == 1)
+        return real_term(arg(e, 0), n, as) && eventually_positive(arg(e, 0), n, as);
+    return false;
+}
+
+/* Eventually positive, structurally (for bases of real powers and Log
+ * arguments): positive numbers / symbols, n, a polynomial in n with a positive
+ * leading coefficient, products and positive-base powers of such, Gamma /
+ * Factorial of an argument growing like n, Exp, Log of a growing argument. */
+static bool eventually_positive(const Expr* e, Expr* n, Expr* as) {
+    if (!e) return false;
+    if (sum_free_of((Expr*)e, n)) {
+        Expr* q = ev(fn2("Greater", cp(e), mi(0)));
+        if (!is_sym(q, "True") && as) { Expr* t = ev(fn2("Refine", q, cp(as))); q = t; }
+        return truthy(q);
+    }
+    if (e->type == EXPR_SYMBOL) return true;
+    if (truthy(ev(fn2("PolynomialQ", cp(e), cp(n))))) {
+        Expr* d = ev(fn2("Exponent", cp(e), cp(n)));
+        bool ok = d->type == EXPR_INTEGER && d->data.integer >= 1;
+        if (ok) {
+            Expr* lc = ev(fn(("Coefficient"), (Expr*[]){ ev(fn1("Expand", cp(e))), cp(n), cp(d) }, 3));
+            ok = eventually_positive(lc, n, as);
+            expr_free(lc);
+        }
+        expr_free(d);
+        return ok;
+    }
+    if (hd(e, "Times")) {
+        for (size_t i = 0; i < argc(e); i++) if (!eventually_positive(arg(e, i), n, as)) return false;
+        return true;
+    }
+    if (hd(e, "Power") && argc(e) == 2)
+        return eventually_positive(arg(e, 0), n, as) && real_term(arg(e, 1), n, as);
+    if ((hd(e, "Gamma") || hd(e, "Factorial") || hd(e, "Prime") || hd(e, "HarmonicNumber")) && argc(e) == 1)
+        return real_term(arg(e, 0), n, as) && sum_conv_eventual_sign(arg(e, 0), n) > 0;
+    if (hd(e, "Binomial") && argc(e) == 2)
+        return real_term(arg(e, 0), n, as) && real_term(arg(e, 1), n, as) &&
+               sum_conv_eventual_sign(arg(e, 0), n) > 0;
+    if (hd(e, "Exp")) return real_term(arg(e, 0), n, as);
+    if (hd(e, "Log") && argc(e) == 1) return sum_conv_eventual_sign(arg(e, 0), n) > 0 &&
+                                              real_term(arg(e, 0), n, as);
+    return false;
+}
+
 static bool one_signed(Expr* f, Expr* n, Expr* as) {
     if (sum_conv_eventual_sign(f, n) != 0) return true;
-    Expr* rq = fn2("Element", cp(f), ms("Reals"));
-    Expr* ctx = fn2("And", fn2("Element", cp(n), ms("Integers")), fn2("Greater", cp(n), mi(0)));
-    Expr* full = as ? ev(fn2("And", cp(as), ctx)) : ev(ctx);
-    bool real = truthy(ev(fn2("Refine", rq, full)));
+    bool real = real_term(f, n, as);
+    if (!real) {
+        Expr* rq = fn2("Element", cp(f), ms("Reals"));
+        Expr* ctx = fn2("And", fn2("Element", cp(n), ms("Integers")), fn2("Greater", cp(n), mi(0)));
+        Expr* full = as ? ev(fn2("And", cp(as), ctx)) : ev(ctx);
+        real = truthy(ev(fn2("Refine", rq, full)));
+    }
     if (!real) return false;
     SumScale s; sum_scale_init(&s);
     Expr* split = NULL;
@@ -366,7 +451,25 @@ static Expr* t_ratio_root(SumConvMethodKind kind, Expr* f, Expr* n, Expr* as) {
         Expr* L0 = limit_inf(st, n);
         if (L0) L = ev(fn1("Abs", L0));
     }
-    if (!L) return NULL;
+    if (!L) {
+        /* from the record: lim |a_(n+1)/a_n| = lim |a_n|^(1/n) = |G| when
+         * F = 0 and no exp(c n^e) level with e > 1 (lower levels, and a Prime
+         * factor -- p_(n+1)/p_n -> 1 -- tend to 1); otherwise 0 or oo, and
+         * inconclusive exactly where |G| = 1 with those levels at 0 */
+        SumScale r; sum_scale_init(&r);
+        Expr* sp = NULL;
+        bool ok = sum_scale_read(f, n, as, &r, &sp) && !r.zero;
+        if (sp) expr_free(sp);
+        Expr* inc = NULL;
+        if (ok) {
+            inc = ev(fn2("And", fn2("Equal", cp(r.F), mi(0)), fn2("Equal", fn1("Abs", cp(r.G)), mi(1))));
+            for (int i = 0; i < r.npw; i++)
+                if (truthy(ev(fn2("Greater", cp(r.pe[i]), mi(1)))))
+                    inc = ev(fn2("And", inc, fn2("Equal", fn1("Re", cp(r.pc[i])), mi(0))));
+        }
+        sum_scale_clear(&r);
+        return inc ? by_inconclusive(inc, f, n, as) : NULL;
+    }
     Expr* r = stat_decide(L, 1, f, n, as);
     expr_free(L);
     return r;
@@ -387,6 +490,12 @@ static Expr* t_raabe(Expr* f, Expr* n, Expr* as) {
             /* R = -A: only for a real A (one-signed terms); else the test
              * does not apply */
             if (realA) R = ev(fn2("Times", mi(-1), cp(s.A)));
+        } else if (!posG || !truthy(ev(fn1("NumericQ", cp(s.G))))) {
+            /* a symbolic base (x^n/n, x > 0): the record's inconclusive set */
+            sum_scale_clear(&s);
+            if (!one_signed(f, n, as)) return NULL;
+            Expr* inc = record_inconclusive(f, n, as, 1);
+            return inc ? by_inconclusive(inc, f, n, as) : NULL;
         } else if (posG && is_int(s.F, 0)) {
             /* a ratio tending to 1/G != 1: R -> +oo (G < 1) or -oo (G > 1) */
             R = truthy(ev(fn2("Less", cp(s.G), mi(1)))) ? ms("Infinity")
@@ -418,13 +527,18 @@ static Expr* t_integral(Expr* f, Expr* n, Expr* as) {
     Expr* split = NULL;
     bool ok = sum_scale_read(f, n, as, &s, &split) && !s.zero && !s.rough;
     if (split) expr_free(split);
-    bool posreal = ok && truthy(ev(fn2("Greater", cp(s.G), mi(0))));
-    if (posreal) {
-        Expr* lst = fn("List", (Expr*[]){ cp(s.F), cp(s.A), cp(s.B), cp(s.E) }, 4);
-        posreal = truthy(ev(fn2("Element", lst, ms("Reals"))));
-    }
+    bool posreal = ok && eventually_positive(s.G, n, as) && one_signed(f, n, as);
+    Expr* parts[4] = { s.F, s.A, s.B, s.E };
+    for (int i = 0; i < 4 && posreal; i++) posreal = real_param(parts[i], as) || is_int(parts[i], 0);
     sum_scale_clear(&s);
     if (!posreal) return NULL;
+    /* for a smooth positive monotone term the integral test and the series
+     * decide together: the engine's verdict first (milliseconds), the
+     * integral certificate (seconds) only when the engine is undecided */
+    {
+        Expr* full = sum_conv_condition(f, n, as);
+        if (full) return full;
+    }
     Expr* cond = NULL;
     Expr* lo = mi(1000);
     Expr* inf = ms("Infinity");
@@ -688,6 +802,7 @@ static bool abel_factor(Expr* b, Expr* n, Expr* as) {
                truthy(ev(fn2("Element", cp(L), ms("Reals")))) && !is_int(L, 0);
     if (L) expr_free(L);
     if (!fin) return false;
+    if (real_term(b, n, as)) return true;
     Expr* rq = fn2("Element", cp(b), ms("Reals"));
     Expr* ctx = fn2("And", fn2("Element", cp(n), ms("Integers")), fn2("Greater", cp(n), mi(0)));
     Expr* full = as ? ev(fn2("And", cp(as), ctx)) : ev(ctx);
@@ -696,6 +811,23 @@ static bool abel_factor(Expr* b, Expr* n, Expr* as) {
 
 static Expr* t_abel(Expr* f, Expr* n, Expr* as) {
     if (!hd(f, "Times")) return NULL;
+    /* the rational part as one candidate (n/(n + 1) is two factors) */
+    {
+        Expr* rat = mi(1); Expr* rest = mi(1);
+        for (size_t i = 0; i < argc(f); i++) {
+            Expr* g = arg(f, i);
+            bool r = truthy(ev(fn2("PolynomialQ", cp(g), cp(n)))) ||
+                     (hd(g, "Power") && argc(g) == 2 && arg(g, 1)->type == EXPR_INTEGER &&
+                      truthy(ev(fn2("PolynomialQ", cp(arg(g, 0)), cp(n)))));
+            if (r) rat = ev(fn2("Times", rat, cp(g))); else rest = ev(fn2("Times", rest, cp(g)));
+        }
+        if (!sum_free_of(rat, n) && abel_factor(rat, n, as)) {
+            Expr* R = sum_conv_condition(rest, n, as);
+            expr_free(rat); expr_free(rest);
+            if (R && !falsy(R)) return regions_sufficient(R, f, n, as);
+            if (R) expr_free(R);
+        } else { expr_free(rat); expr_free(rest); }
+    }
     for (size_t i = 0; i < argc(f); i++) {
         Expr* b = arg(f, i);
         if (!abel_factor(b, n, as)) continue;
@@ -793,7 +925,10 @@ Expr* sum_conv_euler_maclaurin(Expr* f, Expr* n, Expr* as, Expr** where) {
         else if (v == ICONV_DIVERGES) res = ms("False");
         else if (v == ICONV_CONDITIONAL && cond) { res = cond; cond = NULL; }
         if (cond) expr_free(cond);
-        if (res) { *where = M; M = NULL; }
+        /* the region is handed back even when the integral is undecided:
+         * the equivalence holds there regardless (EulerMaclaurinTest then
+         * takes the sum's verdict from the engine) */
+        *where = M; M = NULL;
     }
     if (M) expr_free(M);
     mth_msg_suppress_pop();
@@ -804,7 +939,19 @@ Expr* sum_conv_euler_maclaurin(Expr* f, Expr* n, Expr* as, Expr** where) {
 static Expr* t_euler_maclaurin(Expr* f, Expr* n, Expr* as) {
     Expr* where = NULL;
     Expr* ic = sum_conv_euler_maclaurin(f, n, as, &where);
-    if (!ic) return NULL;
+    if (!ic && where) {
+        /* Integral |f'| < oo holds on `where` but Integrate could not decide
+         * the integral: the sum and the integral still converge together
+         * there, so the sum's own verdict (the engine's) is the test's */
+        Expr* full = sum_conv_condition(f, n, as);
+        if (!full) { expr_free(where); return NULL; }
+        Expr* inc = ev(fn1("Not", where));
+        if (as) { Expr* t = ev(fn2("Refine", inc, cp(as))); inc = t; }
+        if (is_sym(inc, "True")) { expr_free(inc); expr_free(full); return NULL; }
+        expr_free(inc);
+        return full;
+    }
+    if (!ic) { if (where) expr_free(where); return NULL; }
     /* proven: convergent on where && ic, divergent on where && !ic */
     Expr* conv = ev(fn2("And", cp(where), ic));
     Expr* inconc = ev(fn1("Not", where));
