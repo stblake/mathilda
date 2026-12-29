@@ -1068,19 +1068,54 @@ static int nr_gauss_sqfree_decompose(const mpz_t* re, const mpz_t* im, int n,
         nf_elem_set_fmpq_poly(e, q, nf);
         status |= gr_poly_set_coeff_scalar(F, k, e, ctx);
     }
-    gr_ptr c = gr_heap_init(ctx);
-    gr_poly_vec_t fac; gr_poly_vec_init(fac, 0, ctx);
-    fmpz_vec_t ex; fmpz_vec_init(ex, 0);
-    status |= gr_poly_factor_squarefree(c, fac, ex, F, ctx);
+    /* Yun's algorithm from gcd / derivative / division alone.  The vector
+     * types of gr_poly_factor_squarefree changed between FLINT 3 releases
+     * (gr_vec_t before 3.5, gr_poly_vec_t / fmpz_vec_t after; the Linux CI
+     * ships 3.0.1 and 3.4.0), while these primitives have one signature in
+     * every 3.x -- the same remedy as ac_nf_factor (issue #144).  With f
+     * monic: b = gcd(f, f'), c = f/b, d = f'/b; repeatedly d <- d - c',
+     * a = gcd(c, d) is the factor of multiplicity i, c <- c/a, d <- d/a. */
+    int cap = n > 0 ? n : 1, nyun = 0;
+    gr_poly_struct* yfac = (gr_poly_struct*)malloc(sizeof(gr_poly_struct) * (size_t)cap);
+    int* ymult = (int*)malloc(sizeof(int) * (size_t)cap);
+    {
+        gr_poly_t f, df, b, c, d, a, t, dc;
+        gr_poly_init(f, ctx); gr_poly_init(df, ctx); gr_poly_init(b, ctx); gr_poly_init(c, ctx);
+        gr_poly_init(d, ctx); gr_poly_init(a, ctx); gr_poly_init(t, ctx); gr_poly_init(dc, ctx);
+        status |= gr_poly_make_monic(f, F, ctx);
+        status |= gr_poly_derivative(df, f, ctx);
+        status |= gr_poly_gcd(b, f, df, ctx);
+        status |= gr_poly_make_monic(b, b, ctx);
+        status |= gr_poly_div(c, f, b, ctx);
+        status |= gr_poly_div(d, df, b, ctx);
+        for (int i = 1; status == GR_SUCCESS && gr_poly_length(c, ctx) > 1 && i <= n; i++) {
+            status |= gr_poly_derivative(dc, c, ctx);
+            status |= gr_poly_sub(d, d, dc, ctx);
+            status |= gr_poly_gcd(a, c, d, ctx);
+            status |= gr_poly_make_monic(a, a, ctx);
+            if (status != GR_SUCCESS) break;
+            if (gr_poly_length(a, ctx) > 1 && nyun < cap) {
+                gr_poly_init(yfac + nyun, ctx);
+                status |= gr_poly_set(yfac + nyun, a, ctx);
+                ymult[nyun++] = i;
+            }
+            status |= gr_poly_div(t, c, a, ctx);
+            gr_poly_swap(c, t, ctx);
+            status |= gr_poly_div(t, d, a, ctx);
+            gr_poly_swap(d, t, ctx);
+        }
+        gr_poly_clear(f, ctx); gr_poly_clear(df, ctx); gr_poly_clear(b, ctx); gr_poly_clear(c, ctx);
+        gr_poly_clear(d, ctx); gr_poly_clear(a, ctx); gr_poly_clear(t, ctx); gr_poly_clear(dc, ctx);
+    }
     int rc = -1;
     if (status == GR_SUCCESS) {
-        int nfac = (int)fac->length;
+        int nfac = nyun;
         NrGauss** facs = (NrGauss**)malloc(sizeof(NrGauss*) * (size_t)(nfac ? nfac : 1));
         int* mults = (int*)malloc(sizeof(int) * (size_t)(nfac ? nfac : 1));
         mpz_t L, num, den, f;
         mpz_init(L); mpz_init(num); mpz_init(den); mpz_init(f);
         for (int i = 0; i < nfac; i++) {
-            gr_poly_struct* P = gr_poly_vec_entry_ptr(fac, i, ctx);
+            gr_poly_struct* P = yfac + i;
             int dg = (int)gr_poly_length(P, ctx) - 1;
             NrGauss* G = (NrGauss*)malloc(sizeof(NrGauss));
             G->d = dg;
@@ -1104,15 +1139,14 @@ static int nr_gauss_sqfree_decompose(const mpz_t* re, const mpz_t* im, int n,
                     }
                 }
             facs[i] = G;
-            mults[i] = (int)fmpz_get_si(ex->entries + i);
+            mults[i] = ymult[i];
         }
         mpz_clear(L); mpz_clear(num); mpz_clear(den); mpz_clear(f);
         *facs_out = facs; *mults_out = mults; *nf_out = nfac;
         rc = 0;
     }
-    fmpz_vec_clear(ex);
-    gr_poly_vec_clear(fac, ctx);
-    gr_heap_clear(c, ctx);
+    for (int i = 0; i < nyun; i++) gr_poly_clear(yfac + i, ctx);
+    free(yfac); free(ymult);
     fmpq_clear(fq); fmpz_clear(fz);
     nf_elem_clear(e, nf);
     gr_poly_clear(F, ctx);
