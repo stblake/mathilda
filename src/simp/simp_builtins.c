@@ -231,7 +231,36 @@ int element_decide(const Expr* x, const char* dom, const AssumeCtx* ctx) {
         if (is_rational_literal(x)) return 0;
         if (is_complex_literal(x)) return 0;
         if (prov_int(ctx, x)) return 1;
-        return exact_constant_in(x, dom);
+        {
+            int r = exact_constant_in(x, dom);
+            if (r >= 0) return r;
+        }
+        /* Element#5: an exact numeric quantity whose value is plainly not an
+         * integer -- off the real axis, or a real number bounded away from
+         * every integer ((-1 + 1/Pi)/2) -- is not one.  The same margin as
+         * Element#4 below: a negative certificate only. */
+        if (expr_is_numeric_quantity(x) && !internal_contains_inexact((Expr*)x)) {
+            Expr* nv = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
+                           (Expr*[]){ expr_copy((Expr*)x) }, 1));
+            bool off = false;
+            double dre = NAN, dim = 0.0;
+            if (nv && nv->type == EXPR_REAL) dre = nv->data.real;
+            else if (nv && head_is(nv, SYM_Complex) && nv->data.function.arg_count == 2) {
+                const Expr* re = nv->data.function.args[0];
+                const Expr* im = nv->data.function.args[1];
+                dre = re->type == EXPR_REAL ? re->data.real
+                    : re->type == EXPR_INTEGER ? (double)re->data.integer : NAN;
+                dim = im->type == EXPR_REAL ? im->data.real
+                    : im->type == EXPR_INTEGER ? (double)im->data.integer : NAN;
+            }
+            if (isfinite(dre) && isfinite(dim)) {
+                double tol = 1e-8 * (1.0 + fabs(dre));
+                off = fabs(dim) > tol || fabs(dre - nearbyint(dre)) > tol;
+            }
+            if (nv) expr_free(nv);
+            if (off) return 0;
+        }
+        return -1;
     }
 
     if (strcmp(dom, "Rationals") == 0) {

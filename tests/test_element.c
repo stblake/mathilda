@@ -136,10 +136,23 @@ void test_element_exact_constants(void) {
     assert_eval_eq("Element[EulerGamma, Rationals]", "Element[EulerGamma, Rationals]", 0);
 }
 
+/* Element#5: an exact numeric quantity bounded away from every integer is
+ * not an integer; one that IS an integer (Sin[1]^2 + Cos[1]^2) or a symbol
+ * stays undecided -- the numeric test only ever certifies "not". */
+static void test_element_numeric_not_integer(void) {
+    assert_eval_eq("Element[(-1 + 1/Pi)/2, Integers]", "False", 0);
+    assert_eval_eq("Element[1/Pi, Integers]", "False", 0);
+    assert_eval_eq("Element[E^2, Integers]", "False", 0);
+    assert_eval_eq("Element[Pi - Pi + 3, Integers]", "True", 0);
+    assert_eval_eq("Element[Sin[1]^2 + Cos[1]^2, Integers]", "Element[Cos[1]^2 + Sin[1]^2, Integers]", 0);
+    assert_eval_eq("Element[x, Integers]", "Element[x, Integers]", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_element_numeric_not_integer);
     TEST(test_element_int_in_integers);
     TEST(test_element_int_in_reals);
     TEST(test_element_int_in_complexes);

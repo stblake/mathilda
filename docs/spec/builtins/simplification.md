@@ -1225,6 +1225,12 @@ Out[1]= True
 
 **Audit wave 4.** An approximate number is not in Integers, Rationals, Algebraics or Primes (`Element[2., Integers]` is False).
 
+**Numeric non-integers (v0.7548).** An exact numeric quantity whose value is
+bounded away from every integer, or lies off the real axis, is not in Integers:
+`Element[(-1 + 1/Pi)/2, Integers]` and `Element[E^2, Integers]` are False. This
+is a negative certificate only. A value within the margin, such as
+`Sin[1]^2 + Cos[1]^2` (exactly 1), stays undecided.
+
 Tests domain membership, consulting the current assumptions.
 
 - `Element[x, dom]` — returns `True` if `x` is provably an element of `dom` under
