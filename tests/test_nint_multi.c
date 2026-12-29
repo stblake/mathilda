@@ -616,6 +616,50 @@ static void test_issue_271(void) {
                   "\"msg\"]", "\"msg\"");
 }
 
+/* Issue #307: a piecewise integrand at WorkingPrecision.  The cubature
+ * took it at a low goal and missed the jump across x + y = 2 (0.533692 for
+ * 0.5325, no message); the iterated rules now split the outer axis at the
+ * jump manifold's projection (x = 1, where it leaves the top of the y range)
+ * and each inner range at the jump itself. */
+static void test_issue_307(void) {
+#define F307 "(9/10) x^2 y (3 - x - y)"
+#define Q307(cond, opts) "NIntegrate[" F307 " " cond ", {x, 0, 2}, {y, 0, 1}, " opts "]"
+    ASSERT_CLOSE(Q307("If[x + y <= 2, 1, 0]", "WorkingPrecision -> 20, AccuracyGoal -> 3"),
+                 "213/400", 1e-3);
+    ASSERT_SILENT(Q307("If[x + y <= 2, 1, 0]", "WorkingPrecision -> 20, AccuracyGoal -> 3"));
+    ASSERT_FASTER(Q307("If[x + y <= 2, 1, 0]", "WorkingPrecision -> 20, AccuracyGoal -> 3"), 3.0);
+    ASSERT_CLOSE(Q307("Piecewise[{{1, x + y <= 2}}]", "WorkingPrecision -> 20, AccuracyGoal -> 3"),
+                 "213/400", 1e-3);
+    /* the full working precision, fast (46 s before: the outer rule bisected
+     * towards the kink at x = 1) */
+    ASSERT_REL(Q307("If[x + y <= 2, 1, 0]", "WorkingPrecision -> 30, PrecisionGoal -> 25"),
+               "213/400", 1e-24);
+    ASSERT_FASTER(Q307("If[x + y <= 2, 1, 0]", "WorkingPrecision -> 20"), 3.0);
+#undef Q307
+#undef F307
+    /* curved manifold: y = x^2 leaves the y range at x = 1 */
+    ASSERT_REL("NIntegrate[If[y < x^2, x y, 0], {x, 0, 2}, {y, 0, 1}, WorkingPrecision -> 20]",
+               "5/6", 1e-18);
+    /* kinks: Abs and Max cross the diagonal */
+    ASSERT_REL("NIntegrate[Max[x, y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "2/3", 1e-18);
+    /* three dimensions: the projection recurses at each level */
+    ASSERT_REL("NIntegrate[If[x + y + z <= 3/2, 1, 0], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, "
+               "WorkingPrecision -> 20, PrecisionGoal -> 8]", "1/2", 1e-8);
+    /* the exact split keeps a jump 1e-15 inside the range at WorkingPrecision
+     * (the root screen and the interior test dropped it as an endpoint) */
+    ASSERT_REL("NIntegrate[If[y <= 10^-15, 1, 0], {y, 0, 1}, WorkingPrecision -> 20]",
+               "10^-15", 1e-15);
+    ASSERT_REL("NIntegrate[If[y^2 <= 2 10^-30, 1, 0], {y, 0, 1}, WorkingPrecision -> 20]",
+               "Sqrt[2] 10^-15", 1e-15);
+    /* a piece worth nothing next to the others is run to the goal on the
+     * whole: the jump of If[x + y > 2, 0, 1] is known only to the working
+     * precision of y, and the piece past it holds a rounding sliver */
+    ASSERT_FASTER("Block[{y = N[2^-34, 20]}, NIntegrate[If[x + y > 2, 0, 1], {x, 0, 2 - y, 2}, "
+                  "WorkingPrecision -> 20]]", 1.0);
+    ASSERT_REL("Block[{y = N[2^-34, 20]}, NIntegrate[If[x + y > 2, 0, 1], {x, 0, 2 - y, 2}, "
+               "WorkingPrecision -> 20]]", "2 - 2^-34", 1e-17);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -638,6 +682,7 @@ int main(void) {
     TEST(test_memory_loop);
     TEST(test_reported);
     TEST(test_issue_271);
+    TEST(test_issue_307);
 
     printf("All tests passed!\n");
     return 0;

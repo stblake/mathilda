@@ -669,6 +669,20 @@ static void ni_sing_collect(const Expr* e, const char* var, Expr** us, int* nu, 
 static void ni_sing_lattice(Expr* body, const char* var, double a, double b,
                             Expr** us, int* nu);
 
+/* Is u exactly 0 at var = x?  Answered only for an integer x (the usual
+ * range ends 0, -+1, ...); any other x answers false. */
+static bool ni_poly_exact_zero_at(Expr* u, const char* var, double x) {
+    if (!(fabs(x) < 9007199254740992.0) || x != floor(x)) return false;
+    Expr* r = ni_ev(SYM_ReplaceAll, (Expr*[]){ expr_copy(u),
+                    expr_new_function(expr_new_symbol(SYM_Rule),
+                                      (Expr*[]){ expr_new_symbol(var),
+                                                 expr_new_integer((int64_t)x) }, 2) },
+                    2, var);
+    bool zero = r && r->type == EXPR_INTEGER && r->data.integer == 0;
+    expr_free(r);
+    return zero;
+}
+
 /* Screen before the exact Solve: false only when the linear or quadratic u
  * certainly has no real root in [a, b] (the common 1/(c + x^2), Log[x - c]
  * with c outside), read off its coefficients from three machine values; any
@@ -706,29 +720,53 @@ static bool ni_poly_may_vanish_on(Expr* u, const char* var, int deg, double a, d
     double c0 = v[0], c1 = 0.5 * (v[1] - v[2]), c2 = 0.5 * (v[1] + v[2]) - v[0];
     double scale = fabs(c0) + fabs(c1) + fabs(c2);
     if (!(scale > 0.0)) return true;
-    double tol = 1e-8 * (1.0 + fabs(a) + fabs(b));
+    /* The real roots and their rounding errors: the coefficients come from
+     * three machine values (c0 a value, c1 and c2 differences of them), so a
+     * root moves by about eps (|v0| + |v1| + |v2|)(1 + |r| + r^2) / |p'(r)|
+     * -- without bound at a double root.  A root farther than that from both
+     * ends is interior, or outside (false); one within it of an end is a
+     * doubt (true) unless u is exactly 0 at that end, which makes the end
+     * the root: Sqrt[x] on [0, 1] and Sqrt[1 - x^2] on [-1, 1] need no
+     * Solve.  The old fixed 1e-8 margin screened out the 1e-15 jump of
+     * If[y^2 <= 2 10^-30, 1, 0] on [0, 1], at any WorkingPrecision. */
+    double vsum = fabs(v[0]) + fabs(v[1]) + fabs(v[2]);
+    double r[2], dp[2];
+    int nroot = 0;
     if (deg == 1 || fabs(c2) <= 1e-12 * scale) {
         if (fabs(c1) <= 1e-12 * scale) return true;
-        double r = -c0 / c1;
-        /* interior points only: a root at an endpoint (Sqrt[x] on [0, 1]) is
-         * not a split point, and its Solve cost more than the integral */
-        return r > a + tol && r < b - tol;
+        r[0] = -c0 / c1; dp[0] = fabs(c1); nroot = 1;
+    } else {
+        double disc = c1 * c1 - 4.0 * c2 * c0;
+        if (disc < -1e-8 * (c1 * c1 + fabs(4.0 * c2 * c0))) return false;   /* complex pair */
+        double sq = sqrt(disc > 0.0 ? disc : 0.0);
+        r[0] = (-c1 - sq) / (2.0 * c2); r[1] = (-c1 + sq) / (2.0 * c2);
+        dp[0] = dp[1] = sq;                              /* |p'(r)| = Sqrt[disc] */
+        nroot = 2;
     }
-    double disc = c1 * c1 - 4.0 * c2 * c0;
-    if (disc < -1e-8 * (c1 * c1 + fabs(4.0 * c2 * c0))) return false;   /* complex pair */
-    double sq = sqrt(disc > 0.0 ? disc : 0.0);
-    double r1 = (-c1 - sq) / (2.0 * c2), r2 = (-c1 + sq) / (2.0 * c2);
-    return (r1 > a + tol && r1 < b - tol) || (r2 > a + tol && r2 < b - tol);
+    for (int i = 0; i < nroot; i++) {
+        double err = 16.0 * DBL_EPSILON * vsum * (1.0 + fabs(r[i]) + r[i] * r[i])
+                   / fmax(dp[i], DBL_MIN);
+        if (r[i] > a + err && r[i] < b - err) return true;           /* interior */
+        if (fabs(r[i] - a) <= err && !ni_poly_exact_zero_at(u, var, a)) return true;
+        if (fabs(r[i] - b) <= err && !ni_poly_exact_zero_at(u, var, b)) return true;
+    }
+    return false;
 }
 
-/* Exact real roots in (a, b) of the polynomial factors of the integrand's
- * singular arguments, sorted, appended to roots[] (owned) with their doubles. */
-int ni_interior_singular_points(Expr* body, const char* var, double a, double b,
-                                       Expr** roots, double* vals, int maxn, int mode) {
-    Expr* us[NI_SING_MAX];
-    int nu = 0, nr = 0;
-    ni_sing_collect(body, var, us, &nu, mode);
-    if (mode & NI_SING_LATTICE) ni_sing_lattice(body, var, a, b, us, &nu);
+/* Exact real roots in (a, b) of the polynomials us[0..nu-1] in var (each
+ * with numeric coefficients, degree 1..NI_SING_MAX_DEGREE; any other is
+ * skipped), distinct and sorted, written to roots[] (owned) with their
+ * doubles.  Borrows us. */
+int ni_poly_real_roots_in(Expr* const* us, int nu, const char* var, double a, double b,
+                          Expr** roots, double* vals, int maxn) {
+    int nr = 0;
+    /* A root is interior when it is a double distinct from the range's ends
+     * (a few ulps of the end).  Not a fraction of the width: at
+     * WorkingPrecision a piece of width 1e-15 on [0, 1] is 1e-15 of the
+     * integral, and the old 1e-12 (b - a) dropped If[y <= 10^-15, 1, 0]'s
+     * jump and returned 0.  The machine callers keep their own, coarser
+     * spacing (ni_machine_breakpoints). */
+    double ta = 4.0 * DBL_EPSILON * fabs(a), tb = 4.0 * DBL_EPSILON * fabs(b);
     for (int i = 0; i < nu; i++) {
         Expr* u = us[i];
         /* numeric coefficients only: the roots must be numbers */
@@ -764,14 +802,14 @@ int ni_interior_singular_points(Expr* body, const char* var, double a, double b,
                     if (get_approx_mpfr(num, re, im, &inexact) && mpfr_zero_p(im)
                         && mpfr_number_p(re)) {
                         rv = mpfr_get_d(re, MPFR_RNDN);
-                        in = rv > a + 1e-12 * (b - a) && rv < b - 1e-12 * (b - a);
+                        in = rv > a + ta && rv < b - tb;
                     }
                     mpfr_clears(re, im, (mpfr_ptr)0);
                 }
 #else
                 Expr* num = numericalize(val, numeric_machine_spec());
                 if (num && ni_to_double_real(num, &rv) && isfinite(rv))
-                    in = rv > a + 1e-12 * (b - a) && rv < b - 1e-12 * (b - a);
+                    in = rv > a + ta && rv < b - tb;
 #endif
                 expr_free(num);
                 for (int k = 0; in && k < nr; k++)
@@ -788,6 +826,18 @@ int ni_interior_singular_points(Expr* body, const char* var, double a, double b,
         }
         expr_free(sol);
     }
+    return nr;
+}
+
+/* Exact real roots in (a, b) of the polynomial factors of the integrand's
+ * singular arguments, sorted, appended to roots[] (owned) with their doubles. */
+int ni_interior_singular_points(Expr* body, const char* var, double a, double b,
+                                       Expr** roots, double* vals, int maxn, int mode) {
+    Expr* us[NI_SING_MAX];
+    int nu = 0;
+    ni_sing_collect(body, var, us, &nu, mode);
+    if (mode & NI_SING_LATTICE) ni_sing_lattice(body, var, a, b, us, &nu);
+    int nr = ni_poly_real_roots_in(us, nu, var, a, b, roots, vals, maxn);
     for (int i = 0; i < nu; i++) expr_free(us[i]);
     return nr;
 }

@@ -394,6 +394,42 @@ static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
                 return ps;
             }
         }
+        /* The outer axis of an iterated integral of a piecewise integrand:
+         * split where the inner integral kinks -- the projection of the
+         * integrand's jump manifolds onto this variable
+         * (ni_piecewise_outer_points, nint_multi.c).  The inner integrals
+         * split at their own jumps; the recursion repeats this at every
+         * level of a higher-dimensional integral.  Issue #307. */
+        if (real_finite && nspecs >= 2 && NI_AUTO_PW(&o) && !o.exclusions && a != b
+            && ni_body_piecewise(res->data.function.args[0], &res->data.function.args[1],
+                                 nspecs)) {
+            Expr* roots[NI_SING_MAX];
+            double vals[NI_SING_MAX];
+            double lo = a < b ? a : b, hi = a < b ? b : a;
+            int nr = ni_piecewise_outer_points(res->data.function.args[0],
+                                               &res->data.function.args[1], nspecs,
+                                               lo, hi, roots, vals, NI_SING_MAX);
+            if (nr > 0) {
+                double _Complex nodes[NI_SING_MAX + 2];
+                Expr* enodes[NI_SING_MAX + 2];
+                int nn = 0;
+                bool rev = a > b;
+                nodes[nn] = a; enodes[nn++] = spec0->data.function.args[1];
+                for (int i = 0; i < nr; i++) {
+                    int k = rev ? nr - 1 - i : i;
+                    nodes[nn] = vals[k]; enodes[nn++] = roots[k];
+                }
+                nodes[nn] = b; enodes[nn++] = spec0->data.function.args[2];
+                NiOpts os = o;
+                os.spec_nodes = enodes;
+                os.spec_nnodes = (size_t)nn;
+                out = ni_run_contour(eff_body, var, nodes, nn, &os);
+                for (int i = 0; i < nr; i++) expr_free(roots[i]);
+                expr_free(amin);
+                expr_free(amax);
+                return out;
+            }
+        }
 #ifdef USE_MPFR
         /* interior points of non-analyticity, split exactly at WorkingPrecision */
         if (real_finite && o.prec_mpfr && NI_AUTO_PW(&o) && nspecs == 1

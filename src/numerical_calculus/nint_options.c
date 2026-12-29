@@ -828,6 +828,11 @@ double ni_mpfr_reltol(const NiOpts* o) {
         double ra = pow(10.0, -o->acc_goal) / o->mp_abs_mag;
         if (ra > rt) rt = ra > 0.1 ? 0.1 : ra;
     }
+    /* a piece of a split range: its share of the whole run's goal */
+    if (o->mp_abs_floor > 0.0 && o->mp_abs_mag > 0.0 && isfinite(o->mp_abs_mag)) {
+        double ra = o->mp_abs_floor / o->mp_abs_mag;
+        if (ra > rt) rt = ra > 0.1 ? 0.1 : ra;
+    }
     return rt;
 }
 
@@ -877,6 +882,7 @@ void ni_opts_init(NiOpts* o, NiContext* cx) {
     o->pp_off = 0;
     o->ucr = false; o->ucr_frc = true; o->ucr_method = NULL;
     o->mp_abs_mag = 0.0;
+    o->mp_abs_floor = 0.0;
 }
 
 /* The equally-spaced rule a fixed-rule Method names (TrapezoidalRule,

@@ -1111,9 +1111,13 @@ bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o_in,
      * integral (ni_mpfr_reltol) */
     NiOpts oo = *o_in;
     const NiOpts* o = &oo;
-    if (oo.acc_goal_user && oo.acc_goal > 0.0 && isfinite(oo.acc_goal) && !(oo.mp_abs_mag > 0.0)
-        && ctx->map_mode == NI_MAP_AFFINE)
+    if (((oo.acc_goal_user && oo.acc_goal > 0.0 && isfinite(oo.acc_goal)) || oo.mp_abs_floor > 0.0)
+        && !(oo.mp_abs_mag > 0.0) && ctx->map_mode == NI_MAP_AFFINE) {
         oo.mp_abs_mag = ni_mpfr_l1_probe(ctx, a, b);
+        /* a piece the probe sees as nothing gets the whole floor (its
+         * caller re-runs it if its error then exceeds the floor) */
+        if (oo.mp_abs_floor > 0.0 && !(oo.mp_abs_mag > 0.0)) oo.mp_abs_mag = DBL_MIN;
+    }
     if (o->method == NI_AUTO && !ni_rules_engaged(o)) {
         bool sconv = false;
         if (ni_mpfr_endpoint_shift(ctx, a, b, o, re, im, abserr, &sconv) == 1)

@@ -222,7 +222,34 @@ static Expr* ni_run_contour_mpfr(NiCtx* ctx, NiBind* bind,
     mpfr_set_zero(tr, 1); mpfr_set_zero(ti, 1);
     bool conv = true, ok = true;
     double err_sum = 0.0;
-    for (int i = 0; i < nnodes - 1 && ok; i++) {
+    /* The pieces of a real range split at its jumps and kinks are parts of
+     * one integral: each is run to the goal on the whole -- an absolute
+     * floor of the relative goal times the largest piece integrated so far
+     * (NiOpts.mp_abs_floor) -- not to relative digits of itself.  A piece
+     * next to a jump whose location is known only to the working precision
+     * holds a sliver of the other side's value (If[x + y > 2, 0, 1] with an
+     * MPFR y: x + y rounds to 2 just past the split), and run to its own
+     * relative goal it chased 1e-18 for 5 s per outer node of an iterated
+     * integral.  The widest piece goes first, to set the scale; a piece whose
+     * error exceeds both the floor and its own relative goal (the magnitude
+     * probe missed a peak) is run again at its own goal. */
+    int order[NI_SING_MAX + NI_MAX_EXCLUSIONS + 2];
+    int nord = 0;
+    bool reorder = nnodes - 1 <= (int)(sizeof order / sizeof order[0]);
+    for (int i = 0; i < nnodes - 1; i++) {
+        if (!reorder) break;
+        order[nord++] = i;
+    }
+    if (reorder) {
+        for (int i = 1; i < nord; i++)                    /* widest first */
+            for (int k = i; k > 0 && cabs(nodes[order[k] + 1] - nodes[order[k]])
+                                      > cabs(nodes[order[k - 1] + 1] - nodes[order[k - 1]]); k--) {
+                int t = order[k]; order[k] = order[k - 1]; order[k - 1] = t;
+            }
+    }
+    double rel_goal = ni_mpfr_reltol(o), piece_max = 0.0;
+    for (int ii = 0; ii < nnodes - 1 && ok; ii++) {
+        int i = reorder ? order[ii] : ii;
         double _Complex z0 = nodes[i], z1 = nodes[i + 1];
         if (z0 == z1) continue;
         double abserr = 0.0;
@@ -231,9 +258,22 @@ static Expr* ni_run_contour_mpfr(NiCtx* ctx, NiBind* bind,
             bool rev = a > b;
             ctx->x_scale = 1.0; ctx->x_shift = 0.0;
             ctx->ep_lo = rev ? b : a; ctx->ep_hi = rev ? a : b;
-            if (!ni_mpfr_finite(ctx, rev ? b : a, rev ? a : b, o, re, im, &abserr))
-                conv = false;
+            NiOpts op = *o;
+            op.mp_abs_floor = (reorder && piece_max > 0.0) ? rel_goal * piece_max : 0.0;
+            bool pconv = ni_mpfr_finite(ctx, rev ? b : a, rev ? a : b, &op, re, im, &abserr);
+            if (op.mp_abs_floor > 0.0 && mpfr_number_p(re) && mpfr_number_p(im)) {
+                double mag = hypot(mpfr_get_d(re, MPFR_RNDN), mpfr_get_d(im, MPFR_RNDN));
+                if (abserr > op.mp_abs_floor && abserr > rel_goal * mag) {
+                    ctx->ep_lo = rev ? b : a; ctx->ep_hi = rev ? a : b;
+                    pconv = ni_mpfr_finite(ctx, rev ? b : a, rev ? a : b, o, re, im, &abserr);
+                }
+            }
+            if (!pconv) conv = false;
             if (!mpfr_number_p(re) || !mpfr_number_p(im)) { ok = false; break; }
+            {
+                double mag = hypot(mpfr_get_d(re, MPFR_RNDN), mpfr_get_d(im, MPFR_RNDN));
+                if (isfinite(mag) && mag > piece_max) piece_max = mag;
+            }
             if (rev) { mpfr_neg(re, re, MPFR_RNDN); mpfr_neg(im, im, MPFR_RNDN); }
             mpfr_add(tr, tr, re, MPFR_RNDN);
             mpfr_add(ti, ti, im, MPFR_RNDN);

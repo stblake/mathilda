@@ -217,6 +217,221 @@ bool ni_body_piecewise(const Expr* body, Expr** specs, size_t d) {
     return hit;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Projection of the jump manifolds onto the outer axis               *
+ * ------------------------------------------------------------------ *
+ *
+ * The iterated rule integrates the outer variable x_0 over the function
+ * F(x_0) = Int f dx_1 .. dx_{d-1}.  A piecewise f jumps or kinks across the
+ * manifolds g = 0 of its boundaries (ni_region_boundaries); F is smooth
+ * except where the cell structure of those manifolds over the inner box
+ * changes -- where a manifold enters or leaves the inner range (g on a range
+ * end), turns back (its discriminant in the eliminated variable), escapes to
+ * infinity (its leading coefficient), or meets another (their resultant).
+ * That is the projection of the cylindrical algebraic decomposition, applied
+ * one variable at a time from the innermost out; what is left is a set of
+ * equations in x_0 whose real roots are the outer breakpoints.  Without them
+ * the outer adaptive rule only bisects towards each kink, and the
+ * Genz-Malik cubature at WorkingPrecision does not see the manifold at all:
+ * x^2 y (3 - x - y) If[x + y <= 2, 1, 0] on [0, 2] x [0, 1] gave
+ * 0.533692 for 0.5325 at AccuracyGoal -> 3, with no message (issue #307);
+ * F kinks at x = 1, where x + y = 2 leaves the top of the y range.
+ *
+ * A boundary that is not polynomial in the variable being eliminated
+ * contributes its values on the range ends only (the exact turning points of
+ * a transcendental curve are not a resultant); a degree past
+ * NI_PJ_MAX_DEG contributes no discriminant or resultant.  A missing point
+ * only costs the outer rule its bisection towards it -- the inner integrals
+ * split at their own jumps whatever this finds. */
+#define NI_PJ_MAX_EQS 48   /* equations kept per elimination step  */
+#define NI_PJ_MAX_DEG 8    /* discriminants and resultants up to this degree */
+
+typedef struct {
+    Expr**      g;
+    size_t      n, cap;
+    Expr**      vars;      /* the integration variables (borrowed symbols) */
+    size_t      d;
+} NiPj;
+
+/* Evaluate call (consumed) with every integration variable detached from any
+ * binding of an enclosing computation. */
+static Expr* ni_pj_ev(const NiPj* P, Expr* call) {
+    int tok[NI_MAX_VARS];
+    for (size_t j = 0; j < P->d; j++) tok[j] = mth_bind_push_name(P->vars[j]->data.symbol.name, 0);
+    eval_clock_bump();
+    Expr* r = eval_and_free(call);
+    for (size_t j = P->d; j-- > 0;) mth_bind_pop(tok[j]);
+    eval_clock_bump();
+    return r;
+}
+
+static Expr* ni_pj_call(const char* h, Expr** a, size_t n) {
+    return expr_new_function(expr_new_symbol(h), a, n);
+}
+
+static bool ni_pj_mentions_var(const NiPj* P, const Expr* e) {
+    for (size_t j = 0; j < P->d; j++)
+        if (ni_mentions(e, P->vars[j]->data.symbol.name)) return true;
+    return false;
+}
+
+/* Is e a finite expression (no Infinity, ComplexInfinity, Indeterminate)? */
+static bool ni_pj_finite(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name != SYM_Infinity && e->data.symbol.name != SYM_ComplexInfinity
+            && e->data.symbol.name != SYM_Indeterminate;
+    if (e->type != EXPR_FUNCTION) return true;
+    if (e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_DirectedInfinity) return false;
+    if (!ni_pj_finite(e->data.function.head)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!ni_pj_finite(e->data.function.args[i])) return false;
+    return true;
+}
+
+/* Add the irreducible factors of the numerator and denominator of g (consumed)
+ * that mention a variable, each once. */
+static void ni_pj_add(NiPj* P, Expr* g) {
+    if (!g) return;
+    Expr* t = ni_pj_ev(P, ni_pj_call(SYM_Together, (Expr*[]){ g }, 1));
+    if (!ni_pj_finite(t) || !ni_pj_mentions_var(P, t)) { expr_free(t); return; }
+    for (int part = 0; part < 2; part++) {
+        Expr* nd = ni_pj_ev(P, ni_pj_call(part ? SYM_Denominator : SYM_Numerator,
+                                          (Expr*[]){ expr_copy(t) }, 1));
+        Expr* fl = (nd && ni_pj_mentions_var(P, nd))
+                 ? ni_pj_ev(P, ni_pj_call(SYM_FactorList, (Expr*[]){ expr_copy(nd) }, 1)) : NULL;
+        bool listed = fl && ni_rb_is_list(fl);
+        size_t nf = listed ? fl->data.function.arg_count : (nd && ni_pj_mentions_var(P, nd) ? 1 : 0);
+        for (size_t i = 0; i < nf && P->n < NI_PJ_MAX_EQS; i++) {
+            const Expr* f = nd;
+            if (listed) {
+                const Expr* pr = fl->data.function.args[i];
+                if (!ni_rb_is_list(pr) || pr->data.function.arg_count != 2) continue;
+                f = pr->data.function.args[0];
+            }
+            if (!ni_pj_mentions_var(P, f)) continue;
+            bool dup = false;
+            for (size_t k = 0; k < P->n && !dup; k++) dup = expr_eq(P->g[k], f);
+            if (dup) continue;
+            if (P->n == P->cap) {
+                P->cap = P->cap ? 2 * P->cap : 16;
+                P->g = realloc(P->g, P->cap * sizeof(Expr*));
+            }
+            P->g[P->n++] = expr_copy((Expr*)f);
+        }
+        expr_free(fl);
+        expr_free(nd);
+    }
+    expr_free(t);
+}
+
+/* The polynomial degree of p in v, or -1 when p is not a polynomial in v. */
+static int ni_pj_degree(NiPj* P, const Expr* p, const Expr* v) {
+    Expr* q = ni_pj_ev(P, ni_pj_call(SYM_PolynomialQ, (Expr*[]){ expr_copy((Expr*)p),
+                                                                 expr_copy((Expr*)v) }, 2));
+    bool poly = q && q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True;
+    expr_free(q);
+    if (!poly) return -1;
+    Expr* e = ni_pj_ev(P, ni_pj_call(SYM_Exponent, (Expr*[]){ expr_copy((Expr*)p),
+                                                              expr_copy((Expr*)v) }, 2));
+    int deg = (e && e->type == EXPR_INTEGER && e->data.integer >= 0 && e->data.integer < 1000)
+            ? (int)e->data.integer : -1;
+    expr_free(e);
+    return deg;
+}
+
+static Expr* ni_pj_subst(const Expr* p, const Expr* v, const Expr* val) {
+    Expr* rule = ni_pj_call(SYM_Rule, (Expr*[]){ expr_copy((Expr*)v), expr_copy((Expr*)val) }, 2);
+    return ni_pj_call(SYM_ReplaceAll, (Expr*[]){ expr_copy((Expr*)p), rule }, 2);
+}
+
+/* The real roots in (a, b) of the projection onto x_0 of the jump manifolds
+ * of a piecewise integrand over the iterated range specs[0..d-1] (outermost
+ * first): exact, sorted, owned in roots[] with their doubles.  0 when there
+ * is none, or nothing could be projected. */
+int ni_piecewise_outer_points(const Expr* body, Expr** specs, size_t d, double a, double b,
+                              Expr** roots, double* vals, int maxn) {
+    if (d < 2 || d > NI_MAX_VARS) return 0;
+    NiPj P = { NULL, 0, 0, NULL, d };
+    Expr* vars[NI_MAX_VARS];
+    for (size_t j = 0; j < d; j++) {
+        const Expr* sp = specs[j];
+        if (sp->type != EXPR_FUNCTION || sp->data.function.arg_count != 3
+            || sp->data.function.args[0]->type != EXPR_SYMBOL) return 0;
+        vars[j] = sp->data.function.args[0];
+    }
+    P.vars = vars;
+
+    Expr** eqs = NULL; size_t ne = 0, ecap = 0;
+    ni_region_boundaries(body, false, &eqs, &ne, &ecap);
+    for (size_t i = 0; i < ne; i++) {
+        /* Equal[l, r] -> l - r */
+        Expr* l = eqs[i]->data.function.args[0];
+        Expr* r = eqs[i]->data.function.args[1];
+        ni_pj_add(&P, ni_pj_call(SYM_Plus, (Expr*[]){ expr_copy(l),
+                      ni_pj_call(SYM_Times, (Expr*[]){ expr_new_integer(-1), expr_copy(r) }, 2) }, 2));
+        expr_free(eqs[i]);
+    }
+    free(eqs);
+
+    /* eliminate x_{d-1}, ..., x_1 */
+    for (size_t j = d; j-- > 1 && P.n > 0;) {
+        const Expr* v = vars[j];
+        const Expr* lo = specs[j]->data.function.args[1];
+        const Expr* hi = specs[j]->data.function.args[2];
+        Expr** in = NULL; int* deg = NULL; size_t nin = 0;
+        NiPj Q = { NULL, 0, 0, vars, d };
+        in = malloc(P.n * sizeof(Expr*));
+        deg = malloc(P.n * sizeof(int));
+        for (size_t i = 0; i < P.n; i++) {
+            if (ni_mentions(P.g[i], v->data.symbol.name)) {
+                in[nin] = P.g[i];
+                deg[nin++] = ni_pj_degree(&P, P.g[i], v);
+            } else {
+                Q.cap = Q.cap ? Q.cap : 16;
+                if (!Q.g) Q.g = malloc(Q.cap * sizeof(Expr*));
+                if (Q.n == Q.cap) { Q.cap *= 2; Q.g = realloc(Q.g, Q.cap * sizeof(Expr*)); }
+                Q.g[Q.n++] = P.g[i];
+            }
+        }
+        for (size_t i = 0; i < nin; i++) {
+            /* where the manifold crosses an end of the inner range */
+            ni_pj_add(&Q, ni_pj_subst(in[i], v, lo));
+            ni_pj_add(&Q, ni_pj_subst(in[i], v, hi));
+            if (deg[i] >= 1) {
+                /* where a root escapes to infinity */
+                ni_pj_add(&Q, ni_pj_call(SYM_Coefficient, (Expr*[]){ expr_copy(in[i]),
+                              expr_copy((Expr*)v), expr_new_integer(deg[i]) }, 3));
+            }
+            if (deg[i] >= 2 && deg[i] <= NI_PJ_MAX_DEG) {
+                /* where two roots meet (the manifold turns back) */
+                ni_pj_add(&Q, ni_pj_call(SYM_Discriminant, (Expr*[]){ expr_copy(in[i]),
+                              expr_copy((Expr*)v) }, 2));
+            }
+            for (size_t k = i + 1; k < nin; k++) {
+                /* where two manifolds cross */
+                if (deg[i] >= 1 && deg[k] >= 1 && deg[i] <= NI_PJ_MAX_DEG && deg[k] <= NI_PJ_MAX_DEG)
+                    ni_pj_add(&Q, ni_pj_call(SYM_Resultant, (Expr*[]){ expr_copy(in[i]),
+                                  expr_copy(in[k]), expr_copy((Expr*)v) }, 3));
+            }
+        }
+        for (size_t i = 0; i < nin; i++) expr_free(in[i]);
+        free(in);
+        free(deg);
+        free(P.g);
+        P = Q;
+    }
+
+    int nr = 0;
+    if (P.n > 0)
+        nr = ni_poly_real_roots_in(P.g, (int)P.n, vars[0]->data.symbol.name, a, b,
+                                   roots, vals, maxn);
+    for (size_t i = 0; i < P.n; i++) expr_free(P.g[i]);
+    free(P.g);
+    return nr;
+}
+
 /* Box vertex cancellation guard (see ni_mc_vertex_guard). */
 #define NI_VG_MAX_DIM   3
 #define NI_VG_MAX_VERTS 8                /* 2^NI_VG_MAX_DIM */
@@ -1641,7 +1856,15 @@ Expr* ni_multidim(Expr* res, size_t argc, size_t pos_end, const NiOpts* o, bool*
         /* At WorkingPrecision the cubature samples in MPFR but sums in
          * doubles, so it is taken only for a goal a double sum still holds; a
          * higher goal keeps the iterated MPFR rules. */
-        if (m == NI_AUTO && !o->exclusions && (!o->prec_mpfr || ni_cub_mpfr_goal_ok(o))) {
+        /* A piecewise integrand at WorkingPrecision is not the cubature's
+         * either (the machine-precision reason above, #159): its error
+         * estimate does not see a jump across a manifold no subregion
+         * follows, and at a low goal it reported 3 digits it did not have
+         * (issue #307).  The iterated rules split every axis at the
+         * manifold's projection instead (ni_piecewise_outer_points). */
+        bool pw_mpfr = o->prec_mpfr && NI_AUTO_PW(o) && ni_body_piecewise(body, specs, nspecs);
+        if (m == NI_AUTO && !o->exclusions && !pw_mpfr
+            && (!o->prec_mpfr || ni_cub_mpfr_goal_ok(o))) {
             Expr* cub = ni_try_cubature(body, specs, nspecs, o, NI_CUB_AUTO);
             if (cub) { *done = true; return cub; }
         }

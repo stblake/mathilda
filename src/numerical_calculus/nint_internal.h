@@ -354,6 +354,12 @@ typedef struct {
      * told only the PrecisionGoal, and AccuracyGoal -> 3 at WorkingPrecision
      * -> 20 still ran to ten digits (issue #271). */
     double       mp_abs_mag;
+    /* An absolute error floor for one piece of a range split at its jumps
+     * or kinks (ni_run_contour; 0: none): the run's goal on the whole, so a
+     * piece worth nothing next to the others is not run to relative digits
+     * of itself.  Reaches the MPFR rules like an AccuracyGoal, through
+     * mp_abs_mag (ni_mpfr_reltol). */
+    double       mp_abs_floor;
 } NiOpts;
 
 /* The preprocessing steps "SymbolicPreprocessing" switches (NiOpts.pp_off). */
@@ -617,6 +623,8 @@ void ni_extract_points(Expr* excl, const char* var, double a, double b,
 int ni_dbl_cmp(const void* x, const void* y);
 int ni_interior_singular_points(Expr* body, const char* var, double a, double b,
                                        Expr** roots, double* vals, int maxn, int mode);
+int ni_poly_real_roots_in(Expr* const* us, int nu, const char* var, double a, double b,
+                          Expr** roots, double* vals, int maxn);
 double* ni_level_breakpoints(Expr* body, const char* var, double a, double b, int* nout);
 double* ni_machine_breakpoints(Expr* body, const char* var, double a, double b, int* nout);
 Expr* ni_ev(const char* head, Expr** args, size_t n, const char* var);
@@ -730,6 +738,8 @@ void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,
 typedef struct { const Expr* u; Expr* period; Expr* off; } NiLattice;
 void ni_region_lattice(const Expr* e, NiLattice** out, size_t* n, size_t* cap);
 bool ni_body_piecewise(const Expr* body, Expr** specs, size_t d);
+int ni_piecewise_outer_points(const Expr* body, Expr** specs, size_t d, double a, double b,
+                              Expr** roots, double* vals, int maxn);
 Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, NiMethod method);
 bool ni_cub_mpfr_goal_ok(const NiOpts* o);
 Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o, int mode);
