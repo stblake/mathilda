@@ -35,6 +35,7 @@
 #include "product_internal.h"   /* g_product_verify_convergence */
 #include "message.h"   /* mth_message: Product::itform */
 #include "modular.h"   /* mth_block_enter: the Assumptions option */
+#include "rationalize.h"   /* internal_contains_inexact */
 #include "print.h"
 #include "common.h"
 #include "symtab.h"
@@ -659,6 +660,72 @@ static Expr* product_one_spec(Expr* f, Expr* spec, ProdMethod method) {
     return r;
 }
 
+/* Factors scanned for an exact zero ahead of an infinite product. */
+#define PROD_ZERO_SCAN 32
+
+/* True when one of the factors f(imin), ..., f(imin + PROD_ZERO_SCAN - 1) is
+ * exactly 0, none of the scanned factors is non-finite, and the factor has
+ * no integer pole at or after imin.  fe is the evaluated body, var unbound. */
+/* Exact values of the factor at k <= imin + PROD_ZERO_SCAN stay small: no
+ * power whose base and exponent both involve k ((1 + 1/k^2)^(k^2) is a
+ * rational of ~10^4 digits at k = 32, and much worse for its neighbours),
+ * and no exponent beyond affine in k unless the base is a root of unity
+ * that evaluates by parity (2^(2^k) at k = 32 has 4*10^9 bits, (-1)^(2^k)
+ * is 1). */
+static bool prod_zero_scan_cheap(const Expr* e, Expr* var) {
+    if (e->type != EXPR_FUNCTION) return true;
+    if (head_is_name(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* b = e->data.function.args[0];
+        Expr* x = e->data.function.args[1];
+        if (!prod_free_of(x, var)) {
+            if (!prod_free_of(b, var)) return false;
+            bool unit = (b->type == EXPR_INTEGER && b->data.integer == -1)
+                        || head_is_name(b, SYM_Complex);
+            if (!unit) {
+                Expr* d2 = prod_eval("D", (Expr*[]){ prod_eval("D",
+                               (Expr*[]){ expr_copy(x), expr_copy(var) }, 2),
+                               expr_copy(var) }, 2);
+                bool affine = d2->type == EXPR_INTEGER && d2->data.integer == 0;
+                expr_free(d2);
+                if (!affine) return false;
+            }
+        }
+    }
+    if (!prod_zero_scan_cheap(e->data.function.head, var)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!prod_zero_scan_cheap(e->data.function.args[i], var)) return false;
+    return true;
+}
+
+static bool prod_zero_factor_on_range(Expr* fe, Expr* var, Expr* imin) {
+    if (internal_contains_inexact(fe)) return false;
+    if (!prod_zero_scan_cheap(fe, var)) return false;
+    int64_t lo = imin->data.integer;
+    if (lo > INT64_MAX - PROD_ZERO_SCAN) return false;
+    int64_t poles[64];
+    size_t np = sum_integer_poles(fe, var, poles, 64);
+    for (size_t i = 0; i < np; i++)
+        if (poles[i] >= lo) return false;
+    bool zero = false;
+    unsigned long fired0 = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    for (int64_t j = 0; j < PROD_ZERO_SCAN; j++) {
+        Expr* kv = expr_new_integer(lo + j);
+        Expr* v = prod_subst(fe, var, kv);
+        expr_free(kv);
+        bool nonfinite = !v || is_indeterminate_sym(v) || is_complex_infinity_sym(v)
+                         || head_is_name(v, SYM_DirectedInfinity)
+                         || (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Infinity);
+        bool z = v && v->type == EXPR_INTEGER && v->data.integer == 0;
+        if (v) expr_free(v);
+        if (nonfinite) { zero = false; break; }
+        if (z) zero = true;
+    }
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired0);
+    return zero;
+}
+
 /* The body of product_one_spec once the iterator is localised: a LIST or
  * RANGE spec `s` (owned; freed on every path), with s.var unbound. */
 static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
@@ -807,6 +874,18 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
         && g_product_verify_convergence && s.var->type == EXPR_SYMBOL) {
         IterShadow saved = iter_spec_shadow(s.var);
         Expr* fe = evaluate(f);
+        /* An exact zero factor on the range makes every later partial
+         * product 0, so the product is 0 whatever its tail does -- provided
+         * no factor on the range is a pole (0 * ComplexInfinity).  The gate
+         * and the stages read the tail only: Product[1 - 1/k^3, {k, 1,
+         * Infinity}] was held, Product[1 - (-1)^k, ...] QPochhammer[1, -1]. */
+        if (s.imin->type == EXPR_INTEGER && prod_zero_factor_on_range(fe, s.var, s.imin)) {
+            expr_free(fe);
+            iter_spec_restore(s.var, saved);
+            g_product_div_reported = saved_div;
+            iter_spec_free(&s);
+            return expr_new_integer(0);
+        }
         /* The gate's Limit / Sum / comparison probes are internal: their
          * Power::infy, Sum::div, Greater::nord must reach neither the user
          * nor an enclosing Check[] (which then took the failure branch on a

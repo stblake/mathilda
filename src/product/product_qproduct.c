@@ -207,6 +207,23 @@ static bool qinf_affine(Expr* base, Expr* var, Expr** a_out, Expr** qbase_out,
                       (Expr*[]){ e1, expr_new_function(expr_new_symbol(SYM_Times),
                           (Expr*[]){ expr_new_integer(-1), expr_copy(c) }, 2) }, 2);
     Expr* bev = evaluate(bexpr); expr_free(bexpr);
+    /* A negative step reads the base inverted: 2^(-k) = (1/2)^k (a literal
+     * (1/2)^k auto-normalises to 2^(-k), so Product[1 - 1/2^k, ...] was
+     * missed). */
+    Expr* qb_own = NULL;
+    Expr* qexp_own = NULL;
+    if (bev->type == EXPR_INTEGER && bev->data.integer <= -1
+        && bev->data.integer > INT64_MIN && prod_free_of(c, var)) {
+        qb_own = prod_eval("Power", (Expr*[]){ expr_copy(qb), expr_new_integer(-1) }, 2);
+        qexp_own = prod_eval("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(qexp) }, 2);
+        Expr* nc = prod_eval("Times", (Expr*[]){ expr_new_integer(-1), c }, 2);  /* adopts c */
+        c = nc;
+        int64_t nb = -bev->data.integer;
+        expr_free(bev);
+        bev = expr_new_integer(nb);
+        qb = qb_own;
+        qexp = qexp_own;
+    }
     bool ok_b = (bev->type == EXPR_INTEGER && bev->data.integer >= 1
                  && prod_free_of(c, var));
     if (ok_b) {
@@ -221,13 +238,18 @@ static bool qinf_affine(Expr* base, Expr* var, Expr** a_out, Expr** qbase_out,
         ok_b = (ds->type == EXPR_INTEGER && ds->data.integer == 0);
         expr_free(ds);
     }
-    if (!ok_b) { expr_free(bprod); expr_free(c); expr_free(bev); return false; }
+    if (qexp_own) expr_free(qexp_own);
+    if (!ok_b) {
+        expr_free(bprod); expr_free(c); expr_free(bev);
+        if (qb_own) expr_free(qb_own);
+        return false;
+    }
 
     /* a = -beta = -bprod  (since alpha == 1). */
     Expr* a = expr_new_function(expr_new_symbol(SYM_Times),
                   (Expr*[]){ expr_new_integer(-1), bprod }, 2);   /* adopts bprod */
     *a_out = evaluate(a); expr_free(a);
-    *qbase_out = expr_copy(qb);
+    *qbase_out = qb_own ? qb_own : expr_copy(qb);
     *b_out = bev->data.integer;
     expr_free(bev);
     *c_out = c;

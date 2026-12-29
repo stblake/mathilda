@@ -257,6 +257,24 @@ int main(void) {
            "Product[(k+0.5)(k+1/3.)/((k+0.25)(k+7/12.)), {k, 1, 20000}]", "10^-5");
     check("Product[(k+1)(k+2)/((k+3) k), {k, 1, Infinity}]", "3");
 
+    /* ===== Review 2026-12-29 gap: an exact zero factor on the range =====
+     * every later partial product is 0, whatever the tail does. */
+    check("Product[1 + (-1)^k/k, {k, 1, Infinity}]", "0");      /* k = 1 */
+    check("Product[1 - 1/k^3, {k, 1, Infinity}]", "0");
+    check("Product[1 - (-1)^k, {k, 1, Infinity}]", "0");        /* k = 2 */
+    check("Product[1 + (-1)^(2^k), {k, 0, Infinity}]", "0");    /* k = 0 */
+    held("Product[(k-5)/(k-7), {k, 1, Infinity}]");            /* 0 and a pole */
+    same("Product[1 - 3/k^2, {k, 1, Infinity}]", "Sin[Sqrt[3] Pi]/(Sqrt[3] Pi)");
+
+    /* ===== Review 2026-12-29 gap: numeric-base q-products =====
+     * (1/2)^k normalises to 2^(-k): the step -1 reads the base inverted. */
+    check("Product[1 - 1/2^k, {k, 1, Infinity}]", "QPochhammer[1/2, 1/2]");
+    check("Product[1 + 1/3^k, {k, 0, Infinity}]", "QPochhammer[-1, 1/3]");
+    check("Product[1 - 2/3^k, {k, 1, Infinity}]", "QPochhammer[2/3, 1/3]");
+    check("Product[1 - 2/2^k, {k, 2, Infinity}]", "QPochhammer[1/2, 1/2]");
+    check("Product[1 - 2/2^k, {k, 1, Infinity}]", "0");           /* k = 1 factor */
+    nclose("Product[1 - 1/2^k, {k, 1, Infinity}]", "Product[1 - 1./2^k, {k, 1, 200}]", "10^-12");
+
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
     else
