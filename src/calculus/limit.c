@@ -2533,11 +2533,15 @@ static Expr* layer5_lhospital(Expr* f, LimitCtx* ctx) {
     for (int iter = 0; iter < LIMIT_LH_MAX_ITERATIONS; iter++) {
         Expr* n_at = subst_eval(num, ctx->x, ctx->point);
         Expr* d_at = subst_eval(den, ctx->x, ctx->point);
-        /* An oscillating factor evaluated at an infinity (Cos[Infinity] =
-         * Interval[{-1, 1}]) is no value: f'/g' then has no limit, and
-         * L'Hospital's rule, a sufficient condition only, says nothing
-         * (x/(x + Sin[x]) at Infinity read Interval[{1/2, Infinity}]; it is 1). */
-        if (contains_head_symbol(n_at, SYM_Interval) || contains_head_symbol(d_at, SYM_Interval)) {
+        /* After a differentiation, an oscillating factor evaluated at an
+         * infinity (Cos[Infinity] = Interval[{-1, 1}]) is no value: f'/g'
+         * then has no limit, and L'Hospital's rule, a sufficient condition
+         * only, says nothing about f/g (x/(x + Sin[x]) at Infinity read
+         * Interval[{1/2, Infinity}]; it is 1).  Before any differentiation
+         * the substituted quotient is f's own range enclosure (1/(2 + Sin[x])
+         * -> Interval[{1/3, 1}]), the bounded-oscillation answer. */
+        if (iter > 0 &&
+            (contains_head_symbol(n_at, SYM_Interval) || contains_head_symbol(d_at, SYM_Interval))) {
             expr_free(n_at); expr_free(d_at);
             break;
         }

@@ -1600,6 +1600,10 @@ static void test_review_limit_batch2(void) {
     check("Limit[x^2/(x + Sin[x]), x -> Infinity]", "Infinity");
     check("Limit[Sin[x]/(x + Cos[x]), x -> Infinity]", "0");
     check_held("Limit[1/(x Sin[x] + 1/x), x -> Infinity]");
+    /* the substituted quotient before any differentiation is f's range
+     * enclosure, the bounded-oscillation answer */
+    check("Limit[1/(2 + Sin[x]), x -> Infinity]", "Interval[{1/3, 1}]");
+    check("Limit[Cos[x]/(2 + Sin[x]), x -> Infinity]", "Interval[{-1, 1}]");
     /* a positive constant lower bound still squeezes: |2 + Sin[x]| >= 1 */
     check("Limit[1/(x (2 + Sin[x])), x -> Infinity]", "0");
     /* a bounded prefactor with no limit times a vanishing series */
