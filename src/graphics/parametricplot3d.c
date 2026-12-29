@@ -312,6 +312,7 @@ typedef struct {
     Expr* region_function;   /* borrowed */
     Expr* color_function;    /* borrowed */
     bool  color_function_scaling;
+    bool  wire;              /* two iterators and PlotStyle -> None */
     bool  have_style;        /* PlotStyle given (else the default colour) */
 } Param3DSampleOpts;
 
@@ -331,6 +332,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
     sopts->mesh.axis[0].kind = sopts->mesh.axis[1].kind = GFX_MESH_AUTOMATIC;
     sopts->mesh_style             = NULL;
     sopts->boundary_style         = NULL;
+    sopts->wire                   = false;
     sopts->region_function        = NULL;
     sopts->color_function         = NULL;
     sopts->color_function_scaling = true;
@@ -404,6 +406,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
              * (graphics_options.h; issue #196). */
             Expr* v = plot_style_checked(evaluate(rhs));
             if (!v) continue;
+            sopts->wire = opts_start == 3 && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None;
             if (v->type == EXPR_SYMBOL
                 && (v->data.symbol.name == SYM_Automatic || v->data.symbol.name == SYM_None)) {
                 expr_free(v);
@@ -578,10 +581,14 @@ typedef struct { double x, y, z; bool valid; } GridPt3DParam;
 /* The outline follows the parameter rectangle, including both sides of
  * a periodic seam. A list of directives must govern the following lines,
  * not form a scope that ends before the first line. */
-static Expr* boundary_pen(const Expr* value) {
-    if (!value || (value->type == EXPR_SYMBOL && (value->data.symbol.name == SYM_None
-                                            || value->data.symbol.name == SYM_Automatic)))
-        return NULL;
+static Expr* boundary_pen(const Expr* value, bool wire) {
+    if (!value) return NULL;
+    if (value->type == EXPR_SYMBOL && value->data.symbol.name == SYM_Automatic) {
+        if (!wire) return NULL;
+        Expr* gray[] = { expr_new_real(0.) };
+        return expr_new_function(expr_new_symbol(SYM_GrayLevel), gray, 1);
+    }
+    if (value->type == EXPR_SYMBOL && value->data.symbol.name == SYM_None) return NULL;
     if (value->type != EXPR_FUNCTION || value->data.function.head->type != EXPR_SYMBOL
         || value->data.function.head->data.symbol.name != SYM_List)
         return expr_copy((Expr*)value);
@@ -651,7 +658,7 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
 
     /* Color directive up front (solid by default; pass PlotStyle -> {color, Opacity[a]}
      * to get a transparent surface). */
-    if (color && !sopts->color_function)
+    if (!sopts->wire && color && !sopts->color_function)
         prims[pc++] = expr_copy(color);
 
     /* Each outer grid edge belongs to at most one emitted quad. */
@@ -666,6 +673,14 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
             GridPt3DParam* p01 = &grid[i * n2 + (j+1)];
 
             if (!p00->valid || !p10->valid || !p11->valid || !p01->valid) continue;
+
+            if (edges) {
+                if (j == 0)      add_boundary(edges, &ne, p00, p10);
+                if (i == n1-2)   add_boundary(edges, &ne, p10, p11);
+                if (j == n2-2)   add_boundary(edges, &ne, p11, p01);
+                if (i == 0)      add_boundary(edges, &ne, p01, p00);
+            }
+            if (sopts->wire) continue;
 
             if (sopts->color_function) {
                 double cx = (p00->x + p10->x + p11->x + p01->x) / 4.0;
@@ -686,12 +701,6 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
             Expr* vlist  = expr_new_function(expr_new_symbol(SYM_List), verts, 4);
             Expr* pargs[1] = { vlist };
             prims[pc++] = expr_new_function(expr_new_symbol(SYM_Polygon), pargs, 1);
-            if (edges) {
-                if (j == 0)      add_boundary(edges, &ne, p00, p10);
-                if (i == n1-2)   add_boundary(edges, &ne, p10, p11);
-                if (j == n2-2)   add_boundary(edges, &ne, p11, p01);
-                if (i == 0)      add_boundary(edges, &ne, p01, p00);
-            }
         }
     }
 
@@ -835,7 +844,7 @@ static Expr* parametric3d_run(Expr* res, Expr** labels, size_t nlabels) {
         /* The n1 x n2 grid is sized by the user's PlotPoints: refuse one that
          * cannot be allocated (General::nomem) rather than dereference NULL. */
         bool grid_ok = mth_alloc2_ok(sopts.plot_points, sopts.plot_points2, sizeof(GridPt3DParam));
-        Expr* pen = boundary_pen(sopts.boundary_style);
+        Expr* pen = boundary_pen(sopts.boundary_style, sopts.wire);
         expr_free(sopts.boundary_style);
         sopts.boundary_style = pen;
         /* Reuse one checked work array across patches. A rectangle has

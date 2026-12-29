@@ -258,11 +258,44 @@ void test_spherical_coordinates(void) {
     assert_eval_leak_free("SphericalPlot3D[{1, 2}, {t, 0, Pi}, {p, 0, Pi}, PlotPoints -> 3, PlotLegends -> Automatic]");
 }
 
+/* #313: None removes the faces, independently of the mesh and rim. */
+void test_wire_surfaces(void) {
+#define SURF "Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, MaxRecursion -> 0"
+#define PATCH "ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, PlotPoints -> 3"
+#define WIRE ", PlotStyle -> None"
+#define RIM WIRE ", Mesh -> None"
+#define CHECK_WIRE(P) \
+    assert_eval_eq("g = " P WIRE "]; {FreeQ[g, _Polygon], FreeQ[g, _Line]}", "{True, False}", 0); \
+    assert_eval_eq("g = " P RIM ", BoundaryStyle -> Red]; {FreeQ[g, _Polygon], Count[g, _Line, Infinity]}", "{True, 8}", 0); \
+    assert_eval_eq(P RIM ", BoundaryStyle -> None][[1]]", "{}", 0); \
+    assert_eval_eq("g = " P WIRE ", Mesh -> 1, BoundaryStyle -> None]; " \
+                   "{FreeQ[g, _Polygon], FreeQ[g, _Line]}", "{True, False}", 0); \
+    assert_eval_eq("FreeQ[" P WIRE ", ColorFunction -> \"Rainbow\"], _Polygon]", "True", 0); \
+    assert_eval_eq("FreeQ[" P ", PlotStyle -> Automatic], _Polygon]", "False", 0); \
+    assert_eval_leak_free(P RIM ", BoundaryStyle -> Red]")
+    CHECK_WIRE(SURF);
+    CHECK_WIRE(PATCH);
+    /* The parameter rectangle has no rim by default. */
+    assert_eval_eq(PATCH RIM "][[1]]", "{}", 0);
+    assert_eval_eq("Count[" PATCH RIM ", BoundaryStyle -> Automatic], _Line, Infinity]", "8", 0);
+    assert_eval_eq("Count[" SURF RIM "], _Line, Infinity]", "8", 0);
+    assert_eval_eq("g = " SURF RIM ", RegionFunction -> Function[{x, y, z}, x < 0.6]]; "
+                   "{FreeQ[g, _Polygon], FreeQ[g, _Line]}", "{True, False}", 0);
+    assert_eval_eq("Length[Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3" RIM
+                   ", BoundaryStyle -> Thick][[1]]]", "2", 0);
+#undef CHECK_WIRE
+#undef RIM
+#undef WIRE
+#undef PATCH
+#undef SURF
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
     core_init();
 
+    TEST(test_wire_surfaces);
     TEST(test_styles_scoped_per_body);
     TEST(test_styles_single_body_default);
     TEST(test_styles_legend_swatches);

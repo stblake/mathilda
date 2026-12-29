@@ -184,7 +184,7 @@ bool plot3d_split_options(Expr* res, size_t dim, Plot3DSampleOpts* sopts,
             *single_color_out = evaluate(rhs);
             if (*single_color_out && (*single_color_out)->type == EXPR_SYMBOL
                 && ((*single_color_out)->data.symbol.name == SYM_Automatic
-                    || (*single_color_out)->data.symbol.name == SYM_None)) {
+                    || (dim == 3 && (*single_color_out)->data.symbol.name == SYM_None))) {
                 expr_free(*single_color_out);
                 *single_color_out = NULL;
             }
@@ -646,7 +646,7 @@ static bool plain_color(const Expr* s) {
  *   - Per-surface PlotStyle from single_color (List or direct color)
  *   - ColorFunction using full 3D (x, y, z) coordinates and z-range via
  *     eval_color_function3
- *   - Interior-only mesh lines: boundary perimeter edges are never drawn,
+ *   - Interior-only mesh lines: draw the perimeter separately in wire form,
  *     giving a smooth silhouette instead of the jagged sawtooth that appears
  *     when all four cell edges are drawn unconditionally
  *   - BoundaryStyle along the clipped rim, retaining ExclusionStyle for
@@ -668,11 +668,15 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
     /* Default single-surface colouring: a Viridis height gradient, keyed to z
      * (eval_color_function3's string-ramp path normalises z to [0,1]).  Multi-
      * surface plots keep the per-surface palette so the surfaces stay visually
-     * distinct; an explicit ColorFunction always wins. An explicit PlotStyle
+     * distinct; an explicit ColorFunction takes precedence for filled faces. An explicit PlotStyle
      * (single_color != NULL) also suppresses the default gradient so the
      * surface renders in that solid colour — matching Mathematica, where
      * PlotStyle overrides Plot3D's automatic colouring. */
-    Expr* eff_cf = sopts->color_function;
+    /* None omits just the faces. Still classify and clip the grid so
+     * the mesh and the outline end at the same points as on a filled plot. */
+    bool wire = single_color && single_color->type == EXPR_SYMBOL &&
+                single_color->data.symbol.name == SYM_None;
+    Expr* eff_cf = wire ? NULL : sopts->color_function;
     Expr* eff_cf_owned = NULL;
     if (!eff_cf && !multi && !single_color) {
         eff_cf_owned = expr_new_string("Viridis");
@@ -708,7 +712,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
          * own List scope below, so its style (and ExclusionStyle) cannot
          * carry over to the next surface. */
         size_t surface_start = prim_count;
-        bool styled = multi || single_color;
+        bool styled = !wire && (multi || single_color);
         if (styled) PUSH(plot3d_style(single_color, fi, nfun));
 
         /* Compute z-range once per surface for ColorFunction3 scaling. */
@@ -731,6 +735,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                     /* Fast path: fully inside the region. */
                     p00->cell = CELL_FULL;
                     any = true;
+                    if (wire) { below = above; continue; }
                     if (eff_cf) {
                         double cx = (p00->x + p10->x + p01->x + p11->x) / 4.0;
                         double cy = (p00->y + p10->y + p01->y + p11->y) / 4.0;
@@ -776,6 +781,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                         if (!remember_cut(&cuts, i, j, m, poly)) goto out_of_memory;
                         p00->cell = CELL_PARTIAL;
                         any = true;
+                        if (wire) continue;
                         if (eff_cf) {
                             double cx = 0.0, cy = 0.0, cz = 0.0;
                             for (int k = 0; k < m; k++) {
@@ -828,7 +834,8 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
         bool hide = style && style->type == EXPR_SYMBOL && style->data.symbol.name == SYM_None;
         bool use_default = !style || (style->type == EXPR_SYMBOL &&
                                       style->data.symbol.name == SYM_Automatic);
-        if (!hide && (sopts->region_function || cuts.count || collapsed)) {
+        bool perimeter = wire || sopts->region_function;
+        if (!hide && (perimeter || cuts.count || collapsed)) {
             bool started = false;
 #define START_OUTLINE() do { \
     if (!started) { \
@@ -843,12 +850,12 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
 } while (0)
             /* A cut exactly on a grid line has no partial face. Emit it
              * once from the filled side, never for an isolated row. */
-            if (sopts->region_function || collapsed) {
+            if (perimeter || collapsed) {
                 for (long i = 0; i + 1 < n; i++) {
                     for (long j = 0; j + 1 < n; j++) {
                         GridPt* a = &grid[i*n+j], *b = a+n, *c = b+1, *d = a+1;
                         if (a->cell != CELL_FULL && a->cell != CELL_PARTIAL) continue;
-                        bool wall = sopts->region_function && a->cell == CELL_FULL;
+                        bool wall = perimeter && a->cell == CELL_FULL;
                         if (a->valid && b->valid && (j ? (a-1)->cell == CELL_COLLAPSED : wall)) {
                             START_OUTLINE(); PUSH(mesh_line(a, b));
                         }
@@ -871,7 +878,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                     const ClipPt* b = &c->vertices[(j+1) % c->count];
                     /* Include the clipped part of a region's box wall.
                      * Walls of fully retained cells were handled above. */
-                    bool wall = sopts->region_function &&
+                    bool wall = perimeter &&
                         ((a->x == b->x && (a->x == xmin || a->x == xmax)) ||
                          (a->y == b->y && (a->y == ymin || a->y == ymax)));
                     if ((a->is_crossing && b->is_crossing) || wall) {
@@ -905,7 +912,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
 
         if (multi) {
             size_t m = prim_count - surface_start;
-            if (m <= 1) {
+            if (!m || (styled && m == 1)) {
                 /* nothing drawn: drop the lone style */
                 for (size_t k = surface_start; k < prim_count; k++) expr_free(prims[k]);
                 prim_count = surface_start;
@@ -939,7 +946,7 @@ stop_surface:
     iter_spec_restore(varx, old_ownx);
     iter_spec_restore(vary, old_owny);
 
-    /* `any` is set only by the polygon-fill passes, but the per-surface colour
+    /* `any` is set by a retained cell, even in wire form, but the per-surface colour
      * directive, the mesh lines and the ExclusionStyle edges are all pushed
      * independently of it.  A plot that produces those but no filled cell —
      * every cell clipped away by RegionFunction, or every sample excluded —
@@ -1035,7 +1042,8 @@ Expr* builtin_plot3d(Expr* res) {
     iter_spec_free(&iy);
     if (!prim_list) {
         prim_list = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
-        if (nfun == 1 && single_color)
+        if (nfun == 1 && single_color &&
+            !(single_color->type == EXPR_SYMBOL && single_color->data.symbol.name == SYM_None))
             prim_list = gfx_style_scope(plot3d_style(single_color, 0, 1), prim_list);
     }
     expr_free(single_color);
