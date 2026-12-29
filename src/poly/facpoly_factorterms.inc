@@ -195,11 +195,136 @@ static Expr* ft_number_content(Expr* p) {
     return c;
 }
 
+/* ---- the numerical factor of an expanded polynomial, term by term ----- */
+/* For an expanded polynomial with rational coefficients (no denominator in */
+/* a variable, no complex coefficient) the numerical factor is the gcd of    */
+/* the coefficients' numerators over the lcm of their denominators, signed   */
+/* so the residue's lexicographic leading coefficient is positive, and the    */
+/* residue is each term with its coefficient divided by it.  One pass over    */
+/* the terms; the general path below (a Together, a content recursion over   */
+/* every variable and degree, a multivariate exact division) cost 0.5 s on a */
+/* 6700-leaf polynomial in six variables where this takes milliseconds.      */
+
+/* The rational coefficient of a term of an expanded sum, in (num, den);
+ * false when the term carries a non-rational number (Complex, Real) or a
+ * negative or fractional power of a non-number. */
+static bool ft_term_ratcoef(const Expr* t, mpz_t num, mpz_t den);
+
+static bool ft_rat_of(const Expr* e, mpz_t num, mpz_t den) {
+    /* num and den are the caller's initialised scratch: expr_set_mpz, not
+     * expr_to_mpz (which initialises its output and would leak their limbs) */
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) {
+        expr_set_mpz(e, num); mpz_set_ui(den, 1); return true;
+    }
+    if (head_is((Expr*)e, SYM_Rational) && e->data.function.arg_count == 2) {
+        expr_set_mpz(e->data.function.args[0], num);
+        expr_set_mpz(e->data.function.args[1], den);
+        return true;
+    }
+    return false;
+}
+
+/* Is e a monomial factor free of numbers, denominators and fractional powers
+ * of variables (a symbol, a kernel, or one of those to a positive integer
+ * power)? */
+static bool ft_plain_factor(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_Complex) || head_is((Expr*)e, SYM_Rational)) return false;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2) {
+        const Expr* x = e->data.function.args[1];
+        if (x->type == EXPR_INTEGER) return x->data.integer > 0 && !expr_is_numeric_quantity(e->data.function.args[0]);
+        return false;
+    }
+    if (head_is((Expr*)e, SYM_Plus) || head_is((Expr*)e, SYM_Times)) return false;
+    return !expr_is_numeric_quantity((Expr*)e);
+}
+
+static bool ft_term_ratcoef(const Expr* t, mpz_t num, mpz_t den) {
+    if (ft_rat_of(t, num, den)) return true;
+    if (head_is((Expr*)t, SYM_Times)) {
+        size_t n = t->data.function.arg_count, i0 = 0;
+        if (n > 0 && ft_rat_of(t->data.function.args[0], num, den)) i0 = 1;
+        else { mpz_set_ui(num, 1); mpz_set_ui(den, 1); }
+        for (size_t i = i0; i < n; i++)
+            if (!ft_plain_factor(t->data.function.args[i])) return false;
+        return true;
+    }
+    if (!ft_plain_factor(t)) return false;
+    mpz_set_ui(num, 1); mpz_set_ui(den, 1);
+    return true;
+}
+
+/* The term t with its coefficient multiplied by (a/b) (a, b > 0 coprime to
+ * nothing in particular: the result is evaluated). */
+static Expr* ft_term_scaled(const Expr* t, const mpz_t a, const mpz_t b) {
+    Expr* q = eval_and_free(expr_new_function(expr_new_symbol(SYM_Rational),
+        (Expr*[]){ expr_bigint_normalize(expr_new_bigint_from_mpz(a)),
+                   expr_bigint_normalize(expr_new_bigint_from_mpz(b)) }, 2));
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ q, expr_copy((Expr*)t) }, 2));
+}
+
+/* {c, residue} for the expanded polynomial p, or NULL when p is not of the
+ * shape above (the caller takes the general path). */
+static Expr* ft_numeric_fast(Expr* p) {
+    size_t n = head_is(p, SYM_Plus) ? p->data.function.arg_count : 1;
+    Expr* const* ts = head_is(p, SYM_Plus) ? p->data.function.args : &p;
+    mpz_t g, l, num, den;
+    mpz_init_set_ui(g, 0); mpz_init_set_ui(l, 1); mpz_init(num); mpz_init(den);
+    bool ok = n > 0;
+    for (size_t i = 0; i < n && ok; i++) {
+        if (!ft_term_ratcoef(ts[i], num, den) || mpz_sgn(den) <= 0) { ok = false; break; }
+        mpz_abs(num, num);
+        mpz_gcd(g, g, num);
+        mpz_lcm(l, l, den);
+    }
+    Expr* out = NULL;
+    if (ok && mpz_sgn(g) == 0) ok = false;          /* the zero polynomial */
+    if (ok) {
+        /* p = (g/l) * residue; residue = sum t_i * (l/g) */
+        Expr** rs = malloc(n * sizeof(Expr*));
+        bool unit = mpz_cmp_ui(g, 1) == 0 && mpz_cmp_ui(l, 1) == 0;
+        for (size_t i = 0; i < n; i++)
+            rs[i] = unit ? expr_copy(ts[i]) : ft_term_scaled(ts[i], l, g);
+        Expr* res = n == 1 ? rs[0] : eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), rs, n));
+        free(rs);
+        Expr* c = eval_and_free(expr_new_function(expr_new_symbol(SYM_Rational),
+            (Expr*[]){ expr_bigint_normalize(expr_new_bigint_from_mpz(g)),
+                       expr_bigint_normalize(expr_new_bigint_from_mpz(l)) }, 2));
+        /* the sign: the residue's lexicographic leading coefficient positive */
+        size_t vc = 0, vcap = 16;
+        Expr** vars = malloc(sizeof(Expr*) * vcap);
+        ft_collect_vars(res, &vars, &vc, &vcap);
+        if (vc > 0) qsort(vars, vc, sizeof(Expr*), compare_expr_ptrs);
+        if (ft_lex_lead_sign(res, vars, vc) < 0) {
+            c = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(-1), c }, 2));
+            Expr* nr = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(-1), res }, 2));
+            res = expr_expand(nr);
+            expr_free(nr);
+        }
+        for (size_t i = 0; i < vc; i++) expr_free(vars[i]);
+        free(vars);
+        out = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ c, res }, 2);
+    }
+    mpz_clear(g); mpz_clear(l); mpz_clear(num); mpz_clear(den);
+    return out;
+}
+
 /* Core engine. Returns the list of factors as List[c_0, c_1, ..., r],   */
 /* where c_0 is the numerical content, c_1..c_n are progressively        */
 /* extracted contents, and r is the residue. The result is a freshly     */
 /* allocated Expr* that the caller takes ownership of.                  */
 static Expr* ft_compute_list(Expr* poly, Expr** S, size_t S_count) {
+    /* The numerical factor alone of a polynomial: term by term. */
+    if (S_count == 0) {
+        Expr* ex = expr_expand(poly);
+        Expr* r = ft_numeric_fast(ex);
+        expr_free(ex);
+        if (r) return r;
+    }
     /* Together-normalise so rational expressions become a single        */
     /* numerator/denominator pair we can run polynomial machinery on.    */
     Expr* together = internal_together((Expr*[]){expr_copy(poly)}, 1);

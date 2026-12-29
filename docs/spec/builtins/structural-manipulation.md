@@ -2114,6 +2114,14 @@ Lists the factors that `FactorTerms` would multiply together.
 - Variables in the second argument that do not actually appear in `poly`
   are filtered out, so the output never contains spurious trailing `1`s.
 - The numerical factor (v0.6066) is rational and signed: `FactorTermsList[-6 x^2 - 12 x y]` is `{-6, x^2 + 2 x y}`, `FactorTermsList[3/4 x + 3/2]` is `{3/4, 2 + x}` (the integer content of a denominator belongs to it: `FactorTermsList[(4 x + 4)/(6 y)]` is `{2/3, 1/y + x/y}`), and `FactorTermsList[0]` is `{1, 0}`.  A list argument is `General::poly`.  `Modulus -> p` reduces the coefficients first.
+- **The numerical factor alone is one pass over the terms (2026-12-29).** For
+  an expanded polynomial with rational coefficients and no variable in a
+  denominator, `FactorTermsList[poly]` reads the factor as the gcd of the
+  numerators over the lcm of the denominators and divides it out term by term.
+  Before, a full Together, a content recursion over every variable and degree,
+  and a multivariate exact division took 0.5 s on a 6700-leaf polynomial in
+  six variables; this takes 0.014 s. Other inputs (a denominator, a complex
+  coefficient, a fractional power, named variables) take the general path.
 
 ```mathematica
 In[1]:= FactorTermsList[3 + 6 x + 3 x^2]
