@@ -11316,6 +11316,31 @@ Some term shapes get a dedicated rule:
 - **The Diophantine tier** also proves divergence from Dirichlet's
   approximation theorem, for `p < k`: `1/(n^2 Sin[n]^2)` gives `False`.
 
+**Assumptions.** `Assumptions -> A` (or `$Assumptions`, `Assuming`) gives the
+condition relative to `A`: `True` if the series converges for every value `A`
+allows, `False` if it diverges for every such value, otherwise the residual
+condition with every literal that `A` settles removed.
+- **Every literal is refined individually.** The condition generator itself
+  refines each literal as it creates it, so an assumption that rules out an
+  undecidable branch decides the answer.
+- **Integer assumptions** strengthen bounds (`a < 1` with `a` a positive integer
+  is `False`) and read parity: `(-1)^(k n)/n` with `k` an integer gives
+  `Element[(k - 1)/2, Integers]`, i.e. "k odd".
+- **Contradictory assumptions** leave the input unevaluated.
+
+```
+SumConvergence[x^n/n^p, n, Assumptions -> p > 1]                    Abs[x] <= 1
+SumConvergence[x^n/n^p, n, Assumptions -> 0 < p <= 1]               Abs[x] <= 1 && x != 1
+SumConvergence[x^n/n^p, n, Assumptions -> Abs[x] == 1 && x != 1]    Re[p] > 0
+SumConvergence[Cos[Pi a n]/n, n, Assumptions -> Element[a, Integers]]   Element[(a - 1)/2, Integers]
+SumConvergence[1/(n - a)^2, {n, 1, Infinity}, Assumptions -> Element[a, Integers] && a > 0]   False
+SumConvergence[1/(n^a - n^b), n, Assumptions -> a > b > 0]          a > 1
+```
+
+The corpus `tests/sum_convergence_stress/corpus_assumptions.m` holds 130
+records where the assumptions change the answer, collapse branches, or are
+needed to decide it.
+
 **Stress corpus.** `tests/sum_convergence_stress/` holds 805 records, about 50
 per Method plus 74 for Automatic. Each carries the true convergence condition,
 derived by hand, and whether the Method applies. The nightly

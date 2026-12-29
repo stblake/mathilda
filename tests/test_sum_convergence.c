@@ -197,6 +197,23 @@ int main(void) {
     check("SumConvergence[1/n^p, n, Assumptions -> Element[p, Reals]]", "p > 1");
     check("SumConvergence[Sin[n x]/n, n, Assumptions -> Element[x, Reals]]", "True");
 
+    /* assumptions settle literals everywhere in the condition (v0.7551) */
+    check("SumConvergence[x^n/n^p, n, Assumptions -> p > 1]", "Abs[x] <= 1");
+    check("SumConvergence[x^n/n^p, n, Assumptions -> 0 < p <= 1]", "Abs[x] <= 1 && x != 1");
+    check("SumConvergence[x^n/n^p, n, Assumptions -> Abs[x] == 1 && x != 1]", "Re[p] > 0");
+    check("SumConvergence[(-1)^(k n)/n, n, Assumptions -> Element[k, Integers]]",
+          "Element[1/2 (-1 + k), Integers]");                          /* k odd */
+    check("SumConvergence[Cos[Pi a n]/n, n, Assumptions -> Element[a, Integers]]",
+          "Element[1/2 (-1 + a), Integers]");
+    check("SumConvergence[Pochhammer[a, n]/n!, n, Assumptions -> Element[a, Integers]]", "a <= 0");
+    check("SumConvergence[Binomial[a, n], n, Assumptions -> Element[a, Integers] && a >= 0]", "True");
+    check("SumConvergence[1/(n - a)^2, {n, 1, Infinity}, Assumptions -> Element[a, Integers] && a > 0]",
+          "False");
+    check("SumConvergence[1/(n - a)^2, {n, 1, Infinity}, Assumptions -> a < 0]", "True");
+    check("SumConvergence[Sin[n x]/n^p, n, Assumptions -> Element[x, Reals] && p > 0]", "True");
+    check("SumConvergence[n^a/n^b, n, Assumptions -> a > b]", "False");
+    check("SumConvergence[Log[n]^q/n^p, n, Assumptions -> p == 1 && q < -1]", "True");
+
     /* point checks of the parametric answers (truth from the mathematics) */
     {
         const char* c = "SumConvergence[x^n/n^p, n]";

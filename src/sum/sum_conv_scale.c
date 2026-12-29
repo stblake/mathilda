@@ -456,15 +456,38 @@ static bool rd_log(Expr* x, Rd* r, SumScale* s) {
 /* A sum of terms: the strictly dominant term, when every term is eventually
  * of one sign (numeric real record with a positive base): then nothing can
  * cancel the dominant term.  Compared level by level on numeric values. */
+/* The assumptions of the reading in progress (sum_scale_read sets it), so
+ * that dominance between parametric terms can be decided under them
+ * (n^a - n^b under a > b > 0 is dominated by n^a). */
+static Expr* g_rd_as = NULL;
+
 static int cmp_num(Expr* a, Expr* b) {
     if (truthy(ev(fn2("Greater", cp(a), cp(b))))) return 1;
     if (truthy(ev(fn2("Less", cp(a), cp(b))))) return -1;
     if (truthy(ev(fn2("Equal", cp(a), cp(b))))) return 0;
+    if (g_rd_as) {
+        if (proves(fn2("Greater", cp(a), cp(b)), g_rd_as)) return 1;
+        if (proves(fn2("Less", cp(a), cp(b)), g_rd_as)) return -1;
+        if (proves(fn2("Equal", cp(a), cp(b)), g_rd_as)) return 0;
+    }
     return 2;                                   /* undecided */
 }
 
+static bool real_under_rd(Expr* x) {
+    if (numeric_q(x)) return truthy(ev(fn2("Element", cp(x), expr_new_symbol("Reals"))));
+    return g_rd_as && proves(fn2("Element", cp(x), expr_new_symbol("Reals")), g_rd_as);
+}
+
 static bool real_numeric_record(const SumScale* s) {
-    if (!numeric_q(s->F) || !numeric_q(s->A) || !numeric_q(s->B) || !numeric_q(s->E)) return false;
+    if (!numeric_q(s->F) || !numeric_q(s->A) || !numeric_q(s->B) || !numeric_q(s->E)) {
+        /* parametric exponents real under the assumptions, a positive base */
+        if (!g_rd_as) return false;
+        Expr* lv[4] = { s->F, s->A, s->B, s->E };
+        for (int i = 0; i < 4; i++) if (!real_under_rd(lv[i])) return false;
+        if (!(pos_number(s->G) || proves(fn2("Greater", cp(s->G), mi(0)), g_rd_as))) return false;
+        for (int i = 0; i < s->npw; i++) if (!real_under_rd(s->pc[i])) return false;
+        return true;
+    }
     if (!pos_number(s->G)) return false;
     for (int i = 0; i < s->npw; i++)
         if (!numeric_q(s->pc[i])) return false;
@@ -844,7 +867,11 @@ static bool rd(Expr* e, Rd* r, SumScale* s) {
 bool sum_scale_read(Expr* f, Expr* k, Expr* as, SumScale* s, Expr** split) {
     if (!f || !k || k->type != EXPR_SYMBOL) return false;
     Rd r = { k, as, split, 0 };
-    return rd(f, &r, s);
+    Expr* saved = g_rd_as;
+    g_rd_as = as;
+    bool ok = rd(f, &r, s);
+    g_rd_as = saved;
+    return ok;
 }
 
 /* ------------------------------------------------------------------ */

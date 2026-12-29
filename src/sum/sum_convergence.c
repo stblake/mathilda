@@ -328,10 +328,27 @@ static Expr* multi_var(Expr* f, VarSpec* vs, size_t nv, int dir, const SumConvMe
         } else {
             for (size_t j = 0; j < nv && res; j++) {
                 Expr* g = groups[j] ? cp(groups[j]) : mi(1);
-                Expr* c = one_var(g, &vs[j], dir, m, as);
+                /* a multiple sum converges absolutely: each factor's series
+                 * must (y^m/m at y = -1 converges only conditionally) --
+                 * the record's absolute-convergence condition, and the
+                 * definedness of the range */
+                Expr* c = NULL;
+                if (m->kind == SCM_AUTO && dir > 0 && !sum_free_of(g, vs[j].var)) {
+                    Expr *dec = NULL, *absn = NULL;
+                    bool rough = false;
+                    if (sum_conv_record_conditions(g, vs[j].var, as, &dec, &absn, &rough) && absn) {
+                        c = absn; absn = NULL;
+                        if (vs[j].lo || vs[j].both) c = b_and(c, one_var(g, &vs[j], dir, m, as));
+                    }
+                    if (dec) expr_free(dec);
+                    if (absn) expr_free(absn);
+                } else {
+                    c = one_var(g, &vs[j], dir, m, as);
+                }
                 expr_free(g);
                 res = b_and(res, c);
             }
+            if (res) res = sum_conv_canonical(res, as);
         }
     } else if (m->kind == SCM_AUTO && dir > 0) {
         Expr** vv = malloc(nv * sizeof(Expr*));
@@ -373,6 +390,37 @@ static bool parse_spec(Expr* sp, VarSpec* out, size_t* n, size_t cap) {
     return true;
 }
 
+/* The symbols of an assumption (not heads, not numeric constants) as a List. */
+static void av_collect(const Expr* e, Expr*** v, size_t* n, size_t* cap) {
+    if (!e) return;
+    if (e->type == EXPR_SYMBOL) {
+        if (is_sym(e, "True") || is_sym(e, "False") || is_sym(e, "Integers") || is_sym(e, "Reals") ||
+            is_sym(e, "Complexes") || is_sym(e, "Rationals") || is_sym(e, "Primes") ||
+            truthy(ev(fn1("NumericQ", cp(e))))) return;
+        for (size_t i = 0; i < *n; i++) if (expr_eq((*v)[i], (Expr*)e)) return;
+        if (*n == *cap) { *cap = *cap ? 2 * *cap : 4; *v = realloc(*v, *cap * sizeof(Expr*)); }
+        (*v)[(*n)++] = (Expr*)e;
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    /* Inequality[a, Less, b, ...]: the operators sit in the odd positions */
+    bool ineq = hd(e, "Inequality");
+    for (size_t i = 0; i < argc(e); i++) {
+        if (ineq && (i % 2) == 1) continue;
+        av_collect(arg(e, i), v, n, cap);
+    }
+}
+
+static Expr* assumption_vars(Expr* as) {
+    Expr** v = NULL; size_t n = 0, cap = 0;
+    av_collect(as, &v, &n, &cap);
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = cp(v[i]);
+    Expr* l = fn("List", a, n);
+    free(a); free(v);
+    return l;
+}
+
 Expr* builtin_sum_convergence(Expr* res) {
     { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     if (res->type != EXPR_FUNCTION || argc(res) < 2) return NULL;
@@ -410,6 +458,19 @@ Expr* builtin_sum_convergence(Expr* res) {
         as = ev(t);
     }
     if (as && (is_sym(as, "True") || is_sym(as, "$Assumptions"))) { expr_free(as); as = NULL; }
+    /* contradictory assumptions decide nothing (every statement would be
+     * "entailed"): the input stays unevaluated */
+    if (as) {
+        /* with the variables named: Reduce[Element[p, Integers] && 0 < p < 1]
+         * is undecided, Reduce[..., {p}] is False */
+        Expr* vars = assumption_vars(as);
+        Expr* call = fn("Internal`CPUTimeConstrained",
+                        (Expr*[]){ fn2("Reduce", cp(as), vars), mi(2), ms("$Failed") }, 3);
+        Expr* sat = ev(fn1("Quiet", call));
+        bool contradictory = falsy(sat);
+        expr_free(sat);
+        if (contradictory) { expr_free(as); return NULL; }
+    }
 
     /* the term at shadowed indices */
     IterShadow tok[16];

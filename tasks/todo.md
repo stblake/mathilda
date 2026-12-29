@@ -8,11 +8,11 @@
 - [ ] S7 (optional) remaining 33, each with its records moving to PASS; baseline for the rest; docs + changelog + version per substantive commit
 
 # SumConvergence Assumptions (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
-- [ ] A corpus_assumptions.m (110-130 records, 10 categories), first-run tally on the pre-change binary, baseline
-- [ ] B literal-level refinement in the canonicaliser (atomic Refine, Reduce entailment, Element facts, parity rewrites)
-- [ ] C assumptions inside the generator / sinusoid / definedness / regions_decide
-- [ ] D readers that need an assumption (base sign, integer exponents)
-- [ ] E iterate on the corpus; docs (Assumptions subsection), changelog, version per step
+- [x] A corpus_assumptions.m (110-130 records, 10 categories), first-run tally on the pre-change binary, baseline
+- [x] B literal-level refinement in the canonicaliser (atomic Refine, Reduce entailment, Element facts, parity rewrites)
+- [x] C assumptions inside the generator / sinusoid / definedness / regions_decide
+- [x] D readers that need an assumption (base sign, integer exponents)
+- [x] E iterate on the corpus; docs (Assumptions subsection), changelog, version per step -- v0.7552: corpus 130/130 (first run 119), 0 WRONG; stress corpus unchanged
 # (was) QUEUED after S6 (user 2026-12-29): Assumptions in SumConvergence -- assumptions must shape the decision (signs of exponents, reality of bases, integer/parity of parameters, ranges that cross boundaries), not only refine the final condition; build 100+ difficult examples where convergence depends on the assumptions non-trivially (corpus_assumptions.m in the stress format), then implement.
 - Open: Integrate Residue for Sin[a x] Sinh[b x]/Cosh[c x]^2 with complex b (c > Abs[b]) -- the closed form is analytic there; the method needs b real.
 # QUEUED: adversarial review findings (scratchpad review_limit / review_sum / review_product REPORT.md): Limit ~77 WRONG (complex Direction, Re/Im/Abs treated as constants in the series layer, multivariate path dependence, L'Hospital accepting Interval, squeeze bound sign, Gruntz safe-list Tan/Sec), Sum 12 WRONG classes (bilateral Indeterminate, machine-number precision in geometric / rational stages, Assumptions ignored, Binomial first-term zero, hockey-stick 0^(-1-m)), Product 6 (complex-s Euler products, -Infinity lower bound, Bessel zeros nu <= -1, |q| = 1 q-products, Check[] leaks).

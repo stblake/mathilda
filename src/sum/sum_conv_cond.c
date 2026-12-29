@@ -106,7 +106,21 @@ static Expr* b_and(Expr* a, Expr* b) {
     return ev(fn2("And", a, b));
 }
 static Expr* b_not(Expr* a) { return a ? ev(fn1("Not", a)) : NULL; }
-static Expr* rel(const char* h, Expr* a, Expr* b) { return ev(fn2(h, a, b)); }
+/* The assumptions of the condition being generated (set by
+ * sum_scale_condition / scale_decay_abs for their duration): each new literal
+ * is refined under them, so a guard the assumptions make False removes the
+ * undecided leaf beneath it (Exp[-c k^2]/k under Re[c] > 0). */
+static Expr* g_gen_as = NULL;
+Expr* sum_conv_refine_literal(Expr* lit, Expr* as);
+static Expr* rel(const char* h, Expr* a, Expr* b) {
+    Expr* r = ev(fn2(h, a, b));
+    if (g_gen_as && r && !is_true(r) && !is_false(r)) {
+        Expr* t = sum_conv_refine_literal(r, g_gen_as);
+        expr_free(r);
+        r = t;
+    }
+    return r;
+}
 static Expr* re(Expr* c) { return ev(fn1("Re", cp(c))); }
 static Expr* im(Expr* c) { return ev(fn1("Im", cp(c))); }
 static Expr* nullable_cp(Expr* e) { return e ? cp(e) : NULL; }
@@ -114,6 +128,8 @@ static Expr* nullable_cp(Expr* e) { return e ? cp(e) : NULL; }
 /* ------------------------------------------------------------------ */
 /*  The generator                                                       */
 /* ------------------------------------------------------------------ */
+
+static Expr* sum_scale_condition_core(const SumScale* s);
 
 typedef enum { LV_EXP, LV_G, LV_LOG } LvKind;
 typedef struct { LvKind kind; Expr* c; } Lvl;
@@ -128,7 +144,14 @@ static Expr* leaf_abs_or_term(Expr* absn, Expr* decn) {
 }
 
 Expr* sum_scale_condition(const SumScale* s, Expr* as) {
-    (void)as;
+    Expr* saved_as = g_gen_as;
+    g_gen_as = as;
+    Expr* res = sum_scale_condition_core(s);
+    g_gen_as = saved_as;
+    return res;
+}
+
+static Expr* sum_scale_condition_core(const SumScale* s) {
     if (s->zero) return ms("True");
     /* the levels, in decreasing growth */
     Lvl lv[SUM_SCALE_MAXPW + 6];
@@ -200,7 +223,17 @@ Expr* sum_scale_condition(const SumScale* s, Expr* as) {
 }
 
 /* decay(0) and abs(0) of a record, for the sinusoid rule (owned or NULL). */
-static void scale_decay_abs(const SumScale* s, Expr** decay, Expr** absn) {
+static void scale_decay_abs_core(const SumScale* s, Expr** decay, Expr** absn);
+
+/* decay(0) and abs(0) with each literal refined under as */
+static void scale_decay_abs(const SumScale* s, Expr** decay, Expr** absn, Expr* as) {
+    Expr* saved_as = g_gen_as;
+    g_gen_as = as;
+    scale_decay_abs_core(s, decay, absn);
+    g_gen_as = saved_as;
+}
+
+static void scale_decay_abs_core(const SumScale* s, Expr** decay, Expr** absn) {
     /* reuse the generator on modified records: decay(0) is the condition of
      * the record with every phase removed and the Log-level thresholds moved
      * to 0 -- simpler to evaluate the levels directly */
@@ -960,10 +993,122 @@ static Expr* drop_implied(Expr* e, Expr* as) {
     return r;
 }
 
+/* ------------------------------------------------------------------ */
+/*  Literal-level refinement under the assumptions                      */
+/* ------------------------------------------------------------------ */
+
+/* Does e mention a symbol that occurs in the assumptions? */
+static bool mentions_any(const Expr* e, Expr** syms, size_t ns) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) {
+        for (size_t i = 0; i < ns; i++) if (expr_eq((Expr*)e, syms[i])) return true;
+        return false;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < argc(e); i++) if (mentions_any(arg(e, i), syms, ns)) return true;
+    return false;
+}
+
+static bool assumed_integer(Expr* v, Expr* as) {
+    if (!as || v->type != EXPR_SYMBOL) return false;
+    return truthy(ev(fn2("Refine", fn2("Element", cp(v), ms("Integers")), cp(as))));
+}
+
+/* One literal under the assumptions: atomic Refine (Refine decides atomic
+ * relations well and compound conditions poorly), with two rewrites Refine
+ * lacks:
+ *   - integer strengthening: v < c with v an assumed integer is
+ *     v <= Ceiling[c] - 1 (a < 1 under a > 0, a integer, is False);
+ *   - parity: (-1)^u == 1 iff u/2 is an integer, and for an assumed integer k
+ *     NotElement[k/2, Integers] is Element[(k - 1)/2, Integers] ("k odd").
+ * Returns a new expression. */
+static Expr* refine_literal(Expr* lit, Expr* as) {
+    Expr* cur = cp(lit);
+    /* parity of (-1)^u */
+    if ((hd(cur, "Equal") || hd(cur, "Unequal")) && argc(cur) == 2 && is_int(arg(cur, 1), 1) &&
+        hd(arg(cur, 0), "Power") && argc(arg(cur, 0)) == 2 && is_int(arg(arg(cur, 0), 0), -1)) {
+        Expr* half = ev(fn2("Times", cp(arg(arg(cur, 0), 1)), ev(fn2("Rational", mi(1), mi(2)))));
+        Expr* t = ev(fn2(hd(cur, "Equal") ? "Element" : "NotElement", half, ms("Integers")));
+        expr_free(cur); cur = t;
+    }
+    Expr* r = ev(fn2("Refine", cp(cur), cp(as)));
+    if (is_true(r) || is_false(r)) { expr_free(cur); return r; }
+    expr_free(r);
+    /* integer strengthening of a one-variable bound */
+    static const char* rels[] = { "Less", "LessEqual", "Greater", "GreaterEqual" };
+    for (int i = 0; i < 4; i++) {
+        if (!(hd(cur, rels[i]) && argc(cur) == 2)) continue;
+        Expr* v = arg(cur, 0); Expr* c = arg(cur, 1);
+        if (!(v->type == EXPR_SYMBOL && truthy(ev(fn1("NumericQ", cp(c)))) && assumed_integer(v, as))) break;
+        Expr* t = NULL;
+        if (i == 0) t = fn2("LessEqual", cp(v), fn2("Plus", fn1("Ceiling", cp(c)), mi(-1)));
+        else if (i == 1) t = fn2("LessEqual", cp(v), fn1("Floor", cp(c)));
+        else if (i == 2) t = fn2("GreaterEqual", cp(v), fn2("Plus", fn1("Floor", cp(c)), mi(1)));
+        else t = fn2("GreaterEqual", cp(v), fn1("Ceiling", cp(c)));
+        Expr* te = ev(t);
+        Expr* r2 = ev(fn2("Refine", cp(te), cp(as)));
+        expr_free(te);
+        if (is_true(r2) || is_false(r2)) { expr_free(cur); return r2; }
+        expr_free(r2);
+        break;
+    }
+    /* "k odd" for an assumed integer k */
+    if (hd(cur, "NotElement") && argc(cur) == 2 && is_sym(arg(cur, 1), "Integers")) {
+        Expr* u2 = ev(fn2("Times", cp(arg(cur, 0)), mi(2)));
+        if (u2->type == EXPR_SYMBOL && assumed_integer(u2, as)) {
+            Expr* t = ev(fn2("Element", fn2("Times", fn2("Plus", cp(u2), mi(-1)),
+                                                ev(fn2("Rational", mi(1), mi(2)))), ms("Integers")));
+            expr_free(u2); expr_free(cur);
+            return t;
+        }
+        expr_free(u2);
+    }
+    return cur;
+}
+
+static Expr* refine_literals_rec(Expr* e, Expr* as, Expr** syms, size_t ns) {
+    if (!e || e->type != EXPR_FUNCTION) return e ? cp(e) : NULL;
+    if (hd(e, "And") || hd(e, "Or") || hd(e, "Not")) {
+        size_t n = argc(e);
+        Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) a[i] = refine_literals_rec(arg(e, i), as, syms, ns);
+        Expr* r = ev(expr_new_function(cp(e->data.function.head), a, n));
+        free(a);
+        return r;
+    }
+    if (!mentions_any(e, syms, ns)) return cp(e);
+    return refine_literal(e, as);
+}
+
+/* Every literal of c refined under as (consumes c). */
+static Expr* refine_literals(Expr* c, Expr* as) {
+    if (!c || !as || is_true(c) || is_false(c)) return c;
+    Expr** v = NULL; size_t n = 0, cap = 0;
+    collect_vars(as, &v, &n, &cap);
+    if (n == 0) { free(v); return c; }
+    Expr* r = refine_literals_rec(c, as, v, n);
+    free(v);
+    expr_free(c);
+    return r;
+}
+
+Expr* sum_conv_refine_literal(Expr* lit, Expr* as) {
+    if (!as || !lit) return lit ? cp(lit) : NULL;
+    if (is_true(lit) || is_false(lit)) return cp(lit);
+    Expr** v = NULL; size_t n = 0, cap = 0;
+    collect_vars(as, &v, &n, &cap);
+    Expr* r = n && mentions_any(lit, v, n) ? refine_literal(lit, as) : cp(lit);
+    free(v);
+    return r;
+}
+
 Expr* sum_conv_canonical(Expr* c, Expr* as) {
     if (!c) return NULL;
     if (is_true(c) || is_false(c)) return c;
+    c = refine_literals(c, as);
+    if (is_true(c) || is_false(c)) return c;
     Expr* t = canon_atoms(c); expr_free(c); c = t;
+    c = refine_literals(c, as);
     t = canon_resolve(c); expr_free(c); c = t;
     t = canon_disk(c); expr_free(c); c = t;
     if (as) {
@@ -997,6 +1142,7 @@ Expr* sum_conv_canonical(Expr* c, Expr* as) {
         else { expr_free(after); c = before; }
     }
     t = canon_atoms(c); expr_free(c); c = t;
+    c = refine_literals(c, as);
     t = canon_resolve(c); expr_free(c); c = t;
     t = canon_disk(c); expr_free(c); c = t;
     t = canon_drop_redundant(c); expr_free(c); c = t;
@@ -1076,7 +1222,7 @@ bool sum_conv_smooth_decreasing(Expr* f, Expr* k, Expr* as) {
     if (split) expr_free(split);
     if (ok) {
         Expr *dec = NULL, *absn = NULL;
-        scale_decay_abs(&s, &dec, &absn);
+        scale_decay_abs(&s, &dec, &absn, as);
         if (absn) expr_free(absn);
         if (dec && as && !is_true(dec)) { Expr* t = ev(fn2("Refine", dec, cp(as))); dec = t; }
         ok = dec && is_true(dec);
@@ -1096,7 +1242,7 @@ bool sum_conv_record_conditions(Expr* f, Expr* k, Expr* as, Expr** decay, Expr**
     bool ok = sum_scale_read(f, k, as, &s, &split) && !s.zero;
     if (split) expr_free(split);
     if (ok) {
-        scale_decay_abs(&s, decay, absn);
+        scale_decay_abs(&s, decay, absn, as);
         if (as) {
             if (*decay && !is_true(*decay)) { Expr* t = ev(fn2("Refine", *decay, cp(as))); *decay = t; }
             if (*absn && !is_true(*absn)) { Expr* t = ev(fn2("Refine", *absn, cp(as))); *absn = t; }
@@ -1214,7 +1360,7 @@ Expr* sum_conv_dirichlet_region(Expr* f, Expr* k, Expr* as) {
             Expr* G = cp(s.G);
             expr_free(s.G); s.G = mi(1);
             Expr *dec = NULL, *absn = NULL;
-            scale_decay_abs(&s, &dec, &absn);
+            scale_decay_abs(&s, &dec, &absn, as);
             if (absn) expr_free(absn);
             region = b_and(b_and(rel("Equal", ev(fn1("Abs", cp(G))), mi(1)),
                                  rel("Unequal", cp(G), mi(1))), dec);
@@ -1484,7 +1630,7 @@ static Expr* sinusoid(Expr* f, Expr* k, Expr* as, int depth, bool* applies) {
         bool posG = okR && truthy(ev(fn2("Greater", cp(s.G), mi(0))));
         if (okR && posG) {
             Expr *dec = NULL, *absn = NULL;
-            scale_decay_abs(&s, &dec, &absn);
+            scale_decay_abs(&s, &dec, &absn, as);
             if (s.rough) { /* comparison only */
                 Expr* t = leaf_abs_or_term(cp(absn), cp(dec)); expr_free(dec); dec = t;
             }
@@ -1509,7 +1655,7 @@ static Expr* sinusoid(Expr* f, Expr* k, Expr* as, int depth, bool* applies) {
                 if (big) { expr_free(s2.G); s2.G = mi(2); }
                 else s2.G = ev(fn2("Times", s2.G, fn2("Power", ms("E"), fn1("Abs", cp(imA)))));
                 Expr *d2 = NULL, *a2 = NULL;
-                scale_decay_abs(&s2, &d2, &a2);
+                scale_decay_abs(&s2, &d2, &a2, as);
                 /* canonicalised under the caller's assumptions only: the
                  * guard Im[a] != 0 is applied by the conjunction below (an
                  * assumption on an Im part is not a safe Refine context --
@@ -1693,6 +1839,19 @@ static Expr* engine(Expr* f, Expr* k, Expr* as, int depth) {
         if (where) expr_free(where);
         if (ic && everywhere) return ic;
         if (ic) expr_free(ic);
+    }
+    if (!is_alg_sum(f) && hd(f, "Times") && depth < SC_MAX_DEPTH) {
+        bool has_plus = false;
+        for (size_t i = 0; i < argc(f); i++)
+            if (hd(arg(f, i), "Plus") && !sum_free_of(arg(f, i), k)) has_plus = true;
+        if (has_plus) {
+            /* (x^k + y^k)/k: the sum of its terms */
+            Expr* g = ev(fn1("Expand", cp(f)));
+            Expr* r = NULL;
+            if (is_alg_sum(g)) r = engine(g, k, as, depth + 1);
+            expr_free(g);
+            if (r) return r;
+        }
     }
     if (is_alg_sum(f)) {
         /* terms of distinct growth: all converge -> converges, exactly one
