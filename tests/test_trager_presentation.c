@@ -238,6 +238,38 @@ static void test_logand_power(void) {
             " // Function[R, !FreeQ[R, Log[(-x^3 + x^5)^(1/4) + x/(2 #1)]] && LeafCount[R] < 60]");
 }
 
+static void test_line_logands(void) {
+    /* lineLogands (LogToArcTan.m): on y^n = alpha x^k + beta the arguments in
+     * Q(x^k, y) = Q(y), or (n | k) in Q(y/x^(k/n)), are rational functions of
+     * one uniformiser: logarithms of their factors, ArcTans of linear factors,
+     * the form rational integration (and GeneralisedGoursat) gives */
+    TR_TRUE("LoadModule[\"trager/Trager.m\"]");
+    /* t^-4 (t^3 - 1)^(-1/3): the logand (1 + y)^3 and the ArcTan of a square
+     * (177 leaves before, GeneralisedGoursat 71) */
+    TR_TRUE("Module[{f = x^(-4)/(x^3 - 1)^(1/3), F}, F = prRun[f]; prOK[f, F] && LeafCount[F] <= 75 &&"
+            " !FreeQ[F, Log[1 + (-1 + x^3)^(1/3)]] && !FreeQ[F, Log[x]] &&"
+            " Cases[F, ArcTan[a_] :> Exponent[a /. (-1 + x^3)^(1/3) -> yy, yy], {0, Infinity}] === {1} &&"
+            " Trager`RealJumps[f, F, x] === {}]");
+    TR_TRUE("Trager`WithTragerOptions[{\"LineLogands\" -> False}, LeafCount[prRun[x^(-4)/(x^3 - 1)^(1/3)]] > 150]");
+    /* the classic 1/(x^3 - 1)^(1/3) on the uniformiser y/x: Log[x - y]/2 and
+     * the ArcTan of (x + 2 y)/(Sqrt[3] x) (111 leaves before) */
+    TR_TRUE("Module[{f = 1/(x^3 - 1)^(1/3), F}, F = prRun[f]; prOK[f, F] && LeafCount[F] <= 55 &&"
+            " MatchQ[Cases[F, Log[a_] :> a, {0, Infinity}], {x - (-1 + x^3)^(1/3)} | {-x + (-1 + x^3)^(1/3)}]]");
+    /* a square root: the same uniformiser, a fourth root, a parameter-free
+     * curve linear in x (y the whole field) */
+    TR_TRUE("Module[{f = 1/(x (2 x + 3)^(1/3)), F}, F = prRun[f]; prOK[f, F] && FreeQ[F, RootSum | Complex] &&"
+            " Cases[F, ArcTan[a_] :> Exponent[a /. (3 + 2 x)^(1/3) -> yy, yy], {0, Infinity}] === {1}]");
+    /* the helpers: the y-line argument and its factors */
+    TR_TRUE("Module[{U}, lineArg[(x^3 + 3 (x^3 - 1)^(1/3) + 3 (x^3 - 1)^(2/3))/x^3, {\"y\", -1 + x^3, 3, 3, 0, 1, -1}, x, U] ==="
+            " {-3, Expand[(1 + U)^3]}]");
+    TR_TRUE("Module[{U}, lineArgOf[U - (1 + I Sqrt[3])/2, U] === {{Expand[(U - 1/2) 2/Sqrt[3]], 1}}]");
+    /* a quadratic factor: Rioboo's ArcTans of polynomials; a real factor: none */
+    TR_TRUE("Module[{U}, MatchQ[lineArgOf[U^2 - 1 + I U, U], {{_?(PolynomialQ[#, U] &), _} ..}]]");
+    TR_TRUE("Module[{U}, lineArgOf[(1 + I) (U - 2), U] === {}]");
+    /* over Q(params) the pass leaves the answer as it is */
+    TR_TRUE("Module[{f = 1/(x (x^3 + a)^(1/3))}, Trager`Private`lineLogands[f, Log[x + (x^3 + a)^(1/3)], x] === Log[x + (x^3 + a)^(1/3)]]");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
@@ -256,6 +288,7 @@ int main(void) {
     TC_TIMED(test_binomial_roots_and_const_radical);
     TC_TIMED(test_logand_power);
     TC_TIMED(test_tidy_common_factor);
+    TC_TIMED(test_line_logands);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

@@ -739,7 +739,7 @@ static void test_collected_log_args(void) {
              * -2 Sqrt[3] + (2 + Sqrt[3]) x^3 + ..., is collected) */
             " And @@ (Function[k, Count[Exponent[#, trR] & /@ ts, k] <= 1] /@ {1, 2})];"
             " trCollectedQ[F_] := Module[{as = Cases[F, (Log | ArcTan)[a_] :> a, {0, Infinity}]},"
-            " as =!= {} && And @@ ((trCollectedPoly[Numerator[#]] && trCollectedPoly[Denominator[#]]) & /@ as)]; True)");
+            " as =!= {} && And @@ ((trCollectedPoly[Numerator[Together[#]]] && trCollectedPoly[Denominator[Together[#]]]) & /@ as)]; True)");
     static const char* const ex[] = {
         "x^3/(x^3 - 1)^(1/3)", "1/(x (x^3 - 1)^(2/3))", NULL };
     static const char* const methods[] = { "Trager", "Bronstein", NULL };
@@ -766,11 +766,16 @@ static void test_collected_log_args(void) {
     TR_TRUE("LeafCount[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"]] <= 165");  /* 129 since the continuity repair: the former ArcTan jumped at x = 2^(1/3); 158 since the canonical logands (R4-E08: the ArcTan argument over a denominator free of the radical, -Log[x]/2 split off) */
     /* the constant logand (identically -1) is dropped: one Log, one ArcTan */
     TR_TRUE("Count[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], _Log, {0, Infinity}] === 1");
+    /* (since the rational lines, lineLogands: the logand x^3 (1 - u)^3, u = r/x,
+     * is Log[r - x], and the ArcTan argument linear in x/r) */
     TR_EQ("Cases[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], Log[a_] :> a, {0, Infinity}]",
-          "{-1 + 3 x^2 (-1 + x^3)^(1/3) - 3 x (-1 + x^3)^(2/3)}");
-    /* (the rational factor x^-3 its own logarithm since the canonical logands, R4-E08) */
+          "{-x + (-1 + x^3)^(1/3)}");
+    /* (the rational factor x^-3 its own logarithm since the canonical logands,
+     * R4-E08; the logand (1 + r)^3 since the rational lines: 158 -> 53 leaves) */
     TR_EQ("Cases[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"], Log[a_] :> a, {0, Infinity}]",
-          "{x, x^3 + 3 (-1 + x^3)^(1/3) + 3 (-1 + x^3)^(2/3)}");
+          "{x, 1 + (-1 + x^3)^(1/3)}");
+    TR_TRUE("LeafCount[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"]] <= 60 &&"
+            " LeafCount[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"]] <= 75");
 }
 
 /* One executable, several ctest groups (as integrate_cascade_trager_bronstein):

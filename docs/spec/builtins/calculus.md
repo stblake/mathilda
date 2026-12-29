@@ -6250,6 +6250,29 @@ up to a constant, and the result is kept only when it is no larger and verifies 
   radicand is linear in `x^k`.
 - *Half angles.* `ArcTan[P/Q]` and `ArcTanh[P/Q]` are halved while `Q^2 +- P^2` is a
   square.
+- *Rational lines (v0.7533).* On one radical `y^n = alpha x^k + beta`, the subfield
+  `Q(x^k, y)` is rational with uniformiser `u = y` (`x^k = (u^n - beta)/alpha`). When
+  `n | k`, so is the subfield invariant under `x -> zeta x`, with `u = y/x^(k/n)`. A `Log`,
+  `ArcTanh` or `ArcTan` whose argument is `x^d R(u)` is written as rational integration
+  writes it (`lineLogands`, LogToArcTan.m):
+  - `Log[x]` plus the logarithms of the irreducible factors of `R` over the constants;
+  - for `ArcTan[P/Q]`, one ArcTan per factor of `Q + I P` over the constants and `I`.
+    A linear factor `u - p - I q` gives `ArcTan[(u - p)/q]`, a polynomial argument. On
+    `u = y/x^w` this is offered beside the same ArcTan as a polynomial in `x^w/y`, and
+    the one with fewer real jumps is kept. A higher factor gives Rioboo's ArcTans of
+    polynomials.
+  Terms are then collected over the factors, and the fibre relation
+  `Prod phi_j(u) = c x^(+-k)` shortens the result. This is the balance of ArcTan and
+  Log that GeneralisedGoursat reaches through its uniformisers.
+  `Integrate[t^-4/(t^3 - 1)^(1/3), t, Method -> "Trager"]` is
+  `(t^3 - 1)^(2/3)/(3 t^3) + ArcTan[(2 y - 1)/Sqrt[3]]/(3 Sqrt[3]) + (Log[t] - Log[1 + y])/6`
+  (`y = (t^3 - 1)^(1/3)`; 72 leaves, was 177 with an ArcTan of a degree-6 quotient).
+  `1/(x^3 - 1)^(1/3)` gives `-ArcTan[(x + 2 y)/(Sqrt[3] x)]/Sqrt[3] - Log[x - y]/2` (49, was
+  111). Like the other rewrites, the form is kept when it is no larger and verifies. The
+  cubic families that PresentRootSums writes out get the same pass. There only the
+  changed summands are checked, by their derivative and their real jumps. Answers over
+  `Q(params)`, and constants in Viete's trigonometric form, are left as they are. Option
+  `tragerOption["LineLogands"]`.
 - *Real form.* `ArcTanh` is oriented to be real.
 
 Examples: `1/(x Sqrt[x^4 - 1])` gives `ArcTan[Sqrt[x^4 - 1]]/2` (was
