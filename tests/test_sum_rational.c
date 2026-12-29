@@ -207,6 +207,16 @@ int main(void) {
     check("Head[Sum[1/(k^3 + k + 1), {k, 1, 1000}]]", "Rational");
     check("Sum[x^i, {i, 0, 5}]", "1 + x + x^2 + x^3 + x^4 + x^5");
 
+    /* review H1 (2026-12-29): a denominator factor of degree >= 5, or one with
+     * Root-object roots, sums to a RootSum of digammas at once (it ran for
+     * minutes over the radical extension / in the hypergeometric stage).
+     * Truth: -Sum_r p(r)/q'(r) PolyGamma[0, imin - r]; checked against NSum. */
+    check("Head[TimeConstrained[Sum[1/(k^5 + 2), {k, 0, Infinity}], 30]]", "RootSum");
+    check("Abs[N[Sum[1/(k^5 + 2), {k, 0, Infinity}], 20] - NSum[1/(k^5 + 2), {k, 0, Infinity}, WorkingPrecision -> 30]] < 10^-15", "True");
+    check("Abs[N[Sum[1/(k^6 + k + 1), {k, 0, Infinity}], 20] - NSum[1/(k^6 + k + 1), {k, 0, Infinity}, WorkingPrecision -> 30]] < 10^-15", "True");
+    check("Abs[N[Sum[(k^3 + 2 k + 7)/(k^6 + 3 k^2 + 11), {k, 1, Infinity}], 20] - NSum[(k^3 + 2 k + 7)/(k^6 + 3 k^2 + 11), {k, 1, Infinity}, WorkingPrecision -> 30]] < 10^-15", "True");
+    check("Abs[N[Sum[1/(k^9 + 2), {k, 0, Infinity}], 20] - NSum[1/(k^9 + 2), {k, 0, Infinity}, WorkingPrecision -> 30]] < 10^-15", "True");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum_rational checks FAILED\n", failures, checks);
         return 1;

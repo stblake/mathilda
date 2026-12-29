@@ -10599,6 +10599,17 @@ Out[1]= {1 + x^4, 2 x^3, 2}
 
 ## Sum
 
+**Adversarial review (2026-12-29).** Each item was a wrong value, hang or leak; truths were derived and checked against partial sums / `NSum`.
+- **Bilateral sums no stage closes are held**, never `Indeterminate`: `Sum[E^(-k^2), {k, -Infinity, Infinity}]`, `Sum[(-1)^k/(k^2 + 1), ...]`, `Sum[Sinc[k], ...]` (the hypergeometric stage shifted `k -> k - Infinity`).
+- **Machine numbers.** A machine geometric ratio is solved symbolically and substituted into the factored (Eulerian) form: `Sum[0.99^k k^10, {k, 0, Infinity}]` is `3.43381...*^28` (was `Indeterminate`). The infinite rational stage declines an inexact summand: `Sum[1/(k^2 + 10.^-20), {k, 1, Infinity}]` is `1.64493...` (was `-5551.1` from the `Coth` form).
+- **`Assumptions` decide convergence** without `GenerateConditions`: `Sum[x^k, {k, 0, Infinity}, Assumptions -> x < -1]` is held with `Sum::div`. (Under `Assuming[...]` the held result is re-evaluated outside the assumptions, so that form still closes.)
+- **First terms that vanish at integer parameters** (`Binomial[0, j]`) are not read off: `Sum[Binomial[k, j] x^k, {k, 0, Infinity}]` is held (it was 0 at `j = 2`).
+- **No `0^(-1 - m)` continuation**: `Sum[Binomial[k, m], {k, m, Infinity}]` and the hockey stick `Sum[Binomial[k, m], {k, m, n}]` are held; a closed form with two bound symbols is verified with the others fixed at small integers.
+- **Verification is strict.** A closed form whose finite value disagrees with direct enumeration at any small index, or at integer values of a `Binomial`/`Gamma` parameter, is rejected (a singular edge value stays allowed). A terminating `0^N` is written `KroneckerDelta[N, 0]`: `Sum[Binomial[n, k] Binomial[k, 2] (-1)^k, {k, 0, n}]` is `((n - 1) n KroneckerDelta[0, n - 2])/2`.
+- **`GenerateConditions`** excludes a pole on the lattice (`Sum[1/(k + a)^2, {k, 0, Infinity}]` gives `!(Element[a, Integers] && a <= 0)`) and conditions a `-Infinity` lower bound by reflection (`Abs[x] > 1` for `Sum[x^k, {k, -Infinity, 0}]`).
+- **Degree >= 5 rational sums** come out as `RootSum[q, -R(#) PolyGamma[0, imin - #]&]` in milliseconds (`Sum[1/(k^5 + 2), {k, 0, Infinity}]` ran for minutes); the hypergeometric stage declines ratios with an irreducible factor of degree >= 3.
+- **Leak.** The FLINT `rref` behind symbolic `LinearSolve`/`RowReduce` runs abort-protected and polls the deadline, so a `TimeConstrained` timeout no longer leaks the matrix (15 MB per timeout).
+
 **Audit wave 4.** A sum from -Infinity to a finite bound is reflected (`Sum[1/i^2, {i, -Infinity, -1}]` is `Pi^2/6`), and the iterator is shadowed while the symbolic stages run, so a global value of it (`i = 5`) no longer leaks into `Sum[i, {i, n}]`. `DifferenceDelta[f, {i, n}]` and `{i, n, h}` give the n-th forward difference with step h.
 
 

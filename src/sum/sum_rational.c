@@ -807,6 +807,114 @@ static Expr* sr_finite(Expr* f, Expr* var, Expr* imin, Expr* imax) {
     return result;
 }
 
+/* The largest degree in var of an irreducible factor of den over Q (-1 on a
+ * FactorList that does not come back as a list). */
+static int sr_max_factor_degree(Expr* den, Expr* var) {
+    Expr* fl = sum_eval("FactorList", (Expr*[]){ expr_copy(den) }, 1);
+    int best = -1;
+    if (sr_head_is(fl, SYM_List))
+        for (size_t i = 0; i < fl->data.function.arg_count; i++) {
+            Expr* pr = fl->data.function.args[i];
+            if (!sr_head_is(pr, SYM_List) || pr->data.function.arg_count != 2) continue;
+            int d = sr_poly_in(pr->data.function.args[0], var)
+                  ? sr_pdeg(pr->data.function.args[0], var) : -1;
+            if (d > best) best = d;
+        }
+    if (fl) expr_free(fl);
+    return best;
+}
+
+/* Sum_{k >= imin} p(k)/q(k) for q squarefree with no factor of degree < 2
+ * over Q (so no rational root: no pole on the lattice) and deg q >= deg p + 2:
+ *
+ *   p/q = Sum_r c_r/(k - r),  c_r = p(r)/q'(r),  Sum_r c_r = 0,
+ *   Sum_{k=imin}^{N} 1/(k - r) = PolyGamma[0, N + 1 - r] - PolyGamma[0, imin - r],
+ *
+ * and PolyGamma[0, N + 1 - r] = Log[N] + o(1) for every r, so the Log[N]
+ * terms cancel against Sum_r c_r = 0 and the series is
+ *
+ *   -RootSum[q(#)&, R(#) PolyGamma[0, imin - #]&],
+ *
+ * R = p s/g mod q with s q' + t q = g (so R(r) = c_r).  NULL otherwise. */
+static Expr* sr_infinite_rootsum(Expr* f, Expr* var, Expr* imin) {
+    Expr* tog = sum_eval("Together", (Expr*[]){ expr_copy(f) }, 1);
+    Expr* num = sum_eval("Numerator", (Expr*[]){ expr_copy(tog) }, 1);
+    Expr* den = sum_eval("Denominator", (Expr*[]){ tog }, 1);
+    Expr* out = NULL;
+    Expr* fl = NULL;
+    if (!sr_poly_in(num, var) || !sr_poly_in(den, var)) goto done;
+    if (sr_pdeg(den, var) < sr_pdeg(num, var) + 2) goto done;
+    fl = sum_eval("FactorList", (Expr*[]){ expr_copy(den) }, 1);
+    if (!sr_head_is(fl, SYM_List)) goto done;
+    for (size_t i = 0; i < fl->data.function.arg_count; i++) {
+        Expr* pr = fl->data.function.args[i];
+        if (!sr_head_is(pr, SYM_List) || pr->data.function.arg_count != 2) goto done;
+        Expr* fac = pr->data.function.args[0];
+        if (sum_free_of(fac, var)) continue;
+        if (sr_pdeg(fac, var) < 2) {
+            /* a rational root: only a pole on the lattice (an integer
+             * >= imin) is excluded */
+            Expr* rt = sum_eval("Together", (Expr*[]){ sum_eval("Times", (Expr*[]){ sum_int(-1),
+                           sum_eval("Coefficient", (Expr*[]){ expr_copy(fac), expr_copy(var), sum_int(0) }, 3),
+                           sum_eval("Power", (Expr*[]){
+                               sum_eval("Coefficient", (Expr*[]){ expr_copy(fac), expr_copy(var), sum_int(1) }, 3),
+                               sum_int(-1) }, 2) }, 3) }, 1);
+            bool pole = expr_is_integer_like(rt) && expr_is_integer_like(imin);
+            if (pole) {
+                Expr* ge = sum_eval("GreaterEqual", (Expr*[]){ expr_copy(rt), expr_copy(imin) }, 2);
+                pole = !(ge && ge->type == EXPR_SYMBOL && ge->data.symbol.name == SYM_False);
+                if (ge) expr_free(ge);
+            }
+            bool exact = rt && (rt->type == EXPR_INTEGER || rt->type == EXPR_BIGINT ||
+                         sr_head_is(rt, SYM_Rational));
+            if (rt) expr_free(rt);
+            if (pole || !exact) goto done;
+        }
+        Expr* m = pr->data.function.args[1];
+        if (!(m->type == EXPR_INTEGER && m->data.integer == 1)) goto done;  /* squarefree */
+    }
+    {
+        Expr* dq = sum_eval("D", (Expr*[]){ expr_copy(den), expr_copy(var) }, 2);
+        Expr* eg = sum_eval("PolynomialExtendedGCD",
+                       (Expr*[]){ dq, expr_copy(den), expr_copy(var) }, 3);
+        if (!sr_head_is(eg, SYM_List) || eg->data.function.arg_count != 2
+            || !sr_head_is(eg->data.function.args[1], SYM_List)
+            || eg->data.function.args[1]->data.function.arg_count != 2
+            || !sum_free_of(eg->data.function.args[0], var)) {
+            if (eg) expr_free(eg);
+            goto done;
+        }
+        Expr* g = expr_copy(eg->data.function.args[0]);
+        Expr* sc = expr_copy(eg->data.function.args[1]->data.function.args[0]);
+        expr_free(eg);
+        Expr* ps = sum_eval("Expand", (Expr*[]){
+                       sum_eval("Times", (Expr*[]){ expr_copy(num), sc,
+                           expr_new_function(expr_new_symbol(SYM_Power),
+                               (Expr*[]){ g, sum_int(-1) }, 2) }, 3) }, 1);
+        Expr* R = sum_eval("PolynomialRemainder",
+                      (Expr*[]){ ps, expr_copy(den), expr_copy(var) }, 3);
+        if (!sr_poly_in(R, var)) { expr_free(R); goto done; }
+        Expr* slot = expr_new_function(expr_new_symbol(SYM_Slot), (Expr*[]){ sum_int(1) }, 1);
+        Expr* q_s = sum_subst(den, var, slot);
+        Expr* R_s = sum_subst(R, var, slot);
+        expr_free(R);
+        Expr* arg = expr_new_function(expr_new_symbol(SYM_Plus),
+                        (Expr*[]){ expr_copy(imin),
+                                   expr_new_function(expr_new_symbol(SYM_Times),
+                                       (Expr*[]){ sum_int(-1), slot }, 2) }, 2);
+        Expr* body = sum_eval("Times", (Expr*[]){ sum_int(-1), R_s, sr_polygamma(0, arg) }, 3);
+        Expr* rs = expr_new_function(expr_new_symbol(SYM_RootSum),
+                       (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){ q_s }, 1),
+                                  expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){ body }, 1) }, 2);
+        out = evaluate(rs);
+        expr_free(rs);
+    }
+done:
+    if (fl) expr_free(fl);
+    expr_free(num); expr_free(den);
+    return out;
+}
+
 Expr* builtin_sum_rational(Expr* res);
 
 Expr* builtin_sum_rational(Expr* res) {
@@ -850,9 +958,15 @@ Expr* builtin_sum_rational(Expr* res) {
     /* Phase B: a factor with real radical roots (or higher degree) did not split
      * over Q -- discover the field generators and retry Apart over the
      * extension, which fully splits everything into linear poles. */
+    /* A factor of degree >= 5 is not split over its radical extension: Apart
+     * over (-2)^(1/5), (-1)^(1/5), ... and the Simplify of the radical
+     * residues ran for minutes (Sum[1/(k^5 + 2), {k, 0, Infinity}]; review
+     * H1).  It, and a factor whose roots are Root objects (no radical
+     * generators), take the RootSum form instead. */
     if (!result && needs_ext) {
-        Expr* ext = sr_generators(den, var);
+        Expr* ext = sr_max_factor_degree(den, var) >= 5 ? NULL : sr_generators(den, var);
         if (ext) result = sr_decompose(f, var, imin, ext, NULL);
+        else result = sr_infinite_rootsum(f, var, imin);
     }
     expr_free(den);
     return result;

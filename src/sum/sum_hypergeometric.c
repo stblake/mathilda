@@ -148,6 +148,24 @@ static Expr* hg_first_root(Expr* sol) {
  * quadratic). */
 static bool hg_linear_params(Expr* P, Expr* var,
                              Expr*** params, size_t* np, Expr** lc) {
+    /* An irreducible factor of degree >= 3 has radical or Root[] roots: the
+     * deflation below then does algebraic-number arithmetic on them (minutes
+     * for k^5 + 2, k^6 + k + 1 -- review H1) to build a pFq whose parameters
+     * are Root objects, of no use as a closed form.  Decline at once. */
+    {
+        Expr* fl = sum_eval("FactorList", (Expr*[]){ expr_copy(P) }, 1);
+        bool high = false;
+        if (fl && fl->type == EXPR_FUNCTION)
+            for (size_t i = 0; i < fl->data.function.arg_count && !high; i++) {
+                Expr* pr = fl->data.function.args[i];
+                if (pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2
+                    && hg_poly_in(pr->data.function.args[0], var)
+                    && hg_pdeg(pr->data.function.args[0], var) >= 3)
+                    high = true;
+            }
+        if (fl) expr_free(fl);
+        if (high) return false;
+    }
     size_t cap = 4, n = 0;
     Expr** ps = malloc(sizeof(Expr*) * cap);
     Expr* work = expr_copy(P);
