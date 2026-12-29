@@ -340,6 +340,17 @@ Attempts to solve an equation or system of equations for one or more variables.
     combined-logarithm equations such as `Log[2 t] - Log[x + t] == C[1]`,
     `Log[t] + Log[x - t] == C[1]`, and `3 Log[t] - Log[t^3 - x] == C[1]` reduce
     to a single invertible `Log` and then to a rational/algebraic core.  The
+    fused equation supplies *candidates* only (issue #311): the principal strip
+    `-Pi < Im[rhs] <= Pi` of the fused `Log` is not the branch condition of the
+    equation as written, which is a winding of the separate logs (`Log[y] -
+    Log[3 - y]` has the root `-3` at `Im == Pi` and the root `6` at
+    `Im == -Pi`).  Each candidate is decided against the original residual: it
+    is dropped when a log argument vanishes at it (a root of the `Cancel`ed form
+    only: `Log[t^2 - 1] - Log[t - 1] == Log[2]` is `{}`) or when the residual is
+    a certainly-nonzero number (a wrong winding); otherwise it is Solve's
+    generic root, without a condition (`Solve[Log[y] - Log[b - y] == z, y]` is
+    `{{y -> (b E^z)/(1 + E^z)}}`), and `Reduce` attaches the exact condition
+    `0 == residual` at the root.  A single `Log` keeps its exact strip.  The
     exponential analogue needs no special step — the evaluator already gathers
     `Exp[a] Exp[b]/Exp[c] → E^{a+b-c}`, and a polynomial/rational in `Exp[t]`
     (e.g. `Exp[2 t] - x Exp[t] + C[1] == 0`, `Exp[t]/(x - Exp[t]) == C[1]`) is

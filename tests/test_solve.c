@@ -487,13 +487,14 @@ static void test_inverse_exp(void) {
  * for the Root/branch-heavy cases the corpus ladder cannot certify). */
 static void test_transcendental_log_exp(void) {
     /* Linear log: Log[2t] - Log[t+x] fuses to Log[2t/(t+x)], peels, solves
-     * linear -> t = -E^C1 x / (-2 + E^C1) (the reference's form of the root),
-     * on the principal Log strip. */
+     * linear -> t = -E^C1 x / (-2 + E^C1) (the reference's form of the root).
+     * Generic, with no strip: the principal strip of the fused Log is not the
+     * branch condition of Log[2t] - Log[x+t], which is a winding of the two
+     * separate logs (issue #311). */
     run_test("Solve[Log[2 t] - Log[x + t] == C[1], t]",
-             "List[List[Rule[t, ConditionalExpression["
+             "List[List[Rule[t, "
                "Times[-1, Power[E, C[1]], "
-                     "Power[Plus[-2, Power[E, C[1]]], -1], x], "
-               "Inequality[Times[-1, Pi], Less, Im[C[1]], LessEqual, Pi]]]]]");
+                     "Power[Plus[-2, Power[E, C[1]]], -1], x]]]]");
 
     /* Counts across the technique groups (deterministic). */
     run_test("Length[Solve[Log[t] + Log[x - t] == C[1], t]]", "2");         /* quadratic */

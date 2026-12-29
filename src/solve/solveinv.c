@@ -46,6 +46,7 @@
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "symtab.h"
+#include "zero_test.h"   /* zero_test_decide: a log argument vanishing at a root */
 
 /* ------------------------------------------------------------------ *
  *  Configuration.                                                     *
@@ -2212,6 +2213,7 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
      * leaves exactly one invertible head so the Log peel below can fire.
      * NULL (fewer than two fusable logs) leaves the residual unchanged. */
     Expr* fused = simp_log_fuse_all(residual, var);
+    const bool fused_logs = (fused != NULL);
     if (fused) {
         if (fused_orig) *fused_orig = residual; else expr_free(residual);
         residual = fused;
@@ -2287,6 +2289,18 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
         expr_free(iso.g); expr_free(iso.new_rhs);
         return NULL;
     }
+    /* A fused multi-log residual (issue #311): the principal strip
+     * -Pi < Im[rhs] <= Pi belongs to the fused Log[R], not to the equation
+     * as written, whose branch condition is a winding of the separate logs
+     * that no strip in the right side expresses.  Solve R == E^rhs for its
+     * candidates without it; solveinv_drive decides each one against the
+     * original residual (solveinv_fused_root_spurious). */
+    if (fused_logs && iso.head == SYM_Log) {
+        for (size_t i = 0; i < nb; i++) {
+            expr_free(branches[i].condition);
+            branches[i].condition = mk_sym("True");
+        }
+    }
 
     /* Solve each branch and wrap. */
     Expr* aggregate = NULL;
@@ -2333,19 +2347,80 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
     return aggregate;
 }
 
-/* Solve#1: Log[a] + Log[b] == Log[a b] holds only up to a multiple of
- * 2 Pi I, so a root of the fused Log[R(var)] form need not be a root of the
- * residual as written (Log[x] + Log[x - 1] == Log[2] gained x -> -1, where the
- * left side is Log[2] + 2 Pi I).  Keep a fused-path solution unless the
- * original residual at it is a number that is certainly not zero; a value that
- * stays symbolic (parameters, C[k], a ConditionalExpression) is kept as before.
- * This filter relies on PossibleZeroQ having no false negatives on a valid
- * root (project policy: PossibleZeroQ is the verifier; a false negative there
- * is a PossibleZeroQ bug to fix, not a reason to loosen this test) -- a valid
- * root misjudged nonzero would be dropped silently. */
-static bool solveinv_fused_root_spurious(Expr* orig_residual, Expr* sol) {
-    Expr* at = eval_and_free(mk_fn2("ReplaceAll", expr_copy(orig_residual), expr_copy(sol)));
+/* Solve#1 / issue #311: a root of the fused form against the equation as
+ * written.
+ *
+ * Sum_i c_i Log[f_i] == Log[Prod_i f_i^c_i] holds only up to an integer
+ * multiple of 2 Pi I, and Together/Cancel inside the fuser can remove a
+ * common factor of the f_i.  So the fused equation Log[R(var)] + g == 0 is
+ * solved for its CANDIDATES only -- the algebraic R(var) == E^-g, every root
+ * of which makes the real parts of the two sides agree (|R| = |E^-g|) -- and
+ * the original residual decides each candidate s.  It holds at s exactly when
+ *     (a) no log argument f_i vanishes at s (Log[0] is -Infinity: the root
+ *         lives only in the cancelled form -- Log[t^2 - 1] - Log[t - 1] ==
+ *         Log[2] has no root t -> 1), and
+ *     (b) the winding  Sum_i c_i Arg[f_i(s)] + Im[g]  is 0, not a nonzero
+ *         multiple of 2 Pi (Log[x] + Log[x - 1] == Log[2] gains x -> -1,
+ *         where the left side is Log[2] + 2 Pi I).
+ * Neither the strip of the fused Log nor any other half-open strip in the
+ * right side is this condition: Log[y] - Log[3 - y] has the roots y -> -3 at
+ * Im == Pi and y -> 6 at Im == -Pi.
+ *
+ * Verdict, per candidate:
+ *     REFUTED  some f_i(s) is identically zero, or the residual at s is a
+ *              number that is certainly not zero  -> the candidate is dropped;
+ *     KEPT     otherwise.  A residual that stays symbolic (parameters, C[k])
+ *              is Solve's generic root -- kept unconditionally, the
+ *              reference's answer.  Reduce attaches the exact residual
+ *              condition 0 == residual itself (reduce_eq.c,
+ *              parametric_root_condition), so its answer stays the whole
+ *              truth.
+ * The numeric test relies on PossibleZeroQ having no false negatives on a
+ * valid root (project policy: PossibleZeroQ is the verifier; a false negative
+ * there is a PossibleZeroQ bug to fix, not a reason to loosen this test). The
+ * probes run under Quiet: Log[0] - Log[0] at a refuted candidate is an
+ * internal question, not a user-facing Infinity::indet. */
+
+/* Append every Log[u] argument u of `e` that contains `var` (borrowed). */
+static void collect_log_args(const Expr* e, const Expr* var,
+                             const Expr*** out, size_t* n, size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    if (head_is(e, SYM_Log) && e->data.function.arg_count == 1
+        && contains_var(e->data.function.args[0], var)) {
+        if (*n == *cap) {
+            *cap = *cap ? 2 * *cap : 4;
+            *out = (const Expr**)realloc((void*)*out, *cap * sizeof(Expr*));
+        }
+        (*out)[(*n)++] = e->data.function.args[0];
+        return;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        collect_log_args(e->data.function.args[i], var, out, n, cap);
+}
+
+/* Quiet[ReplaceAll[e, sol]], evaluated; `sol` is a {var -> value} row. */
+static Expr* quiet_at(const Expr* e, Expr* sol) {
+    return eval_and_free(mk_fn1("Quiet",
+        mk_fn2("ReplaceAll", expr_copy((Expr*)e), expr_copy(sol))));
+}
+
+static bool solveinv_fused_root_spurious(Expr* orig_residual, Expr* var,
+                                         Expr* sol) {
+    /* (a) a log argument that vanishes identically at the candidate. */
+    const Expr** args = NULL;
+    size_t na = 0, cap = 0;
+    collect_log_args(orig_residual, var, &args, &na, &cap);
     bool spurious = false;
+    for (size_t i = 0; i < na && !spurious; i++) {
+        Expr* u = quiet_at(args[i], sol);
+        if (zero_test_decide(u) == ZERO_TEST_TRUE) spurious = true;
+        expr_free(u);
+    }
+    free((void*)args);
+    if (spurious) return true;
+
+    /* (b) the residual itself: a certainly-nonzero number is a wrong winding. */
+    Expr* at = quiet_at(orig_residual, sol);
     Expr* nq = eval_and_free(mk_fn1("NumericQ", expr_copy(at)));
     if (is_true_sym(nq) && !pzq(expr_copy(at))) spurious = true;
     expr_free(nq);
@@ -2362,7 +2437,7 @@ static Expr* solveinv_drive(Expr* equation, Expr* var, SolveInvCtx* ctx) {
         Expr** kept = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
         for (size_t i = 0; i < n; i++) {
             Expr* si = sols->data.function.args[i];
-            if (!solveinv_fused_root_spurious(orig, si)) kept[w++] = expr_copy(si);
+            if (!solveinv_fused_root_spurious(orig, var, si)) kept[w++] = expr_copy(si);
         }
         expr_free(sols);
         sols = expr_new_function(expr_new_symbol(SYM_List), kept, w);

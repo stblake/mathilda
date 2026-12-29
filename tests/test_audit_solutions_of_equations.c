@@ -25,6 +25,40 @@ static void test_solve_log_fusion(void) {
     audit_chk("Solve#1", "Solve[Log[x] == 2, x]", "{{x -> E^2}}");
 }
 
+/* Issue #311: a fused multi-log equation is decided against the equation as
+ * written, never by the strip of the fused Log.  Sum c_i Log[f_i] differs from
+ * Log[Prod f_i^c_i] by a winding 2 Pi I k, so no half-open strip in the right
+ * side is the branch condition: Log[y] - Log[3 - y] has the root -3 at
+ * Im == Pi and the root 6 at Im == -Pi. */
+static void test_solve_log_fusion_branch(void) {
+    /* symbolic right side: Solve's generic root, no borrowed strip */
+    audit_chk("#311", "Solve[Log[y] - Log[b - y] == z, y]", "{{y -> (b E^z)/(1 + E^z)}}");
+    audit_chk("#311", "Solve[Log[x] + Log[x - 1] == Log[a], x]",
+              "{{x -> 1/2 - 1/2 Sqrt[1 + 4 a]}, {x -> 1/2 + 1/2 Sqrt[1 + 4 a]}}");
+    audit_chk("#311", "Solve[Log[y] - Log[y + 1] == z, y]", "{{y -> -E^z/(-1 + E^z)}}");
+    /* both ends of the strip occur, each decided by substitution */
+    audit_chk("#311", "Solve[Log[y] - Log[3 - y] == -Log[2] + I Pi, y]", "{{y -> -3}}");
+    audit_chk("#311", "Solve[Log[y] - Log[3 - y] == Log[2] - I Pi, y]", "{{y -> 6}}");
+    audit_chk("#311", "Solve[Log[y] - Log[3 - y] == Log[2] + I Pi, y]", "{}");
+    audit_chk("#311", "Solve[Log[y] - Log[3 - y] == -Log[2] - I Pi, y]", "{}");
+    audit_true("#311", "PossibleZeroQ[(Log[y] - Log[3 - y] + Log[2] - I Pi) /. "
+                       "First[Solve[Log[y] - Log[3 - y] == -Log[2] + I Pi, y]]]");
+    /* the same by parameter substitution into the generic root */
+    audit_true("#311", "PossibleZeroQ[(Log[y] - Log[b - y] - z) /. "
+                       "First[Solve[Log[y] - Log[b - y] == z, y]] /. {b -> 3, z -> -Log[2] + I Pi}]");
+    /* a root of the cancelled fused form where a log argument vanishes */
+    audit_chk("#311", "Solve[Log[t^2 - 1] - Log[t - 1] == Log[2], t]", "{}");
+    audit_chk("#311", "Solve[Log[t^2 - a^2] - Log[t - a] == Log[2 a], t]", "{}");
+    audit_chk("#311", "Check[Solve[Log[t^2 - 1] - Log[t - 1] == Log[2], t], fired]", "{}");
+    /* a single Log keeps its exact principal strip */
+    audit_chk("#311", "Solve[Log[y] == z, y]", "{{y -> ConditionalExpression[E^z, -Pi < Im[z] <= Pi]}}");
+    audit_chk("#311", "Solve[Log[y/(b - y)] == z, y]",
+              "{{y -> ConditionalExpression[(b E^z)/(1 + E^z), -Pi < Im[z] <= Pi]}}");
+    /* Reduce carries the exact branch condition: the residual at the root */
+    audit_chk("#311", "Reduce[Log[y] - Log[b - y] == z, y]",
+              "0 == -z + Log[(b E^z)/(1 + E^z)] - Log[b - (b E^z)/(1 + E^z)] && y == (b E^z)/(1 + E^z)");
+}
+
 /* FindInstance#1 / #2: under Modulus -> p an equation holds in Z/pZ. */
 static void test_findinstance_modulus(void) {
     audit_chk("FindInstance#1", "FindInstance[x^2 == 2, x, Modulus -> 7]", "{{x -> 3}}");
@@ -225,6 +259,7 @@ int main(void) {
     audit_init();
     TEST(test_root_multiplicity);
     TEST(test_solve_log_fusion);
+    TEST(test_solve_log_fusion_branch);
     TEST(test_findinstance_modulus);
     TEST(test_reduce_inexact_roots);
     TEST(test_solvealways_transcendental);
