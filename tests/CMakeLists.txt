@@ -1178,6 +1178,7 @@ set(COMMON_SRC
     ../src/calculus/integrate_logbyparts.c
     ../src/calculus/integrate_newton_leibniz.c
     ../src/calculus/integrate_symmetry.c
+    ../src/calculus/integrate_logsubst.c
     ../src/calculus/integrate_glasser.c
     ../src/calculus/integrate_piecewise.c
     ../src/calculus/integrate_beta.c
@@ -4445,6 +4446,15 @@ else()
     target_link_libraries(integrate_symmetry_tests gmp m)
 endif()
 add_test(NAME integrate_symmetry_tests COMMAND integrate_symmetry_tests)
+
+add_executable(integrate_logsubst_tests test_integrate_logsubst.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_logsubst_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(integrate_logsubst_tests gmp m ${ECM_LIB})
+else()
+    target_link_libraries(integrate_logsubst_tests gmp m)
+endif()
+add_test(NAME integrate_logsubst_tests COMMAND integrate_logsubst_tests)
 
 add_executable(integrate_glasser_tests test_integrate_glasser.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_glasser_tests PRIVATE ../src)

@@ -5292,6 +5292,62 @@ before any algebra. Its probes (`Apart`, `Simplify`, `Limit`, the integral of
 `tests/test_integrate_glasser.c`, each value cross-checked numerically (the
 `Tan`/`Cot` members by a Richardson-extrapolated sum over periods).
 
+### Logarithmic substitution (issue #257)
+
+An improper integral of a function of `Log[x]` times monomials,
+
+    Integrate[x^p G(Log[c x^q]), {x, a, b}],   a = 0 or b = Infinity,
+
+is evaluated by the exact change of variables `x = x0 E^(sigma t)`, anchored at
+the finite end so that the new range starts at `t = 0`
+(`src/calculus/integrate_logsubst.c`; `Integrate\`LogSubstitution[f, {x, a, b}]`,
+optionally `Assumptions -> cond`):
+
+| Interval | Substitution | New range |
+|---|---|---|
+| `[a, Infinity)`, `a > 0` | `x = a E^t` | `[0, Infinity)` |
+| `(0, b]`, `b > 0` | `x = b E^-t` | `[0, Infinity)` |
+| `(0, Infinity)` | `x = E^t` | `(-Infinity, Infinity)` |
+
+The integral becomes a Laplace-type integral in `t` (a Gaussian, for the
+log-normal family on the whole line), handed back to `Integrate`, so the
+Mellin, Gaussian and Newton-Leibniz stages close it with their convergence
+conditions. The class: `x^p` is any sum of monomial factors (`p` free of `x`,
+symbolic allowed), `G` any expression in logarithms `Log[c x^q]` with `c > 0`
+and `q` real numbers. Every step is exact: `Log[x] -> Log[x0] + sigma t` is an
+identity of values, `x^p -> x0^p E^(sigma p t)` holds for every complex `p`
+because both factors are positive reals, and `(k t)^r -> k^r t^r` (with
+`(-1)^r` for `k < 0`) is taken only on `t >= 0`. An integrand with `x` anywhere
+else (`1 + x`, `E^x`, `Log[1 + x]`, `Log[-x]`) or a proper interval is declined
+at once. A transformed integral proved divergent reports `Integrate::idiv` under
+the user's integral. Under `Automatic` the stage runs after Newton-Leibniz, so
+an integral that stage closes keeps its form; it nests at most twice (a
+`Log[Log[x]]` integrand substitutes twice).
+
+| Input | Result |
+|---|---|
+| `Integrate[Log[u]^k/u^2, {u, 1, Infinity}]` | `ConditionalExpression[Gamma[1 + k], Re[k] > -1]` |
+| `Integrate[Log[x]^k x^a, {x, 0, 1}]` | `ConditionalExpression[(-1)^k (1 + a)^(-1 - k) Gamma[1 + k], Re[k] > -1 && Re[a] > -1]` |
+| `Integrate[Log[x]^k/x^2, {x, 2, Infinity}]` | `Gamma[1 + k, Log[2]]` |
+| `Integrate[Sin[Log[x]]/x^2, {x, 1, Infinity}]` | `1/2` |
+| `Integrate[Log[Log[x]]/x^2, {x, 1, Infinity}]` | `-EulerGamma` |
+| `Integrate[x^p Exp[-Log[x]^2], {x, 0, Infinity}]` | `E^(1/4 (1 + p)^2) Sqrt[Pi]` |
+
+**`Gamma[a, 0]` in a definite result.** For a symbolic `a` this is the
+incomplete gamma at its branch point: `Gamma[a]` when `Re[a] > 0`, a divergent
+integral otherwise. Newton-Leibniz (the antiderivative `-Gamma[a, t]` at
+`t = 0`) and the G&R table produced it with no condition, even under
+assumptions refuting convergence. The definite dispatcher now rewrites each
+occurrence to `Gamma[a]` under `Re[a] > 0`, decided against the assumptions:
+proved gives the bare value, refuted gives no value, otherwise a
+`ConditionalExpression`.
+
+**Mellin strips on `Re s`.** The half-line Mellin engine states its convergence
+strip on the real part of the Mellin variable and the decay condition of an
+exponential kernel on `Re` of its rate, as `Integrate[x^(s-1) E^(-a x), {x, 0,
+Infinity}]` = `ConditionalExpression[Gamma[s]/a^s, Re[s] > 0 && Re[a] > 0]`.
+The previous `s > 0` was False at a complex `s` where the integral exists.
+
 ### Complex line / contour integration
 
 When a `{x, a, b}` spec has a **non-real endpoint**, or when a spec lists more

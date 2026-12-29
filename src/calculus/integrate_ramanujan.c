@@ -362,8 +362,8 @@ static bool contains_head_name(const Expr* e, const char* name) {
  * A comparison such as -c > 0 is only meaningful for a real c, so the real and
  * imaginary parts are separated first: a numeric c is decided outright, a
  * symbolic c = I r (r free of I) is the oscillatory case under r real and
- * nonzero, and any other symbolic c keeps the decay rate -c > 0, phrased so
- * that a weak assumption such as a > 0 discharges it. */
+ * nonzero, and any other symbolic c keeps the decay rate Re(-c) > 0, which a
+ * weak assumption such as a > 0 discharges through Refine. */
 static Expr* exp_kernel_strip(const Expr* c, const Expr* sv, long n) {
     Expr* nq = ev1("NumericQ", cp(c));
     bool numeric = sym_is_true(nq);
@@ -389,7 +389,9 @@ static Expr* exp_kernel_strip(const Expr* c, const Expr* sv, long n) {
                          mk_fn2("Unequal", cp(r), mk_int(0))),
                     And2(Gt(cp(sv), mk_int(0)), Lt(cp(sv), mk_int(n))));
     expr_free(r);
-    return And2(Gt(cp(sv), mk_int(0)), Gt(Neg(cp(c)), mk_int(0)));
+    /* Decay: Re(-c) > 0, stated on the real part so the carried condition is
+     * right for a complex rate (Refine discharges it under a > 0). */
+    return And2(Gt(cp(sv), mk_int(0)), Gt(mk_fn1("Re", Neg(cp(c))), mk_int(0)));
 }
 
 /* Exp[c x], Re(c) < 0:  M = e^{c0} Gamma(sv) (-c)^(-sv),  0 < Re sv. */
@@ -1913,6 +1915,30 @@ static Expr* discharge_strip(Expr* pred, Expr* as) {
     return ps;                                  /* genuine residual, carried whole */
 }
 
+/* Every occurrence of the subtree s in e replaced by Re[s] (consumes e); e
+ * unchanged when s is numeric (Re is the identity on a real number, and a
+ * numeric strip is decided outright). */
+static Expr* re_subst_rec(const Expr* e, const Expr* s) {
+    if (expr_eq((Expr*)e, (Expr*)s)) return mk_fn1("Re", cp(s));
+    if (e->type != EXPR_FUNCTION) return cp(e);
+    size_t n = e->data.function.arg_count;
+    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) args[i] = re_subst_rec(e->data.function.args[i], s);
+    Expr* r = expr_new_function(cp(e->data.function.head), args, n);
+    free(args);
+    return r;
+}
+static Expr* strip_on_real_part(Expr* P, const Expr* s) {
+    if (!P || !s) return P;
+    Expr* nq = ev1("NumericQ", cp(s));
+    bool numeric = sym_is(nq, "True");
+    if (nq) expr_free(nq);
+    if (numeric) return P;
+    Expr* r = re_subst_rec(P, s);
+    expr_free(P);
+    return r;
+}
+
 /* Value of Integrate[term, {x, 0, Infinity}], or NULL if the term is out of
  * scope or provably divergent.  On success the convergence strip, reduced under
  * `assumptions`, is returned via *cond_out: NULL if it is discharged (proved
@@ -1949,6 +1975,14 @@ static Expr* mellin_term_core(Expr* term, const Expr* x, Expr* assumptions,
     }
     /* Reduce the strip against the assumptions.  True -> discharged; False ->
      * provably divergent (decline); otherwise carry it as a residual. */
+    /* The strip is a condition on Re s (the recognizers write it on s itself,
+     * the engine's real-by-default convention).  State it on Re s, so a
+     * carried ConditionalExpression is correct for a complex parameter too:
+     * x^k E^-x converges for Re[k] > -1, and `k > -1` is False at k = I where
+     * the integral exists.  Real assumptions still discharge it (Refine maps
+     * Re[k] -> k under k > 0).  Scale conditions (lam > 0) do not contain s
+     * and are untouched. */
+    P = strip_on_real_part(P, s);
     Expr* Ps = discharge_strip(cp(P), assumptions);
     expr_free(P);
     if (sym_is(Ps, "False")) {

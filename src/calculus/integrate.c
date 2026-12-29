@@ -56,6 +56,7 @@
 #include "integrate_dirac.h"
 #include "integrate_diffunderint.h"
 #include "integrate_ramanujan.h"
+#include "integrate_logsubst.h"
 #include "integrate_intrep.h"
 #include "integrate_converge.h"
 #include "integrate_series.h"
@@ -1788,6 +1789,102 @@ static bool result_has_singular_value(const Expr* e) {
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (result_has_singular_value(e->data.function.args[i])) return true;
     return false;
+}
+
+/* ---- Gamma[a, 0]: the incomplete gamma at its branch point --------------
+ *
+ * Several stages produce Gamma[a, 0] for a symbolic a: Newton-Leibniz
+ * evaluates the antiderivative -Gamma[a, t] of t^(a-1) E^-t at t = 0, and the
+ * G&R table instantiates Gamma[nu, mu u] at u = 0.  As a value it is
+ * Gamma[a] exactly when Re[a] > 0 -- the integral converges at the endpoint --
+ * and the integral DIVERGES otherwise; left as is it states neither, and it
+ * was returned even under Assumptions refuting convergence
+ * (Integrate[t^k E^-t, {t, 0, Infinity}, Assumptions -> k < -1]).  Each such
+ * occurrence is rewritten to Gamma[a] under the condition Re[a] > 0, decided
+ * against the assumptions: proved -> the bare value, refuted -> no value
+ * (NULL: the integral diverges), open -> a ConditionalExpression stating it.
+ * A numeric a is left alone (Gamma[a, 0] evaluates itself there). */
+static Expr* gz_rewrite(const Expr* e, Expr** conds, size_t* nc, size_t cap) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    if (n == 2 && e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Gamma &&
+        e->data.function.args[1]->type == EXPR_INTEGER &&
+        e->data.function.args[1]->data.integer == 0 && *nc < cap) {
+        Expr* a = e->data.function.args[0];
+        Expr* nq = eval_and_free(expr_new_function(expr_new_symbol(SYM_NumericQ),
+                                     (Expr*[]){ expr_copy(a) }, 1));
+        bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+        if (nq) expr_free(nq);
+        if (!numeric) {
+            Expr* a2 = gz_rewrite(a, conds, nc, cap);
+            if (*nc < cap) {
+                Expr* re = expr_new_function(expr_new_symbol(SYM_Re),
+                                             (Expr*[]){ expr_copy(a2) }, 1);
+                conds[(*nc)++] = expr_new_function(expr_new_symbol(SYM_Greater),
+                                     (Expr*[]){ re, expr_new_integer(0) }, 2);
+                return expr_new_function(expr_new_symbol(SYM_Gamma),
+                                         (Expr*[]){ a2 }, 1);
+            }
+            return expr_new_function(expr_copy(e->data.function.head),
+                                     (Expr*[]){ a2, expr_new_integer(0) }, 2);
+        }
+    }
+    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++)
+        args[i] = gz_rewrite(e->data.function.args[i], conds, nc, cap);
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), args, n);
+    free(args);
+    return r;
+}
+
+/* Consumes r; returns the resolved value, or NULL when the assumptions refute
+ * convergence.  See the block comment above. */
+static Expr* definite_resolve_gamma_at_zero(Expr* r, Expr* assumptions) {
+    Expr* conds[16];
+    size_t nc = 0;
+    Expr* v = gz_rewrite(r, conds, &nc, 16);
+    if (nc == 0) { expr_free(v); return r; }
+    Expr* cond = nc == 1 ? conds[0]
+                         : expr_new_function(expr_new_symbol(SYM_And), conds, nc);
+    Expr* sc = eval_and_free(assumptions
+        ? expr_new_function(expr_new_symbol(SYM_Simplify),
+                            (Expr*[]){ cond, expr_copy(assumptions) }, 2)
+        : expr_new_function(expr_new_symbol(SYM_Simplify), (Expr*[]){ cond }, 1));
+    if (sc && assumptions && !(sc->type == EXPR_SYMBOL &&
+                               (sc->data.symbol.name == SYM_True ||
+                                sc->data.symbol.name == SYM_False))) {
+        Expr* rf = eval_and_free(expr_new_function(expr_new_symbol(SYM_Refine),
+                                     (Expr*[]){ expr_copy(sc), expr_copy(assumptions) }, 2));
+        if (rf && rf->type == EXPR_SYMBOL &&
+            (rf->data.symbol.name == SYM_True || rf->data.symbol.name == SYM_False)) {
+            expr_free(sc); sc = rf;
+        } else if (rf) expr_free(rf);
+    }
+    if (!sc) { expr_free(v); return r; }
+    if (sc->type == EXPR_SYMBOL && sc->data.symbol.name == SYM_False) {
+        expr_free(sc); expr_free(v); expr_free(r);
+        return NULL;
+    }
+    expr_free(r);
+    if (sc->type == EXPR_SYMBOL && sc->data.symbol.name == SYM_True) {
+        expr_free(sc);
+        return eval_and_free(v);
+    }
+    Expr* out;
+    if (v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL &&
+        v->data.function.head->data.symbol.name == SYM_ConditionalExpression &&
+        v->data.function.arg_count == 2) {
+        Expr* both = expr_new_function(expr_new_symbol(SYM_And),
+                         (Expr*[]){ expr_copy(v->data.function.args[1]), sc }, 2);
+        out = expr_new_function(expr_new_symbol(SYM_ConditionalExpression),
+                  (Expr*[]){ expr_copy(v->data.function.args[0]), both }, 2);
+        expr_free(v);
+    } else {
+        out = expr_new_function(expr_new_symbol(SYM_ConditionalExpression),
+                                (Expr*[]){ v, sc }, 2);
+    }
+    return eval_and_free(out);
 }
 
 static Expr* gr_run(Expr* call, const char* engine_head) {
@@ -5693,6 +5790,15 @@ static Expr* integrate_definite(Expr* res) {
             if (!r && mech == METHOD_RATIONAL_LOG)
                 r = integrate_ratlogpow_try(cur, x, a, b, assumptions);
             DEFINITE_STOP_IF_DIVERGENT();
+            /* Logarithmic substitution x = E^(+-t) (issue #257): an improper
+             * x^p G(Log[x]) on [a, Infinity) or (0, b] is exactly a Laplace-type
+             * integral in t on a half line (on the whole line for (0, Infinity)),
+             * which the Mellin, Gaussian and FTC stages close with their
+             * convergence conditions.  After Newton-Leibniz, so the integrals it
+             * already closes keep their form; its structural gate declines any
+             * integrand with x outside a logarithm or a monomial at once. */
+            if (!r && !has_undef && !principal_value && mech == METHOD_AUTOMATIC)
+                r = integrate_logsubst_try(cur, x, a, b, assumptions);
             /* Differentiation under the integral sign: last resort under
              * Automatic (parameter-dependent improper/periodic integrals that
              * residue and FTC cannot close), or the pinned mechanism.  Skipped
@@ -5742,6 +5848,7 @@ static Expr* integrate_definite(Expr* res) {
              * is always wrong -- discard it and leave the integral unevaluated
              * rather than return an expression in the dummy variable. */
             if (r && depends_on_var(r, x)) { expr_free(r); r = NULL; }
+            if (r) r = definite_resolve_gamma_at_zero(r, assumptions);
         }
         expr_free(cur);
         if (!r) { expr_free(range_as); return NULL; }
@@ -9751,6 +9858,7 @@ void integrate_init(void) {
     /* Origin-symmetry reduction: Integrate`Symmetry (odd -> 0, even -> 2 half).
      * Tried first in the definite dispatch. */
     integrate_symmetry_init();
+    integrate_logsubst_init();
 
     /* Glasser's Master Theorem over the whole line: Integrate`Glasser. */
     integrate_glasser_init();
