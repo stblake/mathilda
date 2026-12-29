@@ -757,6 +757,26 @@ static bool expr_mentions_symbol(const Expr* e, const char* name) {
     return false;
 }
 
+/* Does e mention the symbol algebraically -- outside the argument of a
+ * real-part head (Re, Im, Abs, Arg, Conjugate)?  Im[x] > 0 says nothing about
+ * x being real (it says the opposite); reading it as "x is real" made the
+ * context contradictory (Im[x] = 0), and a contradictory context entails
+ * everything: Refine[Im[x] < 0, Im[x] > 0] was True. */
+static bool mentions_algebraically(const Expr* e, const char* name) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name || strcmp(e->data.symbol.name, name) == 0;
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h && h->type == EXPR_SYMBOL &&
+        (h->data.symbol.name == SYM_Re || h->data.symbol.name == SYM_Im ||
+         h->data.symbol.name == SYM_Abs || h->data.symbol.name == SYM_Arg ||
+         h->data.symbol.name == SYM_Conjugate))
+        return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mentions_algebraically(e->data.function.args[i], name)) return true;
+    return false;
+}
+
 bool prov_re(const AssumeCtx* ctx, const Expr* x) {
     if (!x) return false;
     if (x->type == EXPR_INTEGER || x->type == EXPR_BIGINT || x->type == EXPR_REAL) return true;
@@ -785,7 +805,7 @@ bool prov_re(const AssumeCtx* ctx, const Expr* x) {
         if (x->type == EXPR_SYMBOL) {
             for (size_t i = 0; i < ctx->count; i++)
                 if (fact_is_inequality(ctx->facts[i]) &&
-                    expr_mentions_symbol(ctx->facts[i], x->data.symbol.name))
+                    mentions_algebraically(ctx->facts[i], x->data.symbol.name))
                     return true;
         }
     }

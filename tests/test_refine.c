@@ -321,9 +321,25 @@ static void test_refine_unconstrained_symbols_not_real(void) {
     check("Block[{$Assumptions = p > 0}, Simplify[a^2 >= 0]]", "a^2 >= 0");
 }
 
+/* Assumptions about Re / Im / Abs parts constrain the parts, never make the
+ * symbol real (v0.7551): each of these used to "entail" anything through a
+ * contradictory context. */
+static void test_refine_complex_part_assumptions(void) {
+    check("Refine[Im[x] < 0, Im[x] != 0]", "Im[x] < 0");
+    check("Refine[Im[x] < 0, Im[x] > 0]", "False");
+    check("Refine[Im[x] == 0, Abs[x] < 1]", "Im[x] == 0");
+    check("Refine[Element[b, Reals], c > Abs[b]]", "Element[b, Reals]");
+    /* the parts' relations are kept */
+    check("Refine[Re[b] < c, c > Abs[b]]", "True");
+    check("Refine[Abs[Re[b]] < c, c > Abs[b]]", "True");
+    check("Refine[Abs[b/c] < 1, c > Abs[b]]", "True");
+    check("Refine[x > 0, x > 1]", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_refine_complex_part_assumptions);
     TEST(test_refine_zero_power);
     TEST(test_refine_unconstrained_symbols_not_real);
     TEST(test_refine_arg_complex);

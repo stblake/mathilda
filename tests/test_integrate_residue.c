@@ -782,11 +782,14 @@ static void test_hyperbolic_strip(void) {
              "Assumptions -> Element[a,Reals] && b>0, Method -> \"Residue\"]}, "
              "{FreeQ[r, Integrate], Chop[N[(r - Pi a (a^2+4 b^2) Csch[Pi a/(2 b)]/(6 b^4)) "
              "/. {a->13/10, b->9/10}]]}]", "{True, 0}");
-    /* Multi-exponential numerator over a double pole (Sin*Sinh, an even integrand):
+    /* Multi-exponential numerator over a double pole (Sin*Sinh, an even integrand).
+     * b real is stated: c > Abs[b] alone does not make b real (it used to,
+     * unsoundly, through Refine; the method's derivation needs it -- a
+     * complex b with c > Abs[b] is an open capability, tasks/todo.md):
      * the closed form is a correct Csc-sum (unsimplified, like the order-1 Sin*Sinh
      * case), pinned numerically against 2 Integrate[.,{0,Inf}]. */
     check_eq("With[{r = Integrate[Sin[a x] Sinh[b x]/Cosh[c x]^2, {x,-Infinity,Infinity}, "
-             "Assumptions -> c > Abs[b] && a > 0, Method -> \"Residue\"]}, "
+             "Assumptions -> c > Abs[b] && a > 0 && Element[b, Reals], Method -> \"Residue\"]}, "
              "{FreeQ[r, Integrate], Chop[N[(r - 237884/1000000) /. {a->13/10, b->9/10, c->19/10}], 10^-5]}]",
              "{True, 0}");
 }

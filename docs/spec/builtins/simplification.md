@@ -1095,6 +1095,15 @@ Out[2]= Cos[x]^2 + Sin[x]^2
 
 **Audit wave 4.** An assumption `x == c` with c a numeric quantity substitutes c for x (`Refine[Sqrt[x^2], x == -3]` is 3).
 
+**Complex parts (v0.7551).** Assumptions about `Re`, `Im`, `Abs` and `Arg` of a
+symbol constrain those parts, not the symbol's realness:
+- `Refine[Im[x] < 0, Im[x] > 0]` is `False`.
+- `Refine[Im[x] == 0, Abs[x] < 1]` stays undecided.
+- `c > Abs[b]` does not make `b` real.
+
+The parts' relations are kept, so `Refine[Re[b] < c, c > Abs[b]]` is `True`
+(`-Abs[u] <= Re[u], Im[u] <= Abs[u]`, `Re^2 + Im^2 == Abs^2`).
+
 Gives the form an expression would take if its symbols satisfied the assumptions.
 
 - `Refine[expr, assum]` — gives the form of `expr` obtained if the symbols in it

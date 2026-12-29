@@ -392,9 +392,86 @@ static int reduce_entail_predicate(const Expr* A, const Expr* P,
 typedef struct { Expr* part[RF_PARTS_MAX]; Expr* sym[RF_PARTS_MAX]; size_t n;
                  bool over; } RfParts;
 
+static Expr* rf_abstract_parts(const Expr* e, const AssumeCtx* ctx, RfParts* P);
+
+static bool rf_is_part_head(const char* h) {
+    return h == SYM_Re || h == SYM_Im || h == SYM_Abs || h == SYM_Arg;
+}
+
+/* Exact structural rewrites of a part before it is abstracted, so that parts of
+ * products and sums meet the parts of their factors: Abs[p q] = Abs[p] Abs[q];
+ * Re / Im distribute over Plus and pull out a known-real factor; Re / Abs / Im
+ * of a part (itself real) are the part / its Abs / 0.  NULL when none applies.
+ * Without them c > Abs[b] proved neither Abs[b/c] < 1 nor Abs[Re[b]] < c. */
+static Expr* rf_part_normalize(const Expr* e, const AssumeCtx* ctx, RfParts* P) {
+    const char* h = head_name(e);
+    if (!rf_is_part_head(h) || e->data.function.arg_count != 1) return NULL;
+    const Expr* w = e->data.function.args[0];
+    const char* wh = head_name(w);
+    if (wh && rf_is_part_head(wh) && w->data.function.arg_count == 1) {
+        if (h == SYM_Im) return expr_new_integer(0);
+        Expr* in = rf_abstract_parts(w, ctx, P);         /* a real quantity */
+        if (h == SYM_Re) return in;
+        return expr_new_function(expr_new_symbol(h), (Expr*[]){ in }, 1);
+    }
+    if (h == SYM_Abs && wh == SYM_Times) {
+        size_t n = w->data.function.arg_count;
+        Expr** a = malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) {
+            Expr* ab = expr_new_function(expr_new_symbol(SYM_Abs),
+                           (Expr*[]){ expr_copy(w->data.function.args[i]) }, 1);
+            a[i] = rf_abstract_parts(ab, ctx, P);
+            expr_free(ab);
+        }
+        Expr* r = expr_new_function(expr_new_symbol(SYM_Times), a, n);
+        free(a);
+        return r;
+    }
+    if ((h == SYM_Re || h == SYM_Im) && wh == SYM_Plus) {
+        size_t n = w->data.function.arg_count;
+        Expr** a = malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) {
+            Expr* pt = expr_new_function(expr_new_symbol(h),
+                           (Expr*[]){ expr_copy(w->data.function.args[i]) }, 1);
+            a[i] = rf_abstract_parts(pt, ctx, P);
+            expr_free(pt);
+        }
+        Expr* r = expr_new_function(expr_new_symbol(SYM_Plus), a, n);
+        free(a);
+        return r;
+    }
+    if ((h == SYM_Re || h == SYM_Im) && wh == SYM_Times) {
+        /* pull out the factors known real */
+        size_t n = w->data.function.arg_count, nr = 0;
+        for (size_t i = 0; i < n; i++)
+            if (assume_vars_real(ctx, w->data.function.args[i])) nr++;
+        if (nr == 0 || nr == n) return NULL;
+        Expr** re = malloc(n * sizeof(Expr*));
+        Expr** cx = malloc(n * sizeof(Expr*));
+        size_t a = 0, b = 0;
+        for (size_t i = 0; i < n; i++) {
+            if (assume_vars_real(ctx, w->data.function.args[i])) re[a++] = expr_copy(w->data.function.args[i]);
+            else cx[b++] = expr_copy(w->data.function.args[i]);
+        }
+        Expr* inner = b == 1 ? cx[0] : expr_new_function(expr_new_symbol(SYM_Times), cx, b);
+        Expr* pt = expr_new_function(expr_new_symbol(h), (Expr*[]){ inner }, 1);
+        re[a++] = rf_abstract_parts(pt, ctx, P);
+        expr_free(pt);
+        Expr* r = expr_new_function(expr_new_symbol(SYM_Times), re, a);
+        free(re); free(cx);
+        return r;
+    }
+    return NULL;
+}
+
 static Expr* rf_abstract_parts(const Expr* e, const AssumeCtx* ctx, RfParts* P) {
     if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
     const char* h = head_name(e);
+    if (rf_is_part_head(h) && e->data.function.arg_count == 1 &&
+        !assume_vars_real(ctx, e->data.function.args[0])) {
+        Expr* nr = rf_part_normalize(e, ctx, P);
+        if (nr) return nr;
+    }
     if ((h == SYM_Re || h == SYM_Im || h == SYM_Abs || h == SYM_Arg) &&
         e->data.function.arg_count == 1 &&
         !assume_vars_real(ctx, e->data.function.args[0])) {
@@ -423,6 +500,12 @@ static int refine_decide_over_reals(const Expr* P, const AssumeCtx* ctx,
     if (assume_vars_real(ctx, P)) return reduce_entail_predicate(Aconj, P, "Reals", b);
     RfParts parts; parts.n = 0; parts.over = false;
     Expr* Q = rf_abstract_parts(P, ctx, &parts);
+    /* The assumptions go through the SAME abstraction: a fact about a part
+     * (Im[x] != 0) must constrain the part's fresh symbol.  Left as written,
+     * it was read over the Reals with x real -- Im[x] != 0 is then 0 != 0, an
+     * unsatisfiable context that "entailed" everything (Refine[Im[x] < 0,
+     * Im[x] != 0] gave True). */
+    Expr* Aabs = (Aconj && parts.n > 0) ? rf_abstract_parts(Aconj, ctx, &parts) : NULL;
     int r = -1;
     if (parts.n > 0 && !parts.over) {
         /* The context with the fresh symbols declared real. */
@@ -440,13 +523,42 @@ static int refine_decide_over_reals(const Expr* P, const AssumeCtx* ctx,
         AssumeCtx* c2 = assume_ctx_from_expr(all);
         expr_free(all);
         if (c2 && assume_vars_real(c2, Q)) {
-            Expr* A2 = expr_copy((Expr*)Aconj);
+            Expr* A2 = expr_copy(Aabs ? Aabs : (Expr*)Aconj);
             for (size_t i = 0; i < parts.n; i++) {
                 const char* ph = head_name(parts.part[i]);
                 Expr* s = parts.sym[i];
                 if (ph == SYM_Abs)
                     A2 = combine_and(A2, expr_new_function(expr_new_symbol(SYM_GreaterEqual),
                              (Expr*[]){ expr_copy(s), expr_new_integer(0) }, 2));
+                else if (ph == SYM_Re || ph == SYM_Im) {
+                    /* -Abs[u] <= Re[u], Im[u] <= Abs[u] for a part of the
+                     * same u: the abstraction must keep the parts' relation,
+                     * or c > Abs[b] no longer gives Re[b] < c.  With all three,
+                     * Re[u]^2 + Im[u]^2 == Abs[u]^2. */
+                    const Expr* u = parts.part[i]->data.function.args[0];
+                    for (size_t j = 0; j < parts.n; j++) {
+                        if (head_name(parts.part[j]) != SYM_Abs ||
+                            !expr_eq((Expr*)parts.part[j]->data.function.args[0], (Expr*)u)) continue;
+                        Expr* A = parts.sym[j];
+                        A2 = combine_and(A2, expr_new_function(expr_new_symbol(SYM_LessEqual),
+                                 (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
+                                     (Expr*[]){ expr_new_integer(-1), expr_copy(A) }, 2),
+                                     expr_copy(s) }, 2));
+                        A2 = combine_and(A2, expr_new_function(expr_new_symbol(SYM_LessEqual),
+                                 (Expr*[]){ expr_copy(s), expr_copy(A) }, 2));
+                        if (ph == SYM_Re) {
+                            for (size_t m = 0; m < parts.n; m++) {
+                                if (head_name(parts.part[m]) != SYM_Im ||
+                                    !expr_eq((Expr*)parts.part[m]->data.function.args[0], (Expr*)u)) continue;
+                                Expr* sq = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(s), expr_new_integer(2) }, 2),
+                                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(parts.sym[m]), expr_new_integer(2) }, 2) }, 2);
+                                A2 = combine_and(A2, expr_new_function(expr_new_symbol(SYM_Equal), (Expr*[]){ sq,
+                                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(A), expr_new_integer(2) }, 2) }, 2));
+                            }
+                        }
+                    }
+                }
                 else if (ph == SYM_Arg)
                     A2 = combine_and(A2, expr_new_function(expr_new_symbol(SYM_And),
                              (Expr*[]){
@@ -463,6 +575,7 @@ static int refine_decide_over_reals(const Expr* P, const AssumeCtx* ctx,
     }
     for (size_t i = 0; i < parts.n; i++) { expr_free(parts.part[i]); expr_free(parts.sym[i]); }
     expr_free(Q);
+    if (Aabs) expr_free(Aabs);
     return r;
 }
 
