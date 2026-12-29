@@ -243,9 +243,22 @@ void test_implies_evaluation() {
     assert_eval_eq("Implies[p, q]", "Implies[p, q]", 0);      /* stays symbolic */
 }
 
+/* !!a is a, and the shared inner node is left intact: Not used to steal the
+ * inner Not's argument in place, corrupting every other holder of that node
+ * (Refine[!(a > 1 && a > 2), a > 0] then walked Not[NULL] and segfaulted). */
+void test_not_double_negation_shared() {
+    assert_eval_eq("Not[Not[p]]", "p", 0);
+    assert_eval_eq("With[{x = !(a > 1 && b > 2)}, {x, !x, x}]",
+                   "{!(a > 1 && b > 2), a > 1 && b > 2, !(a > 1 && b > 2)}", 0);
+    assert_eval_eq("Refine[!(a > 1 || a > 2), Element[a, Reals]]", "!(a > 1 || a > 2)", 0);
+    assert_eval_eq("Refine[!(a > 1 && a > 2), a > 0]", "!(a > 1 && a > 2)", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
+
+    TEST(test_not_double_negation_shared);
 
     TEST(test_xor_evaluation);
     TEST(test_equivalent_evaluation);

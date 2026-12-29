@@ -24,9 +24,12 @@ Expr* builtin_not(Expr* res) {
         const char* h = arg->data.function.head->data.symbol.name;
         size_t n = arg->data.function.arg_count;
         if (h == SYM_Not && n == 1) {
-            Expr* inner = arg->data.function.args[0];
-            arg->data.function.args[0] = NULL;
-            return inner;
+            /* A reference, not a steal: the inner Not node may be shared
+             * (expr_copy is a refcount bump), and nulling its argument
+             * corrupted every other holder -- Refine[!(a > 1 && a > 2), a > 0]
+             * built Not[P] from a shared P = Not[...] and then walked P as
+             * Not[NULL] (segfault). */
+            return expr_copy(arg->data.function.args[0]);
         }
         const char* flip = NULL;
         if (n == 2) {
