@@ -1537,10 +1537,90 @@ static void test_review_complex_direction(void) {
     check("Limit[Exp[x], x -> ComplexInfinity]", "Indeterminate");
 }
 
+/* The input stays unevaluated (head Limit): undecided, never a guess. */
+static void check_held(const char* input) {
+    Expr* e = parse_expression(input);
+    ASSERT_MSG(e != NULL, "Failed to parse: %s", input);
+    Expr* v = evaluate(e);
+    char* got = expr_to_string(v);
+    ASSERT_MSG(v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL &&
+               strcmp(v->data.function.head->data.symbol.name, "Limit") == 0,
+               "Expected %s to stay unevaluated, got %s", input, got);
+    free(got);
+    expr_free(v);
+    expr_free(e);
+}
+
+/* Adversarial review 2026-12-29, Limit W3-W10, W12-W14, H1/H2.  Truths
+ * derived by hand: on a real approach the variable is real (Re[x] = x),
+ * |c^h| = |c|^h for real h, so Abs[2^n/n]^(1/n) -> 2 and Abs[x^n/n]^(1/n)
+ * -> Abs[x]; (x^n)^(1/n) -> Abs[x], not x (the phase Arg[x^n]/n -> 0), so
+ * the old answer x was wrong and the limit is now held.  Wrong values that
+ * are now held: L'Hospital on an oscillating derivative ratio (x/(x +
+ * Sin[x]) -> 1 by squeeze, not an Interval), squeeze with a negative-power
+ * bound (1/(x Sin[x] + 1/x) = x at x = k Pi), Gruntz on Sec/Csc of a
+ * divergent argument (poles accumulate) and on Gamma at -Infinity. */
+static void test_review_limit_batch2(void) {
+    check("Limit[Re[x]/x, x -> Infinity]", "1");
+    check("Limit[Exp[Re[x]]/x, x -> Infinity]", "Infinity");
+    check("Limit[Conjugate[x]/x, x -> Infinity]", "1");
+    check("Limit[Exp[Re[x]/x], x -> Infinity]", "E");
+    check("Limit[Im[x]/x, x -> 0]", "0");
+    check("Limit[Conjugate[z]/z, z -> 0]", "1");
+    check("Limit[Abs[2^x]/x, x -> Infinity]", "Infinity");
+    check("Limit[Abs[2^n]^(1/n), n -> Infinity]", "2");
+    check("Limit[Abs[(-2)^x]^(1/x), x -> Infinity]", "2");
+    check("Limit[Abs[Exp[-x^2]]^(1/x), x -> Infinity]", "0");
+    check_equiv("Limit[Abs[x!]^(1/x)/x, x -> Infinity]", "1/E");
+    check_held("Limit[Log[Abs[Sin[x]]]/x, x -> Infinity]");
+    check("Limit[Abs[x^n/n]^(1/n), n -> Infinity]", "Abs[x]");
+    check("Limit[Abs[2^n/n]^(1/n), n -> Infinity]", "2");
+    check("Limit[Abs[(1/3)^n/n]^(1/n), n -> Infinity]", "1/3");
+    check("Limit[Abs[2^n/n]^(2/n), n -> Infinity]", "4");
+    check("Limit[Abs[x^(2 n)/n]^(1/n), n -> Infinity]", "Abs[x]^2");
+    check_held("Limit[(x^n)^(1/n), n -> Infinity]");
+    check_held("Limit[Log[x^n]/n, n -> Infinity]");
+    check("Limit[Sqrt[4 + (-1/2)^n], n -> Infinity]", "2");
+    /* multivariate: curves tangent to a zero direction of the denominator */
+    check("Limit[x^2 y/(x^4 + y^2), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x y^2/(x^2 + y^4), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x y^3/(x^2 + y^6), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x^2 y^3/(x^4 + y^6), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x^2 y^2/(x^2 y^2 + (x - y)^2), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x y^2/(x^2 + y^2), {x, y} -> {0, 0}]", "0");
+    check("Limit[(x^3 + y^3)/(x^2 + y^2), {x, y} -> {0, 0}]", "0");
+    check("Limit[Sin[x y]/(x y), {x, y} -> {0, 0}]", "1");
+    /* L'Hospital, squeeze, Gruntz validity */
+    check_held("Limit[x/(x + Sin[x]), x -> Infinity]");
+    check_held("Limit[1/(x Sin[x] + 1/x), x -> Infinity]");
+    check_held("Limit[x/(x^2 Sin[x]^2 + 1), x -> Infinity]");
+    check_held("Limit[Exp[-x] Sec[x], x -> Infinity]");
+    check_held("Limit[Exp[-x]/Sin[x], x -> Infinity]");
+    check_held("Limit[Exp[-x] Tan[x]^2, x -> Infinity]");
+    check_held("Limit[Gamma[-x] Exp[-x^2], x -> Infinity]");
+    check("Limit[Exp[-x] Sin[x], x -> Infinity]", "0");
+    check("Limit[Exp[x] (Sin[x] + 1)/x, x -> Infinity]", "Indeterminate");
+    check_held("Limit[Exp[x] (Sin[x] + 1)/x, x -> Infinity, Method -> \"Bounded\"]");
+    /* inverse functions on their cut, approached from a side */
+    check_equiv("Limit[ArcTan[2 I + x], x -> 0, Direction -> \"FromBelow\"]", "-Pi/2 + I Log[3]/2");
+    check_equiv("Limit[ArcTan[2 I + x], x -> 0, Direction -> \"FromAbove\"]", "Pi/2 + I Log[3]/2");
+    check_equiv("Limit[ArcTanh[2 + I x], x -> 0, Direction -> \"FromBelow\"]", "Log[3]/2 - I Pi/2");
+    /* -I Log[2 I - I Sqrt[3]] = Pi/2 + I Log[2 + Sqrt[3]] = 1.5708 + 1.31696 I,
+     * which is N[ArcSin[2 + 10^-8 I]]. */
+    check("Limit[ArcSin[x], x -> 2, Direction -> -I]", "-I Log[2*I - I Sqrt[3]]");
+    check("Limit[ArcTan[x], x -> I]", "I Infinity");
+    check("Limit[DiracDelta[x], x -> 0, Direction -> \"FromAbove\"]", "0");
+    check("Limit[DiracDelta[x - 1], x -> 1]", "0");
+    /* huge powers: no expansion */
+    check("Limit[(1 + x)^(10^6)/(1 + 10^6 x), x -> 0]", "1");
+    check("Limit[(1 + x)^100000/x, x -> Infinity]", "Infinity");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_review_complex_direction);
+    TEST(test_review_limit_batch2);
     TEST(test_limit_log_type_special_cut);
     TEST(test_limit_degenerate_constant_power);
     TEST(test_limit_complex_constant_base_at_infinity);

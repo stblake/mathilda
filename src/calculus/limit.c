@@ -171,6 +171,10 @@ static Expr* mk_fn2(const char* n, Expr* a, Expr* b) {
     return expr_new_function(mk_sym(n), args, 2);
 }
 
+static Expr* mk_fn3(const char* n, Expr* a, Expr* b, Expr* c) {
+    Expr* args[3] = { a, b, c };
+    return expr_new_function(mk_sym(n), args, 3);
+}
 static Expr* mk_times(Expr* a, Expr* b)  { return mk_fn2("Times", a, b); }
 static Expr* mk_neg(Expr* a)             { return mk_times(mk_int(-1), a); }
 
@@ -383,6 +387,13 @@ static Expr* subst_eval(Expr* e, Expr* from, Expr* to) {
     return simp(ra);
 }
 
+/* subst_eval that consumes `e` and `to` (both may be fresh temporaries). */
+static Expr* subst_eval_own(Expr* e, Expr* from, Expr* to) {
+    Expr* r = subst_eval(e, from, to);
+    expr_free(e); expr_free(to);
+    return r;
+}
+
 /* ---------------------------------------------------------------------- */
 /* Forward declarations                                                    */
 /* ---------------------------------------------------------------------- */
@@ -494,6 +505,28 @@ static Expr* rewrite_fibonacci_binet(Expr* e, Expr* x) {
     Expr* out = expr_new_function(expr_copy(e->data.function.head), args, n);
     free(args);
     return out;
+}
+
+/* Expand stays small: no power of a sum would expand into more than a few
+ * thousand terms (C(n + k - 1, k - 1) for a k-term sum to the n). */
+static bool lim_expand_is_cheap(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2 &&
+        head_is(e->data.function.args[0], SYM_Plus)) {
+        const Expr* p = e->data.function.args[1];
+        if (p->type == EXPR_BIGINT) return false;
+        if (p->type == EXPR_INTEGER) {
+            int64_t n = p->data.integer < 0 ? -p->data.integer : p->data.integer;
+            size_t k = e->data.function.args[0]->data.function.arg_count;
+            double terms = 1.0;                 /* C(n + k - 1, k - 1) */
+            for (size_t j = 1; j < k && terms < 1e9; j++)
+                terms = terms * (double)(n + (int64_t)j) / (double)j;
+            if (terms > 4096.0) return false;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!lim_expand_is_cheap(e->data.function.args[i])) return false;
+    return true;
 }
 
 static Expr* rewrite_hyperbolic_to_exp(Expr* e) {
@@ -700,9 +733,14 @@ static Expr* magnitude_upper_bound(Expr* e, Expr* x, bool var_abs) {
                 Expr* bb = magnitude_upper_bound(base, x, var_abs);
                 return simp(mk_fn2("Power", bb, mk_int(n)));
             }
-            /* negative integer: |1/base^|n|| = 1/|base|^|n| -- keep Abs wrap. */
-            Expr* bb = magnitude_upper_bound(base, x, var_abs);
-            return simp(mk_fn2("Power", bb, mk_int(n)));
+            /* negative integer: an UPPER bound on |base| raised to n < 0 is a
+             * LOWER bound on |base^n| (1/(x Sin[x] + 1/x) is x at x = k Pi, so
+             * bounding x Sin[x] + 1/x by x + 1/x and reading 0 was wrong).  Use
+             * the exact magnitude |base|^n; the bare variable is its own. */
+            if (expr_eq(base, x))
+                return simp(mk_fn2("Power", var_abs ? mk_fn1("Abs", expr_copy(base))
+                                                    : expr_copy(base), mk_int(n)));
+            return simp(mk_fn2("Power", mk_fn1("Abs", expr_copy(base)), mk_int(n)));
         }
         /* Exp[bounded]: bound by E. */
         if (is_sym(base, "E") && contains_bounded_head(exp) &&
@@ -1297,6 +1335,27 @@ static bool has_real_jump_at(Expr* e, LimitCtx* ctx) {
     return false;
 }
 
+/* f has a reciprocal (a power with an exponent not known positive) whose
+ * base vanishes or diverges at the point, or cannot be shown not to. */
+static bool has_vanishing_reciprocal_at(Expr* e, LimitCtx* ctx) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, ctx->x)) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* p = e->data.function.args[1];
+        bool pos = (p->type == EXPR_INTEGER && p->data.integer > 0) ||
+                   (p->type == EXPR_BIGINT && mpz_sgn(p->data.bigint) > 0);
+        if (!pos) {
+            Expr* b0 = subst_eval(e->data.function.args[0], ctx->x, ctx->point);
+            bool bad = !b0 || is_lit_zero(b0) || is_divergent(b0) || !expr_is_numeric_quantity(b0) ||
+                       lim_numeric_sign(simp(mk_fn1("Abs", expr_copy(b0)))) != 1;
+            if (b0) expr_free(b0);
+            if (bad) return true;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_vanishing_reciprocal_at(e->data.function.args[i], ctx)) return true;
+    return false;
+}
+
 static Expr* try_numeric_point_substitution(Expr* f, LimitCtx* ctx) {
     if (!is_numeric_literal_point(ctx->point)) return NULL;
     if (has_undecided_zero_power(f, ctx)) return NULL;
@@ -1307,6 +1366,16 @@ static Expr* try_numeric_point_substitution(Expr* f, LimitCtx* ctx) {
      * that Mathilda's arithmetic silently folds to a plausible-looking but
      * wrong answer (e.g. 1^ComplexInfinity -> 1). */
     if (has_divergent_exponent_at(f, ctx->x, ctx->point)) return NULL;
+
+    /* Every reciprocal in f is finite and nonzero at the point: substitute
+     * f itself.  Together would expand (1 + x)^(10^6)/(1 + 10^6 x) into a
+     * million-term numerator first (Limit took over 20 s for a value read by
+     * continuity). */
+    if (!has_vanishing_reciprocal_at(f, ctx) && !has_divergent_inner_arg_at(f, ctx->x, ctx->point)) {
+        Expr* sub = subst_eval(f, ctx->x, ctx->point);
+        if (sub && !is_divergent(sub) && !expr_contains(sub, ctx->x)) return sub;
+        if (sub) expr_free(sub);
+    }
 
     /* Denominator-at-point zero check. If Together's denominator vanishes
      * at the point we have a potential 0/0 or non-zero/0 shape; either
@@ -1518,6 +1587,15 @@ static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
         } else {
             expr_free(pf);
         }
+    }
+
+    /* A prefactor that still mentions x (Series[t Re[1/t], {t, 0, 2}] is
+     * Re[1/t] (t + O[t]^3): Re, Im, Conjugate, Abs of the variable are not
+     * analytic and are pulled out whole) is not a constant: multiplying it
+     * into a 0 or ComplexInfinity read off the series folds Re[1/t] 0 to 0. */
+    if (prefactor && expr_contains(prefactor, ctx->x)) {
+        expr_free(prefactor);
+        return NULL;
     }
 
     if (!head_is(sd, SYM_SeriesData) || sd->data.function.arg_count != 6) {
@@ -2060,7 +2138,53 @@ static Expr* layer_leading_term(Expr* f, LimitCtx* ctx) {
 /* ---------------------------------------------------------------------- */
 /* Degree of a univariate polynomial in `x`: use CoefficientList which
  * is a native builtin in Mathilda. Returns -1 on failure. */
+/* Leading term c x^d of a polynomial p, read structurally: products and
+ * positive integer powers multiply leading terms, a sum takes the top degree.
+ * Avoids expanding (1 + x)^100000 to read its degree.  False when a top-degree
+ * cancellation (or a shape it does not know) needs the expanded form. */
+static bool poly_lead_struct(Expr* p, Expr* x, int64_t* d, Expr** c) {
+    if (free_of(p, x)) { *d = 0; *c = expr_copy(p); return !is_lit_zero(p); }
+    if (expr_eq(p, x)) { *d = 1; *c = mk_int(1); return true; }
+    if (head_is(p, SYM_Times)) {
+        int64_t dd = 0; Expr* cc = mk_int(1);
+        for (size_t i = 0; i < p->data.function.arg_count; i++) {
+            int64_t di; Expr* ci;
+            if (!poly_lead_struct(p->data.function.args[i], x, &di, &ci)) { expr_free(cc); return false; }
+            dd += di; cc = simp(mk_times(cc, ci));
+        }
+        *d = dd; *c = cc; return true;
+    }
+    if (head_is(p, SYM_Power) && p->data.function.arg_count == 2 &&
+        p->data.function.args[1]->type == EXPR_INTEGER && p->data.function.args[1]->data.integer > 0) {
+        int64_t n = p->data.function.args[1]->data.integer, db; Expr* cb;
+        if (!poly_lead_struct(p->data.function.args[0], x, &db, &cb)) return false;
+        if (db > 0 && n > INT32_MAX / db) { expr_free(cb); return false; }
+        *d = db * n; *c = simp(mk_fn2("Power", cb, mk_int(n))); return true;
+    }
+    if (head_is(p, SYM_Plus)) {
+        int64_t best = -1; Expr* cc = NULL;
+        for (size_t i = 0; i < p->data.function.arg_count; i++) {
+            int64_t di; Expr* ci;
+            if (!poly_lead_struct(p->data.function.args[i], x, &di, &ci)) { if (cc) expr_free(cc); return false; }
+            if (di > best) { if (cc) expr_free(cc); cc = ci; best = di; }
+            else if (di == best) cc = simp(mk_fn2("Plus", cc, ci));
+            else expr_free(ci);
+        }
+        if (!cc || is_lit_zero(cc)) { if (cc) expr_free(cc); return false; }
+        *d = best; *c = cc; return true;
+    }
+    return false;
+}
+
 static int poly_degree_in(Expr* p, Expr* x) {
+    {
+        int64_t d; Expr* c;
+        if (poly_lead_struct(p, x, &d, &c)) {
+            bool ok = expr_is_numeric_quantity(c) && d <= INT32_MAX;
+            expr_free(c);
+            if (ok) return (int)d;
+        }
+    }
     Expr* call = mk_fn2("CoefficientList", expr_copy(p), expr_copy(x));
     Expr* cl = simp(call);
     int deg = -1;
@@ -2077,6 +2201,13 @@ static int poly_degree_in(Expr* p, Expr* x) {
 }
 
 static Expr* poly_leading_coeff(Expr* p, Expr* x) {
+    {
+        int64_t d; Expr* c;
+        if (poly_lead_struct(p, x, &d, &c)) {
+            if (expr_is_numeric_quantity(c)) return c;
+            expr_free(c);
+        }
+    }
     int deg = poly_degree_in(p, x);
     if (deg < 0) return NULL;
     Expr* call = mk_fn2("CoefficientList", expr_copy(p), expr_copy(x));
@@ -2097,13 +2228,41 @@ static bool is_polynomial_in(Expr* p, Expr* x) {
     return ok;
 }
 
+/* f = Times of integer powers whose bases are polynomials in x (sums of
+ * monomials, x, constants): *num / *den are the factors of positive /
+ * negative exponent, unexpanded.  Leaves them NULL for any other shape. */
+static void lim_split_factored_ratio(Expr* f, Expr* x, Expr** num, Expr** den) {
+    *num = *den = NULL;
+    size_t n = head_is(f, SYM_Times) ? f->data.function.arg_count : 1;
+    Expr** fs = head_is(f, SYM_Times) ? f->data.function.args : &f;
+    Expr* N = mk_int(1); Expr* D = mk_int(1);
+    for (size_t i = 0; i < n; i++) {
+        Expr* t = fs[i];
+        Expr* b = t; int64_t e = 1;
+        if (head_is(t, SYM_Power) && t->data.function.arg_count == 2) {
+            if (t->data.function.args[1]->type != EXPR_INTEGER) { expr_free(N); expr_free(D); return; }
+            b = t->data.function.args[0]; e = t->data.function.args[1]->data.integer;
+        }
+        if (!free_of(b, x) && !head_is(b, SYM_Plus) && !expr_eq(b, x)) { expr_free(N); expr_free(D); return; }
+        if (e >= 0) N = mk_times(N, expr_copy(t));
+        else D = mk_times(D, mk_fn2("Power", expr_copy(b), mk_int(-e)));
+    }
+    *num = simp(N); *den = simp(D);
+}
+
 static Expr* layer3_rational(Expr* f, LimitCtx* ctx) {
     /* Together-normalize and extract numerator/denominator. */
-    Expr* together = simp(mk_fn1("Together", expr_copy(f)));
-    Expr* num = simp(mk_fn1("Numerator",   expr_copy(together)));
-    Expr* den = simp(mk_fn1("Denominator", expr_copy(together)));
-    expr_free(together);
-
+    /* A product of integer powers of polynomials is already N/D: split it by
+     * exponent sign instead of calling Together, which multiplies the
+     * factors out ((1 + x)^100000/x spent seconds there). */
+    Expr *num = NULL, *den = NULL;
+    if (!lim_expand_is_cheap(f)) lim_split_factored_ratio(f, ctx->x, &num, &den);
+    if (!num) {
+        Expr* together = simp(mk_fn1("Together", expr_copy(f)));
+        num = simp(mk_fn1("Numerator",   expr_copy(together)));
+        den = simp(mk_fn1("Denominator", expr_copy(together)));
+        expr_free(together);
+    }
     if (!is_polynomial_in(num, ctx->x) || !is_polynomial_in(den, ctx->x)) {
         expr_free(num); expr_free(den);
         return NULL;
@@ -2186,6 +2345,25 @@ done:
  * the pointwise evaluation is a recognised indeterminate form (0/0 or
  * Indeterminate). Strict growth of the leaf count in three consecutive
  * iterations is treated as "not making progress". */
+/* g is a real exp-log function of x: x, real constants, Plus, Times, real
+ * powers of such, Exp and Log of such.  Such a function is eventually
+ * monotone (it lies in a Hardy field), so g' has no zeros near Infinity. */
+static bool lim_exp_log_real(Expr* g, Expr* x) {
+    if (!g) return false;
+    if (free_of(g, x)) return expr_is_numeric_quantity(g) &&
+                              lim_numeric_sign(mk_fn1("Im", expr_copy(g))) == 0;
+    if (expr_eq(g, x)) return true;
+    if (g->type != EXPR_FUNCTION) return false;
+    size_t n = g->data.function.arg_count;
+    if (head_is(g, SYM_Plus) || head_is(g, SYM_Times) ||
+        (head_is(g, SYM_Power) && n == 2) || (head_is(g, SYM_Log) && n == 1)) {
+        for (size_t i = 0; i < n; i++)
+            if (!lim_exp_log_real(g->data.function.args[i], x)) return false;
+        return true;
+    }
+    return false;
+}
+
 static Expr* layer5_lhospital(Expr* f, LimitCtx* ctx) {
     /* Max/Min are not differentiable in general -- differentiating them yields
      * meaningless Derivative[Max][...] terms. Bail (the Gruntz layer, which runs
@@ -2212,6 +2390,14 @@ static Expr* layer5_lhospital(Expr* f, LimitCtx* ctx) {
     for (int iter = 0; iter < LIMIT_LH_MAX_ITERATIONS; iter++) {
         Expr* n_at = subst_eval(num, ctx->x, ctx->point);
         Expr* d_at = subst_eval(den, ctx->x, ctx->point);
+        /* An oscillating factor evaluated at an infinity (Cos[Infinity] =
+         * Interval[{-1, 1}]) is no value: f'/g' then has no limit, and
+         * L'Hospital's rule, a sufficient condition only, says nothing
+         * (x/(x + Sin[x]) at Infinity read Interval[{1/2, Infinity}]; it is 1). */
+        if (contains_head_symbol(n_at, SYM_Interval) || contains_head_symbol(d_at, SYM_Interval)) {
+            expr_free(n_at); expr_free(d_at);
+            break;
+        }
         bool n_zero = is_lit_zero(n_at);
         bool d_zero = is_lit_zero(d_at);
         /* Infinity^2, 3*Infinity etc. all count as "diverging to infinity"
@@ -2227,18 +2413,41 @@ static Expr* layer5_lhospital(Expr* f, LimitCtx* ctx) {
             expr_free(n_at); expr_free(d_at);
             break;
         }
-        expr_free(n_at); expr_free(d_at);
 
-        if (!((n_zero && d_zero) || (n_inf && d_inf))) {
+        /* The rule also holds when only |g| -> oo, whatever f does, provided
+         * g is real and eventually monotone (g' != 0): an exp-log g with no
+         * oscillating head is (Hardy field).  That is the case the
+         * numerator's substituted value cannot classify:
+         * Log[Abs[c]^n/n]/n at Infinity. */
+        bool g_only = d_inf && !n_zero && !n_inf && !(ctx->dir == LIMIT_DIR_IMAGINARY ||
+                      ctx->dir == LIMIT_DIR_COMPLEX) && lim_exp_log_real(den, ctx->x) &&
+                      !expr_is_numeric_quantity(n_at);
+        if (!((n_zero && d_zero) || (n_inf && d_inf) || g_only)) {
             /* 0/finite or finite/0 -- not L'Hospital territory. */
+            expr_free(n_at); expr_free(d_at);
             break;
         }
+        expr_free(n_at); expr_free(d_at);
 
         /* Differentiate both. */
         Expr* dn = simp(mk_fn2("D", num, expr_copy(ctx->x)));
         Expr* dd = simp(mk_fn2("D", den, expr_copy(ctx->x)));
         num = dn;
         den = dd;
+        /* A constant derivative of g leaves f' alone, often unsimplified
+         * (n (-(c^n/n^2) + c^n Log[c]/n)/c^n); substitution would read the
+         * husk c^Infinity.  Its limit is a plain sub-limit. */
+        if (free_of(den, ctx->x) && !is_lit_zero(den)) {
+            Expr* q = simp(mk_fn1("Together", mk_fn2("Divide", expr_copy(num), expr_copy(den))));
+            LimitCtx sub = *ctx; sub.depth += 1; sub.method = LIMIT_M_AUTOMATIC;
+            result = compute_limit(q, &sub);
+            expr_free(q);
+            if (result && (expr_contains(result, ctx->x) ||
+                           contains_head_symbol(result, SYM_Interval))) {
+                expr_free(result); result = NULL;
+            }
+            break;
+        }
 
         int64_t leaves = leaf_count(num) + leaf_count(den);
         if (leaves > last_leaves) {
@@ -5820,8 +6029,75 @@ static Expr* try_partial_sum_limit(Expr* f, LimitCtx* ctx) {
     return r;
 }
 
+/* c is provably >= 0 (a nonnegative number, or Refine under the ambient
+ * $Assumptions, which Limit installs).  Abs[x] and x^2 with x real qualify. */
+static bool lim_provably_nonneg(Expr* c) {
+    if (expr_is_numeric_quantity(c)) {
+        int sg = lim_numeric_sign(expr_copy(c));
+        return sg == 1 || sg == 0;
+    }
+    if (head_is(c, SYM_Abs)) return true;
+    Expr* r = simp(mk_fn1("Quiet", mk_fn2("Refine", mk_fn2("GreaterEqual", expr_copy(c), mk_int(0)),
+                                           mk_sym("$Assumptions"))));
+    bool ok = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return ok;
+}
+
+/* e holds c^h with c free of x, not provably >= 0, and h depending on x:
+ * a power that winds around the origin as x moves (x^n with x a parameter,
+ * (-2)^n). */
+static bool lim_has_rotating_power(Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, x)) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* c = e->data.function.args[0];
+        if (free_of(c, x) && !is_sym(c, "E") && !free_of(e->data.function.args[1], x) &&
+            !lim_provably_nonneg(c))
+            return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (lim_has_rotating_power(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* f takes a branch (Log, or a non-integer / x-dependent power) of an
+ * argument that holds a winding power.  The argument then crosses the cut
+ * infinitely often, so f is discontinuous along the approach: L'Hospital
+ * differentiates through the jumps (Limit[Log[x^n]/n, n -> Infinity] read
+ * Log[x]; the truth is Log[Abs[x]]) and every log-identity layer drops the
+ * branch ((x^n)^(1/n) read x; the truth is Abs[x]).  No layer below is
+ * sound on such an f, so it is refused outright. */
+static bool cx_maybe_on_cut(Expr* c);
+/* The branch argument g (which holds a winding power) has a limit off the
+ * cut (-oo, 0]: then the winding has died out ((-1/2)^n -> 0 in
+ * Sqrt[4 + (-1/2)^n]) and the branch is continuous along the approach. */
+static bool lim_branch_arg_settles(Expr* g, LimitCtx* ctx) {
+    LimitCtx sub = *ctx; sub.depth += 1; sub.method = LIMIT_M_AUTOMATIC;
+    Expr* L = compute_limit(g, &sub);
+    bool ok = L && !is_divergent(L) && !expr_contains(L, ctx->x) && !is_lit_zero(L) &&
+              !cx_maybe_on_cut(L);
+    if (L) expr_free(L);
+    return ok;
+}
+static bool lim_has_rotating_branch(Expr* e, LimitCtx* ctx) {
+    Expr* x = ctx->x;
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, x)) return false;
+    size_t n = e->data.function.arg_count;
+    Expr* g = NULL;
+    if (head_is(e, SYM_Log) && n == 1) g = e->data.function.args[0];
+    if (head_is(e, SYM_Power) && n == 2) {
+        Expr* p = e->data.function.args[1];
+        if (!(p->type == EXPR_INTEGER || p->type == EXPR_BIGINT)) g = e->data.function.args[0];
+    }
+    if (g && lim_has_rotating_power(g, x) && !lim_branch_arg_settles(g, ctx)) return true;
+    for (size_t i = 0; i < n; i++)
+        if (lim_has_rotating_branch(e->data.function.args[i], ctx)) return true;
+    return false;
+}
+
 static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
     if (ctx->depth >= LIMIT_MAX_DEPTH) return NULL;
+    if (lim_has_rotating_branch(f_in, ctx)) return NULL;
     ctx->depth++;
 
     {
@@ -5898,7 +6174,10 @@ static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
     if (at_inf && !bare_hyp_at_inf) {
         Expr* r2 = rewrite_hyperbolic_to_exp(rewritten);
         expr_free(rewritten);
-        rewritten = simp(mk_fn1("Expand", r2));
+        /* Not when expanding explodes: (1 + x)^100000/x at Infinity spent
+         * minutes building a 10^5-term polynomial that layer3_rational then
+         * reads off its leading term anyway. */
+        rewritten = lim_expand_is_cheap(r2) ? simp(mk_fn1("Expand", r2)) : r2;
     }
 
     Expr* f = simp(rewritten);
@@ -6865,14 +7144,104 @@ static Expr* layer_logsingular_special(Expr* f, LimitCtx* ctx) {
     return out;
 }
 
+/* Sign of N[v] (+1/0/-1, 2 undecided); consumes v. */
+static int ic_sign(Expr* v) { return lim_numeric_sign(v); }
+
+/* g0 (the argument's value at the point) lies on the principal cut of the
+ * inverse function `h`.  Cuts: ArcTan, ArcSinh on the imaginary axis beyond
+ * +-I; ArcTanh, ArcSin, ArcCos on the real axis beyond +-1; ArcCosh on the
+ * real axis below 1. */
+static bool invtrig_on_cut(const char* h, Expr* g0) {
+    if (!expr_is_numeric_quantity(g0)) return false;
+    int re = ic_sign(mk_fn1("Re", expr_copy(g0)));
+    int im = ic_sign(mk_fn1("Im", expr_copy(g0)));
+    if (h == SYM_ArcTan || h == SYM_ArcSinh) {
+        if (re != 0) return false;
+        int c = ic_sign(mk_fn2("Plus", mk_fn1("Abs", mk_fn1("Im", expr_copy(g0))), mk_int(-1)));
+        return c == 1 || c == 0;            /* the branch points +-I too */
+    }
+    if (im != 0) return false;
+    if (h == SYM_ArcCosh)
+        return ic_sign(mk_fn2("Plus", mk_fn1("Re", expr_copy(g0)), mk_int(-1))) == -1;
+    int c = ic_sign(mk_fn2("Plus", mk_fn1("Abs", mk_fn1("Re", expr_copy(g0))), mk_int(-1)));
+    return c == 1 || c == 0;                /* the branch points +-1 too */
+}
+
+/* Replace each inverse trig/hyperbolic node whose argument sits on its cut
+ * at the point by its principal Log form (DLMF 4.23.19, 4.23.26, 4.37.19,
+ * 4.37.24), so the Log/power cut machinery below decides the side
+ * the approach comes from: ArcTan[2 I + x] from below is -Pi + I ArcTanh[2],
+ * not its principal value I ArcTanh[2]. */
+static Expr* rewrite_invtrig_on_cut(Expr* e, LimitCtx* ctx, bool* changed) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, ctx->x)) return expr_copy(e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = rewrite_invtrig_on_cut(e->data.function.args[i], ctx, changed);
+    Expr* node = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    if (n != 1 || node->data.function.head->type != EXPR_SYMBOL) return node;
+    const char* h = node->data.function.head->data.symbol.name;
+    /* ArcCosh is left out: its Log form nests two square roots, and the cut
+     * reader below cannot take the imaginary part of that argument. */
+    if (h != SYM_ArcTan && h != SYM_ArcTanh && h != SYM_ArcSin && h != SYM_ArcCos &&
+        h != SYM_ArcSinh) return node;
+    Expr* z = node->data.function.args[0];
+    Expr* g0 = subst_eval(z, ctx->x, ctx->point);
+    bool on = g0 && invtrig_on_cut(h, g0);
+    if (g0) expr_free(g0);
+    if (!on) return node;
+    Expr* I = mk_sym("I");
+    Expr* r;
+    if (h == SYM_ArcTan)        /* (I/2)(Log[1 - I z] - Log[1 + I z]) */
+        r = mk_times(mk_times(expr_copy(I), mk_fn2("Power", mk_int(2), mk_int(-1))),
+                     mk_fn2("Plus", mk_fn1("Log", mk_fn2("Plus", mk_int(1), mk_neg(mk_times(expr_copy(I), expr_copy(z))))),
+                                    mk_neg(mk_fn1("Log", mk_fn2("Plus", mk_int(1), mk_times(expr_copy(I), expr_copy(z)))))));
+    else if (h == SYM_ArcTanh)  /* (Log[1 + z] - Log[1 - z])/2 */
+        r = mk_times(mk_fn2("Power", mk_int(2), mk_int(-1)),
+                     mk_fn2("Plus", mk_fn1("Log", mk_fn2("Plus", mk_int(1), expr_copy(z))),
+                                    mk_neg(mk_fn1("Log", mk_fn2("Plus", mk_int(1), mk_neg(expr_copy(z)))))));
+    else if (h == SYM_ArcSin || h == SYM_ArcCos) {   /* -I Log[I z + Sqrt[1 - z^2]] */
+        Expr* as = mk_times(mk_neg(expr_copy(I)),
+            mk_fn1("Log", mk_fn2("Plus", mk_times(expr_copy(I), expr_copy(z)),
+                mk_fn2("Power", mk_fn2("Plus", mk_int(1), mk_neg(mk_fn2("Power", expr_copy(z), mk_int(2)))),
+                       mk_fn2("Power", mk_int(2), mk_int(-1))))));
+        r = (h == SYM_ArcSin) ? as
+            : mk_fn2("Plus", mk_times(mk_sym("Pi"), mk_fn2("Power", mk_int(2), mk_int(-1))), mk_neg(as));
+    } else if (h == SYM_ArcSinh) /* Log[z + Sqrt[1 + z^2]] */
+        r = mk_fn1("Log", mk_fn2("Plus", expr_copy(z),
+                mk_fn2("Power", mk_fn2("Plus", mk_int(1), mk_fn2("Power", expr_copy(z), mk_int(2))),
+                       mk_fn2("Power", mk_int(2), mk_int(-1)))));
+    else                         /* ArcCosh: Log[z + Sqrt[z + 1] Sqrt[z - 1]] */
+        r = mk_fn1("Log", mk_fn2("Plus", expr_copy(z),
+                mk_times(mk_fn2("Power", mk_fn2("Plus", expr_copy(z), mk_int(1)), mk_fn2("Power", mk_int(2), mk_int(-1))),
+                         mk_fn2("Power", mk_fn2("Plus", expr_copy(z), mk_int(-1)), mk_fn2("Power", mk_int(2), mk_int(-1))))));
+    expr_free(I);
+    expr_free(node);
+    *changed = true;
+    return r;
+}
+
 static Expr* layer_branch_cut_side(Expr* f, LimitCtx* ctx) {
+    if (ctx->dir != LIMIT_DIR_FROMABOVE && ctx->dir != LIMIT_DIR_FROMBELOW &&
+        ctx->dir != LIMIT_DIR_TWOSIDED && ctx->dir != LIMIT_DIR_REALS) return NULL;
+    if (ctx->depth > 40) return NULL;
+    /* Inverse functions on their cut, at any numeric point (ArcTan at I). */
+    if (expr_is_numeric_quantity(ctx->point) && !is_divergent(ctx->point)) {
+        bool ch = false;
+        Expr* fr = rewrite_invtrig_on_cut(f, ctx, &ch);
+        if (ch) {
+            Expr* fe = simp(fr);
+            LimitCtx sub = *ctx; sub.depth += 1;
+            Expr* r = compute_limit(fe, &sub);
+            expr_free(fe);
+            return r;
+        }
+        expr_free(fr);
+    }
     /* A finite numeric point: a literal, or an exact constant like Pi/2. */
     if (!is_numeric_literal_point(ctx->point) &&
         !(expr_is_numeric_quantity(ctx->point) && cut_numeric_sign(ctx->point) != 2))
         return NULL;
-    if (ctx->dir != LIMIT_DIR_FROMABOVE && ctx->dir != LIMIT_DIR_FROMBELOW &&
-        ctx->dir != LIMIT_DIR_TWOSIDED && ctx->dir != LIMIT_DIR_REALS) return NULL;
-    if (ctx->depth > 40) return NULL;
     CutSet cs = { NULL, 0, 0 };
     cut_find_all(f, ctx, &cs);
     if (cs.n == 0) { free(cs.v); return NULL; }
@@ -7218,6 +7587,158 @@ static Expr* resolve_angular_limit(Expr* rlim, Expr** angle_syms,
     return NULL;                                 /* inconclusive */
 }
 
+/* ---------------------------------------------------------------------- */
+/* Two-variable joint limit at the origin: certify or refute the polar      */
+/* value.  The polar r-limit at each FIXED angle only proves convergence    */
+/* along straight lines; x^2 y/(x^4 + y^2) is 0 on every line and 1/2 on    */
+/* y = x^2.  For a rational f = N/D the lowest homogeneous parts decide:    */
+/* when D_m has no real zero direction, |D| >= c r^m near 0 and the value   */
+/* is 0 (ord N > m) or the constant N_m/D_m (else no limit).  Otherwise the */
+/* curves tangent to a zero direction of D_m are tried (y = l x + c x^k,    */
+/* x = c y^k): a different value refutes, agreement proves nothing and the  */
+/* limit is left undecided.  A non-rational f keeps the polar value unless  */
+/* one of the axis-tangent curves refutes it.                               */
+/* ---------------------------------------------------------------------- */
+
+static int cx_same_value(Expr* a, Expr* b);
+
+/* The lowest-degree homogeneous part of the polynomial p in (x, y); *deg its
+ * degree.  NULL for p = 0. */
+static Expr* mv2_lowest_part(Expr* p, Expr* x, Expr* y, int* deg) {
+    Expr* s = mk_sym("$LimitMVs$");
+    Expr* ps = simp(mk_fn1("Expand", subst_eval_own(subst_eval_own(expr_copy(p), x, mk_times(expr_copy(s), expr_copy(x))),
+                                                    y, mk_times(expr_copy(s), expr_copy(y)))));
+    Expr* cl = simp(mk_fn2("CoefficientList", ps, expr_copy(s)));
+    expr_free(s);
+    Expr* out = NULL;
+    if (head_is(cl, SYM_List))
+        for (size_t i = 0; i < cl->data.function.arg_count; i++)
+            if (!is_lit_zero(cl->data.function.args[i])) {
+                out = expr_copy(cl->data.function.args[i]); *deg = (int)i; break;
+            }
+    expr_free(cl);
+    return out;
+}
+
+/* The limit of f along (x, y) = (px(t), py(t)), t -> 0+. */
+static Expr* mv2_path_limit(Expr* f, Expr* x, Expr* y, Expr* px, Expr* py, Expr* t) {
+    Expr* g = subst_eval(f, x, px);
+    Expr* g2 = subst_eval(g, y, py);
+    expr_free(g);
+    /* A curve inside a hole of f's domain (Sin[x y]/(x y) on y = 0) is no
+     * path: f is undefined all along it. */
+    if (!g2 || is_divergent(g2)) { if (g2) expr_free(g2); return NULL; }
+    Expr* zero = mk_int(0);
+    LimitCtx c = { t, zero, LIMIT_DIR_FROMABOVE, 1, LIMIT_M_AUTOMATIC, NULL };
+    Expr* r = compute_limit(g2, &c);
+    expr_free(g2); expr_free(zero);
+    if (r && expr_contains(r, t)) { expr_free(r); r = NULL; }
+    return r;
+}
+
+/* Try the curves tangent to the zero directions (lambda list; xdir: x = 0 is
+ * one).  True when one gives a value provably different from `val`. */
+static bool mv2_curves_refute(Expr* f, Expr* x, Expr* y, Expr* val, Expr** lams, size_t nl, bool xdir) {
+    static const int kn[] = { 1, 3, 2, 5, 3, 4, 6 };     /* k = kn/kd */
+    static const int kd[] = { 1, 2, 1, 2, 1, 1, 1 };
+    Expr* t = mk_sym("$LimitMVt$");
+    bool refuted = false;
+    for (size_t li = 0; li <= nl && !refuted; li++) {
+        bool on_x = (li == nl);
+        if (on_x && !xdir) break;
+        for (int ki = 0; ki < 7 && !refuted; ki++)
+            for (int c = -1; c <= 1 && !refuted; c++) {
+                if (c == 0 && ki > 0) continue;
+                Expr* tk = mk_fn2("Power", expr_copy(t), simp(mk_fn2("Rational", mk_int(kn[ki]), mk_int(kd[ki]))));
+                Expr *px, *py;
+                if (on_x) { px = mk_times(mk_int(c), tk); py = expr_copy(t); }
+                else {
+                    px = expr_copy(t);
+                    py = mk_fn2("Plus", mk_times(expr_copy(lams[li]), expr_copy(t)), mk_times(mk_int(c), tk));
+                }
+                Expr* L = mv2_path_limit(f, x, y, px, py, t);
+                expr_free(px); expr_free(py);
+                if (L && !is_indeterminate(L) && cx_same_value(L, val) == 0) refuted = true;
+                if (L && is_indeterminate(L)) refuted = true;   /* no limit on a path */
+                if (L) expr_free(L);
+            }
+    }
+    expr_free(t);
+    return refuted;
+}
+
+/* Returns the certified value, Indeterminate, or NULL (undecided); *keep
+ * is set when the caller should keep its polar value (non-rational f with
+ * no refuting curve). */
+static Expr* mv2_check(Expr* f, Expr* x, Expr* y, Expr* val, bool* keep) {
+    *keep = false;
+    Expr* tog = simp(mk_fn1("Together", expr_copy(f)));
+    Expr* num = simp(mk_fn1("Numerator", expr_copy(tog)));
+    Expr* den = simp(mk_fn1("Denominator", tog));
+    Expr* vl = mk_fn2("List", expr_copy(x), expr_copy(y));
+    Expr* q1 = simp(mk_fn2("PolynomialQ", expr_copy(num), expr_copy(vl)));
+    Expr* q2 = simp(mk_fn2("PolynomialQ", expr_copy(den), vl));
+    bool rational = is_sym(q1, "True") && is_sym(q2, "True");
+    expr_free(q1); expr_free(q2);
+    Expr* out = NULL;
+    if (!rational) {
+        Expr* zero = mk_int(0);
+        Expr* lams[1] = { zero };
+        if (mv2_curves_refute(f, x, y, val, lams, 1, true)) out = mk_sym("Indeterminate");
+        else *keep = true;
+        expr_free(zero);
+        expr_free(num); expr_free(den);
+        return out;
+    }
+    int m = 0, nn = 0;
+    Expr* Dm = mv2_lowest_part(den, x, y, &m);
+    Expr* Nn = mv2_lowest_part(num, x, y, &nn);
+    if (!Dm) { if (Nn) expr_free(Nn); expr_free(num); expr_free(den); return NULL; }
+    Expr* l = mk_sym("$LimitMVl$");
+    Expr* d1 = simp(mk_fn1("Expand", subst_eval_own(subst_eval_own(expr_copy(Dm), x, mk_int(1)), y, expr_copy(l))));
+    Expr* d0 = subst_eval_own(subst_eval_own(expr_copy(Dm), x, mk_int(0)), y, mk_int(1));
+    bool xdir = is_lit_zero(d0);
+    Expr* cr = free_of(d1, l) ? mk_int(0) : simp(mk_fn2("CountRoots", expr_copy(d1), expr_copy(l)));
+    bool definite = !xdir && cr->type == EXPR_INTEGER && cr->data.integer == 0;
+    if (definite) {
+        if (!Nn || nn > m) out = mk_int(0);
+        else if (nn == m) {
+            Expr* q = simp(mk_fn1("Together", mk_fn2("Divide", expr_copy(Nn), expr_copy(Dm))));
+            if (free_of(q, x) && free_of(q, y)) out = q;
+            else { expr_free(q); out = mk_sym("Indeterminate"); }
+        } else {
+            *keep = true;                    /* a pole: the polar value stands */
+        }
+    } else {
+        /* The real zero directions y = l x of D_m. */
+        Expr** lams = NULL; size_t nl = 0;
+        if (!free_of(d1, l)) {
+            Expr* sol = simp(mk_fn1("Quiet", mk_fn3("NSolve", mk_fn2("Equal", expr_copy(d1), mk_int(0)),
+                                                    expr_copy(l), mk_sym("Reals"))));
+            if (head_is(sol, SYM_List)) {
+                lams = (Expr**)calloc(sol->data.function.arg_count + 1, sizeof(Expr*));
+                for (size_t i = 0; i < sol->data.function.arg_count; i++) {
+                    Expr* r = sol->data.function.args[i];
+                    if (head_is(r, SYM_List) && r->data.function.arg_count == 1 &&
+                        head_is(r->data.function.args[0], SYM_Rule)) {
+                        Expr* v = r->data.function.args[0]->data.function.args[1];
+                        Expr* ex = simp(mk_fn1("Rationalize", expr_copy(v)));
+                        lams[nl++] = ex;
+                    }
+                }
+            }
+            expr_free(sol);
+        }
+        if (mv2_curves_refute(f, x, y, val, lams, nl, xdir)) out = mk_sym("Indeterminate");
+        for (size_t i = 0; i < nl; i++) expr_free(lams[i]);
+        free(lams);
+    }
+    expr_free(cr); expr_free(d1); expr_free(d0); expr_free(l);
+    expr_free(Dm); if (Nn) expr_free(Nn);
+    expr_free(num); expr_free(den);
+    return out;
+}
+
 /* Handle Limit[f, {x1,...,xn} -> {a1,...,an}] as a joint limit. */
 static Expr* run_multivariate(Expr* f_in, Expr* vars, Expr* points) {
     if (!head_is(vars, SYM_List) || !head_is(points, SYM_List)) return NULL;
@@ -7362,6 +7883,12 @@ static Expr* run_multivariate(Expr* f_in, Expr* vars, Expr* points) {
         }
         /* Inconclusive polar analysis -> fall back to direction sampling. */
         if (!result) result = sample_joint_limit(f, vars_arr, n, kind);
+        if (kind == 0 && result && !is_indeterminate(result)) {
+            bool keep = false;
+            Expr* chk = mv2_check(f, vars_arr[0], vars_arr[1], result, &keep);
+            if (!keep) { expr_free(result); result = chk; }
+            else if (chk) expr_free(chk);
+        }
     } else if (n == 3) {
         Expr* p_sym = mk_sym("$LimitPolarPhi$");
         Expr* rlim = polar_3d_limit(f, vars_arr, kind, r_sym, t_sym, p_sym);
@@ -7524,6 +8051,104 @@ static Expr* limit_preprocess(Expr* f, Expr** opts, size_t nopts) {
         else if (refined) expr_free(refined);
     }
     return cur;
+}
+
+/* ---------------------------------------------------------------------- */
+/* Real approach: the variable is real                                     */
+/*                                                                         */
+/* On a real approach (a real point or +-Infinity, a real direction) the   */
+/* variable is real, so Re[x] = x, Im[x] = 0, Conjugate[x] = x, and the    */
+/* modulus of a power with a real exponent is the power of the modulus.    */
+/* Those heads are not analytic, and left in place they reach the Series   */
+/* and log layers as opaque "constants" (Abs[2^n/n]^(1/n) read 1).         */
+/* ---------------------------------------------------------------------- */
+
+/* e is real-valued for real x: built from x and real numeric constants by
+ * Plus, Times, integer powers, powers of a positive constant base, and the
+ * real elementary functions of a real argument. */
+static bool lim_real_valued(Expr* e, Expr* x) {
+    if (!e) return false;
+    if (expr_eq(e, x)) return true;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_REAL || e->type == EXPR_BIGINT) return true;
+    if (head_is(e, SYM_Rational)) return true;
+    if (e->type == EXPR_SYMBOL)
+        return is_sym(e, "Pi") || is_sym(e, "E") || is_sym(e, "EulerGamma") ||
+               is_sym(e, "GoldenRatio") || is_sym(e, "Catalan");
+    if (e->type != EXPR_FUNCTION) return false;
+    size_t n = e->data.function.arg_count;
+    if (head_is(e, SYM_Plus) || head_is(e, SYM_Times)) {
+        for (size_t i = 0; i < n; i++)
+            if (!lim_real_valued(e->data.function.args[i], x)) return false;
+        return true;
+    }
+    if (head_is(e, SYM_Power) && n == 2) {
+        Expr* b = e->data.function.args[0];
+        Expr* p = e->data.function.args[1];
+        if (!lim_real_valued(b, x) || !lim_real_valued(p, x)) return false;
+        if (p->type == EXPR_INTEGER || p->type == EXPR_BIGINT) return true;
+        if (!free_of(b, x)) return false;
+        return is_sym(b, "E") || lim_numeric_sign(expr_copy(b)) == 1;
+    }
+    static const char* const realfn[] = { "Exp", "Sin", "Cos", "Sinh", "Cosh", "Tanh",
+        "ArcTan", "ArcSinh", "Abs", "Erf", NULL };
+    if (n == 1)
+        for (int k = 0; realfn[k]; k++)
+            if (head_name_is(e, realfn[k], 1)) return lim_real_valued(e->data.function.args[0], x);
+    return false;
+}
+
+/* Rewrite Re/Im/Conjugate of a real-valued g, and split Abs over products
+ * and real-exponent powers (|c^h| = |c|^h for real h: |Exp[h Log c]| =
+ * Exp[h Log|c|]).  Owned copy; *changed set when anything moved. */
+static Expr* lim_realify(Expr* e, Expr* x, bool* changed) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, x)) return expr_copy(e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = lim_realify(e->data.function.args[i], x, changed);
+    Expr* node = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    /* DiracDelta[g] vanishes wherever g != 0, and a nonconstant g has only
+     * isolated zeros on the real line, so off the point (where a limit
+     * looks) it is identically 0: Limit[DiracDelta[x], x -> 0] is 0, not the
+     * substituted DiracDelta[0]. */
+    if (head_is(node, SYM_DiracDelta) && n >= 1) {
+        expr_free(node);
+        *changed = true;
+        return mk_int(0);
+    }
+    if (n != 1) return node;
+    Expr* g = node->data.function.args[0];
+    if (!lim_real_valued(g, x)) {
+        if (head_is(node, SYM_Abs) && head_is(g, SYM_Times)) {
+            size_t m = g->data.function.arg_count;
+            Expr** b = (Expr**)malloc(m * sizeof(Expr*));
+            for (size_t i = 0; i < m; i++) b[i] = mk_fn1("Abs", expr_copy(g->data.function.args[i]));
+            Expr* t = expr_new_function(expr_new_symbol(SYM_Times), b, m);
+            free(b);
+            expr_free(node);
+            *changed = true;
+            bool c2 = false;
+            Expr* r = lim_realify(t, x, &c2);
+            expr_free(t);
+            return r;
+        }
+        if (head_is(node, SYM_Abs) && head_is(g, SYM_Power) && g->data.function.arg_count == 2 &&
+            lim_real_valued(g->data.function.args[1], x) && !free_of(g->data.function.args[1], x)) {
+            Expr* r = mk_fn2("Power", mk_fn1("Abs", expr_copy(g->data.function.args[0])),
+                             expr_copy(g->data.function.args[1]));
+            expr_free(node);
+            *changed = true;
+            return r;
+        }
+        return node;
+    }
+    Expr* r = NULL;
+    if (head_is(node, SYM_Re) || head_is(node, SYM_Conjugate)) r = expr_copy(g);
+    else if (head_is(node, SYM_Im)) r = mk_int(0);
+    if (!r) return node;
+    expr_free(node);
+    *changed = true;
+    return r;
 }
 
 /* The limit of f along the ray x = a + d s, s -> 0+ (NULL if undecided). */
@@ -7756,13 +8381,30 @@ static Expr* limit_complexes(Expr* f, Expr* x, Expr* point, int method, const As
  * point taken over all directions): x = 1/w, w -> 0 over Complexes. */
 static Expr* limit_at_complex_infinity(Expr* f, Expr* x, int method, const AssumeCtx* actx) {
     Expr* w = mk_sym("$LimitW$");
-    Expr* g = subst_eval(f, x, mk_fn2("Power", expr_copy(w), mk_int(-1)));
+    Expr* g = subst_eval_own(expr_copy(f), x, mk_fn2("Power", expr_copy(w), mk_int(-1)));
     Expr* zero = mk_int(0);
     Expr* r = g ? limit_complexes(g, w, zero, method, actx) : NULL;
     if (r && expr_contains(r, w)) { expr_free(r); r = NULL; }
     if (g) expr_free(g);
     expr_free(zero); expr_free(w);
     return r;
+}
+
+/* c + I Infinity is I Infinity: a sum of one infinity and finite numbers,
+ * which the evaluator leaves unabsorbed for a non-real direction (Limit[ArcTan[x],
+ * x -> I] printed Pi/4 + I Infinity + I Log[2]/2).  Consumes r. */
+static Expr* lim_absorb_finite_into_infinity(Expr* r) {
+    if (!r || !head_is(r, SYM_Plus)) return r;
+    size_t n = r->data.function.arg_count, ninf = 0, k = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* t = r->data.function.args[i];
+        if (is_infinity_sym(t) || is_neg_infinity(t) || is_directed_infinity(t)) { ninf++; k = i; }
+        else if (!expr_is_numeric_quantity(t) || is_divergent(t)) return r;
+    }
+    if (ninf != 1) return r;
+    Expr* out = expr_copy(r->data.function.args[k]);
+    expr_free(r);
+    return out;
 }
 
 static Expr* builtin_limit_impl(Expr* res) {
@@ -7891,8 +8533,24 @@ static Expr* builtin_limit_impl(Expr* res) {
             out = limit_complexes(f, var, point, method, actx);
             goto cleanup;
         }
+        /* A real approach makes the variable real (see lim_realify). */
+        if (var->type == EXPR_SYMBOL &&
+            (is_infinity_sym(point) || is_neg_infinity(point) ||
+             (expr_is_numeric_quantity(point) &&
+              lim_numeric_sign(mk_fn1("Im", expr_copy(point))) == 0))) {
+            bool ch = false;
+            Expr* fr = lim_realify(f, var, &ch);
+            if (ch) {
+                Expr* fe = simp(fr);
+                expr_free(f_pre);
+                f_pre = fe;
+                f = f_pre;
+            } else {
+                expr_free(fr);
+            }
+        }
         LimitCtx ctx = { var, point, dir, 0, method, actx };
-        out = compute_limit(f, &ctx);
+        out = lim_absorb_finite_into_infinity(compute_limit(f, &ctx));
         goto cleanup;
     }
 

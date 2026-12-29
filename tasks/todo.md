@@ -19,19 +19,19 @@
 Limit (lead, on main):
 - [x] L-W1 complex Direction computed as conjugated real limit (v0.7553)
 - [x] L-W2 Direction -> Complexes: values with I -> Indeterminate, essential singularities missed (v0.7553)
-- [ ] L-W3 series layer: prefactor depending on x (Re/Im/Conjugate/Abs) multiplied into 0/ComplexInfinity
-- [ ] L-W4 Abs[x^n/n]^(1/n) -> 1 (oo^0 trap at Infinity), numeric bases too
-- [ ] L-W5 (x^n)^(1/n) -> x (true Abs[x])
-- [ ] L-W6 multivariate: fixed-angle polar limit taken as proof
-- [ ] L-W7 L'Hospital returns an Interval
-- [ ] L-W8 squeeze bound for negative powers is a lower bound
-- [ ] L-W9 Gruntz SAFE list accepts Tan/Sec/Csc/Cot of divergent argument
-- [ ] L-W10 Exp[x](Sin[x]+1)/x: Bounded gives 0, Automatic Infinity
+- [x] L-W3 series layer: prefactor depending on x (Re/Im/Conjugate/Abs) multiplied into 0/ComplexInfinity (v0.7554)
+- [x] L-W4 Abs[x^n/n]^(1/n) -> 1 (oo^0 trap at Infinity), numeric bases too (v0.7554)
+- [x] L-W5 (x^n)^(1/n) -> x (true Abs[x]) (v0.7554: now held; Abs[x] not derived for a complex parameter)
+- [x] L-W6 multivariate: fixed-angle polar limit taken as proof (v0.7554: rational certified/refuted; non-rational only refuted by axis curves -- open: Limit[x y Sin[1/x], {x,y}->{0,0}] is Indeterminate, truth 0, pre-existing)
+- [x] L-W7 L'Hospital returns an Interval (v0.7554: held; squeeze to 1 is a gap)
+- [x] L-W8 squeeze bound for negative powers is a lower bound (v0.7554)
+- [x] L-W9 Gruntz SAFE list accepts Tan/Sec/Csc/Cot of divergent argument (v0.7554)
+- [x] L-W10 Exp[x](Sin[x]+1)/x: Bounded gives 0, Automatic Infinity (v0.7554)
 - [x] L-W11 rational functions at ComplexInfinity -> Indeterminate (v0.7553)
-- [ ] L-W12 one-sided ArcTan branch-cut crossing off the real axis
-- [ ] L-W13 Limit[ArcTan[x], x->I] malformed + Less::nord leaks
-- [ ] L-W14 DiracDelta one-sided
-- [ ] L-H1/H2 (1+x)^(10^6) hangs
+- [x] L-W12 one-sided ArcTan branch-cut crossing off the real axis (v0.7554; open: ArcCosh on its cut, the nested-Sqrt Log form defeats the cut reader)
+- [x] L-W13 Limit[ArcTan[x], x->I] malformed + Less::nord leaks (v0.7554)
+- [x] L-W14 DiracDelta one-sided (v0.7554)
+- [x] L-H1/H2 (1+x)^(10^6) hangs (v0.7554)
 Sum (worker branch, integrated by lead):
 - [ ] S-W1 bilateral Indeterminate  - [ ] S-W2/W3 machine precision (geometric, Coth)  - [ ] S-W4/W5 Assumptions / GC False
 - [ ] S-W6 multiple-sum conditions  - [ ] S-W7 Binomial[0,j] first term  - [ ] S-W8 hockey-stick 0^(-1-m)  - [ ] S-W9 0^(n-2)
@@ -59,7 +59,7 @@ Product (worker branch, integrated by lead):
 - [x] P6 Sum[..., GenerateConditions -> True]
 - [x] tests/test_sum_convergence.c (148 checks); docs calculus.md + changelog
 - [x] (v0.7551, applied 2026-12-30 when SumConvergence assumptions exposed it) Refine/Simplify read assumptions on Re/Im/Abs parts unsoundly -- Refine[Im[x] < 0, Im[x] != 0] and Refine[Im[x] < 0, Im[x] > 0] give True; c > Abs[b] is taken to make b real (the reference does not). Patch: tasks/refine_reim_parts_soundness.patch (abstract the assumptions with the same part map; algebraic mentions only; Re/Im/Abs relations and nested/compound part normalisation). Blast radius when applied (2026-12-29 tier): integrate_residue Sin[a x] Sinh[b x]/Cosh[c x]^2 under c > Abs[b] declines (the residue method needs b real; extend it to complex b with Re[b] bounded -- the closed form is analytic there); also check reduce/lean_golden/trager suites against baseline. SumConvergence no longer depends on it.
-- Open (lower layer, routed around): Limit[Abs[x^n/n]^(1/n), n -> Infinity] gives 1 (should be Abs[x]); Limit[Abs[((2n+3)/(5n-4))^n]^(1/n), n -> Infinity] gives 1 (should be 2/5). SumConvergence takes Abs outside the limit.
+- Fixed v0.7554 (was open, lower layer, routed around): Limit[Abs[x^n/n]^(1/n), n -> Infinity] gave 1 (should be Abs[x]); Limit[Abs[((2n+3)/(5n-4))^n]^(1/n), n -> Infinity] gave 1, now 2/5. SumConvergence takes Abs outside the limit.
 - Open (lower layer): Refine[Abs[Im[x]] <= 0, Im[x] != 0] stays undecided (False); Refine[0 < x < 1, x > 0] is order-dependent (sometimes x < 1, sometimes unchanged).
 - [ ] NEXT (user 2026-12-29: "evaluate and carefully plan/scope each possible new method when we are done with the current dev campaign"): candidate named Methods from an external list -- Kummer (needs a "Sequence" option), Gauss, Bertrand / De Morgan hierarchy, Cauchy-Schlomilch condensation, Ermakoff, Dirichlet / Abel / Dedekind (BV), Euler-Maclaurin, Sommerfeld-Watson, Tauberian (Tauber/Littlewood), van der Corput / Weyl differencing, Diophantine (irrationality measure). Initial triage, to be re-examined in plan mode: Gauss/Raabe/Bertrand/De Morgan/Ermakoff/condensation are already decided by the Automatic engine's scale reading (as named methods they are interface work: what each test can conclude alone, and the boundary-completion rule); Dirichlet/Dedekind is the unimodular-G rule, Abel needs a factor split; Euler-Maclaurin underlies the log-level phase rule; van der Corput would genuinely extend the engine (non-polynomial phases E^(I c n^e), e not an integer, now undecided); Sommerfeld-Watson and Tauberian are evaluation/summability tools, not convergence decision procedures; Diophantine cases (Flint Hills) are open problems -> must stay unevaluated.
 - Open (feature): the general Newton-polytope criterion for coupled multiple sums; x^n y^m/(n+m)!; DiscreteLimit/Asymptotic builtins do not exist.

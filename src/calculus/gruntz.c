@@ -509,6 +509,8 @@ static void mrv_max1(const SubsSet* s1, const SubsSet* s2, Expr* exps,
 /* mrv(e,x) -- Algorithm 3.12 with SubsSet bookkeeping.                    */
 /* Returns Omega in *out and e-rewritten-in-dummies in *expr_out (owned).   */
 /* ---------------------------------------------------------------------- */
+static bool gz_base_positive(const Expr* b, const Expr* x);
+static bool contains_bad_inf(const Expr* e);
 static void mrv(const Expr* e_in, const Expr* x, SubsSet* out, Expr** expr_out) {
     ss_init(out);
     if (g_fail || g_depth > GRUNTZ_MAX_DEPTH) { GZFAIL(); *expr_out = mk_int(0); return; }
@@ -574,11 +576,24 @@ static void mrv(const Expr* e_in, const Expr* x, SubsSet* out, Expr** expr_out) 
         /* collapse a power tower b1^(e1) */
         Expr* b1 = expr_copy(e->data.function.args[0]);
         Expr* e1 = expr_copy(e->data.function.args[1]);
+        /* (b^p)^q = b^(p q) only for an integer q or a positive b: for a
+         * parameter base (x^n)^(1/n) is Abs[x] E^(I Arg[x^n]/n), not x. */
         while (is_pow(b1) && b1->data.function.arg_count == 2 &&
-               !is_E(b1->data.function.args[0])) {
+               !is_E(b1->data.function.args[0]) &&
+               (e1->type == EXPR_INTEGER || gz_base_positive(b1->data.function.args[0], x))) {
             Expr* nb = expr_copy(b1->data.function.args[0]);
             Expr* ne = simp(mk_times(e1, expr_copy(b1->data.function.args[1])));
             expr_free(b1); b1 = nb; e1 = ne;
+        }
+        if (has_x(e1, x) && !has_x(b1, x) && !gz_base_positive(b1, x)) {
+            /* A constant base not known to be positive: E^(e1 Log[b1]) has a
+             * complex logarithm, and the algorithm's log(exp(u)) = u (u real)
+             * would silently drop its branch: Log[x^n]/n is Log[Abs[x]] in
+             * the limit, not Log[x]. */
+            GZFAIL();
+            expr_free(b1); expr_free(e1);
+            *expr_out = mk_int(0);
+            expr_free(e); g_depth--; return;
         }
         if (has_x(e1, x)) {
             /* b1^e1 = exp(e1 * log(b1)) */
@@ -659,6 +674,20 @@ static void mrv(const Expr* e_in, const Expr* x, SubsSet* out, Expr** expr_out) 
         int xarg = -1; size_t n = e->data.function.arg_count; int cnt = 0;
         for (size_t i = 0; i < n; i++)
             if (has_x(e->data.function.args[i], x)) { xarg = (int)i; cnt++; }
+        /* The trig heads are tractable only where their argument has a
+         * finite limit: of a divergent argument they oscillate, and Tan, Cot,
+         * Sec, Csc have poles accumulating at infinity (Exp[-x] Sec[x] read
+         * 0; it is unbounded near every pole).  Sin and Cos of a divergent
+         * argument are bounded, but not tractable either: they are no series
+         * coefficient.  Leave those to the bounded and oscillation layers. */
+        if (safe && cnt == 1 && (strcmp(hn, "Sin") == 0 || strcmp(hn, "Cos") == 0 ||
+                                 strcmp(hn, "Tan") == 0 || strcmp(hn, "Cot") == 0 ||
+                                 strcmp(hn, "Sec") == 0 || strcmp(hn, "Csc") == 0)) {
+            Expr* la = limitinf(e->data.function.args[(size_t)xarg], x);
+            bool bad = g_fail || !la || contains_bad_inf(la);
+            if (la) expr_free(la);
+            if (bad) { GZFAIL(); *expr_out = mk_int(0); expr_free(e); g_depth--; return; }
+        }
         if (safe && cnt == 1) {
             SubsSet s; Expr* ex; mrv(e->data.function.args[(size_t)xarg], x, &s, &ex);
             Expr** args = (Expr**)malloc(n * sizeof(Expr*));
@@ -712,6 +741,23 @@ static bool is_positive_quick(const Expr* e, const Expr* x) {
 /* ---------------------------------------------------------------------- */
 /* sign(e,x): sign of e as x->oo, per Gruntz. 0 with g_fail set = unknown. */
 /* ---------------------------------------------------------------------- */
+static int gz_sign(const Expr* e, const Expr* x);
+/* b is provably positive near the limit (no side effect on g_fail). */
+static bool gz_base_positive(const Expr* b, const Expr* x) {
+    if (!has_x(b, x)) {
+        if (numeric_sign_of(b) == 1) return true;
+        Expr* c = simp(mk_fn1("Quiet", mk_fn2("Refine", mk_fn2("Greater", expr_copy((Expr*)b), mk_int(0)),
+                                                 mk_sym("$Assumptions"))));
+        bool pos = c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True;
+        if (c) expr_free(c);
+        return pos;
+    }
+    int saved = g_fail;
+    int s = gz_sign(b, x);
+    bool pos = !g_fail && s == 1;
+    g_fail = saved;
+    return pos;
+}
 static int gz_sign_core(const Expr* e, const Expr* x) {
     if (g_fail || g_depth > GRUNTZ_MAX_DEPTH) { GZFAIL(); return 0; }
     g_depth++;
@@ -1445,7 +1491,23 @@ static Expr* subst_eval(const Expr* e, const Expr* from, Expr* to /*owned*/) {
 /* Flatten Log[x^a] -> a Log[x], (x y)^c -> x^c y^c under x -> +oo (x > 0),
  * which shrinks log/exp towers so the mrv recursion stays shallow. Restricted
  * to {x}: coefficients and other variables are untouched. Consumes `e`. */
+/* e holds c^g with c free of x and not known positive and g depending on x:
+ * a complex power whose branch PowerExpand (which treats every base that
+ * mentions x as positive) would discard -- PowerExpand[(c^n)^(1/n), {n}] is c,
+ * while the limit is Abs[c]. */
+static bool gz_has_nonpos_const_power(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION || !has_x(e, x)) return false;
+    if (is_pow(e) && e->data.function.arg_count == 2 && !is_E(e->data.function.args[0]) &&
+        !has_x(e->data.function.args[0], x) && has_x(e->data.function.args[1], x) &&
+        !gz_base_positive(e->data.function.args[0], x))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (gz_has_nonpos_const_power(e->data.function.args[i], x)) return true;
+    return false;
+}
+
 static Expr* gz_powerexpand(Expr* e, const Expr* x) {
+    if (gz_has_nonpos_const_power(e, x)) return e;
     Expr* wlist = expr_new_function(mk_sym("List"),
                     (Expr*[]){ expr_copy((Expr*)x) }, 1);
     Expr* pe = simp(mk_fn2("PowerExpand", e, wlist));
@@ -1770,7 +1832,6 @@ static Expr* isolate_semitractable(const Expr* e, const Expr* x, int nterms) {
     const char* hn;
     if (is_semitractable_head(e, &hn)) {
         bool is_polygamma = (hn == SYM_PolyGamma);
-        bool is_zeta = (hn == SYM_Zeta);
         bool is_bessel2 = (hn == SYM_BesselK || hn == SYM_BesselI);
         bool two_arg = is_polygamma || is_bessel2;   /* order in slot 0 */
         size_t argslot = two_arg ? 1 : 0;            /* asymptotic arg slot */
@@ -1786,8 +1847,6 @@ static Expr* isolate_semitractable(const Expr* e, const Expr* x, int nterms) {
             else if (is_neg_infinity(L))    cls = -1;
         }
         if (L) expr_free(L);
-
-        bool is_loggamma = (hn == SYM_LogGamma);
 
         if (cls == 1) {
             if (two_arg) {
@@ -1816,7 +1875,16 @@ static Expr* isolate_semitractable(const Expr* e, const Expr* x, int nterms) {
             expr_free(g2);
             return simp(r);
         }
-        if (cls == -1 && !is_loggamma && !two_arg && !is_zeta) {
+        /* Gamma at -oo has a pole at every negative integer: no leading term
+         * exists.  (It used to fall into the Erfc reflection below and read
+         * 2 - Gamma[-g]: Gamma[-x] Exp[-x^2] at Infinity was 0; it is
+         * unbounded.) */
+        if (cls == -1 && hn == SYM_Gamma) {
+            GZFAIL();
+            expr_free(g2);
+            return mk_int(0);
+        }
+        if (cls == -1 && (hn == SYM_Erf || hn == SYM_Erfc || hn == SYM_ExpIntegralEi)) {
             if (hn == SYM_ExpIntegralEi) {
                 /* Ei's asymptotic series E^y(1/y+1/y^2+...) is valid for
                  * y -> -oo as well (E^y -> 0), plus the connection constant
@@ -1876,6 +1944,7 @@ static Expr* semitractable_at(const Expr* e0, const Expr* x, int nterms, int c) 
     g_fail = 0; g_work = 0; cache_clear_all();
     Expr* iso = isolate_semitractable(e0, x, nterms);
     g_semi_c = 1;
+    if (g_fail) { expr_free(iso); return NULL; }   /* a node with no expansion */
     iso = gz_powerexpand(iso, x);
     /* Split constant-base shifted exponents (e.g. Zeta's isolated
      * 2^-(x+1) -> (1/2) 2^-x) so same-class ratios line up on one scale. */
@@ -1953,10 +2022,12 @@ static Expr* resolve_maxmin(const Expr* e, const Expr* x, int* failed) {
             if (cmp_failed && contains_semitractable(d)) {
                 g_fail = 0;
                 Expr* iso = isolate_semitractable(d, x, 4);
-                iso = gz_powerexpand(iso, x);
-                iso = simp(mk_fn1("Expand", iso));
-                g_fail = 0;
-                s = gz_sign(iso, x);
+                if (!g_fail) {
+                    iso = gz_powerexpand(iso, x);
+                    iso = simp(mk_fn1("Expand", iso));
+                    g_fail = 0;
+                    s = gz_sign(iso, x);
+                }
                 cmp_failed = g_fail;
                 expr_free(iso);
             }

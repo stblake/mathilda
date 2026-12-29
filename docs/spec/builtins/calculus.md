@@ -512,6 +512,40 @@ running) are decided by ball arithmetic and, for an algebraic zero, its minimal 
   infinite common value is `ComplexInfinity`. The point `ComplexInfinity`
   is `x = 1/w`, `w -> 0` over `Complexes`:
   `Limit[(x^2 + 1)/(2 x^2 + 3), x -> ComplexInfinity]` is `1/2`.
+- **Real approach: the variable is real** (v0.7554). At a real point or
+  `+-Infinity` with a real direction, `Re[x]`, `Im[x]`, `Conjugate[x]` of a
+  real-valued `g` become `g`, `0`, `g`, and `Abs` splits over products and
+  real-exponent powers (`|c^h| = |c|^h`). `Limit[Re[x]/x, x -> Infinity]` is 1,
+  `Limit[Abs[x^n/n]^(1/n), n -> Infinity]` is `Abs[x]`,
+  `Limit[Abs[2^n/n]^(1/n), n -> Infinity]` is 2. `DiracDelta[g]` is 0 off the
+  point. A Series prefactor that still mentions `x` (a non-analytic head) is
+  never multiplied into a 0 or `ComplexInfinity` read off the series.
+- **Winding powers are not differentiated through** (v0.7554). A `Log` or
+  non-integer power of an argument holding `c^h` (a constant `c` not known to be
+  `>= 0`, an `h` depending on `x`) is refused unless the argument settles off
+  the cut: `Log[x^n]/n` crosses the cut infinitely often, so L'Hospital's `Log[x]`
+  and the power-tower collapse `(x^n)^(1/n) = x` were wrong (the truth is
+  `Abs[x]`); both stay unevaluated. `Sqrt[4 + (-1/2)^n]` still gives 2.
+- **Validity checks** (v0.7554). L'Hospital rejects a derivative ratio that
+  holds an oscillation envelope (`Cos[Infinity]`); its `g`-only form (|g| -> oo,
+  `g` a real exp-log function, so eventually monotone) is used when the
+  numerator's value cannot be classified. The squeeze bound of a negative power
+  is the exact magnitude, not an upper bound raised to a negative power. Gruntz
+  accepts `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc` only of an argument with a finite
+  limit, and fails on `Gamma` at `-Infinity` (it used to be read through the
+  `Erfc` reflection). `Exp[-x] Sec[x]`, `1/(x Sin[x] + 1/x)`, `x/(x + Sin[x])`
+  at `Infinity` stay unevaluated rather than 0 or an `Interval`.
+- **Two-variable limits at the origin** (v0.7554). The polar value is
+  certified for a rational `N/D` when the lowest homogeneous part `D_m` has no
+  real zero direction (then 0, or the constant `N_m/D_m`); otherwise the curves
+  `y = l x + c x^k` and `x = c y^k` tangent to a zero direction are tried, and a
+  different value gives `Indeterminate` (`x^2 y/(x^4 + y^2)` is 1/2 on
+  `y = x^2`). Agreement without a certificate leaves the limit unevaluated.
+- **Inverse functions on their cut** (v0.7554). `ArcTan`, `ArcTanh`, `ArcSin`,
+  `ArcCos`, `ArcSinh` whose argument sits on the cut (or a branch point) at the
+  point are rewritten to their principal `Log` form, so the side of the
+  approach decides: `Limit[ArcTan[2 I + x], x -> 0, Direction -> "FromBelow"]`
+  is `-Pi/2 + I Log[3]/2`; `Limit[ArcTan[x], x -> I]` is `I Infinity`.
 - **A numeric constant factor is taken out first.** For a finite nonzero
   number `c`, `Limit[c g, x -> a]` is `c Limit[g, x -> a]`, and the cascade
   runs once, on `g` alone. So a single-head layer sees the bare call:
