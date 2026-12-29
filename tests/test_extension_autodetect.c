@@ -86,6 +86,14 @@ static void assert_autodetect_null(const char* src) {
 
 /* ================================ Tests ================================ */
 
+/* A radical of enormous degree is no extension (it allocated 10^9
+ * rationals: Product[k^(1/k^3), {k, 1, Infinity}] ran out of memory through
+ * a Simplify of 1000^(1/10^9)). */
+static void test_huge_radical_degree_bails(void) {
+    assert_autodetect_null("10^(1/1000000000) - 1");
+    assert_autodetect_null("x + 2^(1/1000)");
+}
+
 /* No algebraic generators at all. */
 static void test_no_extension_rational(void) {
     assert_autodetect_null("3*x^2 + 2*x + 1");
@@ -202,6 +210,7 @@ int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_huge_radical_degree_bails);
     TEST(test_no_extension_rational);
     TEST(test_no_extension_integer);
     TEST(test_no_extension_symbol);

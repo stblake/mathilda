@@ -620,7 +620,13 @@ static int to_qqbar(const Expr* e, qqbar_t out) {
                      * unambiguous, so (x^(1/q))^p = the principal x^(p/q). */
                     const fmpz* nump = fmpq_numref(ef);
                     const fmpz* denp = fmpq_denref(ef);
-                    if (fmpz_fits_si(nump) && fmpz_fits_si(denp)) {
+                    /* The root's degree can reach deg(base) * q: refuse before
+                     * FLINT builds it (10^(1/10^9) cost seconds and printed
+                     * "ludicrously high degree"), not after. */
+                    if (fmpz_fits_si(nump) && fmpz_fits_si(denp) &&
+                        fmpz_cmp_si(denp, QQBAR_DEGREE_CAP) > 0) {
+                        ok = 0; g_qqbar_cap_hit = 1;
+                    } else if (fmpz_fits_si(nump) && fmpz_fits_si(denp)) {
                         ulong qden = (ulong)fmpz_get_si(denp);   /* denom > 0 */
                         slong pnum = fmpz_get_si(nump);
                         qqbar_root_ui(out, base, qden);          /* principal root */

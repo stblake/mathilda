@@ -665,6 +665,10 @@ static bool expr_is_sqrt_int(const Expr* e, long* out_c) {
     return false;
 }
 
+/* The largest radical degree an extension is built for (a dense degree-n
+ * extension stores n coefficients per element and multiplies in O(n^2)). */
+#define QA_MAX_RADICAL_DEGREE 512
+
 QAExt* qa_resolve_extension(const Expr* alpha_expr, Expr** render_out) {
     if (!alpha_expr || !render_out) return NULL;
 
@@ -793,6 +797,10 @@ QAExt* qa_resolve_extension(const Expr* alpha_expr, Expr** render_out) {
             (void)p_red;  /* used by lift preprocessing, not here */
 
             int64_t cv = c->data.integer;
+            /* A radical of enormous degree is no extension to compute in:
+             * Q(10^(1/10^9)) allocated 10^9 rationals (7.5 GB) when an
+             * Euler-Maclaurin probe handed Simplify a term at k = 10^9. */
+            if (q_red > QA_MAX_RADICAL_DEGREE) return NULL;
             if (q_red >= 2 && cv != 0 && cv != 1 && cv != -1) {
                 QAExt* ext = qaext_root_si((long)cv, (unsigned)q_red);
                 /* Byte-for-byte compatible with the pre-change branch
