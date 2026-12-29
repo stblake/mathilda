@@ -27,6 +27,7 @@
 #include "attr.h"
 #include "poly.h"
 #include "sym_names.h"
+#include "rationalize.h"   /* internal_contains_inexact */
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -264,6 +265,22 @@ Expr* builtin_sum_geometric(Expr* res) {
     Expr* vars[1] = { var };
     if (!is_polynomial(p, vars, 1)) { expr_free(p); expr_free(r); return NULL; }
 
+    /* A machine (or MPFR) ratio is solved SYMBOLICALLY and substituted at the
+     * end.  The coefficients of q are rational functions of r with poles at
+     * r = 1; computed in floating point they are large alternating terms whose
+     * sum cancels catastrophically for a ratio near 1 (Sum[0.99^k k^10,
+     * {k, 0, Infinity}] was Indeterminate, k^5 was 0.1% off; review W2).  The
+     * infinite-range value is factored over the common denominator
+     * (r - 1)^(d+1) first -- its numerator, the Eulerian polynomial r A_d(r), has positive
+     * coefficients, so it evaluates without cancellation for 0 < r < 1. */
+    Expr* rnum = NULL;
+    if (internal_contains_inexact(r)) {
+        char rname[64];
+        snprintf(rname, sizeof rname, "Sum`g`r%d", ++geom_counter);
+        rnum = r;
+        r = expr_new_symbol(rname);
+    }
+
     /* Infinite range converges iff |r| < 1: the summand p(k) r^k is a polynomial
      * times a decaying exponential, so the boundary term q(n+1) r^(n+1) -> 0 and
      * the sum collapses to -F(imin).  An undecidable ratio (symbolic r) or
@@ -272,18 +289,21 @@ Expr* builtin_sum_geometric(Expr* res) {
     if (infinite) {
         Expr* lt = expr_new_function(expr_new_symbol(SYM_Less),
                        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Abs),
-                                      (Expr*[]){ expr_copy(r) }, 1),
+                                      (Expr*[]){ expr_copy(rnum ? rnum : r) }, 1),
                                   sum_int(1) }, 2);
         Expr* conv = evaluate(lt);
         expr_free(lt);
         bool converges = (conv->type == EXPR_SYMBOL && conv->data.symbol.name == SYM_True);
         expr_free(conv);
-        if (!converges) { expr_free(p); expr_free(r); return NULL; }
+        if (!converges) {
+            expr_free(p); expr_free(r); if (rnum) expr_free(rnum);
+            return NULL;
+        }
     }
 
     Expr* q = solve_q(p, r, var);
     expr_free(p);
-    if (!q) { expr_free(r); return NULL; }
+    if (!q) { expr_free(r); if (rnum) expr_free(rnum); return NULL; }
 
     /* Combine the rational coefficient over a common denominator.  We must NOT
      * run Together/Factor on the full F = q * r^var: both loop on the symbolic
@@ -298,7 +318,8 @@ Expr* builtin_sum_geometric(Expr* res) {
                      (Expr*[]){ expr_copy(qt), rv }, 2);
     Expr* F = evaluate(Fraw);
     expr_free(Fraw);
-    expr_free(r);
+    Expr* rsym = rnum ? r : NULL;     /* the placeholder, substituted below */
+    if (!rnum) expr_free(r);
 
     Expr* out;
     if (!definite) {
@@ -323,6 +344,22 @@ Expr* builtin_sum_geometric(Expr* res) {
     }
     expr_free(qt);
     if (F) expr_free(F);
+    if (rnum) {
+        /* Together only when no symbolic power of the placeholder remains
+         * (an integer lower bound on an infinite range): it loops on r^n */
+        if (infinite && imin->type == EXPR_INTEGER) {
+            /* Factor, not Together: Together expands (r - 1)^(d+1), whose
+             * terms cancel to 10^-12 at r = 0.99 */
+            Expr* fo = sum_factor(out);
+            expr_free(out);
+            out = fo;
+        }
+        Expr* o2 = sum_subst(out, rsym, rnum);
+        expr_free(out);
+        out = o2;
+        expr_free(rsym);
+        expr_free(rnum);
+    }
     return out;
 }
 

@@ -504,6 +504,21 @@ int main(void) {
     check("Sum[x^k, {k, -Infinity, 0}, GenerateConditions -> True]",
           "ConditionalExpression[1/(1 - 1/x), Abs[x] > 1]");
     check("Head[Quiet[Sum[x^k, {k, -Infinity, 0}, Assumptions -> 0 < x < 1]]]", "Sum");
+    /* review W2: a machine geometric ratio is solved symbolically and
+     * substituted into the factored (Eulerian) form -- the float
+     * coefficients cancelled to Indeterminate / ComplexInfinity / 5% off.
+     * Truths: PolyLog[-d, r], evaluated exactly then numerically. */
+    check("Abs[Sum[0.99^k k^10, {k, 0, Infinity}]/N[PolyLog[-10, 99/100]] - 1] < 10^-10", "True");
+    check("Abs[Sum[0.99^k k^6, {k, 0, Infinity}]/N[PolyLog[-6, 99/100]] - 1] < 10^-10", "True");
+    check("Abs[Sum[0.99^k k^5, {k, 0, Infinity}]/N[PolyLog[-5, 99/100]] - 1] < 10^-10", "True");
+    check("Abs[Sum[0.9^k k^9, {k, 0, Infinity}]/N[PolyLog[-9, 9/10]] - 1] < 10^-10", "True");
+    check("Abs[(Sum[0.99^k k^2, {k, 0, n}] /. n -> 50)/Sum[0.99^k k^2, {k, 0, 50}] - 1] < 10^-8", "True");
+    /* review W3: the infinite rational stage declines a machine summand (the
+     * Coth form cancels at a tiny machine parameter; it was -5551.1);
+     * truth Zeta[2] - eps Zeta[4] + ... */
+    check("Abs[Sum[1/(k^2 + 10.^-20), {k, 1, Infinity}] - N[Pi^2/6]] < 10^-12", "True");
+    check("Abs[Sum[1/(k^2 + 10.^-12), {k, 1, Infinity}] - N[Pi^2/6 - 10^-12 Pi^4/90]] < 10^-12", "True");
+    check("Abs[Sum[1/(k^2 + 10.^-8), {k, 1, Infinity}] - N[Pi^2/6 - 10^-8 Pi^4/90]] < 10^-12", "True");
 
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);

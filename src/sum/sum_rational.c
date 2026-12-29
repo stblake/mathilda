@@ -820,6 +820,12 @@ Expr* builtin_sum_rational(Expr* res) {
 
     /* Infinite sums with a concrete integer lower bound. */
     if (imin->type != EXPR_INTEGER) return NULL;
+    /* An inexact summand is declined here as on the finite path: the closed
+     * forms (Pi b Coth[Pi b] - 1)/(2 b^2), PolyGamma differences, ...) are
+     * ill-conditioned at a machine parameter -- Sum[1/(k^2 + 10.^-20), {k, 1,
+     * Infinity}] was -5551.1 (review W3) -- and a later stage sums the series
+     * without the cancellation. */
+    if (internal_contains_inexact(f)) return NULL;
 
     /* --- Convergence gate (before the expensive Apart). ---
      * Together, then split into Numerator/Denominator; both must be polynomial
