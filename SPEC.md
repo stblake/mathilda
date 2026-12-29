@@ -43,6 +43,8 @@ PICOMATH-80.
   Parquet files using that codec give `Import::pqcodec` and uncompressed
   Parquet still works. Parquet and Matrix Market themselves need no library.
   See [`docs/design/scientific_io.md`](docs/design/scientific_io.md).
+- **miniz** (vendored in `src/external/miniz`, MIT) — opens the ZIP archive of an
+  `.xlsx` workbook for `Import` (`src/sciio/sciio_zip.c`); always built.
 
 **Companion documents:**
 - [`Mathilda_spec.md`](Mathilda_spec.md) — built-in function reference index.

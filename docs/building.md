@@ -32,6 +32,7 @@ end that runs the kernel as a sidecar) is covered in
 | ecCodes | `libeccodes-dev` / `eccodes` | optional — `Import`/`Export` of GRIB editions 1 and 2; `Import::nolib` otherwise (`USE_ECCODES=0`; `ECCODES_PREFIX=<dir>` for a source install) |
 | snappy, zstd, zlib | `libsnappy-dev libzstd-dev zlib1g-dev` / `snappy zstd` *(zlib is in macOS)* | optional — the Snappy / ZSTD / GZIP codecs of Parquet; uncompressed Parquet and Matrix Market need no library (`USE_SNAPPY=0`, `USE_ZSTD=0`, `USE_ZLIB=0`) |
 | curl (the program) | `curl` / *(in macOS)* | optional, at run time — `Import` of URLs; `Import::nocurl` otherwise. Windows 10 and later include it |
+| miniz | vendored in `src/external/miniz` | nothing to install — opens the `.xlsx` archive for `Import` |
 | CMake | `cmake` / `cmake` | only for the test suite |
 
 Every optional backend is auto-detected and **degrades gracefully** when absent.

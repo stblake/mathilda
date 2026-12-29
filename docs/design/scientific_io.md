@@ -103,6 +103,31 @@ file using an absent codec gives `Import::pqcodec` and `$Failed`; Export with a
 Native C99, always built: it is a text format, and the whole question is parse
 and print speed (§7).
 
+### CSV, TSV and XLSX: tables
+
+These three are tables of mixed cells rather than typed arrays, so section 1
+applies only to the all-numeric case, which does go through a buffer. They share
+the request parsing and dispatch here, and `sciio_table.c` between them.
+
+CSV is native: the scan is a page of code, and what matters (one type per
+column, headers, missing words) no CSV library decides.
+
+For XLSX the container and the cells are separate questions:
+
+- **The ZIP container: miniz 3.1.2, vendored.** MIT, one C file, no dependency.
+  zlib alone does not read ZIP archives (minizip is a separate library), and an
+  optional system library would make `Import["book.xlsx"]` depend on the build.
+- **The cells: read here.** The ready-made C reader, xlsxio (MIT), needs expat and
+  a ZIP library, and hands every cell over as text with no way to ask
+  whether it was a number, a string, a Boolean, an error or a date.
+  libxlsxwriter only writes, and libxls reads only the older `.xls`. The parts
+  involved need elements, attributes and text, which `sciio_xlsx.c` scans in place.
+
+Safety: a member's declared size is checked against deflate's 1032 : 1 limit
+before allocation and its checksum after; a document type declaration is refused,
+so entities cannot expand; cell references outside 1048576 x 16384 are refused; a
+sparse sheet with one far cell is `General::nomem`, not an attempt to fill it.
+
 ### Optional builds
 
 Every library is optional and autodetected by the makefile (pkg-config, then a
@@ -112,7 +137,7 @@ USE_ZLIB=0`). Without a library the format's code compiles to a stub and the
 format stays *recognised*: `Import["f.h5"]` emits `Import::nolib` ("HDF5
 support was not compiled into this kernel (libhdf5 not found at build time)")
 and returns `$Failed`, so a missing library is never mistaken for a missing
-file or an unknown format. All five files compile under `-std=c99` on glibc
+file or an unknown format. All the files compile under `-std=c99` on glibc
 and MinGW with every combination of switches.
 
 ## 3. Surface: elements

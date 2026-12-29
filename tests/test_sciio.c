@@ -7,7 +7,8 @@
  * preservation, missing values, and the error paths (missing file, garbage,
  * truncated file, wrong format). A format whose library was not compiled in is
  * checked for its ::nolib answer instead. The Parquet and Matrix Market
- * sections live in test_sciio_parquet.inc and test_sciio_mtx.inc.
+ * sections live in test_sciio_parquet.inc and test_sciio_mtx.inc,
+ * the CSV, TSV and XLSX ones in test_sciio_table.inc.
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L    /* mkdtemp, truncate */
@@ -552,6 +553,7 @@ static void test_common(void)
 
 #include "test_sciio_parquet.inc"
 #include "test_sciio_mtx.inc"
+#include "test_sciio_table.inc"
 
 int main(void)
 {
@@ -570,6 +572,7 @@ int main(void)
     test_grib();
     sciio_parquet_tests();
     sciio_mtx_tests();
+    sciio_table_tests();
 
     {
         char cmd[1024];

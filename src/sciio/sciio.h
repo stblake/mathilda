@@ -1,5 +1,6 @@
 /* sciio.h -- Import / Export of scientific array formats: HDF5, netCDF,
- * GRIB, Parquet and Matrix Market. See docs/design/scientific_io.md.
+ * GRIB, Parquet and Matrix Market; and Import of CSV, TSV and XLSX tables.
+ * See docs/design/scientific_io.md.
  *
  * The Import and Export builtins (src/imageio.c) ask these first. Each takes
  * the whole call (borrowed) and returns either the answer -- the imported

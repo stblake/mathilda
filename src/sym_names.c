@@ -588,6 +588,8 @@ const char* SYM_NegativeDefiniteMatrixQ = NULL;
 const char* SYM_NextPrime = NULL;
 const char* SYM_NonConstants = NULL;
 const char* SYM_None = NULL;
+const char* SYM_TimeObject = NULL;
+const char* SYM_DateObject = NULL;
 const char* SYM_NormFunction = NULL;
 const char* SYM_Normalize = NULL;
 const char* SYM_Not = NULL;
@@ -1937,6 +1939,8 @@ void sym_names_init(void) {
     SYM_NextPrime                  = intern_symbol("NextPrime");
     SYM_NonConstants               = intern_symbol("NonConstants");
     SYM_None                       = intern_symbol("None");
+    SYM_TimeObject                 = intern_symbol("TimeObject");
+    SYM_DateObject                 = intern_symbol("DateObject");
     SYM_NormFunction               = intern_symbol("NormFunction");
     SYM_Normalize                  = intern_symbol("Normalize");
     SYM_Not                        = intern_symbol("Not");
