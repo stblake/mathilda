@@ -1791,18 +1791,42 @@ canonicalLogands[F_, f_, x_Symbol, verify_] := Module[{G},
       If[G === F || !FreeQ[G, $Failed | $Aborted], Return[F, Module]]]];
   If[TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], 4 tragerOption["RealFormTime"], False]]], G, F]];
 
-clImJumps::usage = "clImJumps[f, F, x] is the number of jumps of the imaginary part of the antiderivative F between neighbouring points of a sample of the real line (realLogandPoints[]) where f is real and finite: on such a stretch a continuous F has a constant imaginary part. A numeric diagnostic (20 digits at exact points, jumps above 10^-4; a point where F does not evaluate to a number is skipped).";
-clImJumps[f_, F_, x_Symbol] := Module[{pts, fv, Fv, cnt = 0},
-  (* exact sample points and 20 digits: a respelled logand (a norm expanded)
-     cancels badly at machine precision *)
+clImJumps::usage = "clImJumps[f, F, x] is the number of jumps of the imaginary part of the antiderivative F between neighbouring points of a sample of the real line (realLogandPoints[]) where f is real and finite: on such a stretch a continuous F has a constant imaginary part. A numeric diagnostic (jumps above 10^-4; a point where F does not evaluate to a number is skipped). Each point is evaluated at 40 and 80 digits with the branch arguments chopped (clChopBranch), and exactly where the two disagree, so the count is that of the exact evaluation.";
+clImJumps[f_, F_, x_Symbol] := Module[{pts, fv, Fv, cnt = 0, F40, F80},
+  (* F at each sample point.  Evaluated exactly (an exact point, then 20
+     digits), F cost seconds when its constants are radicals: the exact
+     arithmetic of 2^(1/3), 7^(1/6), ... redone at every point.  So F's
+     constants are numericised once and each point is plain arithmetic, at 40
+     and at 80 digits, with two safeguards that keep the exact answer:
+       - the argument of every branch function (Log, ArcTan, ArcTanh, ArcCoth,
+         a non-integer power of an x-term) is chopped when its imaginary part
+         is below 10^-30 of its size (clChopBranch): an argument that is real
+         exactly then stays on the side of its cut it takes exactly, where an
+         inexact residue of 10^-48 would move it across and count a jump;
+       - where the two precisions disagree, cancellation has used up the
+         digits (a logand p + q y = 2^54/(p - q y) with p ~ 10^37 has ~58), and
+         that point is evaluated exactly as before.
+     The jumps are those of the exact evaluation; the time is that of a few
+     exact points at most (3.6 s became 0.1 s on a square-root answer). *)
   pts = Sort[Rationalize[#, 10^-6] & /@ realLogandPoints[]];
   fv = Quiet[N[f /. x -> #]] & /@ pts;
-  Fv = Quiet[N[F /. x -> #, 20]] & /@ pts;
+  F40 = Quiet[N[clChopBranch[F, x], 40]];
+  F80 = Quiet[N[clChopBranch[F, x], 80]];
+  Fv = Function[p, Module[{a = Quiet[F40 /. x -> N[p, 40]], b = Quiet[F80 /. x -> N[p, 80]]},
+      If[NumberQ[a] && NumberQ[b] && Abs[a - b] <= 10^-12 (1 + Abs[b]), b, Quiet[N[F /. x -> p, 20]]]]] /@ pts;
   Do[If[NumberQ[fv[[i]]] && NumberQ[fv[[i + 1]]] && Abs[Im[fv[[i]]]] < 10^-9 (1 + Abs[fv[[i]]]) &&
         Abs[Im[fv[[i + 1]]]] < 10^-9 (1 + Abs[fv[[i + 1]]]),
       If[NumberQ[Fv[[i]]] && NumberQ[Fv[[i + 1]]] && Abs[Im[Fv[[i + 1]]] - Im[Fv[[i]]]] > 10^-4, cnt++]],
     {i, Length[pts] - 1}];
   cnt];
+
+clChop::usage = "clChop[z] is the number z with its imaginary part dropped when that is at most 10^-30 of its size (1 + Abs[z]); z itself when it is not a number (the chop waits for its argument to evaluate).";
+clChop[z_?NumberQ] := If[Abs[Im[z]] <= 10^-30 (1 + Abs[z]), Re[z], z];
+
+clChopBranch::usage = "clChopBranch[F, x] is F with the argument of every branch function -- Log, ArcTan, ArcTanh, ArcCoth, and a non-integer power of a term in x -- wrapped in clChop, so that an argument that is real exactly stays real when F is evaluated inexactly (clImJumps).";
+clChopBranch[F_, x_Symbol] := F /. {Log[u_] :> Log[clChop[u]], ArcTan[u_] :> ArcTan[clChop[u]],
+    ArcTanh[u_] :> ArcTanh[clChop[u]], ArcCoth[u_] :> ArcCoth[clChop[u]],
+    Power[b_, e_] /; !IntegerQ[e] && !FreeQ[b, x] :> Power[clChop[b], e]};
 
 clConstantAtoms::usage = "clConstantAtoms[e, x] is {rules, back, rels}: the constant atoms of e -- one symbol a per numeric radicand c (rational, or itself a number with radicals: 3 + 2 Sqrt[3]), a^n = c with n the common index of its powers, and every Root object (with its minimal polynomial) -- as replacement rules to fresh symbols, the rules back, and the relations {{a, p(a)}} that reduce them, outer radicands first (the relation of (3 + 2 Sqrt[3])^(1/4) is written in the atom of Sqrt[3], reduced after it).";
 clConstantAtoms[e_, x_Symbol] := Module[{pw, groups, syms, rules = {}, back = {}, rels = {}, roots},
@@ -1828,23 +1852,171 @@ clConstantAtoms[e_, x_Symbol] := Module[{pw, groups, syms, rules = {}, back = {}
 clRelReduce::usage = "clRelReduce[p, rels] is the polynomial p reduced modulo the constant-atom relations rels ({{a, p(a)}}).";
 clRelReduce[p_, rels_List] := Fold[Expand[PolynomialRemainder[#1, #2[[2]], #2[[1]]]] &, Expand[p], rels];
 
+(* ---- the tower normal form by the norm (adjugate), no gcd ----------------- *)
+(* An element u of K(x)[s_1..s_m] (K the field of the constant atoms, each     *)
+(* s_k with s_k^(n_k) = b_k in the lower symbols) is brought to P/d with d free *)
+(* of the s_k, as towerReduce does, but without its rational-function          *)
+(* arithmetic: towerReduce runs Together and PolynomialExtendedGCD over        *)
+(* Q(x, atoms, s), every constant atom an independent variable, and its        *)
+(* intermediate expressions swell with the atoms (a logand over Q(2^(1/3),     *)
+(* 7^(1/6), Sqrt[3]) on a cube-root curve did not finish in 15 s; this takes    *)
+(* 0.2 s).  Here:                                                              *)
+(*   1. u is written N/D by fraction arithmetic alone (clNumDen: no gcd);       *)
+(*   2. N and D are reduced by the monic relations, tower then atoms (clRed);   *)
+(*   3. D is inverted in s_k, outermost first, by its multiplication matrix M   *)
+(*      in the basis 1, s_k, ..., s_k^(n_k - 1): D adj(D) = det M, adj(D) the   *)
+(*      first column of the adjugate of M -- polynomial products only;          *)
+(*   4. the content of P shared with d (the coefficients of P in the s_k) is    *)
+(*      cancelled, a gcd at a time while it is non-constant, and d's leading    *)
+(*      coefficient in x is made rational by its inverse in K (clKInverse), so  *)
+(*      a constant factor of K (32 Sqrt[7]) common to P and d is not left in. *)
+(* $Failed when u leaves the tower or the norm vanishes.                        *)
+clNumDen::usage = "clNumDen[e] is {N, D} with e = N/D, formed by fraction arithmetic over the sums, products and integer powers of e alone (no gcd: equal denominators shared, others multiplied); $Failed when e holds a power with a non-integer exponent.";
+clNumDen[e_] := Which[
+  Head[e] === Plus, Module[{ps = clNumDen /@ List @@ e, dens},
+    If[MemberQ[ps, $Failed], Return[$Failed, Module]];
+    dens = DeleteDuplicates[Last /@ ps];
+    {Total[(#[[1]] Times @@ Delete[dens, Position[dens, #[[2]], {1}, 1]]) & /@ ps], Times @@ dens}],
+  Head[e] === Times, Module[{ps = clNumDen /@ List @@ e},
+    If[MemberQ[ps, $Failed], $Failed, {Times @@ (First /@ ps), Times @@ (Last /@ ps)}]],
+  Head[e] === Power && IntegerQ[e[[2]]], Module[{p = clNumDen[e[[1]]]},
+    Which[p === $Failed, $Failed, e[[2]] >= 0, p^e[[2]], True, Reverse[p]^(-e[[2]])]],
+  Head[e] === Power, $Failed,
+  True, {e, 1}];
+
+clRed::usage = "clRed[p, td, rels] is the polynomial p reduced by the monic relations of the radical tower td (outermost symbol first, twice) and then by the constant-atom relations rels.";
+clRed[p_, td_List, rels_List] := Module[{q = Expand[p]},
+  Do[Do[q = Expand[PolynomialRemainder[q, td[[4, k]], td[[3, k]]]], {k, Length[td[[3]]], 1, -1}], {2}];
+  clRelReduce[q, rels]];
+
+(* the inverse of the constant c in K, up to a rational factor: c i is free of
+   the atoms; None when an inversion fails *)
+clKInverse::usage = "clKInverse[c, rels] is the inverse of the constant c of the field of the constant atoms up to a rational factor: c clKInverse[c, rels] is free of the atoms (an extended gcd per atom relation, inner atoms last); None when an inversion fails.";
+clKInverse[c_, rels_List] := Module[{iv = 1, g = c},
+  Do[If[!FreeQ[g, rl[[1]]],
+      With[{eg = Quiet[PolynomialExtendedGCD[g, rl[[2]], rl[[1]]]]},
+        If[ListQ[eg] && FreeQ[eg[[1]], rl[[1]]] && eg[[1]] =!= 0,
+          iv = clRelReduce[Expand[iv eg[[2, 1]]], rels]; g = eg[[1]],
+          Return[None, Module]]]],
+    {rl, Reverse[rels]}];
+  If[rels =!= {} && !FreeQ[g, Alternatives @@ (First /@ rels)], None, iv]];
+
+clTowerReduce::usage = "clTowerReduce[e, td, rels] is {P, d} with e = P/d in the normal form of the radical tower td, d free of the tower symbols, the constant atoms reduced by rels: the denominator inverted by the adjugate of its multiplication matrix (polynomial products only, no gcd), then clCanon; $Failed when e leaves the tower or a norm vanishes. The fast form of towerReduce used by the canonical-logand pass.";
+clTowerReduce[e_, td_List, rels_List] := Module[{syms = td[[3]], es = e, nd, P, d, M, nn, A, s, n},
+  Do[es = es //. td[[5]], {Length[syms]}];
+  If[!FreeQ[es, Power[_, _Rational]], Return[$Failed, Module]];
+  nd = clNumDen[es];
+  If[nd === $Failed, Return[$Failed, Module]];
+  P = clRed[nd[[1]], td, rels]; d = clRed[nd[[2]], td, rels];
+  If[d === 0, Return[$Failed, Module]];
+  Do[If[!FreeQ[d, syms[[k]]],
+      s = syms[[k]]; n = td[[2, k]];
+      M = Table[Coefficient[clRed[d s^j, td, rels], s, i], {i, 0, n - 1}, {j, 0, n - 1}];
+      nn = clRed[Det[M], td, rels];
+      If[nn === 0, Return[$Failed, Module]];
+      A = Sum[(-1)^i Det[Drop[M, {1}, {i + 1}]] s^i, {i, 0, n - 1}];
+      P = clRed[P A, td, rels]; d = nn],
+    {k, Length[syms], 1, -1}];
+  If[!FreeQ[d, Alternatives @@ syms], Return[$Failed, Module]];
+  clCanon[P, d, syms, rels]];
+
+(* P/d (d free of the tower symbols syms) with the content of P shared with d
+   cancelled -- a gcd at a time while it is non-constant -- and d's leading
+   coefficient in x made rational by its inverse in K (clKInverse), so that a
+   constant of K common to P and d (32 Sqrt[7]) is not left in; then the
+   rational content of the pair removed *)
+clCanon::usage = "clCanon[P, d, syms, rels] is {P, d} with the content of P (over the monomials in the tower symbols syms) shared with d cancelled when clContentPossibleQ allows one, the leading constant of d made rational by clKInverse when that is smaller, and the rational content of the pair removed.";
+clCanon[P0_, d0_, syms_List, rels_List] := Module[{P = P0, d = d0, g, cs, lc, iv, cn, cd, atoms = First /@ rels, P2, d2},
+  If[P === 0, Return[{0, 1}, Module]];
+  cs = SortBy[Last /@ CoefficientRules[P, syms], LeafCount];
+  If[clContentPossibleQ[d, cs, atoms],
+    g = d;
+    Do[If[Complement[Variables[g], atoms] === {}, Break[]]; g = PolynomialGCD[g, c], {c, cs}];
+    If[Complement[Variables[g], atoms] =!= {},
+      P = Expand[Total[(Cancel[#[[2]]/g] Times @@ (syms^#[[1]])) & /@ CoefficientRules[P, syms]]];
+      d = Cancel[d/g]]];
+  (* the constant of K common to P and d: d's leading coefficient made
+     rational, kept when that is smaller *)
+  If[rels =!= {},
+    lc = clLeadConstant[d, rels];
+    If[!FreeQ[lc, Alternatives @@ atoms] && (iv = clKInverse[lc, rels]) =!= None,
+      P2 = clRelReduce[Expand[P iv], rels]; d2 = clRelReduce[Expand[d iv], rels];
+      With[{q = clRatContent[{P2, d2}]}, P2 = Expand[P2/q]; d2 = Expand[d2/q]];
+      If[LeafCount[P2] + LeafCount[d2] < LeafCount[P] + LeafCount[d], P = P2; d = d2]]];
+  g = clRatContent[{P, d}];
+  {Expand[P/g], Expand[d/g]}];
+
+(* Can d share a non-constant factor with every polynomial of cs?  The atoms
+   are specialised to rational values, and the gcd of the images taken in the
+   one remaining variable: specialisation never lowers the degree of a gcd
+   while the leading coefficient of d survives, so a constant image proves the
+   content trivial and the multivariate gcd is skipped.  True (try the gcd)
+   when the shape is not that (another variable), or every point tried
+   degenerates. *)
+clContentPossibleQ::usage = "clContentPossibleQ[d, cs, atoms] is False when d provably shares no non-constant factor with every polynomial of cs: the atoms specialised to rational values and the gcd of the images taken in the one remaining variable is constant (specialisation does not lower the degree of a gcd while the leading coefficient of d survives); True otherwise.";
+clContentPossibleQ[d_, cs_List, atoms_List] := Module[{vs = Complement[Variables[Join[{d}, cs]], atoms], v, verdict = True, done = False},
+  If[Length[vs] =!= 1, Return[True, Module]];
+  v = vs[[1]];
+  If[atoms === {}, Return[Exponent[PolynomialGCD @@ Prepend[cs, d], v] > 0, Module]];
+  Do[If[!done,
+      With[{rl = Thread[atoms -> pt]},
+        With[{d0 = Expand[d /. rl], lc0 = Coefficient[d, v, Exponent[d, v]] /. rl},
+          If[lc0 =!= 0 && Exponent[d0, v] === Exponent[d, v],
+            Module[{g = d0},
+              Do[g = PolynomialGCD[g, Expand[c /. rl]]; If[Exponent[g, v] <= 0, Break[]], {c, cs}];
+              verdict = Exponent[g, v] > 0; done = True]]]]],
+    {pt, {Table[Prime[i + 3]/(i + 1), {i, Length[atoms]}], Table[(-1)^i Prime[2 i + 7]/(i + 2), {i, Length[atoms]}]}}];
+  verdict];
+
+(* the rational content of the polynomials ps together: the positive rational
+   q with every coefficient of each p/q an integer and their gcd 1 *)
+clRatContent::usage = "clRatContent[ps] is the rational content of the polynomials ps together: the positive rational q such that the coefficients of every p/q are integers with gcd 1 (1 when a coefficient is not rational).";
+clRatContent[ps_List] := Module[{cs = Flatten[(Last /@ CoefficientRules[#, Variables[ps]]) & /@ ps]},
+  cs = Select[cs, rationalNumberQ];
+  If[cs === {} || MemberQ[cs, 0], 1, (GCD @@ (Numerator /@ cs))/(LCM @@ (Denominator /@ cs))]];
+
+(* the leading coefficient of d as a polynomial in its non-atom variables
+   (lexicographic), a constant of K *)
+clLeadConstant::usage = "clLeadConstant[d, rels] is the leading coefficient of d as a polynomial in its variables other than the constant atoms (lexicographic), a constant of the field of the atoms.";
+clLeadConstant[d_, rels_List] := With[{vs = Complement[Variables[d], First /@ rels]},
+  If[vs === {}, d, CoefficientRules[d, vs][[1, 2]]]];
+
 clReduce::usage = "clReduce[u, td, rels] is {P, d} with u = P/d in the normal form of the tower td (towerReduce), the constant atoms reduced by rels: P a polynomial in x, the tower symbols and the atoms, d free of the tower symbols; $Failed when u leaves the tower. clReduce[u, td, rels, True] also makes d free of the atoms that have a relation (their norms: 1/(12 - 7 Sqrt[3]) = -(12 + 7 Sqrt[3])/3, R4-E06).";
 clReduce[u_, td_List, rels_List] := clReduce[u, td, rels, False];
-clReduce[u_, td_List, rels_List, inv_] := Module[{ra = towerReduce[u, td], t, P, d},
+clReduce[u_, td_List, rels_List, inv_] := Module[{ra = clTowerReduce[u, td, rels], P, d, rr},
   If[ra === $Failed, Return[$Failed, Module]];
-  t = Together[ra];
-  P = clRelReduce[Numerator[t], rels]; d = clRelReduce[Denominator[t], rels];
+  {P, d} = ra;
   If[d === 0, Return[$Failed, Module]];
   (* a denominator in the constant atoms rationalised modulo their relations
      (1/(12 - 7 Sqrt[3]) = -(12 + 7 Sqrt[3])/3: R4-E06) *)
-  Do[If[TrueQ[inv] && !FreeQ[d, rl[[1]]],
-      With[{eg = Quiet[PolynomialExtendedGCD[d, rl[[2]], rl[[1]]]]},
-        If[ListQ[eg] && FreeQ[eg[[1]], rl[[1]]] && Together[eg[[1]]] =!= 0,
-          With[{tt = Together[clRelReduce[Expand[P eg[[2, 1]]], rels]/eg[[1]]]},
-            P = clRelReduce[Numerator[tt], rels]; d = clRelReduce[Denominator[tt], rels]]]]],
+  If[TrueQ[inv] && rels =!= {} && !FreeQ[d, Alternatives @@ (First /@ rels)],
+    rr = clAtomRationalise[P, d, td, rels];
+    If[rr =!= None, {P, d} = rr]];
+  {P, d}];
+
+(* P/d with d made free of the constant atoms: d inverted modulo each atom's
+   relation a^m = p(a) by its multiplication matrix in 1, a, ..., a^(m - 1)
+   (the adjugate, as in clTowerReduce), outer atoms first, then clCanon.  The
+   norm multiplies the degree of d by the degree of the field the atoms of d
+   generate, so past clRationaliseDegree[] (8) the candidate could only be
+   larger: None. *)
+clRationaliseDegree::usage = "clRationaliseDegree[] is the largest degree of the field generated by the constant atoms of a denominator that clAtomRationalise makes free of them (8): past it the norm can only make the candidate larger.";
+clRationaliseDegree[] := 8;
+clAtomRationalise::usage = "clAtomRationalise[P, d, td, rels] is {P2, d2} = P/d with d2 free of the constant atoms: d inverted modulo each atom relation by the adjugate of its multiplication matrix, outer atoms first, then clCanon; None past clRationaliseDegree[] or when an inversion fails.";
+clAtomRationalise[P0_, d0_, td_List, rels_List] := Module[{P = P0, d = d0, deg = 1, a, m, M, nn, A},
+  Do[If[!FreeQ[d, rl[[1]]], deg *= Exponent[rl[[2]], rl[[1]]]], {rl, rels}];
+  If[deg > clRationaliseDegree[], Return[None, Module]];
+  Do[a = rl[[1]];
+    If[!FreeQ[d, a],
+      m = Exponent[rl[[2]], a];
+      M = Table[Coefficient[clRelReduce[Expand[d a^j], rels], a, i], {i, 0, m - 1}, {j, 0, m - 1}];
+      nn = clRelReduce[Expand[Det[M]], rels];
+      If[nn === 0 || !FreeQ[nn, a], Return[None, Module]];
+      A = Sum[(-1)^i Det[Drop[M, {1}, {i + 1}]] a^i, {i, 0, m - 1}];
+      P = clRelReduce[Expand[P A], rels]; d = nn],
     {rl, rels}];
-  t = Together[P/d];
-  {Expand[Numerator[t]], Expand[Denominator[t]]}];
+  If[!FreeQ[d, Alternatives @@ (First /@ rels)], Return[None, Module]];
+  clCanon[P, d, td[[3]], rels]];
 
 clReduceTime::usage = "clReduceTime[] is the CPU seconds clReduceLog spends inverting the denominator of one logand in the tower (2); past it the logand is written as a quotient of two elements, Log[N] - Log[D].";
 clReduceTime[] := 2;

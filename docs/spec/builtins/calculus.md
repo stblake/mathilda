@@ -2600,6 +2600,34 @@ monotonically down.
        written canonically (`Trager\`Private\`canonicalLogands`, which finds the
        square `r h^2`). D is kept only when the imaginary part of the answer has no
        more jumps on the real domain of `f` than before (`clImJumps`).
+     - **Canonical logands without gcd arithmetic (2026-12-29).** The tower normal
+       form of a logand or an `ArcTan`/`ArcTanh` argument (`clTowerReduce`, behind
+       `clReduce`) no longer runs Together and `PolynomialExtendedGCD` over
+       `Q(x, atoms, y)`, with each constant atom (`2^(1/3)`, `7^(1/6)`, `Sqrt[3]`) an
+       independent variable. The element is written `N/D` by fraction arithmetic
+       alone. Its denominator is inverted by the adjugate of its multiplication
+       matrix in `1, y, ..., y^(n-1)`: `D adj(D) = det M`, using polynomial products
+       and reductions by monic relations only. The content shared with the norm is
+       cancelled only when a specialisation of the atoms shows that one can exist,
+       and the constant of `K` common to both is cancelled by making the
+       denominator's leading coefficient rational. The rationalisation over the
+       atoms (`clAtomRationalise`) is an adjugate too, capped at a field of degree 8.
+       On the cube-root answer of `(3 + 4 x)/((-1 + x - 2 x^2)^(1/3) (-5 - 2 x +
+       4 x^2))` the pass took 11.7 s, more than its 10 s budget, so every such
+       answer paid the full budget for nothing. It now takes 1.2 s, and the
+       GeneralisedGoursat integral went from 10.1 s to 3.3 s.
+     - **Jump counts at machine-independent cost (2026-12-29).** `clImJumps`
+       evaluated `F` exactly at each sample point, so the arithmetic of the
+       radical constants was redone at every point. That took 3.6 s on a
+       square-root answer. Now `F`'s constants are made numeric once and each point
+       is evaluated at 40 and at 80 digits, with two safeguards that keep the exact
+       count. First, the argument of every branch function (`Log`, `ArcTan`,
+       `ArcTanh`, `ArcCoth`, a non-integer power of an `x`-term) is chopped when its
+       imaginary part is below `10^-30` of its size (`clChopBranch`). An argument
+       that is exactly real therefore stays on the side of its cut it takes
+       exactly. Second, a point where the two precisions disagree (cancellation
+       has used up the digits) is evaluated exactly. The count is that of the
+       exact evaluation, and the cost dropped to 0.57 s.
      The x/Sqrt example is now `Log[10001 + 3124 x^2 - 1408 x^3 + 54 x^4 - 128 x^5 +
      20 x^6 + x^8 + y (781 - 528 x + 27 x^2 - 80 x^3 + 15 x^4 + x^6)]/8` (76 leaves,
      `y` the radical), the answer of `Method -> "Trager"`. The four `ArcTanh` of its
