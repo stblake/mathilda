@@ -4,7 +4,9 @@
  *   Method -> "RatioTest" | "RootTest" | "RaabeTest" | "IntegralTest" |
  *             "GaussTest" | {"BertrandTest", "Depth" -> k} |
  *             {"KummerTest", "Sequence" -> b} |
- *             {"CondensationTest", "Sequence" -> u} | "ErmakoffTest"
+ *             {"CondensationTest", "Sequence" -> u} | "ErmakoffTest" |
+ *             "DirichletTest" (= "DedekindTest") | "AbelTest" |
+ *             "EulerMaclaurinTest"
  *
  * One semantics for every test (sum_conv.h): the test decides where it is
  * conclusive; the parameter region where its statistic is inconclusive is
@@ -44,6 +46,24 @@
  *                   L = lim E^x f(E^x)/f(x): L < 1 converges, L > 1 diverges.
  *   Integral        positive and monotone (Hardy-field reading of a smooth
  *                   readable term): Integrate's convergence certificate.
+ *   Dirichlet       f = (oscillation with bounded partial sums) x (amplitude
+ *   (= Dedekind)    of bounded variation tending to 0) converges.  The
+ *                   oscillation: a unimodular base G^n, G != 1, of the term's
+ *                   record; Sin / Cos[a n + b] with a real, a/(2 Pi) not an
+ *                   integer; a zero-mean periodic factor in Mod / (-1)^n.  The
+ *                   amplitude: a smooth record whose modulus tends to 0 (a
+ *                   Hardy-field modulus is eventually monotone, so of bounded
+ *                   variation -- Dedekind's form).  Proves convergence only.
+ *   Abel            f = a b with Sum a convergent and b monotone and bounded
+ *                   (a smooth factor tending to a finite limit) converges.
+ *                   Proves convergence only.
+ *   Euler-Maclaurin f a smooth function of real n with Integral |f'| < oo:
+ *                   Sum f(n) - Integral f converges (f(n) - Int_n^(n+1) f is
+ *                   bounded by Int_n^(n+1) |f'|), so the sum converges iff
+ *                   the integral does -- decided by Integrate's certificate,
+ *                   which reads oscillatory integrands (E^(I x^e), Sin[x^e]).
+ *                   |f'| is bounded by a majorant: bounded oscillating
+ *                   factors (Sin, Cos, E^(I real)) replaced by 1.
  */
 
 #include "sum_conv.h"
@@ -93,6 +113,11 @@ static const struct { const char* name; SumConvMethodKind kind; bool seq; bool d
     { "KummerTest",       SCM_KUMMER,       true,  false },
     { "CondensationTest", SCM_CONDENSATION, true,  false },
     { "ErmakoffTest",     SCM_ERMAKOFF,     false, false },
+    { "DirichletTest",    SCM_DIRICHLET,    false, false },
+    { "DedekindTest",     SCM_DIRICHLET,    false, false },
+    { "AbelTest",         SCM_ABEL,         false, false },
+    { "EulerMaclaurinTest", SCM_EULERMACLAURIN, false, false },
+    { "VanDerCorputTest", SCM_VANDERCORPUT, false, false },
 };
 
 bool sum_conv_method_parse(const Expr* opt, SumConvMethod* m) {
@@ -158,6 +183,15 @@ static Expr* regions_decide(Expr* conv, Expr* inconc, Expr* f, Expr* n, Expr* as
     /* conv and inconc are disjoint by construction in every test */
     Expr* r = ev(fn2("Or", conv, fn2("And", inconc, full)));
     return sum_conv_canonical(r, as);
+}
+
+/* A sufficient-only test (Dirichlet, Abel) proving convergence on R:
+ * R || (!R && Automatic), which is R || Automatic.  R consumed. */
+static Expr* regions_sufficient(Expr* R, Expr* f, Expr* n, Expr* as) {
+    if (is_sym(R, "True")) return R;
+    Expr* full = sum_conv_condition(f, n, as);
+    if (!full) { expr_free(R); return NULL; }
+    return sum_conv_canonical(ev(fn2("Or", R, full)), as);
 }
 
 /* "statistic L: converges where L < 1, diverges where L > 1" (dir = +1), or
@@ -534,6 +568,162 @@ static Expr* t_ermakoff(Expr* f, Expr* n, Expr* as) {
     return r;
 }
 
+static Expr* t_dirichlet(Expr* f, Expr* n, Expr* as) {
+    Expr* R = sum_conv_dirichlet_region(f, n, as);
+    if (!R) return NULL;
+    if (falsy(R)) { expr_free(R); return NULL; }
+    return regions_sufficient(R, f, n, as);
+}
+
+/* b smooth, real, tending to a finite nonzero limit (eventually monotone
+ * then, as a nonconstant Hardy-field function or a constant) */
+static bool abel_factor(Expr* b, Expr* n, Expr* as) {
+    if (sum_free_of(b, n)) return false;
+    Expr *dec = NULL, *absn = NULL;
+    bool rough = false;
+    bool ok = sum_conv_record_conditions(b, n, as, &dec, &absn, &rough) && !rough;
+    bool decays = dec && is_sym(dec, "True");
+    if (dec) expr_free(dec);
+    if (absn) expr_free(absn);
+    if (!ok || decays) return false;          /* a factor tending to 0 is no Abel factor here */
+    Expr* L = limit_inf(cp(b), n);
+    bool fin = L && truthy(ev(fn1("NumericQ", cp(L)))) &&
+               truthy(ev(fn2("Element", cp(L), ms("Reals")))) && !is_int(L, 0);
+    if (L) expr_free(L);
+    if (!fin) return false;
+    Expr* rq = fn2("Element", cp(b), ms("Reals"));
+    Expr* ctx = fn2("And", fn2("Element", cp(n), ms("Integers")), fn2("Greater", cp(n), mi(0)));
+    Expr* full = as ? ev(fn2("And", cp(as), ctx)) : ev(ctx);
+    return truthy(ev(fn2("Refine", rq, full)));
+}
+
+static Expr* t_abel(Expr* f, Expr* n, Expr* as) {
+    if (!hd(f, "Times")) return NULL;
+    for (size_t i = 0; i < argc(f); i++) {
+        Expr* b = arg(f, i);
+        if (!abel_factor(b, n, as)) continue;
+        size_t m = argc(f) - 1;
+        Expr** rest = malloc((m ? m : 1) * sizeof(Expr*));
+        size_t w = 0;
+        for (size_t j = 0; j < argc(f); j++) if (j != i) rest[w++] = cp(arg(f, j));
+        Expr* a = ev(fn("Times", rest, m));
+        free(rest);
+        Expr* R = sum_conv_condition(a, n, as);
+        expr_free(a);
+        if (!R || falsy(R)) { if (R) expr_free(R); continue; }
+        return regions_sufficient(R, f, n, as);
+    }
+    return NULL;
+}
+
+/* Heads whose values at the integers are not those of a smooth function of
+ * real n (or not defined off the integers). */
+static bool non_smooth(const Expr* e, Expr* n) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    static const char* bad[] = { "Mod", "Floor", "Ceiling", "Round", "FractionalPart",
+        "IntegerPart", "Prime", "PrimePi", "JacobiSymbol", "KroneckerSymbol",
+        "DirichletCharacter", "MoebiusMu", "EulerPhi", "DivisorSigma", "Boole", "UnitStep",
+        "Piecewise", "Fibonacci", "LucasL", "Max", "Min", "Abs", "Sign", "KroneckerDelta" };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        if (hd(e, bad[i]) && !sum_free_of((Expr*)e, n)) return true;
+    /* c^g(n) with c not a positive real: (-1)^n, (-2)^n, I^n */
+    if (hd(e, "Power") && argc(e) == 2 && !sum_free_of(arg(e, 1), n) && sum_free_of(arg(e, 0), n) &&
+        !is_sym(arg(e, 0), "E") && !truthy(ev(fn2("Greater", cp(arg(e, 0)), mi(0)))))
+        return true;
+    for (size_t i = 0; i < argc(e); i++) if (non_smooth(arg(e, i), n)) return true;
+    return false;
+}
+
+/* A majorant of |e| up to a constant: Sin / Cos[u] with u real -> 1,
+ * E^(I r) with r real -> 1.  New expression. */
+static Expr* majorant(const Expr* e, Expr* n, Expr* as) {
+    if (!e || e->type != EXPR_FUNCTION) return e ? cp(e) : NULL;
+    if ((hd(e, "Sin") || hd(e, "Cos")) && argc(e) == 1) {
+        Expr* rq = fn2("Element", cp(arg(e, 0)), ms("Reals"));
+        Expr* ctx = fn2("Greater", cp(n), mi(0));
+        Expr* full = as ? ev(fn2("And", cp(as), ctx)) : ev(ctx);
+        if (truthy(ev(fn2("Refine", rq, full)))) return mi(1);
+    }
+    if (hd(e, "Power") && argc(e) == 2 && is_sym(arg(e, 0), "E")) {
+        Expr* w = arg(e, 1);
+        Expr* r = ev(fn2("Times", ms("I"), cp(w)));      /* w = I r  <=>  -I w ... */
+        Expr* rr = ev(fn2("Times", mi(-1), r));          /* r = -I w */
+        Expr* rq = fn2("Element", cp(rr), ms("Reals"));
+        Expr* ctx = fn2("Greater", cp(n), mi(0));
+        Expr* full = as ? ev(fn2("And", cp(as), ctx)) : ev(ctx);
+        bool imag = truthy(ev(fn2("Refine", rq, full)));
+        expr_free(rr);
+        if (imag) return mi(1);
+    }
+    size_t k = argc(e);
+    Expr** a = malloc((k ? k : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < k; i++) a[i] = majorant(arg(e, i), n, as);
+    Expr* r = ev(expr_new_function(cp(e->data.function.head), a, k));
+    free(a);
+    return r;
+}
+
+Expr* sum_conv_euler_maclaurin(Expr* f, Expr* n, Expr* as, Expr** where) {
+    *where = NULL;
+    if (!f || !n || n->type != EXPR_SYMBOL || sum_free_of(f, n) || non_smooth(f, n)) return NULL;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* res = NULL;
+    /* Integral |f'| < oo: every term of the expanded derivative's majorant
+     * has an absolutely convergent record */
+    Expr* d = ev(fn1("Expand", fn2("D", cp(f), cp(n))));
+    Expr* M = ms("True");
+    size_t nt = hd(d, "Plus") ? argc(d) : 1;
+    for (size_t i = 0; i < nt && M; i++) {
+        Expr* t = hd(d, "Plus") ? arg(d, i) : d;
+        Expr* mj = majorant(t, n, as);
+        Expr *dec = NULL, *absn = NULL;
+        bool rough = false;
+        bool ok = sum_conv_record_conditions(mj, n, as, &dec, &absn, &rough) && !rough;
+        expr_free(mj);
+        if (dec) expr_free(dec);
+        if (!ok || !absn) { if (absn) expr_free(absn); expr_free(M); M = NULL; break; }
+        M = ev(fn2("And", M, absn));
+    }
+    expr_free(d);
+    if (M && !falsy(M)) {
+        Expr* cond = NULL;
+        Expr* lo = mi(1000);
+        Expr* inf = ms("Infinity");
+        IConvVerdict v = integrate_conv_certify(f, n, lo, inf, as, &cond);
+        expr_free(lo); expr_free(inf);
+        if (v == ICONV_PROVED) res = ms("True");
+        else if (v == ICONV_DIVERGES) res = ms("False");
+        else if (v == ICONV_CONDITIONAL && cond) { res = cond; cond = NULL; }
+        if (cond) expr_free(cond);
+        if (res) { *where = M; M = NULL; }
+    }
+    if (M) expr_free(M);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return res;
+}
+
+static Expr* t_euler_maclaurin(Expr* f, Expr* n, Expr* as) {
+    Expr* where = NULL;
+    Expr* ic = sum_conv_euler_maclaurin(f, n, as, &where);
+    if (!ic) return NULL;
+    /* proven: convergent on where && ic, divergent on where && !ic */
+    Expr* conv = ev(fn2("And", cp(where), ic));
+    Expr* inconc = ev(fn1("Not", where));
+    return regions_decide(conv, inconc, f, n, as);
+}
+
+static Expr* t_vdc(Expr* f, Expr* n, Expr* as) {
+    Expr* r = sum_conv_vdc(f, n, as, true);
+    if (!r) return NULL;
+    if (!hd(r, "List")) return r;                           /* the exact form */
+    Expr* conv = cp(arg(r, 0));
+    Expr* inconc = ev(fn2("And", fn1("Not", cp(arg(r, 0))), fn1("Not", cp(arg(r, 1)))));
+    expr_free(r);
+    return regions_decide(conv, inconc, f, n, as);
+}
+
 Expr* sum_conv_method_test(const SumConvMethod* m, Expr* f, Expr* n, Expr* as) {
     if (!m || !f || !n || n->type != EXPR_SYMBOL) return NULL;
     unsigned long fired = mth_msg_fired_count();
@@ -548,6 +738,10 @@ Expr* sum_conv_method_test(const SumConvMethod* m, Expr* f, Expr* n, Expr* as) {
     case SCM_KUMMER:       r = t_kummer(m->seq, f, n, as); break;
     case SCM_CONDENSATION: r = t_condensation(m->seq, f, n, as); break;
     case SCM_ERMAKOFF:     r = t_ermakoff(f, n, as); break;
+    case SCM_DIRICHLET:    r = t_dirichlet(f, n, as); break;
+    case SCM_ABEL:         r = t_abel(f, n, as); break;
+    case SCM_EULERMACLAURIN: r = t_euler_maclaurin(f, n, as); break;
+    case SCM_VANDERCORPUT: r = t_vdc(f, n, as); break;
     default:               r = NULL; break;
     }
     mth_msg_suppress_pop();

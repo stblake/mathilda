@@ -80,6 +80,33 @@ int sum_conv_eventual_sign(Expr* g, Expr* k);
  * a function of real k too (Hardy field). */
 bool sum_conv_smooth_decreasing(Expr* f, Expr* k, Expr* as);
 
+/* The decay (|f| -> 0) and absolute-convergence conditions of f's scale
+ * record (owned, reduced under as); false when f has no record. */
+bool sum_conv_record_conditions(Expr* f, Expr* k, Expr* as, Expr** decay, Expr** absn,
+                                bool* rough);
+
+/* Dirichlet / Dedekind: the region where f = (oscillation with bounded
+ * partial sums) x (amplitude of bounded variation tending to 0); NULL when f
+ * has no such split. */
+Expr* sum_conv_dirichlet_region(Expr* f, Expr* k, Expr* as);
+
+/* Euler-Maclaurin: where Integral |f'| < oo, Sum f and Integral f converge
+ * together.  *where (owned) gets that region; the result (owned) is the
+ * integral's convergence condition, or NULL when undecided or f is not a
+ * smooth function of real k (sum_conv_methods.c). */
+Expr* sum_conv_euler_maclaurin(Expr* f, Expr* k, Expr* as, Expr** where);
+
+/* Van der Corput tier (sum_conv_osc.c): A(k) Osc(phi(k)) with a smooth
+ * non-linear phase.  for_method = false: the condition when it holds for
+ * every parameter value (exact for 0 < e < 1), else NULL.  for_method = true:
+ * List[conv, div] for the sufficient theorems (owned), or the exact
+ * condition, or NULL. */
+Expr* sum_conv_vdc(Expr* f, Expr* k, Expr* as, bool for_method);
+
+/* Diophantine tier: n^-p |T(q n)|^-k by the irrationality measure of Pi;
+ * True / False where decided for every parameter value, else NULL. */
+Expr* sum_conv_diophantine(Expr* f, Expr* k, Expr* as);
+
 /* Named convergence tests (sum_conv_methods.c).  Semantics, shared by all:
  * a test decides where it is conclusive, the parameter region where it is
  * inconclusive is completed by the full engine, and the result is NULL

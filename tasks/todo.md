@@ -1,8 +1,10 @@
 # SumConvergence Methods (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
 - [x] M1 suboptions + GaussTest, BertrandTest(Depth), KummerTest(Sequence), CondensationTest(Sequence), ErmakoffTest
-- [ ] M2 DirichletTest/DedekindTest, AbelTest, EulerMaclaurinTest + Euler-Maclaurin tier in Automatic
-- [ ] M3 van der Corput tier + VanDerCorputTest
-- [ ] M4 Diophantine (irrationality measure) tier
+- [x] M2 DirichletTest/DedekindTest, AbelTest, EulerMaclaurinTest + Euler-Maclaurin tier in Automatic
+- [x] M3 van der Corput tier + VanDerCorputTest
+- [x] M4 Diophantine (irrationality measure) tier
+- Found + fixed alongside: Not[Not[x]] stole the shared inner argument (Refine[!(a > 1 && a > 2), a > 0] segfault)
+- Open: E^(I n Log[n]) is rewritten to n^(I n) by the evaluator and not recognised as a phase
 - Rejected (documented): Sommerfeld-Watson, Tauberian
 
 # SumConvergence builtin (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)

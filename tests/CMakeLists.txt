@@ -1303,6 +1303,7 @@ set(COMMON_SRC
     ../src/sum/sum_conv_cond.c
     ../src/sum/sum_convergence.c
     ../src/sum/sum_conv_methods.c
+    ../src/sum/sum_conv_osc.c
     ../src/sum/sum_polynomial.c
     ../src/sum/sum_geometric.c
     ../src/sum/sum_gosper.c

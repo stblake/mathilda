@@ -74,7 +74,8 @@ static void consistent(void) {
         " ms = {\"RatioTest\", \"RootTest\", \"RaabeTest\", \"IntegralTest\", \"GaussTest\","
         "  \"BertrandTest\", {\"BertrandTest\", \"Depth\" -> 2}, \"KummerTest\","
         "  {\"KummerTest\", \"Sequence\" -> n Log[n]}, \"CondensationTest\","
-        "  {\"CondensationTest\", \"Sequence\" -> n^2}, \"ErmakoffTest\"};"
+        "  {\"CondensationTest\", \"Sequence\" -> n^2}, \"ErmakoffTest\", \"DirichletTest\","
+        "  \"AbelTest\", \"EulerMaclaurinTest\", \"VanDerCorputTest\"};"
         " Do[With[{a = SumConvergence[f, n]},"
         "   If[a === True || a === False,"
         "    Do[With[{r = TimeConstrained[SumConvergence[f, n, Method -> m], 20, $Aborted]},"
@@ -144,6 +145,57 @@ int main(void) {
     check("SumConvergence[1/(n Log[n] Log[Log[n]]), n, Method -> \"ErmakoffTest\"]", "False");
     check("SumConvergence[1/n^2, n, Method -> \"ErmakoffTest\"]", "True");
     check("SumConvergence[1/n, n, Method -> \"ErmakoffTest\"]", "False");
+
+    /* ============ M2: Dirichlet / Dedekind ============ */
+    check("SumConvergence[Sin[n]/Log[n], n, Method -> \"DirichletTest\"]", "True");
+    check("SumConvergence[Sin[n]/n^p, n, Method -> \"DirichletTest\", Assumptions -> Element[p, Reals]]",
+          "p > 0");
+    check("SumConvergence[(-1)^n/n^p, n, Method -> \"DirichletTest\"]", "Re[p] > 0");
+    check("SumConvergence[x^n/n, n, Method -> \"DirichletTest\"]", "Abs[x] <= 1 && x != 1");
+    check("SumConvergence[(Mod[n, 3] - 1)/Log[n], n, Method -> \"DirichletTest\"]", "True");
+    check("SumConvergence[Sin[n x]/n, n, Method -> \"DedekindTest\"]", "Im[x] == 0");
+    held("SumConvergence[1/n^2, n, Method -> \"DirichletTest\"]");      /* no oscillation */
+
+    /* ============ M2: Abel ============ */
+    check("SumConvergence[ArcTan[n] (-1)^n/n, n, Method -> \"AbelTest\"]", "True");
+    check("SumConvergence[(1 + 1/n)^n/n^2, n, Method -> \"AbelTest\"]", "True");
+    held("SumConvergence[1/n^2, n, Method -> \"AbelTest\"]");           /* no bounded factor */
+
+    /* ============ M2: Euler-Maclaurin (Method and Automatic tier) ============ */
+    check("SumConvergence[Sin[Sqrt[n]]/n, n, Method -> \"EulerMaclaurinTest\"]", "True");
+    check("SumConvergence[Sin[Sqrt[n]]/n, n]", "True");                   /* new in Automatic */
+    check("SumConvergence[Sin[n^(1/3)]/Sqrt[n], n]", "False");            /* 1/2 < 1 - 1/3 */
+    check("SumConvergence[E^(I Sqrt[n])/n^(3/5), n]", "True");
+    check("SumConvergence[1/n^2, n, Method -> \"EulerMaclaurinTest\"]", "True");
+    held("SumConvergence[(-1)^n/n, n, Method -> \"EulerMaclaurinTest\"]");   /* not smooth in n */
+    held("SumConvergence[Sin[n]/n, n, Method -> \"EulerMaclaurinTest\"]");   /* Int |f'| = oo */
+
+    /* ============ M3: van der Corput ============ */
+    /* 0 < e < 1: converges iff alpha > 1 - e (or = with beta < 0) -- exact */
+    check("SumConvergence[E^(I Sqrt[n])/n^(2/5), n]", "False");
+    check("SumConvergence[E^(I Sqrt[n])/n^(1/2), n]", "False");
+    check("SumConvergence[E^(I Sqrt[n])/n^(3/5), n]", "True");
+    check("SumConvergence[E^(I Sqrt[n])/(Sqrt[n] Log[n]), n]", "True");
+    check("SumConvergence[Sin[n^(1/3)]/n^a, n, Assumptions -> Element[a, Reals]]", "a > 2/3");
+    check("SumConvergence[Sin[Sqrt[n]]/n^a, n, Assumptions -> Element[a, Reals]]", "a > 1/2");
+    check("SumConvergence[Cos[2 n^(1/4)]/n^(4/5), n]", "True");
+    check("SumConvergence[E^(I Sqrt[n]), n]", "False");
+    /* 1 < e < 2: alpha > e/2 converges, alpha <= 0 diverges, between open */
+    check("SumConvergence[E^(I n^(3/2))/n^(4/5), n]", "True");
+    held("SumConvergence[E^(I n^(3/2))/n^(1/2), n]");
+    held("SumConvergence[E^(I n^(3/2))/n^(1/2), n, Method -> \"VanDerCorputTest\"]");
+    held("SumConvergence[E^(I n^(5/2))/n^(9/10), n]");                 /* 9/10 < 11/12 */
+    held("SumConvergence[E^(I n^2)/n, n]");                            /* polynomial phase */
+
+    /* ============ M4: Diophantine (mu(Pi) <= 7.1032...) ============ */
+    check("SumConvergence[1/(n^14 Sin[n]^2), n]", "True");             /* 14 > 13.2064 */
+    check("SumConvergence[1/(n Sin[n]^2), n]", "False");
+    check("SumConvergence[Csc[n]^2/Sqrt[n], n]", "False");
+    check("SumConvergence[1/(n^8 Abs[Sin[2 n/3]]), n]", "True");       /* 8 > 7.1032 */
+    check("SumConvergence[Cot[n]^2/n^14, n]", "True");
+    held("SumConvergence[1/(n^3 Sin[n]^2), n]");                       /* Flint Hills: open */
+    held("SumConvergence[1/(n^7 Abs[Sin[n]]), n]");                    /* 7 < 7.1032 */
+    held("SumConvergence[Tan[n]^2/n^3, n]");
 
     /* ============ option syntax ============ */
     held("SumConvergence[1/n^2, n, Method -> {\"GaussTest\", \"Depth\" -> 2}]");     /* no such suboption */

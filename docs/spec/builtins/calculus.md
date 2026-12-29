@@ -11324,6 +11324,30 @@ test applies to `-f` as well.
 | `{"CondensationTest", "Sequence" -> u}` (default `2^n`) | one-signed, decreasing; `u` increasing, integer-valued, with bounded difference ratio | `Sum a_n` converges iff `Sum (u(n+1) - u(n)) a_(u(n))` does (Cauchy, Schlomilch) |
 | `"ErmakoffTest"` | one-signed, decreasing as a function | `L = lim E^x f(E^x)/f(x)`: `L < 1` converges, `L > 1` diverges |
 | `"IntegralTest"` | one-signed, monotone | Integrate's convergence certificate |
+| `"DirichletTest"` (alias `"DedekindTest"`) | an oscillating factor with bounded partial sums: a unimodular base `G^n` with `G != 1`, `Sin`/`Cos[a n + b]` with `a/(2 Pi)` not an integer, or a zero-mean periodic factor in `Mod`/`(-1)^n`. The rest is a smooth amplitude | converges where the amplitude tends to 0 (bounded variation: Dedekind's form). It proves convergence only |
+| `"AbelTest"` | a factor `b` tending to a finite limit, smooth and so eventually monotone | converges where `Sum f/b` converges. It proves convergence only |
+| `"EulerMaclaurinTest"` | `f` smooth in real `n` (no `(-1)^n`, `Mod`, `Prime`, ...), with `Integral |f'| < Infinity` | converges iff `Integral f` converges (Integrate's certificate, which handles oscillatory integrands) |
+
+| `"VanDerCorputTest"` | `A(n) Osc(phi(n))` with `Osc` one of `E^(I .)`, `Sin`, `Cos`; `phi = c n^e + d` (c real, e > 0 not an integer) or `c n Log[n]`; amplitude `n^-alpha Log[n]^beta` | see below |
+
+Three tiers were added to Automatic, each applied where it decides every
+parameter value:
+- **Euler-Maclaurin.** It decides smooth oscillating terms that no reader
+  covers: `Sin[Sqrt[n]]/n` gives `True`, `Sin[n^(1/3)]/Sqrt[n]` gives `False`.
+- **Van der Corput.** For `0 < e < 1`, van der Corput's lemma makes the sum and
+  the integral converge together. The term converges iff `alpha > 1 - e`, or
+  `alpha = 1 - e` and `beta < 0`. This is exact: `Sin[n^(1/3)]/n^a` gives
+  `a > 2/3`. For `1 < e < 2` the second-derivative test gives `alpha > e/2`;
+  for `2 < e < 3` the third-derivative test gives `alpha > (e + 3)/6`; for the
+  `n Log[n]` phase, `alpha > 1/2`. These are sufficient only. `alpha <= 0`
+  diverges, and the gap stays unevaluated. Polynomial phases (`E^(I n^2)`)
+  depend on the Diophantine nature of `c` and stay unevaluated.
+- **Diophantine.** This covers `n^-p |T(q n)|^-k` with `T` one of Sin, Cos,
+  Tan, Cot and `q` a nonzero rational. The bound `mu(Pi) <= 7.103205334137...`
+  (Zeilberger-Zudilin 2020) gives `|sin(q n)| >> n^-(mu - 1 + eps)`, so the
+  sum converges for `p > 1 + k (mu - 1)`: `1/(n^14 Sin[n]^2)` gives `True`.
+  For Sin and Cos, `p <= 1` diverges. The range between, including the Flint
+  Hills series `1/(n^3 Sin[n]^2)`, is open and stays unevaluated.
 
 Not provided, by decision:
 - the Sommerfeld-Watson transformation, which evaluates and continues sums

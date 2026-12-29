@@ -71,6 +71,7 @@ static bool hd(const Expr* e, const char* h) {
            strcmp(e->data.function.head->data.symbol.name, h) == 0;
 }
 static size_t argc(const Expr* e) { return e->data.function.arg_count; }
+static size_t argc_safe(const Expr* e) { return e && e->type == EXPR_FUNCTION ? e->data.function.arg_count : 0; }
 static Expr* arg(const Expr* e, size_t i) { return e->data.function.args[i]; }
 static bool is_sym(const Expr* e, const char* s) {
     return e && e->type == EXPR_SYMBOL && strcmp(e->data.symbol.name, s) == 0;
@@ -640,6 +641,19 @@ static size_t conjuncts_of(Expr* e, Expr*** out) {
     return 1;
 }
 
+/* p implies q for literals: equal, or p is a == b and q is a <= b / a >= b,
+ * or p is a < b (a > b) and q is a <= b (a >= b) or a != b. */
+static bool lit_implies(Expr* p, Expr* q) {
+    if (expr_eq(p, q)) return true;
+    if (argc_safe(p) != 2 || argc_safe(q) != 2) return false;
+    bool same = expr_eq(arg(p, 0), arg(q, 0)) && expr_eq(arg(p, 1), arg(q, 1));
+    if (!same) return false;
+    if (hd(p, "Equal")) return hd(q, "LessEqual") || hd(q, "GreaterEqual");
+    if (hd(p, "Less")) return hd(q, "LessEqual") || hd(q, "Unequal");
+    if (hd(p, "Greater")) return hd(q, "GreaterEqual") || hd(q, "Unequal");
+    return false;
+}
+
 /* Or[(P && X), (!P && X)] -> X, and Or[..., p, ..., !p, ...] -> True,
  * And[..., p, ..., !p, ...] -> False, repeated to a fixed point. */
 static Expr* canon_resolve(Expr* e) {
@@ -684,6 +698,36 @@ static Expr* canon_resolve(Expr* e) {
             }
         }
         return cur;
+    }
+    /* absorption: a disjunct that implies another disjunct is redundant
+     * (A && B || A is A; Abs[x] == 1 && Y || Abs[x] <= 1 && Y is the second,
+     * as a == b implies a <= b) */
+    for (size_t i = 0; i < argc(cur); i++) {
+        for (size_t j = 0; j < argc(cur); j++) {
+            if (i == j) continue;
+            Expr **ci, **cj;
+            Expr* ei = arg(cur, i); Expr* ej = arg(cur, j);
+            size_t ni = conjuncts_of(ei, &ci), nj = conjuncts_of(ej, &cj);
+            Expr* si[1] = { ei }; Expr* sj[1] = { ej };
+            if (!ci) ci = si;
+            if (!cj) cj = sj;
+            bool implied = true;
+            for (size_t q = 0; q < nj && implied; q++) {
+                bool hit = false;
+                for (size_t p2 = 0; p2 < ni && !hit; p2++) hit = lit_implies(ci[p2], cj[q]);
+                implied = hit;
+            }
+            if (!implied) continue;
+            Expr** rest = malloc(argc(cur) * sizeof(Expr*));
+            size_t r = 0;
+            for (size_t p2 = 0; p2 < argc(cur); p2++) if (p2 != i) rest[r++] = cp(arg(cur, p2));
+            Expr* nx = r == 1 ? rest[0] : ev(fn("Or", rest, r));
+            free(rest);
+            expr_free(cur);
+            Expr* again = canon_resolve(nx);
+            expr_free(nx);
+            return again;
+        }
     }
     /* resolution of two conjunctions differing in one complementary literal */
     for (size_t i = 0; i < argc(cur); i++) {
@@ -994,6 +1038,166 @@ bool sum_conv_smooth_decreasing(Expr* f, Expr* k, Expr* as) {
     }
     sum_scale_clear(&s);
     return ok;
+}
+
+bool sum_conv_record_conditions(Expr* f, Expr* k, Expr* as, Expr** decay, Expr** absn,
+                                bool* rough) {
+    *decay = NULL; *absn = NULL;
+    if (rough) *rough = false;
+    if (!f || !k || k->type != EXPR_SYMBOL) return false;
+    SumScale s; sum_scale_init(&s);
+    Expr* split = NULL;
+    bool ok = sum_scale_read(f, k, as, &s, &split) && !s.zero;
+    if (split) expr_free(split);
+    if (ok) {
+        scale_decay_abs(&s, decay, absn);
+        if (as) {
+            if (*decay && !is_true(*decay)) { Expr* t = ev(fn2("Refine", *decay, cp(as))); *decay = t; }
+            if (*absn && !is_true(*absn)) { Expr* t = ev(fn2("Refine", *absn, cp(as))); *absn = t; }
+        }
+        if (rough) *rough = s.rough;
+    }
+    sum_scale_clear(&s);
+    return ok;
+}
+
+/* A factor of f with bounded partial sums, for Dirichlet's test: returns the
+ * remaining amplitude (owned) and the condition under which the factor's
+ * partial sums are bounded (*osc_ok, owned), or NULL.  Recognised: a
+ * Sin / Cos[a k + b] factor (bounded partial sums iff a is real and a / (2 Pi)
+ * is not an integer -- at a in Pi Z odd it is (-1)^k Sin|Cos[b], still
+ * bounded, so the condition is a/Pi odd or a/(2 Pi) not integer, i.e. a/(2 Pi)
+ * not an integer), and a zero-mean periodic factor in Mod[linear, q] / (-1)^k
+ * atoms (mean taken over one period). */
+static Expr* dirichlet_split(Expr* f, Expr* k, Expr* as, Expr** osc_ok) {
+    *osc_ok = NULL;
+    size_t nf = hd(f, "Times") ? argc(f) : 1;
+    for (size_t i = 0; i < nf; i++) {
+        Expr* g = hd(f, "Times") ? arg(f, i) : f;
+        if (!((hd(g, "Sin") || hd(g, "Cos")) && argc(g) == 1)) continue;
+        Expr* u = arg(g, 0);
+        Expr* pq = ev(fn2("PolynomialQ", cp(u), cp(k)));
+        Expr* dg = ev(fn2("Exponent", cp(u), cp(k)));
+        bool lin = truthy(pq) && is_int(dg, 1);
+        expr_free(dg);
+        if (!lin) continue;
+        Expr* a = ev(fn(("Coefficient"), (Expr*[]){ ev(fn1("Expand", cp(u))), cp(k), mi(1) }, 3));
+        Expr* imA = ev(fn1("Im", cp(a)));
+        if (as) { Expr* t = ev(fn2("Refine", imA, cp(as))); imA = t; }
+        Expr* q = ev(fn2("Times", cp(a), fn2("Power", fn2("Times", mi(2), ms("Pi")), mi(-1))));
+        *osc_ok = ev(fn2("And", fn2("Equal", imA, mi(0)), fn2("NotElement", q, ms("Integers"))));
+        expr_free(a);
+        size_t m = nf - 1;
+        Expr** rest = malloc((m ? m : 1) * sizeof(Expr*));
+        size_t w = 0;
+        for (size_t j = 0; j < nf; j++) if (j != i) rest[w++] = cp(arg(f, j));
+        Expr* R = m == 0 ? mi(1) : ev(fn("Times", rest, m));
+        free(rest);
+        return R;
+    }
+    /* zero-mean periodic factors: the product P of the factors in Mod / (-1)^k */
+    Expr* P = mi(1); Expr* A = mi(1);
+    int64_t period = 1;
+    bool any = false, bad = false;
+    for (size_t i = 0; i < nf && !bad; i++) {
+        Expr* g = hd(f, "Times") ? arg(f, i) : f;
+        bool per = false;
+        if (has_head(g, "Mod") || (hd(g, "Power") && argc(g) == 2 && is_int(arg(g, 0), -1))) {
+            /* period: q of Mod[., q] (numeric integer), 2 for (-1)^(..) */
+            per = true;
+            Expr* st[64]; size_t sp = 0; st[sp++] = g;
+            while (sp && !bad) {
+                Expr* e = st[--sp];
+                if (!e || e->type != EXPR_FUNCTION) continue;
+                if (hd(e, "Mod") && argc(e) == 2) {
+                    if (arg(e, 1)->type != EXPR_INTEGER || arg(e, 1)->data.integer <= 0 ||
+                        arg(e, 1)->data.integer > 64) { bad = true; break; }
+                    int64_t q = arg(e, 1)->data.integer, a = period, b = q;
+                    while (b) { int64_t t = a % b; a = b; b = t; }
+                    period = period / a * q;
+                }
+                if (hd(e, "Power") && argc(e) == 2 && is_int(arg(e, 0), -1)) {
+                    int64_t a = period, b = 2;
+                    while (b) { int64_t t = a % b; a = b; b = t; }
+                    period = period / a * 2;
+                }
+                for (size_t j = 0; j < argc(e) && sp < 64; j++) st[sp++] = arg(e, j);
+            }
+        }
+        if (per) { any = true; P = ev(fn2("Times", P, cp(g))); }
+        else A = ev(fn2("Times", A, cp(g)));
+    }
+    /* P depends on k only through the periodic atoms: the exact periodicity
+     * check below; its mean over one period must be 0 */
+    if (!any || bad || period > 256) { expr_free(P); expr_free(A); return NULL; }
+    Expr* tot = mi(0);
+    for (int64_t r = 1; r <= period; r++) {
+        Expr* v = ev(fn2("ReplaceAll", cp(P), fn2("Rule", cp(k), mi(r))));
+        if (!truthy(ev(fn1("NumericQ", cp(v))))) { expr_free(v); bad = true; break; }
+        tot = ev(fn2("Plus", tot, v));
+    }
+    /* periodicity: P(k + period) == P(k) at the sampled residues */
+    for (int64_t r = 1; r <= period && !bad; r++) {
+        Expr* a1 = ev(fn2("ReplaceAll", cp(P), fn2("Rule", cp(k), mi(r))));
+        Expr* a2 = ev(fn2("ReplaceAll", cp(P), fn2("Rule", cp(k), mi(r + period))));
+        bad = !expr_eq(a1, a2);
+        expr_free(a1); expr_free(a2);
+    }
+    bool zero = !bad && is_int(tot, 0);
+    expr_free(tot); expr_free(P);
+    if (!zero) { expr_free(A); return NULL; }
+    *osc_ok = ms("True");
+    return A;
+}
+
+Expr* sum_conv_dirichlet_region(Expr* f, Expr* k, Expr* as) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return NULL;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* region = NULL;
+    /* (a) the record's own unimodular base: F = 0, no level above k,
+     *     |G| = 1, G != 1, amplitude -> 0 */
+    {
+        SumScale s; sum_scale_init(&s);
+        Expr* split = NULL;
+        bool ok = sum_scale_read(f, k, as, &s, &split) && !s.zero && !s.rough && is_int(s.F, 0);
+        if (split) expr_free(split);
+        for (int i = 0; ok && i < s.npw; i++)
+            if (truthy(ev(fn2("Greater", cp(s.pe[i]), mi(1))))) ok = false;
+        if (ok && !(s.G->type == EXPR_INTEGER && s.G->data.integer > 0)) {
+            Expr* G = cp(s.G);
+            expr_free(s.G); s.G = mi(1);
+            Expr *dec = NULL, *absn = NULL;
+            scale_decay_abs(&s, &dec, &absn);
+            if (absn) expr_free(absn);
+            region = b_and(b_and(rel("Equal", ev(fn1("Abs", cp(G))), mi(1)),
+                                 rel("Unequal", cp(G), mi(1))), dec);
+            expr_free(G);
+            if (region && is_false(region)) { expr_free(region); region = NULL; }
+        }
+        sum_scale_clear(&s);
+    }
+    /* (b) a sinusoid or zero-mean periodic factor times a smooth amplitude */
+    if (!region) {
+        Expr* osc = NULL;
+        Expr* A = dirichlet_split(f, k, as, &osc);
+        if (A) {
+            Expr *dec = NULL, *absn = NULL;
+            bool rough = false;
+            bool ok = sum_conv_record_conditions(A, k, as, &dec, &absn, &rough) && !rough;
+            /* the amplitude must not oscillate itself: positive real base */
+            if (absn) expr_free(absn);
+            if (ok) region = b_and(osc, dec);
+            else { if (osc) expr_free(osc); if (dec) expr_free(dec); }
+            osc = NULL;
+            expr_free(A);
+        }
+        if (osc) expr_free(osc);
+    }
+    if (region) region = sum_conv_canonical(region, as);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return region;
 }
 
 int sum_conv_eventual_sign(Expr* g, Expr* k) {
@@ -1401,6 +1605,26 @@ static Expr* engine(Expr* f, Expr* k, Expr* as, int depth) {
     }
     if (try_record(f, k, as, depth, true, &out)) return out;
     if (try_record(f, k, as, depth, false, &out)) return out;
+    /* van der Corput (non-linear phases) and Diophantine (small divisors)
+     * tiers, sum_conv_osc.c: answers only where every parameter value is
+     * decided */
+    if (depth < SC_MAX_DEPTH) {
+        Expr* v = sum_conv_vdc(f, k, as, false);
+        if (v) return v;
+        v = sum_conv_diophantine(f, k, as);
+        if (v) return v;
+    }
+    /* Euler-Maclaurin: a smooth term with Integral |f'| < oo converges with
+     * its integral (sum_conv_methods.c) -- decides Sin[Sqrt[k]]/k, which no
+     * reader can.  Used only where that holds for every parameter value. */
+    if (depth < SC_MAX_DEPTH) {
+        Expr* where = NULL;
+        Expr* ic = sum_conv_euler_maclaurin(f, k, as, &where);
+        bool everywhere = where && is_true(where);
+        if (where) expr_free(where);
+        if (ic && everywhere) return ic;
+        if (ic) expr_free(ic);
+    }
     if (is_alg_sum(f)) {
         /* terms of distinct growth: all converge -> converges, exactly one
          * diverges -> diverges; with parameters, the conjunction */
