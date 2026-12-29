@@ -229,6 +229,111 @@ static void display_grouping(void) {
     assert_eval_leak_free("MakeExpression[MakeBoxes[Superscript[x,Invisible[y]]]]");
 }
 
+static void calculus_layout(void) {
+    assert_eval_eq("MakeBoxes[Integrate[f[x],{x,0,1}]] === RowBox[{"
+                   "SubsuperscriptBox[\"\\[Integral]\",\"0\",\"1\"],"
+                   "RowBox[{RowBox[{\"f\",\"[\",\"x\",\"]\"}],"
+                   "RowBox[{\"\\[DifferentialD]\",\"x\"}]}]}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Integrate[f[x,y],{x,a,b},{y,c,d}]]] === "
+                   "HoldComplete[Integrate[f[x,y],{x,a,b},{y,c,d}]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Sum[f[i,j],{i,1,n},{j,1,i}]]] === "
+                   "HoldComplete[Sum[f[i,j],{i,1,n},{j,1,i}]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Sum[Sum[u,{i,1,v}],{j,1,b}]]] === "
+                   "HoldComplete[Sum[Sum[u,{i,1,v}],{j,1,b}]]", "True", 0);
+    assert_eval_eq("MakeBoxes[Sum[a[i],{i,1,n}] x][[1,1,1,1]]", "\"(\"", 0);
+    assert_eval_eq("MakeBoxes[Integrate[f[x],x]^2][[1,1,1]]", "\"(\"", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Product[f[k],k]]] === "
+                   "HoldComplete[Product[f[k],k]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Limit[f[x],x->a,Direction->\"FromAbove\"],"
+                   "TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[Limit[f[x],x->a,Direction->\"FromAbove\"]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Inactive[Integrate][f[x],{x,a,b}]]] === "
+                   "HoldComplete[Inactive[Integrate][f[x],{x,a,b}]]", "True", 0);
+    assert_eval_eq("MakeBoxes[x^n a[n],TraditionalForm] === RowBox[{MakeBoxes[a[n],TraditionalForm],"
+                   "\" \",SuperscriptBox[\"x\",\"n\"]}]", "True", 0);
+    assert_eval_eq("MakeBoxes[Binomial[n+1,k] x^k,TraditionalForm][[1,1]] === "
+                   "SuperscriptBox[\"x\",\"k\"]", "True", 0);
+    assert_eval_eq("hits=0; MakeBoxes[Integrate[hits++,{x,hits++,hits++}]]; hits", "0", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Inactive[Sum][k,{k,1,n}]]]");
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Integrate[x y,x,y]]]");
+}
+
+static void differential_layout(void) {
+    assert_eval_eq("MakeExpression[MakeBoxes[D[f[x,y],x,y]]] === "
+                   "HoldComplete[D[f[x,y],x,y]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[D[f[x,y],x,y],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[D[f[x,y],{x},{y}]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Dt[y,x],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[Dt[y,{x}]]", "True", 0);
+    assert_eval_eq("MakeBoxes[Grad[f,{x,y}]] === TemplateBox[{\"f\",MakeBoxes[{x,y}]},"
+                   "\"Grad\",SyntaxForm->Del]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Laplacian[f,{x,y}]]] === "
+                   "HoldComplete[Laplacian[f,{x,y}]]", "True", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[D[f[x,y],x,{y,2}],TraditionalForm],TraditionalForm]");
+    assert_eval_leak_free("MakeExpression[MakeBoxes[HoldForm[D[Integrate[f[t],{t,a,x}],x]],"
+                          "TraditionalForm],TraditionalForm]");
+    assert_eval_leak_free("MakeExpression[FractionBox[RowBox[{\"\\[PartialD]\",\"f\"}],"
+                          "RowBox[{\"\\[PartialD]\",\"x\",\"?\"}],MultilineFunction->None]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"\\[Integral]\",RowBox[{\"f\",\"x\"}]}]]");
+}
+
+static void notation_templates(void) {
+    assert_eval_eq("MakeExpression[MakeBoxes[AngleBracket[a,b]]] === "
+                   "HoldComplete[AngleBracket[a,b]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[ForAll[x,x>0]]] === HoldComplete[ForAll[x,x>0]]", "True", 0);
+    /* A unary call is a plain function, without a bound variable. */
+    assert_eval_eq("MakeExpression[MakeBoxes[b+ForAll[u],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[Plus[ForAll[u],b]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Exists[u]+a,TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[Plus[Exists[u],a]]", "True", 0);
+    assert_eval_eq("MakeBoxes[OverBar[x]] === OverscriptBox[\"x\",\"_\"]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Underoverscript[x,a,b]]] === "
+                   "HoldComplete[Underoverscript[x,a,b]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Binomial[n,k],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[Binomial[n,k]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[FourierTransform[f[t],t,w],TraditionalForm],"
+                   "TraditionalForm] === HoldComplete[FourierTransform[f[t],t,w]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Quantity[3,\"Meters\"]]] === "
+                   "HoldComplete[Quantity[3,\"Meters\"]]", "True", 0);
+    assert_eval_eq("hits=0; MakeExpression[TemplateBox[{\"x\"},\"Floor\","
+                   "InterpretationFunction->(hits++&)]]; hits", "0", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Gamma[x,y],TraditionalForm],TraditionalForm]");
+    assert_eval_eq("Head[MakeExpression[MakeBoxes[Overscript[x,Grid[{{a,b}}]]]]]", "ErrorBox", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Overscript[x,MatrixForm[{{a,b}}]]]]");
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Sum[a[n] x^n,{n,1,m}],TraditionalForm],TraditionalForm]");
+    assert_eval_leak_free("MakeExpression[TemplateBox[{\"x\",42,\"y\",\"z\"},\"InactiveSum\"]]");
+}
+
+static void traditional_notation(void) {
+    assert_eval_eq("MakeBoxes[x^k y^(n-k),TraditionalForm][[1,1]] === "
+                   "SuperscriptBox[\"x\",\"k\"]", "True", 0);
+    assert_eval_eq("MakeBoxes[E^(-I n x) f[x],TraditionalForm][[1,1]] === "
+                   "MakeBoxes[f[x],TraditionalForm]", "True", 0);
+    assert_eval_eq("MakeBoxes[x'[t] f[x[t]],TraditionalForm][[1,1]] === "
+                   "MakeBoxes[f[x[t]],TraditionalForm]", "True", 0);
+    assert_eval_eq("MakeBoxes[f'[g[x]] g'[x],TraditionalForm][[1,1]] === "
+                   "MakeBoxes[g'[x],TraditionalForm]", "True", 0);
+    assert_eval_eq("MakeBoxes[Det[A B]/2,TraditionalForm] === "
+                   "FractionBox[MakeBoxes[Det[A B],TraditionalForm],\"2\"]", "True", 0);
+    assert_eval_eq("MakeBoxes[Log[10,x]^2,TraditionalForm] === "
+                   "RowBox[{SubsuperscriptBox[\"log\",\"10\",\"2\"],\"(\",\"x\",\")\"}]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Log[b,x]^m,TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[Power[Log[b,x],m]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[ArcTan[x,y],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[ArcTan[x,y]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[HeavisideTheta[x,y],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[HeavisideTheta[x,y]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Exists[x,x>0,x<1]]] === "
+                   "HoldComplete[Exists[x,x>0,x<1]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[ForAll[{x,y},x>0,x<y],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[ForAll[{x,y},x>0,x<y]]", "True", 0);
+    assert_eval_eq("MakeBoxes[a-Sum[a[k],{k,n}]+b,TraditionalForm][[1,1,1,2]] === "
+                   "MakeBoxes[Sum[a[k],{k,n}],TraditionalForm]", "True", 0);
+    assert_eval_leak_free("MakeExpression[RowBox[{SubsuperscriptBox[\"log\",\"b\",\"?\"],"
+                          "\"(\",\"x\",\")\"}],TraditionalForm]");
+    assert_eval_leak_free("MakeExpression[MakeBoxes[ForAll[x,x>0,x<1]]]");
+}
+
 static void invalid_input(void) {
     assert_eval_eq("Head[MakeExpression[RowBox[{\"x\",\"+\"}]]]", "ErrorBox", 0);
     assert_eval_eq("Head[MakeExpression[RowBox[{}]]]", "ErrorBox", 0);
@@ -312,6 +417,10 @@ int main(void) {
     TEST(table_options);
     TEST(separators_and_styles);
     TEST(display_grouping);
+    TEST(calculus_layout);
+    TEST(differential_layout);
+    TEST(notation_templates);
+    TEST(traditional_notation);
     TEST(invalid_input);
     TEST(nested_rules);
     TEST(review_fixes);

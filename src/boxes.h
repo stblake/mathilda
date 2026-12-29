@@ -9,6 +9,8 @@ const char* box_unary_head(const char* token, bool prefix);
 bool box_named_flat(const char* head);
 bool box_has_infix(const char* head);
 bool box_extend_row(Expr** left, const char* head, Expr* right);
+const char* box_template_head(const char* tag, size_t n, bool* sequence);
+const char* box_accent_head(const char* box, const char* mark);
 const char* box_traditional_head(const char* spelling);
 const char* box_operator(const char* token, int* prec, bool* right);
 Expr* box_grid_expression(Expr* grid, Expr* data, bool column);

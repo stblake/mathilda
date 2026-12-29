@@ -12,11 +12,11 @@ tests/data/box_operator_layouts.txt. A difference is either a regression or an
 intended layout change; after checking the new layouts, accept them with
 --update. A missing label means the run stopped early (a crash).
 
---nested: replace each operand of each case by every other case (about 385,000
-held expressions) and read the layout back with MakeExpression. The check is
+--nested: replace each operand of each case by every other case and read the
+layout back with MakeExpression. The check is
 that the run completes, every label is printed, nothing is written to stderr,
-and no read-back is an ErrorBox. This is the exhaustive sweep; it takes a few
-seconds and is not part of the quick C test suite.
+and only the cases that Mathematica rejects return ErrorBox. This exhaustive
+sweep runs separately from the quick C test suite.
 
 Exit status 0 when the check passes, 1 otherwise.
 """
@@ -74,6 +74,36 @@ def operators(src: Path) -> dict[str, str]:
         Grid="Grid[{{a,b}}]", Column="Column[{a,b}]", Row="Row[{a,b}]",
         PiecewiseCases="Piecewise[{{a,b>0}},c]", Style="Style[a+b,Bold]",
         Superscript="Superscript[a,b]", Invisible="Invisible[a+b]",
+    )
+    cases.update(
+        Integrate="Integrate[a,x]", BoundedIntegral="Integrate[a,{x,b,c}]",
+        MultiIntegral="Integrate[a,{x,0,1},{y,0,1}]", FiniteSum="Sum[a,{i,1,b}]",
+        FiniteProduct="Product[a,{i,1,b}]", Limit="Limit[a,x->b]",
+        DirectedLimit='Limit[a,x->b,Direction->"FromAbove"]',
+        D="D[a,x]", MixedD="D[a,x,y]", HigherD="D[a,{x,2}]",
+        Dt="Dt[a]", TotalDerivative="Dt[a,x]", Grad="Grad[a,{x,y}]",
+        Div="Div[a,{x,y}]", Curl="Curl[a,{x,y,z}]", Laplacian="Laplacian[a,{x,y}]",
+        InactiveIntegral="Inactive[Integrate][a,{x,0,1}]",
+        InactiveSum="Inactive[Sum][a,{i,1,n}]", Quantity='Quantity[a,"Meters"]',
+        Binomial="Binomial[a,b]", NormOrder="Norm[a,b]", AngleBracket="AngleBracket[a,b]",
+        Overscript="Overscript[a,b]", Underscript="Underscript[a,b]", Gamma2="Gamma[a,b]",
+    )
+    for head in ("Abs Floor Ceiling Norm Inverse Det Transpose Conjugate ConjugateTranspose "
+                 "OverBar UnderBar OverVector OverHat OverDot OverTilde SuperStar "
+                 "Gamma Erf Erfc DiracDelta UnitStep EllipticE FresnelS SinIntegral "
+                 "ArcSin ArcTan ArcSinh").split():
+        cases[head] = f"{head}[a]"
+    for head in ("Beta BesselJ ChebyshevT KroneckerDelta LegendreP PolyLog").split():
+        cases[head] = f"{head}[a,b]"
+    cases.update(
+        IndefiniteSum="Sum[a,k]", IndefiniteProduct="Product[a,k]",
+        Underoverscript="Underoverscript[a,b,c]", BoundForAll="ForAll[x,a]", BoundExists="Exists[x,a]",
+        Max="Max[a,b]", Min="Min[a,b]", C="C[a]", Zeta="Zeta[a]",
+        FourierTransform="FourierTransform[a,t,w]", LaplaceTransform="LaplaceTransform[a,t,w]",
+        VectorD="D[a,{{x,y}}]",
+        ConditionalForAll="ForAll[x,a,b]", ConditionalExists="Exists[x,a,b]",
+        HeavisideTheta="HeavisideTheta[a]", ArcTan2="ArcTan[a,b]",
+        LogPower="Log[a,b]^c",
     )
     return cases
 
@@ -164,9 +194,20 @@ def main() -> int:
         failures.append("stderr: " + stderr.strip().splitlines()[0])
 
     if args.nested:
-        bad = [label for label, value in got.items() if "ErrorBox" in value]
-        if bad:
-            failures.append(f"{len(bad)} read-backs are ErrorBox, first {bad[0]}: {got[bad[0]]}")
+        # Mathematica rejects another differential in the integrand slot
+        # and grid layouts in the script slot. Check both directions.
+        errors = {f"{op}-a-{dx}" for op in ("Integrate", "BoundedIntegral", "MultiIntegral")
+                  for dx in ("DifferentialD", "CapitalDifferentialD")}
+        errors.update(f"Overscript-b-{head}" for head in
+                      ("MatrixForm", "TableForm", "Grid", "Column", "PiecewiseCases"))
+        expected = {f"{name}|{form}" for name in errors
+                    for form in ("StandardForm", "TraditionalForm")}
+        actual = {label for label, value in got.items() if "ErrorBox" in value}
+        if actual - expected:
+            first = min(actual - expected)
+            failures.append(f"{len(actual - expected)} unexpected ErrorBox results, first {first}: {got[first]}")
+        if expected - actual:
+            failures.append(f"{len(expected - actual)} expected ErrorBox results missing, first {min(expected - actual)}")
     elif args.update:
         if failures:
             print("not updating:", *failures, sep="\n  ")

@@ -128,6 +128,49 @@ ToExpression[s, StandardForm, HoldComplete]
 (* HoldComplete[x] *)
 ```
 
+## Calculus and mathematical notation
+
+Use `MakeBoxes` to display an unevaluated integral, sum, product, limit
+or derivative. A definite integral puts its bounds on the integral sign.
+For several integration variables, the differentials appear in reverse
+order. A factor following a sum needs a visible boundary so that it
+stays outside the summand.
+
+```wl
+MakeExpression[MakeBoxes[Integrate[f[x], {x, 0, 1}]]]
+(* HoldComplete[Integrate[f[x], {x, 0, 1}]] *)
+
+MakeExpression[MakeBoxes[Sum[f[i, j], {i, 1, n}, {j, 1, i}]]]
+(* HoldComplete[Sum[f[i, j], {i, 1, n}, {j, 1, i}]] *)
+```
+
+The two forms can read back differently. In `StandardForm`, the variables
+of a partial derivative appear under the partial derivative sign.
+In `TraditionalForm`, the reader takes each differential in the denominator
+of the fraction as a separate variable list.
+
+```wl
+MakeExpression[MakeBoxes[D[f[x, y], x, y]]]
+(* HoldComplete[D[f[x, y], x, y]] *)
+
+MakeExpression[MakeBoxes[D[f[x, y], x, y], TraditionalForm], TraditionalForm]
+(* HoldComplete[D[f[x, y], {x}, {y}]] *)
+```
+
+The two-argument templates for `Grad`, `Div`, `Curl` and `Laplacian` keep the
+variable list with the operator. Other built-in layouts include overmarks
+and undermarks, quantifiers, norms, inverses and, in `TraditionalForm`,
+determinants, binomial coefficients, Fourier and Laplace transforms and
+selected special functions such as `Gamma`, `BesselJ` and `Zeta`.
+For a conditional quantifier such as `ForAll[x, x > 0, x < 1]`, the
+subscript contains both the variable and its condition. In `TraditionalForm`,
+`Log[b, x]^n` puts the base and exponent on the function name, and
+`ArcTan[x, y]` keeps both arguments under the inverse tangent notation.
+
+A literal `Quantity` can use a built-in abbreviation for `"Meters"`,
+`"Centimeters"`, `"Kilometers"`, `"Seconds"` or `"Kilograms"`.
+The reader does not run a template's `InterpretationFunction`.
+
 ## Scope
 
 The built-in layouts cover atoms, arithmetic, calls, lists, comparisons,
