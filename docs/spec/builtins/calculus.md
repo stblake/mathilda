@@ -11303,6 +11303,26 @@ Some term shapes get a dedicated rule:
 - **Powers of sinusoids** go to the multiple-angle form.
 - **Sums of terms of distinct growth** give the conjunction of their
   conditions.
+- **Convergent special cases** that a generic reading of the record cannot
+  see are added:
+  - a terminating hypergeometric term, i.e. a numerator `Pochhammer[c, n]`
+    with `c` an integer `<= 0`, or a `Binomial[c, n]` with `c` an integer
+    `>= 0`. So `Pochhammer[a, n]/n!` gives
+    `Re[a] < 0 || Element[a, Integers] && a <= 0`.
+  - a parameter that makes the term identically zero through a content factor
+    of its ratio. So `n! x^n` gives `x == 0`.
+- **A sinusoid of `c Log[n] + d`** is read as the slow phase `n^(I c)`:
+  `Cos[Log[n]]/n` gives `False`.
+- **The Diophantine tier** also proves divergence from Dirichlet's
+  approximation theorem, for `p < k`: `1/(n^2 Sin[n]^2)` gives `False`.
+
+**Stress corpus.** `tests/sum_convergence_stress/` holds 805 records, about 50
+per Method plus 74 for Automatic. Each carries the true convergence condition,
+derived by hand, and whether the Method applies. The nightly
+`sum_convergence_stress_tests` grades each answer as PASS, WRONG, GAP or
+OVERREACH, checking parametric answers at points on every boundary, and
+ratchets against `baseline.txt`. At creation the results were 724 PASS, 0
+WRONG, 0 OVERREACH, and 81 GAP or TIMEOUT.
 
 The canonical form uses `Abs[x] <= r && x != r0` disks, `Re[p] > 1`
 orientation, and `Reduce` over the reals for real parameters.

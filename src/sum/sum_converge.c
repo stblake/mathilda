@@ -154,12 +154,16 @@ static Expr* sc_ratio(Expr* f, Expr* k);
 static Expr* sc_gamma_ratio(Expr* x, Expr* k, int64_t shift0) {
     Expr *a = NULL, *b = NULL;
     if (!sc_linear(x, k, &a, &b)) return NULL;
-    bool ok = a->type == EXPR_INTEGER && a->data.integer >= 1
-           && a->data.integer <= SC_MAX_FACTORIAL_SLOPE;
+    bool ok = a->type == EXPR_INTEGER && a->data.integer != 0 &&
+              a->data.integer >= -SC_MAX_FACTORIAL_SLOPE &&
+              a->data.integer <= SC_MAX_FACTORIAL_SLOPE;
     int64_t av = ok ? a->data.integer : 0;
     expr_free(a); expr_free(b);
     if (!ok) return NULL;
-    return sc_rising(expr_copy(x), shift0, shift0 + av - 1);
+    if (av > 0) return sc_rising(expr_copy(x), shift0, shift0 + av - 1);
+    /* a decreasing argument x = -m k + b (Binomial[c, k] has (c - k)!):
+     * Gamma[y - m]/Gamma[y] = 1/Prod_{j=1}^{m} (y - j), y = x + shift0 */
+    return sc_div(sum_int(1), sc_rising(expr_copy(x), shift0 + av, shift0 - 1));
 }
 
 static Expr* sc_ratio_factor(Expr* e, Expr* k) {

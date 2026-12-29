@@ -57,6 +57,18 @@ bool sum_scale_read(Expr* f, Expr* k, Expr* as, SumScale* s, Expr** split);
  * Same split protocol. */
 bool sum_scale_hypergeometric(Expr* f, Expr* k, Expr* as, SumScale* s, Expr** split);
 
+/* Parameter values at which a hypergeometric term terminates -- a numerator
+ * factor Pochhammer[c, k + d] with c an integer <= 0, Binomial[c, k + d]
+ * with c an integer >= 0 -- (owned Or, or NULL); and those at which a content
+ * factor of the term ratio vanishes (x == 0 in n! x^n), sum_scale_zero_set.
+ * Both are convergent cases the record (generic parameters) cannot see. */
+Expr* sum_scale_termination(Expr* f, Expr* k);
+Expr* sum_scale_zero_set(Expr* f, Expr* k);
+
+/* cond || (the zero-set disjuncts that cond does not already imply);
+ * consumes cond. */
+Expr* sum_conv_add_zero_set(Expr* cond, Expr* f, Expr* k);
+
 /* The condition for Sum[t, {k, ., Infinity}] to converge, from the record
  * (owned; NULL when undecidable).  Unsimplified but evaluated. */
 Expr* sum_scale_condition(const SumScale* s, Expr* as);

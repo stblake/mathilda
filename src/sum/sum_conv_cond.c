@@ -665,6 +665,27 @@ static Expr* canon_resolve(Expr* e) {
     free(a);
     bool isor = hd(cur, "Or"), isand = hd(cur, "And");
     if (!isor && !isand) return cur;
+    /* exact duplicates (And does not remove them: a double sum's inner and
+     * outer conditions repeat Abs[y] < 1) */
+    {
+        size_t n0 = argc(cur), w = 0;
+        Expr** u = malloc(n0 * sizeof(Expr*));
+        for (size_t i = 0; i < n0; i++) {
+            bool dup = false;
+            for (size_t j = 0; j < w && !dup; j++) dup = expr_eq(u[j], arg(cur, i));
+            if (!dup) u[w++] = cp(arg(cur, i));
+        }
+        if (w < n0) {
+            Expr* nx = w == 1 ? u[0] : ev(fn(isor ? "Or" : "And", u, w));
+            free(u);
+            expr_free(cur);
+            Expr* again = canon_resolve(nx);
+            expr_free(nx);
+            return again;
+        }
+        for (size_t j = 0; j < w; j++) expr_free(u[j]);
+        free(u);
+    }
     /* complementary literals */
     for (size_t i = 0; i < argc(cur); i++) {
         Expr* ng = lit_neg(arg(cur, i));
@@ -1022,6 +1043,31 @@ static int eventual_sign_once(Expr* g, Expr* k, bool* zero) {
     return s;
 }
 
+Expr* sum_conv_add_zero_set(Expr* cond, Expr* f, Expr* k) {
+    if (!cond || is_true(cond)) return cond;
+    Expr* zs = sum_scale_zero_set(f, k);
+    if (!zs) return cond;
+    size_t nz = hd(zs, "Or") ? argc(zs) : 1;
+    Expr* keep = NULL;
+    for (size_t i = 0; i < nz; i++) {
+        Expr* z = hd(zs, "Or") ? arg(zs, i) : zs;
+        /* after a case split has substituted the parameter the disjunct may
+         * already be True / False */
+        if (is_false(z)) continue;
+        if (!(hd(z, "Equal") && argc(z) == 2)) {
+            keep = keep ? ev(fn2("Or", keep, cp(z))) : cp(z);
+            continue;
+        }
+        /* x == 0 only when the condition does not already hold there */
+        Expr* at = ev(fn2("ReplaceAll", cp(cond), fn2("Rule", cp(arg(z, 0)), cp(arg(z, 1)))));
+        bool implied = is_true(at);
+        expr_free(at);
+        if (!implied) keep = keep ? ev(fn2("Or", keep, cp(z))) : cp(z);
+    }
+    expr_free(zs);
+    return keep ? b_or(cond, keep) : cond;
+}
+
 bool sum_conv_smooth_decreasing(Expr* f, Expr* k, Expr* as) {
     if (!f || !k || k->type != EXPR_SYMBOL) return false;
     SumScale s; sum_scale_init(&s);
@@ -1359,6 +1405,13 @@ static int try_record(Expr* f, Expr* k, Expr* as, int depth, bool hyper, Expr** 
         *out = sum_scale_condition(&s, as);
         sum_scale_clear(&s);
         if (split) expr_free(split);
+        /* a terminating hypergeometric series converges: the parameter values
+         * that make the ratio's numerator vanish at an integer */
+        if (*out && hyper && !is_true(*out)) {
+            Expr* term = sum_scale_termination(f, k);
+            if (term) *out = b_or(*out, term);
+            *out = sum_conv_add_zero_set(*out, f, k);
+        }
         return *out ? 1 : 0;
     }
     sum_scale_clear(&s);
@@ -1532,11 +1585,27 @@ static Expr* sinusoid(Expr* f, Expr* k, Expr* as, int depth, bool* applies) {
 
 static bool is_alg_sum(Expr* f) { return hd(f, "Plus"); }
 
+static size_t count_sinusoids(Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return 0;
+    if ((hd(e, "Sin") || hd(e, "Cos")) && argc(e) == 1) return 1;
+    size_t c = 0;
+    for (size_t i = 0; i < argc(e); i++) c += count_sinusoids(arg(e, i));
+    return c;
+}
+
+/* A power or a product of sinusoids (Sin[k]^2, Sin[k] Sin[k + 1]): the
+ * multiple-angle form separates a surviving mean value from the oscillation. */
 static bool has_trig_power(Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     if (hd(e, "Power") && argc(e) == 2 && arg(e, 1)->type == EXPR_INTEGER &&
         (hd(arg(e, 0), "Sin") || hd(arg(e, 0), "Cos")))
         return true;
+    if (hd(e, "Times") && count_sinusoids(e) >= 2) {
+        size_t direct = 0;
+        for (size_t i = 0; i < argc(e); i++)
+            if ((hd(arg(e, i), "Sin") || hd(arg(e, i), "Cos")) && argc(arg(e, i)) == 1) direct++;
+        if (direct >= 2) return true;
+    }
     for (size_t i = 0; i < argc(e); i++) if (has_trig_power(arg(e, i))) return true;
     return false;
 }

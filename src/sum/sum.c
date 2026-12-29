@@ -1233,11 +1233,35 @@ static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* o
     }
     IterShadow saved = iter_spec_shadow(var);
     Expr* fe = evaluate(f);
+    /* the summand of an outer sum may carry the inner sum's condition
+     * (Sum[x^i y^j, {i, 0, oo}, {j, 0, oo}]): analyse the value, keep the
+     * condition */
+    Expr* c_in = NULL;
+    if (fe && fe->type == EXPR_FUNCTION && fe->data.function.head->type == EXPR_SYMBOL &&
+        fe->data.function.head->data.symbol.name == SYM_ConditionalExpression &&
+        fe->data.function.arg_count == 2) {
+        c_in = expr_copy(fe->data.function.args[1]);
+        Expr* v = expr_copy(fe->data.function.args[0]);
+        expr_free(fe);
+        fe = v;
+    }
     Expr* c = sum_conv_condition(fe, var, as);
     expr_free(fe);
     iter_spec_restore(var, saved);
-    if (!c || (c->type == EXPR_SYMBOL && (c->data.symbol.name == SYM_True ||
-                                          c->data.symbol.name == SYM_False))) {
+    if (c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_False) {
+        /* divergent under the assumptions: no value (the caller holds the
+         * Sum with Sum::div) -- the closed form is a continuation */
+        expr_free(c);
+        if (c_in) expr_free(c_in);
+        if (as) expr_free(as);
+        expr_free(r);
+        return NULL;
+    }
+    if (c_in) {
+        c = c ? sum_eval("And", (Expr*[]){ c, c_in }, 2) : c_in;
+        if (c) c = sum_conv_canonical(c, as);
+    }
+    if (!c || (c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True)) {
         if (c) expr_free(c);
         if (as) expr_free(as);
         return r;
@@ -1349,7 +1373,10 @@ Expr* builtin_sum(Expr* res) {
     g_sum_verify_convergence = verify;
     Expr* r = sum_one_spec(f, a[1], method);
     g_sum_verify_convergence = saved_verify;
-    if (r && gencond) r = sum_generate_conditions(r, f, a[1], opt_as);
+    if (r && gencond) {
+        r = sum_generate_conditions(r, f, a[1], opt_as);
+        if (!r) mth_message("Sum", "div", "Sum does not converge.");
+    }
     return r;
 }
 

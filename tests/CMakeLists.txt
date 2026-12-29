@@ -5912,6 +5912,25 @@ add_test(NAME sum_product_oracle_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/sum_product_oracle/corpus.m
                  ${CMAKE_CURRENT_SOURCE_DIR}/sum_product_oracle/baseline.txt)
 
+# SumConvergence stress corpus (tests/sum_convergence_stress/): every record
+# carries the TRUE convergence condition, derived by hand, and whether the
+# named Method applies; the driver grades PASS / WRONG / GAP / OVERREACH and
+# ratchets against baseline.txt.  Nightly tier ("stress" in the name).
+file(GLOB _scc_corpora CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sum_convergence_stress/corpus_*.m)
+add_executable(sum_convergence_stress_tests test_sum_convergence_stress.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(sum_convergence_stress_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(sum_convergence_stress_tests gmp m ${ECM_LIB})
+    add_dependencies(sum_convergence_stress_tests build_ecm)
+else()
+    target_link_libraries(sum_convergence_stress_tests gmp m)
+endif()
+add_test(NAME sum_convergence_stress_tests
+         COMMAND sum_convergence_stress_tests
+                 ${CMAKE_CURRENT_SOURCE_DIR}/sum_convergence_stress/prelude.m
+                 ${CMAKE_CURRENT_SOURCE_DIR}/sum_convergence_stress/baseline.txt
+                 ${_scc_corpora})
+
 # Self-verifying stress corpus for DSolve[].  The whole subsystem lives in
 # ../DSolve_test_status/ (corpora DE_examples_N.m, the harness, the verifier
 # prelude, and STATUS.md -- the cross-session dashboard).  Each corpus is a List

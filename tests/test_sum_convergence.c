@@ -157,8 +157,24 @@ int main(void) {
     check("SumConvergence[a^n Exp[-I n w], n]", "Abs[a] < E^(-Im[w])");
     check("SumConvergence[Fibonacci[n] x^n, n]", "Abs[x] < 1/GoldenRatio");
     check("SumConvergence[(x/2)^n + x^(-n), n]", "Abs[x] < 2 && Abs[x] > 1");
+    /* terminating at a, b in Z <= 0 (the series is then a polynomial) */
     check("SumConvergence[Pochhammer[a, n] Pochhammer[b, n]/(Pochhammer[c, n] n!), n]",
-          "Re[c] > Re[a + b]");
+          "Re[c] > Re[a + b] || Element[a, Integers] && a <= 0 || Element[b, Integers] && b <= 0");
+    /* stress-corpus fixes (2026-12-29) */
+    check("SumConvergence[Pochhammer[a, n]/n!, n]", "Re[a] < 0 || Element[a, Integers] && a <= 0");
+    check("SumConvergence[Gamma[n + a]/Gamma[n + b], n]", "Re[a - b] < -1");   /* poles, no termination */
+    check("SumConvergence[n! x^n, n]", "x == 0");                                /* zero terms at x = 0 */
+    check("SumConvergence[Binomial[a, n], n]", "Re[a] > -1 || Element[a, Integers] && a >= 0");
+    check("SumConvergence[Cos[Log[n]]/n, n]", "False");
+    check("SumConvergence[Cos[Log[n]]/(n Log[n]^2), n]", "True");
+    check("SumConvergence[Sin[n] Sin[n + 1]/n, n]", "False");
+    check("SumConvergence[HarmonicNumber[n] - Log[n] - EulerGamma, n]", "False");
+    check("SumConvergence[1/(n^2 Sin[n]^2), n]", "False");                      /* Dirichlet approximation */
+    check("SumConvergence[n! x^n, n, Method -> \"RatioTest\"]", "x == 0");
+    check("SumConvergence[(x/(1 + x))^n, n, Method -> \"RootTest\", Assumptions -> Element[x, Reals]]",
+          "x > -1/2");
+    check("SumConvergence[Pochhammer[a, n]/Pochhammer[b, n], n, Method -> \"RaabeTest\", "
+          "Assumptions -> Element[a | b, Reals]] /. {a -> 1/2, b -> 3}", "True");
     check("SumConvergence[1/(n Log[n]^p), n]", "Re[p] > 1");      /* reference: p > 1 */
     /* the case split on a leading coefficient (never assumed nonzero) */
     check("SumConvergence[1/(n + p n^2), n]", "p != 0");
@@ -284,6 +300,11 @@ int main(void) {
           "ConditionalExpression[Zeta[s], Re[s] > 1]");
     check("Sum[1/n^2, {n, 1, Infinity}, GenerateConditions -> True]", "1/6 Pi^2");
     check("Sum[x^n, {n, 0, Infinity}]", "1/(1 - x)");             /* default: no condition */
+    /* divergent under the assumptions: held with Sum::div, not the continuation */
+    sum_held("Sum[x^n, {n, 0, Infinity}, Assumptions -> x > 1, GenerateConditions -> True]");
+    /* a double sum carries both conditions, once each */
+    check("Sum[x^i y^j, {i, 0, Infinity}, {j, 0, Infinity}, GenerateConditions -> True]",
+          "ConditionalExpression[1/((1 - x) (1 - y)), Abs[y] < 1 && Abs[x] < 1]");
 
     if (failures == 0)
         printf("All %d SumConvergence tests passed!\n", checks);

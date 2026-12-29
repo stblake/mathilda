@@ -44,6 +44,11 @@
  *                   Sum (u(n+1) - u(n)) a_(u(n)) does -- decided by the engine.
  *   Ermakoff        positive, f decreasing as a function of real n;
  *                   L = lim E^x f(E^x)/f(x): L < 1 converges, L > 1 diverges.
+ *   Record route    when a statistic's limit is not computable (symbolic
+ *                   exponents) it is read off the term's scale record:
+ *                   Raabe and Bertrand are inconclusive exactly where the
+ *                   levels down to theirs sit at their thresholds, Ermakoff
+ *                   never on an exp-log term (record_inconclusive).
  *   Integral        positive and monotone (Hardy-field reading of a smooth
  *                   readable term): Integrate's convergence certificate.
  *   Dirichlet       f = (oscillation with bounded partial sums) x (amplitude
@@ -159,7 +164,9 @@ static Expr* limit_inf(Expr* e, Expr* n) {            /* consumes e */
                                ms("$Failed") }, 3);
     Expr* r = ev(fn1("Quiet", call));
     if (!r || is_sym(r, "$Failed") || hd(r, "Limit") || is_sym(r, "Indeterminate") ||
-        hd(r, "Interval") || is_sym(r, "ComplexInfinity")) {
+        hd(r, "Interval") || is_sym(r, "ComplexInfinity") ||
+        (hd(r, "DirectedInfinity") && !(argc(r) == 1 && (is_int(arg(r, 0), 1) || is_int(arg(r, 0), -1))))) {
+        /* a symbolic direction (DirectedInfinity[(1 - x)/x]) is no value */
         if (r) expr_free(r);
         return NULL;
     }
@@ -192,6 +199,56 @@ static Expr* regions_sufficient(Expr* R, Expr* f, Expr* n, Expr* as) {
     Expr* full = sum_conv_condition(f, n, as);
     if (!full) { expr_free(R); return NULL; }
     return sum_conv_canonical(ev(fn2("Or", R, full)), as);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Statistics read off the scale record                                */
+/* ------------------------------------------------------------------ */
+
+/* For a term with a scale record, the refined statistics are functions of
+ * its levels (t ~ exp(sum c_e k^e + F k Log k) G^k k^A Log^B LogLog^E):
+ * every level above k^A (F, G, the exp(c k^e) levels) sends a_k / a_(k+1)
+ * away from 1 + O(1/k) unless it vanishes, and then
+ *   Raabe     R = -A                        inconclusive iff A = -1
+ *   Bertrand  depth j reads the j-th level below k^A (-B, -E, then 0):
+ *             inconclusive iff A = B = ... = -1 down to that level
+ * (B_j -> -(coefficient of the next level) with the lower ones at -1; a
+ * higher level off its threshold sends B_j to +-oo).  Where the test is
+ * conclusive its verdict is the truth, so the answer is the engine's
+ * condition, unless the inconclusive set covers every parameter value.
+ * Returns the inconclusive set (owned) or NULL when f has no record. */
+static Expr* record_inconclusive(Expr* f, Expr* n, Expr* as, int levels_at_threshold) {
+    SumScale s; sum_scale_init(&s);
+    Expr* split = NULL;
+    bool ok = sum_scale_read(f, n, as, &s, &split) && !s.zero && !s.rough;
+    if (split) expr_free(split);
+    if (!ok) {
+        sum_scale_clear(&s); sum_scale_init(&s);
+        split = NULL;
+        ok = sum_scale_hypergeometric(f, n, as, &s, &split) && !s.zero;
+        if (split) expr_free(split);
+    }
+    Expr* inc = NULL;
+    if (ok) {
+        inc = ev(fn2("And", fn2("Equal", cp(s.F), mi(0)), fn2("Equal", cp(s.G), mi(1))));
+        for (int i = 0; i < s.npw; i++)
+            inc = ev(fn2("And", inc, fn2("Equal", cp(s.pc[i]), mi(0))));
+        Expr* lv[3] = { s.A, s.B, s.E };
+        for (int j = 0; j < levels_at_threshold; j++) {
+            if (j < 3) inc = ev(fn2("And", inc, fn2("Equal", cp(lv[j]), mi(-1))));
+            else { expr_free(inc); inc = ms("False"); break; }   /* a zero level */
+        }
+    }
+    sum_scale_clear(&s);
+    return inc;
+}
+
+/* The answer of a test whose inconclusive set is `inc` (consumed). */
+static Expr* by_inconclusive(Expr* inc, Expr* f, Expr* n, Expr* as) {
+    if (as && !is_sym(inc, "True") && !falsy(inc)) { Expr* t = ev(fn2("Refine", inc, cp(as))); inc = t; }
+    if (is_sym(inc, "True")) { expr_free(inc); return NULL; }
+    expr_free(inc);
+    return sum_conv_condition(f, n, as);
 }
 
 /* "statistic L: converges where L < 1, diverges where L > 1" (dir = +1), or
@@ -323,17 +380,28 @@ static Expr* t_raabe(Expr* f, Expr* n, Expr* as) {
     if (split) expr_free(split);
     if (hyp) {
         bool posG = truthy(ev(fn2("Greater", cp(s.G), mi(0))));
-        bool realA = truthy(ev(fn2("Element", cp(s.A), ms("Reals"))));
-        if (posG && is_int(s.F, 0) && is_int(s.G, 1) && realA)
-            R = ev(fn2("Times", mi(-1), cp(s.A)));
-        else if (posG && is_int(s.F, 0))
-            R = truthy(ev(fn2("Less", cp(s.G), mi(1)))) ? ms("Infinity") : mi(-1);
+        Expr* rq = ev(fn2("Element", cp(s.A), ms("Reals")));
+        if (as && !is_sym(rq, "True")) { Expr* t = ev(fn2("Refine", rq, cp(as))); rq = t; }
+        bool realA = truthy(rq);
+        if (posG && is_int(s.F, 0) && is_int(s.G, 1)) {
+            /* R = -A: only for a real A (one-signed terms); else the test
+             * does not apply */
+            if (realA) R = ev(fn2("Times", mi(-1), cp(s.A)));
+        } else if (posG && is_int(s.F, 0)) {
+            /* a ratio tending to 1/G != 1: R -> +oo (G < 1) or -oo (G > 1) */
+            R = truthy(ev(fn2("Less", cp(s.G), mi(1)))) ? ms("Infinity")
+                                                       : ev(fn2("Times", mi(-1), ms("Infinity")));
+        }
     }
     sum_scale_clear(&s);
     if (!R && !hyp) {
         if (!positive_terms(f, n)) return NULL;
         Expr* q = inverse_ratio(f, n);
         R = limit_inf(fn2("Times", cp(n), fn2("Plus", q, mi(-1))), n);
+        if (!R) {
+            Expr* inc = record_inconclusive(f, n, as, 1);
+            return inc ? by_inconclusive(inc, f, n, as) : NULL;
+        }
     }
     if (!R) return NULL;
     Expr* res = NULL;
@@ -420,9 +488,11 @@ static Expr* t_bertrand(Expr* f, Expr* n, Expr* as, int depth) {
     bool hyp = false, one = false;
     Expr* h = hyp_h(f, n, as, &hyp, &one);
     if (hyp) {
-        /* B_k -> +oo (h > 1), -oo (h < 1), 0 (h = 1: divergent) */
+        /* B_k -> +oo (h > 1), -oo (h < 1), 0 (h = 1: divergent); a ratio
+         * tending elsewhere than 1 sends B_k to +-oo as well */
+        if (!positive_terms(f, n)) { if (h) expr_free(h); return NULL; }
+        if (!one) { if (h) expr_free(h); return sum_conv_condition(f, n, as); }
         if (!h) return NULL;
-        if (!positive_terms(f, n)) { expr_free(h); return NULL; }
         return sum_conv_canonical(ev(fn2("Greater", h, mi(1))), as);
     }
     if (!positive_terms(f, n)) return NULL;
@@ -431,7 +501,10 @@ static Expr* t_bertrand(Expr* f, Expr* n, Expr* as, int depth) {
     for (int j = 1; j <= depth; j++)
         B = fn2("Times", nested_log(n, j), fn2("Plus", B, mi(-1)));
     Expr* L = limit_inf(B, n);
-    if (!L) return NULL;
+    if (!L) {
+        Expr* inc = record_inconclusive(f, n, as, depth + 1);
+        return inc ? by_inconclusive(inc, f, n, as) : NULL;
+    }
     Expr* r = stat_decide(L, -1, f, n, as);
     expr_free(L);
     return r;
@@ -455,7 +528,22 @@ static Expr* t_kummer(const Expr* seq, Expr* f, Expr* n, Expr* as) {
     expr_free(one);
     Expr* q = inverse_ratio(f, n);
     Expr* rho = limit_inf(fn2("Plus", fn2("Times", cp(b), q), fn2("Times", mi(-1), b1)), n);
-    if (!rho) { expr_free(b); return NULL; }
+    if (!rho) {
+        /* b = n, n Log n, n Log n Log Log n are Raabe and Bertrand at depth 1
+         * and 2 (rho = R - 1, B_j - 1 up to positive factors): their
+         * inconclusive sets from the record */
+        int lv = 0;
+        Expr* l1 = fn1("Log", cp(n));
+        Expr* f1 = cp(n);
+        Expr* f2 = ev(fn2("Times", cp(n), cp(l1)));
+        Expr* f3 = ev(fn("Times", (Expr*[]){ cp(n), cp(l1), fn1("Log", cp(l1)) }, 3));
+        if (expr_eq(b, f1)) lv = 1; else if (expr_eq(b, f2)) lv = 2; else if (expr_eq(b, f3)) lv = 3;
+        expr_free(l1); expr_free(f1); expr_free(f2); expr_free(f3);
+        expr_free(b);
+        if (!lv) return NULL;
+        Expr* inc = record_inconclusive(f, n, as, lv);
+        return inc ? by_inconclusive(inc, f, n, as) : NULL;
+    }
     if (is_sym(rho, "Infinity")) { expr_free(rho); expr_free(b); return ms("True"); }
     /* the divergence side needs Sum 1/b = oo */
     Expr* binv = ev(fn2("Power", b, mi(-1)));
@@ -562,7 +650,16 @@ static Expr* t_ermakoff(Expr* f, Expr* n, Expr* as) {
     Expr* fe = ev(fn2("ReplaceAll", cp(f), fn2("Rule", cp(n), fn2("Power", ms("E"), cp(n)))));
     Expr* st = fn2("Times", fn2("Times", fn2("Power", ms("E"), cp(n)), fe), fn2("Power", cp(f), mi(-1)));
     Expr* L = limit_inf(st, n);
-    if (!L) return NULL;
+    if (!L) {
+        /* on a record f ~ k^A Log^B LogLog^E (with any higher level), the
+         * ratio E^x f(E^x)/f(x) is dominated by the first level off its
+         * threshold and tends to 0 or oo -- at A = B = E = -1 it is
+         * Log Log x -> oo -- so the test is conclusive everywhere */
+        Expr* inc = record_inconclusive(f, n, as, 0);
+        if (!inc) return NULL;
+        expr_free(inc);
+        return sum_conv_condition(f, n, as);
+    }
     Expr* r = stat_decide(L, 1, f, n, as);
     expr_free(L);
     return r;
@@ -743,6 +840,14 @@ Expr* sum_conv_method_test(const SumConvMethod* m, Expr* f, Expr* n, Expr* as) {
     case SCM_EULERMACLAURIN: r = t_euler_maclaurin(f, n, as); break;
     case SCM_VANDERCORPUT: r = t_vdc(f, n, as); break;
     default:               r = NULL; break;
+    }
+    /* parameter values at which the term is identically 0 converge under
+     * every test (n! x^n at x = 0, where the ratio statistic is 0/0) */
+    if (r && !is_sym(r, "True")) {
+        Expr* before = cp(r);
+        r = sum_conv_add_zero_set(r, f, n);
+        if (!expr_eq(before, r)) r = sum_conv_canonical(r, as);
+        expr_free(before);
     }
     mth_msg_suppress_pop();
     mth_msg_fired_restore(fired);

@@ -583,11 +583,33 @@ static bool rd_plus(Expr* e, Rd* r, SumScale* s) {
 static bool rd_series_leading(Expr* e, Rd* r, SumScale* s) {
     if (r->depth > 2) return false;
     Expr* k = r->k;
-    Expr* spec = fn("List", (Expr*[]){ cp(k), expr_new_symbol("Infinity"), mi(4) }, 3);
-    Expr* ser = fn2("Series", cp(e), spec);
-    Expr* call = fn("Internal`CPUTimeConstrained",
-                    (Expr*[]){ fn1("Normal", ser), mi(2), expr_new_symbol("$Failed") }, 3);
-    Expr* nr = ev(fn1("Quiet", call));
+    /* term by term (Series of a sum can fail where each term expands:
+     * HarmonicNumber[k] - Log[k] - EulerGamma), each normalised so that
+     * Log[1/k] meets Log[k] (Series writes one, the input the other) */
+    Expr* nr = mi(0);
+    size_t nt = hd(e, "Plus") ? argc(e) : 1;
+    for (size_t i = 0; i < nt && nr; i++) {
+        Expr* t = hd(e, "Plus") ? arg(e, i) : e;
+        Expr* tn;
+        if (sum_free_of(t, k)) tn = cp(t);
+        else {
+            Expr* spec = fn("List", (Expr*[]){ cp(k), expr_new_symbol("Infinity"), mi(4) }, 3);
+            Expr* ser = fn2("Series", cp(t), spec);
+            Expr* call = fn("Internal`CPUTimeConstrained",
+                            (Expr*[]){ fn1("Normal", ser), mi(2), expr_new_symbol("$Failed") }, 3);
+            tn = ev(fn1("Quiet", call));
+            if (!tn || is_sym(tn, "$Failed") || hd(tn, "Normal") || hd(tn, "Series")) {
+                if (tn) expr_free(tn);
+                expr_free(nr); nr = NULL;
+                break;
+            }
+            Expr* t2 = log_power_expand(tn, k);
+            expr_free(tn);
+            tn = t2;
+        }
+        nr = ev(fn2("Plus", nr, tn));
+    }
+    if (nr) { Expr* t = ev(fn1("Expand", nr)); nr = t; }
     bool ok = false;
     if (nr && !is_sym(nr, "$Failed") && !hd(nr, "Normal") && !hd(nr, "Series") &&
         !expr_eq(nr, e) && !sum_free_of(nr, k)) {
@@ -706,6 +728,28 @@ static bool rd(Expr* e, Rd* r, SumScale* s) {
             return ok;
         }
         if (hd(e, "Gamma")) return rd_gamma_signed(x, r, s, 1);
+        /* Sin / Cos[c Log[k] + d], c real nonzero: a slow phase on the Log
+         * level, read as k^(I c) -- the two exponentials of the sinusoid have
+         * the mirrored criteria (c <-> -c) and distinct frequencies, so the
+         * conditions coincide and nothing can cancel (Cos[Log[k]]/k
+         * diverges; Cos[Log[k]]/(k Log[k]^2) converges) */
+        if ((hd(e, "Sin") || hd(e, "Cos")) && !polyq(x, k)) {
+            Expr* ex = ev(fn1("Expand", log_power_expand(x, k)));
+            Expr* lk = fn1("Log", cp(k));
+            Expr* c = ev(fn(("Coefficient"), (Expr*[]){ cp(ex), cp(lk), mi(1) }, 3));
+            Expr* rest = ev(fn2("Plus", cp(ex), fn2("Times", mi(-1), fn2("Times", cp(c), cp(lk)))));
+            bool phase = sum_free_of(rest, k) && sum_free_of(c, k) && !is_int(c, 0) &&
+                         truthy(ev(fn2("Element", cp(c), expr_new_symbol("Reals"))));
+            if (!phase && r->as && sum_free_of(rest, k) && sum_free_of(c, k) && !is_int(c, 0))
+                phase = proves(fn2("Element", cp(c), expr_new_symbol("Reals")), r->as) &&
+                        nonzero(c, r->as);
+            expr_free(ex); expr_free(lk); expr_free(rest);
+            if (phase) {
+                s->A = add(s->A, mul(expr_new_symbol("I"), c));
+                return true;
+            }
+            expr_free(c);
+        }
         if (hd(e, "Sin") || hd(e, "Tan") || hd(e, "Sinh") || hd(e, "Tanh") ||
             hd(e, "ArcSin") || hd(e, "ArcSinh") || hd(e, "ArcTanh")) {
             if (polyq(x, k)) return false;
@@ -830,6 +874,71 @@ static bool is_content(Expr* P, Expr* c, Expr* k) {
               truthy(ev(fn1("NumericQ", cp(d))));
     expr_free(d);
     return ok;
+}
+
+Expr* sum_scale_termination(Expr* f, Expr* k) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return NULL;
+    /* Structural zeros only: a numerator factor Pochhammer[c, k + d] is 0 for
+     * every large k exactly when c is an integer <= 0, Binomial[c, k + d]
+     * when c is an integer >= 0.  (A root of the term ratio's numerator is
+     * not enough: Gamma[k + a]/Gamma[k + b] has one at k = -a, where Gamma
+     * has a pole, and never terminates.) */
+    Expr* res = NULL;
+    size_t nf = hd(f, "Times") ? argc(f) : 1;
+    for (size_t i = 0; i < nf; i++) {
+        Expr* g = hd(f, "Times") ? arg(f, i) : f;
+        Expr* base = g;
+        if (hd(g, "Power") && argc(g) == 2) {
+            if (!(arg(g, 1)->type == EXPR_INTEGER && arg(g, 1)->data.integer > 0)) continue;
+            base = arg(g, 0);
+        }
+        bool poch = hd(base, "Pochhammer") && argc(base) == 2;
+        bool binom = hd(base, "Binomial") && argc(base) == 2;
+        if (!poch && !binom) continue;
+        Expr* c = arg(base, 0);
+        Expr* m = arg(base, 1);
+        if (!sum_free_of(c, k) || numeric_q(c)) continue;
+        Expr *a1 = NULL, *b1 = NULL;
+        if (!linear(m, k, &a1, &b1)) continue;
+        bool up = is_int(a1, 1);
+        expr_free(a1); expr_free(b1);
+        if (!up) continue;
+        Expr* cnd = ev(fn2("And", fn2("Element", cp(c), expr_new_symbol("Integers")),
+                           fn2(poch ? "LessEqual" : "GreaterEqual", cp(c), mi(0))));
+        res = res ? ev(fn2("Or", res, cnd)) : cnd;
+    }
+    return res;
+}
+
+/* The parameter values at which the term is identically 0 through a content
+ * factor of its ratio (x in x k/(k + 1)): x == 0 for each such symbol.
+ * (n! x^n converges exactly at x = 0.)  Owned Or, or NULL. */
+Expr* sum_scale_zero_set(Expr* f, Expr* k) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return NULL;
+    Expr* ratio = sum_term_ratio(f, k);
+    if (!ratio) return NULL;
+    Expr* tg = ev(fn1("Together", ratio));
+    Expr* num = ev(fn1("Numerator", tg));
+    Expr* res = NULL;
+    if (polyq(num, k)) {
+        int64_t p = degree(num, k);
+        Expr* lc = p >= 0 ? coeff(num, k, p) : NULL;
+        if (lc && monomial_param(lc) && is_content(num, lc, k)) {
+            size_t nf = hd(lc, "Times") ? argc(lc) : 1;
+            for (size_t i = 0; i < nf; i++) {
+                Expr* g = hd(lc, "Times") ? arg(lc, i) : lc;
+                Expr* b = hd(g, "Power") ? arg(g, 0) : g;
+                bool posp = !hd(g, "Power") || truthy(ev(fn2("Greater", cp(arg(g, 1)), mi(0))));
+                if (b->type == EXPR_SYMBOL && posp) {
+                    Expr* c = ev(fn2("Equal", cp(b), mi(0)));
+                    res = res ? ev(fn2("Or", res, c)) : c;
+                }
+            }
+        }
+        if (lc) expr_free(lc);
+    }
+    expr_free(num);
+    return res;
 }
 
 bool sum_scale_hypergeometric(Expr* f, Expr* k, Expr* as, SumScale* s, Expr** split) {

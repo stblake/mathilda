@@ -31,7 +31,8 @@
  *    larger term for e > 1), and partial summation against A ~ N^-alpha
  *    gives blocks << N^(e/2 - alpha), summable over N = 2^j iff
  *    alpha > e/2.  Sufficient only.  The term test gives divergence for
- *    alpha <= 0; 0 < alpha <= e/2 is not decided.
+ *    alpha < 0, or alpha = 0 with beta >= 0 (the amplitude does not tend to
+ *    0); the rest is not decided.
  *  2 < e < 3.  The third-derivative test (Thm 5.11): block sums
  *    << N lambda^(1/6) + N^(1/2) lambda^(-1/6), lambda ~ N^(e-3), i.e.
  *    << N^((e+3)/6); converges for alpha > (e + 3)/6.  Sufficient only.
@@ -54,7 +55,11 @@
  *        converges (absolutely)  if  p > 1 + k (mu - 1)    (k = 2: p > 13.2064)
  *    using the checked-in bound MU = 7103205334138/10^12 >= mu(Pi).  For Sin
  *    and Cos, |T| <= 1 gives |f| >= n^-p Log^beta: divergent when that
- *    series diverges (p < 1, or p = 1 and beta >= -1).  The range between --
+ *    series diverges (p < 1, or p = 1 and beta >= -1).  For every T,
+ *    Dirichlet's approximation theorem (Minkowski's inhomogeneous form for
+ *    Cos) gives |T(q n)| < C/n infinitely often, so the term is
+ *    >= c n^(k - p) Log^beta infinitely often: divergent when p < k, or
+ *    p = k and beta >= 0 (1/(n^2 Sin[n]^2) diverges).  The range between --
  *    the Flint Hills series 1/(n^3 Sin[n]^2) is in it -- is open and stays
  *    undecided.  Answers are given only where they hold for every value of
  *    the parameters (the engine needs an iff).
@@ -229,7 +234,11 @@ static bool vdc_regions(Expr* f, Expr* k, Expr* as, Expr** conv, Expr** div, boo
             thr = ev(fn2("Times", fn2("Plus", cp(e), mi(3)), ev(fn2("Rational", mi(1), mi(6)))));
         if (thr) {
             *conv = ev(fn2("Greater", cp(alpha), thr));
-            *div = ev(fn2("LessEqual", cp(alpha), mi(0)));
+            /* the term test: the amplitude k^-alpha Log^beta does not tend to
+             * 0 -- alpha < 0, or alpha = 0 with beta >= 0 (at alpha = 0,
+             * beta < 0 it does tend to 0 and nothing is proved) */
+            *div = ev(fn2("Or", fn2("Less", cp(alpha), mi(0)),
+                          fn2("And", fn2("Equal", cp(alpha), mi(0)), fn2("GreaterEqual", cp(beta), mi(0)))));
         }
     }
     if (e) expr_free(e);
@@ -315,13 +324,22 @@ Expr* sum_conv_diophantine(Expr* f, Expr* k, Expr* as) {
             Expr* MU = ev(fn2("Rational", mi(INT64_C(7103205334138)), mi(INT64_C(1000000000000))));
             Expr* thr = ev(fn2("Plus", mi(1), fn2("Times", cp(m), fn2("Plus", MU, mi(-1)))));
             Expr* conv = ev(fn2("Greater", cp(alpha), thr));
+            /* Dirichlet's approximation theorem (Minkowski's inhomogeneous
+             * form for Cos): |T(q k)| < C/k infinitely often, so the term
+             * exceeds c k^(m - p) Log^beta infinitely often -- it does not
+             * tend to 0 when p < m, or p == m and beta >= 0 */
+            Expr* div2 = ev(fn2("Or", fn2("Less", cp(alpha), cp(m)),
+                                fn2("And", fn2("Equal", cp(alpha), cp(m)),
+                                    fn2("GreaterEqual", cp(beta), mi(0)))));
             if (decide(cp(conv), as)) res = ms("True");
+            else if (decide(cp(div2), as)) res = ms("False");
             else if (kind == 0) {
                 Expr* div = ev(fn2("Or", fn2("Less", cp(alpha), mi(1)),
                                    fn2("And", fn2("Equal", cp(alpha), mi(1)),
                                        fn2("GreaterEqual", cp(beta), mi(-1)))));
                 if (decide(div, as)) res = ms("False");
             }
+            expr_free(div2);
             expr_free(conv);
             expr_free(alpha); expr_free(beta);
         }

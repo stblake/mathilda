@@ -1,3 +1,11 @@
+# SumConvergence stress corpus (user 2026-12-29: "a stress test corpus for SumConvergence that tests every Method with ~50 challenging examples; use the results to guide further improvements")
+- [x] S1 grader + record format (tests/sum_convergence_stress/prelude.m): verdicts PASS / WRONG / GAP / OVERREACH / NOCHECK, parametric answers checked at points
+- [x] S2 corpus (805 records), ~50 per method, truths derived by hand (4 parallel agents: Automatic | Ratio/Root/Raabe/Integral/Gauss | Bertrand/Kummer/Condensation/Ermakoff | Dirichlet/Abel/EulerMaclaurin/VanDerCorput)
+- [x] S3 C driver (fork per record, timeout, baseline ratchet) as a nightly ctest (name contains "stress")
+- [x] S4 run, triage (8 WRONG + 1 crash + 1 unsound region fixed): every WRONG first (soundness), then OVERREACH, then GAP clusters by root cause
+- [x] S5 first fix round v0.7549: 724/805 PASS, 0 WRONG; 81 baselined (GAP clusters: parametric Kummer with general b, condensation with symbolic p, Ermakoff/Bertrand records with exp levels, Exp[-a n^2 + b n] timeout, Prime Leibniz, parity Max)
+- [ ] S6 remaining GAP clusters, each with its records moving to PASS; baseline for the rest; docs + changelog + version per substantive commit
+
 # SumConvergence Methods (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
 - [x] M1 suboptions + GaussTest, BertrandTest(Depth), KummerTest(Sequence), CondensationTest(Sequence), ErmakoffTest
 - [x] M2 DirichletTest/DedekindTest, AbelTest, EulerMaclaurinTest + Euler-Maclaurin tier in Automatic
