@@ -233,6 +233,14 @@ Expr* eigen_char_poly_faddeev(Expr* A, const char* lambda_name, int n) {
         (Expr*[]){ expr_new_integer(-1), expr_copy(p_prev) }, 2));
 
     for (int k = 2; k <= n; k++) {
+        /* For an exact 2x2 matrix the constant term is just ad - bc.
+         * Tr(A.(A - Tr(A) I))/2 can retain a symbolic denominator of
+         * two, giving the quadratic discriminant a spurious factor of
+         * four when Solve clears denominators (#309). */
+        if (n == 2 && !eigen_matrix_is_inexact(M)) {
+            coeffs[0] = eigen_compute_det(M, n);
+            break;
+        }
         Expr* shifted = eigen_mat_minus_scalar_id(M, p_prev, n);
         expr_free(M);
         M = eigen_mat_mul(A, shifted);
