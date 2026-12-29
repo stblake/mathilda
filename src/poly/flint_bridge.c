@@ -24,6 +24,7 @@
 #include "numeric.h"       /* expr_is_numeric_quantity: constant kernels stay out */
 #include "expsplit.h"      /* symbolic-exponent powers as generators (ga atoms) */
 #include "core.h"          /* tc_deadline_passed: the series-inverse recurrence polls it */
+#include "funcprog.h"      /* abort_protect_push/pop: evaluator-free rref */
 
 #ifdef USE_FLINT
 
@@ -10266,6 +10267,12 @@ Expr* flint_mpoly_mat_rref(Expr** flat, int r, int c) {
     for (size_t k = 0; k < mn; k++) fmpz_mpoly_init(A + k, ctx);
     Expr* out = NULL;
     int ok = 1;
+    /* Stages 1-2 never call the evaluator: run them abort-protected and poll
+     * the deadline per row, so a TimeConstrained timeout returns through the
+     * frees below instead of jumping out of a FLINT allocation and leaking the
+     * whole matrix (7.5 MB per call under Sum`Hypergeometric; review L1). */
+    int timed_out = 0;
+    abort_protect_push();
 
     /* 1. rows into Z[t] */
     {
@@ -10273,6 +10280,7 @@ Expr* flint_mpoly_mat_rref(Expr** flat, int r, int c) {
         fmpz_mpoly_q_struct* row = malloc(sizeof(fmpz_mpoly_q_struct) * (size_t)c);
         for (int j = 0; j < c; j++) fmpz_mpoly_q_init(row + j, ctx);
         for (int i = 0; i < r && ok; i++) {
+            if (tc_deadline_passed()) { ok = 0; timed_out = 1; break; }
             fmpz_mpoly_one(L, ctx);
             for (int j = 0; j < c && ok; j++) {
                 if (!expr_to_mpolyq(lifted[(size_t)i * c + j], row + j, ctx, &X.vs)) { ok = 0; break; }
@@ -10323,6 +10331,7 @@ Expr* flint_mpoly_mat_rref(Expr** flat, int r, int c) {
             fmpz_mpoly_struct* p = A + (size_t)rr * c + col;
             for (int i = 0; i < r && ok; i++) {
                 if (i == rr) continue;
+                if (tc_deadline_passed()) { ok = 0; timed_out = 1; break; }
                 fmpz_mpoly_struct* aic = A + (size_t)i * c + col;
                 for (int j = 0; j < c && ok; j++) {
                     if (j == col) continue;
@@ -10341,6 +10350,8 @@ Expr* flint_mpoly_mat_rref(Expr** flat, int r, int c) {
         }
         fmpz_mpoly_clear(P, ctx); fmpz_mpoly_clear(t1, ctx); fmpz_mpoly_clear(t2, ctx);
     }
+    abort_protect_pop();
+    if (timed_out) tc_note_deadline();
 
     /* 3. normalise the pivot rows, map back and render */
     if (ok) {
