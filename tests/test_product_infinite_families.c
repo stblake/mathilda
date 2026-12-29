@@ -182,6 +182,38 @@ int main(void) {
           "Zeta[2 + I]");                                          /* no nord */
     check("Product[1/(1 - Prime[k]^(-s)), {k, 1, Infinity}]", "Zeta[s]");
 
+    /* ===== Review 2026-12-29 W2: lower bound -Infinity =====
+     * Reflect k -> -k (Prod_{k<=-2}(1-1/k^2) = Prod_{j>=2}(1-1/j^2) = 1/2);
+     * a bilateral range splits at 0.  Values checked against long partial
+     * products below. */
+    check("Product[1 - 1/k^2, {k, -Infinity, -2}]", "1/2");
+    check("Product[1 - 4/k^2, {k, -Infinity, -3}]", "1/6");
+    nclose("Product[1 - x^2/k^2, {k, -Infinity, -1}] /. x -> 1/3",
+           "Sin[Pi/3]/(Pi/3)", "10^-12");
+    same("Product[1 - 1/(4 (2k+1)^2), {k, -Infinity, Infinity}]", "1/2");
+    same("Product[1 - 1/(9 (k+1/2)^2), {k, -Infinity, Infinity}]", "1/4");
+    check("Product[1 - 1/(2k+1)^2, {k, -Infinity, Infinity}]", "0");      /* k=0 */
+    check("Product[1 - 1/(4(k+1/2)^2), {k, -Infinity, Infinity}]", "0");  /* k=0,-1 */
+    check("Product[2^k, {k, -Infinity, 0}]", "0");
+    same("Product[1 + 1/k^2, {k, -Infinity, -1}]", "Sinh[Pi]/Pi");
+    nclose("Product[1 - 1/(9 (k+1/2)^2), {k, -Infinity, Infinity}]",
+           "Product[1 - 1/(9 (k+1/2)^2), {k, -4000, 4000}]", "10^-4");
+    nclose("Product[1 - 1/(3 k^2), {k, -Infinity, -1}]",
+           "Product[1 - 1/(3 k^2), {k, -8000, -1}]", "10^-4");
+    /* (1-k)/(-k) reflected: Prod_{k=2}^n (k-1)/k = 1/n -> 0 */
+    check("Product[(k+1)/k, {k, -Infinity, -2}]", "0");
+    held("Product[1 + 1/k, {k, -Infinity, Infinity}]");  /* 0 (k=-1) times a divergent half */
+
+    /* ===== Review 2026-12-29 W3: Bessel-zero Hadamard product, nu <= -1 =====
+     * J_-n = (-1)^n J_n: same positive zeros, product of the nu = n case.  A
+     * non-integer nu < -1 has extra imaginary zeros: declined.  Symbolic nu
+     * carries the condition nu > -1. */
+    same("Product[1 - x^2/BesselJZero[-1, k]^2, {k, 1, Infinity}]", "2 BesselJ[1, x]/x");
+    same("Product[1 - x^2/BesselJZero[-2, k]^2, {k, 1, Infinity}]", "8 BesselJ[2, x]/x^2");
+    held("Product[1 - 1/BesselJZero[-3/2, k]^2, {k, 1, Infinity}]");
+    check("Head[Product[1 - x^2/BesselJZero[nu, k]^2, {k, 1, Infinity}]]",
+          "ConditionalExpression");
+
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
     else

@@ -117,6 +117,42 @@ Expr* builtin_product_besselzero(Expr* res) {
     expr_free(x2);
     expr_free(fn); expr_free(sub);   /* nu aliased into sub; copied above */
 
+    /* Validity of the Hadamard product.  x^-nu J_nu(x) is an even entire
+     * function whose zeros are +-BesselJZero[nu, k] only for nu > -1.  For a
+     * negative integer nu = -n, J_-n = (-1)^n J_n has the same positive zeros
+     * as J_n, so the product is the nu = n one (Gamma[nu+1] would be a pole).
+     * For a non-integer nu < -1 the function has extra (imaginary or complex)
+     * zeros that BesselJZero does not enumerate -- e.g. +-1.1997 I for
+     * nu = -3/2 -- so the formula is wrong there and the stage declines.  A
+     * symbolic nu gets the formula under the condition nu > -1. */
+    Expr* cond = NULL;
+    if (nu_copy->type == EXPR_INTEGER && nu_copy->data.integer < 0) {
+        int64_t n = -nu_copy->data.integer;
+        expr_free(nu_copy);
+        nu_copy = expr_new_integer(n);
+    } else {
+        Expr* gt = expr_new_function(expr_new_symbol(SYM_Greater),
+                       (Expr*[]){ expr_copy(nu_copy), expr_new_integer(-1) }, 2);
+        Expr* gte = evaluate(gt);
+        expr_free(gt);
+        bool is_true = gte->type == EXPR_SYMBOL && gte->data.symbol.name == SYM_True;
+        bool is_false = gte->type == EXPR_SYMBOL && gte->data.symbol.name == SYM_False;
+        Expr* nq = prod_eval("NumericQ", (Expr*[]){ expr_copy(nu_copy) }, 1);
+        bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+        if (nq) expr_free(nq);
+        if (is_true) {
+            expr_free(gte);
+        } else if (is_false || numeric) {
+            /* nu <= -1 non-integer, or a numeric nu whose sign is unsettled. */
+            expr_free(gte); expr_free(nu_copy); expr_free(xroot);
+            return NULL;
+        } else {
+            expr_free(gte);
+            cond = expr_new_function(expr_new_symbol(SYM_Greater),
+                       (Expr*[]){ expr_copy(nu_copy), expr_new_integer(-1) }, 2);
+        }
+    }
+
     /* Gamma[nu+1] * (2/xroot)^nu * BesselJ[nu, xroot]. */
     Expr* nup1 = expr_new_function(expr_new_symbol(SYM_Plus),
                      (Expr*[]){ expr_copy(nu_copy), expr_new_integer(1) }, 2);
@@ -132,6 +168,9 @@ Expr* builtin_product_besselzero(Expr* res) {
     Expr* full = expr_new_function(expr_new_symbol(SYM_Times),
                      (Expr*[]){ gam, pref, bj }, 3);
     expr_free(xroot);
+    if (cond)
+        full = expr_new_function(expr_new_symbol(SYM_ConditionalExpression),
+                                 (Expr*[]){ full, cond }, 2);
     Expr* out = evaluate(full);
     expr_free(full);
     return out;

@@ -743,6 +743,57 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
      * step-1 result. */
     if (!is_unit_step(s.di)) { iter_spec_free(&s); return NULL; }
 
+    /* A lower bound of -Infinity is reflected, k -> -k, onto the k >= -b
+     * product the convergence gate and the stages are written for; a
+     * bilateral range is split at 0 into Product[f(k), {k, 0, Infinity}] *
+     * Product[f(-k), {k, 1, Infinity}], each half through the gate.  Before,
+     * the range reached the stages unchanged and the telescoping/rational
+     * forms g(imax+1)/g(imin) were evaluated at imin = -Infinity:
+     * Product[1 - 1/k^2, {k, -Infinity, -2}] was Indeterminate (it is 1/2). */
+    if (is_neg_infinity_form(s.imin) && s.var->type == EXPR_SYMBOL) {
+        Expr* negk = expr_new_function(expr_new_symbol(SYM_Times),
+                         (Expr*[]){ expr_new_integer(-1), expr_copy(s.var) }, 2);
+        Expr* fr = prod_subst(f, s.var, negk);
+        expr_free(negk);
+        bool bilateral = s.imax->type == EXPR_SYMBOL
+                         && s.imax->data.symbol.name == SYM_Infinity;
+        Expr* r = NULL;
+        if (bilateral) {
+            IterSpec lo = { expr_copy(s.var), ITER_KIND_RANGE, expr_new_integer(0),
+                            expr_new_symbol(SYM_Infinity), expr_new_integer(1),
+                            NULL, NULL };
+            IterSpec hi = { expr_copy(s.var), ITER_KIND_RANGE, expr_new_integer(1),
+                            expr_new_symbol(SYM_Infinity), expr_new_integer(1),
+                            NULL, NULL };
+            Expr* ra = product_spec_scoped(f, lo, method);
+            Expr* rb = ra ? product_spec_scoped(fr, hi, method) : NULL;
+            if (!ra) iter_spec_free(&hi);   /* hi is consumed only when used */
+            if (ra && rb) {
+                Expr* prod = expr_new_function(expr_new_symbol(SYM_Times),
+                                 (Expr*[]){ ra, rb }, 2);   /* adopts ra, rb */
+                r = evaluate(prod);
+                expr_free(prod);
+                if (r && (is_indeterminate_sym(r) || head_is_name(r, SYM_Product))) {
+                    expr_free(r); r = NULL;
+                }
+            } else {
+                if (ra) expr_free(ra);
+                if (rb) expr_free(rb);
+            }
+        } else {
+            Expr* nb = expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_new_integer(-1), expr_copy(s.imax) }, 2);
+            IterSpec rs = { expr_copy(s.var), ITER_KIND_RANGE, evaluate(nb),
+                            expr_new_symbol(SYM_Infinity), expr_new_integer(1),
+                            NULL, NULL };
+            expr_free(nb);
+            r = product_spec_scoped(fr, rs, method);
+        }
+        expr_free(fr);
+        iter_spec_free(&s);
+        return r;
+    }
+
     /* An infinite product is classified once, before any stage runs (the
      * stages close continuations: Product[1 - 2^k, ...] was QPochhammer[2, 2],
      * Product[E^(-k), ...] 0 with no gate).  As in the reference: a product
