@@ -3190,6 +3190,25 @@ Profiled the 273 corpus outliers and the 272 large rows (MATHILDA_GB_PROFILE, `s
 - [x] Measured and dropped: Automatic engine at 31-bit primes instead of F4 trace replays for the unproven Q lift (katsura-9 3.5 -> 5.8 s, cyclic-7 1.5 -> 3.5 s: the replays win).
 - [ ] Open: Q certified is certificate (a) (S-pairs over Z by quasidivrem): 65-94 % of katsura-8, eco-8, reimer-5, FourBodyProblem; level with grobx checker=0, far from grobx's probabilistic default. Large F5 rows: output path (GBPoly mpq per term, Expr build) is ~20 % of katsura-11 mod p; the reduction itself (98.5 M entries) is the rest of the gap.
 
+## GroebnerBasis G5: towards parity with grobx (2026-12-29)
+
+User goal: another optimisation round, parity with grobx, lowest-hanging fruit of G3/G4 first.
+Re-profiled at v0.7541 (`MATHILDA_GB_PROFILE=1`, one thread, machine loaded by the gate runs):
+- katsura-11 mod p 4.33 s: output path 19 % (Expr build 12.0, GBPoly conversion 4.9, engine <-> nmod_mpoly 2.3); F5 sparse reduction 34 %; monomial products 16 %; symbolic other 9.5 %; assembly 8 %; pairs 6 %.
+- noon-8 mod p 0.77 s: output path 32 % (20.3 + 7.9 + 4.4); F5 pairs/criteria 20 % (f5_add's candidate loop); reducer search 14 % (f5_divisors).
+- eco-12 mod p 1.75 s: output 15 %; reduction 19 %; pairs 13 %; symbolic 31 %.
+- cyclic-8 mod p 1.86 s: F4 sparse reduction 57 %, D block 10 %.
+- katsura-9 Q unproven 2.35 s: reduction 55 %, rational reconstruction 14 %, CRT 6 %.
+- Q certified katsura-7 / eco-8 / reimer-5 / cyclic-6: certificate (a) 91 / 76 / 70 / 51 %.
+Ranking: G5.1 (output, cheap, 15-30 % of the large F5 rows), G5.2 (F5 criteria on many-element bases), G5.3 (engine table straight to words), G5.4 (Q reconstruction), then the kernels and certificate (a).
+Gate per step: same `Hash` as the previous build on the 347 corpus-273 instances below 0.5 s published grobx time (301 finish in 60 s) and every 272 row; fuzz_gfp 1-6, fuzz_dense 1-3, fuzz_q 1-2 vs the old binary; Groebner ctest suites; no 272 row > 10 % slower; check-c99, check-messages; no-FLINT compile; full `ctest -LE nightly` before the final commit.
+- [x] G5.1 (v0.7544: katsura-11 mod p output 590 -> 485 ms, conversion 250 -> 92 ms; noon-8 x1.14, eco-12 x1.05; 287 corpus hashes + fuzz identical) Word-coefficient GF(p) output: `gb_flint_buchberger_mod_words` returns a `GBWordBasis` (exponent rows + machine coefficients, three allocations) from the GF(p) engine route and Lex FGLM, built straight into canonical Expr (`GbTermsView`), one shared Integer node per residue when the basis has >= p terms (p <= 2^20). `MATHILDA_GB_WORD_OUT=off` A/B.
+- [ ] G5.2 F5 candidate pairs and reducer search on many-element bases (f5_add, f5_divisors: 34 % of noon-8 mod p).
+- [ ] G5.3 Engine table straight into the word basis (skip nmod_mpoly on the DRL route).
+- [ ] G5.4 Q unproven: rational reconstruction and CRT (20 % of katsura-9).
+- [ ] G5.5 Reduction kernel: F5 rows (katsura-11 34 %), F4 sparse phase (cyclic-8 57 %).
+- [ ] G5.6 Q certified: certificate (a).
+
 ## Pinned Integrate methods that still reach the Automatic cascade (audit 2026-12-07, after v0.7023)
 
 Trager, TragerKauers, Bertrand, Bronstein, GeneralisedGoursat and Roach are clean (`Integrate`PinnedCascadeCount[]` stays 0). The others, from the audit (file:line at v0.7023; a = the method's own recursion, b = hand-off to other stages, c = rational/polynomial sub-integral that could take `Method -> "BronsteinRational"` when pinned):

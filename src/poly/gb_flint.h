@@ -68,6 +68,30 @@ int gb_flint_has_order(GBOrder order, const GBWeightMatrix* wmat, int n_vars);
 int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
                             GBPoly*** out, size_t* out_n);
 
+/* A GF(p) basis in machine words, for GroebnerBasis's output (G5.1): the
+ * terms of element i are start[i] .. start[i+1]-1, each an exponent row of
+ * n_vars ints in exps and a coefficient 0 < c < p in coefs, in the engine's
+ * term order.  Three allocations for the whole basis, against the GBPoly
+ * path's two GMP limbs (an mpq_t) per term to build and to free again --
+ * katsura-11 mod p has 1.48 M terms.  gb_word_basis_free frees it (NULL is a
+ * no-op). */
+typedef struct GBWordBasis {
+    int       n_vars;
+    size_t    n;          /* elements */
+    size_t*   start;      /* n + 1 term offsets */
+    int*      exps;       /* start[n] * n_vars */
+    uint64_t* coefs;      /* start[n] */
+} GBWordBasis;
+void gb_word_basis_free(GBWordBasis* W);
+
+/* gb_flint_buchberger_mod with the basis in words when the route that
+ * answers can give it (the GF(p) engines on Lex, DegLex and DRL, and Lex by
+ * FGLM): 1 with exactly one of *wout (words) and *out / *out_n (GBPolys, the
+ * other routes) set, 0 to decline as gb_flint_buchberger_mod.  The same
+ * basis, element order and term order either way. */
+int gb_flint_buchberger_mod_words(GBPoly* const* F, size_t n, uint64_t p,
+                                  GBPoly*** out, size_t* out_n, GBWordBasis** wout);
+
 /* CoefficientDomain -> InexactNumbers: the reduced Lex basis of a
  * zero-dimensional ideal over Q, monic, with dyadic coefficients justified to
  * `bits` bits (DRL basis exactly, the Lex shape from modular FGLM, the

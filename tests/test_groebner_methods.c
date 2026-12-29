@@ -772,6 +772,53 @@ static void test_output_fullform_pinned(void) {
     check_ff("Clear[g35, h35, r35]", "Null");
 }
 
+/* G5.1: a GF(p) basis bound for the canonical output comes from the engine
+ * in machine words (GBWordBasis), with a shared Integer node per residue when
+ * the basis has at least p terms; MATHILDA_GB_WORD_OUT=off keeps the GBPoly
+ * path.  Both must give the same FullForm: the DRL engine, Lex by FGLM,
+ * DegLex, a 64-bit prime (BigInt coefficients), the unit and zero ideals, a
+ * constant, a tiny prime with the cache on, and the forms the word path
+ * leaves to the GBPoly one (elimination, parameters). */
+static void test_word_output(void) {
+    const char* cases[] = {
+        "GroebnerBasis[{x0^2+2 x1^2+2 x2^2+2 x3^2+2 x4^2-x0, 2 x0 x1+2 x1 x2+2 x2 x3+2 x3 x4-x1, "
+        "2 x0 x2+x1^2+2 x1 x3+2 x2 x4-x2, 2 x0 x3+2 x1 x2+2 x1 x4-x3, x0+2 x1+2 x2+2 x3+2 x4-1}, "
+        "{x0, x1, x2, x3, x4}, MonomialOrder -> DegreeReverseLexicographic, Modulus -> 101]",
+        "GroebnerBasis[{x0^2+2 x1^2+2 x2^2+2 x3^2-x0, 2 x0 x1+2 x1 x2+2 x2 x3-x1, "
+        "2 x0 x2+x1^2+2 x1 x3-x2, x0+2 x1+2 x2+2 x3-1}, {x0, x1, x2, x3}, Modulus -> 7]",
+        "GroebnerBasis[{x^3 - 2 y z, y^2 - 7 z + 1, z^2 - x}, {x, y, z}, Modulus -> 2147483647, "
+        "MonomialOrder -> DegreeLexicographic]",
+        "GroebnerBasis[{x^2 + y^2 - 1, x y - 2}, {x, y}, Modulus -> 18446744073709551557]",
+        "GroebnerBasis[{x^2 + y^2 - 1, x y - 2}, {y, x}, MonomialOrder -> DegreeReverseLexicographic, "
+        "Modulus -> 9223372036855775837]",
+        "GroebnerBasis[{x^2 + 3 y^2 - 1, 5 x y - 2, x - y}, {x, y}, Modulus -> 65521]",
+        "GroebnerBasis[{0}, {x, y}, Modulus -> 5]",
+        "GroebnerBasis[{x^3 - 2 y z, y^2 - 7 z + 1, z^2 - x}, {x, y, z}, Modulus -> 2]",
+        "GroebnerBasis[{a x^2 - 1, x - b}, {x}, Modulus -> 11]",
+        "GroebnerBasis[{x^2 - y, y^2 - z}, {x, z}, {y}, Modulus -> 13]",
+        "GroebnerBasis[{x^2 - 1, y - 3}, {x, y}, Modulus -> 3]",
+    };
+    int n = (int)(sizeof cases / sizeof cases[0]);
+    for (int k = 0; k < n; k++) {
+        Expr* e1 = parse_expression(cases[k]);
+        Expr* r1 = evaluate(e1);
+        setenv("MATHILDA_GB_WORD_OUT", "off", 1);
+        Expr* e2 = parse_expression(cases[k]);
+        Expr* r2 = evaluate(e2);
+        unsetenv("MATHILDA_GB_WORD_OUT");
+        char* s1 = expr_to_string_fullform(r1);
+        char* s2 = expr_to_string_fullform(r2);
+        if (strcmp(s1, s2) != 0)
+            fprintf(stdout, "FAIL: %s\n  words: %s\n  mpq:   %s\n", cases[k], s1, s2);
+        ASSERT_STR_EQ(s1, s2);
+        free(s1); free(s2);
+        expr_free(e1); expr_free(r1); expr_free(e2); expr_free(r2);
+    }
+    /* the output is still the fixed point evaluating it gives */
+    check_true("Module[{g = GroebnerBasis[{x^3 - 2 y z, y^2 - 7 z + 1, z^2 - x}, {x, y, z}, Modulus -> 3, "
+               "MonomialOrder -> DegreeReverseLexicographic]}, g === ToExpression[ToString[InputForm[g]]]]");
+}
+
 /* The matrix F5 and the Automatic hybrid, driven directly.  reimer-4 is not
  * a regular sequence in the affine sense: its reductions drop degree, an
  * element added by a batch then creates an S-pair of SMALLER signature than
@@ -1902,6 +1949,7 @@ int main(void) {
     TEST(test_fuzz_regressions);
     TEST(test_output_canonical);
     TEST(test_output_fullform_pinned);
+    TEST(test_word_output);
     TEST(test_f5_matrix_form);
     TEST(test_hybrid_handover);
     TEST(test_hybrid_overdetermined);

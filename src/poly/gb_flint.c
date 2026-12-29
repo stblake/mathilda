@@ -918,6 +918,47 @@ static GBPoly* gf_one_gbpoly(const GBPoly* like) {
     return r;
 }
 
+/* The basis elements G->mb[idx[0..nr)] (GF(p)) as one GBWordBasis of rv
+ * variables (rv <= G->nv), or {1} when unit.  The rows come straight off the
+ * packed exponents (mpoly_get_monomial_ui with the element's word count read
+ * once), saturated and counted by gb_exp_from_u64 as gf_to_gbpoly does; the
+ * terms keep the mpoly's order, which is the engine's (descending), as
+ * gf_to_gbpoly's gb_poly_normalize leaves them. */
+static GBWordBasis* gf_word_basis(const Gf* G, const slong* idx, slong nr, int unit, int rv) {
+    GBWordBasis* W = malloc(sizeof(GBWordBasis));
+    if (unit) nr = 1;
+    W->n_vars = rv;
+    W->n = (size_t)nr;
+    W->start = malloc(((size_t)nr + 1) * sizeof(size_t));
+    size_t tot = 0;
+    for (slong i = 0; i < nr; i++) {
+        W->start[i] = tot;
+        tot += unit ? 1 : (size_t)G->mb[idx[i]].length;
+    }
+    W->start[nr] = tot;
+    W->exps = malloc((tot ? tot : 1) * (size_t)(rv ? rv : 1) * sizeof(int));
+    W->coefs = malloc((tot ? tot : 1) * sizeof(uint64_t));
+    if (unit) {
+        for (int v = 0; v < rv; v++) W->exps[v] = 0;
+        W->coefs[0] = 1;
+        return W;
+    }
+    ulong* ex = G->tmp;
+    size_t o = 0;
+    for (slong i = 0; i < nr; i++) {
+        const nmod_mpoly_struct* g = G->mb + idx[i];
+        flint_bitcnt_t bits = g->bits;
+        slong N = mpoly_words_per_exp(bits, G->M->minfo);
+        for (slong t = 0; t < g->length; t++, o++) {
+            mpoly_get_monomial_ui(ex, g->exps + N * t, bits, G->M->minfo);
+            int* ie = W->exps + o * (size_t)rv;
+            for (int v = 0; v < rv; v++) ie[v] = gb_exp_from_u64(ex[v]);
+            W->coefs[o] = g->coeffs[t];
+        }
+    }
+    return W;
+}
+
 /* Load F into G and run it to the reduced basis: idx[0..*nr) the basis
  * elements in ascending order (idx sized G->nb by the caller after the run:
  * it is allocated here).  0 on a denominator divisible by p or an expired
@@ -4199,7 +4240,7 @@ static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*
  * (cyclic-5 mod 32003: 96 ms in Lex F4).  1 with *out, 0 to decline
  * (positive-dimensional, D > gf_fglm_mod_maxd, a denominator divisible by p). */
 static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0,
-                           GBPoly*** out, size_t* out_n, int* timed_out) {
+                           GBPoly*** out, size_t* out_n, GBWordBasis** wout, int* timed_out) {
     slong nv = f0->n_vars;
     Gf G; gf_init(&G, 1, p, nv, ORD_DEGREVLEX);
     slong* idx = NULL; slong ng = 0;
@@ -4209,7 +4250,9 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
         for (slong i = 0; i < ng && !unit; i++) unit = gf_is_unit(&G, idx[i]);
         GfMon S; gfm_init(&S, nv);
         int ph = gbp_switch(GBP_FGLM);
-        if (unit) {
+        if (unit && wout) {
+            *wout = gf_word_basis(&G, idx, ng, 1, (int)nv); done = 1;
+        } else if (unit) {
             *out = malloc(sizeof(GBPoly*)); (*out)[0] = gf_one_gbpoly(f0); *out_n = 1; done = 1;
         } else if (gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) {
             GfFglm R;
@@ -4218,7 +4261,7 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
             if (fr > 0) {
                 gbp_switch(GBP_CONV_GB);
                 Gf L; gf_init(&L, 1, p, nv, ORD_LEX);
-                GBPoly** Rv = malloc((size_t)(R.nrel ? R.nrel : 1) * sizeof(GBPoly*));
+                GBPoly** Rv = wout ? NULL : malloc((size_t)(R.nrel ? R.nrel : 1) * sizeof(GBPoly*));
                 for (slong k = 0; k < R.nrel; k++) {
                     gf_grow(&L);
                     slong j = L.nb++;
@@ -4229,9 +4272,17 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
                             nmod_mpoly_push_term_ui_ui(L.mb + j, nmod_neg(R.rel_c[k][i], L.M->mod),
                                                        R.stair.ex + i * nv, L.M);
                     nmod_mpoly_sort_terms(L.mb + j, L.M);
-                    Rv[k] = gf_to_gbpoly(&L, j, f0);
+                    if (Rv) Rv[k] = gf_to_gbpoly(&L, j, f0);
                 }
-                *out = Rv; *out_n = (size_t)R.nrel; done = 1;
+                if (wout) {
+                    slong* li = flint_malloc((size_t)(R.nrel ? R.nrel : 1) * sizeof(slong));
+                    for (slong k = 0; k < R.nrel; k++) li[k] = k;
+                    *wout = gf_word_basis(&L, li, R.nrel, 0, (int)nv);
+                    flint_free(li);
+                } else {
+                    *out = Rv; *out_n = (size_t)R.nrel;
+                }
+                done = 1;
                 gf_clear(&L);
                 gff_clear(&R);
             }
@@ -4261,7 +4312,11 @@ static int gf_direct_first(void) {
 }
 
 /* The common driver: F rational GBPolys (one order), p = 0 for Q. */
-static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* out_n) {
+/* wout (GF(p) only, else NULL): the answer in words when the route that
+ * answers is one of the GF(p) engine routes (gb_flint_buchberger_mod_words);
+ * *out is then left alone. */
+static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* out_n,
+                    GBWordBasis** wout) {
     if (!gf_enabled() || n == 0) return 0;
     gf_sfglm_skip = 0;
     const GBPoly* f0 = NULL;
@@ -4379,7 +4434,8 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
     }
     if (p && ord == ORD_LEX && f0->n_vars >= 2 && !getenv("MATHILDA_GB_FGLM_OFF")) {
         size_t nm = 0;
-        int ok = gf_lex_mod_fglm(F, n, p, f0, &R, &nm, &timed_out);
+        int ok = gf_lex_mod_fglm(F, n, p, f0, &R, &nm, wout, &timed_out);
+        if (ok && wout && *wout) return 1;
         if (ok) { *out = R; *out_n = nm; return 1; }
         if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
         R = NULL;
@@ -4388,26 +4444,32 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
     slong* idx = NULL;
     int ok = gf_engine(&G, F, n, p, &idx, &nr, &timed_out);
     int oph = gbp_switch(GBP_CONV_GB);
+    GBWordBasis* W = NULL;
     if (ok) {
         int unit = 0;
         for (slong i = 0; i < nr && !unit; i++) unit = gf_is_unit(&G, idx[i]);
-        if (unit) nr = 1;
-        R = malloc((size_t)(nr ? nr : 1) * sizeof(GBPoly*));
-        for (slong i = 0; i < nr; i++)
-            R[i] = unit ? gf_one_gbpoly(f0) : gf_to_gbpoly(&G, idx[i], f0);
+        if (wout && p) {
+            W = gf_word_basis(&G, idx, nr, unit, f0->n_vars);
+        } else {
+            if (unit) nr = 1;
+            R = malloc((size_t)(nr ? nr : 1) * sizeof(GBPoly*));
+            for (slong i = 0; i < nr; i++)
+                R[i] = unit ? gf_one_gbpoly(f0) : gf_to_gbpoly(&G, idx[i], f0);
+        }
     }
     flint_free(idx);
     gf_clear(&G);
     gbp_switch(oph);
     if (timed_out) tc_note_deadline();       /* records the timeout; nothing is held */
     if (!ok) return 0;
+    if (W) { *wout = W; return 1; }
     *out = R;
     *out_n = (size_t)nr;
     return 1;
 }
 
 int gb_flint_buchberger(GBPoly* const* F, size_t n, GBPoly*** out, size_t* out_n) {
-    return gf_basis(F, n, 0, out, out_n);
+    return gf_basis(F, n, 0, out, out_n, NULL);
 }
 
 /* The Krull dimension of K[X]/<lms>, a monomial ideal given by its nl
@@ -4566,7 +4628,14 @@ int gb_flint_has_order(GBOrder order, const GBWeightMatrix* wmat, int n_vars) {
 int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
                             GBPoly*** out, size_t* out_n) {
     if (p < 2 || p > (uint64_t)UWORD_MAX || !n_is_prime((ulong)p)) return 0;
-    return gf_basis(F, n, (ulong)p, out, out_n);
+    return gf_basis(F, n, (ulong)p, out, out_n, NULL);
+}
+
+int gb_flint_buchberger_mod_words(GBPoly* const* F, size_t n, uint64_t p,
+                                  GBPoly*** out, size_t* out_n, GBWordBasis** wout) {
+    *wout = NULL;
+    if (p < 2 || p > (uint64_t)UWORD_MAX || !n_is_prime((ulong)p)) return 0;
+    return gf_basis(F, n, (ulong)p, out, out_n, wout);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4652,8 +4721,18 @@ int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
                             GBPoly*** out, size_t* out_n) {
     (void)F; (void)n; (void)p; (void)out; (void)out_n; return 0;
 }
+int gb_flint_buchberger_mod_words(GBPoly* const* F, size_t n, uint64_t p,
+                                  GBPoly*** out, size_t* out_n, GBWordBasis** wout) {
+    (void)F; (void)n; (void)p; (void)out; (void)out_n; *wout = NULL; return 0;
+}
 int gb_flint_has_order(GBOrder order, const GBWeightMatrix* wmat, int n_vars) {
     (void)order; (void)wmat; (void)n_vars; return 0;
 }
 
 #endif /* USE_FLINT */
+
+void gb_word_basis_free(GBWordBasis* W) {
+    if (!W) return;
+    free(W->start); free(W->exps); free(W->coefs);
+    free(W);
+}

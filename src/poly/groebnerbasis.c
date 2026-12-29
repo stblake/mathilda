@@ -1115,13 +1115,13 @@ static int gb_canon_row_cmp(const int* a, const int* b, const int* ord, int nv) 
     return 0;
 }
 
-static void gb_canon_sort(size_t* idx, size_t n, size_t* tmp, const GBPoly* p, const int* ord) {
+static void gb_canon_sort(size_t* idx, size_t n, size_t* tmp, const int* exps, int nv,
+                          const int* ord) {
     if (n < 2) return;
-    int nv = p->n_vars;
     if (n < 16) {
         for (size_t i = 1; i < n; i++) {
             size_t x = idx[i], j = i;
-            while (j > 0 && gb_canon_row_cmp(p->exps + idx[j - 1] * (size_t)nv, p->exps + x * (size_t)nv, ord, nv) > 0) {
+            while (j > 0 && gb_canon_row_cmp(exps + idx[j - 1] * (size_t)nv, exps + x * (size_t)nv, ord, nv) > 0) {
                 idx[j] = idx[j - 1]; j--;
             }
             idx[j] = x;
@@ -1129,11 +1129,11 @@ static void gb_canon_sort(size_t* idx, size_t n, size_t* tmp, const GBPoly* p, c
         return;
     }
     size_t h = n / 2;
-    gb_canon_sort(idx, h, tmp, p, ord);
-    gb_canon_sort(idx + h, n - h, tmp, p, ord);
+    gb_canon_sort(idx, h, tmp, exps, nv, ord);
+    gb_canon_sort(idx + h, n - h, tmp, exps, nv, ord);
     size_t i = 0, j = h, k = 0;
     while (i < h && j < n)
-        tmp[k++] = gb_canon_row_cmp(p->exps + idx[i] * (size_t)nv, p->exps + idx[j] * (size_t)nv, ord, nv) <= 0
+        tmp[k++] = gb_canon_row_cmp(exps + idx[i] * (size_t)nv, exps + idx[j] * (size_t)nv, ord, nv) <= 0
                    ? idx[i++] : idx[j++];
     while (i < h) tmp[k++] = idx[i++];
     while (j < n) tmp[k++] = idx[j++];
@@ -1146,6 +1146,41 @@ static void gb_canon_sort(size_t* idx, size_t n, size_t* tmp, const GBPoly* p, c
  * canonical order, touches neither p's rows nor its mpq coefficients again --
  * each a cache miss when visited out of order (G3.5). */
 typedef struct { uint64_t key; size_t row; int64_t c; int small; } GbTerm;
+
+/* The terms of one output polynomial, whichever form holds them: exponent
+ * rows (n x nv ints) and either rational coefficients (q, a GBPoly's) or
+ * machine words 0 < c < p (w, a GBWordBasis element's: G5.1). */
+typedef struct {
+    const int* exps; size_t n; int nv;
+    const mpq_t* q; const uint64_t* w;
+} GbTermsView;
+
+static GbTermsView gb_view_of_poly(const GBPoly* p) {
+    GbTermsView v;
+    v.exps = p->exps; v.n = p->n_terms; v.nv = p->n_vars; v.q = (const mpq_t*)p->coefs; v.w = NULL;
+    return v;
+}
+
+static GbTermsView gb_view_of_word(const GBWordBasis* W, size_t i) {
+    GbTermsView v;
+    size_t s = W->start[i];
+    v.exps = W->exps + s * (size_t)W->n_vars; v.n = W->start[i + 1] - s; v.nv = W->n_vars;
+    v.q = NULL; v.w = W->coefs + s;
+    return v;
+}
+
+/* A word coefficient past INT64_MAX (p > 2^63) as the BigInt the rational
+ * path gives it; built from two 32-bit halves (unsigned long is 32 bits on
+ * LLP64). */
+static Expr* gb_word_to_expr(uint64_t c) {
+    mpz_t z; mpz_init(z);
+    mpz_set_ui(z, (unsigned long)(c >> 32));
+    mpz_mul_2exp(z, z, 32);
+    mpz_add_ui(z, z, (unsigned long)(c & 0xFFFFFFFFu));
+    Expr* e = expr_new_bigint_from_mpz(z);
+    mpz_clear(z);
+    return e;
+}
 
 /* Sort a[0..n) by key (distinct keys): insertion sort on blocks of 16, then
  * bottom-up merges through tmp. */
@@ -1192,9 +1227,9 @@ static int gb_coef_small(const mpq_t q, int64_t* c) {
  * exponent below 2^b and nv b <= 64: katsura-11, 12 variables and exponents
  * below 2^5); 0 when the rows did not fit and were ordered by
  * gb_canon_row_cmp (t[i].key unused). */
-static int gb_canon_terms(const GBPoly* p, const int* ord, GbTerm* t) {
-    size_t n = p->n_terms;
-    int nv = p->n_vars;
+static int gb_canon_terms(const GbTermsView* p, const int* ord, GbTerm* t) {
+    size_t n = p->n;
+    int nv = p->nv;
     int mx = 0;
     bool neg = false;
     for (size_t i = 0, m = n * (size_t)nv; i < m; i++) {
@@ -1205,8 +1240,13 @@ static int gb_canon_terms(const GBPoly* p, const int* ord, GbTerm* t) {
     for (size_t i = 0; i < n; i++) {
         t[i].row = i;
         t[i].key = 0;
-        t[i].c = 0;
-        t[i].small = gb_coef_small(p->coefs[i], &t[i].c);
+        if (p->w) {
+            t[i].c = (int64_t)p->w[i];
+            t[i].small = p->w[i] <= (uint64_t)INT64_MAX;
+        } else {
+            t[i].c = 0;
+            t[i].small = gb_coef_small(p->q[i], &t[i].c);
+        }
     }
     int b = 1;
     while (b < 31 && (mx >> b) != 0) b++;
@@ -1214,7 +1254,7 @@ static int gb_canon_terms(const GBPoly* p, const int* ord, GbTerm* t) {
     if (neg || (int64_t)b * nv > 64) {
         size_t* idx = (size_t*)malloc(sizeof(size_t) * 2 * (n ? n : 1));
         for (size_t i = 0; i < n; i++) idx[i] = i;
-        gb_canon_sort(idx, n, idx + n, p, ord);
+        gb_canon_sort(idx, n, idx + n, p->exps, nv, ord);
         GbTerm* u = t + n;
         for (size_t i = 0; i < n; i++) u[i] = t[idx[i]];
         memcpy(t, u, n * sizeof(GbTerm));
@@ -1248,7 +1288,28 @@ static int gb_canon_terms(const GBPoly* p, const int* ord, GbTerm* t) {
  * the walk over its factors.  Only for an atomic coefficient (an Integer): a
  * Rational coefficient node carries no stamp of its own, and those terms keep
  * the full computation. */
-typedef struct { int nv; int* cap; Expr*** pw; unsigned char* seen; Expr* ref; } GbPowCache;
+typedef struct {
+    int nv; int* cap; Expr*** pw; unsigned char* seen; Expr* ref;
+    /* ci[c] (c < nci): the shared Integer node of a word coefficient c, for a
+     * GF(p) basis with many terms per residue (katsura-11 mod 65521: 1.48 M
+     * terms over 65520 values) -- one node per value instead of one per term,
+     * as expr_new_integer's own cache does below 1025.  Integer nodes are
+     * immutable (a mutator unshares first), so sharing is invisible. */
+    Expr** ci; uint64_t nci;
+} GbPowCache;
+
+/* The cap on the coefficient cache (8 MB of pointers): a larger p shares
+ * too few values per term to repay the array. */
+#define GB_COEF_CACHE_MAX (UINT64_C(1) << 20)
+
+static Expr* gb_coef_node(GbPowCache* C, int64_t c) {
+    if (c >= 0 && (uint64_t)c < C->nci) {
+        Expr** slot = C->ci + c;
+        if (!*slot) *slot = expr_new_integer(c);
+        return expr_copy(*slot);
+    }
+    return expr_new_integer(c);
+}
 
 /* Powers are cached for exponents below GB_POW_CACHE (the cache is a dense
  * array per variable: a basis with x^(10^8) must not allocate 10^8 slots);
@@ -1285,6 +1346,8 @@ static void gb_pow_cache_free(GbPowCache* C) {
     }
     free(C->pw); free(C->cap); free(C->seen);
     if (C->ref) expr_free(C->ref);
+    for (uint64_t c = 0; c < C->nci; c++) if (C->ci[c]) expr_free(C->ci[c]);
+    free(C->ci);
 }
 
 /* MATHILDA_GB_OUTPUT_CHECK: sort args[0..n) as the evaluator would and say
@@ -1302,11 +1365,11 @@ static void gb_output_check_sort(Expr** args, size_t n, const char* what) {
     if (b != before) free(b);
 }
 
-static Expr* gb_to_expr_canonical(const GBPoly* p, Expr* const* vars, const int* ord,
+static Expr* gb_to_expr_canonical(const GbTermsView* p, Expr* const* vars, const int* ord,
                                   GbPowCache* C, bool check) {
-    if (p->n_terms == 0) return expr_new_integer(0);
-    int nv = p->n_vars;
-    size_t n = p->n_terms;
+    if (p->n == 0) return expr_new_integer(0);
+    int nv = p->nv;
+    size_t n = p->n;
     GbTerm* tt = (GbTerm*)malloc(sizeof(GbTerm) * 2 * n);
     int b = gb_canon_terms(p, ord, tt);
     uint64_t mask = b > 0 ? (((uint64_t)1 << b) - 1) : 0;
@@ -1327,9 +1390,10 @@ static Expr* gb_to_expr_canonical(const GBPoly* p, Expr* const* vars, const int*
             for (int k = 0; k < nv; k++) { ex[k] = row[ord[k]]; if (ex[k]) constant = false; }
         }
         size_t nf = 0;
-        Expr* ce = t->small ? NULL : gb_mpq_to_expr(p->coefs[t->row]);
+        Expr* ce = t->small ? NULL
+                 : (p->w ? gb_word_to_expr(p->w[t->row]) : gb_mpq_to_expr(p->q[t->row]));
         if (ce) factors[nf++] = ce;
-        else if (t->c != 1 || constant) factors[nf++] = expr_new_integer(t->c);
+        else if (t->c != 1 || constant) factors[nf++] = gb_coef_node(C, t->c);
         bool atom_coef = !ce || ce->type == EXPR_INTEGER || ce->type == EXPR_BIGINT;
         bool all_seen = atom_coef && C->ref;
         for (int k = 0; k < nv; k++) {
@@ -1757,6 +1821,7 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * directly (the reduced basis is identical either way). */
     size_t out_n = 0;
     GBPoly** G;
+    GBWordBasis* W = NULL;   /* the GF(p) basis in words (G5.1); then G is unused */
     /* Method -> "Buchberger" switches F4 off for this call; "F4" forces the
      * multi-modular routes over Q (F4 at every prime) and reports when F4
      * produced no basis at all (an order, domain or form it does not cover).
@@ -1817,7 +1882,16 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
             }
         }
         GBPoly** R = NULL; size_t nr = 0;
-        if (!declined && gb_flint_buchberger_mod(F, nF, mp, &R, &nr)) {
+        /* The basis in machine words when it goes straight to the canonical
+         * output (no elimination filter or parameter step reads it): G5.1.
+         * MATHILDA_GB_WORD_OUT=off keeps the GBPoly path (A/B). */
+        const char* wo = getenv("MATHILDA_GB_WORD_OUT");
+        bool want_words = n_elim == 0 && n_params == 0 && opt.domain != GB_DOM_INTEGERS
+                          && gb_output_plain(all_vars, n_vars) && !getenv("MATHILDA_GB_OUTPUT_EVAL")
+                          && !(wo && strcmp(wo, "off") == 0);
+        if (!declined && want_words && gb_flint_buchberger_mod_words(F, nF, mp, &R, &nr, &W)) {
+            G = R; out_n = W ? 0 : nr;
+        } else if (!declined && !want_words && gb_flint_buchberger_mod(F, nF, mp, &R, &nr)) {
             G = R; out_n = nr;
         } else if (!declined && tc_deadline_passed()) {
             /* FLINT stopped on the deadline: no other engine now; the empty
@@ -1899,6 +1973,7 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
         for (size_t i = 0; i < out_n; i++) if (G && G[i]) gb_poly_free(G[i]);
         free(G);
         G = NULL; out_n = 0;
+        gb_word_basis_free(W); W = NULL;
         gb_warn_expbig();
         declined = true;
     }
@@ -1978,7 +2053,17 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
             has_const = true; break;
         }
     }
+    /* a word basis's terms are nonzero: a constant element is one term with
+     * an all-zero row */
+    for (size_t i = 0; W && i < W->n && !has_const; i++) {
+        if (W->start[i + 1] - W->start[i] != 1) continue;
+        const int* r = W->exps + W->start[i] * (size_t)W->n_vars;
+        bool z = true;
+        for (int v = 0; v < W->n_vars && z; v++) z = r[v] == 0;
+        has_const = z;
+    }
     if (has_const) {
+        gb_word_basis_free(W);
         gb_basis_free(G, out_n);
         free(wmat_buf);
         free(all_vars);
@@ -2001,9 +2086,11 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * `all_vars` array and gb_to_expr emits one factor per non-zero
      * exponent slot. */
     gbp_switch(GBP_EXPR_OUT);           /* to the return (gbp_end closes it) */
+    if (W) out_n = W->n;
     if (gbp_on) {
         GBP_COUNT(GBC_OUT_ELEMS, out_n);
-        for (size_t i = 0; i < out_n; i++) GBP_COUNT(GBC_OUT_TERMS, G[i]->n_terms);
+        for (size_t i = 0; i < out_n; i++)
+            GBP_COUNT(GBC_OUT_TERMS, W ? W->start[i + 1] - W->start[i] : G[i]->n_terms);
     }
     Expr** items = (out_n > 0) ? (Expr**)malloc(sizeof(Expr*) * out_n) : NULL;
     if (opt.domain == GB_DOM_INEXACT) {
@@ -2065,16 +2152,25 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
         PC.pw = (Expr***)calloc(n_vars ? n_vars : 1, sizeof(Expr**));
         PC.seen = (unsigned char*)calloc(n_vars ? n_vars : 1, 1);
         PC.ref = NULL;
+        PC.ci = NULL; PC.nci = 0;
+        if (W && opt.modulus <= GB_COEF_CACHE_MAX && W->start[W->n] >= opt.modulus) {
+            PC.nci = opt.modulus;
+            PC.ci = (Expr**)calloc((size_t)PC.nci, sizeof(Expr*));
+        }
         int ordbuf[64];
         int* ord = n_vars <= 64 ? ordbuf : (int*)malloc(sizeof(int) * n_vars);
         if (canon) gb_collation_order(all_vars, (int)n_vars, ord);
-        for (size_t i = 0; i < out_n; i++)
-            items[i] = canon ? gb_to_expr_canonical(G[i], all_vars, ord, &PC, check)
-                             : gb_to_expr(G[i], all_vars);
+        for (size_t i = 0; i < out_n; i++) {
+            /* a word basis is taken only when canon holds (want_words) */
+            GbTermsView tv = W ? gb_view_of_word(W, i) : gb_view_of_poly(G[i]);
+            items[i] = canon || W ? gb_to_expr_canonical(&tv, all_vars, ord, &PC, check)
+                                  : gb_to_expr(G[i], all_vars);
+        }
         if (ord != ordbuf) free(ord);
         gb_pow_cache_free(&PC);
     }
-    gb_basis_free(G, out_n);
+    if (W) { gb_word_basis_free(W); W = NULL; }
+    else gb_basis_free(G, out_n);
     free(wmat_buf);
     free(all_vars);
     exprset_free(&param_explicit, false);
