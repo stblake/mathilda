@@ -194,10 +194,54 @@ static bool su_equal(Expr* a, Expr* b) {
 #define SU_VERIFY_POINTS 6     /* nonempty integer instances examined */
 #define SU_VERIFY_TAIL   3     /* the largest ones must all agree */
 
-bool sum_verify_at_integers(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
-                            Expr* nsym) {
+/* Collect, once each and at most SU_MAX_PARAMS, the symbols other than var
+ * and nsym that occur in an argument of a Binomial / Factorial / Gamma /
+ * Pochhammer in e: parameters that are integers by nature, at whose integer
+ * values a closed form "for generic m" is most often wrong. */
+#define SU_MAX_PARAMS 3
+static void su_collect_symbols(const Expr* e, const Expr* var, const Expr* nsym,
+                               const Expr** out, size_t* n) {
+    if (!e || *n >= SU_MAX_PARAMS) return;
+    if (e->type == EXPR_SYMBOL) {
+        if (e->data.symbol.name == var->data.symbol.name ||
+            e->data.symbol.name == nsym->data.symbol.name) return;
+        Expr* nq = sum_eval("NumericQ", (Expr*[]){ expr_copy((Expr*)e) }, 1);
+        bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+        if (nq) expr_free(nq);
+        if (numeric) return;
+        for (size_t i = 0; i < *n; i++)
+            if (out[i]->data.symbol.name == e->data.symbol.name) return;
+        out[(*n)++] = e;
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        su_collect_symbols(e->data.function.args[i], var, nsym, out, n);
+}
+
+static void su_collect_combinatorial_params(const Expr* e, const Expr* var, const Expr* nsym,
+                                            const Expr** out, size_t* n) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    if (su_head(e, SYM_Binomial) || su_head(e, SYM_Factorial) || su_head(e, SYM_Gamma) ||
+        (e->data.function.head->type == EXPR_SYMBOL &&
+         strcmp(e->data.function.head->data.symbol.name, "Pochhammer") == 0)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            su_collect_symbols(e->data.function.args[i], var, nsym, out, n);
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        su_collect_combinatorial_params(e->data.function.args[i], var, nsym, out, n);
+}
+
+/* The check behind sum_verify_at_integers.  When patch is non-NULL, a finite
+ * mismatch below the verified tail is not a rejection: *patch receives the
+ * correction Sum (s(v) - cf(v)) KroneckerDelta[nsym, v] over those points
+ * (NULL when there are none), so cf + *patch is right at every index. */
+static bool su_verify_core(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
+                           Expr* nsym, Expr** patch) {
+    if (patch) *patch = NULL;
     if (!cf || !nsym || nsym->type != EXPR_SYMBOL) return false;
     int verdict[SU_VERIFY_POINTS];   /* 1 match, 0 mismatch, -1 cf singular */
+    Expr* corr[SU_VERIFY_POINTS];
     int np = 0;
     mth_msg_suppress_push();
     for (int64_t v = 0; v < 64 && np < SU_VERIFY_POINTS; v++) {
@@ -213,17 +257,94 @@ bool sum_verify_at_integers(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax
                              (Expr*[]){ expr_copy(var), expr_copy(lo), expr_copy(hi) }, 3);
             Expr* sv = sum_eval("Sum", (Expr*[]){ fv, spec }, 2);
             Expr* cv = sum_subst(cf, nsym, ve);
+            corr[np] = NULL;
             if (su_singular(cv)) verdict[np++] = -1;
             else if (su_singular(sv) || su_head(sv, SYM_Sum)) verdict[np++] = -1;
-            else verdict[np++] = su_equal(cv, sv) ? 1 : 0;
+            else if (su_equal(cv, sv)) verdict[np++] = 1;
+            else {
+                /* (s(v) - cf(v)) KroneckerDelta[nsym, v] */
+                corr[np] = sum_eval("Times", (Expr*[]){ sum_sub(sv, cv),
+                               sum_eval("KroneckerDelta", (Expr*[]){ expr_copy(nsym), sum_int(v) }, 2) }, 2);
+                verdict[np++] = 0;
+            }
             expr_free(sv); expr_free(cv);
         }
         expr_free(lo); expr_free(hi); expr_free(ve);
     }
     mth_msg_suppress_pop();
-    if (np < SU_VERIFY_TAIL) return false;
+    bool ok = np >= SU_VERIFY_TAIL;
     int matches = 0;
     for (int i = 0; i < np; i++) if (verdict[i] == 1) matches++;
-    for (int i = np - SU_VERIFY_TAIL; i < np; i++) if (verdict[i] != 1) return false;
-    return matches >= SU_VERIFY_TAIL;
+    for (int i = (np >= SU_VERIFY_TAIL ? np - SU_VERIFY_TAIL : 0); i < np && ok; i++)
+        if (verdict[i] != 1) ok = false;
+    if (ok && matches < SU_VERIFY_TAIL) ok = false;
+    /* A FINITE value that disagrees with the enumeration below the tail is a
+     * wrong answer there -- not a generic form's removable edge (those are
+     * singular, verdict -1, and stay allowed).  Sum[Binomial[2 n, 2 k], {k,
+     * 0, n}] = 2^(2 n - 1) is 1/2 at n = 0, where the sum is 1 (review W12);
+     * Zeilberger's 0 for Sum[Binomial[n, k] (-1)^k k^2, {k, 0, n}] is wrong
+     * at n = 1, 2 (review W9).  Rejected -- or, when the caller asks, patched
+     * with KroneckerDelta terms at exactly those indices. */
+    Expr* acc = NULL;
+    for (int i = 0; i < np; i++) {
+        if (verdict[i] != 0) continue;
+        if (!ok || !patch) { ok = false; expr_free(corr[i]); continue; }
+        acc = acc ? sum_eval("Plus", (Expr*[]){ acc, corr[i] }, 2) : corr[i];
+    }
+    if (!ok && acc) { expr_free(acc); acc = NULL; }
+    if (patch) *patch = acc;
+    else if (acc) expr_free(acc);
+    return ok;
+}
+
+static int su_verify_depth = 0;
+
+static bool su_verify_params(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
+                             Expr* nsym) {
+    if (su_verify_depth > 0 || var->type != EXPR_SYMBOL) return true;
+    /* The closed form must also hold at integer values of the summand's
+     * combinatorial parameters (Binomial[k, m]'s m): Zeilberger's
+     * Sin[m Pi]/((m - n) Pi) for Sum[Binomial[n, k] Binomial[k, m] (-1)^k,
+     * {k, 0, n}] is right for generic m only -- at m = 2 it reads 0 for every
+     * n, where the sum is (-1)^m KroneckerDelta[n, m] (review W9). */
+    const Expr* ps[SU_MAX_PARAMS];
+    size_t npar = 0;
+    su_collect_combinatorial_params(f, var, nsym, ps, &npar);
+    bool ok = true;
+    su_verify_depth++;
+    for (size_t i = 0; i < npar && ok; i++) {
+        for (int64_t c = 3; c <= 4 && ok; c++) {
+            Expr* cv = sum_int(c);
+            Expr* cf2 = sum_subst(cf, (Expr*)ps[i], cv);
+            Expr* f2 = sum_subst(f, (Expr*)ps[i], cv);
+            Expr* lo2 = sum_subst(imin, (Expr*)ps[i], cv);
+            Expr* hi2 = sum_subst(imax, (Expr*)ps[i], cv);
+            expr_free(cv);
+            ok = su_verify_core(cf2, f2, var, lo2, hi2, nsym, NULL);
+            expr_free(cf2); expr_free(f2); expr_free(lo2); expr_free(hi2);
+        }
+    }
+    su_verify_depth--;
+    return ok;
+}
+
+bool sum_verify_at_integers(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
+                            Expr* nsym) {
+    if (!su_verify_core(cf, f, var, imin, imax, nsym, NULL)) return false;
+    return su_verify_params(cf, f, var, imin, imax, nsym);
+}
+
+Expr* sum_verify_and_patch(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
+                           Expr* nsym) {
+    Expr* patch = NULL;
+    if (!su_verify_core(cf, f, var, imin, imax, nsym, &patch)) {
+        expr_free(cf);
+        return NULL;
+    }
+    if (patch) cf = sum_eval("Plus", (Expr*[]){ cf, patch }, 2);
+    if (!su_verify_params(cf, f, var, imin, imax, nsym)) {
+        expr_free(cf);
+        return NULL;
+    }
+    return cf;
 }

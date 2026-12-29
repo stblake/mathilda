@@ -990,7 +990,7 @@ static Expr* zb_stage(Expr* res) {
         Expr* vs = zu("List", 1, cp(n));
         r = sum_tidy_closed_form(r, vs);
         expr_free(vs);
-        if (!sum_verify_at_integers(r, f, var, imin, imax, n)) { expr_free(r); r = NULL; }
+        r = sum_verify_and_patch(r, f, var, imin, imax, n);
     }
     expr_free(g); expr_free(lo); expr_free(hi); expr_free(n);
     return r;

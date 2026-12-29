@@ -230,6 +230,120 @@ static bool hg_term_is_zero(Expr* f, Expr* var, Expr* at) {
 
 static bool hg_has_singular(const Expr* e);
 
+/* Does e contain 0^p with p not a number? */
+static bool hg_has_symbolic_zero_power(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Power &&
+        e->data.function.arg_count == 2 &&
+        expr_is_numeric_zero(e->data.function.args[0]) &&
+        (e->data.function.args[1]->type == EXPR_FUNCTION ||
+         e->data.function.args[1]->type == EXPR_SYMBOL))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (hg_has_symbolic_zero_power(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* A copy of e with every 0^p (p not a number) replaced by KroneckerDelta[p, 0]. */
+static Expr* hg_zero_power_to_delta(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Power &&
+        e->data.function.arg_count == 2 &&
+        expr_is_numeric_zero(e->data.function.args[0]) &&
+        (e->data.function.args[1]->type == EXPR_FUNCTION ||
+         e->data.function.args[1]->type == EXPR_SYMBOL))
+        return expr_new_function(expr_new_symbol(SYM_KroneckerDelta),
+                   (Expr*[]){ expr_copy(e->data.function.args[1]), sum_int(0) }, 2);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = hg_zero_power_to_delta(e->data.function.args[i]);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+/* Does e mention a symbol other than the numeric constants? */
+static bool hg_mentions_param(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) {
+        const char* n = e->data.symbol.name;
+        return !(n == SYM_Pi || n == SYM_E || n == SYM_I || n == SYM_Infinity ||
+                 strcmp(n, "EulerGamma") == 0 || strcmp(n, "Catalan") == 0 ||
+                 strcmp(n, "GoldenRatio") == 0);
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (hg_mentions_param(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Does e contain a Binomial / Gamma / Factorial / Pochhammer / Beta whose
+ * arguments mention a symbol? */
+static bool hg_has_param_combinatorial(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Binomial || n == SYM_Gamma || n == SYM_Factorial ||
+            strcmp(n, "Pochhammer") == 0 || strcmp(n, "Beta") == 0) {
+            for (size_t i = 0; i < e->data.function.arg_count; i++)
+                if (hg_mentions_param(e->data.function.args[i]))
+                    return true;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (hg_has_param_combinatorial(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Is the (parameter-dependent) first term t(imin) exactly 0 when one of its
+ * parameters takes a small positive integer value (1, 2, 3)?  Only terms
+ * carrying a combinatorial factor of a parameter are examined: those are the
+ * zeros that move the series' natural start (Binomial[0, j] = 0 for j >= 1). */
+/* Collect the parameter symbols of e (each once) into vs[*n], cap 8. */
+static void hg_collect_params(const Expr* e, const Expr** vs, size_t* n) {
+    if (!e || *n >= 8) return;
+    if (e->type == EXPR_SYMBOL) {
+        if (!hg_mentions_param(e)) return;
+        for (size_t i = 0; i < *n; i++)
+            if (vs[i]->data.symbol.name == e->data.symbol.name) return;
+        vs[(*n)++] = e;
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        hg_collect_params(e->data.function.args[i], vs, n);
+}
+
+static bool hg_vanishes_at_integer_params(Expr* t) {
+    if (!hg_has_param_combinatorial(t)) return false;
+    const Expr* vs[8];
+    size_t nv = 0;
+    hg_collect_params(t, vs, &nv);
+    bool zero = false;
+    mth_msg_suppress_push();
+    for (size_t i = 0; i < nv && !zero; i++) {
+        Expr* v = (Expr*)vs[i];
+        for (int64_t c = 1; c <= 3 && !zero; c++) {
+            Expr* cv = sum_int(c);
+            Expr* tv = sum_subst(t, v, cv);
+            expr_free(cv);
+            if (tv) {
+                Expr* tx = hg_expand_binomial(tv);
+                Expr* te = evaluate(tx);
+                expr_free(tx);
+                zero = expr_is_numeric_zero(tv) || (te && expr_is_numeric_zero(te));
+                if (te) expr_free(te);
+                expr_free(tv);
+            }
+        }
+    }
+    mth_msg_suppress_pop();
+    return zero;
+}
+
 /* Largest |d| between the requested and the natural end (or start) of a
  * terminating series that is bridged by finitely many explicit terms. */
 #define HG_BOUNDARY_SHIFT_MAX 64
@@ -489,6 +603,20 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
 
     /* prefactor t(imin). */
     Expr* prefactor = sum_subst(f, var, imin);
+    /* A first term that is a combinatorial zero at integer parameter values
+     * -- Binomial[0, j], 1/Gamma[1 - j], 1/(-j)! -- makes t(imin) pFq read
+     * 0 (or 0 times a pole) exactly where the series has its natural start
+     * later (k = j): Sum[Binomial[k, j] x^k, {k, 0, Infinity}] came out
+     * j Binomial[0, j] LerchPhi[...], 0 at j = 2 (truth x^j/(1 - x)^(j+1));
+     * review W7.  Decline: the closed form is only generically right. */
+    if (hg_vanishes_at_integer_params(prefactor)) {
+        expr_free(prefactor);
+        for (size_t i = 0; i < up_n; i++) expr_free(up[i]);
+        for (size_t j = 0; j < lo_n; j++) expr_free(lo[j]);
+        free(up); free(lo); expr_free(z);
+        if (tail) expr_free(tail);
+        return NULL;
+    }
 
     Expr* upList = hg_make_list(up, up_n); free(up);
     Expr* loList = hg_make_list(lo, lo_n); free(lo);
@@ -504,6 +632,16 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
     /* The tail stage (g_hg_tail_mode) keeps a pFq whose convergence on the
      * circle was PROVED from a numeric growth exponent: the series converges
      * there, so by Abel's theorem its value is the pFq's -- no continuation. */
+    /* A symbolic growth exponent on the circle that "reduced" to a power of
+     * 0 is the binomial theorem's (1 - z)^(-a) read at z = 1: the value only
+     * where the series converges (Re a < 0) and a continuation elsewhere --
+     * Sum[Binomial[k, m], {k, m, Infinity}] was 0^(-1 - m), which diverges for
+     * every integer m >= 0 (review W8).  Hold. */
+    if (boundary && !boundary_proved && hg_has_symbolic_zero_power(result)) {
+        expr_free(result);
+        if (tail) expr_free(tail);
+        return NULL;
+    }
     if (boundary && hg_contains_pfq(result) && !(g_hg_tail_mode && boundary_proved)) {
         expr_free(result);
         if (tail) expr_free(tail);
@@ -891,13 +1029,44 @@ static Expr* hg_sum_from_natural_start(Expr* f, Expr* var, int64_t lo, Expr* nte
  * a wrong answer.  r consumed; NULL when rejected. */
 static Expr* hg_finish_finite(Expr* r, Expr* f, Expr* var, Expr* imin, Expr* imax, Expr* vs) {
     if (!r) return NULL;
+    /* A terminating 1F0(-N; ; 1) = (1 - 1)^N reads 0^N: 1 at N = 0 and 0 for
+     * N > 0, i.e. KroneckerDelta[N, 0].  Left as 0^(n - 2) it was
+     * Indeterminate at n = 2, where Sum[Binomial[n, k] Binomial[k, 2] (-1)^k,
+     * {k, 0, n}] is 1 (review W9).  The result is verified below. */
+    if (hg_has_symbolic_zero_power(r)) {
+        Expr* r2 = hg_zero_power_to_delta(r);
+        expr_free(r);
+        r = evaluate(r2);
+        expr_free(r2);
+    }
     r = sum_tidy_closed_form(r, vs);
     Expr* bv = sum_eval("Variables", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List),
                    (Expr*[]){ expr_copy(imin), expr_copy(imax) }, 2) }, 1);
-    if (bv && bv->type == EXPR_FUNCTION && bv->data.function.arg_count == 1
-        && !sum_verify_at_integers(r, f, var, imin, imax, bv->data.function.args[0])) {
-        expr_free(r);
-        r = NULL;
+    if (bv && bv->type == EXPR_FUNCTION && bv->data.function.arg_count == 1)
+        r = sum_verify_and_patch(r, f, var, imin, imax, bv->data.function.args[0]);
+    /* Two or more bound symbols ({k, m, n}): verify in the last one with the
+     * others fixed at small integers.  Unverified, Sum[Binomial[k, m], {k, m,
+     * n}] kept the tail stage's 0^(-1 - m) + Binomial[1 + n, 1 + m], a
+     * continuation that is ComplexInfinity at every integer m >= 0 (review
+     * W8). */
+    if (r && bv && bv->type == EXPR_FUNCTION && bv->data.function.arg_count >= 2) {
+        size_t nb = bv->data.function.arg_count;
+        Expr* last = bv->data.function.args[nb - 1];
+        for (int64_t c = 3; c <= 4 && r; c++) {
+            Expr** rr = malloc(sizeof(Expr*) * (nb - 1));
+            for (size_t i = 0; i + 1 < nb; i++)
+                rr[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+                            (Expr*[]){ expr_copy(bv->data.function.args[i]), sum_int(c) }, 2);
+            Expr* rules = expr_new_function(expr_new_symbol(SYM_List), rr, nb - 1);
+            free(rr);
+            Expr* cr = sum_eval("ReplaceAll", (Expr*[]){ expr_copy(r), expr_copy(rules) }, 2);
+            Expr* fr = sum_eval("ReplaceAll", (Expr*[]){ expr_copy(f), expr_copy(rules) }, 2);
+            Expr* lr = sum_eval("ReplaceAll", (Expr*[]){ expr_copy(imin), expr_copy(rules) }, 2);
+            Expr* hr = sum_eval("ReplaceAll", (Expr*[]){ expr_copy(imax), rules }, 2);
+            bool ok = sum_verify_at_integers(cr, fr, var, lr, hr, last);
+            expr_free(cr); expr_free(fr); expr_free(lr); expr_free(hr);
+            if (!ok) { expr_free(r); r = NULL; }
+        }
     }
     if (bv) expr_free(bv);
     return r;

@@ -424,7 +424,9 @@ int main(void) {
     check("Sum[Binomial[n, k]^2, {k, 0, n}]", "Binomial[2 n, n]");
     check("Sum[Binomial[m, k] Binomial[n, r - k], {k, 0, r}]", "Binomial[m + n, r]");
     check("Sum[Binomial[n, k] Binomial[m, k], {k, 0, n}]", "Binomial[m + n, m]");
-    check("Sum[Binomial[2 n, 2 k], {k, 0, n}]", "2^(-1 + 2 n)");
+    /* 2^(2 n - 1) is 1/2 at n = 0, where the sum is 1: the closed form is
+     * patched there (review W12) */
+    check("Sum[Binomial[2 n, 2 k], {k, 0, n}]", "2^(-1 + 2 n) + 1/2 KroneckerDelta[0, n]");
     check("Sum[Binomial[n, k] (-1)^k/(k + 1), {k, 0, n}]", "1/(1 + n)");
     /* Kummer's formula is a Gamma ratio with poles at every integer n: it
      * fails the enumeration check and the sum stays unevaluated (it was
@@ -452,7 +454,10 @@ int main(void) {
     check("Sum`Zeilberger[(-1)^k Binomial[n, k]^2, k, 0, 2 n]",
           "Sum`Zeilberger[(-1)^k Binomial[n, k]^2, k, 0, 2 n]");
     check("Check[Sum[Binomial[n, k]/(k + 1), {k, 0, n}], fail]", "(-1 + 2^(1 + n))/(1 + n)");
-    check("Check[Sum[Binomial[n, k] (-1)^k k^2, {k, 0, n}], fail]", "0");
+    /* the sum is (-1)^n n! StirlingS2[2, n]: -1 at n = 1, 2 at n = 2, 0 after
+     * -- Zeilberger's 0 held only from n = 3 (review W9) */
+    check("Check[Sum[Binomial[n, k] (-1)^k k^2, {k, 0, n}], fail]",
+          "-KroneckerDelta[1, n] + 2 KroneckerDelta[2, n]");
 
     /* ---- #279: Sum`Tail -- a sum to a symbolic bound as the whole series
      * minus its hypergeometric tail t(k + 1) pFq(...), the pFq reduced by
@@ -497,6 +502,26 @@ int main(void) {
     check("Check[Sum[x^k, {k, 0, Infinity}, Assumptions -> x < -1], \"div\"]", "\"div\"");
     check("Sum[x^k, {k, 0, Infinity}, Assumptions -> 0 < x < 1]", "1/(1 - x)");
     check("Sum[x^k/k!, {k, 0, Infinity}, Assumptions -> x > 0]", "E^x");
+    /* review W7: a first term that is a combinatorial zero at integer
+     * parameters (Binomial[0, j]) is not read off -- held, not 0 at j = 2 */
+    check("Head[Sum[Binomial[k, j] x^k, {k, 0, Infinity}]]", "Sum");
+    check("Head[Sum[Binomial[n, k] Binomial[k, j], {k, 0, n}]]", "Sum");
+    /* review W8: no 0^(-1 - m) continuation (divergent for integer m >= 0);
+     * the hockey stick with two bound symbols is verified, else held */
+    check("Head[Sum[Binomial[k, m], {k, m, Infinity}]]", "Sum");
+    check("FreeQ[Sum[Binomial[k, m], {k, m, n}], Power[0, _]]", "True");
+    check("Sum[Binomial[k, 3], {k, 3, 6}]", "35");
+    /* review W9: 0^(n - 2) is KroneckerDelta; a closed form wrong at a small
+     * index or at an integer combinatorial parameter is rejected */
+    check("Table[Sum[Binomial[n, k] Binomial[k, 2] (-1)^k, {k, 0, n}], {n, 0, 5}]",
+          "{0, 0, 1, 0, 0, 0}");
+    check("Table[Sum[Binomial[n, k] Binomial[k, 2] (-1)^k, {k, 0, n}] /. n -> nn, {nn, 0, 5}]",
+          "{0, 0, 1, 0, 0, 0}");
+    check("Head[Sum[Binomial[n, k] Binomial[k, m] (-1)^k, {k, 0, n}]]", "Sum");
+    check("Table[Sum[(-1)^k Binomial[2 n, k], {k, 0, n}] /. n -> nn, {nn, 0, 4}]",
+          "{1, -1, 3, -10, 35}");
+    check("Table[Sum[Binomial[2 n, 2 k], {k, 0, n}] /. n -> nn, {nn, 0, 4}]",
+          "{1, 2, 8, 32, 128}");
     /* review W10: GenerateConditions excludes a pole on the lattice */
     check("Sum[1/(k + a)^2, {k, 0, Infinity}, GenerateConditions -> True]",
           "ConditionalExpression[Zeta[2, a], !(Element[a, Integers] && a <= 0)]");

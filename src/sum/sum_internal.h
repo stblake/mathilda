@@ -57,6 +57,14 @@ Expr* sum_tidy_closed_form(Expr* r, Expr* boundvars);
 bool sum_verify_at_integers(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
                             Expr* nsym);
 
+/* As sum_verify_at_integers, consuming cf: NULL on rejection, else cf --
+ * plus (s(v) - cf(v)) KroneckerDelta[nsym, v] for each small index v below
+ * the verified tail where cf is finite but disagrees with the enumeration
+ * (a closed form right only for n >= 1: 2^(2 n - 1) for Sum[Binomial[2 n,
+ * 2 k], {k, 0, n}] becomes 2^(2 n - 1) + KroneckerDelta[n, 0]/2). */
+Expr* sum_verify_and_patch(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
+                           Expr* nsym);
+
 /* Convenience: integer node. */
 Expr* sum_int(int64_t v);
 
