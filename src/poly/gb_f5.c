@@ -235,13 +235,42 @@ static int f5_syz_divides(F5* S, slong sm, slong si) {
  * candidates are tested before they are interned -- most of them die here,
  * and interning them all filled the table with monomials never used again
  * (reimer-6: 1.8 million candidates for 4800 pairs kept). */
-static int f5_syz_divides_raw(F5* S, const ulong* e, GbmVec* V, slong si) {
+/* gbm_mask's bits by lookup (f5_mask): gbm_mask_bits[x] (x <= 16) are the
+ * threshold bits of exponent x, all eight -- the thresholds are increasing,
+ * so the bits set are a prefix and a larger x has all of them.  One lookup
+ * per variable where gbm_mask branches on every threshold: the S-pair
+ * candidates are masked by the million (noon-8 mod p: 1.2 million).  Kept
+ * here, not in gb_mons.h: there the same change cost 35 % of the reducer
+ * search on an 18-variable system (code layout of the table's inline
+ * functions), though the masks are identical. */
+static const unsigned char f5_mask_bits[17] = {
+    0x00, 0x01, 0x03, 0x07, 0x0F, 0x0F, 0x1F, 0x1F, 0x3F, 0x3F, 0x3F, 0x3F, 0x7F, 0x7F, 0x7F, 0x7F, 0xFF };
+static ulong f5_mask(const GbMons* M, const ulong* e) {
+    if (M->mbits == 1) return gbm_mask(M, e);
+    ulong m = 0;
+    int mb = M->mbits;
+    ulong keep = (UWORD(1) << mb) - 1;
+    for (slong v = 0; v < M->nv; v++) {
+        ulong x = e[v] < 16 ? e[v] : 16;
+        m |= ((ulong)f5_mask_bits[x] & keep) << (v * mb);
+    }
+    return m;
+}
+
+static int f5_syz_divides_raw(F5* S, const ulong* e, slong si) {
     F5Syz* h = S->H + si;
     if (!h->n) return 0;
-    ulong em = gbm_mask(&S->M, e);
+    const GbMons* M = &S->M;
+    ulong em = f5_mask(M, e);
+    slong nv = M->nv;
     for (slong k = 0; k < h->n; k++) {
         if (h->mk[k] & ~em) continue;
-        if (gbm_divides_vec(&S->M, h->m[k], V, em)) { f5_syz_front(h, k); return 1; }
+        /* against the raw vector, lane by lane: the candidate is packed only
+         * if it survives (G5.2; 99 % die here) */
+        const ulong* pk = M->pk + h->m[k] * M->nw;
+        slong v = 0;
+        while (v < nv && ((pk[M->vw[v]] >> M->vs[v]) & M->lmask) <= e[v]) v++;
+        if (v == nv) { f5_syz_front(h, k); return 1; }
     }
     return 0;
 }
@@ -313,18 +342,28 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
          * per PAIR of elements: reimer-6 spent 13.8 s there (F4: 0.13 s) */
         int c;
         if (sm == S->one && a->si < si) f5_syz_add(S, a->mon[0], si);
-        /* the S-pair: the multiples of a and b reaching lcm(lm a, lm b) */
-        for (slong v = 0; v < nv; v++) {
-            l[v] = la[v] > lb[v] ? la[v] : lb[v];
-            sa[v] = l[v] - la[v] + ma[v];
-            sb[v] = l[v] - lb[v] + mb[v];
+        /* the S-pair: the multiples of a and b reaching lcm(lm a, lm b).  An
+         * a of a smaller index (most of them) loses the signature comparison
+         * by position alone: only b's multiple is formed. */
+        if (a->si < si) {
+            for (slong v = 0; v < nv; v++) {
+                ulong lv = la[v] > lb[v] ? la[v] : lb[v];
+                sb[v] = lv - lb[v] + mb[v];
+            }
+            c = -1;
+        } else {
+            for (slong v = 0; v < nv; v++) {
+                l[v] = la[v] > lb[v] ? la[v] : lb[v];
+                sa[v] = l[v] - la[v] + ma[v];
+                sb[v] = l[v] - lb[v] + mb[v];
+            }
+            c = f5_sig_cmp_raw(S, sa, a->si, sb, si);
         }
-        c = f5_sig_cmp_raw(S, sa, a->si, sb, si);
         if (c == 0) continue;                       /* singular pair */
         const ulong* qe = c > 0 ? sa : sb;
         slong qi = c > 0 ? a->si : si;
+        if (f5_syz_divides_raw(S, qe, qi)) { S->st.syzygy++; continue; }
         gbm_vec_pack(&S->M, &S->qv, qe);
-        if (f5_syz_divides_raw(S, qe, &S->qv, qi)) { S->st.syzygy++; continue; }
         S->qv.h = gbm_hash(&S->M, qe);              /* hashed only when it is kept */
         F5Pair q;
         q.sm = gbm_vec_id(&S->M, &S->qv); q.si = qi; q.gen = c > 0 ? j : k;

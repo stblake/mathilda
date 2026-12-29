@@ -3316,7 +3316,14 @@ static int gf_rr_poly(fmpz_mpoly_t P, const fmpz_mpoly_t H, const fmpz_mpoly_ctx
     slong ne = 1;
     fmpz_one(dep + 0);
     int ok = 1;
-    for (slong k = 0; k < len && ok; k++) {
+    /* from the last term back: the tail of a lifted element (its low-degree
+     * terms) carries the largest coefficients, so an element that is not yet
+     * reconstructible fails at once instead of near the end (katsura-9 over
+     * Q: the failed attempts stopped at term 284 of about 360 on average).
+     * The result does not depend on the order: each term's fraction is the
+     * unique one inside the bound, and d ends as the lcm of their
+     * denominators */
+    for (slong k = len - 1; k >= 0 && ok; k--) {
         fmpz_mul(v, H->coeffs + k, d);
         fmpz_mod(v, v, M);
         if (fmpz_cmp(v, half) > 0) fmpz_sub(v, v, M);
