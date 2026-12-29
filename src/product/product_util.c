@@ -17,6 +17,15 @@ Expr* prod_eval(const char* head, Expr** args, size_t n) {
     return r;
 }
 
+Expr* prod_eval_quiet(const char* head, Expr** args, size_t n) {
+    unsigned long fired0 = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* r = prod_eval(head, args, n);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired0);
+    return r;
+}
+
 Expr* prod_int(int64_t v) { return expr_new_integer(v); }
 
 Expr* prod_subst(Expr* e, Expr* var, Expr* val) {

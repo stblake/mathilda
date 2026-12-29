@@ -807,7 +807,16 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
         && g_product_verify_convergence && s.var->type == EXPR_SYMBOL) {
         IterShadow saved = iter_spec_shadow(s.var);
         Expr* fe = evaluate(f);
+        /* The gate's Limit / Sum / comparison probes are internal: their
+         * Power::infy, Sum::div, Greater::nord must reach neither the user
+         * nor an enclosing Check[] (which then took the failure branch on a
+         * correct answer).  The verdict itself is reported as Product::div
+         * below, outside the region. */
+        unsigned long fired0 = mth_msg_fired_count();
+        mth_msg_suppress_push();
         ProductConvergence pc = product_convergence(fe, s.var);
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(fired0);
         bool pole_on_range = false;
         if (pc == PROD_CONV_ZERO && s.imin->type == EXPR_INTEGER) {
             int64_t poles[64];

@@ -226,6 +226,21 @@ int main(void) {
     check("Product[1 - (I/2)^k, {k, 1, Infinity}]", "QPochhammer[1/2*I, 1/2*I]");
     check("Product[k, {k, 1, n}, Assumptions -> n > 0]", "Factorial[n]");
 
+    /* ===== Review 2026-12-29 W5: internal-probe messages reach Check[] =====
+     * The convergence gate's and the stages' internal Limit/Sum probes must
+     * not fire an enclosing Check[] on a correct answer. */
+    check("Check[Product[(1 + 1/k) E^(-1/k), {k, 1, Infinity}], \"F\"]",
+          "E^(-EulerGamma)");
+    check("Check[Product[E^((-1)^k/k), {k, 1, Infinity}], \"F\"]", "1/2");
+    held("Check[Product[k Sin[1/k], {k, 1, Infinity}], \"F\"]");
+    /* a genuine divergence still reports Product::div */
+    check("Check[Product[(k+1)/k, {k, 1, Infinity}], \"F\"]", "\"F\"");
+
+    /* ===== Review 2026-12-29 W6: no limit is not Indeterminate =====
+     * Partial products E^(I H_n): unit modulus, unbounded argument. */
+    held("Product[E^(I/k), {k, 1, Infinity}]");
+    held("Check[Product[E^(I/k), {k, 1, Infinity}], \"F\"]");
+
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
     else

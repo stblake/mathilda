@@ -41,6 +41,21 @@ static bool head_sym_is(const Expr* e, const char* name) {
         && strcmp(e->data.function.head->data.symbol.name, name) == 0;
 }
 
+/* True if e mentions an infinity or Indeterminate anywhere. */
+static bool prod_not_finite(const Expr* e) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_Infinity
+            || e->data.symbol.name == SYM_ComplexInfinity
+            || e->data.symbol.name == SYM_Indeterminate;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_sym_is(e, "DirectedInfinity")) return true;
+    if (prod_not_finite(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (prod_not_finite(e->data.function.args[i])) return true;
+    return false;
+}
+
 Expr* builtin_product_logsum(Expr* res) {
     Expr *f, *var, *imin, *imax;
     bool definite;
@@ -68,10 +83,18 @@ Expr* builtin_product_logsum(Expr* res) {
     Expr* spec = expr_new_function(expr_new_symbol(SYM_List),
                      (Expr*[]){ expr_copy(var), expr_copy(imin),
                                 expr_copy(imax) }, 3);
-    Expr* S = prod_eval("Sum", (Expr*[]){ L, spec }, 2);        /* adopts L, spec */
+    /* The Sum is an internal probe: its Sum::div (or an inner split's) must
+     * reach neither the user nor an enclosing Check[]; a divergent log-sum
+     * only means this stage declines. */
+    Expr* S = prod_eval_quiet("Sum", (Expr*[]){ L, spec }, 2);  /* adopts L, spec */
 
-    /* Sum must have closed (head no longer Sum) and be free of the index. */
-    if (head_sym_is(S, "Sum") || !prod_free_of(S, var)) { expr_free(S); return NULL; }
+    /* Sum must have closed (head no longer Sum), be free of the index, and be
+     * finite: Product[E^(I/k), ...] has the divergent log-sum I*Infinity, and
+     * Exp of it is no limit of the partial products (they are E^(I H_n), unit
+     * modulus with an unbounded argument) -- it was returned as Indeterminate. */
+    if (head_sym_is(S, "Sum") || !prod_free_of(S, var) || prod_not_finite(S)) {
+        expr_free(S); return NULL;
+    }
 
     /* Result = Exp[S]. */
     Expr* out = expr_new_function(expr_new_symbol(SYM_Exp), (Expr*[]){ S }, 1); /* adopts S */

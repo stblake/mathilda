@@ -24,6 +24,11 @@ void prod_warn_div(void);
 /* Build head[args...] from `n` owned args, evaluate, free the call. */
 Expr* prod_eval(const char* head, Expr** args, size_t n);
 
+/* prod_eval as an internal probe: its messages (a Sum::div from an exponent
+ * or log-sum that diverges, Power::infy) are neither printed nor seen by an
+ * enclosing Check[] -- the stage only declines on them. */
+Expr* prod_eval_quiet(const char* head, Expr** args, size_t n);
+
 /* Evaluate e /. var -> val  (val and e are copied, not consumed). */
 Expr* prod_subst(Expr* e, Expr* var, Expr* val);
 

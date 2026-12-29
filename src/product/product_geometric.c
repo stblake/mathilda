@@ -39,7 +39,9 @@ static Expr* sum_exponent(Expr* expo, Expr* var, Expr* imin, Expr* imax,
                          (Expr*[]){ expr_copy(var), expr_copy(imin),
                                     expr_copy(imax) }, 3);
         Expr* args[2] = { expr_copy(expo), spec };
-        r = prod_eval("Sum", args, 2);
+        /* Quiet: a divergent exponent series only means this stage declines;
+         * its Sum::div must not reach the user or a Check[]. */
+        r = prod_eval_quiet("Sum", args, 2);
     } else {
         Expr* args[2] = { expr_copy(expo), expr_copy(var) };
         r = prod_eval("Sum", args, 2);

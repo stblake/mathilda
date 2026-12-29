@@ -160,8 +160,15 @@ Expr* builtin_product_infinite(Expr* res) {
     expr_free(lim);
     expr_free(U);
 
-    /* Limit could not resolve -> fall through. */
-    if (head_sym_is(out, "Limit")) { expr_free(out); return NULL; }
+    /* Limit could not resolve -> fall through.  No limit (Indeterminate, an
+     * Interval envelope) or a value still carrying an infinity is no value
+     * of the product either: Product[E^(I/k), ...] has partial products
+     * E^(I HarmonicNumber[n]), whose limit E^(I Infinity) was returned as
+     * Indeterminate.  Held. */
+    if (head_sym_is(out, "Limit") || head_sym_is(out, "Interval")
+        || (out->type == EXPR_SYMBOL && out->data.symbol.name == SYM_Indeterminate)) {
+        expr_free(out); return NULL;
+    }
     /* Divergent limit -> Product::div, stay unevaluated. */
     if ((out->type == EXPR_SYMBOL &&
          (out->data.symbol.name == SYM_Infinity || out->data.symbol.name == SYM_ComplexInfinity))
