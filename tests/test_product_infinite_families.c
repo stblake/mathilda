@@ -181,6 +181,8 @@ int main(void) {
     check("Check[Product[1/(1 - Prime[k]^(-2 - I)), {k, 1, Infinity}], \"F\"]",
           "Zeta[2 + I]");                                          /* no nord */
     check("Product[1/(1 - Prime[k]^(-s)), {k, 1, Infinity}]", "Zeta[s]");
+    check("Product[1/(1 - Prime[k]^(-1 - I)), {k, 1, Infinity}]", "Zeta[1 + I]"); /* Re s = 1 */
+    held("Product[1/(1 - Prime[k]^(-1)), {k, 1, Infinity}]");                     /* s = 1 */
 
     /* ===== Review 2026-12-29 W2: lower bound -Infinity =====
      * Reflect k -> -k (Prod_{k<=-2}(1-1/k^2) = Prod_{j>=2}(1-1/j^2) = 1/2);

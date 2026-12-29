@@ -11571,8 +11571,18 @@ Telescoping → Rational → Geometric → QProduct → Special → Infinite, so
 the cleanest closed form wins; `Method -> "Telescoping" | "Rational" |
 "Geometric" | "QProduct"` forces a single algorithm.  Other options:
 `VerifyConvergence` (default `True`; a divergent infinite product prints
-`Product::div` and stays unevaluated).  `N[Product[...]]` routes to
-`NProduct`.
+`Product::div` and stays unevaluated), and `Assumptions` (read since the
+2026-12-29 review: the product is evaluated inside a C-side `Block` of
+`$Assumptions`, so the gate and every stage see it; a held product keeps its
+option).  `N[Product[...]]` routes to `NProduct`.
+
+**Lower bound `-Infinity` (review 2026-12-29).** `{k, -Infinity, b}` is
+reflected `k -> -k` onto `{k, -b, Infinity}`; a bilateral range splits at 0
+into `Product[f(k), {k, 0, Infinity}] Product[f(-k), {k, 1, Infinity}]`, each
+half through the convergence gate, and one held half holds the whole product.
+`Product[1 - 1/k^2, {k, -Infinity, -2}]` is `1/2` and
+`Product[1 - 1/(4 (2k+1)^2), {k, -Infinity, Infinity}]` is `1/2` (both were
+`Indeterminate`).
 
 **Machine fast path.** Exactly as `Sum` (see above), a finite product with an
 *inexact* body — e.g. `Product[Cos[i]*1.0, {i, 1, 10^6}]` — compiles to a
@@ -11634,6 +11644,15 @@ A pure power factor `b q^i` (no constant term) is geometric, giving
 (v0.6530; it divided by the zero constant term,
 `0^n QPochhammer[q ComplexInfinity, q, n]`).
 
+An **infinite** q-product is emitted only when `|q^b| < 1` is allowed:
+`Refine[Abs[q^b] < 1]` under the assumptions must not be `False`, and for a
+numeric `q` must be `True` (review 2026-12-29). `|q| = 1`
+(`Product[1 - (3/5 + 4 I/5)^k, …]`, factors dense on the circle) and
+`Assumptions -> x > 1` are held; a symbolic `q` keeps the generic
+`QPochhammer[q, q]`. A negative step reads the base inverted, so the
+auto-normalised `2^(-k)` is `(1/2)^k`: `Product[1 - 1/2^k, {k, 1, Infinity}]`
+is `QPochhammer[1/2, 1/2]`.
+
 ### Product`Special
 
 Named special-function products: `Product[i^i, {i, 1, n}]`
@@ -11666,6 +11685,22 @@ The results follow the reference:
 A pole of the factor on the range keeps the 0 verdict from applying.
 `Product::div` is printed once per evaluation; it printed up to ten times. It is
 also visible to `Check` under `Quiet`.
+
+Review 2026-12-29:
+- **An exact zero factor** among the first 32 factors (when their exact values
+  stay small) with no pole on the range gives `0`:
+  `Product[1 - 1/k^3, {k, 1, Infinity}]`, `Product[1 - (-1)^k, …]`.
+- **`lambda` decides by its real part**: `|prod| ~ n^Re[lambda]`. `Re < 0` is
+  `0` (`Product[1 - 1/k + I/k, …]`), `Re > 0` or `Re = 0` with `Im != 0` is
+  `Product::div` (`Product[E^(I/k), …]`, which was `Indeterminate`). A symbolic
+  `lambda` is decided by `Refine` under the assumptions
+  (`Product[(k + a)/(k + b), …, Assumptions -> a < b]` is `0`); one of unknown
+  sign is held **without** `Product::div`, which it used to get.
+- **The gate's probes are internal**: its `Limit`/`Sum` messages, and those of
+  the Geometric/LogSum stages' `Sum` probes, reach neither the user nor an
+  enclosing `Check[]` (`Check[Product[(1 + 1/k) E^(-1/k), …], F]` was `F`).
+- `Product`Infinite` holds the product when the limit of its finite closed form
+  is `Indeterminate` or an `Interval` (no limit), instead of returning it.
 
 ### Product`RationalInfinite
 
@@ -11707,7 +11742,10 @@ Euler products over the primes: bodies depending on the index only through
 `Prime[i]`.  `Product[1/(1 - Prime[i]^-s)]` → `Zeta[s]` (even `s` closes:
 `Pi^2/6`, `Pi^4/90`, …), and the `chi_4` product
 `Product[1/(1 - (-1)^((Prime[i]-1)/2)/Prime[i]), {i, 2, Infinity}]` → `Pi/4`
-(Dirichlet `L(1, chi_4)`).  A divergent (`s <= 1`) product stays unevaluated.
+(Dirichlet `L(1, chi_4)`).  The zeta template requires `Re[s] > 1`: a numeric
+`s` must give a literal `True`, or lie on `Re[s] = 1` with `s != 1` (review 2026-12-29: `Product[1/(1 - Prime[k]^(1 - I)), …]`
+was `Zeta[-1 + I]`; for `Re[s] < 0` the partial products tend to 0, for
+`Re[s] = 0` the factors never tend to 1), a symbolic `s` keeps `Zeta[s]`.
 
 Each template's value starts at its base index: the zeta product at `i = 1` (all
 primes), the `chi_4` product at `i = 2` (the odd primes). The body is not `chi_4`
@@ -11726,7 +11764,19 @@ Engages on symbolic-power bodies; `PowerExpand[Log[f]]` is summed by the shipped
 `Product[Exp[(-1)^k/k], {k, 1, Infinity}]` → `1/2`,
 `Product[k^(1/k^2), {k, 1, Infinity}]` → `Exp[-Zeta'[2]]` (Glaisher form, via
 `Sum`LogZeta`), `Product[E^(1/k)(1 - 1/k), {k, 2, Infinity}]` → `E^(EulerGamma-1)`
-(via `Sum`LogRational`).
+(via `Sum`LogRational`).  A log-sum carrying an infinity is no value (the
+stage declines), and its `Sum` runs as a quiet internal probe.
+
+### Product`BesselZero
+
+The Hadamard product over the positive zeros of `J_nu`:
+`Product[1 - x^2/BesselJZero[nu, k]^2, {k, 1, Infinity}]` →
+`Gamma[1 + nu] (2/x)^nu BesselJ[nu, x]`, valid for `nu > -1` (review
+2026-12-29). A negative integer `nu = -n` uses `|nu|` (`J_-n = (-1)^n J_n` has
+the same zeros; it was `ComplexInfinity`); a non-integer `nu < -1` declines
+(`x^-nu J_nu` then has imaginary zeros `BesselJZero` omits: for `nu = -3/2` the
+old value 1.381773 was wrong, the product is 0.815294); a symbolic `nu` gives
+`ConditionalExpression[..., nu > -1]`.
 
 
 **All-real-root rational products (v0.6491).** ``Product`RationalInfiniteReal``

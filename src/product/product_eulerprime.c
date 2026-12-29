@@ -119,8 +119,8 @@ Expr* builtin_product_eulerprime(Expr* res) {
              * never tend to 1.  The test is on Re[s], not s: `s > 1` is
              * unordered for a complex s (Greater::nord, and never False), so
              * Zeta[-1 + I] used to be returned.  A numeric s is accepted only
-             * on a literal True; a symbolic s keeps the generic answer
-             * unless Re[s] > 1 is literally False. */
+             * on a literal True (or Re[s] = 1, s != 1); a symbolic s keeps
+             * the generic answer unless Re[s] > 1 is literally False. */
             Expr* re = expr_new_function(expr_new_symbol(SYM_Re),
                            (Expr*[]){ expr_copy(se) }, 1);
             Expr* gt = expr_new_function(expr_new_symbol(SYM_Greater),
@@ -136,6 +136,17 @@ Expr* builtin_product_eulerprime(Expr* res) {
             bool numeric = nq && nq->type == EXPR_SYMBOL
                            && nq->data.symbol.name == SYM_True;
             if (nq) expr_free(nq);
+            /* On the line Re[s] = 1, s != 1, the product still converges
+             * (conditionally, by the prime number theorem) to Zeta[s]. */
+            if (numeric && !is_true) {
+                Expr* on_line = prod_eval("And", (Expr*[]){
+                    prod_eval("Equal", (Expr*[]){ prod_eval("Re", (Expr*[]){ expr_copy(se) }, 1),
+                                                  expr_new_integer(1) }, 2),
+                    prod_eval("Unequal", (Expr*[]){ expr_copy(se), expr_new_integer(1) }, 2) }, 2);
+                is_true = on_line && on_line->type == EXPR_SYMBOL
+                          && on_line->data.symbol.name == SYM_True;
+                if (on_line) expr_free(on_line);
+            }
             bool accept = is_true || (!numeric && !is_false);
             if (accept)
                 out = prod_eval("Zeta", (Expr*[]){ expr_copy(se) }, 1);
