@@ -11238,6 +11238,113 @@ regularised by reflection, which gives Dixon's `(3n)!/(n!)^3`. ``Sum`Lambert`` g
 
 **Wave 5 (2026-11).** A rational summand whose integer poles lie below the range, summed to a symbolic upper bound, gives harmonic numbers: `Sum[1/i, {i, 1, n}]` is `HarmonicNumber[n]`, `Sum[1/i^2, {i, 1, n}]` is `HarmonicNumber[n, 2]`.
 
+## SumConvergence
+
+`SumConvergence[f, n]` gives the condition on the parameters of `f` under which
+`Sum[f, {n, n0, Infinity}]` converges: `True`, `False`, a condition, or the input
+unevaluated when convergence is not decided. An unevaluated result never means
+"divergent". Attributes: `Protected`. Options: `Assumptions :> $Assumptions`,
+`Direction -> 1`, `Method -> Automatic`.
+
+| Form | Meaning |
+|---|---|
+| `SumConvergence[f, n]`, `SumConvergence[f, {n}]` | the tail; generic parameters |
+| `SumConvergence[f, {n, a, Infinity}]` | the tail, and every term from `a` on defined |
+| `SumConvergence[f, {n, -Infinity, Infinity}]` | both tails, and every term defined |
+| `SumConvergence[f, {n1, n2, ...}]`, several iterators | the multiple sum (absolute convergence) |
+| `Direction -> -1` | the sum towards `-Infinity` |
+| `Method -> "RatioTest"`, `"RootTest"`, `"RaabeTest"`, `"IntegralTest"` | decide with that test |
+
+```
+SumConvergence[1/n^a, n]                    Re[a] > 1
+SumConvergence[x^n/n, n]                    Abs[x] <= 1 && x != 1
+SumConvergence[x^n/(n 3^n), n, Assumptions -> Element[x, Reals]]    -3 <= x < 3
+SumConvergence[Sin[n x]/n, n]               Im[x] == 0
+SumConvergence[1/(n + p n^2), n]            p != 0
+SumConvergence[1/(n - a)^2, {n, 5, Infinity}]   NotElement[a, Integers] || a < 5
+SumConvergence[1/(n + m)^p, {n, m}]         Re[p] > 2
+SumConvergence[1/(n^3 Sin[n]^2), n]         (unevaluated: the Flint Hills series is open)
+```
+
+**The engine** (`src/sum/sum_conv_scale.c`, `sum_conv_cond.c`). A term is read
+on the asymptotic scale
+`t ~ C exp(Sum c_e n^e + F n Log n) G^n n^A Log[n]^B Log[Log[n]]^E`, with exact
+and possibly parametric coefficients, by two readers:
+- the **hypergeometric reader**, from the exact term ratio
+  `G n^F (1 + a/n + ...)` (Gauss's test, DLMF 16.2);
+- the **growth reader**, which covers:
+  - powers and products, with symbolic exponents;
+  - `c^P(n)` and `Exp[P(n)]` for a generalised polynomial `P` in `n` and `Log[n]`;
+  - Stirling for `Factorial`, `Gamma`, `Pochhammer` and `Binomial`;
+  - small-argument functions;
+  - a table of special functions (`HarmonicNumber`, `PolyGamma`, `Zeta`,
+    `Fibonacci`, `LucasL`, `Prime`, `ArcTan`, `ArcCot`).
+
+The condition is then generated level by level:
+- At the first level whose real part is off its threshold, the sign decides.
+- A unimodular base `G != 1` makes the series converge iff the remaining
+  amplitude tends to 0 (Dirichlet with bounded variation).
+- An imaginary exponent of `n` at `Re = -1` does the same one level down
+  (Euler-Maclaurin and a Dirichlet integral in `Log n`). This is why
+  `Log[n]^q/n^p` converges at `Re[p] == 1 && Im[p] != 0 && Re[q] < 0`.
+- Weyl-type phases (`E^(I n^2)`) stay undecided unless absolute convergence or
+  the term test settles them.
+
+Some term shapes get a dedicated rule:
+- A **leading coefficient that is not provably nonzero is split on**, never
+  assumed generic. So `1/(n + p n^2)` is `p != 0`, where Maple's `csum` answers
+  "converges".
+- **Sinusoids of a symbolic frequency** are decided separately on three
+  branches: a real frequency off `Pi Z`, the two classes of `Pi Z`, and a
+  complex frequency.
+- **Step functions** (`UnitStep`, `Boole`, `Piecewise`, `Max`, `Min`) take
+  their eventual branch.
+- **Periodic coefficients** go to the residue-class totals.
+- **Powers of sinusoids** go to the multiple-angle form.
+- **Sums of terms of distinct growth** give the conjunction of their
+  conditions.
+
+The canonical form uses `Abs[x] <= r && x != r0` disks, `Re[p] > 1`
+orientation, and `Reduce` over the reals for real parameters.
+
+A named Method is used where that test is conclusive; the parameter values
+where its statistic is 1 are completed by the full engine. If the test is
+conclusive nowhere, the input is returned unevaluated: `1/n` with the ratio
+test, `(1 - 1/n)^n` with the root test, `x^n` with Raabe's test (its terms are
+not of one sign), `1/Prime[n]` with the integral test.
+
+Multiple sums:
+- A separable term gives the conjunction of the one-variable conditions.
+- A coupled term `c Q^-s` uses the integral criterion: with `Q` homogeneous of
+  degree `q` with positive coefficients, it converges iff `q Re[s] > d`; with
+  `Q` a sum of pure powers `c_i n_i^(a_i)`, iff `Re[s] > Sum 1/a_i`.
+- Other coupled terms stay unevaluated. The general Newton-polytope criterion
+  is not implemented.
+
+`Sum` uses the same engine in two places:
+- its divergence gate, when the numeric tests are undecided on a
+  parameter-free term. `Sum[Sin[n]^2/n, {n, 1, Infinity}]` is now held with
+  `Sum::div`.
+- `Sum[..., GenerateConditions -> True]`, which returns
+  `ConditionalExpression[value, condition]` on an infinite range.
+
+**Differences from the reference.** The answers are derived, not copied. The
+local reference kernel (14.0) answers these differently, and is wrong or
+incomplete on each:
+
+| Input | Reference | Mathilda |
+|---|---|---|
+| `x^n/(n 3^n)` | `Abs[x] < 3 \|\| x == -3` | `Abs[x] <= 3 && x != 3` (every boundary point but 3) |
+| `(-3)^n x^(2n)/n` | `Abs[x] < 1/Sqrt[3] \|\| x == +-1/Sqrt[3]` | `Abs[x] <= 1/Sqrt[3] && x != +-I/Sqrt[3]` |
+| `Binomial[2n, n] x^n` | `Abs[x] < 1/4 \|\| x == -1/4` | `Abs[x] <= 1/4 && x != 1/4` |
+| `n^n x^n/n!` | `Abs[x] < 1/E \|\| 1 + E x == 0` | `Abs[x] <= 1/E && x != 1/E` |
+| `x^n/n^p` | `Abs[x] < 1` | `Abs[x] < 1 \|\| Abs[x] == 1 && (x != 1 && Re[p] > 0 \|\| x == 1 && Re[p] > 1)` |
+| `Log[n]^q/n^p` | `Re[p] > 1` | adds `Re[p] == 1` with `Re[q] < -1` (real `p`) or `Re[q] < 0` (`Im[p] != 0`) |
+| `1/(n Log[n]^p)` | `p > 1` | `Re[p] > 1` |
+| `Sin[n x]/n^2` | `True` | `Im[x] == 0` (non-real `x` grows exponentially) |
+| `x^n/n` with `Method -> "RootTest"` | `Abs[x] < 1` | `Abs[x] <= 1 && x != 1` (the boundary is completed) |
+| `Sin[1/n]`, `1 - Cos[1/n]`, `Sin[n]^2/n`, `1/(n^2 + m^2)` over `{n, m}` | unevaluated | `False`, `True`, `False`, `False` |
+
 ## DifferenceDelta
 
 `DifferenceDelta[f, i]` gives the forward difference

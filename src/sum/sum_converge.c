@@ -46,6 +46,7 @@
 
 #include "sum_internal.h"
 #include "sum.h"
+#include "sum_conv.h"
 #include "sym_names.h"
 #include "eval.h"
 #include "expr.h"
@@ -237,6 +238,11 @@ static Expr* sc_ratio(Expr* f, Expr* k) {
         return r;
     }
     return sc_ratio_factor(f, k);
+}
+
+Expr* sum_term_ratio(Expr* f, Expr* k) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return NULL;
+    return sc_ratio(f, k);
 }
 
 /* Ratio test + Raabe on r = N/D. */
@@ -528,7 +534,48 @@ SumConvergence sum_comparison_convergence(Expr* f, Expr* k) {
 /*  Series                                                              */
 /* ------------------------------------------------------------------ */
 
+/* A term the symbolic engine may settle for the gate: no parameter besides
+ * the index (its answer is then True or False) and no machine real (whose
+ * order the numeric tests deliberately leave undecided near a threshold). */
+static bool sc_engine_term(const Expr* e, const Expr* k) {
+    if (!e) return false;
+    if (e->type == EXPR_REAL) return false;
+    if (e->type == EXPR_SYMBOL) {
+        if (e->data.symbol.name == k->data.symbol.name) return true;
+        Expr* q = sum_eval("NumericQ", (Expr*[]){ expr_copy((Expr*)e) }, 1);
+        bool num = q && q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True;
+        if (q) expr_free(q);
+        return num;
+    }
+    if (e->type != EXPR_FUNCTION) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!sc_engine_term(e->data.function.args[i], k)) return false;
+    return true;
+}
+
+static SumConvergence sc_series_convergence_tests(Expr* f, Expr* k);
+
+/* The numeric tests first (cheap, and their verdicts are the gate's
+ * contract); when they are undecided on a parameter-free term, the symbolic
+ * engine of SumConvergence (sum_conv_cond.c) -- its True / False is a proof. */
 SumConvergence sum_series_convergence(Expr* f, Expr* k) {
+    SumConvergence v = sc_series_convergence_tests(f, k);
+    static int depth = 0;
+    if (v != SUM_CONV_UNKNOWN || !f || !k || k->type != EXPR_SYMBOL || depth > 0 ||
+        !sc_engine_term(f, k))
+        return v;
+    depth++;
+    Expr* c = sum_conv_condition(f, k, NULL);
+    depth--;
+    if (c) {
+        if (c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True) v = SUM_CONV_YES;
+        else if (c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_False) v = SUM_CONV_NO;
+        expr_free(c);
+    }
+    return v;
+}
+
+static SumConvergence sc_series_convergence_tests(Expr* f, Expr* k) {
     if (!f || k->type != EXPR_SYMBOL) return SUM_CONV_UNKNOWN;
     if (sum_free_of(f, k)) {
         if (sc_is_int(f, 0)) return SUM_CONV_YES;

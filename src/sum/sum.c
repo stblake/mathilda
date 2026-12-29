@@ -27,6 +27,7 @@
  */
 
 #include "sum.h"
+#include "sum_conv.h"
 #include "linkedlist.h"
 #include "compile/compile_underflow.h"   /* S6: underflow -> interpreter */
 #include "term/term_progress.h"   /* the REPL spinner's loop progress */
@@ -1206,6 +1207,57 @@ static Expr* sum_spec_scoped(Expr* f, IterSpec s, SumMethod method) {
     return r;
 }
 
+/* GenerateConditions -> True on an infinite range: the closed form r
+ * (consumed) as ConditionalExpression[r, c], c the convergence condition of
+ * the series (SumConvergence's engine) -- joined to a condition r already
+ * carries (the Hurwitz route's Re[s] > 1).  True, an undecided condition, a
+ * held Sum and a finite range leave r as it is. */
+static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* opt_as) {
+    if (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+        r->data.function.head->data.symbol.name == SYM_Sum)
+        return r;
+    if (!(spec->type == EXPR_FUNCTION && spec->data.function.head->type == EXPR_SYMBOL &&
+          spec->data.function.head->data.symbol.name == SYM_List &&
+          spec->data.function.arg_count == 3 &&
+          spec->data.function.args[0]->type == EXPR_SYMBOL &&
+          is_infinity_sym(spec->data.function.args[2]) &&
+          !sum_bound_infinite(spec->data.function.args[1])))
+        return r;
+    Expr* var = spec->data.function.args[0];
+    Expr* asv = opt_as ? expr_copy((Expr*)opt_as) : expr_new_symbol("$Assumptions");
+    Expr* as = evaluate(asv);
+    expr_free(asv);
+    if (as && as->type == EXPR_SYMBOL &&
+        (as->data.symbol.name == SYM_True || strcmp(as->data.symbol.name, "$Assumptions") == 0)) {
+        expr_free(as); as = NULL;
+    }
+    IterShadow saved = iter_spec_shadow(var);
+    Expr* fe = evaluate(f);
+    Expr* c = sum_conv_condition(fe, var, as);
+    expr_free(fe);
+    iter_spec_restore(var, saved);
+    if (!c || (c->type == EXPR_SYMBOL && (c->data.symbol.name == SYM_True ||
+                                          c->data.symbol.name == SYM_False))) {
+        if (c) expr_free(c);
+        if (as) expr_free(as);
+        return r;
+    }
+    Expr* value = r;
+    if (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+        r->data.function.head->data.symbol.name == SYM_ConditionalExpression &&
+        r->data.function.arg_count == 2) {
+        value = expr_copy(r->data.function.args[0]);
+        Expr* c0 = expr_copy(r->data.function.args[1]);
+        expr_free(r);
+        if (!expr_eq(c0, c)) {
+            Expr* both = sum_eval("And", (Expr*[]){ c0, c }, 2);
+            c = sum_conv_canonical(both, as);
+        } else expr_free(c0);
+    }
+    if (as) expr_free(as);
+    return sum_eval("ConditionalExpression", (Expr*[]){ value, c }, 2);
+}
+
 /* ------------------------------------------------------------------ */
 /*  Entry point                                                        */
 /* ------------------------------------------------------------------ */
@@ -1224,6 +1276,8 @@ Expr* builtin_sum(Expr* res) {
     SumMethod method = SUM_METHOD_AUTOMATIC;
     size_t nspecs_end = argc;            /* one past the last non-option arg */
     bool verify = true;
+    bool gencond = false;                /* GenerateConditions -> True */
+    const Expr* opt_as = NULL;           /* Assumptions -> a */
     for (size_t i = argc; i > 1; i--) {
         if (is_option(a[i - 1])) {
             const Expr* o = a[i - 1];
@@ -1231,6 +1285,19 @@ Expr* builtin_sum(Expr* res) {
                 && o->data.function.args[0]->data.symbol.name == SYM_VerifyConvergence) {
                 const Expr* v = o->data.function.args[1];
                 verify = !(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_False);
+                nspecs_end = i - 1;
+                continue;
+            }
+            if (o->data.function.args[0]->type == EXPR_SYMBOL
+                && strcmp(o->data.function.args[0]->data.symbol.name, "GenerateConditions") == 0) {
+                const Expr* v = o->data.function.args[1];
+                gencond = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
+                nspecs_end = i - 1;
+                continue;
+            }
+            if (o->data.function.args[0]->type == EXPR_SYMBOL
+                && o->data.function.args[0]->data.symbol.name == SYM_Assumptions) {
+                opt_as = o->data.function.args[1];
                 nspecs_end = i - 1;
                 continue;
             }
@@ -1282,6 +1349,7 @@ Expr* builtin_sum(Expr* res) {
     g_sum_verify_convergence = verify;
     Expr* r = sum_one_spec(f, a[1], method);
     g_sum_verify_convergence = saved_verify;
+    if (r && gencond) r = sum_generate_conditions(r, f, a[1], opt_as);
     return r;
 }
 
@@ -1334,4 +1402,6 @@ void sum_init(void) {
     sum_hurwitz_init();
     void sum_zeilberger_init(void);
     sum_zeilberger_init();
+    void sum_convergence_init(void);
+    sum_convergence_init();
 }
