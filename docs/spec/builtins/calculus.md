@@ -497,6 +497,21 @@ running) are decided by ball arithmetic and, for an algebraic zero, its minimal 
   `Method -> Automatic`.
 - **Direction** selects the approach: `Reals`/`"TwoSided"` (default),
   `"FromAbove"` (or `-1`), `"FromBelow"` (or `+1`), or `Complexes`.
+- **Complex directions** (v0.7553). `Direction -> d` for any nonzero number
+  `d` approaches along the ray `x = a - d t`, `t -> 0+` (a real `d` is the
+  one-sided limit of its sign). `Limit[Log[x], x -> -1, Direction -> -I]` is
+  `I Pi`, `Limit[Exp[-1/x^2], x -> 0, Direction -> I]` is `Infinity`,
+  `Limit[Log[x], x -> -1, Direction -> 1 - I]` is `I Pi`. `Direction ->
+  Complexes` (also the string) asks for the limit over a whole punctured
+  neighbourhood: eight rays are taken, rays that disagree give
+  `Indeterminate` (`Exp[-1/x^2]` at 0), and rays that agree give the common
+  value only when the expression is certified uniform in the angle — built
+  from rational operations, powers and `Log` whose argument does not tend to
+  the branch cut, and meromorphic heads (`Exp`, trig, hyperbolic) of an
+  argument with a finite limit. Otherwise `Limit` stays unevaluated. An
+  infinite common value is `ComplexInfinity`. The point `ComplexInfinity`
+  is `x = 1/w`, `w -> 0` over `Complexes`:
+  `Limit[(x^2 + 1)/(2 x^2 + 3), x -> ComplexInfinity]` is `1/2`.
 - **A numeric constant factor is taken out first.** For a finite nonzero
   number `c`, `Limit[c g, x -> a]` is `c Limit[g, x -> a]`, and the cascade
   runs once, on `g` alone. So a single-head layer sees the bare call:

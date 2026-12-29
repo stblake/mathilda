@@ -15,7 +15,31 @@
 - [x] E iterate on the corpus; docs (Assumptions subsection), changelog, version per step -- v0.7552: corpus 130/130 (first run 119), 0 WRONG; stress corpus unchanged
 # (was) QUEUED after S6 (user 2026-12-29): Assumptions in SumConvergence -- assumptions must shape the decision (signs of exponents, reality of bases, integer/parity of parameters, ranges that cross boundaries), not only refine the final condition; build 100+ difficult examples where convergence depends on the assumptions non-trivially (corpus_assumptions.m in the stress format), then implement.
 - Open: Integrate Residue for Sin[a x] Sinh[b x]/Cosh[c x]^2 with complex b (c > Abs[b]) -- the closed form is analytic there; the method needs b real.
-# QUEUED: adversarial review findings (scratchpad review_limit / review_sum / review_product REPORT.md): Limit ~77 WRONG (complex Direction, Re/Im/Abs treated as constants in the series layer, multivariate path dependence, L'Hospital accepting Interval, squeeze bound sign, Gruntz safe-list Tan/Sec), Sum 12 WRONG classes (bilateral Indeterminate, machine-number precision in geometric / rational stages, Assumptions ignored, Binomial first-term zero, hockey-stick 0^(-1-m)), Product 6 (complex-s Euler products, -Infinity lower bound, Bessel zeros nu <= -1, |q| = 1 q-products, Check[] leaks).
+# Adversarial review fixes (reports in tasks/review_2026-12-29/{limit,sum,product}.md; started 2026-12-30)
+Limit (lead, on main):
+- [x] L-W1 complex Direction computed as conjugated real limit (v0.7553)
+- [x] L-W2 Direction -> Complexes: values with I -> Indeterminate, essential singularities missed (v0.7553)
+- [ ] L-W3 series layer: prefactor depending on x (Re/Im/Conjugate/Abs) multiplied into 0/ComplexInfinity
+- [ ] L-W4 Abs[x^n/n]^(1/n) -> 1 (oo^0 trap at Infinity), numeric bases too
+- [ ] L-W5 (x^n)^(1/n) -> x (true Abs[x])
+- [ ] L-W6 multivariate: fixed-angle polar limit taken as proof
+- [ ] L-W7 L'Hospital returns an Interval
+- [ ] L-W8 squeeze bound for negative powers is a lower bound
+- [ ] L-W9 Gruntz SAFE list accepts Tan/Sec/Csc/Cot of divergent argument
+- [ ] L-W10 Exp[x](Sin[x]+1)/x: Bounded gives 0, Automatic Infinity
+- [x] L-W11 rational functions at ComplexInfinity -> Indeterminate (v0.7553)
+- [ ] L-W12 one-sided ArcTan branch-cut crossing off the real axis
+- [ ] L-W13 Limit[ArcTan[x], x->I] malformed + Less::nord leaks
+- [ ] L-W14 DiracDelta one-sided
+- [ ] L-H1/H2 (1+x)^(10^6) hangs
+Sum (worker branch, integrated by lead):
+- [ ] S-W1 bilateral Indeterminate  - [ ] S-W2/W3 machine precision (geometric, Coth)  - [ ] S-W4/W5 Assumptions / GC False
+- [ ] S-W6 multiple-sum conditions  - [ ] S-W7 Binomial[0,j] first term  - [ ] S-W8 hockey-stick 0^(-1-m)  - [ ] S-W9 0^(n-2)
+- [ ] S-W10 Hurwitz pole condition  - [ ] S-W11 -Infinity lower bound conditions  - [ ] S-W12 n=0 edge values
+- [ ] S-H1 degree>=5 rational hang  - [ ] S-L1 flint_mpoly_mat_rref / ss_rec leak
+Product (worker branch, integrated by lead):
+- [ ] P-W1 complex-s Euler  - [ ] P-W2 -Infinity bound / bilateral  - [ ] P-W3 BesselZero nu<=-1  - [ ] P-W4 |q|>=1 q-products
+- [ ] P-W5 Check[] leaks from the gate  - [ ] P-W6 E^(I/k) Indeterminate  - [ ] P-W7 wrong Product::div  - [ ] P-H1 NProduct hang
 
 # SumConvergence Methods (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
 - [x] M1 suboptions + GaussTest, BertrandTest(Depth), KummerTest(Sequence), CondensationTest(Sequence), ErmakoffTest

@@ -802,9 +802,8 @@ static void test_wp9_branch_cuts(void) {
     check("Limit[{Sqrt[z], Log[z]}, z -> -1, Direction -> Complexes]",
           "{Indeterminate, Indeterminate}");
 
-    /* Real-valued poles ignore the I/Complexes post-pass -- still a
-     * signed infinity or ComplexInfinity. */
-    check("Limit[1/(x-2), x -> 2, Direction -> I]", "ComplexInfinity");
+    /* Direction -> I is the ray x = 2 - I t: 1/(x-2) = I/t -> I Infinity. */
+    check("Limit[1/(x-2), x -> 2, Direction -> I]", "I Infinity");
 }
 
 /* ----------------------------------------------------------------- */
@@ -1502,9 +1501,46 @@ static void test_limit_partial_sums(void) {
     check("Limit[Sum[f[n], {n, 1, k}], k -> Infinity]", "Limit[Sum[f[n], {n, 1, k}], k -> Infinity]");
 }
 
+/* Adversarial review 2026-12-29, Limit W1/W2/W11: Direction -> d is the ray
+ * x = a - d t, t -> 0+ (no conjugation of a real limit); Complexes is every
+ * direction (rays that disagree -> Indeterminate, agreement only with a
+ * uniformity certificate); the point ComplexInfinity is x = 1/w, w -> 0 over
+ * Complexes.  Truths: substitute the ray and read the one-sided limit, e.g.
+ * Log[-1 + I t] -> I Pi, Exp[-1/(-I t)^2] = Exp[1/t^2] -> Infinity. */
+static void test_review_complex_direction(void) {
+    check("Limit[I + x, x -> 0, Direction -> I]", "I");
+    check("Limit[Exp[I x], x -> 1, Direction -> I]", "E^I");
+    check("Limit[x, x -> I, Direction -> -I]", "I");
+    check("Limit[Log[x], x -> -1, Direction -> -I]", "I Pi");
+    check("Limit[Sqrt[x], x -> -1, Direction -> -I]", "I");
+    check("Limit[Sqrt[x], x -> -4, Direction -> I]", "-2*I");
+    check("Limit[Sqrt[x], x -> -4, Direction -> 2 I]", "-2*I");
+    check("Limit[Exp[-1/x^2], x -> 0, Direction -> I]", "Infinity");
+    check("Limit[Abs[x]/x, x -> 0, Direction -> I]", "I");
+    check("Limit[Log[x] - Log[-x], x -> 0, Direction -> I]", "-I Pi");
+    check("Limit[Sqrt[x]/Sqrt[-x], x -> 0, Direction -> -I]", "I");
+    check("Limit[Log[x], x -> -1, Direction -> 1 - I]", "I Pi");
+    check("Limit[x^2, x -> 3, Direction -> 2]", "9");
+    check("Limit[1/x, x -> 0, Direction -> 2]", "-Infinity");
+    check("Limit[x + I, x -> 0, Direction -> Complexes]", "I");
+    check("Limit[Exp[I x], x -> 1, Direction -> Complexes]", "E^I");
+    check("Limit[Exp[-1/x^2], x -> 0, Direction -> Complexes]", "Indeterminate");
+    check("Limit[Exp[1/x], x -> 0, Direction -> \"Complexes\"]", "Indeterminate");
+    check("Limit[Sin[x]/x, x -> 0, Direction -> Complexes]", "1");
+    check("Limit[x Log[x], x -> 0, Direction -> Complexes]", "0");
+    /* All eight rays see the same side of the cut of Sqrt[-1 + x^8]; not a
+     * proof (the side changes between the rays), so it stays unevaluated. */
+    check("Limit[Sqrt[-1 + x^8], x -> 0, Direction -> Complexes]",
+          "Limit[Sqrt[-1 + x^8], x -> 0, Direction -> Complexes]");
+    check("Limit[(x^2 + 1)/(2 x^2 + 3), x -> ComplexInfinity]", "1/2");
+    check("Limit[x^3/(x^2 + 1), x -> ComplexInfinity]", "ComplexInfinity");
+    check("Limit[Exp[x], x -> ComplexInfinity]", "Indeterminate");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_review_complex_direction);
     TEST(test_limit_log_type_special_cut);
     TEST(test_limit_degenerate_constant_power);
     TEST(test_limit_complex_constant_base_at_infinity);

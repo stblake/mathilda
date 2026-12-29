@@ -725,28 +725,9 @@ static Expr* magnitude_upper_bound(Expr* e, Expr* x, bool var_abs) {
 /* provides the Direction-option parser.                                   */
 /* ---------------------------------------------------------------------- */
 
-/* True iff `e` is a literal imaginary unit or a purely imaginary constant
- * (e.g. I, 2 I, -I, Complex[0, k]). Such values as a Direction argument
- * select approach along the imaginary axis, which we currently route
- * through LIMIT_DIR_COMPLEX. */
-static bool is_imaginary_direction(Expr* e) {
-    if (is_sym(e, "I")) return true;
-    if (head_is(e, SYM_Complex) && e->data.function.arg_count == 2) {
-        Expr* re = e->data.function.args[0];
-        return (re->type == EXPR_INTEGER && re->data.integer == 0) ||
-               (re->type == EXPR_REAL && re->data.real == 0.0);
-    }
-    if (head_is(e, SYM_Times)) {
-        /* k * I, -I, etc. */
-        for (size_t i = 0; i < e->data.function.arg_count; i++) {
-            if (is_imaginary_direction(e->data.function.args[i])) return true;
-        }
-    }
-    return false;
-}
-
 /* Translate a user-facing Direction value to the internal direction tag.
  * Returns true on success; false for an unrecognised / symbolic value.    */
+static int lim_numeric_sign(Expr* v);   /* forward; consumes v */
 static bool parse_direction(Expr* dir, int* out) {
     if (!dir) { *out = LIMIT_DIR_TWOSIDED; return true; }
     /* Direction -> Automatic is the default: the same as no Direction. */
@@ -756,6 +737,8 @@ static bool parse_direction(Expr* dir, int* out) {
     if (is_sym(dir, "Complexes")) { *out = LIMIT_DIR_COMPLEX;   return true; }
     if (dir->type == EXPR_STRING) {
         if (strcmp(dir->data.string, "TwoSided")   == 0) { *out = LIMIT_DIR_TWOSIDED;  return true; }
+        if (strcmp(dir->data.string, "Reals")      == 0) { *out = LIMIT_DIR_REALS;     return true; }
+        if (strcmp(dir->data.string, "Complexes")  == 0) { *out = LIMIT_DIR_COMPLEX;   return true; }
         /* Mathematica sign convention: "FromAbove" == Direction -> -1,
          * "FromBelow" == Direction -> +1. Internally +1 = FromAbove,
          * -1 = FromBelow (so the math layer never has to remember the flip). */
@@ -767,11 +750,20 @@ static bool parse_direction(Expr* dir, int* out) {
         if (dir->data.integer == -1) { *out = LIMIT_DIR_FROMABOVE; return true; }
         if (dir->data.integer == +1) { *out = LIMIT_DIR_FROMBELOW; return true; }
     }
-    /* Imaginary direction (I, k I for positive k, Complex[0, positive]):
-     * approach the branch point from the upper half plane. Tagged with
-     * LIMIT_DIR_IMAGINARY so the branch-cut post-pass in builtin_limit
-     * can flip the imaginary part for Sqrt/Log etc. */
-    if (is_imaginary_direction(dir)) { *out = LIMIT_DIR_IMAGINARY; return true; }
+    /* Any other nonzero numeric d: Direction -> d approaches along the ray
+     * x = a - d t, t -> 0+ (so -1 is "FromAbove", +1 "FromBelow").  A real d
+     * is the one-sided limit of its sign; a non-real d is the ray limit
+     * (LIMIT_DIR_IMAGINARY, computed by limit_along_direction). */
+    if (expr_is_numeric_quantity(dir)) {
+        int im = lim_numeric_sign(mk_fn1("Im", expr_copy(dir)));
+        int re = lim_numeric_sign(mk_fn1("Re", expr_copy(dir)));
+        if (im == 0) {
+            if (re == 1)  { *out = LIMIT_DIR_FROMBELOW; return true; }
+            if (re == -1) { *out = LIMIT_DIR_FROMABOVE; return true; }
+            return false;                               /* d = 0 */
+        }
+        if (im == 1 || im == -1) { *out = LIMIT_DIR_IMAGINARY; return true; }
+    }
     return false;
 }
 
@@ -7464,20 +7456,6 @@ static bool contains_imaginary_unit(Expr* e) {
     return false;
 }
 
-/* Conjugate the imaginary part of a closed-form result. Mathilda's
- * `Conjugate` evaluator only folds for some forms (e.g. Complex[a, b]
- * literals) but leaves generic expressions like `I * Pi` unfolded, so
- * we implement this via ReplaceAll[I -> -I]. That substitution gives
- * exact complex-conjugation for any expression whose only non-real
- * content is the imaginary unit symbol, which covers Sqrt/Log branch
- * values at a negative real point. */
-static Expr* conjugate_imaginary(Expr* e) {
-    Expr* neg_i = mk_neg(mk_sym("I"));
-    Expr* rule = mk_fn2("Rule", mk_sym("I"), neg_i);
-    Expr* ra   = mk_fn2("ReplaceAll", expr_copy(e), rule);
-    return simp(ra);
-}
-
 /* True iff e contains an explicit Complex[] (the imaginary unit I is
  * Complex[0, 1]). */
 static bool contains_complex_atom(Expr* e) {
@@ -7630,6 +7608,163 @@ static Expr* dp_complex_direction_limit(Expr* f, Expr* x, Expr* point, Expr* d,
     return common;
 }
 
+/* ---------------------------------------------------------------------- */
+/* Complex directions                                                      */
+/*                                                                         */
+/* Direction -> d (d non-real) is the limit along the ray x = a - d t,      */
+/* t -> 0+: dp_ray_limit with -d.  Direction -> Complexes (and the point   */
+/* ComplexInfinity, reached as w -> 0 with x = 1/w) asks for the limit over */
+/* a whole punctured complex neighbourhood.  Finitely many rays cannot      */
+/* prove that: rays that disagree prove Indeterminate, but rays that agree  */
+/* prove the common value only when f is uniformly continuous in the angle */
+/* near the point, which cx_uniform certifies structurally.                */
+/* ---------------------------------------------------------------------- */
+
+/* Two ray limits are the same value: structurally, or by a difference that
+ * simplifies to 0.  Returns 1 equal, 0 provably different (a numeric
+ * nonzero difference, or one infinite and one finite), -1 undecided. */
+static int cx_same_value(Expr* a, Expr* b) {
+    if (expr_eq(a, b)) return 1;
+    bool ia = is_divergent(a), ib = is_divergent(b);
+    if (ia && ib) return 1;                 /* both infinite: |f| -> oo */
+    if (ia != ib) return 0;
+    Expr* d = simp(mk_fn1("Quiet", mk_fn1("Simplify",
+                   mk_fn2("Plus", expr_copy(a), mk_neg(expr_copy(b))))));
+    int r = -1;
+    if (d && is_lit_zero(d)) r = 1;
+    else if (d && expr_is_numeric_quantity(d)) {
+        Expr* ad = simp(mk_fn1("Abs", expr_copy(d)));
+        int sg = lim_numeric_sign(ad);
+        r = sg == 1 ? 0 : sg == 0 ? 1 : -1;
+    }
+    if (d) expr_free(d);
+    return r;
+}
+
+/* The limit of a subterm g at the point over the reals (two-sided); for the
+ * subterms cx_uniform accepts this equals the complex limit. Owned / NULL. */
+static Expr* cx_sub_limit(Expr* g, Expr* x, Expr* point, int method, const AssumeCtx* actx) {
+    LimitCtx c = { x, point, LIMIT_DIR_TWOSIDED, 1, method, actx };
+    return compute_limit(g, &c);
+}
+
+/* A value c that lies on the principal branch cut (-oo, 0) of Log and the
+ * non-integer powers, or might (a non-numeric value).  0 is the branch
+ * point and is handled by the caller. */
+static bool cx_maybe_on_cut(Expr* c) {
+    if (!expr_is_numeric_quantity(c)) return true;
+    int im = lim_numeric_sign(mk_fn1("Im", expr_copy(c)));
+    if (im != 0) return im == 2;
+    int re = lim_numeric_sign(mk_fn1("Re", expr_copy(c)));
+    return re != 1;
+}
+
+/* True when f, near the point, is built only from pieces whose limit over a
+ * complex neighbourhood is the limit along any one ray: rational operations,
+ * powers with an x-free exponent (off the cut, or a base tending to 0 or oo
+ * with Re p != 0), Log (same), and the meromorphic heads below with a finite
+ * argument limit.  Any other head -- a non-holomorphic Re/Abs/Conjugate, a
+ * transcendental function of a divergent argument (an essential
+ * singularity), a cut that the argument tends to -- is not certified. */
+static bool cx_uniform(Expr* e, Expr* x, Expr* point, int method, const AssumeCtx* actx, int depth) {
+    if (!e || free_of(e, x) || expr_eq(e, x)) return true;
+    if (e->type != EXPR_FUNCTION || depth > 12) return false;
+    size_t n = e->data.function.arg_count;
+    if (head_is(e, SYM_Plus) || head_is(e, SYM_Times)) {
+        for (size_t i = 0; i < n; i++)
+            if (!cx_uniform(e->data.function.args[i], x, point, method, actx, depth + 1)) return false;
+        return true;
+    }
+    bool is_pow = head_is(e, SYM_Power) && n == 2;
+    bool is_log = head_is(e, SYM_Log) && n == 1;
+    if (is_pow && free_of(e->data.function.args[1], x)) {
+        Expr* b = e->data.function.args[0];
+        Expr* p = e->data.function.args[1];
+        if (!cx_uniform(b, x, point, method, actx, depth + 1)) return false;
+        if (p->type == EXPR_INTEGER || p->type == EXPR_BIGINT) return true;
+        if (!expr_is_numeric_quantity(p)) return false;
+        Expr* L = cx_sub_limit(b, x, point, method, actx);
+        if (!L) return false;
+        bool ok;
+        if (is_lit_zero(L) || is_divergent(L)) {
+            int rp = lim_numeric_sign(mk_fn1("Re", expr_copy(p)));
+            ok = (rp == 1 || rp == -1) && !is_indeterminate(L);
+        } else {
+            ok = !cx_maybe_on_cut(L);
+        }
+        expr_free(L);
+        return ok;
+    }
+    if (is_log) {
+        Expr* g = e->data.function.args[0];
+        if (!cx_uniform(g, x, point, method, actx, depth + 1)) return false;
+        Expr* L = cx_sub_limit(g, x, point, method, actx);
+        if (!L) return false;
+        bool ok = !is_indeterminate(L) &&
+                  (is_lit_zero(L) || is_divergent(L) || !cx_maybe_on_cut(L));
+        expr_free(L);
+        return ok;
+    }
+    /* Meromorphic in their argument: a finite argument limit keeps f
+     * meromorphic at the point (a pole is then |f| -> oo uniformly). */
+    static const char* const mero[] = { "Exp", "Sin", "Cos", "Tan", "Cot", "Sec", "Csc",
+        "Sinh", "Cosh", "Tanh", "Coth", "Sech", "Csch", NULL };
+    bool m = false;
+    for (int k = 0; mero[k]; k++) if (head_name_is(e, mero[k], 1)) { m = true; break; }
+    if (is_pow) {                       /* b^g, g depending on x: Exp[g Log[b]] */
+        Expr* t = mk_fn1("Exp", mk_times(expr_copy(e->data.function.args[1]),
+                                         mk_fn1("Log", expr_copy(e->data.function.args[0]))));
+        bool ok = cx_uniform(t, x, point, method, actx, depth + 1);
+        expr_free(t);
+        return ok;
+    }
+    if (!m) return false;
+    Expr* g = e->data.function.args[0];
+    if (!cx_uniform(g, x, point, method, actx, depth + 1)) return false;
+    Expr* L = cx_sub_limit(g, x, point, method, actx);
+    bool ok = L && !is_divergent(L);
+    if (L) expr_free(L);
+    return ok;
+}
+
+/* Direction -> Complexes at a finite point: eight rays, then the
+ * uniformity certificate.  NULL when undecided. */
+static Expr* limit_complexes(Expr* f, Expr* x, Expr* point, int method, const AssumeCtx* actx) {
+    static const int ray_re[8] = { 1, -1, 0, 0, 1, -1, 1, -1 };
+    static const int ray_im[8] = { 0, 0, 1, -1, 1, 1, -1, -1 };
+    Expr* common = NULL;
+    bool undecided = false;
+    for (int i = 0; i < 8; i++) {
+        Expr* di = simp(mk_fn2("Complex", mk_int(ray_re[i]), mk_int(ray_im[i])));
+        Expr* r = dp_ray_limit(f, x, point, di, method, actx);
+        expr_free(di);
+        if (!r) { undecided = true; continue; }
+        if (is_indeterminate(r)) { if (common) expr_free(common); return r; }
+        if (!common) { common = r; continue; }
+        int same = cx_same_value(common, r);
+        expr_free(r);
+        if (same == 0) { expr_free(common); return mk_sym("Indeterminate"); }
+        if (same < 0) undecided = true;
+    }
+    if (!common) return NULL;
+    if (undecided || !cx_uniform(f, x, point, method, actx, 0)) { expr_free(common); return NULL; }
+    if (is_divergent(common)) { expr_free(common); return mk_sym("ComplexInfinity"); }
+    return common;
+}
+
+/* The point ComplexInfinity (or any complex-direction limit at an infinite
+ * point taken over all directions): x = 1/w, w -> 0 over Complexes. */
+static Expr* limit_at_complex_infinity(Expr* f, Expr* x, int method, const AssumeCtx* actx) {
+    Expr* w = mk_sym("$LimitW$");
+    Expr* g = subst_eval(f, x, mk_fn2("Power", expr_copy(w), mk_int(-1)));
+    Expr* zero = mk_int(0);
+    Expr* r = g ? limit_complexes(g, w, zero, method, actx) : NULL;
+    if (r && expr_contains(r, w)) { expr_free(r); r = NULL; }
+    if (g) expr_free(g);
+    expr_free(zero); expr_free(w);
+    return r;
+}
+
 static Expr* builtin_limit_impl(Expr* res) {
     /* Contract: the evaluator frees `res` on a non-NULL return (see
      * src/eval.c); we must not free it ourselves. Return NULL to leave
@@ -7726,62 +7861,38 @@ static Expr* builtin_limit_impl(Expr* res) {
         }
         Expr *var = NULL, *point = NULL;
         if (!split_rule(spec, &var, &point)) goto cleanup;
-        /* Compute the base (principal-branch) limit first. The complex
-         * directions (LIMIT_DIR_IMAGINARY, LIMIT_DIR_COMPLEX) are
-         * routed through LIMIT_DIR_TWOSIDED for the analytic layers --
-         * they mostly only affect the branch-cut post-pass below, not
-         * the series / L'Hospital computation itself. */
-        /* A degenerate constant power off the real line: the side sign of
-         * Re e along the complex approach decides it, so it is taken along
-         * rays x = a + d s, s -> 0+ (see dp_complex_direction_limit). */
-        if ((dir == LIMIT_DIR_IMAGINARY || dir == LIMIT_DIR_COMPLEX) &&
-            var->type == EXPR_SYMBOL && !is_divergent(point) && free_of(point, var) &&
-            dp_find(f, var)) {
-            out = dp_complex_direction_limit(f, var, point,
-                                             dir == LIMIT_DIR_IMAGINARY ? dir_opt : NULL,
-                                             method, actx);
+        /* A degenerate constant power under Complexes: its own ray test with
+         * a local-constancy certificate (see dp_complex_direction_limit). */
+        if (dir == LIMIT_DIR_COMPLEX && var->type == EXPR_SYMBOL && !is_divergent(point) &&
+            free_of(point, var) && dp_find(f, var)) {
+            out = dp_complex_direction_limit(f, var, point, NULL, method, actx);
             goto cleanup;
         }
-        int inner_dir = dir;
-        if (inner_dir == LIMIT_DIR_IMAGINARY || inner_dir == LIMIT_DIR_COMPLEX) {
-            inner_dir = LIMIT_DIR_TWOSIDED;
+        /* Direction -> d, d non-real: the ray x = a - d t, t -> 0+. */
+        if (dir == LIMIT_DIR_IMAGINARY) {
+            if (var->type != EXPR_SYMBOL || is_divergent(point) || !free_of(point, var))
+                goto cleanup;
+            Expr* md = simp(mk_neg(expr_copy(dir_opt)));
+            out = dp_ray_limit(f, var, point, md, method, actx);
+            expr_free(md);
+            goto cleanup;
         }
-        LimitCtx ctx = { var, point, inner_dir, 0, method, actx };
-        Expr* base = compute_limit(f, &ctx);
-        if (!base) goto cleanup;
-
-        /* Branch-cut post-pass:
-         *   Direction -> I        flips the imaginary part (the "other"
-         *                         branch of Sqrt/Log at z = negative real)
-         *   Direction -> Complexes returns Indeterminate when the base
-         *                         result has a non-zero imaginary part
-         *                         (the radial limit disagrees between
-         *                         approach directions on either side of
-         *                         the branch cut). Poles continue to
-         *                         return ComplexInfinity via Layer 2. */
-        if (dir == LIMIT_DIR_IMAGINARY && contains_imaginary_unit(base)) {
-            out = conjugate_imaginary(base);
-            expr_free(base);
+        /* The point ComplexInfinity is approached from every direction. */
+        if (is_complex_infinity(point) && var->type == EXPR_SYMBOL) {
+            out = limit_at_complex_infinity(f, var, method, actx);
             goto cleanup;
         }
         if (dir == LIMIT_DIR_COMPLEX) {
-            /* Radial approach interpretation: any pole is ComplexInfinity
-             * regardless of parity, and a branch-point value that picked
-             * up an imaginary part is Indeterminate. Finite real results
-             * pass through unchanged (they are the same from every
-             * complex approach direction). */
-            if (is_infinity_sym(base) || is_neg_infinity(base)) {
-                expr_free(base);
-                out = mk_sym("ComplexInfinity");
+            if (var->type != EXPR_SYMBOL || !free_of(point, var)) goto cleanup;
+            if (is_divergent(point)) {
+                out = limit_at_complex_infinity(f, var, method, actx);
                 goto cleanup;
             }
-            if (contains_imaginary_unit(base) && !is_complex_infinity(base)) {
-                expr_free(base);
-                out = mk_sym("Indeterminate");
-                goto cleanup;
-            }
+            out = limit_complexes(f, var, point, method, actx);
+            goto cleanup;
         }
-        out = base;
+        LimitCtx ctx = { var, point, dir, 0, method, actx };
+        out = compute_limit(f, &ctx);
         goto cleanup;
     }
 
