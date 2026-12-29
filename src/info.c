@@ -4558,8 +4558,8 @@ void info_init(void) {
         "\topen as given is also searched for along $Path.");
     symtab_set_docstring("$Path",
         "$Path is the list of directories (strings) that Get and Needs search, in\n"
-        "order, for a relative file name or a package context. Default {\".\"};\n"
-        "extend it with AppendTo[$Path, \"dir\"].");
+        "order, for a relative file name or a package context. Default\n"
+        "{\".\", $UserBaseDirectory, $BaseDirectory}; extend it with AppendTo[$Path, \"dir\"].");
     symtab_set_docstring("Needs",
         "Needs[\"context`\"]\n"
         "\tloads the package for context` with Get[\"context`\"] unless context` is\n"
@@ -4849,12 +4849,16 @@ void info_init(void) {
         "\tgives the base directory in which system-wide files to be loaded by Mathilda are\n"
         "\tconventionally placed (configuration files, packages, kernel init files), as a string:\n"
         "\t/Library/Mathilda on macOS, /usr/share/Mathilda on Unix, %PROGRAMDATA%\\Mathilda on\n"
-        "\tWindows. The MATHILDA_BASE environment variable overrides it.");
+        "\tWindows. The MATHILDA_BASE environment variable overrides it. Its folders\n"
+        "\tApplications, Autoload and Kernel are created at startup when permitted, and\n"
+        "\tKernel/init.m is evaluated each time Mathilda starts.");
     symtab_set_docstring("$UserBaseDirectory",
         "$UserBaseDirectory\n"
         "\tgives the base directory in which user-specific files to be loaded by Mathilda are\n"
         "\tconventionally placed, as a string: ~/Library/Mathilda on macOS, ~/.Mathilda on Unix,\n"
-        "\t%APPDATA%\\Mathilda on Windows. The MATHILDA_USERBASE environment variable overrides it.");
+        "\t%APPDATA%\\Mathilda on Windows. The MATHILDA_USERBASE environment variable overrides it.\n"
+        "\tIts folders Applications, Autoload and Kernel are created at startup, and\n"
+        "\tKernel/init.m is evaluated each time Mathilda starts, after that of $BaseDirectory.");
     symtab_set_docstring("$PreferencesDirectory",
         "$PreferencesDirectory\n"
         "\tgives the directory in which user preferences for Mathilda are stored, as a string:\n"

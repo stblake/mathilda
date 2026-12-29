@@ -5,6 +5,7 @@
 
 #include "regex_common.h"
 #include "expr.h"
+#include "files.h"
 #include "parse.h"
 #include "print.h"
 #include "part.h"
@@ -1412,6 +1413,60 @@ static char* dialog_read_stdin(const char* prompt, void* ctx) {
     return line;
 }
 
+/* Create what is missing under $BaseDirectory and, unless `system_only`, under
+ * $UserBaseDirectory.  Failure is silent: an ordinary user cannot write to the
+ * system-wide directory. */
+static void create_base_directories(bool system_only) {
+    char* base = mathilda_base_directory();
+    char* user = system_only ? NULL : mathilda_user_base_directory();
+    (void)mathilda_create_base_tree(base);
+    (void)mathilda_create_base_tree(user);
+    free(base);
+    free(user);
+}
+
+/* Evaluate <base>/Kernel/init.m, if it can be read.  Like a mod, it cannot end
+ * the session: an abort, an uncaught Throw or Quit[] stops only this file. */
+static void run_user_init_file(const char* base) {
+    char* path = base ? mathilda_init_file(base) : NULL;
+    if (!path) return;
+    (void)eval_take_top_abort();   /* clear any stale flags */
+    (void)eval_take_top_throw();
+    int opened = 0;
+    Expr* r = mathilda_run_file(path, &opened);
+    mth_block_graveyard_flush();   /* top-level boundary: nothing in flight */
+    if (r) expr_free(r);
+    const char* why = NULL;
+    if (eval_take_top_abort()) why = "was aborted";
+    if (eval_take_top_throw()) why = "was stopped by an uncaught Throw";
+    if (mth_quit_requested()) { mth_quit_cancel(); why = "called Quit[], ignored"; }
+    if (why) fprintf(stderr, "%s %s; the session continues.\n", path, why);
+    free(path);
+}
+
+/* The system-wide initialization file, then the user's, which can override it.
+ * In pipe mode stdout is the protocol channel, so anything the files print goes
+ * to stderr instead. */
+static void run_user_init_files(int pipe_mode) {
+    char* base = mathilda_base_directory();
+    char* user = mathilda_user_base_directory();
+    int saved_out = -1;
+    if (pipe_mode) {
+        fflush(stdout);
+        saved_out = dup(fileno(stdout));
+        if (saved_out >= 0) (void)dup2(fileno(stderr), fileno(stdout));
+    }
+    run_user_init_file(base);
+    if (user && !(base && strcmp(base, user) == 0)) run_user_init_file(user);
+    if (saved_out >= 0) {
+        fflush(stdout);
+        (void)dup2(saved_out, fileno(stdout));
+        close(saved_out);
+    }
+    free(base);
+    free(user);
+}
+
 static void print_usage(FILE* out, const char* prog) {
     fprintf(out,
         "Mathilda " MATHILDA_VERSION_STRING " - a small, open source computer algebra system.\n"
@@ -1420,6 +1475,11 @@ static void print_usage(FILE* out, const char* prog) {
         "\n"
         "  -file <path>    evaluate every expression in <path>, then exit\n"
         "  -h, --help      show this message and exit\n"
+        "  --create-directories\n"
+        "                  create the $BaseDirectory and $UserBaseDirectory folders, as\n"
+        "                  every start does, and exit\n"
+        "  --create-base-directory\n"
+        "                  the same for the system-wide $BaseDirectory only\n"
         "  -v, --version   print version information and exit\n"
         "\n"
         "A bare <file> argument is equivalent to -file <file>. With no file,\n"
@@ -1442,6 +1502,10 @@ int main(int argc, char** argv) {
             script = argv[++i];
         } else if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             print_usage(stdout, prog);
+            return 0;
+        } else if (strcmp(arg, "--create-directories") == 0 ||
+                   strcmp(arg, "--create-base-directory") == 0) {
+            create_base_directories(strcmp(arg, "--create-base-directory") == 0);
             return 0;
         } else if (strcmp(arg, "-v") == 0 || strcmp(arg, "--version") == 0) {
             printf("%s\n", mathilda_version());
@@ -1486,6 +1550,10 @@ int main(int argc, char** argv) {
      * cannot be located the loader prints a LoadModule::nofile diagnostic —
      * far better than the previous silent load of a non-functional kernel. */
     mathilda_load_module("init.m");
+
+    /* The base directories and the user's own initialization files. */
+    create_base_directories(false);
+    run_user_init_files(pipe_mode);
 
     /* Where Dialog[] reads its lines: the terminal (readline) when there is
      * one, a script's stdin under -file, and nowhere in pipe mode, where stdin

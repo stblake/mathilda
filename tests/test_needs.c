@@ -99,7 +99,7 @@ static void setup_scratch(void) {
 
 static void test_initial_state(void) {
     /* Run before setup_scratch, so $Path still has its default. */
-    assert_eval_eq("$Path", "{\".\"}", 0);
+    assert_eval_eq("$Path === {\".\", $UserBaseDirectory, $BaseDirectory}", "True", 0);
     assert_eval_eq("$ContextAliases", "<||>", 0);
     assert_eval_eq("Head[$ContextAliases]", "Association", 0);
     /* The bootstrap's FullSimplify package is a kernel package: loaded (so

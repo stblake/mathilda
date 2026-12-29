@@ -88,6 +88,12 @@ def base_env(home, term="xterm-256color", extra=None, drop=()):
     return env
 
 
+def home_files(home):
+    """What a run left in $HOME, apart from $UserBaseDirectory, which every
+    start creates (~/.Mathilda; ~/Library/Mathilda on macOS)."""
+    return [f for f in os.listdir(home) if f not in (".Mathilda", "Library")]
+
+
 def argv(args):
     return WRAPPER + [BIN] + list(args)
 
@@ -433,7 +439,7 @@ def invariance_file_tty(tmp):
     check(b"\x1b" not in out + err, "escape sequence in -file output on a tty")
     compare("file_basic.stdout", normalise(out))
     compare("file_basic.stderr", normalise(err.replace(path.encode(), b"SCRIPT")))
-    check(os.listdir(home) == [], "-file created files in $HOME: %r" % os.listdir(home))
+    check(home_files(home) == [], "-file created files in $HOME: %r" % home_files(home))
 
 
 # An unwind that reaches the top level of a -file script ends the script, as
@@ -815,7 +821,7 @@ def history_disabled(tmp):
         quit_session(s)
     finally:
         s.close()
-    check(os.listdir(tmp) == [], "files created with history disabled: %r" % os.listdir(tmp))
+    check(home_files(tmp) == [], "files created with history disabled: %r" % home_files(tmp))
 
 
 @case
