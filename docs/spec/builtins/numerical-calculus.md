@@ -3551,6 +3551,94 @@ objects where the node polynomial is not solvable), machine numbers for
 combination at the working precision, conditions B(s), C(s) / D(s) solved at that
 precision).
 
+### Problems with their own numerics (method of lines, finite elements)
+The vectorised method of lines and the finite-element time integration hand NDSolve
+their own right-hand side and their own sparse Jacobian. Every time integrator applies
+to them, the stiff family included (BDF, NDF, Radau, ImplicitRungeKutta in every
+family, LSODA, VODE, Adams, the linearly implicit methods, StiffnessSwitching), with
+its own step control and its own Jacobian and LU reuse. The classic implicit steppers
+that used to stand in for these problems are gone.
+
+The iteration matrix is factored according to its pattern:
+
+- **Narrow pattern** (a 1-D grid with Dirichlet, Neumann or Robin ends): a band LU.
+- **Wider pattern** (a periodic grid, a 2-D grid, a mesh): a sparse factor.
+  - A symmetric positive definite matrix whose unknowns lie in the plane (finite
+    elements at a real shift) gets the nested-dissection Cholesky.
+  - Otherwise UMFPACK, when it is linked.
+  - Otherwise a band LU after a reverse Cuthill-McKee renumbering.
+- **Real and complex shifts** are both supported, so Radau and the implicit Runge-Kutta
+  families run on these problems.
+
+**Finite elements** are given in mass-matrix form, B y' = g(t, y), and the matrix
+factored is a B - dg/dy. The dense M^-1 K is never formed.
+
+- **First order**, m1 M U' + K U = F: B = m1 M.
+- **Second order**: y = (U, V), B = diag(I, m2 M). The integrators factor the Schur
+  complement on V, a^2 m2 M + a m1 M + K. This matrix is half the size, and symmetric
+  positive definite at a real shift.
+- **Internal`NDSolveStatistics[]** reports "Jacobian" -> "Sparse" for the method of
+  lines and "SparseMass" for finite elements.
+
+**Defaults:**
+
+- **A MethodOfLines spec without an inner Method.** Method -> {"MethodOfLines",
+  "SpatialDiscretization" -> ...} with no inner Method is Automatic, and the stiffness
+  watchdog is armed.
+
+- **AccuracyGoal.** For a PDE (the method of lines and finite elements), AccuracyGoal ->
+  Automatic is WorkingPrecision/2, the reference's Automatic. It is not the
+  machine-precision floor that the ODE front end uses by default.
+  - **Why.** A grid function has components at rounding level: the tails of a soliton,
+    a decayed mode. An absolute floor of 1e-16 demands relative accuracy on that noise.
+    KdV on 1537 points took 8615 Radau steps for the answer that 252 steps give.
+  - **The spatial grid** is still chosen with the front end's goals, so the grid is the
+    same as before.
+- **Time integrator.** The method of lines keeps its choice of time integrator: BDF for
+  a parabolic problem, and Automatic (explicit, with the stiffness watchdog) otherwise.
+  Finite elements default to BDF at first order and to the explicit default at second
+  order.
+
+### Automatic: the stiffness watchdog (addition)
+**The eigenvalue estimate.** The watchdog estimates the dominant eigenvalue from two
+consecutive power-iteration checks. The fit J^2 v0 = alpha J v0 + beta v0 is the
+characteristic polynomial of the dominant mode or modes: a complex pair has |lambda| =
+sqrt(-beta) and Re lambda = alpha/2. Unlike the Rayleigh quotient, this estimate holds
+for a non-normal Jacobian; for example, u'' = -w^2 u has J = [[0, 1], [-w^2, 0]].
+
+**When a step counts as stiff.** A step is stability-limited in any of three cases:
+
+- h|lambda| exceeds the real-axis boundary, about 3.
+- A real decaying mode is far past its decay time: h|lambda| > 1.5 with Re lambda <
+  -|lambda|/2.
+- **(New)** The dominant mode lies near the imaginary axis (|Re lambda| < |lambda|/2),
+  h|lambda| > 0.25, and the mode is much faster than the solution moves: |lambda| >
+  50 |f|/|y|.
+  - This is the case of dispersive semi-discretisations (KdV's u_xxx) and of
+    oscillatory modes that are never excited.
+  - The explicit pairs are stable only to h|lambda| ~ 1 on the imaginary axis; for
+    Dormand-Prince 5(4), |R(iy)| > 1 past y ~ 0.95.
+  - A plain oscillator, where |lambda| ~ |f|/|y|, is never flagged.
+
+**The stiff method.** When the watchdog fires, it hands over to Radau if the dominant
+spectrum is oscillatory (Radau is A-stable; BDF of order 3 to 5 is unstable near the
+imaginary axis), and to BDF otherwise. Internal`NDSolveStatistics[] reports "Method" ->
+"Automatic/Radau" or "Automatic/BDF". StiffnessSwitching with its default stiff method
+makes the same choice at its switch.
+
+**Examples:**
+
+- **KdV, the dispersive case.** u_t + 6 u u_x + u_xxx = 0, u(0, x) = 2 Sech[x]^2,
+  periodic on [-15, 15], at default settings. It switches to Radau after a few dozen
+  explicit steps and finishes in about 260 steps in total (0.36 s). Before, it ran
+  441,595 explicit steps without finishing in 120 s.
+  - The answer, u(1, 2) = 0.1413018, matches the exact 2 Sech[-2]^2 = 0.1413016.
+  - The reference's default answer is 0.1417811. Its grid has 441 points against
+    Mathilda's 1537, and the reference's Automatic for this problem is LSODA (731
+    steps).
+- **The stiff oscillator.** u'' + 10^6 u = Cos[t], started on the slow solution, switches
+  to Radau. Before, it took 247,923 explicit steps.
+
 ### Explicit methods (machine precision)
 
 All explicit one-step methods share one driver (`src/numerical_calculus/ndsolve_rk.c`):
@@ -3687,6 +3775,12 @@ variable-order (1–5); Adams is adaptive variable-step but capped at order 2. W
   the live choice instead of being continued (the reference gives `y[3] = 0.25` for
   `y' == If[y > 0, -Sqrt[y], 0], y[0] == 1`; the solution is 0). `NDSolve`DiscontinuityStatistics[]`
   is a Mathilda extension.
+- **KdV accuracy.** On the default KdV, Mathilda's answer is exact to 2e-7 and the
+  reference's is off by 4.8e-4, because the automatic spatial grids differ (1537 points
+  against 441).
+- **BDF on dispersive problems.** BDF (like scipy's BDF) needs very small steps here:
+  KdV at 441 points takes 19,758 steps, against scipy's 24,199. Radau takes 271 steps,
+  against scipy's 272. Under Automatic, the watchdog chooses Radau for such problems.
 
 ### Examples
 
