@@ -1600,6 +1600,11 @@ static void test_review_limit_batch2(void) {
     check("Limit[x^2/(x + Sin[x]), x -> Infinity]", "Infinity");
     check("Limit[Sin[x]/(x + Cos[x]), x -> Infinity]", "0");
     check_held("Limit[1/(x Sin[x] + 1/x), x -> Infinity]");
+    /* a positive constant lower bound still squeezes: |2 + Sin[x]| >= 1 */
+    check("Limit[1/(x (2 + Sin[x])), x -> Infinity]", "0");
+    /* a bounded prefactor with no limit times a vanishing series */
+    check("Limit[Abs[Sin[x]]/x, x -> Infinity]", "0");
+    check("Limit[x Abs[Sin[1/x]], x -> 0]", "0");
     check_held("Limit[x/(x^2 Sin[x]^2 + 1), x -> Infinity]");
     check_held("Limit[Exp[-x] Sec[x], x -> Infinity]");
     check_held("Limit[Exp[-x]/Sin[x], x -> Infinity]");

@@ -671,6 +671,55 @@ static bool contains_bounded_head(Expr* e) {
     return false;
 }
 
+/* A positive numeric constant L with |e| >= L wherever e is real (Sin and
+ * Cos of a real argument), or NULL: a sum c + r with |c| greater than the
+ * numeric bound of r, and products / positive powers of such. */
+static int lim_numeric_sign(Expr* v);
+static Expr* magnitude_const_lower_bound(Expr* e, Expr* x) {
+    if (!e) return NULL;
+    if (free_of(e, x)) {
+        if (!expr_is_numeric_quantity(e)) return NULL;
+        Expr* a = simp(mk_fn1("Abs", expr_copy(e)));
+        if (lim_numeric_sign(expr_copy(a)) == 1) return a;
+        expr_free(a);
+        return NULL;
+    }
+    if (head_is(e, SYM_Plus)) {
+        Expr* c = mk_int(0); Expr* rest = mk_int(0);
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            Expr* t = e->data.function.args[i];
+            if (free_of(t, x)) c = mk_fn2("Plus", c, expr_copy(t));
+            else rest = mk_fn2("Plus", rest, expr_copy(t));
+        }
+        c = simp(c); rest = simp(rest);
+        Expr* br = magnitude_upper_bound(rest, x, true);
+        expr_free(rest);
+        Expr* out = NULL;
+        if (br && free_of(br, x) && expr_is_numeric_quantity(br) && expr_is_numeric_quantity(c)) {
+            Expr* d = simp(mk_fn2("Plus", mk_fn1("Abs", expr_copy(c)), mk_neg(expr_copy(br))));
+            if (lim_numeric_sign(expr_copy(d)) == 1) out = d; else expr_free(d);
+        }
+        if (br) expr_free(br);
+        expr_free(c);
+        return out;
+    }
+    if (head_is(e, SYM_Times)) {
+        Expr* p = mk_int(1);
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            Expr* l = magnitude_const_lower_bound(e->data.function.args[i], x);
+            if (!l) { expr_free(p); return NULL; }
+            p = simp(mk_times(p, l));
+        }
+        return p;
+    }
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2 &&
+        e->data.function.args[1]->type == EXPR_INTEGER && e->data.function.args[1]->data.integer > 0) {
+        Expr* l = magnitude_const_lower_bound(e->data.function.args[0], x);
+        return l ? simp(mk_fn2("Power", l, expr_copy(e->data.function.args[1]))) : NULL;
+    }
+    return NULL;
+}
+
 static Expr* magnitude_upper_bound(Expr* e, Expr* x, bool var_abs) {
     if (!e) return mk_int(0);
     if (free_of(e, x)) return mk_fn1("Abs", expr_copy(e));
@@ -689,6 +738,9 @@ static Expr* magnitude_upper_bound(Expr* e, Expr* x, bool var_abs) {
     if (head_is(e, SYM_Sin) || head_is(e, SYM_Cos) || head_is(e, SYM_Tanh)) {
         return mk_int(1);
     }
+    /* |Abs[g]| = |g|. */
+    if (head_is(e, SYM_Abs) && e->data.function.arg_count == 1)
+        return magnitude_upper_bound(e->data.function.args[0], x, var_abs);
     if (head_is(e, SYM_ArcTan) || head_is(e, SYM_ArcCot)) {
         return mk_fn2("Times", mk_fn2("Power", mk_int(2), mk_int(-1)),
                                mk_sym("Pi"));
@@ -740,6 +792,12 @@ static Expr* magnitude_upper_bound(Expr* e, Expr* x, bool var_abs) {
             if (expr_eq(base, x))
                 return simp(mk_fn2("Power", var_abs ? mk_fn1("Abs", expr_copy(base))
                                                     : expr_copy(base), mk_int(n)));
+            /* A positive constant LOWER bound on |base| does give one:
+             * |2 + Sin[x]| >= 1, so |(2 + Sin[x])^-1| <= 1. */
+            {
+                Expr* lb = magnitude_const_lower_bound(base, x);
+                if (lb) return simp(mk_fn2("Power", lb, mk_int(n)));
+            }
             return simp(mk_fn2("Power", mk_fn1("Abs", expr_copy(base)), mk_int(n)));
         }
         /* Exp[bounded]: bound by E. */
@@ -1596,19 +1654,28 @@ static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
      * analytic and are pulled out whole) is not a constant: multiplying it
      * into a 0 or ComplexInfinity read off the series folds Re[1/t] 0 to 0. */
     Expr* pf_limit = NULL;      /* the prefactor's own limit when it mentions x */
+    bool pf_bounded_only = false; /* a bounded prefactor with no limit */
     if (prefactor && expr_contains(prefactor, ctx->x)) {
         LimitCtx sub = *ctx; sub.depth += 1; sub.method = LIMIT_M_AUTOMATIC;
         pf_limit = compute_limit(prefactor, &sub);
         if (!pf_limit || is_indeterminate(pf_limit) || expr_contains(pf_limit, ctx->x) ||
             contains_head_symbol(pf_limit, SYM_Interval)) {
             if (pf_limit) expr_free(pf_limit);
+            /* No limit, but bounded (|Abs[Sin[1/t]]| <= 1): stands in as the
+             * bound, and only a vanishing series makes a product limit. */
+            Expr* b = magnitude_upper_bound(prefactor, ctx->x, true);
+            bool bounded = b && free_of(b, ctx->x) && expr_is_numeric_quantity(b) && !is_divergent(b);
+            if (b) expr_free(b);
             expr_free(prefactor);
-            return NULL;
+            if (!bounded) return NULL;
+            prefactor = NULL;
+            pf_bounded_only = true;
+        } else {
+            expr_free(prefactor);
+            prefactor = pf_limit;
         }
         /* From here on the prefactor stands for its limit; the product rule
          * at apply_prefactor refuses 0 times an infinity. */
-        expr_free(prefactor);
-        prefactor = pf_limit;
     }
 
     if (!head_is(sd, SYM_SeriesData) || sd->data.function.arg_count != 6) {
@@ -1715,7 +1782,7 @@ static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
         if (leading_num == 0) {
             LimitCtx sub = *ctx; sub.depth += 1;
             Expr* lim_c = compute_limit(leading_coef, &sub);
-            if (lim_c && !expr_contains(lim_c, ctx->x)) {
+            if (lim_c && !expr_contains(lim_c, ctx->x) && !(pf_bounded_only && !is_lit_zero(lim_c))) {
                 expr_free(leading_coef);
                 if (prefactor) lim_c = simp(mk_times(prefactor, lim_c));
                 return lim_c;
@@ -1831,6 +1898,12 @@ static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
     }
 
 apply_prefactor:
+    if (pf_bounded_only) {
+        /* bounded times a series tending to 0 is 0; anything else unknown */
+        if (result && is_lit_zero(result)) return result;
+        if (result) expr_free(result);
+        return NULL;
+    }
     if (prefactor) {
         /* A prefactor that was a limit (pf_limit): 0 times an infinity is no
          * product rule. */

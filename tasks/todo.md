@@ -24,7 +24,7 @@ Limit (lead, on main):
 - [x] L-W5 (x^n)^(1/n) -> x (true Abs[x]) (v0.7554: now held; Abs[x] not derived for a complex parameter)
 - [x] L-W6 multivariate: fixed-angle polar limit taken as proof (v0.7554: rational certified/refuted; non-rational only refuted by axis curves -- open: Limit[x y Sin[1/x], {x,y}->{0,0}] is Indeterminate, truth 0, pre-existing)
 - [x] L-W7 L'Hospital returns an Interval (v0.7554 held; v0.7555 value 1 by the dominant-term quotient rule)
-- [x] L-W8 squeeze bound for negative powers is a lower bound (v0.7554)
+- [x] L-W8 squeeze bound for negative powers is a lower bound (v0.7554; v0.7570 restores 1/(x (2 + Sin[x])) -> 0 via a constant lower bound)
 - [x] L-W9 Gruntz SAFE list accepts Tan/Sec/Csc/Cot of divergent argument (v0.7554)
 - [x] L-W10 Exp[x](Sin[x]+1)/x: Bounded gives 0, Automatic Infinity (v0.7554)
 - [x] L-W11 rational functions at ComplexInfinity -> Indeterminate (v0.7553)
@@ -33,13 +33,36 @@ Limit (lead, on main):
 - [x] L-W14 DiracDelta one-sided (v0.7554)
 - [x] L-H1/H2 (1+x)^(10^6) hangs (v0.7554)
 Sum (worker branch, integrated by lead):
-- [ ] S-W1 bilateral Indeterminate  - [ ] S-W2/W3 machine precision (geometric, Coth)  - [ ] S-W4/W5 Assumptions / GC False
-- [ ] S-W6 multiple-sum conditions  - [ ] S-W7 Binomial[0,j] first term  - [ ] S-W8 hockey-stick 0^(-1-m)  - [ ] S-W9 0^(n-2)
-- [ ] S-W10 Hurwitz pole condition  - [ ] S-W11 -Infinity lower bound conditions  - [ ] S-W12 n=0 edge values
-- [ ] S-H1 degree>=5 rational hang  - [ ] S-L1 flint_mpoly_mat_rref / ss_rec leak
+- [x] S-W1 bilateral Indeterminate (v0.7556: held; theta/Csch closed forms are a gap)
+- [x] S-W2/W3 machine precision, geometric and Coth (v0.7557)
+- [x] S-W4 GenerateConditions False returned unconditioned (already fixed at v0.7552, verified)
+- [x] S-W5 Assumptions ignored (v0.7556; open: under Assuming[...] the held Sum is re-evaluated after the assumptions are gone and closes)
+- [x] S-W6 multiple-sum conditions (already fixed at v0.7552, verified)
+- [x] S-W7 Binomial[0,j] first term (v0.7558: held; natural-start closed form is a gap)
+- [x] S-W8 hockey-stick 0^(-1-m) (v0.7558: held; Binomial[n+1,m+1] not produced)
+- [x] S-W9 0^(n-2) Kronecker (v0.7558: KroneckerDelta)
+- [x] S-W10 Hurwitz pole condition (v0.7556, under GenerateConditions; plain Zeta[2,a] stays generic)
+- [x] S-W11 -Infinity lower bound conditions (v0.7556)
+- [x] S-W12 n=0 edge values (v0.7558: KroneckerDelta patches)
+- [x] S-H1 degree>=5 rational hang (v0.7559: RootSum of digammas)
+- [ ] S-H2 N[Sum] of a held slowly convergent series (not touched)
+- [x] S-L1 flint_mpoly_mat_rref leak (v0.7560; ~3 KB remains in builtin_linearsolve / flint_mpoly_is_zero after a timeout)
+- [ ] S-robustness: $RecursionLimit::reclim on (-1)^k k! E^k/k^k; Method -> "Bogus" silent (open)
 Product (worker branch, integrated by lead):
-- [ ] P-W1 complex-s Euler  - [ ] P-W2 -Infinity bound / bilateral  - [ ] P-W3 BesselZero nu<=-1  - [ ] P-W4 |q|>=1 q-products
-- [ ] P-W5 Check[] leaks from the gate  - [ ] P-W6 E^(I/k) Indeterminate  - [ ] P-W7 wrong Product::div  - [ ] P-H1 NProduct hang
+- [x] P-W1 complex-s Euler (v0.7561, v0.7568 for Re s = 1)
+- [x] P-W2 -Infinity bound / bilateral (v0.7562)
+- [x] P-W3 BesselZero nu<=-1 (v0.7562)
+- [x] P-W4 |q|>=1 q-products + Assumptions option (v0.7563; |q| = 1 held without Product::div)
+- [x] P-W5 Check[] leaks from the gate (v0.7564)
+- [x] P-W6 E^(I/k) Indeterminate (v0.7564, v0.7566)
+- [x] P-W7 wrong Product::div (v0.7566)
+- [x] P-H1 NProduct hang (v0.7565; NProduct doc line in numerical-calculus.md NOT added -- that file has someone else's uncommitted edit)
+- [x] P-gaps 1-2 zero-factor scan, numeric-base q-products (v0.7567); gaps 3-12 open
+Found on the way:
+- [x] sum_product_families_tests killed (pre-existing at v0.7552): Product[k^(1/k^3)] built Q(10^(1/10^9)) (v0.7569)
+- [ ] Limit[x y Sin[1/x], {x,y}->{0,0}] is Indeterminate (truth 0), pre-existing
+- [ ] Limit[ArcCosh[-2 + I x], x->0, Direction->"FromBelow"] gives the principal value (cut reader cannot take Im of the nested-Sqrt Log form), pre-existing
+- [ ] Limit[(x^n)^(1/n), n->Infinity] held: Abs[x] not derived for a complex parameter
 
 # SumConvergence Methods (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
 - [x] M1 suboptions + GaussTest, BertrandTest(Depth), KummerTest(Sequence), CondensationTest(Sequence), ErmakoffTest
