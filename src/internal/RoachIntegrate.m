@@ -704,7 +704,10 @@ Roach`ibp[f_, x_, a_, b_, assum_] := Module[{u, v, du, bt, r},
       Integrate[v, x, Method -> "BronsteinRational"],
     True, Integrate[v, x, Method -> "Roach"]];
   If[!FreeQ[v, Integrate], Return[$Failed]];
-  bt = Limit[u v, x -> b, Direction -> "FromBelow"] - Limit[u v, x -> a, Direction -> "FromAbove"];
+  (* the boundary terms under the call's assumptions: x^(2 n) ArcSin[x] -> 0
+     at 0+ only for Re[n] > -1/2, which Limit no longer assumes *)
+  bt = Limit[u v, x -> b, Direction -> "FromBelow", Assumptions -> assum] -
+       Limit[u v, x -> a, Direction -> "FromAbove", Assumptions -> assum];
   If[!FreeQ[bt, Limit | Indeterminate | DirectedInfinity | ComplexInfinity], Return[$Failed]];
   du = Together[D[u, x] v];
   r = Roach`definite[du, x, a, b, assum];

@@ -23,7 +23,7 @@ Limit (lead, on main):
 - [x] L-W4 Abs[x^n/n]^(1/n) -> 1 (oo^0 trap at Infinity), numeric bases too (v0.7554)
 - [x] L-W5 (x^n)^(1/n) -> x (true Abs[x]) (v0.7554: now held; Abs[x] not derived for a complex parameter)
 - [x] L-W6 multivariate: fixed-angle polar limit taken as proof (v0.7554: rational certified/refuted; non-rational only refuted by axis curves -- open: Limit[x y Sin[1/x], {x,y}->{0,0}] is Indeterminate, truth 0, pre-existing)
-- [x] L-W7 L'Hospital returns an Interval (v0.7554: held; squeeze to 1 is a gap)
+- [x] L-W7 L'Hospital returns an Interval (v0.7554 held; v0.7555 value 1 by the dominant-term quotient rule)
 - [x] L-W8 squeeze bound for negative powers is a lower bound (v0.7554)
 - [x] L-W9 Gruntz SAFE list accepts Tan/Sec/Csc/Cot of divergent argument (v0.7554)
 - [x] L-W10 Exp[x](Sin[x]+1)/x: Bounded gives 0, Automatic Infinity (v0.7554)

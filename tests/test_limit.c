@@ -1590,8 +1590,15 @@ static void test_review_limit_batch2(void) {
     check("Limit[x y^2/(x^2 + y^2), {x, y} -> {0, 0}]", "0");
     check("Limit[(x^3 + y^3)/(x^2 + y^2), {x, y} -> {0, 0}]", "0");
     check("Limit[Sin[x y]/(x y), {x, y} -> {0, 0}]", "1");
+    check("Limit[(x^2 - y^2)/(x - y), {x, y} -> {1, 1}]", "2");
     /* L'Hospital, squeeze, Gruntz validity */
-    check_held("Limit[x/(x + Sin[x]), x -> Infinity]");
+    /* quotient rule after dividing by the dominant summand of D (not
+     * L'Hospital, whose ratio 1/(1 + Cos[x]) has no limit) */
+    check("Limit[x/(x + Sin[x]), x -> Infinity]", "1");
+    check("Limit[(x + Sin[x])/(x - Sin[x]), x -> Infinity]", "1");
+    check("Limit[(x^2 + Sin[x])/(x^2 + Cos[x]), x -> Infinity, Method -> \"Asymptotic\"]", "1");
+    check("Limit[x^2/(x + Sin[x]), x -> Infinity]", "Infinity");
+    check("Limit[Sin[x]/(x + Cos[x]), x -> Infinity]", "0");
     check_held("Limit[1/(x Sin[x] + 1/x), x -> Infinity]");
     check_held("Limit[x/(x^2 Sin[x]^2 + 1), x -> Infinity]");
     check_held("Limit[Exp[-x] Sec[x], x -> Infinity]");
@@ -1611,6 +1618,10 @@ static void test_review_limit_batch2(void) {
     check("Limit[ArcTan[x], x -> I]", "I Infinity");
     check("Limit[DiracDelta[x], x -> 0, Direction -> \"FromAbove\"]", "0");
     check("Limit[DiracDelta[x - 1], x -> 1]", "0");
+    /* Arg of a real function is Pi (1 - Sign[g])/2 off its zeros */
+    check("Limit[Arg[x], x -> 0, Direction -> \"FromBelow\"]", "Pi");
+    check("Limit[Arg[1 - x^2], x -> 1, Direction -> \"FromAbove\"]", "Pi");
+    check("Limit[Fibonacci[n + 1]/Fibonacci[n], n -> Infinity]", "GoldenRatio");
     /* huge powers: no expansion */
     check("Limit[(1 + x)^(10^6)/(1 + 10^6 x), x -> 0]", "1");
     check("Limit[(1 + x)^100000/x, x -> Infinity]", "Infinity");

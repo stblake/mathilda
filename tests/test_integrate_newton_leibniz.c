@@ -561,8 +561,10 @@ static void test_algebraic_endpoint_side(void) {
     check_eq("With[{t = AbsoluteTiming[Integrate[(2 - x^2)^(3/2), {x, -Sqrt[2], Sqrt[2]}]]}, "
              "{t[[1]] < 0.5, t[[2]]}]", "{True, 3/2 Pi}");
     check_eq("Integrate[(12 - x^2)^(3/2), {x, 0, 2 Sqrt[3]}]", "27 Pi");
+    /* = 54 Pi - 54 I Log[4 Sqrt[3]]; the spelling follows the path (v0.7555
+     * reads Arg of a real function through Sign), the value is unchanged. */
     check_eq("Limit[Integrate[(12 - x^2)^(3/2), x], x -> 2 Sqrt[3], Direction -> \"FromBelow\"]",
-             "-(54*I) (I Pi + Log[4 Sqrt[3]])");
+             "1/4 (216 Pi - (216*I) Log[4 Sqrt[3]])");
 }
 
 /* Issue #273: an ArcTan of an x-quotient in the antiderivative is a jump

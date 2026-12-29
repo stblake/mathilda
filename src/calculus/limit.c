@@ -1367,11 +1367,13 @@ static Expr* try_numeric_point_substitution(Expr* f, LimitCtx* ctx) {
      * wrong answer (e.g. 1^ComplexInfinity -> 1). */
     if (has_divergent_exponent_at(f, ctx->x, ctx->point)) return NULL;
 
-    /* Every reciprocal in f is finite and nonzero at the point: substitute
-     * f itself.  Together would expand (1 + x)^(10^6)/(1 + 10^6 x) into a
+    /* A power that would expand enormously, and every reciprocal in f
+     * finite and nonzero at the point: substitute f itself.  Together would
+     * expand (1 + x)^(10^6)/(1 + 10^6 x) into a
      * million-term numerator first (Limit took over 20 s for a value read by
      * continuity). */
-    if (!has_vanishing_reciprocal_at(f, ctx) && !has_divergent_inner_arg_at(f, ctx->x, ctx->point)) {
+    if (!lim_expand_is_cheap(f) &&
+        !has_vanishing_reciprocal_at(f, ctx) && !has_divergent_inner_arg_at(f, ctx->x, ctx->point)) {
         Expr* sub = subst_eval(f, ctx->x, ctx->point);
         if (sub && !is_divergent(sub) && !expr_contains(sub, ctx->x)) return sub;
         if (sub) expr_free(sub);
@@ -1593,9 +1595,20 @@ static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
      * Re[1/t] (t + O[t]^3): Re, Im, Conjugate, Abs of the variable are not
      * analytic and are pulled out whole) is not a constant: multiplying it
      * into a 0 or ComplexInfinity read off the series folds Re[1/t] 0 to 0. */
+    Expr* pf_limit = NULL;      /* the prefactor's own limit when it mentions x */
     if (prefactor && expr_contains(prefactor, ctx->x)) {
+        LimitCtx sub = *ctx; sub.depth += 1; sub.method = LIMIT_M_AUTOMATIC;
+        pf_limit = compute_limit(prefactor, &sub);
+        if (!pf_limit || is_indeterminate(pf_limit) || expr_contains(pf_limit, ctx->x) ||
+            contains_head_symbol(pf_limit, SYM_Interval)) {
+            if (pf_limit) expr_free(pf_limit);
+            expr_free(prefactor);
+            return NULL;
+        }
+        /* From here on the prefactor stands for its limit; the product rule
+         * at apply_prefactor refuses 0 times an infinity. */
         expr_free(prefactor);
-        return NULL;
+        prefactor = pf_limit;
     }
 
     if (!head_is(sd, SYM_SeriesData) || sd->data.function.arg_count != 6) {
@@ -1819,6 +1832,14 @@ static Expr* read_leading_term_limit(Expr* s, LimitCtx* ctx) {
 
 apply_prefactor:
     if (prefactor) {
+        /* A prefactor that was a limit (pf_limit): 0 times an infinity is no
+         * product rule. */
+        if (pf_limit && result &&
+            ((is_lit_zero(prefactor) && is_divergent(result)) ||
+             (is_divergent(prefactor) && is_lit_zero(result)))) {
+            expr_free(prefactor); expr_free(result);
+            return NULL;
+        }
         /* Fold the prefactor into the result. For Infinity we'd like to
          * keep a sensible sign; let the evaluator's arithmetic handle it. */
         result = simp(mk_times(prefactor, result));
@@ -2362,6 +2383,55 @@ static bool lim_exp_log_real(Expr* g, Expr* x) {
         return true;
     }
     return false;
+}
+
+/* N/D at +-Infinity with a strictly dominant summand h of D (a power-law
+ * term that outgrows every other summand): lim N/D = lim(N/h) / lim(D/h)
+ * when the latter is finite and nonzero -- the quotient rule, no
+ * differentiation.  (x - Sin[x])/(x + Sin[x]) -> 1, where L'Hospital's
+ * ratio (1 - Cos[x])/(1 + Cos[x]) has no limit. */
+static Expr* layer_quotient_rescale(Expr* f, LimitCtx* ctx) {
+    if (!is_infinity_sym(ctx->point) && !is_neg_infinity(ctx->point)) return NULL;
+    Expr* tog = simp(mk_fn1("Together", expr_copy(f)));
+    Expr* num = simp(mk_fn1("Numerator", expr_copy(tog)));
+    Expr* den = simp(mk_fn1("Denominator", tog));
+    Expr* out = NULL;
+    if (!head_is(den, SYM_Plus) && lim_expand_is_cheap(den)) {
+        Expr* de = simp(mk_fn1("Expand", expr_copy(den)));
+        expr_free(den); den = de;
+    }
+    if (head_is(den, SYM_Plus) && !free_of(den, ctx->x) && den->data.function.arg_count <= 6) {
+        /* The power-law dominant summand if there is one; otherwise every
+         * summand free of oscillating heads is tried, the sub-limit of D/h
+         * being finite and nonzero is itself the proof of dominance
+         * (Fibonacci's Binet form: GoldenRatio^n - Cos[n Pi] GoldenRatio^-n). */
+        int k0 = dominant_summand_index(den, ctx->x);
+        size_t nd = den->data.function.arg_count;
+        for (size_t ki = 0; ki < nd && !out; ki++) {
+            int k = k0 >= 0 ? k0 : (int)ki;
+            if (k0 >= 0 && ki > 0) break;
+            Expr* h = den->data.function.args[k];
+            if (free_of(h, ctx->x) || contains_bounded_head(h)) continue;
+            LimitCtx sub = *ctx; sub.depth += 1; sub.method = LIMIT_M_AUTOMATIC;
+            Expr* qd = simp(mk_fn1("Expand", mk_fn2("Divide", expr_copy(den), expr_copy(h))));
+            Expr* ld = compute_limit(qd, &sub);
+            expr_free(qd);
+            bool ok = ld && !is_divergent(ld) && !is_lit_zero(ld) && !expr_contains(ld, ctx->x) &&
+                      !contains_head_symbol(ld, SYM_Interval);
+            if (ok) {
+                Expr* qn = simp(mk_fn1("Expand", mk_fn2("Divide", expr_copy(num), expr_copy(h))));
+                Expr* ln = compute_limit(qn, &sub);
+                expr_free(qn);
+                if (ln && !expr_contains(ln, ctx->x) && !contains_head_symbol(ln, SYM_Interval) &&
+                    !is_indeterminate(ln))
+                    out = simp(mk_fn2("Divide", ln, expr_copy(ld)));
+                else if (ln) expr_free(ln);
+            }
+            if (ld) expr_free(ld);
+        }
+    }
+    expr_free(num); expr_free(den);
+    return out;
 }
 
 static Expr* layer5_lhospital(Expr* f, LimitCtx* ctx) {
@@ -6095,9 +6165,44 @@ static bool lim_has_rotating_branch(Expr* e, LimitCtx* ctx) {
     return false;
 }
 
+/* Arg[g] of a real-valued g is Pi (1 - Sign[g])/2 off the zeros of g, which
+ * is all a limit sees: the one-sided Sign layers then read the side (the
+ * prefactor Cos[Arg[12 - x^2]/2] of a Series at 2 Sqrt[3] from below is 1,
+ * and the cut reader's sub-limits stop falling through to slow layers). */
+static bool lim_real_valued(Expr* e, Expr* x);
+static Expr* lim_rewrite_real_arg(Expr* e, Expr* x, bool* changed) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, x)) return expr_copy(e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = lim_rewrite_real_arg(e->data.function.args[i], x, changed);
+    Expr* node = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    if (head_is(node, SYM_Arg) && n == 1 && lim_real_valued(node->data.function.args[0], x)) {
+        Expr* r = mk_times(mk_times(mk_sym("Pi"), mk_fn2("Power", mk_int(2), mk_int(-1))),
+                           mk_fn2("Plus", mk_int(1), mk_neg(mk_fn1("Sign", expr_copy(node->data.function.args[0])))));
+        expr_free(node);
+        *changed = true;
+        return r;
+    }
+    return node;
+}
+
 static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
     if (ctx->depth >= LIMIT_MAX_DEPTH) return NULL;
     if (lim_has_rotating_branch(f_in, ctx)) return NULL;
+    if ((ctx->dir == LIMIT_DIR_FROMABOVE || ctx->dir == LIMIT_DIR_FROMBELOW ||
+         ctx->dir == LIMIT_DIR_TWOSIDED || ctx->dir == LIMIT_DIR_REALS) &&
+        contains_head_symbol(f_in, SYM_Arg)) {
+        bool ch = false;
+        Expr* fr = lim_rewrite_real_arg(f_in, ctx->x, &ch);
+        if (ch) {
+            Expr* fe = simp(fr);
+            Expr* r = compute_limit(fe, ctx);
+            expr_free(fe);
+            return r;
+        }
+        expr_free(fr);
+    }
     ctx->depth++;
 
     {
@@ -6386,6 +6491,7 @@ static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
     TRY(LIMIT_M_GRUNTZ, layer_gruntz(f, ctx));
 
     /* Layer 5.1: L'Hospital's rule with guardrails. */
+    TRY(LIMIT_M_ASYMPTOTIC, layer_quotient_rescale(f, ctx));
     TRY(LIMIT_M_LHOSPITAL, layer5_lhospital(f, ctx));
 
     /* Layer 6: bounded-oscillation Interval. */
@@ -7144,6 +7250,8 @@ static Expr* layer_logsingular_special(Expr* f, LimitCtx* ctx) {
     return out;
 }
 
+static bool contains_imaginary_unit(Expr* e);
+static bool contains_complex_atom(Expr* e);
 /* Sign of N[v] (+1/0/-1, 2 undecided); consumes v. */
 static int ic_sign(Expr* v) { return lim_numeric_sign(v); }
 
@@ -7163,8 +7271,9 @@ static bool invtrig_on_cut(const char* h, Expr* g0) {
     if (im != 0) return false;
     if (h == SYM_ArcCosh)
         return ic_sign(mk_fn2("Plus", mk_fn1("Re", expr_copy(g0)), mk_int(-1))) == -1;
-    int c = ic_sign(mk_fn2("Plus", mk_fn1("Abs", mk_fn1("Re", expr_copy(g0))), mk_int(-1)));
-    return c == 1 || c == 0;                /* the branch points +-1 too */
+    /* Strictly beyond +-1: at the branch points themselves ArcSin, ArcCos
+     * are continuous and ArcTanh's log pole is read by the other layers. */
+    return ic_sign(mk_fn2("Plus", mk_fn1("Abs", mk_fn1("Re", expr_copy(g0))), mk_int(-1))) == 1;
 }
 
 /* Replace each inverse trig/hyperbolic node whose argument sits on its cut
@@ -7186,6 +7295,14 @@ static Expr* rewrite_invtrig_on_cut(Expr* e, LimitCtx* ctx, bool* changed) {
     if (h != SYM_ArcTan && h != SYM_ArcTanh && h != SYM_ArcSin && h != SYM_ArcCos &&
         h != SYM_ArcSinh) return node;
     Expr* z = node->data.function.args[0];
+    /* A real argument on a real-axis cut stays on the cut along a real
+     * approach: the principal value is continuous there, no side to pick. */
+    if ((h == SYM_ArcTanh || h == SYM_ArcSin || h == SYM_ArcCos) &&
+        (ctx->dir == LIMIT_DIR_FROMABOVE || ctx->dir == LIMIT_DIR_FROMBELOW ||
+         ctx->dir == LIMIT_DIR_TWOSIDED || ctx->dir == LIMIT_DIR_REALS) &&
+        !contains_imaginary_unit(z) && !contains_complex_atom(z) &&
+        lim_numeric_sign(mk_fn1("Im", expr_copy(ctx->point))) == 0)
+        return node;
     Expr* g0 = subst_eval(z, ctx->x, ctx->point);
     bool on = g0 && invtrig_on_cut(h, g0);
     if (g0) expr_free(g0);
@@ -7739,6 +7856,30 @@ static Expr* mv2_check(Expr* f, Expr* x, Expr* y, Expr* val, bool* keep) {
     return out;
 }
 
+/* e has a power with a negative (or non-numeric) exponent whose base
+ * vanishes, diverges or is undecided at the joint point. */
+static bool mv_has_vanishing_recip(Expr* e, Expr* vars, Expr* points, size_t n) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* p = e->data.function.args[1];
+        bool pos = (p->type == EXPR_INTEGER && p->data.integer > 0);
+        if (!pos) {
+            Expr* b = expr_copy(e->data.function.args[0]);
+            for (size_t i = 0; i < n; i++) {
+                Expr* nb = subst_eval(b, vars->data.function.args[i], points->data.function.args[i]);
+                expr_free(b); b = nb;
+            }
+            bool bad = !b || is_lit_zero(b) || is_divergent(b) || !expr_is_numeric_quantity(b) ||
+                       lim_numeric_sign(simp(mk_fn1("Abs", expr_copy(b)))) != 1;
+            if (b) expr_free(b);
+            if (bad) return true;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mv_has_vanishing_recip(e->data.function.args[i], vars, points, n)) return true;
+    return false;
+}
+
 /* Handle Limit[f, {x1,...,xn} -> {a1,...,an}] as a joint limit. */
 static Expr* run_multivariate(Expr* f_in, Expr* vars, Expr* points) {
     if (!head_is(vars, SYM_List) || !head_is(points, SYM_List)) return NULL;
@@ -7852,6 +7993,26 @@ static Expr* run_multivariate(Expr* f_in, Expr* vars, Expr* points) {
         }
         if (!is_divergent(cur) && !bad_residual) { expr_free(f); return cur; }
         expr_free(cur);
+    }
+
+    /* The cancelled form: (x^2 - y^2)/(x - y) at {1, 1} is x + y after
+     * Together, continuous there.  Accepted when no reciprocal of the
+     * cancelled form vanishes or blows up at the point. */
+    if (all_finite) {
+        Expr* tg = simp(mk_fn1("Together", expr_copy(f)));
+        if (!mv_has_vanishing_recip(tg, vars, points, n)) {
+            Expr* cur = expr_copy(tg);
+            for (size_t i = 0; i < n; i++) {
+                Expr* sv = subst_eval(cur, vars->data.function.args[i], points->data.function.args[i]);
+                expr_free(cur); cur = sv;
+            }
+            bool clean = !is_divergent(cur);
+            for (size_t i = 0; i < n && clean; i++)
+                if (expr_contains(cur, vars->data.function.args[i])) clean = false;
+            if (clean) { expr_free(tg); expr_free(f); return cur; }
+            expr_free(cur);
+        }
+        expr_free(tg);
     }
 
     /* Path-dependence analysis via polar / spherical substitution.
