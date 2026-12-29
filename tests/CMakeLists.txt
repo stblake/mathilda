@@ -1302,6 +1302,7 @@ set(COMMON_SRC
     ../src/sum/sum_conv_scale.c
     ../src/sum/sum_conv_cond.c
     ../src/sum/sum_convergence.c
+    ../src/sum/sum_conv_methods.c
     ../src/sum/sum_polynomial.c
     ../src/sum/sum_geometric.c
     ../src/sum/sum_gosper.c
@@ -2167,6 +2168,11 @@ add_executable(sum_convergence_tests test_sum_convergence.c $<TARGET_OBJECTS:mat
 target_link_libraries(sum_convergence_tests m)
 target_include_directories(sum_convergence_tests PRIVATE ../src ../src/sum)
 add_test(NAME sum_convergence_tests COMMAND sum_convergence_tests)
+
+add_executable(sum_convergence_methods_tests test_sum_convergence_methods.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(sum_convergence_methods_tests m)
+target_include_directories(sum_convergence_methods_tests PRIVATE ../src ../src/sum)
+add_test(NAME sum_convergence_methods_tests COMMAND sum_convergence_methods_tests)
 
 add_executable(gamma_transforms_tests test_gamma_transforms.c $<TARGET_OBJECTS:mathilda_common>)
 target_link_libraries(gamma_transforms_tests m)

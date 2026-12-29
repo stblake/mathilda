@@ -71,6 +71,38 @@ Expr* sum_conv_condition(Expr* f, Expr* k, Expr* as);
  * over the reals for parameters known to be real). */
 Expr* sum_conv_canonical(Expr* c, Expr* as);
 
+/* The eventual sign of a real g as k -> Infinity: +1, -1, or 0 (undecided);
+ * a g tending to 0 is signed through k^m g (sum_conv_cond.c). */
+int sum_conv_eventual_sign(Expr* g, Expr* k);
+
+/* f has a smooth scale record (no rough factor) whose modulus provably tends
+ * to 0: for a one-signed f that makes it eventually decreasing in modulus, as
+ * a function of real k too (Hardy field). */
+bool sum_conv_smooth_decreasing(Expr* f, Expr* k, Expr* as);
+
+/* Named convergence tests (sum_conv_methods.c).  Semantics, shared by all:
+ * a test decides where it is conclusive, the parameter region where it is
+ * inconclusive is completed by the full engine, and the result is NULL
+ * (unevaluated) where the test does not apply or is conclusive nowhere. */
+typedef enum {
+    SCM_AUTO, SCM_RATIO, SCM_ROOT, SCM_RAABE, SCM_INTEGRAL,
+    SCM_GAUSS, SCM_BERTRAND, SCM_KUMMER, SCM_CONDENSATION, SCM_ERMAKOFF,
+    SCM_DIRICHLET, SCM_ABEL, SCM_EULERMACLAURIN, SCM_VANDERCORPUT
+} SumConvMethodKind;
+
+typedef struct {
+    SumConvMethodKind kind;
+    const Expr* seq;      /* "Sequence" -> b (borrowed; NULL: the default) */
+    int depth;            /* "Depth" -> k (BertrandTest), default 1        */
+} SumConvMethod;
+
+/* Method -> name | {name, opt -> v, ...}: false on an unknown name or a
+ * suboption the test does not take (the input then stays unevaluated). */
+bool sum_conv_method_parse(const Expr* opt, SumConvMethod* m);
+
+/* The condition by the named test (owned) or NULL. */
+Expr* sum_conv_method_test(const SumConvMethod* m, Expr* f, Expr* n, Expr* as);
+
 /* Exact term ratio f(k+1)/f(k) of a hypergeometric term (sum_converge.c), or
  * NULL when f is not recognised as one. */
 Expr* sum_term_ratio(Expr* f, Expr* k);

@@ -978,6 +978,34 @@ static int eventual_sign_once(Expr* g, Expr* k, bool* zero) {
     return s;
 }
 
+bool sum_conv_smooth_decreasing(Expr* f, Expr* k, Expr* as) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return false;
+    SumScale s; sum_scale_init(&s);
+    Expr* split = NULL;
+    bool ok = sum_scale_read(f, k, as, &s, &split) && !s.zero && !s.rough;
+    if (split) expr_free(split);
+    if (ok) {
+        Expr *dec = NULL, *absn = NULL;
+        scale_decay_abs(&s, &dec, &absn);
+        if (absn) expr_free(absn);
+        if (dec && as && !is_true(dec)) { Expr* t = ev(fn2("Refine", dec, cp(as))); dec = t; }
+        ok = dec && is_true(dec);
+        if (dec) expr_free(dec);
+    }
+    sum_scale_clear(&s);
+    return ok;
+}
+
+int sum_conv_eventual_sign(Expr* g, Expr* k) {
+    if (!g || !k || k->type != EXPR_SYMBOL) return 0;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    int s = eventual_sign(g, k);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return s;
+}
+
 /* The eventual truth of a relation in k: +1 True, -1 False, 0 undecided. */
 static int eventual_truth(Expr* c, Expr* k) {
     if (is_true(c)) return 1;

@@ -41,7 +41,6 @@
 #include "message.h"
 #include "options.h"
 #include "common.h"
-#include "calculus/integrate_converge.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -153,131 +152,6 @@ static Expr* definedness(Expr* f, Expr* n, Expr* a) {
 /*  Named tests                                                         */
 /* ------------------------------------------------------------------ */
 
-typedef enum { M_AUTO, M_RATIO, M_ROOT, M_RAABE, M_INTEGRAL, M_BAD } MethodKind;
-
-static Expr* limit_inf(Expr* e, Expr* n) {
-    Expr* call = fn("Internal`CPUTimeConstrained",
-                    (Expr*[]){ fn2("Limit", e, fn2("Rule", cp(n), ms("Infinity"))), mi(3),
-                               ms("$Failed") }, 3);
-    Expr* r = ev(fn1("Quiet", call));
-    if (!r || is_sym(r, "$Failed") || hd(r, "Limit") || is_sym(r, "Indeterminate") ||
-        hd(r, "Interval")) {
-        if (r) expr_free(r);
-        return NULL;
-    }
-    return r;
-}
-
-/* "statistic L: converges where L < 1, diverges where L > 1" (dir = +1), or
- * the reverse (dir = -1, Raabe).  L == 1 is completed by the full engine; the
- * test must be conclusive somewhere. */
-static Expr* stat_decide(Expr* L, int dir, Expr* f, Expr* n, Expr* as) {
-    if (is_sym(L, "Infinity")) return ms(dir > 0 ? "False" : "True");
-    Expr* conv = ev(fn2(dir > 0 ? "Less" : "Greater", cp(L), mi(1)));
-    Expr* bnd = ev(fn2("Equal", cp(L), mi(1)));
-    if (as) {
-        Expr* t = ev(fn2("Refine", bnd, cp(as))); bnd = t;
-    }
-    if (is_sym(bnd, "True")) { expr_free(conv); expr_free(bnd); return NULL; }
-    if (falsy(bnd)) { expr_free(bnd); return conv; }
-    Expr* full = sum_conv_condition(f, n, as);
-    if (!full) { expr_free(conv); expr_free(bnd); return NULL; }
-    return sum_conv_canonical(ev(fn2("Or", conv, fn2("And", bnd, full))), as);
-}
-
-static Expr* method_test(MethodKind m, Expr* f, Expr* n, Expr* as) {
-    Expr* res = NULL;
-    if (m == M_RATIO || m == M_ROOT) {
-        /* both statistics are Abs[G] on the hypergeometric record (0 / oo
-         * when F != 0); otherwise the limit itself */
-        SumScale s; sum_scale_init(&s);
-        Expr* split = NULL;
-        Expr* L = NULL;
-        if (sum_scale_hypergeometric(f, n, as, &s, &split) && !s.zero) {
-            Expr* sF = ev(fn1("Sign", fn1("Re", cp(s.F))));
-            if (is_int(sF, 1)) L = ms("Infinity");
-            else if (is_int(sF, -1)) L = mi(0);
-            else if (is_int(sF, 0)) L = ev(fn1("Abs", cp(s.G)));
-            expr_free(sF);
-        }
-        if (split) expr_free(split);
-        sum_scale_clear(&s);
-        if (!L) {
-            Expr* st;
-            if (m == M_RATIO) {
-                Expr* f1 = ev(fn2("ReplaceAll", cp(f), fn2("Rule", cp(n), fn2("Plus", cp(n), mi(1)))));
-                st = fn2("Times", f1, fn2("Power", cp(f), mi(-1)));
-            } else {
-                st = fn2("Power", cp(f), fn2("Power", cp(n), mi(-1)));
-            }
-            /* Abs outside the limit (exact when the inner limit exists):
-             * Limit[Abs[g^n]^(1/n), n -> Infinity] came back 1 for symbolic g */
-            Expr* L0 = limit_inf(st, n);
-            if (L0) { L = ev(fn1("Abs", L0)); }
-        }
-        if (L) { res = stat_decide(L, 1, f, n, as); expr_free(L); }
-        return res;
-    }
-    if (m == M_RAABE) {
-        /* terms eventually positive: Raabe's statistic n (f(n)/f(n+1) - 1);
-         * on a hypergeometric record with F = 0, G = 1 it is -A */
-        SumScale s; sum_scale_init(&s);
-        Expr* split = NULL;
-        Expr* R = NULL;
-        bool hyp = sum_scale_hypergeometric(f, n, as, &s, &split) && !s.zero;
-        if (split) expr_free(split);
-        if (hyp) {
-            bool posG = truthy(ev(fn2("Greater", cp(s.G), mi(0))));
-            bool realA = truthy(ev(fn2("Element", cp(s.A), ms("Reals"))));
-            if (posG && is_int(s.F, 0) && is_int(s.G, 1) && realA)
-                R = ev(fn2("Times", mi(-1), cp(s.A)));
-            else if (posG && is_int(s.F, 0))
-                R = truthy(ev(fn2("Less", cp(s.G), mi(1)))) ? ms("Infinity") : mi(-1);
-        }
-        sum_scale_clear(&s);
-        if (!R && !hyp) {
-            Expr* f1 = ev(fn2("ReplaceAll", cp(f), fn2("Rule", cp(n), fn2("Plus", cp(n), mi(1)))));
-            Expr* st = fn2("Times", cp(n), fn2("Plus", fn2("Times", cp(f), fn2("Power", f1, mi(-1))), mi(-1)));
-            R = limit_inf(st, n);
-        }
-        if (R) {
-            if (is_sym(R, "Infinity")) res = ms("True");
-            else if (truthy(ev(fn1("NumericQ", cp(R)))) &&
-                     !truthy(ev(fn2("Element", cp(R), ms("Reals"))))) res = NULL;
-            else res = stat_decide(R, -1, f, n, as);
-            expr_free(R);
-        }
-        return res;
-    }
-    if (m == M_INTEGRAL) {
-        /* f eventually positive and decreasing (Hardy-field reading), then
-         * Integrate's convergence certificate; for a smooth readable term
-         * the integral test agrees with the growth comparison. */
-        SumScale s; sum_scale_init(&s);
-        Expr* split = NULL;
-        bool ok = sum_scale_read(f, n, as, &s, &split) && !s.zero && !s.rough;
-        if (split) expr_free(split);
-        bool posreal = ok && truthy(ev(fn2("Greater", cp(s.G), mi(0))));
-        if (posreal) {
-            Expr* lst = fn("List", (Expr*[]){ cp(s.F), cp(s.A), cp(s.B), cp(s.E) }, 4);
-            posreal = truthy(ev(fn2("Element", lst, ms("Reals"))));
-        }
-        sum_scale_clear(&s);
-        if (!posreal) return NULL;
-        Expr* cond = NULL;
-        Expr* lo = mi(1000);
-        IConvVerdict v = integrate_conv_certify(f, n, lo, ms("Infinity"), as, &cond);
-        expr_free(lo);
-        if (v == ICONV_PROVED) { if (cond) expr_free(cond); return ms("True"); }
-        if (v == ICONV_DIVERGES) { if (cond) expr_free(cond); return ms("False"); }
-        if (v == ICONV_CONDITIONAL && cond) return cond;
-        if (cond) expr_free(cond);
-        /* the integral test is equivalent to the growth test here */
-        return sum_conv_condition(f, n, as);
-    }
-    return NULL;
-}
-
 /* ------------------------------------------------------------------ */
 /*  One variable                                                        */
 /* ------------------------------------------------------------------ */
@@ -288,17 +162,17 @@ typedef struct {
     bool  both;     /* -Infinity .. Infinity */
 } VarSpec;
 
-static Expr* one_var(Expr* f, const VarSpec* v, int dir, MethodKind m, Expr* as) {
+static Expr* one_var(Expr* f, const VarSpec* v, int dir, const SumConvMethod* m, Expr* as) {
     Expr* n = v->var;
     Expr* fe = cp(f);
     if (dir < 0) {
         Expr* t = ev(fn2("ReplaceAll", fe, fn2("Rule", cp(n), fn2("Times", mi(-1), cp(n)))));
         fe = t;
     }
-    Expr* c = m == M_AUTO ? sum_conv_condition(fe, n, as) : method_test(m, fe, n, as);
+    Expr* c = m->kind == SCM_AUTO ? sum_conv_condition(fe, n, as) : sum_conv_method_test(m, fe, n, as);
     if (c && v->both) {
         Expr* fr = ev(fn2("ReplaceAll", cp(fe), fn2("Rule", cp(n), fn2("Times", mi(-1), cp(n)))));
-        Expr* c2 = m == M_AUTO ? sum_conv_condition(fr, n, as) : method_test(m, fr, n, as);
+        Expr* c2 = m->kind == SCM_AUTO ? sum_conv_condition(fr, n, as) : sum_conv_method_test(m, fr, n, as);
         expr_free(fr);
         c = b_and(c, c2);
     }
@@ -428,7 +302,7 @@ static Expr* coupled(Expr* f, Expr* vars, Expr* as) {
     return res;
 }
 
-static Expr* multi_var(Expr* f, VarSpec* vs, size_t nv, int dir, MethodKind m, Expr* as) {
+static Expr* multi_var(Expr* f, VarSpec* vs, size_t nv, int dir, const SumConvMethod* m, Expr* as) {
     /* separable: group the factors by the one variable they contain */
     Expr** groups = calloc(nv, sizeof(Expr*));
     Expr* fx = ev(fn1("Factor", cp(f)));
@@ -459,7 +333,7 @@ static Expr* multi_var(Expr* f, VarSpec* vs, size_t nv, int dir, MethodKind m, E
                 res = b_and(res, c);
             }
         }
-    } else if (m == M_AUTO && dir > 0) {
+    } else if (m->kind == SCM_AUTO && dir > 0) {
         Expr** vv = malloc(nv * sizeof(Expr*));
         for (size_t j = 0; j < nv; j++) vv[j] = cp(vs[j].var);
         Expr* vars = fn("List", vv, nv);
@@ -517,14 +391,9 @@ Expr* builtin_sum_convergence(Expr* res) {
         else if (!is_int(o_dir, 1)) return NULL;
     }
     /* Method */
-    MethodKind m = M_AUTO;
-    if (o_m && !is_sym(o_m, "Automatic")) {
-        if (o_m->type != EXPR_STRING) return NULL;
-        const char* s = o_m->data.string;
-        m = !strcmp(s, "RatioTest") ? M_RATIO : !strcmp(s, "RootTest") ? M_ROOT :
-            !strcmp(s, "RaabeTest") ? M_RAABE : !strcmp(s, "IntegralTest") ? M_INTEGRAL : M_BAD;
-        if (m == M_BAD) return NULL;
-    }
+    SumConvMethod meth = { SCM_AUTO, NULL, 1 };
+    if (o_m && !sum_conv_method_parse(o_m, &meth)) return NULL;
+    const SumConvMethod* m = &meth;
     /* specs */
     VarSpec vs[16];
     size_t nv = 0;

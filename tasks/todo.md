@@ -1,3 +1,10 @@
+# SumConvergence Methods (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
+- [x] M1 suboptions + GaussTest, BertrandTest(Depth), KummerTest(Sequence), CondensationTest(Sequence), ErmakoffTest
+- [ ] M2 DirichletTest/DedekindTest, AbelTest, EulerMaclaurinTest + Euler-Maclaurin tier in Automatic
+- [ ] M3 van der Corput tier + VanDerCorputTest
+- [ ] M4 Diophantine (irrationality measure) tier
+- Rejected (documented): Sommerfeld-Watson, Tauberian
+
 # SumConvergence builtin (user 2026-12-29; plan ~/.claude/plans/let-s-thoroughly-research-the-glittery-tiger-of-e0422185-9a90-4ff9-b006-dc1b20b88959.md)
 - [x] P1 symbolic scale record + condition generator (sum_conv_scale.c / sum_conv_cond.c); the Sum gate asks the engine after its numeric tests (parameter-free terms only), the numeric reader stays as the fast first pass
 - [x] P2 SumConvergence[f, n] single sums: readers (hypergeometric case tree, exp-log + Stirling, Exp[P], special-function table, eventual normaliser, sinusoids, trig powers, periodic totals), Assumptions, Direction, canonicaliser

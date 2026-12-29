@@ -11307,6 +11307,31 @@ Some term shapes get a dedicated rule:
 The canonical form uses `Abs[x] <= r && x != r0` disks, `Re[p] > 1`
 orientation, and `Reduce` over the reals for real parameters.
 
+**Methods.** Every named test follows one rule. It decides where it is
+conclusive. The parameter region where it is inconclusive is completed by the
+Automatic engine, so the answer is still an exact condition. Where the test
+does not apply, or is conclusive nowhere, the input is returned unevaluated.
+"One-signed" below means the terms are eventually real and of one sign; every
+test applies to `-f` as well.
+
+| Method | Applies to | Decides by |
+|---|---|---|
+| `"RatioTest"`, `"RootTest"` | any term | `L = lim |a_(n+1)/a_n|` or `lim |a_n|^(1/n)`: `L < 1` converges, `L > 1` diverges |
+| `"RaabeTest"` | one-signed | `R = lim n (a_n/a_(n+1) - 1)`: `R > 1` converges, `R < 1` diverges |
+| `"GaussTest"` | one-signed, `a_n/a_(n+1) = 1 + h/n + O(n^(-1-d))` | converges iff `h > 1`; `h = 1` diverges |
+| `{"BertrandTest", "Depth" -> k}` (k = 1..4, default 1) | one-signed | `B_k = L_k(n) (B_(k-1) - 1)` with `B_0` Raabe's statistic and `L_k` the k-fold `Log` (De Morgan's hierarchy): limit `> 1` converges, `< 1` diverges |
+| `{"KummerTest", "Sequence" -> b}` (default `b = n`) | one-signed, `b > 0` | `rho = lim (b_n a_n/a_(n+1) - b_(n+1))`: `rho > 0` converges; `rho < 0` diverges when `Sum 1/b_n` diverges |
+| `{"CondensationTest", "Sequence" -> u}` (default `2^n`) | one-signed, decreasing; `u` increasing, integer-valued, with bounded difference ratio | `Sum a_n` converges iff `Sum (u(n+1) - u(n)) a_(u(n))` does (Cauchy, Schlomilch) |
+| `"ErmakoffTest"` | one-signed, decreasing as a function | `L = lim E^x f(E^x)/f(x)`: `L < 1` converges, `L > 1` diverges |
+| `"IntegralTest"` | one-signed, monotone | Integrate's convergence certificate |
+
+Not provided, by decision:
+- the Sommerfeld-Watson transformation, which evaluates and continues sums
+  rather than deciding convergence;
+- the Tauberian theorems, which need an Abel or Cesaro limit, i.e. a trusted
+  closed form of `Sum a_n x^n`. That is circular for a convergence question,
+  and unsafe given analytic-continuation answers.
+
 A named Method is used where that test is conclusive; the parameter values
 where its statistic is 1 are completed by the full engine. If the test is
 conclusive nowhere, the input is returned unevaluated: `1/n` with the ratio
