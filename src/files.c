@@ -2121,6 +2121,10 @@ static void make_init_file(const char* path) {
     close(fd);
 }
 
+char* mathilda_applications_directory(const char* base) {
+    return dir_join(base, "Applications");
+}
+
 char* mathilda_init_file(const char* base) {
     char* kernel = dir_join(base, "Kernel");
     char* init = kernel ? dir_join(kernel, "init.m") : NULL;

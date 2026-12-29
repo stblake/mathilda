@@ -241,18 +241,23 @@ void readwrite_init(void) {
     symtab_get_def("PutAppend")->attributes |= ATTR_PROTECTED;
 
     /* $Path: the directories Get (and so Needs) searches, in order: the working
-     * directory, then the per-user and the system-wide base directory.  An
+     * directory, then the per-user and the system-wide base directory,
+     * each followed by its Applications folder.  An
      * ordinary assignable variable -- AppendTo[$Path, dir] extends it. */
     Expr* psym = expr_new_symbol(SYM_DollarPath);
-    char* user = mathilda_user_base_directory();   /* NULL without a home */
-    char* base = mathilda_base_directory();
-    Expr* dirs[3];
+    char* bases[] = { mathilda_user_base_directory(),   /* NULL without a home */
+                      mathilda_base_directory() };
+    Expr* dirs[5];
     size_t n = 0;
     dirs[n++] = expr_new_string(".");
-    if (user) dirs[n++] = expr_new_string(user);
-    if (base) dirs[n++] = expr_new_string(base);
-    free(user);
-    free(base);
+    for (size_t i = 0; i < 2; i++) {
+        if (!bases[i]) continue;
+        dirs[n++] = expr_new_string(bases[i]);
+        char* apps = mathilda_applications_directory(bases[i]);
+        if (apps) dirs[n++] = expr_new_string(apps);
+        free(apps);
+        free(bases[i]);
+    }
     Expr* pval = expr_new_function(expr_new_symbol(SYM_List), dirs, n);
     symtab_add_own_value(SYM_DollarPath, psym, pval);
     expr_free(psym);

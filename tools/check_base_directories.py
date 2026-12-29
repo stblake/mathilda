@@ -84,9 +84,21 @@ def main():
               r.returncode == 0 and has_tree(s.user) and r.stdout + r.stderr == "", r)
 
         s = Scratch(tmp, "start")
-        r = s.script("Print[$Path === {\".\", $UserBaseDirectory, $BaseDirectory}]")
+        r = s.script("Print[$Path === Join[{\".\"}, Flatten[{#, FileNameJoin[{#, "
+                     "\"Applications\"}]} & /@ {$UserBaseDirectory, $BaseDirectory}]]]")
         check("a start creates both trees", has_tree(s.base) and has_tree(s.user), r)
-        check("$Path holds both directories", r.stdout == "True\n", r)
+        check("$Path holds both directories and their Applications", r.stdout == "True\n", r)
+
+        def package(base, value):
+            (base / "Applications" / "MthPkg.m").write_text(
+                f'BeginPackage["MthPkg`"]; mthVal = {value}; EndPackage[];\n')
+        package(s.base, 1)
+        use = "Needs[\"MthPkg`\"];\nPrint[MthPkg`mthVal]"
+        r = s.script(use)
+        check("Needs finds a package in the system-wide Applications", r.stdout == "1\n", r)
+        package(s.user, 2)
+        r = s.script(use)
+        check("a package in the user's Applications comes first", r.stdout == "2\n", r)
 
         s.init(s.base, 'x = "system"; y = "system";\n')
         s.init(s.user, 'x = "user";\n')

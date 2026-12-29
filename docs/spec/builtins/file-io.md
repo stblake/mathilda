@@ -20,7 +20,8 @@ Reads a sequence of Mathilda expressions from a file, evaluates each in order, a
   `A/B/Kernel/init.m`, `A/B/Kernel/init.wl` under each `$Path` directory.
   Absolute paths are used as given.
 - `$Path` is an ordinary assignable list of directory strings, default
-  `{".", $UserBaseDirectory, $BaseDirectory}` (`AppendTo[$Path, "dir"]`). Non-string and empty entries are skipped.
+  `{".", $UserBaseDirectory, $BaseDirectory}`, each base directory followed by
+  its `Applications` folder (`AppendTo[$Path, "dir"]`). Non-string and empty entries are skipped.
 - Returns `$Failed`, with `Get::noopen` (Quiet/Check-aware), if the file cannot
   be found or opened.
 - **Syntax errors.** At a syntax error `Get` emits `Syntax::sntx` (with the
@@ -1384,7 +1385,7 @@ replaces it. Left unset when there is no home directory. `Protected`.
 
 | Entry | Use |
 |---|---|
-| `Applications/` | application packages |
+| `Applications/` | application packages; on `$Path`, so ``Needs["MyPkg`"]`` finds them |
 | `Autoload/` | reserved for packages to load at startup; nothing reads it yet |
 | `Kernel/init.m` | evaluated at every start |
 
@@ -1565,8 +1566,8 @@ FilePrint["/etc/hosts", 1;;-1;;2]        (* every other line *)
 The list of directories, as strings, that `Get` (and so `Needs`) searches in
 order for a relative file name or a package context. Implemented in
 `src/readwrite.c` (`rw_search_path`).
-- The default is `{".", $UserBaseDirectory, $BaseDirectory}`: the working
-  directory, then the per-user and the system-wide base directory.
+- The default is the working directory `"."`, then `$UserBaseDirectory` and its
+  `Applications` folder, then `$BaseDirectory` and its `Applications` folder.
 - A relative file name that does not open as given is tried as `<dir>/<name>`
   for each entry. An absolute name never consults `$Path`.
 - A context ``"A`B`"`` is looked for as `A/B.m`, `A/B.wl`, `A/B/init.m`,
@@ -1578,7 +1579,8 @@ order for a relative file name or a package context. Implemented in
 
 ```mathematica
 In[1]:= $Path
-Out[1]= {".", "/home/user/.Mathilda", "/usr/share/Mathilda"}
+Out[1]= {".", "/home/user/.Mathilda", "/home/user/.Mathilda/Applications",
+         "/usr/share/Mathilda", "/usr/share/Mathilda/Applications"}
 
 In[2]:= f = FileNameJoin[{$TemporaryDirectory, "mthdoc_spec_path.m"}]; WriteString[f, "Range[4]^2"]; Close[f];
         Block[{$Path = {$TemporaryDirectory}}, Get["mthdoc_spec_path.m"]]

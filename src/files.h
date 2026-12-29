@@ -117,6 +117,9 @@ char* mathilda_user_base_directory(void);
  * could not be created (a system directory without administrator rights). */
 bool mathilda_create_base_tree(const char* base);
 
+/* <base>/Applications.  Caller frees. */
+char* mathilda_applications_directory(const char* base);
+
 /* <base>/Kernel/init.m.  Caller frees. */
 char* mathilda_init_file(const char* base);
 

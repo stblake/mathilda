@@ -4559,7 +4559,8 @@ void info_init(void) {
     symtab_set_docstring("$Path",
         "$Path is the list of directories (strings) that Get and Needs search, in\n"
         "order, for a relative file name or a package context. Default\n"
-        "{\".\", $UserBaseDirectory, $BaseDirectory}; extend it with AppendTo[$Path, \"dir\"].");
+        "{\".\", $UserBaseDirectory, $BaseDirectory}, each base directory followed by its\n"
+        "Applications folder; extend it with AppendTo[$Path, \"dir\"].");
     symtab_set_docstring("Needs",
         "Needs[\"context`\"]\n"
         "\tloads the package for context` with Get[\"context`\"] unless context` is\n"
