@@ -15,7 +15,7 @@ intended layout change; after checking the new layouts, accept them with
 --nested: replace each operand of each case by every other case and read the
 layout back with MakeExpression. The check is
 that the run completes, every label is printed, nothing is written to stderr,
-and only the cases that Mathematica rejects return ErrorBox. This exhaustive
+and only the known ill-formed layouts return ErrorBox. This exhaustive
 sweep runs separately from the quick C test suite.
 
 Exit status 0 when the check passes, 1 otherwise.
@@ -194,8 +194,8 @@ def main() -> int:
         failures.append("stderr: " + stderr.strip().splitlines()[0])
 
     if args.nested:
-        # Mathematica rejects another differential in the integrand slot
-        # and grid layouts in the script slot. Check both directions.
+        # A second differential in the integrand slot is ill-formed,
+        # as is a grid layout in the script slot. Check both directions.
         errors = {f"{op}-a-{dx}" for op in ("Integrate", "BoundedIntegral", "MultiIntegral")
                   for dx in ("DifferentialD", "CapitalDifferentialD")}
         errors.update(f"Overscript-b-{head}" for head in
