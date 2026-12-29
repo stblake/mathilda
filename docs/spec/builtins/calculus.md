@@ -2607,10 +2607,15 @@ monotonically down.
        independent variable. The element is written `N/D` by fraction arithmetic
        alone. Its denominator is inverted by the adjugate of its multiplication
        matrix in `1, y, ..., y^(n-1)`: `D adj(D) = det M`, using polynomial products
-       and reductions by monic relations only. The content shared with the norm is
-       cancelled only when a specialisation of the atoms shows that one can exist,
-       and the constant of `K` common to both is cancelled by making the
-       denominator's leading coefficient rational. The rationalisation over the
+       and reductions by monic relations only, with the atoms kept free. The
+       content shared with the norm is then a common factor of polynomials,
+       cancelled when a specialisation of the atoms shows one can exist. Only
+       after that is the result reduced by the atom relations. Content that
+       exists only modulo them is found by Euclid in `K[x]` (`clKContent`). The
+       constant of `K` common to both is cancelled by making the denominator's
+       leading coefficient rational. An ArcTan argument keeps its spelling when no
+       candidate is smaller and it is canonical or a quotient of two elements of
+       the function field (`clQuotientArgQ`). The rationalisation over the
        atoms (`clAtomRationalise`) is an adjugate too, capped at a field of degree 8.
        On the cube-root answer of `(3 + 4 x)/((-1 + x - 2 x^2)^(1/3) (-5 - 2 x +
        4 x^2))` the pass took 11.7 s, more than its 10 s budget, so every such

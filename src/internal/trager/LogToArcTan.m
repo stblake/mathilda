@@ -1735,9 +1735,13 @@ sqrtPolyPart[p_] := Module[{fl = FactorSquareFreeList[p], c, rest},
 (* value, respelled as Sum q_i y^i / d, or (g/d) Sum (q_i/g) y^i, with d as   *)
 (* it comes or rationalised in the constant atoms (1/(12 - 7 Sqrt[3]), R4-E06), *)
 (* or N / (c y^k) when its denominator is a monomial in the radicals          *)
-(* (ArcTanh[Sqrt[2] x/y]), the smallest (clRespell).  An argument that is     *)
-(* already canonical (canonicalArgQ) and no larger, or a logand that is also  *)
-(* free of rational factors, keeps its spelling.                              *)
+(* (ArcTanh[Sqrt[2] x/y]), the smallest (clRespell).  An argument that no     *)
+(* candidate makes smaller keeps its spelling when it is canonical          *)
+(* (canonicalArgQ) or a quotient of two elements of the function field      *)
+(* (clQuotientArgQ): the normal form of a radical denominator is over its    *)
+(* norm, and can be twice the size (a degree-12 denominator where the       *)
+(* quotient has half the leaves).  A logand free of rational factors keeps  *)
+(* its spelling too.                                                         *)
 (* complexStretchForm (Pipeline.m) runs after this pass and deliberately       *)
 (* splits logands into factors in y on the complex stretches of an odd root,   *)
 (* where the factors' arguments vary less: a documented exception, taken only  *)
@@ -1885,9 +1889,12 @@ clNumDen[e_] := Which[
   True, {e, 1}];
 
 clRed::usage = "clRed[p, td, rels] is the polynomial p reduced by the monic relations of the radical tower td (outermost symbol first, twice) and then by the constant-atom relations rels.";
-clRed[p_, td_List, rels_List] := Module[{q = Expand[p]},
+clRed[p_, td_List, rels_List] := clRelReduce[clRedT[p, td], rels];
+
+clRedT::usage = "clRedT[p, td] is the polynomial p reduced by the monic relations of the radical tower td alone (outermost symbol first, twice), the constant atoms left free.";
+clRedT[p_, td_List] := Module[{q = Expand[p]},
   Do[Do[q = Expand[PolynomialRemainder[q, td[[4, k]], td[[3, k]]]], {k, Length[td[[3]]], 1, -1}], {2}];
-  clRelReduce[q, rels]];
+  q];
 
 (* the inverse of the constant c in K, up to a rational factor: c i is free of
    the atoms; None when an inversion fails *)
@@ -1907,34 +1914,58 @@ clTowerReduce[e_, td_List, rels_List] := Module[{syms = td[[3]], es = e, nd, P, 
   If[!FreeQ[es, Power[_, _Rational]], Return[$Failed, Module]];
   nd = clNumDen[es];
   If[nd === $Failed, Return[$Failed, Module]];
-  P = clRed[nd[[1]], td, rels]; d = clRed[nd[[2]], td, rels];
-  If[d === 0, Return[$Failed, Module]];
+  (* the atoms stay free through the inversion: a factor P and d share is then
+     a common factor of polynomials, which clCanon's gcd sees; reduced modulo
+     the atom relations first, it divides them only modulo those relations *)
+  P = clRedT[nd[[1]], td]; d = clRedT[nd[[2]], td];
+  If[clRelReduce[d, rels] === 0, Return[$Failed, Module]];
   Do[If[!FreeQ[d, syms[[k]]],
       s = syms[[k]]; n = td[[2, k]];
-      M = Table[Coefficient[clRed[d s^j, td, rels], s, i], {i, 0, n - 1}, {j, 0, n - 1}];
-      nn = clRed[Det[M], td, rels];
-      If[nn === 0, Return[$Failed, Module]];
+      M = Table[Coefficient[clRedT[d s^j, td], s, i], {i, 0, n - 1}, {j, 0, n - 1}];
+      nn = clRedT[Det[M], td];
+      If[clRelReduce[nn, rels] === 0, Return[$Failed, Module]];
       A = Sum[(-1)^i Det[Drop[M, {1}, {i + 1}]] s^i, {i, 0, n - 1}];
-      P = clRed[P A, td, rels]; d = nn],
+      P = clRedT[P A, td]; d = nn],
     {k, Length[syms], 1, -1}];
   If[!FreeQ[d, Alternatives @@ syms], Return[$Failed, Module]];
   clCanon[P, d, syms, rels]];
 
 (* P/d (d free of the tower symbols syms) with the content of P shared with d
-   cancelled -- a gcd at a time while it is non-constant -- and d's leading
-   coefficient in x made rational by its inverse in K (clKInverse), so that a
-   constant of K common to P and d (32 Sqrt[7]) is not left in; then the
-   rational content of the pair removed *)
-clCanon::usage = "clCanon[P, d, syms, rels] is {P, d} with the content of P (over the monomials in the tower symbols syms) shared with d cancelled when clContentPossibleQ allows one, the leading constant of d made rational by clKInverse when that is smaller, and the rational content of the pair removed.";
-clCanon[P0_, d0_, syms_List, rels_List] := Module[{P = P0, d = d0, g, cs, lc, iv, cn, cd, atoms = First /@ rels, P2, d2},
+   cancelled, a constant of K common to P and d (32 Sqrt[7]) taken out by
+   making d's leading coefficient rational (clKInverse), and the rational
+   content of the pair removed.  The content is a gcd over K, not over
+   Q[x, atoms]: P and d are kept reduced modulo the atom relations, so a factor
+   h they share in K[x] divides them only modulo those relations (h's
+   Sqrt[3] times another Sqrt[3] became 3), and neither a gcd with the atoms
+   as variables nor one at rational values of the atoms sees it -- on
+   x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4) every ArcTan argument kept a degree-6
+   factor of Q(Sqrt[3])[x] in its numerator and the square of it below
+   (clKContent) *)
+clCanon::usage = "clCanon[P, d, syms, rels] is {P, d} with the content of P (over the monomials in the tower symbols syms) shared with d cancelled, a gcd over the field of the constant atoms (clKContent; with the atoms as variables when that does not apply), the leading constant of d made rational by clKInverse when that is smaller, and the rational content of the pair removed.";
+clCanon[P0_, d0_, syms_List, rels_List] := Module[{P = P0, d = d0, g, cr, cs, lc, iv, atoms = First /@ rels, P2, d2, gk, dq, pq},
   If[P === 0, Return[{0, 1}, Module]];
-  cs = SortBy[Last /@ CoefficientRules[P, syms], LeafCount];
+  (* 1. the content with the atoms as variables (P and d as clTowerReduce
+     leaves them, unreduced in the atoms), skipped when a specialisation
+     proves it constant *)
+  cr = CoefficientRules[P, syms];
+  cs = SortBy[Last /@ cr, LeafCount];
   If[clContentPossibleQ[d, cs, atoms],
     g = d;
     Do[If[Complement[Variables[g], atoms] === {}, Break[]]; g = PolynomialGCD[g, c], {c, cs}];
     If[Complement[Variables[g], atoms] =!= {},
-      P = Expand[Total[(Cancel[#[[2]]/g] Times @@ (syms^#[[1]])) & /@ CoefficientRules[P, syms]]];
+      P = Expand[Total[(Cancel[#[[2]]/g] Times @@ (syms^#[[1]])) & /@ cr]];
       d = Cancel[d/g]]];
+  (* 2. reduced modulo the atom relations; 3. the content that exists only
+     modulo them, a gcd in K[x] *)
+  P = clRelReduce[P, rels]; d = clRelReduce[d, rels];
+  If[P === 0, Return[{0, 1}, Module]];
+  cr = CoefficientRules[P, syms];
+  gk = clKContent[d, Last /@ cr, rels];
+  If[ListQ[gk],
+    dq = clKQuotient[d, gk[[1]], gk[[2]], rels];
+    pq = clKQuotient[#[[2]], gk[[1]], gk[[2]], rels] & /@ cr;
+    If[dq =!= $Failed && FreeQ[pq, $Failed],
+      P = Expand[Total[MapThread[#1 Times @@ (syms^#2[[1]]) &, {pq, cr}]]]; d = dq]];
   (* the constant of K common to P and d: d's leading coefficient made
      rational, kept when that is smaller *)
   If[rels =!= {},
@@ -1946,14 +1977,16 @@ clCanon[P0_, d0_, syms_List, rels_List] := Module[{P = P0, d = d0, g, cs, lc, iv
   g = clRatContent[{P, d}];
   {Expand[P/g], Expand[d/g]}];
 
-(* Can d share a non-constant factor with every polynomial of cs?  The atoms
-   are specialised to rational values, and the gcd of the images taken in the
-   one remaining variable: specialisation never lowers the degree of a gcd
-   while the leading coefficient of d survives, so a constant image proves the
-   content trivial and the multivariate gcd is skipped.  True (try the gcd)
-   when the shape is not that (another variable), or every point tried
-   degenerates. *)
-clContentPossibleQ::usage = "clContentPossibleQ[d, cs, atoms] is False when d provably shares no non-constant factor with every polynomial of cs: the atoms specialised to rational values and the gcd of the images taken in the one remaining variable is constant (specialisation does not lower the degree of a gcd while the leading coefficient of d survives); True otherwise.";
+(* Can d share a non-constant factor with every polynomial of cs, as
+   polynomials in the atoms (free) and one more variable?  The atoms are
+   specialised to rational values and the gcd of the images taken in the one
+   remaining variable: specialising free variables never lowers the degree of
+   a gcd while the leading coefficient of d survives, so a constant image
+   proves the content trivial and the multivariate gcd is skipped.  True (try
+   the gcd) when the shape is not that, or every point tried degenerates.  It
+   speaks of the gcd with the atoms free only: content that exists modulo
+   their relations is clKContent's. *)
+clContentPossibleQ::usage = "clContentPossibleQ[d, cs, atoms] is False when d provably shares no non-constant factor with every polynomial of cs as polynomials with the atoms free: the atoms specialised to rational values and the gcd of the images taken in the one remaining variable is constant (specialising free variables does not lower the degree of a gcd while the leading coefficient of d survives); True otherwise.";
 clContentPossibleQ[d_, cs_List, atoms_List] := Module[{vs = Complement[Variables[Join[{d}, cs]], atoms], v, verdict = True, done = False},
   If[Length[vs] =!= 1, Return[True, Module]];
   v = vs[[1]];
@@ -1967,6 +2000,57 @@ clContentPossibleQ[d_, cs_List, atoms_List] := Module[{vs = Complement[Variables
               verdict = Exponent[g, v] > 0; done = True]]]]],
     {pt, {Table[Prime[i + 3]/(i + 1), {i, Length[atoms]}], Table[(-1)^i Prime[2 i + 7]/(i + 2), {i, Length[atoms]}]}}];
   verdict];
+
+(* The gcd of d and the polynomials cs in K[v], K = Q[atoms]/(rels), v the one
+   variable besides the atoms: Euclid's algorithm with every divisor made monic
+   by the inverse of its leading coefficient in K (clKInverse) and every
+   remainder reduced by the relations, whose triangular monic form makes that
+   reduction a normal form.  When the relations do not present a field (Sqrt[2],
+   Sqrt[3] and Sqrt[6] as three atoms) the ring is a product of fields; a run in
+   which every inverse exists computes the gcd in each factor at once, the real
+   one included, and a run that meets a zero divisor returns None.  Over Q (no
+   relations) PolynomialGCD is exact and is used. *)
+clKContent::usage = "clKContent[d, cs, rels] is {g, v}: g the monic gcd of d and the polynomials cs in K[v] (K the field of the constant atoms with relations rels, v the one other variable), when it is non-constant; 1 when it is constant; None when the gcd is not of that kind (no relations, another variable, a leading coefficient that is a zero divisor), for the gcd with the atoms as variables.";
+clKContent[d_, cs_List, rels_List] := Module[{atoms = First /@ rels, vs, v, g},
+  If[rels === {}, Return[None, Module]];
+  vs = Complement[Variables[Join[{d}, cs]], atoms];
+  If[Length[vs] =!= 1, Return[None, Module]];
+  v = vs[[1]];
+  If[Exponent[d, v] <= 0, Return[1, Module]];
+  g = d;
+  Do[g = clKGcd[g, c, v, rels];
+    If[g === None, Return[None, Module]];
+    If[g === 1, Return[1, Module]],
+    {c, cs}];
+  {g, v}];
+
+clKMonic::usage = "clKMonic[p, v, rels] is the polynomial p in v over the field of the constant atoms made monic (its leading coefficient inverted by clKInverse, the product reduced by rels); None when that coefficient has no inverse.";
+clKMonic[p_, v_Symbol, rels_List] := Module[{e = Exponent[p, v], lc, iv, q, lq},
+  lc = Coefficient[p, v, e];
+  If[FreeQ[lc, Alternatives @@ (First /@ rels)], Return[Expand[p/lc], Module]];
+  iv = clKInverse[lc, rels];
+  If[iv === None, Return[None, Module]];
+  q = clRelReduce[Expand[p iv], rels];
+  lq = Coefficient[q, v, e];
+  If[Exponent[q, v] =!= e || !rationalNumberQ[lq] || lq === 0, None, Expand[q/lq]]];
+
+clKGcd::usage = "clKGcd[a, b, v, rels] is the monic gcd of the polynomials a and b in v over the field of the constant atoms (Euclid, monic divisors by clKMonic, remainders reduced by rels), 1 when it is constant; None when a leading coefficient has no inverse.";
+clKGcd[a_, b_, v_Symbol, rels_List] := Module[{p, q, r},
+  If[b === 0, Return[clKMonic[a, v, rels], Module]];
+  If[Exponent[b, v] <= 0 || Exponent[a, v] <= 0, Return[1, Module]];
+  p = clKMonic[a, v, rels]; q = clKMonic[b, v, rels];
+  If[p === None || q === None, Return[None, Module]];
+  If[Exponent[p, v] < Exponent[q, v], {p, q} = {q, p}];
+  While[True,
+    r = clRelReduce[PolynomialRemainder[p, q, v], rels];
+    If[r === 0, Return[q, Module]];
+    If[Exponent[r, v] <= 0, Return[1, Module]];
+    p = q; q = clKMonic[r, v, rels];
+    If[q === None, Return[None, Module]]]];
+
+clKQuotient::usage = "clKQuotient[p, g, v, rels] is the quotient of p by the monic polynomial g in v over the field of the constant atoms, reduced by rels; $Failed when the remainder does not reduce to 0.";
+clKQuotient[p_, g_, v_Symbol, rels_List] := If[clRelReduce[PolynomialRemainder[p, g, v], rels] === 0,
+  clRelReduce[PolynomialQuotient[p, g, v], rels], $Failed];
 
 (* the rational content of the polynomials ps together: the positive rational
    q with every coefficient of each p/q an integer and their gcd 1 *)
@@ -2299,7 +2383,7 @@ clArc[t_, td_List, rels_List, x_Symbol, back_List] := Module[{e, c, arcs = Cases
      definite integral's Newton-Leibniz step reads that form *)
   If[Length[e] === 1, c Head[e][clRespell[e[[1]], td, rels, x, back]], t]];
 
-clRespell::usage = "clRespell[a, td, rels, x, back] is the expression a (an ArcTan or ArcTanh argument) respelled as one element of the function field of the tower td, the same value: the smallest of Sum q_i y^i / d, (g/d) Sum (q_i/g) y^i and, when the denominator of a is a monomial c y^k in the radicals, its reduced numerator over that monomial; a itself when it is already canonical (canonicalArgQ) and no larger, or leaves the tower.";
+clRespell::usage = "clRespell[a, td, rels, x, back] is the expression a (an ArcTan or ArcTanh argument) respelled as one element of the function field of the tower td, the same value: the smallest of Sum q_i y^i / d, (g/d) Sum (q_i/g) y^i and, when the denominator of a is a monomial c y^k in the radicals, its reduced numerator over that monomial; a itself when no candidate is smaller and a is canonical (canonicalArgQ) or a quotient of two elements of the function field (clQuotientArgQ: the normal form of a radical denominator is over its norm), or when a leaves the tower.";
 clRespell[a_, td_List, rels_List, x_Symbol, back_List] := Module[
   {syms = td[[3]], red, P, d, Q, g, cf, cands = {}, es, tt, n0, d0},
   cf[e_] := With[{fe = Factor[e]}, If[LeafCount[fe] < LeafCount[e], fe, e]];
@@ -2323,5 +2407,13 @@ clRespell[a_, td_List, rels_List, x_Symbol, back_List] := Module[
           cr = CoefficientRules[d0, syms][[1]]},
       If[FreeQ[nr, Power[_, _Rational]],
         AppendTo[cands, clPrint[clRelReduce[nr, rels], syms, td, {}]/(cf[cr[[2]]] Times @@ ((syms /. Thread[syms -> Table[td[[1, i]]^(1/td[[2, i]]), {i, Length[syms]}]])^cr[[1]]))]]]];
-  (* the argument as it stands when it is canonical and no larger *)
-  If[canonicalArgQ[a /. back, x] && LeafCount[a] <= Min[LeafCount /@ cands], a, First[SortBy[cands, LeafCount]]]];
+  (* the argument as it stands when no candidate is smaller and it is
+     canonical, or a quotient of two elements of the function field (every
+     radical to a power strictly between 0 and 1): the normal form of a
+     radical denominator is over its norm, and such a quotient can be half
+     its size.  A spelling with a negative power of a radical is respelled. *)
+  If[LeafCount[a] <= Min[LeafCount /@ cands] && (canonicalArgQ[a /. back, x] || clQuotientArgQ[a /. back, x]), a,
+    First[SortBy[cands, LeafCount]]]];
+
+clQuotientArgQ::usage = "clQuotientArgQ[a, x] is True when the argument a is a quotient of two elements of the function field written in its basis: every radical of x in its numerator and denominator to a power strictly between 0 and 1.";
+clQuotientArgQ[a_, x_Symbol] := AllTrue[Cases[{Numerator[a], Denominator[a]}, Power[b_, r_Rational] /; !FreeQ[b, x], {0, Infinity}], 0 < #[[2]] < 1 &];

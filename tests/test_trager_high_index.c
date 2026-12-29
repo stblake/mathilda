@@ -57,8 +57,11 @@ static void test_linear_radicand(void) {
      * off): no Q-basis construction over the splitting field */
     TR_TRUE("Block[{}, tragerLogRoutes = {}; Trager`WithTragerOptions[{\"LinearRadicandRootSum\" -> False},"
             " Trager`TragerIntegrate[(x + 1)^(1/12)/x, x]]; MemberQ[tragerLogRoutes, \"Orbit\"] && !MemberQ[tragerLogRoutes, \"QBasis\"]]");
-    /* by default: one RootSum of logands t - gamma (linearRadicandRootSum) */
-    TR_TRUE("Block[{}, tragerLogRoutes = {}; Trager`TragerIntegrate[(x + 1)^(1/12)/x, x]; MemberQ[tragerLogRoutes, \"LinearRadicandRootSum\"]]");
+    /* by default the RootSum of logands t - gamma (linearRadicandRootSum)
+     * only where the radical engine's real answer is larger than 256 leaves:
+     * (x + 1)^(1/12)/x is answered in real form (206 leaves), (x + 1)^(1/20)/x
+     * by the RootSum */
+    TR_TRUE("Block[{}, tragerLogRoutes = {}; Trager`TragerIntegrate[(x + 1)^(1/20)/x, x]; MemberQ[tragerLogRoutes, \"LinearRadicandRootSum\"]]");
 }
 
 /* The radicand reduced to a linear one first. */
