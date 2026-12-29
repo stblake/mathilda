@@ -214,6 +214,18 @@ int main(void) {
     check("Head[Product[1 - x^2/BesselJZero[nu, k]^2, {k, 1, Infinity}]]",
           "ConditionalExpression");
 
+    /* ===== Review 2026-12-29 W4: infinite q-product needs |q^b| < 1 =====
+     * |q| = 1, q not a root of unity: q^k is dense on the circle, the factors
+     * never tend to 1.  x > 1 (Assumptions, now read): factors -> -Infinity. */
+    held("Product[1 - (3/5 + 4 I/5)^k, {k, 1, Infinity}]");
+    held("Product[1 + (4/5 + 3 I/5)^k, {k, 1, Infinity}]");
+    held("Product[1 - x^k, {k, 1, Infinity}, Assumptions -> x > 1]");
+    held("Product[1 - x^k, {k, 1, Infinity}, Assumptions -> x > 1, Method -> \"QProduct\"]");
+    check("Product[1 - x^k, {k, 1, Infinity}, Assumptions -> 0 < x < 1]", "QPochhammer[x, x]");
+    check("Product[1 - q^k, {k, 1, Infinity}]", "QPochhammer[q, q]");     /* generic q */
+    check("Product[1 - (I/2)^k, {k, 1, Infinity}]", "QPochhammer[1/2*I, 1/2*I]");
+    check("Product[k, {k, 1, n}, Assumptions -> n > 0]", "Factorial[n]");
+
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
     else

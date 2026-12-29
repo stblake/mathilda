@@ -257,6 +257,31 @@ static Expr* qinf_contribution(Expr* a, Expr* qbase, int64_t b, Expr* c,
                (Expr*[]){ qp, expr_new_integer(expo) }, 2);
 }
 
+/* Is |qbase^b| < 1 -- the convergence condition of the infinite q-product --
+ * allowed?  Refine[Abs[qbase^b] < 1] under $Assumptions (the Product's
+ * Assumptions option is in it, see builtin_product): True accepts, False
+ * declines (|q| > 1: the factors diverge; |q| = 1: they are dense on a circle
+ * and never tend to 1, or a root of unity puts a zero factor on the range --
+ * neither is QPochhammer[a, q]).  Undecided: a numeric q declines, a symbolic
+ * q keeps the generic answer. */
+static bool qinf_modulus_ok(Expr* qbase, int64_t b) {
+    Expr* qb = expr_new_function(expr_new_symbol(SYM_Power),
+                   (Expr*[]){ expr_copy(qbase), expr_new_integer(b) }, 2);
+    Expr* ab = expr_new_function(expr_new_symbol(SYM_Abs), (Expr*[]){ qb }, 1);
+    Expr* lt = expr_new_function(expr_new_symbol(SYM_Less),
+                   (Expr*[]){ ab, expr_new_integer(1) }, 2);
+    Expr* r = prod_eval("Refine", (Expr*[]){ lt }, 1);
+    bool is_true = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    bool is_false = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_False;
+    if (r) expr_free(r);
+    if (is_true) return true;
+    if (is_false) return false;
+    Expr* nq = prod_eval("NumericQ", (Expr*[]){ expr_copy(qbase) }, 1);
+    bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+    if (nq) expr_free(nq);
+    return !numeric;
+}
+
 static Expr* try_qproduct_infinite(Expr* f, Expr* var, Expr* imin) {
     if (!prod_has_symbolic_power(f, var)) return NULL;
 
@@ -281,6 +306,10 @@ static Expr* try_qproduct_infinite(Expr* f, Expr* var, Expr* imin) {
         }
         Expr *a = NULL, *qbase = NULL, *c = NULL; int64_t b = 0;
         if (!qinf_affine(base, var, &a, &qbase, &b, &c)) { bail = true; break; }
+        if (!qinf_modulus_ok(qbase, b)) {
+            expr_free(a); expr_free(qbase); expr_free(c);
+            bail = true; break;
+        }
         out[nout++] = qinf_contribution(a, qbase, b, c, imin, expo);
         expr_free(a); expr_free(qbase); expr_free(c);
     }

@@ -34,6 +34,7 @@
 #include "term/term_progress.h"   /* the REPL spinner's loop progress */
 #include "product_internal.h"   /* g_product_verify_convergence */
 #include "message.h"   /* mth_message: Product::itform */
+#include "modular.h"   /* mth_block_enter: the Assumptions option */
 #include "print.h"
 #include "common.h"
 #include "symtab.h"
@@ -871,6 +872,41 @@ Expr* builtin_product(Expr* res) {
     }
     /* a[0] = body; a[1 .. nspecs_end-1] = iterator specs. */
     if (nspecs_end < 2) return NULL;
+
+    /* Assumptions -> a: evaluate the product with the option removed inside
+     * Block[{$Assumptions = $Assumptions && a}, ...], so every stage and the
+     * convergence gate that asks Refine/Simplify a question sees it (a
+     * q-product's |q| < 1, a parameter's sign).  Block is restored by a
+     * TimeConstrained unwind, which a C global would not be.  A product that
+     * stays held keeps its original form, option included. */
+    for (size_t i = nspecs_end; i < argc; i++) {
+        Expr* opt = a[i];
+        if (!(opt->data.function.args[0]->type == EXPR_SYMBOL
+              && opt->data.function.args[0]->data.symbol.name == SYM_Assumptions))
+            continue;
+        Expr** in = malloc(sizeof(Expr*) * argc);
+        size_t w = 0;
+        for (size_t j = 0; j < argc; j++)
+            if (j != i) in[w++] = expr_copy(a[j]);
+        Expr* call = expr_new_function(expr_new_symbol(SYM_Product), in, w);
+        free(in);
+        Expr* conj = expr_new_function(expr_new_symbol(SYM_And),
+                         (Expr*[]){ expr_new_symbol("$Assumptions"),
+                                    expr_copy(opt->data.function.args[1]) }, 2);
+        Expr* conj_v = evaluate(conj);   /* before the frame unsets it */
+        expr_free(conj);
+        Expr* set = expr_new_function(expr_new_symbol(SYM_Set),
+                        (Expr*[]){ expr_new_symbol("$Assumptions"), conj_v }, 2);
+        /* C-side Block (not evaluate(Block[...])): a held result must not be
+         * re-evaluated outside the frame, where the assumption is gone. */
+        void* frame = mth_block_enter((Expr* const*)&set, 1);
+        Expr* thrown = mth_block_thrown(frame);
+        Expr* r = thrown ? thrown : builtin_product(call);
+        mth_block_leave(frame);
+        expr_free(set);
+        expr_free(call);
+        return r;
+    }
     size_t nspecs = nspecs_end - 1;
 
     Expr* f = a[0];
