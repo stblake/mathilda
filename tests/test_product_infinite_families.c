@@ -239,7 +239,23 @@ int main(void) {
     /* ===== Review 2026-12-29 W6: no limit is not Indeterminate =====
      * Partial products E^(I H_n): unit modulus, unbounded argument. */
     held("Product[E^(I/k), {k, 1, Infinity}]");
-    held("Check[Product[E^(I/k), {k, 1, Infinity}], \"F\"]");
+    /* ... and it is reported: Product::div (lambda = I, Re[lambda] = 0) */
+    check("Quiet[Check[Product[E^(I/k), {k, 1, Infinity}], \"div\", Product::div]]", "\"div\"");
+
+    /* ===== Review 2026-12-29 W7: no Product::div without a proof =====
+     * f = 1 + lambda/k + O(1/k^2): |prod| ~ n^Re[lambda]. */
+    check("Product[1 - 1/k + I/k, {k, 1, Infinity}]", "0");   /* |f|^2 = 1 - 2/k + .. */
+    check("Product[(k + a)/(k + b), {k, 1, Infinity}, Assumptions -> a < b]", "0");
+    held("Product[(k + a)/(k + b), {k, 1, Infinity}, Assumptions -> a > b]");
+    check("Quiet[Check[Product[(k + a)/(k + b), {k, 1, Infinity}], \"div\", Product::div]]",
+          "Product[(k + a)/(k + b), {k, 1, Infinity}]");     /* sign unknown: no message */
+    check("Quiet[Check[Product[(k+a)(k+b)/((k+c)(k+d)), {k, 1, Infinity}], \"div\", Product::div]]",
+          "Product[(k + a) (k + b)/((k + c) (k + d)), {k, 1, Infinity}]");
+    same("Product[(k+a)(k+b)/((k+c)(k+d)), {k, 1, Infinity}, Assumptions -> a + b == c + d]",
+         "Gamma[1 + c] Gamma[1 + d]/(Gamma[1 + a] Gamma[1 + b])");
+    nclose("(Gamma[1 + c] Gamma[1 + d]/(Gamma[1 + a] Gamma[1 + b])) /. {a -> 1/2, b -> 1/3, c -> 1/4, d -> 7/12}",
+           "Product[(k+0.5)(k+1/3.)/((k+0.25)(k+7/12.)), {k, 1, 20000}]", "10^-5");
+    check("Product[(k+1)(k+2)/((k+3) k), {k, 1, Infinity}]", "3");
 
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);

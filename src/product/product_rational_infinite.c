@@ -178,7 +178,19 @@ Expr* builtin_product_rational_infinite(Expr* res) {
     Expr* diffS = expr_new_function(expr_new_symbol(SYM_Plus),
                       (Expr*[]){ sumN, expr_new_function(expr_new_symbol(SYM_Times),
                                      (Expr*[]){ expr_new_integer(-1), sumD }, 2) }, 2); /* adopts */
-    if (!zeroq(diffS)) { prod_warn_div(); RI_CLEAN(); return NULL; }
+    /* |prod| ~ n^Re[lambda], lambda = sum beta - sum alpha = -diffS.  A
+     * nonzero diffS is divergence only when Re[lambda] > 0 is provable; for
+     * Re[lambda] < 0 the product is 0, and a symbolic lambda of unknown sign
+     * (Product[(k + a)/(k + b), ...]) proves nothing -- it used to give
+     * Product::div. */
+    Expr* diff_keep = expr_copy(diffS);
+    if (!zeroq(diffS)) {
+        Expr* re = prod_eval("Re", (Expr*[]){ diff_keep }, 1);
+        Expr* lt = prod_eval("Less", (Expr*[]){ re, expr_new_integer(0) }, 2);
+        if (prod_decide_true(lt)) prod_warn_div();
+        RI_CLEAN(); return NULL;
+    }
+    expr_free(diff_keep);
 
     /* --- Build the Gamma multiset:  Gamma(imin - beta)^+n / Gamma(imin - alpha)^+... --- */
     size_t ntcap = nN + nD;

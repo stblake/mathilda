@@ -26,6 +26,13 @@ Expr* prod_eval_quiet(const char* head, Expr** args, size_t n) {
     return r;
 }
 
+bool prod_decide_true(Expr* cond) {
+    Expr* r = prod_eval("Refine", (Expr*[]){ cond }, 1);
+    bool yes = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return yes;
+}
+
 Expr* prod_int(int64_t v) { return expr_new_integer(v); }
 
 Expr* prod_subst(Expr* e, Expr* var, Expr* val) {

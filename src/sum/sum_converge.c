@@ -693,13 +693,32 @@ static ProductConvergence sc_product_tail(Expr* f, Expr* k) {
         expr_free(g2);
     }
     if (v == PROD_CONV_UNKNOWN && sc_limit_safe(g)) {
-        /* g ~ lambda/k: lambda > 0 -> Infinity, lambda < 0 -> 0 */
+        /* g ~ lambda/k: |prod| ~ n^Re[lambda].  Re[lambda] > 0 -> Infinity,
+         * Re[lambda] < 0 -> 0 whatever Im[lambda] does to the argument
+         * (Prod (1 - 1/k + I/k): |f|^2 = 1 - 2/k + 2/k^2, modulus ~ 1/n),
+         * Re[lambda] = 0 with Im[lambda] != 0 -> unit-modulus partial
+         * products whose argument ~ Im[lambda] Log[n] has no limit. */
         Expr* kg = sum_eval("Times", (Expr*[]){ expr_copy(k), expr_copy(g) }, 2);
         Expr* lam = sc_limit(kg, k);
         expr_free(kg);
         double re, im;
-        if (lam && sc_num(lam, &re, &im) && fabs(im) < 1e-12 && re != 0.0)
-            v = re > 0 ? PROD_CONV_DIV : PROD_CONV_ZERO;
+        const double eps = 1e-12;
+        if (lam && sc_num(lam, &re, &im)) {
+            if (re > eps) v = PROD_CONV_DIV;
+            else if (re < -eps) v = PROD_CONV_ZERO;
+            else if (fabs(im) > eps) v = PROD_CONV_DIV;
+        } else if (lam && sum_free_of(lam, k) && !sc_head(lam, SYM_Limit)
+                   && !sc_head(lam, SYM_DirectedInfinity) && !sc_head(lam, SYM_Interval)) {
+            /* A symbolic lambda: its sign under $Assumptions (Product's
+             * Assumptions option): Prod (k + a)/(k + b) with a < b is 0. */
+            Expr* rl = sum_eval("Refine", (Expr*[]){ sum_eval("Less", (Expr*[]){
+                           sum_eval("Re", (Expr*[]){ expr_copy(lam) }, 1), sum_int(0) }, 2) }, 1);
+            Expr* rg = sum_eval("Refine", (Expr*[]){ sum_eval("Greater", (Expr*[]){
+                           sum_eval("Re", (Expr*[]){ expr_copy(lam) }, 1), sum_int(0) }, 2) }, 1);
+            if (rl->type == EXPR_SYMBOL && rl->data.symbol.name == SYM_True) v = PROD_CONV_ZERO;
+            else if (rg->type == EXPR_SYMBOL && rg->data.symbol.name == SYM_True) v = PROD_CONV_DIV;
+            expr_free(rl); expr_free(rg);
+        }
         if (lam) expr_free(lam);
     }
     expr_free(g);

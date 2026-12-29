@@ -29,6 +29,10 @@ Expr* prod_eval(const char* head, Expr** args, size_t n);
  * enclosing Check[] -- the stage only declines on them. */
 Expr* prod_eval_quiet(const char* head, Expr** args, size_t n);
 
+/* True iff Refine[cond] (under $Assumptions, which carries the Product's
+ * Assumptions option) is literally True.  Consumes cond. */
+bool prod_decide_true(Expr* cond);
+
 /* Evaluate e /. var -> val  (val and e are copied, not consumed). */
 Expr* prod_subst(Expr* e, Expr* var, Expr* val);
 

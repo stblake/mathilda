@@ -63,18 +63,46 @@ static int rational_converges(Expr* f, Expr* var) {
         if (dp != dq) {
             conv = 0;
         } else {
+            /* Equal degrees: f = (lp/lq) (1 + lambda/k + O(1/k^2)) with
+             * lambda = (np - nq)/lq when lp == lq, and |prod| ~ n^Re[lambda].
+             * Converges iff lp == lq and lambda == 0.  Divergence is claimed
+             * only when it is provable: unequal numeric leading coefficients,
+             * or Re[lambda] > 0 under the assumptions.  A symbolic lambda
+             * whose sign is unknown (Product[(k + a)/(k + b), ...]) is no
+             * proof of divergence -- for Re[a - b] < 0 the product is 0 -- so
+             * it is left undecided, -2 (it used to give Product::div). */
             Expr* lp = get_coeff(enum_, var, dp);
             Expr* lq = get_coeff(eden, var, dq);
             bool lead_eq = expr_eq(lp, lq);
-            bool next_eq = true;
-            if (dp >= 1) {
-                Expr* np = get_coeff(enum_, var, dp - 1);
-                Expr* nq = get_coeff(eden, var, dq - 1);
-                next_eq = expr_eq(np, nq);
-                expr_free(np); expr_free(nq);
+            if (!lead_eq) {
+                Expr* d = prod_eval("Simplify", (Expr*[]){ prod_eval("Plus",
+                              (Expr*[]){ expr_copy(lp), prod_eval("Times",
+                                  (Expr*[]){ expr_new_integer(-1), expr_copy(lq) }, 2) }, 2) }, 1);
+                lead_eq = d->type == EXPR_INTEGER && d->data.integer == 0;
+                Expr* nq_ = prod_eval("NumericQ", (Expr*[]){ expr_copy(d) }, 1);
+                bool lead_numeric = nq_->type == EXPR_SYMBOL && nq_->data.symbol.name == SYM_True;
+                expr_free(nq_); expr_free(d);
+                if (!lead_eq) conv = lead_numeric ? 0 : -2;
+            }
+            if (lead_eq) {
+                Expr* np = dp >= 1 ? get_coeff(enum_, var, dp - 1) : expr_new_integer(0);
+                Expr* nq = dq >= 1 ? get_coeff(eden, var, dq - 1) : expr_new_integer(0);
+                Expr* lam = prod_eval("Simplify", (Expr*[]){ prod_eval("Times", (Expr*[]){
+                                prod_eval("Plus", (Expr*[]){ np, prod_eval("Times",
+                                    (Expr*[]){ expr_new_integer(-1), nq }, 2) }, 2),
+                                prod_eval("Power", (Expr*[]){ expr_copy(lq), expr_new_integer(-1) }, 2) }, 2) }, 1);
+                if ((lam->type == EXPR_INTEGER && lam->data.integer == 0)
+                    || prod_decide_true(prod_eval("Equal", (Expr*[]){
+                           expr_copy(lam), expr_new_integer(0) }, 2))) {
+                    conv = 1;
+                } else {
+                    Expr* re = prod_eval("Re", (Expr*[]){ expr_copy(lam) }, 1);
+                    Expr* gt = prod_eval("Greater", (Expr*[]){ re, expr_new_integer(0) }, 2);
+                    conv = prod_decide_true(gt) ? 0 : -2;
+                }
+                expr_free(lam);
             }
             expr_free(lp); expr_free(lq);
-            conv = (lead_eq && next_eq) ? 1 : 0;
         }
     }
     expr_free(enum_); expr_free(eden);
@@ -132,6 +160,10 @@ Expr* builtin_product_infinite(Expr* res) {
     if (g_product_verify_convergence) {
         int conv = rational_converges(f, var);
         if (conv == 0) { prod_warn_div(); return NULL; }
+        /* Undecided for a symbolic parameter: the limit of the finite closed
+         * form (a Gamma ratio ~ n^lambda with lambda symbolic) is not a
+         * question Limit can settle, and asking it ran for minutes. */
+        if (conv == -2) return NULL;
     }
 
     /* Transcendental Weierstrass sine/cosine family (closed form in C). */
