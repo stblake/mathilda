@@ -170,6 +170,18 @@ int main(void) {
     /* divergent rational product -> held */
     held("Product[(k+1)/k, {k, 1, Infinity}]");
 
+    /* ===== Review 2026-12-29 W1: Euler product needs Re[s] > 1 =====
+     * For Re[s] < 0 the factors have modulus ~ p^Re[s] -> 0 (partial products
+     * -> 0); for Re[s] = 0 they never tend to 1.  Neither is Zeta[s]. */
+    held("Product[1/(1 - Prime[k]^(1 - I)), {k, 1, Infinity}]");   /* s = -1+I */
+    held("Product[1/(1 - Prime[k]^(1/2 - I)), {k, 1, Infinity}]"); /* s = -1/2+I */
+    held("Product[1/(1 - Prime[k]^(-I)), {k, 1, Infinity}]");      /* s = I */
+    held("Product[1/(1 - Prime[k]^(-2 I)), {k, 1, Infinity}]");    /* s = 2I */
+    check("Product[1/(1 - Prime[k]^(-2 - I)), {k, 1, Infinity}]", "Zeta[2 + I]");
+    check("Check[Product[1/(1 - Prime[k]^(-2 - I)), {k, 1, Infinity}], \"F\"]",
+          "Zeta[2 + I]");                                          /* no nord */
+    check("Product[1/(1 - Prime[k]^(-s)), {k, 1, Infinity}]", "Zeta[s]");
+
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
     else

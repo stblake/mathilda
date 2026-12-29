@@ -113,15 +113,31 @@ Expr* builtin_product_eulerprime(Expr* res) {
         Expr* se = evaluate(s);
         expr_free(s);
         if (prod_free_of(se, p)) {
-            /* Reject a provably-divergent exponent s <= 1. */
+            /* The Euler product converges (absolutely) to Zeta[s] exactly
+             * for Re[s] > 1.  For Re[s] < 0 each factor has modulus ~ p^Re[s]
+             * and the partial products tend to 0; for Re[s] = 0 the factors
+             * never tend to 1.  The test is on Re[s], not s: `s > 1` is
+             * unordered for a complex s (Greater::nord, and never False), so
+             * Zeta[-1 + I] used to be returned.  A numeric s is accepted only
+             * on a literal True; a symbolic s keeps the generic answer
+             * unless Re[s] > 1 is literally False. */
+            Expr* re = expr_new_function(expr_new_symbol(SYM_Re),
+                           (Expr*[]){ expr_copy(se) }, 1);
             Expr* gt = expr_new_function(expr_new_symbol(SYM_Greater),
-                           (Expr*[]){ expr_copy(se), expr_new_integer(1) }, 2);
+                           (Expr*[]){ re, expr_new_integer(1) }, 2); /* adopts re */
             Expr* gte = evaluate(gt);
             expr_free(gt);
-            bool diverges = (gte && gte->type == EXPR_SYMBOL
-                             && gte->data.symbol.name == SYM_False);
+            bool is_true = gte && gte->type == EXPR_SYMBOL
+                           && gte->data.symbol.name == SYM_True;
+            bool is_false = gte && gte->type == EXPR_SYMBOL
+                            && gte->data.symbol.name == SYM_False;
             if (gte) expr_free(gte);
-            if (!diverges)
+            Expr* nq = prod_eval("NumericQ", (Expr*[]){ expr_copy(se) }, 1);
+            bool numeric = nq && nq->type == EXPR_SYMBOL
+                           && nq->data.symbol.name == SYM_True;
+            if (nq) expr_free(nq);
+            bool accept = is_true || (!numeric && !is_false);
+            if (accept)
                 out = prod_eval("Zeta", (Expr*[]){ expr_copy(se) }, 1);
         }
         expr_free(se);
