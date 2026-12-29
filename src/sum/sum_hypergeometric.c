@@ -926,7 +926,9 @@ static Expr* hg_stage(Expr* res) {
     /* A symbolic lower bound is shifted to 0 (Dixon's Sum_{k=-n}^{n}):
      * Sum_{k=a}^{b} f(k) = Sum_{j=0}^{b-a} f(j + a). */
     if (imin->type != EXPR_INTEGER) {
-        if (is_infinity_sym(imin)) return NULL;
+        /* an infinite lower bound (either sign) cannot be shifted to 0:
+         * k -> k - Infinity made every term Indeterminate (review W1) */
+        if (is_infinity_sym(imin) || is_neg_infinity_form(imin)) return NULL;
         Expr* sh = expr_new_function(expr_new_symbol(SYM_Plus),
                        (Expr*[]){ expr_copy(var), expr_copy(imin) }, 2);
         Expr* f2 = sum_subst(f, var, sh);

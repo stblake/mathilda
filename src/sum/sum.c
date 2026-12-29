@@ -1202,9 +1202,62 @@ static Expr* sum_spec_scoped(Expr* f, IterSpec s, SumMethod method) {
         && sum_bilateral_infinite(s.imin, s.imax)) {
         Expr* split = sum_bilateral_split(f, s.var, method);
         if (split) { if (r) expr_free(r); r = split; }
+        /* An Indeterminate the split could not replace is no value: a pole
+         * on the lattice was settled by sum_pole_verdict and a divergent
+         * series by the divergence gate, both before dispatch, so it is a
+         * stage misreading the infinite lower bound (Sum[E^(-k^2), {k,
+         * -Infinity, Infinity}] was Indeterminate; review W1).  Hold. */
+        else if (r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_Indeterminate) {
+            expr_free(r);
+            r = NULL;
+        }
     }
     iter_spec_free(&s);
     return r;
+}
+
+/* The parameter conditions under which no term of Sum[f, {var, imin,
+ * Infinity}] is a pole: for each linear factor of f's denominator with root
+ * k0 depending on a parameter, !(k0 in Integers && k0 >= imin).  Without it
+ * Sum[1/(k + a)^2, {k, 0, Infinity}, GenerateConditions -> True] was Zeta[2,
+ * a] unconditionally, a finite value at a = -2 where the k = 2 term is 1/0
+ * (review W10).  NULL when there is no such factor. */
+static Expr* sum_pole_conditions(Expr* f, Expr* var, Expr* imin) {
+    Expr* den = sum_eval("Denominator", (Expr*[]){ sum_eval("Together", (Expr*[]){ expr_copy(f) }, 1) }, 1);
+    Expr* fl = sum_eval("FactorList", (Expr*[]){ den }, 1);
+    Expr* out = NULL;
+    if (fl && fl->type == EXPR_FUNCTION) {
+        for (size_t i = 0; i < fl->data.function.arg_count; i++) {
+            Expr* pr = fl->data.function.args[i];
+            if (!(pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2)) continue;
+            Expr* fac = pr->data.function.args[0];
+            if (sum_free_of(fac, var)) continue;
+            Expr* ex = sum_eval("Exponent", (Expr*[]){ expr_copy(fac), expr_copy(var) }, 2);
+            bool lin = ex && ex->type == EXPR_INTEGER && ex->data.integer == 1;
+            if (ex) expr_free(ex);
+            if (!lin) continue;
+            Expr* c1 = sum_eval("Coefficient", (Expr*[]){ expr_copy(fac), expr_copy(var), expr_new_integer(1) }, 3);
+            Expr* c0 = sum_eval("Coefficient", (Expr*[]){ expr_copy(fac), expr_copy(var), expr_new_integer(0) }, 3);
+            if (!c1 || !c0 || !sum_free_of(c1, var) || !sum_free_of(c0, var)) {
+                if (c1) expr_free(c1);
+                if (c0) expr_free(c0);
+                continue;
+            }
+            Expr* k0 = sum_eval("Simplify", (Expr*[]){ sum_eval("Times", (Expr*[]){ expr_new_integer(-1), c0,
+                           sum_eval("Power", (Expr*[]){ c1, expr_new_integer(-1) }, 2) }, 3) }, 1);
+            Expr* nq = sum_eval("NumericQ", (Expr*[]){ expr_copy(k0) }, 1);
+            bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+            if (nq) expr_free(nq);
+            if (numeric) { expr_free(k0); continue; }   /* settled by the pole verdict */
+            Expr* pole = sum_eval("And", (Expr*[]){
+                             sum_eval("Element", (Expr*[]){ expr_copy(k0), expr_new_symbol("Integers") }, 2),
+                             sum_eval("GreaterEqual", (Expr*[]){ k0, expr_copy(imin) }, 2) }, 2);
+            Expr* npole = sum_eval("Not", (Expr*[]){ pole }, 1);
+            out = out ? sum_eval("And", (Expr*[]){ out, npole }, 2) : npole;
+        }
+    }
+    if (fl) expr_free(fl);
+    return out;
 }
 
 /* GenerateConditions -> True on an infinite range: the closed form r
@@ -1216,6 +1269,46 @@ static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* o
     if (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
         r->data.function.head->data.symbol.name == SYM_Sum)
         return r;
+    /* A lower bound -Infinity: the series over k <= b is f(-k) over k >= -b,
+     * and a bilateral one is the two halves f(k), k >= 0 and f(-k), k >= 1 --
+     * each half's condition is generated (it was dropped: Sum[x^k, {k,
+     * -Infinity, 0}, GenerateConditions -> True] gave 1/(1 - 1/x) with no
+     * Abs[x] > 1; review W11). */
+    if (spec->type == EXPR_FUNCTION && spec->data.function.arg_count == 3 &&
+        spec->data.function.args[0]->type == EXPR_SYMBOL &&
+        is_neg_infinity_form(spec->data.function.args[1])) {
+        Expr* var = spec->data.function.args[0];
+        Expr* hi = spec->data.function.args[2];
+        if (is_neg_infinity_form(hi)) return r;
+        Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_new_integer(-1), expr_copy(var) }, 2);
+        Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(var), neg }, 2);
+        IterShadow saved = iter_spec_shadow(var);
+        Expr* fneg = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                        (Expr*[]){ expr_copy(f), rule }, 2));
+        iter_spec_restore(var, saved);
+        if (is_infinity_sym(hi)) {
+            Expr* s0 = expr_new_function(expr_new_symbol(SYM_List),
+                           (Expr*[]){ expr_copy(var), expr_new_integer(0), expr_new_symbol(SYM_Infinity) }, 3);
+            r = sum_generate_conditions(r, f, s0, opt_as);
+            expr_free(s0);
+            if (r) {
+                Expr* s1 = expr_new_function(expr_new_symbol(SYM_List),
+                               (Expr*[]){ expr_copy(var), expr_new_integer(1), expr_new_symbol(SYM_Infinity) }, 3);
+                r = sum_generate_conditions(r, fneg, s1, opt_as);
+                expr_free(s1);
+            }
+        } else {
+            Expr* lo = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_new_integer(-1), expr_copy(hi) }, 2));
+            Expr* s1 = expr_new_function(expr_new_symbol(SYM_List),
+                           (Expr*[]){ expr_copy(var), lo, expr_new_symbol(SYM_Infinity) }, 3);
+            r = sum_generate_conditions(r, fneg, s1, opt_as);
+            expr_free(s1);
+        }
+        expr_free(fneg);
+        return r;
+    }
     if (!(spec->type == EXPR_FUNCTION && spec->data.function.head->type == EXPR_SYMBOL &&
           spec->data.function.head->data.symbol.name == SYM_List &&
           spec->data.function.arg_count == 3 &&
@@ -1246,6 +1339,13 @@ static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* o
         fe = v;
     }
     Expr* c = sum_conv_condition(fe, var, as);
+    if (!(c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_False)) {
+        Expr* pc = sum_pole_conditions(fe, var, spec->data.function.args[1]);
+        if (pc) {
+            c = c ? sum_eval("And", (Expr*[]){ c, pc }, 2) : pc;
+            c = sum_conv_canonical(c, as);
+        }
+    }
     expr_free(fe);
     iter_spec_restore(var, saved);
     if (c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_False) {
@@ -1280,6 +1380,20 @@ static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* o
     }
     if (as) expr_free(as);
     return sum_eval("ConditionalExpression", (Expr*[]){ value, c }, 2);
+}
+
+/* Is there an assumption in force: the Assumptions option, or a non-trivial
+ * $Assumptions? */
+static bool sum_assumptions_given(const Expr* opt_as) {
+    if (opt_as) return !(opt_as->type == EXPR_SYMBOL && opt_as->data.symbol.name == SYM_True);
+    Expr* asv = expr_new_symbol("$Assumptions");
+    Expr* as = evaluate(asv);
+    expr_free(asv);
+    bool given = as && !(as->type == EXPR_SYMBOL &&
+                         (as->data.symbol.name == SYM_True ||
+                          strcmp(as->data.symbol.name, "$Assumptions") == 0));
+    if (as) expr_free(as);
+    return given;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1376,6 +1490,20 @@ Expr* builtin_sum(Expr* res) {
     if (r && gencond) {
         r = sum_generate_conditions(r, f, a[1], opt_as);
         if (!r) mth_message("Sum", "div", "Sum does not converge.");
+    } else if (r && sum_assumptions_given(opt_as)) {
+        /* Assumptions without GenerateConditions still decide convergence:
+         * a closed form for a series the assumptions make divergent is an
+         * analytic continuation, not its value (Sum[x^k, {k, 0, Infinity},
+         * Assumptions -> x < -1] was 1/(1 - x); review W5).  The condition
+         * itself is not attached. */
+        Expr* probe = sum_generate_conditions(expr_copy(r), f, a[1], opt_as);
+        if (!probe) {
+            mth_message("Sum", "div", "Sum does not converge.");
+            expr_free(r);
+            r = NULL;
+        } else {
+            expr_free(probe);
+        }
     }
     return r;
 }

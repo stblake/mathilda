@@ -10602,6 +10602,21 @@ Out[1]= {1 + x^4, 2 x^3, 2}
 **Audit wave 4.** A sum from -Infinity to a finite bound is reflected (`Sum[1/i^2, {i, -Infinity, -1}]` is `Pi^2/6`), and the iterator is shadowed while the symbolic stages run, so a global value of it (`i = 5`) no longer leaks into `Sum[i, {i, n}]`. `DifferenceDelta[f, {i, n}]` and `{i, n, h}` give the n-th forward difference with step h.
 
 
+**Adversarial review fixes (v0.7556 - v0.7560).** A bilateral sum no stage
+closes is held (it was `Indeterminate`, also for `E^(-k^2)`). `Assumptions`
+decide convergence without `GenerateConditions`: a series they make divergent
+is held with `Sum::div` (`Sum[x^k, {k, 0, Infinity}, Assumptions -> x < -1]`).
+`GenerateConditions` excludes lattice poles (`!(Element[a, Integers] && a <= 0)`
+for `1/(k + a)^2`) and conditions a `-Infinity` lower bound by reflection. A
+machine geometric ratio is solved as a symbol and substituted at the end, and
+the infinite rational stage declines inexact summands, so `Sum[0.99^k k^10,
+{k, 0, Infinity}]` matches `PolyLog[-10, 0.99]` and `Sum[1/(k^2 + 10.^-20),
+{k, 1, Infinity}]` is `1.6449340668482264` (it was `-5551.1`). Closed forms are
+verified at every small index and at integer `Binomial`/`Gamma` parameters; a
+first term that vanishes for integer parameters (`Binomial[0, j]`) or a
+`0^(-1 - m)` continuation is not read off (those sums are held), and a form
+wrong only at small `n` gets `KroneckerDelta` corrections.
+
 Definite, indefinite and symbolic summation.  Implemented natively in C
 under `src/sum/`: a dispatcher (`sum.c`) plus one file per algorithm,
 each algorithm also exposed as a context-qualified builtin

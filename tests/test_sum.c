@@ -479,6 +479,31 @@ int main(void) {
      * (it was Indeterminate) */
     check("Sum[1/(n^2 + 1), {n, -Infinity, Infinity}]", "Pi Coth[Pi]");
     check("Sum[1/(k + 1/2)^2, {k, -Infinity, Infinity}]", "Pi^2");
+    /* review W1 (2026-12-29): a bilateral series that no stage closes is
+     * held, never Indeterminate -- the hypergeometric stage shifted
+     * k -> k - Infinity and the split kept its Indeterminate */
+    check("Head[Sum[E^(-k^2), {k, -Infinity, Infinity}]]", "Sum");
+    check("Head[Sum[(-1)^k/(k^2 + 1), {k, -Infinity, Infinity}]]", "Sum");
+    check("Head[Sum[Sinc[k], {k, -Infinity, Infinity}]]", "Sum");
+    check("Head[Sum[x^Abs[k], {k, -Infinity, Infinity}]]", "Sum");
+    check("Head[Sum[Exp[-0.5 k^2], {k, -Infinity, Infinity}]]", "Sum");
+    /* review W5: Assumptions decide convergence without GenerateConditions
+     * -- a divergent series is held (Sum::div), not given its continuation */
+    check("Head[Quiet[Sum[x^k, {k, 0, Infinity}, Assumptions -> x < -1]]]", "Sum");
+    check("Head[Quiet[Sum[x^k/k, {k, 1, Infinity}, Assumptions -> x < -1]]]", "Sum");
+    check("Head[Quiet[Sum[Binomial[n, k], {k, 0, Infinity}, Assumptions -> n < -1]]]", "Sum");
+    check("Head[Quiet[Sum[Exp[a k], {k, 0, Infinity}, Assumptions -> a > 0]]]", "Sum");
+    check("Head[Quiet[Sum[1/k^s, {k, 1, Infinity}, Assumptions -> s < 1]]]", "Sum");
+    check("Check[Sum[x^k, {k, 0, Infinity}, Assumptions -> x < -1], \"div\"]", "\"div\"");
+    check("Sum[x^k, {k, 0, Infinity}, Assumptions -> 0 < x < 1]", "1/(1 - x)");
+    check("Sum[x^k/k!, {k, 0, Infinity}, Assumptions -> x > 0]", "E^x");
+    /* review W10: GenerateConditions excludes a pole on the lattice */
+    check("Sum[1/(k + a)^2, {k, 0, Infinity}, GenerateConditions -> True]",
+          "ConditionalExpression[Zeta[2, a], !(Element[a, Integers] && a <= 0)]");
+    /* review W11: a -Infinity lower bound generates its condition */
+    check("Sum[x^k, {k, -Infinity, 0}, GenerateConditions -> True]",
+          "ConditionalExpression[1/(1 - 1/x), Abs[x] > 1]");
+    check("Head[Quiet[Sum[x^k, {k, -Infinity, 0}, Assumptions -> 0 < x < 1]]]", "Sum");
 
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);

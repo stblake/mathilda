@@ -34,7 +34,6 @@ inf-step2-basel          # UNEVAL  G4
 inf-step2-geom           # UNEVAL  G4
 inf-deg7-3               # TIMEOUT H1
 rng-2side-abs            # UNEVAL  S5
-div-assumed-x            # WRONG   S10
 prod-k2p1                # UNEVAL  G8
 prod-k2pkp1              # UNEVAL  G8
 prod-hyperfact-2         # UNEVAL  G8
