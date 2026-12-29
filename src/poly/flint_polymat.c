@@ -559,6 +559,55 @@ static Expr* pm_list(Expr** items, size_t n) {
     return expr_new_function(expr_new_symbol(SYM_List), items, n);
 }
 
+/* ---- bulk conversion into a gr_poly ------------------------------------ */
+/* gr_poly_set_coeff_* sets the length and normalises on every call, so a     */
+/* coefficient-at-a-time copy of a long result degrades badly -- a zero       */
+/* coefficient past the length makes the normalisation scan back over the     */
+/* run of zeros before it.  The 3 x 3 adjugate of Trager's Jacobian reduction */
+/* over GF(17) (entries of length 186448) spent over five minutes copying its */
+/* result back, unreachable by a TimeConstrained (no evaluator step, no GMP   */
+/* allocation).  These fit the length once, write every coefficient in place,  */
+/* and normalise once: linear in the length. */
+static int pm_poly_set_nmod(gr_poly_struct* e, const nmod_poly_struct* z, PmField* F) {
+    slong L = z->length;
+    int st = GR_SUCCESS;
+    gr_poly_fit_length(e, L, F->K);
+    for (slong k = 0; k < L && st == GR_SUCCESS; k++)
+        st |= gr_set_ui(PM_ENTRY(e->coeffs, k, F), z->coeffs[k], F->K);
+    if (st != GR_SUCCESS) return st;
+    _gr_poly_set_length(e, L, F->K);
+    _gr_poly_normalise(e, F->K);
+    return GR_SUCCESS;
+}
+
+/* z = e over GF(p), in bulk (the input side of the same conversion). */
+static void pm_nmod_set_poly(nmod_poly_struct* z, const gr_poly_struct* e, PmField* F) {
+    slong L = e->length;
+    nmod_poly_fit_length(z, L);
+    for (slong k = 0; k < L; k++) z->coeffs[k] = *(const ulong*)PM_ENTRY(e->coeffs, k, F);
+    _nmod_poly_set_length(z, L);
+    _nmod_poly_normalise(z);
+}
+
+/* e = sgn * z / Dk coefficientwise, over Q (F->K is the rationals). */
+static int pm_poly_set_fmpz_frac(gr_poly_struct* e, const fmpz_poly_struct* z, const fmpz_t Dk, int sgn, PmField* F) {
+    slong L = z->length;
+    int st = GR_SUCCESS;
+    gr_poly_fit_length(e, L, F->K);
+    fmpq_t q;
+    fmpq_init(q);
+    for (slong k = 0; k < L && st == GR_SUCCESS; k++) {
+        fmpq_set_fmpz_frac(q, z->coeffs + k, Dk);
+        if (sgn < 0) fmpq_neg(q, q);
+        st |= gr_set_fmpq(PM_ENTRY(e->coeffs, k, F), q, F->K);
+    }
+    fmpq_clear(q);
+    if (st != GR_SUCCESS) return st;
+    _gr_poly_set_length(e, L, F->K);
+    _gr_poly_normalise(e, F->K);
+    return GR_SUCCESS;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Matrices of gr_poly                                                */
 /* ------------------------------------------------------------------ */
@@ -1180,22 +1229,11 @@ static int pm_det_adjugate_special(gr_poly_t det, PmMat* Adj, const PmMat* M, Pm
                 fmpz_pow_ui(Dk, D, (ulong)(n - 1));
                 for (slong i = 0; i < n; i++)
                     for (slong j = 0; j < n; j++) {
-                        const fmpz_poly_struct* z = fmpz_poly_mat_entry(Ai, i, j);
-                        gr_poly_struct* e = PM_AT(Adj, i, j);
-                        st |= gr_poly_zero(e, F->K);
-                        for (slong k = 0; k < z->length; k++) {
-                            fmpq_set_fmpz_frac(q, z->coeffs + k, Dk);
-                            if (sgn < 0) fmpq_neg(q, q);
-                            if (!fmpq_is_zero(q)) st |= gr_poly_set_coeff_scalar(e, k, q, F->K);
-                        }
+                        st |= pm_poly_set_fmpz_frac(PM_AT(Adj, i, j), fmpz_poly_mat_entry(Ai, i, j), Dk, sgn, F);
                     }
                 /* det A = dz / D^n */
                 fmpz_mul(Dk, Dk, D);
-                st |= gr_poly_zero(det, F->K);
-                for (slong k = 0; k < dz->length; k++) {
-                    fmpq_set_fmpz_frac(q, dz->coeffs + k, Dk);
-                    if (!fmpq_is_zero(q)) st |= gr_poly_set_coeff_scalar(det, k, q, F->K);
-                }
+                st |= pm_poly_set_fmpz_frac(det, dz, Dk, 1, F);
                 fmpq_clear(q);
                 ok = st == GR_SUCCESS;
             }
@@ -1213,9 +1251,7 @@ static int pm_det_adjugate_special(gr_poly_t det, PmMat* Adj, const PmMat* M, Pm
     nmod_poly_init(dz, F->p); nmod_poly_init(den, F->p);
     for (slong i = 0; i < n; i++)
         for (slong j = 0; j < n; j++) {
-            const gr_poly_struct* e = PM_AT(M, i, j);
-            for (slong k = 0; k < e->length; k++)
-                nmod_poly_set_coeff_ui(nmod_poly_mat_entry(A, i, j), k, *(const ulong*)PM_ENTRY(e->coeffs, k, F));
+            pm_nmod_set_poly(nmod_poly_mat_entry(A, i, j), PM_AT(M, i, j), F);
         }
     nmod_poly_mat_det(dz, A);
     if (!nmod_poly_is_zero(dz) && nmod_poly_mat_inv(Ai, den, A)) {
@@ -1228,15 +1264,9 @@ static int pm_det_adjugate_special(gr_poly_t det, PmMat* Adj, const PmMat* M, Pm
                         nmod_poly_neg(nmod_poly_mat_entry(Ai, i, j), nmod_poly_mat_entry(Ai, i, j));
             for (slong i = 0; i < n; i++)
                 for (slong j = 0; j < n; j++) {
-                    const nmod_poly_struct* z = nmod_poly_mat_entry(Ai, i, j);
-                    gr_poly_struct* e = PM_AT(Adj, i, j);
-                    st |= gr_poly_zero(e, F->K);
-                    for (slong k = 0; k < z->length; k++)
-                        st |= gr_poly_set_coeff_ui(e, k, z->coeffs[k], F->K);
+                    st |= pm_poly_set_nmod(PM_AT(Adj, i, j), nmod_poly_mat_entry(Ai, i, j), F);
                 }
-            st |= gr_poly_zero(det, F->K);
-            for (slong k = 0; k < dz->length; k++)
-                st |= gr_poly_set_coeff_ui(det, k, dz->coeffs[k], F->K);
+            st |= pm_poly_set_nmod(det, dz, F);
             ok = st == GR_SUCCESS;
         }
     }
@@ -2100,25 +2130,17 @@ static Expr* builtin_flint_polynomiallinearsolve(Expr* res) {
             nmod_poly_init(den, F.p);
             for (slong i = 0; i < n; i++)
                 for (slong j = 0; j < n; j++) {
-                    const gr_poly_struct* e = PM_AT(&A, i, j);
-                    for (slong k = 0; k < e->length; k++)
-                        nmod_poly_set_coeff_ui(nmod_poly_mat_entry(Az, i, j), k, *(const ulong*)PM_ENTRY(e->coeffs, k, &F));
+                    pm_nmod_set_poly(nmod_poly_mat_entry(Az, i, j), PM_AT(&A, i, j), &F);
                 }
             for (slong i = 0; i < n; i++)
                 for (slong j = 0; j < m; j++) {
-                    const gr_poly_struct* e = PM_AT(&B, i, j);
-                    for (slong k = 0; k < e->length; k++)
-                        nmod_poly_set_coeff_ui(nmod_poly_mat_entry(Bz, i, j), k, *(const ulong*)PM_ENTRY(e->coeffs, k, &F));
+                    pm_nmod_set_poly(nmod_poly_mat_entry(Bz, i, j), PM_AT(&B, i, j), &F);
                 }
             if (nmod_poly_mat_solve(Xz, den, Az, Bz) && !nmod_poly_is_zero(den)) {
                 for (slong i = 0; i < n; i++)
-                    for (slong j = 0; j < m; j++) {
-                        const nmod_poly_struct* z = nmod_poly_mat_entry(Xz, i, j);
-                        for (slong k = 0; k < z->length; k++)
-                            st |= gr_poly_set_coeff_ui(PM_AT(&Xm, i, j), k, z->coeffs[k], F.K);
-                    }
-                for (slong k = 0; k < den->length; k++)
-                    st |= gr_poly_set_coeff_ui(d, k, den->coeffs[k], F.K);
+                    for (slong j = 0; j < m; j++)
+                        st |= pm_poly_set_nmod(PM_AT(&Xm, i, j), nmod_poly_mat_entry(Xz, i, j), &F);
+                st |= pm_poly_set_nmod(d, den, &F);
                 ok = st == GR_SUCCESS;
             }
             nmod_poly_clear(den);
