@@ -22,6 +22,7 @@
 #include "version.h"
 #include "quit.h"
 #include "dialog.h"
+#include "io/process.h"  /* process_set_private_stdin */
 #include "term/term_input.h"
 #include "term/term_interrupt.h"
 #include "term/term_readline.h"
@@ -1177,6 +1178,7 @@ static void pipe_process_spans(const char* input, int id) {
 
 static void pipe_mode_loop(void) {
     g_pipe_out = stdout;
+    process_set_private_stdin(true);   /* Run must not read the protocol */
     char* line;
     while ((line = pipe_read_line(stdin)) != NULL) {
         if (line[0] == '\0') { free(line); continue; }

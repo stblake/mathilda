@@ -1788,7 +1788,7 @@ An attribute that hides a symbol's values from display. Since issue #170.
   `Options[f]`, which still read the rules back (as in the reference).
 - `ClearAttributes[f, ReadProtected]` makes the values visible again; `Unprotect`
   does not touch it.
-- **Documented difference.** No Mathilda builtin carries `ReadProtected`
+- **Documented difference.** No Mathilda builtin except `RunProcess` carries `ReadProtected`
   (the reference gives it to about 4100 System symbols, `I` and `Information`
   among them). Mathilda is open source, and `??Integrate` keeps showing every
   rule Mathilda has. `Attributes[ReadProtected]` is `{Protected}`.

@@ -419,7 +419,7 @@ static void test_readprotected_hides_values(void) {
     run("ClearAttributes[rpM, ReadProtected]");
     assert_eval_eq("ToString[Definition[rpM]]", "\"rpM[x_] := x\"", 0);
     assert_eval_eq("Names[\"rpM\"]", "{\"rpM\"}", 0);
-    /* Builtins are never ReadProtected (documented difference). */
+    /* Builtins are not ReadProtected, RunProcess excepted (documented difference). */
     assert_eval_eq("MemberQ[Attributes[Information], ReadProtected]", "False", 0);
 }
 

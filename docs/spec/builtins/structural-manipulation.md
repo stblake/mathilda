@@ -48,7 +48,7 @@ with those indices (`src/indexed.c`, issue #127).
   end `Indexed::partw`; the call then stays as entered. An Association is left
   alone.
 - `TeXForm` gives `x_{1\, 2}`. Attributes `NHoldRest`, `Protected` (the
-  reference also has `ReadProtected`, which Mathilda never sets). Structural:
+  reference also has `ReadProtected`, which Mathilda does not set here). Structural:
   no numeric kernel or `Compile` lowering applies.
 
 ## Extract

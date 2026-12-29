@@ -1342,6 +1342,83 @@ Environment["HOME"]          (* "/Users/..." *)
 Environment["NO_SUCH_VAR"]   (* $Failed *)
 ```
 
+## Run
+Runs a command in the operating system's shell.
+- `Run["command"]`: runs `command` and returns its exit status, `0` for success.
+- `Run[e1, e2, ...]`: runs the `OutputForm` of the `ei`, separated by spaces.
+
+**Features**:
+- `Protected`.
+- The command shares Mathilda's terminal: what it prints is displayed, not
+  returned, and it can read from the terminal. Use `RunProcess` to capture output.
+- The status is the one the system call reports, as in the reference. On Linux
+  and macOS exit code `n` is `256 n`, so `Run["exit 1"]` is `256`; a command that
+  the shell cannot find is `32512` (`256*127`); a shell killed by signal `n`
+  gives `n`. On Windows it is the exit code itself.
+- Shell syntax works: pipes, redirection, `*`, `$VAR`. Text pasted into a command
+  is therefore interpreted too; pass untrusted text to `RunProcess` as an argument.
+- Under a front end (the pipe protocol) the command reads an empty standard input.
+- `Run` waits for the command. `TimeConstrained` does not interrupt it (nor does
+  it in the reference); it does interrupt `RunProcess`.
+- No argument at all emits `Run::argm`.
+
+```
+Run["exit 0"]                       (* 0 *)
+Run["exit 1"]                       (* 256 *)
+Run["echo testing >> log.txt"]      (* 0; appends a line to log.txt *)
+```
+
+## RunProcess
+Runs an external program and captures what it returns.
+- `RunProcess["prog"]`: runs `prog`, waits for it to finish, and gives
+  `<|"ExitCode" -> n, "StandardOutput" -> "...", "StandardError" -> "..."|>`.
+- `RunProcess[{"prog", arg1, arg2, ...}]`: passes command-line arguments. An
+  argument that is not a string is given in `OutputForm`.
+- `RunProcess[cmd, "prop"]`: only `"ExitCode"`, `"StandardOutput"` or
+  `"StandardError"`. `All` gives the whole association.
+- `RunProcess[cmd, prop, input]`: feeds `input` (its `OutputForm`, if not a string)
+  to the program's standard input.
+
+| Option | Default | |
+|---|---|---|
+| `ProcessDirectory` | `Inherited` | the program's working directory: a string or `File["dir"]` |
+| `ProcessEnvironment` | `Inherited` | the program's environment: an association, or list of rules, between strings |
+
+**Features**:
+- `Protected`, `ReadProtected`.
+- The program is started directly, **not through a shell**: `*`, `~`, `|`, `>` and
+  `$VAR` are ordinary characters, and arguments need no quoting. For shell syntax
+  run the shell itself: `RunProcess[{"sh", "-c", "ls *.m | wc -l"}]`.
+- Arguments go in the list. `RunProcess["echo hi"]` looks for a program called
+  `echo hi`, emits `RunProcess::pnfds` and gives `$Failed`.
+- `ProcessEnvironment` replaces the environment outright, `PATH` included, and the
+  program is searched on the new `PATH`. Give a full path, or a `"PATH"` entry.
+- A program killed by signal `n` has exit code `128 + n`.
+- Output is returned as is, final newline included; `StringTrim` removes it.
+- Failures give `$Failed` and a message: `RunProcess::pnfd` (no such program, or
+  not executable), `RunProcess::nodir` (no such directory), `RunProcess::invldenv`
+  (bad environment), `RunProcess::invsys1` (the first list element is not a name).
+  A program that runs and fails is not a failure: look at `"ExitCode"`.
+- `TimeConstrained` and Ctrl-C kill the program. Processes that it started itself
+  are not tracked.
+- Not available on Windows: `RunProcess::nosup` and `$Failed`.
+- **Differences from the reference** (Wolfram 16.0). Without `input`, the program
+  reads an empty standard input; there the input stays open, and
+  `RunProcess["cat"]` never returns. An unknown property name leaves the call
+  unevaluated (after the same `optvp` message) instead of giving `Null`, and an
+  unknown option does too. Output is read as UTF-8, not as Latin-1.
+
+```
+RunProcess[{"echo", "hello"}]
+(* <|"ExitCode" -> 0, "StandardOutput" -> "hello\n", "StandardError" -> ""|> *)
+RunProcess[{"sh", "-c", "exit 3"}, "ExitCode"]                          (* 3 *)
+RunProcess[{"tr", "a-z", "A-Z"}, "StandardOutput", "shout"]             (* "SHOUT" *)
+RunProcess["pwd", "StandardOutput", ProcessDirectory -> "/"]            (* "/\n" *)
+RunProcess[{"/bin/sh", "-c", "echo $GREETING"}, "StandardOutput",
+           ProcessEnvironment -> <|"GREETING" -> "hi"|>]                (* "hi\n" *)
+RunProcess["no-such-program"]                       (* RunProcess::pnfd; $Failed *)
+```
+
 ## $TemporaryDirectory
 The directory for temporary files: `TMPDIR`, else (Windows) `TEMP` or `TMP`,
 else `/tmp`. A trailing separator is dropped, so

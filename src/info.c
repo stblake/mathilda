@@ -4806,6 +4806,26 @@ void info_init(void) {
     symtab_set_docstring("Environment",
         "Environment[\"var\"]\n"
         "\tgives the value of the operating-system environment variable var as a string, or $Failed if it is not set.");
+    symtab_set_docstring("Run",
+        "Run[\"command\"]\n"
+        "\truns command in the operating system's shell and returns its exit status, 0 for success.\n"
+        "Run[e1, e2, ...] runs the OutputForm of the ei, separated by spaces.\n"
+        "The command shares Mathilda's terminal: its output is displayed, not returned. The status is the one the system reports, so exit code n is 256 n on Unix and n on Windows.\n"
+        "Use RunProcess to capture output or to pass arguments without a shell.");
+    symtab_set_docstring("RunProcess",
+        "RunProcess[\"prog\"]\n"
+        "\truns the external program prog, waits for it, and gives <|\"ExitCode\" -> n, \"StandardOutput\" -> \"...\", \"StandardError\" -> \"...\"|>.\n"
+        "RunProcess[{\"prog\", arg1, arg2, ...}] passes command-line arguments.\n"
+        "RunProcess[cmd, \"prop\"] gives only \"ExitCode\", \"StandardOutput\" or \"StandardError\"; All gives the association.\n"
+        "RunProcess[cmd, prop, input] feeds input to the program's standard input.\n"
+        "The program is started directly, not through a shell, so *, ~, | and > have no special meaning. One that cannot be found gives RunProcess::pnfd and $Failed.\n"
+        "Options: ProcessDirectory -> Inherited (working directory), ProcessEnvironment -> Inherited (an association that replaces the environment, PATH included).");
+    symtab_set_docstring("ProcessDirectory",
+        "ProcessDirectory\n"
+        "\tis an option for RunProcess that gives the program's working directory. The default, Inherited, is Directory[].");
+    symtab_set_docstring("ProcessEnvironment",
+        "ProcessEnvironment\n"
+        "\tis an option for RunProcess that gives the program's environment variables, as an association or list of rules between strings. They replace the inherited environment. The default is Inherited.");
     symtab_set_docstring("ParentDirectory",
         "ParentDirectory[]\n"
         "\tgives the parent of the current working directory.\n"

@@ -722,7 +722,7 @@ void term_status_suspend(void) {
 void term_status_resume(void) {
     if (g_nest <= 0 || !S.suspended) return;
     S.suspended = false;
-    if (g_enabled && S.open) redirect_on("Dialog", mth_mono_seconds(), cpu_now());
+    if (g_enabled && S.open) redirect_on(S.label, mth_mono_seconds(), cpu_now());
 }
 
 bool term_status_enabled(void) { return g_enabled && S.open; }

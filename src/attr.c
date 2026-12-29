@@ -692,7 +692,7 @@ void attr_init(void) {
  * MemberQ[Attributes[#], Locked] &] there), restricted to those Mathilda
  * defines.  Run by core_init once every builtin is registered: a name with no
  * SymbolDef yet is skipped, never created.  Mathilda gives no builtin
- * ReadProtected (its System definitions stay readable). */
+ * but RunProcess ReadProtected (its System definitions stay readable). */
 void attr_seed_locked(void) {
     static const char* const locked[] = {
         "False", "I", "List", "Locked", "Remove", "Symbol", "True",

@@ -166,6 +166,7 @@
 #include "readwrite.h"
 #include "loadmodule.h"
 #include "files.h"
+#include "io/process.h"
 #include "part.h"
 #include "plus.h"
 #include "times.h"
@@ -1370,6 +1371,7 @@ void core_init(void) {
     read_init();
     loadmodule_init();
     files_init();
+    process_init();
     void indexed_init(void);
     indexed_init();
     void internal_utils_init(void);

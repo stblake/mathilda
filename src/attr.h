@@ -28,7 +28,8 @@
 /* ReadProtected: Definition, Information, ?s and ??s show only the symbol's
  * attributes, defaults and options, never its values; evaluation and
  * DownValues[s] etc. are unaffected (issue #170).  Mathilda's own builtins
- * never carry it: their definitions stay readable. */
+ * do not carry it (their definitions stay readable), except RunProcess, where
+ * it was asked for to match the reference. */
 #define ATTR_READPROTECTED   (1 << 11)
 #define ATTR_TEMPORARY       (1 << 12)
 #define ATTR_SEQUENCEHOLD    (1 << 13)

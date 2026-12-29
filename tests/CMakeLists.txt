@@ -1045,6 +1045,7 @@ set(COMMON_SRC
     ../src/io/readlist.c
     ../src/io/read.c
     ../src/io/streams.c
+    ../src/io/process.c
     ../src/iter.c
     ../src/cond.c
     ../src/default_helper.c
@@ -7298,6 +7299,16 @@ else()
     target_link_libraries(files_tests gmp m)
 endif()
 add_test(NAME files_tests COMMAND files_tests)
+
+add_executable(process_tests test_process.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(process_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(process_tests gmp m ${ECM_LIB})
+    add_dependencies(process_tests build_ecm)
+else()
+    target_link_libraries(process_tests gmp m)
+endif()
+add_test(NAME process_tests COMMAND process_tests)
 
 add_executable(setpredicates_tests test_setpredicates.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(setpredicates_tests PRIVATE ../src)

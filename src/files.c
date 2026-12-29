@@ -126,7 +126,7 @@ static const char* file_arg_name(const Expr* a) {
 /* The path a file argument names: a String or File["s"], with a leading `~`
  * (alone or before a separator) expanded to the home directory.  Caller
  * frees; NULL when the argument is neither form. */
-static char* file_arg_path(const Expr* a) {
+char* file_arg_path(const Expr* a) {
     const char* p = NULL;
     if (a->type == EXPR_STRING) p = a->data.string;
     else if (a->type == EXPR_FUNCTION && a->data.function.head->type == EXPR_SYMBOL &&
@@ -400,7 +400,7 @@ char* files_slurp_text(const char* path, size_t* len) {
  * (src/strings/utf8.h). Rewrite each 0 byte of buf[0, *len) that way, so a
  * file with NUL bytes imports whole instead of ending at the first one.
  * Returns buf itself when there is none, else a fresh buffer (buf freed). */
-static char* files_hold_nuls(char* buf, size_t* len) {
+char* files_hold_nuls(char* buf, size_t* len) {
     size_t nul = 0;
     for (size_t i = 0; i < *len; i++) if (buf[i] == '\0') nul++;
     if (!nul) return buf;

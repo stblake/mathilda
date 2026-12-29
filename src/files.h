@@ -94,6 +94,12 @@ size_t files_crlf_normalize(char* buf, size_t len);
 /* Whole file, bytes untouched (ReadString, Import "String"); caller frees. */
 char* files_slurp_raw(const char* path, size_t* len);
 char* files_slurp_text(const char* path, size_t* len);
+/* Rewrite the 0 bytes of buf[0, *len) as C0 80, a String's U+0000; consumes buf
+ * and returns the (possibly new) NUL-terminated buffer. */
+char* files_hold_nuls(char* buf, size_t* len);
+/* The path a String or File["s"] names, a leading `~` expanded (malloc'd);
+ * NULL for any other expression. */
+char* file_arg_path(const Expr* a);
 Expr* files_import_text(const char* path, const char* fmt);
 /* Export[path, e, fmt] for fmt "Text"/"String"/"Lines": the file name, or
  * $Failed (with a message) when it cannot be written; NULL for any other fmt. */

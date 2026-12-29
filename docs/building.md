@@ -121,6 +121,8 @@ on Windows:
   deadline polls in heavy kernels) enforce the budget, but a single long-running
   C builtin that never returns to the loop cannot be interrupted. Timing,
   `Pause` and memory reporting all work (via `src/mtime.c` and `src/meminfo.c`).
+* **`RunProcess`** is not available: it gives `RunProcess::nosup` and `$Failed`.
+  `Run` works, through the host shell.
 * **Optional backends** (FLINT, LAPACK, ECM, FFTW, PCRE2, Raylib) are switched
   off in the recommended build below, because CI doesn't test them on Windows.
 

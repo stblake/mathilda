@@ -1460,6 +1460,10 @@ extern const char* SYM_Pyramid;
 extern const char* SYM_Ellipsoid;
 extern const char* SYM_RegionBoundary;
 extern const char* SYM_LeafCount;
+/* RunProcess options (io/process.c) */
+extern const char* SYM_ProcessDirectory;
+extern const char* SYM_ProcessEnvironment;
+extern const char* SYM_Inherited;
 
 /* Flag the Mathilda-only kernel names as Mathilda` (after intern_mark_all_system). */
 void sym_mark_mathilda_context(void);
