@@ -68,6 +68,30 @@ share the same display. For example, reading the square-root box for
 `x^(1/2)` gives `HoldComplete[Sqrt[x]]`. A custom display rule does not
 automatically define an inverse.
 
+Spaces around commas, delimiters or infix operators are ignored. A space
+between factors denotes a product. An empty call has no arguments, a
+missing argument next to a comma is `Null`, and an unfinished operator
+still gives an `ErrorBox`. Flat rows can use `[[` and `]]` for parts,
+`@` and `//` for function application, and apostrophes for derivatives.
+Two apostrophes in one token or two consecutive prime tokens both give
+a second derivative. A leading `!` negates a condition. After an operand,
+`!` and `!!` denote factorial and double factorial. A trailing `&` wraps
+the body of a pure function, including the sum in `# + 1 &`.
+
+In `TraditionalForm`, the grouping of the boxes matters. A function name,
+an opening parenthesis, a single argument box and a closing parenthesis
+form a call. In a longer flat expression, parentheses group a factor.
+Use a nested argument row for a list of arguments, or square brackets
+to make a call explicit.
+
+```wl
+MakeExpression[RowBox[{"2", "(", "x", "+", "1", ")"}], TraditionalForm]
+(* HoldComplete[2 (x + 1)] *)
+
+MakeExpression[RowBox[{"f", "(", RowBox[{"x", "+", "1"}], ")"}], TraditionalForm]
+(* HoldComplete[f[x + 1]] *)
+```
+
 ## Grids, rows and styles
 
 `MatrixForm` and `TableForm` are display wrappers. Their boxes read back as
@@ -169,7 +193,75 @@ subscript contains both the variable and its condition. In `TraditionalForm`,
 
 A literal `Quantity` can use a built-in abbreviation for `"Meters"`,
 `"Centimeters"`, `"Kilometers"`, `"Seconds"` or `"Kilograms"`.
-The reader does not run a template's `InterpretationFunction`.
+
+## Display and interpretation
+
+`Interpretation[display, value]` keeps the value held in an
+`InterpretationBox`. `MakeBoxes` holds the display too. `ToBoxes` evaluates
+the display unless an enclosing hold protects it.
+
+```wl
+b = MakeBoxes[Interpretation[1 + 1, 2 + 3]];
+MakeExpression[b]                           (* HoldComplete[2 + 3] *)
+ToExpression[b, StandardForm, HoldComplete]  (* HoldComplete[2 + 3] *)
+ToExpression[b, StandardForm]                (* 5 *)
+```
+
+Reading and evaluating are separate operations. Ordinary `ToExpression`
+can run the stored expression. Use a holding head for untrusted input.
+Constructing a box can itself evaluate arguments, so keep untrusted source
+held before construction too.
+
+`RawBoxes` inserts a box tree directly. `DisplayForm` adds a tag.
+`Tooltip[x, tip]` displays the first argument and preserves the tip on
+input. String tips can acquire a `TooltipStyle` option. The screen renderer
+shows the visible content of these wrappers.
+
+`NumberForm` and `PaddedForm` retain the underlying number while displaying
+rounded digits. Numeric specifications, grouped digits, padding and
+scientific notation share the number printer. Formatting callbacks are
+outside this subset. For example, reading the boxes for
+`NumberForm[1.25, {3, 1}]` recovers 1.25 even though the display says 1.3.
+
+```wl
+b = TemplateBox[{"a", "b"}, "pair",
+  DisplayFunction -> (RowBox[{"(", #1, ",", #2, ")"}] &),
+  InterpretationFunction -> (RowBox[{"pair", "[", #1, ",", #2, "]"}] &)];
+MakeExpression[b]  (* HoldComplete[pair[a, b]] *)
+```
+
+Unlike a notebook kernel that calls a user template function, Mathilda
+only substitutes numbered slots under literal lists and box constructors.
+It never executes a template callback to read or display a box. A simple
+ASCII symbol tag supplies the head when no interpretation rule is present.
+Unsupported functions and non-symbol tags remain template data. Arbitrary
+function tags, dynamic content and buttons have no general input handler.
+For an unreadable box, `MakeExpression` returns an `ErrorBox`.
+`ToExpression` issues `ToExpression::esntx` and returns `$Failed`.
+
+## Preserving an expression
+
+With `KeepExpression -> True`, `ToBoxes` stores the evaluated value and
+`MakeBoxes` stores the held input. This Mathilda option defaults to
+`False`. Supply the rule after the expression or the form.
+
+```wl
+MakeExpression[MakeBoxes[1 + 1, KeepExpression -> True]]  (* HoldComplete[1 + 1] *)
+MakeExpression[ToBoxes[1 + 1, StandardForm, KeepExpression -> True]]  (* HoldComplete[2] *)
+```
+
+The setting wraps the outer display in a tagged `InterpretationBox`.
+A surrounding `FormBox` stays outside the tag. The tag contains a SHA-256
+fingerprint of the visible boxes, source and form. It works across sessions
+and also catches replacements that affect every occurrence of a string.
+The original tree is shared in memory. Serialization adds the source and
+a fixed-size fingerprint. Opaque objects without a stable representation
+cannot be preserved.
+
+A mismatch discards the stored expression and reads the visible boxes.
+Editors should remove the entire preservation wrapper on the first edit,
+keeping only the display. Anyone who can edit the boxes can also replace
+the fingerprint. Use held input to inspect boxes from elsewhere.
 
 ## Scope
 
@@ -188,8 +280,7 @@ Machine numbers use scientific notation when the decimal
 exponent is at most −6 or at least 6.
 
 The reader recognizes built-in templates for number domains, `Abs`, `Mod`,
-`Subsuperscript`, transposes and conjugation. It keeps unknown named templates
-as data. `Put` and `PutAppend` use a held `InterpretationBox` for a non-string
+`Subsuperscript`, transposes and conjugation. `Put` and `PutAppend` use a held `InterpretationBox` for a non-string
 destination. Use `MakeExpression` to inspect such input without writing a
 file. `ToExpression` can execute the resulting operation.
 

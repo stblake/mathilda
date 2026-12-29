@@ -105,6 +105,13 @@ def operators(src: Path) -> dict[str, str]:
         HeavisideTheta="HeavisideTheta[a]", ArcTan2="ArcTan[a,b]",
         LogPower="Log[a,b]^c",
     )
+    cases.update(
+        Interpretation="Interpretation[a,b]", Tooltip="Tooltip[a,b]",
+        NumberForm="NumberForm[a,3]", PaddedForm="PaddedForm[a,{5,2}]",
+        RawBoxes='RawBoxes[FractionBox["x","y"]]',
+        DisplayForm='DisplayForm[SuperscriptBox["x","2"]]',
+        UserTemplate='RawBoxes[TemplateBox[{"x","y"},"trialPair"]]',
+    )
     return cases
 
 
@@ -195,11 +202,12 @@ def main() -> int:
 
     if args.nested:
         # A second differential in the integrand slot is ill-formed,
-        # as is a grid layout in the script slot. Check both directions.
+        # as are these tagged boxes in the script slot. Check both directions.
         errors = {f"{op}-a-{dx}" for op in ("Integrate", "BoundedIntegral", "MultiIntegral")
                   for dx in ("DifferentialD", "CapitalDifferentialD")}
         errors.update(f"Overscript-b-{head}" for head in
-                      ("MatrixForm", "TableForm", "Grid", "Column", "PiecewiseCases"))
+                      ("MatrixForm", "TableForm", "Grid", "Column", "PiecewiseCases",
+                       "Tooltip", "NumberForm", "PaddedForm", "DisplayForm"))
         expected = {f"{name}|{form}" for name in errors
                     for form in ("StandardForm", "TraditionalForm")}
         actual = {label for label, value in got.items() if "ErrorBox" in value}

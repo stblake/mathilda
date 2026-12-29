@@ -53,6 +53,13 @@ static SymbolAttr builtin_attrs[] = {
     {"ToBoxes", ATTR_PROTECTED},
     /* Not Protected, like MakeBoxes: user rules may extend it. */
     {"MakeExpression", ATTR_LISTABLE},
+    {"Interpretation", ATTR_HOLDALL | ATTR_PROTECTED},
+    {"Tooltip", ATTR_PROTECTED},
+    {"TooltipBox", ATTR_PROTECTED},
+    {"RawBoxes", ATTR_PROTECTED},
+    {"DisplayForm", ATTR_PROTECTED},
+    {"TemplateBox", ATTR_PROTECTED},
+    {"PaddedForm", ATTR_NHOLDREST | ATTR_PROTECTED},
 #if UP_VALUES
     {"UpValues", ATTR_HOLDALL | ATTR_PROTECTED},
     {"UpSet", ATTR_HOLDFIRST | ATTR_PROTECTED | ATTR_SEQUENCEHOLD},

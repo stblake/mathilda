@@ -255,6 +255,7 @@ typedef struct {
     char* intstr;       /* owned */
     char* fracstr;      /* owned */
     bool has_point;
+    long exponent;
     char* sci;          /* owned or NULL */
     int signn, intdign, fracdign, scin;
 } NFParts;
@@ -372,18 +373,38 @@ static bool nf_format_parts(const Expr* e, const NumberFormCtx* ctx, NFParts* ou
         sci = (exp10 < ctx->sci_lo || exp10 >= ctx->sci_hi);
         if (sci) displayed_exp = nf_floordiv(exp10, ctx->exp_step) * ctx->exp_step;
     }
-    if (ctx->have_f) sci = false;   /* {n,f} is fixed-point */
+    if (ctx->have_f && !ctx->box_mode) sci = false;   /* {n,f} is fixed-point */
 
     /* how many significant digits to render */
     long count;
     if (sci) count = prec;
     else if (explicit_n) count = prec;
     else count = (exp10 >= 0 && intdig > prec) ? intdig : prec;   /* default keeps all int digits */
+    /* Round once at the tighter of the significant and fractional
+     * limits. Rounding twice can turn 9.994999999999999 into 10.00. */
+    if (ctx->box_mode && ctx->have_f) {
+        long places = exp10 - displayed_exp + 1 + ctx->f;
+        if (places > 0 && count > places) count = places;
+    }
     if (count > capacity) count = capacity;
     if (count < 1) count = 1;
 
     char* s = NULL; long ndig = 0, exp10b = 0;
-    if (!nf_digits_of(e, count, &s, &exp10b, &ndig)) return false;
+    if (ctx->box_mode && count < capacity) {
+        /* Boxes round the significant digits of the magnitude at a
+         * decimal tie, including 1.25 with two significant digits. */
+        if (!nf_digits_of(e,capacity,&s,&exp10b,&ndig)) return false;
+        if (ndig > count) {
+            if (s[count] >= '5') {
+                long j = count;
+                while (j && s[j-1] == '9') s[--j] = '0';
+                if (j) s[j-1]++;
+                else { s[0] = '1'; exp10b++; }
+            }
+            ndig = count;
+            s[ndig] = 0;
+        }
+    } else if (!nf_digits_of(e, count, &s, &exp10b, &ndig)) return false;
 
     /* rounding at `count` may bump the magnitude (9.99 -> 10); re-derive the
      * step-rounded exponent from the post-rounding magnitude. */
@@ -394,6 +415,13 @@ static bool nf_format_parts(const Expr* e, const NumberFormCtx* ctx, NFParts* ou
     if (!sci && !ctx->exp_func && !ctx->have_f && exp10b != exp10
         && (exp10b < ctx->sci_lo || exp10b >= ctx->sci_hi))
         sci = true;
+    bool crossed_to_decimal = false;
+    if (ctx->box_mode && exp10b != exp10) {
+        bool was_sci = sci;
+        sci = exp10b < ctx->sci_lo || exp10b >= ctx->sci_hi;
+        crossed_to_decimal = was_sci && !sci;
+        if (!sci) displayed_exp = 0;
+    }
     if (sci && !ctx->exp_func)
         displayed_exp = nf_floordiv(exp10b, ctx->exp_step) * ctx->exp_step;
     long eff_exp10 = sci ? (exp10b - displayed_exp) : exp10b;
@@ -407,7 +435,7 @@ static bool nf_format_parts(const Expr* e, const NumberFormCtx* ctx, NFParts* ou
     nf_place(s, ndig, eff_exp10, &isb, &fsb);
     free(s);
 
-    if (ctx->have_f) {
+    if (ctx->have_f && !crossed_to_decimal) {
         nf_round_frac(&isb, &fsb, ctx->f);
     } else {
         while (fsb.len > 0 && fsb.p[fsb.len - 1] == '0') { fsb.len--; fsb.p[fsb.len] = 0; }
@@ -441,6 +469,7 @@ static bool nf_format_parts(const Expr* e, const NumberFormCtx* ctx, NFParts* ou
 
     char* sci_suffix = NULL;
     if (sci) {
+        out->exponent = displayed_exp;
         SB sfx; sb_init(&sfx);
         sb_puts(&sfx, ctx->mult);
         sb_puts(&sfx, "10^(");
@@ -642,7 +671,7 @@ static void nf_parse_spec(NumberFormCtx* ctx, const Expr* a1) {
         ctx->n = a->data.integer;
         ctx->f = b->data.integer;
         ctx->have_f = true;
-    } else {
+    } else if (!ctx->box_mode) {
         char* ss = expr_to_string((Expr*)a1);
         mth_message("NumberForm", "iprf",
                     "Formatting specification %s should be a positive integer or a pair of "
@@ -651,7 +680,8 @@ static void nf_parse_spec(NumberFormCtx* ctx, const Expr* a1) {
     }
 }
 
-bool numberform_build_ctx(const Expr* res, NumberFormCtx* ctx) {
+static bool nf_build_ctx(const Expr* res, NumberFormCtx* ctx, bool boxes) {
+    ctx->box_mode = boxes;
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return false;
 
     g_nf_reqsigz_warned = false;
@@ -690,6 +720,12 @@ bool numberform_build_ctx(const Expr* res, NumberFormCtx* ctx) {
         nf_apply_option_rule(ctx, res->data.function.args[i]);
 
     ctx->has_padding = (ctx->pad_left[0] != '\0') || (ctx->pad_right[0] != '\0');
+    if (boxes) {
+        /* Do not invoke a formatting callback from held input. */
+        return !ctx->num_format && !ctx->exp_func && ctx->n <= 1000000 && ctx->f <= 1000000 &&
+               ctx->exp_step <= 1000000 && ctx->block_left <= 1000000 && ctx->block_right <= 1000000 &&
+               (argc < 2 || nf_is_rule(res->data.function.args[1]) || ctx->n > 0);
+    }
     if (ctx->has_padding) {
         nf_measure(res->data.function.args[0], ctx);
         nf_compute_field(ctx);
@@ -700,6 +736,48 @@ bool numberform_build_ctx(const Expr* res, NumberFormCtx* ctx) {
 /* ------------------------------------------------------------------ */
 /* builtins + registration                                             */
 /* ------------------------------------------------------------------ */
+bool numberform_build_ctx(const Expr* form, NumberFormCtx* ctx) {
+    return nf_build_ctx(form,ctx,false);
+}
+
+bool numberform_box_ctx(const Expr* form, NumberFormCtx* ctx) {
+    if (!nf_build_ctx(form,ctx,true)) return false;
+    if (nf_sym_is(form->data.function.head,"PaddedForm") && !ctx->has_padding) {
+        ctx->pad_left = " ";
+        ctx->pad_right = "0";
+        ctx->has_padding = true;
+    }
+    return true;
+}
+
+char* numberform_box_digits(const Expr* e, const NumberFormCtx* ctx, long* exponent) {
+    NFParts p;
+    if (!nf_format_parts(e,ctx,&p)) { nf_parts_free(&p); return NULL; }
+    SB b;
+    sb_init(&b);
+    *exponent = p.exponent;
+    if (ctx->sign_padding) sb_puts(&b,p.sign);
+    if (ctx->has_padding && ctx->pad_left[0]) {
+        long pad = ctx->n - p.intdign - p.fracdign;
+        /* A padded field reserves space for separators even where
+         * leading positions are blank. Integers have no fraction field. */
+        long frac = p.has_point && ctx->have_f ? ctx->f : 0;
+        if (ctx->block_left && ctx->n > frac)
+            pad += (ctx->n-frac-1)/ctx->block_left;
+        if (ctx->block_right && frac)
+            pad += (frac-1)/ctx->block_right;
+        if (pad < 0) pad = 0;
+        if (!p.signn) pad++;
+        for (long i = 0; i < pad; i++) sb_puts(&b,ctx->pad_left);
+    }
+    if (!ctx->sign_padding) sb_puts(&b,p.sign);
+    sb_puts(&b,p.intstr);
+    if (p.has_point) sb_puts(&b,ctx->point);
+    sb_puts(&b,p.fracstr);
+    nf_parts_free(&p);
+    return b.p;
+}
+
 Expr* builtin_numberform(Expr* res) { (void)res; return NULL; }  /* inert wrapper */
 Expr* builtin_row(Expr* res)        { (void)res; return NULL; }  /* inert wrapper */
 
