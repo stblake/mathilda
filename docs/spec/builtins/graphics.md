@@ -971,6 +971,13 @@ passed through by `Plot`, `ParametricPlot` and `ListPlot` (it used to be
 rewritten to `Automatic`).
 
 ## Plot
+
+**Automatic range.** `Plot[f]`, `Plot[f, x]`, `Plot[f, opts...]` and
+`Plot[f, x, opts...]` choose the range with `Plot`EstimatePlotRange` (below)
+and plot over it; the variable of `Plot[f]` is the single free variable of `f`
+(symbols that are not `Protected`), and with none or several the call is
+`Plot::novar` and stays unevaluated.
+
 A range spec is checked as the reference does: `{x, 0, 1, 0.5}` is `Plot::pllim`
 (not of the form `{x, xmin, xmax}`), a non-numeric bound `Plot::plln`, equal
 bounds `Plot::plld`, and a stray argument after the iterator `General::nonopt`
@@ -1162,7 +1169,65 @@ RegionPlot3D[x^2 + y^2 + z^2 < 1 && z > 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}]
 RegionPlot3D[{x < -0.5, x > 0.5}, {x, -1, 1}, {y, 0, 1}, {z, 0, 1}, PlotStyle -> {Red, Blue}]
 ```
 
+## Plot`EstimatePlotRange / Plot3D`EstimatePlotRange
+
+`Plot`EstimatePlotRange[f, x]` gives a window `{xmin, xmax}` that shows the
+interesting features of `f`; `Plot`EstimatePlotRange[f]` uses the single free
+variable, and a list `{f1, f2, ...}` gives the hull of the windows.
+`Plot3D`EstimatePlotRange[f, x, y]` gives `{{xmin, xmax}, {ymin, ymax}}`, each
+axis chosen independently. Both are `HoldAll` (the variables are unbound while
+`f` is studied, as in `Plot`) and run quietly: no message leaks or reaches a
+`Check`. Design: [`docs/design/plot_range_estimation.md`](../../design/plot_range_estimation.md).
+
+Features shown: real zeros, extrema, inflection points, cusps and kinks
+(`Abs`, `Max`, `Min` arguments; `Abs'` is read as `Sign`), poles and vertical
+asymptotes (`Denominator[Together[f]]`, `Tan`/`Sec`/`Cot`/`Csc`, negative
+powers), jumps (`UnitStep`, `Sign`, `HeavisideTheta`, sampled jumps) and
+domain endpoints (radicands, `Log`, `ArcSin`/`ArcCos`/`ArcCosh`/`ArcTanh`/
+`ArcCoth` arguments, real/non-real transitions). A periodic `f` (every
+occurrence of `x` inside `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/`Mod`/
+`SawtoothWave`/`SquareWave`/`TriangleWave` of a linear argument, periods
+combined by LCM) gets two periods `{-P, P}`. In 2-D: critical points (maxima,
+minima, saddles; `Solve`, then `NSolve` on a box, on the gradient), the
+bounding points of zero, singular and domain-boundary curves (`h == 0` with
+`D[h, y] == 0`), sections through the origin and the critical points, and a
+multi-scale grid scan; a periodic direction gets two periods.
+
+Method: `Solve[..., Reals]` (then `NSolve` on `|x| < 100`) under
+`TimeConstrained` for each feature equation, a multi-scale sampling of
+`f, f', f''` with bisection as the fallback and complement, a cluster
+selection, and the safeguards. Budgets: 2 s (1-D) and 3 s (2-D) in total,
+scaled by `MATHILDA_TC_SCALE`; typical inputs take a few milliseconds.
+
+| Input | Window |
+|-------|--------|
+| `x^2 - 4` | `{-4., 4.}` |
+| `1/(x^2 - 1)` | `{-2., 2.}` |
+| `Sin[x]` / `Tan[x]` / `Sin[x] + Cos[2x/3]` | `{-2Pi, 2Pi}` / `{-Pi, Pi}` / `{-6Pi, 6Pi}` |
+| `Exp[-x^2]` | `{-1.5, 1.5}` |
+| `Log[x]` / `Sqrt[x]` / `Sqrt[1 - x^2]` | `{0., 1.5}` / `{0., 10.}` / `{-1., 1.}` |
+| `Abs[x - 3]` | `{-7., 13.}` |
+| `(x - 10^8)(x^2 - 1)` | `{-2., 2.}` (the cluster at 0 is not squashed) |
+| `Exp[x]`, `3`, `Sqrt[-x^2 - 1]` | `{-10., 10.}` |
+| `Sqrt[1 - x^2 - y^2]` (3-D) | `{{-1., 1.}, {-1., 1.}}` |
+| `Sin[100 x] + y^2` (3-D) | `{{-0.0628, 0.0628}, {-10., 10.}}` |
+
+Safeguards: the window is finite, ordered, within `|x| <= 10^15`, at least
+`max(10^-10, 10^-6 |centre|)` wide, trimmed to the domain (`Log[x]` starts at
+exactly `0`), and at least 20% of it is real-valued; a single feature `c` gets
+`{c - h, c + h}` with `h = max(10, |c|/10)`; a far-out cluster with fewer
+features is dropped rather than squash the rest; infinitely many features
+(`x Sin[x]`, `Gamma[x]`, `Floor[x]`) give the smallest `{-S, S}` (1-2-5 ladder,
+at most `10^4`) holding six. Any failure falls back to `{-10, 10}`, domain-
+trimmed (`{0, 10}` for `Sqrt[x]`), then `{-10, 10}` itself. Setting
+`MATHILDA_PLOTRANGE_DEBUG` prints the collected features to stderr.
+
 ## Plot3D
+
+**Automatic ranges.** `Plot3D[f]`, `Plot3D[f, x, y]` (and with options) choose
+both ranges with `Plot3D`EstimatePlotRange`; `Plot3D[f]` takes the two free
+variables of `f` in canonical order, else `Plot3D::novar`.
+
 A function with no real value on the domain, an undefined symbol, or
 `Plot3D[{}, ...]` is an empty `Graphics3D[{}, ...]`; equal bounds are
 `Plot3D::plld` and a non-numeric bound `Plot3D::plln`.

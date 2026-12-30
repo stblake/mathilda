@@ -312,12 +312,12 @@ static const ArityRow ARITY_ROWS[] = {
      * is General::nonopt, not a silent unevaluated call (audit Plot#6,
      * ParametricPlot#6, ListPlot#3).  Option names are not checked here:
      * the plotters pass Graphics options through. ---- */
-    { "Plot",             2, 2, OPT_NOCHECK },
+    { "Plot",             1, 2, OPT_NOCHECK },   /* Plot[f]: range estimated */
     { "ParametricPlot",   2, 3, OPT_NOCHECK },
     { "PolarPlot",        2, 2, OPT_NOCHECK },
     { "ContourPlot3D",    4, 4, OPT_NOCHECK },
     { "RegionPlot3D",     4, 4, OPT_NOCHECK },
-    { "Plot3D",           3, 3, OPT_NOCHECK },
+    { "Plot3D",           1, 3, OPT_NOCHECK },   /* Plot3D[f]: ranges estimated */
     { "ParametricPlot3D", 2, 3, OPT_NOCHECK },
     { "SphericalPlot3D", 3, 3, OPT_NOCHECK },
     { "RevolutionPlot3D", 2, 3, OPT_NOCHECK },

@@ -48,4 +48,19 @@ void thermal_rgb(double t, double* r, double* g, double* b);
 Expr** gfx_build_fill_quads(const double* xs, const double* ys, size_t n,
                             double baseline, size_t* out_count);
 
+/* A jump- or pole-carrying subexpression h[g] of a Plot body (the
+ * Exclusions -> Automatic collector, shared with plotrange.c).  kind: 0 Floor,
+ * 1 Ceiling, 2 Round, 3 IntegerPart / FractionalPart (jumps where g crosses an
+ * integer or half-integer), 4 UnitStep / HeavisideTheta and 5 Sign (g = 0),
+ * 6 Tan / Sec (poles at half-integer multiples of Pi), 7 Cot / Csc (integer
+ * multiples of Pi), 8 a negative integer power (zeros of g).  g is borrowed
+ * from the body. */
+typedef struct { const Expr* g; int kind; } PlotJumpArg;
+
+/* Append to out[*n .. cap) every jump argument of `e` that mentions the
+ * interned symbol `var`: the pole kinds (6-8) when `poles`, else the step
+ * kinds (0-5). */
+void plot_collect_jump_args(const Expr* e, const char* var, bool poles,
+                            PlotJumpArg* out, size_t* n, size_t cap);
+
 #endif /* MATHILDA_GRAPHICS_PLOT_H */

@@ -20,6 +20,7 @@
  * true adaptive mesh. */
 
 #include "plot3d.h"
+#include "plotrange.h"
 #include "plot_common.h"
 #include "common.h"
 #include "graphics_options.h"
@@ -966,6 +967,18 @@ stop_surface:
 
 Expr* builtin_plot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* Plot3D[f], Plot3D[f, x, y], Plot3D[f, opts...]: no iterator ranges, so
+     * estimate them (Plot3D`EstimatePlotRange) and plot over them. */
+    if (argc == 1
+        || (argc >= 2 && is_rule_arg(res->data.function.args[1]))
+        || (argc >= 3 && res->data.function.args[1]->type == EXPR_SYMBOL
+            && res->data.function.args[2]->type == EXPR_SYMBOL)) {
+        Expr* rw = plot_auto_range_rewrite(res, 2, "Plot3D");
+        if (!rw) return NULL;
+        Expr* out = builtin_plot3d(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 3) return NULL;
 
     Expr* f = res->data.function.args[0];

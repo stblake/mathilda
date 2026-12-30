@@ -11,6 +11,7 @@
 
 #include "plot.h"
 #include "plot_common.h"
+#include "plotrange.h"
 #include "graphics_options.h"
 #include "show.h"
 #include "sampling.h"
@@ -410,16 +411,14 @@ static double* parse_exclusions(Expr* exclusions, Expr* var, size_t* out_count) 
  * FractionalPart (integers, truncating), 4 UnitStep / HeavisideTheta (g = 0),
  * 5 Sign (g = 0), 6 Tan/Sec (half-integer multiples of Pi), 7 Cot/Csc
  * (integer multiples of Pi), 8 negative integer powers (zeros of g). */
-typedef struct { const Expr* g; int kind; } PlotJumpArg;
-
 #define PLOT_MAX_JUMP_ARGS 16
 #define PLOT_MAX_JUMPS     4096
 
 /* poles selects the pole kinds (6-8) instead of the step kinds (0-5).  The
  * two are collected into separate budgets, so a body with many reciprocals
  * cannot crowd its step functions out of the PLOT_MAX_JUMP_ARGS slots. */
-static void collect_jump_args(const Expr* e, const char* var, bool poles,
-                              PlotJumpArg* out, size_t* n, size_t cap) {
+void plot_collect_jump_args(const Expr* e, const char* var, bool poles,
+                            PlotJumpArg* out, size_t* n, size_t cap) {
     if (e->type != EXPR_FUNCTION || *n >= cap) return;
     const Expr* h = e->data.function.head;
     if (h->type == EXPR_SYMBOL && e->data.function.arg_count == 1) {
@@ -444,7 +443,7 @@ static void collect_jump_args(const Expr* e, const char* var, bool poles,
             out[(*n)++] = (PlotJumpArg){ e->data.function.args[0], 8 };
     }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        collect_jump_args(e->data.function.args[i], var, poles, out, n, cap);
+        plot_collect_jump_args(e->data.function.args[i], var, poles, out, n, cap);
 }
 
 /* The piece of the step function h[g] that g = v falls in. */
@@ -484,8 +483,8 @@ static double* add_jump_exclusions(Expr* body, Expr* var, double xmin, double xm
                                    double* excl, size_t* nexcl) {
     PlotJumpArg ja[2 * PLOT_MAX_JUMP_ARGS];
     size_t nja = 0;
-    collect_jump_args(body, var->data.symbol.name, false, ja, &nja, PLOT_MAX_JUMP_ARGS);
-    collect_jump_args(body, var->data.symbol.name, true, ja, &nja, 2 * PLOT_MAX_JUMP_ARGS);
+    plot_collect_jump_args(body, var->data.symbol.name, false, ja, &nja, PLOT_MAX_JUMP_ARGS);
+    plot_collect_jump_args(body, var->data.symbol.name, true, ja, &nja, 2 * PLOT_MAX_JUMP_ARGS);
     if (nja == 0) return excl;
     size_t cap = *nexcl;
     const int grid = 400;
@@ -1085,6 +1084,16 @@ Expr* plot_resample(const Expr* graphics_expr, double xmin, double xmax,
 
 Expr* builtin_plot(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* Plot[f], Plot[f, x], Plot[f, opts...]: no iterator range, so estimate
+     * one (Plot`EstimatePlotRange) and plot over it. */
+    if (argc == 1 || (argc >= 2 && (res->data.function.args[1]->type == EXPR_SYMBOL
+                                    || is_rule_arg(res->data.function.args[1])))) {
+        Expr* rw = plot_auto_range_rewrite(res, 1, "Plot");
+        if (!rw) return NULL;
+        Expr* out = builtin_plot(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 2) return NULL;
 
     Expr* f = res->data.function.args[0];

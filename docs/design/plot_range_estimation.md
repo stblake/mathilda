@@ -1,6 +1,8 @@
 # Plot range estimation: `Plot`EstimatePlotRange` and `Plot3D`EstimatePlotRange`
 
-Status: design, 2026-12-31. Implementation in `src/graphics/plotrange.c`.
+Status: implemented 2026-12-31 in `src/graphics/plotrange.c`; tests in
+`tests/test_plot_range.c`. The parameters below are the implemented ones (§9
+lists what tuning changed against the first draft).
 
 ## 1. Goal and API
 
@@ -131,34 +133,51 @@ when it is a finite real (a non-negligible imaginary part, a non-numeric value o
 an overflow are undefined).
 
 Grids: a log grid `±10^t`, `t = -4, -3.95, ..., 8` (plus 0), and uniform grids of
-401 points on `[-S, S]` for `S = 1, 10, 100`. Between consecutive samples:
+401 points on `[-S, S]` for `S = 1, 10, 100`. An isolated defined sample between
+undefined ones (`x^x` at a negative integer) counts as undefined. Between
+consecutive samples:
 
-- a defined/undefined transition is bisected to a domain endpoint;
-- a strict sign change of `f`, `f1` or `f2` (or an exact zero sample) is bisected
-  to a zero / critical point / inflection — across a pole the bisection converges
-  to the pole, which is a feature either way;
+- a defined/undefined transition is bisected to a domain endpoint, unless the
+  defined side is `> 1e250` in magnitude or exactly 0 (machine overflow, as in
+  `Exp[x]` past 709, or underflow: not a domain boundary);
+- a strict sign change of `f`, `f1` or `f2` (or an *isolated* exact zero sample;
+  a run of zeros is an identically zero stretch or an underflow) is bisected to a
+  zero / critical point / inflection — across a pole the bisection converges to
+  the pole, which is a feature either way. On the log grid the derivatives are
+  read only for `|x| <= 100`: far out their terms overflow (`(1 + E^-x)^3` past
+  `x = -236` turns the logistic's `f''` sign spuriously), and the uniform grids
+  cover `|x| <= 100` anyway. A derivative free of `x` (a line's `f''`) is
+  dropped;
 - (uniform grids) a jump: `|Δf|` more than 20 times both neighbouring `|Δf|`,
   bisected by keeping the half with the larger difference; kept only if the
   difference does not shrink below a quarter of its initial value (a steep smooth
-  step shrinks, a jump or a pole does not).
+  step shrinks, a jump or a pole does not), and only if it exceeds `1e-9` of the
+  grid's largest `|f|` (an underflow to 0 is not a jump).
 
-Bisection stops at a relative width of `1e-9` of the grid scale or 50 steps. The
+Bisection stops at a relative width of `1e-12` of the bracket or 64 steps. The
 stage stops at the global budget (§5); at most 4096 features.
 
 ### 4.4 Window selection
 
-Features are sorted.
+Features are sorted and merged within `1e-8 max(1, |x|)`.
 
-1. **Unbounded features.** If the symbolic stage found a family, or the numeric
-   stage found at least 3 features in each of the two outermost populated decades
-   `|x| ∈ [10^d, 10^(d+1))` with `d >= 3` on a side (`x Sin[x]`, `Sin[x] + Sin[Sqrt[2] x]`,
-   `Sin[Sqrt[x]]`), there are infinitely many features: the window is the smallest
-   symmetric `[-S, S]`, `S` on the 1-2-5 ladder from `1e-6` to `1e4`, holding at
-   least 12 features (at least `S = 10^-6`, at most the default `10`).
-2. **Far outliers.** Repeatedly split at the largest gap; if the side with fewer
-   features (on a tie: none) is separated by a gap more than 20 times the width of
-   the other side (floored at `1e-6 * max |x|`), drop it. `(x - 10^8)(x^2 - 1)`
-   keeps the cluster at `[-1, 1]`.
+1. **Unbounded features.** There are infinitely many features when the symbolic
+   stage found an *outward* family (its members `C[1] = -5..5` spread more than
+   1.5 times as far as the members `-2..2`: `Pi C[1]`, but not the accumulating
+   `1/(2 Pi C[1])` of `Sin[1/x]`), a Floor-type step of `x`, or when on one side
+   at least 24 features lie beyond `|x| = 10`, spread over two or more decades
+   `[10^d, 10^(d+1))`, `d >= 1`, of three or more each (the poles of `Gamma`, the
+   zeros of `x Sin[x]`). The window is then the smallest symmetric `[-S, S]`, `S`
+   on the 1-2-5 ladder from `1e-6` to `1e4`, holding at least 6 features (if none
+   does, the largest `|x| <= 1e4` among them).
+2. **Far outliers.** Over every gap, split into the two sides; the kept side has
+   more features (on a tie, the one nearer the origin). The other side is dropped
+   when the gap exceeds 20 times the kept width (floored at `1e-6 max |x|`) and
+   either it has fewer features or the gap exceeds 1000 times a non-zero kept
+   width. The widest such gap is applied, and the search repeats.
+   `(x - 10^8)(x^2 - 1)` keeps the cluster at `[-1, 1]` (features `±1`, `-5e-9`
+   on one side, the inflection, extremum and zero at `3.3e7`, `6.7e7`, `1e8` on
+   the other); `Log[x]`'s `{0}` and `{1}` are kept together.
 3. **Hull and padding.** For the hull `[a, b]` of width `W`: pad by `W/2` each
    side. A single point `c` (`W` negligible) gets `[c - h, c + h]` with
    `h = max(10, |c|/10)`.
@@ -193,7 +212,10 @@ Applied to every candidate window, in order, for both estimators (per axis in 2-
 5. **Defined fraction.** On 401 uniform samples (2-D: 41 × 41) at least 20% must be
    defined; otherwise fall back.
 6. **Nice rounding.** A non-periodic, non-trimmed end is rounded outward to a step
-   of `gfx_nice_step(W, 20)`; trimmed and periodic ends are kept exact.
+   of `gfx_nice_step(W, 20)`; trimmed and periodic ends are kept exact (a trimmed
+   end within `1e-6 W` of a round value is snapped to it, so `Log[x]` starts at 0).
+
+Past the budget (a slow body), steps 4–5 sample 41 points instead of 401.
 
 **Fallback chain:** the default `[-10, 10]`, domain-trimmed by (4) (`Log[x]` and
 `Sqrt[x]` → `[0, 10]`, `Sqrt[-x]` → `[-10, 0]`); if even that fails (5) (a body
@@ -215,17 +237,29 @@ fallback chain guarantees a window.
 4. **Sections** through the origin and each of up to four critical points: the
    1-D symbolic stage on `f(x, y0)` and on `f(x0, y)` gives inflections, ridges,
    valleys, and one-dimensional features of curves the bounding solves missed.
-5. **Grid scan.** On 41 × 41 grids over `[-S, S]^2`, `S = 1, 10, 100`, a cell
-   is a feature when `f` changes sign, definedness changes, or a jump appears
-   (as in 1-D, along both axes); cells where both `f_x` and `f_y` change sign are
-   critical candidates.
+5. **Grid scan.** On 41 × 41 grids over `[-S, S]^2`, `S = 1, 10, 100`, cells are
+   marked per class: zero curve (sign change or exact zero of `f`), domain
+   boundary (definedness change, overflow/underflow excepted), jump (as in 1-D,
+   along both axes, relative to the grid's largest `|f|`), ridges/valleys (`f_x`
+   changes sign along x, `f_y` along y) and critical cells (both). A class
+   contributes the hull of its cells only when it is *localized* — clear of every
+   edge of the grid, so not an unbounded curve (the zero curve of
+   `x^3 - 3x + y^2` leaves through the y-edges at every scale, and its x-extent
+   there is the grid's, not the function's) — and, per axis, *resolved*: it
+   reaches beyond 4 grid steps, or the grid is the finest (near the origin a
+   finer grid places it better; at `S = 100` a step is 5). Ridge and critical
+   classes are skipped on a grid where a partial derivative is exactly 0 at over
+   5% of the nodes: it has underflowed there (`x Exp[-x^2 - y^2]` beyond
+   `r = 27`), and its sign changes stop at the underflow, so the class would look
+   bounded when it is not.
 6. **Per-axis selection.** The x-coordinates of all features go through §4.4, as
    do the y-coordinates, so anisotropic scales (`Sin[100 x] + y^2`) get
    independent axes. An axis with no localized feature (a valley `x^2` along `y`)
    takes the other axis's window width centred at 0; with neither, `[-10, 10]^2`.
 7. **Safeguards** §6 per axis, and the defined fraction on a 41 × 41 grid. Domain
-   trim in 2-D: each axis is shrunk to the bounding box of the defined samples
-   (expanded by one grid step, clipped to the window).
+   trim in 2-D: each axis is shrunk to the bounding box of the defined region,
+   whose extreme defined samples are pushed out to the boundary by bisection
+   toward their undefined neighbours (`Sqrt[1 - x^2 - y^2]` → exactly `[-1, 1]^2`).
 
 ## 8. Test plan (`tests/test_plot_range.c`)
 
@@ -261,3 +295,28 @@ Plot3D (2-D):
 - anisotropic `Sin[100 x] + y^2` (x width ≪ y width);
 - valley `x^2` (y-axis inherits a width); constants → default; undefined → default;
 - `Plot3D[f]` and `Plot3D[f, x, y]` produce Graphics3D with the estimated ranges.
+
+## 9. Tuning against the first draft
+
+Measured on the probe set of §8 (`./Mathilda -file`, every estimate in under
+0.5 s; most in 1–20 ms):
+
+- Bisection tolerance was relative to the grid's scale; on the log grid (scale
+  `1e8`) that is `0.1`, so the isolated undefined point of `1/x` at 0 became two
+  "domain endpoints" at `±1e-4` and a window of width `4e-4`. Now relative to the
+  bracket.
+- Overflow (`Exp[x]` past 709 read as a domain end, `[-5000, 709]`) and underflow
+  (runs of exact zeros read as roots) needed the rules in §4.3.
+- The outlier rule split only at the single widest gap; for `(x - 10^8)(x^2 - 1)`
+  the three gaps are equal thirds, so it never fired. It now scans every gap.
+- The unbounded ladder asked for 12 features; `Cos[x] - x` then got `[-20, 20]`.
+  Six gives `[-10, 10]`, and `x Sin[x]` gets `[-5, 5]`.
+- In 2-D, coarse-grid features near the origin (a zero at a node of the `S = 100`
+  grid placed at `2.5`) and unbounded curves made windows lopsided; hence the
+  localized/resolved rules of §7.5.
+
+Possible public helpers (kept internal, as the user names public heads): the
+structural period finder (`FunctionPeriod`), the domain-boundary/singularity
+collector (`FunctionSingularities`/`FunctionDiscontinuities`), and the
+curve-bounding solve (`{h == 0, D[h, y] == 0}`, a bounding box of an implicit
+curve).

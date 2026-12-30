@@ -9,6 +9,7 @@
 
 #include "graphics.h"
 #include "graphics_layout.h"
+#include "plotrange.h"
 #include "symtab.h"
 #include "attr.h"
 #include "sym_names.h"
@@ -618,7 +619,9 @@ void graphics_init(void) {
         "\"Rainbow\"/\"CoolTones\"/\"WarmTones\"/\"Greyscale\"/\"Temperature\"), "
         "ColorFunctionScaling (default True), Filling (Axis/Bottom/Top/a "
         "number), FillingStyle, PlotLegends (Automatic/\"Expressions\"/an "
-        "explicit list), RegionFunction, Exclusions.");
+        "explicit list), RegionFunction, Exclusions. Plot[f], Plot[f, x] (and "
+        "with options) choose the range automatically with "
+        "Plot`EstimatePlotRange.");
 
     symtab_add_builtin("ParametricPlot", builtin_parametricplot);
     symtab_get_def("ParametricPlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
@@ -1224,5 +1227,32 @@ void graphics_init(void) {
         "(default True), RegionFunction (f[x,y,z], or Plot's f[x,y]/f[x] "
         "forms), PlotRange (an explicit {zmin,zmax} z-band), Axes, "
         "PlotLabel, Background, ImageSize, "
-        "Lighting (Automatic (default, Lambertian shading) or None to disable).");
+        "Lighting (Automatic (default, Lambertian shading) or None to disable). "
+        "Plot3D[f], Plot3D[f, x, y] (and with options) choose the ranges "
+        "automatically with Plot3D`EstimatePlotRange.");
+
+    symtab_add_builtin("Plot`EstimatePlotRange", builtin_plot_estimate_range);
+    symtab_get_def("Plot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("Plot`EstimatePlotRange",
+        "Plot`EstimatePlotRange[f, x]\n\tA plot window {xmin, xmax} for f that shows "
+        "its zeros, extrema, inflection points, cusps, poles and vertical "
+        "asymptotes, jumps and domain endpoints, or two periods of a periodic f. "
+        "Plot`EstimatePlotRange[f] uses the single free variable of f; a list "
+        "{f1, f2, ...} gives the hull of the windows. Uses Solve/NSolve over "
+        "the Reals under time budgets, with sampling and root refinement as "
+        "the fallback. The result is always finite, ordered, non-degenerate "
+        "and at least 20% defined; the fallback is {-10, 10} or its domain-"
+        "restricted part ({0, 10} for Log[x]). Used by Plot[f] and Plot[f, x].");
+
+    symtab_add_builtin("Plot3D`EstimatePlotRange", builtin_plot3d_estimate_range);
+    symtab_get_def("Plot3D`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("Plot3D`EstimatePlotRange",
+        "Plot3D`EstimatePlotRange[f, x, y]\n\tA plot window {{xmin, xmax}, {ymin, ymax}} "
+        "for f showing its critical points (maxima, minima, saddles), the "
+        "bounding points of its zero, singular and domain-boundary curves, "
+        "the features of sections through them, and two periods along a "
+        "periodic direction; each axis is chosen independently. "
+        "Plot3D`EstimatePlotRange[f] uses the two free variables of f in "
+        "canonical order. Same safeguards and fallback ({-10, 10} per axis) "
+        "as Plot`EstimatePlotRange. Used by Plot3D[f] and Plot3D[f, x, y].");
 }

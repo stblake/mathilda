@@ -1562,6 +1562,7 @@ set(COMMON_SRC
     ../src/graphics/graphics_layout.c
     ../src/graphics/plot.c
     ../src/graphics/plot3d.c
+    ../src/graphics/plotrange.c
     ../src/graphics/implicit3d.c
     ../src/graphics/parametricplot.c
     ../src/graphics/parametricplot3d.c
@@ -4863,6 +4864,10 @@ add_test(NAME graphics_sampling_tests COMMAND graphics_sampling_tests)
 add_executable(graphics_tests test_graphics.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(graphics_tests PRIVATE ../src ../src/graphics)
 add_test(NAME graphics_tests COMMAND graphics_tests)
+
+add_executable(plot_range_tests test_plot_range.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(plot_range_tests PRIVATE ../src ../src/graphics)
+add_test(NAME plot_range_tests COMMAND plot_range_tests)
 
 add_executable(plot3d_tests test_plot3d.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(plot3d_tests PRIVATE ../src ../src/graphics)
