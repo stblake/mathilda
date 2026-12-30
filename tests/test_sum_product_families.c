@@ -97,6 +97,18 @@ int main(void) {
     check("Sum[Log[k]/k^3, {k, 1, Infinity}]", "-Derivative[1][Zeta][3]");
     check("Sum[2 Log[k]/k^4, {k, 1, Infinity}]", "-2 Derivative[1][Zeta][4]");
     check("Product[k^(1/k^3), {k, 1, Infinity}]", "E^(-Derivative[1][Zeta][3])");
+    /* issue #325: under a memory cap (it exhausted memory from v0.7547), and
+     * any lower bound: sum from 1, subtract the head terms (k = 1 factor is 1) */
+    check("MemoryConstrained[Product[k^(1/k^3), {k, 1, Infinity}], 10^9, \"oom\"]",
+          "E^(-Derivative[1][Zeta][3])");
+    check("MemoryConstrained[Product[k^(1/k^3), {k, 2, Infinity}], 10^9, \"oom\"]",
+          "E^(-Derivative[1][Zeta][3])");
+    same("MemoryConstrained[Product[k^(1/k^3), {k, 3, Infinity}], 10^9, \"oom\"]",
+         "E^(-Derivative[1][Zeta][3])/2^(1/8)");
+    same("Product[k^(3/k^4), {k, 3, Infinity}]", "E^(-3 Derivative[1][Zeta][4])/2^(3/16)");
+    /* -Zeta'[2] in its Glaisher form; the k = 1 factor is 1 */
+    same("Product[k^(1/k^2), {k, 2, Infinity}]", "Product[k^(1/k^2), {k, 1, Infinity}]");
+    check("Product[k^(1/k), {k, 2, Infinity}]", "Product[k^(1/k), {k, 2, Infinity}]");   /* divergent */
 
     /* ---- Sum`EulerNonlinear: nonlinear Euler sums (weight <= 7) ---- */
     check("Sum[PolyGamma[1, k]^2, {k, 1, Infinity}]", "3 Zeta[3]");

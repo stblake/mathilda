@@ -86,7 +86,40 @@ Expr* builtin_product_logsum(Expr* res) {
     /* The Sum is an internal probe: its Sum::div (or an inner split's) must
      * reach neither the user nor an enclosing Check[]; a divergent log-sum
      * only means this stage declines. */
+    Expr* Lkeep = expr_copy(L);
     Expr* S = prod_eval_quiet("Sum", (Expr*[]){ L, spec }, 2);  /* adopts L, spec */
+
+    /* Another integer lower bound: the series forms the Sum stages know are
+     * written from k = 1 (Sum[Log[k]/k^3, {k, 1, Infinity}] = -Zeta'[3], but
+     * from k = 2 it stays held), so sum from 1 and subtract the head terms
+     * L(1) .. L(imin - 1).  Issue #325: Product[k^(1/k^3), {k, 2, Infinity}]
+     * was held; its k = 1 factor is 1, so it is E^(-Zeta'[3]) too. */
+    if (head_sym_is(S, "Sum") && imin->type == EXPR_INTEGER
+        && imin->data.integer > 1 && imin->data.integer <= 1000) {
+        Expr* spec1 = expr_new_function(expr_new_symbol(SYM_List),
+                          (Expr*[]){ expr_copy(var), expr_new_integer(1),
+                                     expr_copy(imax) }, 3);
+        Expr* S1 = prod_eval_quiet("Sum", (Expr*[]){ expr_copy(Lkeep), spec1 }, 2);
+        if (!head_sym_is(S1, "Sum") && prod_free_of(S1, var) && !prod_not_finite(S1)) {
+            size_t nh = (size_t)(imin->data.integer - 1);
+            Expr** terms = malloc(sizeof(Expr*) * (nh + 1));
+            terms[0] = S1;
+            for (size_t j = 1; j <= nh; j++) {
+                Expr* jj = expr_new_integer((int64_t)j);
+                terms[j] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                               expr_new_integer(-1), prod_subst(Lkeep, var, jj) }, 2);
+                expr_free(jj);
+            }
+            Expr* tot = expr_new_function(expr_new_symbol(SYM_Plus), terms, nh + 1);
+            free(terms);
+            expr_free(S);
+            S = evaluate(tot);
+            expr_free(tot);
+        } else {
+            expr_free(S1);
+        }
+    }
+    expr_free(Lkeep);
 
     /* Sum must have closed (head no longer Sum), be free of the index, and be
      * finite: Product[E^(I/k), ...] has the divergent log-sum I*Infinity, and

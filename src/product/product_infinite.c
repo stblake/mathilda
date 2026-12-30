@@ -257,10 +257,13 @@ static Expr* try_power_linear(Expr* f, Expr* var, Expr* imin) {
         } else {
             /* e affine in var: alpha = D[e, k], beta = e /. k -> 0 */
             alpha = prod_eval("D", (Expr*[]){ expr_copy(e), expr_copy(var) }, 2);
+            /* not affine: decline before e /. k -> 0, which for k^(1/k^3)
+             * is a 1/0 (a Power::infy) */
+            if (!prod_free_of(alpha, var)) { expr_free(alpha); ok = false; break; }
             Expr* zero = expr_new_integer(0);
             beta = prod_subst(e, var, zero);
             expr_free(zero);
-            if (!prod_free_of(alpha, var) || !prod_free_of(beta, var)) {
+            if (!prod_free_of(beta, var)) {
                 expr_free(alpha); expr_free(beta); ok = false; break;
             }
             if (!(alpha->type == EXPR_INTEGER && alpha->data.integer == 0)) var_exp = true;

@@ -11913,6 +11913,12 @@ Engages on symbolic-power bodies; `PowerExpand[Log[f]]` is summed by the shipped
 `Sum`LogZeta`), `Product[E^(1/k)(1 - 1/k), {k, 2, Infinity}]` → `E^(EulerGamma-1)`
 (via `Sum`LogRational`).  A log-sum carrying an infinity is no value (the
 stage declines), and its `Sum` runs as a quiet internal probe.
+When the log-sum from an integer `imin > 1` does not close (the series forms of
+the `Sum` stages are written from `k = 1`), it is summed from 1 and the head
+terms `L(1) .. L(imin - 1)` are subtracted (issue #325):
+`Product[k^(1/k^3), {k, 2, Infinity}]` is `E^(-Zeta'[3])`, from 3 it is
+`E^(-Zeta'[3])/2^(1/8)`; a divergent log-sum (`k^(1/k)`) stays held with
+`Product::div`.
 
 ### Product`BesselZero
 
