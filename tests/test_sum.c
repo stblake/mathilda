@@ -487,11 +487,42 @@ int main(void) {
     /* review W1 (2026-12-29): a bilateral series that no stage closes is
      * held, never Indeterminate -- the hypergeometric stage shifted
      * k -> k - Infinity and the split kept its Indeterminate */
-    check("Head[Sum[E^(-k^2), {k, -Infinity, Infinity}]]", "Sum");
-    check("Head[Sum[(-1)^k/(k^2 + 1), {k, -Infinity, Infinity}]]", "Sum");
     check("Head[Sum[Sinc[k], {k, -Infinity, Infinity}]]", "Sum");
     check("Head[Sum[x^Abs[k], {k, -Infinity, Infinity}]]", "Sum");
-    check("Head[Sum[Exp[-0.5 k^2], {k, -Infinity, Infinity}]]", "Sum");
+    /* fix campaign 2: the bilateral closed forms (sum_bilateral.c) --
+     * residues of Pi Cot[Pi k] R(k) (Pi Csc for (-1)^k R(k)) at the poles of
+     * R, and theta functions for Gaussian summands */
+    check("Sum[1/(k^2 + a^2), {k, -Infinity, Infinity}]", "(Pi Coth[a Pi])/a");
+    check("Sum[(-1)^k/(k^2 + a^2), {k, -Infinity, Infinity}]", "(Pi Csch[a Pi])/a");
+    check("Sum[(-1)^k/(k^2 + 1), {k, -Infinity, Infinity}]", "Pi Csch[Pi]");
+    check("Sum[q^(k^2), {k, -Infinity, Infinity}]", "EllipticTheta[3, 0, q]");
+    check("Sum[E^(-k^2), {k, -Infinity, Infinity}]", "EllipticTheta[3, 0, 1/E]");
+    check("Sum[(-1)^k 2^(-k^2), {k, -Infinity, Infinity}]", "EllipticTheta[4, 0, 1/2]");
+    check("Sum[q^(k^2) z^k, {k, -Infinity, Infinity}]", "EllipticTheta[3, (-1/2*I) Log[z], q]");
+    check("Abs[Sum[Exp[-0.5 k^2], {k, -Infinity, Infinity}] - 2.5066282880429924] < 10^-12", "True");
+    check("Sum[1/(k + a)^2, {k, -Infinity, Infinity}]", "Pi^2 Csc[a Pi]^2");
+    check("Sum[(-1)^k/(k + a), {k, -Infinity, Infinity}]", "Pi Csc[a Pi]");
+    check("Sum[1/((k^2 + 1) (k^2 + 4)), {k, -Infinity, Infinity}]", "1/12 Pi (3 Coth[Pi] - Tanh[Pi])");
+    check("Sum[(1 + k^2)^(-2), {k, -Infinity, Infinity}]", "1/2 Pi (Coth[Pi] + Pi Csch[Pi]^2)");
+    check("Sum[(-1)^k/(k + 1/3), {k, -Infinity, Infinity}]", "(2 Pi)/Sqrt[3]");
+    /* each value against a partial sum: radical and RootSum forms */
+    check("Abs[N[Sum[1/(k^4 + 1), {k, -Infinity, Infinity}]] - 2.1569551593342713] < 10^-10", "True");
+    check("Abs[N[Sum[(k + 1)/(k^3 + 3), {k, -Infinity, Infinity}]] - 2.0886288492216316] < 10^-10", "True");
+    check("Abs[N[Sum[1/(k^6 + 2), {k, -Infinity, Infinity}]] - 1.2003980579368014] < 10^-10", "True");
+    check("Abs[N[Sum[(-1)^k/(k^5 + 1/2), {k, -Infinity, Infinity}]] - 3.3323726025262772] < 10^-10", "True");
+    check("Abs[N[Sum[k^2/(k^2 + 1)^3, {k, -Infinity, Infinity}]] - 0.34508170029772087] < 10^-10", "True");
+    /* a pole on the integers: a term is 1/0, Sum::div */
+    check("Check[Sum[1/k^2, {k, -Infinity, Infinity}], \"div\"]", "\"div\"");
+    check("Check[Sum[1/(k^2 - 4), {k, -Infinity, Infinity}], \"div\"]", "\"div\"");
+    /* GenerateConditions: no pole on Z, |q| < 1 */
+    check("Sum[1/(k^2 + a^2), {k, -Infinity, Infinity}, GenerateConditions -> True]",
+          "ConditionalExpression[(Pi Coth[a Pi])/a, NotElement[I a, Integers]]");
+    check("Sum[1/(k + a)^2, {k, -Infinity, Infinity}, GenerateConditions -> True]",
+          "ConditionalExpression[Pi^2 Csc[a Pi]^2, NotElement[a, Integers]]");
+    check("Sum[q^(k^2), {k, -Infinity, Infinity}, GenerateConditions -> True]",
+          "ConditionalExpression[EllipticTheta[3, 0, q], Abs[q] < 1]");
+    check("Sum[q^(k^2) z^k, {k, -Infinity, Infinity}, GenerateConditions -> True]",
+          "ConditionalExpression[EllipticTheta[3, (-1/2*I) Log[z], q], Abs[q] < 1]");
     /* review W5: Assumptions decide convergence without GenerateConditions
      * -- a divergent series is held (Sum::div), not given its continuation */
     check("Head[Quiet[Sum[x^k, {k, 0, Infinity}, Assumptions -> x < -1]]]", "Sum");

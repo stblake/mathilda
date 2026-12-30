@@ -65,6 +65,21 @@ bool sum_verify_at_integers(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax
 Expr* sum_verify_and_patch(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
                            Expr* nsym);
 
+/* Closed form of the bilateral series Sum[f, {var, -Infinity, Infinity}]
+ * (sum_bilateral.c): residues of Pi Cot[Pi k] R(k) (Pi Csc for (-1)^k R(k))
+ * at the poles of a rational R, or a Jacobi theta function for A B^(k^2)
+ * C^k.  NULL when neither applies; *diverges is set when a pole of R lies on
+ * the integers (a term is infinite: the caller reports Sum::div).  var must
+ * be unbound (shadowed) by the caller. */
+Expr* sum_bilateral_closed_form(Expr* f, Expr* var, bool* diverges);
+
+/* The condition of the bilateral closed form beyond the two halves'
+ * convergence: for a rational summand, that no pole lies on the integers (And
+ * of !(z in Integers) over the symbolic roots z of its denominator, one per
+ * class +-z + Z); for a Gaussian one A B^(k^2) C^k, Abs[B] < 1.  NULL when
+ * there is none. */
+Expr* sum_bilateral_condition(Expr* f, Expr* var);
+
 /* Convenience: integer node. */
 Expr* sum_int(int64_t v);
 

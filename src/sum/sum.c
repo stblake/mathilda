@@ -1193,6 +1193,22 @@ static Expr* sum_spec_scoped(Expr* f, IterSpec s, SumMethod method) {
         return NULL;
     }
 
+    /* A bilateral series of a rational or Gaussian summand: the residue /
+     * theta closed form over the whole lattice (sum_bilateral.c), which
+     * neither half has on its own (Sum[1/(k^2 + a^2), {k, -Infinity,
+     * Infinity}] = Pi Coth[Pi a]/a).  A pole on the integers is a term 1/0. */
+    if (method == SUM_METHOD_AUTOMATIC && sum_bilateral_infinite(s.imin, s.imax)
+        && !sum_body_is_expensive(f)) {
+        bool div = false;
+        Expr* b = sum_bilateral_closed_form(f, s.var, &div);
+        if (div) {
+            if (g_sum_verify_convergence) mth_message("Sum", "div", "Sum does not converge.");
+            iter_spec_free(&s);
+            return NULL;
+        }
+        if (b) { iter_spec_free(&s); return b; }
+    }
+
     Expr* r = dispatch_def(method, f, s.var, s.imin, s.imax);
     /* A bilateral series no stage closes (or one a stage misreads as
      * Indeterminate -- Sum[1/(n^2 + 1), {n, -Infinity, Infinity}] was) is
@@ -1260,6 +1276,54 @@ static Expr* sum_pole_conditions(Expr* f, Expr* var, Expr* imin) {
     return out;
 }
 
+/* Set while the halves of a bilateral series generate their conditions: the
+ * pole condition is generated once for the whole lattice instead. */
+static bool g_sum_skip_pole_conditions = false;
+
+/* r (consumed) with the condition pc (consumed) joined to the one it already
+ * carries: ConditionalExpression[v, c0] -> ConditionalExpression[v, c0 && pc].
+ * A pc that is True leaves r; False drops it (NULL). */
+static Expr* sum_attach_condition(Expr* r, Expr* pc, const Expr* opt_as) {
+    Expr* asv = opt_as ? expr_copy((Expr*)opt_as) : expr_new_symbol(SYM_DollarAssumptions);
+    Expr* as = evaluate(asv);
+    expr_free(asv);
+    if (as && as->type == EXPR_SYMBOL &&
+        (as->data.symbol.name == SYM_True || as->data.symbol.name == SYM_DollarAssumptions)) {
+        expr_free(as); as = NULL;
+    }
+    if (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+        r->data.function.head->data.symbol.name == SYM_ConditionalExpression &&
+        r->data.function.arg_count == 2)
+        pc = sum_eval("And", (Expr*[]){ expr_copy(r->data.function.args[1]), pc }, 2);
+    mth_msg_suppress_push();    /* internal probes: Less::nord on I a */
+    pc = sum_conv_canonical(pc, as);
+    mth_msg_suppress_pop();
+    if (as) expr_free(as);
+    if (!pc) return r;
+    if (pc->type == EXPR_SYMBOL && pc->data.symbol.name == SYM_True) {
+        expr_free(pc);
+        if (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+            r->data.function.head->data.symbol.name == SYM_ConditionalExpression &&
+            r->data.function.arg_count == 2) {
+            Expr* v = expr_copy(r->data.function.args[0]);
+            expr_free(r);
+            return v;
+        }
+        return r;
+    }
+    if (pc->type == EXPR_SYMBOL && pc->data.symbol.name == SYM_False) {
+        expr_free(pc); expr_free(r); return NULL;
+    }
+    Expr* value = r;
+    if (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+        r->data.function.head->data.symbol.name == SYM_ConditionalExpression &&
+        r->data.function.arg_count == 2) {
+        value = expr_copy(r->data.function.args[0]);
+        expr_free(r);
+    }
+    return sum_eval("ConditionalExpression", (Expr*[]){ value, pc }, 2);
+}
+
 /* GenerateConditions -> True on an infinite range: the closed form r
  * (consumed) as ConditionalExpression[r, c], c the convergence condition of
  * the series (SumConvergence's engine) -- joined to a condition r already
@@ -1288,6 +1352,14 @@ static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* o
                         (Expr*[]){ expr_copy(f), rule }, 2));
         iter_spec_restore(var, saved);
         if (is_infinity_sym(hi)) {
+            /* the halves' convergence conditions; their pole conditions are
+             * replaced by the lattice-wide one, !(z in Integers) for each
+             * root z of the denominator, and Abs[B] < 1 for a theta series
+             * (sum_bilateral_condition) --
+             * the halves see only linear factors, and each only its own
+             * side of 0 */
+            bool saved_skip = g_sum_skip_pole_conditions;
+            g_sum_skip_pole_conditions = true;
             Expr* s0 = expr_new_function(expr_new_symbol(SYM_List),
                            (Expr*[]){ expr_copy(var), expr_new_integer(0), expr_new_symbol(SYM_Infinity) }, 3);
             r = sum_generate_conditions(r, f, s0, opt_as);
@@ -1297,6 +1369,13 @@ static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* o
                                (Expr*[]){ expr_copy(var), expr_new_integer(1), expr_new_symbol(SYM_Infinity) }, 3);
                 r = sum_generate_conditions(r, fneg, s1, opt_as);
                 expr_free(s1);
+            }
+            g_sum_skip_pole_conditions = saved_skip;
+            if (r && !sum_contains_sum(r)) {
+                saved = iter_spec_shadow(var);
+                Expr* pc = sum_bilateral_condition(f, var);
+                iter_spec_restore(var, saved);
+                if (pc) r = sum_attach_condition(r, pc, opt_as);
             }
         } else {
             Expr* lo = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
@@ -1339,7 +1418,8 @@ static Expr* sum_generate_conditions(Expr* r, Expr* f, Expr* spec, const Expr* o
         fe = v;
     }
     Expr* c = sum_conv_condition(fe, var, as);
-    if (!(c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_False)) {
+    if (!g_sum_skip_pole_conditions &&
+        !(c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_False)) {
         Expr* pc = sum_pole_conditions(fe, var, spec->data.function.args[1]);
         if (pc) {
             c = c ? sum_eval("And", (Expr*[]){ c, pc }, 2) : pc;
