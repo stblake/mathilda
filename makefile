@@ -896,7 +896,11 @@ TEST_BINARIES = eval_tests expr_tests parse_tests test_ld test_ops test_pattern 
 TEST_DIR = tests
 CMAKE_TEST_BINARIES = comparisons_tests eval_tests expr_tests match_tests match_extensive_tests parse_tests regression_tests symtab_tests list_tests trig_tests hyperbolic_tests logexp_tests piecewise_tests purefunc_tests stats_tests expand_tests numeric_tests numeric_largearg_tests numeric_stress_tests
 
+# A build also creates the $BaseDirectory and $UserBaseDirectory folders, at the
+# paths the program itself uses. Best effort: the system-wide one needs
+# administrator rights, and every start of Mathilda tries again.
 all: $(TARGET)
+	-@./$(TARGET) --create-directories
 
 # --- Link-flag de-duplication -------------------------------------------------
 # pkg-config for FLINT (and GMP-ECM) re-lists -lgmp/-lmpfr that the base LDFLAGS
@@ -1166,6 +1170,9 @@ endif
 	    'Cflags: -I$${includedir}' \
 	    > "$(DESTDIR)$(pkgconfigdir)/mathilda.pc"
 	chmod 644 "$(DESTDIR)$(pkgconfigdir)/mathilda.pc"
+	@# `sudo make install` may create the system-wide base directory. Only that
+	@# one (under sudo the home directory may be root's), and not when staging.
+	-@[ -n "$(DESTDIR)" ] || ./$(TARGET) --create-base-directory
 	@echo
 	@echo "Installed:"
 	@echo "  executable  -> $(DESTDIR)$(bindir)/$(TARGET)"
@@ -1477,6 +1484,12 @@ check-menu-ids:
 check-pipe-protocol:
 	python3 tools/check_pipe_protocol.py
 
+# `make check-base-directories` — a start creates the folders of $BaseDirectory
+# and $UserBaseDirectory and evaluates their Kernel/init.m files. Works in a
+# scratch directory. Needs the built ./Mathilda; SKIPs without it.
+check-base-directories:
+	python3 tools/check_base_directories.py
+
 # `make check-nd-surfaces` — does every head reach the SAME fast path from a
 # packed List and from a visible NDArray, and agree on the answer?
 #
@@ -1660,7 +1673,7 @@ print-flags:
 print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
-.PHONY: check-box-operators bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
+.PHONY: check-box-operators check-base-directories bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
         check-messages check-tc-unwind check-option-defaults check-setoptions-isolation check-corpus-indvar check-solve-invariance \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \

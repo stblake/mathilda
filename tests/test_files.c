@@ -30,6 +30,7 @@
 #include "test_utils.h"
 #include "expr.h"
 #include "eval.h"
+#include "files.h"
 #include "core.h"
 #include "symtab.h"
 #include "parse.h"
@@ -1339,6 +1340,51 @@ static void test_base_directories(void) {
 #endif
 }
 
+/* mathilda_create_base_tree: the folders and Kernel/init.m, with missing
+ * parents; an existing init.m is kept; false where nothing can be created. */
+static void test_create_base_tree(void) {
+    char root[256], base[300], code[1024];
+    snprintf(root, sizeof root, "/tmp/Mathilda_base_%ld", (long)getpid());
+    snprintf(base, sizeof base, "%s/a/Mathilda", root);
+    ASSERT(mathilda_create_base_tree(base));
+    snprintf(code, sizeof code,
+             "Sort[FileNameTake /@ FileNames[\"*\", \"%s\"]]", base);
+    assert_eval_eq(code, "{\"Applications\", \"Autoload\", \"Kernel\"}", 0);
+
+    char* init = mathilda_init_file(base);
+    ASSERT(init != NULL);
+    size_t len = 0;
+    char* text = files_slurp_text(init, &len);
+    ASSERT(text != NULL);
+    ASSERT(strcmp(text, "(* initialization file: any instruction below is executed "
+                        "when Mathilda is started *)\n") == 0);
+    free(text);
+
+    FILE* fp = fopen(init, "w");
+    ASSERT(fp != NULL);
+    fputs("mine", fp);
+    fclose(fp);
+    ASSERT(mathilda_create_base_tree(base));      /* idempotent */
+    text = files_slurp_text(init, &len);
+    ASSERT(text != NULL && strcmp(text, "mine") == 0);
+    free(text);
+
+    /* A parent that is a file, and no directory at all. */
+    char blocked[400];
+    snprintf(blocked, sizeof blocked, "%s/Mathilda", init);
+    ASSERT(!mathilda_create_base_tree(blocked));
+    ASSERT(!mathilda_create_base_tree(NULL));
+
+    remove(init);
+    free(init);
+    static const char* const dirs[] = { "/a/Mathilda/Applications", "/a/Mathilda/Autoload",
+        "/a/Mathilda/Kernel", "/a/Mathilda", "/a", "" };
+    for (size_t i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
+        snprintf(code, sizeof code, "%s%s", root, dirs[i]);
+        ASSERT(rmdir(code) == 0);
+    }
+}
+
 /* The $...Directory variables added for issue #127. */
 static void test_more_directories(void) {
     assert_eval_eq("Union[Attributes /@ {\"$AddOnsDirectory\", \"$UserAddOnsDirectory\", "
@@ -1496,6 +1542,7 @@ int main(void) {
     TEST(test_filenamesplit_options);
     TEST(test_temporary_directory);
     TEST(test_base_directories);
+    TEST(test_create_base_tree);
     TEST(test_directoryq);
     TEST(test_more_directories);
 

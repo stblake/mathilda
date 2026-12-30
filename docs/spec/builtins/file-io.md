@@ -19,8 +19,9 @@ Reads a sequence of Mathilda expressions from a file, evaluates each in order, a
   is tried as `A/B.m`, `A/B.wl`, `A/B/init.m`, `A/B/init.wl`,
   `A/B/Kernel/init.m`, `A/B/Kernel/init.wl` under each `$Path` directory.
   Absolute paths are used as given.
-- `$Path` is an ordinary assignable list of directory strings, default `{"."}`
-  (`AppendTo[$Path, "dir"]`). Non-string and empty entries are skipped.
+- `$Path` is an ordinary assignable list of directory strings, default
+  `{".", $UserBaseDirectory, $BaseDirectory}`, each base directory followed by
+  its `Applications` folder (`AppendTo[$Path, "dir"]`). Non-string and empty entries are skipped.
 - Returns `$Failed`, with `Get::noopen` (Quiet/Check-aware), if the file cannot
   be found or opened.
 - **Syntax errors.** At a syntax error `Get` emits `Syntax::sntx` (with the
@@ -1350,7 +1351,8 @@ else `/tmp`. A trailing separator is dropped, so
 ## $BaseDirectory
 The base directory in which system-wide files to be loaded by Mathilda are
 conventionally placed (configuration files, packages, kernel init files), as a
-string. The directory need not exist; it is a convention, not a guarantee.
+string. Mathilda creates it when it is permitted to (see
+[below](#folders-and-initialization-files)); otherwise it need not exist.
 
 | Platform | `$BaseDirectory` |
 |----------|------------------|
@@ -1377,6 +1379,31 @@ replaces it. Left unset when there is no home directory. `Protected`.
 {$BaseDirectory, $UserBaseDirectory}
 (* {"/Library/Mathilda", "/Users/user/Library/Mathilda"} *)
 ```
+
+### Folders and initialization files
+`$BaseDirectory` and `$UserBaseDirectory` have the same contents:
+
+| Entry | Use |
+|---|---|
+| `Applications/` | application packages; on `$Path`, so ``Needs["MyPkg`"]`` finds them |
+| `Autoload/` | reserved for packages to load at startup; nothing reads it yet |
+| `Kernel/init.m` | evaluated at every start |
+
+- Every start of the `Mathilda` program (interactive, `-file` or pipe mode)
+  creates whatever is missing. Existing files are never changed. So does `make`,
+  through `Mathilda --create-directories`. Creating the system-wide tree needs
+  administrator rights, and a failure is silent. `sudo make install` creates it
+  (`Mathilda --create-base-directory`), except when staging with `DESTDIR`.
+- A new `init.m` holds one comment and no code.
+- `$BaseDirectory`'s `Kernel/init.m` is evaluated first, then
+  `$UserBaseDirectory`'s. Both run after the kernel's own bootstrap and before
+  the interactive session's mods (`~/.mathilda/init.m`).
+- An abort, an uncaught `Throw`, `Quit[]` or a syntax error stops that file only.
+  It is reported on stderr and the session goes on.
+- In pipe mode, text the files print goes to stderr, since stdout carries the
+  protocol.
+- A program that embeds the kernel (`mathilda_ffi.h`) neither creates the folders
+  nor evaluates the files.
 
 ## $PreferencesDirectory
 The directory in which user preferences are stored, as a string. As on the
@@ -1539,7 +1566,8 @@ FilePrint["/etc/hosts", 1;;-1;;2]        (* every other line *)
 The list of directories, as strings, that `Get` (and so `Needs`) searches in
 order for a relative file name or a package context. Implemented in
 `src/readwrite.c` (`rw_search_path`).
-- The default is `{"."}`, the working directory.
+- The default is the working directory `"."`, then `$UserBaseDirectory` and its
+  `Applications` folder, then `$BaseDirectory` and its `Applications` folder.
 - A relative file name that does not open as given is tried as `<dir>/<name>`
   for each entry. An absolute name never consults `$Path`.
 - A context ``"A`B`"`` is looked for as `A/B.m`, `A/B.wl`, `A/B/init.m`,
@@ -1551,14 +1579,15 @@ order for a relative file name or a package context. Implemented in
 
 ```mathematica
 In[1]:= $Path
-Out[1]= {"."}
+Out[1]= {".", "/home/user/.Mathilda", "/home/user/.Mathilda/Applications",
+         "/usr/share/Mathilda", "/usr/share/Mathilda/Applications"}
 
 In[2]:= f = FileNameJoin[{$TemporaryDirectory, "mthdoc_spec_path.m"}]; WriteString[f, "Range[4]^2"]; Close[f];
         Block[{$Path = {$TemporaryDirectory}}, Get["mthdoc_spec_path.m"]]
 Out[2]= {1, 4, 9, 16}
 
-In[3]:= DeleteFile[f]; {$Path, FileExistsQ[f]}
-Out[3]= {{"."}, False}
+In[3]:= DeleteFile[f]; {First[$Path], FileExistsQ[f]}
+Out[3]= {".", False}
 
 In[4]:= Attributes[$Path]
 Out[4]= {}

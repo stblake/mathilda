@@ -105,4 +105,22 @@ Expr* builtin_filetype(Expr* res);
 Expr* builtin_tofilename(Expr* res);
 Expr* builtin_deletefile(Expr* res);
 
+/* The values of $BaseDirectory and $UserBaseDirectory, from the environment and
+ * the platform defaults; usable before core_init().  The user directory is NULL
+ * when there is no home directory.  Caller frees. */
+char* mathilda_base_directory(void);
+char* mathilda_user_base_directory(void);
+
+/* Create whatever is missing of the tree under a base directory:
+ *   <base>/Applications/  <base>/Autoload/  <base>/Kernel/init.m
+ * Existing files are left untouched.  Returns false, silently, when part of it
+ * could not be created (a system directory without administrator rights). */
+bool mathilda_create_base_tree(const char* base);
+
+/* <base>/Applications.  Caller frees. */
+char* mathilda_applications_directory(const char* base);
+
+/* <base>/Kernel/init.m.  Caller frees. */
+char* mathilda_init_file(const char* base);
+
 #endif /* FILES_H */

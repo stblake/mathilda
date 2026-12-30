@@ -66,9 +66,11 @@
 #include "loadmodule.h"  /* mth_input_file_vars_init */
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #ifdef _WIN32
-#include <direct.h>     /* _getcwd / _chdir */
+#include <direct.h>     /* _getcwd / _chdir / _mkdir */
+#include <io.h>         /* open / write / close / access */
 #define getcwd _getcwd
 #define chdir  _chdir
 #else
@@ -2027,7 +2029,8 @@ static char* dir_join(const char* dir, const char* leaf) {
  *   macOS   /Library/Mathilda
  *   Windows %PROGRAMDATA%\Mathilda   (C:\ProgramData when unset)
  *   Unix    /usr/share/Mathilda
- * The directory need not exist.  Caller frees. */
+ * Created at startup when permitted (mathilda_create_base_tree).
+ * Caller frees. */
 static char* basedir_from_env(void) {
     const char* e = getenv("MATHILDA_BASE");
     if (e && *e) return dir_join(e, NULL);
@@ -2069,6 +2072,81 @@ static char* userbasedir_from_env(void) {
 #endif
     free(home);
     return r;
+}
+
+char* mathilda_base_directory(void) { return basedir_from_env(); }
+char* mathilda_user_base_directory(void) { return userbasedir_from_env(); }
+
+static bool is_directory(const char* path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static bool make_directory(const char* path) {
+#ifdef _WIN32
+    if (_mkdir(path) == 0) return true;
+#else
+    if (mkdir(path, 0755) == 0) return true;
+#endif
+    /* Already there, or another Mathilda starting now made it first. */
+    return is_directory(path);
+}
+
+/* Create `path` with any missing parents.  False when that is not possible. */
+static bool make_directory_tree(const char* path) {
+    if (is_directory(path)) return true;
+    char* p = dir_join(path, NULL);
+    if (!p) return false;
+    for (char* s = p + 1; *s; s++) {
+        if (*s != '/' && *s != '\\') continue;
+        char sep = *s;
+        *s = '\0';
+        (void)make_directory(p);   /* the last component decides */
+        *s = sep;
+    }
+    bool ok = make_directory(p);
+    free(p);
+    return ok;
+}
+
+/* Create the initialization file `path` unless something has that name.
+ * O_EXCL: an existing file is never opened, let alone rewritten. */
+static void make_init_file(const char* path) {
+    static const char text[] =
+        "(* initialization file: any instruction below is executed when "
+        "Mathilda is started *)\n";
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd < 0) return;
+    if (write(fd, text, sizeof text - 1) < 0) { /* best effort */ }
+    close(fd);
+}
+
+char* mathilda_applications_directory(const char* base) {
+    return dir_join(base, "Applications");
+}
+
+char* mathilda_init_file(const char* base) {
+    char* kernel = dir_join(base, "Kernel");
+    char* init = kernel ? dir_join(kernel, "init.m") : NULL;
+    free(kernel);
+    return init;
+}
+
+bool mathilda_create_base_tree(const char* base) {
+    static const char* const folders[] = { "Applications", "Kernel", "Autoload" };
+    if (!base || !make_directory_tree(base)) return false;
+    bool ok = true;
+    for (size_t i = 0; i < sizeof folders / sizeof folders[0]; i++) {
+        char* d = dir_join(base, folders[i]);
+        ok = d && make_directory(d) && ok;
+        free(d);
+    }
+    char* init = mathilda_init_file(base);
+    if (init) make_init_file(init);
+    struct stat st;
+    ok = init && stat(init, &st) == 0 && ok;
+    free(init);
+    return ok;
 }
 
 /* $UserDocumentsDirectory: the directory in which the user's documents are
