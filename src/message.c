@@ -12,6 +12,7 @@
 #include "sym_names.h"
 #include "print.h"     /* expr_to_string_outputform: Message argument text */
 #include "context.h"   /* context_display_name: the printed message head */
+#include "core.h"      /* tc_register_unwind_counter: the hold depth */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -171,13 +172,152 @@ void mth_msg_ifun_suppress_depth_load(int d) { g_ifun_suppress_depth = d; }
 /* Message-fired counter (see message.h). */
 static unsigned long g_msg_fired = 0;
 static void g_msg_fired_bump(void) { g_msg_fired++; }
-void          mth_msg_note_fired(void)  { note_fired_for(quiet_cover_index(NULL, NULL), NULL, NULL); }
+static int hold_capture_note(const char* head, const char* tag);
+void mth_msg_note_fired(void) {
+    if (hold_capture_note(NULL, NULL)) return;
+    note_fired_for(quiet_cover_index(NULL, NULL), NULL, NULL);
+}
 void mth_msg_note_named(const char* head, const char* tag) {
     if (mth_msg_is_off(head, tag)) return;
+    if (hold_capture_note(head, tag)) return;
     note_fired_for(quiet_cover_index(head, tag), head, tag);
 }
 unsigned long mth_msg_fired_count(void) { return g_msg_fired; }
 void          mth_msg_fired_restore(unsigned long n) { if (n < g_msg_fired) g_msg_fired = n; }
+
+/* ------------------------------------------------------ Hold regions */
+/* See message.h.  A region records the Quiet and Check depths at its entry; a
+ * message is held when no Quiet entered inside the region silences it.  The
+ * records of every open region share one array: region i owns the records
+ * from its mark up.  A record with text == NULL is a note without a print
+ * (mth_msg_note_named / mth_msg_note_fired), replayed as such; head == NULL is
+ * the anonymous note. */
+typedef struct { char* head; char* tag; char* text; } HeldMsg;
+typedef struct { size_t mark; int quiet_h; int check_h; } HoldRegion;
+static HeldMsg* g_held = NULL;
+static size_t g_held_n = 0, g_held_cap = 0;
+static HoldRegion* g_hold = NULL;
+static int g_hold_cap = 0;
+static int g_hold_depth = 0;   /* a TimeConstrained unwind counter (message_init) */
+static int g_last_held = 0;    /* the last message went to a hold record */
+
+static char* hold_strdup(const char* s) {
+    if (!s) return NULL;
+    size_t n = strlen(s) + 1;
+    char* d = malloc(n);
+    if (d) memcpy(d, s, n);
+    return d;
+}
+
+static void held_free(HeldMsg* m) {
+    free(m->head);
+    free(m->tag);
+    free(m->text);
+}
+
+/* Hold the message (or, with fmt == NULL, a note without text) when a region
+ * is open and no Quiet entered inside it silences the message; the Checks
+ * entered inside the region see it now.  Returns 1 when held.  The caller's
+ * ap is only read through copies, so a decline leaves it usable. */
+static int hold_record(const char* head, const char* tag, const char* fmt, va_list ap) {
+    if (g_hold_depth <= 0 || g_hold_depth > g_hold_cap) return 0;
+    const HoldRegion* R = &g_hold[g_hold_depth - 1];
+    int q = quiet_cover_index(head, tag);
+    if (q >= R->quiet_h) return 0;              /* a Quiet inside the region owns it */
+    if (g_held_n == g_held_cap) {
+        size_t nc = g_held_cap ? 2 * g_held_cap : 16;
+        HeldMsg* g = realloc(g_held, nc * sizeof(HeldMsg));
+        if (!g) return 0;                       /* no memory: emit it now instead */
+        g_held = g;
+        g_held_cap = nc;
+    }
+    HeldMsg m = { hold_strdup(head), hold_strdup(tag), NULL };
+    if ((head && !m.head) || (tag && !m.tag)) { held_free(&m); return 0; }
+    if (fmt) {
+        va_list a1, a2;
+        va_copy(a1, ap);
+        int n = vsnprintf(NULL, 0, fmt, a1);
+        va_end(a1);
+        if (n < 0) n = 0;
+        m.text = malloc((size_t)n + 1);
+        if (!m.text) { held_free(&m); return 0; }
+        va_copy(a2, ap);
+        vsnprintf(m.text, (size_t)n + 1, fmt, a2);
+        va_end(a2);
+    }
+    g_msg_fired_bump();
+    for (int i = g_check_depth - 1; i >= R->check_h; i--)
+        if (!g_checks[i].spec || spec_covers(g_checks[i].spec, head, tag))
+            g_checks[i].fired = 1;
+    g_held[g_held_n++] = m;
+    g_last_held = fmt != NULL;
+    return 1;
+}
+
+static int hold_note_v(const char* head, const char* tag, ...) {
+    va_list ap;
+    va_start(ap, tag);
+    int r = hold_record(head, tag, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int hold_capture_note(const char* head, const char* tag) {
+    if (g_hold_depth <= 0) return 0;            /* the common case: no region */
+    return hold_note_v(head, tag);
+}
+
+size_t mth_msg_hold_begin(void) {
+    if (g_hold_depth == 0) {                    /* records an abandoned region left */
+        for (size_t i = 0; i < g_held_n; i++) held_free(&g_held[i]);
+        g_held_n = 0;
+    }
+    if (!frames_reserve((void**)&g_hold, &g_hold_cap, g_hold_depth, sizeof(HoldRegion))) {
+        g_hold_depth++;                         /* an unrecorded region: holds nothing */
+        return g_held_n;
+    }
+    g_hold[g_hold_depth].mark = g_held_n;
+    g_hold[g_hold_depth].quiet_h = g_msg_suppress_depth;
+    g_hold[g_hold_depth].check_h = g_check_depth;
+    g_hold_depth++;
+    return g_held_n;
+}
+
+size_t mth_msg_hold_count(void) { return g_held_n; }
+
+void mth_msg_hold_drop(size_t from, size_t to) {
+    g_last_held = 0;
+    if (to > g_held_n) to = g_held_n;
+    if (from >= to) return;
+    for (size_t i = from; i < to; i++) held_free(&g_held[i]);
+    memmove(g_held + from, g_held + to, (g_held_n - to) * sizeof(HeldMsg));
+    g_held_n -= to - from;
+}
+
+void mth_msg_hold_end(size_t mark, int (*keep)(const char* head, const char* tag, const char* text, void* ctx),
+                      void* ctx) {
+    if (g_hold_depth > 0) g_hold_depth--;
+    g_last_held = 0;
+    if (mark > g_held_n) mark = g_held_n;
+    size_t n = g_held_n - mark;
+    if (n == 0) return;
+    /* Detach the region's records first: replaying one may hold it again in
+     * the enclosing region, which appends to the same array. */
+    HeldMsg* mine = malloc(n * sizeof(HeldMsg));
+    if (!mine) { mth_msg_hold_drop(mark, g_held_n); return; }
+    memcpy(mine, g_held + mark, n * sizeof(HeldMsg));
+    g_held_n = mark;
+    for (size_t i = 0; i < n; i++) {
+        HeldMsg* m = &mine[i];
+        if (!keep || keep(m->head, m->tag, m->text, ctx)) {
+            if (!m->head) mth_msg_note_fired();
+            else if (!m->text) mth_msg_note_named(m->head, m->tag);
+            else mth_message(m->head, m->tag, "%s", m->text);
+        }
+        held_free(m);
+    }
+    free(mine);
+}
 
 /* ------------------------------------------------------------- Off / On */
 /* The set of switched-off messages, as "head::tag" keys.  "General::tag"
@@ -353,6 +493,9 @@ void mth_message_v(int extra_mute, const char* head, const char* tag,
     /* Off[head::tag]: the message does not exist for this session -- neither
      * printed nor seen by Check. */
     if (mth_msg_is_off(head, tag)) return;
+    /* An open hold region records it, to replay or drop at its end. */
+    if (hold_record(head, tag, fmt, ap)) return;
+    g_last_held = 0;
     /* Seen by the Checks inside the Quiet that silences it (all of them when
      * none does); a silenced message is not printed and not in $MessageList. */
     int q = quiet_cover_index(head, tag);
@@ -432,6 +575,24 @@ void mth_message_linev(int extra_mute, const char* fmt, va_list ap) {
 
 void mth_message_cont(int extra_mute, const char* fmt, ...) {
     if (extra_mute || mth_msg_suppressed()) return;    /* no note: already fired */
+    if (g_last_held && g_held_n > 0 && g_held[g_held_n - 1].text) {
+        /* its message is held: the line joins that record, replayed with it */
+        HeldMsg* m = &g_held[g_held_n - 1];
+        va_list ap, a2;
+        va_start(ap, fmt);
+        va_copy(a2, ap);
+        int n = vsnprintf(NULL, 0, fmt, ap);
+        va_end(ap);
+        size_t old = strlen(m->text);
+        char* t = n >= 0 ? realloc(m->text, old + (size_t)n + 2) : NULL;
+        if (t) {
+            t[old] = '\n';
+            vsnprintf(t + old + 1, (size_t)n + 1, fmt, a2);
+            m->text = t;
+        }
+        va_end(a2);
+        return;
+    }
     if (g_stop_last_dropped) return;                   /* its message was held back */
     if (mth_interrupt_should_stop()) return;           /* as in mth_message_v */
     va_list ap;
@@ -784,6 +945,7 @@ static Expr* builtin_messagename(Expr* res) {
 }
 
 void message_init(void) {
+    tc_register_unwind_counter(&g_hold_depth);
     symtab_add_builtin("MessageName", builtin_messagename);
     symtab_set_docstring("MessageName",
         "MessageName[sym, \"tag\"] or sym::tag\n"

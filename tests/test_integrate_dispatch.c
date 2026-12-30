@@ -725,6 +725,65 @@ static void test_n_settled_integral_not_reintegrated(void) {
  * stripped call is now the whole attempt: the cascade is not run again. */
 /* The package-backed method symbols (v0.7402): each runs its stage alone and
  * agrees with the pinned Method, and a decline leaves it unevaluated. */
+/* Definite-integration review 2026-12-30, campaign F5: the dispatcher's
+ * messages, options and assumptions. */
+static void test_defint_review_f5(void) {
+    /* W9: a declined stage's warnings do not stand beside the answer, so
+     * Check[] takes the value branch */
+    assert_eval_eq("Check[Integrate[Sech[x]^2, {x, -Infinity, Infinity}], \"FAILED\"]", "2", 0);
+    assert_eval_eq("Check[Integrate[1/Sqrt[x^2 + y^2], {x, 0, 1}, {y, 0, 1}], \"FAILED\"]",
+                   "ArcCsch[1] + ArcSinh[1]", 0);
+    assert_eval_eq("Check[Integrate[(1 - x^a)/(1 - x), {x, 0, 1}, Assumptions -> a > -1], \"FAILED\"]",
+                   "EulerGamma + PolyGamma[0, 1 + a]", 0);
+    /* a declined call keeps its own Integrate::idiv, and only that */
+    assert_eval_eq("Check[Integrate[E^(I x), {x, 0, Infinity}], \"msg\", {Greater::nord}]",
+                   "Integrate[E^(I x), {x, 0, Infinity}]", 0);
+    assert_eval_eq("Check[Integrate[1/x, {x, -1, 1}], \"msg\", {Integrate::idiv}]", "\"msg\"", 0);
+    assert_eval_eq("Quiet[Check[Integrate[1/x, {x, -1, 1}], \"msg\"]]", "\"msg\"", 0);
+    assert_eval_eq("Check[Quiet[Integrate[1/x, {x, -1, 1}]]; \"ok\", \"msg\"]", "\"ok\"", 0);
+    /* W10: an assumption on the bound variable is about another symbol */
+    assert_eval_eq("Integrate[Abs[x], {x, -1, 1}, Assumptions -> x > 0]", "1", 0);
+    assert_eval_eq("Integrate[Sign[x], {x, -1, 2}, Assumptions -> x < 0]", "1", 0);
+    assert_eval_eq("Assuming[x > 0, Integrate[Abs[x], {x, -1, 1}]]", "1", 0);
+    assert_eval_eq("Block[{$Assumptions = x < 0}, Integrate[Sqrt[x^2], {x, -2, 1}]]", "5/2", 0);
+    assert_eval_eq("Integrate[x^p, {x, 0, 1}, Assumptions -> x > 0 && p > -1]", "1/(1 + p)", 0);
+    /* the option loop: optx / nonopt / method, each unevaluated */
+    assert_eval_eq("Check[Integrate[x, {x, 0, 1}, Foo -> 1], \"msg\", {Integrate::optx}]", "\"msg\"", 0);
+    assert_eval_eq("Quiet[Integrate[x, {x, 0, 1}, Foo -> 1]]", "Integrate[x, {x, 0, 1}, Foo -> 1]", 0);
+    assert_eval_eq("Check[Integrate[x, x, Foo -> 1], \"msg\", {Integrate::optx}]", "\"msg\"", 0);
+    assert_eval_eq("Check[Integrate[x, {x, 0, 1}, 5], \"msg\", {Integrate::nonopt}]", "\"msg\"", 0);
+    assert_eval_eq("Check[Integrate[x, {x, 0, 1}, Method -> \"Foo\"], \"msg\", {Integrate::method}]",
+                   "\"msg\"", 0);
+    assert_eval_eq("Integrate[x, {x, 0, 1}, GeneratedParameters -> C]", "1/2", 0);
+    assert_eval_eq("Options[Integrate]",
+                   "{Assumptions :> $Assumptions, GenerateConditions -> Automatic, "
+                   "GeneratedParameters -> None, PrincipalValue -> False, Method -> Automatic, "
+                   "TimeConstraint -> 3}", 0);
+    /* contradictory assumptions: Integrate::cas (::fas for False), unevaluated */
+    assert_eval_eq("Quiet[Integrate[E^(-a x), {x, 0, Infinity}, Assumptions -> a > 0 && a < 0]]",
+                   "Integrate[E^(-a x), {x, 0, Infinity}, Assumptions -> a > 0 && a < 0]", 0);
+    assert_eval_eq("Check[Integrate[x^p, {x, 0, 1}, Assumptions -> p > 1 && p < 0], \"msg\", "
+                   "{Integrate::cas}]", "\"msg\"", 0);
+    assert_eval_eq("Check[Assuming[a > 1 && a < 0, Integrate[E^(-a x), {x, 0, Infinity}]], \"msg\", "
+                   "{Integrate::cas}]", "\"msg\"", 0);
+    assert_eval_eq("Check[Integrate[E^(-a x), {x, 0, Infinity}, Assumptions -> False], \"msg\", "
+                   "{Integrate::fas}]", "\"msg\"", 0);
+    assert_eval_eq("Integrate[E^(-a x), {x, 0, Infinity}, Assumptions -> a > 0]", "1/a", 0);
+    /* an assumption no longer loses the assumption-free answer (E236) */
+    assert_eval_eq("Integrate[Sqrt[x], {x, 0, b}, Assumptions -> b < 0]", "(-2/3*I) (-b)^(3/2)", 0);
+    /* a limit that is no number (I27, I28): never Integrate::idiv */
+    assert_eval_eq("Integrate[x, {x, 0, Indeterminate}]", "Indeterminate", 0);
+    assert_eval_eq("Check[Integrate[1/(1 + x^2), {x, 0, ComplexInfinity}], \"msg\"]",
+                   "Integrate[1/(1 + x^2), {x, 0, ComplexInfinity}]", 0);
+    /* regions (F24, F25, F26) */
+    assert_eval_eq("Integrate[1, {x, y} \\[Element] ImplicitRegion[x^2 + y^2 <= 1, {x, y}]]", "Pi", 0);
+    assert_eval_eq("Integrate[1, {x, y} \\[Element] Disk[]]", "Pi", 0);
+    assert_eval_eq("Integrate[x y, {x, y} \\[Element] Rectangle[{0, 0}, {1, 2}]]", "1", 0);
+    assert_eval_eq("Integrate[x^2 + y^2, {x, y} \\[Element] Disk[{0, 0}, 2]]", "8 Pi", 0);
+    assert_eval_eq("Integrate[f[x], {x, y} \\[Element] Disk[]]",
+                   "Integrate[f[x], Element[{x, y}, Disk[]]]", 0);
+}
+
 /* Issue #280: on a real range Re / Im / Conjugate / Arg / Abs / Sign of the
  * variable are refined under the range fact; a complex line is left alone. */
 static void test_real_range_refine(void) {
@@ -891,6 +950,7 @@ void test_integrate_dispatch(void) {
     TEST(test_extra_options_no_spurious_method_message);
     TEST(test_package_method_symbols);
     TEST(test_real_range_refine);
+    TEST(test_defint_review_f5);
     TEST(test_every_method_documented);
 
     printf("All Integrate dispatch tests passed!\n");

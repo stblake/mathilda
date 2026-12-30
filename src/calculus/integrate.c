@@ -4810,6 +4810,43 @@ static bool option_lhs_is(Expr* opt, const char* sym) {
     return lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == sym;
 }
 
+/* A trailing argument the option loops do not read (audit G26).  A rule
+ * whose name is not an option of Integrate is Integrate::optx, as for every
+ * builtin with options; any other non-option argument is Integrate::nonopt.
+ * A Method rule with an unknown value stays Integrate::method (the caller).
+ * Said once per input, keyed on the top-level evaluation too, so a repeated
+ * input is told again.  The call stays unevaluated. */
+static bool integrate_is_rule(const Expr* opt) {
+    return opt && opt->type == EXPR_FUNCTION && opt->data.function.arg_count == 2 &&
+           opt->data.function.head->type == EXPR_SYMBOL &&
+           (opt->data.function.head->data.symbol.name == SYM_Rule ||
+            opt->data.function.head->data.symbol.name == SYM_RuleDelayed);
+}
+
+static void integrate_bad_option_message(const Expr* res, const Expr* opt, size_t pos) {
+    static uint64_t last_warned_hash = 0;
+    uint64_t h = expr_hash((Expr*)res) ^ (eval_toplevel_id() * UINT64_C(0x9E3779B97F4A7C15));
+    if (h == last_warned_hash) return;
+    last_warned_hash = h;
+    char* cs = expr_to_string((Expr*)res);
+    if (integrate_is_rule(opt)) {
+        const Expr* lhs = opt->data.function.args[0];
+        char* ls = expr_to_string((Expr*)lhs);
+        mth_message("Integrate", "optx", "Unknown option %s in %s.",
+                    lhs->type == EXPR_STRING ? lhs->data.string : (ls ? ls : ""),
+                    cs ? cs : "");
+        free(ls);
+    } else {
+        char* os = expr_to_string((Expr*)opt);
+        mth_message("Integrate", "nonopt",
+                    "Options expected (instead of %s) beyond position %zu in %s. "
+                    "An option must be a rule or a list of rules.",
+                    os ? os : "", pos, cs ? cs : "");
+        free(os);
+    }
+    free(cs);
+}
+
 /* Definite / iterated integration Integrate[f, {x,a,b}, {y,c,d}, ..., opts].
  * Reduces innermost-first (the last spec is the inner integral) so an inner
  * bound may depend on an outer variable.  Returns NULL (unevaluated) if any
@@ -5409,7 +5446,221 @@ static Expr* integrate_outer_range_assumptions(const Expr* res, size_t k, const 
     return out;
 }
 
+/* ---- the messages of the definite cascade ----------------------------------
+ *
+ * The cascade tries one stage after another, and most of them only probe: a
+ * residue classification, a limit at an infinite end, a sub-integral that
+ * may diverge.  Their warnings (Power::infy, Infinity::indet, Greater::nord, a
+ * sub-range's Integrate::idiv) are noise when another stage answers, and
+ * printing them is a wrong answer under Check[]: Check[Integrate[Sech[x]^2,
+ * {x, -Infinity, Infinity}], "FAILED"] was "FAILED" beside the correct 2.
+ * So integrate_definite holds every message of the call (mth_msg_hold_begin)
+ * and replays at its end:
+ *   - on an answer: the messages of the stage that answered (DEF_MARK marks
+ *     where each stage begins; the declined stages' are dropped per spec),
+ *     less any Integrate::idiv, which a value contradicts;
+ *   - on a decline: the cascade's own Integrate::* diagnostics (idiv, ...),
+ *     each distinct text once; a failed probe's arithmetic noise is dropped.
+ * A Quiet or Check inside the call sees its messages as before (message.h). */
+#define DEF_MARK() do { if (!r) stage_start = mth_msg_hold_count(); } while (0)
+
+static Expr* integrate_definite_body(Expr* res);
+
+static bool def_msg_is(const char* head, const char* tag, const char* h, const char* t) {
+    return head && tag && strcmp(head, h) == 0 && (!t || strcmp(tag, t) == 0);
+}
+
+/* The kept messages of an answered call: all but Integrate::idiv. */
+static int def_keep_answered(const char* head, const char* tag, const char* text, void* ctx) {
+    (void)text; (void)ctx;
+    return !def_msg_is(head, tag, "Integrate", "idiv");
+}
+
+/* The kept messages of a declined call: Integrate::*, one per distinct
+ * tag and text (ctx: the "tag:text" keys kept so far). */
+typedef struct { char** seen; size_t n, cap; } DefSeen;
+static int def_keep_declined(const char* head, const char* tag, const char* text, void* ctx) {
+    if (!def_msg_is(head, tag, "Integrate", NULL)) return 0;
+    DefSeen* S = (DefSeen*)ctx;
+    size_t tl = strlen(tag), xl = text ? strlen(text) : 0;
+    for (size_t i = 0; i < S->n; i++) {
+        const char* k = S->seen[i];
+        if (strncmp(k, tag, tl) == 0 && k[tl] == ':' &&
+            strcmp(k + tl + 1, text ? text : "") == 0) return 0;
+    }
+    char* key = malloc(tl + xl + 2);
+    if (!key) return 1;
+    memcpy(key, tag, tl);
+    key[tl] = ':';
+    memcpy(key + tl + 1, text ? text : "", xl + 1);
+    if (S->n == S->cap) {
+        size_t nc = S->cap ? 2 * S->cap : 8;
+        char** g = realloc(S->seen, nc * sizeof(char*));
+        if (!g) { free(key); return 1; }
+        S->seen = g;
+        S->cap = nc;
+    }
+    S->seen[S->n++] = key;
+    return 1;
+}
+
+/* ---- assumptions on a bound variable ----------------------------------------
+ *
+ * The variable of integration is bound: in Integrate[Abs[x], {x, -1, 1},
+ * Assumptions -> x > 0] the x of the integrand runs over [-1, 1], and the x
+ * the assumption speaks of is a different (free) symbol.  Applying it gave
+ * Refine[Abs[x], x > 0 && -1 < x < 1] = x and the value 0, where the integral
+ * is 1.  So every conjunct that mentions a variable of integration is dropped
+ * before any stage sees the assumptions -- the option's, and the ambient
+ * $Assumptions that Refine, Limit and Simplify read inside the stages.  A
+ * comparison chain is split into its links first, so the links free of the
+ * variables survive (0 < a < x keeps 0 < a).  No message is given: such an
+ * assumption cannot change the value, exactly like one about a symbol the
+ * integral does not contain (Assumptions -> b > 0), which is also silent. */
+static bool def_mentions_any(const Expr* e, Expr* const* vars, size_t nv) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) {
+        for (size_t i = 0; i < nv; i++)
+            if (e->data.symbol.name == vars[i]->data.symbol.name) return true;
+        return false;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    if (def_mentions_any(e->data.function.head, vars, nv)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (def_mentions_any(e->data.function.args[i], vars, nv)) return true;
+    return false;
+}
+
+/* Append to (*out, *n) the conjuncts of `as` free of vars (copies). */
+static void def_free_conjuncts(const Expr* as, Expr* const* vars, size_t nv,
+                               Expr*** out, size_t* n, size_t* cap) {
+    if (head_is(as, SYM_And) || head_is(as, SYM_List)) {
+        for (size_t i = 0; i < as->data.function.arg_count; i++)
+            def_free_conjuncts(as->data.function.args[i], vars, nv, out, n, cap);
+        return;
+    }
+    if (!def_mentions_any(as, vars, nv)) {
+        if (*n == *cap) {
+            *cap = *cap ? 2 * *cap : 8;
+            *out = realloc(*out, *cap * sizeof(Expr*));
+        }
+        (*out)[(*n)++] = expr_copy((Expr*)as);
+        return;
+    }
+    /* Inequality[e1, r1, e2, r2, e3, ...]: keep its links free of vars */
+    size_t ac = head_is(as, SYM_Inequality) ? as->data.function.arg_count : 0;
+    if (ac >= 3 && ac % 2 == 1) {
+        for (size_t i = 0; i + 2 < ac; i += 2) {
+            const Expr* rel = as->data.function.args[i + 1];
+            if (rel->type != EXPR_SYMBOL) continue;
+            Expr* link = expr_new_function(expr_new_symbol(rel->data.symbol.name),
+                (Expr*[]){ expr_copy(as->data.function.args[i]),
+                           expr_copy(as->data.function.args[i + 2]) }, 2);
+            def_free_conjuncts(link, vars, nv, out, n, cap);
+            expr_free(link);
+        }
+    }
+}
+
+/* `as` without its conjuncts that mention vars (owned; True when none is
+ * left), or NULL when no conjunct mentions them. */
+static Expr* def_strip_bound(const Expr* as, Expr* const* vars, size_t nv) {
+    if (!as || nv == 0 || !def_mentions_any(as, vars, nv)) return NULL;
+    Expr** keep = NULL;
+    size_t n = 0, cap = 0;
+    def_free_conjuncts(as, vars, nv, &keep, &n, &cap);
+    Expr* out = n == 0 ? expr_new_symbol(SYM_True)
+              : n == 1 ? keep[0]
+              : expr_new_function(expr_new_symbol(SYM_And), keep, n);
+    free(keep);
+    return out;
+}
+
+static Expr* integrate_definite_held(Expr* res);
+
+/* Close a hold region of the definite path: replay what an answered or a
+ * declined call keeps (see above). */
+static void def_msg_release(size_t mark, bool answered) {
+    if (answered) {
+        mth_msg_hold_end(mark, def_keep_answered, NULL);
+        return;
+    }
+    DefSeen S = { NULL, 0, 0 };
+    mth_msg_hold_end(mark, def_keep_declined, &S);
+    for (size_t i = 0; i < S.n; i++) free(S.seen[i]);
+    free(S.seen);
+}
+
 static Expr* integrate_definite(Expr* res) {
+    /* the variables of integration: the symbols heading the leading specs */
+    size_t argc = res->data.function.arg_count, nv = 0;
+    Expr* vars[16];
+    for (size_t i = 1; i < argc && nv < 16 &&
+                       integrate_line_is_contour_spec(res->data.function.args[i]); i++) {
+        const Expr* sp = res->data.function.args[i];
+        if (head_is(sp, SYM_List) && sp->data.function.arg_count >= 1 &&
+            sp->data.function.args[0]->type == EXPR_SYMBOL)
+            vars[nv++] = sp->data.function.args[0];
+    }
+    /* the option: a copy of the call with the stripped value (none if True).
+     * Assumptions :> $Assumptions (the Options default, which SetOptions
+     * injects) and Assumptions -> Automatic both mean the ambient value. */
+    Rule* ar = symtab_get_own_values("$Assumptions");
+    const Expr* amb = (ar && ar->replacement) ? ar->replacement : NULL;
+    Expr* res2 = NULL;
+    for (size_t t = 1; t < argc; t++) {
+        Expr* opt = res->data.function.args[t];
+        if (!option_lhs_is(opt, SYM_Assumptions)) continue;
+        const Expr* v = opt->data.function.args[1];
+        bool ambient = v->type == EXPR_SYMBOL &&
+                       (v->data.symbol.name == SYM_Automatic ||
+                        strcmp(v->data.symbol.name, "$Assumptions") == 0);
+        if (ambient) v = amb ? amb : NULL;
+        Expr* st = v ? def_strip_bound(v, vars, nv) : NULL;
+        if (!st && ambient) st = v ? expr_copy((Expr*)v) : expr_new_symbol(SYM_True);
+        if (!st) break;
+        bool none = st->type == EXPR_SYMBOL && st->data.symbol.name == SYM_True;
+        Expr** a = malloc(argc * sizeof(Expr*));
+        size_t w = 0;
+        for (size_t j = 0; j < argc; j++) {
+            if (j != t) a[w++] = expr_copy(res->data.function.args[j]);
+            else if (!none)
+                a[w++] = expr_new_function(expr_copy(opt->data.function.head),
+                             (Expr*[]){ expr_copy(opt->data.function.args[0]), st }, 2);
+        }
+        if (none) expr_free(st);
+        res2 = expr_new_function(expr_copy(res->data.function.head), a, w);
+        free(a);
+        break;
+    }
+    Expr* call = res2 ? res2 : res;
+    /* the ambient $Assumptions: shadowed by its stripped value for the call */
+    Expr* amb_st = amb ? def_strip_bound(amb, vars, nv) : NULL;
+    Expr* out;
+    if (amb_st) {
+        Expr* set = expr_new_function(expr_new_symbol(SYM_Set),
+                        (Expr*[]){ expr_new_symbol("$Assumptions"), amb_st }, 2);
+        void* frame = mth_block_enter((Expr* const*)&set, 1);
+        Expr* thrown = mth_block_thrown(frame);
+        out = thrown ? thrown : integrate_definite_held(call);
+        mth_block_leave(frame);
+        expr_free(set);
+    } else {
+        out = integrate_definite_held(call);
+    }
+    if (res2) expr_free(res2);
+    return out;
+}
+
+/* integrate_definite_body with the call's messages held (see above). */
+static Expr* integrate_definite_held(Expr* res) {
+    size_t mark = mth_msg_hold_begin();
+    Expr* out = integrate_definite_body(res);
+    def_msg_release(mark, out != NULL);
+    return out;
+}
+
+static Expr* integrate_definite_body(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr* f = res->data.function.args[0];
 
@@ -5439,9 +5690,12 @@ static Expr* integrate_definite(Expr* res) {
     Expr* user_assumptions = NULL;   /* borrowed from res: the Assumptions option value */
     bool principal_value = false;
     size_t tail = 1 + nspecs;
-    /* Trailing options, in any order: `Method -> ...` and/or `Assumptions -> ...`.
-     * Any other trailing argument (unknown option, stray expression) is rejected
-     * with the Integrate::method diagnostic, leaving the call unevaluated. */
+    /* Trailing options, in any order: Method, Assumptions, TimeConstraint,
+     * PrincipalValue, GeneratedParameters.  A Method value that names no
+     * method is Integrate::method; any other trailing argument is
+     * Integrate::optx (an unknown option name) or Integrate::nonopt (not a
+     * rule) -- see integrate_bad_option_message.  Each leaves the call
+     * unevaluated. */
     for (size_t t = tail; t < argc; t++) {
         Expr* opt = res->data.function.args[t];
         if (option_lhs_is(opt, SYM_Assumptions)) {
@@ -5474,9 +5728,14 @@ static Expr* integrate_definite(Expr* res) {
             principal_value = (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_True);
             continue;
         }
-        if (option_lhs_is(opt, SYM_Method)) {
-            if (definite_parse_method(opt, &method, &mech)) continue;
+        /* GeneratedParameters -> v: accepted, as in the reference; no stage
+         * introduces new parameters */
+        if (integrate_option_is(opt, "GeneratedParameters")) continue;
+        if (!option_lhs_is(opt, SYM_Method)) {
+            integrate_bad_option_message(res, opt, tail);
+            return NULL;
         }
+        if (definite_parse_method(opt, &method, &mech)) continue;
         static uint64_t last_warned_hash = 0;
         /* once per input: keyed on the top-level evaluation too, so a repeated
          * input is told again */
@@ -5488,6 +5747,20 @@ static Expr* integrate_definite(Expr* res) {
         return NULL;
     }
 
+    /* A limit that is no number (audit I27, I28): Indeterminate makes the
+     * integral Indeterminate, and ComplexInfinity (no direction) leaves it
+     * unevaluated, as in the reference -- never an Integrate::idiv. */
+    for (size_t k = 1; k <= nspecs; k++) {
+        const Expr* sp = res->data.function.args[k];
+        if (!head_is(sp, SYM_List)) continue;
+        for (size_t j = 1; j < sp->data.function.arg_count; j++) {
+            const Expr* l = sp->data.function.args[j];
+            if (l->type != EXPR_SYMBOL) continue;
+            if (l->data.symbol.name == SYM_Indeterminate) return expr_new_symbol(SYM_Indeterminate);
+            if (l->data.symbol.name == SYM_ComplexInfinity) return NULL;
+        }
+    }
+
     /* Fold from the innermost (last) spec outward.  Spec k is integrated
      * under `assumptions`: the user's option, conjoined with the ranges of
      * the outer specs 1..k-1 when any applies (range_as, owned; see
@@ -5497,12 +5770,18 @@ static Expr* integrate_definite(Expr* res) {
     Expr* assumptions = user_assumptions;
     for (size_t k = nspecs; k >= 1; k--) {
         Expr* spec = res->data.function.args[1 + (k - 1)];
-        Expr* r;
+        Expr* r = NULL;
+        /* The messages of this step: held by integrate_definite's region.
+         * stage_start is where the messages of the stage that answered
+         * begin (DEF_MARK, before every stage); the earlier stages' are
+         * dropped once one answers. */
+        size_t spec_base = mth_msg_hold_count(), stage_start = spec_base;
         expr_free(range_as);
         range_as = integrate_outer_range_assumptions(res, k, user_assumptions);
         assumptions = range_as ? range_as : user_assumptions;
         if (integrate_line_spec_is_complex(spec)) {
             /* Complex line / contour integral (non-real endpoint or polyline). */
+            DEF_MARK();
             r = integrate_line_from_spec(cur, spec, method);
         } else {
             /* Real-axis definite integral.  Under Automatic (or an explicit
@@ -5525,7 +5804,9 @@ static Expr* integrate_definite(Expr* res) {
              * point value (impulse / Green's-function forcing).  DiracDelta is
              * otherwise inert, so these are the sole source of a value for such
              * inputs and never override an existing result. */
+            DEF_MARK();
             if (expr_eq(a, b)) r = expr_new_integer(0);
+            DEF_MARK();
             if (!r) r = integrate_dirac_try(cur, x, a, b);
             if (!r && integrate_dirac_in(cur, x)) {     /* see integrate_dirac.h */
                 expr_free(cur);
@@ -5535,6 +5816,7 @@ static Expr* integrate_definite(Expr* res) {
             /* Whole-line Log[Abs[affine]]/(quadratic) -- taken BEFORE piecewise,
              * which would otherwise split at the Abs breakpoint into two
              * half-infinite pieces that grind in the parametric cascade. */
+            DEF_MARK();
             if (!r && mech == METHOD_AUTOMATIC)
                 r = integrate_logabs_quad_try(cur, x, a, b, assumptions);
             /* Piecewise integrands (Abs/Sign/HeavisideTheta/UnitStep/Min/Max/
@@ -5543,6 +5825,7 @@ static Expr* integrate_definite(Expr* res) {
              * and sum.  Runs early -- ahead of residue/FTC, none of which model
              * a branch switch -- and declines cheaply (no target head) for every
              * other integrand. */
+            DEF_MARK();
             if (!r && (mech == METHOD_AUTOMATIC || mech == METHOD_PIECEWISE))
                 r = integrate_piecewise_try(cur, x, a, b, assumptions);
             /* Polynomial times Gaussians (issue #270): the endpoint values of
@@ -5550,6 +5833,7 @@ static Expr* integrate_definite(Expr* res) {
              * decided under the assumptions.  Ahead of residue / Newton-Leibniz
              * / the table stages, which ground for seconds on a symbolic or
              * transcendental coefficient in front of the square. */
+            DEF_MARK();
             if (!r && mech == METHOD_AUTOMATIC && integrate_gaussian_gate(cur, x)) {
                 r = integrate_gaussian_definite_try(cur, x, a, b, assumptions);
                 DEFINITE_STOP_IF_DIVERGENT();
@@ -5574,6 +5858,7 @@ static Expr* integrate_definite(Expr* res) {
              * a Tan / Cot member (1/(1 + (x + Tan[x])^2)) cannot close.
              * Structurally gated: free on any integrand without a pole term
              * inside a Plus/Times of x. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_GLASSER))
                 r = integrate_glasser_try(cur, x, a, b, assumptions);
             /* Trigonometric polynomial times E^/Cos/Sin/Cosh/Sinh of
@@ -5582,8 +5867,10 @@ static Expr* integrate_definite(Expr* res) {
              * integration and 1F2 summation.  Ahead of Residue, which owns
              * only the full-period members and took seconds on a symbolic
              * coefficient; two structural walks reject everything else. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_WALLIS_SERIES))
                 r = try_wallis_series(cur, x, a, b);
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_RESIDUE))
                 r = integrate_residue_try(cur, x, a, b, assumptions, &diverges,
                                           principal_value);
@@ -5605,6 +5892,7 @@ static Expr* integrate_definite(Expr* res) {
              * even integrand that residue does not own.  It only claims a value
              * once the half converges, so a divergent principal value is never
              * reported as 0, and NULL always falls through unchanged. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_SYMMETRY))
                 r = integrate_symmetry_try(cur, x, a, b, assumptions, principal_value);
             DEFINITE_STOP_IF_DIVERGENT();
@@ -5627,11 +5915,13 @@ static Expr* integrate_definite(Expr* res) {
              * Mellin at s = c.  Tightly gated to [0,Inf) and that exact shape.  Runs
              * after residue (its convergence prover needs the assumption context
              * residue sets up) but before the [0,1] Beta/series block. */
+            DEF_MARK();
             if (!r && !has_undef && mech == METHOD_AUTOMATIC)
                 r = integrate_mellin_logpow_try(cur, x, a, b, principal_value, assumptions);
             /* Log-weighted rational x^(c-1) Log[x]^n/(1-x^m) on [0,1] -- the l=0
              * limit the Beta stage cannot represent; runs first so it also
              * avoids the spurious Beta[c,0]=ComplexInfinity Infinity::indet. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_ratlog01_try(cur, x, a, b, assumptions);
             /* Series term-by-term on [0,1]: R(x) Log[x]^k over a root-of-unity
@@ -5643,6 +5933,7 @@ static Expr* integrate_definite(Expr* res) {
              * antiderivatives, so letting Newton-Leibniz grind them would only
              * emit a spurious Integrate::nonelem; the cyclotomic probe declines
              * non-matches instantly and the value is NIntegrate-cross-checked. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_SERIES))
                 r = integrate_series_try(cur, x, a, b, assumptions);
             /* Parameter / Frullani-logarithm family on [0,1]:
@@ -5652,15 +5943,19 @@ static Expr* integrate_definite(Expr* res) {
              * structural gate (needs a 1/Log[x] weight); closes e.g.
              * (x^a-1)/Log[x] -> Log[a+1] that the FTC/Beta cascade leaves
              * unevaluated.  Correct-by-construction + NIntegrate-cross-checked. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_FEYNMAN_PARAM))
                 r = integrate_feynparam_try(cur, x, a, b, assumptions);
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_beta_try(cur, x, a, b, assumptions);
             DEFINITE_STOP_IF_DIVERGENT();
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_euler_2f1_try(cur, x, a, b, assumptions);
             /* Half-Beta: x^(c-1)(1-x^2)^e Log[x]^i on [0,1] (substitution t=x^2),
              * the quadratic-radical shape the plain Beta stage cannot match. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_halfbeta_try(cur, x, a, b, assumptions);
             /* Reductions into the Beta family for a symbolic exponent (whose
@@ -5668,23 +5963,29 @@ static Expr* integrate_definite(Expr* res) {
              * grind): t = Tan[x] on [0, b <= Pi/4], and by parts for
              * x^p ArcSin[x] / ArcCos[x] on [0, 1].  Each declines unless a
              * Beta stage closes the rewritten integrand. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_tanbeta_try(cur, x, a, b, assumptions);
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_invtrig_beta_try(cur, x, a, b, assumptions);
             /* Sin^m Cos^n over a canonical trig interval ([0,Pi/2], [0,Pi], [0,2Pi]). */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_TRIG_POWER))
                 r = integrate_trigpower_try(cur, x, a, b, assumptions);
             DEFINITE_STOP_IF_DIVERGENT();
             /* Log[Sin[x]] / Log[Cos[x]] over a canonical [0, Pi/2] or [0, Pi]
              * interval (the classical log-sine values -(Pi/2)Log2 / -Pi Log2). */
+            DEF_MARK();
             if (!r && !has_undef && mech == METHOD_AUTOMATIC)
                 r = integrate_logtrig_try(cur, x, a, b, assumptions);
             /* Poisson log integral Integrate[Log[A + B Cos[x]], {x,0,Pi}]. */
+            DEF_MARK();
             if (!r && !has_undef && mech == METHOD_AUTOMATIC)
                 r = integrate_poissonlog_try(cur, x, a, b, assumptions);
             /* King's-property reflection: Integrate[x g(x), {x,0,c}] with g
              * invariant under x -> c-x (e.g. x Sin[x]/(1+Cos[x]^2) on [0,Pi]). */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_KING))
                 r = integrate_kingreflect_try(cur, x, a, b, assumptions);
             /* General King reflection x -> a+b-x: when f(x)+f(a+b-x) collapses
@@ -5693,27 +5994,32 @@ static Expr* integrate_definite(Expr* res) {
              * antiderivative integrands are closed without a spurious
              * Integrate::nonelem; constancy is numerically screened and the
              * value NIntegrate-cross-checked, so a mis-detection declines. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_KING))
                 r = integrate_king_try(cur, x, a, b, assumptions);
             DEFINITE_STOP_IF_DIVERGENT();
             /* Raabe's integral: Integrate[Log[Gamma[x]], {x, t, t+1}]. */
+            DEF_MARK();
             if (!r && !has_undef && mech == METHOD_AUTOMATIC)
                 r = integrate_raabe_try(cur, x, a, b, assumptions);
             /* Kummer's Fourier series: Log Gamma times a period-1
              * trigonometric polynomial over [0, 1] (Raabe's LogGamma[x]
              * spelling included). */
+            DEF_MARK();
             if (!r && !has_undef && mech == METHOD_AUTOMATIC)
                 r = try_kummer_loggamma(cur, x, a, b);
             /* Mellin / Ramanujan Master Theorem: half-line ∫₀^∞ x^(s-1) f(x) dx
              * of a transcendental f (Gaussian moments, Gamma/Bessel/trig
              * transforms) that residue does not own.  Under Automatic it runs
              * before FTC and DiffUnderInt; the pinned mechanism has no fallback. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_RAMANUJAN ||
                        mech == METHOD_OSC_POWER))
                 r = integrate_ramanujan_try(cur, x, a, b, assumptions);
             DEFINITE_STOP_IF_DIVERGENT();
             /* Principal value of x^(c-1)/(1-x^d) (on-axis pole at x=1; the d-th
              * roots of unity defeat the residue root-finder on a symbolic d). */
+            DEF_MARK();
             if (!r && !has_undef && principal_value && mech == METHOD_AUTOMATIC)
                 r = integrate_mellinpv_oneminus_try(cur, x, a, b, principal_value, assumptions);
             /* Integral-representation recognizer: a half-line integrand that IS a
@@ -5723,6 +6029,7 @@ static Expr* integrate_definite(Expr* res) {
              * is immediate once the shape matches and its convergence gate is
              * proved.  After Ramanujan (the general Mellin gets first crack), before
              * FTC/DiffUnderInt. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_INTEGRAL_REP))
                 r = integrate_intrep_try(cur, x, a, b, assumptions);
             DEFINITE_STOP_IF_DIVERGENT();
@@ -5730,6 +6037,7 @@ static Expr* integrate_definite(Expr* res) {
              * Bessel J/Y/K, exponential, Gaussian, trig and (a^2+x^2)^-r kernels
              * at arbitrary scales (src/internal/MeijerConvolution.m).  After
              * the table stages (they own their closed forms), before FTC. */
+            DEF_MARK();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_MEIJER_CONV))
                 r = try_meijer_convolution(cur, x, a, b, assumptions);
             /* Roach's algorithm: every factor a Meijer G function (PBM sec. 8.4
@@ -5739,8 +6047,10 @@ static Expr* integrate_definite(Expr* res) {
             /* Roach's elliptic integrals: R(x, Sqrt[P]) with P a cubic or
              * quartic, by Carlson's reduction (src/calculus/integrate_elliptic.c,
              * self-verified against a 90-digit quadrature). */
+            DEF_MARK();
             if (!r && !has_undef && mech == METHOD_ROACH)
                 r = integrate_elliptic_try(cur, x, a, b, assumptions);
+            DEF_MARK();
             if (!r && !has_undef && mech == METHOD_ROACH)
                 r = try_roach(cur, x, a, b, assumptions, 0, principal_value, false);
             /* Roach's Meijer G method, early, for a product of a higher
@@ -5755,6 +6065,7 @@ static Expr* integrate_definite(Expr* res) {
              * numerically, and a ConditionalExpression is a decline, as in
              * the late slot. Elementary integrands are not screened in, so
              * their answers keep the Newton-Leibniz form. */
+            DEF_MARK();
             if (!r && !has_undef && !principal_value && mech == METHOD_AUTOMATIC)
                 r = try_roach(cur, x, a, b, assumptions, ROACH_CASCADE_BUDGET_SECONDS, false, true);
             /* Newton-Leibniz (FTC) unless the user pinned Residue, the
@@ -5762,6 +6073,7 @@ static Expr* integrate_definite(Expr* res) {
              * mechanism, the symmetry mechanism, or a Beta mechanism.  Runs
              * after the deterministic reductions above so it only sees the
              * integrand classes none of them owns. */
+            DEF_MARK();
             if (!r && mech != METHOD_RESIDUE && mech != METHOD_DIFF_UNDER_INT &&
                 mech != METHOD_RAMANUJAN && mech != METHOD_SYMMETRY &&
                 mech != METHOD_BETA && mech != METHOD_TRIG_POWER &&
@@ -5785,8 +6097,10 @@ static Expr* integrate_definite(Expr* res) {
             /* Sin[r x]^k / x^m half-line (ssp) and R(x) Log[x]^n (log*rat):
              * under Automatic these are pre-passes inside Ramanujan; the pinned
              * methods route directly here. */
+            DEF_MARK();
             if (!r && mech == METHOD_SINPOW_MONO)
                 r = integrate_sinpowmono_try(cur, x, a, b, assumptions);
+            DEF_MARK();
             if (!r && mech == METHOD_RATIONAL_LOG)
                 r = integrate_ratlogpow_try(cur, x, a, b, assumptions);
             DEFINITE_STOP_IF_DIVERGENT();
@@ -5797,6 +6111,7 @@ static Expr* integrate_definite(Expr* res) {
              * convergence conditions.  After Newton-Leibniz, so the integrals it
              * already closes keep their form; its structural gate declines any
              * integrand with x outside a logarithm or a monomial at once. */
+            DEF_MARK();
             if (!r && !has_undef && !principal_value && mech == METHOD_AUTOMATIC)
                 r = integrate_logsubst_try(cur, x, a, b, assumptions);
             /* Differentiation under the integral sign: last resort under
@@ -5806,6 +6121,7 @@ static Expr* integrate_definite(Expr* res) {
              * already declined, this ordinary-integral method would compute a
              * value ACROSS the interior pole (a divergent / complex artifact),
              * so a PV request that they cannot close is left unevaluated. */
+            DEF_MARK();
             if (!r && !has_undef && !principal_value &&
                 (mech == METHOD_AUTOMATIC || mech == METHOD_DIFF_UNDER_INT))
                 r = integrate_diffunderint_try(cur, x, a, b, assumptions);
@@ -5818,8 +6134,10 @@ static Expr* integrate_definite(Expr* res) {
              * the ordinary integral. Where DiffUnderInt also closes an integral
              * its form is the simpler one
              * (Pi Log[1 + a] for INT Log[1 + a^2 x^2]/(1 + x^2)). */
+            DEF_MARK();
             if (!r && !has_undef && !principal_value && mech == METHOD_AUTOMATIC)
                 r = integrate_elliptic_try(cur, x, a, b, assumptions);
+            DEF_MARK();
             if (!r && !has_undef && !principal_value && mech == METHOD_AUTOMATIC)
                 r = try_roach(cur, x, a, b, assumptions, ROACH_CASCADE_BUDGET_SECONDS, false, false);
             /* The G&R table, LAST (pinned: alone): a reference table is the
@@ -5829,6 +6147,7 @@ static Expr* integrate_definite(Expr* res) {
              * bucket, and an answer with no free symbols is checked against
              * NIntegrate.  Not under PrincipalValue: the book's values are
              * ordinary integrals. */
+            DEF_MARK();
             if (!r && !has_undef && !principal_value &&
                 (mech == METHOD_AUTOMATIC || mech == METHOD_GRTABLE))
                 r = try_grtable_definite(cur, x, a, b, assumptions,
@@ -5838,6 +6157,7 @@ static Expr* integrate_definite(Expr* res) {
              * two-G theorems. It only sees integrals every PV-capable stage
              * (residue, Mellin PV, Newton-Leibniz) declined, and each answer is
              * checked against a symmetric-excision PV quadrature. */
+            DEF_MARK();
             if (!r && !has_undef && principal_value && mech == METHOD_AUTOMATIC)
                 r = try_roach(cur, x, a, b, assumptions, ROACH_CASCADE_BUDGET_SECONDS, true, false);
             /* nothing answered: the held Newton-Leibniz diagnostic stands */
@@ -5852,6 +6172,7 @@ static Expr* integrate_definite(Expr* res) {
         }
         expr_free(cur);
         if (!r) { expr_free(range_as); return NULL; }
+        mth_msg_hold_drop(spec_base, stage_start);   /* the declined stages' */
         cur = r;
     }
     expr_free(range_as);
@@ -7445,6 +7766,115 @@ static Expr* intg_scope_bound_vars(Expr* res, const char** fresh, const char** o
     return cur;
 }
 
+/* ---- an assumption must not lose an answer (audit E236, E231) ---------------
+ *
+ * The assumptions only narrow the parameters, so an answer the cascade finds
+ * without them -- valid for every value, or under a condition -- holds under
+ * them too.  Yet several stages decline on an assumption they cannot use where
+ * the assumption-free path closes: Integrate[Sqrt[x], {x, 0, b}] is
+ * 2/3 b^(3/2) for every b, while Assumptions -> b < 0 stayed unevaluated (the
+ * range then lies on the cut of Sqrt, which Newton-Leibniz declines; the
+ * symbolic-bounds stages run only on an option-free call).  So when the call
+ * with assumptions declined without proving divergence, it is run again
+ * without them (the option dropped, $Assumptions blocked to True) and its
+ * answer is taken under the assumptions: a ConditionalExpression's condition
+ * is refined -- True gives the value, False no answer, anything else stays
+ * the (narrower) condition -- and the value is refined as the cascade's own
+ * results are.  Outermost frame only, after every other route. */
+/* The symbols of e (not heads, not Infinity / Pi / E / I), at most cap. */
+static void irg_collect_symbols(const Expr* e, Expr** out, size_t* n, size_t cap) {
+    if (!e) return;
+    if (e->type == EXPR_SYMBOL) {
+        const char* s = e->data.symbol.name;
+        if (s == SYM_Infinity || s == SYM_Pi || s == SYM_E || s == SYM_I ||
+            s == SYM_ComplexInfinity || s == SYM_EulerGamma) return;
+        for (size_t i = 0; i < *n; i++) if (out[i]->data.symbol.name == s) return;
+        if (*n < cap) out[(*n)++] = (Expr*)e;
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        irg_collect_symbols(e->data.function.args[i], out, n, cap);
+}
+
+static Expr* integrate_definite_assumption_free(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    const Expr* as = NULL;
+    size_t at = argc;
+    for (size_t t = 2; t < argc; t++)
+        if (option_lhs_is(res->data.function.args[t], SYM_Assumptions)) {
+            at = t;
+            as = res->data.function.args[t]->data.function.args[1];
+        }
+    if (!as || (as->type == EXPR_SYMBOL && as->data.symbol.name == SYM_True)) return NULL;
+    /* Only an assumption about a limit: it places the range (on a cut, past a
+     * singular point), which is what a stage may fail to use.  An assumption
+     * on the integrand's parameters is what decides convergence; without it
+     * the cascade only has more to do (Sin[a x] Cos[b x]/x under a, b > 0
+     * took a minute more for nothing). */
+    Expr* lim_syms[32];
+    size_t nls = 0;
+    for (size_t t = 1; t < argc && integrate_line_is_contour_spec(res->data.function.args[t]); t++) {
+        const Expr* sp = res->data.function.args[t];
+        for (size_t j = 1; j < sp->data.function.arg_count; j++)
+            irg_collect_symbols(sp->data.function.args[j], lim_syms, &nls, 32);
+    }
+    if (nls == 0 || !def_mentions_any(as, lim_syms, nls)) return NULL;
+    Expr** a = malloc(argc * sizeof(Expr*));
+    size_t w = 0;
+    for (size_t t = 0; t < argc; t++)
+        if (t != at) a[w++] = expr_copy(res->data.function.args[t]);
+    Expr* bare = expr_new_function(expr_copy(res->data.function.head), a, w);
+    free(a);
+    Expr* set = expr_new_function(expr_new_symbol(SYM_Set),
+                    (Expr*[]){ expr_new_symbol("$Assumptions"), expr_new_symbol(SYM_True) }, 2);
+    void* frame = mth_block_enter((Expr* const*)&set, 1);
+    Expr* thrown = mth_block_thrown(frame);
+    Expr* r0 = NULL;
+    if (thrown) expr_free(thrown);
+    else {
+        unsigned long idiv0 = integrate_idiv_emitted_count();
+        r0 = integrate_definite(bare);
+        if (!r0 && integrate_idiv_emitted_count() == idiv0 && w == 2)
+            r0 = integrate_symbolic_bounds_conditional(bare);
+    }
+    mth_block_leave(frame);
+    expr_free(set);
+    expr_free(bare);
+    if (!r0) return NULL;
+    Expr* val = r0;
+    Expr* cond = NULL;
+    if (head_is(r0, SYM_ConditionalExpression) && r0->data.function.arg_count == 2) {
+        cond = eval_and_free(expr_new_function(expr_new_symbol(SYM_Refine),
+                   (Expr*[]){ expr_copy(r0->data.function.args[1]), expr_copy((Expr*)as) }, 2));
+        val = expr_copy(r0->data.function.args[0]);
+        expr_free(r0);
+        if (!cond || (cond->type == EXPR_SYMBOL && cond->data.symbol.name == SYM_False)) {
+            if (cond) expr_free(cond);
+            expr_free(val);
+            return NULL;
+        }
+        if (cond->type == EXPR_SYMBOL && cond->data.symbol.name == SYM_True) {
+            expr_free(cond);
+            cond = NULL;
+        }
+    }
+    Expr* rv = eval_and_free(expr_new_function(expr_new_symbol(SYM_Refine),
+                   (Expr*[]){ expr_copy(val), expr_copy((Expr*)as) }, 2));
+    /* keep the refinement unless it went complex or singular (as the
+     * dispatcher's own final Refine) */
+    if (rv && !(nl_numeric_is_complex(rv) && !nl_numeric_is_complex(val)) &&
+        !(result_has_singular_value(rv) && !result_has_singular_value(val))) {
+        expr_free(val);
+        val = rv;
+    } else if (rv) {
+        expr_free(rv);
+    }
+    if (!cond) return val;
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_ConditionalExpression),
+                             (Expr*[]){ val, cond }, 2));
+}
+
 static Expr* integrate_definite_scoped(Expr* res) {
     {
         const char* fresh[INTG_MAX_RENAMED];
@@ -7550,6 +7980,8 @@ static Expr* integrate_definite_scoped(Expr* res) {
         r = integrate_symbolic_bounds_conditional(res);
     if (!r && !proved_divergent && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
         r = integrate_symbolic_bounds_rescale(res);
+    if (!r && !proved_divergent && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
+        r = integrate_definite_assumption_free(res);
     g_integrate_definite_depth--;
     return r;
 }
@@ -8105,6 +8537,267 @@ static Expr* integrate_with_option(const Expr* call, const char* name, Expr* val
     return out;
 }
 
+/* ---- integration over a region (audit F24, F25, F26) -----------------------
+ *
+ * Integrate[f, {x1, ..., xn} \[Element] reg] is the iterated integral over the
+ * cell decomposition of reg: the membership condition of reg in the xi (an
+ * ImplicitRegion's own condition, renamed to the xi, or RegionMember's for a
+ * named region -- Disk, Rectangle, Cuboid, Ball, ...) is put through
+ * Reduce[cond, {x1, ..., xn}, Reals], whose answer is a disjunction of cells
+ * lo1 <= x1 <= hi1 && lo2(x1) <= x2 <= hi2(x1) && ...; each cell is the
+ * iterated integral Integrate[f, {x1, lo1, hi1}, ..., {xn, lon, hin}], and the
+ * cells are summed.  A condition Reduce does not put in that shape, or a cell
+ * integral that stays unevaluated, declines (the input stays as written). */
+static bool irg_bound_of(const Expr* c, const Expr* v, Expr** lo, Expr** hi) {
+    if (!head_is(c, SYM_Inequality) || c->data.function.arg_count != 5) return false;
+    if (!expr_eq(c->data.function.args[2], (Expr*)v)) return false;
+    const Expr* r1 = c->data.function.args[1];
+    const Expr* r2 = c->data.function.args[3];
+    bool up = (r1->type == EXPR_SYMBOL && r2->type == EXPR_SYMBOL) &&
+              (r1->data.symbol.name == SYM_Less || r1->data.symbol.name == SYM_LessEqual) &&
+              (r2->data.symbol.name == SYM_Less || r2->data.symbol.name == SYM_LessEqual);
+    if (!up) return false;
+    *lo = expr_copy(c->data.function.args[0]);
+    *hi = expr_copy(c->data.function.args[4]);
+    return true;
+}
+
+/* One cell (an And of chained bounds, one per variable in order) as the
+ * iterated-integral call, or NULL when the cell has another shape. */
+static Expr* irg_cell_call(const Expr* f, const Expr* cell, Expr* const* vars, size_t nv,
+                           const Expr* res, size_t opt_from) {
+    size_t nc = head_is(cell, SYM_And) ? cell->data.function.arg_count : 1;
+    if (nc != nv) return NULL;
+    size_t argc = res->data.function.arg_count;
+    Expr** a = malloc((1 + nv + (argc - opt_from)) * sizeof(Expr*));
+    size_t w = 0;
+    a[w++] = expr_copy((Expr*)f);
+    for (size_t i = 0; i < nv; i++) {
+        Expr *lo = NULL, *hi = NULL;
+        bool ok = false;
+        for (size_t k = 0; !ok && k < nc; k++)       /* the conjunct bounding vars[i] */
+            ok = irg_bound_of(nc == 1 ? cell : cell->data.function.args[k], vars[i], &lo, &hi);
+        /* a bound may name only the variables before vars[i] */
+        for (size_t j = i; ok && j < nv; j++)
+            if (pmt_depends(lo, vars[j]) || pmt_depends(hi, vars[j])) ok = false;
+        if (!ok) {
+            if (lo) expr_free(lo);
+            if (hi) expr_free(hi);
+            for (size_t k = 0; k < w; k++) expr_free(a[k]);
+            free(a);
+            return NULL;
+        }
+        a[w++] = expr_new_function(expr_new_symbol(SYM_List),
+                     (Expr*[]){ expr_copy(vars[i]), lo, hi }, 3);
+    }
+    for (size_t t = opt_from; t < argc; t++) a[w++] = expr_copy(res->data.function.args[t]);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Integrate), a, w);
+    free(a);
+    return call;
+}
+
+static Expr* integrate_region_try(Expr* res) {
+    if (res->data.function.arg_count < 2) return NULL;
+    const Expr* el = res->data.function.args[1];
+    if (!head_is(el, SYM_Element) || el->data.function.arg_count != 2) return NULL;
+    const Expr* vl = el->data.function.args[0];
+    const Expr* reg = el->data.function.args[1];
+    if (!head_is(vl, SYM_List) || vl->data.function.arg_count == 0 ||
+        vl->data.function.arg_count > 8) return NULL;
+    size_t nv = vl->data.function.arg_count;
+    Expr* vars[8];
+    for (size_t i = 0; i < nv; i++) {
+        if (vl->data.function.args[i]->type != EXPR_SYMBOL) return NULL;
+        vars[i] = vl->data.function.args[i];
+    }
+    /* the membership condition in the xi */
+    Expr* cond = NULL;
+    if (head_is(reg, SYM_ImplicitRegion) && reg->data.function.arg_count == 2) {
+        const Expr* rv = reg->data.function.args[1];
+        if (!head_is(rv, SYM_List) || rv->data.function.arg_count != nv) return NULL;
+        Expr** rules = malloc(nv * sizeof(Expr*));
+        for (size_t i = 0; i < nv; i++)
+            rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+                           (Expr*[]){ expr_copy(rv->data.function.args[i]), expr_copy(vars[i]) }, 2);
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nv);
+        free(rules);
+        cond = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                   (Expr*[]){ expr_copy(reg->data.function.args[0]), rl }, 2));
+    } else if ((head_is(reg, SYM_Rectangle) || head_is(reg, SYM_Cuboid)) &&
+               reg->data.function.arg_count <= 2) {
+        /* Rectangle[lo, hi] / Cuboid[lo, hi]: lo_i <= x_i <= hi_i (hi = lo + 1
+         * when omitted, lo = the origin when both are) */
+        size_t ra = reg->data.function.arg_count;
+        const Expr* lo = ra >= 1 ? reg->data.function.args[0] : NULL;
+        const Expr* hi = ra == 2 ? reg->data.function.args[1] : NULL;
+        if ((lo && (!head_is(lo, SYM_List) || lo->data.function.arg_count != nv)) ||
+            (hi && (!head_is(hi, SYM_List) || hi->data.function.arg_count != nv)))
+            return NULL;
+        Expr** cj = malloc(nv * sizeof(Expr*));
+        for (size_t i = 0; i < nv; i++) {
+            Expr* l = lo ? expr_copy(lo->data.function.args[i]) : expr_new_integer(0);
+            Expr* h = hi ? expr_copy(hi->data.function.args[i])
+                         : expr_new_function(expr_new_symbol(SYM_Plus),
+                               (Expr*[]){ expr_copy(l), expr_new_integer(1) }, 2);
+            cj[i] = expr_new_function(expr_new_symbol(SYM_Inequality), (Expr*[]){
+                        l, expr_new_symbol(SYM_LessEqual), expr_copy(vars[i]),
+                        expr_new_symbol(SYM_LessEqual), h }, 5);
+        }
+        cond = eval_and_free(nv == 1 ? cj[0] : expr_new_function(expr_new_symbol(SYM_And), cj, nv));
+        free(cj);
+    } else if ((head_is(reg, SYM_Ball) || head_is(reg, SYM_Disk)) && reg->data.function.arg_count <= 2) {
+        /* Ball[c, r] / Disk[c, r]: Sum (x_i - c_i)^2 <= r^2 (c the origin and
+         * r = 1 when omitted); a list radius (an ellipse) goes to RegionMember */
+        size_t ra = reg->data.function.arg_count;
+        const Expr* c = ra >= 1 ? reg->data.function.args[0] : NULL;
+        const Expr* r = ra == 2 ? reg->data.function.args[1] : NULL;
+        if ((c && (!head_is(c, SYM_List) || c->data.function.arg_count != nv)) ||
+            (r && head_is(r, SYM_List)))
+            return NULL;
+        Expr** sq = malloc(nv * sizeof(Expr*));
+        for (size_t i = 0; i < nv; i++) {
+            Expr* d = c ? expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ expr_copy(vars[i]),
+                              expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                                  expr_new_integer(-1), expr_copy(c->data.function.args[i]) }, 2) }, 2)
+                        : expr_copy(vars[i]);
+            sq[i] = expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ d, expr_new_integer(2) }, 2);
+        }
+        Expr* lhs = expr_new_function(expr_new_symbol(SYM_Plus), sq, nv);
+        free(sq);
+        Expr* rhs = r ? expr_new_function(expr_new_symbol(SYM_Power),
+                            (Expr*[]){ expr_copy((Expr*)r), expr_new_integer(2) }, 2)
+                      : expr_new_integer(1);
+        cond = eval_and_free(expr_new_function(expr_new_symbol(SYM_LessEqual),
+                                 (Expr*[]){ lhs, rhs }, 2));
+    } else {
+        cond = eval_and_free(expr_new_function(expr_new_symbol(SYM_RegionMember),
+                   (Expr*[]){ expr_copy((Expr*)reg), expr_copy((Expr*)vl) }, 2));
+        if (!cond || head_is(cond, SYM_RegionMember)) { if (cond) expr_free(cond); return NULL; }
+    }
+    if (!cond) return NULL;
+    /* the cells, in disjunctive normal form */
+    Expr* red = eval_and_free(expr_new_function(expr_new_symbol(SYM_LogicalExpand),
+                    (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Reduce),
+                        (Expr*[]){ cond, expr_copy((Expr*)vl), expr_new_symbol(SYM_Reals) }, 3) }, 1));
+    if (!red) return NULL;
+    size_t ncell = head_is(red, SYM_Or) ? red->data.function.arg_count : 1;
+    if (ncell > 16 || (red->type == EXPR_SYMBOL)) { expr_free(red); return NULL; }
+    Expr** parts = malloc(ncell * sizeof(Expr*));
+    size_t np = 0;
+    bool ok = true;
+    for (size_t i = 0; ok && i < ncell; i++) {
+        const Expr* cell = ncell == 1 ? red : red->data.function.args[i];
+        Expr* call = irg_cell_call(res->data.function.args[0], cell, vars, nv, res, 2);
+        Expr* v = call ? eval_and_free(call) : NULL;
+        if (!v || integ_mentions_integrate(v)) { if (v) expr_free(v); ok = false; break; }
+        parts[np++] = v;
+    }
+    expr_free(red);
+    Expr* out = NULL;
+    /* several cells: their sum, with the numeric factors distributed (the
+     * annulus' cells sum to 3 Pi only once 2 (Sqrt[3]/2 - Pi/3) is expanded) */
+    if (ok && np == 1) out = parts[0];
+    else if (ok)
+        out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+                  (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus), parts, np) }, 1));
+    else for (size_t i = 0; i < np; i++) expr_free(parts[i]);
+    free(parts);
+    return out;
+}
+
+/* integrate_definite_scoped with the messages of the whole attempt held,
+ * the rewritten retries of the outermost frame included (the exponent normal
+ * form, the constant factor): a message of a first attempt that declined must
+ * not stand beside the value a retry finds.  Same rule as integrate_definite's
+ * own region, which nests inside this one. */
+static Expr* integrate_definite_scoped_held(Expr* res) {
+    size_t mark = mth_msg_hold_begin();
+    Expr* out = integrate_definite_scoped(res);
+    def_msg_release(mark, out != NULL);
+    return out;
+}
+
+/* ---- contradictory assumptions (audit E242, E243, E253) ---------------------
+ *
+ * From a contradiction every statement follows, so a stage that consults the
+ * assumptions could "prove" any convergence condition: Integrate[E^(-a x),
+ * {x, 0, Infinity}, Assumptions -> a > 0 && a < 0] returned 1/a.  As in the
+ * reference, the integral is left unevaluated with Integrate::cas (or
+ * Integrate::fas for an assumption that is literally False).  The test is
+ * Reduce[assumptions, vars] === False under a small CPU budget, as
+ * SumConvergence does; an undecided Reduce is no contradiction.  Only for the
+ * user's call (the outermost definite frame): the stages' own sub-integrals
+ * carry derived assumptions. */
+static void iau_collect(const Expr* e, Expr*** v, size_t* n, size_t* cap) {
+    if (!e) return;
+    if (e->type == EXPR_SYMBOL) {
+        const char* s = e->data.symbol.name;
+        if (s == SYM_True || s == SYM_False || s == SYM_Integers || s == SYM_Reals ||
+            s == SYM_Complexes || strcmp(s, "Rationals") == 0 || strcmp(s, "Primes") == 0 ||
+            strcmp(s, "Algebraics") == 0)
+            return;
+        Expr* nq = eval_and_free(expr_new_function(expr_new_symbol(SYM_NumericQ),
+                                     (Expr*[]){ expr_copy((Expr*)e) }, 1));
+        bool num = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+        if (nq) expr_free(nq);
+        if (num) return;
+        for (size_t i = 0; i < *n; i++) if ((*v)[i]->data.symbol.name == s) return;
+        if (*n == *cap) {
+            *cap = *cap ? 2 * *cap : 4;
+            *v = realloc(*v, *cap * sizeof(Expr*));
+        }
+        (*v)[(*n)++] = (Expr*)e;
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    bool ineq = head_is(e, SYM_Inequality);      /* relations in the odd slots */
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        if (ineq && (i % 2) == 1) continue;
+        iau_collect(e->data.function.args[i], v, n, cap);
+    }
+}
+
+static bool integrate_assumptions_unusable(const Expr* res) {
+    const Expr* as = NULL;
+    for (size_t t = 2; t < res->data.function.arg_count; t++)
+        if (option_lhs_is(res->data.function.args[t], SYM_Assumptions))
+            as = res->data.function.args[t]->data.function.args[1];
+    Rule* ar = symtab_get_own_values("$Assumptions");
+    if (!as || (as->type == EXPR_SYMBOL && (as->data.symbol.name == SYM_Automatic ||
+                                           strcmp(as->data.symbol.name, "$Assumptions") == 0)))
+        as = (ar && ar->replacement) ? ar->replacement : NULL;
+    if (!as || as->type == EXPR_STRING) return false;
+    if (as->type == EXPR_SYMBOL && as->data.symbol.name == SYM_False) {
+        mth_message("Integrate", "fas", "Warning: one or more assumptions evaluated to False.");
+        return true;
+    }
+    if (as->type != EXPR_FUNCTION) return false;
+    Expr** v = NULL;
+    size_t n = 0, cap = 0;
+    iau_collect(as, &v, &n, &cap);
+    if (n == 0) { free(v); return false; }
+    Expr** a = malloc(n * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = expr_copy(v[i]);
+    free(v);
+    Expr* vars = expr_new_function(expr_new_symbol(SYM_List), a, n);
+    free(a);
+    Expr* red = expr_new_function(expr_new_symbol(SYM_Reduce),
+                    (Expr*[]){ expr_copy((Expr*)as), vars }, 2);
+    Expr* call = expr_new_function(expr_new_symbol("Internal`CPUTimeConstrained"),
+                     (Expr*[]){ red, expr_new_real(0.5), expr_new_symbol("$Failed") }, 3);
+    Expr* sat = eval_and_free(expr_new_function(expr_new_symbol(SYM_Quiet),
+                                  (Expr*[]){ call }, 1));
+    bool contradictory = sat && sat->type == EXPR_SYMBOL && sat->data.symbol.name == SYM_False;
+    if (sat) expr_free(sat);
+    if (contradictory) {
+        char* t = expr_to_string_outputform((Expr*)as);
+        mth_message("Integrate", "cas", "Warning: contradictory assumption(s) %s encountered.",
+                    t ? t : "");
+        free(t);
+    }
+    return contradictory;
+}
+
 Expr* builtin_integrate(Expr* res) {
     /* An Assumptions -> lo < x < hi option is read as the Inequality it
      * abbreviates (the assumption readers are written against Inequality). */
@@ -8251,15 +8944,19 @@ static Expr* builtin_integrate_body(Expr* res) {
     /* Definite form: the second argument is a `{x, a, b}` range spec or a
      * `{x, z0, ..., zn}` complex line/contour spec.  Handles the iterated
      * multi-spec form too. */
+    if (head_is(res->data.function.args[1], SYM_Element))
+        return integrate_region_try(res);
     if (integrate_line_is_contour_spec(res->data.function.args[1])) {
+        if (g_integrate_definite_depth == 0 && integrate_assumptions_unusable(res))
+            return NULL;
         Expr* amb = integrate_ambient_assumptions(res);
-        if (!amb) return integrate_definite_scoped(res);
+        if (!amb) return integrate_definite_scoped_held(res);
         /* Assumptions defaults to $Assumptions: run the definite driver on a
          * copy carrying the ambient value as an explicit option, so every
          * stage reads it exactly as it reads the user's option.  res itself
          * is untouched, so a declined call stays as written. */
         Expr* res2 = integrate_with_option(res, SYM_Assumptions, amb);
-        Expr* r = integrate_definite_scoped(res2);
+        Expr* r = integrate_definite_scoped_held(res2);
         expr_free(res2);
         return r;
     }
@@ -8324,6 +9021,11 @@ static Expr* builtin_integrate_body(Expr* res) {
             time_constraint = integrate_parse_time_constraint(opt->data.function.args[1]);
             time_constraint_given = true;
             continue;
+        }
+        if (integrate_option_is(opt, "GeneratedParameters")) continue;
+        if (!option_lhs_is(opt, SYM_Method)) {
+            integrate_bad_option_message(res, opt, 2);
+            return NULL;
         }
         method = parse_method_option(opt, &method_sub);
         if (method == METHOD_INVALID && g_method_subopt_reported) return NULL;
@@ -9699,6 +10401,11 @@ void integrate_init(void) {
         "Integrate[f, {x, xmin, xmax}, {y, ymin, ymax}, ...] gives the iterated\n"
         "multiple integral (innermost/last spec integrated first; inner bounds\n"
         "may depend on outer variables).  See also Integrate`SingularPoints.\n"
+        "Integrate[f, {x, y, ...} \\[Element] reg] integrates over a region (ImplicitRegion,\n"
+        "Rectangle, Cuboid, Disk, Ball, ...) as the iterated integrals of its Reduce cells.\n"
+        "Options: Assumptions (an assumption on the variable of integration is dropped:\n"
+        "the variable is bound), GenerateConditions, PrincipalValue, GeneratedParameters,\n"
+        "Method, TimeConstraint; contradictory assumptions give Integrate::cas.\n"
         "Integrate[f, x, Method -> \"<name>\"] dispatches directly to a single\n"
         "subroutine, bypassing the default cascade.  Accepted method names:\n"
         "  \"Automatic\"          — the full dispatch cascade (default)\n"

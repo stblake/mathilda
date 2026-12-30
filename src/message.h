@@ -97,6 +97,35 @@ unsigned long mth_msg_fired_count(void);
  * region-wide analogue of mth_message_gated's extra_mute.  Only ever lowers. */
 void          mth_msg_fired_restore(unsigned long n);
 
+/*
+ * Message hold regions.  A caller that runs a sequence of speculative attempts
+ * (the definite Integrate cascade tries one stage after another) cannot know
+ * whether an attempt's messages belong to the answer until it knows which
+ * attempt answered.  Inside a hold region a message is not printed and not
+ * seen by the Check[]s outside the region: it is recorded (head, tag and the
+ * formatted text).  At the region's end the caller replays the records it
+ * keeps through the funnel -- printed, listed in $MessageList, seen by Check,
+ * counted for General::stop exactly as if emitted then -- and drops the rest.
+ *
+ * A message silenced by a Quiet entered inside the region is not held (it was
+ * never going to print); a Check entered inside the region still sees what it
+ * should at once.  Regions nest: a record replayed by an inner region lands in
+ * the enclosing one.  The depth is a TimeConstrained unwind counter, so a
+ * timeout that unwinds through a region does not leave messages held; records
+ * of an abandoned region fall to the enclosing one.
+ *
+ *   size_t m = mth_msg_hold_begin();
+ *   ... attempts; mth_msg_hold_count() marks where each begins ...
+ *   mth_msg_hold_drop(m, s);        // drop the records [m, s)
+ *   mth_msg_hold_end(m, keep, ctx); // replay the kept records of [m, n), close
+ */
+size_t mth_msg_hold_begin(void);
+size_t mth_msg_hold_count(void);
+void   mth_msg_hold_drop(size_t from, size_t to);
+/* keep == NULL replays every record; otherwise those it returns non-zero for. */
+void   mth_msg_hold_end(size_t mark, int (*keep)(const char* head, const char* tag, const char* text, void* ctx),
+                        void* ctx);
+
 /* ------------------------------------------------------------- The funnel */
 /*
  * mth_message is the ONE place the two-step Quiet/Check contract lives: it

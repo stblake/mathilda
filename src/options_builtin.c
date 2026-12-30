@@ -1436,15 +1436,27 @@ void options_register_defaults(void) {
     ob_commit(&b, "ComplexPlot3D");
 
     /* ---- Symbolic calculus ---- */
+    /* Integrate: the reference's four options (Assumptions :> $Assumptions,
+     * GenerateConditions, GeneratedParameters, PrincipalValue), then the two
+     * of Mathilda's own (Method, TimeConstraint). */
     ob_init(&b);
+    {   /* Assumptions :> $Assumptions */
+        Expr** ra = malloc(2 * sizeof(Expr*));
+        ra[0] = expr_new_symbol(SYM_Assumptions);
+        ra[1] = expr_new_symbol("$Assumptions");
+        ob_add(&b, expr_new_function(expr_new_symbol(SYM_RuleDelayed), ra, 2));
+        free(ra);
+    }
+    /* The reference's default; Integrate reads an explicit Automatic as no
+     * option, so SetOptions[Integrate, GenerateConditions -> False] works. */
+    ob_add(&b, r_sym("GenerateConditions", "Automatic"));
+    ob_add(&b, r_sym("GeneratedParameters", "None"));
+    ob_add(&b, r_sym("PrincipalValue", "False"));
     ob_add(&b, r_sym("Method", "Automatic"));     /* "Automatic" | "BronsteinRational" | ... */
     /* Seconds given to the cascade's kernel search before it gives up; Infinity
      * restores the unbounded behaviour.  3 is measured, not chosen: see
      * INTEGRATE_DEFAULT_TIME_CONSTRAINT in src/calculus/integrate.c. */
     ob_add(&b, r_int("TimeConstraint", 3));
-    /* The reference's default; Integrate reads an explicit Automatic as no
-     * option, so SetOptions[Integrate, GenerateConditions -> False] works. */
-    ob_add(&b, r_sym("GenerateConditions", "Automatic"));
     ob_commit(&b, "Integrate");
 
     ob_init(&b);

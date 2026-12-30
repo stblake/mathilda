@@ -4632,7 +4632,14 @@ monotonically down.
   no message (a recognised method that does not apply declines silently).
   `Roach` is not definite-only: its indefinite form (Adamchik-Marichev eq. 26)
   answers.
-  Unknown method names emit `Integrate::method` and bubble back.
+  Unknown method names emit `Integrate::method` and bubble back. Any other
+  trailing argument is `Integrate::optx` (a rule naming no option of
+  `Integrate`: `Integrate[x, {x, 0, 1}, Foo -> 1]`) or `Integrate::nonopt` (not
+  a rule), and the call stays unevaluated. `Options[Integrate]` is the
+  reference's `{Assumptions :> $Assumptions, GenerateConditions -> Automatic,
+  GeneratedParameters -> None, PrincipalValue -> False}` followed by Mathilda's
+  `Method -> Automatic, TimeConstraint -> 3`; `GeneratedParameters` is accepted
+  and has no effect (no stage introduces parameters).
 - Universal correctness predicate: `Cancel[Together[D[Integrate[f,x],x] - f]] === 0`.
 
 #### Differentiation under the integral sign (`Integrate\`DiffUnderInt`)
@@ -5227,6 +5234,64 @@ call stays as written. `Assumptions` keep naming the free `t`, and
 integral, `Integrate[x y, {x, 0, x}, {y, 0, x}]` is `x^4/8`: the inner limit's
 `x` is the outer variable, and the outer limit's `x` is free. A variable that an
 inner spec binds again (`{t, 0, t}, {t, 0, 1}`) is left alone.
+
+### The definite dispatcher: messages, assumptions, regions (review 2026-12-30)
+
+**Messages.** The cascade tries one stage after another, and most of them only
+probe. Their warnings (`Power::infy` from a limit at an infinite end,
+`Greater::nord` from a residue classification, a sub-range's `Integrate::idiv`)
+used to print beside the value a later stage found, so
+`Check[Integrate[Sech[x]^2, {x, -Infinity, Infinity}], "FAILED"]` was
+`"FAILED"`. Now a definite call holds every message (`mth_msg_hold_begin`,
+`src/message.h`) and replays at its end: on an answer, the messages of the
+stage that answered, less any `Integrate::idiv` (a value contradicts it); on a
+decline, only the cascade's own `Integrate::*` diagnostics, each distinct text
+once. A `Quiet` or `Check` inside the call sees its messages as before, and a
+held message reaches `$MessageList` and the `General::stop` count only when it
+is replayed.
+
+**An assumption on the variable of integration.** The variable is bound, so an
+assumption that mentions it is about a different, free symbol: every conjunct
+that mentions a variable of integration is dropped before any stage sees the
+assumptions, from the option and from the ambient `$Assumptions` (which
+`Refine` and `Limit` read inside the stages). A comparison chain is split into
+its links first, so `0 < a < x` keeps `0 < a`.
+`Integrate[Abs[x], {x, -1, 1}, Assumptions -> x > 0]` is `1` (the reference
+gives `0`, which is wrong). No message is given: such an assumption cannot
+change the value, like an assumption on a symbol the integral does not contain.
+
+**Contradictory assumptions.** From a contradiction every convergence condition
+follows. As in the reference, the integral stays unevaluated with
+`Integrate::cas` when `Reduce[assumptions, vars]` is `False` (0.5 s CPU budget;
+an undecided `Reduce` is no contradiction), or with `Integrate::fas` for the
+literal `Assumptions -> False`. Only for the user's call: the stages' own
+sub-integrals carry derived assumptions.
+
+**An assumption must not lose an answer.** When a call whose assumptions
+mention a symbol of a limit declines without proving divergence, it is run
+again without them (option dropped, `$Assumptions` blocked to `True`), and that
+answer is taken under the assumptions: a `ConditionalExpression`'s condition is
+refined (`True` gives the value, `False` no answer, anything else the narrower
+condition). `Integrate[Sqrt[x], {x, 0, b}, Assumptions -> b < 0]` is
+`(-2 I/3) (-b)^(3/2)`. An assumption only on the integrand's parameters is not
+retried: it is what decides convergence, and the cascade without it only has
+more to do.
+
+**A limit that is no number.** An `Indeterminate` limit makes the integral
+`Indeterminate`, and a `ComplexInfinity` limit (no direction) leaves it
+unevaluated, as in the reference; neither is an `Integrate::idiv`.
+
+**Regions.** `Integrate[f, {x1, ..., xn} \[Element] reg]` takes the membership
+condition of `reg` (an `ImplicitRegion`'s condition renamed to the `xi`;
+`Rectangle`, `Cuboid`, `Disk` and `Ball` with a scalar radius directly;
+otherwise `RegionMember`), puts it through
+`LogicalExpand[Reduce[cond, {x1, ..., xn}, Reals]]`, and sums the iterated
+integrals of the cells `lo1 <= x1 <= hi1 && lo2(x1) <= x2 <= hi2(x1) && ...`.
+`Integrate[1, {x, y} \[Element] Disk[]]` is `Pi`, the annulus
+`1 <= x^2 + y^2 <= 4` gives `3 Pi`. A condition in another shape, or a cell
+integral that stays unevaluated, leaves the input as written.
+
+Tests: `test_defint_review_f5` in `tests/test_integrate_dispatch.c`.
 
 ### The integrand on its real range (issue #280)
 

@@ -87,6 +87,8 @@ EXEMPT = {
         "container length, not a nesting counter: restoring it would desynchronise it from its array",
     "src/message.c:g_off_n":
         "the Off[] list length; user-visible state, not a nesting counter",
+    "src/message.c:g_held_n":
+        "container length (the held-message records), not a nesting counter: the hold depth g_hold_depth is the registered counter, and mth_msg_hold_begin at depth 0 drops records an unwound region left",
     "src/strings/regex/regex_common.c:g_rules_cache_n":
         "container length, not a nesting counter: restoring it would desynchronise it from its array",
     "src/symtab.c:symtab_nodes":
