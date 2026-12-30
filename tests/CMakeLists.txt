@@ -1095,6 +1095,7 @@ set(COMMON_SRC
     ../src/calculus/limit.c
     ../src/calculus/limit_leadterm.c
     ../src/calculus/limit_osc.c
+    ../src/calculus/limit_mv.c
     ../src/calculus/limit_expoly.c
     ../src/calculus/gruntz.c
     ../src/calculus/residue.c

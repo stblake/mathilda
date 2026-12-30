@@ -891,19 +891,41 @@ running) are decided by ball arithmetic and, for an algebraic zero, its minimal 
   echoes the head the user asked for
   (`Limit`RationalFunction[Sin[x]/x, x -> 0]` stays unevaluated) rather than
   falling back to the cascade.
-- **Joint multivariate** limits at the origin or `+Infinity` are decided by a
-  polar/spherical substitution: the integrand is `Simplify`-normalised in
-  `r`/angle coordinates (cancelling common `r`-powers so buried `0/0` shapes
-  like `ArcTan[y^2/(x^2 + x^3)]` do not fold to a spurious value), the radial
-  `r`-limit is taken, and the resulting angular form is inspected — an
-  angle-free constant is the limit, while two probe directions that disagree
-  yield `Indeterminate`. Direction sampling of the original integrand is used
-  only as a fallback when the polar analysis is inconclusive. A value found
-  at the origin is checked on each coordinate hyperplane through it, where
-  `f` may be a different function that the generic angle cannot see. A
-  restriction that is undefined throughout (`Sin[x y]/(x y)` at `x = 0`) is
-  skipped. `Limit[x^y, {x, y} -> {0, 0}]` is `Indeterminate`, because `0^y`
-  on `x = 0` has no limit.
+- **Joint multivariate** limits `Limit[f, {x1, ..., xn} -> {a1, ..., an}]`,
+  any `n >= 2`, at finite, `Infinity`, `-Infinity` or mixed points. The point
+  is moved to the origin (`x -> a + x`, and `x -> 1/x^2` at `Infinity`). A
+  value is returned only with a **proof** over a whole punctured
+  neighbourhood (`src/calculus/limit_mv.c`):
+  - continuity: every subterm finite at the point, no discontinuous or
+    unknown head (`Floor`, `Sign`, an undefined `f`) on the variables, every
+    branch-cut argument off its cut (also for the cancelled `Together` form,
+    so `(x^2 - y^2)/(x - y)` at `{1, 1}` is `2`);
+  - a squeeze: `x y Sin[1/x]`, `x^2 y/(x^2 + y^2) Cos[1/(x y)]` -> `0`
+    (a factor tending to `0` times globally bounded `Sin`, `Cos`, `ArcTan`,
+    `Tanh`, `Erf` of a real argument);
+  - a norm majorant uniform in the direction: `|f| <= B(rho)`,
+    `rho = |(x1, ..., xn)|`, `B -> 0`, from `|xi| <= rho`, `|Sin u| <= |u|`,
+    `x^2 + y^2 >= rho^2`, `|x|^p + |y|^p >= c rho^p`, a denominator replaced
+    by one of its nonnegative terms or by `Sqrt[T1 T2]`
+    (`x^2 y^2/(x^2 + y^4) <= y^2`, `x Log[x^2 + y^2]`, `x y/(Abs[x] + Abs[y])`);
+  - a radial `f` (a function of `x1^2 + ... + xn^2`), a removable `g(u)` with
+    `u` linear in one variable (`Sin[x y]/(x y)`, `Sin[x^2 + y]/(x^2 + y)`
+    -> `1`), first-order replacements in a product (`Sin[u] -> u`,
+    `E^u - 1 -> u`, `1 - Cos[u] -> u^2/2`, `Csc[u] -> 1/u` for `u -> 0`), and
+    two-variable rational functions with a definite lowest denominator part;
+  - `Infinity`/`-Infinity` for a radial `f` or a sign-definite `f` with a
+    minorant tending to `Infinity` (`1/(x^2 + y^4)`).
+
+  `Indeterminate` is returned only with a proof of **two paths with
+  different limits** (or one with none): rays read off the polar/spherical
+  radial limit at fixed angles, sampled rays, the coordinate hyperplanes
+  (where `f` may be a different function: `x^y` is `0^y` on `x = 0`), and
+  two-variable curves `y = l x + c x^k` hugging a real zero direction of the
+  denominator's lowest homogeneous part, with powers `k` from the Newton
+  polygon of numerator and denominator (`x^5 y/(x^10 + y^2)` is `1/2` on
+  `y = x^5`). Rays that agree prove nothing: the radial limit at a fixed angle
+  is a path value, never the answer. Anything neither certified nor refuted
+  stays unevaluated (`(Sin[x] - Sin[y])/(x - y)` at the origin).
 - May return a finite value, `Infinity`, `-Infinity`, `ComplexInfinity`,
   `Indeterminate`, an `Interval[{lo, hi}]`, or the original expression
   unevaluated when the limit cannot be determined.

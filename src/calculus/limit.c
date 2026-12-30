@@ -52,6 +52,7 @@
 #include "gruntz.h"       /* Gruntz mrv-algorithm limit engine (layer_gruntz) */
 #include "limit_osc.h"    /* oscillatory normal form (layer_oscillatory)     */
 #include "limit_leadterm.h" /* leading-term limits (layer_leading_term)       */
+#include "limit_mv.h"      /* multivariate certification (run_multivariate)   */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "numeric.h"   /* expr_is_numeric_quantity: Limit::ivar */
 #include "zero_test.h" /* zero_test_decide: closed-form series coefficients */
@@ -8082,26 +8083,15 @@ static Expr* run_iterated(Expr* f, Expr* rule_list, int dir, int method, int dep
 /* ---------------------------------------------------------------------- */
 /* Multivariate limits: polar/spherical path-dependence analysis           */
 /* ---------------------------------------------------------------------- */
-/* All points are {0,0,...} or all are {Infinity,Infinity,...}. The
- * n-dimensional joint limit gets an (n-1)-parameter angular substitution
- * and we compute the resulting single-variable limit in r. If the answer
- * is free of the angles, that IS the joint limit. If it depends on
- * angles, we sample a handful of axis and diagonal directions; if they
- * all agree we return that value, otherwise we return Indeterminate.  */
-
-/* True iff every entry of `points` matches `val` in canonical form
- * (integer 0 for origin, or the Infinity symbol for +Infinity). */
-static bool all_points_are(Expr* points, int kind) {
-    for (size_t i = 0; i < points->data.function.arg_count; i++) {
-        Expr* p = points->data.function.args[i];
-        if (kind == 0) {
-            if (!is_lit_zero(p)) return false;
-        } else {
-            if (!is_infinity_sym(p)) return false;
-        }
-    }
-    return true;
-}
+/* run_multivariate moves the point to the origin, then mv_origin either
+ * CERTIFIES the joint limit (limit_mv.c: continuity, squeeze, a norm
+ * majorant uniform in the direction, radial and removable reductions,
+ * definite rational functions), or REFUTES it with two paths of provably
+ * different limits (rays from the polar / spherical radial limit, sampled
+ * rays, coordinate hyperplanes, curves hugging the denominator's zero set
+ * with powers from its Newton polygon), or leaves it unevaluated.  Rays
+ * that agree prove nothing: the polar radial limit at a fixed angle is
+ * only ever a path value. */
 
 /* Compute Limit[f_polar, r -> r0, Direction -> "FromAbove"]. r is a
  * fresh symbol; r0 is 0 (origin) or Infinity. Returns a new Expr* or
@@ -8179,106 +8169,85 @@ static Expr* polar_3d_limit(Expr* f, Expr** vars, int kind,
     return rlim;
 }
 
-/* Sample a handful of concrete directions and return Indeterminate if
- * they disagree, the common value if they all match, or NULL if we
- * cannot resolve. Used as a backstop when the polar r-limit depends on
- * the angle parameters. */
-static Expr* sample_joint_limit(Expr* f, Expr** vars, size_t n, int kind) {
-    /* Direction vectors. For kind=0 (origin) each coordinate can move
-     * alone (axis directions) or together (diagonals) because "fixing at
-     * 0" is meaningful -- a coordinate that's exactly zero while the
-     * others approach zero is the canonical axis limit. For kind=1
-     * (infinity) every coordinate must actually approach +Infinity, so
-     * we only emit directions with all-positive entries: the all-ones
-     * direction plus a couple of skewed diagonals (2,1,1...) and
-     * (1,2,1...). */
-    int max_dirs = 10;
-    int (*dirs)[3] = calloc(max_dirs, sizeof(*dirs));
-    int nd = 0;
-    if (kind == 0) {
-        for (size_t i = 0; i < n && nd < max_dirs; i++) {
-            for (size_t j = 0; j < n; j++) dirs[nd][j] = (j == i) ? 1 : 0;
-            nd++;
-        }
-        if (n == 2 && nd + 2 <= max_dirs) {
-            dirs[nd][0] = 1; dirs[nd][1] = 1; nd++;
-            dirs[nd][0] = 1; dirs[nd][1] = -1; nd++;
-        }
-        if (n == 3 && nd + 2 <= max_dirs) {
-            dirs[nd][0] = 1; dirs[nd][1] = 1; dirs[nd][2] = 1; nd++;
-            dirs[nd][0] = 1; dirs[nd][1] = 1; dirs[nd][2] = -1; nd++;
-        }
-    } else {
-        /* kind == 1: all-positive directions. */
-        for (size_t j = 0; j < n; j++) dirs[nd][j] = 1;
-        nd++;
-        for (size_t i = 0; i < n && nd < max_dirs; i++) {
-            for (size_t j = 0; j < n; j++) dirs[nd][j] = (j == i) ? 2 : 1;
-            nd++;
-        }
-    }
+static int cx_same_value(Expr* a, Expr* b);
 
-    /* Pick a fresh scalar parameter. */
-    Expr* t_sym = mk_sym("$LimitPathT$");
-    Expr* values[3] = { NULL, NULL, NULL };
+/* ---------------------------------------------------------------------- */
+/* Refutation by path values                                               */
+/* ---------------------------------------------------------------------- */
+/* A path value is the limit of f along one concrete path into the origin  */
+/* (a ray, a curve, a coordinate hyperplane).  Two provably different path */
+/* values, or a path along which the limit provably does not exist         */
+/* (Indeterminate), prove the joint limit does not exist.  Agreement of    */
+/* any number of paths proves nothing: x^2 y/(x^4 + y^2) is 0 on every     */
+/* line.  An Interval (an envelope) is no value and is ignored.            */
+typedef struct { Expr* ref; bool refuted; } MvPaths;
 
-    Expr* common = NULL;
-    bool ok = true;
-    for (int d = 0; d < nd && ok; d++) {
+static bool mv_has_interval(Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Interval)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mv_has_interval(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Record a path value (consumed); true once refuted. */
+static bool mv_paths_add(MvPaths* pr, Expr* L) {
+    if (!L) return pr->refuted;
+    if (pr->refuted || mv_has_interval(L)) { expr_free(L); return pr->refuted; }
+    if (is_indeterminate(L)) { expr_free(L); pr->refuted = true; return true; }
+    if (!pr->ref) { pr->ref = L; return false; }
+    if (cx_same_value(L, pr->ref) == 0) pr->refuted = true;
+    expr_free(L);
+    return pr->refuted;
+}
+
+/* The limit of f along (x1, ..., xn) = path(t), t -> 0+ (NULL when f is
+ * undefined all along the path, or the limit is unresolved). */
+static Expr* mv_path_limit(Expr* f, Expr** vars, Expr** path, size_t n, Expr* t) {
+    Expr* g = subst_all(f, vars, path, n);
+    /* A path inside a hole of f's domain (Sin[x y]/(x y) on y = 0) is no
+     * path: f is undefined all along it. */
+    if (!g || is_divergent(g)) { if (g) expr_free(g); return NULL; }
+    Expr* zero = mk_int(0);
+    LimitCtx c = { t, zero, LIMIT_DIR_FROMABOVE, 1, LIMIT_M_AUTOMATIC, NULL };
+    Expr* r = compute_limit(g, &c);
+    expr_free(g); expr_free(zero);
+    if (r && expr_contains(r, t)) { expr_free(r); r = NULL; }
+    return r;
+}
+
+/* Rays x_j = c_j t: the axes (when the coordinate hyperplanes belong to the
+ * domain), the diagonal, a mixed-sign diagonal and a skewed one. */
+static void mv_sample_rays(Expr* f, Expr** vars, size_t n, bool axes_ok, MvPaths* pr) {
+    size_t maxd = n + 3, nd = 0;
+    int* dirs = (int*)calloc(maxd * n, sizeof(int));
+    if (axes_ok)
+        for (size_t i = 0; i < n; i++, nd++) dirs[nd * n + i] = 1;
+    for (size_t j = 0; j < n; j++) dirs[nd * n + j] = 1;
+    nd++;
+    for (size_t j = 0; j < n; j++) dirs[nd * n + j] = (j + 1 == n) ? -1 : 1;
+    nd++;
+    for (size_t j = 0; j < n; j++) dirs[nd * n + j] = (int)j + 1;
+    nd++;
+    Expr* t = mk_sym("$LimitPathT$");
+    Expr** path = (Expr**)calloc(n, sizeof(Expr*));
+    for (size_t d = 0; d < nd && !pr->refuted; d++) {
         for (size_t j = 0; j < n; j++) {
-            int c = dirs[d][j];
-            Expr* v;
-            if (c == 0 && kind == 0) {
-                /* Pin this coordinate at 0; the path approaches the
-                 * origin only along the other axis. */
-                v = mk_int(0);
-            } else {
-                /* x_j = c * t. Origin: t -> 0+. Infinity: t -> Infinity
-                 * (all c values are positive by construction above). */
-                v = simp(mk_times(mk_int(c), expr_copy(t_sym)));
-            }
-            values[j] = v;
+            int c = dirs[d * n + j];
+            path[j] = c == 0 ? mk_int(0) : simp(mk_times(mk_int(c), expr_copy(t)));
         }
-        bool skip = false;
-        for (size_t j = 0; j < n; j++) if (!values[j]) { skip = true; break; }
-        if (!skip) {
-            Expr* f_path = subst_all(f, vars, values, n);
-            Expr* point = (kind == 0) ? mk_int(0) : mk_sym("Infinity");
-            LimitCtx sub = { t_sym, point, LIMIT_DIR_FROMABOVE, 0, LIMIT_M_AUTOMATIC, NULL };
-            Expr* v = compute_limit(f_path, &sub);
-            expr_free(point);
-            expr_free(f_path);
-            if (!v) ok = false;
-            else {
-                if (!common) common = v;
-                else {
-                    if (!expr_eq(v, common)) {
-                        expr_free(common);
-                        free(dirs);
-                        for (size_t j = 0; j < n; j++) if (values[j]) expr_free(values[j]);
-                        expr_free(v); expr_free(t_sym);
-                        return mk_sym("Indeterminate");
-                    }
-                    expr_free(v);
-                }
-            }
-        }
-        for (size_t j = 0; j < n; j++) {
-            if (values[j]) expr_free(values[j]);
-            values[j] = NULL;
-        }
+        mv_paths_add(pr, mv_path_limit(f, vars, path, n, t));
+        for (size_t j = 0; j < n; j++) { expr_free(path[j]); path[j] = NULL; }
     }
+    free(path);
     free(dirs);
-    expr_free(t_sym);
-    if (!ok) { if (common) expr_free(common); return NULL; }
-    return common;
+    expr_free(t);
 }
 
 /* One sample value for a polar angle: rational multiples of Pi and a
  * plain rational, all strictly inside (0, Pi/2) so they name valid
- * directions for both the origin (kind 0) and positive-orthant infinity
- * (kind 1) cases, while avoiding the axis degeneracies at 0 / Pi/2 where
- * Tan blows up. */
+ * directions in every quadrant convention, while avoiding the axis
+ * degeneracies at 0 / Pi/2 where Tan blows up. */
 static Expr* mk_angle_value(int idx) {
     static const int tbl[][3] = {   /* {numerator, denominator, timesPi} */
         {1, 6, 1}, {1, 4, 1}, {1, 3, 1}, {1, 5, 1}, {2, 7, 1}, {2, 5, 0}
@@ -8291,70 +8260,32 @@ static Expr* mk_angle_value(int idx) {
 }
 #define N_ANGLE_SAMPLES 6
 
-/* Decide the joint limit from the polar radial limit `rlim` (a function of
- * the angle symbols, and possibly still of r_sym if the r-limit was only
- * partial):
- *   - reduces to an angle-free, r-free constant  -> that constant is the value
- *   - two sampled directions give different finite values -> Indeterminate
- *   - residual r, or fewer than two clean samples -> NULL (inconclusive)
- * This samples the clean 1-/2-parameter angular form directly, which is far
- * more reliable than re-deriving straight-line path limits from the original
- * (0/0-prone) integrand. Does not take ownership of `rlim`. */
-static Expr* resolve_angular_limit(Expr* rlim, Expr** angle_syms,
-                                   size_t n_angles, Expr* r_sym) {
+/* Path values from the polar radial limit `rlim` (a function of the angle
+ * symbols): the r-limit at a fixed angle is the limit along that ray.  An
+ * angle-free value is the common value of every ray -- a path value, NOT
+ * the joint limit.  Does not take ownership of `rlim`. */
+static void mv_polar_rays(Expr* rlim, Expr** angle_syms, size_t n_angles, Expr* r_sym, MvPaths* pr) {
     Expr* s = simp(expr_copy(rlim));
-    if (is_divergent(s)) { expr_free(s); return NULL; }
-    /* The r-limit must have eliminated r; if not, we cannot decide here. */
-    if (expr_contains(s, r_sym)) { expr_free(s); return NULL; }
+    if (expr_contains(s, r_sym)) { expr_free(s); return; }
     bool angular = false;
     for (size_t j = 0; j < n_angles; j++)
         if (expr_contains(s, angle_syms[j])) { angular = true; break; }
-    if (!angular) return s;              /* angle-free constant -> the limit */
-
-    /* Genuinely angle-dependent: numerically confirm a disagreement. */
-    Expr* common = NULL;
-    int n_clean = 0;
-    bool disagree = false;
-    for (int k = 0; k < N_ANGLE_SAMPLES && !disagree; k++) {
+    if (!angular) { mv_paths_add(pr, s); return; }
+    for (int k = 0; k < N_ANGLE_SAMPLES && !pr->refuted; k++) {
         Expr* v = expr_copy(s);
         for (size_t j = 0; j < n_angles; j++) {
             Expr* a = mk_angle_value(k + (int)j);
             Expr* nv = subst_eval(v, angle_syms[j], a);
             expr_free(a); expr_free(v); v = nv;
         }
-        bool clean = !is_divergent(v);
+        bool clean = true;
         for (size_t j = 0; j < n_angles && clean; j++)
             if (expr_contains(v, angle_syms[j])) clean = false;
         if (!clean) { expr_free(v); continue; }
-        n_clean++;
-        if (!common) { common = v; continue; }
-        if (!expr_eq(v, common)) disagree = true;
-        expr_free(v);
+        mv_paths_add(pr, v);
     }
     expr_free(s);
-    if (disagree) {
-        if (common) expr_free(common);
-        return mk_sym("Indeterminate");
-    }
-    if (n_clean >= 2 && common) return common;   /* samples agree -> constant */
-    if (common) expr_free(common);
-    return NULL;                                 /* inconclusive */
 }
-
-/* ---------------------------------------------------------------------- */
-/* Two-variable joint limit at the origin: certify or refute the polar      */
-/* value.  The polar r-limit at each FIXED angle only proves convergence    */
-/* along straight lines; x^2 y/(x^4 + y^2) is 0 on every line and 1/2 on    */
-/* y = x^2.  For a rational f = N/D the lowest homogeneous parts decide:    */
-/* when D_m has no real zero direction, |D| >= c r^m near 0 and the value   */
-/* is 0 (ord N > m) or the constant N_m/D_m (else no limit).  Otherwise the */
-/* curves tangent to a zero direction of D_m are tried (y = l x + c x^k,    */
-/* x = c y^k): a different value refutes, agreement proves nothing and the  */
-/* limit is left undecided.  A non-rational f keeps the polar value unless  */
-/* one of the axis-tangent curves refutes it.                               */
-/* ---------------------------------------------------------------------- */
-
-static int cx_same_value(Expr* a, Expr* b);
 
 /* The lowest-degree homogeneous part of the polynomial p in (x, y); *deg its
  * degree.  NULL for p = 0. */
@@ -8374,147 +8305,302 @@ static Expr* mv2_lowest_part(Expr* p, Expr* x, Expr* y, int* deg) {
     return out;
 }
 
-/* The limit of f along (x, y) = (px(t), py(t)), t -> 0+. */
-static Expr* mv2_path_limit(Expr* f, Expr* x, Expr* y, Expr* px, Expr* py, Expr* t) {
-    Expr* g = subst_eval(f, x, px);
-    Expr* g2 = subst_eval(g, y, py);
-    expr_free(g);
-    /* A curve inside a hole of f's domain (Sin[x y]/(x y) on y = 0) is no
-     * path: f is undefined all along it. */
-    if (!g2 || is_divergent(g2)) { if (g2) expr_free(g2); return NULL; }
-    Expr* zero = mk_int(0);
-    LimitCtx c = { t, zero, LIMIT_DIR_FROMABOVE, 1, LIMIT_M_AUTOMATIC, NULL };
-    Expr* r = compute_limit(g2, &c);
-    expr_free(g2); expr_free(zero);
-    if (r && expr_contains(r, t)) { expr_free(r); r = NULL; }
-    return r;
+/* The exponent vectors {a, b} of the monomials x^a y^b of the polynomial
+ * p, appended to (ea, eb) up to `cap`. */
+static void mv2_monomial_exponents(Expr* p, Expr* x, Expr* y, int64_t* ea, int64_t* eb,
+                                   size_t* ne, size_t cap) {
+    Expr* cr = simp(mk_fn2("CoefficientRules", expr_copy(p), mk_fn2("List", expr_copy(x), expr_copy(y))));
+    if (head_is(cr, SYM_List))
+        for (size_t i = 0; i < cr->data.function.arg_count && *ne < cap; i++) {
+            Expr* r = cr->data.function.args[i];
+            if (!head_is(r, SYM_Rule)) continue;
+            Expr* ex = r->data.function.args[0];
+            if (!head_is(ex, SYM_List) || ex->data.function.arg_count != 2) continue;
+            Expr* a = ex->data.function.args[0];
+            Expr* b = ex->data.function.args[1];
+            if (a->type != EXPR_INTEGER || b->type != EXPR_INTEGER) continue;
+            ea[*ne] = a->data.integer; eb[*ne] = b->data.integer; (*ne)++;
+        }
+    expr_free(cr);
 }
 
-/* Try the curves tangent to the zero directions (lambda list; xdir: x = 0 is
- * one).  True when one gives a value provably different from `val`. */
-static bool mv2_curves_refute(Expr* f, Expr* x, Expr* y, Expr* val, Expr** lams, size_t nl, bool xdir) {
-    static const int kn[] = { 1, 3, 2, 5, 3, 4, 6 };     /* k = kn/kd */
-    static const int kd[] = { 1, 2, 1, 2, 1, 1, 1 };
+/* Exponents k > 0 balancing two monomials x^a1 y^b1, x^a2 y^b2 on y ~ x^k
+ * (a1 + k b1 = a2 + k b2): the slopes of the Newton polygon of N and D,
+ * and of every other monomial pair, so a numerator monomial balanced
+ * against a denominator one is among them.  Appended to ks (owned) up to
+ * `cap`. */
+static void mv2_newton_exponents(const int64_t* ea, const int64_t* eb, size_t ne,
+                                 Expr** ks, size_t* nk, size_t cap) {
+    for (size_t i = 0; i < ne && *nk < cap; i++)
+        for (size_t j = i + 1; j < ne && *nk < cap; j++) {
+            int64_t num = ea[i] - ea[j], den = eb[j] - eb[i];
+            if (den == 0 || num == 0 || (num > 0) != (den > 0)) continue;
+            Expr* k = simp(mk_fn2("Rational", mk_int(num), mk_int(den)));
+            bool dup = false;
+            for (size_t q = 0; q < *nk && !dup; q++) dup = expr_eq(ks[q], k);
+            if (dup) expr_free(k); else ks[(*nk)++] = k;
+        }
+}
+
+/* Curves x = s t, y = lambda s t + c t^k (and x = c t^k, y = s t when the
+ * x-axis direction is a zero direction), s = +-1, for each zero direction
+ * lambda and each exponent k.  `axes_ok` false drops the curves lying in a
+ * coordinate hyperplane (outside f's domain after x -> 1/x^2). */
+static void mv2_curves(Expr* f, Expr* x, Expr* y, Expr** lams, size_t nl, bool xdir,
+                       Expr** ks, size_t nk, bool axes_ok, MvPaths* pr) {
+    static const int cs[] = { 0, 1, -1, 2 };
     Expr* t = mk_sym("$LimitMVt$");
-    bool refuted = false;
-    for (size_t li = 0; li <= nl && !refuted; li++) {
+    Expr* vars[2] = { x, y };
+    for (size_t li = 0; li <= nl && !pr->refuted; li++) {
         bool on_x = (li == nl);
         if (on_x && !xdir) break;
-        for (int ki = 0; ki < 7 && !refuted; ki++)
-            for (int c = -1; c <= 1 && !refuted; c++) {
-                if (c == 0 && ki > 0) continue;
-                Expr* tk = mk_fn2("Power", expr_copy(t), simp(mk_fn2("Rational", mk_int(kn[ki]), mk_int(kd[ki]))));
-                Expr *px, *py;
-                if (on_x) { px = mk_times(mk_int(c), tk); py = expr_copy(t); }
-                else {
-                    px = expr_copy(t);
-                    py = mk_fn2("Plus", mk_times(expr_copy(lams[li]), expr_copy(t)), mk_times(mk_int(c), tk));
+        bool lam_zero = on_x || is_lit_zero(lams[li]);
+        for (size_t ki = 0; ki < nk && !pr->refuted; ki++)
+            for (int ci = 0; ci < 4 && !pr->refuted; ci++) {
+                int c = cs[ci];
+                if (c == 0 && (ki > 0 || (lam_zero && !axes_ok))) continue;
+                for (int s = 1; s >= -1 && !pr->refuted; s -= 2) {
+                    Expr* tk = mk_fn2("Power", expr_copy(t), expr_copy(ks[ki]));
+                    Expr* st = mk_times(mk_int(s), expr_copy(t));
+                    Expr* path[2];
+                    if (on_x) { path[0] = mk_times(mk_int(c), tk); path[1] = st; }
+                    else {
+                        path[0] = st;
+                        path[1] = mk_fn2("Plus", mk_times(expr_copy(lams[li]), expr_copy(path[0])),
+                                         mk_times(mk_int(c), tk));
+                    }
+                    path[0] = simp(path[0]); path[1] = simp(path[1]);
+                    mv_paths_add(pr, mv_path_limit(f, vars, path, 2, t));
+                    expr_free(path[0]); expr_free(path[1]);
                 }
-                Expr* L = mv2_path_limit(f, x, y, px, py, t);
-                expr_free(px); expr_free(py);
-                if (L && !is_indeterminate(L) && cx_same_value(L, val) == 0) refuted = true;
-                if (L && is_indeterminate(L)) refuted = true;   /* no limit on a path */
-                if (L) expr_free(L);
             }
     }
     expr_free(t);
-    return refuted;
 }
 
-/* Returns the certified value, Indeterminate, or NULL (undecided); *keep
- * is set when the caller should keep its polar value (non-rational f with
- * no refuting curve). */
-static Expr* mv2_check(Expr* f, Expr* x, Expr* y, Expr* val, bool* keep) {
-    *keep = false;
+/* Two-variable refutation from the denominator's geometry.  For f = N/D
+ * with D polynomial, the paths that can carry a different value hug a real
+ * zero direction y = lambda x of D's lowest homogeneous part D_m (a curve
+ * where |D| is small), with a power k read off the Newton polygon of D (and
+ * N when it is polynomial).  For a rational f whose D_m is definite the
+ * ratio N_m/D_m varies with the direction unless it is constant, and
+ * nn == m with a non-constant ratio is refuted on two rays. */
+static void mv2_refute(Expr* f, Expr* x, Expr* y, bool axes_ok, MvPaths* pr) {
     Expr* tog = simp(mk_fn1("Together", expr_copy(f)));
     Expr* num = simp(mk_fn1("Numerator", expr_copy(tog)));
     Expr* den = simp(mk_fn1("Denominator", tog));
     Expr* vl = mk_fn2("List", expr_copy(x), expr_copy(y));
     Expr* q1 = simp(mk_fn2("PolynomialQ", expr_copy(num), expr_copy(vl)));
     Expr* q2 = simp(mk_fn2("PolynomialQ", expr_copy(den), vl));
-    bool rational = is_sym(q1, "True") && is_sym(q2, "True");
+    bool num_poly = is_sym(q1, "True"), den_poly = is_sym(q2, "True");
     expr_free(q1); expr_free(q2);
-    Expr* out = NULL;
-    if (!rational) {
-        Expr* zero = mk_int(0);
-        Expr* lams[1] = { zero };
-        if (mv2_curves_refute(f, x, y, val, lams, 1, true)) out = mk_sym("Indeterminate");
-        else *keep = true;
-        expr_free(zero);
-        expr_free(num); expr_free(den);
-        return out;
-    }
-    int m = 0, nn = 0;
-    Expr* Dm = mv2_lowest_part(den, x, y, &m);
-    Expr* Nn = mv2_lowest_part(num, x, y, &nn);
-    if (!Dm) { if (Nn) expr_free(Nn); expr_free(num); expr_free(den); return NULL; }
-    Expr* l = mk_sym("$LimitMVl$");
-    Expr* d1 = simp(mk_fn1("Expand", subst_eval_own(subst_eval_own(expr_copy(Dm), x, mk_int(1)), y, expr_copy(l))));
-    Expr* d0 = subst_eval_own(subst_eval_own(expr_copy(Dm), x, mk_int(0)), y, mk_int(1));
-    bool xdir = is_lit_zero(d0);
-    Expr* cr = free_of(d1, l) ? mk_int(0) : simp(mk_fn2("CountRoots", expr_copy(d1), expr_copy(l)));
-    bool definite = !xdir && cr->type == EXPR_INTEGER && cr->data.integer == 0;
-    if (definite) {
-        if (!Nn || nn > m) out = mk_int(0);
-        else if (nn == m) {
-            Expr* q = simp(mk_fn1("Together", mk_fn2("Divide", expr_copy(Nn), expr_copy(Dm))));
-            if (free_of(q, x) && free_of(q, y)) out = q;
-            else { expr_free(q); out = mk_sym("Indeterminate"); }
-        } else {
-            *keep = true;                    /* a pole: the polar value stands */
-        }
-    } else {
-        /* The real zero directions y = l x of D_m. */
-        Expr** lams = NULL; size_t nl = 0;
-        if (!free_of(d1, l)) {
-            Expr* sol = simp(mk_fn1("Quiet", mk_fn3("NSolve", mk_fn2("Equal", expr_copy(d1), mk_int(0)),
-                                                    expr_copy(l), mk_sym("Reals"))));
-            if (head_is(sol, SYM_List)) {
-                lams = (Expr**)calloc(sol->data.function.arg_count + 1, sizeof(Expr*));
-                for (size_t i = 0; i < sol->data.function.arg_count; i++) {
-                    Expr* r = sol->data.function.args[i];
-                    if (head_is(r, SYM_List) && r->data.function.arg_count == 1 &&
-                        head_is(r->data.function.args[0], SYM_Rule)) {
-                        Expr* v = r->data.function.args[0]->data.function.args[1];
-                        Expr* ex = simp(mk_fn1("Rationalize", expr_copy(v)));
-                        lams[nl++] = ex;
+
+    static const int kn[] = { 1, 3, 2, 5, 3, 4, 6 };     /* default k = kn/kd */
+    static const int kd[] = { 1, 2, 1, 2, 1, 1, 1 };
+    Expr* ks[16]; size_t nk = 0;
+    for (int i = 0; i < 7; i++) ks[nk++] = simp(mk_fn2("Rational", mk_int(kn[i]), mk_int(kd[i])));
+
+    Expr** lams = NULL; size_t nl = 0;
+    bool xdir = true;
+    if (den_poly && !is_lit_zero(den)) {
+        int m = 0;
+        Expr* Dm = mv2_lowest_part(den, x, y, &m);
+        if (Dm) {
+            Expr* l = mk_sym("$LimitMVl$");
+            Expr* d1 = simp(mk_fn1("Expand", subst_eval_own(subst_eval_own(expr_copy(Dm), x, mk_int(1)), y, expr_copy(l))));
+            Expr* d0 = subst_eval_own(subst_eval_own(expr_copy(Dm), x, mk_int(0)), y, mk_int(1));
+            xdir = is_lit_zero(d0);
+            lams = (Expr**)calloc(1, sizeof(Expr*));
+            if (!free_of(d1, l)) {
+                Expr* sol = simp(mk_fn1("Quiet", mk_fn3("NSolve", mk_fn2("Equal", expr_copy(d1), mk_int(0)),
+                                                        expr_copy(l), mk_sym("Reals"))));
+                if (head_is(sol, SYM_List)) {
+                    free(lams);
+                    lams = (Expr**)calloc(sol->data.function.arg_count + 1, sizeof(Expr*));
+                    for (size_t i = 0; i < sol->data.function.arg_count; i++) {
+                        Expr* r = sol->data.function.args[i];
+                        if (head_is(r, SYM_List) && r->data.function.arg_count == 1 &&
+                            head_is(r->data.function.args[0], SYM_Rule)) {
+                            Expr* v = r->data.function.args[0]->data.function.args[1];
+                            lams[nl++] = simp(mk_fn1("Rationalize", expr_copy(v)));
+                        }
                     }
                 }
+                expr_free(sol);
             }
-            expr_free(sol);
+            /* Definite D_m (no zero direction): rational f with nn == m and
+             * a direction-dependent N_m/D_m has no limit (two rays). */
+            bool definite = !xdir;
+            if (definite && !free_of(d1, l)) {
+                Expr* cr = simp(mk_fn2("CountRoots", expr_copy(d1), expr_copy(l)));
+                definite = cr->type == EXPR_INTEGER && cr->data.integer == 0;
+                expr_free(cr);
+            }
+            if (definite && num_poly && !is_lit_zero(num)) {
+                int nn = 0;
+                Expr* Nn = mv2_lowest_part(num, x, y, &nn);
+                if (Nn && nn == m) {
+                    Expr* qq = simp(mk_fn1("Together", mk_fn2("Divide", expr_copy(Nn), expr_copy(Dm))));
+                    if (!(free_of(qq, x) && free_of(qq, y))) pr->refuted = true;
+                    expr_free(qq);
+                }
+                if (Nn) expr_free(Nn);
+            }
+            expr_free(l); expr_free(d1); expr_free(d0); expr_free(Dm);
         }
-        if (mv2_curves_refute(f, x, y, val, lams, nl, xdir)) out = mk_sym("Indeterminate");
-        for (size_t i = 0; i < nl; i++) expr_free(lams[i]);
-        free(lams);
+        int64_t ea[32], eb[32];
+        size_t ne = 0;
+        mv2_monomial_exponents(den, x, y, ea, eb, &ne, 16);
+        if (num_poly) mv2_monomial_exponents(num, x, y, ea, eb, &ne, 32);
+        mv2_newton_exponents(ea, eb, ne, ks, &nk, 16);
     }
-    expr_free(cr); expr_free(d1); expr_free(d0); expr_free(l);
-    expr_free(Dm); if (Nn) expr_free(Nn);
+    if (!lams) lams = (Expr**)calloc(1, sizeof(Expr*));
+    if (nl == 0) {
+        /* No zero direction found (or D not polynomial): the axis-tangent
+         * curves y = c x^k still probe the non-polynomial structure. */
+        lams[nl++] = mk_int(0);
+    }
+    if (!pr->refuted) mv2_curves(f, x, y, lams, nl, xdir, ks, nk, axes_ok, pr);
+    for (size_t i = 0; i < nl; i++) expr_free(lams[i]);
+    free(lams);
+    for (size_t i = 0; i < nk; i++) expr_free(ks[i]);
     expr_free(num); expr_free(den);
-    return out;
 }
 
-/* e has a power with a negative (or non-numeric) exponent whose base
- * vanishes, diverges or is undecided at the joint point. */
-static bool mv_has_vanishing_recip(Expr* e, Expr* vars, Expr* points, size_t n) {
-    if (!e || e->type != EXPR_FUNCTION) return false;
-    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
-        Expr* p = e->data.function.args[1];
-        bool pos = (p->type == EXPR_INTEGER && p->data.integer > 0);
-        if (!pos) {
-            Expr* b = expr_copy(e->data.function.args[0]);
-            for (size_t i = 0; i < n; i++) {
-                Expr* nb = subst_eval(b, vars->data.function.args[i], points->data.function.args[i]);
-                expr_free(b); b = nb;
-            }
-            bool bad = !b || is_lit_zero(b) || is_divergent(b) || !expr_is_numeric_quantity(b) ||
-                       lim_numeric_sign(simp(mk_fn1("Abs", expr_copy(b)))) != 1;
-            if (b) expr_free(b);
-            if (bad) return true;
+/* Univariate sub-limits for the certification layer (limit_mv.c). */
+static Expr* mv_uni_cb(Expr* g, Expr* var, Expr* point, bool from_above, void* ctx) {
+    (void)ctx;
+    LimitCtx c = { var, point, from_above ? LIMIT_DIR_FROMABOVE : LIMIT_DIR_TWOSIDED, 1,
+                   LIMIT_M_AUTOMATIC, NULL };
+    Expr* r = compute_limit(g, &c);
+    if (r && expr_contains(r, var)) { expr_free(r); r = NULL; }
+    return r;
+}
+
+/* The joint limit at the origin: a certificate (limit_mv.c), or a proof of
+ * two different path values (Indeterminate), or NULL (left unevaluated).
+ * `axes_ok` is false when the coordinate hyperplanes are not in f's domain
+ * (an infinite coordinate mapped to x -> 1/x^2). */
+static Expr* mv_origin(Expr* f, Expr** vars, size_t n, bool axes_ok) {
+    Expr* cert = limit_mv_certify(f, vars, n, mv_uni_cb, NULL);
+    if (cert) return cert;
+
+    MvPaths pr = { NULL, false };
+    /* Rays, read off the polar / spherical radial limit. */
+    if (n == 2 || n == 3) {
+        Expr* r_sym = mk_sym("$LimitPolarR$");
+        Expr* t_sym = mk_sym("$LimitPolarTheta$");
+        Expr* p_sym = mk_sym("$LimitPolarPhi$");
+        Expr* rlim = (n == 2) ? polar_2d_limit(f, vars, 0, r_sym, t_sym)
+                              : polar_3d_limit(f, vars, 0, r_sym, t_sym, p_sym);
+        if (rlim) {
+            Expr* angs[2] = { t_sym, p_sym };
+            mv_polar_rays(rlim, angs, n - 1, r_sym, &pr);
+            expr_free(rlim);
         }
+        expr_free(r_sym); expr_free(t_sym); expr_free(p_sym);
     }
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (mv_has_vanishing_recip(e->data.function.args[i], vars, points, n)) return true;
+    if (!pr.refuted) mv_sample_rays(f, vars, n, axes_ok, &pr);
+
+    /* The polar form reads the angle generically, so a coordinate
+     * hyperplane on which f is a different function is invisible to it:
+     * x^y is (r Cos[t])^(r Sin[t]) -> 1 for every Cos[t] != 0, but on x = 0
+     * it is 0^y, which has no limit.  A restriction undefined identically
+     * (Sin[x y]/(x y) at x = 0) is a hole in f's domain and is skipped. */
+    for (size_t i = 0; i < n && axes_ok && !pr.refuted; i++) {
+        Expr* zero = mk_int(0);
+        Expr* g = subst_eval(f, vars[i], zero);
+        expr_free(zero);
+        if (!is_divergent(g)) {
+            Expr* li = NULL;
+            if (n == 2) {
+                Expr* z0 = mk_int(0);
+                LimitCtx ctx = { vars[1 - i], z0, LIMIT_DIR_TWOSIDED, 0, LIMIT_M_AUTOMATIC, NULL };
+                li = compute_limit(g, &ctx);
+                expr_free(z0);
+                if (li && expr_contains(li, vars[1 - i])) { expr_free(li); li = NULL; }
+            } else {
+                Expr** vv = (Expr**)malloc((n - 1) * sizeof(Expr*));
+                for (size_t j = 0, k = 0; j < n; j++) if (j != i) vv[k++] = vars[j];
+                li = mv_origin(g, vv, n - 1, true);
+                free(vv);
+            }
+            mv_paths_add(&pr, li);
+        }
+        expr_free(g);
+    }
+    /* Curves hugging the zero set of the denominator. */
+    if (!pr.refuted && n == 2) mv2_refute(f, vars[0], vars[1], axes_ok, &pr);
+
+    if (pr.ref) expr_free(pr.ref);
+    return pr.refuted ? mk_sym("Indeterminate") : NULL;
+}
+
+/* The value v of a branch-cut head's argument lies where the head is
+ * analytic (off its cut): a positive real for Log and a non-integer power,
+ * a real strictly inside (-1, 1) for ArcSin/ArcCos/ArcTanh, any real for
+ * ArcTan/ArcSinh, a real > 1 for ArcCosh, |v| > 1 for ArcCoth/ArcSec/ArcCsc,
+ * a nonzero real for ArcCot.  Anything else is undecided (false). */
+static bool mv_off_cut(const char* h, Expr* v) {
+    if (!expr_is_numeric_quantity(v)) return false;
+    if (lim_numeric_sign(mk_fn1("Im", expr_copy(v))) != 0) return false;
+    if (h == SYM_Log || h == SYM_Power) return lim_numeric_sign(expr_copy(v)) == 1;
+    if (h == SYM_ArcTan || h == SYM_ArcSinh) return true;
+    if (h == SYM_ArcCot) return lim_numeric_sign(expr_copy(v)) != 0;
+    Expr* a1 = mk_fn2("Plus", mk_fn1("Abs", expr_copy(v)), mk_int(-1));   /* |v| - 1 */
+    int s = lim_numeric_sign(a1);
+    if (h == SYM_ArcSin || h == SYM_ArcCos || h == SYM_ArcTanh) return s == -1;
+    if (h == SYM_ArcCoth || h == SYM_ArcSec || h == SYM_ArcCsc) return s == 1;
+    if (h == SYM_ArcCosh) return lim_numeric_sign(mk_fn2("Plus", expr_copy(v), mk_int(-1))) == 1;
     return false;
+}
+
+/* Structural continuity at a finite point: every subterm containing a
+ * variable has a finite value at the point (so no reciprocal of a
+ * vanishing quantity, no Csc[0], no Log[0]); no discontinuous or unknown
+ * head (Floor, Sign, an undefined f) is applied to the variables; every
+ * branch-cut head's argument is off its cut.  `rules` substitutes the
+ * point simultaneously. */
+static bool mv_subterms_continuous(Expr* e, Expr* vars, Expr* rules, int depth) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    bool has_var = false;
+    for (size_t i = 0; i < vars->data.function.arg_count && !has_var; i++)
+        if (expr_contains(e, vars->data.function.args[i])) has_var = true;
+    if (!has_var) return true;
+    if (depth > 64) return false;
+    Expr* v = simp(mk_fn2("ReplaceAll", expr_copy(e), expr_copy(rules)));
+    bool ok = !is_divergent(v);
+    expr_free(v);
+    if (!ok) return false;
+    Expr* hd = e->data.function.head;
+    if (hd->type != EXPR_SYMBOL) return false;
+    const char* h = hd->data.symbol.name;
+    if (!is_known_head_symbol(h) || h == SYM_Sum || h == SYM_Product) return false;
+    size_t n = e->data.function.arg_count;
+    bool cut = h == SYM_Log || h == SYM_ArcSin || h == SYM_ArcCos || h == SYM_ArcTan ||
+               h == SYM_ArcCot || h == SYM_ArcSinh || h == SYM_ArcCosh || h == SYM_ArcTanh ||
+               h == SYM_ArcCoth || h == SYM_ArcSec || h == SYM_ArcCsc;
+    if (h == SYM_Power && n == 2) {
+        Expr* p = e->data.function.args[1];
+        bool int_p = p->type == EXPR_INTEGER || p->type == EXPR_BIGINT;
+        if (!int_p) {
+            /* b^p off the cut of b, with an exponent free of the variables
+             * (a variable exponent: b^p = E^(p Log b), the same cut). */
+            Expr* bv = simp(mk_fn2("ReplaceAll", expr_copy(e->data.function.args[0]), expr_copy(rules)));
+            bool off = is_sym(e->data.function.args[0], "E") || mv_off_cut(SYM_Power, bv);
+            expr_free(bv);
+            if (!off) return false;
+        }
+    } else if (cut) {
+        if (n != 1) return false;
+        Expr* av = simp(mk_fn2("ReplaceAll", expr_copy(e->data.function.args[0]), expr_copy(rules)));
+        bool off = mv_off_cut(h, av);
+        expr_free(av);
+        if (!off) return false;
+    }
+    for (size_t i = 0; i < n; i++)
+        if (!mv_subterms_continuous(e->data.function.args[i], vars, rules, depth + 1)) return false;
+    return true;
 }
 
 /* Handle Limit[f, {x1,...,xn} -> {a1,...,an}] as a joint limit. */
@@ -8530,227 +8616,77 @@ static Expr* run_multivariate(Expr* f_in, Expr* vars, Expr* points) {
      * find Power[x^2 + x^3, -1] inside an ArcTan). */
     Expr* f = simp(expr_copy(f_in));
 
-    /* Simple substitution fast path: only trust it when no sub-expression
-     * risks a 0/0 fold. Mathilda's arithmetic eagerly folds 0/0 to 0 at
-     * Sin, ArcTan, and other non-rational heads; for those cases we MUST
-     * go through the path-dependence analysis even if the top-level
-     * Together denominator looks safe. Walking the tree for any
-     * `Power[base, negative]` whose base vanishes at the joint point
-     * catches the ArcTan[y^2/(x^2 + x^3)]-style 0/0. */
-    Expr* tog = simp(mk_fn1("Together", expr_copy(f)));
-    Expr* den = simp(mk_fn1("Denominator", expr_copy(tog)));
-    Expr* den_at = expr_copy(den);
-    for (size_t i = 0; i < n; i++) {
-        Expr* next = subst_eval(den_at, vars->data.function.args[i],
-                                        points->data.function.args[i]);
-        expr_free(den_at);
-        den_at = next;
-    }
-    bool den_bad = is_lit_zero(den_at) || is_divergent(den_at);
-    expr_free(den); expr_free(tog); expr_free(den_at);
-    /* Also refuse when any reciprocal sub-term's base vanishes. */
-    bool inner_div_by_zero = false;
-    if (!den_bad) {
-        /* Recursive walk: find Power[b, k] with k negative OR 0 after
-         * substitution, and check if b at the point is 0. */
-        Expr* probe = expr_copy(f);
-        for (size_t i = 0; i < n; i++) {
-            Expr* next = subst_eval(probe, vars->data.function.args[i],
-                                           points->data.function.args[i]);
-            expr_free(probe);
-            probe = next;
-        }
-        /* is_divergent on the *substituted* original catches any
-         * ComplexInfinity / Indeterminate the evaluator produced; that's
-         * a reliable signal of an internal 0/0 even when the outer form
-         * folded to a plausible finite value. */
-        if (is_divergent(probe)) inner_div_by_zero = true;
-        else {
-            /* Evaluate every reciprocal base at the point and see if any
-             * goes to 0. */
-            Expr* probe2 = expr_copy(f);
-            /* lazy stack-based scan */
-            Expr* stack[64]; int top = 0; stack[top++] = probe2;
-            while (top > 0 && !inner_div_by_zero) {
-                Expr* e = stack[--top];
-                if (e->type == EXPR_FUNCTION) {
-                    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
-                        Expr* exp = e->data.function.args[1];
-                        bool is_neg = false;
-                        if (exp->type == EXPR_INTEGER && exp->data.integer < 0) is_neg = true;
-                        else if (head_is(exp, SYM_Times) && exp->data.function.arg_count > 0 &&
-                                 exp->data.function.args[0]->type == EXPR_INTEGER &&
-                                 exp->data.function.args[0]->data.integer < 0) is_neg = true;
-                        if (is_neg) {
-                            Expr* b = expr_copy(e->data.function.args[0]);
-                            for (size_t i = 0; i < n; i++) {
-                                Expr* nb = subst_eval(b, vars->data.function.args[i],
-                                                         points->data.function.args[i]);
-                                expr_free(b); b = nb;
-                            }
-                            if (is_lit_zero(b)) inner_div_by_zero = true;
-                            expr_free(b);
-                        }
-                    }
-                    for (size_t i = 0; i < e->data.function.arg_count && top < 60; i++) {
-                        stack[top++] = e->data.function.args[i];
-                    }
-                    if (top < 60) stack[top++] = e->data.function.head;
-                }
-            }
-            expr_free(probe2);
-        }
-        expr_free(probe);
-    }
-    /* The simple-substitution shortcut is only safe at finite points. At
-     * Infinity, Mathilda's arithmetic folds Infinity/Infinity into path-
-     * dependent shortcut values (e.g. ArcTan[y/x] /. x,y -> Infinity
-     * yields Pi/4 via Infinity/Infinity -> 1 -> ArcTan[1]) that hide the
-     * genuine path-dependence. Gate the fast path to the origin case. */
+    /* Continuity at a finite point: f, or its cancelled form ((x^2 - y^2)/
+     * (x - y) is x + y), is the value at the point when every subterm is
+     * finite there (mv_subterms_continuous).  The substitution is
+     * simultaneous: x -> 0 first would fold Sin[x] Csc[y] to 0 before
+     * Csc[0] is ever seen. */
     bool all_finite = true;
     for (size_t i = 0; i < n; i++) {
         Expr* p = points->data.function.args[i];
-        if (is_infinity_sym(p) || is_neg_infinity(p) || is_complex_infinity(p)) {
-            all_finite = false; break;
-        }
+        if (is_divergent(p)) { all_finite = false; break; }
     }
-    if (all_finite && !den_bad && !inner_div_by_zero) {
-        Expr* cur = expr_copy(f);
-        for (size_t i = 0; i < n; i++) {
-            Expr* s = subst_eval(cur, vars->data.function.args[i],
-                                      points->data.function.args[i]);
-            expr_free(cur);
-            cur = s;
-        }
-        bool bad_residual = false;
-        for (size_t i = 0; i < n; i++) {
-            if (expr_contains(cur, vars->data.function.args[i])) {
-                bad_residual = true; break;
-            }
-        }
-        if (!is_divergent(cur) && !bad_residual) { expr_free(f); return cur; }
-        expr_free(cur);
-    }
-
-    /* The cancelled form: (x^2 - y^2)/(x - y) at {1, 1} is x + y after
-     * Together, continuous there.  Accepted when no reciprocal of the
-     * cancelled form vanishes or blows up at the point. */
     if (all_finite) {
+        Expr** rr = (Expr**)malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++)
+            rr[i] = mk_fn2("Rule", expr_copy(vars->data.function.args[i]),
+                           expr_copy(points->data.function.args[i]));
+        Expr* rules = expr_new_function(mk_sym("List"), rr, n);
+        free(rr);
         Expr* tg = simp(mk_fn1("Together", expr_copy(f)));
-        if (!mv_has_vanishing_recip(tg, vars, points, n)) {
-            Expr* cur = expr_copy(tg);
-            for (size_t i = 0; i < n; i++) {
-                Expr* sv = subst_eval(cur, vars->data.function.args[i], points->data.function.args[i]);
-                expr_free(cur); cur = sv;
-            }
-            bool clean = !is_divergent(cur);
+        Expr* forms[2] = { f, tg };
+        Expr* value = NULL;
+        for (int k = 0; k < 2 && !value; k++) {
+            if (k == 1 && expr_eq(tg, f)) break;
+            if (!mv_subterms_continuous(forms[k], vars, rules, 0)) continue;
+            Expr* v = simp(mk_fn2("ReplaceAll", expr_copy(forms[k]), expr_copy(rules)));
+            bool clean = !is_divergent(v);
             for (size_t i = 0; i < n && clean; i++)
-                if (expr_contains(cur, vars->data.function.args[i])) clean = false;
-            if (clean) { expr_free(tg); expr_free(f); return cur; }
-            expr_free(cur);
+                if (expr_contains(v, vars->data.function.args[i])) clean = false;
+            if (clean) value = v; else expr_free(v);
         }
-        expr_free(tg);
+        expr_free(tg); expr_free(rules);
+        if (value) { expr_free(f); return value; }
     }
 
-    /* Path-dependence analysis via polar / spherical substitution.
-     * We only handle the two canonical cases:
-     *   - all points are 0 (joint limit at origin)
-     *   - all points are +Infinity (joint limit at infinity along the
-     *     positive orthant)
-     * Mixed cases (x -> 0, y -> Infinity) stay unevaluated for now;
-     * they're rare in practice and usually need a change of variables
-     * from the user side anyway. */
-    int kind;
-    if (all_points_are(points, 0))      kind = 0;
-    else if (all_points_are(points, 1)) kind = 1;
-    else { expr_free(f); return NULL; }
-
-    Expr** vars_arr = calloc(n, sizeof(Expr*));
-    for (size_t i = 0; i < n; i++) vars_arr[i] = vars->data.function.args[i];
-
-    Expr* r_sym = mk_sym("$LimitPolarR$");
-    Expr* t_sym = mk_sym("$LimitPolarTheta$");
+    /* Move the point to the origin: x -> a + x at a finite coordinate,
+     * x -> 1/x^2 (-1/x^2) at Infinity (-Infinity).  Every path into the
+     * origin with all coordinates nonzero is then a path to the point and
+     * conversely; the coordinate hyperplanes at an infinite coordinate are
+     * outside the domain (axes_ok false).  A mixed point such as
+     * {0, Infinity} is handled the same way. */
+    bool axes_ok = true;
+    Expr** vals = (Expr**)calloc(n, sizeof(Expr*));
+    Expr** vars_arr = (Expr**)calloc(n, sizeof(Expr*));
+    bool ok = true;
+    for (size_t i = 0; i < n && ok; i++) {
+        Expr* v = vars->data.function.args[i];
+        Expr* p = points->data.function.args[i];
+        vars_arr[i] = v;
+        if (is_lit_zero(p)) vals[i] = expr_copy(v);
+        else if (is_infinity_sym(p)) {
+            vals[i] = mk_fn2("Power", expr_copy(v), mk_int(-2)); axes_ok = false;
+        } else if (is_neg_infinity(p)) {
+            vals[i] = mk_neg(mk_fn2("Power", expr_copy(v), mk_int(-2))); axes_ok = false;
+        } else if (!is_divergent(p) && expr_is_numeric_quantity(p)) {
+            vals[i] = mk_fn2("Plus", expr_copy(p), expr_copy(v));
+        } else ok = false;
+    }
+    /* The variables must be distinct symbols for the shift to be a change
+     * of coordinates. */
+    for (size_t i = 0; i < n && ok; i++) {
+        if (vars_arr[i]->type != EXPR_SYMBOL) ok = false;
+        for (size_t j = 0; j < i && ok; j++) if (expr_eq(vars_arr[i], vars_arr[j])) ok = false;
+    }
     Expr* result = NULL;
-
-    if (n == 2) {
-        Expr* rlim = polar_2d_limit(f, vars_arr, kind, r_sym, t_sym);
-        if (rlim) {
-            Expr* angs[1] = { t_sym };
-            result = resolve_angular_limit(rlim, angs, 1, r_sym);
-            expr_free(rlim);
-        }
-        /* Inconclusive polar analysis -> fall back to direction sampling. */
-        if (!result) result = sample_joint_limit(f, vars_arr, n, kind);
-        if (kind == 0 && result && !is_indeterminate(result)) {
-            bool keep = false;
-            Expr* chk = mv2_check(f, vars_arr[0], vars_arr[1], result, &keep);
-            if (!keep) { expr_free(result); result = chk; }
-            else if (chk) expr_free(chk);
-        }
-    } else if (n == 3) {
-        Expr* p_sym = mk_sym("$LimitPolarPhi$");
-        Expr* rlim = polar_3d_limit(f, vars_arr, kind, r_sym, t_sym, p_sym);
-        if (rlim) {
-            Expr* angs[2] = { t_sym, p_sym };
-            result = resolve_angular_limit(rlim, angs, 2, r_sym);
-            expr_free(rlim);
-        }
-        if (!result) result = sample_joint_limit(f, vars_arr, n, kind);
-        expr_free(p_sym);
-    } else {
-        /* n >= 4: skip polar, just sample. */
-        result = sample_joint_limit(f, vars_arr, n, kind);
+    if (ok) {
+        Expr* g = subst_all(f, vars_arr, vals, n);
+        result = mv_origin(g, vars_arr, n, axes_ok);
+        expr_free(g);
     }
-
-    /* The polar form reads the angle generically, so a direction on which
-     * f is a different function is invisible to it: x^y is (r Cos[t])^(r
-     * Sin[t]) -> 1 for every Cos[t] != 0, but on the axis x = 0 it is 0^y,
-     * which has no limit (0 above, ComplexInfinity below).  Restrict f to
-     * each coordinate hyperplane through the point and take the limit
-     * there; a different value, or none, proves the joint limit does not
-     * exist.  A restriction undefined identically (Sin[x y]/(x y) at x = 0
-     * is 0/0) is a hole in f's domain, not a path, and is skipped. */
-    if (kind == 0 && result && !is_indeterminate(result)) {
-        for (size_t i = 0; i < n && result && !is_indeterminate(result); i++) {
-            Expr* g = subst_eval(f, vars->data.function.args[i], points->data.function.args[i]);
-            bool usable = !is_divergent(g);
-            Expr* li = NULL;
-            if (usable) {
-                if (n == 2) {
-                    size_t j = 1 - i;
-                    LimitCtx ctx = { vars->data.function.args[j], points->data.function.args[j],
-                                     LIMIT_DIR_TWOSIDED, 0, LIMIT_M_AUTOMATIC, NULL };
-                    li = compute_limit(g, &ctx);
-                    if (li && expr_contains(li, vars->data.function.args[j])) {
-                        expr_free(li); li = NULL;
-                    }
-                } else {
-                    Expr** vv = (Expr**)malloc((n - 1) * sizeof(Expr*));
-                    Expr** pp = (Expr**)malloc((n - 1) * sizeof(Expr*));
-                    for (size_t j = 0, k = 0; j < n; j++) {
-                        if (j == i) continue;
-                        vv[k] = expr_copy(vars->data.function.args[j]);
-                        pp[k] = expr_copy(points->data.function.args[j]);
-                        k++;
-                    }
-                    Expr* vl = expr_new_function(mk_sym("List"), vv, n - 1);
-                    Expr* pl = expr_new_function(mk_sym("List"), pp, n - 1);
-                    free(vv); free(pp);
-                    li = run_multivariate(g, vl, pl);
-                    expr_free(vl); expr_free(pl);
-                }
-            }
-            expr_free(g);
-            if (li && !expr_eq(li, result)) {
-                expr_free(result);
-                result = mk_sym("Indeterminate");
-            }
-            if (li) expr_free(li);
-        }
-    }
-
+    for (size_t i = 0; i < n; i++) if (vals[i]) expr_free(vals[i]);
+    free(vals);
     free(vars_arr);
-    expr_free(r_sym); expr_free(t_sym);
     expr_free(f);
     return result;
 }

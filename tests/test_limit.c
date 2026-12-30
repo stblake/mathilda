@@ -1555,6 +1555,79 @@ static void check_held(const char* input) {
     expr_free(e);
 }
 
+/* Multivariate limits are certified or refuted, never sampled (adversarial
+ * review 2026-12-29, W6 follow-up).  A value needs a proof over a whole
+ * punctured neighbourhood: continuity; a squeeze |f| <= (-> 0) x bounded;
+ * a norm majorant uniform in the direction (|x| <= rho, x^2 + y^2 >= rho^2,
+ * |Sin u| <= |u|, S >= one term of S); a radial or removable reduction;
+ * first-order replacements (Sin[u] -> u for u -> 0).  Indeterminate needs
+ * two paths with provably different limits.  Truths by hand:
+ * |x y Sin[1/x]| <= |x y|; |x^2 y^2/(x^2 + y^4)| <= y^2; |x^2 y z|/(x^4 +
+ * y^2 + z^2) <= |z|/2; x^5 y/(x^10 + y^2) is 1/2 on y = x^5 and 0 on
+ * y = 0; x/(x + y^2) at infinity is 1/2 on y = Sqrt[x] and 0 on y = x;
+ * x y at {0, Infinity} is c on y = c/x; Floor[x + y] is 0 on x = y > 0 and
+ * -1 on x = y < 0.  Sin[x]/Sin[y] was 0 (x -> 0 substituted first). */
+static void test_limit_multivariate_certification(void) {
+    /* squeeze by a bounded factor (previously Indeterminate: wrong) */
+    check("Limit[x y Sin[1/x], {x, y} -> {0, 0}]", "0");
+    check("Limit[x^2 Sin[1/y], {x, y} -> {0, 0}]", "0");
+    check("Limit[x^2 y/(x^2 + y^2) Cos[1/(x y)], {x, y} -> {0, 0}]", "0");
+    check("Limit[y Sin[1/x] + x Sin[1/y], {x, y} -> {0, 0}]", "0");
+    check("Limit[Sqrt[x^2 + y^2] Sin[1/(x y)], {x, y} -> {0, 0}]", "0");
+    check("Limit[Sin[x y Sin[1/x]], {x, y} -> {0, 0}]", "0");
+    check("Limit[(x y)^(1/3) Sin[1/x], {x, y} -> {0, 0}]", "0");
+    check("Limit[x^2 y^2/(x^2 + y^4) Sin[1/x], {x, y} -> {0, 0}]", "0");
+    check("Limit[x^3/(x^2 + y^2) Sin[1/y], {x, y} -> {0, 0}]", "0");
+    check("Limit[(x^2 + y^2) Cos[1/z], {x, y, z} -> {0, 0, 0}]", "0");
+    check("Limit[(x - 1)^2 (y - 2) Sin[1/(x - 1)], {x, y} -> {1, 2}]", "0");
+    /* norm majorants, radial and removable reductions */
+    check("Limit[(x^2 + y^2) Log[x^2 + y^2], {x, y} -> {0, 0}]", "0");
+    check("Limit[x Log[x^2 + y^2], {x, y} -> {0, 0}]", "0");
+    check("Limit[x y/Sqrt[x^2 + y^2], {x, y} -> {0, 0}]", "0");
+    check("Limit[Sin[x] Sin[y]/Sqrt[x^2 + y^2], {x, y} -> {0, 0}]", "0");
+    check("Limit[x y/(Abs[x] + Abs[y]), {x, y} -> {0, 0}]", "0");
+    check("Limit[x^2 y z/(x^4 + y^2 + z^2), {x, y, z} -> {0, 0, 0}]", "0");
+    check("Limit[x y z w/(x^2 + y^2 + z^2 + w^2), {x, y, z, w} -> {0, 0, 0, 0}]", "0");
+    check("Limit[Log[1 + x^2 + y^2]/(x^2 + y^2), {x, y} -> {0, 0}]", "1");
+    check("Limit[Sin[x + y]/(x + y), {x, y} -> {0, 0}]", "1");
+    check("Limit[Sin[x^2 + y]/(x^2 + y), {x, y} -> {0, 0}]", "1");
+    check("Limit[Sin[x^2 y]/(x y), {x, y} -> {0, 0}]", "0");
+    check("Limit[x y/(Sin[x] Sin[y]), {x, y} -> {0, 0}]", "1");
+    check("Limit[(Exp[x y] - 1)/x, {x, y} -> {0, 0}]", "0");
+    check("Limit[(x^2 + y^2)^(x^2 y^2), {x, y} -> {0, 0}]", "1");
+    /* divergence, proved */
+    check("Limit[1/(x^2 + y^4), {x, y} -> {0, 0}]", "Infinity");
+    check("Limit[-1/(x^4 + y^2), {x, y} -> {0, 0}]", "-Infinity");
+    check("Limit[(Abs[x] + Abs[y])/(x^2 + y^2), {x, y} -> {0, 0}]", "Infinity");
+    check("Limit[(x^2 + y^2)/(x + y), {x, y} -> {Infinity, Infinity}]", "Infinity");
+    /* infinite and mixed points (x -> 1/x^2) */
+    check("Limit[Sin[x y]/(x + y), {x, y} -> {Infinity, Infinity}]", "0");
+    check("Limit[x Exp[-y], {x, y} -> {0, Infinity}]", "0");
+    check("Limit[x/(x + y), {x, y} -> {1, Infinity}]", "0");
+    check("Limit[x/(x + y^2), {x, y} -> {Infinity, Infinity}]", "Indeterminate");
+    check("Limit[x^2/(x^2 + y), {x, y} -> {Infinity, Infinity}]", "Indeterminate");
+    check("Limit[x y, {x, y} -> {0, Infinity}]", "Indeterminate");
+    check("Limit[x y/(1 + x^2 y^2), {x, y} -> {Infinity, 0}]", "Indeterminate");
+    /* refutation along Newton-polygon curves */
+    check("Limit[x^5 y/(x^10 + y^2), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x^5 y/(x^10 + y^2) Exp[x], {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[Sin[x^2 y]/(x^4 + y^2), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[(Exp[x] - 1 - x) y/(x^4 + y^2), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[((x - 1) (y - 2))/((x - 1)^2 + (y - 2)^2), {x, y} -> {1, 2}]", "Indeterminate");
+    check("Limit[x^2 y/(x^4 + y^2 + z^2 + w^2), {x, y, z, w} -> {0, 0, 0, 0}]", "Indeterminate");
+    check("Limit[x^2/(x^2 + y^2 + z^2 + w^2 + v^2), {x, y, z, w, v} -> {0, 0, 0, 0, 0}]",
+          "Indeterminate");
+    /* no continuity through a discontinuous head or a reciprocal at 0 */
+    check("Limit[Floor[x + y], {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[Sign[x y], {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[Sin[x]/Sin[y], {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x Csc[y], {x, y} -> {0, 0}]", "Indeterminate");
+    /* neither certified nor refuted: held */
+    check_held("Limit[(Sin[x] - Sin[y])/(x - y), {x, y} -> {0, 0}]");
+    check_held("Limit[x Exp[-x y], {x, y} -> {Infinity, Infinity}]");
+    check_held("Limit[Log[x]/y, {x, y} -> {Infinity, Infinity}]");
+}
+
 /* Adversarial review 2026-12-29, Limit W3-W10, W12-W14, H1/H2.  Truths
  * derived by hand: on a real approach the variable is real (Re[x] = x),
  * |c^h| = |c|^h for real h, so Abs[2^n/n]^(1/n) -> 2 and Abs[x^n/n]^(1/n)
@@ -1740,6 +1813,7 @@ int main(void) {
     TEST(test_limit_degenerate_constant_power);
     TEST(test_limit_complex_constant_base_at_infinity);
     TEST(test_limit_multivariate_axis_restriction);
+    TEST(test_limit_multivariate_certification);
     TEST(test_limit_parametric_zero_power);
     TEST(test_limit_dominant_exact_growth);
 
