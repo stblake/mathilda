@@ -394,6 +394,158 @@ static Expr* exp_kernel_strip(const Expr* c, const Expr* sv, long n) {
     return And2(Gt(cp(sv), mk_int(0)), Gt(mk_fn1("Re", Neg(cp(c))), mk_int(0)));
 }
 
+/* -------------------------------------------------------------------------
+ * The region of a scale parameter.
+ *
+ * A base transform M[K(lam x)](sv) = lam^(-sv) M[K](sv) is the substitution
+ * t = lam x, which keeps the half line (0, Inf) only for lam > 0.  Stating the
+ * result for lam > 0 alone is sound but silently drops the rest of the
+ * parameter's domain (Sin[a x]/x is Pi/2 Sign[a] for every real a), and a
+ * condition `lam > 0` is not even Boolean at a complex lam (3 I > 0).  Each
+ * kernel family instead carries the region on which its integral converges and
+ * the formula that holds there:
+ *
+ *   SCALE_REAL   the kernel oscillates and grows like e^(|Im lam| x) off the
+ *                real axis (Sin, Cos, Sin^k, BesselJ): the integral exists for
+ *                real lam only.  For lam < 0 the kernel's parity
+ *                K(-y) = (-1)^e K(y) (e = 0 even, 1 odd, nu for BesselJ[nu, .]
+ *                on the principal branch) and t = |lam| x give
+ *                  M = Sign[lam]^e |lam|^(-sv) M[K](sv),   lam real.
+ *   SCALE_HALF   the kernel decays for Re lam > 0 and the formula is analytic
+ *                there (BesselK, Gamma[nu, .], ExpIntegralE, ArcTan, Sech):
+ *                lam^(-sv) M[K](sv) by analytic continuation in lam.  A kernel
+ *                with a parity extends to Re lam < 0 by reflection:
+ *                  M = sigma^e (sigma lam)^(-sv) M[K](sv),  sigma = Sign[Re lam].
+ *   SCALE_CUT    the kernel is analytic for lam off (-Inf, 0] (Log[1 + lam x],
+ *                PolyLog[nu, -lam x], a pFq with p = q + 1): the ray lam x
+ *                never meets the kernel's cut, so lam^(-sv) M[K](sv) holds on
+ *                Re lam > 0 || Im lam != 0.
+ *   SCALE_POS    only lam > 0 is known (a pFq with p < q), stated as
+ *                Element[lam, Reals] && lam > 0 so it stays Boolean.
+ *
+ * Every condition is a Boolean expression for every complex lam.  At lam = 0 an
+ * odd (or vanishing) kernel integrates to 0, which the formula reproduces only
+ * when |lam|^(-sv) stays finite there (Re sv < 0, or sv = 0 with a Sign
+ * factor); otherwise lam != 0 is part of the region.
+ *
+ * Inside the integration-by-parts fallback (rec_ibp) no reflection is made: the
+ * kernel being differentiated need not share its derivative's parity
+ * (CosIntegral[a x] tends to I Pi, not 0, for a < 0), so there the derivative's
+ * scale stays on lam > 0 and rec_ibp proves the boundary term itself.
+ * ---------------------------------------------------------------------- */
+
+typedef enum { SCALE_REAL, SCALE_HALF, SCALE_CUT, SCALE_POS } ScaleKind;
+
+/* Recursion depth of the integration-by-parts fallback (rec_ibp, below). */
+static int g_mellin_ibp_depth = 0;
+
+/* The assumptions of the current Mellin term, consulted only to recognise a
+ * provably real scale (borrowed; set around the recognizer calls by
+ * try_recognizers, which saves and restores it, so nesting is safe). */
+static Expr* g_scale_as = NULL;
+
+/* True iff `pred` (consumed) is proved True by Refine under g_scale_as. */
+static bool scale_proves(Expr* pred) {
+    Expr* v = g_scale_as ? ev2("Refine", pred, cp(g_scale_as)) : ev1("Refine", pred);
+    bool t = sym_is_true(v);
+    if (v) expr_free(v);
+    return t;
+}
+
+/* Element[lam, Reals] && lam > 0, Boolean for a complex lam (And stops at the
+ * False Element before the comparison is evaluated). */
+static Expr* scale_pos_cond(const Expr* lam) {
+    return And2(mk_fn2("Element", cp(lam), mk_sym("Reals")), Gt(cp(lam), mk_int(0)));
+}
+
+/* May lam = 0 stay in a real-line region?  Yes when the kernel's integral at
+ * lam = 0 is 0 and the formula gives 0 there: a numeric sv with Re sv < 0
+ * (|lam|^(-sv) -> 0), or sv = 0 with an odd kernel (the Sign factor -> 0).  A
+ * convergence strip that admits Re sv <= 0 already forces K(0) = 0. */
+static bool scale_zero_admissible(const Expr* sv, bool odd) {
+    Expr* nq = ev1("NumericQ", cp(sv));
+    bool numeric = sym_is_true(nq);
+    expr_free(nq);
+    if (!numeric) return false;
+    if (is_zero_now(sv)) return odd;
+    Expr* neg = ev1("N", mk_fn1("Re", cp(sv)));
+    bool ok = (neg && neg->type == EXPR_REAL && neg->data.real < 0) ||
+              (neg && neg->type == EXPR_INTEGER && neg->data.integer < 0);
+    if (neg) expr_free(neg);
+    return ok;
+}
+
+/* Parity exponent class: 0 even, 1 odd, -1 neither literal (a symbolic nu). */
+static int scale_parity_class(const Expr* e) {
+    if (!e) return -1;
+    if (e->type == EXPR_INTEGER) return (int)(((e->data.integer % 2) + 2) % 2);
+    Expr* ev = ev1("EvenQ", cp(e));
+    Expr* od = ev1("OddQ", cp(e));
+    int r = sym_is_true(ev) ? 0 : (sym_is_true(od) ? 1 : -1);
+    expr_free(ev); expr_free(od);
+    return r;
+}
+
+/* The region of the scale `lam` for a kernel of family `kind` whose parity
+ * exponent is `par` (NULL: no parity).  Returns the condition (owned) and sets
+ * *lam_eff (owned) -- the scale to use in place of lam in the closed form -- and
+ * *factor (owned, or NULL for 1), the multiplier of the closed form. */
+static Expr* scale_region(ScaleKind kind, const Expr* lam, const Expr* par,
+                          const Expr* sv, Expr** lam_eff, Expr** factor) {
+    *factor = NULL;
+    /* A provably positive scale needs no region at all (numeric lam > 0, or a
+     * lam > 0 the assumptions prove): the plain formula, unconditionally. */
+    if (scale_proves(Gt(cp(lam), mk_int(0)))) {
+        *lam_eff = cp(lam);
+        return mk_sym("True");
+    }
+    if (g_mellin_ibp_depth > 0) kind = SCALE_POS;           /* see header */
+    if (kind == SCALE_HALF && par &&
+        scale_proves(mk_fn2("Element", cp(lam), mk_sym("Reals"))))
+        kind = SCALE_REAL;                                  /* real: Abs/Sign form */
+    if (kind == SCALE_REAL && !par) kind = SCALE_POS;
+
+    int pc = scale_parity_class(par);
+    switch (kind) {
+    case SCALE_REAL: {
+        *lam_eff = mk_fn1("Abs", cp(lam));
+        Expr* sg = mk_fn1("Sign", cp(lam));
+        if (pc == 0) expr_free(sg);
+        else if (pc == 1) *factor = sg;
+        else *factor = Pw(sg, cp(par));
+        Expr* cond = mk_fn2("Element", cp(lam), mk_sym("Reals"));
+        if (!scale_zero_admissible(sv, pc == 1))
+            cond = And2(cond, mk_fn2("Unequal", cp(lam), mk_int(0)));
+        return cond;
+    }
+    case SCALE_HALF: {
+        if (!par) {                                         /* Re lam > 0 only */
+            *lam_eff = cp(lam);
+            return Gt(mk_fn1("Re", cp(lam)), mk_int(0));
+        }
+        Expr* sigma = mk_fn1("Sign", mk_fn1("Re", cp(lam)));
+        *lam_eff = Tms(cp(sigma), cp(lam));
+        if (pc == 0) expr_free(sigma);
+        else if (pc == 1) *factor = sigma;
+        else *factor = Pw(sigma, cp(par));
+        return mk_fn2("Unequal", mk_fn1("Re", cp(lam)), mk_int(0));
+    }
+    case SCALE_CUT:
+        *lam_eff = cp(lam);
+        return mk_fn2("Or", Gt(mk_fn1("Re", cp(lam)), mk_int(0)),
+                            mk_fn2("Unequal", mk_fn1("Im", cp(lam)), mk_int(0)));
+    case SCALE_POS:
+    default:
+        *lam_eff = cp(lam);
+        return scale_pos_cond(lam);
+    }
+}
+
+/* M times an optional factor (consumes both). */
+static Expr* scale_times(Expr* factor, Expr* M) {
+    return factor ? Tms(factor, M) : M;
+}
+
 /* Exp[c x], Re(c) < 0:  M = e^{c0} Gamma(sv) (-c)^(-sv),  0 < Re sv. */
 static bool rec_exp(const Expr* K, const Expr* x, const Expr* sv,
                     Expr** M, Expr** P) {
@@ -483,12 +635,45 @@ static bool rec_algebraic(const Expr* K, const Expr* x, const Expr* sv,
     }
 
     Expr* sm = simp(Tms(cp(sv), Pw(cp(m), mk_int(-1))));   /* s/m */
-    *M = Tms(Pw(cp(m), mk_int(-1)),
-             Tms3(Pw(cp(p), Pls(cp(sm), Neg(cp(a)))),
-                  Pw(cp(q), Neg(cp(sm))),
-                  Beta_(cp(sm), Pls(cp(a), Neg(cp(sm))))));
-    *P = And2(And2(Gt(cp(p), mk_int(0)), Gt(cp(q), mk_int(0))),
-              And2(Gt(cp(sm), mk_int(0)), Lt(cp(sm), cp(a))));
+    Expr* strip = And2(Gt(cp(sm), mk_int(0)), Lt(cp(sm), cp(a)));
+    /* Region of the coefficients.  For x in (0, Inf) the base p + q x^m runs
+     * along the ray from p in the direction q.
+     *  - p, q > 0 (proved, or numeric): the plain formula, unconditionally.
+     *  - integer exponent: only a zero of the base on the ray matters (no
+     *    cut), i.e. p/q on (-Inf, 0]; off it, p^(-a) (1 + (q/p) x^m)^(-a) is the
+     *    integrand and rotating the contour gives
+     *      (1/m) p^(-a) (p/q)^(s/m) Beta(s/m, a - s/m),
+     *    the region being q != 0 && (Re[p/q] > 0 || Im[p/q] != 0)  (for
+     *    1/(x^2 + a^2): a not on the imaginary axis, Pi/(2 Sqrt[a^2])).
+     *  - otherwise the principal power has a cut: Re p > 0 && Re q >= 0 &&
+     *    q != 0 keeps the base in the right half-plane (no cut crossing) and
+     *    makes Arg p - Arg q lie in (-Pi, Pi), so p^(s/m - a) q^(-s/m) is the
+     *    same value.  (Exact for real p, q; sufficient for complex ones.) */
+    Expr* gp = scale_proves(And2(Gt(cp(p), mk_int(0)), Gt(cp(q), mk_int(0))))
+             ? mk_sym("True") : NULL;
+    bool int_exp = a->type == EXPR_INTEGER;
+    if (!gp && int_exp) {
+        Expr* r = simp(Tms(cp(p), Pw(cp(q), mk_int(-1))));             /* p/q */
+        *M = Tms(Pw(cp(m), mk_int(-1)),
+                 Tms3(Pw(cp(p), Neg(cp(a))),
+                      Pw(r, cp(sm)),
+                      Beta_(cp(sm), Pls(cp(a), Neg(cp(sm))))));
+        Expr* rr = simp(Tms(cp(p), Pw(cp(q), mk_int(-1))));
+        gp = And2(mk_fn2("Unequal", cp(q), mk_int(0)),
+                  mk_fn2("Or", Gt(mk_fn1("Re", cp(rr)), mk_int(0)),
+                               mk_fn2("Unequal", mk_fn1("Im", cp(rr)), mk_int(0))));
+        expr_free(rr);
+    } else {
+        *M = Tms(Pw(cp(m), mk_int(-1)),
+                 Tms3(Pw(cp(p), Pls(cp(sm), Neg(cp(a)))),
+                      Pw(cp(q), Neg(cp(sm))),
+                      Beta_(cp(sm), Pls(cp(a), Neg(cp(sm))))));
+        if (!gp)
+            gp = And2(And2(Gt(mk_fn1("Re", cp(p)), mk_int(0)),
+                           mk_fn2("GreaterEqual", mk_fn1("Re", cp(q)), mk_int(0))),
+                      mk_fn2("Unequal", cp(q), mk_int(0)));
+    }
+    *P = And2(gp, strip);
     expr_free(p); expr_free(a); expr_free(q); expr_free(m); expr_free(sm);
     return true;
 }
@@ -517,8 +702,14 @@ static bool rec_trig(const Expr* K, const Expr* x, const Expr* sv,
         ? mk_fn1("Cos", Half(Tms(mk_sym("Pi"), cp(sv))))
         : mk_fn1("Sin", Half(Tms(mk_sym("Pi"), cp(sv))));
     Expr* denom = Tms3(mk_int(2), trig, Gamma_(Pls(mk_int(1), Neg(cp(sv)))));
-    *M = Tms3(mk_sym("Pi"), Pw(denom, mk_int(-1)), Pw(cp(lam), Neg(cp(sv))));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    /* Real lam only (growth off the axis); Sin odd, Cos even. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* par = mk_int(is_sin ? 1 : 0);
+    Expr* reg = scale_region(SCALE_REAL, lam, par, sv, &leff, &fac);
+    expr_free(par);
+    *M = scale_times(fac, Tms3(mk_sym("Pi"), Pw(denom, mk_int(-1)),
+                               Pw(leff, Neg(cp(sv)))));
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(is_sin ? -1 : 0)),
                    Lt(cp(sv), mk_int(1))));
     expr_free(lam);
@@ -540,13 +731,16 @@ static bool rec_bessel(const Expr* K, const Expr* x, const Expr* sv,
     bool bad = !is_zero_now(cross);
     expr_free(cross);
     if (bad) { expr_free(lam); return false; }
-    *M = Tms3(Pw(mk_int(2), Pls(cp(sv), mk_int(-1))),
-              Pw(cp(lam), Neg(cp(sv))),
+    /* Real lam only; J_nu(-y) = (-1)^nu J_nu(y) on the principal branch. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(SCALE_REAL, lam, nu, sv, &leff, &fac);
+    *M = scale_times(fac, Tms3(Pw(mk_int(2), Pls(cp(sv), mk_int(-1))),
+              Pw(leff, Neg(cp(sv))),
               Tms(Gamma_(Half(Pls(cp(nu), cp(sv)))),
                   Pw(Gamma_(Pls(Half(Pls(cp(nu), Neg(cp(sv)))),
                                 mk_int(1))),
-                     mk_int(-1))));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+                     mk_int(-1)))));
+    *P = And2(reg,
               And2(Gt(cp(sv), Neg(cp(nu))),
                    Lt(cp(sv), Rat(3, 2))));
     expr_free(lam);
@@ -571,11 +765,14 @@ static bool rec_besselk(const Expr* K, const Expr* x, const Expr* sv,
     bool bad = !is_zero_now(cross);
     expr_free(cross);
     if (bad) { expr_free(lam); return false; }
+    /* K_nu(lam x) decays for Re lam > 0, where lam^(-sv) is analytic. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(SCALE_HALF, lam, NULL, sv, &leff, &fac);
     *M = Tms3(Pw(mk_int(2), Pls(cp(sv), mk_int(-2))),
-              Pw(cp(lam), Neg(cp(sv))),
+              Pw(leff, Neg(cp(sv))),
               Tms(Gamma_(Half(Pls(cp(sv), cp(nu)))),
                   Gamma_(Half(Pls(cp(sv), Neg(cp(nu)))))));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    *P = And2(reg,
               And2(Gt(Pls(cp(sv), cp(nu)), mk_int(0)),
                    Gt(Pls(cp(sv), Neg(cp(nu))), mk_int(0))));
     expr_free(lam);
@@ -607,9 +804,12 @@ static bool rec_log(const Expr* K, const Expr* x, const Expr* sv,
     bool bad = !is_zero_now(cross);                           /* xpart == lam x, linear */
     expr_free(cross);
     if (bad) { expr_free(lam); return false; }
+    /* 1 + lam x avoids the Log cut for every lam off (-Inf, 0]. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(SCALE_CUT, lam, NULL, sv, &leff, &fac);
     Expr* denom = Tms(cp(sv), mk_fn1("Sin", Tms(mk_sym("Pi"), cp(sv))));
-    *M = Tms3(mk_sym("Pi"), Pw(denom, mk_int(-1)), Pw(cp(lam), Neg(cp(sv))));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    *M = Tms3(mk_sym("Pi"), Pw(denom, mk_int(-1)), Pw(leff, Neg(cp(sv))));
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(-1)), Lt(cp(sv), mk_int(0))));
     expr_free(lam);
     return true;
@@ -626,12 +826,18 @@ static bool rec_arctan(const Expr* K, const Expr* x, const Expr* sv,
     bool bad = !is_zero_now(cross);                           /* no constant phase */
     expr_free(cross);
     if (bad) { expr_free(lam); return false; }
+    /* Analytic for Re lam > 0 (the ray lam x misses the cuts on the imaginary
+     * axis); odd, so Re lam < 0 follows by reflection. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* par = mk_int(1);
+    Expr* reg = scale_region(SCALE_HALF, lam, par, sv, &leff, &fac);
+    expr_free(par);
     Expr* denom = Tms3(mk_int(2), cp(sv),
                        mk_fn1("Cos", Half(Tms(mk_sym("Pi"), cp(sv)))));
-    *M = Tms3(mk_int(-1),
+    *M = scale_times(fac, Tms3(mk_int(-1),
               Tms(mk_sym("Pi"), Pw(denom, mk_int(-1))),
-              Pw(cp(lam), Neg(cp(sv))));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+              Pw(leff, Neg(cp(sv)))));
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(-1)), Lt(cp(sv), mk_int(0))));
     expr_free(lam);
     return true;
@@ -655,7 +861,12 @@ static bool rec_airy(const Expr* K, const Expr* x, const Expr* sv,
     *M = Tms3(Pw(cp(lam), Neg(cp(sv))),
               Gamma_(cp(sv)),
               Pw(Tms(Pw(mk_int(3), cp(sp2o3)), Gamma_(cp(sp2o3))), mk_int(-1)));
-    *P = And2(Gt(cp(lam), mk_int(0)), Gt(cp(sv), mk_int(0)));
+    /* AiryAi decays only in the sector |Arg z| < Pi/3; the positive axis is
+     * stated (Boolean at a complex lam). */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(SCALE_POS, lam, NULL, sv, &leff, &fac);
+    expr_free(leff);
+    *P = And2(reg, Gt(cp(sv), mk_int(0)));
     expr_free(lam); expr_free(sp2o3);
     return true;
 }
@@ -682,10 +893,12 @@ static bool rec_gamma_upper(const Expr* K, const Expr* x, const Expr* sv,
     bool bad = !is_zero_now(cross);
     expr_free(cross);
     if (bad) { expr_free(lam); return false; }
-    *M = Tms3(Pw(cp(lam), Neg(cp(sv))),
+    Expr *leff = NULL, *fac = NULL;                     /* decays on Re lam > 0 */
+    Expr* reg = scale_region(SCALE_HALF, lam, NULL, sv, &leff, &fac);
+    *M = Tms3(Pw(leff, Neg(cp(sv))),
               Gamma_(Pls(cp(sv), cp(nu))),
               Pw(cp(sv), mk_int(-1)));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(0)),
                    Gt(Pls(cp(sv), cp(nu)), mk_int(0))));
     expr_free(lam);
@@ -750,9 +963,17 @@ static bool rec_pfq_core(const Expr* K, const Expr* x, const Expr* sv,
         prod = Tms(prod, Gamma_(cp(bj)));                     /* Gamma(b_j)      */
         prod = Tms(prod, Pw(Gamma_(Pls(cp(bj), Neg(cp(sv)))), mk_int(-1)));
     }                                                         /* / Gamma(b_j-sv) */
-    *M = Tms(prod, Pw(cp(lam), Neg(cp(sv))));
+    /* Scale region by growth class: p = q + 1 decays algebraically and has
+     * its cut on [1, Inf), so the ray -lam x avoids it for lam off (-Inf, 0];
+     * p = q (1F1-like) carries an e^(-lam x) term, so Re lam > 0; p < q
+     * (0F1 ~ Bessel J of 2 Sqrt[lam x]) is only known for lam > 0. */
+    size_t np = as->data.function.arg_count, nq = bs->data.function.arg_count;
+    ScaleKind kind = (np == nq + 1) ? SCALE_CUT : (np == nq ? SCALE_HALF : SCALE_POS);
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(kind, lam, NULL, sv, &leff, &fac);
+    *M = Tms(prod, Pw(leff, Neg(cp(sv))));
     Expr* pos = Gt(cp(sv), mk_int(0));
-    *P = And2(Gt(cp(lam), mk_int(0)), smin ? And2(pos, smin) : pos);
+    *P = And2(reg, smin ? And2(pos, smin) : pos);
     expr_free(lam);
     return true;
 }
@@ -777,11 +998,14 @@ static bool rec_polylog(const Expr* K, const Expr* x, const Expr* sv,
     if (bad) { expr_free(c1); return false; }
     Expr* lam = simp(Neg(cp(c1)));                            /* arg = -lam x, lam > 0 */
     expr_free(c1);
+    /* -lam x misses the PolyLog cut [1, Inf) for lam off (-Inf, 0]. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(SCALE_CUT, lam, NULL, sv, &leff, &fac);
     Expr* denom = mk_fn1("Sin", Tms(mk_sym("Pi"), cp(sv)));
     *M = Tms(mk_sym("Pi"),
              Tms(Pw(Neg(cp(sv)), Neg(cp(nu))),
-                 Tms(Pw(cp(lam), Neg(cp(sv))), Pw(denom, mk_int(-1)))));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+                 Tms(Pw(leff, Neg(cp(sv))), Pw(denom, mk_int(-1)))));
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(-1)), Lt(cp(sv), mk_int(0))));
     expr_free(lam);
     return true;
@@ -1141,22 +1365,29 @@ static bool rec_hypergeom_dirichlet(const Expr* K, const Expr* x, const Expr* sv
     bool bad = !is_zero_now(cross);                              /* arg == lam x */
     expr_free(cross);
     if (bad) { expr_free(lam); return false; }
+    /* Decays for Re lam > 0 (the poles of Sech/Csch lie on the imaginary
+     * axis); Sech is even and Csch odd, so Re lam < 0 follows by reflection. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* par = mk_int(is_csch ? 1 : 0);
+    Expr* reg = scale_region(SCALE_HALF, lam, par, sv, &leff, &fac);
+    expr_free(par);
     if (is_csch) {
         /* 2 lam^(-sv) Gamma(sv) (1 - 2^(-sv)) Zeta(sv) */
         *M = Tms(mk_int(2),
-                 Tms3(Pw(cp(lam), Neg(cp(sv))),
+                 Tms3(Pw(leff, Neg(cp(sv))),
                       Gamma_(cp(sv)),
                       Tms(Pls(mk_int(1), Neg(Pw(mk_int(2), Neg(cp(sv))))),
                           mk_fn1("Zeta", cp(sv)))));
-        *P = And2(Gt(cp(lam), mk_int(0)), Gt(cp(sv), mk_int(1)));
+        *P = And2(reg, Gt(cp(sv), mk_int(1)));
     } else {
         /* 2^(1-sv) lam^(-sv) Gamma(sv) LerchPhi(-1, sv, 1/2) */
         *M = Tms(Pw(mk_int(2), Pls(mk_int(1), Neg(cp(sv)))),
-                 Tms3(Pw(cp(lam), Neg(cp(sv))),
+                 Tms3(Pw(leff, Neg(cp(sv))),
                       Gamma_(cp(sv)),
                       mk_fn3("LerchPhi", mk_int(-1), cp(sv), Rat(1, 2))));
-        *P = And2(Gt(cp(lam), mk_int(0)), Gt(cp(sv), mk_int(0)));
+        *P = And2(reg, Gt(cp(sv), mk_int(0)));
     }
+    *M = scale_times(fac, *M);
     expr_free(lam);
     return true;
 }
@@ -1232,10 +1463,12 @@ static bool rec_expintegrale(const Expr* K, const Expr* x, const Expr* sv,
     bool bad = !is_zero_now(cross);
     expr_free(cross);
     if (bad) { expr_free(lam); return false; }
-    *M = Tms3(Pw(cp(lam), Neg(cp(sv))),
+    Expr *leff = NULL, *fac = NULL;                     /* decays on Re lam > 0 */
+    Expr* reg = scale_region(SCALE_HALF, lam, NULL, sv, &leff, &fac);
+    *M = Tms3(Pw(leff, Neg(cp(sv))),
               Gamma_(cp(sv)),
               Pw(Pls(Pls(cp(sv), cp(n)), mk_int(-1)), mk_int(-1)));   /* 1/(sv+n-1) */
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(0)),
                    Gt(Pls(cp(sv), cp(n)), mk_int(1))));               /* Re(sv+n) > 1 */
     expr_free(lam);
@@ -1265,9 +1498,16 @@ static bool rec_trigpow(const Expr* K, const Expr* x, const Expr* sv,
     long k = (long)e->data.integer;
     Expr* lam = linear_coeff(base->data.function.args[0], x);   /* arg == lam x */
     if (!lam) return false;
+    /* Real lam only; Sin^k has parity k, Cos^k is even.  The harmonics are
+     * built at the effective scale |lam| and the Sign factor applied after. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* par = mk_int(is_sin ? k : 0);
+    Expr* reg = scale_region(SCALE_REAL, lam, par, sv, &leff, &fac);
+    expr_free(par);
+    Expr* base_eff = mk_fn1(is_sin ? "Sin" : "Cos", Tms(leff, cp(x)));
 
-    Expr* G = ev1("Expand", mk_fn1("TrigReduce", Pw(cp(base), mk_int(k))));
-    if (!G) { expr_free(lam); return false; }
+    Expr* G = ev1("Expand", mk_fn1("TrigReduce", Pw(base_eff, mk_int(k))));
+    if (!G) { expr_free(lam); expr_free(reg); if (fac) expr_free(fac); return false; }
     size_t nt; Expr** terms; Expr* single[1];
     if (head_name_is(G, "Plus")) { nt = G->data.function.arg_count; terms = G->data.function.args; }
     else { nt = 1; single[0] = G; terms = single; }
@@ -1281,13 +1521,14 @@ static bool rec_trigpow(const Expr* K, const Expr* x, const Expr* sv,
         total = Pls(total, v);
     }
     expr_free(G);
-    if (!good) { expr_free(total); expr_free(lam); return false; }
-
     long leftedge  = is_sin ? -k : 0;
     long rightedge = has_mean ? 0 : 1;
-    if (leftedge >= rightedge) { expr_free(total); expr_free(lam); return false; }
-    *M = total;
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    if (!good || leftedge >= rightedge) {
+        expr_free(total); expr_free(lam); expr_free(reg); if (fac) expr_free(fac);
+        return false;
+    }
+    *M = scale_times(fac, total);
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(leftedge)), Lt(cp(sv), mk_int(rightedge))));
     expr_free(lam);
     return true;
@@ -1316,17 +1557,32 @@ static bool rec_arctan_sq(const Expr* K, const Expr* x, const Expr* sv,
         mk_fn2("PolyGamma", mk_int(0), Half(Pls(mk_int(1), Neg(cp(sv))))),  /* psi((1-sv)/2) */
         mk_fn2("PolyGamma", mk_int(0), Rat(1, 2)));                         /* psi(1/2) */
     Expr* csc = mk_fn1("Csc", Half(Tms(mk_sym("Pi"), cp(sv))));
-    *M = Tms(Tms(mk_sym("Pi"), Pw(cp(lam), Neg(cp(sv)))),
+    /* Analytic for Re lam > 0, even: Re lam < 0 by reflection. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* par = mk_int(0);
+    Expr* reg = scale_region(SCALE_HALF, lam, par, sv, &leff, &fac);
+    expr_free(par);
+    *M = Tms(Tms(mk_sym("Pi"), Pw(leff, Neg(cp(sv)))),
              Tms(Tms(Rat(1, 2), Pw(cp(sv), mk_int(-1))), Tms(csc, pg)));
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(-2)), Lt(cp(sv), mk_int(0))));
     expr_free(lam);
     return true;
 }
 
 /* Try every base recognizer at spectral variable sv. */
+static bool try_recognizers_core(const Expr* K, const Expr* x, const Expr* sv,
+                                 Expr* assumptions, Expr** M, Expr** P);
 static bool try_recognizers(const Expr* K, const Expr* x, const Expr* sv,
                             Expr* assumptions, Expr** M, Expr** P) {
+    Expr* saved = g_scale_as;            /* scale_region reads the assumptions */
+    g_scale_as = assumptions;
+    bool ok = try_recognizers_core(K, x, sv, assumptions, M, P);
+    g_scale_as = saved;
+    return ok;
+}
+static bool try_recognizers_core(const Expr* K, const Expr* x, const Expr* sv,
+                                 Expr* assumptions, Expr** M, Expr** P) {
     if (rec_exp(K, x, sv, M, P))       return true;
     if (rec_gauss(K, x, sv, M, P))     return true;
     if (rec_algebraic(K, x, sv, M, P)) return true;
@@ -1349,7 +1605,6 @@ static bool try_recognizers(const Expr* K, const Expr* x, const Expr* sv,
 
 /* Operational-calculus IBP fallback (defined after split_term); the recursion
  * depth is bounded so an E_n -> E_(n-1) -> ... chain terminates. */
-static int g_mellin_ibp_depth = 0;
 static bool rec_ibp(const Expr* K, const Expr* x, const Expr* sv,
                     Expr* assumptions, Expr** M, Expr** P);
 
@@ -1479,6 +1734,22 @@ static bool rec_ibp(const Expr* K, const Expr* x, const Expr* sv,
     expr_free(sg); expr_free(rho); expr_free(Kp);
     if (!ok) { expr_free(C); return false; }
 
+    /* The boundary term x^sv K / sv at Infinity vanishes only if K -> 0 there;
+     * K' decaying does not imply it (K' integrable makes K tend to SOME limit:
+     * Erfc[-x] -> 2, CosIntegral[a x] -> I Pi for a < 0, SinIntegral -> Pi/2),
+     * and with Re sv > 0 a nonzero limit makes the integral diverge.  Prove
+     * K -> 0 under the assumptions and the derivative's own region Pg (which
+     * carries the scale's sign); otherwise decline. */
+    Expr* lim_as = assumptions ? And2(cp(assumptions), cp(Pg)) : cp(Pg);
+    Expr* Kinf = eval_take(mk_fn3("Limit", cp(K),
+                                  mk_fn2("Rule", cp(x), mk_sym("Infinity")),
+                                  mk_fn2("Rule", mk_sym("Assumptions"), cp(lim_as))));
+    Expr* Kinf_s = ev2("Simplify", Kinf, lim_as);            /* consumes both */
+    bool vanishes = Kinf_s && ((Kinf_s->type == EXPR_INTEGER && Kinf_s->data.integer == 0) ||
+                               (Kinf_s->type == EXPR_REAL && Kinf_s->data.real == 0.0));
+    if (Kinf_s) expr_free(Kinf_s);
+    if (!vanishes) { expr_free(C); expr_free(Mg); expr_free(Pg); return false; }
+
     *M = Tms3(mk_int(-1), Pw(cp(sv), mk_int(-1)), Tms(C, Mg));   /* -(1/sv) C M_g */
     *P = And2(Pg, Gt(cp(sv), mk_int(0)));                        /* P_g && Re sv > 0 */
     return true;
@@ -1555,19 +1826,36 @@ static bool rec_logpow(Expr** kernels, size_t nk, const Expr* x, const Expr* sv,
     Expr* lam = parse_unit_plus_linear(base, x);
     if (!lam) { expr_free(w0); return false; }
 
-    Expr* w = mk_sym("RmtParamW");
-    Expr* T = Tms(Pw(cp(lam), Neg(cp(sv))),
-                  Tms(Gamma_(cp(sv)),
+    /* 1 + lam x avoids the Log cut for every lam off (-Inf, 0]. */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(SCALE_CUT, lam, NULL, sv, &leff, &fac);
+
+    /* The w-derivatives are taken at a symbolic spectral point and only then
+     * evaluated at sv.  At a numeric sv on a pole of Gamma(sv) (sv = -1 for
+     * Log[1 + x]^2/x^2) the Gamma would collapse to ComplexInfinity before
+     * differentiation, and D[ComplexInfinity w, {w, 2}] is the constant 0 --
+     * a confident wrong value (the integral is Pi^2/3).  Inside the strip the
+     * transform is analytic in sv, so its value there is the limit. */
+    Expr* w  = mk_sym("RmtParamW");
+    Expr* sy = mk_sym("RmtLogPowS");
+    Expr* T = Tms(Pw(leff, Neg(cp(sy))),
+                  Tms(Gamma_(cp(sy)),
                       Tms(cp(w),
-                          Tms(Gamma_(Pls(cp(w), Neg(cp(sv)))),
+                          Tms(Gamma_(Pls(cp(w), Neg(cp(sy)))),
                               Pw(Gamma_(Pls(mk_int(1), cp(w))), mk_int(-1))))));
     Expr* Dn = T;
     for (long i = 0; i < n; i++) Dn = ev2("D", Dn, cp(w));
     Expr* atw0 = ev2("ReplaceAll", Dn, mk_fn2("Rule", cp(w), cp(w0)));
-    *M = Tms(mk_int((n % 2) ? -1 : 1), atw0);
-    *P = And2(Gt(cp(lam), mk_int(0)),
+    Expr* at = ev2("ReplaceAll", cp(atw0), mk_fn2("Rule", cp(sy), cp(sv)));
+    if (!is_finite_value(at)) {                    /* removable point of Gamma(sv) */
+        if (at) expr_free(at);
+        at = ev2("Limit", simp(cp(atw0)), mk_fn2("Rule", cp(sy), cp(sv)));
+    }
+    expr_free(atw0);
+    *M = Tms(mk_int((n % 2) ? -1 : 1), at);
+    *P = And2(reg,
               And2(Gt(cp(sv), mk_int(-n)), Lt(cp(sv), cp(w0))));
-    expr_free(lam); expr_free(w); expr_free(w0);
+    expr_free(lam); expr_free(w); expr_free(sy); expr_free(w0);
     return true;
 }
 
@@ -1647,14 +1935,16 @@ static bool conv_KK(const Expr* ka, const Expr* kb, const Expr* x,
     if (!conv_bessel(ka, "BesselK", x, &mu, &la)) return false;
     if (!conv_bessel(kb, "BesselK", x, &nu, &lb)) { expr_free(mu); expr_free(la); return false; }
     if (!conv_equal(la, lb)) { expr_free(mu); expr_free(nu); expr_free(la); expr_free(lb); return false; }
+    Expr *leff = NULL, *fac = NULL;                     /* decays on Re a > 0 */
+    Expr* reg = scale_region(SCALE_HALF, la, NULL, sv, &leff, &fac);
     *M = Tms(Pw(mk_int(2), Pls(cp(sv), mk_int(-3))),
-         Tms(Pw(cp(la), Neg(cp(sv))),
+         Tms(Pw(leff, Neg(cp(sv))),
          Tms(Pw(Gamma_(cp(sv)), mk_int(-1)),
          Tms(Gamma_(Half(Pls(cp(sv), Pls(cp(mu), cp(nu))))),
          Tms(Gamma_(Half(Pls(cp(sv), Pls(cp(mu), Neg(cp(nu)))))),
          Tms(Gamma_(Half(Pls(cp(sv), Pls(Neg(cp(mu)), cp(nu))))),
              Gamma_(Half(Pls(cp(sv), Neg(Pls(cp(mu), cp(nu))))))))))));
-    *P = And2(Gt(cp(la), mk_int(0)),
+    *P = And2(reg,
          And2(And2(Gt(Pls(cp(sv), Pls(cp(mu), cp(nu))), mk_int(0)),
                    Gt(Pls(cp(sv), Pls(cp(mu), Neg(cp(nu)))), mk_int(0))),
               And2(Gt(Pls(cp(sv), Pls(Neg(cp(mu)), cp(nu))), mk_int(0)),
@@ -1681,7 +1971,12 @@ static bool conv_JK(const Expr* kj, const Expr* kk, const Expr* x,
          Tms(Gamma_(Pls(mk_int(1), Pls(cp(nuh), cp(sq)))),
          Tms(Pw(Pls(cp(nj), Half(cp(sv))), mk_int(-1)),
              Pw(Gamma_(Pls(mk_int(1), Pls(cp(nuh), Neg(cp(sq))))), mk_int(-1)))))));
-    *P = And2(Gt(cp(lj), mk_int(0)),
+    /* J_nu(a x) grows like e^(|Im a| x) and K_nu(a x) decays like
+     * e^(-Re a x): the product converges for Re a > |Im a| (|Arg a| < Pi/4),
+     * where a^(-s) is analytic. */
+    Expr* reg = scale_proves(Gt(cp(lj), mk_int(0))) ? mk_sym("True")
+              : Gt(mk_fn1("Re", cp(lj)), mk_fn1("Abs", mk_fn1("Im", cp(lj))));
+    *P = And2(reg,
          And2(Gt(cp(sv), mk_int(0)),
               Gt(Pls(cp(sv), Tms(mk_int(2), cp(nj))), mk_int(0))));
     expr_free(nuh); expr_free(sq);
@@ -1708,8 +2003,13 @@ static bool conv_expJ(const Expr* ke, const Expr* kj, const Expr* x,
          Tms(Gamma_(cp(spn)),
          Tms(Pw(cp(a), Neg(cp(spn))),
          Tms(Pw(Gamma_(Pls(cp(nu), mk_int(1))), mk_int(-1)), f))));
-    *P = And2(Gt(mk_fn1("Re", cp(a)), mk_int(0)),           /* Re a > 0 (a may be complex) */
-              And2(Gt(cp(b), mk_int(0)), Gt(cp(spn), mk_int(0))));
+    /* J_nu(b x) grows like e^(|Im b| x): convergence is Re a > |Im b|.  The
+     * closed form depends on b through (b/2)^nu and b^2 only, which is J_nu's
+     * own (b x/2)^nu-times-entire structure on the principal branch, so it
+     * holds for every b in that region -- b < 0 included -- with no
+     * reflection (and the 2F1 argument -b^2/a^2 never reaches its cut there). */
+    *P = And2(Gt(mk_fn1("Re", cp(a)), mk_fn1("Abs", mk_fn1("Im", cp(b)))),
+              Gt(cp(spn), mk_int(0)));
     expr_free(spn); expr_free(a); expr_free(nu); expr_free(b);
     return true;
 }
@@ -1734,8 +2034,11 @@ static bool conv_gaussJ(const Expr* kg, const Expr* kj, const Expr* x,
          Tms(Pw(mk_int(2), Neg(Pls(cp(nu), mk_int(1)))),
          Tms(Pw(cp(A2), Neg(cp(shalf))),
          Tms(Pw(Gamma_(Pls(cp(nu), mk_int(1))), mk_int(-1)), f)))));
-    *P = And2(Gt(mk_fn1("Re", cp(A2)), mk_int(0)),          /* Re a^2 > 0 */
-              And2(Gt(cp(b), mk_int(0)), Gt(Pls(cp(sv), cp(nu)), mk_int(0))));
+    /* The Gaussian dominates J_nu's e^(|Im b| x) growth, so Re a^2 > 0 is the
+     * whole convergence condition; the closed form depends on b through b^nu
+     * and b^2 only (J_nu's own branch structure), so it holds for every b. */
+    *P = And2(Gt(mk_fn1("Re", cp(A2)), mk_int(0)),
+              Gt(Pls(cp(sv), cp(nu)), mk_int(0)));
     expr_free(shalf); expr_free(A2); expr_free(nu); expr_free(b);
     return true;
 }
@@ -1758,7 +2061,10 @@ static bool conv_JJ(const Expr* ka, const Expr* kb, const Expr* x,
     Expr* lo  = mk_fn3("List", Pls(cp(mu), mk_int(1)),            /* mu+1 */
                                Pls(cp(nu), mk_int(1)),            /* nu+1 */
                                Pls(cp(mpn), mk_int(1)));          /* mu+nu+1 */
-    Expr* arg = Neg(Tms(Pw(cp(la), mk_int(2)), Pw(cp(x), mk_int(2))));  /* -(a x)^2 */
+    /* The 2F3 is taken at unit scale, -x^2; the scale is applied after:
+     * real a only, J_mu J_nu(-y) = (-1)^(mu+nu) J_mu J_nu(y), so
+     * M = Sign[a]^(mu+nu) |a|^(-s) M_unit (scale_region, SCALE_REAL). */
+    Expr* arg = Neg(Pw(cp(x), mk_int(2)));                        /* -x^2 */
     Expr* K   = mk_fn3("HypergeometricPFQ", up, lo, arg);
     Expr* sv0 = simp(Pls(cp(sv), cp(mpn)));                       /* s + mu + nu */
     Expr* Mk = NULL; Expr* Pk = NULL;
@@ -1768,11 +2074,13 @@ static bool conv_JJ(const Expr* ka, const Expr* kb, const Expr* x,
         expr_free(mu); expr_free(nu); expr_free(la); expr_free(lb); expr_free(mpn);
         return false;
     }
-    Expr* C = Tms(Pw(Half(cp(la)), cp(mpn)),                      /* (a/2)^(mu+nu) */
+    Expr *leff = NULL, *fac = NULL;
+    Expr* reg = scale_region(SCALE_REAL, la, mpn, sv, &leff, &fac);
+    Expr* C = Tms(Pw(Rat(1, 2), cp(mpn)),                         /* (1/2)^(mu+nu) */
                   Pw(Tms(Gamma_(Pls(cp(mu), mk_int(1))),
                          Gamma_(Pls(cp(nu), mk_int(1)))), mk_int(-1)));
-    *M = Tms(C, Mk);
-    *P = And2(Gt(cp(la), mk_int(0)), Pk ? Pk : mk_sym("True"));
+    *M = scale_times(fac, Tms(Pw(leff, Neg(cp(sv))), Tms(C, Mk)));
+    *P = And2(reg, Pk ? Pk : mk_sym("True"));
     expr_free(mu); expr_free(nu); expr_free(la); expr_free(lb); expr_free(mpn);
     return true;
 }
@@ -1802,17 +2110,32 @@ static bool conv_exp_trig(const Expr* ke, const Expr* kt, const Expr* x,
     *M = Tms(Gamma_(cp(sv)),
              Tms(Pw(Pls(Pw(cp(a), mk_int(2)), Pw(cp(b), mk_int(2))), Neg(Half(cp(sv)))),
                  trig));
-    *P = And2(Gt(mk_fn1("Re", cp(a)), mk_int(0)),              /* Re a > 0 (a may be complex) */
-              And2(Gt(cp(b), mk_int(0)),
-                   Gt(cp(sv), mk_int(is_sin ? -1 : 0))));
+    /* {Sin,Cos}[b x] = combination of e^(+-I b x), so the two exponentials
+     * e^(-(a -+ I b) x) both decay iff Re a > |Im b|.  On that region
+     * Re(a -+ I b) > 0, so Log(a^2 + b^2) = Log(a - I b) + Log(a + I b) and
+     * ArcTan[b/a] = (I/2)(Log(a - I b) - Log(a + I b)) hold on the principal
+     * branch: the closed form is exact for every such (a, b) -- every real b
+     * (negative b included, ArcTan being odd) and complex a, b alike. */
+    *P = And2(Gt(mk_fn1("Re", cp(a)), mk_fn1("Abs", mk_fn1("Im", cp(b)))),
+              Gt(cp(sv), mk_int(is_sin ? -1 : 0)));
     expr_free(a); expr_free(b);
     return true;
 }
 
 /* Dispatch a two-kernel product to the convolution closed forms (both orderings
  * for the asymmetric families). */
+static bool rec_convolution_core(Expr** kernels, size_t nk, const Expr* x,
+                                 const Expr* sv, Expr* assumptions, Expr** M, Expr** P);
 static bool rec_convolution(Expr** kernels, size_t nk, const Expr* x,
                             const Expr* sv, Expr* assumptions, Expr** M, Expr** P) {
+    Expr* saved = g_scale_as;            /* scale_region reads the assumptions */
+    g_scale_as = assumptions;
+    bool ok = rec_convolution_core(kernels, nk, x, sv, assumptions, M, P);
+    g_scale_as = saved;
+    return ok;
+}
+static bool rec_convolution_core(Expr** kernels, size_t nk, const Expr* x,
+                                 const Expr* sv, Expr* assumptions, Expr** M, Expr** P) {
     if (nk != 2) return false;
     Expr* k0 = kernels[0];
     Expr* k1 = kernels[1];
@@ -1829,9 +2152,12 @@ static bool dispatch_term(Expr** kernels, size_t nk, const Expr* x,
                           const Expr* sv, Expr* assumptions, Expr** M, Expr** P) {
     *M = *P = NULL;
     if (nk == 1 && dispatch_kernel(kernels[0], x, sv, assumptions, M, P)) return true;
-    if (rec_logpow(kernels, nk, x, sv, M, P)) return true;
-    if (rec_convolution(kernels, nk, x, sv, assumptions, M, P)) return true;
-    return false;
+    Expr* saved = g_scale_as;            /* scale_region reads the assumptions */
+    g_scale_as = assumptions;
+    bool ok = rec_logpow(kernels, nk, x, sv, M, P) ||
+              rec_convolution(kernels, nk, x, sv, assumptions, M, P);
+    g_scale_as = saved;
+    return ok;
 }
 
 /* True iff `e` is the bare symbol `name`. */
@@ -1928,13 +2254,77 @@ static Expr* re_subst_rec(const Expr* e, const Expr* s) {
     free(args);
     return r;
 }
+/* True iff `u` is real by construction: a real number, or a Re/Im/Abs value. */
+static bool real_by_construction(const Expr* u) {
+    if (head_name_is(u, "Re") || head_name_is(u, "Im") || head_name_is(u, "Abs"))
+        return true;
+    Expr* q = ev1("NumericQ", cp(u));
+    bool num = sym_is(q, "True");
+    expr_free(q);
+    if (!num) return false;
+    Expr* im = ev1("Im", cp(u));
+    bool real = is_zero_now(im);
+    expr_free(im);
+    return real;
+}
+
+/* `u` is asserted real by a sibling Element[u, Reals] of the same And. */
+static bool real_guarded(const Expr* u, const Expr** guards, size_t ng) {
+    for (size_t i = 0; i < ng; i++) if (expr_eq((Expr*)u, (Expr*)guards[i])) return true;
+    return false;
+}
+
+/* Every ordering comparison of P stated on real parts (non-consuming).  A
+ * convergence strip is a set of conditions Re(linear form) > c -- on the
+ * spectral variable AND on the parameters of the kernel: s > -nu for BesselJ is
+ * Re(s + nu) > 0, so at s = 1 the carried condition must read Re[nu] > -1, not
+ * nu > -1 (which is not Boolean at a complex nu).  A side that is real by
+ * construction, or that a sibling Element[u, Reals] guards (the positive-axis
+ * scale condition Element[lam, Reals] && lam > 0), is left as written. */
+static Expr* cmp_on_real_parts(const Expr* e, const Expr** guards, size_t ng) {
+    if (e->type != EXPR_FUNCTION) return cp(e);
+    size_t n = e->data.function.arg_count;
+    bool cmp = n == 2 && (head_name_is(e, "Greater") || head_name_is(e, "Less") ||
+                          head_name_is(e, "GreaterEqual") || head_name_is(e, "LessEqual"));
+    const Expr* gl[16];
+    size_t ngl = ng;
+    if (head_name_is(e, "And")) {                       /* collect Element guards */
+        for (size_t i = 0; i < ng && i < 16; i++) gl[i] = guards[i];
+        for (size_t i = 0; i < n && ngl < 16; i++) {
+            const Expr* a = e->data.function.args[i];
+            if (head_name_is(a, "Element") && a->data.function.arg_count == 2 &&
+                sym_is(a->data.function.args[1], "Reals"))
+                gl[ngl++] = a->data.function.args[0];
+        }
+        guards = gl;
+        ng = ngl;
+    }
+    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        const Expr* a = e->data.function.args[i];
+        if (cmp && !real_by_construction(a) && !real_guarded(a, guards, ng))
+            args[i] = mk_fn1("Re", cp(a));
+        else if (cmp)
+            args[i] = cp(a);
+        else
+            args[i] = cmp_on_real_parts(a, guards, ng);
+    }
+    Expr* r = expr_new_function(cp(e->data.function.head), args, n);
+    free(args);
+    return r;
+}
+
 static Expr* strip_on_real_part(Expr* P, const Expr* s) {
     if (!P || !s) return P;
     Expr* nq = ev1("NumericQ", cp(s));
     bool numeric = sym_is(nq, "True");
     if (nq) expr_free(nq);
-    if (numeric) return P;
-    Expr* r = re_subst_rec(P, s);
+    if (!numeric) {
+        Expr* r = re_subst_rec(P, s);
+        expr_free(P);
+        P = r;
+    }
+    Expr* r = cmp_on_real_parts(P, NULL, 0);
     expr_free(P);
     return r;
 }
@@ -3223,6 +3613,10 @@ void integrate_ramanujan_init(void) {
         "incomplete gamma, and BesselJ^2 are reduced to pFq form first.  Each "
         "transform is gated on its convergence strip; when Assumptions do not "
         "prove the strip the result is a ConditionalExpression stating it.  "
+        "A symbolic scale lam keeps its whole region: real-line kernels (Sin, "
+        "Cos, BesselJ) reflect by parity to Sign[lam]^e Abs[lam]^-s for real "
+        "lam, decaying kernels hold on Re[lam] > 0 (extended by parity), and "
+        "every condition is Boolean at a complex parameter.  "
         "Returns unevaluated when the integrand is out of scope or provably "
         "divergent.");
 }

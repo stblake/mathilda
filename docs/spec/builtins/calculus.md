@@ -4891,6 +4891,38 @@ integrand carrying an *arbitrary function of the integration variable* (`f[x]`
 with no definition) still skips this method; an x-free symbolic parameter does
 not.
 
+**Scale-parameter regions.** The `λ>0` in the table is the substitution
+`t = λx`, which keeps the half line only for a positive scale. Each kernel
+family instead carries the region on which its integral exists and the formula
+that holds there, so a symbolic scale is never silently restricted to one sign,
+and every condition is a Boolean expression at a complex parameter (never
+`3 I > 0`):
+
+| family | kernels | region and formula |
+|--------|---------|--------------------|
+| real line | `Sin`, `Cos`, `Sin^k`, `Cos^k`, `BesselJ[ν,·]`, `J_μ J_ν` | `λ ∈ Reals`: `Sign[λ]^e \|λ\|^{-s} M(s)`, with parity `K(−y) = (−1)^e K(y)` (`e`=1 odd, 0 even, `ν` for `BesselJ` on the principal branch) |
+| half plane | `BesselK`, `Gamma[ν,·]`, `ExpIntegralE`, `K_μ K_ν` | `Re λ > 0`: `λ^{-s} M(s)` (analytic continuation in `λ`) |
+| half plane with parity | `ArcTan`, `ArcTan²`, `Sech`, `Csch` | `Re λ ≠ 0`: `σ^e (σλ)^{-s} M(s)`, `σ = Sign[Re λ]` |
+| cut plane | `Log[1+λx]`, `PolyLog[ν,−λx]`, `pFq` with `p = q+1`, the `Log[1+λx]^n` family | `Re λ > 0 \|\| Im λ ≠ 0` (the ray `λx` misses the kernel's cut) |
+| positive axis | `AiryAi`, `pFq` with `p < q` | `Element[λ, Reals] && λ > 0` |
+
+`λ ≠ 0` joins a real-line region unless the formula already gives the value
+`0` of the integral at `λ = 0` (an odd kernel at `s = 0`, or `Re s < 0`). So
+`∫₀^∞ Sin(ax)/x dx = ConditionalExpression[π/2 Sign[a], a ∈ Reals]` (and
+`π/2 Sign[a]` under `GenerateConditions -> False`), `∫₀^∞ J₀(ax) dx = 1/|a|`
+for real `a ≠ 0`, and `∫₀^∞ Sin²(ax)/x² dx = π|a|/2`. The distinct-scale
+convolutions state their own regions: `e^{-ax}{Sin,Cos}(bx)` and `e^{-ax}J_ν(bx)`
+converge for `Re a > |Im b|` and their closed forms hold on all of it (every
+real `b`, complex `a` and `b`); `e^{-a²x²}J_ν(bx)` needs only `Re a² > 0`;
+`J_ν(ax)K_ν(ax)` needs `Re a > |Im a|`. The binomial `(p+qx^m)^{-a}` with an
+integer exponent holds for `p/q` off `(−∞, 0]` as
+`(1/m) p^{-a} (p/q)^{s/m} B(s/m, a−s/m)` (so `∫₀^∞ dx/(x²+a²) = π/(2√(a²))` for
+every `a` off the imaginary axis); a non-integer exponent keeps the base in the
+right half-plane, `Re p > 0 && Re q ≥ 0 && q ≠ 0`. Inside the
+integration-by-parts layer no reflection is made, and the boundary term is
+proved: `f → 0` at ∞ under the assumptions and the derivative's region, else the
+layer declines (`Erfc[−x] → 2` and `CosIntegral[ax] → iπ` for `a < 0` diverge).
+
 The last row is the **exponential-geometric** kernel of the statistical-mechanics
 integrals: expanding `1/(e^{cx}+γ) = (-1/γ) Σ_{j≥1} (-γ)^j e^{-jcx}` and
 integrating term by term lands on `PolyLog`. Its two headline specialisations are
@@ -4946,7 +4978,10 @@ Four operational layers extend the table:
   `BesselJ` base transform (so `∫₀^∞ x^{s-1} Y_ν(ax)` closes on
   `|Re ν|<Re s<3/2`).
 - **Parametric differentiation** for `Log[1+λx]^n (1+λx)^{-w₀}`:
-  `M = (-1)^n ∂ⁿ_w[λ^{-s} B(s, w-s)]|_{w=w₀}`, strip `-n<Re s<w₀`.
+  `M = (-1)^n ∂ⁿ_w[λ^{-s} B(s, w-s)]|_{w=w₀}`, strip `-n<Re s<w₀`. The
+  `w`-derivatives are taken at a symbolic `s` and the point is reached by a limit
+  when it sits on a pole of `Γ(s)` (`∫₀^∞ Log[1+x]²/x² dx = π²/3`; evaluating
+  `Γ(−1)` first had collapsed the derivative to `0`).
 - **`Log[x]^k` weight** (a bare `Log[x]`, distinct from the `Log[1+λx]` kernel):
   since `∂_s x^{s-1} = x^{s-1} Log x`, a `Log[x]^k` factor is the `k`-th
   `s`-derivative of the base transform `M_R(s)`. The open strip carries unchanged

@@ -725,8 +725,97 @@ static void test_ratlog_slopes(void) {
                    "Method -> \"RationalLog\"] - 0.5757116812649363837662444250, 20]]", "0", 0);
 }
 
+/* -------------------------------------------------------------------------
+ * Scale-parameter regions (review 2026-12-30, item W6/W12).  The substitution
+ * t = lam x keeps the half line only for lam > 0; each kernel family now states
+ * the region on which its integral exists and the formula valid there:
+ * real-line kernels (Sin, Cos, BesselJ, Sin^k) reflect by parity into
+ * Sign[lam]^e |lam|^(-s); decaying kernels (BesselK, ArcTan, Sech, ...) hold on
+ * Re lam > 0, extended by parity; Log/PolyLog on lam off (-Inf, 0].  Every
+ * condition is Boolean at a complex parameter.  Truths are derived by hand
+ * (odd/even reflection) and the complex points were checked against
+ * NIntegrate at WorkingPrecision -> 25 during development.
+ * ---------------------------------------------------------------------- */
+static void test_scale_regions(void) {
+    /* The review probes: one sign of the scale was all that was covered. */
+    assert_eval_eq("Integrate[E^(-a x) Sin[b x], {x, 0, Infinity}, "
+                   "Assumptions -> a > 0 && Element[b, Reals]] === b/(a^2 + b^2)", "True", 0);
+    assert_eval_eq("Integrate[E^(-a x) Cos[b x], {x, 0, Infinity}, "
+                   "Assumptions -> a > 0 && Element[b, Reals]] === a/(a^2 + b^2)", "True", 0);
+    assert_eval_eq("Integrate[Sin[a x]/x, {x, 0, Infinity}, "
+                   "Assumptions -> Element[a, Reals]] === Pi/2 Sign[a]", "True", 0);
+    assert_eval_eq("Integrate[Sin[a x]/x, {x, 0, Infinity}] === "
+                   "ConditionalExpression[Pi/2 Sign[a], Element[a, Reals]]", "True", 0);
+    assert_eval_eq("Integrate[Sin[n x]/x, {x, 0, Infinity}, "
+                   "Assumptions -> Element[n, Integers]] === Pi/2 Sign[n]", "True", 0);
+    assert_eval_eq("Integrate[Sin[a x]^2/x^2, {x, 0, Infinity}, "
+                   "Assumptions -> Element[a, Reals]] === Pi/2 Abs[a]", "True", 0);
+    assert_eval_eq("Integrate[BesselJ[0, a x], {x, 0, Infinity}, "
+                   "Assumptions -> Element[a, Reals] && a != 0] === 1/Abs[a]", "True", 0);
+    assert_eval_eq("Integrate[BesselJ[1, a x]/x, {x, 0, Infinity}, Method -> \"Mellin\"] === "
+                   "ConditionalExpression[Sign[a], Element[a, Reals]]", "True", 0);
+    /* GenerateConditions -> False: the generic answer, valid for every real a. */
+    assert_eval_eq("Integrate[Sin[a x]/x, {x, 0, Infinity}, GenerateConditions -> False]"
+                   " === Pi/2 Sign[a]", "True", 0);
+    /* Complex-safe conditions: |Im b| < Re a, never "3 I > 0" (Greater::nord). */
+    assert_eval_eq("Integrate[E^(-a x) Cos[b x], {x, 0, Infinity}, Assumptions -> a > 0] === "
+                   "ConditionalExpression[a/(a^2 + b^2), a > Abs[Im[b]]]", "True", 0);
+    check_quiet("Integrate[E^(-a x) Cos[b x], {x, 0, Infinity}, Assumptions -> a > 0] "
+                "/. {a -> 2, b -> 3 I}", "Undefined");
+    check_quiet("Integrate[E^(-x) Sin[w x], {x, 0, Infinity}] /. w -> I/2", "2/3*I");
+    check_quiet("Integrate[E^(-x) Sin[w x], {x, 0, Infinity}] /. w -> -2", "-2/5");
+    check_quiet("Integrate[Sin[a x]/x, {x, 0, Infinity}] /. a -> I", "Undefined");
+    check_quiet("Integrate[BesselJ[0, a x], {x, 0, Infinity}] /. a -> 2 I", "Undefined");
+    /* A strip on a kernel parameter is a real-part condition (was nu > -1). */
+    assert_eval_eq("Integrate[BesselJ[nu, x], {x, 0, Infinity}] === "
+                   "ConditionalExpression[1, Re[nu] > -1]", "True", 0);
+    check_quiet("Integrate[BesselJ[nu, x], {x, 0, Infinity}] /. nu -> I", "1");
+    /* 1/(x^2 + a^2): every a off the imaginary axis (was a^2 > 0). */
+    assert_eval_eq("Chop[N[(Integrate[1/(x^2 + a^2), {x, 0, Infinity}, Method -> \"Mellin\"] "
+                   "/. a -> -1 + I) - Pi/(2 (1 - I)), 20]]", "0", 0);
+    check_quiet("Integrate[1/(x^2 + a^2), {x, 0, Infinity}, Method -> \"Mellin\"] /. a -> 2 I",
+                "Undefined");
+    assert_eval_eq("Chop[N[(Integrate[1/(p + q x^2), {x, 0, Infinity}, Method -> \"Mellin\"] "
+                   "/. {p -> I, q -> -1 + I}) - (-0.5054777442051974538 - 1.2203312255379458475 I), 15],"
+                   " 10^-12]", "0", 0);
+    /* Half-plane kernels extended by parity: ArcTan (odd), Sech (even), Csch (odd). */
+    assert_cond_num("Integrate[ArcTan[a x]/x^(3/2), {x, 0, Infinity}, Method -> \"Mellin\"]",
+                    "-Sqrt[2] Pi Sqrt[-a]", "{a -> -1 + I/2}");
+    assert_cond_num("Integrate[ArcTan[a x]/x^(3/2), {x, 0, Infinity}, Method -> \"Mellin\"]",
+                    "Sqrt[2] Pi Sqrt[a]", "{a -> 1 + 2 I}");
+    assert_cond_num("Integrate[Sech[a x], {x, 0, Infinity}, Method -> \"Mellin\"]",
+                    "Pi/(2 a)", "{a -> 1 + I/2}");
+    assert_cond_num("Integrate[Sech[a x], {x, 0, Infinity}, Method -> \"Mellin\"]",
+                    "-Pi/(2 a)", "{a -> -1 + I/2}");
+    assert_cond_num("Integrate[x Csch[a x], {x, 0, Infinity}, Method -> \"Mellin\"]",
+                    "-Pi^2/(4 a^2)", "{a -> -1 + I/2}");
+    /* Distinct-scale convolutions: the closed form holds for b < 0 and complex b. */
+    assert_cond_num("Integrate[E^(-x) BesselJ[1, b x], {x, 0, Infinity}, Method -> \"Mellin\"]",
+                    "b/(1 + b^2 + Sqrt[1 + b^2])", "{b -> -2}");
+    assert_eval_eq("Integrate[E^(-x^2) BesselJ[1, b x] x^2, {x, 0, Infinity}, "
+                   "Method -> \"Mellin\"] === b/(4 E^(b^2/4))", "True", 0);
+}
+
+/* Pre-existing wrong values found in the same audit (2026-12-30). */
+static void test_scale_audit_wrong_values(void) {
+    /* Integration by parts needs K -> 0 at Infinity: Erfc[-x] -> 2, so the
+     * integral diverges (was -1/Sqrt[Pi]); Erfc[a x] with a < 0 likewise. */
+    assert_head_unevaluated("Integrate[Erfc[-x], {x, 0, Infinity}, Method -> \"Mellin\"]",
+                            "Integrate");
+    assert_head_unevaluated("Integrate[Erfc[a x], {x, 0, Infinity}, Assumptions -> a < 0, "
+                            "Method -> \"Mellin\"]", "Integrate");
+    assert_closes("Integrate[Erfc[a x], {x, 0, Infinity}, Assumptions -> a > 0, "
+                  "Method -> \"Mellin\"]", "1/(a Sqrt[Pi])", "a > 0");
+    /* Log[1 + x]^2/x^2: s = -1 sits on a pole of Gamma(s) in the parametric-
+     * differentiation form; D of ComplexInfinity w gave 0 (truth Pi^2/3). */
+    assert_eval_eq("Integrate[Log[1 + x]^2/x^2, {x, 0, Infinity}, Method -> \"Mellin\"]",
+                   "1/3 Pi^2", 0);
+}
+
 int main(void) {
     test_integrate_ramanujan();
     TEST(test_mellin_removable_point);
+    TEST(test_scale_regions);
+    TEST(test_scale_audit_wrong_values);
     return 0;
 }
