@@ -65,6 +65,8 @@
 #include "nsolve_constraints.h" /* inequations / inequalities / domains */
 #include "findroot.h"        /* builtin_findroot */
 #include "nsolve_bnp.h"      /* interval branch-and-prune over the reals */
+#include "nsolve_trans.h"    /* certified non-real roots of transcendental systems */
+#include "solve.h"           /* solve_ifun_incomplete_count */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 
 #include <math.h>
@@ -893,7 +895,7 @@ static Expr* nsolve_system_path(Expr* expr, Expr* varlist, bool reals_only,
  * (BNP_INFINITE / BNP_UNRESOLVED also set *where for the message).  Borrowed
  * arguments. */
 static Expr* nsolve_bnp_path(Expr* expr, Expr* varlist, bool want_machine,
-                             long bits, long max_roots,
+                             long bits, long max_roots, long max_boxes,
                              Expr* const* ineqs, const bool* strict, size_t nineq,
                              BnpStatus* status, Expr** where) {
     Expr** resid = NULL; size_t nres = 0, cap = 0;
@@ -904,7 +906,7 @@ static Expr* nsolve_bnp_path(Expr* expr, Expr* varlist, bool want_machine,
     *status = BNP_DECLINE;
     if (!bad && nres > 0) {
         for (size_t i = 0; i < nres; i++) resid[i] = eval_and_free(resid[i]);
-        BnpOpts bo = { ineqs, strict, nineq, max_roots };
+        BnpOpts bo = { ineqs, strict, nineq, max_roots, NULL, max_boxes };
         *status = nsolve_bnp_reals(resid, nres, varlist->data.function.args,
                                    varlist->data.function.arg_count, &bo, &out,
                                    want_machine ? NULL : &polish, where);
@@ -993,6 +995,145 @@ static void nsolve_bnp_message(Expr* expr, BnpStatus st, Expr* where) {
                     shown ? shown : "?", at ? at : "a cluster");
     free(shown);
     free(at);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Transcendental systems over the complexes (issue #318)
+ * ------------------------------------------------------------------ */
+
+/* True when some subexpression depending on a variable has a head other than
+ * the algebraic ones (Plus, Times, a Power with a variable-free exponent) --
+ * Exp, Log, a trig or hyperbolic function, a variable exponent, ...  The
+ * solution set of a system without one is algebraic, and Solve's answer for
+ * it is complete. */
+static bool nsolve_has_transcendental(const Expr* e, Expr* varlist) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (is_head(e, SYM_Equal) || is_head(e, SYM_And) || is_head(e, SYM_List)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (nsolve_has_transcendental(e->data.function.args[i], varlist)) return true;
+        return false;
+    }
+    bool dep = false;
+    for (size_t j = 0; j < varlist->data.function.arg_count && !dep; j++)
+        dep = expr_mentions(e, varlist->data.function.args[j]);
+    if (!dep) return false;
+    if (is_head(e, SYM_Power) && e->data.function.arg_count == 2) {
+        for (size_t j = 0; j < varlist->data.function.arg_count; j++)
+            if (expr_mentions(e->data.function.args[1], varlist->data.function.args[j])) return true;
+        return nsolve_has_transcendental(e->data.function.args[0], varlist);
+    }
+    if (is_head(e, SYM_Plus) || is_head(e, SYM_Times)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (nsolve_has_transcendental(e->data.function.args[i], varlist)) return true;
+        return false;
+    }
+    return true;
+}
+
+/* NSolve with no domain (or Complexes) of a transcendental system the
+ * polynomial engines did not take.  Solve alone answered this before, and on a
+ * transcendental system it takes a principal branch of each inverse function
+ * (Solve::ifun): of x E^y == 1 && x + y == 2, i.e. (2 - y) E^y == 1, it
+ * returned the ProductLog branch 0 root and lost the real root on branch -1;
+ * where it has no inverse at all (Sin[x] == y && x^2 + y^2 == 1) NSolve stayed
+ * unevaluated.
+ *
+ *  1. Solve runs first, as a probe (messages held back).  An answer with no
+ *     principal branch taken is complete -- a finite set, or the C[k] families
+ *     of E^x == -1 and Sin[x] == 0 -- and is returned as before.
+ *  2. Otherwise the certified branch-and-prune search finds every real root
+ *     (complete over the whole real space), with a box budget: it improves on
+ *     an answer that exists (step 4), and a few systems drive it into an
+ *     endless descent towards a point at infinity.
+ *  3. Then the answer is every real root, followed by non-real roots up to a
+ *     total of NSOLVE_TRANS_SAMPLE (the reference's count; MaxRoots when
+ *     given): Solve's principal-branch roots and Newton from complex starting
+ *     points, each certified by Krawczyk on the realified system
+ *     (nsolve_trans.c).  The complex solution set of a transcendental system
+ *     is in general infinite, so that part is a selection, as in the
+ *     univariate seeder; Solve::ifun is not reported, because inverse
+ *     functions no longer decide which solutions are found: the real ones are
+ *     all there, proven.  An infinite or unresolved real set leaves NSolve
+ *     unevaluated with the search's message -- never a partial list.
+ *  4. A system outside the search's tape (special functions, parameters), or
+ *     one that exhausts the budget, gets the old answer: Solve's, with
+ *     Solve::ifun, or the univariate grid seeder's.
+ * Borrowed arguments; the result is owned (NULL: unevaluated). */
+#define NSOLVE_TRANS_SAMPLE 16
+#define NSOLVE_TRANS_BOXES  (1L << 18)
+static Expr* nsolve_seed_transcendental(Expr* expr, Expr* var, bool reals_only,
+                                        bool want_machine, long bits,
+                                        long max_roots, const NsCons* cons);
+static Expr* nsolve_complex_transcendental(Expr* expr, Expr* varlist, Expr* dom,
+                                           bool want_machine, long bits,
+                                           const NSolveOpts* o) {
+    size_t n = varlist->data.function.arg_count;
+
+    /* 1. Solve, as a probe: is its answer complete? */
+    unsigned long ifun0 = solve_ifun_incomplete_count();
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* sv = nsolve_via_solve(expr, varlist, dom, want_machine, bits, -1);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    bool ifun = solve_ifun_incomplete_count() != ifun0;
+    if (sv && !ifun) return cap_solutions(sv, o->max_roots);
+
+    /* 2. every real root */
+    BnpStatus bst = BNP_DECLINE;
+    Expr* bwhere = NULL;
+    Expr* reals = nsolve_bnp_path(expr, varlist, want_machine, bits, -1, NSOLVE_TRANS_BOXES,
+                                  NULL, NULL, 0, &bst, &bwhere);
+    if (bst == BNP_DECLINE || bst == BNP_BUDGET) {
+        /* 4. the old answer */
+        if (reals) expr_free(reals);
+        if (bwhere) expr_free(bwhere);
+        if (sv) {
+            mth_message("Solve", "ifun",
+                        "Inverse functions are being used by Solve, "
+                        "so some solutions may not be found; "
+                        "use Reduce for complete solution information.");
+            return cap_solutions(sv, o->max_roots);
+        }
+        if (n == 1)
+            return nsolve_seed_transcendental(expr, varlist->data.function.args[0], false,
+                                              want_machine, bits, o->max_roots, NULL);
+        return NULL;
+    }
+    if (bst != BNP_OK) {
+        if (bst != BNP_TIMEOUT) nsolve_bnp_message(expr, bst, bwhere);
+        if (sv) expr_free(sv);
+        if (reals) expr_free(reals);
+        if (bwhere) expr_free(bwhere);
+        return NULL;
+    }
+    if (bwhere) expr_free(bwhere);
+
+    /* 3. then a certified selection of complex roots */
+    long nreal = (long)reals->data.function.arg_count;
+    long total = o->max_roots >= 0 ? o->max_roots : NSOLVE_TRANS_SAMPLE;
+    long want = total - nreal;
+    Expr* out = reals;
+    if (want > 0) {
+        Expr** resid = NULL; size_t nres = 0, cap = 0;
+        bool bad = false;
+        collect_residuals_rec(expr, &resid, &nres, &cap, &bad);
+        for (size_t i = 0; i < nres; i++) resid[i] = eval_and_free(resid[i]);
+        Expr* cx = bad ? NULL
+                 : nsolve_trans_complex(resid, nres, varlist->data.function.args, n,
+                                        sv, want, o->seed, want_machine, bits);
+        for (size_t i = 0; i < nres; i++) expr_free(resid[i]);
+        free(resid);
+        if (!cx && !bad) {                 /* a time / memory limit */
+            if (sv) expr_free(sv);
+            expr_free(reals);
+            return NULL;
+        }
+        if (cx) out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Join),
+                                                      (Expr*[]){ reals, cx }, 2));
+    }
+    if (sv) expr_free(sv);
+    return cap_solutions(out, o->max_roots);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1241,7 +1382,7 @@ static Expr* nsolve_constrained(Expr* expr, Expr* eqexpr, Expr** cons, size_t nc
                 }
             }
             if (real_dom) {
-                out = nsolve_bnp_path(eqexpr, varlist, want_machine, bits, -1, gq, gs, ng, &bst, &bwhere);
+                out = nsolve_bnp_path(eqexpr, varlist, want_machine, bits, -1, 0, gq, gs, ng, &bst, &bwhere);
                 if (out) out = nsolve_cons_filter(c, out, false, NULL);
             }
             for (size_t k = 0; k < ng; k++) expr_free(gq[k]);
@@ -1557,9 +1698,18 @@ Expr* builtin_nsolve(Expr* res) {
     BnpStatus bst = BNP_DECLINE;
     Expr* bwhere = NULL;
     if (!out && reals_only && !integers_dom) {
-        out = nsolve_bnp_path(expr, varlist, want_machine, bits, opts.max_roots,
+        out = nsolve_bnp_path(expr, varlist, want_machine, bits, opts.max_roots, 0,
                               NULL, NULL, 0, &bst, &bwhere);
         if (bst == BNP_TIMEOUT) { expr_free(varlist); return NULL; }
+    }
+
+    /* No domain (or Complexes) and a transcendental system: every real root
+     * by the certified search, then a certified selection of complex ones,
+     * unless Solve's answer is complete (issue #318). */
+    if (!out && !reals_only && !integers_dom && nsolve_has_transcendental(expr, varlist)) {
+        out = nsolve_complex_transcendental(expr, varlist, dom, want_machine, bits, &opts);
+        expr_free(varlist);
+        return out;
     }
 
     /* Fallback: Solve symbolically, then numericalise.  For a real set the

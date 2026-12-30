@@ -2406,9 +2406,20 @@ the search runs to completion — no box or root budget, only
 `NSolve[Sin[x] == x/10000, x, Reals]` returns all 6367 roots (0.07–0.13 s).
 
 **Singular roots and tolerances.** Every tolerance is scale-free: "zero within
-roundoff" is `|f(x)| <= 4 E(x)` with `E` the first-order rounding-error bound of
-the evaluation at `x` (Higham §3.3, propagated through products relatively, so
-`(E^x - 1)^2` near 0 is still resolved); boxes are minimal at a few ulps; two
+roundoff" is `|f(x)| <= 4 (E(x) + sum_j |df/dx_j| ulp(x_j))` with `E` the
+first-order rounding-error bound of the evaluation at `x` (Higham §3.3,
+propagated through products relatively, so `(E^x - 1)^2` near 0 is still
+resolved) and the second term the rounding of `x` itself (no double lies on
+`y == x - 2 Pi`, so `Sin[x] - Sin[y]` is at best ~`4e-16` there; without it
+the tangential root `(Pi, -Pi)` of `Sin[x] == Sin[y], x^2 + y^2 == 2 Pi^2`
+never counted as a zero and the search split the band about it to the last
+ulp, issue #318); Newton's line search descends the Euclidean norm of `F`,
+which the Newton direction always decreases; a circular function of an
+argument beyond `2^54` (ulp 4 > Pi) aliases and its roots cannot be isolated
+in doubles, so the survey reads it as unbounded oscillation unless Krawczyk
+decides the box (`E^x Sin[y] == 0 && x == y^2` gives `NSolve::infsol`
+instead of enumerating `10^154` roots; `x == 10^200 + Sin[x]/10^300` is still
+solved); boxes are minimal at a few ulps; two
 roots are one when one lies in the other's certified box; an extra equation of
 an over-determined system must have an enclosure holding 0 on the certified
 box. Undecided boxes — zero within roundoff over the whole box, or inside the
@@ -2462,6 +2473,50 @@ Solve gave families over an integer parameter. The extraneous-root filter of
 the Solve path also compares the residual with the scale of its terms
 (relative once that passes 1), so `NSolve[{E^x == 10^100 y, y == 1}, {x, y}, Reals]`
 is `{{x -> 230.259, y -> 1.}}` and no longer `{}`.
+
+### Transcendental systems with no domain (issue #318)
+
+With no domain (or `Complexes`), a system the polynomial engines do not take
+and that is transcendental (a variable inside `Exp`, `Log`, a trig or
+hyperbolic function, or a variable exponent) no longer goes to Solve alone.
+Solve inverts each function on its principal branch, so its answer was a
+sample chosen by branch cuts: `NSolve[{x E^y == 1, x + y == 2}, {x, y}]` lost
+the real root `{3.14619, -1.14619}` on ProductLog's branch -1, and
+`NSolve[{Sin[x] == y, x^2 + y^2 == 1}, {x, y}]` stayed unevaluated.  Now:
+
+1. Solve runs first, as a probe, its messages held back; if it took no
+   principal branch its answer is complete (a finite set, or the `C[k]`
+   families of `E^x == -1` and `Sin[x] == 0`) and is returned as before;
+2. otherwise the certified branch-and-prune search above finds every real
+   root (with a box budget of 2^18 on this path: a decline or an exhausted
+   budget gives the old answer, Solve's with `Solve::ifun`, or the univariate
+   grid seeder's);
+3. the answer is then every real root, followed by non-real roots up to a
+   total of 16 (`MaxRoots` when given), nearest the origin first: Newton from
+   Solve's principal-branch roots and from a fixed sequence of complex
+   starting points, each root **certified** by the Krawczyk test on the
+   realified system (`x = a + I b`, real and imaginary parts by
+   `ComplexExpand`) on a box of relative width `1e-6`, or, where the
+   realification holds `Arg` (`Log`, `Sqrt` of a complex argument), by its
+   residual relative to the scale of its terms. A system with real
+   coefficients gives conjugate pairs;
+4. an infinite or unresolved real set with no complete Solve answer leaves
+   NSolve unevaluated with `NSolve::infsol` / `NSolve::nsing`.
+
+`Solve::ifun` is not reported on this path: the real roots are complete and
+proven, and the complex part is a selection of what is in general an infinite
+set, as for the univariate grid seeder. A system outside the interval tape
+(special functions, parameters) keeps the old behaviour. Implemented in
+`src/numerical_roots/nsolve_trans.{c,h}`; design and later stages in
+`docs/design/nsolve_transcendental_systems.md`.
+
+```
+NSolve[{x E^y == 1, x + y == 2}, {x, y}]
+  {{x -> 0.158594, y -> 1.84141}, {x -> 3.14619, y -> -1.14619},
+   {x -> 4.13108 - 7.34144 I, y -> -2.13108 + 7.34144 I}, ...}     (16 solutions)
+NSolve[x E^x == -1/4, x]
+  {{x -> -2.15329}, {x -> -0.357403}, {x -> -3.48973 - 7.41405 I}, ...}
+```
 
 ### Constraints: inequations, inequalities, domains, logic (issue #226)
 

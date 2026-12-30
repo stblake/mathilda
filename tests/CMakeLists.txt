@@ -1549,6 +1549,7 @@ set(COMMON_SRC
     ../src/numerical_roots/nsolve_polyhedral.c
     ../src/numerical_roots/nsolve_bnp.c
     ../src/numerical_roots/nsolve_constraints.c
+    ../src/numerical_roots/nsolve_trans.c
     ../src/graphics/graphics_init.c
     ../src/graphics/graphics_json.c
     ../src/graphics/graphics_export.c
@@ -2561,6 +2562,15 @@ add_executable(nsolve_bnp_tests test_nsolve_bnp.c $<TARGET_OBJECTS:mathilda_comm
 target_link_libraries(nsolve_bnp_tests m)
 target_include_directories(nsolve_bnp_tests PRIVATE ../src)
 add_test(NAME nsolve_bnp_tests COMMAND nsolve_bnp_tests)
+
+# NSolve with no domain on transcendental systems (issue #318): every real root
+# by the certified search, a certified sample of complex ones; the corpus of
+# systems with independent ground truth is tests/nsolve_trans_systems.m.
+add_executable(nsolve_trans_tests test_nsolve_trans.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(nsolve_trans_tests m)
+target_include_directories(nsolve_trans_tests PRIVATE ../src)
+add_test(NAME nsolve_trans_tests
+         COMMAND nsolve_trans_tests ${CMAKE_CURRENT_SOURCE_DIR}/nsolve_trans_systems.m)
 
 add_executable(nsolve_stress_tests test_nsolve_stress.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nsolve_stress_tests PRIVATE ../src ../src/numerical_roots)

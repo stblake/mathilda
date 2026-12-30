@@ -160,6 +160,7 @@ static void branches_free(Branch* arr, size_t n) {
  * ------------------------------------------------------------------ */
 
 static void emit_ifun(SolveInvCtx* ctx) {
+    solve_ifun_note_incomplete();           /* the answer is incomplete, printed or not */
     if (!ctx || ctx->ifun_warned) return;   /* one-shot per builtin_solve call */
     /* Reduce on the stack: the "use Reduce" advice is self-contradictory and is
      * genuinely NOT a message in that context, so return before noting -- an

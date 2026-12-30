@@ -1518,6 +1518,14 @@ static bool g_solve_ifun_fired = false;
 
 bool solve_in_progress(void) { return g_solve_depth > 0; }
 
+/* Every point where Solve takes a principal branch (where Solve::ifun is due)
+ * bumps this counter, whether or not the message is then printed: NSolve
+ * snapshots it around its internal Solve to learn whether Solve's answer is
+ * complete, with the message itself held back (mth_msg_ifun_suppress_push). */
+static unsigned long g_solve_ifun_events = 0;
+void solve_ifun_note_incomplete(void) { g_solve_ifun_events++; }
+unsigned long solve_ifun_incomplete_count(void) { return g_solve_ifun_events; }
+
 bool solve_ifun_claim(void) {
     if (g_solve_depth == 0) return true;      /* not under Solve: no shared scope */
     if (g_solve_ifun_fired) return false;
@@ -1707,6 +1715,7 @@ static Expr* solve_principal_single(const Expr* eq, const Expr* var) {
         }
         if (good) {
             out = eval_and_free(sv_fn1(SYM_Sort, eval_and_free(sv_fn1(SYM_DeleteDuplicates, agg))));
+            solve_ifun_note_incomplete();
             if (!mth_msg_ifun_suppressed() && solve_ifun_claim())
                 mth_message("Solve", "ifun",
                     "Inverse functions are being used by Solve, "
@@ -2194,6 +2203,7 @@ static Expr* solve_single_abs_complex(const Expr* expr, const Expr* vars, const 
                     (Expr*[]){ disj, expr_copy((Expr*)vars) }, 2));
                 if (head_is(r, SYM_List)) {
                     out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sort), &r, 1));
+                    solve_ifun_note_incomplete();
                     if (!mth_msg_ifun_suppressed() && solve_ifun_claim())
                         mth_message("Solve", "ifun",
                             "Inverse functions are being used by Solve, "
@@ -3172,6 +3182,7 @@ static Expr* builtin_solve_impl(Expr* res) {
              * value of each generator root, as for a single kernel. */
             if (!out && g_solve_principal > 0 && opts.inv.enabled) {
                 out = solvetrig_solve_exp_principal(expr, var);
+                if (out) solve_ifun_note_incomplete();
                 if (out && !mth_msg_ifun_suppressed() && solve_ifun_claim())
                     mth_message("Solve", "ifun",
                         "Inverse functions are being used by Solve, "

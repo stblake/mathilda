@@ -1,3 +1,11 @@
+# NSolve with no domain on transcendental systems (issue #318; worker 2026-12-30, scope widened by the user to "full generality, new algorithms if needed"; design docs/design/nsolve_transcendental_systems.md)
+- [x] Stage 1: dispatch -- no domain / Complexes + transcendental -> certified real search first, Solve as a probe (ifun counted via solve_ifun_note_incomplete), complete Solve answers unchanged, else every real root + certified complex sample (nsolve_trans.c: Newton seeds, Krawczyk on the realified system on a small box via BnpOpts.box, residual fallback for Arg, conjugate pairs); infinite real set -> NSolve::infsol
+- [x] bnp fixes found by the corpus: roundoff_zero counts the rounding of x (tangential root on y == x - 2 Pi), Newton line search on the 2-norm, curved-blob attraction by short LM steps (order-4 contact), "near" by the widest side and Newton converged at a roundoff zero (root on the plane x == 0)
+- [x] Corpus tests/nsolve_trans_systems.m (136 systems, independent ground truth) + tests/test_nsolve_trans.c
+- [ ] Stage 2: completeness in a region of C^n -- realified Krawczyk search on |Re|, |Im| <= R; needs Taylor-model / centred-form inclusion functions on the tape (E^(x^2) realified: 37 s on R = 2 with the natural extension)
+- [ ] Stage 3: polynomialisation (u = E^y, s/c = Sin/Cos with s^2 + c^2 == 1) through the polyhedral homotopy -> complete complex solution sets as C[k] lattices
+- [ ] Stage 4: constrained no-domain systems through the same dispatch; singular complex roots by deflation; high-order real contact (Cos[x] == y on the unit circle: order 4) certified quickly instead of NSolve::nsing after ~10 s
+
 # SumConvergence stress corpus (user 2026-12-29: "a stress test corpus for SumConvergence that tests every Method with ~50 challenging examples; use the results to guide further improvements")
 - [x] S1 grader + record format (tests/sum_convergence_stress/prelude.m): verdicts PASS / WRONG / GAP / OVERREACH / NOCHECK, parametric answers checked at points
 - [x] S2 corpus (805 records), ~50 per method, truths derived by hand (4 parallel agents: Automatic | Ratio/Root/Raabe/Integral/Gauss | Bertrand/Kummer/Condensation/Ermakoff | Dirichlet/Abel/EulerMaclaurin/VanDerCorput)

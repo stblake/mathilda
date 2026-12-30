@@ -24,6 +24,12 @@ void roots_init(void);   /* Roots[] (src/solve/roots.c), registered by solve_ini
  * top-level Solve); marks it reported. */
 bool solve_ifun_claim(void);
 
+/* A principal branch was taken: the answer of the running Solve may be
+ * incomplete (Solve::ifun is due, printed or suppressed).  The count of such
+ * events since startup; a caller compares it before and after a Solve. */
+void solve_ifun_note_incomplete(void);
+unsigned long solve_ifun_incomplete_count(void);
+
 /* True while a Solve call is being evaluated (any depth): the scope of the
  * generated-parameter registry (solveinv_params_*). */
 bool solve_in_progress(void);
