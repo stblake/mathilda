@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <fenv.h>     /* nd_fp_take / nd_fp_give: worker exception flags */
 
 bool is_ndarray(const Expr* e) {
     return e && e->type == EXPR_NDARRAY;
@@ -1841,8 +1842,12 @@ bool nd_op_scalar_power(const NDOperand* a, double er, double ei, void** out_buf
          * way, so Total[Range[10^6]^3] still reaches GMP and answers exactly. */
         if (ei != 0.0 || er != floor(er) || er < 0.0) return false;
         const int64_t* p = (const int64_t*)a->data;
-        if (er == 0.0)                           /* 0^0: see nd_pow_chunk */
-            for (size_t k = 0; k < sz; k++) if (p[k] == 0) return false;
+        /* 0^0: see nd_pow_chunk.  Flagged degenerate so a visible NDArray is
+         * delisted and answers {Indeterminate, ...} as 1/NDArray[{0., ...}]
+         * answers ComplexInfinity, rather than falling to the symbolic
+         * x^0 -> 1 identity, which took the whole buffer for x. */
+        if (er == 0.0)
+            for (size_t k = 0; k < sz; k++) if (p[k] == 0) { g_nd_degenerate = 1; return false; }
         int64_t* o = malloc(sizeof(int64_t) * (sz ? sz : 1));
         if (!o) return false;
         for (size_t k = 0; k < sz; k++)
@@ -1865,8 +1870,8 @@ bool nd_op_scalar_power(const NDOperand* a, double er, double ei, void** out_buf
          * identical to the scalar builtin and to Compile[]. */
         const double* p = (const double*)a->data;
         double* o = (double*)out;
-        if (er == 0.0)                           /* 0^0: see nd_pow_chunk */
-            for (size_t k = 0; k < sz; k++) if (p[k] == 0.0) { free(out); return false; }
+        if (er == 0.0)                           /* 0^0: as the int64 arm above */
+            for (size_t k = 0; k < sz; k++) if (p[k] == 0.0) { g_nd_degenerate = 1; free(out); return false; }
         if (er == 0.5) { nd_sqrt_ctx sc = { p, o }; nd_parallel_for(sz, nd_sqrt_chunk, &sc); }
         else {
             nd_powi_ctx pc = { p, o, (int64_t)er };
@@ -1929,11 +1934,37 @@ Expr* ndarray_scalar_power(const Expr* a, double er, double ei) {
 
 /* Arrays smaller than this run serially: below it the thread spawn/join cost
  * dominates the actual kernel work. */
-typedef struct { nd_chunk_fn fn; void* ctx; size_t lo, hi; bool ok; } nd_thread_job;
+typedef struct { nd_chunk_fn fn; void* ctx; size_t lo, hi; bool ok; int fpx; } nd_thread_job;
+
+/* IEEE exception flags are per thread, so a worker's divide-by-zero, invalid,
+ * overflow or underflow would vanish at the join -- and the compiled paths
+ * read exactly those flags to hand a run back to the interpreter
+ * (compile/compile_underflow.h): a buffer large enough to be split across
+ * workers escaped that check.  Each worker reports what it raised and the
+ * joining thread re-raises it, so a threaded kernel leaves the caller's flags
+ * as the serial loop would have.  (A new thread starts with clear flags.) */
+#if defined(FE_DIVBYZERO) && defined(FE_INVALID) && defined(FE_OVERFLOW) && defined(FE_UNDERFLOW)
+#define ND_FP_FLAGS (FE_DIVBYZERO | FE_INVALID | FE_OVERFLOW | FE_UNDERFLOW)
+#endif
+static int nd_fp_take(void) {
+#ifdef ND_FP_FLAGS
+    return fetestexcept(ND_FP_FLAGS);
+#else
+    return 0;
+#endif
+}
+static void nd_fp_give(int fpx) {
+#ifdef ND_FP_FLAGS
+    if (fpx) feraiseexcept(fpx);
+#else
+    (void)fpx;
+#endif
+}
 
 static void* nd_thread_run(void* p) {
     nd_thread_job* j = (nd_thread_job*)p;
     j->ok = j->fn(j->ctx, j->lo, j->hi);
+    j->fpx = nd_fp_take();
     return NULL;
 }
 
@@ -2000,7 +2031,7 @@ static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx) {
             size_t hi = lo + chunk;
             if (hi > n) hi = n;
             jb[nc].fn = fn; jb[nc].ctx = ctx; jb[nc].lo = lo; jb[nc].hi = hi;
-            jb[nc].ok = true;
+            jb[nc].ok = true; jb[nc].fpx = 0;
             threaded[nc] = (mth_thread_create_masked(&th[nc], nd_thread_run, &jb[nc]) == 0);
             if (threaded[nc]) mth_progress_workers_add(1);
             if (!threaded[nc]) jb[nc].ok = fn(ctx, lo, hi); /* spawn failed: inline */
@@ -2010,6 +2041,7 @@ static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx) {
         for (int t = 0; t < nc; t++) {
             if (threaded[t]) { pthread_join(th[t], NULL); mth_progress_workers_add(-1); }
             all = all && jb[t].ok;
+            if (threaded[t]) nd_fp_give(jb[t].fpx);
         }
         tc_async_defer_pop();
         return all;
@@ -2022,11 +2054,12 @@ static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx) {
  * caller combines the returned slots. See ndarray_internal.h. */
 #ifdef MATHILDA_THREADS
 typedef struct {
-    nd_reduce_chunk_fn fn; void* ctx; size_t lo, hi; double* slot;
+    nd_reduce_chunk_fn fn; void* ctx; size_t lo, hi; double* slot; int fpx;
 } nd_reduce_job;
 static void* nd_reduce_run(void* p) {
     nd_reduce_job* j = (nd_reduce_job*)p;
     j->fn(j->ctx, j->lo, j->hi, j->slot);
+    j->fpx = nd_fp_take();      /* handed back at the join, as nd_thread_run */
     return NULL;
 }
 #endif
@@ -2052,14 +2085,17 @@ int nd_parallel_reduce(size_t n, nd_reduce_chunk_fn fn, void* ctx,
             size_t hi = lo + chunk;
             if (hi > n) hi = n;
             jb[nc].fn = fn; jb[nc].ctx = ctx; jb[nc].lo = lo; jb[nc].hi = hi;
-            jb[nc].slot = slots + (size_t)nc * (size_t)ncomp;
+            jb[nc].slot = slots + (size_t)nc * (size_t)ncomp; jb[nc].fpx = 0;
             threaded[nc] = (mth_thread_create_masked(&th[nc], nd_reduce_run, &jb[nc]) == 0);
             if (threaded[nc]) mth_progress_workers_add(1);
             if (!threaded[nc]) fn(ctx, lo, hi, jb[nc].slot); /* spawn failed: inline */
             nc++;
         }
         for (int t = 0; t < nc; t++)
-            if (threaded[t]) { pthread_join(th[t], NULL); mth_progress_workers_add(-1); }
+            if (threaded[t]) {
+                pthread_join(th[t], NULL); mth_progress_workers_add(-1);
+                nd_fp_give(jb[t].fpx);
+            }
         tc_async_defer_pop();
         return nc;
     }

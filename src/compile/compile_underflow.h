@@ -1,4 +1,5 @@
-/* compile_underflow.h -- detect a machine underflow inside one compiled run.
+/* compile_underflow.h -- detect a machine underflow, overflow, division by
+ * zero or invalid operation inside one compiled run.
  *
  * The machine/MPFR boundary policy (docs/design/numeric_tower_review.md): a
  * result that underflows is kept by the interpreter at machine precision in
@@ -24,28 +25,38 @@
 #include <math.h>
 #include <stdbool.h>
 
-/* Clear the flag only when it is set: IEEE flags are sticky, so in steady
+/* FE_DIVBYZERO and FE_INVALID as well (compile review, 2026-12-31): the
+ * compiled paths test only the FINAL value for finiteness, so an infinity or
+ * NaN made along the way and then absorbed gave a finite answer the
+ * interpreter never would.  Exp[-1/x] at 0. was 0. (1/0. = inf, Exp[-inf] =
+ * 0.) where the interpreter's 1/0. is ComplexInfinity and the answer
+ * Indeterminate; Im[Log[x]] at -1. was 0. (LOG_R made a NaN, IM of a real is
+ * the constant 0) where the interpreter answers Pi.  The machine interpreter
+ * never produces an IEEE infinity or NaN, so any run that raised one of these
+ * is the interpreter's to answer, exactly as one that overflowed already was.
+ *
+ * Clear the flags only when one is set: IEEE flags are sticky, so in steady
  * state this is one cheap status read, and the (slow, on x86 a full
- * environment rewrite) feclearexcept runs only after an underflow somewhere.
+ * environment rewrite) feclearexcept runs only after a raise somewhere.
  * Clearing unconditionally per call cost 60 ns, +45% on a compiled call. */
-/* FE_OVERFLOW too (numeric-tower review G6): an intermediate that overflowed
- * can still give a finite result the interpreter would not -- Compile'd
- * 1/Sinh[x] at 1.*^308 is 1/inf = 0. with no underflow, where the interpreter
- * carries the 53-bit MPFR Sinh and answers -Underflow[]. A run that overflowed
- * anywhere is therefore the interpreter's to answer, as one that underflowed. */
-#if defined(FE_UNDERFLOW) && defined(FE_OVERFLOW)
+#if defined(FE_UNDERFLOW) && defined(FE_OVERFLOW) && defined(FE_DIVBYZERO) && defined(FE_INVALID)
+#define CVM_RANGE_FLAGS (FE_UNDERFLOW | FE_OVERFLOW | FE_DIVBYZERO | FE_INVALID)
+#elif defined(FE_UNDERFLOW) && defined(FE_OVERFLOW)
 #define CVM_RANGE_FLAGS (FE_UNDERFLOW | FE_OVERFLOW)
 #elif defined(FE_UNDERFLOW)
 #define CVM_RANGE_FLAGS FE_UNDERFLOW
 #endif
 
-static inline void cvm_underflow_clear(void) {
+static inline void cvm_fpflags_clear(void) {
 #ifdef CVM_RANGE_FLAGS
     if (fetestexcept(CVM_RANGE_FLAGS)) feclearexcept(CVM_RANGE_FLAGS);
 #endif
 }
 
-static inline bool cvm_underflowed(void) {
+/* Did this thread raise underflow, overflow, divide-by-zero or invalid since
+ * the last cvm_fpflags_clear?  Worker threads of nd_parallel_for hand their
+ * flags back to the joining thread (ndarray.c), so a threaded kernel counts. */
+static inline bool cvm_fpflags_raised(void) {
 #ifdef CVM_RANGE_FLAGS
     return fetestexcept(CVM_RANGE_FLAGS) != 0;
 #else

@@ -18,6 +18,7 @@
 #include "ndarray.h"   /* is_packed_list — Map over a packed List */
 #include "checked_int.h"  /* ci_*_i64: overflow-checked int64 for exact loops */
 #include "mth_machine_pow.h"  /* mth_pow_machine: the one machine Power */
+#include "compile/compile_underflow.h"  /* cvm_fpflags_*: IEEE flags around a run */
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -29,6 +30,17 @@
  * bit-for-bit. */
 static int g_numloop_enabled = -1;   /* -1 = uninitialised */
 void numloop_set_enabled(bool on) { g_numloop_enabled = on ? 1 : 0; }
+/* IEEE exception flags around a double-VM run (compile/compile_underflow.h):
+ * each loop checks only that its values stay finite, so an infinity or NaN
+ * made and then absorbed inside one step -- Exp[-1/x] at 0. is Exp[-inf] = 0.,
+ * Im-free paths through a NaN -- gave a finite answer where the interpreter's
+ * 1/0. is ComplexInfinity and the answer Indeterminate.  A run that raised
+ * divide-by-zero, invalid, overflow or underflow is declined BEFORE its
+ * writeback, so the interpreter re-runs it from the untouched state.  The
+ * exact-integer (int64) loops never touch the FPU and need neither. */
+static inline void nl_fp_clear(void) { cvm_fpflags_clear(); }
+static inline bool nl_fp_raised(void) { return cvm_fpflags_raised(); }
+
 static bool numloop_off(void) {
     /* MATHILDA_NO_AUTOCOMPILE turns numloop off too, as $AutoCompilation =
      * False already does (eval.c): one switch for "no automatic compilation". */
@@ -722,6 +734,7 @@ static Expr* numloop_nest_array(const Expr* f, const Expr* x0, int64_t n) {
     double* stack = malloc(p.max_stack * sizeof(double));
     if (!stack) { free(buf); prog_free(&p); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     for (int64_t i = 0; i < n && !bail; i++) {
         for (size_t k = 0; k < N; k++) {
@@ -732,7 +745,7 @@ static Expr* numloop_nest_array(const Expr* f, const Expr* x0, int64_t n) {
     }
     free(stack);
     prog_free(&p);
-    if (bail) { free(buf); return NULL; }   /* interpreter re-runs the whole Nest */
+    if (bail || nl_fp_raised()) { free(buf); return NULL; }   /* interpreter re-runs the whole Nest */
     return expr_new_ndarray_like(x0, x0->data.ndarray.rank, x0->data.ndarray.dims,
                             buf, NDT_FLOAT64);   /* takes ownership of buf */
 }
@@ -772,6 +785,7 @@ static Expr* numloop_nest_impl(const Expr* f, const Expr* x0, int64_t n, bool as
     double* out   = as_list ? malloc(((size_t)n + 1) * sizeof(double)) : NULL;
     if (!stack || (as_list && !out)) { free(stack); free(out); prog_free(&p); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     if (as_list) out[0] = x;
     for (int64_t i = 0; i < n; i++) {
@@ -781,7 +795,7 @@ static Expr* numloop_nest_impl(const Expr* f, const Expr* x0, int64_t n, bool as
     }
     free(stack);
     prog_free(&p);
-    if (bail) { free(out); return NULL; }   /* interpreter re-runs the whole Nest */
+    if (bail || nl_fp_raised()) { free(out); return NULL; }   /* interpreter re-runs the whole Nest */
     Expr* r = as_list ? reals_to_list(out, (size_t)n + 1) : expr_new_real(x);
     free(out);
     return r;
@@ -887,6 +901,7 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
     Expr** out = (as_scan || packed) ? NULL : malloc(n * sizeof(Expr*));
     if (!as_scan && !packed && !out) { free(stack); free(vals); prog_free(&p); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     size_t done = 0;
     for (size_t i = 0; i < n; i++) {
@@ -898,7 +913,7 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
     free(stack);
     free(vals);
     prog_free(&p);
-    if (bail) {
+    if (bail || nl_fp_raised()) {
         for (size_t i = 0; i < done; i++) expr_free(out[i]);
         free(out);
         if (packed) expr_free(packed);
@@ -1810,11 +1825,12 @@ Expr* numloop_do_count(const Expr* body, int64_t n) {
         double* stack = malloc(b.max_stack * sizeof(double));
         double* elem  = malloc(b.nvars * sizeof(double));
         if (!stack || !elem) { free(stack); free(elem); numblock_free(&b); return NULL; }
+        nl_fp_clear();
         bool abail = false;
         for (int64_t k = 0; k < n; k++)
             if (!numblock_step_array(&b, elem, stack)) { abail = true; break; }
         free(stack); free(elem);
-        if (abail) { numblock_free(&b); return NULL; }
+        if (abail || nl_fp_raised()) { numblock_free(&b); return NULL; }
         numblock_writeback_array(&b);
         numblock_free(&b);
         return expr_new_symbol(SYM_Null);
@@ -1842,11 +1858,12 @@ Expr* numloop_do_count(const Expr* body, int64_t n) {
     double* stack = malloc(b.max_stack * sizeof(double));
     if (!stack) { numblock_free(&b); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     for (int64_t k = 0; k < n; k++)
         if (!numblock_step(&b, stack)) { bail = true; break; }
     free(stack);
-    if (bail) { numblock_free(&b); return NULL; }   /* vars untouched; interp re-runs */
+    if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }   /* vars untouched; interp re-runs */
 
     numblock_writeback(&b);
     numblock_free(&b);
@@ -1867,6 +1884,7 @@ Expr* numloop_do_range(const Expr* body, const Expr* var,
             ArrCtx ac = { .count = 1 };
             ac.buf[0] = pl.buf; ac.rank[0] = pl.rank; ac.dims[0] = pl.dims;
             double regs[1];
+            nl_fp_clear();
             bool bail = false;
             for (int64_t i = imin; (di > 0) ? (i <= imax) : (i >= imax); ) {
                 if (!partloop_step(&pl, i, regs, stack, &ac)) { bail = true; break; }
@@ -1875,7 +1893,7 @@ Expr* numloop_do_range(const Expr* body, const Expr* var,
                 i = inext;
             }
             free(stack);
-            if (bail) { partloop_free(&pl); return NULL; }
+            if (bail || nl_fp_raised()) { partloop_free(&pl); return NULL; }
             partloop_writeback(&pl);   /* iterator stays localised; only `a` persists */
             return expr_new_symbol(SYM_Null);
         }
@@ -1909,6 +1927,7 @@ Expr* numloop_do_range(const Expr* body, const Expr* var,
     double* stack = malloc(b.max_stack * sizeof(double));
     if (!stack) { numblock_free(&b); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     for (int64_t i = imin; (di > 0) ? (i <= imax) : (i >= imax); ) {
         b.regs[b.counter_idx] = (double)i;
@@ -1918,7 +1937,7 @@ Expr* numloop_do_range(const Expr* body, const Expr* var,
         i = inext;
     }
     free(stack);
-    if (bail) { numblock_free(&b); return NULL; }
+    if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }
 
     /* Do localises its iterator: we never touched var's OwnValue, so it is
      * already restored. Only the block's assigned variables persist. */
@@ -1990,6 +2009,7 @@ Expr* numloop_for(const Expr* start, const Expr* test,
             ArrCtx ac = { .count = 1 };
             ac.buf[0] = pl.buf; ac.rank[0] = pl.rank; ac.dims[0] = pl.dims;
             double regs[1];
+            nl_fp_clear();
             bool pbail = false;
             int64_t pi = i0;
             while (cmp_eval((double)pi, bound, op)) {
@@ -1997,7 +2017,7 @@ Expr* numloop_for(const Expr* start, const Expr* test,
                 pi++;
             }
             free(stack);
-            if (pbail) { partloop_free(&pl); return NULL; }
+            if (pbail || nl_fp_raised()) { partloop_free(&pl); return NULL; }
             partloop_writeback(&pl);
             writeback_symbol(ivar, expr_new_integer(pi));   /* For keeps its counter */
             return expr_new_symbol(SYM_Null);
@@ -2036,6 +2056,7 @@ Expr* numloop_for(const Expr* start, const Expr* test,
     double* stack = malloc(b.max_stack * sizeof(double));
     if (!stack) { numblock_free(&b); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     int64_t i = i0;
     while (cmp_eval((double)i, bound, op)) {
@@ -2044,7 +2065,7 @@ Expr* numloop_for(const Expr* start, const Expr* test,
         i++;   /* Increment[i] */
     }
     free(stack);
-    if (bail) { numblock_free(&b); return NULL; }
+    if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }
 
     /* For does not localise its counter: leave i at its final integer value and
      * the block's assigned variables at their final real values. */
@@ -2090,6 +2111,7 @@ Expr* numloop_while(const Expr* test, const Expr* body) {
     double* stack = malloc(ms * sizeof(double));
     if (!stack) { prog_free(&tl); prog_free(&tr); numblock_free(&b); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     int64_t guard = 0;
     const int64_t GUARD_CAP = 100000000;   /* runaway backstop */
@@ -2100,7 +2122,7 @@ Expr* numloop_while(const Expr* test, const Expr* body) {
     }
     free(stack);
     prog_free(&tl); prog_free(&tr);
-    if (bail) { numblock_free(&b); return NULL; }
+    if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }
 
     numblock_writeback(&b);
     numblock_free(&b);
@@ -2491,6 +2513,7 @@ static Expr* numloop_fold_impl(const Expr* f, const Expr* x0, const Expr* list,
     double* out = as_list ? malloc((m + 1) * sizeof(double)) : NULL;
     if (as_list && !out) { free(stack); free(elems); prog_free(&p); return NULL; }
 
+    nl_fp_clear();
     bool bail = false;
     if (as_list) out[0] = acc;
     if (k == 1) {
@@ -2513,7 +2536,7 @@ static Expr* numloop_fold_impl(const Expr* f, const Expr* x0, const Expr* list,
     free(stack);
     free(elems);
     prog_free(&p);
-    if (bail) { free(out); return NULL; }
+    if (bail || nl_fp_raised()) { free(out); return NULL; }
     if (!as_list) { free(out); return expr_new_real(acc); }
     if (packed) {
         /* Build the history LIKE the source, not merely packed. A visible
@@ -2915,6 +2938,7 @@ static Expr* numloop_fold_vec_machine(const Expr* f, const Expr* x0, const Expr*
     if (ok && (!stack || (as_list && !hist))) ok = false;
     if (ok) {
         double regs[8], nxt[FOLD_VEC_MAX];
+        nl_fp_clear();
         if (as_list) memcpy(hist, acc, sizeof(double) * (size_t)A);
         for (size_t s = 0; s < m && ok; s++) {
             memcpy(regs, acc, sizeof(double) * (size_t)A);
@@ -2929,6 +2953,7 @@ static Expr* numloop_fold_vec_machine(const Expr* f, const Expr* x0, const Expr*
     }
     for (size_t i = 0; i < nc; i++) prog_free(&prog[i]);
     free(stack); free(el);
+    if (ok && nl_fp_raised()) ok = false;
     if (!ok) { free(hist); return NULL; }
     if (!as_list) {
         Expr* v[FOLD_VEC_MAX];
@@ -3034,6 +3059,7 @@ static Expr* numloop_fixedpoint_impl(const Expr* f, const Expr* x0, bool as_list
      * final value, so the list ends ..., fp, fp -- that trailing duplicate is
      * what the interpreted path produces (FixedPointList[Cos, 1.0] has length
      * 92 with [[-1]] === [[-2]]) and the fast path has to reproduce it. */
+    nl_fp_clear();
     bool bail = false;
     int64_t guard = 0;
     const int64_t CAP = 1000000;   /* == ITER_SAFETY_CAP */
@@ -3051,7 +3077,7 @@ static Expr* numloop_fixedpoint_impl(const Expr* f, const Expr* x0, bool as_list
     }
     free(stack);
     prog_free(&p);
-    if (bail) { dvec_free(&acc); return NULL; }
+    if (bail || nl_fp_raised()) { dvec_free(&acc); return NULL; }
     if (!as_list) return expr_new_real(cur);
     Expr* r = reals_to_list(acc.v, acc.n);
     dvec_free(&acc);
@@ -3121,6 +3147,7 @@ static Expr* numloop_nestwhile_impl(const Expr* f, const Expr* x0, const Expr* t
     /* NestWhile: while test(current) holds, apply f; stop at the first value
      * that fails the test and return it. NestWhileList collects the seed and
      * every iterate up to and including that first failing value. */
+    nl_fp_clear();
     bool bail = false;
     int64_t guard = 0;
     const int64_t CAP = 1000000;
@@ -3143,7 +3170,7 @@ static Expr* numloop_nestwhile_impl(const Expr* f, const Expr* x0, const Expr* t
      * not 1.. Nothing was computed, so there is no work to lose by handing it
      * back to the interpreter. */
     if (!applied && !value_is_inexact(x0)) bail = true;
-    if (bail) { dvec_free(&acc); return NULL; }
+    if (bail || nl_fp_raised()) { dvec_free(&acc); return NULL; }
     if (!as_list) return expr_new_real(cur);
     Expr* r = reals_to_list(acc.v, acc.n);
     dvec_free(&acc);
@@ -3529,7 +3556,11 @@ static bool pred_run_node(const NumPredNode* n, const double* regs,
 }
 
 bool numloop_pred_run(NumPred* p, double x, bool* out) {
-    return pred_run_node(p->root, &x, p->stack, out);
+    /* A comparison on an infinity or NaN made along the way decides
+     * differently from the interpreter (1/x > 0 at 0. is unevaluated there,
+     * True here): decline, as the value paths do. */
+    nl_fp_clear();
+    return pred_run_node(p->root, &x, p->stack, out) && !nl_fp_raised();
 }
 
 /* ========================================================================
@@ -3559,8 +3590,9 @@ NumFn* numloop_fn_compile(const Expr* f) {
 bool numloop_fn_body_inexact(const NumFn* fn) { return fn->body_inexact; }
 
 bool numloop_fn_run(NumFn* fn, double x, double* out) {
+    nl_fp_clear();
     double r = numprog_run(&fn->p, &x, fn->stack);
-    if (!isfinite(r)) return false;
+    if (!isfinite(r) || nl_fp_raised()) return false;
     *out = r;
     return true;
 }

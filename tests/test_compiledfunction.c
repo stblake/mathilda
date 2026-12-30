@@ -1467,6 +1467,38 @@ static void test_cf_complex_array_nan_entry(void) {
                    "r = f[1.0002]; r == {ArcTanh[1.0002] - Log[1 - 1.0002], ArcCoth[1.0002]}]", "True", 0);
 }
 
+/* Compiled code tested only its FINAL value for finiteness, so an infinity
+ * or NaN made along the way and then absorbed gave a finite answer the
+ * interpreter never would: Im[Log[x]] at -1. was 0. (and Im of a real was
+ * emitted as the constant 0., so the Log was deleted as dead), Exp[-1/x] at
+ * 0. was 0., x^0 at 0. was 1.  A run that raised IEEE divide-by-zero or
+ * invalid now goes to the interpreter, as an overflow already did -- also
+ * when a large array is split across worker threads, whose flags are handed
+ * back at the join, and never hidden by constant folding. */
+static void test_cf_nonfinite_intermediate_falls_back(void) {
+    assert_eval_eq("Quiet[Compile[{{x, _Real}}, Im[Log[x]]] /@ {0., 1., -1., 2.}] === "
+                   "{Indeterminate, 0., N[Pi], 0.}", "True", 0);
+    assert_eval_eq("Quiet[Compile[{{x, _Real, 1}}, Im[Sqrt[x]]][{0., 1., -1., 2.}]] === "
+                   "{0, 0, 1., 0}", "True", 0);
+    assert_eval_eq("Quiet[Compile[{{x, _Real, 1}}, Arg[Log[x]]][{0., 1., -1., 2.}]] === "
+                   "Quiet[Arg[Log[{0., 1., -1., 2.}]]]", "True", 0);
+    assert_eval_eq("Quiet[Compile[{{x, _Real}}, Exp[-1/x]][0.]]", "Indeterminate", 0);
+    assert_eval_eq("Quiet[Compile[{{x, _Real, 1}}, ArcTan[1/x]][{0., 1.}]] === "
+                   "{Indeterminate, ArcTan[1.]}", "True", 0);
+    assert_eval_eq("Quiet[Compile[{{x, _Real}}, x^0][0.]]", "Indeterminate", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, x^0][2.] === 1.", "True", 0);
+    assert_eval_eq("Check[Compile[{{x, _Real}}, x^0][0.], \"msg\"]", "\"msg\"", 0);
+    assert_eval_eq("Quiet[Compile[{{x, _Real, 1}}, x^0][{0., 1.}]] === {Indeterminate, 1.}", "True", 0);
+    /* through an inlined global callee */
+    assert_eval_eq("Module[{r}, w3$ = Compile[{{x, _Real}}, Log[x]]; "
+                   "r = Quiet[Compile[{{x, _Real}}, Im[w3$[x]]][-1.]]; Clear[w3$]; r === N[Pi]]", "True", 0);
+    /* a buffer big enough for worker threads: their flags reach the caller */
+    assert_eval_eq("Module[{v = Join[{0.}, Range[1., 300000.]]}, "
+                   "First[Quiet[Compile[{{x, _Real, 1}}, Exp[-1/x]][v]]]]", "Indeterminate", 0);
+    /* the finite case is untouched and still compiled */
+    assert_eval_eq("Compile[{{x, _Real}}, Exp[-1/x]][2.] === Exp[-0.5]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1512,6 +1544,7 @@ int main(void) {
     TEST(test_cf_total_bit_matches);
     TEST(test_cf_cse_does_not_hoist_faulting_branch_code);
     TEST(test_cf_loops_answer_interrupt);
+    TEST(test_cf_nonfinite_intermediate_falls_back);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

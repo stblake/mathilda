@@ -155,14 +155,21 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
             *out = unop(c, OP_ARG_I, a, CT_INT); return c->ok ? 1 : -1;
         }
         if (a.type != CT_COMPLEX) {
-            if (strcmp(h, "Im") == 0) { free_if_tmp(c, a); imm.r = 0.0; *out = emit_const(c, imm, CT_REAL); return c->ok ? 1 : -1; }
             /* Arg of a real is 0 or Pi, which the interpreter evaluates, so
              * widen and use the same opcode rather than bailing the whole body:
-             * carg(x + 0i) gives exactly 0 for x > 0 and Pi for x < 0. */
-            if (strcmp(h, "Arg") == 0) {
+             * carg(x + 0i) gives exactly 0 for x > 0 and Pi for x < 0.
+             *
+             * Im of a real is 0., but it is computed the same way rather than
+             * emitted as the constant: the constant left the operand dead, so
+             * DCE deleted it, and with it the IEEE invalid flag its NaN raises
+             * -- Im[Log[x]] at -1. was 0. where the interpreter answers Pi,
+             * because the LOG_R that would have sent the call back to the
+             * interpreter never ran (compile_underflow.h). */
+            if (strcmp(h, "Arg") == 0 || strcmp(h, "Im") == 0) {
+                bool im = strcmp(h, "Im") == 0;
                 coerce(c, &a, CT_COMPLEX);
                 if (!c->ok) return -1;
-                *out = unop(c, OP_ARG_C, a, CT_REAL);
+                *out = unop(c, im ? OP_IM_C : OP_ARG_C, a, CT_REAL);
                 return c->ok ? 1 : -1;
             }
             *out = a; return c->ok ? 1 : -1;   /* Re/Conjugate of real = itself */

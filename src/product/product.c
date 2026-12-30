@@ -284,9 +284,33 @@ static Expr* fold_times_range(Expr** terms, size_t count) {
                                            (Expr*[]){ left, right }, 2));
 }
 
+/* Every factor a machine number: the splitting above buys nothing (each
+ * multiply is O(1)) and changes the rounding -- Product[1. + 1/i, {i, 40}]
+ * was 40.99999999999999 here, 41.000000000000014 from the compiled loop that
+ * answers the same Product when automatic compilation is on, and from
+ * Times @@ Table[...].  One flat Times multiplies in index order, as the
+ * compiled loop does, so the two surfaces agree bit for bit. */
+static bool all_machine_numbers(Expr* const* terms, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        const Expr* t = terms[i];
+        if (t->type == EXPR_REAL) continue;
+        if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL
+            && t->data.function.head->data.symbol.name == SYM_Complex
+            && t->data.function.arg_count == 2
+            && t->data.function.args[0]->type == EXPR_REAL
+            && t->data.function.args[1]->type == EXPR_REAL) continue;
+        return false;
+    }
+    return true;
+}
+
 static Expr* fold_times(Expr** terms, size_t count) {
     if (count == 0) { free(terms); return expr_new_integer(1); }
-    Expr* r = fold_times_range(terms, count);
+    Expr* r;
+    if (count > FOLD_TIMES_LEAF && all_machine_numbers(terms, count))
+        r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), terms, count));
+    else
+        r = fold_times_range(terms, count);
     free(terms);
     return r;
 }
@@ -598,17 +622,17 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
         Expr* spec = expr_new_function(expr_new_symbol(SYM_List), spec_args, nspec);
         Expr* whole_args[2] = { expr_copy(f), spec };
         Expr* whole = expr_new_function(expr_new_symbol(SYM_Product), whole_args, 2);
-        cvm_underflow_clear();
+        cvm_fpflags_clear();
         Expr* total = autocompile_eval_closed(whole);
         expr_free(whole);
         /* Any underflow in the compiled product: the interpreter answers (S6). */
-        if (total && cvm_underflowed()) { expr_free(total); return NULL; }
+        if (total && cvm_fpflags_raised()) { expr_free(total); return NULL; }
         return total;
     }
 
     AutoCompiled* ac = autocompile_new(f, (const Expr* const*)&s->var, 1);
     if (!ac) return NULL;
-    cvm_underflow_clear();
+    cvm_fpflags_clear();
     double _Complex acc = 1.0;
     double val = min_val;
     int64_t count = 0;
@@ -628,7 +652,7 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
      * product its relative accuracy (Product[1.*^-100, {i, 5}] was 0.): the
      * interpreter keeps such values at machine precision in MPFR instead
      * (numeric-tower review S6). */
-    if (cvm_underflowed()) return NULL;
+    if (cvm_fpflags_raised()) return NULL;
     double re = creal(acc), im = cimag(acc);
     if (!isfinite(re) || !isfinite(im)) return NULL;
     return im == 0.0 ? expr_new_real(re)

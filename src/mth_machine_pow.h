@@ -173,10 +173,22 @@ static inline unsigned mth_powi_dd_order(int64_t n) {
     return 0;
 }
 
+/* 0.^0 is Indeterminate, not libm's 1: a NaN that RAISES the IEEE invalid
+ * flag, so a compiled run that computed it -- Compile'd x^0, a numloop
+ * Map[#^0 &, ...], Table[x^0, {x, 0., 1.}] -- is handed to the interpreter,
+ * which answers Indeterminate with Power::indet (compile/compile_underflow.h).
+ * Before, the literal exponent 0 gave 1. on every compiled surface.  The
+ * interpreter's own callers test for 0^0 first and never reach this.
+ * `volatile` keeps the division (and its flag) at run time. */
+static inline double mth_pow_zero_zero(void) {
+    volatile double z = 0.0;
+    return z / z;
+}
+
 /* x^n for a machine real x and an integer n. */
 static inline double mth_powi_machine(double x, int64_t n) {
     switch (n) {
-        case 0:  return 1.0;
+        case 0:  return x == 0.0 ? mth_pow_zero_zero() : 1.0;
         case 1:  return x;
         case 2:  return x * x;
         case -1: return 1.0 / x;
@@ -204,7 +216,7 @@ static inline double mth_pow_machine(double x, double y) {
 static inline void mth_powi_machine_array(const double* in, double* out, size_t len, int64_t n) {
     size_t k;
     switch (n) {
-        case 0:  for (k = 0; k < len; k++) out[k] = 1.0;                    return;
+        case 0:  for (k = 0; k < len; k++) out[k] = in[k] == 0.0 ? mth_pow_zero_zero() : 1.0; return;
         case 1:  for (k = 0; k < len; k++) out[k] = in[k];                  return;
         case 2:  for (k = 0; k < len; k++) { double t = in[k]; out[k] = t * t; } return;
         case -1: for (k = 0; k < len; k++) out[k] = 1.0 / in[k];            return;

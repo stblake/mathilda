@@ -404,6 +404,25 @@ static bool fold_op(unsigned op, Slot a, Slot b, Slot imm, Slot* out) {
             break;
         default: return false;
     }
+    /* Never fold to an infinity or NaN.  At run time the operation raises the
+     * IEEE flag that hands the call to the interpreter (compile_underflow.h);
+     * a folded constant raises nothing, so a later op that absorbs it
+     * (Exp[-inf] = 0.) would return a finite answer the interpreter never
+     * gives.  Leaving the instruction in place keeps the flag. */
+    switch (op) {
+        case OP_I2C: case OP_R2C: case OP_ADD_C: case OP_SUB_C: case OP_MUL_C:
+        case OP_DIV_C: case OP_NEG_C: case OP_INV_C:
+            if (!isfinite(creal(r.z)) || !isfinite(cimag(r.z))) return false;
+            break;
+        case OP_I2R: case OP_ADD_R: case OP_SUB_R: case OP_MUL_R: case OP_DIV_R:
+        case OP_NEG_R: case OP_INV_R: case OP_SQRT_R: case OP_EXP_R: case OP_LOG_R:
+        case OP_SIN_R: case OP_COS_R: case OP_ABS_R: case OP_MAX_R: case OP_MIN_R:
+        case OP_ADD_RK: case OP_SUB_RK: case OP_SUB_KR: case OP_MUL_RK:
+        case OP_DIV_RK: case OP_DIV_KR: case OP_POWI_R:
+            if (!isfinite(r.r)) return false;
+            break;
+        default: break;                      /* integer / boolean results */
+    }
     *out = r;
     return true;
 }

@@ -748,6 +748,21 @@ void test_table_array_row_no_leak(void) {
     assert_eval_leak_free("Table[{Sin[x], {x, 2 x}}, {x, 0., 2., 0.25}]");
 }
 
+/* Auto-compiled Table / Product answer as the interpreter does when an
+ * intermediate goes non-finite (x^0 at 0., Exp[-1/x] at 0.), and an
+ * all-machine Product multiplies in index order on both surfaces (the
+ * interpreter's binary splitting rounded differently:
+ * Product[1. + 1/i, {i, 40}] was 40.99999999999999 vs 41.000000000000014). */
+static void test_nonfinite_and_product_order_parity(void) {
+    ac_int_same("Quiet[Table[x^0, {x, 0., 3.}]]");
+    ac_int_same("Quiet[Table[Exp[-1/x], {x, 0., 2.}]]");
+    ac_int_same("Quiet[Table[Exp[-1./i], {i, 0, 40}]]");
+    ac_int_same("Product[1. + 1/i, {i, 1, 40}]");
+    ac_int_same("Product[1. + 1/i^2, {i, 1, 500}]");
+    ac_int_same("Product[1. + I/i, {i, 1, 60}]");
+    assert_eval_eq("Quiet[Table[x^0, {x, 0., 1.}]] === {Indeterminate, 1.}", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -757,6 +772,7 @@ int main(void) {
     TEST(test_plot_complex_excluded);
     TEST(test_plot3d_parity);
     TEST(test_table_exact_untouched);
+    TEST(test_nonfinite_and_product_order_parity);
     TEST(test_table_real_parity);
     TEST(test_table_result_type_preserved);
     TEST(test_table_nested_folds_outer_var);

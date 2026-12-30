@@ -1011,16 +1011,16 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
                 double av[CF_APPLY_STACK_ARGS], o;
                 if (nargs <= CF_APPLY_STACK_ARGS) {
                     for (size_t i = 0; i < nargs; i++) av[i] = cv[i].v.r;
-                    cvm_underflow_clear();
+                    cvm_fpflags_clear();
                     bool ok = compiled_eval_real(cf->prog, av, &o)
-                              && !cvm_underflowed() && !cvm_subnormal(o);   /* C3/E9 */
+                              && !cvm_fpflags_raised() && !cvm_subnormal(o);   /* C3/E9 */
                     CF_RELEASE_PACKED();
                     free(heap);
                     return ok ? expr_new_real(o) : cf_fallback(cf, args, nargs);
                 }
             }
             CompileValue out;
-            cvm_underflow_clear();
+            cvm_fpflags_clear();
             /* A program that mutates a list runs inside this frame as well as
              * compiled_eval's own: a result declined BELOW (underflow, a
              * degenerate entry) is re-answered by the interpreter, which must
@@ -1033,7 +1033,7 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
              * at 1.*^-200 was 0. where the interpreter gives 1.*10^-400.
              * Array results are covered by the buffer kernels' own decline. */
             if (cv_ok && (out.type == CT_REAL || out.type == CT_COMPLEX)) {
-                bool under = cvm_underflowed()
+                bool under = cvm_fpflags_raised()
                     || (out.type == CT_REAL && cvm_subnormal(out.v.r))
                     || (out.type == CT_COMPLEX && (cvm_subnormal(creal(out.v.z))
                                                    || cvm_subnormal(cimag(out.v.z))));
@@ -1054,7 +1054,7 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
                  * returned {nan - 1.5708 I, 4.95177}.  The underflow flag stays
                  * a real-array test, as before. */
                 bool cplx = ndt_is_complex(out.v.a->data.ndarray.dtype);
-                if ((!cplx && cvm_underflowed()) || ndred_result_degenerate(out.v.a)) {
+                if ((!cplx && cvm_fpflags_raised()) || ndred_result_degenerate(out.v.a)) {
                     expr_free(out.v.a);
                     cv_ok = false;
                 }

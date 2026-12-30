@@ -25,9 +25,9 @@ static bool table_ac_real(const AutoCompiled* ac, const double* xs, double* out)
     return autocompiled_eval_real(ac, xs, out) && !cvm_subnormal(*out);
 }
 static Expr* table_ac_boxed(const AutoCompiled* ac, const double* xs) {
-    cvm_underflow_clear();
+    cvm_fpflags_clear();
     Expr* e = autocompiled_eval_boxed(ac, xs);
-    if (e && (cvm_underflowed() || (e->type == EXPR_REAL && cvm_subnormal(e->data.real)))) {
+    if (e && (cvm_fpflags_raised() || (e->type == EXPR_REAL && cvm_subnormal(e->data.real)))) {
         expr_free(e);
         return NULL;
     }
@@ -841,12 +841,12 @@ static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t ima
         double* buf = NULL;
         Expr* packed = ndbuild_open_f64((int64_t)n, &buf);
         if (packed) {
-            cvm_underflow_clear();
+            cvm_fpflags_clear();
             for (; k < n; k++) {
                 int64_t iv = imin + (int64_t)k * di;   /* within [imin, imax]: no overflow */
                 if (!autocompiled_eval_real_i(ac, &iv, &buf[k]) || cvm_subnormal(buf[k])) break;
             }
-            if (k == n && cvm_underflowed()) k = 0;     /* redo the range element-wise */
+            if (k == n && cvm_fpflags_raised()) k = 0;     /* redo the range element-wise */
             if (k == n) {
                 mth_progress_pop(ptok);
                 autocompiled_free(ac);
@@ -864,9 +864,9 @@ static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t ima
     for (; k < n; k++) {
         mth_progress_step(ptok, (long)k);
         int64_t iv = imin + (int64_t)k * di;
-        cvm_underflow_clear();
+        cvm_fpflags_clear();
         Expr* e = autocompiled_eval_boxed_i(ac, &iv);
-        if (e && (cvm_underflowed() || (e->type == EXPR_REAL && cvm_subnormal(e->data.real)))) {
+        if (e && (cvm_fpflags_raised() || (e->type == EXPR_REAL && cvm_subnormal(e->data.real)))) {
             expr_free(e); e = NULL;
         }
         if (!e) {                                       /* this element: the interpreter */
@@ -1297,14 +1297,14 @@ Expr* builtin_table(Expr* res) {
             Expr* packed = overflow ? NULL : ndbuild_open_f64((int64_t)total, &buf);
             if (packed) {
                 size_t i = 0;
-                cvm_underflow_clear();
+                cvm_fpflags_clear();
                 while (i < total && table_ac_real(ac, &val, &buf[i])) {
                     i++;
                     val = iter_real_at(min_val, max_val, di_val, i);
                 }
                 /* An underflow anywhere in the buffer: abandon all of it and
                  * let the per-element path below redo the range (rare). */
-                if (i == total && cvm_underflowed()) {
+                if (i == total && cvm_fpflags_raised()) {
                     i = 0;
                 }
                 val = iter_real_at(min_val, max_val, di_val, i);

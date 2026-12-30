@@ -547,6 +547,16 @@ static void test_ndarray_plus_plain_list(void) {
     assert_eval_eq("NDArray[{1., 2.}] + x", "x + NDArray[{1.0, 2.0}]", 0);
 }
 
+/* A visible NDArray raised to 0 with a zero entry: the buffer cannot hold
+ * Indeterminate, so it is delisted -- as 1/NDArray[{0., 1.}] is -- rather than
+ * taken whole by the symbolic x^0 -> 1 identity (it answered the scalar 1). */
+static void test_ndarray_power_zero_exponent(void) {
+    assert_eval_eq("Quiet[Power[NDArray[{0., 1.}], 0]] === {Indeterminate, 1.}", "True", 0);
+    assert_eval_eq("Quiet[Power[NDArray[{0., 1.}], 0.]] === {Indeterminate, 1.}", "True", 0);
+    assert_eval_eq("Quiet[Power[NDArray[{0, 1}, DataType -> \"int64\"], 0]] === {Indeterminate, 1}", "True", 0);
+    assert_eval_eq("Power[NDArray[{2., 1.}], 0] === NDArray[{1., 1.}]", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -604,6 +614,7 @@ int main() {
     TEST(test_ndarray_scalar_broadcast_times);
 
     TEST(test_ndarray_power_scalar);
+    TEST(test_ndarray_power_zero_exponent);
     TEST(test_ndarray_power_complex_exact);
     TEST(test_ndarray_power_elementwise_and_scalar_base);
 

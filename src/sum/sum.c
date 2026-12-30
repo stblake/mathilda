@@ -626,14 +626,14 @@ static Expr* sum_try_compiled(Expr* f, const IterSpec* s,
         Expr* spec = expr_new_function(expr_new_symbol(SYM_List), spec_args, nspec);
         Expr* whole_args[2] = { expr_copy(f), spec };
         Expr* whole = expr_new_function(expr_new_symbol(SYM_Sum), whole_args, 2);
-        cvm_underflow_clear();
+        cvm_fpflags_clear();
         Expr* total = autocompile_eval_closed(whole);   /* NULL unless CT_REAL/CT_COMPLEX */
         expr_free(whole);
         /* An underflowed term matters only when the sum itself is that small
          * (S6; see the accumulating loop below for the bound). The term count
          * is not known here, so the bound uses 2^64 DBL_MIN, past any count a
          * compiled loop runs. */
-        if (total && cvm_underflowed()) {
+        if (total && cvm_fpflags_raised()) {
             double tr = 0.0, ti = 0.0;
             Expr *re, *im;
             if (total->type == EXPR_REAL) tr = total->data.real;
@@ -648,7 +648,7 @@ static Expr* sum_try_compiled(Expr* f, const IterSpec* s,
     /* Strategy B: compile the body as f(i), accumulate the machine terms in C. */
     AutoCompiled* ac = autocompile_new(f, (const Expr* const*)&s->var, 1);
     if (!ac) return NULL;   /* body outside the compilable subset → enumerate */
-    cvm_underflow_clear();
+    cvm_fpflags_clear();
     double _Complex acc = 0.0;
     double val = min_val;
     int64_t count = 0;
@@ -673,7 +673,7 @@ static Expr* sum_try_compiled(Expr* f, const IterSpec* s,
      * the terms at machine precision in MPFR (numeric-tower review S6). A
      * tail of underflowing terms under a normal sum (Sum[Exp[-k], ...]) stays
      * on the compiled path. */
-    if (cvm_underflowed()
+    if (cvm_fpflags_raised()
         && hypot(re, im) < 0x1p53 * (double)(count ? count : 1) * DBL_MIN) return NULL;
     return im == 0.0 ? expr_new_real(re)
                      : make_complex(expr_new_real(re), expr_new_real(im));

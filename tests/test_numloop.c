@@ -700,12 +700,33 @@ static void test_fold_rows_and_vectors(void) {
                 "RandomReal[1, 10^4]]]", "True");
 }
 
+/* An infinity or NaN made inside a step and then absorbed (Exp[-1/x] at 0.
+ * is Exp[-inf] = 0.; 0.^0 was 1.) gave a finite answer where the interpreter
+ * answers Indeterminate.  The IEEE divide-by-zero / invalid flags now decline
+ * the run before its writeback, so the interpreter answers -- value AND
+ * message (Check takes its branch). */
+static void test_nonfinite_intermediate_declines(void) {
+    same_full("Quiet[Map[Exp[-1/#] &, {0., 1., -1., 2.}]]");
+    same_full("Quiet[Map[ArcTan[1/#] &, {0., 1., 2., 3.}]]");
+    same_full("Quiet[Map[#^0 &, {0., 1., 2., 3.}]]");
+    same_full("Quiet[Nest[#^0 &, 0., 1]]");
+    same_full("Quiet[FoldList[#1 + #2^0 &, 0., {0., 1., 2., 3.}]]");
+    same_full("Quiet[NestList[Tanh[1/#] &, 0., 2]]");
+    same_full("Module[{s = 0.}, Quiet[Do[s += Exp[-1/(i - 1.)], {i, 3}]]; s]");
+    same_full("Module[{s = 0., i}, Quiet[For[i = 0, i < 3, i++, s += Erf[1/(i + 0.)]]]; s]");
+    assert_eval_eq("Map[Exp[-1/#] &, {0., 1., 2., 3.}] // Quiet // First", "Indeterminate", 0);
+    assert_eval_eq("Check[Map[#^0 &, {0., 1., 2., 3.}], \"msg\"]", "\"msg\"", 0);
+    /* the ordinary case still takes the fast path */
+    takes_fast_path("s = 0.", "s += Exp[-1/2.]", 10);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     /* Differential (bit-identical fast vs interpreted) */
     TEST(test_fold_rows_and_vectors);
+    TEST(test_nonfinite_intermediate_declines);
     TEST(test_diff_nest_logistic);
     TEST(test_diff_nest_cos);
     TEST(test_diff_nest_real_seed_pow);
