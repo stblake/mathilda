@@ -113,6 +113,28 @@ static bool rp_nonzero_number(const Expr* c, const RpList* P) {
     return zero_test_decide(c) == ZERO_TEST_FALSE;
 }
 
+/* Does `e` hold a non-real constant (I, Complex[re, im])? */
+static bool rp_has_complex(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_I;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (rp_head(e, SYM_Complex)) return true;
+    if (rp_has_complex(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rp_has_complex(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Does `e` keep a Re / Im / Abs / Arg / Conjugate that ComplexExpand left? */
+static bool rp_has_part_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (rp_head(e, SYM_Re) || rp_head(e, SYM_Im) || rp_head(e, SYM_Abs)
+        || rp_head(e, SYM_Arg) || rp_head(e, SYM_Conjugate)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rp_has_part_head(e->data.function.args[i])) return true;
+    return false;
+}
+
 /* ---- Conditions on the parameters ------------------------------------------ */
 
 /* `cond` (owned) reduced over the parameters `plist` and the Reals; the
@@ -316,6 +338,57 @@ static bool rp_conj(const RConj* c, const Expr* x, RpList* out) {
     if (!rp_mentions(p, x)) return false;
     if (!rp_true(rp_ev(rp_fn2(SYM_PolynomialQ, expr_copy((Expr*)p), expr_copy((Expr*)x)))))
         return false;
+
+    /* A non-real constant (x - I a == 0, (x - a - I b)(x - a + I b) == 0): with
+     * x and every parameter real, p vanishes exactly where its real and
+     * imaginary parts both do.  The case tree below would hand back x == I a
+     * as a real solution. */
+    if (rp_has_complex(p)) {
+        if (at->nonconst_denom) return false;
+        Expr* re = rp_ev(rp_fn1(SYM_Expand, rp_fn1(SYM_ComplexExpand,
+                                rp_fn1(SYM_Re, expr_copy((Expr*)p)))));
+        Expr* im = rp_ev(rp_fn1(SYM_Expand, rp_fn1(SYM_ComplexExpand,
+                                rp_fn1(SYM_Im, expr_copy((Expr*)p)))));
+        bool ok = !rp_has_complex(re) && !rp_has_complex(im)
+               && !rp_has_part_head(re) && !rp_has_part_head(im);
+        Expr* X = NULL;
+        if (ok) {
+            /* the part free of x is a condition on the parameters beside the
+             * other part's reduction; otherwise both equations together */
+            bool rx = rp_mentions(re, x), ix = rp_mentions(im, x);
+            Expr* stmt;
+            if (rx && ix)
+                stmt = rp_fn2(SYM_And, rp_fn2(SYM_Equal, expr_copy(re), expr_new_integer(0)),
+                              rp_fn2(SYM_Equal, expr_copy(im), expr_new_integer(0)));
+            else
+                stmt = rp_fn2(SYM_Equal, expr_copy(rx ? re : im), expr_new_integer(0));
+            mth_msg_suppress_push();
+            X = rp_ev(rp_fn3(SYM_Reduce, stmt, expr_copy((Expr*)x), expr_new_symbol(SYM_Reals)));
+            mth_msg_suppress_pop();
+            if (rp_head(X, SYM_Reduce) || eval_is_inflight_unwind(X)) { expr_free(X); X = NULL; }
+            else if (!(rx && ix) && (rx || ix)) {
+                const Expr* sp = rx ? im : re;
+                RpList S = { NULL, 0, 0 };
+                bool sbad = false, fail = false;
+                rp_collect(sp, x, &S, &sbad);
+                Expr* side = rp_fn2(SYM_Equal, expr_copy((Expr*)sp), expr_new_integer(0));
+                if (!sbad && S.n > 0) {
+                    Expr* sl = expr_new_function(expr_new_symbol(SYM_List), S.e, S.n);
+                    free(S.e);
+                    S.e = NULL; S.n = S.cap = 0;
+                    side = rp_reduce_cond(side, sl, &fail);
+                    expr_free(sl);
+                }
+                rp_list_free(&S);
+                if (fail) { expr_free(side); expr_free(X); X = NULL; }
+                else X = rp_ev(rp_fn2(SYM_And, side, X));
+            }
+        }
+        expr_free(re); expr_free(im);
+        if (!X) return false;
+        rp_push(out, X);
+        return true;
+    }
 
     /* A product is zero where a factor is: p = x ((a - 1) x^2 + a) is the
      * union of x == 0 and the quadratic, each reduced on its own. */

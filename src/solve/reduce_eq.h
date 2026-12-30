@@ -90,4 +90,30 @@ Expr* reduce_reals_rhs_assumption(const Expr* eq, const Expr* var);
 Expr* reduce_collapse_reals_assuming(Expr* sols, bool families_only,
                                      const Expr* assume);
 
+/* Solve's realness decision for a value `v` with free parameters over the
+ * Reals (every parameter real): 1 real, 0 never real, 2 real exactly where
+ * *cond_out (owned, reduced over the parameters) holds, -1 undecided.  Unlike
+ * reduce_value_reality it drops measure-zero exclusions (b != 0), decides a
+ * value with an explicit I by its ComplexExpand imaginary part (I a is real
+ * only where a == 0), and cross-checks a negative or conditional verdict at
+ * sample points, declining (-1) on any disagreement.  -1 for a value without
+ * parameters. */
+int reduce_value_reality_generic(const Expr* v, Expr** cond_out);
+
+/* Solve's parametric Reals pass over the rule list `sols` (consumed): each
+ * row whose values carry parameters is dropped when it is never real, or real
+ * only on a measure-zero set of parameter values, and otherwise kept with its
+ * reality condition (conjoined with the row's own condition and with
+ * `constraint`, the statement's parameter-only conjuncts, borrowed, may be
+ * NULL) as a ConditionalExpression on every value of the row.  A condition
+ * that the assumptions `assume` (borrowed, may be NULL) imply is dropped, one
+ * they contradict drops the row, and one that fails only on a measure-zero set
+ * is dropped.  Rows of a periodic family (mentioning `fam_head`) and values of
+ * undecided reality are left as they are.  Returns the new list. */
+Expr* reduce_reals_param_rows(Expr* sols, const Expr* assume, const Expr* constraint,
+                              const char* fam_head);
+
+/* Registers the pass's nesting counter with TimeConstrained's unwind. */
+void reduce_eq_init(void);
+
 #endif /* REDUCE_EQ_H */

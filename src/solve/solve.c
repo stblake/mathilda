@@ -67,6 +67,7 @@ typedef struct {
     Expr* dom;             /* borrowed; default = NULL ( = Complexes) */
     Expr* modulus;         /* borrowed; rhs of Modulus -> p, else NULL  */
     bool  verify_on;       /* VerifySolutions -> True                   */
+    Expr* assumptions;     /* borrowed; rhs of Assumptions -> a, else NULL */
 } SolveOpts;
 
 /* Recognised Solve option-name symbols. */
@@ -144,8 +145,13 @@ static void apply_option(const Expr* rule, SolveOpts* opts) {
         opts->verify_on = is_true(rhs);
         return;
     }
-    /* Assumptions / Method: parsed but not yet wired into the
-     * polynomial specialist. */
+    if (name == SYM_Assumptions) {
+        /* Decides the parametric conditions over the Reals (the pass at the
+         * Reals funnel); the default is $Assumptions. */
+        opts->assumptions = (Expr*)rhs;
+        return;
+    }
+    /* Method: parsed but not yet wired into the polynomial specialist. */
 }
 
 /* Warn once per distinct unevaluated form that the second argument
@@ -2135,6 +2141,65 @@ static Expr* solve_with_elimination(Expr* res, size_t pos_end) {
     return out;
 }
 
+/* ---- Parameter-only conjuncts over the Reals ---------------------------- */
+
+/* Nesting depth of the parameter-constraint pre-pass: the inner Solve on the
+ * rest of the statement must not split again. */
+static int g_solve_paramcons_depth = 0;
+
+/* A relation free of every variable (a > 1, 0 < a < 2, a != 0, a in Reals)
+ * with at least one free symbol: a condition on the parameters. */
+static bool is_param_constraint(const Expr* c, const Expr* vars) {
+    if (!(head_is(c, SYM_Less) || head_is(c, SYM_Greater) || head_is(c, SYM_LessEqual)
+          || head_is(c, SYM_GreaterEqual) || head_is(c, SYM_Inequality)
+          || head_is(c, SYM_Unequal) || head_is(c, SYM_Element)))
+        return false;
+    if (mentions_any_solve_var(c, vars)) return false;
+    return has_free_parameter(c, vars);
+}
+
+/* Split the conjunction `expr` (an And or a List, borrowed) into its
+ * parameter-only conjuncts (*cons, owned, an And or a single relation) and the
+ * rest (*rest, owned, of the same head, or the single remaining conjunct).
+ * False, with nothing allocated, when there is no such conjunct or nothing
+ * else. */
+static bool split_param_constraints(const Expr* expr, const Expr* vars,
+                                    Expr** rest, Expr** cons) {
+    *rest = NULL; *cons = NULL;
+    if (!head_is(expr, SYM_And) && !head_is(expr, SYM_List)) return false;
+    size_t n = expr->data.function.arg_count, nc = 0;
+    for (size_t i = 0; i < n; i++)
+        if (is_param_constraint(expr->data.function.args[i], vars)) nc++;
+    if (nc == 0 || nc == n) return false;
+    Expr** cs = (Expr**)malloc(nc * sizeof(Expr*));
+    Expr** rs = (Expr**)malloc((n - nc) * sizeof(Expr*));
+    size_t ic = 0, ir = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* c = expr->data.function.args[i];
+        if (is_param_constraint(c, vars)) cs[ic++] = expr_copy(c);
+        else                              rs[ir++] = expr_copy(c);
+    }
+    *cons = nc == 1 ? cs[0] : eval_and_free(expr_new_function(expr_new_symbol(SYM_And), cs, nc));
+    *rest = ir == 1 ? rs[0]
+          : expr_new_function(expr_copy(expr->data.function.head), rs, ir);
+    free(cs);
+    free(rs);
+    return true;
+}
+
+/* The assumptions deciding Solve's parametric Reals conditions (owned, NULL
+ * for none): the Assumptions option, else $Assumptions; True is none. */
+static Expr* solve_effective_assumptions(const Expr* opt) {
+    Expr* a = opt ? expr_copy((Expr*)opt)
+                  : eval_and_free(expr_new_symbol("$Assumptions"));
+    if (!a || (a->type == EXPR_SYMBOL && (a->data.symbol.name == SYM_True
+               || strcmp(a->data.symbol.name, "$Assumptions") == 0))) {
+        expr_free(a);
+        return NULL;
+    }
+    return a;
+}
+
 /* ---- Piecewise heads via Reduce ---------------------------------------- */
 
 /* Nesting depth of solve_piecewise_via_reduce: Reduce over the Integers itself
@@ -3089,7 +3154,8 @@ static Expr* builtin_solve_impl(Expr* res) {
         { true, intern_symbol("C") },    /* inv: enabled, param_head */
         NULL,                            /* dom */
         NULL,                            /* modulus */
-        false                            /* verify_on */
+        false,                           /* verify_on */
+        NULL                             /* assumptions */
     };
     for (size_t i = pos_end; i < argc; i++) {
         Expr* a = res->data.function.args[i];
@@ -3345,6 +3411,7 @@ static Expr* builtin_solve_impl(Expr* res) {
     Expr* out = NULL;
     Expr* verify_eq = NULL;   /* owned copy of the equation for VerifySolutions */
     Expr* reals_assume = NULL; /* Reals: the parameter condition the equation forces */
+    Expr* param_constraint = NULL; /* Reals: the statement's parameter-only conjuncts */
     bool integer_prepass_used = false;  /* solveint returned a (possibly empty) answer */
     bool lone_multivar_int_eq = false;  /* Integers + lone Equal in >= 2 vars */
     bool int_has_params = false;        /* Integers + a free parameter symbol */
@@ -3428,6 +3495,38 @@ static Expr* builtin_solve_impl(Expr* res) {
          * solve_finish). */
         lone_multivar_int_eq = is_single_multivar_equation(expr, vars);
         int_has_params = has_free_parameter(expr, vars);
+    }
+
+    /* Parameter-only conjuncts over the Reals (Solve[x^2 == a && a > 1, x,
+     * Reals]): the rest is solved alone and the conjuncts become a condition
+     * of every solution, decided with the reality conditions at the Reals
+     * funnel (the reference's ConditionalExpression[+-Sqrt[a], a > 1]).  No
+     * specialist accepts a relation free of the variables, so these stayed
+     * unevaluated. */
+    if (dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals
+        && g_solve_paramcons_depth == 0) {
+        Expr* rest = NULL;
+        if (split_param_constraints(expr, vars, &rest, &param_constraint)) {
+            size_t nopt = argc - pos_end;
+            Expr** ca = (Expr**)malloc((3 + nopt) * sizeof(Expr*));
+            ca[0] = rest;
+            ca[1] = expr_copy(vars);
+            ca[2] = expr_copy(dom);
+            for (size_t i = 0; i < nopt; i++) ca[3 + i] = expr_copy(res->data.function.args[pos_end + i]);
+            Expr* call = expr_new_function(expr_new_symbol(SYM_Solve), ca, 3 + nopt);
+            free(ca);
+            g_solve_paramcons_depth++;
+            Expr* r = eval_and_free(call);
+            g_solve_paramcons_depth--;
+            if (head_is(r, SYM_List)) {
+                expr_free(expr);
+                out = r;
+                goto solve_finish;
+            }
+            expr_free(r);
+            expr_free(param_constraint);
+            param_constraint = NULL;
+        }
     }
 
     /* One equation with a periodic family of solutions, and side relations
@@ -3744,6 +3843,22 @@ solve_finish:
     expr_free(reals_assume);
     reals_assume = NULL;
 
+    /* Over the Reals every parameter is real, and a value with parameters is
+     * real for all, some or none of their values: drop a row that is never
+     * real (Solve[(x - a)^2 + 1 == 0, x, Reals] gave the roots a +- I, and
+     * Integrate read them as poles), condition one that is real only somewhere
+     * (Solve[x^2 == a, x, Reals] is ConditionalExpression[+-Sqrt[a], a >= 0]),
+     * under the assumptions (Assumptions, else $Assumptions) and the
+     * statement's parameter-only conjuncts. */
+    if (out && dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals
+        && head_is(out, SYM_List)) {
+        Expr* assume = solve_effective_assumptions(opts.assumptions);
+        out = reduce_reals_param_rows(out, assume, param_constraint, opts.inv.param_head);
+        expr_free(assume);
+    }
+    expr_free(param_constraint);
+    param_constraint = NULL;
+
     /* Integers-domain: additionally drop any binding to a provably-non-integer
      * value.  The dedicated integer solver already emits only integers, so this
      * mainly backstops the fall-through polynomial path (e.g. Solve[2 x == 3,
@@ -3829,6 +3944,7 @@ void solve_init(void) {
     roots_init();
     tc_register_unwind_counter(&g_solve_depth);
     tc_register_unwind_counter(&g_solve_piecewise_depth);
+    tc_register_unwind_counter(&g_solve_paramcons_depth);
     tc_register_unwind_counter(&g_solve_principal);
     SymbolDef* def = symtab_get_def("Solve");
     if (def) def->attributes |= ATTR_PROTECTED;

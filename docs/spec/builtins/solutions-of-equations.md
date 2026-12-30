@@ -96,6 +96,56 @@ other variables keep the domain of the call.
   Groebner path declines any system with an irrational constant, such as
   `Solve[{u == Sqrt[2], u^3 == x}, {x, u}]`.
 
+**Parameters over the Reals (`src/solve/reduce_eq.c`, `reduce_reals_param_rows`).**
+Over the Reals every parameter is real, as in the reference, so a solution with
+parameters is real for all, some or none of their values, and Solve says which.
+A pass at the Reals funnel decides each row:
+- **Never real: dropped.** `Solve[(x - a)^2 + 1 == 0, x, Reals]`,
+  `Solve[x^2 + a^2 + 1 == 0, x, Reals]`, `Solve[x == I + a, x, Reals]` and
+  `Solve[x - I a == 0, x, Reals]` are `{}`. Before, they returned `a +- I`,
+  `+-Sqrt[-1 - a^2]`, `I + a` and `I a`, and definite `Integrate` read the
+  roots as poles inside the interval: `Integrate[1/((x - a)^2 + 1), {x, 0, 1},
+  Assumptions -> Element[a, Reals]]` claimed divergence.
+- **Real on a region: kept with the condition.** `Solve[x^2 == a, x, Reals]` is
+  `{{x -> ConditionalExpression[-Sqrt[a], a >= 0]}, ...}`,
+  `Solve[x^2 + b x + c == 0, x, Reals]` carries `c <= b^2/4`, and a root of a
+  cubic in one parameter carries the region where it exists
+  (`Solve[x^3 - 3 x + a == 0, x, Reals]`: `Root[..., 1]` plain, `Root[..., 2]`
+  and `Root[..., 3]` with `-2 < a < 2`, from Reduce's cylindrical
+  decomposition). The condition is exact, so a boundary point stays in it
+  (`a >= 0`, where the reference writes the generic `a > 0`).
+- **Generic, as Solve always is.** A root real only on a measure-zero set of
+  parameter values (`I a`, real only at `a == 0`) is dropped; a condition that
+  fails only on such a set (`a < 0 || a > 0`) and an exclusion `b != 0` are left
+  out.
+- **Assumptions.** The `Assumptions` option, else `$Assumptions`, decides the
+  condition: one they imply is dropped, one they contradict drops the row.
+  `Solve[x^2 == a, x, Reals, Assumptions -> a > 1]` is `{{x -> -Sqrt[a]},
+  {x -> Sqrt[a]}}`; `Assuming[a > 0, Solve[x^2 + a == 0, x, Reals]]` is `{}`.
+- **Parameter-only conjuncts** are a condition of every solution:
+  `Solve[x^2 == a && a > 1, x, Reals]` is `ConditionalExpression[+-Sqrt[a], a > 1]`
+  and `Solve[x^2 == 4 && a > 0, x, Reals]` is `ConditionalExpression[+-2, a > 0]`
+  (both stayed unevaluated).
+- A value whose reality cannot be decided (a Root of a polynomial with several
+  parameters) is kept as it is. The decision is exact (the reality condition of
+  each radical, ComplexExpand's imaginary part for an explicit `I`, the real-root
+  count for a `Root`), and a negative or conditional verdict is cross-checked at
+  sample points; any disagreement keeps the row unchanged.
+
+The polynomial solver feeds the pass the real candidates only: an odd binomial
+of undecided sign gives the real root `Surd` (`Solve[x^3 == a, x, Reals]` is
+`{{x -> Surd[a, 3]}}`, not the principal `a^(1/3)`, which is not real for a
+negative `a`), an even one gives `+-a^(1/n)` (the roots `+-I a^(1/4)` of
+`x^4 == a` are real for no real `a`), and a quadratic's discriminant is expanded
+before its sign is read (`(x - a)^2 + 1` has discriminant `-4`). A corpus of 50
+parametric Reals cases, checked at real parameter points against `NSolve`, is in
+`tests/test_solve_radicals_reals.c` (8 passed before, 50 after).
+
+Over the Reals, Reduce reads a non-real constant the same way: `p == 0` holds
+exactly where its real and imaginary parts both vanish, so
+`Reduce[x - I a == 0, x, Reals]` is `a == 0 && x == 0` (it was `x == I a`) and
+`Reduce[(x - a - I b) (x - a + I b) == 0, x, Reals]` is `b == 0 && x == a`.
+
 **`Modulus -> 0`**, the registered default (`Options[Solve]`), is characteristic 0: the ordinary solve. It reached the modular solver, which declined, and the call stayed unevaluated.
 
 **Equations between lists (issue #161).** Every solver reads an equation
@@ -597,7 +647,8 @@ Attempts to solve an equation or system of equations for one or more variables.
     `Solve[x^2 - 6 x + 7 == 0, x]` is `{{x -> 3 - Sqrt[2]}, {x -> 3 + Sqrt[2]}}`
     (it was `(6 - 2 Sqrt[2])/2`), and an irreducible one keeps its denominator
     (`(5 - Sqrt[33])/2`).
-  - Quadratic in `Reals`: discriminant-aware.  Δ < 0 → no real roots;
+  - Quadratic in `Reals`: discriminant-aware (the discriminant is expanded
+    before its sign is read).  Δ < 0 → no real roots;
     Δ = 0 → the double root is emitted *twice* (multiplicity preserved
     in step with the `Complexes` path); Δ > 0 → two distinct real
     roots.
@@ -607,7 +658,8 @@ Attempts to solve an equation or system of equations for one or more variables.
     `−b/a < 0` -- the last case is the *real* `n`-th root, not the
     principal complex one that `Power[base, 1/n]` produces by default.
     Even-`n`: ±r with `−b/a > 0`, `0` with `−b/a == 0`, `{}` with
-    `−b/a < 0`.  Complex roots (no Reals constraint) are emitted as
+    `−b/a < 0`.  An undecided sign gives `Surd[−b/a, n]` for odd `n` and ±r
+    for even `n`, with the reality condition added at the Reals funnel.  Complex roots (no Reals constraint) are emitted as
     `r * (-1)^(2k/n)` for the principal radical `r = (-b/a)^(1/n)` and
     `k = 0..n-1`, then folded by `Power`'s rational-exponent canonicaliser
     so output matches the reference's standard form (e.g.

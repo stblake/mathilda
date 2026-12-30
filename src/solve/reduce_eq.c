@@ -8,11 +8,14 @@
  */
 #include "reduce_eq.h"
 
+#include "core.h"        /* tc_register_unwind_counter */
 #include "eval.h"
+#include "message.h"     /* mth_msg_suppress_push/pop */
 #include "reduce_logsum.h"
 #include "sym_names.h"
 #include "zero_test.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -374,6 +377,21 @@ static Expr* real_value_cond_rec(const Expr* e) {
         Expr* dom = k == 0 ? lo
                   : rc_fn2(SYM_And, lo, rc_fn2(SYM_Less, expr_copy((Expr*)u), expr_new_integer(0)));
         return rc_and(cu, dom);
+    }
+    if (n == 2 && h == SYM_Surd && e->data.function.args[1]->type == EXPR_INTEGER) {
+        /* The real root: real at every real argument for an odd index, at a
+         * non-negative one for an even index (and non-zero for a negative). */
+        int64_t k = e->data.function.args[1]->data.integer;
+        const Expr* u = e->data.function.args[0];
+        if (k == 0) return NULL;
+        Expr* cu = real_value_cond_rec(u);
+        if (!cu) return NULL;
+        if (k % 2 == 0)
+            cu = rc_and(cu, rc_fn2(k < 0 ? SYM_Greater : SYM_GreaterEqual,
+                                   expr_copy((Expr*)u), expr_new_integer(0)));
+        else if (k < 0)
+            cu = rc_and(cu, rc_fn2(SYM_Unequal, expr_copy((Expr*)u), expr_new_integer(0)));
+        return cu;
     }
     if (n != 1) return NULL;
 
@@ -1019,6 +1037,15 @@ Expr* reduce_collapse_reals_family_values(Expr* sols) {
     return collapse_reals_families(sols, true);
 }
 
+/* Nesting of Solve's parametric Reals pass (below): the Reduce calls it makes
+ * reach Solve over the Reals again (the cylindrical decomposition solves its
+ * specialisations), whose pass must then leave its rows as they are. */
+static int g_rp_pass_depth = 0;
+
+void reduce_eq_init(void) {
+    tc_register_unwind_counter(&g_rp_pass_depth);
+}
+
 Expr* reduce_collapse_reals_assuming(Expr* sols, bool families_only,
                                      const Expr* assume) {
     const Expr* saved = g_assume_real;
@@ -1233,4 +1260,555 @@ Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
     else { out = expr_new_function(expr_new_symbol(SYM_Or), terms, nt); free(terms); }
     /* Let the evaluator flatten / tidy the And/Or combination. */
     return eval_and_free(out);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Solve's parametric Reals pass                                      *
+ * ------------------------------------------------------------------ *
+ *
+ * Over the Reals every parameter is real.  A Solve value with parameters is
+ * then real for all, none, or some of their values, and Solve must say which:
+ * Solve[(x - a)^2 + 1 == 0, x, Reals] is {} (the roots a +- I are never
+ * real), Solve[x^2 == a, x, Reals] is ConditionalExpression[+-Sqrt[a], a >= 0],
+ * and a root that is real only on a measure-zero set of parameter values
+ * (I a, real only at a == 0) is dropped like any non-generic case. */
+
+/* A machine double for an exact or machine real number; false otherwise. */
+static bool rp_to_double(const Expr* e, double* out) {
+    if (!e) return false;
+    if (e->type == EXPR_INTEGER) { *out = (double)e->data.integer; return true; }
+    if (e->type == EXPR_REAL)    { *out = e->data.real; return true; }
+    if (is_head(e, SYM_Rational) && e->data.function.arg_count == 2
+        && e->data.function.args[0]->type == EXPR_INTEGER
+        && e->data.function.args[1]->type == EXPR_INTEGER
+        && e->data.function.args[1]->data.integer != 0) {
+        *out = (double)e->data.function.args[0]->data.integer
+             / (double)e->data.function.args[1]->data.integer;
+        return true;
+    }
+    return false;
+}
+
+/* The rules param_i -> sample point `k` (owned List), from a fixed table of
+ * rationals chosen away from the small integers where conditions such as
+ * a >= 0 or a^2 == 1 change. */
+static Expr* rp_sample_rules(Expr* const* ps, size_t np, int k) {
+    static const int64_t num[] = { 7, -11, 23, -3, 5, 13, -17 };
+    static const int64_t den[] = { 13, 7, 9, 10, 2, 11, 6 };
+    Expr** rs = (Expr**)malloc((np ? np : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < np; i++) {
+        size_t j = (i * 3 + (size_t)k) % 7;
+        rs[i] = rc_fn2(SYM_Rule, expr_copy(ps[i]),
+                       eval_and_free(rc_fn2(SYM_Rational, expr_new_integer(num[j]),
+                                            expr_new_integer(den[j]))));
+    }
+    Expr* L = expr_new_function(expr_new_symbol(SYM_List), rs, np);
+    free(rs);
+    return L;
+}
+
+/* `e` (borrowed) under the rules `pt` (borrowed), evaluated. */
+static Expr* rp_at(const Expr* e, const Expr* pt) {
+    return eval_and_free(rc_fn2(SYM_ReplaceAll, expr_copy((Expr*)e), expr_copy((Expr*)pt)));
+}
+
+/* Is v real at the sample point `pt`?  1 yes, 0 no, -1 unknown (not numeric,
+ * or an imaginary part too small to tell from rounding). */
+static int rp_sample_real(const Expr* v, const Expr* pt) {
+    Expr* at = rp_at(v, pt);
+    Expr* im = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
+        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Im), (Expr*[]){ expr_copy(at) }, 1) }, 1));
+    Expr* ab = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
+        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Abs), (Expr*[]){ at }, 1) }, 1));
+    double di = 0.0, da = 0.0;
+    int r = -1;
+    if (rp_to_double(im, &di) && rp_to_double(ab, &da) && isfinite(di) && isfinite(da)) {
+        double tol = 1e-9 * (1.0 + da);
+        if (fabs(di) == 0.0) r = 1;
+        else if (fabs(di) > tol) r = 0;
+    }
+    expr_free(im); expr_free(ab);
+    return r;
+}
+
+/* The truth of the condition `c` at `pt`: 1, 0, or -1 when undecided. */
+static int rp_sample_cond(const Expr* c, const Expr* pt) {
+    Expr* t = rp_at(c, pt);
+    int r = (t->type == EXPR_SYMBOL && t->data.symbol.name == SYM_True) ? 1
+          : (t->type == EXPR_SYMBOL && t->data.symbol.name == SYM_False) ? 0 : -1;
+    expr_free(t);
+    return r;
+}
+
+/* Does the expression contain a head that ComplexExpand leaves unresolved? */
+static bool rp_has_unresolved(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Re || n == SYM_Im || n == SYM_Arg || n == SYM_Abs
+            || n == SYM_Conjugate || n == SYM_Sign || n == SYM_Root) return true;
+    } else if (rp_has_unresolved(h)) {
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rp_has_unresolved(e->data.function.args[i])) return true;
+    return false;
+}
+
+static bool rp_is_sym(const Expr* e, const char* n) {
+    return e && e->type == EXPR_SYMBOL && e->data.symbol.name == n;
+}
+
+/* Reduce[c, params, Reals] under message suppression (owned); *unwind is set
+ * when an abort / timeout is in flight, and the result is then not usable. */
+static Expr* rp_reduce(const Expr* c, bool* unwind) {
+    mth_msg_suppress_push();
+    Expr* r = reduce_in_params(c);
+    mth_msg_suppress_pop();
+    if (eval_is_inflight_unwind(r)) *unwind = true;
+    return r;
+}
+
+/* Count the equations t == r in `e` (an Equal, or an Or of them); -1 when
+ * `e` is something else. */
+static int rp_count_points(const Expr* e, const Expr* t) {
+    if (is_head(e, SYM_Equal) && e->data.function.arg_count == 2
+        && expr_eq(e->data.function.args[0], t)) return 1;
+    if (is_head(e, SYM_Or)) {
+        int m = 0;
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            int k = rp_count_points(e->data.function.args[i], t);
+            if (k < 0) return -1;
+            m += k;
+        }
+        return m;
+    }
+    return -1;
+}
+
+static bool rp_measure_zero(const Expr* c);
+static bool rp_mentions_name(const Expr* e, const char* name);
+static Expr* rp_drop_measure_zero_disjuncts(Expr* c);
+static int64_t rp_leaf_count(const Expr* e);
+
+/* The reality of Root[f, k] with parameters in f: its real roots come first
+ * in Root's order, ascending, so Root[f, k] is real exactly where f has at
+ * least k real roots.  Reduce over the Reals (the one-parameter cylindrical
+ * decomposition of reduce_realparam.c) gives that count on each cell; the
+ * cells where it is at least k, less the measure-zero ones, are the
+ * condition.  1 / 0 / 2 (with *cond_out, unreduced) as for
+ * reduce_value_reality_generic, -1 when Reduce declines or answers in another
+ * shape. */
+static int rp_root_reality(const Expr* v, Expr** cond_out, bool* unwind) {
+    *cond_out = NULL;
+    if (!is_head(v, SYM_Root) || v->data.function.arg_count != 2
+        || v->data.function.args[1]->type != EXPR_INTEGER) return -1;
+    int64_t k = v->data.function.args[1]->data.integer;
+    if (k < 1) return -1;
+    Expr* t = expr_new_symbol("Solve`roott");
+    Expr* p = eval_and_free(expr_new_function(expr_copy(v->data.function.args[0]),
+                                              (Expr*[]){ expr_copy(t) }, 1));
+    Expr* eq = rc_fn2(SYM_Equal, p, expr_new_integer(0));
+    mth_msg_suppress_push();
+    Expr* red = eval_and_free(rc_fn3(SYM_Reduce, eq, expr_copy(t), expr_new_symbol(SYM_Reals)));
+    mth_msg_suppress_pop();
+    int verdict = -1;
+    if (eval_is_inflight_unwind(red)) {
+        *unwind = true;
+    } else if (rp_is_sym(red, SYM_False)) {
+        verdict = 0;
+    } else if (!is_head(red, SYM_Reduce)) {
+        const Expr* const* ds = is_head(red, SYM_Or) ? (const Expr* const*)red->data.function.args
+                                                     : (const Expr* const*)&red;
+        size_t nd = is_head(red, SYM_Or) ? red->data.function.arg_count : 1;
+        Expr** cs = (Expr**)malloc((nd ? nd : 1) * sizeof(Expr*));
+        size_t nc = 0;
+        bool ok = true;
+        for (size_t i = 0; i < nd && ok; i++) {
+            const Expr* d = ds[i];
+            /* cond && (t == r1 || ...), or a bare t == r (no condition) */
+            const Expr* pts = d;
+            Expr* cond = NULL;
+            if (is_head(d, SYM_And)) {
+                size_t na = d->data.function.arg_count, npts = 0;
+                Expr** cc = (Expr**)malloc(na * sizeof(Expr*));
+                size_t ncc = 0;
+                for (size_t j = 0; j < na; j++) {
+                    const Expr* c = d->data.function.args[j];
+                    if (rp_mentions_name(c, t->data.symbol.name)) { pts = c; npts++; }
+                    else cc[ncc++] = expr_copy((Expr*)c);
+                }
+                if (npts != 1) ok = false;
+                cond = ncc == 1 ? cc[0]
+                     : expr_new_function(expr_new_symbol(SYM_And), cc, ncc);
+                free(cc);
+            }
+            int m = ok ? rp_count_points(pts, t) : -1;
+            if (m < 0) ok = false;
+            if (ok && m >= k && !(cond && rp_measure_zero(cond)))
+                cs[nc++] = cond ? cond : expr_new_symbol(SYM_True);
+            else
+                expr_free(cond);
+        }
+        if (ok) {
+            if (nc == 0) verdict = 0;
+            else {
+                *cond_out = nc == 1 ? cs[0]
+                          : expr_new_function(expr_new_symbol(SYM_Or), cs, nc);
+                verdict = 2;
+            }
+        } else {
+            for (size_t i = 0; i < nc; i++) expr_free(cs[i]);
+        }
+        free(cs);
+    }
+    expr_free(red);
+    expr_free(t);
+    return verdict;
+}
+
+int reduce_value_reality_generic(const Expr* v, Expr** cond_out) {
+    *cond_out = NULL;
+    if (!has_free_symbol(v)) return -1;
+    bool unwind = false;
+    int verdict = -1;
+    Expr* cond = NULL;
+    Expr* rc = NULL;
+    if (is_head(v, SYM_Root)) {
+        verdict = rp_root_reality(v, &rc, &unwind);
+        if (unwind) { expr_free(rc); return -1; }
+        if (verdict != 2) { expr_free(rc); rc = NULL; }
+        if (verdict == -1) return -1;
+        if (verdict == 0) goto crosscheck;
+        /* rc: the condition, reduced below */
+    } else {
+        rc = real_value_cond_rec(v);
+    }
+    if (rc) {
+        /* Solve answers for generic parameter values: a measure-zero
+         * exclusion (b != 0 from a 1/b) is not part of the condition. */
+        rc = drop_unequal_conjuncts(eval_and_free(rc));
+        if (!rc) rc = expr_new_symbol(SYM_True);
+        if (rp_is_sym(rc, SYM_True))       verdict = 1;
+        else if (rp_is_sym(rc, SYM_False)) verdict = 0;
+        else {
+            Expr* red = rp_reduce(rc, &unwind);
+            if (unwind) { expr_free(red); expr_free(rc); return -1; }
+            if (is_head(red, SYM_Reduce)) { expr_free(red); cond = rc; rc = NULL; }
+            else {
+                if (!rp_is_sym(red, SYM_True) && !rp_is_sym(red, SYM_False)) {
+                    red = rp_drop_measure_zero_disjuncts(red);
+                    /* the reduced form may be only a longer restatement:
+                     * b^2 - 4 a c >= 0, not a < 0 && c >= b^2/(4 a) || ... */
+                    if (rp_leaf_count(rc) < rp_leaf_count(red)) {
+                        expr_free(red);
+                        red = expr_copy(rc);
+                    }
+                }
+                expr_free(rc); rc = NULL; cond = red;
+            }
+            if (rp_is_sym(cond, SYM_True))       { verdict = 1; expr_free(cond); cond = NULL; }
+            else if (rp_is_sym(cond, SYM_False)) { verdict = 0; expr_free(cond); cond = NULL; }
+            else verdict = 2;
+        }
+        expr_free(rc);
+    } else if (!is_head(v, SYM_Root)) {
+        /* An explicit I (or a head the exact condition does not know): with
+         * every parameter real, ComplexExpand gives the imaginary part, and
+         * the value is real exactly where it vanishes. */
+        Expr* im = eval_and_free(expr_new_function(expr_new_symbol(SYM_Together),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_ComplexExpand),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Im),
+                    (Expr*[]){ expr_copy((Expr*)v) }, 1) }, 1) }, 1));
+        if (!rp_has_unresolved(im) && !eval_is_inflight_unwind(im)) {
+            Expr* eq = eval_and_free(rc_fn2(SYM_Equal, expr_copy(im), expr_new_integer(0)));
+            if (rp_is_sym(eq, SYM_True) || zero_test_decide(im) == ZERO_TEST_TRUE) {
+                verdict = 1;
+            } else if (rp_is_sym(eq, SYM_False)) {
+                verdict = 0;                         /* I + a: Im is 1 */
+            } else {
+                Expr* red = rp_reduce(eq, &unwind);
+                if (unwind || is_head(red, SYM_Reduce)) expr_free(red);
+                else if (rp_is_sym(red, SYM_True))  { verdict = 1; expr_free(red); }
+                else if (rp_is_sym(red, SYM_False)) { verdict = 0; expr_free(red); }
+                else { verdict = 2; cond = red; }
+            }
+            expr_free(eq);
+        }
+        expr_free(im);
+    }
+crosscheck:
+    if (verdict == 0 || verdict == 2) {
+        /* The exact condition is sufficient by construction; that it is also
+         * necessary holds for the values Solve builds (a radical appears
+         * linearly), not for every expression (Sqrt[-1 - a^2] Sqrt[-2 - a^2]
+         * is real).  Cross-check it at sample points and decline on any
+         * disagreement. */
+        Expr** ps = NULL;
+        size_t np = 0;
+        free_symbols_rec(v, &ps, &np);
+        for (int k = 0; k < 5 && verdict != -1; k++) {
+            Expr* pt = rp_sample_rules(ps, np, k);
+            int s = rp_sample_real(v, pt);
+            int c = verdict == 0 ? 0 : rp_sample_cond(cond, pt);
+            if (s >= 0 && c >= 0 && s != c) verdict = -1;
+            expr_free(pt);
+        }
+        for (size_t i = 0; i < np; i++) expr_free(ps[i]);
+        free(ps);
+    }
+    if (verdict == 2) *cond_out = cond;
+    else expr_free(cond);
+    return verdict;
+}
+
+/* True when the reduced condition `c` holds only on a measure-zero set of
+ * parameter values: every disjunct carries an equation (a == 0,
+ * a == 1 && b > 0) or an integrality condition. */
+static bool rp_measure_zero(const Expr* c) {
+    if (!c) return false;
+    if (c->type == EXPR_SYMBOL) return c->data.symbol.name == SYM_False;
+    if (is_head(c, SYM_Equal)) return true;
+    if (is_head(c, SYM_Element) && c->data.function.arg_count == 2
+        && (rp_is_sym(c->data.function.args[1], SYM_Integers)
+            || rp_is_sym(c->data.function.args[1], SYM_Rationals))) return true;
+    if (is_head(c, SYM_And)) {
+        for (size_t i = 0; i < c->data.function.arg_count; i++)
+            if (rp_measure_zero(c->data.function.args[i])) return true;
+        return false;
+    }
+    if (is_head(c, SYM_Or)) {
+        for (size_t i = 0; i < c->data.function.arg_count; i++)
+            if (!rp_measure_zero(c->data.function.args[i])) return false;
+        return c->data.function.arg_count > 0;
+    }
+    return false;
+}
+
+/* Does `e` mention the symbol named `name` (a head or a leaf)? */
+static bool rp_mentions_name(const Expr* e, const char* name) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (rp_mentions_name(e->data.function.head, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rp_mentions_name(e->data.function.args[i], name)) return true;
+    return false;
+}
+
+/* LeafCount[e]. */
+static int64_t rp_leaf_count(const Expr* e) {
+    Expr* lc = eval_and_free(expr_new_function(expr_new_symbol(SYM_LeafCount),
+                                               (Expr*[]){ expr_copy((Expr*)e) }, 1));
+    int64_t n = lc->type == EXPR_INTEGER ? lc->data.integer : INT64_MAX;
+    expr_free(lc);
+    return n;
+}
+
+/* `c` (adopted) without its Element[_, Integers] conjuncts; NULL when nothing
+ * remains. */
+static Expr* rp_drop_family_conjuncts(Expr* c) {
+    if (!c) return NULL;
+    if (is_family_element(c)) { expr_free(c); return NULL; }
+    if (!is_head(c, SYM_And)) return c;
+    size_t n = c->data.function.arg_count, k = 0;
+    Expr** xs = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++)
+        if (!is_family_element(c->data.function.args[i]))
+            xs[k++] = expr_copy(c->data.function.args[i]);
+    expr_free(c);
+    Expr* out = NULL;
+    if (k == 1) out = xs[0];
+    else if (k > 1) out = expr_new_function(expr_new_symbol(SYM_And), xs, k);
+    free(xs);
+    return out;
+}
+
+/* Sets *drop when the parameter conditions of the family row `row` cannot hold
+ * under `assume`. */
+static void rp_family_infeasible(const Expr* row, const Expr* assume, bool* drop,
+                                 bool* unwind) {
+    for (size_t j = 0; j < row->data.function.arg_count && !*drop && !*unwind; j++) {
+        const Expr* r = row->data.function.args[j];
+        if (!is_head(r, SYM_Rule) || r->data.function.arg_count != 2) continue;
+        const Expr* val = r->data.function.args[1];
+        if (!is_head(val, SYM_ConditionalExpression) || val->data.function.arg_count != 2)
+            continue;
+        Expr* pc = rp_drop_family_conjuncts(expr_copy(val->data.function.args[1]));
+        if (!pc) continue;
+        if (has_free_symbol(pc)) {
+            Expr* both = rc_fn2(SYM_And, expr_copy((Expr*)assume), expr_copy(pc));
+            Expr* fe = rp_reduce(both, unwind);
+            expr_free(both);
+            if (!*unwind && rp_is_sym(fe, SYM_False)) *drop = true;
+            expr_free(fe);
+        }
+        expr_free(pc);
+    }
+}
+
+/* An Or condition without its measure-zero disjuncts, when one that is not
+ * remains (a > 0 && c <= b^2/(4 a) || a == 0: the a == 0 case is no case of
+ * the generic answer).  Adopts `c`. */
+static Expr* rp_drop_measure_zero_disjuncts(Expr* c) {
+    if (!is_head(c, SYM_Or)) return c;
+    size_t n = c->data.function.arg_count, k = 0;
+    Expr** xs = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++)
+        if (!rp_measure_zero(c->data.function.args[i]))
+            xs[k++] = expr_copy(c->data.function.args[i]);
+    Expr* out;
+    if (k == 0 || k == n) {
+        for (size_t i = 0; i < k; i++) expr_free(xs[i]);
+        out = c;
+    } else {
+        expr_free(c);
+        out = k == 1 ? xs[0] : expr_new_function(expr_new_symbol(SYM_Or), xs, k);
+    }
+    free(xs);
+    return out;
+}
+
+/* One Solve row (borrowed) through the pass: *drop when it has no real
+ * member, else the row to keep (owned; NULL keeps `row` as it is).  *unwind
+ * on an in-flight abort. */
+static Expr* rp_row(const Expr* row, const Expr* assume, const Expr* constraint,
+                    const char* fam_head, bool* drop, bool* unwind) {
+    *drop = false;
+    if (!is_head(row, SYM_List) || row->data.function.arg_count == 0) return NULL;
+    if (fam_head && rp_mentions_name(row, fam_head)) {
+        /* A periodic family keeps its own conditions (the collapse decided
+         * them); assumptions that contradict them drop it
+         * (Solve[Sin[x] == a, x, Reals, Assumptions -> a > 2] is {}). */
+        if (assume) rp_family_infeasible(row, assume, drop, unwind);
+        return NULL;
+    }
+    size_t n = row->data.function.arg_count;
+    for (size_t j = 0; j < n; j++) {
+        const Expr* r = row->data.function.args[j];
+        if (!is_head(r, SYM_Rule) || r->data.function.arg_count != 2) return NULL;
+    }
+    Expr* total = constraint ? expr_copy((Expr*)constraint) : NULL;
+    bool changed = constraint != NULL, undecided = false;
+    for (size_t j = 0; j < n && !*drop; j++) {
+        const Expr* val = row->data.function.args[j]->data.function.args[1];
+        const Expr* value = val;
+        if (is_head(val, SYM_ConditionalExpression) && val->data.function.arg_count == 2) {
+            value = val->data.function.args[0];
+            /* -Pi < Im[a] <= Pi (Log's strip) is True for a real a */
+            Expr* c = realify_cond(val->data.function.args[1]);
+            changed = true;
+            if (c && rp_is_sym(c, SYM_False)) { expr_free(c); *drop = true; break; }
+            total = rc_and_unique(total, c);
+        }
+        if (!has_free_symbol(value)) continue;
+        Expr* vc = NULL;
+        int r = reduce_value_reality_generic(value, &vc);
+        if (r == 0) *drop = true;
+        else if (r == -1) undecided = true;
+        else if (r == 2) { total = rc_and_unique(total, vc); changed = true; }
+    }
+    if (*drop) { expr_free(total); return NULL; }
+    if (!changed) { expr_free(total); return NULL; }
+
+    Expr* cond = NULL;
+    if (total) {
+        Expr* red = rp_reduce(total, unwind);
+        if (*unwind) { expr_free(red); expr_free(total); return NULL; }
+        if (is_head(red, SYM_Reduce)) { expr_free(red); red = expr_copy(total); }
+        if (rp_is_sym(red, SYM_False) || (!undecided && rp_measure_zero(red))) {
+            /* No real member, or real only on a measure-zero set of parameter
+             * values: not a generic solution. */
+            expr_free(red); expr_free(total);
+            *drop = true;
+            return NULL;
+        }
+        if (!rp_is_sym(red, SYM_True)) red = rp_drop_measure_zero_disjuncts(red);
+        if (rp_is_sym(red, SYM_True)) { expr_free(red); red = NULL; }
+        else if (rp_leaf_count(total) < rp_leaf_count(red)) {
+            /* the reduced form is only a restatement: keep the shorter one
+             * (b^2 - 4 c >= 0, not c <= 0 || c > 0 && (b <= -2 Sqrt[c] || ...)) */
+            expr_free(red);
+            red = eval_and_free(expr_copy(total));
+        }
+        cond = red;
+        expr_free(total);
+    }
+    if (cond) {
+        /* Under the assumptions, a condition they imply is dropped and a
+         * contradicted one drops the row. */
+        if (assume) {
+            Expr* both = rc_fn2(SYM_And, expr_copy((Expr*)assume), expr_copy(cond));
+            Expr* fe = rp_reduce(both, unwind);
+            expr_free(both);
+            bool infeasible = rp_is_sym(fe, SYM_False);
+            expr_free(fe);
+            if (*unwind) { expr_free(cond); return NULL; }
+            if (infeasible) { expr_free(cond); *drop = true; return NULL; }
+            Expr* imp = rc_fn2(SYM_Implies, expr_copy((Expr*)assume), expr_copy(cond));
+            Expr* ie = rp_reduce(imp, unwind);
+            expr_free(imp);
+            bool implied = rp_is_sym(ie, SYM_True);
+            expr_free(ie);
+            if (*unwind) { expr_free(cond); return NULL; }
+            if (implied) { expr_free(cond); cond = NULL; }
+        }
+    }
+    if (cond) {
+        /* A condition that fails only on a measure-zero set (a < 0 || a > 0)
+         * is generic: no condition. */
+        Expr* neg = expr_new_function(expr_new_symbol(SYM_Not), (Expr*[]){ expr_copy(cond) }, 1);
+        Expr* ne = rp_reduce(neg, unwind);
+        expr_free(neg);
+        bool generic = !is_head(ne, SYM_Reduce) && rp_measure_zero(ne);
+        expr_free(ne);
+        if (*unwind) { expr_free(cond); return NULL; }
+        if (generic) { expr_free(cond); cond = NULL; }
+    }
+    Expr** rules = (Expr**)malloc(n * sizeof(Expr*));
+    for (size_t j = 0; j < n; j++) {
+        const Expr* r = row->data.function.args[j];
+        const Expr* val = r->data.function.args[1];
+        const Expr* value = (is_head(val, SYM_ConditionalExpression)
+                             && val->data.function.arg_count == 2)
+                          ? val->data.function.args[0] : val;
+        Expr* nv = cond ? rc_fn2(SYM_ConditionalExpression, expr_copy((Expr*)value),
+                                 expr_copy(cond))
+                        : expr_copy((Expr*)value);
+        rules[j] = rc_fn2(SYM_Rule, expr_copy(r->data.function.args[0]), nv);
+    }
+    expr_free(cond);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), rules, n);
+    free(rules);
+    return out;
+}
+
+Expr* reduce_reals_param_rows(Expr* sols, const Expr* assume, const Expr* constraint,
+                              const char* fam_head) {
+    if (!is_head(sols, SYM_List) || g_rp_pass_depth > 0) return sols;
+    if (assume && rp_is_sym(assume, SYM_True)) assume = NULL;
+    g_rp_pass_depth++;
+    size_t n = sols->data.function.arg_count;
+    Expr** kept = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    size_t nk = 0;
+    bool unwind = false;
+    for (size_t i = 0; i < n && !unwind; i++) {
+        const Expr* row = sols->data.function.args[i];
+        bool drop = false;
+        Expr* nr = rp_row(row, assume, constraint, fam_head, &drop, &unwind);
+        if (unwind) { expr_free(nr); break; }
+        if (drop) continue;
+        kept[nk++] = nr ? nr : expr_copy((Expr*)row);
+    }
+    if (g_rp_pass_depth > 0) g_rp_pass_depth--;
+    if (unwind) {                       /* an abort in flight: leave it as it was */
+        for (size_t i = 0; i < nk; i++) expr_free(kept[i]);
+        free(kept);
+        return sols;
+    }
+    Expr* out = eval_and_free(expr_new_function(expr_new_symbol(SYM_List), kept, nk));
+    free(kept);
+    expr_free(sols);
+    return out;
 }

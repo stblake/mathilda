@@ -245,7 +245,13 @@ static Expr** solve_quadratic(Expr* a, Expr* b, Expr* c,
     Expr* D = eval_and_free(mk_fn2("Plus", b_sq, mk_neg(four_ac)));
 
     int s = INT_MIN;
-    if (reals_only) s = try_sign(D);
+    if (reals_only) {
+        /* With parameters the discriminant comes out unexpanded
+         * ((x - a)^2 + 1: 4 a^2 - 4 (1 + a^2)), so its sign (here -4: no
+         * real root) shows only once expanded. */
+        if (try_sign(D) == INT_MIN) D = eval_and_free(mk_fn1("Expand", D));
+        s = try_sign(D);
+    }
 
     if (reals_only && s == -1) {
         expr_free(D);
@@ -327,7 +333,11 @@ static Expr** solve_binomial(Expr* a, Expr* b, int64_t n,
                 Expr* pos_root = eval_and_free(mk_pow(neg_base, mk_rat(1, n)));
                 root = eval_and_free(mk_neg(pos_root));
             } else {
-                root = r;
+                /* Undecided sign: the real root is Surd[base, n] for every
+                 * real base (the principal base^(1/n) is not real for a
+                 * negative one). */
+                expr_free(r);
+                root = eval_and_free(mk_fn2("Surd", expr_copy(base), mk_int(n)));
             }
             expr_free(base);
             Expr** out = (Expr**)malloc(sizeof(Expr*) * 1);
@@ -355,7 +365,15 @@ static Expr** solve_binomial(Expr* a, Expr* b, int64_t n,
             *out_n = 0;
             return NULL;
         }
-        /* unresolved sign: fall through */
+        /* Unresolved sign, even n: only +-base^(1/n) can be real (at a
+         * non-negative base); the other roots r (-1)^(2k/n) are real for no
+         * real base.  The reality condition is Solve's Reals funnel's. */
+        expr_free(base);
+        Expr** out = (Expr**)malloc(sizeof(Expr*) * 2);
+        out[0] = eval_and_free(mk_neg(expr_copy(r)));
+        out[1] = r;
+        *out_n = 2;
+        return out;
     }
 
     expr_free(base);

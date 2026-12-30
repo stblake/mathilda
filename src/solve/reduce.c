@@ -2628,6 +2628,7 @@ static Expr* reduce_impl(Expr* res) {
 void reduce_init(void) {
     reduce_ineq_init();
     reduce_realparam_init();
+    reduce_eq_init();
     symtab_add_builtin("Reduce", builtin_reduce);
     SymbolDef* def = symtab_get_def("Reduce");
     if (def) def->attributes |= ATTR_PROTECTED;
