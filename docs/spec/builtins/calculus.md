@@ -11845,6 +11845,18 @@ multiplies in, the leading factors. Examples (v0.6530):
 - the `chi_4` product from `k = 3` is `Pi/3`;
 - the `chi_4` product from `k = 1` is `(1/5 + I/10) Pi` (it was `Pi/4`).
 
+**Cyclotomic Euler factors (review 2026-12-29 GAP 3).** A body that is a rational
+function of `p = Prime[i]` whose numerator and denominator factor into cyclotomic
+polynomials is written `prod_e (1 - p^-e)^E[e]`, with
+`E[e] = Sum_{e | d} MoebiusMu[d/e] n_d` (`Phi_d(p) p^-phi(d) = prod_{e|d} (1 - p^-e)^mu(d/e)`).
+With `E[1] = 0` the product is `prod_{e >= 2} Zeta[e]^-E[e]`; `E[1] > 0` is `0`
+(`prod (1 - 1/p)` tends to 0, Mertens) and `E[1] < 0` is `Product::div`.
+`1 - p^-2` is `6/Pi^2`, `1 + p^-2` is `15/Pi^2`, `(1 + p^-2)/(1 - p^-2)` is `5/2`,
+`(p^2 - 1)/(p^2 + 1)` is `2/5`, `1 - p^-3` is `1/Zeta[3]`, `1 - 1/p` is `0`.
+A non-cyclotomic factor (`p^2 - 2`) stays held. The symbolic reciprocal
+`1 - Prime[i]^-s` is `1/Zeta[s]`, under the zeta template's `Re[s]` test.
+
+
 ### Product`LogSum
 
 The general Exp/log-sum bridge `Product[f] = Exp[Sum[Log[f]]]` (runs last).

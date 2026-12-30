@@ -277,6 +277,23 @@ int main(void) {
     check("Product[1 - 2/2^k, {k, 1, Infinity}]", "0");           /* k = 1 factor */
     nclose("Product[1 - 1/2^k, {k, 1, Infinity}]", "Product[1 - 1./2^k, {k, 1, 200}]", "10^-12");
 
+    /* ===== Review 2026-12-29 GAP 3: Euler products of cyclotomic factors =====
+     * pf(p) = prod_e (1 - p^-e)^E[e]  ->  prod_{e>=2} Zeta[e]^-E[e]. */
+    check("Product[1 - Prime[k]^-2, {k, 1, Infinity}]", "6/Pi^2");
+    check("Product[1 + Prime[k]^-2, {k, 1, Infinity}]", "15/Pi^2");
+    check("Product[(1 + Prime[k]^-2)/(1 - Prime[k]^-2), {k, 1, Infinity}]", "5/2");
+    check("Product[(Prime[k]^2 - 1)/(Prime[k]^2 + 1), {k, 1, Infinity}]", "2/5");
+    check("Product[1 - Prime[k]^-3, {k, 1, Infinity}]", "1/Zeta[3]");
+    same("Product[1/(1 + Prime[k]^-2), {k, 1, Infinity}]", "Pi^2/15");
+    check("Product[1 - Prime[k]^-2, {k, 2, Infinity}]", "8/Pi^2");    /* odd primes */
+    check("Product[1 - Prime[k]^-s, {k, 1, Infinity}]", "1/Zeta[s]");
+    check("Product[1 - 1/Prime[k], {k, 1, Infinity}]", "0");          /* Mertens: -> 0 */
+    held("Product[1/(1 - 1/Prime[k]), {k, 1, Infinity}]");             /* diverges */
+    held("Product[(Prime[k]^2 + Prime[k] + 1)/Prime[k]^2, {k, 1, Infinity}]"); /* Phi_3: div */
+    held("Product[(Prime[k]^2 - 2)/Prime[k]^2, {k, 1, Infinity}]");    /* not cyclotomic */
+    nclose("6/Pi^2", "Product[1 - Prime[k]^-2., {k, 1, 20000}]", "10^-5");
+    nclose("2/5", "Product[(Prime[k]^2. - 1)/(Prime[k]^2 + 1), {k, 1, 20000}]", "10^-5");
+
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
     else

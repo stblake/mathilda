@@ -37,6 +37,7 @@
 #include "expr.h"
 #include "attr.h"
 #include "sym_names.h"
+#include "poly.h"   /* is_polynomial, get_degree_poly */
 #include <string.h>
 #include <stdlib.h>
 
@@ -75,37 +76,166 @@ static Expr* subst_prime(Expr* e, Expr* var, Expr* p) {
     return prod_eval("ReplaceAll", args, 2);
 }
 
-Expr* builtin_product_eulerprime(Expr* res) {
-    Expr *f, *var, *imin, *imax;
-    bool definite;
-    if (!product_stage_args(res, &f, &var, &imin, &imax, &definite)) return NULL;
-    if (!definite || !is_inf_sym(imax)) return NULL;
-    /* imin >= 1; the omitted leading factors are divided out below.  Beyond
-     * PROD_EULER_MAX_OMITTED the closed form would be a product of that many
-     * explicit factors -- no simpler than the input -- so it is left held. */
-    if (imin->type != EXPR_INTEGER || imin->data.integer < 1
-        || imin->data.integer > PROD_EULER_MAX_OMITTED + 1) return NULL;
+/* ---------------------------------------------------------------------- */
+/*  Cyclotomic Euler factors                                               */
+/* ---------------------------------------------------------------------- */
 
-    /* Body must depend on k only through Prime[k]. */
-    if (prod_free_of(f, var)) return NULL;
-    Expr* p = expr_new_symbol("Product`EulerPrime`p");
-    Expr* pf = subst_prime(f, var, p);
-    if (!prod_free_of(pf, var)) { expr_free(pf); expr_free(p); return NULL; }
+/* Moebius mu(n) and Euler phi(n) for small n (trial division). */
+static int ep_moebius(int n) {
+    int mu = 1;
+    for (int q = 2; q * q <= n; q++) {
+        if (n % q == 0) {
+            n /= q;
+            if (n % q == 0) return 0;
+            mu = -mu;
+        }
+    }
+    if (n > 1) mu = -mu;
+    return mu;
+}
 
-    /* Reduced Euler factor r = Simplify[1 - 1/pf]. */
-    Expr* invpf = expr_new_function(expr_new_symbol(SYM_Power),
-                      (Expr*[]){ expr_copy(pf), expr_new_integer(-1) }, 2);
-    Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),
-                    (Expr*[]){ expr_new_integer(-1), invpf }, 2);   /* adopts invpf */
-    Expr* one_minus = expr_new_function(expr_new_symbol(SYM_Plus),
-                          (Expr*[]){ expr_new_integer(1), neg }, 2); /* adopts neg */
-    Expr* r = prod_eval("Simplify", (Expr*[]){ one_minus }, 1);      /* adopts */
-    expr_free(pf);
+static int ep_phi(int n) {
+    int r = n;
+    for (int q = 2; q * q <= n; q++) {
+        if (n % q == 0) {
+            while (n % q == 0) n /= q;
+            r -= r / q;
+        }
+    }
+    if (n > 1) r -= r / n;
+    return r;
+}
 
+/* Largest cyclotomic index considered (an Euler factor of degree up to
+ * EP_MAX_DEG in p; phi(d) >= sqrt(d/2), so d <= 2 deg^2). */
+#define EP_MAX_DEG 48
+#define EP_MAX_D   (2 * EP_MAX_DEG * EP_MAX_DEG)
+
+/* If g (a polynomial in p, irreducible over Q) is +-Cyclotomic[d, p], return
+ * d; 0 when it is p itself (a pure power of p); -1 otherwise. */
+static int ep_cyclotomic_index(Expr* g, Expr* p) {
+    if (expr_eq(g, p)) return 0;
+    Expr* vars[1] = { p };
+    if (!is_polynomial(g, vars, 1)) return -1;
+    int deg = get_degree_poly(g, p);
+    if (deg < 1 || deg > EP_MAX_DEG) return -1;
+    for (int d = 1; d <= EP_MAX_D; d++) {
+        if (ep_phi(d) != deg) continue;
+        Expr* cy = prod_eval("Cyclotomic", (Expr*[]){ expr_new_integer(d), expr_copy(p) }, 2);
+        for (int sg = 1; sg >= -1; sg -= 2) {
+            Expr* diff = prod_eval("Expand", (Expr*[]){ prod_eval("Plus", (Expr*[]){
+                             expr_copy(g), prod_eval("Times", (Expr*[]){
+                                 expr_new_integer(-sg), expr_copy(cy) }, 2) }, 2) }, 1);
+            bool z = diff->type == EXPR_INTEGER && diff->data.integer == 0;
+            expr_free(diff);
+            if (z) { expr_free(cy); return d; }
+        }
+        expr_free(cy);
+    }
+    return -1;
+}
+
+/* Accumulate the cyclotomic exponents n[d] (sign `sgn`) of the polynomial
+ * `poly` in p.  False when an irreducible factor is not cyclotomic (or a
+ * constant factor carries a symbol). */
+static bool ep_cyclotomic_exponents(Expr* poly, Expr* p, int sgn, int* n) {
+    Expr* fl = prod_eval("FactorList", (Expr*[]){ expr_copy(poly) }, 1);
+    bool ok = fl && fl->type == EXPR_FUNCTION
+              && fl->data.function.head->type == EXPR_SYMBOL
+              && fl->data.function.head->data.symbol.name == SYM_List;
+    for (size_t i = 0; ok && i < fl->data.function.arg_count; i++) {
+        Expr* pr = fl->data.function.args[i];
+        if (!(pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2
+              && pr->data.function.args[1]->type == EXPR_INTEGER)) { ok = false; break; }
+        Expr* g = pr->data.function.args[0];
+        int64_t m = pr->data.function.args[1]->data.integer;
+        if (prod_free_of(g, p)) {
+            /* a numeric content factor; the identity check below settles it */
+            Expr* nq = prod_eval("NumericQ", (Expr*[]){ expr_copy(g) }, 1);
+            ok = nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+            expr_free(nq);
+            continue;
+        }
+        int d = ep_cyclotomic_index(g, p);
+        if (d < 0 || m < 1 || m > 1000) { ok = false; break; }
+        if (d > 0) n[d] += sgn * (int)m;
+    }
+    if (fl) expr_free(fl);
+    return ok;
+}
+
+/* The Euler factor pf(p), a rational function of p, as a product of
+ * cyclotomic polynomials: pf = prod_e (1 - p^-e)^E[e], with
+ *   E[e] = sum_{e | d} mu(d/e) n[d]      (Phi_d(p) p^-phi(d) = prod_{e|d} (1 - p^-e)^mu(d/e)).
+ * Then prod_p pf(p) = prod_{e >= 2} Zeta[e]^-E[e] when E[1] = 0; it is 0
+ * when E[1] > 0 (prod (1 - 1/p) diverges to 0, Mertens) and diverges when
+ * E[1] < 0.  Every e >= 2 factor converges absolutely.
+ *
+ * Returns 1 with *out set (a value, or 0), 2 for a divergent product, 0 when
+ * pf is not of this shape.  1 - p^-2 is 1/Zeta[2] = 6/Pi^2, 1 + p^-2 =
+ * Zeta[2]/Zeta[4] = 15/Pi^2, (p^2 - 1)/(p^2 + 1) = Zeta[4]/Zeta[2]^2 = 2/5. */
+static int ep_cyclotomic_product(Expr* pf, Expr* p, Expr** out) {
+    *out = NULL;
+    Expr* tg  = prod_eval("Together", (Expr*[]){ expr_copy(pf) }, 1);
+    Expr* num = prod_eval("Numerator", (Expr*[]){ expr_copy(tg) }, 1);
+    Expr* den = prod_eval("Denominator", (Expr*[]){ tg }, 1);   /* adopts tg */
+    Expr* vars[1] = { p };
+    int* n = NULL;
+    int rc = 0;
+    if (!is_polynomial(num, vars, 1) || !is_polynomial(den, vars, 1)) goto done;
+    n = calloc(EP_MAX_D + 1, sizeof(int));
+    if (!ep_cyclotomic_exponents(num, p, 1, n) || !ep_cyclotomic_exponents(den, p, -1, n))
+        goto done;
+
+    int dmax = 0;
+    for (int d = 1; d <= EP_MAX_D; d++) if (n[d]) dmax = d;
+    if (dmax == 0) goto done;   /* constant body: not an Euler factor */
+    /* E[e] for e = 1 .. dmax */
+    int* E = calloc((size_t)dmax + 1, sizeof(int));
+    for (int d = 1; d <= dmax; d++) {
+        if (!n[d]) continue;
+        for (int e = 1; e <= d; e++)
+            if (d % e == 0) E[e] += ep_moebius(d / e) * n[d];
+    }
+    /* Identity check: pf == prod_e (1 - p^-e)^E[e] (this also pins the
+     * numeric content and the power of p, which the exponents ignore). */
+    Expr* rebuilt = expr_new_integer(1);
+    Expr* zeta = expr_new_integer(1);
+    for (int e = 1; e <= dmax; e++) {
+        if (!E[e]) continue;
+        Expr* fac = prod_eval("Power", (Expr*[]){ prod_eval("Plus", (Expr*[]){
+                        expr_new_integer(1), prod_eval("Times", (Expr*[]){
+                            expr_new_integer(-1), prod_eval("Power", (Expr*[]){
+                                expr_copy(p), expr_new_integer(-e) }, 2) }, 2) }, 2),
+                        expr_new_integer(E[e]) }, 2);
+        rebuilt = prod_eval("Times", (Expr*[]){ rebuilt, fac }, 2);
+        if (e >= 2)
+            zeta = prod_eval("Times", (Expr*[]){ zeta, prod_eval("Power", (Expr*[]){
+                       prod_eval("Zeta", (Expr*[]){ expr_new_integer(e) }, 1),
+                       expr_new_integer(-E[e]) }, 2) }, 2);
+    }
+    Expr* chk = prod_eval("Together", (Expr*[]){ prod_eval("Plus", (Expr*[]){
+                    expr_copy(pf), prod_eval("Times", (Expr*[]){
+                        expr_new_integer(-1), rebuilt }, 2) }, 2) }, 1);
+    bool same = chk->type == EXPR_INTEGER && chk->data.integer == 0;
+    expr_free(chk);
+    int e1 = E[1];
+    free(E);
+    if (!same) { expr_free(zeta); goto done; }
+    if (e1 < 0) { expr_free(zeta); rc = 2; goto done; }
+    if (e1 > 0) { expr_free(zeta); *out = expr_new_integer(0); rc = 1; goto done; }
+    *out = zeta;
+    rc = 1;
+done:
+    free(n);
+    expr_free(num); expr_free(den);
+    return rc;
+}
+
+/* Zeta template: r == p^(-s), s free of p, with the convergence test on
+ * Re[s] below.  Returns Zeta[s] or NULL. */
+static Expr* zeta_template(Expr* r, Expr* p) {
     Expr* out = NULL;
-    int64_t base_index = 1;           /* the index the template's value starts at */
-
-    /* Zeta template: r == p^(-s), s free of p. */
     if (is_power(r) && expr_eq(r->data.function.args[0], p)) {
         Expr* e = r->data.function.args[1];
         Expr* s = expr_new_function(expr_new_symbol(SYM_Times),
@@ -154,6 +284,51 @@ Expr* builtin_product_eulerprime(Expr* res) {
         expr_free(se);
     }
 
+    return out;
+}
+
+Expr* builtin_product_eulerprime(Expr* res) {
+    Expr *f, *var, *imin, *imax;
+    bool definite;
+    if (!product_stage_args(res, &f, &var, &imin, &imax, &definite)) return NULL;
+    if (!definite || !is_inf_sym(imax)) return NULL;
+    /* imin >= 1; the omitted leading factors are divided out below.  Beyond
+     * PROD_EULER_MAX_OMITTED the closed form would be a product of that many
+     * explicit factors -- no simpler than the input -- so it is left held. */
+    if (imin->type != EXPR_INTEGER || imin->data.integer < 1
+        || imin->data.integer > PROD_EULER_MAX_OMITTED + 1) return NULL;
+
+    /* Body must depend on k only through Prime[k]. */
+    if (prod_free_of(f, var)) return NULL;
+    Expr* p = expr_new_symbol("Product`EulerPrime`p");
+    Expr* pf = subst_prime(f, var, p);
+    if (!prod_free_of(pf, var)) { expr_free(pf); expr_free(p); return NULL; }
+
+    /* Reduced Euler factor r = Simplify[1 - 1/pf]. */
+    Expr* invpf = expr_new_function(expr_new_symbol(SYM_Power),
+                      (Expr*[]){ expr_copy(pf), expr_new_integer(-1) }, 2);
+    Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer(-1), invpf }, 2);   /* adopts invpf */
+    Expr* one_minus = expr_new_function(expr_new_symbol(SYM_Plus),
+                          (Expr*[]){ expr_new_integer(1), neg }, 2); /* adopts neg */
+    Expr* r = prod_eval("Simplify", (Expr*[]){ one_minus }, 1);      /* adopts */
+    expr_free(pf);
+
+    Expr* out = NULL;
+    int64_t base_index = 1;           /* the index the template's value starts at */
+
+    /* Zeta template: r == p^(-s); the reciprocal body 1 - p^-s, whose
+     * 1 - pf is p^-s, is 1/Zeta[s]. */
+    out = zeta_template(r, p);
+    if (!out) {
+        Expr* r2 = prod_eval("Simplify", (Expr*[]){ prod_eval("Plus", (Expr*[]){
+                       expr_new_integer(1), prod_eval("Times", (Expr*[]){
+                           expr_new_integer(-1), subst_prime(f, var, p) }, 2) }, 2) }, 1);
+        Expr* z = zeta_template(r2, p);
+        expr_free(r2);
+        if (z) out = prod_eval("Power", (Expr*[]){ z, expr_new_integer(-1) }, 2);
+    }
+
     /* chi_4 template: r == (-1)^((p-1)/2) * p^(-1). */
     if (!out) {
         Expr* pm1 = expr_new_function(expr_new_symbol(SYM_Plus),
@@ -181,6 +356,26 @@ Expr* builtin_product_eulerprime(Expr* res) {
             base_index = 2;
         }
         expr_free(expected_e);
+    }
+
+    /* Any rational Euler factor that is a product of cyclotomic polynomials
+     * in p (1 - p^-2, 1 + p^-2, (p^2 - 1)/(p^2 + 1), 1 - 1/p, ...). */
+    if (!out) {
+        Expr* pf2 = subst_prime(f, var, p);
+        Expr* cv = NULL;
+        int rc = ep_cyclotomic_product(pf2, p, &cv);
+        expr_free(pf2);
+        if (rc == 2) {
+            expr_free(r); expr_free(p);
+            prod_warn_div();
+            return NULL;
+        }
+        if (rc == 1 && cv->type == EXPR_INTEGER && cv->data.integer == 0) {
+            /* the partial products tend to 0, whatever the leading factors */
+            expr_free(r); expr_free(p);
+            return cv;
+        }
+        if (rc == 1) out = cv;
     }
 
     expr_free(r);
