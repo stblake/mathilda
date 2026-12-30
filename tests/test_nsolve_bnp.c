@@ -71,6 +71,15 @@ static void setup(void) {
 
 /* ---- exact solution sets ---- */
 
+static void test_default_domain(void) {
+    T("bnpChk[Quiet[NSolve[{x E^y == 1, x + y == 2}, {x, y}]], {x, y}, "
+      "{{0.158594339563039, 1.841405660436961}, {3.146193220620583, -1.146193220620583}}]");
+    T("Length[Quiet[NSolve[{2 x E^x^2 == 7 y^2, 3 y E^y^2 == 7 x y}, {x, y}]]] == 5");
+    T("Length[Quiet[NSolve[{Sin[x] == y, x^2 + y^2 == 1}, {x, y}]]] == 2");
+    T("!FreeQ[Quiet[NSolve[{x E^y == -1, x == y}, {x, y}]], Complex]");
+    T("Length[Quiet[NSolve[{x E^y == 1, x + y == 2}, {x, y}, MaxRoots -> 1]]] == 1");
+}
+
 static void test_issue_277(void) {
     double t0 = seconds();
     T("bnpChk[NSolve[{x Exp[x^2] == 2 y, y Exp[y^2] == 2 x}, {x, y}, Reals], {x, y}, "
@@ -474,6 +483,7 @@ int main(void) {
     setup();
     setup_review();
 
+    TEST(test_default_domain);
     TEST(test_issue_277);
     TEST(test_exact_two_variables);
     TEST(test_exact_more_variables);

@@ -1323,6 +1323,40 @@ static Expr* nsolve_ll_system(const Expr* e) {
     return r;
 }
 
+/* Limit the optional real search to elementary systems (#318). */
+static bool has_elementary_term(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (is_head(e, SYM_Exp) || is_head(e, SYM_Log) || is_head(e, SYM_Sin)
+        || is_head(e, SYM_Cos) || is_head(e, SYM_Tan)) return true;
+    if (is_head(e, SYM_Power) && e->data.function.arg_count == 2) {
+        const Expr* b = e->data.function.args[0];
+        if (b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_E) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_elementary_term(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Replace a principal branch only if the real search recovered that
+ * same point. Complex values, symbolic families and partial rules stay. */
+static bool same_real_point(Expr* a, Expr* b, size_t n) {
+    if (!is_head(a, SYM_List) || a->data.function.arg_count != n
+        || !is_head(b, SYM_List) || b->data.function.arg_count != n) return false;
+    for (size_t i = 0; i < n; i++) {
+        Expr* u = a->data.function.args[i];
+        Expr* v = b->data.function.args[i];
+        double x, y, im;
+        if (!is_head(u, SYM_Rule) || u->data.function.arg_count != 2
+            || !is_head(v, SYM_Rule) || v->data.function.arg_count != 2
+            || !expr_eq(u->data.function.args[0], v->data.function.args[0])
+            || !to_cdouble(u->data.function.args[1], &x, &im) || im != 0.0
+            || !to_cdouble(v->data.function.args[1], &y, &im) || im != 0.0
+            || !isfinite(x) || !isfinite(y) || fabs(x-y) > 1e-10 * (1 + fabs(x)))
+            return false;
+    }
+    return true;
+}
+
 Expr* builtin_nsolve(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
@@ -1567,7 +1601,30 @@ Expr* builtin_nsolve(Expr* res) {
      * (Sin[x] == 0) comes from; if Solve declines too, NSolve stays
      * unevaluated with the search's message -- never a partial list. */
     if (!out) {
+        unsigned long before = mth_msg_fired_count();
         out = nsolve_via_solve(expr, varlist, dom, want_machine, bits, opts.max_roots);
+        /* With no domain Solve may decline or report just a principal
+         * inverse. A completed real search can supply missing real roots,
+         * but cannot certify completeness over the complexes. */
+        if (!dom && nvars >= 2 && has_elementary_term(expr)
+            && (!out || (is_head(out, SYM_List) && out->data.function.arg_count == 1))) {
+            BnpStatus st;
+            Expr* where = NULL;
+            Expr* real = nsolve_bnp_path(expr, varlist, want_machine, bits, opts.max_roots,
+                                         NULL, NULL, 0, &st, &where);
+            expr_free(where);
+            size_t nr = real ? real->data.function.arg_count : 0;
+            bool use = !out && nr > 0;
+            if (out && nr > 1)
+                for (size_t i = 0; i < nr && !use; i++)
+                    use = same_real_point(out->data.function.args[0], real->data.function.args[i], nvars);
+            if (use) {
+                if (mth_msg_fired_count() == before)
+                    mth_message("NSolve", "ifun", "Only real solutions were found. Complex solutions may be missing.");
+                expr_free(out);
+                out = real;
+            } else expr_free(real);
+        }
     }
     if (!out && (bst == BNP_INFINITE || bst == BNP_UNRESOLVED))
         nsolve_bnp_message(expr, bst, bwhere);
