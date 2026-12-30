@@ -348,10 +348,13 @@ static void test_parametric_reals_pinned(void) {
              "Plus[Times[-1, ArcTan[Plus[-1, a]]], ArcTan[a]]");
     run_test("With[{r = Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a > 0]}, "
              "Abs[N[(r - 2 I ArcTan[1/a]) /. a -> 3/2]] < 10^-12]", "True");
-    /* a < 0: the antiderivative Log[a + I x] is cut at x = 0, where the
-     * one-sided limits of a parametric argument are not read (a Limit
-     * deficiency): declined, quietly, not off by 2 I Pi */
-    run_test("Check[Head[Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0]], msg]",
+    /* a < 0: the antiderivative Log[a + I x] is cut at x = 0.  Newton-Leibniz
+     * reads the cut node from each side under the assumptions (v0.7620), so
+     * the jump 2 I Pi is kept -- never off by 2 I Pi -- and no message. */
+    run_test("Check[Chop[N[(Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0] /. a -> -1/2)"
+             " - NIntegrate[1/(x + I/2), {x, -1, 1}]], 10^-10], msg]", "0");
+    /* a real of unknown sign: the side cannot be read; declined quietly */
+    run_test("Check[Head[Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> Element[a, Reals]]], msg]",
              "Integrate");
 }
 

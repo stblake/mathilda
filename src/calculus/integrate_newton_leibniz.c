@@ -996,8 +996,15 @@ static void nl_collect_cuts(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr
                     Expr* rp = re ? eval_take(mk_fn2("ReplaceAll", expr_copy(re),
                                         mk_fn2("Rule", expr_copy(x), expr_copy(z.pts[i])))) : NULL;
                     double rv = 0.0;
+                    /* A sign the assumptions fix is fine: off the cut when
+                     * positive, and on it when negative, where the cut node is
+                     * read from each side under the assumptions (nl's
+                     * parametric two-sided reading).  Only an undecided sign
+                     * leaves the pole set undecided. */
                     if (!rp || (nl_numeric(rp, &rv) != 1
                                 && !nl_refine_true(mk_fn2("Greater", expr_copy(rp),
+                                                          expr_new_integer(0)), as)
+                                && !nl_refine_true(mk_fn2("Less", expr_copy(rp),
                                                           expr_new_integer(0)), as)))
                         s->undecidable = true;
                     if (rp) expr_free(rp);
