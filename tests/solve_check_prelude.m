@@ -87,6 +87,16 @@ scGenericZero[r_, cond_] := Module[{free, k, j, sub, c, v, hit = False},
   hit
 ];
 
+(* A plain answer of a parametric equation with a multivalued head (Log, a
+ * fractional power) is Solve's GENERIC solution: Solve[Log[2 t] - Log[x + t]
+ * == C[1], t] gives t -> -E^C[1] x/(-2 + E^C[1]) with no condition (issue
+ * #311: the strip of the fused Log is not the branch condition of the
+ * separate logs), and the residual vanishes on the open region of (x, C[1])
+ * where the principal branches agree -- not everywhere.  The same witness as
+ * for a branch-conditioned answer applies, with the condition True: a zero at
+ * a generic point, which wrong algebra cannot produce. *)
+scBranchy[r_] := !FreeQ[r, Log] || !FreeQ[r, Power[_, _Rational]];
+
 (* Residual-is-zero, shape-aware. *)
 scZero[r_] := Module[{params, stripped, conds},
   (* Root[] objects describe the unique root of an irreducible factor;
@@ -112,7 +122,7 @@ scZero[r_] := Module[{params, stripped, conds},
      Return[AllTrue[$ckSamples,
         Function[m, scZero[stripped /. Thread[params -> m]]]]]
   ];
-  scZeroPlain[r]
+  scZeroPlain[r] || (scBranchy[r] && scGenericZero[r, True])
 ];
 
 (* Verify one solution rule-list `rl` against one equation lhs==rhs. *)
