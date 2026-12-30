@@ -80,6 +80,17 @@ typedef struct {
     Expr* hoist[JIT_MAX_HOIST];
     size_t nhoist;
     CompiledFunction* cf;              /* NULL: the body did not compile */
+    /* The call that built the entry already evaluated every hoisted
+     * initialiser (to learn its type): those values serve that same call, so
+     * an initialiser with a side effect runs once per call, as in the
+     * interpreter.  first_body (the hoisted Module, owned) and first_names
+     * finish that call in the interpreter when the body did not compile.
+     * Cleared as soon as the building call has used them. */
+    Expr* first_hv[JIT_MAX_HOIST];
+    size_t nfirst;
+    Expr* first_body;
+    const char* first_names[JIT_MAX_ARGS];
+    size_t nfirst_names;
 } JitEntry;
 
 /* A rule's parameters as the compiler sees them: f[x_, {i_, j_}] has the
@@ -136,10 +147,28 @@ void jit_init(void) {
         "bodies that did not compile.");
 }
 
+static void entry_first_clear(JitEntry* en) {
+    for (size_t h = 0; h < en->nfirst; h++) if (en->first_hv[h]) expr_free(en->first_hv[h]);
+    en->nfirst = 0;
+    if (en->first_body) { expr_free(en->first_body); en->first_body = NULL; }
+    en->nfirst_names = 0;
+}
+
 static void entry_clear(JitEntry* en) {
     if (en->cf) compiled_function_free(en->cf);
     for (size_t h = 0; h < en->nhoist; h++) expr_free(en->hoist[h]);
+    entry_first_clear(en);
     memset(en, 0, sizeof *en);
+}
+
+/* The interpreter's value of `body` with names[i] bound to args[i] (borrowed):
+ * how a call is finished without evaluating its hoisted initialisers again. */
+static Expr* jit_interpret(const Expr* body, const char* const* names, Expr* const* args, size_t n) {
+    MatchEnv* env = env_new();
+    for (size_t i = 0; i < n; i++) env_set(env, names[i], args[i]);
+    Expr* sub = replace_bindings((Expr*)body, env);
+    env_free(env);
+    return eval_and_free(sub);
 }
 
 /* Drop everything built for the rule; the slot keeps its owner. */
@@ -635,16 +664,29 @@ static void build_entry(JitEntry* en, Rule* rule, const JitShape* sh,
             if (cf) { compiled_function_free(cf); cf = NULL; }
             Expr* hb = hoist_initialisers(body, en);
             bool typed = hb != NULL;
-            for (size_t h = 0; typed && h < en->nhoist; h++) {
+            /* Every hoisted initialiser is evaluated exactly once here, in
+             * order, and kept for this call (first_hv): stopping at the first
+             * untyped one, or re-evaluating at the run, fired a side effect in
+             * an initialiser one time too many (review P1.8a). */
+            for (size_t h = 0; hb && h < en->nhoist; h++) {
                 Expr* v = hoist_eval(en->hoist[h], sh, args, np);
                 CompileType t;
                 char nm[32];
                 snprintf(nm, sizeof nm, "jit$h%zu", h);
-                typed = v && value_type(v, &t);
-                if (typed) { names[nfix + h] = intern_symbol(nm); types[nfix + h] = t; en->sig[nfix + h] = t; }
-                if (v) expr_free(v);
+                names[nfix + h] = intern_symbol(nm);
+                bool ty = v && value_type(v, &t);
+                if (ty) { types[nfix + h] = t; en->sig[nfix + h] = t; }
+                typed = typed && ty;
+                en->first_hv[h] = v;
+                en->nfirst = h + 1;
             }
             if (typed) cf = compiled_function_new_typed(names, types, nfix + en->nhoist, hb, flags);
+            if (hb && en->nfirst && !(cf && compiled_function_is_compiled(cf))) {
+                en->first_body = hb;                 /* finishes this call, then freed */
+                for (size_t i = 0; i < nfix + en->nfirst; i++) en->first_names[i] = names[i];
+                en->nfirst_names = nfix + en->nfirst;
+                hb = NULL;
+            }
             if (hb) expr_free(hb);
             if (!(cf && compiled_function_is_compiled(cf))) {
                 jit_report_bail(rule, cf ? compiled_bail_reason() : why,
@@ -717,26 +759,52 @@ Expr* jit_try_rule(SymbolDef* def, Rule* rule, Expr* call) {
         build_entry(&s->ent[k], rule, &s->shape, pt, np, call->data.function.args);
         en = &s->ent[k];
     }
-    if (!en->cf) return NULL;
     Expr* args[JIT_MAX_ARGS];
     Expr* hv[JIT_MAX_HOIST];
     size_t nfix = np + en->nglob;
     for (size_t i = 0; i < np; i++) args[i] = call->data.function.args[i];
     for (size_t g = 0; g < en->nglob; g++) {
         const Expr* v = plain_value(en->gdef[g], en->gdef[g]->symbol_name);
-        if (!v) return NULL;
+        if (!v) { entry_first_clear(en); return NULL; }   /* a global lost its value */
         args[np + g] = (Expr*)v;
     }
+    /* The building call: its initialisers were evaluated by build_entry. */
+    if (en->nfirst) {
+        for (size_t h = 0; h < en->nfirst; h++) args[nfix + h] = en->first_hv[h];
+        Expr* r = NULL;
+        bool have = true;
+        for (size_t h = 0; h < en->nfirst; h++) have = have && en->first_hv[h];
+        if (have && en->cf)
+            r = compiled_function_apply(en->cf, args, nfix + en->nfirst);
+        else if (have && en->first_body)
+            r = jit_interpret(en->first_body, en->first_names, args, en->nfirst_names);
+        entry_first_clear(en);
+        if (r && en->cf) g_runs++;
+        return r;
+    }
+    if (!en->cf) return NULL;
     size_t nh = 0;
     bool ok = true;
-    for (; nh < en->nhoist && ok; nh++) {
+    for (; nh < en->nhoist; nh++) {
         hv[nh] = hoist_eval(en->hoist[nh], &s->shape, call->data.function.args, np);
         CompileType t;
-        ok = hv[nh] && value_type(hv[nh], &t) && t == en->sig[nfix + nh];
+        ok = ok && hv[nh] && value_type(hv[nh], &t) && t == en->sig[nfix + nh];
         args[nfix + nh] = hv[nh];
     }
-    Expr* r = ok ? compiled_function_apply(en->cf, args, nfix + en->nhoist) : NULL;
+    Expr* r = NULL;
+    if (ok) {
+        r = compiled_function_apply(en->cf, args, nfix + en->nhoist);
+        if (r) g_runs++;
+    } else {
+        /* An initialiser's value has another type this call.  It has been
+         * evaluated, so the interpreter finishes the call with these values
+         * rather than re-applying the rule (which would evaluate it again). */
+        bool have = true;
+        for (size_t h = 0; h < nh; h++) have = have && hv[h];
+        if (have)
+            r = jit_interpret(compiled_function_body(en->cf), compiled_function_arg_names(en->cf),
+                              args, nfix + en->nhoist);
+    }
     for (size_t h = 0; h < nh; h++) if (hv[h]) expr_free(hv[h]);
-    if (r) g_runs++;
     return r;
 }

@@ -230,6 +230,34 @@ static void test_leaks(void) {
     else printf("ok:   no leak\n");
 }
 
+/* A Module initialiser the compiler cannot lower is hoisted and evaluated by
+ * the interpreter; the call that builds the entry used to evaluate it again at
+ * the run (and the type-mismatch path re-applied the rule), so a side effect in
+ * the initialiser fired one time too many (review P1.8a, v0.7630). */
+static void test_hoisted_initialiser_runs_once(void) {
+    const char* cases[][2] = {
+        { "Module[{cnt = 0, g, f}, g[] := (cnt++; 2.); "
+          "f[x_] := Module[{a = g[], s = 0.}, Do[s += a x, {3}]; s]; "
+          "{Table[f[1.5], {5}], cnt}]", "{{9.0, 9.0, 9.0, 9.0, 9.0}, 5}" },
+        { "Module[{cnt = 0, g, f}, g[k_] := (cnt++; If[k > 2, 2, 2.5]); "
+          "f[x_, k_] := Module[{a = g[k], s = 0.}, Do[s += a x, {3}]; s]; "
+          "{Table[f[1.5, k], {k, 1, 6}], cnt}]", "{{11.25, 11.25, 9.0, 9.0, 9.0, 9.0}, 6}" },
+        { "Module[{cnt = 0, g, f}, g[] := (cnt++; \"s\"); "
+          "f[x_] := Module[{a = g[], s = 0.}, s = x; {a, s}]; "
+          "{Table[f[1.5], {4}], cnt}]", "{{{\"s\", 1.5}, {\"s\", 1.5}, {\"s\", 1.5}, {\"s\", 1.5}}, 4}" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        Expr* r = ev(cases[i][0]);
+        char* str = expr_to_string(r);
+        if (strcmp(str, cases[i][1]) != 0) {
+            printf("FAIL hoisted initialiser %zu: got %s, want %s\n", i, str, cases[i][1]);
+            failures++;
+        }
+        free(str);
+        expr_free(r);
+    }
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -240,6 +268,7 @@ int main(void) {
     test_invalidation();
     test_trace();
     test_many_rules_keep_verdicts();
+    test_hoisted_initialiser_runs_once();
     test_leaks();
     if (failures) { printf("%d JIT test(s) FAILED.\n", failures); return 1; }
     printf("All JIT tests passed!\n");
