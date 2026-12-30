@@ -1626,6 +1626,8 @@ Expr* builtin_sum(Expr* res) {
 }
 
 void sum_init(void) {
+    sum_converge_init();
+    sum_util_init();
     symtab_add_builtin("Sum", builtin_sum);
     symtab_get_def("Sum")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
     symtab_set_docstring("Sum",

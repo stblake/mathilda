@@ -5,6 +5,7 @@
 #include "eval.h"
 #include "expr.h"
 #include "message.h"   /* mth_msg_suppress_push: quiet internal probes */
+#include "core.h"      /* tc_register_unwind_counter */
 #include <string.h>
 #include <stdlib.h>
 
@@ -308,7 +309,14 @@ static bool su_verify_core(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
     return ok;
 }
 
+/* >0 while su_verify_params re-verifies at integer parameters (no nesting).
+ * Registered with TimeConstrained (sum_util_init): a timeout jump past the
+ * decrement left parameter verification off for the session. */
 static int su_verify_depth = 0;
+
+void sum_util_init(void) {
+    tc_register_unwind_counter(&su_verify_depth);
+}
 
 static bool su_verify_params(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
                              Expr* nsym) {

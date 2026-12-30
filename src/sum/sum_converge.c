@@ -50,6 +50,7 @@
 #include "sym_names.h"
 #include "eval.h"
 #include "expr.h"
+#include "core.h"   /* tc_register_unwind_counter */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -562,15 +563,24 @@ static SumConvergence sc_series_convergence_tests(Expr* f, Expr* k);
 /* The numeric tests first (cheap, and their verdicts are the gate's
  * contract); when they are undecided on a parameter-free term, the symbolic
  * engine of SumConvergence (sum_conv_cond.c) -- its True / False is a proof. */
+/* >0 while the symbolic engine runs: it is not re-entered from inside itself.
+ * Registered with TimeConstrained (sum_converge_init), whose timeout jump
+ * would otherwise skip the decrement and switch the engine off for the rest
+ * of the session. */
+static int g_sc_engine_depth = 0;
+
+void sum_converge_init(void) {
+    tc_register_unwind_counter(&g_sc_engine_depth);
+}
+
 SumConvergence sum_series_convergence(Expr* f, Expr* k) {
     SumConvergence v = sc_series_convergence_tests(f, k);
-    static int depth = 0;
-    if (v != SUM_CONV_UNKNOWN || !f || !k || k->type != EXPR_SYMBOL || depth > 0 ||
+    if (v != SUM_CONV_UNKNOWN || !f || !k || k->type != EXPR_SYMBOL || g_sc_engine_depth > 0 ||
         !sc_engine_term(f, k))
         return v;
-    depth++;
+    g_sc_engine_depth++;
     Expr* c = sum_conv_condition(f, k, NULL);
-    depth--;
+    g_sc_engine_depth--;
     if (c) {
         if (c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True) v = SUM_CONV_YES;
         else if (c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_False) v = SUM_CONV_NO;

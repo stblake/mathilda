@@ -105,4 +105,9 @@ Expr* sum_sub(Expr* a, Expr* b);
 bool sum_stage_args(Expr* res, Expr** f, Expr** var,
                     Expr** imin, Expr** imax, bool* definite);
 
+/* Register the nesting counters of sum_converge.c / sum_util.c with
+ * TimeConstrained's unwind (called from sum_init). */
+void sum_converge_init(void);
+void sum_util_init(void);
+
 #endif
