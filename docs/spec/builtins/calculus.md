@@ -471,8 +471,8 @@ In[1]:= Limit[Sum[1/n!, {n, 0, k}], k -> Infinity]
 Out[1]= E
 In[2]:= Limit[Sum[1/(n^2 + 1), {n, -k, k}], k -> Infinity]
 Out[2]= Pi Coth[Pi]
-In[3]:= Limit[Product[1 + 1/n^2, {n, 1, k}], k -> Infinity]
-Out[3]= Sinh[Pi]/Pi
+In[3]:= Limit[Product[1 - 1/(n + 1)^2, {n, 1, k}], k -> Infinity]
+Out[3]= 1/2
 In[4]:= Limit[k (Sum[1/n^2, {n, 1, k}] - Pi^2/6), k -> Infinity]
 Out[4]= -1
 ```

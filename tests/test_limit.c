@@ -1491,7 +1491,11 @@ static void test_limit_partial_sums(void) {
     check("Limit[Sum[2^n/n!, {n, 0, k}] k/(k + 1), k -> Infinity]", "E^2");
     check("Limit[Sum[1/n!, {n, 0, k}] - 1/k, k -> Infinity]", "E");
     check("Limit[Product[1 - 1/(n + 1)^2, {n, 1, k}], k -> Infinity]", "1/2");
-    check("Limit[Product[1 + 1/n^2, {n, 1, k}], k -> Infinity]", "Sinh[Pi]/Pi");
+    /* The finite product now closes (Pochhammer[1 - I, k] Pochhammer[1 + I, k]/k!^2),
+     * so the limit is 1/(Gamma[1 - I] Gamma[1 + I]) -- Sinh[Pi]/Pi by the
+     * reflection formula, which nothing applies automatically yet. */
+    check("Limit[Product[1 + 1/n^2, {n, 1, k}], k -> Infinity]", "1/(Gamma[1 - I] Gamma[1 + I])");
+    check("Chop[N[Limit[Product[1 + 1/n^2, {n, 1, k}], k -> Infinity] - Sinh[Pi]/Pi, 40], 10^-35]", "0");
     /* the cancelling k (s_k - S) is not taken apart */
     check("Limit[k (Sum[1/n^2, {n, 1, k}] - Pi^2/6), k -> Infinity]", "-1");
     check("Limit[Gamma[k + 1, 1]/Gamma[k + 1], k -> Infinity]", "1");
