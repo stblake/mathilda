@@ -422,7 +422,7 @@ static void test_slow_algebraic_machine(void) {
  * ladder had no live rung and exp-sinh dropped the mass beyond its last
  * finite node: 4^k/(k^2 Binomial[2k, k]) (~ Sqrt[Pi] k^(-3/2), sum Pi^2/2)
  * was 1.5e-4 low after 6 s, Gamma[k + 1/2]/(k Gamma[k + 1]) (sum
- * 2 Sqrt[Pi] Log[2]) 3e-4 high at machine precision and wrong in the fourth
+ * 2 Sqrt[Pi] Log[2]) 7.5e-4 low at machine precision and wrong in the fourth
  * digit after 97 s at WorkingPrecision -> 30.  Both through N[Sum[...]]
  * (review S-H2) as well as NSum, and without NSum::accgl. */
 static void test_algebraic_overflowing_ratio(void) {

@@ -1273,7 +1273,7 @@ static bool ns_alg_aitken(double _Complex S0, double _Complex S1, double _Comple
  * 10^300: 4^x leaves even the MPFR exponent range near x = 5e8, so every rung
  * of the 10^8 ladder after the first was dead, the split was never taken, and
  * exp-sinh silently dropped the mass beyond its last finite node (1.5e-4 of
- * Pi^2/2, and 3e-4 for the Gamma quotient).  When the coarse ladder has fewer
+ * Pi^2/2, and 7.5e-4 for the Gamma quotient).  When the coarse ladder has fewer
  * than two live rungs, the same test runs on the decade ladder N·10^j, whose
  * farthest settled rungs sit just below the point where the samples die.
  * Those rungs are close, so a split one rung lower is not an independent
