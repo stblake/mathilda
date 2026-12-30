@@ -11791,6 +11791,15 @@ Review 2026-12-29:
 - `Product`Infinite` holds the product when the limit of its finite closed form
   is `Indeterminate` or an `Interval` (no limit), instead of returning it.
 
+**Review 2026-12-29, follow-up (GAP 4).**
+- **A non-unit integer step** over a symbolic or infinite range is rewritten
+  onto the unit lattice `k = imin + step j`, `j = 0 .. Floor[(imax - imin)/step]`
+  (`Infinity` for an infinite bound): `Product[1 - 1/k^2, {k, 2, Infinity, 2}]`
+  is `2/Pi`, `{k, 3, Infinity, 2}` is `Pi/4`, `Product[1 - q^k, {k, 1, Infinity, 2}]`
+  is `QPochhammer[q, q^2]`, and `Product[k, {k, 1, n, 2}]` is a Pochhammer form in
+  `Floor[(n - 1)/2]`. A step of `-1` reverses the range:
+  `Product[k, {k, n, 1, -1}]` is `n!`. A symbolic step stays held.
+
 ### Product`RationalInfinite
 
 Convergent infinite rational products with **complex-conjugate roots**, via the

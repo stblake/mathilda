@@ -294,6 +294,16 @@ int main(void) {
     nclose("6/Pi^2", "Product[1 - Prime[k]^-2., {k, 1, 20000}]", "10^-5");
     nclose("2/5", "Product[(Prime[k]^2. - 1)/(Prime[k]^2 + 1), {k, 1, 20000}]", "10^-5");
 
+    /* ===== Review 2026-12-29 GAP 4: a non-unit step, symbolic/infinite bound ===== */
+    check("Product[1 - 1/k^2, {k, 2, Infinity, 2}]", "2/Pi");
+    same("Product[1 - 1/k^2, {k, 3, Infinity, 2}]", "Pi/4");
+    check("Product[1 - q^k, {k, 1, Infinity, 2}]", "QPochhammer[q, q^2]");
+    check("Product[k, {k, n, 1, -1}]", "Factorial[n]");
+    check("Product[k, {k, 1, n, 2}] /. n -> 9", "945");
+    check("Product[k, {k, 1, n, 2}] /. n -> 10", "945");
+    same("Product[1 - 1/k^2, {k, 2, Infinity, 3}]", "Gamma[2/3]^2/Gamma[1/3]");
+    nclose("Gamma[2/3]^2/Gamma[1/3]", "Product[1 - 1./(3j+2)^2, {j, 0, 20000}]", "10^-4");
+
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
     else

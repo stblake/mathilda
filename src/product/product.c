@@ -860,6 +860,64 @@ static Expr* product_guard_empty_range(Expr* cf, Expr* imin, Expr* imax) {
     return out;
 }
 
+/* A non-unit integer step over a symbolic or infinite range, {k, a, b, s}:
+ * the lattice k = a + s j, j = 0, 1, ..., Floor[(b - a)/s] (Infinity when b
+ * is the infinity in the direction of the step), turns it into the unit-step
+ * product of f(a + s j) that the closed-form stages and the convergence gate
+ * are written for.  The index symbol is reused for j (it is localised).
+ *   Product[1 - 1/k^2, {k, 2, Infinity, 2}]  ->  2/Pi
+ *   Product[k, {k, 1, n, 2}]  ->  a Pochhammer form in Floor[(n - 1)/2]
+ * A symbolic step, a start at an infinity, or a bound that mentions the
+ * index stays held.  Consumes s. */
+static Expr* product_nonunit_step(Expr* f, IterSpec s, ProdMethod method) {
+    Expr* r = NULL;
+    if (s.var->type != EXPR_SYMBOL || s.di->type != EXPR_INTEGER || s.di->data.integer == 0
+        || is_neg_infinity_form(s.imin)
+        || (s.imin->type == EXPR_SYMBOL && s.imin->data.symbol.name == SYM_Infinity)
+        || iter_expr_mentions_symbol(s.imin, s.var->data.symbol.name)
+        || iter_expr_mentions_symbol(s.imax, s.var->data.symbol.name)) {
+        iter_spec_free(&s);
+        return NULL;
+    }
+    int64_t step = s.di->data.integer;
+    bool pos_inf = s.imax->type == EXPR_SYMBOL && s.imax->data.symbol.name == SYM_Infinity;
+    bool neg_inf = is_neg_infinity_form(s.imax);
+    if (step == -1 && !pos_inf) {
+        /* {k, b, a, -1} runs over the same factors as {k, a, b}: Product
+         * commutes, and with the integer-bound convention of the unit-step
+         * stages (Product[k, {k, 1, n}] is n!, not a Floor form) the
+         * descending Product[k, {k, n, 1, -1}] is n! as well. */
+        IterSpec up = { expr_copy(s.var), ITER_KIND_RANGE, expr_copy(s.imax),
+                        expr_copy(s.imin), expr_new_integer(1), NULL, NULL };
+        iter_spec_free(&s);
+        return product_spec_scoped(f, up, method);
+    }
+    Expr* upper;
+    if (pos_inf || neg_inf) {
+        /* the wrong-way infinity is an empty range in the reference; held */
+        if ((pos_inf && step < 0) || (neg_inf && step > 0)) { iter_spec_free(&s); return NULL; }
+        upper = expr_new_symbol(SYM_Infinity);
+    } else {
+        upper = prod_eval("Floor", (Expr*[]){ prod_eval("Times", (Expr*[]){
+                    prod_eval("Plus", (Expr*[]){ expr_copy(s.imax), prod_eval("Times",
+                        (Expr*[]){ expr_new_integer(-1), expr_copy(s.imin) }, 2) }, 2),
+                    prod_eval("Power", (Expr*[]){ expr_copy(s.di), expr_new_integer(-1) }, 2) }, 2) }, 1);
+    }
+    Expr* kk = prod_eval("Plus", (Expr*[]){ expr_copy(s.imin), prod_eval("Times",
+                   (Expr*[]){ expr_copy(s.di), expr_copy(s.var) }, 2) }, 2);
+    Expr* fj = expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){
+                   expr_copy(f), expr_new_function(expr_new_symbol(SYM_Rule),
+                       (Expr*[]){ expr_copy(s.var), kk }, 2) }, 2);   /* held body, rewritten */
+    Expr* fje = evaluate(fj);
+    expr_free(fj);
+    IterSpec js = { expr_copy(s.var), ITER_KIND_RANGE, expr_new_integer(0), upper,
+                    expr_new_integer(1), NULL, NULL };
+    iter_spec_free(&s);
+    r = product_spec_scoped(fje, js, method);   /* consumes js */
+    expr_free(fje);
+    return r;
+}
+
 /* The body of product_one_spec once the iterator is localised: a LIST or
  * RANGE spec `s` (owned; freed on every path), with s.var unbound. */
 static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
@@ -940,10 +998,10 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
     }
 
     /* Symbolic / Infinity / over-wide ranges: only the closed-form stages
-     * remain, and they assume a unit step.  A non-unit step has no step-aware
-     * closed form here, so leave the Product held rather than emit the wrong
-     * step-1 result. */
-    if (!is_unit_step(s.di)) { iter_spec_free(&s); return NULL; }
+     * remain, and they assume a unit step.  A non-unit integer step is
+     * rewritten onto the unit lattice k = imin + step j first (never passed
+     * to a stage, which would emit the wrong step-1 result). */
+    if (!is_unit_step(s.di)) return product_nonunit_step(f, s, method);
 
     /* A List body is threaded over its parts, each through the closed-form
      * paths below: Product[{k, k^2}, {k, 1, n}] is {n!, n!^2}. */
