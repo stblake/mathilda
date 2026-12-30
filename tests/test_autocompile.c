@@ -10,6 +10,8 @@
 #include "expr.h"
 #include "parse.h"
 #include "compile/autocompile.h"
+#include "compile/compile.h"
+#include "sym_intern.h"
 #include "eval.h"
 #include <string.h>
 #include <stdlib.h>
@@ -699,6 +701,30 @@ void test_table_integer_iterator(void) {
     for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) ac_int_same(cases[k]);
 }
 
+/* $AutoCompilation / MATHILDA_NO_AUTOCOMPILE gate EVERY automatic compile: the
+ * compile_expr / compile_expr_ex entry points (FindMinimum, NMinimize, FindFit,
+ * NDSolve, FEM) refuse while it is off, a user Compile[] (compile_expr_prec)
+ * still compiles, and the answers are unchanged (v0.7634). */
+void test_autocompile_switch_covers_direct_callers(void) {
+    Expr* b = parse_expression("x^2 + 1.");
+    const char* nm[1] = { intern_symbol("x") };
+    CompileType ty[1] = { CT_REAL };
+    autocompile_set_enabled(false);
+    CompiledProgram* p1 = compile_expr(b, nm, ty, 1);
+    CompiledProgram* p2 = compile_expr_prec(b, nm, ty, 1, 0u, 0);
+    ASSERT_MSG(p1 == NULL, "compile_expr must refuse while automatic compilation is off");
+    ASSERT_MSG(p2 != NULL, "compile_expr_prec (a user Compile[]) is not gated");
+    assert_eval_eq("Compile[{x}, x^2 + 1.][2.]", "5.0", 0);
+    assert_eval_eq("Round[x /. Last[FindMinimum[(x - 1)^2 + Sin[3 x], {x, 0.5}]], 10.^-5]", "1.46559", 0);
+    autocompile_set_enabled(true);
+    CompiledProgram* p3 = compile_expr(b, nm, ty, 1);
+    ASSERT_MSG(p3 != NULL, "compile_expr compiles again once switched back on");
+    assert_eval_eq("Round[x /. Last[FindMinimum[(x - 1)^2 + Sin[3 x], {x, 0.5}]], 10.^-5]", "1.46559", 0);
+    if (p2) compiled_free(p2);
+    if (p3) compiled_free(p3);
+    expr_free(b);
+}
+
 /* Inside Compile[], Sum/Product already lower to a native accumulation loop
  * (compile_emit_ctrl.c) — confirm the compiled function agrees with the
  * interpreter. */
@@ -770,6 +796,7 @@ int main(void) {
     TEST(test_sum_inside_compile);
     TEST(test_table_array_row_no_leak);
     TEST(test_table_integer_iterator);
+    TEST(test_autocompile_switch_covers_direct_callers);
 
     printf("All auto-compile tests passed!\n");
     return 0;

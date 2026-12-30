@@ -1068,7 +1068,7 @@ char* compiled_function_disassemble(const CompiledFunction* cf) {
          * bail globals are only valid until the next compile call — so re-run
          * the compile to repopulate them, exactly as CompileDiagnostics does. */
         db_cat(&b, "Program     not compiled — every call runs the interpreter\n");
-        CompiledProgram* again = compile_expr(body, names, types, n);
+        CompiledProgram* again = compile_expr_prec(body, names, types, n, 0u, 0);
         if (again) {
             /* Compiles now but did not at construction: report rather than
              * silently print a program the object will never actually run. */

@@ -127,7 +127,10 @@ typedef struct CompiledProgram CompiledProgram;
 
 /* Compile `body` (borrowed) as a function of `nargs` argument symbols with the
  * given interned names and declared types.  Returns NULL if any construct is not
- * compilable (caller falls back to the interpreter).  The result is independent
+ * compilable (caller falls back to the interpreter) -- or when automatic
+ * compilation is off: compile_expr / compile_expr_ex are the entry points for
+ * builtins that compile on their own initiative, and honour $AutoCompilation /
+ * MATHILDA_NO_AUTOCOMPILE; compile_expr_prec is not gated.  The result is independent
  * of `body` and must be freed with compiled_free.  An argument may be declared
  * `CT_ARRAY(elem, 1)` — a rank-1 machine vector supplied as an EXPR_NDARRAY. */
 CompiledProgram* compile_expr(const Expr* body,

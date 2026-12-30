@@ -30,8 +30,10 @@
 static int g_numloop_enabled = -1;   /* -1 = uninitialised */
 void numloop_set_enabled(bool on) { g_numloop_enabled = on ? 1 : 0; }
 static bool numloop_off(void) {
+    /* MATHILDA_NO_AUTOCOMPILE turns numloop off too, as $AutoCompilation =
+     * False already does (eval.c): one switch for "no automatic compilation". */
     if (g_numloop_enabled < 0)
-        g_numloop_enabled = getenv("MATHILDA_NO_NUMLOOP") ? 0 : 1;
+        g_numloop_enabled = (getenv("MATHILDA_NO_NUMLOOP") || getenv("MATHILDA_NO_AUTOCOMPILE")) ? 0 : 1;
     return g_numloop_enabled == 0;
 }
 

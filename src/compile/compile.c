@@ -12,6 +12,7 @@
 #include "handle_ops.h"          /* CompileHandleOps: per-kind handle facts */
 #include "compile_emit.h"        /* NameMap / Val / Ctx builder + emitter constants */
 #include "compiled_function.h"   /* inlining a CompiledFunction callee */
+#include "autocompile.h"         /* autocompile_enabled: the automatic entry points */
 #include "../arithmetic.h"
 #include "../symtab.h"
 #include "../attr.h"      /* ATTR_LISTABLE — the gate on elementwise fusion */
@@ -1120,8 +1121,8 @@ struct CompiledProgram* compile_value_callee(Ctx* c, const Expr* fn, CompileType
             names[0] = s.pname[0]; body = s.body; break;   /* body borrowed from fn */
         default: return NULL;   /* FN_COMPOSE, multi-param, … */
     }
-    struct CompiledProgram* cp =
-        compile_expr_ex(body, names, types, 1, c->flags & COMPILE_FOLD_GLOBALS);
+    struct CompiledProgram* cp =        /* _prec: a nested compile is never gated */
+        compile_expr_prec(body, names, types, 1, c->flags & COMPILE_FOLD_GLOBALS, 0);
     if (body_owned) expr_free(body_owned);
     return cp;
 }
@@ -2861,9 +2862,21 @@ CompiledProgram* compile_expr(const Expr* body, const char* const* arg_names,
     return compile_expr_ex(body, arg_names, arg_types, nargs, 0u);
 }
 
+/* The AUTOMATIC entry points (compile_expr / compile_expr_ex): every builtin that
+ * compiles behind the user's back -- FindMinimum, NMinimize, FindFit, the NDSolve
+ * family, FEM -- comes through here, so $AutoCompilation = False (or
+ * MATHILDA_NO_AUTOCOMPILE) switches all of them off at once and an A/B run
+ * against the interpreter really compares the two.  Before v0.7634 these
+ * callers ignored the switch (review P1.8d).  A user Compile[] and the compiler's
+ * own nested compiles use compile_expr_prec, which is not gated. */
 CompiledProgram* compile_expr_ex(const Expr* body, const char* const* arg_names,
                                  const CompileType* arg_types, size_t nargs,
                                  unsigned flags) {
+    if (!autocompile_enabled()) {
+        bail_clear();
+        g_bail_reason = "automatic compilation is off ($AutoCompilation)";
+        return NULL;
+    }
     return compile_expr_prec(body, arg_names, arg_types, nargs, flags, 0);
 }
 
