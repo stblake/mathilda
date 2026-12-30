@@ -1,3 +1,18 @@
+# Compile[] / auto-compilation review (user 2026-12-30; plan ~/.claude/plans/let-s-do-a-thorough-foamy-brook-of-94b91699-1d42-49ce-ab73-0b91640c79e9.md; review docs/design/compile_review_2026-12.md)
+- [x] Review (4 read-only reviews + measured baseline, docs/design/compile_review/bench.m + bench_ref.c)
+- [x] P1.1 numloop: +=, -=, *=, ++, -- in Do/For/While bodies (1250 -> ~21 ns/iter)
+- [ ] P1.2 array-return tax at the CompiledFunction boundary + 10^6 Table cap
+- [ ] P1.3 uninitialised Module locals (join types, scan compound assignments, diagnostic)
+- [ ] P1.4 integer-iterator Table with an inexact body
+- [ ] P1.5 CompiledFunction held in a global, called inside Compile
+- [ ] P1.6 top-level read-only Part loop
+- [ ] P1.7 fused tile ops use the ND kernel helpers
+- [ ] P1.8 correctness leads (JIT initialisers, fallible hoisting, Ctrl-C, kill switch)
+
+# Plot`EstimatePlotRange (user 2026-12-31; background agent in a worktree) then Plot3D`EstimatePlotRange
+- [ ] Plot`EstimatePlotRange (agent): features + safeguards against silly ranges; merge + renumber version at integration
+- [ ] Plot3D`EstimatePlotRange: same design over two variables, after the Plot agent lands
+
 # InverseGammaRegularized: complex arguments, accuracy, tests (user 2026-12-30; plan ~/.claude/plans/let-s-implement-inversegammare-parsed-frog-of-943b3cb1-07d3-4891-a97d-3b3818b69793.md)
 - [x] Complex machine solver: continuation of the real inverse in ln x (sf_igamma_inv_path), smaller-side Newton step, Legendre fraction for a small Q, decline when only the larger side is accurate
 - [x] acb route: complex Newton with precision doubling, seeded by the machine path or the path walked with Q in acb

@@ -1,0 +1,140 @@
+# Compile[] and auto-compilation: efficiency review (2026-12)
+
+Scope: the bytecode compiler and VM (`src/compile/`, ~22k lines), the
+auto-compilation adapter (`src/compile/autocompile.c`), the DownValue JIT
+(`src/compile/jit.c`) and the double-stack loop fast path (`src/numloop.c`), at
+v0.7621. Native code generation was ruled out for this round (user decision); the
+question is how far the bytecode design can be pushed.
+
+Method: four read-only reviews (VM, front end + optimiser, arrays, auto-compilation),
+a disassembly of `compile_vm.o` (gcc-16 `-O3`, x86-64), and a measured benchmark,
+`docs/design/compile_review/bench.m` (run with `./Mathilda -file`), with native C
+references in `bench_ref.c`. Every correctness claim from the reviews was
+reproduced against the binary before being acted on; two did not reproduce and are
+listed as such.
+
+## Headline
+
+**The VM is not the problem.** It dispatches at ~1.5–2.5 ns per instruction
+(computed goto, inline-immediate forms, no per-op polling, stack frames for normal
+programs) and sits 2.6–4.7× behind native C on scalar loops. **The losses that
+matter are cliffs** — code that silently leaves the compiled path, or pays a boxing
+tax at the boundary — and they cost 30–300×. The phases below are ordered by that.
+
+## Baseline (v0.7621, ns per iteration or element, median of 5 warm runs)
+
+| case | ns | reference |
+|---|---|---|
+| `Do[s = s + Sin[i 0.001], {i,10^6}]` (numloop) | 19.2 | |
+| `Do[s += Sin[i 0.001], {i,10^6}]` | **1250** | same body, `+=` spelling |
+| compiled `Table[i 0.5, {i,n}]` returned, 10⁶ | **98.8** /el | `ConstantArray` 0.3 |
+| compiled Part-assignment build returned | **109** /el | |
+| compiled `Table` returned, 2·10⁶ | **438** /el | over a 10⁶ cap → interpreter |
+| Collatz with an uninitialised `Module` local | **166 µs** /k | body never compiles |
+| `Table[Sin[i 1.*^-6]^2, {i,10^6}]` (integer iterator) | **924** | real-iterator form 20.6 |
+| `CompiledFunction` called inside `Compile` | **1305** | callee not lowered → whole body bails |
+| top-level read-only Part loop | **1201** | compiled 22.7 |
+| `Compile[…, Total[w^2 + Sin[w]]]` (fused) | 6.3 | interpreter 4.8 |
+| compiled `s += i 1.0001 - s 0.5` | 13.4 | C 2.85 |
+| compiled `s += Sin[i .001] Cos[i .002]` | 32.8 | C 12.5 |
+| `cf[1.5]` from the evaluator | 148 /call | |
+
+## Findings
+
+### Phase 1 — cliffs and the boundary
+
+1. **`+=` in a top-level loop is never fast** (`src/numloop.c`). numloop's statement
+   builder recognises `Set` only, so the idiomatic spelling is 65× slower.
+2. **Array results are boxed and re-packed** (`compiled_function.c`, result path):
+   `ndarray_to_nested_list` allocates one `Expr` per element, then the packer
+   sniffs it back. ~75% of a compiled array-producing call. Plus a 10⁶ size cap
+   on compiled `Table`.
+3. **Uninitialised `Module` locals** (`compile_locals.c`, `note_type`): a type
+   conflict marks the scan bad instead of joining, and only `Set` is scanned.
+   `CompileDiagnostics` then blames a neighbouring head.
+4. **Integer-iterator `Table` with an inexact body** (`table.c`): auto-compilation
+   is gated on a machine-real iterator, so the commonest numeric `Table` spelling
+   is never compiled.
+5. **A `CompiledFunction` held in a global symbol is not inlined** inside
+   `Compile`, although callee inlining exists.
+6. **A read-only Part loop at top level** falls to the interpreter (numloop handles
+   Part write-back only).
+7. **Fused tile opcodes call scalar libm** where the interpreter's ND kernel runs a
+   vector loop — the fused compiled body loses to the interpreter.
+8. Correctness leads:
+   - (a) JIT may evaluate non-lowerable `Module` initialisers more than once
+     (`jit.c` `hoist_initialisers` / `build_entry`).
+   - (b) LICM / Expr-CSE treat fallible ops (`MOD_I`, `QUOT_I`, `POW_II`, checked
+     integer ops) as pure and can hoist them out of an `If` branch: the call then
+     fails and re-runs in the interpreter (correct answer, repeated side effects,
+     interpreter speed).
+   - (c) the interactive interrupt flag is not polled by the VM.
+   - (d) `MATHILDA_NO_AUTOCOMPILE` does not cover numloop, FindMinimum, NMinimize,
+     FindFit, or NDSolve's direct `compile_expr`, so A/B runs are not honest.
+   - Did **not** reproduce: integer-element `u[[i]] += k` emitting real opcodes
+     (it is correct); `TimeConstrained` unable to stop a compiled loop (it can).
+
+### Phase 2 — code generation
+
+- **Register reuse defeats the optimiser.** Lowering writes final bytecode with
+  stack-discipline temporaries; a result overwrites an operand, so per-block value
+  numbering loses its entry at once and LICM (`ndef[dst]==1`) rejects most
+  candidates. Visible in the listings: `I2R R4` computed twice in the Sin·Cos loop,
+  `v[[i]]` indexed and loaded twice in `v[[i]] v[[i]]`, a loop-invariant
+  `CONST R6, 0` left inside the loop. Fix: a fresh virtual register per temporary
+  and a linear-scan compaction after optimisation.
+- No constant reassociation (`-s*0.5` emits `MUL_RK -1` then `MUL_RK 0.5`); no
+  move coalescing (`op tmp; MOVE v, tmp` survives across the back-edge); `If`
+  joins always `MOVE`.
+- No compare-and-branch: Sum/Product/Table/Map/While/For loops pay `LT_I`, `JZ`,
+  checked `INC_I`, `JMP` — only unit-step `Do` gets `OP_LOOP`.
+- `infer_type` is unmemoised and called at every node by `exact_ints_ok` (JIT) and
+  `cse_scan`: compilation is O(n²) in the worst case. Compile cost measured 3–15 µs
+  for small/medium bodies.
+- Header of `optimize.c` claims algebraic identities that do not exist.
+
+### Phase 3 — VM dispatch
+
+- `pc`, `R` and `code` are spilled: every handler reloads them from the stack
+  (697 `0x8(%rsp)` references in `vm_run`); `ADD_R` is ~11 loads and 2 stores. Fix:
+  an `ip` cursor, cold handlers outlined `noinline`.
+- `mth_machine_equal_rel()` (an OwnValue read + `ldexp`) runs on every `vm_run`,
+  including nested `OP_CALL`.
+- Superinstruction candidates: `MULADD_R` (two roundings, bit-identical), a Horner
+  step, a 2-D indexed load with the shape check hoisted to a loop guard.
+- `OP_CALL` costs an 8 KB stack array, an emutls depth counter and a full prologue.
+- Later: 16-byte instructions with a constant pool, 8-byte register banks.
+
+### Phase 4 — arrays
+
+- Whole-array rebinding (`u = u + dt f[u]`) does not compile, so time-stepping
+  loops bail entirely (`compile_emit_ctrl.c`, handle/non-scalar checks).
+- Fusion is gated on a declared array *argument* (`compile.c`, `array_args`):
+  arrays built inside the body never fuse.
+- `A_AXIS`/`A_LOAD` are impure to the optimiser: no hoisting of row offsets or
+  bounds checks in stencils (52–72 instructions per point).
+- No buffer reuse across calls/iterations; `calloc` for buffers that are fully
+  overwritten.
+- Only an outer `Total` fuses with a map; `Max`/`Min`/`Mean` materialise.
+- Integer arrays never strip-mine; row slices `m[[i]]` copy on every access.
+
+### Phase 5 — auto-compilation infrastructure
+
+- numloop declines (any `If`, comparison, `Min`/`Max`, special function) go to the
+  interpreter, not to the Compile engine, which lowers all of them. Array, MapThread,
+  MapIndexed never auto-compile.
+- No caching across builtin calls; nested `Table` recompiles the inner body per row.
+- JIT: `calls % 4` eviction thrashes with 5 signatures; "did not compile" records
+  are evicted; a callee gaining UpValues/attributes does not invalidate inlining.
+- No minimum size: a 3-point `Table` pays the full compile.
+
+### Phase 6 — maintainability
+
+- `infer_type` (~940 lines) hand-mirrors the emitter head by head; drift usually
+  bails. One table per head (interned symbol, infer fn, emit fn) would replace
+  both dispatchers and ~130 `strcmp` calls per node.
+
+## Status
+
+Phase 1 is being implemented now; per-item results are appended below as they
+land. Phases 2–6 are the roadmap.

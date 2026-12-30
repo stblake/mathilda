@@ -1021,6 +1021,60 @@ static bool stmt_is_set(const Expr* s, const Expr** sym, const Expr** rhs) {
     return true;
 }
 
+/* Recognise a block statement that assigns a bare symbol: Set[sym, rhs], or a
+ * compound assignment read as the Set it performs --
+ *   AddTo[x, e]       x += e   ->  x = x + e
+ *   SubtractFrom[x,e] x -= e   ->  x = x + (-1) e   (negation is exact, so the
+ *                                                   double is x - e bit for bit)
+ *   TimesBy[x, e]     x *= e   ->  x = x e
+ *   Increment / PreIncrement   ->  x = x + 1
+ *   Decrement / PreDecrement   ->  x = x - 1
+ * A statement's value is never read (Do/For/While return Null), so x++ and
+ * ++x agree.  DivideBy is left out: the interpreter divides, and x (1/e) is not
+ * x/e bit for bit.  The rewritten right-hand side is built here and returned in
+ * *owned (NULL for a plain Set); the caller frees it once the statement's
+ * bytecode is built.  An unbound x makes the rewritten RHS read an undefined
+ * variable, so the block bails exactly as the Set spelling would, and the
+ * interpreter reports AddTo::rvalue itself. */
+static bool stmt_assign(const Expr* s, const Expr** sym, const Expr** rhs, Expr** owned) {
+    *owned = NULL;
+    if (stmt_is_set(s, sym, rhs)) return true;
+    if (s->type != EXPR_FUNCTION ||
+        s->data.function.head->type != EXPR_SYMBOL ||
+        s->data.function.arg_count < 1 ||
+        s->data.function.args[0]->type != EXPR_SYMBOL)
+        return false;
+    const char* h = s->data.function.head->data.symbol.name;
+    size_t argc = s->data.function.arg_count;
+    const Expr* x = s->data.function.args[0];
+    Expr* r = NULL;
+    if (argc == 2 && (h == SYM_AddTo || h == SYM_SubtractFrom || h == SYM_TimesBy)) {
+        Expr* e = expr_copy((Expr*)s->data.function.args[1]);
+        if (h == SYM_SubtractFrom) {
+            Expr* t[2] = { expr_new_integer(-1), e };
+            e = expr_new_function(expr_new_symbol(SYM_Times), t, 2);
+        }
+        Expr* a[2] = { expr_copy((Expr*)x), e };
+        r = expr_new_function(expr_new_symbol(h == SYM_TimesBy ? SYM_Times : SYM_Plus), a, 2);
+    } else if (argc == 1 && (h == SYM_Increment || h == SYM_PreIncrement ||
+                             h == SYM_Decrement || h == SYM_PreDecrement)) {
+        int64_t d = (h == SYM_Increment || h == SYM_PreIncrement) ? 1 : -1;
+        Expr* a[2] = { expr_copy((Expr*)x), expr_new_integer(d) };
+        r = expr_new_function(expr_new_symbol(SYM_Plus), a, 2);
+    } else {
+        return false;
+    }
+    *sym = x; *rhs = r; *owned = r;
+    return true;
+}
+
+/* The right-hand sides stmt_assign built for one block, freed together. */
+typedef struct { Expr* e[NUMBLOCK_MAXSTMTS]; size_t n; } NlOwned;
+static void nl_owned_free(NlOwned* o) {
+    for (size_t i = 0; i < o->n; i++) expr_free(o->e[i]);
+    o->n = 0;
+}
+
 /* An integral double is an exact int64 seed below 2^53 (numblock_types). */
 #define NL_I64_SEED_MAX 9007199254740992.0
 
@@ -1152,11 +1206,17 @@ static bool numblock_build(NumBlock* b, const Expr* body,
     /* Pass 1: every statement must be an assignment; register its LHS variable. */
     const Expr* rhs_of[NUMBLOCK_MAXSTMTS];
     int         lhs_of[NUMBLOCK_MAXSTMTS];
+    NlOwned     own = { { NULL }, 0 };   /* rewritten compound-assignment RHSs */
     for (size_t i = 0; i < ns; i++) {
         const Expr *sym, *rhs;
-        if (!stmt_is_set(stmts[i], &sym, &rhs)) return false;
+        Expr* o;
+        if (!stmt_assign(stmts[i], &sym, &rhs, &o)) { nl_owned_free(&own); return false; }
+        if (o) own.e[own.n++] = o;
         int vi = nb_var(b, sym->data.symbol.name, sym);
-        if (vi < 0 || vi == b->counter_idx) return false;  /* table full / assigns counter */
+        if (vi < 0 || vi == b->counter_idx) {          /* table full / assigns counter */
+            nl_owned_free(&own);
+            return false;
+        }
         b->assigned[vi] = true;
         lhs_of[i] = vi;
         rhs_of[i] = rhs;
@@ -1187,6 +1247,7 @@ static bool numblock_build(NumBlock* b, const Expr* body,
         if (!numprog_compile(&b->progs[i], rhs_of[i], &vc)) {
             b->nstmts = i;             /* only [0,i) were compiled */
             numblock_free(b);
+            nl_owned_free(&own);
             return false;
         }
         if (b->progs[i].max_stack > b->max_stack) b->max_stack = b->progs[i].max_stack;
@@ -1196,6 +1257,7 @@ static bool numblock_build(NumBlock* b, const Expr* body,
     b->nstmts = ns;
     if (b->max_stack == 0) b->max_stack = 1;
     numblock_types(b, rhs_of, lhs_of, ns, seed_inexact);
+    nl_owned_free(&own);               /* the bytecode no longer needs them */
     if (b->any_int) {
         b->istack = malloc(b->max_stack * sizeof(int64_t));
         if (!b->istack) { numblock_free(b); return false; }
@@ -1384,11 +1446,14 @@ static bool numblock_build_array(NumBlock* b, const Expr* body) {
 
     const Expr* rhs_of[NUMBLOCK_MAXSTMTS];
     int         lhs_of[NUMBLOCK_MAXSTMTS];
+    NlOwned     own = { { NULL }, 0 };   /* rewritten compound-assignment RHSs */
     for (size_t i = 0; i < ns; i++) {
         const Expr *sym, *rhs;
-        if (!stmt_is_set(stmts[i], &sym, &rhs)) return false;
+        Expr* o;
+        if (!stmt_assign(stmts[i], &sym, &rhs, &o)) { nl_owned_free(&own); return false; }
+        if (o) own.e[own.n++] = o;
         int vi = nb_var(b, sym->data.symbol.name, sym);
-        if (vi < 0) return false;
+        if (vi < 0) { nl_owned_free(&own); return false; }
         b->assigned[vi] = true;
         lhs_of[i] = vi; rhs_of[i] = rhs;
     }
@@ -1444,6 +1509,7 @@ static bool numblock_build_array(NumBlock* b, const Expr* body) {
         if (!numprog_compile(&b->progs[i], rhs_of[i], &vc)) {
             b->nstmts = i;
             numblock_free(b);
+            nl_owned_free(&own);
             return false;
         }
         if (b->progs[i].max_stack > b->max_stack) b->max_stack = b->progs[i].max_stack;
@@ -1452,11 +1518,13 @@ static bool numblock_build_array(NumBlock* b, const Expr* body) {
     }
     b->nstmts = ns;
     if (b->max_stack == 0) b->max_stack = 1;
+    nl_owned_free(&own);
     return true;
 
 fail:
     b->is_array = true;   /* so numblock_free releases any abuf already taken */
     numblock_free(b);
+    nl_owned_free(&own);
     return false;
 }
 

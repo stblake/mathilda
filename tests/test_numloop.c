@@ -308,6 +308,55 @@ static void test_fallback_do_compound_nonset(void) {
     expect_full("Module[{x = 0}, Do[x = x + 1; x, {3}]; x]", "3");
 }
 
+/* ---------------- Compound assignments (+=, -=, *=, ++, --) ----------------
+ * numloop reads AddTo/SubtractFrom/TimesBy/Increment/Decrement as the Set they
+ * perform.  Until v0.7622 only Set compiled, so Do[s += f, ...] -- the
+ * idiomatic spelling -- ran ~65x slower than Do[s = s + f, ...].  Two checks:
+ * the fast path is actually taken (numloop_do_count answers), and the result is
+ * identical, value AND head, to the interpreter's. */
+static void same(const char* input) {
+    numloop_set_enabled(true);
+    Expr* e1 = parse_expression(input); Expr* r1 = evaluate(e1);
+    numloop_set_enabled(false);
+    Expr* e2 = parse_expression(input); Expr* r2 = evaluate(e2);
+    numloop_set_enabled(true);
+    char* s1 = expr_to_string_fullform(r1);
+    char* s2 = expr_to_string_fullform(r2);
+    ASSERT_MSG(strcmp(s1, s2) == 0, "%s: fast %s vs interp %s", input, s1, s2);
+    free(s1); free(s2);
+    expr_free(e1); expr_free(r1); expr_free(e2); expr_free(r2);
+}
+static void takes_fast_path(const char* setup, const char* body, int64_t n) {
+    Expr* se = parse_expression(setup); expr_free(evaluate(se)); expr_free(se);
+    Expr* b = parse_expression(body);
+    Expr* r = numloop_do_count(b, n);
+    ASSERT_MSG(r != NULL, "numloop declined %s", body);
+    if (r) expr_free(r);
+    expr_free(b);
+}
+static void test_compound_assign_fast_path(void) {
+    takes_fast_path("s = 0.", "s += Sin[0.001]", 10);
+    takes_fast_path("s = 5.", "s -= 0.5", 10);
+    takes_fast_path("s = 1.", "s *= 1.0001", 10);
+    takes_fast_path("k = 0", "k++", 10);
+    takes_fast_path("k = 0", "++k; k--; k += 2", 10);
+    takes_fast_path("s = 0.; t = 1.", "t *= 1.5; s += t", 10);
+}
+static void test_compound_assign_same_as_interp(void) {
+    same("Module[{s = 0.}, Do[s += Sin[i 0.001], {i, 1000}]; s]");
+    same("Module[{s = 0.}, Do[s += Sin[i 0.001], {i, 1000}]; s] === "
+         "Module[{s = 0.}, Do[s = s + Sin[i 0.001], {i, 1000}]; s]");
+    same("Module[{k = 0}, Do[k += 3, {10}]; k]");               /* stays Integer */
+    same("Module[{k = 0}, Do[k++, {10}]; k]");
+    same("Module[{k = 10}, Do[--k, {3}]; k]");
+    same("Module[{k = 1}, Do[k *= 2, {70}]; k]");                /* bigint promotion */
+    same("Module[{x = 5.}, Do[x -= 0.5, {4}]; x]");
+    same("Module[{x = 2}, Do[x /= 2, {3}]; x]");                 /* DivideBy: interpreter */
+    same("Module[{i = 0}, While[i < 5, i += 1]; i]");
+    same("Module[{z = 0.}, For[j = 1, j <= 100, j++, z += 1./j]; z]");
+    same("Module[{x = 1/3}, Do[x += 1, {3}]; x]");               /* exact rational seed */
+}
+
 /* ---------------- No speculative evaluation of user code ---------------- */
 /*
  * compile_walk() const-folds any variable-free subexpression, and const_fold()
@@ -681,6 +730,8 @@ int main(void) {
     TEST(test_fallback_fixedpoint_exact);
     TEST(test_fallback_do_compound_symbolic);
     TEST(test_fallback_do_compound_nonset);
+    TEST(test_compound_assign_fast_path);
+    TEST(test_compound_assign_same_as_interp);
     TEST(test_int64_exact_loops);
 
     /* The list-producing heads */
