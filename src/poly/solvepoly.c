@@ -1752,7 +1752,7 @@ Expr* solvepoly_solve_polynomial_equality(Expr* equation,
         outer[0] = mk_list(NULL, 0);
         Expr* tautology = mk_list(outer, 1);
         free(outer);
-        return tautology;
+        expr_free(denom_prod); return tautology;
     }
 
     if (true_d < d) {
@@ -1802,9 +1802,9 @@ Expr* solvepoly_solve_polynomial_equality(Expr* equation,
             /* tautology: { {} } */
             Expr** outer = (Expr**)malloc(sizeof(Expr*) * 1);
             outer[0] = mk_list(NULL, 0);
-            return mk_list(outer, 1);
+            expr_free(denom_prod); return mk_list(outer, 1);
         }
-        return mk_list(NULL, 0);
+        expr_free(denom_prod); return mk_list(NULL, 0);
     }
 
     SolList sl; sl_init(&sl);
@@ -1856,11 +1856,11 @@ Expr* solvepoly_solve_polynomial_equality(Expr* equation,
             ? walk_product(fac, var, reals_only, opts, dom, 1, &sl)
             : handle_factor(poly, var, reals_only, opts, dom, 1, &sl);
         expr_free(fac);
-        if (!ok) { sl_free(&sl); expr_free(poly); return NULL; }
+        if (!ok) { sl_free(&sl); expr_free(poly); expr_free(denom_prod); return NULL; }
         used_fast = true;
     } else if (d == 1 || d == 2) {
         if (!handle_factor(poly, var, reals_only, opts, dom, 1, &sl)) {
-            sl_free(&sl); expr_free(poly); return NULL;
+            sl_free(&sl); expr_free(poly); expr_free(denom_prod); return NULL;
         }
         used_fast = true;
     } else {
@@ -1868,7 +1868,7 @@ Expr* solvepoly_solve_polynomial_equality(Expr* equation,
         if (is_binomial(poly, var, d, &a, &b, &n)) {
             expr_free(a); expr_free(b);
             if (!handle_factor(poly, var, reals_only, opts, dom, 1, &sl)) {
-                sl_free(&sl); expr_free(poly); return NULL;
+                sl_free(&sl); expr_free(poly); expr_free(denom_prod); return NULL;
             }
             used_fast = true;
         } else {
@@ -1877,7 +1877,7 @@ Expr* solvepoly_solve_polynomial_equality(Expr* equation,
                 expr_free(na); expr_free(nb); expr_free(nc);
                 if (!handle_factor(poly, var, reals_only, opts, dom,
                                    1, &sl)) {
-                    sl_free(&sl); expr_free(poly); return NULL;
+                    sl_free(&sl); expr_free(poly); expr_free(denom_prod); return NULL;
                 }
                 used_fast = true;
             } else {
@@ -1889,7 +1889,7 @@ Expr* solvepoly_solve_polynomial_equality(Expr* equation,
                 if (find_exponent_gcd(poly, var, d, &gc)) {
                     if (!handle_factor(poly, var, reals_only, opts, dom,
                                        1, &sl)) {
-                        sl_free(&sl); expr_free(poly); return NULL;
+                        sl_free(&sl); expr_free(poly); expr_free(denom_prod); return NULL;
                     }
                     used_fast = true;
                 }
@@ -1963,7 +1963,7 @@ Expr* solvepoly_solve_polynomial_equality(Expr* equation,
         free(sf_mults);
 
         if (!ok) {
-            sl_free(&sl); expr_free(poly); return NULL;
+            sl_free(&sl); expr_free(poly); expr_free(denom_prod); return NULL;
         }
     }
 
