@@ -297,6 +297,12 @@ bool list_literal_elem_type(Ctx* c, Expr* const* A, size_t na, CompileType* et);
  * without a value (others untouched, CT_REAL); false when one is read before
  * it is assigned or its assignments disagree (compile_locals.c). */
 bool module_uninit_local_types(Ctx* c, const Expr* L, const Expr* body, CompileType* types);
+/* Without COMPILE_INFER_LOCALS (a user's Compile[]): true, with types[], when at
+ * least one local is declared without a value and module_uninit_local_types
+ * settles every such local on one type, and that is not all Real (all-Real is
+ * the default anyway).  False leaves the default Real registers -- the caller's
+ * behaviour is then unchanged. */
+bool module_local_types_opportunistic(Ctx* c, const Expr* L, const Expr* body, CompileType* types);
 CompileType nd_binary_elem(const NDBinaryKernel* k, CompileType ea, CompileType es);
 
 /* Register/value machinery + scalar/vector/array op emitters + guards, shared

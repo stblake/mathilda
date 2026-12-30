@@ -185,6 +185,24 @@ static void scan_types(Ctx* c, TypeScan* T, const Expr* e) {
         scan_types(c, T, A[1]);
         return;
     }
+    /* A compound assignment x op= e also assigns x: the type of x op e.  These
+     * were not scanned, so x = 0; x += 1.5 typed x an Integer and the Real
+     * update was then coerced into it.  x /= e with both Integers is a
+     * Rational in the interpreter -- no machine type -- and refuses. */
+    if ((h == SYM_AddTo || h == SYM_SubtractFrom || h == SYM_TimesBy || h == SYM_DivideBy) &&
+        na == 2 && A[0]->type == EXPR_SYMBOL) {
+        int k = ns_find(T->watch, A[0]->data.symbol.name);
+        if (k >= 0) {
+            CompileType xt, et;
+            if (scope_find(c, A[0]->data.symbol.name, &xt, NULL) < 0 ||
+                !infer_type(c, A[1], &et) ||
+                (et != CT_INT && et != CT_REAL && et != CT_COMPLEX) ||
+                (h == SYM_DivideBy && xt == CT_INT && et == CT_INT)) { T->bad = true; return; }
+            note_type(T, k, num_common(xt, et));
+        }
+        scan_types(c, T, A[1]);
+        return;
+    }
     if ((h == SYM_Do || h == SYM_Table || h == SYM_Sum || h == SYM_Product) && na >= 2) {
         int pushed = 0;
         for (size_t i = 1; i < na; i++) {
@@ -271,4 +289,19 @@ bool module_uninit_local_types(Ctx* c, const Expr* L, const Expr* body, CompileT
     if (!ok) return false;
     for (int k = 0; k < watch.n; k++) types[idx[k]] = guess[k];
     return true;
+}
+
+bool module_local_types_opportunistic(Ctx* c, const Expr* L, const Expr* body, CompileType* types) {
+    size_t nl = L->data.function.arg_count;
+    bool any_uninit = false;
+    for (size_t i = 0; i < nl; i++)
+        if (L->data.function.args[i]->type == EXPR_SYMBOL) any_uninit = true;
+    if (!any_uninit) return false;
+    /* A refusal must not leak out: the caller falls back to Real registers. */
+    bool ok_saved = c->ok;
+    if (!module_uninit_local_types(c, L, body, types)) { c->ok = ok_saved; return false; }
+    c->ok = ok_saved;
+    for (size_t i = 0; i < nl; i++)
+        if (L->data.function.args[i]->type == EXPR_SYMBOL && types[i] != CT_REAL) return true;
+    return false;
 }

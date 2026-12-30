@@ -737,6 +737,9 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && h == SYM_Module;
         if (infer_locals && (L->data.function.arg_count > 64 ||
                              !module_uninit_local_types(c, L, A[1], utypes))) return false;
+        if (!infer_locals && h == SYM_Module && L->data.function.arg_count <= 64 &&
+            module_local_types_opportunistic(c, L, A[1], utypes))
+            infer_locals = true;              /* the emitter's choice, exactly */
         for (size_t i = 0; i < L->data.function.arg_count; i++) {
             const Expr* spec = L->data.function.args[i];
             const char* vname = NULL; CompileType vt = CT_REAL;

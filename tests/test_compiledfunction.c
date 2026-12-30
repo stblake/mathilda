@@ -1321,6 +1321,33 @@ static void test_cf_built_array_presentation(void) {
                    "{Developer`PackedArrayQ[c], c === 0.5 Range[2000000]}]", "{True, True}", 0);
 }
 
+/* A Module local declared without a value takes the one type every assignment
+ * gives it, in a user's Compile[] too (before v0.7625 only the DownValue JIT
+ * inferred it; Compile[] made it a Real register, so EvenQ/Mod/Quotient on an
+ * Integer-only local refused and the whole body ran in the interpreter).  When
+ * the assignments disagree, or the local may be read first, the Real register
+ * stays.  Compound assignments now count as assignments. */
+static void test_cf_uninit_local_types(void) {
+    assert_eval_eq("Lookup[CompileDiagnostics[{{m, _Integer}}, Module[{x}, x = m; EvenQ[x]]], \"Compiled\"]",
+                   "True", 0);
+    assert_eval_eq("Module[{c = Compile[{{m, _Integer}}, Module[{x, s = 0}, Do[x = k; While[x != 1, "
+                   "x = If[EvenQ[x], Quotient[x, 2], 3 x + 1]; s++], {k, 1, m}]; s]]}, "
+                   "{c[1000], Lookup[CompileDiagnostics[{{m, _Integer}}, Module[{x, s = 0}, Do[x = k; "
+                   "While[x != 1, x = If[EvenQ[x], Quotient[x, 2], 3 x + 1]; s++], {k, 1, m}]; s]], "
+                   "\"Compiled\"]}]",
+                   "{59542, True}", 0);
+    /* an Integer-only local returns an Integer, as in the interpreter */
+    assert_eval_eq("Compile[{{m, _Integer}}, Module[{x}, x = m; x]][3] // {#, Head[#]} &", "{3, Integer}", 0);
+    assert_eval_eq("Compile[{{m, _Integer}}, Module[{a, b}, {a, b} = {m, 2 m}; a b]][3] // {#, Head[#]} &",
+                   "{18, Integer}", 0);
+    /* a Real update after an Integer one: they disagree -> the Real register */
+    assert_eval_eq("Compile[{{m, _Integer}}, Module[{x}, x = 0; x += 1.5; x]][1] // {#, Head[#]} &",
+                   "{1.5, Real}", 0);
+    assert_eval_eq("Compile[{x}, Module[{y}, y = x^2; y + 1]][2.]", "5.0", 0);
+    /* the JIT refuses the disagreeing body rather than coerce: interpreter answer */
+    assert_eval_eq("Module[{f}, f[m_] := Module[{x}, x = m; x += 1/2; x]; f[1]; f[2]; f[3]]", "7/2", 0);
+}
+
 /* A real-typed step that goes non-real (Log of a negative) inside a body
  * whose result is a COMPLEX array leaves a NaN entry; the result scan must
  * hand that call to the interpreter, as it does for real arrays and scalars.
@@ -1373,6 +1400,7 @@ int main(void) {
     TEST(test_disasm_callee_program);
     TEST(test_compile_print_builtin);
     TEST(test_cf_built_array_presentation);
+    TEST(test_cf_uninit_local_types);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

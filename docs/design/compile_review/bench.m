@@ -23,8 +23,9 @@ cfP = Compile[{{n, _Integer}}, Module[{a = Table[0., {n}]}, Do[a[[i]] = i 0.5, {
 bench["cf-partset-return /el  ", cfP[n6], n6];
 bench["cf-table-return 2e6 /el", cfT[2 n6], 2 n6];
 
-(* 3: uninitialised Module locals *)
-cfC = Compile[{{m, _Integer}}, Module[{x, s = 0}, Do[x = k; While[x != 1, x = If[EvenQ[x], x/2, 3 x + 1]; s++], {k, 1, m}]; s]];
+(* 3: uninitialised Module locals (x/2 would be Real-typed in Compile, as in the
+   reference implementation; Quotient keeps the integer Collatz step exact) *)
+cfC = Compile[{{m, _Integer}}, Module[{x, s = 0}, Do[x = k; While[x != 1, x = If[EvenQ[x], Quotient[x, 2], 3 x + 1]; s++], {k, 1, m}]; s]];
 bench["collatz-uninit /k      ", cfC[20000], 20000];
 
 (* 4: Table over an integer iterator with an inexact body *)

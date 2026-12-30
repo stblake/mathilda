@@ -389,6 +389,15 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (infer_locals && (nl > 64 || !module_uninit_local_types(c, L, A[1], utypes))) {
             c->ok = false; return -1;
         }
+        /* A user's Compile[] keeps the Real register as its fallback, but takes
+         * the inferred type whenever every assignment agrees on one: an
+         * Integer-only local (x = k; ... EvenQ[x]) was a Real register, so
+         * EvenQ/Mod/Quotient on it refused and the WHOLE body ran in the
+         * interpreter (review P1.3, Collatz ~3000x).  infer_type below makes
+         * the same choice (module_local_types_opportunistic). */
+        if (!infer_locals && strcmp(h, "Module") == 0 && nl <= 64 &&
+            module_local_types_opportunistic(c, L, A[1], utypes))
+            infer_locals = true;
         for (size_t i = 0; i < nl; i++) {
             const Expr* spec = L->data.function.args[i];
             const char* vname = NULL; const Expr* init = NULL;
