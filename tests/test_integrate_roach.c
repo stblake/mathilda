@@ -349,6 +349,80 @@ static void test_declines(void) {
                    " Assumptions -> b > 0 && c > 0 && c < b, Method -> \"Roach\"]]", "Integrate", 0);
 }
 
+/* The branch of a G form (RoachIntegrate.m, Roach`branchInfo, Roach`int2).
+ * The G form of an odd function of t = c0 x is a function of t^2, so it is
+ * F(Sqrt[t^2]): E^(-a x) Sin[b x] came back Abs[b]/(a^2 + b^2) and Sin[a x]/x
+ * under GenerateConditions -> False Pi/2, both wrong for a negative scale.
+ * Gauss multiplication G(z) = C' G'(z^n) holds only for |Arg[z]| < Pi/n, and
+ * 1/((x^2 + 1) (x - a)) at Im[a] != 0 was a wrong G of a^2 (0 at
+ * a = 1 + I/2, truth -Pi/(I + a)), served because the self-check found no
+ * real point of Im[a] > 0 and passed it unchecked. */
+static void test_branch(void) {
+    assert_eval_eq("Integrate[E^(-a x) Sin[b x], {x, 0, Infinity}, Assumptions -> a > 0 && "
+                   "Element[b, Reals], Method -> \"Roach\"]", "b/(a^2 + b^2)", 0);
+    assert_eval_eq("Integrate[Sin[b x]/x, {x, 0, Infinity}, Assumptions -> b < 0, Method -> \"Roach\"]",
+                   "-1/2 Pi", 0);
+    assert_eval_eq("Integrate[Sin[a x]/x, {x, 0, Infinity}, GenerateConditions -> False, "
+                   "Method -> \"Roach\"]", "(a Pi)/(2 Sqrt[a^2])", 0);
+    /* odd and power-type kernels with a real scale of either sign, checked at b < 0 */
+    static const char* odd[] = {
+        "Erf[b x] E^(-x)", "ArcTan[b x] E^(-x)", "BesselJ[1, b x] E^(-x)",
+        "SinIntegral[b x] E^(-x)", "x Sin[b x]/(x^2 + 1)",
+    };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {
+        snprintf(buf, sizeof buf,
+            "With[{r = Integrate[%s, {x, 0, Infinity}, Assumptions -> Element[b, Reals], "
+            "Method -> \"Roach\"]}, Head[r] === Integrate || "
+            "Abs[N[(r /. ConditionalExpression[w_, _] :> w) /. b -> -7/5] - "
+            "RoachTest`splitN[Evaluate[(%s) /. b -> -7/5], {x, 0, Infinity}]] < 10^-8]",
+            odd[i], odd[i]);
+        assert_eval_eq(buf, "True", 0);
+    }
+    /* the self-check draws its point for every symbol the assumptions name:
+     * b in a < 0 < b is not in Int_a^0 1/Sqrt[-x], and with no point for it
+     * the answer was once served unchecked (and, with the check made strict,
+     * declined; Integrate[1/Sqrt[Abs[x]], {x, a, b}, Assumptions -> a < 0 < b]
+     * relies on it) */
+    assert_eval_eq("Integrate[1/Sqrt[-x], {x, a, 0}, Assumptions -> a < 0 < b, Method -> \"Roach\"]",
+                   "2 Sqrt[-a]", 0);
+    assert_eval_eq("Integrate[1/Sqrt[Abs[x]], {x, a, b}, Assumptions -> a < 0 < b]",
+                   "2 (Sqrt[-a] + Sqrt[b])", 0);
+    /* a second point in the other half of Im[b] > 0: Simplify[Sqrt[b^2], Im[b] > 0]
+     * gives b, so (b Pi)/(4 + 4 b) came back for x ArcTan[b x]/(1 + x^2)^2,
+     * wrong for Re[b] < 0 */
+    assert_eval_eq("With[{r = Integrate[x ArcTan[b x]/(1 + x^2)^2, {x, 0, Infinity}, "
+                   "Assumptions -> Im[b] > 0, Method -> \"Roach\"]}, Head[r] === Integrate || "
+                   "Abs[N[(r /. ConditionalExpression[w_, _] :> w) /. b -> -3/4 + I/5] - "
+                   "NIntegrate[x ArcTan[(-3/4 + I/5) x]/(1 + x^2)^2, {x, 0, Infinity}]] < 10^-6]", "True", 0);
+    /* a kernel with no parity form needs its scale in the right half plane */
+    assert_eval_eq("Head[Integrate[BesselK[0, b x], {x, 0, Infinity}, Assumptions -> b < 0, "
+                   "Method -> \"Roach\"]]", "Integrate", 0);
+    /* Im[a] != 0: correct or declined, never the old MeijerG */
+    static const char* pts[] = { "2 I", "1 + I/2", "-1 + 3 I/2" };
+    for (size_t i = 0; i < sizeof(pts) / sizeof(pts[0]); i++) {
+        snprintf(buf, sizeof buf,
+            "With[{r = Integrate[1/((x^2 + 1) (x - a)), {x, -Infinity, Infinity}, "
+            "Assumptions -> Im[a] > 0, Method -> \"Roach\"]}, Head[r] === Integrate || "
+            "Abs[N[(r /. ConditionalExpression[w_, _] :> w) /. a -> %s] - N[-Pi/(I + a) /. a -> %s]] < 10^-8]",
+            pts[i], pts[i]);
+        assert_eval_eq(buf, "True", 0);
+    }
+    /* on the half line the answer holds where its condition does: right
+     * there, and the condition excludes the edge Arg[-1/a] = Pi/2 (a = 3 I/4),
+     * where the inflated G sat on its cut and gave the conjugate value */
+    for (size_t i = 0; i < 2; i++) {
+        const char* pt = i == 0 ? "-1 + 3 I/2" : "3 I/4";
+        snprintf(buf, sizeof buf,
+            "With[{r = Integrate[1/((x^2 + 1) (x - a)), {x, 0, Infinity}, "
+            "Assumptions -> Im[a] > 0, Method -> \"Roach\"]}, Head[r] === Integrate || "
+            "With[{w = r /. ConditionalExpression[v_, c_] :> If[TrueQ[c /. a -> %s], v, Indeterminate]}, "
+            "w === Indeterminate || Abs[N[w /. a -> %s] - "
+            "NIntegrate[1/((x^2 + 1) (x - (%s))), {x, 0, Infinity}]] < 10^-8]]", pt, pt, pt);
+        assert_eval_eq(buf, "True", 0);
+    }
+}
+
 /* the stage leaves no global state behind (pattern capture, bindings) */
 static void test_hygiene(void) {
     assert_eval_eq("Integrate[Exp[-al x] BesselJ[0, be x]^2, {x, 0, Infinity},"
@@ -373,6 +447,7 @@ int main(void) {
     TEST(test_principal_value);
     TEST(test_adamchik_marichev);
     TEST(test_cut_plane);
+    TEST(test_branch);
     printf("All Integrate Roach tests passed!\n");
     return 0;
 }

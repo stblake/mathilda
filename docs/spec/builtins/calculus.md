@@ -3938,10 +3938,33 @@ monotonically down.
 
       A base `k0 + k1 x^q` is normalised to `k0 (1 + (k1/k0) x^q)` when
       `k0 > 0` under the assumptions.
+    - **Branch of a G form** (2026-12-30). An entry is derived for `t > 0`,
+      and one written at `t^k` (Sin, Erf, J_a at `t²/4`; Fresnel at `t⁴`) is
+      `F` at the principal k-th root of `t^k`, not at `t = c0 x^q`. So the
+      G form of `Sin[b x]` was `Sin[Abs[b] x]`, and
+      `∫₀^∞ e^(−ax) Sin[bx] dx` came back `Abs[b]/(a² + b²)`.
+      - When `F(t) = t^r E(t^k)` with `E` single-valued, the entry holds for
+        every `c0` with the constant factor `c0^r/w0^r`, where `w0` is that
+        root at `x = 1`: `b/Sqrt[b^2]` for an odd function, which gives
+        `b/(a² + b²)`, and `Sin[a x]/x` → `(a π)/(2 Sqrt[a²])` under
+        `GenerateConditions -> False`. This covers the odd entries (Sin, Sinh,
+        ArcTan, ArcCot, Erf, Erfi, Si, Shi), J_a, I_a, Struve H, J², J_μ J_ν
+        and Fresnel S/C.
+      - An entry with no such form (Erfc, Ci, Y_a, K_a, Struve L, K²) holds only
+        for `|Arg[c0]| < π/k`, which becomes a condition.
+      - A non-integer power `(b + t)^(−a) = b^(−a) (1 + t/b)^(−a)` needs
+        `b > 0` or `t > 0`.
+      - Only the definite (Mellin) route applies these. The antiderivative
+        route has its own branch handling (`Roach\`kernelRoot`).
     - **Theorems.** One G uses its Mellin transform. Two G use the
       convolution `∫₀^∞ G1(σx) G2(ωx) dx = σ⁻¹ G(ω/σ)` (Luke 5.6.2), with the
       arguments' powers brought to a common one by the Gauss multiplication
-      formula.
+      formula. That formula, `G(z) = C' G'(zⁿ)`, holds only for
+      `|Arg[z]| < π/n` (2026-12-30). The edge is excluded too, because there
+      `zⁿ` sits on the cut of `G'`. The sector is a condition on the
+      inflated factor's coefficient. Without it, `1/((x² + 1)(x − a))` at
+      `Im[a] ≠ 0` was a wrong G of `a²` (0 at `a = 1 + I/2`, where the
+      answer is `−π/(I + a)`); it now declines.
     - **Validity.** The validity conditions are PBM 2.24.1 in full: the
       35 cases with c1–c15, plus Luke's exponential-decay cases (the same set
       as functions.wolfram.com 07.34.21.0011). Each relational atom is decided
@@ -3979,10 +4002,35 @@ monotonically down.
         or the alternating sum (v0.6207).
     - **The G result** goes through `FunctionExpand`: the Slater expansion,
       then Roach's Formula algorithm.
-    - **Numeric check.** Every answer is checked at a FindInstance point of
-      the assumptions. It passes if it agrees with either the default
-      `NIntegrate` or a split-interval one, each capped at 5 s. If neither
-      gives a number the check is inconclusive and does not reject.
+    - **Numeric check.** Every answer is checked at a point of the
+      assumptions and of its own condition: generic rationals, then complex
+      values, then a FindInstance point. Since 2026-12-30 it is also checked
+      at a second point, with one parameter's sign flipped or off the real
+      line. A single point gave every parameter one sign, so an answer
+      wrong for `b < 0` passed.
+      - It passes at a point if it agrees with either the default
+        `NIntegrate` or a split-interval one, each capped at 5 s. If neither
+        gives a number, the check is inconclusive and does not reject.
+      - An answer with no point of its assumptions declines. Before
+        2026-12-30 such an answer was served unchecked, and `Im[a] > 0` has
+        no real point.
+      - `tools/roach_validate.m` (run by `./Mathilda -file`) samples the stage
+        more widely. It runs 666 parametric integrals: the kernels of the
+        G table times five weights, under five assumption sets, plus
+        rational and Bessel cases. Each answer is checked at up to six random
+        admissible real and complex points against `NIntegrate`. Before the
+        fix it found 99 WRONG and 313 OK. After it, it finds 0 WRONG and
+        400 OK; 260 decline.
+      - The self-check draws its point for every symbol the assumptions name,
+        including one the integral lacks. With mixed signs and quadrants it
+        finds a point for `a > 0 && b < 0` or `0 < s < 1 && Im[b] > 0`. Such
+        an answer used to have no point, and was served unchecked.
+      - Agreement to 1e-5 with a machine quadrature passes. Oscillatory
+        integrands such as `StruveH[0, b x]/(1 + x^2)` reach no better, and a
+        wrong branch differs at O(1).
+      - The second point catches `Simplify[Sqrt[b^2], Im[b] > 0]`, which
+        returns `b`, wrong for `Re[b] < 0`. That bug lives in Simplify, not
+        here: the stage declines the affected answers.
     - **Roach 2008, pp. 3–4:**
       - `∫₀^∞ e^(−αx) J₀(βx)² dx = 2 K(−4β²/α²)/(πα)`, which equals Roach's
         `2K(4β²/(α² + 4β²))/(π√(α² + 4β²))`;

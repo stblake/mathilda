@@ -161,6 +161,70 @@ Roach`GForm1[HypergeometricU[a_, b_, t_], x_] /; FreeQ[{a, b}, x] &&
 Roach`GForm1[f_, x_] := $Failed
 
 (* ---------------------------------------------------------------- *)
+(* The branch of a G form on the definite route                      *)
+(* ---------------------------------------------------------------- *)
+
+(* THEOREM. A table entry F(t) = C G(s c0^k y^(q k)/m) with t = c0 y^q is
+   derived for t > 0. The G is a function of t^k (k = 2: Sin, Erf, J_a, ...;
+   k = 4: Fresnel), evaluated on its principal branch, so it is F at the
+   principal k-th root of t^k: F_G(t) = F(w) with w = (t^k)^(1/k) (s = 1),
+   or w = -I Sqrt[-t^2] for an entry written at -t^2 (Erfi, Shi). w = t only
+   when -Pi/k < Arg[c0] <= Pi/k: for c0 < 0 the G form of Sin[c0 y] is
+   Sin[Abs[c0] y], which turned E^(-a x) Sin[b x] into Abs[b]/(a^2 + b^2).
+   When F(t) = t^r E(t^k) with E single-valued (odd and power-type entries),
+     F(t) = (t^r/w^r) F_G(t) = (c0^r/w0^r) F_G(t),   w0 = w at y = 1,
+   on y > 0 (the y^(q r) factors cancel, the principal powers of c0 y split
+   for y > 0), so the entry holds for every c0 with that constant factor.
+   An entry with no such form (Erfc, Ci, Y_a, K_a, ...) holds only on the
+   sector, which becomes a condition. A non-integer power (b + t)^(-a) =
+   b^(-a) (1 + t/b)^(-a) holds when b > 0 or t > 0 (c > 0): its arguments
+   then add without wrapping.
+   Roach`branchInfo[F, x] -> {factor, condition}; {1, True} for an entry
+   with no branch to fix (an even F, a G of t itself). *)
+Roach`kRoot[c0_, k_, 1] := (c0^k)^(1/k)
+Roach`kRoot[c0_, 2, -1] := -I Sqrt[-c0^2]
+Roach`oddF[c0_, k_, s_, r_] := {c0^r/Roach`kRoot[c0, k, s]^r, True}
+Roach`sectorF[c0_, k_] := {1, -Pi/k < Arg[c0] <= Pi/k}
+Roach`c0Of[t_, x_] := With[{cq = Roach`CQ[t, x]}, If[cq === $Failed, $Failed, cq[[1]]]]
+Roach`branchInfo[f_, x_] := Module[{c0, r},
+  r = Replace[f, {
+    (Sin | Sinh | ArcTan | ArcCot | Erf | SinIntegral)[t_] :> {t, 2, 1, 1},
+    (Erfi | SinhIntegral)[t_] :> {t, 2, -1, 1},
+    (BesselJ | BesselI)[a_, t_] :> {t, 2, 1, a},
+    StruveH[a_, t_] :> {t, 2, 1, a + 1},
+    Power[BesselJ[a_, t_], 2] :> {t, 2, 1, 2 a},
+    BesselJ[mu_, t_] BesselJ[nu_, t_] :> {t, 2, 1, mu + nu},
+    FresnelS[t_] :> {t, 4, 1, 3},
+    FresnelC[t_] :> {t, 4, 1, 1},
+    (Erfc | CosIntegral)[t_] :> {t, 2, 0, 0},
+    (BesselY | BesselK | StruveL)[_, t_] :> {t, 2, 0, 0},
+    BesselK[_, t_] BesselK[_, t_] | Power[BesselK[_, t_], 2] :> {t, 2, 0, 0},
+    Power[b_ + t_, ma_] /; FreeQ[b, x] && !FreeQ[t, x] :>
+      If[IntegerQ[ma], None, {t, b}],
+    _ :> None}];
+  Which[
+    r === None, {1, True},
+    Length[r] == 2,
+      c0 = Roach`c0Of[r[[1]], x];
+      If[c0 === $Failed, {1, True}, {1, r[[2]] > 0 || c0 > 0}],
+    True,
+      c0 = Roach`c0Of[r[[1]], x];
+      Which[c0 === $Failed, {1, True},
+            TrueQ[Refine[c0 > 0, Roach`$assum]], {1, True},
+            r[[3]] == 0, Roach`sectorF[c0, r[[2]]],
+            True, Roach`oddF[c0, r[[2]], r[[3]], r[[4]]]]]]
+
+(* the G form of a factor on the definite (Mellin) route: the branch factor
+   folded into the coefficient, the branch condition appended to
+   Roach`$bc (reset per term by the caller) *)
+Roach`$bc = {};
+Roach`GFormD[f_, x_] := Module[{gs = Roach`GForm[f, x], bi},
+  If[!ListQ[gs], Return[gs]];
+  bi = Roach`branchInfo[f, x];
+  If[bi[[2]] =!= True, AppendTo[Roach`$bc, bi[[2]]]];
+  If[bi[[1]] === 1, gs, ReplacePart[#, 1 -> bi[[1]] #[[1]]] & /@ gs]]
+
+(* ---------------------------------------------------------------- *)
 (* G-function bookkeeping                                           *)
 (* ---------------------------------------------------------------- *)
 
@@ -346,7 +410,7 @@ Roach`int1[K_, s_, g0 : Roach`g[C_, ap_, bp_, c_, q_], x_] := Module[{e, g, gs, 
 (* int_0^oo K x^s G1(c1 x^q1) G2(c2 x^q2) dx -> {value, condition} (Saxena) *)
 Roach`int2[K_, s_, g10_, g20_, x_] := Module[
   {g1 = g10, g2 = g20, q1, q2, tau, r1, r2, b, e, a1, a2, h1, h2, val, cond,
-   sig, om, s1, t1, u1, v1},
+   sig, om, s1, t1, u1, v1, sect},
   If[g1[[5]] < 0, g1 = Roach`flip[g1]];
   If[g2[[5]] < 0, g2 = Roach`flip[g2]];
   q1 = g1[[5]]; q2 = g2[[5]];
@@ -354,6 +418,15 @@ Roach`int2[K_, s_, g10_, g20_, x_] := Module[
   (* common power tau = lcm of numerators over gcd of denominators *)
   tau = LCM[Numerator[q1] Denominator[q2], Numerator[q2] Denominator[q1]];
   r1 = tau/(Numerator[q1] Denominator[q2]); r2 = tau/(Numerator[q2] Denominator[q1]);
+  (* Gauss multiplication G(z) = C' G'(z^n) reads z^(-n s) as (z^n)^(-s), true
+     on the principal branch only when -Pi/n < Arg[z] <= Pi/n; z = c x^q with
+     x > 0, so this is a condition on Arg[c]. Without it 1/(x - a) at
+     Im[a] != 0, inflated against 1/(1 + x^2), gave a wrong G of a^2. The
+     edge Arg[c] = Pi/n puts z^n on the cut of G', where the convolution's
+     G(omega/sigma) took the other side (the conjugate value at a = 3 I/4), so
+     the sector is open. *)
+  sect = And[If[r1 != 1, Abs[Arg[g1[[4]]]] < Pi/r1, True],
+             If[r2 != 1, Abs[Arg[g2[[4]]]] < Pi/r2, True]];
   If[r1 != 1, g1 = Roach`inflate[g1, r1]];
   If[r2 != 1, g2 = Roach`inflate[g2, r2]];
   b = g1[[5]];                       (* == g2[[5]] *)
@@ -366,7 +439,7 @@ Roach`int2[K_, s_, g10_, g20_, x_] := Module[
   val = K g1[[1]] g2[[1]]/(Abs[b] a1^e) / a1 *
     MeijerG[{Join[-h1[[3, 1]], h2[[2, 1]]], Join[h2[[2, 2]], -h1[[3, 2]]]},
             {Join[-h1[[2, 1]], h2[[3, 1]]], Join[h2[[3, 2]], -h1[[2, 2]]]}, a2/a1];
-  cond = Roach`cond2[h1, h2];
+  cond = Roach`cond2[h1, h2] && sect;
   {val, cond}]
 
 (* A growing exponential E^(w x^q), w > 0: its G, G^{1,0}_{0,1}(-w x^q), has
@@ -567,7 +640,8 @@ Roach`pvTerm[C_, s_, grp_, x_] := Module[{ks, kpos, k, other, gs, rv, rc},
   kpos = Flatten[Position[ks, _List, {1}, Heads -> False]];
   If[Length[kpos] != 1, Return[$Failed]];
   k = ks[[kpos[[1]]]];
-  other = Roach`GForm[#, x] & /@ Delete[grp, kpos[[1]]];
+  Roach`$bc = {};
+  other = Roach`GFormD[#, x] & /@ Delete[grp, kpos[[1]]];
   If[MemberQ[other, $Failed] || !And @@ (Length[#] == 1 & /@ other), Return[$Failed]];
   other = First /@ other;
   Switch[Length[other],
@@ -575,7 +649,7 @@ Roach`pvTerm[C_, s_, grp_, x_] := Module[{ks, kpos, k, other, gs, rv, rc},
     1, rv = Roach`int2[C, s, other[[1]], k[[1]], x]; rc = Roach`int2[C, s, other[[1]], k[[2]], x],
     _, Return[$Failed]];
   If[rv === $Failed || rc === $Failed, Return[$Failed]];
-  {rv[[1]], And[rc[[2]], And @@ (Roach`pvSmooth[#, k[[3]]] & /@ other)]}]
+  {rv[[1]], And[rc[[2]], And @@ Roach`$bc, And @@ (Roach`pvSmooth[#, k[[3]]] & /@ other)]}]
 
 (* the non-power factors of a term, with its exponentials merged and an
    exponential of a sum of x-powers split into one factor per power *)
@@ -599,7 +673,7 @@ Roach`mergePairs[rest0_List, x_, k_] := Module[{rest = rest0, n, hit = True, i, 
        {i, 1, n - 1}, {j, i + 1, n}]];
   rest]
 
-Roach`term0[f_, x_, assum_] := Module[{C, s, rest, groups, gs, res = $Failed, r, val, cond, out},
+Roach`term0[f_, x_, assum_] := Module[{C, s, rest, groups, gs, res = $Failed, r, val, cond, out, bc},
   Roach`$assum = assum;
   {C, s, rest} = Roach`split[f, x];
   rest = Roach`prepRest[rest, x];
@@ -618,10 +692,12 @@ Roach`term0[f_, x_, assum_] := Module[{C, s, rest, groups, gs, res = $Failed, r,
          {val, cond} = r;
          cond = Roach`decide[cond, assum];
          If[cond =!= False, Throw[{val, cond}]]]];
-     gs = Roach`GForm[#, x] & /@ grp;
+     Roach`$bc = {};
+     gs = Roach`GFormD[#, x] & /@ grp;
      If[MemberQ[gs, $Failed], Continue[]];
      If[!And @@ (Length[#] == 1 & /@ gs), Continue[]];
      gs = First /@ gs;
+     bc = And @@ Roach`$bc;
      Switch[Length[gs],
       0, Continue[],
       1, r = Roach`int1[C, s, gs[[1]], x],
@@ -632,7 +708,7 @@ Roach`term0[f_, x_, assum_] := Module[{C, s, rest, groups, gs, res = $Failed, r,
       _, Continue[]];
      If[r === $Failed, Continue[]];
      {val, cond} = r;
-     cond = Roach`decide[cond, assum];
+     cond = Roach`decide[cond && bc, assum];
      If[cond === False, Continue[]];
      Throw[{val, cond}],
      {grp, Roach`attachInd[rest, x]}];
@@ -842,44 +918,84 @@ Roach`finish[v_, assum_] := Module[{r = FunctionExpand[v]},
       r = Internal`CPUTimeConstrained[Simplify[r /. rules, assum], 3, r /. rules] /. (Reverse /@ rules)]];
   r]
 
-(* Check an answer numerically at a point of the assumptions. A quadrature
-   can itself be wrong on an oscillatory integrand, so the answer passes when
-   it agrees with EITHER of two independent evaluations: the default
-   NIntegrate, or Gauss-Kronrod over a split of the interval. Each is capped
-   in time. The point is generic (Roach`genericPt), never a special value
-   such as 1. An answer that is not numeric at the point is rejected. When
-   no point is found, or neither quadrature gives a number, the check is
-   inconclusive and does not reject. *)
+(* Check an answer numerically at points of the assumptions (and of the
+   answer's own condition). A quadrature can itself be wrong on an
+   oscillatory integrand, so the answer passes at a point when it agrees
+   with EITHER of two independent evaluations: the default NIntegrate, or
+   Gauss-Kronrod over a split of the interval. Each is capped in time. The
+   points are generic (Roach`genericPt), never a special value such as 1:
+   the first candidate the assumptions allow, and a second one with another
+   sign pattern or off the real line (Roach`otherPt) -- a single point gave
+   every parameter one sign, so an answer right for b > 0 and wrong for
+   b < 0 passed (Abs[b]/(a^2 + b^2) for E^(-a x) Sin[b x]). An answer that
+   is not numeric at the first point is rejected. When no point satisfies
+   the assumptions the answer is unchecked, and declines: assumptions such
+   as Im[a] > 0 have no real point, and the wrong MeijerG answer for
+   1/((x^2 + 1) (x - a)) was served unchecked. When neither quadrature gives
+   a number the check is inconclusive and does not reject. *)
 Roach`splitPts[a_, b_] := Which[
   a === -Infinity || b === -Infinity, {a, b},
   b === Infinity, Join[{a}, a + {1, 4, 16, 64, 256}, {Infinity}],
   True, Subdivide[a, b, 4]]
+(* real variables: i + k + 1 + 2/7 + 1/(11 i + 3) (fractional part in
+   (0.28, 0.36]), never an integer or a half-integer, distinct per variable *)
+Roach`gen[i_, k_] := i + k + 1 + 2/7 + 1/(11 i + 3);
+Roach`isInt[vars_, assum_] := (!FreeQ[assum, Element[#, Integers]]) & /@ vars
+(* complex candidates, one per quadrant (integer variables stay integers) *)
+Roach`complexCands[vars_, isInt_] := Table[
+  Thread[vars -> MapThread[If[#2, 2 + #1, sr Roach`gen[#1, 0] + si I (1/3 + 1/(5 #1 + 2))] &,
+                           {Range[Length[vars]], isInt}]],
+  {sr, {1, -1}}, {si, {1, -1}}] // Flatten[#, 1] &
+(* mixed candidates for at most three variables: each variable positive,
+   negative, in (0, 1), in one of the four complex quadrants, or complex
+   with a small real part of either sign, every
+   combination, those with fewer non-positive choices first (a > 0 && b < 0,
+   or s in (0, 1) with Im[b] > 0, has no uniform candidate) *)
+Roach`mixedCands[vars_, isInt_] := Module[{n = Length[vars], opts, combos},
+  If[n > 3, Return[{}]];
+  opts[i_] := If[isInt[[i]], {2 + i, -2 - i},
+    {Roach`gen[i, 0], -Roach`gen[i, 0], (3 + 2 i)/(11 + 3 i),
+     Roach`gen[i, 0] + I (1/3 + 1/(5 i + 2)), Roach`gen[i, 0] - I (1/3 + 1/(5 i + 2)),
+     -Roach`gen[i, 0] + I (1/3 + 1/(5 i + 2)), -Roach`gen[i, 0] - I (1/3 + 1/(5 i + 2)),
+     (3 + 2 i)/(11 + 3 i) + I (1/3 + 1/(5 i + 2)), -(3 + 2 i)/(11 + 3 i) + I (1/3 + 1/(5 i + 2))}];
+  combos = Tuples[Table[Range[Length[opts[i]]], {i, n}]];
+  combos = SortBy[combos, {Count[#, k_ /; k > 1] &, Total[#] &}];
+  Thread[vars -> MapIndexed[opts[#2[[1]]][[#1]] &, #]] & /@ combos]
 (* a point satisfying the assumptions, away from the special values 0, 1, 2
    at which a lost factor such as Log[z] or z^s would go unseen: generic
-   rationals first, FindInstance only when none of them satisfies assum *)
-Roach`genericPt[vars_, assum_] := Module[{cands, pt, isInt, gen},
+   rationals first, then complex ones, then mixed signs and quadrants,
+   FindInstance only when none of them satisfies assum (its points are
+   special values such as b = -1, where an answer can have a removable
+   0/0) *)
+Roach`genericPt[vars_, assum_] := Module[{cands, pt, isInt, gen = Roach`gen},
   (* a variable assumed integer gets a generic integer (3, 4, ...), not 1 *)
-  isInt = (!FreeQ[assum, Element[#, Integers]]) & /@ vars;
-  (* real variables: i + k + 1 + 2/7 + 1/(11 i + 3) (fractional part in (0.28, 0.36]), never an integer or a
-     half-integer, distinct per variable; then the negatives; then values in (0, 1) *)
-  gen[i_, k_] := i + k + 1 + 2/7 + 1/(11 i + 3);
+  isInt = Roach`isInt[vars, assum];
+  (* the positive generic values; then the negatives; then values in (0, 1) *)
   cands = Table[Thread[vars -> MapThread[If[#2, 2 + #1 + k, gen[#1, k]] &,
                                          {Range[Length[vars]], isInt}]], {k, 0, 3}];
   cands = Join[cands,
     {Thread[vars -> MapThread[If[#2, -2 - #1, -gen[#1, 0]] &, {Range[Length[vars]], isInt}]],
-     Thread[vars -> MapThread[If[#2, 2 + #1, (3 + 2 #1)/(11 + 3 #1)] &, {Range[Length[vars]], isInt}]]}];
+     Thread[vars -> MapThread[If[#2, 2 + #1, (3 + 2 #1)/(11 + 3 #1)] &, {Range[Length[vars]], isInt}]]},
+    Roach`complexCands[vars, isInt], Roach`mixedCands[vars, isInt]];
   Do[If[TrueQ[Quiet[Simplify[assum /. c]]], Return[c, Module]], {c, cands}];
   pt = Quiet[FindInstance[assum, vars, Reals]];
   If[MatchQ[pt, {{__Rule}, ___}], First[pt], $Failed]]
+(* a second point of the assumptions, other than pt: one variable's sign
+   flipped at a time, then the complex candidates, then the mixed ones (a
+   real a > 0 beside a complex b in either half of Im[b] > 0); $Failed when
+   none *)
+Roach`otherPt[vars_, assum_, pt_] := Module[{isInt = Roach`isInt[vars, assum], n = Length[vars], cands},
+  cands = Join[
+    Table[Thread[vars -> MapThread[If[#2, 2 + #1, If[#1 == j, -1, 1] Roach`gen[#1, 0]] &,
+                                   {Range[n], isInt}]], {j, n}],
+    Roach`complexCands[vars, isInt], Roach`mixedCands[vars, isInt]];
+  SelectFirst[cands, # =!= pt && TrueQ[Quiet[Simplify[assum /. #]]] &, $Failed]]
 Roach`agrees[vv_, ni_] := NumericQ[ni] && Abs[vv - ni] < 10^-8 (1 + Abs[ni])
-Roach`verify[f_, x_, a_, b_, val_, assum_] := Module[{vars, pt, vv, n1, n2, fa, aa, bb},
-  vars = Complement[Cases[{f, val, a, b}, _Symbol?(!ValueQ[#] && Context[#] === "Global`" &), Infinity], {x}];
-  pt = If[vars === {}, {}, Roach`genericPt[vars, assum]];
-  If[pt === $Failed, Return[True]];
+(* the check at one point: True (agrees or inconclusive), False (disagrees),
+   NoValue (the answer has no numeric value there) *)
+Roach`verifyAt[f_, x_, a_, b_, val_, pt_] := Module[{vv, n1, n2, fa, aa, bb},
   vv = Quiet[N[val /. pt]];
-  (* an answer with no value at a point the assumptions allow (a removable
-     Gamma pole at integer n, a pFq N cannot continue) is not usable there *)
-  If[!NumericQ[vv], Return[False]];
+  If[!NumericQ[vv], Return[NoValue]];
   fa = f /. pt; aa = a /. pt; bb = b /. pt;
   (* Block[{x}, ...]: the variable is restored even when a time cap aborts
      the quadrature mid-sample *)
@@ -889,8 +1005,31 @@ Roach`verify[f_, x_, a_, b_, val_, assum_] := Module[{vars, pt, vv, n1, n2, fa, 
          With[{p = Roach`splitPts[aa, bb]},
            Total[Table[NIntegrate[fa, {x, p[[i]], p[[i + 1]]}], {i, Length[p] - 1}]]], 5, $Failed]]];
   If[Roach`agrees[vv, n2], Return[True]];
+  (* a machine quadrature of an oscillatory integrand (StruveH[0, b x]/(1 + x^2))
+     can be good to 1e-6 only; agreement to 1e-5 is no wrong branch, which
+     differs at O(1) *)
+  If[Roach`agreesLoose[vv, n1] || Roach`agreesLoose[vv, n2], Return[True]];
   (* both quadratures inconclusive -> do not reject; any numeric disagreement -> reject *)
   !(NumericQ[n1] || NumericQ[n2])]
+Roach`agreesLoose[vv_, ni_] := NumericQ[ni] && Abs[vv - ni] < 10^-5 (1 + Abs[ni])
+Roach`verify[f_, x_, a_, b_, val_, assum_] := Module[{vars, pt, p2, r},
+  vars = Complement[Cases[{f, val, a, b}, _Symbol?(!ValueQ[#] && Context[#] === "Global`" &), Infinity], {x}];
+  If[vars === {}, Return[TrueQ[Roach`verifyAt[f, x, a, b, val, {}]]]];
+  (* the point is drawn for every symbol the assumptions name, so that an
+     assumption on a symbol the integral lacks (b in a < 0 < b for
+     Int_a^0) cannot leave it without a point *)
+  vars = Join[vars, Complement[Cases[{assum}, _Symbol?(!ValueQ[#] && Context[#] === "Global`" &), Infinity],
+                                Append[vars, x]]];
+  pt = Roach`genericPt[vars, assum];
+  If[pt === $Failed, Return[False]];
+  (* an answer with no value at a point the assumptions allow (a removable
+     Gamma pole at integer n, a pFq N cannot continue) is not usable there *)
+  r = Roach`verifyAt[f, x, a, b, val, pt];
+  If[r =!= True, Return[False]];
+  p2 = Roach`otherPt[vars, assum, pt];
+  If[p2 === $Failed, Return[True]];
+  r = Roach`verifyAt[f, x, a, b, val, p2];
+  r =!= False]
 
 (* ---------------------------------------------------------------- *)
 (* Principal-value check: symmetric excision about every real pole   *)
@@ -1174,7 +1313,10 @@ Roach`Run[f_, x_, a_, b_, assum_] := Module[{r, v, c},
   If[r === $Failed, Return[$Failed]];
   {v, c} = r;
   v = Roach`finish[v, assum];
-  If[!If[Roach`$pv, Roach`verifyPV, Roach`verify][f, x, a, b, v, assum], Return[$Failed]];
+  (* the points are drawn from the assumptions AND the answer's condition:
+     a ConditionalExpression is only claimed where its condition holds *)
+  If[!If[Roach`$pv, Roach`verifyPV, Roach`verify][f, x, a, b, v, If[c === True, assum, assum && c]],
+    Return[$Failed]];
   If[c === True, v, ConditionalExpression[v, c]]]
 
 (* The early slot of the automatic cascade (before Newton-Leibniz and
