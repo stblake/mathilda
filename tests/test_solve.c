@@ -1349,6 +1349,14 @@ static void run_same(const char* a, const char* b) {
  * the relations over its integer parameter, whatever head made it periodic;
  * relations on Im[x] / Abs[x] do not force a real variable. */
 static void test_family_with_relations(void) {
+    /* Generic parameter values may survive an exclusion, but zero may not. */
+    assert_eval_eq("Solve[{a x == b, x != 0}, x] === {{x -> b/a}}", "True", 0);
+    assert_eval_eq("Solve[x^2 == a && x != 0, x] === Solve[x^2 == a, x]", "True", 0);
+    assert_eval_eq("Solve[{a x - b x y + r == 0, d x y - c y == 0, y != 0}, {x, y}]"
+                   " === {{x -> c/d, y -> (a c + d r)/(b c)}}", "True", 0);
+    assert_eval_eq("Solve[{x (x - a) == 0, x != 0}, x] === {{x -> a}}", "True", 0);
+    assert_eval_eq("Solve[{x == a, x != a}, x]", "{}", 0);
+    assert_eval_eq("Head[Solve[{a x == b, x > 0}, x]]", "Solve", 0);
     run_test("Solve[Sin[x] == 0 && 0 <= x <= 6, x]",
              "List[List[Rule[x, 0]], List[Rule[x, Pi]]]");
     run_test("Solve[Exp[I x] == 1 && 0 <= x <= 13, x]",

@@ -7,6 +7,8 @@
 #include "reduce_zerodim.h"
 
 #include "eval.h"
+#include "arithmetic.h"
+#include "flint_bridge.h"
 #include "sym_names.h"
 #include "reduce_real_util.h"   /* rru_sign_of */
 #include "flint_qqbar.h"        /* flint_qqbar_is_real / _equal */
@@ -184,6 +186,24 @@ static int side_holds(RRel rel, const Expr* V) {
     }
 }
 
+/* A product of nonzero parameter polynomials and their rational powers
+ * is nonzero off an exceptional set. Do not treat opaque functions as
+ * independent generators, or an undecided numeric test as success. */
+static bool generic_nonzero(const Expr* e) {
+    if (!e) return false;
+    if (is_head(e, SYM_Times)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!generic_nonzero(e->data.function.args[i])) return false;
+        return true;
+    }
+    if (is_head(e, SYM_Power) && e->data.function.arg_count == 2) {
+        int64_t n, d;
+        return is_rational(e->data.function.args[1], &n, &d)
+            && generic_nonzero(e->data.function.args[0]);
+    }
+    return flint_is_polynomial_over_q(e) && flint_mpoly_is_zero(e) == 0;
+}
+
 /* Does `e` contain a subexpression with head `h` anywhere? */
 static bool has_head_deep(const Expr* e, const char* h) {
     if (!e || e->type != EXPR_FUNCTION) return false;
@@ -219,7 +239,13 @@ static int zerodim_conj(const RConj* conj, Expr** vars, int nv, bool reals,
 
     for (int k = 0; k < conj->n; k++) {
         const RAtom* a = &conj->a[k];
-        if (a->rel == R_ELEM || a->nonconst_denom) { rc = 0; goto cleanup; }
+        if (a->rel == R_ELEM) { rc = 0; goto cleanup; }
+        /* Canonicalizing a x == b to x == b/a can introduce a parameter
+         * denominator. Only generic Solve may ignore its exceptional set. */
+        if (a->nonconst_denom && !(solve_mode && !reals && a->rel == R_EQ
+                && !contains_solve_var(a->denom, vars, nv) && generic_nonzero(a->denom))) {
+            rc = 0; goto cleanup;
+        }
         if (!contains_solve_var(a->poly, vars, nv)) {
             if (solve_mode) {
                 if (a->rel == R_EQ) goto cleanup;            /* generically false */
@@ -308,6 +334,9 @@ static int zerodim_conj(const RConj* conj, Expr** vars, int nv, bool reals,
         for (int s = 0; s < nside && keep && rc; s++) {
             Expr* V = subst_branch(side[s]->poly, vars, val, nv);
             int h = side_holds(side[s]->rel, V);
+            if (h == -1 && solve_mode && !reals && side[s]->rel == R_NE
+                && var_index(side[s]->poly, vars, nv) >= 0 && generic_nonzero(V))
+                h = 1;
             expr_free(V);
             if (h == -1) { rc = 0; break; }       /* undecidable -> decline */
             if (h == 0) keep = false;             /* violated -> drop branch */
