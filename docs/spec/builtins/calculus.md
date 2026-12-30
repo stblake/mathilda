@@ -10628,6 +10628,58 @@ first term that vanishes for integer parameters (`Binomial[0, j]`) or a
 `0^(-1 - m)` continuation is not read off (those sums are held), and a form
 wrong only at small `n` gets `KroneckerDelta` corrections.
 
+**Bilateral closed forms, natural starts, poles (2026-12-30).**
+- **Bilateral series** (`src/sum/sum_bilateral.c`, tried first for
+  `{k, -Infinity, Infinity}`). A rational summand `R = P/Q` with
+  `deg Q >= deg P + 2` sums to `-Sum Res[Pi Cot[Pi k] R(k)]` over the roots of
+  `Q`; `(-1)^k R(k)` uses `Pi Csc[Pi k]` and needs only `deg Q >= deg P + 1`.
+  Roots of quadratic factors use an exact square root of the discriminant, so
+  `k^2 + a^2` has the roots `+-I a`. Cubic and quartic factors use radicals;
+  higher degrees use a `RootSum`. `Sum[1/(k^2 + a^2), ...]` is
+  `Pi Coth[a Pi]/a`, `Sum[(-1)^k/(k^2 + a^2), ...]` is `Pi Csch[a Pi]/a` and
+  `Sum[1/(k + a)^2, ...]` is `Pi^2 Csc[a Pi]^2`. An integer root makes one term
+  `1/0`, so the sum gives `Sum::div` (`Sum[1/k^2, {k, -Infinity, Infinity}]`).
+- **Gaussian summands.** `A B^(k^2) C^k` sums to
+  `A EllipticTheta[3, -I Log[C]/2, B]`, which is `EllipticTheta[3, 0, B]` at
+  `C = 1` and `EllipticTheta[4, 0, B]` at `C = -1`. So `Sum[q^(k^2), ...]` is
+  `EllipticTheta[3, 0, q]` and `Sum[E^(-k^2), ...]` is
+  `EllipticTheta[3, 0, 1/E]`.
+- **Bilateral conditions.** `GenerateConditions -> True` adds the two halves'
+  convergence conditions, plus `NotElement[z, Integers]` for each symbolic pole
+  `z` (once per class `+-z + Z`) or `Abs[B] < 1`.
+- **Natural start** (review W7). If a first term vanishes at integer values of
+  a parameter `p`, the series is summed from its natural start `L = p + c`.
+  The answer carries the condition that makes the earlier terms vanish:
+  `Sum[Binomial[k, j] x^k, {k, 0, Infinity}]` is
+  `ConditionalExpression[(1 - x)^(-1 - j) x^j, Element[j, Integers] && j >= 0]`.
+  The condition matters: at `j = 1/2` the series is 2.2732..., not 2. It is
+  dropped when `$Assumptions` (or the `Assumptions` option) decides it.
+  `Sum[Binomial[n, k] Binomial[k, j], {k, 0, n}]` is
+  `2^(n - j) Binomial[n, j]` under the same condition.
+- **Hockey stick** (review W8). Gosper's antidifference is contracted
+  (`(k - m)/(m + 1) Binomial[k, m]` becomes `Binomial[k, m + 1]`). As a result
+  `Sum[Binomial[k, m], {k, 0, n}]` is
+  `Binomial[1 + n, 1 + m] - Binomial[0, 1 + m]`, which is exact for every `m`.
+  The second term is 0 for integer `m >= 0` and 1 at `m = -1`.
+  `Sum[Binomial[k, m], {k, m, n}]` is still held.
+- **Poles and odd orders** (review W10). A numeric pole inside an infinite range
+  gives `Sum::div` (`Sum[1/(k - 3)^2, {k, 0, Infinity}]`; it was
+  `ComplexInfinity`). A finite range still gives `ComplexInfinity`.
+  `Sum[1/(k + a)^2, {k, 0, Infinity}]` stays `Zeta[2, a]` without a condition.
+  An odd order at an `a` not known to satisfy `Re[a] > 0` is written with
+  digammas. The reason: `Zeta[3, a]` and `LerchPhi[-1, 3, a]` sum
+  `((k + a)^2)^(-3/2)`, which flips the sign of every term with `k + a < 0`.
+  So `Sum[1/(k + a)^3, {k, 0, Infinity}]` is `-PolyGamma[2, a]/2`, which is
+  0.0541 at `a = -5/2`; `Zeta[3, -5/2]` is 16.77.
+- **`Assuming`** (review S-W5). `Block` (and with it `Assuming`) treats a
+  value that mentions none of its symbols as final. Such a value is not
+  evaluated again once `$Assumptions` is restored, so
+  `Assuming[x > 1, Sum[x^k, {k, 0, Infinity}]]` stays held with `Sum::div`,
+  as the `Assumptions` option does. The option in turn is in force as
+  `$Assumptions` for the whole evaluation, so
+  `Sum[1/k^s, {k, 1, Infinity}, Assumptions -> s > 2]` is `Zeta[s]`, as under
+  `Assuming`.
+
 Definite, indefinite and symbolic summation.  Implemented natively in C
 under `src/sum/`: a dispatcher (`sum.c`) plus one file per algorithm,
 each algorithm also exposed as a context-qualified builtin
@@ -11068,7 +11120,9 @@ denominator's splitting field and sum each pole term `c/(i-rho)^k` with the
 master identity (`n = i - rho`):
 
 - `k >= 2`: `Zeta[k, imin - rho]` (a Hurwitz Zeta; reduces `1/i^s` to `Zeta[s]`,
-  even `s` to powers of `Pi`).
+  even `s` to powers of `Pi`). For an odd `k` at an `imin - rho` not known to
+  have a positive real part it is `-PolyGamma[k - 1, imin - rho]/(k - 1)!`
+  instead, because `Zeta[k, a]` reads `((i + a)^2)^(-k/2)` there.
 - `k == 1`: `-c (PolyGamma[0, imin - rho] + EulerGamma)` (individually divergent,
   but the residues sum to zero so the combination converges).
 
