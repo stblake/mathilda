@@ -536,9 +536,20 @@ int main(void) {
     check("Sum[x^k, {k, 0, Infinity}, Assumptions -> 0 < x < 1]", "1/(1 - x)");
     check("Sum[x^k/k!, {k, 0, Infinity}, Assumptions -> x > 0]", "E^x");
     /* review W7: a first term that is a combinatorial zero at integer
-     * parameters (Binomial[0, j]) is not read off -- held, not 0 at j = 2 */
-    check("Head[Sum[Binomial[k, j] x^k, {k, 0, Infinity}]]", "Sum");
-    check("Head[Sum[Binomial[n, k] Binomial[k, j], {k, 0, n}]]", "Sum");
+     * parameters (Binomial[0, j]) is not read off (it was 0 at j = 2); the
+     * series is summed from its natural start k = j, under the condition
+     * that makes the terms below it vanish (at j = 1/2 no term vanishes and
+     * the series is another function) */
+    check("Sum[Binomial[k, j] x^k, {k, 0, Infinity}]",
+          "ConditionalExpression[(1 - x)^(-1 - j) x^j, Element[j, Integers] && j >= 0]");
+    check("Sum[Binomial[k, j] x^k, {k, 1, Infinity}]",
+          "ConditionalExpression[(1 - x)^(-1 - j) x^j, Element[j, Integers] && j >= 1]");
+    check("Sum[Binomial[n, k] Binomial[k, j], {k, 0, n}]",
+          "ConditionalExpression[2^(-j + n) Binomial[n, j], Element[j, Integers] && j >= 0]");
+    check("Assuming[Element[j, Integers] && j >= 0, Sum[Binomial[k, j] x^k, {k, 0, Infinity}]]",
+          "(1 - x)^(-1 - j) x^j");
+    check("Table[Normal[Sum[Binomial[n, k] Binomial[k, j], {k, 0, n}]] /. {j -> jj, n -> nn}, {jj, 0, 3}, {nn, 0, 4}] == "
+          "Table[Sum[Binomial[nn, k] Binomial[k, jj], {k, 0, nn}], {jj, 0, 3}, {nn, 0, 4}]", "True");
     /* review W8: the hockey stick from k = 0 -- Gosper's antidifference
      * contracted to Binomial[k, m + 1]; exact for every m (the second term is
      * 0 for integer m >= 0, 1 at m = -1, and the generic value elsewhere) */
@@ -557,7 +568,11 @@ int main(void) {
           "{0, 0, 1, 0, 0, 0}");
     check("Table[Sum[Binomial[n, k] Binomial[k, 2] (-1)^k, {k, 0, n}] /. n -> nn, {nn, 0, 5}]",
           "{0, 0, 1, 0, 0, 0}");
-    check("Head[Sum[Binomial[n, k] Binomial[k, m] (-1)^k, {k, 0, n}]]", "Sum");
+    /* Zeilberger's Sin[m Pi]/((m - n) Pi) is rejected; summed from the
+     * natural start k = m it is (-1)^m KroneckerDelta[n, m] for integer m */
+    check("Sum[Binomial[n, k] Binomial[k, m] (-1)^k, {k, 0, n}]",
+          "ConditionalExpression[(-1)^m Binomial[n, m] KroneckerDelta[0, -m + n], "
+          "Element[m, Integers] && m >= 0]");
     check("Table[Sum[(-1)^k Binomial[2 n, k], {k, 0, n}] /. n -> nn, {nn, 0, 4}]",
           "{1, -1, 3, -10, 35}");
     check("Table[Sum[Binomial[2 n, 2 k], {k, 0, n}] /. n -> nn, {nn, 0, 4}]",

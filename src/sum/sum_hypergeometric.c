@@ -1093,6 +1093,95 @@ static Expr* hg_finish_finite(Expr* r, Expr* f, Expr* var, Expr* imin, Expr* ima
 static Expr* hg_stage(Expr* res);
 static Expr* hg_expand_pfq_atoms(const Expr* e);
 
+/* Is f(var = at) exactly 0 once the parameter p is pv?  Binomials are
+ * expanded to factorials first, so Binomial[2, 3] style zeros are seen. */
+static bool hg_zero_at_param(Expr* f, Expr* var, Expr* at, Expr* p, Expr* pv) {
+    Expr* fp = sum_subst(f, p, pv);
+    if (!fp) return false;
+    bool z = hg_term_is_zero(fp, var, at);
+    expr_free(fp);
+    return z;
+}
+
+/*
+ * A first term that is a combinatorial zero at integer values of a parameter
+ * p (Binomial[0, j] in Sum[Binomial[k, j] x^k, {k, 0, Infinity}]): the terms
+ * imin <= k < L vanish, and the series has its NATURAL START at L = p + c.
+ * Read off at imin, t(imin) pFq is 0 (or 0 times a pole) at those p, which
+ * is why hg_sum_from declines it (review W7).  For integer p with L >= imin
+ * the sum is the series from L, which the symbolic-lower-bound branch sums:
+ *
+ *     Sum[Binomial[k, j] x^k, {k, 0, Infinity}]
+ *         = ConditionalExpression[(1 - x)^(-1 - j) x^j, j in Integers && j >= 0].
+ *
+ * The condition is part of the answer: at a non-integer j no term vanishes
+ * and the series is a different function (2.2732... at j = 1/2, x = 1/2,
+ * where x^j/(1 - x)^(j + 1) is 2).  It is dropped when $Assumptions decides
+ * it.  The offset c (|c| <= 2) is found by trial at three integer values of
+ * p: f(imin .. L - 1) all 0 and f(L) not.  NULL when no parameter has such
+ * a start, or the series from it does not sum.
+ */
+static Expr* hg_param_natural_start(Expr* f, Expr* var, Expr* imin, Expr* imax) {
+    Expr* t0 = sum_subst(f, var, imin);
+    if (!t0) return NULL;
+    bool vanish = hg_vanishes_at_integer_params(t0);
+    const Expr* ps[8];
+    size_t np = 0;
+    if (vanish) hg_collect_params(t0, ps, &np);
+    Expr* found_p = NULL;
+    int64_t found_c = 0;
+    for (size_t i = 0; i < np && !found_p; i++) {
+        Expr* p = (Expr*)ps[i];
+        if (!sum_free_of(imax, p)) continue;
+        for (int64_t c = -2; c <= 2 && !found_p; c++) {
+            bool ok = true;
+            for (int64_t d = 1; d <= 3 && ok; d++) {
+                /* p such that L = p + c = imin + d */
+                int64_t L = imin->data.integer + d;
+                Expr* pv = sum_int(L - c);
+                for (int64_t k = imin->data.integer; k < L && ok; k++) {
+                    Expr* at = sum_int(k);
+                    ok = hg_zero_at_param(f, var, at, p, pv);
+                    expr_free(at);
+                }
+                if (ok) {
+                    Expr* at = sum_int(L);
+                    ok = !hg_zero_at_param(f, var, at, p, pv);
+                    expr_free(at);
+                }
+                expr_free(pv);
+            }
+            if (ok) { found_p = expr_copy(p); found_c = c; }
+        }
+    }
+    expr_free(t0);
+    if (!found_p) return NULL;
+    Expr* L = sum_eval("Plus", (Expr*[]){ expr_copy(found_p), sum_int(found_c) }, 2);
+    Expr* r = sum_eval("Sum`Hypergeometric", (Expr*[]){ expr_copy(f), expr_copy(var),
+                  expr_copy(L), expr_copy(imax) }, 4);
+    if (!r || (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+               strcmp(r->data.function.head->data.symbol.name, "Sum`Hypergeometric") == 0)) {
+        if (r) expr_free(r);
+        expr_free(L); expr_free(found_p);
+        return NULL;
+    }
+    Expr* cond = sum_eval("And", (Expr*[]){
+                     sum_eval("Element", (Expr*[]){ found_p, expr_new_symbol(SYM_Integers) }, 2),
+                     sum_eval("Simplify", (Expr*[]){
+                         sum_eval("GreaterEqual", (Expr*[]){ L, expr_copy(imin) }, 2) }, 1) }, 2);
+    Expr* cr = sum_eval("Refine", (Expr*[]){ expr_copy(cond) }, 1);
+    if (cr && cr->type == EXPR_SYMBOL && cr->data.symbol.name == SYM_True) {
+        expr_free(cr); expr_free(cond);
+        return r;
+    }
+    if (cr && cr->type == EXPR_SYMBOL && cr->data.symbol.name == SYM_False) {
+        expr_free(cr); expr_free(cond); expr_free(r);
+        return NULL;
+    }
+    if (cr) expr_free(cr);
+    return sum_eval("ConditionalExpression", (Expr*[]){ r, cond }, 2);
+}
+
 /* The stage is an internal computation: the series it reads off is probed at
  * poles (1/0 at a lower parameter), and a message from that must neither print
  * nor turn a Check[] around the Sum -- the answer, when there is one, is
@@ -1161,6 +1250,10 @@ static Expr* hg_stage(Expr* res) {
      * term ratio's numerator, so the loop is bounded by its degree; the
      * iteration cap only guards a pathological input. */
     Expr* r = hg_sum_int_lower(f, var, imin->data.integer, nterm, true);
+    if (!r) {
+        Expr* ns = hg_param_natural_start(f, var, imin, imax);
+        if (ns) { if (nterm) expr_free(nterm); return ns; }
+    }
     /* A range that starts past the summand's natural start: Binomial[n, k]
      * from k = 1 reads off n p q^(n-1) 2F1(1 - n, 1; 2; -p/q), a pFq whose
      * parameters no longer cancel, while the series from its natural start
