@@ -5578,6 +5578,63 @@ Integrate[1/(49/9 + Log[x]^2), {x, 0, 1}]                         (* 0.152514 *)
   is `a (1 + E^(-Pi s/a))^2/((1 - E^(-2 Pi s/a)) (a^2 + s^2))`, and
   `LaplaceTransform[Abs[Sin[t]], t, s]` is `(1 + E^(Pi s))/((-1 + E^(Pi s)) (1 + s^2))`.
 
+#### Special-function cuts, excluded parameter values, non-real poles (review 2026-12-30)
+
+- **The cuts of the special functions.** Every special function with a branch
+  cut is in the stage's cut table (`NL_CUTS`): `ExpIntegralEi`, `CosIntegral`,
+  `CoshIntegral`, `LogGamma`, `ExpIntegralE`, `Gamma[a, z]` and
+  `Gamma[a, z0, z1]`, `LogIntegral`, `PolyLog`, `Hypergeometric2F1` (and
+  regularized), `HypergeometricPFQ` with p = q + 1, `HypergeometricU`, the Bessel
+  functions (J and I of non-integer order), incomplete `Beta`, `EllipticK`,
+  `EllipticE`, `ProductLog`, and the inverse circular and hyperbolic functions.
+  `F` crosses a cut where the imaginary part of its argument changes sign on the
+  cut segment, or, for a real argument, where it passes an end of the segment.
+  Every crossing inside the range, and every finite endpoint that lies strictly
+  inside a cut, is a breakpoint. There `F` is read from each side exactly: the
+  principal value, its Schwarz reflection, or the principal value plus or minus
+  the jump (or half of it). The jump has a closed form for each head. The
+  candidate kept is the one that matches `F` a distance of 10^-120 from the point,
+  at 250 digits. A crossing whose side values do not match is not evaluated:
+  the stage declines, unless the Limit engine knows that head's sides (`Ei`,
+  `Ci`, `Chi`). The entire and meromorphic heads are listed as cut-free. When
+  `F` contains a built-in head that is in neither table, its value is accepted
+  only after a numeric cross-check, which is complex for a complex integrand.
+  With a symbolic bound the stage declines.
+  `Integrate[E^(-I x)/(x - I), {x, -Infinity, Infinity}]` is `0`; it was
+  `-2 I E Pi`, because `E ExpIntegralEi[-1 - I x]` jumps at `x = 0`.
+  `Integrate[Cos[x]/(x - I), {x, -Infinity, Infinity}, Method ->
+  "NewtonLeibniz"]` is `I Pi/E`, and `Integrate[Log[2 + Sin[x]], {x, 0, 2 Pi}]`,
+  whose `PolyLog[2, .]` crosses its cut, is `2 Pi (Log[2 + Sqrt[3]] - Log[2])`
+  (it was unevaluated).
+- **Parameter values the antiderivative excludes.** Take each x-free factor `d`
+  of a denominator of `F` that the assumptions do not prove nonzero, and the
+  generic value `V`. If `V` has a finite value at `d = 0` that differs from the
+  integral computed there afresh, the result is
+  `Piecewise[{{special value, p == r}, ...}, V]`. A special value that cannot be
+  computed leaves `ConditionalExpression[V, d != 0]`. A `V` that is undefined at
+  `d = 0` is the generic answer and is kept: `Integrate[Cos[n x], {x, 0, 2 Pi}]`
+  is `Sin[2 n Pi]/n`. With `Assumptions -> Element[n, Integers]` it is
+  `Piecewise[{{2 Pi, n == 0}}, 0]` (it was `0`), and
+  `Integrate[Sin[n x] Sin[m x], {x, 0, Pi}, Assumptions -> Element[n | m,
+  Integers] && n > 0 && m > 0]` is `Piecewise[{{Pi/2, m == n}}, 0]`.
+- **Non-real parametric poles.** A root of a denominator that the assumptions
+  prove non-real (`x -> I a` under `a > 0`, `x -> a + I` for real `a`) is no
+  pole. `Solve` over the Reals keeps such roots, and they made smooth integrands
+  "divergent" (`Integrate::idiv`): `Integrate[1/((x - a)^2 + 1), {x, 0, 1},
+  Assumptions -> Element[a, Reals]]` is `ArcTan[a] - ArcTan[a - 1]`. With a
+  parameter, a `Log`, fractional power or two-argument `ArcTan` that is on its
+  cut at a breakpoint is read from each side under the assumptions. The side is
+  given by the sign of the argument's imaginary part beside the point:
+  `Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0]` is
+  `-2 I Pi - Log[a - I] + Log[a + I]`, which equals `2 I ArcTan[1/a]`. A node the
+  assumptions cannot place (`Element[a, Reals]` alone) declines, with no message.
+- **Divergence at an infinite endpoint.** With an infinite endpoint, the stage
+  asks the convergence certificate first, and a proof of divergence emits
+  `Integrate::idiv` at once. Every limit at an infinite endpoint also runs
+  under a 10 s budget. `Integrate[x^(p - 1) Cos[x], {x, 0, Infinity},
+  Assumptions -> p > 1]` reports the divergence in under a second; it ran past
+  60 s.
+
 **No `Integrate::nonelem` from a definite integral.** `Integrate::nonelem` says
 that an *antiderivative* is not elementary, so only the indefinite form issues
 it. A definite integral never does, whatever its Newton-Leibniz probe proved and

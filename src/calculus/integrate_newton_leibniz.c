@@ -83,6 +83,9 @@ static Expr* mk_fn2(const char* head, Expr* a, Expr* b) {
 static Expr* mk_fn3(const char* head, Expr* a, Expr* b, Expr* c) {
     return expr_new_function(mk_sym(head), (Expr*[]){ a, b, c }, 3);
 }
+static Expr* mk_fn4(const char* head, Expr* a, Expr* b, Expr* c, Expr* d) {
+    return expr_new_function(mk_sym(head), (Expr*[]){ a, b, c, d }, 4);
+}
 
 /* Evaluate `call`, free the call expression, return the result. */
 static Expr* eval_take(Expr* call) {
@@ -632,6 +635,40 @@ static void nl_enum_periodic_pole(const Expr* body, const Expr* param,
     }
 }
 
+/* The root val (not a real number) is proved non-real: a numeric complex
+ * number with a nonzero imaginary part, or a symbolic one in parameters the
+ * assumptions prove real whose Im, refined under them, is proved nonzero. */
+static bool nl_root_nonreal(Expr* val, Expr* as) {
+    if (expr_is_numeric_quantity(val)) {
+        Expr* nv = eval_take(mk_fn1("Quiet", mk_fn1("N", expr_copy(val))));
+        Expr *re = NULL, *im = NULL;
+        double rv, iv;
+        bool nonreal = nv && is_complex(nv, &re, &im) && nl_real_double(re, &rv) &&
+                       nl_real_double(im, &iv) && fabs(iv) > 1e-12 * (1.0 + fabs(rv));
+        if (nv) expr_free(nv);
+        return nonreal;
+    }
+    if (!as) return false;
+    /* Only with real parameters: the cut analysis of the stage reads every
+     * parameter as real (ComplexExpand), so with Im[a] > 0 the root x = 1/a
+     * of a x - 1 is no pole, yet Log[a x - 1] still crosses its cut at x = 0
+     * -- dropping the root there would drop the jump with it. */
+    Expr** ps = NULL; size_t np = 0;
+    nl_collect_param_syms(val, &ps, &np);
+    bool real = true;
+    for (size_t i = 0; i < np; i++) {
+        if (real && !nl_refine_true(mk_fn2("Element", expr_copy(ps[i]), mk_sym("Reals")), as))
+            real = false;
+        expr_free(ps[i]);
+    }
+    free(ps);
+    if (!real) return false;
+    Expr* im = eval_take(mk_fn1("Quiet", mk_fn2("Refine", mk_fn1("Im", expr_copy(val)),
+                                                  expr_copy(as))));
+    if (!im) return false;
+    return nl_refine_true(mk_fn2("Unequal", im, expr_new_integer(0)), as);
+}
+
 /* Solve[g == 0, x, Reals] and add every real root strictly interior to (a, b)
  * to `s` (a concrete root directly, a periodic ConditionalExpression family via
  * nl_enum_periodic_pole).  `g` is borrowed. */
@@ -702,6 +739,11 @@ static void nl_add_zero_roots(Expr* g, Expr* x, Expr* a, Expr* b, PoleSet* s, Ex
         double rv = 0.0;
         int rk = nl_numeric(val, &rv);
         if (rk == 2 || rk == 3) continue;                  /* infinite root: skip */
+        /* A root that cannot be real is no pole on the real line.  Solve over
+         * the Reals keeps a parametric non-real root (x -> I a, x -> a + I for
+         * real a), which no assumption could then place against a and b: a
+         * smooth integrand was declared divergent (review 2026-12-30, W7). */
+        if (rk == 0 && nl_root_nonreal(val, as)) continue;
 
         /* Classify numerically when possible; fall back to an assumption-aware
          * symbolic comparison for a symbolic root (x = a) or symbolic bound. */
@@ -931,6 +973,337 @@ static void nl_collect_cuts(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr
         nl_collect_cuts(e->data.function.args[i], x, a, b, s, as);
 }
 
+/* ---- the branch cuts of the special functions ------------------------------
+ *
+ * nl_collect_cuts above knows the cuts of the elementary heads (Log, Arg, a
+ * fractional Power, the two-argument ArcTan, ArcTanh / ArcCoth at a pole of
+ * their argument).  An antiderivative written in a special function crosses
+ * that function's cut just as silently: E^(-I x)/(x - I) integrates to
+ * E ExpIntegralEi[-1 - I x], whose argument crosses the negative real axis --
+ * the cut of Ei -- at x = 0, where F jumps by 2 Pi I E.  Telescoped over R
+ * without that breakpoint, the integral came out -2 I E Pi for a true 0
+ * (review 2026-12-30, W1).
+ *
+ * NL_CUTS lists every cut head, as the real segment [lo, hi] of w that the
+ * cut is, w the cut argument z (or -I z for a cut on the imaginary axis,
+ * `rot`).  A head with two cut segments has two entries.  F crosses a cut
+ * where Im w changes sign with Re w inside [lo, hi], or -- w real on the
+ * real line -- where w passes an endpoint of the segment (the real argument
+ * then enters the cut: LogIntegral[x] jumps by I Pi at x = 0).  Every such
+ * point is a breakpoint at which F is taken by its one-sided values
+ * (nl_side_value: each candidate branch is matched against F a hair beside
+ * the point at 250 digits, so a wrong candidate is a refusal, never a value).
+ * A point where F happens to be continuous costs one side value and changes
+ * nothing.
+ *
+ * The heads of NL_CUT_FREE are entire or meromorphic and single-valued; the
+ * elementary cut heads, the step heads and the elliptic integrals have their
+ * own guards above.  Any other built-in head over x is a head whose cuts are
+ * unknown (nl_has_unknown_cut_head): its F(b) - F(a) is trusted only after a
+ * numeric cross-check, and with symbolic bounds it is not trusted at all. */
+typedef enum { NL_EP_INF, NL_EP_ZERO, NL_EP_ONE, NL_EP_MONE, NL_EP_MINV_E } NLEndpoint;
+
+typedef struct {
+    const char* head;
+    int nargs;          /* the arity the entry applies to                     */
+    int argi;           /* the argument the cut lives in                      */
+    bool rot;           /* the cut is on the imaginary axis: w = -I z         */
+    NLEndpoint lo, hi;  /* w's cut is [lo, hi]; NL_EP_INF is -oo (lo), +oo (hi) */
+} NLCutSpec;
+
+static const NLCutSpec NL_CUTS[] = {
+    { "ExpIntegralEi",     1, 0, false, NL_EP_INF,    NL_EP_ZERO },
+    { "CosIntegral",       1, 0, false, NL_EP_INF,    NL_EP_ZERO },
+    { "CoshIntegral",      1, 0, false, NL_EP_INF,    NL_EP_ZERO },
+    { "LogGamma",          1, 0, false, NL_EP_INF,    NL_EP_ZERO },
+    { "ExpIntegralE",      2, 1, false, NL_EP_INF,    NL_EP_ZERO },
+    { "Gamma",             2, 1, false, NL_EP_INF,    NL_EP_ZERO },
+    { "Gamma",             3, 1, false, NL_EP_INF,    NL_EP_ZERO },
+    { "Gamma",             3, 2, false, NL_EP_INF,    NL_EP_ZERO },
+    { "LogIntegral",       1, 0, false, NL_EP_INF,    NL_EP_ONE  },
+    { "PolyLog",           2, 1, false, NL_EP_ONE,    NL_EP_INF  },
+    { "Hypergeometric2F1", 4, 3, false, NL_EP_ONE,    NL_EP_INF  },
+    { "Hypergeometric2F1Regularized", 4, 3, false, NL_EP_ONE, NL_EP_INF },
+    { "HypergeometricPFQ", 3, 2, false, NL_EP_ONE,    NL_EP_INF  },  /* p = q + 1 */
+    { "HypergeometricU",   3, 2, false, NL_EP_INF,    NL_EP_ZERO },
+    { "BesselJ",           2, 1, false, NL_EP_INF,    NL_EP_ZERO },  /* non-integer order */
+    { "BesselI",           2, 1, false, NL_EP_INF,    NL_EP_ZERO },  /* non-integer order */
+    { "BesselY",           2, 1, false, NL_EP_INF,    NL_EP_ZERO },
+    { "BesselK",           2, 1, false, NL_EP_INF,    NL_EP_ZERO },
+    { "Beta",              3, 0, false, NL_EP_INF,    NL_EP_ZERO },
+    { "Beta",              3, 0, false, NL_EP_ONE,    NL_EP_INF  },
+    { "EllipticK",         1, 0, false, NL_EP_ONE,    NL_EP_INF  },
+    { "EllipticE",         1, 0, false, NL_EP_ONE,    NL_EP_INF  },
+    { "ProductLog",        1, 0, false, NL_EP_INF,    NL_EP_MINV_E },
+    { "ArcSin",            1, 0, false, NL_EP_INF,    NL_EP_MONE },
+    { "ArcSin",            1, 0, false, NL_EP_ONE,    NL_EP_INF  },
+    { "ArcCos",            1, 0, false, NL_EP_INF,    NL_EP_MONE },
+    { "ArcCos",            1, 0, false, NL_EP_ONE,    NL_EP_INF  },
+    { "ArcCosh",           1, 0, false, NL_EP_INF,    NL_EP_ONE  },
+    { "ArcSec",            1, 0, false, NL_EP_MONE,   NL_EP_ONE  },
+    { "ArcCsc",            1, 0, false, NL_EP_MONE,   NL_EP_ONE  },
+    { "ArcSech",           1, 0, false, NL_EP_INF,    NL_EP_ZERO },
+    { "ArcSech",           1, 0, false, NL_EP_ONE,    NL_EP_INF  },
+    { "ArcTanh",           1, 0, false, NL_EP_INF,    NL_EP_MONE },
+    { "ArcTanh",           1, 0, false, NL_EP_ONE,    NL_EP_INF  },
+    { "ArcCoth",           1, 0, false, NL_EP_MONE,   NL_EP_ONE  },
+    { "ArcTan",            1, 0, true,  NL_EP_INF,    NL_EP_MONE },
+    { "ArcTan",            1, 0, true,  NL_EP_ONE,    NL_EP_INF  },
+    { "ArcCot",            1, 0, true,  NL_EP_MONE,   NL_EP_ONE  },
+    { "ArcSinh",           1, 0, true,  NL_EP_INF,    NL_EP_MONE },
+    { "ArcSinh",           1, 0, true,  NL_EP_ONE,    NL_EP_INF  },
+    { "ArcCsch",           1, 0, true,  NL_EP_MONE,   NL_EP_ONE  },
+};
+#define NL_NCUTS (sizeof NL_CUTS / sizeof *NL_CUTS)
+
+/* Entire or meromorphic, single-valued heads: no cut to cross. */
+static const char* const NL_CUT_FREE[] = {
+    "Plus", "Times", "List", "Sin", "Cos", "Tan", "Cot", "Sec", "Csc",
+    "Sinh", "Cosh", "Tanh", "Coth", "Sech", "Csch", "Exp", "Erf", "Erfc", "Erfi",
+    "FresnelS", "FresnelC", "SinIntegral", "SinhIntegral", "PolyGamma",
+    "Pochhammer", "Factorial", "Binomial", "HarmonicNumber", "AiryAi", "AiryBi",
+    "AiryAiPrime", "AiryBiPrime", "Hypergeometric0F1", "Hypergeometric1F1",
+    "Hypergeometric0F1Regularized", "Hypergeometric1F1Regularized",
+    "HermiteH", "ChebyshevT", "ChebyshevU", "Fibonacci", "LucasL",
+    "JacobiSN", "JacobiCN", "JacobiDN", "Re", "Im", "Conjugate", "Abs",
+    "Max", "Min", "Clip", "Boole", "IntegerPart", "FractionalPart",
+    "HeavisideTheta", "DiracDelta", "UnitStep", "Sign", "Floor", "Ceiling",
+    "Round", "Mod", "Quotient", "Piecewise", "Surd", "Root", "If",
+    "ConditionalExpression", "Rule", "Equal", "Less", "Greater", "LessEqual",
+    "GreaterEqual", "Unequal", "And", "Or", "Not", "Inequality",
+    /* the elementary cut heads: nl_collect_cuts / nl_has_cut_node */
+    "Log", "Arg", "Power", "Sqrt",
+    /* the incomplete elliptic integrals: cross-checked (nl_has_elliptic_head) */
+    "EllipticF", "EllipticPi",
+};
+
+static bool nl_head_named(const Expr* e, const char* const* names, size_t n) {
+    for (size_t i = 0; i < n; i++) if (head_name_is((Expr*)e, names[i])) return true;
+    return false;
+}
+
+/* A numeric value of the endpoint (+-INFINITY for NL_EP_INF on side lo/hi). */
+static double nl_ep_value(NLEndpoint ep, bool is_lo) {
+    switch (ep) {
+    case NL_EP_ZERO:   return 0.0;
+    case NL_EP_ONE:    return 1.0;
+    case NL_EP_MONE:   return -1.0;
+    case NL_EP_MINV_E: return -exp(-1.0);
+    default:           return is_lo ? -INFINITY : INFINITY;
+    }
+}
+
+/* The exact endpoint (owned); NULL for an infinite one. */
+static Expr* nl_ep_expr(NLEndpoint ep) {
+    switch (ep) {
+    case NL_EP_ZERO:   return expr_new_integer(0);
+    case NL_EP_ONE:    return expr_new_integer(1);
+    case NL_EP_MONE:   return expr_new_integer(-1);
+    case NL_EP_MINV_E: return mk_fn2("Times", expr_new_integer(-1),
+                                     mk_fn2("Power", mk_sym("E"), expr_new_integer(-1)));
+    default:           return NULL;
+    }
+}
+
+/* An exact integer (machine or big). */
+static bool nl_is_exact_integer(const Expr* e) {
+    return e->type == EXPR_INTEGER || e->type == EXPR_BIGINT;
+}
+
+/* Does the entry c apply to the node e?  The head and the arity, and: an
+ * integer order makes BesselJ / BesselI entire, a positive integer a makes
+ * Gamma[a, z] entire, and HypergeometricPFQ has the cut (1, oo) only when
+ * p = q + 1 (entire for p <= q, never applied otherwise: unknown). */
+static bool nl_cut_entry_active(const Expr* e, const NLCutSpec* c) {
+    if (!head_name_is((Expr*)e, c->head) || (int)e->data.function.arg_count != c->nargs)
+        return false;
+    Expr* const* args = e->data.function.args;
+    if ((head_name_is((Expr*)e, "BesselJ") || head_name_is((Expr*)e, "BesselI")) &&
+        nl_is_exact_integer(args[0]))
+        return false;
+    if (head_name_is((Expr*)e, "Gamma") && args[0]->type == EXPR_INTEGER &&
+        args[0]->data.integer > 0)
+        return false;
+    if (head_name_is((Expr*)e, "HypergeometricPFQ")) {
+        if (!head_name_is(args[0], "List") || !head_name_is(args[1], "List")) return false;
+        return args[0]->data.function.arg_count == args[1]->data.function.arg_count + 1;
+    }
+    return true;
+}
+
+/* Is e (an x-dependent node) a special-function cut head of NL_CUTS? */
+static bool nl_is_ext_cut_node(const Expr* e) {
+    for (size_t k = 0; k < NL_NCUTS; k++)
+        if (nl_cut_entry_active(e, &NL_CUTS[k])) return true;
+    return false;
+}
+
+/* Does e hold, over x, a built-in head whose cuts are unknown: neither in
+ * NL_CUTS (active), nor NL_CUT_FREE, nor the two-argument ArcTan?  A head
+ * that is not a built-in (a user's f, f' of the antiderivative of f'[x]) is
+ * opaque and taken as given, as everywhere else in Integrate; so is a
+ * HypergeometricPFQ with p <= q, which is entire. */
+static bool nl_has_unknown_cut_head(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        bool known = nl_head_named(e, NL_CUT_FREE, sizeof NL_CUT_FREE / sizeof *NL_CUT_FREE) ||
+                     nl_is_ext_cut_node(e) ||
+                     (head_name_is((Expr*)e, "ArcTan") && e->data.function.arg_count == 2) ||
+                     /* the incomplete EllipticE: cross-checked (nl_has_elliptic_head) */
+                     (head_name_is((Expr*)e, "EllipticE") && e->data.function.arg_count == 2) ||
+                     ((head_name_is((Expr*)e, "BesselJ") || head_name_is((Expr*)e, "BesselI") ||
+                       head_name_is((Expr*)e, "Gamma")) && e->data.function.arg_count <= 2) ||
+                     (head_name_is((Expr*)e, "HypergeometricPFQ") && e->data.function.arg_count == 3 &&
+                      head_name_is(e->data.function.args[0], "List") &&
+                      head_name_is(e->data.function.args[1], "List") &&
+                      e->data.function.args[0]->data.function.arg_count <=
+                      e->data.function.args[1]->data.function.arg_count);
+        if (!known) {
+            SymbolDef* d = symtab_lookup(h->data.symbol.name);
+            if (d && (d->builtin_func || (d->attributes & ATTR_PROTECTED))) return true;
+        }
+    } else if (nl_has_unknown_cut_head(h, x)) {
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nl_has_unknown_cut_head(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* The real part re of w (an expression in x), at the real point pt, clearly
+ * outside the cut [lo, hi] of c (30 digits, a margin of 1e-10)?  False when
+ * it cannot be decided, so an undecided crossing is kept. */
+static bool nl_clearly_outside_cut(Expr* re, Expr* x, Expr* pt, const NLCutSpec* c) {
+    arith_warnings_mute_push();
+    Expr* v = eval_take(mk_fn1("Quiet", mk_fn2("N",
+                  mk_fn2("ReplaceAll", expr_copy(re), mk_fn2("Rule", expr_copy(x), expr_copy(pt))),
+                  expr_new_integer(30))));
+    arith_warnings_mute_pop();
+    double d;
+    bool ok = v && nl_real_double(v, &d) && isfinite(d);
+    if (v) expr_free(v);
+    if (!ok) return false;
+    double lo = nl_ep_value(c->lo, true), hi = nl_ep_value(c->hi, false);
+    return (!isinf(lo) && d < lo - 1e-10 * (1.0 + fabs(lo))) ||
+           (!isinf(hi) && d > hi + 1e-10 * (1.0 + fabs(hi)));
+}
+
+/* The crossings of the special-function cuts (NL_CUTS) by F inside (a, b),
+ * into s, as nl_collect_cuts does for the elementary ones. */
+static void nl_collect_ext_cuts(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr* as) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return;
+    size_t ac = e->data.function.arg_count;
+    for (size_t k = 0; k < NL_NCUTS; k++) {
+        const NLCutSpec* c = &NL_CUTS[k];
+        if (!nl_cut_entry_active(e, c)) continue;
+        Expr* z = e->data.function.args[c->argi];
+        if (!contains_symbol(z, x)) continue;
+        if (c->rot && !contains_head(z, "Complex")) {
+            /* a real z meets the imaginary axis only at 0 */
+            if (nl_ep_value(c->lo, true) <= 0.0 && nl_ep_value(c->hi, false) >= 0.0)
+                nl_add_zero_roots(z, x, a, b, s, as);
+            continue;
+        }
+        Expr* w = c->rot ? eval_take(mk_fn2("Times", mk_fn2("Complex", expr_new_integer(0),
+                                                            expr_new_integer(-1)), expr_copy(z)))
+                         : expr_copy(z);
+        if (!w) { s->undecidable = true; continue; }
+        if (contains_head(w, "Complex")) {
+            /* a non-real argument crosses the cut where Im w changes sign
+             * with Re w on the cut segment */
+            Expr* xr = mk_fn2("Element", expr_copy(x), mk_sym("Reals"));
+            Expr* im = eval_take(mk_fn1("Quiet", mk_fn2("Refine",
+                           mk_fn1("ComplexExpand", mk_fn1("Im", expr_copy(w))), expr_copy(xr))));
+            Expr* re = eval_take(mk_fn1("Quiet", mk_fn2("Refine",
+                           mk_fn1("ComplexExpand", mk_fn1("Re", expr_copy(w))), xr)));
+            if (!im || !re) {
+                s->undecidable = true;
+            } else if (contains_symbol(im, x)) {
+                PoleSet zs; poleset_init(&zs);
+                nl_add_zero_roots(im, x, a, b, &zs, as);
+                if (zs.undecidable) s->undecidable = true;
+                for (size_t i = 0; i < zs.n; i++) {
+                    if (zs.symbolic) poleset_insert_symbolic(s, zs.pts[i], as);
+                    else if (nl_clearly_outside_cut(re, x, zs.pts[i], c)) expr_free(zs.pts[i]);
+                    else poleset_insert(s, zs.pts[i], zs.vals[i]);
+                    zs.pts[i] = NULL;
+                }
+                free(zs.pts); free(zs.vals);
+            }
+            /* an x-free Im w: nonzero keeps w off the real axis, zero leaves
+             * a real w, whose endpoint passages the branch below takes */
+            bool real_w = im && !contains_symbol(im, x) && im->type == EXPR_INTEGER &&
+                          im->data.integer == 0;
+            if (im) expr_free(im);
+            if (re) expr_free(re);
+            if (!real_w) { expr_free(w); continue; }
+        }
+        /* a real w enters the cut where it passes a finite endpoint (ArcTanh
+         * and ArcCoth blow up there: a pole of f, already a breakpoint) */
+        if (!c->rot && !head_name_is(e, "ArcTanh") && !head_name_is(e, "ArcCoth")) {
+            NLEndpoint eps[2] = { c->lo, c->hi };
+            for (int j = 0; j < 2; j++) {
+                Expr* ev = nl_ep_expr(eps[j]);
+                if (!ev) continue;
+                Expr* g = eval_take(mk_fn2("Plus", expr_copy(w), mk_fn2("Times",
+                                    expr_new_integer(-1), ev)));
+                if (g) { nl_add_zero_roots(g, x, a, b, s, as); expr_free(g); }
+            }
+        }
+        expr_free(w);
+    }
+    for (size_t i = 0; i < ac; i++)
+        nl_collect_ext_cuts(e->data.function.args[i], x, a, b, s, as);
+}
+
+/* Is every special-function cut head of F over x one whose sides the Limit
+ * engine knows (ExpIntegralEi, CosIntegral, CoshIntegral: limit.c
+ * cut_find_all)? */
+static bool nl_ext_heads_limit_known(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return true;
+    if (nl_is_ext_cut_node(e) && !head_name_is((Expr*)e, "ExpIntegralEi") &&
+        !head_name_is((Expr*)e, "CosIntegral") && !head_name_is((Expr*)e, "CoshIntegral"))
+        return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!nl_ext_heads_limit_known(e->data.function.args[i], x)) return false;
+    return true;
+}
+
+/* Is the finite real point pt strictly inside the cut of a special-function
+ * node of F whose argument is non-real beside it?  There substitution reads the
+ * principal value, which need not be the value from inside the range. */
+static bool nl_ext_cut_at(Expr* e, Expr* x, Expr* pt) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return false;
+    for (size_t k = 0; k < NL_NCUTS; k++) {
+        const NLCutSpec* c = &NL_CUTS[k];
+        if (!nl_cut_entry_active(e, c)) continue;
+        Expr* z = e->data.function.args[c->argi];
+        if (!contains_symbol(z, x) || (!c->rot && !contains_head(z, "Complex"))) continue;
+        arith_warnings_mute_push();
+        Expr* v = eval_take(mk_fn1("Quiet", mk_fn2("N", mk_fn2("ReplaceAll",
+                      c->rot ? mk_fn2("Times", mk_fn2("Complex", expr_new_integer(0),
+                                                      expr_new_integer(-1)), expr_copy(z))
+                             : expr_copy(z),
+                      mk_fn2("Rule", expr_copy(x), expr_copy(pt))), expr_new_integer(30))));
+        arith_warnings_mute_pop();
+        double d;
+        bool on = false;
+        if (v && nl_real_double(v, &d) && isfinite(d)) {
+            double lo = nl_ep_value(c->lo, true), hi = nl_ep_value(c->hi, false);
+            /* strictly inside: at a branch point (a finite end of the cut)
+             * the value is the same limit from every side, or infinite */
+            on = (isinf(lo) || d > lo + 1e-10 * (1.0 + fabs(lo))) &&
+                 (isinf(hi) || d < hi - 1e-10 * (1.0 + fabs(hi)));
+        }
+        if (v) expr_free(v);
+        if (on) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nl_ext_cut_at(e->data.function.args[i], x, pt)) return true;
+    return false;
+}
+
 /* -------------------------------------------------------------------------
  * Boundary evaluation of the antiderivative.
  * ---------------------------------------------------------------------- */
@@ -1070,6 +1443,9 @@ static Expr* nl_surd_side_form(Expr* F, Expr* x, Expr* target, NLDir dir) {
 
 static Expr* nl_limit_raw(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as);
 
+/* Seconds a limit of F at an infinite endpoint may take (nl_limit_raw). */
+#define NL_INF_LIMIT_BUDGET 10
+
 static Expr* nl_limit(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as) {
     Expr* Fs = nl_surd_side_form(F, x, target, dir);
     if (Fs) {
@@ -1109,9 +1485,20 @@ static Expr* nl_limit_raw(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as) {
      * is kept from the terminal (Quiet) and from an enclosing Check (the
      * arithmetic mute), as nl_eval_at already did for its own calls
      * (hardening with R4-B04, whose leak was King's rule's midpoint probe) */
+    /* A limit at infinity runs under a budget: the incomplete-Gamma
+     * antiderivative of x^(p-1) Cos[x] (p > 1) kept the Limit engine's
+     * asymptotic layers busy past 60 s (review 2026-12-30, E368).  An
+     * exhausted budget is no value ($Failed -> NULL), never a divergence. */
+    if (nl_is_infinite(target))
+        call = mk_fn3("TimeConstrained", call, expr_new_integer(NL_INF_LIMIT_BUDGET),
+                      mk_sym("$Failed"));
     arith_warnings_mute_push();
     Expr* r = eval_take(mk_fn1("Quiet", call));
     arith_warnings_mute_pop();
+    if (r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_DollarFailed) {
+        expr_free(r);
+        return NULL;
+    }
     return r;
 }
 
@@ -2413,6 +2800,190 @@ static NLSV nl_sv_pick(Expr** cands, size_t nc, Expr* node, Expr* x, Expr* q) {
     return hit ? nl_sv_val(hit) : nl_sv_fail();
 }
 
+static NLSV nl_sv(Expr* e, Expr* x, Expr* p, Expr* q, int depth);
+
+/* The jumps across the cut of the cut head e, at the point w0 of the cut its
+ * argument lands on, that have a closed form (each owned, unevaluated; up to
+ * three, NULL when absent).  Only their size matters: the side is found by
+ * matching.  For an argument w0 = -t on the negative axis (t > 0):
+ *   Log, Ei, Ci, Chi, Gamma[0, .]:  2 Pi I;   Arg: 2 Pi;
+ *   ExpIntegralE[n, .]:  2 Pi I t^(n-1)/Gamma[n];
+ *   Gamma[a, .] = Gamma[a] - (z^a/a) 1F1(a; a+1; -z):  2 I Sin[Pi a] t^a 1F1(a; a+1; t)/a;
+ *   BesselJ, BesselI (order v, z^v times an even function):  2 I Sin[Pi v] J_v(t);
+ *   BesselY:  -2 I Sin[Pi v] Y_v(t) + 4 I Cos[Pi v] J_v(t)  (DLMF 10.11.2);
+ *   BesselK:  -2 I Sin[Pi v] K_v(t) - 2 Pi I I_v(t)         (DLMF 10.34.2);
+ *   LogIntegral = Ei[Log w]: 2 Pi I on (0, 1), 2 I ArcTan[Log t, Pi] for w0 < 0.
+ * On (1, oo):  PolyLog[n, .]:  2 Pi I Log[w0]^(n-1)/Gamma[n];
+ *   2F1(a, b; c; .):  2 Pi I Gamma[c]/(Gamma[a] Gamma[b]) (w0 - 1)^(c-a-b)
+ *                     2F1~(c-a, c-b; c-a-b+1; 1 - w0)                (DLMF 15.2.3).
+ * The inverse functions, from their logarithmic forms:  ArcSin, ArcCos:
+ * 2 I ArcCosh[|w0|];  ArcSec, ArcCsc: 2 I ArcCosh[|1/w0|];  ArcCosh: 2 Pi I
+ * on (-oo, -1), 2 I ArcCos[w0] on (-1, 1);  ArcSech: the same at 1/w0;
+ * ArcSinh: 2 ArcCosh[|w0|];  ArcCsch: 2 ArcCosh[|1/w0|]. */
+static void nl_cut_jumps(const Expr* e, Expr* w0, Expr** D) {
+    Expr* const* args = e->data.function.args;
+    Expr* twoPiI = mk_fn3("Times", expr_new_integer(2), mk_sym("I"), mk_sym("Pi"));
+    Expr* t = mk_fn2("Times", expr_new_integer(-1), expr_copy(w0));
+    Expr* inv = mk_fn2("Power", expr_copy(w0), expr_new_integer(-1));
+#define NL_TWOI(z) mk_fn3("Times", expr_new_integer(2), mk_sym("I"), (z))
+    if (head_name_is((Expr*)e, "ExpIntegralEi") || head_name_is((Expr*)e, "CosIntegral") ||
+        head_name_is((Expr*)e, "CoshIntegral")) {
+        D[0] = expr_copy(twoPiI);
+    } else if (head_name_is((Expr*)e, "LogIntegral")) {
+        D[0] = expr_copy(twoPiI);
+        D[1] = NL_TWOI(mk_fn2("ArcTan", mk_fn1("Log", expr_copy(t)), mk_sym("Pi")));
+    } else if (head_name_is((Expr*)e, "Arg")) {
+        D[0] = mk_fn2("Times", expr_new_integer(2), mk_sym("Pi"));
+    } else if (head_name_is((Expr*)e, "ExpIntegralE")) {
+        D[0] = mk_fn3("Times", expr_copy(twoPiI),
+                      mk_fn2("Power", expr_copy(t), mk_fn2("Plus", expr_copy(args[0]),
+                                                           expr_new_integer(-1))),
+                      mk_fn2("Power", mk_fn1("Gamma", expr_copy(args[0])), expr_new_integer(-1)));
+    } else if (head_name_is((Expr*)e, "Gamma") && e->data.function.arg_count >= 2) {
+        Expr* a = args[0];
+        if (a->type == EXPR_INTEGER && a->data.integer == 0)
+            D[0] = expr_copy(twoPiI);
+        else
+            D[0] = mk_fn3("Times", NL_TWOI(mk_fn1("Sin", mk_fn2("Times", mk_sym("Pi"), expr_copy(a)))),
+                          mk_fn2("Power", expr_copy(t), expr_copy(a)),
+                          mk_fn2("Times", mk_fn3("Hypergeometric1F1", expr_copy(a),
+                                                 mk_fn2("Plus", expr_copy(a), expr_new_integer(1)),
+                                                 expr_copy(t)),
+                                 mk_fn2("Power", expr_copy(a), expr_new_integer(-1))));
+    } else if (head_name_is((Expr*)e, "BesselJ") || head_name_is((Expr*)e, "BesselI")) {
+        D[0] = NL_TWOI(mk_fn2("Times", mk_fn1("Sin", mk_fn2("Times", mk_sym("Pi"), expr_copy(args[0]))),
+                              mk_fn2(head_name_is((Expr*)e, "BesselJ") ? "BesselJ" : "BesselI",
+                                     expr_copy(args[0]), expr_copy(t))));
+    } else if (head_name_is((Expr*)e, "BesselY")) {
+        Expr* v = args[0];
+        D[0] = mk_fn2("Plus",
+            mk_fn3("Times", expr_new_integer(-2), mk_sym("I"),
+                   mk_fn2("Times", mk_fn1("Sin", mk_fn2("Times", mk_sym("Pi"), expr_copy(v))),
+                          mk_fn2("BesselY", expr_copy(v), expr_copy(t)))),
+            mk_fn3("Times", expr_new_integer(4), mk_sym("I"),
+                   mk_fn2("Times", mk_fn1("Cos", mk_fn2("Times", mk_sym("Pi"), expr_copy(v))),
+                          mk_fn2("BesselJ", expr_copy(v), expr_copy(t)))));
+    } else if (head_name_is((Expr*)e, "BesselK")) {
+        Expr* v = args[0];
+        D[0] = mk_fn2("Plus",
+            mk_fn3("Times", expr_new_integer(-2), mk_sym("I"),
+                   mk_fn2("Times", mk_fn1("Sin", mk_fn2("Times", mk_sym("Pi"), expr_copy(v))),
+                          mk_fn2("BesselK", expr_copy(v), expr_copy(t)))),
+            mk_fn3("Times", expr_copy(twoPiI), expr_new_integer(-1),
+                   mk_fn2("BesselI", expr_copy(v), expr_copy(t))));
+    } else if (head_name_is((Expr*)e, "PolyLog") && e->data.function.arg_count == 2) {
+        D[0] = mk_fn3("Times", expr_copy(twoPiI),
+                      mk_fn2("Power", mk_fn1("Log", expr_copy(w0)),
+                             mk_fn2("Plus", expr_copy(args[0]), expr_new_integer(-1))),
+                      mk_fn2("Power", mk_fn1("Gamma", expr_copy(args[0])), expr_new_integer(-1)));
+    } else if ((head_name_is((Expr*)e, "Hypergeometric2F1") ||
+                head_name_is((Expr*)e, "Hypergeometric2F1Regularized")) &&
+               e->data.function.arg_count == 4) {
+        Expr *A = args[0], *B = args[1], *C = args[2];
+        Expr* cab = mk_fn3("Plus", expr_copy(C), mk_fn2("Times", expr_new_integer(-1), expr_copy(A)),
+                           mk_fn2("Times", expr_new_integer(-1), expr_copy(B)));
+        Expr* pref = head_name_is((Expr*)e, "Hypergeometric2F1")
+                   ? mk_fn1("Gamma", expr_copy(C)) : expr_new_integer(1);
+        D[0] = mk_fn3("Times", expr_copy(twoPiI),
+            mk_fn3("Times", pref,
+                   mk_fn2("Power", mk_fn2("Times", mk_fn1("Gamma", expr_copy(A)), mk_fn1("Gamma", expr_copy(B))),
+                          expr_new_integer(-1)),
+                   mk_fn2("Power", mk_fn2("Plus", expr_copy(w0), expr_new_integer(-1)), expr_copy(cab))),
+            mk_fn4("Hypergeometric2F1Regularized",
+                   mk_fn2("Plus", expr_copy(C), mk_fn2("Times", expr_new_integer(-1), expr_copy(A))),
+                   mk_fn2("Plus", expr_copy(C), mk_fn2("Times", expr_new_integer(-1), expr_copy(B))),
+                   mk_fn2("Plus", expr_copy(cab), expr_new_integer(1)),
+                   mk_fn2("Plus", expr_new_integer(1), mk_fn2("Times", expr_new_integer(-1), expr_copy(w0)))));
+        expr_free(cab);
+    } else if (head_name_is((Expr*)e, "ArcSin") || head_name_is((Expr*)e, "ArcCos")) {
+        D[0] = NL_TWOI(mk_fn1("ArcCosh", mk_fn1("Abs", expr_copy(w0))));
+    } else if (head_name_is((Expr*)e, "ArcSec") || head_name_is((Expr*)e, "ArcCsc")) {
+        D[0] = NL_TWOI(mk_fn1("ArcCosh", mk_fn1("Abs", expr_copy(inv))));
+    } else if (head_name_is((Expr*)e, "ArcCosh")) {
+        D[0] = expr_copy(twoPiI);
+        D[1] = NL_TWOI(mk_fn1("ArcCos", expr_copy(w0)));
+    } else if (head_name_is((Expr*)e, "ArcSech")) {
+        D[0] = expr_copy(twoPiI);
+        D[1] = NL_TWOI(mk_fn1("ArcCos", expr_copy(inv)));
+    } else if (head_name_is((Expr*)e, "ArcSinh")) {
+        D[0] = mk_fn2("Times", expr_new_integer(2), mk_fn1("ArcCosh", mk_fn1("Abs", expr_copy(w0))));
+    } else if (head_name_is((Expr*)e, "ArcCsch")) {
+        D[0] = mk_fn2("Times", expr_new_integer(2), mk_fn1("ArcCosh", mk_fn1("Abs", expr_copy(inv))));
+    }
+#undef NL_TWOI
+    expr_free(twoPiI);
+    expr_free(t);
+    expr_free(inv);
+}
+
+/* The side value of a node with any other head: the side values of its
+ * arguments (all finite), then the head at them, c0.  A cut-free head
+ * (NL_CUT_FREE) is continuous there, or infinite at a pole; the whole F is
+ * checked once more by nl_side_value.  A special-function cut head (NL_CUTS)
+ * whose argument lands on its cut takes the principal value c0 on one side
+ * and the value across the cut on the other: the candidates are c0, its
+ * Schwarz reflection Conjugate[c0] (the other side of a function real on the
+ * real axis off its cut), and c0 +- D, c0 +- D/2 for the heads whose jump D
+ * has a closed form (D/2 for a principal value that is the average of the
+ * two sides, as ExpIntegralEi on the negative axis).  The one the node takes
+ * at the probe point q matches; none matching is a refusal. */
+static NLSV nl_sv_general(Expr* e, Expr* x, Expr* p, Expr* q, int depth) {
+    if (e->data.function.head->type != EXPR_SYMBOL) return nl_sv_fail();
+    bool cut = nl_is_ext_cut_node(e) || head_name_is(e, "Arg");
+    if (!cut && !nl_head_named(e, NL_CUT_FREE, sizeof NL_CUT_FREE / sizeof *NL_CUT_FREE))
+        return nl_sv_fail();
+    size_t n = e->data.function.arg_count;
+    Expr** v = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        NLSV c = nl_sv(e->data.function.args[i], x, p, q, depth + 1);
+        if (c.k != NL_SV_FINITE) {
+            for (size_t j = 0; j < i; j++) expr_free(v[j]);
+            free(v);
+            return nl_sv_fail();
+        }
+        v[i] = c.v;
+    }
+    /* the cut argument's side value, before v is consumed */
+    Expr* w0 = NULL;
+    if (cut) {
+        for (size_t k = 0; k < NL_NCUTS && !w0; k++)
+            if (nl_cut_entry_active(e, &NL_CUTS[k])) w0 = expr_copy(v[NL_CUTS[k].argi]);
+        if (!w0) w0 = expr_copy(v[0]);                         /* Arg */
+    }
+    Expr* c0 = eval_take(expr_new_function(expr_copy(e->data.function.head), v, n));
+    free(v);
+    if (!c0) { if (w0) expr_free(w0); return nl_sv_fail(); }
+    if (nl_contains_singular(c0) || contains_head(c0, "DirectedInfinity")) {
+        bool inf = !is_indeterminate_sym(c0);
+        expr_free(c0);
+        if (w0) expr_free(w0);
+        return inf ? nl_sv_inf() : nl_sv_fail();
+    }
+    if (!cut) return nl_sv_val(c0);
+    /* the jumps D with a closed form; the candidates c0 +- D, c0 +- D/2,
+     * then the reflection Conjugate[c0] last (its form is the least clean) */
+    Expr* D[3] = { NULL, NULL, NULL };
+    nl_cut_jumps(e, w0, D);
+    Expr* cands[16];
+    size_t nc = 0;
+    cands[nc++] = c0;
+    for (int j = 0; j < 3; j++) {
+        if (!D[j]) continue;
+        Expr* d = eval_take(D[j]);
+        if (!d) continue;
+        cands[nc++] = eval_take(mk_fn2("Plus", expr_copy(c0), expr_copy(d)));
+        cands[nc++] = eval_take(mk_fn2("Plus", expr_copy(c0),
+                                       mk_fn2("Times", expr_new_integer(-1), expr_copy(d))));
+        cands[nc++] = eval_take(mk_fn2("Plus", expr_copy(c0),
+                                       mk_fn2("Times", make_rational(1, 2), expr_copy(d))));
+        cands[nc++] = eval_take(mk_fn2("Plus", expr_copy(c0),
+                                       mk_fn2("Times", make_rational(-1, 2), d)));
+    }
+    cands[nc++] = eval_take(mk_fn1("Conjugate", mk_fn1("ComplexExpand", expr_copy(c0))));
+    if (w0) expr_free(w0);
+    return nl_sv_pick(cands, nc, e, x, q);
+}
+
 static NLSV nl_sv(Expr* e, Expr* x, Expr* p, Expr* q, int depth) {
     if (!contains_symbol(e, x)) return nl_sv_val(expr_copy(e));
     if (expr_eq(e, x)) return nl_sv_val(expr_copy(p));
@@ -2513,12 +3084,16 @@ static NLSV nl_sv(Expr* e, Expr* x, Expr* p, Expr* q, int depth) {
         return nl_sv_val(eval_take(mk_fn2("Surd", c.v, expr_copy(args[1]))));
     }
 
+    int h1 = -1;
     if (n == 1) {
+        const char* hs1[] = { "Log", "ArcTan", "ArcCot", "ArcTanh", "ArcCoth" };
+        for (int i = 0; i < 5; i++) if (head_name_is(e, hs1[i])) h1 = i;
+    }
+    if (h1 < 0) return nl_sv_general(e, x, p, q, depth);
+    {
         /* the quantum of the jump across the cut, and the values at infinity */
         const char* hs[] = { "Log", "ArcTan", "ArcCot", "ArcTanh", "ArcCoth" };
-        int h = -1;
-        for (int i = 0; i < 5; i++) if (head_name_is(e, hs[i])) h = i;
-        if (h < 0) return nl_sv_fail();
+        int h = h1;
         NLSV c = nl_sv(args[0], x, p, q, depth + 1);
         if (c.k == NL_SV_FAIL) return c;
         Expr* cands[3];
@@ -2587,6 +3162,171 @@ static Expr* nl_side_value(Expr* F, Expr* x, Expr* p, int side) {
     return out;
 }
 
+/* ---- one-sided values with symbolic parameters ---------------------------
+ *
+ * nl_side_value decides the side numerically, so it needs a numeric F.  With
+ * a parameter the Limit engine was the only resort, and it reads a cut node
+ * whose argument is on its cut only through the argument's numeric sign:
+ * Log[a + I x] at x = 0 under a < 0 came back Log[a] from both sides, and the
+ * 2 Pi I jump was lost (Integrate[1/(x - I a), {x, -1, 1}] under a < 0; it
+ * surfaced once non-real poles stopped blocking the stage, W7).  Here each
+ * elementary cut node -- Log[g], g^r (r fractional), ArcTan[u, v] -- is
+ * classified at p under the assumptions: off its cut (Im g0 != 0, or g0 > 0;
+ * for ArcTan v0 != 0 or u0 > 0), on it (g0 < 0; u0 < 0 with v0 = 0), or
+ * undecided.  On it, the side is the sign of Im g (of v) beside p, read off
+ * the first nonvanishing derivative there, and the node's value from that
+ * side is Log[-g0] + s I Pi, (-g0)^r E^(s I Pi r), s Pi. */
+typedef enum { NL_SYM_NA, NL_SYM_OK, NL_SYM_FAIL } NLSymStatus;
+
+/* Sign (+1/-1) of h beside p on `side`, h(p) = 0 assumed: the first nonzero
+ * derivative of order k <= 4 gives sign(h^(k)(p)) side^k.  0 if undecided. */
+static int nl_sym_side_sign(Expr* h, Expr* x, Expr* p, int side, Expr* as) {
+    Expr* dk = expr_copy(h);
+    int sg = 0;
+    for (int k = 1; k <= 4 && sg == 0; k++) {
+        Expr* nd = eval_take(mk_fn2("D", dk, expr_copy(x)));     /* dk consumed */
+        dk = nd;
+        if (!dk) break;
+        Expr* at = eval_take(mk_fn2("ReplaceAll", expr_copy(dk),
+                                    mk_fn2("Rule", expr_copy(x), expr_copy(p))));
+        if (!at) break;
+        int ds = 0;
+        if (nl_refine_true(mk_fn2("Greater", expr_copy(at), expr_new_integer(0)), as)) ds = 1;
+        else if (nl_refine_true(mk_fn2("Less", expr_copy(at), expr_new_integer(0)), as)) ds = -1;
+        else if (!nl_refine_true(mk_fn2("Equal", expr_copy(at), expr_new_integer(0)), as)) {
+            expr_free(at);
+            break;                                  /* undecided */
+        }
+        expr_free(at);
+        if (ds != 0) sg = ds * ((k % 2 == 1) ? side : 1);
+    }
+    if (dk) expr_free(dk);
+    return sg;
+}
+
+/* Where is the (x-free) value g0 against the negative real axis, under as:
+ * -1 strictly negative real (on a cut), +1 off it, 0 undecided. */
+static int nl_sym_on_negative_axis(Expr* g0, Expr* as) {
+    Expr* im = eval_take(mk_fn1("Quiet", mk_fn2("Refine", mk_fn1("Im", expr_copy(g0)),
+                                                  as ? expr_copy(as) : mk_sym("True"))));
+    bool im_nz = im && !head_name_is(im, "Im") &&
+                 nl_refine_true(mk_fn2("Unequal", expr_copy(im), expr_new_integer(0)), as);
+    if (im) expr_free(im);
+    if (im_nz) return 1;
+    if (nl_refine_true(mk_fn2("Greater", expr_copy(g0), expr_new_integer(0)), as)) return 1;
+    if (nl_refine_true(mk_fn2("Less", expr_copy(g0), expr_new_integer(0)), as)) return -1;
+    return 0;
+}
+
+/* Every parameter of e (a symbol other than x) is proved real under as. */
+static bool nl_params_real(Expr* e, Expr* x, Expr* as) {
+    Expr** ps = NULL; size_t np = 0;
+    nl_collect_param_syms(e, &ps, &np);
+    bool real = true;
+    for (size_t i = 0; i < np; i++) {
+        if (real && ps[i]->data.symbol.name != x->data.symbol.name &&
+            !nl_refine_true(mk_fn2("Element", expr_copy(ps[i]), mk_sym("Reals")), as))
+            real = false;
+        expr_free(ps[i]);
+    }
+    free(ps);
+    return real;
+}
+
+/* The replacement rules for the on-cut nodes of e at p from `side`, appended. */
+static NLSymStatus nl_sym_side_rules(Expr* e, Expr* x, Expr* p, int side, Expr* as,
+                                     Expr*** rules, size_t* nr) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return NL_SYM_NA;
+    size_t ac = e->data.function.arg_count;
+    NLSymStatus st = NL_SYM_NA;
+    bool logpow = (head_name_is(e, "Log") && ac == 1) ||
+                  (head_name_is(e, "Power") && ac == 2 &&
+                   !contains_symbol(e->data.function.args[1], x) &&
+                   (head_name_is(e->data.function.args[1], "Rational") ||
+                    e->data.function.args[1]->type == EXPR_REAL));
+    bool atan2 = head_name_is(e, "ArcTan") && ac == 2;
+    if (logpow || atan2) {
+        Expr* g = atan2 ? e->data.function.args[1] : e->data.function.args[0];
+        if (nl_has_cut_node(g, x) || (atan2 && nl_has_cut_node(e->data.function.args[0], x)))
+            return NL_SYM_FAIL;                     /* a cut inside a cut */
+        Expr* u0 = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll",
+                       expr_copy(e->data.function.args[0]), mk_fn2("Rule", expr_copy(x), expr_copy(p)))));
+        if (!u0 || nl_contains_singular(u0)) { if (u0) expr_free(u0); return NL_SYM_FAIL; }
+        Expr* repl = NULL;
+        if (atan2) {
+            Expr* v0 = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll",
+                           expr_copy(g), mk_fn2("Rule", expr_copy(x), expr_copy(p)))));
+            bool v_zero = v0 && nl_refine_true(mk_fn2("Equal", expr_copy(v0), expr_new_integer(0)), as);
+            bool v_nz = v0 && nl_refine_true(mk_fn2("Unequal", expr_copy(v0), expr_new_integer(0)), as);
+            if (v0) expr_free(v0);
+            int us = nl_sym_on_negative_axis(u0, as);
+            if (v_nz || us > 0) { expr_free(u0); return NL_SYM_NA; }
+            if (!v_zero || us == 0) { expr_free(u0); return NL_SYM_FAIL; }
+            int sg = nl_sym_side_sign(g, x, p, side, as);
+            if (sg == 0) { expr_free(u0); return NL_SYM_FAIL; }
+            repl = mk_fn2("Times", expr_new_integer(sg), mk_sym("Pi"));
+        } else if (contains_head(g, "Complex")) {
+            int gs = nl_sym_on_negative_axis(u0, as);
+            if (gs > 0) { expr_free(u0); return NL_SYM_NA; }
+            /* the side below is read by ComplexExpand: real parameters only */
+            if (gs == 0 || !nl_params_real(g, x, as)) { expr_free(u0); return NL_SYM_FAIL; }
+            Expr* im = eval_take(mk_fn1("Quiet", mk_fn2("Refine",
+                           mk_fn1("ComplexExpand", mk_fn1("Im", expr_copy(g))),
+                           mk_fn2("Element", expr_copy(x), mk_sym("Reals")))));
+            int sg = im ? nl_sym_side_sign(im, x, p, side, as) : 0;
+            if (im) expr_free(im);
+            if (sg == 0) { expr_free(u0); return NL_SYM_FAIL; }
+            Expr* mg = mk_fn2("Times", expr_new_integer(-1), expr_copy(u0));
+            if (head_name_is(e, "Log"))
+                repl = mk_fn2("Plus", mk_fn1("Log", mg),
+                              mk_fn3("Times", expr_new_integer(sg), mk_sym("I"), mk_sym("Pi")));
+            else
+                repl = mk_fn2("Times", mk_fn2("Power", mg, expr_copy(e->data.function.args[1])),
+                              mk_fn2("Power", mk_sym("E"),
+                                     mk_fn3("Times", mk_fn3("Times", expr_new_integer(sg), mk_sym("I"),
+                                                            mk_sym("Pi")),
+                                            expr_copy(e->data.function.args[1]), expr_new_integer(1))));
+        }
+        expr_free(u0);
+        if (repl) {
+            *rules = realloc(*rules, (*nr + 1) * sizeof(Expr*));
+            (*rules)[(*nr)++] = mk_fn2("Rule", expr_copy(e), repl);
+            return NL_SYM_OK;
+        }
+        return NL_SYM_NA;
+    }
+    for (size_t i = 0; i < ac; i++) {
+        NLSymStatus si = nl_sym_side_rules(e->data.function.args[i], x, p, side, as, rules, nr);
+        if (si == NL_SYM_FAIL) return NL_SYM_FAIL;
+        if (si == NL_SYM_OK) st = NL_SYM_OK;
+    }
+    return st;
+}
+
+/* F(p+) (side = +1) or F(p-) at a finite p with symbolic parameters: *out
+ * owned on NL_SYM_OK; NL_SYM_NA when no elementary cut node of F is on its
+ * cut at p (substitution and the Limit engine are then sound for them). */
+static NLSymStatus nl_sym_side_value(Expr* F, Expr* x, Expr* p, int side, Expr* as, Expr** out) {
+    *out = NULL;
+    Expr** rules = NULL;
+    size_t nr = 0;
+    NLSymStatus st = nl_sym_side_rules(F, x, p, side, as, &rules, &nr);
+    if (st != NL_SYM_OK) {
+        for (size_t i = 0; i < nr; i++) expr_free(rules[i]);
+        free(rules);
+        return st;
+    }
+    Expr* rl = expr_new_function(mk_sym("List"), rules, nr);
+    free(rules);
+    arith_warnings_mute_push();
+    Expr* v = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", mk_fn2("ReplaceAll", expr_copy(F), rl),
+                                               mk_fn2("Rule", expr_copy(x), expr_copy(p)))));
+    arith_warnings_mute_pop();
+    if (!v || !nl_is_finite_closed(v, x)) { if (v) expr_free(v); return NL_SYM_FAIL; }
+    *out = v;
+    return NL_SYM_OK;
+}
+
 /* F(p+) - F(p-), exact; NULL when either side cannot be decided. */
 static Expr* nl_branch_jump(Expr* F, Expr* x, Expr* p) {
     Expr* hi = nl_side_value(F, x, p, +1);
@@ -2619,6 +3359,182 @@ static void nl_collect_branch_points(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet
         nl_collect_branch_points(e->data.function.args[i], x, a, b, s, as);
 }
 
+
+/* ---- parameter values at which the antiderivative is not valid ------------
+ *
+ * The generic antiderivative of Cos[n x] is Sin[n x]/n: it holds for n != 0
+ * only.  Telescoped and refined under Element[n, Integers], Sin[2 n Pi]/n is
+ * 0 -- wrong at n = 0, where the integral is 2 Pi; the orthogonality
+ * integrals came back 0 at n == m the same way (review 2026-12-30, W3).
+ * Each x-free factor d of a denominator of F that the assumptions do not
+ * prove nonzero names such a case.  When the generic value V has a finite
+ * value at d = 0 that differs from the integral there (computed afresh with
+ * the parameter substituted), the answer is the case split
+ *     Piecewise[{{special value, p == r}, ...}, V];
+ * a special value that cannot be computed leaves V under the condition
+ * d != 0.  A generic value that is undefined at d = 0 (Sin[2 n Pi]/n with no
+ * assumption) is a generic answer, as the reference gives it, and is kept. */
+
+static int g_nl_case_depth = 0;
+
+/* The x-free factors, holding a parameter, of the bases of the negative powers
+ * of e, appended without duplicates. */
+static void nl_param_den_factors(const Expr* e, const Expr* x, Expr*** v, size_t* n) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    if (head_name_is((Expr*)e, "Power") && e->data.function.arg_count == 2) {
+        const Expr* base = e->data.function.args[0];
+        const Expr* ex = e->data.function.args[1];
+        bool neg = (ex->type == EXPR_INTEGER && ex->data.integer < 0) ||
+                   (head_name_is((Expr*)ex, "Rational") &&
+                    ex->data.function.args[0]->type == EXPR_INTEGER &&
+                    ex->data.function.args[0]->data.integer < 0);
+        Expr** syms = NULL; size_t ns = 0;
+        if (neg && !contains_symbol(base, x)) nl_collect_param_syms(base, &syms, &ns);
+        for (size_t i = 0; i < ns; i++) expr_free(syms[i]);
+        free(syms);
+        if (ns > 0) {
+            Expr* fl = eval_take(mk_fn1("FactorList", expr_copy((Expr*)base)));
+            if (fl && head_name_is(fl, "List")) {
+                for (size_t i = 0; i < fl->data.function.arg_count; i++) {
+                    Expr* pr = fl->data.function.args[i];
+                    if (!head_name_is(pr, "List") || pr->data.function.arg_count != 2) continue;
+                    Expr* fac = pr->data.function.args[0];
+                    Expr** fs = NULL; size_t nf = 0;
+                    nl_collect_param_syms(fac, &fs, &nf);
+                    for (size_t j = 0; j < nf; j++) expr_free(fs[j]);
+                    free(fs);
+                    if (nf == 0) continue;
+                    bool dup = false;
+                    for (size_t j = 0; j < *n && !dup; j++) dup = expr_eq((*v)[j], fac);
+                    if (dup) continue;
+                    *v = realloc(*v, (*n + 1) * sizeof(Expr*));
+                    (*v)[(*n)++] = expr_copy(fac);
+                }
+            }
+            if (fl) expr_free(fl);
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        nl_param_den_factors(e->data.function.args[i], x, v, n);
+}
+
+/* The case split of the generic value V (consumed) at the parameter zeros of
+ * F's denominators; V itself when there is none to make. */
+static size_t nl_node_count_capped(const Expr* e, size_t cap);
+
+/* u and v are numerically equal (N[u - v] within 1e-9 of 0); false when
+ * either is not numeric. */
+static bool nl_num_equal(Expr* u, Expr* v) {
+    double re, im, vr, vi;
+    if (!nl_complex_double(v, &vr, &vi)) return false;
+    Expr* dif = mk_fn2("Plus", expr_copy(u), mk_fn2("Times", expr_new_integer(-1), expr_copy(v)));
+    bool ok = nl_complex_double(dif, &re, &im) && hypot(re, im) < 1e-9 * (1.0 + hypot(vr, vi));
+    expr_free(dif);
+    return ok;
+}
+
+static Expr* nl_param_case_split(Expr* V, Expr* F, Expr* f, Expr* x, Expr* a, Expr* b,
+                                 bool principal_value, Expr* as) {
+    if (!V || g_nl_case_depth >= 3) return V;
+    Expr** ds = NULL; size_t nd = 0;
+    nl_param_den_factors(F, x, &ds, &nd);
+    if (nd == 0) { free(ds); return V; }
+    Expr** cases = malloc(nd * sizeof(Expr*));
+    size_t ncase = 0;
+    Expr* excluded = NULL;            /* the zeros no special value covers */
+    g_nl_case_depth++;
+    for (size_t i = 0; i < nd && ncase < 4; i++) {
+        Expr* d = ds[i];
+        if (nl_refine_true(mk_fn2("Unequal", expr_copy(d), expr_new_integer(0)), as)) continue;
+        /* the zero as a rule p -> r for one parameter p of d */
+        Expr** ps = NULL; size_t np = 0;
+        nl_collect_param_syms(d, &ps, &np);
+        Expr* rule = NULL;
+        for (size_t k = 0; k < np && !rule; k++) {
+            Expr* sol = eval_take(mk_fn1("Quiet", mk_fn2("Solve",
+                            mk_fn2("Equal", expr_copy(d), expr_new_integer(0)), expr_copy(ps[k]))));
+            if (sol && head_name_is(sol, "List") && sol->data.function.arg_count == 1 &&
+                head_name_is(sol->data.function.args[0], "List") &&
+                sol->data.function.args[0]->data.function.arg_count == 1) {
+                Expr* r = sol->data.function.args[0]->data.function.args[0];
+                if (head_name_is(r, "Rule") && !contains_symbol(r->data.function.args[1], ps[k]))
+                    rule = expr_copy(r);
+            }
+            if (sol) expr_free(sol);
+        }
+        for (size_t k = 0; k < np; k++) expr_free(ps[k]);
+        free(ps);
+        if (!rule) {
+            Expr* c = mk_fn2("Unequal", expr_copy(d), expr_new_integer(0));
+            excluded = excluded ? mk_fn2("And", excluded, c) : c;
+            continue;
+        }
+        /* the assumptions at the zero: a contradiction means it never occurs */
+        if (as) {
+            Expr* as0 = eval_take(mk_fn1("Quiet", mk_fn2("Refine",
+                            mk_fn2("ReplaceAll", expr_copy(as), expr_copy(rule)), mk_sym("True"))));
+            bool never = as0 && as0->type == EXPR_SYMBOL && as0->data.symbol.name == SYM_False;
+            if (as0) expr_free(as0);
+            if (never) { expr_free(rule); continue; }
+        }
+        /* the generic value there: undefined is a generic answer, kept */
+        arith_warnings_mute_push();
+        unsigned long fired = mth_msg_fired_count();
+        Expr* v0 = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", expr_copy(V), expr_copy(rule))));
+        mth_msg_fired_restore(fired);
+        arith_warnings_mute_pop();
+        bool defined = v0 && nl_is_finite_closed(v0, x);
+        if (!defined) { if (v0) expr_free(v0); expr_free(rule); continue; }
+        /* the integral at the zero, afresh */
+        Expr* fr = mk_fn2("ReplaceAll", expr_copy(f), expr_copy(rule));
+        Expr* spec = mk_fn3("List", expr_copy(x),
+                            mk_fn2("ReplaceAll", expr_copy(a), expr_copy(rule)),
+                            mk_fn2("ReplaceAll", expr_copy(b), expr_copy(rule)));
+        Expr* opts[4];
+        size_t no = 0;
+        opts[no++] = fr;
+        opts[no++] = spec;
+        if (as)
+            opts[no++] = mk_fn2("Rule", mk_sym("Assumptions"),
+                                mk_fn2("ReplaceAll", expr_copy(as), expr_copy(rule)));
+        if (principal_value)
+            opts[no++] = mk_fn2("Rule", mk_sym("PrincipalValue"), mk_sym("True"));
+        mth_msg_suppress_push();
+        fired = mth_msg_fired_count();
+        Expr* sv = eval_take(expr_new_function(mk_sym("Integrate"), opts, no));
+        mth_msg_fired_restore(fired);
+        mth_msg_suppress_pop();
+        Expr* cond = eval_take(mk_fn2("Equal", expr_copy(rule->data.function.args[0]),
+                                      expr_copy(rule->data.function.args[1])));
+        expr_free(rule);
+        if (!sv || contains_head(sv, "Integrate") || nl_contains_singular(sv)) {
+            if (sv) expr_free(sv);
+            expr_free(v0);
+            Expr* c = mk_fn1("Not", cond);
+            excluded = excluded ? mk_fn2("And", excluded, c) : c;
+            continue;
+        }
+        Expr* dif = eval_take(mk_fn1("Quiet", mk_fn1("PossibleZeroQ",
+                        mk_fn2("Plus", expr_copy(sv), mk_fn2("Times", expr_new_integer(-1), v0)))));
+        bool same = dif && dif->type == EXPR_SYMBOL && dif->data.symbol.name == SYM_True;
+        if (dif) expr_free(dif);
+        if (same) { expr_free(sv); expr_free(cond); continue; }
+        cases[ncase++] = mk_fn2("List", sv, cond);
+    }
+    g_nl_case_depth--;
+    for (size_t i = 0; i < nd; i++) expr_free(ds[i]);
+    free(ds);
+    if (ncase == 0 && !excluded) { free(cases); return V; }
+    Expr* out = V;
+    if (excluded)
+        out = eval_take(mk_fn2("ConditionalExpression", out, excluded));
+    if (ncase > 0) {
+        Expr* lst = expr_new_function(mk_sym("List"), cases, ncase);
+        out = eval_take(mk_fn2("Piecewise", lst, out));
+    }
+    free(cases);
+    return out;
+}
 
 Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
                                       const char* method, bool principal_value,
@@ -2744,6 +3660,26 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         }
     }
 
+    /* 2c'. An infinite endpoint: the convergence certificate first.  Its
+     * DIVERGES is a proof (integrate_converge.h), and the limit of F there
+     * need not be taken at all -- for x^(p-1) Cos[x] on {0, Infinity} with
+     * p > 1 that limit did not close in a minute (review 2026-12-30, E368). */
+    /* (An x-free f is left to the limits: the certificate calls the zero
+     * integrand divergent -- Integrate`ConvergenceCertificate[0, {y, 0,
+     * Infinity}] is False -- and a piecewise split hands this stage 0 on
+     * {y, x, Infinity}.) */
+    if (!principal_value && (nl_is_infinite(a) || nl_is_infinite(b)) && contains_symbol(f, x)) {
+        bool rev = is_infinity_sym(a) || is_neg_infinity_form(b);
+        if (integrate_conv_certify(f, x, rev ? b : a, rev ? a : b, assumptions, NULL)
+                == ICONV_DIVERGES) {
+            poleset_free(&poles);
+            expr_free(F);
+            if (f_poles != f) expr_free(f_poles);
+            integrate_emit_idiv(f, a, b);
+            return NULL;
+        }
+    }
+
     /* 2d. Branch-cut crossings of F (nl_collect_cuts) join the breakpoints;
      * F is taken there by its one-sided limits, never by substitution. */
     PoleSet cuts; poleset_init(&cuts);
@@ -2754,19 +3690,74 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         for (size_t i = 0; i < cuts.n; i++)
             poleset_insert(&poles, expr_copy(cuts.pts[i]), cuts.vals[i]);
     }
+    /* 2e. The cut crossings of the special functions (NL_CUTS), taken by
+     * their one-sided values (nl_side_value).  A head whose cuts are unknown
+     * is trusted only with a numeric cross-check, so with a symbolic bound F
+     * is not used at all. */
+    /* the values of the integrand's own poles and the elementary cuts:
+     * at those breakpoints the Limit engine stays the fallback */
+    size_t nold = poles.n;
+    double* oldv = malloc((nold ? nold : 1) * sizeof(double));
+    for (size_t i = 0; i < nold; i++) oldv[i] = poles.vals[i];
+    PoleSet ecuts; poleset_init(&ecuts);
+    nl_collect_ext_cuts(F, x, a, b, &ecuts, assumptions);
+    if (ecuts.undecidable || ecuts.symbolic || poles.symbolic) {
+        if (ecuts.n > 0 || ecuts.undecidable) force_validate = true;
+    } else {
+        for (size_t i = 0; i < ecuts.n; i++)
+            poleset_insert(&poles, expr_copy(ecuts.pts[i]), ecuts.vals[i]);
+    }
+    bool ext_limit_ok = nl_ext_heads_limit_known(F, x);
+    /* F has a parameter (a symbol other than x) */
+    bool F_param = false;
+    {
+        Expr** ps = NULL; size_t np = 0;
+        nl_collect_param_syms(F, &ps, &np);
+        for (size_t i = 0; i < np; i++) {
+            if (ps[i]->data.symbol.name != x->data.symbol.name) F_param = true;
+            expr_free(ps[i]);
+        }
+        free(ps);
+    }
+    if (nl_has_unknown_cut_head(F, x)) {
+        double av_, bv_;
+        if (!nl_numeric(a, &av_) || !nl_numeric(b, &bv_)) {
+            poleset_free(&ecuts); poleset_free(&cuts); poleset_free(&poles);
+            free(oldv);
+            expr_free(F);
+            if (f_poles != f) expr_free(f_poles);
+            return NULL;
+        }
+        force_validate = true;
+    }
 
     /* 3. Breakpoints [a, poles..., b] and the telescoping sum. */
     size_t nbp = poles.n + 2;
     Expr** bp = malloc(nbp * sizeof(*bp));
     bool* bp_cut = calloc(nbp, sizeof(bool));
+    bool* bp_ext = calloc(nbp, sizeof(bool));
+    bool* bp_old = calloc(nbp, sizeof(bool));   /* also a pole / elementary cut */
     bp[0] = a;                                  /* borrowed */
     for (size_t i = 0; i < poles.n; i++) {
         bp[i + 1] = poles.pts[i];               /* borrowed */
         for (size_t j = 0; j < cuts.n && !cuts.undecidable && !cuts.symbolic; j++)
             if (fabs(poles.vals[i] - cuts.vals[j]) <= 1e-12 * (1.0 + fabs(cuts.vals[j])))
                 bp_cut[i + 1] = true;
+        for (size_t j = 0; j < ecuts.n && !ecuts.undecidable && !ecuts.symbolic; j++)
+            if (fabs(poles.vals[i] - ecuts.vals[j]) <= 1e-12 * (1.0 + fabs(ecuts.vals[j])))
+                bp_ext[i + 1] = true;
+        for (size_t j = 0; j < nold && bp_ext[i + 1]; j++)
+            if (fabs(poles.vals[i] - oldv[j]) <= 1e-12 * (1.0 + fabs(oldv[j])))
+                bp_old[i + 1] = true;
     }
+    free(oldv);
     bp[nbp - 1] = b;                            /* borrowed */
+    /* a finite numeric endpoint on a special-function cut (nl_ext_cut_at) */
+    {
+        double ev_;
+        if (nl_numeric(a, &ev_) == 1 && nl_ext_cut_at(F, x, a)) bp_ext[0] = true;
+        if (nl_numeric(b, &ev_) == 1 && nl_ext_cut_at(F, x, b)) bp_ext[nbp - 1] = true;
+    }
     /* The branch points of f inside (a, b) (nl_collect_branch_points), with
      * finite numeric bounds and numeric breakpoints only.  Found lazily: they
      * are needed at an interior cut breakpoint (whose one-sided values are
@@ -2808,12 +3799,49 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
 
     Expr* total = expr_new_integer(0);
     bool failed = false;
+    Expr* prev_hi = NULL;          /* F at the last breakpoint, from below */
+    /* an endpoint strictly inside a special-function cut has been read from
+     * inside the range, not at its principal value */
+    bool ext_jump = bp_ext[0] || bp_ext[nbp - 1];
+    bool ext_jump_any = ext_jump;  /* also at a pole / elementary cut */
     for (size_t i = 0; i + 1 < nbp && !failed; i++) {
         /* at a cut breakpoint that is a branch point of f, the one-sided
          * values node by node (nl_side_value) before the Limit engine, which
          * can take minutes there (F of Sqrt[x - Sqrt[x^2 - 1]]/x at x -> -1+) */
-        Expr* lo = (bp_cut[i] && bp_branch[i]) ? nl_side_value(F, x, bp[i], +1) : NULL;
-        Expr* hi = (bp_cut[i + 1] && bp_branch[i + 1]) ? nl_side_value(F, x, bp[i + 1], -1) : NULL;
+        Expr* lo = ((bp_cut[i] && bp_branch[i]) || bp_ext[i]) ? nl_side_value(F, x, bp[i], +1) : NULL;
+        Expr* hi = ((bp_cut[i + 1] && bp_branch[i + 1]) || bp_ext[i + 1])
+                 ? nl_side_value(F, x, bp[i + 1], -1) : NULL;
+        /* a special-function cut whose side values could not be matched: the
+         * Limit engine knows the sides of Ei, Ci and Chi only (limit.c
+         * cut_find_all); for any other head it would read the principal value */
+        if ((!lo && bp_ext[i] && !bp_old[i] && !ext_limit_ok) ||
+            (!hi && bp_ext[i + 1] && !bp_old[i + 1] && !ext_limit_ok)) {
+            if (lo) expr_free(lo);
+            if (hi) expr_free(hi);
+            failed = true;
+            break;
+        }
+        if (!lo && bp_ext[i] && !bp_old[i])
+            lo = nl_limit(F, x, bp[i], NL_DIR_ABOVE, assumptions);
+        if (!hi && bp_ext[i + 1] && !bp_old[i + 1])
+            hi = nl_limit(F, x, bp[i + 1], NL_DIR_BELOW, assumptions);
+        /* with a parameter, an elementary cut node on its cut is taken from
+         * its side exactly (nl_sym_side_value); one the assumptions cannot
+         * place is no value */
+        if (F_param && ((!lo && bp_cut[i] && !nl_is_infinite(bp[i])) ||
+                        (!hi && bp_cut[i + 1] && !nl_is_infinite(bp[i + 1])))) {
+            NLSymStatus sl = NL_SYM_NA, sh = NL_SYM_NA;
+            if (!lo && bp_cut[i] && !nl_is_infinite(bp[i]))
+                sl = nl_sym_side_value(F, x, bp[i], +1, assumptions, &lo);
+            if (!hi && bp_cut[i + 1] && !nl_is_infinite(bp[i + 1]))
+                sh = nl_sym_side_value(F, x, bp[i + 1], -1, assumptions, &hi);
+            if (sl == NL_SYM_FAIL || sh == NL_SYM_FAIL) {
+                if (lo) expr_free(lo);
+                if (hi) expr_free(hi);
+                failed = true;
+                break;
+            }
+        }
         if (!lo)
             lo = bp_cut[i]
                ? nl_limit(F, x, bp[i], NL_DIR_ABOVE, assumptions)
@@ -2841,6 +3869,14 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         /* Quiet: forming F(hi) - F(lo) can transiently evaluate a boundary term
          * like 0^(1-b) that raises Power::infy before the telescoping sum /
          * final Simplify resolves it; it is internal and must not surface. */
+        /* a jump of F across a special-function cut: the side values left
+         * on either side of the breakpoint differ */
+        if (bp_ext[i] && i > 0 && prev_hi && !nl_num_equal(lo, prev_hi)) {
+            ext_jump_any = true;
+            if (!bp_old[i]) ext_jump = true;
+        }
+        if (prev_hi) expr_free(prev_hi);
+        prev_hi = bp_ext[i + 1] ? expr_copy(hi) : NULL;
         arith_warnings_mute_push();
         Expr* contrib = eval_take(mk_fn1("Quiet", mk_fn2("Plus", hi,
                                          mk_fn2("Times", expr_new_integer(-1), lo))));
@@ -2848,9 +3884,42 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         arith_warnings_mute_pop();
     }
 
+    /* One-sided values across a special-function cut leave the principal
+     * values and the jumps side by side (E (I Pi + Ei[-1]) - E (-I Pi +
+     * Ei[-1]) - 2 I E Pi): combined into one closed form. */
+    if (prev_hi) expr_free(prev_hi);
+    if (ext_jump && !failed && total && nl_node_count_capped(total, 1500) <= 1500) {
+        /* Expand first (the jumps cancel term by term and the form stays
+         * the one the substitution gives); a real integrand's value still
+         * holding I in real form (ComplexExpand), adopted only free of I and
+         * numerically equal; otherwise Simplify */
+        Expr* sm = eval_take(mk_fn1("Quiet", mk_fn1("Expand", expr_copy(total))));
+        if (sm && (nl_contains_singular(sm) ||
+                   (!contains_head(f, "Complex") && contains_head(sm, "Complex")) ||
+                   nl_node_count_capped(sm, 1500) >= nl_node_count_capped(total, 1500))) {
+            expr_free(sm);
+            sm = NULL;
+        }
+        if (!sm && !contains_head(f, "Complex")) {
+            sm = eval_take(mk_fn1("Quiet", mk_fn1("Simplify", mk_fn1("ComplexExpand", expr_copy(total)))));
+            if (sm && (contains_head(sm, "Complex") || nl_contains_singular(sm) ||
+                       !nl_num_equal(sm, total))) {
+                expr_free(sm);
+                sm = NULL;
+            }
+        }
+        if (!sm) {
+            sm = eval_take(mk_fn1("Quiet", mk_fn1("Simplify", expr_copy(total))));
+            if (sm && nl_contains_singular(sm)) { expr_free(sm); sm = NULL; }
+        }
+        if (sm) { expr_free(total); total = sm; }
+    }
     free(bp);
     free(bp_cut);
     free(bp_branch);
+    free(bp_ext);
+    free(bp_old);
+    poleset_free(&ecuts);
 
     /* The points the jump correction and the cross-checks split at: the
      * interior breakpoints and the branch points of f.  bpv is [a, those, b]
@@ -3022,6 +4091,22 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         if (ce) expr_free(ce);
     }
 
+    /* 4b-ext.  The real form of 4b'' for a value too large for it that a
+     * special-function cut crossing produced (the PolyLog ladder of
+     * Log[2 + Sin[x]] on {0, 2 Pi}: 285 leaves for 2 Pi Log[(2 + Sqrt[3])/2]),
+     * adopted on the same terms: free of I and numerically equal. */
+    if (ext_jump_any && !contains_head(f, "Complex") && contains_head(total, "Complex") &&
+        nl_node_count_capped(total, 400) > 400 && nl_node_count_capped(total, 1500) <= 1500) {
+        Expr* ce = eval_take(mk_fn1("Quiet", mk_fn1("Simplify", mk_fn1("ComplexExpand", expr_copy(total)))));
+        if (ce && !contains_head(ce, "Complex") && !contains_symbol(ce, x) &&
+            !nl_contains_singular(ce) && nl_num_equal(ce, total)) {
+            expr_free(total);
+            total = ce;
+            ce = NULL;
+        }
+        if (ce) expr_free(ce);
+    }
+
     /* 4b-alg.  Algebraic constants at algebraic breakpoints.  A one-sided
      * limit at a breakpoint Root[p, k] (a pole of an ArcTanh argument, a cut
      * crossing) is written in that Root: the D04 value of
@@ -3041,11 +4126,15 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         double av, bv;
         bool bounds_num = nl_numeric(a, &av) && nl_numeric(b, &bv);
         NL_SPLIT();
-        if (!bounds_num || !nl_crosscheck_ok(f, x, a, b, total, split.pts, split.n)) {
+        /* a complex integrand (E^(-I x)/(x - I)) is checked as complex numbers:
+         * the real check refuses every complex value */
+        bool (*check)(Expr*, Expr*, Expr*, Expr*, Expr*, Expr* const*, size_t) =
+            contains_head(f, "Complex") ? nl_crosscheck_complex_ok : nl_crosscheck_ok;
+        if (!bounds_num || !check(f, x, a, b, total, split.pts, split.n)) {
             /* as in 4b': a pinned Trager antiderivative's exact jumps */
             Expr* jc = (bounds_num && bpv) ? nl_jump_corrected(F, f, x, bpv, nsp, bjp, nbj, total) : NULL;
             expr_free(total);
-            if (!jc || !nl_crosscheck_ok(f, x, a, b, jc, split.pts, split.n)) {
+            if (!jc || !check(f, x, a, b, jc, split.pts, split.n)) {
                 if (jc) expr_free(jc);
                 NL_RELEASE_F();
                 return NULL;
@@ -3053,6 +4142,9 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
             total = jc;
         }
     }
+    /* 5. The parameter values the antiderivative excludes (n = 0 for
+     * Sin[n x]/n): their own values, as a case split. */
+    total = nl_param_case_split(total, F, f, x, a, b, principal_value, assumptions);
     NL_RELEASE_F();
 #undef NL_RELEASE_F
 #undef NL_SPLIT

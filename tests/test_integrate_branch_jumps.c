@@ -39,6 +39,18 @@ static void def_ok(const char* f, const char* a, const char* b, const char* spec
 int main(void) {
     tr_init();
 
+    /* The cuts of the special functions (review 2026-12-30, W1): an
+     * antiderivative in Ei, ArcSin, ArcSinh, a fractional power or PolyLog of a
+     * complex argument crosses that function's cut inside the range, and is
+     * taken there by its exact one-sided values. */
+    DEF_OK("E^(-I x)/(x - I)", "-1", "2", "-1, 0, 2");
+    DEF_OK("E^x/(x - I)", "-1", "1", "-1, 0, 1");
+    DEF_OK("E^(-2 I x)/(x + I/2)", "-4", "1", "-4, 0, 1");
+    DEF_OK("1/Sqrt[1 - (x + I)^2]", "-2", "2", "-2, 0, 2");
+    DEF_OK("1/Sqrt[(x + 2 I)^2 + 1]", "-3", "3", "-3, 0, 3");
+    DEF_OK("(x + I)^(1/3)", "-2", "2", "-2, 0, 2");
+    DEF_OK("Log[2 - x + I/4]/(x - 3/2 - I/4)", "0", "3", "0, 2, 3");
+
     /* (a) f complex on (0, 1), real elsewhere; F jumps at both branch points
      * (2 I Pi at 0 from its ArcTanh, Sqrt[-1/2 + 1/Sqrt[2]] Pi at 1 from its
      * ArcTan, an ArcTan argument through -I Infinity on the cut) and at

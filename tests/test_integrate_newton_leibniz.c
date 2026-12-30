@@ -587,6 +587,121 @@ static void test_arctan_quotient_certificate(void) {
              "Integrate[Sqrt[1 - x^2]/x, {x, -1, 1}]");
 }
 
+/* -------------------------------------------------------------------------
+ * The branch cuts of the special functions (review 2026-12-30, W1).
+ * E^(-I x)/(x - I) integrates to E ExpIntegralEi[-1 - I x], whose argument
+ * crosses the cut of Ei at x = 0; telescoped over R without that breakpoint
+ * the integral was -2 I E Pi.  Truth by residues: every pole is in the upper
+ * half-plane and E^(-I x) closes in the lower one, so the value is 0;
+ * Cos[x]/(x - I) and Sin[x]/(x - I) pick up half of 2 Pi I E^(-1).  The
+ * finite cases are checked against NIntegrate.
+ * ---------------------------------------------------------------------- */
+static void test_nl_special_function_cuts(void) {
+    check_eq("Integrate[E^(-I x)/(x - I), {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(I x)/(x + I), {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(-I x)/(x - I)^2, {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(-I x)/((x - I) (x - 2 I)), {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(-I x)/(x - 1 - I), {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(-I x)/(x - I), {x, -Infinity, Infinity}, "
+             "Method -> \"NewtonLeibniz\"]", "0");
+    check_eq("Integrate[Cos[x]/(x - I), {x, -Infinity, Infinity}, "
+             "Method -> \"NewtonLeibniz\"]", "(I Pi)/E");
+    check_eq("Integrate[Sin[x]/(x - I), {x, -Infinity, Infinity}, "
+             "Method -> \"NewtonLeibniz\"]", "Pi/E");
+    check_eq("Integrate[E^(I x)/(x - 2 - I), {x, -Infinity, Infinity}, "
+             "Method -> \"NewtonLeibniz\"]", "(2*I) E^(-1 + 2*I) Pi");
+    /* an endpoint strictly inside the cut: F(0+), not the principal value */
+    check_eq("Integrate[E^(-I x)/(x - I), {x, 0, Infinity}]", "-E ExpIntegralEi[-1]");
+    /* PolyLog[2, .] crossing (1, oo) once per period (was unevaluated) */
+    check_eq("Abs[N[Integrate[Log[2 + Sin[x]], {x, 0, 2 Pi}] - 2 Pi Log[(2 + Sqrt[3])/2]]] < 10^-12",
+             "True");
+    /* (the finite-range crossings of Ei, ArcSin, ArcSinh, a fractional power
+     * and PolyLog: integrate_branch_jumps_tests) */
+    /* li(x) jumps by I Pi at x = 0: li(0-) = Ei(-Infinity + I Pi) = I Pi */
+    check_eq("Integrate[1/Log[x], {x, -1, 1/2}]",
+             "I Pi - LogIntegral[-1] + LogIntegral[1/2]");
+}
+
+/* -------------------------------------------------------------------------
+ * The parameter values an antiderivative excludes (review 2026-12-30, W3).
+ * Sin[n x]/n holds for n != 0; refined under Element[n, Integers] the value
+ * was 0 for every n, wrong at n = 0 (2 Pi).  The orthogonality integrals were
+ * 0 at n == m the same way.  The excluded values now get their own value.
+ * With no assumption the generic Sin[2 n Pi]/n (undefined at n = 0) stays.
+ * ---------------------------------------------------------------------- */
+static void test_nl_parameter_cases(void) {
+    check_eq("Integrate[Cos[n x], {x, 0, 2 Pi}, Assumptions -> Element[n, Integers]]",
+             "Piecewise[{{2 Pi, n == 0}}, 0]");
+    check_eq("Integrate[Cos[n x], {x, 0, Pi}, Assumptions -> Element[n, Integers]]",
+             "Piecewise[{{Pi, n == 0}}, 0]");
+    check_eq("Integrate[Cos[n x]^2, {x, 0, 2 Pi}, Assumptions -> Element[n, Integers]]",
+             "Piecewise[{{2 Pi, n == 0}}, Pi]");
+    check_eq("Integrate[Sin[n x]^2, {x, 0, Pi}, Assumptions -> Element[n, Integers]]",
+             "Piecewise[{{0, n == 0}}, Pi/2]");
+    check_eq("Integrate[Sin[n x] Sin[m x], {x, 0, Pi}, "
+             "Assumptions -> Element[n | m, Integers] && n > 0 && m > 0]",
+             "Piecewise[{{Pi/2, m == n}}, 0]");
+    check_eq("Integrate[Cos[n x] Cos[m x], {x, 0, 2 Pi}, "
+             "Assumptions -> Element[n | m, Integers] && n > 0 && m > 0]",
+             "Piecewise[{{Pi, m == n}}, 0]");
+    check_eq("Integrate[E^(I (n - m) x), {x, 0, 2 Pi}, "
+             "Assumptions -> Element[n | m, Integers]]",
+             "Piecewise[{{2 Pi, m == n}}, 0]");
+    /* every case of the general one, at the points */
+    check_eq("With[{r = Integrate[Cos[n x] Cos[m x], {x, 0, Pi}, "
+             "Assumptions -> Element[n | m, Integers]]}, "
+             "{r /. {n -> 2, m -> 3}, r /. {n -> 2, m -> 2}, r /. {n -> 2, m -> -2}, "
+             "r /. {n -> 0, m -> 0}}]", "{0, Pi/2, Pi/2, Pi}");
+    /* the excluded value is excluded by the assumptions: no split */
+    check_eq("Integrate[Cos[n x], {x, 0, 2 Pi}, "
+             "Assumptions -> Element[n, Integers] && n != 0]", "0");
+    check_eq("Integrate[Sin[n x] Sin[m x], {x, 0, Pi}, Assumptions -> "
+             "Element[n | m, Integers] && n > 0 && m > 0 && n != m]", "0");
+    /* undefined at the excluded value: the generic answer */
+    check_eq("Integrate[Cos[n x], {x, 0, 2 Pi}]", "Sin[2 n Pi]/n");
+}
+
+/* -------------------------------------------------------------------------
+ * Parametric poles that are never real (review 2026-12-30, W7).  Solve over
+ * the Reals keeps x -> I a and x -> a +- I; no assumption could place them
+ * against the bounds, and a smooth integrand was declared divergent.  With a
+ * parameter, a Log on its cut at a breakpoint is read from each side exactly:
+ * Log[a + I x] at x = 0 under a < 0 jumps by 2 Pi I.
+ * ---------------------------------------------------------------------- */
+static void test_nl_nonreal_parametric_poles(void) {
+    check_quiet("Integrate[1/((x - a)^2 + 1), {x, 0, 1}, Assumptions -> Element[a, Reals]]",
+                "-ArcTan[-1 + a] + ArcTan[a]");
+    check_quiet("Integrate[1/((x - a)^2 + 1), {x, 0, 1}, Assumptions -> a > 0]",
+                "-ArcTan[-1 + a] + ArcTan[a]");
+    check_quiet("Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a > 0]",
+                "-Log[-I + a] + Log[I + a]");
+    check_quiet("Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0]",
+                "-2*I Pi - Log[-I + a] + Log[I + a]");
+    check_eq("With[{r = Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0]}, "
+             "Chop[N[{r /. a -> -1/2, r /. a -> -3} - 2 I ArcTan[1/{-1/2, -3}]]]]", "{0, 0}");
+    /* a sign the assumptions do not give: held, and no false divergence */
+    check_quiet("Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> Element[a, Reals] && a != 0]",
+                "Integrate[1/(-I a + x), {x, -1, 1}, Assumptions -> Element[a, Reals] && a != 0]");
+    check_quiet("Integrate[1/Sqrt[x^2 + a], {x, 0, 1}, Assumptions -> a > 0, "
+                "Method -> \"NewtonLeibniz\"]", "-Log[2 Sqrt[a]] + Log[2 + 2 Sqrt[1 + a]]");
+}
+
+/* -------------------------------------------------------------------------
+ * An infinite endpoint of a divergent integral (review 2026-12-30, E368):
+ * the limit at infinity of the incomplete-Gamma antiderivative of
+ * x^(p-1) Cos[x] with p > 1 ran past a minute.  The convergence certificate
+ * proves the divergence first (and every limit at infinity has a budget).
+ * The zero integrand a piecewise split hands the stage stays 0.
+ * ---------------------------------------------------------------------- */
+static void test_nl_infinite_endpoint_divergence(void) {
+    check_eq("Check[Integrate[x^(p - 1) Cos[x], {x, 0, Infinity}, Assumptions -> p > 1], "
+             "\"idiv\"]", "idiv");
+    check_eq("Integrate[x^(p - 1) Cos[x], {x, 0, Infinity}, Assumptions -> 0 < p < 1]",
+             "Cos[(p Pi)/2] Gamma[p]");
+    check_quiet("Integrate[E^(-x - y) Boole[y < x], {x, 0, Infinity}, {y, 0, Infinity}]",
+                "1/2");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -625,6 +740,10 @@ int main(void) {
     TEST(test_limit_names_variable);
     TEST(test_algebraic_endpoint_side);
     TEST(test_arctan_quotient_certificate);
+    TEST(test_nl_special_function_cuts);
+    TEST(test_nl_parameter_cases);
+    TEST(test_nl_nonreal_parametric_poles);
+    TEST(test_nl_infinite_endpoint_divergence);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }
