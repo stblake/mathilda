@@ -655,8 +655,19 @@ static void nl_add_zero_roots(Expr* g, Expr* x, Expr* a, Expr* b, PoleSet* s, Ex
     Expr* eq   = mk_fn2("Equal", expr_copy(g), expr_new_integer(0));
     /* Quiet: Solve is an internal pole probe; its Solve::ifun note on a
      * transcendental denominator (Cos[x] == 0) must not surface from Integrate. */
-    Expr* sols = eval_take(mk_fn1("Quiet",
-                     mk_fn3("Solve", eq, expr_copy(x), mk_sym("Reals"))));
+    /* The assumptions decide Solve's parametric Reals conditions: under
+     * a > 0 the roots +-Sqrt[a] of x^2 - a come back plain, not as
+     * ConditionalExpression[+-Sqrt[a], a >= 0]. */
+    Expr* scall = mk_fn3("Solve", eq, expr_copy(x), mk_sym("Reals"));
+    if (as && !(as->type == EXPR_SYMBOL && as->data.symbol.name == SYM_True)) {
+        Expr* sa[4] = { scall->data.function.args[0], scall->data.function.args[1],
+                        scall->data.function.args[2],
+                        mk_fn2("Rule", mk_sym("Assumptions"), expr_copy(as)) };
+        scall->data.function.arg_count = 0;
+        expr_free(scall);
+        scall = expr_new_function(mk_sym("Solve"), sa, 4);
+    }
+    Expr* sols = eval_take(mk_fn1("Quiet", scall));
     if (!sols) { s->undecidable = true; return; }
     if (!head_name_is(sols, "List")) {
         /* Solve could not handle it (e.g. x^b == 0 for symbolic b).  A Power
@@ -877,7 +888,35 @@ static void nl_collect_cuts(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr
             Expr* im = eval_take(mk_fn2("Refine",
                            mk_fn1("ComplexExpand", mk_fn1("Im", expr_copy(g))),
                            mk_fn2("Element", expr_copy(x), mk_sym("Reals"))));
-            if (im && contains_symbol(im, x)) nl_add_zero_roots(im, x, a, b, s, as);
+            if (im && contains_symbol(im, x)) {
+                /* At a zero of Im[g], g is on the cut where Re[g] < 0.  The
+                 * one-sided limits there read the side only for a numeric
+                 * Re[g]: Log[a + I x] at x = 0 with a < 0 came back Log[a] from
+                 * both sides, and the jump 2 I Pi was lost.  A parametric Re[g]
+                 * not provably positive under the assumptions leaves the pole
+                 * set undecided (campaign F7: Solve over the Reals no longer
+                 * returns the non-real pole x = I a, which had made it so). */
+                PoleSet z; poleset_init(&z);
+                nl_add_zero_roots(im, x, a, b, &z, as);
+                if (z.undecidable) s->undecidable = true;
+                Expr* re = NULL;
+                for (size_t i = 0; i < z.n; i++) {
+                    if (!re) re = eval_take(mk_fn1("ComplexExpand", mk_fn1("Re", expr_copy(g))));
+                    Expr* rp = re ? eval_take(mk_fn2("ReplaceAll", expr_copy(re),
+                                        mk_fn2("Rule", expr_copy(x), expr_copy(z.pts[i])))) : NULL;
+                    double rv = 0.0;
+                    if (!rp || (nl_numeric(rp, &rv) != 1
+                                && !nl_refine_true(mk_fn2("Greater", expr_copy(rp),
+                                                          expr_new_integer(0)), as)))
+                        s->undecidable = true;
+                    if (rp) expr_free(rp);
+                    if (z.symbolic) poleset_insert_symbolic(s, z.pts[i], as);
+                    else            poleset_insert(s, z.pts[i], z.vals[i]);
+                    z.pts[i] = NULL;
+                }
+                if (re) expr_free(re);
+                free(z.pts); free(z.vals);
+            }
             if (im) expr_free(im);
         } else if (!head_name_is(e, "Power") || !nl_is_polynomial_in(g, x)) {
             /* A REAL argument is on the cut where it is negative: the branch

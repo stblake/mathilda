@@ -416,6 +416,18 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
 
 ## Limit
 
+**Known deficiency (recorded 2026-12-30, defint campaign F7): a one-sided limit
+on a branch cut with a parametric argument.** `Limit[Log[a + I x], x -> 0,
+Direction -> "FromAbove", Assumptions -> a < 0]` is `Log[a]`, and so is the limit
+from below; the limits are `Log[-a] + I Pi` and `Log[-a] - I Pi`. The branch-cut
+layer (`layer_branch_cut_side`) reads the side only when the argument's value at
+the point is numeric (`Limit[Log[-1/2 + I x], x -> 0, Direction -> "FromAbove"]`
+is `I Pi - Log[2]`). Newton-Leibniz relies on these limits at a cut, so it now
+declines when the real part at a cut point is parametric and not provably
+positive (`Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0]` stays
+unevaluated instead of losing the jump `2 I Pi`). Reproducer and fix direction:
+`tasks/limit_param_cut/`.
+
 **Gruntz: imaginary branch constants (2026-12-29).** The mrv engine works
 with real exp-log functions. An `I Pi` from a Log of a negative quantity, or
 the `I Pi/2` of ArcTanh past ±1, made its series step abstain, and the
