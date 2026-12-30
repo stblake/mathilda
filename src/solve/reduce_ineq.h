@@ -27,6 +27,12 @@
  *      decided over the Integers when it can be (1 + 2 C[1] != 0 holds).
  *   3. The answer is the disjunction of the surviving branches.
  *
+ * Over the Reals an ordering inequality may stand beside the equations as well,
+ * and an inequation whose substituted value holds a radical or a Log of a
+ * symbol is not read through its numerator (the value must be real): on each
+ * branch these relations are substituted and reduced, together with the
+ * branch's other conditions, by a nested Reduce over the Reals in their
+ * symbols, parameters first.
  * An inequation with a variable denominator, p/q != 0, contributes p != 0 and
  * q != 0; an equation p/q == 0 contributes p == 0 and q != 0.  A conjunction
  * with no equation is its conditions alone (x != y != z is

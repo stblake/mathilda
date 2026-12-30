@@ -10,6 +10,7 @@
 #include "eval.h"
 #include "message.h"         /* mth_msg_suppress_push/pop around probes */
 #include "modular.h"         /* mth_scratch_symbol */
+#include "reduce_cxbool.h"    /* reduce_cx_boolean */
 #include "simp_internal.h"   /* is_real_constant_symbol */
 #include "sym_names.h"
 #include "zero_test.h"
@@ -298,6 +299,61 @@ static void ri_factor_core(const Expr* N, const Expr* br, Expr*** fs, size_t* nf
     expr_free(fl);
 }
 
+/* f1 f2 ... != 0 over the Complexes, for factors in the one symbol `s`,
+ * spelled as s != c1 && s != c2 && ...: Reduce[f1 == 0 || f2 == 0 || ..., s]
+ * is False (then True), or a disjunction of s == c with each c free of s.
+ * Exact because the zero set of the product is exactly that set of points.
+ * NULL otherwise (a family, a parameter condition, an unsolved branch). */
+static Expr* ri_complement_spelling(Expr* const* fs, size_t nf, const Expr* s) {
+    Expr** eq = (Expr**)malloc(nf * sizeof(Expr*));
+    for (size_t i = 0; i < nf; i++) eq[i] = ri_fn2(SYM_Equal, expr_copy(fs[i]), expr_new_integer(0));
+    Expr* disj = nf == 1 ? eq[0] : expr_new_function(expr_new_symbol(SYM_Or), eq, nf);
+    free(eq);
+    g_ri_spelling++;
+    mth_msg_suppress_push();
+    Expr* E = eval_and_free(ri_fn2(SYM_Reduce, disj, expr_copy((Expr*)s)));
+    mth_msg_suppress_pop();
+    g_ri_spelling--;
+    Expr* out = NULL;
+    if (ri_sym(E, SYM_False)) {
+        out = expr_new_symbol(SYM_True);
+    } else {
+        Expr* d = ri_dnf(E);
+        bool ok = d && d->data.function.arg_count > 0;
+        size_t n = ok ? d->data.function.arg_count : 0;
+        for (size_t i = 0; ok && i < n; i++) {
+            const Expr* br = d->data.function.args[i];
+            const Expr* a = br->data.function.arg_count == 1 ? br->data.function.args[0] : NULL;
+            ok = a && ri_head(a, SYM_Equal) && a->data.function.arg_count == 2
+              && expr_eq(a->data.function.args[0], s)
+              && !ri_mentions(a->data.function.args[1], s->data.symbol.name);
+            if (ok) {   /* c a constant: no other symbol, no parameter */
+                RiSyms S = { NULL, 0, 0 };
+                ri_syms_collect(a->data.function.args[1], &S);
+                ok = S.n == 0;
+                free((void*)S.s);
+            }
+        }
+        if (ok) {
+            Expr** ne = (Expr**)malloc(n * sizeof(Expr*));
+            for (size_t i = 0; i < n; i++)
+                ne[i] = ri_fn2(SYM_Unequal, expr_copy((Expr*)s),
+                               expr_copy(d->data.function.args[i]->data.function.args[0]->data.function.args[1]));
+            Expr* conj = n == 1 ? ne[0] : expr_new_function(expr_new_symbol(SYM_And), ne, n);
+            free(ne);
+            /* the canonical spelling of the polynomial condition, if any */
+            Expr* sv = ri_list((Expr*[]){ expr_copy((Expr*)s) }, 1);
+            Expr* c = reduce_cx_boolean(conj, sv);
+            expr_free(sv);
+            out = c ? c : eval_and_free(expr_copy(conj));
+            expr_free(conj);
+        }
+        expr_free(d);
+    }
+    expr_free(E);
+    return out;
+}
+
 /* The conditions `conds[0..n)` (numerators N, owned, each with symbols) as
  * relations: those sharing a symbol are one group, the product of the group's
  * distinct factors != 0, reduced by a nested Reduce over its symbol when the
@@ -358,6 +414,11 @@ static bool ri_group_conditions(Expr** conds, size_t n, const Expr* br, const Ex
                 if (ri_head(red, SYM_Reduce)) expr_free(red); else rel = red;
             }
         }
+        /* A non-polynomial group in one symbol over the Complexes
+         * (Sqrt[a] != 1, Log[a] != 0): the complement of the zero set of
+         * its factors, when that zero set is finitely many points. */
+        if (!rel && !dom && GS.n == 1 && GS.s[0]->type == EXPR_SYMBOL)
+            rel = ri_complement_spelling(fs, nf, GS.s[0]);
         if (!rel) {
             Expr* P = nf == 1 ? expr_copy(fs[0])
                 : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), fs, nf));
@@ -377,15 +438,69 @@ static bool ri_group_conditions(Expr** conds, size_t n, const Expr* br, const Ex
     return ok;
 }
 
+/* A growable list of owned relations. */
+typedef struct { Expr** e; size_t n; } RiRels;
+
+static void ri_push_rel(Expr*** e, size_t* n, Expr* r) {
+    /* capacity doubles at powers of two */
+    if ((*n & (*n - 1)) == 0) {
+        size_t cap = *n ? 2 * *n : 4;
+        *e = (Expr**)realloc(*e, cap * sizeof(Expr*));
+    }
+    (*e)[(*n)++] = r;
+}
+
+/* Does `e` hold a head whose values are real only on part of the real line,
+ * with a symbol under it: a non-integer power (principal: (-8)^(1/3) is not
+ * real), Log, or an inverse function with a bounded real domain? */
+static bool ri_has_real_domain_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        size_t n = e->data.function.arg_count;
+        bool hit = false;
+        if (h == SYM_Power && n == 2) {
+            const Expr* p = e->data.function.args[1];
+            hit = p->type != EXPR_INTEGER && p->type != EXPR_BIGINT;
+        } else if (h == SYM_Sqrt || h == SYM_Log || h == SYM_ArcSin || h == SYM_ArcCos
+                   || h == SYM_ArcSec || h == SYM_ArcCsc || h == SYM_ArcCosh
+                   || h == SYM_ArcTanh || h == SYM_ArcCoth || h == SYM_ArcSech) {
+            hit = true;
+        }
+        if (hit) {
+            RiSyms S = { NULL, 0, 0 };
+            ri_syms_collect(e, &S);
+            bool any = S.n > 0;
+            free((void*)S.s);
+            if (any) return true;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ri_has_real_domain_head(e->data.function.args[i])) return true;
+    return false;
+}
+
 /* The branch `br` (a List of atoms) with every inequation of nes[] imposed:
- * NULL when it is empty, else its relation (owned). */
-static Expr* ri_branch(const Expr* br, Expr* const* nes, size_t nne, const Expr* dom) {
+ * NULL when it is empty, else its relation (owned).
+ *
+ * Over the Reals every value must be real, so an inequation whose substituted
+ * value V holds a radical or a Log of a symbol (Sqrt[-Sqrt[a]] on the branch
+ * x == -Sqrt[a] of x^2 == a) also asks that its radicands be non-negative,
+ * which the numerator alone (-Sqrt[a]) loses.  Such a V != 0 is appended to
+ * `defer` instead, for ri_impose_rels to reduce over the Reals with the
+ * branch's other conditions. */
+static Expr* ri_branch(const Expr* br, Expr* const* nes, size_t nne, const Expr* dom,
+                       RiRels* defer) {
     Expr* rules = ri_branch_rules(br);
     Expr** conds = (Expr**)malloc((nne ? nne : 1) * sizeof(Expr*));
     size_t nc = 0;
     bool empty = false;
     for (size_t i = 0; i < nne && !empty; i++) {
         Expr* V = ri_subst(nes[i], rules);
+        if (dom && ri_has_real_domain_head(V)) {
+            ri_push_rel(&defer->e, &defer->n, ri_fn2(SYM_Unequal, V, expr_new_integer(0)));
+            continue;
+        }
         Expr* N = eval_and_free(ri_fn1(SYM_Numerator, ri_fn1(SYM_Together, V)));
         ZeroTestResult zt = zero_test_decide(N);
         if (zt == ZERO_TEST_TRUE) { expr_free(N); empty = true; break; }
@@ -433,6 +548,94 @@ static Expr* ri_branch(const Expr* br, Expr* const* nes, size_t nne, const Expr*
     return out;
 }
 
+/* The branch relation `r` (owned; the branch `br` with its inequations
+ * imposed) with the relations lts[] imposed as well, over the Reals: the
+ * ordering inequalities, and the inequations ri_branch deferred.  Each inequality is substituted with the branch's solved values
+ * (x == b/a turns x > 0 into b/a > 0); the substituted inequalities and the
+ * branch's other conditions (those on the parameters, and on variables the
+ * branch leaves free) are reduced together by a nested Reduce over the Reals
+ * in their symbols, parameters first.  NULL when the branch becomes empty;
+ * *fail when the nested Reduce declines. */
+static Expr* ri_impose_rels(Expr* r, const Expr* br, Expr* const* lts, size_t nlt,
+                          Expr** vars, int nv, const Expr* dom, bool* fail) {
+    Expr* rules = ri_branch_rules(br);
+    size_t na = ri_head(r, SYM_And) ? r->data.function.arg_count : 1;
+    Expr** solved = (Expr**)malloc((na + 1) * sizeof(Expr*));
+    Expr** rest = (Expr**)malloc((na + nlt + 1) * sizeof(Expr*));
+    size_t ns = 0, nr = 0;
+    for (size_t i = 0; i < na; i++) {
+        const Expr* a = ri_head(r, SYM_And) ? r->data.function.args[i] : r;
+        bool sol = false;
+        if (ri_head(a, SYM_Equal) && a->data.function.arg_count == 2
+            && a->data.function.args[0]->type == EXPR_SYMBOL) {
+            for (int v = 0; v < nv && !sol; v++)
+                sol = ri_sym(a->data.function.args[0], vars[v]->data.symbol.name)
+                   && !ri_mentions(a->data.function.args[1], vars[v]->data.symbol.name);
+        }
+        if (sol) solved[ns++] = expr_copy((Expr*)a);
+        else if (!ri_sym(a, SYM_True)) rest[nr++] = expr_copy((Expr*)a);
+    }
+    expr_free(r);
+    for (size_t i = 0; i < nlt; i++) rest[nr++] = ri_subst(lts[i], rules);
+    expr_free(rules);
+    Expr* cond = eval_and_free(nr == 1 ? rest[0]
+                               : expr_new_function(expr_new_symbol(SYM_And), rest, nr));
+    free(rest);
+    Expr* red = NULL;
+    if (ri_sym(cond, SYM_True) || ri_sym(cond, SYM_False)) {
+        red = cond;
+    } else {
+        /* the symbols: parameters first, then the free variables */
+        RiSyms S = { NULL, 0, 0 };
+        ri_syms_collect(cond, &S);
+        Expr** sv = (Expr**)malloc((S.n ? S.n : 1) * sizeof(Expr*));
+        size_t k = 0;
+        for (int pass = 0; pass < 2; pass++)
+            for (size_t i = 0; i < S.n; i++) {
+                bool isvar = false;
+                for (int v = 0; v < nv && !isvar; v++) isvar = expr_eq(S.s[i], vars[v]);
+                if (isvar == (pass == 1)) sv[k++] = expr_copy((Expr*)S.s[i]);
+            }
+        free((void*)S.s);
+        bool syms_ok = true;
+        for (size_t i = 0; i < k; i++) if (sv[i]->type != EXPR_SYMBOL) syms_ok = false;
+        Expr* svl = ri_list(sv, k);
+        free(sv);
+        if (syms_ok) {
+            g_ri_spelling++;
+            mth_msg_suppress_push();
+            red = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+                (Expr*[]){ cond, svl, expr_copy((Expr*)dom) }, 3));
+            mth_msg_suppress_pop();
+            g_ri_spelling--;
+            if (ri_head(red, SYM_Reduce) || eval_is_inflight_unwind(red)) {
+                expr_free(red);
+                red = NULL;
+            }
+        } else {
+            expr_free(cond);
+            expr_free(svl);
+        }
+    }
+    Expr* out = NULL;
+    if (!red) {
+        *fail = true;
+    } else if (!ri_sym(red, SYM_False)) {
+        Expr** parts = (Expr**)malloc((ns + 1) * sizeof(Expr*));
+        size_t k = 0;
+        if (!ri_sym(red, SYM_True)) parts[k++] = red; else expr_free(red);
+        red = NULL;
+        for (size_t i = 0; i < ns; i++) { parts[k++] = solved[i]; solved[i] = NULL; }
+        out = k == 0 ? expr_new_symbol(SYM_True)
+            : k == 1 ? parts[0] : expr_new_function(expr_new_symbol(SYM_And), parts, k);
+        free(parts);
+    }
+    if (red) expr_free(red);
+    for (size_t i = 0; i < ns; i++) if (solved[i]) expr_free(solved[i]);
+    free(solved);
+    return out;
+}
+
 /* ---- Entry ---------------------------------------------------------------- */
 
 static void ri_push(Expr*** a, size_t* n, size_t* cap, Expr* e) {
@@ -442,14 +645,25 @@ static void ri_push(Expr*** a, size_t* n, size_t* cap, Expr* e) {
 
 Expr* reduce_inequations(const RForm* F, Expr** vars, int nv, const Expr* dom) {
     if (!F || F->is_true || F->n == 0 || nv <= 0 || g_ri_spelling > 0) return NULL;
-    bool any_ne = false;
-    for (int i = 0; i < F->n; i++)
+    /* Over the Reals an ordering inequality may stand beside the equations
+     * too: it is imposed on each branch like an inequation (see ri_impose_rels). */
+    bool any_ne = false, any_lt = false;
+    for (int i = 0; i < F->n; i++) {
+        bool has_eq = false, has_lt = false;
         for (int k = 0; k < F->c[i]->n; k++) {
             RRel r = F->c[i]->a[k].rel;
+            if (r == R_LT || r == R_LE) {
+                if (!dom) return NULL;
+                has_lt = any_lt = true;
+                continue;
+            }
             if (r != R_EQ && r != R_NE) return NULL;
             if (r == R_NE) any_ne = true;
+            else has_eq = true;
         }
-    if (!any_ne) return NULL;
+        if (has_lt && !has_eq && !F->c[i]->is_false) return NULL;
+    }
+    if (!any_ne && !any_lt) return NULL;
 
     Expr** vv = (Expr**)malloc((size_t)nv * sizeof(Expr*));
     for (int i = 0; i < nv; i++) vv[i] = expr_copy(vars[i]);
@@ -464,8 +678,20 @@ Expr* reduce_inequations(const RForm* F, Expr** vars, int nv, const Expr* dom) {
         if (c->is_false) continue;
         Expr** eqs = NULL; size_t neq = 0, capq = 0;
         Expr** nes = NULL; size_t nne = 0, capn = 0;
+        Expr** lts = NULL; size_t nlt = 0, capl = 0;
         for (int k = 0; k < c->n; k++) {
             const RAtom* a = &c->a[k];
+            if (a->rel == R_LT || a->rel == R_LE) {
+                /* p/q REL 0 has the sign of p q, where q != 0 */
+                Expr* pq = a->nonconst_denom && a->denom
+                    ? ri_fn2(SYM_Times, expr_copy(a->poly), expr_copy(a->denom))
+                    : expr_copy(a->poly);
+                ri_push(&lts, &nlt, &capl, ri_fn2(a->rel == R_LT ? SYM_Less : SYM_LessEqual,
+                                                  pq, expr_new_integer(0)));
+                if (a->nonconst_denom && a->denom)
+                    ri_push(&nes, &nne, &capn, expr_copy(a->denom));
+                continue;
+            }
             if (a->rel == R_EQ)
                 ri_push(&eqs, &neq, &capq, ri_fn2(SYM_Equal, expr_copy(a->poly), expr_new_integer(0)));
             else
@@ -487,7 +713,18 @@ Expr* reduce_inequations(const RForm* F, Expr** vars, int nv, const Expr* dom) {
             expr_free(E);
         }
         for (size_t b = 0; ok && b < branches->data.function.arg_count; b++) {
-            Expr* r = ri_branch(branches->data.function.args[b], nes, nne, dom);
+            bool fail = false;
+            RiRels rels = { NULL, 0 };
+            Expr* r = ri_branch(branches->data.function.args[b], nes, nne, dom, &rels);
+            if (r && (nlt > 0 || rels.n > 0)) {
+                for (size_t k = 0; k < nlt; k++)
+                    ri_push_rel(&rels.e, &rels.n, expr_copy(lts[k]));
+                r = ri_impose_rels(r, branches->data.function.args[b], rels.e, rels.n,
+                                   vars, nv, dom, &fail);
+            }
+            for (size_t k = 0; k < rels.n; k++) expr_free(rels.e[k]);
+            free(rels.e);
+            if (fail) { expr_free(r); ok = false; break; }
             if (r) ri_push(&disj, &nd, &capd, r);
         }
         expr_free(branches);
@@ -495,6 +732,8 @@ Expr* reduce_inequations(const RForm* F, Expr** vars, int nv, const Expr* dom) {
         free(eqs);
         for (size_t k = 0; k < nne; k++) expr_free(nes[k]);
         free(nes);
+        for (size_t k = 0; k < nlt; k++) expr_free(lts[k]);
+        free(lts);
     }
     expr_free(vlist);
     if (!ok) {
@@ -505,7 +744,17 @@ Expr* reduce_inequations(const RForm* F, Expr** vars, int nv, const Expr* dom) {
     Expr* out = nd == 0 ? expr_new_symbol(SYM_False)
               : nd == 1 ? disj[0] : expr_new_function(expr_new_symbol(SYM_Or), disj, nd);
     free(disj);
-    return eval_and_free(out);
+    out = eval_and_free(out);
+    /* One variable over the Complexes, every branch now polynomial in it with
+     * numeric coefficients: the gcd-free-basis procedure gives the canonical
+     * form (x != 0 || x == 0 is True).  It declines anything else. */
+    if (nv == 1 && !dom) {
+        Expr* sv = ri_list((Expr*[]){ expr_copy(vars[0]) }, 1);
+        Expr* c = reduce_cx_boolean(out, sv);
+        expr_free(sv);
+        if (c) { expr_free(out); out = c; }
+    }
+    return out;
 }
 
 void reduce_ineq_init(void) {

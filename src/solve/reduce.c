@@ -29,6 +29,7 @@
 #include "reduce_qe.h"
 #include "reduce_zerodim.h"
 #include "reduce_ineq.h"    /* equations with inequations, parameter cases kept */
+#include "reduce_realparam.h"
 #include "reduce_companions.h"
 #include "reduce_trigregion.h"
 #include "reduce_cxbool.h"
@@ -2250,6 +2251,29 @@ static Expr* reduce_impl(Expr* res) {
         }
     }
 
+    /* Over the default domain an equation or inequation is a statement about
+     * complex values, even beside an ordering inequality: in one variable,
+     * its radical / Log atoms become their exact solved forms over the
+     * Complexes (reduce_rewrite_analytic_atoms) and the result is reduced.
+     * Sqrt[a] != 0 && a < 5 is a < 0 || 0 < a < 5: Sqrt[-1] = I. */
+    if (dom == NULL) {
+        int nv1 = 0;
+        Expr** v1 = collect_vars(vars, &nv1);
+        Expr* rw = (nv1 == 1 && reduce_stmt_has_realfn(expr, v1[0]))
+                 ? reduce_rewrite_analytic_atoms(expr, v1[0]) : NULL;
+        free(v1);
+        if (rw) {
+            Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+                (Expr*[]){ rw, expr_copy((Expr*)vars) }, 2));
+            if (!is_head(r, SYM_Reduce)) {
+                expr_free(owned_list);
+                expr_free(owned_vars);
+                return r;
+            }
+            expr_free(r);
+        }
+    }
+
     /* No domain and an inequality: real only what appears algebraically in
      * the inequalities (see reduce_cx_ineq). */
     if (dom == NULL) {
@@ -2310,14 +2334,27 @@ static Expr* reduce_impl(Expr* res) {
      * x = -1), which the real sign diagram cannot see -- it answered False.
      * That equation stays on the Complexes path and is inverted on the
      * principal branches by Solve (reduce_has_inverse_head below). */
+    /* The same holds for inequations and for any And / Or of equations and
+     * inequations with no ordering inequality: Sqrt[a] != 0 holds at a = -1,
+     * so it is a != 0, not the a > 0 the sign diagram gives.  Such a statement
+     * goes to the Complexes engines exactly as with an explicit Complexes
+     * domain. */
     bool cx_analytic_eq = dom == NULL && nv == 1
-                       && reduce_stmt_is_analytic_equation(expr, vlist[0]);
+                       && (reduce_stmt_is_analytic_equation(expr, vlist[0])
+                           || reduce_stmt_is_analytic_eq_ne(expr, vlist[0]));
+    /* Several variables: an And / Or of equations and inequations over the
+     * default domain is likewise complex (Sqrt[x] != y holds at x = -1,
+     * y = 0), so its radicals are not rationalized over the Reals. */
+    bool cx_analytic_multi = dom == NULL && nv >= 2;
+    for (int v = 0; cx_analytic_multi && v < nv; v++)
+        cx_analytic_multi = reduce_stmt_is_analytic_eq_ne(expr, vlist[v]);
     if (nv == 1 && reals_dom && !cx_analytic_eq && reduce_stmt_has_realfn(expr, vlist[0])) {
         force_reals = true;
         bool changed = false;
         Expr* pre = reduce_realfn_preprocess(expr, vlist[0], &changed);
         if (pre) { owned_pre = pre; expr = pre; }
-    } else if (nv >= 2 && reals_dom && (reduce_stmt_has_piecewise(expr, vlist, nv)
+    } else if (nv >= 2 && reals_dom && !cx_analytic_multi
+               && (reduce_stmt_has_piecewise(expr, vlist, nv)
                                         || reduce_stmt_has_radical(expr, vlist, nv)
                                         || reduce_stmt_has_fraction(expr, vlist, nv))) {
         /* Multivariate piecewise (Max/Min/Abs/Piecewise/...), real radicals
@@ -2515,6 +2552,10 @@ static Expr* reduce_impl(Expr* res) {
              * diagram cannot represent a periodic family and is unsound there). */
             if (!out && !trig_region_shape) out = reduce_univar(f, vlist[0], vlist, nv, &opts);
             if (!out && !trig_region_shape) out = reduce_univar_general(f, vlist[0], vlist, nv, &opts);
+            /* One polynomial equation with symbolic real parameters
+             * (a x == b, a x^2 + b x + c == 0), which the sign diagrams
+             * decline: the parameter case split of reduce_realparam.h. */
+            if (!out && !trig_region_shape) out = reduce_real_param_eq(f, vlist[0]);
             /* Equations and inequations with parameters (a x == b && x != 0),
              * which the sign diagrams decline: the equations reduced alone,
              * each inequation imposed on every branch (issue #319). */
@@ -2586,6 +2627,7 @@ static Expr* reduce_impl(Expr* res) {
 
 void reduce_init(void) {
     reduce_ineq_init();
+    reduce_realparam_init();
     symtab_add_builtin("Reduce", builtin_reduce);
     SymbolDef* def = symtab_get_def("Reduce");
     if (def) def->attributes |= ATTR_PROTECTED;

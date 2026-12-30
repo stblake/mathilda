@@ -40,6 +40,25 @@ bool reduce_stmt_has_realfn(const Expr* e, const Expr* x);
  * inverted on the principal branches instead, as Solve does. */
 bool reduce_stmt_is_analytic_equation(const Expr* e, const Expr* x);
 
+/* `e` is a Boolean combination (And / Or / Not) of equations and inequations
+ * whose two sides are holomorphic in x away from branch cuts (no Abs, Re, Im,
+ * Floor, piecewise head, ...).  Over the default domain such a statement is a
+ * statement about complex x: Sqrt[x] != 0 holds at x = -1, where Sqrt[x] = I,
+ * so it is not routed to the real sign diagrams (which read it as x > 0). */
+bool reduce_stmt_is_analytic_eq_ne(const Expr* e, const Expr* x);
+
+/* Over the default domain an equation or inequation is a statement about
+ * complex values even beside an ordering inequality: only what appears
+ * algebraically in an inequality is real.  So in a statement in the one
+ * variable x, each equation / inequation atom with a radical, Log or inverse
+ * trig of x (and no Abs, Re, Floor, ... of x) is replaced by its exact solved
+ * form over the Complexes, Reduce[lhs == rhs, x, Complexes], negated for an
+ * inequation: Sqrt[a] != 0 && a < 5 becomes !(a == 0) && a < 5, which is
+ * a < 0 || 0 < a < 5 (a = -1 satisfies it: Sqrt[-1] = I).  Ordering atoms are
+ * left alone.  NULL (nothing to rewrite, or an atom whose solved form is not a
+ * polynomial formula in x alone) leaves the statement to the usual route. */
+Expr* reduce_rewrite_analytic_atoms(const Expr* e, const Expr* x);
+
 /* True iff `e` contains a selector piecewise head (Abs/Max/Min/Piecewise/Sign/
  * UnitStep/Ramp/Clip/HeavisideTheta/Boole/UnitBox) with one of the `nv` reduce
  * `vars` under it.  Drives the multivariate dispatch to case-split the piecewise

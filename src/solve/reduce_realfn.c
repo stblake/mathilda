@@ -14,6 +14,8 @@
 #include "reduce_realfn.h"
 
 #include "eval.h"
+#include "message.h"         /* mth_msg_suppress_push/pop */
+#include "simp_internal.h"   /* is_real_constant_symbol */
 #include "sym_names.h"
 
 #include <stdlib.h>
@@ -113,8 +115,12 @@ static void rdcon_push(RDomCon** cons, int* n, int* cap, Expr* poly, bool strict
     (*n)++;
 }
 
-/* Even-order rational-power radical Power[u, p/q] (q even) needs u>=0 (u>0 when
- * the exponent is negative).  Returns 1 if it added a constraint, 0 otherwise. */
+/* A rational-power radical Power[u, p/q] (q > 1) needs u>=0 (u>0 when the
+ * exponent is negative).  The power is the principal one, so for u < 0 it is
+ * |u|^(p/q) E^(I Pi p/q), which is not real when q > 1 -- odd q included:
+ * (-8)^(1/3) is 1 + I Sqrt[3], and Reduce[a^(1/3) == -1, a, Reals] is False.
+ * (The real odd root is Surd.)  Returns 1 if it added a constraint, 0
+ * otherwise. */
 static int power_domain(const Expr* e, const Expr* x, RDomCon** cons, int* n, int* cap) {
     if (!is_head(e, SYM_Power) || e->data.function.arg_count != 2) return 0;
     const Expr* u   = e->data.function.args[0];
@@ -122,7 +128,7 @@ static int power_domain(const Expr* e, const Expr* x, RDomCon** cons, int* n, in
     if (!is_head(exp, SYM_Rational) || exp->data.function.arg_count != 2) return 0;
     const Expr* pnum = exp->data.function.args[0];
     const Expr* pden = exp->data.function.args[1];
-    if (pden->type != EXPR_INTEGER || (pden->data.integer % 2) != 0) return 0;   /* q even */
+    if (pden->type != EXPR_INTEGER || pden->data.integer < 2) return 0;
     if (!contains_x(u, x)) return 0;
     bool neg_exp = (pnum->type == EXPR_INTEGER && pnum->data.integer < 0);
     rdcon_push(cons, n, cap, expr_copy((Expr*)u), neg_exp);   /* u>=0, or u>0 */
@@ -231,6 +237,104 @@ static bool has_nonanalytic_over(const Expr* e, const Expr* x) {
 bool reduce_stmt_is_analytic_equation(const Expr* e, const Expr* x) {
     if (!is_head(e, SYM_Equal) || e->data.function.arg_count != 2) return false;
     return !has_nonanalytic_over(e, x);
+}
+
+/* Only equations and inequations, combined with And / Or / Not. */
+static bool is_eq_ne_combination(const Expr* e) {
+    if (is_head(e, SYM_Equal) || is_head(e, SYM_Unequal))
+        return e->data.function.arg_count == 2;
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or) || is_head(e, SYM_Not)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!is_eq_ne_combination(e->data.function.args[i])) return false;
+        return e->data.function.arg_count > 0;
+    }
+    return false;
+}
+
+bool reduce_stmt_is_analytic_eq_ne(const Expr* e, const Expr* x) {
+    return is_eq_ne_combination(e) && !has_nonanalytic_over(e, x);
+}
+
+/* Every symbol of `e` is x or a named constant (Pi, E, I, ...). */
+static bool only_symbol_x(const Expr* e, const Expr* x) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL) {
+        const char* n = e->data.symbol.name;
+        return n == x->data.symbol.name || n == SYM_I || is_real_constant_symbol(n);
+    }
+    if (e->type != EXPR_FUNCTION) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!only_symbol_x(e->data.function.args[i], x)) return false;
+    return true;
+}
+
+/* A solved form a rewrite may use: True / False, or an And / Or of x == c and
+ * x != c (or p == 0, p != 0) with polynomial sides in x and no other symbol. */
+static bool is_polynomial_formula(const Expr* e, const Expr* x) {
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!is_polynomial_formula(e->data.function.args[i], x)) return false;
+        return true;
+    }
+    if (e && e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_True || e->data.symbol.name == SYM_False;
+    if (!(is_head(e, SYM_Equal) || is_head(e, SYM_Unequal)) || e->data.function.arg_count != 2)
+        return false;
+    for (int i = 0; i < 2; i++) {
+        const Expr* side = e->data.function.args[i];
+        if (!only_symbol_x(side, x)) return false;
+        Expr* pq = eval_and_free(expr_new_function(expr_new_symbol(SYM_PolynomialQ),
+            (Expr*[]){ expr_copy((Expr*)side), expr_copy((Expr*)x) }, 2));
+        bool ok = pq->type == EXPR_SYMBOL && pq->data.symbol.name == SYM_True;
+        expr_free(pq);
+        if (!ok) return false;
+    }
+    return true;
+}
+
+/* See reduce_realfn.h. */
+static Expr* rewrite_atoms(const Expr* e, const Expr* x, bool* changed, bool* fail) {
+    if (*fail) return NULL;
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or) || is_head(e, SYM_Not)) {
+        size_t n = e->data.function.arg_count;
+        Expr** a = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) {
+            a[i] = rewrite_atoms(e->data.function.args[i], x, changed, fail);
+            if (*fail) {
+                for (size_t k = 0; k < i; k++) expr_free(a[k]);
+                free(a);
+                return NULL;
+            }
+        }
+        Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+        free(a);
+        return out;
+    }
+    bool eq = is_head(e, SYM_Equal), ne = is_head(e, SYM_Unequal);
+    if ((eq || ne) && e->data.function.arg_count == 2
+        && reduce_stmt_has_realfn(e, x) && !has_nonanalytic_over(e, x)) {
+        if (!only_symbol_x(e, x)) { *fail = true; return NULL; }
+        mth_msg_suppress_push();
+        Expr* E = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Equal),
+                           (Expr*[]){ expr_copy(e->data.function.args[0]),
+                                      expr_copy(e->data.function.args[1]) }, 2),
+                       expr_copy((Expr*)x), expr_new_symbol(SYM_Complexes) }, 3));
+        mth_msg_suppress_pop();
+        if (!is_polynomial_formula(E, x)) { expr_free(E); *fail = true; return NULL; }
+        *changed = true;
+        /* the complement of the zero set; Reduce folds the Not inward */
+        return ne ? expr_new_function(expr_new_symbol(SYM_Not), (Expr*[]){ E }, 1) : E;
+    }
+    return expr_copy((Expr*)e);
+}
+
+Expr* reduce_rewrite_analytic_atoms(const Expr* e, const Expr* x) {
+    if (!x || x->type != EXPR_SYMBOL) return NULL;
+    bool changed = false, fail = false;
+    Expr* out = rewrite_atoms(e, x, &changed, &fail);
+    if (fail || !changed) { expr_free(out); return NULL; }
+    return out;
 }
 
 /* True iff `e` mentions any of the `nv` reduce variables. */
