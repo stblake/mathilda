@@ -1391,6 +1391,25 @@ static void test_cf_total_bit_matches(void) {
     }
 }
 
+/* Expr-level CSE hoists a repeated subtree to program entry.  One that can
+ * FAULT (integer overflow, Quotient/Mod by zero, Part, Power) and sits on a
+ * branch or in a loop is no longer hoisted: If[n != 0, Quotient[10, n] +
+ * Quotient[10, n], 0] failed at n = 0 on a branch that never runs, and every
+ * such call silently ran in the interpreter (v0.7631).  The disassembly must
+ * show the QUOT_I after the branch test. */
+static void test_cf_cse_does_not_hoist_faulting_branch_code(void) {
+    char* d = disasm_of("Compile[{{n, _Integer}}, If[n != 0, Quotient[10, n] + Quotient[10, n], 0]]");
+    const char* jz = strstr(d, "JZ");
+    const char* q  = strstr(d, "QUOT_I");
+    ASSERT_MSG(jz && q && q > jz, "Quotient hoisted above the branch:\n%s", d);
+    free(d);
+    /* an unconditional repeated real subtree is still shared */
+    assert_eval_eq("Lookup[CompileDiagnostics[{x}, Sin[x^2 + 1] + Cos[x^2 + 1]], \"CommonSubexpressions\"] >= 1",
+                   "True", 0);
+    assert_eval_eq("Compile[{{n, _Integer}}, If[n != 0, Quotient[10, n] + Quotient[10, n], 0]] /@ {0, 3}",
+                   "{0, 6}", 0);
+}
+
 /* A real-typed step that goes non-real (Log of a negative) inside a body
  * whose result is a COMPLEX array leaves a NaN entry; the result scan must
  * hand that call to the interpreter, as it does for real arrays and scalars.
@@ -1446,6 +1465,7 @@ int main(void) {
     TEST(test_cf_uninit_local_types);
     TEST(test_cf_inline_global_callee);
     TEST(test_cf_total_bit_matches);
+    TEST(test_cf_cse_does_not_hoist_faulting_branch_code);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

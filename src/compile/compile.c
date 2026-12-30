@@ -2586,14 +2586,48 @@ static bool cse_eligible(Ctx* c, const Expr* e, int* nodes) {
 
 typedef struct { const Expr* rep; uint64_t hash; int nodes; int count; int slot; } CseCand;
 
+/* Is argument `i` of a call to `h` evaluated only conditionally -- a branch, a
+ * later operand of a short-circuit, or anything inside a loop (which may run
+ * zero times)?  A hoisted CSE candidate is computed once at program ENTRY. */
+static bool cse_arg_conditional(const char* h, size_t i) {
+    if (h == SYM_If || h == SYM_Which || h == SYM_Switch || h == SYM_And || h == SYM_Or)
+        return i >= 1;
+    return h == SYM_Piecewise || h == SYM_Do || h == SYM_While || h == SYM_For ||
+           h == SYM_Table || h == SYM_Sum || h == SYM_Product || h == SYM_Nest ||
+           h == SYM_NestList || h == SYM_NestWhile || h == SYM_Fold || h == SYM_FoldList ||
+           h == SYM_FixedPoint || h == SYM_Map || h == SYM_Select;
+}
+
+/* Can evaluating `e` abandon the program (vm_fail)?  Integer arithmetic is
+ * overflow-checked, Quotient/Mod fail on a zero divisor, Power on 0^-n, Part on
+ * a bad index.  Real and complex arithmetic never faults: a non-finite value
+ * in a register nobody reads is harmless. */
+static bool cse_may_fault(Ctx* c, const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Quotient || h == SYM_Mod || h == SYM_Part || h == SYM_Power) return true;
+    }
+    CompileType t;
+    if (infer_type(c, e, &t) && t == CT_INT) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (cse_may_fault(c, e->data.function.args[i])) return true;
+    return false;
+}
+
 /* Collect eligible subtrees, count structural duplicates, and record where each
  * one occurs.  Occurrences are keyed on the Expr POINTER — the planner walks the
  * very tree the emitter will walk, so pointer identity is exact and the
  * emit-time lookup needs no structural comparison. */
-static void cse_scan(Ctx* c, const Expr* e, CseCand* cand, int* ncand) {
+/* `cond`: e sits where it may not be evaluated.  A candidate there that can
+ * FAULT is not hoisted: computed at entry, If[n != 0, Quotient[10, n] + ...]
+ * failed at n = 0 on a branch that never runs, and the whole call went back to
+ * the interpreter (review P1.8b). */
+static void cse_scan(Ctx* c, const Expr* e, CseCand* cand, int* ncand, bool cond) {
     if (!e || e->type != EXPR_FUNCTION) return;
     int nodes = 0;
-    if (e->data.function.head->type == EXPR_SYMBOL && cse_eligible(c, e, &nodes) && nodes >= 3) {
+    if (e->data.function.head->type == EXPR_SYMBOL && cse_eligible(c, e, &nodes) && nodes >= 3
+        && !(cond && cse_may_fault(c, e))) {
         CompileType t;
         if (infer_type(c, e, &t) && (int)t >= 0 && !CT_IS_HANDLE(t)) {
             uint64_t h = expr_hash(e);
@@ -2615,8 +2649,11 @@ static void cse_scan(Ctx* c, const Expr* e, CseCand* cand, int* ncand) {
             }
         }
     }
+    const char* h = e->data.function.head->type == EXPR_SYMBOL
+                  ? e->data.function.head->data.symbol.name : NULL;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        cse_scan(c, e->data.function.args[i], cand, ncand);
+        cse_scan(c, e->data.function.args[i], cand, ncand,
+                 cond || (h && cse_arg_conditional(h, i)));
 }
 
 /* Slot of the CSE register holding `e`, or -1. */
@@ -2632,7 +2669,7 @@ int cse_lookup(const Ctx* c, const Expr* e) {
 static void cse_plan(Ctx* c, const Expr* body) {
     CseCand cand[CSE_MAX * 4];
     int ncand = 0;
-    cse_scan(c, body, cand, &ncand);
+    cse_scan(c, body, cand, &ncand, false);
     if (!ncand) { c->cse_nocc = 0; return; }
 
     int chosen[CSE_MAX], nchosen = 0;
