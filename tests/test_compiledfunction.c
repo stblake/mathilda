@@ -1348,6 +1348,31 @@ static void test_cf_uninit_local_types(void) {
     assert_eval_eq("Module[{f}, f[m_] := Module[{x}, x = m; x += 1/2; x]; f[1]; f[2]; f[3]]", "7/2", 0);
 }
 
+/* A global CompiledFunction called inside a user Compile[] is inlined at
+ * compile time (COMPILE_INLINE_CALLEES, v0.7627); before, the call refused the
+ * WHOLE body (~100x).  The caller keeps a reference to each inlined callee and
+ * runs only while the symbol still holds that object: after a redefinition (or
+ * Clear) the interpreter answers with the current definition, exactly as when
+ * the body always ran there -- including through a nested chain. */
+static void test_cf_inline_global_callee(void) {
+    assert_eval_eq("Module[{cfI, cfO}, cfI = Compile[{x}, x^2 + 1.]; "
+                   "cfO = Compile[{{n, _Integer}}, Module[{s = 0.}, Do[s += cfI[i 0.001], {i, n}]; s]]; "
+                   "{Lookup[CompileDiagnostics[{{n, _Integer}}, Module[{s = 0.}, Do[s += cfI[i 0.001], {i, n}]; s]], "
+                   "\"Compiled\"], cfO[1000] == Sum[(i 0.001)^2 + 1., {i, 1000}]}]",
+                   "{True, True}", 0);
+    assert_eval_eq("Module[{p1, p2, q, r = {}}, p1 = Compile[{x}, x + 1.]; p2 = Compile[{x}, p1[x] + 1.]; "
+                   "AppendTo[r, p2[1.]]; p1 = Compile[{x}, 10. x]; AppendTo[r, p2[1.]]; "
+                   "q = Compile[{x}, p2[x]]; AppendTo[r, q[1.]]; p1 = Compile[{x}, x + 1.]; "
+                   "AppendTo[r, {p2[1.], q[1.]}]; Clear[p1]; AppendTo[r, Head[q[1.]]]; r]",
+                   "{3.0, 11.0, 11.0, {3.0, 3.0}, Plus}", 0);
+    assert_eval_eq("Module[{g, h}, g = Compile[{{z, _Complex}, {k, _Integer}}, "
+                   "Module[{w = z}, Do[w = w - (w^3 - 1)/(3 w^2), {k}]; w]]; "
+                   "h = Compile[{{x, _Real}, {y, _Real}}, Abs[g[x + I y, 20]]]; "
+                   "{Lookup[CompileDiagnostics[{{x, _Real}, {y, _Real}}, Abs[g[x + I y, 20]]], \"Compiled\"], "
+                   "Abs[h[0.3, 0.7] - Abs[g[0.3 + 0.7 I, 20]]] < 10^-12}]",
+                   "{True, True}", 0);
+}
+
 /* A real-typed step that goes non-real (Log of a negative) inside a body
  * whose result is a COMPLEX array leaves a NaN entry; the result scan must
  * hand that call to the interpreter, as it does for real arrays and scalars.
@@ -1401,6 +1426,7 @@ int main(void) {
     TEST(test_compile_print_builtin);
     TEST(test_cf_built_array_presentation);
     TEST(test_cf_uninit_local_types);
+    TEST(test_cf_inline_global_callee);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

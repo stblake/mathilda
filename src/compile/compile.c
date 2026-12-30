@@ -111,15 +111,49 @@ bool global_const(const Ctx* c, const char* nm, Slot* imm, CompileType* type) {
  * expression round-trip per call, so when the caller opted into folding we
  * inline the callee's body instead.  Same gate as global_const: the object could
  * be reassigned, which only matters for programs that outlive the call. */
-const CompiledFunction* compiled_callee(const Ctx* c, const char* nm) {
-    if (!(c->flags & COMPILE_FOLD_GLOBALS)) return NULL;
+static Expr* compiled_callee_expr(const char* nm) {
     for (Rule* r = symtab_get_own_values(nm); r; r = r->next) {
         if (!r->pattern || r->pattern->type != EXPR_SYMBOL) continue;
         if (strcmp(r->pattern->data.symbol.name, nm) != 0) continue;
-        return (r->replacement && r->replacement->type == EXPR_COMPILED)
-             ? r->replacement->data.compiled : NULL;
+        return (r->replacement && r->replacement->type == EXPR_COMPILED) ? r->replacement : NULL;
     }
     return NULL;
+}
+
+const CompiledFunction* compiled_callee(const Ctx* c, const char* nm) {
+    if (!(c->flags & (COMPILE_FOLD_GLOBALS | COMPILE_INLINE_CALLEES))) return NULL;
+    Expr* e = compiled_callee_expr(nm);
+    return e ? e->data.compiled : NULL;
+}
+
+/* Record that the body inlined the CompiledFunction `nm` currently holds.  The
+ * reference keeps that object alive, so the identity check below cannot be
+ * fooled by a new object at a recycled address. */
+static void note_callee_dep(Ctx* c, const char* nm) {
+    Expr* e = compiled_callee_expr(nm);
+    if (!e) return;
+    for (int i = 0; i < c->ncfdeps; i++)
+        if (c->cfdep_names[i] == nm && c->cfdeps[i]->data.compiled == e->data.compiled) return;
+    if (c->ncfdeps == c->cfdeps_cap) {
+        int nc = c->cfdeps_cap ? 2 * c->cfdeps_cap : 4;
+        Expr** nv = realloc(c->cfdeps, (size_t)nc * sizeof *nv);
+        const char** nn = nv ? realloc(c->cfdep_names, (size_t)nc * sizeof *nn) : NULL;
+        if (nv) c->cfdeps = nv;
+        if (!nv || !nn) { c->ok = false; return; }
+        c->cfdep_names = nn;
+        c->cfdeps_cap = nc;
+    }
+    c->cfdeps[c->ncfdeps] = expr_copy(e);   /* a refcount bump */
+    c->cfdep_names[c->ncfdeps++] = nm;
+}
+
+bool compiled_callee_deps_valid(const CompiledProgram* p) {
+    if (!p) return true;
+    for (int i = 0; i < p->ncfdeps; i++) {
+        Expr* cur = compiled_callee_expr(p->cfdep_names[i]);
+        if (!cur || cur->data.compiled != p->cfdeps[i]->data.compiled) return false;
+    }
+    return true;
 }
 
 /* resolve a symbol name to a scoped loop variable, or -1.  `built` is optional
@@ -2387,7 +2421,13 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
          * evaluator round-trip.  A callee with no program of its own (its body
          * did not compile standalone) can only be inlined. */
         const CompiledProgram* cp = cf ? compiled_function_program(cf) : NULL;
-        bool prefer_call = cp && compiled_num_instructions(cp) > INLINE_MAX_INSTRS;
+        /* OP_CALL keeps a raw pointer to the callee's program, which is only
+         * safe while nothing can reassign the global: FOLD_GLOBALS programs
+         * (autocompile) die inside one builtin call.  INLINE_CALLEES (a user
+         * Compile[]) copies code only. */
+        bool may_call = (c->flags & COMPILE_FOLD_GLOBALS) != 0
+                     && (!cp || compiled_callee_deps_valid(cp));   /* its own inlined callees current */
+        bool prefer_call = may_call && cp && compiled_num_instructions(cp) > INLINE_MAX_INSTRS;
 
         if (cf && !prefer_call && na >= 1 && compiled_function_num_args(cf) == na
             && na + (size_t)c->nscope <= CTX_MAX_SCOPE
@@ -2426,6 +2466,7 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
             c->inlining--;
             c->nscope = saved_scope;
             if (!okb) return false;
+            note_callee_dep(c, h);
             if (CT_IS_HANDLE(bv.type)) { c->ok = false; return false; }
             /* Land the result in the first parameter's register and pop
              * everything the call allocated above it. */
@@ -2441,7 +2482,7 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
          * self-referential chain compiles instead of dropping the whole body to
          * the interpreter.  Arguments go in consecutive registers because the
          * instruction carries only their base and count. */
-        if (cf && cp && na >= 1 && compiled_function_num_args(cf) == na && na <= 16
+        if (may_call && cf && cp && na >= 1 && compiled_function_num_args(cf) == na && na <= 16
             && !c->vector_mode) {
             const CompileType* pt = compiled_function_arg_types(cf);
             bool ok_args = true;
@@ -2926,6 +2967,8 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
         free(c.callees);
         for (int i = 0; i < c.nllrefs; i++) expr_free(c.llrefs[i]);
         free(c.llrefs);
+        for (int i = 0; i < c.ncfdeps; i++) expr_free(c.cfdeps[i]);
+        free(c.cfdeps); free(c.cfdep_names);
         for (int i = 0; i < c.nnatives; i++) interp_native_free(c.natives[i]);
         free(c.natives);
         for (int i = 0; i < c.nvsites; i++) compile_ndfnv_site_free(c.vsites[i]);
@@ -2973,6 +3016,8 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
         free(c.callees);
         for (int i = 0; i < c.nllrefs; i++) expr_free(c.llrefs[i]);
         free(c.llrefs);
+        for (int i = 0; i < c.ncfdeps; i++) expr_free(c.cfdeps[i]);
+        free(c.cfdeps); free(c.cfdep_names);
         for (int i = 0; i < c.nnatives; i++) interp_native_free(c.natives[i]);
         free(c.natives);
         for (int i = 0; i < c.nvsites; i++) compile_ndfnv_site_free(c.vsites[i]);
@@ -2986,6 +3031,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     p->assocs = c.assocs; p->nassocs = c.nassocs;   /* AssocSpecs, likewise (B1) */
     p->callees = c.callees; p->ncallees = c.ncallees;   /* B4 callees */
     p->llrefs = c.llrefs; p->nllrefs = c.nllrefs;        /* folded global lists */
+    p->cfdeps = c.cfdeps; p->cfdep_names = c.cfdep_names; p->ncfdeps = c.ncfdeps;
     p->natives = c.natives; p->nnatives = c.nnatives;    /* InterpolatingFunctions */
     p->vsites = c.vsites; p->nvsites = c.nvsites;        /* A_NDFNV call sites */
     p->uses_llist = c.uses_llist;

@@ -326,6 +326,25 @@ size_t      compiled_num_cse(const CompiledProgram* p);
  * (N excepted), and so does an If / Which / Switch whose branches differ in
  * numeric type.  For the DownValue JIT (jit.c). */
 #define COMPILE_EXACT_INTS          0x2000u
+/* Inline a call g[...] whose head g currently holds a CompiledFunction (its
+ * OwnValue), capturing that object's body at compile time -- the user-facing
+ * Compile[]'s default, like InlineCompiledFunctions -> True.  Unlike
+ * COMPILE_FOLD_GLOBALS this never emits OP_CALL (whose immediate is a raw
+ * pointer into the callee, which reassigning g would free) and folds no other
+ * global: only the callee's code is copied into the caller's program.  Each
+ * inlined callee is recorded with a reference (CompiledProgram.cfdeps), and the
+ * caller checks before every call that g still holds that same object
+ * (compiled_callee_deps_valid), falling back to the interpreter otherwise -- so a
+ * later g = ... is honoured exactly as when the body ran in the interpreter.
+ * Without it a user Compile[] calling cf[x] refused the whole body (review P1.5). */
+#define COMPILE_INLINE_CALLEES      0x4000u
+
+/* True when every global CompiledFunction the program inlined is still the
+ * object that symbol holds.  A user Compile[] calls this before running its
+ * program and otherwise falls back to the interpreter, so inlining never makes
+ * a redefinition of the callee invisible: the answer is always the one the
+ * current definitions give. */
+bool compiled_callee_deps_valid(const CompiledProgram* p);
 
 /* Evaluate with `nargs` boxed argument values (coerced to the declared arg
  * types).  Writes *out.  Returns false if the call could not produce a usable

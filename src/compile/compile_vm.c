@@ -2712,6 +2712,8 @@ void compiled_free(CompiledProgram* p) {
     free(p->callees);
     for (int i = 0; i < p->nllrefs; i++) expr_free(p->llrefs[i]);
     free(p->llrefs);
+    for (int i = 0; i < p->ncfdeps; i++) expr_free(p->cfdeps[i]);
+    free(p->cfdeps); free(p->cfdep_names);
     for (int i = 0; i < p->nnatives; i++) interp_native_free(p->natives[i]);
     free(p->natives);
     for (int i = 0; i < p->nvsites; i++) compile_ndfnv_site_free(p->vsites[i]);

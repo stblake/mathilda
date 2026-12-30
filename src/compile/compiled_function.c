@@ -955,7 +955,10 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
         if (cf_thread(cf, args, nargs, &threaded)) return threaded;
     }
 
-    if (cf->prog) {
+    /* A body that inlined a global CompiledFunction runs only while that
+     * symbol still holds the same object; after g = ... the interpreter answers
+     * with the current definition, exactly as before inlining existed. */
+    if (cf->prog && compiled_callee_deps_valid(cf->prog)) {
         /* Small arities — every realistic one — box into stack storage.  This
          * path runs once per call of `cf[x]`, so a malloc/free pair here was
          * pure overhead on the hot path it exists to make fast. */
@@ -1326,7 +1329,9 @@ static Expr* builtin_compile(Expr* res) {
     /* Seed from the registered defaults so SetOptions[Compile, ...] takes
      * effect, then let an explicit trailing option override below. */
     uint32_t rattrs = ATTR_NONE;
-    unsigned cflags = 0u;
+    /* A global CompiledFunction called in the body is inlined (its code copied
+     * in at compile time), as InlineCompiledFunctions -> True does by default. */
+    unsigned cflags = COMPILE_INLINE_CALLEES;
     Expr* defs = options_effective("Compile");        /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
@@ -1422,7 +1427,7 @@ static Expr* builtin_compile_diagnostics(Expr* res) {
      * report the ARBITRARY-PRECISION lowering (does the managed subset compile?),
      * which a value check cannot — a bailed body still answers correctly through
      * the interpreter fallback. */
-    unsigned cflags = 0u; long prec_bits = 0;
+    unsigned cflags = COMPILE_INLINE_CALLEES; long prec_bits = 0;   /* as Compile[] */
     bool ewp = false, ebi = false;
     while (argc > 2) {
         const Expr* o = a[argc - 1];

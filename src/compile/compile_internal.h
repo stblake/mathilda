@@ -723,6 +723,9 @@ struct CompiledProgram {
     int         ncallees;
     Expr**      llrefs;       /* [nllrefs] folded global LinkedLists (LL_REF), one reference each */
     int         nllrefs;
+    Expr**      cfdeps;       /* [ncfdeps] inlined global CompiledFunctions, one reference each */
+    const char** cfdep_names; /* [ncfdeps] the symbol each was read from */
+    int         ncfdeps;
     struct InterpNative** natives; /* [nnatives] InterpolatingFunction handles (IFN_R / V_IFN) */
     int         nnatives;
     struct NdFnVSite** vsites; /* [nvsites] A_NDFNV call-site descriptors */

@@ -130,6 +130,13 @@ typedef struct {
      * initialiser is being lowered, so LinkedList[] knows whose guess it is. */
     Expr**      llrefs;
     int         nllrefs, llrefs_cap;
+    /* CompiledFunction callees inlined from a global symbol (compiled_callee):
+     * the symbol's interned name and one reference to the EXPR_COMPILED object
+     * it held at compile time, handed to the program at finalize.  A user
+     * Compile[] checks them before every call (compiled_callee_deps_valid). */
+    Expr**      cfdeps;
+    const char** cfdep_names;
+    int         ncfdeps, cfdeps_cap;
     struct { const char* name; CompileType elem; } ll_guess[8];
     int         nll_guess;
     const char* ll_want_name;
