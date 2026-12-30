@@ -21,6 +21,8 @@
 #include "integrate_converge.h"   /* integrate_conv_certify: a divergence proved */
 #include "message.h"
 #include "print.h"
+#include "ndarray.h"     /* NDT_INT64: an exact buffer among the inputs */
+#include <limits.h>
 
 static Expr* ni_dispatch_1d_impl(Expr* body, const char* var,
                                  Expr* amin, Expr* amax, const NiOpts* o);
@@ -400,7 +402,8 @@ static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
          * (ni_piecewise_outer_points, nint_multi.c).  The inner integrals
          * split at their own jumps; the recursion repeats this at every
          * level of a higher-dimensional integral.  Issue #307. */
-        if (real_finite && nspecs >= 2 && NI_AUTO_PW(&o) && !o.exclusions && a != b
+        if (real_finite && nspecs >= 2 && (o.prec_mpfr ? NI_RULE_PW(&o) : NI_AUTO_PW(&o))
+            && !o.exclusions && a != b
             && ni_body_piecewise(res->data.function.args[0], &res->data.function.args[1],
                                  nspecs)) {
             Expr* roots[NI_SING_MAX];
@@ -432,7 +435,7 @@ static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
         }
 #ifdef USE_MPFR
         /* interior points of non-analyticity, split exactly at WorkingPrecision */
-        if (real_finite && o.prec_mpfr && NI_AUTO_PW(&o) && nspecs == 1
+        if (real_finite && o.prec_mpfr && NI_RULE_PW(&o) && nspecs == 1
             && !o.exclusions && a != b) {
             Expr* roots[NI_SING_MAX];
             double vals[NI_SING_MAX];
@@ -618,6 +621,121 @@ static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
 }
 
 static Expr* nintegrate_core(Expr* res);
+
+/* Nonzero while a call that has said NIntegrate::precw for its inputs runs:
+ * the NIntegrate calls it makes itself (a region integrand re-dispatched as
+ * a Piecewise, the pieces of a split range, the factors of a separable
+ * integrand) carry the same inputs and the same WorkingPrecision, and lower
+ * the same way, in silence.  Registered with tc_register_unwind_counter. */
+static int g_ni_precw_said = 0;
+
+#ifdef USE_MPFR
+/* The lowest precision, in bits, of the inexact numbers of `e` (53 for a
+ * machine number, the MPFR width otherwise; LONG_MAX when there is none),
+ * lowered into *lo.  The options of an NIntegrate written in the integrand
+ * (WorkingPrecision -> 20.) are settings, not inputs of the integral, and are
+ * passed over. */
+static void ni_input_bits_walk(const Expr* e, long* lo) {
+    if (!e) return;
+    switch (e->type) {
+    case EXPR_REAL:
+        if (*lo > 53) *lo = 53;
+        return;
+    case EXPR_MPFR: {
+        long b = (long)mpfr_get_prec(e->data.mpfr);
+        if (b < *lo) *lo = b;
+        return;
+    }
+    case EXPR_NDARRAY:
+        if (e->data.ndarray.dtype != NDT_INT64 && *lo > 53) *lo = 53;
+        return;
+    case EXPR_FUNCTION:
+        if (ni_is_option_arg((Expr*)e)) return;
+        ni_input_bits_walk(e->data.function.head, lo);
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            ni_input_bits_walk(e->data.function.args[i], lo);
+        return;
+    default:
+        return;
+    }
+}
+
+/* The precision of the integrand of res = NIntegrate[f, specs..., opts...]:
+ * the lowest precision among the numbers of the evaluated integrand, LONG_MAX
+ * when they are all exact.  The limits of integration are not counted: an
+ * inexact limit (1.1) is taken as its binary value, as N takes it (see
+ * NiContext.endpoint_bits). */
+static long ni_input_bits(const Expr* res) {
+    long lo = LONG_MAX;
+    ni_input_bits_walk(res->data.function.args[0], &lo);
+    return lo;
+}
+
+/* A WorkingPrecision above the precision of the integrand's own numbers: a
+ * machine-precision number in it (Exp[0.3 x]), or one bound to a parameter of
+ * it (y = 2.^-34 in If[x + y > 2, 0, 1]), or an arbitrary-precision number of
+ * fewer digits than the WorkingPrecision.  The integral is known no better than its
+ * least precise input, so it is computed at that precision -- the machine
+ * rules, compiled, for a machine number -- and NIntegrate::precw says so.
+ * Running the arbitrary-precision rules on such an integrand spends their
+ * effort on digits the inputs do not have, and worse: a jump the splitter
+ * places with exact arithmetic (Solve) is not where the sampled integrand,
+ * rounded to its inputs' precision, flips (If[x + y > 2, 0, 1] with a machine
+ * y flips where the machine sum x + y passes 2).  The piece next to it then
+ * holds a sliver of the other side's value whose width is the inputs' rounding
+ * unit, far above the WorkingPrecision floor, and the rules refined it for
+ * seconds and still returned 2.9*10^-14 for a claimed 16 digits (issue #316).
+ * At the inputs' own precision the sliver is at the noise floor of the run.
+ * The precision goal follows the precision; *round_bits is set when the
+ * inputs carry fewer bits than a machine number (the machine result is then
+ * rounded to them).  Called before the guard bits are added. */
+static bool ni_lower_to_input_precision(const Expr* res, NiOpts* o, long* round_bits) {
+    *round_bits = 0;
+    if (!o->prec_mpfr || o->bits <= 0) return false;
+    long in = ni_input_bits(res);
+    if (in >= o->bits) return false;
+    const long machine_bits = 53;
+    double wp = numeric_bits_to_digits(o->bits);
+    double ind = in <= machine_bits ? NUMERIC_MACHINE_PRECISION_DIGITS
+                                    : numeric_bits_to_digits(in);
+    if (!g_arith_warnings_muted && g_ni_precw_said == 0) {
+        char* s = expr_to_string(res->data.function.args[0]);
+        if (strlen(s) > 160) { s[157] = '.'; s[158] = '.'; s[159] = '.'; s[160] = '\0'; }
+        if (in <= machine_bits)
+            ni_warn("precw", "The precision of the argument function (%s) is less than "
+                    "WorkingPrecision (%.4g); the integral is computed at machine precision.",
+                    s, wp);
+        else
+            ni_warn("precw", "The precision of the argument function (%s) (%.4g digits) is "
+                    "less than WorkingPrecision (%.4g); the integral is computed at %.4g "
+                    "digits.", s, ind, wp, ind);
+        free(s);
+    }
+    double cap;
+    if (in <= machine_bits) {
+        o->prec_mpfr = false;
+        o->bits = o->target_bits = 0;
+        o->pre_body = NULL;
+        o->exact_body = NULL;
+        cap = -log10(NI_MACHINE_MIN_RELTOL);
+        if (in < machine_bits) *round_bits = in;
+    } else {
+        o->bits = in;
+        cap = ind;
+    }
+    /* The goal: as many digits as the inputs carry.  WorkingPrecision asked
+     * for more than machine precision, so an Automatic goal at machine
+     * precision is 12 digits, as for the escalated pass (NI_ESCALATED_PREC_GOAL:
+     * nearly free under the nested rules), not the machine default of about
+     * half the digits, which drops the 6*10^-11 piece of
+     * If[x + 2.^-34 > 2, 0, 1] on [0, 2] that a WorkingPrecision run resolves.
+     * (The full 14 of NI_MACHINE_MIN_RELTOL makes the error estimates of a
+     * piecewise integrand chase rounding noise for seconds.) */
+    if (o->prec_goal > cap && isfinite(o->prec_goal)) o->prec_goal = -1.0;
+    if (in <= machine_bits && !(o->prec_goal > 0.0)) o->prec_goal = NI_ESCALATED_PREC_GOAL;
+    return true;
+}
+#endif
 
 /* A WorkingPrecision below machine precision (WorkingPrecision -> 10): the
  * integral is computed at machine precision -- at least as accurate -- and the
@@ -930,6 +1048,111 @@ static Expr* ni_unit_cube_rescale(Expr* res, size_t argc, size_t pos_end, const 
     return out;
 }
 
+/* ------------------------------------------------------------------ *
+ *  An NIntegrate written as the integrand of an NIntegrate            *
+ * ------------------------------------------------------------------ *
+ *
+ * NIntegrate[NIntegrate[g, {y, c, d}, opts], {x, a, b}, opts] is the iterated
+ * integral NIntegrate[g, {x, a, b}, {y, c, d}, opts]: the same integral, run
+ * to the same options.  Integrated as written, the outer rule sees the inner
+ * integral as a black box -- a kink where the inner range meets a jump of g
+ * (x = 1 for g = If[x + y > 2, 0, 1] on y in [0, 1]) is found only by
+ * bisection, every sample an inner WorkingPrecision integral, and three
+ * levels never finished -- where the iterated form splits each axis at the
+ * projections of g's jumps (ni_piecewise_outer_points) and lets the nested
+ * and multidimensional rules see the whole integrand.  The outer integrand
+ * may be c NIntegrate[...] with c free of the inner variables (c moves
+ * inside).  Folded only when the two calls carry the same options (else the
+ * levels would be run to different goals), every spec is an iterator, the
+ * inner variables are not outer ones and appear in no outer limit (a name
+ * the inner call localises means something else outside it).  NULL: not of
+ * this form, or the iterated call did not evaluate (the call then runs as
+ * written).  The inner call is never evaluated symbolically first, so its
+ * NIntegrate::inumr for the unbound outer variable is not raised. */
+static Expr* ni_fold_nested(Expr* res, size_t argc, size_t pos_end) {
+    Expr* body = res->data.function.args[0];
+    if (body->type != EXPR_FUNCTION || body->data.function.head->type != EXPR_SYMBOL)
+        return NULL;
+    Expr* inner = NULL;
+    size_t inner_pos = 0;                         /* the factor's index in a Times */
+    const char* bh = body->data.function.head->data.symbol.name;
+    if (bh == SYM_NIntegrate) {
+        inner = body;
+    } else if (bh == SYM_Times) {
+        for (size_t i = 0; i < body->data.function.arg_count; i++) {
+            Expr* f = body->data.function.args[i];
+            if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL
+                && f->data.function.head->data.symbol.name == SYM_NIntegrate) {
+                if (inner) return NULL;           /* a product of two: as written */
+                inner = f;
+                inner_pos = i;
+            }
+        }
+    }
+    if (!inner) return NULL;
+    size_t iargc = inner->data.function.arg_count;
+    size_t ipos = iargc;
+    while (ipos > 0 && ni_is_option_arg(inner->data.function.args[ipos - 1])) ipos--;
+    if (ipos < 2) return NULL;
+    /* the same options, in any order */
+    size_t nopt = argc - pos_end;
+    if (iargc - ipos != nopt || nopt > 64) return NULL;
+    bool used[64] = { false };
+    for (size_t i = pos_end; i < argc; i++) {
+        bool found = false;
+        for (size_t k = 0; k < nopt && !found; k++)
+            if (!used[k] && expr_eq(res->data.function.args[i], inner->data.function.args[ipos + k])) {
+                used[k] = true;
+                found = true;
+            }
+        if (!found) return NULL;
+    }
+    size_t nout = pos_end - 1, nin = ipos - 1;
+    if (nout + nin > NI_MAX_VARS) return NULL;
+    for (size_t i = 1; i < ipos; i++) {
+        Expr* sp = inner->data.function.args[i];
+        if (!ni_is_spec(sp)) return NULL;
+        const char* v = sp->data.function.args[0]->data.symbol.name;
+        for (size_t j = 1; j < pos_end; j++) {
+            Expr* op = res->data.function.args[j];
+            if (!ni_is_spec(op)) return NULL;
+            if (op->data.function.args[0]->data.symbol.name == v) return NULL;
+            for (size_t k = 1; k < op->data.function.arg_count; k++)
+                if (ni_mentions(op->data.function.args[k], v)) return NULL;
+        }
+        if (inner != body)
+            for (size_t k = 0; k < body->data.function.arg_count; k++)
+                if (k != inner_pos && ni_mentions(body->data.function.args[k], v)) return NULL;
+    }
+    /* c g, the outer specs, the inner specs, the options */
+    Expr* g = expr_copy(inner->data.function.args[0]);
+    if (inner != body) {
+        size_t nb = body->data.function.arg_count;
+        Expr** fs = malloc(nb * sizeof(Expr*));
+        for (size_t k = 0; k < nb; k++)
+            fs[k] = (k == inner_pos) ? g : expr_copy(body->data.function.args[k]);
+        g = expr_new_function(expr_new_symbol(SYM_Times), fs, nb);
+        free(fs);
+    }
+    size_t nargs = 1 + nout + nin + nopt;
+    Expr** v = malloc(nargs * sizeof(Expr*));
+    size_t w = 0;
+    v[w++] = g;
+    for (size_t j = 1; j < pos_end; j++) v[w++] = expr_copy(res->data.function.args[j]);
+    for (size_t i = 1; i < ipos; i++) v[w++] = expr_copy(inner->data.function.args[i]);
+    for (size_t i = pos_end; i < argc; i++) v[w++] = expr_copy(res->data.function.args[i]);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_NIntegrate), v, w);
+    free(v);
+    Expr* r = evaluate(call);
+    expr_free(call);
+    if (r && r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL
+        && r->data.function.head->data.symbol.name == SYM_NIntegrate) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
 static Expr* nintegrate_core(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -959,6 +1182,13 @@ static Expr* nintegrate_core(Expr* res) {
     for (size_t i = 1; i < pos_end; i++)
         if (!ni_is_region_spec(res->data.function.args[i])
             && !ni_is_spec(res->data.function.args[i])) return NULL;
+
+    /* NIntegrate[NIntegrate[g, inner specs, opts], outer specs, opts]: the
+     * iterated integral of g (ni_fold_nested) */
+    if (!region_spec) {
+        Expr* fr = ni_fold_nested(res, argc, pos_end);
+        if (fr) return fr;
+    }
 
     /* Localise the integration variables and evaluate the integrand
      * symbolically once, then integrate the result, which is the reference's
@@ -1057,6 +1287,28 @@ static Expr* nintegrate_core(Expr* res) {
     ni_opts_init(&o, &cx);
     for (size_t i = pos_end; i < argc; i++)
         if (!ni_apply_option(res->data.function.args[i], &o)) return NULL;
+    long round_bits = 0;
+    bool lowered = false;
+    if (g_ni_probe_depth > 0) {
+        /* A probe of an enclosing WorkingPrecision integral (g_ni_probe_depth:
+         * a machine-precision sample of its integrand, which this call is part
+         * of): a machine value is all it uses.  The machine rules, at their
+         * default goals, with no diagnostic refinement -- the golden-section,
+         * endpoint and singularity probes of an outer axis each ran a full
+         * WorkingPrecision inner integral (63 of them, 10 s for one of
+         * issue #316's). */
+        if (o.prec_mpfr) {
+            o.prec_mpfr = false;
+            o.bits = o.target_bits = 0;
+            if (o.prec_goal > -log10(NI_MACHINE_MIN_RELTOL) && isfinite(o.prec_goal))
+                o.prec_goal = -1.0;
+        }
+        cx.probe = true;
+    }
+#ifdef USE_MPFR
+    else lowered = ni_lower_to_input_precision(res, &o, &round_bits);
+#endif
+    cx.wp = o.prec_mpfr;
     ni_check_goals(&o);
     cx.ndim = (int)(pos_end - 1);
     /* Compiled -> False, and an EvaluationMonitor (which must see every
@@ -1080,12 +1332,17 @@ static Expr* nintegrate_core(Expr* res) {
         return NULL;
     }
 
+    if (lowered) g_ni_precw_said++;
     /* the ranges on the unit cube, then the inner method */
     if (o.ucr) {
         bool any_region = false;
         for (size_t i = 1; i < pos_end; i++)
             if (!ni_is_spec(res->data.function.args[i])) any_region = true;
-        if (!any_region) return ni_unit_cube_rescale(res, argc, pos_end, &o);
+        if (!any_region) {
+            Expr* r = ni_unit_cube_rescale(res, argc, pos_end, &o);
+            if (lowered) g_ni_precw_said--;
+            return r;
+        }
         o.ucr = false;   /* a region: integrated as given, by the inner method */
     }
 
@@ -1117,7 +1374,16 @@ static Expr* nintegrate_core(Expr* res) {
     }
 #endif
     ni_monitor_pop(mon);
-    return ni_finish_precision(out, &o);
+    if (lowered) g_ni_precw_said--;
+    out = ni_finish_precision(out, &o);
+    /* inputs carrying fewer digits than a machine number: the machine result
+     * carries theirs */
+    if (out && round_bits > 0 && expr_is_numeric_quantity(out)) {
+        Expr* sp = expr_new_function(expr_new_symbol(SYM_SetPrecision),
+                                     (Expr*[]){ out, expr_new_real(numeric_bits_to_digits(round_bits)) }, 2);
+        out = eval_and_free(sp);
+    }
+    return out;
 }
 
 
@@ -1128,6 +1394,8 @@ static Expr* nintegrate_core(Expr* res) {
 void nintegrate_init(void) {
     symtab_add_builtin("NIntegrate", builtin_nintegrate);
     ni_monitor_init();
+    tc_register_unwind_counter(&g_ni_precw_said);
+    tc_register_unwind_counter(&g_ni_probe_depth);
     /* HoldAll: the integrand and iterator specs must not be pre-evaluated;
      * the variable is Block-localised internally. Not Listable. */
     symtab_get_def("NIntegrate")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;

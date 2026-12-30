@@ -1536,7 +1536,7 @@ A held `D[...]` has no value at a number, so its evaluated form is used.
 | `Automatic` | the cascade above |
 | `"GlobalAdaptive"` | adaptive strategy (below) with `"GaussKronrodRule"` panels |
 | `"LocalAdaptive"` | local adaptive strategy (below) with `"GaussKronrodRule"` panels |
-| `"GaussKronrodRule"`, `"LobattoKronrodRule"`, `"ClenshawCurtisRule"` | that panel rule under `"GlobalAdaptive"`; sub-option `"Points"` |
+| `"GaussKronrodRule"`, `"LobattoKronrodRule"`, `"ClenshawCurtisRule"` | that panel rule under `"GlobalAdaptive"`; sub-option `"Points"`.  At `WorkingPrecision` these, the two strategies and `"DoubleExponential"` get the piecewise split of the range and the iterated integral's projection split (symbolic preprocessing; the rule integrates each piece): before, each bisected towards every jump at 20 digits and an iterated piecewise integral never finished (issue #316) |
 | `{"GlobalAdaptive" \| "LocalAdaptive", Method -> rule, opts}` | the strategy with `rule` = `"GaussKronrodRule"`, `"LobattoKronrodRule"`, `"ClenshawCurtisRule"`, `"NewtonCotesRule"` or `Automatic` (`{rule, "Points" -> n}` allowed); any other `Method` here is `NIntegrate::method` |
 | `"DoubleExponential"` | tanh-sinh / exp-sinh / sinh-sinh |
 | `"DoubleExponentialOscillatory"` | the Ooura–Mori rule for `amp(x) Sin\|Cos[w x + c]` on a half line or the whole line (split at 0): a phase offset is split into a sine and a cosine part, `w < 0` is reflected; `amp` must not oscillate |
@@ -1784,6 +1784,65 @@ number) rounds the result to the endpoint's precision, with
 `NIntegrate::precw`; an inexact endpoint (`1.1`) is taken as its binary value,
 as `N` takes it, without a message.
 
+**The precision of the integrand (issue #316).**  A `WorkingPrecision` above
+the precision of the integrand's own numbers -- a machine number written in it
+(`Exp[0.3 x]`), or bound to a parameter of it (`y = 2.^-34` in
+`If[x + y > 2, 0, 1]`), or an arbitrary-precision number of fewer digits
+(`N[1/3, 25]` at `WorkingPrecision -> 40`) -- runs the integral at that
+precision, with `NIntegrate::precw` ("The precision of the argument function
+(...) is less than WorkingPrecision (n); the integral is computed at machine
+precision."), and the result carries it: a machine number for a machine
+parameter, an MPFR number of 25 digits for a 25-digit one.  The integral is
+known no better than its least precise input, so the arbitrary-precision rules
+would spend their effort on digits that do not exist.  It was also wrong: the
+exact split put the jump of `If[x + y > 2, 0, 1]` where Solve puts it, while
+the sampled integrand flips where the machine sum `x + y` rounds past 2; the
+piece past the split held a sliver of the other side's value as wide as the
+machine rounding unit, the rules refined it for 3.8 s, and the result was
+`2.9*10^-14` from `2 - 2^-34`, against the 16 digits its message claimed.  Now
+it is the machine integral, exact to the last place, in 0.3 ms.  The limits of
+integration are not counted (an inexact limit is its binary value, as above).
+The reference pads the machine numbers (`SetPrecision`) and labels the result
+with the `WorkingPrecision` after the same message; here the label is the
+precision the inputs support.  The options of an `NIntegrate` written in the
+integrand are settings, not inputs, and do not count.
+
+**Nested integrals at `WorkingPrecision` (issue #316).**  A machine-precision
+sample of a `WorkingPrecision` integrand -- the outer rule's golden-section
+and endpoint probes, its oscillation, singularity and smoothness detectors,
+the numeric check, the L1 magnitude probes -- is a probe, never a value the
+result is made of.  An `NIntegrate` evaluated for one (the inner integral of an
+iterated integral, an `NIntegrate` written in the integrand, one behind a
+`_?NumericQ` function) runs at machine precision with the machine defaults and
+no diagnostic refinement (the all-zero re-partition behind `izero`).  The
+issue's y-outer order, `NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1],
+{y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20, AccuracyGoal -> 3]`, ran 63
+probes each a full 20-digit inner integral (one of them, at `y = 2.^-34`, 10 s
+alone): 11 s, now 0.07 s, as fast as the (x, y) order.  An `NIntegrate` whose
+integrand is an `NIntegrate` with the same options,
+`NIntegrate[NIntegrate[g, {y, c, d}, opts], {x, a, b}, opts]` (or `c` times
+one, `c` free of the inner variables), is the iterated integral
+`NIntegrate[g, {x, a, b}, {y, c, d}, opts]` and is run as one, so its outer
+axes are split at the projections of `g`'s jumps (three explicit levels of
+`If[x + y + z > 1, 0, 1]` never finished; 1.9 s).  It is not folded when the
+options differ, when an inner variable is also an outer one or appears in an
+outer limit.  The endpoint cancellation guard is off for an inner integral (it
+is computed at its own `WorkingPrecision` whatever the abscissa's precision, so
+the guard's widened re-evaluations never agreed).  The pieces of a split range
+are run to the floor of the whole, whose scale is now the sum of the machine
+L1 estimates of every piece (not the widest piece, which may be worth nothing),
+and the final tanh-sinh rule takes that floor as an absolute tolerance: a piece
+worth nothing that holds a rounding sliver of the jump at its end
+(`x = 1/2 + 2^-40` in `x y If[x + y > 3/2, 0, 1]`) ran every level, 8 s at
+`WorkingPrecision -> 26` and not at 24 or 30.  The Automatic cascade's
+bisection stage also needs a second difference that does not grow into an end
+(an outer integrand `~ x^(3/2)` where an inner breakpoint leaves the range,
+`Abs[x - y^2]` with x outer, bisected 1500 inner integrals; tanh-sinh takes
+160).  A jump closer to a nonzero end than that end's double rounding unit is
+not split (the piece endpoints are doubles), which limits
+`NIntegrate[Abs[x - y^2], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 50]` to
+about 45 digits.
+
 The tanh-sinh levels are nested (each halving evaluates only the new odd
 nodes) and a level is accepted on the quadratic-convergence estimate
 `d_L^2/d_(L-1)` once the level differences shrink.  Two levels without a bit of
@@ -1965,7 +2024,7 @@ gives `NIntegrate::precw` and the run aims for what the precision can deliver.
 | `slwcon` | a one-dimensional rule stopped short without reaching any budget (a singularity, an oscillation), or the 30 s evaluation budget of the machine half-line cascade ran out; or the half-period integrals of an oscillatory integrand on an infinite range do not decrease (the integral appears to be divergent; the estimate is not a value of the integral) | best estimate (unevaluated when it is not a finite number) |
 | `izero` | every sample of the rules was exactly 0 (after the finite-range re-partition to 2^12 panels, or the infinite-range log probe, found nothing); not for an integrand free of the variable or under an explicit finite `AccuracyGoal` | `0.` |
 | `accgl` | any other shortfall (a multidimensional rule, an MPFR result beyond the double range), stating the error and the tolerance | best estimate |
-| `precw` | `PrecisionGoal` beyond the working precision; integrand values carrying fewer digits than `WorkingPrecision`; an endpoint or cancellation the working precision could not resolve | the result, at the precision it has |
+| `precw` | `PrecisionGoal` beyond the working precision; numbers in the integrand, or integrand values, carrying fewer digits than `WorkingPrecision` (once per call); an endpoint or cancellation the working precision could not resolve | the result, at the precision it has |
 | `mc` | Monte Carlo without a constant finite box | unevaluated |
 
 Every message goes through the message funnel: `Quiet[...]` silences it and

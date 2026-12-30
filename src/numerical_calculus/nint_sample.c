@@ -83,7 +83,11 @@ void ni_context_init(NiContext* cx) {
     cx->fail_var = NULL;
     cx->budget_spent = false;
     cx->osc_divergent = false;
+    cx->wp = false;
+    cx->probe = false;
 }
+
+int g_ni_probe_depth = 0;
 
 /* True when the numericalised sample `e` is a number outside the double range
  * (an MPFR value beyond 2^1024) or carries Overflow[] anywhere. */
@@ -365,10 +369,19 @@ static Expr* ni_eval_at(NiCtx* c, Expr* value) {
             }
         }
     }
+    /* A machine-precision abscissa in a WorkingPrecision run is a probe
+     * (g_ni_probe_depth): the detectors sample the MPFR context at doubles
+     * (ni_probe_machine), the scans and screens at a machine context. */
+    Expr *pre, *pim;
+    bool probe = c->cx && c->cx->wp
+              && (value->type == EXPR_REAL
+                  || (is_complex(value, &pre, &pim) && pre->type == EXPR_REAL));
     ni_bind_set(c->bind, value);
     expr_free(value);
     eval_clock_bump();
+    if (probe) g_ni_probe_depth++;
     Expr* raw = ni_sample_eval(c->body);
+    if (probe) g_ni_probe_depth--;
     if (!raw) return NULL;
 #ifdef USE_MPFR
     /* The precision the integrand itself delivered, before numericalize

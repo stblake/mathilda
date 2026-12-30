@@ -660,6 +660,156 @@ static void test_issue_307(void) {
                "WorkingPrecision -> 20]]", "2 - 2^-34", 1e-17);
 }
 
+/* Issue #316: iterated and nested integrals at WorkingPrecision.
+ *
+ * (1) An integrand whose numbers carry less precision than the
+ * WorkingPrecision -- a machine number in it, or bound to a parameter of it --
+ * is integrated at that precision, with NIntegrate::precw, and the result
+ * carries it (the machine split of If[x + 2.^-34 > 2, 0, 1] had sliver errors
+ * of 2.9*10^-14 for a claimed 16 digits, and took 3.8 s).
+ * (2) A machine-precision probe of a WorkingPrecision integrand (the outer
+ * rule's detectors, scans and screens) runs an inner integral at machine
+ * precision (g_ni_probe_depth): the issue's y-outer order took 11 s for 63
+ * probes.  (3) An explicit NIntegrate in the integrand is folded into the
+ * iterated integral, (4) a named rule gets the piecewise split, (5) a piece of
+ * a split range is run to the floor of the whole, set by the L1 estimates of
+ * every piece, as an absolute tolerance.
+ *
+ * The corpus: both variable orders, WorkingPrecision 20/30/50, If, UnitStep,
+ * Piecewise, Abs, Floor, Boole, Min, Max, 2-D and 3-D, machine and
+ * low-precision parameters, explicit nesting, named methods, dependent
+ * bounds.  Every truth is exact.  The time bounds are ten times the measured
+ * time (at least 3 s), against 10-60 s and more before. */
+typedef struct {
+    const char* label;
+    const char* expr;
+    const char* truth;
+    double      tol;
+    bool        absolute;
+    double      secs;
+} Ni316Case;
+
+static const Ni316Case ni316_cases[] = {
+    { "A1 issue yx WP20 AG3", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20, AccuracyGoal -> 3]", "213/400", 1e-3, true, 3 },
+    { "A2 issue xy WP20 AG3", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {x, 0, 2}, {y, 0, 1}, WorkingPrecision -> 20, AccuracyGoal -> 3]", "213/400", 1e-3, true, 3 },
+    { "A3 issue yx WP30", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 30]", "213/400", 1e-26, false, 3 },
+    { "A4 issue xy WP30", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {x, 0, 2}, {y, 0, 1}, WorkingPrecision -> 30]", "213/400", 1e-26, false, 3 },
+    { "A5 issue yx WP50", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 50]", "213/400", 1e-45, false, 3 },
+    { "A6 issue xy WP50", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {x, 0, 2}, {y, 0, 1}, WorkingPrecision -> 50]", "213/400", 1e-45, false, 3 },
+    { "B1 UnitStep xy WP20", "NIntegrate[x y UnitStep[1 - x - y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "1/24", 1e-16, false, 3 },
+    { "B2 UnitStep yx WP20", "NIntegrate[x y UnitStep[1 - x - y], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "1/24", 1e-16, false, 3 },
+    { "B3 UnitStep xy WP30", "NIntegrate[x^2 y UnitStep[1 - x - y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 30]", "1/60", 1e-26, false, 3 },
+    { "B4 UnitStep yx WP30", "NIntegrate[x^2 y UnitStep[1 - x - y], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 30]", "1/60", 1e-26, false, 3 },
+    { "C1 Piecewise xy WP20", "NIntegrate[Piecewise[{{x^2, x < y}}, y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "1/4", 1e-16, false, 3 },
+    { "C2 Piecewise yx WP20", "NIntegrate[Piecewise[{{x^2, x < y}}, y], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "1/4", 1e-16, false, 3 },
+    { "C3 Piecewise xy WP30", "NIntegrate[Piecewise[{{x^2, x < y}}, y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 30]", "1/4", 1e-26, false, 3 },
+    { "C4 Piecewise yx WP30", "NIntegrate[Piecewise[{{x^2, x < y}}, y], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 30]", "1/4", 1e-26, false, 3 },
+    { "D1 Abs xy WP20", "NIntegrate[Abs[x - y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "1/3", 1e-16, false, 3 },
+    { "D2 Abs yx WP20", "NIntegrate[Abs[x - y], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "1/3", 1e-16, false, 3 },
+    { "D3 Abs xy WP30", "NIntegrate[Abs[x - y^2], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 30]", "11/30", 1e-26, false, 3 },
+    { "D4 Abs yx WP30", "NIntegrate[Abs[x - y^2], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 30]", "11/30", 1e-26, false, 3 },
+    { "E1 Floor xy WP20", "NIntegrate[Floor[2 x + y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "1", 1e-16, false, 3 },
+    { "E2 Floor yx WP20", "NIntegrate[Floor[2 x + y], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "1", 1e-16, false, 3 },
+    { "F1 Boole disk xy WP20", "NIntegrate[x Boole[x^2 + y^2 < 1], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "1/3", 1e-16, false, 3 },
+    { "F2 Boole disk yx WP20", "NIntegrate[x Boole[x^2 + y^2 < 1], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "1/3", 1e-16, false, 3 },
+    { "G1 Min xy WP30", "NIntegrate[x Min[x, y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 30]", "5/24", 1e-26, false, 3 },
+    { "G2 Min yx WP30", "NIntegrate[x Min[x, y], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 30]", "5/24", 1e-26, false, 3 },
+    { "H1 3D If xyz WP20", "NIntegrate[If[x + y + z > 1, 0, 1], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, WorkingPrecision -> 20]", "1/6", 1e-16, false, 17 },
+    { "H2 3D If zyx WP20", "NIntegrate[If[x + y + z > 1, 0, 1], {z, 0, 1}, {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "1/6", 1e-16, false, 19 },
+    { "I1 mach param xy WP20", "NIntegrate[x y If[x + y > 1.5, 0, 1], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "21/128", 1e-12, false, 3 },
+    { "I2 mach param yx WP20", "NIntegrate[x y If[x + y > 1.5, 0, 1], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "21/128", 1e-12, false, 3 },
+    { "I3 mach exp xy WP30", "NIntegrate[Exp[0.25 x] UnitStep[y - x], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 30]", "16 (E^(1/4) - 1) - 4", 1e-12, false, 3 },
+    { "I4 mach exp yx WP30", "NIntegrate[Exp[0.25 x] UnitStep[y - x], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 30]", "16 (E^(1/4) - 1) - 4", 1e-12, false, 3 },
+    { "I5 mach 3D xyz WP20", "NIntegrate[If[x + y + z > 1.5, 0, 1], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, WorkingPrecision -> 20]", "1/2", 1e-12, false, 3 },
+    { "J1 prec25 param xy WP40", "NIntegrate[x y If[x + y > N[3/2, 25], 0, 1], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 40]", "21/128", 1e-21, false, 3 },
+    { "J2 prec25 param yx WP40", "NIntegrate[x y If[x + y > N[3/2, 25], 0, 1], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 40]", "21/128", 1e-21, false, 3 },
+    { "K1 explicit nested yx", "NIntegrate[NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {x, 0, 2}, WorkingPrecision -> 20], {y, 0, 1}, WorkingPrecision -> 20]", "213/400", 1e-16, false, 3 },
+    { "K2 explicit nested xy", "NIntegrate[NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, WorkingPrecision -> 20], {x, 0, 2}, WorkingPrecision -> 20]", "213/400", 1e-16, false, 3 },
+    { "K4 explicit nested 3lev", "NIntegrate[NIntegrate[NIntegrate[If[x + y + z > 1, 0, 1], {x, 0, 1}, WorkingPrecision -> 20], {y, 0, 1}, WorkingPrecision -> 20], {z, 0, 1}, WorkingPrecision -> 20]", "1/6", 1e-16, false, 19 },
+    { "L1 GK yx", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20, Method -> \"GaussKronrodRule\"]", "213/400", 1e-16, false, 3 },
+    { "L2 DE yx", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20, Method -> \"DoubleExponential\"]", "213/400", 1e-16, false, 6 },
+    { "L3 CC yx", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20, Method -> \"ClenshawCurtisRule\"]", "213/400", 1e-16, false, 3 },
+    { "L4 LocalAdaptive yx", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20, Method -> \"LocalAdaptive\"]", "213/400", 1e-16, false, 3 },
+    { "L5 GlobalAdaptive yx", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20, Method -> \"GlobalAdaptive\"]", "213/400", 1e-16, false, 3 },
+    { "M1 dep bound yx", "NIntegrate[x If[x > 1/2, 1, 0], {y, 0, 1}, {x, 0, 1 - y}, WorkingPrecision -> 20]", "1/12", 1e-16, false, 3 },
+    { "M2 dep bound xy", "NIntegrate[y If[y > 1/2, 1, 0], {x, 0, 1}, {y, 0, 1 - x}, WorkingPrecision -> 20]", "1/12", 1e-16, false, 3 },
+    { "N1 Abs xy WP50", "NIntegrate[Abs[x - y^2], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 50]", "11/30", 1e-44, false, 7 },
+    { "N2 Abs yx WP50", "NIntegrate[Abs[x - y^2], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 50]", "11/30", 1e-45, false, 3 },
+    { "P1 3D UnitStep xyz WP20", "NIntegrate[x UnitStep[1 - x - y - z], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, WorkingPrecision -> 20]", "1/24", 1e-16, false, 3 },
+    { "P2 3D UnitStep zyx WP20", "NIntegrate[x UnitStep[1 - x - y - z], {z, 0, 1}, {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 20]", "1/24", 1e-16, false, 3 },
+    { "Q1 curved xy WP20", "NIntegrate[If[y < x^2, x y, 0], {x, 0, 2}, {y, 0, 1}, WorkingPrecision -> 20]", "5/6", 1e-16, false, 3 },
+    { "Q2 curved yx WP20", "NIntegrate[If[y < x^2, x y, 0], {y, 0, 1}, {x, 0, 2}, WorkingPrecision -> 20]", "5/6", 1e-16, false, 3 },
+    { "R1 Max xy WP30", "NIntegrate[Max[x, y^2], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 30]", "3/5", 1e-26, false, 4 },
+    { "R2 Max yx WP30", "NIntegrate[Max[x, y^2], {y, 0, 1}, {x, 0, 1}, WorkingPrecision -> 30]", "3/5", 1e-26, false, 3 },
+    { "S1 mach y outer probe", "Block[{y = 2.^-34}, NIntegrate[If[x + y > 2, 0, 1], {x, 0, 2}, WorkingPrecision -> 20]]", "2 - 2^-34", 1e-12, false, 3 },
+    { "L1b GK xy", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {x, 0, 2}, {y, 0, 1}, WorkingPrecision -> 20, Method -> \"GaussKronrodRule\"]", "213/400", 1e-16, false, 3 },
+    { "L3b CC xy", "NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {x, 0, 2}, {y, 0, 1}, WorkingPrecision -> 20, Method -> \"ClenshawCurtisRule\"]", "213/400", 1e-16, false, 3 },
+    { "K5 explicit nested Abs xy", "NIntegrate[NIntegrate[Abs[x - y^2], {y, 0, 1}, WorkingPrecision -> 30], {x, 0, 1}, WorkingPrecision -> 30]", "11/30", 1e-26, false, 4 },
+    { "K6 explicit nested Abs yx", "NIntegrate[NIntegrate[Abs[x - y^2], {x, 0, 1}, WorkingPrecision -> 30], {y, 0, 1}, WorkingPrecision -> 30]", "11/30", 1e-26, false, 3 },
+    { "S2 mach param 3lev xyz", "NIntegrate[x y z If[x + y + z > 1.5, 0, 1], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, WorkingPrecision -> 30]", "23/1536", 1e-12, false, 3 },
+};
+
+static void test_issue_316(void) {
+    char buf[4096];
+    for (size_t i = 0; i < sizeof ni316_cases / sizeof ni316_cases[0]; i++) {
+        const Ni316Case* c = &ni316_cases[i];
+        snprintf(buf, sizeof buf, "{t316, r316} = AbsoluteTiming[Quiet[%s]]; "
+                 "{t316 < %g, NumberQ[r316] && %s < %.17g}", c->expr, c->secs,
+                 c->absolute ? "Abs[r316 - (TRUTH)]" : "Abs[r316/(TRUTH) - 1]", c->tol);
+        /* the truth substituted textually */
+        char q[4096];
+        const char* p = strstr(buf, "TRUTH");
+        snprintf(q, sizeof q, "%.*s%s%s", (int)(p - buf), buf, c->truth, p + 5);
+        char* s = eval_str(q);
+        if (strcmp(s, "{True, True}") != 0) {
+            char* d = eval_str("{t316, r316}");
+            fprintf(stderr, "  #316 %s: %s  (time, value) = %s\n", c->label, s, d);
+            free(d);
+        }
+        ASSERT_MSG(strcmp(s, "{True, True}") == 0, "#316 case %s", c->label);
+        free(s);
+    }
+    /* the semantics: a machine parameter at WorkingPrecision -> 20 */
+    ASSERT_REL("Block[{y = 2.^-34}, Quiet[NIntegrate[If[x + y > 2, 0, 1], {x, 0, 2}, "
+               "WorkingPrecision -> 20]]]", "2 - 2^-34", 1e-14);
+    ASSERT_EQ_STR("Precision[Block[{y = 2.^-34}, Quiet[NIntegrate[If[x + y > 2, 0, 1], "
+                  "{x, 0, 2}, WorkingPrecision -> 20]]]]", "MachinePrecision");
+    ASSERT_WARNS("Block[{y = 2.^-34}, NIntegrate[If[x + y > 2, 0, 1], {x, 0, 2}, "
+                 "WorkingPrecision -> 20]]");
+    ASSERT_FASTER("Block[{y = 2.^-34}, Quiet[NIntegrate[If[x + y > 2, 0, 1], {x, 0, 2}, "
+                  "WorkingPrecision -> 20]]]", 1.0);
+    /* a literal machine number; an arbitrary-precision one of 25 digits at 40 */
+    ASSERT_EQ_STR("Precision[Quiet[NIntegrate[Exp[0.3 x], {x, 0, 1}, WorkingPrecision -> 30]]]",
+                  "MachinePrecision");
+    ASSERT_WARNS("NIntegrate[Exp[0.3 x], {x, 0, 1}, WorkingPrecision -> 30]");
+    ASSERT_EQ_STR("Round[Precision[Quiet[NIntegrate[Exp[N[1/3, 25] x], {x, 0, 1}, "
+                  "WorkingPrecision -> 40]]]]", "25");
+    ASSERT_REL("Quiet[NIntegrate[Exp[N[1/3, 25] x], {x, 0, 1}, WorkingPrecision -> 40]]",
+               "3 (E^(1/3) - 1)", 1e-22);
+    /* inexact limits are their binary values, as N takes them: no lowering */
+    ASSERT_EQ_STR("Precision[NIntegrate[Exp[x], {x, 0, 1.5}, WorkingPrecision -> 30]]", "30.0");
+    ASSERT_SILENT("NIntegrate[Exp[x], {x, 0, 1.5}, WorkingPrecision -> 30]");
+    /* exact inputs: silent, at the WorkingPrecision */
+    ASSERT_SILENT("NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], {y, 0, 1}, "
+                  "{x, 0, 2}, WorkingPrecision -> 20, AccuracyGoal -> 3]");
+    /* an inner integral through a _?NumericQ function: its probes are machine */
+    EVAL_DISCARD("g316[y_?NumericQ] := NIntegrate[(9/10) x^2 y (3 - x - y) If[x + y > 2, 0, 1], "
+                 "{x, 0, 2}, WorkingPrecision -> 20]");
+    ASSERT_REL("NIntegrate[g316[y], {y, 0, 1}, WorkingPrecision -> 20]", "213/400", 1e-17);
+    ASSERT_FASTER("NIntegrate[g316[y], {y, 0, 1}, WorkingPrecision -> 20]", 3.0);
+    /* the fold: not across different options, not over a shared variable */
+    ASSERT_REL("NIntegrate[NIntegrate[x y If[x + y > 1, 0, 1], {y, 0, 1}, WorkingPrecision -> 20], "
+               "{x, 0, 1}]", "1/24", 1e-8);
+    ASSERT_REL("NIntegrate[NIntegrate[x, {x, 0, 1}], {x, 0, 2}]", "1", 1e-12);
+    ASSERT_REL("NIntegrate[x NIntegrate[y If[x + y > 1, 0, 1], {y, 0, 1}], {x, 0, 1}]",
+               "1/24", 1e-8);
+    /* a range of exact pieces, one worth nothing (8 s at WorkingPrecision -> 26) */
+    ASSERT_FASTER("NIntegrate[(1/2 + 2^-40) y If[1/2 + 2^-40 + y > 3/2, 0, 1], {y, 0, 1}, "
+                  "WorkingPrecision -> 26]", 1.0);
+    ASSERT_REL("NIntegrate[(1/2 + 2^-40) y If[1/2 + 2^-40 + y > 3/2, 0, 1], {y, 0, 1}, "
+               "WorkingPrecision -> 26]", "(1/2 + 2^-40) (1 - 2^-40)^2/2", 1e-23);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -683,6 +833,7 @@ int main(void) {
     TEST(test_reported);
     TEST(test_issue_271);
     TEST(test_issue_307);
+    TEST(test_issue_316);
 
     printf("All tests passed!\n");
     return 0;

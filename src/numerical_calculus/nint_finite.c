@@ -1149,7 +1149,7 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
      * NIntegrate::izero, as the integral may or may not be 0. */
     /* an integrand free of the variable (NIntegrate[0, ...]) is 0, no doubt */
     if (!ni_mentions(body, var)) ctx.zero_run = false;
-    if (best.have && ctx.zero_run && best.val == 0.0
+    if (best.have && ctx.zero_run && best.val == 0.0 && !o->cx->probe
         && (so.method == NI_AUTO || so.method == NI_GK)) {
         double reltol, abstol;
         ni_machine_tols(&so, &reltol, &abstol);

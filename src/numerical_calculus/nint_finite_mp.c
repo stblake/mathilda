@@ -1039,7 +1039,7 @@ static int ni_mpfr_endpoint_shift(NiCtx* ctx, double a, double b, const NiOpts* 
  * by a 16-point Gauss-Legendre rule (0 when a sample has no finite double
  * value): the magnitude that turns an AccuracyGoal into the MPFR rules'
  * relative tolerance (NiOpts.mp_abs_mag). */
-static double ni_mpfr_l1_probe(NiCtx* ctx, double a, double b) {
+double ni_mpfr_l1_probe(NiCtx* ctx, double a, double b) {
     static const double xg[8] = { 0.0950125098376374, 0.2816035507792589, 0.4580167776572274,
         0.6178762444026438, 0.7554044083550030, 0.8656312023878318, 0.9445750230732326,
         0.9894009349916499 };
@@ -1069,7 +1069,16 @@ static double ni_mpfr_l1_probe(NiCtx* ctx, double a, double b) {
  * d = (b - a) 10^-k, k = 1..8, from each end e: an end is taken as singular
  * when either grows by more than 10^2 over the eight decades (1/Sqrt[1 - x],
  * Log[x]/Sqrt[x], and also the bounded x^(1/3 + I/5) and Sqrt[x], whose
- * derivative is unbounded), or when a sample has no finite double value.  The
+ * derivative is unbounded), or when a sample has no finite double value.
+ * Also when the second difference quotient c_k = |f(e + 3d) - 2 f(e + 2d) +
+ * f(e + d)| / d^2 more than doubles at each of the decades k = 2..5 (above
+ * its rounding noise; a smooth end's c_k settles to |f''(e)|, and the first
+ * decade, whose points may straddle the integrand's own features, is not
+ * compared): x^(3/2) has a bounded derivative, but bisection towards it gains
+ * under a digit a level, and an iterated integral's outer integrand has
+ * exactly that behaviour where an inner breakpoint leaves the range
+ * (Integrate[Abs[x - y^2], {y, 0, 1}] ~ (4/3) x^(3/2) at x = 0): 1500
+ * samples, every one an inner integral, where tanh-sinh takes 160.  The
  * gate of the Automatic cascade's bisection stage: an end singularity is
  * tanh-sinh's case, and bisection towards one only reaches the strategy's goal
  * with digits short of the result's label.  The probe leaves the context's
@@ -1082,11 +1091,13 @@ static bool ni_mpfr_ends_smooth(NiCtx* ctx, double a, double b) {
     bool smooth = true;
     for (int side = -1; side <= 1 && smooth; side += 2) {
         double e = side > 0 ? a : b;
-        double v0 = 0.0, s0 = 0.0, vmax = 0.0, smax = 0.0;
+        double v0 = 0.0, s0 = 0.0, vmax = 0.0, smax = 0.0, cprev = 0.0;
+        int cgrow = 0;
         for (int k = 1; k <= 8 && smooth; k++) {
             double d = span * pow(10.0, -(double)k) * (side > 0 ? 1.0 : -1.0);
-            double _Complex f1, f2;
-            if (ni_probe_machine(ctx, e + d, &f1) <= 0 || ni_probe_machine(ctx, e + 2.0 * d, &f2) <= 0) {
+            double _Complex f1, f2, f3 = 0.0;
+            if (ni_probe_machine(ctx, e + d, &f1) <= 0 || ni_probe_machine(ctx, e + 2.0 * d, &f2) <= 0
+                || (k >= 2 && k <= 5 && ni_probe_machine(ctx, e + 3.0 * d, &f3) <= 0)) {
                 smooth = false; break;
             }
             double m = cabs(f1), sl = cabs(f2 - f1) / fabs(d);
@@ -1094,11 +1105,25 @@ static bool ni_mpfr_ends_smooth(NiCtx* ctx, double a, double b) {
             if (k == 1) { v0 = m; s0 = sl; }
             if (m > vmax) vmax = m;
             if (sl > smax) smax = sl;
+            if (k >= 2 && k <= 5) {
+                /* the second difference, counted above its rounding noise
+                 * only: the values' own and the abscissae's (e + 3 d rounded
+                 * at the scale of e, times the slope) */
+                double cu = cabs(f3 - 2.0 * f2 + f1) / (d * d);
+                double noise = 64.0 * DBL_EPSILON
+                             * (fmax(fmax(m, cabs(f2)), cabs(f3)) + sl * (fabs(e) + 3.0 * fabs(d)))
+                             / (d * d);
+                if (!isfinite(cu)) { smooth = false; break; }
+                if (!(cu > noise)) cu = 0.0;
+                if (k > 2 && cu > 0.0 && cu > 2.0 * cprev && cprev > 0.0) cgrow++;
+                cprev = cu;
+            }
         }
         /* relative growth only (scale-free); a zero first sample makes any
          * later nonzero one count as growth, which only declines the stage */
         if (smooth && vmax > 1e2 * fmax(v0, 1e-300)) smooth = false;
         if (smooth && smax > 1e2 * fmax(s0, 1e-300)) smooth = false;
+        if (smooth && cgrow == 3) smooth = false;
     }
     ctx->cx->sample_bits = sbits_saved;
     ctx->cx->beyond = beyond_saved;
@@ -1140,8 +1165,15 @@ bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o_in,
     double gr0 = ctx->gd_rate[0], gr1 = ctx->gd_rate[1];
     double gl0 = ctx->gd_L1[0], gl1 = ctx->gd_L1[1];
     double gx0 = ctx->gd_lost1[0], gx1 = ctx->gd_lost1[1];
+    /* Not for the inner integral of an iterated integral: it is computed at
+     * its own WorkingPrecision whatever the precision of the outer abscissa,
+     * so the guard's widened re-evaluations never agree past it and each deep
+     * node paid a ladder of inner integrals at up to 190 digits. */
+    bool inner_integral = ctx->body && ctx->body->type == EXPR_FUNCTION
+        && ctx->body->data.function.head->type == EXPR_SYMBOL
+        && ctx->body->data.function.head->data.symbol.name == SYM_NIntegrate;
     if (ctx->map_mode == NI_MAP_AFFINE && creal(ctx->x_scale) == 1.0
-        && creal(ctx->x_shift) == 0.0) {
+        && creal(ctx->x_shift) == 0.0 && !inner_integral) {
         ctx->gd_on = true; ctx->gd_a = am; ctx->gd_b = bm;
         /* The guard's raised-precision evaluations take the integrand as
          * given, not its prenumericalized copy (whose constants carry only
@@ -1261,10 +1293,27 @@ bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o_in,
             }
             mpfr_clears(gre, gim, (mpfr_ptr)0);
         }
-        if (!got)
-            conv = denint_tanhsinh_mpfr(ni_sample_mpfr, ctx, am, bm, bits,
-                                        ni_mpfr_reltol(o), ni_mpfr_levels(o),
-                                        re, im, abserr);
+        if (!got) {
+            /* A piece of a split range is run to the floor of the whole
+             * (NiOpts.mp_abs_floor) as an ABSOLUTE tolerance here too, not
+             * only as the relative one it becomes over the piece's L1
+             * estimate: next to a jump at the piece's end, the samples one
+             * rounding unit inside take the other side's value
+             * (If[x + y > 3/2, 0, 1] with x = 1/2 + 2^-40, at y one ulp past
+             * 1 - 2^-40, where x + y rounds back to 3/2), so the estimate of
+             * a piece worth nothing is that rounding junk, 10^-44, whose level
+             * differences are never a fraction of itself: tanh-sinh ran every
+             * level, 8 s for the piece, at WorkingPrecision -> 26 (not 24 or
+             * 30, where the rounding fell the other way). */
+            mpfr_t atol;
+            mpfr_init2(atol, 64);
+            if (o->mp_abs_floor > 0.0) mpfr_set_d(atol, o->mp_abs_floor, MPFR_RNDN);
+            conv = denint_tanhsinh_mpfr_abs(ni_sample_mpfr, ctx, am, bm, bits,
+                                            ni_mpfr_reltol(o),
+                                            o->mp_abs_floor > 0.0 ? atol : NULL,
+                                            ni_mpfr_levels(o), re, im, abserr);
+            mpfr_clear(atol);
+        }
         if (!conv && weak) {
             mpfr_t lre, lim;
             mpfr_init2(lre, bits); mpfr_init2(lim, bits);

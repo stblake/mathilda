@@ -157,7 +157,24 @@ typedef struct NiContext {
      * substitution, which would only move the divergence into an inner
      * call, is skipped. */
     bool   osc_divergent;
+    /* This call runs at WorkingPrecision (the MPFR rules): a machine-
+     * precision sample of its integrand is a probe (a detector, a scan, a
+     * golden-section point), not a value its result is made of
+     * (ni_eval_at raises g_ni_probe_depth around it). */
+    bool   wp;
+    /* This call is itself evaluated for such a probe of an enclosing
+     * WorkingPrecision integral: it runs at machine precision with the
+     * machine defaults, and spends nothing on refinements whose only purpose
+     * is a diagnostic (the all-zero refinement behind NIntegrate::izero). */
+    bool   probe;
 } NiContext;
+
+/* Nonzero while an integrand sample at machine precision is evaluated for a
+ * WorkingPrecision run (NiContext.wp): an NIntegrate entered then -- the
+ * inner integral of an iterated integral, an NIntegrate written in the
+ * integrand -- needs only a machine value (nint.c).  Registered with
+ * tc_register_unwind_counter. */
+extern int g_ni_probe_depth;
 
 /* Reasons a rule stopped short, in increasing order of specificity
  * (ni_note_fail keeps the highest). */
@@ -377,6 +394,17 @@ enum {
 #define NI_AUTO_OSC(o)  ((o)->method == NI_AUTO && !((o)->pp_off & NI_PP_NO_OSC))
 #define NI_AUTO_PAR(o)  ((o)->method == NI_AUTO && !((o)->pp_off & NI_PP_NO_EVENODD))
 #define NI_AUTO_PW(o)   ((o)->method == NI_AUTO && !((o)->pp_off & NI_PP_NO_PIECEWISE))
+/* The WorkingPrecision split of a range at the jumps and kinks of its
+ * piecewise heads, and the iterated integral's split of an outer axis at
+ * their projections, also under a named one-dimensional rule or strategy:
+ * the split is symbolic preprocessing of the range, the rule then integrates
+ * each smooth piece (the reference's piecewise subdivision applies to every
+ * rule).  Without it a named rule bisected towards each jump of every inner
+ * integral at 20 digits, and an iterated integral never finished. */
+#define NI_RULE_PW(o)   (((o)->method == NI_AUTO || (o)->method == NI_GK                \
+                          || (o)->method == NI_LOCALADAPT || (o)->method == NI_LK       \
+                          || (o)->method == NI_CC || (o)->method == NI_DE)              \
+                         && !((o)->pp_off & NI_PP_NO_PIECEWISE))
 
 
 typedef struct { bool have, conv; double _Complex val; double err; } NiAtt;
@@ -579,6 +607,9 @@ Expr* ni_finish_precision(Expr* out, const NiOpts* o);
 void ni_warn(const char* tag, const char* fmt, ...);
 Expr* ni_from_complex_d(double _Complex c);
 #ifdef USE_MPFR
+/* The L1 norm of the integrand over [a, b] at machine precision (a 16-point
+ * Gauss rule; 0 when a sample has no finite double value). */
+double ni_mpfr_l1_probe(NiCtx* ctx, double a, double b);
 Expr* ni_cap_precision(Expr* out, double noise_l2, long target_bits,
                                bool endpoint);
 #endif

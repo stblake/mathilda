@@ -248,6 +248,26 @@ static Expr* ni_run_contour_mpfr(NiCtx* ctx, NiBind* bind,
             }
     }
     double rel_goal = ni_mpfr_reltol(o), piece_max = 0.0;
+    /* The scale of the whole, before any piece runs: the machine L1
+     * estimates of every real piece.  The widest piece alone could not set
+     * it when it is worth nothing (the inner integral of an iterated one at
+     * x = 2 - 10^-10, If[x + y > 2, 0, 1] on y in [0, 1]: the wide piece past
+     * the jump is 0, the narrow one before it 10^-20), and then the zero
+     * piece, holding a rounding sliver of the other side's value at its end,
+     * ran to relative digits of that junk: 9 s an inner integral under the
+     * DoubleExponential rule. */
+    if (reorder) {
+        for (int i = 0; i < nnodes - 1; i++) {
+            double _Complex z0 = nodes[i], z1 = nodes[i + 1];
+            if (z0 == z1 || cimag(z0) != 0.0 || cimag(z1) != 0.0) continue;
+            double a = creal(z0) < creal(z1) ? creal(z0) : creal(z1);
+            double b = creal(z0) < creal(z1) ? creal(z1) : creal(z0);
+            ctx->x_scale = 1.0; ctx->x_shift = 0.0;
+            ctx->ep_lo = a; ctx->ep_hi = b;
+            double m = ni_mpfr_l1_probe(ctx, a, b);
+            if (isfinite(m)) piece_max += m;
+        }
+    }
     for (int ii = 0; ii < nnodes - 1 && ok; ii++) {
         int i = reorder ? order[ii] : ii;
         double _Complex z0 = nodes[i], z1 = nodes[i + 1];
