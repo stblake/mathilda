@@ -32,6 +32,7 @@
 #include "ds_ops.h"
 #include "pvec.h"
 #include "print_latex.h"
+#include "boxes.h"
 #include "linkedlist.h"
 #include "print.h"          /* expr_to_string, for fallback */
 #include "sym_names.h"
@@ -728,6 +729,104 @@ static void to_latex_prec(LBuf* b, const Expr* e, int ctx_prec) {
     lb_cat(b, "}");
 }
 
+/* Box strings are literal tokens, never TeX source. Do not use the input
+ * interpretation here: it can differ completely from the visible text. */
+static void render_box_token(LBuf* b, const char* token) {
+    for (const char* p = token; *p; p++) {
+        switch (*p) {
+            case '\\': lb_cat(b,"\\backslash{}"); break;
+            case '^': lb_cat(b,"\\text{\\textasciicircum{}}"); break;
+            case '~': lb_cat(b,"\\text{\\textasciitilde{}}"); break;
+            case ' ': lb_cat(b,"\\,"); break;
+            case '\n': case '\r': case '\t': lb_cat(b," "); break;
+            case '{': case '}': case '$': case '%': case '_': case '#': case '&':
+                lb_catf(b,"\\%c",*p); break;
+            default: lb_catf(b,"%c",*p); break;
+        }
+    }
+}
+
+static void render_box(LBuf* b, const Expr* e, unsigned depth) {
+    if (depth >= FORMAT_DEPTH_LIMIT) { lb_cat(b,"\\ldots"); return; }
+    if (e->type == EXPR_STRING) { render_box_token(b,e->data.string); return; }
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) {
+        to_latex_prec(b,e,0);
+        return;
+    }
+    const char* h = e->data.function.head->data.symbol.name;
+    Expr** a = e->data.function.args;
+    size_t n = e->data.function.arg_count;
+    depth++;
+    if (n && (h == SYM_TagBox || h == SYM_FormBox || !strcmp(h,"StyleBox") ||
+              !strcmp(h,"InterpretationBox") || !strcmp(h,"TooltipBox"))) {
+        render_box(b,a[0],depth);
+        return;
+    }
+    if (h == SYM_RowBox && n == 1 && head_is(a[0],SYM_List)) {
+        for (size_t i = 0; i < a[0]->data.function.arg_count; i++)
+            render_box(b,a[0]->data.function.args[i],depth);
+        return;
+    }
+    if (h == SYM_TemplateBox && n >= 2 && head_is(a[0],SYM_List)) {
+        for (size_t i = 2; i < n; i++) {
+            if ((!head_is(a[i],SYM_Rule) && !head_is(a[i],SYM_RuleDelayed)) ||
+                a[i]->data.function.arg_count != 2) continue;
+            Expr** opt = a[i]->data.function.args;
+            if (opt[0]->type != EXPR_SYMBOL || strcmp(opt[0]->data.symbol.name,"DisplayFunction")) continue;
+            Expr* body = box_fill_slots(opt[1],a[0]);
+            if (body) {
+                render_box(b,body,depth);
+                expr_free(body);
+                return;
+            }
+            break;
+        }
+        /* With no usable display rule, show the slots and never the code. */
+        bool row = a[1]->type == EXPR_STRING && !strcmp(a[1]->data.string,"RowDefault");
+        for (size_t i = 0; i < a[0]->data.function.arg_count; i++) {
+            Expr* item = a[0]->data.function.args[i];
+            if (i && !row) lb_cat(b,",");
+            render_box(b,item,depth);
+        }
+        return;
+    }
+    if ((h == SYM_FractionBox && n >= 2) || (h == SYM_SqrtBox && n)) {
+        lb_cat(b,h == SYM_FractionBox ? "\\frac{" : "\\sqrt{");
+        render_box(b,a[0],depth);
+        if (h == SYM_FractionBox) { lb_cat(b,"}{"); render_box(b,a[1],depth); }
+        lb_cat(b,"}");
+        return;
+    }
+    if (h == SYM_RadicalBox && n >= 2) {
+        lb_cat(b,"\\sqrt["); render_box(b,a[1],depth);
+        lb_cat(b,"]{"); render_box(b,a[0],depth); lb_cat(b,"}");
+        return;
+    }
+    bool sub = h == SYM_SubscriptBox || h == SYM_SubsuperscriptBox;
+    bool sup = h == SYM_SuperscriptBox || h == SYM_SubsuperscriptBox;
+    if ((sub || sup) && n >= 1u+sub+sup) {
+        lb_cat(b,"{"); render_box(b,a[0],depth); lb_cat(b,"}");
+        if (sub) { lb_cat(b,"_{"); render_box(b,a[1],depth); lb_cat(b,"}"); }
+        if (sup) { lb_cat(b,"^{"); render_box(b,a[1+sub],depth); lb_cat(b,"}"); }
+        return;
+    }
+    if (h == SYM_GridBox && n && head_is(a[0],SYM_List)) {
+        lb_cat(b,"\\begin{matrix}");
+        for (size_t i = 0; i < a[0]->data.function.arg_count; i++) {
+            Expr* row = a[0]->data.function.args[i];
+            if (!head_is(row,SYM_List)) continue;
+            if (i) lb_cat(b,"\\\\");
+            for (size_t j = 0; j < row->data.function.arg_count; j++) {
+                if (j) lb_cat(b,"&");
+                render_box(b,row->data.function.args[j],depth);
+            }
+        }
+        lb_cat(b,"\\end{matrix}");
+        return;
+    }
+    lb_cat(b,"\\square");
+}
+
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     if (!b->s || !e) return;
 
@@ -810,6 +909,18 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     const Expr* head = e->data.function.head;
     size_t argc = e->data.function.arg_count;
     const Expr** args = (const Expr**)e->data.function.args;
+
+    if (head->type == EXPR_SYMBOL && argc) {
+        const char* h = head->data.symbol.name;
+        if (!strcmp(h,"RawBoxes") || !strcmp(h,"DisplayForm")) {
+            render_box(b,args[0],0);
+            return;
+        }
+        if (!strcmp(h,"Interpretation") || !strcmp(h,"Tooltip")) {
+            to_latex_prec(b,args[0],ctx_prec);
+            return;
+        }
+    }
 
     /* ---- Derivatives (issue #238) ----
      * Derivative[1][f] is f', Derivative[1, 1][f] is f^{(1,1)}, and a call of
@@ -1509,6 +1620,9 @@ static int has_print_directive(const Expr* e) {
     const Expr* head = e->data.function.head;
     if (head && head->type == EXPR_SYMBOL) {
         const char* h = head->data.symbol.name;   /* interned: compare by pointer */
+        if ((!strcmp(h,"RawBoxes") || !strcmp(h,"DisplayForm")) && e->data.function.arg_count) return 0;
+        if ((!strcmp(h,"Interpretation") || !strcmp(h,"Tooltip")) && e->data.function.arg_count)
+            return has_print_directive(e->data.function.args[0]);
         if (h == SYM_InputForm || h == SYM_FullForm
             || h == SYM_TeXForm || h == SYM_NumberForm)
             return 1;

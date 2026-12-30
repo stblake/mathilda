@@ -1,4 +1,5 @@
 #include "info.h"
+#include "boxes.h"
 #include "symtab.h"
 
 void info_init(void) {
@@ -4447,10 +4448,12 @@ void info_init(void) {
     symtab_set_docstring("MakeBoxes",
         "MakeBoxes[expr, form] constructs boxes without evaluating expr.\n"
         "\tThe default form is StandardForm. TraditionalForm is also supported.\n"
+        "\t" BOX_KEEP_OPTION " -> True saves the held input until its boxes change.\n"
         "\ts /: MakeBoxes[..., form] := boxes defines a formatting rule for s.");
     symtab_set_docstring("ToBoxes",
         "ToBoxes[expr, form] evaluates expr and constructs boxes.\n"
-        "\tThe default is StandardForm. TraditionalForm returns a FormBox.");
+        "\tThe default is StandardForm. TraditionalForm returns a FormBox.\n"
+        "\t" BOX_KEEP_OPTION " -> True saves the evaluated value until its boxes change.");
     symtab_set_docstring("MakeExpression",
         "MakeExpression[boxes, form] reads boxes into HoldComplete[expr].\n"
         "\tThe default is StandardForm. TraditionalForm is also supported.");

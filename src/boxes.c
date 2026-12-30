@@ -1,6 +1,11 @@
 /* Box trees are ordinary expressions. Walk borrowed source nodes and return
- * owned trees. No part of an input expression is evaluated for layout. */
+ * owned trees. MakeBoxes always walks held input. */
 #include "boxes.h"
+#include "eval.h"
+#include "attr.h"
+#include "hash_digest.h"
+#include "ndarray.h"
+#include "numberform.h"
 #include "common.h"
 #include "context.h"
 #include "checked_alloc.h"
@@ -23,6 +28,8 @@ typedef struct {
     bool evaluated;
     unsigned rewrites;
     bool held;
+    bool evaluate_display;
+    const NumberFormCtx* numbers;
 } Layout;
 
 typedef struct {
@@ -242,6 +249,19 @@ static Expr* term_variable(Expr* e) {
     return first;
 }
 
+/* In TraditionalForm these wrappers sort like the visible token.
+ * A formatted number is a quoted string, unlike a bare numeric token. */
+static Expr* visible_term(Expr* e) {
+    if (e->type != EXPR_FUNCTION || !e->data.function.arg_count) return e;
+    Expr* first = e->data.function.args[0];
+    if (head_is(e,intern_symbol("Interpretation"))) return first;
+    if (head_is(e,intern_symbol("RawBoxes")) && first->type == EXPR_STRING &&
+        !(first->data.string[0] >= '0' && first->data.string[0] <= '9')) return first;
+    if ((head_is(e,SYM_NumberForm) || head_is(e,intern_symbol("PaddedForm")) ||
+         head_is(e,intern_symbol("Tooltip"))) && first->type == EXPR_SYMBOL) return first;
+    return e;
+}
+
 static bool display_term(Expr* e) {
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
     const char* h = e->data.function.head->data.symbol.name;
@@ -250,7 +270,9 @@ static bool display_term(Expr* e) {
            !strcmp(h,"SuperStar") || !strcmp(h,"Quantity") ||
            h == SYM_Style || h == SYM_Row || !strcmp(h,"Grid") || !strcmp(h,"Column") ||
            !strcmp(h,"Invisible") || !strcmp(h,"Superscript") ||
-           !strcmp(h,"MatrixForm") || !strcmp(h,"TableForm");
+           !strcmp(h,"MatrixForm") || !strcmp(h,"TableForm") ||
+           !strcmp(h,"RawBoxes") || (!strcmp(h,"DisplayForm") &&
+             e->data.function.arg_count && lb_is_box(e->data.function.args[0]));
 }
 
 static int term_order(const void* lhs, const void* rhs) {
@@ -258,8 +280,12 @@ static int term_order(const void* lhs, const void* rhs) {
     Expr* b = *(Expr* const*)rhs;
     bool ia = imag_factor(a), ib = imag_factor(b);
     if (ia != ib) return ia ? 1 : -1;
-    a = monomial(a);
-    b = monomial(b);
+    a = visible_term(monomial(a));
+    b = visible_term(monomial(b));
+    if (a->type == EXPR_STRING && b->type == EXPR_SYMBOL)
+        return strcmp(a->data.string,b->data.symbol.name);
+    if (b->type == EXPR_STRING && a->type == EXPR_SYMBOL)
+        return strcmp(a->data.symbol.name,b->data.string);
     bool na = expr_is_numeric_like(a) || head_is(a,SYM_C);
     bool nb = expr_is_numeric_like(b) || head_is(b,SYM_C);
     if (na != nb) return na ? 1 : -1;
@@ -662,7 +688,14 @@ static int open_precedence(Layout* l, Expr* e);
 
 static Expr* factor_row(Layout* l, Factors* factors, int prec, bool minus) {
     size_t n = factors->n;
-    if (!n) { free(factors->v); return text("1"); }
+    if (!n) {
+        free(factors->v);
+        if (!l->numbers) return text("1");
+        Expr* one = expr_new_integer(1);
+        Expr* result = walk(l,one,NULL);
+        expr_free(one);
+        return result;
+    }
     Expr** v = mth_xmalloc((2*n-1)*sizeof(*v));
     for (size_t i = 0; i < n; i++) {
         if (i) v[2*i-1] = text(" ");
@@ -968,7 +1001,13 @@ static bool square_brackets(Expr* name) {
 }
 
 static bool decorated_name(Expr* name, Expr* fn) {
-    return (head_is(name,SYM_Style) && head_is(fn,intern_symbol("StyleBox"))) ||
+    if (head_is(name,intern_symbol("RawBoxes")) || head_is(name,intern_symbol("Interpretation"))) {
+        Expr* token = visible_term(name);
+        return token->type == EXPR_SYMBOL || token->type == EXPR_STRING;
+    }
+    return head_is(name,SYM_NumberForm) ||
+           head_is(name,intern_symbol("PaddedForm")) || head_is(name,intern_symbol("DisplayForm")) ||
+           (head_is(name,SYM_Style) && head_is(fn,intern_symbol("StyleBox"))) ||
            head_is(fn,SYM_OverscriptBox) || head_is(fn,intern_symbol("UnderscriptBox")) ||
            head_is(fn,intern_symbol("UnderoverscriptBox")) || head_is(name,intern_symbol("SuperStar"));
 }
@@ -1777,7 +1816,124 @@ static Expr* inactive_iterator(Layout* l, Expr* name, Expr* body, Expr* range) {
     return BOX(SYM_TemplateBox,items,text("InactiveSum"),show,read,option("SyntaxForm",expr_new_symbol(SYM_Sum)));
 }
 
+/* A template is data. Substitute slots under literal box constructors,
+ * without evaluating the function, its arguments or any symbol values. */
+static Expr* fill_box(Expr* e, Expr** slots, size_t n, unsigned depth) {
+    MTH_STACK_CHECK();
+    if (depth >= FORMAT_DEPTH_LIMIT) return NULL;
+    if (e->type == EXPR_STRING) return expr_copy(e);
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* h = e->data.function.head->data.symbol.name;
+    Expr** args = e->data.function.args;
+    size_t count = e->data.function.arg_count;
+    if (h == SYM_Slot && count == 1 && args[0]->type == EXPR_INTEGER) {
+        int64_t k = args[0]->data.integer;
+        return k > 0 && (uint64_t)k <= n ? expr_copy(slots[k-1]) : NULL;
+    }
+    if (h != SYM_List && h != SYM_RowBox && h != SYM_FractionBox && h != SYM_SqrtBox &&
+        h != SYM_SuperscriptBox && h != SYM_SubscriptBox && h != SYM_SubsuperscriptBox &&
+        h != SYM_RadicalBox && h != SYM_OverscriptBox && strcmp(h,"UnderscriptBox") &&
+        strcmp(h,"UnderoverscriptBox")) return NULL;
+    Expr** v = count ? mth_xmalloc(count*sizeof(*v)) : NULL;
+    for (size_t i = 0; i < count; i++) {
+        v[i] = fill_box(args[i],slots,n,depth+1);
+        if (!v[i]) {
+            while (i) expr_free(v[--i]);
+            free(v);
+            return NULL;
+        }
+    }
+    Expr* result = node(h,v,count);
+    free(v);
+    return result;
+}
+
+Expr* box_fill_slots(Expr* fn, Expr* list) {
+    if (!head_is(list,SYM_List) || !head_is(fn,SYM_Function) || fn->data.function.arg_count != 1) return NULL;
+    return fill_box(fn->data.function.args[0],list->data.function.args,list->data.function.arg_count,0);
+}
+
+/* Interpretation holds both arguments. Only ToBoxes needs to evaluate
+ * the display, and the semantic value never participates in layout. */
+static Expr* interpretation_boxes(Layout* l, Expr* display, Expr* value) {
+    Expr* shown = l->evaluate_display ? evaluate(display) : expr_copy(display);
+    Expr* boxes;
+    if (head_is(shown,intern_symbol("Interpretation")))
+        boxes = call(l,shown->data.function.head,shown->data.function.args,
+                     shown->data.function.arg_count,print_expr_precedence(shown));
+    else boxes = walk(l,shown,0);
+    expr_free(shown);
+    return BOX("InterpretationBox",boxes,expr_copy(value));
+}
+
+static Expr* tooltip_boxes(Layout* l, Expr** a, size_t n) {
+    for (size_t i = 2; i < n; i++)
+        if (!head_is(a[i],SYM_Rule) && !head_is(a[i],SYM_RuleDelayed)) return NULL;
+    Expr* tip = n == 1 ? a[0] : a[1];
+    Expr* base = walk(l,a[0],0);
+    size_t count = n == 1 ? 2 : n;
+    Expr** v = mth_xmalloc((count+1)*sizeof(*v));
+    v[0] = base;
+    v[1] = n == 1 ? expr_copy(base) : walk(l,tip,0);
+    for (size_t i = 2; i < n; i++) v[i] = expr_copy(a[i]);
+    if (tip->type == EXPR_STRING) v[count++] = option("TooltipStyle",text("TextStyling"));
+    Expr* display = node("TooltipBox",v,count);
+    free(v);
+    Expr* annotation = BOX("Annotation",box_slot(1),expr_copy(tip),text("Tooltip"));
+    return BOX(SYM_TagBox,display,BOX(SYM_Function,annotation));
+}
+
+static Expr* quoted_digits(const char* s) {
+    Expr* str = text(s);
+    Expr* result = atom(str);
+    expr_free(str);
+    return result;
+}
+
+static Expr* number_box(Expr* e, const NumberFormCtx* ctx) {
+    long exponent = 0;
+    char* digits = numberform_box_digits(e,ctx,&exponent);
+    if (!digits) return atom(e);
+    Expr* mantissa = quoted_digits(digits);
+    free(digits);
+    if (exponent) {
+        char power[32];
+        snprintf(power,sizeof power,"%ld",exponent);
+        mantissa = ROW(mantissa,!strcmp(ctx->mult,"*") ? glyph("Times") : text(ctx->mult),BOX(SYM_SuperscriptBox,text("10"),quoted_digits(power)));
+    }
+    Expr* styled = BOX("StyleBox",mantissa,option("ShowStringCharacters",expr_new_symbol(SYM_False)));
+    Expr* edit = expr_is_integer_like(e) ? option("Editable",expr_new_symbol(SYM_False))
+                                         : option("AutoDelete",expr_new_symbol(SYM_True));
+    return BOX("InterpretationBox",styled,expr_copy(e),edit);
+}
+
+static Expr* number_form(Layout* l, Expr* form) {
+    NumberFormCtx ctx;
+    if (!numberform_box_ctx(form,&ctx)) return NULL;
+    Layout inner = *l;
+    inner.numbers = &ctx;
+    Expr** args = form->data.function.args;
+    Expr* tag = expr_copy(form->data.function.head);
+    if (form->data.function.arg_count > 1) {
+        expr_free(tag);
+        Expr* spec = expr_unshare(expr_copy(form));
+        expr_free(spec->data.function.args[0]);
+        spec->data.function.args[0] = box_slot(1);
+        tag = BOX(SYM_Function,spec);
+    }
+    return BOX(SYM_TagBox,walk(&inner,args[0],NULL),tag);
+}
+
 static Expr* function_box(Layout* l, Expr* e, int prec) {
+    /* An outer hold must not turn formatting into an evaluation of a
+     * nested Interpretation display. Leave ordinary layout rules alone. */
+    Layout inner;
+    if (l->evaluate_display && !head_is(e,intern_symbol("Interpretation")) &&
+        (call_head_attributes(e) & (ATTR_HOLDALL | ATTR_HOLDALLCOMPLETE))) {
+        inner = *l;
+        inner.evaluate_display = false;
+        l = &inner;
+    }
     Expr* head = e->data.function.head;
     Expr** a = e->data.function.args;
     size_t n = e->data.function.arg_count;
@@ -1791,6 +1947,22 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
         return call(l, head, a, n, prec);
     }
     const char* h = head->data.symbol.name;
+    if (n && (h == SYM_NumberForm || !strcmp(h,"PaddedForm"))) {
+        Expr* formatted = number_form(l,e);
+        if (formatted) return formatted;
+    }
+    if (n >= 2 && !strcmp(h,"Interpretation")) {
+        size_t i = 2;
+        while (i < n && (head_is(a[i],SYM_Rule) || head_is(a[i],SYM_RuleDelayed))) i++;
+        if (i == n) return interpretation_boxes(l,a[0],a[1]);
+    }
+    if (n && !strcmp(h,"Tooltip")) {
+        Expr* tooltip = tooltip_boxes(l,a,n);
+        if (tooltip) return tooltip;
+    }
+    if (n == 1 && !strcmp(h,"RawBoxes")) return expr_copy(a[0]);
+    if (n == 1 && !strcmp(h,"DisplayForm"))
+        return BOX(SYM_TagBox,lb_is_box(a[0]) ? expr_copy(a[0]) : walk(l,a[0],0),expr_new_symbol(h));
     if (n && (!strcmp(h,"MatrixForm") || !strcmp(h,"TableForm"))) {
         Expr* layout = display_form(l,h,a,n);
         if (layout) return layout;
@@ -1852,6 +2024,12 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
     if (h == SYM_Plus && l->traditional && !l->held && n > 1) {
         Expr** terms = mth_xmalloc(n*sizeof(*terms));
         memcpy(terms,a,n*sizeof(*terms));
+        bool numeric = true;
+        for (size_t i = 0; i < n; i++) numeric &= expr_is_numeric_like(a[i]);
+        if (numeric) {
+            free(terms);
+            return sum(l,a,n,prec);
+        }
         if (n == 2 && negative_term(terms[0]) != negative_term(terms[1])) {
             if (negative_term(terms[0])) { terms[0] = a[1]; terms[1] = a[0]; }
         } else qsort(terms,n,sizeof(*terms),term_order);
@@ -1911,10 +2089,14 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
         if (h == SYM_Transpose || h == SYM_ConjugateTranspose || (l->traditional && h == SYM_Conjugate))
             return BOX(SYM_TemplateBox, BOX(SYM_List,operand(l,a[0],h,prec,0)), text(h),
                        BOX(SYM_Rule,expr_new_symbol(SYM_SyntaxForm),expr_new_symbol(SYM_SuperscriptBox)));
-        if (h == SYM_CubeRoot)
-            return BOX(SYM_RadicalBox,walk(l,a[0],0),text("3"),
+        if (h == SYM_CubeRoot) {
+            Expr* three = expr_new_integer(3);
+            Expr* index = walk(l,three,NULL);
+            expr_free(three);
+            return BOX(SYM_RadicalBox,walk(l,a[0],0),index,
                        BOX(SYM_Rule,expr_new_symbol("SurdForm"),expr_new_symbol("True")),
                        BOX(SYM_Rule,expr_new_symbol(SYM_MultilineFunction),expr_new_symbol(SYM_None)));
+        }
     }
     if (n == 2 && (h == SYM_Put || h == SYM_PutAppend)) {
         /* Keep the file expression held even if its display loses syntax. */
@@ -1944,7 +2126,7 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
         held.held = true;
         return BOX(SYM_TagBox,walk(&held,a[0],0),expr_new_symbol(SYM_HoldForm));
     }
-    if ((h == SYM_Slot || h == SYM_SlotSequence) && n == 1 && a[0]->type == EXPR_INTEGER) {
+    if (!l->numbers && (h == SYM_Slot || h == SYM_SlotSequence) && n == 1 && a[0]->type == EXPR_INTEGER) {
         char buf[32];
         snprintf(buf, sizeof(buf), h == SYM_Slot ? "#%lld" : "##%lld", (long long)a[0]->data.integer);
         return text(buf);
@@ -2147,13 +2329,16 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
         }
     }
     int prec = box_precedence(e);
-    Expr* b = e->type == EXPR_FUNCTION ? function_box(l, e, prec) : atom(e);
+    Expr* b = e->type == EXPR_FUNCTION ? function_box(l,e,prec) :
+              l->numbers ? number_box(e,l->numbers) : atom(e);
     /* Wrap the complete tag or style, using the visible content for
      * grouping. A held, unrecognized directive still prints as a call. */
     Expr* visible = b;
     while (parent && e->type == EXPR_FUNCTION && e->data.function.arg_count &&
            visible->type == EXPR_FUNCTION && visible->data.function.arg_count &&
-           ((head_is(e,SYM_HoldForm) && head_is(visible,SYM_TagBox)) ||
+           (((head_is(e,SYM_HoldForm) || head_is(e,SYM_NumberForm) ||
+                        head_is(e,intern_symbol("PaddedForm")) || head_is(e,intern_symbol("DisplayForm"))) &&
+                       head_is(visible,SYM_TagBox)) ||
                       ((head_is(e,SYM_Style) || head_is(e,intern_symbol("Invisible"))) &&
                        head_is(visible,intern_symbol("StyleBox"))))) {
         e = e->data.function.args[0];
@@ -2162,11 +2347,24 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
     }
     if (visible != b && head_is(visible,SYM_FractionBox) && head_is(b,intern_symbol("StyleBox")))
         return b;
+    if (parent && head_is(e,intern_symbol("Interpretation")) &&
+        head_is(visible,intern_symbol("InterpretationBox")) && e->data.function.arg_count >= 2) {
+        Expr* display = e->data.function.args[0];
+        return needs_parentheses(l,display,box_precedence(display),parent) ? group(b) : b;
+    }
     if (parent && (parent->head == SYM_PatternTest || parent->head == SYM_Unset) &&
         head_is(visible,SYM_RowBox) && prec == 9500 && e->type == EXPR_FUNCTION) return group(b);
     bool script_base = parent && (parent->head == SYM_Power || parent->head == SYM_Conjugate ||
                         parent->head == SYM_Transpose || parent->head == SYM_ConjugateTranspose ||
                         parent->head == SYM_SuperscriptBox);
+    if (parent && head_is(e,intern_symbol("Tooltip")) && head_is(visible,SYM_TagBox) &&
+        (!parent->head || parent->head == SYM_Part || parent->head == SYM_PatternTest ||
+         parent->head == SYM_Unset)) return group(b);
+    if (parent && (head_is(e,intern_symbol("RawBoxes")) || lb_is_box(e))) {
+        if (script_base && (head_is(visible,SYM_FractionBox) || head_is(visible,SYM_SuperscriptBox)))
+            return group(b);
+        if (head_is(visible,SYM_RowBox) && parent->precedence >= 4500) return group(b);
+    }
     /* A script on the function name, as in log_b^n(x), leaves the
      * application free of an outer exponent. */
     if (parent && parent->head != SYM_Unset && parent->head != SYM_PatternTest &&
@@ -2194,14 +2392,159 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
     return needs_parentheses(l, e, prec, parent) ? group(b) : b;
 }
 
-static Expr* layout(Expr* request, bool evaluated) {
-    size_t n = request->data.function.arg_count;
-    if (n != 1 && n != 2) {
-        const char* name = evaluated ? "ToBoxes" : "MakeBoxes";
-        mth_message(name, "argt", "%s called with %zu arguments; 1 or 2 arguments are expected.", name, n);
+/* A second copy of the boxes would also be edited by ReplaceAll. Instead
+ * record a portable digest of both trees and the form. This is an edit
+ * detector only. It does not authenticate the source of a box. */
+typedef struct {
+    uint8_t* data;
+    size_t len;
+    size_t cap;
+} BoxBytes;
+
+static bool box_bytes(BoxBytes* b, const void* p, size_t n) {
+    if (n > SIZE_MAX - b->len) return false;
+    size_t end = b->len+n;
+    if (end > b->cap) {
+        size_t cap = b->cap ? b->cap : 256;
+        while (cap < end && cap <= SIZE_MAX/2) cap *= 2;
+        b->cap = cap < end ? end : cap;
+        b->data = mth_xrealloc(b->data,b->cap);
+    }
+    memcpy(b->data+b->len,p,n);
+    b->len = end;
+    return true;
+}
+
+static bool box_word(BoxBytes* b, uint64_t u) {
+    uint8_t bytes[8];
+    for (int i = 7; i >= 0; i--, u >>= 8) bytes[i] = (uint8_t)u;
+    return box_bytes(b,bytes,8);
+}
+
+static bool box_bigint(BoxBytes* b, const mpz_t z) {
+    char* s = mpz_get_str(NULL,10,z);
+    if (!s) return false;
+    bool ok = box_bytes(b,s,strlen(s)+1);
+    mth_gmp_str_free(s);
+    return ok;
+}
+
+/* Version 1 uses one-byte type tags, NUL-terminated UTF-8 or decimal
+ * integers, and big-endian 64-bit words. Never print or evaluate a node. */
+static bool box_encode(BoxBytes* b, Expr* e) {
+    MTH_STACK_CHECK();
+    switch (e->type) {
+    case EXPR_FUNCTION:
+        if (!box_bytes(b,"F",1) || !box_word(b,e->data.function.arg_count) ||
+            !box_encode(b,e->data.function.head)) return false;
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!box_encode(b,e->data.function.args[i])) return false;
+        return true;
+    case EXPR_SYMBOL:
+        return box_bytes(b,"S",1) && box_bytes(b,e->data.symbol.name,strlen(e->data.symbol.name)+1);
+    case EXPR_STRING:
+        return box_bytes(b,"T",1) && box_bytes(b,e->data.string,strlen(e->data.string)+1);
+    case EXPR_INTEGER: {
+        char s[32];
+        snprintf(s,sizeof s,"%lld",(long long)e->data.integer);
+        return box_bytes(b,"I",1) && box_bytes(b,s,strlen(s)+1);
+    }
+    case EXPR_BIGINT:
+        return box_bytes(b,"I",1) && box_bigint(b,e->data.bigint);
+    case EXPR_REAL: {
+        uint64_t bits;
+        if (sizeof bits != sizeof e->data.real) return false;
+        memcpy(&bits,&e->data.real,sizeof bits);
+        return box_bytes(b,"R",1) && box_word(b,bits);
+    }
+#ifdef USE_MPFR
+    case EXPR_MPFR: {
+        if (!mpfr_number_p(e->data.mpfr)) return false;
+        mpz_t m;
+        mpz_init(m);
+        mpfr_exp_t exp = mpfr_get_z_2exp(m,e->data.mpfr);
+        bool ok = box_bytes(b,mpfr_signbit(e->data.mpfr) ? "m" : "M",1) &&
+                  box_word(b,(uint64_t)mpfr_get_prec(e->data.mpfr)) &&
+                  box_word(b,mpz_sgn(m) ? (uint64_t)exp : 0) && box_bigint(b,m);
+        mpz_clear(m);
+        return ok;
+    }
+#endif
+    case EXPR_NDARRAY: {
+        if (!is_packed_list(e)) return false;
+        Expr* list = ndarray_to_nested_list(e);
+        bool ok = list && box_encode(b,list);
+        expr_free(list);
+        return ok;
+    }
+    default:
+        return false;  /* Opaque and mutable objects have no stable encoding. */
+    }
+}
+
+bool box_fingerprint(Expr* visible, Expr* source, bool traditional, char out[65]) {
+    BoxBytes b = {0};
+    uint8_t digest[HASH_DIGEST_MAX];
+    bool ok = box_bytes(&b,traditional ? "B1T" : "B1S",3) &&
+              box_encode(&b,visible) && box_encode(&b,source) &&
+              hash_digest("SHA256",b.data,b.len,digest) == 32;
+    free(b.data);
+    if (!ok) return false;
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        out[2*i] = hex[digest[i] >> 4];
+        out[2*i+1] = hex[digest[i] & 15];
+    }
+    out[64] = 0;
+    return true;
+}
+
+static Expr* with_original(Expr* visible, Expr* original, bool traditional, const char* name) {
+    char fingerprint[65];
+    if (!box_fingerprint(visible,original,traditional,fingerprint)) {
+        mth_message(name,"boxfmt","Cannot preserve an expression containing an unsupported object.");
+        expr_free(visible);
         return NULL;
     }
+    Expr* data = BOX("InterpretationBox",visible,expr_copy(original),
+                     option("AutoDelete",expr_new_symbol(SYM_True)));
+    return BOX(SYM_TagBox,data,BOX(BOX_ORIGINAL_TAG,text(fingerprint)));
+}
+
+static Expr* preservation_setting(Expr* rule) {
+    if ((!head_is(rule,SYM_Rule) && !head_is(rule,SYM_RuleDelayed)) ||
+        rule->data.function.arg_count != 2 ||
+        !symbol_named(rule->data.function.args[0],BOX_KEEP_OPTION)) return NULL;
+    return rule->data.function.args[1];
+}
+
+bool boxes_handles_layout(Expr* call) {
+    size_t n = call->data.function.arg_count;
+    Expr** a = call->data.function.args;
+    if ((n == 2 || n == 3) && preservation_setting(a[n-1])) n--;
+    return n == 1 || (n == 2 && (symbol_named(a[1],SYM_StandardForm) ||
+                                 symbol_named(a[1],SYM_TraditionalForm)));
+}
+
+static Expr* layout(Expr* request, bool evaluated) {
+    const char* name = evaluated ? "ToBoxes" : "MakeBoxes";
+    size_t n = request->data.function.arg_count;
     Expr** a = request->data.function.args;
+    Expr* setting = n == 2 || n == 3 ? preservation_setting(a[n-1]) : NULL;
+    if (setting) n--;
+    if (n != 1 && n != 2) {
+        mth_message(name, "argt", "%s expects an expression, an optional form and an optional setting.", name);
+        return NULL;
+    }
+    if (!setting) {
+        Expr* opts = symtab_get_options(name);
+        if (opts && list_size(opts,1)) setting = preservation_setting(opts->data.function.args[0]);
+    }
+    bool preserve = symbol_named(setting,SYM_True);
+    if (setting && !preserve && !symbol_named(setting,SYM_False)) {
+        mth_message(name, "opttf", "Expected True or False for " BOX_KEEP_OPTION ".");
+        return NULL;
+    }
     const char* form = n == 1 ? SYM_StandardForm :
         a[1]->type == EXPR_SYMBOL ? a[1]->data.symbol.name : NULL;
     if (form != SYM_StandardForm && form != SYM_TraditionalForm) {
@@ -2209,8 +2552,12 @@ static Expr* layout(Expr* request, bool evaluated) {
                     "Expected StandardForm or TraditionalForm as the box format.");
         return NULL;
     }
-    Layout l = {form, form == SYM_TraditionalForm, evaluated, 0, false};
+    Layout l = {form, form == SYM_TraditionalForm, evaluated, 0, false, evaluated, NULL};
     Expr* b = walk(&l, a[0], 0);
+    if (preserve) {
+        b = with_original(b,a[0],l.traditional,name);
+        if (!b) return NULL;
+    }
     return evaluated && l.traditional ? BOX(SYM_FormBox, b, expr_new_symbol(form)) : b;
 }
 
@@ -2224,13 +2571,14 @@ Expr* builtin_makeexpression(Expr* call) {
     if (n == 2 && a[1]->type != EXPR_SYMBOL) return NULL;
     const char* form = n == 2 ? a[1]->data.symbol.name : SYM_StandardForm;
     if (form != SYM_StandardForm && form != SYM_TraditionalForm) return NULL;
-    /* A tagged grid cannot be the upper mark of an OverscriptBox.
+    /* A formatted tag cannot be the upper mark of an OverscriptBox.
      * The diagnostic retains the script and the parsed base. */
     if (head_is(a[0],SYM_OverscriptBox) && a[0]->data.function.arg_count == 2) {
         Expr** pair = a[0]->data.function.args;
         if (head_is(pair[1],SYM_TagBox) && pair[1]->data.function.arg_count >= 2) {
             Expr* layout = pair[1]->data.function.args[0];
-            if (head_is(layout,SYM_GridBox) ||
+            if (head_is(pair[1]->data.function.args[1],SYM_Function) ||
+                head_is(layout,SYM_GridBox) || head_is(layout,SYM_SuperscriptBox) ||
                 (head_is(layout,SYM_RowBox) && layout->data.function.arg_count == 1 &&
                  list_size(layout->data.function.args[0],5) &&
                  head_is(layout->data.function.args[0]->data.function.args[2],SYM_GridBox))) {
@@ -2239,7 +2587,8 @@ Expr* builtin_makeexpression(Expr* call) {
             }
         }
     }
-    Expr* result = lb_read_boxes(a[0], form, false);
-    if (!result) return BOX(SYM_ErrorBox, BOX(SYM_ErrorBox, expr_copy(a[0])));
+    Expr* diagnostic = NULL;
+    Expr* result = lb_read_boxes_checked(a[0],form,false,&diagnostic);
+    if (!result) return BOX(SYM_ErrorBox,diagnostic);
     return BOX(SYM_HoldComplete, result);
 }

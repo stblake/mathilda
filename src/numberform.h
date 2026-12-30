@@ -32,6 +32,7 @@ typedef struct NumberFormCtx {
     long n;        /* requested significant digits; -1 ⇒ default_print_precision */
     long f;        /* fractional-digit count for {n,f}; -1 if absent */
     bool have_f;
+    bool box_mode;
 
     /* options (resolved) */
     const char* sign_neg;   /* NumberSigns[[1]] */
@@ -84,6 +85,10 @@ bool numberform_build_ctx(const Expr* res, NumberFormCtx* ctx);
 bool numberform_render_number(const Expr* e, const NumberFormCtx* ctx);
 
 /* Register NumberForm and Row (builtins, attributes, docstrings). */
+/* Layout uses the same decimal manipulation as text. The caller owns
+ * the returned mantissa. A nonzero exponent is typeset separately. */
+bool numberform_box_ctx(const Expr* form, NumberFormCtx* ctx);
+char* numberform_box_digits(const Expr* e, const NumberFormCtx* ctx, long* exponent);
 void numberform_init(void);
 
 #endif /* NUMBERFORM_H */

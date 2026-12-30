@@ -1789,13 +1789,15 @@ bool box_extend_row(Expr** left, const char* h, Expr* right) {
     return compare && fold_into_inequality(left,h,right);
 }
 
-/* A RowBox infix must occupy one complete token. Reuse the Pratt
+/* A RowBox operator must occupy one complete token. Reuse the Pratt
  * parser's operator definitions and association, even for named glyphs. */
 const char* box_operator(const char* token, int* prec, bool* right) {
     OperatorDef op = get_operator(token);
     if (!op.head_name || op.len <= 0 || (size_t)op.len != strlen(token)) return NULL;
     const char* h = intern_symbol(op.head_name);
-    if (!box_has_infix(h)) return NULL;
+    if (!box_has_infix(h) && op.type != OP_PREFIX && op.type != OP_POSTFIX &&
+        op.type != OP_FACTORIAL && op.type != OP_FACTORIAL2 && op.type != OP_FUNCTION)
+        return NULL;
     *prec = op.prec;
     *right = op.right_assoc;
     return h;

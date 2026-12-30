@@ -1,9 +1,11 @@
 /* Box layout and syntax, without a notebook front end. */
 #include "core.h"
+#include "boxes.h"
 #include "eval.h"
 #include "expr.h"
 #include "parse.h"
 #include "print.h"
+#include "print_latex.h"
 #include "symtab.h"
 #include "test_utils.h"
 
@@ -334,11 +336,435 @@ static void traditional_notation(void) {
     assert_eval_leak_free("MakeExpression[MakeBoxes[ForAll[x,x>0,x<1]]]");
 }
 
+static void interpretation_reading(void) {
+    assert_eval_eq("hits=0; effect=0; ib=MakeBoxes[Interpretation[++hits,++effect]];"
+                   "{hits,effect}", "{0, 0}", 0);
+    assert_eval_eq("ToBoxes[Hold[Interpretation[++hits,++effect]]];"
+                   "ToBoxes[HoldComplete[Interpretation[++hits,++effect]]];"
+                   "ToBoxes[HoldForm[Interpretation[++hits,++effect]]];"
+                   "{hits,effect}", "{0, 0}", 0);
+    assert_eval_eq("ib=ToBoxes[Interpretation[++hits,++effect]]; {hits,effect}", "{1, 0}", 0);
+    assert_eval_eq("MakeExpression[ib] === HoldComplete[++effect]", "True", 0);
+    assert_eval_eq("ToExpression[ib,StandardForm,HoldComplete] === HoldComplete[++effect]", "True", 0);
+    assert_eval_eq("effect", "0", 0);
+    assert_eval_eq("ToExpression[ib,StandardForm];effect", "1", 0);
+    assert_eval_eq("MakeExpression[InterpretationBox[\"x\",MatrixForm[{{a}}]]] === "
+                   "HoldComplete[{{a}}]", "True", 0);
+    assert_eval_eq("MakeBoxes[Interpretation[a+b,y]^2][[1,1,1]]", "\"(\"", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Tooltip[x,\"help\"]]] === "
+                   "HoldComplete[Tooltip[x,\"help\",TooltipStyle->\"TextStyling\"]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Tooltip[x]]] === HoldComplete[Tooltip[x]]","True",0);
+    assert_eval_eq("MakeExpression[MakeBoxes[RawBoxes[FractionBox[\"a\",\"b\"]]]] === "
+                   "HoldComplete[a/b]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[DisplayForm[SuperscriptBox[\"x\",\"2\"]]]] === "
+                   "HoldComplete[x^2]", "True", 0);
+    assert_eval_eq("MakeBoxes[DisplayForm[RowBox[{\"x\",\"+\",\"y\"}]]^2][[1,1,1]]", "\"(\"", 0);
+    assert_eval_eq("MakeExpression[TooltipBox[\"x\",7]] === HoldComplete[Tooltip[x,7]]","True",0);
+    assert_eval_eq("MakeExpression[InterpretationBox[\"x\",Style[u,Bold]]] === "
+                   "HoldComplete[Style[u,Bold]]","True",0);
+    assert_eval_eq("MakeExpression[MakeBoxes[NumberForm[CubeRoot[x],3]]] === "
+                   "HoldComplete[Surd[x,3]]","True",0);
+    assert_eval_eq("Quiet[ToExpression[DynamicBox[\"x\"],StandardForm]]", "$Failed",0);
+    assert_eval_leak_free("ToBoxes[Interpretation[1+1,2+3],TraditionalForm]");
+    assert_eval_leak_free("MakeExpression[MakeBoxes[Tooltip[Style[f[x],Bold],1+2]]]");
+}
+
+static void template_reading(void) {
+    assert_eval_eq("MakeExpression[TemplateBox[{\"x\",\"y\"},\"trialPair\"]] === "
+                   "HoldComplete[trialPair[x,y]]", "True", 0);
+    assert_eval_eq("MakeExpression[TemplateBox[{\"x\",\"y\"},\"pair\","
+                   "InterpretationFunction->(RowBox[{\"v\",\"[\",#2,\",\",#1,\"]\"}]&)]] === "
+                   "HoldComplete[v[y,x]]", "True", 0);
+    assert_eval_eq("hits=0; MakeExpression[TemplateBox[{\"x\"},\"trial\","
+                   "InterpretationFunction->((hits++;#1)&)]];hits", "0", 0);
+    assert_eval_eq("Head[MakeExpression[TemplateBox[{\"x\"},\"trial\","
+                   "InterpretationFunction->((hits++;#1)&)]][[1]]]", "TemplateBox", 0);
+    assert_eval_eq("hits=0; MakeExpression[TemplateBox[{\"x\"},\"trial\","
+                   "InterpretationFunction:>(hits++;Function[#1])]]; hits", "0", 0);
+    assert_eval_eq("MakeExpression[TemplateBox[{\"x\"},\"trial\","
+                   "InterpretationFunction->(RowBox[{#1,#2}]&)]]//First//Head", "TemplateBox", 0);
+    assert_eval_leak_free("MakeExpression[TemplateBox[{\"x\"},\"trial\","
+                          "InterpretationFunction->(RowBox[{#1,#2}]&)]]");
+    assert_eval_leak_free("MakeExpression[TemplateBox[{\"x\",42},\"bad\"]]");
+}
+
+static void numeric_display(void) {
+    assert_eval_eq("MakeBoxes[NumberForm[1.25,2]][[1,1,1]] === MakeBoxes[\"1.3\"]", "True", 0);
+    assert_eval_eq("MakeBoxes[PaddedForm[1.2,{5,3}]][[1,1,1]] === MakeBoxes[\"  1.200\"]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[NumberForm[1.234567,3]]] === "
+                   "HoldComplete[1.234567]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[NumberForm[1+1,3]]] === HoldComplete[1+1]", "True", 0);
+    assert_eval_eq("MakeExpression[ToBoxes[NumberForm[1+1,3]]] === HoldComplete[2]", "True", 0);
+    assert_eval_eq("hits=0;MakeBoxes[NumberForm[1.5,3,ExponentFunction->((hits++;#)&)]];hits","0",0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[NumberForm[1.23*^10,3]]]");
+    assert_eval_leak_free("MakeBoxes[PaddedForm[-1.2,{4,2}]]");
+}
+
+static void assert_screen(const char* source, const char* expected) {
+    Expr* e = parse_expression(source);
+    ASSERT(e != NULL);
+    char* tex = expr_to_latex(e);
+    ASSERT_STR_EQ(expected,tex);
+    free(tex);
+    expr_free(e);
+}
+
+static void box_display(void) {
+    assert_screen("RawBoxes[FractionBox[\"a\",\"b\"]]","\\frac{a}{b}");
+    assert_screen("DisplayForm[SuperscriptBox[\"x\",\"2\"]]","{x}^{2}");
+    assert_screen("RawBoxes[InterpretationBox[\"x\",hidden]]","x");
+    assert_screen("RawBoxes[TemplateBox[{\"x\",\"y\"},\"point\","
+                  "DisplayFunction->(RowBox[{\"(\",#1,\",\",#2,\")\"}]&)]]","(x,y)");
+    assert_screen("RawBoxes[TemplateBox[{\"a\"},\"trial\",DisplayFunction->((hits++;#)&)]]","a");
+    assert_screen("RawBoxes[\"%$#&\"]","\\%\\$\\#\\&");
+    assert_eval_eq("hits","0",0);
+}
+
+static void preserved_input(void) {
+    #define SAVE BOX_KEEP_OPTION "->True"
+    #define DROP BOX_KEEP_OPTION "->False"
+    assert_eval_eq("Options[MakeBoxes] === {KeepExpression -> False}", "True", 0);
+    assert_eval_eq("Options[ToBoxes] === {KeepExpression -> False}", "True", 0);
+    assert_eval_eq("MakeBoxes[x," DROP "] === MakeBoxes[x]", "True", 0);
+    assert_eval_eq("ToBoxes[x,TraditionalForm," DROP "] === ToBoxes[x,TraditionalForm]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[1+1," SAVE "]] === HoldComplete[1+1]", "True", 0);
+    assert_eval_eq("MakeExpression[ToBoxes[1+1," SAVE "]] === HoldComplete[2]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[MatrixForm[{{u,v}}]," SAVE "]] === "
+                   "HoldComplete[MatrixForm[{{u,v}}]]", "True", 0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Style[x,Bold],TraditionalForm," SAVE "],"
+                   "TraditionalForm] === HoldComplete[Style[x,Bold]]", "True", 0);
+    assert_eval_eq("hits=0; saved=MakeBoxes[++hits," SAVE "]; "
+                   "ToExpression[saved,StandardForm,HoldComplete] === HoldComplete[++hits] && hits==0",
+                   "True", 0);
+    assert_eval_eq("edited=ReplacePart[saved,{1,1}->\"3\"]; "
+                   "{ToExpression[edited,StandardForm],hits}", "{3, 0}", 0);
+    assert_eval_eq("ToExpression[saved,StandardForm];hits", "1", 0);
+    assert_eval_eq("saved=ToBoxes[++hits,TraditionalForm," SAVE "]; "
+                   "edited=ReplacePart[saved,{1,1,1}->\"3\"];"
+                   "{ToExpression[saved,TraditionalForm],ToExpression[edited,TraditionalForm],hits}",
+                   "{2, 3, 2}", 0);
+    assert_eval_eq("Check[MakeBoxes[x," BOX_KEEP_OPTION "->u],bad,MakeBoxes::opttf]", "bad", 0);
+    assert_eval_eq("SetOptions[MakeBoxes," SAVE "];Head[MakeBoxes[u]]", "TagBox", 0);
+    assert_eval_eq("SetOptions[MakeBoxes," DROP "];MakeBoxes[u]", "\"u\"", 0);
+    assert_eval_leak_free("MakeExpression[MakeBoxes[HoldForm[x+1]," SAVE "]]");
+    /* Replacing a token everywhere must not rewrite a second snapshot.
+     * A payload-only or form edit discards the old interpretation too. */
+    assert_eval_eq("saved=MakeBoxes[x^2+1," SAVE "]; "
+                   "MakeExpression[saved/.\"2\"->\"3\"] === HoldComplete[x^3+1]", "True", 0);
+    assert_eval_eq("MakeExpression[saved/.\"x\"->\"y\"] === HoldComplete[y^2+1]", "True", 0);
+    assert_eval_eq("MakeExpression[saved /. 2->3] === HoldComplete[x^2+1]", "True", 0);
+    assert_eval_eq("MakeExpression[saved /. x->y] === HoldComplete[x^2+1]", "True", 0);
+    assert_eval_eq("saved=MakeBoxes[MatrixForm[{{x}}]," SAVE "];"
+                   "MakeExpression[ToExpression[ToString[InputForm[saved]]]] === "
+                   "HoldComplete[MatrixForm[{{x}}]]", "True", 0);
+    assert_eval_eq("MakeExpression[saved,TraditionalForm] === HoldComplete[{{x}}]", "True", 0);
+    /* Fixed vectors for visible \"1\" with integer 1 and binary64 1.25.
+     * These are independent of the native byte order and pointer size. */
+    char fingerprint[65];
+    Expr* shown = expr_new_string("1");
+    Expr* value = expr_new_integer(1);
+    ASSERT(box_fingerprint(shown,value,false,fingerprint));
+    ASSERT_STR_EQ("cb99c8c6850c83faebe488dd0960f2322119ea3b42c61fc7d447836717dc1bff",fingerprint);
+    ASSERT(box_fingerprint(shown,value,true,fingerprint));
+    ASSERT_STR_EQ("5c5f8391d18851954658f9166a06bcdf1dad1f8fa216249fa1a3f3b36e4b8d30",fingerprint);
+    expr_free(value);
+    value = expr_new_real(1.25);
+    ASSERT(box_fingerprint(shown,value,false,fingerprint));
+    ASSERT_STR_EQ("f77919843b4df7bc4abae8666be08e41010bbe71e633674ebd8483ffd19d678f",fingerprint);
+    expr_free(value);
+#ifdef USE_MPFR
+    value = parse_expression("1.25`20");
+    ASSERT(value && value->type == EXPR_MPFR);
+    ASSERT(box_fingerprint(shown,value,false,fingerprint));
+    expr_free(value);
+    char higher[65];
+    value = parse_expression("1.25`30");
+    ASSERT(value && value->type == EXPR_MPFR);
+    ASSERT(box_fingerprint(shown,value,false,higher));
+    ASSERT(strcmp(fingerprint,higher));
+    expr_free(value);
+#endif
+    expr_free(shown);
+    /* Only a reference to the source and a fixed-size fingerprint. */
+    Expr* request = parse_expression("MakeBoxes[f[a,b]," SAVE "]");
+    ASSERT(request != NULL);
+    Expr* result = boxes_make(request);
+    ASSERT(result && result->type == EXPR_FUNCTION && result->data.function.arg_count == 2);
+    Expr** pair = result->data.function.args;
+    ASSERT(pair[0]->data.function.args[1] == request->data.function.args[0]);
+    ASSERT(pair[1]->data.function.args[0]->type == EXPR_STRING);
+    expr_free(request);
+    expr_free(result);
+    #undef DROP
+    #undef SAVE
+}
+
+static void editor_boxes(void) {
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"+\",FractionBox[\"b\",RowBox[{\"c\",\"*\"}]]}]] === "
+                   "ErrorBox[RowBox[{\"a\",\"+\",FractionBox[\"b\",ErrorBox[RowBox[{\"c\",\"*\"}]]]}]]", "True", 0);
+    assert_eval_eq("MakeExpression[FractionBox[RowBox[{\"a\",\"+\"}],RowBox[{\"b\",\"*\"}]]] === "
+                   "ErrorBox[FractionBox[ErrorBox[RowBox[{\"a\",\"+\"}]],RowBox[{\"b\",\"*\"}]]]", "True", 0);
+    assert_eval_eq("MakeExpression[FractionBox[\"x\",\"(y\"]] === "
+                   "ErrorBox[FractionBox[\"x\",ErrorBox[\"(y\"]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"+\",\"q*\"}]] === "
+                   "ErrorBox[ErrorBox[RowBox[{\"x\",\"+\",\"q*\"}]]]", "True", 0);
+    assert_eval_eq("MakeExpression[ErrorBox[\"x\"]] === "
+                   "HoldComplete[x]", "True", 0);
+    assert_eval_eq("MakeExpression[\"\"] === "
+                   "HoldComplete[Null]", "True", 0);
+    assert_eval_eq("MakeExpression[FractionBox[\"1\",\"\"]] === "
+                   "HoldComplete[Times[1, Power[Null, -1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[FractionBox[\"1\",\" \"]] === "
+                   "HoldComplete[Times[1, Power[Null, -1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[SqrtBox[\"\"]]", "HoldComplete[Sqrt[Null]]", 1);
+    assert_eval_eq("MakeExpression[SubscriptBox[\"x\",\"\"]] === "
+                   "HoldComplete[Subscript[x,Null]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"+\",\"\"}]] === "
+                   "ErrorBox[ErrorBox[RowBox[{\"x\",\"+\",\"\"}]]]", "True", 0);
+    assert_eval_eq("MakeExpression[SuperscriptBox[\"x\",\"\\[Placeholder]\"]] === "
+                   "HoldComplete[x^\\[Placeholder]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"(\",\"x\",\")\"}]] === "
+                   "HoldComplete[f*x]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"(\",\"x\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[f[x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"g\",\"[\",\"x\",\"]\",\",\",\"y\",\"]\"}]] === "
+                   "HoldComplete[f[g[x],y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"[\",\"[\",\"2\",\"]\",\"]\"}]] === "
+                   "HoldComplete[a[[2]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"<|\",\"a\",\"->\",\"1\",\"|>\"}]] === "
+                   "HoldComplete[<|a->1|>]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"x\",\",\",\"]\"}]] === "
+                   "HoldComplete[f[x,Null]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\"(\",\"x\",\"+\",\"y\",\")\",\"^\",\"3\"}]] === "
+                   "HoldComplete[2*(x+y)^3]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"+\",\"f\",\"[\",\"a\",\"+\",\"b\",\"]\"}]] === "
+                   "HoldComplete[x+f[a+b]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"{\",\"a\",\",\",\"{\",\"b\",\",\",\"c\",\"}\",\"}\"}]] === "
+                   "HoldComplete[{a,{b,c}}]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"x\",\"]\",\"[\",\"y\",\"]\"}]] === "
+                   "HoldComplete[f[x][y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"a\",\"=\", \"2\",\"]\"}]] === "
+                   "HoldComplete[f[a=2]]", "True", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"(\",\"x\",\"]\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"f\",\"[\",\"x\",\",\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"x\",\")\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"(\",\"x\",\"+\",\")\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"f\",\"[\",\"g\",\"[\",\"x\",\"]\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"]\"}]] === "
+                   "HoldComplete[f[]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\",\",\"x\",\"]\"}]] === "
+                   "HoldComplete[f[Null,x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"x\",\",\",\",\",\"y\",\"]\"}]] === "
+                   "HoldComplete[f[x,Null,y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"[\",\"x\",\"]\",\"+\",\"b\",\"[\",\"y\",\"]\"}]] === "
+                   "HoldComplete[a[x]+b[y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"(\",\"x\",\"+\",\"y\",\")\",\"(\",\"a\",\"+\",\"b\",\")\"}]] === "
+                   "HoldComplete[(x+y)*(a+b)]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"[\",\"[\",\"1\",\",\",\"2\",\"]\",\"]\"}]] === "
+                   "HoldComplete[x[[1,2]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"<|\",\"a\",\"->\",\"b\",\",\",\"c\",\"->\",\"d\",\"|>\"}]] === "
+                   "HoldComplete[<|a->b,c->d|>]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"a\",\"]\",\"[\",\"[\",\"2\",\"]\",\"]\"}]] === "
+                   "HoldComplete[f[a][[2]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"(\",\"x\",\")\",\"]\"}]] === "
+                   "HoldComplete[f[x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"{\",\"}\"}]] === "
+                   "HoldComplete[{}]", "True", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"f\",\"(\",\"x\",\",\",\"y\",\")\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"(\",\"x\",\",\",\"y\",\")\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"f\",\"[\",\"x\",\"+\",\"]\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"[\",\"a\",\"]\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"x\",\"[\",\"[\",\"1\",\"]\"}]]]", "ErrorBox", 0);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"a\",\"+\",\"(\",\"b\",\"*\",\")\"}]]]", "ErrorBox", 0);
+    assert_eval_leak_free("MakeExpression[RowBox[{\"a\",\"+\",FractionBox[\"b\",RowBox[{\"c\",\"*\"}]]}]]");
+    assert_eval_leak_free("MakeExpression[FractionBox[RowBox[{\"a\",\"+\"}],RowBox[{\"b\",\"*\"}]]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"f\",\"[\",\"g\",\"[\",\"x\",\"]\",\",\",\"y\",\"]\"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"<|\",\"a\",\"->\",\"1\",\"|>\"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"f\",\"[\",\"x\",\"+\",\"]\"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"x\",\"[\",\"[\",\"1\",\"]\"}]]");
+}
+
+static void editor_spacing(void) {
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",RowBox[{\"x\",\",\",\" \"}],\"]\"}]] === "
+                   "HoldComplete[f[x,Null]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\" \",\"!\"}]] === "
+                   "HoldComplete[Factorial[x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"x\",\",\",\" \",\"y\",\"]\"}]] === "
+                   "HoldComplete[f[x, y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",RowBox[{\"x\",\",\",\" \",\"y\"}],\"]\"}]] === "
+                   "HoldComplete[f[x, y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"{\",RowBox[{\"1\",\",\",\" \",\"2\",\",\",\" \",\"3\"}],\"}\"}]] === "
+                   "HoldComplete[List[1, 2, 3]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"{\",\"1\",\",\",\" \",\"2\",\" \",\",\",\"3\",\"}\"}]] === "
+                   "HoldComplete[List[1, 2, 3]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\" \",\"]\"}]] === "
+                   "HoldComplete[f[]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\" \",\"y\"}]] === "
+                   "HoldComplete[Times[x, y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"3\",\" \",\"x\",\"+\",\" \",\"1\"}]] === "
+                   "HoldComplete[Plus[Times[3, x], 1]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\" \",\"+\",\" \",\"1\"}]] === "
+                   "HoldComplete[Plus[x, 1]]", "True", 0);
+    assert_eval_eq("MakeExpression[FractionBox[\"1\",RowBox[{\"x\",\"+\",\" \",\"1\"}]],StandardForm] === "
+                   "HoldComplete[Times[1, Power[Plus[x, 1], -1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[SuperscriptBox[RowBox[{\"(\",RowBox[{\"x\",\" \",\"+\",\" \",\"1\"}],\")\"}],\"2\"],StandardForm] === "
+                   "HoldComplete[Power[Plus[x, 1], 2]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{SubsuperscriptBox[\"\\[Integral]\",\"0\",\"1\"],RowBox[{\"x\",\" \",RowBox[{\"\\[DifferentialD]\",\"x\"}]}]}],StandardForm] === "
+                   "HoldComplete[Integrate[x, List[x, 0, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"[[\",\"1\",\"]]\"}]] === "
+                   "HoldComplete[Part[a, 1]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"@\",\"x\"}]] === "
+                   "HoldComplete[f[x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"//\",\"f\"}]] === "
+                   "HoldComplete[f[x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"'\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Derivative[1][f][x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\" \",\"+\",\" \"}]] === "
+                   "ErrorBox[ErrorBox[RowBox[List[\"x\", \" \", \"+\", \" \"]]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\" \",\",\",\" \",\"]\"}]] === "
+                   "HoldComplete[f[Null, Null]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\" \",\" \",\"y\"}]] === "
+                   "HoldComplete[Times[x, y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\" \",\"[[\",\"1\",\"]]\"}]] === "
+                   "HoldComplete[Part[a, 1]]", "True", 0);
+    /* Only an entire grouped row denotes a traditional call. */
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\"(\",\"x\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[2, Plus[x, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\"(\",RowBox[{\"x\",\"+\",\"1\"}],\")\"}],TraditionalForm] === "
+                   "HoldComplete[2[Plus[x, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"(\",\"a\",\"+\",\"b\",\")\",\"(\",\"c\",\"+\",\"d\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[Plus[a, b], Plus[c, d]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\" \",\"(\",\"y\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[x, Plus[y, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"sin\",\"(\",\"x\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Sin[x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"(\",\"x\",\",\",\"y\",\")\"}],TraditionalForm] === "
+                   "ErrorBox[ErrorBox[RowBox[List[\"f\", \"(\", \"x\", \",\", \"y\", \")\"]]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"^\",\"2\",\"(\",\"y\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[Power[x, 2], Plus[y, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"(\",\"x\",\")\",\"(\",\"y\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[f, x, y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"'\",\"(\",\"x\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[Derivative[1][f], x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\" \",\"x\",\"(\",\"y\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[2, x, Plus[y, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\"(\",\"x\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[2[x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"\\\"abc\\\"\",\"(\",\"x\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[\"abc\", Plus[x, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{FractionBox[\"1\",\"2\"],\"(\",\"x\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[Times[1, Power[2, -1]], Plus[x, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{SuperscriptBox[\"x\",\"2\"],\"(\",\"y\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[Power[x, 2], Plus[y, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{SubscriptBox[\"f\",\"1\"],\"(\",\"y\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[Subscript[f, 1], Plus[y, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"(\",\"y\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[x, Plus[y, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"(\",\"y\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[x[y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"sin\",\"(\",\"x\",\"+\",\"1\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[sin, Plus[x, 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{RowBox[{\"f\",\"(\",\"x\",\")\"}],\"(\",\"y\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[f[x][y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{SuperscriptBox[\"x\",\"2\"],\"(\",\"y\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Power[x, 2][y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\" \",\"(\",\"x\",\")\"}],TraditionalForm] === "
+                   "HoldComplete[Times[f, x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"(\",\"y\",\")\",\"+\",\"1\"}],TraditionalForm] === "
+                   "HoldComplete[Plus[Times[x, y], 1]]", "True", 0);
+    assert_eval_leak_free("MakeExpression[RowBox[{\"x\",\"^\",\"2\",\"(\",\"y\",\"+\",\"1\",\")\"}],TraditionalForm]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"x\",\" \",\"+\",\" \"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"a\",\" \",\"[[\",\"1\",\"]]\"}]]");
+}
+
+static void editor_postfix(void) {
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"'''\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Derivative[3][f][x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"'\",\"''''\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Derivative[5][f][x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"!\",\" \",\"y\"}]] === "
+                   "HoldComplete[Times[Factorial[x], y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"!\",\" \",\"a\"}]] === "
+                   "HoldComplete[Not[a]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"''\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Derivative[2][f][x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"#\",\"+\",\"1\",\"&\"}]] === "
+                   "HoldComplete[Function[Plus[Slot[1], 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"+\",\"y\",\"!\",\" \",\"z\"}]] === "
+                   "HoldComplete[Plus[x, Times[Factorial[y], z]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"!\",\" \",\"a\",\" \",\"&&\",\" \",\"b\"}]] === "
+                   "HoldComplete[And[Not[a], b]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"!\",\" \",\"a\",\"==\",\"b\"}]] === "
+                   "HoldComplete[Not[Equal[a, b]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"!\",\" \",\"f\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Not[f[x]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"''\",\"'\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Derivative[3][f][x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"'\",\"''\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Derivative[3][f][x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"!!\",\" \",\"y\"}]] === "
+                   "HoldComplete[Times[Factorial2[x], y]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\" \",\"#\",\"+\",\"1\",\" \",\"&\"}]] === "
+                   "HoldComplete[Function[Plus[Times[2, Slot[1]], 1]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"#\",\"+\",\"1\",\"&\",\"[\",\"x\",\"]\"}]] === "
+                   "HoldComplete[Function[Plus[Slot[1], 1]][x]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"!\",\"^\",\"2\"}]] === "
+                   "HoldComplete[Power[Factorial[x], 2]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"^\",\"2\",\"!\"}]] === "
+                   "HoldComplete[Power[x, Factorial[2]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"=\",\"#\",\"+\",\"1\",\"&\"}]] === "
+                   "HoldComplete[Set[a, Function[Plus[Slot[1], 1]]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"!\",\" \",\"a\",\",\",\"x\",\"!\",\"]\"}]] === "
+                   "HoldComplete[f[Not[a], Factorial[x]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"+\",\"!\"}]] === "
+                   "ErrorBox[ErrorBox[RowBox[List[\"x\", \"+\", \"!\"]]]]", "True", 0);
+    assert_eval_leak_free("MakeExpression[RowBox[{\"f\",\"''\",\"[\",\"x\",\"]\"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"x\",\"+\",\"y\",\"!\",\" \",\"z\"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"#\",\"+\",\"1\",\"&\",\"[\",\"x\",\"]\"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"x\",\"+\",\"!\"}]]");
+}
+
+static void editor_slots(void) {
+    assert_eval_eq("MakeExpression[RowBox[{\"f\", \"[\", \"\", \"]\"}]] === "
+                   "HoldComplete[f[]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"{\", RowBox[{\"a\", \",\", \"\", \",\", \"b\"}], \"}\"}]] === "
+                   "HoldComplete[{a,Null,b}]", "True", 0);
+    assert_eval_eq("MakeExpression[GridBox[{{\"1\", RowBox[{\"2\", \"+\"}]}, {\"3\", \"4\"}}]] === "
+                   "ErrorBox[GridBox[{{\"1\",ErrorBox[RowBox[{\"2\",\"+\"}]]},{\"3\",\"4\"}}]]", "True", 0);
+    assert_eval_eq("MakeExpression[TemplateBox[{\"x\",RowBox[{\"2\",\"+\"}]},\"RowDefault\"]] === "
+                   "ErrorBox[RowBox[{\"Row\",\"[\",RowBox[{\"{\",\"x\",\",\",ErrorBox[RowBox[{\"2\",\"+\"}]],\"}\"}],\"]\"}]]", "True", 0);
+    assert_eval_eq("MakeExpression[TemplateBox[{\"x\",RowBox[{\"2\",\"+\"}]},\"custom\"]] === "
+                   "ErrorBox[RowBox[{\"custom\",\"[\",\"x\",\",\",ErrorBox[RowBox[{\"2\",\"+\"}]],\"]\"}]]", "True", 0);
+    assert_eval_eq("MakeExpression[TagBox[GridBox[{{\"\\[Piecewise]\",GridBox[{{\"a\",RowBox[{\"2\",\"+\"}]},{\"b\",\"False\"}}]}}],\"Piecewise\"]] === "
+                   "ErrorBox[RowBox[{\"Piecewise\",\"[\",GridBox[{{\"a\",ErrorBox[RowBox[{\"2\",\"+\"}]]},{\"b\",\"False\"}}],\"]\"}]]", "True", 0);
+    assert_eval_eq("MakeExpression[GridBox[{{\"1\",\"x+\"},{\"2\",\"3\"}}]] === "
+                   "ErrorBox[GridBox[{{\"1\",ErrorBox[\"x+\"]},{\"2\",\"3\"}}]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"{\",\"\",\"}\"}]] === "
+                   "HoldComplete[{}]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"a\",\",\",\"\",\",\",\"b\",\"]\"}]] === "
+                   "HoldComplete[f[a,Null,b]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"g\",\"[\",\"\",\"]\",\"]\"}]] === "
+                   "HoldComplete[f[g[]]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"g\",\"[\",\"x\",\"]\",\",\",\"\",\"]\"}]] === "
+                   "HoldComplete[f[g[x],Null]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",\"\",\",\",\"\",\"]\"}]] === "
+                   "HoldComplete[f[Null,Null]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"{\",RowBox[{\"a\",\",\",RowBox[{\"b\",\"+\"}]}],\"}\"}]] === "
+                   "ErrorBox[RowBox[{\"{\",\"a\",\",\",ErrorBox[RowBox[{\"b\",\"+\"}]],\"}\"}]]", "True", 0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",RowBox[{\"\"}],\"]\"}]] === "
+                   "HoldComplete[f[Null]]", "True", 0);
+    assert_eval_leak_free("MakeExpression[GridBox[{{\"1\", RowBox[{\"2\", \"+\"}]}, {\"3\", \"4\"}}]]");
+    assert_eval_leak_free("MakeExpression[TemplateBox[{\"x\",RowBox[{\"2\",\"+\"}]},\"RowDefault\"]]");
+    assert_eval_leak_free("MakeExpression[TagBox[GridBox[{{\"\\[Piecewise]\",GridBox[{{\"a\",RowBox[{\"2\",\"+\"}]},{\"b\",\"False\"}}]}}],\"Piecewise\"]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"{\",RowBox[{\"a\",\",\",RowBox[{\"b\",\"+\"}]}],\"}\"}]]");
+    assert_eval_leak_free("MakeExpression[TemplateBox[{\",\",\"a\",RowBox[{\"x\",\"+\"}]},\"RowWithSeparator\"]]");
+}
+
 static void invalid_input(void) {
     assert_eval_eq("Head[MakeExpression[RowBox[{\"x\",\"+\"}]]]", "ErrorBox", 0);
     assert_eval_eq("Head[MakeExpression[RowBox[{}]]]", "ErrorBox", 0);
     assert_eval_eq("MakeExpression[TemplateBox[{\"x\"},\"custom\"]] === "
-                   "HoldComplete[TemplateBox[{\"x\"},\"custom\"]]", "True", 0);
+                   "HoldComplete[custom[x]]", "True", 0);
     assert_eval_leak_free("MakeExpression[RowBox[{\"f\",\"[\",\"a\",\",\",\"]\"}]]");
     assert_eval_leak_free("MakeExpression[GridBox[{{\"a\"},42}]]");
 }
@@ -373,6 +799,9 @@ static void review_fixes(void) {
     assert_eval_leak_free("MakeBoxes[h[ub[1], ub[ub[2]]]]");
     /* Attributes: no ReadProtected on a System symbol. */
     assert_eval_eq("Attributes[InterpretationBox]", "{HoldAllComplete, Protected}", 0);
+    assert_eval_eq("Attributes[Interpretation]", "{HoldAll, Protected}", 0);
+    assert_eval_eq("Attributes[TooltipBox]", "{Protected}", 0);
+    assert_eval_eq("Attributes[TemplateBox]", "{Protected}", 0);
     assert_eval_eq("Attributes[ToBoxes]", "{Protected}", 0);
     assert_eval_eq("Attributes[MakeExpression]", "{Listable}", 0);
     /* Boxes that do not parse: ToExpression::esntx and $Failed. */
@@ -398,6 +827,8 @@ static void rule_priority(void) {
                    "MakeBoxes[marked[1],StandardForm] === MakeBoxes[displayed[1]]","True",0);
     assert_eval_eq("hits=0;MakeBoxes[guarded[x_],fm_] /; (hits++;False) := \"no\";"
                    "MakeBoxes[guarded[1],StandardForm];hits","1",0);
+    assert_eval_eq("hits=0;MakeBoxes[guarded[1]," BOX_KEEP_OPTION "->True];hits","1",0);
+    assert_eval_eq("hits=0;MakeBoxes[guarded[1],TraditionalForm," BOX_KEEP_OPTION "->True];hits","1",0);
     assert_eval_eq("hits=0;MakeBoxes[step[x_],fm_] := (hits++;MakeBoxes[x,fm]);"
                    "{ToBoxes[step[step[2]]],hits}","{\"2\", 2}",0);
 }
@@ -421,7 +852,16 @@ int main(void) {
     TEST(differential_layout);
     TEST(notation_templates);
     TEST(traditional_notation);
+    TEST(interpretation_reading);
+    TEST(template_reading);
+    TEST(numeric_display);
+    TEST(box_display);
+    TEST(preserved_input);
     TEST(invalid_input);
+    TEST(editor_boxes);
+    TEST(editor_spacing);
+    TEST(editor_postfix);
+    TEST(editor_slots);
     TEST(nested_rules);
     TEST(review_fixes);
     TEST(rule_priority);

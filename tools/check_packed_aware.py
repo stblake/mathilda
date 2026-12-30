@@ -45,6 +45,9 @@ SRC = os.path.join(ROOT, "src")
 # and rejected" from "never noticed".
 # ---------------------------------------------------------------------------
 EXEMPT = {
+    "ToBoxes": "structural (src/boxes.c): the optional edit fingerprint expands "
+    "a packed list inside a held tree to match its plain List representation. "
+    "Layout requires the gate to materialise top-level lists. No buffer kernel.",
     "SeriesData": "structural (src/calculus/series.c): EXPR_NDARRAY appears only "
                   "in a type switch that treats a buffer as an opaque atom while "
                   "walking a coefficient; no buffer kernel.",

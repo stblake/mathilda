@@ -21,6 +21,7 @@
  * `res` after a builtin returns.
  */
 #include "options.h"
+#include "boxes.h"
 #include "expr.h"
 #include "symtab.h"
 #include "sym_names.h"
@@ -1704,6 +1705,13 @@ void options_register_defaults(void) {
     ob_init(&b);
     ob_add(&b, r_str("OperatingSystem", "Unix"));
     ob_commit(&b, "FileNameSplit");
+
+    ob_init(&b);
+    ob_add(&b, r_sym(BOX_KEEP_OPTION, "False"));
+    ob_commit(&b, "MakeBoxes");
+    ob_init(&b);
+    ob_add(&b, r_sym(BOX_KEEP_OPTION, "False"));
+    ob_commit(&b, "ToBoxes");
 
     /* ---- NumberForm (numeric-display formatting) ---- The behavioural
      * default for NumberPadding is {"", ""} (no padding), matching the worked
