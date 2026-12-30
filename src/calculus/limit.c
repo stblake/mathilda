@@ -4723,6 +4723,134 @@ static Expr* sfa_incomplete_gamma_large_order(Expr* f, LimitCtx* ctx) {
     return sfa_finish(f, ctx, e, repl, rem);
 }
 
+/* #321: regularized incomplete Gamma and Beta of a growing parameter.
+ *
+ * Q(s, z) = GammaRegularized[s, z] with s -> +Infinity.
+ *   z fixed (any complex z): P = 1 - Q = z^s Sum (-z)^n/(n! (s + n))/Gamma[s]
+ *     (DLMF 8.7.1), so |P| <= E^|z| |z|^s/Gamma[s + 1] -> 0 and Q -> 1, the
+ *     bound carried as the remainder.  The exponential partial sum
+ *     Sum[1/(n - 1)!, {n, 1, k}] = E GammaRegularized[k, 1] -> E.
+ *   z real, z -> +Infinity: P(s, z) is the distribution function at z of a
+ *     Gamma(s) variable (mean s, variance s), so with
+ *     m = lim (z - s)/Sqrt[s] in [-Infinity, Infinity]:
+ *       m = -Infinity: P <= s/(s - z)^2 -> 0 (Chebyshev), Q -> 1;
+ *       m = +Infinity: Q <= s/(z - s)^2 -> 0, Q -> 0;
+ *       m finite: the central limit theorem (uniform, the normal law being
+ *       continuous), Q -> Erfc[m/Sqrt[2]]/2 -- Q(s, s) -> 1/2.
+ *     No rate is claimed, so this value is used only for Q itself or for a
+ *     nonzero Q entering f as a factor.
+ * GammaRegularized[s, z0, z1] = Q(s, z0) - Q(s, z1) (Q(s, Infinity) = 0).
+ *
+ * I_z(a, b) = BetaRegularized[z, a, b], z fixed in (0, 1), the distribution
+ * function at z of a Beta(a, b) variable (mean a/(a + b), variance
+ * a b/((a + b)^2 (a + b + 1))): a -> +Infinity with b fixed positive sends
+ * the mean to 1 and the variance to 0, so I_z -> 0; b -> +Infinity with a
+ * fixed positive sends the mean to 0, so I_z -> 1 (Chebyshev both ways). */
+static bool contains_complex_atom(Expr* e);
+static Expr* sfa_value_as_factor(Expr* f, LimitCtx* ctx, Expr* target, Expr* val) {
+    if (expr_eq(f, target)) return val;
+    if (!is_lit_zero(val) && sfa_only_multiplicative(f, target, ctx->x))
+        return sfa_finish(f, ctx, target, val, NULL);
+    expr_free(val);
+    return NULL;
+}
+
+static Expr* sfa_regularized_gamma_beta(Expr* f, LimitCtx* ctx) {
+    if (!is_infinity_sym(ctx->point)) return NULL;
+    if (ctx->dir == LIMIT_DIR_COMPLEX || ctx->dir == LIMIT_DIR_IMAGINARY) return NULL;
+    Expr* e3 = find_fn_subterm(f, "GammaRegularized", 3, ctx->x);
+    if (e3) {
+        Expr* s = e3->data.function.args[0];
+        Expr* z0 = e3->data.function.args[1];
+        Expr* z1 = e3->data.function.args[2];
+        Expr* q0 = is_infinity_sym(z0) ? mk_int(0) : mk_fn2("GammaRegularized", expr_copy(s), expr_copy(z0));
+        Expr* q1 = is_infinity_sym(z1) ? mk_int(0) : mk_fn2("GammaRegularized", expr_copy(s), expr_copy(z1));
+        Expr* repl = mk_fn2("Plus", q0, mk_neg(q1));
+        Expr* f2 = subst_eval(f, e3, repl);
+        expr_free(repl);
+        Expr* r = NULL;
+        if (f2 && !find_fn_subterm(f2, "GammaRegularized", 3, ctx->x)) {
+            LimitCtx sub = *ctx; sub.depth += 1;
+            r = compute_limit(f2, &sub);
+        }
+        if (f2) expr_free(f2);
+        return r;
+    }
+    Expr* e = find_fn_subterm(f, "GammaRegularized", 2, ctx->x);
+    if (e) {
+        Expr* s = e->data.function.args[0];
+        Expr* z = e->data.function.args[1];
+        if (free_of(s, ctx->x) || !sfa_tends_to_infinity(s, ctx)) return NULL;
+        if (free_of(z, ctx->x)) {
+            /* the bound holds for any complex z, symbolic or not */
+            Expr* rem = simp(mk_fn2("Times",
+                mk_fn2("Power", mk_fn1("Abs", expr_copy(z)), expr_copy(s)),
+                mk_fn2("Power", mk_fn1("Gamma", mk_fn2("Plus", expr_copy(s), mk_int(1))), mk_int(-1))));
+            return sfa_finish(f, ctx, e, mk_int(1), rem);
+        }
+        if (contains_imaginary_unit(z) || contains_complex_atom(z) ||
+            !sfa_tends_to_infinity(z, ctx)) return NULL;
+        Expr* m = simp(mk_fn2("Times", mk_fn2("Plus", expr_copy(z), mk_neg(expr_copy(s))),
+                              mk_fn2("Power", expr_copy(s), make_rational(-1, 2))));
+        LimitCtx sl = *ctx; sl.depth += 1;
+        Expr* lm = compute_limit(m, &sl);
+        expr_free(m);
+        if (!lm) return NULL;
+        Expr* val = NULL;
+        if (is_infinity_sym(lm)) val = mk_int(0);
+        else if (is_neg_infinity(lm)) val = mk_int(1);
+        else if (!is_divergent(lm) && !expr_contains(lm, ctx->x) &&
+                 expr_is_numeric_quantity(lm) &&
+                 lim_numeric_sign(mk_fn1("Im", expr_copy(lm))) == 0)
+            val = simp(mk_times(make_rational(1, 2),
+                       mk_fn1("Erfc", mk_times(expr_copy(lm),
+                              mk_fn2("Power", mk_int(2), make_rational(-1, 2))))));
+        expr_free(lm);
+        if (!val) return NULL;
+        return sfa_value_as_factor(f, ctx, e, val);
+    }
+    /* Gamma[s, z] with a growing z: Gamma[s, z] = Gamma[s] Q(s, z) exactly,
+     * so Gamma[k, Sqrt[k]]/Gamma[k] is Q(k, Sqrt[k]) -> 1.  (A fixed z is
+     * sfa_incomplete_gamma_large_order's.) */
+    Expr* g2 = find_fn_subterm(f, "Gamma", 2, ctx->x);
+    if (g2 && !free_of(g2->data.function.args[1], ctx->x) &&
+        !free_of(g2->data.function.args[0], ctx->x) &&
+        sfa_tends_to_infinity(g2->data.function.args[0], ctx)) {
+        Expr* s = g2->data.function.args[0];
+        Expr* repl = mk_times(mk_fn1("Gamma", expr_copy(s)),
+                              mk_fn2("GammaRegularized", expr_copy(s), expr_copy(g2->data.function.args[1])));
+        Expr* f2 = subst_eval(f, g2, repl);
+        expr_free(repl);
+        Expr* r = NULL;
+        if (f2 && !find_fn_subterm(f2, "Gamma", 2, ctx->x)) {
+            LimitCtx sub = *ctx; sub.depth += 1;
+            r = compute_limit(f2, &sub);
+        }
+        if (f2) expr_free(f2);
+        if (r) return r;
+    }
+    Expr* b = find_fn_subterm(f, "BetaRegularized", 3, ctx->x);
+    if (b) {
+        Expr* z = b->data.function.args[0];
+        Expr* a = b->data.function.args[1];
+        Expr* bb = b->data.function.args[2];
+        if (!free_of(z, ctx->x) || !expr_is_numeric_quantity(z)) return NULL;
+        if (lim_numeric_sign(simp(mk_fn1("Im", expr_copy(z)))) != 0 ||
+            lim_numeric_sign(expr_copy(z)) != 1 ||
+            lim_numeric_sign(mk_fn2("Plus", mk_int(1), mk_neg(expr_copy(z)))) != 1) return NULL;
+        Expr* val = NULL;
+        if (!free_of(a, ctx->x) && free_of(bb, ctx->x) && expr_is_numeric_quantity(bb) &&
+            lim_numeric_sign(expr_copy(bb)) == 1 && sfa_tends_to_infinity(a, ctx))
+            val = mk_int(0);
+        else if (!free_of(bb, ctx->x) && free_of(a, ctx->x) && expr_is_numeric_quantity(a) &&
+                 lim_numeric_sign(expr_copy(a)) == 1 && sfa_tends_to_infinity(bb, ctx))
+            val = mk_int(1);
+        if (!val) return NULL;
+        return sfa_value_as_factor(f, ctx, b, val);
+    }
+    return NULL;
+}
+
 /* The parameter lists of a generalized hypergeometric call: *ups / *los
  * borrowed argument arrays, *z its argument.  HypergeometricPFQ[{a}, {b}, z]
  * and the named 0F1 / 1F1 / 2F1. */
@@ -4792,6 +4920,7 @@ static Expr* layer_special_fn_asymptotic(Expr* f, LimitCtx* ctx) {
     Expr* r;
     if ((r = sfa_harmonic(f, ctx)))          return r;
     if ((r = sfa_incomplete_gamma_large_order(f, ctx))) return r;
+    if ((r = sfa_regularized_gamma_beta(f, ctx))) return r;
     if ((r = sfa_pfq_large_lower(f, ctx)))   return r;
     if ((r = sfa_gamma_ratio(f, ctx)))       return r;
     if ((r = sfa_gamma_stirling(f, ctx)))    return r;

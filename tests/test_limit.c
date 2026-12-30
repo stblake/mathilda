@@ -1711,6 +1711,26 @@ static void test_limit_issue_322_alternating_partial_sums(void) {
     check("Limit[(-1)^k, k -> Infinity]", "Indeterminate");
 }
 
+/* Issue #321: regularized incomplete Gamma / Beta of a growing parameter. */
+static void test_limit_issue_321_regularized_gamma(void) {
+    check("Limit[GammaRegularized[k, 1], k -> Infinity]", "1");
+    check("Limit[Sum[1/(n - 1)!, {n, 1, k}], k -> Infinity]", "E");
+    check("Limit[GammaRegularized[k + 1/2, -3], k -> Infinity]", "1");
+    check("Limit[GammaRegularized[k, I], k -> Infinity]", "1");
+    check("Limit[GammaRegularized[k, 0, 2], k -> Infinity]", "0");
+    check("Limit[k (1 - GammaRegularized[k, 1]), k -> Infinity]", "0");
+    check_equiv("Limit[GammaRegularized[k, k], k -> Infinity]", "1/2");
+    check("Limit[GammaRegularized[k, k/2], k -> Infinity]", "1");
+    check("Limit[GammaRegularized[k, 2 k], k -> Infinity]", "0");
+    check_equiv("Limit[GammaRegularized[k, k + Sqrt[k]], k -> Infinity]", "Erfc[1/Sqrt[2]]/2");
+    check("Limit[Gamma[k, Sqrt[k]]/Gamma[k], k -> Infinity]", "1");
+    check("Limit[Gamma[k, 1]/Gamma[k], k -> Infinity]", "1");
+    check("Limit[BetaRegularized[1/2, k, 3], k -> Infinity]", "0");
+    check("Limit[BetaRegularized[1/2, 3, k], k -> Infinity]", "1");
+    /* no rate for the central-limit value: an additive use stays held */
+    check_held("Limit[k (1 - GammaRegularized[k, k]), k -> Infinity]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1774,6 +1794,7 @@ int main(void) {
     TEST(test_limit_partial_sums);
     TEST(test_limit_cut_arg_osc_followup);
     TEST(test_limit_issue_322_alternating_partial_sums);
+    TEST(test_limit_issue_321_regularized_gamma);
 
     printf("All limit tests passed.\n");
     return 0;

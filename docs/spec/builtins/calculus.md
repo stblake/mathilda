@@ -1175,6 +1175,31 @@ Limit[Sum[(-1)^n Pi^(2 n + 1)/(2 n + 1)!, {n, 0, k}], k -> Infinity]   (* 0 *)
 Limit[Sum[(-1)^n Pi^(2 n)/(2 n)!, {n, 0, k}], k -> Infinity]           (* -1 *)
 ```
 
+### Regularized incomplete Gamma and Beta of a growing parameter (#321)
+
+`Q(s, z) = GammaRegularized[s, z]` with `s -> Infinity`:
+
+- **Fixed `z`, any complex value.** `|1 - Q| <= E^|z| |z|^s/Gamma[s + 1]`, so
+  `Q -> 1`, and this bound is carried as the remainder.
+- **Real `z -> Infinity`.** Let `m = lim (z - s)/Sqrt[s]`. If `m = -Infinity`
+  then `Q -> 1`, and if `m = +Infinity` then `Q -> 0`; both follow from
+  Chebyshev's inequality for a Gamma(s) variable. If `m` is finite, the
+  central limit theorem gives `Q -> Erfc[m/Sqrt[2]]/2`. No rate of
+  convergence is claimed, so this value is used only for `Q` itself or for a
+  nonzero `Q` that enters as a factor.
+
+`GammaRegularized[s, z0, z1]` is `Q(s, z0) - Q(s, z1)`. `Gamma[s, z]` with a
+growing `z` is `Gamma[s] Q(s, z)`. For `BetaRegularized[z, a, b]` with fixed
+`0 < z < 1`, the limit is 0 when `a -> Infinity` with `b > 0` fixed, and 1
+when `b -> Infinity` with `a > 0` fixed.
+
+```
+Limit[GammaRegularized[k, 1], k -> Infinity]         (* 1 *)
+Limit[Sum[1/(n - 1)!, {n, 1, k}], k -> Infinity]     (* E *)
+Limit[GammaRegularized[k, k], k -> Infinity]         (* 1/2 *)
+Limit[Gamma[k, Sqrt[k]]/Gamma[k], k -> Infinity]     (* 1 *)
+```
+
 ### Parametric powers and the incomplete Gamma at a zero of the base
 
 Substituting the point into `x^p` with a symbolic exponent leaves the husk
