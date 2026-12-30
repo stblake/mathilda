@@ -5718,7 +5718,11 @@ pole: `Integrate[Exp[-x^2], {x, 0, Infinity}, Method -> "Residue"]` is
 pole-free shifted-rectangle (Gaussian) contour below.  Four recognizers:
 
 - **Rational on `(-∞, ∞)`** — `f = P/Q` with `deg Q ≥ deg P + 2` and **no real
-  pole**: value `= 2 π i · Σ Res` over the poles in the upper half-plane.
+  pole**: value `= 2 π i · Σ Res` over the poles in the upper half-plane.  Under
+  `PrincipalValue -> True` a **simple** real pole adds `π i · Res` and
+  `deg Q = deg P + 1` is admitted as the symmetric limit at infinity, which
+  subtracts `π i · lim x f(x)` (`1/(x^2 - 4)` and `x/(1 + x^2)` give `0`,
+  `1/(x - I)` gives `I Pi`); a multiple real pole has no principal value.
 - **Fourier / Jordan on `(-∞, ∞)`** — `f = R(x) · K` with
   `K ∈ {Cos[a x], Sin[a x], Exp[I a x]}`, `R` rational with `deg`-drop `≥ 1`,
   `a` a nonzero real: with `J = 2 π i · Σ_UHP Res[R Exp[I a x]]` (for `a > 0`),
@@ -5727,7 +5731,11 @@ pole-free shifted-rectangle (Gaussian) contour below.  Four recognizers:
   `Power[E, I a x]` — and returns `J` directly (`∫ R Exp[I a x] = J`); for
   negative `a` the lower half-plane is closed. Real-exponent `Exp[a x]` is *not*
   a Fourier kernel (it routes to the rectangular family). `Cos`/`Sin` are closed
-  via `Re`/`Im` of the single decaying exponential, not split into two.
+  via `Re`/`Im` of the single decaying exponential when `R` is real on the axis;
+  when it is not (`Cos[x]/(x - I)`, a complex parameter) the kernel is split into
+  its two exponentials, each closed in its own half-plane, and an `Exp` integral
+  with no pole in its closing half-plane is `0` (`E^(-I x)/(x - I)` gives `0`,
+  `Cos[x]/(x - I)` gives `I Pi/E`).
 - **Rational-in-`{Sin, Cos}` over a full period** `(0, 2π)` or `(-π, π)` — via
   `z = Exp[I x]` on the unit circle: value `= 2 π i · Σ Res` over the poles
   inside the unit disk.  The parameters may be **symbolic under assumptions**,
@@ -6160,6 +6168,62 @@ Integrate[x^2/(x^4 + (1 - 2 a) x^2 + a^2), {x, -Infinity, Infinity},
 Integrate[1/(x^2 + a - 1), {x, -Infinity, Infinity}, Assumptions -> a > 0,
   Method -> "Residue"]
   (* ConditionalExpression[(I Pi)/Sqrt[1 - a], a > 1] *)
+```
+
+#### Certified pole classification (defint review, 2026-12-30)
+
+A pole's side of the contour (upper half-plane, inside the unit circle) and the
+sign of a kernel frequency used to be read at **one** sample point of the
+assumed region.  That is not a proof: the region `Element[q, Reals] && q^2 != 1`
+is disconnected, and the pole `z = q` of `1/(1 - 2 q Cos[x] + q^2)` crosses
+`|z| = 1` at `q = ±1`, so the value read near `q = 0` came back for `|q| > 1`
+too (`2 Pi/(q^2 - 1)`, negative for `|q| < 1`); and the radical label
+`Sqrt[-a^2]` of a root of `x^2 + a^2` is `I a` or `-I a` depending on the sign
+of `Im a`, so a real sample said nothing about `Re[a] > 0`.
+
+Now every parametric decision a family makes (half-plane, unit circle, on the
+contour, frequency sign) is logged as the predicate it asserts, and the value
+stands only when the whole log is certified over the region:
+
+- **by the predicate itself**: `Refine` proves it, or `Reduce` finds no point of
+  the region where it fails;
+- **by continuity**, for the crossing decisions of a real pole polynomial with
+  real parameters on a connected region (a box, a polyhedron, or an epigraph
+  `a > g(b, c)` of a continuous `g`): a pole reaches the real axis only by
+  meeting its conjugate, and a pole of a trigonometric integrand reaches
+  `|z| = 1` only by meeting its reflection `1/conj(z)`, so when the discriminant
+  (times the leading coefficient, on the line) has no zero in the region, no
+  decision can change;
+- **for complex parameters**, written as real and imaginary parts: no pole lies
+  on the contour anywhere in the connected region, and each pole label is
+  continuous there (a radicand with positive real part; a denominator that
+  vanishes only on a set of codimension 2).
+
+A real parameter is one the assumptions make real: `Element[p, Reals]`, or an
+order relation in which it occurs outside `Re`/`Im`/`Abs`/`Arg`.  In
+symbolic-parameter mode the poles are taken from the factorisation over `Q(I)`
+when Solve's labels are radicals, so `x^2 + a^2` has the analytic poles `±I a`.
+A log that cannot be certified withdraws the value; the answer is then built
+piece by piece, each piece certified on its own, along the critical values of a
+single real parameter (critical points that carry the neighbouring closed form
+are merged into it, and pieces where the integral diverges are cut out with
+`ConditionalExpression`), or else over the sign orthants of the real parameters.
+Under a complex instantiation only a certified family may answer.
+
+```
+Integrate[1/(1 - 2 q Cos[x] + q^2), {x, 0, 2 Pi},
+  Assumptions -> Element[q, Reals] && q^2 != 1]
+  (* Piecewise[{{(2 Pi)/(-1 + q^2), q < -1 || q > 1}}, -(2 Pi)/(-1 + q^2)] *)
+Integrate[1/(x^2 + a^2), {x, -Infinity, Infinity}, Assumptions -> Re[a] > 0]
+  (* Pi/a; was I Pi/Sqrt[-a^2], wrong for Im a > 0 *)
+Integrate[1/((x^2 + 1) (x - a)), {x, -Infinity, Infinity}, Assumptions -> Im[a] > 0]
+  (* -(Pi/(I + a)) *)
+Integrate[1/(a + Cos[x]), {x, 0, 2 Pi}, Assumptions -> Element[a, Reals] && a^2 != 1]
+  (* ConditionalExpression[Piecewise[...], a < -1 || a > 1] *)
+Integrate[1/(a + b Sin[x]), {x, 0, 2 Pi}, Assumptions -> a > 0 && Abs[b] < a,
+  Method -> "Residue"]
+  (* unevaluated: with b complex the labels jump as b crosses the real axis;
+     the old 2 I Pi/Sqrt[b^2 - a^2] had the wrong sign at b = 1/2 - I/10 *)
 ```
 
 #### Symbolic radical poles and generic instantiation points (v0.6541)

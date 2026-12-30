@@ -844,6 +844,127 @@ static void test_symbolic_pv_cube(void) {
              "-Pi/(12 Sqrt[3])");
 }
 
+
+/* -------------------------------------------------------------------------
+ * Certified pole classification (defint review 2026-12-30, W2).  Every
+ * parametric half-plane / unit-circle / frequency-sign decision must hold
+ * over the WHOLE assumed region, never just at the sample point: a
+ * disconnected region is split along its critical values, a complex
+ * parameter needs an analytic pole label, and an uncertifiable decision
+ * leaves the integral unevaluated.
+ * ---------------------------------------------------------------------- */
+static void test_certified_classification(void) {
+    /* Poisson kernel on q in Reals, q^2 != 1: the pole z = q crosses |z| = 1
+     * at q = +-1, so the answer is the case split 2 Pi/Abs[1 - q^2] (it was
+     * 2 Pi/(q^2 - 1), negative for |q| < 1). */
+    check_eq("With[{r = Integrate[1/(1 - 2 q Cos[x] + q^2), {x, 0, 2 Pi}, "
+             "Assumptions -> Element[q, Reals] && q^2 != 1]}, {FreeQ[r, Integrate], "
+             "Chop[N[(r - 2 Pi/Abs[1 - q^2]) /. {{q -> 1/2}, {q -> -1/3}, {q -> 0}, "
+             "{q -> 2}, {q -> -3}}]]}]", "{True, {0, 0, 0, 0, 0}}");
+    check_eq("Integrate[1/(1 - 2 q Cos[x] + q^2), {x, 0, 2 Pi}, "
+             "Assumptions -> Element[q, Reals] && q^2 != 1, Method -> \"Residue\"]",
+             "Piecewise[{{(2 Pi)/(-1 + q^2), q < -1 || q > 1}}, -(2 Pi)/(-1 + q^2)]");
+    check_eq("With[{r = Integrate[1/(1 - 2 q Cos[x] + q^2), {x, 0, 2 Pi}, "
+             "Assumptions -> Abs[q] < 1]}, Chop[N[(r - 2 Pi/(1 - q^2)) /. "
+             "{{q -> 1/2}, {q -> -1/2}}]]]", "{0, 0}");
+    check_eq("With[{r = Integrate[1/(1 - 2 q Cos[x] + q^2), {x, 0, 2 Pi}, "
+             "Assumptions -> q > 1]}, Chop[N[(r - 2 Pi/(q^2 - 1)) /. "
+             "{{q -> 2}, {q -> 5}}]]]", "{0, 0}");
+    /* Moving poles that reach the contour inside the region: the pieces
+     * where the integral diverges are cut out (Undefined there). */
+    check_eq("With[{r = Integrate[1/(a + Cos[x]), {x, 0, 2 Pi}, "
+             "Assumptions -> Element[a, Reals] && a^2 != 1]}, "
+             "{r /. a -> 2, r /. a -> -2, r /. a -> 1/2}]",
+             "{(2 Pi)/Sqrt[3], -(2 Pi)/Sqrt[3], Undefined}");
+    check_eq("With[{r = Integrate[1/(x^2 + 2 a x + 1), {x, -Infinity, Infinity}, "
+             "Assumptions -> Element[a, Reals] && a^2 != 1]}, {r /. a -> 1/2, r /. a -> 2}]",
+             "{(2 Pi)/Sqrt[3], Undefined}");
+    /* Complex parameter: the analytic label I a (not Sqrt[-a^2]) is certified
+     * over Re[a] > 0; the old value I Pi/Sqrt[-a^2] was wrong for Im a > 0. */
+    check_eq("Integrate[1/(x^2 + a^2), {x, -Infinity, Infinity}, Assumptions -> Re[a] > 0]",
+             "Pi/a");
+    check_eq("Integrate[1/(x^2 + a^2), {x, -Infinity, Infinity}, Assumptions -> Re[a] < 0]",
+             "-Pi/a");
+    check_eq("With[{r = Integrate[1/(x^2 + a^2), {x, -Infinity, Infinity}, "
+             "Assumptions -> Element[a, Reals] && a != 0]}, "
+             "Chop[N[(r - Pi/Abs[a]) /. {{a -> 2}, {a -> -3}}]]]", "{0, 0}");
+    /* Opposite sign orthants that share one closed form in Abs (F3 report). */
+    check_eq("Integrate[1/(x^2 + a^2), {x, 0, Infinity}, "
+             "Assumptions -> Element[a, Reals] && a != 0]", "Pi/(2 Abs[a])");
+    check_eq("Integrate[1/(x^2 + a^2), {x, -Infinity, Infinity}, "
+             "Assumptions -> Element[a, Reals] && a != 0]", "Pi/Abs[a]");
+    /* An odd closed form is not collapsed: Sign[xi] stays a case split. */
+    check_eq("Integrate[x E^(I x xi)/(1 + x^2), {x, -Infinity, Infinity}, "
+             "Assumptions -> Element[xi, Reals]]",
+             "ConditionalExpression[Piecewise[{{(I Pi)/E^xi, xi > 0}}, -I E^xi Pi], xi != 0]");
+    /* A complex pole of a rational function: the value is complex. */
+    check_eq("With[{r = Integrate[1/((x^2 + 1) (x - a)), {x, -Infinity, Infinity}, "
+             "Assumptions -> Im[a] > 0]}, Chop[N[(r + Pi/(a + I)) /. "
+             "{{a -> 2 I}, {a -> 1 + I/2}}]]]", "{0, 0}");
+    check_eq("With[{r = Integrate[1/((x^2 + 1) (x - a)), {x, -Infinity, Infinity}, "
+             "Assumptions -> Im[a] < 0]}, Chop[N[(r - Pi/(I - a)) /. "
+             "{{a -> -2 I}, {a -> 1 - I/2}}]]]", "{0, 0}");
+    /* Complex b with a < -Abs[b]: no pole ever reaches the circle and the
+     * labels' radicand keeps a positive real part, so the value holds for
+     * complex b too. */
+    check_eq("With[{r = Integrate[1/(a + b Cos[x]), {x, 0, 2 Pi}, "
+             "Assumptions -> a < -Abs[b]]}, Chop[N[(r + 2 Pi/Sqrt[a^2 - b^2]) /. "
+             "{{a -> -2, b -> 1}, {a -> -2, b -> 1/2 + I/3}}]]]", "{0, 0}");
+    /* With complex b under Abs[b] < a the pole labels' radicand -a^2 + b^2
+     * sits on the branch cut for real b: the label jumps between roots as b
+     * crosses the real axis, so nothing is certified (the old value
+     * 2 I Pi/Sqrt[b^2 - a^2] had the wrong sign for b = 1/2 - I/10). */
+    check_eq("Integrate[1/(a + b Sin[x]), {x, 0, 2 Pi}, "
+             "Assumptions -> a > 0 && Abs[b] < a, Method -> \"Residue\"]",
+             "Integrate[1/(a + b Sin[x]), {x, 0, 2 Pi}, "
+             "Assumptions -> a > 0 && Abs[b] < a, Method -> \"Residue\"]");
+}
+
+/* -------------------------------------------------------------------------
+ * Cos/Sin times a NON-REAL rational factor: Re/Im of one Jordan integral is
+ * not the answer; each exponential closes in its own half-plane, and an Exp
+ * integral with no pole in its closing half-plane is 0 (defint review W1).
+ * ---------------------------------------------------------------------- */
+static void test_fourier_complex_factor(void) {
+    check_eq("Integrate[Cos[x]/(x - I), {x, -Infinity, Infinity}]", "(I Pi)/E");
+    check_eq("Integrate[Sin[x]/(x - I), {x, -Infinity, Infinity}]", "Pi/E");
+    check_eq("Integrate[E^(-I x)/(x - I), {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(I x)/(x + I), {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(-I x)/((x - I) (x - 2 I)), {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(-I x)/(x - I)^2, {x, -Infinity, Infinity}]", "0");
+    check_eq("Integrate[E^(I w x)/(x - I), {x, -Infinity, Infinity}, Assumptions -> w < 0]",
+             "0");
+}
+
+/* -------------------------------------------------------------------------
+ * PrincipalValue on the whole line (defint review W8): a simple axis pole
+ * contributes Pi I Res, deg Q = deg P + 1 is the symmetric limit at
+ * infinity (minus Pi I lim x f), a multiple axis pole has no PV.
+ * ---------------------------------------------------------------------- */
+static void test_pv_whole_line(void) {
+    check_eq("Integrate[1/(x^2 - 4), {x, -Infinity, Infinity}, PrincipalValue -> True]", "0");
+    check_eq("Integrate[1/(x^2 + a), {x, -Infinity, Infinity}, Assumptions -> a < 0, "
+             "PrincipalValue -> True]", "0");
+    check_eq("Integrate[1/(x^2 - a^2), {x, -Infinity, Infinity}, Assumptions -> a > 0, "
+             "PrincipalValue -> True]", "0");
+    check_eq("Integrate[x/(1 + x^2), {x, -Infinity, Infinity}, PrincipalValue -> True]", "0");
+    check_eq("Integrate[1/(x - I), {x, -Infinity, Infinity}, PrincipalValue -> True]", "I Pi");
+    check_eq("Integrate[1/((x - 1) (x^2 + 1)), {x, -Infinity, Infinity}, "
+             "PrincipalValue -> True]", "-1/2 Pi");
+    check_eq("Integrate[x^2/((x^2 - 1) (x^2 + 4)), {x, -Infinity, Infinity}, "
+             "PrincipalValue -> True]", "2/5 Pi");
+    /* No principal value at a double pole; no ordinary value at a simple one. */
+    check_eq("Integrate[1/((x - 1)^2 (x^2 + 1)), {x, -Infinity, Infinity}, "
+             "PrincipalValue -> True]",
+             "Integrate[1/((-1 + x)^2 (1 + x^2)), {x, -Infinity, Infinity}, "
+             "PrincipalValue -> True]");
+    check_eq("Integrate[1/(x^2 - 4), {x, -Infinity, Infinity}]",
+             "Integrate[1/(-4 + x^2), {x, -Infinity, Infinity}]");
+    /* Finite ranges keep their PV. */
+    check_eq("Integrate[1/(x^2 - 4), {x, 0, 3}, PrincipalValue -> True]", "-1/4 Log[5]");
+    check_eq("Integrate[1/(x^2 - 4), {x, -3, 3}, PrincipalValue -> True]", "-1/2 Log[5]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -878,6 +999,9 @@ int main(void) {
     TEST(test_symbolic_negative_controls);
     TEST(test_root_of_unity_poles);
     TEST(test_symbolic_pv_cube);
+    TEST(test_certified_classification);
+    TEST(test_fourier_complex_factor);
+    TEST(test_pv_whole_line);
 
     printf("All Integrate ContourResidue tests passed!\n");
     return 0;

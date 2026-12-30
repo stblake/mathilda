@@ -16,12 +16,15 @@
  * that the closed form actually reduced to a scalar (no surviving x / Root) and,
  * for the real-valued families, that its imaginary part vanishes (a residual Im
  * betrays a mis-classified pole).  Any failure returns NULL and the
- * Newton-Leibniz path takes over -- no existing integral is weakened.
+ * Newton-Leibniz path takes over -- no existing integral is weakened.  With
+ * symbolic parameters a classification read at a sample point is only a guess:
+ * every such decision is logged and must be certified over the whole assumed
+ * region (see "Pole-classification certificates" below) before a value stands.
  *
  * Real-axis poles.  A pure rational integrand (Family A) with a real pole is
  * genuinely singular there, so the ordinary improper integral does not converge
- * and the family returns NULL (only a principal value would exist, which plain
- * Integrate does not compute).  In the Fourier family (B) a real pole of the
+ * and the family flags divergence; under PrincipalValue -> True a simple real
+ * pole contributes its half residue instead.  In the Fourier family (B) a real pole of the
  * rational part is admitted only when it is a REMOVABLE singularity of f -- a
  * simple pole whose kernel supplies a matching zero (e.g. Sin[x]/x at 0) -- and
  * then contributes a half residue (Pi I Res), the indented-contour value, giving
@@ -181,6 +184,11 @@ static size_t     g_nbounds = 0;
  * g_bounds for the convergence gate while the trig family still recognises the
  * coupled mode for its degenerate-point retry. */
 static bool       g_coupled = false;
+/* True when the instantiation holds a complex value (a parameter constrained
+ * only by Re/Im facts): only a classification certified over the region (see
+ * res_certify) may then stand, since the families that do not log their
+ * decisions would classify at a point that says nothing about the rest. */
+static bool       g_complex_inst = false;
 
 /* e with the parameter instantiation applied and evaluated (owned), or NULL if
  * no instantiation is active. */
@@ -504,6 +512,716 @@ static void ev_free(ExprVec* s) {
     free(s->v); ev_init(s);
 }
 
+/* -------------------------------------------------------------------------
+ * Pole-classification certificates.
+ *
+ * In symbolic-parameter mode a family reads each contour decision -- is the
+ * pole q above the real axis, inside the unit circle, is the kernel frequency
+ * k positive -- off ONE representative point of the assumed region.  A sample
+ * is never a proof: the region can be disconnected (Element[q, Reals] &&
+ * q^2 != 1, where the pole z = q of 1/(1 - 2 q Cos[x] + q^2) crosses |z| = 1
+ * at q = +-1, so the value read at q ~ 0 was returned for |q| > 1 too), and
+ * a pole label can be non-analytic in a complex parameter (Sqrt[-a^2] is I a
+ * for Im a < 0 and -I a for Im a > 0, so a real sample point says nothing
+ * about Re[a] > 0).  So every parametric decision is LOGGED as the predicate
+ * it asserts (Im[q] > 0, Abs[q] < 1, k > 0, Im[q] == 0 for a pole on the
+ * contour), and a value is accepted only once the whole log is certified over
+ * the region by one of two sound arguments:
+ *
+ *   (M1) the predicate itself: Refine[pred, region] is True, or
+ *        Reduce[region && !pred] is False;
+ *   (M3) continuity, for the contour-crossing decisions (half-plane, disk, on
+ *        the contour) of a REAL pole polynomial with REAL parameters on a
+ *        CONNECTED region: such a pole reaches the real axis only by meeting
+ *        its conjugate, and a pole of a trig integrand reaches |z| = 1 only by
+ *        meeting its reflection 1/conj(z) -- a double root either way -- or by
+ *        escaping to 0 or Infinity.  So when crit = disc * lc (* trailing
+ *        coefficient on the circle) has no zero in the region, every crossing
+ *        decision is the same at every point of it.
+ *
+ * A log that neither argument certifies withdraws the value (the region is
+ * then split along the critical values when it has one real parameter, see
+ * res_critical_split).  Each family's log is rolled back when it declines, so
+ * only the decisions behind the value that is returned are certified.
+ * ---------------------------------------------------------------------- */
+enum { DEC_HP = 1, DEC_DISK = 2, DEC_POS = 4 };
+typedef struct { Expr* pred; int kind; } ResDecision;
+static ResDecision* g_dec = NULL;
+static size_t g_ndec = 0, g_capdec = 0;
+
+static void res_dec_rollback(size_t n) {
+    while (g_ndec > n) { g_ndec--; expr_free(g_dec[g_ndec].pred); }
+    if (g_ndec == 0 && g_dec) { free(g_dec); g_dec = NULL; g_capdec = 0; }
+}
+
+/* Record the decision that the PARAMETRIC quantity q classified as `side` at
+ * the instantiation point: DEC_HP side = sign of Im[q]; DEC_DISK side = sign
+ * of Abs[q] - 1; DEC_POS side = sign of the real q.  A quantity that is
+ * numeric without the instantiation needs no certificate.  No-op outside
+ * symbolic-parameter mode. */
+static void res_note(Expr* q, int kind, int side) {
+    if (!g_inst || !q) return;
+    double r, i;
+    if (res_reim_direct(q, &r, &i)) return;
+    const char* rel = side > 0 ? "Greater" : side < 0 ? "Less" : "Equal";
+    Expr* lhs = kind == DEC_HP   ? mk_fn1("Im", expr_copy(q))
+              : kind == DEC_DISK ? mk_fn1("Abs", expr_copy(q))
+              :                    expr_copy(q);
+    Expr* pred = mk_fn2(rel, lhs, mk_int(kind == DEC_DISK ? 1 : 0));
+    if (g_ndec == g_capdec) {
+        g_capdec = g_capdec ? 2 * g_capdec : 16;
+        g_dec = realloc(g_dec, g_capdec * sizeof(*g_dec));
+    }
+    g_dec[g_ndec].pred = pred;
+    g_dec[g_ndec].kind = kind;
+    g_ndec++;
+}
+
+/* Memo of (predicate, region) -> certified, for the outermost frame: the
+ * re-derivations at further points (critical pieces, sign orthants) reach the
+ * same symbolic pole labels again. */
+#define RES_CERT_CACHE 64
+static Expr* g_cc_pred[RES_CERT_CACHE];
+static Expr* g_cc_region[RES_CERT_CACHE];
+static bool  g_cc_ok[RES_CERT_CACHE];
+static size_t g_ncc = 0;
+static void res_cert_cache_clear(void) {
+    for (size_t i = 0; i < g_ncc; i++) { expr_free(g_cc_pred[i]); expr_free(g_cc_region[i]); }
+    g_ncc = 0;
+}
+
+/* Forward declarations (defined with the instantiation machinery below). */
+static size_t collect_params(const Expr* e, const Expr* x, ParamBound* pb,
+                             size_t cap, size_t n);
+static bool res_param_known_real(const char* sym, const Expr* fact);
+static Expr* res_critical_poly(Expr* f, Expr* x, bool half_line);
+static void absorb_fact(ParamBound* pb, size_t np, Expr* fact);
+
+/* True iff e mentions sym outside Re/Im/Abs/Arg/Conjugate and is free of I. */
+static bool res_real_side_mentions(const Expr* e, const char* sym, bool* saw) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL) {
+        if (e->data.symbol.name == SYM_I) return false;
+        if (e->data.symbol.name == sym) *saw = true;
+        return true;
+    }
+    if (e->type != EXPR_FUNCTION) return true;
+    if (head_name_is(e, "Complex")) return false;
+    /* Re/Im/Abs/Arg of anything is real: no mention of sym inside counts. */
+    if (head_name_is(e, "Re") || head_name_is(e, "Im") || head_name_is(e, "Abs") ||
+        head_name_is(e, "Arg")) return true;
+    if (head_name_is(e, "Conjugate")) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!res_real_side_mentions(e->data.function.args[i], sym, saw)) return false;
+    return true;
+}
+
+/* True iff the region makes `sym` real.  Beyond res_param_known_real, the
+ * convention of the assumption system: a parameter that occurs in an order
+ * relation free of I and of Re/Im/Abs/Arg (a > b > 0, a > Sqrt[b^2 + c^2])
+ * is a real parameter -- an order relation is a statement about reals. */
+static bool res_known_real(const char* sym, const Expr* region) {
+    if (res_param_known_real(sym, region)) return true;
+    if (!region || region->type != EXPR_FUNCTION) return false;
+    size_t ac = region->data.function.arg_count;
+    if (head_name_is(region, "And") || head_name_is(region, "List")) {
+        for (size_t i = 0; i < ac; i++)
+            if (res_known_real(sym, region->data.function.args[i])) return true;
+        return false;
+    }
+    bool ineq = head_name_is(region, "Inequality");
+    if (ineq || head_name_is(region, "Less") || head_name_is(region, "Greater") ||
+        head_name_is(region, "LessEqual") || head_name_is(region, "GreaterEqual")) {
+        bool saw = false;
+        for (size_t i = 0; i < ac; i++) {
+            if (ineq && (i & 1)) continue;
+            if (!res_real_side_mentions(region->data.function.args[i], sym, &saw)) return false;
+        }
+        return saw;
+    }
+    return false;
+}
+
+/* A List of the parameter symbols pb[0..np). */
+static Expr* res_param_list(const ParamBound* pb, size_t np) {
+    Expr** vs = malloc((np ? np : 1) * sizeof(*vs));
+    for (size_t i = 0; i < np; i++) vs[i] = mk_sym(pb[i].sym);
+    Expr* l = expr_new_function(mk_sym("List"), vs, np);
+    free(vs);
+    return l;
+}
+
+/* q evaluated under a short time budget and Quiet (an internal proof attempt:
+ * neither its messages nor a slow Reduce may reach the user). */
+static Expr* res_eval_budget(Expr* call, int seconds) {
+    return eval_take(mk_fn3("TimeConstrained", mk_fn1("Quiet", call), mk_int(seconds),
+                            mk_sym("$Failed")));
+}
+static bool res_is_sym(const Expr* e, const char* name) {
+    return e && e->type == EXPR_SYMBOL && e->data.symbol.name == name;
+}
+
+static bool res_free_of_i(const Expr* e);
+
+/* True iff e holds a power with a non-integer exponent. */
+static bool res_has_radical(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
+        e->data.function.args[1]->type != EXPR_INTEGER) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (res_has_radical(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* (M1) True iff `pred` provably holds at every point of `region`. */
+static bool res_pred_holds(Expr* pred, Expr* region, Expr* vars, bool all_real) {
+    for (size_t i = 0; i < g_ncc; i++)
+        if (expr_eq(g_cc_pred[i], pred) && expr_eq(g_cc_region[i], region)) return g_cc_ok[i];
+    bool ok = false;
+    /* Abs of a radical label: Refine cannot settle it and is slow there
+     * (about a second for (-a + Sqrt[a^2 - b^2])/b); the continuity
+     * arguments own the unit-circle decisions. */
+    bool abs_radical = head_name_is(pred->data.function.args[0], "Abs") &&
+                       res_has_radical(pred->data.function.args[0]);
+    Expr* r = abs_radical ? NULL
+            : res_eval_budget(mk_fn2("Refine", expr_copy(pred), expr_copy(region)), 3);
+    ok = res_is_sym(r, SYM_True);
+    /* Refine may leave a residual relation in the parameters alone
+     * (Im[I b + Sqrt[c - b^2]] > 0 under c > b^2 becomes b > 0): decide it. */
+    if (!ok && r && !res_is_sym(r, SYM_False) && r->type == EXPR_FUNCTION &&
+        !contains_head(r, "Im") && !contains_head(r, "Re") && !contains_head(r, "Abs") &&
+        !contains_head(r, "Arg") && !contains_head(r, "Refine") &&
+        !contains_head(r, "TimeConstrained") && res_free_of_i(r)) {
+        Expr* call = mk_fn3("Reduce", mk_fn2("And", expr_copy(region), mk_fn1("Not", expr_copy(r))),
+                            expr_copy(vars), mk_sym(SYM_Reals));
+        Expr* rr = all_real ? res_eval_budget(call, 3) : (expr_free(call), (Expr*)NULL);
+        ok = res_is_sym(rr, SYM_False);
+        if (rr) expr_free(rr);
+    }
+    if (r) expr_free(r);
+    if (!ok) {
+        /* With every parameter real, ComplexExpand turns Im/Abs of an
+         * expression in them into a real one Reduce can decide. */
+        Expr* p2 = all_real ? ev1("ComplexExpand", expr_copy(pred)) : expr_copy(pred);
+        /* An Arg (ComplexExpand's polar form of a radical) is beyond Reduce
+         * over the reals: do not ask. */
+        if (p2 && !(all_real && (contains_head(p2, "Arg") || contains_head(p2, "Im") ||
+                                 contains_head(p2, "Re")))) {
+            Expr* neg = mk_fn2("And", expr_copy(region), mk_fn1("Not", p2));
+            Expr* call = all_real
+                ? mk_fn3("Reduce", neg, expr_copy(vars), mk_sym(SYM_Reals))
+                : mk_fn2("Reduce", neg, expr_copy(vars));
+            Expr* rr = res_eval_budget(call, 3);
+            ok = res_is_sym(rr, SYM_False);
+            if (rr) expr_free(rr);
+        } else if (p2) expr_free(p2);
+    }
+    if (g_ncc < RES_CERT_CACHE) {
+        g_cc_pred[g_ncc] = expr_copy(pred);
+        g_cc_region[g_ncc] = expr_copy(region);
+        g_cc_ok[g_ncc] = ok;
+        g_ncc++;
+    }
+    return ok;
+}
+
+/* True iff the expression is free of the imaginary unit (no I, no Complex). */
+static bool res_free_of_i(const Expr* e) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name != SYM_I;
+    if (e->type != EXPR_FUNCTION) return true;
+    if (head_name_is(e, "Complex")) return false;
+    if (!res_free_of_i(e->data.function.head)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!res_free_of_i(e->data.function.args[i])) return false;
+    return true;
+}
+
+/* True iff side s of a relation is affine in the parameters vars (every
+ * partial derivative is parameter-free). */
+static bool res_affine_in(Expr* s, const ParamBound* pb, size_t np) {
+    for (size_t i = 0; i < np; i++) {
+        Expr* p = mk_sym(pb[i].sym);
+        Expr* d = eval_take(mk_fn2("D", expr_copy(s), expr_copy(p)));
+        expr_free(p);
+        if (!d) return false;
+        bool free_ = true;
+        for (size_t j = 0; j < np && free_; j++) {
+            Expr* q = mk_sym(pb[j].sym);
+            if (contains_symbol(d, q)) free_ = false;
+            expr_free(q);
+        }
+        expr_free(d);
+        if (!free_) return false;
+    }
+    return true;
+}
+
+/* True iff g is continuous wherever `rest` holds (vars the real parameters):
+ * built from numbers and parameters by Plus, Times, nonnegative integer
+ * powers, and fractional powers of a base proved nonnegative on `rest`. */
+static bool res_continuous_on(Expr* g, Expr* rest, Expr* vars) {
+    if (!g || g->type != EXPR_FUNCTION) return true;
+    if (head_name_is(g, "Plus") || head_name_is(g, "Times")) {
+        for (size_t i = 0; i < g->data.function.arg_count; i++)
+            if (!res_continuous_on(g->data.function.args[i], rest, vars)) return false;
+        return true;
+    }
+    if (head_name_is(g, "Power") && g->data.function.arg_count == 2) {
+        Expr* bse = g->data.function.args[0];
+        Expr* ex = g->data.function.args[1];
+        if (!res_continuous_on(bse, rest, vars)) return false;
+        if (ex->type == EXPR_INTEGER) return ex->data.integer >= 0;
+        int64_t n, d;
+        if (!is_rational(ex, &n, &d) || n < 0) return false;
+        Expr* q = res_eval_budget(mk_fn3("Reduce",
+                      mk_fn2("And", expr_copy(rest), mk_fn2("Less", expr_copy(bse), mk_int(0))),
+                      expr_copy(vars), mk_sym(SYM_Reals)), 3);
+        bool ok = res_is_sym(q, SYM_False);
+        if (q) expr_free(q);
+        return ok;
+    }
+    return false;
+}
+
+/* True iff the region is provably connected.  One parameter: Reduce over the
+ * reals gives True or a single interval.  Several: a conjunction of relations
+ * affine in the parameters (a convex polyhedron) plus domain facts; or an
+ * epigraph p > g(others) (p < g, p >= g, p <= g) of a function continuous on a
+ * connected region of the other parameters, in which no other fact mentions
+ * p -- homeomorphic to that region times a half-line. */
+static bool res_region_connected(Expr* region, const ParamBound* pb, size_t np) {
+    if (np == 1) {
+        Expr* r = res_eval_budget(mk_fn3("Reduce", expr_copy(region), mk_sym(pb[0].sym),
+                                         mk_sym(SYM_Reals)), 3);
+        bool ok = r && (res_is_sym(r, SYM_True) ||
+                        head_name_is(r, "Less") || head_name_is(r, "Greater") ||
+                        head_name_is(r, "LessEqual") || head_name_is(r, "GreaterEqual") ||
+                        head_name_is(r, "Inequality"));
+        if (r) expr_free(r);
+        return ok;
+    }
+    /* Flatten the conjunction. */
+    Expr* conj[32];
+    size_t nc = 0;
+    Expr* stack[32];
+    size_t ns = 0;
+    stack[ns++] = region;
+    while (ns > 0) {
+        Expr* e = stack[--ns];
+        if (head_name_is(e, "And") || head_name_is(e, "List")) {
+            for (size_t i = 0; i < e->data.function.arg_count; i++) {
+                if (ns == 32) return false;
+                stack[ns++] = e->data.function.args[i];
+            }
+        } else if (!res_is_sym(e, SYM_True)) {
+            if (nc == 32) return false;
+            conj[nc++] = e;
+        }
+    }
+    bool affine = true;
+    for (size_t k = 0; k < nc && affine; k++) {
+        Expr* e = conj[k];
+        if (head_name_is(e, "Element")) continue;            /* domain fact */
+        bool rel = head_name_is(e, "Less") || head_name_is(e, "Greater") ||
+                   head_name_is(e, "LessEqual") || head_name_is(e, "GreaterEqual");
+        bool ineq = head_name_is(e, "Inequality");
+        if (!rel && !ineq) { affine = false; break; }
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            if (ineq && (i & 1)) continue;
+            if (!res_affine_in(e->data.function.args[i], pb, np)) { affine = false; break; }
+        }
+    }
+    if (affine) return true;
+    /* Epigraph: every fact (bar Element) mentioning p is p > g_i (or g_i < p,
+     * >=, <=) with g_i free of p, all bounds on the same side; the region is
+     * then {p > max g_i} over the rest (or {p < min g_i}), connected when the
+     * g_i are continuous there and the rest is connected. */
+    for (size_t i = 0; i < np; i++) {
+        Expr* ps = mk_sym(pb[i].sym);
+        int dir = 0;                     /* +1 lower bounds, -1 upper bounds */
+        bool clash = false, any = false;
+        bool* mine = calloc(nc ? nc : 1, sizeof(bool));
+        for (size_t k = 0; k < nc && !clash; k++) {
+            Expr* e = conj[k];
+            if (head_name_is(e, "Element") || !contains_symbol(e, ps)) continue;
+            bool gt = head_name_is(e, "Greater") || head_name_is(e, "GreaterEqual");
+            bool lt = head_name_is(e, "Less") || head_name_is(e, "LessEqual");
+            if ((!gt && !lt) || e->data.function.arg_count != 2) { clash = true; break; }
+            Expr* L = e->data.function.args[0];
+            Expr* R = e->data.function.args[1];
+            int d;
+            if (L->type == EXPR_SYMBOL && L->data.symbol.name == pb[i].sym && !contains_symbol(R, ps))
+                d = gt ? 1 : -1;
+            else if (R->type == EXPR_SYMBOL && R->data.symbol.name == pb[i].sym && !contains_symbol(L, ps))
+                d = gt ? -1 : 1;
+            else { clash = true; break; }
+            if (dir != 0 && d != dir) { clash = true; break; }
+            dir = d; any = true; mine[k] = true;
+        }
+        if (clash || !any) { free(mine); expr_free(ps); continue; }
+        Expr** rest = malloc((nc ? nc : 1) * sizeof(*rest));
+        size_t nr = 0;
+        for (size_t k = 0; k < nc; k++)
+            if (!mine[k]) rest[nr++] = expr_copy(conj[k]);
+        Expr* restr = nr == 0 ? mk_sym(SYM_True)
+                    : nr == 1 ? rest[0]
+                    : expr_new_function(mk_sym("And"), rest, nr);
+        free(rest);
+        ParamBound sub[32];
+        size_t nsub = 0;
+        for (size_t j = 0; j < np && nsub < 32; j++) if (j != i) sub[nsub++] = pb[j];
+        Expr* subvars = res_param_list(sub, nsub);
+        bool ok = true;
+        for (size_t k = 0; k < nc && ok; k++) {
+            if (!mine[k]) continue;
+            Expr* e = conj[k];
+            Expr* g = (e->data.function.args[0]->type == EXPR_SYMBOL &&
+                       e->data.function.args[0]->data.symbol.name == pb[i].sym)
+                    ? e->data.function.args[1] : e->data.function.args[0];
+            ok = res_continuous_on(g, restr, subvars);
+        }
+        if (ok && nsub > 0) ok = res_region_connected(restr, sub, nsub);
+        expr_free(subvars);
+        expr_free(restr);
+        free(mine);
+        expr_free(ps);
+        if (ok) return true;
+    }
+    return false;
+}
+
+/* The pole polynomial of a full-period trig integrand in z = Exp[I x], with
+ * the factors of z removed (z = 0 is never on the circle), and its crossing
+ * polynomial disc * lc * trailing coefficient; owned, or NULL.  *real_out:
+ * the trig denominator is free of I (a real trig polynomial, whose poles come
+ * in pairs z, 1/conj(z)). */
+static Expr* res_trig_crit(Expr* f, Expr* x, bool* real_out) {
+    *real_out = false;
+    Expr* te = ev1("TrigExpand", expr_copy(f));
+    Expr* D = te ? ev1("Denominator", ev1("Together", te)) : NULL;
+    if (!D) return NULL;
+    *real_out = res_free_of_i(D);
+    Expr* z = mk_sym(RES_W);
+    Expr* rules = mk_fn2("List",
+        mk_fn2("Rule", mk_fn1("Cos", expr_copy(x)),
+               mk_fn2("Times", mk_fn2("Plus", expr_copy(z), mk_fn2("Power", expr_copy(z), mk_int(-1))),
+                      mk_fn2("Power", mk_int(2), mk_int(-1)))),
+        mk_fn2("Rule", mk_fn1("Sin", expr_copy(x)),
+               mk_fn2("Times", mk_fn2("Plus", expr_copy(z),
+                           mk_fn2("Times", mk_int(-1), mk_fn2("Power", expr_copy(z), mk_int(-1)))),
+                      mk_fn2("Power", mk_fn2("Times", mk_int(2), mk_sym(SYM_I)), mk_int(-1)))));
+    Expr* Dz = ev1("Numerator", ev1("Together", eval_take(mk_fn2("ReplaceAll", D, rules))));
+    Expr* crit = NULL;
+    if (Dz && !contains_symbol(Dz, x) && res_polyq(Dz, z) && res_degree(Dz, z) >= 1) {
+        /* Square-free part, then strip z^k. */
+        Expr* g  = eval_take(mk_fn2("PolynomialGCD", expr_copy(Dz),
+                                    mk_fn2("D", expr_copy(Dz), expr_copy(z))));
+        Expr* sf = g ? eval_take(mk_fn1("Cancel", mk_fn2("Times", expr_copy(Dz),
+                                                         mk_fn2("Power", g, mk_int(-1)))))
+                     : NULL;
+        for (int k = 0; sf && k < 64; k++) {
+            Expr* c0 = eval_take(mk_fn2("ReplaceAll", expr_copy(sf),
+                                        mk_fn2("Rule", expr_copy(z), mk_int(0))));
+            bool zero = c0 && c0->type == EXPR_INTEGER && c0->data.integer == 0;
+            if (c0) expr_free(c0);
+            if (!zero) break;
+            sf = eval_take(mk_fn1("Cancel", mk_fn2("Times", sf, mk_fn2("Power", expr_copy(z), mk_int(-1)))));
+        }
+        int ds = sf ? res_degree(sf, z) : -1;
+        if (ds >= 1 && ds <= 12) {
+            /* A pole escaping to Infinity stays outside the circle and one
+             * reaching 0 stays inside: only a double root can sit on |z| = 1
+             * as it crosses, so the discriminant alone is the crossing set. */
+            crit = ds == 1 ? mk_int(1)
+                 : eval_take(mk_fn2("Discriminant", expr_copy(sf), expr_copy(z)));
+        }
+        if (sf) expr_free(sf);
+    }
+    if (Dz) expr_free(Dz);
+    expr_free(z);
+    if (crit && (contains_symbol(crit, x) ||
+                 (crit->type == EXPR_INTEGER && crit->data.integer == 0))) {
+        expr_free(crit); crit = NULL;
+    }
+    return crit;
+}
+
+static Expr* res_desqrt(Expr* e);
+
+/* (M3) True iff every contour-crossing decision of kinds `mask` is constant
+ * over `region` by the continuity argument above. */
+static bool res_crossing_ok(Expr* f, Expr* x, Expr* region, int mask,
+                            const ParamBound* pb, size_t np, Expr* vars) {
+    if (np == 0) return false;
+    for (size_t i = 0; i < np; i++)
+        if (!res_known_real(pb[i].sym, region)) return false;
+    Expr* crit = mk_int(1);
+    if (mask & DEC_HP) {
+        Expr* P; Expr* Q;
+        if (!res_num_den(f, &P, &Q)) { expr_free(crit); return false; }
+        expr_free(P);
+        bool real = res_free_of_i(Q);
+        expr_free(Q);
+        Expr* c = real ? res_critical_poly(f, x, false) : NULL;
+        if (!c) { expr_free(crit); return false; }
+        crit = eval_take(mk_fn2("Times", crit, c));
+    }
+    if (mask & DEC_DISK) {
+        bool real;
+        Expr* c = res_trig_crit(f, x, &real);
+        if (c && !real) { expr_free(c); c = NULL; }
+        if (!c) { expr_free(crit); return false; }
+        crit = eval_take(mk_fn2("Times", crit, c));
+    }
+    if (!crit) return false;
+    if (!res_region_connected(region, pb, np)) { expr_free(crit); return false; }
+    /* The zeros of crit lie among those of its numerator. */
+    crit = ev1("Numerator", ev1("Together", crit));
+    Expr* r = crit ? res_eval_budget(mk_fn3("Reduce",
+                  mk_fn2("And", res_desqrt(region), mk_fn2("Equal", crit, mk_int(0))),
+                  expr_copy(vars), mk_sym(SYM_Reals)), 5) : NULL;
+    bool ok = res_is_sym(r, SYM_False);
+    if (r) expr_free(r);
+    return ok;
+}
+
+static bool res_has_param_radical(const Expr* e, const Expr* x);
+
+/* Context of the complex-parameter crossing argument (M3'): the parameters
+ * written as real variables (a complex p as p_re + I p_im). */
+typedef struct {
+    Expr* subst;       /* List[p -> p_re + I p_im, ...] for the complex params */
+    Expr* region;      /* the region in the real variables                    */
+    Expr* vars;        /* List of every real variable                         */
+    ParamBound vb[32]; /* the same, as names, for res_region_connected        */
+    size_t nv;
+} ResRealCtx;
+
+/* -Sqrt[S] as matched: *S set (borrowed) for Power[S, 1/2] (sign +1) or
+ * Times[-1, Power[S, 1/2]] (sign -1); 0 otherwise. */
+static int res_sqrt_side(Expr* e, Expr** S) {
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2) {
+        int64_t n, d;
+        if (is_rational(e->data.function.args[1], &n, &d) && n == 1 && d == 2) {
+            *S = e->data.function.args[0];
+            return 1;
+        }
+    }
+    if (head_name_is(e, "Times") && e->data.function.arg_count == 2 &&
+        e->data.function.args[0]->type == EXPR_INTEGER &&
+        e->data.function.args[0]->data.integer == -1 &&
+        res_sqrt_side(e->data.function.args[1], S) == 1) return -1;
+    return 0;
+}
+
+/* The region with each square-root bound squared away, an equivalent
+ * polynomial statement for Reduce: Sqrt[S] < R is R > 0 && S < R^2 && S >= 0,
+ * and L < -Sqrt[S] is L < 0 && S < L^2 && S >= 0 (likewise <=, and the
+ * mirrored Greater forms).  Other facts are kept.  Owned. */
+static Expr* res_desqrt(Expr* e) {
+    if (head_name_is(e, "And") || head_name_is(e, "List")) {
+        size_t n = e->data.function.arg_count;
+        Expr** a = malloc((n ? n : 1) * sizeof(*a));
+        for (size_t i = 0; i < n; i++) a[i] = res_desqrt(e->data.function.args[i]);
+        Expr* r = expr_new_function(mk_sym("And"), a, n);
+        free(a);
+        return r;
+    }
+    bool lt = head_name_is(e, "Less") || head_name_is(e, "LessEqual");
+    bool gt = head_name_is(e, "Greater") || head_name_is(e, "GreaterEqual");
+    if ((lt || gt) && e->data.function.arg_count == 2) {
+        bool strict = head_name_is(e, "Less") || head_name_is(e, "Greater");
+        /* normalise to small < big */
+        Expr* sm = lt ? e->data.function.args[0] : e->data.function.args[1];
+        Expr* bg = lt ? e->data.function.args[1] : e->data.function.args[0];
+        Expr* S = NULL;
+        int ss = res_sqrt_side(sm, &S);
+        Expr* other = bg;
+        bool sqrt_small = ss == 1;                     /* Sqrt[S] < other  */
+        if (!sqrt_small) {
+            ss = res_sqrt_side(bg, &S);
+            other = sm;
+            if (ss != -1) return expr_copy(e);         /* other < -Sqrt[S] */
+        }
+        const char* rel = strict ? "Less" : "LessEqual";
+        Expr* sq = mk_fn2("Power", expr_copy(other), mk_int(2));
+        Expr* sign = sqrt_small ? mk_fn2(strict ? "Greater" : "GreaterEqual", expr_copy(other), mk_int(0))
+                                : mk_fn2(strict ? "Less" : "LessEqual", expr_copy(other), mk_int(0));
+        return mk_fn3("And", sign, mk_fn2(rel, expr_copy(S), sq),
+                      mk_fn2("GreaterEqual", expr_copy(S), mk_int(0)));
+    }
+    return expr_copy(e);
+}
+
+/* Reduce[region && cond, vars (+ extra), Reals] is False (cond consumed). */
+static bool res_rr_empty(ResRealCtx* c, Expr* cond, Expr* extra_vars) {
+    Expr* vars = expr_copy(c->vars);
+    if (extra_vars) {
+        vars = eval_take(mk_fn2("Join", vars, extra_vars));
+        if (!vars) { expr_free(cond); return false; }
+    }
+    Expr* r = res_eval_budget(mk_fn3("Reduce", mk_fn2("And", res_desqrt(c->region), cond),
+                                     vars, mk_sym(SYM_Reals)), 5);
+    bool ok = res_is_sym(r, SYM_False);
+    if (r) expr_free(r);
+    return ok;
+}
+
+/* e (in the parameters) as Re == 0 && Im == 0 in the real variables. */
+static Expr* res_rr_zero(ResRealCtx* c, Expr* e) {
+    Expr* es = eval_take(mk_fn2("ReplaceAll", expr_copy(e), expr_copy(c->subst)));
+    Expr* re = ev1("ComplexExpand", mk_fn1("Re", expr_copy(es)));
+    Expr* im = ev1("ComplexExpand", mk_fn1("Im", es));
+    return mk_fn2("And", mk_fn2("Equal", re, mk_int(0)), mk_fn2("Equal", im, mk_int(0)));
+}
+
+/* True iff e depends on a complex parameter (a symbol substituted by c->subst). */
+static bool res_rr_complex_dep(ResRealCtx* c, const Expr* e) {
+    for (size_t i = 0; i < c->subst->data.function.arg_count; i++)
+        if (contains_symbol(e, c->subst->data.function.args[i]->data.function.args[0])) return true;
+    return false;
+}
+
+/* True iff the label q is a continuous function of the parameters on the
+ * region, up to a closed set of real codimension 2 (which leaves the open
+ * connected region connected): every radical base either depends only on the
+ * real parameters with no inner radical (a real radicand: the principal root
+ * is continuous along the reals) or has a positive real part throughout; every
+ * denominator either never vanishes or depends on a complex parameter (its
+ * zero set is then a complex hypersurface, of real codimension 2). */
+static bool res_rr_label_continuous(ResRealCtx* c, Expr* q, Expr* x) {
+    if (!q || q->type != EXPR_FUNCTION) return true;
+    for (size_t i = 0; i < q->data.function.arg_count; i++)
+        if (!res_rr_label_continuous(c, q->data.function.args[i], x)) return false;
+    if (!(head_name_is(q, "Power") && q->data.function.arg_count == 2)) return true;
+    Expr* bse = q->data.function.args[0];
+    Expr* ex = q->data.function.args[1];
+    ParamBound tmp[4];
+    if (collect_params(bse, x, tmp, 4, 0) == 0) return true;      /* constant */
+    if (ex->type == EXPR_INTEGER) {
+        if (ex->data.integer >= 0 || res_rr_complex_dep(c, bse)) return true;
+        return res_rr_empty(c, res_rr_zero(c, bse), NULL);
+    }
+    if (!res_rr_complex_dep(c, bse) && res_free_of_i(bse) && !res_has_param_radical(bse, x))
+        return true;
+    Expr* bs = eval_take(mk_fn2("ReplaceAll", expr_copy(bse), expr_copy(c->subst)));
+    Expr* re = ev1("ComplexExpand", mk_fn1("Re", bs));
+    return res_rr_empty(c, mk_fn2("LessEqual", re, mk_int(0)), NULL);
+}
+
+/* (M3') The crossing decisions logged from `from` on, for parameters that may
+ * be complex: on a connected region in which no pole ever lies on the
+ * contour (nor, for the half-plane, escapes to Infinity), a pole label that is
+ * a continuous root of the pole polynomial keeps its side throughout. */
+static bool res_contour_free_ok(Expr* f, Expr* x, Expr* region, int mask,
+                                const ParamBound* pb, size_t np, size_t from) {
+    ResRealCtx c;
+    Expr** rules = malloc((np ? np : 1) * sizeof(*rules));
+    Expr** vs = malloc((2 * np + 1) * sizeof(*vs));
+    size_t nr = 0, nvs = 0;
+    c.nv = 0;
+    for (size_t i = 0; i < np && c.nv + 2 <= 32; i++) {
+        if (res_known_real(pb[i].sym, region)) {
+            vs[nvs++] = mk_sym(pb[i].sym);
+            c.vb[c.nv].sym = pb[i].sym; c.nv++;
+            continue;
+        }
+        char nre[256], nim[256];
+        snprintf(nre, sizeof nre, "IntegrateResidue`$re$%s", pb[i].sym);
+        snprintf(nim, sizeof nim, "IntegrateResidue`$im$%s", pb[i].sym);
+        Expr* sre = mk_sym(nre);
+        Expr* sim = mk_sym(nim);
+        c.vb[c.nv].sym = sre->data.symbol.name; c.nv++;
+        c.vb[c.nv].sym = sim->data.symbol.name; c.nv++;
+        rules[nr++] = mk_fn2("Rule", mk_sym(pb[i].sym),
+                             mk_fn2("Plus", expr_copy(sre), mk_fn2("Times", mk_sym(SYM_I), expr_copy(sim))));
+        vs[nvs++] = sre;
+        vs[nvs++] = sim;
+    }
+    c.subst = expr_new_function(mk_sym("List"), rules, nr);
+    c.vars = expr_new_function(mk_sym("List"), vs, nvs);
+    free(rules); free(vs);
+    c.region = NULL;
+    bool ok = nr > 0;                         /* all real: M3 is the argument */
+    if (ok) {
+        c.region = ev1("ComplexExpand", eval_take(mk_fn2("ReplaceAll", expr_copy(region),
+                                                         expr_copy(c.subst))));
+        ok = c.region && res_region_connected(c.region, c.vb, c.nv);
+    }
+    if (ok && (mask & DEC_HP)) {
+        Expr* P; Expr* Q;
+        ok = res_num_den(f, &P, &Q);
+        if (ok) {
+            expr_free(P);
+            int d = res_polyq(Q, x) ? res_degree(Q, x) : -1;
+            ok = d >= 1;
+            if (ok) ok = res_rr_empty(&c, res_rr_zero(&c, Q), mk_fn1("List", expr_copy(x)));
+            if (ok) {
+                Expr* lc = eval_take(mk_fn3("Coefficient", expr_copy(Q), expr_copy(x), mk_int(d)));
+                ok = lc && res_rr_empty(&c, res_rr_zero(&c, lc), NULL);
+                if (lc) expr_free(lc);
+            }
+            expr_free(Q);
+        }
+    }
+    if (ok && (mask & DEC_DISK)) {
+        Expr* te = ev1("TrigExpand", expr_copy(f));
+        Expr* D = te ? ev1("Denominator", ev1("Together", te)) : NULL;
+        Expr* cc = mk_sym("IntegrateResidue`$cos");
+        Expr* ss = mk_sym("IntegrateResidue`$sin");
+        Expr* Dc = D ? eval_take(mk_fn2("ReplaceAll", D,
+                        mk_fn2("List", mk_fn2("Rule", mk_fn1("Cos", expr_copy(x)), expr_copy(cc)),
+                                       mk_fn2("Rule", mk_fn1("Sin", expr_copy(x)), expr_copy(ss)))))
+                     : NULL;
+        ok = Dc && !contains_symbol(Dc, x);
+        if (ok) {
+            Expr* circ = mk_fn2("Equal", mk_fn2("Plus", mk_fn2("Power", expr_copy(cc), mk_int(2)),
+                                                mk_fn2("Power", expr_copy(ss), mk_int(2))), mk_int(1));
+            ok = res_rr_empty(&c, mk_fn2("And", res_rr_zero(&c, Dc), circ),
+                              mk_fn2("List", expr_copy(cc), expr_copy(ss)));
+        }
+        if (Dc) expr_free(Dc);
+        expr_free(cc); expr_free(ss);
+    }
+    for (size_t i = from; i < g_ndec && ok; i++) {
+        if (g_dec[i].kind == DEC_POS) continue;
+        Expr* lhs = g_dec[i].pred->data.function.args[0];        /* Im[q] / Abs[q] */
+        ok = res_rr_label_continuous(&c, lhs->data.function.args[0], x);
+    }
+    expr_free(c.subst); expr_free(c.vars);
+    if (c.region) expr_free(c.region);
+    return ok;
+}
+
+/* True iff every decision logged from index `from` on holds over `region`. */
+static bool res_certify(Expr* f, Expr* x, Expr* region, size_t from) {
+    if (g_ndec <= from) return true;
+    if (!region) return false;
+    ParamBound pb[16];
+    size_t np = collect_params(f, x, pb, 16, 0);
+    Expr* vars = res_param_list(pb, np);
+    bool all_real = np > 0;
+    for (size_t i = 0; i < np && all_real; i++)
+        if (!res_known_real(pb[i].sym, region)) all_real = false;
+    int mask = 0;
+    for (size_t i = from; i < g_ndec; i++) mask |= g_dec[i].kind;
+    int cross = mask & (DEC_HP | DEC_DISK);
+    int cross_ok = -1;                         /* lazily: -1 unknown */
+    bool ok = true;
+    for (size_t i = from; i < g_ndec && ok; i++) {
+        if (g_dec[i].kind != DEC_POS) {
+            if (cross_ok < 0)
+                cross_ok = all_real ? res_crossing_ok(f, x, region, cross, pb, np, vars)
+                                    : res_contour_free_ok(f, x, region, cross, pb, np, from);
+            if (cross_ok) continue;
+        }
+        ok = res_pred_holds(g_dec[i].pred, region, vars, all_real);
+    }
+    expr_free(vars);
+    return ok;
+}
+
 /* The RHS r of a Solve solution element `{x -> r}` (or bare `x -> r`); borrowed,
  * NULL if the shape does not match. */
 static Expr* solve_rhs(Expr* el, const Expr* x) {
@@ -527,12 +1245,41 @@ static Expr* solve_rhs(Expr* el, const Expr* x) {
  * residue_compute() already accounts for the full pole order at that point --
  * summing the same pole twice would double-count its residue.  Returns false if
  * Solve did not produce a plain List of solutions (symbolic / conditional). */
+static bool res_gaussian_factor_roots(Expr* Q, Expr* x, ExprVec* roots);
+
+/* True iff e holds a non-integer power whose base depends on a parameter (a
+ * radical pole label such as Sqrt[-a^2]). */
+static bool res_has_param_radical(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
+        e->data.function.args[1]->type != EXPR_INTEGER) {
+        ParamBound pb[4];
+        if (collect_params(e->data.function.args[0], x, pb, 4, 0) > 0) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (res_has_param_radical(e->data.function.args[i], x)) return true;
+    return false;
+}
+
 static bool solve_roots(Expr* Q, Expr* x, ExprVec* roots) {
     ev_init(roots);
     Expr* eq   = mk_fn2("Equal", expr_copy(Q), mk_int(0));
     Expr* sols = eval_take(mk_fn2("Solve", eq, expr_copy(x)));
     if (!sols) return false;
     if (!head_name_is(sols, "List")) { expr_free(sols); return false; }
+    /* Symbolic-parameter mode: prefer analytic labels (see
+     * res_gaussian_factor_roots) over radical ones. */
+    if (g_inst) {
+        bool radical = false;
+        for (size_t i = 0; i < sols->data.function.arg_count && !radical; i++) {
+            Expr* r = solve_rhs(sols->data.function.args[i], x);
+            if (r && res_has_param_radical(r, x)) radical = true;
+        }
+        if (radical && res_gaussian_factor_roots(Q, x, roots)) {
+            expr_free(sols);
+            return true;
+        }
+    }
     double* kre = NULL; double* kim = NULL; size_t nk = 0, cap = 0;
     for (size_t i = 0; i < sols->data.function.arg_count; i++) {
         Expr* r = solve_rhs(sols->data.function.args[i], x);
@@ -655,6 +1402,27 @@ static bool res_kernel_vanishes_at(Expr* kernel, Expr* x, Expr* r) {
  * Family A -- rational integrands on (-Inf, Inf).
  * ---------------------------------------------------------------------- */
 
+/* True iff the integrand is real on the real axis: free of I and every
+ * parameter known real under the assumptions.  The real-valued closures
+ * (Re/Im of a Jordan integral, the "imaginary part vanishes" gate) hold only
+ * then; with a complex parameter (Im[a] > 0) the value is genuinely complex. */
+static bool res_real_on_axis(Expr* f, Expr* x) {
+    if (!res_free_of_i(f)) return false;
+    ParamBound pb[16];
+    size_t np = collect_params(f, x, pb, 16, 0);
+    for (size_t i = 0; i < np; i++)
+        if (!g_assume || !res_known_real(pb[i].sym, g_assume)) return false;
+    return true;
+}
+
+/* Family A on the whole line.  Ordinary integral: deg Q >= deg P + 2, the
+ * upper-half-plane residues, and a pole ON the axis is a genuine
+ * non-integrable singularity (the integral diverges).  Under PrincipalValue a
+ * SIMPLE axis pole contributes the indented half residue Pi I Res (the Cauchy
+ * value), and deg Q = deg P + 1 is admitted as the symmetric limit at
+ * infinity, the large semicircle then carrying Pi I c with c = lim x f(x):
+ *   PV = 2 Pi I Sum_UHP Res + Pi I Sum_axis Res - Pi I c.
+ * A multiple axis pole has no principal value (it diverges like 1/eps). */
 static Expr* residue_family_rational(Expr* f, Expr* x, Expr* a, Expr* b,
                                      bool* diverges) {
     if (!is_neg_pos_infinity(a, b)) return NULL;
@@ -665,11 +1433,20 @@ static Expr* residue_family_rational(Expr* f, Expr* x, Expr* a, Expr* b,
         expr_free(P); expr_free(Q); return NULL;
     }
     int dP = res_degree(P, x), dQ = res_degree(Q, x);
+    if (dP < 0 || dQ < dP + (g_pv ? 1 : 2)) {                  /* convergence */
+        expr_free(P); expr_free(Q); return NULL;
+    }
+    /* c = lim x f(x): nonzero only for deg Q = deg P + 1 (PV at infinity). */
+    Expr* cinf = dQ == dP + 1
+        ? eval_take(mk_fn2("Times",
+              mk_fn3("Coefficient", expr_copy(P), expr_copy(x), mk_int(dP)),
+              mk_fn2("Power", mk_fn3("Coefficient", expr_copy(Q), expr_copy(x), mk_int(dQ)),
+                     mk_int(-1))))
+        : NULL;
     expr_free(P);
-    if (dP < 0 || dQ < dP + 2) { expr_free(Q); return NULL; }   /* convergence */
 
-    ExprVec roots; ExprVec keep; ev_init(&keep);
-    if (!solve_roots(Q, x, &roots)) { expr_free(Q); return NULL; }
+    ExprVec roots; ExprVec keep; ExprVec axis; ev_init(&keep); ev_init(&axis);
+    if (!solve_roots(Q, x, &roots)) { expr_free(Q); if (cinf) expr_free(cinf); return NULL; }
 
     /* Sum the upper-half-plane residues.  A pole ON the real axis is a genuine
      * pole of the rational integrand (Together has already cancelled any common
@@ -682,37 +1459,57 @@ static Expr* residue_family_rational(Expr* f, Expr* x, Expr* a, Expr* b,
         double re, im;
         if (!res_reim(roots.v[i], &re, &im)) { undecidable = true; break; } /* symbolic root */
         double mag = 1.0 + fabs(re) + fabs(im);
-        if (im > RES_TOL * mag)          ev_push(&keep, expr_copy(roots.v[i])); /* UHP */
-        else if (im < -RES_TOL * mag)    { /* lower half-plane: ignore */ }
-        else                             { real_pole = true; break; }   /* real-axis pole */
+        if (im > RES_TOL * mag) {                                    /* UHP */
+            res_note(roots.v[i], DEC_HP, 1);
+            ev_push(&keep, expr_copy(roots.v[i]));
+        } else if (im < -RES_TOL * mag) {                            /* LHP */
+            res_note(roots.v[i], DEC_HP, -1);
+        } else {                                                     /* axis */
+            res_note(roots.v[i], DEC_HP, 0);
+            if (g_pv && res_simple_root(Q, x, roots.v[i])) {
+                bool dup = false;
+                for (size_t j = 0; j < axis.n && !dup; j++)
+                    if (expr_eq(axis.v[j], roots.v[i])) dup = true;
+                if (!dup) ev_push(&axis, expr_copy(roots.v[i]));
+            } else { real_pole = true; break; }
+        }
     }
     ev_free(&roots);
+    expr_free(Q);
     if (real_pole) {
         if (diverges) *diverges = true;
-        expr_free(Q); ev_free(&keep); return NULL;
+        ev_free(&keep); ev_free(&axis); if (cinf) expr_free(cinf); return NULL;
     }
-    if (undecidable || keep.n == 0) { expr_free(Q); ev_free(&keep); return NULL; }
-    expr_free(Q);
+    if (undecidable || (keep.n + axis.n == 0 && !cinf)) {
+        ev_free(&keep); ev_free(&axis); if (cinf) expr_free(cinf); return NULL;
+    }
 
     /* Owned pole copies, PowerExpand-cleaned under all-positive symbolic-
      * parameter mode so a radical location becomes an explicit I a and the
      * residue closes to a clean rational form (Pi/a rather than a Sqrt[-4a^2]
-     * surface). */
-    Expr** poles = malloc(keep.n * sizeof(*poles));
-    int* weight  = malloc(keep.n * sizeof(*weight));
+     * surface).  Weight 2: enclosed (2 Pi I); weight 1: axis half residue. */
+    size_t nk = keep.n + axis.n;
+    Expr** poles = malloc((nk ? nk : 1) * sizeof(*poles));
+    int* weight  = malloc((nk ? nk : 1) * sizeof(*weight));
     for (size_t i = 0; i < keep.n; i++) { poles[i] = res_powerclean(expr_copy(keep.v[i])); weight[i] = 2; }
+    for (size_t i = 0; i < axis.n; i++) { poles[keep.n + i] = res_powerclean(expr_copy(axis.v[i])); weight[keep.n + i] = 1; }
 
-    Expr* S = sum_residues(f, x, poles, weight, keep.n);
-    for (size_t i = 0; i < keep.n; i++) expr_free(poles[i]);
+    Expr* S = sum_residues(f, x, poles, weight, nk);
+    for (size_t i = 0; i < nk; i++) expr_free(poles[i]);
     free(poles); free(weight);
-    if (!S) { ev_free(&keep); return NULL; }
+    ev_free(&keep); ev_free(&axis);
+    if (S && cinf)          /* value = Pi I S, so the semicircle term is -c */
+        S = eval_take(mk_fn2("Plus", S, mk_fn2("Times", mk_int(-1), cinf)));
+    else if (cinf) expr_free(cinf);
+    if (!S) return NULL;
 
     Expr* value = close_algebraic(S);
     expr_free(S);
-    ev_free(&keep);
 
-    double vv;
-    if (!value || !res_is_real_scalar(value, x, &vv)) { if (value) expr_free(value); return NULL; }
+    double vv, vi;
+    bool ok = value && (res_real_on_axis(f, x) ? res_is_real_scalar(value, x, &vv)
+                                               : res_is_finite_scalar(value, x, &vv, &vi));
+    if (!ok) { if (value) expr_free(value); return NULL; }
     return value;
 }
 
@@ -765,19 +1562,25 @@ static bool match_kernel(Expr* e, Expr* x, KernelKind* kind, double* a) {
     double c0r, c0i, c1r, c1i;
     bool okc0 = res_reim(c0, &c0r, &c0i);
     bool okc1 = res_reim(c1, &c1r, &c1i);
-    expr_free(cl); expr_free(c1);
-    if (!okc0 || !okc1) return false;
-    if (fabs(c0r) > 1e-9 || fabs(c0i) > 1e-9) return false;   /* nonzero offset */
+    expr_free(cl);
+    if (!okc0 || !okc1) { expr_free(c1); return false; }
+    if (fabs(c0r) > 1e-9 || fabs(c0i) > 1e-9) { expr_free(c1); return false; }   /* nonzero offset */
 
     if (is_exp) {
         /* slope must be purely imaginary I a: a = Im(slope), Re ~ 0. */
-        if (fabs(c1r) > 1e-9 || fabs(c1i) < 1e-9) return false;
+        if (fabs(c1r) > 1e-9 || fabs(c1i) < 1e-9) { expr_free(c1); return false; }
         *kind = KERN_EXP; *a = c1i;
+        /* The closure follows the sign of the real frequency a = -I slope. */
+        Expr* fr = eval_take(mk_fn2("Times", mk_fn2("Times", mk_int(-1), mk_sym(SYM_I)), c1));
+        res_note(fr, DEC_POS, c1i > 0 ? 1 : -1);
+        if (fr) expr_free(fr);
     } else {
         /* Cos/Sin: slope must be real a. */
-        if (fabs(c1i) > 1e-9 || fabs(c1r) < 1e-9) return false;
+        if (fabs(c1i) > 1e-9 || fabs(c1r) < 1e-9) { expr_free(c1); return false; }
         *kind = head_name_is(e, "Cos") ? KERN_COS : KERN_SIN;
         *a = c1r;
+        res_note(c1, DEC_POS, c1r > 0 ? 1 : -1);
+        expr_free(c1);
     }
     return true;
 }
@@ -840,6 +1643,36 @@ static Expr* residue_family_fourier(Expr* f, Expr* x, Expr* a, Expr* b) {
     expr_free(P);
     if (dP < 0 || dQ < dP + 1) { expr_free(R); expr_free(Q); return NULL; }
 
+    /* Cos/Sin with a NON-REAL rational factor (Cos[x]/(x - I), or a complex
+     * parameter): Re/Im of the single Jordan integral is not the Cos/Sin
+     * integral, since R(x) is not real on the axis.  Split the kernel into its
+     * two exponentials instead, each closed in its own half-plane:
+     *   Cos u = (E^(I u) + E^(-I u))/2,  Sin u = (E^(I u) - E^(-I u))/(2 I).
+     * Each half is the Exp member of this family (which declines a genuine
+     * axis pole unless PrincipalValue is set). */
+    if (kind != KERN_EXP && !res_real_on_axis(R, x)) {
+        expr_free(Q);
+        Expr* u0 = kernel_arg(factors[kidx]);
+        Expr* fp = eval_take(mk_fn2("Times", expr_copy(R),
+                       mk_fn1("Exp", mk_fn2("Times", mk_sym(SYM_I), expr_copy(u0)))));
+        Expr* fm = eval_take(mk_fn2("Times", R,
+                       mk_fn1("Exp", mk_fn2("Times", mk_fn2("Times", mk_int(-1), mk_sym(SYM_I)),
+                                            expr_copy(u0)))));
+        Expr* Jp = fp ? residue_family_fourier(fp, x, a, b) : NULL;
+        Expr* Jm = (Jp && fm) ? residue_family_fourier(fm, x, a, b) : NULL;
+        if (fp) expr_free(fp);
+        if (fm) expr_free(fm);
+        if (!Jp || !Jm) { if (Jp) expr_free(Jp); if (Jm) expr_free(Jm); return NULL; }
+        Expr* comb = kind == KERN_COS
+            ? mk_fn2("Times", mk_fn2("Power", mk_int(2), mk_int(-1)), mk_fn2("Plus", Jp, Jm))
+            : mk_fn2("Times", mk_fn2("Power", mk_fn2("Times", mk_int(2), mk_sym(SYM_I)), mk_int(-1)),
+                     mk_fn2("Plus", Jp, mk_fn2("Times", mk_int(-1), Jm)));
+        Expr* value = ev1("Simplify", comb);
+        double re, im;
+        if (!value || !res_is_finite_scalar(value, x, &re, &im)) { if (value) expr_free(value); return NULL; }
+        return value;
+    }
+
     /* g = R * Exp[expo] (the Jordan integrand), where expo is the EXACT exponent
      * built from the kernel's own argument u (u = a x): Cos/Sin -> I u, Exp -> u.
      * Using the exact u (not the numeric freq) keeps residues exact. */
@@ -869,6 +1702,7 @@ static Expr* residue_family_fourier(Expr* f, Expr* x, Expr* a, Expr* b) {
         double re, im;
         if (!res_reim(roots.v[i], &re, &im)) { bad = true; break; }
         double mag = 1.0 + fabs(re) + fabs(im);
+        res_note(roots.v[i], DEC_HP, im > RES_TOL * mag ? 1 : im < -RES_TOL * mag ? -1 : 0);
         bool enclosed = up ? (im > RES_TOL * mag) : (im < -RES_TOL * mag);
         bool other    = up ? (im < -RES_TOL * mag) : (im > RES_TOL * mag);
         if (enclosed) ev_push(&keep, expr_copy(roots.v[i]));
@@ -909,6 +1743,12 @@ static Expr* residue_family_fourier(Expr* f, Expr* x, Expr* a, Expr* b) {
      * The pure-PV case (only genuine axis poles) and the pure-removable case are
      * both sound; the Exp kernel takes J directly and needs no Re/Im split. */
     if (!bad && axis_removable && axis_pv && kind != KERN_EXP) bad = true;
+    /* No pole in the closing half-plane and none on the axis: by Jordan's
+     * lemma (deg Q >= deg P + 1, checked above) the Exp integral is 0 --
+     * E^(-I x)/(x - I), whose only pole lies in the other half-plane. */
+    if (!bad && keep.n + realp.n == 0 && kind == KERN_EXP) {
+        expr_free(g); ev_free(&keep); ev_free(&realp); return mk_int(0);
+    }
     if (bad || keep.n + realp.n == 0) {
         expr_free(g); ev_free(&keep); ev_free(&realp); return NULL;
     }
@@ -1030,6 +1870,7 @@ static Expr* residue_family_fourier_sum(Expr* f, Expr* x, Expr* a, Expr* b) {
         double wre, wim;
         Expr* c1 = eval_take(mk_fn3("Coefficient", expr_copy(u), expr_copy(x), mk_int(1)));
         bool okw = c1 && res_reim(c1, &wre, &wim) && fabs(wim) < RES_TOL && fabs(wre) > RES_TOL;
+        if (okw) res_note(c1, DEC_POS, wre > 0.0 ? 1 : -1);
         if (c1) expr_free(c1);
         if (!okw) { expr_free(C); expr_free(u); bad = true; break; }
         int s = wre > 0.0 ? 1 : -1;
@@ -1051,6 +1892,9 @@ static Expr* residue_family_fourier_sum(Expr* f, Expr* x, Expr* a, Expr* b) {
     int dP = res_degree(P, x), dQ = res_degree(Q, x);
     expr_free(P);
     if (dP < 0 || dQ < dP + 1) { expr_free(R); expr_free(Nexp); expr_free(Q); return NULL; }
+    /* The Re/Im closure below needs R real on the axis (see the single-kernel
+     * family); a complex R or parameter declines. */
+    if (!res_real_on_axis(R, x)) { expr_free(R); expr_free(Nexp); expr_free(Q); return NULL; }
     Expr* g = eval_take(mk_fn2("Times", R, Nexp));        /* consumes R, Nexp */
     if (!g) { expr_free(Q); return NULL; }
 
@@ -1062,6 +1906,7 @@ static Expr* residue_family_fourier_sum(Expr* f, Expr* x, Expr* a, Expr* b) {
         double re, im;
         if (!res_reim(roots.v[i], &re, &im)) { fail = true; break; }
         double mag = 1.0 + fabs(re) + fabs(im);
+        res_note(roots.v[i], DEC_HP, im > RES_TOL * mag ? 1 : im < -RES_TOL * mag ? -1 : 0);
         if (up ? (im > RES_TOL * mag) : (im < -RES_TOL * mag)) ev_push(&keep, expr_copy(roots.v[i]));
         else if (up ? (im < -RES_TOL * mag) : (im > RES_TOL * mag)) { /* other half-plane */ }
         else {
@@ -1234,6 +2079,7 @@ static Expr* residue_family_trig_core(Expr* f, Expr* x, Expr* a, Expr* b,
         double re, im;
         if (!res_reim(roots.v[i], &re, &im)) { undecidable = true; break; }
         double mag = sqrt(re * re + im * im);
+        res_note(roots.v[i], DEC_DISK, mag < 1.0 - RES_TOL ? -1 : mag > 1.0 + RES_TOL ? 1 : 0);
         if (mag < 1.0 - RES_TOL)      ev_push(&keep, expr_copy(roots.v[i]));  /* inside disk */
         else if (mag > 1.0 + RES_TOL) { /* outside: skip */ }
         else { circle_pole = true; break; }   /* on the unit circle -> divergent */
@@ -1563,6 +2409,7 @@ static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
                 if (!res_reim(roots.v[i], &re, &im)) { bad = true; break; }  /* symbolic pole */
                 double mag = sqrt(re * re + im * im);
                 if (mag < RES_TOL) continue;                  /* u = 0: handled below */
+                res_note(roots.v[i], DEC_DISK, mag < 1.0 - RES_TOL ? -1 : mag > 1.0 + RES_TOL ? 1 : 0);
                 bool dup = false;
                 for (size_t j = 0; j < others.n && !dup; j++)
                     if (expr_eq(others.v[j], roots.v[i])) dup = true;
@@ -1940,12 +2787,15 @@ static Expr* build_instantiation_v(Expr* f, Expr* x, Expr* assumptions, size_t v
         if (!head_name_is(sol, "List") || sol->data.function.arg_count != np) {
             expr_free(fi); return NULL;
         }
+        /* A complex parameter (Im[a] > 0) gets a complex point: the
+         * classification there is only a guess the certificates must confirm
+         * (see res_certify), so any finite numeric point will do. */
         bool ok = true;
         for (size_t i = 0; i < np && ok; i++) {
             Expr* rule = sol->data.function.args[i];
-            double v;
+            double vr, vi;
             if (!head_name_is(rule, "Rule") || rule->data.function.arg_count != 2 ||
-                !numeric_double(rule->data.function.args[1], &v)) ok = false;
+                !res_reim_direct(rule->data.function.args[1], &vr, &vi)) ok = false;
         }
         if (!ok) { expr_free(fi); return NULL; }
         Expr* g = expr_copy(sol);
@@ -1963,8 +2813,16 @@ static Expr* build_instantiation_v(Expr* f, Expr* x, Expr* assumptions, size_t v
             Expr* gp = expr_copy(g);
             for (size_t i = 0; i < gp->data.function.arg_count; i++) {
                 Expr* r = gp->data.function.args[i];
-                double v;
-                if (!numeric_double(r->data.function.args[1], &v)) continue;
+                double v, vi;
+                if (!res_reim_direct(r->data.function.args[1], &v, &vi)) continue;
+                if (vi != 0.0) {                       /* complex point */
+                    g_complex_inst = true;
+                    Expr* nv = eval_take(mk_fn2("Complex", expr_new_real(v * PERT[i % 6]),
+                                                expr_new_real(vi * PERT[(i + 1) % 6])));
+                    expr_free(r->data.function.args[1]);
+                    r->data.function.args[1] = nv;
+                    continue;
+                }
                 double nv = v == 0.0 ? 0.0137 * PERT[i % 6] : v * PERT[i % 6];
                 expr_free(r->data.function.args[1]);
                 r->data.function.args[1] = expr_new_real(nv);
@@ -4034,35 +4892,48 @@ static Expr* residue_family_logquad(Expr* f, Expr* x, Expr* a, Expr* b) {
 
 /* The family dispatch for one interval shape (the body of integrate_residue_try,
  * factored out so res_verify_regions can re-run it at another instantiation). */
+/* Run one family; when it declines without a divergence verdict, its logged
+ * classification decisions are rolled back (only the decisions behind the
+ * returned value, or behind a divergence claim, are certified). */
+#define RES_TRY(call) do {                                                    \
+        if (!value) {                                                         \
+            size_t dec0_ = g_ndec;                                            \
+            bool dv0_ = diverges && *diverges;                                \
+            value = (call);                                                   \
+            if (!value && (dv0_ || !(diverges && *diverges)))                 \
+                res_dec_rollback(dec0_);                                      \
+        }                                                                     \
+    } while (0)
+
 static Expr* residue_dispatch(Expr* f, Expr* x, Expr* a, Expr* b, bool* diverges) {
     Expr* value = NULL;
     double vlc; int vlo;
     if (is_vertical_line(a, b, &vlc, &vlo)) {
         /* Mellin-Barnes / Bromwich vertical line s = c +/- i Infinity. */
-        value = residue_family_mellin_barnes(f, x, vlc, vlo);
+        RES_TRY(residue_family_mellin_barnes(f, x, vlc, vlo));
     } else if (is_full_period(a, b)) {
         /* Full period (0,2Pi)/(-Pi,Pi): unit-circle trig-substitution family,
          * then the parametrized-contour family for transcendental integrands
          * (essential singularities) that are not rational in z = Exp[I x]. */
-        value = residue_family_trig(f, x, a, b, diverges);
-        if (!value && !(diverges && *diverges))
-            value = residue_family_contour_param(f, x, a, b, diverges);
+        RES_TRY(residue_family_trig(f, x, a, b, diverges));
+        if (!(diverges && *diverges))
+            RES_TRY(residue_family_contour_param(f, x, a, b, diverges));
     } else if (is_pm1_interval(a, b)) {
         /* Finite interval (-1,1) with the Chebyshev weight 1/Sqrt[1-x^2]. */
-        value = residue_family_chebyshev_weight(f, x, a, b, diverges);
+        RES_TRY(residue_family_chebyshev_weight(f, x, a, b, diverges));
     } else if (is_neg_pos_infinity(a, b)) {
         /* Whole line: the Gaussian / shifted-rectangle (entire E^(quadratic)
          * kernel) first -- it is gated tightly on an exponential of x and short-
          * circuits the non-elementary antiderivative search that otherwise spins.
          * Then Fourier/Jordan if a trig/exp kernel is present, the quasi-periodic
          * (rectangular-contour) family, else rational. */
-        value = residue_family_gaussian(f, x, a, b);
-        if (!value) value = residue_family_fourier(f, x, a, b);
-        if (!value) value = residue_family_logquad(f, x, a, b);
-        if (!value) value = residue_family_fourier_sum(f, x, a, b);
-        if (!value) value = residue_family_rectangular(f, x, a, b);
-        if (!value) value = residue_family_hyperbolic_strip(f, x, a, b);
-        if (!value) value = residue_family_rational(f, x, a, b, diverges);
+        RES_TRY(residue_family_gaussian(f, x, a, b));
+        RES_TRY(residue_family_fourier(f, x, a, b));
+        RES_TRY(residue_family_logquad(f, x, a, b));
+        RES_TRY(residue_family_fourier_sum(f, x, a, b));
+        RES_TRY(residue_family_rectangular(f, x, a, b));
+        RES_TRY(residue_family_hyperbolic_strip(f, x, a, b));
+        RES_TRY(residue_family_rational(f, x, a, b, diverges));
     } else if (is_zero_pos_infinity(a, b)) {
         /* Half-line [0,Inf): the hyperbolic-kernel table FIRST -- the Sinh/Csch
          * members are otherwise unrecognised and fall through to a
@@ -4070,17 +4941,99 @@ static Expr* residue_dispatch(Expr* f, Expr* x, Expr* a, Expr* b, bool* diverges
          * parameter keyhole-log grind (x/Sinh), both of which hang.  Then even
          * symmetry (exact), the keyhole/Mellin (branch-power / log) and sector
          * (1/(1+x^n)) families. */
-        value = residue_family_hyperbolic_halfline(f, x, a, b);
-        if (!value) value = residue_family_rational_halfline_pv(f, x, a, b);
-        if (!value) value = residue_half_line(f, x, a, b, diverges);
-        if (!value) value = residue_family_mellin_log(f, x, a, b);
-        if (!value) value = residue_family_mellin(f, x, a, b);
-        if (!value) value = residue_family_sector(f, x, a, b);
-        if (!value) value = residue_family_mellin_power(f, x, a, b);
-        if (!value) value = residue_family_beta(f, x, a, b);
+        RES_TRY(residue_family_hyperbolic_halfline(f, x, a, b));
+        RES_TRY(residue_family_rational_halfline_pv(f, x, a, b));
+        RES_TRY(residue_half_line(f, x, a, b, diverges));
+        RES_TRY(residue_family_mellin_log(f, x, a, b));
+        RES_TRY(residue_family_mellin(f, x, a, b));
+        RES_TRY(residue_family_sector(f, x, a, b));
+        RES_TRY(residue_family_mellin_power(f, x, a, b));
+        RES_TRY(residue_family_beta(f, x, a, b));
     }
 
     return value;
+}
+#undef RES_TRY
+
+/* residue_dispatch whose classification log is certified over `region`
+ * (borrowed): a value or divergence verdict resting on a decision neither
+ * certificate covers is withdrawn (*uncert set).  The log is left as found. */
+static Expr* res_dispatch_cert(Expr* f, Expr* x, Expr* a, Expr* b, bool* diverges,
+                               Expr* region, bool* uncert) {
+    size_t d0 = g_ndec;
+    if (uncert) *uncert = false;
+    Expr* v = residue_dispatch(f, x, a, b, diverges);
+    if ((v || (diverges && *diverges)) && g_ndec > d0 && !res_certify(f, x, region, d0)) {
+        if (v) { expr_free(v); v = NULL; }
+        if (diverges) *diverges = false;
+        if (uncert) *uncert = true;
+    }
+    res_dec_rollback(d0);
+    return v;
+}
+
+/* residue_dispatch as a comparison oracle only (its decisions not logged). */
+static Expr* res_dispatch_probe(Expr* f, Expr* x, Expr* a, Expr* b, bool* diverges) {
+    size_t d0 = g_ndec;
+    Expr* v = residue_dispatch(f, x, a, b, diverges);
+    res_dec_rollback(d0);
+    return v;
+}
+
+/* The symbolic-parameter frame of the outermost integrate_residue_try,
+ * set aside while a FRESH Integrate runs (a boundary integral p = c of a
+ * split): the nested call must build its own instantiation, assumptions and
+ * certificate log, not classify at the outer frame's sample point. */
+typedef struct {
+    Expr* inst; Expr* assume; bool all_pos, coupled, complex_inst;
+    ParamBound bounds[16]; size_t nbounds;
+    ResDecision* dec; size_t ndec, capdec;
+    Expr* cc_pred[RES_CERT_CACHE]; Expr* cc_region[RES_CERT_CACHE];
+    bool cc_ok[RES_CERT_CACHE]; size_t ncc;
+} ResFrame;
+
+static void res_frame_push(ResFrame* fr) {
+    fr->inst = g_inst; fr->assume = g_assume; fr->all_pos = g_all_pos;
+    fr->coupled = g_coupled; fr->complex_inst = g_complex_inst;
+    fr->nbounds = g_nbounds;
+    memcpy(fr->bounds, g_bounds, sizeof(g_bounds));
+    fr->dec = g_dec; fr->ndec = g_ndec; fr->capdec = g_capdec;
+    memcpy(fr->cc_pred, g_cc_pred, sizeof(g_cc_pred));
+    memcpy(fr->cc_region, g_cc_region, sizeof(g_cc_region));
+    memcpy(fr->cc_ok, g_cc_ok, sizeof(g_cc_ok));
+    fr->ncc = g_ncc;
+    g_inst = NULL; g_assume = NULL; g_all_pos = false; g_coupled = false;
+    g_complex_inst = false; g_nbounds = 0;
+    g_dec = NULL; g_ndec = 0; g_capdec = 0;
+    g_ncc = 0;
+}
+
+static void res_frame_pop(ResFrame* fr) {
+    res_dec_rollback(0);
+    res_cert_cache_clear();
+    g_inst = fr->inst; g_assume = fr->assume; g_all_pos = fr->all_pos;
+    g_coupled = fr->coupled; g_complex_inst = fr->complex_inst;
+    g_nbounds = fr->nbounds;
+    memcpy(g_bounds, fr->bounds, sizeof(g_bounds));
+    g_dec = fr->dec; g_ndec = fr->ndec; g_capdec = fr->capdec;
+    memcpy(g_cc_pred, fr->cc_pred, sizeof(g_cc_pred));
+    memcpy(g_cc_region, fr->cc_region, sizeof(g_cc_region));
+    memcpy(g_cc_ok, fr->cc_ok, sizeof(g_cc_ok));
+    g_ncc = fr->ncc;
+}
+
+/* A fresh, Quiet Integrate[f0, {x, a, b}, Assumptions -> as] (all consumed but
+ * x, a, b) run outside the current symbolic-parameter frame. */
+static Expr* res_fresh_integrate(Expr* f0, Expr* x, Expr* a, Expr* b, Expr* as) {
+    ResFrame fr;
+    res_frame_push(&fr);
+    Expr* opt = mk_fn2("Rule", mk_sym("Assumptions"), as);
+    Expr* i0 = eval_take(mk_fn1("Quiet",
+                   expr_new_function(mk_sym("Integrate"),
+                       (Expr*[]){ f0, mk_fn3("List", expr_copy(x), expr_copy(a),
+                                             expr_copy(b)), opt }, 3)));
+    res_frame_pop(&fr);
+    return i0;
 }
 
 /* Symbolic-parameter soundness check.  The families classify each pole at ONE
@@ -4106,7 +5059,7 @@ static bool res_verify_regions(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
         if (!alt) continue;
         g_inst = alt;
         bool d2 = false;
-        Expr* v2 = residue_dispatch(f, x, a, b, &d2);
+        Expr* v2 = res_dispatch_probe(f, x, a, b, &d2);
         if (v2) {
             Expr* n1 = apply_inst(value);
             Expr* n2 = apply_inst(v2);
@@ -4344,7 +5297,9 @@ static Expr* res_sign_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
             for (size_t j = 0; j < fi->data.function.arg_count && !fail; j++) {
                 g_inst = fi->data.function.args[j];
                 bool d2 = false;
-                Expr* vj = residue_dispatch(f, x, a, b, &d2);
+                Expr* oreg = mk_fn2("And", expr_copy(assumptions), expr_copy(cond));
+                Expr* vj = res_dispatch_cert(f, x, a, b, &d2, oreg, NULL);
+                expr_free(oreg);
                 if (getenv("RES_SPLIT_DEBUG")) { fprintf(stderr, "split o=%zu j=%zu vj=%s agree=%d\n", o, j, vj ? "ok" : "NULL", vj && value ? res_agree_here(value, vj) : -1); }
                 if (!vj) { fail = true; break; }
                 if (!value || !res_agree_here(value, vj)) single = false;
@@ -4445,13 +5400,9 @@ static Expr* res_sign_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
                                 as0->data.symbol.name == SYM_False;
             if (!bnd_excluded) {
                 Expr* f0 = eval_take(mk_fn2("ReplaceAll", expr_copy(f), expr_copy(rule)));
-                Expr* opt = mk_fn2("Rule", mk_sym("Assumptions"), expr_copy(as0));
                 /* Quiet: an internal probe -- a divergent boundary must not
                  * surface Integrate::idiv for the integral actually asked. */
-                Expr* i0 = eval_take(mk_fn1("Quiet",
-                               expr_new_function(mk_sym("Integrate"),
-                                   (Expr*[]){ f0, mk_fn3("List", expr_copy(x), expr_copy(a),
-                                                         expr_copy(b)), opt }, 3)));
+                Expr* i0 = res_fresh_integrate(f0, x, a, b, expr_copy(as0));
                 bool closed = i0 && !contains_head(i0, "Integrate") &&
                               !contains_head(i0, "DirectedInfinity") &&
                               !(i0->type == EXPR_SYMBOL &&
@@ -4646,29 +5597,94 @@ static bool res_assume_holds(Expr* assumptions, Expr* pt) {
 /* The outcome of re-deriving the value on one piece. */
 typedef enum { PIECE_SAME, PIECE_OTHER, PIECE_DIVERGES, PIECE_SKIP, PIECE_FAIL } PieceKind;
 
-/* Re-derive the value on the open piece (L, H) of parameter p, at two points.
- * PIECE_SAME: agrees with `value` at both; PIECE_OTHER: a different closed
- * form (*arm, owned, evaluated) that agrees with itself at both points;
- * PIECE_DIVERGES: the families flag divergence at both; PIECE_SKIP: no point
- * satisfies the assumptions; PIECE_FAIL: anything else. */
-static PieceKind res_piece(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
-                           Expr* assumptions, Expr* base, const char* p,
-                           double L, double H, Expr** arm) {
-    *arm = NULL;
-    Expr* saved = g_inst;
-    bool same = true, any = false, div = false, fail = false;
-    for (size_t j = 0; j < 2 && !fail; j++) {
+/* assumptions && lo < p < hi (exact bounds; a NULL bound is open); owned. */
+static Expr* res_piece_region(Expr* assumptions, const char* p, Expr* lo, Expr* hi) {
+    Expr* r = expr_copy(assumptions);
+    if (lo) r = mk_fn2("And", r, mk_fn2("Greater", mk_sym(p), expr_copy(lo)));
+    if (hi) r = mk_fn2("And", r, mk_fn2("Less", mk_sym(p), expr_copy(hi)));
+    return r;
+}
+
+/* Up to two points of the piece (L, H) of parameter p (the other parameters at
+ * their `base` values) at which the assumptions hold, as a List of
+ * instantiations (owned): generic picks first, else FindInstance on the
+ * slice.  {} when the slice of the region is empty; NULL when undecided. */
+static Expr* res_piece_points(Expr* assumptions, Expr* base, const char* p,
+                              double L, double H, Expr* lo, Expr* hi) {
+    Expr* pts[2];
+    size_t n = 0;
+    for (size_t j = 0; j < 2; j++) {
         double v = pick_representative(L, H, 2 * j + 1);
         Expr* pt = res_inst_with(base, p, v);
-        if (!res_assume_holds(assumptions, pt)) { expr_free(pt); continue; }
-        g_inst = pt;
+        if (res_assume_holds(assumptions, pt)) pts[n++] = pt;
+        else expr_free(pt);
+    }
+    if (n > 0) return expr_new_function(mk_sym("List"), pts, n);
+    /* The slice: every other parameter at its base value. */
+    size_t nb = base->data.function.arg_count;
+    Expr** rs = malloc((nb ? nb : 1) * sizeof(*rs));
+    size_t nr = 0;
+    for (size_t i = 0; i < nb; i++) {
+        Expr* r = base->data.function.args[i];
+        if (head_name_is(r, "Rule") && r->data.function.args[0]->type == EXPR_SYMBOL &&
+            r->data.function.args[0]->data.symbol.name == p) continue;
+        rs[nr++] = expr_copy(r);
+    }
+    Expr* others = expr_new_function(mk_sym("List"), rs, nr);
+    free(rs);
+    Expr* reg = res_piece_region(assumptions, p, lo, hi);
+    Expr* slice = eval_take(mk_fn2("ReplaceAll", reg, others));
+    Expr* fi = res_eval_budget(expr_new_function(mk_sym("FindInstance"),
+                   (Expr*[]){ slice, mk_fn1("List", mk_sym(p)), mk_sym(SYM_Reals), mk_int(2) }, 4), 5);
+    if (!fi || !head_name_is(fi, "List")) { if (fi) expr_free(fi); return NULL; }
+    size_t m = fi->data.function.arg_count;
+    Expr** out = malloc((m ? m : 1) * sizeof(*out));
+    size_t k = 0;
+    bool ok = true;
+    Expr* psym = mk_sym(p);
+    for (size_t i = 0; i < m && ok; i++) {
+        Expr* sol = fi->data.function.args[i];
+        Expr* rhs = head_name_is(sol, "List") && sol->data.function.arg_count == 1
+                  ? solve_rhs(sol, psym) : NULL;
+        double v;
+        if (!rhs || !numeric_double(rhs, &v)) { ok = false; break; }
+        out[k++] = res_inst_with(base, p, v);
+    }
+    expr_free(psym);
+    expr_free(fi);
+    if (!ok) { for (size_t i = 0; i < k; i++) expr_free(out[i]); free(out); return NULL; }
+    Expr* l = expr_new_function(mk_sym("List"), out, k);
+    free(out);
+    return l;
+}
+
+/* Re-derive the value on the open piece (lo, hi) of parameter p (numeric
+ * L, H; exact lo, hi, NULL when infinite), at up to two points, each
+ * derivation certified over assumptions && lo < p < hi.
+ * PIECE_SAME: agrees with `value` (non-NULL) at both; PIECE_OTHER: a
+ * different closed form (*arm, owned, evaluated) that agrees with itself at
+ * both points; PIECE_DIVERGES: the families flag divergence at both;
+ * PIECE_SKIP: the piece holds no point of the region; PIECE_FAIL: anything
+ * else. */
+static PieceKind res_piece(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
+                           Expr* assumptions, Expr* base, const char* p,
+                           double L, double H, Expr* lo, Expr* hi, Expr** arm) {
+    *arm = NULL;
+    Expr* pts = res_piece_points(assumptions, base, p, L, H, lo, hi);
+    if (!pts) return PIECE_FAIL;
+    if (pts->data.function.arg_count == 0) { expr_free(pts); return PIECE_SKIP; }
+    Expr* region = res_piece_region(assumptions, p, lo, hi);
+    Expr* saved = g_inst;
+    bool same = value != NULL, any = false, div = false, fail = false;
+    for (size_t j = 0; j < pts->data.function.arg_count && !fail; j++) {
+        g_inst = pts->data.function.args[j];
         bool d2 = false;
-        Expr* vj = residue_dispatch(f, x, a, b, &d2);
+        Expr* vj = res_dispatch_cert(f, x, a, b, &d2, region, NULL);
         if (!vj) {
             if (d2) div = true; else fail = true;
         } else {
             any = true;
-            if (!res_agree_here(value, vj)) same = false;
+            if (!value || !res_agree_here(value, vj)) same = false;
             if (!*arm) { *arm = evaluate(vj); expr_free(vj); }
             else {
                 if (!res_agree_here(*arm, vj)) fail = true;
@@ -4676,9 +5692,10 @@ static PieceKind res_piece(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
             }
         }
         g_inst = saved;
-        expr_free(pt);
     }
     g_inst = saved;
+    expr_free(pts);
+    expr_free(region);
     if (div && any) fail = true;                   /* diverges at one point only */
     if (fail) { if (*arm) { expr_free(*arm); *arm = NULL; } return PIECE_FAIL; }
     if (div) return PIECE_DIVERGES;
@@ -4688,23 +5705,23 @@ static PieceKind res_piece(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
 }
 
 /* The integral at the critical value p = c (exact), closed by a fresh
- * Integrate under the substituted assumptions; NULL when it does not close.
- * Quiet: a divergent critical value must not surface Integrate::idiv for the
- * integral actually asked. */
+ * Integrate under the substituted assumptions; NULL when it does not close,
+ * with *outside set when c is not a point of the region at all (nothing to
+ * integrate or exclude there).  Quiet: a divergent critical value must not
+ * surface Integrate::idiv for the integral actually asked. */
 static Expr* res_boundary_integral(Expr* f, Expr* x, Expr* a, Expr* b,
-                                   Expr* assumptions, const char* p, Expr* c) {
+                                   Expr* assumptions, const char* p, Expr* c,
+                                   bool* outside) {
+    *outside = false;
     Expr* rule = mk_fn2("Rule", mk_sym(p), expr_copy(c));
     Expr* as0 = eval_take(mk_fn1("Simplify",
                     mk_fn2("ReplaceAll", expr_copy(assumptions), expr_copy(rule))));
     if (as0 && as0->type == EXPR_SYMBOL && as0->data.symbol.name == SYM_False) {
+        *outside = true;
         expr_free(as0); expr_free(rule); return NULL;
     }
     Expr* f0 = eval_take(mk_fn2("ReplaceAll", expr_copy(f), rule));
-    Expr* opt = mk_fn2("Rule", mk_sym("Assumptions"), as0 ? as0 : mk_sym(SYM_True));
-    Expr* i0 = eval_take(mk_fn1("Quiet",
-                   expr_new_function(mk_sym("Integrate"),
-                       (Expr*[]){ f0, mk_fn3("List", expr_copy(x), expr_copy(a),
-                                             expr_copy(b)), opt }, 3)));
+    Expr* i0 = res_fresh_integrate(f0, x, a, b, as0 ? as0 : mk_sym(SYM_True));
     bool closed = i0 && !contains_head(i0, "Integrate") &&
                   !contains_head(i0, "DirectedInfinity") &&
                   !contains_head(i0, "ConditionalExpression") &&
@@ -4716,27 +5733,91 @@ static Expr* res_boundary_integral(Expr* f, Expr* x, Expr* a, Expr* b,
     return i0;
 }
 
+/* Merge the arms {value, cond} of a one-parameter split that carry the same
+ * closed form, and fold a critical point into an arm whose closed form takes
+ * the point's value there.  Each merged condition is the Reduce of the Or of
+ * its parts over the reals, which is equivalent.  Consumes arms[0..n) (each a
+ * List[value, cond]); returns the new count, arms rewritten in place. */
+static size_t res_merge_arms(Expr** arms, size_t n, const char* p) {
+    Expr* ps = mk_sym(p);
+    bool* used = calloc(n ? n : 1, sizeof(bool));
+    Expr** out = malloc((n ? n : 1) * sizeof(*out));
+    size_t m = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (used[i]) continue;
+        used[i] = true;
+        Expr* v = arms[i]->data.function.args[0];
+        Expr** ors = malloc(n * sizeof(*ors));
+        size_t no = 0;
+        ors[no++] = expr_copy(arms[i]->data.function.args[1]);
+        for (size_t j = i + 1; j < n; j++) {
+            if (used[j]) continue;
+            Expr* vj = arms[j]->data.function.args[0];
+            Expr* cj = arms[j]->data.function.args[1];
+            bool join = expr_eq(v, vj);
+            if (!join && head_name_is(cj, "Equal") && cj->data.function.arg_count == 2) {
+                /* a critical point p == c: join when v(c) is its value */
+                Expr* vc = eval_take(mk_fn2("ReplaceAll", expr_copy(v),
+                               mk_fn2("Rule", expr_copy(ps), expr_copy(cj->data.function.args[1]))));
+                Expr* pz = vc ? ev1("PossibleZeroQ", mk_fn2("Plus", vc,
+                                     mk_fn2("Times", mk_int(-1), expr_copy(vj)))) : NULL;
+                join = res_is_sym(pz, SYM_True);
+                if (pz) expr_free(pz);
+            }
+            if (join) { used[j] = true; ors[no++] = expr_copy(cj); }
+        }
+        Expr* c = no == 1 ? ors[0] : expr_new_function(mk_sym("Or"), ors, no);
+        free(ors);
+        if (no > 1) {
+            Expr* rc = res_eval_budget(mk_fn3("Reduce", expr_copy(c), expr_copy(ps),
+                                              mk_sym(SYM_Reals)), 3);
+            bool good = rc && !res_is_sym(rc, SYM_False) && !head_name_is(rc, "Reduce") &&
+                        !(rc->type == EXPR_SYMBOL && strcmp(rc->data.symbol.name, "$Failed") == 0);
+            if (good) { expr_free(c); c = rc; }
+            else if (rc) expr_free(rc);
+        }
+        out[m++] = mk_fn2("List", expr_copy(v), c);
+    }
+    for (size_t i = 0; i < n; i++) expr_free(arms[i]);
+    for (size_t i = 0; i < m; i++) arms[i] = out[i];
+    free(out); free(used);
+    expr_free(ps);
+    return m;
+}
+
 /* Consumes `value`; returns it unchanged, a Piecewise / ConditionalExpression
  * over the critical pieces (one parameter), or NULL to decline.  *split is set
  * when the answer was rebuilt (the sign split then has nothing to add: a sign
  * change of the single parameter is one of its pieces' boundaries or lies
- * outside the assumed interval). */
+ * outside the assumed interval).  A NULL `value` -- the main derivation's
+ * classification could not be certified over the whole region -- asks for the
+ * answer to be BUILT piece by piece; that needs a single real parameter. */
 static Expr* res_critical_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
                                 Expr* assumptions, bool* split) {
     *split = false;
-    if (!value || !assumptions || !g_inst || g_coupled) return value;
+    if (!assumptions || !g_inst) return value;
     bool half = is_zero_pos_infinity(a, b);
-    if (!half && !is_neg_pos_infinity(a, b)) return value;
-    Expr* crit = res_critical_poly(f, x, half);
-    if (!crit) return value;
+    bool period = is_full_period(a, b);
+    if (!half && !period && !is_neg_pos_infinity(a, b)) return value;
 
     ParamBound pb[16];
     size_t np = collect_params(f, x, pb, 16, 0);
     absorb_fact(pb, np, assumptions);
+    /* The coupled (FindInstance) mode has no per-parameter intervals to cut;
+     * with one parameter the whole line is its interval.  A parameter not
+     * known real has no real critical values to cut at. */
+    bool one_real = np == 1 && res_known_real(pb[0].sym, assumptions);
+    if (g_coupled && !one_real) return value;
+    if (!value && !one_real) return NULL;
+    bool real;
+    Expr* crit = period ? res_trig_crit(f, x, &real) : res_critical_poly(f, x, half);
+    if (!crit) return value;
+
     Expr* base = expr_copy(g_inst);
     Expr* out = value;
+    bool building = value == NULL;
 
-    for (size_t i = 0; i < np && out; i++) {
+    for (size_t i = 0; i < np && (out || building); i++) {
         const char* p = pb[i].sym;
         /* crit on the slice through the representative point: every other
          * parameter at its (rationalized) instantiated value. */
@@ -4758,28 +5839,34 @@ static Expr* res_critical_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
         double cv[RES_CRIT_MAX];
         int nc = cp ? res_crit_values(cp, p, pb[i].lo, pb[i].hi, ex, cv) : -1;
         if (cp) expr_free(cp);
-        if (nc < 0) { expr_free(out); out = NULL; break; }   /* undecidable */
-        if (nc == 0) continue;
+        if (nc < 0) { if (out) expr_free(out); out = NULL; break; }   /* undecidable */
+        if (nc == 0 && !building) continue;
 
         /* Pieces (lo, c0), (c0, c1), ..., (c_{n-1}, hi). */
         size_t npc = (size_t)nc + 1;
         PieceKind kind[RES_CRIT_MAX + 1];
         Expr* arm[RES_CRIT_MAX + 1];
-        bool differs = false, fail = false;
+        bool differs = building, fail = false;
         for (size_t j = 0; j < npc; j++) {
             arm[j] = NULL;
             kind[j] = PIECE_FAIL;
             if (fail) continue;
             double L = j == 0 ? pb[i].lo : cv[j - 1];
             double H = j == (size_t)nc ? pb[i].hi : cv[j];
-            kind[j] = res_piece(out, f, x, a, b, assumptions, base, p, L, H, &arm[j]);
+            Expr* lo_e = j == 0 ? NULL : ex[j - 1];
+            Expr* hi_e = j == (size_t)nc ? NULL : ex[j];
+            /* a finite interval end of the parameter is implied by the
+             * assumptions themselves; only the cuts need stating */
+            kind[j] = res_piece(out, f, x, a, b, assumptions, base, p, L, H,
+                                lo_e, hi_e, &arm[j]);
             if (kind[j] == PIECE_FAIL) fail = true;
             if (kind[j] == PIECE_OTHER || kind[j] == PIECE_DIVERGES) differs = true;
         }
         if (fail || (differs && np > 1)) {
             for (size_t j = 0; j < npc; j++) if (arm[j]) expr_free(arm[j]);
             for (int j = 0; j < nc; j++) expr_free(ex[j]);
-            expr_free(out); out = NULL;
+            if (out) expr_free(out);
+            out = NULL;
             break;
         }
         if (!differs) {
@@ -4789,8 +5876,7 @@ static Expr* res_critical_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
 
         /* One parameter: Piecewise over the pieces and the critical values. */
         Expr** arms = malloc((2 * npc) * sizeof(Expr*));
-        Expr** live = malloc((2 * npc) * sizeof(Expr*));
-        size_t narms = 0, nlive = 0;
+        size_t narms = 0;
         bool excluded = false;
         for (size_t j = 0; j < npc; j++) {
             Expr* lo_c = j == 0 ? NULL : ex[j - 1];
@@ -4802,30 +5888,35 @@ static Expr* res_critical_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
                                (Expr*[]){ expr_copy(lo_c), mk_sym("Less"), mk_sym(p),
                                           mk_sym("Less"), expr_copy(hi_c) }, 5);
                 else if (hi_c) cond = mk_fn2("Less", mk_sym(p), expr_copy(hi_c));
-                else           cond = mk_fn2("Greater", mk_sym(p), expr_copy(lo_c));
+                else if (lo_c) cond = mk_fn2("Greater", mk_sym(p), expr_copy(lo_c));
+                else           cond = mk_sym(SYM_True);
                 Expr* v = kind[j] == PIECE_SAME ? expr_copy(out) : arm[j];
                 arm[j] = NULL;
-                live[nlive++] = expr_copy(cond);
                 arms[narms++] = mk_fn2("List", v, cond);
             } else if (kind[j] == PIECE_DIVERGES) {
                 excluded = true;
             }
             if (hi_c) {                                /* the critical value itself */
-                Expr* bi = res_boundary_integral(f, x, a, b, assumptions, p, hi_c);
-                Expr* bc = mk_fn2("Equal", mk_sym(p), expr_copy(hi_c));
-                if (bi) {
-                    live[nlive++] = expr_copy(bc);
-                    arms[narms++] = mk_fn2("List", bi, bc);
-                } else {
+                bool outside;
+                Expr* bi = res_boundary_integral(f, x, a, b, assumptions, p, hi_c, &outside);
+                if (bi)
+                    arms[narms++] = mk_fn2("List", bi, mk_fn2("Equal", mk_sym(p), expr_copy(hi_c)));
+                else if (!outside)
                     excluded = true;
-                    expr_free(bc);
-                }
             }
         }
         for (int j = 0; j < nc; j++) expr_free(ex[j]);
-        expr_free(out);
+        if (out) expr_free(out);
         out = NULL;
         if (narms > 0) {
+            narms = res_merge_arms(arms, narms, p);
+            Expr* live = NULL;
+            if (excluded) {
+                Expr** lc = malloc(narms * sizeof(Expr*));
+                for (size_t k = 0; k < narms; k++) lc[k] = expr_copy(arms[k]->data.function.args[1]);
+                live = narms == 1 ? lc[0] : expr_new_function(mk_sym("Or"), lc, narms);
+                free(lc);
+            }
             /* Every point of the region not excluded lies in one arm, so the
              * last arm's condition is implied by the failure of the others. */
             Expr* last = arms[--narms];
@@ -4833,22 +5924,117 @@ static Expr* res_critical_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
             expr_free(last);
             Expr* pw = narms == 0 ? dval
                      : mk_fn2("Piecewise", expr_new_function(mk_sym("List"), arms, narms), dval);
-            if (excluded) {
-                Expr* c = nlive == 1 ? live[0]
-                        : expr_new_function(mk_sym("Or"), live, nlive);
-                nlive = 0;
-                pw = mk_fn2("ConditionalExpression", pw, c);
-            }
+            if (live) pw = mk_fn2("ConditionalExpression", pw, live);
             out = eval_take(pw);
             *split = out != NULL;
         }
-        for (size_t k = 0; k < nlive; k++) expr_free(live[k]);
-        free(arms); free(live);
+        free(arms);
         break;                                         /* np == 1 here */
     }
     expr_free(base);
     expr_free(crit);
     return out;
+}
+
+/* Analytic pole labels.  Solve writes the roots of x^2 + a^2 as
+ * +-Sqrt[-a^2], which is I a for Im a < 0 and -I a for Im a > 0: a label that
+ * is not analytic in a complex parameter, so no certificate over Re[a] > 0
+ * can hold for it.  Factoring over Q(I) first exposes the analytic roots
+ * +-I a (linear factors), which is what a residue sum over a region needs.
+ * Returns the factors' roots in `roots` (owned) when this splits Q into
+ * factors of lower degree, false otherwise (roots untouched). */
+static bool res_gaussian_factor_roots(Expr* Q, Expr* x, ExprVec* roots) {
+    Expr* fac = res_eval_budget(mk_fn2("Factor", expr_copy(Q),
+                                mk_fn2("Rule", mk_sym("Extension"), mk_sym(SYM_I))), 5);
+    if (!fac || !head_name_is(fac, "Times")) { if (fac) expr_free(fac); return false; }
+    ExprVec out; ev_init(&out);
+    bool ok = true;
+    size_t nlin = 0;
+    for (size_t i = 0; i < fac->data.function.arg_count && ok; i++) {
+        Expr* fe = fac->data.function.args[i];
+        if (head_name_is(fe, "Power") && fe->data.function.arg_count == 2 &&
+            fe->data.function.args[1]->type == EXPR_INTEGER &&
+            fe->data.function.args[1]->data.integer > 0) fe = fe->data.function.args[0];
+        if (!contains_symbol(fe, x)) continue;
+        int d = res_degree(fe, x);
+        if (d < 1) { ok = false; break; }
+        if (d == 1) nlin++;
+        Expr* sols = eval_take(mk_fn2("Solve", mk_fn2("Equal", expr_copy(fe), mk_int(0)),
+                                      expr_copy(x)));
+        if (!sols || !head_name_is(sols, "List")) { if (sols) expr_free(sols); ok = false; break; }
+        for (size_t k = 0; k < sols->data.function.arg_count; k++) {
+            Expr* r = solve_rhs(sols->data.function.args[k], x);
+            if (!r) { ok = false; break; }
+            bool dup = false;
+            for (size_t j = 0; j < out.n && !dup; j++) if (expr_eq(out.v[j], r)) dup = true;
+            if (!dup) ev_push(&out, expr_copy(r));
+        }
+        expr_free(sols);
+    }
+    expr_free(fac);
+    if (!ok || nlin == 0) { ev_free(&out); return false; }
+    *roots = out;
+    return true;
+}
+
+/* PossibleZeroQ[e] (e consumed). */
+static bool res_pzq(Expr* e) {
+    Expr* z = ev1("PossibleZeroQ", e);
+    bool ok = res_is_sym(z, SYM_True);
+    if (z) expr_free(z);
+    return ok;
+}
+
+/* Piecewise[{{v1, p < 0}}, v2] (or p > 0) over the sign of one real
+ * parameter -- what the sign split gives for 1/(x^2 + a^2), a real -- as
+ * the single form vpos /. p -> Abs[p] (Pi/(2 Abs[a])) when that form equals
+ * each arm on its side and, if p = 0 is admitted, the default there.
+ * Consumes v; returns the collapsed form or v unchanged. */
+static Expr* res_abs_collapse(Expr* v, Expr* assumptions) {
+    if (!head_name_is(v, "Piecewise") || v->data.function.arg_count != 2) return v;
+    Expr* arms = v->data.function.args[0];
+    if (!head_name_is(arms, "List") || arms->data.function.arg_count != 1) return v;
+    Expr* arm = arms->data.function.args[0];
+    if (!head_name_is(arm, "List") || arm->data.function.arg_count != 2) return v;
+    Expr* c = arm->data.function.args[1];
+    bool neg = head_name_is(c, "Less"), pos = head_name_is(c, "Greater");
+    if ((!neg && !pos) || c->data.function.arg_count != 2 ||
+        c->data.function.args[0]->type != EXPR_SYMBOL ||
+        c->data.function.args[1]->type != EXPR_INTEGER ||
+        c->data.function.args[1]->data.integer != 0) return v;
+    Expr* p = c->data.function.args[0];
+    if (!assumptions || !res_known_real(p->data.symbol.name, assumptions)) return v;
+    Expr* v1 = arm->data.function.args[0];
+    Expr* v2 = v->data.function.args[1];
+    Expr* vpos = neg ? v2 : v1;
+    Expr* vneg = neg ? v1 : v2;
+    if (contains_head(vpos, "Abs")) return v;
+    Expr* cand = eval_take(mk_fn2("ReplaceAll", expr_copy(vpos),
+                     mk_fn2("Rule", expr_copy(p), mk_fn1("Abs", expr_copy(p)))));
+    if (!cand) return v;
+    Expr* atneg = eval_take(mk_fn2("ReplaceAll", expr_copy(cand),
+                      mk_fn2("Rule", mk_fn1("Abs", expr_copy(p)),
+                             mk_fn2("Times", mk_int(-1), expr_copy(p)))));
+    bool ok = atneg && res_pzq(mk_fn2("Plus", atneg, mk_fn2("Times", mk_int(-1), expr_copy(vneg))));
+    if (ok) {
+        /* p == 0 admitted: the default arm's value there must match too. */
+        Expr* rule0 = mk_fn2("Rule", expr_copy(p), mk_int(0));
+        Expr* as0 = eval_take(mk_fn1("Simplify",
+                        mk_fn2("ReplaceAll", expr_copy(assumptions), expr_copy(rule0))));
+        if (!res_is_sym(as0, SYM_False)) {
+            Expr* d0 = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll",
+                           mk_fn2("Plus", expr_copy(cand), mk_fn2("Times", mk_int(-1), expr_copy(v2))),
+                           expr_copy(rule0))));
+            ok = d0 && !contains_head(d0, "DirectedInfinity") &&
+                 !res_is_sym(d0, SYM_ComplexInfinity) && !res_is_sym(d0, SYM_Indeterminate) &&
+                 res_pzq(d0);
+        }
+        if (as0) expr_free(as0);
+        expr_free(rule0);
+    }
+    if (!ok) { expr_free(cand); return v; }
+    expr_free(v);
+    return cand;
 }
 
 Expr* integrate_residue_try(Expr* f, Expr* x, Expr* a, Expr* b,
@@ -4873,32 +6059,77 @@ Expr* integrate_residue_try(Expr* f, Expr* x, Expr* a, Expr* b,
         if (built_here) g_assume = expr_copy(assumptions);
     }
 
-    Expr* value = residue_dispatch(f, x, a, b, diverges);
-    if (built_here && value && !res_verify_regions(value, f, x, a, b, assumptions)) {
+    Expr* value;
+    bool uncert = false;   /* the classification did not certify over the region */
+    bool certified = false;
+    if (built_here) {
+        size_t d0 = g_ndec;
+        value = residue_dispatch(f, x, a, b, diverges);
+        bool logged = g_ndec > d0;
+        if ((value || (diverges && *diverges)) && logged) {
+            if (res_certify(f, x, assumptions, d0)) certified = true;
+            else {
+                if (value) { expr_free(value); value = NULL; }
+                if (diverges) *diverges = false;    /* no divergence claim either */
+                uncert = true;
+            }
+        }
+        res_dec_rollback(d0);
+    } else {
+        value = residue_dispatch(f, x, a, b, diverges);
+    }
+
+    if (built_here && g_complex_inst && !certified && value) {
         expr_free(value);
         value = NULL;
     }
-    bool crit_split = false;
-    if (built_here && value)
-        value = res_critical_split(value, f, x, a, b, assumptions, &crit_split);
-    if (built_here && value && !crit_split)
-        value = res_sign_split(value, f, x, a, b, assumptions);
-    else if (built_here && g_coupled) {
-        /* The representative point can sit on a sign boundary (FindInstance
-         * picks xi = 0), where the integral is a different one -- often
-         * divergent (x/(a^2 + x^2)) -- and no family closes.  The orthants
-         * off the boundary are still integrals in their own right. */
-        Expr* split = res_sign_split(NULL, f, x, a, b, assumptions);
-        if (split) { value = split; if (diverges) *diverges = false; }
+    if (built_here && certified) {
+        /* Every decision behind the value holds over the whole region.  The
+         * multi-point re-derivation stays as a guard on the pole LABELS (a
+         * radical label must name the same root throughout); the splits
+         * have nothing to add. */
+        if (value && !res_verify_regions(value, f, x, a, b, assumptions)) {
+            expr_free(value);
+            value = NULL;
+        }
+    } else if (built_here && uncert) {
+        /* Build the answer piece by piece, each piece certified on its own:
+         * along the critical values of a single real parameter, else over
+         * the sign orthants of the real parameters of open sign. */
+        bool crit_split = false;
+        value = res_critical_split(NULL, f, x, a, b, assumptions, &crit_split);
+        if (!value) value = res_sign_split(NULL, f, x, a, b, assumptions);
+    } else {
+        if (built_here && value && !res_verify_regions(value, f, x, a, b, assumptions)) {
+            expr_free(value);
+            value = NULL;
+        }
+        bool crit_split = false;
+        if (built_here && value)
+            value = res_critical_split(value, f, x, a, b, assumptions, &crit_split);
+        if (built_here && value && !crit_split)
+            value = res_sign_split(value, f, x, a, b, assumptions);
+        else if (built_here && g_coupled) {
+            /* The representative point can sit on a sign boundary (FindInstance
+             * picks xi = 0), where the integral is a different one -- often
+             * divergent (x/(a^2 + x^2)) -- and no family closes.  The orthants
+             * off the boundary are still integrals in their own right. */
+            Expr* split = res_sign_split(NULL, f, x, a, b, assumptions);
+            if (split) { value = split; if (diverges) *diverges = false; }
+        }
     }
 
     /* Sound assumption-aware cleanup, once, at the outermost frame (where this
      * frame owns g_assume).  A no-op unless it strictly shrinks the form. */
+    if (built_here && value) value = res_abs_collapse(value, g_assume);
     if (built_here && value) value = res_refine_final(value, g_assume);
 
     if (built_here) {
         expr_free(g_inst); g_inst = NULL; g_nbounds = 0; g_coupled = false;
+        g_complex_inst = false;
         if (g_assume) { expr_free(g_assume); g_assume = NULL; }
+        res_cert_cache_clear();
+        res_dec_rollback(0);
     }
     g_pv = pv_prev;
     return value;
