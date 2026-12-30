@@ -213,10 +213,15 @@ static Expr* binomial_mpfr(const Expr* arg_n, const Expr* arg_m) {
         mpfr_srcptr as[3] = { a1, a2, a3 };
         for (int i = 0; i < 3; i++)
             if (mpfr_integer_p(as[i]) && mpfr_sgn(as[i]) <= 0) pole = true;
+        mpfr_exp_t ex = mpfr_get_exp(a1);                   /* |L| ~ a log a */
+        if (mpfr_get_exp(a3) > ex) ex = mpfr_get_exp(a3);
+        if (mpfr_get_exp(a2) > ex) ex = mpfr_get_exp(a2);
+        /* The log route carries ex more bits.  Past 2^16384 that is an
+         * lgamma at ~ex bits of precision: NSum's far-tail probe of
+         * 4^k/Binomial[2k, k] at k = 2^(2^29) asked for 5*10^8 bits and never
+         * returned.  Decline instead (the call stays unevaluated). */
+        if (ex > ((mpfr_exp_t)1 << 14)) pole = true;
         if (!pole) {
-            mpfr_exp_t ex = mpfr_get_exp(a1);               /* |L| ~ a log a */
-            if (mpfr_get_exp(a3) > ex) ex = mpfr_get_exp(a3);
-            if (mpfr_get_exp(a2) > ex) ex = mpfr_get_exp(a2);
             mpfr_prec_t wp2 = wp + (ex > 0 ? (mpfr_prec_t)ex + 8 : 8);
             mpfr_inits2(wp2, l1, l2, l3, (mpfr_ptr)0);
             int s1, s2, s3;

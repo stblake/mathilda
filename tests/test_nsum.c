@@ -417,6 +417,29 @@ static void test_slow_algebraic_machine(void) {
                  "21.19324037771154094", 21e-10);
 }
 
+/* Algebraic summands that are ratios of huge quantities stop evaluating far
+ * below 10^300 (4^k past the MPFR range near k = 5e8), so the 10^8 tail
+ * ladder had no live rung and exp-sinh dropped the mass beyond its last
+ * finite node: 4^k/(k^2 Binomial[2k, k]) (~ Sqrt[Pi] k^(-3/2), sum Pi^2/2)
+ * was 1.5e-4 low after 6 s, Gamma[k + 1/2]/(k Gamma[k + 1]) (sum
+ * 2 Sqrt[Pi] Log[2]) 3e-4 high at machine precision and wrong in the fourth
+ * digit after 97 s at WorkingPrecision -> 30.  Both through N[Sum[...]]
+ * (review S-H2) as well as NSum, and without NSum::accgl. */
+static void test_algebraic_overflowing_ratio(void) {
+    ASSERT_CLOSE("NSum[4^k/(k^2 Binomial[2k,k]),{k,1,Infinity}]", "Pi^2/2", 1e-12);
+    ASSERT_CLOSE("N[Sum[4^k/(k^2 Binomial[2k,k]),{k,1,Infinity}]]", "Pi^2/2", 1e-12);
+    ASSERT_CLOSE("NSum[Gamma[k+1/2]/(k Gamma[k+1]),{k,1,Infinity}]", "2 Sqrt[Pi] Log[2]", 1e-12);
+    ASSERT_CLOSE("NSum[Gamma[k+1/2]/(k Gamma[k+1]),{k,1,Infinity},WorkingPrecision->30]",
+                 "2 Sqrt[Pi] Log[2]", 1e-27);
+    char* s = eval_str("Check[NSum[4^k/(k^2 Binomial[2k,k]),{k,1,Infinity}]; "
+                       "NSum[Gamma[k+1/2]/(k Gamma[k+1]),{k,1,Infinity},WorkingPrecision->30]; ok, warned]");
+    ASSERT_MSG(strcmp(s, "ok") == 0, "overflowing-ratio NSum warned: %s", s);
+    free(s);
+    /* the review's held slowly convergent series, through N */
+    ASSERT_CLOSE("N[Sum[1/(k Log[k]^2),{k,2,Infinity}]]", "2.10974280123689197448", 1e-9);
+    ASSERT_CLOSE("N[Sum[(-1)^k/Sqrt[k],{k,1,Infinity}]]", "(Sqrt[2] - 1) Zeta[1/2]", 1e-12);
+}
+
 /* A slowly varying factor defeats any power-law tail: Σ_{n≥2} 1/(n Log[n]^2)
  * = 2.10974280123689197448 has a remainder 1/Log[X] beyond the double range.
  * NSum must then either be right to 10 digits or say that it is not (an
@@ -1346,6 +1369,7 @@ int main(void) {
     TEST(test_composite_precision);
     TEST(test_working_precision);
     TEST(test_slow_algebraic_machine);
+    TEST(test_algebraic_overflowing_ratio);
     TEST(test_slow_log_honest);
     TEST(test_trig_oscillatory);
     TEST(test_dirichlet_series);

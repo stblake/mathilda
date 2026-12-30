@@ -562,6 +562,25 @@ are within the goal; the last sample is the value.
 
 ## NSum
 
+**Adversarial review (2026-12-29, S-H2).** An algebraic summand that is a
+ratio of huge quantities stops evaluating long before the far tail: `4^k` and
+`Gamma[k]` leave even the MPFR exponent range near `k = 10^8`.  The Euler–
+Maclaurin tail integral then lost the mass beyond its last finite sample:
+`N[Sum[4^k/(k^2 Binomial[2k, k]), {k, 1, Infinity}]]` was 1.5e-4 below
+`Pi^2/2` after 6 s, and `NSum[Gamma[k + 1/2]/(k Gamma[k + 1]), {k, 1,
+Infinity}, WorkingPrecision -> 30]` was wrong in the fourth digit after 97 s.
+The machine rule now splits the tail on a decade ladder that ends where the
+samples die and extrapolates the splits (Aitken, with the next extrapolation as
+the error); the MPFR rule splits it on a ratio-2 ladder and removes the
+geometric components of the split error with Wynn's epsilon.  Both examples are
+now exact to the working precision: about 50 ms at machine precision, 5 s at
+30 digits for the `Gamma` quotient (most of it the contour derivatives), and
+30 s at 30 digits for the `Binomial` form, which previously never returned (a
+`Binomial` of MPFR arguments near `2^(2^29)` asked `lgamma` for 5e8 bits; past
+`2^16384` it now declines).  A noisy summand no longer drives the tail
+quadrature to its subdivision cap (12,000 samples), and the far-tail probe of a
+compiled summand no longer prints `General::ovfl`.
+
 **Wave 6.** An inner range that is finite but depends on the outer index
 (`NSum[f, {i, 1, Infinity}, {j, 1, i}]`) is first closed by the symbolic `Sum`
 (five seconds at most, quietly): when it closes (`HarmonicNumber[i, 2]/i^2` for

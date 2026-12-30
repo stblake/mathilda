@@ -367,7 +367,11 @@ static Expr* ns_eval_at(NsCtx* c, Expr* value) {
     if (c->ac_prec && c->spec.mode == NUMERIC_MODE_MPFR) {
         const Expr* xs[1 + NS_MAX_OUTER];
         if (ns_ac_args_expr(c, c->ac_prec, value, xs)) {
+            /* arithmetic warnings muted, as on the interpreted path below
+             * (Gamma's General::ovfl leaked from the far-tail probe) */
+            arith_warnings_mute_push();
             Expr* r = autocompiled_eval_mpfr(c->ac_prec, xs);
+            arith_warnings_mute_pop();
             if (r) { expr_free(value); return r; }
         }
     }
@@ -1209,57 +1213,151 @@ static bool ns_live_sample(double _Complex f) {
 }
 
 #define NS_ALG_LADDER_MAX 38          /* rungs N·10^(8j), j = 1..; < 10^300    */
+#define NS_ALG_FINE_MAX   300         /* rungs N·10^j, j = 1..; < 10^300       */
+
+#define NS_ALG_KEEP 4                 /* power-law rungs a walk keeps        */
+
+/* Walk the ladder x_j = N·step^j for at most `maxr` rungs, stopping at the
+ * first sample that is not live.  Leaves the last NS_ALG_KEEP consecutive
+ * power-law rungs in X/P/F (the last index the farthest) and their run length
+ * in *n; sets *far_mass to x·|f(x)| at the last live rung (0 if none) and
+ * *live to the number of live rungs. */
+static void ns_alg_ladder_walk(NsCtx* c, double Nd, double step, int maxr,
+                               double X[NS_ALG_KEEP], double P[NS_ALG_KEEP],
+                               double _Complex F[NS_ALG_KEEP],
+                               int* n, double* far_mass, int* live) {
+    *n = 0; *live = 0; *far_mass = 0.0;
+    double x = Nd;
+    for (int j = 0; j < maxr; j++) {
+        x *= step;
+        if (!isfinite(2.0 * x)) break;
+        double _Complex f1, f2;
+        if (!ns_sample_x_machine(c, x, &f1) || !ns_live_sample(f1)) break;
+        *far_mass = x * cabs(f1);
+        (*live)++;
+        /* Local exponent p(x) = -log2(f(2x)/f(x)): exact for a pure power,
+         * whose ratio is real positive (an oscillating x^(-a-ib) or
+         * sin(x)/x^2 is not). */
+        /* f(2x) already dead: the walk ends here, the run so far kept */
+        if (!ns_sample_x_machine(c, 2.0 * x, &f2) || !ns_live_sample(f2)) break;
+        double _Complex r = f2 / f1;
+        bool pw = creal(r) > 0.0 && fabs(cimag(r)) <= 1e-10 * creal(r);
+        if (!pw) { *n = 0; continue; }
+        for (int i = 0; i + 1 < NS_ALG_KEEP; i++) { X[i] = X[i + 1]; P[i] = P[i + 1]; F[i] = F[i + 1]; }
+        X[NS_ALG_KEEP - 1] = x; P[NS_ALG_KEEP - 1] = -log2(creal(r)); F[NS_ALG_KEEP - 1] = f1;
+        (*n)++;
+    }
+}
+
+/* Aitken's limit of three successive splits, or false when they do not
+ * converge geometrically (ratio real, in (0, 0.2]). */
+static bool ns_alg_aitken(double _Complex S0, double _Complex S1, double _Complex S2,
+                          double _Complex* lim) {
+    double _Complex D1 = S1 - S0, D2 = S2 - S1;
+    if (!(cabs(D1) > 0.0)) return false;
+    double _Complex rho = D2 / D1;
+    double r = creal(rho);
+    if (!(r > 0.0 && r <= 0.2 && fabs(cimag(rho)) <= 0.1 * r)) return false;
+    *lim = S2 + D2 * rho / (1.0 - rho);
+    return true;
+}
 
 /* Walk the ladder x_j = N·10^(8j).  Sets *far_mass to x·|f(x)| at the last
  * live rung (0 if none) — for any slowly varying decay, a lower estimate of
  * the integral mass beyond the reach of double-range quadrature.  Returns true
  * (with the split tail integral in *out, its error in *abserr) when the last
- * two live rungs show a settled, summable power law. */
-static bool ns_tail_integral_algebraic_machine(NsCtx* c, double Nd,
+ * two live rungs show a settled, summable power law.
+ *
+ * A summand that is a ratio of huge quantities (4^k/Binomial[2k, k] ~
+ * Sqrt[Pi k], Gamma[k + 1/2]/Gamma[k + 1]) stops evaluating long before
+ * 10^300: 4^x leaves even the MPFR exponent range near x = 5e8, so every rung
+ * of the 10^8 ladder after the first was dead, the split was never taken, and
+ * exp-sinh silently dropped the mass beyond its last finite node (1.5e-4 of
+ * Pi^2/2, and 3e-4 for the Gamma quotient).  When the coarse ladder has fewer
+ * than two live rungs, the same test runs on the decade ladder N·10^j, whose
+ * farthest settled rungs sit just below the point where the samples die.
+ * Those rungs are close, so a split one rung lower is not an independent
+ * estimate of the error but a 1/x-correction away.  The splits S(X_i)
+ * converge geometrically instead (a correction x^-q gives the ratio
+ * 10^-(p-1+q)), so they are extrapolated (Aitken) on the top three rungs, and
+ * the error is the difference from the same extrapolation one rung lower.
+ * Splits that do not converge geometrically keep the farthest split with the
+ * plain difference as its error, as on the coarse ladder.
+ *
+ * `abstol` is a share of the whole sum's tolerance: a summand sampled with a
+ * little noise (lgamma quotients, an MPFR promotion past the double range)
+ * never meets 1e-14 relative on a piece that is a small part of the sum, and
+ * the rule then ran to its 400-bisection cap (12,000 samples, 6 s, for
+ * 4^k/(k^2 Binomial[2k, k])). */
+static bool ns_tail_integral_algebraic_machine(NsCtx* c, double Nd, double abstol,
                                                double _Complex* out, double* abserr,
                                                double* far_mass) {
+    enum { K = NS_ALG_KEEP, T = NS_ALG_KEEP - 1 };   /* T: the farthest rung */
     *far_mass = 0.0;
     if (!(Nd > 0.0)) return false;
-    double X[2] = {0, 0}, P[2] = {0, 0};
-    double _Complex F[2] = {0, 0};
-    int n = 0;                         /* consecutive power-law rungs ending here */
-    double x = Nd;
-    for (int j = 0; j < NS_ALG_LADDER_MAX; j++) {
-        x *= 1e8;
-        if (!isfinite(2.0 * x)) break;
-        double _Complex f1, f2;
-        if (!ns_sample_x_machine(c, x, &f1) || !ns_live_sample(f1)) break;
-        *far_mass = x * cabs(f1);
-        /* Local exponent p(x) = -log2(f(2x)/f(x)): exact for a pure power,
-         * whose ratio is real positive (an oscillating x^(-a-ib) or
-         * sin(x)/x^2 is not). */
-        bool pw = ns_sample_x_machine(c, 2.0 * x, &f2) && ns_live_sample(f2);
-        double _Complex r = pw ? f2 / f1 : 0.0;
-        pw = pw && creal(r) > 0.0 && fabs(cimag(r)) <= 1e-10 * creal(r);
-        if (!pw) { n = 0; continue; }
-        X[0] = X[1]; P[0] = P[1]; F[0] = F[1];
-        X[1] = x; P[1] = -log2(creal(r)); F[1] = f1;
-        n++;
+    double X[K] = {0}, P[K] = {0};
+    double _Complex F[K] = {0};
+    int n = 0, live = 0;               /* consecutive power-law rungs ending here */
+    bool fine = false;
+    ns_alg_ladder_walk(c, Nd, 1e8, NS_ALG_LADDER_MAX, X, P, F, &n, far_mass, &live);
+    if (live < 2) {
+        double fm = 0.0;
+        for (int i = 0; i < K; i++) { X[i] = P[i] = 0.0; F[i] = 0.0; }
+        ns_alg_ladder_walk(c, Nd, 10.0, NS_ALG_FINE_MAX, X, P, F, &n, &fm, &live);
+        if (fm > *far_mass) *far_mass = fm;
+        fine = true;
     }
     if (n < 2) return false;
     /* A power law: the exponent has settled (tolerance far above the ~1e-15
-     * roundoff of p, far below any visible drift) and is summable. */
-    if (!(fabs(P[1] - P[0]) <= 1e-8 * fabs(P[1]))) return false;
-    if (!(P[1] > 1.0 + 1e-6) || !(P[0] > 1.0 + 1e-6)) return false;
-    int J = 1;
+     * roundoff of p, far below any visible drift) and is summable.  The
+     * decade ladder ends where the samples die, often near 10^7, where a 1/x
+     * correction still moves p by ~1e-7 between rungs: it allows 1e-5, since
+     * a drift that is not a vanishing correction (a slowly varying log
+     * factor moves p by ~1e-2 per decade there) shows up as splits that do
+     * not converge geometrically, and so in the error. */
+    if (!(fabs(P[T] - P[T - 1]) <= (fine ? 1e-5 : 1e-8) * fabs(P[T]))) return false;
+    if (!(P[T] > 1.0 + 1e-6) || !(P[T - 1] > 1.0 + 1e-6)) return false;
 
-    double uN = log(Nd), u1 = log(X[J - 1]), u2 = log(X[J]);
-    GkResult q1 = gk_integrate_machine(ns_sample_logx_machine, c, uN, u1,
-                                       1e-300, 1e-14, 400, 0, false);
-    if (q1.status == GK_NONNUMERIC) return false;
-    GkResult q2 = gk_integrate_machine(ns_sample_logx_machine, c, u1, u2,
-                                       1e-300, 1e-14, 400, 0, false);
-    if (q2.status == GK_NONNUMERIC) return false;
+    /* The rungs used: the top m (all summable, above N).  The coarse ladder
+     * uses two; the decade ladder up to K, for the extrapolation. */
+    int m = fine ? (n < K ? n : K) : 2;
+    int lo = K - m;
+    while (lo < T - 1 && !(P[lo] > 1.0 + 1e-6 && X[lo] > Nd)) lo++;
+    m = K - lo;
 
-    double _Complex R1 = X[J - 1] * F[J - 1] / (P[J - 1] - 1.0);
-    double _Complex R2 = X[J] * F[J] / (P[J] - 1.0);
-    *out = q1.value + q2.value + R2;
-    *abserr = cabs((q2.value + R2) - R1) + q1.abs_err + q2.abs_err;
+    double at = abstol > 1e-300 ? abstol : 1e-300;
+    /* base = int_N^{X_lo}, then the pieces between successive rungs */
+    GkResult qb = gk_integrate_machine(ns_sample_logx_machine, c, log(Nd), log(X[lo]),
+                                       at, 1e-14, 400, 0, false);
+    if (qb.status == GK_NONNUMERIC) return false;
+    double qerr = qb.abs_err;
+    double _Complex S[K];              /* S[i] = int_N^{X_i} f + R(X_i) */
+    double _Complex acc = qb.value;
+    for (int i = lo; i < K; i++) {
+        if (i > lo) {
+            GkResult q = gk_integrate_machine(ns_sample_logx_machine, c, log(X[i - 1]), log(X[i]),
+                                              at, 1e-14, 400, 0, false);
+            if (q.status == GK_NONNUMERIC) return false;
+            acc += q.value;
+            qerr += q.abs_err;
+        }
+        S[i] = acc + X[i] * F[i] / (P[i] - 1.0);
+    }
+    *out = S[T];
+    double split_err = cabs(S[T] - S[T - 1]);
+    if (m >= 3) {
+        double _Complex A2, A1;
+        if (ns_alg_aitken(S[T - 2], S[T - 1], S[T], &A2)) {
+            *out = A2;
+            /* the extrapolation one rung lower measures A2's error; without
+             * a fourth rung, the correction times its ratio once more */
+            if (m >= 4 && ns_alg_aitken(S[T - 3], S[T - 2], S[T - 1], &A1))
+                split_err = cabs(A2 - A1);
+            else
+                split_err = cabs(A2 - S[T]) * creal((S[T] - S[T - 1]) / (S[T - 1] - S[T - 2]));
+        }
+    }
+    *abserr = split_err + qerr;
     return true;
 }
 
@@ -1448,6 +1546,145 @@ static bool ns_tail_logsub(const NsCtx* c0, const mpfr_t Nbase, int depth, long 
                 Sr, Si, Sp_r, Sp_i, tmp, (mpfr_ptr)0);
     autocompiled_free(L.c.ac_prec);
     return have;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Tail integral for an algebraic summand that stops evaluating (MPFR) *
+ *                                                                     *
+ *  4^k/(k^2 Binomial[2k, k]) and Gamma[k + 1/2]/(k Gamma[k + 1]) decay  *
+ *  like k^(-3/2), but as ratios of quantities that leave the MPFR       *
+ *  exponent range near k = 1e8: past that every sample is Indeterminate.*
+ *  exp-sinh then refines without end on an integrand whose far mass     *
+ *  (~1e-4) it can never see -- 97 s, and wrong in the fourth digit.     *
+ *  The split of the machine rule is taken on the decade ladder          *
+ *  X_i = N 10^i up to the last live rung,                               *
+ *      S(X) = int_N^X f + X f(X)/(p(X) - 1),                            *
+ *  p(X) = -log2(f(2X)/f(X)).  For f ~ x^-p (c0 + c1/x + ...) the error  *
+ *  of S(X) is a sum of geometric components in i (ratios 10^-(p-1+j)),  *
+ *  which Wynn's epsilon algorithm removes one per two rungs; its last   *
+ *  diagonal difference is the error.  Used only when the summand cannot *
+ *  be sampled far out (the caller's probe at 2^(2^29) failed); a summand *
+ *  that never stops on the ladder, or whose exponent does not settle,   *
+ *  is left to exp-sinh.                                                 *
+ * ------------------------------------------------------------------ */
+
+#define NS_ALGM_RUNGS 200             /* rungs walked at most                 */
+#define NS_ALGM_KEEP  28              /* settled rungs kept for Wynn          */
+#define NS_ALGM_STEP  2               /* the ladder ratio                     */
+
+static bool ns_sample_x_mpfr(void* vc, const mpfr_t x, mpfr_t out_re, mpfr_t out_im);
+
+/* g(s) = f(e^s) e^s at MPFR: the tail integrand on the logarithmic abscissa. */
+static bool ns_sample_logx_mpfr(void* vc, const mpfr_t s, mpfr_t out_re, mpfr_t out_im) {
+    NsCtx* c = vc;
+    mpfr_t x;
+    mpfr_init2(x, mpfr_get_prec(out_re));
+    mpfr_exp(x, s, MPFR_RNDN);
+    bool ok = ns_sample_x_mpfr(c, x, out_re, out_im);
+    if (ok) { mpfr_mul(out_re, out_re, x, MPFR_RNDN); mpfr_mul(out_im, out_im, x, MPFR_RNDN); }
+    mpfr_clear(x);
+    return ok;
+}
+
+static bool ns_tail_algebraic_mpfr(NsCtx* c, const mpfr_t Nbase, long bits, double reltol,
+                                   mpfr_t out_re, mpfr_t out_im, double* err) {
+    *err = INFINITY;
+    mpfr_prec_t p = (mpfr_prec_t)bits;
+    mpfr_t x, x2, f1r, f1i, f2r, f2i, t;
+    mpfr_inits2(p, x, x2, f1r, f1i, f2r, f2i, t, (mpfr_ptr)0);
+    /* the last NS_ALGM_KEEP settled rungs: X, f(X) and the local exponent
+     * p(X), all at working precision (p(X) as a double alone capped the
+     * split at ~1e-20) */
+    mpfr_t RX[NS_ALGM_KEEP], RFr[NS_ALGM_KEEP], RFi[NS_ALGM_KEEP], RP[NS_ALGM_KEEP];
+    for (int i = 0; i < NS_ALGM_KEEP; i++) {
+        mpfr_init2(RX[i], p); mpfr_init2(RFr[i], p); mpfr_init2(RFi[i], p); mpfr_init2(RP[i], p);
+    }
+    int n = 0;                         /* consecutive settled rungs ending here */
+    bool died = false;
+    mpfr_set(x, Nbase, MPFR_RNDN);
+    for (int j = 0; j < NS_ALGM_RUNGS; j++) {
+        mpfr_mul_ui(x, x, NS_ALGM_STEP, MPFR_RNDN);
+        if (!ns_sample_x_mpfr(c, x, f1r, f1i) || mpfr_zero_p(f1r)) { died = true; break; }
+        mpfr_mul_2ui(x2, x, 1, MPFR_RNDN);
+        /* f(2x) already dead: the walk ends here, the run so far kept */
+        if (!ns_sample_x_mpfr(c, x2, f2r, f2i) || mpfr_zero_p(f2r)) { died = true; break; }
+        mpfr_div(t, f2r, f1r, MPFR_RNDN);
+        bool pw = mpfr_sgn(t) > 0
+                  && fabs(mpfr_get_d(f1i, MPFR_RNDN)) <= 1e-10 * fabs(mpfr_get_d(f1r, MPFR_RNDN))
+                  && fabs(mpfr_get_d(f2i, MPFR_RNDN)) <= 1e-10 * fabs(mpfr_get_d(f2r, MPFR_RNDN));
+        if (pw) {
+            mpfr_log2(t, t, MPFR_RNDN);
+            mpfr_neg(t, t, MPFR_RNDN);                   /* p(X) */
+            double pe = mpfr_get_d(t, MPFR_RNDN);
+            if (pe > 50.0) break;      /* faster than any power: not this rule */
+            pw = pe > 1.0 + 1e-6;
+        }
+        if (!pw) { n = 0; continue; }
+        int k = n < NS_ALGM_KEEP ? n : NS_ALGM_KEEP - 1;
+        if (n >= NS_ALGM_KEEP)                           /* drop the oldest */
+            for (int i = 0; i + 1 < NS_ALGM_KEEP; i++) {
+                mpfr_swap(RX[i], RX[i + 1]); mpfr_swap(RFr[i], RFr[i + 1]);
+                mpfr_swap(RFi[i], RFi[i + 1]); mpfr_swap(RP[i], RP[i + 1]);
+            }
+        mpfr_set(RX[k], x, MPFR_RNDN); mpfr_set(RFr[k], f1r, MPFR_RNDN);
+        mpfr_set(RFi[k], f1i, MPFR_RNDN); mpfr_set(RP[k], t, MPFR_RNDN);
+        n++;
+    }
+    int m = n < NS_ALGM_KEEP ? n : NS_ALGM_KEEP;
+    bool ok = died && m >= 5;
+    if (ok) {
+        double pt = mpfr_get_d(RP[m - 1], MPFR_RNDN), ps = mpfr_get_d(RP[m - 2], MPFR_RNDN);
+        ok = fabs(pt - ps) <= 1e-5 * pt;
+    }
+
+    if (ok) {
+        mpfr_t* Sr = malloc(sizeof(mpfr_t) * (size_t)m);
+        mpfr_t* Si = malloc(sizeof(mpfr_t) * (size_t)m);
+        for (int i = 0; i < m; i++) { mpfr_init2(Sr[i], p); mpfr_init2(Si[i], p); }
+        mpfr_t a, b, qr, qi, accr, acci, at;
+        mpfr_inits2(p, a, b, qr, qi, accr, acci, at, (mpfr_ptr)0);
+        /* absolute floor for the pieces: the tail's scale X0 |f(X0)| */
+        mpfr_mul(at, RX[0], RFr[0], MPFR_RNDN);
+        mpfr_abs(at, at, MPFR_RNDN);
+        mpfr_mul_d(at, at, 1e-4 * reltol, MPFR_RNDN);
+        mpfr_log(a, Nbase, MPFR_RNDN);
+        mpfr_set_ui(accr, 0, MPFR_RNDN); mpfr_set_ui(acci, 0, MPFR_RNDN);
+        double qerr = 0.0;
+        for (int i = 0; ok && i < m; i++) {
+            mpfr_log(b, RX[i], MPFR_RNDN);
+            double ae = INFINITY, prt = 1e-3 * reltol;
+            bool conv = denint_tanhsinh_mpfr_abs(ns_sample_logx_mpfr, c, a, b, bits, prt, at,
+                                                 14, qr, qi, &ae);
+            if (!isfinite(ae) || !mpfr_number_p(qr) || !mpfr_number_p(qi)) { ok = false; break; }
+            /* ae is the last level difference; a converged run certified the
+             * next one (quadratic convergence) below the requested tolerance,
+             * which is the error it carries -- the difference itself, ~1e3
+             * times larger, made a 30-digit sum warn at 4e-31 actual error */
+            qerr += conv ? prt * ns_l1_d(qr, qi) + mpfr_get_d(at, MPFR_RNDN) : ae;
+            mpfr_add(accr, accr, qr, MPFR_RNDN); mpfr_add(acci, acci, qi, MPFR_RNDN);
+            mpfr_set(a, b, MPFR_RNDN);
+            /* S_i = acc + X f(X)/(p(X) - 1) */
+            mpfr_sub_ui(t, RP[i], 1, MPFR_RNDN);
+            mpfr_mul(Sr[i], RX[i], RFr[i], MPFR_RNDN); mpfr_div(Sr[i], Sr[i], t, MPFR_RNDN);
+            mpfr_mul(Si[i], RX[i], RFi[i], MPFR_RNDN); mpfr_div(Si[i], Si[i], t, MPFR_RNDN);
+            mpfr_add(Sr[i], Sr[i], accr, MPFR_RNDN); mpfr_add(Si[i], Si[i], acci, MPFR_RNDN);
+        }
+        if (ok) {
+            double step = INFINITY; bool finite = false;
+            bool got = seqaccel_wynn_mpfr((const mpfr_t*)Sr, (const mpfr_t*)Si, m, (m - 1) / 2,
+                                          bits, out_re, out_im, &step, &finite);
+            ok = got && finite && isfinite(step);
+            if (ok) *err = step + qerr;
+        }
+        mpfr_clears(a, b, qr, qi, accr, acci, at, (mpfr_ptr)0);
+        for (int i = 0; i < m; i++) { mpfr_clear(Sr[i]); mpfr_clear(Si[i]); }
+        free(Sr); free(Si);
+    }
+    for (int i = 0; i < NS_ALGM_KEEP; i++) {
+        mpfr_clear(RX[i]); mpfr_clear(RFr[i]); mpfr_clear(RFi[i]); mpfr_clear(RP[i]);
+    }
+    mpfr_clears(x, x2, f1r, f1i, f2r, f2i, t, (mpfr_ptr)0);
+    return ok;
 }
 
 /* Best log-substituted tail over depths 1 and 2 (the smaller error wins). */
@@ -1650,7 +1887,11 @@ static Expr* ns_em_machine(NsCtx* c, const char* var, NsOpts* o, long settle) {
     double _Complex Iv; double abserr;
     bool integ;
     double far_mass;
-    if (ns_tail_integral_algebraic_machine(c, Nd, &Iv, &abserr, &far_mass)) {
+    /* a quarter of the sum's tolerance for each tail-integral piece, the
+     * head sum standing for the result */
+    double int_abstol = 0.25 * nc_combined_tol(o->acc_goal, o->prec_goal, cabs(H),
+                                               NUMERIC_MACHINE_PRECISION_DIGITS);
+    if (ns_tail_integral_algebraic_machine(c, Nd, int_abstol, &Iv, &abserr, &far_mass)) {
         integ = abserr <= 1e-12 * cabs(Iv);
         far_mass = 0.0;                       /* the remainder is accounted for */
     } else {
@@ -1997,6 +2238,13 @@ static Expr* ns_em_mpfr(NsCtx* c, const char* var, NsOpts* o, long settle) {
         if (ns_sample_x_mpfr(c, xf, fr, fi)) {
             mpfr_mul(fr, fr, xf, MPFR_RNDN); mpfr_mul(fi, fi, xf, MPFR_RNDN);
             far = ns_l1_d(fr, fi);
+        } else {
+            /* not even numeric out there (a ratio of quantities past the
+             * MPFR range): an algebraic tail is split on the decade ladder */
+            double ae;
+            if (ns_tail_algebraic_mpfr(c, Na, bits, reltol, Iv_r, Iv_i, &ae)) {
+                logsub = true; integ = true; abserr = ae; tail_err = ae;
+            }
         }
         double scale = ns_l1_d(fN_r, fN_i) * fabs(Nd) + 1e-300;
         if (far > reltol * scale) {
