@@ -136,5 +136,51 @@ tax at the boundary — and they cost 30–300×. The phases below are ordered b
 
 ## Status
 
-Phase 1 is being implemented now; per-item results are appended below as they
-land. Phases 2–6 are the roadmap.
+**Phase 1 landed (v0.7622–v0.7634, 2026-12-31).** Phases 2–6 are the roadmap.
+
+| case | before (v0.7621) | after (v0.7634) | item / version |
+|---|---|---|---|
+| `Do[s += Sin[i 0.001], {i,10^6}]` | 1250 | **20.9** | P1.1, v0.7622 |
+| compiled `Table` returned, 10⁶ | 98.8 /el | **16.2** | P1.2, v0.7623 |
+| compiled Part-assignment build returned | 109 /el | **27.5** | P1.2 |
+| compiled `Table` returned, 2·10⁶ | 438 /el | **16.5** | P1.2 (cap) |
+| Collatz, uninitialised local (`Quotient` step) | not compiled | **3.5 µs /k** | P1.3, v0.7625 |
+| `Table[Sin[i 1.*^-6]^2, {i,10^6}]` | 924 | **34.1** | P1.4, v0.7626 |
+| `CompiledFunction` called inside `Compile` | 1305 | **11.6** | P1.5, v0.7627 |
+| top-level read-only Part loop | 1201 | **17.8** | P1.6, v0.7628 |
+| `Compile[…, Total[w^2 + Sin[w]]]` | 6.3 (wrong last bits) | **1.9** (bit-exact) | P1.7, v0.7629 |
+| scalar loops, call overhead | 13.4 / 32.8 / 148 | 13.7 / 32.8 / 154 | Phase 2–3 targets |
+
+Correctness fixes found on the way, each with its regression test:
+
+- **v0.7624** a packed List assigned in a numloop Part loop or array block
+  came back as a visible `NDArray[...]` (`b === {...}` was `False`);
+- **v0.7629** compiled `Total` summed sequentially where `Total[]` sums
+  pairwise: `Compile[{{w,_Real,1}}, Total[w]][v] =!= Total[v]`;
+- **v0.7630** the DownValue JIT evaluated a hoisted `Module` initialiser one
+  time too many (side effects fired twice on the building call);
+- **v0.7631** expression CSE hoisted faulting code (`Quotient`) off a branch,
+  sending every such call to the interpreter;
+- **v0.7633** compiled and numloop loops never polled Ctrl-C (nor, on
+  Windows, a TimeConstrained deadline);
+- **v0.7634** the automatic-compilation switch did not cover FindMinimum,
+  NMinimize, FindFit, NDSolve, FEM or numloop.
+
+Also: a user `Compile[]` now inlines a global `CompiledFunction` and checks on
+every call that the symbol still holds that object (v0.7627), so inlining
+never hides a redefinition; an uninitialised `Module` local returns an
+Integer where every assignment is one (v0.7625).
+
+New finding, not yet fixed: the interpreter's own Part assignment drops the
+packing of a Module local inside a `Do` loop when numloop declines it
+(`test_cf_built_array_presentation` compares values only for that case).
+
+### Next (Phase 2 first)
+
+The scalar VM is now the dominant remaining cost (13.7 ns against 2.85 ns of
+C on the arithmetic loop; 32.8 against 12.5 on Sin·Cos).  Phase 2 (fresh
+virtual registers so CSE/LICM fire in loop bodies — they would have removed the
+duplicate `I2R` and the double index of `v[[i]] v[[i]]` — plus compare-and-
+branch and move coalescing) and Phase 3 (keep `pc`/`R` in registers) are the
+two that move those numbers.  Phase 2's LICM must adopt P1.8b's fallible-op
+rule before it starts hoisting.

@@ -1,5 +1,10 @@
 # Compiler build — state & handoff
 
+> **2026-12-31:** the efficiency review [`compile_review_2026-12.md`](compile_review_2026-12.md)
+> is the current roadmap (Phase 1 landed v0.7622–v0.7634; Phases 2–6 open).
+> Re-run `docs/design/compile_review/bench.m` before and after any VM or
+> codegen change.
+
 ## 0e. M8 — machine integers as a peer of machine reals (2026-07-29)
 
 READ THIS FIRST if you are touching anything integer-shaped.

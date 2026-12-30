@@ -6,6 +6,9 @@ of the general engine.
 
 ---
 
+
+> Efficiency review and roadmap (2026-12): [`compile_review_2026-12.md`](compile_review_2026-12.md).
+
 ## 1. Motivation
 
 Numeric-heavy evaluation in Mathilda repeatedly walks and rebuilds `Expr` trees:
