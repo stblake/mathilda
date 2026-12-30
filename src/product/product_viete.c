@@ -52,16 +52,16 @@ static bool is_one_half(const Expr* e) {
         && e->data.function.args[1]->data.integer == 2;
 }
 
-Expr* builtin_product_viete(Expr* res) {
-    Expr *f, *var, *imin, *imax;
-    bool definite;
-    if (!product_stage_args(res, &f, &var, &imin, &imax, &definite)) return NULL;
-    if (!definite || !is_inf_sym(imax)) return NULL;
-
-    /* Body must be a single Cos[angle] that genuinely depends on k. */
-    if (!head_sym_is(f, "Cos") || f->data.function.arg_count != 1) return NULL;
-    Expr* angle = f->data.function.args[0];
-    if (prod_free_of(angle, var)) return NULL;
+/* The core: prod_{k >= imin} Cos[angle(k)] for a halving angle, or NULL.
+ * Cosh[a] is Cos[I a] (prod Cosh[x/2^k], k >= 1, = Sinh[x]/x). */
+static Expr* viete_cos(Expr* f, Expr* var, Expr* imin) {
+    bool hyper = head_sym_is(f, "Cosh");
+    if (!(head_sym_is(f, "Cos") || hyper) || f->data.function.arg_count != 1) return NULL;
+    Expr* angle_own = hyper ? prod_eval("Times", (Expr*[]){ expr_new_symbol(SYM_I),
+                                  expr_copy(f->data.function.args[0]) }, 2)
+                            : expr_copy(f->data.function.args[0]);
+    Expr* angle = angle_own;
+    if (prod_free_of(angle, var)) { expr_free(angle_own); return NULL; }
 
     /* Angle-halving test: Simplify[angle(k+1)/angle(k)] == 1/2. */
     Expr* kp1 = expr_new_function(expr_new_symbol(SYM_Plus),
@@ -73,7 +73,7 @@ Expr* builtin_product_viete(Expr* res) {
     Expr* ratio = prod_eval("Simplify", (Expr*[]){ ratio_raw }, 1);  /* adopts */
     bool halving = is_one_half(ratio);
     expr_free(ratio);
-    if (!halving) return NULL;
+    if (!halving) { expr_free(angle_own); return NULL; }
 
     /* Closed form: y = angle(imin), x = 2 y, result = Sin[x]/x. */
     Expr* y = prod_subst(angle, var, imin);
@@ -86,6 +86,55 @@ Expr* builtin_product_viete(Expr* res) {
     Expr* out = prod_div(sinx, xe);
     expr_free(sinx);
     expr_free(xe);
+    expr_free(angle_own);
+    return out;
+}
+
+Expr* builtin_product_viete(Expr* res) {
+    Expr *f, *var, *imin, *imax;
+    bool definite;
+    if (!product_stage_args(res, &f, &var, &imin, &imax, &definite)) return NULL;
+    if (!definite || !is_inf_sym(imax)) return NULL;
+
+    /* A fixed integer power of a Viete body: the partial products are the
+     * m-th powers of the Viete partial products, so the limit is too
+     * (Product[Cos[x/2^k]^2, {k, 1, Infinity}] = Sin[x]^2/x^2). */
+    Expr* g = f;
+    int64_t m = 1;
+    if (head_sym_is(f, "Power") && f->data.function.arg_count == 2
+        && f->data.function.args[1]->type == EXPR_INTEGER
+        && f->data.function.args[1]->data.integer != 0) {
+        g = f->data.function.args[0];
+        m = f->data.function.args[1]->data.integer;
+    }
+    /* Sec / Sech are Cos^-1 / Cosh^-1 (1/Cos[x/2^k] evaluates to Sec). */
+    Expr* recip = NULL;
+    if ((head_sym_is(g, "Sec") || head_sym_is(g, "Sech")) && g->data.function.arg_count == 1) {
+        recip = prod_eval(head_sym_is(g, "Sec") ? "Cos" : "Cosh",
+                          (Expr*[]){ expr_copy(g->data.function.args[0]) }, 1);
+        g = recip;
+        m = -m;
+    }
+    Expr* out = viete_cos(g, var, imin);
+    if (recip) expr_free(recip);
+    if (!out && m == 1) {
+        /* The half-angle form (1 + Cos[a])/2 = Cos[a/2]^2. */
+        Expr* c = prod_eval("Expand", (Expr*[]){ prod_eval("Plus", (Expr*[]){
+                      prod_eval("Times", (Expr*[]){ expr_new_integer(2), expr_copy(f) }, 2),
+                      expr_new_integer(-1) }, 2) }, 1);
+        if (head_sym_is(c, "Cos") && c->data.function.arg_count == 1) {
+            Expr* half = prod_eval("Cos", (Expr*[]){ prod_eval("Times", (Expr*[]){
+                             expr_new_function(expr_new_symbol(SYM_Rational), (Expr*[]){
+                                 expr_new_integer(1), expr_new_integer(2) }, 2),
+                             expr_copy(c->data.function.args[0]) }, 2) }, 1);
+            out = viete_cos(half, var, imin);
+            expr_free(half);
+            m = 2;
+        }
+        expr_free(c);
+    }
+    if (out && m != 1)
+        out = prod_eval("Power", (Expr*[]){ out, expr_new_integer(m) }, 2);
     return out;
 }
 
@@ -95,6 +144,7 @@ void product_viete_init(void) {
     symtab_set_docstring("Product`Viete",
         "Product`Viete[f, i, imin, Infinity] evaluates Viete-type cosine "
         "products prod Cos[a(i)] whose angle halves each step "
-        "(a(i+1)==a(i)/2) via Sin[2 a(imin)]/(2 a(imin)). Returns unevaluated "
-        "otherwise.");
+        "(a(i+1)==a(i)/2) via Sin[2 a(imin)]/(2 a(imin)); also Cosh, Sec, Sech, "
+        "a fixed integer power of these, and the half-angle form "
+        "(1 + Cos[a(i)])/2. Returns unevaluated otherwise.");
 }

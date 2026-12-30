@@ -63,7 +63,11 @@ Expr* builtin_product_besselzero(Expr* res) {
     bool definite;
     if (!product_stage_args(res, &f, &var, &imin, &imax, &definite)) return NULL;
     if (!definite || !bz_is_inf(imax)) return NULL;
-    if (!(imin->type == EXPR_INTEGER && imin->data.integer == 1)) return NULL;
+    /* imin >= 1: the leading factors k = 1 .. imin - 1 are divided out at
+     * the end (Product[1 - x^2/BesselJZero[0, k]^2, {k, 2, Infinity}] is
+     * BesselJ[0, x]/(1 - x^2/BesselJZero[0, 1]^2)). */
+    if (!(imin->type == EXPR_INTEGER && imin->data.integer >= 1
+          && imin->data.integer <= 1000)) return NULL;
 
     Expr* fn = evaluate(f);
 
@@ -168,6 +172,19 @@ Expr* builtin_product_besselzero(Expr* res) {
     Expr* full = expr_new_function(expr_new_symbol(SYM_Times),
                      (Expr*[]){ gam, pref, bj }, 3);
     expr_free(xroot);
+    if (imin->data.integer > 1) {
+        size_t nf = (size_t)(imin->data.integer - 1);
+        Expr** fac = malloc(sizeof(Expr*) * (nf + 1));
+        fac[0] = full;
+        for (size_t j = 1; j <= nf; j++) {
+            Expr* jj = expr_new_integer((int64_t)j);
+            fac[j] = expr_new_function(expr_new_symbol(SYM_Power),
+                         (Expr*[]){ prod_subst(f, var, jj), expr_new_integer(-1) }, 2);
+            expr_free(jj);
+        }
+        full = expr_new_function(expr_new_symbol(SYM_Times), fac, nf + 1);
+        free(fac);
+    }
     if (cond)
         full = expr_new_function(expr_new_symbol(SYM_ConditionalExpression),
                                  (Expr*[]){ full, cond }, 2);
@@ -180,7 +197,8 @@ void product_besselzero_init(void) {
     symtab_add_builtin("Product`BesselZero", builtin_product_besselzero);
     symtab_get_def("Product`BesselZero")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Product`BesselZero",
-        "Product`BesselZero[f, i, 1, Infinity] evaluates the Bessel Hadamard "
-        "product Product[1 - x^2/BesselJZero[n,i]^2] = "
-        "Gamma[n+1] (2/x)^n BesselJ[n, x].");
+        "Product`BesselZero[f, i, imin, Infinity] evaluates the Bessel Hadamard "
+        "product Product[1 - x^2/BesselJZero[n,i]^2, {i, 1, Infinity}] = "
+        "Gamma[n+1] (2/x)^n BesselJ[n, x]; a lower bound imin > 1 divides out "
+        "the factors i = 1 .. imin - 1.");
 }

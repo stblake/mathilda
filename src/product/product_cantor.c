@@ -87,11 +87,9 @@ Expr* builtin_product_cantor(Expr* res) {
     Expr* own_base = NULL;
     Expr* own_E = NULL;
     if (!abs_lt_one(base)) {
-        /* only an exponent written negated: 3^(-2^k), never 3^(2^k) */
-        if (!(E->type == EXPR_FUNCTION && E->data.function.head->type == EXPR_SYMBOL &&
-              E->data.function.head->data.symbol.name == SYM_Times &&
-              E->data.function.arg_count >= 2 && is_int_val(E->data.function.args[0], -1)))
-            return NULL;
+        /* 3^(-2^k), 2^(-3 2^k): read as (1/3)^(2^k), (1/2)^(3 2^k).  The
+         * exponent must then tend to +Infinity, checked below, so
+         * 3^(2^k) (a divergent product) is never accepted. */
         own_base = prod_eval("Power", (Expr*[]){ expr_copy(base), expr_new_integer(-1) }, 2);
         own_E = prod_eval("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(E) }, 2);
         if (!abs_lt_one(own_base)) { expr_free(own_base); expr_free(own_E); return NULL; }
@@ -111,8 +109,18 @@ Expr* builtin_product_cantor(Expr* res) {
     expr_free(ratio);
     if (!doubling) { if (own_base) { expr_free(own_base); expr_free(own_E); } return NULL; }
 
-    /* Closed form: M = E(imin);  result = 1 / (1 - base^M). */
+    /* Closed form: M = E(imin);  result = 1 / (1 - base^M).  E doubles each
+     * step, so E(k) = M 2^(k - imin): the factors tend to 1 only for M > 0
+     * (base^E -> 0); M < 0 sends |base^E| to Infinity. */
     Expr* M = prod_subst(E, var, imin);
+    Expr* mpos = prod_eval("Greater", (Expr*[]){ expr_copy(M), expr_new_integer(0) }, 2);
+    bool m_pos = mpos->type == EXPR_SYMBOL && mpos->data.symbol.name == SYM_True;
+    expr_free(mpos);
+    if (!m_pos) {
+        expr_free(M);
+        if (own_base) { expr_free(own_base); expr_free(own_E); }
+        return NULL;
+    }
     Expr* baseM = expr_new_function(expr_new_symbol(SYM_Power),
                       (Expr*[]){ expr_copy(base), M }, 2);   /* adopts M */
     Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),

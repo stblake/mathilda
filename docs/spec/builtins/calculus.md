@@ -11791,7 +11791,7 @@ Review 2026-12-29:
 - `Product`Infinite` holds the product when the limit of its finite closed form
   is `Indeterminate` or an `Interval` (no limit), instead of returning it.
 
-**Review 2026-12-29, follow-up (GAP 4).**
+**Review 2026-12-29, follow-up (GAP 4, 9).**
 - **A non-unit integer step** over a symbolic or infinite range is rewritten
   onto the unit lattice `k = imin + step j`, `j = 0 .. Floor[(imax - imin)/step]`
   (`Infinity` for an infinite bound): `Product[1 - 1/k^2, {k, 2, Infinity, 2}]`
@@ -11799,6 +11799,21 @@ Review 2026-12-29:
   is `QPochhammer[q, q^2]`, and `Product[k, {k, 1, n, 2}]` is a Pochhammer form in
   `Floor[(n - 1)/2]`. A step of `-1` reverses the range:
   `Product[k, {k, n, 1, -1}]` is `n!`. A symbolic step stays held.
+- ``Product`Infinite`` also closes, before its limit route:
+  - **a non-rational telescoping body** `f = g(k)/g(k+1)`, `g` a factor of `f` or
+    its reciprocal: the product is `g(imin)/Limit[g, k -> Infinity]`
+    (`Product[k^(1/k)/(k+1)^(1/(k+1)), {k, 1, Infinity}]` is `1`);
+  - **a `(-1)^k` body** by consecutive pairs, when both parity subsequences of the
+    factor tend to 1: `Product[1 + (-1)^(k+1)/k, …]` is `1`,
+    `Product[(1 + 1/k)^((-1)^k), …]` is `2/Pi`,
+    `Product[1 - (-1)^k/k^2, {k, 2, Infinity}]` is `Cosh[Pi/2]/Pi`;
+  - **a common non-real exponent** over positive bases: `prod h^a = (prod h)^a`,
+    so `Product[(1 + 1/k)^I E^(-I/k), …]` is `E^(-I EulerGamma)`;
+  - **linear bases to affine powers**, `prod (k + s_t)^(alpha_t k + beta_t)` times
+    `E^h(k)`: when the `alpha_t` of each class of integer-spaced `s_t` add to 0,
+    the partial product is a Gamma ratio plus finitely many boundary factors, and
+    its limit (Stirling) is the value: `Product[(1 + 1/k)^(k + 1/2)/E, …]` is
+    `E/Sqrt[2 Pi]`.
 
 ### Product`RationalInfinite
 
@@ -11814,6 +11829,22 @@ is numerically checked against the raw Gamma product.  Fires only when a genuine
 complex root is present (all-real cases stay with `Product`Infinite`); an
 irreducible cubic-or-higher factor bails.
 
+Review 2026-12-29, follow-up:
+- an irreducible factor of degree 3 to 8 with numeric coefficients takes its roots
+  from `Solve` when they are radicals (`k^4 + 1`);
+- reflection pairs `Gamma(z) Gamma(1 - z) = Pi/Sin(Pi z)` and
+  `Gamma(z) Gamma(2 - z) = (1 - z) Pi/Sin(Pi z)` apply to complex `z` as well, and a
+  conjugate pair of Sines combines to `(Cosh[2 Pi y] - Cos[2 Pi x])/2`.
+  `Product[1 + 1/k^4, {k, 1, Infinity}]` is
+  `(Cosh[Sqrt[2] Pi] - Cos[Sqrt[2] Pi])/(2 Pi^2)`, and
+  `Product[1 - x^4/k^4, …]` is `Sin[Pi x] Sinh[Pi x]/(Pi^2 x^2)`;
+- Gamma arguments an integer apart merge, `Gamma(z + d) = Gamma(z) (z)_d`:
+  `Product[1 - 1/(k + a)^2, {k, 1, Infinity}]` is `a/(1 + a)` (it was
+  `E^(2 + 2a - 2(1 + a)) Gamma[1 + a]^2/(Gamma[a] Gamma[2 + a])`);
+- a residual Gamma of a symbolic argument is kept:
+  `Product[1 + 1/k^2, {k, n, Infinity}]` is `Gamma[n]^2/(Gamma[n - I] Gamma[n + I])`;
+- the numeric guard samples a symbolic parameter at a generic rational.
+
 ```mathematica
 In[1]:= Product[(k^2 - 1)/(k^2 + 1), {k, 2, Infinity}]
 Out[1]= Pi Csch[Pi]
@@ -11826,6 +11857,10 @@ Out[2]= 2/3
 Double-exponential (Cantor) telescoping `Product[1 + x^(2^i), {i, imin, Infinity}]`
 `= 1/(1 - x^(2^imin))` for `|x| < 1` (the exponent must double each step).
 `Product[1 + (1/3)^(2^k), {k, 0, Infinity}]` → `3/2`.
+A base outside the unit disc is read inverted with the negated exponent
+(`2^(-3 2^k)` is `(1/2)^(3 2^k)`, so `Product[1 + (1/2)^(3 2^k), {k, 0, Infinity}]`
+is `8/7`), and the exponent at `imin` must be positive: `1 + 3^(2^k)` diverges and
+stays held. `Product[1 - x^(2^k)]` has no closed form (Thue–Morse) and stays held.
 
 ### Product`Viete
 
@@ -11833,6 +11868,9 @@ Viète-type cosine products `Product[Cos[a(i)], {i, imin, Infinity}]` whose angl
 halves each step (`a(i+1) == a(i)/2`), giving `Sin[2 a(imin)]/(2 a(imin))`.
 `Product[Cos[Pi/2^(k+1)], {k, 1, Infinity}]` → `2/Pi`;
 `Product[Cos[x/2^k], {k, 1, Infinity}]` → `Sin[x]/x`.
+Also `Cosh[a]` (= `Cos[I a]`: `Product[Cosh[x/2^k], …]` is `Sinh[x]/x`),
+`Sec`/`Sech`, a fixed integer power (`Product[Cos[x/2^k]^2, …]` is
+`Sin[x]^2/x^2`), and the half-angle form `(1 + Cos[a])/2 = Cos[a/2]^2`.
 
 ### Product`EulerPrime
 
@@ -11865,7 +11903,6 @@ With `E[1] = 0` the product is `prod_{e >= 2} Zeta[e]^-E[e]`; `E[1] > 0` is `0`
 A non-cyclotomic factor (`p^2 - 2`) stays held. The symbolic reciprocal
 `1 - Prime[i]^-s` is `1/Zeta[s]`, under the zeta template's `Re[s]` test.
 
-
 ### Product`LogSum
 
 The general Exp/log-sum bridge `Product[f] = Exp[Sum[Log[f]]]` (runs last).
@@ -11887,6 +11924,9 @@ the same zeros; it was `ComplexInfinity`); a non-integer `nu < -1` declines
 (`x^-nu J_nu` then has imaginary zeros `BesselJZero` omits: for `nu = -3/2` the
 old value 1.381773 was wrong, the product is 0.815294); a symbolic `nu` gives
 `ConditionalExpression[..., nu > -1]`.
+Any integer lower bound `imin >= 1` divides out the factors `k = 1 .. imin - 1`
+(review 2026-12-29): `Product[1 - x^2/BesselJZero[0, k]^2, {k, 2, Infinity}]` is
+`BesselJ[0, x]/(1 - x^2/BesselJZero[0, 1]^2)`.
 
 
 **All-real-root rational products (v0.6491).** ``Product`RationalInfiniteReal``

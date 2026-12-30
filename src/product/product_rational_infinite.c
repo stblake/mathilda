@@ -102,6 +102,151 @@ static void free_roots(Expr** r, int* m, size_t n) {
  * asymptotics). */
 static bool g_ri_allow_real = false;
 
+/* Roots of a polynomial whose irreducible factor(s) of degree >= 3 have
+ * numeric coefficients and solve in radicals: prod_rational_roots takes the
+ * linear and quadratic factors, this takes the rest by Solve (k^4 + 1 has
+ * the roots (+-1 +- I)/Sqrt[2]).  Each root is ComplexExpanded (the
+ * coefficients are numeric, so no symbol is assumed real).  False when a
+ * factor does not solve to exactly deg explicit radical roots. */
+static bool ri_roots_radical(Expr* e, Expr* var, Expr** lead_out,
+                             Expr*** roots_out, int** mults_out, size_t* n_out) {
+    Expr* fl = prod_eval("FactorList", (Expr*[]){ expr_copy(e) }, 1);
+    if (!(fl->type == EXPR_FUNCTION && fl->data.function.head->type == EXPR_SYMBOL
+          && fl->data.function.head->data.symbol.name == SYM_List)) {
+        expr_free(fl); return false;
+    }
+    Expr* lead = expr_new_integer(1);
+    size_t cap = 8, n = 0;
+    Expr** roots = malloc(sizeof(Expr*) * cap);
+    int* mults = malloc(sizeof(int) * cap);
+    bool ok = true;
+    for (size_t i = 0; ok && i < fl->data.function.arg_count; i++) {
+        Expr* pr = fl->data.function.args[i];
+        if (!(pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2
+              && pr->data.function.args[1]->type == EXPR_INTEGER)) { ok = false; break; }
+        Expr* g = pr->data.function.args[0];
+        int m = (int)pr->data.function.args[1]->data.integer;
+        if (prod_free_of(g, var)) {
+            lead = mul_pow(lead, g, m);
+            continue;
+        }
+        Expr* vars[1] = { var };
+        Expr* ge = prod_eval("Expand", (Expr*[]){ expr_copy(g) }, 1);
+        int deg = is_polynomial(ge, vars, 1) ? get_degree_poly(ge, var) : -1;
+        if (deg < 1 || deg > 8 || m < 1) { expr_free(ge); ok = false; break; }
+        Expr* lc = get_coeff(ge, var, deg);
+        Expr* nq = prod_eval("NumericQ", (Expr*[]){ prod_eval("Plus", (Expr*[]){
+                       expr_copy(ge), prod_eval("Times", (Expr*[]){ expr_new_integer(-1),
+                           expr_copy(lc), prod_eval("Power", (Expr*[]){ expr_copy(var),
+                               expr_new_integer(deg) }, 2) }, 3) }, 2) }, 1);
+        bool numeric = deg <= 2 || (nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True);
+        expr_free(nq);
+        if (!numeric) { expr_free(lc); expr_free(ge); ok = false; break; }
+        lead = mul_pow(lead, lc, m);
+        expr_free(lc);
+        /* var /. Solve[g == 0, var] */
+        Expr* sol = prod_eval("Solve", (Expr*[]){ prod_eval("Equal", (Expr*[]){
+                        ge, expr_new_integer(0) }, 2), expr_copy(var) }, 2);   /* adopts ge */
+        Expr* rv = prod_eval("ReplaceAll", (Expr*[]){ expr_copy(var), sol }, 2); /* adopts sol */
+        Expr* hasroot = prod_eval("FreeQ", (Expr*[]){ expr_copy(rv), expr_new_symbol("Root") }, 2);
+        bool free_root = hasroot->type == EXPR_SYMBOL && hasroot->data.symbol.name == SYM_True;
+        expr_free(hasroot);
+        if (!free_root || !(rv->type == EXPR_FUNCTION && rv->data.function.head->type == EXPR_SYMBOL
+                            && rv->data.function.head->data.symbol.name == SYM_List
+                            && rv->data.function.arg_count == (size_t)deg)) {
+            expr_free(rv); ok = false; break;
+        }
+        for (size_t j = 0; j < rv->data.function.arg_count; j++) {
+            Expr* rj = rv->data.function.args[j];
+            if (!prod_free_of(rj, var)) { ok = false; break; }
+            if (n == cap) {
+                cap *= 2;
+                roots = realloc(roots, sizeof(Expr*) * cap);
+                mults = realloc(mults, sizeof(int) * cap);
+            }
+            roots[n] = deg <= 2 ? expr_copy(rj)
+                                : prod_eval("ComplexExpand", (Expr*[]){ expr_copy(rj) }, 1);
+            mults[n] = m;
+            n++;
+        }
+        expr_free(rv);
+    }
+    expr_free(fl);
+    if (!ok) { free_roots(roots, mults, n); expr_free(lead); return false; }
+    *lead_out = lead; *roots_out = roots; *mults_out = mults; *n_out = n;
+    return true;
+}
+
+/* Free parameters of e: the non-numeric symbols in argument position. */
+static void ri_collect_params(const Expr* e, Expr*** syms, size_t* n, size_t* cap) {
+    if (e->type == EXPR_SYMBOL) {
+        Expr* nq = prod_eval("NumericQ", (Expr*[]){ expr_copy((Expr*)e) }, 1);
+        bool num = nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+        expr_free(nq);
+        if (num) return;
+        for (size_t i = 0; i < *n; i++) if (expr_eq((*syms)[i], e)) return;
+        if (*n == *cap) { *cap = *cap ? 2 * *cap : 4; *syms = realloc(*syms, sizeof(Expr*) * *cap); }
+        (*syms)[(*n)++] = expr_copy((Expr*)e);
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        ri_collect_params(e->data.function.args[i], syms, n, cap);
+}
+
+/* e with each free parameter replaced by a fixed generic rational, for the
+ * numeric guard (the closed form is derived exactly; the guard confirms it at
+ * one generic point).  Consumes e. */
+static Expr* ri_sample_params(Expr* e) {
+    static const int64_t num[] = { 3, 5, 7, 11, 13, 17 };
+    static const int64_t den[] = { 7, 9, 11, 13, 17, 19 };
+    Expr** syms = NULL;
+    size_t n = 0, cap = 0;
+    ri_collect_params(e, &syms, &n, &cap);
+    for (size_t i = 0; i < n; i++) {
+        Expr* val = expr_new_function(expr_new_symbol(SYM_Rational), (Expr*[]){
+                        expr_new_integer(num[i % 6] + (int64_t)(i / 6)),
+                        expr_new_integer(den[i % 6]) }, 2);
+        Expr* ne = prod_subst(e, syms[i], val);
+        expr_free(val); expr_free(e); expr_free(syms[i]);
+        e = ne;
+    }
+    free(syms);
+    return e;
+}
+
+/* The quadratic formula leaves roots like +-Sqrt[-x^2]; the Gamma form is
+ * symmetric in the roots of each factor, so any square root of the
+ * discriminant gives the same value, and PowerExpand's (I x) gives the
+ * readable Sinh form (1 - x^4/k^4 -> Sin[Pi x] Sinh[Pi x]/(Pi^2 x^2)).
+ * The rewritten roots are used only when they still multiply out to poly. */
+static void ri_tidy_roots(Expr* poly, Expr* var, Expr* lead, Expr** roots, int* mults, size_t n) {
+    if (n == 0) return;
+    Expr** nr = malloc(sizeof(Expr*) * n);
+    bool changed = false;
+    for (size_t i = 0; i < n; i++) {
+        nr[i] = prod_eval("PowerExpand", (Expr*[]){ expr_copy(roots[i]) }, 1);
+        if (!expr_eq(nr[i], roots[i])) changed = true;
+    }
+    if (changed) {
+        Expr* prod = expr_copy(lead);
+        for (size_t i = 0; i < n; i++)
+            prod = prod_eval("Times", (Expr*[]){ prod, prod_eval("Power", (Expr*[]){
+                       prod_eval("Plus", (Expr*[]){ expr_copy(var), prod_eval("Times",
+                           (Expr*[]){ expr_new_integer(-1), expr_copy(nr[i]) }, 2) }, 2),
+                       expr_new_integer(mults[i]) }, 2) }, 2);
+        Expr* d = prod_eval("Expand", (Expr*[]){ prod_eval("Plus", (Expr*[]){ prod,
+                      prod_eval("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(poly) }, 2) }, 2) }, 1);
+        bool same = d->type == EXPR_INTEGER && d->data.integer == 0;
+        expr_free(d);
+        if (same) {
+            for (size_t i = 0; i < n; i++) { expr_free(roots[i]); roots[i] = nr[i]; nr[i] = NULL; }
+        }
+    }
+    for (size_t i = 0; i < n; i++) if (nr[i]) expr_free(nr[i]);
+    free(nr);
+}
+
 Expr* builtin_product_rational_infinite(Expr* res) {
     Expr *f, *var, *imin, *imax;
     bool definite;
@@ -120,6 +265,19 @@ Expr* builtin_product_rational_infinite(Expr* res) {
     bool okN = false, okD = false;
     bool gotN = prod_rational_roots(num, var, &leadN, &rootsN, &multsN, &nN, &okN);
     bool gotD = prod_rational_roots(den, var, &leadD, &rootsD, &multsD, &nD, &okD);
+    /* An irreducible factor of degree >= 3 (k^4 + 1): roots in radicals. */
+    if (gotN && !okN) {
+        free_roots(rootsN, multsN, nN); expr_free(leadN);
+        rootsN = NULL; multsN = NULL; leadN = NULL; nN = 0;
+        okN = ri_roots_radical(num, var, &leadN, &rootsN, &multsN, &nN);
+    }
+    if (gotD && !okD) {
+        free_roots(rootsD, multsD, nD); expr_free(leadD);
+        rootsD = NULL; multsD = NULL; leadD = NULL; nD = 0;
+        okD = ri_roots_radical(den, var, &leadD, &rootsD, &multsD, &nD);
+    }
+    if (gotN && okN) ri_tidy_roots(num, var, leadN, rootsN, multsN, nN);
+    if (gotD && okD) ri_tidy_roots(den, var, leadD, rootsD, multsD, nD);
     expr_free(num); expr_free(den);
     if (!gotN || !gotD || !okN || !okD) {
         if (gotN) free_roots(rootsN, multsN, nN);
@@ -273,6 +431,39 @@ Expr* builtin_product_rational_infinite(Expr* res) {
         }
     }
 
+    /* (b2) arguments an integer apart: Gamma(z + d) = Gamma(z) (z)_d moves the
+     * exponent onto Gamma(z) and a rational factor into the prefactor.  This
+     * is what collapses a symbolic shift, which the Re-based shifting above
+     * cannot place: Product[1 - 1/(k + a)^2, {k, 1, Infinity}] =
+     * Gamma(1+a)^2/(Gamma(a) Gamma(2+a)) = a/(1 + a). */
+    for (int changed = 1; changed && !bail; ) {
+        changed = 0;
+        for (size_t i = 0; i < nt && !changed; i++) {
+            if (T[i].exp == 0) continue;
+            for (size_t j = 0; j < nt && !changed; j++) {
+                if (j == i || T[j].exp == 0) continue;
+                Expr* d = prod_eval("Plus", (Expr*[]){ expr_copy(T[i].arg),
+                              prod_eval("Times", (Expr*[]){ expr_new_integer(-1),
+                                  expr_copy(T[j].arg) }, 2) }, 2);
+                bool shift = d->type == EXPR_INTEGER && d->data.integer > 0
+                             && d->data.integer <= 64;
+                int64_t dd = shift ? d->data.integer : 0;
+                expr_free(d);
+                if (!shift) continue;
+                /* Gamma(arg_j + dd) = Gamma(arg_j) prod_{t<dd} (arg_j + t) */
+                for (int64_t t = 0; t < dd; t++) {
+                    Expr* zt = prod_eval("Plus", (Expr*[]){ expr_copy(T[j].arg),
+                                   expr_new_integer(t) }, 2);
+                    pref = mul_pow(pref, zt, T[i].exp);
+                    expr_free(zt);
+                }
+                T[j].exp += T[i].exp;
+                T[i].exp = 0;
+                changed = 1;
+            }
+        }
+    }
+
     /* (c) conjugate pairs -> hyperbolic. */
     for (size_t i = 0; i < nt && !bail; i++) {
         if (T[i].exp == 0) continue;
@@ -310,7 +501,9 @@ Expr* builtin_product_rational_infinite(Expr* res) {
                               (Expr*[]){ expr_copy(RE[i]),
                                          expr_new_function(expr_new_symbol(SYM_Times),
                                              (Expr*[]){ expr_new_integer(-1), half }, 2) }, 2));
-            if (!is_half) { expr_free(pibe); expr_free(bpos); bail = true; break; }
+            /* another real part: leave the pair to the reflection step
+             * (Gamma(z) Gamma(1 - z), which k^4 + 1 needs) */
+            if (!is_half) { expr_free(pibe); expr_free(bpos); continue; }
             Expr* ch = fn1("Cosh", pibe);
             Expr* pi = expr_new_symbol(SYM_Pi);
             factor = prod_div(pi, ch);
@@ -322,43 +515,104 @@ Expr* builtin_product_rational_infinite(Expr* res) {
         T[i].exp = 0; T[part].exp = 0;
     }
 
-    /* (d) real reflection r & 1-r. */
+    /* (d) reflection, for a real or a complex z:
+     *   Gamma(z) Gamma(1-z) = Pi/Sin(Pi z),
+     *   Gamma(z) Gamma(2-z) = (1-z) Pi/Sin(Pi z)   (Gamma(1+w) Gamma(1-w) = Pi w/Sin(Pi w)).
+     * The roots of k^4 + 1 pair up the first way, the symbolic +-x of
+     * 1 - x^4/k^4 the second.  The Sines are collected and a conjugate pair
+     * is combined, Sin(Pi z) Sin(Pi Conjugate[z]) = (Cosh[2 Pi y] - Cos[2 Pi x])/2
+     * (z = x + I y; Sin(Pi (1 - Conjugate[z])) is the same Sine). */
+    Expr** SZ = malloc(sizeof(Expr*) * (nt ? nt : 1));
+    int* SE = malloc(sizeof(int) * (nt ? nt : 1));
+    size_t ns = 0;
     for (size_t i = 0; i < nt && !bail; i++) {
         if (T[i].exp == 0) continue;
-        if (!zeroq(expr_copy(IM[i]))) continue;   /* only real terms */
         for (size_t j = i + 1; j < nt; j++) {
             if (T[j].exp != T[i].exp) continue;
-            if (!zeroq(expr_copy(IM[j]))) continue;
-            /* arg_i + arg_j == 1 ? */
-            bool refl = zeroq(expr_new_function(expr_new_symbol(SYM_Plus),
-                           (Expr*[]){ expr_copy(T[i].arg), expr_copy(T[j].arg),
-                                      expr_new_integer(-1) }, 3));
-            if (refl) {
-                Expr* pir = expr_new_function(expr_new_symbol(SYM_Times),
-                                (Expr*[]){ expr_new_symbol(SYM_Pi), expr_copy(T[i].arg) }, 2);
-                Expr* pire = evaluate(pir); expr_free(pir);
-                Expr* sn = fn1("Sin", pire); expr_free(pire);
-                Expr* pi = expr_new_symbol(SYM_Pi);
-                Expr* factor = prod_div(pi, sn);
-                expr_free(pi); expr_free(sn);
-                pref = mul_pow(pref, factor, T[i].exp);
-                expr_free(factor);
-                T[i].exp = 0; T[j].exp = 0;
-                break;
+            int kind = 0;
+            for (int sum = 1; sum <= 2 && !kind; sum++)
+                if (zeroq(expr_new_function(expr_new_symbol(SYM_Plus),
+                        (Expr*[]){ expr_copy(T[i].arg), expr_copy(T[j].arg),
+                                   expr_new_integer(-sum) }, 3)))
+                    kind = sum;
+            if (!kind) continue;
+            Expr* pi = expr_new_symbol(SYM_Pi);
+            pref = mul_pow(pref, pi, T[i].exp);
+            expr_free(pi);
+            if (kind == 2) {
+                Expr* w = prod_eval("Plus", (Expr*[]){ expr_new_integer(1), prod_eval("Times",
+                              (Expr*[]){ expr_new_integer(-1), expr_copy(T[i].arg) }, 2) }, 2);
+                pref = mul_pow(pref, w, T[i].exp);
+                expr_free(w);
             }
+            SZ[ns] = expr_copy(T[i].arg); SE[ns] = T[i].exp; ns++;
+            T[i].exp = 0; T[j].exp = 0;
+            break;
         }
     }
+    for (size_t i = 0; i < ns; i++) {
+        if (SE[i] == 0) continue;
+        Expr* zi_re = fn1("Re", SZ[i]);
+        Expr* zi_im = fn1("Im", SZ[i]);
+        size_t part = ns;
+        if (!zeroq(expr_copy(zi_im))) {
+            Expr* cz = prod_eval("Plus", (Expr*[]){ expr_copy(zi_re), prod_eval("Times",
+                           (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_I),
+                                      expr_copy(zi_im) }, 3) }, 2);
+            for (size_t j = i + 1; j < ns && part == ns; j++) {
+                if (SE[j] != SE[i]) continue;
+                bool c1 = zeroq(prod_eval("Plus", (Expr*[]){ expr_copy(SZ[j]), prod_eval("Times",
+                              (Expr*[]){ expr_new_integer(-1), expr_copy(cz) }, 2) }, 2));
+                bool c2 = !c1 && zeroq(prod_eval("Plus", (Expr*[]){ expr_copy(SZ[j]),
+                              expr_copy(cz), expr_new_integer(-1) }, 3));
+                if (c1 || c2) part = j;
+            }
+            expr_free(cz);
+        }
+        Expr* sines;
+        if (part < ns) {
+            Expr* twopi = expr_new_function(expr_new_symbol(SYM_Times),
+                              (Expr*[]){ expr_new_integer(2), expr_new_symbol(SYM_Pi) }, 2);
+            sines = prod_eval("Times", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rational),
+                        (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }, 2),
+                        prod_eval("Plus", (Expr*[]){
+                            prod_eval("Cosh", (Expr*[]){ prod_eval("Times", (Expr*[]){
+                                expr_copy(twopi), prod_eval("Abs", (Expr*[]){ expr_copy(zi_im) }, 1) }, 2) }, 1),
+                            prod_eval("Times", (Expr*[]){ expr_new_integer(-1),
+                                prod_eval("Cos", (Expr*[]){ prod_eval("Times", (Expr*[]){
+                                    expr_copy(twopi), expr_copy(zi_re) }, 2) }, 1) }, 2) }, 2) }, 2);
+            expr_free(twopi);
+            SE[part] = 0;
+        } else {
+            sines = prod_eval("Sin", (Expr*[]){ prod_eval("Times", (Expr*[]){
+                        expr_new_symbol(SYM_Pi), expr_copy(SZ[i]) }, 2) }, 1);
+        }
+        pref = mul_pow(pref, sines, -SE[i]);
+        expr_free(sines);
+        expr_free(zi_re); expr_free(zi_im);
+        SE[i] = 0;
+    }
+    for (size_t i = 0; i < ns; i++) expr_free(SZ[i]);
+    free(SZ); free(SE);
 
     for (size_t i = 0; i < nt; i++) { expr_free(RE[i]); expr_free(IM[i]); }
     free(RE); free(IM);
 
-    /* (e) residual: any leftover COMPLEX Gamma -> bail; keep real Gammas. */
+    /* (e) residual: a leftover Gamma at a numeric COMPLEX argument -> bail
+     * (no elementary form); keep real Gammas, and Gammas of a symbolic
+     * argument (a symbolic lower bound or root: Product[1 + 1/k^2, {k, n,
+     * Infinity}] = Gamma[n]^2/(Gamma[n - I] Gamma[n + I])). */
     Expr* result = expr_copy(pref);
     for (size_t i = 0; i < nt && !bail; i++) {
         if (T[i].exp == 0) continue;
         Expr* im = fn1("Im", T[i].arg);
         bool real = zeroq(im);
-        if (!real) { bail = true; break; }
+        if (!real) {
+            Expr* nq = fn1("NumericQ", T[i].arg);
+            bool num = nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+            expr_free(nq);
+            if (num) { bail = true; break; }
+        }
         Expr* g = fn1("Gamma", T[i].arg);
         Expr* r2 = mul_pow(result, g, T[i].exp);   /* adopts result */
         expr_free(g);
@@ -379,6 +633,7 @@ Expr* builtin_product_rational_infinite(Expr* res) {
                      (Expr*[]){ expr_copy(result_e),
                                 expr_new_function(expr_new_symbol(SYM_Times),
                                     (Expr*[]){ expr_new_integer(-1), expr_copy(rawG) }, 2) }, 2);
+    diff = ri_sample_params(diff);   /* a symbolic parameter gets sample values */
     Expr* absd = expr_new_function(expr_new_symbol(SYM_Abs), (Expr*[]){ diff }, 1); /* adopts */
     Expr* nabs = fn1("N", absd); expr_free(absd);
     bool ok = cmp_true("Less", nabs, expr_new_real(1e-9));   /* adopts tol */

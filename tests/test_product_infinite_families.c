@@ -110,7 +110,8 @@ int main(void) {
     /* not halving / not a cosine -> held */
     held("Product[Cos[k], {k, 1, Infinity}]");
     held("Product[Cos[Pi/3^k], {k, 1, Infinity}]");
-    held("Product[Cosh[Pi/2^k], {k, 1, Infinity}]");
+    /* Cosh[a] = Cos[I a] halves too (review 2026-12-29 GAP 9) */
+    same("Product[Cosh[Pi/2^k], {k, 1, Infinity}]", "Sinh[Pi]/Pi");
 
     /* ================= Product`Cantor ================= */
     check("Product[1 + (1/3)^(2^k), {k, 0, Infinity}]", "3/2");
@@ -161,9 +162,10 @@ int main(void) {
     nclose("Pi/Sinh[Pi]", "Product[(k^2-1)/(k^2+1), {k, 2, 5000}]", "10^-2");
     nclose("2/3", "Product[(k^3-1)/(k^3+1), {k, 2, 5000}]", "10^-2");
     nclose("Cosh[Pi/2]", "Product[1 + 1/(2k-1)^2, {k, 1, 5000}]", "10^-2");
-    /* irreducible quartic (roots have irrational real part 1/Sqrt[2]) has no
-     * elementary sinh/cosh collapse -> RationalInfinite bails and it stays held. */
-    held("Product[(k^4-1)/(k^4+1), {k, 2, Infinity}]");
+    /* irreducible quartic: the roots of k^4 + 1 pair by reflection,
+     * Gamma(z) Gamma(1-z), and the conjugate Sines combine (review 2026-12-29) */
+    nclose("Product[(k^4-1)/(k^4+1), {k, 2, Infinity}]",
+           "Product[(k^4-1.)/(k^4+1), {k, 2, 20000}]", "10^-6");
     /* real-root convergent products keep their existing (Weierstrass/limit) route */
     same("Product[1 + 1/k^2, {k, 1, Infinity}]", "Sinh[Pi]/Pi");
     check("Product[1 - 1/k^2, {k, 2, Infinity}]", "1/2");
@@ -303,6 +305,39 @@ int main(void) {
     check("Product[k, {k, 1, n, 2}] /. n -> 10", "945");
     same("Product[1 - 1/k^2, {k, 2, Infinity, 3}]", "Gamma[2/3]^2/Gamma[1/3]");
     nclose("Gamma[2/3]^2/Gamma[1/3]", "Product[1 - 1./(3j+2)^2, {j, 0, 20000}]", "10^-4");
+
+    /* ===== Review 2026-12-29 GAP 9: infinite closed forms ===== */
+    same("Product[1 + 1/k^4, {k, 1, Infinity}]", "(Cosh[Sqrt[2] Pi] - Cos[Sqrt[2] Pi])/(2 Pi^2)");
+    same("Product[1 - x^4/k^4, {k, 1, Infinity}]", "Sin[Pi x] Sinh[Pi x]/(Pi^2 x^2)");
+    same("Product[(k^4 - 1)/(k^4 + 1), {k, 2, Infinity}]",
+         "Pi Sinh[Pi]/(Cosh[Sqrt[2] Pi] - Cos[Sqrt[2] Pi])");
+    nclose("Product[1 + 1/k^4, {k, 1, Infinity}]", "Product[1 + 1./k^4, {k, 1, 20000}]", "10^-6");
+    check("Product[1 + (-1)^(k + 1)/k, {k, 1, Infinity}]", "1");
+    check("Product[(1 + 1/k)^((-1)^k), {k, 1, Infinity}]", "2/Pi");
+    same("Product[1 - (-1)^k/k^2, {k, 2, Infinity}]", "Cosh[Pi/2]/Pi");
+    check("Product[(1 + (-1)^k/k)^2, {k, 2, Infinity}]", "1");
+    same("Product[(1 + 1/k)^(k + 1/2)/E, {k, 1, Infinity}]", "E/Sqrt[2 Pi]");
+    check("Product[(1 + 1/k)^k/E, {k, 1, Infinity}]", "0");
+    check("Product[(1 + 1/k)^I E^(-I/k), {k, 1, Infinity}]", "E^(-I EulerGamma)");
+    check("Product[k^(1/k)/(k + 1)^(1/(k + 1)), {k, 1, Infinity}]", "1");
+    same("Product[1 + 1/k^2, {k, n, Infinity}]", "Gamma[n]^2/(Gamma[n - I] Gamma[n + I])");
+    same("Product[Cos[x/2^k]^2, {k, 1, Infinity}]", "Sin[x]^2/x^2");
+    same("Product[(1 + Cos[x/2^k])/2, {k, 1, Infinity}]", "4 Sin[x/2]^2/x^2");
+    same("Product[Cos[I/2^k], {k, 1, Infinity}]", "Sinh[1]");
+    same("Product[1/Cos[x/2^k], {k, 1, Infinity}]", "x/Sin[x]");
+    check("Product[1 + (1/2)^(3 2^k), {k, 0, Infinity}]", "8/7");
+    held("Product[1 + 3^(2^k), {k, 0, Infinity}]");
+    held("Product[1 - (1/3)^(2^k), {k, 0, Infinity}]");                /* no closed form */
+    same("Product[1 - x^2/BesselJZero[0, k]^2, {k, 2, Infinity}]",
+         "BesselJ[0, x]/(1 - x^2/BesselJZero[0, 1]^2)");
+    same("Product[(k^2 + 2)/(k^2 + 1), {k, -Infinity, Infinity}]", "Sinh[Sqrt[2] Pi]^2/Sinh[Pi]^2");
+    same("Product[k^2/(k^2 + 1), {k, -Infinity, -1}]", "Pi/Sinh[Pi]");
+
+    /* ===== Review 2026-12-29 GAP 12: a symbolic shift collapses ===== */
+    check("Product[1 - 1/(k + a)^2, {k, 1, Infinity}]", "a/(1 + a)");
+    same("Product[1 - 1/BesselJZero[0, k]^2, {k, 2, Infinity}]",
+         "BesselJ[0, 1]/(1 - BesselJZero[0, 1]^-2)");
+    nclose("a/(1 + a) /. a -> 2/5", "Product[1 - 1/(k + 0.4)^2, {k, 1, 20000}]", "10^-4");
 
     if (failures == 0)
         printf("All %d product-infinite-family tests passed!\n", checks);
