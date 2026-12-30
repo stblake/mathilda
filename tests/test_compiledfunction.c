@@ -1373,6 +1373,24 @@ static void test_cf_inline_global_callee(void) {
                    "{True, True}", 0);
 }
 
+/* Compiled Total over a (fused) array chain is the interpreter's Total, to the
+ * bit (v0.7629).  It used to fold the sum into the fused loop sequentially
+ * while Total[] sums pairwise, so even Compile[..., Total[w]][v] =!= Total[v]. */
+static void test_cf_total_bit_matches(void) {
+    const char* sizes[] = { "1", "63", "64", "129", "1000", "100001" };
+    char buf[600];
+    for (size_t j = 0; j < sizeof sizes / sizeof *sizes; j++) {
+        snprintf(buf, sizeof buf,
+                 "SeedRandom[7]; Module[{v = RandomReal[1, %s], z = RandomComplex[1 + I, %s]}, "
+                 "{Compile[{{w, _Real, 1}}, Total[w]][v] === Total[v], "
+                 "Compile[{{w, _Real, 1}}, Total[w^2 + Sin[w]]][v] === Total[v^2 + Sin[v]], "
+                 "Compile[{{w, _Real, 1}}, Total[Exp[-w] w]][v] === Total[Exp[-v] v], "
+                 "Compile[{{w, _Complex, 1}}, Total[w^2 + 1]][z] === Total[z^2 + 1]}]",
+                 sizes[j], sizes[j]);
+        assert_eval_eq(buf, "{True, True, True, True}", 0);
+    }
+}
+
 /* A real-typed step that goes non-real (Log of a negative) inside a body
  * whose result is a COMPLEX array leaves a NaN entry; the result scan must
  * hand that call to the interpreter, as it does for real arrays and scalars.
@@ -1427,6 +1445,7 @@ int main(void) {
     TEST(test_cf_built_array_presentation);
     TEST(test_cf_uninit_local_types);
     TEST(test_cf_inline_global_callee);
+    TEST(test_cf_total_bit_matches);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

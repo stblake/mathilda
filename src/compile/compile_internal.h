@@ -89,7 +89,9 @@ typedef struct { uint16_t op, flags; uint32_t dst, a, b; Slot imm; } Instr;
  *   K_ASTORE  writes array memory or checks a shape: impure and never moved, but
  *             (unlike K_ARR) carries no ownership in its flags, so it does not
  *             stop the optimiser working on the rest of a fused loop
- *   K_VACC    dst += f(a)  (a strip-mined reduction step: READS and WRITES dst)
+ *   K_VACC    dst += f(a)  (a strip-mined reduction step: READS and WRITES dst;
+ *             no opcode uses it since VSUM_* went in v0.7629 -- Total must sum
+ *             pairwise like the interpreter, see try_fuse)
  *   K_AIDX    dst = dst*dim(b, imm.i) + resolve(a)   — one axis of a subscript,
  *             READS and WRITES dst.  Folding the multiply, the 1-based/negative
  *             resolution and the per-axis range check into a single instruction
@@ -455,7 +457,6 @@ enum {
     X(VSETLEN, K_ASTORE)                                                   \
     X(VLOAD_R, K_BIN)   X(VLOAD_C, K_BIN)                                  \
     X(VSTORE_R, K_ASTORE) X(VSTORE_C, K_ASTORE)                            \
-    X(VSUM_R, K_VACC)   X(VSUM_C, K_VACC)                                  \
     X(VSPLAT_R, K_UN)   X(VSPLAT_C, K_UN)   X(VR2C, K_UN)                  \
     X(VADD_R, K_BIN)    X(VSUB_R, K_BIN)    X(VMUL_R, K_BIN)               \
     X(VDIV_R, K_BIN)    X(VNEG_R, K_UN)     X(VINV_R, K_UN)                \

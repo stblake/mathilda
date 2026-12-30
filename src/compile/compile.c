@@ -1659,21 +1659,17 @@ bool emit(Ctx* c, const Expr* e, Val* out);
 static bool try_fuse(Ctx* c, const Expr* e, Val* out) {
     if (c->fusing) return false;                   /* already inside a fused loop */
 
-    /* `Total[chain]` folds the reduction into the same pass.  Only for rank 1:
-     * for higher rank Total reduces the LEADING axis, not every element, so it
-     * is a different operation and must keep the delegated path. */
+    /* `Total[chain]` is NOT folded into the pass.  It used to be, accumulating
+     * each tile sequentially (VSUM_*), but the interpreter's Total sums PAIRWISE
+     * (nd_sum_strided), so the compiled total disagreed with Total[] in the last
+     * bits -- even Compile[{{w, _Real, 1}}, Total[w]][v] =!= Total[v] -- and the
+     * reduction also kept the map serial.  Now the chain fuses as a map (which
+     * may fan out across threads, bit-identically) and Total reduces the buffer
+     * through OP_V_TOTAL, the interpreter's own reducer (review P1.7). */
     const Expr* body = e;
-    bool reduce = false;
     if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
-        && e->data.function.head->data.symbol.name == SYM_Total
-        && e->data.function.arg_count == 1) {
-        CompileType it;
-        if (infer_type(c, e->data.function.args[0], &it)
-            && CT_IS_ARRAY(it) && CT_RANK(it) == 1) {
-            body = e->data.function.args[0];
-            reduce = true;
-        }
-    }
+        && e->data.function.head->data.symbol.name == SYM_Total)
+        return false;   /* Total[...] -> emit_array's V_TOTAL over the fused map */
 
     CompileType bt;
     if (!infer_type(c, body, &bt) || !CT_IS_ARRAY(bt)) return false;
@@ -1700,20 +1696,14 @@ static bool try_fuse(Ctx* c, const Expr* e, Val* out) {
      * free_if_tmp drop temp_top back onto it, and the next alloc clobbers it. */
     int rn   = alloc_temp(c);                       /* element count */
     int ri   = alloc_temp(c);                       /* flat index */
-    int racc = reduce ? alloc_temp(c) : -1;         /* folded Total accumulator */
-    int rout = reduce ? -1 : alloc_arr(c);          /* result buffer */
+    int rout = alloc_arr(c);                        /* result buffer */
 
     Slot z; memset(&z, 0, sizeof z);
     ins(c, OP_A_SIZE, (uint32_t)rn, (uint32_t)L.reg[0], 0, z);
     for (int i = 1; i < L.n; i++)
         ins(c, OP_A_SHAPECHK, 0, (uint32_t)L.reg[0], (uint32_t)L.reg[i], z);
-    if (!reduce)
-        ins_f(c, OP_A_NEWLIKE, (uint16_t)((unsigned)elem << AF_R_SHIFT),
-              (uint32_t)rout, (uint32_t)L.reg[0], 0, z);
-    else {
-        Slot k0; memset(&k0, 0, sizeof k0);
-        ins(c, OP_CONST, (uint32_t)racc, 0, 0, k0);   /* 0.0 / 0.0+0.0i */
-    }
+    ins_f(c, OP_A_NEWLIKE, (uint16_t)((unsigned)elem << AF_R_SHIFT),
+          (uint32_t)rout, (uint32_t)L.reg[0], 0, z);
     Slot k0; memset(&k0, 0, sizeof k0);
     ins(c, OP_CONST, (uint32_t)ri, 0, 0, k0);
 
@@ -1725,22 +1715,18 @@ static bool try_fuse(Ctx* c, const Expr* e, Val* out) {
     ins(c, OP_JZ, 0, (uint32_t)rc, 0, z);
     c->temp_top--;                                   /* rc is dead after the test */
 
-    /* Fan-out marker for the strip loop that follows.  MAP ONLY.
+    /* Fan-out marker for the strip loop that follows.
      *
      * A map writes each output element from its own input element, so splitting
      * the index range across threads is bit-identical to running it serially —
      * no element's value depends on which chunk computed it, and the chunks
-     * write disjoint memory.  A REDUCTION is not: floating-point addition is not
-     * associative, so per-thread partial sums would give a different (not
-     * merely differently-rounded) answer from the serial fold, and the compiled
-     * path is required to agree with the interpreter, not merely to be close to
-     * it.  Reductions therefore stay serial until there is a reason to match
-     * some specific chunking, which would be a promise about thread count.
+     * write disjoint memory.  (A reduction would not be, which is why Total is
+     * never folded in here; see the top of this function.)
      *
      * At runtime this either fans out and jumps past the loop, or falls straight
      * through into exactly the serial loop that was always emitted here. */
     size_t apar = (size_t)-1;
-    if (!reduce && !(c->flags & COMPILE_NO_PAR)) {
+    if (!(c->flags & COMPILE_NO_PAR)) {
         apar = c->n;
         ins(c, OP_APAR, (uint32_t)ri, (uint32_t)rn, 0, z);
     }
@@ -1780,12 +1766,8 @@ static bool try_fuse(Ctx* c, const Expr* e, Val* out) {
     if (c->ok && !val_is_tile(bv)) bv = vsplat(c, bv);
     if (!c->ok) { emit_rollback(c, mark); return false; }
 
-    if (reduce)
-        ins(c, elem == CT_COMPLEX ? OP_VSUM_C : OP_VSUM_R,
-            (uint32_t)racc, (uint32_t)bv.reg, 0, z);
-    else
-        ins(c, elem == CT_COMPLEX ? OP_VSTORE_C : OP_VSTORE_R,
-            (uint32_t)rout, (uint32_t)ri, (uint32_t)bv.reg, z);
+    ins(c, elem == CT_COMPLEX ? OP_VSTORE_C : OP_VSTORE_R,
+        (uint32_t)rout, (uint32_t)ri, (uint32_t)bv.reg, z);
 
     /* Drop every body tile AND the leaf tiles: the next iteration rewrites them,
      * so nothing may accumulate across the back edge. */
@@ -1799,16 +1781,11 @@ static bool try_fuse(Ctx* c, const Expr* e, Val* out) {
     c->code[jz].b = (uint32_t)c->n;
     if (apar != (size_t)-1) c->code[apar].b = (uint32_t)c->n;
 
-    if (reduce) {
-        c->temp_top = (racc - c->nlocals) + 1;       /* keep racc, drop rn/ri */
-        out->reg = racc; out->tmp = true; out->type = elem;
-    } else {
-        c->temp_top = (rn - c->nlocals);             /* rn/ri dead; rout is an arr */
-        /* The fused buffer is built only if every leaf it reads was. */
-        bool blt = true;
-        for (int i = 0; i < L.n; i++) blt = blt && L.built[i];
-        out->reg = rout; out->tmp = true; out->type = CT_ARRAY(elem, rank); out->built = blt;
-    }
+    c->temp_top = (rn - c->nlocals);                 /* rn/ri dead; rout is an arr */
+    /* The fused buffer is built only if every leaf it reads was. */
+    bool blt = true;
+    for (int i = 0; i < L.n; i++) blt = blt && L.built[i];
+    out->reg = rout; out->tmp = true; out->type = CT_ARRAY(elem, rank); out->built = blt;
     return true;
 }
 

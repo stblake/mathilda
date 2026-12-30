@@ -2063,15 +2063,6 @@ vm_loop:
                 }
                 if (bad_) goto vm_fail;
             } NEXT();
-            /* Sequential accumulation, deliberately: it reproduces the
-             * element-at-a-time fused loop's summation order exactly, so
-             * strip-mining does not change any already-tested result. */
-            OP(VSUM_R): { const double* s_ = TA_R; double acc_ = RD.r;
-                          for (int k_ = 0; k_ < vlen; k_++) acc_ += s_[k_];
-                          RD.r = acc_; } NEXT();
-            OP(VSUM_C): { const double _Complex* s_ = TA_C; double _Complex acc_ = RD.z;
-                          for (int k_ = 0; k_ < vlen; k_++) acc_ += s_[k_];
-                          RD.z = acc_; } NEXT();
 
             OP(VSPLAT_R): { double* d_ = TD_R; double v_ = RA.r;
                             for (int k_ = 0; k_ < VBLOCK; k_++) d_[k_] = v_; } NEXT();
