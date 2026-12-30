@@ -357,6 +357,22 @@ static void test_compound_assign_same_as_interp(void) {
     same("Module[{x = 1/3}, Do[x += 1, {3}]; x]");               /* exact rational seed */
 }
 
+/* ---------------- Writeback keeps the source's presentation ----------------
+ * The Part-assignment loop and the array block wrote their buffer back as a
+ * VISIBLE NDArray[...] whatever the variable held, so a packed List became an
+ * NDArray after the loop: b === {...} was False (v0.7624). */
+static void test_writeback_keeps_presentation(void) {
+    expect_full("Module[{b = Table[0., {5}]}, Do[b[[i]] = i 0.5, {i, 5}]; "
+                "{Head[b], Developer`PackedArrayQ[b], b === {0.5, 1., 1.5, 2., 2.5}}]",
+                "List[List, True, True]");
+    expect_full("Module[{x = N[Range[5]]/10}, Do[x = 3.5 x (1 - x), {3}]; "
+                "{Head[x], Developer`PackedArrayQ[x]}]", "List[List, True]");
+    expect_full("Module[{b = NDArray[{0., 0., 0.}]}, Do[b[[i]] = i 0.5, {i, 3}]; Head[b]]", "NDArray");
+    expect_full("Module[{x = NDArray[N[Range[5]]/10]}, Do[x = 3.5 x (1 - x), {3}]; Head[x]]", "NDArray");
+    same("Module[{b = Table[0., {5}]}, Do[b[[i]] = i 0.5, {i, 5}]; b]");
+    same("Module[{x = N[Range[5]]/10}, Do[x = 3.5 x (1 - x), {3}]; x]");
+}
+
 /* ---------------- No speculative evaluation of user code ---------------- */
 /*
  * compile_walk() const-folds any variable-free subexpression, and const_fold()
@@ -732,6 +748,7 @@ int main(void) {
     TEST(test_fallback_do_compound_nonset);
     TEST(test_compound_assign_fast_path);
     TEST(test_compound_assign_same_as_interp);
+    TEST(test_writeback_keeps_presentation);
     TEST(test_int64_exact_loops);
 
     /* The list-producing heads */

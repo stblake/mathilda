@@ -986,6 +986,10 @@ typedef struct {
     size_t   nelem;                        /* element count (all vars) */
     int      arr_rank;
     int64_t  arr_dims[8];                  /* shape for writeback */
+    uint8_t  arr_present;                  /* presentation written back: NDArray[...]
+                                            * if any seed is a visible NDArray, else a
+                                            * packed List (the interpreter's
+                                            * most-visible-wins join, nd_present_src2) */
 } NumBlock;
 
 static void numblock_free(NumBlock* b) {
@@ -1461,7 +1465,7 @@ static bool numblock_build_array(NumBlock* b, const Expr* body) {
     /* Seed variables from their current values, establishing the common shape.
      * At least one variable must be a small float64 NDArray for this to be an
      * array loop; the rest must match its shape (or be undefined temporaries). */
-    bool have_shape = false;
+    bool have_shape = false, have_shape_seen_any = false;
     for (size_t i = 0; i < b->nvars; i++) {
         Expr* cur = evaluate((Expr*)b->syms[i]);
         if (is_f64_ndarray(cur)) {
@@ -1475,6 +1479,8 @@ static bool numblock_build_array(NumBlock* b, const Expr* body) {
                        sizeof(int64_t) * (size_t)b->arr_rank);
                 have_shape = true;
             } else if (Ni != b->nelem) { expr_free(cur); goto fail; }
+            if (!have_shape_seen_any) { b->arr_present = NDA_HEAD_LIST; have_shape_seen_any = true; }
+            if (cur->data.ndarray.present_as == NDA_HEAD_NDARRAY) b->arr_present = NDA_HEAD_NDARRAY;
             b->abuf[i] = malloc(b->nelem * sizeof(double));
             if (!b->abuf[i]) { expr_free(cur); goto fail; }
             memcpy(b->abuf[i], cur->data.ndarray.data, b->nelem * sizeof(double));
@@ -1551,6 +1557,9 @@ static void numblock_writeback_array(NumBlock* b) {
         if (!b->assigned[i]) continue;
         Expr* nd = expr_new_ndarray_raw(b->arr_rank, b->arr_dims, b->abuf[i], NDT_FLOAT64);
         b->abuf[i] = NULL;   /* ownership moved into nd */
+        /* a packed-List seed stays a List (it was always NDArray[...] before
+         * v0.7624, so x === {...} went False after the loop) */
+        if (nd) nd->data.ndarray.present_as = b->arr_present;
         writeback_symbol(b->syms[i], nd);
     }
 }
@@ -1574,6 +1583,8 @@ typedef struct {
     NumProg     rhs_prog;       /* rhs, over {counter} + array reads */
     size_t      max_stack;
     bool        built;
+    uint8_t     present_as;     /* the source array's presentation, restored on
+                                 * writeback: a packed List stays a List */
 } PartLoop;
 
 static void partloop_free(PartLoop* pl) {
@@ -1611,6 +1622,7 @@ static bool partloop_build(PartLoop* pl, const Expr* body, const char* counter_n
         expr_free(cur); return false;
     }
     pl->arr_sym = asym;
+    pl->present_as = cur->data.ndarray.present_as;
     pl->rank = cur->data.ndarray.rank;
     pl->nelem = 1;
     for (int k = 0; k < pl->rank; k++) {
@@ -1668,6 +1680,11 @@ static bool partloop_step(PartLoop* pl, int64_t i, double* regs, double* stack,
 static void partloop_writeback(PartLoop* pl) {
     Expr* nd = expr_new_ndarray_raw(pl->rank, pl->dims, pl->buf, NDT_FLOAT64);
     pl->buf = NULL;   /* ownership moved into nd */
+    /* Until v0.7624 the result was always a visible NDArray[...], so
+     * b = Table[0., {5}]; Do[b[[i]] = i 0.5, {i, 5}] left b printing as
+     * NDArray[{...}] and b === {...} False -- a wrong answer, not just a lost
+     * packing. */
+    if (nd) nd->data.ndarray.present_as = pl->present_as;
     for (int k = 0; k < pl->rank; k++) prog_free(&pl->idx_prog[k]);
     prog_free(&pl->rhs_prog);
     pl->built = false;
