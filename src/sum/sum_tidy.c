@@ -320,3 +320,99 @@ Expr* sum_tidy_closed_form(Expr* r, Expr* boundvars) {
     expr_free(m);
     return r;
 }
+
+/* ------------------------------------------------------------------ */
+/*  Binomial contraction                                               */
+/* ------------------------------------------------------------------ */
+
+/* The six neighbours of Binomial[x, y] and their ratios to it, identities of
+ * rational functions (Binomial = Gamma[x+1]/(Gamma[y+1] Gamma[x-y+1])):
+ *
+ *     Binomial[x, y+1]   = Binomial[x, y] (x - y)/(y + 1)
+ *     Binomial[x, y-1]   = Binomial[x, y] y/(x - y + 1)
+ *     Binomial[x+1, y]   = Binomial[x, y] (x + 1)/(x - y + 1)
+ *     Binomial[x-1, y]   = Binomial[x, y] (x - y)/x
+ *     Binomial[x+1, y+1] = Binomial[x, y] (x + 1)/(y + 1)
+ *     Binomial[x-1, y-1] = Binomial[x, y] y/x
+ *
+ * dx, dy: the shift; the ratio is built from x and y. */
+static Expr* st_binomial_ratio(int dx, int dy, Expr* x, Expr* y) {
+    Expr* xmy = sum_sub(x, y);
+    Expr* x1 = sum_eval("Plus", (Expr*[]){ expr_copy(x), sum_int(1) }, 2);
+    Expr* y1 = sum_eval("Plus", (Expr*[]){ expr_copy(y), sum_int(1) }, 2);
+    Expr* xmy1 = sum_eval("Plus", (Expr*[]){ expr_copy(xmy), sum_int(1) }, 2);
+    Expr *num, *den;
+    if (dx == 0 && dy == 1)       { num = expr_copy(xmy); den = expr_copy(y1); }
+    else if (dx == 0 && dy == -1) { num = expr_copy(y);   den = expr_copy(xmy1); }
+    else if (dx == 1 && dy == 0)  { num = expr_copy(x1);  den = expr_copy(xmy1); }
+    else if (dx == -1 && dy == 0) { num = expr_copy(xmy); den = expr_copy(x); }
+    else if (dx == 1 && dy == 1)  { num = expr_copy(x1);  den = expr_copy(y1); }
+    else                          { num = expr_copy(y);   den = expr_copy(x); }
+    expr_free(xmy); expr_free(x1); expr_free(y1); expr_free(xmy1);
+    return sum_eval("Times", (Expr*[]){ num, sum_eval("Power", (Expr*[]){ den, sum_int(-1) }, 2) }, 2);
+}
+
+/* One product c Binomial[x, y] (a single Binomial factor, power 1): the
+ * smallest (LeafCount) of it and c/rho Binomial[x', y'] over the six
+ * neighbours, repeated while it shrinks.  t borrowed; returns owned. */
+static Expr* st_contract_term(Expr* t) {
+    Expr* best = sum_eval("Factor", (Expr*[]){ expr_copy(t) }, 1);
+    int64_t best_leaf = st_leaf(best);
+    static const int shifts[6][2] = { {0, 1}, {0, -1}, {1, 0}, {-1, 0}, {1, 1}, {-1, -1} };
+    for (int round = 0; round < 4; round++) {
+        /* locate the single Binomial factor */
+        Expr* bin = NULL;
+        size_t nb = 0;
+        if (st_head(best, SYM_Binomial)) { bin = best; nb = 1; }
+        else if (st_head(best, SYM_Times))
+            for (size_t i = 0; i < best->data.function.arg_count; i++)
+                if (st_head(best->data.function.args[i], SYM_Binomial)) { bin = best->data.function.args[i]; nb++; }
+        if (nb != 1 || bin->data.function.arg_count != 2) break;
+        Expr* x = bin->data.function.args[0];
+        Expr* y = bin->data.function.args[1];
+        Expr* c = sum_eval("Times", (Expr*[]){ expr_copy(best),
+                      sum_eval("Power", (Expr*[]){ expr_copy(bin), sum_int(-1) }, 2) }, 2);
+        Expr* winner = NULL;
+        int64_t win_leaf = best_leaf;
+        for (int s = 0; s < 6; s++) {
+            Expr* rho = st_binomial_ratio(shifts[s][0], shifts[s][1], x, y);
+            Expr* c2 = sum_eval("Factor", (Expr*[]){ sum_eval("Together", (Expr*[]){
+                           sum_eval("Times", (Expr*[]){ expr_copy(c),
+                               sum_eval("Power", (Expr*[]){ rho, sum_int(-1) }, 2) }, 2) }, 1) }, 1);
+            Expr* nb2 = expr_new_function(expr_new_symbol(SYM_Binomial), (Expr*[]){
+                            sum_eval("Plus", (Expr*[]){ expr_copy(x), sum_int(shifts[s][0]) }, 2),
+                            sum_eval("Plus", (Expr*[]){ expr_copy(y), sum_int(shifts[s][1]) }, 2) }, 2);
+            Expr* cand = sum_eval("Times", (Expr*[]){ c2, nb2 }, 2);
+            int64_t l = st_leaf(cand);
+            if (!st_singular(cand) && l < win_leaf) {
+                if (winner) expr_free(winner);
+                winner = cand; win_leaf = l;
+            } else {
+                expr_free(cand);
+            }
+        }
+        expr_free(c);
+        if (!winner) break;
+        expr_free(best);
+        best = winner; best_leaf = win_leaf;
+    }
+    return best;
+}
+
+Expr* sum_binomial_contract(Expr* e) {
+    if (!e) return NULL;
+    Expr* f = sum_eval("Factor", (Expr*[]){ expr_copy(e) }, 1);
+    Expr* out;
+    if (st_head(f, SYM_Plus)) {
+        size_t n = f->data.function.arg_count;
+        Expr** a = malloc(sizeof(Expr*) * n);
+        for (size_t i = 0; i < n; i++) a[i] = st_contract_term(f->data.function.args[i]);
+        out = sum_eval("Plus", a, n);
+        free(a);
+    } else {
+        out = st_contract_term(f);
+    }
+    expr_free(f);
+    if (st_singular(out) || st_leaf(out) >= st_leaf(e)) { expr_free(out); return expr_copy(e); }
+    return out;
+}

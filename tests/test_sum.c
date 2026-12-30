@@ -539,6 +539,13 @@ int main(void) {
      * parameters (Binomial[0, j]) is not read off -- held, not 0 at j = 2 */
     check("Head[Sum[Binomial[k, j] x^k, {k, 0, Infinity}]]", "Sum");
     check("Head[Sum[Binomial[n, k] Binomial[k, j], {k, 0, n}]]", "Sum");
+    /* review W8: the hockey stick from k = 0 -- Gosper's antidifference
+     * contracted to Binomial[k, m + 1]; exact for every m (the second term is
+     * 0 for integer m >= 0, 1 at m = -1, and the generic value elsewhere) */
+    check("Sum[Binomial[k, m], {k, 0, n}]", "-Binomial[0, 1 + m] + Binomial[1 + n, 1 + m]");
+    check("Table[(Sum[Binomial[k, m], {k, 0, n}] /. {m -> mm, n -> nn}) - "
+          "Sum[Binomial[k, mm], {k, 0, nn}], {mm, -2, 4}, {nn, 0, 5}] == Table[0, {7}, {6}]", "True");
+    check("Sum[Binomial[k, m], k]", "Binomial[k, 1 + m]");
     /* review W8: no 0^(-1 - m) continuation (divergent for integer m >= 0);
      * the hockey stick with two bound symbols is verified, else held */
     check("Head[Sum[Binomial[k, m], {k, m, Infinity}]]", "Sum");

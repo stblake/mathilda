@@ -399,6 +399,17 @@ Expr* builtin_sum_gosper(Expr* res) {
     Expr* F = gosper_antidiff(f, var, bsyms);
     if (bsyms) expr_free(bsyms);
     if (!F) return NULL;
+    /* Present the antidifference with its Binomial contracted:
+     * (k - m)/(m + 1) Binomial[k, m] is Binomial[k, m + 1], so the hockey
+     * stick Sum[Binomial[k, m], {k, 0, n}] reads Binomial[1 + n, 1 + m] -
+     * Binomial[0, 1 + m] (both terms exact for every m), not the expanded
+     * ((1 + n - m) Binomial[1 + n, m] + m Binomial[0, m])/(1 + m), which is
+     * 0/0 at m = -1 (review S-W8). */
+    {
+        Expr* Fc = sum_binomial_contract(F);
+        expr_free(F);
+        F = Fc;
+    }
 
     if (!definite) return F;
 

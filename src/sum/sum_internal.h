@@ -49,6 +49,12 @@ Expr* sum_solve_linear_coeffs(Expr* eqn, Expr* var, Expr** u, size_t nu);
  * when no larger.  Consumes r; see sum_tidy.c. */
 Expr* sum_tidy_closed_form(Expr* r, Expr* boundvars);
 
+/* e with each product c Binomial[x, y] rewritten as c' Binomial[x +- 1, y +-
+ * 1] when that is smaller -- (k - m)/(m + 1) Binomial[k, m] is Binomial[k, m
+ * + 1] -- an identity of rational functions in x and y (sum_tidy.c).  e
+ * borrowed; returns owned (a copy of e when nothing shrinks). */
+Expr* sum_binomial_contract(Expr* e);
+
 /* Verify a closed form cf of Sum[f, {var, imin, imax}] in the bound symbol
  * nsym against direct enumeration at the first SU_VERIFY_POINTS integers
  * nsym >= 0 with a nonempty range: the largest three must agree exactly (a
