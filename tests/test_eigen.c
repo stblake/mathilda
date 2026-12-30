@@ -106,6 +106,11 @@ void test_eigenvalues_exact_3x3(void) {
 /* Spec: symbolic 2x2 eigenvalues -- verify via char polynomial.
  * Uses Simplify because the Sqrt argument doesn't auto-expand. */
 void test_eigenvalues_symbolic_2x2(void) {
+    /* #309: the expanded roots agree without a further Simplify. */
+    run_check_true(
+        "ExpandAll[Eigenvalues[{{a, b}, {c, d}}]] == "
+        "ExpandAll[{(a + d - Sqrt[(a + d)^2 - 4 (a d - b c)])/2, "
+        "           (a + d + Sqrt[(a + d)^2 - 4 (a d - b c)])/2}]");
     run_check_true(
         "(mt = {{a, b}, {c, d}}; "
         " evs = Eigenvalues[mt]; "
