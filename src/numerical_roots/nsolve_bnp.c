@@ -72,6 +72,13 @@
 #define DEPTH_MAX  DBL_MANT_DIG            /* nested deflations, likewise           */
 #define MIN_ULPS   4.0                     /* minimal box side, in ulps             */
 #define INV_E      0.36787944117144233     /* 1/e, rounded to nearest               */
+/* A circular function of an argument this large (2^54: its ulp is 4 > Pi)
+ * aliases: consecutive doubles skip whole half-periods, so its roots cannot be
+ * isolated in doubles however finite their number -- the oscillation is read
+ * as unbounded (issue #318: E^x Sin[y] == 0 && x == y^2 has a root at every
+ * y = k Pi up to |y| = Sqrt[DBL_MAX], 10^154 of them, which the search
+ * enumerated one by one). */
+#define OSC_ALIAS  18014398509481984.0     /* 2^(DBL_MANT_DIG + 1)                  */
 
 /* ------------------------------------------------------------------ */
 /*  1. Machine intervals                                              */
@@ -864,7 +871,10 @@ static bool tp_build(Tape* T, Expr* const* res, int m, Expr* const* vars, int n,
 /* What an interval pass learned beyond the enclosures. */
 typedef struct {
     bool clipped;   /* an argument left a function's real domain: no Krawczyk  */
-    bool osc;       /* a circular function's argument reaches +-Infinity       */
+    bool osc;       /* a circular function's argument reaches +-Infinity, or
+                       magnitudes where it aliases (OSC_ALIAS)                 */
+    bool alias;     /* ... and lies wholly at such magnitudes: no sub-box can
+                       resolve it, so the box is as good as unsplittable       */
 } EvalInfo;
 
 /* Interval evaluation over `box`, with the gradient when `g` is non-NULL.
@@ -873,7 +883,7 @@ typedef struct {
  * the pass that asks whether an argument is unbounded. */
 static void tp_eval_iv(const Tape* T, const Iv* box, Iv* v, Iv* g, EvalInfo* info, bool at_infinity) {
     int n = T->n;
-    EvalInfo inf = { false, false };
+    EvalInfo inf = { false, false, false };
     for (int i = 0; i < T->nn; i++) {
         const Node* x = &T->nd[i];
         Iv A = x->a >= 0 ? v[x->a] : IV_EMPTY;
@@ -951,7 +961,8 @@ static void tp_eval_iv(const Tape* T, const Iv* box, Iv* v, Iv* g, EvalInfo* inf
             if (gi) d = iv_recip(iv_mul(iv_pt(2.0), r));
             break;
         case OP_SIN: case OP_COS: case OP_TAN:
-            if (A.lo == -INFINITY || A.hi == INFINITY) inf.osc = true;
+            if (A.lo <= -OSC_ALIAS || A.hi >= OSC_ALIAS) inf.osc = true;
+            if (A.lo >= OSC_ALIAS || A.hi <= -OSC_ALIAS) inf.alias = true;
             if (x->op == OP_SIN) { r = iv_sin(A); if (gi) d = iv_cos(A); }
             else if (x->op == OP_COS) { r = iv_cos(A); if (gi) d = iv_neg(iv_sin(A)); }
             else { r = iv_tan(A); if (gi) d = iv_add(iv_pt(1.0), iv_powi(r, 2)); }
@@ -1267,12 +1278,35 @@ static double resid_max(Ctx* C, const double* x) {
     return r;
 }
 
-/* Is every residual at x zero within its own rounding error? */
+/* The Euclidean norm of F(x): Newton's merit function.  The Newton (and the
+ * Levenberg-Marquardt) direction descends it from every point where J is
+ * invertible, which the max norm does not guarantee: next to a tangential
+ * root (rank J = n - 1 there) the max-norm line search stalled ~1e-9 off the
+ * root, where no evaluation is zero within roundoff, and every minimal box of
+ * the band about the root was enumerated one by one (issue #318). */
+static double resid_norm(Ctx* C, const double* x) {
+    if (!tp_eval_pt(C->T, x, C->pv, C->pg)) return INFINITY;
+    double r = 0.0;
+    for (int i = 0; i < C->m; i++) r = hypot(r, C->pv[C->T->out[i]]);
+    return r;
+}
+
+/* Is every residual at x zero within its own rounding error -- that of the
+ * evaluation, and that of x itself, which is a double: no point of the double
+ * grid lies on the line y == x - 2 Pi, so Sin[x] - Sin[y] is at best
+ * |grad| ulp(x) ~ 4e-16 near (Pi, -Pi) while its evaluation error there is
+ * ~1e-23 (issue #318: a tangential root on that line was never recognised as
+ * a zero, and the band of boxes about it was split to the last ulp). */
 static bool roundoff_zero(Ctx* C, const double* x) {
     if (!tp_eval_pt(C->T, x, C->pv, C->pg)) return false;
     tp_eval_err(C->T, C->pv, C->pe, C->eo);
-    for (int i = 0; i < C->m; i++)
-        if (!(fabs(C->pv[C->T->out[i]]) <= KAPPA * C->eo[i])) return false;
+    int n = C->n;
+    for (int i = 0; i < C->m; i++) {
+        int o = C->T->out[i];
+        double q = 0.0;
+        for (int j = 0; j < n; j++) q += fabs(C->pg[(size_t)o * n + j]) * ulp_of(x[j]);
+        if (!(fabs(C->pv[o]) <= KAPPA * (C->eo[i] + q))) return false;
+    }
     return true;
 }
 
@@ -1324,7 +1358,7 @@ static bool newton_step(Ctx* C) {
  * zero residual). */
 static bool newton(Ctx* C, double* x) {
     int n = C->n;
-    double r = resid_max(C, x);
+    double r = resid_norm(C, x);
     if (!isfinite(r)) return false;
     double* xt = C->xn;
     bool ok = false;
@@ -1336,15 +1370,22 @@ static bool newton(Ctx* C, double* x) {
         double t = 1.0, rt = INFINITY;
         for (int bt = 0; bt < DBL_MANT_DIG; bt++) {
             for (int i = 0; i < n; i++) xt[i] = x[i] - t * C->step[i];
-            rt = resid_max(C, xt);
+            rt = resid_norm(C, xt);
             if (rt <= r) break;
             t *= 0.5;
         }
-        if (!(rt <= r)) { ok = tiny; break; }
+        /* no further decrease: converged if the step is at the rounding
+         * level of x, or F is zero within roundoff (a coordinate next to 0
+         * has ulps far below any absolute accuracy, so its step is never
+         * "tiny" there -- issue #318) */
+        if (!(rt <= r)) { ok = tiny || roundoff_zero(C, x); break; }
         bool moved = false;
         for (int i = 0; i < n; i++) if (xt[i] != x[i]) moved = true;
         memcpy(x, xt, (size_t)n * sizeof(double));
         if (tiny || !moved || (rt == r && t < 1.0)) { r = rt; ok = true; break; }
+        /* a full step that did not decrease the residual, at a zero within
+         * roundoff: the iteration only cycles from here */
+        if (rt == r && roundoff_zero(C, x)) { ok = true; break; }
         r = rt;
     }
     return ok;
@@ -1676,6 +1717,58 @@ static double blob_radius(Ctx* C, const double* x) {
     return t;
 }
 
+/* Levenberg-Marquardt from x, each step at most `rad` long in every
+ * coordinate.  A short step follows J^T F, the normal of the zero set, so it
+ * reaches the zero within roundoff nearest x, where Newton next to a singular
+ * root slides along the zero set instead.  True with x moved there. */
+static bool project_zero(Ctx* C, double* x, double rad) {
+    int n = C->n, m = C->m;
+    const Tape* T = C->T;
+    double* g = malloc((size_t)n * sizeof(double));
+    double* d = malloc((size_t)n * sizeof(double));
+    double* xt = malloc((size_t)n * sizeof(double));
+    double* A = malloc((size_t)n * (size_t)n * sizeof(double));
+    double* Al = malloc((size_t)n * (size_t)n * sizeof(double));
+    double* Y = malloc((size_t)n * (size_t)n * sizeof(double));
+    bool ok = false;
+    for (int it = 0; it < NEWTON_MAX; it++) {
+        if (roundoff_zero(C, x)) { ok = true; break; }     /* fills pv, pg */
+        double r0 = 0.0, tr = 0.0;
+        for (int i = 0; i < m; i++) r0 = hypot(r0, C->pv[T->out[i]]);
+        for (int a = 0; a < n; a++) {
+            g[a] = 0.0;
+            for (int i = 0; i < m; i++) g[a] += C->pg[(size_t)T->out[i] * n + a] * C->pv[T->out[i]];
+            for (int b = 0; b < n; b++) {
+                double t = 0.0;
+                for (int i = 0; i < m; i++)
+                    t += C->pg[(size_t)T->out[i] * n + a] * C->pg[(size_t)T->out[i] * n + b];
+                A[a * n + b] = t;
+            }
+            tr += A[a * n + a];
+        }
+        if (!(tr > 0.0) || !isfinite(tr) || !isfinite(r0)) break;
+        bool moved = false;
+        for (double lam = DBL_EPSILON * tr; lam < DBL_MAX / 16.0 && !moved; lam *= 4.0) {
+            memcpy(Al, A, (size_t)n * (size_t)n * sizeof(double));
+            for (int a = 0; a < n; a++) Al[a * n + a] += lam;
+            if (!mat_inverse(C, Al, Y)) continue;
+            double len = 0.0;
+            for (int a = 0; a < n; a++) {
+                d[a] = 0.0;
+                for (int b = 0; b < n; b++) d[a] += Y[a * n + b] * g[b];
+                len = fmax(len, fabs(d[a]));
+            }
+            if (!(len <= rad)) continue;
+            if (len == 0.0) break;
+            for (int a = 0; a < n; a++) xt[a] = x[a] - d[a];
+            if (resid_norm(C, xt) < r0) { memcpy(x, xt, (size_t)n * sizeof(double)); moved = true; }
+        }
+        if (!moved) break;
+    }
+    free(g); free(d); free(xt); free(A); free(Al); free(Y);
+    return ok;
+}
+
 /* Epsilon-inflation (Rump): from a small undecided box X, Newton from its
  * midpoint, and the Krawczyk test on the hull of X and a ball around the
  * Newton point.  A root on a face of every box that holds it (a bisection
@@ -1697,10 +1790,17 @@ static bool try_inflation(Ctx* C, const Iv* X, Iv* K, bool* attracted) {
     if (!newton(C, x)) return false;
     double dist = 0.0, wmax = 0.0;
     bool near = true;
+    for (int j = 0; j < n; j++) wmax = fmax(wmax, iv_wid(X[j]));
+    /* near: within a few box widths -- the widest side's, not each side's
+     * own: a side next to 0 is split to widths far below the absolute
+     * accuracy of any zero there (ulps of 1e-16 are 1e-32), and a root on
+     * the bisection plane x == 0 was never tried (issue #318: the root
+     * {0, 0, Log[8]} of E^x + E^y + E^z == 10 && x + y + z == Log[8] && x == y
+     * tiled the plane with minimal boxes) */
     for (int j = 0; j < n; j++) {
         double dj = fabs(x[j] - iv_mid(X[j]));
-        dist = fmax(dist, dj); wmax = fmax(wmax, iv_wid(X[j]));
-        if (!(dj <= 8.0 * iv_wid(X[j]))) near = false;
+        dist = fmax(dist, dj);
+        if (!(dj <= 8.0 * wmax)) near = false;
     }
     if (roundoff_zero(C, x)) {
         if (near) *attracted = true;
@@ -1708,6 +1808,22 @@ static bool try_inflation(Ctx* C, const Iv* X, Iv* K, bool* attracted) {
             double* keep = malloc((size_t)n * sizeof(double));
             memcpy(keep, x, (size_t)n * sizeof(double));
             *attracted = dist <= blob_radius(C, keep) + 8.0 * wmax;
+            /* the blob of a root of high contact order is curved (the
+             * order-4 contact of Cos[x] == y with the unit circle at (0, 1)
+             * is roundoff-zero along y ~ 1 - x^2/2 for |x| up to ~1e-4) and
+             * a straight radius misses most of it: a box next to a zero
+             * within roundoff -- found by short steps along the normal of
+             * the zero set -- lies in the blob too (issue #318) */
+            if (!*attracted) {
+                double* mid = malloc((size_t)n * sizeof(double));
+                for (int j = 0; j < n; j++) mid[j] = iv_mid(X[j]);
+                if (project_zero(C, mid, wmax)) {
+                    *attracted = true;
+                    for (int j = 0; j < n; j++)
+                        if (!(fabs(mid[j] - iv_mid(X[j])) <= 8.0 * wmax)) *attracted = false;
+                }
+                free(mid);
+            }
             memcpy(x, keep, (size_t)n * sizeof(double));
             free(keep);
         }
@@ -1782,7 +1898,17 @@ static bool contract_box(const Tape* T, Iv* X) {
 }
 
 /* Deadline and memory poll. */
+/* The box budget of the running nsolve_bnp_reals (BnpOpts.max_boxes): the
+ * boxes still allowed, or -1 for none; set on every entry, so a
+ * TimeConstrained unwind out of an earlier call leaves nothing behind. */
+static long g_box_budget = -1;
+static bool g_box_budget_hit = false;
+
 static bool search_stop(long* count) {
+    if (g_box_budget >= 0) {
+        if (g_box_budget == 0) { g_box_budget_hit = true; return true; }
+        g_box_budget--;
+    }
     if ((++*count & 255) != 0) return false;
     return tc_deadline_passed() || MTH_CF_POLL_DUE();
 }
@@ -1918,14 +2044,34 @@ static BnpStatus bnp_search(const Tape* T, const Iv* X0, long max_roots,
         if (search_stop(&polls)) { st = BNP_TIMEOUT; break; }
         tp_eval_iv(T, X, C.v, C.g, &info, false);
         if (excluded(&C, X, info.clipped)) continue;
-        bool osc = info.osc;
+        bool osc = info.osc, alias = info.alias;
         if (!osc && touches_boundary(X, n)) {
             EvalInfo i2;
             tp_eval_iv(T, X, C.v2, NULL, &i2, true);
             osc = i2.osc;
+            alias = i2.alias;
         }
         if (!osc) { bs_push(&S2, X); continue; }
-        int d = split_side(X, n, true);
+        /* a box where a circular function aliases on all of it is split
+         * only while some side spans more than a factor of 2: that may still
+         * exclude it through the other equations, while splitting the
+         * aliasing argument itself never resolves anything (Tan[x] == x on
+         * [2^54, 2^55] would be split to the last ulp) */
+        if (alias) {
+            double tw = 0.0;
+            for (int i = 0; i < n; i++) tw = fmax(tw, t_width(X[i]));
+            alias = !(tw > M_LN2);
+        }
+        /* ... unless the aliasing term is too small to make roots: Krawczyk
+         * still decides the box (x == 10^200 + Sin[x]/10^300) */
+        if (alias && !info.clipped) {
+            tp_eval_iv(T, X, C.v, C.g, &info, false);
+            rows_from_mid(&C);
+            KrResult kr = krawczyk(&C, X, C.K);
+            if (kr == KR_EMPTY) continue;
+            if (kr == KR_UNIQUE) { accept_root(&C, C.K, R); continue; }
+        }
+        int d = alias ? -1 : split_side(X, n, true);
         if (d < 0) {
             if (max_roots >= 0) continue;      /* asked for some roots only: skip it */
             if (where) memcpy(where, X, (size_t)n * sizeof(Iv));
@@ -2802,8 +2948,10 @@ BnpStatus nsolve_bnp_reals(Expr* const* residuals, size_t m,
     if (polish_out) *polish_out = NULL;
     if (where_out) *where_out = NULL;
     if (n == 0 || m < n) return BNP_DECLINE;
-    BnpOpts none = { NULL, NULL, 0, -1 };
+    BnpOpts none = { NULL, NULL, 0, -1, NULL, 0 };
     if (!opts) opts = &none;
+    g_box_budget = opts->max_boxes > 0 ? opts->max_boxes : -1;
+    g_box_budget_hit = false;
 
     /* every variable must occur in an equation */
     for (size_t j = 0; j < n; j++) {
@@ -2845,6 +2993,8 @@ BnpStatus nsolve_bnp_reals(Expr* const* residuals, size_t m,
             S.strict[S.nq++] = true;
         }
         Iv* X0 = whole_box(n);
+        if (opts->box)
+            for (size_t j = 0; j < n; j++) X0[j] = ivx(opts->box[2 * j], opts->box[2 * j + 1]);
         BnpStatus s = solve_system(&S, X0, opts->max_roots, 0, &all, where_out);
         free(X0);
         sys_free(&S);
@@ -2864,6 +3014,9 @@ BnpStatus nsolve_bnp_reals(Expr* const* residuals, size_t m,
     free(choice);
     free(P);
 
+    if (st == BNP_TIMEOUT && g_box_budget_hit) st = BNP_BUDGET;
+    g_box_budget = -1;
+    g_box_budget_hit = false;
     if (st == BNP_OK) {
         found_tidy(&all);
         size_t keep = all.cnt;

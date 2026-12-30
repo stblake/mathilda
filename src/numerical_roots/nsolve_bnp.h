@@ -83,7 +83,9 @@ typedef enum {
     BNP_UNRESOLVED,  /* a cluster of undecided boxes could not be certified (a
                         non-isolated solution set, or a singular root beyond
                         machine arithmetic)                                     */
-    BNP_TIMEOUT      /* a TimeConstrained / MemoryConstrained limit was hit     */
+    BNP_TIMEOUT,     /* a TimeConstrained / MemoryConstrained limit was hit     */
+    BNP_BUDGET       /* BnpOpts.max_boxes boxes were visited first (only when the
+                        caller set it: a probe with a fallback of its own)      */
 } BnpStatus;
 
 typedef struct {
@@ -92,6 +94,22 @@ typedef struct {
     size_t       nineq;
     long         max_roots;   /* < 0: every root.  >= 0: stop at that many, and an
                                  unbounded oscillation is skipped, not reported  */
+    const double* box;        /* NULL: the whole machine line in every variable.
+                                 Else 2n bounds lo_0, hi_0, lo_1, hi_1, ...: the
+                                 search region (the answer is complete in it).
+                                 Certifies a candidate root of a realified
+                                 complex system (nsolve_trans.c) on a small box */
+    long          max_boxes;  /* > 0: stop with BNP_BUDGET after visiting this many
+                                 boxes.  The search is otherwise unbounded, and
+                                 Reals callers leave it 0; NSolve over the
+                                 complexes bounds it, because there the search is
+                                 an improvement over a path that already answers
+                                 (Solve), and a few systems drive it into an
+                                 endless descent towards a point at infinity
+                                 that interval arithmetic cannot exclude
+                                 ({x y z == 1, x == y, E^z == x} near
+                                 {0, 0, -Infinity}: x y over a box with x >= 0 >= y
+                                 times a huge z encloses 1). */
 } BnpOpts;
 
 /*
