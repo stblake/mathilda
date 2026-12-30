@@ -314,6 +314,26 @@ static Expr* relchain_to_and(const Expr* e) {
     return out;
 }
 
+/* Unequal[e0, e1, e2, ...] with three or more arguments means the arguments
+ * are pairwise distinct: rewrite it to the unevaluated And of every
+ * e_i != e_j, i < j (freshly owned); NULL when `e` is not such an Unequal.
+ * (x != y != z is not x != y && y != z: x == z is excluded too.) */
+static Expr* unequal_to_and(const Expr* e) {
+    if (!is_head(e, SYM_Unequal)) return NULL;
+    size_t n = e->data.function.arg_count;
+    if (n < 3) return NULL;
+    size_t m = n * (n - 1) / 2, k = 0;
+    Expr** rels = malloc(m * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++)
+        for (size_t j = i + 1; j < n; j++)
+            rels[k++] = expr_new_function(expr_new_symbol(SYM_Unequal),
+                (Expr*[]){ expr_copy(e->data.function.args[i]),
+                           expr_copy(e->data.function.args[j]) }, 2);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_And), rels, m);
+    free(rels);
+    return out;
+}
+
 static RForm* build_pos(const Expr* e, Expr** vars, int nv, bool* ok) {
     if (is_sym(e, SYM_True))  return rform_true();
     if (is_sym(e, SYM_False)) return rform_false();
@@ -356,6 +376,7 @@ static RForm* build_pos(const Expr* e, Expr** vars, int nv, bool* ok) {
     }
     {
         Expr* chain = relchain_to_and(e);
+        if (!chain) chain = unequal_to_and(e);
         if (chain) {
             RForm* f = build_pos(chain, vars, nv, ok);
             expr_free(chain);
@@ -419,6 +440,7 @@ static RForm* build_neg(const Expr* e, Expr** vars, int nv, bool* ok) {
     }
     {
         Expr* chain = relchain_to_and(e);
+        if (!chain) chain = unequal_to_and(e);
         if (chain) {
             RForm* f = build_neg(chain, vars, nv, ok);
             expr_free(chain);

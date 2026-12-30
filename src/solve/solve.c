@@ -992,6 +992,9 @@ static bool solution_set_is_parametric(const Expr* out, const Expr* vars) {
  * specialist (which emits Solve::nsdim for genuinely positive-
  * dimensional systems it cannot express as rules for one variable).
  * All arguments are borrowed. */
+static Expr* single_eq_product_split(const Expr* equation, const Expr* vars_list,
+                                     const Expr* dom);
+
 static Expr* try_single_eq_multivar(Expr* equation, Expr* vars_list,
                                     Expr* dom, const SolvePolyOpts* polyopts) {
     if (!equation || equation->type != EXPR_FUNCTION
@@ -1005,6 +1008,15 @@ static Expr* try_single_eq_multivar(Expr* equation, Expr* vars_list,
         || vars_list->data.function.head->data.symbol.name != SYM_List
         || vars_list->data.function.arg_count < 2) {
         return NULL;
+    }
+    /* A polynomial that factors into several factors in the variables
+     * vanishes where any one of them does: x y == 0 is x == 0 or y == 0.
+     * Solved for the first variable alone it lost every component on which
+     * that variable's coefficient vanishes (Solve[x y == 0, {x, y}] was
+     * {{x -> 0}}, and Solve[x y == 0 && x != 0, {x, y}] then {}). */
+    {
+        Expr* sp = single_eq_product_split(equation, vars_list, dom);
+        if (sp) return sp;
     }
     for (size_t i = 0; i < vars_list->data.function.arg_count; i++) {
         Expr* v = vars_list->data.function.args[i];
@@ -1756,6 +1768,62 @@ static int zero_factor_kind(const Expr* f, const Expr* vars) {
         return ZF_COND;
     }
     return ZF_SOLVE;
+}
+
+/* One polynomial equation in several variables whose residual factors into
+ * two or more factors in the variables: the union of the solutions of the
+ * factors, each solved by the full dispatcher (Solve[f == 0, vars, dom]), in
+ * canonical order.  NULL when the residual is not a polynomial, does not
+ * split, or some factor's Solve declines. */
+static Expr* single_eq_product_split(const Expr* equation, const Expr* vars_list,
+                                     const Expr* dom) {
+    Expr* r = sv_residual(equation);
+    if (!r || !sv_polynomial(r, vars_list)) { expr_free(r); return NULL; }
+    Expr* F = eval_and_free(sv_fn1(SYM_Factor, r));
+    if (!head_is(F, SYM_Times)) { expr_free(F); return NULL; }
+    size_t nvf = 0;
+    for (size_t j = 0; j < F->data.function.arg_count; j++) {
+        int k = zero_factor_kind(F->data.function.args[j], vars_list);
+        if (k == ZF_BASE || k == ZF_SOLVE) nvf++;
+        else if (k != ZF_NONE) { expr_free(F); return NULL; }
+    }
+    if (nvf < 2) { expr_free(F); return NULL; }
+    Expr* agg = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    bool ok = true;
+    /* the factors' own Solve::svars would repeat once per factor: silenced,
+     * and said once below for the union */
+    mth_msg_suppress_push();
+    for (size_t j = 0; j < F->data.function.arg_count && ok; j++) {
+        const Expr* f = F->data.function.args[j];
+        int k = zero_factor_kind(f, vars_list);
+        if (k == ZF_NONE) continue;
+        const Expr* g = (k == ZF_BASE) ? f->data.function.args[0] : f;
+        Expr* sargs[3] = { sv_fn2(SYM_Equal, expr_copy((Expr*)g), expr_new_integer(0)),
+                           expr_copy((Expr*)vars_list), dom ? expr_copy((Expr*)dom) : NULL };
+        Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), sargs, dom ? 3 : 2));
+        if (!head_is(s, SYM_List)) { ok = false; expr_free(s); break; }
+        agg = eval_and_free(sv_fn2(SYM_Join, agg, s));
+    }
+    mth_msg_suppress_pop();
+    expr_free(F);
+    if (!ok) { expr_free(agg); return NULL; }
+    Expr* out = eval_and_free(sv_fn1(SYM_Sort, eval_and_free(sv_fn1(SYM_DeleteDuplicates, agg))));
+    /* A row that leaves a variable without a rule: the union is
+     * underdetermined, as one equation in several variables is. */
+    bool partial = false;
+    size_t nv = vars_list->data.function.arg_count;
+    for (size_t i = 0; i < out->data.function.arg_count && !partial; i++)
+        if (head_is(out->data.function.args[i], SYM_List)
+            && out->data.function.args[i]->data.function.arg_count < nv) partial = true;
+    /* Said once per equation: a probe (the zero-dimensional pre-pass, the
+     * inequation filter) may solve the same equation again right after. */
+    static uint64_t last_hash = 0;
+    static bool have_last = false;
+    uint64_t h = expr_hash(equation);
+    if (partial && !(have_last && h == last_hash))
+        mth_message("Solve", "svars", "Equations may not give solutions for all \"solve\" variables.");
+    if (partial) { last_hash = h; have_last = true; }
+    return out;
 }
 
 /* Solve f1 f2 ... fk == 0 in one variable factor by factor (a product that is
@@ -2527,6 +2595,339 @@ static Expr* solve_int_eq_constrained(const Expr* expr, const Expr* var) {
     return eval_and_free(expr_new_function(expr_new_symbol(SYM_Union), &out, 1));
 }
 
+/* ---- Inequations: equations conjoined with lhs != rhs -------------------- *
+ *
+ * Solve[eqns && u1 != v1 && ..., vars]: no specialist below accepts an
+ * Unequal conjunct, and the zero-dimensional pre-pass decides each one exactly
+ * or declines -- so an inequation whose value at a solution is symbolic
+ * (Solve[{a x == b, x != 0}, x], issue #319) left the whole system
+ * unevaluated.  Solve gives the GENERIC solution, and an inequation is a
+ * generic condition like any other: the equations are solved alone, and each
+ * inequation is substituted into each solution,
+ *
+ *   - the solution is dropped when the difference u - v vanishes identically
+ *     there (zero_test_decide TRUE: Solve[{x^2 == a, x != Sqrt[a]}, x] keeps
+ *     only -Sqrt[a]);
+ *   - it is kept when the difference is non-zero, or depends on the free
+ *     parameters or free variables and is not identically zero -- it then
+ *     fails only on a measure-zero set (b/a != 0 fails only at b == 0), which
+ *     Solve drops as it drops a != 0 from a x == b -> x -> b/a -- or when the
+ *     zero test cannot decide.
+ *
+ * A periodic family x -> ConditionalExpression[x0 + p C[k], C[k] in Integers]
+ * is exact in its integer parameter: the members where the inequation fails,
+ * Reduce[u - v == 0, C[k], Integers], are excluded from the condition
+ * (Sin[x] == 0 && x != 0 gives 2 Pi C[1] with C[1] != 0), and the family is
+ * dropped when every member fails.
+ *
+ * A variable that no equation mentions is free; its component of the solution
+ * set is full-dimensional, so the solutions of the other variables are given
+ * with Solve::fulldim (and {{}} for inequations alone).  Over the Integers a
+ * system of inequations alone is Solve::nsmet, unevaluated.
+ *
+ * Returns the owned solution List, or NULL to decline (some conjunct is not an
+ * Equal / Unequal, no inequation, or Solve declines the equations). */
+
+/* Append to *ne the difference of every pair of arguments of an Unequal
+ * (x != y != z means pairwise distinct). */
+static void ineq_push_pairs(const Expr* u, Expr*** ne, size_t* n, size_t* cap) {
+    size_t m = u->data.function.arg_count;
+    for (size_t i = 0; i < m; i++)
+        for (size_t j = i + 1; j < m; j++) {
+            if (*n == *cap) { *cap = *cap ? 2 * *cap : 4; *ne = (Expr**)realloc(*ne, *cap * sizeof(Expr*)); }
+            (*ne)[(*n)++] = eval_and_free(sv_fn2(SYM_Plus, expr_copy(u->data.function.args[i]),
+                                                 sv_neg(expr_copy(u->data.function.args[j]))));
+        }
+}
+
+/* Sort the conjunct `c` (negated when `neg`) into equations eqs[] and
+ * inequation differences ne[]: a nested And is spliced, a negated Or is the
+ * And of the negations (!(x == 1 || x == 2) is x != 1 && x != 2), Not is
+ * pushed inward.  False when some piece is neither an equation nor an
+ * inequation. */
+static bool ineq_split_conjunct(const Expr* c, bool neg, Expr*** eqs, size_t* neq, size_t* capq,
+                                Expr*** ne, size_t* nne, size_t* cap) {
+    if (sv_is_true(c) && !neg) return true;
+    if (head_is(c, SYM_Not) && c->data.function.arg_count == 1)
+        return ineq_split_conjunct(c->data.function.args[0], !neg, eqs, neq, capq, ne, nne, cap);
+    if ((!neg && head_is(c, SYM_And)) || (neg && head_is(c, SYM_Or))) {
+        for (size_t i = 0; i < c->data.function.arg_count; i++)
+            if (!ineq_split_conjunct(c->data.function.args[i], neg, eqs, neq, capq, ne, nne, cap))
+                return false;
+        return true;
+    }
+    bool eq = head_is(c, SYM_Equal) && c->data.function.arg_count == 2;
+    bool un = head_is(c, SYM_Unequal) && c->data.function.arg_count >= 2;
+    if ((eq && !neg) || (un && neg && c->data.function.arg_count == 2)) {
+        if (*neq == *capq) { *capq = *capq ? 2 * *capq : 4; *eqs = (Expr**)realloc(*eqs, *capq * sizeof(Expr*)); }
+        (*eqs)[(*neq)++] = sv_fn2(SYM_Equal, expr_copy(c->data.function.args[0]),
+                                  expr_copy(c->data.function.args[1]));
+        return true;
+    }
+    if (un && !neg) { ineq_push_pairs(c, ne, nne, cap); return true; }
+    if (eq && neg) {
+        Expr* u = sv_fn2(SYM_Unequal, expr_copy(c->data.function.args[0]),
+                         expr_copy(c->data.function.args[1]));
+        ineq_push_pairs(u, ne, nne, cap);
+        expr_free(u);
+        return true;
+    }
+    return false;
+}
+
+/* Collect the distinct C[k]-style parameters (head `ph`) of `e` into ps (at
+ * most `max`, borrowed).  Returns the count found (may exceed max). */
+static size_t ineq_collect_params(const Expr* e, const char* ph, const Expr** ps, size_t n, size_t max) {
+    if (!e || e->type != EXPR_FUNCTION) return n;
+    if (head_is(e, ph) && e->data.function.arg_count == 1) {
+        for (size_t i = 0; i < n && i < max; i++) if (expr_eq(ps[i], e)) return n;
+        if (n < max) ps[n] = e;
+        return n + 1;
+    }
+    if (e->data.function.head->type == EXPR_FUNCTION)
+        n = ineq_collect_params(e->data.function.head, ph, ps, n, max);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        n = ineq_collect_params(e->data.function.args[i], ph, ps, n, max);
+    return n;
+}
+
+/* True when `e` has a free symbol other than the C[k] parameters (head ph)
+ * and the named constants: a free parameter or a free solve variable. */
+static bool ineq_has_free_symbol(const Expr* e, const char* ph) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) {
+        const char* n = e->data.symbol.name;
+        return !(is_real_constant_symbol(n) || n == SYM_I || n == SYM_True || n == SYM_False
+                 || n == SYM_Infinity || n == SYM_ComplexInfinity);
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, ph)) return false;
+    if (e->data.function.head->type == EXPR_FUNCTION
+        && ineq_has_free_symbol(e->data.function.head, ph)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ineq_has_free_symbol(e->data.function.args[i], ph)) return true;
+    return false;
+}
+
+/* The integer members of a family where `V` (free of everything but the one
+ * C[k] parameter `ck`) vanishes, decided by Reduce over the Integers on the
+ * real and imaginary parts (C[k] stood in by a real scratch symbol, which
+ * Reduce accepts as a variable): 1 = none (V != 0 throughout), 0 = every
+ * member (drop the family), 2 = finitely many, *excl set to their exclusion
+ * C[k] != c && ... (owned), -1 = undecided. */
+static int ineq_family_members(const Expr* V, const Expr* ck, Expr** excl) {
+    *excl = NULL;
+    Expr* kv = mth_scratch_symbol("Solve$k");
+    Expr* Vk = eval_and_free(internal_replace_all((Expr*[]){ expr_copy((Expr*)V),
+        sv_fn2(SYM_Rule, expr_copy((Expr*)ck), expr_copy(kv)) }, 2));
+    /* An identity in the integer parameter first (Cos[2 Pi k] - 1 is 0 for
+     * every integer k), which Reduce over the Integers does not see. */
+    {
+        Expr* sv = eval_and_free(sv_fn2(SYM_Simplify, expr_copy(Vk),
+            sv_fn2(SYM_Element, expr_copy(kv), expr_new_symbol(SYM_Integers))));
+        ZeroTestResult zt = zero_test_decide(sv);
+        bool constant = !mentions_any_solve_var(sv, kv);
+        expr_free(sv);
+        if (zt == ZERO_TEST_TRUE || (constant && zt == ZERO_TEST_FALSE)) {
+            expr_free(Vk);
+            expr_free(kv);
+            return zt == ZERO_TEST_TRUE ? 0 : 1;
+        }
+    }
+    Expr* re = eval_and_free(sv_fn1(SYM_ComplexExpand, sv_fn1(SYM_Re, expr_copy(Vk))));
+    Expr* im = eval_and_free(sv_fn1(SYM_ComplexExpand, sv_fn1(SYM_Im, Vk)));
+    mth_msg_suppress_push();
+    Expr* z = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ sv_fn2(SYM_And, sv_fn2(SYM_Equal, re, expr_new_integer(0)),
+                                   sv_fn2(SYM_Equal, im, expr_new_integer(0))),
+                   expr_copy(kv), expr_new_symbol(SYM_Integers) }, 3));
+    mth_msg_suppress_pop();
+    int rc = -1;
+    if (z->type == EXPR_SYMBOL && z->data.symbol.name == SYM_False) rc = 1;
+    else if (z->type == EXPR_SYMBOL && z->data.symbol.name == SYM_True) rc = 0;
+    else {
+        /* kv == c, or an Or of them, with c an integer */
+        size_t m = head_is(z, SYM_Or) ? z->data.function.arg_count : 1;
+        bool ok = true;
+        Expr** parts = (Expr**)malloc(m * sizeof(Expr*));
+        size_t k = 0;
+        for (size_t i = 0; i < m && ok; i++) {
+            const Expr* d = head_is(z, SYM_Or) ? z->data.function.args[i] : z;
+            if (!head_is(d, SYM_Equal) || d->data.function.arg_count != 2
+                || !expr_eq(d->data.function.args[0], kv)
+                || !expr_is_integer_like(d->data.function.args[1])) { ok = false; break; }
+            parts[k++] = sv_fn2(SYM_Unequal, expr_copy((Expr*)ck),
+                                expr_copy(d->data.function.args[1]));
+        }
+        if (ok && k > 0) {
+            *excl = k == 1 ? parts[0] : expr_new_function(expr_new_symbol(SYM_And), parts, k);
+            rc = 2;
+        } else {
+            for (size_t i = 0; i < k; i++) expr_free(parts[i]);
+        }
+        free(parts);
+    }
+    expr_free(z);
+    expr_free(kv);
+    return rc;
+}
+
+/* Conjoin `extra` (borrowed) to the condition of every ConditionalExpression
+ * rule value in `row` (owned; returned, possibly rebuilt). */
+static Expr* ineq_row_add_condition(Expr* row, const Expr* extra) {
+    size_t n = row->data.function.arg_count;
+    Expr** rs = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t j = 0; j < n; j++) {
+        const Expr* r = row->data.function.args[j];
+        const Expr* v = r->data.function.args[1];
+        if (head_is(v, SYM_ConditionalExpression) && v->data.function.arg_count == 2) {
+            Expr* c = eval_and_free(sv_fn2(SYM_And, expr_copy(v->data.function.args[1]),
+                                           expr_copy((Expr*)extra)));
+            rs[j] = sv_fn2(SYM_Rule, expr_copy(r->data.function.args[0]),
+                           sv_fn2(SYM_ConditionalExpression, expr_copy(v->data.function.args[0]), c));
+        } else {
+            rs[j] = expr_copy((Expr*)r);
+        }
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), rs, n);
+    free(rs);
+    expr_free(row);
+    return out;
+}
+
+static Expr* solve_with_inequations(const Expr* expr, const Expr* vars, const Expr* dom,
+                                    Expr* const* optv, size_t nopt, const char* param_head) {
+    const Expr* const* cs = &expr;
+    size_t nc = 1;
+    if (head_is(expr, SYM_And) || head_is(expr, SYM_List)) {
+        cs = (const Expr* const*)expr->data.function.args;
+        nc = expr->data.function.arg_count;
+    }
+    Expr** eqs = NULL;
+    size_t neq = 0, capq = 0, nne = 0, cap = 0;
+    Expr** ne = NULL;
+    bool ok = true;
+    for (size_t i = 0; i < nc && ok; i++)
+        ok = ineq_split_conjunct(cs[i], false, &eqs, &neq, &capq, &ne, &nne, &cap);
+    Expr* out = NULL;
+    if (!ok || nne == 0) goto done;
+
+    Expr* vlist = vars->type == EXPR_SYMBOL ? sv_fn1(SYM_List, expr_copy((Expr*)vars))
+                                            : expr_copy((Expr*)vars);
+    bool integers = dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Integers;
+
+    if (neq == 0) {
+        /* Inequations alone: the complement of finitely many hypersurfaces. */
+        if (integers) {
+            if (!mth_msg_ifun_suppressed())          /* not from inside Reduce */
+                mth_message("Solve", "nsmet", "This system cannot be solved with the methods "
+                        "available to Solve. Try Reduce or FindInstance instead.");
+            expr_free(vlist);
+            goto done;
+        }
+        bool empty = false;
+        for (size_t i = 0; i < nne && !empty; i++)
+            empty = zero_test_decide(ne[i]) == ZERO_TEST_TRUE;
+        if (empty) out = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+        else {
+            if (!mth_msg_ifun_suppressed())          /* moot from inside Reduce */
+                mth_message("Solve", "fulldim", "The solution set contains a full-dimensional "
+                            "component; use Reduce for complete solution information.");
+            out = sv_fn1(SYM_List, expr_new_function(expr_new_symbol(SYM_List), NULL, 0));
+        }
+        expr_free(vlist);
+        goto done;
+    }
+
+    /* The variables the equations mention are solved for; the others are free. */
+    size_t nv = vlist->data.function.arg_count, nveq = 0;
+    Expr** ve = (Expr**)malloc((nv ? nv : 1) * sizeof(Expr*));
+    Expr* eqsys = neq == 1 ? expr_copy(eqs[0])
+        : expr_new_function(expr_new_symbol(SYM_List), eqs, neq);
+    if (neq > 1) for (size_t i = 0; i < neq; i++) eqs[i] = expr_copy(eqs[i]);  /* eqs[] stays owned */
+    for (size_t i = 0; i < nv; i++)
+        if (mentions_any_solve_var(eqsys, vlist->data.function.args[i]))
+            ve[nveq++] = expr_copy(vlist->data.function.args[i]);
+    bool free_vars = nveq > 0 && nveq < nv;
+    Expr* vsolve;
+    if (nveq == 0 || nveq == nv) {
+        for (size_t i = 0; i < nveq; i++) expr_free(ve[i]);
+        vsolve = expr_copy((Expr*)vars);
+    } else {
+        vsolve = expr_new_function(expr_new_symbol(SYM_List), ve, nveq);
+    }
+    free(ve);
+    size_t na = 2 + (dom ? 1 : 0) + nopt, w = 0;
+    Expr** sa = (Expr**)malloc(na * sizeof(Expr*));
+    sa[w++] = eqsys;
+    sa[w++] = vsolve;
+    if (dom) sa[w++] = expr_copy((Expr*)dom);
+    for (size_t i = 0; i < nopt; i++) sa[w++] = expr_copy(optv[i]);
+    Expr* sols = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), sa, na));
+    free(sa);
+    expr_free(vlist);
+    if (!head_is(sols, SYM_List)) { expr_free(sols); goto done; }
+
+    size_t ns = sols->data.function.arg_count, nk = 0;
+    Expr** kept = (Expr**)malloc((ns ? ns : 1) * sizeof(Expr*));
+    for (size_t s = 0; s < ns && ok; s++) {
+        const Expr* row = sols->data.function.args[s];
+        if (!head_is(row, SYM_List)) { ok = false; break; }
+        /* the substitution: each rule with a ConditionalExpression value read
+         * as its body */
+        size_t nr = row->data.function.arg_count;
+        Expr** rules = (Expr**)malloc((nr ? nr : 1) * sizeof(Expr*));
+        for (size_t j = 0; j < nr && ok; j++) {
+            const Expr* r = row->data.function.args[j];
+            if (!head_is(r, SYM_Rule) || r->data.function.arg_count != 2) { ok = false; nr = j; break; }
+            const Expr* v = r->data.function.args[1];
+            if (head_is(v, SYM_ConditionalExpression) && v->data.function.arg_count == 2)
+                v = v->data.function.args[0];
+            rules[j] = sv_fn2(SYM_Rule, expr_copy(r->data.function.args[0]), expr_copy((Expr*)v));
+        }
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nr);
+        free(rules);
+        if (!ok) { expr_free(rl); break; }
+        Expr* nrow = expr_copy((Expr*)row);
+        bool keep = true;
+        for (size_t i = 0; i < nne && keep; i++) {
+            Expr* V = eval_and_free(internal_replace_all((Expr*[]){ expr_copy(ne[i]), expr_copy(rl) }, 2));
+            const Expr* ps[4];
+            size_t np = ineq_collect_params(V, param_head, ps, 0, 4);
+            if (np == 1 && !ineq_has_free_symbol(V, param_head)) {
+                /* a family, exact in its integer parameter */
+                Expr* excl = NULL;
+                int m = ineq_family_members(V, ps[0], &excl);
+                if (m == 0) keep = false;
+                else if (m == 2) nrow = ineq_row_add_condition(nrow, excl);
+                expr_free(excl);
+            } else if (zero_test_decide(V) == ZERO_TEST_TRUE) {
+                keep = false;   /* the inequation fails identically */
+            }
+            expr_free(V);
+        }
+        expr_free(rl);
+        if (keep) kept[nk++] = nrow; else expr_free(nrow);
+    }
+    if (ok) {
+        if (free_vars && nk > 0 && !mth_msg_ifun_suppressed())
+            mth_message("Solve", "fulldim", "The solution set contains a full-dimensional "
+                        "component; use Reduce for complete solution information.");
+        out = expr_new_function(expr_new_symbol(SYM_List), kept, nk);
+    } else {
+        for (size_t i = 0; i < nk; i++) expr_free(kept[i]);
+    }
+    free(kept);
+    expr_free(sols);
+
+done:
+    for (size_t i = 0; i < neq; i++) expr_free(eqs[i]);
+    free(eqs);
+    for (size_t i = 0; i < nne; i++) expr_free(ne[i]);
+    free(ne);
+    return out;
+}
+
 Expr* builtin_solve(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
@@ -3081,6 +3482,16 @@ static Expr* builtin_solve_impl(Expr* res) {
     {
         Expr* pout = solve_periodic_region_via_reduce(expr, vars, dom);
         if (pout) { expr_free(expr); out = pout; goto solve_finish; }
+    }
+
+    /* Equations and inequations the pre-passes above did not decide (an
+     * inequation symbolic at a solution, a positive-dimensional or periodic
+     * solution set): the equations solved alone, each inequation a generic
+     * condition on the solutions (issue #319). */
+    {
+        Expr* iout = solve_with_inequations(expr, vars, dom, res->data.function.args + pos_end,
+                                            argc - pos_end, opts.inv.param_head);
+        if (iout) { expr_free(expr); out = iout; goto solve_finish; }
     }
 
     /* VerifySolutions -> True: snapshot the (substituted / rationalised)

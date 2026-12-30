@@ -133,6 +133,54 @@ the same family twice), `Solve[Cos[x] == -1, x]` is `Pi + 2 Pi C[1]`,
 `Solve[Sin[x] == -1, x]` is `-Pi/2 + 2 Pi C[1]`. Distinct branches stay two
 (`Sin[x] == 0`).
 
+**Inequations (issue #319; `src/solve/solve.c`, `solve_with_inequations`).**
+Solve gives the *generic* solution: it drops a condition that fails only on a
+measure-zero set of parameter values (`Solve[a x == b, x]` is `{{x -> b/a}}`,
+with no `a != 0`). An inequation `u != v` beside the equations is treated the
+same way. The equations are solved alone, each inequation is substituted into
+each solution, and a solution is
+
+- **dropped** when `u - v` vanishes *identically* there (the zero test proves it
+  zero): `Solve[{x^2 == a, x != Sqrt[a]}, x]` is `{{x -> -Sqrt[a]}}`, and
+  `Solve[a x == b && x != b/a, x]` is `{}`;
+- **kept** when `u - v` is non-zero, or depends on the parameters (or on free
+  variables) without vanishing identically, or the zero test cannot decide. An
+  inequation that fails only where the parameters satisfy an equation (`b/a != 0`
+  fails only at `b == 0`) is a generic condition, dropped like `a != 0`.
+
+So `Solve[{a x == b, x != 0}, x]` is `{{x -> b/a}}`,
+`Solve[{x^2 == a, x != 0}, x]` is `{{x -> -Sqrt[a]}, {x -> Sqrt[a]}}`, and
+`Solve[{a x - b x y + r == 0, d x y - c y == 0, y != 0}, {x, y}]` is
+`{{x -> c/d, y -> (a c + d r)/(b c)}}`. These stayed unevaluated: the
+zero-dimensional pre-pass decides each inequation exactly or declines, and no
+specialist accepts an `Unequal` conjunct. The `Reduce` answer below carries the
+dropped cases.
+
+- A **periodic family** is exact in its integer parameter: the members where the
+  inequation fails, found by Reduce over the Integers (after `Simplify` under
+  `Element[C[k], Integers]`, which sees `Cos[2 Pi C[1]] == 1`), are excluded from
+  its condition, and a family is dropped when every member fails.
+  `Solve[Sin[x] == 0 && x != 0, x]` gives `2 Pi C[1]` with
+  `Element[C[1], Integers] && C[1] != 0` and `Pi + 2 Pi C[1]` unchanged;
+  `Solve[Sin[x] == 0 && Cos[x] != 1, x]` keeps only `Pi + 2 Pi C[1]`.
+- A variable that **no equation mentions** is free. The other variables are
+  solved for, with `Solve::fulldim`: `Solve[x^2 == 1 && y != 0, {x, y}]` is
+  `{{x -> -1}, {x -> 1}}`. Inequations alone are `{{}}` with `Solve::fulldim`
+  (`Solve[x != 0, x]`), or `{}` when one fails identically (`Solve[x != x, x]`).
+  Over the Integers, inequations alone give `Solve::nsmet` and stay unevaluated,
+  as in the reference. Neither message is issued from inside `Reduce`.
+- An **underdetermined** system keeps its free variables generic:
+  `Solve[{x != y, x + y == 2}, {x, y}]` is `{{y -> 2 - x}}` with `Solve::svars`.
+- `Unequal[a, b, c]` means pairwise distinct; `!(x == 1 || x == 2)` is
+  `x != 1 && x != 2`, and `Not` is pushed inward.
+- One polynomial equation in several variables that **factors** is the union of
+  its factors' solutions: `Solve[x y == 0, {x, y}]` is `{{x -> 0}, {y -> 0}}`
+  (it was `{{x -> 0}}`, which lost the `y == 0` component), so
+  `Solve[x y == 0 && x != 0, {x, y}]` is `{{y -> 0}}`.
+
+The corpus `tests/test_solve_inequations.c` (173 cases across Solve, Reduce,
+NSolve and FindInstance) pins all of this.
+
 **Audit wave 4.** A disjunction is solved disjunct by disjunct (`Solve[x == 1 || x == 2, x]`); a branch whose domain condition is False contributes nothing (`Solve[ArcSin[x] == 2, x]` is `{}`); over the reals a sum of even-power monomials of one sign vanishes only where every monomial does (`Solve[x^2 + y^2 == 0, {x, y}, Reals]` is `{{x -> 0, y -> 0}}`).
 
 
@@ -1252,6 +1300,43 @@ the principal branch:
   unevaluated rather than `True`.
 
 **Audit wave 4.** When the engines decline: `lhs != rhs` in one variable over the complexes is the complement of the points of `lhs == rhs`; a product equal to 0 is the union of its factors' zero sets; over the reals a linear inequality with a parametric coefficient and a quadratic equation with parametric coefficients are split on the sign of the coefficient / discriminant; over the integers a bounded statement (bounds from the real projection, or from its inequality conjuncts) is enumerated (`Reduce[Mod[x, 3] == 1 && 0 < x < 10, x, Integers]`). Quantifiers inside And/Or/Not are eliminated first (`Reduce[ForAll[x, x^2 >= 0] && a > 0, a, Reals]` is `a > 0`). Cell samples are exact, so bounds past the machine integers and narrow cells (`0 < x < 10^-10`) are handled.
+
+**Equations with inequations, parameters kept (issue #319; `src/solve/reduce_ineq.c`).**
+Reduce returns the exact set, so an inequation cannot be dropped as Solve drops
+it. When the zero-dimensional engine declines (parameters, a positive-dimensional
+or periodic solution set, inequations alone), every conjunction of the statement's
+DNF is reduced like this. Its equations are reduced alone by a nested Reduce, which
+gives the complete answer with its parameter cases. In each branch of that answer,
+the equalities `s == v` are substituted into each inequation `p != 0`. Because the
+branch's values are defined there, `V != 0` is equivalent to
+`Numerator[Together[V]] != 0`. An identically zero numerator empties the branch,
+and a non-zero constant satisfies it. Any other numerator is a condition on the
+branch: the product of its distinct irreducible factors (`b^e` with `e > 0` counts
+as `b`), leaving out a factor the branch already states non-zero, grouped with
+the conditions it shares a symbol with. A group in one symbol takes the form a
+nested Reduce gives it. A condition on a family's integer parameter is decided over
+the Integers where possible. An inequation `p/q != 0` contributes `p != 0` and
+`q != 0`.
+
+- `Reduce[{a x == b, x != 0}, x]` is
+  `(a != 0 && x == b/a && b != 0) || (a == 0 && b == 0 && x != 0)`;
+  `Reduce[a x == 0 && x != 1, x]` is `(a != 0 && x == 0) || (a == 0 && -1 + x != 0)`
+  (it was `x == 0`, which lost the `a == 0` case: the zero-dimensional engine
+  solves the equations with Solve's generic answer, so it now declines an equation
+  with a parameter); `Reduce[{x^2 == a, x != 0}, x]` is
+  `(x == -Sqrt[a] && a != 0) || (x == Sqrt[a] && a != 0)`;
+  `Reduce[x^2 == 1 && x != a, x]` is `(x == -1 && 1 + a != 0) || (x == 1 && -1 + a != 0)`.
+- `Reduce[x != y, {x, y}]` is `x - y != 0`, and `Reduce[x != y != z, {x, y, z}]` is
+  `(x - y) (x - z) (y - z) != 0`. `Unequal` with three or more arguments means
+  pairwise distinct and is spelled that way before any engine runs.
+- `Reduce[Implies[x == 1, y == 2], {x, y}]` is `-1 + x != 0 || y == 2`;
+  `Reduce[x y == 1 && x != 1, {x, y}]` is `x != 0 && y == 1/x && -1 + x != 0`;
+  `Reduce[Sin[x] == 0 && x != 0, x]` keeps `x == Pi + 2 Pi C[1]` and adds
+  `C[1] != 0` to `x == 2 Pi C[1]`.
+- Over the Reals, the same engine runs after the sign diagrams and the CAD, with
+  nested Reduce calls over the Reals. A parametric equation over the Reals that
+  the nested Reduce declines (`Reduce[a x == b, x, Reals]`) still leaves the
+  statement unevaluated.
 
 **Boolean combinations over the Complexes (2026-11-28; `src/solve/reduce_cxbool.c`).** A statement built with `And`, `Or`, `Not`, `Implies`, `Xor`, `Xnor`, `Equivalent`, `Nand`, `Nor` from univariate polynomial equations and inequations with exact numeric coefficients is decided by one algorithm. The squarefree parts of the atoms `p_i = lhs - rhs` are refined into a gcd-free basis `b_1, ..., b_m` (pairwise coprime, the gcd taken over the coefficient field, `Extension -> Automatic`; the power of the variable splits off as in a squarefree factorization). All roots of one `b_j` give every atom the same truth value (`p_i(r) == 0` iff `b_j` divides `p_i`). The formula is evaluated on each `b_j` and at a generic point. A generically false formula is the disjunction of `x == r` over the roots of the `b_j` where it holds, in canonical order. A generically true one is the generic set minus the roots where it fails, spelled `b_j1 b_j2 ... != 0` (monic, cleared of integer denominators). When a coefficient is not algebraic (`E`, `Pi`, `Log[2]`), the gcd treats it as an indeterminate, so each coprimality verdict is certified by a nonzero resultant; an undecided one declines.
 - `Reduce[x != 0 && x != 1, x]` is `(-1 + x) x != 0`; `Reduce[x != 0 || x == 0, x]` is `True`; `Reduce[x^2 == 1 && x != 1, x]` is `x == -1`; `Reduce[x^2 - 1 != 0 && x^3 - 1 != 0, x]` is `(-1 + x) (1 + x) (1 + x + x^2) != 0`; `Reduce[x^2 + 1 != 0 && x != I, x]` is `(-I + x) (I + x) != 0`; `Reduce[Xor[x == 1, x^2 == 1], x]` is `x == -1`; `Reduce[x == 2 || x == I || x == -1 || x == 1/2, x]` is `x == -1 || x == I || x == 1/2 || x == 2`.

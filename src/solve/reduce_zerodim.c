@@ -10,6 +10,7 @@
 #include "sym_names.h"
 #include "reduce_real_util.h"   /* rru_sign_of */
 #include "flint_qqbar.h"        /* flint_qqbar_is_real / _equal */
+#include "simp_internal.h"      /* is_real_constant_symbol */
 
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,24 @@ static bool contains_solve_var(const Expr* e, Expr** vars, int nv) {
         for (size_t i = 0; i < e->data.function.arg_count; i++)
             if (contains_solve_var(e->data.function.args[i], vars, nv)) return true;
     }
+    return false;
+}
+
+/* True if `e` has a free symbol that is not a variable and not a named
+ * constant: a parameter. */
+static bool has_parameter(const Expr* e, Expr** vars, int nv) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) {
+        const char* n = e->data.symbol.name;
+        if (is_real_constant_symbol(n) || n == SYM_I || n == SYM_True || n == SYM_False
+            || n == SYM_Infinity || n == SYM_ComplexInfinity) return false;
+        return !contains_solve_var(e, vars, nv);
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_FUNCTION
+        && has_parameter(e->data.function.head, vars, nv)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_parameter(e->data.function.args[i], vars, nv)) return true;
     return false;
 }
 
@@ -229,6 +248,13 @@ static int zerodim_conj(const RConj* conj, Expr** vars, int nv, bool reals,
             pat[npat++] = a;
             continue;
         }
+        /* Reduce needs the complete solution set, but the nested Solve gives
+         * the generic one: an equation with a parameter (a x == 0) would lose
+         * its degenerate cases (a == 0 && x != 1 in Reduce[a x == 0 && x != 1,
+         * x], which came out x == 0).  Not this engine's: decline. */
+        if (!solve_mode && a->rel == R_EQ && has_parameter(a->poly, vars, nv)) {
+            rc = 0; goto cleanup;
+        }
         if (a->rel == R_EQ) {
             eqs[neq++] = expr_new_function(expr_new_symbol(SYM_Equal),
                 (Expr*[]){ expr_copy(a->poly), expr_new_integer(0) }, 2);
@@ -237,6 +263,13 @@ static int zerodim_conj(const RConj* conj, Expr** vars, int nv, bool reals,
         }
     }
     if (neq == 0) { rc = 0; goto cleanup; }       /* not pinned -> not our job */
+    /* A variable no equation mentions is free: not zero-dimensional.  Decline
+     * before asking Solve, whose Solve::svars for the probe would leak. */
+    for (int v = 0; v < nv; v++) {
+        bool seen = false;
+        for (int i = 0; i < neq && !seen; i++) seen = contains_solve_var(eqs[i], &vars[v], 1);
+        if (!seen) { rc = 0; goto cleanup; }
+    }
 
     /* Build and evaluate Solve[And(eqs), List(vars)] over the complexes. */
     Expr* eqconj = (neq == 1) ? eqs[0]

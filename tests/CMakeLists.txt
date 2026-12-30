@@ -1367,6 +1367,7 @@ set(COMMON_SRC
     ../src/solve/reduce_realdiag.c
     ../src/solve/reduce_qe.c
     ../src/solve/reduce_zerodim.c
+    ../src/solve/reduce_ineq.c
     ../src/solve/reduce_companions.c
     ../src/solve/reduce_trigregion.c
     ../src/numerical_roots/findroot.c
@@ -3137,6 +3138,12 @@ target_include_directories(solve_tests PRIVATE ../src)
 add_executable(reduce_tests test_reduce.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(reduce_tests PRIVATE ../src ../src/solve)
 add_test(NAME reduce_tests COMMAND reduce_tests)
+
+# Inequations in Solve / Reduce / NSolve / FindInstance (issue #319): a corpus
+# of 173 cases with independently checked answers.
+add_executable(solve_inequations_tests test_solve_inequations.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(solve_inequations_tests PRIVATE ../src)
+add_test(NAME solve_inequations_tests COMMAND solve_inequations_tests)
 
 add_executable(solvealways_tests test_solvealways.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(solvealways_tests PRIVATE ../src)

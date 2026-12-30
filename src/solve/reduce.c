@@ -28,6 +28,7 @@
 #include "reduce_realdiag.h"
 #include "reduce_qe.h"
 #include "reduce_zerodim.h"
+#include "reduce_ineq.h"    /* equations with inequations, parameter cases kept */
 #include "reduce_companions.h"
 #include "reduce_trigregion.h"
 #include "reduce_cxbool.h"
@@ -1981,10 +1982,59 @@ static Expr* reduce_element_reals(Expr* est, const Expr* vars, Expr* edom) {
     return out;
 }
 
+/* `e` with every Unequal of three or more arguments spelled as the pairwise
+ * conjunction it means (x != y != z is x != y && x != z && y != z: the
+ * arguments are pairwise distinct), so that every engine sees binary
+ * inequations.  NULL when there is none (nothing allocated). */
+static Expr* reduce_expand_unequal(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    if (is_head(e, SYM_Unequal) && e->data.function.arg_count >= 3) {
+        size_t n = e->data.function.arg_count, k = 0;
+        Expr** rels = (Expr**)malloc(n * (n - 1) / 2 * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = i + 1; j < n; j++)
+                rels[k++] = expr_new_function(expr_new_symbol(SYM_Unequal),
+                    (Expr*[]){ expr_copy(e->data.function.args[i]),
+                               expr_copy(e->data.function.args[j]) }, 2);
+        Expr* out = expr_new_function(expr_new_symbol(SYM_And), rels, k);
+        free(rels);
+        return out;
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** na = NULL;
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = reduce_expand_unequal(e->data.function.args[i]);
+        if (!r) continue;
+        if (!na) {
+            na = (Expr**)malloc(n * sizeof(Expr*));
+            for (size_t j = 0; j < n; j++) na[j] = NULL;
+        }
+        na[i] = r;
+    }
+    if (!na) return NULL;
+    for (size_t i = 0; i < n; i++) if (!na[i]) na[i] = expr_copy(e->data.function.args[i]);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), na, n);
+    free(na);
+    return out;
+}
+
 Expr* builtin_reduce(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
     { Expr* cc = solver_equations_call(res, 0); if (cc) return cc; }
+    /* x != y != z means pairwise distinct: the rewritten call is re-evaluated. */
+    if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1) {
+        Expr* ex = reduce_expand_unequal(res->data.function.args[0]);
+        if (ex) {
+            size_t argc = res->data.function.arg_count;
+            Expr** na = (Expr**)malloc(argc * sizeof(Expr*));
+            na[0] = ex;
+            for (size_t i = 1; i < argc; i++) na[i] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), na, argc);
+            free(na);
+            return call;
+        }
+    }
     /* Element conditions naming every variable are the domain argument when
      * the two mean the same (solve_canon_element_domain); the rewritten call
      * is re-evaluated. */
@@ -2389,10 +2439,16 @@ static Expr* reduce_impl(Expr* res) {
                 out = reduce_eq_system(f, vlist, nv);
                 if (!out) out = reduce_zerodim(f, vlist, nv, false, &opts);
             } else {
-                /* Equations plus disequations (!=) over the complexes: the
+                /* Equations plus inequations (!=) over the complexes.  A
+                 * zero-dimensional system without parameters: the
                  * zero-dimensional engine solves the equations and filters the
-                 * != side relations exactly. */
+                 * != side relations exactly.  Otherwise (parameters, a
+                 * positive-dimensional or periodic solution set, inequations
+                 * alone) the equations are reduced alone, parameter cases
+                 * included, and each inequation is imposed on every branch
+                 * (issue #319). */
                 out = reduce_zerodim(f, vlist, nv, false, &opts);
+                if (!out) out = reduce_inequations(f, vlist, nv, NULL);
             }
         } else if (reals && nv == 1) {
             /* Pre-empt over Reals: trig/hyperbolic and pure-exponential single
@@ -2459,6 +2515,14 @@ static Expr* reduce_impl(Expr* res) {
              * diagram cannot represent a periodic family and is unsound there). */
             if (!out && !trig_region_shape) out = reduce_univar(f, vlist[0], vlist, nv, &opts);
             if (!out && !trig_region_shape) out = reduce_univar_general(f, vlist[0], vlist, nv, &opts);
+            /* Equations and inequations with parameters (a x == b && x != 0),
+             * which the sign diagrams decline: the equations reduced alone,
+             * each inequation imposed on every branch (issue #319). */
+            if (!out && !trig_region_shape) {
+                Expr* rdom = expr_new_symbol(SYM_Reals);
+                out = reduce_inequations(f, vlist, nv, rdom);
+                expr_free(rdom);
+            }
             if (!out && is_head(orig_eq, SYM_Equal)
                 && orig_eq->data.function.arg_count == 2) {
                 /* The sign-diagram engines declined this univariate equation.
@@ -2500,6 +2564,11 @@ static Expr* reduce_impl(Expr* res) {
             if (!out) out = reduce_sos(f, vlist, nv);
             if (!out) out = reduce_cad(f, vlist, nv);
             if (!out) out = reduce_zerodim(f, vlist, nv, true, &opts);
+            if (!out) {
+                Expr* rdom = expr_new_symbol(SYM_Reals);
+                out = reduce_inequations(f, vlist, nv, rdom);   /* issue #319 */
+                expr_free(rdom);
+            }
         }
     }
 
@@ -2516,6 +2585,7 @@ static Expr* reduce_impl(Expr* res) {
  * ------------------------------------------------------------------ */
 
 void reduce_init(void) {
+    reduce_ineq_init();
     symtab_add_builtin("Reduce", builtin_reduce);
     SymbolDef* def = symtab_get_def("Reduce");
     if (def) def->attributes |= ATTR_PROTECTED;
