@@ -1,3 +1,4 @@
+#include "notation.h"
 #include "parse.h"
 #include "boxes.h"
 #include "stack_guard.h"   /* mth_stack_low: the parser's depth bound */
@@ -19,6 +20,12 @@
 #include "checked_alloc.h"  /* mth_bigint_bits_ok: an infeasible precision literal */
 
 // Private parser state
+typedef struct {
+    const char* open;
+    size_t depth, outer;
+    bool comma, product, paired, before_comma;
+} Angle;
+
 typedef struct {
     const char* input;  // Original input string
     const char* pos;    // Current position
@@ -59,6 +66,9 @@ typedef struct {
                         // flat operator chain (Plus/Times/...) it built its
                         // result with, or NULL -- so a caller can tell a bare
                         // `b c` operand from a parenthesised `(b c)`.
+    int angle_depth;   /* Only a > at this depth closes a vector. */
+    Angle* angles;
+    size_t angle_count, angle_index;
 } ParserState;
 
 /* Quiet mode: syntax errors are not printed, only signalled by the NULL result,
@@ -315,6 +325,8 @@ static void skip_whitespace(ParserState* s) {
     s->ws_end = s->pos;
 }
 
+static bool starts_angle_operand(const char* p);
+
 /* Can the text at p only continue an expression -- does it start a binary or
  * postfix operator that no expression can begin with (`a; ::x` is a MessageName
  * of the compound, too)?  `+`, `-`, `!`, `.` (a number), `?`, `'`, `;;`, `<|`
@@ -328,7 +340,7 @@ static bool starts_binary_operator(const char* p) {
         case ':':                               /* := :> :: (MessageName) */
             return true;
         case '<':                               /* <| association, << Get */
-            return p[1] != '|' && p[1] != '<';
+            return p[1] != '|' && p[1] != '<' && !starts_angle_operand(p);
         case '!':
             return p[1] == '=';                 /* != ; !x is a new statement */
         case '-':
@@ -1146,7 +1158,10 @@ static long char_escape_cp(const char* p, size_t* esc_len) {
         const char* close = p + 2;
         while (isalnum((unsigned char)*close)) close++;
         if (*close == ']' && close > p + 2) {
-            cp = u8_named_char(p + 2, (size_t)(close - (p + 2)));
+            /* Input-only alias. Keep Del as the canonical character name. */
+            size_t n = (size_t)(close - (p + 2));
+            cp = n == 5 && !memcmp(p + 2, "Nabla", 5)
+                ? u8_named_char("Del", 3) : u8_named_char(p + 2, n);
             len = (size_t)(close - p) + 1;
         }
     } else if (p[1] == ':') {
@@ -1322,6 +1337,10 @@ static Expr** parse_sequence(ParserState* s, char close, const char* what,
             skip_whitespace(s);
             Expr* e;
             if (*s->pos == ',' || *s->pos == close) {
+                if (!strcmp(what, "notation")) {
+                    parse_err("Expected a component before '%c'\n", *s->pos);
+                    goto fail;
+                }
                 e = expr_new_symbol(SYM_Null);          /* empty slot */
             } else {
                 e = parse_expression_state(s);
@@ -1789,6 +1808,15 @@ bool box_extend_row(Expr** left, const char* h, Expr* right) {
     return compare && fold_into_inequality(left,h,right);
 }
 
+/* A notation may bind a named infix, never a spelling of an existing
+ * ASCII operator. Query the same operator table as the text reader. */
+const char* notation_operator(const char* token, int* prec) {
+    OperatorDef op = get_operator(token);
+    if (op.type != OP_NAMED_INFIX || (size_t)op.len != strlen(token)) return NULL;
+    *prec = op.prec;
+    return op.head_name;
+}
+
 /* A RowBox operator must occupy one complete token. Reuse the Pratt
  * parser's operator definitions and association, even for named glyphs. */
 const char* box_operator(const char* token, int* prec, bool* right) {
@@ -1905,6 +1933,44 @@ static Expr* parse_file_token(ParserState* s, const char* who) {
     return out;
 }
 
+/* The Pratt loop visits candidates in source order, including repeated
+ * visits to the same token while returning through precedence levels. */
+static const Angle* angle_at(ParserState* s) {
+    while (s->angle_index < s->angle_count && s->angles[s->angle_index].open < s->pos)
+        s->angle_index++;
+    if (s->angle_index >= s->angle_count || s->angles[s->angle_index].open != s->pos)
+        return NULL;
+    return &s->angles[s->angle_index];
+}
+
+static Expr* notation_delimited(ParserState* s, const NotationRule* r, char close) {
+    int depth = s->angle_depth;
+    s->pos++;
+    s->bracket_depth++;
+    if (close == '>') s->angle_depth = s->bracket_depth;
+    size_t n = 0;
+    Expr** v = parse_sequence(s,close,"notation",&n);
+    s->angle_depth = depth;
+    close_bracket(s);
+    if (!v) return NULL;
+    s->pos++;
+    if (close == ')' && n == 1) {
+        Expr* single = v[0];
+        free(v);
+        return single;
+    }
+    /* A nested >> closes two vectors. Do not turn ambiguous file
+     * punctuation at top level into an implicit write. */
+    if (!n || (close == '>' && *s->pos == '>' && depth == 0)) {
+        for (size_t i = 0; i < n; i++) expr_free(v[i]);
+        free(v);
+        return NULL;
+    }
+    Expr* e = expr_new_function(expr_new_symbol(r->head),v,n);
+    free(v);
+    return e;
+}
+
 static Expr* parse_primary(ParserState* s) {
     skip_whitespace(s);
     if (!*s->pos) return NULL;
@@ -1933,11 +1999,21 @@ static Expr* parse_primary(ParserState* s) {
         case '<':
             /* `<<file`: Get["file"].  The name is a token, not an expression. */
             if (s->pos[1] == '<') {
+                /* Two complete pairs with an outer separator cannot be
+                 * a Get token. Otherwise leave file names alone. */
+                const Angle* a = s->angles ? angle_at(s) : NULL;
+                if (a && a->comma && a->paired && s->angle_index + 1 < s->angle_count &&
+                    a[1].open == s->pos + 1 && a[1].before_comma)
+                    return notation_delimited(s, notation_reader("<"), '>');
                 s->pos += 2;
                 Expr* name = parse_file_token(s, "<<");
                 if (!name) return NULL;
-                Expr* a[1] = { name };
-                return expr_new_function(expr_new_symbol(SYM_Get), a, 1);
+                Expr* argv[1] = { name };
+                return expr_new_function(expr_new_symbol(SYM_Get), argv, 1);
+            }
+            if (notation_rules && s->pos[1] != '|' && s->pos[1] != '>') {
+                const NotationRule* r = notation_reader("<");
+                if (r) return notation_delimited(s,r,'>');
             }
             parse_err("Unexpected character: '<'\n");
             return NULL;
@@ -1949,6 +2025,8 @@ static Expr* parse_primary(ParserState* s) {
          * an already-parsed head. */
         case '[': return NULL;
         case '(': {
+            const NotationRule* r = notation_rules ? notation_reader("(") : NULL;
+            if (r) return notation_delimited(s,r,')');
             s->pos++;
             s->bracket_depth++;
             Expr* inner = parse_expression_prec(s, 0);
@@ -2119,6 +2197,66 @@ static bool named_prefix(const ParserState* s) {
     return named_prefix_precedence(ci) != 0;
 }
 
+static const NotationRule* del_rule(const char* p, size_t* length) {
+    static const struct { const char* suffix; const char* token; } forms[] = {
+        {"·","∇·"}, {".","∇·"}, {"×","∇×"}, {"²","∇²"}, {"^2","∇²"},
+        {"\\[CenterDot]","∇·"}, {"\\[Times]","∇×"}, {"\\[Cross]","∇×"}, {"\uF4A0","∇×"}
+    };
+    for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+        size_t n = strlen(forms[i].suffix);
+        if (strncmp(p, forms[i].suffix, n)) continue;
+        /* A leading decimal fraction remains a gradient operand. */
+        if (*p == '.' && (isdigit((unsigned char)p[n]) || p[n] == '.')) continue;
+        /* ^2 is a whole exponent. Avoid reading ^20 or ^2.5 as
+         * Laplacian followed by a different number. */
+        if (*p == '^' && (isdigit((unsigned char)p[n]) || p[n] == '.' || p[n] == '`'))
+            continue;
+        const NotationRule* rule = notation_reader(forms[i].token);
+        if (rule) { *length = n; return rule; }
+    }
+    *length = 0;
+    return notation_reader("∇");
+}
+
+/* A declared atom consumes a complete spelling, without lookup or
+ * evaluation. Use the normal named-character decoder for either marker. */
+static const NotationRule* coordinate_at(const char* p, size_t* length) {
+    for (const NotationRule* r = notation_rules; r; r = r->next) {
+        if (!r->read || r->kind != NOTATION_COORDINATE) continue;
+        const char* a = r->token;
+        const char* q = p;
+        while (*a && *q) {
+            if ((unsigned char)*a < 128) {
+                if (*q != *a) break;
+                a++; q++;
+            } else {
+                uint32_t ac, qc;
+                size_t na = src_nonascii(a,&ac);
+                size_t nq = src_nonascii(q,&qc);
+                if (!na || !nq || ac != qc) break;
+                a += na;
+                q += nq;
+            }
+        }
+        if (*a || isalnum((unsigned char)*q) || *q == '$' || *q == '`' ||
+            *q == '_' || src_letter(q)) continue;
+        *length = q-p;
+        return r;
+    }
+    return NULL;
+}
+
+static bool declared_prefix(const ParserState* s) {
+    if ((unsigned char)*s->pos < 0x80 && *s->pos != '\\') return false;
+    size_t n = 0;
+    const U8CharInfo* ci = src_special(s->pos, &n);
+    if (!ci || !ci->head || strcmp(ci->head, "Del")) return false;
+    ParserState q = *s;
+    q.pos += n;
+    skip_whitespace(&q);
+    return del_rule(q.pos, &n) != NULL;
+}
+
 static bool can_start_primary(const char* p) {
     unsigned char c = (unsigned char)*p;
     return isalpha(c) || isdigit(c) || c == '.' || c == '{' || c == '(' || c == '"' || c == '_' || c == '`' || c == '$' || c == '#' || c == '%' ||
@@ -2248,7 +2386,7 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
      * prefix and is also left alone. */
     if (*s->pos == ']' || *s->pos == '}' || *s->pos == ')' || *s->pos == ',' ||
         *s->pos == '*' || *s->pos == '/' || *s->pos == '^' || *s->pos == '=' ||
-        (*s->pos == '<' && s->pos[1] != '|' && s->pos[1] != '<') || /* '<|' association, '<<' Get */
+        (*s->pos == '<' && s->pos[1] != '|' && s->pos[1] != '<' && !notation_rules) || /* '<|' association, '<<' Get */
         *s->pos == '>' || *s->pos == '|' || *s->pos == '&' ||
         *s->pos == ':' || *s->pos == '@' ||
         (*s->pos == ';' && s->pos[1] != ';')) return NULL;
@@ -2269,7 +2407,14 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
      * Plus/Times flattening a few branches below has the same shape and is harmless there, because
      * Plus is associative so `(a + b) + c` and `a + b + c` mean the same thing. Chaining changes
      * MEANING, so comparisons need the provenance tracked rather than guessed. */
-    if (*s->pos == '?') {
+    size_t consumed = 0;
+    const NotationRule* atom = notation_rules ? coordinate_at(s->pos,&consumed) : NULL;
+    if (atom) {
+        s->saw_newline = 0;
+        s->pos += consumed;
+        left = notation_coordinate(atom);
+        goto infix_loop;
+    } else if (*s->pos == '?') {
         s->pos++;
         /* `?x` is Information[x, LongForm -> False] (the usage alone) and `??x`
          * is Information[x, LongForm -> True] (usage, attributes and every
@@ -2367,10 +2512,17 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
         size_t n = 0;
         const U8CharInfo* ci = src_special(s->pos, &n);
         s->pos += n;
+        const NotationRule* notation = NULL;
+        if (notation_rules && !strcmp(ci->head,"Del")) {
+            skip_whitespace(s);
+            notation = del_rule(s->pos, &n);
+            s->pos += n;
+        }
         Expr* right = parse_expression_prec(s, named_prefix_precedence(ci));
         if (!right) return NULL;
         Expr* args[1] = { right };
-        left = expr_new_function(expr_new_symbol(ci->head), args, 1);
+        left = notation ? notation_prefix(notation,right) :
+                          expr_new_function(expr_new_symbol(ci->head),args,1);
     } else {
         left = parse_primary(s);
     }
@@ -2386,7 +2538,20 @@ infix_loop:
         /* Line-statement mode: a complete expression at the end of a line is
          * a complete statement, whatever the next line starts with. */
         if (s->line_statements && s->bracket_depth == 0 && s->saw_newline) break;
+        if (s->angle_depth && s->bracket_depth == s->angle_depth && *s->pos == '>') break;
         OperatorDef op_def = get_operator(s->pos);
+        if (notation_rules && op_def.type == OP_NAMED_INFIX) {
+            const char* mapped = notation_infix(op_def.head_name);
+            if (mapped != op_def.head_name) {
+                op_def.head_name = mapped;
+                op_def.flat = 0;
+            }
+        }
+        bool juxtaposed = notation_rules && coordinate_at(s->pos,&consumed);
+        if (s->angles && op_def.type == OP_LESS) {
+            const Angle* a = angle_at(s);
+            juxtaposed = a && a->product;
+        }
 
         /* Lenient `:` fallback (the standard forms are handled at atom level by
          * parse_colon_suffix): Pattern when `left` is still a bare symbol
@@ -2399,8 +2564,9 @@ infix_loop:
         // Handle implicit multiplication: if no explicit operator but another expression follows
         // (an association literal `<|...|>` and a `<<file` Get begin with `<`,
         // which is not a can_start_primary char, so admit them explicitly).
-        if (op_def.type == OP_NONE && (can_start_primary(s->pos) || strncmp(s->pos, "<|", 2) == 0 ||
-                                       strncmp(s->pos, "<<", 2) == 0)) {
+        if (juxtaposed ||
+            (op_def.type == OP_NONE && (can_start_primary(s->pos) || (notation_rules && declared_prefix(s)) || strncmp(s->pos, "<|", 2) == 0 ||
+                                       strncmp(s->pos, "<<", 2) == 0))) {
             // A top-level newline terminates the statement rather than acting as
             // implicit multiplication: in a file `a\nb` is two statements (as in
             // Mathematica), not `a b`. Inside brackets newlines stay
@@ -2683,6 +2849,25 @@ infix_loop:
         if (op_def.type == OP_COMPOUND &&
             (operand_omitted_at_line_end(s) || starts_binary_operator(s->pos)))
             right = expr_new_symbol(SYM_Null);
+        /* A script declaration matches only a bare letter. Grouping the
+         * exponent explicitly, as in x^(T), preserves ordinary Power. */
+        const char* script_start = NULL;
+        if (notation_rules && op_def.type == OP_POWER) {
+            skip_whitespace(s);
+            script_start = s->pos;
+        }
+        /* A spaced quotient such as d / dx is ordinary division, even
+         * with the fused alias dx active. Keep denominator powers intact. */
+        if (notation_rules && op_def.type == OP_DIVIDE && left->type == EXPR_SYMBOL) {
+            ParserState peek = *s;
+            skip_whitespace(&peek);
+            const NotationRule* d = coordinate_at(peek.pos,&consumed);
+            const char* h = left->data.symbol.name;
+            if (d && strlen(h) == 1 && h[0] == d->token[0] && !strchr(d->token,'/')) {
+                s->pos = peek.pos + consumed;
+                s->seed_left = expr_new_symbol(d->token);
+            }
+        }
         if (!right) right = parse_expression_prec(s, next_min_prec);
         const char* right_chain = right ? s->chain_head : NULL;
         if (!right) {
@@ -2698,7 +2883,17 @@ infix_loop:
             }
         }
         
-        if (op_def.type == OP_MINUS) {
+        const char* script = script_start && right->type == EXPR_SYMBOL &&
+                             *script_start == right->data.symbol.name[0]
+                           ? notation_script(right) : NULL;
+        if (notation_rules && ((op_def.type == OP_TIMES && !op_def.len) || op_def.type == OP_DOT)) {
+            const char* head = notation_binary(op_def.type == OP_DOT ? "." : " ");
+            if (head) op_def.head_name = head;
+        }
+        if (script) {
+            expr_free(right);
+            left = expr_new_function(expr_new_symbol(script),&left,1);
+        } else if (op_def.type == OP_MINUS) {
             /* a - b c is Plus[a, Times[-1, b, c]]: the -1 joins a bare product
              * operand, while a - (b c) keeps Times[-1, Times[b, c]]. */
             Expr* neg_right;
@@ -2908,9 +3103,106 @@ static Expr* parse_expression_state(ParserState* s) {
 }
 
 // Public interface
+/* Pair angle candidates in source order with a stack. This is a lexical
+ * pass, not another parse. The Pratt loop consumes the decisions in order.
+ * A list may contain the two comparisons a<b,c>d. Never change that
+ * reading because of a different argument or a later parse error. */
+static void index_angles(ParserState* s, int min_prec, bool first_only) {
+    size_t cap = 0, top = 0, depth = 0;
+    const char* p = s->pos;
+    while (*p) {
+        if (!depth && min_prec > 100 && *p == ';') break;
+        if (!depth && (*p == '\n' || *p == '\r') &&
+            !(first_only && top && s->angles[0].comma)) break;
+        if (*p == '"') {
+            p++;
+            while (*p && *p != '"') p += *p == '\\' && p[1] ? 2 : 1;
+            if (*p) p++;
+            continue;
+        }
+        if ((p[0] == '(' && p[1] == '*') || (p[0] == '\\' && p[1] == '\n')) {
+            ParserState q = *s;
+            q.pos = p;
+            skip_whitespace(&q);
+            if (q.pos == p) break;
+            p = q.pos;
+            continue;
+        }
+        if (p[0] == '\\' && p[1] == '[') {
+            p += 2;
+            while (*p && *p != ']') p++;
+            if (*p) p++;
+            continue;
+        }
+        if (*p == '[' || *p == '(' || *p == '{' || (*p == '<' && p[1] == '|')) {
+            depth++;
+            if (*p == '<') p++;
+        } else if (*p == ']' || *p == ')' || *p == '}' || (*p == '|' && p[1] == '>')) {
+            if (depth) depth--;
+            while (top && s->angles[top-1].depth > depth) top = s->angles[top-1].outer;
+            if (*p == '|') p++;
+        } else if ((*p == '<' && (p[1] == '>' || p[1] == '=')) ||
+                   ((*p == '-' || *p == ':') && p[1] == '>')) {
+            p++;
+        } else if (*p == '<') {
+            if (s->angle_count == cap) {
+                cap = cap ? 2*cap : 8;
+                s->angles = mth_xrealloc(s->angles,cap*sizeof(*s->angles));
+            }
+            s->angles[s->angle_count++] = (Angle){.open=p, .depth=depth, .outer=top};
+            top = s->angle_count;
+        } else if (top && s->angles[top-1].depth == depth) {
+            Angle* a = &s->angles[top-1];
+            if (*p == ';') {
+                while (top && s->angles[top-1].depth == depth) top = s->angles[top-1].outer;
+            }
+            if (*p == ',') a->comma = true;
+            if (*p == '>') {
+                a->paired = true;
+                if (first_only && top == 1) return;
+                top = a->outer;
+                ParserState q = *s;
+                q.pos = p+1;
+                skip_whitespace(&q);
+                const char* next = q.pos;
+                a->before_comma = *next == ',';
+                bool operand = *next == '+' || *next == '-' || *next == '!' ||
+                    (*next == '.' ? isdigit((unsigned char)next[1]) : can_start_primary(next)) ||
+                    named_prefix(&q) || !strncmp(next,"<|",2) || !strncmp(next,"<<",2);
+                bool existing = p[1] == '>' || (p[1] == '=' && p[2] != '=');
+                a->product = a->comma && (!depth || (!operand && !existing));
+            }
+        }
+        p++;
+    }
+}
+
+/* Both semicolon readers must distinguish a vector from a comparison.
+ * The statement reader indexes only up to the separator. Look ahead
+ * without parsing or evaluating the next statement under the old context. */
+static bool starts_angle_operand(const char* p) {
+    if (!notation_rules || !notation_reader("<") || p[1] == '=' || p[1] == '>' ||
+        (p[1] == '-' && p[2] == '>')) return false;
+    ParserState peek = {.input=p, .pos=p};
+    index_angles(&peek, 101, true);
+    bool paired = peek.angle_count && peek.angles[0].open == p && peek.angles[0].paired;
+    free(peek.angles);
+    return paired;
+}
+
+static Expr* parse_root(ParserState* s, int min_prec) {
+    if (!notation_rules || !notation_reader("<")) return parse_expression_prec(s,min_prec);
+    index_angles(s, min_prec, false);
+    Expr* e = parse_expression_prec(s,min_prec);
+    free(s->angles);
+    s->angles = NULL;
+    s->angle_count = s->angle_index = 0;
+    return e;
+}
+
 Expr* parse_expression(const char* input) {
-    ParserState state = {input, input, 0, 0, NULL, 0, 0, NULL, NULL, NULL, NULL};
-    Expr* result = parse_expression_state(&state);
+    ParserState state = {input, input, 0, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, 0, 0};
+    Expr* result = parse_root(&state,0);
     
     // Check for trailing garbage
     skip_whitespace(&state);
@@ -2956,7 +3248,7 @@ Expr* parse_next_line_statement(const char** input_ptr) {
 static Expr* parse_next_impl(const char** input_ptr, int line_statements) {
     if (!input_ptr || !*input_ptr) return NULL;
     ParserState state = {*input_ptr, *input_ptr, 0, 0, NULL, 0, line_statements,
-                         NULL, NULL, NULL, NULL};
+                         NULL, NULL, NULL, NULL, 0, NULL, 0, 0};
 
     /* Skip leading whitespace, comments, and empty ';' separators so that a
      * stray or doubled separator never yields a spurious empty statement. */
@@ -2975,7 +3267,7 @@ static Expr* parse_next_impl(const char** input_ptr, int line_statements) {
      * statements -- if the whole ';'-chain were parsed as one
      * CompoundExpression up front (prec 0), every symbol would be resolved
      * under the context in force before BeginPackage had a chance to run. */
-    Expr* result = parse_expression_prec(&state, 101);
+    Expr* result = parse_root(&state,101);
 
     /* A statement normally ends at a top-level ';'.  But when what follows the
      * ';' can only CONTINUE an expression -- a binary or postfix operator such
@@ -3073,8 +3365,8 @@ int parse_statement_each(const char* input, int line_statements, const char** er
              * whitespace: start one bracket level deep so no newline can
              * terminate the expression, and require it to fill the input. */
             ParserState st = {input, p, line_statements ? 0 : 1, 0, NULL, 0,
-                              line_statements, NULL, NULL, NULL, NULL};
-            stmt = parse_expression_prec(&st, 0);
+                              line_statements, NULL, NULL, NULL, NULL, 0, NULL, 0, 0};
+            stmt = parse_root(&st,0);
             int ok = stmt != NULL;
             if (ok && line_statements) {
                 /* Resume at the statement's tight end: the rest of its line
@@ -3090,7 +3382,7 @@ int parse_statement_each(const char* input, int line_statements, const char** er
                 ok = *p == '\0';
             }
             if (!ok) {
-                if (err_pos) *err_pos = p;
+                if (err_pos) *err_pos = !stmt && notation_rules ? st.pos : p;
                 expr_free(stmt);
                 return 0;
             }
@@ -3144,7 +3436,7 @@ MthSpanSink* mth_parse_spans(const char* input) {
     if (!sink || !input) return sink;
     const char* p = input;
     while (*p) {
-        ParserState state = {input, p, 0, 0, sink, 0, 0, NULL, NULL, NULL, NULL};
+        ParserState state = {input, p, 0, 0, sink, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, 0, 0};
         /* Skip leading whitespace, comments, and empty ';' separators. */
         for (;;) {
             skip_whitespace(&state);
@@ -3153,7 +3445,7 @@ MthSpanSink* mth_parse_spans(const char* input) {
         }
         if (*state.pos == '\0') break;
         const char* before = state.pos;
-        Expr* result = parse_expression_prec(&state, 101);
+        Expr* result = parse_root(&state,101);
         if (result) expr_free(result);
         skip_whitespace(&state);
         if (*state.pos == ';' && state.pos[1] != ';') state.pos++;

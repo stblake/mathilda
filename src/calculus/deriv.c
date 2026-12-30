@@ -5294,7 +5294,20 @@ Expr* derivative_of_pure_function(Expr* deriv_head, Expr* pure_fn) {
     Expr* current = expr_copy(body);
     for (size_t i = 0; i < m; i++) {
         for (int64_t k = 0; k < orders[i]; k++) {
-            Expr* d = compute_deriv(current, vars[i], NULL);
+            Expr* d = NULL;
+#if UP_VALUES
+            /* Only an opted-in head delegates Derivative steps to its D
+             * rules. A D UpValue alone leaves the usual chain rule intact. */
+            if (symtab_up_value_count && current->type == EXPR_FUNCTION &&
+                current->data.function.head->type == EXPR_SYMBOL &&
+                (get_attributes(current->data.function.head->data.symbol.name) & ATTR_UP_FOR_DERIVATIVE) &&
+                symtab_get_up_values(current->data.function.head->data.symbol.name)) {
+                Expr* call = mk_fn2("D", expr_copy(current), expr_copy(vars[i]));
+                d = apply_up_values(call);
+                expr_free(call);
+            }
+#endif
+            if (!d) d = compute_deriv(current, vars[i], NULL);
             expr_free(current);
             if (!d) {
                 for (size_t j = 0; j < m; j++) expr_free(vars[j]);

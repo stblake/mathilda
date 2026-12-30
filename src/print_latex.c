@@ -32,6 +32,7 @@
 #include "ds_ops.h"
 #include "pvec.h"
 #include "print_latex.h"
+#include "notation.h"
 #include "boxes.h"
 #include "linkedlist.h"
 #include "print.h"          /* expr_to_string, for fallback */
@@ -827,6 +828,37 @@ static void render_box(LBuf* b, const Expr* e, unsigned depth) {
     lb_cat(b,"\\square");
 }
 
+static void render_notation(LBuf* b, const NotationRule* rule, const Expr* e, int ctx_prec) {
+    Expr** a = e->data.function.args;
+    if (rule->kind == NOTATION_ANGLE || rule->kind == NOTATION_PAREN) {
+        bool angle = rule->kind == NOTATION_ANGLE;
+        lb_cat(b,angle ? "\\left\\langle " : "\\left(");
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            if (i) lb_cat(b,",");
+            to_latex_prec(b,a[i],0);
+        }
+        lb_cat(b,angle ? "\\right\\rangle" : "\\right)");
+        return;
+    }
+    bool prefix = rule->kind == NOTATION_PREFIX;
+    int p = prefix ? PREC_MUL + 1 : rule->precedence > 3500 ? PREC_MUL : PREC_ADD;
+    if (ctx_prec > p) lb_cat(b,"\\left(");
+    if (prefix) {
+        lb_cat(b,"\\nabla ");
+        if (!strcmp(rule->token,"∇·")) lb_cat(b,"\\cdot ");
+        else if (!strcmp(rule->token,"∇×")) lb_cat(b,"\\times ");
+        else if (!strcmp(rule->token,"∇²")) lb_cat(b,"^{2}");
+        to_latex_prec(b,a[0],p);
+    } else {
+        to_latex_prec(b,a[0],p);
+        lb_cat(b,"\\mathbin{");
+        render_box_token(b,rule->token);
+        lb_cat(b,"}");
+        to_latex_prec(b,a[1],p+1);
+    }
+    if (ctx_prec > p) lb_cat(b,"\\right)");
+}
+
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     if (!b->s || !e) return;
 
@@ -905,6 +937,11 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     }
 
     if (e->type != EXPR_FUNCTION) return;
+
+    if (notation_rules) {
+        const NotationRule* rule = notation_writer(e);
+        if (rule) { render_notation(b,rule,e,ctx_prec); return; }
+    }
 
     const Expr* head = e->data.function.head;
     size_t argc = e->data.function.arg_count;

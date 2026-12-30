@@ -483,6 +483,47 @@ static void test_rootsum_body(void) {
     check("Together[D[RootSum[#^2 - x &, Function[{v}, Log[1 + x + v]]], x] - D[Log[(1 + x)^2 - x], x]]", "0");
 }
 
+#if UP_VALUES
+static void test_derivative_with_d_rule(void) {
+    check("dPair /: D[dPair[a_,b_],v_Symbol] := dPair[D[a,v],D[b,v]]","Null");
+    check("dLine[t_] := dPair[t,1]","Null");
+    check("dSurface[u_,v_] := dPair[u v,u+v]","Null");
+    /* Direct D and Derivative have different default dispatch. */
+    check("Length[UpValues[dPair]]","1");
+    check("D[dPair[t,1],t]","dPair[1, 0]");
+    check("D[dLine[t],t]","dPair[1, 0]");
+    check("D[dPair[1,0],t]","dPair[0, 0]");
+    check("D[Evaluate[dLine[t]],t]","dPair[1, 0]");
+    check("D[dLine[t],{t,2}] === Derivative[2,0][dPair][t,1]","True");
+    check("dLine'[t] === Derivative[1,0][dPair][t,1]","True");
+    check("dLine''[t] === Derivative[2,0][dPair][t,1]","True");
+    check("dLine''[2] === Derivative[2,0][dPair][2,1]","True");
+    check("Derivative[1][Function[t,dPair[t,t]]][3] === "
+          "Derivative[0,1][dPair][3,3]+Derivative[1,0][dPair][3,3]","True");
+    check("Derivative[1,1][dSurface][u,v] === "
+          "Derivative[0,2][dPair][u v,u+v]+Derivative[1,0][dPair][u v,u+v]+"
+          "u Derivative[1,1][dPair][u v,u+v]+v (Derivative[1,1][dPair][u v,u+v]+"
+          "u Derivative[2,0][dPair][u v,u+v])","True");
+    check("SetAttributes[dPair,UpValuesBeforeThreading]","Null");
+    check("dLine''[t] === Derivative[2,0][dPair][t,1]","True");
+    check("SetAttributes[dPair,UpValuesForDerivative]","Null");
+    check("Attributes[dPair]","List[UpValuesBeforeThreading, UpValuesForDerivative]");
+    check("dLine'[t]","dPair[1, 0]");
+    check("dLine''[t]","dPair[0, 0]");
+    check("dLine''[2]","dPair[0, 0]");
+    check("Derivative[1,1][dSurface][u,v]","dPair[1, 0]");
+    check("Derivative[1][Function[t,dPair[t,t]]][3]","dPair[1, 1]");
+    check("ClearAttributes[dPair,UpValuesForDerivative]","Null");
+    check("dLine''[t] === Derivative[2,0][dPair][t,1]","True");
+    check("D[dLine[t],t]","dPair[1, 0]");
+    /* An unrelated rule must still fall through to the scalar derivative. */
+    check("SetAttributes[dOther,UpValuesForDerivative]","Null");
+    check("dOther /: h[dOther[a_]] := a","Null");
+    check("dFallback[t_] := dOther[t]","Null");
+    check("dFallback'[t] === D[dOther[t],t]","True");
+}
+#endif
+
 int main(void) {
     symtab_init();
     core_init();
@@ -509,6 +550,9 @@ int main(void) {
     TEST(test_inverse_derivative_branches);
     TEST(test_if_which_deriv);
     TEST(test_closed_form_memo_after_abort);
+#if UP_VALUES
+    TEST(test_derivative_with_d_rule);
+#endif
 
     printf("All derivative tests passed.\n");
     return 0;

@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include "notation.h"
 #include "pvec_ops.h"
 #include "core.h"
 #include "linkedlist.h"
@@ -1018,6 +1019,7 @@ void core_init(void) {
     symtab_add_builtin("FullForm", builtin_fullform);
     symtab_add_builtin("InputForm", builtin_inputform);
     symtab_add_builtin("TeXForm", builtin_texform);
+    notation_init();
     symtab_add_builtin("MakeBoxes", builtin_makeboxes);
     symtab_add_builtin("ToBoxes", builtin_toboxes);
     symtab_add_builtin("MakeExpression", builtin_makeexpression);

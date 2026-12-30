@@ -21,6 +21,7 @@
 #include "core.h"
 #include "purefunc.h"
 #include "print.h"
+#include "notation.h"
 #include "boxes.h"
 #include "deriv.h"
 #include "sym_names.h"
@@ -3877,6 +3878,13 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 attrs = pure_function_attributes(head);
             }
             
+            /* An iterator comparison must be read before the body, the
+             * variable or an endpoint can acquire a value. */
+            if ((attrs & ATTR_BOOK_RANGES) && hdef) {
+                Expr* ranged = notation_ranges(e, head->data.symbol.name, false);
+                if (ranged) { expr_free(head); *changed = true; return ranged; }
+            }
+
             /* Mod of an integer polynomial expression (Mod[u q, p],
              * Mod[l^2 - x1 - x2, p], Mod[a^k, m] over integer-valued leaves):
              * one mpz pass instead of a dispatch and an unreduced bignum per
@@ -4596,6 +4604,19 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 return lifted;
             }
             if (la_kind & LA_LIST) {
+#if UP_VALUES
+                /* A tag can accept the whole list before automatic threading.
+                 * Unmarked tags keep their usual per-element dispatch. */
+                if (symtab_up_value_count && !hold_all_complete && !eval_overflow &&
+                    head->type == EXPR_SYMBOL && !is_assignment_primitive(head->data.symbol.name)) {
+                    Expr* up = apply_before_threading(res);
+                    if (up) {
+                        expr_free(res);
+                        *changed = true;
+                        return up;
+                    }
+                }
+#endif
                 /* Trace: threading evaluates the threaded elements internally;
                  * hide those sub-evaluations so x^{1..10} shows as a single
                  * rewrite to {x,x^2,...} rather than a decomposed one. */

@@ -7,6 +7,7 @@
 
 // Print
 
+#include "notation.h"
 #include "ds_ops.h"
 #include "stack_guard.h"
 #include "pvec.h"
@@ -134,7 +135,8 @@ void  mth_out_pop(FILE* prev) { g_print_sink = prev; }
 #define putchar(c)  putc((c), MTH_POUT)
 
 static void print_standard(Expr* e, int parent_prec);
-static void print_after_unary_minus(Expr* e, int parent_prec);
+static int signed_operand_prec(Expr* e, int prec);
+static void print_group_leading_minus(Expr* e, int parent_prec);
 static void print_series_data(Expr* e, int parent_prec);
 static bool print_plus_spliced_series(Expr* e);
 static void print_tex(Expr* e, int parent_prec);
@@ -1627,6 +1629,44 @@ static void print_standard_impl(Expr* e, int parent_prec) {
             }
         }
     }
+    const NotationRule* notation = notation_rules && !g_inputform_depth ? notation_writer(e) : NULL;
+    if (notation) {
+        Expr** a = e->data.function.args;
+        int p = notation->precedence;
+        NotationKind kind = notation->kind;
+        bool parens = p && parent_prec > p;
+        if (parens) printf("(");
+        if (kind == NOTATION_COORDINATE) {
+            printf("%s",notation->token);
+        } else if (kind == NOTATION_SUPERSCRIPT) {
+            char letter = notation->token[0];
+            print_standard(a[0],p+1);
+            printf("^%c",letter);
+        } else if (kind == NOTATION_INFIX || kind == NOTATION_NEIGHBOUR) {
+            /* Formatting the left operand can remove the declaration. */
+            Expr* hold = expr_copy(notation->declaration);
+            const char* token = notation->token;
+            bool space = !strcmp(token," ");
+            print_standard(a[0],p);
+            if (space) printf(" ");
+            else printf(" %s ",token);
+            expr_free(hold);
+            if (space) print_group_leading_minus(a[1],p+1);
+            else print_standard(a[1],p+1);
+        } else if (kind == NOTATION_PREFIX) {
+            printf("%s",notation->token);
+            print_standard(a[0],p);
+        } else {
+            printf("%s",notation->token);
+            for (size_t i = 0; i < e->data.function.arg_count; i++) {
+                if (i) printf(", ");
+                print_standard(a[i],kind == NOTATION_ANGLE ? 3201 : 0);
+            }
+            printf("%s",kind == NOTATION_ANGLE ? ">" : ")");
+        }
+        if (parens) printf(")");
+        return;
+    }
     /* OutputForm (Print, ToString): Style[expr, opts...] is presentation only
      * -- with no front end to style it, it prints as expr. */
     if (g_print_output_form && e->type == EXPR_FUNCTION && e->data.function.arg_count >= 1 &&
@@ -2076,7 +2116,8 @@ static void print_standard_impl(Expr* e, int parent_prec) {
             if (den_count == 0) {
                 for (size_t i = 0; i < num_count; i++) {
                     if (i > 0) printf(" ");
-                    if (i == 0 && flipped_sign) print_after_unary_minus(num_args[i], 4500);
+                    if (i == 0 && flipped_sign)
+                        print_group_leading_minus(num_args[i], signed_operand_prec(num_args[i],4500));
                     else print_standard(num_args[i], 4500);
                 }
             } else {
@@ -2099,7 +2140,7 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                     free(dc);
                 }
                 
-                if (flipped_sign) print_after_unary_minus(num, 5000);
+                if (flipped_sign) print_group_leading_minus(num, 5000);
                 else print_standard(num, 5000);
                 printf("/");
                 /* 5001: the right operand of a left-associative `/` (see the
@@ -2426,7 +2467,8 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                 bool nested_plus = to_print->type == EXPR_FUNCTION &&
                     to_print->data.function.head->type == EXPR_SYMBOL &&
                     to_print->data.function.head->data.symbol.name == SYM_Plus;
-                print_standard(to_print, nested_plus ? 3501 : 3500);
+                int term_prec = nested_plus ? 3501 : 3500;
+                print_standard(to_print, is_negative ? signed_operand_prec(to_print,term_prec) : term_prec);
                 if (t_copy) expr_free(t_copy);
             }
         }
@@ -2743,13 +2785,17 @@ static char* str_capture_finish(StrCapture* c) {
 #endif
 }
 
-/* Print `e`, the factor that follows a unary minus the Times branch has just
- * emitted.  A factor whose own text begins with '-' (a negative number, or a
- * nested Times[-1, ...] in a held form such as Hold[-(-a)]) is parenthesised:
- * written bare, the two signs would join into "--", which reads back as the
- * Decrement operator.  The factor is rendered once into a capture buffer to
- * learn its first character, then copied out. */
-static void print_after_unary_minus(Expr* e, int parent_prec) {
+/* A leading sign belongs to the entire ordered product. Reading -a b
+ * would negate only the first operand before the product is formed. */
+static int signed_operand_prec(Expr* e, int prec) {
+    const NotationRule* r = notation_rules && !g_inputform_depth ? notation_writer(e) : NULL;
+    return r && r->kind == NOTATION_NEIGHBOUR ? r->precedence + 1 : prec;
+}
+
+/* After a unary minus, another minus would form Decrement. After a
+ * space, a leading minus would turn a product into subtraction. Capture
+ * the factor once and group it if its text begins with a minus. */
+static void print_group_leading_minus(Expr* e, int parent_prec) {
     StrCapture* c = str_capture_open();
     if (!c) { print_standard(e, parent_prec); return; }
     FILE* prev = mth_out_push(c->f);
@@ -3809,6 +3855,50 @@ static void print_tex_impl(Expr* e, int parent_prec) {
             expr_free(shown);
             return;
         }
+    }
+    const NotationRule* rule = notation_rules ? notation_writer(e) : NULL;
+    if (rule) {
+        Expr** args = e->data.function.args;
+        if (rule->kind == NOTATION_COORDINATE) {
+            print_tex_text(rule->token);
+            return;
+        }
+        bool angle = rule->kind == NOTATION_ANGLE;
+        if (angle || rule->kind == NOTATION_PAREN) {
+            printf("%s",angle ? "\\langle " : "\\left(");
+            for (size_t i = 0; i < e->data.function.arg_count; i++) {
+                if (i) printf(", ");
+                print_tex(args[i],0);
+            }
+            printf("%s",angle ? "\\rangle" : "\\right)");
+            return;
+        }
+        int prec = rule->precedence;
+        if (parent_prec > prec) printf("\\left(");
+        if (rule->kind == NOTATION_SUPERSCRIPT) {
+            char letter = rule->token[0];
+            print_tex(args[0],prec+1);
+            printf("^{%c}",letter);
+        } else if (rule->kind == NOTATION_PREFIX) {
+            printf("\\nabla");
+            if (!strcmp(rule->token,"∇·")) printf("\\cdot");
+            else if (!strcmp(rule->token,"∇×")) printf("\\times");
+            else if (!strcmp(rule->token,"∇²")) printf("^{2}");
+            printf(" ");
+            print_tex(args[0],prec);
+        } else {
+            Expr* hold = expr_copy(rule->declaration);
+            const char* token = rule->token;
+            print_tex(args[0],prec);
+            if (!strcmp(token,"⊙")) printf(" \\odot ");
+            else if (!strcmp(token," ")) printf("\\,");
+            else if (!strcmp(token,".")) printf(" \\cdot ");
+            else print_tex_text(token);
+            expr_free(hold);
+            print_tex(args[1],prec+1);
+        }
+        if (parent_prec > prec) printf("\\right)");
+        return;
     }
     if (e->data.function.head->type == EXPR_SYMBOL &&
         e->data.function.head->data.symbol.name == SYM_SequenceForm) {

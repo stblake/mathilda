@@ -678,6 +678,7 @@ Rule* symtab_get_up_values(const char* symbol_name);
 // else NULL (same ownership contract as apply_down_values_def). First match
 // across the level-one candidates, left-to-right, wins.
 Expr* apply_up_values(Expr* expr);
+Expr* apply_before_threading(Expr* expr);
 
 // Remove the single UpValue rule on `symbol_name` whose LHS is alpha-equivalent
 // to `lhs`. Backs TagUnset (f /: lhs =.). Returns true iff one was removed.
