@@ -771,6 +771,10 @@ static bool sum_nonfinite(const Expr* e) {
         && e->data.function.head->data.symbol.name == SYM_DirectedInfinity;
 }
 
+/* VerifyConvergence (default True) for the Sum being evaluated; the builtin
+ * sets it from the option and restores it, so a nested Sum sees its own. */
+static bool g_sum_verify_convergence = true;
+
 /*
  * Does a term of Sum[f, {var, imin, imax}] (unit step) sit on a pole?
  *
@@ -782,9 +786,13 @@ static bool sum_nonfinite(const Expr* e) {
  *
  * The integer poles are read off the denominator's linear factors
  * (sum_integer_poles).  For a concrete integer imin:
- *   - a pole p >= imin with imax = Infinity or a concrete imax >= p: the term
- *     there is evaluated (with its Power::infy) and, when it is non-finite,
- *     becomes the value of the sum -- what enumerating the range gives;
+ *   - a pole p >= imin with a concrete imax >= p: the term there is
+ *     evaluated (with its Power::infy) and, when it is non-finite, becomes
+ *     the value of the sum -- what enumerating the range gives;
+ *   - a pole p >= imin with imax = Infinity: a series with an infinite term
+ *     does not converge, so it is held with Sum::div (Sum[1/(k - 3)^2, {k,
+ *     0, Infinity}] was ComplexInfinity, and Sum[1/(k + a)^2, ...] =
+ *     Zeta[2, a] read at a = -3 is a finite number; review W10);
  *   - a pole p >= imin with a symbolic imax: whether the range reaches p
  *     depends on the bound, so the Sum is held, as the reference does.
  * A pole the term itself removes (a finite value at p) is no pole.  A symbolic
@@ -801,6 +809,7 @@ static SumPoleVerdict sum_pole_verdict(Expr* f, Expr* var, Expr* imin, Expr* ima
     bool imax_inf = (imax->type == EXPR_SYMBOL && imax->data.symbol.name == SYM_Infinity)
                  || (imax->type == EXPR_BIGINT && mpz_sgn(imax->data.bigint) > 0);
     bool imax_int = imax->type == EXPR_INTEGER;
+    bool series = imax->type == EXPR_SYMBOL && imax->data.symbol.name == SYM_Infinity;
 
     IterShadow saved = iter_spec_shadow(var);
     Expr* fe = evaluate(f);
@@ -813,9 +822,16 @@ static SumPoleVerdict sum_pole_verdict(Expr* f, Expr* var, Expr* imin, Expr* ima
         if (imax_int && p > imax->data.integer) continue;
         if (!imax_inf && !imax_int) { v = SUM_POLE_HOLD; break; }
         Expr* pe = expr_new_integer(p);
+        if (series) mth_msg_suppress_push();
         Expr* t = sum_subst(fe, var, pe);
+        if (series) mth_msg_suppress_pop();
         expr_free(pe);
-        if (sum_nonfinite(t)) { *value = t; v = SUM_POLE_VALUE; }
+        if (sum_nonfinite(t) && series) {
+            expr_free(t);
+            if (g_sum_verify_convergence) mth_message("Sum", "div", "Sum does not converge.");
+            v = SUM_POLE_HOLD;
+        }
+        else if (sum_nonfinite(t)) { *value = t; v = SUM_POLE_VALUE; }
         else if (t) expr_free(t);
     }
     expr_free(fe);
@@ -823,9 +839,6 @@ static SumPoleVerdict sum_pole_verdict(Expr* f, Expr* var, Expr* imin, Expr* ima
     return v;
 }
 
-/* VerifyConvergence (default True) for the Sum being evaluated; the builtin
- * sets it from the option and restores it, so a nested Sum sees its own. */
-static bool g_sum_verify_convergence = true;
 
 /* A divergent infinite series is held with Sum::div, as the reference does,
  * instead of being handed to a stage that would sum its analytic

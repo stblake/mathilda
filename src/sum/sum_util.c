@@ -17,6 +17,17 @@ Expr* sum_eval(const char* head, Expr** args, size_t n) {
 
 Expr* sum_int(int64_t v) { return expr_new_integer(v); }
 
+bool sum_re_positive(Expr* a) {
+    mth_msg_suppress_push();
+    Expr* r = sum_eval("Refine", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Greater),
+                  (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Re), (Expr*[]){ expr_copy(a) }, 1),
+                             sum_int(0) }, 2) }, 1);
+    mth_msg_suppress_pop();
+    bool yes = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return yes;
+}
+
 Expr* sum_subst(Expr* e, Expr* var, Expr* val) {
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
                     (Expr*[]){ expr_copy(var), expr_copy(val) }, 2);

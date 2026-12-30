@@ -316,9 +316,11 @@ int main(void) {
     check("Head[Sum[1/k^(1/3 + 2 I), {k, 1, Infinity}]]", "Sum");
     /* a base reaching the negative axis breaks the principal-power split */
     check("Head[Sum[1/(1 - 2 k)^(3/2), {k, 1, Infinity}]]", "Sum");
-    /* a term on a pole of a fractional power is the sum's value */
-    check("Quiet[Sum[1/k^(3/2), {k, 0, Infinity}]]", "ComplexInfinity");
-    check("Quiet[Sum[1/(k - 3)^(3/2), {k, 1, Infinity}]]", "ComplexInfinity");
+    /* a term on a pole of a fractional power: a series with an infinite
+     * term does not converge -- held with Sum::div (review W10; it was
+     * ComplexInfinity) */
+    check("Check[Sum[1/k^(3/2), {k, 0, Infinity}], \"div\"]", "\"div\"");
+    check("Head[Quiet[Sum[1/(k - 3)^(3/2), {k, 1, Infinity}]]]", "Sum");
     /* integer orders stay with Sum`Rational's reduced forms */
     check("Sum[1/(2 k + 1)^2, {k, 0, Infinity}] === Pi^2/8", "True");
 
@@ -556,6 +558,22 @@ int main(void) {
     /* review W10: GenerateConditions excludes a pole on the lattice */
     check("Sum[1/(k + a)^2, {k, 0, Infinity}, GenerateConditions -> True]",
           "ConditionalExpression[Zeta[2, a], !(Element[a, Integers] && a <= 0)]");
+    /* plain: the generic value, unconditioned; a numeric pole on the range
+     * is Sum::div (it was ComplexInfinity) */
+    check("Sum[1/(k + a)^2, {k, 0, Infinity}]", "Zeta[2, a]");
+    check("Check[Sum[1/(k - 3)^2, {k, 0, Infinity}], \"div\"]", "\"div\"");
+    check("Head[Quiet[Sum[1/(k - 3)^2, {k, 0, Infinity}]]]", "Sum");
+    check("Quiet[Sum[1/(k - 3)^2, {k, 0, 10}]]", "ComplexInfinity");
+    /* an odd order at a parameter not known to have Re[a] > 0 is written in
+     * digammas: Zeta[3, a] (and LerchPhi[-1, 3, a]) read ((k + a)^2)^(-3/2),
+     * which flips the sign of the terms with k + a < 0 -- Zeta[3, -5/2] is
+     * 16.77, the series 0.0541 */
+    check("Sum[1/(k + a)^3, {k, 0, Infinity}]", "-1/2 PolyGamma[2, a]");
+    check("Abs[N[Sum[1/(k + a)^3, {k, 0, Infinity}] /. a -> -5/2] - 0.054102025820863672] < 10^-12", "True");
+    check("Abs[N[Sum[1/(k + a)^3, {k, 0, Infinity}] /. a -> -3/2 - 2 I] - "
+          "(0.0019346847656488812 - 0.061929059705761236 I)] < 10^-12", "True");
+    check("Abs[N[Sum[(-1)^k/(k + a)^3, {k, 0, Infinity}] /. a -> -5/2] + 15.519272873778658748] < 10^-10", "True");
+    check("Sum[1/(k + 1/2)^3, {k, 0, Infinity}]", "7 Zeta[3]");
     /* review W11: a -Infinity lower bound generates its condition */
     check("Sum[x^k, {k, -Infinity, 0}, GenerateConditions -> True]",
           "ConditionalExpression[1/(1 - 1/x), Abs[x] > 1]");

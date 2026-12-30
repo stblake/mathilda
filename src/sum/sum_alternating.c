@@ -104,6 +104,29 @@ static Expr* alt_term_contribution(Expr* c0, Expr* base, int m, Expr* var, Expr*
     /* (-1)^imin. */
     Expr* sgn = expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ sum_int(-1), expr_copy(imin) }, 2);
+    /* An odd order m >= 3 at an a not known to have Re[a] > 0: LerchPhi[-1,
+     * m, a] is Sum (-1)^j ((j + a)^2)^(-m/2), which flips the sign of every
+     * term with Re[j + a] < 0 (Sum[(-1)^k/(k + a)^3, {k, 0, Infinity}] read
+     * 0.0161 at a = -5/2, where the series is -15.52).  The even/odd split
+     * Sum (-1)^j/(j + a)^m = 2^-m (Sum 1/(i + a/2)^m - Sum 1/(i + (a+1)/2)^m)
+     * in digammas is the series wherever no term is a pole. */
+    if (m >= 3 && m % 2 == 1 && !sum_re_positive(a)) {
+        Expr* half = expr_new_function(expr_new_symbol(SYM_Rational),
+                         (Expr*[]){ sum_int(1), sum_int(2) }, 2);
+        Expr* a1 = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(half), expr_copy(a) }, 2);
+        Expr* a2 = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ half,
+                       expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ a, sum_int(1) }, 2) }, 2);
+        Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                         expr_new_function(expr_new_symbol(SYM_PolyGamma), (Expr*[]){ sum_int(m - 1), a1 }, 2),
+                         expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ sum_int(-1),
+                             expr_new_function(expr_new_symbol(SYM_PolyGamma), (Expr*[]){ sum_int(m - 1), a2 }, 2) }, 2) }, 2);
+        /* (-1)^m/(m-1)! 2^-m = -1/((m-1)! 2^m) for odd m */
+        Expr* scale = sum_eval("Times", (Expr*[]){ sum_int(-1),
+                          sum_eval("Power", (Expr*[]){ sum_eval("Times", (Expr*[]){
+                              sum_eval("Factorial", (Expr*[]){ sum_int(m - 1) }, 1),
+                              sum_eval("Power", (Expr*[]){ sum_int(2), sum_int(m) }, 2) }, 2), sum_int(-1) }, 2) }, 2);
+        return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ c, sgn, scale, diff }, 4);
+    }
     /* LerchPhi[-1, m, a]. */
     Expr* lp = expr_new_function(expr_new_symbol(SYM_LerchPhi),
                    (Expr*[]){ sum_int(-1), sum_int(m), a }, 3);

@@ -155,6 +155,21 @@ static Expr* sr_term_contribution(Expr* c0, Expr* base, int k,
                             (Expr*[]){ pg, eg }, 2);
         contrib = expr_new_function(expr_new_symbol(SYM_Times),
                       (Expr*[]){ sum_int(-1), c, bracket }, 3);
+    } else if (k % 2 == 1 && !sum_re_positive(a)) {
+        /* c (-1)^k PolyGamma[k - 1, a]/(k - 1)! for an odd order at an a not
+         * known to have Re[a] > 0.  Zeta[k, a] there is the convention
+         * Sum ((i + a)^2)^(-k/2), which flips the sign of every term with
+         * Re[i + a] < 0 when k is odd: Sum[1/(i + a)^3, {i, 0, Infinity}] =
+         * Zeta[3, a] read 16.77 at a = -5/2, where the series is 0.0541.  The
+         * digamma form is the series itself wherever no term is a pole (for
+         * an even order the two agree everywhere). */
+        Expr* fact = sum_eval("Factorial", (Expr*[]){ sum_int(k - 1) }, 1);
+        Expr* pg = expr_new_function(expr_new_symbol(SYM_PolyGamma),
+                       (Expr*[]){ sum_int(k - 1), a }, 2);
+        contrib = expr_new_function(expr_new_symbol(SYM_Times),
+                      (Expr*[]){ sum_int(-1), c, pg,
+                                 expr_new_function(expr_new_symbol(SYM_Power),
+                                     (Expr*[]){ fact, sum_int(-1) }, 2) }, 4);
     } else {
         /* c Zeta[k, a] */
         Expr* zeta = expr_new_function(expr_new_symbol(SYM_Zeta),

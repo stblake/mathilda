@@ -80,6 +80,12 @@ Expr* sum_bilateral_closed_form(Expr* f, Expr* var, bool* diverges);
  * there is none. */
 Expr* sum_bilateral_condition(Expr* f, Expr* var);
 
+/* Is Re[a] > 0 decided True (a numeric, or by Refine under $Assumptions)?
+ * Zeta[m, a] and LerchPhi[z, m, a] read Sum ((k + a)^2)^(-m/2), which is the
+ * series Sum (k + a)^(-m) for an odd m only there; elsewhere the stages write
+ * the digamma form, which is the series wherever no term is a pole. */
+bool sum_re_positive(Expr* a);
+
 /* Convenience: integer node. */
 Expr* sum_int(int64_t v);
 
