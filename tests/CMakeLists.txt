@@ -1369,6 +1369,7 @@ set(COMMON_SRC
     ../src/solve/reduce_zerodim.c
     ../src/solve/reduce_ineq.c
     ../src/solve/reduce_realparam.c
+    ../src/solve/reduce_logsum.c
     ../src/solve/reduce_companions.c
     ../src/solve/reduce_trigregion.c
     ../src/numerical_roots/findroot.c

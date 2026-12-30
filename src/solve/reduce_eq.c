@@ -9,6 +9,7 @@
 #include "reduce_eq.h"
 
 #include "eval.h"
+#include "reduce_logsum.h"
 #include "sym_names.h"
 #include "zero_test.h"
 
@@ -1122,6 +1123,14 @@ static Expr* parametric_root_condition(const Expr* poly, const Expr* var,
 
 Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
                                const Expr* dom, const ReduceOpts* opts) {
+    /* A sum of logarithms with parameters over the Complexes: Solve's fused
+     * root is valid only where the principal branches agree, and misses the
+     * solutions where its denominator vanishes; built from first principles
+     * instead (reduce_logsum.h). */
+    if (!dom || (dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Complexes)) {
+        Expr* r = reduce_log_sum(poly, var);
+        if (r) return r;
+    }
     /* Re-enter Solve[poly == 0, var (, dom)]; base args are adopted by the
      * Solve call.  An explicit `dom` (Reals/Complexes) is forwarded so the
      * inverse-function solver produces domain-appropriate solutions and

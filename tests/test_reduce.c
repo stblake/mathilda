@@ -695,9 +695,12 @@ static void test_decline_soundness(void) {
              "Or[Equal[x, -2], Equal[x, -1], Equal[x, 0], Equal[x, 1], Equal[x, 2]]");
     /* (Multivariate nonlinear over Reals and parametric-linear real systems are
      * now solved by the CAD engine -- see test_cad_real.) */
-    /* Free parameter in a univariate real inequality/equation. */
+    /* Free parameter in a univariate real equation: the leading-coefficient
+     * and discriminant case split (reduce_realparam.c).  a == 0 leaves
+     * -1 == 0, so no branch; D = 4 a > 0 gives the two roots. */
     run_test("Reduce[a x^2 == 1, x, Reals]",
-             "Reduce[Equal[Times[a, Power[x, 2]], 1], x, Reals]");
+             "And[Greater[a, 0], Or[Equal[x, Times[-1, Power[a, Rational[-1, 2]]]], "
+             "Equal[x, Power[a, Rational[-1, 2]]]]]");
     /* Invalid variable specification -> Reduce::ivar (stderr) + unevaluated. */
     run_test("Reduce[x == 1, 5]", "Reduce[Equal[x, 1], 5]");
     run_test("Reduce[x == 1, {}]", "Reduce[Equal[x, 1], List[]]");
@@ -1651,13 +1654,29 @@ static void test_cylindrical_decomposition(void) {
  * `cond && var == value` conjuncts.  Log fuses (simp_log_fuse_all in
  * solveinv), Exp gathers / substitutes u = Exp[t]. */
 static void test_transcendental_log_exp(void) {
-    /* Linear log: single solution with the principal-Log strip condition.
-     * The root is written as Solve writes it (v0.6137).  Not the reference's
-     * answer, which splits the x == 0 case off as a disjunction. */
+    /* Linear log, from first principles (reduce_logsum.c).  The principal
+     * strip -Pi < Im[C[1]] <= Pi expected here before was wrong: the fused
+     * Log[2 t/(x + t)] is not Log[2 t] - Log[x + t], whose imaginary part is
+     * Arg[2 t] - Arg[x + t]; at C[1] = 3 I and x = I (2 - E^(3 I))/2 the root
+     * gives a residual of -2 Pi I.  The root holds exactly where the residual
+     * at it vanishes, and only for x != 0, E^C[1] != 2.  On E^C[1] == 2 the
+     * fused equation degenerates: x == 0 is forced, and then
+     * Log[2 t] - Log[t] == Log[2] for every t != 0 (Arg[2 t] == Arg[t]), so
+     * the set is every t != 0 when C[1] == Log[2].  Both were lost.  Checked
+     * against the equation at 48 (x, C[1]) points, at the root and off it. */
     run_test("Reduce[Log[2 t] - Log[x + t] == C[1], t]",
-             "And[Inequality[Times[-1, Pi], Less, Im[C[1]], LessEqual, Pi], "
-             "Equal[t, Times[-1, Power[E, C[1]], "
-                          "Power[Plus[-2, Power[E, C[1]]], -1], x]]]");
+             "Or[And[Unequal[t, 0], Equal[x, 0], Equal[C[1], Log[2]]], "
+             "And[Unequal[x, 0], Unequal[Plus[-2, Power[E, C[1]]], 0], "
+             "Equal[0, Plus[Times[-1, C[1]], "
+                  "Times[-1, Log[Times[-2, Power[Plus[-2, Power[E, C[1]]], -1], x]]], "
+                  "Log[Times[-2, Power[E, C[1]], Power[Plus[-2, Power[E, C[1]]], -1], x]]]], "
+             "Equal[t, Times[-1, Power[E, C[1]], Power[Plus[-2, Power[E, C[1]]], -1], x]]]]");
+    /* a quadratic after exponentiating, no degenerate case */
+    run_test("Reduce[Log[t] - Log[t + 1] == a, t]",
+             "And[Unequal[Plus[-1, Power[E, a]], 0], "
+             "Equal[0, Plus[Times[-1, a], Times[-1, Log[Times[-1, Power[Plus[-1, Power[E, a]], -1]]]], "
+                  "Log[Times[-1, Power[E, a], Power[Plus[-1, Power[E, a]], -1]]]]], "
+             "Equal[t, Times[-1, Power[E, a], Power[Plus[-1, Power[E, a]], -1]]]]");
 
     /* Polynomial in Exp[t]: two 2 Pi I C[1] periodic families. */
     run_test("Reduce[Exp[2 t] - 3 Exp[t] + 2 == 0, t]",

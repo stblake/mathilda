@@ -1512,8 +1512,27 @@ is moot from inside `Reduce`. Genuine `Solve` diagnostics (`Solve::svars`,
   rule-list rendered as an `Or` of `cond && var == value` conjuncts, where
   `cond` is the periodic `Element[C[1], Integers]` family or the principal-`Log`
   strip `-Pi < Im[C[1]] <= Pi`. Examples:
-  `Reduce[Log[2 t] - Log[x + t] == C[1], t] -> -Pi < Im[C[1]] <= Pi && t == E^{C[1]} x/(2 - E^{C[1]})`;
   `Reduce[Exp[2 t] - 3 Exp[t] + 2 == 0, t] -> (C[1] ∈ Integers && t == 2 I C[1] Pi) || (C[1] ∈ Integers && t == Log[2] + 2 I C[1] Pi)`.
+- **A sum of logarithms with parameters** (`src/solve/reduce_logsum.c`), over
+  the Complexes, is not routed through Solve: the fused root
+  (`Log[a] - Log[b] -> Log[a/b]`) holds only where the principal branches add
+  up, and misses the solutions where its denominator vanishes.
+  `Reduce[Log[2 t] - Log[x + t] == C[1], t]` gave
+  `-Pi < Im[C[1]] <= Pi && t == -E^C[1] x/(-2 + E^C[1])` (and then no condition
+  at all, the user's `C[1]` being taken for a generated parameter); both are
+  wrong: at `C[1] = 3 I`, `x = I (2 - E^(3 I))/2` the root leaves a residual
+  `-2 Pi I`, and `x == 0, C[1] == Log[2]` (every `t != 0`) was lost. For
+  `sum k_i Log[u_i] + R` (integer `k_i`, `u_i` rational in `t`, at least two
+  logs), exponentiating is a necessary condition, `prod u_i^k_i == E^-R`; its
+  numerator is reduced by Reduce over the Complexes (every parameter case), and
+  on each branch the equation itself is imposed: at a root, the residual there
+  vanishes (left unsolved, as the reference leaves it) and every `u_i` is
+  finite and non-zero; where `t` is free, the residual with the branch's values
+  must simplify to an expression free of `t`, which must vanish. A factor that
+  never vanishes (`E^C[1]`) is dropped from every condition. Now
+  `(t != 0 && x == 0 && C[1] == Log[2]) || (x != 0 && -2 + E^C[1] != 0 && 0 == -C[1] - Log[-2 x/(-2 + E^C[1])] + Log[-2 E^C[1] x/(-2 + E^C[1])] && t == -E^C[1] x/(-2 + E^C[1]))`,
+  the reference's answer. Checked against the equation at 48 `(x, C[1])`
+  points, at the root and off it.
   The route also runs as a fallback in the reals branch after the sign-diagram
   engines decline, so real-domain log identities such as
   `Reduce[Log[x^2] == 2 Log[-x], x, Reals] -> x < 0` are unaffected, and
