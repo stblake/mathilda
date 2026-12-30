@@ -1939,6 +1939,8 @@ static Expr* builtin_rationalfunctionq(Expr* res) {
 /* a complicated polynomial in the remaining variables.               */
 /* ------------------------------------------------------------------ */
 
+static bool cl_not_polynomial(const Expr* e, const Expr* var);
+
 /* True if `e` is structurally / arithmetically the zero polynomial.   */
 /* Cheap path covers literal 0; expanded path handles `(x-x)`-style    */
 /* cancellations; deep path falls back to coefficient-list inspection. */
@@ -1966,7 +1968,11 @@ static bool is_zero_poly_depth(Expr* e, int depth) {
         Expr** vars = malloc(sizeof(Expr*) * v_cap);
         collect_variables(expanded, &vars, &v_count, &v_cap);
         if (v_count > 0) {
-            if (is_polynomial(expanded, vars, v_count)) {
+            /* A collected kernel such as (1 + x)^n can be a variable of
+             * the joint polynomial but still prevent extraction in x alone.
+             * Decline the zero test before CoefficientList issues ::poly. */
+            if (is_polynomial(expanded, vars, v_count) &&
+                !cl_not_polynomial(expanded, vars[0])) {
                 Expr* var = vars[0];
                 Expr* clist = internal_coefficientlist((Expr*[]){expr_copy(expanded), expr_copy(var)}, 2);
                 if (clist && clist->type == EXPR_FUNCTION &&

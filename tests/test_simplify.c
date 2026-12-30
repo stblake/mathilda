@@ -689,6 +689,14 @@ void test_simplify_algebraic_u_power_extraction(void) {
         "(-1 + x^2)/(x^2)^(3/2)", 0);
 }
 
+/* #310: probing a symbolic power must not expose a radical generator
+ * through CoefficientList::poly or send Check to its failure branch. */
+void test_simplify_fibonacci_symbolic_power(void) {
+    assert_eval_eq("Check[Simplify[FunctionExpand[Fibonacci[n]], "
+                   "Assumptions -> Element[n, Integers]], $Failed]",
+                   "(-(1 - Sqrt[5])^n + (1 + Sqrt[5])^n)/(2^n Sqrt[5])", 0);
+}
+
 /* simp_algebraic works in Q(vars)[g] modulo g^2 = u, so a surd it can only
  * substitute into a NON-polynomial position -- inside a symbolic exponent's
  * base, an exponent, a function argument -- is outside its domain.  It used
@@ -1579,6 +1587,7 @@ int main(void) {
     TEST(test_simplify_algebraic_multi_surd);
     TEST(test_simplify_algebraic_fractional_surd_arg);
     TEST(test_simplify_algebraic_u_power_extraction);
+    TEST(test_simplify_fibonacci_symbolic_power);
     TEST(test_simplify_algebraic_surd_outside_polynomial_context);
 
     TEST(test_simplify_user_quotient_rule_zero);
