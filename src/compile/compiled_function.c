@@ -1092,12 +1092,32 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
                         Expr* lst = ndarray_to_nested_list(r);
                         if (lst) { expr_free(r); r = lst; }
                     } else if (compiled_result_built(cf->prog)) {
-                        /* pack_offer re-sniffs, so it applies the threshold, the
-                         * $AutoArrayPacking switch AND the complex refusal --
-                         * a built complex result stays the folded List the
-                         * evaluator produced. */
-                        Expr* lst = ndarray_to_nested_list(r);
-                        if (lst) { expr_free(r); r = pack_offer(lst); }
+                        /* The producer rule is pack_offer's, applied to the
+                         * buffer directly.  A float64 or int64 buffer is exactly
+                         * what pack_offer builds from the List it would unpack to
+                         * (Reals -> float64, machine Integers -> int64: pack_build's
+                         * leaf classes), so when packing is on and the buffer
+                         * clears the element threshold, the packed answer is this
+                         * buffer with the List presentation -- one field, where
+                         * unpack-then-repack allocated an Expr per element and
+                         * sniffed them back (~100 ns/element, 75% of a compiled
+                         * Table[...] call; review P1.2).  Everything else --
+                         * below the threshold, packing off, a complex buffer (a
+                         * built complex result stays the folded List the
+                         * evaluator produced), a bool buffer -- takes the
+                         * unpack + pack_offer route, which decides it as before. */
+                        NDType dt = r->data.ndarray.dtype;
+                        size_t nel = 1;
+                        for (int q = 0; q < r->data.ndarray.rank; q++)
+                            nel *= (size_t)r->data.ndarray.dims[q];
+                        if ((dt == NDT_FLOAT64 || dt == NDT_INT64) &&
+                            pack_enabled() && nel >= pack_min_elements()) {
+                            r->data.ndarray.present_as = NDA_HEAD_LIST;
+                            pack_g_any_created = true;
+                        } else {
+                            Expr* lst = ndarray_to_nested_list(r);
+                            if (lst) { expr_free(r); r = pack_offer(lst); }
+                        }
                     } else {
                         CfArgKind k = CF_ARG_SCALAR;
                         for (size_t q = 0; q < nargs; q++)

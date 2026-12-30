@@ -658,6 +658,13 @@ static bool vm_range_array_op(const Instr* c, Slot* R) {
                 long long d = R[c->a + (unsigned)i].i;
                 if (d < 0) return false;          /* Table[..., {n}] with n < 0 */
                 dims[i] = (int64_t)d;
+                /* The total, not each axis, is what is bounded: a compiled
+                 * Table used to refuse any axis over 10^6 (a per-dimension
+                 * guard in the emitter), so Table[f[i], {i, 2 10^6}] ran in the
+                 * interpreter at ~4x the per-element cost.  Past A_NEW_MAX_ELEMS
+                 * (or on size_t overflow) the call is abandoned to the
+                 * interpreter, as before. */
+                if (d && n > A_NEW_MAX_ELEMS / (size_t)d) return false;
                 n *= (size_t)d;
             }
             NDType dt = ct_elem_ndt((unsigned)c->imm.i);

@@ -1283,6 +1283,44 @@ static void test_cf_mixed_literal_kernel(void) {
                    "ListCorrelate[{1/4, 1, 0.5}, d]]", "True", 0);
 }
 
+/* A body that BUILDS its array (Table, Range, a Part-assigned local) hands the
+ * buffer back with the packed presentation directly when pack_offer would have
+ * packed it (float64 / int64, at or over the element threshold); before
+ * v0.7623 it was unpacked to one Expr per element and re-sniffed -- ~100 ns
+ * per element, 75% of the call.  The answer must be what the interpreter
+ * builds: same values, same element heads, same packed state, at every size
+ * either side of the threshold; complex and bool keep the old route.  Also: no
+ * 10^6 per-axis cap on Table/Range (the total is bounded in OP_A_NEW). */
+static void test_cf_built_array_presentation(void) {
+    const char* cases[] = {
+        "Table[i 0.5, {i, n}]", "Table[i^2, {i, n}]", "Range[n]",
+        "Table[i + 1. I, {i, n}]", "Table[EvenQ[i], {i, n}]",
+    };
+    const char* sizes[] = { "0", "3", "4", "1000", "2000000" };
+    char buf[512];
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        /* the comparison is vacuous unless the body really compiles */
+        snprintf(buf, sizeof buf,
+                 "Lookup[CompileDiagnostics[{{n, _Integer}}, %s], \"Compiled\"]", cases[i]);
+        assert_eval_eq(buf, "True", 0);
+        for (size_t j = 0; j < sizeof sizes / sizeof *sizes; j++) {
+            snprintf(buf, sizeof buf,
+                     "Module[{c = Compile[{{n, _Integer}}, %s][%s], r = With[{n = %s}, %s]}, "
+                     "{c === r, Developer`PackedArrayQ[c] === Developer`PackedArrayQ[r]}]",
+                     cases[i], sizes[j], sizes[j], cases[i]);
+            assert_eval_eq(buf, "{True, True}", 0);
+        }
+    }
+    assert_eval_eq("Developer`PackedArrayQ[Compile[{{n, _Integer}}, Table[i + j 0.5, {i, n}, {j, n}]][300]]",
+                   "True", 0);
+    /* A Part-assigned local: same values, and packed.  (The interpreter's own
+     * Part assignment drops the packing of a, a separate finding recorded in
+     * docs/design/compile_review_2026-12.md, so only the values are compared.) */
+    assert_eval_eq("Module[{c = Compile[{{n, _Integer}}, Module[{a = Table[0., {n}]}, "
+                   "Do[a[[i]] = i 0.5, {i, n}]; a]][2000000]}, "
+                   "{Developer`PackedArrayQ[c], c === 0.5 Range[2000000]}]", "{True, True}", 0);
+}
+
 /* A real-typed step that goes non-real (Log of a negative) inside a body
  * whose result is a COMPLEX array leaves a NaN entry; the result scan must
  * hand that call to the interpreter, as it does for real arrays and scalars.
@@ -1334,6 +1372,7 @@ int main(void) {
     TEST(test_disasm_uncompiled);
     TEST(test_disasm_callee_program);
     TEST(test_compile_print_builtin);
+    TEST(test_cf_built_array_presentation);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

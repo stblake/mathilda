@@ -146,7 +146,7 @@ int emit_array(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
         for (int j = 0; j < rank; j++) rlo[j] = alloc_temp(c);
         for (int j = 0; j < rank; j++) {
             if (!emit_iter_count(c, &sp[j], rlo[j], rn[j])) return -1;
-            emit_max_guard(c, rn[j], 1000000);
+            /* no per-axis guard: OP_A_NEW bounds the total (A_NEW_MAX_ELEMS) */
         }
 
         Slot el; memset(&el, 0, sizeof el); el.i = (long long)et;
@@ -219,7 +219,9 @@ int emit_array(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
 
         int rn = alloc_temp(c), rlo = alloc_temp(c);
         if (!emit_iter_count(c, &s, rlo, rn)) return -1;
-        emit_max_guard(c, rn, VM_ITER_SAFETY_CAP);
+        /* no length guard: OP_A_NEW bounds the total (A_NEW_MAX_ELEMS).  This
+         * used VM_ITER_SAFETY_CAP, the FixedPoint/NestWhile iteration cap, which
+         * has nothing to do with Range: Range[2 10^6] fell to the interpreter. */
 
         Slot el; memset(&el, 0, sizeof el); el.i = (long long)CT_INT;
         int rout = alloc_arr(c);

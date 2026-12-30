@@ -168,6 +168,9 @@ enum {
  * interpreter declines.  Reaching it emits OP_FAIL, which drops the call to the
  * interpreter — which then gives up in its turn. */
 #define VM_ITER_SAFETY_CAP 1000000LL
+/* Largest array OP_A_NEW allocates (elements, over all axes): 2^28, 2 GiB of
+ * float64.  Beyond it the compiled call fails and the interpreter answers. */
+#define A_NEW_MAX_ELEMS ((size_t)1 << 28)
 
 #define OPLIST \
     X(NOP,   K_NOP)   X(JMP,   K_JMP)  X(JZ,    K_JZ)   X(INC_I, K_INC)   \
