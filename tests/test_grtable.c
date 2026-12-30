@@ -119,6 +119,28 @@ static void test_grtable_exact_values(void) {
                    "Integrate[x/(2 Cosh[x] - 1), {x, 0, Infinity}, Method -> \"GRTable\"]}, _Real]", "True", 0);
 }
 
+/* A divergent integral never gets a table value.  G&R 3.462.12b,
+ * Int_0^oo (a x - b)^m E^(-p x) dx, was transcribed with Abs[Arg[b/a]] < Pi
+ * where the path must avoid the zero x = b/a of a x - b (Abs[Arg[-b/a]] < Pi):
+ * Integrate[E^-x/(x + a), {x, 0, Infinity}, Assumptions -> a < 0] has a
+ * non-integrable pole at x = -a > 0 and returned E^a Gamma[0, a].  The record
+ * carries the corrected condition (tools/gr/cond_fixes.tsv, found by
+ * tools/gr/grvalidate.m), and the run-time check now instantiates a symbolic
+ * answer at a point of the assumptions: a complex value for a real integrand
+ * on a real interval is a decline. */
+static void test_grtable_divergent_parametric(void) {
+    assert_eval_eq("Head[Integrate[E^(-x)/(x + a), {x, 0, Infinity}, Assumptions -> a < 0, "
+                   "Method -> \"GRTable\"]]", "Integrate", 0);
+    assert_eval_eq("Head[Integrate[E^(-x)/(x + a), {x, 0, Infinity}, Assumptions -> a < 0]]",
+                   "Integrate", 0);
+    assert_eval_eq("Head[Integrate[E^(-x) (x - 2)^(-7/3), {x, 0, Infinity}, Method -> \"GRTable\"]]",
+                   "Integrate", 0);
+    /* the convergent side is still served, and right */
+    assert_eval_eq("With[{r = Integrate[E^(-x)/(x + a), {x, 0, Infinity}, Assumptions -> a > 0, "
+                   "Method -> \"GRTable\"]}, Abs[N[r /. a -> 3/7] - NIntegrate[E^(-x)/(x + 3/7), "
+                   "{x, 0, Infinity}]] < 10^-9]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -130,6 +152,7 @@ int main(void) {
     TEST(test_grtable_declines);
     TEST(test_grtable_exact_values);
     TEST(test_grtable_real_line_components);
+    TEST(test_grtable_divergent_parametric);
     printf("All GRTable tests passed.\n");
     return 0;
 }

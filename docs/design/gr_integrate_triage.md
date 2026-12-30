@@ -21,6 +21,7 @@ identities). Transcription contract: `tools/gr/TRANSCRIBE.md`.
 | Integrate corpora (7157 records) | `tools/gr/build_corpus.py` | built in scratch, **not yet in `tests/`** |
 | Book check (book value in place of Integrate) | `build_corpus.py --book` | done: no formula wrong as stated |
 | Condition audit | `tools/gr/condaudit.{m,py}` | first pass done (old script); **re-run pending** |
+| Parameter-point validator | `tools/gr/grvalidate.{m,py}` | 2026-12-30: 3132 records, 161 wrong (8 hand-corrected, 84 restricted, 69 left out); 171 timed out, unchecked |
 | Table engine | `src/internal/GRTable.m` | done |
 | Table records (3745) | `src/internal/GRTables/*.m` via `build_table.py` | committed |
 | Integrate wiring | `src/calculus/integrate.c` (`try_grtable`, `try_grtable_definite`, `METHOD_GRTABLE`) | done; **last stage of both cascades** |
@@ -58,8 +59,13 @@ python3 -I tools/gr/build_corpus.py $S/all_entries.json \
 python3 -I tools/gr/build_table.py \
     --batch $S/ch2_entries.json:$S/ch2_py2r.json,$S/ch34_entries.json:$S/ch34_py3r.json,$S/ch5to17_entries.json:$S/ch5to17_py3r.json \
     --runs $S/run2.jsonl,$S/runB.jsonl,$S/run_logabs.jsonl --names $S/names.txt \
-    --book-wrong tools/gr/audit/condaudit_wrong.tsv --cond-fix tools/gr/cond_fixes.tsv \
+    --book-wrong tools/gr/audit/condaudit_wrong.tsv,tools/gr/audit/grvalidate_wrong.tsv \
+    --cond-fix tools/gr/cond_fixes.tsv,tools/gr/audit/grvalidate.fix \
     --value-fix tools/gr/value_fixes.tsv --out src/internal/GRTables
+
+# parameter-point validation of a built table (definite records with parameters);
+# --fix OUT.fix re-validates each WRONG record under candidate restrictions
+python3 -I tools/gr/grvalidate.py -j 2 > OUT.tsv
 
 # condition audit of a built table (definite records); --ids for a subset
 python3 -I tools/gr/condaudit.py src/internal/GRTables OUT.tsv --jobs 8

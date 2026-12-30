@@ -1,0 +1,88 @@
+# Automatic corrections from tools/gr/grvalidate.m (id<TAB>extra condition), each a
+# restriction to where the record was verified at admissible points against NIntegrate
+# (real parameters, a parameter nonzero, or one positive); conjoined by
+# tools/gr/build_table.py --cond-fix.  Hand derivations are in tools/gr/cond_fixes.tsv.
+GR3.137.3	c != 0
+GR3.156.3	Element[a, Reals] && Element[b, Reals] && Element[u, Reals]
+GR3.159.5	Element[a, Reals] && Element[b, Reals] && Element[u, Reals]
+GR3.162.5	Element[a, Reals] && Element[b, Reals] && Element[u, Reals]
+GR3.163.3	Element[a, Reals] && Element[b, Reals] && Element[u, Reals]
+GR3.169.6	Element[a, Reals] && Element[b, Reals] && Element[u, Reals]
+GR3.172.9	Element[a, Reals] && Element[b, Reals] && Element[u, Reals]
+GR3.261.2	Element[nu, Reals] && Element[t, Reals]
+GR3.263	gamma != 0
+GR3.276.1	Element[a, Reals] && Element[b, Reals] && Element[c, Reals] && Element[p, Reals]
+GR3.322.1	Element[beta, Reals] && Element[gamma, Reals] && Element[u, Reals]
+GR3.323.3	beta > 0
+GR3.326.5	Element[a, Reals] && Element[b, Reals] && Element[beta, Reals] && Element[n, Reals] && Element[u, Reals]
+GR3.336.1	Element[beta, Reals] && Element[nu, Reals]
+GR3.352.2	Element[beta, Reals] && Element[mu, Reals] && Element[u, Reals]
+GR3.352.4	Element[beta, Reals] && Element[mu, Reals]
+GR3.352.6	Element[a, Reals] && Element[mu, Reals]
+GR3.357.1	Element[a, Reals] && Element[mu, Reals]
+GR3.357.3	Element[a, Reals] && Element[mu, Reals]
+GR3.368	beta != 0
+GR3.381.9	Element[beta, Reals] && Element[m, Reals] && Element[n, Reals] && Element[u, Reals]
+GR3.383.10	beta != 0
+GR3.389.5	Element[beta, Reals] && Element[nu, Reals] && Element[p, Reals]
+GR3.419.1	beta != 0
+GR3.423.5	beta != 0
+GR3.435.2	Element[beta, Reals] && Element[mu, Reals]
+GR3.462.13a	Element[a, Reals] && Element[b, Reals] && Element[m, Reals] && Element[p, Reals] && Element[u, Reals]
+GR3.462.18	Element[a, Reals] && Element[b, Reals] && Element[beta, Reals] && Element[j, Reals] && Element[k, Reals]
+GR3.513.3b	Element[a, Reals] && Element[b, Reals] && a > 0 && b > 0
+GR3.513.4e	Element[a, Reals] && Element[c, Reals] && a > 0 && c > 0
+GR3.516.3	mu > 0
+GR3.518.1	mu > 0
+GR3.527.4	Element[a, Reals]
+GR3.545.1	a > 0
+GR3.557.6	Element[a, Reals]
+GR3.765.2	beta > 0
+GR3.768.2	Element[a, Reals] && Element[mu, Reals] && Element[u, Reals]
+GR3.876.8a	Element[b, Reals] && Element[p, Reals] && Element[u, Reals]
+GR3.897.2	b > 0
+GR3.911.6	Element[a, Reals] && Element[beta, Reals]
+GR3.945.3	Element[a, Reals] && Element[b, Reals] && Element[beta, Reals] && Element[gamma, Reals]
+GR3.951.5	Element[b, Reals] && Element[beta, Reals]
+GR3.967.3	Element[a, Reals] && Element[beta, Reals]
+GR3.972.2	gamma != 0
+GR3.981.5	Element[a, Reals] && Element[beta, Reals] && Element[gamma, Reals]
+GR3.983.1a	Element[a, Reals] && Element[b, Reals] && Element[beta, Reals] && Element[c, Reals]
+GR3.983.2	Element[a, Reals] && Element[beta, Reals] && Element[gamma, Reals]
+GR3.984.4	Element[a, Reals] && Element[beta, Reals] && Element[gamma, Reals]
+GR4.119	Element[p, Reals] && Element[q, Reals]
+GR4.122.2	Element[a, Reals] && Element[beta, Reals]
+GR4.132.4	Element[a, Reals] && Element[beta, Reals] && Element[gamma, Reals]
+GR4.132.5	Element[a, Reals] && Element[beta, Reals] && Element[gamma, Reals]
+GR4.226.1a	Element[a, Reals]
+GR4.255.3	p > 0
+GR4.295.30	Element[a, Reals]
+GR4.296.2	Element[a, Reals] && Element[t, Reals]
+GR4.319.3	p > 0
+GR4.326.1	Element[a, Reals] && Element[mu, Reals]
+GR4.326.2	Element[mu, Reals]
+GR4.331.2	Element[mu, Reals]
+GR4.337.1	Element[beta, Reals] && Element[mu, Reals]
+GR4.351.3	Element[mu, Reals]
+GR4.362.2	Element[mu, Reals]
+GR4.373.1	a > 0
+GR4.373.3	a > 0
+GR5.211	Element[beta, Reals] && Element[gamma, Reals] && Element[x, Reals]
+GR6.226.3	Element[mu, Reals]
+GR6.228.2	Element[beta, Reals] && Element[mu, Reals] && Element[nu, Reals]
+GR6.248.2	Element[mu, Reals]
+GR6.252.3a	Element[p, Reals] && Element[q, Reals]
+GR6.294.2	mu > 0
+GR6.512.2b	n != 0
+GR6.522.3a	b > 0
+GR6.531.1	nu > 0
+GR6.536	a != 0
+GR6.571.1b	mu > 0
+GR6.632	a != 0
+GR6.647.1	Element[alpha, Reals] && Element[beta, Reals] && Element[lam, Reals] && Element[mu, Reals]
+GR6.688.1	Element[mu, Reals] && Element[nu, Reals] && Element[x, Reals] && Element[z, Reals]
+GR6.753.4	Element[a, Reals] && Element[b, Reals] && Element[nu, Reals] && Element[s, Reals]
+GR6.941.5b	Element[k, Reals] && Element[kz, Reals] && Element[l, Reals] && Element[m, Reals] && Element[rho, Reals]
+GR6.941.9c	Element[k, Reals] && Element[kz, Reals] && Element[l, Reals] && Element[m, Reals] && Element[rho, Reals]
+GR7.414.1	Element[alpha, Reals] && Element[n, Reals] && Element[y, Reals]
+GR7.624.3b	a != 0

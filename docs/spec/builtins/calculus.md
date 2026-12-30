@@ -8957,8 +8957,35 @@ one); unevaluated when no record matches.
 - **Convention**: `Integrate[1/x, x]` is `Log[x]`, so the book's antiderivative
   `Log[Abs[u]]` is stored as `Log[u]`, integrand and value alike
   (`tools/gr/logconv.py`).
-- **Self-check**: a definite answer with no free symbols is compared with
-  `NIntegrate` (3 s budget).  An antiderivative is differentiated and compared
+- **Parameter-point validation** (`tools/gr/grvalidate.{m,py}`, 2026-12-30).
+  Every definite record with parameters is evaluated at points that satisfy
+  its conditions and compared with `NIntegrate`: real points, complex points,
+  and points near the boundary of the condition. At points that violate a
+  condition, the integral should diverge or differ; agreeing there is only
+  reported. Unlike the condition audit, a quadrature that does not converge
+  is tested for divergence (a non-integrable power and log at an end or a
+  pole; no decay at infinity, measured against the phase growth of an
+  oscillating factor). A real integrand with a complex value also counts
+  as wrong.
+  - It found G&R 3.462.12b, whose transcribed condition admitted the pole of
+    `(a x − b)^m` on the path: `Integrate[E^-x/(x + a), {x, 0, Infinity},
+    Assumptions -> a < 0]` returned `E^a Gamma[0, a]` for a divergent
+    integral.
+  - First pass over 3132 records: 2778 OK, 178 flagged, 171 timed out
+    (unchecked) and 5 with no decidable point.
+  - Of the 178, 161 were wrong:
+    - 8 are corrected by hand in `cond_fixes.tsv`, each with its derivation
+      (3.462.12b, 3.232, 3.245, 3.769.3, 3.423.4, 3.512.1, 4.299.4, 6.512.10);
+    - 84 are restricted to where they were verified, in
+      `audit/grvalidate.fix`: real parameters, a parameter nonzero, or one
+      positive;
+    - 69 are left out, in `audit/grvalidate_wrong.tsv`.
+  - The other 17 were false alarms of an early divergence test.
+  - The table now holds 3676 records.
+- **Self-check**: a definite answer is compared with `NIntegrate` (3 s
+  budget). Since 2026-12-30 a symbolic answer is checked at a generic point
+  of the assumptions and the open conditions; before, it was not checked.
+  A real integrand on a real interval with a complex value is a decline.  An antiderivative is differentiated and compared
   with the integrand, at generic parameter values, at sample points on every
   real component of the integrand's real domain: both signs of `x` and several
   periods (`|x|` from 0.31 to 27.1), a point where the integrand is not real

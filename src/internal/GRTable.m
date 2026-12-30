@@ -45,8 +45,12 @@
    used, because they describe where the book's antiderivative is real.
 
    SELF-CHECK.  Every answer is tested numerically before it is returned:
-     - definite with no free symbol: against a quiet NIntegrate, capped by
-       TimeConstrained.  A converged quadrature that disagrees is a decline.
+     - definite: against a quiet NIntegrate, capped by TimeConstrained, with
+       any free symbol set to a generic point of the call's assumptions and
+       the record's open conditions.  A converged quadrature that disagrees
+       is a decline.  The conditions themselves are validated offline at many
+       admissible points, near their boundary, and at violating points
+       (tools/gr/grvalidate.m).
      - indefinite: D[value, x] == f at sample points over every real
        component of f's real domain (both signs of x, several periods), with
        the remaining symbols set to generic rationals:
@@ -223,13 +227,50 @@ implied[r_, assum_] := Module[{q},
 numVal[e_] := Quiet[N[e]];
 finiteQ[z_] := NumberQ[z] && Abs[z] < 10^300;
 
-defCheck[fq_, x_, lo_, hi_, v_] := Module[{nv, ni},
-  If[!FreeQ[{fq, lo, hi, v} /. x -> 0, s_Symbol /; Context[s] =!= "System`"], Return[True]];
+(* A symbolic answer is checked at a point of the call's assumptions and the
+   record's open conditions (the generic rationals, both signs, then mixed
+   signs): skipping it, as this check once did, served G&R 3.462.12b's
+   E^a Gamma[0, a] for the divergent Integrate[E^-x/(x + a), {x, 0, Infinity}]
+   at a < 0.  The book's conditions themselves are validated offline at many
+   admissible points (tools/gr/grvalidate.m); this run-time point guards the
+   step from a record to a query.  No point, or a quadrature that does not
+   converge, is no verdict. *)
+defCheck[fq_, x_, lo_, hi_, v_, assum_ : True] := Module[{syms, pt},
+  (* a Sum/Product iterator (3.486's n) is bound, not free *)
+  syms = Complement[
+    DeleteDuplicates[Cases[{fq, lo, hi, v} /. x -> 0, s_Symbol /; Context[s] =!= "System`", {0, Infinity}]],
+    Cases[v, (Sum | Product)[_, {j_Symbol, ___}] :> j, {0, Infinity}]];
+  If[syms === {}, Return[defCheckAt[fq, x, lo, hi, v]]];
+  (* every symbol the assumptions name gets a value too *)
+  syms = Union[syms, DeleteCases[Cases[{assum}, s_Symbol /; Context[s] =!= "System`", {0, Infinity}], x]];
+  pt = checkPoint[syms, assum];
+  If[pt === $Failed, True, defCheckAt[fq /. pt, x, lo /. pt, hi /. pt, v /. pt]]];
+defCheckAt[fq_, x_, lo_, hi_, v_] := Module[{nv, ni},
   nv = numVal[v];
   If[!finiteQ[nv], Return[False]];
+  (* a real integrand on a real interval has a real integral, or none *)
+  If[Abs[Im[nv]] > 10^-8 Max[1, Abs[nv]] && realIntegrandQ[fq, x, lo, hi], Return[False]];
   ni = Quiet[Internal`CPUTimeConstrained[Check[NIntegrate[fq, {x, lo, hi}], $Failed], 3, $Failed]];
   If[!finiteQ[ni], Return[True]];
   Abs[ni - nv] <= 10^-5 Max[1, Abs[nv]]];
+(* fq is finite and real at interior sample points of a real interval *)
+realIntegrandQ[fq_, x_, lo_, hi_] := Module[{l = numVal[lo], h = numVal[hi], xs, vs},
+  xs = Which[
+    lo === -Infinity && hi === Infinity, {-253., -61., -7.3, -2.1, -0.37, 0.41, 1.9, 6.7, 59., 247.},
+    lo === -Infinity && finiteQ[h] && Im[h] == 0, h - {0.013, 0.37, 1.3, 4.1, 17., 59., 247.},
+    hi === Infinity && finiteQ[l] && Im[l] == 0, l + {0.013, 0.37, 1.3, 4.1, 17., 59., 247.},
+    finiteQ[l] && finiteQ[h] && Im[l] == 0 && Im[h] == 0, l + (h - l) {0.013, 0.21, 0.5, 0.77, 0.987},
+    True, Return[False]];
+  vs = numVal[fq /. x -> #] & /@ xs;
+  VectorQ[vs, finiteQ] && And @@ (Abs[Im[#]] <= 10^-12 Max[1, Abs[#]] & /@ vs)];
+
+(* the first candidate point at which assum is True (decided without
+   Simplify's search: each candidate is a numeric instance) *)
+checkPoint[syms_, assum_] := Module[{n = Length[syms], g, cands},
+  g = Take[PadRight[generic, n, generic], n] (1 + Range[n]);
+  cands = Join[{g, -g}, Table[ReplacePart[g, j -> -g[[j]]], {j, n}], {g/7, -g/7}];
+  SelectFirst[Thread[syms -> #] & /@ cands,
+    TrueQ[Quiet[Internal`CPUTimeConstrained[Refine[assum /. #], 1, False]]] &, $Failed]];
 
 generic = IntegralTableCheck`Generics;
 
@@ -277,7 +318,7 @@ tryRecord[id_, cq_, gq_, qx_, qlim_, assum_, kind_] :=
       val = Quiet[(cq / (cr /. s)) (ReleaseHold[v] /. s)] /. x -> qx;
       val = cleanBound[val];
       If[kind === "D",
-        If[!defCheck[cq gq, qx, qlim[[1]], qlim[[2]], val], Continue[]];
+        If[!defCheck[cq gq, qx, qlim[[1]], qlim[[2]], val, assum && And @@ st], Continue[]];
         If[st =!= {}, val = ConditionalExpression[val, And @@ st]],
         If[!indefCheck[cq gq, qx, val], Continue[]]];
       out = val; lastScore = principalScore[s]; Break[],
