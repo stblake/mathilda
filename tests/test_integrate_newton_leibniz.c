@@ -702,6 +702,17 @@ static void test_nl_infinite_endpoint_divergence(void) {
                 "1/2");
 }
 
+/* -------------------------------------------------------------------------
+ * A periodic pole family against a symbolic bound (review 2026-12-30, E238):
+ * Tan[x] on {0, b} under 0 < b < Pi/2 has no pole inside; under 2 < b < 3
+ * the pole Pi/2 is inside and the integral diverges.
+ * ---------------------------------------------------------------------- */
+static void test_nl_periodic_poles_symbolic_bound(void) {
+    check_quiet("Integrate[Tan[x], {x, 0, b}, Assumptions -> 0 < b < Pi/2]", "-Log[Cos[b]]");
+    check_eq("Check[Integrate[Tan[x], {x, 0, b}, Assumptions -> 2 < b < 3], \"idiv\"]",
+             "\"idiv\"");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -744,6 +755,7 @@ int main(void) {
     TEST(test_nl_parameter_cases);
     TEST(test_nl_nonreal_parametric_poles);
     TEST(test_nl_infinite_endpoint_divergence);
+    TEST(test_nl_periodic_poles_symbolic_bound);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }

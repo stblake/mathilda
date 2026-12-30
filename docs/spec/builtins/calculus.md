@@ -5634,6 +5634,12 @@ Integrate[1/(49/9 + Log[x]^2), {x, 0, 1}]                         (* 0.152514 *)
   under a 10 s budget. `Integrate[x^(p - 1) Cos[x], {x, 0, Infinity},
   Assumptions -> p > 1]` reports the divergence in under a second; it ran past
   60 s.
+- **A periodic pole family against a symbolic bound.** A root family such as
+  `Pi/2 + C[1] Pi` with a symbolic bound is placed member by member, for
+  `k = -16..16`, using `Refine`. This needs the assumptions to put both bounds
+  inside the window those members span; otherwise the stage declines as before.
+  `Integrate[Tan[x], {x, 0, b}, Assumptions -> 0 < b < Pi/2]` is
+  `-Log[Cos[b]]`. Under `2 < b < 3` the integral diverges (`Integrate::idiv`).
 
 **No `Integrate::nonelem` from a definite integral.** `Integrate::nonelem` says
 that an *antiderivative* is not elementary, so only the indefinite form issues

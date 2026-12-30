@@ -605,10 +605,16 @@ static Expr* nl_subst_param(const Expr* body, const Expr* param, Expr* val) {
  * Element[C, Integers]] that nl_numeric cannot localize.  Enumerate its concrete
  * members strictly inside (a, b) -- needs numeric bounds and a numeric period --
  * and insert each as an interior pole.  Sets undecidable when it cannot. */
+static void nl_enum_periodic_pole_symbolic(const Expr* body, const Expr* param,
+                                           Expr* a, Expr* b, PoleSet* s, Expr* as);
+
 static void nl_enum_periodic_pole(const Expr* body, const Expr* param,
-                                  Expr* a, Expr* b, PoleSet* s) {
+                                  Expr* a, Expr* b, PoleSet* s, Expr* as) {
     double av, bv;
-    if (nl_numeric(a, &av) != 1 || nl_numeric(b, &bv) != 1) { s->undecidable = true; return; }
+    if (nl_numeric(a, &av) != 1 || nl_numeric(b, &bv) != 1) {
+        nl_enum_periodic_pole_symbolic(body, param, a, b, s, as);
+        return;
+    }
     if (bv < av) { double t = av; av = bv; bv = t; }
 
     Expr* base = nl_subst_param(body, param, expr_new_integer(0));
@@ -667,6 +673,49 @@ static bool nl_root_nonreal(Expr* val, Expr* as) {
                                                   expr_copy(as))));
     if (!im) return false;
     return nl_refine_true(mk_fn2("Unequal", im, expr_new_integer(0)), as);
+}
+
+/* A periodic pole family against a symbolic finite bound (Tan[x] on {0, b}
+ * under 0 < b < Pi/2, review E238): the members k = -16..16 bracket the
+ * range when the assumptions prove both bounds strictly between the window's
+ * end members; each member inside the window is then placed against a and b
+ * by Refine (nl_classify_symbolic).  Anything the assumptions do not decide
+ * leaves the set undecidable, as before. */
+static void nl_enum_periodic_pole_symbolic(const Expr* body, const Expr* param,
+                                           Expr* a, Expr* b, PoleSet* s, Expr* as) {
+    const int K = 16;
+    if (!as || is_infinity_sym(a) || is_neg_infinity_form(a) || is_complex_infinity_sym(a) ||
+        is_infinity_sym(b) || is_neg_infinity_form(b) || is_complex_infinity_sym(b)) {
+        s->undecidable = true;
+        return;
+    }
+    Expr* lo = nl_subst_param(body, param, expr_new_integer(-K));
+    Expr* hi = nl_subst_param(body, param, expr_new_integer(K));
+    double lv, hv;
+    bool ok = lo && hi && nl_numeric(lo, &lv) == 1 && nl_numeric(hi, &hv) == 1 && lv != hv;
+    if (ok && lv > hv) { Expr* t = lo; lo = hi; hi = t; }
+    if (ok) {
+        Expr* inside = mk_fn2("And",
+            mk_fn2("And", mk_fn2("Less", expr_copy(lo), expr_copy(a)),
+                          mk_fn2("Less", expr_copy(a), expr_copy(hi))),
+            mk_fn2("And", mk_fn2("Less", expr_copy(lo), expr_copy(b)),
+                          mk_fn2("Less", expr_copy(b), expr_copy(hi))));
+        ok = nl_refine_true(inside, as);
+    }
+    if (lo) expr_free(lo);
+    if (hi) expr_free(hi);
+    if (!ok) { s->undecidable = true; return; }
+    for (int k = -K; k <= K && !s->undecidable; k++) {
+        Expr* m = nl_subst_param(body, param, expr_new_integer(k));
+        double mv;
+        if (!m || nl_numeric(m, &mv) != 1) { if (m) expr_free(m); s->undecidable = true; break; }
+        NLClass c = nl_classify_symbolic(m, a, b, as);
+        if (c == NL_INTERIOR) poleset_insert(s, m, mv);
+        else {
+            expr_free(m);
+            if (c == NL_UNKNOWN) s->undecidable = true;
+        }
+    }
 }
 
 /* Solve[g == 0, x, Reals] and add every real root strictly interior to (a, b)
@@ -730,7 +779,7 @@ static void nl_add_zero_roots(Expr* g, Expr* x, Expr* a, Expr* b, PoleSet* s, Ex
             const Expr* param = nl_integer_param_of(val->data.function.args[1]);
             Expr* body = val->data.function.args[0];
             if (param && !contains_symbol(body, x))
-                nl_enum_periodic_pole(body, param, a, b, s);
+                nl_enum_periodic_pole(body, param, a, b, s, as);
             else
                 s->undecidable = true;
             continue;
