@@ -41,6 +41,7 @@
 #include "../mth_machine_pow.h"    /* mth_powi_machine & co: the one machine Power */
 #include "../mth_machine_elem.h"   /* the one machine elementary function */
 #include "../interp.h"             /* interp_native_eval(_n) — IFN_R / V_IFN */
+#include "../core.h"               /* tc_deadline_passed — the back-edge poll */
 #include <math.h>
 #include <complex.h>
 #include <string.h>
@@ -1221,6 +1222,18 @@ static void vm_run(const Instr* code, size_t n, Slot* R, bool* failed) {
      * and all three are pinned inside the strip loop because they read the loop
      * index, so this cannot be stranded by a hoist. */
     int vlen = VBLOCK;
+    /* Back-edge poll.  Every 1024th taken backward branch (LOOP, a backward
+     * JMP) asks tc_deadline_passed() whether a Ctrl-C, a TimeConstrained
+     * deadline or a MemoryConstrained trip is pending; if so the run fails and
+     * the caller's interpreter fallback starts, whose first evaluation step
+     * turns the request into the ordinary Abort[] / timeout.  Before v0.7633 a
+     * compiled loop never polled: Ctrl-C could only end it by killing the
+     * session (the second Ctrl-C), and on Windows, where TimeConstrained is
+     * cooperative, not even a deadline stopped it (review P1.8c).  Cost: one
+     * increment and a well-predicted branch per back edge. */
+    unsigned backedges = 0;
+    #define VM_BACKEDGE_POLL() \
+        do { if ((++backedges & 1023u) == 0 && tc_deadline_passed()) goto vm_fail; } while (0)
     /* Operands are addressed lazily: an opcode pays only for the registers it
      * actually reads.  Computing all three up front in NEXT() cost three
      * shift-and-adds per instruction where the hottest ops (ADD_R, MUL_R) use
@@ -1271,7 +1284,8 @@ vm_loop:
 #else
     #define IOP(chk) do { if ((chk) && !(c->flags & IF_NOCHK)) goto vm_fail; } while (0); NEXT()
 #endif
-            OP(JMP): pc = c->b; JUMP();
+            OP(JMP): if (c->b <= pc) VM_BACKEDGE_POLL();
+                     pc = c->b; JUMP();
             /* MemoryConstrained: see the OPLIST entry. */
             OP(MC_ENTER): {
                 if (RA.i <= 0 || mc_hsp >= VM_MC_MAX_NEST) goto vm_fail;
@@ -1304,7 +1318,8 @@ vm_loop:
              * reaching there from the initial value takes on the order of 10^18
              * iterations — no terminating run gets close.  The check would
              * otherwise land in the innermost loop of every fused array pass. */
-            OP(LOOP): { RD.i += c->imm.i; if (RD.i < RA.i) { pc = c->b; JUMP(); } } NEXT();
+            OP(LOOP): { RD.i += c->imm.i;
+                        if (RD.i < RA.i) { VM_BACKEDGE_POLL(); pc = c->b; JUMP(); } } NEXT();
             /* Run the strip loop that follows across threads and skip past it;
              * on a decline, fall through and run it right here, serially. */
             OP(APAR): if (vm_par_run((const ParLoop*)c->imm.p, R)) { pc = c->b; JUMP(); }
@@ -2268,6 +2283,7 @@ vm_fail:
     #undef NEXT
     #undef JUMP
     #undef ARROP
+    #undef VM_BACKEDGE_POLL
 }
 long compiled_prec_bits(const CompiledProgram* p) { return p ? p->prec_bits : 0; }
 

@@ -1360,7 +1360,20 @@ static bool numblock_build(NumBlock* b, const Expr* body,
 static bool numprog_run_i64(const NumProg* p, const int64_t* regs,
                             int64_t* stack, int64_t* out);
 
+/* Every 1024th loop step asks whether a Ctrl-C, TimeConstrained deadline or
+ * MemoryConstrained trip is pending (tc_deadline_passed).  A step that says
+ * so fails, the loop bails before any writeback, and the interpreter re-runs
+ * it -- whose first evaluation step raises the Abort[] / timeout.  Before
+ * v0.7633 these loops never polled, so Ctrl-C could not stop a long one short
+ * of killing the session (review P1.8c).  numloop runs on the main thread
+ * only, so one counter serves every loop. */
+static unsigned g_nl_steps = 0;
+static bool nl_stop_requested(void) {
+    return (++g_nl_steps & 1023u) == 0 && tc_deadline_passed();
+}
+
 static bool numblock_step(NumBlock* b, double* stack) {
+    if (nl_stop_requested()) return false;
     if (b->any_int && b->counter_idx >= 0) {
         /* The counter is an integer in every caller; mirror it for the int64
          * statements (past 2^53 its double is no longer exact). */
@@ -1492,6 +1505,7 @@ static bool numblock_seed_i64(const NumBlock* b, int64_t* iregs) {
 /* Run one pass of the block in int64. Returns false (decline) on the first
  * statement that is not exact-integer. */
 static bool numblock_step_i64(const NumBlock* b, int64_t* iregs, int64_t* stack) {
+    if (nl_stop_requested()) return false;
     for (size_t i = 0; i < b->nstmts; i++) {
         int64_t v;
         if (!numprog_run_i64(&b->progs[i], iregs, stack, &v)) return false;
@@ -1624,6 +1638,7 @@ fail:
  * element index, updating buffers in place (element-local, so safe). Returns
  * false on a non-finite result. `elem` is a scratch register file of nvars. */
 static bool numblock_step_array(NumBlock* b, double* elem, double* stack) {
+    if (nl_stop_requested()) return false;
     for (size_t k = 0; k < b->nelem; k++) {
         for (size_t i = 0; i < b->nvars; i++) elem[i] = b->abuf[i][k];
         for (size_t s = 0; s < b->nstmts; s++) {
@@ -1748,6 +1763,7 @@ static bool partloop_build(PartLoop* pl, const Expr* body, const char* counter_n
  * offset. Returns false (bail) on an out-of-range index or a non-finite rhs. */
 static bool partloop_step(PartLoop* pl, int64_t i, double* regs, double* stack,
                           const ArrCtx* ac) {
+    if (nl_stop_requested()) return false;
     regs[0] = (double)i;
     int64_t off = 0;
     for (int k = 0; k < pl->rank; k++) {

@@ -6,6 +6,10 @@
  * evaluates to True, so no fragile decimal-string comparisons are needed;
  * integer and symbolic results are compared by exact printed form. */
 
+/* nanosleep / pthreads (the interrupt test below): before any #include. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "test_utils.h"
 #include "symtab.h"
 #include "core.h"
@@ -1410,6 +1414,45 @@ static void test_cf_cse_does_not_hoist_faulting_branch_code(void) {
                    "{0, 6}", 0);
 }
 
+/* A long compiled loop -- and the automatic numeric loop path -- answers a
+ * Ctrl-C (v0.7633).  Neither polled before, so only a second Ctrl-C (which
+ * exits the session) could stop one.  A timer thread raises the interrupt the
+ * way the REPL's SIGINT handler does; each loop would run for minutes. */
+#if defined(MATHILDA_THREADS) && !defined(_WIN32)
+#include <pthread.h>
+#include <time.h>
+#include "term/term_interrupt.h"
+static void* cf_interrupt_after(void* ms) {
+    struct timespec ts = { 0, (long)(intptr_t)ms * 1000000L };
+    nanosleep(&ts, NULL);
+    mth_interrupt_request();
+    return NULL;
+}
+static void cf_expect_interrupted(const char* src) {
+    pthread_t th;
+    pthread_create(&th, NULL, cf_interrupt_after, (void*)(intptr_t)200);
+    Expr* p = parse_expression(src);
+    Expr* r = evaluate(p);
+    pthread_join(th, NULL);
+    char* str = expr_to_string(r);
+    ASSERT_MSG(strcmp(str, "$Aborted") == 0, "%s: expected $Aborted, got %.80s", src, str);
+    free(str);
+    expr_free(r); expr_free(p);
+    mth_interrupt_clear();
+}
+static void test_cf_loops_answer_interrupt(void) {
+    cf_expect_interrupted("Module[{cf = Compile[{{n, _Integer}}, Module[{s = 0.}, Do[s += Sin[i 1.], {i, n}]; s]]}, "
+                          "cf[10^14]]");
+    cf_expect_interrupted("Module[{cf = Compile[{}, Module[{s = 0.}, While[s > -1., s += 1.]; s]]}, cf[]]");
+    cf_expect_interrupted("Module[{s = 0.}, Do[s = s + Sin[i 1.], {i, 10^14}]; s]");      /* numloop */
+    cf_expect_interrupted("Module[{s = 0.}, While[s > -1., s = s + 1.]; s]");             /* numloop */
+    /* and afterwards everything works as before */
+    assert_eval_eq("Compile[{{n, _Integer}}, Module[{s = 0}, Do[s += i, {i, n}]; s]][100]", "5050", 0);
+}
+#else
+static void test_cf_loops_answer_interrupt(void) { }
+#endif
+
 /* A real-typed step that goes non-real (Log of a negative) inside a body
  * whose result is a COMPLEX array leaves a NaN entry; the result scan must
  * hand that call to the interpreter, as it does for real arrays and scalars.
@@ -1466,6 +1509,7 @@ int main(void) {
     TEST(test_cf_inline_global_callee);
     TEST(test_cf_total_bit_matches);
     TEST(test_cf_cse_does_not_hoist_faulting_branch_code);
+    TEST(test_cf_loops_answer_interrupt);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;
