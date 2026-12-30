@@ -313,8 +313,10 @@ static void test_reduce_parametric(void) {
              "a - x != 0");
     run_test("Reduce[x^2 == a^2 && x != a, x]",
              "x == -a && a != 0");
+    /* 1 + Sqrt[a] never vanishes (Sqrt is principal); -1 + Sqrt[a] only at
+     * a == 1: the conditions in solved form */
     run_test("Reduce[a x^2 == 1 && x != 1, x]",
-             "a != 0 && x == -(1/Sqrt[a]) && 1 + Sqrt[a] != 0 || a != 0 && x == 1/Sqrt[a] && -1 + Sqrt[a] != 0");
+             "a != 0 && x == -(1/Sqrt[a]) || a != 0 && x == 1/Sqrt[a] && -1 + a != 0");
     run_test("Reduce[x != 0 && x^2 == a && a != 0, x]",
              "x == -Sqrt[a] && a != 0 || x == Sqrt[a] && a != 0");
     run_test("Reduce[x^2 == a && x != 1, {x, a}]",
@@ -441,6 +443,122 @@ static void test_nsolve_findinstance(void) {
              "True");
 }
 
+/* Radical, Log and inverse-trig inequations.  Over the default domain an
+ * equation or inequation is a statement about complex values: Sqrt[a] != 0
+ * holds at a = -1 (Sqrt[-1] = I), so it is a != 0, not a > 0.  Only what
+ * appears algebraically in an ordering inequality is real (Sqrt[a] != 0 &&
+ * a < 5).  Over the Reals every value must be real, and a principal power
+ * with a non-integer exponent is not real at a negative base (odd roots
+ * included).  Checked on a grid of complex (default domain) and real points. */
+static void test_reduce_radical_inequations(void) {
+    run_test("Reduce[Sqrt[a] != 0, a]",
+             "a != 0");
+    run_test("Reduce[Sqrt[a] != 0, a, Reals]",
+             "a > 0");
+    run_test("Reduce[Sqrt[a] == 0, a]",
+             "a == 0");
+    run_test("Reduce[a^(1/3) != 0, a]",
+             "a != 0");
+    run_test("Reduce[a^(1/3) != 0, a, Reals]",
+             "a > 0");
+    run_test("Reduce[a^(1/3) > 0, a, Reals]",
+             "a > 0");
+    run_test("Reduce[a^(2/3) != 1, a, Reals]",
+             "0 <= a < 1 || a > 1");
+    run_test("Reduce[Log[a] != 0, a]",
+             "-1 + a != 0");
+    run_test("Reduce[Log[a] != 0, a, Reals]",
+             "0 < a < 1 || a > 1");
+    run_test("Reduce[Sqrt[a - 1] != 0, a]",
+             "-1 + a != 0");
+    run_test("Reduce[Sqrt[a^2 - 1] != 0, a]",
+             "(-1 + a)*(1 + a) != 0");
+    run_test("Reduce[Sqrt[a] != 1, a]",
+             "-1 + a != 0");
+    run_test("Reduce[Sqrt[a] != -1, a]",
+             "True");
+    run_test("Reduce[Sqrt[a] != 1, a, Reals]",
+             "0 <= a < 1 || a > 1");
+    run_test("Reduce[Log[x] != 1, x]",
+             "-E + x != 0");
+    run_test("Reduce[ArcSin[a] != 0, a]",
+             "a != 0");
+    run_test("Reduce[Sqrt[a] == I && a != 2, a]",
+             "a == -1");
+    run_test("Reduce[Sqrt[x] != 2 && x != 3, x]",
+             "(-4 + x)*(-3 + x) != 0");
+    run_test("Reduce[Sqrt[a] != 0 || a == 0, a]",
+             "True");
+    run_test("Reduce[Sqrt[a] != 0 && a < 5, a]",
+             "a < 0 || 0 < a < 5");
+    run_test("Reduce[Log[a] != 0 && a < 5, a]",
+             "a < 1 || 1 < a < 5");
+    run_test("Reduce[Sqrt[x] != y, {x, y}]",
+             "Sqrt[x] - y != 0");
+    run_test("Reduce[{x^2 == a, Sqrt[x] != 0}, x, Reals]",
+             "a > 0 && x == Sqrt[a]");
+}
+
+/* One polynomial equation with real parameters over the Reals: the
+ * leading-coefficient and discriminant case split, and a cylindrical
+ * decomposition in one parameter for degree three and more; inequations and
+ * inequalities imposed on every branch.  Each answer checked at every point
+ * of a parameter grid against the parameter-free Reduce of the specialised
+ * statement. */
+static void test_reduce_real_parametric(void) {
+    run_test("Reduce[a x == b, x, Reals]",
+             "a != 0 && x == b/a || b == 0 && a == 0");
+    run_test("Reduce[{a x == b, x != 0}, x, Reals]",
+             "a != 0 && x == b/a && b != 0 || b == 0 && a == 0 && x != 0");
+    run_test("Reduce[{a x == b, x > 0}, x, Reals]",
+             "(a < 0 && b < 0 || a > 0 && b > 0) && x == b/a || b == 0 && a == 0 && x > 0");
+    run_test("Reduce[x^2 + b x + c == 0, x, Reals]",
+             "(c < 0 || c >= 0 && (b < -2*Sqrt[c] || b > 2*Sqrt[c])) && (x == (-b - Sqrt[b^2 - 4*c])/2 || x == (-b + Sqrt[b^2 - 4*c])/2) || c >= 0 && (b == -2*Sqrt[c] || b == 2*Sqrt[c]) && x == -1/2*b");
+    run_test("Reduce[a x^2 + x + 1 == 0, x, Reals]",
+             "(a < 0 || 0 < a < 1/4) && (x == (-1 - Sqrt[1 - 4*a])/(2*a) || x == (-1 + Sqrt[1 - 4*a])/(2*a)) || a == 1/4 && x == -2 || a == 0 && x == -1");
+    run_test("Reduce[a x^3 + x + 1 == 0, x, Reals]",
+             "a < -4/27 && x == Root[1 + #1 + a*#1^3 &, 1] || a == -4/27 && (x == -3/2 || x == 3) || -4/27 < a < 0 && (x == Root[1 + #1 + a*#1^3 &, 1] || x == Root[1 + #1 + a*#1^3 &, 2] || x == Root[1 + #1 + a*#1^3 &, 3]) || a == 0 && x == -1 || a > 0 && x == Root[1 + #1 + a*#1^3 &, 1]");
+    run_test("Reduce[x^3 - 3 x + a == 0, x, Reals]",
+             "a < -2 && x == Root[a - 3*#1 + #1^3 &, 1] || a == -2 && (x == -1 || x == 2) || -2 < a < 2 && (x == Root[a - 3*#1 + #1^3 &, 1] || x == Root[a - 3*#1 + #1^3 &, 2] || x == Root[a - 3*#1 + #1^3 &, 3]) || a == 2 && (x == -2 || x == 1) || a > 2 && x == Root[a - 3*#1 + #1^3 &, 1]");
+    run_test("Reduce[x/a == 1, x, Reals]",
+             "a != 0 && x == a");
+    run_test("Reduce[a^2 x == a, x, Reals]",
+             "a != 0 && x == a^(-1) || a == 0");
+    run_test("Reduce[a (x - 1) (x - 2) == 0, x, Reals]",
+             "a == 0 || x == 2 || x == 1");
+    run_test("Reduce[{x^2 == a, x != b}, x, Reals]",
+             "a > 0 && (b < -Sqrt[a] || b > -Sqrt[a]) && x == -Sqrt[a] || a > 0 && (b < Sqrt[a] || b > Sqrt[a]) && x == Sqrt[a] || a == 0 && x == 0 && b != 0");
+    run_test("Reduce[{a x^2 == 1, x > 1/2}, x, Reals]",
+             "0 < a < 4 && x == 1/Sqrt[a]");
+}
+
+/* Inequations under Modulus -> p: every solution is a residue tuple, so the
+ * inequation is decided exactly mod p; a rational coefficient is read through
+ * its modular inverse, and one whose denominator is not a unit mod p leaves
+ * Solve unevaluated. */
+static void test_modulus_inequations(void) {
+    run_test("Solve[{x^2 == 1, x != 1}, x, Modulus -> 5]",
+             "{{x -> 4}}");
+    run_test("Reduce[{x^2 == 1, x != 1}, x, Modulus -> 5]",
+             "x == 4");
+    run_test("Solve[x != 1, x, Modulus -> 5]",
+             "{{x -> 0}, {x -> 2}, {x -> 3}, {x -> 4}}");
+    run_test("Reduce[{x + y == 1, x != y}, {x, y}, Modulus -> 3]",
+             "x == 0 && y == 1 || x == 1 && y == 0");
+    run_test("Solve[{x^2 + y^2 == 1, x != 0, y != 0}, {x, y}, Modulus -> 7]",
+             "{{x -> 2, y -> 2}, {x -> 2, y -> 5}, {x -> 5, y -> 2}, {x -> 5, y -> 5}}");
+    run_test("Solve[{x^2 == 1, x != 1/2}, x, Modulus -> 5]",
+             "{{x -> 1}, {x -> 4}}");
+    run_test("Solve[x == 1/2, x, Modulus -> 5]",
+             "{{x -> 3}}");
+    run_test("Solve[x^2 == 1/4, x, Modulus -> 5]",
+             "{{x -> 2}, {x -> 3}}");
+    run_test("Solve[{x^2 == 1, x != 1/5}, x, Modulus -> 5]",
+             "Solve[{x^2 == 1, x != 1/5}, x, Modulus -> 5]");
+    run_test("Solve[x^3 == x && x != 0, x, Modulus -> 6]",
+             "{{x -> 1}, {x -> 2}, {x -> 3}, {x -> 4}, {x -> 5}}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -456,6 +574,9 @@ int main(void) {
     TEST(test_reduce_complexes);
     TEST(test_reduce_reals_integers);
     TEST(test_nsolve_findinstance);
+    TEST(test_reduce_radical_inequations);
+    TEST(test_reduce_real_parametric);
+    TEST(test_modulus_inequations);
     printf("All inequation tests passed.\n");
     return 0;
 }

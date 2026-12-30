@@ -178,7 +178,7 @@ dropped cases.
   (it was `{{x -> 0}}`, which lost the `y == 0` component), so
   `Solve[x y == 0 && x != 0, {x, y}]` is `{{y -> 0}}`.
 
-The corpus `tests/test_solve_inequations.c` (173 cases across Solve, Reduce,
+The corpus `tests/test_solve_inequations.c` (218 cases across Solve, Reduce,
 NSolve and FindInstance) pins all of this.
 
 **Audit wave 4.** A disjunction is solved disjunct by disjunct (`Solve[x == 1 || x == 2, x]`); a branch whose domain condition is False contributes nothing (`Solve[ArcSin[x] == 2, x]` is `{}`); over the reals a sum of even-power monomials of one sign vanishes only where every monomial does (`Solve[x^2 + y^2 == 0, {x, y}, Reals]` is `{{x -> 0, y -> 0}}`).
@@ -503,9 +503,23 @@ Attempts to solve an equation or system of equations for one or more variables.
   enumeration (`src/solvemod.c`), returning `{{x -> r}, ...}` with `r`
   ascending in `[0, p)`: `Solve[x^2 == 2, x, Modulus -> 7]` -> `{{x -> 3},
   {x -> 4}}`, `Solve[3 x == 1, x, Modulus -> 7]` -> `{{x -> 5}}`.  Supported
-  for `2 <= p <= 100000` (prime or composite; rational coefficients handled
-  via modular inverse).  Non-polynomial equations and out-of-range moduli leave
+  for `2 <= p <= 100000` (prime or composite).  A rational coefficient is read
+  through its modular inverse: the residual vanishes mod p where its numerator
+  does when the common denominator is a unit mod p (`Solve[x == 1/2, x,
+  Modulus -> 5]` is `{{x -> 3}}`; it was `{}`, because `Mod` of a Rational is not
+  a residue), and a denominator that is not a unit (`1/5` mod 5) leaves Solve
+  unevaluated.  Non-polynomial equations and out-of-range moduli leave
   `Solve` unevaluated -- the option is never silently ignored.
+- **Modular inequations.** An inequation (or several equations in one
+  variable) beside the equations under `Modulus -> p`: every solution is a
+  tuple of residues, so `u != v` is decided exactly by `Mod`.  The equations are
+  solved alone (one variable: every residue is tested against every atom; no
+  equation: every residue tuple, up to 200000) and the solutions where an
+  inequation fails are dropped.  `Solve[{x^2 == 1, x != 1}, x, Modulus -> 5]`
+  is `{{x -> 4}}`, `Solve[x != 1, x, Modulus -> 5]` lists `0, 2, 3, 4`,
+  `Solve[{x^2 + y^2 == 1, x != 0, y != 0}, {x, y}, Modulus -> 7]` the four
+  points; Reduce reformats the same answer (`x == 4`).  These stayed
+  unevaluated.
 - **Modular systems.** `Solve[{system}, {vars}, Modulus -> p]` with **prime** `p`
   solves a polynomial system over the finite field `GF(p)`: a finite-field
   Gröbner basis (`src/poly/gbmod.c`) is computed and its lex triangular form is
@@ -1334,9 +1348,80 @@ the Integers where possible. An inequation `p/q != 0` contributes `p != 0` and
   `Reduce[Sin[x] == 0 && x != 0, x]` keeps `x == Pi + 2 Pi C[1]` and adds
   `C[1] != 0` to `x == 2 Pi C[1]`.
 - Over the Reals, the same engine runs after the sign diagrams and the CAD, with
-  nested Reduce calls over the Reals. A parametric equation over the Reals that
-  the nested Reduce declines (`Reduce[a x == b, x, Reals]`) still leaves the
-  statement unevaluated.
+  nested Reduce calls over the Reals. An ordering inequality beside the
+  equations is imposed the same way: on each branch it is substituted
+  (`x > 0` on `x == b/a` is `b/a > 0`) and reduced, with the branch's other
+  conditions, by a nested Reduce over the Reals in their symbols, parameters
+  first: `Reduce[{a x == b, x > 0}, x, Reals]` is
+  `(a < 0 && b < 0 || a > 0 && b > 0) && x == b/a || b == 0 && a == 0 && x > 0`.
+  Every value must be real there, so an inequation whose substituted value holds
+  a radical or a Log of a symbol is decided the same way rather than by its
+  numerator (`Reduce[{x^2 == a, Sqrt[x] != 0}, x, Reals]` is
+  `a > 0 && x == Sqrt[a]`; it kept the branch `x == -Sqrt[a]`, where `Sqrt[x]` is
+  not real).
+
+**One polynomial equation with real parameters (`src/solve/reduce_realparam.c`).**
+`Reduce[p == 0, x, Reals]` with `p` a polynomial in `x` whose coefficients are
+polynomials in symbolic parameters stayed unevaluated (`Reduce[a x == b, x,
+Reals]`), and so did every statement built on it (`{a x == b, x != 0}`). Over the
+Reals every symbol is real, and the answer is a case split on the parameters:
+
+- Degree at most two, any number of parameters: the leading-coefficient case
+  tree (`c_n == ... == c_{k+1} == 0 && c_k != 0`, stopping at a coefficient that
+  is a non-zero number), with the discriminant split at degree two (two roots
+  `(-c1 ± Sqrt[D])/(2 c2)` where `D > 0`, one where `D == 0`). The conditions of
+  each branch are reduced over the parameters by a nested Reduce over the Reals
+  (kept as they are when it declines), and a parameter the condition pins is
+  substituted into the roots. `Reduce[a x == b, x, Reals]` is
+  `a != 0 && x == b/a || b == 0 && a == 0`;
+  `Reduce[a x^2 + x + 1 == 0, x, Reals]` is
+  `(a < 0 || 0 < a < 1/4) && (x == (-1 - Sqrt[1 - 4 a])/(2 a) || x == (-1 + Sqrt[1 - 4 a])/(2 a)) || a == 1/4 && x == -2 || a == 0 && x == -1`.
+- Degree three and more, one parameter: a cylindrical decomposition of the
+  `(a, x)` plane. The number of real roots is constant between consecutive real
+  roots of `c_n(a) Discriminant[p, x](a)`; on each such interval it is counted
+  (`CountRoots`) at an exact rational sample, and the roots are
+  `Root[p, 1], ..., Root[p, m]` (real roots come first in `Root`'s order); at each
+  critical value the equation is specialised and reduced.
+  `Reduce[a x^3 + x + 1 == 0, x, Reals]` is
+  `a < -4/27 && x == Root[1 + #1 + a #1^3 &, 1] || a == -4/27 && (x == -3/2 || x == 3) || -4/27 < a < 0 && (x == Root[..., 1] || x == Root[..., 2] || x == Root[..., 3]) || a == 0 && x == -1 || a > 0 && x == Root[..., 1]`,
+  as in the reference.
+- A product is the union of its factors' solutions, a parameter factor
+  contributing its vanishing (`Reduce[a (x - 1) (x - 2) == 0, x, Reals]` is
+  `a == 0 || x == 2 || x == 1`); a denominator free of `x` adds its
+  non-vanishing (`Reduce[x/a == 1, x, Reals]` is `a != 0 && x == a`).
+- Degree three and more with several parameters, a coefficient that is not a
+  polynomial in the parameters, or several equations decline.
+
+Every answer was checked at every point of a parameter grid against the
+parameter-free Reduce of the specialised statement.
+
+**Radical, Log and inverse-trig inequations.** Over the default domain an
+equation or inequation is a statement about complex values; only what appears
+algebraically in an ordering inequality is real. `Reduce[Sqrt[a] != 0, a]` gave
+`a > 0`: a statement holding `Sqrt`, `Log`, a fractional power or a bounded
+inverse trig function of the variable was routed to the real sign diagrams,
+which impose real values (`Sqrt[-1] = I != 0`, so `a = -1` belongs to the set).
+An And / Or of equations and inequations with no ordering inequality now takes
+the Complexes path, as with an explicit `Complexes` domain, in one variable or
+several (`Reduce[Sqrt[x] != y, {x, y}]` is `Sqrt[x] - y != 0`); in one variable
+each such atom is replaced by its exact solved form over the Complexes
+(the complement of `Reduce[lhs == rhs, x, Complexes]` for an inequation, when that
+is finitely many points), also beside an ordering inequality:
+
+- `Reduce[Sqrt[a] != 0, a]` is `a != 0`, `Reduce[Sqrt[a] != 1, a]` is
+  `-1 + a != 0`, `Reduce[Sqrt[a] != -1, a]` is `True` (principal `Sqrt`),
+  `Reduce[Log[a] != 0, a]` is `-1 + a != 0`, `Reduce[Log[x] != 1, x]` is
+  `-E + x != 0`, `Reduce[Sqrt[a] == I && a != 2, a]` is `a == -1` (it was `False`);
+- `Reduce[Sqrt[a] != 0 && a < 5, a]` is `a < 0 || 0 < a < 5` (it was
+  `0 < a < 5`), `Reduce[Log[a] != 0 && a < 5, a]` is `a < 1 || 1 < a < 5`;
+- over the Reals the values must be real: `Reduce[Sqrt[a] != 0, a, Reals]` is
+  `a > 0`, and a principal power with a non-integer exponent is not real at a
+  negative base, odd roots included (`(-8)^(1/3)` is `1 + I Sqrt[3]`; the real
+  root is `Surd`): `Reduce[a^(1/3) != 0, a, Reals]` is `a > 0` (it was `a != 0`),
+  `Reduce[a^(2/3) != 1, a, Reals]` is `0 <= a < 1 || a > 1`, and
+  `Reduce[a^(1/3) > 0, a, Reals]` is `a > 0` (it was unevaluated).
+
+Each answer was checked at a grid of complex and real points.
 
 **Boolean combinations over the Complexes (2026-11-28; `src/solve/reduce_cxbool.c`).** A statement built with `And`, `Or`, `Not`, `Implies`, `Xor`, `Xnor`, `Equivalent`, `Nand`, `Nor` from univariate polynomial equations and inequations with exact numeric coefficients is decided by one algorithm. The squarefree parts of the atoms `p_i = lhs - rhs` are refined into a gcd-free basis `b_1, ..., b_m` (pairwise coprime, the gcd taken over the coefficient field, `Extension -> Automatic`; the power of the variable splits off as in a squarefree factorization). All roots of one `b_j` give every atom the same truth value (`p_i(r) == 0` iff `b_j` divides `p_i`). The formula is evaluated on each `b_j` and at a generic point. A generically false formula is the disjunction of `x == r` over the roots of the `b_j` where it holds, in canonical order. A generically true one is the generic set minus the roots where it fails, spelled `b_j1 b_j2 ... != 0` (monic, cleared of integer denominators). When a coefficient is not algebraic (`E`, `Pi`, `Log[2]`), the gcd treats it as an indeterminate, so each coprimality verdict is certified by a nonzero resultant; an undecided one declines.
 - `Reduce[x != 0 && x != 1, x]` is `(-1 + x) x != 0`; `Reduce[x != 0 || x == 0, x]` is `True`; `Reduce[x^2 == 1 && x != 1, x]` is `x == -1`; `Reduce[x^2 - 1 != 0 && x^3 - 1 != 0, x]` is `(-1 + x) (1 + x) (1 + x + x^2) != 0`; `Reduce[x^2 + 1 != 0 && x != I, x]` is `(-I + x) (I + x) != 0`; `Reduce[Xor[x == 1, x^2 == 1], x]` is `x == -1`; `Reduce[x == 2 || x == I || x == -1 || x == 1/2, x]` is `x == -1 || x == I || x == 1/2 || x == 2`.

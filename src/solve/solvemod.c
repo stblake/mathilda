@@ -61,9 +61,9 @@ static Expr* single_var(Expr* vars) {
     return NULL;
 }
 
-/* Is `residual mod p` the integer 0 when `var -> r` is substituted?
- * internal_mod handles rational coefficients (via modular inverse), so a
- * residual like x/3 - 1 is reduced correctly. */
+/* Is `residual mod p` the integer 0 when `var -> r` is substituted?  The
+ * residual has integer coefficients (mod_clear_denominator clears a
+ * rational one first: Mod of a Rational is not a residue). */
 static bool root_mod_p(Expr* residual, Expr* var, int64_t r, int64_t p) {
     Expr* rule = mk_rule(expr_copy(var), mk_int(r));
     Expr* sub = eval_and_free(internal_replace_all(
@@ -74,6 +74,27 @@ static bool root_mod_p(Expr* residual, Expr* var, int64_t r, int64_t p) {
                     && modded->data.integer == 0);
     if (modded) expr_free(modded);
     return is_zero;
+}
+
+/* The numerator of `residual` (owned) when its denominator is an integer
+ * that is a unit mod p, so that the residual vanishes mod p exactly where
+ * the numerator does: x - 1/2 mod 5 is 2 x - 1 (x == 3).  NULL when the
+ * denominator is divisible by a prime factor of p (1/5 is not defined mod 5)
+ * or is not an integer. */
+static Expr* mod_clear_denominator(const Expr* residual, int64_t p) {
+    Expr* tog = eval_and_free(expr_new_function(mk_sym("Together"),
+                                                (Expr*[]){ expr_copy((Expr*)residual) }, 1));
+    Expr* den = eval_and_free(expr_new_function(mk_sym("Denominator"), (Expr*[]){ expr_copy(tog) }, 1));
+    Expr* num = NULL;
+    if (den->type == EXPR_INTEGER) {
+        Expr* g = eval_and_free(mk_fn2("GCD", expr_copy(den), mk_int(p)));
+        if (g->type == EXPR_INTEGER && g->data.integer == 1)
+            num = eval_and_free(expr_new_function(mk_sym("Numerator"), (Expr*[]){ expr_copy(tog) }, 1));
+        expr_free(g);
+    }
+    expr_free(den);
+    expr_free(tog);
+    return num;
 }
 
 /* ------------------------------------------------------------------ *
@@ -290,6 +311,158 @@ static Expr* solvemod_solve_system(Expr* equations, Expr* vars, int64_t p) {
     return result;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Inequations beside the equations: Solve[{x^2 == 1, x != 1}, x,     *
+ *  Modulus -> 5].  Over Z/pZ every solution is a tuple of residues,   *
+ *  so whether u - v vanishes there is decided exactly by Mod.         *
+ * ------------------------------------------------------------------ */
+
+static bool is_head_sym(const Expr* e, const char* name) {
+    return e && e->type == EXPR_FUNCTION
+        && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == name;
+}
+
+/* Gather the atoms of a List / And of relations: equations into eqs[],
+ * inequations (an Unequal of k >= 2 arguments means pairwise distinct) into
+ * nes[] as residual pairs.  Borrowed pointers for eqs; nes holds owned
+ * Unequal[u, v].  False on any other conjunct. */
+static bool modineq_split(Expr* e, Expr*** eqs, int* neq, Expr*** nes, int* nne, int* cap) {
+    if (is_head_sym(e, SYM_And) || is_head_sym(e, SYM_List)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!modineq_split(e->data.function.args[i], eqs, neq, nes, nne, cap)) return false;
+        return true;
+    }
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (*neq + *nne + (int)e->data.function.arg_count * (int)e->data.function.arg_count >= *cap) {
+        *cap = 2 * (*cap + (int)e->data.function.arg_count * (int)e->data.function.arg_count) + 8;
+        *eqs = (Expr**)realloc(*eqs, sizeof(Expr*) * (size_t)*cap);
+        *nes = (Expr**)realloc(*nes, sizeof(Expr*) * (size_t)*cap);
+    }
+    if (is_head_sym(e, SYM_Equal) && e->data.function.arg_count == 2) {
+        (*eqs)[(*neq)++] = e;
+        return true;
+    }
+    if (is_head_sym(e, SYM_Unequal) && e->data.function.arg_count >= 2) {
+        size_t n = e->data.function.arg_count;
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = i + 1; j < n; j++)
+                (*nes)[(*nne)++] = mk_fn2("Unequal", expr_copy(e->data.function.args[i]),
+                                          expr_copy(e->data.function.args[j]));
+        return true;
+    }
+    return false;
+}
+
+/* The relation rel (Equal or Unequal) at the residue assignment `rules`:
+ * 1 holds, 0 fails, -1 undecided (a denominator that vanishes mod p, or a
+ * residual that is not a residue). */
+static int modineq_holds(const Expr* rel, Expr* rules, int64_t p) {
+    Expr* diff = mk_fn2("Plus", expr_copy(rel->data.function.args[0]),
+                        mk_fn2("Times", mk_int(-1), expr_copy(rel->data.function.args[1])));
+    Expr* sub = eval_and_free(internal_replace_all((Expr*[]){ eval_and_free(diff), expr_copy(rules) }, 2));
+    Expr* num = mod_clear_denominator(sub, p);
+    expr_free(sub);
+    if (!num) return -1;
+    Expr* m = eval_and_free(internal_mod((Expr*[]){ num, mk_int(p) }, 2));
+    int r = -1;
+    if (m && m->type == EXPR_INTEGER) {
+        bool zero = m->data.integer == 0;
+        r = is_head_sym(rel, SYM_Equal) ? zero : !zero;
+    }
+    if (m) expr_free(m);
+    return r;
+}
+
+/* Every residue tuple of the variables, in ascending order, as rule lists;
+ * NULL past the cap. */
+static Expr* modineq_all_points(Expr** var_arr, int n, int64_t p) {
+    double total = 1.0;
+    for (int i = 0; i < n; i++) total *= (double)p;
+    if (total > (double)MODSYS_MAX_SOLS) return NULL;
+    size_t N = (size_t)total;
+    Expr** sols = (Expr**)malloc(sizeof(Expr*) * (N ? N : 1));
+    int64_t* val = (int64_t*)calloc((size_t)n, sizeof(int64_t));
+    for (size_t k = 0; k < N; k++) {
+        Expr** rules = (Expr**)malloc(sizeof(Expr*) * (size_t)n);
+        for (int i = 0; i < n; i++) rules[i] = mk_rule(expr_copy(var_arr[i]), mk_int(val[i]));
+        sols[k] = mk_list(rules, (size_t)n);
+        free(rules);
+        for (int i = n - 1; i >= 0; i--) {            /* odometer, last fastest */
+            if (++val[i] < p) break;
+            val[i] = 0;
+        }
+    }
+    free(val);
+    Expr* out = mk_list(sols, N);
+    free(sols);
+    return out;
+}
+
+/* Solve a conjunction of equations and inequations over Z/pZ: the equations
+ * alone (every residue tuple when there are none), then the solutions where
+ * every inequation holds.  NULL to refuse. */
+static Expr* solvemod_with_inequations(Expr** eqs, int neq, Expr** nes, int nne,
+                                       Expr* vars, Expr* dom, Expr* modulus, int64_t p) {
+    Expr** var_arr; int n;
+    Expr* one[1];
+    if (vars->type == EXPR_SYMBOL) { one[0] = vars; var_arr = one; n = 1; }
+    else if (is_head_sym(vars, SYM_List) && vars->data.function.arg_count >= 1) {
+        var_arr = vars->data.function.args;
+        n = (int)vars->data.function.arg_count;
+    } else return NULL;
+    for (int i = 0; i < n; i++) if (var_arr[i]->type != EXPR_SYMBOL) return NULL;
+
+    Expr* base = NULL;
+    if (neq == 0 || n == 1) {
+        /* one variable: test every residue against the equations too */
+        base = modineq_all_points(var_arr, n, p);
+    } else {
+        Expr* sys = NULL;
+        if (neq == 1) sys = expr_copy(eqs[0]);
+        else {
+            Expr** cp = (Expr**)malloc(sizeof(Expr*) * (size_t)neq);
+            for (int i = 0; i < neq; i++) cp[i] = expr_copy(eqs[i]);
+            sys = expr_new_function(mk_sym("List"), cp, (size_t)neq);
+            free(cp);
+        }
+        base = solvemod_solve_modular(sys, vars, dom, modulus);
+        expr_free(sys);
+    }
+    if (!base || !is_head_sym(base, SYM_List)) { if (base) expr_free(base); return NULL; }
+
+    size_t nb = base->data.function.arg_count, k = 0;
+    Expr** keep = (Expr**)malloc(sizeof(Expr*) * (nb ? nb : 1));
+    bool ok = true;
+    for (size_t i = 0; i < nb && ok; i++) {
+        Expr* rules = base->data.function.args[i];
+        /* each solution must assign every variable (the system path does) */
+        if (!is_head_sym(rules, SYM_List) || (int)rules->data.function.arg_count != n) {
+            ok = false;
+            break;
+        }
+        bool hold = true;
+        for (int j = 0; j < neq && hold && ok && (n == 1 || neq == 0); j++) {
+            int h = modineq_holds(eqs[j], rules, p);
+            if (h < 0) ok = false; else hold = h == 1;
+        }
+        for (int j = 0; j < nne && hold && ok; j++) {
+            int h = modineq_holds(nes[j], rules, p);
+            if (h < 0) ok = false; else hold = h == 1;
+        }
+        if (ok && hold) keep[k++] = expr_copy(rules);
+    }
+    expr_free(base);
+    if (!ok) {
+        for (size_t i = 0; i < k; i++) expr_free(keep[i]);
+        free(keep);
+        return NULL;
+    }
+    Expr* out = mk_list(keep, k);
+    free(keep);
+    return out;
+}
+
 Expr* solvemod_solve_modular(Expr* equation, Expr* vars, Expr* dom,
                              Expr* modulus) {
     (void)dom;  /* Modulus overrides any domain. */
@@ -297,6 +470,23 @@ Expr* solvemod_solve_modular(Expr* equation, Expr* vars, Expr* dom,
 
     int64_t p = extract_modulus(modulus);
     if (p == 0) return NULL;                 /* bad / out-of-range modulus */
+
+    /* An inequation among the conjuncts (or a conjunction in one variable):
+     * the equations solved alone, then filtered exactly. */
+    if (is_head_sym(equation, SYM_Unequal)
+        || ((is_head_sym(equation, SYM_And) || is_head_sym(equation, SYM_List))
+            && equation->data.function.arg_count >= 1)) {
+        Expr** eqs = NULL; Expr** nes = NULL;
+        int neq = 0, nne = 0, cap = 0;
+        Expr* out = NULL;
+        bool split = modineq_split(equation, &eqs, &neq, &nes, &nne, &cap);
+        if (split && (nne > 0 || single_var(vars)))
+            out = solvemod_with_inequations(eqs, neq, nes, nne, vars, dom, modulus, p);
+        for (int i = 0; i < nne; i++) expr_free(nes[i]);
+        free(eqs);
+        free(nes);
+        if (split && (nne > 0 || single_var(vars))) return out;
+    }
 
     Expr* var = single_var(vars);
     if (!var) return solvemod_solve_system(equation, vars, p);  /* system over GF(p) */
@@ -320,6 +510,15 @@ Expr* solvemod_solve_modular(Expr* equation, Expr* vars, Expr* dom,
     if (!is_polynomial(residual, &var, 1)) {
         expr_free(residual);
         return NULL;
+    }
+    /* Rational coefficients: the residual vanishes mod p where its numerator
+     * does, when the common denominator is a unit mod p; otherwise the
+     * equation is not defined mod p and Solve stays unevaluated. */
+    {
+        Expr* num = mod_clear_denominator(residual, p);
+        expr_free(residual);
+        if (!num) return NULL;
+        residual = num;
     }
 
     /* Constant residual (no var): 0 mod p -> tautology {{}}, else {}. */
