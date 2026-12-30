@@ -118,3 +118,5 @@ benchmarks/261-compact-integrals-x4/report/*
 benchmarks/257-compact-integrals/REPORT-partial.md
 /.build-flags
 /.build-flags.tmp*
+.link-objs.rsp
+.lib-objs.rsp

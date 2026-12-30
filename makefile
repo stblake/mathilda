@@ -916,8 +916,19 @@ ld_uniq_first = $(if $(1),$(firstword $(1)) $(call ld_uniq_first,$(filter-out $(
 ld_uniq_last  = $(call ld_reverse,$(call ld_uniq_first,$(call ld_reverse,$(1))))
 LDFLAGS_DEDUP  = $(filter-out -l%,$(LDFLAGS)) $(call ld_uniq_last,$(filter -l%,$(LDFLAGS)))
 
+# objs_arg(LIST, FILE): the object list for a link or archive command.  On
+# Windows every object file on one command line exceeds the 32K limit ("gcc:
+# Argument list too long"), so there LIST is written to FILE and gcc / ar read
+# it as @FILE.  $(file ...) needs GNU make >= 4.0 (MSYS2 has it; the macOS make
+# 3.81 does not), which is why the other platforms keep the list inline.
+ifeq ($(BUILD_PLATFORM),Windows)
+objs_arg = $(file >$(2),$(1))@$(2)
+else
+objs_arg = $(1)
+endif
+
 $(TARGET): $(OBJ) $(BUILD_FLAGS_FILE)
-	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LDFLAGS_DEDUP) $(EXTRA_LIBS)
+	$(CC) $(CFLAGS) -o $@ $(call objs_arg,$(OBJ),.link-objs.rsp) $(LDFLAGS_DEDUP) $(EXTRA_LIBS)
 
 # ---------------------------------------------------------------------------
 # Static library for embedding the kernel in-process (mobile hosts, FFI tests).
@@ -956,7 +967,7 @@ LIB_OBJ = $(filter-out $(SRC_DIR)/repl.o $(SRC_DIR)/repl_cmds.o $(SRC_DIR)/term/
 # The macOS warning "libmathilda.a(sym_intern.o) has no symbols" is benign:
 # sym_intern.c is an intentionally empty translation unit.
 libmathilda.a: $(LIB_OBJ)
-	$(AR) rcs $@.tmp$$$$ $(LIB_OBJ) \
+	$(AR) rcs $@.tmp$$$$ $(call objs_arg,$(LIB_OBJ),.lib-objs.rsp) \
 	  && $(call lib_archive_check,$@.tmp$$$$,$@) \
 	  && mv -f $@.tmp$$$$ $@ \
 	  || { rm -f $@.tmp$$$$; exit 1; }
@@ -1019,7 +1030,7 @@ endif
 # output file name, so a `libmathilda.dll.tmp` output would be a different DLL.
 $(SHLIB): $(LIB_OBJ) $(BUILD_FLAGS_FILE)
 	mkdir .shlib.tmp$$$$ \
-	  && $(CC) $(CFLAGS) $(SHLIB_LDFLAGS) -o .shlib.tmp$$$$/$(SHLIB) $(LIB_OBJ) $(LDFLAGS_DEDUP) $(EXTRA_LIBS) \
+	  && $(CC) $(CFLAGS) $(SHLIB_LDFLAGS) -o .shlib.tmp$$$$/$(SHLIB) $(call objs_arg,$(LIB_OBJ),.lib-objs.rsp) $(LDFLAGS_DEDUP) $(EXTRA_LIBS) \
 	  && mv -f .shlib.tmp$$$$/$(SHLIB) $@; \
 	  s=$$?; rm -rf .shlib.tmp$$$$; exit $$s
 ifdef SHLIB_DEVLINK
