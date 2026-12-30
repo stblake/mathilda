@@ -4321,6 +4321,12 @@ monotonically down.
     interval that is one period of a trigonometric `f` (`f(x + b - a) == f(x)`
     proved, `b - a` a rational multiple of `Pi`) is first moved to the centred
     period `[-(b-a)/2, (b-a)/2]`: `Integrate[Sin[x]^5, {x, Pi/3, Pi/3 + 2 Pi}] = 0`.
+    The even value `2 half` is tidied by `Simplify`, except when the half holds
+    a nested radical (`Sqrt[2 + 2 Sqrt[2]]`): `Simplify` then builds an
+    algebraic extension tower whose GCDs swell, and
+    `Integrate[1/(x^4 - 2 x^2 + 2), {x, -5, 5}]` ran past 60 s although its half
+    takes 0.2 s. Such a half is doubled by distributing the 2 and nothing more
+    (0.1 s).
     Under Automatic it runs after Piecewise and Residue and before
     Newton-Leibniz.
   - `"Glasser"` — Glasser's Master Theorem over the whole line

@@ -255,6 +255,21 @@ static void test_king_independent_reflection(void) {
     check_eq("Integrate[x Sin[x]/(1 + Cos[x]^2), {x, 0, Pi}]", "1/4 Pi^2");
 }
 
+/* Review 2026-12-30 (C215): the even reduction doubled its half through
+ * Simplify, which ground for over a minute on the nested radicals of
+ * 1/(x^4 - 2 x^2 + 2) on [0, 5]; the half took a fifth of a second.  Now 2 is
+ * distributed and nothing more. */
+static void test_even_no_resimplify(void) {
+    check_eq("Chop[N[Integrate[1/(x^4 - 2 x^2 + 2), {x, -5, 5}] - "
+             "NIntegrate[1/(x^4 - 2 x^2 + 2), {x, -5, 5}]], 10^-10]", "0");
+    check_eq("Chop[N[Integrate[1/(x^4 - 2 x^2 + 2), {x, -1, 1}, Method -> \"Symmetry\"] - "
+             "NIntegrate[1/(x^4 - 2 x^2 + 2), {x, -1, 1}]], 10^-10]", "0");
+    check_eq("Chop[N[Integrate[x^2/(x^4 - 2 x^2 + 2), {x, -3, 3}] - "
+             "NIntegrate[x^2/(x^4 - 2 x^2 + 2), {x, -3, 3}]], 10^-10]", "0");
+    check_eq("Integrate`Symmetry[x^2, {x, -1, 1}]", "2/3");
+    check_eq("Integrate`Symmetry[Cos[x] + x^2, {x, -Pi, Pi}]", "2/3 Pi^3");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -272,6 +287,7 @@ int main(void) {
     TEST(test_dispatch_regression);
     TEST(test_method_option);
     TEST(test_stress);
+    TEST(test_even_no_resimplify);
 
     printf("All integrate_symmetry tests passed.\n");
     return 0;

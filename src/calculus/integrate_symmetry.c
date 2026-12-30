@@ -31,6 +31,7 @@
 #include "arithmetic.h"                 /* arith_warnings_mute_push/pop */
 
 #include <string.h>
+#include <stdlib.h>
 #include <stdbool.h>
 
 /* ---- small construction / evaluation helpers ---------------------------- */
@@ -198,6 +199,52 @@ static Expr* half_integral(const Expr* f, const Expr* x, const Expr* c,
     return r;
 }
 
+/* Power[b, p] with a non-integer rational p (a radical). */
+static bool is_radical(const Expr* e) {
+    return head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
+           head_name_is(e->data.function.args[1], "Rational");
+}
+
+/* Does e hold a radical inside the base of another (Sqrt[2 + 2 Sqrt[2]])? */
+static bool has_nested_radical(const Expr* e, bool inside) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    bool rad = is_radical(e);
+    if (rad && inside) return true;
+    if (rad) return has_nested_radical(e->data.function.args[0], true);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_nested_radical(e->data.function.args[i], inside)) return true;
+    return false;
+}
+
+/* 2 v for the even reduction, consuming v.  Simplify tidies the doubled
+ * half (Sqrt[2] ArcTan[1/Sqrt[2]] + Sqrt[2] ArcTan[Sqrt[2]] -> Pi/Sqrt[2]),
+ * except over nested radicals: there Simplify builds an algebraic extension
+ * tower (Sqrt[2], Sqrt[2 + 2 Sqrt[2]], Sqrt[1/16 + 1/(8 Sqrt[2])], ...) whose
+ * GCDs swell without bound and barely poll the clock -- the half of
+ * 1/(x^4 - 2 x^2 + 2) over [0, 5] took a fifth of a second and the doubling
+ * over a minute (review 2026-12-30, C215).  Such a value is doubled by
+ * distributing the 2 over a sum and into a ConditionalExpression's value, and
+ * nothing more. */
+static Expr* sym_double(Expr* v) {
+    Expr* out;
+    if (head_name_is(v, "ConditionalExpression") && v->data.function.arg_count == 2) {
+        out = eval_take(mk_fn2("ConditionalExpression",
+                               sym_double(cp(v->data.function.args[0])),
+                               cp(v->data.function.args[1])));
+    } else if (head_name_is(v, "Plus")) {
+        size_t n = v->data.function.arg_count;
+        Expr** t = malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++)
+            t[i] = mk_fn2("Times", expr_new_integer(2), cp(v->data.function.args[i]));
+        out = eval_take(mk_fn("Plus", t, n));
+        free(t);
+    } else {
+        out = eval_take(mk_fn2("Times", expr_new_integer(2), cp(v)));
+    }
+    expr_free(v);
+    return out;
+}
+
 /* ---- core --------------------------------------------------------------- */
 
 /* True if f has a non-integrable singularity at the symmetry center x = 0:
@@ -327,8 +374,10 @@ Expr* integrate_symmetry_try(Expr* f, Expr* x, Expr* a, Expr* b,
     bool is_even = proves_zero(even_diff);
     if (is_even) {
         Expr* half = half_integral(f, x, b, assumptions, principal_value);
-        if (is_finite_value(half, x))
+        if (is_finite_value(half, x)) {
+            if (has_nested_radical(half, false)) return sym_double(half);
             return simplify_take(mk_fn2("Times", expr_new_integer(2), half));
+        }
         if (half) expr_free(half);
         return NULL;
     }
