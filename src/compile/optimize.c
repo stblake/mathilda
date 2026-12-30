@@ -506,6 +506,7 @@ static bool pass_vn(Opt* o, bool* progress) {
                 }
             }
 
+            bool want_entry = false;
             /* common-subexpression elimination.  A redundant computation is
              * rewritten to a MOVE from the register that already holds the
              * value — never deleted outright, so the destination is still
@@ -532,11 +533,7 @@ static bool pass_vn(Opt* o, bool* progress) {
                     found = true;
                     break;
                 }
-                if (!found && nvn < o->n) {
-                    VNEntry* e = &vn[nvn++];
-                    e->op = c->op; e->a = s.ra ? c->a : 0; e->b = s.rb ? c->b : 0;
-                    e->imm = c->imm; e->dst = c->dst; e->valid = true;
-                }
+                want_entry = !found;
             }
 
             /* record the write, and invalidate everything it kills */
@@ -572,10 +569,62 @@ static bool pass_vn(Opt* o, bool* progress) {
                     if (c->a != d) aliased[c->a] = 1;
                     if (kk[c->a]) { kk[d] = 1; kv[d] = kv[c->a]; }
                 }
+                /* The value just computed is available in d -- recorded AFTER
+                 * the kill above, which drops every entry whose dst is d and
+                 * so, before 2026-12-31, dropped this one too: no entry ever
+                 * survived its own instruction and CSE never fired.  Not for
+                 * d = op(d, ...): the key names the old d. */
+                if (want_entry && nvn < o->n
+                    && !(s.ra && c->a == d) && !(s.rb && !s.jump && c->b == d)) {
+                    VNEntry* e = &vn[nvn++];
+                    e->op = c->op; e->a = s.ra ? c->a : 0; e->b = s.rb ? c->b : 0;
+                    e->imm = c->imm; e->dst = d; e->valid = true;
+                }
             }
         }
     }
     free(kk); free(kv); free(alias); free(aliased); free(vn);
+    return true;
+}
+
+/* Exact sign folding.  The emitter spells -s 0.5 as MUL_RK t <- s, -1 then
+ * MUL_RK d <- t, 0.5; negation is exact, and IEEE multiplication and division
+ * are symmetric in sign, so (-x) k == x (-k) and (-x) / k == x / (-k) bit for
+ * bit (signed zeros and infinities included).  The second instruction reads x
+ * directly with the negated constant; the first becomes dead when nothing
+ * else reads it.  Within a block, looking back a short window for t's
+ * definition, and only when x is not written in between. */
+static bool pass_signfold(Opt* o, bool* progress) {
+    enum { WINDOW = 16 };
+    for (size_t b = 0; b < o->nblk; b++) {
+        for (size_t i = o->blk_start[b]; i < o->blk_end[b]; i++) {
+            Instr* c = &o->code[i];
+            if (c->op != OP_MUL_RK && c->op != OP_DIV_RK) continue;
+            uint32_t t = c->a;
+            size_t lo = o->blk_start[b] + (i - o->blk_start[b] > WINDOW ? i - o->blk_start[b] - WINDOW : 0);
+            for (size_t j = i; j-- > lo; ) {
+                const Instr* d = &o->code[j];
+                OpDesc sd = op_desc(d->op);
+                if (!(sd.wd && d->dst == t)) {
+                    if (sd.wd && d->dst == c->a) break;
+                    continue;
+                }
+                bool neg = d->op == OP_NEG_R || (d->op == OP_MUL_RK && d->imm.r == -1.0);
+                if (!neg || d->a == t) break;
+                uint32_t x = d->a;
+                bool clobbered = false;
+                for (size_t q = j + 1; q < i; q++) {
+                    OpDesc sq = op_desc(o->code[q].op);
+                    if (sq.wd && o->code[q].dst == x) { clobbered = true; break; }
+                }
+                if (clobbered) break;
+                c->a = x;
+                c->imm.r = -c->imm.r;
+                *progress = true;
+                break;
+            }
+        }
+    }
     return true;
 }
 
@@ -611,6 +660,43 @@ static bool pass_dce(Opt* o, bool* progress) {
     }
     free(live);
     return true;
+}
+
+/* Can this pure-looking instruction FAIL -- end the run with vm_fail, which
+ * hands the whole call to the interpreter?  Checked integer arithmetic
+ * (overflow), integer division and Mod (by zero), the integer special
+ * functions, Floor/Round of a real that does not fit an int64, real Power at
+ * 0^0, Association lookups and the kernels with integer results.  Derived from
+ * compile_vm.c: every handler of a value kind (K_UN, K_BIN, K_BINK, K_POWI,
+ * K_KERN*, K_NARY*, K_INC) that contains IOP( or goto vm_fail.  A new failing
+ * handler must be added here; leaving one out only matters to LICM, below.
+ *
+ * Value numbering may still merge two such instructions in one block (the
+ * first one dominates the second) and DCE may drop a dead one, but LICM must
+ * not hoist one: moved to the preheader it runs on iterations -- and in a
+ * zero-trip loop or an untaken If branch, on paths -- where the program never
+ * asked for it, so a Quotient[n, b] guarded by If[b != 0, ...] failed at b = 0
+ * and the call ran in the interpreter (compile review P2/B1). */
+static bool op_may_fail(unsigned op) {
+    switch (op) {
+        case OP_ABS_I: case OP_ADD_I: case OP_ADD_IK: case OP_ARG_I:
+        case OP_ASSOC_HASKEY: case OP_ASSOC_LEN: case OP_ASSOC_LOOKUP:
+        case OP_ASSOC_LOOKUP_DYN: case OP_A_SIZE: case OP_BCLR_I: case OP_BGET_I:
+        case OP_BINOM_I: case OP_BLEN_I: case OP_BSET_I: case OP_BSHL_I:
+        case OP_BSHR_I: case OP_CEIL_R: case OP_DSIG_I: case OP_FACT_I: case OP_FIB_I:
+        case OP_FLOOR_R: case OP_GAMMA_I: case OP_GCD_I: case OP_IEXP_I:
+        case OP_ILEN_I: case OP_INC_I: case OP_KERN2_II: case OP_KERN2_RI:
+        case OP_KERNN: case OP_KERNN_C: case OP_KERN_II: case OP_KERN_RI:
+        case OP_LCM_I: case OP_LUCAS_I: case OP_MODINV_I: case OP_MOD_I: case OP_MUL_I:
+        case OP_MUL_IK: case OP_MU_I: case OP_NEG_I: case OP_PARTP_I: case OP_PARTQ_I:
+        case OP_PHI_I: case OP_POCH_I: case OP_POWI_I: case OP_POWMOD_I: case OP_POW_C:
+        case OP_POW_II: case OP_POW_R: case OP_QUOT_I: case OP_ROUND_R: case OP_SIGN_I:
+        case OP_SUB_I: case OP_SUB_IK: case OP_SUB_KI: case OP_TRUNC_R:
+        case OP_VKERNN_C: case OP_VKERNN_R: case OP_VLOAD_R:
+            return true;
+        default:
+            return false;
+    }
 }
 
 /* ------------------------------------------------------------------ *
@@ -656,6 +742,7 @@ static bool pass_licm(Opt* o, size_t* hoist_to, bool* progress) {
             OpDesc s = op_desc(c->op);
             if (!s.pure || !s.wd || s.rd) continue;
             if (compile_op_kind[c->op] == K_NOP) continue;
+            if (op_may_fail(c->op)) continue;         /* see op_may_fail */
             /* Tiles may be hoisted (a splat of a loop-invariant scalar is
              * exactly what we want out of the strip loop); array handles may not. */
             if (is_ptr_reg(o, (int)c->dst) && !is_tile_reg(o, (int)c->dst)) continue;
@@ -731,6 +818,416 @@ static bool pass_rebuild(Opt* o, const size_t* hoist_to) {
     return true;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Register renaming and compaction                                   *
+ * ------------------------------------------------------------------ *
+ * The emitter allocates temporaries stack-fashion, so one scalar register
+ * carries many unrelated values: `I2R R7, R3; MUL_RK R6, R7, k; ...; I2R R8,
+ * R3; MUL_RK R7, R8, k2` -- and value numbering, which keys on register names,
+ * loses I2R(R3) the moment R7 is overwritten, while LICM's "written once"
+ * test fails for every reused temporary (compile review, Phase 2).
+ *
+ * pass_rename splits every relocatable scalar register into WEBS -- the
+ * definitions that reach a common use, unioned -- and gives each web a fresh
+ * register above the scalar bank, so the passes above see (mostly) single-
+ * assignment temporaries.  pass_compact then packs the scalar bank back down:
+ * linear scan over live-range hulls, preferring the register of a MOVE's
+ * dying source so `op t; MOVE v, t` coalesces and the MOVE disappears.
+ *
+ * Only registers whose every occurrence is described by op_desc are moved
+ * (`pinned` is everything else): a register in an operand RUN (CALL, the
+ * n-ary kernels, the array range ops -- PartSpec subscripts live there), any
+ * register named by an instruction outside the value/branch kinds, the
+ * arguments, the result register, and anything live on entry.  The scalar
+ * passes already depend on op_desc describing every scalar read (DCE would
+ * otherwise delete a live value), so renaming relies on nothing new.
+ *
+ * Points: a use by instruction i is at 2i, a definition (and "live after i")
+ * at 2i + 1, so an instruction may write the register an operand of it dies
+ * in -- every VM handler reads its operands before it writes RD. */
+
+static bool kind_is_core(int k) {
+    return k == K_CONST || k == K_MOVE || k == K_UN || k == K_BIN || k == K_BINK
+        || k == K_POWI || k == K_KERN1 || k == K_KERN2 || k == K_INC
+        || k == K_JMP || k == K_JZ || k == K_LOOP || k == K_RET || k == K_NOP;
+}
+
+/* Count trailing zeros of a nonzero word (as arith_ctz64 in arithmetic.c). */
+static inline int rr_ctz64(uint64_t v) {
+#if defined(__GNUC__)
+    return __builtin_ctzll(v);
+#else
+    int k = 0;
+    while (!(v & 1)) { v >>= 1; k++; }
+    return k;
+#endif
+}
+
+static int uf_find(int* p, int x) {
+    while (p[x] != x) { p[x] = p[p[x]]; x = p[x]; }
+    return x;
+}
+
+/* The registers pass_rename and pass_compact must leave where they are, over
+ * the scalar bank [0, o->arr_base) as it stands before renaming. */
+static unsigned char* rr_pins(const Opt* o, int nfixed, int result_reg) {
+    int S = o->arr_base;
+    unsigned char* pin = calloc((size_t)(S > 0 ? S : 1), 1);
+    if (!pin) return NULL;
+    for (int r = 0; r < nfixed && r < S; r++) pin[r] = 1;
+    /* The result register is read after the run, so it must be the register
+     * every RET names -- then it is renamed with them (pass_rename makes all
+     * RETs one web).  Pinned only if some RET names another register. */
+    for (size_t i = 0; i < o->n; i++)
+        if (compile_op_kind[o->code[i].op] == K_RET && (int)o->code[i].dst != result_reg
+            && result_reg >= 0 && result_reg < S) pin[result_reg] = 1;
+    for (int r = 0; r < S; r++) if (bs_get(o->live_in, r)) pin[r] = 1;   /* block 0 */
+    for (size_t i = 0; i < o->n; i++) {
+        const Instr* c = &o->code[i];
+        int k = compile_op_kind[c->op];
+        if (op_reads_range(c->op))
+            for (unsigned j = 0; j < instr_run_len(c); j++)
+                if ((int)c->a + (int)j < S) pin[c->a + j] = 1;
+        if (!kind_is_core(k)) {
+            OpDesc s = op_desc(c->op);
+            if ((int)c->dst < S) pin[c->dst] = 1;
+            if ((int)c->a < S) pin[c->a] = 1;
+            if (!s.jump && (int)c->b < S) pin[c->b] = 1;
+        }
+    }
+    return pin;
+}
+
+/* Move every register at or above `from` by `delta` -- the array, tile and
+ * managed banks (and the result register, when it is an array) shift as one
+ * when the scalar bank grows or shrinks.  Only the
+ * fields op_desc names as registers (and the opaque array kinds' three
+ * fields, which it describes as registers too) are touched. */
+static void rr_shift_banks(Opt* o, int from, int delta, int* result_reg) {
+    if (delta == 0) return;
+    if (*result_reg >= from) *result_reg += delta;
+    for (size_t i = 0; i < o->n; i++) {
+        Instr* c = &o->code[i];
+        OpDesc s = op_desc(c->op);
+        if ((s.wd || s.rd) && (int)c->dst >= from) c->dst = (uint32_t)((int)c->dst + delta);
+        if (s.ra && (int)c->a >= from) c->a = (uint32_t)((int)c->a + delta);
+        if (s.rb && !s.jump && (int)c->b >= from) c->b = (uint32_t)((int)c->b + delta);
+    }
+    o->nreg += delta; o->arr_base += delta; o->tile_base += delta;
+}
+
+/* Needs build_cfg + liveness on the current code.  Returns false only on
+ * allocation failure (code untouched); *changed says whether it renamed. */
+static bool pass_rename(Opt* o, const unsigned char* pin, int* result_reg, bool* changed) {
+    *changed = false;
+    const size_t n = o->n;
+    const int S = o->arr_base;
+    int* defid = malloc(n * sizeof(int));
+    if (!defid) return false;
+    int ndefs = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Instr* c = &o->code[i];
+        OpDesc s = op_desc(c->op);
+        defid[i] = -1;
+        if (kind_is_core(compile_op_kind[c->op]) && s.wd && (int)c->dst < S && !pin[c->dst])
+            defid[i] = ndefs++;
+    }
+    if (ndefs == 0) { free(defid); return true; }
+
+    size_t dw = ((size_t)ndefs + 63) / 64;
+    /* Reaching definitions costs nblk * dw words four times over; a body that
+     * large is a one-shot compile where the extra passes would not pay. */
+    if (o->nblk * dw > ((size_t)1 << 21)) { free(defid); return true; }
+
+    int* def_reg  = malloc((size_t)ndefs * sizeof(int));
+    int* roff     = calloc((size_t)S + 1, sizeof(int));     /* defs of r: rdefs[roff[r]..roff[r+1]) */
+    int* rdefs    = malloc((size_t)ndefs * sizeof(int));
+    uint64_t* IN  = calloc(o->nblk * dw, sizeof(uint64_t));
+    uint64_t* OUT = calloc(o->nblk * dw, sizeof(uint64_t));
+    uint64_t* GEN = calloc(o->nblk * dw, sizeof(uint64_t));
+    uint64_t* KIL = calloc(o->nblk * dw, sizeof(uint64_t));
+    int* parent   = malloc((size_t)ndefs * sizeof(int));
+    int* cur      = malloc((size_t)S * sizeof(int));
+    int* use_a    = malloc(n * sizeof(int));
+    int* use_b    = malloc(n * sizeof(int));
+    int* use_d    = malloc(n * sizeof(int));
+    int* webreg   = malloc((size_t)ndefs * sizeof(int));
+    bool ok = def_reg && roff && rdefs && IN && OUT && GEN && KIL && parent && cur
+              && use_a && use_b && use_d && webreg;
+    if (!ok) goto done;
+
+    for (size_t i = 0; i < n; i++) if (defid[i] >= 0) { def_reg[defid[i]] = (int)o->code[i].dst; roff[o->code[i].dst + 1]++; }
+    for (int r = 0; r < S; r++) roff[r + 1] += roff[r];
+    {
+        int* fill = malloc((size_t)S * sizeof(int));
+        if (!fill) { ok = false; goto done; }
+        for (int r = 0; r < S; r++) fill[r] = roff[r];
+        for (int d = 0; d < ndefs; d++) rdefs[fill[def_reg[d]]++] = d;
+        free(fill);
+    }
+
+    /* GEN = each register's last definition in the block; KILL = every
+     * definition of each register the block defines. */
+    for (int r = 0; r < S; r++) cur[r] = -1;
+    for (size_t b = 0; b < o->nblk; b++) {
+        uint64_t* g = GEN + b * dw; uint64_t* k = KIL + b * dw;
+        for (size_t i = o->blk_start[b]; i < o->blk_end[b]; i++)
+            if (defid[i] >= 0) cur[o->code[i].dst] = defid[i];
+        for (size_t i = o->blk_start[b]; i < o->blk_end[b]; i++) {
+            if (defid[i] < 0) continue;
+            int r = (int)o->code[i].dst;
+            if (cur[r] < 0) continue;                  /* already handled */
+            g[cur[r] >> 6] |= (uint64_t)1 << (cur[r] & 63);
+            for (int j = roff[r]; j < roff[r + 1]; j++) k[rdefs[j] >> 6] |= (uint64_t)1 << (rdefs[j] & 63);
+            cur[r] = -1;
+        }
+    }
+    for (bool more = true; more; ) {
+        more = false;
+        for (size_t b = 0; b < o->nblk; b++) {
+            uint64_t* in = IN + b * dw; uint64_t* out = OUT + b * dw;
+            const uint64_t* g = GEN + b * dw; const uint64_t* k = KIL + b * dw;
+            for (size_t w = 0; w < dw; w++) {
+                uint64_t v = g[w] | (in[w] & ~k[w]);
+                if (v != out[w]) { out[w] = v; more = true; }
+            }
+            int ns = succ_of(o, o->blk_end[b] - 1);
+            for (int s = 0; s < ns; s++) {
+                uint64_t* si = IN + (size_t)o->blk_of[o->succ[s]] * dw;
+                for (size_t w = 0; w < dw; w++)
+                    if ((si[w] | out[w]) != si[w]) { si[w] |= out[w]; more = true; }
+            }
+        }
+    }
+
+    /* Webs: every definition reaching a use is unioned with the others that
+     * reach it.  A use with no reaching definition would read the register's
+     * value on entry -- impossible for an unpinned register (live on entry is
+     * pinned), so it aborts the renaming rather than guess. */
+    for (int d = 0; d < ndefs; d++) parent[d] = d;
+    for (int r = 0; r < S; r++) cur[r] = -1;
+    int ret_rep = -1;                     /* every RET reads the one result web */
+    for (size_t b = 0; b < o->nblk && ok; b++) {
+        const uint64_t* in = IN + b * dw;
+        for (size_t i = o->blk_start[b]; i < o->blk_end[b] && ok; i++) {
+            const Instr* c = &o->code[i];
+            OpDesc s = op_desc(c->op);
+            bool core = kind_is_core(compile_op_kind[c->op]);
+            use_a[i] = use_b[i] = use_d[i] = -1;
+            for (int f = 0; f < 3 && core; f++) {
+                bool reads = f == 0 ? s.ra : f == 1 ? (s.rb && !s.jump) : s.rd;
+                if (!reads) continue;
+                int r = (int)(f == 0 ? c->a : f == 1 ? c->b : c->dst);
+                if (r >= S || pin[r]) continue;
+                int rep = cur[r];
+                if (rep < 0) {
+                    for (int j = roff[r]; j < roff[r + 1]; j++) {
+                        int d = rdefs[j];
+                        if (!((in[d >> 6] >> (d & 63)) & 1u)) continue;
+                        if (rep < 0) rep = d; else parent[uf_find(parent, d)] = uf_find(parent, rep);
+                    }
+                }
+                if (rep < 0) { ok = false; break; }
+                if (compile_op_kind[c->op] == K_RET) {
+                    if (ret_rep < 0) ret_rep = rep;
+                    else parent[uf_find(parent, rep)] = uf_find(parent, ret_rep);
+                }
+                if (f == 0) use_a[i] = rep; else if (f == 1) use_b[i] = rep; else use_d[i] = rep;
+            }
+            if (!ok) break;
+            if (defid[i] >= 0) {
+                /* A register read and written by one instruction (INC, LOOP)
+                 * must keep one name: the definition joins the use's web. */
+                if (use_d[i] >= 0) parent[uf_find(parent, defid[i])] = uf_find(parent, use_d[i]);
+                cur[c->dst] = defid[i];
+            }
+        }
+        /* cur[] is per block: reset only what this block defined */
+        for (size_t i = o->blk_start[b]; i < o->blk_end[b]; i++)
+            if (defid[i] >= 0) cur[o->code[i].dst] = -1;
+    }
+    if (!ok) { ok = true; goto done; }               /* unrenamed, not an error */
+
+    int nwebs = 0;
+    for (int d = 0; d < ndefs; d++) webreg[d] = -1;
+    for (int d = 0; d < ndefs; d++) {
+        int root = uf_find(parent, d);
+        if (webreg[root] < 0) webreg[root] = nwebs++;
+    }
+    /* Fresh registers go at [S, S + nwebs): shift the array/tile banks up
+     * first, then rewrite the relocatable fields. */
+    rr_shift_banks(o, S, nwebs, result_reg);
+    for (size_t i = 0; i < n; i++) {
+        Instr* c = &o->code[i];
+        if (use_a[i] >= 0) c->a = (uint32_t)(S + webreg[uf_find(parent, use_a[i])]);
+        if (use_b[i] >= 0) c->b = (uint32_t)(S + webreg[uf_find(parent, use_b[i])]);
+        if (defid[i] >= 0) c->dst = (uint32_t)(S + webreg[uf_find(parent, defid[i])]);
+        else if (use_d[i] >= 0) c->dst = (uint32_t)(S + webreg[uf_find(parent, use_d[i])]);
+    }
+    if (ret_rep >= 0 && *result_reg < S && !pin[*result_reg])
+        *result_reg = S + webreg[uf_find(parent, ret_rep)];
+    *changed = nwebs > 0;
+
+done:
+    free(defid); free(def_reg); free(roff); free(rdefs); free(IN); free(OUT); free(GEN);
+    free(KIL); free(parent); free(cur); free(use_a); free(use_b); free(use_d); free(webreg);
+    return ok;
+}
+
+/* `op t <- ...; MOVE v <- t` with t defined once and read only by that MOVE:
+ * the op writes v itself and the MOVE goes.  The two are adjacent, so nothing
+ * between them can read or write v, and every VM handler reads its operands
+ * before writing RD, so `ADD_R v <- v, x` is safe.  This is the
+ * `s = s + x` loop body, whose result went through a temporary every
+ * iteration.  Needs no CFG; leaves NOPs for pass_rebuild. */
+static bool pass_retarget(Opt* o, bool* progress) {
+    const int S = o->arr_base;
+    int* ndef = calloc((size_t)S, sizeof(int));
+    int* nuse = calloc((size_t)S, sizeof(int));
+    if (!ndef || !nuse) { free(ndef); free(nuse); return false; }
+    for (size_t i = 0; i < o->n; i++) {
+        const Instr* c = &o->code[i];
+        OpDesc s = op_desc(c->op);
+        if ((s.wd || s.rd) && (int)c->dst < S) { if (s.wd) ndef[c->dst]++; if (s.rd) nuse[c->dst]++; }
+        if (s.ra && (int)c->a < S) nuse[c->a]++;
+        if (s.rb && !s.jump && (int)c->b < S) nuse[c->b]++;
+        if (op_reads_range(c->op))
+            for (unsigned k = 0; k < instr_run_len(c); k++)
+                if ((int)c->a + (int)k < S) nuse[c->a + k]++;
+        /* a register named by an opaque kind is out of bounds for this */
+        if (!kind_is_core(compile_op_kind[c->op])) {
+            if ((int)c->dst < S) ndef[c->dst] += 2;
+            if ((int)c->a < S) ndef[c->a] += 2;
+            if (!s.jump && (int)c->b < S) ndef[c->b] += 2;
+        }
+    }
+    for (size_t i = 0; i + 1 < o->n; i++) {
+        Instr* c = &o->code[i];
+        Instr* m = &o->code[i + 1];
+        int k = compile_op_kind[c->op];
+        OpDesc s = op_desc(c->op);
+        if (compile_op_kind[m->op] != K_MOVE || m->a != c->dst) continue;
+        if (!(k == K_CONST || k == K_UN || k == K_BIN || k == K_BINK || k == K_POWI
+              || k == K_KERN1 || k == K_KERN2)) continue;
+        if (!s.wd || s.rd) continue;
+        int t = (int)c->dst, v = (int)m->dst;
+        if (t >= S || v >= S || t == v) continue;
+        if (ndef[t] != 1 || nuse[t] != 1) continue;
+        /* a jump INTO the MOVE would arrive without the op */
+        bool target = false;
+        for (size_t j = 0; j < o->n && !target; j++)
+            if (kind_branches(compile_op_kind[o->code[j].op]) && o->code[j].b == i + 1) target = true;
+        if (target) continue;
+        c->dst = (uint32_t)v;
+        m->op = OP_NOP;
+        ndef[t] = 0; nuse[t] = 0;
+        *progress = true;
+    }
+    free(ndef); free(nuse);
+    return true;
+}
+
+typedef struct { int reg, lo, hi; } RRIval;
+static int rr_ival_cmp(const void* x, const void* y) {
+    const RRIval* a = (const RRIval*)x; const RRIval* b = (const RRIval*)y;
+    return (a->lo > b->lo) - (a->lo < b->lo);
+}
+
+/* Pack the relocatable scalar registers into as few slots as their live
+ * ranges allow, then shift the other banks down onto the new scalar top.
+ * `pin` covers [0, npin); pinned registers keep their numbers.  Needs
+ * build_cfg + liveness.  On success *result_reg is updated. */
+static bool pass_compact(Opt* o, const unsigned char* pin, int npin, int* result_reg) {
+    const size_t n = o->n;
+    const int S = o->arr_base;
+    int* lo = malloc((size_t)S * sizeof(int));
+    int* hi = malloc((size_t)S * sizeof(int));
+    int* phys = malloc((size_t)S * sizeof(int));
+    uint64_t* live = malloc(o->nw * sizeof(uint64_t));
+    if (!lo || !hi || !phys || !live) { free(lo); free(hi); free(phys); free(live); return false; }
+    #define RR_MOVABLE(r) ((r) < S && !((r) < npin && pin[r]))
+    #define RR_MARK(r, p) do { if (RR_MOVABLE(r)) { if ((p) < lo[r]) lo[r] = (p); if ((p) > hi[r]) hi[r] = (p); } } while (0)
+    for (int r = 0; r < S; r++) { lo[r] = INT32_MAX; hi[r] = -1; phys[r] = -1; }
+
+    for (size_t b = 0; b < o->nblk; b++) {
+        memcpy(live, o->live_out + b * o->nw, o->nw * sizeof(uint64_t));
+        for (size_t i = o->blk_end[b]; i-- > o->blk_start[b]; ) {
+            const Instr* c = &o->code[i];
+            OpDesc s = op_desc(c->op);
+            int pd = 2 * (int)i + 1, pu = 2 * (int)i;
+            for (size_t w = 0; w < o->nw; w++)                     /* live after i */
+                for (uint64_t m = live[w]; m; m &= m - 1) {
+                    int r = (int)(w * 64) + rr_ctz64(m);
+                    RR_MARK(r, pd);
+                }
+            if (s.wd && (int)c->dst < o->nreg) { RR_MARK((int)c->dst, pd); if (!s.rd) bs_clr(live, (int)c->dst); }
+            if (s.rd && (int)c->dst < o->nreg) bs_set(live, (int)c->dst);
+            if (s.ra && (int)c->a < o->nreg) bs_set(live, (int)c->a);
+            if (s.rb && !s.jump && (int)c->b < o->nreg) bs_set(live, (int)c->b);
+            if (op_reads_range(c->op))
+                for (unsigned k = 0; k < instr_run_len(c); k++)
+                    if ((int)c->a + (int)k < o->nreg) bs_set(live, (int)c->a + (int)k);
+            for (size_t w = 0; w < o->nw; w++)                     /* live before i */
+                for (uint64_t m = live[w]; m; m &= m - 1) {
+                    int r = (int)(w * 64) + rr_ctz64(m);
+                    RR_MARK(r, pu);
+                }
+        }
+    }
+
+    /* MOVE hints: `MOVE d, s` with s dying there prefers s's slot for d. */
+    int* hint = malloc((size_t)S * sizeof(int));
+    RRIval* iv = malloc((size_t)S * sizeof(RRIval));
+    int* active = malloc((size_t)S * sizeof(int));
+    unsigned char* busy = calloc((size_t)S + (size_t)npin + 1, 1);
+    bool ok = hint && iv && active && busy;
+    if (ok) {
+        for (int r = 0; r < S; r++) hint[r] = -1;
+        for (size_t i = 0; i < n; i++) {
+            const Instr* c = &o->code[i];
+            if (compile_op_kind[c->op] != K_MOVE) continue;
+            int d = (int)c->dst, s = (int)c->a;
+            if (RR_MOVABLE(d) && RR_MOVABLE(s) && lo[d] == 2 * (int)i + 1 && hi[s] == 2 * (int)i)
+                hint[d] = s;
+        }
+        int niv = 0;
+        for (int r = 0; r < S; r++) if (RR_MOVABLE(r) && hi[r] >= 0) { iv[niv].reg = r; iv[niv].lo = lo[r]; iv[niv].hi = hi[r]; niv++; }
+        qsort(iv, (size_t)niv, sizeof *iv, rr_ival_cmp);
+        /* busy[p]: slot p is held by a pinned register or a live interval. */
+        for (int r = 0; r < npin; r++) if (pin[r]) busy[r] = 1;
+        int nact = 0, top = 0;
+        for (int r = 0; r < npin; r++) if (pin[r]) top = r + 1;
+        for (int k = 0; k < niv; k++) {
+            int j = 0;
+            for (int a = 0; a < nact; a++) {                 /* expire */
+                int r = active[a];
+                if (hi[r] < iv[k].lo) busy[phys[r]] = 0; else active[j++] = r;
+            }
+            nact = j;
+            int r = iv[k].reg, p = -1;
+            if (hint[r] >= 0 && phys[hint[r]] >= 0 && !busy[phys[hint[r]]]) p = phys[hint[r]];
+            if (p < 0) { p = 0; while (busy[p]) p++; }
+            phys[r] = p; busy[p] = 1; active[nact++] = r;
+            if (p + 1 > top) top = p + 1;
+        }
+        /* rewrite the movable fields; a MOVE that became r <- r goes */
+        for (size_t i = 0; i < n; i++) {
+            Instr* c = &o->code[i];
+            OpDesc s = op_desc(c->op);
+            if ((s.wd || s.rd) && RR_MOVABLE((int)c->dst) && phys[c->dst] >= 0) c->dst = (uint32_t)phys[c->dst];
+            if (s.ra && RR_MOVABLE((int)c->a) && phys[c->a] >= 0) c->a = (uint32_t)phys[c->a];
+            if (s.rb && !s.jump && RR_MOVABLE((int)c->b) && phys[c->b] >= 0) c->b = (uint32_t)phys[c->b];
+            if (compile_op_kind[c->op] == K_MOVE && c->dst == c->a) c->op = OP_NOP;
+        }
+        if (RR_MOVABLE(*result_reg) && phys[*result_reg] >= 0) *result_reg = phys[*result_reg];
+        rr_shift_banks(o, S, top - S, result_reg);
+    }
+    #undef RR_MOVABLE
+    #undef RR_MARK
+    free(lo); free(hi); free(phys); free(live); free(hint); free(iv); free(active); free(busy);
+    return ok;
+}
+
 static void opt_free(Opt* o) {
     free(o->blk_start); free(o->blk_end); free(o->blk_of);
     free(o->live_in); free(o->live_out);
@@ -741,22 +1238,40 @@ static void opt_free(Opt* o) {
 /* ------------------------------------------------------------------ *
  *  Driver                                                             *
  * ------------------------------------------------------------------ */
-bool compile_optimize(Instr* code, size_t* np, int nreg, int arr_base, int tile_base) {
-    if (!code || !np || *np == 0 || nreg <= 0) return true;
+bool compile_optimize(Instr* code, size_t* np, int* nregp, int* arr_basep, int* tile_basep,
+                      int* result_regp, int nfixed) {
+    if (!code || !np || *np == 0 || *nregp <= 0) return true;
 
     Opt o;
     memset(&o, 0, sizeof o);
-    o.code = code; o.n = *np; o.nreg = nreg;
-    o.arr_base = arr_base; o.tile_base = tile_base;
+    o.code = code; o.n = *np; o.nreg = *nregp;
+    o.arr_base = *arr_basep; o.tile_base = *tile_basep;
+    int result_reg = *result_regp;
 
+    /* Renaming changes register numbers, so keep the input to fall back to: a
+     * failure anywhere after it leaves the unoptimised program, which is
+     * correct, rather than a half-renamed one. */
+    Instr* orig = malloc(o.n * sizeof(Instr));
     size_t* hoist = malloc(o.n * sizeof(size_t));
-    if (!hoist) return false;
+    if (!orig || !hoist) { free(orig); free(hoist); return false; }
+    memcpy(orig, code, o.n * sizeof(Instr));
+    const size_t n0 = o.n;
 
-    bool ok = true;
+    bool ok = true, renamed = false;
+    unsigned char* pin = NULL;
+    int npin = o.arr_base;
+    if (!build_cfg(&o) || !liveness(&o)) ok = false;
+    if (ok) {
+        pin = rr_pins(&o, nfixed, result_reg);
+        if (!pin || !pass_rename(&o, pin, &result_reg, &renamed)) ok = false;
+    }
+    opt_free(&o);
+
+
     for (int round = 0; round < 3 && ok; round++) {
         bool progress = false;
         if (!build_cfg(&o) || !liveness(&o)) { ok = false; opt_free(&o); break; }
-        ok = pass_vn(&o, &progress) && pass_dce(&o, &progress);
+        ok = pass_vn(&o, &progress) && pass_signfold(&o, &progress) && pass_dce(&o, &progress);
         if (ok && round == 0) {
             for (size_t i = 0; i < o.n; i++) hoist[i] = (size_t)-1;
             ok = pass_licm(&o, hoist, &progress);
@@ -767,11 +1282,35 @@ bool compile_optimize(Instr* code, size_t* np, int nreg, int arr_base, int tile_
     }
 
     if (ok) {
-        if (!build_cfg(&o)) { opt_free(&o); return false; }
-        ok = pass_rebuild(&o, NULL);
-        opt_free(&o);
+        if (!build_cfg(&o)) { opt_free(&o); ok = false; }
+        else { ok = pass_rebuild(&o, NULL); opt_free(&o); }
     }
-    free(hoist);
-    if (ok) *np = o.n;
-    return ok;
+    if (ok && renamed) {
+        bool rp = false;
+        ok = pass_retarget(&o, &rp);
+        if (ok && rp) {
+            if (!build_cfg(&o)) ok = false;
+            else ok = pass_rebuild(&o, NULL);
+            opt_free(&o);
+        }
+    }
+    if (ok && renamed) {
+        ok = build_cfg(&o) && liveness(&o) && pass_compact(&o, pin, npin, &result_reg);
+        opt_free(&o);
+        if (ok) {                                  /* the NOPs left by coalescing */
+            if (!build_cfg(&o)) ok = false;
+            else ok = pass_rebuild(&o, NULL);
+            opt_free(&o);
+        }
+    }
+    free(pin); free(hoist);
+    if (!ok) {                                     /* the input, untouched */
+        memcpy(code, orig, n0 * sizeof(Instr));
+        free(orig);
+        return false;
+    }
+    free(orig);
+    *np = o.n; *nregp = o.nreg; *arr_basep = o.arr_base; *tile_basep = o.tile_base;
+    *result_regp = result_reg;
+    return true;
 }

@@ -2669,6 +2669,19 @@ int main(void) {
         AB("imm: compare int",      "If[7 <= x, x - 2, 9 - x]",      1, III, false);
         AB("imm: in a loop",        "Module[{s = 0.}, Do[s = s 0.5 + 1.25 x, {i, 1, 20}]; s]", 1, RRR, true);
         AB("imm: NaN through",      "If[x < 2.5, Sqrt[x - 4.0] + 1.5, 2.5 - Sqrt[-x]]", 1, RRR, false);
+        /* Register renaming + compaction (optimize.c): temporaries the emitter
+         * reused, the sign fold, MOVE retargeting and coalescing, multi-def
+         * locals joined across If arms and loop back-edges. */
+        AB("rename: reused temps",  "Module[{s = 0.}, Do[s += Sin[i x] Cos[i y], {i, 1, 20}]; s]", 2, RRR, true);
+        AB("rename: sign fold",     "Module[{s = 0.}, Do[s += i x - s 0.5, {i, 1, 20}]; s]", 1, RRR, true);
+        AB("rename: sign fold div", "x - y/3.0 - (-x)/2.5 + (-y) 0.25", 2, RRR, true);
+        AB("rename: If in loop",    "Module[{s = 0.}, Do[If[i > 3, s = s + i x, s = s - y], {i, 1, 15}]; s]", 2, RRR, true);
+        AB("rename: retarget",      "Module[{s = 0., t = 1.}, Do[s = s + t x; t = t y/2, {i, 1, 12}]; s + t]", 2, RRR, true);
+        AB("rename: While join",    "Module[{k = 0, s = 0.}, While[k < 10, s = If[k > 4, s + x, s y]; k++]; s]", 2, RRR, true);
+        AB("rename: nested Module", "Module[{a = x}, Module[{b = a y}, Module[{c = b + a}, c^2 + b]]]", 2, RRR, true);
+        AB("rename: int guarded",   "Module[{s = 0}, Do[If[y != 0, s += Quotient[x, y] + i], {i, 1, 10}]; s]", 2, III, true);
+        AB("rename: complex loop",  "Module[{s = 0. I}, Do[s = s + (x + i y)^2, {i, 1, 8}]; s]", 2, CCC, true);
+        AB("rename: Which chain",   "Which[x < 1, x^2, x < 2, Sin[x] y, True, Cos[y] - x]", 2, RRR, false);
         }
 
         #undef AB

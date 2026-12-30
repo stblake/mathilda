@@ -818,7 +818,11 @@ static inline unsigned instr_run_len(const Instr* c) {
 
 /* Optimise `code` (length *n, updated in place) for a program with `nreg`
  * registers whose array bank starts at `arr_base`, and whose result lives in
- * *result_reg (updated if the result instruction moves).  Registers in
+ * *result_reg.  The scalar bank is renamed and re-packed (optimize.c,
+ * "Register renaming and compaction"), so *nreg, *arr_base, *tile_base and
+ * *result_reg come back updated; registers [0, nfixed) -- the arguments -- keep
+ * their numbers, as does every register an operand run or an opaque
+ * instruction names.  Registers in
  * [arr_base, tile_base) are array handles and are never touched by the scalar
  * passes; registers >= tile_base are strip-mining tiles, which may be hoisted or
  * removed but never copied (a MOVE would alias two tiles onto one buffer).
@@ -826,7 +830,8 @@ static inline unsigned instr_run_len(const Instr* c) {
  * Purely a bytecode-to-bytecode transform: same observable results, fewer
  * instructions.  Returns false only on allocation failure, in which case `code`
  * is left exactly as it was (the caller can still run it). */
-bool compile_optimize(Instr* code, size_t* n, int nreg, int arr_base, int tile_base);
+bool compile_optimize(Instr* code, size_t* n, int* nreg, int* arr_base, int* tile_base,
+                      int* result_reg, int nfixed);
 
 /* ------------------------------------------------------------------ *
  *  Delegated ND dispatch tables                                       *

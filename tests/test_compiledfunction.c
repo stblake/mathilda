@@ -716,7 +716,9 @@ void test_disasm_control_flow(void) {
                         "Do[s = s + 1./k, {k, 1, n}]; s]]");
     has(l, "LOOP", "counted loop closes with the fused increment/test/branch");
     has(l, "if ++", "OP_LOOP rendered as its increment-and-test");
-    has(l, "R2 = 0.", "Real constant typed through the MOVE that initialises it");
+    /* s's Real 0. is rendered as a Real (the register allocator now writes
+     * the constant straight into s's register, so no MOVE carries it). */
+    has(l, "R1 = 0.", "Real constant rendered as a Real");
     free(l);
 
     /* A non-unit step cannot use it (OP_LOOP steps by one), so that form keeps
@@ -1499,6 +1501,30 @@ static void test_cf_nonfinite_intermediate_falls_back(void) {
     assert_eval_eq("Compile[{{x, _Real}}, Exp[-1/x]][2.] === Exp[-0.5]", "True", 0);
 }
 
+/* LICM never hoists an instruction that can FAIL (optimize.c op_may_fail).
+ * Register renaming makes the Quotient below a single-definition temporary
+ * with loop-invariant operands -- a hoisting candidate -- but it is guarded by
+ * If[b != 0, ...]: hoisted to the preheader it would run at b = 0, fail, and
+ * send every such call to the interpreter.  The call must stay compiled. */
+static void test_cf_licm_keeps_fallible_ops_in_place(void) {
+    Expr* e = parse_expression("cfq$ = Compile[{{n, _Integer}, {b, _Integer}}, "
+                               "Module[{s = 0}, Do[If[b != 0, s += Quotient[n, b]], {i, 10}]; s]]");
+    expr_free(evaluate(e)); expr_free(e);
+    uint64_t before = compiled_function_fallback_count();
+    assert_eval_eq("{cfq$[7, 2], cfq$[7, 0], cfq$[-7, 2]}", "{30, 0, -40}", 0);
+    ASSERT_MSG(compiled_function_fallback_count() == before,
+               "a guarded Quotient was hoisted: %llu fallbacks",
+               (unsigned long long)(compiled_function_fallback_count() - before));
+    /* zero-trip While: nothing in it may run either */
+    e = parse_expression("cfw$ = Compile[{{n, _Integer}, {b, _Integer}, {m, _Integer}}, "
+                         "Module[{s = 0, k = 0}, While[k < m, s += Quotient[n, b]; k++]; s]]");
+    expr_free(evaluate(e)); expr_free(e);
+    before = compiled_function_fallback_count();
+    assert_eval_eq("{cfw$[7, 0, 0], cfw$[7, 2, 3]}", "{0, 9}", 0);
+    ASSERT_MSG(compiled_function_fallback_count() == before, "zero-trip While ran a hoisted Quotient");
+    assert_eval_eq("Clear[cfq$, cfw$]", "Null", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1545,6 +1571,7 @@ int main(void) {
     TEST(test_cf_cse_does_not_hoist_faulting_branch_code);
     TEST(test_cf_loops_answer_interrupt);
     TEST(test_cf_nonfinite_intermediate_falls_back);
+    TEST(test_cf_licm_keeps_fallible_ops_in_place);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

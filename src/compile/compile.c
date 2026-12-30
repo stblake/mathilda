@@ -3028,10 +3028,15 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
 
     /* Optimise the emitted bytecode.  Runs after patch_reg so the array bank is
      * already at its final place and `arr_base` means what the optimiser expects.
-     * Register numbers are preserved, so `result_reg` stays valid.  A failure
-     * here is non-fatal: the unoptimised code is still correct.  Managed programs
-     * force COMPILE_NO_OPT, so the optimiser never sees a managed register. */
-    if (!(flags & COMPILE_NO_OPT)) compile_optimize(c.code, &c.n, nreg, arr_base, tile_base);
+     * It renames and re-packs the scalar bank, so the bank bases, the register
+     * count and `result_reg` come back updated (the managed bank, empty in an
+     * optimised program, follows the tiles).  A failure here is non-fatal: the
+     * code is left as emitted, which is correct.  Managed programs force
+     * COMPILE_NO_OPT, so the optimiser never sees a managed register. */
+    if (!(flags & COMPILE_NO_OPT)) {
+        if (compile_optimize(c.code, &c.n, &nreg, &arr_base, &tile_base, &result_reg, (int)nargs))
+            managed_base = tile_base + c.tile_max;
+    }
 
     CompiledProgram* p = calloc(1, sizeof(*p));
     if (!p) {
