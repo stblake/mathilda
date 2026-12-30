@@ -42,6 +42,7 @@
 #include "attr.h"
 #include "arithmetic.h"   /* is_rational, make_complex */
 #include "sym_names.h"
+#include "sym_intern.h"   /* intern_symbol: string option names */
 #include "message.h"   /* mth_message: Sum::div through the Quiet/Check funnel */
 #include "compile/autocompile.h"   /* machine fast path for finite numeric sums */
 #include "rationalize.h"   /* internal_contains_inexact */
@@ -112,22 +113,29 @@ typedef enum {
     SUM_METHOD_INVALID
 } SumMethod;
 
-/* Is arg an option of the form sym -> rhs (Rule or RuleDelayed)? */
+/* Is arg an option of the form name -> rhs (Rule or RuleDelayed), the name a
+ * symbol or a string ("Method" -> "Gosper" is Method -> "Gosper")? */
 static bool is_option(const Expr* arg) {
     if (arg->type != EXPR_FUNCTION) return false;
     if (arg->data.function.head->type != EXPR_SYMBOL) return false;
     const char* h = arg->data.function.head->data.symbol.name;
     if (h != SYM_Rule && h != SYM_RuleDelayed) return false;
     if (arg->data.function.arg_count != 2) return false;
-    return arg->data.function.args[0]->type == EXPR_SYMBOL;
+    Expr* lhs = arg->data.function.args[0];
+    return lhs->type == EXPR_SYMBOL || lhs->type == EXPR_STRING;
+}
+
+/* The interned name of an option (is_option holds). */
+static const char* option_name(const Expr* opt) {
+    const Expr* lhs = opt->data.function.args[0];
+    return lhs->type == EXPR_SYMBOL ? lhs->data.symbol.name : intern_symbol(lhs->data.string);
 }
 
 /* Map a Method -> "Name" option to a SumMethod.  Returns SUM_METHOD_AUTOMATIC
  * for any non-Method option (those are ignored in this pass). */
 static SumMethod parse_method_option(const Expr* opt) {
-    Expr* lhs = opt->data.function.args[0];
     Expr* rhs = opt->data.function.args[1];
-    if (lhs->data.symbol.name != SYM_Method) return SUM_METHOD_AUTOMATIC;
+    if (option_name(opt) != SYM_Method) return SUM_METHOD_AUTOMATIC;
     if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic)
         return SUM_METHOD_AUTOMATIC;
     if (rhs->type != EXPR_STRING) return SUM_METHOD_INVALID;
@@ -1513,22 +1521,20 @@ Expr* builtin_sum(Expr* res) {
     for (size_t i = argc; i > 1; i--) {
         if (is_option(a[i - 1])) {
             const Expr* o = a[i - 1];
-            if (o->data.function.args[0]->type == EXPR_SYMBOL
-                && o->data.function.args[0]->data.symbol.name == SYM_VerifyConvergence) {
+            const char* on = option_name(o);
+            if (on == SYM_VerifyConvergence) {
                 const Expr* v = o->data.function.args[1];
                 verify = !(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_False);
                 nspecs_end = i - 1;
                 continue;
             }
-            if (o->data.function.args[0]->type == EXPR_SYMBOL
-                && strcmp(o->data.function.args[0]->data.symbol.name, "GenerateConditions") == 0) {
+            if (strcmp(on, "GenerateConditions") == 0) {
                 const Expr* v = o->data.function.args[1];
                 gencond = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
                 nspecs_end = i - 1;
                 continue;
             }
-            if (o->data.function.args[0]->type == EXPR_SYMBOL
-                && o->data.function.args[0]->data.symbol.name == SYM_Assumptions) {
+            if (on == SYM_Assumptions) {
                 opt_as = o->data.function.args[1];
                 nspecs_end = i - 1;
                 continue;

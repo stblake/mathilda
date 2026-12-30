@@ -1467,13 +1467,28 @@ void options_register_defaults(void) {
     ob_add(&b, r_list0("Constants"));
     ob_commit(&b, "Dt");
 
-    ob_init(&b);
-    ob_add(&b, r_sym("Method", "Automatic"));
-    ob_commit(&b, "Sum");
-
-    ob_init(&b);
-    ob_add(&b, r_sym("Method", "Automatic"));
-    ob_commit(&b, "Product");
+    /* Sum and Product: the full option list, as the reference has it, so an
+     * unknown option is Sum::optx / Product::optx (arity_table.c validates
+     * names from index 2).  Assumptions, GenerateConditions, Method and
+     * VerifyConvergence are read by the builtins; GeneratedParameters and
+     * Regularization are accepted and have no effect. */
+    const char* sp_fns[] = { "Sum", "Product" };
+    for (size_t i = 0; i < sizeof(sp_fns) / sizeof(sp_fns[0]); i++) {
+        ob_init(&b);
+        {   /* Assumptions :> $Assumptions */
+            Expr** ra = malloc(2 * sizeof(Expr*));
+            ra[0] = expr_new_symbol(SYM_Assumptions);
+            ra[1] = expr_new_symbol("$Assumptions");
+            ob_add(&b, expr_new_function(expr_new_symbol(SYM_RuleDelayed), ra, 2));
+            free(ra);
+        }
+        ob_add(&b, r_sym("GenerateConditions", "False"));
+        ob_add(&b, r_sym("GeneratedParameters", "None"));
+        ob_add(&b, r_sym("Method", "Automatic"));
+        ob_add(&b, r_sym("Regularization", "None"));
+        ob_add(&b, r_sym("VerifyConvergence", "True"));
+        ob_commit(&b, sp_fns[i]);
+    }
 
     /* ---- Simplification ---- */
     const char* simp_fns[] = { "Simplify", "FullSimplify" };

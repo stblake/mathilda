@@ -370,7 +370,8 @@ static const ArityRow ARITY_ROWS[] = {
     { "Exit",             0, 1, NOOPT },
     { "Read",             1, 2, OPT_NOCHECK },
     /* ---- Wave 5 G5 (calculus, algebra, simplification, solving) ---- */
-    { "Product",          2, ANY, OPT_NOCHECK },   /* Product[f, {i, ...}, ...] */
+    { "Product",          2, ANY, 2 },             /* Product[f, {i, ...}, ...] */
+    { "Sum",              2, ANY, 2 },             /* Sum[f, {i, ...}, ...] */
     { "Simplify",         1, 2, OPT_NOCHECK },     /* Simplify[e, assum, opts] */
     { "FullSimplify",     1, 2, OPT_NOCHECK },
     { "Together",         1, 1, OPT_NOCHECK },

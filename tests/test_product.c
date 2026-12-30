@@ -149,6 +149,11 @@ int main(void) {
     check("Product[f]", "Product[f]");
     check("Product[k, {k, 1, n}, Method -> \"Bogus\"]",
           "Product[k, {k, 1, n}, Method -> \"Bogus\"]");
+    /* an unknown option is Product::optx and the product stays held */
+    check("Quiet[Check[Product[k, {k, 1, 3}, Foo -> 1], \"optx\", Product::optx]]", "\"optx\"");
+    check("Quiet[Product[k, {k, 1, 3}, Foo -> 1]]", "Product[k, {k, 1, 3}, Foo -> 1]");
+    check("Product[k, {k, 1, 4}, Assumptions -> x > 0, VerifyConvergence -> True]", "24");
+    check("Length[Options[Product]]", "6");
     /* closed-form-first on a wide unit-step numeric range (no per-term blowup) */
     check("Product[k, {k, 1, 50}]",
           "30414093201713378043612608166064768844377641568960512000000000000");

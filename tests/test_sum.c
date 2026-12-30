@@ -579,6 +579,18 @@ int main(void) {
           "{1, -1, 3, -10, 35}");
     check("Table[Sum[Binomial[2 n, 2 k], {k, 0, n}] /. n -> nn, {nn, 0, 4}]",
           "{1, 2, 8, 32, 128}");
+    /* review: an unknown option is Sum::optx and the sum stays held (Options[Sum]
+     * lists the reference's six); an unknown Method string holds silently, as
+     * in the reference; a string option name is the symbol's option */
+    check("Quiet[Check[Sum[k, {k, 1, 3}, Foo -> 1], \"optx\", Sum::optx]]", "\"optx\"");
+    check("Quiet[Sum[k, {k, 1, 3}, Foo :> 1]]", "Sum[k, {k, 1, 3}, Foo :> 1]");
+    check("Quiet[Sum[i j, {i, 1, 2}, {j, 1, 3}, Bar -> 2]]", "Sum[i j, {i, 1, 2}, {j, 1, 3}, Bar -> 2]");
+    check("Sum[k, {k, 1, 3}, Method -> \"Bogus\"]", "Sum[k, {k, 1, 3}, Method -> \"Bogus\"]");
+    check("Sum[i j, {i, 1, 2}, {j, 1, 3}, Method -> Automatic, VerifyConvergence -> False, "
+          "Regularization -> None, GeneratedParameters -> None]", "18");
+    check("Sum[k, {k, 1, 3}, {Method -> Automatic}]", "6");
+    check("Expand[Sum[k, {k, 1, n}, \"Method\" -> \"Gosper\"]]", "1/2 n + 1/2 n^2");
+    check("Length[Options[Sum]]", "6");
     /* review W10: GenerateConditions excludes a pole on the lattice */
     check("Sum[1/(k + a)^2, {k, 0, Infinity}, GenerateConditions -> True]",
           "ConditionalExpression[Zeta[2, a], !(Element[a, Integers] && a <= 0)]");

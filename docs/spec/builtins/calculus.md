@@ -10720,6 +10720,8 @@ Out[1]= {1 + x^4, 2 x^3, 2}
 - **`GenerateConditions`** excludes a pole on the lattice (`Sum[1/(k + a)^2, {k, 0, Infinity}]` gives `!(Element[a, Integers] && a <= 0)`) and conditions a `-Infinity` lower bound by reflection (`Abs[x] > 1` for `Sum[x^k, {k, -Infinity, 0}]`).
 - **Degree >= 5 rational sums** come out as `RootSum[q, -R(#) PolyGamma[0, imin - #]&]` in milliseconds (`Sum[1/(k^5 + 2), {k, 0, Infinity}]` ran for minutes); the hypergeometric stage declines ratios with an irreducible factor of degree >= 3.
 - **Leak.** The FLINT `rref` behind symbolic `LinearSolve`/`RowReduce` runs abort-protected and polls the deadline, so a `TimeConstrained` timeout no longer leaks the matrix (15 MB per timeout).
+- **Options are validated.** `Options[Sum]` is the reference's six (`Assumptions :> $Assumptions`, `GenerateConditions`, `GeneratedParameters`, `Method`, `Regularization`, `VerifyConvergence`); an unknown option is `Sum::optx` and the sum stays held (`Sum[k, {k, 1, 3}, Foo -> 1]`). A string option name works as the symbol (`"Method" -> "Gosper"`); a list of options is flattened. An unknown `Method` string holds the sum silently, as the reference does.
+- **No `$RecursionLimit::reclim`** on `Sum[(-1)^k k! E^k/k^k, {k, 1, Infinity}]` (now just `Sum::div`: Stirling gives `|term| ~ Sqrt[2 Pi k]`) or `Sum[(-1)^k k^k/(k! E^k), ...]` (held). The loop was in `Times`: `-(-E)^k` split into `-(-1)^k E^k` and merged back forever.
 
 **Audit wave 4.** A sum from -Infinity to a finite bound is reflected (`Sum[1/i^2, {i, -Infinity, -1}]` is `Pi^2/6`), and the iterator is shadowed while the symbolic stages run, so a global value of it (`i = 5`) no longer leaks into `Sum[i, {i, n}]`. `DifferenceDelta[f, {i, n}]` and `{i, n, h}` give the n-th forward difference with step h.
 
@@ -11707,6 +11709,9 @@ value visible, then the index unbound for all work on the held body (issue
 149). `NProduct` localises the index for its convergence and sign analyses too:
 `Block[{k = 4}, NProduct[1 - 1/(k + 1)^2, {k, 1, Infinity}]]` was `0.` and is
 `0.5`.
+
+`Options[Product]` is the reference's six (as for `Sum`); an unknown option is
+`Product::optx` and the product stays held (`Product[k, {k, 1, 3}, Foo -> 1]`).
 
 ### Forms
 
