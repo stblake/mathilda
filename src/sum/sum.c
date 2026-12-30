@@ -363,9 +363,14 @@ static Expr* expand_range_first(Expr* f, Expr* var, Expr* imin, Expr* imax, Expr
     bool overflow = false;
 
     int ptok = mth_progress_push(SYM_Sum, mth_progress_range_count(min_val, max_val, di_val));
-    while (iter_range_continue(is_real, /*is_inf=*/false, curr_e, imax,
-                               val, max_val, di_val)) {
+    bool by_count = is_real && iter_real_by_count(min_val, max_val, di_val);   /* iter.h */
+    size_t rk = 0, rn = by_count ? iter_real_count(min_val, max_val, di_val) : 0;
+    while (by_count ? rk < rn
+                    : iter_range_continue(is_real, /*is_inf=*/false, curr_e, imax,
+                                          val, max_val, di_val)) {
         mth_progress_step(ptok, (long)count);
+        if (by_count) val = iter_real_at(min_val, max_val, di_val, rk);
+        rk++;
         if ((int64_t)count >= SUM_MAX_FINITE_TERMS) { overflow = true; break; }
 
         if (count == cap) { cap *= 2; terms = realloc(terms, sizeof(Expr*) * cap); }
@@ -652,14 +657,14 @@ static Expr* sum_try_compiled(Expr* f, const IterSpec* s,
     double _Complex acc = 0.0;
     double val = min_val;
     int64_t count = 0;
-    bool ok = true;
-    while (iter_range_continue(/*is_real=*/true, /*is_inf=*/false, NULL, NULL,
-                               val, max_val, di_val)) {
+    bool ok = iter_real_by_count(min_val, max_val, di_val);   /* by count: iter.h */
+    size_t rn = ok ? iter_real_count(min_val, max_val, di_val) : 0;
+    for (size_t rk = 0; ok && rk < rn; rk++) {
+        val = iter_real_at(min_val, max_val, di_val, rk);
         if (count >= SUM_MAX_COMPILED_TERMS) { ok = false; break; }
         double _Complex y;
         if (!autocompiled_eval_complex(ac, &val, &y)) { ok = false; break; }
         acc += y;
-        val += di_val;
         count++;
     }
     autocompiled_free(ac);

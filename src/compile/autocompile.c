@@ -126,6 +126,17 @@ AutoCompiled* autocompile_new(const Expr* body, const Expr* const* vars, size_t 
     return ac_make(body, vars, nvars, CT_REAL, 0, 0);
 }
 
+/* As autocompile_new, for a caller that hands each value back AS IT IS --
+ * Table's elements, Outer's cells -- where the element's exactness is part of
+ * the answer: an If whose branches differ in type, a mixed Integer/Real
+ * Max/Min, Chop, Clip, Im or Arg of a Real (whose interpreter answers can be
+ * exact Integers) refuse, so Table[If[x < 0.5, 0, x], {x, 0., 1., 0.25}] is
+ * {0, 0, 0.5, 0.75, 1.}, not {0., 0., ...}.  A caller that only sums or samples
+ * the values keeps autocompile_new. */
+AutoCompiled* autocompile_new_exact(const Expr* body, const Expr* const* vars, size_t nvars) {
+    return ac_make(body, vars, nvars, CT_REAL, 0, COMPILE_STRICT_JOIN);
+}
+
 AutoCompiled* autocompile_new_z(const Expr* body, const Expr* const* vars, size_t nvars) {
     return ac_make(body, vars, nvars, CT_COMPLEX, 0, 0);
 }

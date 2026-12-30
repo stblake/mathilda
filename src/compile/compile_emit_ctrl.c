@@ -587,6 +587,13 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                 Val val;
                 if (kind == 0) {                         /* plain Set */
                     if (!emit(c, A[1], &val)) return -1;
+                    /* The interpreter stores the value as it is: w[[1]] = 0
+                     * into a Real list leaves the Integer 0 there.  A Real
+                     * buffer cannot hold it, so where exactness is the answer
+                     * (COMPILE_STRICT_JOIN: the JIT, Table) the body refuses. */
+                    if ((c->flags & COMPILE_STRICT_JOIN) && val.type != elem && !CT_NOT_SCALAR(val.type)) {
+                        c->ok = false; return -1;
+                    }
                 } else {                                 /* AddTo / SubtractFrom / TimesBy */
                     int rold = alloc_temp(c);
                     ins(c,a_load_op(elem),
@@ -625,6 +632,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             if (!emit(c, A[1], &val)) return -1;
             if (CT_IS_ARRAY(val.type)) ps->rhs_kind = AK_ARR;
             else {
+                if ((c->flags & COMPILE_STRICT_JOIN) && val.type != elem) { c->ok = false; return -1; }   /* as above */
                 coerce(c, &val, elem);
                 if (!c->ok) return -1;
                 /* Same exactness rule as arr_prep's: writing 5 into an int64

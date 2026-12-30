@@ -917,8 +917,15 @@ static Expr* do_core(Expr* res, bool nested) {
         Expr* curr_e = expr_copy(imin_e);
         int ptok = mth_progress_push(SYM_Do, is_inf ? 0 : mth_progress_range_count(min_val, max_val, di_val));
         long pdone = 0;
-        while (iter_range_continue(is_real, is_inf, curr_e, imax_e, val, max_val, di_val)) {
+        /* A machine-real range runs by count, element k = imin + k di (the
+         * reference's, and Table's): see iter_real_by_count. */
+        bool by_count = is_real && !is_inf && iter_real_by_count(min_val, max_val, di_val);
+        size_t rk = 0, rn = by_count ? iter_real_count(min_val, max_val, di_val) : 0;
+        while (by_count ? rk < rn
+                        : iter_range_continue(is_real, is_inf, curr_e, imax_e, val, max_val, di_val)) {
             mth_progress_step(ptok, pdone++);
+            if (by_count) val = iter_real_at(min_val, max_val, di_val, rk);
+            rk++;
             Expr* i_val = is_real ? expr_new_real(val) : expr_copy(curr_e);
             iter_bind(var_sym, i_val);
 

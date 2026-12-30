@@ -772,6 +772,19 @@ static void test_nonfinite_and_product_order_parity(void) {
     ac_int_same("Quiet[Module[{s = NDSolve[{y'[t] == Im[Sqrt[-1 - t]], y[0] == 0}, y, {t, 0, 1}]}, "
                 "Round[10^6 (y[1] /. First[s])]]]");
     assert_eval_eq("Round[10^6 NIntegrate[Im[Sqrt[x]], {x, -2, -1}]]", "1218951", 0);
+    /* A real-iterator Table keeps the interpreter's exact elements: branches of
+     * different types, a mixed Max/Min, Chop, Clip, Im of a Real refuse to
+     * compile (they gave {0., 0., ...} for {0, 0, ...}). */
+    ac_int_same("Table[If[x < 0.5, 0, x], {x, 0., 1., 0.25}]");
+    ac_int_same("Table[Max[x, 0], {x, -2., 0., 1.}]");
+    ac_int_same("Table[If[x > 0, x, 0], {x, -1., 1.}]");
+    ac_int_same("Table[Chop[x 10^-11], {x, -1., 1.}]");
+    ac_int_same("Table[Im[x], {x, -1., 1.}]");
+    ac_int_same("Table[Clip[x], {x, -2., 2.}]");
+    ac_int_same("Table[Which[x < 0.5, 0, True, x^2], {x, 0., 1., 0.125}]");
+    ac_int_same("Outer[Max[#1, #2] &, {-1., 0., 1., 2.}, {0, 1, 2, 3, 4}]");
+    /* a Real-only body still compiles and agrees */
+    ac_int_same("Table[If[x < 0.5, 0., x], {x, 0., 1., 0.25}]");
 }
 
 int main(void) {

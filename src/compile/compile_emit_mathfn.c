@@ -167,6 +167,9 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
              * interpreter never ran (compile_underflow.h). */
             if (strcmp(h, "Arg") == 0 || strcmp(h, "Im") == 0) {
                 bool im = strcmp(h, "Im") == 0;
+                /* Im[x] of a Real is the Integer 0 and Arg[x] is 0 or Pi in
+                 * the interpreter: refused where exactness is the answer. */
+                if (c->flags & COMPILE_STRICT_JOIN) { c->ok = false; return -1; }
                 coerce(c, &a, CT_COMPLEX);
                 if (!c->ok) return -1;
                 *out = unop(c, im ? OP_IM_C : OP_ARG_C, a, CT_REAL);
@@ -651,6 +654,10 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
         }
         /* A machine integer is exact and never chops -> identity. */
         if (tx == CT_INT) return emit(c, A[0], out) ? (c->ok ? 1 : -1) : -1;
+        /* Where the element's exactness is the answer (COMPILE_STRICT_JOIN:
+         * Table, the JIT), a chopped Real is the interpreter's Integer 0,
+         * which a Real register cannot carry. */
+        if (c->flags & COMPILE_STRICT_JOIN) { c->ok = false; return -1; }
         /* Chop[x] = x * (Abs[x] >= delta): keep x when |x|>=delta, else 0. -- a
          * branchless mask-multiply (the UnitStep idiom above). The chopped value
          * is a machine 0. (Real), the compiled counterpart of the interpreter's
@@ -696,6 +703,9 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
             return emit_map_over_array(c, h, e, A, na, out);
         }
         if (tx == CT_BOOL || tx == CT_COMPLEX) { c->ok = false; return -1; }
+        /* The exact bounds come back exact (Clip[-2.] is the Integer -1):
+         * refused where exactness is the answer, as Chop. */
+        if (c->flags & COMPILE_STRICT_JOIN) { c->ok = false; return -1; }
         Val x; if (!emit(c, A[0], &x)) return -1;
         coerce(c, &x, CT_REAL);
         if (!c->ok) return -1;
@@ -776,6 +786,10 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
             Val b; if (!emit(c, A[i], &b)) return -1;
             CompileType t = num_common(acc.type, b.type);
             if ((int)t < 0 || t == CT_COMPLEX) { c->ok = false; return -1; }
+            /* Max[x, 0] at x = -2. is the Integer 0 in the interpreter -- it
+             * picks an argument, exactness and all.  Mixed Integer/Real
+             * operands are refused where exactness is the answer. */
+            if ((c->flags & COMPILE_STRICT_JOIN) && acc.type != b.type) { c->ok = false; return -1; }
             coerce(c, &acc, t); coerce(c, &b, t);
             acc = binop(c, mx ? (t == CT_INT ? OP_MAX_I : OP_MAX_R) : (t == CT_INT ? OP_MIN_I : OP_MIN_R), acc, b, t);
         }

@@ -578,11 +578,30 @@ static void test_inexact_bound_exact_lattice(void) {
     assert_eval_eq("Table[i, {i, 0, 1, 0.5}]", "{0.0, 0.5, 1.0}", 0);
 }
 
+/* A machine-real range whose step is below the ulp of its bounds: the count's
+ * slack is capped at half a step (it grew past 200000 whole elements at
+ * 1.*^19), and Do / Sum / Product run by count instead of an accumulated
+ * `val += di` that stopped advancing and never ended. */
+static void test_real_range_near_ulp(void) {
+    assert_eval_eq("Length[Table[x, {x, 1.*^19, 1.*^19, 1.}]]", "1", 0);
+    assert_eval_eq("Length[Range[1.*^16, 1.*^16 + 4., 1.]]", "5", 0);
+    assert_eval_eq("Length[Table[x, {x, 1.*^17, 1.*^17, 1.}]]", "1", 0);
+    assert_eval_eq("TimeConstrained[Module[{k = 0}, Do[k++, {x, 1.*^19, 1.*^19, 1.}]; k], 10]", "1", 0);
+    assert_eval_eq("TimeConstrained[Module[{k = 0}, Do[k++, {x, 1.*^16, 1.*^16 + 4., 1.}]; k], 10]", "5", 0);
+    assert_eval_eq("TimeConstrained[Sum[1, {x, 1.*^19, 1.*^19, 1.}], 10]", "1", 0);
+    assert_eval_eq("TimeConstrained[Product[2, {x, 1.*^19, 1.*^19, 1.}], 10]", "2", 0);
+    /* ordinary decimal ranges keep their last element */
+    assert_eval_eq("Length[Range[0., 100., 0.01]]", "10001", 0);
+    assert_eval_eq("Module[{k = 0}, Do[k++, {x, 0., 1., 0.1}]; k]", "11", 0);
+    assert_eval_eq("Sum[x, {x, 0., 1., 0.1}] == Total[Table[x, {x, 0., 1., 0.1}]]", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
 
     TEST(test_do);
+    TEST(test_real_range_near_ulp);
     TEST(test_for);
     TEST(test_inexact_bound_exact_lattice);
 

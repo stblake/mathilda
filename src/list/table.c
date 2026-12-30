@@ -1249,7 +1249,7 @@ Expr* builtin_table(Expr* res) {
          * When compiling, the exact running value `curr_e` is not needed, so its
          * per-element evaluate(Plus[...]) advance is skipped too. */
         AutoCompiled* ac = (is_real && var_sym->type == EXPR_SYMBOL)
-                               ? autocompile_new(expr, (const Expr* const*)&var_sym, 1) : NULL;
+                               ? autocompile_new_exact(expr, (const Expr* const*)&var_sym, 1) : NULL;
         double val = min_val;
         /* A machine-real range runs over imin + k di for the count the
          * reference gives (iter_real_count), never an accumulated `val += di`,

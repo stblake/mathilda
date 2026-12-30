@@ -257,8 +257,23 @@ static inline bool iter_range_continue(bool is_real, bool is_inf,
 static inline size_t iter_real_count(double min_val, double max_val, double di_val) {
     double q = (max_val - min_val) / di_val;
     double tol = 1e-14 * (fabs(min_val) + fabs(max_val) + fabs(di_val)) / fabs(di_val);
+    /* Never more than half a step: with bounds whose ulp is comparable to the
+     * step the slack grew past whole elements -- Table[x, {x, 1.*^19, 1.*^19,
+     * 1.}] had 200001 of them where the reference has 1, and
+     * {x, 1.*^16, 1.*^16 + 4., 1.} 205 where it has 5. */
+    if (tol > 0.5) tol = 0.5;
     double k = floor(q + tol);
     return k < 0 ? 0 : (size_t)k + 1;
+}
+
+/* May a machine-real range be run by count (iter_real_count / iter_real_at)?
+ * A nonzero step and a finite, sane quotient.  The loops that advanced an
+ * accumulated `val += di` never ended once di fell below the ulp of val:
+ * Do[k++, {x, 1.*^19, 1.*^19, 1.}] and the same Sum looped forever. */
+static inline bool iter_real_by_count(double min_val, double max_val, double di_val) {
+    if (di_val == 0.0) return false;
+    double q = (max_val - min_val) / di_val;
+    return q == q && fabs(q) < 4.0e18;
 }
 
 /* Element k of an inexact range: imin + k di, never past imax. Only the last

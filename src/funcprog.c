@@ -3307,7 +3307,7 @@ static Expr* outer_compiled(Expr* f, Expr** tensors, size_t k)
     /* a handful of cells is not worth a compilation */
     if (total < 16 || !outer_fn_body(f, k, &body, vars)) return NULL;
 
-    AutoCompiled* ac = cls == 1 ? autocompile_new(body, vars, k)
+    AutoCompiled* ac = cls == 1 ? autocompile_new_exact(body, vars, k)
                                 : autocompile_new_prec(body, vars, k, bits);
     if (!ac) return NULL;
 

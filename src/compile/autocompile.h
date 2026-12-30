@@ -48,6 +48,11 @@ void autocompile_set_enabled(bool on);
  * var is not a symbol. */
 AutoCompiled* autocompile_new(const Expr* body, const Expr* const* vars, size_t nvars);
 
+/* autocompile_new for values handed back as they are (Table elements, Outer
+ * cells): branches of different types and the heads whose interpreter answer
+ * can be an exact Integer for a Real argument refuse (COMPILE_STRICT_JOIN). */
+AutoCompiled* autocompile_new_exact(const Expr* body, const Expr* const* vars, size_t nvars);
+
 /* As autocompile_new, but the variables are declared CT_COMPLEX — the program
  * takes complex INPUTS, not merely a complex result.  For samplers whose
  * variable ranges over a region of the plane rather than an interval

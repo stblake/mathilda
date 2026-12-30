@@ -283,6 +283,13 @@ static void test_assigned_globals(void) {
          "(Clear[jgA, jgP]; jgA = {1., 2., 3.}; jgP[x_] := Module[{s = 0.}, jgA[[1]] = x; Do[s += jgA[[k]], {k, 3}]; s]; "
          "{jgP[1.], jgP[5.], jgP[7.], jgA})");
     run("Clear[jgF, jgI, jgE, jgH, jgC, jgInc, jgG, jgV, jgW, jgA, jgP]");
+    /* Exact Integers survive: Max picks an argument as it is, and a Part
+     * assignment stores one (the JIT gave 0. and {0., 6.}). */
+    same("Max keeps an Integer argument", "(Clear[jmF]; jmF[x_] := Max[x, 0]; {jmF[-2.], jmF[-2.], jmF[-2.]})");
+    same("Min keeps an Integer argument", "(Clear[jmG]; jmG[x_] := Min[x, 0.]; {jmG[-3], jmG[-3], jmG[-3]})");
+    same("Part-assigned Integer stays exact",
+         "(Clear[jmN]; jmN[v_] := Module[{w = v}, w[[1]] = 0; w]; {jmN[{5., 6.}], jmN[{5., 6.}], jmN[{5., 6.}]})");
+    run("Clear[jmF, jmG, jmN]");
     long before = jit_runs();
     /* real globals: a body naming a Module temporary is never cached */
     run("jitRoA = 2.; jitRoG[x_] := Module[{s = 0.}, Do[s += jitRoA x, {3}]; s]; Table[jitRoG[1.], {5}]");
