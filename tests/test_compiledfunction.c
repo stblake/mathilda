@@ -1317,12 +1317,14 @@ static void test_cf_built_array_presentation(void) {
     }
     assert_eval_eq("Developer`PackedArrayQ[Compile[{{n, _Integer}}, Table[i + j 0.5, {i, n}, {j, n}]][300]]",
                    "True", 0);
-    /* A Part-assigned local: same values, and packed.  (The interpreter's own
-     * Part assignment drops the packing of a, a separate finding recorded in
-     * docs/design/compile_review_2026-12.md, so only the values are compared.) */
+    /* A Part-assigned local: same values and the same packed List as the
+     * interpreter (whose Do loop runs on numloop's Part fast path; before
+     * v0.7624 that handed back a visible NDArray, which is why this case once
+     * compared values only). */
     assert_eval_eq("Module[{c = Compile[{{n, _Integer}}, Module[{a = Table[0., {n}]}, "
-                   "Do[a[[i]] = i 0.5, {i, n}]; a]][2000000]}, "
-                   "{Developer`PackedArrayQ[c], c === 0.5 Range[2000000]}]", "{True, True}", 0);
+                   "Do[a[[i]] = i 0.5, {i, n}]; a]][2000000], r = With[{n = 2000000}, Module[{a = Table[0., {n}]}, "
+                   "Do[a[[i]] = i 0.5, {i, n}]; a]]}, "
+                   "{c === r, Developer`PackedArrayQ[c], Developer`PackedArrayQ[r]}]", "{True, True, True}", 0);
 }
 
 /* A Module local declared without a value takes the one type every assignment

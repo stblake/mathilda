@@ -171,9 +171,12 @@ every call that the symbol still holds that object (v0.7627), so inlining
 never hides a redefinition; an uninitialised `Module` local returns an
 Integer where every assignment is one (v0.7625).
 
-New finding, not yet fixed: the interpreter's own Part assignment drops the
-packing of a Module local inside a `Do` loop when numloop declines it
-(`test_cf_built_array_presentation` compares values only for that case).
+An apparent interpreter finding, that Part assignment in a `Do` loop drops the
+packing of a Module local, was a misreading of the v0.7624 numloop bug (that
+loop runs on numloop's Part fast path, which handed back a visible NDArray).
+Re-checked on 2026-12-31 with and without `MATHILDA_NO_AUTOCOMPILE`: the
+interpreter keeps the packed List at every size, and
+`test_cf_built_array_presentation` now compares the whole result.
 
 ### Next (Phase 2 first)
 
