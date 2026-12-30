@@ -319,6 +319,14 @@ int main(void) {
     check("Sum[x^n, {n, 0, Infinity}]", "1/(1 - x)");             /* default: no condition */
     /* divergent under the assumptions: held with Sum::div, not the continuation */
     sum_held("Sum[x^n, {n, 0, Infinity}, Assumptions -> x > 1, GenerateConditions -> True]");
+    /* Stirling: |k! E^k/k^k| ~ Sqrt[2 Pi k] grows, so Sum::div; the alternating
+     * reciprocal converges conditionally and stays held.  Neither may recurse:
+     * -(-E)^k split and re-merged in Times until $RecursionLimit::reclim. */
+    check("Quiet[Check[Sum[(-1)^k k! E^k/k^k, {k, 1, Infinity}], \"div\", Sum::div]]", "\"div\"");
+    check("Quiet[Check[Sum[(-1)^k k! E^k/k^k, {k, 1, Infinity}], \"reclim\", $RecursionLimit::reclim], Sum::div]",
+          "Sum[(-1)^k Factorial[k] E^k/k^k, {k, 1, Infinity}]");
+    check("Check[Sum[(-1)^k k^k/(k! E^k), {k, 1, Infinity}], \"fired\"]",
+          "Sum[(-1)^k k^k/(Factorial[k] E^k), {k, 1, Infinity}]");
     /* a double sum carries both conditions, once each */
     check("Sum[x^i y^j, {i, 0, Infinity}, {j, 0, Infinity}, GenerateConditions -> True]",
           "ConditionalExpression[1/((1 - x) (1 - y)), Abs[y] < 1 && Abs[x] < 1]");

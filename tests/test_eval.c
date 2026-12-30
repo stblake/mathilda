@@ -936,6 +936,13 @@ void test_power_of_product_split_o3() {
     assert_eval_eq("(-2 Pi)^b y", "Times[Power[Times[-2, Pi], b], y]", 1);
     assert_eval_eq("{(2 x)^b, (2 Pi)^b}", "List[Power[Times[2, x], b], Power[Times[2, Pi], b]]", 1);
     assert_eval_eq("(x^a (I x)^b)", "Times[Power[Times[Complex[0, 1], x], b], Power[x, a]]", 1);
+    /* the -1 inside (-E)^k is not split off, so a -1 coefficient shares
+     * nothing with it: -(-E)^k split and re-merged forever (reclim, from
+     * Sum[(-1)^k k! E^k/k^k, {k, 1, Infinity}]) */
+    assert_eval_eq("{-(-E)^k, -(-Pi)^k, -(-E)^k Factorial[k], -(-2 Pi)^b, Pi^a (-Pi)^b, -(-E Pi)^k}",
+                   "List[Times[-1, Power[Times[-1, E], k]], Times[-1, Power[Times[-1, Pi], k]], "
+                   "Times[-1, Power[Times[-1, E], k], Factorial[k]], Times[-1, Power[Times[-2, Pi], b]], "
+                   "Times[Power[-1, b], Power[Pi, Plus[a, b]]], Times[-1, Power[Times[-1, E, Pi], k]]]", 1);
 }
 
 /* Issue #126 follow-up: a negative rational base joins the coprime basis

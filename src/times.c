@@ -624,10 +624,19 @@ static Expr* o3_split_one(Expr* const* args, size_t n, size_t k) {
     for (size_t j = 0; j < m; j++)
         if (!expr_is_numeric_quantity(B->data.function.args[j])) { symbolic = true; break; }
     if (!symbolic) {
-        /* (B): only when a factor's base is another factor's base. */
+        /* (B): only when a factor's base is another factor's base.  Only a
+         * factor that is split OFF counts -- with no symbolic factor that is a
+         * positive one; a negative factor stays inside the power.  Counting
+         * the -1 of (-E)^k as shared with a -1 coefficient split -(-E)^k into
+         * -(-1)^k E^k, which the numeric-base merge folds straight back into
+         * -(-E)^k: an endless loop ($RecursionLimit::reclim). */
         bool shared = false;
         for (size_t j = 0; j < m && !shared; j++) {
-            const Expr* fb = o3_base_of(B->data.function.args[j]);
+            Expr* f = B->data.function.args[j];
+            int s = o3_real_sign(f);
+            if (!(s > 0 || (s == 0 && !o3_is_number(f) && numeric_base_positive(f))))
+                continue;
+            const Expr* fb = o3_base_of(f);
             for (size_t i = 0; i < n && !shared; i++)
                 if (i != k && expr_eq((Expr*)o3_base_of(args[i]), (Expr*)fb)) shared = true;
         }
