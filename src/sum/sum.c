@@ -28,6 +28,7 @@
 
 #include "sum.h"
 #include "sum_conv.h"
+#include "modular.h"   /* mth_block_enter: Assumptions -> a as $Assumptions */
 #include "linkedlist.h"
 #include "compile/compile_underflow.h"   /* S6: underflow -> interpreter */
 #include "term/term_progress.h"   /* the REPL spinner's loop progress */
@@ -1576,6 +1577,22 @@ Expr* builtin_sum(Expr* res) {
         return r;
     }
 
+    /* Assumptions -> a is in force for the whole evaluation, as Assuming[a,
+     * Sum[...]] is: $Assumptions = $Assumptions && a, so every stage that
+     * reads $Assumptions (Refine of a Hurwitz or natural-start condition)
+     * sees it.  Sum[1/k^s, {k, 1, Infinity}, Assumptions -> s > 2] kept the
+     * condition Re[s] > 1 that Assuming[s > 2, ...] drops. */
+    void* as_frame = NULL;
+    if (opt_as && !(opt_as->type == EXPR_SYMBOL && opt_as->data.symbol.name == SYM_True)) {
+        Expr* set = expr_new_function(expr_new_symbol(SYM_Set), (Expr*[]){
+                        expr_new_symbol(SYM_DollarAssumptions),
+                        expr_new_function(expr_new_symbol(SYM_And), (Expr*[]){
+                            expr_new_symbol(SYM_DollarAssumptions), expr_copy((Expr*)opt_as) }, 2) }, 2);
+        as_frame = mth_block_enter((Expr* const*)&set, 1);
+        expr_free(set);
+        Expr* thrown = mth_block_thrown(as_frame);
+        if (thrown) { mth_block_leave(as_frame); return thrown; }
+    }
     bool saved_verify = g_sum_verify_convergence;
     g_sum_verify_convergence = verify;
     Expr* r = sum_one_spec(f, a[1], method);
@@ -1598,6 +1615,7 @@ Expr* builtin_sum(Expr* res) {
             expr_free(probe);
         }
     }
+    if (as_frame) mth_block_leave(as_frame);
     return r;
 }
 

@@ -548,6 +548,8 @@ int main(void) {
           "ConditionalExpression[2^(-j + n) Binomial[n, j], Element[j, Integers] && j >= 0]");
     check("Assuming[Element[j, Integers] && j >= 0, Sum[Binomial[k, j] x^k, {k, 0, Infinity}]]",
           "(1 - x)^(-1 - j) x^j");
+    check("Sum[Binomial[k, j] x^k, {k, 0, Infinity}, Assumptions -> Element[j, Integers] && j >= 0]",
+          "(1 - x)^(-1 - j) x^j");
     check("Table[Normal[Sum[Binomial[n, k] Binomial[k, j], {k, 0, n}]] /. {j -> jj, n -> nn}, {jj, 0, 3}, {nn, 0, 4}] == "
           "Table[Sum[Binomial[nn, k] Binomial[k, jj], {k, 0, nn}], {jj, 0, 3}, {nn, 0, 4}]", "True");
     /* review W8: the hockey stick from k = 0 -- Gosper's antidifference
@@ -596,6 +598,15 @@ int main(void) {
           "(0.0019346847656488812 - 0.061929059705761236 I)] < 10^-12", "True");
     check("Abs[N[Sum[(-1)^k/(k + a)^3, {k, 0, Infinity}] /. a -> -5/2] + 15.519272873778658748] < 10^-10", "True");
     check("Sum[1/(k + 1/2)^3, {k, 0, Infinity}]", "7 Zeta[3]");
+    /* S-W5: a Sum held under Assuming stays held -- Block's value is final
+     * when it mentions no blocked symbol; the Assumptions option is in force
+     * as $Assumptions, so both spellings agree */
+    check("Head[Quiet[Assuming[x > 1, Sum[x^k, {k, 0, Infinity}]]]]", "Sum");
+    check("Head[Quiet[Block[{$Assumptions = x > 1}, Sum[x^k, {k, 0, Infinity}]]]]", "Sum");
+    check("Check[Assuming[x < -1, Sum[x^k/k, {k, 1, Infinity}]], \"div\"]", "\"div\"");
+    check("Assuming[Abs[x] < 1, Sum[x^k, {k, 0, Infinity}]]", "1/(1 - x)");
+    check("Sum[1/k^s, {k, 1, Infinity}, Assumptions -> s > 2]", "Zeta[s]");
+    check("x$blk = 5; r$blk = Block[{x$blk}, x$blk + y]; Clear[x$blk]; r$blk", "5 + y");
     /* review W11: a -Infinity lower bound generates its condition */
     check("Sum[x^k, {k, -Infinity, 0}, GenerateConditions -> True]",
           "ConditionalExpression[1/(1 - 1/x), Abs[x] > 1]");

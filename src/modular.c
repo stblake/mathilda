@@ -1685,6 +1685,18 @@ void mth_block_leave(void* f) {
     }
 }
 
+/* Does e mention a symbol of the Block variable list (x or x = v)? */
+static bool block_result_mentions_vars(const Expr* e, const Expr* vars) {
+    for (size_t i = 0; i < vars->data.function.arg_count; i++) {
+        const Expr* v = vars->data.function.args[i];
+        if (v->type == EXPR_FUNCTION && v->data.function.arg_count == 2)
+            v = v->data.function.args[0];
+        if (v->type != EXPR_SYMBOL) return true;      /* unknown: conservative */
+        if (iter_expr_mentions_symbol(e, v->data.symbol.name)) return true;
+    }
+    return false;
+}
+
 Expr* builtin_block(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     Expr* vars = res->data.function.args[0];
@@ -1711,6 +1723,18 @@ Expr* builtin_block(Expr* res) {
     }
 
     mth_block_leave(frame);
+    /* The body was evaluated to its fixed point under the Block's bindings.
+     * A value that mentions none of the Block's symbols cannot change when
+     * they are restored, so it is final: stepping it again would re-run it
+     * under the OUTER bindings, and a form a builtin held because of a
+     * blocked global then evaluates differently -- Block[{$Assumptions = x
+     * > 1}, Sum[x^k, {k, 0, Infinity}]] (and Assuming, which is that Block)
+     * held the divergent Sum with Sum::div, and the second step closed it to
+     * 1/(1 - x) (review S-W5).  The reference does not re-evaluate such a
+     * value either.  A value that does mention one (x = 5; Block[{x}, x + y])
+     * is stepped as before and sees the restored binding (5 + y). */
+    if (!thrown && final_res && !block_result_mentions_vars(final_res, vars))
+        eval_mark_fixed_point(final_res);
     return final_res;
 }
 
