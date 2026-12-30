@@ -286,9 +286,9 @@ static void test_bounded_envelope(void) {
     check_equiv("Limit[(Sin[x]/2)^x, x -> Infinity]",        "0");
 
     /* Genuine 1^Infinity with an unbounded-oscillation log (x Sin[x] has no
-     * limit): must terminate and stay unevaluated, not hang.            */
-    check("Limit[(1 + Sin[x]/x)^(x^2), x -> Infinity]",
-          "Limit[(1 + Sin[x]/x)^x^2, x -> Infinity]");
+     * limit): must terminate, not hang.  It has no limit: 1 along
+     * x = 2 k Pi, (1 + 1/x)^(x^2) -> Infinity along x = Pi/2 + 2 k Pi.  */
+    check("Limit[(1 + Sin[x]/x)^(x^2), x -> Infinity]", "Indeterminate");
 
     /* Convergent 1^Infinity through a bounded head (Cos[1/x] -> 1): once
      * the squeeze stops the hang, Series recovers the true value E^(-1/2). */
@@ -499,10 +499,10 @@ static void test_regression_batch3(void) {
     /* Unknown head stays unevaluated instead of silently substituting. */
     check("Limit[f[x], x -> a]", "Limit[f[x], x -> a]");
 
-    /* Discontinuous heads (Floor, Ceiling, FractionalPart, ...) are treated
-     * as opaque: Limit refuses to substitute rather than pick one side. */
-    check("Limit[Ceiling[5 - x^2], x -> 1]",
-          "Limit[Ceiling[5 - x^2], x -> 1]");
+    /* Discontinuous heads (Floor, Ceiling, FractionalPart, ...) are never
+     * substituted: a two-sided limit through a jump is read from its two
+     * sides, here 5 from below and 4 from above. */
+    check("Limit[Ceiling[5 - x^2], x -> 1]", "Indeterminate");
     check("Limit[FractionalPart[x^2] Sin[x], x -> 2, Direction -> \"FromBelow\"]",
           "Limit[FractionalPart[x^2] Sin[x], x -> 2, Direction -> \"FromBelow\"]");
 
@@ -1576,13 +1576,11 @@ static void test_review_limit_batch2(void) {
     check("Limit[Abs[(-2)^x]^(1/x), x -> Infinity]", "2");
     check("Limit[Abs[Exp[-x^2]]^(1/x), x -> Infinity]", "0");
     check_equiv("Limit[Abs[x!]^(1/x)/x, x -> Infinity]", "1/E");
-    check_held("Limit[Log[Abs[Sin[x]]]/x, x -> Infinity]");
     check("Limit[Abs[x^n/n]^(1/n), n -> Infinity]", "Abs[x]");
     check("Limit[Abs[2^n/n]^(1/n), n -> Infinity]", "2");
     check("Limit[Abs[(1/3)^n/n]^(1/n), n -> Infinity]", "1/3");
     check("Limit[Abs[2^n/n]^(2/n), n -> Infinity]", "4");
     check("Limit[Abs[x^(2 n)/n]^(1/n), n -> Infinity]", "Abs[x]^2");
-    check_held("Limit[(x^n)^(1/n), n -> Infinity]");
     check_held("Limit[Log[x^n]/n, n -> Infinity]");
     check("Limit[Sqrt[4 + (-1/2)^n], n -> Infinity]", "2");
     /* multivariate: curves tangent to a zero direction of the denominator */
@@ -1603,7 +1601,7 @@ static void test_review_limit_batch2(void) {
     check("Limit[(x^2 + Sin[x])/(x^2 + Cos[x]), x -> Infinity, Method -> \"Asymptotic\"]", "1");
     check("Limit[x^2/(x + Sin[x]), x -> Infinity]", "Infinity");
     check("Limit[Sin[x]/(x + Cos[x]), x -> Infinity]", "0");
-    check_held("Limit[1/(x Sin[x] + 1/x), x -> Infinity]");
+    check("Limit[1/(x Sin[x] + 1/x), x -> Infinity]", "Indeterminate");
     /* the substituted quotient before any differentiation is f's range
      * enclosure, the bounded-oscillation answer */
     check("Limit[1/(2 + Sin[x]), x -> Infinity]", "Interval[{1/3, 1}]");
@@ -1613,10 +1611,10 @@ static void test_review_limit_batch2(void) {
     /* a bounded prefactor with no limit times a vanishing series */
     check("Limit[Abs[Sin[x]]/x, x -> Infinity]", "0");
     check("Limit[x Abs[Sin[1/x]], x -> 0]", "0");
-    check_held("Limit[x/(x^2 Sin[x]^2 + 1), x -> Infinity]");
-    check_held("Limit[Exp[-x] Sec[x], x -> Infinity]");
-    check_held("Limit[Exp[-x]/Sin[x], x -> Infinity]");
-    check_held("Limit[Exp[-x] Tan[x]^2, x -> Infinity]");
+    check("Limit[x/(x^2 Sin[x]^2 + 1), x -> Infinity]", "Indeterminate");
+    check("Limit[Exp[-x] Sec[x], x -> Infinity]", "Indeterminate");
+    check("Limit[Exp[-x]/Sin[x], x -> Infinity]", "Indeterminate");
+    check("Limit[Exp[-x] Tan[x]^2, x -> Infinity]", "Indeterminate");
     check_held("Limit[Gamma[-x] Exp[-x^2], x -> Infinity]");
     check("Limit[Exp[-x] Sin[x], x -> Infinity]", "0");
     check("Limit[Exp[x] (Sin[x] + 1)/x, x -> Infinity]", "Indeterminate");
@@ -1627,7 +1625,7 @@ static void test_review_limit_batch2(void) {
     check_equiv("Limit[ArcTanh[2 + I x], x -> 0, Direction -> \"FromBelow\"]", "Log[3]/2 - I Pi/2");
     /* -I Log[2 I - I Sqrt[3]] = Pi/2 + I Log[2 + Sqrt[3]] = 1.5708 + 1.31696 I,
      * which is N[ArcSin[2 + 10^-8 I]]. */
-    check("Limit[ArcSin[x], x -> 2, Direction -> -I]", "-I Log[2*I - I Sqrt[3]]");
+    check_equiv("Limit[ArcSin[x], x -> 2, Direction -> -I]", "Pi/2 - I Log[7 - 4 Sqrt[3]]/2");
     check("Limit[ArcTan[x], x -> I]", "I Infinity");
     check("Limit[DiracDelta[x], x -> 0, Direction -> \"FromAbove\"]", "0");
     check("Limit[DiracDelta[x - 1], x -> 1]", "0");
@@ -1638,6 +1636,62 @@ static void test_review_limit_batch2(void) {
     /* huge powers: no expansion */
     check("Limit[(1 + x)^(10^6)/(1 + 10^6 x), x -> 0]", "1");
     check("Limit[(1 + x)^100000/x, x -> Infinity]", "Infinity");
+}
+
+/* Follow-up campaign 2026-12-30: ArcCosh and the reciprocal inverse heads on
+ * their cut, Arg at a zero, oscillation sampling at Infinity, and a power
+ * whose exponent vanishes.  Every value was checked against N at a point
+ * 10^-12 off the cut. */
+static void test_limit_cut_arg_osc_followup(void) {
+    /* ArcCosh: cut x < 1 on the real axis */
+    check_equiv("Limit[ArcCosh[-2 + I x], x -> 0, Direction -> \"FromBelow\"]", "Log[2 + Sqrt[3]] - I Pi");
+    check_equiv("Limit[ArcCosh[-2 + I x], x -> 0, Direction -> \"FromAbove\"]", "Log[2 + Sqrt[3]] + I Pi");
+    check("Limit[ArcCosh[-2 + I x], x -> 0]", "Indeterminate");
+    check_equiv("Limit[ArcCosh[1/2 + I x], x -> 0, Direction -> \"FromBelow\"]", "-I Pi/3");
+    check_equiv("Limit[ArcCosh[-1 + I x], x -> 0, Direction -> \"FromBelow\"]", "-I Pi");
+    check("Limit[ArcCosh[x], x -> -2]", "ArcCosh[-2]");
+    /* reciprocal heads, through their base head at 1/z */
+    check_equiv("Limit[ArcSech[2 + I x], x -> 0, Direction -> \"FromAbove\"]", "-I Pi/3");
+    check_equiv("Limit[ArcSech[-2 + I x], x -> 0, Direction -> \"FromAbove\"]", "-2 I Pi/3");
+    check_equiv("Limit[ArcCoth[1/2 + I x], x -> 0, Direction -> \"FromAbove\"]", "Log[3]/2 - I Pi/2");
+    check_equiv("Limit[ArcCsc[1/2 + I x], x -> 0, Direction -> \"FromBelow\"]", "Pi/2 - I Log[7 - 4 Sqrt[3]]/2");
+    check_equiv("Limit[ArcSec[1/2 + I x], x -> 0, Direction -> \"FromAbove\"]", "I Log[7 + 4 Sqrt[3]]/2");
+    check_equiv("Limit[ArcCsch[I/2 + x], x -> 0, Direction -> \"FromAbove\"]", "Log[7 + 4 Sqrt[3]]/2 - I Pi/2");
+    check_equiv("Limit[ArcCot[I/2 + x], x -> 0, Direction -> \"FromBelow\"]", "-Pi/2 - I Log[3]/2");
+    /* Log of a nested square root on the Log's cut */
+    check_equiv("Limit[Log[-3 + Sqrt[1 + I x]], x -> 0, Direction -> \"FromBelow\"]", "Log[2] - I Pi");
+    check_equiv("Limit[Log[-2 - Sqrt[4 + I x]], x -> 0, Direction -> \"FromAbove\"]", "Log[4] - I Pi");
+    check_equiv("Limit[Log[-2 + Sqrt[-1 + I x] Sqrt[-3 + I x]], x -> 0, Direction -> \"FromBelow\"]", "Log[2 + Sqrt[3]] - I Pi");
+    /* Arg is not analytic: no Derivative[1][Arg] answers */
+    check_held("Limit[Sin[Arg[1 + I x]/2]/x, x -> 0, Direction -> \"FromAbove\"]");
+    /* Arg at a zero of its argument */
+    check("Limit[Arg[x], x -> 0]", "Indeterminate");
+    check("Limit[Arg[x], x -> 0, Direction -> Reals]", "Indeterminate");
+    check_equiv("Limit[Arg[x], x -> 0, Direction -> I]", "-Pi/2");
+    check_equiv("Limit[Arg[x], x -> 0, Direction -> -I]", "Pi/2");
+    check_equiv("Limit[Arg[x], x -> 0, Direction -> 1 + I]", "-3 Pi/4");
+    check("Limit[Arg[x^2], x -> 0]", "0");
+    check_equiv("Limit[Arg[x + I x^2], x -> 0, Direction -> \"FromBelow\"]", "Pi");
+    check_equiv("Limit[Arg[-x - I x^2], x -> 0, Direction -> \"FromAbove\"]", "-Pi");
+    check_equiv("Limit[Arg[x^3 - I x^2], x -> 0]", "-Pi/2");
+    check("Limit[Sign[x], x -> 0]", "Indeterminate");
+    check("Limit[x Sign[x], x -> 0]", "0");
+    /* no limit at Infinity, proved along phase sequences */
+    check("Limit[Log[Abs[Sin[x]]]/x, x -> Infinity]", "Indeterminate");
+    check("Limit[Exp[-x] Tan[x], x -> Infinity]", "Indeterminate");
+    check("Limit[Exp[-x]/(1 + Sin[x]), x -> Infinity]", "Indeterminate");
+    check("Limit[Exp[-x] Sec[x], x -> -Infinity]", "Indeterminate");
+    check("Limit[Sec[x]/x, x -> Infinity]", "Indeterminate");
+    check("Limit[Exp[-x] Sec[Sqrt[x]], x -> Infinity]", "Indeterminate");
+    check("Limit[Sin[x]/x, x -> Infinity]", "0");
+    check("Limit[x/(x + Sin[x]), x -> Infinity]", "1");
+    check_held("Limit[Gamma[-x] Exp[-x^2], x -> Infinity]");
+    /* g^h with h -> 0 is Abs[g]^h in the limit */
+    check("Limit[(x^n)^(1/n), n -> Infinity]", "Abs[x]");
+    check("Limit[(x^n/n)^(1/n), n -> Infinity]", "Abs[x]");
+    check_equiv("Limit[(x^(2 n))^(1/n), n -> Infinity]", "Abs[x]^2");
+    check("Limit[((-2)^n)^(1/n), n -> Infinity]", "2");
+    check("Limit[(2^n)^(1/n), n -> Infinity]", "2");
 }
 
 int main(void) {
@@ -1701,6 +1755,7 @@ int main(void) {
     TEST(test_limit_composed_cancellation);
     TEST(test_limit_puiseux_special_and_numeric_factor);
     TEST(test_limit_partial_sums);
+    TEST(test_limit_cut_arg_osc_followup);
 
     printf("All limit tests passed.\n");
     return 0;

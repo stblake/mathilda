@@ -129,11 +129,11 @@ static void test_abstentions(void) {
     check("Limit[a Sin[x], x -> Infinity]",
           "Limit[a Sin[x], x -> Infinity]");
     /* Envelope exactly equal to the smooth part -- x^2 (1 + Cos[x]) is
-     * >= 0 with zeros at every odd multiple of Pi, so it has no limit,
-     * but neither the triangle-inequality bound nor the dominant-
-     * oscillation IVT can see that. */
-    check("Limit[x^2 (1 + Cos[x]), x -> Infinity]",
-          "Limit[x^2 (1 + Cos[x]), x -> Infinity]");
+     * >= 0 with zeros at every odd multiple of Pi, so it has no limit.
+     * Neither the triangle-inequality bound nor the dominant-oscillation
+     * IVT can see that; the phase sampling of a held limit does: 0 along
+     * x = (2k+1) Pi, 2 x^2 -> Infinity along x = 2 k Pi. */
+    check("Limit[x^2 (1 + Cos[x]), x -> Infinity]", "Indeterminate");
     /* Tan has no limit at Infinity: it runs through every real value
      * between its poles, and Tan[Infinity] is Indeterminate (the special-
      * value table, audit Wave 3 S11), which the compose-at-infinity layer

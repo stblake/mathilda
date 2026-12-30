@@ -257,9 +257,10 @@ static void test_assumed_limit_guards(void) {
     assert_eval_eq("Head[Limit[x^a Log[x], x -> 0, Direction -> \"FromAbove\"]]", "Limit", 0);
     /* Exp-decay layer needs a complex-part fact: none -> unevaluated. */
     assert_eval_eq("Head[Limit[Exp[-w t], t -> Infinity]]", "Limit", 0);
-    /* Step function: a two-sided limit at a jump stays unevaluated; a
-     * non-integer point is a point of continuity (Floor is locally 2). */
-    assert_eval_eq("Head[Limit[Floor[x], x -> 3]]", "Limit", 0);
+    /* Step function: a two-sided limit at a jump is read from its sides
+     * (2 from below, 3 from above); a non-integer point is a point of
+     * continuity (Floor is locally 2). */
+    assert_eval_eq("Limit[Floor[x], x -> 3]", "Indeterminate", 0);
     assert_eval_eq("Limit[Floor[x], x -> 5/2, Direction -> \"FromAbove\"]", "2", 0);
     /* Gamma firewall: bare Gamma[x] does not hang (and is correct). */
     assert_eval_eq("Limit[Gamma[x], x -> Infinity]", "Infinity", 0);

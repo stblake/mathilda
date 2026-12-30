@@ -1089,6 +1089,74 @@ Limit[Log[-1 + I y], y -> 0, Direction -> "FromBelow"]       (* -I Pi *)
 Limit[ArcTan[Cos[2x], -Sin[2x]], x -> Pi/2, Direction -> "FromBelow"]   (* -Pi *)
 ```
 
+**Inverse functions and nested roots on the cut.** An inverse trigonometric
+or hyperbolic head whose argument sits on its cut at the point is replaced by
+a principal Log form, so the cut reader above picks the side. `ArcCosh` uses
+`2 Log[Sqrt[(z + 1)/2] + Sqrt[(z - 1)/2]]`, whose Log never meets its own
+cut, so the jump is carried by two square roots with linear arguments. The
+reciprocal heads go through their base head at `1/z` (`ArcSec` through
+`ArcCos`, `ArcCsc` through `ArcSin`, `ArcCot` through `ArcTan`, `ArcSech`
+through `ArcCosh`, `ArcCsch` through `ArcSinh`, `ArcCoth` through `ArcTanh`).
+A constant read this way is returned as `Re + I Im` (ComplexExpand). The
+imaginary part of a nested square root is read with `ArcTan[Re w, Im w]` in
+place of `Arg[w]`, and an answer holding `Derivative[k][Arg]` (or `Abs`, `Re`,
+`Im`, `Conjugate`, `Sign`), which comes from a formal chain rule through a
+non-analytic head, is rejected.
+
+```
+Limit[ArcCosh[-2 + I x], x -> 0, Direction -> "FromBelow"]   (* -I Pi + Log[2 + Sqrt[3]] *)
+Limit[ArcCosh[-2 + I x], x -> 0]                             (* Indeterminate *)
+Limit[ArcSech[2 + I x], x -> 0, Direction -> "FromAbove"]    (* -I Pi/3 *)
+Limit[Log[-3 + Sqrt[1 + I x]], x -> 0, Direction -> "FromBelow"]   (* -I Pi + Log[2] *)
+```
+
+**Arg at a zero of its argument.** On one side of a real point, with
+`d = side (x - x0) > 0`, `Arg[g] = Arg[g/d^k]`. When `g -> 0` with leading
+term `c d^k`, `Arg[g]` tends to `Arg[c]` for `c` off the negative real axis.
+For `c` on that axis, `Arg[g/d^k]` goes to the cut reader. A two-sided limit
+through a jump of `Sign`, `UnitStep`, `HeavisideTheta`, `Floor`, `Ceiling`,
+`Round`, `IntegerPart`, `FractionalPart` or `Arg` is decided from the two
+one-sided limits. It is `Indeterminate` when they are proved different.
+
+```
+Limit[Arg[x], x -> 0]                              (* Indeterminate *)
+Limit[Arg[x], x -> 0, Direction -> I]              (* -Pi/2 *)
+Limit[Arg[x + I x^2], x -> 0, Direction -> "FromBelow"]   (* Pi *)
+Limit[Sign[x], x -> 0]                             (* Indeterminate *)
+```
+
+### No limit at Infinity, proved along the phase (2026-12-30)
+
+When the cascade leaves a limit at `+/-Infinity` held, and `f` is
+`F(x, Sin[u], Cos[u])` with one real phase `u -> +/-Infinity` (`Tan`, `Cot`,
+`Sec`, `Csc` written through `Sin` and `Cos`, and `F` otherwise built from
+`Plus`, `Times`, `Power`, `Log` and `Abs`), then for each angle `t` the phase
+equals `t + 2 k Pi` at points `x_k -> Infinity`. At `t = 0, Pi/2, Pi, 3 Pi/2`,
+`F(x, Sin[t], Cos[t])` is either a function whose limit is `f`'s limit along
+`x_k`, or singular. In the singular case, divergence of
+`F(x, Sin[t + e], Cos[t + e])` as `e -> 0+` shows that `f` is unbounded near
+every `x_k`. Two limits proved different, or unboundedness together with one
+finite limit, give `Indeterminate`. Anything else stays held.
+
+```
+Limit[Exp[-x] Sec[x], x -> Infinity]          (* Indeterminate: poles, 0 along 2 k Pi *)
+Limit[Log[Abs[Sin[x]]]/x, x -> Infinity]      (* Indeterminate *)
+Limit[1/(x Sin[x] + 1/x), x -> Infinity]      (* Indeterminate: x along 2 k Pi, 0 along Pi/2 + 2 k Pi *)
+```
+
+### A power whose exponent vanishes (2026-12-30)
+
+`g^h = Abs[g]^h Exp[I h Arg[g]]` with `|h Arg[g]| <= Pi |h|`. So when `h -> 0`,
+the limit of `g^h`, or of a product with `g^h` as a factor, is the limit with
+`Abs[g]^h` in its place. This is also how a base whose phase rotates, such as
+`x^n` under `1/n`, is handled.
+
+```
+Limit[(x^n)^(1/n), n -> Infinity]       (* Abs[x], for complex x and x = 0 *)
+Limit[(x^n/n)^(1/n), n -> Infinity]     (* Abs[x] *)
+Limit[(x^(2 n))^(1/n), n -> Infinity]   (* Abs[x]^2 *)
+```
+
 ### Parametric powers and the incomplete Gamma at a zero of the base
 
 Substituting the point into `x^p` with a symbolic exponent leaves the husk
