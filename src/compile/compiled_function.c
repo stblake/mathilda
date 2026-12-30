@@ -1038,6 +1038,13 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
                     || (out.type == CT_COMPLEX && (cvm_subnormal(creal(out.v.z))
                                                    || cvm_subnormal(cimag(out.v.z))));
                 if (under) cv_ok = false;
+            } else if (cv_ok && !CT_IS_ARRAY(out.type) && !CT_IS_HANDLE(out.type)
+                       && cvm_fpflags_raised()) {
+                /* An Integer or Boolean result computed through a NaN or an
+                 * infinity: Sign[Sqrt[x]] at -2. was 0 (Sign of NaN), and
+                 * Sqrt[x] == Sqrt[x] was False, where the interpreter answers
+                 * I and True.  The flag the Sqrt raised hands it back. */
+                cv_ok = false;
             } else if (cv_ok && CT_IS_ARRAY(out.type) && out.v.a
                        && out.v.a->type == EXPR_NDARRAY
                        && out.v.a->data.ndarray.dtype != NDT_INT64

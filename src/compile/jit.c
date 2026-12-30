@@ -163,9 +163,17 @@ static void entry_clear(JitEntry* en) {
 
 /* The interpreter's value of `body` with names[i] bound to args[i] (borrowed):
  * how a call is finished without evaluating its hoisted initialisers again. */
-static Expr* jit_interpret(const Expr* body, const char* const* names, Expr* const* args, size_t n) {
+/* Finish a call in the interpreter with the values already evaluated for it:
+ * the parameters and the hoisted initialisers.  names/args are laid out as the
+ * program's arguments -- parameters, hidden globals [glo, ghi), hoists -- and
+ * the hidden globals are NOT substituted: in the interpreter they are the
+ * globals themselves.  Substituting their call-entry values froze them (a
+ * global changed by a call inside the body read stale) and turned an
+ * assignment to one into Set::setraw (i = 1 became 4 = 1). */
+static Expr* jit_interpret(const Expr* body, const char* const* names, Expr* const* args, size_t n,
+                           size_t glo, size_t ghi) {
     MatchEnv* env = env_new();
-    for (size_t i = 0; i < n; i++) env_set(env, names[i], args[i]);
+    for (size_t i = 0; i < n; i++) if (i < glo || i >= ghi) env_set(env, names[i], args[i]);
     Expr* sub = replace_bindings((Expr*)body, env);
     env_free(env);
     return eval_and_free(sub);
@@ -281,6 +289,7 @@ typedef struct {
     int nd;
     long nodes;
     bool fail;
+    const Expr* root;      /* the body: a global it assigns is never captured */
 } Rw;
 
 static bool rw_bound(const Rw* w, const char* nm) {
@@ -384,6 +393,33 @@ static bool pattern_all_blanks(const Expr* pat, const char* head, size_t n) {
 
 static Expr* rw(Rw* w, const Expr* e, int depth);
 
+/* Is `nm` the target of an assignment anywhere in e: x = .., x += .., x++,
+ * AppendTo[x, ..], x[[i]] = .., {x, y} = ..? */
+static bool lhs_names(const Expr* t, const char* nm) {
+    if (t->type == EXPR_SYMBOL) return t->data.symbol.name == nm;
+    if (head_is(t, SYM_Part) && t->data.function.arg_count >= 1) return lhs_names(t->data.function.args[0], nm);
+    if (is_list(t))
+        for (size_t i = 0; i < t->data.function.arg_count; i++)
+            if (lhs_names(t->data.function.args[i], nm)) return true;
+    return false;
+}
+static bool assigns_symbol(const Expr* e, const char* nm) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count >= 1) {
+        const char* h = hd->data.symbol.name;
+        if ((h == SYM_Set || h == SYM_SetDelayed || h == SYM_AddTo || h == SYM_SubtractFrom ||
+             h == SYM_TimesBy || h == SYM_DivideBy || h == SYM_Increment || h == SYM_Decrement ||
+             h == SYM_PreIncrement || h == SYM_PreDecrement || h == SYM_AppendTo ||
+             h == SYM_PrependTo || h == SYM_Unset)
+            && lhs_names(e->data.function.args[0], nm)) return true;
+    }
+    if (assigns_symbol(hd, nm)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (assigns_symbol(e->data.function.args[i], nm)) return true;
+    return false;
+}
+
 static Expr* rw_call_inline(Rw* w, const Expr* e, int depth) {
     const Expr* hd = e->data.function.head;
     if (hd->type != EXPR_SYMBOL || rw_bound(w, hd->data.symbol.name) || depth >= JIT_INLINE_DEPTH)
@@ -425,6 +461,11 @@ static Expr* rw(Rw* w, const Expr* e, int depth) {
         const Expr* v = plain_value(d, nm);
         CompileType t;
         if (v && value_type(v, &t)) {
+            /* A global the body ASSIGNS cannot be a read-only parameter: the
+             * program would write its own copy and the global would never
+             * change (For[i = 1, ...] on a global i looped forever).  The
+             * body stays with the interpreter. */
+            if (assigns_symbol(w->root, nm)) { w->fail = true; return expr_copy((Expr*)e); }
             if (w->ng >= w->maxg) { w->fail = true; return expr_copy((Expr*)e); }
             w->gname[w->ng] = nm; w->gdef[w->ng] = d; w->gtype[w->ng] = t; w->ng++;
         }
@@ -630,6 +671,7 @@ static void build_entry(JitEntry* en, Rule* rule, const JitShape* sh,
     w->maxg = (int)(JIT_MAX_ARGS - np - JIT_MAX_HOIST);
     for (size_t i = 0; i < np; i++) rw_bind(w, sh->pname[i]);
     collect_bound(w, sh->body0);
+    w->root = sh->body0;
     Expr* body = w->fail ? NULL : rw(w, sh->body0, 0);
     if (body && !w->fail) {
         const char* names[JIT_MAX_ARGS];
@@ -777,7 +819,7 @@ Expr* jit_try_rule(SymbolDef* def, Rule* rule, Expr* call) {
         if (have && en->cf)
             r = compiled_function_apply(en->cf, args, nfix + en->nfirst);
         else if (have && en->first_body)
-            r = jit_interpret(en->first_body, en->first_names, args, en->nfirst_names);
+            r = jit_interpret(en->first_body, en->first_names, args, en->nfirst_names, np, nfix);
         entry_first_clear(en);
         if (r && en->cf) g_runs++;
         return r;
@@ -803,7 +845,7 @@ Expr* jit_try_rule(SymbolDef* def, Rule* rule, Expr* call) {
         for (size_t h = 0; h < nh; h++) have = have && hv[h];
         if (have)
             r = jit_interpret(compiled_function_body(en->cf), compiled_function_arg_names(en->cf),
-                              args, nfix + en->nhoist);
+                              args, nfix + en->nhoist, np, nfix);
     }
     for (size_t h = 0; h < nh; h++) if (hv[h]) expr_free(hv[h]);
     return r;

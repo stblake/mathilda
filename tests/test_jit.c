@@ -258,6 +258,39 @@ static void test_hoisted_initialiser_runs_once(void) {
     }
 }
 
+/* A global the body ASSIGNS is not captured as a read-only parameter (the
+ * program wrote its own copy: For[i = 1, ...] on a global i never ended), and
+ * a call finished in the interpreter reads the globals themselves, not their
+ * values at call entry (a global changed by a call inside the body was stale;
+ * an assignment to one became Set::setraw).  A global only READ still makes
+ * the body compile. */
+static void test_assigned_globals(void) {
+    /* Real globals (a body naming a Module temporary is never cached), reset
+     * by each evaluation, so the JIT compiles on the second call inside it. */
+    same("For on a global counter",
+         "TimeConstrained[(Clear[jgF, jgI]; jgF[n_] := Module[{t = 0}, For[jgI = 1, jgI <= n, jgI++, t += jgI]; t]; "
+         "{jgF[2], jgF[3], jgF[4], jgI}), 10, $Aborted]");
+    same("global doubled in the body",
+         "(Clear[jgE, jgH]; jgE = 1.; jgH[x_] := Module[{s = 0.}, Do[s += jgE; jgE = jgE*2, {3}]; s + x]; "
+         "{jgH[1.], jgH[1.], jgH[1.], jgE})");
+    same("global changed by a call in the body",
+         "(Clear[jgC, jgInc, jgG]; jgC = 0; jgInc[] := (jgC = jgC + 1); "
+         "jgG[x_] := Module[{t = 0}, jgInc[]; t = x + jgC; t]; Table[jgG[1], {6}])");
+    same("global assigned in a While test",
+         "TimeConstrained[(Clear[jgV, jgW]; jgV = 0; jgW[n_] := Module[{t = 0}, While[(jgV = jgV + 1) < n, t++]; t]; "
+         "{jgW[3], jgW[5], jgV}), 10, $Aborted]");
+    same("global Part-assigned",
+         "(Clear[jgA, jgP]; jgA = {1., 2., 3.}; jgP[x_] := Module[{s = 0.}, jgA[[1]] = x; Do[s += jgA[[k]], {k, 3}]; s]; "
+         "{jgP[1.], jgP[5.], jgP[7.], jgA})");
+    run("Clear[jgF, jgI, jgE, jgH, jgC, jgInc, jgG, jgV, jgW, jgA, jgP]");
+    long before = jit_runs();
+    /* real globals: a body naming a Module temporary is never cached */
+    run("jitRoA = 2.; jitRoG[x_] := Module[{s = 0.}, Do[s += jitRoA x, {3}]; s]; Table[jitRoG[1.], {5}]");
+    if (jit_runs() <= before) { printf("FAIL: a read-only global stopped the body compiling\n"); failures++; }
+    else printf("ok:   read-only global still compiled\n");
+    run("Clear[jitRoA, jitRoG]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -269,6 +302,7 @@ int main(void) {
     test_trace();
     test_many_rules_keep_verdicts();
     test_hoisted_initialiser_runs_once();
+    test_assigned_globals();
     test_leaks();
     if (failures) { printf("%d JIT test(s) FAILED.\n", failures); return 1; }
     printf("All JIT tests passed!\n");

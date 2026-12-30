@@ -1381,7 +1381,8 @@ vm_loop:
             OP(NEG_C): RD.z = -RA.z; NEXT();
             OP(INV_R): RD.r = 1.0 / RA.r; NEXT();
             OP(INV_C): RD.z = 1.0 / RA.z; NEXT();
-            OP(POWI_I): IOP(ci_powi(RA.i, c->imm.i, &RD.i));
+            /* int_pow, as POW_II: x^0 at x = 0 is Indeterminate, not 1. */
+            OP(POWI_I): IOP(int_pow(RA.i, c->imm.i, &RD.i));
             OP(POWI_R): RD.r = mth_powi_machine(RA.r, (int64_t)c->imm.i); NEXT();
             OP(POWI_C): RD.z = ipow_c(RA.z, c->imm.i); NEXT();
             /* 0.^0. is Indeterminate (with Power::indet), not libm's 1.0:
@@ -2023,7 +2024,13 @@ vm_loop:
                     const float* s_ = (const float*)A_->data + off;
                     for (int k_ = 0; k_ < vlen; k_++) d_[k_] = (double)s_[k_];
                 } else goto vm_fail;          /* promised real, buffer is complex */
-                for (int k_ = vlen; k_ < VBLOCK; k_++) d_[k_] = 1.0;   /* safe pad */
+                /* Pad the lanes past vlen with the last real element: every
+                 * tile op computes all VBLOCK lanes, and a pad of 1.0 made
+                 * Log[w]/Log[v] divide by zero there, raising the IEEE flag that
+                 * hands a run to the interpreter (compile_underflow.h) -- every
+                 * Log[v, w] over a length not a multiple of 64 fell back.  A
+                 * copy of a real lane raises only what that element does. */
+                if (vlen > 0) for (int k_ = vlen; k_ < VBLOCK; k_++) d_[k_] = d_[vlen - 1];
             } NEXT();
             OP(VLOAD_C): {
                 const NDArrayData* A_ = &RA.arr->data.ndarray;
@@ -2044,7 +2051,7 @@ vm_loop:
                             d_[k_] = (double)s_[2*k_] + (double)s_[2*k_+1] * I;
                         break; }
                 }
-                for (int k_ = vlen; k_ < VBLOCK; k_++) d_[k_] = 1.0;
+                if (vlen > 0) for (int k_ = vlen; k_ < VBLOCK; k_++) d_[k_] = d_[vlen - 1];   /* as VLOAD_R */
             } NEXT();
             /* The store is where a fused loop honours the element-type promise.
              * A real-typed program that produced a non-finite element is exactly
@@ -2581,6 +2588,26 @@ static bool vm_call(const CompiledProgram* cp, const Slot* argv, unsigned nargs,
     return good;
 }
 
+/* A run that divided by zero or made a NaN declines, at every entry point.
+ * The interpreter never produces an IEEE infinity or NaN for machine numbers,
+ * and the finiteness test on the result alone misses one absorbed along the
+ * way: Im of a real NaN, Exp[-inf] = 0., Sign[NaN] = 0, NaN == NaN.  Those
+ * gave NIntegrate[Im[Sqrt[x]], {x, -2, -1}] = 0., FindRoot steps and NDSolve
+ * right-hand sides computed through a NaN, where every caller -- which already
+ * evaluates a declined sample in the interpreter -- now gets the right value.
+ * Overflow and underflow stay each caller's policy (compile_underflow.h): an
+ * underflowed sample is used as it is inside NIntegrate and NDSolve.  Flags
+ * are cleared only when set (a status read in the steady state); managed
+ * (arbitrary-precision) programs do not use the FPU's flags. */
+#if defined(FE_INVALID) && defined(FE_DIVBYZERO)
+#define VM_FPX (FE_INVALID | FE_DIVBYZERO)
+static inline void vm_fpx_clear(void) { if (fetestexcept(VM_FPX)) feclearexcept(VM_FPX); }
+static inline bool vm_fpx_raised(void) { return fetestexcept(VM_FPX) != 0; }
+#else
+static inline void vm_fpx_clear(void) { }
+static inline bool vm_fpx_raised(void) { return false; }
+#endif
+
 static bool compiled_eval_run(const CompiledProgram* p, const CompileValue* args, CompileValue* out);
 
 /* A program that touches a LinkedList runs inside an undo frame: if the call
@@ -2614,7 +2641,9 @@ static bool compiled_eval_run(const CompiledProgram* p, const CompileValue* args
         }
     arr_reset(p, R);
     bool failed = false;
+    if (!p->nmgd_slots) vm_fpx_clear();
     vm_run(p->code, p->n, R, &failed);
+    if (!p->nmgd_slots && !failed && vm_fpx_raised()) failed = true;
     Slot* r = &R[p->result_reg];
     out->type = p->result_type;
     /* An array OR an owned association result (B3) lives in the .arr slot; both
@@ -2664,7 +2693,9 @@ bool compiled_eval_real(const CompiledProgram* p, const double* args, double* ou
     }
     for (size_t k = 0; k < p->nargs; k++) R[k].r = args[k];
     bool failed = false;
+    vm_fpx_clear();
     vm_run(p->code, p->n, R, &failed);
+    if (!failed && vm_fpx_raised()) failed = true;
     *out = R[p->result_reg].r;
     free(heap);
     /* `failed` was computed and dropped here for as long as no opcode an
@@ -2699,7 +2730,9 @@ bool compiled_eval_real_batch(const CompiledProgram* const* progs, size_t nprogs
          * is enough and needs no per-program tile binding. */
         if (!progs[i]->all_real) { free(heap); return false; }
         bool failed = false;
+        vm_fpx_clear();
         vm_run(progs[i]->code, progs[i]->n, F, &failed);
+        if (!failed && vm_fpx_raised()) failed = true;
         out[i] = F[(size_t)progs[i]->result_reg].r;
         if (failed || !isfinite(out[i])) { free(heap); return false; }
     }

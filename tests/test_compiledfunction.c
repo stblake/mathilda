@@ -1499,6 +1499,13 @@ static void test_cf_nonfinite_intermediate_falls_back(void) {
                    "First[Quiet[Compile[{{x, _Real, 1}}, Exp[-1/x]][v]]]]", "Indeterminate", 0);
     /* the finite case is untouched and still compiled */
     assert_eval_eq("Compile[{{x, _Real}}, Exp[-1/x]][2.] === Exp[-0.5]", "True", 0);
+    /* Integer and Boolean results computed through a NaN */
+    assert_eval_eq("Quiet[Compile[{{x, _Real}}, Sign[Sqrt[x]]][-2.]] === Sign[Sqrt[-2.]]", "True", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, Sqrt[x] == Sqrt[x]][-2.]", "True", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, Sqrt[x] != Sqrt[x]][-2.]", "False", 0);
+    /* integer x^0 at 0 (POWI_I), as POW_II already did */
+    assert_eval_eq("Quiet[Compile[{{x, _Integer}}, x^0][0]]", "Indeterminate", 0);
+    assert_eval_eq("Compile[{{x, _Integer}}, x^0][3]", "1", 0);
 }
 
 /* LICM never hoists an instruction that can FAIL (optimize.c op_may_fail).

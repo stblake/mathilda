@@ -215,8 +215,13 @@ bool nd_rhs_real(NdProblem* P, double t, const double* Y, double* out) {
         if (!P->compiled) P->compile_failed = true;
         if (P->compiled) g_nd_rhs_compiled++; else g_nd_rhs_interpreted++;
     }
-    if (P->compiled)
-        return nd_compiled_eval(P->compiled, t, Y, out);
+    /* A point the program declines (it went through an infinity or a NaN, or
+     * failed a check) is evaluated by the symbolic sampler below, which gives
+     * the interpreter's value or reports a non-numerical one: returning false
+     * here stopped NDSolve with ndnum where the right-hand side was a number
+     * (y' == Im[Sqrt[-1 - t]] -- a NaN intermediate the compiled run now
+     * declines rather than turning into 0.). */
+    if (P->compiled && nd_compiled_eval(P->compiled, t, Y, out)) return true;
 
     nd_bind_point(P, t, Y);
     for (size_t i = 0; i < P->nextra; i++) nd_bind_set(&P->bind_extra[i], expr_new_real(P->extra_val[i]));

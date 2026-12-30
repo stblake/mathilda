@@ -761,6 +761,17 @@ static void test_nonfinite_and_product_order_parity(void) {
     ac_int_same("Product[1. + 1/i^2, {i, 1, 500}]");
     ac_int_same("Product[1. + I/i, {i, 1, 60}]");
     assert_eval_eq("Quiet[Table[x^0, {x, 0., 1.}]] === {Indeterminate, 1.}", "True", 0);
+    /* Numeric-routine integrands: a sample computed through a NaN declines at
+     * the VM entry and is evaluated by the interpreter (Im of a complex value
+     * was 0., so these integrals were 0.). */
+    ac_int_same("Quiet[NIntegrate[Im[Sqrt[x]], {x, -2, -1}]]");
+    ac_int_same("Quiet[NIntegrate[Im[Log[x]], {x, -2, -1}]]");
+    ac_int_same("Quiet[NIntegrate[Re[I Sqrt[x]], {x, -2, -1}]]");
+    ac_int_same("Quiet[NSum[Im[Log[-k]], {k, 1, 3}]]");
+    ac_int_same("Quiet[x /. FindRoot[Im[Log[x]] - 1 + x, {x, -1.}]]");
+    ac_int_same("Quiet[Module[{s = NDSolve[{y'[t] == Im[Sqrt[-1 - t]], y[0] == 0}, y, {t, 0, 1}]}, "
+                "Round[10^6 (y[1] /. First[s])]]]");
+    assert_eval_eq("Round[10^6 NIntegrate[Im[Sqrt[x]], {x, -2, -1}]]", "1218951", 0);
 }
 
 int main(void) {
