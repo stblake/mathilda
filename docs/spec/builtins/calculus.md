@@ -4518,6 +4518,16 @@ monotonically down.
     `Integrate[Abs[x - a], {x, 0, 2a}, Assumptions -> a > 0] -> a^2`,
     `Integrate[Min[x, a], {x, 0, 2a}, Assumptions -> a > 0] -> 3 a^2/2`,
     `Integrate[HeavisideTheta[a - x], {x, 0, Infinity}, Assumptions -> a > 0] -> a`.
+    `If[c, t, f]` is read as `Piecewise[{{t, c}}, f]` and `Mod[g, m]` (numeric
+    `m`) as `g - m Floor[g/m]`, like `Boole`. The step heads `Floor`, `Ceiling`,
+    `IntegerPart`, `FractionalPart` and `Round` jump where their argument `g`
+    crosses an integer: for a linear `g` at each `x = (k - c0)/c1`, and for a
+    non-linear `g` on a finite numeric range at the solutions of `g == k` for
+    every integer `k` in the range of `g` (its values at the ends and at the
+    zeros of `g'`; `g` must have no pole on the range, and at most 64 jumps), so
+    `Integrate[Floor[x^2], {x, 0, 2}] = 5 - Sqrt[2] - Sqrt[3]`,
+    `Integrate[Floor[1/x], {x, 1/4, 1}] = 13/12` and
+    `Integrate[Mod[x, 1], {x, 0, 3}] = 3/2`.
     Two refinements extend its reach: a **perfect-square radical** is first
     normalized to its `Abs` form under a real integration variable
     (`Sqrt[1 - Cos[2x]] -> Sqrt[2] Abs[Sin x]`, so `∫₀^{2π} Sqrt[1-Cos[2x]] dx =

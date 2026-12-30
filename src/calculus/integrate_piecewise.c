@@ -750,6 +750,74 @@ static bool is_step_head(const char* h) {
 
 #define STEP_MAX_JUMPS 2048
 
+/* The jumps of a step head h of a non-linear g on a finite numeric [a, b]
+ * (audit B06 Floor[x^2], B33 Floor[1/x]): g is continuous there (no zero of
+ * its denominator in [a, b]), so its values fill [lo, hi], the extremes of g
+ * at the ends and at the zeros of g' inside; the jumps are the solutions in
+ * (a, b) of g == k for every integer k in [lo, hi] (k + 1/2 for Round).  Any
+ * step that solve_roots cannot report completely, a pole, or too many jumps
+ * marks the set incomplete. */
+#define STEP_MAX_NONLINEAR_JUMPS 64
+static void step_breakpoints_nonlinear(const char* h, const Expr* g, const Expr* x,
+                                       const Expr* a, const Expr* b, BPSet* s) {
+    double da, db;
+    if (!num_double(a, &da) || !num_double(b, &db) || da == db) { s->incomplete = true; return; }
+    if (da > db) { double t = da; da = db; db = t; }
+    /* continuity: no zero of the denominator on the closed range */
+    Expr* den = eval_take(mk_fn1("Denominator", mk_fn1("Together", cp((Expr*)g))));
+    if (!den) { s->incomplete = true; return; }
+    if (contains_symbol(den, x)) {
+        BPSet poles; bp_init(&poles);
+        Expr* lo_e = expr_new_real(da - 1e-9 * (1.0 + fabs(da)));
+        Expr* hi_e = expr_new_real(db + 1e-9 * (1.0 + fabs(db)));
+        solve_roots(den, x, lo_e, hi_e, &poles);
+        bool bad = poles.incomplete;
+        double eps = 1e-12 * (1.0 + fabs(da) + fabs(db));
+        for (int i = 0; !bad && i < poles.n; i++) {
+            double t;
+            if (!num_double(poles.pts[i], &t)) bad = true;       /* undecided: refuse */
+            else if (t >= da - eps && t <= db + eps) bad = true;  /* a pole on the range */
+        }
+        bp_free(&poles);
+        expr_free(lo_e); expr_free(hi_e);
+        if (bad) { expr_free(den); s->incomplete = true; return; }
+    }
+    expr_free(den);
+    /* the range of g: its values at the ends and at its critical points */
+    double lo, hi, v;
+    if (!eval_real_at(g, x, da, &lo) || !eval_real_at(g, x, db, &hi)) { s->incomplete = true; return; }
+    if (lo > hi) { double t = lo; lo = hi; hi = t; }
+    /* the zeros of g' on the range are those of its numerator (g has no
+     * pole there); a numerator free of x has none (Floor[1/x]) */
+    Expr* dg = eval_take(mk_fn1("Numerator", mk_fn1("Together",
+                   mk_fn2("D", cp((Expr*)g), cp((Expr*)x)))));
+    BPSet crit; bp_init(&crit);
+    if (dg && contains_symbol(dg, x)) solve_roots(dg, x, a, b, &crit);
+    if (dg) expr_free(dg);
+    bool ok = !crit.incomplete;
+    for (int i = 0; ok && i < crit.n; i++) {
+        double t;
+        if (!num_double(crit.pts[i], &t) || !eval_real_at(g, x, t, &v)) { ok = false; break; }
+        if (t <= da || t >= db) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    bp_free(&crit);
+    if (!ok) { s->incomplete = true; return; }
+    double off = (h == SYM_Round) ? 0.5 : 0.0;
+    double k0 = ceil(lo - off), k1 = floor(hi - off);
+    if (k1 - k0 + 1.0 > STEP_MAX_NONLINEAR_JUMPS) { s->incomplete = true; return; }
+    for (double k = k0; k <= k1; k += 1.0) {
+        Expr* kk = h == SYM_Round
+            ? mk_fn2("Plus", expr_new_integer((int64_t)k),
+                     mk_fn2("Rational", expr_new_integer(1), expr_new_integer(2)))
+            : expr_new_integer((int64_t)k);
+        Expr* d = eval_take(mk_fn2("Plus", cp((Expr*)g), neg_of(kk)));
+        if (d) { solve_roots(d, x, a, b, s); expr_free(d); }
+        else s->incomplete = true;
+    }
+}
+
 /* The jumps of a step head h of g = c1 x + c0 on a finite numeric [a, b]:
  * x = (k - c0)/c1 for every integer k (k + 1/2 for Round) between g(a) and
  * g(b).  A non-linear argument, a non-numeric range or too many jumps marks
@@ -759,16 +827,25 @@ static void step_breakpoints(const char* h, const Expr* g, const Expr* x,
     double da, db;
     Expr* zero = expr_new_integer(0);
     Expr* one = expr_new_integer(1);
+    /* a probe: g(0) of a non-linear g may be 1/0 (Floor[1/x]), which must
+     * not surface as Power::infy */
+    arith_warnings_mute_push();
     Expr* c0 = subst(g, x, zero);
     Expr* g1 = subst(g, x, one);
     Expr* c1 = eval_take(mk_fn2("Plus", g1, neg_of(cp(c0))));
     /* linear: g == c1 x + c0 identically */
     Expr* lin = eval_take(mk_fn1("Expand", mk_fn2("Plus", cp((Expr*)g),
                     neg_of(mk_fn2("Plus", mk_fn2("Times", cp(c1), cp((Expr*)x)), cp(c0))))));
+    arith_warnings_mute_pop();
     bool linear = lin && lin->type == EXPR_INTEGER && lin->data.integer == 0;
     if (lin) expr_free(lin);
     double dc0, dc1;
-    if (!linear || !num_double(a, &da) || !num_double(b, &db) ||
+    if (!linear) {
+        expr_free(zero); expr_free(one); expr_free(c0); expr_free(c1);
+        step_breakpoints_nonlinear(h, g, x, a, b, s);
+        return;
+    }
+    if (!num_double(a, &da) || !num_double(b, &db) ||
         !num_double(c0, &dc0) || !num_double(c1, &dc1) || dc1 == 0.0 ||
         contains_symbol(c1, x) || contains_symbol(c0, x)) {
         s->incomplete = true;
@@ -1186,24 +1263,55 @@ static Expr* periodic_exponential_halfline(const Expr* f, const Expr* x, const E
 }
 
 /* Does `e` hold a Boole[c] whose condition depends on x? */
+/* Is e Mod[g, m] with g depending on x and m a nonzero real number? */
+static bool is_mod_of_x(const Expr* e, const Expr* x) {
+    double m;
+    return head_name_is(e, "Mod") && e->data.function.arg_count == 2 &&
+           contains_symbol(e->data.function.args[0], x) &&
+           num_double(e->data.function.args[1], &m) && m != 0.0;
+}
+
+/* Does `e` hold Boole[c], If[c, t, f] or Mod[g, m] in x (the heads
+ * boole_to_piecewise rewrites)? */
 static bool has_boole_of_x(const Expr* e, const Expr* x) {
     if (!e || e->type != EXPR_FUNCTION) return false;
-    if (head_name_is(e, "Boole") && e->data.function.arg_count == 1 &&
+    size_t n = e->data.function.arg_count;
+    if (((head_name_is(e, "Boole") && n == 1) || (head_name_is(e, "If") && n == 3)) &&
         contains_symbol(e->data.function.args[0], x))
         return true;
+    if (is_mod_of_x(e, x)) return true;
     if (has_boole_of_x(e->data.function.head, x)) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (has_boole_of_x(e->data.function.args[i], x)) return true;
     return false;
 }
 
-/* Boole[c] -> Piecewise[{{1, c}}, 0], everywhere: the same function, in the
- * form whose breakpoints this method already reads off the condition. */
+/* Boole[c] -> Piecewise[{{1, c}}, 0], If[c, t, f] -> Piecewise[{{t, c}}, f]
+ * (audit B12, B40) and Mod[g, m] -> g - m Floor[g/m] (B36), everywhere: the
+ * same function, in the form whose breakpoints this method already reads off
+ * a condition or a step head.  If is HoldRest, so its branches arrive
+ * unevaluated and are evaluated as Piecewise values. */
 static Expr* boole_to_piecewise(const Expr* e) {
     if (e->type != EXPR_FUNCTION) return cp(e);
     if (head_name_is(e, "Boole") && e->data.function.arg_count == 1) {
         Expr* clause = mk_fn2("List", expr_new_integer(1), cp(e->data.function.args[0]));
         return mk_fn2("Piecewise", mk_fn1("List", clause), expr_new_integer(0));
+    }
+    if (head_name_is(e, "If") && e->data.function.arg_count == 3) {
+        Expr* clause = mk_fn2("List", boole_to_piecewise(e->data.function.args[1]),
+                              boole_to_piecewise(e->data.function.args[0]));
+        return mk_fn2("Piecewise", mk_fn1("List", clause),
+                      boole_to_piecewise(e->data.function.args[2]));
+    }
+    if (head_name_is(e, "Mod") && e->data.function.arg_count == 2) {
+        double m;
+        if (num_double(e->data.function.args[1], &m) && m != 0.0) {
+            Expr* g = boole_to_piecewise(e->data.function.args[0]);
+            Expr* md = cp(e->data.function.args[1]);
+            Expr* fl = mk_fn1("Floor", mk_fn2("Times", cp(g),
+                                              mk_fn2("Power", cp(md), expr_new_integer(-1))));
+            return mk_fn2("Plus", g, neg_of(mk_fn2("Times", md, fl)));
+        }
     }
     size_t n = e->data.function.arg_count;
     Expr* out = expr_new_function(boole_to_piecewise(e->data.function.head), NULL, n);

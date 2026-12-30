@@ -74,12 +74,30 @@ static void test_reversed_range(void) {
     check_eq("Integrate[Max[x, 2], {x, 3, 0}]", "-13/2");
 }
 
+/* Review 2026-12-30: If and Mod are read as Piecewise and Floor; a step
+ * head of a non-linear argument jumps at the solutions of g == k (B12, B40,
+ * B36, B06, B33). */
+static void test_if_mod_nonlinear_steps(void) {
+    /* If, Mod and non-linear step arguments (B12, B40, B36, B06, B33) */
+    check_eq("Integrate[If[x > 1, x^2, 1], {x, 0, 2}]", "10/3");
+    check_eq("Integrate[If[x^2 > 1/4, 1, 0], {x, -1, 1}]", "1");
+    check_eq("Integrate[Mod[x, 1], {x, 0, 3}]", "3/2");
+    check_eq("Integrate[Floor[x^2], {x, 0, 2}]", "5 - Sqrt[2] - Sqrt[3]");
+    check_eq("Integrate[Floor[1/x], {x, 1/4, 1}]", "13/12");
+    check_eq("Integrate[Mod[x^2, 2], {x, 0, 2}]", "-4/3 + 2 Sqrt[2]");
+    /* a pole of the step argument on the range: no breakpoint set, unevaluated */
+    check_eq("Integrate[Floor[1/x], {x, -1, 1}]", "Integrate[Floor[1/x], {x, -1, 1}]");
+    /* the linearity probe g(0) of Floor[1/x] is muted: no Power::infy */
+    check_eq("Check[Integrate[Floor[1/x], {x, 1/4, 1}], \"FAILED\"]", "13/12");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     test_mute_messages();
     TEST(test_symbolic_bound_split);
     TEST(test_reversed_range);
+    TEST(test_if_mod_nonlinear_steps);
     printf("All integrate_piecewise tests passed!\n");
     return 0;
 }
