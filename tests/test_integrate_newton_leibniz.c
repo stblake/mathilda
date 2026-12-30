@@ -637,10 +637,10 @@ static void test_nl_parameter_cases(void) {
     check_eq("Integrate[Cos[n x]^2, {x, 0, 2 Pi}, Assumptions -> Element[n, Integers]]",
              "Piecewise[{{2 Pi, n == 0}}, Pi]");
     check_eq("Integrate[Sin[n x]^2, {x, 0, Pi}, Assumptions -> Element[n, Integers]]",
-             "Piecewise[{{0, n == 0}}, Pi/2]");
+             "Piecewise[{{0, n == 0}}, 1/2 Pi]");
     check_eq("Integrate[Sin[n x] Sin[m x], {x, 0, Pi}, "
              "Assumptions -> Element[n | m, Integers] && n > 0 && m > 0]",
-             "Piecewise[{{Pi/2, m == n}}, 0]");
+             "Piecewise[{{1/2 Pi, m == n}}, 0]");
     check_eq("Integrate[Cos[n x] Cos[m x], {x, 0, 2 Pi}, "
              "Assumptions -> Element[n | m, Integers] && n > 0 && m > 0]",
              "Piecewise[{{Pi, m == n}}, 0]");
@@ -651,7 +651,7 @@ static void test_nl_parameter_cases(void) {
     check_eq("With[{r = Integrate[Cos[n x] Cos[m x], {x, 0, Pi}, "
              "Assumptions -> Element[n | m, Integers]]}, "
              "{r /. {n -> 2, m -> 3}, r /. {n -> 2, m -> 2}, r /. {n -> 2, m -> -2}, "
-             "r /. {n -> 0, m -> 0}}]", "{0, Pi/2, Pi/2, Pi}");
+             "r /. {n -> 0, m -> 0}}]", "{0, 1/2 Pi, 1/2 Pi, Pi}");
     /* the excluded value is excluded by the assumptions: no split */
     check_eq("Integrate[Cos[n x], {x, 0, 2 Pi}, "
              "Assumptions -> Element[n, Integers] && n != 0]", "0");
@@ -676,7 +676,7 @@ static void test_nl_nonreal_parametric_poles(void) {
     check_quiet("Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a > 0]",
                 "-Log[-I + a] + Log[I + a]");
     check_quiet("Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0]",
-                "-2*I Pi - Log[-I + a] + Log[I + a]");
+                "-(2*I) Pi - Log[-I + a] + Log[I + a]");
     check_eq("With[{r = Integrate[1/(x - I a), {x, -1, 1}, Assumptions -> a < 0]}, "
              "Chop[N[{r /. a -> -1/2, r /. a -> -3} - 2 I ArcTan[1/{-1/2, -3}]]]]", "{0, 0}");
     /* a sign the assumptions do not give: held, and no false divergence */
@@ -695,9 +695,9 @@ static void test_nl_nonreal_parametric_poles(void) {
  * ---------------------------------------------------------------------- */
 static void test_nl_infinite_endpoint_divergence(void) {
     check_eq("Check[Integrate[x^(p - 1) Cos[x], {x, 0, Infinity}, Assumptions -> p > 1], "
-             "\"idiv\"]", "idiv");
+             "\"idiv\"]", "\"idiv\"");
     check_eq("Integrate[x^(p - 1) Cos[x], {x, 0, Infinity}, Assumptions -> 0 < p < 1]",
-             "Cos[(p Pi)/2] Gamma[p]");
+             "Cos[1/2 p Pi] Gamma[p]");
     check_quiet("Integrate[E^(-x - y) Boole[y < x], {x, 0, Infinity}, {y, 0, Infinity}]",
                 "1/2");
 }
