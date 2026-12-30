@@ -573,9 +573,9 @@ The machine rule now splits the tail on a decade ladder that ends where the
 samples die and extrapolates the splits (Aitken, with the next extrapolation as
 the error); the MPFR rule splits it on a ratio-2 ladder and removes the
 geometric components of the split error with Wynn's epsilon.  Both examples are
-now exact to the working precision: about 50 ms at machine precision, 5 s at
-30 digits for the `Gamma` quotient (most of it the contour derivatives), and
-30 s at 30 digits for the `Binomial` form, which previously never returned (a
+now exact to the working precision: about 40 ms at machine precision, 2.5 s
+at 30 digits for the `Gamma` quotient (most of it the contour derivatives), and
+15 s at 30 digits for the `Binomial` form, which previously never returned (a
 `Binomial` of MPFR arguments near `2^(2^29)` asked `lgamma` for 5e8 bits; past
 `2^16384` it now declines).  A noisy summand no longer drives the tail
 quadrature to its subdivision cap (12,000 samples), and the far-tail probe of a
