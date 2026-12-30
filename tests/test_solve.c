@@ -2081,6 +2081,13 @@ static void test_square_under_content(void) {
  * a non-list member broadcast, lists of unequal length False.  Expected values
  * are the reference kernel's answers. */
 static void test_list_equations_thread(void) {
+    /* A tautology can be explicit or come from threading a vector equality. */
+    assert_eval_eq("Solve[{x^2 - y^2 == 1, x y == 2, True}, {x, y}] === "
+                   "Solve[{x^2 - y^2 == 1, x y == 2}, {x, y}]", "True", 0);
+    assert_eval_eq("Length[Solve[{x^2 - y^2 == 1, {0, x y - 2} == {0, 0}}, {x, y}]]", "4", 0);
+    assert_eval_eq("Solve[{True, Log[y] == 3, True}, y]", "{{y -> E^3}}", 0);
+    assert_eval_eq("Solve[{True, True}, x]", "{{}}", 0);
+    assert_eval_eq("Solve[{x^2 == 1, False}, x]", "{}", 0);
     run_test("Solve[{x, y} == {2 t + 1, t - 3}, {x, y}]",
              "List[List[Rule[x, Plus[1, Times[2, t]]], Rule[y, Plus[-3, t]]]]");
     run_test("Solve[{x + y, x - y} == {3, 1}, {x, y}]", "List[List[Rule[x, 2], Rule[y, 1]]]");
