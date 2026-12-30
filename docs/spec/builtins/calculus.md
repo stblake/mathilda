@@ -11553,7 +11553,13 @@ value visible, then the index unbound for all work on the held body (issue
 - `Product[f, {i, imin, imax, di}]` — step `di`.
 - `Product[f, {i, {i1, i2, ...}}]` — successive values from a list.
 - `Product[f, {i, ...}, {j, ...}, ...]` — multiple (nested) products.
-- `Product[f, i]` — the indefinite product (anti-quotient).
+- `Product[f, i]` — the indefinite product (anti-quotient), in the reference's
+  convention `F(i) = Product[f, {j, 1, i - 1}]`, so `F(i + 1)/F(i) = f(i)`:
+  `Product[k, k]` is `(k - 1)!`. A body no indefinite-aware stage closes is
+  read as that definite product (review 2026-12-29): `Product[1 - q^k, k]` is
+  `QPochhammer[q, q, -1 + k]`, `Product[k^k, k]` `Hyperfactorial[-1 + k]`,
+  `Product[E^(1/k), k]` `E^HarmonicNumber[-1 + k]`, `Product[Cos[x/2^k], k]`
+  `2^(1 - k) Csc[2^(1 - k) x] Sin[x]`.
 
 A `List` body is threaded over its parts on the closed-form paths:
 `Product[{k, k^2}, {k, 1, n}]` is `{n!, n!^2}`. An iterator whose first part
@@ -11577,7 +11583,8 @@ the product expands term-by-term.  **Empty or reversed ranges fold to `1`**
 (the multiplicative identity), not `0`.  Symbolic bounds, the indefinite
 form, and `imax == Infinity` go to the cascade; if none applies the
 `Product[...]` is returned unevaluated.  The `Automatic` cascade runs
-Telescoping → Rational → Geometric → QProduct → Special → Infinite, so
+Telescoping → Rational → Geometric → QProduct → Special → FiniteSpecial →
+Infinite, so
 the cleanest closed form wins; `Method -> "Telescoping" | "Rational" |
 "Geometric" | "QProduct"` forces a single algorithm.  Other options:
 `VerifyConvergence` (default `True`; a divergent infinite product prints
@@ -11686,6 +11693,59 @@ is `QPochhammer[1/2, 1/2]`.
 
 Named special-function products: `Product[i^i, {i, 1, n}]`
 → `Hyperfactorial[n]`, `Product[Gamma[i], {i, 1, n-1}]` → `BarnesG[n]`.
+
+### Product`FiniteSpecial
+
+Finite products of a non-rational body (review 2026-12-29), closed factor by
+factor and multiplied; a factor that fits nothing declines the whole stage.
+Every form below was checked against the enumerated product from the empty
+range up.
+- **Gamma-type factors.** `Gamma`, `Factorial`, `Pochhammer` and `Binomial` of
+  arguments affine in `k` with an integer slope (slope `m >= 2` through Gauss's
+  multiplication theorem) become `Gamma[k + b]^e` and `Gamma[b - k]^e`; shifts
+  differing by an integer merge into a rational cofactor
+  (`Product[(k + 1)!/k!, {k, 1, n}]` is `Pochhammer[2, n]`), and the rest close
+  by Barnes G: `Product[Gamma[k + c], {k, a, b}] = BarnesG[b + c + 1]/BarnesG[a + c]`.
+  `Product[k!, {k, 1, n}]` is `BarnesG[2 + n]`,
+  `Product[Binomial[n, k], {k, 0, n}]`
+  `Piecewise[{{1, n == -1}}, Gamma[1 + n]^(1 + n)/BarnesG[2 + n]^2]` (the
+  empty range `n = -1` explicit, where `Gamma[0]^0` is undefined),
+  `Product[(2 k)!/(k!)^2, {k, 1, n}]`
+  `2^(n + n^2) BarnesG[3/2 + n]/(Pi^(n/2) BarnesG[3/2] BarnesG[2 + n])`.
+  A Gamma pole on the range declines.
+- **Powers of a rational body.** `B^E` with `E` free of `k` and not an integer
+  splits on the principal branch when every linear factor `k - r` of `B` is
+  positive on the range (a numeric lower bound above every real root):
+  `(c prod (k - r)^m)^E = c^E prod (k - r)^(m E)`. So `Product[k^a, {k, 1, n}]`
+  is `n!^a`, `Product[Sqrt[-k], {k, 1, n}]` `I^n Sqrt[n!]`,
+  `Product[Sqrt[k^2], {k, 1, n}]` `n!`; when `B` is positive and telescopes to
+  a rational `P` the answer is `P^E` (`Product[((k + 1)/k)^a, {k, 1, n}]` is
+  `(1 + n)^a`). An exponent linear in `k` uses `prod j^j = Hyperfactorial`:
+  `k^(2 k)` → `Hyperfactorial[n]^2`, `(-k)^k` → `I^(n (1 + n)) Hyperfactorial[n]`,
+  `(k + 1)^(-k)` → `(1 + n)!/Hyperfactorial[1 + n]`. `Product[i j, {i, 1, n},
+  {j, 1, n}]` is `n!^(2 n)`. A factor that changes sign on the range
+  (`Sqrt[k - 3]`), a `0^a` (`{k, 0, n}`) or a symbolic lower bound declines.
+  `k^(k^2)` stays unevaluated: its closed form needs the derivative of the
+  Hurwitz zeta in its first argument, which has no numeric evaluator yet.
+- **Trigonometric products tied to the bound**, from
+  `prod_{k=1}^{N-1} Sin[k Pi/N] = N/2^(N-1)` and the reflection
+  `k -> N - k`: `Product[Sin[k Pi/n], {k, 1, n - 1}]` → `n/2^(n-1)`,
+  `Sin[k Pi/(2n)]` (`k < n`) → `Sqrt[n]/2^(n-1)`, `Cos[k Pi/(2n+1)]`
+  (`k <= n`) → `2^-n`, `Tan[k Pi/(2n+1)]` → `Sqrt[2n + 1]`,
+  `Cos[k Pi/n]` (`k < n`) → `Sin[n Pi/2]/2^(n-1)`, `Tan[k Pi/(2n)]` → `1`.
+  These hold for every integer bound with the range nonempty or just empty;
+  an upper bound not tied to `N` stays unevaluated.
+- **Viete cosines.** `Cos[g(k)]` whose angle doubles or halves each step:
+  `Product[Cos[2^k x], {k, a, b}] = Sin[2^(b+1) x]/(2^(b-a+1) Sin[2^a x])`;
+  `Product[2 Cos[2^k x], {k, 0, n - 1}]` is `Csc[x] Sin[2^n x]`. A numeric
+  angle declines (a `Sin` of it could vanish).
+- **Finite Cantor products.** `1 + y + ... + y^(m-1)` with `y = x^E(k)`,
+  `E(k+1) = m E(k)`, telescopes to `(1 - x^(m E(b)))/(1 - x^E(a))`:
+  `Product[1 + x^(2^k), {k, 0, n}]` is `(1 - x^(2^(n+1)))/(1 - x)`.
+  `1 - x^(2^k)`, `1 + x^(3^k)` and `1 + x^(2^k) + x^(2^(k+1))` have no such
+  telescoping and stay unevaluated (as in the reference).
+- Rational factors are collected and closed by `Product`Telescoping` /
+  `Product`Rational`; constants give `c^count`; `base^p(k)` gives `base^Sum[p]`.
 
 ### Product`Infinite
 

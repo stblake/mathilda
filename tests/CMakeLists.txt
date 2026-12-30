@@ -1337,6 +1337,7 @@ set(COMMON_SRC
     ../src/product/product_rational_infinite.c
     ../src/product/product_besselzero.c
     ../src/product/product_logsum.c
+    ../src/product/product_finite.c
     ../src/root.c
     ../src/root_numeric.c
     ../src/root_trans.c

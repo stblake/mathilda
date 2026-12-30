@@ -330,6 +330,61 @@ int main(void) {
           "(cf /. {m -> i, n -> j}) - Product[1 + 1/k, {k, i, j}], "
           "{i, 1, 3}, {j, i - 1, 5}]]]]", "{0}");
 
+    /* ---- Finite products of non-rational bodies (Product`FiniteSpecial)
+     * and the indefinite form read as Product[f, {j, 1, k - 1}]. ---- */
+    /* powers of k: the branch of Sqrt[-k] and (-k)^k */
+    check("Product[k^a, {k, 1, n}]", "Factorial[n]^a");
+    check("Product[Sqrt[k^2], {k, 1, n}]", "Factorial[n]");
+    check("Product[k^(2 k), {k, 1, n}]", "Hyperfactorial[n]^2");
+    check("Product[((k + 1)/k)^a, {k, 1, n}]", "(1 + n)^a");
+    closes("Product[Sqrt[k], {k, 1, n}]", 0, 6);
+    closes("Product[k^n, {k, 1, n}]", 0, 6);
+    closes("Product[Sqrt[-k], {k, 1, n}]", 0, 6);
+    closes("Product[(-k)^(1/3), {k, 1, n}]", 0, 6);
+    closes("Product[(-k)^k, {k, 1, n}]", 0, 6);
+    closes("Product[(k + 1)^k/k^k, {k, 1, n}]", 0, 6);
+    closes("Product[(k + 1)^(-k), {k, 1, n}]", 0, 6);
+    closes("Product[(2 k - 1)^a, {k, 1, n}]", 0, 6);
+    check("Product[i j, {i, 1, n}, {j, 1, n}]", "Factorial[n]^(2 n)");
+    check("Product[j, {i, 1, n}, {j, 1, i}]", "BarnesG[2 + n]");
+    /* negative factors with a fractional power, or a 0^a, are not split */
+    check("Product[Sqrt[k - 3], {k, 1, n}]", "Product[Sqrt[k - 3], {k, 1, n}]");
+    check("Product[k^a, {k, 0, n}]", "Product[k^a, {k, 0, n}]");
+    /* Gamma, Factorial, Pochhammer and Binomial bodies */
+    check("Product[k!, {k, 1, n}]", "BarnesG[2 + n]");
+    check("Product[(k + 1)!/k!, {k, 1, n}]", "Pochhammer[2, n]");
+    check("Product[Gamma[k + 1]/Gamma[k], {k, 1, n}]", "Factorial[n]");
+    closes("Product[Gamma[k + 1/2], {k, 1, n}]", 0, 6);
+    closes("Product[Binomial[n, k], {k, 0, n}]", -1, 6);
+    closes("Product[(2 k)!/(k!)^2, {k, 1, n}]", 0, 6);
+    closes("Product[(3 k)!/k!, {k, 1, n}]", 0, 5);
+    closes("Product[Pochhammer[a, k], {k, 1, n}]", 0, 6);
+    closes("Product[Gamma[n - k + 1/2], {k, 1, n}]", 0, 6);
+    closes("Product[Binomial[k, 2], {k, 1, n}]", 0, 6);
+    check("Product[Gamma[k - 3], {k, 1, n}]", "Product[Gamma[k - 3], {k, 1, n}]");
+    /* trigonometric products tied to the bound */
+    check("Product[Sin[k Pi/n], {k, 1, n - 1}]", "2^(1 - n) n");
+    check("Product[Cos[k Pi/(2 n + 1)], {k, 1, n}]", "2^(-n)");
+    check("Product[Tan[k Pi/(2 n + 1)], {k, 1, n}]", "Sqrt[1 + 2 n]");
+    closes("Product[Sin[k Pi/n], {k, 1, n - 1}]", 1, 8);
+    closes("Product[Sin[k Pi/(2 n)], {k, 1, n - 1}]", 1, 8);
+    closes("Product[Sin[k Pi/(2 n + 1)], {k, 1, n}]", 0, 8);
+    closes("Product[Cos[k Pi/n], {k, 1, n - 1}]", 1, 8);
+    closes("Product[Cos[k Pi/(2 n)], {k, 1, n - 1}]", 1, 8);
+    closes("Product[Tan[k Pi/(2 n)], {k, 1, n - 1}]", 1, 8);
+    check("Product[Sin[k Pi/n], {k, 1, m}]", "Product[Sin[k Pi/n], {k, 1, m}]");
+    check("Product[2 Cos[2^k x], {k, 0, n - 1}]", "Csc[x] Sin[2^n x]");
+    closes("Product[Cos[x/2^k], {k, 1, n}]", 0, 6);
+    closes("Product[Cos[2^k x]^2, {k, 0, n}]", -1, 6);
+    closes("Product[1 + x^(2^k), {k, 0, n}]", -1, 5);
+    closes("Product[1 + x^(3^k) + x^(2 3^k), {k, 0, n}]", -1, 4);
+    /* indefinite: F(k) = prod_{j=1}^{k-1} f(j) */
+    check("Product[1 - q^k, k]", "QPochhammer[q, q, -1 + k]");
+    check("Product[k^k, k]", "Hyperfactorial[-1 + k]");
+    check("Product[k^2 + 1, k]", "Pochhammer[1 - I, -1 + k] Pochhammer[1 + I, -1 + k]");
+    check("Product[E^(1/k), k]", "E^HarmonicNumber[-1 + k]");
+    check("Product[k!, k]", "BarnesG[1 + k]");
+    check("Simplify[(Product[Cos[x/2^k], k] /. k -> 4) - Cos[x/2] Cos[x/4] Cos[x/8]]", "0");
     if (failures) {
         fprintf(stderr, "\n%d/%d product checks FAILED\n", failures, checks);
         return 1;

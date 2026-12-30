@@ -192,6 +192,7 @@ static Expr* dispatch_def(ProdMethod method, Expr* f, Expr* var,
             if (!r) r = try_def("Product`Geometric", f, var, imin, imax);
             if (!r) r = try_def("Product`QProduct",  f, var, imin, imax);
             if (!r) r = try_def("Product`Special",   f, var, imin, imax);
+            if (!r) r = try_def("Product`FiniteSpecial", f, var, imin, imax);
             if (!r) r = try_def("Product`Cantor",    f, var, imin, imax);
             if (!r) r = try_def("Product`Viete",     f, var, imin, imax);
             if (!r) r = try_def("Product`EulerPrime", f, var, imin, imax);
@@ -210,6 +211,32 @@ static Expr* dispatch_def(ProdMethod method, Expr* f, Expr* var,
     }
 }
 
+/* The indefinite product read through the definite cascade.  The reference
+ * convention for Product[f, k] is F(k) = prod_{j=1}^{k-1} f(j), so that
+ * F(k+1)/F(k) = f(k) (Product[k, k] is (k-1)!, as Product`Rational gives).
+ * The indefinite-aware stages above cover rational, geometric and q-linear
+ * bodies; anything else (1 - q^k, k^k, k^2 + 1, Cos[x/2^k], E^(1/k)) is the
+ * definite product over {j, 1, k - 1} with a fresh dummy j.  A result that
+ * still mentions the dummy is not a closed form, so it is dropped. */
+static Expr* dispatch_indef_via_definite(Expr* f, Expr* var) {
+    if (var->type != EXPR_SYMBOL) return NULL;
+    Expr* j = expr_new_symbol("Product`Private`j$");
+    Expr* fj = prod_subst(f, var, j);
+    Expr* one = expr_new_integer(1);
+    Expr* hi = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                   (Expr*[]){ expr_copy(var), expr_new_integer(-1) }, 2));
+    IterShadow saved = iter_spec_shadow(j);
+    Expr* r = dispatch_def(PROD_METHOD_AUTOMATIC, fj, j, one, hi);
+    iter_spec_restore(j, saved);
+    if (r && (iter_expr_mentions_symbol(r, j->data.symbol.name)
+              || head_is_name(r, SYM_Product))) {
+        expr_free(r);
+        r = NULL;
+    }
+    expr_free(fj); expr_free(one); expr_free(hi); expr_free(j);
+    return r;
+}
+
 /* Run the Automatic cascade (or a single strict stage) for an indefinite
  * product.  (Product`Infinite is definite-only, so it is not in this cascade.) */
 static Expr* dispatch_indef(ProdMethod method, Expr* f, Expr* var) {
@@ -219,6 +246,7 @@ static Expr* dispatch_indef(ProdMethod method, Expr* f, Expr* var) {
             if (!r) r = try_indef("Product`Rational",  f, var);
             if (!r) r = try_indef("Product`Geometric", f, var);
             if (!r) r = try_indef("Product`QProduct",  f, var);
+            if (!r) r = dispatch_indef_via_definite(f, var);
             return r;
         }
         case PROD_METHOD_TELESCOPING: return try_indef("Product`Telescoping", f, var);
@@ -1226,4 +1254,6 @@ void product_init(void) {
     product_besselzero_init();
     void product_logsum_init(void);
     product_logsum_init();
+    void product_finite_init(void);
+    product_finite_init();
 }
