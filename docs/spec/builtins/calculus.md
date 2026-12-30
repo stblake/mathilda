@@ -11555,6 +11555,16 @@ value visible, then the index unbound for all work on the held body (issue
 - `Product[f, {i, ...}, {j, ...}, ...]` — multiple (nested) products.
 - `Product[f, i]` — the indefinite product (anti-quotient).
 
+A `List` body is threaded over its parts on the closed-form paths:
+`Product[{k, k^2}, {k, 1, n}]` is `{n!, n!^2}`. An iterator whose first part
+is a raw number or string (`Product[k, {1, 2, 3}]`) prints `Product::itraw`
+and stays unevaluated.
+
+A closed form over symbolic finite bounds that is `Indeterminate` or
+`ComplexInfinity` where the range is empty (the product there is `1`) is
+returned with that case made explicit: `Product[n^k, {k, 1, n}]` is
+`Piecewise[{{1, n == 0}}, n^(n (1 + n)/2)]` (it was `0^0` at `n = 0`).
+
 A finite numeric range of at most 10^4 factors is enumerated, and each factor
 is evaluated exactly once (v0.6509), as in the reference:
 `Block[{k = 0}, Product[k++; 2, {i, 4}]; k]` is `4`. It was `3`, because the
@@ -11616,13 +11626,22 @@ on the range, where `g(imax+1)/g(imin)` would have a 0 or a pole at the boundary
 `Product`Rational`'s Pochhammer form then applies and is right for every `n`:
 `Product[(k - 3)/(k + 1), {k, 1, n}]` is `Pochhammer[-2, n]/Pochhammer[2, n]`
 (v0.6531; it was `0`).
+With a symbolic lower bound `m` it falls through whenever a root is an integer
+(review 2026-12-29): the quotient `g(n + 1)/g(m)` is then `0/0` at integer
+bounds where no factor vanishes. `Product[(k - 2)/(k + 2), {k, m, n}]` is
+`Pochhammer[-2 + m, 1 - m + n]/Pochhammer[2 + m, 1 - m + n]`, `-1/3` at
+`m = n = 1` (the cancelled rational form was `Indeterminate` there).
 
 ### Product`Rational
 
 The workhorse: any rational `f` whose numerator and denominator factor
 into linear factors over `Q`, output in `Pochhammer` / `Factorial`
-(`Product[k, {k, 1, n}]` → `n!`).  Falls through on irreducible
-quadratic-or-higher factors.
+(`Product[k, {k, 1, n}]` → `n!`).  An irreducible quadratic factor is split
+over its splitting field (review 2026-12-29), each root giving one
+`Pochhammer`: `Product[k^2 + 1, {k, 1, n}]` is
+`Pochhammer[1 - I, n] Pochhammer[1 + I, n]`, and `k^2 - 2`, `k^2 + a^2`,
+`k^3 + 1`, `k^4 - 1`, `(k^3 - 1)/(k^3 + 1)` and `Product[k^2 + 1, {k, -n, n}]`
+close the same way. Falls through on an irreducible cubic-or-higher factor.
 
 ### Product`Geometric
 
@@ -11643,6 +11662,16 @@ A pure power factor `b q^i` (no constant term) is geometric, giving
 `Product[q^k (1 - q^k), {k, 1, n}]` is `q^(n (1 + n)/2) QPochhammer[q, q, n]`
 (v0.6530; it divided by the zero constant term,
 `0^n QPochhammer[q ComplexInfinity, q, n]`).
+
+A finite q-power may have any affine exponent (review 2026-12-29):
+`q^(b k + c) = (q^b)^k q^c`, so `Product[1 - q^(2 k - 1), {k, 1, n}]` is
+`QPochhammer[q, q^2, n]` and `Product[1 - q^(k - 3), {k, 4, n}]`
+`QPochhammer[q, q, -3 + n]`. A numerator factor `1 - x q^(k + m)` against a
+denominator `1 - x q^k` telescopes, `(x q^m; q)_n/(x; q)_n = (x q^n; q)_m/(x; q)_m`:
+`Product[(1 - q^(k + 1))/(1 - q^k), {k, 1, n}]` is `(1 - q^(1 + n))/(1 - q)`.
+When `q = E^(2 Pi I/N)` and the range has exactly `N` terms the factors run
+over all `N`-th roots of unity: `Product[x - E^(2 Pi I k/n), {k, 0, n - 1}]` is
+`x^n - 1` (in general `alpha^N - (-beta)^N`), for every positive integer `n`.
 
 An **infinite** q-product is emitted only when `|q^b| < 1` is allowed:
 `Refine[Abs[q^b] < 1]` under the assumptions must not be `False`, and for a

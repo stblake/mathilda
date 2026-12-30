@@ -248,6 +248,23 @@ Expr* builtin_product_telescoping(Expr* res) {
         }
     }
 
+    /* A symbolic lower bound m: g has its zeros and poles at integers when a
+     * root is an integer, and g(imax+1)/g(m) then turns into 0/0 at integer
+     * bounds where no factor vanishes -- Product[(k-2)/(k+2), {k, m, n}] at
+     * m = n = 1 is -1/3, the cancelled quotient 0/0 there.  The Pochhammer
+     * form of Product`Rational vanishes or blows up only where a factor on
+     * the range does, so decline to it. */
+    if (definite && !expr_is_integer_like(imin) && !is_num_rat(imin)) {
+        bool int_root = false;
+        for (size_t i = 0; i < rcount && !int_root; i++)
+            int_root = expr_is_integer_like(R[i].val);
+        if (int_root) {
+            for (size_t i = 0; i < rcount; i++) expr_free(R[i].val);
+            free(R);
+            return NULL;
+        }
+    }
+
     Expr* g = build_g(R, rcount, var);
     for (size_t i = 0; i < rcount; i++) expr_free(R[i].val);
     free(R);

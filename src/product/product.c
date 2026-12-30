@@ -609,10 +609,49 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
 
 static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method);
 
+/* Thread a List body over its parts: Product[{f1, ..., fm}, spec] is
+ * {Product[f1, spec], ..., Product[fm, spec]} (the finite enumeration already
+ * gives this through Times of lists; the closed-form paths see one body at a
+ * time).  `one(part, ctx)` closes one part or returns NULL; a part that does
+ * not close is kept as the held Product[part, spec_expr].  Returns NULL (the
+ * whole call stays held) when no part closes. */
+static Expr* product_thread_list(Expr* f, Expr* spec_expr,
+                                 Expr* (*one)(Expr*, void*), void* ctx) {
+    size_t m = f->data.function.arg_count;
+    Expr** parts = malloc(sizeof(Expr*) * (m ? m : 1));
+    bool any = false;
+    for (size_t i = 0; i < m; i++) {
+        Expr* r = one(f->data.function.args[i], ctx);
+        if (r) any = true;
+        else r = expr_new_function(expr_new_symbol(SYM_Product),
+                     (Expr*[]){ expr_copy(f->data.function.args[i]),
+                                expr_copy(spec_expr) }, 2);
+        parts[i] = r;
+    }
+    if (!any) {
+        for (size_t i = 0; i < m; i++) expr_free(parts[i]);
+        free(parts);
+        return NULL;
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), parts, m);
+    free(parts);
+    return out;
+}
+
+typedef struct { Expr* var; ProdMethod method; } ProdIndefCtx;
+static Expr* product_indef_part(Expr* part, void* vctx) {
+    ProdIndefCtx* c = (ProdIndefCtx*)vctx;
+    return dispatch_indef(c->method, part, c->var);
+}
+
 static Expr* product_one_spec(Expr* f, Expr* spec, ProdMethod method) {
     /* Indefinite form Product[f, i]: spec is a bare symbol. */
     if (spec->type == EXPR_SYMBOL) {
         Expr* var = spec;
+        if (head_is_name(f, SYM_List)) {
+            ProdIndefCtx c = { var, method };
+            return product_thread_list(f, spec, product_indef_part, &c);
+        }
         return dispatch_indef(method, f, var);
     }
 
@@ -726,6 +765,73 @@ static bool prod_zero_factor_on_range(Expr* fe, Expr* var, Expr* imin) {
     return zero;
 }
 
+typedef struct { const IterSpec* s; ProdMethod method; } ProdSpecCtx;
+/* One part of a threaded List body over a copy of the (unit-step RANGE) spec. */
+static Expr* product_spec_part(Expr* part, void* vctx) {
+    ProdSpecCtx* c = (ProdSpecCtx*)vctx;
+    IterSpec cp = { expr_copy(c->s->var), ITER_KIND_RANGE, expr_copy(c->s->imin),
+                    expr_copy(c->s->imax), expr_copy(c->s->di), NULL, NULL };
+    return product_spec_scoped(part, cp, c->method);
+}
+
+/* A closed form over symbolic finite bounds can be undefined where the range
+ * is empty although the product there is 1: Product[n^k, {k, 1, n}] is
+ * n^(n (n + 1)/2), 0^0 at n = 0.  Solve the empty-range condition
+ * imax - imin + 1 == 0 for one bound symbol s (coefficient +-1), and when the
+ * closed form is Indeterminate or ComplexInfinity there, return
+ * Piecewise[{{1, s == s0}}, cf].  Consumes cf. */
+static Expr* product_guard_empty_range(Expr* cf, Expr* imin, Expr* imax) {
+    if (!cf) return NULL;
+    Expr* count = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                      (Expr*[]){ expr_copy(imax), expr_new_function(expr_new_symbol(SYM_Times),
+                          (Expr*[]){ expr_new_integer(-1), expr_copy(imin) }, 2),
+                          expr_new_integer(1) }, 3));
+    Expr* vars = eval_and_free(expr_new_function(expr_new_symbol("Variables"),
+                     (Expr*[]){ expr_copy(count) }, 1));
+    Expr* out = cf;
+    if (head_is_name(vars, SYM_List) && vars->data.function.arg_count >= 1) {
+        Expr* sv = vars->data.function.args[0];
+        Expr* c1 = eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+                       (Expr*[]){ expr_copy(count), expr_copy(sv) }, 2));
+        int sgn = (c1->type == EXPR_INTEGER && c1->data.integer == 1) ? 1
+                : (c1->type == EXPR_INTEGER && c1->data.integer == -1) ? -1 : 0;
+        expr_free(c1);
+        if (sgn != 0) {
+            /* s0 = s - count/c1 */
+            Expr* s0 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                           (Expr*[]){ expr_copy(sv), expr_new_function(expr_new_symbol(SYM_Times),
+                               (Expr*[]){ expr_new_integer(-sgn), expr_copy(count) }, 2) }, 2));
+            if (prod_free_of(s0, sv)) {
+                unsigned long fired0 = mth_msg_fired_count();
+                mth_msg_suppress_push();
+                Expr* v = prod_subst(cf, sv, s0);
+                mth_msg_suppress_pop();
+                mth_msg_fired_restore(fired0);
+                Expr* bad_ind = eval_and_free(expr_new_function(expr_new_symbol("FreeQ"),
+                    (Expr*[]){ expr_copy(v), expr_new_symbol("Indeterminate") }, 2));
+                Expr* bad_inf = eval_and_free(expr_new_function(expr_new_symbol("FreeQ"),
+                    (Expr*[]){ expr_copy(v), expr_new_symbol("ComplexInfinity") }, 2));
+                bool bad = !(bad_ind->type == EXPR_SYMBOL && bad_ind->data.symbol.name == SYM_True)
+                        || !(bad_inf->type == EXPR_SYMBOL && bad_inf->data.symbol.name == SYM_True);
+                expr_free(bad_ind); expr_free(bad_inf); expr_free(v);
+                if (bad) {
+                    Expr* cond = expr_new_function(expr_new_symbol(SYM_Equal),
+                                     (Expr*[]){ expr_copy(sv), expr_copy(s0) }, 2);
+                    Expr* pair = expr_new_function(expr_new_symbol(SYM_List),
+                                     (Expr*[]){ expr_new_integer(1), cond }, 2);
+                    Expr* cases = expr_new_function(expr_new_symbol(SYM_List), &pair, 1);
+                    out = expr_new_function(expr_new_symbol(SYM_Piecewise),
+                              (Expr*[]){ cases, cf }, 2);
+                }
+            }
+            expr_free(s0);
+        }
+    }
+    expr_free(vars);
+    expr_free(count);
+    return out;
+}
+
 /* The body of product_one_spec once the iterator is localised: a LIST or
  * RANGE spec `s` (owned; freed on every path), with s.var unbound. */
 static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
@@ -810,6 +916,19 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
      * closed form here, so leave the Product held rather than emit the wrong
      * step-1 result. */
     if (!is_unit_step(s.di)) { iter_spec_free(&s); return NULL; }
+
+    /* A List body is threaded over its parts, each through the closed-form
+     * paths below: Product[{k, k^2}, {k, 1, n}] is {n!, n!^2}. */
+    if (head_is_name(f, SYM_List) && s.var->type == EXPR_SYMBOL) {
+        ProdSpecCtx c = { &s, method };
+        Expr* spec_expr = expr_new_function(expr_new_symbol(SYM_List),
+                              (Expr*[]){ expr_copy(s.var), expr_copy(s.imin),
+                                         expr_copy(s.imax) }, 3);
+        Expr* r = product_thread_list(f, spec_expr, product_spec_part, &c);
+        expr_free(spec_expr);
+        iter_spec_free(&s);
+        return r;
+    }
 
     /* A lower bound of -Infinity is reflected, k -> -k, onto the k >= -b
      * product the convergence gate and the stages are written for; a
@@ -920,6 +1039,8 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
 
     Expr* r = dispatch_def(method, f, s.var, s.imin, s.imax);
     g_product_div_reported = saved_div;
+    if (r && !(s.imax->type == EXPR_SYMBOL && s.imax->data.symbol.name == SYM_Infinity))
+        r = product_guard_empty_range(r, s.imin, s.imax);
     iter_spec_free(&s);
     return r;
 }
@@ -1008,6 +1129,20 @@ Expr* builtin_product(Expr* res) {
                    head_is(sp, SYM_Rational) ||
                    (head_is(sp, SYM_List) && (sp->data.function.arg_count == 0 ||
                                               sp->data.function.arg_count > 4));
+        /* {1, 2, 3}: the first part of an iterator list must be the variable
+         * (or a single count {c}); a raw number there is Product::itraw. */
+        if (!bad && head_is(sp, SYM_List) && sp->data.function.arg_count >= 2) {
+            Expr* v0 = sp->data.function.args[0];
+            if (v0->type == EXPR_INTEGER || v0->type == EXPR_BIGINT ||
+                v0->type == EXPR_REAL || v0->type == EXPR_STRING ||
+                head_is(v0, SYM_Rational) || head_is(v0, SYM_Complex)) {
+                char* vs = expr_to_string(v0);
+                mth_message("Product", "itraw", "Raw object %s cannot be used as an "
+                            "iterator.", vs ? vs : "");
+                free(vs);
+                return NULL;
+            }
+        }
         if (bad) {
             char* ss = expr_to_string(sp);
             mth_message("Product", "itform", "Argument %s at position %zu does not have "

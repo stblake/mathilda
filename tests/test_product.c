@@ -82,6 +82,28 @@ static void oracle_from(const char* closed_n, const char* finite_fmt, int n_star
     }
 }
 
+/* `prod` (a Product over a symbolic bound n, written with the parameters
+ * a, x, q) must close -- no Product left -- and the closed form must agree,
+ * to 25 digits after substituting a, x, q, with the explicit finite product
+ * at every n in [n0, n1] (n0 is usually the empty range). */
+static void closes(const char* prod, int n0, int n1) {
+    checks++;
+    char buf[2400];
+    snprintf(buf, sizeof buf,
+        "With[{cf = %s, s = {a -> 7/3, x -> 3/10, q -> 2/7}}, "
+        "{FreeQ[cf, Product], And @@ Table[TrueQ[Abs[N[(cf /. s /. n -> j) - "
+        "ReleaseHold[Hold[%s] /. s /. n -> j], 40]] < 10^-25], {j, %d, %d}]}]",
+        prod, prod, n0, n1);
+    char* r = eval_str(buf);
+    if (strcmp(r, "{True, True}") != 0) {
+        char* cf = eval_str(prod);
+        fprintf(stderr, "FAIL (closes): %s\n  got %s  closed form: %s\n", prod, r, cf);
+        free(cf);
+        failures++;
+    }
+    free(r);
+}
+
 /* Default oracle: lower bound 1, so n >= 0 (n=0 is the empty product == 1). */
 static void oracle(const char* closed_n, const char* finite_fmt) {
     oracle_from(closed_n, finite_fmt, 0);
@@ -267,6 +289,46 @@ int main(void) {
      * were multiplied in sequence) */
     check("Module[{t = First[AbsoluteTiming[p = Product[1 + 1/k^2, {k, 1, 9000}]]]}, "
           "{t < 2, p === Times @@ Table[1 + 1/k^2, {k, 1, 9000}]}]", "{True, True}");
+
+    /* ---- Finite closed forms (review 2026-12-29, GAP 5-8, 10-12): each is
+     * checked against the enumerated product, from the empty range up.
+     * First the rational, q-product and iterator-level ones. ---- */
+    /* irreducible quadratic factors, split over the splitting field */
+    check("Product[k^2 + 1, {k, 1, n}]", "Pochhammer[1 - I, n] Pochhammer[1 + I, n]");
+    closes("Product[k^2 + 2, {k, 1, n}]", 0, 6);
+    closes("Product[k^2 - 2, {k, 1, n}]", 0, 6);
+    closes("Product[k^2 + a^2, {k, 1, n}]", 0, 6);
+    closes("Product[k^3 + 1, {k, 1, n}]", 0, 6);
+    closes("Product[k^4 - 1, {k, 2, n}]", 1, 6);
+    closes("Product[(k^3 - 1)/(k^3 + 1), {k, 2, n}]", 1, 6);
+    closes("Product[(k^2 + 1)/k^2, {k, 1, n}]", 0, 6);
+    closes("Product[k^2 + 1, {k, -n, n}]", 0, 5);
+    closes("Product[1 + 1/(k^2 + k + 1), {k, 1, n}]", 0, 6);
+    check("Product[x - E^(2 Pi I k/n), {k, 0, n - 1}]", "-1 + x^n");
+    closes("Product[x - a E^(2 Pi I k/n), {k, 1, n}]", 1, 6);
+    /* finite q-products with an affine exponent, and q-telescoping */
+    check("Product[1 - q^(2 k), {k, 1, n}]", "QPochhammer[q^2, q^2, n]");
+    check("Product[1 - q^(2 k - 1), {k, 1, n}]", "QPochhammer[q, q^2, n]");
+    check("Product[1 - q^(k + 2), {k, 1, n}]", "QPochhammer[q^3, q, n]");
+    check("Product[1 - q^(k - 3), {k, 4, n}]", "QPochhammer[q, q, -3 + n]");
+    check("Product[(1 - q^(k + 1))/(1 - q^k), {k, 1, n}]", "(1 - q^(1 + n))/(1 - q)");
+    closes("Product[(1 - q^k)/(1 - q^(k + 2)), {k, 1, n}]", 0, 6);
+    closes("Product[(1 + a q^(k + 3))/(1 + a q^k), {k, 0, n}]", -1, 6);
+    /* list bodies thread; a raw iterator variable is Product::itraw */
+    check("Product[{k, k^2}, {k, 1, n}]", "{Factorial[n], Factorial[n]^2}");
+    check("Check[Product[k, {1, 2, 3}], \"itraw\", Product::itraw]", "\"itraw\"");
+    /* closed forms are right at every admissible bound: the empty range of
+     * n^k, and a telescoped quotient at small symbolic-bound values */
+    check("Product[n^k, {k, 1, n}] /. n -> 0", "1");
+    closes("Product[n^k, {k, 1, n}]", 0, 6);
+    check("Product[(k - 2)/(k + 2), {k, m, n}] /. {m -> 1, n -> 1}", "-1/3");
+    check("Product[(k - 2)/(k + 2), {k, m, n}] /. {m -> 2, n -> 1}", "1");
+    check("With[{cf = Product[(k - 2)/(k + 2), {k, m, n}]}, Union[Flatten[Table["
+          "(cf /. {m -> i, n -> j}) - Product[(k - 2)/(k + 2), {k, i, j}], "
+          "{i, -1, 3}, {j, i - 1, 5}]]]]", "{0}");
+    check("With[{cf = Product[1 + 1/k, {k, m, n}]}, Union[Flatten[Table["
+          "(cf /. {m -> i, n -> j}) - Product[1 + 1/k, {k, i, j}], "
+          "{i, 1, 3}, {j, i - 1, 5}]]]]", "{0}");
 
     if (failures) {
         fprintf(stderr, "\n%d/%d product checks FAILED\n", failures, checks);

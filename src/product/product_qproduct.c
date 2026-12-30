@@ -31,11 +31,41 @@ static bool is_head(const Expr* e, const char* sym) {
 
 /* Analyse one factor `base` as alpha + beta * qbase^k (q-linear).
  * On success returns true and sets owned *alpha, *beta, *qbase; returns false
- * (nothing owned) if base is not q-linear with exponent exactly `var`. */
+ * (nothing owned) if base is not q-linear in var. */
+/* If `x` is affine in var, b var + c with b != 0 free of var, set owned *b, *c. */
+static bool q_affine_exponent(Expr* x, Expr* var, Expr** b, Expr** c) {
+    Expr* d1 = prod_eval("D", (Expr*[]){ expr_copy(x), expr_copy(var) }, 2);
+    if (!prod_free_of(d1, var)
+        || (d1->type == EXPR_INTEGER && d1->data.integer == 0)) {
+        expr_free(d1);
+        return false;
+    }
+    Expr* zero = expr_new_integer(0);
+    Expr* c0 = prod_subst(x, var, zero);
+    expr_free(zero);
+    /* x == d1 var + c0 exactly (D of a non-affine x can be var-free only if
+     * x is affine, but a held form may hide var: check the identity). */
+    Expr* diff = prod_eval("Expand", (Expr*[]){ prod_eval("Plus", (Expr*[]){
+                     expr_copy(x), prod_eval("Times", (Expr*[]){ expr_new_integer(-1),
+                     expr_copy(d1), expr_copy(var) }, 3),
+                     prod_eval("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(c0) }, 2) }, 3) }, 1);
+    bool ok = diff->type == EXPR_INTEGER && diff->data.integer == 0
+              && prod_free_of(c0, var);
+    expr_free(diff);
+    if (!ok) { expr_free(d1); expr_free(c0); return false; }
+    *b = d1;
+    *c = c0;
+    return true;
+}
+
 /* Recursively walk the (possibly nested) multiplicative factors of `e`.
- * Sets *qb to the single Power[qbase,k] base found (qbase free of var, exponent
- * exactly var); multiplies every other (var-free) factor into *bprod.  Returns
- * false if var appears outside such a single q^k, or two q^k factors appear. */
+ * Sets *qb (owned) to the base of the single q-power found -- for a factor
+ * Power[q, b var + c] (q free of var, the exponent affine in var) that base is
+ * q^b, and q^c joins the coefficient: q^(b k + c) = (q^b)^k q^c holds for
+ * every integer k and complex q on the principal branch.  Every other
+ * (var-free) factor multiplies into *bprod.  Returns false if var appears
+ * outside such a single q-power, or two q-powers appear (*qb is then freed
+ * by the caller, if set). */
 static bool split_qpow(Expr* e, Expr* var, Expr** qb, Expr** bprod) {
     if (is_head(e, SYM_Times)) {
         for (size_t i = 0; i < e->data.function.arg_count; i++)
@@ -43,11 +73,20 @@ static bool split_qpow(Expr* e, Expr* var, Expr** qb, Expr** bprod) {
         return true;
     }
     if (is_head(e, SYM_Power) && e->data.function.arg_count == 2
-            && e->data.function.args[1]->type == EXPR_SYMBOL
-            && e->data.function.args[1]->data.symbol.name == var->data.symbol.name
-            && prod_free_of(e->data.function.args[0], var)) {
+            && prod_free_of(e->data.function.args[0], var)
+            && !prod_free_of(e->data.function.args[1], var)) {
         if (*qb) return false;                        /* two q^k factors */
-        *qb = e->data.function.args[0];
+        Expr* x = e->data.function.args[1];
+        if (x->type == EXPR_SYMBOL && x->data.symbol.name == var->data.symbol.name) {
+            *qb = expr_copy(e->data.function.args[0]);
+            return true;
+        }
+        Expr *b = NULL, *c = NULL;
+        if (!q_affine_exponent(x, var, &b, &c)) return false;
+        Expr* q = e->data.function.args[0];
+        *qb = prod_eval("Power", (Expr*[]){ expr_copy(q), b }, 2);   /* adopts b */
+        Expr* qc = prod_eval("Power", (Expr*[]){ expr_copy(q), c }, 2);  /* adopts c */
+        *bprod = prod_eval("Times", (Expr*[]){ *bprod, qc }, 2);
         return true;
     }
     if (prod_free_of(e, var)) {
@@ -88,12 +127,12 @@ static bool q_linear(Expr* base, Expr* var, Expr** alpha, Expr** beta, Expr** qb
     /* kterm = beta * Power[qbase, k]; pull out the q^k subfactor (any nesting). */
     Expr* qb = NULL; Expr* bprod = expr_new_integer(1);
     if (!split_qpow(kterm, var, &qb, &bprod) || !qb) {
-        expr_free(asum); expr_free(bprod); return false;
+        expr_free(asum); expr_free(bprod); if (qb) expr_free(qb); return false;
     }
 
     *alpha = asum;
     *beta = bprod;
-    *qbase = expr_copy(qb);
+    *qbase = qb;
     return true;
 }
 
@@ -348,6 +387,54 @@ static Expr* try_qproduct_infinite(Expr* f, Expr* var, Expr* imin) {
     return result;
 }
 
+/* True when Simplify[e] is exactly 0.  Consumes e. */
+static bool q_simplifies_to_zero(Expr* e) {
+    Expr* s = prod_eval("Simplify", (Expr*[]){ e }, 1);
+    bool z = s && s->type == EXPR_INTEGER && s->data.integer == 0;
+    if (s) expr_free(s);
+    return z;
+}
+
+/* qbase == E^(+-2 Pi I/N) with N == count: the count consecutive powers
+ * qbase^k are then all the N-th roots of unity, whatever the lower bound. */
+static bool q_full_root_cycle(Expr* qbase, Expr* count) {
+    if (!is_head(qbase, SYM_Power) || qbase->data.function.arg_count != 2) return false;
+    Expr* b = qbase->data.function.args[0];
+    if (!(b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_E)) return false;
+    /* N = 2 Pi I / z must equal +-count */
+    Expr* N = prod_eval("Simplify", (Expr*[]){ prod_eval("Times", (Expr*[]){
+                  expr_new_integer(2), expr_new_symbol(SYM_Pi), expr_new_symbol(SYM_I),
+                  prod_eval("Power", (Expr*[]){ expr_copy(qbase->data.function.args[1]),
+                                                expr_new_integer(-1) }, 2) }, 4) }, 1);
+    bool ok = q_simplifies_to_zero(prod_eval("Plus", (Expr*[]){ expr_copy(N),
+                  prod_eval("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(count) }, 2) }, 2))
+           || q_simplifies_to_zero(prod_eval("Plus", (Expr*[]){ expr_copy(N), expr_copy(count) }, 2));
+    expr_free(N);
+    return ok;
+}
+
+/* One factor alpha + beta qbase^k of the finite product, kept apart so that
+ * a q-telescoping pair can be merged before the result is built. */
+typedef struct { Expr* alpha; Expr* beta; Expr* qbase; int expo; } QLin;
+
+/* If x == y qbase^m for an integer 1 <= |m| <= 16 (checked structurally after
+ * evaluation), return m; else 0. */
+static int q_shift_between(Expr* x, Expr* y, Expr* qbase) {
+    Expr* ratio = prod_div(x, y);
+    int found = 0;
+    for (int m = 1; m <= 16 && !found; m++) {
+        for (int sg = 1; sg >= -1 && !found; sg -= 2) {
+            Expr* t = prod_eval("Times", (Expr*[]){ expr_copy(ratio),
+                          prod_eval("Power", (Expr*[]){ expr_copy(qbase),
+                              expr_new_integer(-sg * m) }, 2) }, 2);
+            if (t->type == EXPR_INTEGER && t->data.integer == 1) found = sg * m;
+            expr_free(t);
+        }
+    }
+    expr_free(ratio);
+    return found;
+}
+
 Expr* builtin_product_qproduct(Expr* res) {
     Expr *f, *var, *imin, *imax;
     bool definite;
@@ -366,8 +453,9 @@ Expr* builtin_product_qproduct(Expr* res) {
 
     bool is_times = is_head(f, SYM_Times);
     size_t fc = is_times ? f->data.function.arg_count : 1;
-    size_t cap = fc + 1, nout = 0;
+    size_t cap = fc + 1, nout = 0, nql = 0;
     Expr** out = malloc(sizeof(Expr*) * cap);
+    QLin* ql = malloc(sizeof(QLin) * cap);
     bool bail = false;
 
     for (size_t i = 0; i < fc && !bail; i++) {
@@ -404,16 +492,86 @@ Expr* builtin_product_qproduct(Expr* res) {
                 out[nout++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
                     expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ bprod, bc }, 2),
                     expr_new_function(expr_new_symbol(SYM_Power),
-                        (Expr*[]){ expr_copy(qb), ksum }, 2) }, 2);
+                        (Expr*[]){ qb, ksum }, 2) }, 2);   /* adopts qb */
                 continue;
             }
+            if (qb) expr_free(qb);
             expr_free(bprod);
         }
         Expr *alpha = NULL, *beta = NULL, *qbase = NULL;
         if (!q_linear(base, var, &alpha, &beta, &qbase)) { bail = true; break; }
-        out[nout++] = q_contribution(alpha, beta, qbase, imin, count, expo);
-        expr_free(alpha); expr_free(beta); expr_free(qbase);
+        /* A full cycle of roots of unity: qbase = E^(2 Pi I/N), N == count.
+         * prod_j (alpha + beta w^j) over all N-th roots w^j is
+         * alpha^N - (-beta)^N, so Product[x - E^(2 Pi I k/n), {k, 0, n - 1}]
+         * is x^n - 1 (for every positive integer n). */
+        if (q_full_root_cycle(qbase, count)) {
+            Expr* nb = prod_eval("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(beta) }, 2);
+            Expr* v = prod_eval("Plus", (Expr*[]){
+                prod_eval("Power", (Expr*[]){ expr_copy(alpha), expr_copy(count) }, 2),
+                prod_eval("Times", (Expr*[]){ expr_new_integer(-1),
+                    prod_eval("Power", (Expr*[]){ nb, expr_copy(count) }, 2) }, 2) }, 2);
+            out[nout++] = expo == 1 ? v
+                : expr_new_function(expr_new_symbol(SYM_Power),
+                      (Expr*[]){ v, expr_new_integer(expo) }, 2);
+            expr_free(alpha); expr_free(beta); expr_free(qbase);
+            continue;
+        }
+        ql[nql].alpha = alpha; ql[nql].beta = beta; ql[nql].qbase = qbase;
+        ql[nql].expo = expo;
+        nql++;
     }
+
+    /* q-telescoping: a numerator factor 1 - x q^(k+m) against the denominator
+     * 1 - x q^k (same q, same alpha) cancels all but m factors at each end:
+     *   (x q^m; q)_n / (x; q)_n = (x q^n; q)_m / (x; q)_m,
+     * so Product[(1 - q^(k+1))/(1 - q^k), {k, 1, n}] is (1 - q^(n+1))/(1 - q). */
+    for (size_t i = 0; i < nql && !bail; i++) {
+        if (!ql[i].alpha || ql[i].expo <= 0) continue;
+        for (size_t j = 0; j < nql; j++) {
+            if (!ql[j].alpha || ql[j].expo != -ql[i].expo) continue;
+            if (!expr_eq(ql[i].qbase, ql[j].qbase) || !expr_eq(ql[i].alpha, ql[j].alpha))
+                continue;
+            int m = q_shift_between(ql[i].beta, ql[j].beta, ql[i].qbase);
+            if (m == 0) continue;
+            /* a0 = (-beta_lo/alpha) q^imin for the factor with the lower shift */
+            size_t lo = m > 0 ? j : i;
+            int am = m > 0 ? m : -m;
+            Expr* nbeta = prod_eval("Times", (Expr*[]){ expr_new_integer(-1),
+                              expr_copy(ql[lo].beta) }, 2);
+            Expr* x = prod_div(nbeta, ql[lo].alpha);
+            expr_free(nbeta);
+            Expr* x0 = prod_eval("Times", (Expr*[]){ x, prod_eval("Power",
+                           (Expr*[]){ expr_copy(ql[lo].qbase), expr_copy(imin) }, 2) }, 2);
+            Expr* xn = prod_eval("Times", (Expr*[]){ expr_copy(x0), prod_eval("Power",
+                           (Expr*[]){ expr_copy(ql[lo].qbase), expr_copy(count) }, 2) }, 2);
+            Expr* top = expr_new_function(expr_new_symbol(SYM_QPochhammer),
+                            (Expr*[]){ xn, expr_copy(ql[lo].qbase), expr_new_integer(am) }, 3);
+            Expr* bot = expr_new_function(expr_new_symbol(SYM_QPochhammer),
+                            (Expr*[]){ x0, expr_copy(ql[lo].qbase), expr_new_integer(am) }, 3);
+            /* the higher-shift factor is the one with positive exponent when m > 0 */
+            int e = m > 0 ? ql[i].expo : -ql[i].expo;
+            Expr* q = expr_new_function(expr_new_symbol(SYM_Times),
+                          (Expr*[]){ top, expr_new_function(expr_new_symbol(SYM_Power),
+                              (Expr*[]){ bot, expr_new_integer(-1) }, 2) }, 2);
+            out[nout++] = e == 1 ? q : expr_new_function(expr_new_symbol(SYM_Power),
+                                           (Expr*[]){ q, expr_new_integer(e) }, 2);
+            /* the alpha^count factors cancel (equal alphas, opposite exponents) */
+            for (size_t t = 0; t < 2; t++) {
+                size_t idx = t ? j : i;
+                expr_free(ql[idx].alpha); expr_free(ql[idx].beta); expr_free(ql[idx].qbase);
+                ql[idx].alpha = ql[idx].beta = ql[idx].qbase = NULL;
+            }
+            break;
+        }
+    }
+    for (size_t i = 0; i < nql; i++) {
+        if (!ql[i].alpha) continue;
+        if (!bail)
+            out[nout++] = q_contribution(ql[i].alpha, ql[i].beta, ql[i].qbase,
+                                         imin, count, ql[i].expo);
+        expr_free(ql[i].alpha); expr_free(ql[i].beta); expr_free(ql[i].qbase);
+    }
+    free(ql);
 
     if (bail || nout == 0) {
         for (size_t i = 0; i < nout; i++) expr_free(out[i]);

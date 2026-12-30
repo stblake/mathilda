@@ -107,6 +107,27 @@ Expr* builtin_product_rational(Expr* res) {
     bool aln = false, ald = false;
     bool okn = prod_linear_factors(num, var, &lnum, &rn, &mn, &nn, &aln);
     bool okd = okn && prod_linear_factors(den, var, &lden, &rd, &md, &nd, &ald);
+
+    if (okn && okd && (!aln || !ald)) {
+        /* An irreducible quadratic factor over Q (k^2 + 1, k^2 - 2, k^2 + a^2,
+         * the k^2 - k + 1 of k^3 + 1): split it over its splitting field,
+         * k^2 + 1 = (k - I)(k + I), so each root still gives one Pochhammer --
+         * Product[k^2 + 1, {k, 1, n}] = Pochhammer[1 - I, n] Pochhammer[1 + I, n].
+         * The atomic identity holds for any complex root.  A cubic-or-higher
+         * irreducible factor is not split (no radical roots in general). */
+        free_roots(rn, mn, nn); expr_free(lnum);
+        free_roots(rd, md, nd); expr_free(lden);
+        rn = rd = NULL; mn = md = NULL; nn = nd = 0;
+        bool qn = false, qd = false;
+        okn = prod_rational_roots(num, var, &lnum, &rn, &mn, &nn, &qn);
+        okd = okn && prod_rational_roots(den, var, &lden, &rd, &md, &nd, &qd);
+        aln = qn; ald = qd;
+        /* (-1 - I Sqrt[3])/2 -> -1/2 - I Sqrt[3]/2, so the anchor 1 - r folds */
+        for (size_t i = 0; okn && i < nn; i++)
+            rn[i] = prod_eval("Expand", (Expr*[]){ rn[i] }, 1);
+        for (size_t i = 0; okd && i < nd; i++)
+            rd[i] = prod_eval("Expand", (Expr*[]){ rd[i] }, 1);
+    }
     expr_free(num); expr_free(den);
 
     if (!okn || !okd || !aln || !ald) {
