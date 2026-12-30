@@ -8977,6 +8977,10 @@ static Expr* builtin_integrate_body(Expr* res) {
     if (method_sub) expr_free(method_sub);
 
     if (inexact.has_inexact && result) {
+        /* A rationalised primitive can have a tiny common factor multiplying
+         * huge integer coefficients.  Absorb it while still exact, before
+         * Chop can erase a finite contribution at a bound (issue #306). */
+        result = internal_inexact_rescale_absorb(result);
         /* common_numericalize_result keeps the base of E^u: Integrate[
          * E^(-0.5 x), x] is -2. E^(-0.5 x), not -2./2.71828^(0.5 x) (audit
          * DSolve#1). */

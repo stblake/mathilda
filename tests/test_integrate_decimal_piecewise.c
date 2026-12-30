@@ -46,6 +46,18 @@ static void test_decimal_infinite(void) {
     check_near("Integrate[1/(x^2+1.5),{x,0,Infinity}]", "1.2825498", "10^-6");
 }
 
+/* Issue #306.  Before the switch the upper limit is t, afterwards it is 1.
+ * Chop the symbolic result first.  Values from quadrature on the two ranges. */
+static void test_decimal_step_chop(void) {
+    check_eq("q[t_] = Integrate[(0.0 + 0.52999894000318 Sin[1.8867962264113207 (t-x)]"
+             " Exp[-0.8 (t-x)]) UnitStep[1-x], {x,0,t}, Assumptions->Element[t,Reals]];"
+             "p[t_] = Chop[q[t]]; FreeQ[p[t], Integrate]", "True");
+    check_near("p[0.5]", "0.08962059478992495", "10^-10");
+    check_near("q[3]", "-0.06302861583520024", "10^-10");
+    check_near("p[3]", "-0.06302861583520024", "10^-10");
+    check_eq("Clear[p,q]", "Null");
+}
+
 static void test_decimal_residue(void) {
     check_near("Im[Residue[1/(x^2+1.5),{x,I Sqrt[1.5]}]]", "-0.4082482905", "10^-8");
     check_near("Residue[x/(x^2-1.5),{x,Sqrt[1.5]}]", "0.5", "10^-8");
@@ -76,6 +88,7 @@ int main(void) {
     core_init();
     test_mute_messages();
     TEST(test_decimal_infinite);
+    TEST(test_decimal_step_chop);
     TEST(test_decimal_residue);
     TEST(test_piecewise_roots);
     printf("All integrate decimal/piecewise tests passed!\n");
