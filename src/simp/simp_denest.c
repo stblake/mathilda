@@ -779,6 +779,7 @@ static bool extract_sqrt_term(const Expr* e, const AssumeCtx* ctx,
         free(other);
     } else {
         Expr* tn = expr_new_function(expr_new_symbol(SYM_Times), other, oi);
+        free(other);                    /* expr_new_function copied the array */
         b = evaluate(tn);
         expr_free(tn);
     }
@@ -1245,6 +1246,7 @@ static bool split_plus_into_a_plus_b_sqrt_c(const Expr* plus_node,
             a_args[ai++] = expr_copy(plus_node->data.function.args[i]);
         }
         Expr* pn = expr_new_function(expr_new_symbol(SYM_Plus), a_args, ai);
+        free(a_args);                   /* expr_new_function copied the array */
         *out_A = evaluate(pn);
         expr_free(pn);
     }
