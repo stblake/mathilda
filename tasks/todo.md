@@ -1,3 +1,12 @@
+# InverseGammaRegularized: complex arguments, accuracy, tests (user 2026-12-30; plan ~/.claude/plans/let-s-implement-inversegammare-parsed-frog-of-943b3cb1-07d3-4891-a97d-3b3818b69793.md)
+- [x] Complex machine solver: continuation of the real inverse in ln x (sf_igamma_inv_path), smaller-side Newton step, Legendre fraction for a small Q, decline when only the larger side is accurate
+- [x] acb route: complex Newton with precision doubling, seeded by the machine path or the path walked with Q in acb
+- [x] Kernels / scalar builtin / Compile (RC_) take complex; grain 1024 (threads); compile_coverage EXEMPT removed
+- [x] Found + fixed: arb inverse wrong at >= 30 digits for large a (loose arb lower ball); F-accuracy guard, complement, series to z <= 2a, exact a at 2x precision
+- [x] Tried + reverted: double-double targets (no measurable gain; broke the exact-cancellation -> Infinity case)
+- [x] Tests: test_invgammareg.c 6 -> 14 groups (accuracy, 3-arg, complex machine/arb, surfaces bit-equal, leaks); leaks --atExit 0
+- Review: real machine 34 ms/1e6 (SciPy 499, reference 1186); median 0.36 ulp vs SciPy 0.52; complex 1e5 59 ms; 1000-digit complex 5.4 ms. Remaining limit: the forward GammaRegularized machine accuracy (2 ulp at [2., 0, 2.]) bounds the inverse.
+
 # NSolve with no domain on transcendental systems (issue #318; worker 2026-12-30, scope widened by the user to "full generality, new algorithms if needed"; design docs/design/nsolve_transcendental_systems.md)
 - [x] Stage 1: dispatch -- no domain / Complexes + transcendental -> certified real search first, Solve as a probe (ifun counted via solve_ifun_note_incomplete), complete Solve answers unchanged, else every real root + certified complex sample (nsolve_trans.c: Newton seeds, Krawczyk on the realified system on a small box via BnpOpts.box, residual fallback for Arg, conjugate pairs); infinite real set -> NSolve::infsol
 - [x] bnp fixes found by the corpus: roundoff_zero counts the rounding of x (tangential root on y == x - 2 Pi), Newton line search on the 2-norm, curved-blob attraction by short LM steps (order-4 contact), "near" by the widest side and Newton converged at a roundoff zero (root on the plane x == 0)

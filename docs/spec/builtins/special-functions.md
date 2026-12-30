@@ -6461,20 +6461,71 @@ Infinity]`, and inexact poles answering the exact call's infinity -- `Factorial[
   `[a, 0] = Infinity` and `[a, 1] = 0` (`0.` for an inexact `a`) for a numeric `a > 0`
   (`InverseGammaRegularized[a, 0]` with a symbolic `a` stays); `[a, 0, 0] = 0`, `[a, 0, 1] = Infinity`;
   `[1, s] = -Log[s]` for an exact numeric `s` (`InverseGammaRegularized[1, 1/3] = Log[3]`). Other exact
-  calls, complex arguments, `a <= 0` and a target outside `[0, 1]` stay unevaluated, without a message.
-  A target of exactly 0 gives `Infinity` (`InverseGammaRegularized[2, 1., Q(2, 1.)]`); `s = 0` in the
-  three-argument form gives `z0` itself.
-- **Machine** (`sf_machine_invgammareg` / `sf_machine_invgammareg3`, shared by every machine surface):
-  `sf_igamma_inv` takes both targets `p` and `q = 1 - p` and works on the smaller; the initial
-  approximation of DiDonato and Morris (ACM TOMS 12 (1986), eqs. 21-36) is refined by Halley's method on
-  `ln(F(x)/t)` (nearly linear in the tails), safeguarded by a bracket, with a Newton step in `ln x` where a
-  step leaves it; it stops after a Halley step below `1e-7` relative (the cubic convergence leaves
-  `~1e-21`). An answer outside the normal double range (`InverseGammaRegularized[0.00001, 0.5] ~
-  e^-69315`) declines to arbitrary precision at 53 bits, which keeps the exponent.
+  calls (real or complex), a real `a <= 0` and a real target outside `[0, 1]` stay unevaluated, without a
+  message. A target of exactly 0 gives `Infinity` (`InverseGammaRegularized[2, 1., Q(2, 1.)]`); `s = 0` in
+  the three-argument form gives `z0` itself.
+- **Complex arguments** (an extension: the reference leaves every complex argument unevaluated). With a
+  or the target `T` (`= s`, or `Q(a, z0) - s`) complex, the answer is the `x` with `Q(a, x) = T` on the
+  principal branch that is the **analytic continuation of the real inverse** along the straight path from
+  a real base point `(a0, T0)`: `a0 = Re a` if `Re a > 0`, else `|a|`; `T0 = Re T` when `0 < Re T < 1`,
+  else `|T|`, `1 - |1 - T|` or `1/2`, whichever is near. For a real `a` the answer does not depend on
+  `T0`: two straight paths from the real segment `(0, 1)` to the same non-real `T` enclose no singular
+  target (`T = 0` is `x = Infinity`, `T = 1` is `x = 0`). The root is tracked in `w = ln x` by a secant
+  predictor and a Newton corrector with adaptive steps, so `[2.5, 0.3 + 10^-9 I]` is the real answer plus
+  `O(10^-9) I`. The call stays unevaluated where the continuation leaves the principal sheet
+  (`|Im ln x| > Pi`: an `x` there would not satisfy `GammaRegularized[a, x] == T`, e.g.
+  `[0.1 + 0.1 I, 0.9 I]`), runs to `x = 0` or `Infinity`, or `a` is real and `<= 0` (`Q(-n, x) == 0`
+  identically). A zero imaginary part is a real argument. `InverseGammaRegularized[2.5, 0.3 + 0.2 I] =
+  2.8045957799588543 - 0.9417144989584262 I`; `[2.5 + I, 1 + I, 0.3]`, `[-1.5 + 2 I, 0.3]` and
+  `[2.5, 10^-200 (1 + I/10)]` evaluate.
+- **Machine** (`sf_machine_invgammareg` / `sf_machine_invgammareg3` for real arguments,
+  `sf_machine_invgammareg_c` / `_3_c` for complex, shared by the scalar builtin, the packed and NDArray
+  kernels and `Compile[]`, which agree bit for bit): `sf_igamma_inv` takes both targets `p` and
+  `q = 1 - p` and works on the smaller; the initial approximation of DiDonato and Morris (ACM TOMS 12
+  (1986), eqs. 21-36) is refined by Halley's method on `ln(F(x)/t)` (nearly linear in the tails),
+  safeguarded by a bracket, with a Newton step in `ln x` where a step leaves it; it stops after a Halley
+  step below `1e-7` relative. An answer outside the normal double range (`InverseGammaRegularized[0.00001,
+  0.5] ~ e^-69315`) declines to arbitrary precision at 53 bits, which keeps the exponent. The complex
+  solver (`sf_igamma_inv_complex`, `sf_machine_incgamma.c`) solves on the smaller target's side
+  (`Q` against `T`, or `P` against `1 - T`), taking Legendre's fraction for a small `Q` below its usual
+  threshold; where only the larger side is available to machine accuracy it declines to arbitrary
+  precision rather than lose `|larger/smaller|` in relative accuracy.
+  - **Accuracy** (real, against 40-digit values, 342 points, `a` from `0.001` to `10^6`, `s` from
+    `10^-300` to `1 - 10^-8`): median 0.36 ulp, 95th percentile 9.5 ulp, max 505 ulp, the last at
+    `a = 0.001`, where `x ~ 10^-156` is formed through `ln x ~ -357` (`|ln x| eps` relative is inherent
+    to a double-precision route). SciPy's `gammainccinv` on the same grid: median 0.52, 95th percentile
+    37, max `2*10^6` ulp (at `a = 10^6`). The inverse is limited by its forward function: where
+    `GammaRegularized` itself is 2 ulp off (`[2., 0, 2.]`), so is `[2., 2., 0.3]` (7 ulp). Complex:
+    `<= 4*10^-15` relative against 30-digit values across the plane.
 - **Arbitrary precision**: `flint_num_inverse_gammareg` -- Newton's method in `ln x` on arb's regularized
   `P`/`Q`, the working precision doubled at each step from the machine root (the whole inverse costs
   about two forward evaluations at the target precision); tails beyond the double range start from the
-  asymptotic forms.
+  asymptotic forms. Each step evaluates `F` until its ball carries the bits the step needs, taking the
+  complement `1 - G` of the other side where that is tighter, and declines rather than step on a ball
+  that never tightens. The lower function for `a > 64`, `z <= 2a` is a positive series with a geometric
+  tail bound (arb's own is slow and loose there from 128 bits up: `a = 1000, z = 973` took ~1 s for
+  `+/- 1e-8`, and until v0.7621 the inverse converged on that ball to a wrong 30-digit answer,
+  `973.29303849091...` for `973.29303849162...`). An exact non-dyadic `a` is carried to twice the
+  working precision, so its rounding never caps `F`. Complex arguments: the same Newton iteration in
+  `acb`, seeded by the machine continuation, or, where the machine forward declines, by the continuation
+  walked with `Q` evaluated in `acb` at 96 bits.
+- **Performance** (2026-12-30, 8-core Intel Mac; SciPy 1.17, the reference kernel 14.0):
+
+  | case | Mathilda | SciPy | reference |
+  |---|---|---|---|
+  | `10^6` real vector, `a = 2.5` | 34 ms | 499 ms | 1186 ms |
+  | `10^6` real vector, vector `a` | 51 ms | 807 ms | 1582 ms |
+  | `10^6` lower (`[a, 0, p]`) vector | 34 ms | 493 ms | 1173 ms |
+  | machine scalar | 0.53 µs | 1.5 µs | 1.0 µs |
+  | 30 digits | 62 µs | -- | 941 µs |
+  | 1000 digits | 1.2 ms | -- | 7.3 ms |
+  | `10^5` complex vector | 59 ms | -- | -- (unevaluated) |
+  | complex machine scalar | 7.5 µs | -- | -- |
+  | complex, 30 digits | 125 µs | -- | -- |
+  | complex, 1000 digits | 5.4 ms | -- | -- |
+
+  The kernels thread once each worker has 1024 elements (`grain`), the root solve being far costlier
+  than a cheap map's element.
 
 ## InverseBetaRegularized
 - `InverseBetaRegularized[s, a, b]` is the `x` in `[0, 1]` with `BetaRegularized[x, a, b] == s` (the

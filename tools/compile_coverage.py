@@ -265,6 +265,9 @@ HEAD_SHAPES = {
         ("igr_s3", "scalar", "{{x, _Real}}",    "InverseGammaRegularized[2.5, 0, x]"),
         ("igr_v",  "array",  "{{v, _Real, 1}}", "InverseGammaRegularized[2.5, v]"),
         ("igr_v3", "array",  "{{v, _Real, 1}}", "InverseGammaRegularized[2.5, 0, v]"),
+        # complex arguments: the continuation of the real inverse
+        ("igr_c",  "scalar", "{{z, _Complex}}",    "InverseGammaRegularized[2.5, z]"),
+        ("igr_cv", "array",  "{{v, _Complex, 1}}", "InverseGammaRegularized[2.5, v]"),
     ],
     # InverseBetaRegularized[s, a, b] and [z0, s, a, b].
     "InverseBetaRegularized": [
@@ -734,8 +737,6 @@ PREC_REAL_ONLY = {
     "Surd": "the real root by definition; a complex argument is outside its domain",
     "CubeRoot": "the real cube root by definition; a complex argument is outside "
                 "its domain",
-    "InverseGammaRegularized": "the inverse is real-valued by definition (the reference "
-                               "leaves a complex argument unevaluated)",
     "InverseBetaRegularized": "the inverse is real-valued by definition (the reference "
                               "leaves a complex argument unevaluated)",
 }

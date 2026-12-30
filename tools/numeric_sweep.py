@@ -625,6 +625,10 @@ P("inversegammaregularized", "special", "InverseGammaRegularized[2.5, 0.98 v + 0
   "sp.gammainccinv(2.5, 0.98*v + 0.01)")
 P("inversegammaregularized_lower", "special", "InverseGammaRegularized[2.5, 0, 0.98 v + 0.01]",
   "sp.gammaincinv(2.5, 0.98*v + 0.01)")
+# Complex targets (the continuation of the real inverse; no SciPy counterpart).
+P("inversegammaregularized_complex", "special",
+  "InverseGammaRegularized[2.5, 0.98 v + 0.01 + 0.2 I (v - 0.5)]", None,
+  chk="N[Re[Total[r]]]", note="complex target; SciPy has no complex inverse")
 P("betaregularized", "special", "BetaRegularized[0.98 v + 0.01, 2.5, 3.5]",
   "sp.betainc(2.5, 3.5, 0.98*v + 0.01)")
 P("inversebetaregularized", "special", "InverseBetaRegularized[0.98 v + 0.01, 2.5, 3.5]",

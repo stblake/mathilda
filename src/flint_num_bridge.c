@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <float.h>
 #include "numeric.h"           /* arg_is_inexact, numeric_lower_mpfr_to_machine */
 
@@ -5981,17 +5984,37 @@ static void nb_gamma_lower_series(arb_t res, const arb_t a, const arb_t z, slong
     slong wp = prec + 16;
     arb_one(t);
     arb_one(s);
-    for (slong n = 1; n < 1000000; n++) {
+    slong n;
+    for (n = 1; n < 1000000; n++) {
         arb_add_si(d, a, n, wp);
         arb_mul(t, t, z, wp);
         arb_div(t, t, d, wp);
         arb_add(s, s, t, wp);
-        /* stop once the term is below 2^-(prec + 8) of the sum */
-        if (arf_cmpabs_2exp_si(arb_midref(t), arf_abs_bound_lt_2exp_si(arb_midref(s)) - prec - 8) < 0)
+        /* stop once the term is below 2^-(prec + 8) of the sum, and the terms
+         * are falling (z < a + n) */
+        if (arf_cmpabs_2exp_si(arb_midref(t), arf_abs_bound_lt_2exp_si(arb_midref(s)) - prec - 8) < 0 &&
+            arb_lt(z, d))
             break;
     }
-    arb_get_mag(tail, t);
-    mag_mul_ui(tail, tail, 3);
+    /* The tail: every later ratio z/(a + k) is at most r = z/(a + n + 1) < 1,
+     * so it is below t r/(1 - r) -- valid for any z the loop got past, where
+     * the former bound 3t held only for z <= 3a/4. */
+    {
+        arb_t r, one_r;
+        arb_init(r); arb_init(one_r);
+        arb_add_si(d, a, n + 1, wp);
+        arb_div(r, z, d, wp);
+        arb_sub_si(one_r, r, 1, wp);
+        arb_neg(one_r, one_r);
+        if (arb_is_positive(one_r)) {
+            arb_div(r, r, one_r, wp);
+            arb_mul(r, r, t, wp);
+            arb_get_mag(tail, r);
+        } else {
+            mag_inf(tail);
+        }
+        arb_clear(r); arb_clear(one_r);
+    }
     arb_add_error_mag(s, tail);
     /* z^a e^-z/Gamma(a + 1) */
     arb_log(pref, z, wp);
@@ -6006,14 +6029,16 @@ static void nb_gamma_lower_series(arb_t res, const arb_t a, const arb_t z, slong
     mag_clear(tail);
 }
 
-/* the lower function: the series for a large a (> 64) and z <= 3a/4, else
+/* the lower function: the series for a large a (> 64) and z <= 2a, else
  * arb's (which for a small a with a dyadic value binary-splits, faster at
- * high precision than the plain series) */
+ * high precision than the plain series).  For a large a with z near a, arb's
+ * is both slow and loose from 128 bits up (a = 1000, z = 973: ~1 s for a ball
+ * of +/- 1e-8), while the series -- positive terms, ~(z - a)+ + sqrt(a prec)
+ * of them -- is tight. */
 static void nb_gamma_lower_reg(arb_t res, const arb_t a, const arb_t z, slong prec) {
     arb_t q;
     arb_init(q);
-    arb_mul_2exp_si(q, a, -2);
-    arb_mul_ui(q, q, 3, prec);                    /* 3a/4 */
+    arb_mul_2exp_si(q, a, 1);                     /* 2a */
     if (arf_cmp_si(arb_midref(a), 64) > 0 && arb_is_nonnegative(z) && arb_le(z, q))
         nb_gamma_lower_series(res, a, z, prec);
     else
@@ -6099,8 +6124,20 @@ static bool nb_inverse_newton(arb_t x_out, double lx0, int seed_bits, const arb_
     for (int it = 0; it < 80; it++) {
         slong target = have * 2 < wp ? have * 2 : wp;
         slong w = target + NB_GUARD;
-        arb_exp(x, lx, w);
-        eval(F, dl, x, lx, ctx, w);
+        /* A Newton step delivers no more bits than F carries.  arb's balls are
+         * rigorous but not always tight -- arb_hypgeom_gamma_lower at a = 1000,
+         * x ~ 973 answers [0.2 +/- 1e-8] at every precision from 128 bits up --
+         * and stepping on such a ball's midpoint converged, to 30 "digits", on a
+         * point where F is off by 6e-12.  So the evaluation climbs until F has
+         * the bits this step needs, and the iteration fails (the caller leaves
+         * the call unevaluated) rather than step on a ball that never tightens. */
+        for (int esc = 0;; esc++) {
+            arb_exp(x, lx, w);
+            eval(F, dl, x, lx, ctx, w);
+            if (arb_rel_accuracy_bits(F) >= target || esc >= 3) break;
+            w *= 2;
+        }
+        if (arb_rel_accuracy_bits(F) < target && arb_is_positive(F)) break;
         if (!arb_is_positive(F) || !arb_is_finite(dl) || arb_contains_zero(dl)) {
             /* the ball lost its sign: climb */
             if (have >= wp) break;
@@ -6135,6 +6172,20 @@ static void nb_igam_eval(arb_t F, arb_t dl, const arb_t x, const arb_t lx, const
     const nb_igam_ctx* c = (const nb_igam_ctx*)vctx;
     if (c->lower) nb_gamma_lower_reg(F, c->a, x, w);
     else          arb_hypgeom_gamma_upper(F, c->a, x, 1, w);
+    /* arb's ball for one side can be loose where the other side's is tight (the
+     * lower function at a = 1000, x ~ 973: +/- 1e-8 at any precision, the upper
+     * one +/- 1e-31): take the complement 1 - G of the other side when it
+     * carries more relative bits. */
+    if (arb_rel_accuracy_bits(F) < w - NB_GUARD) {
+        arb_t G;
+        arb_init(G);
+        if (c->lower) arb_hypgeom_gamma_upper(G, c->a, x, 1, w);
+        else          nb_gamma_lower_reg(G, c->a, x, w);
+        arb_sub_si(G, G, 1, w);
+        arb_neg(G, G);                    /* 1 - G */
+        if (arb_rel_accuracy_bits(G) > arb_rel_accuracy_bits(F)) arb_swap(F, G);
+        arb_clear(G);
+    }
     arb_mul(dl, c->a, lx, w);
     arb_sub(dl, dl, x, w);
     arb_sub(dl, dl, c->lga, w);
@@ -6145,7 +6196,182 @@ static void nb_igam_eval(arb_t F, arb_t dl, const arb_t x, const arb_t lx, const
 
 /* The two targets of an inverse, tq = the upper and tp = the lower one, as balls
  * with `wp` relative bits each (a cancellation in Q(z0) - s climbs). */
+/* ---- InverseGammaRegularized at complex arguments ----------------------------
+ *
+ * The answer is the one the machine solver defines (sf_igamma_inv_path): the
+ * continuation of the real inverse from a real base point.  The path is walked
+ * in doubles -- with the machine forward Q where it is trusted, else with a
+ * step that evaluates Q in acb at a low precision -- and its end is refined by
+ * Newton in w = ln x, the precision doubled at each step, on
+ * r(w) = ln(F(e^w)/g): F = Q against g = T, or P against 1 - T, whichever
+ * target is the smaller (the complement taken where arb's ball for one side is
+ * loose, as in the real route). */
+
+typedef struct { acb_t a, T, g1; slong prec; } nb_igc_ctx;   /* g1 = 1 - T */
+
+/* F and the logarithmic derivative x F'/F at x = e^w, at precision w_prec. */
+static void nb_igc_eval(acb_t F, acb_t dl, const acb_t a, const acb_t lga,
+                        const acb_t w, int useQ, slong prec) {
+    acb_t x, G, e;
+    acb_init(x); acb_init(G); acb_init(e);
+    acb_exp(x, w, prec);
+    if (useQ) acb_hypgeom_gamma_upper(F, a, x, 1, prec);
+    else      acb_hypgeom_gamma_lower(F, a, x, 1, prec);
+    if (acb_rel_accuracy_bits(F) < prec - NB_GUARD) {
+        if (useQ) acb_hypgeom_gamma_lower(G, a, x, 1, prec);
+        else      acb_hypgeom_gamma_upper(G, a, x, 1, prec);
+        acb_sub_si(G, G, 1, prec);
+        acb_neg(G, G);                                     /* 1 - G */
+        if (acb_rel_accuracy_bits(G) > acb_rel_accuracy_bits(F)) acb_swap(F, G);
+    }
+    acb_mul(e, a, w, prec);
+    acb_sub(e, e, x, prec);
+    acb_sub(e, e, lga, prec);
+    acb_exp(dl, e, prec);                                  /* x^a e^-x / Gamma(a) */
+    acb_div(dl, dl, F, prec);
+    if (useQ) acb_neg(dl, dl);
+    acb_clear(x); acb_clear(G); acb_clear(e);
+}
+
+/* The path's Newton step with Q in acb (the machine forward declined). */
+static bool nb_igc_path_step(double ar, double ai, double lgr, double lgi,
+                             double tr, double ti, double wr, double wi,
+                             double* dr, double* di, double* resid, void* vctx) {
+    nb_igc_ctx* c = (nb_igc_ctx*)vctx;
+    slong prec = c->prec;
+    if (!isfinite(wr) || !(fabs(wi) <= M_PI)) return false;
+    acb_t a, lga, w, F, dl, g, r;
+    acb_init(a); acb_init(lga); acb_init(w); acb_init(F); acb_init(dl); acb_init(g); acb_init(r);
+    acb_set_d_d(a, ar, ai);
+    acb_set_d_d(lga, lgr, lgi);
+    acb_set_d_d(w, wr, wi);
+    int useQ = hypot(tr, ti) <= hypot(1.0 - tr, ti);
+    if (useQ) acb_set_d_d(g, tr, ti);
+    else      acb_set_d_d(g, 1.0 - tr, -ti);
+    nb_igc_eval(F, dl, a, lga, w, useQ, prec);
+    bool ok = false;
+    if (acb_is_finite(F) && !acb_contains_zero(F) && acb_is_finite(dl) && !acb_contains_zero(dl)) {
+        acb_div(r, F, g, prec);
+        acb_log(r, r, prec);
+        *resid = hypot(arf_get_d(arb_midref(acb_realref(r)), ARF_RND_NEAR),
+                       arf_get_d(arb_midref(acb_imagref(r)), ARF_RND_NEAR));
+        acb_div(r, r, dl, prec);
+        *dr = arf_get_d(arb_midref(acb_realref(r)), ARF_RND_NEAR);
+        *di = arf_get_d(arb_midref(acb_imagref(r)), ARF_RND_NEAR);
+        ok = isfinite(*dr) && isfinite(*di) && isfinite(*resid);
+    }
+    acb_clear(a); acb_clear(lga); acb_clear(w); acb_clear(F); acb_clear(dl); acb_clear(g); acb_clear(r);
+    return ok;
+}
+
+static bool nb_is_complex_expr(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_Complex && e->data.function.arg_count == 2;
+}
+
+static Expr* nb_inverse_gammareg_complex(const Expr* a_e, const Expr* z0_e, const Expr* s_e) {
+    const Expr* args[3] = { a_e, s_e, z0_e };
+    slong bits = pick_out_bits(args, z0_e ? 3 : 2);
+    slong wp = bits + 8;
+    nb_igc_ctx c;
+    acb_init(c.a); acb_init(c.T); acb_init(c.g1);
+    acb_t S, Z0, Q0, lga, w, F, dl, r, g;
+    acb_init(S); acb_init(Z0); acb_init(Q0); acb_init(lga); acb_init(w);
+    acb_init(F); acb_init(dl); acb_init(r); acb_init(g);
+    Expr* out = NULL;
+    bool ok = false;
+    slong pw = wp + NB_GUARD;
+    for (int att = 0; att < NB_MAX_DOUBLINGS; att++, pw *= 2) {   /* the target T */
+        /* a carried to twice the precision (see the real route) */
+        if (!expr_to_acb(a_e, c.a, 2 * pw + NB_GUARD) || !expr_to_acb(s_e, S, pw)) goto done;
+        if (z0_e && !expr_to_acb(z0_e, Z0, pw)) goto done;
+        /* a real a <= 0 stays (the machine solver's rule) */
+        if (arb_is_zero(acb_imagref(c.a)) && !arb_is_positive(acb_realref(c.a))) goto done;
+        if (!z0_e) { acb_set(c.T, S); ok = true; break; }
+        if (acb_is_zero(Z0)) {
+            if (!arb_is_positive(acb_realref(c.a))) goto done;   /* Q(a, 0) = 1 */
+            acb_one(Q0);
+        } else {
+            acb_hypgeom_gamma_upper(Q0, c.a, Z0, 1, pw);
+        }
+        acb_sub(c.T, Q0, S, pw);
+        if (acb_rel_accuracy_bits(c.T) >= wp) { ok = true; break; }
+    }
+    if (!ok) goto done;
+    ok = false;
+    acb_sub_si(c.g1, c.T, 1, pw);
+    acb_neg(c.g1, c.g1);
+    {
+        double ar = arf_get_d(arb_midref(acb_realref(c.a)), ARF_RND_NEAR);
+        double ai = arf_get_d(arb_midref(acb_imagref(c.a)), ARF_RND_NEAR);
+        double tr = arf_get_d(arb_midref(acb_realref(c.T)), ARF_RND_NEAR);
+        double ti = arf_get_d(arb_midref(acb_imagref(c.T)), ARF_RND_NEAR);
+        if (ai == 0.0 && ti == 0.0) goto done;             /* real: not this route */
+        double w0r, w0i, xr, xi;
+        c.prec = 96;
+        if (sf_igamma_inv_complex(ar, ai, tr, ti, &xr, &xi)) {
+            w0r = log(hypot(xr, xi)); w0i = atan2(xi, xr);
+        } else if (!sf_igamma_inv_path(ar, ai, tr, ti, nb_igc_path_step, &c, &w0r, &w0i)) {
+            goto done;
+        }
+        /* Newton in w, the precision doubled from the ~40-bit seed */
+        int useQ;
+        {   /* the smaller target by modulus */
+            arb_t m1, m2; arb_init(m1); arb_init(m2);
+            acb_abs(m1, c.T, 64); acb_abs(m2, c.g1, 64);
+            useQ = arf_cmp(arb_midref(m1), arb_midref(m2)) <= 0;
+            arb_clear(m1); arb_clear(m2);
+        }
+        acb_set(g, useQ ? c.T : c.g1);
+        acb_set_d_d(w, w0r, w0i);
+        slong have = 40;
+        for (int it = 0; it < 80; it++) {
+            slong target = have * 2 < wp ? have * 2 : wp;
+            slong prec = target + NB_GUARD;
+            for (int esc = 0;; esc++) {                   /* F must carry the bits */
+                acb_lgamma(lga, c.a, prec);
+                nb_igc_eval(F, dl, c.a, lga, w, useQ, prec);
+                if (acb_rel_accuracy_bits(F) >= target || esc >= 3) break;
+                prec *= 2;
+            }
+            if (acb_rel_accuracy_bits(F) < target || acb_contains_zero(dl) || !acb_is_finite(dl)) break;
+            acb_div(r, F, g, prec);
+            acb_log(r, r, prec);
+            acb_div(r, r, dl, prec);
+            acb_get_mid(r, r);
+            acb_sub(w, w, r, prec);
+            acb_get_mid(w, w);
+            /* the step's size as a power of two (mag_get_d would floor it at the
+             * double range, and a 1000-digit step is far below that) */
+            mag_t m; mag_init(m);
+            acb_get_mag(m, r);
+            bool zero = mag_is_zero(m);
+            double l2 = zero ? 0.0 : mag_get_d_log2_approx(m);
+            mag_clear(m);
+            if (!isfinite(l2)) break;
+            slong k = zero ? wp : (slong)(-l2);
+            if (k < 2) k = 2;
+            have = (2 * k < target) ? 2 * k : target;
+            if (target >= wp && (zero || k >= wp - 4)) { ok = true; break; }
+            if (target >= wp && have < wp / 2) have = wp / 2;
+        }
+        if (!ok) goto done;
+        /* the principal sheet: |Im ln x| <= pi */
+        double wi_d = arf_get_d(arb_midref(acb_imagref(w)), ARF_RND_NEAR);
+        if (!(fabs(wi_d) <= M_PI)) goto done;
+        acb_exp(r, w, wp + NB_GUARD);
+        out = acb_to_expr(r, bits);
+    }
+done:
+    acb_clear(c.a); acb_clear(c.T); acb_clear(c.g1);
+    acb_clear(S); acb_clear(Z0); acb_clear(Q0); acb_clear(lga); acb_clear(w);
+    acb_clear(F); acb_clear(dl); acb_clear(r); acb_clear(g);
+    return out;
+}
+
 Expr* flint_num_inverse_gammareg(const Expr* a_e, const Expr* z0_e, const Expr* s_e) {
+    if (nb_is_complex_expr(a_e) || nb_is_complex_expr(s_e) || nb_is_complex_expr(z0_e))
+        return nb_inverse_gammareg_complex(a_e, z0_e, s_e);
     const Expr* args[3] = { a_e, s_e, z0_e };
     slong bits = pick_out_bits(args, z0_e ? 3 : 2);
     slong wp = bits + 8;
@@ -6156,7 +6382,11 @@ Expr* flint_num_inverse_gammareg(const Expr* a_e, const Expr* z0_e, const Expr* 
     slong w = wp + NB_GUARD;
     bool ok = false;
     for (int att = 0; att < NB_MAX_DOUBLINGS; att++, w *= 2) {
-        if (!scalar_to_arb(a_e, A, w) || !scalar_to_arb(s_e, S, w)) goto done;
+        /* An exact a that is not dyadic (1/100) becomes a ball: carry it to
+         * twice the working precision, so its rounding -- magnified by Q's
+         * sensitivity to a, ~1/a for a small a -- never caps the bits Newton
+         * asks of F (the iteration declines on an F it cannot trust). */
+        if (!scalar_to_arb(a_e, A, 2 * w + NB_GUARD) || !scalar_to_arb(s_e, S, w)) goto done;
         if (z0_e && !scalar_to_arb(z0_e, Z0, w)) goto done;
         if (!arb_is_positive(A) || !arb_is_finite(S)) goto done;
         if (z0_e) {
@@ -6248,7 +6478,9 @@ Expr* flint_num_inverse_betareg(const Expr* z0_e, const Expr* s_e, const Expr* a
     slong w = wp + NB_GUARD;
     bool ok = false;
     for (int att = 0; att < NB_MAX_DOUBLINGS; att++, w *= 2) {
-        if (!scalar_to_arb(a_e, A, w) || !scalar_to_arb(b_e, B, w) || !scalar_to_arb(s_e, S, w)) goto done;
+        /* exact non-dyadic a, b carried to twice the precision (see InverseGammaRegularized) */
+        if (!scalar_to_arb(a_e, A, 2 * w + NB_GUARD) || !scalar_to_arb(b_e, B, 2 * w + NB_GUARD) ||
+            !scalar_to_arb(s_e, S, w)) goto done;
         if (z0_e && !scalar_to_arb(z0_e, Z0, w)) goto done;
         if (!arb_is_positive(A) || !arb_is_positive(B) || !arb_is_finite(S)) goto done;
         if (z0_e) {

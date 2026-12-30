@@ -497,6 +497,11 @@ bool sf_igamma_inv(double a, double p, double q, double* x) {
     return true;
 }
 
+bool sf_igamma_inv_upper(double a, double s, double* x) {
+    if (!(s >= 0.0) || !(s <= 1.0)) return false;
+    return sf_igamma_inv(a, 1.0 - s, s, x);
+}
+
 bool sf_igamma_inv3(double a, double z0, double s, double* z) {
     if (!(a > 0.0) || !isfinite(a) || !(z0 >= 0.0) || !isfinite(s)) return false;
     if (s == 0.0) { *z = z0; return true; }
@@ -535,7 +540,59 @@ static bool igc_div(double a, double b, double c, double d, double* r, double* i
  *                           (cancellation) or the complement cancels.
  * Gamma(a) is the shared complex machine Gamma (sf_machine_gamma.c).  False --
  * the caller takes arb at 53 bits -- wherever a route is not trusted. */
-bool sf_igamma_q_complex(double ar, double ai, double zr, double zi, double* rr, double* ri) {
+#define IGC_P_OK 1                       /* P carries its relative accuracy */
+#define IGC_Q_OK 2                       /* Q carries its relative accuracy */
+
+/* Q = e^L / g by Legendre's fraction (DLMF 8.9.2), L = a log z - z - log Gamma(a):
+ * its depth found by a forward Lentz pass, then evaluated backward.  Converges
+ * for every z off the negative axis, quickly once |z| is large against |a|. */
+static bool igc_q_fraction(double ar, double ai, double zr, double zi, double Lr, double Li,
+                           double* Qr, double* Qi) {
+    /* Legendre's fraction for Gamma(a, z)/(z^a e^-z) = 1/g: depth by Lentz */
+    const double TINY = 1e-300;
+    double br = zr + 1.0 - ar, bi = zi - ai;
+    double Cr = 1.0 / TINY, Ci = 0.0, Dr, Di;
+    if (!igc_div(1.0, 0.0, br, bi, &Dr, &Di)) return false;
+    int depth = -1;
+    for (int n = 1; n <= 2000; n++) {
+        /* a_n = -n (n - a), b_n = z + 2n + 1 - a */
+        double anr = -(double)n * ((double)n - ar), ani = (double)n * ai;
+        br += 2.0;
+        double xr, xi;
+        igc_mul(anr, ani, Dr, Di, &xr, &xi);
+        xr += br; xi += bi;
+        if (hypot(xr, xi) < TINY) xr = TINY;
+        if (!igc_div(1.0, 0.0, xr, xi, &Dr, &Di)) return false;
+        double yr, yi;
+        if (!igc_div(anr, ani, Cr, Ci, &yr, &yi)) return false;
+        Cr = br + yr; Ci = bi + yi;
+        if (hypot(Cr, Ci) < TINY) Cr = TINY;
+        double er, ei;
+        igc_mul(Cr, Ci, Dr, Di, &er, &ei);
+        if (hypot(er - 1.0, ei) < 1e-16) { depth = n; break; }
+    }
+    if (depth < 0) return false;
+    int N = depth + depth / 4 + 8;
+    double tr2 = 0.0, ti2 = 0.0;
+    for (int n = N; n >= 1; n--) {
+        double anr = -(double)n * ((double)n - ar), ani = (double)n * ai;
+        double denr = zr + 2.0 * n + 1.0 - ar + tr2, deni = zi - ai + ti2;
+        if (!igc_div(anr, ani, denr, deni, &tr2, &ti2)) return false;
+    }
+    double g_r = zr + 1.0 - ar + tr2, g_i = zi - ai + ti2;
+    double er = exp(Lr);
+    if (!isfinite(er)) return false;
+    double pr = er * cos(Li), pi_ = er * sin(Li);
+    return igc_div(pr, pi_, g_r, g_i, Qr, Qi);
+}
+
+/* P and Q together, each flagged in *ok when it is accurate RELATIVE to its own
+ * size (the side computed directly always is; its complement only where it
+ * does not cancel).  sf_igamma_q_complex is the Q half; the inverse solves on
+ * whichever accurate side is smaller. */
+static bool ig_pq_complex(double ar, double ai, double zr, double zi, bool want_q,
+                          double* Pr_o, double* Pi_o, double* Qr, double* Qi, int* ok) {
+    *ok = 0;
     if (!isfinite(ar) || !isfinite(ai) || !isfinite(zr) || !isfinite(zi)) return false;
     double az = hypot(zr, zi), aa = hypot(ar, ai);
     if (az == 0.0 || az > 1e6 || aa > 150.0) return false;
@@ -550,42 +607,10 @@ bool sf_igamma_q_complex(double ar, double ai, double zr, double zi, double* rr,
     igc_mul(ar, ai, lzr, lzi, &tr, &ti);
     double Lr = tr - zr - lgr, Li = ti - zi - lgi;
     if (az > 1.5 * aa + 4.0) {
-        /* Legendre's fraction for Gamma(a, z)/(z^a e^-z) = 1/g: depth by Lentz */
-        const double TINY = 1e-300;
-        double br = zr + 1.0 - ar, bi = zi - ai;
-        double Cr = 1.0 / TINY, Ci = 0.0, Dr, Di;
-        if (!igc_div(1.0, 0.0, br, bi, &Dr, &Di)) return false;
-        int depth = -1;
-        for (int n = 1; n <= 2000; n++) {
-            /* a_n = -n (n - a), b_n = z + 2n + 1 - a */
-            double anr = -(double)n * ((double)n - ar), ani = (double)n * ai;
-            br += 2.0;
-            double xr, xi;
-            igc_mul(anr, ani, Dr, Di, &xr, &xi);
-            xr += br; xi += bi;
-            if (hypot(xr, xi) < TINY) xr = TINY;
-            if (!igc_div(1.0, 0.0, xr, xi, &Dr, &Di)) return false;
-            double yr, yi;
-            if (!igc_div(anr, ani, Cr, Ci, &yr, &yi)) return false;
-            Cr = br + yr; Ci = bi + yi;
-            if (hypot(Cr, Ci) < TINY) Cr = TINY;
-            double er, ei;
-            igc_mul(Cr, Ci, Dr, Di, &er, &ei);
-            if (hypot(er - 1.0, ei) < 1e-16) { depth = n; break; }
-        }
-        if (depth < 0) return false;
-        int N = depth + depth / 4 + 8;
-        double tr2 = 0.0, ti2 = 0.0;
-        for (int n = N; n >= 1; n--) {
-            double anr = -(double)n * ((double)n - ar), ani = (double)n * ai;
-            double denr = zr + 2.0 * n + 1.0 - ar + tr2, deni = zi - ai + ti2;
-            if (!igc_div(anr, ani, denr, deni, &tr2, &ti2)) return false;
-        }
-        double g_r = zr + 1.0 - ar + tr2, g_i = zi - ai + ti2;
-        double er = exp(Lr);
-        if (!isfinite(er)) return false;
-        double pr = er * cos(Li), pi_ = er * sin(Li);
-        if (!igc_div(pr, pi_, g_r, g_i, rr, ri)) return false;
+        if (!igc_q_fraction(ar, ai, zr, zi, Lr, Li, Qr, Qi)) return false;
+        *Pr_o = 1.0 - *Qr; *Pi_o = -*Qi;
+        *ok = IGC_Q_OK;
+        if (hypot(*Pr_o, *Pi_o) >= 0.5 * hypot(*Qr, *Qi)) *ok |= IGC_P_OK;
         return true;
     }
     /* the series of P: sum_n z^n/((a+1)...(a+n)) */
@@ -612,9 +637,189 @@ bool sf_igamma_q_complex(double ar, double ai, double zr, double zi, double* rr,
     double pr = er * cos(Li - lai), pi_ = er * sin(Li - lai);
     double Pr, Pi;
     igc_mul(pr, pi_, sr, si, &Pr, &Pi);
-    double qr = 1.0 - Pr, qi = -Pi;
+    if (!isfinite(Pr) || !isfinite(Pi)) return false;
+    *Pr_o = Pr; *Pi_o = Pi; *Qr = 1.0 - Pr; *Qi = -Pi;
+    *ok = IGC_P_OK;
     /* the complement keeps its digits only while it is not much smaller than P */
-    if (!(hypot(qr, qi) >= 0.5 * hypot(Pr, Pi))) return false;
-    *rr = qr; *ri = qi;
-    return isfinite(qr) && isfinite(qi);
+    if (hypot(*Qr, *Qi) >= 0.5 * hypot(Pr, Pi)) *ok |= IGC_Q_OK;
+    /* a caller that needs a small Q accurately (the inverse, solving on the
+     * smaller side) takes the fraction below its usual threshold */
+    else if (want_q && igc_q_fraction(ar, ai, zr, zi, Lr, Li, Qr, Qi)) *ok |= IGC_Q_OK;
+    return true;
+}
+
+bool sf_igamma_q_complex(double ar, double ai, double zr, double zi, double* rr, double* ri) {
+    double Pr, Pi, Qr, Qi;
+    int ok;
+    if (!ig_pq_complex(ar, ai, zr, zi, false, &Pr, &Pi, &Qr, &Qi, &ok) || !(ok & IGC_Q_OK)) return false;
+    *rr = Qr; *ri = Qi;
+    return isfinite(Qr) && isfinite(Qi);
+}
+
+/* ---- the complex inverse ----------------------------------------------------- */
+
+/* One Newton step, in w = ln x, toward Q(a, e^w) = T on the principal branch.
+ * The residual is r = ln(F/g) with F the smaller ACCURATE side (Q against T, or
+ * P against 1 - T), so it is nearly linear in the tails as in the real solver;
+ * dF/dw = -+ x^a e^-x / Gamma(a), taken as exp(a w - x - ln Gamma(a)).  Writes
+ * the step dw (to subtract) and |r|. */
+static bool igc_newton_step(double ar, double ai, double lgr, double lgi,
+                            double tr, double ti, double wr, double wi,
+                            double* dr, double* di, double* resid, void* ctx) {
+    (void)ctx;
+    if (!(fabs(wr) < 700.0) || !(fabs(wi) <= M_PI)) return false;
+    double ew = exp(wr), xr = ew * cos(wi), xi = ew * sin(wi);
+    double Pr, Pi, Qr, Qi;
+    int ok;
+    double ur = 1.0 - tr, ui = -ti;                         /* the target for P */
+    double mT = hypot(tr, ti), mU = hypot(ur, ui);
+    bool smallQ = mT <= mU;
+    /* the fraction for a small Q is worth its depth only where solving on P
+     * instead would cost more than the factor 4 accepted below */
+    if (!ig_pq_complex(ar, ai, xr, xi, mU > 4.0 * mT, &Pr, &Pi, &Qr, &Qi, &ok)) return false;
+    /* Solve on the smaller target's side.  The other side is a step of lower
+     * relative accuracy (by |larger/smaller|): it is taken only on the way
+     * (*resid is flagged negative), never for the answer, which the caller
+     * then declines to arbitrary precision. */
+    bool useQ;
+    if (ok & (smallQ ? IGC_Q_OK : IGC_P_OK)) useQ = smallQ;
+    else if (ok & (smallQ ? IGC_P_OK : IGC_Q_OK)) useQ = !smallQ;
+    else return false;
+    bool degraded = useQ != smallQ && (smallQ ? mU > 4.0 * mT : mT > 4.0 * mU);
+    double Fr = useQ ? Qr : Pr, Fi = useQ ? Qi : Pi;
+    double gr = useQ ? tr : ur, gi = useQ ? ti : ui;
+    double qr, qi;
+    if (!igc_div(Fr, Fi, gr, gi, &qr, &qi)) return false;
+    /* ln|F/g| without the cancellation of log(hypot) next to 1 */
+    double m2m1 = (qr - 1.0) * (qr + 1.0) + qi * qi;
+    double rr = 0.5 * log1p(m2m1), ri = atan2(qi, qr);
+    double awr, awi;
+    igc_mul(ar, ai, wr, wi, &awr, &awi);
+    double er = awr - xr - lgr, eim = awi - xi - lgi;
+    if (!(er < 700.0)) return false;
+    double De = exp(er), Dr = De * cos(eim), Di = De * sin(eim);
+    double rpr, rpi;                                        /* r' = dF/dw / F */
+    if (!igc_div(Dr, Di, Fr, Fi, &rpr, &rpi)) return false;
+    if (useQ) { rpr = -rpr; rpi = -rpi; }
+    if (!igc_div(rr, ri, rpr, rpi, dr, di)) return false;
+    *resid = degraded ? -hypot(rr, ri) : hypot(rr, ri);
+    return true;
+}
+
+bool sf_igamma_inv_path(double ar, double ai, double tr, double ti,
+                        sf_igamma_inv_step step, void* ctx, double* wr_out, double* wi_out) {
+    if (!isfinite(ar) || !isfinite(ai) || !isfinite(tr) || !isfinite(ti)) return false;
+    /* a real a <= 0: Q(-n, x) == 0 identically, and the reference leaves a
+     * non-positive real a unevaluated even for a real target */
+    if (ai == 0.0 && !(ar > 0.0)) return false;
+    /* The base point: real, inside the real domain, and near the target.  For
+     * a fixed a the answer does not depend on which T0 in (0, 1) is taken: two
+     * straight paths from the real segment to the same non-real T enclose a
+     * triangle that meets the real axis only inside (0, 1), away from the
+     * singular targets T = 0 (x = inf) and T = 1 (x = 0). */
+    double a0 = ar > 0.0 ? ar : hypot(ar, ai);
+    double T0, mT = hypot(tr, ti), m1T = hypot(1.0 - tr, ti);
+    if (tr > 0.0 && tr < 1.0) T0 = tr;
+    else if (mT < 0.5)        T0 = mT;              /* only the argument moves */
+    else if (m1T < 0.5)       T0 = 1.0 - m1T;
+    else                      T0 = 0.5;
+    double x0;
+    if (!sf_igamma_inv_upper(a0, T0, &x0) || !(x0 > 0.0) || !isfinite(x0)) return false;
+    double wr = log(x0), wi = 0.0;
+    double t = 0.0, h = 1.0;
+    double pwr = wr, pwi = wi, pt = -1.0;                   /* the previous point */
+    for (int steps = 0; steps < 200; steps++) {
+        double tn = t + h < 1.0 ? t + h : 1.0;
+        bool final = tn == 1.0;
+        double atr = a0 + (ar - a0) * tn, ati = ai * tn;
+        double Ttr = T0 + (tr - T0) * tn, Tti = ti * tn;
+        if (final) { atr = ar; ati = ai; Ttr = tr; Tti = ti; }
+        double lgr, lgi;
+        if (!sfg_loggamma_c(atr, ati, &lgr, &lgi)) return false;
+        /* predictor: the secant through the last two points */
+        double cr = wr, ci = wi;
+        if (pt >= 0.0) {
+            double f = (tn - t) / (t - pt);
+            cr += (wr - pwr) * f; ci += (wi - pwi) * f;
+        }
+        /* corrector: Newton, to 1e-7 on the way and to rounding level at t = 1 */
+        bool conv = false, degraded = false;
+        double last = INFINITY;
+        for (int it = 0; it < 30; it++) {
+            double dr, di, res;
+            if (!step(atr, ati, lgr, lgi, Ttr, Tti, cr, ci, &dr, &di, &res, ctx)) break;
+            degraded = res < 0.0;             /* a step of reduced accuracy */
+            double st = hypot(dr, di);
+            if (!(st <= 0.5)) break;                        /* left the basin */
+            cr -= dr; ci -= di;
+            double sc = fmax(1.0, hypot(cr, ci));
+            if (!final) { if (st <= 1e-7 * sc) { conv = true; break; } }
+            else {
+                if (st <= 4.0 * IG_EPS * sc) { conv = true; break; }
+                /* at the noise floor the steps stop shrinking: the last one was
+                 * already below 1e-9, so the quadratic step left rounding behind */
+                if (st >= last && last <= 1e-9 * sc) { conv = true; break; }
+            }
+            if (!final && it >= 8) break;
+            last = st;
+        }
+        if (!conv) {                                        /* halve the step */
+            h *= 0.5;
+            if (h < 1e-6) return false;
+            continue;
+        }
+        if (final && degraded) return false;  /* the answer would lose digits */
+        pwr = wr; pwi = wi; pt = t;
+        wr = cr; wi = ci; t = tn;
+        if (final) break;
+        h = fmin(2.0 * h, 1.0 - t);
+        if (steps == 199) return false;
+    }
+    if (t != 1.0 || !(fabs(wi) <= M_PI)) return false;
+    *wr_out = wr; *wi_out = wi;
+    return true;
+}
+
+bool sf_igamma_inv_complex(double ar, double ai, double tr, double ti, double* xr, double* xi) {
+    if (ai == 0.0 && ti == 0.0) {                           /* the real inverse */
+        double x;
+        if (!(ar > 0.0) || !sf_igamma_inv_upper(ar, tr, &x) || !isfinite(x)) return false;
+        *xr = x; *xi = 0.0;
+        return true;
+    }
+    double wr, wi;
+    if (!sf_igamma_inv_path(ar, ai, tr, ti, igc_newton_step, NULL, &wr, &wi)) return false;
+    double ew = exp(wr);
+    double rr = ew * cos(wi), ri = ew * sin(wi);
+    if (!isfinite(rr) || !isfinite(ri) || hypot(rr, ri) < DBL_MIN) return false;
+    *xr = rr; *xi = ri;
+    return true;
+}
+
+bool sf_igamma_inv3_complex(double ar, double ai, double z0r, double z0i,
+                            double sr, double si, double* xr, double* xi) {
+    if (!isfinite(ar) || !isfinite(ai) || !isfinite(z0r) || !isfinite(z0i) ||
+        !isfinite(sr) || !isfinite(si)) return false;
+    if (ai == 0.0 && z0i == 0.0 && si == 0.0) {             /* the real inverse */
+        double x;
+        if (!sf_igamma_inv3(ar, z0r, sr, &x) || !isfinite(x)) return false;
+        *xr = x; *xi = 0.0;
+        return true;
+    }
+    /* T = Q(a, z0) - s */
+    double Qr, Qi;
+    if (z0r == 0.0 && z0i == 0.0) {
+        if (!(ar > 0.0)) return false;                      /* Q(a, 0) = 1, Re a > 0 */
+        Qr = 1.0; Qi = 0.0;
+    } else if (ai == 0.0 && z0i == 0.0 && ar > 0.0 && z0r > 0.0) {
+        double P0;
+        if (!ig_pq(ar, z0r, &P0, &Qr, NULL)) return false;
+        Qi = 0.0;
+    } else {
+        double Pr, Pi;
+        int ok;
+        if (!ig_pq_complex(ar, ai, z0r, z0i, true, &Pr, &Pi, &Qr, &Qi, &ok) || !(ok & IGC_Q_OK))
+            return false;
+    }
+    return sf_igamma_inv_complex(ar, ai, Qr - sr, Qi - si, xr, xi);
 }

@@ -136,11 +136,13 @@ void test_exact_and_symbolic() {
     assert_eval_eq("InverseGammaRegularized[2, 0, 1/3]", "InverseGammaRegularized[2, 0, 1/3]", 0);
     assert_eval_eq("InverseGammaRegularized[2, 1., 0.7357588823428847]", "Infinity", 0);
     assert_true("InverseGammaRegularized[2.5, 3., 0] === 3.");
-    /* out of range / complex / non-positive a stay unevaluated */
+    /* out of range / non-positive a stay unevaluated */
     assert_true("Head[InverseGammaRegularized[2, 1, 0.8]] === InverseGammaRegularized");
     assert_true("Head[InverseGammaRegularized[2., 1.5]] === InverseGammaRegularized");
     assert_true("Head[InverseGammaRegularized[-2., 0.5]] === InverseGammaRegularized");
-    assert_true("Head[InverseGammaRegularized[2. + I, 0.3]] === InverseGammaRegularized");
+    /* complex arguments evaluate (an extension over the reference, which leaves
+     * them unevaluated): the continuation of the real inverse */
+    assert_true("Abs[GammaRegularized[2. + I, InverseGammaRegularized[2. + I, 0.3]] - 0.3] < 10^-14");
     /* BetaRegularized */
     assert_eval_eq("BetaRegularized[1, 2, 3]", "1", 0);
     assert_eval_eq("BetaRegularized[1, 1/2, 3]", "1", 0);

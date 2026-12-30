@@ -13,16 +13,25 @@
  *   [a, 0] = Infinity and [a, 1] = 0 for a numeric a > 0, and likewise
  *   [a, 0, 1] = Infinity, [a, 0, 0] = 0;  [1, s] = -Log[s] for an exact numeric s.
  *   Anything else exact stays unevaluated (InverseGammaRegularized[2, 1/3]); so
- *   does a complex argument, a non-positive a, and a target outside [0, 1].
+ *   does a real a <= 0, and a real target outside [0, 1].
+ *
+ * Complex arguments (an extension; the reference leaves them unevaluated): the x
+ * with Q(a, x) = T (T = s, or Q(a, z0) - s) on the principal branch that is the
+ * analytic continuation of the real inverse along the straight path from a real
+ * base point -- see sf_igamma_inv_complex.  It stays unevaluated where the path
+ * leaves the principal sheet.
  *
  * Numerics -- one helper per surface, shared by the scalar builtin, the packed /
  * NDArray kernels and Compile[]:
  *   machine:              sf_igamma_inv / sf_igamma_inv3 (sf_machine_incgamma.c:
  *                         DiDonato-Morris initial approximation, Halley's method
  *                         on ln(F/t), safeguarded by a bracket);
+ *   machine complex:      sf_igamma_inv_complex / sf_igamma_inv3_complex (the
+ *                         continuation, Newton in ln x on the smaller side);
  *   arbitrary precision:  flint_num_inverse_gammareg (Newton in ln x on arb's
- *                         regularized functions, the precision doubled at each
- *                         step from the machine solution).
+ *                         regularized functions -- acb for complex arguments --
+ *                         the precision doubled at each step from the machine
+ *                         solution).
  * A machine answer that leaves the normal double range declines to the
  * arbitrary-precision path at 53 bits.
  *
@@ -53,8 +62,7 @@
 /* The x with Q(a, x) = s: real a > 0, 0 <= s <= 1.  s = 0 gives +inf (the
  * scalar builtin answers Infinity; a buffer declines). */
 bool sf_machine_invgammareg(double a, double s, double* x) {
-    if (!(s >= 0.0) || !(s <= 1.0)) return false;
-    return sf_igamma_inv(a, 1.0 - s, s, x);
+    return sf_igamma_inv_upper(a, s, x);
 }
 
 /* The x with Q(a, z0) - Q(a, x) = s. */
@@ -62,23 +70,40 @@ bool sf_machine_invgammareg3(double a, double z0, double s, double* x) {
     return sf_igamma_inv3(a, z0, s, x);
 }
 
+/* Complex arguments (either one with a nonzero imaginary part): the
+ * continuation of the real inverse, sf_igamma_inv_complex. */
+bool sf_machine_invgammareg_c(double ar, double ai, double sr, double si, double* xr, double* xi) {
+    return sf_igamma_inv_complex(ar, ai, sr, si, xr, xi);
+}
+bool sf_machine_invgammareg3_c(double ar, double ai, double z0r, double z0i,
+                               double sr, double si, double* xr, double* xi) {
+    return sf_igamma_inv3_complex(ar, ai, z0r, z0i, sr, si, xr, xi);
+}
+
 static bool k_igr2(double ar, double ai, double sr, double si, double* rr, double* ri) {
-    if (ai != 0.0 || si != 0.0) return false;
+    if (ai != 0.0 || si != 0.0) return sf_machine_invgammareg_c(ar, ai, sr, si, rr, ri);
     double x;
     if (!sf_machine_invgammareg(ar, sr, &x) || !isfinite(x)) return false;
     *rr = x; *ri = 0.0;
     return true;
 }
-static const NDBinaryKernel NDKB_InverseGammaRegularized = { .cplx = k_igr2, .real_closed = true };
+/* An expensive kernel (a root solve: ~0.15 us real, ~5 us complex, an element):
+ * the map threads once each worker has IGR_GRAIN elements, not at the
+ * cheap-map threshold of 10^5. */
+#define IGR_GRAIN 1024
+static const NDBinaryKernel NDKB_InverseGammaRegularized =
+    { .cplx = k_igr2, .real_closed = true, .grain = IGR_GRAIN };
 
 static bool k_igr3(const double* re, const double* im, size_t n, double* rr, double* ri) {
-    if (n != 3 || im[0] != 0.0 || im[1] != 0.0 || im[2] != 0.0) return false;
+    if (n != 3) return false;
+    if (im[0] != 0.0 || im[1] != 0.0 || im[2] != 0.0)
+        return sf_machine_invgammareg3_c(re[0], im[0], re[1], im[1], re[2], im[2], rr, ri);
     double x;
     if (!sf_machine_invgammareg3(re[0], re[1], re[2], &x) || !isfinite(x)) return false;
     *rr = x; *ri = 0.0;
     return true;
 }
-static const NDNaryKernel NDKN_InverseGammaRegularized = { k_igr3, 3, true, 0, 0 };
+static const NDNaryKernel NDKN_InverseGammaRegularized = { k_igr3, 3, true, 0, IGR_GRAIN };
 
 /* ---- builtin -------------------------------------------------------------------- */
 
@@ -116,7 +141,8 @@ static Expr* igr_real_or_inf(double x) {
     return expr_new_real(x);
 }
 
-/* The arbitrary-precision route: real numeric arguments, one inexact. */
+/* The arbitrary-precision route: numeric arguments (real or complex), one
+ * inexact; an exact complex argument stays, like an exact real one. */
 static Expr* igr_mp(Expr* a, Expr* z0, Expr* s) {
     long bits = 0;
     Expr* av[3] = { a, s, z0 };
@@ -149,9 +175,14 @@ static Expr* builtin_inversegammaregularized(Expr* res) {
             return igr_int(s, 0) ? expr_new_integer(0) : expr_new_symbol(SYM_Infinity);
         SFMachineArgs ma;
         if (sf_machine_scalar_args(res, &ma)) {
-            if (ma.any_complex) return NULL;
-            double x;
-            if (sf_machine_invgammareg3(ma.re[0], ma.re[1], ma.re[2], &x)) return igr_real_or_inf(x);
+            double x, xi;
+            if (ma.any_complex) {
+                if (sf_machine_invgammareg3_c(ma.re[0], ma.im[0], ma.re[1], ma.im[1],
+                                              ma.re[2], ma.im[2], &x, &xi))
+                    return sf_machine_complex_result(x, xi);
+            } else if (sf_machine_invgammareg3(ma.re[0], ma.re[1], ma.re[2], &x)) {
+                return igr_real_or_inf(x);
+            }
         }
         return igr_mp(a, z0, s);
     }
@@ -173,9 +204,13 @@ static Expr* builtin_inversegammaregularized(Expr* res) {
     }
     SFMachineArgs ma;
     if (sf_machine_scalar_args(res, &ma)) {
-        if (ma.any_complex) return NULL;
-        double x;
-        if (sf_machine_invgammareg(ma.re[0], ma.re[1], &x)) return igr_real_or_inf(x);
+        double x, xi;
+        if (ma.any_complex) {
+            if (sf_machine_invgammareg_c(ma.re[0], ma.im[0], ma.re[1], ma.im[1], &x, &xi))
+                return sf_machine_complex_result(x, xi);
+        } else if (sf_machine_invgammareg(ma.re[0], ma.re[1], &x)) {
+            return igr_real_or_inf(x);
+        }
     }
     return igr_mp(a, NULL, s);
 }
@@ -190,6 +225,8 @@ void invgammareg_init(void) {
         "\tgives the x with GammaRegularized[a, z0, x] == s; InverseGammaRegularized[a, 0, p]\n"
         "\tinverts the lower function P(a, x) = p (the gamma-distribution quantile).\n"
         "[a, 0] = Infinity, [a, 1] = 0, [1, s] = -Log[s], [a, Infinity, s] = [a, -s].\n"
+        "Complex a, z0 or s: the principal-branch x that continues the real inverse from\n"
+        "the real segment (unevaluated where that leaves the principal sheet).\n"
         "Numeric at machine and arbitrary precision; threads over packed arrays and compiles.");
     symtab_get_def("InverseGammaRegularized")->attributes |=
         (ATTR_LISTABLE | ATTR_NUMERICFUNCTION | ATTR_PROTECTED);
