@@ -333,7 +333,7 @@ static void test_constraints_issue226(void) {
     ASSERT_TRUE("NSolve[x^2 == 0 && x > 0, x] == {}");
     ASSERT_TRUE("Length[NSolve[x^2 - 10^-20 == 0 && x > 0, x]] == 1");
     ASSERT_TRUE("Length[NSolve[(x - 10^6) (x - 10^-3) == 0 && x > 0, x]] == 2");
-    /* A double root from the system engine sits ~1e-9 off its boundary. */
+    /* A double root from the system engine sits on its boundary. */
     ASSERT_TRUE("Length[NSolve[{(x - 1)^2 == 0, y == x^2, x >= 1, y >= 1}, {x, y}]] == 2");
     ASSERT_TRUE("Length[NSolve[x^2 + 10^-20 == 0 && Element[x, Reals], x]] == 0");
 
@@ -364,6 +364,142 @@ static void test_constraints_issue226(void) {
     ASSERT_SYS("{x^2 + y^2 - 5, x y - 2}", "NSolve[{x^2 + y^2 == 5, x y == 2, x >= 1, y <= 2}, {x, y}]", "1e-10");
 }
 
+/* Multiple solutions of zero-dimensional polynomial systems: each m-fold
+ * solution comes back m times, every coordinate within 1e-12 of the exact
+ * value (machine precision) or 1e-25 (WorkingPrecision -> 30), with no
+ * imaginary part on a real one -- by accuracy, never by printed digits, so
+ * the check holds whatever LAPACK scatters a cluster.  Near-multiple but
+ * distinct solutions (1e-6, 1e-10 apart) stay distinct.  The truths are
+ * exact, from factored constructions.  mrCheck[s, vars, points, mults, tol]
+ * assigns each returned solution to its nearest true point. */
+static const char* MR_CHECK =
+    "mrCheck[s_, vs_, pts_, ms_, tol_] := ListQ[s] && Length[s] == Total[ms] && "
+    "Module[{P = vs /. s, T = N[pts, 40], idx}, "
+    "idx = Map[Function[p, First[Ordering[Map[Function[t, Max[Abs[p - t]]], T], 1]]], P]; "
+    "Max[MapThread[Function[{p, i}, Max[Abs[p - T[[i]]]]], {P, idx}]] < tol && "
+    "Map[Function[i, Count[idx, i]], Range[Length[T]]] == ms && "
+    "And @@ MapThread[Function[{p, i}, If[FreeQ[T[[i]], Complex], FreeQ[p, Complex], True]], {P, idx}]]";
+
+static const struct { const char *label, *eqs, *vars, *pts, *mults; } MR_CORPUS[] = {
+    { "m2 lin", "{(x-1)^2==0, y==x^2}", "{x,y}",
+      "{{1,1}}", "{2}" },
+    { "m3 lin", "{(x-1)^3==0, y==x^2}", "{x,y}",
+      "{{1,1}}", "{3}" },
+    { "m4 lin", "{(x-1)^4==0, y==x+1}", "{x,y}",
+      "{{1,2}}", "{4}" },
+    { "m5 lin", "{(x-1)^5==0, y==2x}", "{x,y}",
+      "{{1,2}}", "{5}" },
+    { "m2m3", "{(x-1)^2 (x-2)^3==0, y==x^3-x}", "{x,y}",
+      "{{1,0}, {2,6}}", "{2, 3}" },
+    { "m2+s", "{(x-1)^2 (x-3)==0, y==x^2}", "{x,y}",
+      "{{1,1}, {3,9}}", "{2, 1}" },
+    { "m3+s neg", "{(x+2)^3 (x-1)==0, y==x-1}", "{x,y}",
+      "{{-2,-3}, {1,0}}", "{3, 1}" },
+    { "m2m2 rat", "{(x-1/2)^2 (x+3/2)^2==0, y==x^2+1}", "{x,y}",
+      "{{1/2,5/4}, {-3/2,13/4}}", "{2, 2}" },
+    { "m2+irr", "{(x^2-2)(x-1)^2==0, y==x}", "{x,y}",
+      "{{1,1}, {Sqrt[2],Sqrt[2]}, {-Sqrt[2],-Sqrt[2]}}", "{2, 1, 1}" },
+    { "m3+cpx", "{(x-1)^3 (x^2+1)==0, y==x^2}", "{x,y}",
+      "{{1,1}, {I,-1}, {-I,-1}}", "{3, 1, 1}" },
+    { "cpx m2", "{(x^2+1)^2==0, y==x}", "{x,y}",
+      "{{I,I}, {-I,-I}}", "{2, 2}" },
+    { "cpx m3 w", "{(x^2+x+1)^3==0, y==x^2}", "{x,y}",
+      "{{Exp[2 Pi I/3],Exp[2 Pi I/3]^2}, {Conjugate[Exp[2 Pi I/3]],Conjugate[Exp[2 Pi I/3]]^2}}", "{3, 3}" },
+    { "cpx m2+s", "{(x^2+4)^2 (x-1)==0, y==1}", "{x,y}",
+      "{{2I,1}, {-2I,1}, {1,1}}", "{2, 2, 1}" },
+    { "cpx m3 cube", "{(x^2+1)^3==0, y==x^3}", "{x,y}",
+      "{{I,-I}, {-I,I}}", "{3, 3}" },
+    { "x2 y2", "{x^2==0, y^2==0}", "{x,y}",
+      "{{0,0}}", "{4}" },
+    { "x2-y y2", "{x^2-y==0, y^2==0}", "{x,y}",
+      "{{0,0}}", "{4}" },
+    { "tangent circ-line", "{x^2+y^2-2==0, x+y-2==0}", "{x,y}",
+      "{{1,1}}", "{2}" },
+    { "tangent parab", "{y==x^2, y==2x-1}", "{x,y}",
+      "{{1,1}}", "{2}" },
+    { "cubic tangent", "{y==x^3, y==3x-2}", "{x,y}",
+      "{{1,1}, {-2,-8}}", "{2, 1}" },
+    { "two circles", "{x^2+y^2==1, (x-2)^2+y^2==1}", "{x,y}",
+      "{{1,0}}", "{2}" },
+    { "cusp line", "{x^2-y^3==0, x-y==0}", "{x,y}",
+      "{{0,0}, {1,1}}", "{2, 1}" },
+    { "cusp parab", "{x^2-y^3==0, y==x^2}", "{x,y}",
+      "{{0,0}, {1,1}, {-1,1}, {I,-1}, {-I,-1}}", "{2, 1, 1, 1, 1}" },
+    { "x3 line", "{x^3==0, y-x==0}", "{x,y}",
+      "{{0,0}}", "{3}" },
+    { "(x-1)^2 (y+1)^3", "{(x-1)^2==0, (y+1)^3==0}", "{x,y}",
+      "{{1,-1}}", "{6}" },
+    { "(x-1)^2 (y-x)^2", "{(x-1)^2==0, (y-x)^2==0}", "{x,y}",
+      "{{1,1}}", "{4}" },
+    { "third", "{(x-1/3)^2==0, y==3x}", "{x,y}",
+      "{{1/3,1}}", "{2}" },
+    { "half m5", "{(2x-1)^5==0, y==x^2}", "{x,y}",
+      "{{1/2,1/4}}", "{5}" },
+    { "sqrt2 m2", "{(x^2-2)^2==0, y==x}", "{x,y}",
+      "{{Sqrt[2],Sqrt[2]}, {-Sqrt[2],-Sqrt[2]}}", "{2, 2}" },
+    { "phi m3", "{(x^2-x-1)^3==0, y==x^2}", "{x,y}",
+      "{{GoldenRatio,GoldenRatio^2}, {1-GoldenRatio,(1-GoldenRatio)^2}}", "{3, 3}" },
+    { "m2 y2", "{(x-1)^2 (x+1)^2==0, y^2==x+3}", "{x,y}",
+      "{{1,2}, {1,-2}, {-1,Sqrt[2]}, {-1,-Sqrt[2]}}", "{2, 2, 2, 2}" },
+    { "scale 10", "{(x-10)^3==0, y==x/10}", "{x,y}",
+      "{{10,1}}", "{3}" },
+    { "3v m2", "{(x-1)^2==0, y==x+1, z==x y}", "{x,y,z}",
+      "{{1,2,2}}", "{2}" },
+    { "3v x2y2z2", "{x^2==0, y^2==0, z^2==0}", "{x,y,z}",
+      "{{0,0,0}}", "{8}" },
+    { "3v m6", "{(x-1)^3==0, (y-2)^2==0, z==x+y}", "{x,y,z}",
+      "{{1,2,3}}", "{6}" },
+    { "3v sym", "{x+y+z==3, x y+y z+z x==3, x y z==1}", "{x,y,z}",
+      "{{1,1,1}}", "{6}" },
+    { "3v m2+s", "{(x-1)(x-2)^2==0, y==x^2, z==y-x}", "{x,y,z}",
+      "{{1,1,0}, {2,4,2}}", "{1, 2}" },
+    { "4v m2", "{(x-1)^2==0, y==x, z==y^2, w4==z+x}", "{x,y,z,w4}",
+      "{{1,1,1,2}}", "{2}" },
+    { "4v pm", "{x^2==0, y==1, z^2==1, w4==x+z}", "{x,y,z,w4}",
+      "{{0,1,1,1}, {0,1,-1,-1}}", "{2, 2}" },
+    { "4v cpx m2", "{(x^2+1)^2==0, y==x+1, z==y x, w4==z-1}", "{x,y,z,w4}",
+      "{{I,1+I,-1+I,-2+I}, {-I,1-I,-1-I,-2-I}}", "{2, 2}" },
+    { "bd x>=1", "{(x-1)^2==0, y==x^2, x>=1, y>=1}", "{x,y}",
+      "{{1,1}}", "{2}" },
+    { "bd m3 x>=1", "{(x-1)^3 (x-3)==0, y==x, x>=1}", "{x,y}",
+      "{{1,1}, {3,3}}", "{3, 1}" },
+    { "bd m2 x>=2", "{(x-2)^2 (x+1)==0, y==x^2, x>=2}", "{x,y}",
+      "{{2,4}}", "{2}" },
+    { "bd m2 x<=0", "{x^2 (x-1)==0, y==x, x<=0}", "{x,y}",
+      "{{0,0}}", "{2}" },
+    { "near 1e-6", "{(x-1)(x-1-10^-6)==0, y==x}", "{x,y}",
+      "{{1,1}, {1+10^-6,1+10^-6}}", "{1, 1}" },
+    { "near 1e-10", "{(x-1)(x-1-10^-10)==0, y==x}", "{x,y}",
+      "{{1,1}, {1+10^-10,1+10^-10}}", "{1, 1}" },
+    { "m2 + near 1e-6", "{(x-1)^2 (x-1-10^-6)==0, y==x}", "{x,y}",
+      "{{1,1}, {1+10^-6,1+10^-6}}", "{2, 1}" },
+    { "near tangent", "{y==x^2, y==2x-1+10^-12}", "{x,y}",
+      "{{1+10^-6,1+2 10^-6+10^-12}, {1-10^-6,1-2 10^-6+10^-12}}", "{1, 1}" },
+    { "near m3 1e-6", "{(x-2)^2 (x-2-10^-6)(x-2+10^-6)==0, y==1}", "{x,y}",
+      "{{2,1}, {2+10^-6,1}, {2-10^-6,1}}", "{2, 1, 1}" },
+};
+
+static void test_multiple_solutions(void) {
+    char* s = eval_str(MR_CHECK); free(s);
+    char buf[2048];
+    for (size_t k = 0; k < sizeof MR_CORPUS / sizeof MR_CORPUS[0]; k++) {
+        snprintf(buf, sizeof buf, "mrCheck[NSolve[%s, %s], %s, %s, %s, 10^-12]",
+                 MR_CORPUS[k].eqs, MR_CORPUS[k].vars, MR_CORPUS[k].vars,
+                 MR_CORPUS[k].pts, MR_CORPUS[k].mults);
+        ASSERT_MSG(lang_true(buf), "machine: %s", MR_CORPUS[k].label);
+        snprintf(buf, sizeof buf,
+                 "mrCheck[NSolve[%s, %s, WorkingPrecision -> 30], %s, %s, %s, 10^-25]",
+                 MR_CORPUS[k].eqs, MR_CORPUS[k].vars, MR_CORPUS[k].vars,
+                 MR_CORPUS[k].pts, MR_CORPUS[k].mults);
+        ASSERT_MSG(lang_true(buf), "WorkingPrecision 30: %s", MR_CORPUS[k].label);
+    }
+    /* The reports that motivated it: real, repeated, exact to the last bits. */
+    ASSERT_TRUE("Module[{s = NSolve[{(x - 1)^2 == 0, y == x^2, x >= 1, y >= 1}, {x, y}]}, "
+                "Length[s] == 2 && FreeQ[s, Complex] && Max[Abs[({x, y} /. s) - 1]] < 10^-14]");
+    ASSERT_TRUE("Module[{s = NSolve[{(x - 1)^3 == 0, y == x^2}, {x, y}]}, "
+                "Length[s] == 3 && FreeQ[s, Complex] && Max[Abs[({x, y} /. s) - 1]] < 10^-14]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -384,6 +520,7 @@ int main(void) {
     TEST(test_memory_loop);
     TEST(test_list_equations_thread);
     TEST(test_constraints_issue226);
+    TEST(test_multiple_solutions);
 
     printf("All nsolve_tests passed.\n");
     return 0;

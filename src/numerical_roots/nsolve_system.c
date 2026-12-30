@@ -823,6 +823,368 @@ static void nsys_free_mpfr_matrices(mpfr_t* MF, int nv, int d) {
 }
 
 /* ================================================================== *
+ *  The multiplicity profile, exactly, modulo a prime
+ * ================================================================== *
+ *
+ * An m-fold solution p of a zero-dimensional system is an m-fold eigenvalue
+ * l(p) of every M_l, and an m-fold eigenvalue is ill-conditioned: a backward
+ * error eps scatters it, and the coordinates read off its eigenvectors, by
+ * eps^(1/m), often into a complex-conjugate pair.  How a cluster of computed
+ * eigenvalues is split into solutions therefore cannot be decided from the
+ * floating-point spectrum alone -- a double root and two simple roots 1e-9
+ * apart look the same.  It is decided exactly instead: for a separating l,
+ *
+ *     charpoly(M_l)(z) = prod_p (z - l(p))^mult(p),
+ *
+ * so the squarefree decomposition charpoly = prod_k a_k^k gives deg a_k = the
+ * number of solutions of multiplicity k (the profile).  That is computed in
+ * F_p for a prime p near 2^31: the border recursion of nsys_build_matrices
+ * run in F_p (the matrices are (M_v mod p) whenever no denominator of G
+ * vanishes mod p), a Hessenberg characteristic polynomial and Yun's
+ * algorithm, O(d^3) word operations in all.  A bad prime or a non-separating
+ * l can only merge factors (fewer, larger multiplicities), never split one,
+ * so of two independent trials the one with more distinct solutions is
+ * kept. */
+
+static uint32_t mp_mul(uint32_t a, uint32_t b, uint32_t p) {
+    return (uint32_t)(((uint64_t)a * b) % p);
+}
+static uint32_t mp_add(uint32_t a, uint32_t b, uint32_t p) {
+    uint64_t s = (uint64_t)a + b; return (uint32_t)(s >= p ? s - p : s);
+}
+static uint32_t mp_sub(uint32_t a, uint32_t b, uint32_t p) {
+    return a >= b ? a - b : (uint32_t)((uint64_t)a + p - b);
+}
+static uint32_t mp_pow(uint32_t a, uint64_t e, uint32_t p) {
+    uint64_t r = 1, b = a % p;
+    while (e) { if (e & 1u) r = r * b % p; b = b * b % p; e >>= 1; }
+    return (uint32_t)r;
+}
+static uint32_t mp_inv(uint32_t a, uint32_t p) { return mp_pow(a, (uint64_t)p - 2u, p); }
+
+/* the k-th prime below 2^31 (k = 0, 1, ...), by trial division */
+static uint32_t mp_prime(int k) {
+    uint32_t n = UINT32_C(2147483647);
+    for (;; n -= 2) {
+        bool pr = true;
+        for (uint32_t q = 3; q * q <= n && pr; q += 2) if (n % q == 0) pr = false;
+        if (pr && k-- == 0) return n;
+    }
+}
+
+/* q mod p; false when p divides the denominator */
+static bool mp_from_mpq(const mpq_t q, uint32_t p, uint32_t* out) {
+    unsigned long den = mpz_fdiv_ui(mpq_denref(q), p);
+    if (den == 0) return false;
+    unsigned long num = mpz_fdiv_ui(mpq_numref(q), p);
+    *out = mp_mul((uint32_t)num, mp_inv((uint32_t)den, p), p);
+    return true;
+}
+
+/* The border recursion of nf_get in F_p (see the comment above NfCtx). */
+typedef struct {
+    int nv, d;
+    const int* B; const MonoTab* S; GBPoly* const* G;
+    MonoTab L, N;
+    uint32_t** v; char* state; int ncap;
+    uint32_t p;
+    bool fail;
+} NfCtxP;
+
+static int nfp_get(NfCtxP* c, const int* m) {
+    if (c->fail) return -1;
+    int k = mt_find(&c->N, m);
+    if (k >= 0) {
+        if (c->state[k] == 2) return k;
+        c->fail = true;
+        return -1;
+    }
+    if (tc_deadline_passed()) { c->fail = true; return -1; }
+    const int d = c->d, nv = c->nv;
+    const uint32_t p = c->p;
+    k = mt_add(&c->N, m);
+    if (k >= c->ncap) {
+        int nc = c->ncap ? 2 * c->ncap : 256;
+        c->v = (uint32_t**)realloc(c->v, sizeof(uint32_t*) * (size_t)nc);
+        c->state = (char*)realloc(c->state, (size_t)nc);
+        c->ncap = nc;
+    }
+    c->state[k] = 1;
+    uint32_t* vk = (uint32_t*)calloc((size_t)d, sizeof(uint32_t));
+    c->v[k] = vk;
+    int g = mt_find(&c->L, m);
+    if (g >= 0) {
+        const GBPoly* P = c->G[g];
+        const int* lm = gb_poly_lm(P);
+        uint32_t lc;
+        if (!mp_from_mpq(*gb_poly_lc(P), p, &lc) || lc == 0) { c->fail = true; return -1; }
+        uint32_t nilc = p - mp_inv(lc, p);            /* -1/lc */
+        for (size_t t = 0; t < P->n_terms && !c->fail; t++) {
+            const int* e = P->exps + t * (size_t)nv;
+            if (memcmp(e, lm, sizeof(int) * (size_t)nv) == 0) continue;
+            int r = mt_find(c->S, e);
+            uint32_t q;
+            if (r < 0 || !mp_from_mpq(P->coefs[t], p, &q)) { c->fail = true; break; }
+            vk[r] = mp_mul(q, nilc, p);
+        }
+    } else {
+        int* e = (int*)malloc(sizeof(int) * (size_t)nv);
+        int w = -1;
+        for (int u = 0; u < nv && w < 0; u++) {
+            if (!m[u]) continue;
+            memcpy(e, m, sizeof(int) * (size_t)nv);
+            e[u]--;
+            if (mt_find(c->S, e) < 0) w = u;
+        }
+        int k2 = -1;
+        if (w < 0) c->fail = true;
+        else {
+            memcpy(e, m, sizeof(int) * (size_t)nv);
+            e[w]--;
+            k2 = nfp_get(c, e);
+        }
+        for (int j = 0; k2 >= 0 && j < d && !c->fail; j++) {
+            uint32_t a = c->v[k2][j];
+            if (!a) continue;
+            memcpy(e, c->B + (size_t)j * nv, sizeof(int) * (size_t)nv);
+            e[w]++;
+            int r = mt_find(c->S, e);
+            if (r >= 0) { vk[r] = mp_add(vk[r], a, p); continue; }
+            int kc = nfp_get(c, e);
+            if (kc < 0) break;
+            const uint32_t* col = c->v[kc];       /* c->v may have moved: reread */
+            vk = c->v[k];
+            for (int i = 0; i < d; i++)
+                if (col[i]) vk[i] = mp_add(vk[i], mp_mul(a, col[i], p), p);
+        }
+        free(e);
+    }
+    if (c->fail) return -1;
+    c->state[k] = 2;
+    return k;
+}
+
+/* M_l mod p (row-major d x d) for l = sum coef[v] x_v; false on failure. */
+static bool nsys_matrix_modp(const int* B, int d, int nv, const MonoTab* S,
+                             GBPoly* const* G, size_t nG, uint32_t p,
+                             const uint32_t* coef, uint32_t* M) {
+    NfCtxP c; memset(&c, 0, sizeof c);
+    c.nv = nv; c.d = d; c.B = B; c.S = S; c.G = G; c.p = p;
+    mt_init(&c.L, nv); mt_init(&c.N, nv);
+    for (size_t i = 0; i < nG; i++) {
+        const int* lm = gb_poly_lm(G[i]);
+        if (lm) mt_add(&c.L, lm);
+        if (c.L.n != (int)i + 1) c.fail = true;
+    }
+    memset(M, 0, sizeof(uint32_t) * (size_t)d * (size_t)d);
+    int* e = (int*)malloc(sizeof(int) * (size_t)nv);
+    for (int v = 0; v < nv && !c.fail; v++)
+        for (int col = 0; col < d && !c.fail; col++) {
+            memcpy(e, B + (size_t)col * nv, sizeof(int) * (size_t)nv);
+            e[v]++;
+            int r = mt_find(S, e);
+            if (r >= 0) {
+                M[(size_t)r * d + col] = mp_add(M[(size_t)r * d + col], coef[v], p);
+                continue;
+            }
+            int k = nfp_get(&c, e);
+            if (k < 0) break;
+            for (int i = 0; i < d; i++)
+                if (c.v[k][i])
+                    M[(size_t)i * d + col] = mp_add(M[(size_t)i * d + col],
+                                                    mp_mul(coef[v], c.v[k][i], p), p);
+        }
+    free(e);
+    for (int k = 0; k < c.N.n; k++) free(c.v[k]);
+    free(c.v); free(c.state);
+    mt_clear(&c.L); mt_clear(&c.N);
+    return !c.fail;
+}
+
+/* The characteristic polynomial of A (d x d row-major, destroyed) in F_p:
+ * reduction to upper Hessenberg form by elementary similarities, then the
+ * recurrence on its leading principal blocks.  cp[0..d], monic.  false on
+ * timeout (polled per column). */
+static bool mp_charpoly(uint32_t* A, int d, uint32_t p, uint32_t* cp) {
+    const size_t n = (size_t)d;
+    for (int j = 0; j + 2 < d; j++) {
+        if ((j & 7) == 0 && tc_deadline_passed()) return false;
+        int piv = -1;
+        for (int i = j + 1; i < d && piv < 0; i++) if (A[(size_t)i * n + j]) piv = i;
+        if (piv < 0) continue;
+        if (piv != j + 1) {
+            for (int k = 0; k < d; k++) {        /* swap rows and columns */
+                uint32_t t = A[(size_t)piv * n + k];
+                A[(size_t)piv * n + k] = A[(size_t)(j + 1) * n + k];
+                A[(size_t)(j + 1) * n + k] = t;
+            }
+            for (int k = 0; k < d; k++) {
+                uint32_t t = A[(size_t)k * n + piv];
+                A[(size_t)k * n + piv] = A[(size_t)k * n + j + 1];
+                A[(size_t)k * n + j + 1] = t;
+            }
+        }
+        uint32_t inv = mp_inv(A[(size_t)(j + 1) * n + j], p);
+        for (int i = j + 2; i < d; i++) {
+            uint32_t u = mp_mul(A[(size_t)i * n + j], inv, p);
+            if (!u) continue;
+            for (int k = 0; k < d; k++)          /* row_i -= u row_{j+1} */
+                A[(size_t)i * n + k] = mp_sub(A[(size_t)i * n + k],
+                                              mp_mul(u, A[(size_t)(j + 1) * n + k], p), p);
+            for (int k = 0; k < d; k++)          /* col_{j+1} += u col_i */
+                A[(size_t)k * n + j + 1] = mp_add(A[(size_t)k * n + j + 1],
+                                                  mp_mul(u, A[(size_t)k * n + i], p), p);
+        }
+    }
+    /* P[m] = charpoly of the leading m x m block, degree m, stored at
+     * P + m(m+1)/2 (coefficients 0..m). */
+    uint32_t* P = (uint32_t*)calloc((n + 1) * (n + 2) / 2, sizeof(uint32_t));
+    P[0] = 1;
+    for (int m = 0; m < d; m++) {
+        uint32_t* Pm = P + (size_t)m * (m + 1) / 2;
+        uint32_t* Pn = P + (size_t)(m + 1) * (m + 2) / 2;
+        uint32_t hmm = A[(size_t)m * n + m];
+        for (int k = 0; k <= m; k++) {          /* (z - h_mm) P_m */
+            Pn[k + 1] = mp_add(Pn[k + 1], Pm[k], p);
+            Pn[k] = mp_sub(Pn[k], mp_mul(hmm, Pm[k], p), p);
+        }
+        uint32_t prod = 1;                       /* prod_{k=i+1}^{m} h_{k,k-1} */
+        for (int i = m - 1; i >= 0; i--) {
+            prod = mp_mul(prod, A[(size_t)(i + 1) * n + i], p);
+            if (!prod) break;
+            uint32_t t = mp_mul(A[(size_t)i * n + m], prod, p);
+            if (!t) continue;
+            const uint32_t* Pi = P + (size_t)i * (i + 1) / 2;
+            for (int k = 0; k <= i; k++) Pn[k] = mp_sub(Pn[k], mp_mul(t, Pi[k], p), p);
+        }
+    }
+    memcpy(cp, P + n * (n + 1) / 2, sizeof(uint32_t) * (n + 1));
+    free(P);
+    return true;
+}
+
+/* Dense polynomials over F_p: a[0..*da], *da = -1 for zero. */
+static int mp_deg(const uint32_t* a, int da) { while (da >= 0 && !a[da]) da--; return da; }
+
+/* r = a mod b (in place in a, returns the degree), q (when non-NULL) the
+ * quotient, deg a - deg b + 1 cells. */
+static int mp_divrem(uint32_t* a, int da, const uint32_t* b, int db, uint32_t* q, uint32_t p) {
+    uint32_t inv = mp_inv(b[db], p);
+    if (q) for (int i = 0; i <= da - db; i++) q[i] = 0;
+    for (int i = da; i >= db; i--) {
+        uint32_t c = mp_mul(a[i], inv, p);
+        if (q) q[i - db] = c;
+        if (!c) continue;
+        for (int k = 0; k <= db; k++)
+            a[i - db + k] = mp_sub(a[i - db + k], mp_mul(c, b[k], p), p);
+    }
+    return mp_deg(a, da < db - 1 ? da : db - 1);
+}
+
+/* g = gcd(a, b), monic; returns its degree (a, b preserved). */
+static int mp_gcd(const uint32_t* a, int da, const uint32_t* b, int db, uint32_t* g,
+                  int cap, uint32_t p) {
+    uint32_t* x = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)(cap + 1));
+    uint32_t* y = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)(cap + 1));
+    memcpy(x, a, sizeof(uint32_t) * (size_t)(da + 1));
+    memcpy(y, b, sizeof(uint32_t) * (size_t)(db >= 0 ? db + 1 : 1));
+    int dx = mp_deg(x, da), dy = mp_deg(y, db);
+    while (dy >= 0) {
+        int dr = mp_divrem(x, dx, y, dy, NULL, p);
+        uint32_t* t = x; x = y; y = t;
+        dx = dy; dy = dr;
+    }
+    uint32_t inv = mp_inv(x[dx], p);
+    for (int i = 0; i <= dx; i++) g[i] = mp_mul(x[i], inv, p);
+    free(x); free(y);
+    return dx;
+}
+
+/* Exact quotient a / b. */
+static int mp_div_exact(const uint32_t* a, int da, const uint32_t* b, int db, uint32_t* q,
+                        uint32_t p) {
+    uint32_t* x = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)(da + 1));
+    memcpy(x, a, sizeof(uint32_t) * (size_t)(da + 1));
+    mp_divrem(x, da, b, db, q, p);
+    free(x);
+    return da - db;
+}
+
+static int mp_deriv(const uint32_t* a, int da, uint32_t* out, uint32_t p) {
+    for (int i = 1; i <= da; i++) out[i - 1] = mp_mul(a[i], (uint32_t)i % p, p);
+    return mp_deg(out, da - 1);
+}
+
+/* Yun's squarefree decomposition of the monic f (degree n < p): prof[k] =
+ * deg a_k for f = prod a_k^k (prof has n + 1 cells, zeroed here). */
+static void mp_squarefree_profile(const uint32_t* f, int n, uint32_t p, int* prof) {
+    for (int k = 0; k <= n; k++) prof[k] = 0;
+    size_t cap = (size_t)n + 2;
+    uint32_t* fp = (uint32_t*)calloc(cap, sizeof(uint32_t));
+    uint32_t* a = (uint32_t*)calloc(cap, sizeof(uint32_t));
+    uint32_t* b = (uint32_t*)calloc(cap, sizeof(uint32_t));
+    uint32_t* c = (uint32_t*)calloc(cap, sizeof(uint32_t));
+    uint32_t* dd = (uint32_t*)calloc(cap, sizeof(uint32_t));
+    uint32_t* t = (uint32_t*)calloc(cap, sizeof(uint32_t));
+    int dfp = mp_deriv(f, n, fp, p);
+    int da = mp_gcd(f, n, fp, dfp, a, n, p);
+    int db = mp_div_exact(f, n, a, da, b, p);
+    int dc = dfp >= 0 ? mp_div_exact(fp, dfp, a, da, c, p) : -1;
+    /* d = c - b' */
+    int dbp = mp_deriv(b, db, t, p);
+    int ddeg = dc > dbp ? dc : dbp;
+    for (int i = 0; i <= ddeg; i++)
+        dd[i] = mp_sub(i <= dc ? c[i] : 0, i <= dbp ? t[i] : 0, p);
+    ddeg = mp_deg(dd, ddeg);
+    for (int k = 1; db > 0 && k <= n; k++) {
+        da = ddeg >= 0 ? mp_gcd(b, db, dd, ddeg, a, n, p) : mp_gcd(b, db, b, db, a, n, p);
+        prof[k] = da;
+        int nb = mp_div_exact(b, db, a, da, t, p);
+        memcpy(b, t, sizeof(uint32_t) * (size_t)(nb + 1)); db = nb;
+        dc = ddeg >= 0 ? mp_div_exact(dd, ddeg, a, da, c, p) : -1;
+        dbp = mp_deriv(b, db, t, p);
+        ddeg = dc > dbp ? dc : dbp;
+        for (int i = 0; i <= ddeg; i++)
+            dd[i] = mp_sub(i <= dc ? c[i] : 0, i <= dbp ? t[i] : 0, p);
+        ddeg = mp_deg(dd, ddeg);
+    }
+    free(fp); free(a); free(b); free(c); free(dd); free(t);
+}
+
+/* The multiplicity profile of the solutions (see above): prof[k] (k = 1..d)
+ * the number of solutions of multiplicity k; sum_k k prof[k] = d.  Returns
+ * the number of distinct solutions, or -1 when no prime worked. */
+static int nsys_mult_profile(const int* B, int d, int nv, const MonoTab* S,
+                             GBPoly* const* G, size_t nG, uint64_t* st, int* prof) {
+    uint32_t* M = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)d * (size_t)d);
+    uint32_t* cp = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)(d + 1));
+    uint32_t* coef = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)nv);
+    int* tp = (int*)malloc(sizeof(int) * (size_t)(d + 1));
+    int best = -1, trials = 0;
+    for (int k = 0; k < 6 && trials < 2; k++) {
+        if (tc_deadline_passed()) break;
+        uint32_t p = mp_prime(k);
+        for (int v = 0; v < nv; v++) {
+            *st = *st * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+            coef[v] = (uint32_t)((*st >> 33) % (p - 1u)) + 1u;
+        }
+        if (!nsys_matrix_modp(B, d, nv, S, G, nG, p, coef, M)) continue;
+        trials++;
+        if (!mp_charpoly(M, d, p, cp)) break;
+        mp_squarefree_profile(cp, d, p, tp);
+        int distinct = 0, total = 0;
+        for (int m = 1; m <= d; m++) { distinct += tp[m]; total += m * tp[m]; }
+        if (total != d) continue;                /* cannot happen; be safe */
+        if (distinct > best) {
+            best = distinct;
+            memcpy(prof, tp, sizeof(int) * (size_t)(d + 1));
+        }
+    }
+    free(M); free(cp); free(coef); free(tp);
+    return best;
+}
+
+/* ================================================================== *
  *  Accepted solutions
  * ================================================================== */
 
@@ -1330,45 +1692,550 @@ static GBPoly** nsys_square_up(GBPoly* const* F, int nF, int n, uint64_t* st) {
     return S;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Multiple solutions: clusters of eigenvalues
+ * ------------------------------------------------------------------ *
+ *
+ * The profile (nsys_mult_profile) says how many solutions of each
+ * multiplicity there are.  An attempt then splits the computed spectrum of
+ * M_l into clusters of exactly those sizes (nsys_group) and gives each
+ * cluster ONE representative, computed from cluster MEANS: the mean of the m
+ * eigenvalues of a cluster is the trace of M_l on its invariant subspace over
+ * m, which is as well-conditioned as that subspace -- error O(eps), not the
+ * O(eps^(1/m)) of each eigenvalue or eigenvector.  The coordinates come from
+ * further generic forms l_v = l + s_v x_v: the cluster means of M_l and
+ * M_{l_v} are l(p) and l(p) + s_v x_v(p), so
+ *
+ *     x_v(p) = (mean_{M_{l_v}} - mean_{M_l}) / s_v.
+ *
+ * A real system has real matrices, a cluster of a real solution is closed
+ * under conjugation (its scatter is a symmetric pattern about l(p)), and its
+ * means are real: such a representative is real exactly.  Newton is not used
+ * on a representative -- at a singular root it converges only linearly and
+ * can drift by eps^(1/m) -- and it is accepted only when its residual
+ * verifies and the Jacobian there is singular, as at every multiple
+ * solution.  None of this depends on how the eigen solver happens to scatter
+ * a cluster, so the answer is the same with every LAPACK. */
+
+/* The profile, computed once per solve, on demand: only when a computed
+ * spectrum has a near-coincidence (a gap below 2^-7, or 2^-9 for d > 256, of
+ * the matrix scale mscale = max(spectral radius, |M_l|_F / sqrt d) -- the
+ * scatter of a cluster is relative to the matrix, not to l(p), which a form
+ * can make small), so the systems of simple solutions pay one O(d^2) scan. */
+typedef struct {
+    const int* B; int d, nvar; const MonoTab* S; GBPoly* const* G; size_t nG;
+    int state;              /* 0: not computed; 1: computed            */
+    int* prof;              /* prof[k], k = 1..maxk; NULL: all simple   */
+    int maxk;
+} NsysMult;
+
+static void nsys_mult_note(NsysMult* mc, const double* lr, const double* li, int d,
+                           double mscale) {
+    if (mc->state) return;
+    double rho = mscale;
+    for (int j = 0; j < d; j++) { double a = hypot(lr[j], li[j]); if (a > rho) rho = a; }
+    double thr = (d > 256 ? 0x1p-9 : 0x1p-7) * (rho > 0.0 ? rho : 1.0);
+    bool near = false;
+    for (int i = 0; i < d && !near; i++)
+        for (int j = i + 1; j < d; j++)
+            if (hypot(lr[i] - lr[j], li[i] - li[j]) < thr) { near = true; break; }
+    if (!near) return;
+    mc->state = 1;
+    int* prof = (int*)malloc(sizeof(int) * (size_t)(d + 1));
+    uint64_t pst = UINT64_C(0x9E3779B97F4A7C15) ^ (uint64_t)d;
+    int distinct = nsys_mult_profile(mc->B, d, mc->nvar, mc->S, mc->G, mc->nG, &pst, prof);
+    if (distinct < 0 || distinct == d) { free(prof); return; }
+    int maxk = 1;
+    for (int k = 2; k <= d; k++) if (prof[k]) maxk = k;
+    mc->prof = prof; mc->maxk = maxk;
+}
+
+/* Split the d eigenvalues lr + i li into the profile's clusters: grp[j] the
+ * cluster of eigenvalue j (-1 for a simple solution), gk[c] the size of
+ * cluster c.  Greedy from the largest multiplicity down, the tightest
+ * candidate first; each cluster must be isolated -- no other eigenvalue
+ * within 4 times its radius of its centre.  Returns the number of clusters,
+ * or -1 when one is not isolated (this spectrum cannot be split; a later
+ * attempt, or a higher precision, can). */
+static int nsys_group(const double* lr, const double* li, int d, const int* prof, int maxk,
+                      int* grp, int* gk) {
+    for (int j = 0; j < d; j++) grp[j] = -1;
+    int* nb = (int*)malloc(sizeof(int) * (size_t)maxk);
+    double* nd = (double*)malloc(sizeof(double) * (size_t)maxk);
+    int* bestset = (int*)malloc(sizeof(int) * (size_t)maxk);
+    int ng = 0;
+    for (int k = maxk; k >= 2 && ng >= 0; k--)
+        for (int rep = 0; rep < prof[k] && ng >= 0; rep++) {
+            double best_r = INFINITY;
+            for (int j = 0; j < d; j++) {
+                if (grp[j] != -1) continue;
+                int cnt = 0;
+                for (int i = 0; i < d; i++) {
+                    if (i == j || grp[i] != -1) continue;
+                    double di = hypot(lr[i] - lr[j], li[i] - li[j]);
+                    if (cnt == k - 1 && di >= nd[k - 2]) continue;
+                    int pos = cnt < k - 1 ? cnt++ : k - 2;
+                    while (pos > 0 && nd[pos - 1] > di) { nd[pos] = nd[pos - 1]; nb[pos] = nb[pos - 1]; pos--; }
+                    nd[pos] = di; nb[pos] = i;
+                }
+                if (cnt < k - 1) continue;
+                if (nd[k - 2] < best_r) {
+                    best_r = nd[k - 2];
+                    bestset[0] = j;
+                    for (int t = 0; t < k - 1; t++) bestset[t + 1] = nb[t];
+                }
+            }
+            if (!(best_r < INFINITY)) { ng = -1; break; }
+            double cr = 0.0, ci = 0.0, rad = 0.0, gap = INFINITY;
+            for (int t = 0; t < k; t++) { cr += lr[bestset[t]]; ci += li[bestset[t]]; }
+            cr /= k; ci /= k;
+            for (int t = 0; t < k; t++) {
+                double r = hypot(lr[bestset[t]] - cr, li[bestset[t]] - ci);
+                if (r > rad) rad = r;
+            }
+            for (int t = 0; t < k; t++) grp[bestset[t]] = ng;
+            for (int i = 0; i < d; i++) {
+                if (grp[i] != -1) continue;
+                double r = hypot(lr[i] - cr, li[i] - ci);
+                if (r < gap) gap = r;
+            }
+            if (!(gap > 4.0 * rad)) { ng = -1; break; }
+            gk[ng++] = k;
+        }
+    free(nb); free(nd); free(bestset);
+    return ng;
+}
+
+/* l = sum_v coef[v] x_v: M_l in double, column-major (for LAPACK). */
+static void nsys_form_d(const double* MxD, int d, int nvar, const double* coef, double* A) {
+    const size_t dd = (size_t)d * (size_t)d;
+    for (int r = 0; r < d; r++)
+        for (int c = 0; c < d; c++) {
+            double s = 0.0;
+            for (int v = 0; v < nvar; v++) s += coef[v] * MxD[(size_t)v * dd + (size_t)r * d + c];
+            A[(size_t)r + (size_t)c * d] = s;
+        }
+}
+
+/* ... and in MPFR at wp, row-major; Ml must be dd initialised cells. */
+static void nsys_form_f(mpfr_t* MxF, int d, int nvar, mpfr_t* coef, mpfr_prec_t wp, mpfr_t* Ml) {
+    const size_t dd = (size_t)d * (size_t)d;
+    mpfr_t tmp; mpfr_init2(tmp, wp);
+    for (size_t t = 0; t < dd; t++) mpfr_set_zero(Ml[t], 1);
+    for (int v = 0; v < nvar; v++)
+        for (size_t t = 0; t < dd; t++) {
+            if (mpfr_zero_p(MxF[(size_t)v * dd + t])) continue;
+            mpfr_mul(tmp, coef[v], MxF[(size_t)v * dd + t], MPFR_RNDN);
+            mpfr_add(Ml[t], Ml[t], tmp, MPFR_RNDN);
+        }
+    mpfr_clear(tmp);
+}
+
+/* A coefficient of a random form: ~30 random bits, |c| < 2^30 (see below). */
+static long nsys_form_coef(uint64_t* st) {
+    long a = nsys_rand(st), b = nsys_rand(st), c = nsys_rand(st);
+    return a * 100000000L + b * 10000L + c;
+}
+
+/* The size of the Newton correction at x, max_k |dx_k| / max(1, |x|), at
+ * wp (INFINITY at a singular Jacobian): the distance to a simple solution. */
+static double sys_newton_step(const SysP* S, int n, const ncpx* x, mpfr_prec_t wp) {
+    ncpx* f = (ncpx*)malloc(sizeof(ncpx) * (size_t)n);
+    ncpx* J = (ncpx*)malloc(sizeof(ncpx) * (size_t)n * (size_t)n);
+    double* sc = (double*)malloc(sizeof(double) * (size_t)n);
+    for (int i = 0; i < n; i++) ncpx_init(&f[i], wp);
+    for (int i = 0; i < n * n; i++) ncpx_init(&J[i], wp);
+    sys_eval(S, n, n, x, wp, f, J, sc);
+    double step = INFINITY;
+    if (cpx_solve(J, f, n, wp)) {
+        double dx = 0.0, xs = 1.0;
+        for (int k = 0; k < n; k++) {
+            double dk = hypot(mpfr_get_d(f[k].re, MPFR_RNDN), mpfr_get_d(f[k].im, MPFR_RNDN));
+            double xk = hypot(mpfr_get_d(x[k].re, MPFR_RNDN), mpfr_get_d(x[k].im, MPFR_RNDN));
+            if (dk > dx) dx = dk;
+            if (xk > xs) xs = xk;
+        }
+        step = dx / xs;
+        if (!(step == step)) step = INFINITY;
+    }
+    for (int i = 0; i < n; i++) ncpx_clear(&f[i]);
+    for (int i = 0; i < n * n; i++) ncpx_clear(&J[i]);
+    free(f); free(J); free(sc);
+    return step;
+}
+
+/* Is the Jacobian of the square system S singular at x, relative to thr?
+ * The smallest LU pivot (partial pivoting) of the scaled Jacobian against its
+ * largest entry, in double: below 2^-20 at a multiple solution represented to
+ * O(eps), O(1) at a well-conditioned regular one. */
+static bool nsys_jac_singular(const SysP* S, int n, const ncpx* x, double thr) {
+    int maxd = 0;
+    for (int i = 0; i < n; i++)
+        for (int t = 0; t < S[i].nt; t++)
+            for (int k = 0; k < n; k++)
+                if (S[i].ex[(size_t)t * n + k] > maxd) maxd = S[i].ex[(size_t)t * n + k];
+    int W = maxd + 1;
+    size_t nn = (size_t)n * (size_t)n;
+    double* buf = (double*)calloc(2 * nn + 7 * (size_t)n + 2 * (size_t)n * W, sizeof(double));
+    double *Jr = buf, *Ji = Jr + nn, *xr = Ji + nn, *xi = xr + n, *fr = xi + n, *fi = fr + n,
+           *sc = fi + n, *pwr = sc + n, *pwi = pwr + (size_t)n * W;
+    for (int k = 0; k < n; k++) {
+        xr[k] = mpfr_get_d(x[k].re, MPFR_RNDN);
+        xi[k] = mpfr_get_d(x[k].im, MPFR_RNDN);
+    }
+    sys_eval_d(S, n, xr, xi, fr, fi, Jr, Ji, sc, pwr, pwi, W);
+    /* scale-free: row i over the size of its terms, column k times
+     * max(1, |x_k|) -- the relative change of f_i per relative change of
+     * x_k, O(1) at a regular solution however large its coordinates */
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < n; k++) {
+            double ax = hypot(xr[k], xi[k]);
+            double s = (ax > 1.0 ? ax : 1.0) / (sc[i] > 0.0 ? sc[i] : 1.0);
+            Jr[i * n + k] *= s; Ji[i * n + k] *= s;
+        }
+    double big = 0.0;
+    for (size_t t = 0; t < nn; t++) { double a = hypot(Jr[t], Ji[t]); if (a > big) big = a; }
+    double small = INFINITY;
+    for (int c = 0; c < n && big > 0.0; c++) {
+        int pr = c;
+        double best = hypot(Jr[c * n + c], Ji[c * n + c]);
+        for (int r = c + 1; r < n; r++) {
+            double a = hypot(Jr[r * n + c], Ji[r * n + c]);
+            if (a > best) { best = a; pr = r; }
+        }
+        if (best < small) small = best;
+        if (!(best > 0.0)) break;
+        if (pr != c)
+            for (int k = 0; k < n; k++) {
+                double t = Jr[pr * n + k]; Jr[pr * n + k] = Jr[c * n + k]; Jr[c * n + k] = t;
+                t = Ji[pr * n + k]; Ji[pr * n + k] = Ji[c * n + k]; Ji[c * n + k] = t;
+            }
+        double p_r = Jr[c * n + c], p_i = Ji[c * n + c], den = p_r * p_r + p_i * p_i;
+        for (int r = c + 1; r < n; r++) {
+            double ar = Jr[r * n + c], ai = Ji[r * n + c];
+            double qr = (ar * p_r + ai * p_i) / den, qi = (ai * p_r - ar * p_i) / den;
+            for (int k = c; k < n; k++) {
+                double br = Jr[c * n + k], bi = Ji[c * n + k];
+                Jr[r * n + k] -= qr * br - qi * bi;
+                Ji[r * n + k] -= qr * bi + qi * br;
+            }
+        }
+    }
+    free(buf);
+    return big == 0.0 || small <= thr * big;
+}
+
+/* Do the solutions of a homotopy look like a scattered multiple solution?
+ * The homotopies accept their endpoints as distinct when they are farther
+ * apart than same_tol, but the endpoints of an m-fold solution scatter by
+ * about tol^(1/m) -- 1e-4 for a triple root -- and would be accepted as m
+ * simple ones.  Two endpoints within 2^-10 of each other (relative), or
+ * within 2^-4 with both Jacobians singular to 2^-16 (a cluster's Jacobian
+ * vanishes like its scatter^(m-1)), leave distinctness unproven: the
+ * certified Groebner engine then decides, and counts multiplicities.  A
+ * lone ill-conditioned simple solution is not suspect. */
+static bool nsys_suspect_multiple(const SolSet* s, const SysP* Ssq, int nvar) {
+    char* sing = (char*)calloc((size_t)(s->n ? s->n : 1), 1);   /* 0 ?, 1 no, 2 yes */
+    bool suspect = false;
+    for (int a = 0; a < s->n && !suspect; a++) {
+        const ncpx* x = s->x + (size_t)a * nvar;
+        for (int b = a + 1; b < s->n && !suspect; b++) {
+            const ncpx* y = s->x + (size_t)b * nvar;
+            double worst = 0.0;
+            for (int i = 0; i < nvar; i++) {
+                double dr = mpfr_get_d(x[i].re, MPFR_RNDN) - mpfr_get_d(y[i].re, MPFR_RNDN);
+                double di = mpfr_get_d(x[i].im, MPFR_RNDN) - mpfr_get_d(y[i].im, MPFR_RNDN);
+                double sy = hypot(mpfr_get_d(y[i].re, MPFR_RNDN), mpfr_get_d(y[i].im, MPFR_RNDN));
+                double rel = hypot(dr, di) / (sy > 1.0 ? sy : 1.0);
+                if (rel > worst) worst = rel;
+            }
+            if (worst < 0x1p-10) { suspect = true; break; }
+            if (worst >= 0x1p-4) continue;
+            if (!sing[a]) sing[a] = nsys_jac_singular(Ssq, nvar, x, 0x1p-16) ? 2 : 1;
+            if (sing[a] != 2) continue;
+            if (!sing[b]) sing[b] = nsys_jac_singular(Ssq, nvar, y, 0x1p-16) ? 2 : 1;
+            if (sing[b] == 2) suspect = true;
+        }
+    }
+    free(sing);
+    return suspect;
+}
+
+/* The representatives of the ng clusters (see above).  lamr/lami: the
+ * spectrum of M_l in double (grouping); ev_re/ev_im: the same at wp on the
+ * MPFR path (NULL on the LAPACK path); rx: the eigenvector read-outs (d x
+ * nvar, re/im interleaved), whose cluster centroids locate each cluster in
+ * the spectra of the M_{l_v}.  rep: ng x nvar cells at wp; gok[c] = 1 when
+ * cluster c was found isolated in every spectrum. */
+static void nsys_cluster_reps(const double* MxD, mpfr_t* MxF, int d, int nvar, mpfr_prec_t wp,
+                              const long* cform, uint64_t* st,
+                              const double* lamr, const double* lami,
+                              mpfr_t* ev_re, mpfr_t* ev_im,
+                              const int* grp, const int* gk, int ng, const double* rx,
+                              ncpx* rep, char* gok) {
+    const bool use_lapack = (MxD != NULL);
+    const size_t dd = (size_t)d * (size_t)d;
+    /* the clusters in M_l: mean (at wp), radius, real?, read-out centroid */
+    ncpx* lbar = (ncpx*)malloc(sizeof(ncpx) * (size_t)ng);
+    double* lbd = (double*)malloc(sizeof(double) * 2 * (size_t)ng);  /* mean, double */
+    double* cen = (double*)calloc(2 * (size_t)ng * (size_t)nvar, sizeof(double));
+    double* rad = (double*)calloc((size_t)ng, sizeof(double));
+    char* real = (char*)malloc((size_t)ng);
+    int* mem = (int*)malloc(sizeof(int) * (size_t)d);   /* selected indices */
+    ncpx acc, t1; ncpx_init(&acc, wp); ncpx_init(&t1, wp);
+    for (int g = 0; g < ng; g++) {
+        gok[g] = 1;
+        ncpx_init(&lbar[g], wp);
+        ncpx_set_d(&lbar[g], 0.0, 0.0);
+        for (int j = 0; j < d; j++) {
+            if (grp[j] != g) continue;
+            if (use_lapack) ncpx_set_d(&t1, lamr[j], lami[j]);
+            else { mpfr_set(t1.re, ev_re[j], MPFR_RNDN); mpfr_set(t1.im, ev_im[j], MPFR_RNDN); }
+            ncpx_add(&lbar[g], &lbar[g], &t1);
+            for (int v = 0; v < nvar; v++) {
+                cen[2 * ((size_t)g * nvar + v)] += rx[2 * ((size_t)j * nvar + v)] / gk[g];
+                cen[2 * ((size_t)g * nvar + v) + 1] += rx[2 * ((size_t)j * nvar + v) + 1] / gk[g];
+            }
+        }
+        mpfr_div_si(lbar[g].re, lbar[g].re, gk[g], MPFR_RNDN);
+        mpfr_div_si(lbar[g].im, lbar[g].im, gk[g], MPFR_RNDN);
+        lbd[2 * g] = mpfr_get_d(lbar[g].re, MPFR_RNDN);
+        lbd[2 * g + 1] = mpfr_get_d(lbar[g].im, MPFR_RNDN);
+        for (int j = 0; j < d; j++) {
+            if (grp[j] != g) continue;
+            double r = hypot(lamr[j] - lbd[2 * g], lami[j] - lbd[2 * g + 1]);
+            if (r > rad[g]) rad[g] = r;
+        }
+        /* a real solution: its cluster straddles the real axis */
+        real[g] = fabs(lbd[2 * g + 1]) <= rad[g];
+        if (real[g]) { mpfr_set_zero(lbar[g].im, 1); lbd[2 * g + 1] = 0.0; }
+    }
+
+    double* coefd = (double*)malloc(sizeof(double) * (size_t)nvar);
+    double* A = NULL; double* wr = NULL; double* wi = NULL;
+    mpfr_t* coeff = NULL; mpfr_t* Ml = NULL; mpfr_t *er = NULL, *ei = NULL;
+    mpfr_t s_eff; mpfr_init2(s_eff, wp);
+    if (use_lapack) {
+        A = (double*)malloc(sizeof(double) * dd);
+        wr = (double*)malloc(sizeof(double) * (size_t)d);
+        wi = (double*)malloc(sizeof(double) * (size_t)d);
+    } else {
+        coeff = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)nvar);
+        for (int v = 0; v < nvar; v++) mpfr_init2(coeff[v], wp);
+        Ml = (mpfr_t*)malloc(sizeof(mpfr_t) * dd);
+        for (size_t t = 0; t < dd; t++) mpfr_init2(Ml[t], wp);
+        er = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)d);
+        ei = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)d);
+        for (int j = 0; j < d; j++) { mpfr_init2(er[j], wp); mpfr_init2(ei[j], wp); }
+    }
+    double* mr = (double*)malloc(sizeof(double) * 2 * (size_t)d);   /* spectrum, double */
+    double* mi = mr + d;
+    char* done = (char*)malloc((size_t)ng);
+    for (int v = 0; v < nvar; v++) {
+        for (int g = 0; g < ng; g++) done[g] = 0;
+        /* pass 0: M_{x_v} itself, x_v(p) its cluster mean -- unless points
+         * share x_v, when its cluster is not isolated; pass 1 then uses the
+         * generic l_v = l + s_v x_v for the clusters still open. */
+        for (int pass = 0; pass < 2; pass++) {
+            bool open = false;
+            for (int g = 0; g < ng; g++) if (gok[g] && !done[g]) open = true;
+            if (!open) break;
+            long sl = pass ? nsys_form_coef(st) : 0;
+            double sd = 1.0;
+            bool ok;
+            if (use_lapack) {
+                for (int u = 0; u < nvar; u++) coefd[u] = pass ? (double)cform[u] * 1e-9 : 0.0;
+                if (pass) {
+                    double old = coefd[v];
+                    coefd[v] = old + (double)sl * 1e-9;
+                    sd = coefd[v] - old;           /* exactly the shift used */
+                } else coefd[v] = 1.0;
+                mpfr_set_d(s_eff, sd, MPFR_RNDN);
+                nsys_form_d(MxD, d, nvar, coefd, A);
+                ok = mat_lapack_dgeev_values(d, A, d, wr, wi) == 0;
+                for (int j = 0; ok && j < d; j++) { mr[j] = wr[j]; mi[j] = wi[j]; }
+            } else {
+                for (int u = 0; u < nvar; u++) {
+                    if (pass) {
+                        mpfr_set_si(coeff[u], cform[u], MPFR_RNDN);
+                        mpfr_div_ui(coeff[u], coeff[u], 1000000000UL, MPFR_RNDN);
+                    } else mpfr_set_zero(coeff[u], 1);
+                }
+                if (pass) {
+                    mpfr_set_si(s_eff, sl, MPFR_RNDN);
+                    mpfr_div_ui(s_eff, s_eff, 1000000000UL, MPFR_RNDN);
+                    mpfr_add(coeff[v], coeff[v], s_eff, MPFR_RNDN);
+                } else {
+                    mpfr_set_ui(s_eff, 1, MPFR_RNDN);
+                    mpfr_set_ui(coeff[v], 1, MPFR_RNDN);
+                }
+                nsys_form_f(MxF, d, nvar, coeff, wp, Ml);
+                ok = eigen_all_eigenvalues_real_mpfr(Ml, (size_t)d, wp, er, ei) == 0;
+                for (int j = 0; ok && j < d; j++) {
+                    mr[j] = mpfr_get_d(er[j], MPFR_RNDN);
+                    mi[j] = mpfr_get_d(ei[j], MPFR_RNDN);
+                }
+                sd = mpfr_get_d(s_eff, MPFR_RNDN);
+            }
+            for (int g = 0; g < ng; g++) {
+                if (!gok[g] || done[g]) continue;
+                if (!ok) { if (pass) gok[g] = 0; continue; }
+                const int k = gk[g];
+                /* the cluster predicted from the read-outs */
+                double zr = sd * cen[2 * ((size_t)g * nvar + v)];
+                double zi = sd * cen[2 * ((size_t)g * nvar + v) + 1];
+                if (pass) { zr += lbd[2 * g]; zi += lbd[2 * g + 1]; }
+                if (real[g]) zi = 0.0;
+                int cnt = 0;
+                for (int j = 0; j < d; j++) {  /* the k nearest, by insertion */
+                    double dj = hypot(mr[j] - zr, mi[j] - zi);
+                    if (cnt == k && dj >= hypot(mr[mem[k - 1]] - zr, mi[mem[k - 1]] - zi)) continue;
+                    int pos = cnt < k ? cnt++ : k - 1;
+                    while (pos > 0 && hypot(mr[mem[pos - 1]] - zr, mi[mem[pos - 1]] - zi) > dj) {
+                        mem[pos] = mem[pos - 1]; pos--;
+                    }
+                    mem[pos] = j;
+                }
+                if (cnt < k) { if (pass) gok[g] = 0; continue; }
+                double cr = 0.0, ci = 0.0, rr = 0.0, gap = INFINITY;
+                for (int t = 0; t < k; t++) { cr += mr[mem[t]]; ci += mi[mem[t]]; }
+                cr /= k; ci /= k;
+                for (int t = 0; t < k; t++) {
+                    double r = hypot(mr[mem[t]] - cr, mi[mem[t]] - ci);
+                    if (r > rr) rr = r;
+                }
+                for (int j = 0; j < d; j++) {
+                    bool sel = false;
+                    for (int t = 0; t < k && !sel; t++) if (mem[t] == j) sel = true;
+                    if (sel) continue;
+                    double r = hypot(mr[j] - cr, mi[j] - ci);
+                    if (r < gap) gap = r;
+                }
+                if (!(gap > 4.0 * rr)) { if (pass) gok[g] = 0; continue; }
+                ncpx_set_d(&acc, 0.0, 0.0);
+                for (int t = 0; t < k; t++) {
+                    if (use_lapack) ncpx_set_d(&t1, mr[mem[t]], mi[mem[t]]);
+                    else { mpfr_set(t1.re, er[mem[t]], MPFR_RNDN); mpfr_set(t1.im, ei[mem[t]], MPFR_RNDN); }
+                    ncpx_add(&acc, &acc, &t1);
+                }
+                mpfr_div_si(acc.re, acc.re, k, MPFR_RNDN);
+                mpfr_div_si(acc.im, acc.im, k, MPFR_RNDN);
+                if (real[g]) mpfr_set_zero(acc.im, 1);
+                ncpx* x = rep + (size_t)g * nvar + v;
+                if (pass) {
+                    ncpx_sub(x, &acc, &lbar[g]);
+                    mpfr_div(x->re, x->re, s_eff, MPFR_RNDN);
+                    mpfr_div(x->im, x->im, s_eff, MPFR_RNDN);
+                } else ncpx_set(x, &acc);
+                done[g] = 1;
+            }
+        }
+    }
+    free(done);
+    free(mr);
+    mpfr_clear(s_eff);
+    free(coefd); free(A); free(wr); free(wi);
+    if (coeff) { for (int v = 0; v < nvar; v++) mpfr_clear(coeff[v]); free(coeff); }
+    if (Ml) { for (size_t t = 0; t < dd; t++) mpfr_clear(Ml[t]); free(Ml); }
+    if (er) {
+        for (int j = 0; j < d; j++) { mpfr_clear(er[j]); mpfr_clear(ei[j]); }
+        free(er); free(ei);
+    }
+    for (int g = 0; g < ng; g++) ncpx_clear(&lbar[g]);
+    ncpx_clear(&acc); ncpx_clear(&t1);
+    free(lbar); free(lbd); free(cen); free(rad); free(real); free(mem);
+}
+
+/* x(p_k) read off eigenvector k: x_i = (M_{x_i} v_k)[j*] / v_k[j*], j* its
+ * largest component; into coord (at wp) and xdr/xdi (double). */
+static void nsys_readout(const double* MxD, mpfr_t* MxF, const double* Vd,
+                         mpfr_t* V_re, mpfr_t* V_im, int d, int nvar, int k, mpfr_prec_t wp,
+                         ncpx* vk, ncpx* coord, double* xdr, double* xdi) {
+    const size_t dd = (size_t)d * (size_t)d;
+    if (MxD) {
+        const double* v = Vd + 2 * (size_t)k * d;
+        int jstar = 0; double best = -1.0;
+        for (int j = 0; j < d; j++) {
+            double m = hypot(v[2 * j], v[2 * j + 1]);
+            if (m > best) { best = m; jstar = j; }
+        }
+        double pr = v[2 * jstar], pi = v[2 * jstar + 1], den = pr * pr + pi * pi;
+        for (int i = 0; i < nvar; i++) {
+            const double* row = MxD + (size_t)i * dd + (size_t)jstar * d;
+            double nr = 0.0, ni = 0.0;
+            for (int m = 0; m < d; m++) { nr += row[m] * v[2 * m]; ni += row[m] * v[2 * m + 1]; }
+            xdr[i] = (nr * pr + ni * pi) / den;
+            xdi[i] = (ni * pr - nr * pi) / den;
+            mpfr_set_d(coord[i].re, xdr[i], MPFR_RNDN);
+            mpfr_set_d(coord[i].im, xdi[i], MPFR_RNDN);
+        }
+        return;
+    }
+    int jstar = 0;
+    mpfr_t bestm, mag; mpfr_init2(bestm, wp); mpfr_init2(mag, wp);
+    ncpx prod, num; ncpx_init(&prod, wp); ncpx_init(&num, wp);
+    mpfr_set_si(bestm, -1, MPFR_RNDN);
+    for (int j = 0; j < d; j++) {
+        mpfr_set(vk[j].re, V_re[(size_t)k * d + j], MPFR_RNDN);
+        mpfr_set(vk[j].im, V_im[(size_t)k * d + j], MPFR_RNDN);
+        mpfr_hypot(mag, vk[j].re, vk[j].im, MPFR_RNDN);
+        if (mpfr_cmp(mag, bestm) > 0) { mpfr_set(bestm, mag, MPFR_RNDN); jstar = j; }
+    }
+    for (int i = 0; i < nvar; i++) {
+        mpfr_set_zero(num.re, 1); mpfr_set_zero(num.im, 1);
+        const mpfr_t* Mi = MxF + (size_t)i * dd;
+        for (int m = 0; m < d; m++) {
+            mpfr_mul(prod.re, Mi[(size_t)jstar * d + m], vk[m].re, MPFR_RNDN);
+            mpfr_mul(prod.im, Mi[(size_t)jstar * d + m], vk[m].im, MPFR_RNDN);
+            mpfr_add(num.re, num.re, prod.re, MPFR_RNDN);
+            mpfr_add(num.im, num.im, prod.im, MPFR_RNDN);
+        }
+        ncpx_div(&coord[i], &num, &vk[jstar], wp);
+        xdr[i] = mpfr_get_d(coord[i].re, MPFR_RNDN);
+        xdi[i] = mpfr_get_d(coord[i].im, MPFR_RNDN);
+    }
+    mpfr_clear(bestm); mpfr_clear(mag);
+    ncpx_clear(&prod); ncpx_clear(&num);
+}
+
 /* One eigenvalue attempt with a fresh random linear form l: eigenvectors of
  * M_l (LAPACK in double when MxD is given, else MPFR at wp from MxF), the
  * coordinates read off them, Newton polish on Ssq (square, n = nvar), and
- * verification by the relative residual on Sfull (nfull equations).  Within
- * the attempt two candidates on one point are a multiple solution when their
- * eigenvalues cluster (else a solution was lost to a neighbour); the
- * distinct points are then merged into acc, a known point keeping the larger
+ * verification by the relative residual on Sfull (nfull equations).  When
+ * the profile (mc) has multiple solutions, the spectrum is first split into
+ * clusters, each giving one representative of its multiplicity (see above);
+ * the rest are simple, and two of their candidates on one point mean a
+ * solution was lost to a neighbour.  Without a profile two candidates on one
+ * point whose eigenvalues cluster count as a multiple solution.  The
+ * distinct points are merged into acc, a known point keeping the larger
  * multiplicity.  Returns the progress made (new points plus multiplicity
  * gained), -1 when the eigen solver failed, -2 on timeout. */
 static int nsys_attempt(const double* MxD, mpfr_t* MxF, int d, int nvar,
                         mpfr_prec_t wp, uint64_t* st, const SysP* Ssq,
                         const SysP* Sfull, int nfull, int verify,
-                        long target_bits, SolSet* acc) {
+                        long target_bits, NsysMult* mc, SolSet* acc) {
     const bool use_lapack = (MxD != NULL);
     long* cform = (long*)malloc(sizeof(long) * (size_t)nvar);
     /* Coefficients with ~30 random bits: small integers make l(p) = l(q) for
      * distinct solutions of a structured system (Katsura, cyclic) far too
      * likely, and a repeated eigenvalue of M_l has no reliable eigenvectors. */
-    for (int i = 0; i < nvar; i++) {
-        long a = nsys_rand(st), b = nsys_rand(st), c = nsys_rand(st);
-        cform[i] = a * 100000000L + b * 10000L + c;   /* |cform| < 2^30 */
-    }
+    for (int i = 0; i < nvar; i++) cform[i] = nsys_form_coef(st);   /* |cform| < 2^30 */
     const size_t dd = (size_t)d * (size_t)d;
     double* Vd = NULL;          /* lapack: eigenvector k = Vd[2(k d + j)..] */
     double* wr = NULL; double* wi = NULL;
     mpfr_t *ev_re = NULL, *ev_im = NULL, *V_re = NULL, *V_im = NULL;
     int est = -1;
+    double mfro = 0.0;          /* |M_l|_F^2 */
     if (use_lapack) {
         double* A = (double*)malloc(sizeof(double) * dd);
+        double* coefd = (double*)malloc(sizeof(double) * (size_t)nvar);
         wr = (double*)malloc(sizeof(double) * (size_t)d);
         wi = (double*)malloc(sizeof(double) * (size_t)d);
         double* VR = (double*)malloc(sizeof(double) * dd);
-        for (int r = 0; r < d; r++)
-            for (int c = 0; c < d; c++) {
-                double s = 0.0;
-                for (int v = 0; v < nvar; v++)
-                    s += ((double)cform[v] * 1e-9) * MxD[(size_t)v * dd + (size_t)r * d + c];
-                A[(size_t)r + (size_t)c * d] = s;        /* column-major */
-            }
+        for (int v = 0; v < nvar; v++) coefd[v] = (double)cform[v] * 1e-9;
+        nsys_form_d(MxD, d, nvar, coefd, A);
+        free(coefd);
+        for (size_t t = 0; t < dd; t++) mfro += A[t] * A[t];
         if (mat_lapack_dgeev(d, A, d, wr, wi, VR, d) == 0) {
             est = 0;
             Vd = (double*)malloc(sizeof(double) * 2 * dd);
@@ -1397,18 +2264,17 @@ static int nsys_attempt(const double* MxD, mpfr_t* MxF, int d, int nvar,
         free(A); free(VR);
     } else {
         mpfr_t* Ml = (mpfr_t*)malloc(sizeof(mpfr_t) * dd);
-        mpfr_t cf, tmp; mpfr_init2(cf, wp); mpfr_init2(tmp, wp);
-        for (size_t t = 0; t < dd; t++) { mpfr_init2(Ml[t], wp); mpfr_set_zero(Ml[t], 1); }
+        mpfr_t* coeff = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)nvar);
+        for (size_t t = 0; t < dd; t++) mpfr_init2(Ml[t], wp);
         for (int v = 0; v < nvar; v++) {
-            mpfr_set_si(cf, cform[v], MPFR_RNDN);
-            mpfr_div_ui(cf, cf, 1000000000UL, MPFR_RNDN);
-            for (size_t t = 0; t < dd; t++) {
-                if (mpfr_zero_p(MxF[(size_t)v * dd + t])) continue;
-                mpfr_mul(tmp, cf, MxF[(size_t)v * dd + t], MPFR_RNDN);
-                mpfr_add(Ml[t], Ml[t], tmp, MPFR_RNDN);
-            }
+            mpfr_init2(coeff[v], wp);
+            mpfr_set_si(coeff[v], cform[v], MPFR_RNDN);
+            mpfr_div_ui(coeff[v], coeff[v], 1000000000UL, MPFR_RNDN);
         }
-        mpfr_clear(cf); mpfr_clear(tmp);
+        nsys_form_f(MxF, d, nvar, coeff, wp, Ml);
+        for (size_t t = 0; t < dd; t++) { double a = mpfr_get_d(Ml[t], MPFR_RNDN); mfro += a * a; }
+        for (int v = 0; v < nvar; v++) mpfr_clear(coeff[v]);
+        free(coeff);
         ev_re = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)d);
         ev_im = (mpfr_t*)malloc(sizeof(mpfr_t) * (size_t)d);
         V_re  = (mpfr_t*)malloc(sizeof(mpfr_t) * dd);
@@ -1419,8 +2285,8 @@ static int nsys_attempt(const double* MxD, mpfr_t* MxF, int d, int nvar,
         for (size_t t = 0; t < dd; t++) mpfr_clear(Ml[t]);
         free(Ml);
     }
-    free(cform);
     if (est != 0) {
+        free(cform);
         free(Vd); free(wr); free(wi);
         if (ev_re) {
             for (int i = 0; i < d; i++) { mpfr_clear(ev_re[i]); mpfr_clear(ev_im[i]); }
@@ -1432,6 +2298,21 @@ static int nsys_attempt(const double* MxD, mpfr_t* MxF, int d, int nvar,
 
     double tol = pow(2.0, -0.5 * (double)target_bits);   /* relative residual */
     double same_tol = 4.0 * tol;                          /* duplicate point  */
+    /* Within an MPFR attempt every candidate is polished at wp, so two of
+     * them on one simple solution agree to ~2^-wp: two simple solutions
+     * closer than same_tol (1e-10 apart, say) stay apart at 2^-(wp/2). */
+    double loc_tol = same_tol;
+    if (!use_lapack) { double t2 = 4.0 * pow(2.0, -0.5 * (double)wp); if (t2 < loc_tol) loc_tol = t2; }
+
+    /* the spectrum in double, for the profile trigger and the clusters */
+    double* lamr = (double*)malloc(sizeof(double) * 2 * (size_t)d);
+    double* lami = lamr + d;
+    for (int k = 0; k < d; k++) {
+        lamr[k] = use_lapack ? wr[k] : mpfr_get_d(ev_re[k], MPFR_RNDN);
+        lami[k] = use_lapack ? wi[k] : mpfr_get_d(ev_im[k], MPFR_RNDN);
+    }
+    nsys_mult_note(mc, lamr, lami, d, sqrt(mfro / (double)d));
+    const bool profiled = mc->state == 1;
 
     /* this attempt's distinct points, their eigenvalues and multiplicities */
     SolSet loc; memset(&loc, 0, sizeof loc); loc.nvar = nvar;
@@ -1443,58 +2324,61 @@ static int nsys_attempt(const double* MxD, mpfr_t* MxF, int d, int nvar,
     if (!use_lapack) for (int t = 0; t < d; t++) ncpx_init(&vk[t], wp);
     ncpx* coord = (ncpx*)malloc(sizeof(ncpx) * (size_t)nvar);
     for (int i = 0; i < nvar; i++) ncpx_init(&coord[i], wp);
-    ncpx prod, pivot, num;
-    ncpx_init(&prod, wp); ncpx_init(&pivot, wp); ncpx_init(&num, wp);
-    mpfr_t bestm, mag; mpfr_init2(bestm, wp); mpfr_init2(mag, wp);
     double* xdr = (double*)malloc(sizeof(double) * 2 * (size_t)nvar);
     double* xdi = xdr + nvar;
     double* fsc = (double*)malloc(sizeof(double) * (size_t)(nfull ? nfull : 1));
     ncpx* fv = (ncpx*)malloc(sizeof(ncpx) * (size_t)(nfull ? nfull : 1));
     for (int i = 0; i < nfull; i++) ncpx_init(&fv[i], wp);
 
-    for (int k = 0; k < d; k++) {
-        if ((k & 15) == 0 && tc_deadline_passed()) { timed_out = 1; break; }
-        /* x_i(p_k) = (M_{x_i} v_k)[j*] / v_k[j*], j* the largest component */
-        if (use_lapack) {
-            const double* v = Vd + 2 * (size_t)k * d;
-            int jstar = 0; double best = -1.0;
-            for (int j = 0; j < d; j++) {
-                double m = hypot(v[2 * j], v[2 * j + 1]);
-                if (m > best) { best = m; jstar = j; }
-            }
-            double pr = v[2 * jstar], pi = v[2 * jstar + 1], den = pr * pr + pi * pi;
-            for (int i = 0; i < nvar; i++) {
-                const double* row = MxD + (size_t)i * dd + (size_t)jstar * d;
-                double nr = 0.0, ni = 0.0;
-                for (int m = 0; m < d; m++) { nr += row[m] * v[2 * m]; ni += row[m] * v[2 * m + 1]; }
-                xdr[i] = (nr * pr + ni * pi) / den;
-                xdi[i] = (ni * pr - nr * pi) / den;
-                mpfr_set_d(coord[i].re, xdr[i], MPFR_RNDN);
-                mpfr_set_d(coord[i].im, xdi[i], MPFR_RNDN);
-            }
-        } else {
-            int jstar = 0;
-            mpfr_set_si(bestm, -1, MPFR_RNDN);
-            for (int j = 0; j < d; j++) {
-                mpfr_set(vk[j].re, V_re[(size_t)k * d + j], MPFR_RNDN);
-                mpfr_set(vk[j].im, V_im[(size_t)k * d + j], MPFR_RNDN);
-                mpfr_hypot(mag, vk[j].re, vk[j].im, MPFR_RNDN);
-                if (mpfr_cmp(mag, bestm) > 0) { mpfr_set(bestm, mag, MPFR_RNDN); jstar = j; }
-            }
-            mpfr_set(pivot.re, vk[jstar].re, MPFR_RNDN);
-            mpfr_set(pivot.im, vk[jstar].im, MPFR_RNDN);
-            for (int i = 0; i < nvar; i++) {
-                mpfr_set_zero(num.re, 1); mpfr_set_zero(num.im, 1);
-                const mpfr_t* Mi = MxF + (size_t)i * dd;
-                for (int m = 0; m < d; m++) {
-                    mpfr_mul(prod.re, Mi[(size_t)jstar * d + m], vk[m].re, MPFR_RNDN);
-                    mpfr_mul(prod.im, Mi[(size_t)jstar * d + m], vk[m].im, MPFR_RNDN);
-                    mpfr_add(num.re, num.re, prod.re, MPFR_RNDN);
-                    mpfr_add(num.im, num.im, prod.im, MPFR_RNDN);
+    /* Multiple solutions: the clusters and their representatives.  A double
+     * representative is good to O(eps) only, so for a higher target the
+     * clusters are left to the MPFR attempts (skip_all: members ignored). */
+    int* grp = NULL;
+    bool skip_clusters = false;
+    if (mc->prof) {
+        grp = (int*)malloc(sizeof(int) * (size_t)d);
+        int* gk = (int*)malloc(sizeof(int) * (size_t)d);
+        int ng = nsys_group(lamr, lami, d, mc->prof, mc->maxk, grp, gk);
+        if (ng < 0) skip_clusters = true;          /* nothing is known simple */
+        else if (ng > 0 && !(use_lapack && target_bits > 53)) {
+            double* rx = (double*)calloc(2 * (size_t)d * (size_t)nvar, sizeof(double));
+            for (int k = 0; k < d; k++) {
+                if (grp[k] < 0) continue;
+                nsys_readout(MxD, MxF, Vd, V_re, V_im, d, nvar, k, wp, vk, coord, xdr, xdi);
+                for (int i = 0; i < nvar; i++) {
+                    rx[2 * ((size_t)k * nvar + i)] = xdr[i];
+                    rx[2 * ((size_t)k * nvar + i) + 1] = xdi[i];
                 }
-                ncpx_div(&coord[i], &num, &pivot, wp);
             }
+            ncpx* rep = (ncpx*)malloc(sizeof(ncpx) * (size_t)ng * (size_t)nvar);
+            for (size_t t = 0; t < (size_t)ng * nvar; t++) ncpx_init(&rep[t], wp);
+            char* gok = (char*)malloc((size_t)ng);
+            nsys_cluster_reps(MxD, MxF, d, nvar, wp, cform, st, lamr, lami, ev_re, ev_im,
+                              grp, gk, ng, rx, rep, gok);
+            for (int g = 0; g < ng; g++) {
+                if (!gok[g]) continue;
+                const ncpx* x = rep + (size_t)g * nvar;
+                sys_eval(Sfull, nfull, nvar, x, wp, fv, NULL, fsc);
+                double rr = sys_relres(fv, fsc, nfull);
+                if (verify && !(rr <= tol)) continue;
+                if (!nsys_jac_singular(Ssq, nvar, x, 0x1p-20)) continue;
+                if (solset_find(&loc, x, loc_tol) >= 0) continue;
+                int s = solset_add(&loc, x, gk[g], wp);
+                double sr = 0.0, si = 0.0;
+                for (int k = 0; k < d; k++)
+                    if (grp[k] == g) { sr += lamr[k]; si += lami[k]; }
+                lre[s] = sr / gk[g]; lim[s] = si / gk[g];
+            }
+            for (size_t t = 0; t < (size_t)ng * nvar; t++) ncpx_clear(&rep[t]);
+            free(rep); free(gok); free(rx);
         }
+        free(gk);
+    }
+
+    for (int k = 0; k < d && !skip_clusters; k++) {
+        if ((k & 15) == 0 && tc_deadline_passed()) { timed_out = 1; break; }
+        if (grp && grp[k] >= 0) continue;          /* a cluster member */
+        nsys_readout(MxD, MxF, Vd, V_re, V_im, d, nvar, k, wp, vk, coord, xdr, xdi);
 
         /* Polish on the (squared-up) original equations, then verify: the
          * relative residual (the size of f against the terms it cancels). */
@@ -1519,25 +2403,44 @@ static int nsys_attempt(const double* MxD, mpfr_t* MxF, int d, int nvar,
             if (rf > rr) rr = rf;
         }
         bool pass = !verify || rr <= tol;
+        /* Once the profile has taken the clusters every candidate left is
+         * a simple solution, and a simple solution is not accepted on its
+         * residual alone: a seed between two close solutions (on the
+         * bisector of a pair 1e-10 apart, where Newton never settles) has
+         * a residual near their product of distances, far below tol.  The
+         * Newton correction there must be negligible too. */
+        if (pass && verify && profiled &&
+            !(sys_newton_step(Ssq, nvar, coord, wp) <= pow(2.0, -0.75 * (double)target_bits)))
+            pass = false;
         if (!pass) continue;
 
-        double lr = use_lapack ? wr[k] : mpfr_get_d(ev_re[k], MPFR_RNDN);
-        double li = use_lapack ? wi[k] : mpfr_get_d(ev_im[k], MPFR_RNDN);
-        int dup = solset_find(&loc, coord, same_tol);
+        double lr = lamr[k], li = lami[k];
+        int dup = solset_find(&loc, coord, loc_tol);
         if (dup >= 0) {
-            /* A multiple solution: its eigenvalues cluster.  Two
-             * well-separated eigenvalues on one point: a solution lost. */
+            /* Without a profile: a multiple solution, its eigenvalues
+             * clustering.  Two well-separated eigenvalues on one point, or
+             * any two once the profile has taken the clusters: a solution
+             * lost to a neighbour. */
             double dl = hypot(lr - lre[dup], li - lim[dup]);
             double sl = hypot(lr, li);
-            if (dl <= 0x1p-16 * (1.0 + sl)) { loc.mult[dup]++; loc.total++; }
+            if (!profiled && dl <= 0x1p-16 * (1.0 + sl)) { loc.mult[dup]++; loc.total++; }
             continue;
         }
         int s = solset_add(&loc, coord, 1, wp);
         lre[s] = lr; lim[s] = li;
     }
 
-    /* merge into acc */
+    /* merge into acc -- or, when this attempt alone accounts for every
+     * eigenvalue and acc does not, replace it: acc may hold an earlier,
+     * coarser attempt's merger of two close solutions. */
     int progress = 0;
+    if (loc.total == d && acc->total != d) {
+        progress = d - acc->total;
+        if (progress <= 0) progress = 1;
+        solset_clear(acc);
+        *acc = loc;
+        memset(&loc, 0, sizeof loc); loc.nvar = nvar;
+    }
     for (int s = 0; s < loc.n; s++) {
         const ncpx* x = loc.x + (size_t)s * nvar;
         int g = solset_find(acc, x, same_tol);
@@ -1549,17 +2452,15 @@ static int nsys_attempt(const double* MxD, mpfr_t* MxF, int d, int nvar,
         }
     }
     solset_clear(&loc);
-    free(lre); free(lim);
+    free(lre); free(lim); free(lamr); free(grp); free(cform);
 
     for (int i = 0; i < nfull; i++) ncpx_clear(&fv[i]);
     free(fv); free(fsc);
-    mpfr_clear(bestm); mpfr_clear(mag);
     free(xdr);
     if (!use_lapack) for (int t = 0; t < d; t++) ncpx_clear(&vk[t]);
     free(vk);
     for (int i = 0; i < nvar; i++) ncpx_clear(&coord[i]);
     free(coord);
-    ncpx_clear(&prod); ncpx_clear(&pivot); ncpx_clear(&num);
     free(Vd); free(wr); free(wi);
     if (ev_re) {
         for (int i = 0; i < d; i++) { mpfr_clear(ev_re[i]); mpfr_clear(ev_im[i]); }
@@ -1730,6 +2631,7 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
     double* MxD = NULL;
     mpfr_t* MxF = NULL;
     MonoTab Stab; memset(&Stab, 0, sizeof Stab);
+    NsysMult mc; memset(&mc, 0, sizeof mc);
 
     abort_protect_push();
 
@@ -1759,7 +2661,8 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
         if (fits) {
             int r = nsys_homotopy(F, nF, Ssq, Bc, &st, same_tol, &acc);
             if (r < 0) timed_out = true;
-            else if (r == 1 && (target_bits <= 53 || nsys_refine_all(&acc, Ssq, nvar, wp, target_bits))) {
+            else if (r == 1 && !nsys_suspect_multiple(&acc, Ssq, nvar) &&
+                     (target_bits <= 53 || nsys_refine_all(&acc, Ssq, nvar, wp, target_bits))) {
                 have = true; d = (int)Bc;
             } else {
                 solset_clear(&acc);
@@ -1789,7 +2692,8 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
             }
             for (int i = 0; i < nvar; i++) ncpx_clear(&coord[i]);
             free(coord);
-            if (target_bits <= 53 || nsys_refine_all(&acc, Ssq, nvar, wp, target_bits)) {
+            if (!nsys_suspect_multiple(&acc, Ssq, nvar) &&
+                (target_bits <= 53 || nsys_refine_all(&acc, Ssq, nvar, wp, target_bits))) {
                 have = true; d = nr;
             } else {
                 solset_clear(&acc);
@@ -1846,10 +2750,26 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
      * multiplicity, so completeness is known. */
     mt_init(&Stab, nvar);
     for (int j = 0; j < d; j++) mt_add(&Stab, B + (size_t)j * nvar);
+    mc.B = B; mc.d = d; mc.nvar = nvar; mc.S = &Stab; mc.G = G; mc.nG = nG;
     if (nsys_build_matrices(B, d, nvar, &Stab, G, nG, 0, &MxD, NULL)) {
+#ifdef NSYS_DEBUG_PERTURB
+        /* Debug builds only: a relative backward error on every matrix entry
+         * (MATHILDA_NSYS_PERTURB=eta), to scatter the clusters as another
+         * eigen solver would and check the representatives do not care. */
+        {
+            const char* pe = getenv("MATHILDA_NSYS_PERTURB");
+            double eta = pe ? atof(pe) : 0.0;
+            uint64_t ps = UINT64_C(88172645463325252);
+            for (size_t t = 0; eta > 0.0 && t < (size_t)nvar * d * d; t++) {
+                ps ^= ps << 13; ps ^= ps >> 7; ps ^= ps << 17;
+                double u = (double)(ps >> 11) * 0x1p-53 * 2.0 - 1.0;
+                MxD[t] *= 1.0 + eta * u;
+            }
+        }
+#endif
         for (;;) {
             int r = nsys_attempt(MxD, NULL, d, nvar, wp, &st, Ssq, Sfull, nF, verify,
-                                 target_bits, &acc);
+                                 target_bits, &mc, &acc);
             if (r == -2) { timed_out = true; break; }
             if (r <= 0 || acc.total >= d) break;
         }
@@ -1865,7 +2785,7 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
                 break;
             }
             int r = nsys_attempt(NULL, MxF, d, nvar, mwp, &st, Ssq, Sfull, nF, verify,
-                                 target_bits, &acc);
+                                 target_bits, &mc, &acc);
             if (r == -2) { timed_out = true; break; }
             if (r > 0) { stall = 0; continue; }
             if (++stall >= 2) break;
@@ -1885,6 +2805,7 @@ finish:
         result = nsys_solutions_expr(&acc, vars, nvar, reals_only, want_machine,
                                      target_bits, max_roots);
     solset_clear(&acc);
+    free(mc.prof);
     free(MxD);
     nsys_free_mpfr_matrices(MxF, nvar, d);
     if (Stab.tab) mt_clear(&Stab);
