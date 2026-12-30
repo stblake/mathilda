@@ -10,6 +10,9 @@
 #include "expr.h"
 #include "parse.h"
 #include "compile/autocompile.h"
+#include "eval.h"
+#include <string.h>
+#include <stdlib.h>
 
 /* A reference body that is guaranteed to run in the interpreter while computing
  * exactly the same numbers: `uncid[t_] := t` is an identity whose DownValue the
@@ -648,6 +651,54 @@ void test_sum_autocompile_switch(void) {
     assert_eval_eq("Head[Sum[Sin[i^2]*1.0, {i, 1, 200}]]", "Real", 0);
 }
 
+/* Table over an exact machine-Integer iterator compiles its body with the
+ * iterator typed Integer under the JIT's exactness rules (v0.7626).  Two checks:
+ * which bodies compile (exactness refusals included), and that every answer --
+ * values, element heads, packing -- is the interpreter's. */
+static void ac_int_same(const char* input) {
+    autocompile_set_enabled(true);
+    Expr* e1 = parse_expression(input); Expr* r1 = evaluate(e1);
+    autocompile_set_enabled(false);
+    Expr* e2 = parse_expression(input); Expr* r2 = evaluate(e2);
+    autocompile_set_enabled(true);
+    char* s1 = expr_to_string_fullform(r1);
+    char* s2 = expr_to_string_fullform(r2);
+    ASSERT_MSG(strcmp(s1, s2) == 0, "%s: compiled %.200s vs interpreted %.200s", input, s1, s2);
+    free(s1); free(s2);
+    expr_free(e1); expr_free(r1); expr_free(e2); expr_free(r2);
+}
+static bool int_body_compiles(const char* body) {
+    Expr* b = parse_expression(body);
+    Expr* v = parse_expression("i");
+    const Expr* vars[1] = { v };
+    AutoCompiled* ac = autocompile_new_int(b, vars, 1);
+    bool ok = ac != NULL;
+    autocompiled_free(ac);
+    expr_free(b); expr_free(v);
+    return ok;
+}
+void test_table_integer_iterator(void) {
+    ASSERT_MSG(int_body_compiles("Sin[i 1.*^-6]^2"), "Sin[i 1.*^-6]^2 should compile");
+    ASSERT_MSG(int_body_compiles("i^2 + 0.5"), "i^2 + 0.5 should compile");
+    ASSERT_MSG(!int_body_compiles("Sin[i]"), "Sin[i] is symbolic in the interpreter");
+    ASSERT_MSG(!int_body_compiles("i/2"), "i/2 is a Rational in the interpreter");
+    ASSERT_MSG(!int_body_compiles("If[EvenQ[i], 1, 2.]"), "mixed branch types");
+    const char* cases[] = {
+        "Table[Sin[i 1.*^-6]^2, {i, 1000}]",
+        "Table[Cos[i 0.01], {i, 500, -500, -3}]",
+        "Table[i^2 + 0.5, {i, 40}]", "Table[Sin[i], {i, 33}]", "Table[i/2, {i, 40}]",
+        "Table[If[EvenQ[i], 1, 2.], {i, 40}]", "Table[If[EvenQ[i], 1, 2], {i, 40}]",
+        "Table[Sqrt[i - 50.], {i, 40, 80}]", "Table[Log[i - 10.], {i, 1, 40}]",
+        "Quiet[Table[1./(i - 40), {i, 35, 80}]]", "Table[Exp[-i 1.], {i, 700, 760}]",
+        "Table[2^i, {i, 60, 100}]", "Table[i^20 1., {i, 1, 50}]", "Table[Floor[i 0.3], {i, 40}]",
+        "Table[Mod[i, 7] 0.5, {i, 40}]", "Table[f[i], {i, 40}]", "Table[{i, 1.}, {i, 40}]",
+        "Table[i + 1. I, {i, 40}]", "Table[EvenQ[i], {i, 40}]", "Table[10.^(-i), {i, 300, 340}]",
+        "Table[i 0.5, {i, 2^62, 2^62 + 40}]",
+        "{Developer`PackedArrayQ[Table[i 0.5, {i, 100}]], Head /@ Table[i 0.5, {i, 40}]}",
+    };
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) ac_int_same(cases[k]);
+}
+
 /* Inside Compile[], Sum/Product already lower to a native accumulation loop
  * (compile_emit_ctrl.c) — confirm the compiled function agrees with the
  * interpreter. */
@@ -718,6 +769,7 @@ int main(void) {
     TEST(test_sum_autocompile_switch);
     TEST(test_sum_inside_compile);
     TEST(test_table_array_row_no_leak);
+    TEST(test_table_integer_iterator);
 
     printf("All auto-compile tests passed!\n");
     return 0;

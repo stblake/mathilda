@@ -70,7 +70,7 @@ void autocompile_prec_stats(long* compile_bails, long* eval_declines) {
 }
 
 static AutoCompiled* ac_make(const Expr* body, const Expr* const* vars, size_t nvars,
-                             CompileType argt, long prec_bits) {
+                             CompileType argt, long prec_bits, unsigned extra_flags) {
     if (!body || nvars == 0) return NULL;
     /* Off: every caller sees the same NULL it sees for a body outside the
      * compilable subset, so each keeps its interpreter path with no other
@@ -102,7 +102,7 @@ static AutoCompiled* ac_make(const Expr* body, const Expr* const* vars, size_t n
      * `SetOptions[Compile, RuntimeOptions -> ...]` moves the default for the
      * USER-facing Compile[] only, and if the two are ever wired together this
      * line still refuses to let the auto-compiled path inherit it. */
-    unsigned ac_flags = COMPILE_FOLD_GLOBALS & ~COMPILE_WRAP_INT;
+    unsigned ac_flags = (COMPILE_FOLD_GLOBALS | extra_flags) & ~COMPILE_WRAP_INT;
     CompiledProgram* prog = compile_expr_prec(body, names, types, nvars, ac_flags, prec_bits);
     free(names); free(types);
     if (!prog) {
@@ -123,23 +123,67 @@ static AutoCompiled* ac_make(const Expr* body, const Expr* const* vars, size_t n
 }
 
 AutoCompiled* autocompile_new(const Expr* body, const Expr* const* vars, size_t nvars) {
-    return ac_make(body, vars, nvars, CT_REAL, 0);
+    return ac_make(body, vars, nvars, CT_REAL, 0, 0);
 }
 
 AutoCompiled* autocompile_new_z(const Expr* body, const Expr* const* vars, size_t nvars) {
-    return ac_make(body, vars, nvars, CT_COMPLEX, 0);
+    return ac_make(body, vars, nvars, CT_COMPLEX, 0, 0);
 }
 
 AutoCompiled* autocompile_new_prec(const Expr* body, const Expr* const* vars,
                                    size_t nvars, long prec_bits) {
     if (prec_bits <= 0) return NULL;   /* use autocompile_new for the machine path */
-    return ac_make(body, vars, nvars, CT_BIGREAL, prec_bits);
+    return ac_make(body, vars, nvars, CT_BIGREAL, prec_bits, 0);
 }
 
 AutoCompiled* autocompile_new_prec_z(const Expr* body, const Expr* const* vars,
                                      size_t nvars, long prec_bits) {
     if (prec_bits <= 0) return NULL;
-    return ac_make(body, vars, nvars, CT_BIGCOMPLEX, prec_bits);
+    return ac_make(body, vars, nvars, CT_BIGCOMPLEX, prec_bits, 0);
+}
+
+static void ac_drop(CompileValue* o);   /* below */
+
+AutoCompiled* autocompile_new_int(const Expr* body, const Expr* const* vars, size_t nvars) {
+    if (nvars > AC_MAX_VARS) return NULL;
+    /* The DownValue JIT's exactness contract (jit.c): with Integer inputs, any
+     * node whose result would turn inexact without an inexact leaf of its own
+     * bails (EXACT_INTS), and so does an If/Which whose branches differ in type
+     * (STRICT_JOIN).  Whatever compiles therefore gives the interpreter's
+     * answer: Sin[i] (symbolic there) and i/2 (Rational there) refuse, while
+     * Sin[0.001 i] and i^2 compile. */
+    return ac_make(body, vars, nvars, CT_INT, 0, COMPILE_EXACT_INTS | COMPILE_STRICT_JOIN);
+}
+
+Expr* autocompiled_eval_boxed_i(const AutoCompiled* ac, const int64_t* xs) {
+    if (!ac || ac->arg_type != CT_INT) return NULL;
+    CompileValue args[AC_MAX_VARS], o;
+    for (size_t i = 0; i < ac->nvars; i++) { args[i].type = CT_INT; args[i].v.i = (long long)xs[i]; }
+    if (!compiled_eval(ac->prog, args, &o)) return NULL;
+    switch (o.type) {
+        case CT_INT:  return expr_new_integer((int64_t)o.v.i);
+        case CT_REAL: return isfinite(o.v.r) ? expr_new_real(o.v.r) : NULL;
+        case CT_COMPLEX:
+            if (!isfinite(creal(o.v.z)) || !isfinite(cimag(o.v.z))) return NULL;
+            return cimag(o.v.z) == 0.0
+                 ? expr_new_real(creal(o.v.z))
+                 : make_complex(expr_new_real(creal(o.v.z)), expr_new_real(cimag(o.v.z)));
+        default: ac_drop(&o); return NULL;
+    }
+}
+
+bool autocompiled_eval_real_i(const AutoCompiled* ac, const int64_t* xs, double* out) {
+    if (!ac || ac->arg_type != CT_INT) return false;
+    CompileValue args[AC_MAX_VARS], o;
+    for (size_t i = 0; i < ac->nvars; i++) { args[i].type = CT_INT; args[i].v.i = (long long)xs[i]; }
+    if (!compiled_eval(ac->prog, args, &o)) return false;
+    if (o.type != CT_REAL) { ac_drop(&o); return false; }
+    *out = o.v.r;
+    return isfinite(o.v.r);
+}
+
+bool autocompiled_int_result_is_real(const AutoCompiled* ac) {
+    return ac && ac->arg_type == CT_INT && compiled_result_type(ac->prog) == CT_REAL;
 }
 
 size_t autocompiled_num_vars(const AutoCompiled* ac) { return ac->nvars; }

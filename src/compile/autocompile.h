@@ -117,6 +117,21 @@ bool autocompiled_eval_complex(const AutoCompiled* ac, const double* xs, double 
  * is user-visible, prefer this over autocompiled_eval_real. */
 Expr* autocompiled_eval_boxed(const AutoCompiled* ac, const double* xs);
 
+/* Integer-argument programs, for exact (machine Integer) iterators.  Compiled
+ * under the DownValue JIT's exactness rules (COMPILE_EXACT_INTS |
+ * COMPILE_STRICT_JOIN), so a body that compiles answers exactly as the
+ * interpreter does at Integer inputs: Sin[i] and i/2 refuse, Sin[0.001 i] and
+ * i^2 compile.  NULL when the body does not compile.
+ *   autocompiled_eval_boxed_i: an Expr of the result's own type, or NULL to
+ *     interpret this point (overflow, non-finite, Boolean result, ...).
+ *   autocompiled_eval_real_i: a finite Real result only (packed buffers).
+ *   autocompiled_int_result_is_real: the program's result type is Real, so
+ *     every element it answers is a machine Real (a packed buffer can hold it). */
+AutoCompiled* autocompile_new_int(const Expr* body, const Expr* const* vars, size_t nvars);
+Expr* autocompiled_eval_boxed_i(const AutoCompiled* ac, const int64_t* xs);
+bool  autocompiled_eval_real_i(const AutoCompiled* ac, const int64_t* xs, double* out);
+bool  autocompiled_int_result_is_real(const AutoCompiled* ac);
+
 /* Evaluate a program built by autocompile_new_z at complex inputs zs[nvars].
  * Returns false on a non-finite result, or if `ac` is a real-argument program.
  * (Contrast autocompiled_eval_complex, whose INPUTS are real and only whose

@@ -801,6 +801,89 @@ static Expr* table_exact_int_fn(TxProg* p, Expr* body, Expr* var, int64_t imin,
  * kernel. Returns the finished list, or NULL (having evaluated nothing) when
  * the body is outside the kernel's subset. `var` must already be shadowed by
  * the caller; an element the kernel declines is bound and interpreted. */
+/* Below this many elements an Integer-iterator Table is not compiled: the
+ * compile costs 3-15 us, about what the interpreter spends on a dozen elements
+ * of a small body (review P1.4 measured both). */
+#define TABLE_INT_COMPILE_MIN 32
+
+/* An exact machine-Integer iterator whose body the exact-rational kernel
+ * declined (a transcendental of a Real, say Sin[0.001 i]^2): compile the body
+ * with the iterator typed Integer under the JIT's exactness rules
+ * (autocompile_new_int), so whatever compiles answers as the interpreter does
+ * at Integer inputs -- Sin[i] and i/2 refuse.  Before v0.7626 only a
+ * machine-Real iterator ever compiled, so the commonest numeric spelling,
+ * Table[f[0.001 i], {i, n}], ran in the interpreter at ~900 ns/element.
+ *
+ * A Real-typed program fills a packed buffer directly; an element it declines
+ * (non-finite, complex, overflow, underflow) abandons the buffer into a List
+ * and the rest run element by element -- compiled where they can be, else the
+ * interpreter with the iterator bound -- exactly the real-iterator path's
+ * fallback.  The caller holds the iterator shadow (iter_bind is safe). */
+static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t imax, int64_t di) {
+    if (di == 0 || var->type != EXPR_SYMBOL) return NULL;
+    uint64_t total;
+    if (di > 0) {
+        if (imax < imin) return NULL;
+        total = ((uint64_t)imax - (uint64_t)imin) / (uint64_t)di + 1;
+    } else {
+        if (imax > imin) return NULL;
+        total = ((uint64_t)imin - (uint64_t)imax) / ((uint64_t)0 - (uint64_t)di) + 1;
+    }
+    if (total < TABLE_INT_COMPILE_MIN || total > (uint64_t)TABLE_MAX_FINITE_ELEMENTS) return NULL;
+    const Expr* vars[1] = { var };
+    AutoCompiled* ac = autocompile_new_int(body, vars, 1);
+    if (!ac) return NULL;
+
+    size_t n = (size_t)total, k = 0;
+    Expr** results = NULL;
+    int ptok = mth_progress_push(SYM_Table, (long)n);
+    if (autocompiled_int_result_is_real(ac)) {
+        double* buf = NULL;
+        Expr* packed = ndbuild_open_f64((int64_t)n, &buf);
+        if (packed) {
+            cvm_underflow_clear();
+            for (; k < n; k++) {
+                int64_t iv = imin + (int64_t)k * di;   /* within [imin, imax]: no overflow */
+                if (!autocompiled_eval_real_i(ac, &iv, &buf[k]) || cvm_subnormal(buf[k])) break;
+            }
+            if (k == n && cvm_underflowed()) k = 0;     /* redo the range element-wise */
+            if (k == n) {
+                mth_progress_pop(ptok);
+                autocompiled_free(ac);
+                return packed;
+            }
+            results = malloc(sizeof(Expr*) * n);
+            if (!results) { expr_free(packed); mth_progress_pop(ptok); autocompiled_free(ac); return NULL; }
+            ndbuild_abandon(packed, k, results);
+        }
+    }
+    if (!results) {
+        results = malloc(sizeof(Expr*) * n);
+        if (!results) { mth_progress_pop(ptok); autocompiled_free(ac); return NULL; }
+    }
+    for (; k < n; k++) {
+        mth_progress_step(ptok, (long)k);
+        int64_t iv = imin + (int64_t)k * di;
+        cvm_underflow_clear();
+        Expr* e = autocompiled_eval_boxed_i(ac, &iv);
+        if (e && (cvm_underflowed() || (e->type == EXPR_REAL && cvm_subnormal(e->data.real)))) {
+            expr_free(e); e = NULL;
+        }
+        if (!e) {                                       /* this element: the interpreter */
+            Expr* i_val = expr_new_integer(iv);
+            iter_bind(var, i_val);
+            e = evaluate(body);
+            expr_free(i_val);
+        }
+        results[k] = e;
+    }
+    mth_progress_pop(ptok);
+    autocompiled_free(ac);
+    Expr* lst = expr_new_function(expr_new_symbol(SYM_List), results, n);
+    free(results);
+    return pack_offer(lst);
+}
+
 static Expr* table_exact_int(Expr* body, Expr* var, int64_t imin, int64_t imax, int64_t di) {
     if (di == 0 || var->type != EXPR_SYMBOL) return NULL;
     uint64_t total;   /* element count, exactly, in unsigned arithmetic */
@@ -1093,6 +1176,9 @@ Expr* builtin_table(Expr* res) {
         di_e && di_e->type == EXPR_INTEGER) {
         Expr* fast = table_exact_int(expr, var_sym, imin_e->data.integer,
                                      imax_e->data.integer, di_e->data.integer);
+        if (!fast)
+            fast = table_int_compiled(expr, var_sym, imin_e->data.integer,
+                                      imax_e->data.integer, di_e->data.integer);
         if (fast) {
             iter_spec_restore(var_sym, old_own);
             iter_spec_free(&s);
