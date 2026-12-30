@@ -1157,6 +1157,24 @@ Limit[(x^n/n)^(1/n), n -> Infinity]     (* Abs[x] *)
 Limit[(x^(2 n))^(1/n), n -> Infinity]   (* Abs[x]^2 *)
 ```
 
+### Alternating partial sums: a unimodular factor times a vanishing product (#322)
+
+`c^g` with numeric `|c| = 1` and real `g` has modulus 1 along a real
+approach. So at `+/-Infinity`, a product of such factors with a cofactor that
+tends to 0 is 0. Inside a `Plus`, a summand of that kind is dropped before the
+rest is evaluated, ahead of the special-function expansions. This is the
+remainder of an alternating Taylor partial sum.
+
+The Gruntz path splits an exponent `A + I B` with imaginary branch constants.
+When both parts are infinite and `B/A -> 0`, it now takes the direction of
+`A`; since v0.7530 it had abstained. The exponent of `(-1)^k Pi^(2k+3)/(2k+3)!`
+after log reduction is of this kind.
+
+```
+Limit[Sum[(-1)^n Pi^(2 n + 1)/(2 n + 1)!, {n, 0, k}], k -> Infinity]   (* 0 *)
+Limit[Sum[(-1)^n Pi^(2 n)/(2 n)!, {n, 0, k}], k -> Infinity]           (* -1 *)
+```
+
 ### Parametric powers and the incomplete Gamma at a zero of the base
 
 Substituting the point into `x^p` with a symbolic exponent leaves the husk

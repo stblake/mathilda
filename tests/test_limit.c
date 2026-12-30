@@ -1694,6 +1694,23 @@ static void test_limit_cut_arg_osc_followup(void) {
     check("Limit[(2^n)^(1/n), n -> Infinity]", "2");
 }
 
+/* Issue #322: the remainder of an alternating Taylor partial sum,
+ * (-1)^k Pi^(2k+3) HypergeometricPFQ[{1}, {k + 5/2, k + 2}, -Pi^2/4]/(2k+3)!,
+ * tends to 0 (a unimodular factor times a vanishing product). */
+static void test_limit_issue_322_alternating_partial_sums(void) {
+    check("Limit[Sum[(-1)^n Pi^(2 n + 1)/(2 n + 1)!, {n, 0, k}], k -> Infinity]", "0");
+    check("Limit[Sum[(-1)^n Pi^(2 n)/(2 n)!, {n, 0, k}], k -> Infinity]", "-1");
+    check("Limit[Sum[(-1)^n 2^(2 n)/(2 n)!, {n, 0, k}], k -> Infinity]", "Cos[2]");
+    check("Limit[Sum[(-1)^n/(2 n + 1)!, {n, 0, k}], k -> Infinity]", "Sin[1]");
+    check_equiv("Limit[Sum[(-1)^n 3^n/n!, {n, 0, k}], k -> Infinity]", "E^(-3)");
+    check_equiv("Limit[Sum[2^(2 n)/(2 n)!, {n, 0, k}], k -> Infinity]", "E^2/2 + E^(-2)/2");
+    check("Limit[Sum[2^n/n!, {n, 0, k}], k -> Infinity]", "E^2");
+    check("Limit[(-1)^k Pi^(3 + 2 k)/(2 k + 3)!, k -> Infinity]", "0");
+    check("Limit[-1 + (-1)^k Pi^(2 + 2 k)/(2 k + 2)!, k -> Infinity]", "-1");
+    check("Limit[E^(I k)/k, k -> Infinity]", "0");
+    check("Limit[(-1)^k, k -> Infinity]", "Indeterminate");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1756,6 +1773,7 @@ int main(void) {
     TEST(test_limit_puiseux_special_and_numeric_factor);
     TEST(test_limit_partial_sums);
     TEST(test_limit_cut_arg_osc_followup);
+    TEST(test_limit_issue_322_alternating_partial_sums);
 
     printf("All limit tests passed.\n");
     return 0;

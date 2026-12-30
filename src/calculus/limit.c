@@ -5303,6 +5303,96 @@ static Expr* expoly_bound(Expr* g, void* vctx) {
     return magnitude_upper_bound(g, ctx->x, true);
 }
 
+/* ---------------------------------------------------------------------- */
+/* Layer -- a unimodular factor times a vanishing product                  */
+/*                                                                         */
+/* c^g with a numeric |c| = 1 and a real exponent g has modulus 1 along a  */
+/* real approach, whatever g does: (-1)^k, E^(I k), (-1)^(k^2).  A product */
+/* U V of such factors with lim V = 0 is therefore 0 (|U V| = |V|).  The   */
+/* remainder of an alternating Taylor partial sum is exactly this shape,   */
+/* (-1)^k Pi^(2k+3) HypergeometricPFQ[{1}, {k + 5/2, k + 2}, -Pi^2/4] /    */
+/* (2k + 3)!, and without the factor split the sign base sent it through  */
+/* the exponential-polynomial and series machinery, which left the sine   */
+/* partial sum at Pi held and the cosine one held after 20 s (issue #322). */
+/* Only a vanishing V decides anything; any other limit of V is left to   */
+/* the cascade (a unimodular factor times a nonzero limit oscillates or    */
+/* not, depending on g).                                                  */
+/* ---------------------------------------------------------------------- */
+static bool lim_real_valued(Expr* e, Expr* x);
+static bool lim_is_unimodular_factor(Expr* e, Expr* x) {
+    if (!head_is(e, SYM_Power) || e->data.function.arg_count != 2) return false;
+    Expr* c = e->data.function.args[0];
+    Expr* g = e->data.function.args[1];
+    if (free_of(g, x) || !free_of(c, x) || !lim_real_valued(g, x)) return false;
+    if (!expr_is_numeric_quantity(c) || is_divergent(c)) return false;
+    Expr* d = simp(mk_fn2("Plus", mk_fn1("Abs", expr_copy(c)), mk_int(-1)));
+    bool one = d && is_lit_zero(d);
+    if (d) expr_free(d);
+    return one;
+}
+
+static Expr* layer_unimodular_vanishing(Expr* f, LimitCtx* ctx);
+
+/* A Plus with such vanishing summands: lim (A + B) = lim A when B -> 0, so
+ * the vanishing summands are dropped before the rest is asked for, ahead
+ * of the special-function layer, which would otherwise expand the whole
+ * sum (Stirling for the factorial, the PFQ remainder) and pay seconds for
+ * the -1 + (-1)^k Pi^(2k+2) .../(2k+2)! of the cosine partial sum. */
+static Expr* lim_drop_unimodular_vanishing(Expr* f, LimitCtx* ctx) {
+    size_t n = f->data.function.arg_count, nk = 0;
+    Expr** keep = (Expr**)malloc(n * sizeof(Expr*));
+    bool dropped = false;
+    for (size_t i = 0; i < n; i++) {
+        Expr* t = f->data.function.args[i];
+        Expr* z = head_is(t, SYM_Times) ? layer_unimodular_vanishing(t, ctx) : NULL;
+        if (z) { expr_free(z); dropped = true; continue; }
+        keep[nk++] = expr_copy(t);
+    }
+    if (!dropped) {
+        for (size_t i = 0; i < nk; i++) expr_free(keep[i]);
+        free(keep);
+        return NULL;
+    }
+    Expr* rest = nk == 0 ? mk_int(0)
+               : nk == 1 ? keep[0]
+               : expr_new_function(expr_new_symbol(SYM_Plus), keep, nk);
+    free(keep);
+    Expr* re = simp(rest);
+    LimitCtx sub = *ctx; sub.depth += 1;
+    Expr* r = compute_limit(re, &sub);
+    expr_free(re);
+    return r;
+}
+
+static Expr* layer_unimodular_vanishing(Expr* f, LimitCtx* ctx) {
+    if (!is_infinity_sym(ctx->point) && !is_neg_infinity(ctx->point)) return NULL;
+    if (ctx->dir == LIMIT_DIR_COMPLEX || ctx->dir == LIMIT_DIR_IMAGINARY) return NULL;
+    if (head_is(f, SYM_Plus)) return lim_drop_unimodular_vanishing(f, ctx);
+    if (!head_is(f, SYM_Times)) return NULL;
+    size_t n = f->data.function.arg_count, nu = 0;
+    Expr** rest = (Expr**)malloc(n * sizeof(Expr*));
+    size_t nr = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* a = f->data.function.args[i];
+        if (lim_is_unimodular_factor(a, ctx->x)) nu++;
+        else rest[nr++] = expr_copy(a);
+    }
+    if (nu == 0 || nr == 0) {
+        for (size_t i = 0; i < nr; i++) expr_free(rest[i]);
+        free(rest);
+        return NULL;
+    }
+    Expr* v = nr == 1 ? rest[0] : expr_new_function(expr_new_symbol(SYM_Times), rest, nr);
+    free(rest);
+    Expr* ve = simp(v);
+    LimitCtx sub = *ctx; sub.depth += 1;
+    Expr* lv = compute_limit(ve, &sub);
+    expr_free(ve);
+    bool zero = lv && is_lit_zero(lv);
+    if (lv) expr_free(lv);
+    return zero ? mk_int(0) : NULL;
+}
+
 static Expr* layer_exp_polynomial(Expr* f, LimitCtx* ctx) {
     int side;
     switch (ctx->dir) {
@@ -6735,6 +6825,10 @@ static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
      * becomes a pure power, so no Gamma[x] tower ever reaches Series/Gruntz.
      * Shape-gated (Gamma ratio / Hurwitz Zeta at +Infinity, BesselJ at 0+);
      * inert on every other shape. */
+    /* A unimodular factor (-1)^k times a vanishing product is 0, and such
+     * summands drop out of a Plus: before the special-function expansions,
+     * which would rewrite the whole remainder of a partial sum. */
+    TRY(LIMIT_M_ASYMPTOTIC, layer_unimodular_vanishing(f, ctx));
     TRY(LIMIT_M_ASYMPTOTIC, layer_special_fn_asymptotic(f, ctx));
 
     /* Layer 1: structural fast paths, including continuous substitution. */

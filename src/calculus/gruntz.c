@@ -2267,11 +2267,27 @@ static Expr* gruntz_limit_impl(Expr* f, Expr* x, Expr* point, int dir, int depth
                     Expr* ra = gz_limit_real(A, x);
                     g_fail = 0; g_work = 0; cache_clear_all();
                     Expr* rb = ra ? gz_limit_real(B, x) : NULL;
-                    expr_free(A); expr_free(B);
+                    g_fail = 0; g_work = 0; cache_clear_all();
                     Expr* r = NULL;
                     if (ra && rb && !is_infinity_val(rb))
                         r = is_infinity_val(ra) ? expr_copy(ra)
                           : simp(mk_plus(expr_copy(ra), mk_times(mk_sym("I"), expr_copy(rb))));
+                    /* An infinite real part that dominates the imaginary
+                     * one (B/A -> 0) fixes the direction of A + I B as that
+                     * of A: the exponent k Log[Pi] - Log[(2k+3)!] + I Pi k of
+                     * (-1)^k Pi^(2k+3)/(2k+3)! after log reduction tends to
+                     * -Infinity, so the remainder of an alternating Taylor
+                     * partial sum tends to 0.  Abstaining on the infinite
+                     * imaginary part (v0.7530) left those limits held (#322). */
+                    else if (ra && is_infinity_val(ra) && (!rb || is_infinity_val(rb))) {
+                        Expr* q = simp(mk_times(expr_copy(B), mk_pow(expr_copy(A), mk_int(-1))));
+                        Expr* rq = gz_limit_real(q, x);
+                        g_fail = 0; g_work = 0; cache_clear_all();
+                        if (rq && is_lit_zero(rq)) r = expr_copy(ra);
+                        if (rq) expr_free(rq);
+                        expr_free(q);
+                    }
+                    expr_free(A); expr_free(B);
                     if (ra) expr_free(ra);
                     if (rb) expr_free(rb);
                     return r;
