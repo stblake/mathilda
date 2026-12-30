@@ -373,6 +373,21 @@ static void test_writeback_keeps_presentation(void) {
     same("Module[{x = N[Range[5]]/10}, Do[x = 3.5 x (1 - x), {3}]; x]");
 }
 
+/* ---------------- Read-only global arrays (v0.7628) ----------------
+ * A packed List / NDArray held in a global and read by index, Part[v, i..],
+ * is a read-only array of the block: the loop reads its buffer directly
+ * instead of falling to the interpreter (~1200 ns/iteration before). */
+static void test_ro_global_array_reads(void) {
+    takes_fast_path("vro = N[Range[1000]]/7; s = 0.", "s = s + vro[[3]]^2", 10);
+    same("vro = N[Range[1000]]/7; Module[{s = 0.}, Do[s = s + vro[[i]] vro[[i]], {i, 1000}]; s]");
+    same("vro = N[Range[1000]]/7; Module[{s = 0}, Do[s += vro[[i]], {i, 1000}]; s]");
+    same("mro = N[Table[i + j/3, {i, 20}, {j, 30}]]; Module[{s = 0.}, Do[s = s + mro[[i, j]], {i, 20}, {j, 30}]; s]");
+    same("wro = {1, 2, 3}; Module[{k = 0}, Do[k = k + wro[[i]], {i, 3}]; k]");   /* int: interpreter */
+    same("wro = {1., 2., 3.}; Module[{k = 0.}, Quiet[Do[k = k + wro[[i]], {i, 4}]]; k]");   /* out of range */
+    same("wro = {1., 2., 3.}; Module[{k = 0.}, Do[k = k + wro[[-i]], {i, 3}]; k]");        /* negative */
+    same("uro = NDArray[{1., 2.}]; Module[{k = 0.}, Do[k = k + uro[[i]], {i, 2}]; k]");
+}
+
 /* ---------------- No speculative evaluation of user code ---------------- */
 /*
  * compile_walk() const-folds any variable-free subexpression, and const_fold()
@@ -749,6 +764,7 @@ int main(void) {
     TEST(test_compound_assign_fast_path);
     TEST(test_compound_assign_same_as_interp);
     TEST(test_writeback_keeps_presentation);
+    TEST(test_ro_global_array_reads);
     TEST(test_int64_exact_loops);
 
     /* The list-producing heads */

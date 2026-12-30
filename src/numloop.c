@@ -986,6 +986,15 @@ typedef struct {
     size_t   nelem;                        /* element count (all vars) */
     int      arr_rank;
     int64_t  arr_dims[8];                  /* shape for writeback */
+    /* Read-only float64 arrays (scalar mode): a global packed List / NDArray
+     * read as Part[a, i1..iR] in a statement, with a held reference for the
+     * loop's duration.  The block never assigns them (every LHS is a block
+     * variable and these are not), so the buffer cannot change under it. */
+    Expr*       ro_arr[4];
+    const char* ro_names[4];
+    int         ro_rank[4];
+    size_t      nro;
+    ArrCtx      ro_ac;
     uint8_t  arr_present;                  /* presentation written back: NDArray[...]
                                             * if any seed is a visible NDArray, else a
                                             * packed List (the interpreter's
@@ -993,6 +1002,8 @@ typedef struct {
 } NumBlock;
 
 static void numblock_free(NumBlock* b) {
+    for (size_t i = 0; i < b->nro; i++) { expr_free(b->ro_arr[i]); b->ro_arr[i] = NULL; }
+    b->nro = 0;
     for (size_t i = 0; i < b->nstmts; i++) prog_free(&b->progs[i]);
     b->nstmts = 0;
     free(b->istack);
@@ -1082,6 +1093,71 @@ static void nl_owned_free(NlOwned* o) {
 /* An integral double is an exact int64 seed below 2^53 (numblock_types). */
 #define NL_I64_SEED_MAX 9007199254740992.0
 
+/* The current value of a global bare symbol when it is a float64 NDArray
+ * (a packed List or a visible NDArray) of rank `rank`: its plain OwnValue only,
+ * read without evaluating (a delayed or conditional OwnValue does not count). */
+static Expr* nb_global_f64_array(const char* name, int rank) {
+    for (Rule* r = symtab_get_own_values(name); r; r = r->next) {
+        if (!r->pattern || r->pattern->type != EXPR_SYMBOL) continue;
+        if (r->pattern->data.symbol.name != name) continue;
+        if (r->scoped_cond) return NULL;      /* a guarded value: not a plain one */
+        Expr* v = r->replacement;
+        if (v && is_f64_ndarray(v) && v->data.ndarray.rank == rank) return v;
+        return NULL;
+    }
+    return NULL;
+}
+
+/* Register every global array read Part[a, i1..iR] in `e` (a not a block
+ * variable) as a read-only array of the block.  False when more than four
+ * distinct arrays are read -- the read then stays unresolved and the block
+ * bails as before. */
+static bool nb_collect_ro(NumBlock* b, const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return true;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Part &&
+        e->data.function.arg_count >= 2 &&
+        e->data.function.args[0]->type == EXPR_SYMBOL) {
+        const char* nm = e->data.function.args[0]->data.symbol.name;
+        int rank = (int)e->data.function.arg_count - 1;
+        bool known = false;
+        for (size_t i = 0; i < b->nvars; i++) if (b->names[i] == nm) known = true;
+        for (size_t i = 0; i < b->nro; i++) if (b->ro_names[i] == nm) known = true;
+        if (!known && rank <= 8) {
+            Expr* a = nb_global_f64_array(nm, rank);
+            if (a) {
+                if (b->nro >= 4) return false;
+                size_t k = b->nro++;
+                b->ro_arr[k] = expr_copy(a);            /* held for the loop */
+                b->ro_names[k] = nm;
+                b->ro_rank[k] = rank;
+                b->ro_ac.buf[k] = (double*)b->ro_arr[k]->data.ndarray.data;
+                b->ro_ac.rank[k] = rank;
+                b->ro_ac.dims[k] = b->ro_arr[k]->data.ndarray.dims;
+                b->ro_ac.count = b->nro;
+            }
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!nb_collect_ro(b, e->data.function.args[i])) return false;
+    return true;
+}
+
+/* Does `e` read one of the block's read-only arrays?  Such a read is a machine
+ * Real -- an inexact leaf for numblock_types. */
+static bool nb_reads_ro(const NumBlock* b, const Expr* e) {
+    if (b->nro == 0 || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Part &&
+        e->data.function.arg_count >= 2 &&
+        e->data.function.args[0]->type == EXPR_SYMBOL)
+        for (size_t i = 0; i < b->nro; i++)
+            if (b->ro_names[i] == e->data.function.args[0]->data.symbol.name) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nb_reads_ro(b, e->data.function.args[i])) return true;
+    return false;
+}
+
 /* Bit i set for every block variable i the expression `e` reads. */
 static void nb_reads(const Expr* e, const NumBlock* b, uint32_t* mask) {
     if (e->type == EXPR_SYMBOL) {
@@ -1115,7 +1191,7 @@ static void numblock_types(NumBlock* b, const Expr* const* rhs, const int* lhs, 
     for (size_t i = 0; i < ns; i++) {
         reads[i] = 0;
         nb_reads(rhs[i], b, &reads[i]);
-        leaf[i] = has_inexact_leaf(rhs[i]);
+        leaf[i] = has_inexact_leaf(rhs[i]) || nb_reads_ro(b, rhs[i]);
         last[lhs[i]] = (int)i;
     }
     bool fin[NUMBLOCK_MAXVARS];           /* inexact at the end of a pass */
@@ -1241,13 +1317,23 @@ static bool numblock_build(NumBlock* b, const Expr* body,
         }
     }
 
+    /* Global float64 arrays read by index become read-only block arrays
+     * (review P1.6: Do[s = s + v[[i]]^2, ...] over a packed v ran in the
+     * interpreter at ~1200 ns/iteration). */
+    for (size_t i = 0; i < ns; i++)
+        if (!nb_collect_ro(b, rhs_of[i])) {
+            numblock_free(b); nl_owned_free(&own); return false;
+        }
+
     /* Pass 2: compile each statement in order over the currently-defined vars.
      * A read of a not-yet-defined variable does not resolve, so it const-folds
      * and bails. After compiling, the LHS becomes defined for later statements. */
     VarCtx vc = { .var_names = b->names, .nvars = b->nvars,
-                  .slot_var = false, .defined = b->defined };
+                  .slot_var = false, .defined = b->defined,
+                  .arr_names = b->nro ? b->ro_names : NULL, .arr_rank = b->ro_rank,
+                  .narr = b->nro };
     for (size_t i = 0; i < ns; i++) {
-        if (has_inexact_leaf(rhs_of[i])) b->forces_real = true;
+        if (has_inexact_leaf(rhs_of[i]) || nb_reads_ro(b, rhs_of[i])) b->forces_real = true;
         if (!numprog_compile(&b->progs[i], rhs_of[i], &vc)) {
             b->nstmts = i;             /* only [0,i) were compiled */
             numblock_free(b);
@@ -1291,7 +1377,7 @@ static bool numblock_step(NumBlock* b, double* stack) {
             b->regs[l] = (double)iv;   /* as a Real statement reads an Integer */
             continue;
         }
-        double v = numprog_run(&b->progs[i], b->regs, stack);
+        double v = numprog_run_ac(&b->progs[i], b->regs, stack, b->nro ? &b->ro_ac : NULL);
         if (!isfinite(v)) return false;
         b->regs[l] = v;
     }
