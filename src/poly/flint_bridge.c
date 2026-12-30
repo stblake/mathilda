@@ -2038,10 +2038,18 @@ int flint_mpoly_is_zero(const Expr* e) {
         return r;
     }
 
+    /* From here to the frees the work is pure FLINT (no evaluator): run it
+     * abort-protected, so a TimeConstrained backstop jump cannot leave from a
+     * FLINT allocation inside the conversion and skip the frees of `gens`,
+     * `ex` and `P` (the residue of review S-L1, behind LinearSolve's zero
+     * tests of a symbolic RREF).  The overrun is bounded by one conversion;
+     * the timeout is recorded after the pop. */
+    abort_protect_push();
+
     /* Generator set — IDENTICAL to the classical predicate's, by construction. */
     size_t gc = 0, gcap = 16;
     Expr** gens = malloc(sizeof(Expr*) * gcap);
-    if (!gens) { expr_free(ex); return -1; }
+    if (!gens) { abort_protect_pop(); expr_free(ex); return -1; }
     collect_variables(ex, &gens, &gc, &gcap);
 
     /* One fmpq_mpoly variable per generator (ORD_LEX, arbitrary but consistent
@@ -2060,6 +2068,8 @@ int flint_mpoly_is_zero(const Expr* e) {
     /* ctx is a cached shared context: not cleared */
     for (size_t i = 0; i < gc; i++) expr_free(gens[i]);
     free(gens);
+    abort_protect_pop();
+    if (tc_deadline_passed()) tc_note_deadline();
     if (result < 0) result = flint_mpoly_is_zero_gaussian(ex);
     expr_free(ex);
     return result;
