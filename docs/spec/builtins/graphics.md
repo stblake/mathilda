@@ -1200,6 +1200,11 @@ the bends of its picture (`CurvatureRegions` peaks): `Tanh[10 x]` gets
 `a x + b`, `a != 0`) is shown until the curve is within 5% of the window's vertical
 extent (pole spikes clipped, as the plotter clips them) of it, as ContourPlot shows
 the branches of `x y == 1`: `Sqrt[x^2 - 4]` gets `{-6.5, 6.5}` (was `{-4, 4}`).
+A sign change of `f'` or `f''` across a pole is placed at 40 digits (the
+derivative sampled in an expanded form loses its digits beside the pole), and
+features within `1e-4` relative of each other count once when clusters are
+weighed: `x/(x - 3)` gets `{-4.5, 4.5}` (it had collapsed to
+`{2.999995, 3.000023}`, issue #343).
 Each feature kind is a routine of its own (below). A periodic `f` (every
 occurrence of `x` inside `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/`Mod`/
 `SawtoothWave`/`SquareWave`/`TriangleWave` of a linear argument, periods

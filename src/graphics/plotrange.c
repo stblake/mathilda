@@ -290,6 +290,34 @@ static bool pr_hp_sign_change(PrScope* s, const Expr* e, double a, double b) {
     return sa != sb;
 }
 
+/* The sign change of e on [a, b] that the machine bisection placed at xz,
+ * checked at 40 digits (issue #343).  A derivative sampled in a cancelling
+ * form loses its digits beside a pole: f'' of x/(x - 3) is
+ * 6/(-27 + 27 x - 9 x^2 + x^3), whose expanded cubic is rounding noise within
+ * (27 eps)^(1/3) ~ 2e-5 of 3, so the machine bisection stopped at 3.000009 --
+ * a second "feature" beside the pole, which outnumbered the zero at 0 and
+ * collapsed the window onto the pole.  When the 40-digit signs at
+ * xz -+ h (h = 1e-9 max(1, |xz|)) do not differ, the change is bisected again
+ * at 40 digits on [a, b] (about 35 probes); xz unchanged when the probes are
+ * spent or a value is not real. */
+static double pr_hp_refine_sign(PrScope* s, const Expr* e, double a, double b, double xz) {
+    double h = 1e-9 * fmax(1.0, fabs(xz)), m;
+    int sl, sr, sa, sm;
+    if (pr_hp_at(s, e, xz - h, &sl, &m) != PR_HP_REAL || pr_hp_at(s, e, xz + h, &sr, &m) != PR_HP_REAL)
+        return xz;
+    if (sl != 0 && sr != 0 && sl != sr) return xz;
+    if (pr_hp_at(s, e, a, &sa, &m) != PR_HP_REAL || sa == 0) return xz;
+    double lo = a, hi = b;
+    for (int it = 0; it < 64 && hi - lo > h; it++) {
+        double mid = 0.5 * (lo + hi);
+        int c = pr_hp_at(s, e, mid, &sm, &m);
+        if (c == PR_HP_UNKNOWN && pr_hp_budget <= 0) return xz;
+        if (c != PR_HP_REAL || sm == 0) return mid;      /* the pole (ComplexInfinity) or zero itself */
+        if (sm == sa) lo = mid; else hi = mid;
+    }
+    return 0.5 * (lo + hi);
+}
+
 /* Is an exact zero sample of e at x (grid neighbours xl, xr) a zero?  True
  * unless the 40-digit value is real and not small beside the neighbours'
  * (cancellation to an exact machine 0) and they share its sign. */
@@ -1178,6 +1206,14 @@ static void pr_scan_1d(PrScope* s, const PrFn* fns, const unsigned char* ktag, i
                 && (k == 0 || pr_hp_sign_change(s, fns[k].body, a, b)))
             {
                 double xz = pr_bisect_sign(s, &fns[k], a, v[i], b, tol);
+                /* a derivative's change across a pole (|f_k| beside xz
+                 * undefined, or above the smaller bracket value; at a zero it
+                 * is below both) is placed
+                 * again at 40 digits: the machine form may cancel there */
+                double yl, yr, hz = 1e-9 * fmax(1.0, fabs(xz));
+                if (k > 0 && (!prfn_at(s, &fns[k], xz - hz, &yl) || !prfn_at(s, &fns[k], xz + hz, &yr)
+                              || fmin(fabs(yl), fabs(yr)) > fmin(fabs(v[i]), fabs(v[i + 1]))))
+                    xz = pr_hp_refine_sign(s, fns[k].body, a, b, xz);
                 feat->cur = ktag[k];
                 dv_push(feat, xz);
                 pr_trace("sign", k, xz);
@@ -1271,6 +1307,20 @@ bool pr_crowded_outer_decades(const DVec* f) {
     return false;
 }
 
+/* Distinct points among sorted features: a feature within 1e-4 max(1, |x|)
+ * of the previous one is the same point found to another tolerance (a pole
+ * located by Solve and by a derivative's sign change that lost its digits
+ * beside it), and must not outvote a feature elsewhere when clusters are
+ * weighed (issue #343).  cum[i] counts the new points in f[1 .. i], so
+ * f[a .. b] holds cum[b] - cum[a] + 1 distinct points. */
+static size_t* pr_distinct_prefix(const DVec* f) {
+    size_t* cum = malloc(sizeof(size_t) * f->n);
+    cum[0] = 0;
+    for (size_t i = 1; i < f->n; i++)
+        cum[i] = cum[i - 1] + (f->v[i] - f->v[i - 1] > 1e-4 * fmax(1.0, fabs(f->v[i])));
+    return cum;
+}
+
 /* Choose a window from the features (sorted, unique).  False when there are
  * none.  `hull` (may be NULL) receives the feature hull the window pads. */
 bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, double* hi,
@@ -1304,6 +1354,7 @@ bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, do
      * times the width of the larger one */
     size_t a = 0, b = f->n - 1;
     double maxabs = fmax(fabs(f->v[0]), fabs(f->v[f->n - 1]));
+    size_t* cum = pr_distinct_prefix(f);
     for (int round = 0; round < 32 && b > a; round++) {
         /* the widest gap whose split drops a side */
         double best = -1;
@@ -1311,7 +1362,7 @@ bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, do
         for (size_t g = a; g < b; g++) {
             double gap = f->v[g + 1] - f->v[g];
             if (gap <= best) continue;
-            size_t nl = g - a + 1, nr = b - g;
+            size_t nl = cum[g] - cum[a] + 1, nr = cum[b] - cum[g + 1] + 1;
             double wl = f->v[g] - f->v[a], wr = f->v[b] - f->v[g + 1];
             double floorw = 1e-6 * maxabs;
             /* the kept side: more features; on a tie the one nearer the origin */
@@ -1330,6 +1381,7 @@ bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, do
         a = na;
         b = nb;
     }
+    free(cum);
     double x0 = f->v[a], x1 = f->v[b];
     /* the origin, when the features sit close beside it (within three hull
      * widths): the zero and inflection of Sum[x^k/k!, {k, 0, 5}] at -2.2 and

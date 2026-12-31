@@ -1101,3 +1101,52 @@ they cross, and runs the whole 2-D pool.
 
 Rendered before and after. Left open: in the function case one short stub remains
 near `x = 0` where several levels meet within one cell.
+
+## 17. Issues #343–#345 (v0.7669–v0.7671)
+
+### 17.1 A pole and a finite limit collapsed the window (#343, v0.7669)
+
+`x/(x - 3)` got `{2.999995, 3.000023}` (since v0.7646). The trace: the features
+were `0 3 3.00001`. `f''` is sampled as `Together` gives it,
+`6/(-27 + 27 x - 9 x^2 + x^3)`; the expanded cubic is rounding noise within
+`(27 eps)^(1/3) ~ 2e-5` of 3, and the machine bisection of `f''`'s sign change
+stopped at `3.0000092`. The 40-digit check (#337) only confirms that a sign change
+exists on the grid interval -- it does, at the pole -- not where it is. The two
+points beside the pole outnumbered the zero in `pr_select`'s outlier rule
+(the zero was a smaller cluster 3 / 9e-6 hull widths away) and the window was
+padded around them.
+
+- **Placement.** A derivative's sign change whose `|f_k|` just beside the
+  bisected point is undefined or above the smaller bracket value (a pole; at a
+  zero it is below both) is checked at 40 digits at `xz -+ 1e-9 max(1, |xz|)`,
+  and when the signs there agree it is bisected again at 40 digits on the grid
+  interval (`pr_hp_refine_sign`; about 35 probes, a value that is not real ends
+  it at the pole itself). `f''` of `x/(x - 3)` changes sign at `3`.
+- **Weighing.** `pr_select` counts the features of a cluster as distinct points
+  (`1e-4 max(1, |x|)` apart): the same point found to two tolerances can no longer
+  outvote a feature elsewhere.
+
+The golden table did not catch it because it was recorded at v0.7651, after the
+regression, and asserts that windows do not change, not that they are right:
+its one linear quotient with a zero off the pole, `(2 x + 1)/(x - 4)`, was
+recorded collapsed. The issue's cases are now in the table and in
+`test_pole_with_finite_limit`.
+
+| `f` | before | after |
+|---|---|---|
+| `(2 x + 1)/(x - 4)` (in the 205) | `{3.99996, 4.000008}` | `{-7.5, 6.5}` |
+| `x/(x - 3)` | `{2.999995, 3.000023}` | `{-4.5, 4.5}` |
+| `(x + 1)/(x - 3)`, `1 + 4/(x - 3)` | same | `{-7, 5}` |
+| `(x + 1)/(x - 2)` | `{1.999986, 2.000003}` | `{-5.5, 3.5}` |
+| `(x - 1)/(x + 2)` | `{-2.000003, -1.999986}` | `{-3.5, 5.5}` |
+| `(3 x - 1)/(x + 4)` | `{-4.000008, -3.99996}` | `{-6.5, 7}` |
+| `(x + 1)/(x - 1/2)` | `{0.4999985, 0.5000075}` | `{-3.4, 1.4}` |
+| `10/(1 - E^(-x/5)/2)` | `{-3.46579, -3.46563}` | `{-14, 7}` |
+| `x^2/(x^2 - 4)` | `{-4.5, 4.5}` | `{-4, 4}` |
+| `(x^2 - 1)/(x^2 - 9)` | `{-6.5, 6.5}` | `{-6.5, 6}` |
+
+The last two lose a duplicate pole (`+-2.0000022`); the asymmetry of the last is
+`pr_extend_to_limit` reading a sample that lands on the pole on one side only
+(left open). Rendered: every window shows the zero, the pole and both branches;
+the plotter's vertical range still trims the far branch of `x/(x - 3)` near the
+top of the picture.

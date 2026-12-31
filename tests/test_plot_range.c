@@ -140,6 +140,36 @@ void test_rational_functions(void) {
     expect_contains("1/(x - 1) + 1/(x + 3)", -3.2, 1.2);
 }
 
+/* Issue #343: a quotient with a pole and a finite limit collapsed onto the
+ * pole ({2.999995, 3.000023} for x/(x - 3)): the sign change of f'' across
+ * the pole, sampled in its expanded form 6/(-27 + 27 x - 9 x^2 + x^3), was
+ * placed where the cubic is rounding noise (3.000009) and counted as a second
+ * feature, outvoting the zero.  The window must hold the zero and the pole,
+ * with room on both sides. */
+void test_pole_with_finite_limit(void) {
+    static const struct { const char* f; double zero, pole; } c[] = {
+        { "x/(x - 3)", 0, 3 }, { "(x + 1)/(x - 3)", -1, 3 }, { "1 + 4/(x - 3)", -1, 3 },
+        { "(x + 1)/(x - 2)", -1, 2 }, { "(x - 1)/(x + 2)", 1, -2 }, { "(3 x - 1)/(x + 4)", 1.0 / 3, -4 },
+        { "(x + 1)/(x - 1/2)", -1, 0.5 }, { "(2 x + 1)/(x - 4)", -0.5, 4 },
+        /* fine before, and must stay fine */
+        { "(x + 1)/(x - 1)", -1, 1 }, { "x/(x - 1)", 0, 1 }, { "x/(x + 1)", 0, -1 },
+        { "x/(x - 10)", 0, 10 },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        double a = fmin(c[i].zero, c[i].pole), b = fmax(c[i].zero, c[i].pole), lo, hi;
+        est1(c[i].f, &lo, &hi);
+        if (!(lo < a - 0.2 * (b - a) && hi > b + 0.2 * (b - a)))
+            fail("the zero and the pole, with room, should be in the window", c[i].f, lo, hi);
+        if (!(hi - lo < 12 * (b - a) + 10)) fail("window too wide", c[i].f, lo, hi);
+    }
+    /* no zero: the pole at -5 Log[2] with room for both branches */
+    expect_contains("10/(1 - E^(-x/5)/2)", -8, 2);
+    expect_contains("1/(x - 3)", -1, 7);
+    expect_contains("x^2/(x^2 - 4)", -3, 3);
+    expect_contains("(x^2 - 1)/(x^2 - 9)", -4, 4);
+    expect_contains("(x^2 + 1)/(x - 3)", -0.5, 6.5);
+}
+
 void test_periodic(void) {
     double tp = 2 * M_PI;
     expect_window("Sin[x]", -tp, tp, 1e-12);
@@ -1215,6 +1245,7 @@ int main(void) {
 
     TEST(test_polynomials);
     TEST(test_rational_functions);
+    TEST(test_pole_with_finite_limit);
     TEST(test_periodic);
     TEST(test_cusps);
     TEST(test_exponentials);
