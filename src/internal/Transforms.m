@@ -750,7 +750,12 @@ ltpPiece[h_, k_, tau_, T_, a_, b_] := Module[{h1, h2, eps = (b - a)/10^6},
     f2 = Floor[ltpNum[be /. tau -> T (b - eps)]];
     If[f1 != f2, Throw[$Failed, ltp]];
     al k + f1];
-  h2 = h1 /. (hd : Sin | Cos)[u_] /; !FreeQ[u, k] :> Module[{l = ltpLinear[u, k], m},
+  (* the period index cancels only once each sum carrying it is expanded:
+     Sin[t/2 - Floor[t/2]] at t = 2 k + tau is Sin[(2 k + tau)/2 - k], which
+     is Sin[tau/2] (issue #281); bottom-up, so arguments of Sin / Cos and
+     bases of powers are reached *)
+  h1 = MapAll[If[Head[#] === Plus && !FreeQ[#, k], Expand[#], #] &, h1];
+  h2 = h1 /.(hd : Sin | Cos)[u_] /; !FreeQ[u, k] :> Module[{l = ltpLinear[u, k], m},
     If[l === $Failed || !FreeQ[l[[2]], k], Throw[$Failed, ltp]];
     m = Together[l[[1]]/Pi];
     If[!IntegerQ[m], Throw[$Failed, ltp]];
@@ -877,6 +882,14 @@ Transforms`LTPeriodic[f_, t_Symbol, s_, as_] := Catch[Module[
       If[Head[v] === ConditionalExpression, v = v[[1]]];
       If[!FreeQ[v, Integrate | Indeterminate | DirectedInfinity | ComplexInfinity],
         Throw[$Failed, ltp]];
+      (* Integrate gives Sin[c tau] E^(-s tau) over an interval in complex
+         exponentials (E^(I - 2 s)/(-I + 2 s) ...): back to the real form
+         when the integrand is real -- free of I, and s, the period index k and every parameter
+         real -- so the period factor (1 - E^(-s T)) cancels by Factor *)
+      If[!FreeQ[v, Complex] && FreeQ[pc[[3]], Complex] &&
+         AllTrue[Complement[Union[Cases[{v}, x_Symbol /; !NumericQ[x], Infinity]], {s, k}],
+                 TrueQ[Simplify[Element[#, Reals], as]] &],
+        v = ComplexExpand[v]];
       v]], pieces]];
   F = Together[ltpSum[Expand[E^(-s T k) total /. ltpSgn[e_] :> (-1)^e], k]];
   If[!FreeQ[F, k | tau], Throw[$Failed, ltp]];

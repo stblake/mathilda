@@ -1338,6 +1338,13 @@ give the one-sided transform ∫₀^∞ f(t) e^(−st) dt. Attributes: `Protecte
   else factored (`Floor[t]` → `1/((-1 + E^s) s)`). A sum carrying such a head
   is taken whole (`Ceiling[t] - Floor[t]` → `1/s`). The periods must be
   commensurable and their signs decided (`Mod[t, a]` needs `a > 0`).
+  Any affine argument works, and a function of the reduced argument is
+  transformed whole (#281): `Sin[t/2 - Floor[t/2]]` →
+  `2 (E^(2 s) - Cos[1] - 2 s Sin[1])/((-1 + E^(2 s)) (1 + 4 s^2))` (in its
+  hyperbolic form), `Sin[t - Floor[t]]` →
+  `(E^s - Cos[1] - s Sin[1])/((-1 + E^s) (1 + s^2))`, `Floor[(t + 1)/2]` →
+  `Csch[s]/(2 s)`, `Sin[Mod[t, 3]]`, `E^(t/3 - Floor[t/3])`; a real integrand
+  gives a real closed form.
 - `Sum[h(k, t), {k, k0, k1}]` is transformed term by term and summed:
   `Sum[(-1)^k UnitStep[t - k], {k, 0, Infinity}]` → `E^s/(s + E^s s)`.
 - Not yet closed: `UnitStep[t - a]` with no sign for a, and

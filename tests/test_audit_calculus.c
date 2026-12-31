@@ -601,6 +601,43 @@ static void test_laplace_periodic(void) {
                    "Sum[NIntegrate[(t - k) E^(-3/2 t), {t, k, k + 1}], {k, 0, 40}]] < 10^-8");
 }
 
+/* the defining integral, summed cell by cell over [j/2, (j + 1)/2] (every
+ * breakpoint of the inputs below is a multiple of 1/2) up to t = 60 */
+static void lt_num(const char* id, const char* f, const char* s0) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "Abs[N[LaplaceTransform[%s, t, s] /. s -> %s] - "
+             "Quiet[Sum[NIntegrate[E^(-%s t) (%s), {t, j/2, (j + 1)/2}], {j, 0, 119}]]] < 10^-8",
+             f, s0, s0, f);
+    audit_true(id, buf);
+}
+
+/* issue #281: a periodic function of an affine Floor argument with a period
+ * other than one -- t = k T + tau left the period index uncancelled inside
+ * Sin[(2 k + tau)/2 - k], and the piece integrals came back in complex
+ * exponentials */
+static void test_laplace_periodic_affine(void) {
+    const char* id = "LaplaceTransform-281";
+    lt_equal(id, "Sin[t/2 - Floor[t/2]]",
+             "2 (E^(2 s) - Cos[1] - 2 s Sin[1])/((-1 + E^(2 s)) (1 + 4 s^2))");
+    lt_same(id, "Sin[t - Floor[t]]", "(E^s - Cos[1] - s Sin[1])/((-1 + E^s) (1 + s^2))");
+    lt_same(id, "FractionalPart[2 t]", "(4 + s - s Coth[s/4])/(2 s^2)");
+    lt_equal(id, "Mod[t, 3]", "(2 + 3 s - 3 s Coth[3 s/2])/(2 s^2)");
+    lt_same(id, "Floor[(t + 1)/2]", "Csch[s]/(2 s)");
+    audit_true(id, "PossibleZeroQ[LaplaceTransform[Sin[a (t - Floor[t])], t, s, Assumptions -> a > 0] - "
+                   "(a E^s - a Cos[a] - s Sin[a])/((-1 + E^s) (a^2 + s^2))]");
+    audit_true(id, "FreeQ[LaplaceTransform[Sin[t/2 - Floor[t/2]] Floor[t/2], t, s], Complex | LaplaceTransform]");
+    const char* fs[] = {
+        "Sin[t/2 - Floor[t/2]]", "(t/3 - Floor[t/3])^2", "Floor[t/2] Sin[Pi t]",
+        "Sin[Pi t] (t - Floor[t])", "Cos[3 t/2 - 3 Floor[t/2]]",
+        "Sin[t/2 - Floor[t/2]] Floor[t/2]", "Sin[t/2 - Floor[t/2]] + Cos[Pi t]",
+        "E^(t/3 - Floor[t/3])", "Sin[(t + 1)/2 - Floor[(t + 1)/2]]",
+        "Cos[2 t/3 - 2 Floor[t/3]] SquareWave[t/2]", "Sin[Mod[t, 3]]"};
+    for (size_t i = 0; i < sizeof fs / sizeof fs[0]; i++) {
+        lt_num(id, fs[i], "3/2");
+        lt_num(id, fs[i], "5/2");
+    }
+}
+
 int main(void) {
     audit_init();
     TEST(test_issue181_symbolic_bounds);
@@ -620,5 +657,6 @@ int main(void) {
     TEST(test_review2_calculus);
     TEST(test_laplace_operational);
     TEST(test_laplace_periodic);
+    TEST(test_laplace_periodic_affine);
     return audit_finish("audit_calculus");
 }
