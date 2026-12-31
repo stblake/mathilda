@@ -114,30 +114,6 @@ Expr* builtin_array(Expr* res) {
     Expr* n_spec = res->data.function.args[1];
     Expr* r_spec = res->data.function.arg_count == 3 ? res->data.function.args[2] : NULL;
 
-    /* Array[f, n] / Array[f, {n1, n2, n3}] (origin 1) is, by definition,
-     * Table[f[k1, ...], {k1, n1}, ...] -- evaluated as that Table, which
-     * compiles (autocompile.c, "Entry points that never compiled"). */
-    if (!r_spec && !g_array_no_pack && autocompile_fn_head_ok(f)) {
-        size_t nn[3]; int nd = 0; bool ok = true;
-        if (n_spec->type == EXPR_INTEGER) { nn[nd++] = (size_t)n_spec->data.integer; ok = n_spec->data.integer >= 1; }
-        else if (n_spec->type == EXPR_FUNCTION && n_spec->data.function.head->type == EXPR_SYMBOL
-                 && n_spec->data.function.head->data.symbol.name == SYM_List
-                 && n_spec->data.function.arg_count >= 1 && n_spec->data.function.arg_count <= 3) {
-            for (size_t i = 0; ok && i < n_spec->data.function.arg_count; i++) {
-                const Expr* d = n_spec->data.function.args[i];
-                ok = d->type == EXPR_INTEGER && d->data.integer >= 1;
-                if (ok) nn[nd++] = (size_t)d->data.integer;
-            }
-        } else ok = false;
-        if (ok && nd >= 1) {
-            Expr* ks[3];
-            for (int k = 0; k < nd; k++) ks[k] = expr_new_symbol(autocompile_iter_name(k + 1));
-            Expr* body = expr_new_function(expr_copy(f), ks, (size_t)nd);
-            Expr* r = autocompile_eval_table(body, nd, nn, false);
-            if (r) return r;
-        }
-    }
-    
     size_t dim_count = 1;
     if (n_spec->type == EXPR_FUNCTION && n_spec->data.function.head->type == EXPR_SYMBOL && n_spec->data.function.head->data.symbol.name == SYM_List) {
         dim_count = n_spec->data.function.arg_count;
@@ -184,6 +160,25 @@ Expr* builtin_array(Expr* res) {
                 free(r_array);
                 return mth_nomem_abort();
             }
+        }
+    }
+
+    /* Array[f, n] / Array[f, {n1, n2, n3}] (origin 1) is, by definition,
+     * Table[f[k1, ...], {k1, n1}, ...] -- evaluated as that Table, which
+     * compiles (autocompile.c, "Entry points that never compiled").  After the
+     * size check above, so Array[f, 10^15] is General::nomem here too. */
+    if (!r_spec && !g_array_no_pack && autocompile_fn_head_ok(f)) {
+        size_t nn[3]; bool ok = dim_count <= 3;
+        for (size_t i = 0; ok && i < dim_count; i++) {
+            ok = n_array[i]->data.integer >= 1;
+            if (ok) nn[i] = (size_t)n_array[i]->data.integer;
+        }
+        if (ok) {
+            Expr* ks[3];
+            for (size_t k = 0; k < dim_count; k++) ks[k] = expr_new_symbol(autocompile_iter_name((int)k + 1));
+            Expr* body = expr_new_function(expr_copy(f), ks, dim_count);
+            Expr* r = autocompile_eval_table(body, (int)dim_count, nn, false);
+            if (r) { free(n_array); free(r_array); return r; }
         }
     }
 
