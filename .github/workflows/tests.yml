@@ -115,6 +115,12 @@ jobs:
             cmake --build tests/build -j"$(nproc)"
           fi
 
+      # The nightly tier's script-driven suites (bertrand_stress) run the REPL
+      # binary at the repository root, which the CMake tree does not build.
+      - name: Build ./Mathilda (full tier)
+        if: env.FULL == 'true' && env.SANITIZE != 'true'
+        run: make -j"$(nproc)"
+
       # --timeout is per test: dsolve_corpus_2_1_2 takes ~25 min on a laptop.
       # --repeat until-pass:2 is deliberately absent; a flaky suite should fail.
       - name: Run ctest

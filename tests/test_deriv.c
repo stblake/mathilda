@@ -354,8 +354,11 @@ static void test_d_through_sum(void) {
     check("D[Sum[a[k] x^k, {k, 0, n}, {j, 1, m}], x]",
           "Sum[Times[k, m, Power[x, Plus[-1, k]], a[k]], List[k, 0, n]]");
     /* a limit depending on x: no term-wise rule -- stays an inert D */
-    check("D[Sum[x^k/k, {k, 1, x}], x]",
-          "D[Sum[Times[Power[x, k], Power[k, -1]], List[k, 1, x]], x]");
+    check("D[Sum[f[k] x^k, {k, 1, x}], x]",
+          "D[Sum[Times[f[k], Power[x, k]], List[k, 1, x]], x]");
+    /* ... unless the Sum closes (LerchPhi), when D is that of the closed form;
+     * the value at 3/10 is its central difference at 40 digits */
+    check("Abs[N[D[Sum[x^k/k, {k, 1, x}], x] /. x -> 3/10, 20] - 0.80614582460536749424] < 10^-15", "True");
     /* Product: Product[f] Sum[D[f]/f] */
     check("D[Product[f[k] x, {k, 1, n}], x]",
           "Times[n, Power[x, -1], Product[Times[f[k], x], List[k, 1, n]]]");

@@ -162,7 +162,8 @@ static void test_numeric(void) {
 
 static void test_symbolic(void) {
     ok("SetOptions[Integrate, GenerateConditions -> False]",
-       "{Method -> Automatic, TimeConstraint -> 3, GenerateConditions -> False}");
+       "{Assumptions :> $Assumptions, GenerateConditions -> False, GeneratedParameters -> None, "
+        "PrincipalValue -> False, Method -> Automatic, TimeConstraint -> 3}");
     ok("Integrate[1/x, {x, a, b}]", "-Log[a] + Log[b]");
     run("SetOptions[Integrate, GenerateConditions -> Automatic]");
     ok("Integrate[1/x, {x, a, b}]",
