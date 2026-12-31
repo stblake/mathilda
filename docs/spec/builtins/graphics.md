@@ -1194,7 +1194,9 @@ powers), jumps (`UnitStep`, `Sign`, `HeavisideTheta`, sampled jumps) and
 domain endpoints (radicands, `Log`, `ArcSin`/`ArcCos`/`ArcCosh`/`ArcTanh`/
 `ArcCoth` arguments, real/non-real transitions), removable singularities
 (the denominator as written) and the switching points of `Piecewise`, `If`,
-`Which` and `Boole` conditions. A periodic `f` (every
+`Which` and `Boole` conditions. A bounded transition (finite limits at both ends) is also framed by
+the bends of its picture (`CurvatureRegions` peaks): `Tanh[10 x]` gets
+`{-0.6, 0.6}`. Each feature kind is a routine of its own (below). A periodic `f` (every
 occurrence of `x` inside `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/`Mod`/
 `SawtoothWave`/`SquareWave`/`TriangleWave` of a linear argument, periods
 combined by LCM) gets two periods `{-P, P}`; a quasi-periodic one

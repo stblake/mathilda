@@ -469,3 +469,128 @@ of f over the hull (the features' amplitude), and by at most half the window:
 `x Sin[1/x]` gets {-1.3, 1.3}, the oscillation still readable and the approach
 to 1 shown. `Sin[1/x]`, whose tail is no larger than its oscillation, keeps
 {-2, 2}.
+
+## 12. Feature routines: one pool, tagged sources, classifiers (v0.7651–v0.7654)
+
+The estimators used to pour every feature into one untagged list inside two
+monolithic bodies. Each feature set is now found by a routine of its own,
+public in the `Plot`EstimatePlotRange`` / `Plot3D`EstimatePlotRange``
+contexts (reference: `docs/spec/builtins/graphics.md`), and the estimators are
+composed from the same machinery.
+
+**Files.** `src/graphics/plotrange_internal.h` holds what the estimator and
+the routines share (scope and guarded evaluation, samplers, the 40-digit
+probes, `DVec`, periodicity, derivatives, the Solve readers, the candidate
+pools). `plotrange.c` keeps the stages and the window selection;
+`plotrange_features.c` holds the 1-D routines and classifiers,
+`plotrange_features2d.c` the 2-D ones.
+
+**One pool per function.** `pr_pool1_build` runs the symbolic stage (§4.2)
+and the numeric stage (§4.3) exactly once and keeps, besides the candidate
+positions, what was computed on the way: `f'` and `f''` as sampled (the
+derivative cache), the `Solve` families (`C[k]`), and per source whether it
+has infinitely many. `pr_pool2_build` does the same for the 2-D stages
+(gradient, curves, sections, grid scans) and additionally records the points
+behind the per-axis coordinates: `Solve`'s solutions (exact) and, per grid
+class, the extreme cells of the finest grid that localizes it (placed to the
+grid step), every critical cell, and whether a class reaches a grid's edge
+without being localized on any grid (an unbounded curve).
+
+**Source tags.** Every candidate carries the source that produced it:
+
+| Tag | Source |
+|---|---|
+| `F`, `F1`, `F2` | `f`, `f'`, `f''` `== 0` solved; exact zeros and sign changes of the sampled `f`, `f'`, `f''` |
+| `DEN` / `HOLE` | `Denominator[Together[f]]` / `Denominator[f]` as written |
+| `POLE` | `Tan`/`Sec`/`Cot`/`Csc` and negative-power arguments |
+| `STEP` | `UnitStep`/`Sign` arguments; `Piecewise`/`If`/`Which`/`Boole` conditions (Floor-type steps mark it unbounded) |
+| `DOMAIN` | radicands, `Log`/`ArcSin`/`ArcCos`/`ArcCosh`/`ArcTanh`/`ArcCoth` arguments; numeric domain transitions |
+| `KINK` | `Abs`/`Max`/`Min`/`Clip` kinks |
+| `NUMJUMP` | numeric jumps on the uniform grids |
+| `SECTION`, `CRIT`, `RIDGE` | 2-D: section features, critical points / cells, grid ridges |
+| `CURV` | the curvature source (below) |
+
+The equation list keeps its order and the scans their sequence, so tagging
+changes nothing that is computed — in particular not which equations a
+spent budget skips, nor which probes the 400-probe allowance covers.
+
+**Ownership and composition.** Each kind *owns* a set of sources, a partition
+(Zeros `F`; Extrema `F1`; InflectionPoints `F2`; Cusps `KINK`; Jumps `STEP`,
+`NUMJUMP`; DomainBoundaries `DOMAIN`; VerticalAsymptotes `DEN`, `POLE`; Holes
+`HOLE`; in 2-D CriticalPoints `CRIT`, ZeroCurves `F`, SingularCurves `DEN`,
+`POLE`, Jumps `STEP`, `NUMJUMP`, DomainBoundaries `DOMAIN`, `KINK`, with
+`SECTION`/`RIDGE` the estimator's own). The estimator's candidate set is the
+union of every kind's own sources (`pr_estimator_candidates_1d/_2d`), plus
+any source no kind owns — the single list of before, by construction. The
+golden table of 205 windows (the plot suite's functions and ~80 more) was
+byte-identical after the refactor, the time per estimate unchanged
+(2.86 s -> 2.55-2.71 s over the table, within noise).
+
+**Draws and classifiers.** A routine *draws* on a wider mask than it owns
+(a pole is found as a denominator zero, a pole argument, a sign change of `f`,
+a numeric jump; a `Log` end is a domain boundary and a vertical asymptote) and
+classifies each candidate from `f` near it, at a probe distance `H` of
+`1e-3 max(1, abs(x0))` kept within a quarter of the distance to the nearest
+other candidate (the zeros of `Sin[1/x]` crowd 0):
+
+- *Zero*: `f(x0)` defined and 0, or under `1e-6` of `f` at `x0 -+ H`.
+- *Extremum*: `f` continuous (the steps to `x0 -+ H/100` clearly smaller than
+  to `x0 -+ H`) and `f(x0)` strictly above or below both sides at `H` and
+  `H/10`.
+- *Inflection*: continuous, `f''` of opposite strict signs at `x0 -+ H` — the
+  cached `f''`, its sign confirmed at 40 digits, else a second difference.
+- *Cusp*: continuous, one-sided slopes at `H` and `H/100` differing by an
+  amount that does not shrink (on a smooth curve it shrinks in proportion).
+- *Jump*: one-sided values at `H/100` and `H/10^4` settled (within a tenth of
+  the jump), not growing, and different.
+- *Domain boundary*: real on one side at `H` and `H/100`, not real on the
+  other at both and at 40 digits (an overflow is not a boundary).
+- *Vertical asymptote*: `abs(f)` at `H`, `H/100`, `H/10^4` increasing without
+  decelerating (`Log[x]` gains equal amounts; a value converging to a limit
+  gains less each time); 40-digit magnitudes past the machine range
+  (`E^(1/x)` toward 0+).
+- *Hole*: not real at `x0` (also at 40 digits), real on both sides with one
+  finite limit.
+
+Extrema, inflections and cusps read `f` through its **real-root reading**
+when `f` is not real on one side but that reading is (`u^(p/q)`, `q` odd, as
+`Surd[u, q]^p`): `x^(2/3)` has its cusp and minimum at 0, `Sqrt[x]` none.
+
+**Infinite sets.** A kind is infinite when a pool family of a drawn source
+has at least two members (`C = -3 .. 3`) of the kind, for Jumps when a
+Floor-type step is present, or when its points crowd the outer decades
+(§4.4). A family whose value at `C -> Infinity` is finite accumulates there
+(`1/(2 Pi C[1])` at 0); otherwise the period is the common spacing of the
+points nearest the origin.
+
+**Curvature.** `CurvatureRegions` samples `kappa` of the graph as drawn in
+the estimator's window (x by `W`, `f` by its 2–98 percentile range and the
+0.618 aspect ratio; 1/kappa is the radius of curvature in window widths) on
+801 points: high where `kappa >= max(3 median, 1)`, low where
+`kappa <= 0.05` over at least 5% of the window, peaks the local maxima in the
+high runs. 3 x median rather than 5: a parabola on `{-10, 10}` peaks at 4.3
+times its median, a Gaussian surface at 3.5 times. In 2-D the larger principal
+curvature of `z = v(X, Y)` (box ratios `{1, 1, 0.4}`, fundamental forms) on a
+61 x 61 grid, regions as connected components.
+
+**The curvature source (v0.7654).** The bends of the picture join the
+estimator's features (`PR_SRC_CURV`): after the window is chosen, the
+curvature peaks in it that lie outside the feature hull are added and the
+window chosen again. Unrestricted (peaks above 3 median, or only those
+outside the hull), 36 of the 205 golden windows changed, many for the worse:
+an exponential always bends where the window cuts its growth, so following
+the bend moves the window along the growth (`Exp[x]` `{-10, 10}` ->
+`{-4, 17}`, `5 (2/5)^x` -> `{-17, 4}`, `x^10 - 1` `{-2, 2}` -> `{-3, 3}`), and
+a vertical tangent at a domain end is the tightest bend there is (`Sqrt[x]`
+`{0, 10}` -> `{0, 0.044}`, `x^(2/3)`, `Sqrt[x - 1]`). Peaks above 10 median
+left 24 changes, still those. The source is therefore restricted to a
+**bounded transition**: finite limits at both ends (§10.2's limit test), and
+`f` no larger on the window than ten times the scale of those limits. Only
+for such a curve are the bends properties of `f` rather than of the window.
+Six windows change, each judged on a rendered plot: `Tanh[10 x]`
+`{-10, 10}` -> `{-0.6, 0.6}` (was a step; now the S shape), `Tanh[x]` ->
+`{-4, 4}`, `Erf[x]` -> `{-3.5, 3.5}`, `1/(1 + Exp[-x])` -> `{-6, 6}`,
+`ArcTan[x]` `{-35, 35}` -> `{-15, 15}` (the bend readable, 96% of the limit
+reached), `ArcTan[x/1000]` likewise. No 2-D curvature source: Plot3D's windows
+are chosen per axis, and a peak of the surface's curvature has no per-axis
+meaning that the critical points and sections do not already carry.
