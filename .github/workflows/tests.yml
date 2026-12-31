@@ -132,6 +132,10 @@ jobs:
           # output even when they pass.
           [ -n "$FILTER" ] && sel="$sel -R $FILTER -V"
           export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1
+          # ctest already runs one test per core: an OpenBLAS thread pool in each
+          # of them oversubscribes the runner (sparse_linalg_oracle_stress took
+          # 1820 s, 43 s on a laptop; a 120 x 120 LinearSolve 84 ms, not 0.2)
+          export OPENBLAS_NUM_THREADS=1
           # Keep a core of every crash: an intermittent one (a timing-dependent
           # crash under -j load) does not recur in the serial gdb rerun below.
           # %E is the executable's path with '/' written as '!'.
