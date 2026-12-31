@@ -1084,6 +1084,28 @@ void test_parametric(void) {
     assert_eval_leak_free(PRP "[{r Cos[t], r Sin[t]}, r, t]");
 }
 
+/* ParametricPlot breaks a curve at the poles of its components and trims
+ * their runaway tails from the band it shows, as Plot trims its y-band
+ * (parametricplot.c: plot_pole_exclusions, plot_band_trim). */
+void test_parametric_pole_clipping(void) {
+    define_near();
+    expect_true("With[{r = First[Cases[ParametricPlot[{1/t, t}], (PlotRange -> v_) :> v, Infinity]]}, "
+                "r[[2]] == {-4., 4.} && 2 < r[[1, 2]] < 4 && r[[1, 1]] == -r[[1, 2]]]");
+    /* the pole is a gap: two Lines, not one stroke across the picture */
+    expect_true("Count[ParametricPlot[{1/t, t}, {t, -2, 2}], _Line, Infinity] == 2");
+    /* the y side is the curve's full extent; the x side is clipped */
+    expect_true("With[{r = First[Cases[ParametricPlot[{1/t, t}, {t, -2, 2}], (PlotRange -> v_) :> v, Infinity]]}, "
+                "r[[2]] == {-2., 2.} && 2 < r[[1, 2]] < 10]");
+    /* an explicit PlotRange, or a curve without poles, is left alone */
+    expect_true("Cases[ParametricPlot[{1/t, t}, {t, -2, 2}, PlotRange -> All], (PlotRange -> v_) :> v, Infinity] === {All}");
+    expect_true("Cases[ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 2 Pi}], (PlotRange -> _), Infinity] === {}");
+    /* PolarPlot delegates: the asymptotic directions of Tan are clipped */
+    expect_true("With[{r = First[Cases[PolarPlot[Tan[t], {t, 0, 2 Pi}], (PlotRange -> v_) :> v, Infinity]]}, "
+                "Max[Abs[r[[1]]]] <= 1.01 && Max[Abs[r[[2]]]] < 20]");
+    assert_eval_leak_free("ParametricPlot[{1/t, t}, {t, -2, 2}]");
+    assert_eval_leak_free("PolarPlot[Tan[t], {t, 0, 2 Pi}]");
+}
+
 void test_routine_parametric(void) {
     define_near();
     expect_true("Abs[" PRP "`ClosingPeriod[{Cos[3 t], Sin[2 t]}, t] - 2 Pi] < 10^-12");
@@ -1203,6 +1225,7 @@ int main(void) {
     TEST(test_routine_contour);
     TEST(test_region);
     TEST(test_parametric);
+    TEST(test_parametric_pole_clipping);
     TEST(test_routine_parametric);
     TEST(test_polar);
     TEST(test_routine_polar);

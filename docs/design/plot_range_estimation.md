@@ -837,9 +837,9 @@ Each estimate takes a few milliseconds (the slowest above 36 ms); the routines
 
 ### 14.8 Open issues
 
-- ParametricPlot's automatic `PlotRange` does not clip a pole the way Plot's
-  y-band does: `ParametricPlot[{1/t, t}]` draws over a correct window but its
-  x-range is set by the samples next to `t = 0`. The PolarPlot pole window works
+- (Fixed in v0.7664, §15.4.) ParametricPlot's automatic `PlotRange` did not clip a
+  pole the way Plot's y-band does: `ParametricPlot[{1/t, t}]` drew over a correct
+  window but its x-range was set by the samples next to `t = 0`. The PolarPlot pole window works
   around this for one asymptotic direction; interior poles (`Tan[theta]`) and
   parametric poles are left to the plotter.
 - A disk parametrised as `{r Cos[t], r Sin[t]}` gets `r` in `{-10, 10}` and two
@@ -987,3 +987,36 @@ the window's ends. Outside the table: `x E^(1/x)` `{-0.5, 1.5}` ->
   infinity does not apply; the parametric reading of `{r Cos[theta], r Sin[theta]}`
   does apply to a non-periodic radius as `theta -> +-Infinity` (`r -> 0` is a
   spiral into the origin, no line), so the polar window is unchanged here.
+
+### 15.4 ParametricPlot clips its poles (v0.7664; open issue 1 of §14.8)
+
+The estimate of `{1/t, t}` was right, but the plotter set the drawn x-range from
+the samples next to `t = 0` and drew the pole as one stroke across the picture.
+Now the plotter does what Plot does with a pole (`src/graphics/parametricplot.c`,
+sharing `src/graphics/plot.c`):
+
+- **Breaks.** `plot_pole_exclusions` -- Plot's `Exclusions -> Automatic` collector
+  restricted to the pole kinds (`Tan`/`Sec`/`Cot`/`Csc` arguments, negative integer
+  powers), each located by bisection on a 400-point grid -- runs over both
+  components; the curve is sampled piece by piece between the poles inside the
+  range (an epsilon gap at each, many pieces sharing four grids' worth of
+  `PlotPoints`). A pole at an end of the range is left to the sampler, which already
+  makes it a gap: the audit pins `PolarPlot[1/t, {t, 0, 2 Pi}]`'s 159 samples, and
+  cutting it there started the curve at `r = 1.6 10^5`.
+- **Scale.** A piece's flatness test is read against the robust diagonal of the whole
+  curve (robust ranges of `x` and `y` over 401 uniform samples), not the piece's own
+  extent, which the pole's values make huge.
+- **Band.** Plot's band (now `plot_band_trim`, shared) is read per coordinate against
+  `t`: at a break where both neighbours run away beyond the robust range, the tail
+  is trimmed to it, the outer endpoints and the interior turning points kept. When
+  any coordinate was trimmed, the Graphics carries `PlotRange -> {{x0, x1}, {y0,
+  y1}}` (only for an automatic range and no `RegionFunction`).
+
+| Plot | drawn range before | after |
+|---|---|---|
+| `ParametricPlot[{1/t, t}]` (t in `{-4, 4}`) | `x` to `+-10^5`, one stroke through the pole | `{{-2.97, 2.97}, {-4, 4}}`, two branches (the picture of `ContourPlot[x y == 1]`) |
+| `ParametricPlot[{t, Tan[t]}, {t, -3, 3}]` | `y` to `+-10^5` | `y` in `+-6.4`, three branches |
+| `PolarPlot[Tan[t], {t, 0, 2 Pi}]` | `y` to `+-10^5` | `{{-1, 1}, {-4.3, 4.3}}` |
+
+A curve without poles (`{Cos[t], Sin[t]}`, the cycloid) carries no `PlotRange` and
+samples exactly as before; `PlotRange -> All` keeps everything.

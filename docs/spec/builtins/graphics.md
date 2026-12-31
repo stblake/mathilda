@@ -1628,6 +1628,18 @@ points at those `t`, `All` every sample, `Full` the initial samples; on a region
 point (`1/t` at `t = 0`, also through `PolarPlot`) are muted: that point is
 simply excluded.
 
+A curve is broken at the poles of its components in `t` that lie inside the
+range (`Tan`/`Sec`/`Cot`/`Csc` arguments, negative powers: the pole kinds of Plot's
+`Exclusions -> Automatic`), so a pole is a gap, not a stroke across the picture.
+With an automatic `PlotRange` (none given, or `Automatic`) and no `RegionFunction`,
+each coordinate's runaway tails at such a break are trimmed from the displayed range
+exactly as Plot trims its y-band (the robust range of the samples, the outer
+endpoints and interior turning points kept), and the result carries the resolved
+`PlotRange`; the complete lines stay in the primitives for `Show[..., PlotRange -> All]`.
+`ParametricPlot[{1/t, t}]` shows `x` in `+-2.97`, `y` in `+-4`; `PolarPlot[Tan[t]]`
+`x` in `+-1`. The pieces between poles are sampled against the robust scale of the
+whole curve, so the stretch next to a pole is not coarsened.
+
 `RegionFunction` receives `f[x, y, u]` (`f[x, y, u, v]` for a surface), as in the
 reference; a function of the point alone is still read.
 
