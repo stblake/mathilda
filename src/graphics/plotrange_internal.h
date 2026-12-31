@@ -393,4 +393,10 @@ void  pr_set_union(PrSet* a, PrSet* b, bool first);
 /* The zeros of g in the scope's (single) variable, as Plot`EstimatePlotRange`Zeros. */
 void  pr_zeros_set(PrScope* s, Expr* g, PrSet* out);
 
+/* The free variables of a held body (copies in out[0 .. min(count, cap)),
+ * the count returned), read as the iterator-less plots read them; and the
+ * head::novar message when they are not as many as wanted (plotrange.c). */
+size_t pr_free_vars(Expr* body, Expr** out, size_t cap, size_t want);
+void   pr_novar(const char* head, Expr* body, size_t want, size_t got);
+
 #endif /* MATHILDA_GRAPHICS_PLOTRANGE_INTERNAL_H */

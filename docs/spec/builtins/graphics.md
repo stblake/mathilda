@@ -1378,6 +1378,23 @@ non-degenerate window; the free variables are found as for
   `{{-2, 2}, {-2, 2}}`); an empty one `{{-10, 10}, {-10, 10}}`. Used by
   `RegionPlot[ineq]` and `RegionPlot[ineq, x, y]`.
 
+- `ParametricPlot`EstimatePlotRange[{x, y}, t]` / `[{x, y}]` gives `{tmin, tmax}`.
+  A closed curve gets exactly one closing period `{0, T}` (`{Cos[3 t], Sin[2 t]}` ->
+  `{0, 2 Pi}`, `{Cos[2 t], Sin[2 t]}` -> `{0, Pi}`); incommensurate components two
+  periods of the slowest (`{Cos[t], Sin[Sqrt[2] t]}` -> `{0, 4 Pi}`). Otherwise the
+  features of each component (zeros: axis crossings; extrema: vertical and
+  horizontal tangents; poles, holes, jumps, domain ends, kinks) and the extrema of
+  the distance from the origin (the vertices `t = +-1` of `{1/t, t}`), selected as in
+  Plot and widened by the distance from the origin (a spiral converging to it is
+  followed: `{Cos[t], Sin[t]} Exp[-t/10]` -> `{-8, 40}`); about a lone feature the
+  curve's own scale -- it must move four radii of curvature on each side
+  (`{Sinh[t], Cosh[t]}` -> `{-2, 2}`), or 2 at a cusp (`{t^2, t^3}` -> `{-1.3, 1.3}`).
+  A domain end stops the interval (`{Sqrt[t], t}` starts at 0). `[{x, y}, u, v]`
+  (or `[{x, y}]` with two free variables) gives `{{umin, umax}, {vmin, vmax}}` for a
+  region: the Plot3D window of each component, unioned. A list of curves gives the
+  hull. Used by `ParametricPlot[{x, y}]`, `ParametricPlot[{x, y}, t]` and
+  `ParametricPlot[{x, y}, u, v]`.
+
 Feature routines (`[body, {x, y}]` or `[body]`; a list gives the union):
 
 | Routine | Answer |
@@ -1389,6 +1406,14 @@ Feature routines (`[body, {x, y}]` or `[body]`; a list gives the union):
 | `RegionPlot`EstimatePlotRange`Bounded[ineq]` | `True` when no point of the region lies on rings of radius `10^4 .. 10^6`; an empty region is bounded |
 
 A solution family (a periodic curve) adds `"Infinite" -> True`.
+
+ParametricPlot routines (`[{x, y}, t]` or `[{x, y}]`; a list of curves gives a list):
+
+| Routine | Answer |
+|---|---|
+| `ParametricPlot`EstimatePlotRange`ClosingPeriod[{x, y}, t]` | the least `T` after which the curve repeats (the components' common period, or its smallest divisor that closes the curve), `Missing["QuasiPeriodic", P]`, or `None` |
+| `ParametricPlot`EstimatePlotRange`Cusps[{x, y}, t]` | the parameters where the velocity vanishes (`x' == y' == 0`): `{t^2, t^3}` -> `{0.}`; within `[0, T)` for a closed curve (the astroid: `{0, Pi/2, Pi, 3 Pi/2}`); infinitely many (the cycloid) with the infinite-set convention |
+| `ParametricPlot`EstimatePlotRange`SelfIntersections[{x, y}, t]` | the pairs `{t1, t2}`, `t1 < t2`, with the same point, within one closing period or the estimated interval (crossings of 2000 sampled segments refined by Newton's method): `{t^2 - 1, t^3 - t}` -> `{{-1., 1.}}`; the 3:2 Lissajous curve has 7 |
 
 ```
 In:  ContourPlot`EstimatePlotRange`Asymptotes[x^3 + y^3 == 3 x y, {x, y}]
@@ -1532,6 +1557,11 @@ Out[7]= -Graphics3D-  (* cube box: z filled to full height (default is {1,1,0.4}
 ```
 
 ## ParametricPlot
+`ParametricPlot[{x, y}]`, `ParametricPlot[{x, y}, t]` and `ParametricPlot[{x, y}, u, v]`
+(with or without options) choose the parameter ranges with
+`ParametricPlot`EstimatePlotRange`: a body with one free variable is a curve, with
+two a region; `ParametricPlot::novar` (unevaluated) otherwise.
+
 A computed table can supply several curves in each row.
 `ParametricPlot[Table[{{t,a},{t,a+1/2}}, {a,0,2}], {t,0,1}]`
 draws six curves. Multiple rows of consecutive coordinate pairs work too.

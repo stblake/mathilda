@@ -22,6 +22,7 @@
 
 #include "parametricplot.h"
 #include "plot_common.h"
+#include "plotrange.h"
 #include "graphics_options.h"
 #include "compile/autocompile.h"   /* machine fast path for each coordinate */
 #include "iter.h"
@@ -793,6 +794,16 @@ static Expr* make_graphics(const char* head, Expr* prim_list, Expr** pass, size_
 /* ---- Entry point ---- */
 
 Expr* builtin_parametricplot(Expr* res) {
+    /* ParametricPlot[{x, y}], ParametricPlot[{x, y}, t] (a curve) or
+     * [{x, y}, u, v] (a region), with or without options: the ranges are
+     * estimated (ParametricPlot`EstimatePlotRange) and plotted over. */
+    if (res->data.function.arg_count >= 1 && plot_auto_range_form(res, PR_KIND_PARAMETRIC)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_PARAMETRIC, "ParametricPlot");
+        if (!rw) return NULL;
+        Expr* out = parametricplot_with_head(rw, "ParametricPlot");
+        expr_free(rw);
+        return out;
+    }
     return parametricplot_with_head(res, "ParametricPlot");
 }
 

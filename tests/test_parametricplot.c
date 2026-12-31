@@ -31,9 +31,10 @@ void test_parametricplot_invalid_args_unevaluated(void) {
      * plottable, so the plot is empty, as for a body never numeric (audit
      * ParametricPlot#4). */
     assert_eval_eq("ParametricPlot[{t, t, t}, {t, 0, 1}][[1]]", "{}", 0);
-    /* Missing iterator spec. */
-    assert_eval_eq("ParametricPlot[{t, t}]",
-                   "ParametricPlot[{t, t}]", 0);
+    /* No iterator: the range is estimated (ParametricPlot`EstimatePlotRange);
+     * a body without a free variable stays unevaluated. */
+    assert_eval_eq("Head[ParametricPlot[{t, t}]]", "Graphics", 0);
+    assert_eval_eq("Quiet[ParametricPlot[{1, 2}]]", "ParametricPlot[{1, 2}]", 0);
     /* PlotPoints < 2 is invalid. */
     assert_eval_eq("ParametricPlot[{t, t}, {t, 0, 1}, PlotPoints -> 1]",
                    "ParametricPlot[{t, t}, {t, 0, 1}, PlotPoints -> 1]", 0);
@@ -741,6 +742,21 @@ void test_parametricplot3d_plotpoints_pair(void) {
                     " PlotPoints -> {2, 5}], _Polygon, Infinity]]") == 4);
 }
 
+/* The iterator-less forms: the call rewritten with the estimated range
+ * equals the explicit-iterator call over it. */
+void test_parametricplot_without_iterator(void) {
+    assert_eval_eq("ParametricPlot[{Cos[t], Sin[t]}] === ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 2 Pi}]",
+                   "True", 0);
+    assert_eval_eq("ParametricPlot[{Cos[3 s], Sin[2 s]}, s, PlotPoints -> 30] === "
+                   "ParametricPlot[{Cos[3 s], Sin[2 s]}, {s, 0, 2 Pi}, PlotPoints -> 30]", "True", 0);
+    assert_eval_eq("ParametricPlot[{t^2, t^3}] === With[{r = ParametricPlot`EstimatePlotRange[{t^2, t^3}, t]}, "
+                   "ParametricPlot[{t^2, t^3}, {t, r[[1]], r[[2]]}]]", "True", 0);
+    assert_eval_eq("ParametricPlot[{u Cos[v], u Sin[v]}] === With[{r = "
+                   "ParametricPlot`EstimatePlotRange[{u Cos[v], u Sin[v]}, u, v]}, "
+                   "ParametricPlot[{u Cos[v], u Sin[v]}, {u, r[[1, 1]], r[[1, 2]]}, {v, r[[2, 1]], r[[2, 2]]}]]",
+                   "True", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -749,6 +765,7 @@ int main(void) {
     printf("=== ParametricPlot tests ===\n");
 
     TEST(test_parametricplot_returns_graphics_head);
+    TEST(test_parametricplot_without_iterator);
     TEST(test_parametricplot_invalid_args_unevaluated);
     TEST(test_parametricplot_default_aspectratio_automatic);
     TEST(test_parametricplot_plotly_equal_scale);

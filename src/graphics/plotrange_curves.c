@@ -974,12 +974,268 @@ void plot_estimate_range_region(Expr* body, Expr* xv, Expr* yv, double r[4]) {
     mth_msg_suppress_pop();
 }
 
-void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi) {
-    plot_estimate_range_1d(body, tv, lo, hi);
+
+/* ================================================================== */
+/* ParametricPlot curves {x(t), y(t)}                                  */
+/* ================================================================== */
+
+#define PB(t) PR_SRC_BIT(PR_SRC_##t)
+/* The sources of a component's pool that are features of the curve: axis
+ * crossings (zeros), vertical and horizontal tangents (extrema), poles,
+ * holes, jumps, domain ends, kinks -- not a component's inflections. */
+#define PP_MASK (PB(F) | PB(F1) | PB(DEN) | PB(POLE) | PB(HOLE) | PB(STEP) | PB(NUMJUMP) \
+                 | PB(DOMAIN) | PB(KINK))
+#define PP_MAX_COMP 3
+#define PP_TURNS    3      /* a non-periodic polar curve from one feature: three turns */
+
+typedef struct {
+    Expr* c[PP_MAX_COMP];   /* borrowed components */
+    int   n;
+    PrFn  f[PP_MAX_COMP];
+    Expr* dist;             /* owned: the distance from the origin, undefined
+                               where a component is not real */
+    PrFn  fd;
+    Expr* dist2;            /* owned: x^2 + y^2, evaluated (its extrema are
+                               the curve's vertices) */
+} PpCurve;
+
+static void pp_open(PrScope* s, Expr* g, PpCurve* c) {
+    memset(c, 0, sizeof *c);
+    size_t n = g->data.function.arg_count;
+    c->n = (int)(n < PP_MAX_COMP ? n : PP_MAX_COMP);
+    Expr** sq = malloc(sizeof(Expr*) * (size_t)(c->n ? c->n : 1));
+    for (int i = 0; i < c->n; i++) {
+        c->c[i] = g->data.function.args[i];
+        prfn_init(&c->f[i], s, c->c[i]);
+        sq[i] = mk2(SYM_Power, expr_copy(c->c[i]), expr_new_integer(2));
+    }
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), sq, (size_t)c->n);
+    free(sq);
+    c->dist2 = pr_eval(s, expr_copy(sum));
+    /* Sqrt[t]^2 evaluates to t, real where Sqrt[t] is not: the distance is
+     * guarded by the components' realness (the If is held, the samples read
+     * it at numbers) */
+    Expr** re = malloc(sizeof(Expr*) * (size_t)(c->n ? c->n : 1));
+    for (int i = 0; i < c->n; i++)
+        re[i] = mk2(SYM_Equal, mk1(SYM_Im, expr_copy(c->c[i])), expr_new_integer(0));
+    Expr* cond = expr_new_function(expr_new_symbol(SYM_And), re, (size_t)c->n);
+    free(re);
+    c->dist = mk2(SYM_If, cond, mk1(SYM_Sqrt, sum));
+    prfn_init(&c->fd, s, c->dist);
 }
 
+static void pp_close(PpCurve* c) {
+    for (int i = 0; i < c->n; i++) prfn_free(&c->f[i]);
+    prfn_free(&c->fd);
+    expr_free(c->dist);
+    expr_free(c->dist2);
+}
+
+/* The curve's point at t (its first two components); false when undefined. */
+static bool pp_point(PrScope* s, const PpCurve* c, double t, double p[2]) {
+    p[1] = 0;
+    for (int i = 0; i < c->n && i < 2; i++)
+        if (!prfn_at(s, &c->f[i], t, &p[i])) return false;
+    return true;
+}
+
+/* Does every component repeat after T (sign -1: negated -- the polar
+ * r(theta + T) == -r(theta)), at nine scattered t? */
+static bool pp_closes(PrScope* s, const PrFn* fs, int nc, double T, double sign) {
+    static const double ts[9] = { 0.137, 0.71, 1.29, 2.03, 2.77, 3.41, 4.6, 5.33, -1.9 };
+    int n = 0;
+    for (int i = 0; i < 9; i++) {
+        bool all = true;
+        for (int k = 0; k < nc; k++) {
+            double a, b;
+            bool da = prfn_at(s, &fs[k], ts[i], &a), db = prfn_at(s, &fs[k], ts[i] + T, &b);
+            if (da != db) return false;
+            if (!da) { all = false; continue; }
+            if (fabs(a - sign * b) > 1e-7 * (1 + fabs(a) + fabs(b))) return false;
+        }
+        if (all) n++;
+    }
+    return n >= 4;
+}
+
+/* The closing period of the curve: the least T after which every component
+ * repeats -- the common period of the components (Plot's structural
+ * period, read over the List), or the smallest of its divisors that already
+ * closes the curve.  0 when not periodic; with *quasi the components'
+ * periods are incommensurate and the longest is returned. */
+static double pp_closing_period(PrScope* s, Expr* g, PpCurve* c, bool* quasi) {
+    *quasi = false;
+    if (!mentions(g, s->vars[0])) return 0;
+    double P = pr_period_q(s, g, 0, quasi);
+    if (!(P > 0) || *quasi) return P;
+    for (int k = 24; k >= 2; k--)
+        if (pp_closes(s, c->f, c->n, P / k, 1)) return P / k;
+    return P;
+}
+
+/* The curvature of the curve at t (central differences); *singular when its
+ * velocity vanishes there (a cusp of {t^2, t^3}). */
+static double pp_curvature(PrScope* s, const PpCurve* c, double t, bool* singular) {
+    double h = 1e-4 * fmax(1.0, fabs(t)), a[2], b[2], m[2];
+    *singular = false;
+    if (!pp_point(s, c, t - h, a) || !pp_point(s, c, t + h, b) || !pp_point(s, c, t, m)) return 0;
+    double x1 = (b[0] - a[0]) / (2 * h), y1 = (b[1] - a[1]) / (2 * h);
+    double x2 = (b[0] - 2 * m[0] + a[0]) / (h * h), y2 = (b[1] - 2 * m[1] + a[1]) / (h * h);
+    double sp = hypot(x1, y1);
+    if (sp <= 1e-6 * (1 + hypot(m[0], m[1]))) { *singular = true; return 0; }
+    return fabs(x1 * y2 - y1 * x2) / (sp * sp * sp);
+}
+
+/* The half-width of a window about a lone feature c0 (or the origin): the
+ * curve must have moved, on each defined side, by four radii of curvature at
+ * c0 ({Sinh[t], Cosh[t]}: radius 1 at its vertex, t in +-2.1), or by 2 at a
+ * cusp or on a straight line ({t^2, t^3}: +-1.2). */
+static double pp_scale(PrScope* s, const PpCurve* c, double c0) {
+    double p0[2];
+    if (!pp_point(s, c, c0, p0)) return PR_DEFAULT_HALF;
+    bool sing;
+    double k = pp_curvature(s, c, c0, &sing);
+    double L = (!sing && k > 1e-6) ? fmin(4 / k, 50.0) : 2.0;
+    for (double a = 0.02; a <= PR_DEFAULT_HALF; a *= 1.1) {
+        double q[2];
+        bool any = false, reached = true;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            if (!pp_point(s, c, c0 + sd * a, q)) continue;
+            any = true;
+            if (hypot(q[0] - p0[0], q[1] - p0[1]) < L) reached = false;
+        }
+        if (any && reached) return a;
+    }
+    return PR_DEFAULT_HALF;
+}
+
+/* The candidate features of the curve: each component's pool, read through
+ * PP_MASK; *unb when any has infinitely many; *wave the slowest wave. */
+static void pp_features(PrScope* s, PpCurve* c, DVec* feat, bool* unb, double* wave) {
+    *unb = false;
+    *wave = 0;
+    int live = 0;
+    for (int i = 0; i < c->n; i++) if (mentions(c->c[i], s->vars[0])) live++;
+    for (int i = 0; i < c->n && !pr_expired(s); i++) {
+        if (!mentions(c->c[i], s->vars[0])) continue;
+        PrPool1 pool;
+        pr_pool1_build(s, c->c[i], &pool, pr_now() + PR_BUDGET_SYM_1D * s->scale / live);
+        if (pr_pool1_collect(&pool, PP_MASK, feat)) *unb = true;
+        pr_pool1_free(&pool);
+        *wave = fmax(*wave, pr_wave_scale(s, c->c[i], 0));
+    }
+    /* the vertices: the extrema of the distance from the origin (the
+     * nearest points t = +-1 of {1/t, t}, where its branches turn) */
+    if (c->dist2 && mentions(c->dist2, s->vars[0]) && !pr_expired(s)) {
+        PrPool1 pool;
+        pr_pool1_build(s, c->dist2, &pool, pr_now() + 0.5 * PR_BUDGET_SYM_1D * s->scale);
+        if (pr_pool1_collect(&pool, PB(F1), feat)) *unb = true;
+        pr_pool1_free(&pool);
+    }
+}
+
+/* The t-window of one curve g = {x(t), y(t)} (an evaluated List). */
+static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
+    PpCurve c;
+    pp_open(s, g, &c);
+    pr_hp_budget = PR_HP_MAX_PROBES;
+    bool quasi;
+    double T = pp_closing_period(s, g, &c, &quasi);
+    if (T > 0) {
+        /* a closed curve is drawn once: one closing period; a quasi-periodic
+         * one (it never closes) for two periods of its slowest component */
+        *lo = 0;
+        *hi = quasi ? 2 * T : T;
+        if (pr_finalize_1d(s, &c.fd, lo, hi, true)) { pp_close(&c); return; }
+    }
+    DVec feat = DV_INIT;
+    bool unb;
+    double wave;
+    pp_features(s, &c, &feat, &unb, &wave);
+    pr_sort_unique(&feat);
+    pr_verify_features(s, &c.fd, &feat);
+    if (pr_debug()) {
+        fprintf(stderr, "[plotrange] parametric: %zu features%s:", feat.n, unb ? " (unbounded)" : "");
+        for (size_t i = 0; i < feat.n; i++) fprintf(stderr, " %.6g", feat.v[i]);
+        fprintf(stderr, "\n");
+    }
+    PrHull hull;
+    bool ok = pr_select(&feat, unb, 6, wave, lo, hi, &hull);
+    if (!ok || (hull.bounded && hull.b - hull.a <= 1e-9 * fmax(1.0, fabs(hull.a) + fabs(hull.b)))) {
+        /* one feature or none: the curve's own scale about it */
+        double c0 = ok ? hull.a : 0.0;
+        if (fabs(c0) < 1e-9) c0 = 0.0;
+        double a = pp_scale(s, &c, c0);
+        *lo = c0 - a;
+        *hi = c0 + a;
+    } else if (hull.bounded) {
+        /* the scale beyond the features, read off the distance from the origin */
+        pr_widen_1d(s, &c.fd, &hull, lo, hi);
+    } else {
+        /* infinitely many: toward a finite limit of the distance (a spiral
+         * converging to the origin), far enough to see it settle */
+        double W = *hi - *lo, L;
+        for (int side = -1; side <= 1; side += 2)
+            if (pr_limit(s, &c.fd, side, &L)) pr_extend_to_limit(s, &c.fd, side, L, 10 * W, lo, hi);
+    }
+    free(feat.v);
+    if (!pr_finalize_1d(s, &c.fd, lo, hi, false)) pr_fallback_1d(s, &c.fd, lo, hi);
+    pp_close(&c);
+}
+
+/* Is g a single curve {x, y} (a List of non-Lists)? */
+static bool pp_is_curve(const Expr* g) {
+    if (head_name(g) != SYM_List || g->data.function.arg_count < 2) return false;
+    for (size_t i = 0; i < g->data.function.arg_count; i++)
+        if (head_name(g->data.function.args[i]) == SYM_List) return false;
+    return true;
+}
+
+void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi) {
+    mth_msg_suppress_push();
+    PrScope s;
+    pr_scope_open(&s, &tv, 1, PR_BUDGET_1D);
+    Expr* g = pr_eval_body(&s, body);
+    if (pp_is_curve(g)) {
+        pp_window(&s, g, lo, hi);
+    } else if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
+        /* several curves: the hull of their windows */
+        size_t n = g->data.function.arg_count;
+        *lo = INFINITY;
+        *hi = -INFINITY;
+        for (size_t i = 0; i < n; i++) {
+            double a, b;
+            s.deadline = pr_now() + fmax(0.3, PR_BUDGET_1D / (double)n) * s.scale;
+            Expr* gi = g->data.function.args[i];
+            if (pp_is_curve(gi)) pp_window(&s, gi, &a, &b);
+            else continue;
+            if (a < *lo) *lo = a;
+            if (b > *hi) *hi = b;
+        }
+        if (!pr_sane(lo, hi)) { *lo = -PR_DEFAULT_HALF; *hi = PR_DEFAULT_HALF; }
+    } else {
+        *lo = -PR_DEFAULT_HALF;
+        *hi = PR_DEFAULT_HALF;
+    }
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
+}
+
+/* ParametricPlot[{x(u, v), y(u, v)}, u, v]: the 2-D estimator per
+ * component, the windows unioned per axis. */
 void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]) {
-    plot_estimate_range_2d(body, uv, vv, r);
+    mth_msg_suppress_push();
+    Expr* fl = evaluate(mk1(SYM_Flatten, mk1(SYM_Hold, expr_copy(body))));
+    mth_msg_suppress_pop();
+    /* Flatten[Hold[{...}]] keeps the Hold: the components are its List */
+    Expr* comps = NULL;
+    if (head_name(fl) == SYM_Hold && fl->data.function.arg_count == 1)
+        comps = expr_copy(fl->data.function.args[0]);
+    expr_free(fl);
+    if (!comps) comps = expr_copy(body);
+    plot_estimate_range_2d(comps, uv, vv, r);
+    expr_free(comps);
 }
 
 void plot_estimate_range_polar(Expr* body, Expr* tv, double* lo, double* hi) {
@@ -1275,4 +1531,287 @@ Expr* builtin_prr_bounded(Expr* res) {
     expr_free(vars[0]);
     expr_free(vars[1]);
     return expr_new_symbol(b ? SYM_True : SYM_False);
+}
+
+/* ------------------------------------------------------------------ */
+/* ParametricPlot`EstimatePlotRange and its routines                    */
+/* ------------------------------------------------------------------ */
+
+Expr* builtin_parametric_estimate_range(Expr* res) {
+    const char* head = "ParametricPlot`EstimatePlotRange";
+    size_t argc = res->data.function.arg_count;
+    if (argc < 1 || argc > 3) return NULL;
+    Expr* body = res->data.function.args[0];
+    Expr* vars[2] = { NULL, NULL };
+    size_t nv;
+    if (argc == 1) {
+        /* one free variable: a curve; two: a region */
+        nv = pr_free_vars(body, vars, 2, 1);
+        if (nv != 1 && nv != 2) {
+            expr_free(vars[0]);
+            expr_free(vars[1]);
+            pr_novar(head, body, 1, nv);
+            return NULL;
+        }
+    } else {
+        nv = argc - 1;
+        if (!pr_call_vars(head, res, nv, vars)) return NULL;
+    }
+    Expr* out;
+    if (nv == 1) {
+        double lo, hi;
+        plot_estimate_range_parametric(body, vars[0], &lo, &hi);
+        out = pr_range_list2(lo, hi);
+    } else {
+        double r[4];
+        plot_estimate_range_parametric2(body, vars[0], vars[1], r);
+        out = pr_box_list(r);
+    }
+    expr_free(vars[0]);
+    expr_free(vars[1]);
+    return out;
+}
+
+typedef Expr* (*PpRoutine)(PrScope* s, Expr* g);
+
+/* Runs a routine of one variable over the evaluated body (quietly, under the
+ * 1-D budget): a single curve (or radius) gives its answer; a List of curves
+ * a List of answers.  `curves`: the body is a curve {x, y} (ParametricPlot)
+ * rather than a radius (PolarPlot). */
+static Expr* pp_call(const char* head, Expr* res, PpRoutine fn, bool curves) {
+    size_t argc = res->data.function.arg_count;
+    if (argc < 1 || argc > 2) return NULL;
+    Expr* var;
+    if (!pr_call_vars(head, res, 1, &var)) return NULL;
+    mth_msg_suppress_push();
+    PrScope s;
+    pr_scope_open(&s, &var, 1, PR_BUDGET_1D);
+    Expr* g = pr_eval_body(&s, res->data.function.args[0]);
+    bool many = curves ? (!pp_is_curve(g) && head_name(g) == SYM_List && g->data.function.arg_count > 0)
+                       : (head_name(g) == SYM_List && g->data.function.arg_count > 0);
+    size_t n = many ? g->data.function.arg_count : 1;
+    Expr** outs = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++) {
+        Expr* gi = many ? g->data.function.args[i] : g;
+        s.deadline = pr_now() + fmax(0.3, PR_BUDGET_1D / (double)n) * s.scale;
+        pr_hp_budget = PR_HP_MAX_PROBES;
+        outs[i] = (!curves || pp_is_curve(gi)) ? fn(&s, gi) : expr_new_symbol(SYM_None);
+    }
+    Expr* out = many ? expr_new_function(expr_new_symbol(SYM_List), outs, n) : outs[0];
+    free(outs);
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
+    expr_free(var);
+    return out;
+}
+
+/* A period answer: T, Missing["QuasiPeriodic", P] or None. */
+static Expr* pp_period_result(double T, bool quasi) {
+    if (!(T > 0)) return expr_new_symbol(SYM_None);
+    if (quasi) return mk2(SYM_Missing, expr_new_string("QuasiPeriodic"), expr_new_real(T));
+    return expr_new_real(T);
+}
+
+static Expr* pp_closing_one(PrScope* s, Expr* g) {
+    PpCurve c;
+    pp_open(s, g, &c);
+    bool quasi;
+    double T = pp_closing_period(s, g, &c, &quasi);
+    pp_close(&c);
+    return pp_period_result(T, quasi);
+}
+
+Expr* builtin_prp_closing_period(Expr* res) {
+    return pp_call("ParametricPlot`EstimatePlotRange`ClosingPeriod", res, pp_closing_one, true);
+}
+
+/* t reduced into [0, T). */
+static double pp_mod(double t, double T) {
+    double r = fmod(t, T);
+    if (r < 0) r += T;
+    if (r >= T * (1 - 1e-8) || r < 1e-8 * T) r = 0;
+    return r;
+}
+
+/* Is the velocity of the curve zero at t: every component's derivative
+ * (fd[k], NULL: a constant component) negligible beside its size a little
+ * way off? */
+static bool pp_stationary(PrScope* s, const PrFn* fd, int n, double t) {
+    double H = 1e-3 * fmax(1.0, fabs(t)), big = 0, at = 0;
+    for (int k = 0; k < n; k++) {
+        if (!fd[k].body) continue;
+        double v, l, r;
+        if (!prfn_at(s, &fd[k], t, &v)) return false;
+        at = fmax(at, fabs(v));
+        if (prfn_at(s, &fd[k], t - H, &l)) big = fmax(big, fabs(l));
+        if (prfn_at(s, &fd[k], t + H, &r)) big = fmax(big, fabs(r));
+    }
+    return big > 0 && at <= 1e-7 * big;
+}
+
+/* The cusps of the curve: the parameters where its velocity vanishes (both
+ * x' and y' zero: {t^2, t^3} at 0, the cycloid at every 2 Pi k).  The
+ * candidates are the zeros of each component's derivative (its pool's
+ * F1 source); a family whose members are stationary makes the set
+ * infinite.  A closed curve answers within one closing period [0, T). */
+static Expr* pp_cusps_one(PrScope* s, Expr* g) {
+    PpCurve c;
+    pp_open(s, g, &c);
+    bool quasi;
+    double T = pp_closing_period(s, g, &c, &quasi);
+    if (quasi) T = 0;
+    PrPool1 pools[PP_MAX_COMP];
+    PrFn fd[PP_MAX_COMP];
+    memset(fd, 0, sizeof fd);
+    DVec cand = DV_INIT;
+    int live = 0;
+    for (int k = 0; k < c.n; k++) if (mentions(c.c[k], s->vars[0])) live++;
+    for (int k = 0; k < c.n; k++) {
+        memset(&pools[k], 0, sizeof pools[k]);
+        if (!mentions(c.c[k], s->vars[0])) continue;
+        pr_pool1_build(s, c.c[k], &pools[k], pr_now() + PR_BUDGET_SYM_1D * s->scale / live);
+        pr_pool1_collect(&pools[k], PB(F1), &cand);
+        prfn_init(&fd[k], s, pools[k].g1);
+    }
+    PrSet set;
+    set.pts = (DVec)DV_INIT;
+    set.infinite = false;
+    set.period = 0;
+    set.acc = NAN;
+    pr_sort_unique(&cand);
+    for (size_t i = 0; i < cand.n; i++)
+        if (pp_stationary(s, fd, c.n, cand.v[i]))
+            dv_push(&set.pts, T > 0 ? pp_mod(cand.v[i], T) : cand.v[i]);
+    for (int k = 0; k < c.n && T == 0; k++)
+        for (int j = 0; j < pools[k].fams.n; j++) {
+            if (pools[k].fams.tag[j] != PR_SRC_F1) continue;
+            int good = 0;
+            for (int m = -3; m <= 3; m++) {
+                double t = pr_family_at(s, pools[k].fams.e[j], m, 0);
+                if (isfinite(t) && pp_stationary(s, fd, c.n, t)) good++;
+            }
+            if (good >= 2) set.infinite = true;
+        }
+    for (size_t i = 0; i < set.pts.n; i++) if (fabs(set.pts.v[i]) < 1e-9) set.pts.v[i] = 0.0;
+    pr_sort_unique(&set.pts);
+    if (set.infinite) set.period = pr_spacing(&set.pts);
+    Expr* out = pr_set_result(&set);
+    free(set.pts.v);
+    free(cand.v);
+    for (int k = 0; k < c.n; k++) {
+        prfn_free(&fd[k]);
+        if (mentions(c.c[k], s->vars[0])) pr_pool1_free(&pools[k]);
+    }
+    pp_close(&c);
+    return out;
+}
+
+Expr* builtin_prp_cusps(Expr* res) {
+    return pp_call("ParametricPlot`EstimatePlotRange`Cusps", res, pp_cusps_one, true);
+}
+
+/* Newton's method on p(t1) == p(t2), from a crossing of two sampled
+ * segments; false when it does not converge. */
+static bool pp_newton_pair(PrScope* s, const PpCurve* c, double* t1, double* t2) {
+    for (int it = 0; it < 30; it++) {
+        double a[2], b[2], a1[2], a0[2], b1[2], b0[2];
+        double h1 = 1e-6 * fmax(1.0, fabs(*t1)), h2 = 1e-6 * fmax(1.0, fabs(*t2));
+        if (!pp_point(s, c, *t1, a) || !pp_point(s, c, *t2, b)) return false;
+        if (!pp_point(s, c, *t1 + h1, a1) || !pp_point(s, c, *t1 - h1, a0)) return false;
+        if (!pp_point(s, c, *t2 + h2, b1) || !pp_point(s, c, *t2 - h2, b0)) return false;
+        double J[2][2] = { { (a1[0] - a0[0]) / (2 * h1), -(b1[0] - b0[0]) / (2 * h2) },
+                           { (a1[1] - a0[1]) / (2 * h1), -(b1[1] - b0[1]) / (2 * h2) } };
+        double F[2] = { a[0] - b[0], a[1] - b[1] };
+        double det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+        if (det == 0 || !isfinite(det)) return false;
+        double d1 = (F[0] * J[1][1] - F[1] * J[0][1]) / det;
+        double d2 = (J[0][0] * F[1] - J[1][0] * F[0]) / det;
+        *t1 -= d1;
+        *t2 -= d2;
+        if (fabs(d1) <= 1e-13 * fmax(1.0, fabs(*t1)) && fabs(d2) <= 1e-13 * fmax(1.0, fabs(*t2))) return true;
+    }
+    return false;
+}
+
+typedef struct { double a, b; } PpPair;
+
+static int pp_pair_cmp(const void* x, const void* y) {
+    const PpPair* p = x;
+    const PpPair* q = y;
+    if (p->a != q->a) return (p->a > q->a) - (p->a < q->a);
+    return (p->b > q->b) - (p->b < q->b);
+}
+
+/* The self-intersections of the curve: pairs {t1, t2}, t1 < t2, with the
+ * same point -- within one closing period [0, T) for a closed curve, else
+ * within the estimator's window.  Crossings of the sampled polyline (2000
+ * segments), refined by Newton's method. */
+static Expr* pp_self_one(PrScope* s, Expr* g) {
+    enum { N = 2000, MAXP = 256 };
+    PpCurve c;
+    pp_open(s, g, &c);
+    bool quasi;
+    double T = pp_closing_period(s, g, &c, &quasi);
+    double lo, hi;
+    if (T > 0 && !quasi) { lo = 0; hi = T; }
+    else {
+        double saved = s->deadline;
+        pp_window(s, g, &lo, &hi);
+        s->deadline = saved;
+        T = 0;
+    }
+    double (*p)[2] = malloc(sizeof(double[2]) * (N + 1));
+    unsigned char* d = malloc(N + 1);
+    double dt = (hi - lo) / N;
+    for (int i = 0; i <= N; i++) d[i] = pp_point(s, &c, lo + dt * i, p[i]);
+    PpPair* pr = malloc(sizeof(PpPair) * MAXP);
+    int np = 0;
+    for (int i = 0; i < N && np < MAXP && !pr_expired(s); i++) {
+        if (!d[i] || !d[i + 1]) continue;
+        double ax0 = fmin(p[i][0], p[i + 1][0]), ax1 = fmax(p[i][0], p[i + 1][0]);
+        double ay0 = fmin(p[i][1], p[i + 1][1]), ay1 = fmax(p[i][1], p[i + 1][1]);
+        for (int j = i + 2; j < N && np < MAXP; j++) {
+            if (!d[j] || !d[j + 1]) continue;
+            if (T > 0 && i == 0 && j == N - 1) continue;          /* adjacent across the period */
+            if (fmax(p[j][0], p[j + 1][0]) < ax0 || fmin(p[j][0], p[j + 1][0]) > ax1
+                || fmax(p[j][1], p[j + 1][1]) < ay0 || fmin(p[j][1], p[j + 1][1]) > ay1)
+                continue;
+            /* p[i] + u (p[i+1] - p[i]) == p[j] + v (p[j+1] - p[j]) */
+            double rx = p[i + 1][0] - p[i][0], ry = p[i + 1][1] - p[i][1];
+            double sx = p[j + 1][0] - p[j][0], sy = p[j + 1][1] - p[j][1];
+            double den = rx * sy - ry * sx;
+            if (den == 0) continue;
+            double qx = p[j][0] - p[i][0], qy = p[j][1] - p[i][1];
+            double u = (qx * sy - qy * sx) / den, v = (qx * ry - qy * rx) / den;
+            if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+            double t1 = lo + dt * (i + u), t2 = lo + dt * (j + v);
+            if (!pp_newton_pair(s, &c, &t1, &t2)) continue;
+            if (T > 0) { t1 = pp_mod(t1, T); t2 = pp_mod(t2, T); }
+            else if (t1 < lo - 1e-9 * (hi - lo) || t2 > hi + 1e-9 * (hi - lo)) continue;
+            if (t1 > t2) { double tt = t1; t1 = t2; t2 = tt; }
+            if (t2 - t1 <= 1e-6 * fmax(1.0, fabs(t2))) continue;
+            if (fabs(t1) < 1e-9) t1 = 0.0;
+            bool dup = false;
+            for (int k = 0; k < np && !dup; k++)
+                if (fabs(pr[k].a - t1) <= 1e-7 * fmax(1.0, fabs(t1))
+                    && fabs(pr[k].b - t2) <= 1e-7 * fmax(1.0, fabs(t2)))
+                    dup = true;
+            if (!dup) { pr[np].a = t1; pr[np].b = t2; np++; }
+        }
+    }
+    qsort(pr, (size_t)np, sizeof(PpPair), pp_pair_cmp);
+    Expr** a = malloc(sizeof(Expr*) * (np ? np : 1));
+    for (int k = 0; k < np; k++) a[k] = pr_range_list2(pr[k].a, pr[k].b);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), a, (size_t)np);
+    free(a);
+    free(pr);
+    free(p);
+    free(d);
+    pp_close(&c);
+    return out;
+}
+
+Expr* builtin_prp_self_intersections(Expr* res) {
+    return pp_call("ParametricPlot`EstimatePlotRange`SelfIntersections", res, pp_self_one, true);
 }

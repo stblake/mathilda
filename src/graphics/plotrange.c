@@ -2731,7 +2731,7 @@ static void pr_vars_out(Expr** tmp, size_t m, Expr** out, size_t cap) {
  * once (quietly), so that g = Sin[w]; Plot[g] finds w; when that does not
  * give `want` variables, from the held body instead, so that x = 3; Plot[x^2]
  * plots in x, as Plot[x^2, {x, -1, 1}] does (the iterator shadows x). */
-static size_t pr_free_vars(Expr* body, Expr** out, size_t cap, size_t want) {
+size_t pr_free_vars(Expr* body, Expr** out, size_t cap, size_t want) {
     mth_msg_suppress_push();
     Expr* g = evaluate(body);
     mth_msg_suppress_pop();
@@ -2753,7 +2753,7 @@ static size_t pr_free_vars(Expr* body, Expr** out, size_t cap, size_t want) {
     return n;
 }
 
-static void pr_novar(const char* head, Expr* body, size_t want, size_t got) {
+void pr_novar(const char* head, Expr* body, size_t want, size_t got) {
     char* bs = expr_to_string(body);
     mth_message(head, "novar",
                 "%s has %zu free variable%s; %zu %s needed to choose the plot range automatically.",

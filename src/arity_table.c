@@ -313,7 +313,7 @@ static const ArityRow ARITY_ROWS[] = {
      * ParametricPlot#6, ListPlot#3).  Option names are not checked here:
      * the plotters pass Graphics options through. ---- */
     { "Plot",             1, 2, OPT_NOCHECK },   /* Plot[f]: range estimated */
-    { "ParametricPlot",   2, 3, OPT_NOCHECK },
+    { "ParametricPlot",   1, 3, OPT_NOCHECK },   /* ParametricPlot[{x, y}]: range estimated */
     { "PolarPlot",        2, 2, OPT_NOCHECK },
     { "ContourPlot3D",    4, 4, OPT_NOCHECK },
     { "RegionPlot3D",     4, 4, OPT_NOCHECK },
@@ -332,6 +332,10 @@ static const ArityRow ARITY_ROWS[] = {
     { "Plot`EstimatePlotRange`CurvatureRegions", 1, 2, NOOPT },
     { "ContourPlot`EstimatePlotRange", 1, 3, NOOPT },
     { "RegionPlot`EstimatePlotRange", 1, 3, NOOPT },
+    { "ParametricPlot`EstimatePlotRange", 1, 3, NOOPT },
+    { "ParametricPlot`EstimatePlotRange`ClosingPeriod", 1, 2, NOOPT },
+    { "ParametricPlot`EstimatePlotRange`Cusps", 1, 2, NOOPT },
+    { "ParametricPlot`EstimatePlotRange`SelfIntersections", 1, 2, NOOPT },
     { "ContourPlot`EstimatePlotRange`SingularPoints", 1, 2, NOOPT },
     { "ContourPlot`EstimatePlotRange`CurveExtremes", 1, 2, NOOPT },
     { "ContourPlot`EstimatePlotRange`Asymptotes", 1, 2, NOOPT },

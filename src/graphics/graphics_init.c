@@ -1281,6 +1281,21 @@ void graphics_init(void) {
         "shaped by its boundary and asymptotes. [ineq] uses the two free variables. Used by "
         "RegionPlot[ineq] and RegionPlot[ineq, x, y].");
 
+    symtab_add_builtin("ParametricPlot`EstimatePlotRange", builtin_parametric_estimate_range);
+    symtab_get_def("ParametricPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("ParametricPlot`EstimatePlotRange",
+        "ParametricPlot`EstimatePlotRange[{x, y}, t]\n\tA parameter interval {tmin, tmax} for "
+        "the curve {x(t), y(t)}: one closing period {0, T} of a closed curve ({Cos[3 t], "
+        "Sin[2 t]}: {0, 2 Pi}); two periods of the slowest component when they are "
+        "incommensurate; otherwise the features of the components (axis crossings, vertical "
+        "and horizontal tangents, poles, domain ends, jumps), widened by the distance from the "
+        "origin (a spiral converging to it is followed), or about a lone feature the curve's "
+        "own scale (four radii of curvature, {Sinh[t], Cosh[t]}: about {-2.1, 2.1}). "
+        "ParametricPlot`EstimatePlotRange[{x, y}, u, v] gives {{umin, umax}, {vmin, vmax}} for a "
+        "region (the Plot3D window of each component, unioned); [{x, y}] uses the free "
+        "variables (one: a curve, two: a region); a list of curves gives the hull. Used by "
+        "ParametricPlot[{x, y}] and ParametricPlot[{x, y}, t].");
+
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator
      * reads.  A point-set answer is a sorted list of machine reals; an
@@ -1365,6 +1380,21 @@ void graphics_init(void) {
           "RegionPlot`EstimatePlotRange`Bounded[ineq, {x, y}]\n\tTrue when the region is "
           "bounded: none of its points on rings of radius 10^4, 10^5, 10^6 (3600 points each). "
           "An empty region is bounded." },
+        { "ParametricPlot`EstimatePlotRange`ClosingPeriod", builtin_prp_closing_period,
+          "ParametricPlot`EstimatePlotRange`ClosingPeriod[{x, y}, t]\n\tThe least T after which "
+          "the curve repeats ({Cos[3 t], Sin[2 t]}: 2 Pi), Missing[\"QuasiPeriodic\", P] when the "
+          "components' periods are incommensurate (P the longest), or None. [{x, y}] uses the "
+          "free variable; a list of curves gives a list." },
+        { "ParametricPlot`EstimatePlotRange`Cusps", builtin_prp_cusps,
+          "ParametricPlot`EstimatePlotRange`Cusps[{x, y}, t]\n\tThe parameters where the "
+          "curve's velocity vanishes (x' == y' == 0: {t^2, t^3} at 0, the cycloid at 2 Pi k), "
+          "within one closing period [0, T) of a closed curve; an infinite set gives "
+          "<|\"Points\" -> ..., \"Infinite\" -> True, \"Period\" -> P|>." },
+        { "ParametricPlot`EstimatePlotRange`SelfIntersections", builtin_prp_self_intersections,
+          "ParametricPlot`EstimatePlotRange`SelfIntersections[{x, y}, t]\n\tThe pairs {t1, t2}, "
+          "t1 < t2, where the curve passes through the same point: within one closing period "
+          "[0, T) of a closed curve, else within the estimated interval (crossings of the "
+          "sampled curve refined by Newton's method)." },
         { "Plot3D`EstimatePlotRange`CriticalPoints", builtin_pr3_critical_points,
           "Plot3D`EstimatePlotRange`CriticalPoints[f, {x, y}]\n\t<|\"Maxima\" -> {{x, y}, ...}, "
           "\"Minima\" -> ..., \"Saddles\" -> ...|>: the critical points of f (Solve on the "

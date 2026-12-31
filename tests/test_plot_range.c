@@ -962,6 +962,63 @@ void test_region(void) {
     assert_eval_leak_free(PRR "`Bounded[x y > 1, {x, y}]");
 }
 
+#define PRP "ParametricPlot`EstimatePlotRange"
+
+void test_parametric(void) {
+    define_near();
+    /* a closed curve: exactly one closing period */
+    expect_true("prNear[" PRP "[{Cos[t], Sin[t]}, t], {0, 2 Pi}]");
+    expect_true("prNear[" PRP "[{Cos[3 t], Sin[2 t]}, t], {0, 2 Pi}]");           /* the Lissajous closes */
+    expect_true("prNear[" PRP "[{Cos[2 t], Sin[2 t]}, t], {0, Pi}]");
+    expect_true("prNear[" PRP "[{Cos[t]^3, Sin[t]^3}], {0, 2 Pi}]");
+    /* quasi-periodic: two periods of the slowest component */
+    expect_true("prNear[" PRP "[{Cos[t], Sin[Sqrt[2] t]}, t], {0, 4 Pi}]");
+    /* a lone feature: the curve's own scale about it */
+    expect_true("With[{r = " PRP "[{t^2, t^3}, t]}, r[[1]] < 0 < r[[2]] && 1 <= r[[2]] <= 2 && r[[1]] == -r[[2]]]");
+    expect_true("With[{r = " PRP "[{Sinh[t], Cosh[t]}, t]}, 1.5 <= r[[2]] <= 3 && r[[1]] == -r[[2]]]");
+    /* the vertices (nearest points t = +-1) and the pole at 0 of {1/t, t} */
+    expect_true("With[{r = " PRP "[{1/t, t}, t]}, r[[1]] <= -1 && r[[2]] >= 1 && r[[2]] <= 5]");
+    /* infinitely many features: a few arches of the cycloid */
+    expect_true("With[{r = " PRP "[{t - Sin[t], 1 - Cos[t]}, t]}, r[[1]] <= -2 Pi && r[[2]] >= 2 Pi && r[[2]] <= 20]");
+    /* a spiral converging to the origin is followed inward */
+    expect_true("With[{r = " PRP "[{Cos[t], Sin[t]} Exp[-t/10], t]}, r[[2]] >= 30 && r[[1]] >= -20]");
+    /* a parameter domain end stops the interval */
+    expect_true("" PRP "[{Sqrt[t], t}, t][[1]] == 0");
+    /* a region: the 2-D window of each component, unioned */
+    expect_true(PRP "[{r Cos[t], r Sin[t]}, r, t] === " PRP "[{r Cos[t], r Sin[t]}]");
+    expect_true("prNear[" PRP "[{r Cos[t], r Sin[t]}, r, t][[2]], {-2 Pi, 2 Pi}]");
+    /* several curves: the hull */
+    expect_true("prNear[" PRP "[{{Cos[t], Sin[t]}, {2 Cos[t], Sin[t]}}, t], {0, 2 Pi}]");
+    /* the iterator-less forms plot over the estimate */
+    expect_true("ParametricPlot[{Cos[3 t], Sin[2 t]}] === ParametricPlot[{Cos[3 t], Sin[2 t]}, {t, 0, 2 Pi}]");
+    expect_true("ParametricPlot[{t^2, t^3}, t, PlotStyle -> Red] === With[{r = " PRP "[{t^2, t^3}, t]}, "
+                "ParametricPlot[{t^2, t^3}, {t, r[[1]], r[[2]]}, PlotStyle -> Red]]");
+    expect_true("Head[ParametricPlot[{r Cos[t], r Sin[t]}, r, t]] === Graphics");
+    assert_eval_eq("Quiet[ParametricPlot[{a, b + c}]]", "ParametricPlot[{a, b + c}]", 0);
+    assert_eval_leak_free(PRP "[{t - Sin[t], 1 - Cos[t]}, t]");
+    assert_eval_leak_free(PRP "[{Sqrt[t], t}, t]");
+}
+
+void test_routine_parametric(void) {
+    define_near();
+    expect_true("Abs[" PRP "`ClosingPeriod[{Cos[3 t], Sin[2 t]}, t] - 2 Pi] < 10^-12");
+    expect_true("Abs[" PRP "`ClosingPeriod[{Cos[2 t], Sin[2 t]}] - Pi] < 10^-12");
+    expect_true("MatchQ[" PRP "`ClosingPeriod[{Cos[t], Sin[Sqrt[2] t]}, t], Missing[\"QuasiPeriodic\", _Real]]");
+    assert_eval_eq(PRP "`ClosingPeriod[{t, t^2}, t]", "None", 0);
+    expect_true("prNear[" PRP "`Cusps[{t^2, t^3}, t], {0}]");
+    expect_true("prNear[" PRP "`Cusps[{Cos[t]^3, Sin[t]^3}, t], {0, Pi/2, Pi, 3 Pi/2}]");   /* one period */
+    expect_true("With[{r = " PRP "`Cusps[{t - Sin[t], 1 - Cos[t]}, t]}, r[\"Infinite\"] && "
+                "Abs[r[\"Period\"] - 2 Pi] < 10^-9 && MemberQ[Round[r[\"Points\"], 10^-9], 0]]");
+    expect_true("prNear[" PRP "`Cusps[{Cos[t], Sin[t]}, t], {}]");
+    expect_true("prNear[" PRP "`SelfIntersections[{t^2 - 1, t^3 - t}, t], {{-1, 1}}]");   /* the node */
+    expect_true("prNear[" PRP "`SelfIntersections[{Cos[t], Sin[t]}, t], {}]");
+    expect_true("With[{p = " PRP "`SelfIntersections[{Cos[3 t], Sin[2 t]}, t]}, Length[p] == 7 && "
+                "Max[Abs[(Cos[3 #[[1]]] - Cos[3 #[[2]]]) & /@ p]] < 10^-9 && "
+                "Max[Abs[(Sin[2 #[[1]]] - Sin[2 #[[2]]]) & /@ p]] < 10^-9 && And @@ (0 <= #[[1]] < #[[2]] < 2 Pi & /@ p)]");
+    assert_eval_leak_free(PRP "`SelfIntersections[{Cos[3 t], Sin[2 t]}, t]");
+    assert_eval_leak_free(PRP "`Cusps[{t - Sin[t], 1 - Cos[t]}, t]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -1016,6 +1073,8 @@ int main(void) {
     TEST(test_contour_implicit_curves);
     TEST(test_routine_contour);
     TEST(test_region);
+    TEST(test_parametric);
+    TEST(test_routine_parametric);
 
     printf("All plot range tests passed!\n");
     symtab_clear();
