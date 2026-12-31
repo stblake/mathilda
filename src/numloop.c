@@ -51,30 +51,29 @@ static bool numloop_off(void) {
     return g_numloop_enabled == 0;
 }
 
-/* Does e reach a built-in head that carries user rules (Unprotect[Times];
- * Times[3, 3] = 1000), directly or through the definition of a user function
- * it names (numloop inlines those by name)?  numloop lowers every head it
- * knows to its machine operation, so such a body must stay in the
- * interpreter.  Free while no built-in has ever had a rule added. */
-static bool nl_ruled_rec(const Expr* e, int depth) {
-    if (!e || depth > 6) return false;
-    if (e->type == EXPR_SYMBOL) {
-        if (symtab_builtin_has_rules(e->data.symbol.name)) return true;
-        SymbolDef* d = symtab_lookup(e->data.symbol.name);
-        if (d && !d->builtin_func)
-            for (Rule* r = d->down_values; r; r = r->next)
-                if (nl_ruled_rec(r->replacement, depth + 1)) return true;
-        return false;
-    }
+/* Does e itself name a built-in that carries user rules (Unprotect[Times];
+ * Times[3, 3] = 1000)?  numloop lowers every head it knows to its machine
+ * operation, so such a body must stay in the interpreter.  Free while no
+ * built-in has ever had a rule added.
+ *
+ * The definitions of user functions in e are NOT walked.  numloop rejects a
+ * head it does not know, and the compiler, which does inline a user function,
+ * refuses a ruled built-in at every node it emits, inlined bodies included
+ * (emit_node, compile.c).  This runs before every Do/While/For/Map/Fold, so it
+ * must cost no more than the body: following definitions multiplied over the
+ * call graph and was 90% of a Trager integration (v0.7674 to v0.7692). */
+static bool nl_ruled_rec(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return symtab_builtin_has_rules(e->data.symbol.name);
     if (e->type != EXPR_FUNCTION) return false;
-    if (nl_ruled_rec(e->data.function.head, depth)) return true;
+    if (nl_ruled_rec(e->data.function.head)) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (nl_ruled_rec(e->data.function.args[i], depth)) return true;
+        if (nl_ruled_rec(e->data.function.args[i])) return true;
     return false;
 }
 static bool nl_ruled(const Expr* a, const Expr* b, const Expr* c) {
     if (!g_symtab_builtin_rules_gen) return false;
-    return nl_ruled_rec(a, 0) || nl_ruled_rec(b, 0) || nl_ruled_rec(c, 0);
+    return nl_ruled_rec(a) || nl_ruled_rec(b) || nl_ruled_rec(c);
 }
 
 /* ------------------------------------------------------------------------

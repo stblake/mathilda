@@ -4,6 +4,7 @@
  * to machine precision, that uncompilable bodies fall back cleanly, and that the
  * non-real-exclusion / fallback semantics are preserved. */
 
+#include "mtime.h"
 #include "test_utils.h"
 #include "symtab.h"
 #include "core.h"
@@ -1053,6 +1054,13 @@ static void test_round3_findings(void) {
                 "Sin[x_Real] =.; Protect[Sin]; acRr)");
     ac_int_same("(Unprotect[Times]; Times[3, 3] = 1000; acRr = {Fold[#1 + #2*#2 &, 0, Range[1000]], "
                 "Array[#*# &, 5]}; Times[3, 3] =.; Protect[Times]; acRr)");
+    /* ... also when a user function the loop calls is what names the built-in */
+    ac_int_same("(Clear[acRf, acRg]; acRf[x_] := Sin[x] + 1.; acRg[x_] := 2. acRf[x]; Unprotect[Sin]; Sin[x_Real] := 0.; "
+                "acRr = {Total[Map[acRg, N[Range[100]]]], Total[Map[acRg[#] &, N[Range[100]]]], "
+                "(acRs = 0.; Do[acRs += acRg[1. i], {i, 1000}]; acRs), Fold[#1 + acRg[#2] &, 0., N[Range[100]]], "
+                "Nest[acRg, 0.5, 50], Total[Table[acRg[x], {x, 0., 10., 0.01}]], "
+                "(acRs = 0.; acRn = 1; While[acRn < 500, acRs += acRg[1. acRn]; acRn++]; acRs)}; "
+                "Sin[x_Real] =.; Protect[Sin]; Clear[acRf, acRg]; acRr)");
     /* an exact constant branch or Max/Min operand stays exact */
     ac_int_same("Table[Max[x, 1/2], {x, -1., 1., 0.001}][[;; 3]]");
     ac_int_same("Table[If[x > 0, x, 1/2], {x, -1., 1., 0.001}][[;; 3]]");
@@ -1224,10 +1232,27 @@ static void test_round3_interrupted_loops_keep_progress(void) {
     ac_run("Clear[acTs, acTr, acTj, acTk]");
 }
 
+/* Asking whether a loop's body names a ruled built-in costs the body, not the
+ * call graph under it: v0.7674 followed every definition six levels deep before
+ * each Do/While/Map, 26 s of a 30 s Trager integral.  Six layers of functions,
+ * each naming the next one 20 times, are 20^5 paths; 400 loops over the top one
+ * took about half a minute.  (The If keeps the call itself from running.) */
+static void test_ruled_builtin_check_is_linear(void) {
+    ac_run("Unprotect[Sin]; Sin[acQq] = 0; Clear[acL0, acL1, acL2, acL3, acL4, acL5, acL6];"
+           "acL6[x_] := x; Do[With[{f = Symbol[\"acL\" <> ToString[k]], g = Symbol[\"acL\" <> ToString[k + 1]]},"
+           " With[{b = Table[g[j], {j, 20}]}, f[x_] := b]], {k, 0, 5}]");
+    double t0 = mth_mono_seconds();
+    ac_run("Do[Do[If[k < 0, acL0[k]], {k, 2}], {400}]");
+    double t = mth_mono_seconds() - t0;
+    ac_run("Sin[acQq] =.; Protect[Sin]; Clear[acL0, acL1, acL2, acL3, acL4, acL5, acL6]");
+    ASSERT_MSG(t < 5.0, "400 trivial loops took %.1f s: the rule check walks the call graph", t);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_ruled_builtin_check_is_linear);
     TEST(test_plot_parity);
     TEST(test_plot_fallback);
     TEST(test_plot_complex_excluded);
