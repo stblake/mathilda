@@ -5,10 +5,9 @@
 - [x] Step 3 correctness: v0.7674 (13 fixes + With in loops), v0.7676 (Product interpreter path, worktree agent)
 - [x] Coverage: Break/Continue v0.7677, int Table bodies + complex loop state v0.7678, multi-iterator Table v0.7679
 - [x] Phase 3 cursor v0.7675 (-13..-20%); zero Table v0.7680
-- [ ] B5 + pass_vn + retarget/compact (worktree agent: linear compile time)
-- [ ] whole-array rebinding u = F(u) (worktree agent)
-- [ ] B2b While rotation; superinstructions; index LICM (after the compile-time agent lands: optimize.c)
-- [ ] Verification: full unit tier once at the end, gates, review doc (round 3 section written), memory
+- [x] Linear compile time v0.7688; whole-array rebinding v0.7690 (worktree agents); While rotation v0.7689
+- [ ] Backlog: built-array fusion, index LICM, superinstructions, integer strip-mining, reduction fusion, call path
+- [x] Verification: full unit tier (exactness bugs -> v0.7692; rest load/external/pre-existing), gates, review doc + bench
 
 # Compile[] / auto-compilation review (user 2026-12-30; plan ~/.claude/plans/let-s-do-a-thorough-foamy-brook-of-94b91699-1d42-49ce-ab73-0b91640c79e9.md; review docs/design/compile_review_2026-12.md)
 - [x] Review (4 read-only reviews + measured baseline, docs/design/compile_review/bench.m + bench_ref.c)

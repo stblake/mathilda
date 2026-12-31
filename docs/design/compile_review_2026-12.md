@@ -296,8 +296,37 @@ for silent gate declines.
 **Efficiency:** Phase 3 instruction cursor (v0.7675): compiled loops 13-20%
 faster (arithmetic loop 9.0 -> 7.5 ns, Sin*Cos 28.2 -> 23.8).  Literal zero
 Table without a store loop (v0.7680): zero-filled build 21.9 -> 12.4 ms.  The
-eff-vm ranked list (whole-array rebinding, compile-time de-quadratisation,
-built-array fusion, index LICM, superinstructions, While rotation, integer
-strip-mining, reduction fusion, call path) is the remaining backlog; compile
-time and whole-array rebinding are in progress.
+eff-vm ranked list was the backlog for the rest of the round.
+
+Later in the round: compile time linear in the body (v0.7688: infer_type
+memo, bottom-up CSE planning, hashed value numbering; bytecode byte-identical
+over ~39 700 traced compiles; 6401-leaf body 288 -> 3.5 ms), While/For rotation
+with `OP_JNZ` (v0.7689), whole-array rebinding `u = F(u)` (v0.7690: time-stepping
+loops compile, 6.9 -> 3.8 ns per element-step), and two exactness bugs the full
+unit tier found in v0.7679's whole-array Table (v0.7691 by a concurrent session,
+v0.7692).  Remaining eff-vm backlog: built-array fusion (Range/Table producers),
+index LICM + fused 1-D/2-D loads, superinstructions, integer strip-mining,
+reduction fusion, call path (~20%).
+
+bench.m, v0.7672 vs v0.7692, median of 3 alternated runs at load ~2.5 (ns):
+
+| case | v0.7672 | v0.7692 | ratio |
+|---|---|---|---|
+| cf-arith-loop /iter | 8.5 | 7.1 | 0.84 |
+| cf-sincos-loop /iter | 27.0 | 22.8 | 0.84 |
+| cf-table-return /el | 9.1 | 7.2 | 0.79 |
+| cf-partset-return /el | 15.4 | 8.9 | 0.58 |
+| cf-part-read /el | 15.8 | 12.7 | 0.80 |
+| cf-in-cf /iter | 8.9 | 7.2 | 0.81 |
+| table-real-iter /el | 24.0 | 20.4 | 0.85 |
+| table-int-iter /el | 39.0 | 34.5 | 0.88 |
+| collatz-uninit /k | 2484 | 2250 | 0.91 |
+| cf-call-overhead /call | 165 | 151 | 0.92 |
+| numloop / interpreter rows | -- | -- | 1.00 |
+
+Full unit tier (`ctest -LE nightly -j8`) at v0.7690: 22 failures; 13 passed on a
+rerun after the v0.7692 fix (iter_tests and mp_linalg_tests were the exactness
+bugs); of the other 9, the Integrate-family timeouts each pass alone (identically
+with auto-compilation off), goursat_presentation fails identically with
+auto-compilation off, and the Maxima round-trip harness is external.
 
