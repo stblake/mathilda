@@ -7,6 +7,10 @@ locals, that local is alpha-renamed to a fresh symbol first, so the free symbol
 is not swallowed: `g[v_] := Module[{e = 1}, v + e]; g[e + 1]` gives `2 + e`. A
 bound local that shadows a pattern variable of the same name likewise does not
 receive that variable: `sh[e_] := Module[{e = 1}, e + 1]; sh[99]` gives `2`.
+But when the pattern variable's value is a symbol (or, for `v__`, a sequence of
+symbols) it is substituted into the local position like everywhere else, so the
+construct binds the new name: `mk[f_, x_] := Function[x, f]; mk[y^2, y]` gives
+`Function[y, y^2]`, and `mk[y^2, y][3]` gives `9` (issue #347).
 
 `Block` and the iterator heads `Table`, `Do`, `Sum` and `Product` are **not**
 lexical: they localise dynamically, so a substituted value is placed into their

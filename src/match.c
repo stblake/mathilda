@@ -3742,6 +3742,21 @@ static void rb_danger_build(RbDanger* d) {
 
 static Expr* rb_rec(Expr* expr, MatchEnv* env, RbDanger* danger, bool frozen);
 
+/* Is `name` a pattern variable whose value can stand where a scoping
+ * construct names its locals -- a symbol, or a Sequence of symbols (v__ in
+ * Function[{v}, f])?  Such a local is substituted, not renamed (rb_rec). */
+static bool rb_binds_to_local(const char* name, MatchEnv* env) {
+    Expr* v = env_get(env, name);
+    if (!v) return false;
+    if (v->type == EXPR_SYMBOL) return true;
+    if (v->type != EXPR_FUNCTION || v->data.function.head->type != EXPR_SYMBOL
+        || v->data.function.head->data.symbol.name != SYM_Sequence
+        || v->data.function.arg_count == 0) return false;
+    for (size_t i = 0; i < v->data.function.arg_count; i++)
+        if (v->data.function.args[i]->type != EXPR_SYMBOL) return false;
+    return true;
+}
+
 /* Can a capture-avoiding rename of the binding scope `scope` be needed at
  * all?  A rename happens only when one of the scope's locals is in the danger
  * set: a free symbol of some binding value, or a pattern variable's own name.
@@ -3895,8 +3910,21 @@ static Expr* rb_rec(Expr* expr, MatchEnv* env, RbDanger* danger, bool frozen) {
         if (expr_is_binding_scope(expr) && rb_scope_may_clash(expr, danger)) {
             SCOPE_STAT(dg_builds);
             rb_danger_build(danger);                 /* only now is the set needed */
-            if (danger->n > 0) {
-                Expr* safe = scoping_capture_avoid(expr, danger->buf, danger->n);
+            /* A local that is itself a pattern variable bound to a symbol is
+             * not a local of the result at all: substitution replaces it
+             * there like everywhere else, so mk[f_, x_] := Function[x, f]
+             * gives Function[y, y^2] for mk[y^2, y].  Renaming it (to protect
+             * against capture or to shadow the pattern variable) would
+             * detach the body from the parameter, so its name is dropped
+             * from the danger set for this scope.  A value that cannot stand
+             * as a local (sh[e_] := Module[{e = 1}, e + 1]; sh[99]) keeps
+             * the shadowing rename. */
+            const char* fbuf[RB_DANGER_CAP];
+            size_t fn = 0;
+            for (size_t k = 0; k < danger->n; k++)
+                if (!rb_binds_to_local(danger->buf[k], env)) fbuf[fn++] = danger->buf[k];
+            if (fn > 0) {
+                Expr* safe = scoping_capture_avoid(expr, fbuf, fn);
                 if (safe) {
                     danger->renames++;
                     SCOPE_STAT(rb_renames);

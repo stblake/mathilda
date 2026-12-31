@@ -484,6 +484,29 @@ void test_scoping_capture_avoid() {
     assert_eval_eq("gc[v_] := Module[{q = 1}, v + q]; gc[e + 1]", "2 + e", 0);
 }
 
+/* Regression: issue #347 -- a local that is itself a pattern variable bound to
+ * a symbol is substituted, not renamed: the rename detached the body from the
+ * parameter (mk[y^2, y] gave Function[x$1, y^2]).  A non-pattern local still
+ * gets the capture-avoiding rename, and a value that cannot be a local still
+ * shadows. */
+void test_scoping_pattern_variable_local() {
+    /* The free symbols carry a 347 suffix: earlier tests give globals such as
+     * x and t values. */
+    assert_eval_eq("mk347[f_, x_] := Function[x, f]; mk347[y347^2, y347]", "Function[y347, y347^2]", 0);
+    assert_eval_eq("mk347[y347^2, y347][3]", "9", 0);
+    assert_eval_eq("mk347[Sin[t347] + c347, t347][Pi/2]", "1 + c347", 0);
+    assert_eval_eq("mk347[x347 + y347, y347][10]", "10 + x347", 0);
+    assert_eval_eq("mh347[f_, x_] := Function[x, f]; SetAttributes[mh347, HoldAll]; mh347[y347^2, y347][3]", "9", 0);
+    assert_eval_eq("m2347[f_, x_, y_] := Function[{x, y}, f]; m2347[a347 - b347, a347, b347][5, 3]", "2", 0);
+    assert_eval_eq("mv347[f_, v__] := Function[{v}, f]; mv347[a347 - b347, a347, b347][5, 3]", "2", 0);
+    assert_eval_eq("(hold347[z347^2, z347] /. hold347[h_, v_] :> Function[v, h])[3]", "9", 0);
+    assert_eval_eq("mm347[f_, x_] := Module[{x = 2}, f]; mm347[w347^2, w347]", "4", 0);
+    assert_eval_eq("mw347[f_, x_] := With[{x = 3}, f]; mw347[w347 + 1, w347]", "4", 0);
+    /* capture avoidance for a genuine local is unchanged */
+    assert_eval_eq("fc347[x_] := Function[y347, x + y347]; fc347[y347][1]", "1 + y347", 0);
+    assert_eval_eq("cp347[x_, v_] := Function[{x, k347}, v]; cp347[y347, y347 + k347][1, 2]", "1 + k347", 0);
+}
+
 /* Regression: A1 -- Do/Table/Sum/Product must iterate a PACKED (EXPR_NDARRAY)
  * list, not just an EXPR_FUNCTION List. A packed list reaches a HoldAll iterator
  * through a symbol or an unevaluated producer (Range/Select/Prime of >= 4
@@ -643,6 +666,7 @@ int main() {
     TEST(test_iter_exactness_preserved);
     TEST(test_scoping_count_iterator);
     TEST(test_scoping_capture_avoid);
+    TEST(test_scoping_pattern_variable_local);
     TEST(test_iter_packed_list);
     TEST(test_table_exact_kernel);
     TEST(test_table_exact_kernel_transcendental);
