@@ -29,4 +29,19 @@ Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head);
 Expr* builtin_plot_estimate_range(Expr* res);
 Expr* builtin_plot3d_estimate_range(Expr* res);
 
+/* The feature routines of one variable, Plot`EstimatePlotRange`<Kind>[f, x]
+ * and [f] (plotrange_features.c). */
+Expr* builtin_pr_zeros(Expr* res);
+Expr* builtin_pr_extrema(Expr* res);
+Expr* builtin_pr_inflections(Expr* res);
+Expr* builtin_pr_cusps(Expr* res);
+Expr* builtin_pr_jumps(Expr* res);
+Expr* builtin_pr_domain_boundaries(Expr* res);
+Expr* builtin_pr_vertical_asymptotes(Expr* res);
+Expr* builtin_pr_holes(Expr* res);
+Expr* builtin_pr_horizontal_asymptotes(Expr* res);
+Expr* builtin_pr_period(Expr* res);
+Expr* builtin_pr_intersections(Expr* res);
+Expr* builtin_pr_curvature_regions(Expr* res);
+
 #endif /* MATHILDA_GRAPHICS_PLOTRANGE_H */

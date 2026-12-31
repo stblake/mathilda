@@ -1258,4 +1258,72 @@ void graphics_init(void) {
         "Plot3D`EstimatePlotRange[f] uses the two free variables of f in "
         "canonical order. Same safeguards and fallback ({-10, 10} per axis) "
         "as Plot`EstimatePlotRange. Used by Plot3D[f] and Plot3D[f, x, y].");
+
+    /* The feature routines behind the estimators (plotrange_features.c):
+     * each finds one kind of feature from the same candidates the estimator
+     * reads.  A point-set answer is a sorted list of machine reals; an
+     * infinite set is <|"Points" -> representatives, "Infinite" -> True,
+     * "Period" -> P (equally spaced), "AccumulatesAt" -> x0|>. */
+    static const struct { const char* name; Expr* (*fn)(Expr*); const char* doc; } routines[] = {
+        { "Plot`EstimatePlotRange`Zeros", builtin_pr_zeros,
+          "Plot`EstimatePlotRange`Zeros[f, x]\n\tThe real zeros of f, sorted machine reals; "
+          "an infinite set gives <|\"Points\" -> {...}, \"Infinite\" -> True, \"Period\" -> P "
+          "or \"AccumulatesAt\" -> x0|>. [f] uses the free variable of f; a list "
+          "{f1, f2, ...} gives the union." },
+        { "Plot`EstimatePlotRange`Extrema", builtin_pr_extrema,
+          "Plot`EstimatePlotRange`Extrema[f, x]\n\tThe local extrema of f (f continuous, "
+          "f(x0) strictly above or below f on both sides), including corners such as "
+          "Abs[x - 1] at 1. Same forms and infinite-set convention as Zeros." },
+        { "Plot`EstimatePlotRange`InflectionPoints", builtin_pr_inflections,
+          "Plot`EstimatePlotRange`InflectionPoints[f, x]\n\tThe points where f is "
+          "continuous and f'' changes sign, stationary ones (x^3 at 0) included. Same "
+          "forms and infinite-set convention as Zeros." },
+        { "Plot`EstimatePlotRange`Cusps", builtin_pr_cusps,
+          "Plot`EstimatePlotRange`Cusps[f, x]\n\tThe cusps and corners of f: f "
+          "continuous, the one-sided slopes different or blowing up with opposite "
+          "signs (Abs[x - 1] at 1, x^(2/3) at 0 read as a real root). Same forms and "
+          "infinite-set convention as Zeros." },
+        { "Plot`EstimatePlotRange`Jumps", builtin_pr_jumps,
+          "Plot`EstimatePlotRange`Jumps[f, x]\n\tThe jump discontinuities of f: finite "
+          "one-sided limits that differ (UnitStep, Floor, Piecewise breaks). Same forms "
+          "and infinite-set convention as Zeros (Floor[x] is infinite, period 1)." },
+        { "Plot`EstimatePlotRange`DomainBoundaries", builtin_pr_domain_boundaries,
+          "Plot`EstimatePlotRange`DomainBoundaries[f, x]\n\tThe ends of the real domain "
+          "of f: real on one side, not real on the other (Sqrt, Log, ArcSin, ...). Same "
+          "forms and infinite-set convention as Zeros." },
+        { "Plot`EstimatePlotRange`VerticalAsymptotes", builtin_pr_vertical_asymptotes,
+          "Plot`EstimatePlotRange`VerticalAsymptotes[f, x]\n\tThe points where |f| grows "
+          "without bound on at least one side (poles, Log[x] at 0, Tan). Same forms and "
+          "infinite-set convention as Zeros." },
+        { "Plot`EstimatePlotRange`Holes", builtin_pr_holes,
+          "Plot`EstimatePlotRange`Holes[f, x]\n\tThe removable singularities of f: not "
+          "defined at x0, with equal finite one-sided limits ((x^2 - 1)/(x + 1) at -1, "
+          "Sin[x]/x at 0). Same forms and infinite-set convention as Zeros." },
+        { "Plot`EstimatePlotRange`HorizontalAsymptotes", builtin_pr_horizontal_asymptotes,
+          "Plot`EstimatePlotRange`HorizontalAsymptotes[f, x]\n\t{L(-Infinity), "
+          "L(Infinity)}: each a machine real, Missing[\"Unbounded\"], "
+          "Missing[\"Oscillating\"] or Missing[\"Undefined\"]. A list {f1, ...} gives a "
+          "list of answers." },
+        { "Plot`EstimatePlotRange`Period", builtin_pr_period,
+          "Plot`EstimatePlotRange`Period[f, x]\n\tThe period of f (a machine real), "
+          "Missing[\"QuasiPeriodic\", P] for incommensurate waves (P the longest "
+          "period), or None. A list {f1, ...} gives a list of answers." },
+        { "Plot`EstimatePlotRange`Intersections", builtin_pr_intersections,
+          "Plot`EstimatePlotRange`Intersections[{f1, f2, ...}, x]\n\tThe points where two "
+          "of the curves meet (the zeros of the pairwise differences, at most 15 pairs), "
+          "with the infinite-set convention of Zeros." },
+        { "Plot`EstimatePlotRange`CurvatureRegions", builtin_pr_curvature_regions,
+          "Plot`EstimatePlotRange`CurvatureRegions[f, x]\n\t<|\"High\" -> {{a, b}, ...}, "
+          "\"Low\" -> {{c, d}, ...}, \"Peaks\" -> {x1, ...}|>: over the estimated window, "
+          "the regions where the curvature of the graph as drawn (x scaled by the window, "
+          "f by its range and the aspect ratio) is well above its median and tighter than "
+          "a window width, the nearly straight regions (radius of curvature at least 20 "
+          "widths), and the curvature maxima inside the high regions. A periodic f adds "
+          "\"Infinite\" -> True and \"Period\" -> P." },
+    };
+    for (size_t i = 0; i < sizeof routines / sizeof routines[0]; i++) {
+        symtab_add_builtin(routines[i].name, routines[i].fn);
+        symtab_get_def(routines[i].name)->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+        symtab_set_docstring(routines[i].name, routines[i].doc);
+    }
 }

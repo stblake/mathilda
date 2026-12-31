@@ -612,6 +612,171 @@ void test_no_leaks(void) {
     assert_eval_leak_free("Plot3D`EstimatePlotRange[Sin[x^2 + y^2], x, y]");
 }
 
+/* ------------------------------------------------------------------ */
+/* The feature routines (plotrange_features.c, plotrange_features2d.c) */
+/* ------------------------------------------------------------------ */
+
+#define PR "Plot`EstimatePlotRange`"
+
+static void expect_true(const char* e) { assert_eval_eq(e, "True", 0); }
+
+/* near[r, v]: the routine's list r equals v to 1e-6 (both sorted) */
+static void define_near(void) {
+    assert_eval_eq("prNear[a_List, b_List] := Length[a] == Length[b] && "
+                   "(Length[a] == 0 || Max[Abs[N[Flatten[a] - Flatten[b]]]] < 10^-6); "
+                   "prNear[___] := False; Null", "Null", 0);
+}
+
+void test_routine_zeros(void) {
+    define_near();
+    expect_true("prNear[" PR "Zeros[x^2 - 2, x], {-Sqrt[2], Sqrt[2]}]");
+    expect_true("prNear[" PR "Zeros[x^2 + 1, x], {}]");
+    expect_true("prNear[" PR "Zeros[x^3 - 6 x^2 + 11 x - 6], {1, 2, 3}]");
+    /* the hole at -1 is not a zero */
+    expect_true("prNear[" PR "Zeros[(x^2 - 1)/(x + 1), x], {1}]");
+    /* a list: the union */
+    expect_true("prNear[" PR "Zeros[{x^2 - 1, x - 3}, x], {-1, 1, 3}]");
+    /* infinite: a periodic family, and one accumulating at 0 */
+    expect_true("With[{r = " PR "Zeros[Sin[x], x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9 "
+                "&& prNear[r[\"Points\"], {-2 Pi, -Pi, 0, Pi, 2 Pi}]]");
+    expect_true("With[{r = " PR "Zeros[Sin[1/x], x]}, r[\"Infinite\"] && r[\"AccumulatesAt\"] == 0 "
+                "&& Length[r[\"Points\"]] > 3]");
+    /* a function free of x has none */
+    expect_true("prNear[" PR "Zeros[3, x], {}]");
+}
+
+void test_routine_extrema(void) {
+    define_near();
+    expect_true("prNear[" PR "Extrema[x^3 - 3 x, x], {-1, 1}]");
+    expect_true("prNear[" PR "Extrema[Abs[x - 1], x], {1}]");      /* a corner */
+    expect_true("prNear[" PR "Extrema[x^3, x], {}]");               /* stationary, not an extremum */
+    expect_true("prNear[" PR "Extrema[x^(2/3), x], {0}]");          /* the real-root reading */
+    expect_true("prNear[" PR "Extrema[Exp[x], x], {}]");
+    expect_true("With[{r = " PR "Extrema[Cos[x], x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9]");
+}
+
+void test_routine_inflections(void) {
+    define_near();
+    expect_true("prNear[" PR "InflectionPoints[x^3, x], {0}]");
+    expect_true("prNear[" PR "InflectionPoints[x^4, x], {}]");       /* f'' = 0 without a sign change */
+    expect_true("prNear[" PR "InflectionPoints[x^3 - 3 x^2, x], {1}]");
+    expect_true("prNear[" PR "InflectionPoints[1/x, x], {}]");       /* the change is across a pole */
+    expect_true("With[{r = " PR "InflectionPoints[Sin[x], x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9]");
+}
+
+void test_routine_cusps(void) {
+    define_near();
+    expect_true("prNear[" PR "Cusps[Abs[x - 1], x], {1}]");
+    expect_true("prNear[" PR "Cusps[x^(2/3), x], {0}]");
+    expect_true("prNear[" PR "Cusps[Max[x - 1, 0], x], {1}]");
+    expect_true("prNear[" PR "Cusps[Sqrt[x], x], {}]");      /* a domain end, not a cusp */
+    expect_true("prNear[" PR "Cusps[x^(1/3), x], {}]");      /* a vertical tangent, same slope sign */
+    expect_true("prNear[" PR "Cusps[x^2, x], {}]");
+    expect_true("prNear[" PR "Cusps[Abs[x^2 - 4], x], {-2, 2}]");
+}
+
+void test_routine_jumps(void) {
+    define_near();
+    expect_true("prNear[" PR "Jumps[UnitStep[x - 2], x], {2}]");
+    expect_true("prNear[" PR "Jumps[Piecewise[{{x, x < 1}, {x + 2, x >= 1}}], x], {1}]");
+    expect_true("prNear[" PR "Jumps[Tanh[100 x], x], {}]");    /* steep, but continuous */
+    expect_true("prNear[" PR "Jumps[1/x, x], {}]");            /* a pole is not a jump */
+    expect_true("With[{r = " PR "Jumps[Floor[x], x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - 1] < 10^-9 "
+                "&& prNear[r[\"Points\"], {-2, -1, 0, 1, 2}]]");
+}
+
+void test_routine_domain_boundaries(void) {
+    define_near();
+    expect_true("prNear[" PR "DomainBoundaries[Sqrt[x - 1], x], {1}]");
+    expect_true("prNear[" PR "DomainBoundaries[ArcSin[x], x], {-1, 1}]");
+    expect_true("prNear[" PR "DomainBoundaries[Log[x], x], {0}]");
+    expect_true("prNear[" PR "DomainBoundaries[Sqrt[x^2 - 4], x], {-2, 2}]");
+    expect_true("prNear[" PR "DomainBoundaries[Log[x^2], x], {}]");   /* real on both sides */
+    expect_true("prNear[" PR "DomainBoundaries[1/x, x], {}]");
+}
+
+void test_routine_vertical_asymptotes(void) {
+    define_near();
+    expect_true("prNear[" PR "VerticalAsymptotes[1/(x - 3), x], {3}]");
+    expect_true("prNear[" PR "VerticalAsymptotes[Log[x], x], {0}]");
+    expect_true("prNear[" PR "VerticalAsymptotes[E^(1/x), x], {0}]");
+    expect_true("prNear[" PR "VerticalAsymptotes[(x^2 - 1)/(x + 1), x], {}]");   /* a hole */
+    expect_true("prNear[" PR "VerticalAsymptotes[1/(x^2 - 1), x], {-1, 1}]");
+    expect_true("With[{r = " PR "VerticalAsymptotes[Tan[x], x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9 "
+                "&& prNear[r[\"Points\"], {-3 Pi/2, -Pi/2, Pi/2, 3 Pi/2}]]");
+    expect_true("TrueQ[" PR "VerticalAsymptotes[Gamma[x], x][\"Infinite\"]]");
+}
+
+void test_routine_holes(void) {
+    define_near();
+    expect_true("prNear[" PR "Holes[(x^2 - 1)/(x + 1), x], {-1}]");
+    expect_true("prNear[" PR "Holes[Sin[x]/x, x], {0}]");
+    expect_true("prNear[" PR "Holes[1/x, x], {}]");
+    expect_true("prNear[" PR "Holes[x^2, x], {}]");
+}
+
+void test_routine_several_kinds(void) {
+    /* one function with a hole, a pole, a domain end that is also its only zero
+     * ((x - 1) + 1/(x - 2) has none) */
+    define_near();
+    const char* f = "((x^2 - 1)/(x + 1) + 1/(x - 2)) Sqrt[x + 5]";
+    char buf[512];
+    snprintf(buf, sizeof buf, "prNear[" PR "Holes[%s, x], {-1}]", f); expect_true(buf);
+    snprintf(buf, sizeof buf, "prNear[" PR "VerticalAsymptotes[%s, x], {2}]", f); expect_true(buf);
+    snprintf(buf, sizeof buf, "prNear[" PR "DomainBoundaries[%s, x], {-5}]", f); expect_true(buf);
+    snprintf(buf, sizeof buf, "prNear[" PR "Zeros[%s, x], {-5}]", f);
+    expect_true(buf);
+}
+
+void test_routine_horizontal_asymptotes_and_period(void) {
+    define_near();
+    expect_true("prNear[" PR "HorizontalAsymptotes[ArcTan[x], x], {-Pi/2, Pi/2}]");
+    assert_eval_eq(PR "HorizontalAsymptotes[Exp[x], x]", "{0.0, Missing[\"Unbounded\"]}", 0);
+    assert_eval_eq(PR "HorizontalAsymptotes[Sin[x], x]", "{Missing[\"Oscillating\"], Missing[\"Oscillating\"]}", 0);
+    assert_eval_eq(PR "HorizontalAsymptotes[Log[x], x]", "{Missing[\"Undefined\"], Missing[\"Unbounded\"]}", 0);
+    assert_eval_eq(PR "HorizontalAsymptotes[1/(1 + Exp[-x])]", "{0.0, 1.0}", 0);
+    expect_true("Abs[" PR "Period[Sin[2 x], x] - Pi] < 10^-12");
+    expect_true("MatchQ[" PR "Period[Sin[x] + Sin[Sqrt[2] x], x], Missing[\"QuasiPeriodic\", _Real]]");
+    assert_eval_eq(PR "Period[x^2, x]", "None", 0);
+    assert_eval_eq("Length[" PR "Period[{Sin[x], x}, x]]", "2", 0);
+}
+
+void test_routine_intersections(void) {
+    define_near();
+    expect_true("prNear[" PR "Intersections[{x^2, 100 x}, x], {0, 100}]");
+    expect_true("prNear[" PR "Intersections[{x, x + 1}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{x^2, 1, 4}], {-2, -1, 1, 2}]");
+    expect_true("With[{r = " PR "Intersections[{Sin[x], Cos[x]}, x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9]");
+}
+
+void test_routine_curvature_regions(void) {
+    define_near();
+    /* the knee of 1 - Exp[-x] as drawn: one peak, inside the one high region */
+    expect_true("With[{r = " PR "CurvatureRegions[1 - Exp[-x], x]}, Length[r[\"Peaks\"]] == 1 && "
+                "Length[r[\"High\"]] == 1 && r[\"High\"][[1, 1]] <= r[\"Peaks\"][[1]] <= r[\"High\"][[1, 2]]]");
+    /* Tanh[10 x]: the two bends, symmetric about 0 */
+    expect_true("With[{p = " PR "CurvatureRegions[Tanh[10 x], x][\"Peaks\"]}, Length[p] == 2 && "
+                "Abs[p[[1]] + p[[2]]] < 10^-6 && 0.05 < p[[2]] < 0.5]");
+    /* a line: no high region, one low region covering the window */
+    expect_true("With[{r = " PR "CurvatureRegions[2 x + 1, x]}, r[\"High\"] == {} && r[\"Peaks\"] == {} && "
+                "prNear[r[\"Low\"], {Plot`EstimatePlotRange[2 x + 1, x]}]]");
+    expect_true("prNear[" PR "CurvatureRegions[Sqrt[x^2 + 0.01], x][\"Peaks\"], {0}]");
+    /* periodic: representatives in two periods */
+    expect_true("With[{r = " PR "CurvatureRegions[Sin[x], x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - 2 Pi] < 10^-9 "
+                "&& prNear[r[\"Peaks\"], {-3 Pi/2, -Pi/2, Pi/2, 3 Pi/2}]]");
+    /* the logistic curve: its two bends */
+    expect_true("With[{p = " PR "CurvatureRegions[1/(1 + Exp[-x])][\"Peaks\"]}, Length[p] == 2 && Abs[p[[1]] + p[[2]]] < 10^-6]");
+}
+
+void test_routine_estimator_composition(void) {
+    /* the estimator reads the routines' candidates: its windows still hold */
+    assert_eval_eq("Plot`EstimatePlotRange[x^2 - 4, x]", "{-4.0, 4.0}", 0);
+    assert_eval_leak_free(PR "Zeros[Sin[1/x], x]");
+    assert_eval_leak_free(PR "Holes[(x^2 - 1)/(x + 1), x]");
+    assert_eval_leak_free(PR "CurvatureRegions[Tanh[10 x], x]");
+    assert_eval_leak_free(PR "Intersections[{x^2, 100 x}, x]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -647,6 +812,19 @@ int main(void) {
     TEST(test_plot3d_api_and_integration);
     TEST(test_budget);
     TEST(test_no_leaks);
+    TEST(test_routine_zeros);
+    TEST(test_routine_extrema);
+    TEST(test_routine_inflections);
+    TEST(test_routine_cusps);
+    TEST(test_routine_jumps);
+    TEST(test_routine_domain_boundaries);
+    TEST(test_routine_vertical_asymptotes);
+    TEST(test_routine_holes);
+    TEST(test_routine_several_kinds);
+    TEST(test_routine_horizontal_asymptotes_and_period);
+    TEST(test_routine_intersections);
+    TEST(test_routine_curvature_regions);
+    TEST(test_routine_estimator_composition);
 
     printf("All plot range tests passed!\n");
     symtab_clear();

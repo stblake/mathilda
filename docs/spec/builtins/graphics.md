@@ -1266,6 +1266,71 @@ the slowest wave. Any failure falls back to `{-10, 10}`, domain-
 trimmed (`{0, 10}` for `Sqrt[x]`), then `{-10, 10}` itself. Setting
 `MATHILDA_PLOTRANGE_DEBUG` prints the collected features to stderr.
 
+## Plot`EstimatePlotRange`<Kind> (feature routines)
+
+Each feature set the estimators read is also available on its own, found by a
+routine of its own from the **same** candidates (design §12): one candidate
+pool per function — the symbolic equations and the numeric scans run once,
+each candidate tagged with its source — and a classifier per kind. The
+estimator's window is chosen from the union of the routines' own sources, so a
+routine's answer is a classified part of what the estimator saw.
+
+All are `HoldAll`, `Protected`, quiet (no message leaks or reaches `Check`),
+and take `[f, x]` or `[f]` (the free variable, found as
+`Plot`EstimatePlotRange[f]` finds it). A point-set answer is a sorted,
+de-duplicated list of machine reals. An infinite set (a `Solve` family with `C[k]`, a Floor-type
+step, features crowding the outer decades) is an
+Association `<|"Points" -> representatives, "Infinite" -> True, ...|>` with
+`"Period" -> P` when the points are equally spaced (two interleaved families
+count: `x[i + m] - x[i]` constant, `m <= 4`) and `"AccumulatesAt" -> x0` for a
+family whose members tend to `x0` (`C[k] -> Infinity` in the family). The
+representatives are those within two periods of the origin, else the twelve
+farthest from an accumulation point, else the twelve nearest the origin. For
+the point-set routines a list `{f1, f2, ...}` gives the union; for the others a
+list of answers.
+
+| Routine | Answer | Classifier |
+|---|---|---|
+| `Zeros[f, x]` | real zeros | `f(x0)` defined and 0, or under 1e-6 of `f` beside it |
+| `Extrema[f, x]` | local extrema, corners included | `f` continuous, `f(x0)` strictly above or below both sides at two distances |
+| `InflectionPoints[f, x]` | sign changes of `f''` | `f` continuous; `f''` (at 40 digits) of opposite strict signs; `x^3` at 0 counts, `x^4` does not |
+| `Cusps[f, x]` | cusps and corners | `f` continuous, one-sided slopes differing by an amount that does not shrink with the distance; `x^(2/3)` at 0 in the real-root reading; a vertical tangent with one slope sign (`x^(1/3)`) and a domain end (`Sqrt[x]`) are not |
+| `Jumps[f, x]` | jump discontinuities | finite one-sided limits that differ (settled at `H/100`, `H/10^4`, not growing) |
+| `DomainBoundaries[f, x]` | ends of the real domain | real on one side, not real on the other (also at 40 digits) |
+| `VerticalAsymptotes[f, x]` | `abs(f) -> Infinity` on a side | `abs(f)` growing at `H`, `H/100`, `H/10^4` without decelerating (`Log[x]` at 0 counts) |
+| `Holes[f, x]` | removable singularities | not real at `x0` (also at 40 digits), one finite limit from both sides |
+| `HorizontalAsymptotes[f, x]` | `{L(-Infinity), L(Infinity)}` | each a machine real, `Missing["Unbounded"]`, `Missing["Oscillating"]` or `Missing["Undefined"]`, from `f` at `+-10^6 .. 10^12` (40-digit probes past the machine range) |
+| `Period[f, x]` | the period | a machine real, `Missing["QuasiPeriodic", P]` (incommensurate waves, `P` the longest), or `None` |
+| `Intersections[{f1, f2, ...}, x]` | where two curves meet | `Zeros` of each pairwise difference (at most 15 pairs), unioned |
+| `CurvatureRegions[f, x]` | `<|"High" -> {{a, b}, ...}, "Low" -> {{c, d}, ...}, "Peaks" -> {x1, ...}|>` | see below |
+
+`H` is the probe distance: `1e-3 max(1, abs(x0))`, within a quarter of the
+distance to the nearest other candidate.
+
+`CurvatureRegions` measures the curvature of the graph **as drawn** in the
+estimated window: `x` scaled by the window width `W`, `f` by its range `R`
+(2nd to 98th percentile) and the aspect ratio 0.618, so
+`kappa = abs(v'') / (1 + v'^2)^(3/2)` with `v' = 0.618 W f'/R`,
+`v'' = 0.618 W^2 f''/R` is in units of `1/W` and scale-free. `"High"`: runs of
+the 801 samples where `kappa >= max(3 median, 1)` (well above the curve's
+typical bending, and tighter than a window width); `"Low"`: runs of at least
+5% of the window where `kappa <= 0.05` (a radius of curvature of 20 widths or
+more); `"Peaks"`: the local maxima of `kappa` inside the high runs, refined by a
+parabola. A periodic `f` adds `"Infinite" -> True, "Period" -> P`.
+`Tanh[10 x]` gives peaks at `+-0.29` in its window `{-10, 10}`; a straight line no high region and one
+low region covering the window.
+
+```wl
+In:  Plot`EstimatePlotRange`Holes[(x^2 - 1)/(x + 1), x]
+Out: {-1.}
+In:  Plot`EstimatePlotRange`VerticalAsymptotes[Tan[x], x]
+Out: <|"Points" -> {-4.71239, -1.5708, 1.5708, 4.71239}, "Infinite" -> True, "Period" -> 3.14159|>
+In:  Plot`EstimatePlotRange`Zeros[Sin[1/x], x]["AccumulatesAt"]
+Out: 0.
+In:  Plot`EstimatePlotRange`HorizontalAsymptotes[Exp[x], x]
+Out: {0., Missing["Unbounded"]}
+```
+
 ## Plot3D
 
 **Automatic ranges.** `Plot3D[f]`, `Plot3D[f, x, y]` (and with options) choose
