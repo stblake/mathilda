@@ -1,0 +1,3964 @@
+{
+ "version": "FriCAS 1.4.0 built with sbcl 2.6.11",
+ "startup": 0.04,
+ "cap": 60,
+ "results": [
+  {
+   "id": "B90-134",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 0,
+   "f": "((1 + x)*((x + log(x))^(-1/2))*(((x^2) + (x*log(x)))^(-1)))",
+   "detail": "((-2)*(log(x)+x)^(1/2))/(log(x)+x)"
+  },
+  {
+   "id": "B90-138",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.38,
+   "mb": 46,
+   "f": "(((1 + log(x))^(-1))*(log(x) + (((log(x)^(1/2)) + log(x))^(1/2))))",
+   "detail": "integral(((log(x)^(1/2)+log(x))^(1/2)+log(x))/(log(x)+1),x::Symbol)"
+  },
+  {
+   "id": "B90-139",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 46,
+   "f": "((log((1 + (%e^x)))^(1/3))*((1 + log((1 + (%e^x))))^(-1)))",
+   "detail": "integral((log(exp(x)+1)^(1/3))/(log(exp(x)+1)+1),x::Symbol)"
+  },
+  {
+   "id": "B90-147",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.31,
+   "mb": 45,
+   "f": "((x + (3*(x^2)) + ((1 + (3*x))*log(x)) + ((1 + (2*x) + (x^2))*((x + log(x))^(1/2))))*(((x^3) + ((x^2)*log(x)) + (((x + log(x))^(1/2))*((x^2) + (x*log(x)))))^(-1)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "B90-147m",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.29,
+   "mb": 46,
+   "f": "((x + (3*(x^2)) + ((1 + (3*x))*log(x)) + ((1 + x + (x^2))*((x + log(x))^(1/2))))*(((x^3) + ((x^2)*log(x)) + (((x + log(x))^(1/2))*((x^2) + (x*log(x)))))^(-1)))",
+   "detail": "integral(((x^2+x+1)*(log(x)+x)^(1/2)+((3*x+1)*log(x)+(3*x^2+x)))/((x*log(x)+x^2)*(log(x)+x)^(1/2)+(x^2*log(x)+x^3)),x::Symbol)"
+  },
+  {
+   "id": "B90-158",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.29,
+   "mb": 45,
+   "f": "((x^(-1))*(((%e^x) + x)^(-1/3))*((5*(x^2)) + (3*(((%e^x) + x)^(1/3))) + ((%e^x)*((3*x) + (2*(x^2))))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-nl-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 0,
+   "f": "((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2)))",
+   "detail": "(log(x)^(1/2)+1)^(1/2)"
+  },
+  {
+   "id": "E-nl-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.34,
+   "mb": 47,
+   "f": "((1/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-1/2)))",
+   "detail": "(log(x)^(1/2)+log(x))^(1/2)"
+  },
+  {
+   "id": "E-nl-3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.29,
+   "mb": 45,
+   "f": "((1/2)*((x^(-1)) + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + log(x))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-nl-4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.36,
+   "mb": 46,
+   "f": "(((1/2)*x*(1 + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*((x + (log(x)^(1/2)))^(-1/2))) + ((x + (log(x)^(1/2)))^(1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-nl-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 0,
+   "f": "((1/4)*(x^(-1))*((1 + ((1 + (log(x)^(1/2)))^(1/2)))^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2)))",
+   "detail": "log((log(x)^(1/2)+1)^(1/2)+1)"
+  },
+  {
+   "id": "E-nl-6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.56,
+   "mb": 48,
+   "f": "((1 + ((1/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-1/2))))*((x + (((log(x)^(1/2)) + log(x))^(1/2)))^(-1)))",
+   "detail": "log((log(x)^(1/2)+log(x))^(1/2)+x)"
+  },
+  {
+   "id": "E-nl-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 11.23,
+   "mb": 267,
+   "f": "(((x^(-1)) + ((1/2)*((x^(-1)) + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + log(x))^(-1/2))))*((log(x) + (((x^(1/2)) + log(x))^(1/2)))^(-1)))",
+   "detail": "log((-1)*(x^(1/2)+log(x))^(1/2)+(-1)*log(x))"
+  },
+  {
+   "id": "E-nl-8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 1,
+   "f": "((1/8)*(x^(-1))*((1 + ((1 + (log(x)^(1/2)))^(1/2)))^(-1/2))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2)))",
+   "detail": "((log(x)^(1/2)+1)^(1/2)+1)^(1/2)"
+  },
+  {
+   "id": "E-nl-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 0,
+   "f": "((1/6)*(x^(-1))*((1 + (log(x)^(1/2)))^(-2/3))*(log(x)^(-1/2)))",
+   "detail": "(log(x)^(1/2)+1)^(1/3)"
+  },
+  {
+   "id": "E-nl-10",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.47,
+   "mb": 49,
+   "f": "((1/2)*(1 + ((1/3)*(x^(-1))*((1 + log(x))^(-2/3))))*((x + ((1 + log(x))^(1/3)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-nl-11",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.36,
+   "mb": 50,
+   "f": "(((1/2)*log(x)*((x^(-1)) + ((1/2)*(1 + (x^(-1)))*((x + log(x))^(-1/2))))*((log(x) + ((x + log(x))^(1/2)))^(-1/2))) + ((x^(-1))*((log(x) + ((x + log(x))^(1/2)))^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-nl-12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 46,
+   "f": "((-1)*((x^(-1)) + ((-1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2))))*((((-1)*((1 + (log(x)^(1/2)))^(1/2))) + log(x))^(-2)))",
+   "detail": "(-1)/((log(x)^(1/2)+1)^(1/2)+(-1)*log(x))"
+  },
+  {
+   "id": "E-nl-13",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.45,
+   "mb": 53,
+   "f": "((-2)*(1 + ((1/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-1/2))))*((x + (((log(x)^(1/2)) + log(x))^(1/2)))^(-3)))",
+   "detail": "(((4*x*log(x)+(-4)*x^3)*log(x)^(1/2)+((-2)*x*log(x)^2+(4*x^3+(-2)*x)*log(x)+(-2)*x^5))*(log(x)^(1/2)+log(x))^(1/2)+(((-1)*log(x)^2+((-2)*x^2+1)*log(x)+3*x^4)*log(x)^(1/2)+(log(x)^3+((-1)*x^2+(-1))*log(x)^2+((-1)*x^4+3*x^2)*log(x)+x^6)))/(log(x)^4+((-4)*x^2+(-2))*log(x)^3+(6*x^4+4*x^2+1)*log(x)^2+((-4)*x^6+(-2)*x^4)*log(x)+x^8)"
+  },
+  {
+   "id": "E-ne-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 46,
+   "f": "((1/4)*(%e^x)*((1 + (%e^x))^(-1/2))*((1 + ((1 + (%e^x))^(1/2)))^(-1/2)))",
+   "detail": "((exp(x)+1)^(1/2)+1)^(1/2)"
+  },
+  {
+   "id": "E-ne-2",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.35,
+   "mb": 47,
+   "f": "((1/2)*(1 + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))))*((((1 + (%e^x))^(1/2)) + x)^(-1/2)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-ne-3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.36,
+   "mb": 46,
+   "f": "((1/2)*((%e^x) + ((1/2)*(1 + (%e^x))*(((%e^x) + x)^(-1/2))))*(((%e^x) + (((%e^x) + x)^(1/2)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-ne-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 45,
+   "f": "(((%e^x) + ((1/4)*(%e^x)*((1 + (%e^x))^(-1/2))*((1 + ((1 + (%e^x))^(1/2)))^(-1/2))))*(((%e^x) + ((1 + ((1 + (%e^x))^(1/2)))^(1/2)))^(-1)))",
+   "detail": "log(((exp(x)+1)^(1/2)+1)^(1/2)+exp(x))"
+  },
+  {
+   "id": "E-ne-5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.35,
+   "mb": 48,
+   "f": "((1 + ((1/2)*(1 + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))))*((((1 + (%e^x))^(1/2)) + x)^(-1/2))))*((x + ((((1 + (%e^x))^(1/2)) + x)^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-ne-6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.31,
+   "mb": 45,
+   "f": "(((1/4)*(%e^(2*x))*((1 + (%e^x))^(-1/2))*((1 + ((1 + (%e^x))^(1/2)))^(-1/2))) + ((%e^x)*((1 + ((1 + (%e^x))^(1/2)))^(1/2))))",
+   "detail": "exp(x)*((exp(x)+1)^(1/2)+1)^(1/2)"
+  },
+  {
+   "id": "E-ne-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 46,
+   "f": "(((1/4)*((1 + (%e^x))^(-1/2))*((1 + ((1 + (%e^x))^(1/2)))^(-1/2))) + ((-1)*(%e^((-1)*x))*((1 + ((1 + (%e^x))^(1/2)))^(1/2))))",
+   "detail": "1/(((exp(x)+1)^(1/2)+(-1))*((exp(x)+1)^(1/2)+1)^(1/2))"
+  },
+  {
+   "id": "E-ne-8",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "((1/2)*(1 + ((1/2)*(%e^((1/2)*x))) + (%e^x))*(((%e^((1/2)*x)) + (%e^x) + x)^(-1/2)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-ne-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.32,
+   "mb": 47,
+   "f": "((1/3)*((%e^x) + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))))*(((%e^x) + ((1 + (%e^x))^(1/2)))^(-2/3)))",
+   "detail": "((exp(x)+1)^(1/2)+exp(x))^(1/3)"
+  },
+  {
+   "id": "E-ne-10",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.29,
+   "mb": 48,
+   "f": "(((%e^((-2)*x))*(((%e^x) + ((1 + (%e^x))^(1/2)))^(1/2))) + ((1/2)*(%e^((-2)*x))*((%e^x) + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))))*(((%e^x) + ((1 + (%e^x))^(1/2)))^(-1/2))*x) + ((-2)*(%e^((-2)*x))*(((%e^x) + ((1 + (%e^x))^(1/2)))^(1/2))*x))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-co-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "(((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((1/2)*(x^(-1))*((1 + log(x))^(-1/2))))",
+   "detail": "(log(x)+1)^(1/2)+log(x)^(1/2)"
+  },
+  {
+   "id": "E-co-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 46,
+   "f": "((((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((1/2)*(x^(-1))*((1 + log(x))^(-1/2))))*((1 + (log(x)^(1/2)) + ((1 + log(x))^(1/2)))^(-1)))",
+   "detail": "((-1)*log(2*log(x)^(1/2)*(log(x)+1)^(1/2)+((-2)*log(x)+(-1)))+(log((log(x)+1)^(1/2)+1)+((-1)*log((log(x)+1)^(1/2)+(-1))+log(log(x)))))/4"
+  },
+  {
+   "id": "E-co-3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.27,
+   "mb": 47,
+   "f": "((1 + ((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((1/2)*(1 + (x^(-1)))*((x + log(x))^(-1/2))))*((x + (log(x)^(1/2)) + ((x + log(x))^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-co-4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "(((1/3)*(1 + (x^(-1)))*(log(x)^(1/2))*((x + log(x))^(-2/3))) + ((1/2)*(x^(-1))*(log(x)^(-1/2))*((x + log(x))^(1/3))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-co-5",
+   "expect": "elementary",
+   "verdict": "TIMEOUT",
+   "check": "",
+   "seconds": 60.26,
+   "mb": 256,
+   "f": "((((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((1/3)*(x^(-1))*((1 + log(x))^(-2/3))))*(((log(x)^(1/2)) + ((1 + log(x))^(1/3)))^(-1)))",
+   "detail": ""
+  },
+  {
+   "id": "E-co-6",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.46,
+   "mb": 35,
+   "f": "(((1/3)*(%e^x)*((1 + (%e^x))^(-2/3))) + ((1/2)*(1 + (%e^x))*(((%e^x) + x)^(-1/2))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-co-7",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.34,
+   "mb": 42,
+   "f": "(((1/2)*((1 + (%e^x))^(3/2))*(((%e^x) + x)^(-1/2))) + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))*(((%e^x) + x)^(1/2))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-co-8",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.34,
+   "mb": 42,
+   "f": "((((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))) + ((1/2)*(1 + (%e^x))*(((%e^x) + x)^(-1/2))))*((((1 + (%e^x))^(1/2)) + (((%e^x) + x)^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-co-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 42,
+   "f": "(((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))) + ((1/2)*(%e^x)*((2 + (%e^x))^(-1/2))) + ((1/2)*(%e^x)*((3 + (%e^x))^(-1/2))))",
+   "detail": "(exp(x)+3)^(1/2)+((exp(x)+2)^(1/2)+(exp(x)+1)^(1/2))"
+  },
+  {
+   "id": "E-co-10",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.34,
+   "mb": 41,
+   "f": "(((1/2)*(x^(-1/2))) + ((1/2)*(x^(-1))*((1 + x)^(1/2))*((1 + log(x))^(-1/2))) + ((1/2)*((1 + x)^(-1/2))*((1 + log(x))^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-co-11",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 44,
+   "f": "((-1)*(((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((1/2)*(1 + (x^(-1)))*((x + log(x))^(-1/2))))*(((log(x)^(1/2)) + ((x + log(x))^(1/2)))^(-2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-co-12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.38,
+   "mb": 42,
+   "f": "((((1/3)*(x^(-1))*(log(x)^(-2/3))) + ((1/3)*(x^(-1))*((1 + log(x))^(-2/3))))*(((log(x)^(1/3)) + ((1 + log(x))^(1/3)))^(-1)))",
+   "detail": "(2*3^(1/2)*log((log(x)^(1/3)*((log(x)+1)^(1/3))^2+(log(x)+1))/(log(x)+1))+((-1)*3^(1/2)*log(((-1)*log(x)^(1/3)*((log(x)+1)^(1/3))^2+(log(x)^(1/3))^2*(log(x)+1)^(1/3)+(log(x)+1))/(log(x)+1))+((-1)*3^(1/2)*log((log(x)^(1/3)*((log(x)+1)^(1/3))^2+(-1)*(log(x)^(1/3))^2*(log(x)+1)^(1/3)+log(x))/log(x))+(2*3^(1/2)*log(((log(x)^(1/3))^2*(log(x)+1)^(1/3)+log(x))/log(x))+(6*atan((2*3^(1/2)*log(x)^(1/3)*((log(x)+1)^(1/3))^2+((-1)*3^(1/2)*log(x)+(-1)*3^(1/2)))/(3*log(x)+3))+(6*atan((2*3^(1/2)*(log(x)^(1/3))^2*(log(x)+1)^(1/3)+(-1)*3^(1/2)*log(x))/(3*log(x)))+2*3^(1/2)*log(2*log(x)+1)))))))/(6*3^(1/2))"
+  },
+  {
+   "id": "E-ca-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.32,
+   "mb": 42,
+   "f": "(((1/9)*((1/2) + ((1/4)*x*(((1/27) + ((1/4)*(x^2)))^(-1/2))))*((((1/2)*x) + (((1/27) + ((1/4)*(x^2)))^(1/2)))^(-4/3))) + ((1/3)*((1/2) + ((1/4)*x*(((1/27) + ((1/4)*(x^2)))^(-1/2))))*((((1/2)*x) + (((1/27) + ((1/4)*(x^2)))^(1/2)))^(-2/3))))",
+   "detail": "(3*(((((27*x^2+4)/3)^(1/2)+3*x)/6)^(1/3))^2+(-1))/(3*((((27*x^2+4)/3)^(1/2)+3*x)/6)^(1/3))"
+  },
+  {
+   "id": "E-ca-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.43,
+   "mb": 36,
+   "f": "(((1/9)*(((1/2)*(x^(-1))) + ((1/4)*(x^(-1))*log(x)*(((1/27) + ((1/4)*(log(x)^2)))^(-1/2))))*((((1/2)*log(x)) + (((1/27) + ((1/4)*(log(x)^2)))^(1/2)))^(-4/3))) + ((1/3)*(((1/2)*(x^(-1))) + ((1/4)*(x^(-1))*log(x)*(((1/27) + ((1/4)*(log(x)^2)))^(-1/2))))*((((1/2)*log(x)) + (((1/27) + ((1/4)*(log(x)^2)))^(1/2)))^(-2/3))))",
+   "detail": "(3*(((((27*log(x)^2+4)/3)^(1/2)+3*log(x))/6)^(1/3))^2+(-1))/(3*((((27*log(x)^2+4)/3)^(1/2)+3*log(x))/6)^(1/3))"
+  },
+  {
+   "id": "E-ca-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.35,
+   "mb": 42,
+   "f": "((((1/9)*(((1/2)*(x^(-1))) + ((1/4)*(x^(-1))*log(x)*(((1/27) + ((1/4)*(log(x)^2)))^(-1/2))))*((((1/2)*log(x)) + (((1/27) + ((1/4)*(log(x)^2)))^(1/2)))^(-4/3))) + ((1/3)*(((1/2)*(x^(-1))) + ((1/4)*(x^(-1))*log(x)*(((1/27) + ((1/4)*(log(x)^2)))^(-1/2))))*((((1/2)*log(x)) + (((1/27) + ((1/4)*(log(x)^2)))^(1/2)))^(-2/3))))*((1 + ((-1/3)*((((1/2)*log(x)) + (((1/27) + ((1/4)*(log(x)^2)))^(1/2)))^(-1/3))) + ((((1/2)*log(x)) + (((1/27) + ((1/4)*(log(x)^2)))^(1/2)))^(1/3)))^(-1)))",
+   "detail": "log(3*(((((27*log(x)^2+4)/3)^(1/2)+3*log(x))/6)^(1/3))^2+3*((((27*log(x)^2+4)/3)^(1/2)+3*log(x))/6)^(1/3)+(-1))+(-1)*log(((((27*log(x)^2+4)/3)^(1/2)+3*log(x))/6)^(1/3))"
+  },
+  {
+   "id": "E-ca-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.35,
+   "mb": 45,
+   "f": "(((1/9)*(((1/2)*(%e^x)) + ((1/4)*(%e^(2*x))*(((1/27) + ((1/4)*(%e^(2*x))))^(-1/2))))*((((1/2)*(%e^x)) + (((1/27) + ((1/4)*(%e^(2*x))))^(1/2)))^(-4/3))) + ((1/3)*(((1/2)*(%e^x)) + ((1/4)*(%e^(2*x))*(((1/27) + ((1/4)*(%e^(2*x))))^(-1/2))))*((((1/2)*(%e^x)) + (((1/27) + ((1/4)*(%e^(2*x))))^(1/2)))^(-2/3))))",
+   "detail": "(3*(((((27*exp(x)^2+4)/3)^(1/2)+3*exp(x))/6)^(1/3))^2+(-1))/(3*((((27*exp(x)^2+4)/3)^(1/2)+3*exp(x))/6)^(1/3))"
+  },
+  {
+   "id": "E-ca-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.33,
+   "mb": 43,
+   "f": "(((1/3)*(((1/2)*(x^(-1))) + ((-1/4)*(x^(-1))*log(x)*(((1/27) + ((1/4)*(log(x)^2)))^(-1/2))))*((((1/2)*log(x)) + ((-1)*(((1/27) + ((1/4)*(log(x)^2)))^(1/2))))^(-2/3))) + ((1/3)*(((1/2)*(x^(-1))) + ((1/4)*(x^(-1))*log(x)*(((1/27) + ((1/4)*(log(x)^2)))^(-1/2))))*((((1/2)*log(x)) + (((1/27) + ((1/4)*(log(x)^2)))^(1/2)))^(-2/3))))",
+   "detail": "((((27*log(x)^2+4)/3)^(1/2)+3*log(x))/6)^(1/3)+(((-1)*((27*log(x)^2+4)/3)^(1/2)+3*log(x))/6)^(1/3)"
+  },
+  {
+   "id": "E-mi-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 42,
+   "f": "((1/2)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1))*(log(x)^(-1/2)))",
+   "detail": "log(log(x)^(1/2)+1)"
+  },
+  {
+   "id": "E-mi-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.37,
+   "mb": 42,
+   "f": "((x^(-1))*((1 + (log(x)^(1/2)))^(-1))*(log(x)^(-1/2))*log((1 + (log(x)^(1/2)))))",
+   "detail": "log(log(x)^(1/2)+1)^2"
+  },
+  {
+   "id": "E-mi-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.37,
+   "mb": 42,
+   "f": "(((1/2)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1))) + ((1/2)*(x^(-1))*(log(x)^(-1/2))*log((1 + (log(x)^(1/2))))))",
+   "detail": "log(x)^(1/2)*log(log(x)^(1/2)+1)"
+  },
+  {
+   "id": "E-mi-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.31,
+   "mb": 44,
+   "f": "((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1))*(log(x)^(-1/2))*((1 + log((1 + (log(x)^(1/2)))))^(-1/2)))",
+   "detail": "(log(log(x)^(1/2)+1)+1)^(1/2)"
+  },
+  {
+   "id": "E-mi-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.32,
+   "mb": 44,
+   "f": "((2*x*(1 + (x*((1 + (x^2))^(-1/2))))*((x + ((1 + (x^2))^(1/2)))^(-1))*log((x + ((1 + (x^2))^(1/2))))) + (log((x + ((1 + (x^2))^(1/2))))^2))",
+   "detail": "x*log((x^2+1)^(1/2)+x)^2"
+  },
+  {
+   "id": "E-mi-6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.34,
+   "mb": 41,
+   "f": "(2*(1 + ((3/2)*(x^2)*((1 + (x^3))^(-1/2))))*((x + ((1 + (x^3))^(1/2)))^(-1))*log((x + ((1 + (x^3))^(1/2)))))",
+   "detail": "log((x^3+1)^(1/2)+x)^2"
+  },
+  {
+   "id": "E-mi-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.33,
+   "mb": 42,
+   "f": "((((1 + (x^3))^(1/2))*(1 + ((3/2)*(x^2)*((1 + (x^3))^(-1/2))))*((x + ((1 + (x^3))^(1/2)))^(-1))) + ((3/2)*(x^2)*((1 + (x^3))^(-1/2))*log((x + ((1 + (x^3))^(1/2))))))",
+   "detail": "(x^3+1)^(1/2)*log((x^3+1)^(1/2)+x)"
+  },
+  {
+   "id": "E-mi-8",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 43,
+   "f": "((1/2)*(1 + ((1 + ((3/2)*(x^2)*((1 + (x^3))^(-1/2))))*((x + ((1 + (x^3))^(1/2)))^(-1))))*((x + log((x + ((1 + (x^3))^(1/2)))))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-mi-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.35,
+   "mb": 40,
+   "f": "((((1/2)*(x^(-1/2))) + ((1/2)*((1 + (x^(1/2)))^(-1))*(x^(-1/2))))*(((x^(1/2)) + log((1 + (x^(1/2)))))^(-1)))",
+   "detail": "log(((x^(1/2)+1)*log(x^(1/2)+1)+(x^(1/2)+x))/(x^(1/2)+1))"
+  },
+  {
+   "id": "E-mi-10",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.52,
+   "mb": 38,
+   "f": "((1/2)*(%e^(x^(1/2)))*(x^(-1/2)))",
+   "detail": "exp(x^(1/2))"
+  },
+  {
+   "id": "E-mi-11",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 43,
+   "f": "((1/2)*(%e^(((x^(1/2)) + x)^(1/2)))*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-1/2)))",
+   "detail": "exp((x^(1/2)+x)^(1/2))"
+  },
+  {
+   "id": "E-mi-12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.39,
+   "mb": 41,
+   "f": "((%e^((1 + (x^2))^(1/2))) + ((%e^((1 + (x^2))^(1/2)))*(x^2)*((1 + (x^2))^(-1/2))))",
+   "detail": "x*exp((x^2+1)^(1/2))"
+  },
+  {
+   "id": "E-mi-13",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 41,
+   "f": "((1/4)*(%e^(x^(1/2)))*((1 + (%e^(x^(1/2))))^(-1/2))*(x^(-1/2)))",
+   "detail": "(exp(x^(1/2))+1)^(1/2)"
+  },
+  {
+   "id": "E-mi-14",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 45,
+   "f": "((1/2)*(%e^(log(x)^(1/2)))*(x^(-1))*(log(x)^(-1/2)))",
+   "detail": "exp(log(x)^(1/2))"
+  },
+  {
+   "id": "E-mi-15",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.38,
+   "mb": 42,
+   "f": "((1/2)*(%e^(x^(1/2)))*((1 + (%e^(x^(1/2))))^(-1))*(x^(-1/2)))",
+   "detail": "log(exp(x^(1/2))+1)"
+  },
+  {
+   "id": "E-mi-16",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.32,
+   "mb": 43,
+   "f": "((1/2)*(%e^(((1 + (%e^x))^(1/2)) + x))*((1 + (%e^x))^(-1/2)))",
+   "detail": "do_alg_rde: unimplemented kernel"
+  },
+  {
+   "id": "E-mi-17",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.37,
+   "mb": 42,
+   "f": "((%e^x)*((1 + (%e^x))^(-1/2))*((1 + ((1 + (%e^x))^(1/2)))^(-1))*log((1 + ((1 + (%e^x))^(1/2)))))",
+   "detail": "log((exp(x)+1)^(1/2)+1)^2"
+  },
+  {
+   "id": "E-mi-18",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.35,
+   "mb": 43,
+   "f": "(((1 + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))))*x*((((1 + (%e^x))^(1/2)) + x)^(-1))) + log((((1 + (%e^x))^(1/2)) + x)))",
+   "detail": "x*log((exp(x)+1)^(1/2)+x)"
+  },
+  {
+   "id": "E-mi-19",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 43,
+   "f": "(2*((x^(-1)) + ((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2))))*((((1 + (log(x)^(1/2)))^(1/2)) + log(x))^(-1))*log((((1 + (log(x)^(1/2)))^(1/2)) + log(x))))",
+   "detail": "algprimextint: non-root case unimplemented"
+  },
+  {
+   "id": "E-mi-20",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.35,
+   "mb": 42,
+   "f": "(((1/2)*(%e^(x^2))*(x^(-1/2))) + (2*(%e^(x^2))*(x^(3/2))))",
+   "detail": "exp(x^2)*x^(1/2)"
+  },
+  {
+   "id": "E-mi-21",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.34,
+   "mb": 42,
+   "f": "((2*((1 + x)^(1/2))*(((1/2)*(x^(-1/2))) + ((1/2)*((1 + x)^(-1/2))))*(((x^(1/2)) + ((1 + x)^(1/2)))^(-1))*log(((x^(1/2)) + ((1 + x)^(1/2))))) + ((1/2)*((1 + x)^(-1/2))*(log(((x^(1/2)) + ((1 + x)^(1/2))))^2)))",
+   "detail": "(x+1)^(1/2)*log((x+1)^(1/2)+x^(1/2))^2"
+  },
+  {
+   "id": "E-h-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 42,
+   "f": "((1/2)*(x^(-1))*(log(x)^(-1))*(log(log(x))^(-1))*((1 + log(log(log(x))))^(-1/2)))",
+   "detail": "(log(log(log(x)))+1)^(1/2)"
+  },
+  {
+   "id": "E-h-2",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 43,
+   "f": "((1/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1))*(log(log(x))^(-1/2))))*((log(x) + (log(log(x))^(1/2)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-h-3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.34,
+   "mb": 41,
+   "f": "((1/2)*(1 + ((%e^x)*((1 + (%e^x))^(-1))))*((x + log((1 + (%e^x))))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-h-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.37,
+   "mb": 42,
+   "f": "(((%e^x) + ((1/2)*((x^(-1)) + ((1 + x)^(-1)))*((log(x) + log((1 + x)))^(-1/2))))*(((%e^x) + ((log(x) + log((1 + x)))^(1/2)))^(-1)))",
+   "detail": "log((-1)*(log(x+1)+log(x))^(1/2)+(-1)*exp(x))"
+  },
+  {
+   "id": "E-h-5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.39,
+   "mb": 41,
+   "f": "((1/2)*(%e^((%e^x) + x))*((1 + (%e^(%e^x)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-h-6",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.36,
+   "mb": 46,
+   "f": "((1/2)*((%e^x) + ((1/2)*(%e^((%e^x) + x))*((1 + (%e^(%e^x)))^(-1/2))))*(((%e^x) + ((1 + (%e^(%e^x)))^(1/2)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-h-7",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 45,
+   "f": "(((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((1/2)*((%e^x) + (x^(-1)))*(((%e^x) + log(x))^(-1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-h-8",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.32,
+   "mb": 45,
+   "f": "(((1/2)*x*((x^(-1)) + (2*(%e^(x^2))*x))*((1 + (%e^(x^2)) + log(x))^(-1/2))) + ((1 + (%e^(x^2)) + log(x))^(1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-h-9",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.29,
+   "mb": 44,
+   "f": "(((1/2)*(x^(1/2))*((1 + x)^(-1))*(log(x)^(1/2))*(log((1 + x))^(-1/2))) + ((1/2)*(x^(-1/2))*(log(x)^(-1/2))*(log((1 + x))^(1/2))) + ((1/2)*(x^(-1/2))*(log(x)^(1/2))*(log((1 + x))^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-h-10",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.29,
+   "mb": 45,
+   "f": "((1/2)*(((2 + x)^(-1)) + (((1 + x)^(-1))*log(x)) + ((x^(-1))*log((1 + x))))*(((log(x)*log((1 + x))) + log((2 + x)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-h-11",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 46,
+   "f": "((1/2)*(x^((-1) + x))*((1 + (x^x))^(-1/2))*(x + (x*log(x))))",
+   "detail": "(exp(x*log(x))+1)^(1/2)"
+  },
+  {
+   "id": "E-h-12",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.34,
+   "mb": 39,
+   "f": "(((x + ((1 + (x^x))^(1/2)))^(-1))*(1 + ((1/2)*(x^((-1) + x))*((1 + (x^x))^(-1/2))*(x + (x*log(x))))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-ra-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "((1/6)*(x^(-1))*(log(x)^(-5/6)))",
+   "detail": "log(x)^(1/6)"
+  },
+  {
+   "id": "E-ra-2",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((2/7)*(1 + (x^(-1)))*x*((x + log(x))^(-5/7))) + ((x + log(x))^(2/7)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-ra-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "((3/11)*(%e^x)*((1 + (%e^x))^(-8/11)))",
+   "detail": "((exp(x)+1)^(1/11))^3"
+  },
+  {
+   "id": "E-ra-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 45,
+   "f": "((1/9)*(x^(-1))*((1 + (log(x)^(1/3)))^(-2/3))*(log(x)^(-2/3)))",
+   "detail": "(log(x)^(1/3)+1)^(1/3)"
+  },
+  {
+   "id": "E-ra-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "((-7/2)*(1 + (x^(-1)))*((x + log(x))^(-9/2)))",
+   "detail": "((log(x)+x)^(1/2))/(log(x)^4+4*x*log(x)^3+6*x^2*log(x)^2+4*x^3*log(x)+x^4)"
+  },
+  {
+   "id": "E-ra-6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((-5/2)*(x^(-1))*((1 + (log(x)^(1/2)))^(-6))*(log(x)^(-1/2)))",
+   "detail": "1/((log(x)^2+10*log(x)+5)*log(x)^(1/2)+(5*log(x)^2+10*log(x)+1))"
+  },
+  {
+   "id": "E-ra-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((-5/3)*(1 + (%e^x))*(((%e^x) + x)^(-8/3)))",
+   "detail": "((exp(x)+x)^(1/3))/(exp(x)^2+2*x*exp(x)+x^2)"
+  },
+  {
+   "id": "E-ra-8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 48,
+   "f": "((-1/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-3/2)))",
+   "detail": "(((-1)*log(x)^(1/2)+log(x))*(log(x)^(1/2)+log(x))^(1/2))/(log(x)^2+(-1)*log(x))"
+  },
+  {
+   "id": "E-ra-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((-3/4)*(%e^x)*((1 + (%e^x))^(-1/2))*(((-1) + ((1 + (%e^x))^(1/2)))^(-5/2)))",
+   "detail": "1/(((exp(x)+1)^(1/2)+(-1))*((exp(x)+1)^(1/2)+(-1))^(1/2))"
+  },
+  {
+   "id": "E-ra-10",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((-3/2)*(%e^((-3/2)*x))*((1 + ((%e^x)*x))^(1/2))) + ((1/2)*(%e^((-3/2)*x))*((1 + ((%e^x)*x))^(-1/2))*((%e^x) + ((%e^x)*x))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-ra-11",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "(((1/3)*(%e^((-1/3)*x))*(1 + (%e^x))*(((%e^x) + x)^(-2/3))) + ((-1/3)*(%e^((-1/3)*x))*(((%e^x) + x)^(1/3))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-ra-12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 1,
+   "f": "(((-4)*((-1) + (x^(-1)))*((1 + log(x))^(1/2))*((((-1)*x) + log(x))^(-5))) + ((1/2)*(x^(-1))*((1 + log(x))^(-1/2))*((((-1)*x) + log(x))^(-4))))",
+   "detail": "((log(x)+1)^(1/2))/(log(x)^4+(-4)*x*log(x)^3+6*x^2*log(x)^2+(-4)*x^3*log(x)+x^4)"
+  },
+  {
+   "id": "E-ra-13",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((-3)*(x^(-1))*((1 + (log(x)^(1/2)))^(1/2))*(((-2) + log(x))^(-4))) + ((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(((-2) + log(x))^(-3))*(log(x)^(-1/2))))",
+   "detail": "((log(x)^(1/2)+1)^(1/2))/(log(x)^3+(-6)*log(x)^2+12*log(x)+(-8))"
+  },
+  {
+   "id": "E-ra-14",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((1/2)*((2*log(x)) + (log(x)^2) + (7*(x^(-1))*(log(x)^6)))*((1 + (x*(log(x)^2)) + (log(x)^7))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-ra-15",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "((1/2)*((((1 + log(x))^5)*((x + log(x))^3))^(-1/2))*((3*(1 + (x^(-1)))*((1 + log(x))^5)*((x + log(x))^2)) + (5*(x^(-1))*((1 + log(x))^4)*((x + log(x))^3))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "E-q-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 1,
+   "f": "((1 + ((1 + (%e^x))^(1/2)))^(1/2))",
+   "detail": "2^(1/2)*log(((-2)*2^(1/2)*((exp(x)+1)^(1/2)+1)^(1/2)+((exp(x)+1)^(1/2)+3))/((exp(x)+1)^(1/2)+(-1)))+4*((exp(x)+1)^(1/2)+1)^(1/2)"
+  },
+  {
+   "id": "E-q-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((x^(-1))*((1 + ((1 + log(x))^(1/2)))^(1/2)))",
+   "detail": "((4*(log(x)+1)^(1/2)+(12*log(x)+4))*((log(x)+1)^(1/2)+1)^(1/2))/15"
+  },
+  {
+   "id": "E-q-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.1,
+   "mb": 153,
+   "f": "((x^(-1))*((log(x) + ((1 + log(x))^(1/2)))^(1/2)))",
+   "detail": "(15*log((8*(log(x)+1)^(1/2)+4)*((log(x)+1)^(1/2)+log(x))^(1/2)+(8*(log(x)+1)^(1/2)+(8*log(x)+5)))+(8*(log(x)+1)^(1/2)+(32*log(x)+(-12)))*((log(x)+1)^(1/2)+log(x))^(1/2))/48"
+  },
+  {
+   "id": "E-q-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 47,
+   "f": "((x^(-1))*((2 + log(x))^(-1/2))*((log(x)^(1/2)) + ((1 + log(x))^(1/2))))",
+   "detail": "((((4*log(x)+4)*(log(x)+1)^(1/2)+(4*log(x)+6)*log(x)^(1/2))*(log(x)+2)^(1/2)+(((-4)*log(x)+(-8))*log(x)^(1/2)*(log(x)+1)^(1/2)+((-4)*log(x)^2+(-10)*log(x)+(-6))))*log(2*(log(x)+1)^(1/2)*(log(x)+2)^(1/2)+((-2)*log(x)+(-3)))+((((8*log(x)+8)*(log(x)+1)^(1/2)+(8*log(x)+12)*log(x)^(1/2))*(log(x)+2)^(1/2)+(((-8)*log(x)+(-16))*log(x)^(1/2)*(log(x)+1)^(1/2)+((-8)*log(x)^2+(-20)*log(x)+(-12))))*log(log(x)^(1/2)*(log(x)+2)^(1/2)+((-1)*log(x)+(-1)))+((((-16)*log(x)^2+(-26)*log(x)+(-2))*(log(x)+1)^(1/2)+((-16)*log(x)^2+(-34)*log(x)+(-13))*log(x)^(1/2))*(log(x)+2)^(1/2)+((16*log(x)^2+42*log(x)+20)*log(x)^("
+  },
+  {
+   "id": "E-q-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 1,
+   "f": "((1 + (%e^x))^(1/3))",
+   "detail": "((-1)*log(((exp(x)+1)^(1/3))^2+(exp(x)+1)^(1/3)+1)+(2*log((exp(x)+1)^(1/3)+(-1))+((-2)*3^(1/2)*atan((2*(exp(x)+1)^(1/3)+1)/(3^(1/2)))+6*(exp(x)+1)^(1/3))))/2"
+  },
+  {
+   "id": "E-q-6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.31,
+   "mb": 46,
+   "f": "((x^(-1))*log((1 + (log(x)^(1/2)))))",
+   "detail": "((2*log(x)+(-2))*log(log(x)^(1/2)+1)+(2*log(x)^(1/2)+(-1)*log(x)))/2"
+  },
+  {
+   "id": "E-q-7",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((%e^x)*((1 + (%e^x))^(-1/2))*x)",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "E-q-8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 47,
+   "f": "(x*((1 + (x^2))^(-1/2))*log(x))",
+   "detail": "(((x^2+1)^(1/2)+(-1)*x)*log((x^2+1)^(1/2)+((-1)*x+1))+(((-1)*(x^2+1)^(1/2)+x)*log((x^2+1)^(1/2)+((-1)*x+(-1)))+(((-1)*x*log(x)+x)*(x^2+1)^(1/2)+((x^2+1)*log(x)+((-1)*x^2+(-1))))))/((x^2+1)^(1/2)+(-1)*x)"
+  },
+  {
+   "id": "E-q-9",
+   "expect": "elementary",
+   "verdict": "TIMEOUT",
+   "check": "",
+   "seconds": 60.21,
+   "mb": 255,
+   "f": "(((%e^x) + ((1 + (%e^x))^(1/2)))^(-1/2))",
+   "detail": ""
+  },
+  {
+   "id": "E-q-10",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 1,
+   "f": "((x^(-1))*((1 + (log(x)^(1/2)) + ((1 + log(x))^(1/2)))^(-1)))",
+   "detail": "((4*log(x)^(1/2)*(log(x)+1)^(1/2)+((-4)*log(x)+(-2)))*log(2*log(x)^(1/2)*(log(x)+1)^(1/2)+((-2)*log(x)+(-1)))+(((16*log(x)+2)*log(x)^(1/2)+16*log(x))*(log(x)+1)^(1/2)+(((-16)*log(x)+(-8))*log(x)^(1/2)+((-16)*log(x)^2+(-10)*log(x)+1))))/(16*log(x)^(1/2)*(log(x)+1)^(1/2)+((-16)*log(x)+(-8)))"
+  },
+  {
+   "id": "E-q-11",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "((%e^(log(x)^(1/2)))*(x^(-1)))",
+   "detail": "do_alg_rde: unimplemented kernel"
+  },
+  {
+   "id": "E-q-12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "(log((x + ((1 + (x^2))^(1/2))))^3)",
+   "detail": "x*log((x^2+1)^(1/2)+x)^3+(-3)*(x^2+1)^(1/2)*log((x^2+1)^(1/2)+x)^2+6*x*log((x^2+1)^(1/2)+x)+(-6)*(x^2+1)^(1/2)"
+  },
+  {
+   "id": "N-1",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.2,
+   "mb": 1,
+   "f": "((x^(-1))*log((1 + (x^(1/2)))))",
+   "detail": "(-2)*dilog(x^(1/2)+1)"
+  },
+  {
+   "id": "N-2",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "((%e^(x^(1/2)))*(x^(-1)))",
+   "detail": "2*Ei(x^(1/2))"
+  },
+  {
+   "id": "N-3",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "(%e^(log(x)^(1/2)))",
+   "detail": "do_alg_rde: unimplemented kernel"
+  },
+  {
+   "id": "N-4",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "(log(x)^(1/2))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-5",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.15,
+   "mb": 0,
+   "f": "(log(x)^(-1/2))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-6",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "((x^(-1))*((1 + (log(x)^3))^(-1/2)))",
+   "detail": "2*weierstrassPInverse(0,-4,log(x))"
+  },
+  {
+   "id": "N-7",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "((%e^x)*((1 + (%e^(3*x)))^(-1/2)))",
+   "detail": "2*weierstrassPInverse(0,-4,exp(x))"
+  },
+  {
+   "id": "N-8",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "(((log(x)^(1/2)) + log(x))^(1/2))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-9",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 60,
+   "f": "(%e^(((x^(1/2)) + x)^(1/2)))",
+   "detail": "integral(exp((x^(1/2)+x)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "N-10",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.16,
+   "mb": 1,
+   "f": "(x^x)",
+   "detail": "integral(x^x,x::Symbol)"
+  },
+  {
+   "id": "N-11",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.15,
+   "mb": 0,
+   "f": "(((1 + x)^(-1))*log(x))",
+   "detail": "integral(log(x)/(x+1),x::Symbol)"
+  },
+  {
+   "id": "N-12",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.2,
+   "mb": 1,
+   "f": "log(log(x))",
+   "detail": "x*log(log(x))+(-1)*li(x)"
+  },
+  {
+   "id": "N-13",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "((%e^x)*(x^(1/2)))",
+   "detail": "((-1)*pi()^(1/2)*erfi(x^(1/2))+2*exp(x)*x^(1/2))/2"
+  },
+  {
+   "id": "N-14",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "(((1 + (x^3))^(-1/2))*log(x))",
+   "detail": "integral(log(x)/((x^3+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "N-15",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "(((1 + (x^2))^(-1/2))*log(x))",
+   "detail": "integral(log(x)/((x^2+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "N-16",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "((x^(-1))*log((x + ((1 + (x^2))^(1/2)))))",
+   "detail": "integral(log((x^2+1)^(1/2)+x)/x,x::Symbol)"
+  },
+  {
+   "id": "N-17",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.15,
+   "mb": 0,
+   "f": "(((x^(1/2)) + log(x))^(-1))",
+   "detail": "integral(1/(x^(1/2)+log(x)),x::Symbol)"
+  },
+  {
+   "id": "N-18",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((1 + (log(x)^(1/2)))^(-1))",
+   "detail": "integral(1/(log(x)^(1/2)+1),x::Symbol)"
+  },
+  {
+   "id": "N-19",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "((x + log(x))^(1/2))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-20",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((x^(-1))*((x + log(x))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-21",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "(%e^(log(x)^2))",
+   "detail": "(exp((-1)/4)*pi()^(1/2)*erfi((2*log(x)+1)/2))/2"
+  },
+  {
+   "id": "N-22",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((x^(-1))*(log(x)^(-1/2))*((1 + log(x))^(-1/2))*((2 + log(x))^(-1/2)))",
+   "detail": "2*weierstrassPInverse(4,0,log(x)+1)"
+  },
+  {
+   "id": "N-23",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 1,
+   "f": "((x^(-1))*(log(x)^(1/2))*((1 + log(x))^(1/3)))",
+   "detail": "integral((log(x)^(1/2)*(log(x)+1)^(1/3))/x,x::Symbol)"
+  },
+  {
+   "id": "N-24",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "((%e^((1/2)*x))*((1 + (%e^x))^(1/3)))",
+   "detail": "integral(exp(x/2)*(exp(x)+1)^(1/3),x::Symbol)"
+  },
+  {
+   "id": "N-25",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "(((1 + (%e^x))^(-1/2))*x)",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-26",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.19,
+   "mb": 1,
+   "f": "log((1 + ((1 + (%e^x))^(1/2))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "N-27",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((%e^((-1)*x))*((1 + (%e^(3*x)))^(-1/2)))",
+   "detail": "integral(exp((-1)*x)/((exp(3*x)+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "N-28",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((x^(2^(1/2)))*((1 + x)^(-1)))",
+   "detail": "integral((x^(2^(1/2)))/(x+1),x::Symbol)"
+  },
+  {
+   "id": "N-29",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((x^(2^(1/2)))*((1 + x)^(1/2)))",
+   "detail": "integral(x^(2^(1/2))*(x+1)^(1/2),x::Symbol)"
+  },
+  {
+   "id": "N-30",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 1,
+   "f": "((x^((-1) + (2^(1/2))))*((1 + (x^(3*(2^(1/2)))))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-31",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "((x^(-1))*(log(x)^(-1))*((1 + (log(log(x))^3))^(-1/2)))",
+   "detail": "2*weierstrassPInverse(0,-4,log(log(x)))"
+  },
+  {
+   "id": "N-32",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "((%e^((%e^x) + x))*((1 + (%e^(3*(%e^x))))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "N-33",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "((%e^x)*((1 + (%e^x))^(-1))*((1 + (log((1 + (%e^x)))^3))^(-1/2)))",
+   "detail": "2*weierstrassPInverse(0,-4,log(exp(x)+1))"
+  },
+  {
+   "id": "N-34",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "(((1 + (x^2))^(-1/2))*((1 + (log((x + ((1 + (x^2))^(1/2))))^3))^(-1/2)))",
+   "detail": "2*weierstrassPInverse(0,-4,log((x^2+1)^(1/2)+x))"
+  },
+  {
+   "id": "N-35",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "((x^(-1))*(log(x)^(-1/2))*((1 + (log(x)^(3/2)))^(-1/2)))",
+   "detail": "integral(1/(x*log(x)^(1/2)*(log(x)*log(x)^(1/2)+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "N-36",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "((x^(-1/2))*((1 + (x^(3/2)))^(-1/2)))",
+   "detail": "integral(1/(x^(1/2)*(x*x^(1/2)+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "N-37",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.26,
+   "mb": 66,
+   "f": "(((1 + (x^2))^(-1/2))*(x + ((1 + (x^2))^(1/2)))*((1 + ((x + ((1 + (x^2))^(1/2)))^3))^(-1/2)))",
+   "detail": "integral(((x^2+1)^(1/2)+x)/((x^2+1)^(1/2)*((4*x^2+1)*(x^2+1)^(1/2)+(4*x^3+3*x+1))^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "N-38",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((%e^x)*log(x))",
+   "detail": "exp(x)*log(x)+(-1)*Ei(x)"
+  },
+  {
+   "id": "N-39",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "((x + (((log(x)^(1/2)) + log(x))^(1/2)))^(-1))",
+   "detail": "integral(1/((log(x)^(1/2)+log(x))^(1/2)+x),x::Symbol)"
+  },
+  {
+   "id": "N-40",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.21,
+   "mb": 0,
+   "f": "((((-1)*((1 + ((1 + (%e^x))^(1/2)))^(1/2))) + x)^(-1))",
+   "detail": "integral((-1)/(((exp(x)+1)^(1/2)+1)^(1/2)+(-1)*x),x::Symbol)"
+  },
+  {
+   "id": "M-1b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "((x^(-1))*(log(x)^(-1))*log((1 + (log(x)^(1/2)))))",
+   "detail": "(-2)*dilog(log(x)^(1/2)+1)"
+  },
+  {
+   "id": "M-1a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.21,
+   "mb": 0,
+   "f": "((x^(-1))*(log(x)^(-1/2))*log((1 + (log(x)^(1/2)))))",
+   "detail": "(2*log(x)^(1/2)+2)*log(log(x)^(1/2)+1)+(-2)*log(x)^(1/2)"
+  },
+  {
+   "id": "M-2a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.16,
+   "mb": 1,
+   "f": "((1 + (%e^(3*x)))^(-1/2))",
+   "detail": "((-1)*log((exp(3*x)+1)^(1/2)+1)+log((exp(3*x)+1)^(1/2)+(-1)))/3"
+  },
+  {
+   "id": "M-2b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((1 + (%e^x))*((1 + (%e^(3*x)))^(-1/2)))",
+   "detail": "(log(((-2)*(exp(x)^3+1)^(1/2)+(exp(x)^3+2))/(exp(x)^3))+6*weierstrassPInverse(0,-4,exp(x)))/3"
+  },
+  {
+   "id": "M-3a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((%e^x)*((1 + (%e^(3*x)))^(-1/3)))",
+   "detail": "(3^(1/2)*log((((exp(x)^3+1)^(1/3))^2+exp(x)*(exp(x)^3+1)^(1/3)+exp(x)^2)/(exp(x)^2))+((-2)*3^(1/2)*log(((exp(x)^3+1)^(1/3)+(-1)*exp(x))/exp(x))+(-6)*atan((2*3^(1/2)*(exp(x)^3+1)^(1/3)+3^(1/2)*exp(x))/(3*exp(x)))))/(6*3^(1/2))"
+  },
+  {
+   "id": "M-3b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "((%e^x)*((1 + (%e^(3*x)))^(-2/3)))",
+   "detail": "integral(exp(x)/(((exp(3*x)+1)^(1/3))^2),x::Symbol)"
+  },
+  {
+   "id": "M-4a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((x^(-1))*((1 + (log(x)^3))^(-1/3)))",
+   "detail": "(3^(1/2)*log((((log(x)^3+1)^(1/3))^2+log(x)*(log(x)^3+1)^(1/3)+log(x)^2)/(log(x)^2))+((-2)*3^(1/2)*log(((log(x)^3+1)^(1/3)+(-1)*log(x))/log(x))+(-6)*atan((2*3^(1/2)*(log(x)^3+1)^(1/3)+3^(1/2)*log(x))/(3*log(x)))))/(6*3^(1/2))"
+  },
+  {
+   "id": "M-4b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "((x^(-1))*((1 + (log(x)^3))^(1/3)))",
+   "detail": "integral(((log(x)^3+1)^(1/3))/x,x::Symbol)"
+  },
+  {
+   "id": "M-5a",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "(((1/2)*x*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-1/2))) + (((log(x)^(1/2)) + log(x))^(1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "M-5b",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "(((1/2)*x*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-1/2))) + (2*(((log(x)^(1/2)) + log(x))^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "M-6a",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "(((1/2)*(1 + (x^(-1)))*x*((x + log(x))^(-1/2))) + ((x + log(x))^(1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "M-6b",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "(((1/2)*x*((x + log(x))^(-1/2))) + ((x + log(x))^(1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "M-7a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "((x^x)*(1 + log(x)))",
+   "detail": "exp(x*log(x))"
+  },
+  {
+   "id": "M-7b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.15,
+   "mb": 1,
+   "f": "((x^x)*(2 + log(x)))",
+   "detail": "integral((log(x)+2)*x^x,x::Symbol)"
+  },
+  {
+   "id": "M-8a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.16,
+   "mb": 0,
+   "f": "(((1 + (x^2))^(-1/2))*log((x + ((1 + (x^2))^(1/2)))))",
+   "detail": "(log((x^2+1)^(1/2)+x)^2)/2"
+  },
+  {
+   "id": "M-8b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "(((1 + (x^2))^(-1/2))*log((1 + x + ((1 + (x^2))^(1/2)))))",
+   "detail": "(-1)*dilog((x^2+1)^(1/2)+(x+1))"
+  },
+  {
+   "id": "M-9a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.17,
+   "mb": 1,
+   "f": "(((1/4)*(%e^(2*x))*((1 + (%e^x))^(-1/2))*((1 + ((1 + (%e^x))^(1/2)))^(-1/2))) + ((%e^x)*((1 + ((1 + (%e^x))^(1/2)))^(1/2))))",
+   "detail": "exp(x)*((exp(x)+1)^(1/2)+1)^(1/2)"
+  },
+  {
+   "id": "M-9b",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "(((1/4)*(%e^(2*x))*((1 + (%e^x))^(-1/2))*((1 + ((1 + (%e^x))^(1/2)))^(-1/2))) + ((%e^x)*((1 + ((1 + (%e^x))^(1/2)))^(1/2))) + (((1 + ((1 + (%e^x))^(1/2)))^(1/2))*x))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "M-10a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.14,
+   "mb": 0,
+   "f": "((3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2)))",
+   "detail": "(log(x)^3+1)^(1/2)"
+  },
+  {
+   "id": "M-10b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.21,
+   "mb": 0,
+   "f": "((x^(-1))*log(x)*((1 + (log(x)^3))^(-1/2)))",
+   "detail": "(-2)*weierstrassZeta(0,-4,weierstrassPInverse(0,-4,log(x)))"
+  },
+  {
+   "id": "M-11a",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.35,
+   "mb": 71,
+   "f": "((x^(-1)) + ((1 + ((1/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-1/2))))*((x + (((log(x)^(1/2)) + log(x))^(1/2)))^(-1))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "M-11b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.7,
+   "mb": 68,
+   "f": "((log(x)^(-1)) + ((1 + ((1/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(-1/2))))*((x + (((log(x)^(1/2)) + log(x))^(1/2)))^(-1))))",
+   "detail": "integral(((4*x*log(x)+4*x^2)*log(x)^(1/2)*(log(x)^(1/2)+log(x))^(1/2)+((4*x+2)*log(x)*log(x)^(1/2)+(4*x+1)*log(x)))/(4*x^2*log(x)*log(x)^(1/2)*(log(x)^(1/2)+log(x))^(1/2)+(4*x*log(x)^2*log(x)^(1/2)+4*x*log(x)^2)),x::Symbol)"
+  },
+  {
+   "id": "M-12a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "((x^(-1))*(((-1) + log(x))^(-1))*(log(x)^(-1/2)))",
+   "detail": "(-1)*log(log(x)^(1/2)+1)+log(log(x)^(1/2)+(-1))"
+  },
+  {
+   "id": "M-12b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((log(x)^(-1/2))*(((-1) + (x*log(x)))^(-1)))",
+   "detail": "integral(1/((x*log(x)+(-1))*log(x)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "M-13a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "((%e^x)*log((1 + ((1 + (%e^x))^(1/2)))))",
+   "detail": "(2*exp(x)*log((exp(x)+1)^(1/2)+1)+(2*(exp(x)+1)^(1/2)+(-1)*exp(x)))/2"
+  },
+  {
+   "id": "M-13b",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "((1 + (%e^x))*log((1 + ((1 + (%e^x))^(1/2)))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "M-14a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.21,
+   "mb": 0,
+   "f": "((x^(-1))*(log(x)^(1/2))*((1 + (log(x)^(3/2)))^(-1/2)))",
+   "detail": "(4*(log(x)*log(x)^(1/2)+1)^(1/2))/3"
+  },
+  {
+   "id": "M-14b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 54,
+   "f": "((x^(-1))*((1 + (log(x)^(3/2)))^(-1/2)))",
+   "detail": "integral(1/(x*(log(x)*log(x)^(1/2)+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "L-3a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((x^(-1))*(log(x)^(-1))*((1 + (log(x)^3))^(-1/2)))",
+   "detail": "((-1)*log((log(x)^3+1)^(1/2)+1)+log((log(x)^3+1)^(1/2)+(-1)))/3"
+  },
+  {
+   "id": "L-6a",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 52,
+   "f": "((1/6)*(1 + ((1 + (log(x)^3))^(1/2)))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^(-3))*((3*(((-2)*(x^(-1))) + ((3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))))*((1 + ((1 + (log(x)^3))^(1/2)))^(-1))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^2)) + ((-3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))*((1 + ((1 + (log(x)^3))^(1/2)))^(-2))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^3))))",
+   "detail": "(log((((-6)*log(x)+(-6))*(log(x)^3+1)^(1/2)+(log(x)^3+12*log(x)^2+(-6)*log(x)+10))/(log(x)^3+(-6)*log(x)^2+12*log(x)+(-8)))+3*log(log(x)+(-2)))/6"
+  },
+  {
+   "id": "L-6b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "(((x^(-1))*((1 + (log(x)^3))^(-1/2))) + ((1/6)*(1 + ((1 + (log(x)^3))^(1/2)))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^(-3))*((3*(((-2)*(x^(-1))) + ((3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))))*((1 + ((1 + (log(x)^3))^(1/2)))^(-1))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^2)) + ((-3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))*((1 + ((1 + (log(x)^3))^(1/2)))^(-2))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^3)))))",
+   "detail": "(log((((-6)*log(x)+(-6))*(log(x)^3+1)^(1/2)+(log(x)^3+12*log(x)^2+(-6)*log(x)+10))/(log(x)^3+(-6)*log(x)^2+12*log(x)+(-8)))+(12*weierstrassPInverse(0,-4,log(x))+3*log(log(x)+(-2))))/6"
+  },
+  {
+   "id": "L-T4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.22,
+   "mb": 1,
+   "f": "((2 + ((-1)*log(x)) + ((-2)*(log(x)^2)) + ((-1)*((4 + ((-4)*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((2 + ((-1)*log(x)) + ((-2)*(log(x)^2)) + ((4 + ((-4)*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2)))^(-1))*(((((-1)*(x^(-1))) + ((-4)*(x^(-1))*log(x)) + ((1/2)*(((-4)*(x^(-1))) + ((-14)*(x^(-1))*log(x)) + (12*(x^(-1))*(log(x)^2)))*((4 + ((-4)*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))))*((2 + ((-1)*log(x)) + ((-2)*(log(x)^2)) + ((-1)*((4 + ((-4)*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))) + ((-1)*(((-1)*(x^(-1))) + ((-4)*(x^(-1))*log(x)) + ((-1/2)*(((-4)*(x^(-1))) + ((-14)*(x^(-1))*log(x)) + (12*(x^(-1))*(log(x)^2)))*((4 + ((-4)*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))))*((2 + ((-1)*log(x)) + ((-2)*(log(x)^2)) + ((-1)*((4 + ((-4)*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-2))*(2 + ((-1)*log(x)) + ((-2)*(log(x)^2)) + ((4 + ((-4)*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))))",
+   "detail": "2*log(((-1)*(4*log(x)^3+(-7)*log(x)^2+(-4)*log(x)+4)^(1/2)+(2*log(x)^2+log(x)+(-2)))/(log(x)^2))"
+  },
+  {
+   "id": "L-T5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "((2 + (3*log(x)) + ((-1)*(log(x)^2)) + ((-1)*(1 + log(x))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((2 + (3*log(x)) + ((-1)*(log(x)^2)) + ((1 + log(x))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))*((((3*(x^(-1))) + ((-2)*(x^(-1))*log(x)) + ((1/2)*(1 + log(x))*((4*(x^(-1))) + ((-14)*(x^(-1))*log(x)) + (12*(x^(-1))*(log(x)^2)))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + ((x^(-1))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((2 + (3*log(x)) + ((-1)*(log(x)^2)) + ((-1)*(1 + log(x))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))) + ((-1)*((3*(x^(-1))) + ((-2)*(x^(-1))*log(x)) + ((-1/2)*(1 + log(x))*((4*(x^(-1))) + ((-14)*(x^(-1))*log(x)) + (12*(x^(-1))*(log(x)^2)))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + ((-1)*(x^(-1))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((2 + (3*log(x)) + ((-1)*(log(x)^2)) + ((-1)*(1 + log(x))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-2))*(2 + (3*log(x)) + ((-1)*(log(x)^2)) + ((1 + log(x))*((4 + (4*log(x)) + ((-7)*(log(x)^2)) + (4*(log(x)^3)))^(1/2)))))))",
+   "detail": "log(((log(x)^3+(-2)*log(x)^2+(-5)*log(x)+(-2))*(4*log(x)^3+(-7)*log(x)^2+4*log(x)+4)^(1/2)+((-2)*log(x)^5+(-1)*log(x)^4+6*log(x)^3+(-5)*log(x)^2+(-12)*log(x)+(-4)))/(log(x)^5))"
+  },
+  {
+   "id": "L-T6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 53,
+   "f": "((18 + (15*log(x)) + ((-4)*(log(x)^2)) + ((-2)*(log(x)^3)) + ((-1)*(3 + (2*log(x)))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((18 + (15*log(x)) + ((-4)*(log(x)^2)) + ((-2)*(log(x)^3)) + ((3 + (2*log(x)))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))*((((15*(x^(-1))) + ((-8)*(x^(-1))*log(x)) + ((-6)*(x^(-1))*(log(x)^2)) + ((1/2)*(3 + (2*log(x)))*((12*(x^(-1))) + ((-46)*(x^(-1))*log(x)) + (12*(x^(-1))*(log(x)^2)))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + (2*(x^(-1))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((18 + (15*log(x)) + ((-4)*(log(x)^2)) + ((-2)*(log(x)^3)) + ((-1)*(3 + (2*log(x)))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))) + ((-1)*((15*(x^(-1))) + ((-8)*(x^(-1))*log(x)) + ((-6)*(x^(-1))*(log(x)^2)) + ((-1/2)*(3 + (2*log(x)))*((12*(x^(-1))) + ((-46)*(x^(-1))*log(x)) + (12*(x^(-1))*(log(x)^2)))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + ((-2)*(x^(-1))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((18 + (15*log(x)) + ((-4)*(log(x)^2)) + ((-2)*(log(x)^3)) + ((-1)*(3 + (2*log(x)))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-2))*(18 + (15*log(x)) + ((-4)*(log(x)^2)) + ((-2)*(log(x)^3)) + ((3 + (2*log(x)))*((36 + (12*log(x)) + ((-23)*(log(x)^2)) + (4*(log(x)^3)))^(1/2)))))))",
+   "detail": "2*log((((-2)*log(x)+(-3))*(4*log(x)^3+(-23)*log(x)^2+12*log(x)+36)^(1/2)+(2*log(x)^3+4*log(x)^2+(-15)*log(x)+(-18)))/(log(x)^3))"
+  },
+  {
+   "id": "L-T7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 50,
+   "f": "((x^(-1))*(log(x)^(-1))*((-28) + (5*log(x)))*((16 + (8*log(x)) + ((-15)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2)))",
+   "detail": "log(((5*log(x)^5+24*log(x)^4+(-9)*log(x)^3+(-140)*log(x)^2+(-176)*log(x)+(-64))*(4*log(x)^3+(-15)*log(x)^2+8*log(x)+16)^(1/2)+((-2)*log(x)^7+(-25)*log(x)^6+10*log(x)^5+239*log(x)^4+112*log(x)^3+(-608)*log(x)^2+(-768)*log(x)+(-256)))/(log(x)^7))"
+  },
+  {
+   "id": "L-T7b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 53,
+   "f": "((x^(-1))*(log(x)^(-1))*((-28) + (4*log(x)))*((16 + (8*log(x)) + ((-15)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2)))",
+   "detail": "log(((5*log(x)^5+24*log(x)^4+(-9)*log(x)^3+(-140)*log(x)^2+(-176)*log(x)+(-64))*(4*log(x)^3+(-15)*log(x)^2+8*log(x)+16)^(1/2)+((-2)*log(x)^7+(-25)*log(x)^6+10*log(x)^5+239*log(x)^4+112*log(x)^3+(-608)*log(x)^2+(-768)*log(x)+(-256)))/(log(x)^7))+(-1)*weierstrassPInverse(43/4,(-83)/8,(4*log(x)+(-5))/4)"
+  },
+  {
+   "id": "L-T8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 1,
+   "f": "((x^(-1))*(log(x)^(-1))*((-24) + (7*log(x)))*((9 + (3*log(x)) + ((-47/4)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2)))",
+   "detail": "2*log((((-7)*log(x)^2+(-20)*log(x)+(-12))*(16*log(x)^3+(-47)*log(x)^2+12*log(x)+36)^(1/2)+(8*log(x)^4+49*log(x)^3+(-14)*log(x)^2+(-132)*log(x)+(-72)))/(log(x)^4))"
+  },
+  {
+   "id": "L-T9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 54,
+   "f": "(9*(x^(-1))*((-12) + log(x))*(log(x)^(-1))*((144 + (72*log(x)) + ((-39)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2)))",
+   "detail": "log((((-9)*log(x)^7+(-144)*log(x)^6+(-297)*log(x)^5+3564*log(x)^4+20763*log(x)^3+44388*log(x)^2+42768*log(x)+15552)*(4*log(x)^3+(-39)*log(x)^2+72*log(x)+144)^(1/2)+(2*log(x)^9+81*log(x)^8+162*log(x)^7+(-4293)*log(x)^6+(-16038)*log(x)^5+39609*log(x)^4+307152*log(x)^3+629856*log(x)^2+559872*log(x)+186624))/(log(x)^9))"
+  },
+  {
+   "id": "L-T10",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 51,
+   "f": "(12*(x^(-1))*((-20) + log(x))*(log(x)^(-1))*((576 + (240*log(x)) + ((-71)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2)))",
+   "detail": "2*log(((6*log(x)^3+67*log(x)^2+208*log(x)+192)*(4*log(x)^3+(-71)*log(x)^2+240*log(x)+576)^(1/2)+((-2)*log(x)^5+(-36)*log(x)^4+159*log(x)^3+2264*log(x)^2+5952*log(x)+4608))/(log(x)^5))"
+  },
+  {
+   "id": "L-T12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.23,
+   "mb": 53,
+   "f": "(2*(x^(-1))*(log(x)^(-1))*((-1260) + (31*log(x)))*((44100 + ((-18060)*log(x)) + (1009*(log(x)^2)) + (4*(log(x)^3)))^(-1/2)))",
+   "detail": "2*log((((-31)*log(x)^4+668*log(x)^3+(-5055)*log(x)^2+16100*log(x)+(-18375))*(4*log(x)^3+1009*log(x)^2+(-18060)*log(x)+44100)^(1/2)+(2*log(x)^6+961*log(x)^5+(-29884)*log(x)^4+332795*log(x)^3+(-1717100)*log(x)^2+4171125*log(x)+(-3858750)))/(log(x)^6))"
+  },
+  {
+   "id": "L-T12b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 51,
+   "f": "(2*(x^(-1))*(log(x)^(-1))*((-1260) + (30*log(x)))*((44100 + ((-18060)*log(x)) + (1009*(log(x)^2)) + (4*(log(x)^3)))^(-1/2)))",
+   "detail": "2*log((((-31)*log(x)^4+668*log(x)^3+(-5055)*log(x)^2+16100*log(x)+(-18375))*(4*log(x)^3+1009*log(x)^2+(-18060)*log(x)+44100)^(1/2)+(2*log(x)^6+961*log(x)^5+(-29884)*log(x)^4+332795*log(x)^3+(-1717100)*log(x)^2+4171125*log(x)+(-3858750)))/(log(x)^6))+(-2)*weierstrassPInverse(1234801/12,(-1364775049)/216,(12*log(x)+1009)/12)"
+  },
+  {
+   "id": "L-X5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 52,
+   "f": "(((-10) + (%e^x))*((4 + (4*(%e^x)) + ((-7)*(%e^(2*x))) + (4*(%e^(3*x))))^(-1/2)))",
+   "detail": "log(((exp(x)^3+(-2)*exp(x)^2+(-5)*exp(x)+(-2))*(4*exp(x)^3+(-7)*exp(x)^2+4*exp(x)+4)^(1/2)+((-2)*exp(x)^5+(-1)*exp(x)^4+6*exp(x)^3+(-5)*exp(x)^2+(-12)*exp(x)+(-4)))/(exp(x)^5))"
+  },
+  {
+   "id": "L-X5b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 50,
+   "f": "(((-10) + (2*(%e^x)))*((4 + (4*(%e^x)) + ((-7)*(%e^(2*x))) + (4*(%e^(3*x))))^(-1/2)))",
+   "detail": "log(((exp(x)^3+(-2)*exp(x)^2+(-5)*exp(x)+(-2))*(4*exp(x)^3+(-7)*exp(x)^2+4*exp(x)+4)^(1/2)+((-2)*exp(x)^5+(-1)*exp(x)^4+6*exp(x)^3+(-5)*exp(x)^2+(-12)*exp(x)+(-4)))/(exp(x)^5))+weierstrassPInverse(1/12,(-1025)/216,(12*exp(x)+(-7))/12)"
+  },
+  {
+   "id": "L-X7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 54,
+   "f": "(((-28) + (5*(%e^x)))*((16 + (8*(%e^x)) + ((-15)*(%e^(2*x))) + (4*(%e^(3*x))))^(-1/2)))",
+   "detail": "log(((5*exp(x)^5+24*exp(x)^4+(-9)*exp(x)^3+(-140)*exp(x)^2+(-176)*exp(x)+(-64))*(4*exp(x)^3+(-15)*exp(x)^2+8*exp(x)+16)^(1/2)+((-2)*exp(x)^7+(-25)*exp(x)^6+10*exp(x)^5+239*exp(x)^4+112*exp(x)^3+(-608)*exp(x)^2+(-768)*exp(x)+(-256)))/(exp(x)^7))"
+  },
+  {
+   "id": "L-X12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 52,
+   "f": "(2*((-1260) + (31*(%e^x)))*((44100 + ((-18060)*(%e^x)) + (1009*(%e^(2*x))) + (4*(%e^(3*x))))^(-1/2)))",
+   "detail": "2*log((((-31)*exp(x)^4+668*exp(x)^3+(-5055)*exp(x)^2+16100*exp(x)+(-18375))*(4*exp(x)^3+1009*exp(x)^2+(-18060)*exp(x)+44100)^(1/2)+(2*exp(x)^6+961*exp(x)^5+(-29884)*exp(x)^4+332795*exp(x)^3+(-1717100)*exp(x)^2+4171125*exp(x)+(-3858750)))/(exp(x)^6))"
+  },
+  {
+   "id": "L-Xinf",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.24,
+   "mb": 51,
+   "f": "(((-2) + ((3 + (%e^x))^3))^(-1/2))",
+   "detail": "integral(1/((exp(x)^3+9*exp(x)^2+27*exp(x)+25)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "L-i1",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((x^(-1))*(((-3) + log(x))^(-1))*(((-2) + (log(x)^3))^(-1/2)))",
+   "detail": "integral(1/((x*log(x)+(-3)*x)*(log(x)^3+(-2))^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "L-i2",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "((x^(-1))*((4 + log(x))^(-1))*((((-25)*log(x)) + (log(x)^3))^(-1/2)))",
+   "detail": "integral(1/((x*log(x)+4*x)*(log(x)^3+(-25)*log(x))^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "L-i3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 53,
+   "f": "((((-5) + ((-27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))^(-1))*(5 + ((27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))*(((-1)*(((27/10)*(x^(-1))) + ((3/2)*(x^(-1))*(log(x)^2)*(((-2) + (log(x)^3))^(-1/2))))*((-5) + ((-27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))*((5 + ((27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))^(-2))) + ((((-27/10)*(x^(-1))) + ((3/2)*(x^(-1))*(log(x)^2)*(((-2) + (log(x)^3))^(-1/2))))*((5 + ((27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))^(-1)))))",
+   "detail": "(-1)*log(((540*log(x)+(-620))*(log(x)^3+(-2))^(1/2)+(100*log(x)^3+729*log(x)^2+(-1674)*log(x)+761))/(100*log(x)^3+(-729)*log(x)^2+1674*log(x)+(-1161)))"
+  },
+  {
+   "id": "L-i4",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 1.8,
+   "mb": 213,
+   "f": "(((x^(-1))*(((-3) + log(x))^(-1))*(((-2) + (log(x)^3))^(-1/2))) + ((((-5) + ((-27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))^(-1))*(5 + ((27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))*(((-1)*(((27/10)*(x^(-1))) + ((3/2)*(x^(-1))*(log(x)^2)*(((-2) + (log(x)^3))^(-1/2))))*((-5) + ((-27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))*((5 + ((27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))^(-2))) + ((((-27/10)*(x^(-1))) + ((3/2)*(x^(-1))*(log(x)^2)*(((-2) + (log(x)^3))^(-1/2))))*((5 + ((27/10)*((-3) + log(x))) + (((-2) + (log(x)^3))^(1/2)))^(-1))))))",
+   "detail": "integral(((145800*log(x)^3+(-178200)*log(x)^2+(-251660)*log(x)+303180)*(log(x)^3+(-2))^(1/2)+(27000*log(x)^5+194830*log(x)^4+(-515460)*log(x)^3+(-117531)*log(x)^2+803366*log(x)+(-372129)))/((10000*x*log(x)^5+30000*x*log(x)^4+(-441441)*x*log(x)^3+1076369*x*log(x)^2+(-974307)*x*log(x)+294507*x)*(log(x"
+  },
+  {
+   "id": "L-v3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.24,
+   "mb": 1,
+   "f": "((((-1) + ((-1)*x*log(x)) + (((log(x)^3) + ((1 + (x*log(x)))^2))^(1/2)))^(-1))*(1 + (x*log(x)) + (((log(x)^3) + ((1 + (x*log(x)))^2))^(1/2)))*(((-1)*(1 + log(x) + ((1/2)*((3*(x^(-1))*(log(x)^2)) + (2*(1 + log(x))*(1 + (x*log(x)))))*(((log(x)^3) + ((1 + (x*log(x)))^2))^(-1/2))))*((-1) + ((-1)*x*log(x)) + (((log(x)^3) + ((1 + (x*log(x)))^2))^(1/2)))*((1 + (x*log(x)) + (((log(x)^3) + ((1 + (x*log(x)))^2))^(1/2)))^(-2))) + (((-1) + ((-1)*log(x)) + ((1/2)*((3*(x^(-1))*(log(x)^2)) + (2*(1 + log(x))*(1 + (x*log(x)))))*(((log(x)^3) + ((1 + (x*log(x)))^2))^(-1/2))))*((1 + (x*log(x)) + (((log(x)^3) + ((1 + (x*log(x)))^2))^(1/2)))^(-1)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-v3s",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "(((((-1)*x) + (((x^2) + (log(x)^3))^(1/2)))^(-1))*(x + (((x^2) + (log(x)^3))^(1/2)))*(((-1)*(1 + ((1/2)*((2*x) + (3*(x^(-1))*(log(x)^2)))*(((x^2) + (log(x)^3))^(-1/2))))*(((-1)*x) + (((x^2) + (log(x)^3))^(1/2)))*((x + (((x^2) + (log(x)^3))^(1/2)))^(-2))) + (((-1) + ((1/2)*((2*x) + (3*(x^(-1))*(log(x)^2)))*(((x^2) + (log(x)^3))^(-1/2))))*((x + (((x^2) + (log(x)^3))^(1/2)))^(-1)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-vi",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "((log(x)^(-1))*(((x^2) + log(x) + (log(x)^3))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-v5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.28,
+   "mb": 54,
+   "f": "((x + (((-1) + (2*x))*log(x)) + (((-3) + x)*(log(x)^2)) + ((-1)*(1 + log(x))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((x + (((-1) + (2*x))*log(x)) + (((-3) + x)*(log(x)^2)) + ((1 + log(x))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))*(((1 + ((x^(-1))*((-1) + (2*x))) + (2*log(x)) + (2*((-3) + x)*(x^(-1))*log(x)) + (log(x)^2) + ((1/2)*(1 + log(x))*((-2) + (4*x) + ((-14)*log(x)) + (2*(x^(-1))*log(x)) + (6*x*log(x)) + ((-6)*(log(x)^2)) + (12*(x^(-1))*(log(x)^2)) + (2*x*(log(x)^2)))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + ((x^(-1))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((x + (((-1) + (2*x))*log(x)) + (((-3) + x)*(log(x)^2)) + ((-1)*(1 + log(x))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))) + ((-1)*(1 + ((x^(-1))*((-1) + (2*x))) + (2*log(x)) + (2*((-3) + x)*(x^(-1))*log(x)) + (log(x)^2) + ((-1/2)*(1 + log(x))*((-2) + (4*x) + ((-14)*log(x)) + (2*(x^(-1))*log(x)) + (6*x*log(x)) + ((-6)*(log(x)^2)) + (12*(x^(-1))*(log(x)^2)) + (2*x*(log(x)^2)))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + ((-1)*(x^(-1))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((x + (((-1) + (2*x))*log(x)) + (((-3) + x)*(log(x)^2)) + ((-1)*(1 + log(x))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-2))*(x + (((-1) + (2*x))*log(x)) + (((-3) + x)*(log(x)^2)) + ((1 + log(x))*(((x^2) + ((-2)*x*log(x)) + (2*(x^2)*log(x)) + (log(x)^2) + ((-6)*x*(log(x)^2)) + ((x^2)*(log(x)^2)) + (4*(log(x)^3)))^(1/2)))))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-v7",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 64,
+   "f": "((((-1)*(x^4)) + (x^5) + ((((-2)*(x^2)) + ((-2)*(x^3)) + (3*(x^4)))*log(x)) + (((-1) + ((-3)*x) + ((-4)*(x^2)) + (3*(x^3)))*(log(x)^2)) + (((-3) + ((-3)*x) + (x^2))*(log(x)^3)) + ((-1)*((x^2) + ((1 + (2*x))*log(x)) + (log(x)^2))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((((-1)*(x^4)) + (x^5) + ((((-2)*(x^2)) + ((-2)*(x^3)) + (3*(x^4)))*log(x)) + (((-1) + ((-3)*x) + ((-4)*(x^2)) + (3*(x^3)))*(log(x)^2)) + (((-3) + ((-3)*x) + (x^2))*(log(x)^3)) + (((x^2) + ((1 + (2*x))*log(x)) + (log(x)^2))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))*(((((-4)*(x^3)) + (5*(x^4)) + ((x^(-1))*(((-2)*(x^2)) + ((-2)*(x^3)) + (3*(x^4)))) + (2*(x^(-1))*((-1) + ((-3)*x) + ((-4)*(x^2)) + (3*(x^3)))*log(x)) + ((((-4)*x) + ((-6)*(x^2)) + (12*(x^3)))*log(x)) + (3*(x^(-1))*((-3) + ((-3)*x) + (x^2))*(log(x)^2)) + (((-3) + ((-8)*x) + (9*(x^2)))*(log(x)^2)) + (((-3) + (2*x))*(log(x)^3)) + ((1/2)*((x^2) + ((1 + (2*x))*log(x)) + (log(x)^2))*((2*x) + ((-8)*(x^4)) + (6*(x^5)) + (4*log(x)) + (2*(x^(-1))*log(x)) + (10*x*log(x)) + ((-12)*(x^2)*log(x)) + ((-14)*(x^3)*log(x)) + (10*(x^4)*log(x)) + (2*(log(x)^2)) + (12*(x^(-1))*(log(x)^2)) + (6*x*(log(x)^2)) + ((-18)*(x^2)*(log(x)^2)) + (4*(x^3)*(log(x)^2)))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + (((2*x) + ((x^(-1))*(1 + (2*x))) + (2*log(x)) + (2*(x^(-1))*log(x)))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((((-1)*(x^4)) + (x^5) + ((((-2)*(x^2)) + ((-2)*(x^3)) + (3*(x^4)))*log(x)) + (((-1) + ((-3)*x) + ((-4)*(x^2)) + (3*(x^3)))*(log(x)^2)) + (((-3) + ((-3)*x) + (x^2))*(log(x)^3)) + ((-1)*((x^2) + ((1 + (2*x))*log(x)) + (log(x)^2))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-1))) + ((-1)*(((-4)*(x^3)) + (5*(x^4)) + ((x^(-1))*(((-2)*(x^2)) + ((-2)*(x^3)) + (3*(x^4)))) + (2*(x^(-1))*((-1) + ((-3)*x) + ((-4)*(x^2)) + (3*(x^3)))*log(x)) + ((((-4)*x) + ((-6)*(x^2)) + (12*(x^3)))*log(x)) + (3*(x^(-1))*((-3) + ((-3)*x) + (x^2))*(log(x)^2)) + (((-3) + ((-8)*x) + (9*(x^2)))*(log(x)^2)) + (((-3) + (2*x))*(log(x)^3)) + ((-1/2)*((x^2) + ((1 + (2*x))*log(x)) + (log(x)^2))*((2*x) + ((-8)*(x^4)) + (6*(x^5)) + (4*log(x)) + (2*(x^(-1))*log(x)) + (10*x*log(x)) + ((-12)*(x^2)*log(x)) + ((-14)*(x^3)*log(x)) + (10*(x^4)*log(x)) + (2*(log(x)^2)) + (12*(x^(-1))*(log(x)^2)) + (6*x*(log(x)^2)) + ((-18)*(x^2)*(log(x)^2)) + (4*(x^3)*(log(x)^2)))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(-1/2))) + ((-1)*((2*x) + ((x^(-1))*(1 + (2*x))) + (2*log(x)) + (2*(x^(-1))*log(x)))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))*((((-1)*(x^4)) + (x^5) + ((((-2)*(x^2)) + ((-2)*(x^3)) + (3*(x^4)))*log(x)) + (((-1) + ((-3)*x) + ((-4)*(x^2)) + (3*(x^3)))*(log(x)^2)) + (((-3) + ((-3)*x) + (x^2))*(log(x)^3)) + ((-1)*((x^2) + ((1 + (2*x))*log(x)) + (log(x)^2))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(1/2))))^(-2))*(((-1)*(x^4)) + (x^5) + ((((-2)*(x^2)) + ((-2)*(x^3)) + (3*(x^4)))*log(x)) + (((-1) + ((-3)*x) + ((-4)*(x^2)) + (3*(x^3)))*(log(x)^2)) + (((-3) + ((-3)*x) + (x^2))*(log(x)^3)) + (((x^2) + ((1 + (2*x))*log(x)) + (log(x)^2))*(((x^4) + ((-2)*(x^5)) + (x^6) + (2*(x^2)*log(x)) + ((-4)*(x^4)*log(x)) + (2*(x^5)*log(x)) + (log(x)^2) + (2*x*(log(x)^2)) + (3*(x^2)*(log(x)^2)) + ((-6)*(x^3)*(log(x)^2)) + ((x^4)*(log(x)^2)) + (4*(log(x)^3)))^(1/2)))))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-v3e",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "(((((-1)*x) + (((%e^(3*x)) + (x^2))^(1/2)))^(-1))*(x + (((%e^(3*x)) + (x^2))^(1/2)))*(((-1)*(1 + ((1/2)*((3*(%e^(3*x))) + (2*x))*(((%e^(3*x)) + (x^2))^(-1/2))))*(((-1)*x) + (((%e^(3*x)) + (x^2))^(1/2)))*((x + (((%e^(3*x)) + (x^2))^(1/2)))^(-2))) + (((-1) + ((1/2)*((3*(%e^(3*x))) + (2*x))*(((%e^(3*x)) + (x^2))^(-1/2))))*((x + (((%e^(3*x)) + (x^2))^(1/2)))^(-1)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-v5e",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.32,
+   "mb": 68,
+   "f": "((((%e^(2*x))*((-3) + x)) + x + ((%e^x)*((-1) + (2*x))) + ((-1)*(1 + (%e^x))*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(1/2))))*((((%e^(2*x))*((-3) + x)) + x + ((%e^x)*((-1) + (2*x))) + ((1 + (%e^x))*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(1/2))))^(-1))*(((-1)*((((%e^(2*x))*((-3) + x)) + x + ((%e^x)*((-1) + (2*x))) + ((-1)*(1 + (%e^x))*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(1/2))))^(-2))*(((%e^(2*x))*((-3) + x)) + x + ((%e^x)*((-1) + (2*x))) + ((1 + (%e^x))*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(1/2))))*(1 + (2*(%e^x)) + (%e^(2*x)) + (2*(%e^(2*x))*((-3) + x)) + ((%e^x)*((-1) + (2*x))) + ((-1)*(%e^x)*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(1/2))) + ((-1/2)*(1 + (%e^x))*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(-1/2))*(((-2)*(%e^x)) + ((-4)*(%e^(2*x))) + (12*(%e^(3*x))) + (2*x) + (2*(%e^x)*x) + ((-10)*(%e^(2*x))*x) + (2*(%e^x)*(x^2)) + (2*(%e^(2*x))*(x^2)))))) + (((((%e^(2*x))*((-3) + x)) + x + ((%e^x)*((-1) + (2*x))) + ((-1)*(1 + (%e^x))*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(1/2))))^(-1))*(1 + (2*(%e^x)) + (%e^(2*x)) + (2*(%e^(2*x))*((-3) + x)) + ((%e^x)*((-1) + (2*x))) + ((%e^x)*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(1/2))) + ((1/2)*(1 + (%e^x))*(((%e^(2*x)) + (4*(%e^(3*x))) + ((-2)*(%e^x)*x) + ((-6)*(%e^(2*x))*x) + (x^2) + (2*(%e^x)*(x^2)) + ((%e^(2*x))*(x^2)))^(-1/2))*(((-2)*(%e^x)) + ((-4)*(%e^(2*x))) + (12*(%e^(3*x))) + (2*x) + (2*(%e^x)*x) + ((-10)*(%e^(2*x))*x) + (2*(%e^x)*(x^2)) + (2*(%e^(2*x))*(x^2))))))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-g2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 50,
+   "f": "((((-1) + ((-1)*log(x)) + (((log(x)^5) + ((1 + log(x))^2))^(1/2)))^(-1))*(1 + log(x) + (((log(x)^5) + ((1 + log(x))^2))^(1/2)))*(((-1)*((x^(-1)) + ((1/2)*((5*(x^(-1))*(log(x)^4)) + (2*(x^(-1))*(1 + log(x))))*(((log(x)^5) + ((1 + log(x))^2))^(-1/2))))*((-1) + ((-1)*log(x)) + (((log(x)^5) + ((1 + log(x))^2))^(1/2)))*((1 + log(x) + (((log(x)^5) + ((1 + log(x))^2))^(1/2)))^(-2))) + ((((-1)*(x^(-1))) + ((1/2)*((5*(x^(-1))*(log(x)^4)) + (2*(x^(-1))*(1 + log(x))))*(((log(x)^5) + ((1 + log(x))^2))^(-1/2))))*((1 + log(x) + (((log(x)^5) + ((1 + log(x))^2))^(1/2)))^(-1)))))",
+   "detail": "log(((2*log(x)+2)*(log(x)^5+log(x)^2+2*log(x)+1)^(1/2)+((-1)*log(x)^5+(-2)*log(x)^2+(-4)*log(x)+(-2)))/(log(x)^5))"
+  },
+  {
+   "id": "L-g2v",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 51,
+   "f": "((((-1) + ((-1)*x*log(x)) + (((log(x)^5) + ((1 + (x*log(x)))^2))^(1/2)))^(-1))*(1 + (x*log(x)) + (((log(x)^5) + ((1 + (x*log(x)))^2))^(1/2)))*(((-1)*(1 + log(x) + ((1/2)*((5*(x^(-1))*(log(x)^4)) + (2*(1 + log(x))*(1 + (x*log(x)))))*(((log(x)^5) + ((1 + (x*log(x)))^2))^(-1/2))))*((-1) + ((-1)*x*log(x)) + (((log(x)^5) + ((1 + (x*log(x)))^2))^(1/2)))*((1 + (x*log(x)) + (((log(x)^5) + ((1 + (x*log(x)))^2))^(1/2)))^(-2))) + (((-1) + ((-1)*log(x)) + ((1/2)*((5*(x^(-1))*(log(x)^4)) + (2*(1 + log(x))*(1 + (x*log(x)))))*(((log(x)^5) + ((1 + (x*log(x)))^2))^(-1/2))))*((1 + (x*log(x)) + (((log(x)^5) + ((1 + (x*log(x)))^2))^(1/2)))^(-1)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-g3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 51,
+   "f": "((((-1) + ((-1)*log(x)) + (((log(x)^7) + ((1 + log(x))^2))^(1/2)))^(-1))*(1 + log(x) + (((log(x)^7) + ((1 + log(x))^2))^(1/2)))*(((-1)*((x^(-1)) + ((1/2)*((7*(x^(-1))*(log(x)^6)) + (2*(x^(-1))*(1 + log(x))))*(((log(x)^7) + ((1 + log(x))^2))^(-1/2))))*((-1) + ((-1)*log(x)) + (((log(x)^7) + ((1 + log(x))^2))^(1/2)))*((1 + log(x) + (((log(x)^7) + ((1 + log(x))^2))^(1/2)))^(-2))) + ((((-1)*(x^(-1))) + ((1/2)*((7*(x^(-1))*(log(x)^6)) + (2*(x^(-1))*(1 + log(x))))*(((log(x)^7) + ((1 + log(x))^2))^(-1/2))))*((1 + log(x) + (((log(x)^7) + ((1 + log(x))^2))^(1/2)))^(-1)))))",
+   "detail": "log(((2*log(x)+2)*(log(x)^7+log(x)^2+2*log(x)+1)^(1/2)+((-1)*log(x)^7+(-2)*log(x)^2+(-4)*log(x)+(-2)))/(log(x)^7))"
+  },
+  {
+   "id": "L-inf3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 51,
+   "f": "((x^(-1))*(1 + (3*(log(x)^2)))*(((-4) + ((1 + log(x) + (log(x)^3))^2))^(-1/2)))",
+   "detail": "log((log(x)^6+2*log(x)^4+2*log(x)^3+log(x)^2+2*log(x)+(-3))^(1/2)+(log(x)^3+log(x)+1))"
+  },
+  {
+   "id": "L-inf3v",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "((1 + log(x) + (3*(x^(-1))*(log(x)^2)) + ((1 + log(x) + (3*(x^(-1))*(log(x)^2)))*(1 + (x*log(x)) + (log(x)^3))*(((-4) + ((1 + (x*log(x)) + (log(x)^3))^2))^(-1/2))))*((1 + (x*log(x)) + (log(x)^3) + (((-4) + ((1 + (x*log(x)) + (log(x)^3))^2))^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-inf3e",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 52,
+   "f": "(((%e^x) + (3*(%e^(3*x))))*(((-4) + ((1 + (%e^x) + (%e^(3*x)))^2))^(-1/2)))",
+   "detail": "log((exp(x)^6+2*exp(x)^4+2*exp(x)^3+exp(x)^2+2*exp(x)+(-3))^(1/2)+(exp(x)^3+exp(x)+1))"
+  },
+  {
+   "id": "L-inf3ev",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "(((%e^x) + (3*(%e^(3*x))) + ((%e^x)*x) + ((1 + (%e^(3*x)) + ((%e^x)*x))*((%e^x) + (3*(%e^(3*x))) + ((%e^x)*x))*(((-4) + ((1 + (%e^(3*x)) + ((%e^x)*x))^2))^(-1/2))))*((1 + (%e^(3*x)) + ((%e^x)*x) + (((-4) + ((1 + (%e^(3*x)) + ((%e^x)*x))^2))^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-pic",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.18,
+   "mb": 0,
+   "f": "((((-1)*(x^(-1))) + ((x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-2/3))))*((((-1)*log(x)) + ((1 + (log(x)^3))^(1/3)))^(-1)))",
+   "detail": "((-1)*log((((log(x)^3+1)^(1/3))^2+log(x)*(log(x)^3+1)^(1/3)+log(x)^2)/(log(x)^2))+2*log(((log(x)^3+1)^(1/3)+(-1)*log(x))/log(x)))/3"
+  },
+  {
+   "id": "L-bi",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.29,
+   "mb": 186,
+   "f": "((((-1) + ((1 + (log(x)^(3/2)))^(1/2)))^(-1))*(1 + ((1 + (log(x)^(3/2)))^(1/2)))*(((-3/4)*(x^(-1))*(log(x)^(1/2))*((1 + (log(x)^(3/2)))^(-1/2))*((-1) + ((1 + (log(x)^(3/2)))^(1/2)))*((1 + ((1 + (log(x)^(3/2)))^(1/2)))^(-2))) + ((3/4)*(x^(-1))*(log(x)^(1/2))*((1 + (log(x)^(3/2)))^(-1/2))*((1 + ((1 + (log(x)^(3/2)))^(1/2)))^(-1)))))",
+   "detail": "log((((-4)*log(x)*log(x)^(1/2)+(-8))*(log(x)*log(x)^(1/2)+1)^(1/2)+(8*log(x)*log(x)^(1/2)+(log(x)^3+8)))/(log(x)^3))/2"
+  },
+  {
+   "id": "L-al3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.86,
+   "mb": 162,
+   "f": "((((-1) + ((-1)*(x^(1/2))*log(x)) + (((log(x)^3) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))^(-1))*(1 + ((x^(1/2))*log(x)) + (((log(x)^3) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))*(((-1)*((x^(-1/2)) + ((1/2)*(x^(-1/2))*log(x)) + ((1/2)*((3*(x^(-1))*(log(x)^2)) + (2*((x^(-1/2)) + ((1/2)*(x^(-1/2))*log(x)))*(1 + ((x^(1/2))*log(x)))))*(((log(x)^3) + ((1 + ((x^(1/2))*log(x)))^2))^(-1/2))))*((-1) + ((-1)*(x^(1/2))*log(x)) + (((log(x)^3) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))*((1 + ((x^(1/2))*log(x)) + (((log(x)^3) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))^(-2))) + ((((-1)*(x^(-1/2))) + ((-1/2)*(x^(-1/2))*log(x)) + ((1/2)*((3*(x^(-1))*(log(x)^2)) + (2*((x^(-1/2)) + ((1/2)*(x^(-1/2))*log(x)))*(1 + ((x^(1/2))*log(x)))))*(((log(x)^3) + ((1 + ((x^(1/2))*log(x)))^2))^(-1/2))))*((1 + ((x^(1/2))*log(x)) + (((log(x)^3) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))^(-1)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-al7",
+   "expect": "elementary",
+   "verdict": "TIMEOUT",
+   "check": "",
+   "seconds": 60.05,
+   "mb": 288,
+   "f": "((((-1) + ((-1)*(x^(1/2))*log(x)) + (((log(x)^7) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))^(-1))*(1 + ((x^(1/2))*log(x)) + (((log(x)^7) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))*(((-1)*((x^(-1/2)) + ((1/2)*(x^(-1/2))*log(x)) + ((1/2)*((7*(x^(-1))*(log(x)^6)) + (2*((x^(-1/2)) + ((1/2)*(x^(-1/2))*log(x)))*(1 + ((x^(1/2))*log(x)))))*(((log(x)^7) + ((1 + ((x^(1/2))*log(x)))^2))^(-1/2))))*((-1) + ((-1)*(x^(1/2))*log(x)) + (((log(x)^7) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))*((1 + ((x^(1/2))*log(x)) + (((log(x)^7) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))^(-2))) + ((((-1)*(x^(-1/2))) + ((-1/2)*(x^(-1/2))*log(x)) + ((1/2)*((7*(x^(-1))*(log(x)^6)) + (2*((x^(-1/2)) + ((1/2)*(x^(-1/2))*log(x)))*(1 + ((x^(1/2))*log(x)))))*(((log(x)^7) + ((1 + ((x^(1/2))*log(x)))^2))^(-1/2))))*((1 + ((x^(1/2))*log(x)) + (((log(x)^7) + ((1 + ((x^(1/2))*log(x)))^2))^(1/2)))^(-1)))))",
+   "detail": ""
+  },
+  {
+   "id": "L-ali",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.47,
+   "mb": 34,
+   "f": "((x^(-1/2))*(log(x)^(-1))*((x + log(x) + (log(x)^3))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-nf1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.4,
+   "mb": 40,
+   "f": "((2^(1/2))*((x^(-1)) + ((1/2)*(x^(-1))*((1 + log(x))^(-1/2))))*((log(x) + ((1 + log(x))^(1/2)))^(-1)))",
+   "detail": "2^(1/2)*log((log(x)+1)^(1/2)+log(x))"
+  },
+  {
+   "id": "L-nf2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.57,
+   "mb": 39,
+   "f": "(((1 + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*((x + (log(x)^(1/2)))^(-1))) + ((2^(-1/2))*(x^(-1))*((1 + (log(x)^(1/2)))^(-1))*(log(x)^(-1/2))))",
+   "detail": "(2*log(log(x)^(1/2)+1)+2^(1/2)*log((-1)*log(x)^(1/2)+(-1)*x))/(2^(1/2))"
+  },
+  {
+   "id": "L-nf3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 42,
+   "f": "((x^(-1))*((1 + log(x))^(-1/2))*(((-2) + (log(x)^2))^(-1)))",
+   "detail": "(-1)*(((-1)*2^(1/2)+2)/(8*2^(1/2)))^(1/2)*log(2^(1/2)*(log(x)+1)^(1/2)+(4*2^(1/2)+4)*(((-1)*2^(1/2)+2)/(8*2^(1/2)))^(1/2))+((((-1)*2^(1/2)+2)/(8*2^(1/2)))^(1/2)*log(2^(1/2)*(log(x)+1)^(1/2)+((-4)*2^(1/2)+(-4))*(((-1)*2^(1/2)+2)/(8*2^(1/2)))^(1/2))+(-2)*((2^(1/2)+2)/(8*2^(1/2)))^(1/2)*atan((2^(1/2)*(log(x)+1)^(1/2))/((4*2^(1/2)+(-4))*((2^(1/2)+2)/(8*2^(1/2)))^(1/2))))"
+  },
+  {
+   "id": "L-nf4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.48,
+   "mb": 46,
+   "f": "(((1 + (%e^x))^(-1/2))*((1 + (%e^(2*x)))^(-1)))",
+   "detail": "((2^(1/2)+2)/(16*2^(1/2)))^(1/2)*log(8*((2^(1/2)+2)/(16*2^(1/2)))^(1/2)*(exp(x)+1)^(1/2)+(2^(1/2)*exp(x)+(2^(1/2)+2)))+((-1)*log((exp(x)+1)^(1/2)+1)+(log((exp(x)+1)^(1/2)+(-1))+((-1)*((2^(1/2)+2)/(16*2^(1/2)))^(1/2)*log((-8)*((2^(1/2)+2)/(16*2^(1/2)))^(1/2)*(exp(x)+1)^(1/2)+(2^(1/2)*exp(x)+(2^(1/2)+2)))+((-2)*(((-1)*2^(1/2)+2)/(16*2^(1/2)))^(1/2)*atan((2^(1/2)*(exp(x)+1)^(1/2)+4*((2^(1/2)+2)/(16*2^(1/2)))^(1/2))/(4*(((-1)*2^(1/2)+2)/(16*2^(1/2)))^(1/2)))+(-2)*(((-1)*2^(1/2)+2)/(16*2^(1/2)))^(1/2)*atan((2^(1/2)*(exp(x)+1)^(1/2)+(-4)*((2^(1/2)+2)/(16*2^(1/2)))^(1/2))/(4*(((-1)*2^(1/2)+2)/(16*2^("
+  },
+  {
+   "id": "L-nf5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.44,
+   "mb": 45,
+   "f": "((x^(-1))*((1 + log(x) + (log(x)^5))^(-1)))",
+   "detail": "((3^(1/2)*(((-3381)*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)^2+322*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)+359)/23)^(1/2)+((-7)*3^(1/2)*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)+3^(1/2)))*log((92*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)+23)*(((-3381)*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)^2+322*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)+359)/23)^(1/2)+(644*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)^2+(-253)*rootOf((161*%%L0^3+(-23)*%%L0^2+(-12)*%%L0+(-1))/161,%%L0)+(50*lo"
+  },
+  {
+   "id": "L-nf6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.8,
+   "mb": 78,
+   "f": "((x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*((1 + (log(x)^2))^(-1)))",
+   "detail": "((-1)*((4*(((-3)*2^(1/2)+4)/(16*2^(1/2)))^(1/2)+(-1))/2)^(1/2)*log(2^(1/2)*(log(x)^(1/2)+1)^(1/2)+((8*2^(1/2)+12)*(((-3)*2^(1/2)+4)/(16*2^(1/2)))^(1/2)+(-1))*((4*(((-3)*2^(1/2)+4)/(16*2^(1/2)))^(1/2)+(-1))/2)^(1/2))+((-1)*((4*(((-3)*2^(1/2)+(-4))/(16*2^(1/2)))^(1/2)+(-1))/2)^(1/2)*log(2^(1/2)*(log(x)^(1/2)+1)^(1/2)+((8*2^(1/2)+(-12))*(((-3)*2^(1/2)+(-4))/(16*2^(1/2)))^(1/2)+1)*((4*(((-3)*2^(1/2)+(-4))/(16*2^(1/2)))^(1/2)+(-1))/2)^(1/2))+((((-4)*(((-3)*2^(1/2)+(-4))/(16*2^(1/2)))^(1/2)+(-1))/2)^(1/2)*log(2^(1/2)*(log(x)^(1/2)+1)^(1/2)+((8*2^(1/2)+(-12))*(((-3)*2^(1/2)+(-4))/(16*2^(1/2)))^(1/2)+"
+  },
+  {
+   "id": "L-nf7",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 44,
+   "f": "((((%e^x) + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))))*(((%e^x) + ((1 + (%e^x))^(1/2)))^(-1))) + ((2^(1/3))*(1 + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))))*((((1 + (%e^x))^(1/2)) + x)^(-1))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "L-nf8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.61,
+   "mb": 46,
+   "f": "(((((-1) + ((1 + (log(x)^3))^(1/2)))^(-1))*(1 + ((1 + (log(x)^3))^(1/2)))*(((-3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))*((-1) + ((1 + (log(x)^3))^(1/2)))*((1 + ((1 + (log(x)^3))^(1/2)))^(-2))) + ((3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))*((1 + ((1 + (log(x)^3))^(1/2)))^(-1))))) + ((2^(1/2))*(1 + ((1 + (log(x)^3))^(1/2)))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^(-3))*((3*(((-2)*(x^(-1))) + ((3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))))*((1 + ((1 + (log(x)^3))^(1/2)))^(-1))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^2)) + ((-3/2)*(x^(-1))*(log(x)^2)*((1 + (log(x)^3))^(-1/2))*((1 + ((1 + (log(x)^3))^(1/2)))^(-2))*((1 + ((-2)*log(x)) + ((1 + (log(x)^3))^(1/2)))^3)))))",
+   "detail": "(2^(1/2)*log(((-2)*(log(x)^3+1)^(1/2)+(log(x)^3+2))/(log(x)^3))+((-2)*log(((6*log(x)+6)*(log(x)^3+1)^(1/2)+(log(x)^3+12*log(x)^2+(-6)*log(x)+10))/(log(x)^3+(-6)*log(x)^2+12*log(x)+(-8)))+6*log(log(x)+(-2))))/(2^(1/2))"
+  },
+  {
+   "id": "L-nf9",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.54,
+   "mb": 43,
+   "f": "(((2^(1/2))*(x^(-1))*((4 + log(x))^(-1))*((((-25)*log(x)) + (log(x)^3))^(-1/2))) + ((((-1)*(x^(-1))) + ((1/2)*(((-25)*(x^(-1))) + (3*(x^(-1))*(log(x)^2)))*((((-25)*log(x)) + (log(x)^3))^(-1/2))))*((((-1)*log(x)) + ((((-25)*log(x)) + (log(x)^3))^(1/2)))^(-1))))",
+   "detail": "integral(((3*log(x)^3+12*log(x)^2+((-2)*2^(1/2)+(-25))*log(x)+(-100))*(log(x)^3+(-25)*log(x))^(1/2)+((-2)*log(x)^4+(2*2^(1/2)+(-8))*log(x)^3+50*log(x)^2+((-50)*2^(1/2)+200)*log(x)))/((2*x*log(x)^4+8*x*log(x)^3+(-50)*x*log(x)^2+(-200)*x*log(x))*(log(x)^3+(-25)*log(x))^(1/2)+((-2)*x*log(x)^5+(-8)*x*lo"
+  },
+  {
+   "id": "L-xs1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 44,
+   "f": "(x^(2^(1/2)))",
+   "detail": "(x*2^(1/2)*exp(2^(1/2)*log(x)))/(2^(1/2)+2)"
+  },
+  {
+   "id": "L-xs2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.42,
+   "mb": 44,
+   "f": "((x^(-1))*((1 + (x^(2^(1/2))))^(1/2)))",
+   "detail": "(2^(1/2)*log(((-2)*(exp(2^(1/2)*log(x))+1)^(1/2)+(exp(2^(1/2)*log(x))+2))/exp(2^(1/2)*log(x)))+2*2^(1/2)*(exp(2^(1/2)*log(x))+1)^(1/2))/2"
+  },
+  {
+   "id": "L-xs3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.41,
+   "mb": 43,
+   "f": "((1 + ((2^(-1/2))*(x^((-1) + (2^(1/2))))*((1 + (x^(2^(1/2))))^(-1/2))))*((x + ((1 + (x^(2^(1/2))))^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "L-xs4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.46,
+   "mb": 41,
+   "f": "(((((-1)*x) + (((x^2) + (x^(3*(2^(1/2)))))^(1/2)))^(-1))*(x + (((x^2) + (x^(3*(2^(1/2)))))^(1/2)))*((((x + (((x^2) + (x^(3*(2^(1/2)))))^(1/2)))^(-1))*((-1) + ((1/2)*(((x^2) + (x^(3*(2^(1/2)))))^(-1/2))*((2*x) + (3*(2^(1/2))*(x^((-1) + (3*(2^(1/2)))))))))) + ((-1)*(((-1)*x) + (((x^2) + (x^(3*(2^(1/2)))))^(1/2)))*((x + (((x^2) + (x^(3*(2^(1/2)))))^(1/2)))^(-2))*(1 + ((1/2)*(((x^2) + (x^(3*(2^(1/2)))))^(-1/2))*((2*x) + (3*(2^(1/2))*(x^((-1) + (3*(2^(1/2))))))))))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-xs5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.36,
+   "mb": 45,
+   "f": "((1/2)*((x + ((x^(2^(1/2)))*((1 + x)^(3^(1/2)))))^(-1/2))*(1 + ((2^(1/2))*(x^((-1) + (2^(1/2))))*((1 + x)^(3^(1/2)))) + ((3^(1/2))*(x^(2^(1/2)))*((1 + x)^((-1) + (3^(1/2)))))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "L-xs6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.35,
+   "mb": 47,
+   "f": "((((-1) + ((1 + (x^(2^(1/2))))^(1/2)))^(-1))*(1 + ((1 + (x^(2^(1/2))))^(1/2)))*(((-1)*(2^(-1/2))*(x^((-1) + (2^(1/2))))*((1 + (x^(2^(1/2))))^(-1/2))*((-1) + ((1 + (x^(2^(1/2))))^(1/2)))*((1 + ((1 + (x^(2^(1/2))))^(1/2)))^(-2))) + ((2^(-1/2))*(x^((-1) + (2^(1/2))))*((1 + (x^(2^(1/2))))^(-1/2))*((1 + ((1 + (x^(2^(1/2))))^(1/2)))^(-1)))))",
+   "detail": "(-1)*log((exp(2^(1/2)*log(x))+1)^(1/2)+1)+log((exp(2^(1/2)*log(x))+1)^(1/2)+(-1))"
+  },
+  {
+   "id": "L-xs7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.4,
+   "mb": 41,
+   "f": "((x^(0 + 1*sqrt(-1)))*((x + (x^(1 + 2*sqrt(-1))))^(-1)))",
+   "detail": "(log(exp((-1)^(1/2)*log(x))+(-1)^(1/2))+(-1)*log(exp((-1)^(1/2)*log(x))+(-1)*(-1)^(1/2)))/2"
+  },
+  {
+   "id": "L-un1",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 42,
+   "f": "(((x^(-1)) + ((1/2)*(1 + (2*(x^(-1))*log(x)))*((x + (log(x)^2))^(-1/2))))*((log(x) + ((x + (log(x)^2))^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "L-un2",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 41,
+   "f": "(((%e^x) + ((1/2)*(1 + (2*(%e^(2*x))))*(((%e^(2*x)) + x)^(-1/2))))*(((%e^x) + (((%e^(2*x)) + x)^(1/2)))^(-1)))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "L-tr",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.53,
+   "mb": 39,
+   "f": "(((1/4)*(x^(-1))*((1 + ((1 + (log(x)^(1/2)))^(1/2)))^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2))) + ((1 + (x^(-1)))*((x + log(x))^(-1))) + ((x^(-1))*(log(x)^(-1))*(log(log(x))^(-1))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "R-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.51,
+   "mb": 44,
+   "f": "(((-4)*(%e^((1 + (x^3))^(1/2)))*(x^(-5))) + ((3/2)*(%e^((1 + (x^3))^(1/2)))*(x^(-2))*((1 + (x^3))^(-1/2))))",
+   "detail": "exp((x^3+1)^(1/2))/(x^4)"
+  },
+  {
+   "id": "R-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.31,
+   "mb": 48,
+   "f": "(((-15/2)*(%e^x)*(x^2)*((1 + (x^3))^(-7/2))) + ((%e^x)*((1 + (x^3))^(-5/2))))",
+   "detail": "(exp(x)*(x^3+1)^(1/2))/(x^9+3*x^6+3*x^3+1)"
+  },
+  {
+   "id": "R-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.43,
+   "mb": 39,
+   "f": "(((%e^(x*((1 + (x^3))^(1/2))))*((2*x) + ((3/2)*(x^2)*((1 + (x^3))^(-1/2))))) + ((%e^(x*((1 + (x^3))^(1/2))))*((x^2) + ((1 + (x^3))^(1/2)))*(((3/2)*(x^3)*((1 + (x^3))^(-1/2))) + ((1 + (x^3))^(1/2)))))",
+   "detail": "((x^3+1)^(1/2)+x^2)*exp(x*(x^3+1)^(1/2))"
+  },
+  {
+   "id": "R-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.4,
+   "mb": 44,
+   "f": "(((1/2)*(%e^((x^(1/2)) + x))*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-1/2))) + ((%e^((x^(1/2)) + x))*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(1/2))))",
+   "detail": "exp(x^(1/2)+x)*(x^(1/2)+x)^(1/2)"
+  },
+  {
+   "id": "R-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.66,
+   "mb": 69,
+   "f": "(((-3/2)*(%e^(((x^(1/2)) + x)^(1/2)))*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-5/2))) + ((1/2)*(%e^(((x^(1/2)) + x)^(1/2)))*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-2))))",
+   "detail": "(((-2)*x^(1/2)+(x+1))*(x^(1/2)+x)^(1/2)*exp((x^(1/2)+x)^(1/2)))/(x^3+(-2)*x^2+x)"
+  },
+  {
+   "id": "R-6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.4,
+   "mb": 42,
+   "f": "(((-3)*(%e^(x + (5*log(x))))*(x^(-4))) + ((%e^(x + (5*log(x))))*(1 + (5*(x^(-1))))*(x^(-3))))",
+   "detail": "exp(5*log(x)+x)/(x^3)"
+  },
+  {
+   "id": "R-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.39,
+   "mb": 44,
+   "f": "((%e^(x^2)) + ((-5)*(%e^((x^2) + (5*log(x))))*(x^(-6))) + (2*(%e^(x^2))*(x^2)) + ((%e^((x^2) + (5*log(x))))*(x^(-5))*((5*(x^(-1))) + (2*x))))",
+   "detail": "((x+1)*exp(5*log(x)+x^2))/(x^5)"
+  },
+  {
+   "id": "R-8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.42,
+   "mb": 43,
+   "f": "(((-9/2)*(%e^((x^2) + (3*log(((1 + (x^3))^(1/2))))))*(x^(5/2))*((1 + (x^3))^(-5/2))) + ((1/2)*(%e^((x^2) + (3*log(((1 + (x^3))^(1/2))))))*(x^(-1/2))*((1 + (x^3))^(-3/2))) + ((%e^((x^2) + (3*log(((1 + (x^3))^(1/2))))))*(x^(1/2))*((1 + (x^3))^(-3/2))*((2*x) + ((9/2)*(x^2)*((1 + (x^3))^(-1))))))",
+   "detail": "(x^(1/2)*exp(3*log((x^3+1)^(1/2))+x^2))/((x^3+1)*(x^3+1)^(1/2))"
+  },
+  {
+   "id": "R-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 45,
+   "f": "(((%e^(x + (4*log(log(x)))))*(x^(-1))*(log(x)^(-4))) + ((-4)*(%e^(x + (4*log(log(x)))))*(x^(-1))*(log(x)^(-5))*(1 + log(x))) + ((%e^(x + (4*log(log(x)))))*(1 + (4*(x^(-1))*(log(x)^(-1))))*(log(x)^(-4))*(1 + log(x))))",
+   "detail": "((log(x)+1)*exp(4*log(log(x))+x))/(log(x)^4)"
+  },
+  {
+   "id": "R-10",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.37,
+   "mb": 45,
+   "f": "(((%e^((x^2) + (2*log((1 + (log(x)^(1/2)))))))*((2*x) + ((x^(-1))*((1 + (log(x)^(1/2)))^(-1))*(log(x)^(-1/2))))*((1 + (log(x)^(1/2)))^(-2))) + ((-1)*(%e^((x^2) + (2*log((1 + (log(x)^(1/2)))))))*(x^(-1))*((1 + (log(x)^(1/2)))^(-3))*(log(x)^(-1/2))))",
+   "detail": "exp(2*log(log(x)^(1/2)+1)+x^2)/(2*log(x)^(1/2)+(log(x)+1))"
+  },
+  {
+   "id": "R-11",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.56,
+   "mb": 37,
+   "f": "(((%e^x)*(x^(-1))) + ((%e^x)*log(x)) + (3*(%e^(x + ((-3)*log(log(x)))))*(x^(-1))*(log(x)^2)) + ((%e^(x + ((-3)*log(log(x)))))*(1 + ((-3)*(x^(-1))*(log(x)^(-1))))*(log(x)^3)))",
+   "detail": "exp(x)*log(x)+exp(x)"
+  },
+  {
+   "id": "R-12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 44,
+   "f": "((%e^((%e^x) + ((-4)*x))) + ((%e^((%e^x) + ((-4)*x)))*((-4) + (%e^x))*(1 + x)))",
+   "detail": "(x+1)*exp(exp(x)+(-4)*x)"
+  },
+  {
+   "id": "R-13",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 45,
+   "f": "((%e^(((1 + (%e^x))^(-1)) + ((-1)*x)))*((-1) + ((-1)*(%e^x)*((1 + (%e^x))^(-2)))))",
+   "detail": "exp(((-1)*x*exp(x)+((-1)*x+1))/(exp(x)+1))"
+  },
+  {
+   "id": "R-14",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.33,
+   "mb": 46,
+   "f": "(((1/2)*(%e^((%e^x) + ((-3/2)*x)))*((1 + (%e^x))^(-1/2))) + ((%e^((%e^x) + ((-5/2)*x)))*((-5/2) + (%e^x))*((1 + (%e^x))^(1/2))))",
+   "detail": "(exp((2*exp(x)+(-3)*x)/2)*(exp(x)+1)^(1/2))/exp(x)"
+  },
+  {
+   "id": "R-15",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 0,
+   "f": "((%e^(((1 + (%e^x))^(-1)) + ((-3)*x) + (x^2)))*((-3) + ((-1)*(%e^x)*((1 + (%e^x))^(-2))) + (2*x)))",
+   "detail": "exp(((x^2+(-3)*x)*exp(x)+(x^2+(-3)*x+1))/(exp(x)+1))"
+  },
+  {
+   "id": "R-16",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.31,
+   "mb": 47,
+   "f": "(((%e^(x*((1 + log(x))^(1/2))))*((x^(-1)) + ((1/2)*(x^(-1))*((1 + log(x))^(-1/2))))) + ((%e^(x*((1 + log(x))^(1/2))))*(log(x) + ((1 + log(x))^(1/2)))*(((1/2)*((1 + log(x))^(-1/2))) + ((1 + log(x))^(1/2)))))",
+   "detail": "do_alg_rde: unimplemented kernel"
+  },
+  {
+   "id": "R-17",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.38,
+   "mb": 48,
+   "f": "(((-2)*(x^x)*(1 + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*((x + (log(x)^(1/2)))^(-3))) + ((x^((-1) + x))*((x + (log(x)^(1/2)))^(-2))*(x + (x*log(x)))))",
+   "detail": "((-2)*x*exp(x*log(x))*log(x)^(1/2)+(log(x)+x^2)*exp(x*log(x)))/(log(x)^2+(-2)*x^2*log(x)+x^4)"
+  },
+  {
+   "id": "R-18",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.67,
+   "mb": 90,
+   "f": "(((-1/2)*(%e^((x^(1/2)) + ((1 + x)^(1/2))))*(x^(-1/2))*((1 + x)^(-3/2))) + ((-1/2)*(%e^((x^(1/2)) + ((1 + x)^(1/2))))*(x^(-3/2))*((1 + x)^(-1/2))) + ((%e^((x^(1/2)) + ((1 + x)^(1/2))))*(x^(-1/2))*((1 + x)^(-1/2))*(((1/2)*(x^(-1/2))) + ((1/2)*((1 + x)^(-1/2))))))",
+   "detail": "(x^(1/2)*(x+1)^(1/2)*exp((x+1)^(1/2)+x^(1/2)))/(x^2+x)"
+  },
+  {
+   "id": "R-19",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 48,
+   "f": "(1 + ((1/2)*(%e^((x^(1/2)) + x))*((1 + (%e^((x^(1/2)) + x)))^(-1/2))*(1 + ((1/2)*(x^(-1/2))))) + log(x))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "R-20",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 47,
+   "f": "(((-1)*(%e^((1 + (x^2))^(1/2)))*(x^(-2))) + ((%e^((1 + (x^2))^(1/2)))*((1 + (x^2))^(-1/2))) + (((1 + ((%e^((1 + (x^2))^(1/2)))*x))^(-1))*((%e^((1 + (x^2))^(1/2))) + ((%e^((1 + (x^2))^(1/2)))*(x^2)*((1 + (x^2))^(-1/2))))))",
+   "detail": "(x*log((x*exp((x^2+1)^(1/2))+1)/x)+(exp((x^2+1)^(1/2))+x*log(x)))/x"
+  },
+  {
+   "id": "R-21",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 0,
+   "f": "(((1/2)*(%e^((0 + 1*sqrt(-1))*x))*x*((1 + x)^(-1/2))) + ((%e^((0 + 1*sqrt(-1))*x))*((1 + x)^(1/2))) + ((0 + 1*sqrt(-1))*(%e^((0 + 1*sqrt(-1))*x))*x*((1 + x)^(1/2))))",
+   "detail": "x*exp(x*(-1)^(1/2))*(x+1)^(1/2)"
+  },
+  {
+   "id": "R-22",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.32,
+   "mb": 45,
+   "f": "((3*(%e^((2^(1/2))*x))*(x^(1/2))*((1 + x)^2)) + ((1/2)*(%e^((2^(1/2))*x))*(x^(-1/2))*((1 + x)^3)) + ((2^(1/2))*(%e^((2^(1/2))*x))*(x^(1/2))*((1 + x)^3)))",
+   "detail": "(x^3+3*x^2+3*x+1)*exp(x*2^(1/2))*x^(1/2)"
+  },
+  {
+   "id": "R-23",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.33,
+   "mb": 42,
+   "f": "(((((-1)*(x^(1/2))) + (((%e^(3*(x^(1/2)))) + x)^(1/2)))^(-1))*((x^(1/2)) + (((%e^(3*(x^(1/2)))) + x)^(1/2)))*(((-1)*(((1/2)*(x^(-1/2))) + ((1/2)*(1 + ((3/2)*(%e^(3*(x^(1/2))))*(x^(-1/2))))*(((%e^(3*(x^(1/2)))) + x)^(-1/2))))*(((-1)*(x^(1/2))) + (((%e^(3*(x^(1/2)))) + x)^(1/2)))*(((x^(1/2)) + (((%e^(3*(x^(1/2)))) + x)^(1/2)))^(-2))) + ((((-1/2)*(x^(-1/2))) + ((1/2)*(1 + ((3/2)*(%e^(3*(x^(1/2))))*(x^(-1/2))))*(((%e^(3*(x^(1/2)))) + x)^(-1/2))))*(((x^(1/2)) + (((%e^(3*(x^(1/2)))) + x)^(1/2)))^(-1)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "R-24",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.32,
+   "mb": 47,
+   "f": "((2*(%e^(x + (2*log((x + ((1 + (x^2))^(1/2)))))))*(1 + ((-1)*x*((1 + (x^2))^(-1/2))))*(x + ((-1)*((1 + (x^2))^(1/2))))) + ((%e^(x + (2*log((x + ((1 + (x^2))^(1/2)))))))*((x + ((-1)*((1 + (x^2))^(1/2))))^2)*(1 + (2*(1 + (x*((1 + (x^2))^(-1/2))))*((x + ((1 + (x^2))^(1/2)))^(-1))))))",
+   "detail": "exp(2*log((x^2+1)^(1/2)+x)+x)/(2*x*(x^2+1)^(1/2)+(2*x^2+1))"
+  },
+  {
+   "id": "G4-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.31,
+   "mb": 47,
+   "f": "(((3/2)*(x^(-1))*(log(x)^(1/2))) + ((9/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(1/2))) + ((7/2)*((x^(-1)) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))*(((log(x)^(1/2)) + log(x))^(5/2))))",
+   "detail": "((3*log(x)^2+log(x)+3)*log(x)^(1/2)+(log(x)^3+3*log(x)^2+3*log(x)))*(log(x)^(1/2)+log(x))^(1/2)+log(x)*log(x)^(1/2)"
+  },
+  {
+   "id": "G4-2",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.26,
+   "mb": 46,
+   "f": "(((7/2)*(1 + (x^(-1)))*(log(x)^2)*((x + log(x))^(-1/2))) + (14*(x^(-1))*log(x)*((x + log(x))^(1/2))) + ((-25/2)*(1 + (x^(-1)))*x*((x + log(x))^(3/2))) + ((-5)*((x + log(x))^(5/2))) + ((7/2)*(1 + (x^(-1)))*((x + log(x))^(5/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G4-3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 48,
+   "f": "(((2/5)*(log(x)^(-3/5))) + (log(x)^(2/5)) + ((8/5)*(2^(1/2))*(x^(-1))*(log(x)^(3/5))) + ((17/5)*(x^(-1))*(log(x)^(12/5))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G4-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "(((-5/2)*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-1/2))) + (3*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(1/2))) + ((7/2)*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(5/2))))",
+   "detail": "((3*x^2+x+2)*x^(1/2)+(x^3+3*x^2+2*x+(-5)))*(x^(1/2)+x)^(1/2)"
+  },
+  {
+   "id": "G5-1",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.28,
+   "mb": 45,
+   "f": "((((x + ((1 + (log(x)^(1/2)))^(1/2)))^(-1))*(1 + ((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2))))) + ((x^(-1))*log(x)) + (2*(x^(-1))*log(x)*log(log(x))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G5-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 48,
+   "f": "(((%e^x)*((1 + (%e^x))^(-1))*(x^2)) + ((1/2)*((1 + (%e^x))^(3/2))*(((%e^x) + x)^(-1/2))) + ((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))*(((%e^x) + x)^(1/2))) + (2*x*log((1 + (%e^x)))))",
+   "detail": "(exp(x)+1)^(1/2)*(exp(x)+x)^(1/2)+x^2*log(exp(x)+1)"
+  },
+  {
+   "id": "G5-3",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "((((x + ((1 + (log(x)^(1/2)))^(1/2)))^(-1))*(1 + ((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2))))) + log(log(x)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G5-4",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 1,
+   "f": "(((x^(-1))*log(x)) + (((log(x)^(1/2)) + log(x))^(1/2)) + (2*(x^(-1))*log(x)*log(log(x))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "R-1b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.29,
+   "mb": 49,
+   "f": "((%e^((1 + (x^3))^(1/2))) + ((-4)*(%e^((1 + (x^3))^(1/2)))*(x^(-5))) + ((3/2)*(%e^((1 + (x^3))^(1/2)))*(x^(-2))*((1 + (x^3))^(-1/2))))",
+   "detail": "integral((((2*x^5+(-8))*(x^3+1)^(1/2)+3*x^3)*exp((x^3+1)^(1/2)))/(2*x^5*(x^3+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "R-2b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.28,
+   "mb": 47,
+   "f": "(((-15/2)*(%e^x)*(x^2)*((1 + (x^3))^(-7/2))) + ((%e^x)*((1 + (x^3))^(-5/2))) + ((%e^x)*((1 + (x^3))^(-1/2))))",
+   "detail": "integral(((2*x^9+6*x^6+8*x^3+(-15)*x^2+4)*exp(x))/((2*x^9+6*x^6+6*x^3+2)*(x^3+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "R-5b",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.41,
+   "mb": 48,
+   "f": "((%e^(((x^(1/2)) + x)^(1/2))) + ((-3/2)*(%e^(((x^(1/2)) + x)^(1/2)))*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-5/2))) + ((1/2)*(%e^(((x^(1/2)) + x)^(1/2)))*(1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-2))))",
+   "detail": "integral(((((4*x^2+4*x+2)*x^(1/2)+(8*x^2+1))*(x^(1/2)+x)^(1/2)+((-6)*x^(1/2)+(-3)))*exp((x^(1/2)+x)^(1/2)))/(((4*x^2+4*x)*x^(1/2)+8*x^2)*(x^(1/2)+x)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "R-6b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 44,
+   "f": "((%e^(x + (5*log(x))))*(x^(-6)))",
+   "detail": "Ei(x)"
+  },
+  {
+   "id": "R-12b",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.41,
+   "mb": 40,
+   "f": "((%e^(%e^x)) + (%e^((%e^x) + ((-4)*x))) + ((%e^((%e^x) + ((-4)*x)))*((-4) + (%e^x))*(1 + x)))",
+   "detail": "((x+1)*exp(exp(x))+exp(x)^4*Ei(exp(x)))/(exp(x)^4)"
+  },
+  {
+   "id": "R-25",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 46,
+   "f": "((%e^((1 + (x^(1/2)))^(1/2)))*((1 + (x^(1/2)))^(-3/2))*(x^(-1/2)))",
+   "detail": "integral(exp((x^(1/2)+1)^(1/2))/((x^(1/2)+x)*(x^(1/2)+1)^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "R-26",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.34,
+   "mb": 51,
+   "f": "(%e^((1 + (x^(1/2)))^(1/2)))",
+   "detail": "((4*x^(1/2)+24)*(x^(1/2)+1)^(1/2)+((-12)*x^(1/2)+(-32)))*exp((x^(1/2)+1)^(1/2))"
+  },
+  {
+   "id": "X-0",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.17,
+   "mb": 0,
+   "f": "0",
+   "detail": "0"
+  },
+  {
+   "id": "X-c",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "(1 + (2^(1/2)))",
+   "detail": "x*2^(1/2)+x"
+  },
+  {
+   "id": "X-cI",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "(3 + 2*sqrt(-1))",
+   "detail": "2*x*(-1)^(1/2)+3*x"
+  },
+  {
+   "id": "X-z1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((-2)*log(x)) + log((x^2)))",
+   "detail": "0"
+  },
+  {
+   "id": "X-z2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "((((-1)*(2^(1/2))) + ((-1)*(3^(1/2))) + ((5 + (2*(6^(1/2))))^(1/2)))*x)",
+   "detail": "(x^2*(2*6^(1/2)+5)^(1/2)+((-1)*x^2*3^(1/2)+(-1)*x^2*2^(1/2)))/2"
+  },
+  {
+   "id": "X-z3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.28,
+   "mb": 48,
+   "f": "((-1) + ((-1)*(log(x)^(1/2))) + ((1 + (2*(log(x)^(1/2))) + log(x))^(1/2)))",
+   "detail": "rootOf: constant polynomial"
+  },
+  {
+   "id": "X-z4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "((((-1)*(x^(1/2))) + ((-1)*((1 + x)^(1/2))) + ((1 + (2*x) + (2*((x + (x^2))^(1/2))))^(1/2)))*log(x))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-d1",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.45,
+   "mb": 39,
+   "f": "((3*(x^(-1))*(log(x)^2)) + ((1/2)*(1 + (2*(x^(-1))))*((x + log((x^2)))^(-1/2))) + (2*(x^(-1))*log(x)*log((x^3))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-d2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.28,
+   "mb": 41,
+   "f": "((1/2)*(((%e^((1/2)*x)) + (%e^x) + (%e^(2*x)))^(-1/2))*(((1/2)*(%e^((1/2)*x))) + (%e^x) + (2*(%e^(2*x)))))",
+   "detail": "(exp(x/2)^4+exp(x/2)^2+exp(x/2))^(1/2)"
+  },
+  {
+   "id": "X-d3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 2.77,
+   "mb": 93,
+   "f": "(((3/4)*(x^(-1/4))) + ((1/2)*(1 + ((1/4)*(x^(-3/4))))*(((x^(1/4)) + x)^(-1/2))))",
+   "detail": "(x^(1/4)+x)^(1/2)+(x^(1/4))^3"
+  },
+  {
+   "id": "X-d4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.22,
+   "mb": 41,
+   "f": "(((1 + x)^(-1)) + ((1 + (2*x))*((x + (x^2))^(-1))*((1 + log(x))^(1/2))) + ((1/2)*(x^(-1))*((1 + log(x))^(-1/2))*log((x + (x^2)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-d5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.17,
+   "mb": 43,
+   "f": "(((1/2)*(%e^(x + log(x)))*((1 + (%e^(x + log(x))))^(-1/2))*(1 + (x^(-1)))) + (2*x))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "X-d6",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.22,
+   "mb": 40,
+   "f": "(((1 + ((1/2)*(x^(-1/2))))*(((x^(1/2)) + x)^(-1))) + ((1/2)*(x^(-1))*log((x^(1/2)))*(log(x)^(-1/2))) + ((1/2)*(x^(-1))*(log(x)^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-d7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.25,
+   "mb": 43,
+   "f": "(((1 + (x*(((-1) + (x^2))^(-1/2))))*((x + (((-1) + (x^2))^(1/2)))^(-1))*log((x + ((-1)*(((-1) + (x^2))^(1/2)))))) + ((1 + ((-1)*x*(((-1) + (x^2))^(-1/2))))*((x + ((-1)*(((-1) + (x^2))^(1/2))))^(-1))*log((x + (((-1) + (x^2))^(1/2))))))",
+   "detail": "(-1)*log((-1)*(x^2+(-1))^(1/2)+x)^2"
+  },
+  {
+   "id": "X-d8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.99,
+   "mb": 41,
+   "f": "((x^(-1)) + ((1/2)*(x^(-1))*((1 + log((2*x)))^(-1/2))))",
+   "detail": "(log(2*x)+1)^(1/2)+log(2*x)"
+  },
+  {
+   "id": "X-d9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.15,
+   "mb": 42,
+   "f": "((1/2)*(((%e^x) + (%e^(1 + x)))^(1/2)))",
+   "detail": "(((exp(1)+1)*exp(x+1))/exp(1))^(1/2)"
+  },
+  {
+   "id": "X-r1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.24,
+   "mb": 39,
+   "f": "(((1/2)*(log(x)^(1/2))*((1 + log(x))^(1/2))*((x^(-1)) + (2*(x^(-1))*log(x)))*((log(x) + (log(x)^2))^(-1/2))) + ((1/2)*(x^(-1))*(log(x)^(1/2))*((1 + log(x))^(-1/2))*((log(x) + (log(x)^2))^(1/2))) + ((1/2)*(x^(-1))*(log(x)^(-1/2))*((1 + log(x))^(1/2))*((log(x) + (log(x)^2))^(1/2))))",
+   "detail": "log(x)^2+log(x)"
+  },
+  {
+   "id": "X-r2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.42,
+   "mb": 42,
+   "f": "((1/2)*((x^(-1)) + ((x^(-1))*(((-1) + log(x))^(-1/2))))*(((2*(((-1) + log(x))^(1/2))) + log(x))^(-1/2)))",
+   "detail": "(((-2)*(log(x)+(-1))^(1/2)+log(x))*(2*(log(x)+(-1))^(1/2)+log(x))^(1/2))/(log(x)+(-2))"
+  },
+  {
+   "id": "X-r3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.03,
+   "mb": 43,
+   "f": "((1/4)*(2 + (2*x) + (2*log(x)) + (2*(x^(-1))*log(x)))*(((x^2) + (2*x*log(x)) + (log(x)^2))^(-3/4)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-r4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.2,
+   "mb": 42,
+   "f": "(((1/2)*((%e^x)^(1/2))) + ((1/2)*((2*(%e^x)) + (2*(%e^(2*x))) + (2*x) + (2*(%e^x)*x))*(((%e^(2*x)) + (2*(%e^x)*x) + (x^2))^(-1/2))))",
+   "detail": "2*log(exp(x)^(1/2))+(exp(x)^(1/2)+exp(x))"
+  },
+  {
+   "id": "X-k1",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.18,
+   "mb": 40,
+   "f": "(((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((2*log(x))^(-1/2)) + ((2*log(x))^(1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-k2",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.09,
+   "mb": 42,
+   "f": "(((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))) + ((3 + (3*(%e^x)))^(1/2)) + ((3/2)*(%e^x)*((3 + (3*(%e^x)))^(-1/2))*x))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "X-k3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.48,
+   "mb": 39,
+   "f": "(((1 + ((1/3)*(x^(-1))*(log(x)^(-2/3))))*((x + (log(x)^(1/3)))^(-1))) + ((2/3)*(x^(-1))*((2*log(x))^(-2/3))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-k4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.14,
+   "mb": 43,
+   "f": "(((3/2)*(x^(-1))*(log(x)^(1/2))) + ((1/2)*((x*log(x))^(-1/2))*(1 + log(x))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-k5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.21,
+   "mb": 42,
+   "f": "(((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))) + ((1/2)*(1 + (%e^x) + ((%e^x)*x))*((x + ((%e^x)*x))^(-1/2))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "X-k6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.28,
+   "mb": 44,
+   "f": "((1/2)*(((2^(1/2))*(x^(-1))) + (2*(x^(-1))*log(x)))*((1 + ((2^(1/2))*log(x)) + (log(x)^2))^(-1/2)))",
+   "detail": "(((-4)*log(x)+(-1)*2^(1/2))*(log(x)^2+2^(1/2)*log(x)+1)^(1/2)+(4*log(x)^2+3*2^(1/2)*log(x)+3))/(4*(log(x)^2+2^(1/2)*log(x)+1)^(1/2)+((-4)*log(x)+(-2)*2^(1/2)))"
+  },
+  {
+   "id": "X-k7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.03,
+   "mb": 41,
+   "f": "(((-1/2)*(x^(-1))*(((-1)*log(x))^(-1/2))) + ((1/2)*(x^(-1))*(log(x)^(-1/2))))",
+   "detail": "log(x)^(1/2)+((-1)*log(x))^(1/2)"
+  },
+  {
+   "id": "X-i1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.11,
+   "mb": 43,
+   "f": "(((x^(-1)) + ((0 + (1/2)*sqrt(-1))*(x^(-1))*((1 + log(x))^(-1/2))))*((log(x) + ((0 + 1*sqrt(-1))*((1 + log(x))^(1/2))))^(-1)))",
+   "detail": "log((-1)^(1/2)*(log(x)+1)^(1/2)+log(x))"
+  },
+  {
+   "id": "X-i2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.05,
+   "mb": 29,
+   "f": "((0 + (1/2)*sqrt(-1))*(%e^((0 + 1*sqrt(-1))*x))*((1 + (%e^((0 + 1*sqrt(-1))*x)))^(-1/2)))",
+   "detail": "(exp(x*(-1)^(1/2))+1)^(1/2)"
+  },
+  {
+   "id": "X-i3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.27,
+   "mb": 41,
+   "f": "((1/2)*((((0 + (-1)*sqrt(-1)) + x)^(-1)) + (((0 + 1*sqrt(-1)) + x)^(-1)))*((log(((0 + (-1)*sqrt(-1)) + x)) + log(((0 + 1*sqrt(-1)) + x)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "X-i4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.12,
+   "mb": 43,
+   "f": "((%e^x) + ((1/2)*(1 + ((0 + 1*sqrt(-1))*(%e^((0 + 1*sqrt(-1))*x))))*(((%e^((0 + 1*sqrt(-1))*x)) + x)^(-1/2))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "X-a1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.16,
+   "mb": 41,
+   "f": "((2^(-2/3))*(x^(-1))*(((2^(1/2)) + log(x))^(-1/2)))",
+   "detail": "(2*(log(x)+(2^(1/6))^3)^(1/2))/((2^(1/6))^4)"
+  },
+  {
+   "id": "X-a2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.14,
+   "mb": 42,
+   "f": "((1/2)*(%e^x)*((((-1)^(1/3)) + (%e^x))^(-1/2)))",
+   "detail": "(exp(x)+(-1)^(1/3))^(1/2)"
+  },
+  {
+   "id": "X-a3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 1.34,
+   "mb": 41,
+   "f": "((1/2)*(((%e^x) + (%e^((2^(1/2))*x)))^(-1/2))*((%e^x) + ((2^(1/2))*(%e^((2^(1/2))*x)))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "X-b1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.89,
+   "mb": 28,
+   "f": "(2*((x^2)^(1/2)))",
+   "detail": "x^2"
+  },
+  {
+   "id": "X-b2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "BAD",
+   "seconds": 1.19,
+   "mb": 40,
+   "f": "(((x^(-1))*((((-2) + log(x))^2)^(1/2))) + ((x^(-1))*((-2) + log(x))*((((-2) + log(x))^2)^(-1/2))*log(x)))",
+   "detail": "log(x)^2+(-2)*log(x)"
+  },
+  {
+   "id": "X-b3",
+   "expect": "elementary",
+   "verdict": "TIMEOUT",
+   "check": "",
+   "seconds": 60.26,
+   "mb": 240,
+   "f": "(((1/2)*(((-5) + x)^(1/2))*(x^(-1/2))) + ((1/2)*(((-5) + x)^(-1/2))*(x^(1/2))) + ((1/2)*((-5) + (2*x))*((((-5)*x) + (x^2))^(-1/2))))",
+   "detail": ""
+  },
+  {
+   "id": "X-b4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 43,
+   "f": "((x^(-1)) + ((-1/2)*((log(x)^(-1))^(-1/2))*(log(x)^(-3/2))) + ((1/2)*((log(x)^(-1))^(1/2))*(log(x)^(-1/2))) + (((log(x)^(-1))^(1/2))*(log(x)^(1/2))))",
+   "detail": "log(x)+x"
+  },
+  {
+   "id": "X-b5",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 0,
+   "f": "((%e^(x^2))*(1 + ((x^(-1))*((x^2)^(1/2)))))",
+   "detail": "pi()^(1/2)*erfi((x^2)^(1/2))"
+  },
+  {
+   "id": "X-al1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 1,
+   "f": "((1/2)*(1 + ((1/2)*((1 + x)^(-1/2))))*((x + ((1 + x)^(1/2)))^(-1/2)))",
+   "detail": "((x+1)^(1/2)+x)^(1/2)"
+  },
+  {
+   "id": "X-al2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.7,
+   "mb": 82,
+   "f": "((1 + ((1/2)*(1 + ((1/2)*((1 + x)^(-1/2))))*((x + ((1 + x)^(1/2)))^(-1/2))))*((x + ((x + ((1 + x)^(1/2)))^(1/2)))^(-1)))",
+   "detail": "log(((x+1)^(1/2)+x)^(1/2)+x)"
+  },
+  {
+   "id": "X-al3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.07,
+   "mb": 42,
+   "f": "((1 + ((1 + x)^(1/2)))^(-1/2))",
+   "detail": "((4*(x+1)^(1/2)+(-8))*((x+1)^(1/2)+1)^(1/2))/3"
+  },
+  {
+   "id": "X-al4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.17,
+   "mb": 41,
+   "f": "((1 + (x^(1/2)) + ((1 + x)^(1/2)))^(-1))",
+   "detail": "((4*x^(1/2)*(x+1)^(1/2)+((-4)*x+(-2)))*log(2*x^(1/2)*(x+1)^(1/2)+((-2)*x+(-1)))+(((16*x+2)*x^(1/2)+16*x)*(x+1)^(1/2)+(((-16)*x+(-8))*x^(1/2)+((-16)*x^2+(-10)*x+1))))/(16*x^(1/2)*(x+1)^(1/2)+((-16)*x+(-8)))"
+  },
+  {
+   "id": "X-al5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 1.53,
+   "mb": 53,
+   "f": "((x^(-1))*((-28) + (5*x))*((16 + (8*x) + ((-15)*(x^2)) + (4*(x^3)))^(-1/2)))",
+   "detail": "log(((5*x^5+24*x^4+(-9)*x^3+(-140)*x^2+(-176)*x+(-64))*(4*x^3+(-15)*x^2+8*x+16)^(1/2)+((-2)*x^7+(-25)*x^6+10*x^5+239*x^4+112*x^3+(-608)*x^2+(-768)*x+(-256)))/(x^7))"
+  },
+  {
+   "id": "X-al6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 2.05,
+   "mb": 49,
+   "f": "(2*(x^(-1))*((-1260) + (31*x))*((44100 + ((-18060)*x) + (1009*(x^2)) + (4*(x^3)))^(-1/2)))",
+   "detail": "2*log((((-31)*x^4+668*x^3+(-5055)*x^2+16100*x+(-18375))*(4*x^3+1009*x^2+(-18060)*x+44100)^(1/2)+(2*x^6+961*x^5+(-29884)*x^4+332795*x^3+(-1717100)*x^2+4171125*x+(-3858750)))/(x^6))"
+  },
+  {
+   "id": "X-al7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 2.49,
+   "mb": 44,
+   "f": "(((2 + x)^(-1/2))*((x^(1/2)) + ((1 + x)^(1/2))))",
+   "detail": "((((4*x+4)*(x+1)^(1/2)+(4*x+6)*x^(1/2))*(x+2)^(1/2)+(((-4)*x+(-8))*x^(1/2)*(x+1)^(1/2)+((-4)*x^2+(-10)*x+(-6))))*log(2*(x+1)^(1/2)*(x+2)^(1/2)+((-2)*x+(-3)))+((((8*x+8)*(x+1)^(1/2)+(8*x+12)*x^(1/2))*(x+2)^(1/2)+(((-8)*x+(-16))*x^(1/2)*(x+1)^(1/2)+((-8)*x^2+(-20)*x+(-12))))*log(x^(1/2)*(x+2)^(1/2)+((-1)*x+(-1)))+((((-16)*x^2+(-26)*x+(-2))*(x+1)^(1/2)+((-16)*x^2+(-34)*x+(-13))*x^(1/2))*(x+2)^(1/2)+((16*x^2+42*x+20)*x^(1/2)*(x+1)^(1/2)+(16*x^3+50*x^2+39*x+1)))))/(((8*x+8)*(x+1)^(1/2)+(8*x+12)*x^(1/2))*(x+2)^(1/2)+(((-8)*x+(-16))*x^(1/2)*(x+1)^(1/2)+((-8)*x^2+(-20)*x+(-12))))"
+  },
+  {
+   "id": "X-al8",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 1.73,
+   "mb": 48,
+   "f": "((((-3) + x)^(-1))*(((-2) + (x^3))^(-1/2)))",
+   "detail": "integral(1/((x+(-3))*(x^3+(-2))^(1/2)),x::Symbol)"
+  },
+  {
+   "id": "X-al9",
+   "expect": "elementary",
+   "verdict": "TIMEOUT",
+   "check": "",
+   "seconds": 60.08,
+   "mb": 1036,
+   "f": "(((1 + (x^(1/2)))^(1/3))*(x^(1/3)))",
+   "detail": ""
+  },
+  {
+   "id": "X-al9b",
+   "expect": "nonelementary",
+   "verdict": "TIMEOUT",
+   "check": "",
+   "seconds": 60.16,
+   "mb": 269,
+   "f": "(((1 + (x^(1/2)))^(1/3))*(x^(1/4)))",
+   "detail": ""
+  },
+  {
+   "id": "X-tr1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.33,
+   "mb": 42,
+   "f": "((3*(x^(-1))*(((%e^x) + x)^(-1))*(log(x)^2)) + ((-1)*(1 + (%e^x))*(((%e^x) + x)^(-2))*(log(x)^3)) + (((%e^x) + (x^(-1)))*(((%e^x) + log(x))^(-1))))",
+   "detail": "((exp(x)+x)*log(log(x)+exp(x))+log(x)^3)/(exp(x)+x)"
+  },
+  {
+   "id": "X-tr2",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 48,
+   "f": "(((%e^x)*(x^(-1))) + (3*(x^(-1))*(((%e^x) + x)^(-1))*(log(x)^2)) + ((-1)*(1 + (%e^x))*(((%e^x) + x)^(-2))*(log(x)^3)) + (((%e^x) + (x^(-1)))*(((%e^x) + log(x))^(-1))))",
+   "detail": "((exp(x)+x)*log(log(x)+exp(x))+(log(x)^3+(Ei(x)*exp(x)+x*Ei(x))))/(exp(x)+x)"
+  },
+  {
+   "id": "X-tr3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 47,
+   "f": "((((1 + (%e^x))^(-4))*(3 + (5*(x^(-1))*(log(x)^4)))) + ((-4)*(%e^x)*((1 + (%e^x))^(-5))*((3*x) + (log(x)^5))))",
+   "detail": "(log(x)^5+3*x)/(exp(x)^4+4*exp(x)^3+6*exp(x)^2+4*exp(x)+1)"
+  },
+  {
+   "id": "X-p1",
+   "expect": "elementary",
+   "verdict": "UNTRANSLATABLE",
+   "check": "",
+   "seconds": 0,
+   "mb": 0,
+   "detail": "symbol aa"
+  },
+  {
+   "id": "X-p2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((1/4)*(x^(-1))*((%pi + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2)))",
+   "detail": "(log(x)^(1/2)+pi())^(1/2)"
+  },
+  {
+   "id": "X-p3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 47,
+   "f": "((1/4)*(x^(-1))*((log(2) + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2)))",
+   "detail": "(log(x)^(1/2)+log(2))^(1/2)"
+  },
+  {
+   "id": "X-big",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.4,
+   "mb": 42,
+   "f": "((1/2)*((123456789012345*(x^(-1))) + ((987654321/2469134)*(x^(-1))*(log(x)^(-1/2))))*((31415926535 + ((987654321/1234567)*(log(x)^(1/2))) + (123456789012345*log(x)))^(-1/2)))",
+   "detail": "((987654321*log(x)^(1/2)+(152415677640603729615*log(x)+38785066174535345))/1234567)^(1/2)"
+  },
+  {
+   "id": "R-30",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "(((7/2)*(%e^((log(x)^(-1)) + ((-7/2)*log(log(x)))))*(x^(-1))*(log(x)^(5/2))) + ((%e^((log(x)^(-1)) + ((-7/2)*log(log(x)))))*(((-1)*(x^(-1))*(log(x)^(-2))) + ((-7/2)*(x^(-1))*(log(x)^(-1))))*(log(x)^(7/2))))",
+   "detail": "log(x)^3*log(x)^(1/2)*exp(((-7)*log(x)*log(log(x))+2)/(2*log(x)))"
+  },
+  {
+   "id": "R-31",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((1/2)*(x^(-1))*(log(x)^(-1/2))) + ((%e^((log(x)^(-1)) + ((-7/2)*log(log(x)))))*(1 + ((7/2)*(x^(-1))*(log(x)^(5/2))))) + ((%e^((log(x)^(-1)) + ((-7/2)*log(log(x)))))*(((-1)*(x^(-1))*(log(x)^(-2))) + ((-7/2)*(x^(-1))*(log(x)^(-1))))*(x + (log(x)^(7/2)))))",
+   "detail": "(log(x)^3*log(x)^(1/2)+x)*exp(((-7)*log(x)*log(log(x))+2)/(2*log(x)))+log(x)^(1/2)"
+  },
+  {
+   "id": "R-32",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((%e^((x^(-1)) + ((-7/2)*log(x))))*(((1/2)*(x^(-1/2))) + ((7/2)*(x^(5/2))))) + ((%e^((x^(-1)) + ((-7/2)*log(x))))*(((-1)*(x^(-2))) + ((-7/2)*(x^(-1))))*((x^(1/2)) + (x^(7/2)))))",
+   "detail": "(x^3+1)*x^(1/2)*exp(((-7)*x*log(x)+2)/(2*x))"
+  },
+  {
+   "id": "R-33",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "(((-7/2)*(%e^(((x + log(x))^5) + ((7/2)*log((x + log(x))))))*(1 + (x^(-1)))*((x + log(x))^(-9/2))) + ((%e^(((x + log(x))^5) + ((7/2)*log((x + log(x))))))*((x + log(x))^(-7/2))*(((7/2)*(1 + (x^(-1)))*((x + log(x))^(-1))) + (5*(1 + (x^(-1)))*((x + log(x))^4)))))",
+   "detail": "((log(x)+x)^(1/2)*exp((7*log(log(x)+x)+(2*log(x)^5+10*x*log(x)^4+20*x^2*log(x)^3+20*x^3*log(x)^2+10*x^4*log(x)+2*x^5))/2))/(log(x)^4+4*x*log(x)^3+6*x^2*log(x)^2+4*x^3*log(x)+x^4)"
+  },
+  {
+   "id": "R-34",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "(((-15/2)*(%e^(((1 + (x^3))^3) + ((5/2)*log((1 + (x^3))))))*(x^2)*((1 + (x^3))^(-7/2))) + ((3/2)*(x^2)*((1 + (x^3))^(-1/2))) + ((%e^(((1 + (x^3))^3) + ((5/2)*log((1 + (x^3))))))*((1 + (x^3))^(-5/2))*(((15/2)*(x^2)*((1 + (x^3))^(-1))) + (9*(x^2)*((1 + (x^3))^2)))))",
+   "detail": "((x^3+1)^(1/2)*exp((5*log(x^3+1)+(2*x^9+6*x^6+6*x^3+2))/2)+(x^9+3*x^6+3*x^3+1)*(x^3+1)^(1/2))/(x^9+3*x^6+3*x^3+1)"
+  },
+  {
+   "id": "R-35",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 1,
+   "f": "(((-2)*(%e^((((-2) + ((1 + x)^(1/2)))^5) + (4*log(((-2) + ((1 + x)^(1/2)))))))*((1 + x)^(-1/2))*(((-2) + ((1 + x)^(1/2)))^(-5))) + ((%e^((((-2) + ((1 + x)^(1/2)))^5) + (4*log(((-2) + ((1 + x)^(1/2)))))))*(((-2) + ((1 + x)^(1/2)))^(-4))*((2*((1 + x)^(-1/2))*(((-2) + ((1 + x)^(1/2)))^(-1))) + ((5/2)*((1 + x)^(-1/2))*(((-2) + ((1 + x)^(1/2)))^4)))))",
+   "detail": "((-1)*exp(4*log((x+1)^(1/2)+(-2))+((x^2+42*x+121)*(x+1)^(1/2)+((-10)*x^2+(-100)*x+(-122)))))/((8*x+40)*(x+1)^(1/2)+((-1)*x^2+(-26)*x+(-41)))"
+  },
+  {
+   "id": "R-36",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((1/2)*(%e^((%e^((-1)*x)) + ((-2)*x)))*((1 + (%e^x))^(-1/2))) + ((1/2)*(%e^((%e^((-1)*x)) + (4*x)))*((1 + (%e^x))^(-1/2))) + ((%e^((%e^((-1)*x)) + ((-3)*x)))*((-3) + ((-1)*(%e^((-1)*x))))*((1 + (%e^x))^(1/2))) + ((%e^((%e^((-1)*x)) + (3*x)))*(3 + ((-1)*(%e^((-1)*x))))*((1 + (%e^x))^(1/2))))",
+   "detail": "((exp(x)^6+1)*exp((4*x*exp(x)+1)/exp(x))*(exp(x)+1)^(1/2))/(exp(x)^7)"
+  },
+  {
+   "id": "R-37",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 1,
+   "f": "((2*(%e^(x + ((1 + (2*(x^2)))^(1/2))))*x*((1 + (2*(x^2)))^(-1/2))) + ((%e^(x + ((1 + (2*(x^2)))^(1/2))))*((1 + (2*(x^2)))^(1/2))*(1 + (2*x*((1 + (2*(x^2)))^(-1/2))))))",
+   "detail": "(2*x^2+1)^(1/2)*exp((2*x^2+1)^(1/2)+x)"
+  },
+  {
+   "id": "G-pf1",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "(((1/2)*x*(1 + (4*(x^(-1))*log(x)))*((x + (2*(log(x)^2)))^(-1/2))) + ((x + (2*(log(x)^2)))^(1/2)) + (((x^(-1)) + ((1/2)*(1 + (4*(x^(-1))*log(x)))*((x + (2*(log(x)^2)))^(-1/2))))*((log(x) + ((x + (2*(log(x)^2)))^(1/2)))^(-1))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G-pf2",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "(((1/2)*log(x)*((2*log(x)) + (log(x)^2))*((1 + (x*(log(x)^2)))^(-1/2))) + ((x^(-1))*((1 + (x*(log(x)^2)))^(1/2))) + ((1 + ((1/2)*((2*log(x)) + (log(x)^2))*((1 + (x*(log(x)^2)))^(-1/2))))*((x + ((1 + (x*(log(x)^2)))^(1/2)))^(-1))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G-pf3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.2,
+   "mb": 0,
+   "f": "(((1 + ((%e^(2*x))*x))^(1/2)) + ((1/2)*x*((1 + ((%e^(2*x))*x))^(-1/2))*((%e^(2*x)) + (2*(%e^(2*x))*x))) + ((1/2)*((1 + ((%e^(2*x))*x))^(-1/2))*((%e^(2*x)) + (2*(%e^(2*x))*x))*((1 + ((1 + ((%e^(2*x))*x))^(1/2)))^(-1))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "G-pf4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "(((1/2)*(%e^((-1)*x))*((%e^x) + (2*x))*((1 + (%e^x) + (x^2))^(-1/2))) + ((-1)*(%e^((-1)*x))*((1 + (%e^x) + (x^2))^(1/2))) + (((%e^x) + ((1/2)*((%e^x) + (2*x))*((1 + (%e^x) + (x^2))^(-1/2))))*(((%e^x) + ((1 + (%e^x) + (x^2))^(1/2)))^(-1))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "G-pf5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.34,
+   "mb": 71,
+   "f": "((1/2)*((x^(-1)) + ((1/2)*((2*log(x)) + (log(x)^2))*((1 + (x*(log(x)^2)))^(-1/2))))*((log(x) + ((1 + (x*(log(x)^2)))^(1/2)))^(-1/2)))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G-pf6",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.21,
+   "mb": 0,
+   "f": "(((1/3)*log(x)*(1 + (6*(x^(-1))*(log(x)^2)))*((x + (2*(log(x)^3)))^(-2/3))) + ((x^(-1))*((x + (2*(log(x)^3)))^(1/3))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "G-pf7",
+   "expect": "nonelementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "((1 + (x*(log(x)^2)))^(-1/2))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "T-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((-1/2)*(%e^((1 + (x^(-1)))^(1/2)))*((1 + (x^(-1)))^(-1/2))*(x^(-2)))",
+   "detail": "exp(((x+1)/x)^(1/2))"
+  },
+  {
+   "id": "T-2",
+   "expect": "nonelementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.22,
+   "mb": 0,
+   "f": "(%e^((1 + (x^(-1)))^(1/2)))",
+   "detail": "(2*x*exp(1)*exp(((x+1)/x)^(1/2))+(Ei(((x+1)/x)^(1/2)+1)+(-1)*exp(1)^2*Ei(((x+1)/x)^(1/2)+(-1))))/(2*exp(1))"
+  },
+  {
+   "id": "T-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "((%e^(x*((1 + ((x^(-1))*log(x)))^(1/2))))*(((1/2)*x*((x^(-2)) + ((-1)*(x^(-2))*log(x)))*((1 + ((x^(-1))*log(x)))^(-1/2))) + ((1 + ((x^(-1))*log(x)))^(1/2))))",
+   "detail": "exp(x*((log(x)+x)/x)^(1/2))"
+  },
+  {
+   "id": "T-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "(((((-37/17) + x)^(1/2))*(x^(-1))) + ((1/2)*(((-37/17) + x)^(-1/2))*log(x)))",
+   "detail": "log(x)*((17*x+(-37))/17)^(1/2)"
+  },
+  {
+   "id": "T-5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.21,
+   "mb": 0,
+   "f": "(1 + ((1/2)*(((-37/17) + x)^(-1))*((1 + log(((-37/17) + x)))^(-1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "T-6",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.22,
+   "mb": 1,
+   "f": "(((1/2)*(x^(-1))*(log(((17/37)*x))^(-1/2))) + ((1/2)*(1 + (x^(-1)))*(((-37/17) + x + log(((17/37)*x)))^(-1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "T-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "?",
+   "seconds": 0.19,
+   "mb": 0,
+   "f": "(((x^(-1))*(((1369/289) + ((-74/17)*x) + (x^2))^(1/2))) + ((1/2)*((-74/17) + (2*x))*(((1369/289) + ((-74/17)*x) + (x^2))^(-1/2))*log(x)))",
+   "detail": "((17*x+(-37))*log(x))/17"
+  },
+  {
+   "id": "T-8",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.22,
+   "mb": 1,
+   "f": "((3/2)*(%e^((%e^(x^3)) + (x^3)))*((1 + (%e^(%e^(x^3))))^(-1/2))*(x^2))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "T-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.23,
+   "mb": 0,
+   "f": "(((1/2)*(x^(-1))*log(x)*((1 + log((2*x)))^(-1/2))) + ((x^(-1))*((1 + log((2*x)))^(1/2))))",
+   "detail": "log(x)*(log(x)+(log(2)+1))^(1/2)"
+  },
+  {
+   "id": "T-10",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "BAD",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "(((x^(-1))*((1 + log(((-1)*x)))^(1/2))) + ((1/2)*(x^(-1))*((1 + log(((-1)*x)))^(-1/2))*log(x)))",
+   "detail": "(log((-1)*x)+log(-1))*(log((-1)*x)+1)^(1/2)"
+  },
+  {
+   "id": "T-11",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.25,
+   "mb": 0,
+   "f": "((x*((1 + (x^2))^(-1))*log(((0 + (-1)*sqrt(-1)) + x))*log(((0 + 1*sqrt(-1)) + x))*(log((1 + (x^2)))^(-1/2))) + ((((0 + 1*sqrt(-1)) + x)^(-1))*log(((0 + (-1)*sqrt(-1)) + x))*(log((1 + (x^2)))^(1/2))) + ((((0 + (-1)*sqrt(-1)) + x)^(-1))*log(((0 + 1*sqrt(-1)) + x))*(log((1 + (x^2)))^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "P-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 48,
+   "f": "(((x^((-1) + x))*((1 + x)^x)*(x + (x*log(x)))) + ((x^x)*((1 + x)^((-1) + x))*(x + ((1 + x)*log((1 + x))))))",
+   "detail": "exp(x*log(x))*exp(x*log(x+1))"
+  },
+  {
+   "id": "P-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 48,
+   "f": "(((-1)*(1 + (x^(-1)))*(x^x)*((x + log(x))^(-2))) + ((x^((-1) + x))*((x + log(x))^(-1))*(x + (x*log(x)))))",
+   "detail": "exp(x*log(x))/(log(x)+x)"
+  },
+  {
+   "id": "P-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 49,
+   "f": "(((x^((-1) + x))*((1 + x)^x)) + ((x^((-1) + x))*((1 + x)^x)*log(x)*(x + (x*log(x)))) + ((x^((-1) + (x^2)))*((x^2) + (2*(x^2)*log(x)))) + ((x^x)*((1 + x)^((-1) + x))*log(x)*(x + ((1 + x)*log((1 + x))))))",
+   "detail": "log(x)*exp(x*log(x))*exp(x*log(x+1))+x*exp((x^2+(-1))*log(x))"
+  },
+  {
+   "id": "P-4",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.31,
+   "mb": 52,
+   "f": "(((1/2)*(x^(3^(1/2)))*((1 + x)^(2^(1/2)))*((2 + x)^(-1/2))) + ((3^(1/2))*(x^((-1) + (3^(1/2))))*((1 + x)^(2^(1/2)))*((2 + x)^(1/2))) + ((2^(1/2))*(x^(3^(1/2)))*((1 + x)^((-1) + (2^(1/2))))*((2 + x)^(1/2))))",
+   "detail": "(x+2)^(1/2)*exp(3^(1/2)*log(x))*exp(2^(1/2)*log(x+1))"
+  },
+  {
+   "id": "P-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 50,
+   "f": "(((1/2)*(x^(-1))*((%e^(x^2)) + (x^x))*(log(x)^(-1/2))) + ((log(x)^(1/2))*((2*(%e^(x^2))*x) + ((x^((-1) + x))*(x + (x*log(x)))))))",
+   "detail": "(exp(x*log(x))+exp(x^2))*log(x)^(1/2)"
+  },
+  {
+   "id": "P-6",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.28,
+   "mb": 48,
+   "f": "((x^x) + ((x^((-1) + x))*((1 + x)^x)*(x + (x*log(x)))) + ((x^x)*((1 + x)^((-1) + x))*(x + ((1 + x)*log((1 + x))))))",
+   "detail": "integral((x*log(x)+x)*x^(x+(-1))*(x+1)^x+(((x+1)*log(x+1)+x)*x^x*(x+1)^(x+(-1))+x^x),x::Symbol)"
+  },
+  {
+   "id": "D-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.46,
+   "mb": 37,
+   "f": "(1 + ((2 + ((1 + (2*x))*((x + (x^2))^(-1/2))))*((1 + (2*x) + (2*((x + (x^2))^(1/2))))^(-1))*log(((x^(1/2)) + ((1 + x)^(1/2))))) + ((((1/2)*(x^(-1/2))) + ((1/2)*((1 + x)^(-1/2))))*(((x^(1/2)) + ((1 + x)^(1/2)))^(-1))*log((1 + (2*x) + (2*((x + (x^2))^(1/2)))))))",
+   "detail": "log((x+1)^(1/2)+x^(1/2))*log(2*(x^2+x)^(1/2)+(2*x+1))+x"
+  },
+  {
+   "id": "D-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.86,
+   "mb": 75,
+   "f": "((%e^((((-1)*(x^(1/2))) + ((1 + x)^(1/2)))^(-1))) + ((%e^((x^(1/2)) + ((1 + x)^(1/2))))*(((1/2)*(x^(-1/2))) + ((1/2)*((1 + x)^(-1/2))))) + ((-1)*(%e^((((-1)*(x^(1/2))) + ((1 + x)^(1/2)))^(-1)))*x*(((-1/2)*(x^(-1/2))) + ((1/2)*((1 + x)^(-1/2))))*((((-1)*(x^(1/2))) + ((1 + x)^(1/2)))^(-2))))",
+   "detail": "(x+1)*exp(1/((x+1)^(1/2)+(-1)*x^(1/2)))"
+  },
+  {
+   "id": "D-3",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 46,
+   "f": "(((x^(-1))*((1 + log(x))^(-1))) + (((x^(-1)) + (2*(x^(-1))*log(x)))*((log(x) + (log(x)^2))^(-1))*((1 + log(log(x)))^(1/2))) + ((1/2)*(x^(-1))*(log(x)^(-1))*((1 + log(log(x)))^(-1/2))*log((log(x) + (log(x)^2)))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "D-4",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.3,
+   "mb": 44,
+   "f": "(((1/2)*(%e^x)*((1 + (%e^x))^(-1))*log((1 + (%e^((-1)*x))))*(log((1 + (%e^x)))^(-1/2))) + ((-1)*(%e^((-1)*x))*((1 + (%e^((-1)*x)))^(-1))*(log((1 + (%e^x)))^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "D-5",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.37,
+   "mb": 43,
+   "f": "(((1/2)*(%e^((-1)*x))*((1 + x)^(-1))*((%e^x) + ((%e^x)*(1 + x)))*log((1 + x))*(log(((%e^x)*(1 + x)))^(-1/2))) + (((1 + x)^(-1))*(log(((%e^x)*(1 + x)))^(1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "D-6",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.34,
+   "mb": 45,
+   "f": "((2*(%e^(2*x))) + ((1/2)*(%e^(x + ((1/2)*log((1 + x)))))*((1 + x)^(-1/2))) + ((%e^(x + ((1/2)*log((1 + x)))))*((1 + x)^(1/2))*(1 + ((1/2)*((1 + x)^(-1))))))",
+   "detail": "(exp((log(x+1)+2*x)/2)^2+(x+1)*(x+1)^(1/2)*exp((log(x+1)+2*x)/2))/(x+1)"
+  },
+  {
+   "id": "D-7",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.32,
+   "mb": 44,
+   "f": "(((2 + (2^(1/2)))*(%e^(x + ((1 + (2^(1/2)))*x)))) + ((2^(-1/2))*(%e^((2^(1/2))*x))*((1 + (%e^((2^(1/2))*x)))^(-1/2))))",
+   "detail": "integrate: implementation incomplete (has polynomial part)"
+  },
+  {
+   "id": "D-8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 45,
+   "f": "(((1/2)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1))*(log(x)^(-1/2))*log((1 + ((-1)*(log(x)^(1/2)))))) + ((-1/2)*(x^(-1))*((1 + ((-1)*(log(x)^(1/2))))^(-1))*(log(x)^(-1/2))*log((1 + (log(x)^(1/2))))) + ((-2)*(x^(-1))*((1 + ((-1)*log(x)))^(-1))*log((1 + ((-1)*log(x))))))",
+   "detail": "(-1)*log((-1)*log(x)^(1/2)+1)^2+log((-1)*log(x)+1)*log((-1)*log(x)^(1/2)+1)+log((-1)*log(x)+1)^2"
+  },
+  {
+   "id": "D-9",
+   "expect": "nonelementary",
+   "verdict": "UNEVAL",
+   "check": "",
+   "seconds": 0.34,
+   "mb": 45,
+   "f": "(((x^(-1))*((1 + ((-1)*(log(x)^(1/2))))^(-1))*log((1 + (log(x)^(1/2))))) + ((x^(-1))*log((1 + ((-1)*log(x))))))",
+   "detail": "integral(((-1)*log(log(x)^(1/2)+1)+(log((-1)*log(x)+1)*log(x)^(1/2)+(-1)*log((-1)*log(x)+1)))/(x*log(x)^(1/2)+(-1)*x),x::Symbol)"
+  },
+  {
+   "id": "H-1",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.28,
+   "mb": 44,
+   "f": "((x^(-1)) + ((%e^(x^2))*((-1) + (cos(1)^2) + (sin(1)^2))))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-2",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 1,
+   "f": "((x^(-1)) + ((%e^(x^2))*(((-1)*log(2)) + ((-1)*log(3)) + log(6))))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-3",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.24,
+   "mb": 0,
+   "f": "(x^(-1))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-4",
+   "expect": "elementary",
+   "verdict": "UNTRANSLATABLE",
+   "check": "",
+   "seconds": 0,
+   "mb": 0,
+   "detail": "symbol GoldenRatio"
+  },
+  {
+   "id": "H-5",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 1,
+   "f": "((x^(-1)) + ((%e^(x^2))*((-1) + (cosh(1)^2) + ((-1)*(sinh(1)^2)))))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-6",
+   "expect": "elementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.29,
+   "mb": 45,
+   "f": "((x^(-1)) + ((%e^(x^2))*(((-1/4)*%pi) + ((-1)*atan((1/239))) + (4*atan((1/5))))))",
+   "detail": "(((-4)*atan(1/239)+(16*atan(1/5)+(-1)*pi()))*erfi(x)*pi()^(1/2)+8*log(x))/8"
+  },
+  {
+   "id": "H-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 43,
+   "f": "((x^(-1)) + ((%e^x)*(x^(-1))*(((-2)*cos(1)*sin(1)) + sin(2))))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-8",
+   "expect": "elementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.3,
+   "mb": 46,
+   "f": "((((-1) + ((-1)*(((-2) + (5^(1/2)))^(1/3))) + ((2 + (5^(1/2)))^(1/3)))*(%e^(x^2))) + (x^(-1)))",
+   "detail": "(erfi(x)*pi()^(1/2)*(5^(1/2)+2)^(1/3)+((-1)*erfi(x)*pi()^(1/2)*(5^(1/2)+(-2))^(1/3)+((-1)*erfi(x)*pi()^(1/2)+2*log(x))))/2"
+  },
+  {
+   "id": "H-9",
+   "expect": "elementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.32,
+   "mb": 43,
+   "f": "(((1 + ((-1)*((-1)^(1/3))) + ((-1)^(2/3)))*(%e^(x^2))) + (x^(-1)))",
+   "detail": "((((-1)^(1/3))^2+(-1)*(-1)^(1/3)+1)*erfi(x)*pi()^(1/2)+2*log(x))/2"
+  },
+  {
+   "id": "H-10",
+   "expect": "elementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.37,
+   "mb": 43,
+   "f": "((x^(-1)) + ((%e^(x^2))*((-1/2) + cos(((1/7)*%pi)) + sin(((1/14)*%pi)) + ((-1)*sin(((3/14)*%pi))))))",
+   "detail": "((((-8)*cos(pi()/14)^2+4)*erfi(x)*sin(pi()/14)+(4*cos(pi()/14)^2+(-3))*erfi(x))*pi()^(1/2)+4*log(x))/4"
+  },
+  {
+   "id": "H-11",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.27,
+   "mb": 1,
+   "f": "((%e^(x*(((-1)*log(2)) + ((-1)*log(3)) + log(6))))*(x^(-1)))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-12",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "(((-1)*(%e^(x^2))) + (%e^((x^2)*((cos(1)^2) + (sin(1)^2)))) + x)",
+   "detail": "(x^2)/2"
+  },
+  {
+   "id": "H-13",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 44,
+   "f": "((((5 + (2*(6^(1/2))))^(1/2))*(%e^(((5 + (2*(6^(1/2))))^(1/2))*x))) + ((1/2)*((2^(1/2)) + (3^(1/2)))*(%e^(((2^(1/2)) + (3^(1/2)))*x))*((1 + (%e^(((2^(1/2)) + (3^(1/2)))*x)))^(-1/2))))",
+   "detail": "(exp(x*3^(1/2)+x*2^(1/2))+1)^(1/2)+exp(x*(2*6^(1/2)+5)^(1/2))"
+  },
+  {
+   "id": "H-14",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.32,
+   "mb": 43,
+   "f": "((((3^(2*(log(9)^(-1)))) + ((-1)*%e))*(log(x)^(-1))) + ((x^(-1))*((1 + log(x))^(-1/2))))",
+   "detail": "2*(log(x)+1)^(1/2)"
+  },
+  {
+   "id": "H-15",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 0,
+   "f": "(x^(-1))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-16",
+   "expect": "elementary",
+   "verdict": "SPECIAL",
+   "check": "ok",
+   "seconds": 0.33,
+   "mb": 44,
+   "f": "((x^(-1)) + ((%e^(x^2))*(((-1/2)*%pi) + asin((3/5)) + asin((4/5)))))",
+   "detail": "((2*asin(4/5)+(2*asin(3/5)+(-1)*pi()))*erfi(x)*pi()^(1/2)+4*log(x))/4"
+  },
+  {
+   "id": "H-17",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.36,
+   "mb": 43,
+   "f": "(((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2))) + ((log(((-1) + (2^(1/2)))) + log((1 + (2^(1/2)))))*(log(x)^(1/2))))",
+   "detail": "(log(x)^(1/2)+1)^(1/2)"
+  },
+  {
+   "id": "H-18",
+   "expect": "elementary",
+   "verdict": "TIMEOUT",
+   "check": "",
+   "seconds": 60.14,
+   "mb": 241,
+   "f": "(((1/4)*(x^(-1))*((1 + (log(x)^(1/2)))^(-1/2))*(log(x)^(-1/2))) + (((-1) + ((-1)*(2^(1/2))) + ((3 + (2*(2^(1/2))))^(1/2)))*(log(x)^(1/2))))",
+   "detail": ""
+  },
+  {
+   "id": "H-19",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.31,
+   "mb": 42,
+   "f": "((x^(-1)) + ((%e^(x^2))*((-1) + (cos(x)^2) + (sin(x)^2))))",
+   "detail": "log(x)"
+  },
+  {
+   "id": "H-20",
+   "expect": "elementary",
+   "verdict": "INCOMPLETE",
+   "check": "",
+   "seconds": 0.32,
+   "mb": 44,
+   "f": "(((x^(-1))*atan(x)) + (((1 + (x^2))^(-1))*log(x)) + ((1/2)*(x^(-1))*((1 + log(x))^(-1/2))))",
+   "detail": "integrate: implementation incomplete (constant residues)"
+  },
+  {
+   "id": "H-21",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.42,
+   "mb": 42,
+   "f": "(((1/2)*(x^(-1))*asin(x)*((1 + log(x))^(-1/2))) + (((1 + ((-1)*(x^2)))^(-1/2))*((1 + log(x))^(1/2))))",
+   "detail": "asin(x)*(log(x)+1)^(1/2)"
+  },
+  {
+   "id": "H-22",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.33,
+   "mb": 42,
+   "f": "(((1/2)*(%e^x)*((1 + (%e^x))^(-1/2))*cosh(x)) + (((1 + (%e^x))^(1/2))*sinh(x)))",
+   "detail": "((sinh(x)^2+2*cosh(x)*sinh(x)+(cosh(x)^2+1))*(sinh(x)+(cosh(x)+1))^(1/2))/(2*sinh(x)+2*cosh(x))"
+  },
+  {
+   "id": "H-23",
+   "expect": "elementary",
+   "verdict": "UNTRANSLATABLE",
+   "check": "",
+   "seconds": 0,
+   "mb": 0,
+   "detail": "expected , or ]"
+  },
+  {
+   "id": "P-7",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.26,
+   "mb": 48,
+   "f": "(((x^((-1) + x))*(log(x)^x)*(x + (x*log(x)))) + ((x^x)*(log(x)^((-1) + x))*(1 + (log(x)*log(log(x))))))",
+   "detail": "exp(x*log(x))*exp(x*log(log(x)))"
+  },
+  {
+   "id": "P-8",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.14,
+   "mb": 0,
+   "f": "(((%e^(x + (x*log(x))))*((1 + x)^x)*(2 + log(x))) + ((%e^(x + (x*log(x))))*((1 + x)^((-1) + x))*(x + ((1 + x)*log((1 + x))))))",
+   "detail": "exp(x*log(x)+x)*exp(x*log(x+1))"
+  },
+  {
+   "id": "P-9",
+   "expect": "elementary",
+   "verdict": "ELEM",
+   "check": "ok",
+   "seconds": 0.14,
+   "mb": 0,
+   "f": "(((2^(1/2))*(x^x)*((1 + x)^((-1) + (2^(1/2))))) + ((x^((-1) + x))*((1 + x)^(2^(1/2)))*(x + (x*log(x)))))",
+   "detail": "exp(x*log(x))*exp(2^(1/2)*log(x+1))"
+  }
+ ]
+}

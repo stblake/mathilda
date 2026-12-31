@@ -85,6 +85,8 @@ static void test_dfield(void) {
     BR_TRUE("Module[{T = brDFTower[E^x + E^(x^2) + x^x, x], K, r}, K = T[\"K\"];"
             " r = brDFFromSurface[K, #] & /@ {E^(x + x^2), x^(2 + x), E^(3 x)/x};"
             " AllTrue[Transpose[{r, {E^(x + x^2), x^(2 + x), E^(3 x)/x}}], PossibleZeroQ[brDFSurface[K, #[[1]]] - #[[2]]] &]]");
+    /* E^x and x^x are not in K, their product is */
+    BR_TRUE("With[{K = brDFTower[E^(x + x Log[x]), x][\"K\"]}, brDFFromSurface[K, x E^x x^x] === rc[K[\"F\"], x Last[K[\"monos\"]][\"sym\"]]]");
     BR_EQ("brFailTag[brCatch[brDFFromSurface[brDFTower[E^x, x][\"K\"], E^(x^2)]]]", "{\"Internal\", \"brDFFromSurface\"}");
     /* the constants taken: no two with a relation the field does not know */
     BR_EQ("brDFClass[#, x] & /@ {x, a, E, Log[x], Sqrt[2], x^Sqrt[2], 1/2 + I/3, (-1)^(1/3) x, x^x, E^x}",

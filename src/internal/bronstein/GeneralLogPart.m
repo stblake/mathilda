@@ -189,8 +189,10 @@ brGSplitVectors[c_List, degs_List, genus_Integer] := Module[{av = Union[Abs[Dele
   If[genus =!= 0, Return[{{1, c}}, Module]];
   idx = Select[Range[Length[c]], c[[#]] =!= 0 &];
   p = First[SortBy[idx, {degs[[#]], -Abs[c[[#]]]} &]];
-  Function[i, With[{g = GCD[degs[[i]], degs[[p]]]},
-    {c[[i]] g/degs[[p]], (degs[[p]]/g) UnitVector[Length[c], i] - (degs[[i]]/g) UnitVector[Length[c], p]}]] /@ DeleteCases[idx, p]];
+  (* q > 0: each piece keeps the orientation of c. A generator of the inverse divisor is
+     the reciprocal, which can be far larger ({-3, 1} against {3, -1}) *)
+  Function[i, With[{g = GCD[degs[[i]], degs[[p]]], s = Sign[c[[i]]]},
+    {Abs[c[[i]]] g/degs[[p]], s ((degs[[p]]/g) UnitVector[Length[c], i] - (degs[[i]]/g) UnitVector[Length[c], p])}]] /@ DeleteCases[idx, p]];
 
 brGSplitGenerators::usage = "brGSplitGenerators[L, E, BE, data, c] is a list of {q, u} with Sum q div(u) = Sum_i c_i delta_i: generators of the divisors of brGSplitVectors when each has a principal multiple, else the single generator of brGDivisorGenerator for the whole. Only the whole gives a verdict. The size of a generator grows with the multiplicities: residues in the ratio 80 : -81 : 1 need the 81st power of a function in one logarithm and none in two.";
 brGSplitGenerators[L_Association, E_Association, BE_Association, data_Association, c_List] := Module[{F1 = E["K"]["F"], one, vs, r},

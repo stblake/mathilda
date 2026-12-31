@@ -98,15 +98,22 @@ brPRDEMono[K_Association, f_, gs_List] := Module[{F = K["F"], m = Length[gs], ou
     {i, m}];
   out];
 
-brDFFromSurface::usage = "brDFFromSurface[K, e] is the expression e in the surface kernels of the purely transcendental DField K as an element of K. An exponential (E^w or b^w) is read by the structure theorem (brDFAddKernel): any product of powers of the monomials, as E^(x + x^2) or x^(2 + x).";
-brDFFromSurface[K_Association, e_] := Module[{conv, logs, n = Length[K["monos"]]},
+brDFFromSurface::usage = "brDFFromSurface[K, e] is the expression e in the surface kernels of the purely transcendental DField K as an element of K. An exponential (E^w or b^w) is read by the structure theorem (brDFAddKernel): any product of powers of the monomials, as E^(x + x^2) or x^(2 + x). Exponentials that are not in K themselves may occur when they cancel (E^x x^x in the field of E^(x + x Log[x])); Internal otherwise.";
+brDFFromSurface[K_Association, e_] := Module[{conv, logs, K1 = K, new, r},
   logs = Association[(#["kernel"] -> #["sym"]) & /@ Select[K["monos"], #["kind"] === "Log" &]];
   conv[l_Log] := Lookup[logs, Key[l], throwInternal["brDFFromSurface", <|"e" -> l|>]];
-  conv[p_Power?brDFExponentialQ] := With[{ad = brDFAddKernel[K, "Exp", rc[K["F"], conv[brDFExponent[p]]], p]},
-    If[Length[ad["K"]["monos"]] === n && ad["old"] === {}, ad["root"], throwInternal["brDFFromSurface", <|"e" -> p|>]]];
+  conv[p_Power?brDFExponentialQ] := With[{ad = brDFAddKernel[K1, "Exp", rc[K1["F"], conv[brDFExponent[p]]], p]},
+    If[ad["old"] =!= {}, throwInternal["brDFFromSurface", <|"e" -> p|>]];
+    K1 = ad["K"]; ad["root"]];
   conv[a_?AtomQ] := a;
   conv[h_[args___]] := h @@ (conv /@ {args});
-  conv[e]];
+  r = conv[e];
+  If[Length[K1["monos"]] === Length[K["monos"]], Return[r, Module]];
+  (* E^x x^x where K has only E^(x + x Log[x]): the exponentials that are not in K cancel *)
+  r = rc[K1["F"], r];
+  new = #["sym"] & /@ Drop[K1["monos"], Length[K["monos"]]];
+  If[!FreeQ[r, Alternatives @@ new], throwInternal["brDFFromSurface", <|"e" -> e|>]];
+  r];
 
 (* ------------------------------------------------------------------ special *)
 

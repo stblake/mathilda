@@ -36,10 +36,21 @@ brGLogTerms[L_Association, E_Association, logs_List] := Module[{K = L["K"], Z = 
   {{"Sum", n, brDFSurface[L["low"], E["q"]], Z,
     ({(brDFSurface[L["low"], #] & /@ brGRelative[E, #[[1]]]) . Table[If[j === 0, 1, Z^j], {j, 0, n - 1}], sp[#[[2]]]}) & /@ logs}}];
 
-brGInt::usage = "brGInt[K, f] decides the elementary integral of the element f of the DField K: {terms, T, rat}, the list of surface terms of an antiderivative, the sum T in K of the derivatives of its logarithms, and True when all their coefficients are rational numbers. Throws NonElementary (a certificate) or Unimplemented.";
+brGRationalPart::usage = "brGRationalPart[F, c] is the image in Q of the constant c of the field F under one fixed Q-linear map with 1 -> 1 that takes conjugates to the same value: the normalised trace down to Q(params), then the value at a fixed rational point. Unimplemented when that point is a pole.";
+brGRationalPart[F_Association, c_] := Module[{t, pt, d},
+  If[rationalNumberQ[c], Return[c, Module]];
+  t = Together[kTrace[F, c]/fieldDegree[F]];
+  pt = MapIndexed[#1 -> (101 + 38 First[#2])/(13 + 4 First[#2]) &, tragerParams];
+  d = Denominator[t] /. pt;
+  If[d === 0, throwUnimplemented["GeneralRDE:pld", "a residue has a pole at the point of the projection onto Q"]];
+  t = (Numerator[t] /. pt)/d;
+  If[!rationalNumberQ[t], throwInternal["brGRationalPart", <|"c" -> c|>]];
+  t];
+
+brGInt::usage = "brGInt[K, f] decides the elementary integral of the element f of the DField K: {terms, T, rat, T1}, the list of surface terms of an antiderivative, the sum T in K of the derivatives of its logarithms, True when all their coefficients are rational numbers, and T1 the sum T with every coefficient replaced by its rational part (brGRationalPart). Throws NonElementary (a certificate) or Unimplemented.";
 brGInt[K_Association, f0_] := Module[{f = rc[K["F"], f0], L},
-  If[f === 0, Return[{{}, 0, True}, Module]];
-  If[K["monos"] === {}, Return[{{{"Alg", K["x"] brDFSurface[K, f]}}, 0, True}, Module]];
+  If[f === 0, Return[{{}, 0, True, 0}, Module]];
+  If[K["monos"] === {}, Return[{{{"Alg", K["x"] brDFSurface[K, f]}}, 0, True, 0}, Module]];
   L = brGLevel[K, {f}];
   If[L["n"] === 1, brGIntRational[L, brGIn[L, f]], brGIntAlgebraic[L, brGIn[L, f]]]];
 
@@ -69,10 +80,12 @@ brGIntAlgebraic[L_Association, f_List] := Module[{F = L["F"], n = L["n"], K = L[
   {Join[If[z0 === 0, {}, {{"Alg", brDFSurface[K, z0]}}],
      If[lp === None, {}, Flatten[brGLogTerms[L, #[[1]], #[[3]]] & /@ lp["groups"], 1]], below[[1]]],
    rc[K["F"], (below[[2]] /. L["rule"]) + If[lp === None, 0, brGOut[L, lp["T"]]]],
-   below[[3]] && (lp === None || AllTrue[lp["groups"], #[[1]]["n"] === 1 && AllTrue[First /@ #[[3]], rationalNumberQ] &])}];
+   below[[3]] && (lp === None || AllTrue[lp["groups"], #[[1]]["n"] === 1 && AllTrue[First /@ #[[3]], rationalNumberQ] &]),
+   rc[K["F"], (below[[4]] /. L["rule"]) + If[lp === None, 0, brGOut[L, Fold[afPlus[F, #1, #2] &, afZero[L["B"]],
+     Function[g, brGLogDerivative[g[[1]], g[[2]], {brGRationalPart[g[[1]]["K"]["F"], #[[1]]], #[[2]]} & /@ g[[3]]]] /@ lp["groups"]]]]]}];
 
 brGIntRational::usage = "brGIntRational[L, f] is brGInt for the coordinate list f on a level record with n = 1.";
-brGIntRational[L_Association, f_List] := Module[{F = L["F"], z = L["z"], K = L["K"], hr, rd, r1, Z, terms = {}, T = 0, pr, V, rem, zp, below, rat = True},
+brGIntRational[L_Association, f_List] := Module[{F = L["F"], z = L["z"], K = L["K"], hr, rd, r1, Z, terms = {}, T = 0, pr, V, rem, zp, below, rat = True, T1 = 0},
   hr = brGHermite[L, f];
   rd = brGResidueData[L, hr[[2]]]; Z = rd["Z"];
   brGResidueCriterion[L, rd["R"], Z];
@@ -84,7 +97,9 @@ brGIntRational[L_Association, f_List] := Module[{F = L["F"], z = L["z"], K = L["
           (* a polynomial in th: divided by its power of z *)
           v = rc[F1, v/z^kDeg[F1, v, z]];
           v = rc[F1, v/kLC[F1, Numerator[Together[v /. z -> 1/(L["th"] - L["a"])]], L["th"]]];
-          dv = rc[F1, E["gen0"] recordD[F1, BE, v]/v];
+          dv = rc[F1, recordD[F1, BE, v]/v];
+          T1 += brGRationalPart[F1, E["gen0"]] If[E["n"] === 1, dv, brGRelTraceZ[E, dv]];
+          dv = rc[F1, E["gen0"] dv];
           rat = rat && E["n"] === 1 && rationalNumberQ[E["gen0"]];
           T += If[E["n"] === 1, dv, brGRelTraceZ[E, dv]];
           terms = Join[terms, If[E["n"] === 1, brGLogTerms[L, E, {{E["gen0"], {v}}}],
@@ -99,7 +114,8 @@ brGIntRational[L_Association, f_List] := Module[{F = L["F"], z = L["z"], K = L["
   zp = brGOut[L, afPlus[F, First[hr], V]];
   below = brGInt[L["low"], rem];
   {Join[If[zp === 0, {}, {{"Alg", brDFSurface[K, zp]}}], terms, below[[1]]],
-   rc[K["F"], (below[[2]] /. L["rule"]) + brGOut[L, {rc[F, T]}]], rat && below[[3]]}];
+   rc[K["F"], (below[[2]] /. L["rule"]) + brGOut[L, {rc[F, T]}]], rat && below[[3]],
+   rc[K["F"], (below[[4]] /. L["rule"]) + brGOut[L, {rc[F, T1]}]]}];
 
 brGConstantRoot::usage = "brGConstantRoot[L, q, Z] is the constant extension record of k by ONE root \"gen0\" of the irreducible q(Z) with constant coefficients (as brGConstantSplitting).";
 brGConstantRoot[L_Association, q_, Z_Symbol] := Module[{s = Unique["Bronstein`Private`brs"], ad, F = L["F"], rule, n = Exponent[q, Z], pr, E},

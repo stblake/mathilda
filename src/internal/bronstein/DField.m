@@ -145,7 +145,7 @@ brDFNearZeroQ[K_Association, p_, extra_List] := With[{e = Expand[Numerator[Toget
   With[{ts = N[(If[Head[e] === Plus, List @@ e, {e}] /. Join[extra, K["num"]]), 60]},
     Abs[Total[ts]] < 10^-30 (1 + Total[Abs[ts]])]];
 
-brParamBranch::usage = "brParamBranch is True once brDFAlgebraic has chosen between the values of a radical that holds a parameter (Sqrt[a^2] is a or -a): the choice is that of the positive sample values, so the general route keeps a verified answer and gives no certificate.";
+brParamBranch::usage = "brParamBranch is True once brDFAlgebraic has chosen between the values of a radical that holds a parameter (Sqrt[a^2] is a or -a), or brDFAddKernel the branch of a logarithm that does (Log[a^2 x^2] is 2 Log[a x] or that plus 2 Pi I): the choice is that of the positive sample values, so the general route keeps a verified answer and gives no certificate.";
 brParamBranch = False;
 
 brDFAlgebraic::usage = "brDFAlgebraic[K, p, s, surf] is the element of (an extension of) the DField K that is the root of p(s) (over K[\"F\"], not nec. irreducible) with surface value surf: brDFAdjoin's Association for the irreducible factor of p that vanishes at the sample point.";
@@ -209,6 +209,9 @@ brDFAddKernel[K_Association, kind_String, arg_, kernel_] := Module[{F = K["F"], 
     d = LCM @@ (Denominator /@ sp);
     If[rc[F, arg^d - Product[brDFMonoUnit[ms[[i]]]^(d sp[[i]]), {i, Length[ms]}]] =!= 0,
       throwUnimplemented["DField:log-offset", "a logarithm that differs from a combination of the others by a nonzero constant"]];
+    (* the offset 0 was read at the positive sample values: Log[a^2 x^2] = 2 Log[a x] for a > 0 only *)
+    If[tragerParamsOf[Prepend[Pick[brDFSurface[K, brDFMonoLog[#]] & /@ ms, # =!= 0 & /@ sp], kernel] /. tragerSampleValues, K["x"]] =!= {},
+      brParamBranch = True];
     Return[<|"K" -> K, "root" -> r, "old" -> {}|>, Module]];
   c = rc[F, arg - Sum[sp[[i]] brDFMonoLog[ms[[i]]], {i, Length[ms]}]];
   If[c =!= 0, throwUnimplemented["DField:exp-offset", "an exponential that differs from a product of the others by a transcendental constant"]];

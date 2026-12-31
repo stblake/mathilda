@@ -4321,11 +4321,13 @@ parameter except the torsion test, which Lemma~\ref{lem:G-spec} covers with $\ma
 verdict is therefore one for generic $\mathbf a$, with the meaning of E4.4: an antiderivative holds
 outside a proper Zariski-closed set, a certificate outside a countable union of such sets. Two
 restrictions keep the independence true. A transcendental function of the parameters alone
-($\log a$, $a^b$, $e^a$, and $a^x=e^{x\log a}$) is a transcendental constant, taken by
+($\log a$, $e^a$, and $\log a$ in $a^x=e^{x\log a}$) is a transcendental constant, taken by
 Lemma~\ref{lem:G-const} when it is the only one: the field would not
 know its relations ($\log a^2=2\log a$). And a radical of a perfect power, $\sqrt{a^2}$, is read on the branch of the
 sample values, all positive. An answer found that way is checked on the surface; a certificate would hold for $a>0$
-only ($(a+\sqrt{a^2})e^{x^2}$ is $0$ for $a<0$), and is withdrawn (\code{brParamBranch}).
+only ($(a+\sqrt{a^2})e^{x^2}$ is $0$ for $a<0$), and is withdrawn (\code{brParamBranch}). The same holds for a logarithm
+that depends on earlier ones: $\log(a^2x^2)-2\log(ax)+2\pi i$ is $2\pi i$ for $a>0$ and $0$ for $a<0$, $x>0$. A power $a^b$ of two parameters is refused
+as one constant among several.
 
 \paragraph{Expansions (\code{Places.m}).} At a special place $P$ of ramification index $e$ let
 $\tau^e=1/\theta$ ($\theta=\infty$) or $\tau^e=\theta$ ($\theta=0$), exactly, with coefficients in a finite
@@ -4540,7 +4542,7 @@ E4.4d is stated for $y^m=G$; an arbitrary curve needs the following.
 \begin{lemma}\label{lem:G-spec}
 Let $L=C'(s_1,\dots,s_q)$ with the $s_i$ algebraically independent, $X$ a smooth projective curve over
 $L$ with the plane model $g(\mathbf s,z,y)=0$, and $D$ a divisor of degree $0$ over $L$. Let
-$\mathbf s_0$ be a point at which $g_0=g(\mathbf s_0,z,y)$ keeps its degrees, is absolutely
+$\mathbf s_0$ be a point at which $g_0=g(\mathbf s_0,z,y)$ keeps its degree in $y$, is absolutely
 irreducible, and defines a curve $X_0$ of the genus of $X$, and at which the ideals of $D$
 specialise with the degrees of their norms. If $D$ has finite order $N$ in $J(X)$, then $D_0$ has
 order $N$ in $J(X_0)$.
@@ -4575,7 +4577,7 @@ divisors of degree $0$ with principal multiples gives the same logarithmic part,
 Proposition~\ref{prop:G-logunique}. Two are tried: one divisor
 $\sum_{b_P=a}e_PP-\sum_{b_P=-a}e_PP$ for every value $a=|b_P|$, and on genus $0$, where every divisor of
 degree $0$ is principal, one place at a time against a fixed place. If a piece has no
-principal multiple, $D_j$ itself is used, and only $D_j$ gives a verdict. For
+principal multiple, $D_j$ itself is used, and only $D_j$ (or $D_j/a$, when all nonzero $|b_P|$ equal $a$) gives a verdict. For
 $(1+E)(1+E+E^2)^{3/2}x/E$, $E=e^{x^2}$, the answer falls from 3049 to about 200 leaves.
 
 \paragraph{One function per orbit (\code{brGOrbitLogs}).} The $\Q$-basis needs the splitting field $E$ of the residue polynomial $R$, and functions
@@ -4596,6 +4598,13 @@ fibres of $\theta$ of the traces of the residues of $f_0$. Each is zero, as $\op
 Only $N_q\le n$ with $n\mid N_q\deg\delta_\gamma$ are tried. The hypothesis is sufficient and not necessary: the classes of the single
 $\delta_\gamma$ may have infinite order while the combinations $D_j$ are torsion. A failure is therefore never a verdict, and the $\Q$-basis is
 then used. For $\sqrt{\log x+\sqrt{\log x}}/(x(1+\log x))$ the answer falls from 1399 to 295 leaves.
+
+\paragraph{Review (2026-12-31): false certificates in v0.7645.} An adversarial corpus (\code{tests/bronstein\_general\_corpus})
+found $\int D(x^x(1+x)^x)$ and two similar integrals certified non-elementary. The oracle over a transcendental $k$
+(\code{Risch`ParametricRischDE}) took $x^x$ for a coefficient instead of the exponential monomial $e^{x\log x}$. It had
+recorded that the coefficients were not rational in the tower, but the parametric solver judged only the marks made
+in its own scope and answered ``no solution''. General powers are now monomials there, and a mark made
+while the tower is built also leaves the equation undecided. The statements proved here were not affected.
 
 \section*{G8. The Risch equation over $K$}
 \label{sec:G8}
@@ -4633,24 +4642,38 @@ $N_p=\max(0,s-1,\lceil h_P\rceil)$. No expansion at a normal place is needed.
 The last case is a parametric logarithmic derivative problem over $K_P$ (\code{brGLogDerivativeOrder}). Put $a=[f]_0$. Only a lower bound of
 $\alpha$ is needed, so an integer $\alpha$ may be admitted for which merely a multiple of $a+\alpha\varepsilon$ is a logarithmic derivative.
 
+Let $C$ be the constant field, and fix a $\Q$-linear map $\pi$ from the constants to $\Q$ with $\pi(1)=1$ and the same value on conjugates over
+$C_0=\Q(\mathbf a)$: the normalised trace down to $C_0$, then the value at a fixed rational point $\mathbf a_0$ (\code{brGRationalPart}; a pole
+there gives no verdict).
+
 \begin{lemma}\label{lem:G-pld}
 Let $\alpha\in\Z$, $n\ge1$ and $c\in K_P^*$ with $n(a+\alpha\varepsilon)=-c'/c$. Then
 \begin{enumerate}
-\item $a$ has an elementary integral over $K_P$, and the logarithms that INT returns for it have rational coefficients.
-\item Let $T\in K_P$ be the sum of the derivatives of these logarithms. There are $r_i\in\Q$ with
-  $a-T=-\alpha\varepsilon+\sum_ir_i\eta_i$, the sum over the monomials of $K_P$ other than $x$.
+\item $a$ has an elementary integral over $K_P$.
+\item Let INT return $a=v'+\sum_m\lambda_mu_m'/u_m$, $v\in K_P$, and put $T_1=\sum_m\pi(\lambda_m)u_m'/u_m$. There are $r_i\in\Q$ with
+  $a-T_1=-\alpha\varepsilon+\sum_ir_i\eta_i$, the sum over the monomials of $K_P$ other than $x$.
 \item $\alpha$ is determined by (ii).
 \end{enumerate}
 \end{lemma}
 \begin{proof}
-$\varepsilon=\pm\eta/e=D(\pm w/e)$ with $w\in k$, $\theta=e^w$. So $a=D(\mp\alpha w/e)-\frac1nc'/c$ is elementary. At the top level of $K_P$ the residues of $a$ are
-those of $-\frac1nc'/c$, as a derivative has none. They are rational, so the $\Q$-basis is one rational number, and the function $u$ found
-there satisfies $u^N=c^{N'}b$ with integers $N\neq0$, $N'$ and a $b$ without zeros and poles over the normal places, i.e.\ $b$ in the field below times a power of the
-monomial if that is an exponential. The part passed to the next level is therefore again a derivative plus a rational multiple of a
-logarithmic derivative, and induction gives (i). For (ii), $a-T=Dv$ for some $v\in K_P$ by INT, and $Dv+\alpha\varepsilon$ is a derivative and a rational multiple of a
-logarithmic derivative of an element of $K_P$. The structure theorem ([SI] Cor.~9.3.2, valid over an algebraic extension of the tower) puts it in the
-$\Q$-span of the $\eta_i$. If two integers satisfied (ii), $\varepsilon$ would lie in that span, and a power of $\theta$ would be algebraic over $K_P$.
+$\varepsilon=\pm\eta/e=D(\pm w/e)$ with $w\in k$, $\theta=e^w$. So $a=D(\mp\alpha w/e)-\frac1nc'/c$ is elementary. For (ii), let
+$\mu_2,\dots,\mu_q$ be a $\Q$-basis of the span of the $\lambda_m-\pi(\lambda_m)$. It lies in $\ker\pi$, so $\mu_1=1,\mu_2,\dots,\mu_q$ are independent
+over $\Q$, and $a=v'+T_1+\sum_{j\ge2}\mu_jT_j$ with every $T_j$ a rational combination of the $u_m'/u_m$. Subtracting the two expressions of $a$,
+\[ \Bigl(T_1+\tfrac1n\tfrac{c'}c\Bigr)+\sum_{j\ge2}\mu_jT_j\in D(K_P). \]
+Claim: if $\sum_j\mu_jS_j\in D(K_P)$, the $\mu_j$ constants independent over $\Q$ and each $S_j$ a rational combination of logarithmic derivatives of elements
+of $K_P$, then each $S_j$ is in the $\Q$-span $E$ of the $\eta_i$. Scale so that $S_j=g_j'/g_j$. If the $S_j$ were independent modulo $E$,
+the $\log g_j$ would be algebraically independent over $K_P$ ([SI] Cor.~9.3.1(ii), valid over an algebraic extension of the tower), but
+$\sum\mu_j\log g_j$ is in $K_P$ up to a constant. So some $S_j$, say $S_q$, is $\sum_{j<q}\rho_jS_j+s$ with $\rho_j\in\Q$ and $s\in E$. As
+$\eta_i\in D(K_P)$, $\sum_{j<q}(\mu_j+\rho_j\mu_q)S_j\in D(K_P)$, and these $q-1$ constants are again independent. By induction on $q$ all
+$S_j$ are in $E$. (For $q=1$, $\mu_1S_1\in D(K_P)$ gives $S_1\in E$ by the same corollary.) Hence $T_1+\frac1nc'/c\in E$ and
+$a-T_1=-\alpha\varepsilon-(T_1+\frac1nc'/c)$, which is (ii). If two integers satisfied (ii), $\varepsilon$ would lie in $E$, and a power of $\theta$
+would be algebraic over $K_P$.
 \end{proof}
+
+\paragraph{Correction (2026-12-31).} The first version of this lemma claimed that all $\lambda_m$ are rational, and the code concluded from an
+irrational $\lambda_m$ that no $\alpha$ exists. That is false: $w=\sqrt2\log x$ gives $a$ the term $\sqrt2/x$. An independent review found
+$\int D\bigl(e^{x^{-\sqrt2}}\bigr)$, written with $\theta=x^{\sqrt2}$ as $(1+x)\theta\,e^{(1-(\sqrt2\log x+\log(1+x))\theta)/\theta}$, certified
+non-elementary by v0.7645.
 
 So $\alpha$ is found, or shown not to exist, by one call of INT over $K_P$, which has fewer monomials than $K$, and one linear system over
 $\Q$. If $a=-q\varepsilon$ with $q\in\Q$, then $\alpha=q$ without INT. An undecided INT or linear system stays undecided (site \code{GeneralRDE:pld}).

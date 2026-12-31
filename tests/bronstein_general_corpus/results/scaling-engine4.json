@@ -1,0 +1,2334 @@
+{
+ "height-log": {
+  "what": "tower height",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.13,
+     45,
+     8,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0.07,
+     29,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.26,
+     46,
+     9,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     0.5,
+     48,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     1.01,
+     49,
+     11,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "OK",
+     1.94,
+     54,
+     12,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     1,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 6,
+    "mathilda": [
+     "OK",
+     3.84,
+     63,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     15.95,
+     113,
+     15,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0.21,
+     88,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 10,
+    "mathilda": [
+     "TIMEOUT",
+     48.06,
+     235,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     3.31,
+     237,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "height-exp": {
+  "what": "tower height",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.22,
+     44,
+     9,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     1,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.23,
+     46,
+     11,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     0.3,
+     45,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.27,
+     46,
+     15,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0.04,
+     49,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "OK",
+     0.34,
+     46,
+     17,
+     ""
+    ],
+    "fricas": [
+     "TIMEOUT",
+     "",
+     59.7,
+     304,
+     ""
+    ]
+   }
+  ]
+ },
+ "height-logs": {
+  "what": "number of independent logarithms",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.18,
+     42,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     41,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.7,
+     47,
+     16,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     1.42,
+     49,
+     22,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     1.2,
+     49,
+     28,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 6,
+    "mathilda": [
+     "OK",
+     11.39,
+     77,
+     40,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     38.61,
+     170,
+     52,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 10,
+    "mathilda": [
+     "TIMEOUT",
+     48.04,
+     239,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "rad-depth": {
+  "what": "nested square roots over Log[x]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.09,
+     39,
+     8,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(log(x)+1)^(1/2)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.35,
+     45,
+     14,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+1)^(1/2)+1)^(1/2)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     2.29,
+     56,
+     20,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(((log(x)+1)^(1/2)+1)^(1/2)+1)^(1/2)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     31.93,
+     165,
+     26,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((((log(x)+1)^(1/2)+1)^(1/2)+1)^(1/2)+1)^(1/2)"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "TIMEOUT",
+     48.07,
+     340,
+     null,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(((((log(x)+1)^(1/2)+1)^(1/2)+1)^(1/2)+1)^(1/2)+1)^(1/2)"
+    ]
+   }
+  ]
+ },
+ "rad-depth-log": {
+  "what": "the same inside a logarithm",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.16,
+     38,
+     80,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "log((-1)*(log(x)+1)^(1/2)+(-1)*x)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     5.92,
+     68,
+     1935,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "TIMEOUT",
+     48.17,
+     128,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     5.61,
+     260,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": null,
+    "fricas": [
+     "TIMEOUT",
+     "",
+     59.79,
+     327,
+     ""
+    ]
+   }
+  ]
+ },
+ "rad-index": {
+  "what": "index of the root",
+  "rows": [
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.13,
+     43,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     0.21,
+     45,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.33,
+     45,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "OK",
+     0.57,
+     49,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 6,
+    "mathilda": [
+     "OK",
+     0.88,
+     49,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     1.9,
+     56,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 10,
+    "mathilda": [
+     "OK",
+     5.06,
+     63,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 12,
+    "mathilda": [
+     "OK",
+     8.58,
+     87,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     22.88,
+     121,
+     10,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 20,
+    "mathilda": [
+     "TIMEOUT",
+     48.03,
+     326,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "compositum": {
+  "what": "number of square roots Sqrt[Log[x] + i]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.1,
+     38,
+     8,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(log(x)+1)^(1/2)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.38,
+     44,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(log(x)+2)^(1/2)+(log(x)+1)^(1/2)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     4.12,
+     62,
+     25,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(log(x)+3)^(1/2)+((log(x)+2)^(1/2)+(log(x)+1)^(1/2))"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "TIMEOUT",
+     48.15,
+     79,
+     null,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(log(x)+4)^(1/2)+((log(x)+3)^(1/2)+((log(x)+2)^(1/2)+(log(x)+1)^(1/2)))"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(log(x)+5)^(1/2)+((log(x)+4)^(1/2)+((log(x)+3)^(1/2)+((log(x)+2)^(1/2)+(log(x)+1)^(1/2))))"
+    ]
+   }
+  ]
+ },
+ "compositum-exp": {
+  "what": "number of square roots Sqrt[E^x + i x]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.13,
+     39,
+     9,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.67,
+     46,
+     21,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     24.3,
+     72,
+     32,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "TIMEOUT",
+     48.24,
+     158,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   }
+  ]
+ },
+ "pole-order": {
+  "what": "pole order",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.12,
+     38,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     38,
+     "((log(x)+x)^(1/2))/(log(x)+(-1)*x)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.15,
+     40,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+x)^(1/2))/(log(x)^2+(-2)*x*log(x)+x^2)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.24,
+     46,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+x)^(1/2))/(log(x)^4+(-4)*x*log(x)^3+6*x^2*log(x)^2+(-4)*x^3*log(x)+x^4)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     0.5,
+     45,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+x)^(1/2))/(log(x)^8+(-8)*x*log(x)^7+28*x^2*log(x)^6+(-56)*x^3*log(x)^5+70*x^4*log(x)^4+(-56)*x^5*log(x)^3+28*x^"
+    ]
+   },
+   {
+    "n": 12,
+    "mathilda": [
+     "OK",
+     0.87,
+     48,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+x)^(1/2))/(log(x)^12+(-12)*x*log(x)^11+66*x^2*log(x)^10+(-220)*x^3*log(x)^9+495*x^4*log(x)^8+(-792)*x^5*log(x)^"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     1.35,
+     51,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+x)^(1/2))/(log(x)^16+(-16)*x*log(x)^15+120*x^2*log(x)^14+(-560)*x^3*log(x)^13+1820*x^4*log(x)^12+(-4368)*x^5*lo"
+    ]
+   },
+   {
+    "n": 24,
+    "mathilda": [
+     "OK",
+     2.65,
+     55,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+x)^(1/2))/(log(x)^24+(-24)*x*log(x)^23+276*x^2*log(x)^22+(-2024)*x^3*log(x)^21+10626*x^4*log(x)^20+(-42504)*x^5"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": [
+     "OK",
+     4.55,
+     61,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)+x)^(1/2))/(log(x)^32+(-32)*x*log(x)^31+496*x^2*log(x)^30+(-4960)*x^3*log(x)^29+35960*x^4*log(x)^28+(-201376)*x^"
+    ]
+   }
+  ]
+ },
+ "pole-order-nested": {
+  "what": "pole order",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.35,
+     45,
+     21,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)^(1/2)+1)^(1/2))/(log(x)+(-1)*x)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.45,
+     45,
+     21,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)^(1/2)+1)^(1/2))/(log(x)^2+(-2)*x*log(x)+x^2)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.7,
+     49,
+     21,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     1,
+     "((log(x)^(1/2)+1)^(1/2))/(log(x)^4+(-4)*x*log(x)^3+6*x^2*log(x)^2+(-4)*x^3*log(x)+x^4)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     1.37,
+     49,
+     21,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)^(1/2)+1)^(1/2))/(log(x)^8+(-8)*x*log(x)^7+28*x^2*log(x)^6+(-56)*x^3*log(x)^5+70*x^4*log(x)^4+(-56)*x^5*log(x)^3"
+    ]
+   },
+   {
+    "n": 12,
+    "mathilda": [
+     "OK",
+     2.44,
+     50,
+     21,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)^(1/2)+1)^(1/2))/(log(x)^12+(-12)*x*log(x)^11+66*x^2*log(x)^10+(-220)*x^3*log(x)^9+495*x^4*log(x)^8+(-792)*x^5*l"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     4.26,
+     53,
+     21,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((log(x)^(1/2)+1)^(1/2))/(log(x)^16+(-16)*x*log(x)^15+120*x^2*log(x)^14+(-560)*x^3*log(x)^13+1820*x^4*log(x)^12+(-4368)*"
+    ]
+   }
+  ]
+ },
+ "poly-degree": {
+  "what": "degree in Log[x]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.13,
+     39,
+     11,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.16,
+     39,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.22,
+     38,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     0.43,
+     45,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     1.09,
+     52,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": [
+     "OK",
+     4.6,
+     61,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 64,
+    "mathilda": [
+     "OK",
+     35.28,
+     182,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "poly-degree-exp": {
+  "what": "degree in E^x",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.15,
+     39,
+     13,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.19,
+     45,
+     15,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.25,
+     45,
+     15,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     0.37,
+     45,
+     15,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     1.04,
+     48,
+     15,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": [
+     "OK",
+     14.21,
+     88,
+     15,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (has polynomial part)"
+    ]
+   }
+  ]
+ },
+ "poly-degree-ne": {
+  "what": "degree in Log[x], non-elementary",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.11,
+     39,
+     null,
+     "the integrand minus its logarithmic part is not a derivative in the field (Bronstein 1990, Props. 2.13-2.17)"
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.15,
+     39,
+     null,
+     "the integrand minus its logarithmic part is not a derivative in the field (Bronstein 1990, Props. 2.13-2.17)"
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.23,
+     45,
+     null,
+     "the integrand minus its logarithmic part is not a derivative in the field (Bronstein 1990, Props. 2.13-2.17)"
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     0.45,
+     46,
+     null,
+     "the integrand minus its logarithmic part is not a derivative in the field (Bronstein 1990, Props. 2.13-2.17)"
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     1.17,
+     52,
+     null,
+     "the integrand minus its logarithmic part is not a derivative in the field (Bronstein 1990, Props. 2.13-2.17)"
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": [
+     "OK",
+     5.0,
+     73,
+     null,
+     "the integrand minus its logarithmic part is not a derivative in the field (Bronstein 1990, Props. 2.13-2.17)"
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "rde-pole": {
+  "what": "pole order of v in v E^Sqrt[1 + x^3]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.09,
+     39,
+     15,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "exp((x^3+1)^(1/2))/x"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.09,
+     39,
+     15,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "exp((x^3+1)^(1/2))/(x^2)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.12,
+     39,
+     15,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "exp((x^3+1)^(1/2))/(x^4)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     0.2,
+     39,
+     15,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "exp((x^3+1)^(1/2))/(x^8)"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     0.57,
+     46,
+     15,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "exp((x^3+1)^(1/2))/(x^16)"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": [
+     "OK",
+     2.98,
+     54,
+     15,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "exp((x^3+1)^(1/2))/(x^32)"
+    ]
+   }
+  ]
+ },
+ "rde-nested": {
+  "what": "degree of v in v E^Sqrt[x + Sqrt[x]]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.19,
+     38,
+     15,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "x*exp((x^(1/2)+x)^(1/2))"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.26,
+     44,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "x^2*exp((x^(1/2)+x)^(1/2))"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.48,
+     44,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "x^4*exp((x^(1/2)+x)^(1/2))"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     2.05,
+     51,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "x^8*exp((x^(1/2)+x)^(1/2))"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "OK",
+     14.62,
+     73,
+     17,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "x^16*exp((x^(1/2)+x)^(1/2))"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": [
+     "TIMEOUT",
+     48.01,
+     109,
+     null,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0.09,
+     89,
+     "x^32*exp((x^(1/2)+x)^(1/2))"
+    ]
+   }
+  ]
+ },
+ "genus": {
+  "what": "Y^2 = t^n + (x t + 1)^2, t = Log[x], torsion n",
+  "rows": [
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     0.43,
+     45,
+     67,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "OK",
+     0.53,
+     48,
+     67,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 7,
+    "mathilda": [
+     "OK",
+     0.74,
+     47,
+     67,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 9,
+    "mathilda": [
+     "OK",
+     1.18,
+     52,
+     67,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 11,
+    "mathilda": [
+     "OK",
+     2.17,
+     61,
+     67,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 13,
+    "mathilda": [
+     "TIMEOUT",
+     48.0,
+     104,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "residues": {
+  "what": "number of logarithms with different residues",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.18,
+     38,
+     88,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "catdef: division by zero"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.34,
+     44,
+     241,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "catdef: division by zero"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     0.72,
+     45,
+     409,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     136,
+     "catdef: division by zero"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     1.99,
+     51,
+     573,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0.8,
+     239,
+     "catdef: division by zero"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "OK",
+     10.87,
+     69,
+     741,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     3.69,
+     252,
+     "catdef: division by zero"
+    ]
+   },
+   {
+    "n": 6,
+    "mathilda": [
+     "TIMEOUT",
+     48.17,
+     105,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     12.78,
+     281,
+     "catdef: division by zero"
+    ]
+   }
+  ]
+ },
+ "residue-degree": {
+  "what": "1/(x (Log[x]^n - 2) Sqrt[1 + Log[x]])",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.09,
+     39,
+     35,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "log(((-6)*(log(x)+1)^(1/2)+(3^(1/2)*log(x)+4*3^(1/2)))/(log(x)+(-2)))/(3^(1/2))"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.12,
+     38,
+     64,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "(-1)*(((-1)*2^(1/2)+2)/(8*2^(1/2)))^(1/2)*log(2^(1/2)*(log(x)+1)^(1/2)+(4*2^(1/2)+4)*(((-1)*2^(1/2)+2)/(8*2^(1/2)))^(1/2"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     0.15,
+     45,
+     66,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((((-972)*rootOf((34992*%%I0^3+1944*%%I0^2+(-1))/34992,%%I0)^2+(-36)*rootOf((34992*%%I0^3+1944*%%I0^2+(-1))/34992,%%I0)+"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.17,
+     46,
+     129,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "((-1)*((((-768)*rootOf((1024*rootOf((4194304*%%I0^4+524288*%%I0^3+4096*%%I0^2+(-1))/4194304,%%I0)^3+(1024*%%I1+128)*root"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "OK",
+     0.23,
+     54,
+     153,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0.62,
+     251,
+     "((((((-13500)*rootOf((3000*rootOf((3000*rootOf((7500000000*%%I0^5+250000000*%%I0^4+2500000*%%I0^3+(-1))/7500000000,%%I0)"
+    ]
+   },
+   {
+    "n": 6,
+    "mathilda": [
+     "OK",
+     0.31,
+     70,
+     189,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     20.11,
+     335,
+     "((-1)*(((((-864)*rootOf((746496*rootOf((746496*rootOf((746496*rootOf((2229025112064*%%I0^6+185752092672*%%I0^5+193491763"
+    ]
+   }
+  ]
+ },
+ "coefficients": {
+  "what": "digits of the coefficients",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "TIMEOUT",
+     48.42,
+     213,
+     null,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0.18,
+     111,
+     "log((19*log(x)^(1/2)+(17*log(x)+11))^(1/2)+x)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     0.23,
+     238,
+     "log((181*log(x)^(1/2)+(149*log(x)+121))^(1/2)+x)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     0.36,
+     238,
+     "log((16561*log(x)^(1/2)+(12401*log(x)+14641))^(1/2)+x)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     0.8,
+     241,
+     "log((143046721*log(x)^(1/2)+(105764801*log(x)+114358881))^(1/2)+x)"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     1.69,
+     245,
+     "log((11853020188851841*log(x)^(1/2)+(10033232930569601*log(x)+15949729863572161))^(1/2)+x)"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     3.97,
+     255,
+     "log((103433683820292512484657849089281*log(x)^(1/2)+(100001104427674243920646305299201*log(x)+11137767453525528554561525"
+    ]
+   },
+   {
+    "n": 64,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     11.46,
+     274,
+     "log((10011790184577738583171520872861412518665678211592275841109096961*log(x)^(1/2)+(10000000001219760487635835700138573"
+    ]
+   },
+   {
+    "n": 128,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     39.15,
+     311,
+     "log((1000001390084523771447327649397867896613031142188508085291379916048244300360726297664359410017691541096095218116655"
+    ]
+   }
+  ]
+ },
+ "base-degree": {
+  "what": "square roots of x in the field below, Sqrt[Log[x] + Sqrt[x] + Sqrt[x + 1] + ...]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.41,
+     45,
+     12,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     3.62,
+     59,
+     19,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "TIMEOUT",
+     48.04,
+     200,
+     null,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": null,
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "constant-degree": {
+  "what": "degree of the constant field, Sqrt[Log[x] + 2^(1/n)]",
+  "rows": [
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     0.32,
+     44,
+     14,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "OK",
+     0.39,
+     44,
+     14,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     0.64,
+     47,
+     14,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 5,
+    "mathilda": [
+     "OK",
+     0.67,
+     45,
+     14,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 6,
+    "mathilda": [
+     "OK",
+     1.2,
+     49,
+     14,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     1.9,
+     49,
+     14,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   },
+   {
+    "n": 12,
+    "mathilda": [
+     "OK",
+     3.74,
+     52,
+     14,
+     ""
+    ],
+    "fricas": [
+     "INCOMPLETE",
+     "",
+     0,
+     0,
+     "integrate: implementation incomplete (constant residues)"
+    ]
+   }
+  ]
+ },
+ "nested-logpart": {
+  "what": "exponent in Log[x^n + Sqrt[Log[x] + Sqrt[Log[x]]]]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "TIMEOUT",
+     48.25,
+     167,
+     null,
+     ""
+    ],
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "log((log(x)^(1/2)+log(x))^(1/2)+x)"
+    ]
+   },
+   {
+    "n": 2,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     0,
+     0,
+     "log((log(x)^(1/2)+log(x))^(1/2)+x^2)"
+    ]
+   },
+   {
+    "n": 4,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     0.08,
+     170,
+     "log((log(x)^(1/2)+log(x))^(1/2)+x^4)"
+    ]
+   },
+   {
+    "n": 8,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     1.17,
+     242,
+     "log((log(x)^(1/2)+log(x))^(1/2)+x^8)"
+    ]
+   },
+   {
+    "n": 16,
+    "mathilda": null,
+    "fricas": [
+     "ELEM",
+     "ok",
+     11.57,
+     283,
+     "log((log(x)^(1/2)+log(x))^(1/2)+x^16)"
+    ]
+   },
+   {
+    "n": 32,
+    "mathilda": null,
+    "fricas": [
+     "TIMEOUT",
+     "",
+     59.73,
+     304,
+     ""
+    ]
+   }
+  ]
+ }
+}

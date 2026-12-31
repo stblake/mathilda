@@ -1757,6 +1757,16 @@ static void test_campaign_step3a_param_rde(void) {
                    " PossibleZeroQ[Together[D[r[[1]], x] + f r[[1]] - (D[y, x] + f y - c . gs) - r[[2]] . gs]]]]",
                    "True", 0);
     /* out of the converted scope: undecided, never "NoSolution" */
+    /* general powers are exponential kernels; x^x was left in the coefficients and
+     * "NoSolution" returned although x^x solves the equation */
+    assert_eval_eq("Risch`ParametricRischDE[Log[x], {x^x (1 + 2 Log[x])}, x, {Log[x], x^x}]", "{x^x, {}}", 0);
+    assert_eval_eq("Risch`ParametricRischDE[1, {x^x (2 + Log[x])}, x]", "{x^x, {}}", 0);
+    assert_eval_eq("Risch`ParametricRischDE[1/x, {Log[x]^x (Log[Log[x]] + 1/Log[x] + 1/x)}, x]", "{Log[x]^x, {}}", 0);
+    assert_eval_eq("Risch`ParametricRischDE[Log[x], {x^x}, x]", "\"NoSolution\"", 0);
+    assert_eval_eq("Risch`RischDECertified[1, x^x (2 + Log[x]), x]", "x^x", 0);
+    assert_eval_eq("Risch`RischDECertified[1, x^x, x]", "\"NoSolution\"", 0);
+    /* a mark made while the tower is built (a radical outside the field) reaches the verdict */
+    assert_eval_eq("Risch`ParametricRischDE[Log[x], {Sqrt[x + 1] E^x}, x]", "$Failed", 0);
     assert_eval_eq("Risch`ParametricRischDE[1 + Tan[x]^2, {Tan[x], 1}, x]", "$Failed", 0);
     assert_eval_eq("Risch`RischDECertifiedReason[]", "\"parametric: hypertangent top\"", 0);
     /* an input naming an internal unknown stays unevaluated */

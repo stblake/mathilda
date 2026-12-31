@@ -1344,6 +1344,15 @@ static bool rt_has_prim_of_x(Expr* e, Expr* x) {
     return np > 0;
 }
 
+/* Does e contain a general power b^w of x (x^x, 2^x) that rt_powers_to_exp
+ * writes as an exponential kernel? */
+static bool rt_has_general_power_of_x(Expr* e, Expr* x) {
+    Expr* r = rt_powers_to_exp(e, x);
+    bool has = !expr_eq(r, e);
+    expr_free(r);
+    return has;
+}
+
 static Expr* builtin_risch_rischde_certified(Expr* res) {
     size_t ac = (res->type == EXPR_FUNCTION) ? res->data.function.arg_count : 0;
     if (ac < 3 || ac > 5) return NULL;
@@ -1370,7 +1379,9 @@ static Expr* builtin_risch_rischde_certified(Expr* res) {
                    || (extra && rt_has_tan_of_x(extra, x))
                    /* a Liouvillian primitive kernel (Erf, Ei, li; step 3b) */
                    || rt_has_prim_of_x(f, x) || rt_has_prim_of_x(g, x)
-                   || (extra && rt_has_prim_of_x(extra, x));
+                   || (extra && rt_has_prim_of_x(extra, x))
+                   || rt_has_general_power_of_x(f, x) || rt_has_general_power_of_x(g, x)
+                   || (extra && rt_has_general_power_of_x(extra, x));
     RvFrame fr = rv_enter("Risch`RischDECertified: D y + f y = g", "f", f, "g", g,
                           extra ? "kernels" : "kernels: none (the field C(x))", extra, RV_END);
     RdeCertState saved = rde_cert_begin();
@@ -1467,7 +1478,9 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
     has_kernel = has_kernel || rt_find_exp_of_x(f, x) || rt_find_log_of_x(f, x) || rt_has_tan_of_x(f, x)
         || rt_has_prim_of_x(f, x)
         || (extra && (rt_find_exp_of_x(extra, x) || rt_find_log_of_x(extra, x) || rt_has_tan_of_x(extra, x)
-                      || rt_has_prim_of_x(extra, x)));
+                      || rt_has_prim_of_x(extra, x)))
+        || rt_has_general_power_of_x(gl, x) || rt_has_general_power_of_x(f, x)
+        || (extra && rt_has_general_power_of_x(extra, x));
     RdeCertState saved = rde_cert_begin();
     rde_cert_set_params(allp);
     Expr *y = NULL, *sol = NULL;
@@ -1484,6 +1497,10 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
         expr_free(xl);
     }
     rde_cert_set_params(NULL);
+    /* rde_tower_param judges its own scope only: a mark made while the tower was
+     * built (dependent monomials, coefficients outside the tower) also makes
+     * "no solution" unproved */
+    if (st == 0 && rde_cert_uncertain()) st = -1;
     g_rde_cert_last_reason = st == 1 ? NULL : (st < 0 ? rde_cert_reason() : NULL);
     rde_cert_end(saved);
     expr_free(g); expr_free(allp); expr_free(unk);

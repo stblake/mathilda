@@ -105,15 +105,16 @@ brGRDESpecialBound[L_Association, P_Association, f_List, gs_List] := Module[{F =
   lam = If[s === None, 0, rc[F, -e (Rest[s[[1]]] . bs)/s[[1, 1]]]];
   Min[0, g - e, If[IntegerQ[lam] && lam < 0, lam, 0]]];
 
-brGLogDerivativeOrder::usage = "brGLogDerivativeOrder[P, a] is the negative integer m for which n (a + m eps) = -c'/c for some c in KP and n >= 1, or 0 when there is none: a superset of the exceptional orders of [B] Prop. 3.4, enough for a bound. a is integrated over KP; with a non-rational residue, or no elementary integral, there is none; else m is read off the structure theorem's linear system (bronstein_extensions.tex, G8).";
+brGLogDerivativeOrder::usage = "brGLogDerivativeOrder[P, a] is the negative integer m for which n (a + m eps) = -c'/c for some c in KP and n >= 1, or 0 when there is none: a superset of the exceptional orders of [B] Prop. 3.4, enough for a bound. a is integrated over KP; without an elementary integral there is none; else m is read off the structure theorem's linear system for a less the rational part of its logarithms (bronstein_extensions.tex, G8).";
 brGLogDerivativeOrder[P_Association, a_] := Module[{K = P["K"], F = P["K"]["F"], eps = P["eps"], q, r, s},
   q = rc[F, -a/eps];
   If[rationalNumberQ[q], Return[If[IntegerQ[q] && q < 0, q, 0], Module]];
   If[K["monos"] === {}, Return[0, Module]];
   r = brCatch[brGInt[K, a]];
   If[brFailQ[r], If[First[brFailTag[r]] === "NonElementary", Return[0, Module], Throw[r, "TragerFail"]]];
-  If[!r[[3]], Return[0, Module]];
-  s = brDFSpanOf[K, rc[F, a - r[[2]]], {eps}];
+  (* the rational part only: an irrational multiple of a logarithm in the exponent w
+     gives a a non-rational coefficient although m exists *)
+  s = brDFSpanOf[K, rc[F, a - r[[4]]], {eps}];
   Which[
     s === False, 0,
     s === $Failed, throwUnimplemented["GeneralRDE:pld", "the structure theorem's linear system of a parametric logarithmic derivative was not decided"],

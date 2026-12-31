@@ -73,16 +73,21 @@ static void test_general_integrate(void) {
     for (size_t i = 0; i < sizeof ns / sizeof *ns; i++) { snprintf(b, sizeof b, "First[brFailTag[chk[%s]]]", ns[i]); BR_EQ(b, "\"NonElementary\""); }
     /* the pieces */
     br_run("mk[Log[x]/x]; True");
-    BR_TRUE("MatchQ[brGRun[brGInt[zK, zT[\"f\"]]], {{{\"Alg\", _} ..}, 0, True}]");
-    BR_TRUE("MatchQ[brGRun[brGIntRational[zL, zc]], {{{\"Alg\", _} ..}, 0, True}]");
+    BR_TRUE("MatchQ[brGRun[brGInt[zK, zT[\"f\"]]], {{{\"Alg\", _} ..}, 0, True, 0}]");
+    BR_TRUE("MatchQ[brGRun[brGIntRational[zL, zc]], {{{\"Alg\", _} ..}, 0, True, 0}]");
     BR_EQ("brGRationalField[zL][\"vars\"] === zK[\"vars\"]", "True");
     br_run("mk[D[Sqrt[1 + Sqrt[Log[x]]], x]]; True");
-    BR_TRUE("MatchQ[brGRun[brGIntAlgebraic[zL, zc]], {{{\"Alg\", _} ..}, 0, True}]");
+    BR_TRUE("MatchQ[brGRun[brGIntAlgebraic[zL, zc]], {{{\"Alg\", _} ..}, 0, True, 0}]");
     /* T is the derivative of the logarithmic part, and the flag its rationality */
     br_run("lgT[f_, g_] := brGRun[Module[{T = brDFTower[f, x], r}, r = brGInt[T[\"K\"], T[\"f\"]]; {PossibleZeroQ[brDFSurface[T[\"K\"], r[[2]]] - g], r[[3]]}]]; True");
     BR_EQ("lgT[2/x + 1, 2/x]", "{True, True}");
     BR_EQ("lgT[D[Log[Log[x] + Sqrt[Log[x]^2 + x]] + Sqrt[Log[x]^2 + x], x], D[Log[Log[x] + Sqrt[Log[x]^2 + x]], x]]", "{True, True}");
     BR_EQ("lgT[1/(x^2 - 2), 1/(x^2 - 2)]", "{True, False}");
+    /* T1: the logarithms with the rational parts of their coefficients */
+    br_run("lg1[f_] := brGRun[Module[{T = brDFTower[f, x]}, Together[brDFSurface[T[\"K\"], brGInt[T[\"K\"], T[\"f\"]][[4]]]]]]; True");
+    BR_EQ("lg1 /@ {2/x + 1, 1/(x^2 - 2), Sqrt[2]/x, (3 + Sqrt[2])/x}", "{2/x, 0, 0, 3/x}");
+    BR_EQ("brGRationalPart[fieldQ[], 2/3]", "2/3");
+    BR_EQ("Block[{tragerParams = {zq}}, {brGRationalPart[brFnField[{x, zq}, None], 5], brGRationalPart[brFnField[{x, zq}, None], zq + 1] - brGRationalPart[brFnField[{x, zq}, None], zq]}]", "{5, 1}");
     BR_EQ("brGDropConstants[x^2 + 3 + a, x]", "x^2");
     BR_EQ("brGDropConstants[7, x]", "0");
     BR_EQ("brGExpression[{{\"Alg\", x + 1}, {\"Log\", 2, x + 3}}, x]", "x + 2 Log[3 + x]");
@@ -119,6 +124,15 @@ static void test_route(void) {
     BR_EQ("First[brGeneralRoute[E^Sqrt[x^3 + zb], x]]", "\"not elementary\"");
     BR_EQ("{brGeneralRoute[zb^x, x], brGeneralRoute[(Log[zb x] - Log[x] - Log[zb]) E^(x^2), x]}", "{zb^x/Log[zb], None}");
     BR_EQ("brGeneralRoute[x^zb, x]", "x^(1 + zb)/(1 + zb)");
+    /* false certificates of v0.7645 found by the review of the proofs (corpus V-1..V-3) */
+    BR_TRUE("Module[{f = D[(1 + x) x^Sqrt[2] E^((1 - (Sqrt[2] Log[x] + Log[1 + x]) x^Sqrt[2])/x^Sqrt[2]), x], F}, F = brGeneralRoute[f, x]; F =!= None && Head[F] =!= List && Abs[N[(D[F, x] - f) /. x -> 23/10, 40]] < 10^-25]");
+    BR_TRUE("Module[{f = D[(1 + x) x^zb E^((1 - (zb Log[x] + Log[1 + x]) x^zb)/x^zb), x] - Sqrt[1 + x]/x^2, F}, F = brGeneralRoute[f, x]; F =!= None && Head[F] =!= List && Abs[N[(D[F, x] - f) /. {x -> 23/10, zb -> 4/3}, 40]] < 10^-25]");
+    BR_EQ("brGeneralRoute[(Log[zb^2 x^2] - 2 Log[zb x] + 2 Pi I) E^(x^2), x]", "None");
+    /* general powers (corpus P-1, P-7, P-8) */
+    BR_EQ("brGeneralRoute[D[x^x (1 + x)^x, x], x]", "x^x (1 + x)^x");
+    BR_EQ("brGeneralRoute[D[x^x Log[x]^x, x], x]", "x^x Log[x]^x");
+    BR_EQ("brGeneralRoute[D[E^(x Log[x] + x) (1 + x)^x, x], x]", "E^x x^x (1 + x)^x");
+    BR_EQ("First[brGeneralRoute[E^(x + x Log[x]), x]]", "\"not elementary\"");
     /* transcendental constants (note, G1): exactly one provable one acts as a parameter */
     BR_EQ("With[{h = brHideConstants[E^(x + 1/2) + E, x]}, {h[[1]] /. h[[2, 1, 1]] -> zq, h[[2, 1, 2]], h[[3]]}]", "{E^x Sqrt[zq] + zq, E, True}");
     BR_EQ("Last[brHideConstants[#, x]] & /@ {Pi x, 2^x, x^Pi, E^(x + Sqrt[2]), 6^x, Cosh[1] x, Pi + E, 2^x + Pi, 2^Sqrt[2] x}",
@@ -140,6 +154,7 @@ static void test_route(void) {
     BR_EQ("brGSplitVectors[{3, -3, 7, -7}, {1, 1, 2, 2}, 1]", "{{3, {1, -1, 0, 0}}, {7, {0, 0, 1, -1}}}");
     BR_TRUE("Module[{c = {4, -3, 1}, d = {1, 2, 2}, v}, v = brGSplitVectors[c, d, 0]; Total[#[[1]] #[[2]] & /@ v] === c && AllTrue[v, #[[2]] . d === 0 &]]");
     BR_EQ("brGSplitVectors[{1, -1}, {1, 1}, 2]", "{{1, {1, -1}}}");
+    BR_EQ("brGSplitVectors[{3, -1}, {1, 3}, 0]", "{{1, {3, -1}}}");
     BR_TRUE("With[{f = ((1 + E^x^2) (1 + E^x^2 + E^(2 x^2))^(3/2) x)/E^x^2}, With[{F = brGeneralIntegrate[f, x]}, LeafCount[F] < 400 && PossibleZeroQ[D[F, x] - f]]]");
     /* the engine alone agrees with the single-radical routes */
     BR_TRUE("Block[{Bronstein`$GeneralCurves = True}, MatchQ[Bronstein`BronsteinIntegrate[Sqrt[x + Log[x]]/x, x], {\"not elementary\", _}]]");

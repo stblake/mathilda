@@ -2770,8 +2770,13 @@ int rde_solve_param_ext(Expr* f, Expr* g, Expr* x, Expr* extra, Expr* unknowns,
     return st;
 }
 
-static Expr* rde_solve_tower_core(Expr* f, Expr* g, Expr* x, Expr* extra,
+static Expr* rde_solve_tower_core(Expr* f0, Expr* g0, Expr* x, Expr* extra0,
                                   Expr* unknowns, int* pstatus, Expr** psol) {
+    /* x^x, Log[x]^x: the exponential kernels E^(w Log[b]) (raw trees, not
+     * evaluated before the substitution below) */
+    Expr* f = rt_powers_to_exp(f0, x);
+    Expr* g = rt_powers_to_exp(g0, x);
+    Expr* extra = extra0 ? rt_powers_to_exp(extra0, x) : NULL;
     Expr* fg = extra
         ? expr_new_function(expr_new_symbol(SYM_List),
               (Expr*[]){ expr_copy(f), expr_copy(g), expr_copy(extra) }, 3)
@@ -2782,7 +2787,9 @@ static Expr* rde_solve_tower_core(Expr* f, Expr* g, Expr* x, Expr* extra,
     RtTower T;
     if (!rt_tower_build_min(fgx, x, &T, 1)) {
         rde_cert_mark("tower: could not be built");
-        rt_tower_free(&T); expr_free(fgx); return NULL;
+        rt_tower_free(&T); expr_free(fgx);
+        expr_free(f); expr_free(g); if (extra) expr_free(extra);
+        return NULL;
     }
     if (T.dependent) rde_cert_mark("tower: dependent monomials");
     {   /* two tangent monomials can be dependent (Tan[2 x] is rational in Tan[x]),
@@ -2800,6 +2807,7 @@ static Expr* rde_solve_tower_core(Expr* f, Expr* g, Expr* x, Expr* extra,
     expr_free(fgx);
     Expr* fx = rt_expand_exp_sums(f);
     Expr* gx = rt_expand_exp_sums(g);
+    expr_free(f); expr_free(g); if (extra) expr_free(extra);
     Expr* fs = rt_eval1("Together", rt_subst_kernels(fx, &T));
     Expr* gs = rt_eval1("Together", rt_subst_kernels(gx, &T));
     expr_free(fx); expr_free(gx);

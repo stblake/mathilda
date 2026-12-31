@@ -11024,7 +11024,8 @@ is `1/x`. Through `Integrate\`Bronstein` this was a false "not elementary" on
 (Bronstein, *Symbolic Integration I*, ch. 7). It is the core that LimitedIntegrate
 over a Liouvillian primitive top needs (`r = Ds + c η` with `∫η` not in the field),
 C completeness campaign step 3a. The field is that of `Risch`RischDECertified`:
-`C(x)`, or the tower of the `Log`/`Exp`/`Tan` kernels of `f` and the `g_i`. Optional
+`C(x)`, or the tower of the `Log`/`Exp`/`Tan` kernels of `f` and the `g_i`; a general
+power `b^w` (`x^x`, `2^x`) is the kernel `E^(w Log[b])`. Optional
 4th and 5th arguments add tower kernels `{k1, ...}` and symbolic constants
 `{a1, ...}`.
 
@@ -11039,6 +11040,7 @@ C completeness campaign step 3a. The field is that of `Risch`RischDECertified`:
 | `Risch`ParametricRischDE[0, {E^x Log[x], E^x/x}, x]` | `{E^x Log[x], {1}}` |
 | `Risch`ParametricRischDE[0, {Log[x]/x + 1/(x Log[x]), 1/(x Log[x])}, x]` | `{1/2 Log[x]^2, {-1}}` |
 | `Risch`ParametricRischDE[0, {1/Log[x], 1/x}, x]` | `"NoSolution"` |
+| `Risch`ParametricRischDE[1, {x^x (2 + Log[x])}, x]` | `{x^x, {}}` |
 | `Risch`ParametricRischDE[1 + Tan[x]^2, {Tan[x], 1}, x]` | `$Failed` |
 
 How it works: the ordinary solver runs with the `c_i` as named constants in the

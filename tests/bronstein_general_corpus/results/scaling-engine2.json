@@ -1,0 +1,160 @@
+{
+ "rad-depth-log": {
+  "what": "the same inside a logarithm",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     0.17,
+     42,
+     80,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     1.52,
+     50,
+     285,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 3,
+    "mathilda": [
+     "TIMEOUT",
+     48.31,
+     136,
+     null,
+     ""
+    ],
+    "fricas": null
+   }
+  ]
+ },
+ "coefficients": {
+  "what": "digits of the coefficients",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     7.44,
+     60,
+     448,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     24.34,
+     96,
+     448,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     13.22,
+     76,
+     448,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     23.7,
+     87,
+     448,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "TIMEOUT",
+     48.23,
+     100,
+     null,
+     ""
+    ],
+    "fricas": null
+   }
+  ]
+ },
+ "nested-logpart": {
+  "what": "exponent in Log[x^n + Sqrt[Log[x] + Sqrt[Log[x]]]]",
+  "rows": [
+   {
+    "n": 1,
+    "mathilda": [
+     "OK",
+     1.97,
+     51,
+     327,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 2,
+    "mathilda": [
+     "OK",
+     3.36,
+     54,
+     331,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 4,
+    "mathilda": [
+     "OK",
+     6.06,
+     61,
+     331,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 8,
+    "mathilda": [
+     "OK",
+     15.23,
+     68,
+     331,
+     ""
+    ],
+    "fricas": null
+   },
+   {
+    "n": 16,
+    "mathilda": [
+     "TIMEOUT",
+     48.19,
+     78,
+     null,
+     ""
+    ],
+    "fricas": null
+   }
+  ]
+ }
+}

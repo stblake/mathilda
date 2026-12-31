@@ -136,6 +136,8 @@ static void test_rde(void) {
     BR_EQ("brGLogDerivativeOrder[<|\"K\" -> brDFNew[x], \"eps\" -> 2 x|>, 6 x + 1/x]", "-3");
     BR_EQ("brGLogDerivativeOrder[<|\"K\" -> brDFNew[x], \"eps\" -> 2 x|>, 6 x + 1/(2 (x - 1))]", "-3");
     BR_EQ("brGLogDerivativeOrder[<|\"K\" -> brDFNew[x], \"eps\" -> 2 x|>, 6 x + 1/(x^2 - 2)]", "0");
+    /* an irrational multiple of a logarithm in w (note, Lemma G-pld and its correction) */
+    BR_EQ("With[{T = brDFTower[Sqrt[2]/x, x]}, brGRun[brGLogDerivativeOrder[<|\"K\" -> T[\"K\"], \"eps\" -> T[\"f\"]|>, rc[T[\"K\"][\"F\"], 3 T[\"f\"] + #]] & /@ {1/(1 + x), 1/(2 x), 1}]]", "{-3, -3, 0}");
     BR_EQ("brGLogDerivativeOrder[<|\"K\" -> brDFNew[x], \"eps\" -> 2 x|>, 6 x + x^2]", "0");
     BR_EQ("brGLogDerivativeOrder[<|\"K\" -> brDFNew[x], \"eps\" -> 2 x|>, -6 x + 1/x]", "0");
     BR_TRUE("With[{T = brDFTower[Sqrt[x + Log[x]] + E^x, x]}, Module[{K = T[\"K\"], F, s}, F = K[\"F\"]; s = T[\"f\"] - Last[K[\"vars\"]] /. {}; brGLogDerivativeOrder[<|\"K\" -> K, \"eps\" -> x|>, rc[F, 5 x + 1 - brDFD[K, s]/(2 s)]] === -5]]");
