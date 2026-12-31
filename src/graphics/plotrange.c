@@ -489,6 +489,216 @@ static void pr_collect_condition(PrScope* s, const Expr* c, EqList* L) {
     }
 }
 
+static void pr_collect_boundaries(PrScope* s, const Expr* e, EqList* L);
+
+/* ---- conditions of user definitions ------------------------------------ *
+ * f[x] left unevaluated by rules whose patterns carry conditions
+ * (f[x_ /; x < 370] := 1; f[x_] := 2) hides its switching points from the
+ * structural walk: with a symbolic x no condition decides.  So the rules of
+ * f are read directly: each argument pattern is bound to the call's actual
+ * argument, and every condition -- on an argument (x_ /; c), on the whole
+ * left side (f[x_] /; c), on the right side (f[x_] := r /; c), or a sign
+ * test (x_?Positive) -- has the bindings substituted and contributes its
+ * switching points like a Piecewise condition.  The right sides, with the
+ * same bindings, are walked too (their radicands, logarithms, nested
+ * definitions), to a depth of PR_RULE_DEPTH. */
+
+#define PR_RULE_DEPTH 3
+#define PR_RULE_MAX   16      /* rules read per head */
+#define PR_RULE_ITEMS 16      /* bindings / conditions per rule */
+
+typedef struct {
+    Expr* bind[PR_RULE_ITEMS];   /* Rule[v, actual] (owned) */
+    size_t nb;
+    const Expr* raw[PR_RULE_ITEMS];   /* conditions in the pattern's names (borrowed) */
+    size_t nr;
+    Expr* done[PR_RULE_ITEMS];   /* conditions already in the call's terms (owned) */
+    size_t nd;
+    bool fail;                   /* a shape this reader does not handle */
+} PrRuleRead;
+
+static void prr_free(PrRuleRead* r) {
+    for (size_t i = 0; i < r->nb; i++) expr_free(r->bind[i]);
+    for (size_t i = 0; i < r->nd; i++) expr_free(r->done[i]);
+    r->nb = r->nd = r->nr = 0;
+}
+
+static void prr_raw(PrRuleRead* r, const Expr* c) {
+    if (r->nr < PR_RULE_ITEMS) r->raw[r->nr++] = c; else r->fail = true;
+}
+
+/* Bind the argument pattern `pat` to the actual argument `act`. */
+static void prr_bind(PrRuleRead* r, const Expr* pat, const Expr* act) {
+    if (r->fail || pat->type != EXPR_FUNCTION) return;   /* a literal: no binding */
+    const char* hn = head_name(pat);
+    size_t n = pat->data.function.arg_count;
+    Expr* const* a = pat->data.function.args;
+    if (hn == SYM_Pattern && n == 2 && a[0]->type == EXPR_SYMBOL) {
+        if (r->nb < PR_RULE_ITEMS)
+            r->bind[r->nb++] = mk2(SYM_Rule, expr_copy(a[0]), expr_copy((Expr*)act));
+        else r->fail = true;
+        prr_bind(r, a[1], act);
+    } else if (hn == SYM_Condition && n == 2) {
+        prr_raw(r, a[1]);
+        prr_bind(r, a[0], act);
+    } else if (hn == SYM_PatternTest && n == 2) {
+        /* the sign tests: the matched value against 0 */
+        const char* t = a[1]->type == EXPR_SYMBOL ? a[1]->data.symbol.name : NULL;
+        const char* cmp = t == SYM_Positive ? SYM_Greater : t == SYM_Negative ? SYM_Less
+                        : t == SYM_NonNegative ? SYM_GreaterEqual
+                        : t == SYM_NonPositive ? SYM_LessEqual : NULL;
+        if (cmp && r->nd < PR_RULE_ITEMS)
+            r->done[r->nd++] = mk2(cmp, expr_copy((Expr*)act), expr_new_integer(0));
+        prr_bind(r, a[0], act);
+    } else if (SYM_IS_HOLDPATTERN(hn) && n == 1) {
+        prr_bind(r, a[0], act);
+    } else if (hn == SYM_BlankSequence || hn == SYM_BlankNullSequence || hn == SYM_Optional
+               || hn == SYM_Repeated || hn == SYM_RepeatedNull || hn == SYM_Alternatives) {
+        r->fail = true;   /* argument positions no longer line up */
+    }
+}
+
+/* `x` with the rule's bindings substituted, unevaluated (caller owns). */
+static Expr* prr_subst(PrScope* s, const PrRuleRead* r, const Expr* x) {
+    Expr** rs = malloc((r->nb ? r->nb : 1) * sizeof(Expr*));
+    if (!rs) return NULL;
+    for (size_t i = 0; i < r->nb; i++) rs[i] = expr_copy(r->bind[i]);
+    Expr* held = pr_eval(s, mk2(SYM_ReplaceAll, mk1(SYM_Hold, expr_copy((Expr*)x)),
+                                expr_new_function(expr_new_symbol(SYM_List), rs, r->nb)));
+    free(rs);
+    Expr* out = NULL;
+    if (head_name(held) == SYM_Hold && held->data.function.arg_count == 1) {
+        out = held->data.function.args[0];
+        held->data.function.args[0] = NULL;
+    }
+    expr_free(held);
+    return out;
+}
+
+/* True when e calls a user definition one of whose rules carries a
+ * condition (a Condition or PatternTest in its pattern, or a right side
+ * r /; c).  Such a call evaluated with a symbolic variable takes whichever
+ * rule needs no condition: g[x_ /; x < 370] := 1; g[x_] := 2 makes g[x]
+ * the constant 2, and the estimator would see no feature at all. */
+static bool pr_pattern_conditional(const Expr* p) {
+    if (!p || p->type != EXPR_FUNCTION) return false;
+    const char* hn = head_name(p);
+    if (hn == SYM_Condition || hn == SYM_PatternTest) return true;
+    for (size_t i = 0; i < p->data.function.arg_count; i++)
+        if (pr_pattern_conditional(p->data.function.args[i])) return true;
+    return false;
+}
+
+static bool pr_has_conditional_defs(const Expr* e, int depth) {
+    if (!e || e->type != EXPR_FUNCTION || depth > 64) return false;
+    const Expr* h = e->data.function.head;
+    if (h && h->type == EXPR_SYMBOL) {
+        SymbolDef* def = symtab_lookup(h->data.symbol.name);
+        if (def && def->down_values && !def->builtin_func) {
+            int k = 0;
+            for (const Rule* ru = def->down_values; ru && k < PR_RULE_MAX; ru = ru->next, k++)
+                if (pr_pattern_conditional(ru->pattern)
+                    || (ru->replacement && head_name(ru->replacement) == SYM_Condition))
+                    return true;
+        }
+    } else if (pr_has_conditional_defs(h, depth + 1)) {
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pr_has_conditional_defs(e->data.function.args[i], depth + 1)) return true;
+    return false;
+}
+
+/* The body as the estimator reads it: evaluated, unless it calls a
+ * conditional user definition -- then held as written, so the samples
+ * evaluate it at numbers (where the conditions decide) and the rule reader
+ * (pr_collect_rule_conditions) sees the calls. */
+Expr* pr_eval_body(PrScope* s, const Expr* body) {
+    if (pr_has_conditional_defs(body, 0)) return expr_copy((Expr*)body);
+    return pr_eval(s, expr_copy((Expr*)body));
+}
+
+/* g /. rule (both owned), evaluated -- or, when g calls a conditional user
+ * definition, substituted under Hold so the call is not collapsed onto its
+ * unconditional rule (pr_eval_body). */
+static Expr* pr_replace_body(PrScope* s, Expr* g, Expr* rule) {
+    if (!pr_has_conditional_defs(g, 0)) return pr_eval(s, mk2(SYM_ReplaceAll, g, rule));
+    Expr* held = pr_eval(s, mk2(SYM_ReplaceAll, mk1(SYM_Hold, g), rule));
+    Expr* out = NULL;
+    if (head_name(held) == SYM_Hold && held->data.function.arg_count == 1) {
+        out = held->data.function.args[0];
+        held->data.function.args[0] = NULL;
+    }
+    expr_free(held);
+    return out;
+}
+
+/* g - h (borrowed), evaluated -- or left unevaluated when either calls a
+ * conditional user definition (pr_eval_body): prCj[x] - x would otherwise
+ * collapse to 2 - x and report a spurious intersection at 2. */
+Expr* pr_difference(PrScope* s, const Expr* g, const Expr* h) {
+    Expr* d = mk2(SYM_Plus, expr_copy((Expr*)g), mk2(SYM_Times, expr_new_integer(-1), expr_copy((Expr*)h)));
+    if (pr_has_conditional_defs(d, 0)) return d;
+    return pr_eval(s, d);
+}
+
+static int pr_rule_depth = 0;
+
+static void pr_collect_rule_conditions(PrScope* s, const Expr* e, EqList* L) {
+    const Expr* h = e->data.function.head;
+    if (!h || h->type != EXPR_SYMBOL || pr_rule_depth >= PR_RULE_DEPTH) return;
+    SymbolDef* def = symtab_lookup(h->data.symbol.name);
+    if (!def || !def->down_values || def->builtin_func) return;
+    size_t argc = e->data.function.arg_count;
+    pr_rule_depth++;
+    int nrule = 0;
+    for (const Rule* ru = def->down_values; ru && nrule < PR_RULE_MAX && !pr_expired(s);
+         ru = ru->next, nrule++) {
+        PrRuleRead r;
+        memset(&r, 0, sizeof r);
+        const Expr* lhs = ru->pattern;
+        while (lhs && lhs->type == EXPR_FUNCTION && lhs->data.function.arg_count >= 1
+               && (SYM_IS_HOLDPATTERN(head_name(lhs)) || head_name(lhs) == SYM_Condition)) {
+            if (head_name(lhs) == SYM_Condition && lhs->data.function.arg_count == 2)
+                prr_raw(&r, lhs->data.function.args[1]);
+            lhs = lhs->data.function.args[0];
+        }
+        if (!lhs || lhs->type != EXPR_FUNCTION || lhs->data.function.arg_count != argc
+            || !expr_eq(lhs->data.function.head, (Expr*)h)) { prr_free(&r); continue; }
+        for (size_t i = 0; i < argc && !r.fail; i++)
+            prr_bind(&r, lhs->data.function.args[i], e->data.function.args[i]);
+        const Expr* rhs = ru->replacement;
+        if (rhs && head_name(rhs) == SYM_Condition && rhs->data.function.arg_count == 2) {
+            prr_raw(&r, rhs->data.function.args[1]);
+            rhs = rhs->data.function.args[0];
+        }
+        if (r.fail) { prr_free(&r); continue; }
+        for (size_t i = 0; i < r.nr; i++) {
+            Expr* c = prr_subst(s, &r, r.raw[i]);
+            L->cur = PR_SRC_STEP;
+            pr_collect_condition(s, c, L);
+            expr_free(c);
+        }
+        for (size_t i = 0; i < r.nd; i++) {
+            L->cur = PR_SRC_STEP;
+            pr_collect_condition(s, r.done[i], L);
+        }
+        /* the right side's own boundaries, for a rule without conditions only:
+         * a conditional rule's right side holds only on its region, and its
+         * radicands and logarithms elsewhere are spurious (Log[x + 1] for
+         * x_?Positive has no boundary at -1); its switching points are its
+         * conditions, collected above */
+        bool conditional = r.nr > 0 || r.nd > 0 || rhs != ru->replacement;
+        if (rhs && !conditional) {
+            Expr* body = prr_subst(s, &r, rhs);
+            pr_collect_boundaries(s, body, L);
+            expr_free(body);
+        }
+        prr_free(&r);
+    }
+    pr_rule_depth--;
+}
+
 /* Domain boundaries, kinks and step points of g: radicands (the base of a
  * non-integer power), Log arguments, ArcSin/ArcCos arguments -+ 1, ArcCosh's
  * argument - 1, ArcTanh/ArcCoth arguments -+ 1, Abs / Max / Min kinks. */
@@ -547,6 +757,8 @@ static void pr_collect_boundaries(PrScope* s, const Expr* e, EqList* L) {
         eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(a[0]),
                                    mk2(SYM_Times, expr_new_integer(-1), expr_copy(a[1])))));
     }
+    else if (e->data.function.head && e->data.function.head->type == EXPR_SYMBOL)
+        pr_collect_rule_conditions(s, e, L);   /* a user definition left unevaluated */
     for (size_t i = 0; i < argc; i++) pr_collect_boundaries(s, a[i], L);
 }
 
@@ -1697,8 +1909,7 @@ void pr_scope_close(PrScope* s) {
  * windows already show their periods), or the difference is periodic. */
 static bool pr_intersections_1d(PrScope* s, const Expr* g, const Expr* h, double* lo, double* hi) {
     Expr* var = s->vars[0];
-    Expr* d = pr_eval(s, mk2(SYM_Plus, expr_copy((Expr*)g), mk2(SYM_Times, expr_new_integer(-1),
-                                                                 expr_copy((Expr*)h))));
+    Expr* d = pr_difference(s, g, h);
     bool ok = false;
     if (d && mentions(d, var) && pr_period(s, d, 0) == 0) {
         DVec feat = DV_INIT;
@@ -1731,7 +1942,7 @@ void plot_estimate_range_1d(Expr* body, Expr* var, double* lo, double* hi) {
     mth_msg_suppress_push();
     PrScope s;
     pr_scope_open(&s, &var, 1, PR_BUDGET_1D);
-    Expr* g = pr_eval(&s, expr_copy(body));
+    Expr* g = pr_eval_body(&s, body);
     if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
         size_t n = g->data.function.arg_count;
         double per = PR_BUDGET_1D / (double)n;
@@ -1833,16 +2044,15 @@ static void pr_section(PrScope* s, const Expr* g, size_t vi, double value, DVec*
     Expr* other = s->vars[1 - vi];
     Expr* var = s->vars[vi];
     Expr* val = (value == 0) ? expr_new_integer(0) : expr_new_real(value);
-    Expr* sec = pr_eval(s, mk2(SYM_ReplaceAll, expr_copy((Expr*)g), mk2(SYM_Rule, expr_copy(other), val)));
+    Expr* sec = pr_replace_body(s, expr_copy((Expr*)g), mk2(SYM_Rule, expr_copy(other), val));
     if (value == 0 && sec && !mentions(sec, var)) {
         /* the section through the origin is degenerate (Sin[x] E^(-y^2) is 0
          * along x = 0): one through other = 1 instead */
         expr_free(sec);
-        sec = pr_eval(s, mk2(SYM_ReplaceAll, expr_copy((Expr*)g),
-                             mk2(SYM_Rule, expr_copy(other), expr_new_integer(1))));
+        sec = pr_replace_body(s, expr_copy((Expr*)g), mk2(SYM_Rule, expr_copy(other), expr_new_integer(1)));
     }
     if (sec && vi == 1)
-        sec = pr_eval(s, mk2(SYM_ReplaceAll, sec, mk2(SYM_Rule, expr_copy(var), expr_copy(s->vars[0]))));
+        sec = pr_replace_body(s, sec, mk2(SYM_Rule, expr_copy(var), expr_copy(s->vars[0])));
     Expr* v0 = s->vars[0];
     if (sec && mentions(sec, v0)) {
         bool u = false;
@@ -2395,7 +2605,7 @@ void plot_estimate_range_2d(Expr* body, Expr* xv, Expr* yv, double r[4]) {
     PrScope s;
     Expr* vars[2] = { xv, yv };
     pr_scope_open(&s, vars, 2, PR_BUDGET_2D);
-    Expr* g = pr_eval(&s, expr_copy(body));
+    Expr* g = pr_eval_body(&s, body);
     if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
         size_t n = g->data.function.arg_count;
         double per = PR_BUDGET_2D / (double)n;

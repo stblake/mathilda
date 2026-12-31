@@ -594,3 +594,34 @@ Six windows change, each judged on a rendered plot: `Tanh[10 x]`
 reached), `ArcTan[x/1000]` likewise. No 2-D curvature source: Plot3D's windows
 are chosen per axis, and a peak of the surface's curvature has no per-axis
 meaning that the critical points and sections do not already carry.
+
+## 13. Functions defined by conditional rules (v0.7655)
+
+`g[x_ /; x < 370] := 1; g[x_] := 2` hid its jump: with a symbolic `x` no
+condition decides, so `g[x]` evaluated to the unconditional rule's `2`, a
+constant, and the estimator fell back to `{-10, 10}`. The same function spelled
+with `Piecewise` got `{330, 410}`.
+
+- **Held body.** `pr_eval_body` keeps the body unevaluated when it calls a user
+  definition with a condition in any rule (a `Condition` or `PatternTest` in the
+  pattern, or a right side `r /; c`). The samples evaluate it at numbers, where
+  the conditions decide; derivatives and `Solve` of the held call collapse to
+  the constant and are dropped as free of `x`. Sections (`pr_section`) and
+  differences of curves (`pr_difference`, used by `Intersections` and the
+  several-curve window) substitute or subtract under `Hold` for the same reason:
+  `g[x] - x` would otherwise become `2 - x` and report a false intersection at 2.
+- **Rule reader.** `pr_collect_boundaries` meets the unevaluated call and reads
+  the head's DownValues (`pr_collect_rule_conditions`, up to 16 rules, nesting
+  depth 3): each argument pattern is bound to the call's actual argument, and
+  every condition -- on an argument (`x_ /; c`, including chains `10 < x < 20`),
+  on the whole left side (`g[x_] /; c := r`), on the right side
+  (`g[x_] := r /; c`), or a sign test (`x_?Positive`, `Negative`, `NonNegative`,
+  `NonPositive`) -- has the bindings substituted and contributes its switching
+  points under the `PR_SRC_STEP` tag, exactly like a `Piecewise` condition, so
+  `Jumps` and the window treat both spellings alike. `g[x - 100]` gives 470. The
+  right side of an *unconditional* rule is walked too (its radicands and
+  logarithms); a conditional rule's right side is not, since it holds only on
+  its region (`Log[x + 1]` for `x_?Positive` has no boundary at -1).
+- Sequence patterns, `Optional`, `Alternatives` and `Repeated` arguments make
+  the positions not line up and the rule is skipped. Other `PatternTest` tests
+  (`IntegerQ`, a pure function) carry no switching point.

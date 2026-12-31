@@ -184,6 +184,11 @@ void  pr_scope_open(PrScope* s, Expr** vars, size_t nvar, double budget);
 void  pr_scope_close(PrScope* s);
 void  pr_unbind(PrScope* s);
 Expr* pr_eval(PrScope* s, Expr* call);
+/* The body as the estimator reads it: evaluated, or held as written when it
+ * calls a user definition whose rules carry conditions. */
+Expr* pr_eval_body(PrScope* s, const Expr* body);
+/* g - h, held likewise when either calls such a definition. */
+Expr* pr_difference(PrScope* s, const Expr* g, const Expr* h);
 Expr* pr_guarded(PrScope* s, Expr* call, double secs);
 bool  pr_mentions_any(PrScope* s, const Expr* e);
 

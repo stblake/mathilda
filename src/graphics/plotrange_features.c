@@ -523,7 +523,7 @@ static Expr* pr_call_1d(const char* head, Expr* res, Expr** var_out, Expr** g_ou
     if (!pr_call_vars(head, res, 1, &var)) return NULL;
     mth_msg_suppress_push();
     pr_scope_open(s, &var, 1, PR_BUDGET_1D);
-    *g_out = pr_eval(s, expr_copy(res->data.function.args[0]));
+    *g_out = pr_eval_body(s, res->data.function.args[0]);
     *var_out = var;
     return res;   /* non-NULL: proceed */
 }
@@ -711,8 +711,7 @@ Expr* builtin_pr_intersections(Expr* res) {
     if (el) {
         for (size_t i = 0; i < n; i++)
             for (size_t j = i + 1; j < n && pairs < PR_MAX_PAIRS_ROUTINE; j++, pairs++) {
-                Expr* d = pr_eval(&s, mk2(SYM_Plus, expr_copy(el[i]),
-                                          mk2(SYM_Times, expr_new_integer(-1), expr_copy(el[j]))));
+                Expr* d = pr_difference(&s, el[i], el[j]);
                 PrSet r;
                 r.pts = (DVec)DV_INIT;
                 r.infinite = false;

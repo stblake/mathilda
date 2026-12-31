@@ -686,6 +686,33 @@ void test_routine_jumps(void) {
                 "&& prNear[r[\"Points\"], {-2, -1, 0, 1, 2}]]");
 }
 
+/* Functions defined by rules with conditions: with a symbolic x the
+ * unconditional rule fires (prCj[x] is the constant 2), so the estimator
+ * holds the call and reads the conditions from the rules. */
+void test_conditional_definitions(void) {
+    define_near();
+    eval_real("prCj[x_ /; x < 370] := 1; prCj[x_] := 2; 0");
+    eval_real("prCr[x_] := 1 /; x > 50; prCr[x_] := 0; 0");
+    eval_real("prCl[x_] /; x < -30 := -1; prCl[x_] := 1; 0");
+    eval_real("prCc[x_ /; 10 < x < 20] := 1; prCc[x_] := 0; 0");
+    eval_real("prCk[x_ /; x^2 < 2] := 1 - x^2; prCk[x_] := -1; 0");
+    expect_contains("prCj[x]", 360, 380);                /* the jump at 370, as Piecewise */
+    expect_within("prCj[x]", 300, 450);
+    expect_true("prNear[" PR "Jumps[prCj[x], x], {370}]");
+    expect_true("prNear[" PR "Jumps[prCj[x - 100], x], {470}]");    /* the call's argument */
+    expect_true("prNear[" PR "Jumps[prCr[x], x], {50}]");          /* f[x_] := r /; c */
+    expect_true("prNear[" PR "Jumps[prCl[x], x], {-30}]");         /* f[x_] /; c := r */
+    expect_true("prNear[" PR "Jumps[prCc[x], x], {10, 20}]");      /* a chained condition */
+    expect_true("prNear[" PR "Jumps[prCk[x], x], {}]");            /* continuous at +-Sqrt[2] */
+    expect_contains("prCk[x]", -1.5, 1.5);
+    /* intersections: prCj[x] - x must not collapse to 2 - x (a false 2) */
+    expect_true("prNear[" PR "Intersections[{prCj[x], x}, x], {1}]");
+    /* 2-D: the same features as the UnitStep spelling, through the sections too */
+    expect_true(PR3 "Jumps[prCj[x^2 + y^2], {x, y}] === " PR3 "Jumps[UnitStep[x^2 + y^2 - 370], {x, y}]");
+    expect_true("Plot3D`EstimatePlotRange[prCj[x + y], x, y] === "
+                "Plot3D`EstimatePlotRange[UnitStep[x + y - 370], x, y]");
+}
+
 void test_routine_domain_boundaries(void) {
     define_near();
     expect_true("prNear[" PR "DomainBoundaries[Sqrt[x - 1], x], {1}]");
@@ -855,6 +882,7 @@ int main(void) {
     TEST(test_routine_inflections);
     TEST(test_routine_cusps);
     TEST(test_routine_jumps);
+    TEST(test_conditional_definitions);
     TEST(test_routine_domain_boundaries);
     TEST(test_routine_vertical_asymptotes);
     TEST(test_routine_holes);

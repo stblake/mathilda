@@ -100,7 +100,7 @@ static Expr* pr_call_2d(const char* head, Expr* res, PrPer2 fn, int kind, bool n
     mth_msg_suppress_push();
     PrScope s;
     pr_scope_open(&s, vars, 2, PR_BUDGET_2D);
-    Expr* g = pr_eval(&s, expr_copy(res->data.function.args[0]));
+    Expr* g = pr_eval_body(&s, res->data.function.args[0]);
     bool list = head_name(g) == SYM_List && g->data.function.arg_count > 0;
     size_t n = list ? g->data.function.arg_count : 1;
     Expr** outs = malloc(sizeof(Expr*) * n);

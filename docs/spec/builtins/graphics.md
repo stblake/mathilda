@@ -1298,7 +1298,7 @@ list of answers.
 | `Extrema[f, x]` | local extrema, corners included | `f` continuous, `f(x0)` strictly above or below both sides at two distances |
 | `InflectionPoints[f, x]` | sign changes of `f''` | `f` continuous; `f''` (at 40 digits) of opposite strict signs; `x^3` at 0 counts, `x^4` does not |
 | `Cusps[f, x]` | cusps and corners | `f` continuous, one-sided slopes differing by an amount that does not shrink with the distance; `x^(2/3)` at 0 in the real-root reading; a vertical tangent with one slope sign (`x^(1/3)`) and a domain end (`Sqrt[x]`) are not |
-| `Jumps[f, x]` | jump discontinuities | finite one-sided limits that differ (settled at `H/100`, `H/10^4`, not growing) |
+| `Jumps[f, x]` | jump discontinuities (also the switching points of user definitions with conditions, `g[x_ /; x < c] := ...`) | finite one-sided limits that differ (settled at `H/100`, `H/10^4`, not growing) |
 | `DomainBoundaries[f, x]` | ends of the real domain | real on one side, not real on the other (also at 40 digits) |
 | `VerticalAsymptotes[f, x]` | `abs(f) -> Infinity` on a side | `abs(f)` growing at `H`, `H/100`, `H/10^4` without decelerating (`Log[x]` at 0 counts) |
 | `Holes[f, x]` | removable singularities | not real at `x0` (also at 40 digits), one finite limit from both sides |
