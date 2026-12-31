@@ -1153,6 +1153,23 @@ static void test_compiled_zero_table(void) {
     free(s2); expr_free(r); expr_free(e);
 }
 
+/* While / For are rotated (B2b): the bottom test branches back with OP_JNZ,
+ * one jump an iteration; answers unchanged, including zero-trip loops and
+ * Break/Continue (Continue reaches the bottom test / For's step). */
+static void test_rotated_while(void) {
+    Expr* e = parse_expression(
+        "acWc = Compile[{{cr, _Real}, {ci, _Real}}, Module[{zr = 0., zi = 0., k = 0, t = 0.}, "
+        "While[zr zr + zi zi < 4. && k < 1000, t = zr zr - zi zi + cr; zi = 2. zr zi + ci; zr = t; k++]; k]]; "
+        "acWz = Compile[{{n, _Integer}}, Module[{k = 0}, While[k < n, k++]; k]]; "
+        "acWf = Compile[{{n, _Integer}}, Module[{s = 0}, For[j = 1, j <= n, j++, If[OddQ[j], Continue[]]; s += j]; s]]; "
+        "{acWc[-0.5, 0.1], acWc[0.5, 0.5], acWz[0], acWz[5], acWf[0], acWf[10]}");
+    Expr* r = evaluate(e);
+    char* s2 = expr_to_string_fullform(r);
+    ASSERT_MSG(strcmp(s2, "List[1000, 5, 0, 5, 0, 30]") == 0, "rotated While/For: %s", s2);
+    free(s2); expr_free(r); expr_free(e);
+    ac_run("Clear[acWc, acWz, acWf, j]");
+}
+
 /* A numloop loop stopped by a deadline leaves its variables part-way and ends
  * with the abort, as the interpreter (it bailed with nothing written, and the
  * interpreter's re-run aborted at once: s stayed 0). */
@@ -1229,6 +1246,7 @@ int main(void) {
     TEST(test_complex_loop_state);
     TEST(test_multi_iterator_table_compiled);
     TEST(test_compiled_zero_table);
+    TEST(test_rotated_while);
 
     printf("All auto-compile tests passed!\n");
     return 0;

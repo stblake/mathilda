@@ -1101,16 +1101,24 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             c->ok = false; return -1;
         }
         if (isfor) { Val s; if (!emit(c, A[0], &s)) return -1; free_if_tmp(c, s); }
-        size_t Lp = c->n;
-        Val t; if (!emit(c, isfor ? A[1] : A[0], &t)) return -1;
+        /* Rotated (B2b): the test is emitted twice, once as the entry guard
+         * and once at the bottom, where a true result branches back to the
+         * body (OP_JNZ) -- one jump per iteration instead of a JZ and a JMP.
+         * The test still runs exactly once per iteration, as the interpreter
+         * evaluates it; lowering it twice is only code. */
+        const Expr* test = isfor ? A[1] : A[0];
+        Val t; if (!emit(c, test, &t)) return -1;
         if (t.type != CT_BOOL) { c->ok = false; return -1; }
         size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)t.reg, 0, z); free_if_tmp(c, t);
+        size_t Lb = c->n;
         if (!loopctl_push(c, isfor ? A[3] : A[1])) return -1;
         Val bod; if (!emit(c, isfor ? A[3] : A[1], &bod)) { loopctl_pop(c, 0, 0); return -1; }
         free_if_tmp(c, bod);
-        size_t Lstep = isfor ? c->n : Lp;             /* Continue[]: For's step, While's test */
+        size_t Lstep = c->n;                          /* Continue[]: For's step, While's test */
         if (isfor) { Val ic; if (!emit(c, A[2], &ic)) { loopctl_pop(c, 0, 0); return -1; } free_if_tmp(c, ic); }
-        ins(c, OP_JMP, 0, 0, (uint32_t)Lp, z);
+        Val t2; if (!emit(c, test, &t2)) { loopctl_pop(c, 0, 0); return -1; }
+        if (t2.type != CT_BOOL) { loopctl_pop(c, 0, 0); c->ok = false; return -1; }
+        ins(c, OP_JNZ, 0, (uint32_t)t2.reg, (uint32_t)Lb, z); free_if_tmp(c, t2);
         loopctl_pop(c, Lstep, c->n);
         if (c->ok) c->code[jz].b = (uint32_t)c->n;
         int r0 = alloc_temp(c); Slot s0; s0.i = 0; ins(c, OP_CONST, (uint32_t)r0, 0, 0, s0);

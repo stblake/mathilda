@@ -1304,6 +1304,10 @@ vm_loop:
                 if (t_ == f_) { JUMPTO(c->b); }    /* ours: the fail branch */
             } NEXT();
             OP(JZ):  if (RA.i) NEXT(); JUMPTO(c->b);   /* branch if false */
+            /* branch if true: a rotated loop's back-edge, so it polls */
+            OP(JNZ): if (!RA.i) NEXT();
+                     if (c->b <= PC) VM_BACKEDGE_POLL();
+                     JUMPTO(c->b);
             /* Checked: this is Increment/Decrement's opcode as well as a loop
              * step (compile.c's Increment lowering), and `x = 2^63-1; x++` is a
              * perfectly ordinary thing to write. */

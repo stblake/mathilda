@@ -500,7 +500,7 @@ void ins_f(Ctx* c, uint16_t op, uint16_t flags,
      * that does not, and turns a wrong answer into a clean bail.  Control flow is
      * exempt: JMP/JZ/LOOP carry a jump target in `b`, not a register. */
     if (c->vector_mode && !is_tile_op(op)
-        && op != OP_JMP && op != OP_JZ && op != OP_LOOP) {
+        && op != OP_JMP && op != OP_JZ && op != OP_JNZ && op != OP_LOOP) {
         if (reg_is_tile((int)dst) || reg_is_tile((int)a) || reg_is_tile((int)b)) {
             c->ok = false;
             return;
