@@ -7,6 +7,7 @@
 #include "expr.h"
 #include "files.h"
 #include "parse.h"
+#include "notation.h"
 #include "print.h"
 #include "part.h"
 #include "eval.h"
@@ -77,7 +78,9 @@ void process_input(const char* input, int line_number) {
     }
 
     // Parse the (possibly hook-transformed) input
+    int reading = notation_set_reading(1);   /* typed input honours Notation */
     Expr* parsed = parse_expression(cooked_input);
+    notation_set_reading(reading);
     free(cooked_input);
     if (!parsed) {
         printf("Parse error\n\n");
@@ -1075,7 +1078,9 @@ static void pipe_eval_statement(Expr* parsed, int id, bool show_result, bool cel
  * consumes it, so it is recognised as the character just before the cursor. */
 static void pipe_process_input(const char* input, int id, bool cell) {
     if (!cell) {
+        int reading = notation_set_reading(1);
         Expr* parsed = parse_expression(input);
+        notation_set_reading(reading);
         if (!parsed) {
             pipe_emit_parse_error(input, id);
         } else {
@@ -1094,7 +1099,9 @@ static void pipe_process_input(const char* input, int id, bool cell) {
     const char* p = input;
     while (!failed) {
         const char* start = p;
+        int reading = notation_set_reading(1);
         Expr* e = parse_next_expression(&p);
+        notation_set_reading(reading);
         if (!e) {
             /* NULL is both end of input and a syntax error: anything but blanks
              * and comments left over is the error. */
@@ -1327,7 +1334,11 @@ static int run_script_file(const char* path) {
     const char* ptr = buffer;
     while (*ptr != '\0') {
         const char* stmt_start = ptr;
+        /* A script is typed input: it honours Notation (a declaration made
+         * by one statement governs the statements after it). */
+        int reading = notation_set_reading(1);
         Expr* parsed = parse_next_expression(&ptr);
+        notation_set_reading(reading);
         if (!parsed) {
             /* parse_next_expression returns NULL both at end of input and on
              * a syntax error. Trailing whitespace or comments are a normal

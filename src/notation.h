@@ -18,6 +18,14 @@ typedef struct NotationRule {
 } NotationRule;
 
 extern NotationRule* notation_rules;
+/* Reading switch (see notation.c): only user-facing readers turn it on,
+ * around the parse alone. Returns the previous state for restoring. */
+int notation_set_reading(int on);
+int notation_is_reading(void);
+/* The declarations the parser may honour now: notation_rules while a
+ * user-facing reader is parsing, else NULL. Readers use this, never
+ * notation_rules directly; printing uses notation_rules / notation_writer. */
+const NotationRule* notation_read_rules(void);
 Expr* notation_ranges(Expr* call, const char* head, bool display);
 bool notation_grid_output(void);
 const char* notation_binary(const char* token);

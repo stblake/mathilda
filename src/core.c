@@ -6710,7 +6710,9 @@ Expr* builtin_syntaxq(Expr* res) {
         }
     }
     int prev_quiet = parse_set_quiet(1);     /* a question, not an error */
+    int reading = notation_set_reading(1);   /* read as ToExpression reads */
     Expr* stmts = parse_statement_sequence(a0->data.string, 1, NULL);
+    notation_set_reading(reading);
     parse_set_quiet(prev_quiet);
     if (!stmts) return expr_new_symbol(SYM_False);
     expr_free(stmts);
@@ -6749,7 +6751,9 @@ Expr* builtin_toexpression(Expr* res) {
             box_form = form;
     } else if (argc == 1 && lb_is_box(input)) box_form = SYM_StandardForm;
     if (box_form) {
+        int reading = notation_set_reading(1);
         Expr* e = lb_read_boxes(input, box_form, true);
+        notation_set_reading(reading);
         if (e) return argc == 3
             ? expr_new_function(expr_copy(res->data.function.args[2]), &e, 1) : e;
         if (lb_is_box(input)) {
@@ -6808,8 +6812,13 @@ Expr* builtin_toexpression(Expr* res) {
     if (argc < 3) {
         ToExprEval st = { expr_new_symbol(SYM_Null) };
         int prev_q = parse_set_quiet(1);
+        /* ToExpression is a user-facing reader: it honours Notation while
+         * reading (parse_statement_each switches it off around each
+         * statement's evaluation). */
+        int reading = notation_set_reading(1);
         int rc = parse_statement_each(input->data.string, line_statements, &err_pos,
                                       toexpr_eval_one, &st);
+        notation_set_reading(reading);
         parse_set_quiet(prev_q);
         if (rc == 0) {
             expr_free(st.last);
@@ -6822,8 +6831,10 @@ Expr* builtin_toexpression(Expr* res) {
     }
 
     int prev_quiet = parse_set_quiet(1);     /* ToExpression::sntx reports it */
+    int reading = notation_set_reading(1);
     Expr* stmts = parse_statement_sequence(input->data.string, line_statements,
                                            &err_pos);
+    notation_set_reading(reading);
     parse_set_quiet(prev_quiet);
     if (stmts) parse_materialize_user_symbols(stmts);
     if (!stmts) {

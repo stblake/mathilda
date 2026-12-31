@@ -389,7 +389,7 @@ static bool rectangular_grid(const Expr* grid) {
 
 /* Also used before spaces inside the brackets have been removed. */
 static bool bracketed_grid(Expr** v, size_t n) {
-    if (!notation_rules || n < 3 || !token(v[0],"[") || !notation_reader("[")) return false;
+    if (!notation_read_rules() || n < 3 || !token(v[0],"[") || !notation_reader("[")) return false;
     size_t i = 1;
     while (i < n && row_space(v[i])) i++;
     if (i == n || !head_is(v[i],SYM_GridBox)) return false;
@@ -486,7 +486,7 @@ static Expr* read_infix(RowReader* r, int limit) {
         if (!other) { expr_free(left); return NULL; }
         if (token(tok, "-")) other = negative(other);
         const char* ordered = NULL;
-        if (notation_rules && (implicit || row_space(tok) || token(tok,".")))
+        if (notation_read_rules() && (implicit || row_space(tok) || token(tok,".")))
             ordered = notation_binary(token(tok,".") ? "." : " ");
         if (ordered) left = TREE(ordered,left,other);
         else if (token(tok,"@")) left = expr_new_function(left,&other,1);
@@ -669,7 +669,7 @@ static Expr* read_row(Expr** v, size_t n, ReadMode mode, bool* callable) {
     if (!n) return NULL;
     Expr* last = v[n-1];
     if (n == 1) return read_operand(v[0],mode,callable);
-    if (notation_rules && v[0]->type == EXPR_STRING) {
+    if (notation_read_rules() && v[0]->type == EXPR_STRING) {
         const NotationRule* r = notation_reader(v[0]->data.string);
         if (r && r->kind == NOTATION_PREFIX && n == 2) {
             Expr* arg = read_box(last,mode);
@@ -684,7 +684,7 @@ static Expr* read_row(Expr** v, size_t n, ReadMode mode, bool* callable) {
                 return application(expr_new_symbol(r->head),NULL,v+1,n-2,mode);
         }
     }
-    if (notation_rules && n == 3 && v[1]->type == EXPR_STRING) {
+    if (notation_read_rules() && n == 3 && v[1]->type == EXPR_STRING) {
         const NotationRule* r = notation_reader(v[1]->data.string);
         if (r && r->kind == NOTATION_INFIX) {
             Expr* x = read_box(v[0],mode);
@@ -1319,7 +1319,7 @@ static Expr* read_operand(Expr* b, ReadMode mode, bool* callable) {
 static Expr* read_one(Expr* b, ReadMode mode, bool* callable) {
     MTH_STACK_CHECK();
     if (b->type == EXPR_FUNCTION)
-        for (const NotationRule* r = notation_rules; r; r = r->next)
+        for (const NotationRule* r = notation_read_rules(); r; r = r->next)
             if (r->read && r->kind == NOTATION_COORDINATE && expr_eq(b,r->visual))
                 return notation_coordinate(r);
     if (b->type == EXPR_STRING) {
@@ -1511,7 +1511,7 @@ static Expr* read_one(Expr* b, ReadMode mode, bool* callable) {
     if (h == SYM_FractionBox && n == 2) return quotient(x,y);
     if (h == SYM_RadicalBox && n == 2) return TREE(SYM_Power,x,quotient(expr_new_integer(1),y));
     if (h == SYM_SuperscriptBox) {
-        const char* script = notation_rules && a[1]->type == EXPR_STRING ? notation_script(y) : NULL;
+        const char* script = notation_read_rules() && a[1]->type == EXPR_STRING ? notation_script(y) : NULL;
         if (script && token(a[1],y->data.symbol.name)) {
             expr_free(y);
             return TREE(script,x);

@@ -2011,7 +2011,7 @@ static Expr* parse_primary(ParserState* s) {
                 Expr* argv[1] = { name };
                 return expr_new_function(expr_new_symbol(SYM_Get), argv, 1);
             }
-            if (notation_rules && s->pos[1] != '|' && s->pos[1] != '>') {
+            if (notation_read_rules() && s->pos[1] != '|' && s->pos[1] != '>') {
                 const NotationRule* r = notation_reader("<");
                 if (r) return notation_delimited(s,r,'>');
             }
@@ -2025,7 +2025,7 @@ static Expr* parse_primary(ParserState* s) {
          * an already-parsed head. */
         case '[': return NULL;
         case '(': {
-            const NotationRule* r = notation_rules ? notation_reader("(") : NULL;
+            const NotationRule* r = notation_read_rules() ? notation_reader("(") : NULL;
             if (r) return notation_delimited(s,r,')');
             s->pos++;
             s->bracket_depth++;
@@ -2221,7 +2221,7 @@ static const NotationRule* del_rule(const char* p, size_t* length) {
 /* A declared atom consumes a complete spelling, without lookup or
  * evaluation. Use the normal named-character decoder for either marker. */
 static const NotationRule* coordinate_at(const char* p, size_t* length) {
-    for (const NotationRule* r = notation_rules; r; r = r->next) {
+    for (const NotationRule* r = notation_read_rules(); r; r = r->next) {
         if (!r->read || r->kind != NOTATION_COORDINATE) continue;
         const char* a = r->token;
         const char* q = p;
@@ -2386,7 +2386,7 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
      * prefix and is also left alone. */
     if (*s->pos == ']' || *s->pos == '}' || *s->pos == ')' || *s->pos == ',' ||
         *s->pos == '*' || *s->pos == '/' || *s->pos == '^' || *s->pos == '=' ||
-        (*s->pos == '<' && s->pos[1] != '|' && s->pos[1] != '<' && !notation_rules) || /* '<|' association, '<<' Get */
+        (*s->pos == '<' && s->pos[1] != '|' && s->pos[1] != '<' && !notation_read_rules()) || /* '<|' association, '<<' Get */
         *s->pos == '>' || *s->pos == '|' || *s->pos == '&' ||
         *s->pos == ':' || *s->pos == '@' ||
         (*s->pos == ';' && s->pos[1] != ';')) return NULL;
@@ -2408,7 +2408,7 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
      * Plus is associative so `(a + b) + c` and `a + b + c` mean the same thing. Chaining changes
      * MEANING, so comparisons need the provenance tracked rather than guessed. */
     size_t consumed = 0;
-    const NotationRule* atom = notation_rules ? coordinate_at(s->pos,&consumed) : NULL;
+    const NotationRule* atom = notation_read_rules() ? coordinate_at(s->pos,&consumed) : NULL;
     if (atom) {
         s->saw_newline = 0;
         s->pos += consumed;
@@ -2513,7 +2513,7 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
         const U8CharInfo* ci = src_special(s->pos, &n);
         s->pos += n;
         const NotationRule* notation = NULL;
-        if (notation_rules && !strcmp(ci->head,"Del")) {
+        if (notation_read_rules() && !strcmp(ci->head,"Del")) {
             skip_whitespace(s);
             notation = del_rule(s->pos, &n);
             s->pos += n;
@@ -2540,14 +2540,14 @@ infix_loop:
         if (s->line_statements && s->bracket_depth == 0 && s->saw_newline) break;
         if (s->angle_depth && s->bracket_depth == s->angle_depth && *s->pos == '>') break;
         OperatorDef op_def = get_operator(s->pos);
-        if (notation_rules && op_def.type == OP_NAMED_INFIX) {
+        if (notation_read_rules() && op_def.type == OP_NAMED_INFIX) {
             const char* mapped = notation_infix(op_def.head_name);
             if (mapped != op_def.head_name) {
                 op_def.head_name = mapped;
                 op_def.flat = 0;
             }
         }
-        bool juxtaposed = notation_rules && coordinate_at(s->pos,&consumed);
+        bool juxtaposed = notation_read_rules() && coordinate_at(s->pos,&consumed);
         if (s->angles && op_def.type == OP_LESS) {
             const Angle* a = angle_at(s);
             juxtaposed = a && a->product;
@@ -2565,7 +2565,7 @@ infix_loop:
         // (an association literal `<|...|>` and a `<<file` Get begin with `<`,
         // which is not a can_start_primary char, so admit them explicitly).
         if (juxtaposed ||
-            (op_def.type == OP_NONE && (can_start_primary(s->pos) || (notation_rules && declared_prefix(s)) || strncmp(s->pos, "<|", 2) == 0 ||
+            (op_def.type == OP_NONE && (can_start_primary(s->pos) || (notation_read_rules() && declared_prefix(s)) || strncmp(s->pos, "<|", 2) == 0 ||
                                        strncmp(s->pos, "<<", 2) == 0))) {
             // A top-level newline terminates the statement rather than acting as
             // implicit multiplication: in a file `a\nb` is two statements (as in
@@ -2852,13 +2852,13 @@ infix_loop:
         /* A script declaration matches only a bare letter. Grouping the
          * exponent explicitly, as in x^(T), preserves ordinary Power. */
         const char* script_start = NULL;
-        if (notation_rules && op_def.type == OP_POWER) {
+        if (notation_read_rules() && op_def.type == OP_POWER) {
             skip_whitespace(s);
             script_start = s->pos;
         }
         /* A spaced quotient such as d / dx is ordinary division, even
          * with the fused alias dx active. Keep denominator powers intact. */
-        if (notation_rules && op_def.type == OP_DIVIDE && left->type == EXPR_SYMBOL) {
+        if (notation_read_rules() && op_def.type == OP_DIVIDE && left->type == EXPR_SYMBOL) {
             ParserState peek = *s;
             skip_whitespace(&peek);
             const NotationRule* d = coordinate_at(peek.pos,&consumed);
@@ -2886,7 +2886,7 @@ infix_loop:
         const char* script = script_start && right->type == EXPR_SYMBOL &&
                              *script_start == right->data.symbol.name[0]
                            ? notation_script(right) : NULL;
-        if (notation_rules && ((op_def.type == OP_TIMES && !op_def.len) || op_def.type == OP_DOT)) {
+        if (notation_read_rules() && ((op_def.type == OP_TIMES && !op_def.len) || op_def.type == OP_DOT)) {
             const char* head = notation_binary(op_def.type == OP_DOT ? "." : " ");
             if (head) op_def.head_name = head;
         }
@@ -3181,7 +3181,7 @@ static void index_angles(ParserState* s, int min_prec, bool first_only) {
  * The statement reader indexes only up to the separator. Look ahead
  * without parsing or evaluating the next statement under the old context. */
 static bool starts_angle_operand(const char* p) {
-    if (!notation_rules || !notation_reader("<") || p[1] == '=' || p[1] == '>' ||
+    if (!notation_read_rules() || !notation_reader("<") || p[1] == '=' || p[1] == '>' ||
         (p[1] == '-' && p[2] == '>')) return false;
     ParserState peek = {.input=p, .pos=p};
     index_angles(&peek, 101, true);
@@ -3191,7 +3191,7 @@ static bool starts_angle_operand(const char* p) {
 }
 
 static Expr* parse_root(ParserState* s, int min_prec) {
-    if (!notation_rules || !notation_reader("<")) return parse_expression_prec(s,min_prec);
+    if (!notation_read_rules() || !notation_reader("<")) return parse_expression_prec(s,min_prec);
     index_angles(s, min_prec, false);
     Expr* e = parse_expression_prec(s,min_prec);
     free(s->angles);
@@ -3382,7 +3382,7 @@ int parse_statement_each(const char* input, int line_statements, const char** er
                 ok = *p == '\0';
             }
             if (!ok) {
-                if (err_pos) *err_pos = !stmt && notation_rules ? st.pos : p;
+                if (err_pos) *err_pos = !stmt && notation_read_rules() ? st.pos : p;
                 expr_free(stmt);
                 return 0;
             }
@@ -3391,10 +3391,21 @@ int parse_statement_each(const char* input, int line_statements, const char** er
         /* The statement is handed over before the next is parsed, so a caller
          * that evaluates it (ToExpression) lets Begin[...] / BeginPackage[...]
          * govern the symbols of the statements after it. */
-        if (!fn(stmt, ctx)) return 2;
+        /* Notation governs reading only: the statement is evaluated with it
+         * off, so a Get/Needs it triggers reads plain syntax; the next
+         * statement is read with the caller's setting again. */
+        int reading = notation_set_reading(0);
+        int keep = fn(stmt, ctx);
+        notation_set_reading(reading);
+        if (!keep) return 2;
     }
     /* No statement at all (empty, blank or comment-only input) is Null. */
-    if (!any && !fn(expr_new_symbol(SYM_Null), ctx)) return 2;
+    if (!any) {
+        int reading = notation_set_reading(0);
+        int keep = fn(expr_new_symbol(SYM_Null), ctx);
+        notation_set_reading(reading);
+        if (!keep) return 2;
+    }
     return 1;
 }
 

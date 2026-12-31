@@ -7,6 +7,7 @@
 #include "symtab.h"
 #include "sym_names.h"
 #include "message.h"
+#include "core.h"
 #include "print.h"
 #include "list/list_common.h"
 #include "checked_alloc.h"
@@ -15,6 +16,30 @@
 #include <stdio.h>
 
 NotationRule* notation_rules;
+
+/* Notation is a property of TYPED input, not of the parser. Declarations are
+ * honoured only while a user-facing reader has switched them on (the REPL and
+ * Dialog line readers, -file scripts, the NDJSON pipe, ToExpression,
+ * MakeExpression); every other parse -- library .m files loaded lazily by
+ * Get/Needs, a user's own Get, and every C-side parse_expression that builds
+ * internal rules -- reads plain syntax. Off by default, so a new parse site is
+ * safe without doing anything. A reader brackets only the PARSE (never the
+ * evaluation of what it read) with notation_set_reading(1) ... (prev), so a
+ * load triggered while evaluating always sees it off; the flag is also
+ * registered with the TimeConstrained unwind registry (notation_init). */
+static int g_notation_reading;
+
+int notation_set_reading(int on) {
+    int prev = g_notation_reading;
+    g_notation_reading = on != 0;
+    return prev;
+}
+
+int notation_is_reading(void) { return g_notation_reading; }
+
+const NotationRule* notation_read_rules(void) {
+    return g_notation_reading ? notation_rules : NULL;
+}
 
 static void release_rule(NotationRule* r) {
     expr_free(r->declaration);
@@ -61,6 +86,7 @@ void notation_restore(NotationRule* saved) {
 }
 
 const NotationRule* notation_reader(const char* token) {
+    if (!g_notation_reading) return NULL;
     for (NotationRule* r = notation_rules; r; r = r->next)
         if (r->read && !strcmp(r->token,token)) return r;
     return NULL;
@@ -84,6 +110,7 @@ const char* notation_script(const Expr* exponent) {
 }
 
 const char* notation_infix(const char* head) {
+    if (!g_notation_reading) return head;
     for (NotationRule* r = notation_rules; r; r = r->next)
         if (r->read && r->kind == NOTATION_INFIX && !strcmp(r->operator_head,head))
             return r->head;
@@ -284,8 +311,12 @@ static Expr* change_notation(Expr* call) {
             }
             link = &old->next;
         }
-        if (changed) eval_clock_bump();
-        return expr_new_symbol(changed ? SYM_Null : SYM_DollarFailed);
+        if (!changed) {
+            mth_message(name,"notdef","No matching declaration is in effect; nothing was removed.");
+            return expr_new_symbol(SYM_DollarFailed);
+        }
+        eval_clock_bump();
+        return expr_new_symbol(SYM_Null);
     }
     if (rule.kind == NOTATION_COORDINATE && rule.read) {
         SymbolDef* def = symtab_lookup(rule.token);
@@ -469,6 +500,10 @@ void notation_init(void) {
         "RemoveInfixNotation[token, head] restores the original named infix character."
     };
     notation_clear();
+    /* A parse can be abandoned by the stack guard (General::stack resumes the
+     * innermost recovery frame) or a TimeConstrained unwind: either restores
+     * the reading switch through the registry instead of leaving it on. */
+    tc_register_unwind_counter(&g_notation_reading);
     for (size_t i = 0; i < sizeof names/sizeof names[0]; i++) {
         symtab_add_builtin(names[i],change_notation);
         symtab_set_docstring(names[i],docs[i]);

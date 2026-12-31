@@ -68,6 +68,7 @@ Each category lives in [`docs/spec/builtins/`](docs/spec/builtins/):
 | Image processing (`Image`, `ImageQ`, `ImageDimensions`, `ImageChannels`, `ImageType`, `ImageData`) — the raster representation and its accessors | [`builtins/image-processing.md`](docs/spec/builtins/image-processing.md) |
 | Experimental context (`` Experimental`FeynCalc`DiracTr ``) — native C kernels matching a reference Wolfram-language definition exactly | [`builtins/experimental.md`](docs/spec/builtins/experimental.md) |
 | Formal verification (`LeanForm`, `Certify`, `ProofObject`, `Refute`, `Conjecture`, `LeanVerify`, `$LeanExecutable`, `$LeanProject`, `$LeanVersion`, `` Lean`Internal`Oracle ``) — Lean 4 certificates for Mathilda's results, judged by the Lean kernel, and the Lean-side tactics in `lean/` | [`builtins/formal-verification.md`](docs/spec/builtins/formal-verification.md) |
+| Notation declarations (`Notation`, `RemoveNotation`, `InfixNotation`, `RemoveInfixNotation`) — honoured by typed input (REPL, `-file`, pipe, `ToExpression`, `MakeExpression`) only | [`builtins/notation.md`](docs/spec/builtins/notation.md) |
 
 ## Changelog
 

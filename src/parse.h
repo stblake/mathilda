@@ -16,6 +16,9 @@
  * Memory: Caller must free result with expr_free()
  */
 Expr* parse_expression(const char* input);
+/* Notation declarations (Notation, InfixNotation) are honoured by every parse
+ * entry point here only while a user-facing reader has switched them on with
+ * notation_set_reading (notation.h); by default they read plain syntax. */
 
 /*
  * Source spans for structural (bottom-up) selection in the notebook.
@@ -75,7 +78,8 @@ Expr* parse_statement_sequence(const char* input, int line_statements,
  * (which takes ownership) as soon as it is parsed and before the next is read;
  * `fn` returns 0 to stop.  Returns 1 when the input was read to the end, 0 on a
  * syntax error (with *err_pos set, the earlier statements already handed over),
- * 2 when `fn` stopped it. */
+ * 2 when `fn` stopped it.  `fn` runs with notation reading switched off (see
+ * notation_set_reading); each statement is read with the caller's setting. */
 typedef int (*ParseStatementFn)(Expr* stmt, void* ctx);
 int parse_statement_each(const char* input, int line_statements, const char** err_pos,
                          ParseStatementFn fn, void* ctx);

@@ -840,23 +840,43 @@ static void render_notation(LBuf* b, const NotationRule* rule, const Expr* e, in
         lb_cat(b,angle ? "\\right\\rangle" : "\\right)");
         return;
     }
+    size_t n = e->data.function.arg_count;
+    if (rule->kind == NOTATION_COORDINATE) {     /* a declared atom: its spelling */
+        render_box_token(b,rule->token);
+        return;
+    }
+    /* notation_writer admits a one-argument superscript and prefix and a
+     * two-argument infix/neighbour; any other shape is not this notation's. */
     bool prefix = rule->kind == NOTATION_PREFIX;
-    int p = prefix ? PREC_MUL + 1 : rule->precedence > 3500 ? PREC_MUL : PREC_ADD;
+    bool script = rule->kind == NOTATION_SUPERSCRIPT;
+    if (n < 1 || (!prefix && !script && n < 2)) return;
+    /* The operands' rendering may run user formatting that removes this
+     * declaration, freeing `rule`: read the token first and keep the
+     * declaration tree (which owns the token's text) alive, as print.c does. */
+    const char* token = rule->token;
+    Expr* hold = expr_copy(rule->declaration);
+    int p = prefix ? PREC_MUL + 1 : script ? PREC_POW : rule->precedence > 3500 ? PREC_MUL : PREC_ADD;
     if (ctx_prec > p) lb_cat(b,"\\left(");
     if (prefix) {
         lb_cat(b,"\\nabla ");
-        if (!strcmp(rule->token,"∇·")) lb_cat(b,"\\cdot ");
-        else if (!strcmp(rule->token,"∇×")) lb_cat(b,"\\times ");
-        else if (!strcmp(rule->token,"∇²")) lb_cat(b,"^{2}");
+        if (!strcmp(token,"∇·")) lb_cat(b,"\\cdot ");
+        else if (!strcmp(token,"∇×")) lb_cat(b,"\\times ");
+        else if (!strcmp(token,"∇²")) lb_cat(b,"^{2}");
         to_latex_prec(b,a[0],p);
+    } else if (script) {
+        to_latex_prec(b,a[0],p + 1);
+        lb_cat(b,"^{");
+        render_box_token(b,token);
+        lb_cat(b,"}");
     } else {
         to_latex_prec(b,a[0],p);
         lb_cat(b,"\\mathbin{");
-        render_box_token(b,rule->token);
+        render_box_token(b,token);
         lb_cat(b,"}");
         to_latex_prec(b,a[1],p+1);
     }
     if (ctx_prec > p) lb_cat(b,"\\right)");
+    expr_free(hold);
 }
 
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {

@@ -17,6 +17,14 @@ extern char* expr_to_string(struct Expr*);
 extern char* expr_to_string_fullform(struct Expr*);
 extern void expr_free(struct Expr*);
 
+/* The reader the input helpers below (assert_eval_eq, assert_eval_leak_free,
+ * ...) parse a test's input with. A suite that tests typed-input behaviour --
+ * Notation declarations are honoured only by user-facing readers -- defines
+ * TEST_PARSE to its own reader before including this header. */
+#ifndef TEST_PARSE
+#define TEST_PARSE parse_expression
+#endif
+
 /* Load the src/internal/init.m bootstrap (deriv.m rules, CRC integral tables) the
  * way the REPL / -file mode does, so DSolve / Integrate tests exercise the same
  * environment as production.  Without it the suite tests a non-production DSolve
@@ -74,7 +82,7 @@ static inline void test_stderr_restore(int saved) {
 }
 
 static inline void assert_eval_eq(const char* input, const char* expected, int is_fullform) {
-    struct Expr* parsed = parse_expression(input);
+    struct Expr* parsed = TEST_PARSE(input);
     if (!parsed) { fprintf(stderr, "FAIL: does not parse: %s\n", input); abort(); }
     struct Expr* evaluated = evaluate(parsed);
     expr_free(parsed);
@@ -116,7 +124,7 @@ void cf_unwind_to(int depth);
 void mth_message_list_reset(void);
 static inline int64_t test_eval_live_delta(const char* input, int reps) {
     mth_message_list_reset();
-    struct Expr* p = parse_expression(input);
+    struct Expr* p = TEST_PARSE(input);
     expr_free(evaluate(p));
     expr_free(p);
     mth_message_list_reset();
@@ -125,7 +133,7 @@ static inline int64_t test_eval_live_delta(const char* input, int reps) {
     int64_t before = g_mth_mem_live;
     for (int i = 0; i < reps; i++) {
         mth_message_list_reset();
-        p = parse_expression(input);
+        p = TEST_PARSE(input);
         expr_free(evaluate(p));
         expr_free(p);
     }
@@ -141,13 +149,13 @@ static inline int64_t test_eval_live_delta(const char* input, int reps) {
  * bounded caches make the byte count of assert_eval_leak_free churn, this
  * still catches the per-call symbol-table growth that caches cannot explain. */
 static inline void assert_symbols_stable(const char* input, int reps) {
-    struct Expr* p = parse_expression(input);
+    struct Expr* p = TEST_PARSE(input);
     expr_free(evaluate(p));
     expr_free(p);
     struct Expr* q = parse_expression("Length[Names[\"*`*\"]] + Length[Names[\"*\"]]");
     struct Expr* n0 = evaluate(q);
     for (int i = 0; i < reps; i++) {
-        p = parse_expression(input);
+        p = TEST_PARSE(input);
         expr_free(evaluate(p));
         expr_free(p);
     }
@@ -170,7 +178,7 @@ static inline void assert_symbols_stable(const char* input, int reps) {
  * random under load (hrep_tests, Linux CI, 2026-12-08).  A leak is per-call
  * temporaries that are never reclaimed; those are what this counts. */
 static inline void assert_temporaries_stable(const char* input, int reps) {
-    struct Expr* p = parse_expression(input);
+    struct Expr* p = TEST_PARSE(input);
     expr_free(evaluate(p));
     expr_free(p);
     struct Expr* q = parse_expression(
@@ -178,7 +186,7 @@ static inline void assert_temporaries_stable(const char* input, int reps) {
         "StringMatchQ[#, RegularExpression[\".*\\\\$[0-9]+\"]] &]]");
     struct Expr* n0 = evaluate(q);
     for (int i = 0; i < reps; i++) {
-        p = parse_expression(input);
+        p = TEST_PARSE(input);
         expr_free(evaluate(p));
         expr_free(p);
     }
@@ -215,7 +223,7 @@ static inline void assert_eval_leak_free(const char* input) {
  * with* the expected prefix. Useful for arbitrary-precision outputs whose
  * low-order digits depend on exact bit-level rounding. */
 static inline void assert_eval_startswith(const char* input, const char* prefix) {
-    struct Expr* parsed = parse_expression(input);
+    struct Expr* parsed = TEST_PARSE(input);
     if (!parsed) { fprintf(stderr, "FAIL: does not parse: %s\n", input); abort(); }
     struct Expr* evaluated = evaluate(parsed);
     expr_free(parsed);

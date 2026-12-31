@@ -8,6 +8,31 @@
 #include "print.h"
 #include "print_latex.h"
 #include "symtab.h"
+#include "notation.h"
+
+/* This suite's inputs are TYPED input: Notation declarations are honoured only
+ * by user-facing readers (the REPL, -file, the pipe, ToExpression,
+ * MakeExpression), so the suite reads each input the way the REPL does --
+ * notation on for the parse alone, off while what it read is evaluated. */
+static Expr* typed_parse(const char* s) {
+    int reading = notation_set_reading(1);
+    Expr* e = parse_expression(s);
+    notation_set_reading(reading);
+    return e;
+}
+static Expr* typed_next(const char** s) {
+    int reading = notation_set_reading(1);
+    Expr* e = parse_next_expression(s);
+    notation_set_reading(reading);
+    return e;
+}
+static Expr* typed_sequence(const char* s, int line_statements, const char** err) {
+    int reading = notation_set_reading(1);
+    Expr* e = parse_statement_sequence(s, line_statements, err);
+    notation_set_reading(reading);
+    return e;
+}
+#define TEST_PARSE typed_parse
 #include "test_utils.h"
 
 static void layout(void) {
@@ -402,7 +427,7 @@ static void numeric_display(void) {
 }
 
 static void assert_screen(const char* source, const char* expected) {
-    Expr* e = parse_expression(source);
+    Expr* e = typed_parse(source);
     ASSERT(e != NULL);
     char* tex = expr_to_latex(e);
     ASSERT_STR_EQ(expected,tex);
@@ -1019,9 +1044,9 @@ static void declared_notation(void) {
     assert_eval_eq("ToExpression[\"a=1; <x,y>\",InputForm] === nv[x,y]","True",0);
     assert_eval_eq("Clear[a]","Null",0);
     const char* stream = "a=1; <x,y>";
-    Expr* first = parse_next_expression(&stream);
-    Expr* second = parse_next_expression(&stream);
-    Expr* expected = parse_expression("nv[x,y]");
+    Expr* first = typed_next(&stream);
+    Expr* second = typed_next(&stream);
+    Expr* expected = typed_parse("nv[x,y]");
     ASSERT(first && second && expected && expr_eq(second,expected));
     expr_free(first); expr_free(second); expr_free(expected);
     assert_eval_eq("3<a,b>+c === 3*nv[a,b]+c", "True", 0);
@@ -1041,7 +1066,7 @@ static void declared_notation(void) {
     assert_eval_eq("Quiet[ToExpression[\"x<a\\n,b>\"]]","$Failed",0);
     const char* bad = "f[<1,2>,<3,,4>]";
     const char* error = NULL;
-    ASSERT(parse_statement_sequence(bad,1,&error) == NULL);
+    ASSERT(typed_sequence(bad,1,&error) == NULL);
     ASSERT(error == strstr(bad,",,") + 1);
     assert_eval_eq("nv[x>y,z]","<(x > y), z>",0);
     assert_eval_eq("nv[1,2]","<1, 2>",0);
@@ -1121,9 +1146,81 @@ static void declared_notation(void) {
     assert_eval_eq("nv[1,2]","nv[1, 2]",0);
 }
 
+/* Declarations are honoured only by user-facing readers. A library file loaded
+ * lazily while evaluating (RSolve's, FourierTransform's), a C-side
+ * parse_expression building internal rules, and a user's own Get all read plain
+ * syntax; a lazy load under a declaration once stored its definitions garbled,
+ * and they stayed broken after RemoveNotation. Runs FIRST, so those packages
+ * load here, under every kind of declaration. */
+static const char* const k_every_kind[] = {
+    "Notation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]]",
+    "Notation[RowBox[{\"(\",a__,\")\"}] ⟺ np[a__]]",
+    "Notation[RowBox[{\"∇\",u_}] ⟺ Grad[u_,{x,y}]]",
+    "InfixNotation[\"⊙\",pair]",
+    "Notation[RowBox[{\"[\",GridBox[g_],\"]\"}] ⟺ g_]",
+    "Notation[RowBox[{a_,\" \",b_}] ⟺ beside[a_,b_]]",
+    "Notation[SuperscriptBox[a_,\"T\"] ⟺ raised[a_]]",
+    "Notation[RowBox[{\"k\",\"z\"}] ⟺ co[z],\"kz\"]",
+};
+
+static void notation_scope(void) {
+    size_t kinds = sizeof k_every_kind / sizeof *k_every_kind;
+    for (size_t i = 0; i < kinds; i++) assert_eval_eq(k_every_kind[i],"Null",0);
+    /* The suite's own inputs are typed: the declarations are in force. */
+    assert_eval_eq("HoldComplete[<1,2>, u v]","HoldComplete[nv[1, 2], beside[u, v]]",1);
+    ASSERT(!notation_is_reading());
+    /* Lazy library loads during evaluation read plain syntax. (The inputs
+     * themselves are typed, so they write products with *: a space is
+     * beside[...] here.) */
+    assert_eval_eq("RSolve[{a[n+1]==2*a[n],a[0]==1},a[n],n]","{{a[n] -> 2^n}}",0);
+    assert_eval_eq("FourierTransform[Exp[-x^2],x,w]","1/(Sqrt[2] E^(1/4 w^2))",0);
+    assert_eval_eq("LaplaceTransform[t^2*Exp[t],t,s]","2/(-1 + s)^3",0);
+    /* A C-side parse is plain too: off unless a reader turns it on. */
+    Expr* plain = parse_expression("HoldComplete[u v]");
+    Expr* times = parse_expression("HoldComplete[Times[u, v]]");
+    ASSERT(plain && times && expr_eq(plain,times));
+    expr_free(plain); expr_free(times);
+    /* ToExpression and MakeExpression honour notation; a Get does not, not
+     * even one ToExpression evaluates, and a ToExpression inside the file
+     * honours it again for its own string. */
+    assert_eval_eq("ToExpression[\"HoldComplete[<1,2>]\"]","HoldComplete[nv[1, 2]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\",\" \",\"v\"}]]","HoldComplete[beside[u, v]]",1);
+    assert_eval_eq("ntf = FileNameJoin[{$TemporaryDirectory,\"mathilda_notation_get.m\"}];"
+                   "WriteString[ntf,\"ntPlain = HoldComplete[u v];\\n\"];"
+                   "WriteString[ntf,\"ntTyped = ToExpression[\\\"HoldComplete[u v]\\\"];\\n\"];"
+                   "Close[ntf]; Get[ntf]; {ntPlain, ntTyped}",
+                   "List[HoldComplete[Times[u, v]], HoldComplete[beside[u, v]]]",1);
+    assert_eval_eq("ntPlain =.; ToExpression[\"Get[ntf]\"]; ntPlain",
+                   "HoldComplete[Times[u, v]]",1);
+    assert_eval_eq("ToExpression[ReadString[ntf]]; ntPlain","HoldComplete[beside[u, v]]",1);
+    assert_eval_eq("DeleteFile[ntf]","Null",0);
+    ASSERT(!notation_is_reading());
+    /* A timeout inside a ToExpression cannot leave the reader switched on. */
+    assert_eval_eq("TimeConstrained[ToExpression[\"While[True]\"],0.2,\"late\"]","\"late\"",0);
+    ASSERT(!notation_is_reading());
+    /* LaTeX of the one-argument kinds reads no second argument. */
+    assert_screen("raised[u]","u^{T}");
+    assert_screen("co[z]","kz");
+    /* Removing a declaration that is not in effect says so. */
+    assert_eval_eq("Quiet[Check[RemoveNotation[RowBox[{\"<\",b__,\">\"}] ⟺ other[b__]],\"msg\"]]","\"msg\"",0);
+    assert_eval_eq("Quiet[RemoveNotation[RowBox[{\"<\",b__,\">\"}] ⟺ other[b__]]]","$Failed",0);
+    for (size_t i = 0; i < kinds; i++) {
+        const char* d = k_every_kind[i];
+        char call[256];
+        snprintf(call, sizeof call, "Remove%s", d);
+        assert_eval_eq(call,"Null",0);
+    }
+    /* Definitions loaded under the declarations are intact after removal. */
+    assert_eval_eq("RSolve[{a[n+1]==3*a[n],a[0]==1},a[n],n]","{{a[n] -> 3^n}}",0);
+    assert_eval_eq("FourierTransform[Exp[-x^2],x,w]","1/(Sqrt[2] E^(1/4 w^2))",0);
+    assert_eval_eq("Quiet[ToExpression[\"<1,2>\"]]","$Failed",0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    test_load_init_m();   /* the production environment: RSolve's lazy loads */
+    TEST(notation_scope);
     TEST(layout);
     TEST(read_back);
     TEST(held_products);

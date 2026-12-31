@@ -2623,13 +2623,18 @@ Expr* builtin_makeexpression(Expr* call) {
                 (head_is(layout,SYM_RowBox) && layout->data.function.arg_count == 1 &&
                  list_size(layout->data.function.args[0],5) &&
                  head_is(layout->data.function.args[0]->data.function.args[2],SYM_GridBox))) {
+                int reading = notation_set_reading(1);
                 Expr* base = lb_read_boxes(pair[0],form,false);
+                notation_set_reading(reading);
                 if (base) return BOX(SYM_ErrorBox,BOX(SYM_OverscriptBox,base,expr_copy(pair[1])));
             }
         }
     }
+    /* MakeExpression is a user-facing reader: it honours Notation. */
+    int reading = notation_set_reading(1);
     Expr* diagnostic = NULL;
     Expr* result = lb_read_boxes_checked(a[0],form,false,&diagnostic);
+    notation_set_reading(reading);
     if (!result) return BOX(SYM_ErrorBox,diagnostic);
     return BOX(SYM_HoldComplete, result);
 }

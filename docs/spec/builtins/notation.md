@@ -50,6 +50,29 @@ Block[{}, Notation[RowBox[{"<", a__, ">"}] ⟺ v[a__]];
   ToExpression["3<1,2>", InputForm, HoldComplete]]
 ```
 
+## Where declarations apply
+
+Notation is a property of typed input, not of the parser. A declaration is
+honoured only by the user-facing readers: the interactive REPL and `Dialog`
+line readers, `-file` scripts, the NDJSON pipe (and so the notebook front
+end), `ToExpression`, `SyntaxQ` and `MakeExpression`. Everything else reads
+plain syntax: system and library `.m` files loaded lazily or by `Needs`,
+definitions the kernel builds internally, and a user's own `Get["file.m"]`
+or `<<file`. A file is a program, written to be read the same way in every
+session, so it keeps one meaning whatever notation happens to be declared.
+To read a file with the session's notation, read it as a string:
+`ToExpression[ReadString["file.m"]]`.
+
+A reader switches notation on only while it reads; what it read is evaluated
+with notation off. So `ToExpression` evaluating a statement that calls `Get`
+reads the file plainly, and a `ToExpression` inside a file loaded by `Get`
+honours notation for its own string. A declaration such as
+`Notation[RowBox[{a_, " ", b_}] ⟺ beside[a_, b_]]` therefore changes nothing
+about how `RSolve` or `FourierTransform` load their rules.
+
+`RemoveNotation` of a declaration that is not in effect issues
+`RemoveNotation::notdef` and returns `$Failed`.
+
 ## Typed input
 
 Mathilda also uses these declarations for plain text. In operand position,
