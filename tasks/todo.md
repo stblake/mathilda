@@ -24,7 +24,8 @@
 
 # Plot range: asymptotic behaviour + four curve-plot issues (2026-12-31, agent in a worktree)
 - [x] A: Plot`EstimatePlotRange`AsymptoticBehavior; HorizontalAsymptotes shares it; oblique asymptotes in Plot windows; ContourPlot explicit-graph asymptotes; ParametricPlot t -> +-Infinity (v0.7663; Gruntz dummy-symbol leak fixed on the way)
-- [ ] B1 ParametricPlot pole clipping; B2 PolarPlot several asymptotic directions; B3 region covered once; B4 ContourPlot pole crossings
+- [x] B1 ParametricPlot pole clipping (v0.7664); B2 PolarPlot several asymptotic directions (v0.7665); B3 region covered once (v0.7666); B4 ContourPlot pole crossings (v0.7667)
+- Open: a short stub near a pole in ContourPlot of a function where several levels meet in one cell; PolarPlot's finite-angle directions do not use AsymptoticBehavior
 
 # Plot`EstimatePlotRange (user 2026-12-31; background agent in a worktree) then Plot3D`EstimatePlotRange
 - [x] Plot`EstimatePlotRange + Plot3D`EstimatePlotRange (agent, design docs/design/plot_range_estimation.md; merged v0.7632, M_PI fallback fixed at merge)

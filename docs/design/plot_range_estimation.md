@@ -843,8 +843,8 @@ Each estimate takes a few milliseconds (the slowest above 36 ms); the routines
   asymptotic directions per closing angle: fixed in v0.7665, §15.5.)
 - (Fixed in v0.7666, §15.6.) A disk parametrised as `{r Cos[t], r Sin[t]}` got `r`
   in `{-10, 10}` and two periods of `t`: the disk was right, but covered four times.
-- `ContourPlot` draws a pole's sign change as a curve (`y == x + 1/x` shows the
-  line `x == 0`); the estimate is not affected.
+- (Fixed in v0.7667, §15.7.) `ContourPlot` drew a pole's sign change as a curve
+  (`y == x + 1/x` showed the line `x == 0`).
 
 ## 15. Asymptotic behaviour as a feature (v0.7663)
 
@@ -1070,3 +1070,34 @@ components, which give a periodic direction two periods and a sign-free radius
 | `{u, v}, u, v` | `{-10, 10}^2` | unchanged |
 
 Rendered with `Mesh -> 6`: one set of rings and spokes, no doubled lines.
+
+### 15.7 ContourPlot does not draw a pole as a curve (v0.7667)
+
+Marching squares connects every edge whose values change sign; across a pole the
+sign changes without a zero, so `ContourPlot[y == x + 1/x]` drew the line `x == 0`
+(75 of its 213 segments) and `y == Tan[x]` the lines `x == +-Pi/2`. The fix is in
+the plotter (`src/graphics/contourplot.c`, `contour_pole_edges`), not the estimator,
+and uses a magnitude test rather than `Plot3D`EstimatePlotRange`SingularCurves`:
+the singular-curve routine gives bounding points of the curves, not the grid edges
+they cross, and runs the whole 2-D pool.
+
+- Every grid edge whose two values straddle a level (the level nearest the edge's
+  midpoint) is bisected 12 times toward the sign change, in world coordinates. At a
+  zero, `|f - level|` at the bracket ends shrinks; across a pole it grows past both
+  original end values (or `f` is not real at a midpoint). One byte per edge.
+- A segment of a cell with an end on such an edge is not drawn. The other segments
+  keep their linear interpolation, so a curve without poles is byte-identical (the
+  circle keeps its 152 segments).
+- Equations (the single level 0, and each equation of a list) are always scanned;
+  the levels of a function only when it compiled -- an interpreted body would pay a
+  bisection per crossing edge per level. The compiled body is kept until the
+  marching for this.
+
+| Plot | segments before | after |
+|---|---|---|
+| `ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}]` | 213 (75 along `x == 0`) | 138 (none) |
+| `ContourPlot[y == Tan[x], {x, -3, 3}, {y, -3, 3}]` | 355 (two vertical lines) | 205 |
+| `ContourPlot[1/x + y, {x, -3, 3}, {y, -3, 3}]` | 1353 near `x = 0` | 602 (the genuine level curves crowd the pole) |
+
+Rendered before and after. Left open: in the function case one short stub remains
+near `x = 0` where several levels meet within one cell.

@@ -995,6 +995,28 @@ void test_contour_implicit_curves(void) {
     assert_eval_leak_free(PRC "[{x^2 + y^2 == 4, y == x^2}, x, y]");
 }
 
+/* ContourPlot does not draw a sign change across a pole as a curve
+ * (contourplot.c: contour_pole_edges). */
+static const char* CP_NEAR0 =
+    "cpNear0[g_] := Count[Cases[g, Line[{{x1_, _}, {x2_, _}}] :> {x1, x2}, Infinity], "
+    "{a_, b_} /; Abs[a] < 0.2 && Abs[b] < 0.2]; Null";
+
+void test_contour_pole_crossings(void) {
+    assert_eval_eq(CP_NEAR0, "Null", 0);
+    assert_eval_eq("cpNear0[ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}]]", "0", 0);
+    assert_eval_eq("cpNear0[ContourPlot[{y == x + 1/x, y == 5}, {x, -4, 4}, {y, -4, 4}]]", "0", 0);
+    /* Tan's poles: the three branches only (each crossing x = +-Pi/2 used to draw a line) */
+    expect_true("Max[Cases[ContourPlot[y == Tan[x], {x, -3, 3}, {y, -3, 3}], "
+                "Line[{{x1_, _}, {x2_, _}}] /; Abs[Abs[x1] - Pi/2] < 0.05 && Abs[Abs[x2] - Pi/2] < 0.05 :> 1, "
+                "Infinity], 0] == 0");
+    /* a genuine curve keeps every segment; the branches beside the pole are drawn */
+    expect_true("Length[Cases[ContourPlot[x^2 + y^2 == 1, {x, -2, 2}, {y, -2, 2}], Line[_], Infinity]] > 100");
+    expect_true("Count[Cases[ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}], Line[{{x1_, y1_}, _}] :> y1, "
+                "Infinity], v_ /; v > 3.5] > 0");
+    assert_eval_leak_free("ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}]");
+    assert_eval_leak_free("ContourPlot[1/x + y, {x, -3, 3}, {y, -3, 3}]");
+}
+
 void test_routine_contour(void) {
     define_near();
     expect_true("prNear[" PRC "`SingularPoints[(x^2 + y^2)^2 == 2 (x^2 - y^2), {x, y}], {{0, 0}}]");
@@ -1241,6 +1263,7 @@ int main(void) {
     TEST(test_contour_function_form);
     TEST(test_contour_implicit_curves);
     TEST(test_routine_contour);
+    TEST(test_contour_pole_crossings);
     TEST(test_region);
     TEST(test_parametric);
     TEST(test_parametric_pole_clipping);

@@ -2101,6 +2101,14 @@ RegionPlot[{x < 0, y > 0}, {x, -1, 1}, {y, -1, 1}, PlotStyle -> {Red, Blue}]
 Generates iso-contour lines of a 2-D function `f(x, y)` using the marching
 squares algorithm and returns a `Graphics[...]` object (auto-displayed).
 
+A sign change across a pole is not a contour: every grid edge whose values
+straddle a level is bisected toward the sign change (12 steps), and when `|f - level|`
+grows past both end values (or `f` is not real there) the edge spans a pole and no
+segment ends on it. `ContourPlot[y == x + 1/x]` no longer draws the line `x == 0`, nor
+`y == Tan[x]` the lines `x == +-Pi/2`. Equations are always scanned; the levels of a
+function only when it compiles (an interpreted body would pay the bisection for every
+crossing edge of every level).
+
 ```mathematica
 ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}]
 ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]
