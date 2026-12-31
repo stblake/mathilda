@@ -3404,3 +3404,19 @@ Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-*.md. Survey
          loop; a two-pass split measured slower and was reverted); remez 1.33x; medfilt2d 1.25x;
          freqz 1e5 1.15x; the rest within noise (sos2tf, np.roots, mean/medfilt 1-D)
 - [ ] F  re-run 17; FindPeaks docstring fixed (v0.7421; scipy options live in SignalPeaks)
+
+
+# Bronstein's full algorithm (2026-12-31, from v0.7639)
+
+Plan and progress log: `src/internal/bronstein/BRONSTEIN_PLAN.md`, section "2026-12-31 — Bronstein's full
+algorithm". Scope (user): algebraic functions at any level, constants incl. symbolic parameters, always in
+the Automatic cascade.
+- [ ] 0 theory note restored; spikes (basis/HNF/generator and Puiseux over k)
+- [ ] 1 differential field + curve layer (DField.m, factorisation over k, Round 2 over Fn+ext, record derivation)
+- [ ] 2 normal places: Hermite + resultant criterion; cascade gate
+- [ ] 3 Puiseux places over k
+- [ ] 4 Theorem 1 over transcendental k
+- [ ] 5 Theorem 2: parametric Risch DE on a general curve
+- [ ] 6 full recursion (mid-tower, radicals in kernels)
+- [ ] 7 constants: number fields, I, parameters
+- [ ] 8 hardening, benchmarks, book

@@ -2285,3 +2285,154 @@ cross-checked against FriCAS; then (4); then (6); then number fields beyond
   homomorphism; Gaussian residue polynomials and `kappa`; the trig front end via
   `TrigToExp` (`Sqrt[Tan[x]]`, `Tan[x]^(1/3)`, `Sqrt[Sin[x]]` certified, ...).
   Next: number fields (4.3), then symbolic parameters (4.4).
+
+
+---
+
+## 2026-12-31 — Bronstein's full algorithm (general algebraic functions, any level of the tower)
+
+(Approved by the user 2026-12-31. This section is the living plan of the campaign; the progress log is at its end.)
+
+
+### Context
+
+`Integrate[f, x, Method -> "Bronstein"]` (`src/internal/bronstein/`) decides mixed integrands only when the algebraic part is **one simple radical** `y^n = a`. Anything else stops with `Integrate::incomplete`. Probed on v0.7639:
+
+| Integrand | Today (pinned method) |
+|---|---|
+| `Sqrt[Log[x] + Sqrt[Log[x]]]/(x (1 + Log[x]))`, `D[Sqrt[1 + Sqrt[1 + E^x]], x]` | incomplete: nested radicals |
+| `D[Sqrt[x + Sqrt[1 + x]] Log[x], x]` | incomplete: nested radicals |
+| `Log[1 + Sqrt[Log[x]]]/x`, `E^Sqrt[x + Sqrt[x]]` | incomplete: radical inside a kernel |
+
+The Trager engine already handles general curves `F(x, y) = 0`. This campaign does the same for Bronstein: Theorems 1 and 2 of the 1990 paper, i.e. integration **and** the Risch equation over any finite algebraic extension of `k(θ)`, recursively.
+
+**Your decisions (2026-12-31)**
+- **Scope:** full recursion; algebraic functions at any level of the tower.
+- **Constants:** Q, number fields (including I) and symbolic parameters.
+- **Cascade:** Automatic always uses it. I read this as on by default, with no opt-in switch, from the first phase that answers anything. It stays inside the existing `$BronsteinCascadeBudget` (10 s), as every decision stage does.
+
+**Done means:** every integrand in scope ends in a verified antiderivative or a certified "not elementary". `Integrate::incomplete` remains only for a documented, ratcheted list of sites.
+
+**References.** [B90] Bronstein 1990 (journal pages; PDF page = journal − 116), [B89] the 1989 outline, [B91] "The Risch Differential Equation on an Algebraic Curve" (already in the repo root), [T] Trager 1984.
+
+### Design
+
+#### 1. One coefficient field for everything below θ
+
+By the primitive element theorem, every lower level is `k = Q(params, x, t_1..t_r)[α]/(μ)`. The single generator α absorbs lower algebraic functions **and** algebraic constants. This is exactly `fieldFn[vars, {α, μ, θ}]` (`trager/Field.m`), and its FLINT kernels (`src/poly/ffield/`) already accept a μ with coefficients in the vars. HNF, weak Popov, ideals and `principalGenerator` therefore run unchanged.
+
+A new record `DField` adds the differential structure: monomials with `Dt_i`, `Dα = -μ^D(α)/μ'(α)`, the constant field, real surface values, and the tower decomposition used for recursion.
+
+#### 2. Four oracles per level, mutually recursive
+
+| Oracle | Question | Used by |
+|---|---|---|
+| `INT` | `∫a` elementary over k? | the final element of k |
+| `LI` | `a = v' + Σ c_i w_i` with constants c_i ([B90] E0) | residues and the algebraic part at θ = ∞, log case |
+| `PRDE` | `z' + f z = Σ c_i g_i` ([B90] R) | special places, exp case; Theorem 2 |
+| `PLD` | `f = m η' + v'/v` up to a rational factor | order bounds, [B90] Def. 3.1–3.2; monomial test |
+
+- Each is implemented **once** for "k(θ) plus a curve" and calls the same oracles over `k(α_p)`, the residue field of a place. The recursion terminates because the number of monomials strictly drops.
+- **The base case is the same code.** x is a primitive monomial with `Dx = 1` over the constants, where the oracles are trivial. This supplies the missing parametric Risch equation over a general curve. `INT` at the base is `TragerIntegrateCurve`.
+- When k is purely transcendental, the oracles delegate to the existing C builtins (`Risch`RischDECertified`, `Risch`ParametricRischDE`, `Integrate`RischTranscendental`).
+
+#### 3. The integration step over `k(θ, y)`, F(θ, y) = 0
+
+1. **Curve** from the integrand's algebraic atoms (reuse `Surface.m`, θ in the role of x). Test regularity with `dimL1`. If k is not algebraically closed in K, move the extension into α.
+2. **Integral basis**, normal at θ = ∞, and the connection matrix `E w_i' = Σ M_ij w_j` for the tower derivation.
+3. **Hermite reduction** at normal places: Trager's coupled system (S), [B90] Prop. 2.2. θ is kept out in the exponential case.
+4. **Residue criterion**, [B90] Prop. 2.9. A non-constant root of R(z) is a certificate, reached before any Puiseux work.
+5. **Special places**, by Puiseux series over k:
+   - *Log (θ = ∞):* Def. 2.10 through `LI`, one per place.
+   - *Exp (θ = 0, ∞):* replace θ by `θ^(1/ℓ)` to remove ramification, then one `PRDE` per negative coefficient (Prop. 2.17); residues by Def. 2.21. When η is a combination of logarithms, use pp. 155–157.
+6. **Logarithmic part:** Q-basis of the residues, divisor ideals, torsion by specialisation (§4), `principalGenerator`.
+7. **Algebraic part**, log case: Prop. 2.14's degree bounds and the linear system over k. What remains lies in k and goes to `INT`.
+8. **Verification:** exact identity `D(F) = f` in K, then `PossibleZeroQ` on the surface form. Failure is an Internal error, never an answer.
+
+#### 4. Torsion
+
+Specialise params, x and the t_i to rationals. If α is present, the image curve lies over a number field, which `generalTorsionOrder` already supports. Injectivity on torsion is Theorem T4 of `TRAGER_PARAMETERS.md` §22.2; it needs extending to an algebraic k. Residues are carried across by replacing G with `G·(∂D/∂θ)/D' mod D`, as `Specialize.m` does now. The generic principality test is still the decision.
+
+#### 5. Existing routes keep priority
+
+The simple-radical shapes run first and are untouched. The general engine starts only where they answer Incomplete or Unimplemented, so current answers and timings cannot change. A test hook `Bronstein`$GeneralCurves` (mirroring `Trager`$GeneralCurves`) forces the general engine, for differential testing.
+
+### Phases (each releasable: tests, docs, version bump, tag)
+
+**Phase 0 — groundwork and go/no-go spikes**
+- [ ] Append this plan as a dated section of `BRONSTEIN_PLAN.md`; add a `tasks/todo.md` section.
+- [ ] Restore theory sections E1/E2 and the open-lemma list to `bronstein_extensions.tex`. Commit `d2b4da80a` dropped about 650 lines; recover them from `064ff769a` and keep that commit's new lemma.
+- [ ] Spike A: basis, HNF and generator on 6 curves over `Q(x)`, `Q(x,t)` and `Q(x)(√x)`; record times.
+- [ ] Spike B: Puiseux at θ = ∞ over the same fields.
+- [ ] If either is over 30 s on degree-4 curves, move that kernel to C before Phase 1.
+
+**Phase 1 — differential field and curve layer**
+- [ ] `DField.m`: record, derivation, zero test, trace, primitive-element merge.
+- [ ] Factorisation over `k = Q(vars)(α)` by Trager's norm method. Needed because `FactorList[t^2 - x, Extension -> Sqrt[x]]` does not split today.
+- [ ] Extend Round 2 (`ParamBasis.m`) to fields with an extension; it declines them now.
+- [ ] Give the general record a derivation: one helper replaces the ~10 hard-coded `D[·, z]` sites (`CurveGeneral.m`, `Arithmetic.m`, `Hermite.m`, `GeneralPipeline.m`), defaulting to d/dz so Trager is unchanged.
+
+**Phase 2 — normal places** (first user-visible release)
+- [ ] `GeneralHermite.m`, `GeneralResidues.m`; front end accepts nested radicals, non-cyclic composita and `Root` objects over a transcendental k.
+- [ ] Outcomes: Hermite-only answers and resultant certificates. [B90] p. 138 must certify through `z^4 + 4x z^3 + 8x^2 z^2 + 8x^3 z + 5x^4`.
+- [ ] Wire into the cascade: extend `cascade_gate_bronstein` (`src/calculus/integrate.c`).
+
+**Phase 3 — Puiseux places over k**
+- [ ] `Places.m`: Newton–Puiseux with rational (Galois-class) places: ramification, residue field, truncated series of any element, at θ = ∞ and θ = 0. Checked against `PuiseuxSeries` over Q and against `Puiseux.m` for radicals.
+
+**Phase 4 — Theorem 1 over transcendental k**
+- [ ] Oracles over `k(α_p)` with one algebraic step; `GeneralSpecial.m`, `GeneralLogPart.m`, `GeneralTorsion.m`, `GeneralAlgebraicPart.m`.
+- [ ] Every integrand with a general curve on top of a transcendental tower is decided.
+
+**Phase 5 — Theorem 2: the Risch equation on a general curve**
+- [ ] `GeneralRDE.m`: order bounds (Props. 3.3–3.5), the integral equation (Prop. 3.7), constant-coefficient constraints (Lemma 3.8), the coefficient recursion of pp. 165–170; parametric throughout.
+- [ ] Use [B91]'s rational denominator bound where the per-place bound would need large residue fields.
+
+**Phase 6 — full recursion**
+- [ ] `GeneralTower.m`: algebraic functions in the middle of the tower and inside kernels. Monomial admission by the structure theorem over algebraic k, generalising `brDFSpan`.
+- [ ] Generalise `BaseTower.m`'s base from `Y^m = G` to any curve through `DField`.
+- [ ] `Log[1 + Sqrt[Log[x]]]/x` and `E^Sqrt[x + Sqrt[x]]` are decided; close register entries G-mid-1 and G-ht-3.
+
+**Phase 7 — constants**
+- [ ] Number fields and I on every general route; trig through `TrigToExp`.
+- [ ] Symbolic parameters, generic verdicts; `Integrate`$CascadeParameters` gains `"Bronstein"` by default. It was left out because about 110 answers came back much larger, so those must be fixed in presentation first.
+- [ ] Transcendental constants (`Log[2]`, `Pi`): answers allowed, certificates demoted, since their independence is not provable.
+
+**Phase 8 — hardening and close-out**
+- [ ] Adversarial review rounds, FriCAS comparison, performance pass, presentation (`realForm`), book section and index, shootout benchmarks re-run.
+
+### Critical files
+
+| Area | Files |
+|---|---|
+| New | `src/internal/bronstein/`: `DField.m`, `GeneralCurve.m`, `GeneralHermite.m`, `GeneralResidues.m`, `Places.m`, `GeneralSpecial.m`, `GeneralLogPart.m`, `GeneralTorsion.m`, `GeneralAlgebraicPart.m`, `GeneralRDE.m`, `GeneralTower.m`, `GeneralIntegrate.m` |
+| Extended | `bronstein/{Bronstein,Pipeline,Tower,BaseTower}.m`; `trager/{Field,ParamBasis,CurveGeneral,Arithmetic,Hermite,GeneralPipeline,Surface}.m` |
+| C | `src/calculus/integrate.c` (gate, docstrings only); `src/poly/ffield/` only if a spike or profile calls for it |
+| Reused as is | `trager/{Ideal,Normalize,PrincipalGen,TorsionGeneral}.m`, the failure protocol in `trager/Common.m`, `bronstein/Specialize.m`'s residue transfer |
+
+### Soundness rules
+
+- "Not elementary" is raised only where a cited theorem applies and every sub-decision was certified. An undecided oracle gives Unimplemented, never "no".
+- These need new proofs in `docs/notes/bronstein_extensions.tex` **before** their code, each with an independent adversarial review: specialisation of torsion over algebraic k (§4), the oracles over residue fields and descent by trace, monomial admission over algebraic k, and genericity in parameters.
+- Trager's own certificates ("pole at infinity", "nonzero holomorphic differential") are false in a tower and must not be reachable from the new code.
+
+### Risks
+
+- **Expression growth over `Q(params, x, t…)(α)`** is the main one. Trager over Q(params) already runs 10–20× slower on some families. Mitigations: certificates first, Puiseux only when needed, native kernels, spikes before commitment. Hard cases may still exceed the cascade's 10 s and be answered only by the explicit method.
+- **Shared engine.** Phase 1 touches Trager's general-curve code; its suites gate every commit there.
+- **Working tree.** `src/compile/autocompile.c` is modified by other work; I will stage only my own files.
+
+### Verification
+
+- **Unit tests for every routine**, `.m` and C, in new `tests/test_bronstein_general_*.c` suites; `make check-bronstein-coverage` enforces it.
+- **Paper examples:** [B90] pp. 134, 138, 139, 147, 158 and the [B91] example `(2 + 2 Sqrt[x^3 + 1]) E^(…)/x`, exact.
+- **Differential test:** force the general engine on simple-radical integrands from benchmarks 256, 262 and 263. Its verdicts must agree with the existing engine. This is the strongest check available, since both decide the same problem by different code.
+- **Random stress** (`tools/bronstein_stress/gen.m`): derivatives of random elements of nested, compositum and mid-tower fields must come back verified; every "not elementary" is cross-checked with FriCAS where it decides. Target: 0 wrong, 0 false certificates.
+- **Cascade A/B** against the previous tag at each release: no lost answers, no larger ones, timings recorded.
+- **Per phase:** `make check-c99 check-messages check-bronstein-coverage check-bronstein-completeness`; `ctest -L integrate-family -LE nightly` on at most 8 cores; leak check; a no-FLINT build before each push.
+- **Bookkeeping per release:** `docs/spec/builtins/calculus.md`, the week's changelog (`2026-12-28.md` this week), docstrings, `tests/bronstein_paper/{examples,open_gaps}.m`, version +0.0001 with a tag check first.
+
+### Progress log (full algorithm)
+
+- **2026-12-31, Phase 0.** Theory sections E1/E2 and the open-lemma list restored (dropped by
+  `d2b4da80a`); Lemma E2off restated with its proof; the note builds without undefined references.
