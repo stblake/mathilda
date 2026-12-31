@@ -18,6 +18,7 @@
 #include "print.h"
 #include "symtab.h"
 #include "core.h"
+#include "compile/autocompile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -390,6 +391,28 @@ int main(void) {
     check("Product[E^(1/k), k]", "E^HarmonicNumber[-1 + k]");
     check("Product[k!, k]", "BarnesG[1 + k]");
     check("Simplify[(Product[Cos[x/2^k], k] /. k -> 4) - Cos[x/2] Cos[x/4] Cos[x/8]]", "0");
+
+    /* An inexact body over a long finite range is multiplied out in index
+     * order on the interpreter path too (automatic compilation off, or the
+     * compiled loop declining), never sent to the closed-form cascade: past
+     * PRODUCT_ENUMERATE_MAX factors, Product[1. + 1./i^2, {i, 10^5}] was a
+     * Times of a ~10^6-digit rational and an arbitrary-precision complex zero
+     * instead of the machine Real the compiled loop gives. */
+    for (int ac = 0; ac <= 1; ac++) {
+        autocompile_set_enabled(ac != 0);
+        check("With[{r = Product[1. + 1./i^2, {i, 100000}]}, {Head[r], ToString[r, InputForm]}]",
+              "{Real, \"3.6760411499635275\"}");
+        check("With[{r = Product[1. - 1./i^3, {i, 2, 20000}]}, {Head[r], Abs[r - 0.80939659] < 10^-7}]",
+              "{Real, True}");
+        /* bit for bit the index-order product */
+        check("With[{r = Product[1. + 0.5/i^2, {i, 20000}]}, "
+              "{Head[r], r === Fold[Times, 1., Table[1. + 0.5/i^2, {i, 20000}]]}]",
+              "{Real, True}");
+        check("With[{r = Product[N[1 + 1/i^2, 30], {i, 20000}]}, {Head[r], Precision[r], "
+              "Abs[r - Product[N[1 + 1/i^2, 60], {i, 20000}]] < 10^-25}]",
+              "{Real, 30.0, True}");
+    }
+    autocompile_set_enabled(true);
     if (failures) {
         fprintf(stderr, "\n%d/%d product checks FAILED\n", failures, checks);
         return 1;

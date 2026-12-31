@@ -12196,7 +12196,11 @@ half through the convergence gate, and one held half holds the whole product.
 single native multiply-accumulate loop instead of an evaluate-per-factor
 expansion. The same one-term probe keeps exact products exact:
 `Product[i, {i, 1, 20}]` stays the bignum `20!` and an empty range folds to `1`.
-Disable with `$AutoCompilation = False`.
+Disable with `$AutoCompilation = False`. With it disabled (or when the compiled
+loop declines) an inexact body -- machine or arbitrary-precision at the first
+index -- is still multiplied out in index order however long the range, never
+handed to the closed-form cascade, so the answer is the same number:
+`Product[1. + 1./i^2, {i, 10^5}]` is `3.6760411499635275` on both paths.
 
 ```mathematica
 In[1]:= Product[k, {k, 1, n}]

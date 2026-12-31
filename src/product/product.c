@@ -584,7 +584,10 @@ static Expr* product_try_compiled_mpfr(Expr* f, const IterSpec* s, long bits,
 static Expr* product_try_compiled(Expr* f, const IterSpec* s,
                                   double min_val, double max_val, double di_val,
                                   bool is_real, Expr** first_out) {
-    if (!autocompile_enabled() || s->var->type != EXPR_SYMBOL) return NULL;
+    /* The probe below runs whether or not automatic compilation is on: the
+     * caller reads it (prod_body_probe_inexact) to keep an inexact body off
+     * the closed-form cascade, which must hold on the interpreter path too. */
+    if (s->var->type != EXPR_SYMBOL) return NULL;
 
     bool nonempty = (di_val > 0) ? (min_val <= max_val + iter_real_slack(max_val, di_val))
                                  : (min_val >= max_val - iter_real_slack(max_val, di_val));
@@ -604,6 +607,7 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
     if (first_out) *first_out = probe; else expr_free(probe);
     expr_free(first_val);
     iter_spec_restore(s->var, saved);
+    if (!autocompile_enabled()) return NULL;
 #ifdef USE_MPFR
     if (mbits > 0 && !is_real && s->imin->type == EXPR_INTEGER
         && s->imax->type == EXPR_INTEGER && s->di->type == EXPR_INTEGER
@@ -1008,8 +1012,24 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
          * every exact factor (Product[k, {k, 10^5}] is a Factorial). */
         double nterms = (max_val - min_val) / di_val + 1.0;
         bool enumerate_first = nterms <= (double)PRODUCT_ENUMERATE_MAX;
+        /* A machine-number body (inexact at the first index) is multiplied
+         * out in index order, whatever the span -- the interpreter's own
+         * answer, and the compiled loop's when that runs.  Its closed form
+         * is an exact transcription of approximate factors:
+         * Product[1. + 1./i^2, {i, 10^5}] became a Gamma-function form whose
+         * evaluation left a Times of a ~10^6-digit rational and an
+         * arbitrary-precision complex zero, instead of 3.6760411499635275.
+         * This also covers the compiled path declining (an underflow, a body
+         * that does not lower, more than 10^7 MPFR factors) and automatic
+         * compilation being off. */
+        bool inexact_body = prod_body_probe_inexact(first);
+#ifdef USE_MPFR
+        /* likewise an arbitrary-precision number: Product[N[1 + 1/i^2, 30],
+         * {i, 20000}] was 3.67589...`30. + 0``154674.6 I */
+        inexact_body = inexact_body || prod_probe_mpfr_bits(first) > 0;
+#endif
         if (!is_real && di_val == 1.0 && min_val <= max_val && !index_pred_body
-            && !enumerate_first) {
+            && !enumerate_first && !inexact_body) {
             if (first) { expr_free(first); first = NULL; }
             IterShadow saved = iter_spec_shadow(s.var);
             Expr* cf = dispatch_def(method, f, s.var, s.imin, s.imax);
