@@ -2075,6 +2075,8 @@ static void pr_estimate_1d_pool(PrScope* s, Expr* g, const PrPool1* given, doubl
             pr_window_from_features(s, &f, g, &feat, unbounded, wave, lo, hi, &hull);
         }
     }
+    /* a damped or growing oscillation: the window follows its envelope */
+    pr_damped_window(s, g, &f, lo, hi);
     if (!given) pr_pool1_free(&own);
     free(feat.v);
     prfn_free(&f);

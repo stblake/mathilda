@@ -60,8 +60,10 @@ const char* pr_asym_kind_name(int kind) {
 void pr_asym_free(PrAsym* a) {
     expr_free(a->leading);
     expr_free(a->line);
+    expr_free(a->envelope);
     a->leading = NULL;
     a->line = NULL;
+    a->envelope = NULL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -611,7 +613,7 @@ static Expr* pa_missing(const char* why) {
 
 /* One side's description as an Association. */
 Expr* pr_asym_expr(const PrAsym* a) {
-    Expr* rules[4];
+    Expr* rules[5];
     size_t n = 0;
     rules[n++] = pa_rule("Kind", expr_new_string(pr_asym_kind_name(a->kind)));
     rules[n++] = pa_rule("Leading", a->leading ? expr_copy(a->leading) : pa_missing("Unknown"));
@@ -621,9 +623,28 @@ Expr* pr_asym_expr(const PrAsym* a) {
     else if (a->oscillates < 0) osc = pa_missing("Unknown");
     else osc = expr_new_symbol(a->oscillates ? SYM_True : SYM_False);
     rules[n++] = pa_rule("Oscillates", osc);
+    /* a damped or growing oscillation: its envelope */
+    if (a->damped) rules[n++] = pa_rule("Envelope", a->envelope ? expr_copy(a->envelope) : pa_missing("Unknown"));
     Expr* out = assoc_from_rules(rules, n);
     for (size_t i = 0; i < n; i++) expr_free(rules[i]);
     return out;
+}
+
+/* An oscillating side that decays to its limit or grows without bound is
+ * read as a damped / growing oscillation (pr_damped): the envelope joins the
+ * description, and a growing one's leading term is its envelope
+ * (E^(-x/10) Sin[x] toward -Infinity: E^(-x/10)). */
+static void pr_asym_damped(PrScope* s, const Expr* g, const PrFn* f, int side, PrAsym* a) {
+    if (a->oscillates != 1 || (a->kind != PA_CONSTANT && a->kind != PA_OSC_UNBOUNDED)) return;
+    PrDamped d;
+    pr_damped(s, g, f, side, &d);
+    if (d.found && d.growth == (a->kind == PA_OSC_UNBOUNDED)) {
+        a->damped = true;
+        a->envelope = d.envelope;
+        d.envelope = NULL;
+        if (a->kind == PA_OSC_UNBOUNDED && !a->leading && a->envelope) a->leading = expr_copy(a->envelope);
+    }
+    pr_damped_free(&d);
 }
 
 /* <|"-Infinity" -> desc, "Infinity" -> desc|> for g in the scope's variable. */
@@ -634,6 +655,7 @@ Expr* pr_asym_both(PrScope* s, const Expr* g) {
     for (int i = 0; i < 2; i++) {
         PrAsym a;
         pr_asymptotic(s, g, &f, i == 0 ? -1 : 1, &a);
+        pr_asym_damped(s, g, &f, i == 0 ? -1 : 1, &a);
         rules[i] = pa_rule(i == 0 ? "-Infinity" : "Infinity", pr_asym_expr(&a));
         pr_asym_free(&a);
     }
@@ -659,6 +681,341 @@ Expr* pr_asym_horizontal(const PrAsym* a) {
     default:
         return pa_missing("Unknown");
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* Damped and growing oscillation                                       */
+/* ------------------------------------------------------------------ */
+
+static const char* const pd_kind_name[PD_N] = { "Exponential", "Gaussian", "Algebraic", "Other" };
+
+void pr_damped_free(PrDamped* d) {
+    expr_free(d->envelope);
+    d->envelope = NULL;
+}
+
+/* ln |e| at x: machine, else a 40-digit probe (E^(-x^2) at 10^5 is
+ * 10^(-4.3 10^9), a magnitude MPFR keeps); false when not a non-zero real. */
+static bool pd_lnabs(PrScope* s, const Expr* e, double x, double* ln) {
+    double v = pr_value_at(s, e, 0, x, 0.0);
+    if (isfinite(v) && fabs(v) > 1e-280 && fabs(v) < 1e280) { *ln = log(fabs(v)); return true; }
+    int sg;
+    double lg;
+    if (pa_hp(s, e, x, &sg, &lg) != PR_HP_REAL || sg == 0 || !isfinite(lg)) return false;
+    *ln = lg * 2.302585092994046;
+    return true;
+}
+
+/* The kind of a monotone envelope from ln|env| at |t| = u[0 .. n-1]
+ * (increasing): the rate of each model -- d ln/d u (Exponential),
+ * d ln/d u^2 (Gaussian), d ln/d ln u (Algebraic) -- over consecutive pairs,
+ * a model fitting when its last two rates agree within 1% (E^(-x) (1 + x)
+ * is exponential: -0.9974 and -0.9997 past 100).  False when the
+ * envelope is not monotone or does not move (a constant envelope is no
+ * damping). */
+static bool pd_classify_ladder(const double* u, const double* L, int n, PrDamped* d) {
+    if (n < 4) return false;
+    double total = L[n - 1] - L[0];
+    if (!(fabs(total) > 1e-6 * (1 + fabs(L[0])))) return false;
+    for (int k = 1; k < n; k++)
+        if ((L[k] - L[k - 1]) * total <= 0) return false;      /* not monotone */
+    d->growth = total > 0;
+    for (int m = 0; m < 3; m++) {
+        double r[8];
+        for (int k = 1; k < n && k < 8; k++) {
+            double a = u[k - 1], b = u[k];
+            double du = m == 0 ? b - a : m == 1 ? b * b - a * a : log(b) - log(a);
+            r[k - 1] = (L[k] - L[k - 1]) / du;
+        }
+        int nr = n - 1;
+        double last = r[nr - 1];
+        bool ok = last != 0;
+        for (int k = nr - 2; ok && k < nr; k++)
+            if (k >= 0 && !(fabs(r[k] - last) <= 0.01 * fabs(last))) ok = false;
+        if (ok) { d->kind = m; d->rate = fabs(last); return true; }
+    }
+    d->kind = PD_OTHER;
+    d->rate = NAN;
+    return true;
+}
+
+/* The symbolic route: g as (additive constants aside) a product of an
+ * envelope (the factors that are not periodic, no wave inside) and periodic
+ * factors with a common period.  The envelope is read along side * 10^k,
+ * k = 1 .. 4 (E^(-x^2) at 10^5 is past even MPFR's exponent range). */
+static bool pd_symbolic(PrScope* s, const Expr* g, int side, PrDamped* d) {
+    Expr* x = s->vars[0];
+    const Expr* e = g;
+    if (head_name(e) == SYM_Plus) {
+        const Expr* only = NULL;
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            const Expr* t = e->data.function.args[i];
+            if (!mentions(t, x)) continue;
+            if (only) return false;
+            only = t;
+        }
+        if (!only) return false;
+        e = only;
+    }
+    size_t nf = head_name(e) == SYM_Times ? e->data.function.arg_count : 1;
+    Expr* const* fs = head_name(e) == SYM_Times ? e->data.function.args : (Expr* const*)&e;
+    Expr** per = malloc(sizeof(Expr*) * nf);
+    Expr** env = malloc(sizeof(Expr*) * nf);
+    size_t np = 0, ne = 0;
+    bool ok = true;
+    for (size_t i = 0; i < nf && ok; i++) {
+        const Expr* t = fs[i];
+        if (!mentions(t, x)) continue;
+        const Expr* us[PA_MAX_WAVES];
+        int nw = 0;
+        pa_collect_waves(t, x, us, &nw);
+        bool quasi = false;
+        double P = nw ? pr_period_q(s, t, 0, &quasi) : 0;
+        if (P > 0 && !quasi) per[np++] = expr_copy((Expr*)t);
+        else if (nw == 0) env[ne++] = expr_copy((Expr*)t);
+        else ok = false;                       /* a wave that is not periodic */
+    }
+    Expr* pe = NULL;
+    Expr* ee = NULL;
+    if (ok && np > 0 && ne > 0) {
+        pe = expr_new_function(expr_new_symbol(SYM_Times), per, np);
+        ee = expr_new_function(expr_new_symbol(SYM_Times), env, ne);
+        np = ne = 0;
+    }
+    for (size_t i = 0; i < np; i++) expr_free(per[i]);
+    for (size_t i = 0; i < ne; i++) expr_free(env[i]);
+    free(per);
+    free(env);
+    if (!pe) return false;
+    Expr* pv = pr_eval(s, pe);
+    bool quasi = false;
+    double P = pr_period_q(s, pv, 0, &quasi);
+    expr_free(pv);
+    if (!(P > 0) || quasi) { expr_free(ee); return false; }
+    Expr* ev = pr_eval(s, ee);
+    double u[4], L[4];
+    int n = 0;
+    for (int k = 1; k <= 4; k++) {
+        double t = PA_LADDER_SKEW * pow(10.0, k) + 0.37;
+        if (!pd_lnabs(s, ev, side * t, &L[n])) break;
+        u[n++] = t;
+    }
+    if (n < 4 || !pd_classify_ladder(u, L, n, d)) { expr_free(ev); return false; }
+    d->period = P;
+    d->envelope = ev;
+    d->center = NAN;
+    if (d->kind == PD_GAUSSIAN) {
+        /* the centre b/(2c) of ln env = -c x^2 + b x + ..., from x = -1, 0, 1 */
+        double l0, lm, lp;
+        if (pd_lnabs(s, ev, 0.0, &l0) && pd_lnabs(s, ev, -1.0, &lm) && pd_lnabs(s, ev, 1.0, &lp)) {
+            double c = -(lp + lm - 2 * l0) / 2, b = (lp - lm) / 2;
+            if (c > 0) d->center = b / (2 * c);
+        }
+    }
+    return true;
+}
+
+/* Least-squares slope of y against x. */
+static double pd_slope(const double* x, const double* y, int n) {
+    double mx = 0, my = 0, sxx = 0, sxy = 0;
+    for (int i = 0; i < n; i++) { mx += x[i]; my += y[i]; }
+    mx /= n;
+    my /= n;
+    for (int i = 0; i < n; i++) { sxx += (x[i] - mx) * (x[i] - mx); sxy += (x[i] - mx) * (y[i] - my); }
+    return sxx > 0 ? sxy / sxx : NAN;
+}
+
+/* The numeric route: f sampled along its tail toward side (24 samples per
+ * local period of the fastest wave, at most 4000, stopping where the swing
+ * underflows below 1e-250 or overflows past 1e250); the half-swings
+ * |y_k - y_(k+1)|/2 between successive extrema (parabola-refined) are the
+ * envelope, free of any offset.  Their log over the later two thirds is fitted
+ * against |t|, t^2 and ln|t| on two halves: the model whose slopes agree within
+ * 5% is the kind.  The pseudo-period is twice the mean extremum spacing. */
+static bool pd_numeric(PrScope* s, const Expr* g, const PrFn* f, int side, PrDamped* d) {
+    double Pw = pa_wave_period(s, g, side, 100.0), Pw2 = pa_wave_period(s, g, side, 1000.0);
+    if (!(Pw > 0) || !(fabs(Pw2 - Pw) <= 1e-6 * Pw)) return false;    /* no steady wave */
+    enum { NS = 4000, NE = 600 };
+    double h = Pw / 24;
+    double* y = malloc(sizeof(double) * NS);
+    int n = 0, quiet = 0;
+    for (int i = 0; i < NS; i++) {
+        double t = side * (Pw + h * i), v;
+        if (!prfn_at(s, f, t, &v) || !isfinite(v) || fabs(v) > 1e250) break;
+        y[n++] = v;
+        quiet = fabs(v) < 1e-250 ? quiet + 1 : 0;
+        if (quiet > 24) break;
+        if ((i & 255) == 0 && pr_expired(s)) break;
+    }
+    double te[NE], ye[NE];
+    int ne = 0;
+    for (int i = 1; i + 1 < n && ne < NE; i++) {
+        double a = y[i - 1], b = y[i], c = y[i + 1];
+        if (!((b > a && b >= c) || (b < a && b <= c))) continue;
+        double den = a - 2 * b + c, off = den != 0 ? 0.5 * (a - c) / den : 0;
+        if (fabs(off) > 1) off = 0;
+        te[ne] = Pw + h * (i + off);
+        ye[ne] = b - 0.25 * (a - c) * off;
+        ne++;
+    }
+    free(y);
+    if (ne < 16) return false;
+    /* the half-swings, alternating extrema required */
+    double u[NE], la[NE];
+    int na = 0;
+    for (int k = 0; k + 1 < ne; k++) {
+        double sw = 0.5 * fabs(ye[k + 1] - ye[k]);
+        if (!(sw > 1e-280)) break;
+        u[na] = 0.5 * (te[k] + te[k + 1]);
+        la[na] = log(sw);
+        na++;
+    }
+    if (na < 15) return false;
+    /* steady spacing: each local period (two extrema) within 5% of the mean */
+    double per = 2 * (te[ne - 1] - te[0]) / (ne - 1);
+    for (int k = 2; k < ne; k++)
+        if (fabs((te[k] - te[k - 2]) - per) > 0.05 * per) return false;
+    int a0 = na / 3, m = (na - a0) / 2;
+    if (m < 5) return false;
+    double total = la[na - 1] - la[a0];
+    if (!(fabs(total) > 1.0)) return false;                 /* no real damping or growth */
+    double best = INFINITY;
+    int kind = PD_OTHER;
+    double rate = NAN;
+    for (int md = 0; md < 3; md++) {
+        double xa[NE];
+        for (int i = 0; i < na; i++) xa[i] = md == 0 ? u[i] : md == 1 ? u[i] * u[i] : log(u[i]);
+        double sA = pd_slope(xa + a0, la + a0, m), sB = pd_slope(xa + a0 + m, la + a0 + m, na - a0 - m);
+        if (!isfinite(sA) || !isfinite(sB) || sB == 0) continue;
+        double rel = fabs(sA - sB) / fabs(sB);
+        if (rel <= 0.05 && rel < best) { best = rel; kind = md; rate = fabs(sB); }
+    }
+    d->kind = kind;
+    d->rate = rate;
+    d->growth = total > 0;
+    d->period = per;
+    d->envelope = NULL;
+    d->center = kind == PD_GAUSSIAN ? 0.0 : NAN;
+    return true;
+}
+
+void pr_damped(PrScope* s, const Expr* g, const PrFn* f, int side, PrDamped* out) {
+    memset(out, 0, sizeof *out);
+    out->rate = out->center = NAN;
+    const Expr* us[PA_MAX_WAVES];
+    int nw = 0;
+    pa_collect_waves(g, s->vars[0], us, &nw);
+    if (nw == 0) return;                                    /* nothing oscillates */
+    /* a few 40-digit probes of its own: the envelope's far rungs (E^x at
+     * -10^3) need them even when the estimate has spent its allowance */
+    if (pr_hp_budget < 24) pr_hp_budget = 24;
+    if (pd_symbolic(s, g, side, out) || pd_numeric(s, g, f, side, out)) out->found = true;
+    if (pr_debug() && out->found)
+        fprintf(stderr, "[damped] side %d: period %g, kind %s, rate %g, %s\n", side, out->period,
+                pd_kind_name[out->kind], out->rate, out->growth ? "growth" : "decay");
+}
+
+static Expr* pd_expr(const PrDamped* d) {
+    if (!d->found) return expr_new_symbol(SYM_None);
+    Expr* rules[5];
+    rules[0] = pa_rule("PseudoPeriod", expr_new_real(d->period));
+    rules[1] = pa_rule("Envelope", d->envelope ? expr_copy(d->envelope) : pa_missing("Unknown"));
+    rules[2] = pa_rule("Kind", expr_new_string(pd_kind_name[d->kind]));
+    rules[3] = pa_rule("Rate", isfinite(d->rate) ? expr_new_real(d->rate) : pa_missing("NotApplicable"));
+    rules[4] = pa_rule("Direction", expr_new_string(d->growth ? "Growth" : "Decay"));
+    Expr* out = assoc_from_rules(rules, 5);
+    for (int i = 0; i < 5; i++) expr_free(rules[i]);
+    return out;
+}
+
+Expr* pr_damped_both(PrScope* s, const Expr* g) {
+    PrFn f;
+    prfn_init(&f, s, (Expr*)g);
+    Expr* rules[2];
+    for (int i = 0; i < 2; i++) {
+        PrDamped d;
+        pr_hp_budget = PR_HP_MAX_PROBES;
+        pr_damped(s, g, &f, i == 0 ? -1 : 1, &d);
+        rules[i] = pa_rule(i == 0 ? "-Infinity" : "Infinity", pd_expr(&d));
+        pr_damped_free(&d);
+    }
+    prfn_free(&f);
+    Expr* out = assoc_from_rules(rules, 2);
+    expr_free(rules[0]);
+    expr_free(rules[1]);
+    return out;
+}
+
+/* The peak of an envelope that decays on both sides, on [lo, hi] (401
+ * samples, then a golden-section refinement); NAN when not found inside. */
+static double pd_peak(PrScope* s, const Expr* env, double lo, double hi) {
+    enum { M = 401 };
+    double best = -INFINITY, xb = NAN;
+    for (int i = 0; i < M; i++) {
+        double t = lo + (hi - lo) * i / (M - 1), l;
+        if (pd_lnabs(s, env, t, &l) && l > best) { best = l; xb = t; }
+    }
+    if (!isfinite(xb)) return NAN;
+    double a = xb - (hi - lo) / (M - 1), b = xb + (hi - lo) / (M - 1);
+    for (int it = 0; it < 40; it++) {
+        double c = b - 0.618 * (b - a), e = a + 0.618 * (b - a), lc, le;
+        if (!pd_lnabs(s, env, c, &lc) || !pd_lnabs(s, env, e, &le)) break;
+        if (lc > le) b = e; else a = c;
+    }
+    return 0.5 * (a + b);
+}
+
+bool pr_damped_window(PrScope* s, const Expr* g, const PrFn* f, double* lo, double* hi) {
+    PrDamped d[2];
+    bool any = false;
+    /* its own small allowance past a spent budget (a family of 400 features
+     * can use it up): the reading is a few probes and two tail scans */
+    double saved = s->deadline;
+    if (s->deadline < pr_now() + 0.2 * s->scale) s->deadline = pr_now() + 0.2 * s->scale;
+    for (int i = 0; i < 2; i++) {
+        pr_damped(s, g, f, i == 0 ? -1 : 1, &d[i]);
+        if (d[i].found && (d[i].kind == PD_EXPONENTIAL || d[i].kind == PD_GAUSSIAN) && d[i].rate > 0) any = true;
+        else { pr_damped_free(&d[i]); d[i].found = false; }
+    }
+    if (!any) { s->deadline = saved; return false; }
+    /* the anchor: the origin, joined with the envelope's peak (a Gaussian's
+     * centre, the corner of E^(-Abs[x])) when it decays on both sides */
+    double a0 = 0, b0 = 0;
+    if (d[0].found && d[1].found && !d[0].growth && !d[1].growth) {
+        double c = NAN;
+        if (d[1].kind == PD_GAUSSIAN && isfinite(d[1].center)) c = d[1].center;
+        else if (d[1].envelope) c = pd_peak(s, d[1].envelope, *lo, *hi);
+        if (isfinite(c) && fabs(c) < 1e6) {
+            if (fabs(c) < 1e-9 * (*hi - *lo)) c = 0;
+            a0 = fmin(a0, c);
+            b0 = fmax(b0, c);
+        }
+    }
+    double w[2] = { *lo, *hi };
+    for (int i = 0; i < 2; i++) {
+        if (!d[i].found) continue;
+        int side = i == 0 ? -1 : 1;
+        double P = d[i].period, r = d[i].rate, from = side > 0 ? b0 : a0, ext;
+        if (d[i].kind == PD_GAUSSIAN) {
+            double c = isfinite(d[i].center) ? d[i].center : 0;
+            ext = fmax(sqrt(log(20.0) / r), 0.5 * P);
+            from = c;
+        } else if (!d[i].growth) {
+            ext = fmax(log(20.0) / r, 0.5 * P);
+        } else {
+            ext = fmin(0.5 / r, 2 * P);
+        }
+        w[i] = from + side * ext;
+        if (pr_debug()) fprintf(stderr, "[damped] window side %d: %g (from %g)\n", side, w[i], from);
+    }
+    for (int i = 0; i < 2; i++) pr_damped_free(&d[i]);
+    double l2 = fmin(w[0], a0), h2 = fmax(w[1], b0);
+    bool ok = l2 < h2 && pr_finalize_1d(s, f, &l2, &h2, false);
+    s->deadline = saved;
+    if (!ok) return false;
+    *lo = l2;
+    *hi = h2;
+    return true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -848,4 +1205,13 @@ static Expr* pa_one(PrScope* s, Expr* g, void* data) {
 
 Expr* builtin_pr_asymptotic_behavior(Expr* res) {
     return pr_each_call("Plot`EstimatePlotRange`AsymptoticBehavior", res, pa_one);
+}
+
+static Expr* pd_one(PrScope* s, Expr* g, void* data) {
+    (void)data;
+    return pr_damped_both(s, g);
+}
+
+Expr* builtin_pr_damped_oscillation(Expr* res) {
+    return pr_each_call("Plot`EstimatePlotRange`DampedOscillation", res, pd_one);
 }

@@ -836,10 +836,14 @@ void test_routine_asymptotic_behavior(void) {
     /* oscillation: bounded, decaying to a limit, growing */
     ab_side("Sin[x]", "Infinity", "{\"Oscillatory\", Missing[\"Unknown\"], None, True}");
     ab_side("Sin[x]", "-Infinity", "{\"Oscillatory\", Missing[\"Unknown\"], None, True}");
-    ab_side("Sin[x]/x", "Infinity", "{\"Constant\", 0, 0., True}");
-    ab_side("Sin[x]/x", "-Infinity", "{\"Constant\", 0, 0., True}");
-    ab_side("x Sin[x]", "Infinity", "{\"OscillatoryUnbounded\", Missing[\"Unknown\"], None, True}");
-    ab_side("E^-x Sin[x]", "-Infinity", "{\"OscillatoryUnbounded\", Missing[\"Unknown\"], None, True}");
+    /* (a damped or growing oscillation adds its envelope; a growing one's
+     * leading term is the envelope) */
+    ab_side("Sin[x]/x", "Infinity", "{\"Constant\", 0, 0., True, 1/x}");
+    ab_side("Sin[x]/x", "-Infinity", "{\"Constant\", 0, 0., True, 1/x}");
+    ab_side("x Sin[x]", "Infinity", "{\"OscillatoryUnbounded\", x, None, True, x}");
+    ab_side("E^-x Sin[x]", "-Infinity", "{\"OscillatoryUnbounded\", E^-x, None, True, E^-x}");
+    ab_side("E^(-x/10) Sin[x]", "-Infinity", "{\"OscillatoryUnbounded\", E^(-x/10), None, True, E^(-x/10)}");
+    ab_side("E^(-x/10) Sin[x]", "Infinity", "{\"Constant\", 0, 0., True, E^(-x/10)}");
     ab_side("x + Sin[x]", "Infinity", "{\"Linear\", x, None, True}");
     /* the numeric route: a held conditional definition is never sent to Limit */
     assert_eval_eq("abG[x_ /; x > 0] := x + 1/x; abG[x_] := x - 1/x; Null", "Null", 0);
@@ -861,6 +865,64 @@ void test_routine_asymptotic_behavior(void) {
     assert_eval_leak_free(PAB "[(x^2 + 1)/(x - 1), x]");
     assert_eval_leak_free(PAB "[E^x + x, x]");
     assert_eval_leak_free(PAB "[x Sin[x], x]");
+}
+
+/* Plot`EstimatePlotRange`DampedOscillation and the damped-oscillation
+ * window rule (plotrange_asymptotic.c, design §16). */
+#define PDO "Plot`EstimatePlotRange`DampedOscillation"
+
+/* pdo[f, side] = {PseudoPeriod, Envelope, Kind, Rate, Direction} with the
+ * reals compared to 1e-6. */
+static void do_side(const char* f, const char* side, const char* expect) {
+    char in[1024];
+    snprintf(in, sizeof in,
+             "With[{d = " PDO "[%s, x][\"%s\"], e = %s}, AssociationQ[d] && "
+             "Abs[d[\"PseudoPeriod\"] - e[[1]]] < 10^-6 && d[\"Envelope\"] === e[[2]] && "
+             "d[\"Kind\"] === e[[3]] && Abs[d[\"Rate\"] - e[[4]]] < 10^-6 && d[\"Direction\"] === e[[5]]]",
+             f, side, expect);
+    assert_eval_eq(in, "True", 0);
+}
+
+void test_routine_damped_oscillation(void) {
+    do_side("E^(-x/10) Sin[x]", "Infinity", "{2 Pi, E^(-x/10), \"Exponential\", 1/10, \"Decay\"}");
+    do_side("E^(-x/10) Sin[x]", "-Infinity", "{2 Pi, E^(-x/10), \"Exponential\", 1/10, \"Growth\"}");
+    do_side("E^(-x) Cos[5 x]", "Infinity", "{2 Pi/5, E^(-x), \"Exponential\", 1, \"Decay\"}");
+    do_side("E^(-x) Cos[5 x]", "-Infinity", "{2 Pi/5, E^(-x), \"Exponential\", 1, \"Growth\"}");
+    do_side("E^(-x^2) Cos[10 x]", "Infinity", "{Pi/5, E^(-x^2), \"Gaussian\", 1, \"Decay\"}");
+    do_side("E^(-x^2) Cos[10 x]", "-Infinity", "{Pi/5, E^(-x^2), \"Gaussian\", 1, \"Decay\"}");
+    do_side("E^(x/5) Sin[3 x]", "Infinity", "{2 Pi/3, E^(x/5), \"Exponential\", 1/5, \"Growth\"}");
+    do_side("E^(x/5) Sin[3 x]", "-Infinity", "{2 Pi/3, E^(x/5), \"Exponential\", 1/5, \"Decay\"}");
+    do_side("Sin[x]/x", "Infinity", "{2 Pi, 1/x, \"Algebraic\", 1, \"Decay\"}");
+    do_side("E^(-Abs[x]) Sin[2 x]", "-Infinity", "{Pi, E^(-Abs[x]), \"Exponential\", 1, \"Decay\"}");
+    do_side("E^(-x) (Sin[x] + Sin[2 x])", "Infinity", "{2 Pi, E^(-x), \"Exponential\", 1, \"Decay\"}");
+    do_side("E^(-x/3) Cos[2 x] + 1", "Infinity", "{Pi, E^(-x/3), \"Exponential\", 1/3, \"Decay\"}");
+    /* not an oscillation, not damped, not periodic */
+    expect_true(PDO "[E^(-x), x] === <|\"-Infinity\" -> None, \"Infinity\" -> None|>");
+    expect_true(PDO "[Sin[x], x] === <|\"-Infinity\" -> None, \"Infinity\" -> None|>");
+    expect_true(PDO "[Sin[x^2], x] === <|\"-Infinity\" -> None, \"Infinity\" -> None|>");
+    /* the numeric route: a sum of two damped waves, the slower decay wins */
+    expect_true("With[{d = " PDO "[Exp[-x/10] Sin[x] + 0.1 E^(-x) Cos[x], x][\"Infinity\"]}, "
+                "d[\"Envelope\"] === Missing[\"Unknown\"] && d[\"Kind\"] === \"Exponential\" && "
+                "Abs[d[\"Rate\"] - 0.1] < 10^-3 && Abs[d[\"PseudoPeriod\"] - 2 Pi] < 10^-3]");
+    /* forms */
+    assert_eval_eq("Length[" PDO "[{Sin[x]/x, E^-x Sin[x]}, x]]", "2", 0);
+    assert_eval_eq(PDO "[Sin[x]/x] === " PDO "[Sin[x]/x, x]", "True", 0);
+    /* Gaussian damping: an infinite family spaced by half the pseudo-period,
+     * not a list running into the underflow */
+    expect_true("With[{e = Plot`EstimatePlotRange`Extrema[E^(-x^2) Cos[10 x], x]}, "
+                "AssociationQ[e] && e[\"Infinite\"] && Abs[e[\"Period\"] - Pi/10] < 10^-9 && "
+                "Max[Abs[e[\"Points\"]]] < 1]");
+    /* the window rule */
+    expect_window("E^(-x/10) Sin[x]", -6, 30, 1.01);
+    expect_window("E^(-x) Cos[5 x]", -0.6, 3, 0.11);
+    expect_window("E^(-x^2) Cos[10 x]", -1.8, 1.8, 0.11);
+    expect_window("E^(x/5) Sin[3 x]", -15, 3, 0.6);
+    expect_window("E^(-Abs[x]) Sin[2 x]", -3, 3, 0.6);
+    expect_window("Sin[x]/x", -6.5, 6.5, 0.01);              /* algebraic: kept */
+    expect_window("E^(-x)", -10, 10, 0.01);                  /* no oscillation */
+    assert_eval_leak_free(PDO "[E^(-x/10) Sin[x], x]");
+    assert_eval_leak_free(PDO "[Exp[-x/10] Sin[x] + 0.1 E^(-x) Cos[x], x]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[E^(-x^2) Cos[10 x], x]");
 }
 
 /* The windows that read the asymptotic behaviour: an oblique asymptote in
@@ -1342,6 +1404,7 @@ int main(void) {
     TEST(test_routine_several_kinds);
     TEST(test_routine_horizontal_asymptotes_and_period);
     TEST(test_routine_asymptotic_behavior);
+    TEST(test_routine_damped_oscillation);
     TEST(test_asymptote_windows);
     TEST(test_routine_intersections);
     TEST(test_close_curves_window);

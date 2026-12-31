@@ -1102,6 +1102,109 @@ they cross, and runs the whole 2-D pool.
 Rendered before and after. Left open: in the function case one short stub remains
 near `x = 0` where several levels meet within one cell.
 
+## 16. Damped and growing oscillation (v0.7672)
+
+`Plot`EstimatePlotRange`DampedOscillation[f, x]` answers, per end,
+`<|"PseudoPeriod" -> T, "Envelope" -> env, "Kind" -> k, "Rate" -> r,
+"Direction" -> "Decay" | "Growth"|>` or `None`. Code: `pr_damped` in
+`src/graphics/plotrange_asymptotic.c` (the `PrDamped` record in
+`plotrange_internal.h`).
+
+### 16.1 Detection
+
+1. **Gate.** No `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/wave with an argument in `x`:
+   `None` (`E^(-x)`), at no cost to the estimator.
+2. **Symbolic.** `f` less its additive constants (`E^(-x/3) Cos[2 x] + 1`
+   oscillates about 1) must be one product. Each factor in `x` is periodic
+   (`pr_period_q`, not quasi-periodic) or an envelope factor (holding no wave);
+   a wave that is not periodic (`Sin[x^2]`) sends `f` to the numeric route. With
+   at least one of each, the pseudo-period is the period of the periodic part
+   (`Sin[x] + Sin[2 x]` counts, `2 Pi`), the envelope the product of the rest,
+   exact. It is read at `side (1.0731 10^k + 0.37)`, `k = 1 .. 4`, as
+   `ln |env|` (machine, else a 40-digit probe; `10^5` is left out because
+   `E^(-x^2)` there is past even MPFR's exponent range). Not monotone, or not
+   moving: no damping (a constant envelope is a plain oscillation). The kind is
+   the model whose rate over consecutive rungs -- `d ln env/dx`,
+   `d ln env/d(x^2)`, `d ln env/d ln|x|` -- agrees over the last two pairs within
+   1% (`E^(-x) (1 + x)`: `-0.9974`, `-0.9997`, exponential); none: `"Other"`.
+   A Gaussian's centre is `b/(2c)` from `ln env` at `-1, 0, 1`.
+3. **Numeric.** The fastest wave's local period at `10^2` and `10^3` must agree
+   (a steady wave). `f` is sampled along the tail from one period out, 24
+   samples per period, at most 4000, stopping where the swing stays below
+   `1e-250` (underflow) or passes `1e250`. The extrema are refined by a parabola
+   and the half-swings `|y_k - y_(k+1)|/2` between successive extrema are the
+   envelope -- an offset cancels. Each local period must be within 5% of the mean
+   (twice the mean extremum spacing is the pseudo-period), and the log of the
+   half-swings must move by more than 1 over the later two thirds; that stretch is
+   split in two halves and fitted by least squares against `|t|`, `t^2` and
+   `ln|t|`; the model whose two slopes agree within 5% (the closest) is the kind.
+
+| `f` | `-Infinity` | `Infinity` |
+|---|---|---|
+| `E^(-x/10) Sin[x]` | `2 Pi`, `E^(-x/10)`, Exponential 0.1, Growth | `2 Pi`, `E^(-x/10)`, Exponential 0.1, Decay |
+| `E^(-x) Cos[5 x]` | `2 Pi/5`, `E^(-x)`, Exponential 1, Growth | same, Decay |
+| `E^(-x^2) Cos[10 x]` | `Pi/5`, `E^(-x^2)`, Gaussian 1, Decay | same |
+| `E^(x/5) Sin[3 x]` | `2 Pi/3`, `E^(x/5)`, Exponential 0.2, Decay | same, Growth |
+| `Sin[x]/x` | `2 Pi`, `1/x`, Algebraic 1, Decay | same |
+| `E^(-Abs[x]) Sin[2 x]` | `Pi`, `E^(-Abs[x])`, Exponential 1, Decay | same |
+| `E^(-x) (Sin[x] + Sin[2 x])` | `2 Pi`, `E^(-x)`, Exponential 1, Growth | same, Decay |
+| `Exp[-x/10] Sin[x] + 0.1 E^(-x) Cos[x]` (numeric) | `6.2833`, unknown, Exponential 1.0, Growth | `6.2832`, unknown, Exponential 0.100, Decay |
+| `x Sin[x]` | `2 Pi`, `x`, Algebraic 1, Growth | same |
+| `E^(-x)`, `Sin[x]`, `Sin[x^2]` | `None` | `None` |
+
+### 16.2 Readers
+
+- **AsymptoticBehavior.** A side that oscillates and is `"Constant"` (decaying
+  to its limit) or `"OscillatoryUnbounded"` asks `pr_damped`; when the direction
+  agrees, the description gains `"Envelope"`, and a growing side with no leading
+  term takes the envelope as its `"Leading"` (`E^(-x/10) Sin[x]` at `-Infinity`:
+  `E^(-x/10)`; `x Sin[x]`: `x`). Every other answer keeps its four fields.
+- **Zeros, Extrema, InflectionPoints.** A finite answer of at least four points
+  for a damped oscillation is an infinite set with half the pseudo-period as its
+  period: `E^(-x^2) Cos[10 x]`'s extrema (`Tan[10 x] == -x/5`, no `Solve`
+  family) were 80 points running out to `x = -26` where the curve underflows;
+  now `<|"Points" -> {-0.616, -0.308, 0., 0.308, 0.616}, "Infinite" -> True,
+  "Period" -> 0.314|>`.
+
+### 16.3 The window
+
+At the end of the 1-D estimate (`pr_damped_window`), for the sides whose kind is
+Exponential or Gaussian (an algebraic envelope, `Sin[x]/x`, keeps its window, which
+already shows the decay): the anchor is the origin, joined with the envelope's
+peak when it decays on both sides (a Gaussian's centre; the corner of
+`E^(-Abs[x])`, found on the window by sampling and a golden-section search). A
+decaying side ends where the envelope is 5% of its anchor value (`ln 20/lambda`,
+or `sqrt(ln 20/c)` from a Gaussian's centre), at least half a pseudo-period; a
+growing side where it has grown by `e^(1/2)` (`1/(2 lambda)`), at most two
+pseudo-periods -- further, the growth dominates the picture and the decay is a
+flat line. Sides without such an envelope keep their end; the window is then
+finalised (nice rounding). The reading gets its own 0.2 s and 24 probes past a
+spent budget: `E^(-x) (Sin[x] + Sin[2 x])` spends the estimate's 2 s on its 403
+features first.
+
+The task asked for at least three pseudo-periods on a decaying side; with
+`E^(-Abs[x]) Sin[2 x]` that is `+-9.4`, where the curve is flat beyond `+-3`, so
+the floor is half a pseudo-period. Rendered and judged: every case shows the
+decay to the 5% level and the first swings of the growth.
+
+Golden table (205 Plot/Plot3D windows plus the cases of this section and §17,
+regenerated from the v0.7668 binary before the change): four of the 205 changed,
+all damped oscillations.
+
+| `f` | before | after | why |
+|---|---|---|---|
+| `E^(x/10) Sin[x]` | `{-13, 7}` | `{-30, 6}` | decay to 5% at `-30`, growth by `e^(1/2)` to 5 |
+| `Exp[-x^2] Sin[10 x]` | `{-1.3, 1.3}` | `{-1.8, 1.8}` | Gaussian to 5% (`sqrt(ln 20) = 1.73`) |
+| `Exp[-x] Cos[5 x]` | `{-1.3, 1.3}` | `{-0.6, 3}` | decay to 5% at 3, growth to `-0.5` |
+| `Cos[x] Exp[-x^2/100]` | `{-13, 13}` | `{-18, 18}` | Gaussian `c = 0.01`: `sqrt(ln 20/0.01) = 17.3` |
+
+Of the added cases: `E^(-x/10) Sin[x]` `{-7, 13}` -> `{-6, 30}`;
+`E^(-x^2) Cos[10 x]` `{-1.3, 1.3}` -> `{-1.8, 1.8}`; `E^(x/5) Sin[3 x]`
+`{-6.5, 2.5}` -> `{-15, 3}`; `E^(-Abs[x]) Sin[2 x]` `{-5, 5}` -> `{-3, 3}`;
+`E^(-x) (Sin[x] + Sin[2 x])` `{-6.5, 6.5}` -> `{-0.6, 3.2}`;
+`E^(-x/3) Cos[2 x] + 1` `{-3.5, 3.5}` -> `{-1.5, 9}`; `Sin[x]/x` and `E^(-x)`
+unchanged.
+
 ## 17. Issues #343–#345 (v0.7669–v0.7671)
 
 ### 17.1 A pole and a finite limit collapsed the window (#343, v0.7669)

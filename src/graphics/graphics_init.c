@@ -1373,6 +1373,14 @@ void graphics_init(void) {
           "leading term is exact (x + 1/x: x; E^x + x: E^x) or Missing[\"Unknown\"]; the "
           "asymptote a x + b or the limit in machine reals, else None. From Limit, then f at "
           "+-10^4 .. 10^12 with 40-digit arguments. A list {f1, ...} gives a list." },
+        { "Plot`EstimatePlotRange`DampedOscillation", builtin_pr_damped_oscillation,
+          "Plot`EstimatePlotRange`DampedOscillation[f, x]\n\t<|\"-Infinity\" -> d, \"Infinity\" -> d|>: "
+          "whether f is a pseudo-periodic oscillation under a monotone envelope toward each end. d is "
+          "None, or <|\"PseudoPeriod\" -> 2 Pi/omega, \"Envelope\" -> env (exact, e.g. E^(-x/10), "
+          "else Missing[\"Unknown\"]), \"Kind\" -> \"Exponential\" | \"Gaussian\" | \"Algebraic\" "
+          "| \"Other\", \"Rate\" -> lambda (e-folding rate, coefficient of x^2, or power), "
+          "\"Direction\" -> \"Decay\" | \"Growth\"|>. From f as an envelope times periodic factors, "
+          "else from the heights of its swings along the tail. A list {f1, ...} gives a list." },
         { "Plot`EstimatePlotRange`Period", builtin_pr_period,
           "Plot`EstimatePlotRange`Period[f, x]\n\tThe period of f (a machine real), "
           "Missing[\"QuasiPeriodic\", P] for incommensurate waves (P the longest "
