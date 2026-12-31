@@ -157,7 +157,7 @@ brGeneralTry[f_, x_Symbol, rules_List, cert_] := Block[{brParamBranch = False, t
     brVerbose[1, "general engine (GeneralIntegrate.m)", "result" -> F];
     Which[
       !brFailQ[F], F /. rules,
-      First[brFailTag[F]] === "NonElementary" && TrueQ[cert] && !brParamBranch, failToList[F],
+      First[brFailTag[F]] === "NonElementary" && TrueQ[cert] && !brParamBranch, AppendTo[tragerParamProved, f /. rules]; failToList[F],
       True, F]]];
 
 brGeneralRoute::usage = "brGeneralRoute[f, x] is the verified antiderivative of f by the general engine, {\"not elementary\", reason} for a certificate, or None when it does not decide. Constants are elements of the tower's field here, so the constant-field settings of the single-radical routes are switched off. Transcendental constants are hidden behind symbols in a second run (brHideConstants).";

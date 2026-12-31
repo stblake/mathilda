@@ -51,6 +51,17 @@ static void test_root_complex_machine(void) {
     TR_TRUE("MachineNumberQ[Re[N[With[{bb = 0.3 - 7.7 I}, Root[#^4 + bb # + 1 &, 2]]]]]");
 }
 
+/* A certificate must hold for generic parameters: the branch of Sqrt[a^2 x^2]
+ * was read at a > 0, and the first two integrands, zero for a < 0 < x, were
+ * certified from v0.6587 to v0.7650 (tragerParamGuard). */
+static void test_certificate_branch(void) {
+    TR_TRUE("First[Integrate`Trager[(a x + Sqrt[a^2 x^2])/Sqrt[x^3 + 1], x]] === \"implementation incomplete\"");
+    TR_TRUE("First[Integrate`Trager[(Sqrt[a^2 + a^2 x] + a Sqrt[1 + x])/Sqrt[x^3 + 2], x]] === \"implementation incomplete\"");
+    TR_TRUE("First[Integrate`Trager[1/Sqrt[x^3 + a], x]] === \"not elementary\"");
+    TR_TRUE("First[Trager`Private`tragerParamGuard[{\"not elementary\", \"r\"}, Sqrt[a^2 x^2], x]] === \"implementation incomplete\"");
+    TR_TRUE("Trager`Private`tragerParamGuard[{\"not elementary\", \"r\"}, Sqrt[x + a], x] === {\"not elementary\", \"r\"}");
+}
+
 static void test_pzq_rootsum_parameters(void) {
     /* the witness of the audit: correct, verified, inside the bounds (it
      * failed its check after ~30 s at v0.7066) */
@@ -173,6 +184,7 @@ int main(void) {
     TP_TIMED(test_root_complex_machine);
     TP_TIMED(test_specialization_profile);
     TP_TIMED(test_profile_differential);
+    TP_TIMED(test_certificate_branch);
     TP_TIMED(test_pzq_rootsum_parameters);
     TP_TIMED(test_specialized_residual);
     TP_TIMED(test_param_radicals);

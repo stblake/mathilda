@@ -145,7 +145,7 @@ brDFNearZeroQ[K_Association, p_, extra_List] := With[{e = Expand[Numerator[Toget
   With[{ts = N[(If[Head[e] === Plus, List @@ e, {e}] /. Join[extra, K["num"]]), 60]},
     Abs[Total[ts]] < 10^-30 (1 + Total[Abs[ts]])]];
 
-brParamBranch::usage = "brParamBranch is True once brDFAlgebraic has chosen between the values of a radical that holds a parameter (Sqrt[a^2] is a or -a), or brDFAddKernel the branch of a logarithm that does (Log[a^2 x^2] is 2 Log[a x] or that plus 2 Pi I): the choice is that of the positive sample values, so the general route keeps a verified answer and gives no certificate.";
+brParamBranch::usage = "brParamBranch is True once brDFAlgebraic has chosen between the values of a radical by a factor or a radical that holds a parameter (Sqrt[a^2] is a or -a; Sqrt[x] is Sqrt[a x] Sqrt[1/a] or its negative), or brDFAddKernel the branch of a logarithm that does (Log[a^2 x^2] is 2 Log[a x] or that plus 2 Pi I): the choice is that of the positive sample values, so the general route keeps a verified answer and gives no certificate.";
 brParamBranch = False;
 
 brDFAlgebraic::usage = "brDFAlgebraic[K, p, s, surf] is the element of (an extension of) the DField K that is the root of p(s) (over K[\"F\"], not nec. irreducible) with surface value surf: brDFAdjoin's Association for the irreducible factor of p that vanishes at the sample point.";
@@ -154,7 +154,9 @@ brDFAlgebraic[K_Association, p_, s_Symbol, surf_] := Module[{fl, v, c},
   If[Length[fl] === 1, c = fl,
     v = brDFExact[surf, K["x"]];
     If[!NumericQ[v], throwUnimplemented["DField:sample", "a kernel of the integrand has no value at the sample point"]];
-    If[tragerParamsOf[surf /. tragerSampleValues, K["x"]] =!= {}, brParamBranch = True];
+    (* the radical, or an element of K that a factor is built from (Sqrt[x] = Sqrt[a x] Sqrt[1/a]
+       for a > 0 only: the radical adjoined last holds no parameter) *)
+    If[tragerParamsOf[{surf, brDFSurface[K, CoefficientList[#, s] & /@ fl]} /. tragerSampleValues, K["x"]] =!= {}, brParamBranch = True];
     c = Select[fl, brDFNearZeroQ[K, #, {s -> v}] &]];
   If[Length[c] =!= 1, throwUnimplemented["DField:branch", "the branch of an algebraic function was not identified at the sample point"]];
   brDFAdjoin[K, First[c], s, surf]];
@@ -238,7 +240,10 @@ brDFAtoms[f_, x_Symbol] := Module[{exps, logs, rads, groups = {}, atoms, inner, 
     ({"Exp", With[{q = GCD @@ (Numerator /@ #[[2]])/LCM @@ (Denominator /@ #[[2]])}, If[q === 1, #[[1]], q #[[1]]]]} &) /@ groups,
     ({"Rad", #[[1]], #[[2]]} &) /@ rads,
     If[FreeQ[f, _Complex], {}, {{"I"}}]];
-  depth[e_] := If[AtomQ[e], 0, If[brDFKernelQ[e], 1, 0] + Max[0, depth /@ (List @@ e)]];
+  (* b^w stands for E^(w Log[b]): one level above its logarithm, so that x^a precedes E^(x^a) *)
+  depth[e_] := Which[AtomQ[e], 0,
+    brDFExponentialQ[e] && e[[1]] =!= E, 1 + depth[brDFExponent[e]],
+    True, If[brDFKernelQ[e], 1, 0] + Max[0, depth /@ (List @@ e)]];
   SortBy[atoms, If[#[[1]] === "I", -1, depth[#[[2]]]] &]];
 
 brDFExponentialQ::usage = "brDFExponentialQ[e] is True for a power that is an exponential kernel: E^w, or b^w with w not a rational number.";
@@ -348,3 +353,76 @@ brDFTower[f0_, x_Symbol] := Module[{f = f0 /. {Exp[a_] :> E^a, GoldenRatio -> (1
   a = Quiet[Together[a]];
   If[!FreeQ[a, ComplexInfinity | Indeterminate], throwDecline["the integrand is undefined"]];
   <|"K" -> K, "f" -> rc[K["F"], a], "vals" -> vals|>];
+
+(* -------------------------------------------------------------------------- *)
+(* Certificates over Q(params): no branch chosen by the sign of a parameter.  *)
+(* -------------------------------------------------------------------------- *)
+
+brKummerVector::usage = "brKummerVector[b, fs, p] is the vector of the exponents mod p of the irreducible factors fs in the rational function b.";
+brKummerVector[b_, fs_List, p_Integer] := With[{fl = Join[FactorList[Numerator[b]], {#[[1]], -#[[2]]} & /@ FactorList[Denominator[b]]]},
+  Table[Mod[Total[Cases[fl, {f, e_} :> e]], p], {f, fs}]];
+
+brKummerIndependentQ::usage = "brKummerIndependentQ[rads, vars] is True when the radicals b^(1/q) of rads = {{b, q}, ...}, b rational functions, generate an extension of full degree Product q over the field of all algebraic numbers with vars adjoined: for every prime p the exponent vectors mod p of the b with p | q, on the irreducible factors that involve vars, are linearly independent (Kummer theory).";
+brKummerIndependentQ[rads_List, vars_List] := Module[{fs},
+  fs = DeleteDuplicates[Flatten[Function[r, First /@ Join[FactorList[Numerator[r[[1]]]], FactorList[Denominator[r[[1]]]]]] /@ rads]];
+  fs = Select[fs, Function[u, AnyTrue[vars, !FreeQ[u, #] &]]];
+  AllTrue[DeleteDuplicates[Flatten[(First /@ FactorInteger[#[[2]]]) & /@ rads]], Function[p,
+    With[{m = brKummerVector[#[[1]], fs, p] & /@ Select[rads, Divisible[#[[2]], p] &]},
+      fs =!= {} && MatrixRank[m, Modulus -> p] === Length[m]]]]];
+
+brParamKummerFreeQ::usage = "brParamKummerFreeQ[f, x] is True when no branch of f depends on the sign of a parameter because its radicals are independent (brKummerIndependentQ): no radical lies inside another kernel, no logarithm or exponential is free of x and holds a parameter, and the tower of the other kernels has no parameter-dependent branch. It spares the primitive element of several radicals; False decides nothing.";
+brParamKummerFreeQ[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, atoms, rads, rest, T, bs},
+  atoms = Select[brDFAtoms[f, x], #[[1]] =!= "I" &];
+  If[AnyTrue[atoms, FreeQ[#, x] && #[[1]] =!= "Rad" && tragerParamsOf[#, x] =!= {} &], Return[False, Module]];
+  atoms = Select[atoms, !FreeQ[#, x] || tragerParamsOf[#, x] =!= {} &];
+  If[!FreeQ[#[[2]] & /@ atoms, Power[b_, _Rational] /; !FreeQ[b, x] || tragerParamsOf[b, x] =!= {}], Return[False, Module]];
+  rads = Select[atoms, #[[1]] === "Rad" &];
+  rest = If[#[[1]] === "Log", Log[#[[2]]], E^#[[2]]] & /@ Select[atoms, #[[1]] =!= "Rad" &];
+  (* one expression that holds every kernel and radicand; one lost by cancellation is not converted below *)
+  T = brDFTower[Total[MapIndexed[(7 #2[[1]] + 1) #1 &, Join[rest, #[[2]] & /@ rads]]], x];
+  If[brParamBranch || fieldExtQ[T["K"]["F"]], Return[False, Module]];
+  bs = brDFConvert[#[[2]], T["vals"]] & /@ rads;
+  If[MemberQ[bs, None], Return[False, Module]];
+  rads === {} || brKummerIndependentQ[MapThread[{Together[#1], #2[[3]]} &, {bs, rads}], Join[T["K"]["vars"], tragerParams]]];
+
+brPositiveContent::usage = "brPositiveContent[f, x] is f with the factors of the radicands (rational functions of x and the parameters) that are free of parameters taken out of the radicals, each with the sign that makes it positive at the sample point: (u b)^r = u^r b^r near that point for u > 0 there and every value of b, so Sqrt[x^4 + a x] is Sqrt[x] Sqrt[x^3 + a] for every a.";
+brPositiveContent[f_, x_Symbol] := Module[{ps = Prepend[tragerParamsOf[f, x], x], one},
+  one[b_, r_] := Module[{t = Together[b], fl, out},
+    If[!(PolynomialQ[Numerator[t], ps] && PolynomialQ[Denominator[t], ps]), Return[b^r, Module]];
+    fl = Join[FactorList[Numerator[t]], {#[[1]], -#[[2]]} & /@ FactorList[Denominator[t]]];
+    out = Select[fl, !FreeQ[#[[1]], x] && tragerParamsOf[#[[1]], x] === {} &];
+    out = {Sign[#[[1]] /. x -> brDFSampleX[]], #[[1]], #[[2]]} & /@ out;
+    If[out === {} || MemberQ[First /@ out, 0], Return[b^r, Module]];
+    Times @@ (((#[[1]] #[[2]])^(#[[3]] r)) & /@ out) *
+      (Factor[Together[t/Times @@ ((#[[1]] #[[2]])^#[[3]] & /@ out)]])^r];
+  Replace[f, Power[b_, r_Rational] /; !FreeQ[b, x] && tragerParamsOf[b, x] =!= {} :> one[b, r], {0, Infinity}]];
+
+brParamInKernelQ::usage = "brParamInKernelQ[f, x] is True when a parameter occurs in f inside anything but sums, products and integer powers; otherwise no branch of f can depend on a parameter.";
+brParamInKernelQ[f_, x_Symbol] := Which[
+  tragerParamsOf[f, x] === {} || AtomQ[f], False,
+  MemberQ[{Plus, Times}, Head[f]], AnyTrue[List @@ f, brParamInKernelQ[#, x] &],
+  Head[f] === Power && IntegerQ[f[[2]]], brParamInKernelQ[f[[1]], x],
+  True, True];
+
+brOption["ParameterBranchTime"] = 5;
+brParameterBranchFreeQ::usage = "brParameterBranchFreeQ[f, x] is True when the field of f over Q(params) is built (brDFTower) without choosing a branch by the sample values of the parameters (brParamBranch), so that a non-elementarity certificate of any engine holds for generic parameters: (a x + Sqrt[a^2 x^2]) g is 2 a x g for a > 0 and 0 for a < 0. False when a branch was chosen, when the field was not built, or after brOption[\"ParameterBranchTime\"] CPU seconds.";
+brParameterBranchFreeQ[f_, x_Symbol] := With[{g = tragerExtractRadicalContent[brTrigFrontEnd[f], x]},
+  Module[{try, h},
+    (* the general engine built this field already *)
+    If[MemberQ[tragerParamProved, g] || !brParamInKernelQ[g, x], Return[True, Module]];
+    try[e_, rules_] := Block[{brParamBranch = False, tragerSampleValues = rules, tragerConstantI = False, tragerAlgConstants = {},
+        tragerBaseOverride = None, tragerParams = tragerParamsOf[e, x]},
+      If[TrueQ[brCatch[brGRun[brParamKummerFreeQ[e, x]]]], True,
+        brParamBranch = False;
+        With[{T = brCatch[brGRun[brDFTower[e, x]]]}, If[brFailQ[T], None, !brParamBranch]]]];
+    TrueQ[Quiet[Internal`CPUTimeConstrained[
+      h = try[g, {}];
+      If[h === False, With[{g1 = brPositiveContent[g, x]}, If[g1 =!= g, h = try[g1, {}]]]];
+      If[h === None,
+        h = Block[{tragerParams = tragerParamsOf[g, x]}, brHideConstants[g, x]];
+        h = If[h[[2]] === {}, None, try[h[[1]], h[[2]]]]];
+      h, brOption["ParameterBranchTime"], False]]]]];
+
+Unprotect[Bronstein`ParameterBranchFreeQ];
+Bronstein`ParameterBranchFreeQ[f_, x_Symbol] := brParameterBranchFreeQ[f, x];
+Protect[Bronstein`ParameterBranchFreeQ];

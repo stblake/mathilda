@@ -128,6 +128,29 @@ static void test_route(void) {
     BR_TRUE("Module[{f = D[(1 + x) x^Sqrt[2] E^((1 - (Sqrt[2] Log[x] + Log[1 + x]) x^Sqrt[2])/x^Sqrt[2]), x], F}, F = brGeneralRoute[f, x]; F =!= None && Head[F] =!= List && Abs[N[(D[F, x] - f) /. x -> 23/10, 40]] < 10^-25]");
     BR_TRUE("Module[{f = D[(1 + x) x^zb E^((1 - (zb Log[x] + Log[1 + x]) x^zb)/x^zb), x] - Sqrt[1 + x]/x^2, F}, F = brGeneralRoute[f, x]; F =!= None && Head[F] =!= List && Abs[N[(D[F, x] - f) /. {x -> 23/10, zb -> 4/3}, 40]] < 10^-25]");
     BR_EQ("brGeneralRoute[(Log[zb^2 x^2] - 2 Log[zb x] + 2 Pi I) E^(x^2), x]", "None");
+    /* false certificates of v0.7650 (corpus V-4..V-7): a branch chosen through an earlier radical */
+    BR_EQ("brGeneralRoute[(Sqrt[x (1 + Log[x])^2] + (1 + Log[x]) Sqrt[zb x] Sqrt[1/zb]) E^(x^2), x]", "None");
+    BR_EQ("BronsteinIntegrate[#, x][[1]] & /@ {(zb E^x + Sqrt[zb^2 E^(2 x)]) E^(x^2), (zb Log[x] + Sqrt[zb^2 Log[x]^2]) E^(x^2), E^x Sqrt[zb + x^2]}",
+          "{\"implementation incomplete\", \"implementation incomplete\", \"not elementary\"}");
+    BR_EQ("{brParameterBranchFreeQ[#, x], Bronstein`ParameterBranchFreeQ[#, x]} & /@ {zb x + Sqrt[zb^2 x^2], Log[zb^2 x^2] - 2 Log[zb x], Sqrt[x] + Sqrt[zb x], Sqrt[zb + x] + Log[x]}",
+          "{{False, False}, {False, False}, {True, True}, {True, True}}");
+    /* parameter-free factors, positive at the sample point, leave the radicals for every value of the parameter */
+    BR_EQ("brPositiveContent[#, x] & /@ {Sqrt[x^4 + zb x], Sqrt[zb^2 x^2], Sqrt[(1 - x) (x + zb)], Sqrt[1 + zb Log[x]]}",
+          "{Sqrt[x] Sqrt[x^3 + zb], x Sqrt[zb^2], Sqrt[-1 + x] Sqrt[-x - zb], Sqrt[1 + zb Log[x]]}");
+    BR_EQ("brParameterBranchFreeQ[#, x] & /@ {1/(Sqrt[x] Sqrt[x^3 + zb]) + 1/Sqrt[x^4 + zb x], Sqrt[zb x] Sqrt[1/zb] + Sqrt[x], Sqrt[x + zb] Sqrt[x - zb] + Sqrt[x^2 - zb^2]}",
+          "{True, False, False}");
+    BR_EQ("brParamInKernelQ[#, x] & /@ {Sqrt[x^3 + Sqrt[2]]/(x - zb)^2 + zb, Sqrt[x + zb], x^zb, (x + Log[zb x])^2, zb}", "{False, True, True, True, False}");
+    BR_EQ("brParameterBranchFreeQ[1/((x - zb) Sqrt[x] Sqrt[x^3 + Sqrt[2]]), x]", "True");
+    /* independence of radicals by exponent vectors */
+    BR_EQ("brKummerVector[x^3 (x + 1)/(x - 1), {x, x + 1, x - 1}, 2]", "{1, 1, 1}");
+    BR_EQ("brKummerIndependentQ[#, {x}] & /@ {{{x, 2}, {x + 1, 2}}, {{x, 2}, {x + 1, 2}, {x (x + 1), 2}}, {{x, 2}, {4 x, 2}}, {{x, 2}, {x, 3}}, {{x^2, 6}}, {}}",
+          "{True, False, False, True, False, True}");
+    BR_EQ("Block[{tragerParams = {zb}, brParamBranch = False}, brParamKummerFreeQ[#, x]] & /@ {Sqrt[zb + x] + Sqrt[x] + Sqrt[1 + x^2] + E^x, Sqrt[x] + Sqrt[zb x], Sqrt[x] + Sqrt[zb x] Sqrt[1/zb], Sqrt[zb^2] Sqrt[x], Log[zb] Sqrt[x], Log[1 + Sqrt[zb + x]]}",
+          "{True, True, False, False, False, False}");
+    BR_EQ("Block[{tragerParamProved = {E^(x^2) Sqrt[zb^2 x^2]}}, brParameterBranchFreeQ[E^(x^2) Sqrt[zb^2 x^2], x]]", "True");
+    /* x^a inside an exponent comes before the exponential */
+    BR_TRUE("Last[brDFAtoms[E^(x^zb), x]] === {\"Exp\", x^zb}");
+    BR_EQ("brGeneralRoute[zb E^x^zb x^(-1 + zb), x]", "E^x^zb");
     /* general powers (corpus P-1, P-7, P-8) */
     BR_EQ("brGeneralRoute[D[x^x (1 + x)^x, x], x]", "x^x (1 + x)^x");
     BR_EQ("brGeneralRoute[D[x^x Log[x]^x, x], x]", "x^x Log[x]^x");

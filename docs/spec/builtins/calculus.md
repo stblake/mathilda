@@ -7226,7 +7226,7 @@ Sqrt[5] x + a) Sqrt[x^2 + Sqrt[5] x + a])` gives `-2/Sqrt[a + Sqrt[5] x + x^2]`,
 under "Outside the claim" in the scope section above.
 
 Since v0.6587 the Automatic cascade passes parametric integrands to this method
-by default (`Integrate\`$CascadeParameters = {"Trager"}`; see "Trager and Bronstein
+by default (`Integrate\`$CascadeParameters` names `"Trager"`; see "Trager and Bronstein
 in the Automatic cascade"). `Integrate[1/Sqrt[x^3 + a], x, Method -> "Trager"]`
 certifies `Integrate::nonelem` over Q(a); under Automatic an earlier stage answers the
 same integrand first, with a `Hypergeometric2F1` (v0.7090), so no message is issued. Inside the cascade, a log part over Q(a) that has
@@ -8856,7 +8856,8 @@ the general search stages (the early Risch probe, `Linearity`, `Weierstrass`,
 (Profile stage "15b" is `SpecialByParts`, "15c" `ExpRewrite`.)
 
 **Gates.** Each stage runs only when a cheap structural gate passes.
-`Integrate\`CascadeGateQ["Trager" | "Bronstein", f, x]` exposes the gates:
+`Integrate\`CascadeGateQ["Trager" | "Bronstein" | "BronsteinGeneral", f, x]` exposes the gates
+(BronsteinGeneral: a radical of x and a transcendental kernel, anywhere):
 - Trager: an x-dependent radical, and nothing but rational operations and rational
   powers, with no algebraic constant;
 - Bronstein: only rational operations, rational powers, `Log` and `Exp`, no
@@ -8987,19 +8988,30 @@ answers.
 
 **Parameters.** `Integrate\`$CascadeParameters` names the stages that accept an
 integrand with symbolic parameters (free symbols other than x):
-- `{"Trager"}` (the default): the Trager stage, and Trager on the one-radical
-  (Kummer) pieces inside `ParallelMixedTower`;
-- `{"Bronstein"}`: the early Bronstein stage; `{"BronsteinGeneral"}`: the later stage of its
-  full algorithm, after the substitution methods; `True`: every stage;
-- `False`: neither, the behaviour before v0.6587.
+- the default is `{"Trager", "BronsteinGeneral"}`;
+- `"Trager"`: the Trager stage, and Trager on the one-radical (Kummer) pieces inside
+  `ParallelMixedTower`;
+- `"BronsteinGeneral"`: Bronstein's full algorithm, after the substitution methods.
+  `ParallelMixedTower` runs first, for at most 8 s, and its answer is taken;
+- `"Bronstein"`: the early, single-radical Bronstein stage;
+- `True`: every stage; `False`: none.
 
 Answers and certificates are generic in the parameters. An antiderivative holds
 for every value outside a proper Zariski-closed set (the zeros of the denominators
 and leading coefficients met). `Integrate::nonelem` holds for every value outside
 a countable set, which need not be Zariski-closed: an elliptic curve point of
 infinite order over Q(a) can be torsion at infinitely many specialisations.
+No certificate is given when a branch of the integrand depends on the sign of a parameter:
+`a x + Sqrt[a^2 x^2]` is `2 a x` for `a > 0` and 0 for `a < 0` (x > 0).
+``Bronstein`ParameterBranchFreeQ[f, x]`` is the test; it is also False when the function field
+of `f` could not be built within 5 s.
 
-The default was set by benchmark 258 (`benchmarks/258-parametric-ab`), 1661
+`"BronsteinGeneral"` joined the default in v0.7656: on the 987 cases of benchmark 258
+with a logarithm or an exponential it adds 161 antiderivatives and 197 certificates, with
+no wrong answer or false certificate found. An integrand it cannot decide costs up to the
+10 s of `$BronsteinCascadeBudget`.
+
+The earlier default, `{"Trager"}`, was set by benchmark 258 (`benchmarks/258-parametric-ab`), 1661
 parametric cases with each arm run with the setting off and on. At the Trager
 stage, 239 cases improve: 187 new `Integrate::nonelem` certificates, 28 new
 antiderivatives, 2 wrong answers corrected, the rest smaller or faster. There
@@ -9009,7 +9021,7 @@ rerun of the flagged rows: two antiderivatives get larger
 `E^x (E^x - 2)/(Sqrt[2 + a + E^x] (1 - E^x + 2 E^(2 x)))`, 78 to 179), and one
 takes 10 s instead of 0.05 s. At the Bronstein stage, about 450 improve, but about 110 answers come
 out 5 to 500 times larger than the ones later stages give, because the tower
-presentation over Q(a) is much bigger. So Bronstein stays opt-in.
+presentation over Q(a) is much bigger. So the early Bronstein stage stays opt-in.
 `ParallelMixedTower` offers a parametric Kummer piece to its own integrator for
 3 seconds before Trager. Where that integrator answers quickly its answer is the
 compact one, and where it does not, it usually hangs.

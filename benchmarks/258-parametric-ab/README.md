@@ -7,8 +7,9 @@ with symbolic parameters, a free symbol other than x such as `a` in `1/Sqrt[x^3 
 
 | Value | Meaning |
 |---|---|
-| `{"Trager"}` | the default: the Trager stage, and Trager on the Kummer pieces inside `ParallelMixedTower` |
-| `True` | both stages |
+| `{"Trager", "BronsteinGeneral"}` | the default since v0.7656 |
+| `{"Trager"}` | the earlier default: the Trager stage, and Trager on the Kummer pieces inside `ParallelMixedTower` |
+| `True` | every stage |
 | `{"Bronstein"}` | the Bronstein stage only |
 | `False` | neither (the behaviour before v0.6587) |
 
@@ -54,7 +55,16 @@ with symbolic parameters, a free symbol other than x such as `a` in `1/Sqrt[x^3 
   comes from a stage that is not Trager or Bronstein: a `Sqrt[c] Sqrt[u] -> Sqrt[c u]` merge.
 - **With Bronstein on**, most of the regressions are answers 5 to 500 times larger than the ones
   later stages give, because the tower
-  presentation over Q(a) is much bigger. So Bronstein stays opt-in.
+  presentation over Q(a) is much bigger. So the early Bronstein stage stays opt-in.
+
+### The general Bronstein stage (v0.7656)
+
+`RESULTS-GENERAL.md`: A = `{"Trager"}`, B = `{"Trager", "BronsteinGeneral"}`, 25 s, the 987 cases with a
+logarithm or an exponential (`--kernels`), engine of v0.7645.
+
+- Better 364: 161 new antiderivatives, 197 new certificates, the rest smaller or faster. No hard failure.
+- Worse 24. The two lost answers and the slower answered cases (7 in all) are repaired by giving `ParallelMixedTower`
+  the first 8 s. The others are undecided in both arms and cost the 10 s of `$BronsteinCascadeBudget`.
 
 ## Changes made because of the A/B
 

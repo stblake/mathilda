@@ -3160,6 +3160,12 @@ static Expr* builtin_trager_public_autoload(Expr* res) {
 static Expr* builtin_bronstein_eiq(Expr* res) {
     return method_eiq_autoload(res, "Bronstein`ElementaryIntegralQ", bronstein_load_ok);
 }
+/* Bronstein`ParameterBranchFreeQ[f, x]: the same stand-in (a DownValue in
+ * src/internal/bronstein/DField.m); the Trager package asks it before it
+ * returns a certificate for an integrand with parameters. */
+static Expr* builtin_bronstein_param_branch(Expr* res) {
+    return method_eiq_autoload(res, "Bronstein`ParameterBranchFreeQ", bronstein_load_ok);
+}
 static Expr* builtin_bertrand_eiq(Expr* res) {
     return method_eiq_autoload(res, "Bertrand`ElementaryIntegralQ", bertrand_load_ok);
 }
@@ -3572,7 +3578,7 @@ static bool cascade_gate_gunther(const Expr* f, const Expr* x) {
     return cg_one_radical_base(f, x, &base) && base != NULL;
 }
 
-/* Integrate`CascadeGateQ["Trager" | "Bronstein" | "Bertrand" | "BertrandNested" | "GeneralisedGunther", f, x] -- the cascade gates,
+/* Integrate`CascadeGateQ["Trager" | "Bronstein" | "BronsteinGeneral" | "Bertrand" | "BertrandNested" | "GeneralisedGunther", f, x] -- the cascade gates,
  * exposed for direct testing. */
 static Expr* builtin_integrate_cascadegateq(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
@@ -3583,6 +3589,7 @@ static Expr* builtin_integrate_cascadegateq(Expr* res) {
     bool r;
     if (strcmp(which->data.string, "Trager") == 0) r = cascade_gate_trager(f, x);
     else if (strcmp(which->data.string, "Bronstein") == 0) r = cascade_gate_bronstein(f, x);
+    else if (strcmp(which->data.string, "BronsteinGeneral") == 0) r = cascade_gate_bronstein_general(f, x);
     else if (strcmp(which->data.string, "Bertrand") == 0) r = cascade_gate_bertrand(f, x);
     else if (strcmp(which->data.string, "BertrandNested") == 0) r = cascade_gate_bertrand_nested(f, x);
     else if (strcmp(which->data.string, "GeneralisedGunther") == 0) r = cascade_gate_gunther(f, x);
@@ -4063,6 +4070,8 @@ static Expr* bronstein_general_call(Expr* f, Expr* x) {
 
 /* Leaves above which the general engine's answer counts as large. */
 #define BRONSTEIN_GENERAL_LARGE_LEAVES 200
+/* CPU seconds of ParallelMixedTower ahead of the engine for a parametric f. */
+#define BRONSTEIN_GENERAL_PARAM_PROBE 8
 
 /* A symbolic parameter (cg_param_symbol) occurs in e. */
 static bool cg_has_parameter(const Expr* e, const Expr* x) {
@@ -4077,23 +4086,12 @@ static bool cg_has_parameter(const Expr* e, const Expr* x) {
 static Expr* try_bronstein_general(Expr* f, Expr* x, bool* nonelem) {
     if (!cascade_gate_bronstein_general(f, x)) return NULL;
     /* With a parameter the engine works over Q(a) and is several times slower:
-     * ParallelMixedTower first, for a few seconds (benchmark 258: nine cases it
-     * answers in 1-3 s took 8-12 s behind the engine).  A large answer still
-     * has the engine's to beat. */
+     * ParallelMixedTower first, and its verified answer is taken whatever its
+     * size (benchmark 258: the engine added 9-19 s to a 200-leaf answer without
+     * finding a smaller one). */
     if (cg_has_parameter(f, x)) {
-        Expr* rp = try_parallelmixedtower_probe(f, x, TRAGER_NESTED_PMT_PROBE);
-        if (rp) {
-            if (leaf_count_internal(rp, true) <= BRONSTEIN_GENERAL_LARGE_LEAVES) return rp;
-            Expr* rb = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
-                                                cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
-                                                nonelem, NULL);
-            /* a verified answer in hand outranks everything but a smaller one */
-            *nonelem = false;
-            if (!rb) return rp;
-            bool keep = leaf_count_internal(rp, true) <= leaf_count_internal(rb, true);
-            expr_free(keep ? rb : rp);
-            return keep ? rp : rb;
-        }
+        Expr* rp = try_parallelmixedtower_probe(f, x, BRONSTEIN_GENERAL_PARAM_PROBE);
+        if (rp) return rp;
     }
     Expr* r = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
                                        cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
@@ -10355,6 +10353,13 @@ void integrate_init(void) {
         "exponentials and algebraic functions), or unevaluated, with an\n"
         "ElementaryIntegralQ::undec message, when the method has no verdict.\n"
         "Other symbols than x are parameters: the verdict is generic over Q(parameters).");
+    symtab_add_builtin("Bronstein`ParameterBranchFreeQ", builtin_bronstein_param_branch);
+    symtab_get_def("Bronstein`ParameterBranchFreeQ")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Bronstein`ParameterBranchFreeQ",
+        "Bronstein`ParameterBranchFreeQ[f, x] is True when no branch of a radical or logarithm of f "
+        "is fixed by the sign of a symbolic parameter, so that a non-elementarity certificate for f "
+        "holds for generic parameters. It is False for a x + Sqrt[a^2 x^2], which is 2 a x or 0, and "
+        "when the function field of f could not be built.");
     symtab_add_builtin("Bertrand`ElementaryIntegralQ", builtin_bertrand_eiq);
     symtab_get_def("Bertrand`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Bertrand`ElementaryIntegralQ",
@@ -10397,10 +10402,11 @@ void integrate_init(void) {
     symtab_add_builtin("Integrate`CascadeGateQ", builtin_integrate_cascadegateq);
     symtab_get_def("Integrate`CascadeGateQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`CascadeGateQ",
-        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\" | \"Bertrand\" | \"BertrandNested\" | \"GeneralisedGunther\", f, x] is the structural "
+        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\" | \"BronsteinGeneral\" | \"Bertrand\" | \"BertrandNested\" | \"GeneralisedGunther\", f, x] is the structural "
         "gate of the Trager / Bronstein / Bertrand stage of the Automatic Integrate cascade: True "
         "when f is an algebraic function of x with a radical (Trager), has a radical whose radicand "
-        "contains a Log/Exp kernel of x and no other functions (Bronstein), or is an algebraic "
+        "contains a Log/Exp kernel of x and no other functions (Bronstein), has a radical of x and a "
+        "transcendental kernel anywhere (BronsteinGeneral), or is an algebraic "
         "function of x whose radicals are all square roots of one radicand (Bertrand), or has nested "
         "radicals whose outer radicals are square roots of one radicand (BertrandNested, the Bertrand "
         "attempt at the nested-radical stage), or is an algebraic function of x whose radicals all "
@@ -10423,7 +10429,8 @@ void integrate_init(void) {
         symtab_add_own_value("$GuntherCascadeBudget", sym, rhs);
         expr_free(sym); expr_free(rhs);
         sym = expr_new_symbol("Integrate`$CascadeParameters");
-        rhs = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_new_string("Trager") }, 1);
+        rhs = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_new_string("Trager"),
+            expr_new_string("BronsteinGeneral") }, 2);
         symtab_add_own_value("Integrate`$CascadeParameters", sym, rhs);
         expr_free(sym); expr_free(rhs);
     }
@@ -10446,7 +10453,7 @@ void integrate_init(void) {
         "leaves it unchanged; a call answered from the failure memo of the same evaluation keeps "
         "the value of the first pass.");
     symtab_set_docstring("Integrate`$CascadeParameters",
-        "Integrate`$CascadeParameters (default {\"Trager\"}) names the stages of the Automatic "
+        "Integrate`$CascadeParameters (default {\"Trager\", \"BronsteinGeneral\"}) names the stages of the Automatic "
         "Integrate cascade that an integrand with symbolic parameters may reach: a list of stage "
         "names (\"Trager\", \"Bronstein\", \"BronsteinGeneral\", ...), True for all, False for none. "
         "\"Trager\" also covers Trager inside ParallelMixedTower's Kummer pieces. A parameter is "

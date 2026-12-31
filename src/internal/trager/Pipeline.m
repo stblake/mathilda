@@ -1745,6 +1745,10 @@ TragerIntegrate[f0_, x_Symbol, method_String, "AlgebraicPart" -> ap_] :=
     Block[{tragerAlgebraicPart = ap}, TragerIntegrate[f0, x, method]],
     {"failed", "AlgebraicPart must be \"Trager\" or \"BronsteinLazy\", not " <> ToString[ap, InputForm]}];
 
+(* a certificate over Q(params) must not depend on the sign of a parameter *)
+TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerParamGuardOpen] && tragerParamsOf[f0, x] =!= {} :=
+  tragerParamGuard[TragerIntegrate[f0, x, method], f0, x];
+
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; TrueQ[tragerOption["RootCurve"]] &&
     !FreeQ[f0, Root[fn_, _Integer] /; !FreeQ[fn, x]] && Length[DeleteDuplicates[Cases[f0, Root[fn_, _Integer] /; !FreeQ[fn, x], {0, Infinity}]]] === 1 :=
   Module[{rt = First[Cases[f0, Root[fn_, _Integer] /; !FreeQ[fn, x], {0, Infinity}]], Yr = rootCurveY, P, fy, r},

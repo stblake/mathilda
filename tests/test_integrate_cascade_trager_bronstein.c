@@ -19,7 +19,7 @@ static const char* const trager_accept[] = {
     "1/(x^2 Sqrt[x^4 - 1])", "(2 x^3 + 3)^(1/3)/(5 x^6 + 7)^(1/3)", "Sqrt[(x + 1)/(x - 1)]",
     "x/(1 + x^2)^(3/2)", "1/(1 + Sqrt[x])", "(x^2 + x)^(1/4)/x", "1/Sqrt[x^3 - x]",
     /* symbolic parameters: admitted at the Trager stage by default (Phase 4.4
-       step 6, Integrate`$CascadeParameters = {"Trager"}) */
+       step 6, Integrate`$CascadeParameters names "Trager") */
     "1/((x - a) Sqrt[x^2 + 1])", "1/Sqrt[x^3 + a]", NULL };
 static const char* const trager_reject[] = {
     "x^2 + 1", "1/(x^2 + 1)", "Log[x] Sqrt[x]", "Sin[x] Sqrt[x]", "Sqrt[2] x^(1/2)",
@@ -70,7 +70,14 @@ static void test_gates(void) {
     /* symbolic parameters: admitted at the stages Integrate`$CascadeParameters
        names (Phase 4.4 step 6: default {"Trager"}); Pi stays out of Trager's
        gate, a Constant is in Bronstein's */
-    BR_EQ("Integrate`$CascadeParameters", "{\"Trager\"}");
+    BR_EQ("Integrate`$CascadeParameters", "{\"Trager\", \"BronsteinGeneral\"}");
+    /* the general Bronstein stage takes a parameter by default, the early one does not */
+    BR_TRUE("Integrate`CascadeGateQ[\"BronsteinGeneral\", Sqrt[a + Sqrt[Log[x]]], x]");
+    BR_FALSE("Integrate`CascadeGateQ[\"Bronstein\", Sqrt[a + Log[x]]/x, x]");
+    BR_FALSE("Block[{Integrate`$CascadeParameters = {\"Trager\"}}, Integrate`CascadeGateQ[\"BronsteinGeneral\", Sqrt[a + Sqrt[Log[x]]], x]]");
+    BR_EQ("Check[Integrate[E^x Sqrt[a + x^2], x]; {}, Integrate`$LastCascadeStage, Integrate::nonelem]", "\"BronsteinGeneral (certificate)\"");
+    BR_TRUE("Module[{F = Integrate[(-2 + (2 + a) x)^(1/3) Log[3 + 2 x], x]}, FreeQ[F, Integrate] &&"
+            " Abs[N[(D[F, x] - (-2 + (2 + a) x)^(1/3) Log[3 + 2 x]) /. {a -> 1/7, x -> 23/10}, 30]] < 10^-15]");
     BR_TRUE("Integrate`CascadeGateQ[\"Trager\", 1/Sqrt[x^3 + a], x]");
     BR_FALSE("Integrate`CascadeGateQ[\"Bronstein\", Sqrt[a + Log[x]]/x, x]");
     BR_FALSE("Block[{Integrate`$CascadeParameters = False}, Integrate`CascadeGateQ[\"Trager\", 1/Sqrt[x^3 + a], x]]");

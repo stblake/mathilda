@@ -427,6 +427,10 @@ brScopeBody[f_, x_Symbol] := Module[{r},
     MemberQ[{"Incomplete", "Unimplemented"}, First[brFailTag[r]]], failToList[r],
     True, "NotApplicable"]];
 
+(* a certificate over Q(params) must not depend on the sign of a parameter *)
+BronsteinIntegrate[f_, x_Symbol] /; !TrueQ[tragerParamGuardOpen] && tragerParamsOf[f, x] =!= {} :=
+  tragerParamGuard[BronsteinIntegrate[f, x], f, x];
+
 BronsteinIntegrate[f_, x_Symbol] /; Head[f] === Times && AnyTrue[List @@ f, FreeQ[#, x] && ! NumberQ[#] &] &&
     brAlgebraicConstantQ[Select[f, FreeQ[#, x] &]] :=
   (* a constant factor by linearity: c Int g, so Sqrt[2] Sqrt[Log[x]] is decided

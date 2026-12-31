@@ -1,0 +1,417 @@
+# 258 — parametric A/B of the Trager and Bronstein cascade stages
+
+987 cases; A = `Integrate`$CascadeParameters = {"Trager"}`, B = `{"Trager", "BronsteinGeneral"}`; timeout 25 s, check at a = 1/7.
+
+- hard failures in B: **0**
+- B worse than A: **24**
+- B better than A: **364**
+
+| A | B | cases |
+|---|---|---|
+| ELEM | ELEM | 520 |
+| UNEVAL | CERT | 176 |
+| TIMEOUT | ELEM | 103 |
+| TIMEOUT | TIMEOUT | 73 |
+| UNEVAL | ELEM | 58 |
+| UNEVAL | UNEVAL | 26 |
+| TIMEOUT | CERT | 21 |
+| CERT | CERT | 7 |
+| ELEM | TIMEOUT | 2 |
+| SPECIAL | SPECIAL | 1 |
+
+## Hard failures
+
+
+## Worse
+
+- `bbottomp-1-3` (unknown): slower 3.1s -> 13.5s — `(E^x + E^x*x + E^x*x^2 + Sqrt[1 + a + x^2]*Sqrt[1 + x^3]*Log[x])/Sqrt[1 + x^2]`
+- `bbottomp-1-8` (unknown): slower 4.2s -> 14.7s — `(E^x + E^x*x + E^x*x^2 + E^x*Sqrt[x]*Sqrt[1 + x^2])/Sqrt[1 + a + x^2]`
+- `algres-1-6` (elem): lost ELEM -> TIMEOUT — `((-1 + Log[1 + E^x] + Sqrt[1 + Log[1 + a + E^x]^2])*((E^x*Log[1 + E^x] + E^x*Sqrt[1 + Log[1 + E^x]^2])/(-Sqrt[1 + Log[1 + E^x]^2] - E^x*Sqrt[1 + Log[1 + E^x]^2]`
+- `bgenusp-1-5` (unknown): slower 0.2s -> 13.3s — `(2 - 2*x + 2*x^3 + 2*x*Sqrt[1 + x^3]*Sqrt[1 - x + x^3]*Log[x] + 2*Sqrt[1 + x^3]*Sqrt[1 + (-1 + a)*x + x^3]*Log[x] - Log[1 + x] - x*Log[1 + x] + 3*x^2*Log[1 + x]`
+- `bgenusp-1-6` (unknown): slower 0.4s -> 10.6s — `(-6*E^(2*x) + 12*E^(2*x)*x + (-1 + a)*E^(2*x)*x^2 + 6*E^(2*x)*x^3 + 3*E^x*x^2*(1 + x^2)^(1/3)*(2 + x^2)^(2/3))/(3*x^2*(2 + x^2)^(2/3))`
+- `bcurvep-1-4` (unknown): slower 0.6s -> 10.8s — `(-2*E^(x*Sqrt[1 + x^3]) + 2*E^(x*Sqrt[1 + x^3])*x + E^(x*Sqrt[1 + x^3])*x^3 + 5*E^(x*Sqrt[1 + x^3])*x^4 - 2*E^(x*Sqrt[1 + a + x^3])*Sqrt[1 + x^3] + 2*E^(x*Sqrt[`
+- `bcurvep-1-6` (unknown): slower 0.1s -> 10.1s — `(2*E^(x*Sqrt[1 + x^3])*x + 5*E^(x*Sqrt[1 + a + x^3])*x^4 - 2*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3] + 2*x^2*(1 + x^3)*Log[x])/(2*x^2*Sqrt[1 + x^3])`
+- `genus1-2-8` (unknown): slower 0.8s -> 10.9s — `(3*Log[3 + 3*x]^3 + 3*Log[3 + 3*x]^3*Sqrt[3 + Log[3 + 3*x]^3] + 2*(3 + Log[3 + 3*x]^3) + 2*(3 + Log[3 + 3*x]^3)^(3/2) + 3*Log[3 + a + 3*x]^2)/(2*Sqrt[3 + Log[3 `
+- `algres-2-6` (elem): slower 6.8s -> 22.2s — `((-1 + Log[1 + E^x] + Sqrt[1 + Log[1 + a + E^x]^2])*((E^x*Log[1 + E^x] + E^x*Sqrt[1 + Log[1 + E^x]^2])/(-Sqrt[1 + Log[1 + E^x]^2] - E^x*Sqrt[1 + Log[1 + E^x]^2]`
+- `bgenusp-2-4` (unknown): slower 0.2s -> 11.2s — `(4 - 2*x + 2*x^3 + 2*E^x*x*(1 + x^2)^(1/3)*Sqrt[2 - x + x^3] + 2*E^x*(1 + x^2)^(1/3)*Sqrt[2 + (-1 + a)*x + x^3] - Log[1 + x] - x*Log[1 + x] + 3*x^2*Log[1 + x] +`
+- `bgenusp-2-10` (unknown): slower 0.1s -> 11.2s — `(E^x*x*(1 + x^2)^(1/3)*Sqrt[3 + a + x^4] + 6*Log[x] + 2*x^4*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[3 + x^4])`
+- `bcurvep-2-1` (unknown): slower 1.4s -> 11.6s — `(-2*E^(x*Sqrt[1 + x^3]) + 2*E^(x*Sqrt[1 + x^3])*x + E^(x*Sqrt[1 + x^3])*x^3 + 5*E^(x*Sqrt[1 + x^3])*x^4 - 2*E^(x*Sqrt[1 + a + x^3])*Sqrt[1 + x^3] + 2*E^(x*Sqrt[`
+- `bcurvep-2-6` (unknown): slower 0.1s -> 10.2s — `(2*E^Sqrt[1 + x^3] + E^Sqrt[1 + x^3]*x^3 + E^Sqrt[1 + a + x^3]*x*Sqrt[2 + x^3] + 3*x^2*Log[x + Sqrt[2 + x^3]] + 2*Sqrt[2 + x^3]*Log[x + Sqrt[2 + x^3]])/(2 + x^3`
+- `bcurvep-2-7` (unknown): slower 0.6s -> 10.8s — `(-2*E^(x*Sqrt[1 + x^3]) + 2*E^(x*Sqrt[1 + x^3])*x + E^(x*Sqrt[1 + x^3])*x^3 + 5*E^(x*Sqrt[1 + x^3])*x^4 - 2*E^(x*Sqrt[1 + a + x^3])*Sqrt[1 + x^3] + 2*E^(x*Sqrt[`
+- `bcurvep-2-9` (unknown): slower 2.4s -> 11.2s — `(3*x^3 + 2*x*Sqrt[3 + x^3] + 2*(3 + x^3)*Log[x + Sqrt[1 + x^3]] + 2*x*Sqrt[3 + x^3]*Log[x + Sqrt[3 + x^3]] + 2*(3 + x^3)*Log[x + Sqrt[3 + x^3]] + 2*x*Sqrt[3 + x`
+- `bcurvep-2-10` (unknown): slower 0.1s -> 10.1s — `(4*E^(x*Sqrt[2 + x^3])*x + 5*E^(x*Sqrt[2 + a + x^3])*x^4 - 2*E^(x*Sqrt[2 + x^3])*Sqrt[2 + x^3] + 2*x^2*Log[x])/(2*x^2*Sqrt[2 + x^3])`
+- `bbottomp-3-6` (unknown): slower 0.1s -> 13.2s — `(E^x + E^x*x + E^x*x^2 + Sqrt[1 + a + x^2]*Sqrt[1 + x^3]*Log[x])/Sqrt[1 + x^2]`
+- `algres-3-11` (elem): lost ELEM -> TIMEOUT — `((-1 + Log[1 + E^x] + Sqrt[2 + Log[1 + a + E^x]^2])*((E^x*Log[1 + E^x] + E^x*Sqrt[2 + Log[1 + E^x]^2])/(-Sqrt[2 + Log[1 + E^x]^2] - E^x*Sqrt[2 + Log[1 + E^x]^2]`
+- `lccontent-3-11` (unknown): slower 1.4s -> 11.6s — `(x + x^3 + Log[3 + 3*x] + x*Log[3 + 3*x] + x^2*Log[3 + 3*x] + x^3*Log[3 + 3*x] + x^2*(1 + x*Log[3 + 3*x])^(1/3) + x^2*Log[3 + 3*x]*(1 + x*Log[3 + 3*x])^(1/3) + `
+- `bgenusp-3-8` (unknown): slower 0.1s -> 10.3s — `(E^x*x*(1 + x^2)^(1/3)*Sqrt[2 + a + x^4] + 4*Log[x] + 2*x^4*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[2 + x^4])`
+- `cM-2-307` (unknown): slower 3.2s -> 12.2s — `((2 + Log[x])*(1 + Log[x] + Log[x]^2)^(3/2))/(x*(-1 + a + Log[x] + Log[x]^2))`
+- `cM-3-20` (unknown): slower 5.4s -> 24.3s — `(-2*E^x^2*(1 + E^x^2)*(3 + E^x^2)^(1/4)*x)/(1 + a + 2*E^x^2 - E^(2*x^2))`
+- `cM-3-266` (unknown): slower 4.2s -> 14.3s — `(-2*E^x^2*(2 + E^x^2)*Sqrt[2 + E^x^2 + E^(2*x^2)]*x)/(2 + (2 + a)*E^x^2 - E^(2*x^2))`
+- `cB-8-265` (elem): slower 6.9s -> 19.8s — `(448 - 4736*(-1 + x) - 320*Sqrt[3]*Sqrt[3 + a]*(-1 + x) - 6144*(-1 + x)^2 + 2618*x - 288*Sqrt[3]*Sqrt[3 + a]*x + 5562*(-1 + x)*x + 832*Sqrt[3]*Sqrt[3 + a]*(-1 +`
+
+## Better
+
+- `bbottomp-1-1` (unknown): TIMEOUT -> CERT — `-1/2*E^x/(3 + x)^(3/2) + 2*E^x*Sqrt[3 + x] + (2*E^x)/Sqrt[3 + a + x] + E^x/Sqrt[1 + x^2]`
+- `bbottomp-1-5` (unknown): TIMEOUT -> CERT — `1/x^(2/3) + E^x/Sqrt[1 + a + x^2] + Log[x]/(3*x^(2/3))`
+- `bbottomp-1-6` (unknown): UNEVAL -> CERT — `(2 + a + x^2 + x^2*Log[x] + x*Sqrt[2 + x^2]*Sqrt[1 + x^3]*Log[x])/(x*Sqrt[2 + x^2])`
+- `bbottomp-1-7` (unknown): UNEVAL -> CERT — `(1 + a + x^2 + x^2*Log[x] + x*Sqrt[1 + x^2]*Sqrt[1 + x^3]*Log[x])/(x*Sqrt[1 + x^2])`
+- `bbottomp-1-10` (unknown): TIMEOUT -> CERT — `E^x/Sqrt[1 + x^2] + (x + 2*x*Log[1 + Sqrt[1 + x]] + 2*Sqrt[1 + x]*Log[1 + Sqrt[1 + x]] + 2*Log[1 + Sqrt[1 + a + x]])/(2 + 2*x + 2*Sqrt[1 + x])`
+- `bbottomp-1-11` (unknown): TIMEOUT -> CERT — `-1/2*E^x/(1 + x)^(3/2) + 2*E^x*Sqrt[1 + x] + (2*E^x)/Sqrt[1 + a + x] + E^x/Sqrt[1 + x^2]`
+- `genus1-1-3` (elem): TIMEOUT -> ELEM — `(3*E^x*Log[1 + E^x]^2)/(6 + 6*E^x + 2*Log[1 + E^x]^3 + 2*E^x*Log[1 + E^x]^3 + 2*Sqrt[3 + Log[1 + E^x]^3] + 2*E^x*Sqrt[3 + Log[1 + E^x]^3]) + (E^x*Sqrt[3 + Log[1`
+- `genus1-1-4` (elem): TIMEOUT -> ELEM — `(3*E^x*Log[1 + E^x]^2)/(2 + 2*E^x + 2*Log[1 + E^x]^3 + 2*E^x*Log[1 + E^x]^3 + 4*Sqrt[1 + Log[1 + E^x]^3] + 4*E^x*Sqrt[1 + Log[1 + E^x]^3]) + (E^x*Sqrt[1 + Log[1`
+- `genus1-1-7` (elem): TIMEOUT -> ELEM — `(3*Log[3 + x]^2)/(12*Sqrt[1 + Log[3 + x]^3] + 4*x*Sqrt[1 + Log[3 + x]^3] + 6*(1 + Log[3 + x]^3) + 2*x*(1 + Log[3 + x]^3)) + Sqrt[1 + Log[3 + a + x]^3]/(3 + x) +`
+- `algres-1-1` (unknown): TIMEOUT -> CERT — `(-2*Log[1 + x] - 2*Sqrt[2 + Log[1 + x]^2])/(-Sqrt[2 + Log[1 + x]^2] - x*Sqrt[2 + Log[1 + x]^2] + Log[1 + x]^2*Sqrt[2 + Log[1 + x]^2] + 2*Log[1 + x]*(2 + Log[1 +`
+- `algres-1-9` (elem): TIMEOUT -> ELEM — `((1 - E^(2*x) + E^(2*x)*Sqrt[2 + E^((-4 + a)*x)])*((-2 - 2*E^(2*x)*Sqrt[(1 + 2*E^(4*x))/E^(4*x)])/(E^(2*x)*Sqrt[(1 + 2*E^(4*x))/E^(4*x)] - E^(4*x)*Sqrt[(1 + 2*E`
+- `algres-1-11` (unknown): TIMEOUT -> CERT — `(-2*Log[1 + x] - 2*Sqrt[1 + Log[1 + x]^2])/(-Sqrt[1 + Log[1 + x]^2] - x*Sqrt[1 + Log[1 + x]^2] + Log[1 + x]^2*Sqrt[1 + Log[1 + x]^2] + 2*Log[1 + x]*(1 + Log[1 +`
+- `algres-1-12` (elem): TIMEOUT -> ELEM — `((-1 + E^x + Sqrt[1 + E^((2 + a)*x)])*((E^(2*x) + E^x*Sqrt[1 + E^(2*x)])/(-Sqrt[1 + E^(2*x)] + E^x*Sqrt[1 + E^(2*x)] + Sqrt[1 + E^(2*x)]*Sqrt[1 + E^((2 + a)*x)]`
+- `ratb-1-5` (elem): TIMEOUT -> ELEM — `(-2*E^x^2*x*(-1 + 3*E^x^2 + a*E^x^2 + x)^(1/3))/(9 + 6*E^x^2 + E^(2*x^2)) + (2 + 12*E^x^2*x)/(3*(-1 + 3*E^x^2 + x)^(1/3)) + (1 + 6*E^x^2*x + 2*a*E^x^2*x)/(9*(-1`
+- `ratb-1-7` (elem): TIMEOUT -> ELEM — `-((E^x*Sqrt[3 - 2*x + Log[1 + E^x]])/(9 + 6*a + a^2 + 9*E^x + 6*a*E^x + a^2*E^x + 6*Log[1 + E^x] + 2*a*Log[1 + E^x] + 6*E^x*Log[1 + E^x] + 2*a*E^x*Log[1 + E^x] `
+- `ratb-1-8` (elem): TIMEOUT -> ELEM — `-((E^x*Sqrt[-2 + 2*x + 2*Log[1 + E^x]])/(9 + 6*a + a^2 + 9*E^x + 6*a*E^x + a^2*E^x + 6*Log[1 + E^x] + 2*a*Log[1 + E^x] + 6*E^x*Log[1 + E^x] + 2*a*E^x*Log[1 + E^`
+- `tower2-1-7` (elem): TIMEOUT -> ELEM — `-((1 + a + E^x + 2*Log[x])^(1/4)/(9*x + 6*x*Log[x] + x*Log[x]^2)) + (2 + E^x*x)/(12*x*(1 + a + E^x + 2*Log[x])^(3/4) + 4*x*Log[x]*(1 + a + E^x + 2*Log[x])^(3/4)`
+- `mrandom-1-1` (unknown): UNEVAL -> CERT — `((1 - 2*x + Log[1 + x^2])^(1/3)*(-2 + 2*Log[1 + x^2]))/(1 + a + x + Log[1 + x^2])`
+- `mrandom-1-2` (unknown): UNEVAL -> CERT — `((2 + 3*Log[x])^(1/3)*(-1 + (2 + a)*Log[x]))/(3 + x)`
+- `mrandom-1-3` (unknown): UNEVAL -> CERT — `((-3 + E^(2*x) + x)^(1/3)*(2 - 2*E^(2*x) + (-1 + a)*x))/(3 + E^(4*x) + x)`
+- `mrandom-1-4` (unknown): UNEVAL -> CERT — `(-2 + 2*E^x + x)/((3 + x)*(2 + 2*E^x + (-1 + a)*x)^(1/3))`
+- `mrandom-1-5` (unknown): UNEVAL -> CERT — `(-2 + (-2 + a)*Log[1 + x^2])/((2 + 2*x)*(2 - x + Log[1 + x^2])^(1/3))`
+- `mrandom-1-6` (unknown): UNEVAL -> CERT — `(1 - x + Log[3 + x])/(Sqrt[2 + (2 + a)*x + 3*Log[3 + x]]*(3 + x + Log[3 + x]^2))`
+- `mrandom-1-7` (unknown): UNEVAL -> CERT — `(1 + Log[2 + x])/(Sqrt[3 - 2*x + (3 + a)*Log[2 + x]]*(1 + 2*x + Log[2 + x]^2))`
+- `mrandom-1-8` (unknown): UNEVAL -> CERT — `(1 + a - E^x + x)/((-3 + 2*E^x - x)^(1/3)*(2 + E^x + 2*x))`
+- `mrandom-1-10` (unknown): UNEVAL -> CERT — `(2 + x + Log[1 + 3*x])/((3 + x)*(-1 + Log[1 + (3 + a)*x])^(1/3))`
+- `mrandom-1-11` (unknown): UNEVAL -> CERT — `(Sqrt[-3 + x + Log[1 + x]]*(-1 + (-1 + a)*Log[1 + x]))/(1 + 2*x)`
+- `mperturb-1-2` (unknown): UNEVAL -> CERT — `(-3 + 5*x + 2*x^2 - 6*Log[x] + (-2 + a)*x*Log[x] - 2*(-3 + x + 3*Log[x]) + 4*x*(-3 + x + 3*Log[x]))/(2*x*Sqrt[-3 + x + 3*Log[x]])`
+- `mperturb-1-3` (unknown): UNEVAL -> CERT — `(3*x^2*Log[1 + x^2]^2 + 6*x^2*Log[1 + x^2]^3 + (3 + a)*x^2*Log[1 + x^2]^3*Sqrt[1 + Log[1 + x^2]^3] + 2*(1 + Log[1 + x^2]^3) + 6*x^2*(1 + Log[1 + x^2]^3) + (1 + `
+- `mperturb-1-5` (unknown): UNEVAL -> CERT — `E^x^2*Sqrt[2 + E^(2*x^2)] + (2*E^(2*x^2)*x)/Sqrt[2 + E^(2*x^2)] + ((-2 + a)*E^x^2*(E^x^2 + Sqrt[2 + E^(2*x^2)])*x)/(2 + E^(2*x^2) + E^x^2*Sqrt[2 + E^(2*x^2)])`
+- `mperturb-1-7` (unknown): TIMEOUT -> CERT — `(4 + 4*E^(2*x)*Sqrt[(1 + 3*E^((4 + a)*x))/E^(4*x)] + ((1 + 3*E^(4*x))*x)/E^(2*x) + Sqrt[(1 + 3*E^(4*x))/E^(4*x)]*x + 3*E^(4*x)*Sqrt[(1 + 3*E^(4*x))/E^(4*x)]*x)/`
+- `mperturb-1-8` (unknown): UNEVAL -> CERT — `(3 + 3*E^x + x)^(1/3) + (3 + 3*E^x + x)^(1/3)/(1 + x) + (x + 3*E^x*x)/(3*(3 + 3*E^x + x)^(2/3)) + (-2 - 6*E^x + (-6 + a)*(3 + 3*E^x + x)^(2/3))/(6*(3 + 3*E^x + `
+- `mperturb-1-9` (unknown): UNEVAL -> CERT — `Sqrt[-1 + E^x + x] + E^x*Sqrt[-1 + E^x + x] + (x + E^x*x)/(2*Sqrt[-1 + E^x + x]) + (-1 - E^x - 2*Sqrt[-1 + a + E^x + x])/(4*Sqrt[-1 + E^x + x] + 2*x*Sqrt[-1 + E`
+- `mperturb-1-10` (unknown): UNEVAL -> CERT — `(6 + (-4 + a)*x + 3*Log[x] - 2*x*Log[x] + 6*(2 - 2*x + 3*Log[x]) + 8*Log[x]*(2 - 2*x + 3*Log[x]) + 2*Log[x]^2*(2 - 2*x + 3*Log[x]))/(8*x*Sqrt[2 - 2*x + 3*Log[x]`
+- `mperturb-1-11` (unknown): UNEVAL -> CERT — `(-2 - 8*x - 6*x^2 - 2*Log[2 + 3*x] - 2*x*Log[2 + 3*x] + (9 + a)*(-1 + 2*Log[2 + 3*x]) + 18*x*(-1 + 2*Log[2 + 3*x]) + 9*x^2*(-1 + 2*Log[2 + 3*x]) + 2*(-1 + 2*Log`
+- `mperturb-1-12` (unknown): UNEVAL -> CERT — `(-2 + x + 3*x^2 + x^3 + x^2*Sqrt[2 + x + 2*Log[x]] + (2 + a)*(2 + x + 2*Log[x]) + 4*x*(2 + x + 2*Log[x]) + 2*x^2*(2 + x + 2*Log[x]) + 2*(2 + x + 2*Log[x])^(3/2)`
+- `bgenus-1-1` (elem): UNEVAL -> ELEM — `(2*(2 + a + x^4)*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[2 + a + x^4])`
+- `bgenus-1-2` (elem): UNEVAL -> ELEM — `(3 + a + x^3 + x^3*Log[x] + (3 + a + x^3)*Log[x])/(3 + a + x^3)^(2/3)`
+- `bgenus-1-3` (elem): UNEVAL -> ELEM — `(2*E^x + 2*a*E^x + 3*E^x*x^2 + 2*E^x*x^3)/(2*Sqrt[1 + a + x^3])`
+- `bgenus-1-5` (elem): UNEVAL -> ELEM — `(2*(1 + (-1 + a)*x + x^3) - Log[1 + x] + a*Log[1 + x] - x*Log[1 + x] + a*x*Log[1 + x] + 3*x^2*Log[1 + x] + 3*x^3*Log[1 + x])/(2*Sqrt[1 + (-1 + a)*x + x^3] + 2*x`
+- `bgenus-1-6` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*Sqrt[1 + a + x^3])/(2*x*(1 + a + x^3) + 2*x*Sqrt[1 + a + x^3]*Log[x])`
+- `bgenus-1-8` (elem): UNEVAL -> ELEM — `(2*(2 + (-1 + a)*x + x^3) - Log[1 + x] + a*Log[1 + x] - x*Log[1 + x] + a*x*Log[1 + x] + 3*x^2*Log[1 + x] + 3*x^3*Log[1 + x])/(2*Sqrt[2 + (-1 + a)*x + x^3] + 2*x`
+- `bgenus-1-9` (elem): UNEVAL -> ELEM — `(2*(3 + (-1 + a)*x + x^3) - Log[1 + x] + a*Log[1 + x] - x*Log[1 + x] + a*x*Log[1 + x] + 3*x^2*Log[1 + x] + 3*x^3*Log[1 + x])/(2*Sqrt[3 + (-1 + a)*x + x^3] + 2*x`
+- `bgenus-1-10` (elem): UNEVAL -> ELEM — `(2*E^x + 2*a*E^x + 2*E^x*x^3 + 2*E^x*x*Log[x] + 2*a*E^x*x*Log[x] + 3*E^x*x^3*Log[x] + 2*E^x*x^4*Log[x])/(2*x*Sqrt[1 + a + x^3])`
+- `bcurve-1-1` (elem): UNEVAL -> ELEM — `(3*E^(x*Sqrt[1 + x^3])*x)/Sqrt[1 + x^3] + (-2*E^(x*Sqrt[1 + x^3]) - a*E^(x*Sqrt[1 + x^3]) - 2*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3])/x^2 + (4*E^(x*Sqrt[1 + x^3]) + `
+- `bcurve-1-2` (elem): UNEVAL -> ELEM — `(2*x^2*Sqrt[3 + a + x^4] + 2*x*(3 + a + x^4) + 2*x^3*Sqrt[3 + x^4]*Log[x^2 + Sqrt[3 + x^4]] + Sqrt[3 + x^4]*Sqrt[3 + a + x^4]*Log[x^2 + Sqrt[3 + x^4]])/(Sqrt[3 `
+- `bcurve-1-4` (elem): UNEVAL -> ELEM — `(2*x^2*Sqrt[2 + a + x^4] + 2*x*(2 + a + x^4) + 2*x^3*Sqrt[2 + x^4]*Log[x^2 + Sqrt[2 + x^4]] + Sqrt[2 + x^4]*Sqrt[2 + a + x^4]*Log[x^2 + Sqrt[2 + x^4]])/(Sqrt[2 `
+- `bcurve-1-6` (elem): UNEVAL -> ELEM — `(2*x^2*Sqrt[1 + a + x^4] + 2*x*(1 + a + x^4) + 2*x^3*Sqrt[1 + x^4]*Log[x^2 + Sqrt[1 + x^4]] + Sqrt[1 + x^4]*Sqrt[1 + a + x^4]*Log[x^2 + Sqrt[1 + x^4]])/(Sqrt[1 `
+- `bcurve-1-7` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*x*Sqrt[1 + a + x^3] + 2*x*Sqrt[1 + a + x^3]*Log[x + Sqrt[1 + a + x^3]] + 2*(1 + a + x^3)*Log[x + Sqrt[1 + a + x^3]])/(2*x*Sqrt[1 + a + x^3] + 2*(1 + `
+- `bcurve-1-8` (elem): UNEVAL -> ELEM — `(4*E^(x*Sqrt[2 + a + x^3])*x + 2*a*E^(x*Sqrt[2 + a + x^3])*x + 5*E^(x*Sqrt[2 + a + x^3])*x^4 - 2*E^(x*Sqrt[2 + a + x^3])*Sqrt[2 + a + x^3])/(2*x^2*Sqrt[2 + a + `
+- `bcurve-1-10` (elem): UNEVAL -> ELEM — `(2*E^(x*Sqrt[1 + a + x^3])*x + 2*a*E^(x*Sqrt[1 + a + x^3])*x + 5*E^(x*Sqrt[1 + a + x^3])*x^4 - 2*E^(x*Sqrt[1 + a + x^3])*Sqrt[1 + a + x^3])/(2*x^2*Sqrt[1 + a + `
+- `bcurve-1-12` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*x*Sqrt[2 + a + x^3] + 2*x*Sqrt[2 + a + x^3]*Log[x + Sqrt[2 + a + x^3]] + 2*(2 + a + x^3)*Log[x + Sqrt[2 + a + x^3]])/(2*x*Sqrt[2 + a + x^3] + 2*(2 + `
+- `bgenusp-1-1` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (2 + a + x^3 + 2*Log[x] + 2*x^3*Log[x])/(2 + x^3)^(2/3)`
+- `bgenusp-1-2` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + ((6 + a)*Log[x] + 2*x^4*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[3 + x^4])`
+- `bgenusp-1-3` (unknown): UNEVAL -> CERT — `Log[x]/Sqrt[2 + x^3] + (3*x^3 + 2*Sqrt[1 + a + x^3])/(2*x + 2*x^4 + 2*x*Sqrt[1 + x^3]*Log[x])`
+- `bgenusp-1-4` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (4 + (-2 + a)*x + 2*x^3 - Log[1 + x] - x*Log[1 + x] + 3*x^2*Log[1 + x] + 3*x^3*Log[1 + x])/(2*Sqrt[2 - x + x^3] + 2*x*Sqrt[2 - x + x^3])`
+- `bgenusp-1-7` (unknown): UNEVAL -> CERT — `(2*E^x + 3*E^x*x^2 + (2 + a)*E^x*x^3 + 2*Sqrt[1 + x^3]*Log[x + Sqrt[1 + x^3]])/(2*Sqrt[1 + x^3])`
+- `bgenusp-1-8` (unknown): UNEVAL -> CERT — `(2*E^x + 2*E^x*x^3 + (2 + a)*E^x*x*Log[x] + 3*E^x*x^3*Log[x] + 2*E^x*x^4*Log[x] + 2*x*(1 + x^3)*Log[x])/(2*x*Sqrt[1 + x^3])`
+- `bgenusp-1-9` (unknown): UNEVAL -> CERT — `(-6*E^(2*x) + 12*E^(2*x)*x + (-1 + a)*E^(2*x)*x^2 + 6*E^(2*x)*x^3 + 3*x^2*(2 + x^2)^(2/3)*Sqrt[1 + x^3]*Log[x])/(3*x^2*(2 + x^2)^(2/3))`
+- `bgenusp-1-11` (unknown): UNEVAL -> CERT — `Log[x]/Sqrt[2 + x^3] + ((4 + a)*Log[x] + 2*x^4*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[2 + x^4])`
+- `bgenusp-1-12` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (3*x^3 + 2*Sqrt[3 + a + x^3])/(6*x + 2*x^4 + 2*x*Sqrt[3 + x^3]*Log[x])`
+- `bcurvep-1-1` (unknown): UNEVAL -> CERT — `(3*E^Sqrt[2 + x^3]*x^2 + 3*E^Sqrt[2 + a + x^3]*x^2*Sqrt[2 + x^3] + 2*Sqrt[2 + x^3]*Log[x + Sqrt[1 + x^3]])/(2*Sqrt[2 + x^3])`
+- `bcurvep-1-2` (unknown): UNEVAL -> CERT — `(2*x^2 + 2*x*Sqrt[1 + x^4] + Sqrt[1 + a + x^3]*Sqrt[1 + x^4]*Log[x] + 2*x^3*Log[x^2 + Sqrt[1 + x^4]] + Sqrt[1 + x^4]*Log[x^2 + Sqrt[1 + x^4]])/Sqrt[1 + x^4]`
+- `bcurvep-1-5` (unknown): UNEVAL -> CERT — `(2*E^(x*Sqrt[1 + x^3])*x + 3*E^(x*Sqrt[1 + x^3])*x^3 + 5*E^(x*Sqrt[1 + x^3])*x^4 + 2*E^(x*Sqrt[1 + x^3])*x*Sqrt[1 + x^3] + 5*E^(x*Sqrt[1 + x^3])*x^4*Sqrt[1 + x^`
+- `bcurvep-1-8` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (2*x^2 + 2*x*Sqrt[3 + a + x^4] + 2*x^3*Log[x^2 + Sqrt[3 + x^4]] + Sqrt[3 + x^4]*Log[x^2 + Sqrt[3 + x^4]])/Sqrt[3 + x^4]`
+- `bcurvep-1-9` (unknown): UNEVAL -> CERT — `(6*E^Sqrt[1 + x^3] + 3*x^3 + 2*E^Sqrt[1 + x^3]*x^3 + 2*E^Sqrt[1 + x^3]*x*Sqrt[3 + x^3] + 2*x*Sqrt[3 + a + x^3] + 6*Log[x + Sqrt[3 + x^3]] + 2*x^3*Log[x + Sqrt[3`
+- `bcurvep-1-10` (unknown): UNEVAL -> CERT — `(6*E^(x*Sqrt[3 + x^3])*x + 5*E^(x*Sqrt[3 + x^3])*x^4 + (-2 + a)*E^(x*Sqrt[3 + x^3])*Sqrt[3 + x^3] + 2*x^2*Sqrt[3 + x^3]*Log[x + Sqrt[1 + x^3]])/(2*x^2*Sqrt[3 + `
+- `bcurvep-1-11` (unknown): UNEVAL -> CERT — `(6*E^(x*Sqrt[3 + x^3])*x + 5*E^(x*Sqrt[3 + x^3])*x^4 + (-2 + a)*E^(x*Sqrt[3 + x^3])*Sqrt[3 + x^3] + 2*E^Sqrt[1 + x^3]*x^2*Sqrt[3 + x^3])/(2*x^2*Sqrt[3 + x^3])`
+- `bcurvep-1-12` (unknown): UNEVAL -> CERT — `(2*E^(x*Sqrt[1 + x^3])*x*Sqrt[2 + x^3] + 3*E^(x*Sqrt[1 + x^3])*x^3*Sqrt[2 + x^3] + 5*E^(x*Sqrt[1 + x^3])*x^4*Sqrt[2 + x^3] + 2*E^(x*Sqrt[1 + x^3])*x*Sqrt[1 + x^`
+- `classic-11` (unknown): UNEVAL -> CERT — `Log[1 + E^x]^(1/3)/(1 + a + Log[1 + E^x])`
+- `bbottomp-2-1` (unknown): UNEVAL -> CERT — `1/x^(2/3) + Log[x]/(3*x^(2/3)) + Log[x]/Sqrt[1 + a + x^2]`
+- `bbottomp-2-2` (unknown): UNEVAL -> CERT — `1/x^(2/3) + E^x/Sqrt[1 + a + x^2] + Log[x]/(3*x^(2/3))`
+- `bbottomp-2-3` (unknown): TIMEOUT -> CERT — `Log[x]/Sqrt[1 + x^2] + (x + 2*x*Log[1 + Sqrt[3 + x]] + 2*Sqrt[3 + x]*Log[1 + Sqrt[3 + x]] + 6*Log[1 + Sqrt[3 + a + x]])/(6 + 2*x + 2*Sqrt[3 + x])`
+- `bbottomp-2-4` (unknown): UNEVAL -> CERT — `(3 + a + x^2 + x^2*Log[x] + x*Sqrt[3 + x^2]*Sqrt[1 + x^3]*Log[x])/(x*Sqrt[3 + x^2])`
+- `bbottomp-2-5` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^2] + (x*Log[x] + Sqrt[2 + x^2]*Log[x + Sqrt[2 + x^2]])/(x*Sqrt[2 + a + x^2])`
+- `bbottomp-2-8` (unknown): UNEVAL -> CERT — `-1/2*E^x/(3 + x)^(3/2) + 2*E^x*Sqrt[3 + x] + (2*E^x)/Sqrt[3 + a + x] + Sqrt[1 + x^3]*Log[x]`
+- `bbottomp-2-9` (unknown): TIMEOUT -> CERT — `E^x/Sqrt[1 + x^2] + (x + 2*x*Log[1 + Sqrt[2 + x]] + 2*Sqrt[2 + x]*Log[1 + Sqrt[2 + x]] + 4*Log[1 + Sqrt[2 + a + x]])/(4 + 2*x + 2*Sqrt[2 + x])`
+- `genus1-2-4` (elem): TIMEOUT -> ELEM — `(3*Log[3 + x]^2)/(6*Sqrt[3 + Log[3 + x]^3] + 2*x*Sqrt[3 + Log[3 + x]^3] + 6*(3 + Log[3 + x]^3) + 2*x*(3 + Log[3 + x]^3)) + Sqrt[3 + Log[3 + a + x]^3]/(3 + x) + `
+- `algres-2-3` (elem): TIMEOUT -> ELEM — `((1 - E^(2*x) + E^(2*x)*Sqrt[2 + E^((-4 + a)*x)])*((-2 - 2*E^(2*x)*Sqrt[(1 + 2*E^(4*x))/E^(4*x)])/(E^(2*x)*Sqrt[(1 + 2*E^(4*x))/E^(4*x)] - E^(4*x)*Sqrt[(1 + 2*E`
+- `algres-2-5` (elem): TIMEOUT -> ELEM — `((1 - E^(2*x) + E^(2*x)*Sqrt[1 + E^((-4 + a)*x)])*((-2 - 2*E^(2*x)*Sqrt[(1 + E^(4*x))/E^(4*x)])/(E^(2*x)*Sqrt[(1 + E^(4*x))/E^(4*x)] - E^(4*x)*Sqrt[(1 + E^(4*x)`
+- `algres-2-11` (elem): TIMEOUT -> ELEM — `((-1 + E^x + Sqrt[1 + E^((2 + a)*x)])*((E^(2*x) + E^x*Sqrt[1 + E^(2*x)])/(-Sqrt[1 + E^(2*x)] + E^x*Sqrt[1 + E^(2*x)] + Sqrt[1 + E^(2*x)]*Sqrt[1 + E^((2 + a)*x)]`
+- `ratb-2-1` (elem): TIMEOUT -> ELEM — `-((-1 - 2*x + 3*Log[2 + x] + a*Log[2 + x])^(1/3)/(18 + 9*x + 12*Log[2 + x] + 6*x*Log[2 + x] + 2*Log[2 + x]^2 + x*Log[2 + x]^2)) + (-2 - 4*x)/(6*(-1 - 2*x + 3*Lo`
+- `ratb-2-2` (elem): TIMEOUT -> ELEM — `-((E^x*Sqrt[-2 + x + 3*Log[1 + E^x]])/(9 + 6*a + a^2 + 9*E^x + 6*a*E^x + a^2*E^x + 6*Log[1 + E^x] + 2*a*Log[1 + E^x] + 6*E^x*Log[1 + E^x] + 2*a*E^x*Log[1 + E^x]`
+- `ratb-2-5` (elem): TIMEOUT -> ELEM — `(9 + 6*x)/(4*(-1 + 2*x + Log[2 + 2*x])^(1/4) + 4*x*(-1 + 2*x + Log[2 + 2*x])^(1/4)) - (-1 + 2*x + Log[2 + a + 2*x])^(1/4)/(4 + 4*x + 4*Log[2 + 2*x] + 4*x*Log[2 `
+- `constk-2-2` (unknown): UNEVAL -> CERT — `(-1 + 4*x + 9*x^2 + 10*x^3 - 2*x^4 + 2*Sqrt[1 - x + 3*Log[3*(1 + x^2)]] + 14*x^2*Sqrt[1 - x + 3*Log[3*(1 + x^2)]] - 2*x^3*Sqrt[1 - x + 3*Log[3*(1 + x^2)]] + 4*(`
+- `tower2-2-9` (elem): TIMEOUT -> ELEM — `-(Sqrt[2 + a + E^x + 2*Log[x]]/(9*x + 6*x*Log[x] + x*Log[x]^2)) + (2 + E^x*x)/(6*x*Sqrt[2 + a + E^x + 2*Log[x]] + 2*x*Log[x]*Sqrt[2 + a + E^x + 2*Log[x]])`
+- `mrandom-2-1` (unknown): UNEVAL -> CERT — `(2 + a + E^(-x) + 2*x)^(1/3)/(E^x*(2 + x))`
+- `mrandom-2-2` (unknown): UNEVAL -> CERT — `((-2 + a)*E^x - x)/((3 + 2*E^x - 2*x)^(1/3)*(1 + E^x + 2*x))`
+- `mrandom-2-3` (unknown): UNEVAL -> CERT — `(-2 + E^(2*x) + x)/((3 + 2*x)*Sqrt[-3 + 2*E^(2*x) + (-2 + a)*x])`
+- `mrandom-2-4` (unknown): UNEVAL -> CERT — `(Sqrt[2 - x + 2*Log[1 + x]]*(-2 - x + (-2 + a)*Log[1 + x]))/(1 + 2*x)`
+- `mrandom-2-5` (unknown): UNEVAL -> CERT — `(-2 - x - Log[2 + x])/(Sqrt[3 + a - x + Log[2 + x]]*(1 + x + Log[2 + x]^2))`
+- `mrandom-2-6` (unknown): UNEVAL -> CERT — `(Sqrt[-2 + 2*E^x - 2*x]*(2 + a + 2*E^x + x))/(1 + E^(2*x) + 2*x)`
+- `mrandom-2-7` (unknown): UNEVAL -> CERT — `(2 + 2*E^x + x)/(Sqrt[3 + a + 2*E^x + x]*(2 + E^(2*x) + x))`
+- `mrandom-2-8` (unknown): UNEVAL -> CERT — `(-1 - x + 2*Log[1 + E^x])/((3 + 2*x + Log[1 + E^x])*(3 + (2 + a)*Log[1 + E^x])^(1/3))`
+- `mrandom-2-9` (unknown): UNEVAL -> CERT — `((-2 - x + 3*Log[1 + E^x])^(1/3)*(x + 2*Log[1 + a + E^x]))/(2 + 2*x)`
+- `mrandom-2-10` (unknown): UNEVAL -> CERT — `(1 + 2*Log[1 + x^2])/(Sqrt[-2 + (-1 + a)*x + 3*Log[1 + x^2]]*(2 + 2*x + Log[1 + x^2]^2))`
+- `mrandom-2-11` (unknown): UNEVAL -> CERT — `((1 + E^x - x)*Sqrt[-2 + 3*E^x + (-2 + a)*x])/(2 + E^x + x)`
+- `mrandom-2-12` (unknown): UNEVAL -> CERT — `((2 + x + 2*Log[x])*Sqrt[-3 + x + (2 + a)*Log[x]])/(3 + x)`
+- `mperturb-2-1` (unknown): UNEVAL -> CERT — `(x - 3*x^3 + 2*x^4 + x*Log[1 + x^2] - 2*x^2*Log[1 + x^2] + x^3*Log[1 + x^2] + 4*x^2*(3 - x + Log[1 + x^2]) + 4*x^3*(3 - x + Log[1 + x^2]) + 2*(3 - x + Log[1 + x`
+- `mperturb-2-2` (unknown): UNEVAL -> CERT — `(x - x^4 + x^3*(-3 + 2*x + Log[1 + x^2]) + (-3 + 2*x + Log[1 + x^2])^2 + x^2*(-3 + 2*x + Log[1 + x^2])^2 + x*(-3 + 2*x + Log[1 + a + x^2]))/(x*(-3 + 2*x + Log[1`
+- `mperturb-2-4` (unknown): UNEVAL -> CERT — `(-4 + 10*E^x + (-12 + a)*E^(2*x) - x + 2*E^x*x + 2*x^2)/(2*Sqrt[-2 + 2*E^x + x])`
+- `mperturb-2-5` (unknown): UNEVAL -> CERT — `(3*x*Log[1 + x^2]^2 + 3*x*Log[1 + x^2]^3 + (3 + a)*x*Log[1 + x^2]^3*Sqrt[3 + Log[1 + x^2]^3] + 3*x*(3 + Log[1 + x^2]^3) + x^3*(3 + Log[1 + x^2]^3) + 3*x*(3 + Lo`
+- `mperturb-2-6` (unknown): TIMEOUT -> CERT — `(8 + 18*x + 4*x^2 - 16*Log[1 + x] + 3*Log[1 + x]*(2 + x + 3*Log[1 + x])^(2/3) + 3*x*Log[1 + x]*(2 + x + 3*Log[1 + x])^(2/3) + 6*x*(2 + x + 3*Log[1 + x]) - 4*x*L`
+- `mperturb-2-7` (unknown): UNEVAL -> CERT — `(-2 - 7*x - 3*x^2 - 4*Log[3 + x] - 2*x*Log[3 + x] + 6*x*(1 - x + Log[3 + x]) + 6*Log[3 + x]*(1 - x + Log[3 + x]) + 2*x*Log[3 + x]*(1 - x + Log[3 + x]) + 22*(1 +`
+- `mperturb-2-8` (unknown): UNEVAL -> CERT — `(9*x^2 + 3*x*Log[2 + x] + (4 + a)*(-1 + 3*Log[2 + x]) + 16*x*(-1 + 3*Log[2 + x]) + 6*x^2*(-1 + 3*Log[2 + x]))/(4*x*Sqrt[-1 + 3*Log[2 + x]] + 2*x^2*Sqrt[-1 + 3*L`
+- `mperturb-2-11` (unknown): UNEVAL -> CERT — `(-4*Log[1 + 2*x] - 4*Sqrt[2 + Log[1 + 2*x]^2] + (-1 + a)*Log[1 + 2*x]*(2 + Log[1 + 2*x]^2) - 2*x*Log[1 + 2*x]*(2 + Log[1 + 2*x]^2) + Log[1 + 2*x]^3*(2 + Log[1 +`
+- `mperturb-2-12` (unknown): UNEVAL -> CERT — `((-2 + a)*E^x + x*(1 + Log[1 + E^x]^2) + E^x*x*(1 + Log[1 + E^x]^2))/(Sqrt[1 + Log[1 + E^x]^2] + E^x*Sqrt[1 + Log[1 + E^x]^2])`
+- `bgenus-2-1` (elem): UNEVAL -> ELEM — `(2*E^x + 2*a*E^x + 3*E^x*x^2 + 2*E^x*x^3)/(2*Sqrt[1 + a + x^3])`
+- `bgenus-2-2` (elem): UNEVAL -> ELEM — `(2 + a + x^3 + x^3*Log[x] + (2 + a + x^3)*Log[x])/(2 + a + x^3)^(2/3)`
+- `bgenus-2-3` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*Sqrt[2 + a + x^3])/(2*x*(2 + a + x^3) + 2*x*Sqrt[2 + a + x^3]*Log[x])`
+- `bgenus-2-4` (elem): UNEVAL -> ELEM — `(2*E^x + 2*a*E^x + 2*E^x*x^3 + 2*E^x*x*Log[x] + 2*a*E^x*x*Log[x] + 3*E^x*x^3*Log[x] + 2*E^x*x^4*Log[x])/(2*x*Sqrt[1 + a + x^3])`
+- `bgenus-2-5` (elem): UNEVAL -> ELEM — `(1 + a + x^3 + x^3*Log[x] + (1 + a + x^3)*Log[x])/(1 + a + x^3)^(2/3)`
+- `bgenus-2-7` (elem): UNEVAL -> ELEM — `(3 + a + x^3 + x^3*Log[x] + (3 + a + x^3)*Log[x])/(3 + a + x^3)^(2/3)`
+- `bgenus-2-12` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*Sqrt[1 + a + x^3])/(2*x*(1 + a + x^3) + 2*x*Sqrt[1 + a + x^3]*Log[x])`
+- `bcurve-2-1` (elem): UNEVAL -> ELEM — `(3*E^Sqrt[2 + a + x^3]*x^2)/(2*Sqrt[2 + x^3]) + (3*E^Sqrt[2 + a + x^3]*x^2*Sqrt[2 + x^3])/(2*Sqrt[2 + a + x^3])`
+- `bcurve-2-3` (elem): UNEVAL -> ELEM — `(2*x^2*Sqrt[2 + a + x^4] + 2*x*(2 + a + x^4) + 2*x^3*Sqrt[2 + x^4]*Log[x^2 + Sqrt[2 + x^4]] + Sqrt[2 + x^4]*Sqrt[2 + a + x^4]*Log[x^2 + Sqrt[2 + x^4]])/(Sqrt[2 `
+- `bcurve-2-4` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*x*Sqrt[3 + a + x^3] + 2*x*Sqrt[3 + a + x^3]*Log[x + Sqrt[3 + a + x^3]] + 2*(3 + a + x^3)*Log[x + Sqrt[3 + a + x^3]])/(2*x*Sqrt[3 + a + x^3] + 2*(3 + `
+- `bcurve-2-5` (elem): UNEVAL -> ELEM — `(3*E^(x*Sqrt[1 + x^3])*x)/Sqrt[1 + x^3] + (-2*E^(x*Sqrt[1 + x^3]) - a*E^(x*Sqrt[1 + x^3]) - 2*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3])/x^2 + (4*E^(x*Sqrt[1 + x^3]) + `
+- `bcurve-2-6` (elem): UNEVAL -> ELEM — `(2*E^(x*Sqrt[1 + a + x^3])*x + 2*a*E^(x*Sqrt[1 + a + x^3])*x + 5*E^(x*Sqrt[1 + a + x^3])*x^4 - 2*E^(x*Sqrt[1 + a + x^3])*Sqrt[1 + a + x^3])/(2*x^2*Sqrt[1 + a + `
+- `bcurve-2-7` (elem): UNEVAL -> ELEM — `(4*E^(x*Sqrt[2 + a + x^3])*x + 2*a*E^(x*Sqrt[2 + a + x^3])*x + 5*E^(x*Sqrt[2 + a + x^3])*x^4 - 2*E^(x*Sqrt[2 + a + x^3])*Sqrt[2 + a + x^3])/(2*x^2*Sqrt[2 + a + `
+- `bgenusp-2-1` (unknown): UNEVAL -> CERT — `(6*Log[x] + (2 + a)*x^4*Log[x] + x*Sqrt[1 + x^3]*Sqrt[3 + x^4]*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[3 + x^4])`
+- `bgenusp-2-2` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (3 + a + x^3 + 3*Log[x] + 2*x^3*Log[x])/(3 + x^3)^(2/3)`
+- `bgenusp-2-3` (unknown): UNEVAL -> CERT — `(3*x^3 + (2 + a)*Sqrt[1 + x^3] + 2*x*(1 + x^3)^(3/2)*Log[x] + 2*x*(1 + x^3)*Log[x]^2)/(2*x*(1 + x^3) + 2*x*Sqrt[1 + x^3]*Log[x])`
+- `bgenusp-2-5` (unknown): UNEVAL -> CERT — `(2*E^x + (3 + a)*E^x*x^2 + 2*E^x*x^3)/(2*Sqrt[1 + x^3]) + Log[x]/Sqrt[2 + x^3]`
+- `bgenusp-2-6` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + ((4 + a)*Log[x] + 2*x^4*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[2 + x^4])`
+- `bgenusp-2-8` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (3*x^3 + 2*Sqrt[3 + a + x^3])/(6*x + 2*x^4 + 2*x*Sqrt[3 + x^3]*Log[x])`
+- `bgenusp-2-9` (unknown): UNEVAL -> CERT — `(2*E^Sqrt[1 + x^3]*x + (3 + a)*x^3 + 2*E^Sqrt[1 + x^3]*x^4 + 2*Sqrt[1 + x^3] + 2*E^Sqrt[1 + x^3]*x*Sqrt[1 + x^3]*Log[x])/(2*x + 2*x^4 + 2*x*Sqrt[1 + x^3]*Log[x]`
+- `bgenusp-2-12` (unknown): UNEVAL -> CERT — `Log[x]/Sqrt[2 + x^3] + ((6 + a)*Log[x] + 2*x^4*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[3 + x^4])`
+- `bcurvep-2-2` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (2*x^2 + 2*x*Sqrt[1 + a + x^4] + 2*x^3*Log[x^2 + Sqrt[1 + x^4]] + Sqrt[1 + x^4]*Log[x^2 + Sqrt[1 + x^4]])/Sqrt[1 + x^4]`
+- `bcurvep-2-3` (unknown): UNEVAL -> CERT — `(2*E^(x*Sqrt[1 + x^3])*x + 5*E^(x*Sqrt[1 + x^3])*x^4 + (-2 + a)*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3] + 2*x^2*Sqrt[1 + x^3]*Log[x + Sqrt[1 + x^3]])/(2*x^2*Sqrt[1 + `
+- `bcurvep-2-4` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + ((3 + a)*x^2*Log[x + Sqrt[3 + x^3]] + 2*Sqrt[3 + x^3]*Log[x + Sqrt[3 + x^3]])/(3 + x^3 + x*Sqrt[3 + x^3])`
+- `bcurvep-2-5` (unknown): UNEVAL -> CERT — `(6*E^Sqrt[1 + x^3] + 3*x^3 + 2*E^Sqrt[1 + x^3]*x^3 + 2*E^Sqrt[1 + x^3]*x*Sqrt[3 + x^3] + 2*x*Sqrt[3 + a + x^3] + 6*Log[x + Sqrt[3 + x^3]] + 2*x^3*Log[x + Sqrt[3`
+- `bcurvep-2-8` (unknown): UNEVAL -> CERT — `(3*E^Sqrt[3 + x^3]*x^2 + 3*E^Sqrt[3 + a + x^3]*x^2*Sqrt[3 + x^3] + 2*E^x*(1 + x^2)^(1/3)*Sqrt[3 + x^3])/(2*Sqrt[3 + x^3])`
+- `bcurvep-2-11` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (6*E^(x*Sqrt[3 + x^3])*x + (5 + a)*E^(x*Sqrt[3 + x^3])*x^4 - 2*E^(x*Sqrt[3 + x^3])*Sqrt[3 + x^3])/(2*x^2*Sqrt[3 + x^3])`
+- `bbottomp-3-1` (unknown): TIMEOUT -> CERT — `E^x/Sqrt[1 + x^2] + (x + 2*x*Log[1 + Sqrt[2 + x]] + 2*Sqrt[2 + x]*Log[1 + Sqrt[2 + x]] + 4*Log[1 + Sqrt[2 + a + x]])/(4 + 2*x + 2*Sqrt[2 + x])`
+- `bbottomp-3-2` (unknown): UNEVAL -> CERT — `(2*E^x + E^x*x + E^x*x^2)/Sqrt[1 + a + x^2]`
+- `bbottomp-3-3` (unknown): TIMEOUT -> CERT — `Log[x]/Sqrt[1 + x^2] + (x + 2*x*Log[1 + Sqrt[2 + x]] + 2*Sqrt[2 + x]*Log[1 + Sqrt[2 + x]] + 4*Log[1 + Sqrt[2 + a + x]])/(4 + 2*x + 2*Sqrt[2 + x])`
+- `bbottomp-3-4` (unknown): TIMEOUT -> CERT — `-1/2*E^x/(1 + x)^(3/2) + 2*E^x*Sqrt[1 + x] + (2*E^x)/Sqrt[1 + a + x] + E^x/Sqrt[1 + x^2]`
+- `bbottomp-3-5` (unknown): UNEVAL -> CERT — `1/x^(2/3) + Log[x]/(3*x^(2/3)) + Log[x]/Sqrt[1 + a + x^2]`
+- `bbottomp-3-8` (unknown): UNEVAL -> CERT — `Log[x]/Sqrt[1 + x^2] + (x*Log[x] + Sqrt[2 + x^2]*Log[x + Sqrt[2 + x^2]])/(x*Sqrt[2 + a + x^2])`
+- `bbottomp-3-9` (unknown): UNEVAL -> CERT — `-1/2*E^x/(1 + x)^(3/2) + 2*E^x*Sqrt[1 + x] + (2*E^x)/Sqrt[1 + a + x] + Sqrt[1 + x^3]*Log[x]`
+- `bbottomp-3-10` (unknown): UNEVAL -> CERT — `1/x^(2/3) + E^x/Sqrt[1 + a + x^2] + Log[x]/(3*x^(2/3))`
+- `bbottomp-3-11` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^2] + (x*Log[x] + Sqrt[3 + x^2]*Log[x + Sqrt[3 + x^2]])/(x*Sqrt[3 + a + x^2])`
+- `bbottomp-3-12` (unknown): TIMEOUT -> CERT — `Log[x]/Sqrt[1 + x^2] + (3 + x^2 + x^2*Log[x])/(x*Sqrt[3 + a + x^2])`
+- `alg-3-12` (elem): TIMEOUT -> ELEM — `(2*(2 + 2*Log[1 + E^x])^(1/4) + 2*a*(2 + 2*Log[1 + E^x])^(1/4) + E^x*(2 + 2*Log[1 + E^x])^(1/4))/(1 + a + E^x) + (-E^x + 2*E^x*x - E^x*Log[1 + a + E^x])/(2*(2 +`
+- `genus1-3-12` (elem): TIMEOUT -> ELEM — `(3*E^x*Log[1 + E^x]^2)/(6 + 6*E^x + 2*Log[1 + E^x]^3 + 2*E^x*Log[1 + E^x]^3 + 4*Sqrt[3 + Log[1 + E^x]^3] + 4*E^x*Sqrt[3 + Log[1 + E^x]^3]) + (E^x*Sqrt[3 + Log[1`
+- `algres-3-1` (elem): TIMEOUT -> ELEM — `((-1 + E^x^2 + Sqrt[2 + E^((2 + a)*x^2)])*((2*E^(2*x^2)*x + 2*E^x^2*Sqrt[2 + E^(2*x^2)]*x)/(-Sqrt[2 + E^(2*x^2)] + E^x^2*Sqrt[2 + E^(2*x^2)] + Sqrt[2 + E^(2*x^2`
+- `algres-3-6` (unknown): TIMEOUT -> CERT — `(-2*Log[1 + x] - 2*Sqrt[2 + Log[1 + x]^2])/(-Sqrt[2 + Log[1 + x]^2] - x*Sqrt[2 + Log[1 + x]^2] + Log[1 + x]^2*Sqrt[2 + Log[1 + x]^2] + 2*Log[1 + x]*(2 + Log[1 +`
+- `ratb-3-3` (elem): TIMEOUT -> ELEM — `(6 + 4*x)/(3*(1 + 2*x + Log[2 + 2*x])^(1/3) + 3*x*(1 + 2*x + Log[2 + 2*x])^(1/3)) - (1 + 2*x + Log[2 + a + 2*x])^(1/3)/(9 + 9*x + 6*Log[2 + 2*x] + 6*x*Log[2 + 2`
+- `ratb-3-5` (elem): TIMEOUT -> ELEM — `-((1 - x + 2*Log[2 + x] + a*Log[2 + x])^(1/4)/(2 + x + 4*Log[2 + x] + 2*x*Log[2 + x] + 2*Log[2 + x]^2 + x*Log[2 + x]^2)) - (3*x)/(8*(1 - x + 2*Log[2 + x])^(1/4)`
+- `ratb-3-8` (elem): smaller 87 -> 38 — `(2 + 6*E^x)/(3*(3 + 3*E^x + x)^(1/3)) - (E^x*(3 + 3*E^x + a*E^x + x)^(1/3))/(4 + 4*E^x + E^(2*x)) + (1 + 3*E^x + a*E^x)/(6*(3 + 3*E^x + a*E^x + x)^(2/3) + 3*E^x`
+- `constk-3-11` (unknown): TIMEOUT -> CERT — `(2 + 8*x + 4*x^2 + 6*x*Sqrt[2 + 2*Log[3 + 2*x]] + 12*(2 + 2*Log[3 + 2*x]) + 14*x*(2 + 2*Log[3 + 2*x]) + 4*x^2*(2 + 2*Log[3 + 2*x]) + 6*(2 + 2*Log[3 + 2*x])^(3/2`
+- `lccontent-3-6` (unknown): UNEVAL -> CERT — `(2*x^2 + 2*x^4 + Log[1 + x^2] + 2*x^2*Log[1 + x^2] + x^4*Log[1 + x^2] + 2*Sqrt[1 + x*Log[1 + x^2]] + 2*x^3*Sqrt[1 + x*Log[1 + x^2]] + x*Log[1 + x^2]*Sqrt[1 + x*`
+- `lccontent-3-10` (unknown): UNEVAL -> CERT — `(x + x^3 + Log[1 + x] + x*Log[1 + x] + x^2*Log[1 + x] + x^3*Log[1 + x] + 2*Sqrt[3 + x*Log[1 + x]] + x^2*Sqrt[3 + x*Log[1 + x]] + x*Log[1 + x]*Sqrt[3 + x*Log[1 +`
+- `mrandom-3-1` (unknown): UNEVAL -> CERT — `(-1 + (2 + a)*Log[1 + E^x])/((1 + 2*x)*(-2 + x + 3*Log[1 + E^x])^(1/3))`
+- `mrandom-3-2` (unknown): UNEVAL -> CERT — `(-1 + E^x^2)/((-1 + a + E^x^2 - 2*x)^(1/3)*(3 + x))`
+- `mrandom-3-3` (unknown): UNEVAL -> CERT — `(x + (-1 + a)*Log[x])/((3 + 2*x)*(3 - x + 2*Log[x])^(1/3))`
+- `mrandom-3-5` (unknown): UNEVAL -> CERT — `((-1 + 3*Log[1 + 3*x])^(1/3)*(2 + x + Log[1 + (3 + a)*x]))/(1 + x)`
+- `mrandom-3-6` (unknown): UNEVAL -> CERT — `(2 + E^x - x)/(Sqrt[-2 + a + 2*E^x + x]*(1 + E^x + 2*x))`
+- `mrandom-3-7` (unknown): UNEVAL -> CERT — `(-2 - x + Log[1 + E^x])/((2 + a + x + Log[1 + E^x])*(3 + 3*Log[1 + E^x])^(1/3))`
+- `mrandom-3-8` (unknown): UNEVAL -> CERT — `((2 - 2*E^x^2 + x)*Sqrt[-2 + a + E^x^2 + x])/(3 + E^(2*x^2) + x)`
+- `mrandom-3-9` (unknown): UNEVAL -> CERT — `(2 - Log[2 + x])/((3 + 2*x + Log[2 + x])*(2 + (-2 + a)*x + Log[2 + x])^(1/3))`
+- `mrandom-3-10` (unknown): UNEVAL -> CERT — `((2 + 3*E^x - 2*x)^(1/3)*(-2 + a - E^x - x))/(2 + 2*x)`
+- `mrandom-3-11` (unknown): UNEVAL -> CERT — `(Sqrt[3 - x + Log[2 + x]]*(1 + a + 2*Log[2 + x]))/(3 + x + Log[2 + x]^2)`
+- `mrandom-3-12` (unknown): UNEVAL -> CERT — `(2 - 2*Log[x])/((2 + 2*x + Log[x])*Sqrt[-1 + a + 2*x + Log[x]])`
+- `mperturb-3-1` (unknown): UNEVAL -> CERT — `(18 + 4*x + 9*Log[3 + 2*x] + 2*x*Log[3 + 2*x] + (-6 + a)*(-1 + x + 3*Log[3 + 2*x]) + 36*Log[3 + 2*x]*(-1 + x + 3*Log[3 + 2*x]) + 24*x*Log[3 + 2*x]*(-1 + x + 3*L`
+- `mperturb-3-2` (unknown): TIMEOUT -> CERT — `(-6 + 6*x + 3*x^2 + 4*(2 + 3*Log[x]) + 6*x*(2 + 3*Log[x]) + 2*x^2*(2 + 3*Log[x]) + 2*(2 + 3*Log[x])^(3/2) + 2*x*(2 + 3*Log[x])^(3/2) - x*Sqrt[2 + (3 + a)*Log[x]`
+- `mperturb-3-3` (unknown): UNEVAL -> CERT — `E^x/Sqrt[2 + E^(2*x)] - Sqrt[2 + E^(2*x)]/E^x + ((-1 + E^x + Sqrt[2 + E^(2*x)])*((E^(2*x) + E^x*Sqrt[2 + E^(2*x)])/(2 + E^(2*x) - Sqrt[2 + E^(2*x)] + E^x*Sqrt[2`
+- `mperturb-3-4` (unknown): TIMEOUT -> CERT — `(2*E^x^2*Sqrt[2 + E^(2*x^2)] + E^(2*x^2)*(2 + E^(2*x^2)) + E^(3*x^2)*Sqrt[2 + a + E^(2*x^2)] + 4*E^(2*x^2)*x + 4*E^x^2*Sqrt[2 + E^(2*x^2)]*x)/(2 + E^(2*x^2) + E`
+- `mperturb-3-5` (unknown): UNEVAL -> CERT — `(3 + 2*E^x)/Sqrt[1 + E^x + 2*x] + x*Sqrt[1 + E^x + 2*x] + (-4*E^x - 2*E^(2*x) - 6*x - 3*E^x*x)/(2*(1 + a + E^x + 2*x)^(3/2))`
+- `mperturb-3-6` (unknown): UNEVAL -> CERT — `(3*E^(3*x) + (4 + a)*Sqrt[2 + E^(3*x)]*x + 2*E^(3*x)*Sqrt[2 + E^(3*x)]*x + 4*(2 + E^(3*x))*x)/(4 + 2*E^(3*x) + 4*Sqrt[2 + E^(3*x)])`
+- `mperturb-3-8` (unknown): UNEVAL -> CERT — `((3 + a)*x^2*Log[1 + x^2]^2 + 2*(1 + Log[1 + x^2]^3) + 2*x^2*(1 + Log[1 + x^2]^3) + (1 + Log[1 + x^2]^3)^(3/2) + x^2*(1 + Log[1 + x^2]^3)^(3/2))/(2*x*Sqrt[1 + L`
+- `mperturb-3-9` (unknown): UNEVAL -> CERT — `-((E^x*(-1 + E^x)^(1/3))/(4 + 4*E^x + E^((2 + a)*x))) + E^x/(6*(-1 + E^x)^(2/3) + 3*E^x*(-1 + E^x)^(2/3)) + (-1 + E^x)^(1/3)/x`
+- `mperturb-3-10` (unknown): UNEVAL -> CERT — `(5 + 2*x + 5*Log[2 + x] + 2*x*Log[2 + x] + 10*(2 + 2*x + Log[2 + x])^(1/3) + 4*x*(2 + 2*x + Log[2 + x])^(1/3) + 20*Log[2 + x]*(2 + 2*x + Log[2 + x])^(1/3) + (8 `
+- `mperturb-3-11` (unknown): UNEVAL -> CERT — `(1 - 2*E^(2*x))/(-2 + 2*E^(2*x) - x)^(1/3) + x*(-2 + 2*E^(2*x) + (-1 + a)*x)^(1/3) + (1 - 5*E^(2*x) + 4*E^(4*x) + x - 4*E^(2*x)*x)/(3*(-2 + 2*E^(2*x) - x)^(4/3)`
+- `mperturb-3-12` (unknown): UNEVAL -> CERT — `(2 + a + Log[x] + x*Log[x]*(1 + Log[x]^2))/(x*Sqrt[1 + Log[x]^2])`
+- `bgenus-3-2` (elem): UNEVAL -> ELEM — `(3 + a + x^3 + x^3*Log[x] + (3 + a + x^3)*Log[x])/(3 + a + x^3)^(2/3)`
+- `bgenus-3-3` (elem): UNEVAL -> ELEM — `(2*E^x + 2*a*E^x + 3*E^x*x^2 + 2*E^x*x^3)/(2*Sqrt[1 + a + x^3])`
+- `bgenus-3-6` (elem): UNEVAL -> ELEM — `(2*(1 + a + x^4)*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[1 + a + x^4])`
+- `bgenus-3-8` (elem): UNEVAL -> ELEM — `(2*(2 + a + x^4)*Log[x] + 2*x^4*Log[x]^2)/(x*Sqrt[2 + a + x^4])`
+- `bgenus-3-12` (elem): UNEVAL -> ELEM — `(2*E^x + 2*a*E^x + 2*E^x*x^3 + 2*E^x*x*Log[x] + 2*a*E^x*x*Log[x] + 3*E^x*x^3*Log[x] + 2*E^x*x^4*Log[x])/(2*x*Sqrt[1 + a + x^3])`
+- `bcurve-3-1` (elem): UNEVAL -> ELEM — `(6*E^(x*Sqrt[3 + a + x^3])*x + 2*a*E^(x*Sqrt[3 + a + x^3])*x + 5*E^(x*Sqrt[3 + a + x^3])*x^4 - 2*E^(x*Sqrt[3 + a + x^3])*Sqrt[3 + a + x^3])/(2*x^2*Sqrt[3 + a + `
+- `bcurve-3-2` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*x*Sqrt[1 + a + x^3] + 2*x*Sqrt[1 + a + x^3]*Log[x + Sqrt[1 + a + x^3]] + 2*(1 + a + x^3)*Log[x + Sqrt[1 + a + x^3]])/(2*x*Sqrt[1 + a + x^3] + 2*(1 + `
+- `bcurve-3-4` (elem): UNEVAL -> ELEM — `(3*E^(x*Sqrt[1 + x^3])*x)/Sqrt[1 + x^3] + (-2*E^(x*Sqrt[1 + x^3]) - a*E^(x*Sqrt[1 + x^3]) - 2*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3])/x^2 + (4*E^(x*Sqrt[1 + x^3]) + `
+- `bcurve-3-5` (elem): UNEVAL -> ELEM — `(3*E^Sqrt[2 + a + x^3]*x^2)/(2*Sqrt[2 + x^3]) + (3*E^Sqrt[2 + a + x^3]*x^2*Sqrt[2 + x^3])/(2*Sqrt[2 + a + x^3])`
+- `bcurve-3-6` (elem): UNEVAL -> ELEM — `(3*x^3 + 2*x*Sqrt[3 + a + x^3] + 2*x*Sqrt[3 + a + x^3]*Log[x + Sqrt[3 + a + x^3]] + 2*(3 + a + x^3)*Log[x + Sqrt[3 + a + x^3]])/(2*x*Sqrt[3 + a + x^3] + 2*(3 + `
+- `bcurve-3-9` (elem): UNEVAL -> ELEM — `(2*E^(x*Sqrt[1 + a + x^3])*x + 2*a*E^(x*Sqrt[1 + a + x^3])*x + 5*E^(x*Sqrt[1 + a + x^3])*x^4 - 2*E^(x*Sqrt[1 + a + x^3])*Sqrt[1 + a + x^3])/(2*x^2*Sqrt[1 + a + `
+- `bcurve-3-10` (elem): UNEVAL -> ELEM — `(2*x^2*Sqrt[2 + a + x^4] + 2*x*(2 + a + x^4) + 2*x^3*Sqrt[2 + x^4]*Log[x^2 + Sqrt[2 + x^4]] + Sqrt[2 + x^4]*Sqrt[2 + a + x^4]*Log[x^2 + Sqrt[2 + x^4]])/(Sqrt[2 `
+- `bcurve-3-11` (elem): UNEVAL -> ELEM — `(2*x^2*Sqrt[1 + a + x^4] + 2*x*(1 + a + x^4) + 2*x^3*Sqrt[1 + x^4]*Log[x^2 + Sqrt[1 + x^4]] + Sqrt[1 + x^4]*Sqrt[1 + a + x^4]*Log[x^2 + Sqrt[1 + x^4]])/(Sqrt[1 `
+- `bgenusp-3-1` (unknown): UNEVAL -> CERT — `(2*E^x + 3*E^x*x^2 + (2 + a)*E^x*x^3 + 2*E^x*(1 + x^2)^(1/3)*Sqrt[1 + x^3])/(2*Sqrt[1 + x^3])`
+- `bgenusp-3-2` (unknown): UNEVAL -> CERT — `(2*E^x + 2*E^x*x^3 + (2 + a)*E^x*x*Log[x] + 3*E^x*x^3*Log[x] + 2*E^x*x^4*Log[x] + 2*x*(1 + x^3)*Log[x])/(2*x*Sqrt[1 + x^3])`
+- `bgenusp-3-3` (unknown): UNEVAL -> CERT — `Log[x]/Sqrt[2 + x^3] + (2*E^x + (2 + a)*E^x*x^3 + 2*E^x*x*Log[x] + 3*E^x*x^3*Log[x] + 2*E^x*x^4*Log[x])/(2*x*Sqrt[1 + x^3])`
+- `bgenusp-3-4` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (3 + a + x^3 + 3*Log[x] + 2*x^3*Log[x])/(3 + x^3)^(2/3)`
+- `bgenusp-3-5` (unknown): UNEVAL -> CERT — `(3 + x^3 + E^x*(1 + a + x^2)^(1/3)*(3 + x^3)^(2/3) + 3*Log[x] + 2*x^3*Log[x])/(3 + x^3)^(2/3)`
+- `bgenusp-3-6` (unknown): UNEVAL -> CERT — `(4*E^Sqrt[1 + x^3]*x + (3 + a)*x^3 + 2*E^Sqrt[1 + x^3]*x^4 + 2*Sqrt[2 + x^3] + 2*E^Sqrt[1 + x^3]*x*Sqrt[2 + x^3]*Log[x])/(4*x + 2*x^4 + 2*x*Sqrt[2 + x^3]*Log[x]`
+- `bgenusp-3-7` (unknown): UNEVAL -> CERT — `(-6*E^(2*x) + 12*E^((2 + a)*x)*x - E^(2*x)*x^2 + 6*E^(2*x)*x^3)/(3*x^2*(2 + x^2)^(2/3)) + Log[x]/Sqrt[2 + x^3]`
+- `bgenusp-3-9` (unknown): UNEVAL -> CERT — `(-3*E^(2*x) + 6*E^(2*x)*x + (3 + a)*E^x*x^2 - E^(2*x)*x^2 + 6*E^(2*x)*x^3 + 3*E^x*x^4)/(3*x^2*(1 + x^2)^(2/3))`
+- `bgenusp-3-10` (unknown): UNEVAL -> CERT — `(3 + x^3 + (3 + a)*Log[x] + 2*x^3*Log[x] + Sqrt[1 + x^3]*(3 + x^3)^(2/3)*Log[x])/(3 + x^3)^(2/3)`
+- `bgenusp-3-11` (unknown): UNEVAL -> CERT — `(1 + x^3 + x^3*Log[x] + (1 + a + x^3)*Log[x] + (1 + x^3)^(2/3)*Log[x + Sqrt[1 + x^3]])/(1 + x^3)^(2/3)`
+- `bgenusp-3-12` (unknown): UNEVAL -> CERT — `(2*(2 - x + x^3) - Log[1 + x] + 3*x^2*Log[1 + x] + 3*x^3*Log[1 + x] - x*Log[1 + a + x] + 2*Sqrt[2 - x + x^3]*Log[x + Sqrt[1 + x^3]] + 2*x*Sqrt[2 - x + x^3]*Log[`
+- `bcurvep-3-1` (unknown): UNEVAL -> CERT — `(6*E^Sqrt[1 + x^3] + 3*x^3 + 2*E^Sqrt[1 + x^3]*x^3 + 2*E^Sqrt[1 + x^3]*x*Sqrt[3 + x^3] + 2*x*Sqrt[3 + a + x^3] + 6*Log[x + Sqrt[3 + x^3]] + 2*x^3*Log[x + Sqrt[3`
+- `bcurvep-3-2` (unknown): UNEVAL -> CERT — `E^x/Sqrt[1 + x^3] + (3*E^Sqrt[3 + a + x^3]*x^2 + 3*E^Sqrt[3 + x^3]*x^2*Sqrt[3 + x^3])/(2*Sqrt[3 + x^3])`
+- `bcurvep-3-3` (unknown): UNEVAL -> CERT — `(-2*E^(x*Sqrt[1 + x^3]) + 2*E^(x*Sqrt[1 + x^3])*x + E^(x*Sqrt[1 + x^3])*x^3 + 5*E^(x*Sqrt[1 + x^3])*x^4 - 2*E^(x*Sqrt[1 + a + x^3])*Sqrt[1 + x^3] + 2*E^(x*Sqrt[`
+- `bcurvep-3-4` (unknown): UNEVAL -> CERT — `(2*x^2 + 2*x*Sqrt[2 + x^4] + Sqrt[1 + a + x^3]*Sqrt[2 + x^4]*Log[x] + 2*x^3*Log[x^2 + Sqrt[2 + x^4]] + Sqrt[2 + x^4]*Log[x^2 + Sqrt[2 + x^4]])/Sqrt[2 + x^4]`
+- `bcurvep-3-5` (unknown): UNEVAL -> CERT — `(2*x^2 + 2*x*Sqrt[1 + x^4] + Sqrt[1 + a + x^3]*Sqrt[1 + x^4]*Log[x] + 2*x^3*Log[x^2 + Sqrt[1 + x^4]] + Sqrt[1 + x^4]*Log[x^2 + Sqrt[1 + x^4]])/Sqrt[1 + x^4]`
+- `bcurvep-3-6` (unknown): UNEVAL -> CERT — `(2*E^(x*Sqrt[1 + x^3])*x + 5*E^(x*Sqrt[1 + x^3])*x^4 + (-2 + a)*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3] + 2*x^2*Sqrt[1 + x^3]*Log[x + Sqrt[1 + x^3]])/(2*x^2*Sqrt[1 + `
+- `bcurvep-3-8` (unknown): UNEVAL -> CERT — `Log[x]/Sqrt[2 + x^3] + (2*x^2 + 2*x*Sqrt[2 + a + x^4] + 2*x^3*Log[x^2 + Sqrt[2 + x^4]] + Sqrt[2 + x^4]*Log[x^2 + Sqrt[2 + x^4]])/Sqrt[2 + x^4]`
+- `bcurvep-3-9` (unknown): UNEVAL -> CERT — `(2*E^(x*Sqrt[1 + x^3])*x + 5*E^(x*Sqrt[1 + a + x^3])*x^4 - 2*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3])/(2*x^2*Sqrt[1 + x^3]) + Log[x]/Sqrt[2 + x^3]`
+- `bcurvep-3-10` (unknown): UNEVAL -> CERT — `(-2*E^(x*Sqrt[1 + x^3]) + 2*E^(x*Sqrt[1 + x^3])*x + E^x*x^2 + E^(x*Sqrt[1 + x^3])*x^3 + 5*E^(x*Sqrt[1 + x^3])*x^4 + (-2 + a)*E^(x*Sqrt[1 + x^3])*Sqrt[1 + x^3] +`
+- `bcurvep-3-11` (unknown): UNEVAL -> CERT — `(2*Sqrt[1 + x^3]*Log[x] + x^3*Sqrt[1 + x^3]*Log[x] + x*Sqrt[2 + x^3]*Sqrt[1 + a + x^3]*Log[x] + 3*x^2*Log[x + Sqrt[2 + x^3]] + 2*Sqrt[2 + x^3]*Log[x + Sqrt[2 + `
+- `cM-1-4` (unknown): UNEVAL -> CERT — `(E^x*(3 + Log[1 + E^x])^(1/4))/((1 + E^x)*(2 + Log[1 + a + E^x]))`
+- `cM-1-12` (unknown): UNEVAL -> CERT — `-((1 + E^(-x) + E^((-2 + a)*x))^(3/2)/(1 + E^x))`
+- `cM-1-26` (unknown): UNEVAL -> CERT — `(2*x*(1 + Log[1 + x^2]))/((1 + x^2)*(-2 + Log[1 + x^2])*(2 + Log[1 + x^2] + Log[1 + x^2]^2)^(3/2)*Log[1 + a + x^2])`
+- `cM-1-74` (unknown): UNEVAL -> CERT — `E^x/((1 + E^x)*(2 + Log[1 + E^x]^4)^(2/3)*Log[1 + a + E^x])`
+- `cM-1-76` (unknown): UNEVAL -> CERT — `(2*Sqrt[1 + Log[1 + 2*x] + Log[1 + 2*x]^2])/((1 + 2*x)*(3 + Log[1 + (2 + a)*x]^2))`
+- `cM-1-114` (unknown): UNEVAL -> CERT — `(1 + Log[1 + x] + Log[1 + x]^2)^(3/2)/((1 + x)*(-1 + Log[1 + a + x]))`
+- `cM-1-116` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(2 + Log[1 + x^2]^4)^(1/4)*Log[1 + a + x^2])`
+- `cM-1-154` (unknown): TIMEOUT -> CERT — `((1 + E^(2*x))^(1/3)*(-2 + E^((2 + a)*x)))/E^(2*x)`
+- `cM-1-199` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(-2 + Log[1 + x^2]^3)^(1/3)*Log[1 + a + x^2])`
+- `cM-1-234` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(2 + Log[1 + x^2]^4)^(1/3)*Log[1 + a + x^2])`
+- `cM-1-245` (unknown): UNEVAL -> CERT — `(-2 + Log[1 + x]^3)^(1/3)/((1 + x)*Log[1 + a + x])`
+- `cM-1-268` (unknown): UNEVAL -> CERT — `E^x/((1 + E^x)*(3 + Log[1 + E^x]^2)^(1/3)*Log[1 + a + E^x])`
+- `cM-1-286` (unknown): TIMEOUT -> CERT — `(2*(1 + Log[1 + 2*x] + Log[1 + 2*x]^2)^(3/2))/((1 + 2*x)*(3 + Log[1 + (2 + a)*x]^2))`
+- `cM-1-287` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(-1 + Log[1 + x^2]^3)^(1/3)*Log[1 + a + x^2])`
+- `cM-1-328` (unknown): UNEVAL -> CERT — `2/((1 + 2*x)*(1 + Log[1 + 2*x]^6)^(1/4)*Log[1 + a + 2*x])`
+- `cM-1-351` (unknown): UNEVAL -> CERT — `-((E^(3*x)*Sqrt[1 + E^((-1 + a)*x)])/((1 + E^x)^2*(1 + 2*E^(2*x))))`
+- `cM-2-18` (unknown): UNEVAL -> CERT — `((2 + Log[1 + 2*x])^(1/4)*(-1 + Log[1 + (2 + a)*x]))/((1 + 2*x)*Log[1 + 2*x]^2)`
+- `cM-2-37` (unknown): UNEVAL -> CERT — `Sqrt[2 + Log[1 + a + x]]/((1 + x)*Log[1 + x]*(1 + 2*Log[1 + x]))`
+- `cM-2-42` (unknown): UNEVAL -> CERT — `1/((1 + x)*(2 + Log[1 + x]^3)^(2/3)*Log[1 + a + x])`
+- `cM-2-64` (unknown): UNEVAL -> CERT — `1/((1 + x)*(1 + Log[1 + x])^(1/3)*Log[1 + a + x])`
+- `cM-2-73` (unknown): TIMEOUT -> CERT — `2*E^((3 + a)*x^2)*(2 + E^(4*x^2))^(1/4)*x`
+- `cM-2-95` (unknown): UNEVAL -> CERT — `((-1 + 2*E^x)*Sqrt[1 + E^(-2*x) + E^((-1 + a)*x)])/(1 + E^x)`
+- `cM-2-122` (unknown): UNEVAL -> CERT — `1/((1 + x)*(1 + Log[1 + x] + Log[1 + x]^2)^(3/2)*(2 + Log[1 + a + x]^2))`
+- `cM-2-137` (unknown): UNEVAL -> CERT — `(E^x*(1 + E^x))/((1 + 2*E^(2*x))*Sqrt[1 + E^((2 + a)*x)])`
+- `cM-2-142` (unknown): UNEVAL -> CERT — `E^x/(Sqrt[2 + E^x + E^(2*x)]*(2 + E^((2 + a)*x)))`
+- `cM-2-204` (unknown): UNEVAL -> CERT — `(2 + Log[1 + x])/((1 + x)*(-2 - Log[1 + x] + 2*Log[1 + x]^2)*Sqrt[3 + Log[1 + a + x]^2])`
+- `cM-2-224` (elem): TIMEOUT -> ELEM — `(3 + (2*Sqrt[1 + Log[1 + x] + Log[1 + x]^2] + 2*x*Sqrt[1 + Log[1 + x] + Log[1 + x]^2])*((1 + 2*Log[1 + x])/(2*Sqrt[1 + Log[1 + x] + Log[1 + x]^2] + 2*x*Sqrt[1 +`
+- `cM-2-228` (unknown): UNEVAL -> CERT — `1/((1 + x)*(3 + Log[1 + x])^(1/3)*Log[1 + a + x])`
+- `cM-2-277` (unknown): UNEVAL -> CERT — `(2*x*(2 + Log[1 + x^2] + Log[1 + x^2]^2)^(3/2))/((1 + x^2)*(1 + Log[1 + a + x^2]^2))`
+- `cM-2-289` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(2 + Log[1 + x^2] + Log[1 + x^2]^2)^(3/2)*(2 + Log[1 + a + x^2]))`
+- `cM-2-351` (unknown): UNEVAL -> CERT — `(2*E^x^2*(2 + E^x^2)*x)/((1 + 2*E^x^2 + 2*E^(2*x^2))*(1 + E^((2 + a)*x^2))^(3/2))`
+- `cM-2-353` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(2 + Log[1 + x^2])^(1/3)*Log[1 + a + x^2])`
+- `cM-3-2` (unknown): UNEVAL -> CERT — `(2 + Log[1 + x])^(1/3)/((1 + x)*(-1 + Log[1 + a + x]))`
+- `cM-3-26` (unknown): UNEVAL -> CERT — `(2*(2 + Log[1 + 2*x] + Log[1 + 2*x]^2)^(3/2))/((1 + 2*x)*(2 + Log[1 + (2 + a)*x]^2))`
+- `cM-3-72` (unknown): UNEVAL -> CERT — `1/((1 + x)*(-1 + Log[1 + x]^3)^(1/3)*Log[1 + a + x])`
+- `cM-3-93` (elem): UNEVAL -> ELEM — `(-6*E^(3*x^2)*x + 6*(1 + E^(3*x^2))^(1/3)*x + 2*a*(1 + E^(3*x^2))^(1/3)*x + 6*(1 + E^(3*x^2))^(2/3)*x + 2*a*(1 + E^(3*x^2))^(2/3)*x + 6*(1 + E^(3*x^2))*x + 2*a*`
+- `cM-3-144` (unknown): UNEVAL -> CERT — `1/((1 + x)*(1 + Log[1 + x]^3)^(1/6)*Log[1 + a + x])`
+- `cM-3-154` (unknown): UNEVAL -> CERT — `E^x/((1 + E^x)*(2 + Log[1 + E^x]^4)^(1/4)*Log[1 + a + E^x])`
+- `cM-3-178` (unknown): UNEVAL -> CERT — `E^x/((1 + E^x)*Sqrt[1 + Log[1 + E^x] + Log[1 + E^x]^2]*(1 + Log[1 + a + E^x]^2))`
+- `cM-3-240` (unknown): smaller 1079 -> 619 — `(E^x^2*(2 + E^x^2)*x)/(Sqrt[3 + a + E^x^2]*(1 + E^(2*x^2)))`
+- `cM-3-259` (unknown): UNEVAL -> CERT — `(2 + Log[1 + x])^(2/3)/((1 + x)*(-1 + Log[1 + a + x]))`
+- `cM-3-293` (unknown): UNEVAL -> CERT — `(3 + E^((-1 + a)*x))^(2/3)/(-1 + E^x)`
+- `cM-3-358` (unknown): UNEVAL -> CERT — `2/((1 + 2*x)*(1 + Log[1 + 2*x] + Log[1 + 2*x]^2)^(3/2)*Log[1 + (2 + a)*x])`
+- `cM-4-3` (unknown): UNEVAL -> CERT — `((1 + Log[1 + 2*x])*Sqrt[1 + Log[1 + 2*x] + Log[1 + 2*x]^2])/((1 + 2*x)*(-1 + Log[1 + 2*x]^2 - Log[1 + a + 2*x]))`
+- `cM-4-20` (unknown): UNEVAL -> CERT — `(2*(2 + Log[1 + 2*x]))/((1 + 2*x)*Log[1 + 2*x]*Sqrt[3 + Log[1 + 2*x]]*(1 + Log[1 + a + 2*x]))`
+- `cM-4-42` (unknown): UNEVAL -> CERT — `E^x/((1 + E^x)*(1 + Log[1 + E^x]^2)*Sqrt[1 + Log[1 + a + E^x]])`
+- `cM-4-82` (unknown): UNEVAL -> ELEM — `(2*x*(-2 + Log[1 + x^2])*(2 + a + Log[1 + x^2])^(3/2))/((1 + x^2)*(-1 + Log[1 + x^2] + Log[1 + x^2]^2))`
+- `cM-4-194` (unknown): UNEVAL -> CERT — `2/((1 + 2*x)*(1 + Log[1 + 2*x]^6)^(2/3)*Log[1 + a + 2*x])`
+- `cM-4-206` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(2 + Log[1 + x^2]^3)^(1/3)*Log[1 + a + x^2])`
+- `cM-4-234` (unknown): UNEVAL -> CERT — `(2*(3 + Log[1 + 2*x])^(2/3)*(1 + Log[1 + (2 + a)*x]))/((1 + 2*x)*(-2 + Log[1 + 2*x]^2))`
+- `cM-4-252` (unknown): UNEVAL -> CERT — `(2*(-2 + Log[1 + 2*x]))/((1 + 2*x)*(2 + Log[1 + 2*x] + 2*Log[1 + 2*x]^2)*(1 + Log[1 + a + 2*x])^(3/2))`
+- `cM-4-277` (unknown): UNEVAL -> CERT — `2/((1 + 2*x)*(1 + Log[1 + 2*x])^(1/4)*(-2 + Log[1 + a + 2*x]))`
+- `cM-4-297` (unknown): UNEVAL -> CERT — `(2*x)/((1 + x^2)*(1 + Log[1 + x^2] + Log[1 + x^2]^2)^(3/2)*(-2 + Log[1 + a + x^2]))`
+- `cM-4-300` (unknown): UNEVAL -> CERT — `2/((1 + 2*x)*(3 + Log[1 + 2*x])^(1/4)*(1 + Log[1 + a + 2*x]))`
+- `cM-4-324` (unknown): UNEVAL -> CERT — `E^x/((1 + E^x)*(2 + Log[1 + E^x]^4)^(1/3)*Log[1 + a + E^x])`
+- `cM-4-340` (unknown): UNEVAL -> CERT — `(2*E^x^2*Sqrt[1 + E^x^2 + E^(2*x^2)]*x)/(1 + E^((2 + a)*x^2))`
+- `cB-1-157` (elem): UNEVAL -> ELEM — `(12*Sqrt[3]*x - 6*Sqrt[3 + a]*x + 2*Sqrt[3]*x^2 - 12*Sqrt[3]*Sqrt[3 + a]*Sqrt[3 + x] - 12*x*Sqrt[3 + x] - 12*Sqrt[3]*(3 + x) + 12*Sqrt[3 + a]*(3 + x) - 2*Sqrt[3`
+- `cB-1-211` (unknown): TIMEOUT -> ELEM — `Log[x]/(2 + a + x + x^2)^(3/2)`
+- `cB-1-504` (elem): TIMEOUT -> ELEM — `(-75*(1 + 4*x + a*x + 4*x^2 + 2*a*x^2) - 6*x*(1 + 4*x + a*x + 4*x^2 + 2*a*x^2) + (12*x*(2 + x)^(1/6) + 6*a*x*(2 + x)^(1/6))*(7*(2 + x)^(5/6) + 14*x*(2 + x)^(5/6`
+- `cB-1-629` (unknown): UNEVAL -> ELEM — `Log[1 + a + 2*x]/(1 + x)^(1/4)`
+- `cB-1-778` (unknown): TIMEOUT -> ELEM — `Log[x]/(1 + a + x + x^2)^(3/2)`
+- `cB-1-1271` (elem): UNEVAL -> ELEM — `(10*Sqrt[2] - 4*Sqrt[2 + a] + 12*Sqrt[2]*x - 4*Sqrt[2 + a]*x + 2*Sqrt[2]*x^2 - 8*Sqrt[3 + x] - 8*Sqrt[2]*Sqrt[2 + a]*Sqrt[3 + x] - 8*x*Sqrt[3 + x] - 10*Sqrt[2]*`
+- `cB-1-1318` (unknown): TIMEOUT -> ELEM — `Log[1 + x]/(3 + a + x^2)^(3/2)`
+- `cB-2-841` (unknown): UNEVAL -> ELEM — `Log[1 + x]/(3 + a + x)^(1/4)`
+- `cB-2-1048` (elem): TIMEOUT -> ELEM — `(-18 - 81*x - 18*a*x - 108*x^2 - 45*a*x^2 - 36*x^3 - 18*a*x^3 + 165*(2 + x) + 450*x*(2 + x) + 201*a*x*(2 + x) + 252*x^2*(2 + x) + 120*a*x^2*(2 + x) + 24*x^3*(2 `
+- `cB-3-322` (elem): UNEVAL -> ELEM — `(8*Sqrt[2]*x - 4*Sqrt[2 + a]*x + 2*Sqrt[2]*x^2 - 8*Sqrt[2]*Sqrt[2 + a]*Sqrt[2 + x] - 8*x*Sqrt[2 + x] - 8*Sqrt[2]*(2 + x) + 8*Sqrt[2 + a]*(2 + x) - 2*Sqrt[2]*x*(`
+- `cB-3-716` (unknown): UNEVAL -> ELEM — `Log[1 + a + 2*x]/(3 + x)^(1/4)`
+- `cB-3-957` (unknown): TIMEOUT -> ELEM — `Log[1 + x]/(2 + a + x)^(1/3)`
+- `cB-3-962` (unknown): TIMEOUT -> ELEM — `(3 + a + x)^(2/3)*Log[1 + x]`
+- `cB-3-1040` (elem): TIMEOUT -> ELEM — `(-96*x - 6*x^2 + 84*(2 + x) + 6*x*(2 + x) + 14*x*Log[x] + 7*x^2*Log[x] + 42*x*(2 + x)*Log[x] + 49*x*(2 + x)^(5/6)*RootSum[-5971968/117649 + #1^6 &, (497664*#1*(`
+- `cB-4-4` (unknown): TIMEOUT -> ELEM — `Log[1 + a + 2*x]/(2 + x + x^2)^(3/2)`
+- `cB-4-824` (unknown): TIMEOUT -> ELEM — `(2 + a + x)^(1/6)*Log[1 + x]`
+- `cB-4-1007` (unknown): TIMEOUT -> ELEM — `Log[1 + x^2]/(2 + a + x + x^2)^(3/2)`
+- `cB-4-1299` (unknown): TIMEOUT -> ELEM — `(1 + a + x)^(1/3)*Log[x]`
+- `cB-4-1322` (elem): TIMEOUT -> ELEM — `(273375 + 18225*a + 405*a^2 + 3*a^3 + 820125*x + 48600*a*x + 945*a^2*x + 6*a^3*x + 637875*x^2 + 26325*a*x^2 + 270*a^2*x^2 + 192375*x^3 + 4050*a*x^3 + 20250*x^4 `
+- `cB-5-371` (elem): TIMEOUT -> ELEM — `(-96*a*x - 72*a^2*x - 24*a^3*x - 3*a^4*x - 24*x^2 - 144*a*x^2 - 72*a^2*x^2 - 12*a^3*x^2 - 36*x^3 - 72*a*x^3 - 18*a^2*x^3 - 18*x^4 - 12*a*x^4 - 3*x^5 + 96*a*(2 +`
+- `cB-5-1271` (unknown): UNEVAL -> ELEM — `Log[x]/(2 + a + x)^(1/4)`
+- `cB-6-243` (unknown): UNEVAL -> ELEM — `Log[1 + a + 2*x]/(2 + x)^(1/4)`
+- `cB-6-401` (unknown): TIMEOUT -> ELEM — `Log[1 + x]/(1 + a + x + x^2)^(3/2)`
+- `cB-6-486` (elem): TIMEOUT -> ELEM — `(12*x - 372*a*x + 420*a^2*x - 60*a^3*x - 30*x^2 + 294*a*x^2 + 30*a^2*x^2 - 6*a^3*x^2 + 18*x^3 + 96*a*x^3 - 18*a^2*x^3 + 6*x^4 - 18*a*x^4 - 6*x^5 - 48*(2 + x) + `
+- `cB-6-499` (elem): UNEVAL -> ELEM — `(-8*Sqrt[2]*(2 + x) - 2*Sqrt[2]*a*(2 + x) - 4*Sqrt[2]*x*(2 + x) + 2*a*(2 + x)^(3/2) + 4*Sqrt[2]*(2 + x)^2 + 4*Sqrt[2]*x*Log[x] + Sqrt[2]*a*x*Log[x] + Sqrt[2]*x^`
+- `cB-6-698` (elem): TIMEOUT -> ELEM — `(-144*x - 6*x^2 + 126*(3 + x) + 6*x*(3 + x) + 21*x*Log[x] + 7*x^2*Log[x] + 42*x*(3 + x)*Log[x] + 49*x*(3 + x)^(5/6)*RootSum[-102036672/117649 + #1^6 &, (5668704`
+- `cB-6-814` (unknown): UNEVAL -> ELEM — `(1 + a + x)^(1/4)*Log[x]`
+- `cB-6-1139` (unknown): TIMEOUT -> ELEM — `(x + Log[1 + a + 2*x])/(2 + x^2)^(3/2)`
+- `cB-7-16` (elem): TIMEOUT -> ELEM — `(18*x*(2 + 2*x)^(1/6)*(273*(2 + 2*x)^(5/6) + 819*x*(2 + 2*x)^(5/6)) - 108*(2 + 2*x)^(1/6)*(273*(2 + 2*x)^(5/6) + 273*a*(2 + 2*x)^(5/6) + 819*x*(2 + 2*x)^(5/6)) `
+- `cB-7-17` (unknown): TIMEOUT -> ELEM — `(x*Log[-3 + a + 2*x])/Sqrt[4 + x^2]`
+- `cB-7-26` (unknown): TIMEOUT -> ELEM — `Log[-3 + x]/(1 + (3 + a)*x)^(1/4)`
+- `cB-7-60` (unknown): TIMEOUT -> ELEM — `Log[-3 + 2*x]/(1 + (3 + a)*x)^(1/4)`
+- `cB-7-83` (elem): TIMEOUT -> ELEM — `(-6399 + 15777*x - 1422*a*x + 13338*x^2 + 1996*a*x^2 - 79*a^2*x^2 - 8148*x^3 + 7392*a*x^3 + 27*a^2*x^3 - 3573*x^4 - 1440*a*x^4 + 639*a^2*x^4 + 963*x^5 - 954*a*x`
+- `cB-7-93` (elem): smaller 273 -> 118 — `((-3 + 3*x)*(-228 - 12*x - 36*(3 + 2*x)) + (-7 + 7*x)*(9*Log[-3 + 3*x] + 6*x*Log[-3 + 3*x] + a*x*Log[-3 + 3*x]) + 21*(3 + 2*x)^(5/6)*(9*(3 + 2*x)^(1/6) + 6*x*(3`
+- `cB-7-107` (unknown): TIMEOUT -> ELEM — `x*(-2 + (2 + a)*x)^(1/4)*Log[2 + 3*x]`
+- `cB-7-176` (unknown): TIMEOUT -> ELEM — `x*Sqrt[3 + a + x^2]*Log[-3 + x]`
+- `cB-7-178` (unknown): TIMEOUT -> ELEM — `x*(2 + (2 + a)*x)^(1/3)*Log[1 + 3*x]`
+- `cB-7-190` (unknown): TIMEOUT -> ELEM — `(-1 + (2 + a)*x)^(2/3)*Log[-1 + 3*x]`
+- `cB-7-201` (elem): TIMEOUT -> ELEM — `(6*x*(1 + 2*x)^(1/6)*(273*(1 + 2*x)^(5/6) + 182*x*(1 + 2*x)^(5/6)) - 18*(1 + 2*x)^(1/6)*(273*(1 + 2*x)^(5/6) + 91*a*(1 + 2*x)^(5/6) + 182*x*(1 + 2*x)^(5/6)) + 1`
+- `cB-7-205` (unknown): TIMEOUT -> ELEM — `x*Sqrt[3 + x^2]*Log[-2 + a + 3*x]`
+- `cB-7-230` (unknown): TIMEOUT -> ELEM — `x*(-2 + (3 + a)*x)^(2/3)*Log[1 + x]`
+- `cB-7-240` (unknown): TIMEOUT -> ELEM — `(-1 + (2 + a)*x)^(2/3)*Log[-1 + x]`
+- `cB-7-266` (unknown): UNEVAL -> ELEM — `(x*Log[2 + a + 2*x])/(-3 + x)^(1/4)`
+- `cB-7-269` (unknown): TIMEOUT -> ELEM — `x*(-1 + (2 + a)*x)^(2/3)*Log[-2 + x]`
+- `cB-8-4` (unknown): TIMEOUT -> ELEM — `(-2 + (2 + a)*x)^(1/3)*Log[3 + 2*x]`
+- `cB-8-24` (unknown): TIMEOUT -> ELEM — `x*(-1 + (2 + a)*x)^(1/4)*Log[2 + 3*x]`
+- `cB-8-35` (unknown): TIMEOUT -> ELEM — `x*Sqrt[-4 + x^2]*Log[2 + a + 2*x]`
+- `cB-8-40` (elem): TIMEOUT -> ELEM — `(12*(-1 + x) - 4*(-1 + 3*x) + (-3 + 9*x)*Log[-1 + 3*x] + (-3*(-1 + x)^(1/4) + 9*(-1 + x)^(1/4)*x)*RootSum[2048/2187 + #1^4 &, ((-256 + 256/x)*#1*((-((256 + a)/x`
+- `cB-8-58` (unknown): TIMEOUT -> ELEM — `x*(3 + (2 + a)*x)^(2/3)*Log[-1 + 3*x]`
+- `cB-8-73` (elem): smaller 712 -> 75 — `(Sqrt[1 + 2*x]*(15*Sqrt[1 + 2*x] + 15*a*Sqrt[1 + 2*x] + 30*x*Sqrt[1 + 2*x] + 15*x^2*Sqrt[1 + 2*x]) + 4*x*Sqrt[1 + 2*x]*(15*Sqrt[1 + 2*x] + 15*a*Sqrt[1 + 2*x] + `
+- `cB-8-143` (unknown): TIMEOUT -> ELEM — `Log[-2 + x]/(-3 + (2 + a)*x)^(1/4)`
+- `cB-8-145` (unknown): TIMEOUT -> ELEM — `x*(3 + a + x^2)^(3/2)*Log[3 + x]`
+- `cB-8-146` (unknown): TIMEOUT -> ELEM — `x*Sqrt[-3 + x^2]*Log[3 + a + 2*x]`
+- `cB-8-156` (unknown): TIMEOUT -> ELEM — `(-2 + (2 + a)*x)^(2/3)*Log[-1 + 3*x]`
+- `cB-8-159` (unknown): TIMEOUT -> ELEM — `(-1 + (2 + a)*x)^(1/6)*Log[-1 + x]`
+- `cB-8-208` (elem): TIMEOUT -> ELEM — `(-159*(1 - a - 4*x + 2*a*x + 4*x^2) - 18*x*(1 - a - 4*x + 2*a*x + 4*x^2) + 12*x*(2 + 3*x)^(1/6)*(-7*(2 + 3*x)^(5/6) + 14*x*(2 + 3*x)^(5/6)) + 8*(2 + 3*x)^(1/6)*`
+- `cB-8-258` (unknown): TIMEOUT -> ELEM — `x*(-1 + (3 + a)*x)^(1/4)*Log[1 + 2*x]`
+- `cB-8-261` (unknown): TIMEOUT -> ELEM — `x*(-1 + (3 + a)*x)^(1/4)*Log[3 + 2*x]`
+- `cB-9-26` (unknown): UNEVAL -> ELEM — `(x*Log[-1 + a + 2*x])/(-3 + x)^(1/4)`
+- `cB-9-28` (elem): TIMEOUT -> ELEM — `(-162 - 162*a - 54*a^2 - 6*a^3 - 1215*x - 729*a*x - 81*a^2*x + 9*a^3*x - 2187*x^2 + 243*a^2*x^2 + 2187*x^3 + 2187*a*x^3 + 6561*x^4 - 81*(1 + 3*x) - 81*a*(1 + 3*`
+- `cB-9-71` (unknown): UNEVAL -> ELEM — `x*(-1 + a + x)^(1/4)*Log[-3 + x]`
+- `cB-9-99` (elem): TIMEOUT -> ELEM — `(-7056*x*(2 + 2*x)^(5/6) - 7644*x^2*(2 + 2*x)^(5/6) - 3822*a*x^2*(2 + 2*x)^(5/6) + 1440*(2 + 2*x + a*x)^(5/6) + 852*x*(2 + 2*x + a*x)^(5/6) - 720*(2 + 2*x)*(2 +`
+- `cB-9-102` (unknown): TIMEOUT -> ELEM — `x*(-1 + (2 + a)*x)^(2/3)*Log[2 + 3*x]`
+- `cB-9-104` (unknown): TIMEOUT -> ELEM — `x*(4 + x^2)^(3/2)*Log[-2 + a + 3*x]`
+- `cB-9-125` (unknown): TIMEOUT -> ELEM — `x*(2 + (3 + a)*x)^(2/3)*Log[1 + 3*x]`
+- `cB-9-147` (unknown): TIMEOUT -> ELEM — `x*Sqrt[1 + x^2]*Log[3 + a + 2*x]`
+- `cB-9-184` (elem): TIMEOUT -> ELEM — `((-16*(-2 + x)^(1/4)*x - 8*a*(-2 + x)^(1/4)*x)*(135*(-2 + x)^(3/4) + 90*(-2 + x)^(3/4)*x) - 128*(-2 + x)^(1/4)*(135*(-2 + x)^(3/4) + 90*(-2 + x)^(3/4)*x + 45*a*`
+- `cB-9-273` (unknown): TIMEOUT -> ELEM — `(-2 + (3 + a)*x)^(2/3)*Log[-1 + x]`
+- `cB-9-294` (unknown): TIMEOUT -> ELEM — `x*(-3 + (3 + a)*x)^(1/4)*Log[-3 + 2*x]`
+- `cB-9-304` (elem): TIMEOUT -> ELEM — `(-486 + 162*a + 324*x + 216*x^2 - 72*a*x^2 - 144*x^3 - 405*(3 + 2*x) + 135*a*(3 + 2*x) - 270*x*(3 + 2*x) + 36*a*x*(3 + 2*x) + 324*x^2*(3 + 2*x) + 12*a*x^2*(3 + `
+- `cB-10-34` (unknown): TIMEOUT -> ELEM — `Log[x]/(-2 + a + x)^(1/3)`
+- `cB-10-38` (elem): TIMEOUT -> ELEM — `(6 + 54*x + 18*a*x + 180*x^2 + 126*a*x^2 + 18*a^2*x^2 + 264*x^3 + 288*a*x^3 + 90*a^2*x^3 + 6*a^3*x^3 + 144*x^4 + 216*a*x^4 + 108*a^2*x^4 + 18*a^3*x^4 - 9*(1 + 2`
+- `cB-10-100` (elem): TIMEOUT -> ELEM — `(30 + 30*a + 15*x - 15*a*x - 60*x^2 - 45*a*x^2 - 45*x^3 - 19*(-2 + 3*x) - 19*a*(-2 + 3*x) + 53*x*(-2 + 3*x) + 12*a*x*(-2 + 3*x) + 63*x^2*(-2 + 3*x) - 9*a*x^2*(-`
+- `cB-10-104` (unknown): TIMEOUT -> ELEM — `Log[x]/(-1 + a + x)^(1/3)`
+- `cB-10-108` (elem): smaller 206 -> 120 — `(297 - 216*x - 486*x^2 + 324*x^3 + 189*x^4 - 108*x^5 - 81*(-3 + 3*x) + 207*x*(-3 + 3*x) - 45*a*x*(-3 + 3*x) - 135*x^2*(-3 + 3*x) + 135*a*x^2*(-3 + 3*x) - 27*x^3`
+- `cB-10-116` (elem): TIMEOUT -> ELEM — `((-12*(-3 + x)^(1/4)*x - 4*a*(-3 + x)^(1/4)*x)*(135*(-3 + x)^(3/4) + 405*(-3 + x)^(3/4)*x) - 48*(-3 + x)^(1/4)*(405*(-3 + x)^(3/4) + 1215*(-3 + x)^(3/4)*x + 405`
+- `cB-10-131` (elem): smaller 206 -> 120 — `(297 - 216*x - 486*x^2 + 324*x^3 + 189*x^4 - 108*x^5 - 81*(-3 + 3*x) + 207*x*(-3 + 3*x) - 45*a*x*(-3 + 3*x) - 135*x^2*(-3 + 3*x) + 135*a*x^2*(-3 + 3*x) - 27*x^3`
+- `cB-10-151` (elem): TIMEOUT -> ELEM — `(-4*(2 + x) + x*Log[x] + x*(2 + x)^(5/4)*RootSum[-128 + #1^4 &, ((64 + 32*x)*#1*((32 + a - (3*#1^3)/(4*(2 + x)^(1/4)))/(64 + 32*x) - (32*(64 + (32 + a)*x - (2 +`
+- `cB-10-153` (unknown): TIMEOUT -> ELEM — `Log[-1 + 2*x]/(2 + (2 + a)*x)^(1/4)`
+- `cB-10-158` (elem): TIMEOUT -> ELEM — `(-10368 - 2592*a - 216*a^2 - 6*a^3 - 10368*x - 1296*a*x + 3*a^3*x + 648*a*x^2 + 54*a^2*x^2 + 2592*x^3 + 324*a*x^3 + 648*x^4 - 5184*(2 + x) - 1296*a*(2 + x) - 10`
+- `cB-10-160` (elem): TIMEOUT -> ELEM — `(-4*x + 4*(2 + x) + x*Log[x] + x*(2 + x)^(3/4)*RootSum[-512 + #1^4 &, (128*#1*((128/(-1 + a + x) + ((2 + x)^(1/4)*#1^3)/(-1 + x))/128 + ((-1 + x)*(-128/(-1 + a `
+- `cB-10-198` (unknown): TIMEOUT -> ELEM — `(3 + (3 + a)*x)^(2/3)*Log[-2 + 2*x]`
+- `cB-10-228` (elem): TIMEOUT -> ELEM — `(546750 + 36450*a + 810*a^2 + 6*a^3 - 546750*x - 12150*a*x + 270*a^2*x + 6*a^3*x - 364500*x^2 - 32400*a*x^2 - 540*a^2*x^2 + 567000*x^3 + 16200*a*x^3 - 162000*x^`
+- `cB-10-230` (unknown): TIMEOUT -> ELEM — `(-1 + x)^(2/3)*Log[-1 + a + 3*x]`
+- `cB-10-240` (unknown): TIMEOUT -> ELEM — `x*(1 + (2 + a)*x)^(2/3)*Log[-2 + x]`
+- `cB-11-7` (unknown): TIMEOUT -> ELEM — `(-2 + x)^(1/3)*x*Log[2 + a + 3*x]`
+- `cB-11-54` (unknown): TIMEOUT -> ELEM — `Log[-1 + x]/(3 + (2 + a)*x)^(1/4)`
+- `cB-11-64` (unknown): TIMEOUT -> ELEM — `(-1 + x)^(2/3)*Log[3 + a + 3*x]`
+- `cB-11-66` (unknown): TIMEOUT -> ELEM — `Log[1 + x]/(2 + (3 + a)*x)^(1/3)`
+- `cB-11-94` (elem): TIMEOUT -> ELEM — `-2/(3*Sqrt[2 + 3*x]) + (4*x*Sqrt[2 + a + 3*x])/(18 + 39*x + 18*x^2) + (16*Sqrt[2 + 3*x])/(54 + 117*x + 54*x^2) + (3/(4*(2 + 3*x)^(3/2)) - (9*x)/(2*(2 + 3*x)^(3/`
+- `cB-11-118` (unknown): UNEVAL -> ELEM — `(-1 + x)^(1/4)*Log[-3 + a + 2*x]`
+- `cB-11-136` (unknown): TIMEOUT -> ELEM — `Log[-1 + 2*x]/(1 + (3 + a)*x)^(1/4)`
+- `cB-11-166` (unknown): TIMEOUT -> ELEM — `(-3 + (3 + a)*x)^(2/3)*Log[3 + 3*x]`
+- `cB-11-172` (unknown): TIMEOUT -> ELEM — `(-3 + (3 + a)*x)^(1/6)*Log[-2 + 3*x]`
+- `cB-11-190` (elem): TIMEOUT -> ELEM — `(-2*Sqrt[-2 + a + 3*x])/(-4 + 9*x^2) + (9/(4*(-2 + 3*x)^(3/2)) - (9*x)/(8*(-2 + 3*x)^(3/2)) + 3/(4*Sqrt[-2 + 3*x]))/(3*(1 + 9/(-8 + 12*x) - (9*x)/(-8 + 12*x) + `
+- `cB-11-261` (unknown): TIMEOUT -> ELEM — `Log[3 + x]/(-2 + (2 + a)*x)^(1/3)`
+- `cB-11-299` (unknown): TIMEOUT -> ELEM — `x*(2 + x)^(1/3)*Log[3 + a + 3*x]`
+- `cB-11-311` (unknown): TIMEOUT -> ELEM — `Log[-3 + x]/(-2 + (2 + a)*x)^(1/4)`

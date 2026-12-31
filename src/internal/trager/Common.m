@@ -489,6 +489,19 @@ tragerLastAlgebraicPart = None;
 tragerParams::usage = "tragerParams is the list of the symbolic parameters of the integrand (Phase 4.4: transcendental constants, D = 0), set for the duration of an integration; {} without parameters.";
 tragerParams = {};
 
+tragerParamGuardOpen::usage = "tragerParamGuardOpen is True inside the outermost TragerIntegrate or BronsteinIntegrate of an integrand with parameters (tragerParamGuard).";
+tragerParamGuardOpen = False;
+
+tragerParamGuard::usage = "tragerParamGuard[call, f, x] evaluates the integration call of f, and withdraws a non-elementarity certificate that depends on a branch chosen by the sign of a parameter (Bronstein`ParameterBranchFreeQ[f, x] not True): the engines read branches at positive sample values, and a certificate is a claim for generic parameters.";
+tragerParamProved::usage = "tragerParamProved is the list of the integrands the general engine certified, inside the current tragerParamGuard, over a field it built without a parameter-dependent branch.";
+tragerParamProved = {};
+SetAttributes[tragerParamGuard, HoldFirst];
+tragerParamGuard[call_, f_, x_Symbol] := Block[{tragerParamGuardOpen = True, tragerParamProved = {}},
+  With[{r = call},
+    If[MatchQ[r, {"not elementary", _}] && !TrueQ[Bronstein`ParameterBranchFreeQ[f, x]],
+      failToList[tragerFail["Unimplemented", "not elementary for positive parameters only: a branch of the integrand depends on the sign of a parameter", <|"site" -> "Parameters:branch"|>]],
+      r]]];
+
 tragerParamsOf::usage = "tragerParamsOf[f, x] is the list of the symbolic parameters of f: every symbol of f other than x that is not a System` constant (Pi, E, I, ...) or a function head, sorted.";
 tragerParamsOf[f_, x_Symbol] := Sort[DeleteDuplicates[Cases[{f}, s_Symbol /; s =!= x && Context[s] =!= "System`" &&
     !MemberQ[Attributes[s], Protected], {0, Infinity}, Heads -> False]]];
