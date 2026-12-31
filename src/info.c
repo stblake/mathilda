@@ -6261,6 +6261,18 @@ void info_init(void) {
         "changes speed and nothing else; it exists so the two paths can be\n"
         "compared. Reads back False in a session started with the environment\n"
         "variable MATHILDA_NO_AUTOCOMPILE set. Only True or False is accepted.");
+    symtab_set_docstring("InitializationValue",
+        "InitializationValue[$name]\n"
+        "\tgives the value saved for the setting $name, or Missing[...] if there is none.\n"
+        "InitializationValue[$name] = value\n"
+        "\tsaves the value $name has at the start of every later session.\n"
+        "InitializationValue[$name] =.\n"
+        "\tremoves the saved value.\n"
+        "\n"
+        "The settings are $AllowInternet, $AutoArrayPacking, $AutoCompilation,\n"
+        "$MaxExtraPrecision and $RecursionLimit; a name can also be a string. They are\n"
+        "kept in Kernel/settings.m of $UserBaseDirectory. The current session's value\n"
+        "does not change.");
     symtab_set_docstring("$AllowInternet",
         "$AllowInternet\n"
         "\tcontrols whether Mathilda may access the Internet. True by default.\n"

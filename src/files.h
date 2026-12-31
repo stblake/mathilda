@@ -132,4 +132,7 @@ char* mathilda_applications_directory(const char* base);
 /* <base>/Kernel/init.m.  Caller frees. */
 char* mathilda_init_file(const char* base);
 
+/* <base>/Kernel/settings.m (settings.c).  Caller frees. */
+char* mathilda_settings_file(const char* base);
+
 #endif /* FILES_H */

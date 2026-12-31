@@ -474,6 +474,7 @@ extern const char* SYM_AssociationThread;
 extern const char* SYM_Counts;
 extern const char* SYM_CountsBy;
 extern const char* SYM_GroupBy;
+extern const char* SYM_InitializationValue;
 extern const char* SYM_Missing;
 extern const char* SYM_MixedRadix;
 extern const char* SYM_LinearSolveFunction;

@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "settings.h"
 #include "regex_common.h"
 #include "expr.h"
 #include "files.h"
@@ -1446,7 +1447,8 @@ static void run_user_init_file(const char* base) {
     free(path);
 }
 
-/* The system-wide initialization file, then the user's, which can override it.
+/* The system-wide initialization file, the user's saved settings (settings.h),
+ * then the user's initialization file: each can override the ones before it.
  * In pipe mode stdout is the protocol channel, so anything the files print goes
  * to stderr instead. */
 static void run_user_init_files(int pipe_mode) {
@@ -1459,6 +1461,7 @@ static void run_user_init_files(int pipe_mode) {
         if (saved_out >= 0) (void)dup2(fileno(stderr), fileno(stdout));
     }
     run_user_init_file(base);
+    settings_load();
     if (user && !(base && strcmp(base, user) == 0)) run_user_init_file(user);
     if (saved_out >= 0) {
         fflush(stdout);

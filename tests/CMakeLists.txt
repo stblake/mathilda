@@ -1040,6 +1040,7 @@ set(COMMON_SRC
     ../src/readwrite.c
     ../src/loadmodule.c
     ../src/files.c
+    ../src/settings.c
     ../src/indexed.c
     ../src/internal_utils.c
     ../src/io/readlist.c
@@ -7341,6 +7342,16 @@ else()
     target_link_libraries(process_tests gmp m)
 endif()
 add_test(NAME process_tests COMMAND process_tests)
+
+add_executable(settings_tests test_settings.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(settings_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(settings_tests gmp m ${ECM_LIB})
+    add_dependencies(settings_tests build_ecm)
+else()
+    target_link_libraries(settings_tests gmp m)
+endif()
+add_test(NAME settings_tests COMMAND settings_tests)
 
 add_executable(import_url_tests test_import_url.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(import_url_tests PRIVATE ../src)

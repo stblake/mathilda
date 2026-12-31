@@ -2134,12 +2134,15 @@ char* mathilda_applications_directory(const char* base) {
     return dir_join(base, "Applications");
 }
 
-char* mathilda_init_file(const char* base) {
+static char* kernel_file(const char* base, const char* name) {
     char* kernel = dir_join(base, "Kernel");
-    char* init = kernel ? dir_join(kernel, "init.m") : NULL;
+    char* path = kernel ? dir_join(kernel, name) : NULL;
     free(kernel);
-    return init;
+    return path;
 }
+
+char* mathilda_init_file(const char* base) { return kernel_file(base, "init.m"); }
+char* mathilda_settings_file(const char* base) { return kernel_file(base, "settings.m"); }
 
 bool mathilda_create_base_tree(const char* base) {
     static const char* const folders[] = { "Applications", "Kernel", "Autoload" };

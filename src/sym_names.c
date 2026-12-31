@@ -479,6 +479,7 @@ const char* SYM_AssociationThread = NULL;
 const char* SYM_Counts = NULL;
 const char* SYM_CountsBy = NULL;
 const char* SYM_GroupBy = NULL;
+const char* SYM_InitializationValue = NULL;
 const char* SYM_Missing = NULL;
 const char* SYM_MixedRadix = NULL;
 const char* SYM_LinearSolveFunction = NULL;
@@ -1819,6 +1820,7 @@ void sym_names_init(void) {
     SYM_Counts                     = intern_symbol("Counts");
     SYM_CountsBy                    = intern_symbol("CountsBy");
     SYM_GroupBy                    = intern_symbol("GroupBy");
+    SYM_InitializationValue                    = intern_symbol("InitializationValue");
     SYM_Missing                    = intern_symbol("Missing");
     SYM_MixedRadix                 = intern_symbol("MixedRadix");
     SYM_LinearSolveFunction = intern_symbol("LinearSolveFunction");

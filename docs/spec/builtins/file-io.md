@@ -578,6 +578,7 @@ Controls whether Mathilda may access the Internet. The default is `True`.
   are imported as usual.
 - It has no attributes. Assign to it for the session, or use
   `Block[{$AllowInternet = False}, ...]` for one evaluation.
+- `InitializationValue[$AllowInternet] = False` turns it off for later sessions.
 - It is a setting, not a sandbox: programs started with `Run` or `RunProcess` are
   not restricted, and code can set it back to `True`.
 
@@ -1562,6 +1563,7 @@ replaces it. Left unset when there is no home directory. `Protected`.
 | `Applications/` | application packages; on `$Path`, so ``Needs["MyPkg`"]`` finds them |
 | `Autoload/` | reserved for packages to load at startup; nothing reads it yet |
 | `Kernel/init.m` | evaluated at every start |
+| `Kernel/settings.m` | `$UserBaseDirectory` only: settings saved with `InitializationValue`; made by the first save |
 
 - Every start of the `Mathilda` program (interactive, `-file` or pipe mode)
   creates whatever is missing. Existing files are never changed. So does `make`,
@@ -1569,8 +1571,8 @@ replaces it. Left unset when there is no home directory. `Protected`.
   administrator rights, and a failure is silent. `sudo make install` creates it
   (`Mathilda --create-base-directory`), except when staging with `DESTDIR`.
 - A new `init.m` holds one comment and no code.
-- `$BaseDirectory`'s `Kernel/init.m` is evaluated first, then
-  `$UserBaseDirectory`'s. Both run after the kernel's own bootstrap and before
+- `$BaseDirectory`'s `Kernel/init.m` is evaluated first, then the saved settings
+  are applied, then `$UserBaseDirectory`'s `init.m` is evaluated. All run after the kernel's own bootstrap and before
   the interactive session's mods (`~/.mathilda/init.m`).
 - An abort, an uncaught `Throw`, `Quit[]` or a syntax error stops that file only.
   It is reported on stderr and the session goes on.
@@ -1578,6 +1580,45 @@ replaces it. Left unset when there is no home directory. `Protected`.
   protocol.
 - A program that embeds the kernel (`mathilda_ffi.h`) neither creates the folders
   nor evaluates the files.
+
+## InitializationValue
+Saves the value that a setting has at the start of every later session.
+
+- `InitializationValue[$name] = value` saves `value` and returns it.
+- `InitializationValue[$name]` gives the saved value, or
+  `Missing["Nonexistent", "$name"]`.
+- `InitializationValue[$name] =.` removes the saved value.
+
+`$name` can also be a string. `HoldFirst`, `Protected`.
+
+| Setting | Values that can be saved |
+|---|---|
+| `$AllowInternet` | `True`, `False` |
+| `$AutoArrayPacking` | `True`, `False` |
+| `$AutoCompilation` | `True`, `False` |
+| `$MaxExtraPrecision` | a non-negative integer, `Infinity` |
+| `$RecursionLimit` | an integer that is at least 20 |
+
+```mathematica
+In[1]:= InitializationValue[$AllowInternet] = False
+Out[1]= False
+
+In[2]:= $AllowInternet
+Out[2]= True
+```
+
+- The current session does not change, and an ordinary `$AllowInternet = False` is
+  never saved.
+- The values are kept in `Kernel/settings.m` of `$UserBaseDirectory`, one
+  `$name = value;` per line. The user's `init.m` runs after it and can override it.
+- `settings.m` is read, never evaluated. A line that is not a setting with a valid
+  value is skipped with `InitializationValue::badfile`. While there is one, nothing
+  can be saved, so that hand-written text is not lost.
+- `MATHILDA_NO_PACK` and `MATHILDA_NO_AUTOCOMPILE` win over the saved
+  `$AutoArrayPacking` and `$AutoCompilation`.
+- Another variable is `InitializationValue::nosave`, another value `::badval`. A
+  file that cannot be written is `::nowrite`.
+- A program that embeds the kernel does not apply saved settings.
 
 ## $PreferencesDirectory
 The directory in which user preferences are stored, as a string. As on the

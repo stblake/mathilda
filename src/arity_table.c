@@ -214,6 +214,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "SymbolName",       1, 1, NOOPT },
     { "Environment",      1, 1, NOOPT },
     { "ImportString",     1, 2, OPT_NOCHECK },
+    { "InitializationValue", 1, 1, NOOPT },
     { "Run",              1, ANY, NOOPT },
     { "RunProcess",       1, 3, 1 },
     { "OpenRead",         1, 1, OPT_NOCHECK },
