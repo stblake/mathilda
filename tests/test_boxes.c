@@ -425,6 +425,14 @@ static void box_display(void) {
     assert_screen("RawBoxes[TemplateBox[{\"x\",\"2\"},\"Superscript\"]]","{x}^{2}");
     assert_screen("RawBoxes[RowBox[{\"sin\",\"(\",\"x\",\")\"}]]","\\sin (x)");
     assert_screen("RawBoxes[\"1.5`*^20\"]","1.5\\times 10^{20}");
+    assert_screen("RawBoxes[\"1.5`20.*^-7\"]","1.5\\times 10^{-7}");
+    assert_screen("RawBoxes[\"3``10\"]","3");
+    /* Only a whole number mark is a number: the rest is escaped text, so a
+     * box string can never put live TeX (a part tag) into the notebook. */
+    assert_screen("RawBoxes[\"2*x\"]","2*x");
+    assert_screen("RawBoxes[\"1*^}\\\\htmlData{mp=9}{x\"]",
+                  "1*\\text{\\textasciicircum{}}\\}\\backslash{}htmlData\\{mp=9\\}\\{x");
+    assert_screen("RawBoxes[\"1*^2x\"]","1*\\text{\\textasciicircum{}}2x");
     assert_screen("RawBoxes[\"\\\"50% off\\\"\"]","\\text{50\\% off}");
     /* A box that is not wrapped is an ordinary value, shown as code. */
     assert_screen("SqrtBox[x]","SqrtBox[x]");
@@ -516,6 +524,22 @@ static void user_rule_display(void) {
     assert_eval_eq("MakeBoxes[ntG[a]^2,TraditionalForm]",
                    "SuperscriptBox[RowBox[{\"(\", SuperscriptBox[\"g\", \"a\"], \")\"}], \"2\"]",0);
     assert_eval_eq("ClearAll[ntP,ntS,ntF,ntQ];MakeBoxes[ntG[x_],TraditionalForm]=.","Null",0);
+    /* Rules that mention their own input, or each other, display once: a
+     * value left inside a rule's boxes is shown as itself, never offered to
+     * the rules again (these recursed until the stack overflowed). */
+    assert_eval_eq("MakeBoxes[ntC,fm_]:=SuperscriptBox[ntC,2]","Null",0);
+    assert_notebook("ntC","{ntC}^{2}","{\\mathrm{ntC}}^{2}");
+    assert_eval_eq("ntR/:MakeBoxes[ntR,fm_]:=ntR","Null",0);
+    assert_notebook("ntR","ntR","\\mathrm{ntR}");
+    assert_eval_eq("MakeBoxes[ntU,f_]:=ntV;MakeBoxes[ntV,f_]:=ntU","Null",0);
+    assert_notebook("ntU","ntV","\\mathrm{ntV}");
+    assert_notebook("{ntU,ntV}","\\{ntV, ntU\\}","\\{\\mathrm{ntV}, \\mathrm{ntU}\\}");
+    /* A rule that returns a value rather than boxes: the value is shown in
+     * the built-in notation, not as a placeholder. */
+    assert_eval_eq("MakeBoxes[ntH[x_],_]:=x","Null",0);
+    assert_notebook("ntH[ntH[a]]","ntH[a]","\\mathrm{ntH}{\\left[\\mathrm{a}\\right]}");
+    assert_eval_eq("ClearAll[ntR];MakeBoxes[ntC,fm_]=.;MakeBoxes[ntU,f_]=.;"
+                   "MakeBoxes[ntV,f_]=.;MakeBoxes[ntH[x_],_]=.","Null",0);
 }
 
 static void preserved_input(void) {

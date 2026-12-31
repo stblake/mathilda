@@ -39,6 +39,7 @@
 #include "expr.h"
 #include "ndarray.h"     /* packed-list and NDArray[...] rendering */
 #include "sparse/sparse.h" /* SparseArray summary */
+#include "stack_guard.h"   /* mth_stack_low: render_box's depth discipline */
 #include <ctype.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -65,6 +66,15 @@ typedef struct {
      * and > 0 inside HoldPattern, whose argument is a pattern, not a value. */
     int slot, held_pattern;
     int script_base;   /* the next node carries a power's exponent */
+    /* > 0 while boxes a user rule returned are being rendered. A value left
+     * inside them (MakeBoxes[c, _] := SuperscriptBox[c, 2], whose c is not a
+     * box) is shown in the built-in notation and never offered to the rules
+     * again: that is what the box writer does (ToBoxes[c] is
+     * SuperscriptBox[c, 2], its c untouched), and it is what keeps a rule
+     * that mentions its own input, or two rules that name each other, from
+     * recursing without end. The count lives here, not in render_box's depth,
+     * because each round trip through to_latex_prec starts a fresh layout. */
+    int user_boxes;
 } LBuf;
 
 #define SLOT_FROM_PREC (-1)
@@ -73,6 +83,7 @@ static void lb_init(LBuf* b) {
     b->cap = 512; b->len = 0; b->std = 0;
     b->annot = 0; b->overflow = 0;
     b->slot = SLOT_FROM_PREC; b->held_pattern = 0; b->script_base = 0;
+    b->user_boxes = 0;
     b->parts = NULL; b->nparts = b->cap_parts = b->parts_bytes = 0;
     b->s = malloc(b->cap);
     if (b->s) b->s[0] = '\0';
@@ -801,7 +812,12 @@ static void to_latex_prec(LBuf* b, const Expr* e, int ctx_prec) {
                : head_is(e, SYM_Subscript) && e->data.function.arg_count >= 2);
     long k = b->annot && b->s && e && !merge ? lb_add_part(b, e) : -1;
     if (k >= 0) lb_catf(b, "\\htmlData{mp=%ld}{", k);
-    if (boxes) { render_box(b, boxes, 0); expr_free(boxes); }
+    if (boxes) {
+        b->user_boxes++;
+        render_box(b, boxes, 0);
+        b->user_boxes--;
+        expr_free(boxes);
+    }
     else to_latex_node(b, e, ctx_prec);
     b->held_pattern -= held;
     if (k >= 0) lb_cat(b, "}");
@@ -937,6 +953,41 @@ static void render_template(LBuf* b, const char* tag, Expr** v, size_t n, unsign
     }
 }
 
+/* True when token is a number with a precision mark or an exponent and
+ * nothing else: digits[.digits][`[`][digits[.digits]][*^[+-]digits], with at
+ * least one of ` and *^. *digits is set to the length of the mantissa and
+ * *exponent to the offset of the exponent's sign or first digit (0 for none).
+ * Anything else ("2*x", or text after *^) is an ordinary token and is escaped
+ * character by character: it must never reach the TeX source verbatim. */
+static int number_mark_token(const char* t, size_t* digits, size_t* exponent) {
+    size_t i = 0;
+    *exponent = 0;
+    while (isdigit((unsigned char)t[i])) i++;
+    if (!i) return 0;
+    if (t[i] == '.') { i++; while (isdigit((unsigned char)t[i])) i++; }
+    *digits = i;
+    int marked = 0;
+    if (t[i] == '`') {
+        marked = 1;
+        i++;
+        if (t[i] == '`') i++;
+        if (isdigit((unsigned char)t[i])) {
+            while (isdigit((unsigned char)t[i])) i++;
+            if (t[i] == '.') { i++; while (isdigit((unsigned char)t[i])) i++; }
+        }
+    }
+    if (t[i] == '*' && t[i + 1] == '^') {
+        size_t start = i + 2, j = start;
+        if (t[j] == '+' || t[j] == '-') j++;
+        if (!isdigit((unsigned char)t[j])) return 0;
+        while (isdigit((unsigned char)t[j])) j++;
+        *exponent = start;
+        marked = 1;
+        i = j;
+    }
+    return marked && !t[i];
+}
+
 /* Box strings are literal tokens, never TeX source. Do not use the input
  * interpretation here: it can differ completely from the visible text. */
 static void render_box_token(LBuf* b, const char* token) {
@@ -950,17 +1001,12 @@ static void render_box_token(LBuf* b, const char* token) {
         if (b->std) { lb_cat_mathrm_name(b, token); return; }
         if (is_tex_function(token)) { lb_catf(b, "\\%s ", token); return; }
     }
-    if (isdigit((unsigned char)*token) && strpbrk(token, "`*")) {
+    size_t digits, exponent;
+    if (number_mark_token(token, &digits, &exponent)) {
         /* A machine or arbitrary-precision number, 1.5`20.*^7: its digits,
          * without the precision mark, and the exponent as a power of ten. */
-        size_t digits = strcspn(token, "`*");
-        const char* exponent = strstr(token, "*^");
         for (size_t i = 0; i < digits; i++) lb_catf(b, "%c", token[i]);
-        if (exponent) {
-            lb_cat(b, "\\times 10^{");
-            lb_cat(b, exponent + 2);
-            lb_cat(b, "}");
-        }
+        if (exponent) lb_catf(b, "\\times 10^{%s}", token + exponent);
         return;
     }
     for (const char* p = token; *p; p++) {
@@ -979,7 +1025,7 @@ static void render_box_token(LBuf* b, const char* token) {
 }
 
 static void render_box(LBuf* b, const Expr* e, unsigned depth) {
-    if (depth >= FORMAT_DEPTH_LIMIT) { lb_cat(b,"\\ldots"); return; }
+    if (depth >= FORMAT_DEPTH_LIMIT || mth_stack_low()) { lb_cat(b,"\\ldots"); return; }
     if (e->type == EXPR_STRING) { render_box_token(b,e->data.string); return; }
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) {
         to_latex_prec(b,e,0);
@@ -1045,13 +1091,17 @@ static void render_box(LBuf* b, const Expr* e, unsigned depth) {
         lb_cat(b,"\\end{matrix}");
         return;
     }
+    /* Not a box at all (MakeBoxes[f[x_], _] := x gives f[f[a]] the "boxes"
+     * f[a]): a value, shown as one. An unknown box keeps its placeholder. */
+    size_t hl = strlen(h);
+    if (hl < 3 || strcmp(h + hl - 3, "Box")) { to_latex_prec(b,e,0); return; }
     lb_cat(b,"\\square");
 }
 
 /* The boxes (owned) of e under the user's MakeBoxes or Format rule for the
  * current notation, or NULL when no rule applies. */
 static Expr* user_rule_boxes(LBuf* b, const Expr* e, int ctx_prec, int slot) {
-    if (!b->s || !e || b->held_pattern) return NULL;
+    if (!b->s || !e || b->held_pattern || b->user_boxes) return NULL;
     if (slot == SLOT_FROM_PREC)
         slot = ctx_prec <= 0 ? BOX_CONTEXT_NONE :
                ctx_prec <= PREC_ADD ? BOX_CONTEXT_SUM : BOX_CONTEXT_PRODUCT;

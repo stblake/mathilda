@@ -223,6 +223,15 @@ The notebook typesets `Subscript`, `Superscript`, `Subsuperscript`,
 script is a label, shown without quotes. It also shows an expression through
 your own `MakeBoxes` and `Format` rules, at any depth, using the rules for the
 notation on display. Selecting such a part still copies the expression.
+A value a rule leaves inside its boxes (not a box itself) is shown in the
+built-in notation and is not offered to the rules again, as `ToBoxes` leaves
+it: after `MakeBoxes[c, _] := SuperscriptBox[c, 2]`, `c` shows as `c` squared
+with a plain `c`, and rules that name their own input or each other show one
+step and stop. A rule that returns a value instead of boxes shows that value.
+Only a whole number mark in a box string (`` 1.5`20.*^-7 ``) is typeset as a
+number; any other string is escaped text. The two notations are separate
+renderings, so a display rule for both runs once for each (a rule with a side
+effect, `n++`, runs twice per displayed result).
 A box tree that is not inside `RawBoxes` or `DisplayForm` is an ordinary
 value and is shown as code.
 
