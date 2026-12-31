@@ -22,6 +22,10 @@
 - [ ] Pre-existing failures seen in the full tier (not from this work, all fail at v0.7634): adversarial_regressions (Integrate Gaussian ==), integrate_dispatch (ArcCsch form), deriv (Sum closed form), options (Options[Integrate]), lean_golden, trager_presentation/high_index; check-packed-aware flags NIntegrate (issue #316 commit)
 - [ ] Phase 3 VM dispatch
 
+# Plot range: asymptotic behaviour + four curve-plot issues (2026-12-31, agent in a worktree)
+- [x] A: Plot`EstimatePlotRange`AsymptoticBehavior; HorizontalAsymptotes shares it; oblique asymptotes in Plot windows; ContourPlot explicit-graph asymptotes; ParametricPlot t -> +-Infinity (v0.7663; Gruntz dummy-symbol leak fixed on the way)
+- [ ] B1 ParametricPlot pole clipping; B2 PolarPlot several asymptotic directions; B3 region covered once; B4 ContourPlot pole crossings
+
 # Plot`EstimatePlotRange (user 2026-12-31; background agent in a worktree) then Plot3D`EstimatePlotRange
 - [x] Plot`EstimatePlotRange + Plot3D`EstimatePlotRange (agent, design docs/design/plot_range_estimation.md; merged v0.7632, M_PI fallback fixed at merge)
 - Open: Log[x] -> {0, 1.5} and x^x -> {0, 0.56} (332 ms) are narrow; single-feature functions get c +/- 10; candidate public helpers (FunctionPeriod, FunctionSingularities) await the user

@@ -504,8 +504,6 @@ void pr_set_union(PrSet* a, PrSet* b, bool first) {
 /* Calls: variables, quiet scope, List bodies                          */
 /* ------------------------------------------------------------------ */
 
-typedef Expr* (*PrPerFunction)(PrScope* s, Expr* g, void* data);
-
 /* Runs `fn` on the evaluated body of res (in its variable), quietly, under
  * the 1-D budget.  A List body: fn per element, the results in a List (the
  * point-set routines union them instead, see pr_points_call). */
@@ -595,7 +593,7 @@ void pr_zeros_set(PrScope* s, Expr* g, PrSet* out) {
 }
 
 /* Runs a per-function routine over the body; a List body gives a List. */
-static Expr* pr_each_call(const char* head, Expr* res, PrPerFunction fn) {
+Expr* pr_each_call(const char* head, Expr* res, PrPerFunction fn) {
     PrScope s;
     Expr* var;
     Expr* g;
@@ -620,55 +618,24 @@ static Expr* pr_each_call(const char* head, Expr* res, PrPerFunction fn) {
 /* HorizontalAsymptotes, Period                                        */
 /* ------------------------------------------------------------------ */
 
-static Expr* pr_missing(const char* why) {
-    return mk1(SYM_Missing, expr_new_string(why));
-}
 
-/* The limit of f at side * Infinity from f at side * 10^k, k = 6 .. 12: a
- * machine real when the values settle (the last step under 5% of the whole
- * drift, as the estimator's limit test), Missing["Unbounded"] when |f| grows
- * past every sample (or overflows), Missing["Oscillating"] otherwise,
- * Missing["Undefined"] when f is not real out there. */
-static Expr* pr_limit_at(PrScope* s, const PrFn* f, int side) {
-    double v[7];
-    int huge = 0;     /* samples past the machine range (real at 40 digits) */
-    for (int k = 0; k < 7; k++) {
-        double t = side * pow(10.0, 6 + k);
-        if (prfn_at(s, f, t, &v[k])) continue;
-        int sg;
-        double mag;
-        double xs[2] = { t, 0.0 };
-        if (pr_hp_eval(s, f->body, xs, &sg, &mag) == PR_HP_REAL) { v[k] = sg * 1e308; huge++; continue; }
-        /* past the 40-digit range too, after growing past the machine's */
-        return pr_missing(huge ? "Unbounded" : "Undefined");
-    }
-    if (huge) return pr_missing("Unbounded");
-    double drift = fabs(v[0] - v[6]), step = fabs(v[5] - v[6]);
-    if (step <= 0.05 * drift || step <= 1e-12 * fabs(v[6])) {
-        /* settled: but a steady climb by equal factors (x, Log[x]) is not */
-        bool grows = true;
-        for (int k = 1; k < 7; k++) if (!(fabs(v[k]) > fabs(v[k - 1]) * (1 + 1e-9))) grows = false;
-        if (!grows || fabs(v[6]) < 1e3) {
-            double L = v[6];
-            if (fabs(L) < 1e-9) L = 0.0;
-            return expr_new_real(L);
-        }
-    }
-    bool mono = true;
-    for (int k = 1; k < 7; k++) if (!(fabs(v[k]) >= fabs(v[k - 1]))) mono = false;
-    if (mono && fabs(v[6]) > 1e3 * fmax(1.0, fabs(v[0])) * 1e-3 && fabs(v[6]) > fabs(v[0]))
-        return pr_missing("Unbounded");
-    return pr_missing("Oscillating");
-}
-
+/* Each side's limit, read from the asymptotic behaviour
+ * (plotrange_asymptotic.c), so the two routines agree: a Constant side's
+ * limit as a machine real, else Missing["Unbounded" | "Oscillating" |
+ * "Undefined" | "Unknown"]. */
 static Expr* pr_hasym_one(PrScope* s, Expr* g, void* data) {
     (void)data;
     PrFn f;
     prfn_init(&f, s, g);
-    Expr* lo = pr_limit_at(s, &f, -1);
-    Expr* hi = pr_limit_at(s, &f, 1);
+    Expr* side[2];
+    for (int i = 0; i < 2; i++) {
+        PrAsym a;
+        pr_asymptotic(s, g, &f, i == 0 ? -1 : 1, &a);
+        side[i] = pr_asym_horizontal(&a);
+        pr_asym_free(&a);
+    }
     prfn_free(&f);
-    return mk2(SYM_List, lo, hi);
+    return mk2(SYM_List, side[0], side[1]);
 }
 
 Expr* builtin_pr_horizontal_asymptotes(Expr* res) {

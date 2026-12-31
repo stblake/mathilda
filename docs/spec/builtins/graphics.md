@@ -1196,7 +1196,11 @@ domain endpoints (radicands, `Log`, `ArcSin`/`ArcCos`/`ArcCosh`/`ArcTanh`/
 (the denominator as written) and the switching points of `Piecewise`, `If`,
 `Which` and `Boole` conditions. A bounded transition (finite limits at both ends) is also framed by
 the bends of its picture (`CurvatureRegions` peaks): `Tanh[10 x]` gets
-`{-0.6, 0.6}`. Each feature kind is a routine of its own (below). A periodic `f` (every
+`{-0.6, 0.6}`. An oblique asymptote (`AsymptoticBehavior` `"Linear"` with a line
+`a x + b`, `a != 0`) is shown until the curve is within 5% of the window's vertical
+extent (pole spikes clipped, as the plotter clips them) of it, as ContourPlot shows
+the branches of `x y == 1`: `Sqrt[x^2 - 4]` gets `{-6.5, 6.5}` (was `{-4, 4}`).
+Each feature kind is a routine of its own (below). A periodic `f` (every
 occurrence of `x` inside `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/`Mod`/
 `SawtoothWave`/`SquareWave`/`TriangleWave` of a linear argument, periods
 combined by LCM) gets two periods `{-P, P}`; a quasi-periodic one
@@ -1302,13 +1306,32 @@ list of answers.
 | `DomainBoundaries[f, x]` | ends of the real domain | real on one side, not real on the other (also at 40 digits) |
 | `VerticalAsymptotes[f, x]` | `abs(f) -> Infinity` on a side | `abs(f)` growing at `H`, `H/100`, `H/10^4` without decelerating (`Log[x]` at 0 counts) |
 | `Holes[f, x]` | removable singularities | not real at `x0` (also at 40 digits), one finite limit from both sides |
-| `HorizontalAsymptotes[f, x]` | `{L(-Infinity), L(Infinity)}` | each a machine real, `Missing["Unbounded"]`, `Missing["Oscillating"]` or `Missing["Undefined"]`, from `f` at `+-10^6 .. 10^12` (40-digit probes past the machine range) |
+| `HorizontalAsymptotes[f, x]` | `{L(-Infinity), L(Infinity)}` | each a machine real, `Missing["Unbounded"]`, `Missing["Oscillating"]`, `Missing["Undefined"]` or `Missing["Unknown"]`: the limit of a `"Constant"` side of `AsymptoticBehavior` (the two always agree) |
+| `AsymptoticBehavior[f, x]` | `<|"-Infinity" -> desc, "Infinity" -> desc|>`, desc = `<|"Kind" -> k, "Leading" -> term, "Asymptote" -> line, "Oscillates" -> b|>` | see below |
 | `Period[f, x]` | the period | a machine real, `Missing["QuasiPeriodic", P]` (incommensurate waves, `P` the longest), or `None` |
 | `Intersections[{f1, f2, ...}, x]` | where two curves meet | `Zeros` of each pairwise difference (at most 15 pairs), unioned |
 | `CurvatureRegions[f, x]` | `<|"High" -> {{a, b}, ...}, "Low" -> {{c, d}, ...}, "Peaks" -> {x1, ...}|>` | see below |
 
 `H` is the probe distance: `1e-3 max(1, abs(x0))`, within a quarter of the
 distance to the nearest other candidate.
+
+`AsymptoticBehavior` describes each end. `"Kind"` is `"Constant"` (a finite
+limit), `"Linear"` (growth like `a x`; an oblique asymptote when `f - a x`
+settles), `"Polynomial"` (`|x|^p`, `p > 1` or not an integer), `"Exponential"`
+(no finite order), `"Logarithmic"`, `"Oscillatory"` (bounded, no limit),
+`"OscillatoryUnbounded"` (`x Sin[x]`), `"Undefined"` (the real domain ends
+first: `Log[x]` at `-Infinity`, `Sqrt[1 - x^2]`) or `"Unknown"`. `"Leading"` is
+the leading term, exact (`x + 1/x`: `x`; `(2 x^2 + 1)/x^2`: `2`; `x^3 - x`:
+`x^3`; `E^x + x`: `E^x`), else `Missing["Unknown"]`; `"Asymptote"` the limit or
+the line `a x + b` in machine reals (`(x^2 + 1)/(x - 1)`: `1. + x`), else
+`None`; `"Oscillates"` whether a wave whose argument grows without bound makes
+`f` turn about its trend (`Sin[x]/x`: a `"Constant"` side with
+`"Oscillates" -> True`; `x + Sin[x]`: `"Linear"`, no asymptote, oscillating).
+Found with `Limit` (each call under `TimeConstrained`, quiet): the limit, then
+`f/x` and `f - a x`, the order `Log|f|/Log|x|`, `f/Log|x|`, and for an
+exponential the summand `t` with `t/f -> 1`; when `Limit` declines (or the body
+calls a definition with conditions), from `f` at `+-(1.0731 10^k + 0.37)`,
+`k = 4 .. 12`, with 40-digit arguments past the machine range.
 
 `CurvatureRegions` measures the curvature of the graph **as drawn** in the
 estimated window: `x` scaled by the window width `W`, `f` by its range `R`
@@ -1342,6 +1365,8 @@ In:  Plot`EstimatePlotRange`Zeros[Sin[1/x], x]["AccumulatesAt"]
 Out: 0.
 In:  Plot`EstimatePlotRange`HorizontalAsymptotes[Exp[x], x]
 Out: {0., Missing["Unbounded"]}
+In:  Plot`EstimatePlotRange`AsymptoticBehavior[(x^2 + 1)/(x - 1), x]["Infinity"]
+Out: <|"Kind" -> "Linear", "Leading" -> x, "Asymptote" -> 1. + x, "Oscillates" -> False|>
 In:  Plot3D`EstimatePlotRange`CriticalPoints[x^4 + y^4 - 4 x y, {x, y}]
 Out: <|"Maxima" -> {}, "Minima" -> {{-1., -1.}, {1., 1.}}, "Saddles" -> {{0., 0.}}|>
 ```
@@ -1389,6 +1414,11 @@ non-degenerate window; the free variables are found as for
   followed: `{Cos[t], Sin[t]} Exp[-t/10]` -> `{-8, 40}`); about a lone feature the
   curve's own scale -- it must move four radii of curvature on each side
   (`{Sinh[t], Cosh[t]}` -> `{-2, 2}`), or 2 at a cusp (`{t^2, t^3}` -> `{-1.3, 1.3}`).
+  A branch that leaves along an asymptote as `t -> +-Infinity` (each component's
+  `AsymptoticBehavior`: `x -> c` with `y` growing is the line `x == c`; both growing,
+  `y == m x + c` from the limits of `y/x` and `y - m x`) is followed until the curve
+  is within 5% of the picture's extent along the line of it, as ContourPlot shows
+  `x y == 1`: `{1/t, t}` -> `{-4, 4}`.
   A domain end stops the interval (`{Sqrt[t], t}` starts at 0). `[{x, y}, u, v]`
   (or `[{x, y}]` with two free variables) gives `{{umin, umax}, {vmin, vmax}}` for a
   region: the Plot3D window of each component, unioned. A list of curves gives the
@@ -1414,7 +1444,7 @@ Feature routines (`[body, {x, y}]` or `[body]`; a list gives the union):
 |---|---|
 | `ContourPlot`EstimatePlotRange`SingularPoints[eq]` | the points `{x, y}` with `h == h_x == h_y == 0` (crossings, cusps, isolated points) |
 | `ContourPlot`EstimatePlotRange`CurveExtremes[eq]` | `<\|"XMin" -> {{x, y}, ...}, "XMax" -> ..., "YMin" -> ..., "YMax" -> ...\|>`: local extremes of `x` / `y` along the curve, each classified by following the curve to both sides |
-| `ContourPlot`EstimatePlotRange`Asymptotes[eq]` | the asymptotes of the unbounded branches as `y == m x + c` or `x == c` (machine reals); each branch is followed across squares of half-width `10^2 .. 10^8` (the numerator of `Together[h]`, so a branch beside a pole line is seen) and kept when its chords settle |
+| `ContourPlot`EstimatePlotRange`Asymptotes[eq]` | the asymptotes of the unbounded branches as `y == m x + c` or `x == c` (machine reals); each branch is followed across squares of half-width `10^2 .. 10^8` (the numerator of `Together[h]`, so a branch beside a pole line is seen) and kept when its chords settle; for the graph of a function (`h` linear in `y` with a coefficient free of `y`, or in `x`) the horizontal and oblique ones are exact, from `Plot`EstimatePlotRange`AsymptoticBehavior` of that function (`y == x + 1/Log[x^2 + 2]` -> `{y == 1. x}`, which the scan misses) |
 | `ContourPlot`EstimatePlotRange`Intersections[{eq1, eq2, ...}]` | the points where two curves meet |
 | `RegionPlot`EstimatePlotRange`Bounded[ineq]` | `True` when no point of the region lies on rings of radius `10^4 .. 10^6`; an empty region is bounded |
 

@@ -769,6 +769,90 @@ void test_routine_horizontal_asymptotes_and_period(void) {
     assert_eval_eq("Length[" PR "Period[{Sin[x], x}, x]]", "2", 0);
 }
 
+/* Plot`EstimatePlotRange`AsymptoticBehavior (plotrange_asymptotic.c):
+ * prAB[f, side] is the side's {Kind, Leading, Asymptote, Oscillates}. */
+#define PAB "Plot`EstimatePlotRange`AsymptoticBehavior"
+
+static void ab_side(const char* f, const char* side, const char* expect) {
+    char in[768];
+    snprintf(in, sizeof in, "Values[" PAB "[%s, x][\"%s\"]] === %s", f, side, expect);
+    assert_eval_eq(in, "True", 0);
+}
+
+void test_routine_asymptotic_behavior(void) {
+    /* an oblique asymptote; the 1/x part is not the leading term */
+    ab_side("x + 1/x", "Infinity", "{\"Linear\", x, x, False}");
+    ab_side("x + 1/x", "-Infinity", "{\"Linear\", x, x, False}");
+    ab_side("(x^2 + 1)/(x - 1)", "Infinity", "{\"Linear\", x, 1. + x, False}");
+    ab_side("(x^2 + 1)/(x - 1)", "-Infinity", "{\"Linear\", x, 1. + x, False}");
+    /* a finite limit, exact as the leading term, real as the asymptote */
+    ab_side("(2 x^2 + 1)/x^2", "Infinity", "{\"Constant\", 2, 2., False}");
+    ab_side("ArcTan[x]", "Infinity", "{\"Constant\", Pi/2, N[Pi/2], False}");
+    ab_side("ArcTan[x]", "-Infinity", "{\"Constant\", -Pi/2, -N[Pi/2], False}");
+    /* polynomial growth: the leading power */
+    ab_side("x^3 - x", "Infinity", "{\"Polynomial\", x^3, None, False}");
+    ab_side("x^3 - x", "-Infinity", "{\"Polynomial\", x^3, None, False}");
+    ab_side("Sqrt[x]", "Infinity", "{\"Polynomial\", Sqrt[x], None, False}");
+    /* exponential: the dominant summand */
+    ab_side("E^x", "Infinity", "{\"Exponential\", E^x, None, False}");
+    ab_side("E^x", "-Infinity", "{\"Constant\", 0, 0., False}");
+    ab_side("E^x + x", "Infinity", "{\"Exponential\", E^x, None, False}");
+    ab_side("E^x + x", "-Infinity", "{\"Linear\", x, x, False}");
+    /* logarithmic, and a domain that ends before -Infinity */
+    ab_side("Log[x]", "Infinity", "{\"Logarithmic\", Log[x], None, False}");
+    ab_side("Log[x]", "-Infinity", "{\"Undefined\", Missing[\"Unknown\"], None, Missing[\"NotApplicable\"]}");
+    ab_side("Sqrt[1 - x^2]", "Infinity", "{\"Undefined\", Missing[\"Unknown\"], None, Missing[\"NotApplicable\"]}");
+    ab_side("Sqrt[1 - x^2]", "-Infinity", "{\"Undefined\", Missing[\"Unknown\"], None, Missing[\"NotApplicable\"]}");
+    /* oscillation: bounded, decaying to a limit, growing */
+    ab_side("Sin[x]", "Infinity", "{\"Oscillatory\", Missing[\"Unknown\"], None, True}");
+    ab_side("Sin[x]", "-Infinity", "{\"Oscillatory\", Missing[\"Unknown\"], None, True}");
+    ab_side("Sin[x]/x", "Infinity", "{\"Constant\", 0, 0., True}");
+    ab_side("Sin[x]/x", "-Infinity", "{\"Constant\", 0, 0., True}");
+    ab_side("x Sin[x]", "Infinity", "{\"OscillatoryUnbounded\", Missing[\"Unknown\"], None, True}");
+    ab_side("E^-x Sin[x]", "-Infinity", "{\"OscillatoryUnbounded\", Missing[\"Unknown\"], None, True}");
+    ab_side("x + Sin[x]", "Infinity", "{\"Linear\", x, None, True}");
+    /* the numeric route: a held conditional definition is never sent to Limit */
+    assert_eval_eq("abG[x_ /; x > 0] := x + 1/x; abG[x_] := x - 1/x; Null", "Null", 0);
+    expect_true("With[{r = " PAB "[abG[x], x]}, {r[\"Infinity\", \"Kind\"], r[\"-Infinity\", \"Kind\"]}] === "
+                "{\"Linear\", \"Linear\"}");
+    assert_eval_eq("Abs[Coefficient[" PAB "[abG[x], x][\"Infinity\", \"Asymptote\"], x] - 1] < 10^-6", "True", 0);
+    /* forms: [f] uses the free variable, a list gives a list */
+    assert_eval_eq(PAB "[x + 1/x] === " PAB "[x + 1/x, x]", "True", 0);
+    assert_eval_eq("Length[" PAB "[{Sin[x], x}, x]]", "2", 0);
+    expect_true("Keys[" PAB "[x^2, x][\"Infinity\"]] === {\"Kind\", \"Leading\", \"Asymptote\", \"Oscillates\"}");
+    /* HorizontalAsymptotes reads the same answer */
+    assert_eval_eq("With[{f = {ArcTan[x], (2 x^2 + 1)/x^2, Sin[x]/x, E^x}}, "
+                   "Table[Plot`EstimatePlotRange`HorizontalAsymptotes[g, x][[2]] === "
+                   "If[" PAB "[g, x][\"Infinity\", \"Kind\"] == \"Constant\", "
+                   PAB "[g, x][\"Infinity\", \"Asymptote\"], Missing[\"Unbounded\"]], {g, f}]]",
+                   "{True, True, True, True}", 0);
+    expect_true("Plot`EstimatePlotRange`HorizontalAsymptotes[x Sin[x], x] === "
+                "{Missing[\"Oscillating\"], Missing[\"Oscillating\"]}");
+    assert_eval_leak_free(PAB "[(x^2 + 1)/(x - 1), x]");
+    assert_eval_leak_free(PAB "[E^x + x, x]");
+    assert_eval_leak_free(PAB "[x Sin[x], x]");
+}
+
+/* The windows that read the asymptotic behaviour: an oblique asymptote in
+ * Plot, a parametric branch along its asymptote, the exact asymptotes of an
+ * explicit graph in ContourPlot. */
+void test_asymptote_windows(void) {
+    define_near();
+    /* Plot: the branches of Sqrt[x^2 - 4] shown until within 5% of y = +-x
+     * (the window from the domain ends alone was {-4, 4}) */
+    expect_true("prNear[Plot`EstimatePlotRange[Sqrt[x^2 - 4], x], {-6.5, 6.5}]");
+    /* a rational function whose window already shows its oblique asymptote is unchanged */
+    expect_true("prNear[Plot`EstimatePlotRange[(x^2 + 1)/(x - 1), x], {-2, 4}]");
+    /* ParametricPlot: {1/t, t} is the curve x y == 1, given the same reach as ContourPlot */
+    expect_true("prNear[ParametricPlot`EstimatePlotRange[{1/t, t}, t], {-4, 4}]");
+    expect_true("prNear[ContourPlot`EstimatePlotRange[x y == 1, x, y], {{-4, 4}, {-4, 4}}]");
+    /* ContourPlot: an asymptote too slow for the scan to settle by 10^8 */
+    expect_true("ContourPlot`EstimatePlotRange`Asymptotes[y == x + 1/Log[x^2 + 2], {x, y}] === {y == 1. x}");
+    expect_true("ContourPlot`EstimatePlotRange`Asymptotes[y == (x^2 + 1)/(x - 1), {x, y}] === {y == 1. + 1. x, x == 1.}");
+    assert_eval_leak_free("ParametricPlot`EstimatePlotRange[{1/t, t}, t]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[Sqrt[x^2 - 4], x]");
+}
+
 void test_routine_intersections(void) {
     define_near();
     expect_true("prNear[" PR "Intersections[{x^2, 100 x}, x], {0, 100}]");
@@ -1108,6 +1192,8 @@ int main(void) {
     TEST(test_routine_holes);
     TEST(test_routine_several_kinds);
     TEST(test_routine_horizontal_asymptotes_and_period);
+    TEST(test_routine_asymptotic_behavior);
+    TEST(test_asymptote_windows);
     TEST(test_routine_intersections);
     TEST(test_routine_curvature_regions);
     TEST(test_routine_2d);

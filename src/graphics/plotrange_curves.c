@@ -413,6 +413,71 @@ static void pc_asymptotes(PrScope* s, PcCurve* c) {
     }
 }
 
+/* Add (or make exact) the asymptote with outward direction (ux, uy) and
+ * offset delta = ux y - uy x on the line, found from the asymptotic
+ * behaviour of an explicit graph. */
+static void pc_merge_asym(PcCurve* c, double ux, double uy, double delta, double theta) {
+    PcAsym A;
+    A.ux = ux;
+    A.uy = uy;
+    A.delta = pc_snap(delta);
+    A.theta = theta;
+    A.vertical = fabs(ux) < 1e-6 * fabs(uy);
+    if (A.vertical) { A.m = 0; A.c = pc_snap(-A.delta / A.uy); }
+    else { A.m = pc_snap(A.uy / A.ux); A.c = pc_snap(A.delta / A.ux); }
+    for (int i = 0; i < c->nasym; i++) {
+        PcAsym* B = &c->asym[i];
+        if (B->ux * ux + B->uy * uy > 1 - 1e-6 && fabs(B->delta - A.delta) <= 1e-3 * (1 + fabs(A.delta))) {
+            A.theta = B->theta;          /* the scan's branch angle is measured */
+            *B = A;
+            return;
+        }
+    }
+    if (c->nasym < PC_MAX_ASYM) c->asym[c->nasym++] = A;
+}
+
+/* A curve that is the graph of a function -- h linear in y with a
+ * coefficient free of y (y == f(x), x y == 1), or likewise in x -- has its
+ * horizontal and oblique asymptotes given exactly by the asymptotic
+ * behaviour of that function (Plot`EstimatePlotRange`AsymptoticBehavior):
+ * each one found by the scan is replaced by it, and one the scan missed (a
+ * slow approach that had not settled by 10^8) is added. */
+static void pc_explicit_asymptotes(PrScope* s, PcCurve* c) {
+    for (int a = 0; a < 2 && !pr_expired(s); a++) {
+        Expr* v = s->vars[1 - a];          /* solved for: y (a = 0), x (a = 1) */
+        Expr* u = s->vars[a];              /* the graph's variable */
+        Expr* hv = a == 0 ? c->hy : c->hx;
+        if (!hv || mentions(hv, v) || pc_zero_everywhere(s, a == 0 ? &c->fy : &c->fx)) continue;
+        Expr* fe = pr_guarded(s, mk1(SYM_Together, mk2(SYM_Plus, expr_copy(v),
+            mk2(SYM_Times, expr_new_integer(-1), mk2(SYM_Times, expr_copy(c->h),
+                                                     mk2(SYM_Power, expr_copy(hv), expr_new_integer(-1)))))),
+            0.05);
+        if (!fe || mentions(fe, v) || !mentions(fe, u)) { expr_free(fe); continue; }
+        PrScope s1;
+        pr_scope_open(&s1, &u, 1, 0);
+        s1.deadline = s->deadline;
+        PrFn ff;
+        prfn_init(&ff, &s1, fe);
+        for (int side = -1; side <= 1; side += 2) {
+            PrAsym A;
+            pr_asymptotic(&s1, fe, &ff, side, &A);
+            if (A.has_line && (A.kind == PA_CONSTANT || A.kind == PA_LINEAR)) {
+                /* v == p u + q along u -> side Infinity */
+                double p = A.a, q = A.b, nrm = hypot(1.0, p);
+                double du = side / nrm, dv = side * p / nrm;          /* outward, in (u, v) */
+                double ux = a == 0 ? du : dv, uy = a == 0 ? dv : du;
+                double X = side * 100 / nrm, Y = p * X + q;           /* the line near radius 100 */
+                double px = a == 0 ? X : Y, py = a == 0 ? Y : X;
+                pc_merge_asym(c, ux, uy, ux * py - uy * px, atan2(py, px));
+            }
+            pr_asym_free(&A);
+        }
+        prfn_free(&ff);
+        pr_scope_close(&s1);
+        expr_free(fe);
+    }
+}
+
 /* Open a curve h == 0 (h owned) and find its features. */
 static void pc_curve_open(PrScope* s, Expr* h, PcCurve* c, bool asymptotes) {
     memset(c, 0, sizeof *c);
@@ -485,7 +550,10 @@ static void pc_curve_open(PrScope* s, Expr* h, PcCurve* c, bool asymptotes) {
     pc_grid(s, c);
     if (c->pts.n) c->any = true;
     if (pr_debug()) fprintf(stderr, "[plotrange] curve: %zu points, unbounded %d, family %d\n", c->pts.n, c->unbounded, c->family);
-    if (asymptotes && c->unbounded) pc_asymptotes(s, c);
+    if (asymptotes && c->unbounded) {
+        pc_asymptotes(s, c);
+        pc_explicit_asymptotes(s, c);
+    }
 }
 
 static void pc_curve_close(PcCurve* c) {
@@ -1161,6 +1229,25 @@ static void pp_features(PrScope* s, PpCurve* c, DVec* feat, bool* unb, double* w
     }
 }
 
+/* A branch that leaves along an asymptote as t -> +-Infinity ({1/t, t}:
+ * the line x == 0) is shown until the curve has come within 5% of the
+ * picture's extent of the line, as ContourPlot shows the branches of
+ * x y == 1 (pr_curve_asymptote: each component's AsymptoticBehavior). */
+static void pp_asym_widen(PrScope* s, PpCurve* c, double* lo, double* hi) {
+    if (c->n < 2) return;
+    double w[2] = { *lo, *hi }, W = *hi - *lo;
+    for (int side = -1; side <= 1; side += 2) {
+        double line[3], l2 = *lo, h2 = *hi;
+        if (!pr_curve_asymptote(s, c->c[0], c->c[1], side, line)) continue;
+        pr_extend_curve_to_line(s, &c->f[0], &c->f[1], side, line, 4 * W, &l2, &h2);
+        if (pr_debug()) fprintf(stderr, "[plotrange] curve asymptote %g x + %g y == %g toward %d: {%g, %g}\n",
+                                line[0], line[1], line[2], side, l2, h2);
+        if (side < 0) w[0] = l2; else w[1] = h2;
+    }
+    *lo = w[0];
+    *hi = w[1];
+}
+
 /* The t-window of one curve g = {x(t), y(t)} (an evaluated List). */
 static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
     PpCurve c;
@@ -1198,7 +1285,9 @@ static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
     } else if (hull.bounded) {
         /* the scale beyond the features, read off the distance from the origin */
         pr_widen_1d(s, &c.fd, &hull, lo, hi);
-    } else {
+    }
+    if (!ok || hull.bounded) pp_asym_widen(s, &c, lo, hi);
+    else {
         /* infinitely many: toward a finite limit of the distance (a spiral
          * converging to the origin), far enough to see it settle */
         double W = *hi - *lo, L;

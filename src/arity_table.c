@@ -327,6 +327,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "Plot`EstimatePlotRange`VerticalAsymptotes", 1, 2, NOOPT },
     { "Plot`EstimatePlotRange`Holes", 1, 2, NOOPT },
     { "Plot`EstimatePlotRange`HorizontalAsymptotes", 1, 2, NOOPT },
+    { "Plot`EstimatePlotRange`AsymptoticBehavior", 1, 2, NOOPT },
     { "Plot`EstimatePlotRange`Period", 1, 2, NOOPT },
     { "Plot`EstimatePlotRange`Intersections", 1, 2, NOOPT },
     { "Plot`EstimatePlotRange`CurvatureRegions", 1, 2, NOOPT },

@@ -589,7 +589,7 @@ static bool pr_pattern_conditional(const Expr* p) {
     return false;
 }
 
-static bool pr_has_conditional_defs(const Expr* e, int depth) {
+bool pr_has_conditional_defs(const Expr* e, int depth) {
     if (!e || e->type != EXPR_FUNCTION || depth > 64) return false;
     const Expr* h = e->data.function.head;
     if (h && h->type == EXPR_SYMBOL) {
@@ -1793,8 +1793,38 @@ static bool pr_bounded_transition(PrScope* s, const PrFn* f, double lo, double h
 /* The window from the (sorted, verified) features: selection, then widening
  * to the curve's scale (a bounded hull or none) or along its envelope
  * (infinitely many features), then the safeguards and the fallback chain. */
-static void pr_window_from_features(PrScope* s, const PrFn* f, DVec* feat, bool unbounded, double wave,
-                                    double* lo, double* hi, PrHull* hull) {
+/* An oblique asymptote is shown the way a curve plot shows the branch near
+ * its asymptote (ContourPlot[x y == 1], design §14.3): each side of a window
+ * chosen from a hull (or none) whose curve grows linearly toward a line
+ * a x + b, a != 0, widens until the curve is within 5% of the window's
+ * vertical extent of the line (Plot`EstimatePlotRange`AsymptoticBehavior,
+ * plotrange_asymptotic.c).  A cheap machine test comes first: f/x at 10^6
+ * and 10^8 must agree on a non-zero slope. */
+static void pr_oblique_widen(PrScope* s, const PrFn* f, const Expr* g, double* lo, double* hi) {
+    if (!g) return;
+    double w[2] = { *lo, *hi }, W = *hi - *lo;
+    for (int side = -1; side <= 1; side += 2) {
+        double y6, y8;
+        if (!prfn_at(s, f, side * 1e6, &y6) || !prfn_at(s, f, side * 1e8, &y8)) continue;
+        double r6 = y6 / (side * 1e6), r8 = y8 / (side * 1e8);
+        if (!(fabs(r8) > 1e-9) || !(fabs(r6 - r8) <= 1e-2 * fabs(r8))) continue;
+        PrAsym a;
+        pr_asymptotic(s, g, f, side, &a);
+        if (a.kind == PA_LINEAR && a.has_line && a.a != 0) {
+            double l2 = *lo, h2 = *hi;
+            pr_extend_to_line(s, f, side, a.a, a.b, 4 * W, &l2, &h2);
+            if (pr_debug()) fprintf(stderr, "[plotrange] oblique asymptote %g x + %g toward %d: {%g, %g}\n",
+                                    a.a, a.b, side, l2, h2);
+            if (side < 0) w[0] = l2; else w[1] = h2;
+        }
+        pr_asym_free(&a);
+    }
+    *lo = w[0];
+    *hi = w[1];
+}
+
+static void pr_window_from_features(PrScope* s, const PrFn* f, const Expr* g, DVec* feat, bool unbounded,
+                                    double wave, double* lo, double* hi, PrHull* hull) {
     bool ok = pr_select(feat, unbounded, 6, wave, lo, hi, hull);
     if (!ok && !unbounded) {
         /* no feature: the default window, widened to the curve's scale */
@@ -1805,8 +1835,10 @@ static void pr_window_from_features(PrScope* s, const PrFn* f, DVec* feat, bool 
         hull->bounded = false;
         hull->none = ok = true;
     }
-    if (ok && (hull->bounded || hull->none)) pr_widen_1d(s, f, hull, lo, hi);
-    else if (ok) pr_envelope_1d(s, f, lo, hi);     /* infinitely many features */
+    if (ok && (hull->bounded || hull->none)) {
+        pr_widen_1d(s, f, hull, lo, hi);
+        pr_oblique_widen(s, f, g, lo, hi);
+    } else if (ok) pr_envelope_1d(s, f, lo, hi);     /* infinitely many features */
     ok = ok && pr_finalize_1d(s, f, lo, hi, false);
     if (!ok) pr_fallback_1d(s, f, lo, hi);
 }
@@ -1841,7 +1873,7 @@ static void pr_estimate_1d_pool(PrScope* s, Expr* g, const PrPool1* given, doubl
     }
     PrHull hull;
     double wave = pr_wave_scale(s, g, 0);
-    pr_window_from_features(s, &f, &feat, unbounded, wave, lo, hi, &hull);
+    pr_window_from_features(s, &f, g, &feat, unbounded, wave, lo, hi, &hull);
     /* The curvature source (PR_SRC_CURV): the bends of a bounded transition
      * as drawn in that window, outside the feature hull, join the features
      * and the window is chosen again.  Tanh[10 x] gets its two bends at
@@ -1863,7 +1895,7 @@ static void pr_estimate_1d_pool(PrScope* s, Expr* g, const PrPool1* given, doubl
         free(pk.v);
         if (added) {
             pr_sort_unique(&feat);
-            pr_window_from_features(s, &f, &feat, unbounded, wave, lo, hi, &hull);
+            pr_window_from_features(s, &f, g, &feat, unbounded, wave, lo, hi, &hull);
         }
     }
     if (!given) pr_pool1_free(&own);
