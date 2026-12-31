@@ -819,25 +819,50 @@ static Expr* table_exact_int_fn(TxProg* p, Expr* body, Expr* var, int64_t imin,
  * and the rest run element by element -- compiled where they can be, else the
  * interpreter with the iterator bound -- exactly the real-iterator path's
  * fallback.  The caller holds the iterator shadow (iter_bind is safe). */
-static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t imax, int64_t di) {
-    if (di == 0 || var->type != EXPR_SYMBOL) return NULL;
+/* The element count of an exact iterator worth compiling, or 0. */
+static uint64_t table_int_compile_count(Expr* var, int64_t imin, int64_t imax, int64_t di) {
+    if (di == 0 || var->type != EXPR_SYMBOL) return 0;
     uint64_t total;
     if (di > 0) {
-        if (imax < imin) return NULL;
+        if (imax < imin) return 0;
         total = ((uint64_t)imax - (uint64_t)imin) / (uint64_t)di + 1;
     } else {
-        if (imax > imin) return NULL;
+        if (imax > imin) return 0;
         total = ((uint64_t)imin - (uint64_t)imax) / ((uint64_t)0 - (uint64_t)di) + 1;
     }
-    if (total < TABLE_INT_COMPILE_MIN || total > (uint64_t)TABLE_MAX_FINITE_ELEMENTS) return NULL;
-    const Expr* vars[1] = { var };
-    AutoCompiled* ac = autocompile_new_int(body, vars, 1);
-    if (!ac) return NULL;
+    if (total < TABLE_INT_COMPILE_MIN || total > (uint64_t)TABLE_MAX_FINITE_ELEMENTS) return 0;
+    return total;
+}
 
+/* Runs the compiled body `ac` (consumed) over the iterator.  An Integer-typed
+ * program fills a packed int64 buffer the same way the Real one fills a
+ * float64 buffer: Table[i^2 + 3 i, {i, n}] ran in the exact-rational kernel
+ * at ~120 ns an element (it is taken ahead of this path for bodies with a
+ * Rational intermediate), ~10-20 compiled; an element that overflows int64
+ * declines, and the rest are answered one by one as below. */
+static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t di, uint64_t total,
+                                AutoCompiled* ac) {
     size_t n = (size_t)total, k = 0;
     Expr** results = NULL;
     int ptok = mth_progress_push(SYM_Table, (long)n);
-    if (autocompiled_int_result_is_real(ac)) {
+    if (autocompiled_int_result_is_int(ac)) {
+        int64_t* ib = NULL;
+        Expr* packed = ndbuild_open_i64((int64_t)n, &ib);
+        if (packed) {
+            for (; k < n; k++) {
+                int64_t iv = imin + (int64_t)k * di;
+                if (!autocompiled_eval_int_i(ac, &iv, &ib[k])) break;
+            }
+            if (k == n) {
+                mth_progress_pop(ptok);
+                autocompiled_free(ac);
+                return packed;
+            }
+            results = malloc(sizeof(Expr*) * n);
+            if (!results) { expr_free(packed); mth_progress_pop(ptok); autocompiled_free(ac); return NULL; }
+            ndbuild_abandon(packed, k, results);
+        }
+    } else if (autocompiled_int_result_is_real(ac)) {
         double* buf = NULL;
         Expr* packed = ndbuild_open_f64((int64_t)n, &buf);
         if (packed) {
@@ -1174,11 +1199,19 @@ Expr* builtin_table(Expr* res) {
     if (!is_n_times && !is_list_iter && !is_real && var_sym->type == EXPR_SYMBOL &&
         imin_e->type == EXPR_INTEGER && imax_e->type == EXPR_INTEGER &&
         di_e && di_e->type == EXPR_INTEGER) {
-        Expr* fast = table_exact_int(expr, var_sym, imin_e->data.integer,
-                                     imax_e->data.integer, di_e->data.integer);
-        if (!fast)
-            fast = table_int_compiled(expr, var_sym, imin_e->data.integer,
-                                      imax_e->data.integer, di_e->data.integer);
+        int64_t ilo = imin_e->data.integer, ihi = imax_e->data.integer, idi = di_e->data.integer;
+        uint64_t ctot = table_int_compile_count(var_sym, ilo, ihi, idi);
+        const Expr* cvars[1] = { var_sym };
+        AutoCompiled* cac = ctot ? autocompile_new_int(expr, cvars, 1) : NULL;
+        Expr* fast = NULL;
+        /* an Integer-valued body runs compiled ahead of the exact kernel */
+        if (cac && autocompiled_int_result_is_int(cac)) {
+            fast = table_int_compiled(expr, var_sym, ilo, idi, ctot, cac);
+            cac = NULL;
+        }
+        if (!fast) fast = table_exact_int(expr, var_sym, ilo, ihi, idi);
+        if (!fast && cac) { fast = table_int_compiled(expr, var_sym, ilo, idi, ctot, cac); cac = NULL; }
+        if (cac) autocompiled_free(cac);
         if (fast) {
             iter_spec_restore(var_sym, old_own);
             iter_spec_free(&s);

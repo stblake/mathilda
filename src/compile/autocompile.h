@@ -136,6 +136,10 @@ AutoCompiled* autocompile_new_int(const Expr* body, const Expr* const* vars, siz
 Expr* autocompiled_eval_boxed_i(const AutoCompiled* ac, const int64_t* xs);
 bool  autocompiled_eval_real_i(const AutoCompiled* ac, const int64_t* xs, double* out);
 bool  autocompiled_int_result_is_real(const AutoCompiled* ac);
+/* An Integer result straight into an int64 (an Integer-typed program); false
+ * on a decline (overflow, a domain the interpreter answers otherwise). */
+bool  autocompiled_eval_int_i(const AutoCompiled* ac, const int64_t* xs, int64_t* out);
+bool  autocompiled_int_result_is_int(const AutoCompiled* ac);
 
 /* Evaluate a program built by autocompile_new_z at complex inputs zs[nvars].
  * Returns false on a non-finite result, or if `ac` is a real-argument program.

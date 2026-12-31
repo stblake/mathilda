@@ -1087,6 +1087,43 @@ static void test_loop_control_compiles(void) {
     ac_run("Clear[acBx, acBs, acBk, acBj, acBc, acBd]");
 }
 
+/* An Integer-valued Table body over an exact iterator runs compiled into a
+ * packed int64 buffer ahead of the exact-rational kernel (~15x on Mod[i^3, 7]);
+ * an element that overflows int64 is the interpreter's BigInt, a Rational body
+ * stays with the exact kernel. */
+static void test_integer_table_bodies_compiled(void) {
+    ac_int_same("(acIr = Table[i^2 + 3 i, {i, 1000}]; {acIr[[-3 ;;]], Developer`PackedArrayQ[acIr]})");
+    ac_int_same("Total[Table[Mod[i^3, 7], {i, 1000}]]");
+    ac_int_same("Table[Min[i, 500], {i, 1, 1000, 7}]");
+    ac_int_same("Table[i^3, {i, 2097150, 2097160}]");                 /* crosses 2^63 */
+    ac_int_same("(acIr = Table[2^62 + i, {i, -40, 40}]; {acIr[[-1]], Developer`PackedArrayQ[acIr]})");
+    ac_int_same("Table[3037000499 + i^2, {i, 0, 100}]");
+    ac_int_same("Table[i/2, {i, 100}]");
+    ac_int_same("Table[If[EvenQ[i], i, -i], {i, 100, 1, -1}]");
+    ac_run("Clear[acIr]");
+}
+
+/* A machine Complex global assigned in a top-level loop is loop state the
+ * write-back path carries (it took Integer, Real and arrays only): a
+ * Mandelbrot-style While ran ~500x slower interpreted.  Values are the
+ * interpreter's bit for bit; a Real that becomes Complex is a type change and
+ * stays interpreted; an exact Complex stays exact. */
+static void test_complex_loop_state(void) {
+    long before = autocompile_closed_stmt_runs();
+    ac_int_same("(acCz = 0.1 + 0.2 I; acCk = 0; While[Abs[acCz] < 2. && acCk < 5000, "
+                "acCz = acCz^2 + (-0.7 + 0.2 I); acCk++]; {acCk, acCz})");
+    ASSERT_MSG(autocompile_closed_stmt_runs() > before, "the complex While did not run compiled");
+    ac_int_same("(acCc = -0.1 + 0.1 I; acCz = 0.3 + 0.1 I; Do[acCz = acCz^2 + acCc, {i, 1000}]; acCz)");
+    ac_int_same("(acCz = 0.1 + 0.2 I; acCw = 0.5 + 0.1 I; Do[acCz = acCz acCw + 1/(acCz + 2.) - 0.3 I; "
+                "acCw = acCw*0.999999 + 0.000001 I, {i, 1000}]; {acCz, acCw})");
+    ac_int_same("(acCz = 1. + 1. I; acCs = 0.; Do[acCz = acCz (0.5 + 0.5 I); acCs += Abs[acCz], {i, 200}]; "
+                "{acCz, acCs})");
+    ac_int_same("(acCz = 0.3 + 0.2 I; Do[acCz = Sqrt[acCz] + Exp[acCz] I - Log[acCz + 3.], {i, 300}]; acCz)");
+    ac_int_same("(acCz = 0.5; Do[acCz = acCz + (0.1 + 0.1 I), {i, 100}]; acCz)");      /* Real -> Complex */
+    ac_int_same("(acCz = 1 + 2 I; Do[acCz = acCz^2, {i, 20}]; acCz)");                    /* exact */
+    ac_run("Clear[acCz, acCk, acCc, acCw, acCs]");
+}
+
 /* A numloop loop stopped by a deadline leaves its variables part-way and ends
  * with the abort, as the interpreter (it bailed with nothing written, and the
  * interpreter's re-run aborted at once: s stayed 0). */
@@ -1159,6 +1196,8 @@ int main(void) {
     TEST(test_round3_findings);
     TEST(test_round3_interrupted_loops_keep_progress);
     TEST(test_loop_control_compiles);
+    TEST(test_integer_table_bodies_compiled);
+    TEST(test_complex_loop_state);
 
     printf("All auto-compile tests passed!\n");
     return 0;
