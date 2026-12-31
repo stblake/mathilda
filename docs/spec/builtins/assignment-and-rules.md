@@ -774,7 +774,9 @@ Out[2]= {1.25, 1.2500000000000000000}
   InputForm with each argument in its input form (`"a"1`), and in `TeXForm`
   with strings as `\text{...}`.
 - [MakeBoxes and ToBoxes](boxes.md) use matching formatting rules when
-  constructing a box tree, including rules for nested arguments.
+  constructing a box tree, including rules for nested arguments. The notebook
+  typesets a result through the same `Format` and `MakeBoxes` rules, taking the
+  `StandardForm` or `TraditionalForm` ones for the notation it shows.
 - `Format` is `Protected`, `FormatValues` is `HoldAll`/`Protected`, and
   `MakeBoxes` is `HoldAllComplete` (a `System` symbol). An untagged
   `MakeBoxes[...] := ...` is a DownValue of `MakeBoxes`. Assigning a format to

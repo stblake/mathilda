@@ -217,6 +217,22 @@ held before construction too.
 input. String tips can acquire a `TooltipStyle` option. The screen renderer
 shows the visible content of these wrappers.
 
+The notebook typesets `Subscript`, `Superscript`, `Subsuperscript`,
+`Overscript`, `Underscript`, `Underoverscript` and the accents `OverHat`,
+`OverTilde`, `OverVector`, `OverDot`, `OverBar` and `UnderBar`. A string in a
+script is a label, shown without quotes. It also shows an expression through
+your own `MakeBoxes` and `Format` rules, at any depth, using the rules for the
+notation on display. Selecting such a part still copies the expression.
+A box tree that is not inside `RawBoxes` or `DisplayForm` is an ordinary
+value and is shown as code.
+
+```wl
+MakeBoxes[metric[a_, b_], fmt_] :=
+  SuperscriptBox["g", RowBox[{MakeBoxes[a, fmt], MakeBoxes[b, fmt]}]]
+2 metric[m, n]     (* the notebook shows 2 g with the superscript m n *)
+metric[m, n]^2     (* the superscripted g in parentheses, squared *)
+```
+
 `NumberForm` and `PaddedForm` retain the underlying number while displaying
 rounded digits. Numeric specifications, grouped digits, padding and
 scientific notation share the number printer. Formatting callbacks are
@@ -284,8 +300,8 @@ The reader recognizes built-in templates for number domains, `Abs`, `Mod`,
 destination. Use `MakeExpression` to inspect such input without writing a
 file. `ToExpression` can execute the resulting operation.
 
-General template interpretation, arbitrary styling options and notebook
-rendering are outside this interface. Linear box escapes retain their text
+General template interpretation and arbitrary styling options are outside
+this interface. Linear box escapes retain their text
 input path. `make check-box-operators` compares the layout of every parser
 operator, in both forms, with the snapshot in
 `tests/data/box_operator_layouts.txt`; `python3 tools/box_operator_checks.py

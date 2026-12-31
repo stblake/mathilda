@@ -1018,6 +1018,9 @@
     font-family: Arial, Helvetica, sans-serif;
     font-style: normal;
   }
+  /* An accent keeps KaTeX's own glyph: Arial's ^ and ~ sit lower and would be drawn through the
+     letter (OverHat[x]). */
+  :global(.out-sf .katex .accent-body) { font-family: KaTeX_Main; }
 
   /* Long list/sequence outputs rendered as wrapping code */
   :global(.out-code-wrap) {

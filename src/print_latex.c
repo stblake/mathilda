@@ -39,6 +39,7 @@
 #include "expr.h"
 #include "ndarray.h"     /* packed-list and NDArray[...] rendering */
 #include "sparse/sparse.h" /* SparseArray summary */
+#include <ctype.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,11 +60,19 @@ typedef struct {
      * budget below is exceeded, and the caller re-renders without parts. */
     int annot, overflow;
     char** parts; size_t nparts, cap_parts, parts_bytes;
+    /* User display rules: the BoxContext of the next node when ctx_prec alone
+     * cannot tell it (a power's base from its exponent), else SLOT_FROM_PREC;
+     * and > 0 inside HoldPattern, whose argument is a pattern, not a value. */
+    int slot, held_pattern;
+    int script_base;   /* the next node carries a power's exponent */
 } LBuf;
+
+#define SLOT_FROM_PREC (-1)
 
 static void lb_init(LBuf* b) {
     b->cap = 512; b->len = 0; b->std = 0;
     b->annot = 0; b->overflow = 0;
+    b->slot = SLOT_FROM_PREC; b->held_pattern = 0; b->script_base = 0;
     b->parts = NULL; b->nparts = b->cap_parts = b->parts_bytes = 0;
     b->s = malloc(b->cap);
     if (b->s) b->s[0] = '\0';
@@ -218,6 +227,57 @@ static const InfixTeX* find_infix(const char* name) {
     return NULL;
 }
 
+/* Scripts and accents: Subscript[x, i], Overscript[x, y], OverHat[x], ... The
+ * base is argument 0; `under`/`over` say which argument (0 for none) goes
+ * below and above it, `stacked` whether they sit over the base or beside it. */
+typedef struct { const char* sym; size_t argc; int under, over, stacked; } ScriptTeX;
+
+static const ScriptTeX SCRIPT_MAP[] = {
+    {"Subscript",       2, 1, 0, 0}, {"Superscript",     2, 0, 1, 0},
+    {"Subsuperscript",  3, 1, 2, 0}, {"Overscript",      2, 0, 1, 1},
+    {"Underscript",     2, 1, 0, 1}, {"Underoverscript", 3, 1, 2, 1},
+};
+
+/* The same layouts as boxes: SubscriptBox, OverscriptBox, ... */
+static const ScriptTeX* find_script(const char* name, size_t argc) {
+    for (size_t i = 0; i < sizeof SCRIPT_MAP / sizeof SCRIPT_MAP[0]; i++) {
+        size_t n = strlen(SCRIPT_MAP[i].sym);
+        if (strncmp(name, SCRIPT_MAP[i].sym, n) || (name[n] && strcmp(name + n, "Box"))) continue;
+        /* Subscript[x, i, j] keeps all its indices below. */
+        if (argc == SCRIPT_MAP[i].argc || (argc > 2 && i == 0 && !name[n]) ||
+            (argc > SCRIPT_MAP[i].argc && name[n])) return &SCRIPT_MAP[i];
+    }
+    return NULL;
+}
+
+/* A one-argument accent head; box_accent_head names the one a mark stands for
+ * in an OverscriptBox or UnderscriptBox. `wide` stretches over a longer base. */
+typedef struct { const char* sym; const char* tex; const char* wide; } AccentTeX;
+
+static const AccentTeX ACCENT_MAP[] = {
+    {"OverHat",    "\\hat",      "\\widehat"},
+    {"OverTilde",  "\\tilde",    "\\widetilde"},
+    {"OverVector", "\\vec",      "\\overrightarrow"},
+    {"OverDot",    "\\dot",      "\\dot"},
+    {"OverBar",    "\\overline", "\\overline"},
+    {"UnderBar",   "\\underline", "\\underline"},
+};
+
+static const AccentTeX* find_accent(const char* name) {
+    for (size_t i = 0; name && i < sizeof ACCENT_MAP / sizeof ACCENT_MAP[0]; i++)
+        if (!strcmp(name, ACCENT_MAP[i].sym)) return &ACCENT_MAP[i];
+    return NULL;
+}
+
+/* A base one letter wide: a one-character symbol or box token. */
+static int is_narrow(const Expr* e) {
+    const char* t = e->type == EXPR_SYMBOL ? e->data.symbol.name :
+                    e->type == EXPR_STRING ? e->data.string : NULL;
+    if (!t || !*t) return 0;
+    for (t++; (*t & 0xC0) == 0x80; t++) {}
+    return !*t;
+}
+
 static int expr_prec(const Expr* e) {
     if (!e) return PREC_ATOM;
     if (e->type == EXPR_INTEGER || e->type == EXPR_REAL ||
@@ -243,6 +303,9 @@ static int expr_prec(const Expr* e) {
         const char* h = e->data.function.head->data.symbol.name;
         if (h == SYM_Not && e->data.function.arg_count == 1) return PREC_NOT;
         if (h == SYM_Inequality) return PREC_REL;
+        /* Already superscripted: x^{2}^{2} is not even TeX. */
+        const ScriptTeX* script = find_script(h, e->data.function.arg_count);
+        if (script && script->over) return PREC_POW;
         const InfixTeX* op = find_infix(h);
         if (op && e->data.function.arg_count >= 2) return op->prec;
     }
@@ -699,6 +762,8 @@ static size_t count_nodes_capped(const Expr* e, size_t cap) {
 }
 
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec);
+static Expr* user_rule_boxes(LBuf* b, const Expr* e, int ctx_prec, int slot);
+static void render_box(LBuf* b, const Expr* e, unsigned depth);
 static int  is_negative_term(const Expr* e);
 static void render_negate(LBuf* b, const Expr* e);
 
@@ -721,18 +786,185 @@ static void render_call_brackets(LBuf* b, const Expr** args, size_t argc) {
  * positive part of a subtracted term, a packed-array element), whose text is
  * then exactly what is on screen. */
 static void to_latex_prec(LBuf* b, const Expr* e, int ctx_prec) {
-    if (!b->annot || !b->s || !e) { to_latex_node(b, e, ctx_prec); return; }
-    long k = lb_add_part(b, e);
-    if (k < 0) { to_latex_node(b, e, ctx_prec); return; }
-    lb_catf(b, "\\htmlData{mp=%ld}{", k);
-    to_latex_node(b, e, ctx_prec);
+    int slot = b->slot, script_base = b->script_base;
+    b->slot = SLOT_FROM_PREC;
+    b->script_base = 0;
+    int held = head_is(e, SYM_HoldPattern);
+    b->held_pattern += held;
+    Expr* boxes = user_rule_boxes(b, e, ctx_prec, slot);
+    /* TeX sets an exponent above a subscript only when both are on one atom,
+     * and a tag would make the subscripted base an atom of its own. So
+     * Subscript[x, i] in Subscript[x, i]^2 has no tag; its parts and the
+     * power keep theirs. */
+    int merge = script_base &&
+        (boxes ? head_is(boxes, SYM_SubscriptBox)
+               : head_is(e, SYM_Subscript) && e->data.function.arg_count >= 2);
+    long k = b->annot && b->s && e && !merge ? lb_add_part(b, e) : -1;
+    if (k >= 0) lb_catf(b, "\\htmlData{mp=%ld}{", k);
+    if (boxes) { render_box(b, boxes, 0); expr_free(boxes); }
+    else to_latex_node(b, e, ctx_prec);
+    b->held_pattern -= held;
+    if (k >= 0) lb_cat(b, "}");
+}
+
+/* The first n bytes of t as upright text, whatever TeX makes of them. */
+static void render_text(LBuf* b, const char* t, size_t n) {
+    lb_cat(b, "\\text{");
+    for (size_t i = 0; i < n; i++) {
+        /* A quote or backslash inside a string's box is still escaped. */
+        if (t[i] == '\\' && i + 1 < n && (t[i + 1] == '"' || t[i + 1] == '\\')) i++;
+        switch (t[i]) {
+            case '\\': lb_cat(b, "\\textbackslash{}"); break;
+            case '^':  lb_cat(b, "\\textasciicircum{}"); break;
+            case '~':  lb_cat(b, "\\textasciitilde{}"); break;
+            case '{': case '}': case '$': case '%': case '_': case '#': case '&':
+                lb_catf(b, "\\%c", t[i]); break;
+            default: lb_catf(b, "%c", t[i]); break;
+        }
+    }
     lb_cat(b, "}");
+}
+
+static int is_name_token(const char* t) {
+    if (!isalpha((unsigned char)*t)) return 0;
+    for (; *t; t++)
+        if (!isalnum((unsigned char)*t) && *t != '$' && *t != '`') return 0;
+    return 1;
+}
+
+/* Names TraditionalForm boxes write that TeX sets as upright operators. */
+static int is_tex_function(const char* t) {
+    static const char* const names[] = {
+        "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "coth",
+        "log", "exp", "max", "min", "lim", "det", "gcd"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (!strcmp(t, names[i])) return 1;
+    return 0;
+}
+
+/* One slot of a script: a box, or an expression in the selectable form. A
+ * string there is a label and is shown without quotes. */
+static void render_script_part(LBuf* b, const Expr* e, int box, unsigned depth) {
+    if (box) render_box(b, e, depth);
+    else if (e->type == EXPR_STRING) render_text(b, e->data.string, strlen(e->data.string));
+    else to_latex_prec(b, e, 0);
+}
+
+static void render_accent(LBuf* b, const AccentTeX* accent, const Expr* base, int box, unsigned depth) {
+    lb_catf(b, "%s{", is_narrow(base) ? accent->tex : accent->wide);
+    render_script_part(b, base, box, depth);
+    lb_cat(b, "}");
+}
+
+/* Scripts and accents, as heads (box == 0) or as boxes. Returns 0 for
+ * anything else. */
+static int render_script(LBuf* b, const Expr* e, int box, unsigned depth) {
+    const char* h = e->data.function.head->data.symbol.name;
+    const Expr* const* a = (const Expr* const*)e->data.function.args;
+    size_t n = e->data.function.arg_count;
+    if (!box && n == 1) {
+        const AccentTeX* accent = find_accent(h);
+        if (accent) render_accent(b, accent, a[0], 0, depth);
+        return accent != NULL;
+    }
+    size_t hl = strlen(h);
+    int is_box = hl > 3 && !strcmp(h + hl - 3, "Box");
+    const ScriptTeX* s = is_box == box ? find_script(h, n) : NULL;
+    if (!s) return 0;
+    /* A lone accent character over a base is that accent, for the box and for
+     * Overscript[x, "^"] alike. */
+    if (s->stacked && !(s->under && s->over) && a[1]->type == EXPR_STRING) {
+        const AccentTeX* accent = find_accent(
+            box_accent_head(s->over ? "OverscriptBox" : "UnderscriptBox", a[1]->data.string));
+        if (accent) { render_accent(b, accent, a[0], box, depth); return 1; }
+    }
+    if (s->stacked) {
+        if (s->over)  { lb_cat(b, "\\overset{");  render_script_part(b, a[s->over], box, depth);  lb_cat(b, "}{"); }
+        if (s->under) { lb_cat(b, "\\underset{"); render_script_part(b, a[s->under], box, depth); lb_cat(b, "}{"); }
+        render_script_part(b, a[0], box, depth);
+        lb_cat(b, s->over && s->under ? "}}" : "}");
+        return 1;
+    }
+    lb_cat(b, "{");
+    if (box || a[0]->type == EXPR_STRING) render_script_part(b, a[0], box, depth);
+    else { b->slot = BOX_CONTEXT_POWER; to_latex_maybe_paren(b, a[0], PREC_POW + 1); }
+    lb_cat(b, "}");
+    if (s->under) {
+        lb_cat(b, "_{");
+        size_t last = box || s->over ? (size_t)s->under : n - 1;
+        for (size_t i = (size_t)s->under; i <= last; i++) {
+            if (i > (size_t)s->under) lb_cat(b, ",");
+            render_script_part(b, a[i], box, depth);
+        }
+        lb_cat(b, "}");
+    }
+    if (s->over) { lb_cat(b, "^{"); render_script_part(b, a[s->over], box, depth); lb_cat(b, "}"); }
+    return 1;
+}
+
+/* Built-in templates the box writer produces, by tag; #1 and #2 are slots. */
+static const struct { const char* tag; size_t argc; const char* tex; } TEMPLATE_MAP[] = {
+    {"Superscript", 2, "{#1}^{#2}"},      {"Inverse", 1, "{#1}^{-1}"},
+    {"Abs", 1, "\\left|#1\\right|"},      {"Norm", 1, "\\left\\|#1\\right\\|"},
+    {"Floor", 1, "\\left\\lfloor #1\\right\\rfloor "},
+    {"Ceiling", 1, "\\left\\lceil #1\\right\\rceil "},
+    {"Binomial", 2, "\\binom{#1}{#2}"},   {"Mod", 2, "#1\\bmod #2"},
+    {"Gamma", 1, "\\Gamma (#1)"},        {"Zeta", 1, "\\zeta (#1)"},
+    {"BesselJ", 2, "J_{#1}(#2)"},
+};
+
+/* A TemplateBox with no DisplayFunction of its own. */
+static void render_template(LBuf* b, const char* tag, Expr** v, size_t n, unsigned depth) {
+    for (size_t i = 0; i < sizeof TEMPLATE_MAP / sizeof TEMPLATE_MAP[0]; i++) {
+        if (n != TEMPLATE_MAP[i].argc || strcmp(tag, TEMPLATE_MAP[i].tag)) continue;
+        for (const char* p = TEMPLATE_MAP[i].tex; *p; p++) {
+            if (*p == '#') render_box(b, v[*++p - '1'], depth);
+            else lb_catf(b, "%c", *p);
+        }
+        return;
+    }
+    if (!n) { render_text(b, tag, strlen(tag)); return; }   /* Reals, ... */
+    /* Row[list, sep]: the separator leads (twice for a string separator). */
+    size_t first = !strcmp(tag, "RowWithSeparators") ? 2 : !strcmp(tag, "RowWithSeparator") ? 1 : 0;
+    if (first > n) first = 0;
+    int plain = !strcmp(tag, "RowDefault");
+    for (size_t i = first; i < n; i++) {
+        if (i > first && !plain) {
+            if (first) render_box(b, v[first - 1], depth);
+            else lb_cat(b, ",");
+        }
+        render_box(b, v[i], depth);
+    }
 }
 
 /* Box strings are literal tokens, never TeX source. Do not use the input
  * interpretation here: it can differ completely from the visible text. */
 static void render_box_token(LBuf* b, const char* token) {
+    size_t len = strlen(token);
+    /* "\"text\"" is the box of a string: its characters, set as text. */
+    if (len >= 2 && token[0] == '"' && token[len - 1] == '"') {
+        render_text(b, token + 1, len - 2);
+        return;
+    }
+    if (is_name_token(token)) {
+        if (b->std) { lb_cat_mathrm_name(b, token); return; }
+        if (is_tex_function(token)) { lb_catf(b, "\\%s ", token); return; }
+    }
+    if (isdigit((unsigned char)*token) && strpbrk(token, "`*")) {
+        /* A machine or arbitrary-precision number, 1.5`20.*^7: its digits,
+         * without the precision mark, and the exponent as a power of ten. */
+        size_t digits = strcspn(token, "`*");
+        const char* exponent = strstr(token, "*^");
+        for (size_t i = 0; i < digits; i++) lb_catf(b, "%c", token[i]);
+        if (exponent) {
+            lb_cat(b, "\\times 10^{");
+            lb_cat(b, exponent + 2);
+            lb_cat(b, "}");
+        }
+        return;
+    }
     for (const char* p = token; *p; p++) {
+        if (!strncmp(p, "\xe2\x81\xa0", 3)) { p += 2; continue; }   /* \[NoBreak] */
         switch (*p) {
             case '\\': lb_cat(b,"\\backslash{}"); break;
             case '^': lb_cat(b,"\\text{\\textasciicircum{}}"); break;
@@ -782,12 +1014,8 @@ static void render_box(LBuf* b, const Expr* e, unsigned depth) {
             break;
         }
         /* With no usable display rule, show the slots and never the code. */
-        bool row = a[1]->type == EXPR_STRING && !strcmp(a[1]->data.string,"RowDefault");
-        for (size_t i = 0; i < a[0]->data.function.arg_count; i++) {
-            Expr* item = a[0]->data.function.args[i];
-            if (i && !row) lb_cat(b,",");
-            render_box(b,item,depth);
-        }
+        render_template(b,a[1]->type == EXPR_STRING ? a[1]->data.string : "",
+                        a[0]->data.function.args,a[0]->data.function.arg_count,depth);
         return;
     }
     if ((h == SYM_FractionBox && n >= 2) || (h == SYM_SqrtBox && n)) {
@@ -802,14 +1030,7 @@ static void render_box(LBuf* b, const Expr* e, unsigned depth) {
         lb_cat(b,"]{"); render_box(b,a[0],depth); lb_cat(b,"}");
         return;
     }
-    bool sub = h == SYM_SubscriptBox || h == SYM_SubsuperscriptBox;
-    bool sup = h == SYM_SuperscriptBox || h == SYM_SubsuperscriptBox;
-    if ((sub || sup) && n >= 1u+sub+sup) {
-        lb_cat(b,"{"); render_box(b,a[0],depth); lb_cat(b,"}");
-        if (sub) { lb_cat(b,"_{"); render_box(b,a[1],depth); lb_cat(b,"}"); }
-        if (sup) { lb_cat(b,"^{"); render_box(b,a[1+sub],depth); lb_cat(b,"}"); }
-        return;
-    }
+    if (render_script(b,e,1,depth)) return;
     if (h == SYM_GridBox && n && head_is(a[0],SYM_List)) {
         lb_cat(b,"\\begin{matrix}");
         for (size_t i = 0; i < a[0]->data.function.arg_count; i++) {
@@ -825,6 +1046,17 @@ static void render_box(LBuf* b, const Expr* e, unsigned depth) {
         return;
     }
     lb_cat(b,"\\square");
+}
+
+/* The boxes (owned) of e under the user's MakeBoxes or Format rule for the
+ * current notation, or NULL when no rule applies. */
+static Expr* user_rule_boxes(LBuf* b, const Expr* e, int ctx_prec, int slot) {
+    if (!b->s || !e || b->held_pattern) return NULL;
+    if (slot == SLOT_FROM_PREC)
+        slot = ctx_prec <= 0 ? BOX_CONTEXT_NONE :
+               ctx_prec <= PREC_ADD ? BOX_CONTEXT_SUM : BOX_CONTEXT_PRODUCT;
+    return boxes_user_display(e, b->std ? SYM_StandardForm : SYM_TraditionalForm,
+                              (BoxContext)slot);
 }
 
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
@@ -920,6 +1152,7 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
             to_latex_prec(b,args[0],ctx_prec);
             return;
         }
+        if (render_script(b,e,0,0)) return;
     }
 
     /* ---- Derivatives (issue #238) ----
@@ -1137,6 +1370,7 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
         /* Power[E, x] → e^{x} */
         if (!b->std && base->type == EXPR_SYMBOL && base->data.symbol.name == SYM_E) {
             lb_cat(b, "e^{");
+            b->slot = BOX_CONTEXT_NONE;
             to_latex_prec(b, exp, PREC_ATOM);
             lb_cat(b, "}");
             return;
@@ -1151,9 +1385,12 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
             to_latex_prec(b, base, 0);
             lb_cat(b, "\\right)");
         } else {
+            b->slot = BOX_CONTEXT_POWER;
+            b->script_base = 1;
             to_latex_maybe_paren(b, base, PREC_POW + 1); /* base needs parens if lower prec */
         }
         lb_cat(b, "^{");
+        b->slot = BOX_CONTEXT_NONE;   /* the brace groups the exponent */
         to_latex_prec(b, exp, PREC_ATOM);
         lb_cat(b, "}");
         return;

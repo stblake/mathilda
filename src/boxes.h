@@ -33,4 +33,10 @@ bool print_extract_negative(Expr* e, Expr** positive);
 Expr* print_box_rule(Expr* call);
 bool boxes_handles_layout(Expr* call);
 Expr* boxes_make(Expr* call);
+/* Where a displayed expression stands, which decides its parentheses. */
+typedef enum { BOX_CONTEXT_NONE, BOX_CONTEXT_SUM, BOX_CONTEXT_PRODUCT, BOX_CONTEXT_POWER } BoxContext;
+/* The boxes a user's MakeBoxes or Format rule for `form` gives e itself, with
+ * its parts laid out in full; NULL (at no cost when no such rule exists) if
+ * none applies. e is borrowed, the result owned. */
+Expr* boxes_user_display(const Expr* e, const char* form, BoxContext context);
 #endif

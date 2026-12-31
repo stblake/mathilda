@@ -418,6 +418,104 @@ static void box_display(void) {
     assert_screen("RawBoxes[TemplateBox[{\"a\"},\"trial\",DisplayFunction->((hits++;#)&)]]","a");
     assert_screen("RawBoxes[\"%$#&\"]","\\%\\$\\#\\&");
     assert_eval_eq("hits","0",0);
+    /* Stacked scripts, accents, templates with no DisplayFunction, tokens. */
+    assert_screen("RawBoxes[OverscriptBox[\"x\",\"y\"]]","\\overset{y}{x}");
+    assert_screen("RawBoxes[UnderoverscriptBox[\"x\",\"i\",\"n\"]]","\\overset{n}{\\underset{i}{x}}");
+    assert_screen("RawBoxes[OverscriptBox[\"x\",\"^\"]]","\\hat{x}");
+    assert_screen("RawBoxes[TemplateBox[{\"x\",\"2\"},\"Superscript\"]]","{x}^{2}");
+    assert_screen("RawBoxes[RowBox[{\"sin\",\"(\",\"x\",\")\"}]]","\\sin (x)");
+    assert_screen("RawBoxes[\"1.5`*^20\"]","1.5\\times 10^{20}");
+    assert_screen("RawBoxes[\"\\\"50% off\\\"\"]","\\text{50\\% off}");
+    /* A box that is not wrapped is an ordinary value, shown as code. */
+    assert_screen("SqrtBox[x]","SqrtBox[x]");
+}
+
+/* e evaluated, in the notebook's two notations. */
+static void assert_notebook(const char* source, const char* traditional, const char* standard) {
+    Expr* e = parse_expression(source);
+    ASSERT(e != NULL);
+    Expr* v = evaluate(e);
+    char* t = expr_to_latex(v);
+    char* s = expr_to_latex_form(v,LATEX_FORM_STANDARD);
+    ASSERT_STR_EQ(traditional,t);
+    ASSERT_STR_EQ(standard,s);
+    free(t);
+    free(s);
+    expr_free(v);
+    expr_free(e);
+}
+
+/* The selectable StandardForm and the parts its tags name, joined by |. */
+static void assert_selectable(const char* in, const char* tex, const char* want) {
+    Expr* p = parse_expression(in);
+    Expr* e = evaluate(p);
+    LatexParts parts;
+    char* s = expr_to_latex_selectable(e, &parts);
+    ASSERT_STR_EQ(s, tex);
+    char text[512] = "";
+    for (size_t i = 0; i < parts.count; i++) {
+        if (i) strncat(text, "|", sizeof text - strlen(text) - 1);
+        strncat(text, parts.text[i], sizeof text - strlen(text) - 1);
+    }
+    ASSERT_STR_EQ(text, want);
+    free(s); latex_parts_free(&parts); expr_free(e); expr_free(p);
+}
+
+/* Subscript and its relatives are typeset without any rule. */
+static void script_display(void) {
+    assert_notebook("Subscript[x,i]","{x}_{i}","{\\mathrm{x}}_{\\mathrm{i}}");
+    assert_notebook("Subscript[x,1,2]^2","{x}_{1,2}^{2}","{\\mathrm{x}}_{1,2}^{2}");
+    /* Selectable: the exponent sits above the subscript, as in Subsuperscript,
+     * so the base carries no tag of its own; alone it does. */
+    assert_selectable("Subscript[x,i]^2","\\htmlData{mp=0}{{\\htmlData{mp=1}{\\mathrm{x}}}"
+                      "_{\\htmlData{mp=2}{\\mathrm{i}}}^{\\htmlData{mp=3}{2}}}",
+                      "Subscript[x, i]^2|x|i|2");
+    assert_selectable("{Subscript[x,i]}","\\htmlData{mp=0}{\\{\\htmlData{mp=1}{"
+                      "{\\htmlData{mp=2}{\\mathrm{x}}}_{\\htmlData{mp=3}{\\mathrm{i}}}}\\}}",
+                      "{Subscript[x, i]}|Subscript[x, i]|x|i");
+    assert_notebook("Subscript[x,\"max\"]","{x}_{\\text{max}}","{\\mathrm{x}}_{\\text{max}}");
+    /* A second exponent needs a boundary: x^{2}^{2} is not TeX. */
+    assert_notebook("Superscript[x,2]^2","({x}^{2})^{2}","({\\mathrm{x}}^{2})^{2}");
+    assert_notebook("Subsuperscript[x,1,2]","{x}_{1}^{2}","{\\mathrm{x}}_{1}^{2}");
+    assert_notebook("Overscript[x,y]","\\overset{y}{x}","\\overset{\\mathrm{y}}{\\mathrm{x}}");
+    assert_notebook("Overscript[x,\"^\"]","\\hat{x}","\\hat{\\mathrm{x}}");
+    assert_notebook("OverHat[abc]","\\widehat{abc}","\\widehat{\\mathrm{abc}}");
+    assert_notebook("OverVector[p]","\\vec{p}","\\vec{\\mathrm{p}}");
+    assert_notebook("Overscript[x]","Overscript[x]","\\mathrm{Overscript}{\\left[\\mathrm{x}\\right]}");
+}
+
+/* MakeBoxes and Format rules reach the notebook, at any depth. */
+static void user_rule_display(void) {
+    assert_eval_eq("MakeBoxes[ntG[x_],TraditionalForm]:=SuperscriptBox[\"g\",MakeBoxes[x,TraditionalForm]]","Null",0);
+    assert_notebook("2 ntG[a]","2\\,{g}^{a}","2\\,\\mathrm{ntG}{\\left[\\mathrm{a}\\right]}");
+    assert_notebook("ntG[a]^2","({g}^{a})^{2}","\\mathrm{ntG}{\\left[\\mathrm{a}\\right]}^{2}");
+    assert_eval_eq("ntP/:MakeBoxes[ntP[x_],f_]:=RowBox[{MakeBoxes[x,f],\"+\",\"1\"}]","Null",0);
+    assert_notebook("x^ntP[a]","x^{a+1}","\\mathrm{x}^{\\mathrm{a}+1}");
+    assert_notebook("2 ntP[a]","2\\,(a+1)","2\\,(\\mathrm{a}+1)");
+    assert_eval_eq("ntS/:MakeBoxes[ntS,TraditionalForm]:=\"S\"","Null",0);
+    assert_notebook("{ntS}","\\{S\\}","\\{\\mathrm{ntS}\\}");
+    assert_eval_eq("Format[ntF[x_]]:=x+1","Null",0);
+    assert_notebook("ntF[3]","4","4");
+    assert_eval_eq("Format[ntQ[x_]]:=\"yes\"/;x>0","Null",0);
+    assert_notebook("{ntQ[1],ntQ[-1]}","\\{\\text{yes}, ntQ[-1]\\}",
+                    "\\{\\text{yes}, \\mathrm{ntQ}{\\left[-1\\right]}\\}");
+    /* A held pattern is not a value: no rule applies inside it. */
+    assert_notebook("HoldPattern[ntF[3]]","HoldPattern[ntF[3]]",
+                    "\\mathrm{HoldPattern}{\\left[\\mathrm{ntF}{\\left[3\\right]}\\right]}");
+    /* The part a reader selects is still the expression, not its display. */
+    Expr* e = parse_expression("ntF[3]");
+    LatexParts parts;
+    char* tex = expr_to_latex_selectable(e,&parts);
+    ASSERT_STR_EQ("\\htmlData{mp=0}{4}",tex);
+    ASSERT(parts.count == 1);
+    ASSERT_STR_EQ("ntF[3]",parts.text[0]);
+    latex_parts_free(&parts);
+    free(tex);
+    expr_free(e);
+    /* The box writer brackets a user script or fraction under a power. */
+    assert_eval_eq("MakeBoxes[ntG[a]^2,TraditionalForm]",
+                   "SuperscriptBox[RowBox[{\"(\", SuperscriptBox[\"g\", \"a\"], \")\"}], \"2\"]",0);
+    assert_eval_eq("ClearAll[ntP,ntS,ntF,ntQ];MakeBoxes[ntG[x_],TraditionalForm]=.","Null",0);
 }
 
 static void preserved_input(void) {
@@ -856,6 +954,8 @@ int main(void) {
     TEST(template_reading);
     TEST(numeric_display);
     TEST(box_display);
+    TEST(script_display);
+    TEST(user_rule_display);
     TEST(preserved_input);
     TEST(invalid_input);
     TEST(editor_boxes);

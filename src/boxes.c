@@ -2289,16 +2289,26 @@ static int box_precedence(Expr* e) {
     return prec;
 }
 
-static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
-    MTH_STACK_CHECK();
+/* Boxes written by a user rule. A row may contain an infix operator at any
+ * precedence, and a script or fraction raised to a power needs a boundary. */
+static Expr* custom_operand(Expr* custom, const Parent* parent) {
+    if (!parent) return custom;
+    bool base = parent->head == SYM_Power && parent->side == 0;
+    return head_is(custom,SYM_RowBox) ||
+           (base && (head_is(custom,SYM_SuperscriptBox) || head_is(custom,SYM_SubsuperscriptBox) ||
+                     head_is(custom,SYM_FractionBox))) ? group(custom) : custom;
+}
+
+/* The boxes a user's MakeBoxes or Format rule gives e, or NULL when no rule
+ * applies and the built-in layout stands. */
+static Expr* user_boxes(Layout* l, Expr* e, const Parent* parent) {
     if (symtab_format_value_count && l->rewrites == FORMAT_DEPTH_LIMIT)
         mth_message("Format", "forml", "Recursion depth limit $RecursionLimit exceeded while formatting output.");
     if (symtab_format_value_count && l->rewrites < FORMAT_DEPTH_LIMIT) {
         Expr* request = BOX(SYM_MakeBoxes, expr_copy(e), expr_new_symbol(l->form));
         Expr* custom = print_box_rule(request);
         expr_free(request);
-        /* A user row may contain an infix operator at any precedence. */
-        if (custom) return parent && head_is(custom, SYM_RowBox) ? group(custom) : custom;
+        if (custom) return custom_operand(custom,parent);
         Expr* replacement = print_form_format_rewrite(e, l->form);
         if (!replacement) replacement = print_form_format_rewrite(e, NULL);
         if (replacement) {
@@ -2325,9 +2335,16 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
             Expr* custom = evaluate(rewritten);
             g_eval_library = library;
             expr_free(rewritten);
-            return parent && head_is(custom, SYM_RowBox) ? group(custom) : custom;
+            return custom_operand(custom,parent);
         }
     }
+    return NULL;
+}
+
+static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
+    MTH_STACK_CHECK();
+    Expr* custom = user_boxes(l,e,parent);
+    if (custom) return custom;
     int prec = box_precedence(e);
     Expr* b = e->type == EXPR_FUNCTION ? function_box(l,e,prec) :
               l->numbers ? number_box(e,l->numbers) : atom(e);
@@ -2562,6 +2579,16 @@ static Expr* layout(Expr* request, bool evaluated) {
 }
 
 Expr* boxes_make(Expr* call) { return layout(call, false); }
+
+Expr* boxes_user_display(const Expr* e, const char* form, BoxContext context) {
+    if (e->type != EXPR_SYMBOL && e->type != EXPR_FUNCTION) return NULL;
+    if (!symtab_format_value_count && !symtab_get_down_values(SYM_MakeBoxes)) return NULL;
+    static const int prec[] = {0, 3500, 4500, 6500};
+    const char* const heads[] = {NULL, SYM_Plus, SYM_Times, SYM_Power};
+    Parent parent = {heads[context], prec[context], 0};
+    Layout l = {form, form == SYM_TraditionalForm, true, 0, false, true, NULL};
+    return user_boxes(&l,(Expr*)e,context == BOX_CONTEXT_NONE ? NULL : &parent);
+}
 Expr* builtin_toboxes(Expr* call) { return layout(call, true); }
 
 Expr* builtin_makeexpression(Expr* call) {
