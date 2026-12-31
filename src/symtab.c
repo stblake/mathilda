@@ -1,3 +1,4 @@
+#include "notation.h"
 #include "symtab.h"
 #include "compile/jit.h"
 #include "symsum.h"
@@ -3225,6 +3226,7 @@ void symtab_for_each(void (*visit)(const char* name, SymbolDef* def,
 }
 
 void symtab_clear(void) {
+    notation_clear();
     /* Reset every definition to interned-only. Nodes and their name strings are
      * retained so SYM_* and any Expr created before the clear keep valid
      * pointers -- callers routinely clear between subtests and keep evaluating.
@@ -3731,7 +3733,7 @@ static Expr* apply_up_values_for_def(SymbolDef* def, Expr* expr, bool orderless)
     return NULL;
 }
 
-static Expr* apply_up_values_core(Expr* expr) {
+static Expr* apply_up_values_core(Expr* expr, bool before_thread) {
     /* Cheap global early-out: with no UpValues defined anywhere, every function
      * call pays just this load+branch before DownValue dispatch. */
     if (symtab_up_value_count == 0) return NULL;
@@ -3773,6 +3775,7 @@ static Expr* apply_up_values_core(Expr* expr) {
         SymbolDef* d = sym_node->data.symbol.def;          /* cached resolve */
         if (!d) d = node_find(sym_node->data.symbol.name); /* non-materializing */
         if (!d || !d->up_values) continue;
+        if (before_thread && !(d->attributes & ATTR_UP_BEFORE_THREAD)) continue;
 
         int seen = 0;
         for (int k = 0; k < ncand; k++) if (cand[k] == d) { seen = 1; break; }
@@ -3807,11 +3810,15 @@ static Expr* apply_up_values_core(Expr* expr) {
     return NULL;
 }
 
+Expr* apply_before_threading(Expr* expr) {
+    return apply_up_values_core(expr, true);
+}
+
 /* The public entry: an N-value -- an UpValue matching N[x] or N[x, p], as
  * x /: N[x] = v or N[x] = v store it -- gives its value numericalized,
  * N[v, p], as the reference's NValues do (N[z4] = 5 makes N[z4] 5., not 5). */
 Expr* apply_up_values(Expr* expr) {
-    Expr* r = apply_up_values_core(expr);
+    Expr* r = apply_up_values_core(expr, false);
     if (r && expr->data.function.head->type == EXPR_SYMBOL &&
         expr->data.function.head->data.symbol.name == SYM_N &&
         !(r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&

@@ -34,6 +34,12 @@
 #define ATTR_SEQUENCEHOLD    (1 << 13)
 #define ATTR_CONSTANT        (1 << 14)
 
+/* Opt in on an argument tag, never on the Listable function itself. */
+#define ATTR_UP_BEFORE_THREAD (1u << 16)
+
+#define ATTR_BOOK_RANGES      (1u << 17)
+#define ATTR_UP_FOR_DERIVATIVE (1u << 18)
+
 // Get attributes for a given symbol
 uint32_t get_attributes(const char* symbol_name);
 

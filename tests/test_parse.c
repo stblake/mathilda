@@ -1445,6 +1445,8 @@ void test_named_characters_in_source() {
     assert_parse_eq("a\\[LeftRightArrow]b", "LeftRightArrow[a, b]");
     assert_parse_eq("a\\[Function]b",      "Function[a, b]");
     assert_parse_eq("\\[Del]f",            "Del[f]");
+    assert_parse_eq("\\[Nabla]f",          "Del[f]");
+    assert_parse_eq("Nabla[f]",            "Nabla[f]");
     assert_parse_eq("\\[Sqrt]x",           "Sqrt[x]");
     assert_parse_eq("a\\[Transpose]",      "Transpose[a]");
     assert_parse_eq("x^2\\[Transpose]",    "Power[x, Transpose[2]]");

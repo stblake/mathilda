@@ -504,6 +504,7 @@ set(COMMON_SRC
     ../src/parse.c
     ../src/linear_boxes.c
     ../src/boxes.c
+    ../src/notation.c
     ../src/eval.c
     ../src/eval_fused.c
     ../src/trace.c

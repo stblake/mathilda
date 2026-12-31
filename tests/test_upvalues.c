@@ -2,8 +2,8 @@
  * UpSet (^=), UpSetDelayed (^:=), TagSet (f/:lhs=rhs), TagSetDelayed (f/:lhs:=rhs),
  * TagUnset (f/:lhs=.), UpValues[] reader, the {Up,Down,Own}Values[f]=list setters,
  * Definition[], ?name display, Hold/HoldComplete interaction, scoping, and the
- * efficiency gate counter. Every case mirrors an example from the Wolfram
- * reference the feature was built against.
+ * efficiency gate counter. The opt-in threading attribute is a Mathilda
+ * extension.
  *
  * Each test uses a distinct symbol namespace because the symbol table is global
  * state that persists across the sequential TEST() calls. */
@@ -317,6 +317,23 @@ static void test_upset_atomic_operand_tags(void) {
     assert_eval_eq("Quiet[{fat31[cat31]} ^= {2}]", "{2}", 0);
 }
 
+/* Only a marked operand can consume a List before automatic threading. */
+static void test_before_threading(void) {
+    ev("SetAttributes[threadOp, Listable]");
+    ev("rowTag /: threadOp[rowTag[x_], l_List] := pairTag[x,l]");
+    ev("rowTag /: threadOp[rowTag[x_], n_Integer] := x+n");
+    assert_eval_eq("threadOp[rowTag[3],{1,2}]", "{4, 5}", 0);
+    ev("SetAttributes[rowTag, UpValuesBeforeThreading]");
+    assert_eval_eq("Attributes[rowTag]", "{UpValuesBeforeThreading}", 0);
+    assert_eval_eq("threadOp[rowTag[3],{1,2}]", "pairTag[3, {1, 2}]", 0);
+    assert_eval_eq("threadOp[rowTag[3],4]", "7", 0);
+    assert_eval_eq("threadOp[1,{1,2}]", "{threadOp[1, 1], threadOp[1, 2]}", 0);
+    assert_eval_leak_free("threadOp[rowTag[3],{1,2}]");
+    ev("ClearAttributes[rowTag, UpValuesBeforeThreading]");
+    assert_eval_eq("threadOp[rowTag[3],{1,2}]", "{4, 5}", 0);
+    ev("ClearAll[rowTag, threadOp]");
+}
+
 /* ---- regression: upvalues on an Orderless head see WMA's sorted order ---- */
 static void test_orderless_before_upvalue(void) {
     ev("rga29 /: rga29[x_] + rga29[y_] := rpl29[x, y]");
@@ -550,6 +567,7 @@ int main(void) {
     TEST(test_upset_nosym);
     TEST(test_upset_atomic_operand_tags);
     TEST(test_orderless_before_upvalue);
+    TEST(test_before_threading);
     TEST(test_tagunset_condition_no_corruption);
     TEST(test_downvalue_unset_condition_no_corruption);
     TEST(test_operand_downvalue_masks_upvalue);
