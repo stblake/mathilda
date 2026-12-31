@@ -39,6 +39,18 @@ C_FILES = ["src/calculus/integrate_risch_rde.c", "src/calculus/risch_field_integ
 
 # In-scope branches not implemented yet (site ids of throwUnimplemented).
 BASELINE_M = {
+    # The general engine (algebraic functions at any level; 2026-12-31 plan)
+    "DField:branch",                 # two factors vanish at the sample point: a CAS failure, not a case of the theory
+    "DField:sample",                 # a kernel with no value at the sample point
+    "DField:constants",              # transcendental constants, Root objects -> its Phase 7
+    "DField:degenerate-kernel",      # Log[0]: an undefined integrand
+    "DField:exp-offset",             # E^(w + c), c a transcendental constant -> its Phase 7
+    "DField:log-offset",             # Log[c u], Log[c] a new constant -> its Phase 7
+    "DField:span",                   # Risch`RationalSpan undecided
+    "GeneralLogPart:residue-field",  # splitting field of the residues above degree 24
+    "GeneralLogPart:torsion-algebraic",  # order of a class over an algebraic k -> its Phase 6
+    "GeneralRDE:pld",                # parametric logarithmic derivative over a residue field -> its Phase 6
+    "Oracles:rde",                   # Risch`ParametricRischDE undecided
     "AlgebraicPart:undecided",       # Risch DE undecided -> Phase 2 (C Ch.6-7)
     "BaseAlgebraic:curve-not-reduced",  # constant-field extension -> Phase 4
     "BaseCurve:curve-not-reduced",   # constant-field extension -> Phase 4

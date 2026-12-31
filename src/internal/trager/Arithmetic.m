@@ -78,7 +78,7 @@ afD::usage = "afD[F, B, a] is the derivative d/dx of a: (c_i' + c_i s_i) on the 
 afD[F_Association, B_Association, a_List] := Module[{x = B["x"]},
   If[generalCurveQ[B],
     (* E w_i' = Sum_j Md[[i, j]] w_j *)
-    Return[Table[rc[F, D[a[[j]], x] + Sum[a[[i]] B["Md"][[i, j]], {i, B["m"]}]/B["E"]], {j, B["m"]}], Module]];
+    Return[Table[rc[F, recordD[F, B, a[[j]]] + Sum[a[[i]] B["Md"][[i, j]], {i, B["m"]}]/B["E"]], {j, B["m"]}], Module]];
   Table[rc[F, D[a[[i]], x] + a[[i]] B["s"][[i]]], {i, B["m"]}]];
 
 afFromY::usage = "afFromY[F, B, e, Y] is the element given by the expression e, a polynomial in the symbol Y with coefficients in F(x): on the radical record (degree < m) c_i = d_i Coefficient[e, Y, i]; on a general record e is reduced modulo the curve and mapped through Winv.";

@@ -38,7 +38,7 @@ hermiteReduce[B_Association, f0_List] := Module[
     {V, j} = Last[SortBy[sq, Last]];
     U = rc[baseField[], D0/V^j];
     k = j - 1;
-    Vp = D[V, x];
+    Vp = recordD[F, B, V];
     Acoef = Expand[rc[baseField[], # D0]] & /@ f;
     Bcoef = If[generalCurveQ[B],
       hermiteSolveGeneral[F, B, Acoef, U, V, k, x],
@@ -79,7 +79,7 @@ hermiteSolveGeneral::usage = "hermiteSolveGeneral[F, B, A, U, V, k, x] solves th
     A_j == -k U V' B_j + T Sum_i B_i Md[[i, j]]   (mod V),   T = U V / E,
 for the polynomials B_j of degree < deg V. T may keep a denominator, the part of E not dividing U V, which is prime to V; the system matrix S = -k U V' I + T Md is reduced modulo V and solved by its adjugate and the inverse of its determinant modulo V, which exists for k > 0 ([T] pp.46-47; a non-invertible determinant is an internal error).";
 hermiteSolveGeneral[F_Association, B_Association, A_List, U_, V_, k_Integer, x_Symbol] := Module[
-  {m = B["m"], Vp = D[V, x], T, S, det, eg, inv, adj, modV},
+  {m = B["m"], Vp = recordD[F, B, V], T, S, det, eg, inv, adj, modV},
   modV[r_] := Module[{nd = rcNumDen[F, r], e},
     If[nd[[2]] === 1, kRem[F, nd[[1]], V, x],
       e = kExtGCD[F, kRem[F, nd[[2]], V, x], V, x];

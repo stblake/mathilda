@@ -8401,7 +8401,7 @@ a certificate is one of three kinds, and only the first two are reported:
 
 | Kind | Meaning | Result | Message |
 |---|---|---|---|
-| Incomplete | outside one simple radical extension: nested radicals, several radicals whose Kummer group is not cyclic (`Sqrt[x] + Sqrt[x + 1]`), a general algebraic function (`Root`, `RootSum`) | `{"implementation incomplete", reason}` | `Integrate::incomplete` |
+| Incomplete | outside one simple radical extension, and not decided by the general engine below either (several transcendental constants, a `Root` object) | `{"implementation incomplete", reason}` | `Integrate::incomplete` |
 | Unimplemented | inside it, on a branch of the algorithm not written yet (trigonometric kernels, algebraic or complex constants, a radical in the middle of the tower, ...) | `{"implementation incomplete", reason}` | `Integrate::incomplete` |
 | Decline | a non-elementary function in the input (`Erf`, `Abs`, ...), an approximate number, a resource bound | `{"failed", reason}` | none |
 
@@ -8420,11 +8420,47 @@ the uncertain steps of the C Risch DE, against a ratchet that only moves down.
 
 | Input | Result |
 |---|---|
-| `Integrate[Sqrt[Log[x] + Sqrt[Log[x]]], x]` | unevaluated, `Integrate::incomplete` (nested radicals) |
+| `Integrate[Sqrt[Log[x] + Sqrt[Log[x]]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (general engine) |
+| `Integrate[Sqrt[Log[x] + Sqrt[E + Pi + Log[x]]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::incomplete` (whether `E` and `Pi` are independent is not known) |
 | `Integrate[Sqrt[x] + Sqrt[x + 1], x, Method -> "Bronstein"]` | `(2 x^(3/2) + 2 Sqrt[1 + x] + 2 x Sqrt[1 + x])/3` (Galois components, v0.6645) |
-| `Integrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x, Method -> "Bronstein"]` | unevaluated, `Integrate::incomplete` (several non-elementary support groups) |
+| `Integrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (general engine, on the sum as a whole) |
 | `Integrate[Sin[x] Sqrt[Log[x]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (certified through the trigonometric front end) |
 | `Integrate[Erf[x] Sqrt[Log[x]], x, Method -> "Bronstein"]` | unevaluated, no message |
+
+**Algebraic functions at any level of the tower (the full algorithm).** When the
+single-radical routes report an integrand incomplete, the general engine decides it
+(`src/internal/bronstein/General*.m`; theory: Part G of
+`docs/notes/bronstein_extensions.tex`). It implements Theorems 1 and 2 of Bronstein's
+1990 paper for any algebraic function, on top of a tower, below it, or inside a
+logarithm or an exponential:
+
+- nested radicals and several independent radicals: `Sqrt[Log[x] + Sqrt[Log[x]]]`;
+- radicals inside a kernel: `Log[1 + Sqrt[Log[x]]]`, `E^Sqrt[x + Sqrt[x]]`;
+- general powers: `x^Sqrt[2]`, `x^x`, `Log[1 + x]^Sqrt[x]`;
+- circular and hyperbolic functions and their inverses, through exponentials;
+- constants in Q, radicals of rationals, `I`, and symbolic parameters;
+- transcendental constants: `2^x Sqrt[1 + 2^x]`, `x^Pi`, `Sqrt[Pi + Log[x]]`.
+
+An answer is verified on the surface; `Integrate::nonelem` is a proof. With one constant
+that is provably transcendental (`Pi`, `E`, `Log[2]`, `E^Sqrt[2]`) both verdicts are
+possible. With several (`E` and `Pi`, `Log[2]` and `Log[3]`), or one of another kind
+(`Cosh[1]`), an unknown relation could make a certificate false, so only answers are
+returned. A certificate that depends on the sign of a parameter (`Sqrt[a^2]`) is
+withdrawn. There is no verdict when the order of a divisor class over an algebraic
+coefficient field is needed.
+
+| Input (`Method -> "Bronstein"`) | Result |
+|---|---|
+| `Log[1 + Sqrt[Log[x]]]/x` | `Sqrt[Log[x]] - Log[x]/2 - Log[1 + Sqrt[Log[x]]] + Log[x] Log[1 + Sqrt[Log[x]]]` |
+| `E^x/(4 Sqrt[1 + E^x] Sqrt[1 + Sqrt[1 + E^x]])` | `Sqrt[1 + Sqrt[1 + E^x]]` |
+| `E^Sqrt[x + Sqrt[x]]` | unevaluated, `Integrate::nonelem` |
+| `x Log[1 + Sqrt[Tan[x]]]` | unevaluated, `Integrate::nonelem` |
+
+In the Automatic cascade the engine is a stage of its own (`"BronsteinGeneral"`), after
+the substitution stages and before ParallelMixedTower, for the outermost integral only,
+under `$BronsteinCascadeBudget`; ParallelMixedTower may then offer a smaller answer.
+``Bronstein`$GeneralCurves`` (`Automatic`) set to `True` sends every integrand of the
+method to this engine, and `False` switches it off.
 
 **Symbolic parameters (Phase 4.4 step 5, v0.6578).** `Method -> "Bronstein"` takes
 symbolic parameters with the same semantics as Trager (see `### Integrate\`Trager`):
@@ -8606,7 +8642,7 @@ the transcendental Risch algorithm over the algebraic base `k0 = Q(x)(y)`.
 | `Integrate[Log[x] Sqrt[1 + x^3], x, Method -> "Bronstein"]` | `Integrate::nonelem` |
 | `Integrate[Log[x] Log[x + Sqrt[x^2 + 2]], x, Method -> "Bronstein"]` | closed after Euler's substitution |
 
-**Declined (no verdict):**
+**Declined by this route** (the general engine takes them, see above):
 - nested radicals;
 - two radicands;
 - a monomial above θ that depends on it;
@@ -8953,7 +8989,8 @@ answers.
 integrand with symbolic parameters (free symbols other than x):
 - `{"Trager"}` (the default): the Trager stage, and Trager on the one-radical
   (Kummer) pieces inside `ParallelMixedTower`;
-- `True`: both stages; `{"Bronstein"}`: the Bronstein stage only;
+- `{"Bronstein"}`: the early Bronstein stage; `{"BronsteinGeneral"}`: the later stage of its
+  full algorithm, after the substitution methods; `True`: every stage;
 - `False`: neither, the behaviour before v0.6587.
 
 Answers and certificates are generic in the parameters. An antiderivative holds
@@ -9013,6 +9050,7 @@ numbers. Most are the `Method -> "..."` name of the stage's algorithm.
 | polylog ladders, holonomic, Bessel hypergeometric | `"PolyLogLadder"`, `"Holonomic"`, `"BesselHypergeometric"` |
 | by parts (Log, special functions), exponential rewrite | `"LogByParts"`, `"SpecialByParts"`, `"ExpRewrite"` |
 | Trager on nested radicals | `"TragerNested"` |
+| Bronstein on algebraic functions at any level of the tower | `"BronsteinGeneral"` |
 | ParallelMixedTower (probe or full) | `"ParallelMixedTower"` |
 | Goursat | `"GeneralisedGoursat"` |
 | resumed after an expired budget | `"TragerResumed"`, `"BronsteinResumed"`, `"TragerNestedResumed"`, `"TragerConstantsResumed"` |

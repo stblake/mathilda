@@ -31,7 +31,7 @@
 \newcommand{\lc}{\operatorname{lc}}
 \newcommand{\code}[1]{\texttt{#1}}
 
-\title{Extensions of Bronstein's algorithm for one simple radical\\
+\title{Extensions of Bronstein's algorithm\\
 \large The theory behind Mathilda's Bronstein completion campaign}
 \date{Started 2026-11-14}
 
@@ -49,6 +49,11 @@
 \item[{[R]}] M.~Rosenlicht, \emph{Liouville's theorem on functions with elementary
   integrals}, Pacific J.~Math.\ 24 (1968) 153--161.
 \end{itemize}
+
+The note follows the implementation. Parts~A and~B concern integrands whose
+algebraic part is one simple radical $y^n=a$ over a tower of logarithms and
+exponentials, and Part~T the transcendental case. Part~G treats the full algorithm: an arbitrary algebraic function
+at any level of the tower, including inside a logarithm or an exponential.
 
 Part~A derives results the sources contain. They are written out because the
 implementation depends on their exact form: the off-by-one in
@@ -4233,6 +4238,431 @@ when the tower built without it is dependent and has at least three classes (two
 an exact relation are one class). It is used only when some $h_j$ is not $\pm$ a row $Dm_i$,
 i.e.\ it has a generator the classes lack; otherwise the tower is built as before. f12-elem-7 now has the levels $e^{x/2}$, $e^{x^2}$ and a verified
 antiderivative. Test: \code{test\_campaign\_d5\_exp\_lattice}.
+
+\part*{Part G. The full algorithm: algebraic functions at any level}
+\addcontentsline{toc}{part}{Part G}
+
+Parts A--T treat one simple radical over a tower, or a tower over one radical. This part
+is the theory of the general engine (\code{DField.m}, \code{GeneralCurve.m},
+\code{Places.m}, \code{Oracles.m}, \code{GeneralLogPart.m}, \code{GeneralIntegrate.m}):
+[B] Theorems~1 and~2 for an arbitrary finite algebraic extension at every level.
+[B] proves both; what is written out here is each point where the implementation
+departs from the paper's construction. \emph{Status: written with the code (campaign of
+2026-12-31) and reviewed adversarially on the same day. The review found the constants of
+G1 taken too liberally, Lemma~\ref{lem:G-res0} wrong over $\theta=a$, and a citation in G7
+that did not cover its curves; all three are corrected here. The engine runs in}
+\code{Integrate} \emph{where the single-radical routes give no verdict.}
+
+\section*{G1. Fields, levels and places}
+\label{sec:G1}
+
+\paragraph{Fields.} Every field of the tower is
+$K=\Q(\mathbf a)(x,t_1,\dots,t_r)[\alpha]/(\mu)$, $\mathbf a$ the parameters, with
+$D\alpha=-\mu^D(\alpha)/\mu'(\alpha)$ (\code{brDFAdjoin}). One generator $\alpha$ carries
+the algebraic functions of all levels and the algebraic constants. $x$ is a primitive
+monomial over the constants with $\eta=1$, so the base case needs no separate algorithm.
+
+\paragraph{Constants (\code{brDFClass}).} A certificate needs every algebraic relation
+between the constants of the integrand to hold in the field. The constants taken are the
+rational and Gaussian numbers, radicals of constants (adjoined to $\alpha$), parameters, and
+the number $e$, which is transcendental. Any other constant is refused, also one that is
+transcendental by itself (the next paragraph takes some of them back): with $\cosh1$ and $\sinh1$ as independent symbols,
+$(\cosh^21-\sinh^21-1)\sqrt{x^3+1}=0$ would be certified as not elementary. The test lists
+what is taken, not what is refused.
+
+\paragraph{Transcendental constants (\code{brHideConstants}).} An integrand refused for its constants is
+tried again with every transcendental constant $\kappa_j$ replaced by a new symbol $c_j$ that carries the value
+$\kappa_j$ at the sample point. First the known relations are used: $\log q=\sum n_p\log p$ for
+rational $q>0$, $e^{r}=(e)^r$ for rational $r$, $b^w=e^{w\log b}$, $\log(qu)=\log q+\log u$ and
+$e^{\kappa+w}=e^\kappa e^w$.
+
+\begin{lemma}\label{lem:G-const}
+Let $f$ involve one constant $\kappa$ transcendental over $\Q(\mathbf a)$ and otherwise only constants
+algebraic over $\Q(\mathbf a)$, and let $g$ be $f$ with $c$ for $\kappa$. Then $f$ has an elementary integral if
+and only if $g$ has one.
+\end{lemma}
+\begin{proof}
+$c\mapsto\kappa$ is an isomorphism of $\overline{\Q(\mathbf a)(c)}$ onto $\overline{\Q(\mathbf a)(\kappa)}$, and it extends to an
+isomorphism of differential fields between the towers, because every monomial is adjoined by its
+differential equation and the branches agree at the sample point. Elementary integrability depends on
+the differential field only. No exceptional set occurs, unlike for a parameter.
+\end{proof}
+
+The constants accepted as transcendental are $\pi$ and $e$, and $\log b$ and $e^b$ for $b$ algebraic with $\log b\ne0$, $b\neq0$
+(Hermite--Lindemann), or $b$ algebraic over $\Q(\mathbf a)$. That $\log b$ or $b$ is not zero is seen numerically. With two
+constants left ($e$ and $\pi$, $\log2$ and $\log3$) no theorem gives their independence, and with a constant of another
+kind ($\cosh1$) none is known here; only an answer, checked on the surface, is then
+returned.
+
+\paragraph{Branches.} A radical is an element of a field, so the engine reads one branch of
+the integrand: $\sqrt{(x-3)^2}$ is $x-3$ or $3-x$, decided at the point $x_0=37/17$. An answer
+is checked on the surface afterwards. A certificate holds for the integrand on a region
+around $x_0$ where its branches are analytic. It says nothing about another region where a
+radical of a perfect power changes sign.
+
+\paragraph{Levels.} Let $\theta$ be the top monomial, $k$ the field below it, $n=[K:k(\theta)]$,
+and $\eta=D\theta$ (primitive case) or $\eta=D\theta/\theta$ (exponential case). Take an integer $a$ at
+which the relative curve is unramified and the given elements are regular ($a\neq0$ in the
+exponential case), and $z=1/(\theta-a)$. Then
+\[ Dz=-\eta z^2\quad\text{(primitive)},\qquad Dz=-\eta(az^2+z)\quad\text{(exponential)},\]
+the place $\theta=\infty$ is $z=0$, $\theta=0$ is $z=-1/a$, and $z=\infty$ is the ordinary point
+$\theta=a$. The \emph{special} places are those over $\theta=\infty$ and, for an exponential,
+$\theta=0$. All others are \emph{normal}. $O$ is the integral closure of $k[z]$, with a basis
+$w_i$ normal at $z=\infty$.
+
+\paragraph{Closure (\code{brGClosureElement}).} The elements of $K$ without poles form the algebraic
+closure of $k$ in $K$. If it is larger than $k$, a generator of it is adjoined to $k$. So
+$k$ is assumed algebraically closed in $K$ below, and an element of $K$ without poles lies in $k$.
+Constants of $K$ are algebraic over $k$, hence lie in $k$ (\code{brConstBasis}).
+
+\paragraph{Parameters.} The parameters $\mathbf a$ are constants, algebraically independent over $\Q$, so
+everything in G1--G8 is a statement over the constant field $C'(\mathbf a)$. No step specialises a
+parameter except the torsion test, which Lemma~\ref{lem:G-spec} covers with $\mathbf a$ among the $s_i$. A
+verdict is therefore one for generic $\mathbf a$, with the meaning of E4.4: an antiderivative holds
+outside a proper Zariski-closed set, a certificate outside a countable union of such sets. Two
+restrictions keep the independence true. A transcendental function of the parameters alone
+($\log a$, $a^b$, $e^a$, and $a^x=e^{x\log a}$) is a transcendental constant, taken by
+Lemma~\ref{lem:G-const} when it is the only one: the field would not
+know its relations ($\log a^2=2\log a$). And a radical of a perfect power, $\sqrt{a^2}$, is read on the branch of the
+sample values, all positive. An answer found that way is checked on the surface; a certificate would hold for $a>0$
+only ($(a+\sqrt{a^2})e^{x^2}$ is $0$ for $a<0$), and is withdrawn (\code{brParamBranch}).
+
+\paragraph{Expansions (\code{Places.m}).} At a special place $P$ of ramification index $e$ let
+$\tau^e=1/\theta$ ($\theta=\infty$) or $\tau^e=\theta$ ($\theta=0$), exactly, with coefficients in a finite
+extension $K_P$ of $k$. As $\tau$ is a power of $\theta$, for $c\in K_P$
+\begin{equation}\label{eq:G-der}
+ D(c\,\tau^i)=(c'+i\varepsilon c)\tau^i,\quad \varepsilon=\pm\eta/e\ (\theta=0,\ \infty);\qquad
+ D(c\,\tau^i)=c'\tau^i-\tfrac ie\,\eta\,c\,\tau^{i+e}
+\end{equation}
+in the exponential and the primitive case. $\theta$ is transcendental over $K_P$, which has one
+monomial fewer than $K$. Hence
+\begin{equation}\label{eq:G-mono}
+ \lambda\eta\notin D(K_P)\ (\lambda\neq0\text{ constant, primitive}),\qquad
+ u'+l\varepsilon u=0,\ u\in K_P,\ l\ne0\Rightarrow u=0\ (\text{exponential}):
+\end{equation}
+otherwise $\lambda\theta-w$, respectively $u^e\theta^{\pm l}$, would be constant and $\theta$ algebraic over
+$K_P$. One place is taken per conjugacy class over $k$; $\sum e_Pf_P=n$ is checked.
+
+\section*{G2. Round 2 without residue fields (\code{paramRound2LatticeStep})}
+\label{sec:G2}
+
+Let $F$ be a field of characteristic $0$, $A=F[z]$, $\mathcal O$ an order of rank $n$ over $A$, and
+$q\in A$ squarefree.
+
+\begin{lemma}\label{lem:G-lattice}
+For $T\in A^{r\times c}$ the lattice $\{u\in A^r: uT\equiv0 \bmod q\}$ is spanned by the last
+$r$ columns of the rows of the Hermite form of
+$\bigl(\begin{smallmatrix}T&I_r\\ qI_c&0\end{smallmatrix}\bigr)$ whose first $c$ entries vanish.
+\end{lemma}
+\begin{proof}
+The rows span $\{(uT+qv,\,u)\}$. Those with first block $0$ are the $(0,u)$ with
+$uT\in qA^c$. The first block has rank $c$, so in Hermite form the rows from $c+1$ on
+have first block $0$ and span exactly the vectors of the lattice with that property.
+\end{proof}
+
+\begin{proposition}
+Let $J=\{u\in\mathcal O:\operatorname{Tr}(uw)\equiv0 \bmod q\ \forall w\in\mathcal O\}$ and
+$\mathcal O'=\{x\in K: xJ\subseteq J\}$. Then $J$ is the intersection of the $p$-radicals,
+$p\mid q$, and $\mathcal O'=\mathcal O$ if and only if $\mathcal O$ is maximal at every $p\mid q$.
+\end{proposition}
+\begin{proof}
+$A/q=\prod_{p\mid q}A/p$, so it suffices to treat each $p$. The residue field $A/p$ has characteristic
+$0$, hence is perfect, and the radical of the finite $A/p$-algebra $\mathcal O/p\mathcal O$ is the
+radical of its trace form. The second statement is the criterion of Pohst and Zassenhaus at $p$;
+idealisers commute with localisation.
+\end{proof}
+
+If $J=q\mathcal O$, then $\mathcal O/q\mathcal O$ is reduced and $\mathcal O$ is maximal at $q$.
+Otherwise $\mathcal O'=\frac1q\{u\in\mathcal O:uJ\subseteq qJ\}$ by a second kernel lattice. Every step that
+changes $\mathcal O$ lowers $\deg\operatorname{disc}$ by at least $2$, and $q$ is the product of the primes whose square
+divides the discriminant, so the loop ends at the maximal order. Nothing is factored
+over $F$.
+
+\section*{G3. Residues at normal places}
+\label{sec:G3}
+
+Let $P$ be a normal place of ramification index $e$ over a root of a prime $p$ of $k[z]$; $Dp$ is
+a unit at $P$. If $\operatorname{ord}_P v=\alpha\neq0$ then $\operatorname{ord}_P Dv=\alpha-e$, and if
+$\operatorname{ord}_P v\ge0$ then $\operatorname{ord}_PDv\ge1-e$ ([B] Lemma~1.7). So the
+derivative of a \emph{regular} function may have a pole at a ramified place. After Hermite
+reduction $f=Dh+r$, $r=G/(D_nD_s)$ with $D_n$ squarefree and normal, and
+\[ h_P=\Bigl(\frac{G}{D_s\,DD_n}\Bigr)(P),\qquad r_P=e_P\,h_P \]
+is the residue: $h_P=m/e_P$ for $r=Du/u$, $\operatorname{ord}_Pu=m$.
+
+\begin{lemma}\label{lem:G-res0}
+All residues of $\sum c_ir_i$ at normal places vanish if and only if
+$H=\sum c_iG_i/(D_s\,DD_n)$ satisfies $\operatorname{Tr}(Hw_j)\equiv0\bmod D_n$ for every $j$
+(\code{brGNormalConditions}); these are linear conditions on the constants $c_i$. If $\sum c_i(Dh_i+r_i)=Dv$ with $v\in K$, they
+hold, and $v-\sum c_ih_i$ is regular at every normal place over $\theta\neq a$.
+\end{lemma}
+\begin{proof}
+All residues vanish iff $H$ lies in every $P\mid D_n$, i.e.\ in the radical of $O/D_nO$, which is the radical
+of the trace form as in G2. If $w=v-\sum c_ih_i$ had a pole of order $-\alpha>0$ at a normal place over $\theta\ne a$, $Dw=\sum c_ir_i$
+would have order $\alpha-e<-e$, but $D_n$ is squarefree. So $w$ is regular,
+$\operatorname{ord}_PDw\ge1-e$, and the residue is $0$.
+\end{proof}
+
+The places over $\theta=a$ are excluded because $z=\infty$ there and $D_n$ says nothing about
+it: for $f=D\bigl(\sqrt{x^5+1}/(x-2)\bigr)$, $a=0$, the Hermite part has a pole over $x=0$, where
+$v$ is regular. No residue is lost: $\sum c_ig_i$ is regular over $\theta=a$ and the curve is
+unramified there. Theorem~\ref{thm:G-prim}(1) corrects $h$ over $\theta=a$ by $V$.
+
+The condition ``$\sum c_ir_i$ has no pole at a normal place'', which suffices for $n=1$, is wrong for $n>1$:
+it rejects $D\sqrt{x+\sqrt x}$.
+
+\section*{G4. Primitives in $K$ (\code{brPrimitives})}
+\label{sec:G4}
+
+\paragraph{Problem.} Given $g_1,\dots,g_m\in K$, find a basis over $C_0=\Q(\mathbf a)$ of the
+pairs $(c,v)\in C_0^m\times K$ with $Dv=\sum c_ig_i$. Constants of a larger field $C$ are covered by passing the
+products of the $g_i$ with a $C_0$-basis of $C$, and free constants of $v$ appear as pairs with
+$c=0$. A linear condition over $k$ on $c\in C_0^m$ is a system over $C_0$, by comparing coefficients of
+the monomials in $x,t_1,\dots$ and of the powers of $\alpha$ (\code{brC0Null}; compare [B] Lemma~3.8).
+
+\begin{theorem}\label{thm:G-prim}
+Let $g=\sum c_ig_i=Dh+r$ satisfy Lemma~\ref{lem:G-res0}, $g$ regular at $\theta=a$. Suppose $g=Dv$, $v\in K$. Then:
+\begin{enumerate}
+\item there is $V\in K$ with no pole at a normal place over $\theta\neq a$, with $h+V$ regular over
+$\theta=a$, whose coefficients $V_i$ at every special place $P$ satisfy, by \eqref{eq:G-der},
+\[ V_i'+i\varepsilon V_i=[r]_i\ (i<0),\qquad\text{resp.}\qquad V_i'=[r]_i+\tfrac{i-e}e\,\eta V_{i-e}\ (i<e); \]
+\item every such $V$ differs from $v-h$ by an element of $k$;
+\item $g-D(h+V)$ lies in $k$ and is the derivative of an element of $k$.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+(1) $V=v-h$ works, by Lemma~\ref{lem:G-res0} and the regularity of $v$ at $\theta=a$. (2) Let $W=v-h-V$. It is regular at
+the normal places, including $\theta=a$. At a special place the $W_i$ satisfy the homogeneous equations. In the exponential case
+$W_i=0$ for $i<0$ by \eqref{eq:G-mono}. In the primitive case let $W_j$ be the lowest nonzero
+coefficient and suppose $j<0$. Then $W_j'=0$, and at $i=j+e<e$ we get
+$W_{j+e}'=\frac je\,W_j\,\eta$, a nonzero constant multiple of $\eta$ in $D(K_P)$, against \eqref{eq:G-mono}. So
+$W$ has no poles and lies in $k$ (G1). (3) follows.
+\end{proof}
+
+So the problem reduces to: the same problem over the $K_P$, one coefficient at a time (for an exponential, the
+Risch equation with $f=i\varepsilon$); a linear system over $k$ for $V$ in a finite-dimensional space,
+since the pole orders are bounded by those of $r$ (plus $e$ in the primitive case); and the same problem in $k$. Both recursions remove a
+monomial. In the primitive case $\eta$ is passed along as a further $g_i$ and $\theta$ absorbs its multiple. That only adds
+identities that are checked, so completeness and soundness are unaffected. The orders $0\le i<e$ in (1) cannot be omitted: they are what
+fixes the constants $V_{i-e}$.
+
+\section*{G5. Splitting off the trace}
+\label{sec:G5}
+
+\begin{proposition}\label{prop:G-trace}
+Let $f\in K$, $f_1=\frac1n\operatorname{Tr}_{K/k(\theta)}f$, $f_0=f-f_1$. Then $f$ has an elementary integral
+if and only if $f_0$ and $f_1$ have. If $f_0=Dv+\sum c_i\,Du_i/u_i$ over
+$\overline CK$, then also
+\[ f_0=D\bigl(v-\tfrac1n\operatorname{Tr}v\bigr)+\sum c_i\Bigl(\frac{Du_i}{u_i}-\frac1n\frac{DN(u_i)}{N(u_i)}\Bigr). \]
+\end{proposition}
+\begin{proof}
+$D$ commutes with the trace, and $\operatorname{Tr}(Du/u)=DN(u)/N(u)$. Applying $\frac1n\operatorname{Tr}$ to Liouville's formula for
+$f$ gives one for $f_1$; subtract. The displayed formula is $1-\frac1n\operatorname{Tr}$ applied to the formula
+for $f_0$, where $\operatorname{Tr}f_0=0$.
+\end{proof}
+
+An element of $k$ has zero image under $1-\frac1n\operatorname{Tr}$. Hence nothing from
+$k$ is left over in $f_0$, and [B]'s final integration in $k$ concerns $f_1$ only.
+
+\begin{proposition}\label{prop:G-logunique}
+Suppose $f_0$ is as above and $w_j\in C'K$, $d_j\in C'$ ($C'\supseteq C$ finite) satisfy $\sum d_j\operatorname{div}w_j=\sum_Pr_PP$ with $r_P=\sum c_i\operatorname{ord}_Pu_i$.
+Then the traceless parts of $\sum d_jDw_j/w_j$ and $\sum c_iDu_i/u_i$ are equal.
+\end{proposition}
+\begin{proof}
+Write the difference as $\sum_l\gamma_l\,DW_l/W_l$ with $\gamma_l$ independent over $\Q$ and $W_l$ products of rational powers
+(clear denominators in the $\gamma_l$). The divisor $\sum\gamma_l\operatorname{div}W_l$ is $0$, so every
+$\operatorname{div}W_l=0$, $W_l$ is algebraic over $k$, and its traceless logarithmic derivative vanishes.
+\end{proof}
+
+So once functions with the right residue divisor are found, $f_0$ is elementary if and only if $f_0$ minus the
+traceless part of their logarithmic derivative is a derivative in $K$, which Theorem~\ref{thm:G-prim} decides.
+The sum is invariant under conjugation of the residues, hence it lies in $K$ (\code{brGLogPart} takes the mean over the conjugates).
+
+\section*{G6. Residues at special places}
+\label{sec:G6}
+
+\begin{proposition}[primitive case, \code{brGLogResidue}; {[B]} Def.~2.10, Prop.~2.11]
+If $f_0$ is as in Proposition~\ref{prop:G-trace} and $P$ lies over $\theta=\infty$, then $[f_0]_e+\frac{r_P}e\,\eta\in D(K_P)$,
+and $r_P$ is the only constant with this property.
+\end{proposition}
+\begin{proof}
+By \eqref{eq:G-der} the coefficient of $Dv$ at $\tau^e$ is $v_e'-\frac{0}{e}\eta v_0=v_e'$. Write
+$u=b\,\tau^m(1+\cdots)$. Then $Du/u=b'/b-\frac me\,\eta\tau^e+D\log(1+\cdots)$, and the last term contributes a derivative at
+$\tau^e$, by the same computation. Uniqueness is \eqref{eq:G-mono}.
+\end{proof}
+
+\paragraph{Exponential case (\code{brGExpDifferential}).} [B] Def.~2.21 assumes that $\eta$ is
+no combination of logarithms, and pp.~155--157 treat the exception. We use the second method always. Let
+$\partial$ be the derivation of $K$ over $k$ with $\partial\theta=\theta$, let $f_0-D(h+V)=r_1$ be regular at the special places (Theorem~\ref{thm:G-prim}(1),
+$i<0$), and set $X=\sum c_i\,\partial u_i/u_i$.
+
+\begin{theorem}\label{thm:G-X}
+If $f_0$ is elementary, then $X$ has the following properties, and they determine it up to an additive element of $k$:
+\begin{enumerate}
+\item at a normal place $\operatorname{ord}_PX\ge1-e_P$, or the differential $X\,d\theta/\theta$ has a simple pole with residue $r_P$;
+\item $X$ is regular at the special places, with value $\pm r_P/e_P$ ($+$ at $\theta=0$, $-$ at $\theta=\infty$);
+\item at one special place $P$, for all $l\ge1$, $X_l=\pm\frac le\,U_l$ with $U_l\in K_P$ the unique solution of
+$U_l'+l\varepsilon U_l=[r_1]_l$.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+$X\,d\theta/\theta=\sum c_i\,d_ku_i/u_i$ is a relative logarithmic differential over $k$, which gives (1).
+At a special place $u_i=b_i\tau^{m_i}(1+\cdots)$ with $\partial b_i=0$ and $\partial\tau=\pm\frac1e\tau$, which gives (2).
+For (3) let $\sum c_i\log(1+\cdots)=\sum_{l\ge1}U_l\tau^l$. Then $X_l=\pm\frac leU_l$, and
+$D$ of the series is $\sum(U_l'+l\varepsilon U_l)\tau^l$. On the other hand $v-h-V$ has no poles (as in
+Theorem~\ref{thm:G-prim}), so it is some $w\in \overline Ck$, and $r_1=w'+\sum c_iDu_i/u_i$, where $w'$ and the $b_i'/b_i$ and $m_i\varepsilon$ contribute only at
+$\tau^0$. Uniqueness of $U_l$ is \eqref{eq:G-mono}.
+
+Let $Y$ be the difference of two elements with these properties. $Y$ has order $\ge1-e_P$ at the normal places, is regular at the special ones,
+and $Y_l=0$ for $l\ge1$ at $P$. So $Y-Y_0$, over $k(Y_0)$, vanishes at $P$ to infinite order and is $0$; $Y=Y_0\in k$.
+\end{proof}
+
+The conditions are linear over $k$ on a finite-dimensional space, with (1) again read through the trace form. Condition (3) is
+imposed for $l=1,\dots,N$, $N$ growing until only the constants $k$ remain free. This happens as soon as $N$ exceeds
+the degree $\sum(e_P-1)$ of the possible poles of $Y$. A linear system over $k$ is
+solvable over $k$ iff it is over $\overline k$, so an unsolvable system, or a missing $U_l$, is a certificate. The computed $X$ differs from the true
+one by $\kappa\in \overline Ck$. Subtracting its mean over the fibre $\theta=\infty$ leaves constant values at \emph{all} special
+places if $f_0$ is elementary; a non-constant value is a certificate. The remaining constant changes $\prod u_i^{c_i}$ by
+a power of $\theta$, whose traceless logarithmic derivative is $0$. If $\theta=0$ and $\theta=\infty$ carry one geometric place each
+and no normal residue is nonzero, the residues are $\mp r$ and may be taken $0$ for the same reason.
+
+\section*{G7. Divisors, generators and torsion (\code{brGLogPart}, \code{brGDivisorGenerator})}
+\label{sec:G7}
+
+Let $\beta_j$ be a $\Q$-basis of the span of the $h_P=r_P/e_P$ and $h_P=\sum_jb_{Pj}\beta_j$, $b_{Pj}\in\Z$ after scaling. Then
+$D_j=\sum_Pb_{Pj}e_PP$ satisfies $\sum r_PP=\sum\beta_jD_j$. If $f_0$ is elementary, a multiple of each $D_j$ is principal
+([B] Props.~2.13, 2.24), and $\deg D_j=0$. Independence is over $\Q$, not over $\Q(x,t_1,\dots)$: the residues are written in a
+generator whose coefficients may involve $x$ and the $t_i$, so their coordinates are expanded in the monomials of these variables.
+
+The order of $D_j$ is a question about the Jacobian of the relative curve over the constant extension of $k$. If $k$ is purely
+transcendental over $C'$, the variables $x,t_1,\dots,t_r$ play the role of parameters: the derivation does not enter.
+E4.4d is stated for $y^m=G$; an arbitrary curve needs the following.
+
+\begin{lemma}\label{lem:G-spec}
+Let $L=C'(s_1,\dots,s_q)$ with the $s_i$ algebraically independent, $X$ a smooth projective curve over
+$L$ with the plane model $g(\mathbf s,z,y)=0$, and $D$ a divisor of degree $0$ over $L$. Let
+$\mathbf s_0$ be a point at which $g_0=g(\mathbf s_0,z,y)$ keeps its degrees, is absolutely
+irreducible, and defines a curve $X_0$ of the genus of $X$, and at which the ideals of $D$
+specialise with the degrees of their norms. If $D$ has finite order $N$ in $J(X)$, then $D_0$ has
+order $N$ in $J(X_0)$.
+\end{lemma}
+\begin{proof}
+Specialise one coordinate at a time. A factorisation of an intermediate polynomial would
+specialise to one of $g_0$, so the intermediate polynomials are absolutely irreducible, and the
+genus cannot grow under specialisation (below), so it stays constant. Let therefore
+$\mathcal O$ be a discrete valuation ring with residue characteristic $0$, and $\mathcal X$ the normalisation
+of the projective closure of $g=0$ over $\mathcal O$; it is flat with generic fibre $X$. At the generic
+point of the special fibre the model $g=0$ is already normal, because $g_0$ is irreducible of the
+same degree in $y$. So the special fibre is irreducible and generically reduced, hence
+reduced, as $\mathcal X$ is normal. It is birational to $X_0$. By flatness its arithmetic genus is
+the genus of $X$, and it equals $g(X_0)+\sum\delta_P$ with $\delta_P\ge0$. (This is the claim that the genus cannot
+grow.) Equal genera give $\delta_P=0$, so the fibre is smooth and equals $X_0$.
+
+A divisor of $X$ has a flat closure in $\mathcal X$. Its restriction to $X_0$ is the sum, with
+multiplicities, of the limits of its points. So a residue class $\delta_\alpha$ whose ideal keeps its
+degree specialises to the restriction of its closure, also when two of its unramified places
+merge into one with $e=2$. Finally $\operatorname{Pic}^0_{\mathcal X/\mathcal O}$ is an abelian scheme whose $n$-torsion is finite
+\'etale, so reduction is injective on torsion, as in Lemma~\ref{lem:E44inj}.
+\end{proof}
+
+This is Theorem~T4 of \code{docs/notes/TRAGER\_PARAMETERS.md}; the conditions are tested by
+\code{generalParamPointCtx}. A good specialisation at a rational point gives the only possible
+order $N$; $ND_j$ is then tested exactly. If $k$ has an algebraic generator, only small multiples are tried, for an answer. \emph{There is no
+verdict there yet} (site \code{GeneralLogPart:torsion-algebraic}); it requires the specialisation theorem over an algebraic $k$.
+
+\paragraph{Small multiplicities (\code{brGSplitVectors}).} The degree of a generator of
+$D_j=\sum_Pb_{Pj}e_PP$ grows with the $|b_{Pj}|$. Any decomposition $D_j=\sum_iq_iD_{ji}$ into integral
+divisors of degree $0$ with principal multiples gives the same logarithmic part, by
+Proposition~\ref{prop:G-logunique}. Two are tried: one divisor
+$\sum_{b_P=a}e_PP-\sum_{b_P=-a}e_PP$ for every value $a=|b_P|$, and on genus $0$, where every divisor of
+degree $0$ is principal, one place at a time against a fixed place. If a piece has no
+principal multiple, $D_j$ itself is used, and only $D_j$ gives a verdict. For
+$(1+E)(1+E+E^2)^{3/2}x/E$, $E=e^{x^2}$, the answer falls from 3049 to about 200 leaves.
+
+\paragraph{One function per orbit (\code{brGOrbitLogs}).} The $\Q$-basis needs the splitting field $E$ of the residue polynomial $R$, and functions
+over $E$. When some residue is not in $k$, a smaller form is tried first. For a root $\gamma$ of an irreducible factor $q$ of $R$ over $k$ put
+$\delta_\gamma=\sum_{h_P=\gamma}e_PP$, a divisor over $k(\gamma)$, and let $(z)_0$ be the divisor of zeros of $z$, of degree $n$.
+
+\begin{lemma}\label{lem:G-orbit}
+Let $f_0$ be traceless. Suppose that for every irreducible factor $q$ of $R$ there are $N_q\ge1$ and $u_q\in K(\gamma)$ with
+$\operatorname{div}u_q=N_q\delta_\gamma-\frac{N_q\deg\delta_\gamma}{n}(z)_0$, $q(\gamma)=0$. Then
+$S=\sum_q\sum_{q(\gamma)=0}\frac{\gamma}{N_q}\log u_q(\gamma)$ has at every place the residue $r_P$ of $f_0$.
+\end{lemma}
+\begin{proof}
+The conjugates of $u_q$ have the conjugate divisors, so the divisor attached to $S$ is $\sum_\gamma\gamma\delta_\gamma-\frac1n\bigl(\sum_\gamma\gamma\deg\delta_\gamma\bigr)(z)_0$.
+The first sum is $\sum_Ph_Pe_PP=\sum_Pr_PP$. In the second, $\sum_\gamma\gamma\deg\delta_\gamma=\sum_Pr_P\deg P$, which is a sum over the
+fibres of $\theta$ of the traces of the residues of $f_0$. Each is zero, as $\operatorname{Tr}f_0=0$ (G5).
+\end{proof}
+
+Only $N_q\le n$ with $n\mid N_q\deg\delta_\gamma$ are tried. The hypothesis is sufficient and not necessary: the classes of the single
+$\delta_\gamma$ may have infinite order while the combinations $D_j$ are torsion. A failure is therefore never a verdict, and the $\Q$-basis is
+then used. For $\sqrt{\log x+\sqrt{\log x}}/(x(1+\log x))$ the answer falls from 1399 to 295 leaves.
+
+\section*{G8. The Risch equation over $K$}
+\label{sec:G8}
+
+Given $f,g_1,\dots,g_m\in K$, find a $C_0$-basis of the pairs $(c,v)$ with
+\begin{equation}\label{eq:G-rde} Dv+fv=\sum c_ig_i=:g. \end{equation}
+As in [B] pp.~160--170, the pole orders of $v$ are bounded, and the coefficients of $v$ at a special place satisfy
+equations over $K_P$.
+
+\paragraph{Normal places.} Let $p$ be a prime of $k[z]$, $p^{s}g_i\in O_p$ for all $i$, $s\ge0$. By [B] Prop.~3.3, at a place $P$ over $p$ either
+$\operatorname{ord}_Pv\ge-e_P\max(0,s-1)$, or $\operatorname{ord}_Pf=-e_P$ and $\operatorname{ord}_Pv=-e_Ph_P<0$ with $h_P=(fp/Dp)(P)$.
+
+\begin{lemma}\label{lem:G-eig}
+Let $c\in\Q$, $c\ne0$, with $h_P\ne-c$ at all $P\mid p$ with $\operatorname{ord}_Pf=-e_P$, and $u_c=\dfrac{Dp/p}{f+c\,Dp/p}$. Then $u_c$ is regular
+at the places over $p$, with value $1/c$ where $\operatorname{ord}_Pf>-e_P$, $1/(h_P+c)$ where it is $-e_P$, and $0$ where it
+is smaller.
+\end{lemma}
+\begin{proof}
+$Dp/p$ has order $-e_P$, and $u_c^{-1}=c+f\,p/Dp$, where $fp/Dp$ has a zero, the value $h_P$, or a pole, respectively.
+\end{proof}
+
+The values are the eigenvalues of multiplication by $u_c$ on $O/pO$. So the exceptional $h_P$ are the positive rational numbers
+$1/\lambda-c$, $\lambda\neq0$ a rational eigenvalue, and $v\,p^{N_p}\in O_p$ with
+$N_p=\max(0,s-1,\lceil h_P\rceil)$. No expansion at a normal place is needed.
+
+\paragraph{Special places.} Let $\alpha=\operatorname{ord}_Pv<0$, $\beta=\operatorname{ord}_Pf$, $\gamma=\min_i\operatorname{ord}_Pg_i$ in $\tau$.
+\begin{itemize}
+\item $\beta<0$: $\operatorname{ord}_PDv\ge\alpha>\alpha+\beta$, so $\alpha\ge\gamma-\beta$.
+\item Primitive, $\beta\ge0$: $\alpha\ge\gamma-e$, or $Dv/v+f$ vanishes through $\tau^e$, and then $[f]_e-\frac\alpha e\,\eta\in D(K_P)$ ([B] Prop.~3.5). The
+  only such constant is found by G4.
+\item Exponential, $\beta>0$: $\alpha\ge\gamma$, as $c'+\alpha\varepsilon c\ne0$ for $c\neq0$ by \eqref{eq:G-mono}.
+\item Exponential, $\beta=0$: $\alpha\ge\gamma$, or $[f]_0+\alpha\varepsilon=-c'/c$ for some $c\in K_P^*$ ([B] Prop.~3.4). At most one
+  integer $\alpha$ qualifies, by \eqref{eq:G-mono}.
+\end{itemize}
+The last case is a parametric logarithmic derivative problem over $K_P$ (\code{brGLogDerivativeOrder}). Put $a=[f]_0$. Only a lower bound of
+$\alpha$ is needed, so an integer $\alpha$ may be admitted for which merely a multiple of $a+\alpha\varepsilon$ is a logarithmic derivative.
+
+\begin{lemma}\label{lem:G-pld}
+Let $\alpha\in\Z$, $n\ge1$ and $c\in K_P^*$ with $n(a+\alpha\varepsilon)=-c'/c$. Then
+\begin{enumerate}
+\item $a$ has an elementary integral over $K_P$, and the logarithms that INT returns for it have rational coefficients.
+\item Let $T\in K_P$ be the sum of the derivatives of these logarithms. There are $r_i\in\Q$ with
+  $a-T=-\alpha\varepsilon+\sum_ir_i\eta_i$, the sum over the monomials of $K_P$ other than $x$.
+\item $\alpha$ is determined by (ii).
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+$\varepsilon=\pm\eta/e=D(\pm w/e)$ with $w\in k$, $\theta=e^w$. So $a=D(\mp\alpha w/e)-\frac1nc'/c$ is elementary. At the top level of $K_P$ the residues of $a$ are
+those of $-\frac1nc'/c$, as a derivative has none. They are rational, so the $\Q$-basis is one rational number, and the function $u$ found
+there satisfies $u^N=c^{N'}b$ with integers $N\neq0$, $N'$ and a $b$ without zeros and poles over the normal places, i.e.\ $b$ in the field below times a power of the
+monomial if that is an exponential. The part passed to the next level is therefore again a derivative plus a rational multiple of a
+logarithmic derivative, and induction gives (i). For (ii), $a-T=Dv$ for some $v\in K_P$ by INT, and $Dv+\alpha\varepsilon$ is a derivative and a rational multiple of a
+logarithmic derivative of an element of $K_P$. The structure theorem ([SI] Cor.~9.3.2, valid over an algebraic extension of the tower) puts it in the
+$\Q$-span of the $\eta_i$. If two integers satisfied (ii), $\varepsilon$ would lie in that span, and a power of $\theta$ would be algebraic over $K_P$.
+\end{proof}
+
+So $\alpha$ is found, or shown not to exist, by one call of INT over $K_P$, which has fewer monomials than $K$, and one linear system over
+$\Q$. If $a=-q\varepsilon$ with $q\in\Q$, then $\alpha=q$ without INT. An undecided INT or linear system stays undecided (site \code{GeneralRDE:pld}).
+
+\paragraph{Solution.} The bounds place $v$ in an explicit finite-dimensional $k$-space $\mathcal L$, regular at $\theta=a$ as $f$ and $g$ are. At
+\emph{one} special place the coefficients $v_l$ are determined in increasing order $l$ from \eqref{eq:G-der} and \eqref{eq:G-rde}: by a division
+by $[f]_\beta$ if $\beta<0$, and otherwise by
+\[ v_l'+\bigl([f]_0+l\varepsilon\bigr)v_l=\cdots,\qquad\text{resp.}\qquad v_l'+[f]_0v_l=\cdots, \]
+equations of the same type over $K_P$ whose right-hand sides are linear in the constants and in earlier coefficients. An element of
+$\mathcal L$ is determined by its coefficients of order $\le N$ once $N$ exceeds the degree of its possible poles. Matching gives $v$ linearly in the
+constants, and \eqref{eq:G-rde} itself is then imposed as the last linear system over $C_0$. So every returned pair is a solution, and every
+solution is returned, provided each equation over $K_P$ was solved completely. One place suffices; [B] uses all of them up to order $0$.
 
 \part*{Part C. The gap log: what each extension closes}
 \addcontentsline{toc}{part}{Part C}

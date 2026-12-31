@@ -61,7 +61,7 @@ static const char* const certificates[] = {
 };
 
 static const char* const declines[] = {
-    "Log[x] + Sqrt[Log[x] + Sqrt[Log[x]]]",                                          /* nested */
+    "Log[x] + Sqrt[Log[x] + Sqrt[E + Pi + Log[x]]]",             /* nested, over a transcendental constant */
     NULL
 };
 
@@ -116,7 +116,9 @@ static void test_declines(void) {
         snprintf(buf, sizeof buf, "Quiet[Head[Integrate[%s, x, Method -> \"Bronstein\"]]]", declines[i]);
         BR_EQ(buf, "Integrate");
     }
-    BR_EQ("BronsteinIntegrate[Log[x] + Sqrt[Log[x] + Sqrt[Log[x]]], x]", "{\"implementation incomplete\", \"nested radicals\"}");
+    BR_EQ("BronsteinIntegrate[Log[x] + Sqrt[Log[x] + Sqrt[E + Pi + Log[x]]], x]", "{\"implementation incomplete\", \"nested radicals\"}");
+    /* nested radicals over Q: the general engine */
+    BR_EQ("BronsteinIntegrate[Log[x] + Sqrt[Log[x] + Sqrt[Log[x]]], x][[1]]", "\"not elementary\"");
     /* two monomials over the curve are decided since Phase 5 M1 (BaseTower.m) */
     BR_EQ("BronsteinIntegrate[Log[x] E^(x Sqrt[x^3 + 1]), x]",
           "{\"not elementary\", \"no algebraic part: the limited integration problem has no solution over the tower on the curve (its integrand is not elementary over k1; [SI] Thm 5.8.1)\"}");

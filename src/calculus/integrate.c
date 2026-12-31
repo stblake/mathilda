@@ -3208,7 +3208,7 @@ static Expr* builtin_goursat_eiq(Expr* res) {
 static bool g_cg_params = false;
 
 /* True for the stage when Integrate`$CascadeParameters is True, or a List
- * holding the stage's name ("Trager" / "Bronstein"). */
+ * holding the stage's name ("Trager" / "Bronstein" / "BronsteinGeneral"). */
 static void cg_params_begin(const char* stage) {
     Expr* v = eval_and_free(expr_new_symbol("Integrate`$CascadeParameters"));
     g_cg_params = false;
@@ -3448,6 +3448,53 @@ static bool cascade_gate_trager(const Expr* f, const Expr* x) {
     bool ok = cg_algebraic_only(f, x, &has_rad) && has_rad && !has_nested_x_radical(f, x);
     g_cg_root = false;
     return ok;
+}
+
+/* The general engine's class (cascade_gate_bronstein_general): Plus, Times and
+ * Power of any exponent, Log, the circular and hyperbolic functions and their
+ * inverses (the method rewrites them by TrigToExp), over x, rational and
+ * Gaussian numbers and admitted symbols.  Records a radical of x and a
+ * transcendental kernel of x. */
+static bool cg_general_ok(const Expr* e, const Expr* x, bool* has_x_rad, bool* has_kernel) {
+    static const char* const heads[] = {
+        "Log", "Exp", "Sin", "Cos", "Tan", "Cot", "Sec", "Csc", "Sinh", "Cosh", "Tanh", "Coth",
+        "Sech", "Csch", "ArcSin", "ArcCos", "ArcTan", "ArcCot", "ArcSec", "ArcCsc", "ArcSinh",
+        "ArcCosh", "ArcTanh", "ArcCoth", "ArcSech", "ArcCsch" };
+    if (!e) return false;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return true;
+    if (e->type == EXPR_SYMBOL) return cg_symbol_ok(e, x);
+    if (e->type != EXPR_FUNCTION) return false;
+    if (rt_head_is(e, "Rational")) return true;
+    size_t n = e->data.function.arg_count;
+    if (rt_head_is(e, "Complex"))
+        return n == 2 && cg_rational_number(e->data.function.args[0]) &&
+               cg_rational_number(e->data.function.args[1]);
+    bool known = rt_head_is(e, "Plus") || rt_head_is(e, "Times");
+    if (rt_head_is(e, "Power") && n == 2) {
+        const Expr* b = e->data.function.args[0];
+        const Expr* r = e->data.function.args[1];
+        known = true;
+        if (rt_head_is(r, "Rational")) {
+            if (depends_on_var(b, x)) *has_x_rad = true;
+        } else if (r->type != EXPR_INTEGER && depends_on_var(e, x)) {
+            *has_kernel = true;
+        }
+    }
+    for (size_t k = 0; !known && n == 1 && k < sizeof heads / sizeof heads[0]; k++)
+        if (rt_head_is(e, heads[k])) {
+            known = true;
+            if (depends_on_var(e, x)) *has_kernel = true;
+        }
+    if (!known) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!cg_general_ok(e->data.function.args[i], x, has_x_rad, has_kernel)) return false;
+    return true;
+}
+
+static bool cascade_gate_bronstein_general(const Expr* f, const Expr* x) {
+    bool has_x_rad = false, has_kernel = false;
+    cg_params_begin("BronsteinGeneral");
+    return cg_general_ok(f, x, &has_x_rad, &has_kernel) && has_x_rad && has_kernel;
 }
 
 static bool cascade_gate_bronstein(const Expr* f, const Expr* x) {
@@ -3901,6 +3948,30 @@ static Expr* try_parallelmixedtower_probe(Expr* f, Expr* x, int secs) {
     return r;
 }
 
+/* The verified answer rt, or ParallelMixedTower's when `secs` CPU seconds give
+ * it a verified one with fewer leaves.  Takes rt. */
+static Expr* pmt_smaller_offer(Expr* rt, Expr* f, Expr* x, int secs) {
+    if (pmt_is_rational_structure(f) || pmt_has_foreign_kernel(f, x)) return rt;
+    Expr* call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
+        expr_new_function(expr_new_symbol("Integrate`ParallelMixedTower"),
+                          (Expr*[]){ expr_copy(f), expr_copy(x) }, 2),
+        expr_new_integer(secs),
+        expr_new_symbol(CASCADE_BUDGET_EXPIRED) }, 3);
+    pmt_in_cascade = 1;         /* consumed by builtin_integrate_pmt: backstop budgets */
+    Expr* rp = evaluate(call);
+    pmt_in_cascade = 0;
+    expr_free(call);
+    if (!rp) return rt;
+    if ((rp->type == EXPR_SYMBOL && rp->data.symbol.name == intern_symbol(CASCADE_BUDGET_EXPIRED)) ||
+        pmt_result_declines(rp, f, x) ||
+        leaf_count_internal(rp, true) >= leaf_count_internal(rt, true)) {
+        expr_free(rp);
+        return rt;
+    }
+    expr_free(rt);
+    return rp;
+}
+
 /* Nested radicals: Trager through the shared unnesting pre-pass
  * (src/internal/algebraic/Unnest.m), just before ParallelMixedTower.
  *
@@ -3965,26 +4036,76 @@ static Expr* try_trager_nested(Expr* f, Expr* x, bool* nonelem, bool* expired) {
     }
     if (!rt) return NULL;
 
-    /* ParallelMixedTower's offer, under a short CPU budget */
-    if (pmt_is_rational_structure(f) || pmt_has_foreign_kernel(f, x)) return rt;
-    Expr* call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
-        expr_new_function(expr_new_symbol("Integrate`ParallelMixedTower"),
-                          (Expr*[]){ expr_copy(f), expr_copy(x) }, 2),
-        expr_new_integer(TRAGER_NESTED_PMT_PROBE),
-        expr_new_symbol(CASCADE_BUDGET_EXPIRED) }, 3);
-    pmt_in_cascade = 1;         /* consumed by builtin_integrate_pmt: backstop budgets */
-    Expr* rp = evaluate(call);
-    pmt_in_cascade = 0;
-    expr_free(call);
-    if (!rp) return rt;
-    if ((rp->type == EXPR_SYMBOL && rp->data.symbol.name == intern_symbol(CASCADE_BUDGET_EXPIRED)) ||
-        pmt_result_declines(rp, f, x) ||
-        leaf_count_internal(rp, true) >= leaf_count_internal(rt, true)) {
-        expr_free(rp);
-        return rt;
+    return pmt_smaller_offer(rt, f, x, TRAGER_NESTED_PMT_PROBE);
+}
+
+/* Algebraic functions at any level of the tower: Bronstein's full algorithm
+ * (Theorems 1 and 2 of his 1990 paper; src/internal/bronstein/General*.m),
+ * Block[{Integrate`$BronsteinGeneralStage = True}, Integrate`Bronstein[f, x]].
+ *
+ * The early Bronstein stage runs the single-radical routes only
+ * (brGeneralQ[]): the stages after it close many nested radicals and radicals
+ * inside a kernel by a substitution, in smaller forms (E^Sqrt[x]/Sqrt[1 +
+ * E^Sqrt[x]]: 51 leaves against 309).  What is still open here gets the full
+ * algorithm under $BronsteinCascadeBudget, and ParallelMixedTower a short
+ * budget to offer a smaller answer, as for Trager's nested radicals.  A
+ * certificate sets *nonelem.  An expired budget is a decline: the stages after
+ * it (Goursat, the special functions) still have their turn.  Outermost
+ * Integrate only: Linearity and the by-parts stages integrate many pieces. */
+static Expr* bronstein_general_call(Expr* f, Expr* x) {
+    Expr* inner = expr_new_function(expr_new_symbol("Integrate`Bronstein"),
+        (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
+    Expr* set = expr_new_function(expr_new_symbol(SYM_Set), (Expr*[]){
+        expr_new_symbol("Integrate`$BronsteinGeneralStage"), expr_new_symbol(SYM_True) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Block), (Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ set }, 1), inner }, 2);
+}
+
+/* Leaves above which the general engine's answer counts as large. */
+#define BRONSTEIN_GENERAL_LARGE_LEAVES 200
+
+/* A symbolic parameter (cg_param_symbol) occurs in e. */
+static bool cg_has_parameter(const Expr* e, const Expr* x) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return cg_param_symbol(e, x);
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (cg_has_parameter(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+static Expr* try_bronstein_general(Expr* f, Expr* x, bool* nonelem) {
+    if (!cascade_gate_bronstein_general(f, x)) return NULL;
+    /* With a parameter the engine works over Q(a) and is several times slower:
+     * ParallelMixedTower first, for a few seconds (benchmark 258: nine cases it
+     * answers in 1-3 s took 8-12 s behind the engine).  A large answer still
+     * has the engine's to beat. */
+    if (cg_has_parameter(f, x)) {
+        Expr* rp = try_parallelmixedtower_probe(f, x, TRAGER_NESTED_PMT_PROBE);
+        if (rp) {
+            if (leaf_count_internal(rp, true) <= BRONSTEIN_GENERAL_LARGE_LEAVES) return rp;
+            Expr* rb = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
+                                                cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
+                                                nonelem, NULL);
+            /* a verified answer in hand outranks everything but a smaller one */
+            *nonelem = false;
+            if (!rb) return rp;
+            bool keep = leaf_count_internal(rp, true) <= leaf_count_internal(rb, true);
+            expr_free(keep ? rb : rp);
+            return keep ? rp : rb;
+        }
     }
-    expr_free(rt);
-    return rp;
+    Expr* r = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
+                                       cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
+                                       nonelem, NULL);
+    if (!r) return NULL;
+    /* a large answer is worth a longer search for a smaller one */
+    return pmt_smaller_offer(r, f, x, leaf_count_internal(r, true) > BRONSTEIN_GENERAL_LARGE_LEAVES
+                                          ? PMT_AFTER_NESTED_EXPIRY_PROBE : TRAGER_NESTED_PMT_PROBE);
+}
+
+static Expr* try_bronstein_general_resumed(Expr* f, Expr* x, bool* nonelem) {
+    return run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein", 0, nonelem, NULL);
 }
 
 /* A decision procedure whose budget ran out, resumed with no budget.
@@ -6325,7 +6446,7 @@ typedef enum {
     IP_WEIERSTRASS, IP_DERIVDIVIDES, IP_RISCHTRANS, IP_CRCTABLE, IP_GRTABLE, IP_POLYLOG,
     IP_HOLONOMIC, IP_BESSELHYPER, IP_LOGBYPARTS, IP_TRAGER, IP_BRONSTEIN, IP_PMT,
     IP_GOURSAT, IP_PMS, IP_ROACH, IP_RISCHEARLY, IP_SPECIALBYPARTS, IP_EXPREWRITE, IP_RESUMED,
-    IP_TRAGERNESTED, IP_BERTRAND, IP_GUNTHER, IP_TRAGERCONST,
+    IP_TRAGERNESTED, IP_BRONSTEINGENERAL, IP_BERTRAND, IP_GUNTHER, IP_TRAGERCONST,
     IP_RESUMEDBRONSTEIN, IP_RESUMEDNESTED, IP_RESUMEDCONST,
     IP_ELLIPTICTRIG, IP_SAWTOOTH, IP_GAUSSIAN,
     IP_NSTAGES
@@ -6339,7 +6460,7 @@ static const char* const ip_stage_name[IP_NSTAGES] = {
     "14 CRCTable", "20 GRTable", "14b PolyLogLadder", "14c Holonomic", "14d BesselHypergeometric", "15 LogByParts",
     "08b Trager", "08c Bronstein", "16 ParallelMixedTower", "17 GeneralisedGoursat", "18 ParallelMixedSpecial",
     "19 RoachMeijerG", "08d RischEarly", "15b SpecialByParts", "15c ExpRewrite",
-    "17b Trager resumed", "16a Trager (nested radicals)", "08a Bertrand",
+    "17b Trager resumed", "16a Trager (nested radicals)", "16b Bronstein (general)", "08a Bertrand",
     "08a+ GeneralisedGunther", "18b Trager (algebraic constants)",
     "17c Bronstein resumed", "17d Trager (nested) resumed", "21 Trager (constants) resumed",
     "01c EllipticTrig", "01d InverseTrigSawtooth", "07b Gaussian"
@@ -6359,7 +6480,7 @@ static const char* const ip_stage_public[IP_NSTAGES] = {
     "CRCTable", "GRTable", "PolyLogLadder", "Holonomic", "BesselHypergeometric", "LogByParts",
     "Trager", "Bronstein", "ParallelMixedTower", "GeneralisedGoursat", "ParallelMixedSpecial",
     "Roach", "RischTranscendentalEarly", "SpecialByParts", "ExpRewrite",
-    "TragerResumed", "TragerNested", "Bertrand",
+    "TragerResumed", "TragerNested", "BronsteinGeneral", "Bertrand",
     "GeneralisedGunther", "TragerConstants",
     "BronsteinResumed", "TragerNestedResumed", "TragerConstantsResumed",
     "EllipticTrig", "InverseTrigSawtooth", "Gaussian"
@@ -9395,6 +9516,11 @@ static Expr* builtin_integrate_body(Expr* res) {
             if (!g_integrate_no_special && !cascade_nonelem)
                 IP_STAGE(IP_TRAGERNESTED, try_trager_nested(effective_f, x, &cascade_nonelem,
                                                              &trager_nested_expired));
+            /* Radicals anywhere in a Log/Exp tower that are still open: Bronstein's
+             * full algorithm (try_bronstein_general).  When the early stage's
+             * budget ran out, its resumption below carries the full algorithm. */
+            if (!g_integrate_no_special && !cascade_nonelem && !bronstein_expired && g_integrate_depth == 1)
+                IP_STAGE(IP_BRONSTEINGENERAL, try_bronstein_general(effective_f, x, &cascade_nonelem));
             /* After a decision procedure ran out of its budget (Trager and
              * Bronstein are complete on their class, so it was still on its way
              * to a verdict), ParallelMixedTower gets only PMT_AFTER_EXPIRY_PROBE
@@ -9441,7 +9567,7 @@ static Expr* builtin_integrate_body(Expr* res) {
                     IP_STAGE(IP_RESUMED, try_cascade_resumed("Integrate`Trager", effective_f, x,
                                                              &cascade_nonelem));
                 if (bronstein_expired)
-                    IP_STAGE(IP_RESUMEDBRONSTEIN, try_cascade_resumed("Integrate`Bronstein", effective_f, x,
+                    IP_STAGE(IP_RESUMEDBRONSTEIN, try_bronstein_general_resumed(effective_f, x,
                                                              &cascade_nonelem));
                 if (trager_nested_expired)
                     IP_STAGE(IP_RESUMEDNESTED, try_trager_nested_resumed(effective_f, x, &cascade_nonelem));
@@ -10172,8 +10298,9 @@ void integrate_init(void) {
     symtab_get_def("Integrate`Bronstein")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`Bronstein",
         "Integrate`Bronstein[f, x] integrates f, an elementary function of x built from "
-        "rational operations, logarithms, exponentials and one radical whose radicand "
-        "involves the top transcendental monomial, by Bronstein's algorithm (Bronstein "
+        "rational operations, logarithms, exponentials and algebraic functions at any level "
+        "(nested radicals, several radicals, radicals inside a logarithm or an exponential), "
+        "by Bronstein's algorithm (Bronstein "
         "1990): Hermite reduction at the normal places, reduction at the special places, "
         "residues and the resultant criterion, residue divisors over the coefficient "
         "field Q(x, ...) with torsion orders by specialization, and the algebraic part "
@@ -10181,7 +10308,7 @@ void integrate_init(void) {
         "Trager's algorithm, purely transcendental ones to the transcendental Risch "
         "algorithm. It returns the antiderivative (verified), {\"not elementary\", "
         "reason} -- a proof, also announced as Integrate::nonelem -- {\"implementation "
-        "incomplete\", reason} -- outside one simple radical extension, or a branch not "
+        "incomplete\", reason} -- no verdict: a transcendental constant, or a branch not "
         "implemented yet, announced as Integrate::incomplete -- or {\"failed\", reason} "
         "(a non-elementary input or a resource bound). A symbol other than x (not a System` "
         "constant) is a symbolic parameter, a constant with derivative 0: verdicts are exact "
@@ -10224,9 +10351,9 @@ void integrate_init(void) {
         "Bronstein`ElementaryIntegralQ[f, x] decides whether f has an antiderivative\n"
         "elementary in x by Bronstein's algorithm (Method -> \"Bronstein\"): True if the\n"
         "method exhibits an elementary closed form (verified), False if it proves none\n"
-        "exists (residue and Risch-DE certificates on the Log/Exp tower and its one\n"
-        "radical), or unevaluated, with an ElementaryIntegralQ::undec message, when f is\n"
-        "outside one simple radical extension of the tower or the method has no verdict.\n"
+        "exists (residue and Risch-DE certificates on the tower of logarithms,\n"
+        "exponentials and algebraic functions), or unevaluated, with an\n"
+        "ElementaryIntegralQ::undec message, when the method has no verdict.\n"
         "Other symbols than x are parameters: the verdict is generic over Q(parameters).");
     symtab_add_builtin("Bertrand`ElementaryIntegralQ", builtin_bertrand_eiq);
     symtab_get_def("Bertrand`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
@@ -10310,7 +10437,7 @@ void integrate_init(void) {
         "Integrate`$LastCascadeStage is the name of the stage that closed the last outermost "
         "Automatic Integrate[f, x] (indefinite): a string such as \"BronsteinRational\", "
         "\"DerivativeDivides\", \"RischTranscendental\", \"Bertrand\", \"GeneralisedGunther\", "
-        "\"Trager\", \"TragerNested\", \"Bronstein\", \"ParallelMixedTower\", "
+        "\"Trager\", \"TragerNested\", \"Bronstein\", \"BronsteinGeneral\", \"ParallelMixedTower\", "
         "\"GeneralisedGoursat\", \"ParallelMixedSpecial\" (mostly the Method -> \"...\" name of "
         "the stage's algorithm). When nothing answered and a stage proved the integrand has no "
         "elementary antiderivative it is \"<stage> (certificate)\", e.g. \"Bertrand (certificate)\"; "
@@ -10321,7 +10448,7 @@ void integrate_init(void) {
     symtab_set_docstring("Integrate`$CascadeParameters",
         "Integrate`$CascadeParameters (default {\"Trager\"}) names the stages of the Automatic "
         "Integrate cascade that an integrand with symbolic parameters may reach: a list of stage "
-        "names ({\"Trager\"}, {\"Bronstein\"}, both, or {}), True for both, False for none. "
+        "names (\"Trager\", \"Bronstein\", \"BronsteinGeneral\", ...), True for all, False for none. "
         "\"Trager\" also covers Trager inside ParallelMixedTower's Kummer pieces. A parameter is "
         "a transcendental constant: an antiderivative holds for all values outside a proper "
         "Zariski-closed set, a non-elementary verdict outside a countable set. "
@@ -10439,7 +10566,7 @@ void integrate_init(void) {
         "  \"TragerKauers\"       — Integrate`TragerKauers (the same with Kauers' 2008 Groebner heuristic for the log part)\n"
         "  \"Groebner\"           — Integrate`Groebner (the Groebner decision procedure for the log part on a one-point model: Q-basis\n"
         "                          residue divisors as ideals, two-prime orders, the weighted-order principality test; no fallback)\n"
-        "  \"Bronstein\"          — Integrate`Bronstein (Bronstein 1990: one radical over a Log/Exp tower; decides elementarity)\n"
+        "  \"Bronstein\"          — Integrate`Bronstein (Bronstein 1990: algebraic functions over a Log/Exp tower; decides elementarity)\n"
         "  \"Bertrand\"           — Integrate`Bertrand (Bertrand 1994: hyperelliptic y^2 = f(x), Cantor arithmetic; decides\n"
         "                          elementarity for one square root over Q of genus >= 1; an Automatic stage before Trager)\n"
         "  \"Undefined\"          — Integrate`Undefined (unknown functions u[x], u'[x]; Roach §1.7)\n"

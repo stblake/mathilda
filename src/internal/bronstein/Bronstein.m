@@ -49,14 +49,24 @@
 (*   BaseCurve.m      Shape B, a kernel whose argument contains the radical   *)
 (*   BaseTower.m      Shape B, two monomials over the curve (Phase 5 M1)      *)
 (*   Hypertangent.m   Tan/Tanh as hypertangent monomials (before TrigToExp)   *)
+(*                                                                            *)
+(*   DField.m         algebraic functions at any level: the coefficient field *)
+(*   GeneralCurve.m   one level K = k(th)(y) on the general curve engine      *)
+(*   GeneralHermite.m Hermite reduction at the normal places                  *)
+(*   GeneralResidues.m  R(z) and the resultant criterion (Prop. 2.9)          *)
+(*   Places.m         Puiseux expansions over k at the special places         *)
+(*   Oracles.m        parametric primitives and Risch equations in every field *)
+(*   GeneralRDE.m     Theorem 2: the Risch equation on a general curve        *)
+(*   GeneralLogPart.m  residues at the special places, logarithms, torsion    *)
+(*   GeneralIntegrate.m  Theorem 1: the recursion over the tower              *)
 (* ========================================================================== *)
 
 LoadModule["trager/Trager.m"];
 BeginPackage["Bronstein`", {"Mathilda`"}];
 
-BronsteinIntegrate::usage = "BronsteinIntegrate[f, x] integrates f, an elementary function of x built from rational operations, logarithms, exponentials and ONE radical (n-th root) whose radicand involves the top transcendental monomial (Bronstein 1990). It returns an antiderivative (verified), {\"not elementary\", reason} (a certificate), {\"implementation incomplete\", reason} (outside one simple radical extension, or a branch not implemented yet), or {\"failed\", reason} (a non-elementary input, a resource bound, or an internal error).";
+BronsteinIntegrate::usage = "BronsteinIntegrate[f, x] integrates f, an elementary function of x built from rational operations, logarithms, exponentials and algebraic functions at any level: one simple radical by its own routes, nested radicals, several radicals and radicals inside a logarithm or an exponential by the general engine (Bronstein 1990, Theorems 1 and 2; Bronstein`$GeneralCurves). It returns an antiderivative (verified), {\"not elementary\", reason} (a certificate), {\"implementation incomplete\", reason} (no verdict: a transcendental constant, or a branch not implemented yet), or {\"failed\", reason} (a non-elementary input, a resource bound, or an internal error).";
 
-BronsteinScope::usage = "BronsteinScope[f, x] classifies the integrand f without integrating it: {\"implementation incomplete\", reason} when f is algebraic over an elementary tower but outside one simple radical extension (nested radicals, a non-cyclic radical compositum, a general algebraic function), or when the front end does not yet take an in-scope construct; \"InScope\" when the tower front end accepts f; \"NotApplicable\" when f has a non-elementary function, an approximate number, or no radical at all. The Automatic Integrate cascade asks it when every stage declined, to report Integrate::incomplete.";
+BronsteinScope::usage = "BronsteinScope[f, x] classifies the integrand f without integrating it: {\"implementation incomplete\", reason} when f is algebraic over an elementary tower but outside one simple radical extension (nested radicals, a non-cyclic radical compositum, a general algebraic function), or when the front end does not yet take an in-scope construct; \"InScope\" when the tower front end accepts f; \"NotApplicable\" when f has a non-elementary function, an approximate number, or no radical at all. The general engine may still decide an integrand classified as incomplete. The Automatic Integrate cascade asks it when every stage declined, to report Integrate::incomplete.";
 
 Bronstein`$VerboseLevel::usage = "Bronstein`$VerboseLevel traces Bronstein's algorithm as Integrate[f, x, Method -> \"Bronstein\"], Integrate`Bronstein and the Automatic cascade's Bronstein stage run it. False or 0 (the default): no output. True or 1: each stage with its key results -- the front end (trigonometric rewrite, splits along radicals or reducible logarithms, kernel substitution), the tower (each monomial with its kind and derivation, the radical and the shape), the canonical form over k(theta) and each component's curve Y^m = G with its integral basis, Hermite reduction, the reduction at the special places, the residue polynomial and the resultant criterion, the log part (divisors, principality and torsion through Trager's machinery, indented beneath), the algebraic part and each Risch differential equation (its degree bound and case, printed by the Risch algorithm's trace), the parametric problems, verification, presentation and the answer -- indented by depth, with the CPU seconds of each stage; long values cut to a leaf-count summary. 2: also the intermediate objects, every value in full. A failure prints its class, its reason (a NonElementary certificate) and the stage that threw it. While it is on, every method Bronstein calls inherits its level (the shared trace, MethodVerbose.m): Trager's and the Risch algorithm's sub-stages print indented beneath Bronstein's, under their own names, each line once, without their own flags being set. Output by Print; the answer is the same at every level.";
 If[!ValueQ[Bronstein`$VerboseLevel], Bronstein`$VerboseLevel = False];
@@ -91,6 +101,15 @@ LoadModule["bronstein/BaseAlgebraic.m"];
 LoadModule["bronstein/BaseCurve.m"];
 LoadModule["bronstein/BaseTower.m"];
 LoadModule["bronstein/Hypertangent.m"];
+LoadModule["bronstein/DField.m"];
+LoadModule["bronstein/GeneralCurve.m"];
+LoadModule["bronstein/GeneralHermite.m"];
+LoadModule["bronstein/GeneralResidues.m"];
+LoadModule["bronstein/Places.m"];
+LoadModule["bronstein/Oracles.m"];
+LoadModule["bronstein/GeneralRDE.m"];
+LoadModule["bronstein/GeneralLogPart.m"];
+LoadModule["bronstein/GeneralIntegrate.m"];
 LoadModule["bronstein/Pipeline.m"];
 
 (* -------------------------------------------------------------------------- *)
@@ -109,7 +128,7 @@ LoadModule["bronstein/Pipeline.m"];
 (* helper is br-prefixed for the same reason.                                 *)
 (* -------------------------------------------------------------------------- *)
 Unprotect[Bronstein`ElementaryIntegralQ];
-Bronstein`ElementaryIntegralQ::usage = "Bronstein`ElementaryIntegralQ[f, x] decides whether f has an antiderivative elementary in x by Bronstein's algorithm (Method -> \"Bronstein\"): True when the method exhibits an elementary closed form (verified), False when it proves that none exists (residue and Risch-DE certificates on the Log/Exp tower and its one radical), and unevaluated, with an ElementaryIntegralQ::undec message, when f is outside one simple radical extension of the tower or the method has no verdict. Other symbols than x are parameters: the verdict is generic over Q(parameters).";
+Bronstein`ElementaryIntegralQ::usage = "Bronstein`ElementaryIntegralQ[f, x] decides whether f has an antiderivative elementary in x by Bronstein's algorithm (Method -> \"Bronstein\"): True when the method exhibits an elementary closed form (verified), False when it proves that none exists (residue and Risch-DE certificates on the tower of logarithms, exponentials and algebraic functions), and unevaluated, with an ElementaryIntegralQ::undec message, when the method has no verdict. Other symbols than x are parameters: the verdict is generic over Q(parameters).";
 Bronstein`ElementaryIntegralQ::undec =
   "Cannot decide elementary integrability of `1` with respect to `2` by Bronstein's algorithm: `3`.";
 brEIQVerdict::usage = "brEIQVerdict[f, x] is True (Integrate`Bronstein[f, x] returned an antiderivative), False (it returned a non-elementarity certificate) or None after an ElementaryIntegralQ::undec message (no verdict).";

@@ -7997,6 +7997,17 @@ add_executable(bronstein_shapeb_curve_tests test_bronstein_shapeb_curve.c $<TARG
 target_include_directories(bronstein_shapeb_curve_tests PRIVATE ../src)
 add_test(NAME bronstein_shapeb_curve_tests COMMAND bronstein_shapeb_curve_tests)
 
+# the general engine: algebraic functions at any level of the tower
+add_executable(bronstein_general_field_tests test_bronstein_general_field.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bronstein_general_field_tests PRIVATE ../src)
+add_test(NAME bronstein_general_field_tests COMMAND bronstein_general_field_tests)
+add_executable(bronstein_general_places_tests test_bronstein_general_places.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bronstein_general_places_tests PRIVATE ../src)
+add_test(NAME bronstein_general_places_tests COMMAND bronstein_general_places_tests)
+add_executable(bronstein_general_integrate_tests test_bronstein_general_integrate.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bronstein_general_integrate_tests PRIVATE ../src)
+add_test(NAME bronstein_general_integrate_tests COMMAND bronstein_general_integrate_tests)
+
 add_executable(bronstein_hermite_special_tests test_bronstein_hermite_special.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(bronstein_hermite_special_tests PRIVATE ../src)
 add_test(NAME bronstein_hermite_special_tests COMMAND bronstein_hermite_special_tests)

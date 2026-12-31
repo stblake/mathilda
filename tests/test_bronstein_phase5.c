@@ -181,7 +181,7 @@ static void test_li1(void) {
 
 static void test_rde1(void) {
     /* RDE_1 over k1 = k0(Log[x]) (primitive t1) and over k0(E^(x y)) (exponential t1) */
-    br_run("P1 = brDTLevel[C2x, 1]; t = s2[[1]]; True");
+    br_run("P1 = brDTLevel[C2x, 1]; Global`t = s2[[1]]; True");
     BR_TRUE("C2x[\"kinds\"] === {\"Log\", \"Exp\"}");
     BR_TRUE("brDTDeg[P1, t^2 Y2 + x] === 2 && brDTDeg[P1, 0] === -Infinity");
     BR_THROWS("brDTDeg[P1, 1/t]", "Internal", "brDTNotPolynomial");

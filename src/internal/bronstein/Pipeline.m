@@ -476,6 +476,8 @@ BronsteinIntegrate[f_, x_Symbol] := brVerboseNest["BronsteinIntegrate", brVerbos
      two-elem-6: 48 s for the one tower, 5.5 s for its exact groups).  Only a
      decided split is taken (every group elementary, or exactly one certified:
      linearity); anything else falls through to the tower. *)
+  If[TrueQ[Bronstein`$GeneralCurves],
+    With[{gr = brGeneralRoute[g, x]}, Return[If[gr === None, {"implementation incomplete", "general engine: not decided"}, gr], Module]]];
   With[{ex = brVerboseRoute["split by exact radical sets (brExactSupportSplit)", brExactSupportSplit[g, x]]}, If[ex =!= None, Return[ex, Module]]];
   (* f = h(theta) D theta for ONE kernel theta, h algebraic: Trager in u = theta
      (257 cM: 1-4 s through the tower, FriCAS 0.08 s).  Answers only, verified. *)
@@ -496,14 +498,18 @@ BronsteinIntegrate[f_, x_Symbol] := brVerboseNest["BronsteinIntegrate", brVerbos
   (* several independent square roots: the Galois eigencomponents, each one
      radical (brKummerSplit; C3.2) *)
   If[brFailQ[r] && brFailTag[r] === {"Incomplete", "several radicals generating a non-cyclic Kummer extension (not one simple radical)"},
-    With[{k = brVerboseRoute["Kummer split: Galois eigencomponents (brKummerSplitIntegrate)", brKummerSplitIntegrate[g, x]]}, If[k =!= None && !ListQ[k], Return[k, Module]];
+    With[{k = brVerboseRoute["Kummer split: Galois eigencomponents (brKummerSplitIntegrate)", Block[{Bronstein`$GeneralCurves = False}, brKummerSplitIntegrate[g, x]]]}, If[k =!= None && !ListQ[k], Return[k, Module]];
       If[MatchQ[k, {"not elementary", _}], Return[k, Module]]]];
   (* terms over different radicals: integrated group by group (D1) *)
   If[brFailQ[r] && MemberQ[{"Incomplete", "Unimplemented"}, First[brFailTag[r]]],
-    With[{s = brVerboseRoute["support split: groups of terms by radical (brSupportSplitIntegrate)", brSupportSplitIntegrate[g, x]]},
+    With[{s = brVerboseRoute["support split: groups of terms by radical (brSupportSplitIntegrate)",
+      (* the single-radical routes only: the general engine takes f as a whole below *)
+      Block[{Bronstein`$GeneralCurves = False}, brSupportSplitIntegrate[g, x]]]},
       If[s =!= None && !MatchQ[s, {"implementation incomplete", _}], Return[s, Module]];
       (* a square root outside every kernel: its two Galois components (D2, E8) *)
-      With[{fr = brVerboseRoute["free square root: its two Galois components (brFreeRadicalSplitIntegrate)", brFreeRadicalSplitIntegrate[g, x]]}, If[fr =!= None, Return[fr, Module]]];
+      With[{fr = brVerboseRoute["free square root: its two Galois components (brFreeRadicalSplitIntegrate)", Block[{Bronstein`$GeneralCurves = False}, brFreeRadicalSplitIntegrate[g, x]]]}, If[fr =!= None, Return[fr, Module]]];
+      (* algebraic functions at any level of the tower: [B] Theorems 1 and 2 *)
+      With[{gr = brVerboseRoute["general engine: algebraic functions at any level (brGeneralRoute)", brGeneralRoute[g, x]]}, If[gr =!= None, Return[If[gt =!= f && !ListQ[gr], brTrigPresentation[f, gr, x], gr], Module]]];
       If[s =!= None, Return[s, Module]]]];
   If[brFailQ[r], failToList[r], r]]];
 

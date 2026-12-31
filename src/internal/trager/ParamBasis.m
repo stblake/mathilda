@@ -52,7 +52,7 @@
 tragerOption["ParamIntegralBasis"] = True;
 tragerOption["ParamResidueNorm"] = True;     (* GeneralPipeline.m, generalResidueNorm: the native characteristic polynomial over Q(params)[x] *)
 
-paramIntegralBasisData::usage = "paramIntegralBasisData[g, y, z, F] is the integral basis of the curve g(z, y) = 0 over F = Q(params) (fieldFn, no extension), g monic in y up to a scalar, computed by Round 2 (see ParamBasis.m): {N, D} with N[[i, j]] the coefficient of y^(j-1) in the numerator of the i-th basis element and D the common denominator repeated. Throws a decline when g is not monic in y over F[z] or tragerOption[\"ParamIntegralBasis\"] is False.";
+paramIntegralBasisData::usage = "paramIntegralBasisData[g, y, z, F] is the integral basis of the curve g(z, y) = 0 over F = Q(params) (fieldFn, with or without an algebraic extension), g monic in y up to a scalar, computed by Round 2 (see ParamBasis.m): {N, D} with N[[i, j]] the coefficient of y^(j-1) in the numerator of the i-th basis element and D the common denominator repeated. Throws a decline when g is not monic in y over F[z] or tragerOption[\"ParamIntegralBasis\"] is False.";
 
 paramReduceY::usage = "paramReduceY[F, cl, h, z] reduces the coefficient list cl (in y, constant term first) modulo the monic g = y^n + Sum h[[j+1]] y^j: the n coordinates over F(z), each canonical (rc).";
 paramReduceY[F_Association, cl0_List, h_List, z_Symbol] := Module[{cl = cl0, n = Length[h], top},
@@ -107,7 +107,7 @@ paramQValuation[F_Association, p0_, q_, z_Symbol] := Module[{p = kc[F, p0], v = 
   v];
 
 paramIntegralBasisData[g0_, y_Symbol, z_Symbol, F_Association] := Module[
-  {g, n, lc, h, s, S, disc, primes, M, d, vdisc},
+  {g, n, lc, h, s, S, disc, primes, M, d, vdisc, step},
   If[!TrueQ[tragerOption["ParamIntegralBasis"]],
     throwDecline["integralBasis over Q(parameters) (tragerOption[\"ParamIntegralBasis\"] -> False)"]];
   g = kc[F, Expand[g0]];
@@ -129,8 +129,21 @@ paramIntegralBasisData[g0_, y_Symbol, z_Symbol, F_Association] := Module[
   (* the primes with v_q(disc) >= 2 *)
   disc = Together[Discriminant[g, y]];
   If[disc === 0, throwDecline["integralBasis over Q(parameters): the curve is not separable"]];
-  primes = Select[FactorList[Numerator[disc]], !FreeQ[#[[1]], z] && #[[2]] >= 2 &];
   M = IdentityMatrix[n]; d = 1;
+  (* over an algebraic extension of Q(params): one squarefree q for all the
+     primes at once, the kernels mod q as lattices over F[z] -- nothing is
+     factored over F and no residue field F[t]/(q) is formed (see below) *)
+  If[fieldExtQ[F],
+    disc = kc[F, Numerator[disc]];
+    If[disc === 0, throwDecline["integralBasis over Q(parameters): the curve is not separable"]];
+    While[True,
+      With[{q = paramSquareSupport[F, paramOrderDiscriminant[F, disc, M, d, z], z]},
+        If[kDeg[F, q, z] <= 0, Break[]];
+        step = paramRound2LatticeStep[F, M, d, h, S, q, z]];
+      If[step === None, Break[]];
+      {M, d} = step];
+    Return[{M, ConstantArray[d, n]}, Module]];
+  primes = Select[FactorList[Numerator[disc]], !FreeQ[#[[1]], z] && #[[2]] >= 2 &];
   Do[
     Module[{q = kMonic[F, kc[F, pr[[1]]], z], e = pr[[2]], done = False, it = 0},
       While[!done,
@@ -145,6 +158,68 @@ paramIntegralBasisData[g0_, y_Symbol, z_Symbol, F_Association] := Module[
             {M, d} = res]]]],
     {pr, primes}];
   {M, ConstantArray[d, n]}];
+
+(* -------------------------------------------------------------------------- *)
+(* Round 2 over F = Q(params)(alpha), without residue fields.                 *)
+(*                                                                            *)
+(* Both kernels of a step are lattices {u in A^r : u T = 0 mod q}, A = F[z].   *)
+(* Such a lattice contains q A^r, and it is the last block of the Hermite     *)
+(* form of                                                                    *)
+(*     [ T    I ]                                                             *)
+(*     [ q I  0 ]                                                             *)
+(* (the rows whose first block vanishes), so F[z]-arithmetic suffices and q    *)
+(* may be any SQUAREFREE polynomial: A/(q) is then a product of fields k_p,    *)
+(* p | q, and the q-radical and the idealiser of the q-radical are the        *)
+(* products (Chinese remainders) of those at the p.  The step returns the     *)
+(* order itself iff it is maximal at every p | q.  q is the product of the    *)
+(* primes whose square divides disc(O) = disc(g) (det M)^2 / d^(2 n); each    *)
+(* step that changes the order lowers deg disc(O) by at least 2.              *)
+(* -------------------------------------------------------------------------- *)
+
+paramOrderDiscriminant::usage = "paramOrderDiscriminant[F, disc, M, d, z] is the discriminant disc (det M)^2 / d^(2 n) of the order with basis rows M (upper triangular) over d, disc that of the power basis: a polynomial over F[z].";
+paramOrderDiscriminant[F_Association, disc_, M_List, d_, z_Symbol] :=
+  kExactQuo[F, kc[F, disc Fold[kc[F, #1 #2] &, 1, Diagonal[M]]^2], kc[F, d^(2 Length[M])], z];
+
+paramSquareSupport::usage = "paramSquareSupport[F, p, z] is the monic squarefree product of the irreducible factors of the nonzero polynomial p over F[z] whose square divides p (1 when p is squarefree).";
+paramSquareSupport[F_Association, p_, z_Symbol] := Module[{g = kGCD[F, p, D[p, z], z]},
+  If[kDeg[F, g, z] <= 0, Return[1, Module]];
+  kMonic[F, kExactQuo[F, g, kGCD[F, g, D[g, z], z], z], z]];
+
+paramKernelLattice::usage = "paramKernelLattice[F, T, q, z] is the basis (Hermite form) of the lattice {u : u.T = 0 mod q} over F[z], T an r x c polynomial matrix.";
+paramKernelLattice[F_Association, T0_List, q_, z_Symbol] := Module[{r = Length[T0], c = Length[First[T0]], T, H},
+  T = Map[kRem[F, kc[F, #], q, z] &, T0, {2}];
+  If[AllTrue[Flatten[T], # === 0 &], Return[IdentityMatrix[r], Module]];
+  H = hnfModDet[F, Join[MapThread[Join, {T, IdentityMatrix[r]}],
+    MapThread[Join, {q IdentityMatrix[c], ConstantArray[0, {c, r}]}]], z, kc[F, q^c]];
+  H[[c + 1 ;;, c + 1 ;;]]];
+
+paramRound2LatticeStep::usage = "paramRound2LatticeStep[F, M, d, h, S, q, z] is one Round 2 step at the squarefree q of F[z] on the order with basis rows M over d, by kernel lattices over F[z] (see above): {M', d'} for the idealiser of the q-radical, or None when the order is maximal at every prime of q.";
+paramRound2LatticeStep[F_Association, M_List, d_, h_List, S_List, q_, z_Symbol] := Module[
+  {n = Length[M], T, H, tab, U, Mn, dn, cont},
+  T = Map[rc[F, #/d^2] &, M . S . Transpose[M], {2}];
+  If[!AllTrue[Flatten[T], PolynomialQ[#, z] &], throwInternal["paramIntegralBasisTraceNotIntegral"]];
+  H = paramKernelLattice[F, T, q, z];
+  If[H === kc[F, q] IdentityMatrix[n], Return[None, Module]];
+  tab = Table[paramUpperSolve[F, M, paramReduceY[F, paramPolyTimes[M[[i]], M[[l]]], h, z]]/d, {i, n}, {l, n}];
+  tab = Map[rc[F, #] &, tab, {3}];
+  If[!AllTrue[Flatten[tab], PolynomialQ[#, z] &], throwInternal["paramIntegralBasisNotAnOrder"]];
+  (* (qJ : J): the conditions of one basis element of J at a time, on the
+     lattice U left by the earlier ones *)
+  U = IdentityMatrix[n];
+  Do[
+    With[{Bk = Table[paramUpperSolve[F, H, Sum[H[[k, l]] tab[[i, l]], {l, n}]], {i, n}]},
+      With[{ker = paramKernelLattice[F, U . Bk, q, z]},
+        If[ker =!= IdentityMatrix[n], U = hnfModDet[F, Map[kc[F, #] &, ker . U, {2}], z, kc[F, q^n]]]]],
+    {k, n}];
+  If[U === kc[F, q] IdentityMatrix[n], Return[None, Module]];
+  Mn = Map[kc[F, #] &, U . M, {2}];
+  dn = kc[F, q d];
+  Mn = hnf[F, Mn, z];
+  cont = Fold[kGCD[F, #1, #2, z] &, dn, Select[Flatten[Mn], # =!= 0 &]];
+  If[kDeg[F, cont, z] > 0,
+    Mn = Map[kExactQuo[F, #, cont, z] &, Mn, {2}];
+    dn = kExactQuo[F, dn, cont, z]];
+  {hnf[F, Mn, z], kMonic[F, dn, z]}];
 
 paramTraceRadical::usage = "paramTraceRadical[F, M, d, S, q, z, K, t] is the q-radical q O + (the lifts of the kernel of the trace form mod q) of the order O with basis rows M over d, S the power sums of the curve and K = F[t]/(q(t)): the matrix of its basis in the basis of O (Hermite form), or None when the trace form is nonsingular mod q (the radical is q O).";
 paramTraceRadical[F_Association, M_List, d_, S_List, q_, z_Symbol, K_Association, t_Symbol] := Module[{n = Length[M], T, ker},

@@ -107,7 +107,7 @@ def run_batch(cases, flag, timeout):
     return recs
 
 
-def run_pairs(cases, timeout, jobs, bflag="True", batch=6):
+def run_pairs(cases, timeout, jobs, bflag="True", batch=6, aflag="False"):
     """A and B per batch, back to back in one worker: both arms of a case see the
     same machine load, so a timing difference is the stage's, not the neighbours'."""
     chunks = [cases[i:i + batch] for i in range(0, len(cases), batch)]
@@ -123,7 +123,7 @@ def run_pairs(cases, timeout, jobs, bflag="True", batch=6):
                                 "text": "", "leaf": None}
         return got
     with ThreadPoolExecutor(jobs) as ex:
-        for ga, gb in ex.map(lambda ch: (arm(ch, "False"), arm(ch, bflag)), chunks):
+        for ga, gb in ex.map(lambda ch: (arm(ch, aflag), arm(ch, bflag)), chunks):
             ra.update(ga)
             rb.update(gb)
     return ra, rb
@@ -168,6 +168,10 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="regenerate the parametric corpus")
     ap.add_argument("--b-flag", default="True",
                     help='Integrate`$CascadeParameters in arm B: True, {"Trager"}, {"Bronstein"}')
+    ap.add_argument("--a-flag", default="False", help="Integrate`$CascadeParameters in arm A")
+    ap.add_argument("--kernels", action="store_true", help="only cases with a logarithm or an exponential")
+    ap.add_argument("--ids-from", default=None,
+                    help="only the cases another run (<name>.jsonl) flagged, hard or worse")
     ap.add_argument("--stem", default=None,
                     help="output name: <stem>.jsonl and <STEM>.md (default results/REPORT, rerun/RERUN)")
     ap.add_argument("--rerun", action="store_true",
@@ -187,10 +191,16 @@ def main():
         flagged = {r["id"] for r in map(json.loads, open(os.path.join(BENCH, (args.stem or "results") + ".jsonl")))
                    if r["hard"] or r["worse"]}
         cases = [c for c in cases if c["id"] in flagged]
+    if args.ids_from:
+        flagged = {r["id"] for r in map(json.loads, open(os.path.join(BENCH, args.ids_from + ".jsonl")))
+                   if r["hard"] or r["worse"]}
+        cases = [c for c in cases if c["id"] in flagged]
+    if args.kernels:
+        cases = [c for c in cases if "E^" in c["f"] or "Log[" in c["f"]]
     if args.limit:
         cases = cases[:args.limit]
     print(f"{len(cases)} parametric cases", flush=True)
-    ra, rb = run_pairs(cases, args.timeout, args.jobs, args.b_flag)
+    ra, rb = run_pairs(cases, args.timeout, args.jobs, args.b_flag, aflag=args.a_flag)
     rows, counts = [], {}
     for c in cases:
         va, vb, hard, worse, better = compare(c, ra[c["id"]], rb[c["id"]])
@@ -207,7 +217,7 @@ def main():
     worse = [r for r in rows if r["worse"]]
     better = [r for r in rows if r["better"]]
     lines = ["# 258 — parametric A/B of the Trager and Bronstein cascade stages", "",
-             f"{len(cases)} cases; A = `Integrate`$CascadeParameters = False`, "
+             f"{len(cases)} cases; A = `Integrate`$CascadeParameters = {args.a_flag}`, "
              f"B = `{args.b_flag}`; timeout {args.timeout} s, check at a = {A0}.", "",
              f"- hard failures in B: **{len(hard)}**", f"- B worse than A: **{len(worse)}**",
              f"- B better than A: **{len(better)}**", "", "| A | B | cases |", "|---|---|---|"]

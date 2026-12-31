@@ -93,8 +93,10 @@ static void test_support_split(void) {
     /* every group elementary: the sum, verified */
     BR_TRUE("With[{f = D[Log[x] Log[x + Sqrt[2 + x^2]] + E^x Sqrt[1 + x^3], x]}, With[{F = BronsteinIntegrate[f, x]}, "
             "!ListQ[F] && Abs[N[(D[F, x] - f) /. x -> 13/10, 20]] < 10^-10]]");
-    /* two non-elementary groups: undecided (D2), never a certificate */
-    BR_EQ("BronsteinIntegrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x]",
+    /* two non-elementary groups: undecided by the split (D2), never a certificate;
+     * the general engine takes the sum as a whole */
+    BR_EQ("BronsteinIntegrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x][[1]]", "\"not elementary\"");
+    BR_EQ("Block[{Bronstein`$GeneralCurves = False}, BronsteinIntegrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x]]",
           "{\"implementation incomplete\", \"several non-elementary support groups\"}");
     /* the groups: shared radicals join, at any depth; radical-free terms one group */
     BR_EQ("Length[brSupportGroups[{E^x Sqrt[x], Log[x + Sqrt[x]], Sqrt[1 + x], x, Log[x]}, x]]", "3");
@@ -121,10 +123,10 @@ static void test_support_split(void) {
      * variable) must not leave a held Integrate::nonelem past its Quiet: here f
      * is undecided (two non-elementary groups), so Integrate::nonelem must not
      * fire at all; only Integrate::incomplete does */
-    BR_EQ("Check[Integrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x, Method -> \"Bronstein\"]; \"none\", "
-          "\"nonelem\", {Integrate::nonelem}]", "\"none\"");
-    BR_EQ("Quiet[Check[Integrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x, Method -> \"Bronstein\"]; \"none\", "
-          "\"incomplete\", {Integrate::incomplete}]]", "\"incomplete\"");
+    BR_EQ("Block[{Bronstein`$GeneralCurves = False}, Check[Integrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x, Method -> \"Bronstein\"]; \"none\", "
+          "\"nonelem\", {Integrate::nonelem}]]", "\"none\"");
+    BR_EQ("Block[{Bronstein`$GeneralCurves = False}, Quiet[Check[Integrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x, Method -> \"Bronstein\"]; \"none\", "
+          "\"incomplete\", {Integrate::incomplete}]]]", "\"incomplete\"");
     /* and a certified integrand still names the user's integrand, once */
     BR_EQ("Check[Integrate[Log[x + Sqrt[2 + x^2]]/x, x, Method -> \"Bronstein\"]; \"none\", \"nonelem\", {Integrate::nonelem}]",
           "\"nonelem\"");

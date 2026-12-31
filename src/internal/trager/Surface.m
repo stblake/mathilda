@@ -38,7 +38,12 @@ radicalAtoms[f_, x_Symbol] := Module[{pows, bases, atoms, depth},
   SortBy[atoms, depth[#[[1]]] &]];
 
 surfaceParamSample::usage = "surfaceParamSample[] is the numerical stand-in of the parameters (tragerParams) at which the branch of the radicals is read: {} without parameters. Over Q(params) the curve is the irreducible factor over Q[x, params] of an eliminant, and the principal branch of the radicals, an analytic function of (x, params) on an open set, lies on one factor there; reading it at (x0, p0) for one generic p0 is reading it on that open set (identity theorem). Uniqueness of the vanishing factor at the point is checked as over Q.";
-surfaceParamSample[] := MapIndexed[#1 -> (23 + 6 First[#2])/(7 + 2 First[#2]) &, tragerParams];
+surfaceParamSample[] := With[{ps = MapIndexed[#1 -> (23 + 6 First[#2])/(7 + 2 First[#2]) &, tragerParams]},
+  If[tragerSampleValues === {}, ps,
+    Function[r, With[{v = r[[1]] /. tragerSampleValues}, If[v === r[[1]], r, r[[1]] -> (v /. ps)]]] /@ ps]];
+
+tragerSampleValues::usage = "tragerSampleValues is a list of rules symbol -> exact constant for parameters that stand for a constant (brHideConstants, Bronstein's general engine): their sample value is that constant.";
+tragerSampleValues = {};
 
 atomRules::usage = "atomRules[atoms, ts] is the replacement rules b_i^r -> t_i^(r q_i) taking every radical power of the atoms to integer powers of the symbols ts.";
 atomRules[atoms_List, ts_List] := Table[

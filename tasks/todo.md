@@ -3412,12 +3412,12 @@ Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-*.md. Survey
 Plan and progress log: `src/internal/bronstein/BRONSTEIN_PLAN.md`, section "2026-12-31 — Bronstein's full
 algorithm". Scope (user): algebraic functions at any level, constants incl. symbolic parameters, always in
 the Automatic cascade.
-- [ ] 0 theory note restored; spikes (basis/HNF/generator and Puiseux over k)
-- [ ] 1 differential field + curve layer (DField.m, factorisation over k, Round 2 over Fn+ext, record derivation)
-- [ ] 2 normal places: Hermite + resultant criterion; cascade gate
-- [ ] 3 Puiseux places over k
-- [ ] 4 Theorem 1 over transcendental k
-- [ ] 5 Theorem 2: parametric Risch DE on a general curve
-- [ ] 6 full recursion (mid-tower, radicals in kernels)
+- [x] 0 theory note restored; spikes (basis/HNF/generator and Puiseux over k)
+- [x] 1 differential field + curve layer (DField.m, factorisation over k, Round 2 over Fn+ext, record derivation)
+- [x] 2 normal places: Hermite + resultant criterion; cascade gate
+- [x] 3 Puiseux places over k
+- [x] 4 Theorem 1 over transcendental k
+- [x] 5 Theorem 2: parametric Risch DE on a general curve
+- [x] 6 full recursion (mid-tower, radicals in kernels)
 - [ ] 7 constants: number fields, I, parameters
 - [ ] 8 hardening, benchmarks, book

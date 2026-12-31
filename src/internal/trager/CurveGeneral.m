@@ -134,7 +134,7 @@ generalCurveData[g_, y_Symbol, z_Symbol, F_Association] := Module[{data, n},
      curve's coefficients being polynomials in F["t"] as everywhere here *)
   (* over Q(params) the integral closure by Round 2 (ParamBasis.m): exact,
      certified by construction, no specialisation *)
-  If[F["Type"] === "Fn" && !fieldExtQ[F], Return[paramIntegralBasisData[g, y, z, F], Module]];
+  If[F["Type"] === "Fn", Return[paramIntegralBasisData[g, y, z, F], Module]];
   data = Quiet[Switch[F["Type"],
     "GF", AlgebraicCurve[g, {z, y}]["IntegralBasisData", Modulus -> F["p"]],
     "NF", AlgebraicCurves`IntegralBasisData[g, {z, y}, {F["t"], F["mu"]}],
@@ -147,7 +147,10 @@ generalCurveData[g_, y_Symbol, z_Symbol, F_Association] := Module[{data, n},
 generalCurve::usage = "generalCurve[g, y, z, kinf, F] (F the base field, baseField[] when omitted; fieldGF[p] for the curve reduced mod p, P7b) is the general basis record of the curve g(z, y) = 0 (g a polynomial over Q, irreducible), where y z^(-kinf) is regular at every place over z = infinity and z = infinity is ordinary for it (ordinaryAtInfinityQ), so that z^(-kinf j) y^j is a local integral basis there (kinf = 0 when omitted): an Association with \"Kind\" -> \"General\", \"g\", \"y\", \"x\" (= z), \"m\" (= deg_y g), \"h\" (the monic coefficients), \"W\", \"Winv\", \"tensor\", \"E\", \"Md\", \"delta\", \"genus\" and \"dimL1\". The basis is integral, normal at infinity, and w_0 = 1 when g is absolutely irreducible (dimL1 = 1).";
 generalCurve[g0_, y_Symbol, z_Symbol] := generalCurve[g0, y, z, 0];
 generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer] := generalCurve[g0, y, z, kinf, baseField[]];
-generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
+generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := generalCurve[g0, y, z, kinf, F, None];
+(* der: None for d/dz, or the rules {z -> Dz, v -> Dv, ...} of a derivation of
+   F(z) (recordD): the curve over a differential field, Bronstein's towers *)
+generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association, der_] := Module[
   {g = If[F["Type"] === "GF", gfMod[Expand[g0], F["p"]], Expand[g0]], n, h, N0, D0, L, rows, binf, norm, ks, ord, R, W, Winv,
    tensor, B, E, Md, delta, w0},
   (* the hypothesis at infinity, on the curve of y = Y z^(-kinf) *)
@@ -184,10 +187,11 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
      W^(-1) is not polynomial) the adjugate route below. *)
   Winv = reducedCoordinates[F, R, binf["delta"], z, Table[L UnitVector[n, j], {j, n}]];
   If[Winv =!= None,
-    {Winv, tensor, E, Md} = generalCurveIntegralY[F, g, y, z, n, h, L, R, W, Map[rc[F, #] &, Winv, {2}], delta],
-    {Winv, tensor, E, Md} = generalCurveAdjugate[F, g, y, z, n, h, L, R, W, delta]];
+    {Winv, tensor, E, Md} = generalCurveIntegralY[F, g, y, z, n, h, L, R, W, Map[rc[F, #] &, Winv, {2}], delta, der],
+    {Winv, tensor, E, Md} = generalCurveAdjugate[F, g, y, z, n, h, L, R, W, delta, der]];
   B = <|"Kind" -> "General", "g" -> g, "y" -> y, "x" -> z, "m" -> n, "h" -> h,
         "W" -> W, "Winv" -> Winv, "delta" -> delta, "tensor" -> tensor|>;
+  If[der =!= None, B["Der"] = der];
   If[kDeg[F, kGCD[F, E, D[E, z], z], z] > 0, throwInternal["generalCurveDerivationDenominatorNotSquarefree", <|"E" -> E|>]];
   (* l(0) = d = [K0 : K]; with K0 the exact constant field, Riemann-Roch over K0
      gives l_K(k Z) = n k + d (1 - g) for large k, against n (k + 1) - Sum delta from
@@ -196,14 +200,19 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
     Join[B, <|"E" -> E, "Md" -> Md,
       "genus" -> (Total[delta] - n)/d + 1, "kinf" -> kinf, "dimL1" -> d|>]]];
 
+recordD::usage = "recordD[F, B, e] is the derivative of e, a rational function over F in B[\"x\"] (and possibly B[\"y\"], held constant), for the derivation of the record B: d/dx when B has no key \"Der\", else Sum_v (de/dv) Dv over the rules v -> Dv of B[\"Der\"] (the curve variable, the transcendental symbols of F and its algebraic generator).";
+recordD[F_Association, B_Association, e_] := If[!KeyExistsQ[B, "Der"], D[e, B["x"]],
+  With[{s = Sum[If[FreeQ[e, r[[1]]], 0, D[e, r[[1]]] r[[2]]], {r, B["Der"]}]},
+    If[PolynomialQ[e, B["x"]] && FreeQ[Last /@ B["Der"], Power[b_, _?Negative] /; !FreeQ[b, B["x"]]], kc[F, s], rc[F, s]]]];
+
 generalCurveDerivation::usage = "generalCurveDerivation[F, B, z, n, L, R, Ycoord, dmul] is {E, Md} for the record B (\"W\" = R/L, \"Winv\", \"tensor\" set): E w_i' = Sum_j Md[[i, j]] w_j with E squarefree. Ycoord[[a]] = (dmul/L) y^(a-1) on the basis, polynomial: Winv with dmul = L when y is integral, adj(R) with dmul = det R on the adjugate route.";
 generalCurveDerivation[F_Association, B_Association, z_Symbol, n_Integer, L_, R_List, Ycoord_List, dmul_] := Module[
-  {g = B["g"], y = B["y"], h = B["h"], gy, gz, yp, dy, Py, Lp = D[L, z], Tb, num, den, dens, E, Md},
+  {g = B["g"], y = B["y"], h = B["h"], gy, gz, yp, dy, Py, Lp = recordD[F, B, L], Tb, num, den, dens, E, Md},
   (* y' = -g_z(y) / g_y(y), in the w-coordinates *)
   yp = powerBasisYPrime[F, B, g, y, z, h];
   If[yp === None,
     gy = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, y], y], h]];
-    gz = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, z], y], h]];
+    gz = afFromPowerList[F, B, polyReduceY[F, CoefficientList[recordD[F, B, g], y], h]];
     yp = afScale[F, -1, afDivide[F, B, gz, gy]]];
   (* w_i' = Sum_a (W_ia' y^(a-1) + W_ia (a-1) y^(a-2) y'), formed with explicit
      denominators so that only POLYNOMIAL vectors are multiplied: W = R/L,
@@ -217,7 +226,7 @@ generalCurveDerivation[F_Association, B_Association, z_Symbol, n_Integer, L_, R_
   Py = rc[F, # dy] & /@ yp;          (* rc: dy cancels only mod p over GF(p) *)
   Tb = Table[afTimesPoly[F, B, Ycoord[[b]], Py], {b, n - 1}];
   num = Table[
-    kc[F, #] & /@ (dy Sum[kc[F, D[R[[i, a]], z] L - R[[i, a]] Lp] Ycoord[[a]], {a, n}] +
+    kc[F, #] & /@ (dy Sum[kc[F, recordD[F, B, R[[i, a]]] L - R[[i, a]] Lp] Ycoord[[a]], {a, n}] +
                    L Sum[(a - 1) R[[i, a]] Tb[[a - 1]], {a, 2, n}]),
     {i, n}];
   den = kc[F, L dmul dy];
@@ -249,10 +258,10 @@ powerQuotient[F_Association, B_Association, nl_List, dl_List] := Module[
 
 powerBasisYPrime::usage = "powerBasisYPrime[F, B, g, y, z, h] is y' = -g_z(y)/g_y(y) on the basis of the general record B (powerQuotient), or None.";
 powerBasisYPrime[F_Association, B_Association, g_, y_Symbol, z_Symbol, h_List] :=
-  powerQuotient[F, B, -CoefficientList[D[g, z], y], CoefficientList[D[g, y], y]];
+  powerQuotient[F, B, -CoefficientList[recordD[F, B, g], y], CoefficientList[D[g, y], y]];
 
 generalCurveIntegralY::usage = "generalCurveIntegralY[F, g, y, z, n, h, L, R, W, Winv, delta] is {Winv, tensor, E, Md} of generalCurve when y is integral, so that Winv (the coordinates of the y^j) is polynomial: the structure constants and the derivation from polynomial vectors only (no adjugate, no rational-function normal forms).";
-generalCurveIntegralY[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, L_, R_List, W_List, Winv_List, delta_List] := Module[
+generalCurveIntegralY[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, L_, R_List, W_List, Winv_List, delta_List, der_ : None] := Module[
   {tensor = Table[Null, {n}, {n}], gl = kc[F, #] & /@ CoefficientList[g, y], lcg, pc, e, den2, c, qr, B, E, Md},
   (* structure constants: w_i w_j = R_i R_j / L^2, the power-basis product of
      two POLYNOMIAL rows, pseudo-reduced mod g (lc_y(g)^e R_i R_j = Q g + rem),
@@ -279,17 +288,19 @@ generalCurveIntegralY[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, 
     {i, n}, {j, i, n}]];
   B = <|"Kind" -> "General", "g" -> g, "y" -> y, "x" -> z, "m" -> n, "h" -> h,
         "W" -> W, "Winv" -> Winv, "delta" -> delta, "tensor" -> tensor|>;
+  If[der =!= None, B["Der"] = der];
   {E, Md} = generalCurveDerivation[F, B, z, n, L, R, Winv, L];
   {Winv, tensor, E, Md}];
 
 generalCurveAdjugate::usage = "generalCurveAdjugate[F, g, y, z, n, h, L, R, W, delta] is {Winv, tensor, E, Md} of generalCurve by the adjugate of R (W^(-1) = L adj(R)/det R): the route for a curve on which y is not integral (g not monic in y), where W^(-1) has denominators.";
-generalCurveAdjugate[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, L_, R_List, W_List, delta_List] := Module[
+generalCurveAdjugate[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, L_, R_List, W_List, delta_List, der_ : None] := Module[
   {det, adj, Winv, tensor = Table[Null, {n}, {n}], B, E, Md},
   {det, adj} = polyDetAdjugate[F, R, z];
   If[det === 0, throwInternal["generalCurveSingularBasis"]];
   Winv = Map[rc[F, # L/det] &, adj, {2}];
   B = <|"Kind" -> "General", "g" -> g, "y" -> y, "x" -> z, "m" -> n, "h" -> h,
         "W" -> W, "Winv" -> Winv, "delta" -> delta|>;
+  If[der =!= None, B["Der"] = der];
   (* structure constants: power-basis product, reduced mod g, back to w *)
   Do[
     With[{pc = polyReduceY[F, Table[Sum[W[[i, a + 1]] W[[j, k - a + 1]], {a, Max[0, k - n + 1], Min[k, n - 1]}], {k, 0, 2 n - 2}], h]},

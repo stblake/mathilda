@@ -153,8 +153,8 @@ static void test_bronstein_end_to_end(void) {
         snprintf(buf, sizeof buf, "MatchQ[Quiet[Integrate`Bronstein[%s, x]], {\"not elementary\", _String}]", nonelem[i]);
         BR_TRUE(buf);
     }
-    /* not yet: parameters with Q(i) */
-    BR_TRUE("MatchQ[Quiet[Integrate`Bronstein[Sqrt[Global`a + Log[x]] + I Sqrt[Global`a + Log[x]]/x, x]], {\"implementation incomplete\", _String}]");
+    /* parameters with Q(i): the general engine */
+    BR_TRUE("MatchQ[Quiet[Integrate`Bronstein[Sqrt[Global`a + Log[x]] + I Sqrt[Global`a + Log[x]]/x, x]], {\"not elementary\", _String}]");
 }
 
 int main(void) {

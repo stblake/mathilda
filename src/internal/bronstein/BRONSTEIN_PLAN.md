@@ -2436,3 +2436,11 @@ The simple-radical shapes run first and are untouched. The general engine starts
 
 - **2026-12-31, Phase 0.** Theory sections E1/E2 and the open-lemma list restored (dropped by
   `d2b4da80a`); Lemma E2off restated with its proof; the note builds without undefined references.
+- **2026-12-31, Phases 1-6, first version.** `DField.m`, the general curve, Hermite, residue, place,
+  log-part and algebraic-part files, `GeneralRDE.m` (one parametric Risch equation for every level) and
+  the parametric logarithmic derivative. The engine runs after the single-radical routes of
+  `Method -> "Bronstein"` and as the cascade stage `BronsteinGeneral`. G-mid-1, G-ht-1, G-ht-2 and G-ht-3
+  are closed (examples GE-1 .. GE-8).
+- **Open.** Torsion over an algebraic k (`GeneralLogPart:torsion-algebraic`); transcendental constants;
+  `"Bronstein"` in `Integrate`$CascadeParameters`; answer size (`Sqrt[1 + Sqrt[Sin[x]]]/Cos[x]`: 9287
+  leaves) and speed (`D[Sqrt[1 + Sqrt[Cos[x]]], x]`: 21 s); Part G's adversarial review.

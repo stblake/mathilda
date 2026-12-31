@@ -1,0 +1,158 @@
+/* test_bronstein_general_integrate.c -- Hermite reduction, residues,
+ * logarithms (GeneralHermite.m, GeneralResidues.m, GeneralLogPart.m), the
+ * decision (GeneralIntegrate.m) and its route in Method -> "Bronstein".
+ * Notes G3, G5-G7.
+ */
+#include "bronstein_test_utils.h"
+
+static void setup(void) {
+    br_run("mk[f_] := (brGLevelMemo = <||>; brPlaceMemo = <||>; zT = brDFTower[f, x]; zK = zT[\"K\"]; zL = brGLevel[zK, {zT[\"f\"]}]; zc = brGIn[zL, zT[\"f\"]]);"
+           " tr0[v_] := afMinus[zL[\"F\"], v, rc[zL[\"F\"], brGTraceVec[zL, v]/zL[\"n\"] #] & /@ brGOne[zL]]; zF0 = fieldFn[{x}]; True");
+}
+
+static void test_hermite_residues(void) {
+    br_run("mk[D[Sqrt[Log[x] + Sqrt[Log[x]]]/(Log[x] - 3)^2, x]]; {zh, zr} = brGHermite[zL, zc]; True");
+    BR_TRUE("AllTrue[afMinus[zL[\"F\"], afPlus[zL[\"F\"], brGD[zL, zh], zr], zc], # === 0 &]");
+    BR_TRUE("AllTrue[brFieldSquareFree[zL[\"F\"], First[brGSplitSpecial[zL, First[brGDenominator[zL, zr]]]], zL[\"z\"]], #[[2]] === 1 &]");
+    BR_EQ("brGResidueData[zL, zr][\"R\"]", "1");
+    BR_TRUE("brGCharPoly[zF0, {{0, x}, {1, 0}}, Z] === Z^2 - x");
+    /* Sqrt[L + Sqrt[L]]/(x (1 + L)): residues at L = -1, constants */
+    br_run("mk[Sqrt[Log[x] + Sqrt[Log[x]]]/(x (1 + Log[x]))]; {zh, zr} = brGHermite[zL, zc]; zrd = brGResidueData[zL, zr]; True");
+    BR_TRUE("Exponent[zrd[\"R\"], zrd[\"Z\"]] === 4 && brGResidueCriterion[zL, zrd[\"R\"], zrd[\"Z\"]]");
+    /* [B90] p. 138: z^4 + 4x z^3 + 8x^2 z^2 + 8x^3 z + 5x^4 is not constant */
+    BR_THROWS("brGResidueCriterion[<|\"low\" -> brDFNew[x]|>, Z^4 + 4 x Z^3 + 8 x^2 Z^2 + 8 x^3 Z + 5 x^4, Z]", "NonElementary",
+              "a residue is not constant (Bronstein 1990, Prop. 2.9)");
+}
+
+static void test_log_part(void) {
+    BR_TRUE("brGTraceVec[zL, brGOne[zL]] === zL[\"n\"] && brGTraceVec[zL, tr0[zc]] === 0");
+    BR_TRUE("With[{z = zL[\"z\"]}, brGRadical[zL, Expand[z^2 (z - x)^3]] === z - x]");
+    /* relative elements: Sqrt[x] over Q(x) */
+    br_run("zE = brGConstantRoot[zL, zrd[\"R\"], zrd[\"Z\"]]; zf0 = tr0[zc]; zr0 = brGHermite[zL, zf0][[2]]; zrd0 = brGResidueData[zL, zr0]; zhP = brGSpecialResidues[zL, zf0, zr0, zrd0]; True");
+    BR_TRUE("rc[zE[\"K\"][\"F\"], zrd[\"R\"] /. zrd[\"Z\"] -> zE[\"gen0\"]] === 0 && zE[\"n\"] === 4");
+    BR_TRUE("brGRelTrace[zE, 1] === 4 && Length[brGRelMult[zE, zE[\"gen\"]]] === 4");
+    BR_TRUE("kc[zL[\"F\"], brGRelMinPoly[zE, zE[\"gen0\"], zrd[\"Z\"]] - zrd[\"R\"]] === 0");
+    BR_TRUE("rc[zE[\"K\"][\"F\"], brGRelElement[zE, {0, 1, 0, 0}] - zE[\"gen\"]] === 0");
+    BR_TRUE("rc[zL[\"F\"], brGRelTraceZ[zE, zL[\"z\"]] - 4 zL[\"z\"]] === 0");
+    BR_TRUE("Length[zhP] === Length[brPlaces[zL]] && AllTrue[zhP, brDFConstantQ[brPlaces[zL][[1, \"K\"]], #] &]");
+    BR_TRUE("With[{f = zf0}, brGLogResidue[zL, First[brPlaces[zL]], f] === First[zhP]]");
+    BR_TRUE("With[{v = brGSpecialValues[zL, \"Inf\", {2, 5}]}, (Lookup[brPlaceSeries[zL, #, v, 0], 0, 0] & /@ brPlaces[zL]) === {2, 5}]");
+    /* the logarithmic part: its derivative has the residues of f0 */
+    br_run("zlp = brGLogPart[zL, zrd0, zhP]; zrest = afMinus[zL[\"F\"], zr0, zlp[\"T\"]]; True");
+    BR_EQ("brGResidueData[zL, brGHermite[zL, zrest][[2]]][\"R\"]", "1");
+    BR_TRUE("AllTrue[zlp[\"groups\"], rc[zL[\"F\"], Total[brGLogDerivative[#[[1]], #[[2]], #[[3]]]]] =!= $Failed &]");
+    BR_TRUE("AllTrue[Fold[afPlus[zL[\"F\"], #1, #2] &, -zlp[\"T\"], brGLogDerivative @@@ zlp[\"groups\"]], rc[zL[\"F\"], #] === 0 &]");
+    BR_TRUE("MatchQ[Flatten[brGLogTerms[zL, #[[1]], #[[3]]] & /@ zlp[\"groups\"], 1], {({\"Log\" | \"Sum\", ___}) ..}]");
+    BR_TRUE("ListQ[brGOrbitLogs[zL, zrd0[\"h\"], zrd0[\"Dn\"], zrd0[\"R\"], zrd0[\"Z\"], 1]] || brGOrbitLogs[zL, zrd0[\"h\"], zrd0[\"Dn\"], zrd0[\"R\"], zrd0[\"Z\"], 1] === None");
+    /* splitting field, ideal, generator of the divisor of one residue */
+    br_run("mk[D[Log[Log[x] + Sqrt[Log[x]^2 + x]], x]]; zf0 = tr0[zc]; zr0 = brGHermite[zL, zf0][[2]]; zrd0 = brGResidueData[zL, zr0]; zhP = brGSpecialResidues[zL, zf0, zr0, zrd0]; True");
+    BR_TRUE("Sort[zhP] === {-1, 1}");
+    br_run("zE = brGConstantSplitting[zL, (zZ - 1) (zZ + 1), zZ]; zBE = brGRecordOver[zL, zE]; zH = brGSpecialValues[zL, \"Inf\", zhP]; True");
+    BR_TRUE("zE[\"n\"] === 1 && Sort[zE[\"roots\"]] === {-1, 1}");
+    BR_EQ("idealNormDegree[zL[\"F\"], zBE, brGResidueIdeal[zE, zBE, zH, zL[\"z\"], 1, 1]]", "1");
+    BR_TRUE("With[{d = <|\"H\" -> zH, \"Dn\" -> zL[\"z\"], \"R\" -> zZ^2 - 1, \"Z\" -> zZ, \"deltas\" -> (brGResidueIdeal[zE, zBE, zH, zL[\"z\"], #, 1] & /@ zE[\"roots\"])|>},"
+            " With[{r = brGDivisorGenerator[zL, zE, zBE, d, zE[\"roots\"]]}, r[[1]] === 1 && AnyTrue[r[[2]], # =!= 0 &]]]");
+    BR_TRUE("With[{d = <|\"H\" -> zH, \"Dn\" -> zL[\"z\"], \"R\" -> zZ^2 - 1, \"Z\" -> zZ, \"deltas\" -> (brGResidueIdeal[zE, zBE, zH, zL[\"z\"], #, 1] & /@ zE[\"roots\"])|>},"
+            " With[{r = brGSplitGenerators[zL, zE, zBE, d, 5 zE[\"roots\"]]}, Length[r] === 1 && r[[1, 1]] === 5 &&"
+            " r[[1, 2]] === brGDivisorGenerator[zL, zE, zBE, d, zE[\"roots\"]][[2]]]]");
+    BR_THROWS("brGConstantSplitting[zL, zZ^5 - zZ - 1, zZ]", "Unimplemented", "the field of all residues is too large");
+    /* an exponential whose exponent is a logarithm's multiple by a constant, [B90] pp. 155-157 */
+    br_run("mk[D[Log[E^x + Sqrt[E^(2 x) + x]], x]]; zf0 = tr0[zc]; zr0 = brGHermite[zL, zf0][[2]]; zrd0 = brGResidueData[zL, zr0]; True");
+    BR_TRUE("Length[brGExpDifferential[zL, zr0, zrd0]] === zL[\"n\"]");
+    BR_TRUE("Length[brGSpecialResidues[zL, zf0, zr0, zrd0]] === Length[brPlaces[zL]]");
+}
+
+static void test_general_integrate(void) {
+    br_run("chk[f_] := Module[{F = brCatch[brGeneralIntegrate[f, x]]}, If[brFailQ[F], F, TrueQ[PossibleZeroQ[D[F, x] - f]] || F]]; True");
+    const char* gs[] = { "Log[x]/x", "1/(x^2 + 2)", "E^x/(E^(2 x) + 3)", "Log[1 + Sqrt[Log[x]]]/x", "Sqrt[1 + Sqrt[1 + E^x]]",
+        "D[Sqrt[x + Sqrt[1 + x]] Log[x], x]", "D[E^Sqrt[x + Sqrt[x]] Sqrt[x], x]", "D[Log[Log[x] + Sqrt[Log[x]^2 + x]], x]",
+        "D[I Log[E^x + Sqrt[E^(2 x) - 1]], x]", "D[x^Sqrt[2] Sqrt[1 + x^Sqrt[2]], x]" };
+    const char* ns[] = { "Log[x]/(x + 1)", "E^(x^2)", "Sqrt[x + Log[x]]/x", "E^Sqrt[x + Sqrt[x]]", "x^x", "1/(x Sqrt[1 + Log[x]^3])", "E^x/Sqrt[1 + E^(3 x)]" };
+    char b[256];
+    for (size_t i = 0; i < sizeof gs / sizeof *gs; i++) { snprintf(b, sizeof b, "chk[%s]", gs[i]); BR_TRUE(b); }
+    for (size_t i = 0; i < sizeof ns / sizeof *ns; i++) { snprintf(b, sizeof b, "First[brFailTag[chk[%s]]]", ns[i]); BR_EQ(b, "\"NonElementary\""); }
+    /* the pieces */
+    br_run("mk[Log[x]/x]; True");
+    BR_TRUE("MatchQ[brGRun[brGInt[zK, zT[\"f\"]]], {{{\"Alg\", _} ..}, 0, True}]");
+    BR_TRUE("MatchQ[brGRun[brGIntRational[zL, zc]], {{{\"Alg\", _} ..}, 0, True}]");
+    BR_EQ("brGRationalField[zL][\"vars\"] === zK[\"vars\"]", "True");
+    br_run("mk[D[Sqrt[1 + Sqrt[Log[x]]], x]]; True");
+    BR_TRUE("MatchQ[brGRun[brGIntAlgebraic[zL, zc]], {{{\"Alg\", _} ..}, 0, True}]");
+    /* T is the derivative of the logarithmic part, and the flag its rationality */
+    br_run("lgT[f_, g_] := brGRun[Module[{T = brDFTower[f, x], r}, r = brGInt[T[\"K\"], T[\"f\"]]; {PossibleZeroQ[brDFSurface[T[\"K\"], r[[2]]] - g], r[[3]]}]]; True");
+    BR_EQ("lgT[2/x + 1, 2/x]", "{True, True}");
+    BR_EQ("lgT[D[Log[Log[x] + Sqrt[Log[x]^2 + x]] + Sqrt[Log[x]^2 + x], x], D[Log[Log[x] + Sqrt[Log[x]^2 + x]], x]]", "{True, True}");
+    BR_EQ("lgT[1/(x^2 - 2), 1/(x^2 - 2)]", "{True, False}");
+    BR_EQ("brGDropConstants[x^2 + 3 + a, x]", "x^2");
+    BR_EQ("brGDropConstants[7, x]", "0");
+    BR_EQ("brGExpression[{{\"Alg\", x + 1}, {\"Log\", 2, x + 3}}, x]", "x + 2 Log[3 + x]");
+    BR_TRUE("LeafCount[brGPresent[1/x, Log[x], x]] <= LeafCount[Log[x]]");
+}
+
+/* Method -> "Bronstein" reaches the engine where the single-radical routes stop. */
+static void test_route(void) {
+    BR_ANTIDERIV("E^x/(4 Sqrt[1 + E^x] Sqrt[1 + Sqrt[1 + E^x]])", "Bronstein");
+    BR_ANTIDERIV("Log[1 + Sqrt[Log[x]]]/x", "Bronstein");
+    BR_ANTIDERIV("D[Sqrt[Log[x] + Sqrt[a + Log[x]]], x]", "Bronstein");
+    BR_TRUE("MatchQ[brGeneralRoute[E^Sqrt[x + Sqrt[x]], x], {\"not elementary\", _}]");
+    BR_TRUE("Block[{Bronstein`$GeneralCurves = False}, brGeneralRoute[E^Sqrt[x + Sqrt[x]], x] === None]");
+    /* the Automatic cascade: its own stage, after the substitution stages */
+    BR_EQ("Integrate[x Log[1 + Sqrt[Tan[x]]], x]; Integrate`$LastCascadeStage", "\"BronsteinGeneral (certificate)\"");
+    BR_TRUE("With[{F = Integrate[E^Sqrt[x]/Sqrt[1 + E^Sqrt[x]], x]}, FreeQ[F, Integrate] && LeafCount[F] < 100]");
+    BR_FALSE("Block[{Integrate`$BronsteinGeneralStage = False, Bronstein`$GeneralCurves = False}, brGeneralQ[]]");
+    BR_TRUE("brGeneralQ[] && Block[{Bronstein`$GeneralCurves = True}, brGeneralQ[]]");
+    /* constants with a relation: no certificate (review of Part G, finding 1) */
+    BR_EQ("brGeneralRoute[(GoldenRatio^2 - GoldenRatio - 1) E^(x^2) + 1, x]", "x");
+    BR_EQ("brGeneralRoute[(2 GoldenRatio - 1 - Sqrt[5]) E^(x^2)/x + 1/x, x]", "Log[x]");
+    BR_EQ("brGeneralRoute[(Cosh[1]^2 - Sinh[1]^2 - 1) Sqrt[x^3 + 1], x]", "None");
+    BR_EQ("brGeneralRoute[(Cos[1]^2 + Sin[1]^2 - 1) E^(x^2) + 1, x]", "None");
+    /* parameters with the names of the engine's own variables */
+    BR_TRUE("Block[{Bronstein`$GeneralCurves = True}, Integrate`Bronstein[D[Global`x E^(Global`a Global`x) Sqrt[Global`x + Global`a], Global`x], Global`x]] ==="
+            " Global`x E^(Global`a Global`x) Sqrt[Global`x + Global`a]");
+    BR_TRUE("Block[{Bronstein`$GeneralCurves = True}, Integrate`Bronstein[D[Sqrt[Global`t + Sqrt[E^Global`x + Global`z]], Global`x], Global`x]] ==="
+            " Sqrt[Global`t + Sqrt[E^Global`x + Global`z]]");
+    /* a certificate that depends on the sign of a parameter is withdrawn, an answer kept */
+    BR_EQ("brGeneralRoute[(zb + Sqrt[zb^2]) E^(x^2) + 1, x]", "None");
+    BR_EQ("brGeneralRoute[(zb - zd + Sqrt[zb^2 - 2 zb zd + zd^2]) E^(x^2), x]", "None");
+    BR_EQ("Block[{brParamBranch = False, tragerParams = {zb}}, brDFTower[#, x]; brParamBranch] & /@ {Sqrt[zb^2] x, Sqrt[zb x] Sqrt[zb] Sqrt[x], Sqrt[zb + x], Sqrt[x^2] x}",
+          "{True, True, False, False}");
+    BR_EQ("First[brGeneralRoute[E^Sqrt[x^3 + zb], x]]", "\"not elementary\"");
+    BR_EQ("{brGeneralRoute[zb^x, x], brGeneralRoute[(Log[zb x] - Log[x] - Log[zb]) E^(x^2), x]}", "{zb^x/Log[zb], None}");
+    BR_EQ("brGeneralRoute[x^zb, x]", "x^(1 + zb)/(1 + zb)");
+    /* transcendental constants (note, G1): exactly one provable one acts as a parameter */
+    BR_EQ("With[{h = brHideConstants[E^(x + 1/2) + E, x]}, {h[[1]] /. h[[2, 1, 1]] -> zq, h[[2, 1, 2]], h[[3]]}]", "{E^x Sqrt[zq] + zq, E, True}");
+    BR_EQ("Last[brHideConstants[#, x]] & /@ {Pi x, 2^x, x^Pi, E^(x + Sqrt[2]), 6^x, Cosh[1] x, Pi + E, 2^x + Pi, 2^Sqrt[2] x}",
+          "{True, True, True, True, False, False, False, False, False}");
+    BR_EQ("With[{h = brHideConstants[Log[12 x], x]}, h[[1]] /. h[[2]]]", "2 Log[2] + Log[3] + Log[x]");
+    BR_EQ("brGeneralRoute[2^x, x]", "2^x/Log[2]");
+    BR_EQ("brGeneralRoute[D[x^Pi Sqrt[1 + x^Pi], x], x]", "x^Pi Sqrt[1 + x^Pi]");
+    BR_EQ("brGeneralRoute[D[Sqrt[Log[x] + Sqrt[Pi + Log[x]]], x], x]", "Sqrt[Log[x] + Sqrt[Pi + Log[x]]]");
+    BR_EQ("brGeneralRoute[D[E^(x + 1/2) Sqrt[1 + E^x], x], x]", "E^(1/2 + x) Sqrt[1 + E^x]");
+    BR_EQ("First[brGeneralRoute[#, x]] & /@ {Pi E^Sqrt[x + Sqrt[x]], 2^x E^(x^2), Sqrt[Log[x] + Sqrt[Pi + Log[x]]]}",
+          "{\"not elementary\", \"not elementary\", \"not elementary\"}");
+    BR_EQ("brGeneralRoute[(Log[6] - Log[2] - Log[3]) E^(x^2) + 1, x]", "x");
+    BR_EQ("brGeneralRoute[#, x] & /@ {(E - Pi) E^(x^2), (Cosh[1]^2 - Sinh[1]^2 - 1) Sqrt[x^3 + 1], (Log[zb^2] - 2 Log[zb]) E^(x^2)}", "{None, None, None}");
+    BR_EQ("brFailTag[brGeneralTry[(E - Pi) E^(x^2), x, {}, True]]", "{\"Unimplemented\", \"a constant outside the algebraic numbers, or a Root object, in the integrand\"}");
+    BR_EQ("Block[{tragerParams = {zq, zb}, tragerSampleValues = {zq -> Pi}}, surfaceParamSample[]]", "{zq -> Pi, zb -> 35/11}");
+    /* small multiplicities: one logarithm for every place against a pivot on genus 0 */
+    BR_EQ("brGSplitVectors[{80, -81, 1}, {1, 1, 1}, 0]", "{{80, {1, -1, 0}}, {1, {0, -1, 1}}}");
+    BR_EQ("brGSplitVectors[{80, -81, 1}, {1, 1, 1}, 1]", "{{1, {80, -81, 1}}}");
+    BR_EQ("brGSplitVectors[{3, -3, 7, -7}, {1, 1, 2, 2}, 1]", "{{3, {1, -1, 0, 0}}, {7, {0, 0, 1, -1}}}");
+    BR_TRUE("Module[{c = {4, -3, 1}, d = {1, 2, 2}, v}, v = brGSplitVectors[c, d, 0]; Total[#[[1]] #[[2]] & /@ v] === c && AllTrue[v, #[[2]] . d === 0 &]]");
+    BR_EQ("brGSplitVectors[{1, -1}, {1, 1}, 2]", "{{1, {1, -1}}}");
+    BR_TRUE("With[{f = ((1 + E^x^2) (1 + E^x^2 + E^(2 x^2))^(3/2) x)/E^x^2}, With[{F = brGeneralIntegrate[f, x]}, LeafCount[F] < 400 && PossibleZeroQ[D[F, x] - f]]]");
+    /* the engine alone agrees with the single-radical routes */
+    BR_TRUE("Block[{Bronstein`$GeneralCurves = True}, MatchQ[Bronstein`BronsteinIntegrate[Sqrt[x + Log[x]]/x, x], {\"not elementary\", _}]]");
+    BR_TRUE("Block[{Bronstein`$GeneralCurves = True}, With[{f = D[Log[x] Sqrt[x + Log[x]], x]}, PossibleZeroQ[D[Bronstein`BronsteinIntegrate[f, x], x] - f]]]");
+}
+
+int main(void) {
+    br_init();
+    setup();
+    TEST(test_hermite_residues);
+    TEST(test_log_part);
+    TEST(test_general_integrate);
+    TEST(test_route);
+    BR_DONE("bronstein_general_integrate");
+    return 0;
+}
