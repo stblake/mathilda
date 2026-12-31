@@ -105,6 +105,18 @@ bool global_const(const Ctx* c, const char* nm, Slot* imm, CompileType* type) {
     for (Rule* r = symtab_get_own_values(nm); r; r = r->next) {
         if (!r->pattern || r->pattern->type != EXPR_SYMBOL) continue;
         if (strcmp(r->pattern->data.symbol.name, nm) != 0) continue;
+        /* Under the exactness rules a global holding an EXACT non-machine
+         * number (5/3, a bignum, 1 + 2 I) is exact in the interpreter --
+         * kc i + j/kc with kc = 5/3 is a Rational -- so it is no machine
+         * constant: folded, the body passed as Real-valued. */
+        if ((c->flags & COMPILE_EXACT_INTS) && r->replacement
+            && r->replacement->type != EXPR_INTEGER && r->replacement->type != EXPR_REAL) {
+            const Expr* v = r->replacement;
+            bool machine_cplx = v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
+                && v->data.function.head->data.symbol.name == SYM_Complex && v->data.function.arg_count == 2
+                && v->data.function.args[0]->type == EXPR_REAL && v->data.function.args[1]->type == EXPR_REAL;
+            if (!machine_cplx) return false;
+        }
         return r->replacement && literal(r->replacement, imm, type);
     }
     return false;
@@ -2754,6 +2766,8 @@ static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t
                 && !(pe->type == EXPR_INTEGER && pe->data.integer >= 0)) { any_int = true; continue; }
         }
         if (!infer_type(c, A[i], &at)) { any_inexact = true; continue; }   /* unknown: not judged */
+        /* Real-typed but exact (1/k, i/j + 2/k): a Rational, not an inexact operand */
+        if (ct_inexact(at) && exact_arith_value(c, A[i], 0)) { any_int = true; continue; }
         if (ct_inexact(at)) any_inexact = true;
         else if (ct_intish(at)) any_int = true;
     }

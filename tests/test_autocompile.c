@@ -1160,7 +1160,14 @@ static void test_multi_iterator_table_compiled(void) {
     ac_int_same("Table[If[i == j, 1, 0.], {i, 30}, {j, 30}]");              /* mixed heads */
     ac_int_same("(i = 7; acMr = Table[i + j, {i, 10}, {j, 10}]; {acMr, i})");   /* global i untouched */
     ac_int_same("Table[i + j, {i, 10}, {j, i}]");                           /* not rectangular */
-    ac_run("Clear[acMr, acMn, i]");
+    /* exact bodies stay exact (found by the full unit tier: iter_tests and
+     * mp_linalg_tests): a nested quotient's compile type is Real, a Rational
+     * global folded to a Real */
+    ac_int_same("Table[i/j/(i + j - 1), {i, 10}, {j, 10}]");
+    ac_int_same("(acMk = 5/3; Table[acMk i + j/acMk, {i, 25}, {j, 30}])");
+    ac_int_same("Table[i/j/(i + j - 1), {i, 40}]");
+    ac_int_same("Table[1. i/(j + 1), {i, 30}, {j, 30}]");                  /* inexact: compiles */
+    ac_run("Clear[acMr, acMn, acMk, i]");
 }
 
 /* A literal zero Table body in Compile is A_NEW's zeroed buffer itself (no
