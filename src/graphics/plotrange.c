@@ -42,6 +42,10 @@
 #include "mtime.h"
 #include "print.h"
 #include "compile/autocompile.h"
+#include <gmp.h>
+#ifdef USE_MPFR
+#include <mpfr.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,10 +65,10 @@
 #define PR_MAG_CAP        1e15     /* largest |bound| returned */
 #define PR_MIN_DEFINED    0.2      /* fraction of defined samples required */
 #define PR_BUDGET_1D      2.0      /* seconds, scaled by MATHILDA_TC_SCALE */
-#define PR_BUDGET_SYM_1D  1.2
+#define PR_BUDGET_SYM_1D  0.3
 #define PR_BUDGET_2D      3.0
-#define PR_SOLVE_SECS     0.25
-#define PR_NSOLVE_SECS    0.2
+#define PR_SOLVE_SECS     0.06     /* Solve is exact and fast when it succeeds */
+#define PR_NSOLVE_SECS    0.03     /* the numeric stage covers the same box */
 
 /* ------------------------------------------------------------------ */
 /* Small utilities                                                     */
@@ -79,6 +83,17 @@ static void dv_push(DVec* d, double x) {
         d->v = realloc(d->v, sizeof(double) * d->cap);
     }
     d->v[d->n++] = x;
+}
+
+/* MATHILDA_PLOTRANGE_DEBUG=1 traces where each feature comes from. */
+static bool pr_debug(void) {
+    static int on = -1;
+    if (on < 0) on = getenv("MATHILDA_PLOTRANGE_DEBUG") != NULL;
+    return on;
+}
+
+static void pr_trace(const char* what, int k, double x) {
+    if (pr_debug()) fprintf(stderr, "[plotrange]   %s(f%d) %.9g\n", what, k, x);
 }
 
 static int dbl_cmp(const void* a, const void* b) {
@@ -243,10 +258,150 @@ static double pr_value_at(PrScope* s, const Expr* e, size_t vi, double t, double
 }
 
 /* ------------------------------------------------------------------ */
+/* High-precision probes: telling machine artefacts from features      */
+/* ------------------------------------------------------------------ */
+
+/* A machine sample can lie in two ways that look like features: rounding
+ * noise in a derivative that cancels to (nearly) zero (the f'' of the
+ * unsimplified line (x^2 - 1)/(x + 1) changes sign everywhere), and an
+ * intermediate that overflows or underflows while the value itself is
+ * moderate (7 (3/7)^x = 3^x 7^(1 - x) past x = -364, Log[E^x] past 709),
+ * which reads as a domain end.  Both are settled by evaluating the same
+ * expression with the variables bound to 40-digit numbers: Mathilda's
+ * arbitrary-precision reals have a wide exponent range and carry 40 digits
+ * through the cancellation. */
+
+enum { PR_HP_UNKNOWN = 0, PR_HP_NONREAL = 1, PR_HP_REAL = 2 };
+
+#define PR_HP_DIGITS     40
+#define PR_HP_MAX_PROBES 400    /* per estimate, to bound the cost */
+
+static int pr_hp_budget;        /* probes left in this estimate */
+
+/* Sign of a real number expression; false when e is not one. */
+static bool pr_real_sign(const Expr* e, int* sg, double* mag) {
+    double d;
+    switch (e->type) {
+    case EXPR_INTEGER:
+        *sg = (e->data.integer > 0) - (e->data.integer < 0);
+        *mag = fabs((double)e->data.integer);
+        return true;
+    case EXPR_REAL:
+        if (!isfinite(e->data.real)) return false;
+        *sg = (e->data.real > 0) - (e->data.real < 0);
+        *mag = fabs(e->data.real);
+        return true;
+    case EXPR_BIGINT:
+        *sg = mpz_sgn(e->data.bigint);
+        *mag = fabs(mpz_get_d(e->data.bigint));
+        return true;
+#ifdef USE_MPFR
+    case EXPR_MPFR:
+        if (!mpfr_number_p(e->data.mpfr)) return false;
+        *sg = mpfr_sgn(e->data.mpfr);
+        *mag = fabs(mpfr_get_d(e->data.mpfr, MPFR_RNDN));
+        return true;
+#endif
+    default:
+        break;
+    }
+    if (head_name(e) == SYM_Rational && e->data.function.arg_count == 2
+        && pr_real_sign(e->data.function.args[0], sg, mag)) {
+        if (expr_to_real_double(e, &d)) *mag = fabs(d);
+        return true;
+    }
+    return false;
+}
+
+/* e at the point xs[0 .. nvar), evaluated with 40-digit arguments.  Returns
+ * PR_HP_REAL (and *sg, *mag), PR_HP_NONREAL for a genuinely complex value,
+ * or PR_HP_UNKNOWN (no numeric value, or the probe budget is spent): the
+ * callers then keep the machine verdict. */
+static int pr_hp_eval_digits(PrScope* s, const Expr* e, const double* xs, int digits, int* sg, double* mag) {
+    if (!e || pr_hp_budget <= 0 || pr_expired(s)) return PR_HP_UNKNOWN;
+    pr_hp_budget--;
+    for (size_t i = 0; i < s->nvar; i++) {
+        Expr* c = mk2(SYM_SetPrecision, expr_new_real(xs[i]), expr_new_integer(digits));
+        Expr* v = evaluate(c);
+        expr_free(c);
+        iter_bind(s->vars[i], v);
+        expr_free(v);
+    }
+    Expr* r = evaluate((Expr*)e);
+    int cls = PR_HP_UNKNOWN;
+    if (pr_real_sign(r, sg, mag)) cls = PR_HP_REAL;
+    else if (head_name(r) == SYM_Complex && r->data.function.arg_count == 2) {
+        int sr, si;
+        double mr, mi;
+        if (pr_real_sign(r->data.function.args[0], &sr, &mr)
+            && pr_real_sign(r->data.function.args[1], &si, &mi)) {
+            if (mi <= 1e-30 * mr) { cls = PR_HP_REAL; *sg = sr; *mag = mr; }
+            else cls = PR_HP_NONREAL;
+        }
+    }
+    expr_free(r);
+    pr_unbind(s);
+    return cls;
+}
+
+/* At 40 digits; a value that cancels to 0 there (f'' of Log[1 + E^(2 x)] at
+ * x = 60 is 1e-52 beside terms of 4) is retried at 150 digits. */
+static int pr_hp_eval(PrScope* s, const Expr* e, const double* xs, int* sg, double* mag) {
+    int c = pr_hp_eval_digits(s, e, xs, PR_HP_DIGITS, sg, mag);
+    if (c == PR_HP_REAL && *sg == 0) c = pr_hp_eval_digits(s, e, xs, 150, sg, mag);
+    return c;
+}
+
+/* 1-D convenience. */
+static int pr_hp_at(PrScope* s, const Expr* e, double x, int* sg, double* mag) {
+    double xs[2] = { x, 0.0 };
+    return pr_hp_eval(s, e, xs, sg, mag);
+}
+
+/* Is the machine sign change of e on [a, b] real?  False only when both ends
+ * evaluate, at 40 digits, to reals of the same strict sign (rounding noise). */
+static bool pr_hp_sign_change(PrScope* s, const Expr* e, double a, double b) {
+    int sa, sb;
+    double ma, mb;
+    if (pr_hp_at(s, e, a, &sa, &ma) != PR_HP_REAL) return true;
+    if (pr_hp_at(s, e, b, &sb, &mb) != PR_HP_REAL) return true;
+    /* an end that cancels to 0 even at 150 digits is noise for the machine */
+    if (sa == 0 || sb == 0) return false;
+    return sa != sb;
+}
+
+/* Is an exact zero sample of e at x (grid neighbours xl, xr) a zero?  True
+ * unless the 40-digit value is real and not small beside the neighbours'
+ * (cancellation to an exact machine 0) and they share its sign. */
+static bool pr_hp_zero(PrScope* s, const Expr* e, double xl, double x, double xr) {
+    int s0, sl, sr;
+    double m0, ml, mr;
+    if (pr_hp_at(s, e, x, &s0, &m0) != PR_HP_REAL || s0 == 0) return true;
+    if (pr_hp_at(s, e, xl, &sl, &ml) != PR_HP_REAL) return true;
+    if (pr_hp_at(s, e, xr, &sr, &mr) != PR_HP_REAL) return true;
+    if (sl != s0 || sr != s0) return true;
+    return m0 <= 1e-6 * fmax(ml, mr);
+}
+
+/* Is e, undefined in machine arithmetic at x, really undefined there?  False
+ * when it has a real 40-digit value: the machine evaluation overflowed or
+ * underflowed in an intermediate. */
+static bool pr_hp_undefined(PrScope* s, const Expr* e, const double* xs) {
+    int sg;
+    double mag;
+    return pr_hp_eval(s, e, xs, &sg, &mag) != PR_HP_REAL;
+}
+
+/* ------------------------------------------------------------------ */
 /* Periodicity: an internal, structural FunctionPeriod                 */
 /* ------------------------------------------------------------------ */
 
-typedef struct { double p[64]; int n; bool fail; } PeriodAcc;
+typedef struct {
+    double p[64];
+    int n;
+    bool fail;
+    bool lenient;   /* collect the waves only: other occurrences do not fail */
+} PeriodAcc;
 
 /* Is u linear in vars[vi] with a numeric, non-zero slope that does not
  * depend on the other variable?  Sets *slope. */
@@ -273,7 +428,7 @@ static void pr_period_walk(PrScope* s, const Expr* e, size_t vi, PeriodAcc* acc)
     const Expr* var = s->vars[vi];
     if (acc->fail || !e) return;
     if (e->type == EXPR_SYMBOL) {
-        if (e->data.symbol.name == var->data.symbol.name) acc->fail = true;
+        if (e->data.symbol.name == var->data.symbol.name && !acc->lenient) acc->fail = true;
         return;
     }
     if (e->type != EXPR_FUNCTION || !mentions(e, var)) return;
@@ -293,37 +448,70 @@ static void pr_period_walk(PrScope* s, const Expr* e, size_t vi, PeriodAcc* acc)
     }
     if (base > 0) {
         double a;
-        if (!pr_linear_slope(s, arg, vi, &a) || acc->n >= 64) { acc->fail = true; return; }
-        acc->p[acc->n++] = base / fabs(a);
-        return;
+        if (!pr_linear_slope(s, arg, vi, &a) || acc->n >= 64) {
+            if (!acc->lenient) { acc->fail = true; return; }
+        } else {
+            acc->p[acc->n++] = base / fabs(a);
+            return;
+        }
     }
     pr_period_walk(s, e->data.function.head, vi, acc);
     for (size_t i = 0; i < argc; i++) pr_period_walk(s, e->data.function.args[i], vi, acc);
 }
 
 /* The period of g in vars[vi] (the LCM of its occurrences' periods), or 0
- * when g is not (usefully) periodic in it. */
-static double pr_period(PrScope* s, const Expr* g, size_t vi) {
+ * when g is not (usefully) periodic in it.  When every occurrence is
+ * periodic but the periods have no (useful) common multiple, g is
+ * quasi-periodic (Sin[x] + Sin[Sqrt[2] x]): *quasi is set (if not NULL) and
+ * the longest period is returned, whose two periods show the slower wave
+ * against the faster. */
+static double pr_period_q(PrScope* s, const Expr* g, size_t vi, bool* quasi) {
     PeriodAcc acc;
     acc.n = 0;
-    acc.fail = false;
+    acc.fail = acc.lenient = false;
+    if (quasi) *quasi = false;
     pr_period_walk(s, g, vi, &acc);
     if (acc.fail || acc.n == 0) return 0;
-    double P = acc.p[0], pmin = acc.p[0];
+    double P = acc.p[0], pmin = acc.p[0], pmax = acc.p[0];
+    bool lcm = true;
     for (int i = 1; i < acc.n; i++) {
-        double r = acc.p[i] / P;
         if (acc.p[i] < pmin) pmin = acc.p[i];
+        if (acc.p[i] > pmax) pmax = acc.p[i];
+        if (!lcm) continue;
+        double r = acc.p[i] / P;
         int b;
         double a = 0;
         for (b = 1; b <= 24; b++) {
             a = floor(r * b + 0.5);
             if (a >= 1 && fabs(r * b - a) <= 1e-9 * r * b) break;
         }
-        if (b > 24) return 0;
-        P *= a;
+        if (b > 24) lcm = false;
+        else P *= a;
     }
-    if (P / pmin > 40.0 || !(P > 1e-12 && P < 1e12)) return 0;
-    return P;
+    if (lcm && P / pmin <= 40.0 && P > 1e-12 && P < 1e12) return P;
+    if (!quasi || !(pmax > 1e-12 && pmax < 1e12)) return 0;
+    *quasi = true;
+    return pmax;
+}
+
+static double pr_period(PrScope* s, const Expr* g, size_t vi) {
+    return pr_period_q(s, g, vi, NULL);
+}
+
+/* The longest period among the waves of g in vars[vi] (the occurrences of
+ * Sin, Cos, ... with a linear argument), whatever else g contains; 0 when it
+ * has none.  For a non-periodic oscillation (x Sin[x], an enveloped wave
+ * Sin[x] Cos[3 x - y] E^(-x^2/20)) two of these periods show the slowest
+ * wave. */
+static double pr_wave_scale(PrScope* s, const Expr* g, size_t vi) {
+    PeriodAcc acc;
+    acc.n = 0;
+    acc.fail = false;
+    acc.lenient = true;
+    pr_period_walk(s, g, vi, &acc);
+    double pmax = 0;
+    for (int i = 0; i < acc.n; i++) if (acc.p[i] > pmax) pmax = acc.p[i];
+    return pmax > 1e-12 && pmax < 1e4 ? pmax : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -352,6 +540,27 @@ static bool pr_mentions_any(PrScope* s, const Expr* e) {
     return false;
 }
 
+/* The switching points of a condition (Piecewise, If, Which, Boole): each
+ * comparison a < b, a == b, ... contributes a - b; And / Or / Not recurse. */
+static void pr_collect_condition(PrScope* s, const Expr* c, EqList* L) {
+    if (!c || c->type != EXPR_FUNCTION || !pr_mentions_any(s, c)) return;
+    const char* hn = head_name(c);
+    size_t argc = c->data.function.arg_count;
+    Expr* const* a = c->data.function.args;
+    if (hn == SYM_And || hn == SYM_Or || hn == SYM_Not) {
+        for (size_t i = 0; i < argc; i++) pr_collect_condition(s, a[i], L);
+    } else if (hn == SYM_Less || hn == SYM_LessEqual || hn == SYM_Greater || hn == SYM_GreaterEqual
+               || hn == SYM_Equal || hn == SYM_Unequal) {
+        for (size_t i = 0; i + 1 < argc; i++)          /* chained: a < b < c */
+            eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(a[i]),
+                                        mk2(SYM_Times, expr_new_integer(-1), expr_copy(a[i + 1])))));
+    } else if (hn == SYM_Inequality) {               /* Inequality[a, Less, b, ...] */
+        for (size_t i = 0; i + 2 < argc; i += 2)
+            eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(a[i]),
+                                        mk2(SYM_Times, expr_new_integer(-1), expr_copy(a[i + 2])))));
+    }
+}
+
 /* Domain boundaries, kinks and step points of g: radicands (the base of a
  * non-integer power), Log arguments, ArcSin/ArcCos arguments -+ 1, ArcCosh's
  * argument - 1, ArcTanh/ArcCoth arguments -+ 1, Abs / Max / Min kinks. */
@@ -373,6 +582,29 @@ static void pr_collect_boundaries(PrScope* s, const Expr* e, EqList* L) {
         eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(a[0]), expr_new_integer(-1))));
     } else if (hn == SYM_Abs && argc == 1) {
         eq_add(L, s, expr_copy(a[0]));
+    } else if (hn == SYM_Clip && argc >= 1) {
+        /* Clip[u] clips at -+1, Clip[u, {a, b}] at a and b */
+        Expr* lim[2] = { NULL, NULL };
+        if (argc == 1) { lim[0] = expr_new_integer(-1); lim[1] = expr_new_integer(1); }
+        else if (head_name(a[1]) == SYM_List && a[1]->data.function.arg_count == 2) {
+            lim[0] = expr_copy(a[1]->data.function.args[0]);
+            lim[1] = expr_copy(a[1]->data.function.args[1]);
+        }
+        for (int i = 0; i < 2; i++)
+            if (lim[i])
+                eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(a[0]),
+                                            mk2(SYM_Times, expr_new_integer(-1), lim[i]))));
+    } else if (hn == SYM_Piecewise && argc >= 1 && head_name(a[0]) == SYM_List) {
+        /* Piecewise[{{v1, c1}, ...}, d]: the conditions switch */
+        for (size_t i = 0; i < a[0]->data.function.arg_count; i++) {
+            const Expr* pc = a[0]->data.function.args[i];
+            if (head_name(pc) == SYM_List && pc->data.function.arg_count == 2)
+                pr_collect_condition(s, pc->data.function.args[1], L);
+        }
+    } else if ((hn == SYM_If || hn == SYM_Boole) && argc >= 1) {
+        pr_collect_condition(s, a[0], L);
+    } else if (hn == SYM_Which) {
+        for (size_t i = 0; i + 1 < argc; i += 2) pr_collect_condition(s, a[i], L);
     } else if ((hn == SYM_Max || hn == SYM_Min) && argc == 2) {
         eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(a[0]),
                                    mk2(SYM_Times, expr_new_integer(-1), expr_copy(a[1])))));
@@ -449,6 +681,8 @@ static void pr_family(PrScope* s, const Expr* val, DVec* feat, bool* unbounded) 
         cond = val->data.function.args[1];
     }
     double lo2 = INFINITY, hi2 = -INFINITY, lo5 = INFINITY, hi5 = -INFINITY;
+    double xk[11];
+    bool okk[11] = { false };
     int count = 0;
     for (int k = -5; k <= 5; k++) {
         Expr* rule = mk2(SYM_Rule, mk1(SYM_C, expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0)),
@@ -461,6 +695,9 @@ static void pr_family(PrScope* s, const Expr* val, DVec* feat, bool* unbounded) 
             && sym_is(r->data.function.args[1], SYM_True)
             && numericize_bound(r->data.function.args[0], &x)) {
             dv_push(feat, x);
+            pr_trace("family", 0, x);
+            xk[k + 5] = x;
+            okk[k + 5] = true;
             count++;
             if (x < lo5) lo5 = x;
             if (x > hi5) hi5 = x;
@@ -468,8 +705,33 @@ static void pr_family(PrScope* s, const Expr* val, DVec* feat, bool* unbounded) 
         }
         expr_free(r);
     }
-    if (count >= 3 && !(hi2 >= lo2)) *unbounded = true;            /* only |k| > 2 */
-    else if (count >= 3 && (hi5 - lo5) > 1.5 * (hi2 - lo2) + 1e-300) *unbounded = true;
+    if (count >= 3 && !(hi2 >= lo2)) {
+        /* only |k| > 2 are members: outward when they grow in magnitude with
+         * |k| (Sqrt[Pi k]), not when they accumulate (1/Sqrt[Pi k] of
+         * Sin[1/x^2]) */
+        for (int sd = 1; sd >= -1; sd -= 2) {
+            int k0 = 0, k1 = 0;
+            for (int k = 3; k <= 5; k++)
+                if (okk[sd * k + 5]) { if (!k0) k0 = k; k1 = k; }
+            if (k0 && k1 > k0) {
+                if (fabs(xk[sd * k1 + 5]) > fabs(xk[sd * k0 + 5])) *unbounded = true;
+                break;
+            }
+            if (k0 && k1 == k0) break;
+        }
+    } else if (count >= 3 && (hi5 - lo5) > 1.5 * (hi2 - lo2) + 1e-300) {
+        /* the spread grows; outward only if the members far in k are also
+         * the largest (the one-sided 1/Sqrt[...] families of Sin[1/x^2]
+         * spread as they accumulate at 0) */
+        double msmall = 0, mbig = 0;
+        for (int k = -5; k <= 5; k++) {
+            if (!okk[k + 5]) continue;
+            if (abs(k) <= 2) msmall = fmax(msmall, fabs(xk[k + 5]));
+            else mbig = fmax(mbig, fabs(xk[k + 5]));
+        }
+        if (mbig > msmall) *unbounded = true;
+    }
+    if (*unbounded) pr_trace("unbounded family", count, hi5 - lo5);
 }
 
 /* Reads a Solve / NSolve answer `r` (a List of Lists of Rules).  The value of
@@ -499,7 +761,7 @@ static bool pr_read_solutions(PrScope* s, const Expr* r, DVec* feat[2], bool* un
                     v = v->data.function.args[0];
                 if (pr_mentions_any(s, v)) continue;
                 double x;
-                if (numericize_bound((Expr*)v, &x)) dv_push(feat[k], x);
+                if (numericize_bound((Expr*)v, &x)) { dv_push(feat[k], x); pr_trace("solve", (int)k, x); }
             }
         }
     }
@@ -540,6 +802,18 @@ static Expr* pr_derivative(PrScope* s, const Expr* g, const Expr* var) {
         expr_free(d);
         return NULL;
     }
+    /* Together when that is no larger: the quotient rule leaves terms that
+     * cancel ((Log[1 + E^(2 x)])'' is a difference of two terms near 4 whose
+     * value is 4 E^(-2 x)), and every cancelled term is rounding noise in the
+     * samples */
+    Expr* t = pr_guarded(s, mk1(SYM_Together, expr_copy(d)), 0.05);
+    if (t && head_name(t) != SYM_Together
+        && leaf_count(t, PR_MAX_LEAVES + 1) <= leaf_count(d, PR_MAX_LEAVES + 1)) {
+        expr_free(d);
+        d = t;
+    } else {
+        expr_free(t);
+    }
     return d;
 }
 
@@ -557,11 +831,22 @@ static void pr_symbolic_1d(PrScope* s, const Expr* g, const Expr* g1, const Expr
     if (g2) eq_add(&L, s, expr_copy((Expr*)g2));
     Expr* den = pr_eval(s, mk1(SYM_Denominator, mk1(SYM_Together, expr_copy((Expr*)g))));
     if (den) eq_add(&L, s, den);
+    /* the denominator as written keeps a removable singularity, which
+     * Together cancels: the hole of (x^2 - 1)/(x + 1) at -1 is a feature */
+    den = pr_eval(s, mk1(SYM_Denominator, expr_copy((Expr*)g)));
+    if (den) eq_add(&L, s, den);
     pr_collect_jumps(s, g, var, &L, &floorlike);
     pr_collect_boundaries(s, g, &L);
     if (floorlike) *unbounded = true;
-    for (size_t i = 0; i < L.n && !pr_expired(s); i++)
+    for (size_t i = 0; i < L.n && !pr_expired(s); i++) {
+        double t0 = pr_now();
         pr_solve_1d(s, L.e[i], var, feat, unbounded);
+        if (pr_debug()) {
+            char* es = expr_to_string(L.e[i]);
+            fprintf(stderr, "[plotrange] solve %.1f ms: %.120s\n", 1e3 * (pr_now() - t0), es ? es : "?");
+            free(es);
+        }
+    }
     eq_free(&L);
     s->deadline = saved;
 }
@@ -586,12 +871,17 @@ static double pr_bisect_sign(PrScope* s, const PrFn* f, double a, double fa, dou
 
 /* Bisect the boundary between a defined point `a` and an undefined `b`;
  * returns the defined side. */
-static double pr_bisect_domain(PrScope* s, const PrFn* f, double a, double b, double tol) {
+static double pr_bisect_domain2(PrScope* s, const PrFn* f, double a, double b, double tol, double* bout) {
     for (int it = 0; it < 64 && fabs(b - a) > tol; it++) {
         double m = 0.5 * (a + b), fm;
         if (prfn_at(s, f, m, &fm)) a = m; else b = m;
     }
+    if (bout) *bout = b;
     return a;
+}
+
+static double pr_bisect_domain(PrScope* s, const PrFn* f, double a, double b, double tol) {
+    return pr_bisect_domain2(s, f, a, b, tol, NULL);
 }
 
 /* Is the large difference f(b) - f(a) a jump (or pole)?  Keeps the half with
@@ -607,6 +897,20 @@ static bool pr_bisect_jump(PrScope* s, const PrFn* f, double a, double fa, doubl
     }
     *at = 0.5 * (a + b);
     return fabs(fb - fa) >= 0.25 * d0;
+}
+
+/* Does the sign change of v on [i, i + 1] sit in a run of three or more
+ * consecutive sign changes?  The samples alternate in sign, so they do not
+ * resolve the function there: rounding noise (a derivative that cancels to
+ * nearly 0), or aliasing of an oscillation faster than the grid.  Either way
+ * the crossings are not features this grid can place. */
+static bool pr_flip_run(const double* v, const unsigned char* d, int i, int got) {
+#define FLIP(j) ((j) >= 0 && (j) + 1 < got && d[j] && d[(j) + 1] && v[j] != 0 && v[(j) + 1] != 0 \
+                 && sgn(v[j]) != sgn(v[(j) + 1]))
+    int left = FLIP(i - 1) + (FLIP(i - 1) && FLIP(i - 2));
+    int right = FLIP(i + 1) + (FLIP(i + 1) && FLIP(i + 2));
+#undef FLIP
+    return left + right >= 2;
 }
 
 /* Scan the grid xs[0 .. n) (ascending): f's domain transitions and jumps,
@@ -643,8 +947,15 @@ static void pr_scan_1d(PrScope* s, const PrFn* fns, int nf, const double* xs, in
             /* an exact zero sample is a feature when isolated: a run of zeros
              * is an identically zero stretch or an underflow, not a root */
             if (d[i] && v[i] == 0 && !(i > 0 && d[i - 1] && v[i - 1] == 0)
-                && !(i + 1 < got && d[i + 1] && v[i + 1] == 0))
-                dv_push(feat, xs[i]);
+                && !(i + 1 < got && d[i + 1] && v[i + 1] == 0)) {
+                /* a derivative's exact zero far out on the log grid, or one
+                 * that is a cancellation to machine 0 (f' of x Sin[1/x] at
+                 * 10^8), is not a feature */
+                bool far = k > 0 && !uniform && fabs(xs[i]) > 100;
+                bool real0 = k == 0 || i == 0 || i + 1 >= got
+                    || pr_hp_zero(s, fns[k].body, xs[i - 1], xs[i], xs[i + 1]);
+                if (!far && real0) { dv_push(feat, xs[i]); pr_trace("zero", k, xs[i]); }
+            }
             if (i + 1 >= got) break;
             double a = xs[i], b = xs[i + 1];
             double tol = 1e-12 * fmax(fabs(a), fabs(b)) + 1e-300;
@@ -655,16 +966,47 @@ static void pr_scan_1d(PrScope* s, const PrFn* fns, int nf, const double* xs, in
                 if (dv > 1e250 || dv == 0) continue;     /* overflow / underflow */
             }
             if (k == 0 && d[i] != d[i + 1]) {
-                dv_push(feat, d[i] ? pr_bisect_domain(s, &fns[0], a, b, tol)
-                                   : pr_bisect_domain(s, &fns[0], b, a, tol));
+                /* undefined in machine arithmetic only: an intermediate
+                 * overflowed (3^x 7^(1 - x) past x = -364, Log[E^x]) */
+                /* (the sample past the undefined one is probed too: the
+                 * undefined sample can be the boundary itself, x^x at 0) */
+                /* a defined sample that is an isolated point of the domain
+                 * (x^x at a negative integer) has nothing defined right
+                 * beside it, unlike the defined side of a boundary or of a
+                 * pole (Gamma at -99.5 beside the pole at -99) */
+                double yb, xb = d[i] ? a + 1e-3 * (b - a) : b - 1e-3 * (b - a);
+                if (!prfn_at(s, &fns[0], xb, &yb)) continue;
+                int u = d[i] ? i + 1 : i, u2 = d[i] ? i + 2 : i - 1;
+                double xu[2] = { xs[u], 0.0 }, xu2[2] = { u2 >= 0 && u2 < got ? xs[u2] : xs[u], 0.0 };
+                if (!pr_hp_undefined(s, fns[0].body, xu) && !pr_hp_undefined(s, fns[0].body, xu2))
+                    continue;
+                double xu_end[2] = { 0, 0 };
+                double xd = d[i] ? pr_bisect_domain2(s, &fns[0], a, b, tol, &xu_end[0])
+                                 : pr_bisect_domain2(s, &fns[0], b, a, tol, &xu_end[0]);
+                /* the bisection can stop at an overflow short of a real
+                 * singularity (E^(1/x) toward 0+ overflows at 0.0014): the
+                 * point past the end must be undefined at 40 digits too */
+                double xu_far[2] = { xu_end[0] + 4 * (xu_end[0] - xd) + (d[i] ? tol : -tol), 0 };
+                if (!pr_hp_undefined(s, fns[0].body, xu_end) && !pr_hp_undefined(s, fns[0].body, xu_far))
+                    continue;
+                dv_push(feat, xd);
+                pr_trace("domain", 0, xd);
                 continue;
             }
             if (!d[i] || !d[i + 1]) continue;
             /* far out on the log grid a derivative is dominated by overflow
              * and cancellation in its terms: only f is read there */
             if (k > 0 && !uniform && fmax(fabs(a), fabs(b)) > 100) continue;
-            if (v[i] != 0 && v[i + 1] != 0 && sgn(v[i]) != sgn(v[i + 1]))
-                dv_push(feat, pr_bisect_sign(s, &fns[k], a, v[i], b, tol));
+            /* a derivative's sign change must survive 40 digits: rounding
+             * noise in a cancelling derivative changes sign at random */
+            if (v[i] != 0 && v[i + 1] != 0 && sgn(v[i]) != sgn(v[i + 1])
+                && !(k > 0 && pr_flip_run(v, d, i, got))
+                && (k == 0 || pr_hp_sign_change(s, fns[k].body, a, b)))
+            {
+                double xz = pr_bisect_sign(s, &fns[k], a, v[i], b, tol);
+                dv_push(feat, xz);
+                pr_trace("sign", k, xz);
+            }
             if (k == 0 && uniform && i >= 1 && i + 2 < got && d[i - 1] && d[i + 2]) {
                 double dj = fabs(v[i + 1] - v[i]);
                 double dl = fabs(v[i] - v[i - 1]), dr = fabs(v[i + 2] - v[i + 1]);
@@ -672,7 +1014,7 @@ static void pr_scan_1d(PrScope* s, const PrFn* fns, int nf, const double* xs, in
                 double at;
                 if (dj > 20 * big && dj > 1e-12 * (fabs(v[i]) + fabs(v[i + 1])) && dj > 1e-9 * vmax
                     && pr_bisect_jump(s, &fns[0], a, v[i], b, v[i + 1], tol, &at))
-                    dv_push(feat, at);
+                { dv_push(feat, at); pr_trace("jump", 0, at); }
             }
         }
     }
@@ -740,17 +1082,38 @@ static bool pr_crowded_outer_decades(const DVec* f) {
             if (c >= 3) full++;
         }
         if (full >= 2) return true;
+        /* or a single decade, but crowded up to the end of the uniform
+         * grids: the trivial zeros of Zeta at every negative even integer
+         * (beyond -100 its values overflow and only sign changes remain) */
+        int near = 0, outer = 0;
+        for (size_t i = 0; i < f->n; i++) {
+            double x = side * f->v[i];
+            if (x >= 10 && x < 50) near++;
+            else if (x >= 50 && x <= 100) outer++;
+        }
+        if (near >= 8 && outer >= 8) return true;
     }
     return false;
 }
 
+/* The feature hull behind a window chosen by pr_select. */
+typedef struct {
+    double a, b;     /* the hull [a, b] (a == b: a single feature) */
+    bool bounded;    /* false: no hull (unbounded features, or none) */
+    bool none;       /* no features at all: the window is the default */
+    size_t n;        /* features in the hull */
+} PrHull;
+
 /* Choose a window from the features (sorted, unique).  False when there are
- * none. */
-static bool pr_select(DVec* f, bool unbounded, double* lo, double* hi) {
+ * none.  `hull` (may be NULL) receives the feature hull the window pads. */
+static bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, double* hi,
+                      PrHull* hull) {
+    if (hull) hull->bounded = hull->none = false;
     if (f->n == 0) return false;
     if (unbounded || pr_crowded_outer_decades(f)) {
         /* infinitely many features: the smallest symmetric [-S, S] on the
-         * 1-2-5 ladder holding 6 of them, at most 1e4 */
+         * 1-2-5 ladder holding `need` of them (6 for a curve, 12 for a
+         * surface, whose grid resolves more), at most 1e4 */
         static const double m125[3] = { 1, 2, 5 };
         double S = 0, maxin = 0;
         for (size_t i = 0; i < f->n; i++)
@@ -761,9 +1124,11 @@ static bool pr_select(DVec* f, bool unbounded, double* lo, double* hi) {
                 if (c > 1e4) break;
                 size_t cnt = 0;
                 for (size_t i = 0; i < f->n; i++) if (fabs(f->v[i]) <= c) cnt++;
-                if (cnt >= 6) S = c;
+                if (cnt >= need) S = c;
             }
         if (S == 0) S = maxin > 0 ? maxin : PR_DEFAULT_HALF;
+        /* at least two periods of the slowest wave, if there is one */
+        if (wave > S) S = wave;
         *lo = -S;
         *hi = S;
         return true;
@@ -799,7 +1164,15 @@ static bool pr_select(DVec* f, bool unbounded, double* lo, double* hi) {
         b = nb;
     }
     double x0 = f->v[a], x1 = f->v[b];
+    /* the origin, when the features sit close beside it (within three hull
+     * widths): the zero and inflection of Sum[x^k/k!, {k, 0, 5}] at -2.2 and
+     * -1.6 are seen against the axis */
+    if (x1 > x0 && (x0 > 0 || x1 < 0) && fmin(fabs(x0), fabs(x1)) <= 3 * (x1 - x0)) {
+        if (x0 > 0) x0 = 0;
+        else x1 = 0;
+    }
     double W = x1 - x0, c = 0.5 * (x0 + x1);
+    if (hull) { hull->a = x0; hull->b = x1; hull->bounded = true; hull->n = b - a + 1; }
     if (W <= 1e-9 * fmax(1.0, fabs(c))) {
         double h = fmax(PR_DEFAULT_HALF, fabs(c) / 10);
         *lo = c - h;
@@ -852,6 +1225,14 @@ static bool pr_finalize_1d(PrScope* s, const PrFn* f, double* lo, double* hi, bo
     }
     if (first < 0) return false;
     bool tlo = false, thi = false;
+    /* an end undefined only in machine arithmetic (E^(100 x) overflowing) is
+     * not trimmed */
+    if (first > 0 && !pr_hp_undefined(s, f->body, &xs[first - 1])
+        && (first < 2 || !pr_hp_undefined(s, f->body, &xs[first - 2])))
+        first = 0;
+    if (last >= 0 && last < G - 1 && !pr_hp_undefined(s, f->body, &xs[last + 1])
+        && (last + 2 >= G || !pr_hp_undefined(s, f->body, &xs[last + 2])))
+        last = G - 1;
     if (!periodic && first > 0) {
         *lo = pr_snap(pr_bisect_domain(s, f, xs[first], xs[first - 1], 1e-10 * W), W);
         tlo = true;
@@ -896,21 +1277,257 @@ static void pr_fallback_1d(PrScope* s, const PrFn* f, double* lo, double* hi) {
 /* The features of g in the scope's single variable (symbolic + numeric). */
 static void pr_features_1d(PrScope* s, Expr* g, DVec* feat, bool* unbounded, double sym_until) {
     Expr* var = s->vars[0];
-    Expr* g1 = pr_derivative(s, g, var);
+    /* the derivatives of Together[g] when that is no larger: a removable
+     * singularity cancels ((x^2 - 1)/(x + 1) is x - 1, whose f'' is 0 and not
+     * rounding noise), and fewer terms cancel in the samples */
+    Expr* tg = pr_guarded(s, mk1(SYM_Together, expr_copy(g)), 0.05);
+    if (tg && leaf_count(tg, PR_MAX_LEAVES + 1) > leaf_count(g, PR_MAX_LEAVES + 1)) {
+        expr_free(tg);
+        tg = NULL;
+    }
+    Expr* g1 = pr_derivative(s, tg ? tg : g, var);
+    expr_free(tg);
     Expr* g2 = g1 ? pr_derivative(s, g1, var) : NULL;
     /* a derivative free of x (a line's g'' = 0) carries no feature, and
      * sampling it would read every sample as an exact zero */
     if (g2 && !mentions(g2, var)) { expr_free(g2); g2 = NULL; }
     if (g1 && !mentions(g1, var)) { expr_free(g1); g1 = NULL; expr_free(g2); g2 = NULL; }
+    double t0 = pr_now();
     pr_symbolic_1d(s, g, g1, g2, var, sym_until, feat, unbounded);
+    double t1 = pr_now();
     PrFn fns[3];
     prfn_init(&fns[0], s, g);
     prfn_init(&fns[1], s, g1);
     prfn_init(&fns[2], s, g2);
-    pr_numeric_1d(s, fns, g2 ? 3 : g1 ? 2 : 1, feat);
+    /* a derivative that neither compiles nor evaluates quickly (Zeta' is
+     * numerical differentiation at every sample) is not sampled: its features
+     * are refinements, and it would spend the whole budget */
+    for (int k = 1; k < 3; k++) {
+        if (!fns[k].body || fns[k].ac) continue;
+        double tk = pr_now(), y;
+        for (int r = 0; r < 3; r++) prfn_at(s, &fns[k], 0.37 + 1.3 * r, &y);
+        if (pr_now() - tk > 3 * 50e-6) prfn_free(&fns[k]);
+    }
+    if (!fns[1].body && fns[2].body) { fns[1] = fns[2]; fns[2].body = NULL; fns[2].ac = NULL; }
+    pr_numeric_1d(s, fns, fns[2].body ? 3 : fns[1].body ? 2 : 1, feat);
+    if (pr_debug())
+        fprintf(stderr, "[plotrange] symbolic %.1f ms, numeric %.1f ms (compiled: %d%d%d), hp probes left %d\n",
+                1e3 * (t1 - t0), 1e3 * (pr_now() - t1), fns[0].ac != NULL, fns[1].ac != NULL,
+                fns[2].ac != NULL, pr_hp_budget);
     for (int k = 0; k < 3; k++) prfn_free(&fns[k]);
     expr_free(g1);
     expr_free(g2);
+}
+
+/* ------------------------------------------------------------------ */
+/* The scale of a curve beyond its features (growth, decay, limits)    */
+/* ------------------------------------------------------------------ */
+
+#define PR_LIMIT_BAND 0.02   /* a side ends where f is within 2% of its limit */
+
+/* The limit of f at side * infinity, read off f at side * 10^k, k = 6, 8, 10,
+ * 12: converged when the last step is under 5% of the whole drift (Log[x]
+ * drifts by equal steps and has none; 1/Sqrt[x] has 0).  False when f is
+ * undefined out there (overflow) or does not settle. */
+static bool pr_limit(PrScope* s, const PrFn* f, int side, double* L) {
+    double v[4];
+    for (int k = 0; k < 4; k++)
+        if (!prfn_at(s, f, side * pow(10.0, 6 + 2 * k), &v[k])) return false;
+    double drift = fabs(v[0] - v[3]), step = fabs(v[2] - v[3]);
+    if (step > 0.05 * drift && step > 1e-12 * fabs(v[3])) return false;
+    *L = v[3];
+    return true;
+}
+
+/* f on [a, b] moves monotonically (within rounding) from f(a) toward f(b):
+ * no feature lies in the extension being added. */
+static bool pr_monotone(PrScope* s, const PrFn* f, double a, double b) {
+    enum { M = 24 };
+    double prev = 0, dir = 0, span = 0, y[M + 1];
+    for (int i = 0; i <= M; i++) {
+        if (!prfn_at(s, f, a + (b - a) * i / M, &y[i])) return false;
+    }
+    span = fabs(y[M] - y[0]);
+    dir = y[M] >= y[0] ? 1 : -1;
+    prev = y[0];
+    for (int i = 1; i <= M; i++) {
+        if (dir * (y[i] - prev) < -1e-9 * span) return false;
+        prev = y[i];
+    }
+    return true;
+}
+
+/* Range of f over 101 samples of [lo, hi] (defined samples only). */
+static bool pr_range(PrScope* s, const PrFn* f, double lo, double hi, double* fmin, double* fmax) {
+    *fmin = INFINITY;
+    *fmax = -INFINITY;
+    for (int i = 0; i <= 100; i++) {
+        double y;
+        if (!prfn_at(s, f, lo + (hi - lo) * i / 100, &y)) continue;
+        if (y < *fmin) *fmin = y;
+        if (y > *fmax) *fmax = y;
+    }
+    return *fmax >= *fmin;
+}
+
+/* Extend one end of [*lo, *hi] (side -1: lo, +1: hi) until f is within the
+ * band of its finite limit L there, relative to the range of f over the
+ * window: cooling 20 + 70 E^(-0.05 t) gets its approach to 20, the half-life
+ * 100 (1/2)^(t/5730) its decay instead of a straight line from 100.1 to 99.9.
+ * `cap` bounds the new end's distance from the old (INFINITY: none). */
+static void pr_extend_to_limit(PrScope* s, const PrFn* f, int side, double L, double cap,
+                               double* lo, double* hi) {
+    double end = side > 0 ? *hi : *lo, fe;
+    double ymin, ymax;
+    if (!prfn_at(s, f, end, &fe) || !pr_range(s, f, *lo, *hi, &ymin, &ymax)) return;
+#define PR_NEAR(y) (fabs((y) - L) <= PR_LIMIT_BAND * (fmax_(y) - fmin_(y)))
+#define fmax_(y) fmax(fmax(ymax, (y)), L)
+#define fmin_(y) fmin(fmin(ymin, (y)), L)
+    if (PR_NEAR(fe)) return;
+    double D = *hi - *lo, inner = end, outer = end, fo = fe;
+    bool found = false;
+    for (int j = 0; j < 48 && !pr_expired(s); j++) {
+        outer = end + side * D * ldexp(1.0, j);
+        if (fabs(outer - end) > cap) {                      /* the cap: as far as allowed */
+            outer = end + side * cap;
+            if (!prfn_at(s, f, outer, &fo)) return;
+            found = true;
+            if (!PR_NEAR(fo)) inner = outer;                /* not reached even there */
+            break;
+        }
+        if (fabs(outer) > PR_MAG_CAP) return;
+        if (!prfn_at(s, f, outer, &fo)) return;            /* overflow, a domain end */
+        if (PR_NEAR(fo)) { found = true; break; }
+        inner = outer;
+    }
+    if (!found) return;
+    for (int it = 0; it < 30; it++) {                       /* the nearest such end */
+        double m = 0.5 * (inner + outer), fm;
+        if (!prfn_at(s, f, m, &fm)) break;
+        if (PR_NEAR(fm)) outer = m; else inner = m;
+    }
+#undef PR_NEAR
+#undef fmax_
+#undef fmin_
+    if (fabs(outer - end) > cap) outer = end + side * cap;
+    if (!pr_monotone(s, f, side > 0 ? end : outer, side > 0 ? outer : end)) return;
+    if (side > 0) *hi = outer; else *lo = outer;
+}
+
+/* Is the hull end on `side` a domain end of f (undefined just outside, at
+ * two distances, so not an isolated pole; defined just inside)? */
+static bool pr_domain_end(PrScope* s, const PrFn* f, const PrHull* h, int side) {
+    double e = side > 0 ? h->b : h->a, W = h->b - h->a, y;
+    return !prfn_at(s, f, e + side * 1e-6 * W, &y) && !prfn_at(s, f, e + side * 1e-2 * W, &y)
+        && prfn_at(s, f, e - side * 1e-6 * W, &y);
+}
+
+/* Extend the free end of the window of a curve on a half-line (the other
+ * hull end is a domain end) that grows without limit there, until f has
+ * moved, beyond the hull, by as much as it varies inside it (on 41 samples):
+ * Log[x] gets more than its zero at 1, x^x reaches x = 1.
+ * At most `cap` from the old end. */
+static void pr_extend_growth(PrScope* s, const PrFn* f, const PrHull* h, int side, double cap,
+                             double* lo, double* hi) {
+    enum { Q = 41 };
+    double ys[Q];
+    int n = 0;
+    for (int i = 0; i < Q; i++) {
+        double y;
+        if (prfn_at(s, f, h->a + (h->b - h->a) * i / (Q - 1), &y)) ys[n++] = y;
+    }
+    if (n < 10) return;
+    qsort(ys, (size_t)n, sizeof(double), dbl_cmp);
+    double Ry = ys[n - 1] - ys[0];
+    double hb = side > 0 ? h->b : h->a, fb;
+    double W = h->b - h->a;
+    /* the curve's value at the hull end, from just inside if the end itself
+     * is not defined (a domain end) */
+    if (!prfn_at(s, f, hb, &fb) && !prfn_at(s, f, hb - side * 1e-6 * W, &fb)) return;
+    if (!(Ry > 0) || fabs(fb) > 1e3 * (fabs(ys[0]) + fabs(ys[n - 1]) + Ry)) return;
+    double end = side > 0 ? *hi : *lo, fe, fc;
+    if (!prfn_at(s, f, end, &fe) || fabs(fe - fb) >= Ry) return;
+    double outer = end + side * cap;
+    if (fabs(outer) > PR_MAG_CAP || !prfn_at(s, f, outer, &fc)) return;
+    if (fabs(fc - fb) > Ry) {
+        double inner = end;
+        for (int it = 0; it < 30; it++) {
+            double m = 0.5 * (inner + outer), fm;
+            if (!prfn_at(s, f, m, &fm)) break;
+            if (fabs(fm - fb) >= Ry) outer = m; else inner = m;
+        }
+    }
+    if (!pr_monotone(s, f, side > 0 ? end : outer, side > 0 ? outer : end)) return;
+    if (side > 0) *hi = outer; else *lo = outer;
+}
+
+/* Widen the window [*lo, *hi] chosen from the feature hull `h` so that the
+ * curve's scale beyond the features shows: toward a finite limit, until f is
+ * within 2% of it; toward unbounded growth, until f has moved by as much as
+ * across the hull.  A window padded from a hull of some width grows by at most
+ * that width per side (x/(1 + x^2) keeps its extrema readable); a window from
+ * a single feature or from none has no such scale and is extended freely. */
+static void pr_widen_1d(PrScope* s, const PrFn* f, const PrHull* h, double* lo, double* hi) {
+    bool wide = h->bounded && h->b - h->a > 1e-9 * fmax(1.0, fabs(h->a) + fabs(h->b));
+    /* many features (Sin[1/x] accumulating at 0) are the picture themselves */
+    if (h->bounded && h->n > 10) return;
+    double w[2] = { *lo, *hi };     /* each side is judged on the window as chosen */
+    for (int side = -1; side <= 1; side += 2) {
+        double a = *lo, b = *hi, L;
+        double cap = wide ? 0.5 * (b - a) : INFINITY;
+        if (pr_limit(s, f, side, &L)) pr_extend_to_limit(s, f, side, L, cap, &a, &b);
+        else if (wide && pr_domain_end(s, f, h, -side))   /* a half-line: one free side */
+            pr_extend_growth(s, f, h, side, 2 * cap, &a, &b);
+        if (side < 0) w[0] = a; else w[1] = b;
+    }
+    *lo = w[0];
+    *hi = w[1];
+}
+
+/* Range (max - min) over n + 1 samples of [a, b] of f less its chord (the
+ * oscillation, not a trend: x + Sin[x] oscillates by 2 in every band); NAN
+ * unless every sample is defined. */
+static double pr_band_range(PrScope* s, const PrFn* f, double a, double b, int n) {
+    double lo = INFINITY, hi = -INFINITY, ya, yb;
+    if (!prfn_at(s, f, a, &ya) || !prfn_at(s, f, b, &yb)) return NAN;
+    for (int i = 0; i <= n; i++) {
+        double y, t = (double)i / n;
+        if (!prfn_at(s, f, a + (b - a) * t, &y)) return NAN;
+        y -= ya + (yb - ya) * t;
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
+    }
+    return hi - lo;
+}
+
+/* A window [-S, S] chosen for infinitely many features is set by how densely
+ * they lie, which says nothing about an envelope: Exp[-x^2] Sin[10 x] gets
+ * S = 0.65 from its zeros while its amplitude lasts to 2.  Each side grows by
+ * bands of width S (at most three) while the oscillation's range in the next
+ * band is still at least 20% of the window's and decaying (by 20% a band, at
+ * least, against the window's outer half: an oscillation that keeps its
+ * amplitude, x + Sin[x], or grows,
+ * E^-x Cos[5 x] to the left, is shown well enough by the window). */
+static void pr_envelope_1d(PrScope* s, const PrFn* f, double* lo, double* hi) {
+    double S = 0.5 * (*hi - *lo);
+    double A = pr_band_range(s, f, *lo, *hi, 100);
+    if (!(A > 0) || !isfinite(A)) return;
+    double w[2] = { *lo, *hi };
+    for (int side = -1; side <= 1; side += 2) {
+        double end = side > 0 ? *hi : *lo;
+        double prev = pr_band_range(s, f, side > 0 ? end - S : end, side > 0 ? end : end + S, 50);
+        if (!isfinite(prev)) continue;
+        for (int k = 0; k < 3 && !pr_expired(s); k++) {
+            double next = end + side * S;
+            double B = pr_band_range(s, f, side > 0 ? end : next, side > 0 ? next : end, 50);
+            if (!(B >= 0.2 * A && B <= 0.8 * prev)) break;
+            end = next;
+            prev = B;
+        }
+        if (side < 0) w[0] = end; else w[1] = end;
+    }
+    *lo = w[0];
+    *hi = w[1];
 }
 
 /* Keep only the features where f is real right beside the point: a
@@ -931,10 +1548,12 @@ static void pr_verify_features(PrScope* s, const PrFn* f, DVec* feat) {
 /* g is the evaluated body (borrowed). */
 static void pr_estimate_1d_body(PrScope* s, Expr* g, double* lo, double* hi) {
     Expr* var = s->vars[0];
+    pr_hp_budget = PR_HP_MAX_PROBES;
     PrFn f;
     prfn_init(&f, s, g);
     if (!mentions(g, var)) { pr_fallback_1d(s, &f, lo, hi); prfn_free(&f); return; }
-    double P = pr_period(s, g, 0);
+    bool quasi;
+    double P = pr_period_q(s, g, 0, &quasi);
     if (P > 0) {
         *lo = -P;
         *hi = P;
@@ -946,12 +1565,25 @@ static void pr_estimate_1d_body(PrScope* s, Expr* g, double* lo, double* hi) {
     pr_features_1d(s, g, &feat, &unbounded, t0 + PR_BUDGET_SYM_1D * s->scale);
     pr_sort_unique(&feat);
     pr_verify_features(s, &f, &feat);
-    if (getenv("MATHILDA_PLOTRANGE_DEBUG")) {
+    if (pr_debug()) {
         fprintf(stderr, "[plotrange] %zu features%s:", feat.n, unbounded ? " (unbounded)" : "");
         for (size_t i = 0; i < feat.n; i++) fprintf(stderr, " %.6g", feat.v[i]);
         fprintf(stderr, "\n");
     }
-    bool ok = pr_select(&feat, unbounded, lo, hi) && pr_finalize_1d(s, &f, lo, hi, false);
+    PrHull hull;
+    bool ok = pr_select(&feat, unbounded, 6, pr_wave_scale(s, g, 0), lo, hi, &hull);
+    if (!ok && !unbounded) {
+        /* no feature: the default window, widened to the curve's scale */
+        *lo = -PR_DEFAULT_HALF;
+        *hi = PR_DEFAULT_HALF;
+        hull.a = hull.b = 0;
+        hull.n = 0;
+        hull.bounded = false;
+        hull.none = ok = true;
+    }
+    if (ok && (hull.bounded || hull.none)) pr_widen_1d(s, &f, &hull, lo, hi);
+    else if (ok) pr_envelope_1d(s, &f, lo, hi);     /* infinitely many features */
+    ok = ok && pr_finalize_1d(s, &f, lo, hi, false);
     if (!ok) pr_fallback_1d(s, &f, lo, hi);
     free(feat.v);
     prfn_free(&f);
@@ -972,6 +1604,41 @@ static void pr_scope_close(PrScope* s) {
     for (size_t i = s->nvar; i-- > 0;) iter_spec_restore(s->vars[i], s->tok[i]);
 }
 
+/* The window of the intersections of two curves g and h (borrowed): the
+ * zeros of g - h, from Solve and from the numeric scan of the difference.
+ * False when there are none, or infinitely many (two waves, whose own
+ * windows already show their periods), or the difference is periodic. */
+static bool pr_intersections_1d(PrScope* s, const Expr* g, const Expr* h, double* lo, double* hi) {
+    Expr* var = s->vars[0];
+    Expr* d = pr_eval(s, mk2(SYM_Plus, expr_copy((Expr*)g), mk2(SYM_Times, expr_new_integer(-1),
+                                                                 expr_copy((Expr*)h))));
+    bool ok = false;
+    if (d && mentions(d, var) && pr_period(s, d, 0) == 0) {
+        DVec feat = { NULL, 0, 0 };
+        bool unbounded = false;
+        pr_hp_budget = PR_HP_MAX_PROBES;
+        pr_solve_1d(s, d, var, &feat, &unbounded);
+        PrFn fd;
+        prfn_init(&fd, s, d);
+        pr_numeric_1d(s, &fd, 1, &feat);
+        pr_sort_unique(&feat);
+        pr_verify_features(s, &fd, &feat);
+        if (pr_debug()) {
+            fprintf(stderr, "[plotrange] %zu intersections%s:", feat.n, unbounded ? " (unbounded)" : "");
+            for (size_t i = 0; i < feat.n; i++) fprintf(stderr, " %.6g", feat.v[i]);
+            fprintf(stderr, "\n");
+        }
+        ok = !unbounded && !pr_crowded_outer_decades(&feat)
+            && pr_select(&feat, false, 6, 0, lo, hi, NULL) && pr_finalize_1d(s, &fd, lo, hi, false);
+        prfn_free(&fd);
+        free(feat.v);
+    }
+    expr_free(d);
+    return ok;
+}
+
+#define PR_MAX_PAIRS 10    /* intersections are sought for at most this many pairs */
+
 void plot_estimate_range_1d(Expr* body, Expr* var, double* lo, double* hi) {
     mth_msg_suppress_push();
     PrScope s;
@@ -990,6 +1657,17 @@ void plot_estimate_range_1d(Expr* body, Expr* var, double* lo, double* hi) {
             if (a < *lo) *lo = a;
             if (b > *hi) *hi = b;
         }
+        /* where the curves meet is usually why they are plotted together */
+        int pairs = 0;
+        for (size_t i = 0; i < n && pairs < PR_MAX_PAIRS; i++)
+            for (size_t j = i + 1; j < n && pairs < PR_MAX_PAIRS; j++, pairs++) {
+                double a, b;
+                s.deadline = pr_now() + 0.5 * per * s.scale;
+                if (!pr_intersections_1d(&s, g->data.function.args[i], g->data.function.args[j], &a, &b))
+                    continue;
+                if (a < *lo) *lo = a;
+                if (b > *hi) *hi = b;
+            }
         if (!pr_sane(lo, hi)) { *lo = -PR_DEFAULT_HALF; *hi = PR_DEFAULT_HALF; }
     } else {
         pr_estimate_1d_body(&s, g, lo, hi);
@@ -1053,20 +1731,37 @@ static void pr_solve_2d(PrScope* s, Expr* eqs /* owned List of h */, DVec* fx, D
 }
 
 /* A 1-D section of g: g with the variable other = value, its features in the
- * variable vi pushed to feat (symbolic stage only, half a second). */
-static void pr_section(PrScope* s, const Expr* g, size_t vi, double value, DVec* feat) {
+ * variable vi pushed to feat; *unb is set when the section has infinitely many
+ * (Sin[x^2 + y^2] along y = 0 is Sin[x^2]).  The symbolic stage always; with
+ * `numeric`, the 1-D numeric stage too (sampled in the scope's first
+ * variable, the section being renamed into it). */
+static void pr_section(PrScope* s, const Expr* g, size_t vi, double value, DVec* feat, bool* unb,
+                       bool numeric) {
     if (pr_expired(s)) return;
     Expr* other = s->vars[1 - vi];
     Expr* var = s->vars[vi];
     Expr* val = (value == 0) ? expr_new_integer(0) : expr_new_real(value);
     Expr* sec = pr_eval(s, mk2(SYM_ReplaceAll, expr_copy((Expr*)g), mk2(SYM_Rule, expr_copy(other), val)));
-    if (sec && mentions(sec, var)) {
-        Expr* g1 = pr_derivative(s, sec, var);
-        Expr* g2 = g1 ? pr_derivative(s, g1, var) : NULL;
-        bool unb = false;
-        pr_symbolic_1d(s, sec, g1, g2, var, pr_now() + 0.5 * s->scale, feat, &unb);
-        expr_free(g1);
-        expr_free(g2);
+    if (sec && vi == 1)
+        sec = pr_eval(s, mk2(SYM_ReplaceAll, sec, mk2(SYM_Rule, expr_copy(var), expr_copy(s->vars[0]))));
+    Expr* v0 = s->vars[0];
+    if (sec && mentions(sec, v0)) {
+        bool u = false;
+        if (numeric) {
+            DVec sf = { NULL, 0, 0 };
+            pr_features_1d(s, sec, &sf, &u, pr_now() + 0.25 * s->scale);
+            pr_sort_unique(&sf);
+            if (pr_crowded_outer_decades(&sf)) u = true;
+            for (size_t i = 0; i < sf.n; i++) dv_push(feat, sf.v[i]);
+            free(sf.v);
+        } else {
+            Expr* g1 = pr_derivative(s, sec, v0);
+            Expr* g2 = g1 ? pr_derivative(s, g1, v0) : NULL;
+            pr_symbolic_1d(s, sec, g1, g2, v0, pr_now() + 0.25 * s->scale, feat, &u);
+            expr_free(g1);
+            expr_free(g2);
+        }
+        if (u) *unb = true;
     }
     expr_free(sec);
 }
@@ -1092,7 +1787,7 @@ static void pr_hull_mark(double* hx0, double* hx1, double* hy0, double* hy1, int
  * when that is resolved (reaches beyond 4 h, or this is the finest grid: near
  * the origin a finer grid places it better); likewise for y. */
 static void pr_scan_2d(PrScope* s, const PrFn* f, const PrFn* fx_, const PrFn* fy_, double S,
-                       bool finest, bool coarsest, DVec* fx, DVec* fy) {
+                       bool finest, bool coarsest, DVec* fx, DVec* fy, DVec* tolx, DVec* toly) {
     enum { N = PR_GRID2 };
     double* v[3];
     unsigned char* d[3];
@@ -1189,13 +1884,17 @@ static void pr_scan_2d(PrScope* s, const PrFn* f, const PrFn* fx_, const PrFn* f
             /* a class reaching any edge is an unbounded curve: its extent here
              * is the grid's, not the function's */
             if (!(hx0[c] > -edge && hx1[c] < edge && hy0[c] > -edge && hy1[c] < edge)) continue;
+            /* a class within two grid steps is a point at this resolution
+             * (the cells around the singular point of x^2/(x^2 + y^2)): its
+             * centre, not a hull the size of the grid step */
+            bool pt = hx1[c] - hx0[c] <= 2 * h && hy1[c] - hy0[c] <= 2 * h;
             if (finest || fmax(fabs(hx0[c]), fabs(hx1[c])) >= res) {
-                dv_push(fx, hx0[c]);
-                dv_push(fx, hx1[c]);
+                if (pt) { dv_push(fx, 0.5 * (hx0[c] + hx1[c])); dv_push(tolx, h); }
+                else { dv_push(fx, hx0[c]); dv_push(fx, hx1[c]); dv_push(tolx, h); dv_push(tolx, h); }
             }
             if (finest || fmax(fabs(hy0[c]), fabs(hy1[c])) >= res) {
-                dv_push(fy, hy0[c]);
-                dv_push(fy, hy1[c]);
+                if (pt) { dv_push(fy, 0.5 * (hy0[c] + hy1[c])); dv_push(toly, h); }
+                else { dv_push(fy, hy0[c]); dv_push(fy, hy1[c]); dv_push(toly, h); dv_push(toly, h); }
             }
         }
     }
@@ -1295,15 +1994,57 @@ static void pr_fallback_2d(PrScope* s, const PrFn* f, double r[4]) {
     r[1] = r[3] = PR_DEFAULT_HALF;
 }
 
+/* Is f(x, y) = f(y, x) (checked at six scattered points)? */
+static bool pr_swap_symmetric(PrScope* s, const PrFn* f) {
+    static const double pts[6][2] = { { 0.37, 1.13 }, { 1.71, -0.52 }, { 2.9, 3.3 },
+                                      { 0.11, -2.4 }, { 4.7, 0.83 }, { -7.3, 5.1 } };
+    int n = 0;
+    for (int i = 0; i < 6; i++) {
+        double p[2] = { pts[i][0], pts[i][1] }, q[2] = { pts[i][1], pts[i][0] }, u, v;
+        bool du = prfn_eval(s, f, p, &u), dq = prfn_eval(s, f, q, &v);
+        if (du != dq) return false;
+        if (!du) continue;
+        if (fabs(u - v) > 1e-9 * (fabs(u) + fabs(v)) + 1e-300) return false;
+        n++;
+    }
+    return n >= 4;
+}
+
+/* Is f even or odd in vars[a] (checked at eight scattered points)? */
+static bool pr_parity(PrScope* s, const PrFn* f, int a) {
+    static const double pts[8][2] = { { 0.37, 1.13 }, { 1.71, -0.52 }, { 2.9, 3.3 }, { 0.11, -2.4 },
+                                      { 4.7, 0.83 }, { 0.62, 0.29 }, { 7.3, -5.1 }, { 1.05, 9.7 } };
+    bool even = true, odd = true;
+    int n = 0;
+    for (int i = 0; i < 8 && (even || odd); i++) {
+        double p[2] = { pts[i][0], pts[i][1] }, q[2] = { p[0], p[1] }, u, v;
+        q[a] = -q[a];
+        if (!prfn_eval(s, f, p, &u) || !prfn_eval(s, f, q, &v)) continue;
+        double tol = 1e-9 * (fabs(u) + fabs(v)) + 1e-300;
+        if (fabs(u - v) > tol) even = false;
+        if (fabs(u + v) > tol) odd = false;
+        n++;
+    }
+    return n >= 4 && (even || odd);
+}
+
 static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
     PrFn f;
+    pr_hp_budget = PR_HP_MAX_PROBES;
     prfn_init(&f, s, g);
     if (!mentions(g, s->vars[0]) && !mentions(g, s->vars[1])) {
         pr_fallback_2d(s, &f, r);
         prfn_free(&f);
         return;
     }
-    double P[2] = { pr_period(s, g, 0), pr_period(s, g, 1) };
+    bool quasi[2];
+    double P[2] = { pr_period_q(s, g, 0, &quasi[0]), pr_period_q(s, g, 1, &quasi[1]) };
+    if (P[0] > 0 && P[1] > 0) {
+        /* periodic (or quasi-periodic) in both: two periods each, nothing to search */
+        static const bool both[2] = { true, true };
+        r[0] = -P[0]; r[1] = P[0]; r[2] = -P[1]; r[3] = P[1];
+        if (pr_finalize_2d(s, &f, r, both)) { prfn_free(&f); return; }
+    }
     DVec feat[2] = { { NULL, 0, 0 }, { NULL, 0, 0 } };
     bool unb[2] = { false, false };
     Expr* gx = pr_derivative(s, g, s->vars[0]);
@@ -1312,12 +2053,15 @@ static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
     double saved = s->deadline;
     s->deadline = sym_until;
 
+    double tst[5];
+    tst[0] = pr_now();
     /* critical points: maxima, minima, saddles */
     CritPts crit;
     crit.n = 0;
     if (gx && gy)
-        pr_solve_2d(s, mk2(SYM_List, expr_copy(gx), expr_copy(gy)), &feat[0], &feat[1], 0.5, true, &crit);
+        pr_solve_2d(s, mk2(SYM_List, expr_copy(gx), expr_copy(gy)), &feat[0], &feat[1], 0.06, true, &crit);
 
+    tst[1] = pr_now();
     /* curves h == 0: their bounding points */
     EqList L;
     L.n = 0;
@@ -1334,34 +2078,68 @@ static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
             /* the extremes of vars[a] on the curve: h == 0 and dh/d(other) == 0 */
             Expr* dh = pr_eval(s, mk2(SYM_D, expr_copy(L.e[i]), expr_copy(other)));
             if (!dh) continue;
-            pr_solve_2d(s, mk2(SYM_List, expr_copy(L.e[i]), dh), &feat[0], &feat[1], 0.2, false, NULL);
+            pr_solve_2d(s, mk2(SYM_List, expr_copy(L.e[i]), dh), &feat[0], &feat[1], 0.03, false, NULL);
         }
     }
     eq_free(&L);
 
-    /* sections through the origin and the critical points */
-    pr_section(s, g, 0, 0.0, &feat[0]);
-    pr_section(s, g, 1, 0.0, &feat[1]);
+    tst[2] = pr_now();
+    /* sections through the origin (sampled too) and the critical points
+     * (each distinct coordinate once) */
+    size_t before = feat[0].n;
+    pr_section(s, g, 0, 0.0, &feat[0], &unb[0], true);
+    if (pr_swap_symmetric(s, &f)) {
+        /* f(x, y) = f(y, x) (a radial surface): the y-section is the x-section */
+        for (size_t i = before; i < feat[0].n; i++) dv_push(&feat[1], feat[0].v[i]);
+        if (unb[0]) unb[1] = true;
+    } else {
+        pr_section(s, g, 1, 0.0, &feat[1], &unb[1], true);
+    }
     for (int i = 0; i < crit.n; i++) {
-        pr_section(s, g, 0, crit.y[i], &feat[0]);
-        pr_section(s, g, 1, crit.x[i], &feat[1]);
+        bool seen_y = crit.y[i] == 0, seen_x = crit.x[i] == 0;
+        for (int j = 0; j < i; j++) {
+            if (crit.y[j] == crit.y[i]) seen_y = true;
+            if (crit.x[j] == crit.x[i]) seen_x = true;
+        }
+        if (!seen_y) pr_section(s, g, 0, crit.y[i], &feat[0], &unb[0], false);
+        if (!seen_x) pr_section(s, g, 1, crit.x[i], &feat[1], &unb[1], false);
     }
     s->deadline = saved;
+    tst[3] = pr_now();
 
     /* the numeric grid scans */
     PrFn fgx, fgy;
     prfn_init(&fgx, s, gx);
     prfn_init(&fgy, s, gy);
     static const double scales[3] = { 1.0, 10.0, 100.0 };
+    DVec gv[2] = { { NULL, 0, 0 }, { NULL, 0, 0 } }, gt[2] = { { NULL, 0, 0 }, { NULL, 0, 0 } };
     for (int k = 0; k < 3 && !pr_expired(s); k++)
-        pr_scan_2d(s, &f, &fgx, &fgy, scales[k], k == 0, k == 2, &feat[0], &feat[1]);
+        pr_scan_2d(s, &f, &fgx, &fgy, scales[k], k == 0, k == 2, &gv[0], &gv[1], &gt[0], &gt[1]);
+    /* a grid feature is placed to within its grid step: one that close to an
+     * exact feature (Solve's critical point at the origin) is that feature */
+    for (int a = 0; a < 2; a++) {
+        size_t nexact = feat[a].n;
+        for (size_t i = 0; i < gv[a].n && i < gt[a].n; i++) {
+            bool near = false;
+            for (size_t j = 0; j < nexact && !near; j++)
+                if (fabs(feat[a].v[j] - gv[a].v[i]) <= gt[a].v[i]) near = true;
+            if (!near) dv_push(&feat[a], gv[a].v[i]);
+        }
+        free(gv[a].v);
+        free(gt[a].v);
+    }
     prfn_free(&fgx);
     prfn_free(&fgy);
     expr_free(gx);
     expr_free(gy);
     if (floorlike) unb[0] = unb[1] = true;
+    tst[4] = pr_now();
+    if (pr_debug())
+        fprintf(stderr, "[plotrange] 2-D: critical %.1f ms, curves %.1f ms, sections %.1f ms, grids %.1f ms\n",
+                1e3 * (tst[1] - tst[0]), 1e3 * (tst[2] - tst[1]), 1e3 * (tst[3] - tst[2]),
+                1e3 * (tst[4] - tst[3]));
 
-    if (getenv("MATHILDA_PLOTRANGE_DEBUG"))
+    if (pr_debug())
         for (int a = 0; a < 2; a++) {
             fprintf(stderr, "[plotrange] axis %d: %zu features:", a, feat[a].n);
             for (size_t i = 0; i < feat[a].n; i++) fprintf(stderr, " %.6g", feat[a].v[i]);
@@ -1374,7 +2152,7 @@ static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
         periodic[a] = P[a] > 0;
         if (periodic[a]) { w[2 * a] = -P[a]; w[2 * a + 1] = P[a]; have[a] = true; continue; }
         pr_sort_unique(&feat[a]);
-        have[a] = pr_select(&feat[a], unb[a], &w[2 * a], &w[2 * a + 1]);
+        have[a] = pr_select(&feat[a], unb[a], 12, pr_wave_scale(s, g, (size_t)a), &w[2 * a], &w[2 * a + 1], NULL);
     }
     /* an axis with no localized feature takes the other's width, centred at 0 */
     for (int a = 0; a < 2; a++)
@@ -1383,6 +2161,13 @@ static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
             w[2 * a] = -half;
             w[2 * a + 1] = half;
             have[a] = true;
+        }
+    /* an axis in which f is even or odd gets a window symmetric about 0 */
+    for (int a = 0; a < 2; a++)
+        if (have[a] && !periodic[a] && pr_parity(s, &f, a)) {
+            double m = fmax(fabs(w[2 * a]), fabs(w[2 * a + 1]));
+            w[2 * a] = -m;
+            w[2 * a + 1] = m;
         }
     free(feat[0].v);
     free(feat[1].v);
@@ -1430,11 +2215,37 @@ void plot_estimate_range_2d(Expr* body, Expr* xv, Expr* yv, double r[4]) {
 /* Free variables, builtins, the Plot / Plot3D rewrite                 */
 /* ------------------------------------------------------------------ */
 
-/* Collect the free variables of e: symbols outside head position that are not
- * Protected (Pi, E, every System symbol are).  Unique, in canonical order. */
-static void pr_collect_free(const Expr* e, Expr** out, size_t* n, size_t cap) {
+/* Bound names (iterator variables, scoping locals) in force during the walk. */
+typedef struct { const char* name[32]; size_t n; } PrBound;
+
+static bool pr_is_bound(const PrBound* b, const char* name) {
+    for (size_t i = 0; i < b->n; i++) if (b->name[i] == name) return true;
+    return false;
+}
+
+/* The variable an iterator spec binds: `v` or `{v, ...}`. */
+static const char* pr_iter_var(const Expr* spec) {
+    if (spec->type == EXPR_SYMBOL) return spec->data.symbol.name;
+    if (head_name(spec) == SYM_List && spec->data.function.arg_count >= 1
+        && spec->data.function.args[0]->type == EXPR_SYMBOL)
+        return spec->data.function.args[0]->data.symbol.name;
+    return NULL;
+}
+
+static void pr_collect_free_b(const Expr* e, Expr** out, size_t* n, size_t cap, PrBound* b);
+
+/* Heads whose 2nd.. arguments are iterator specs binding a variable in the
+ * first (Sum, NIntegrate, Table, ...): the iterator variable is not free; the
+ * bounds of the iterators are read as usual. */
+static bool pr_iterator_head(const char* hn) {
+    return hn == SYM_Sum || hn == SYM_Product || hn == SYM_NSum || hn == SYM_NProduct
+        || hn == SYM_Integrate || hn == SYM_NIntegrate || hn == SYM_Table || hn == SYM_Do;
+}
+
+static void pr_collect_free_b(const Expr* e, Expr** out, size_t* n, size_t cap, PrBound* b) {
     if (!e) return;
     if (e->type == EXPR_SYMBOL) {
+        if (pr_is_bound(b, e->data.symbol.name)) return;
         SymbolDef* d = symtab_lookup(e->data.symbol.name);
         if (d && (d->attributes & (ATTR_PROTECTED | ATTR_CONSTANT))) return;
         for (size_t i = 0; i < *n; i++) if (out[i]->data.symbol.name == e->data.symbol.name) return;
@@ -1443,26 +2254,89 @@ static void pr_collect_free(const Expr* e, Expr** out, size_t* n, size_t cap) {
         return;
     }
     if (e->type != EXPR_FUNCTION) return;
-    if (e->data.function.head->type == EXPR_FUNCTION) pr_collect_free(e->data.function.head, out, n, cap);
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        pr_collect_free(e->data.function.args[i], out, n, cap);
+    if (e->data.function.head->type == EXPR_FUNCTION) pr_collect_free_b(e->data.function.head, out, n, cap, b);
+    const char* hn = head_name(e);
+    size_t argc = e->data.function.arg_count;
+    Expr* const* a = e->data.function.args;
+    size_t saved = b->n;
+    if (pr_iterator_head(hn) && argc >= 2) {
+        /* the iterator bounds are read outside the scope of their variables */
+        for (size_t i = 1; i < argc; i++) {
+            const Expr* sp = a[i];
+            if (head_name(sp) == SYM_List)
+                for (size_t j = 1; j < sp->data.function.arg_count; j++)
+                    pr_collect_free_b(sp->data.function.args[j], out, n, cap, b);
+            else if (sp->type != EXPR_SYMBOL && !is_rule_arg((Expr*)sp))
+                pr_collect_free_b(sp, out, n, cap, b);
+        }
+        for (size_t i = 1; i < argc; i++) {
+            const char* v = pr_iter_var(a[i]);
+            if (v && b->n < 32) b->name[b->n++] = v;
+        }
+        pr_collect_free_b(a[0], out, n, cap, b);
+        b->n = saved;
+        return;
+    }
+    if ((hn == SYM_Module || hn == SYM_Block || hn == SYM_With || hn == SYM_Function) && argc >= 2) {
+        /* scoping locals: Module[{a, b = 1}, ...], Function[{x}, ...], Function[x, ...] */
+        const Expr* loc = a[0];
+        size_t nl = head_name(loc) == SYM_List ? loc->data.function.arg_count : 1;
+        for (size_t i = 0; i < nl; i++) {
+            const Expr* l = head_name(loc) == SYM_List ? loc->data.function.args[i] : loc;
+            if (head_name(l) == SYM_Set || head_name(l) == SYM_SetDelayed) {
+                if (l->data.function.arg_count == 2) pr_collect_free_b(l->data.function.args[1], out, n, cap, b);
+                l = l->data.function.args[0];
+            }
+            if (l->type == EXPR_SYMBOL && b->n < 32) b->name[b->n++] = l->data.symbol.name;
+        }
+        for (size_t i = 1; i < argc; i++) pr_collect_free_b(a[i], out, n, cap, b);
+        b->n = saved;
+        return;
+    }
+    for (size_t i = 0; i < argc; i++) pr_collect_free_b(a[i], out, n, cap, b);
 }
 
-/* The free variables of the held body (evaluated once, quietly): copies of
- * the symbols in out[0 .. min(count, cap)); returns the count. */
-static size_t pr_free_vars(Expr* body, Expr** out, size_t cap) {
+/* Collect the free variables of e: symbols outside head position that are not
+ * Protected (Pi, E, every System symbol are), nor bound by an iterator or a
+ * scoping construct inside e.  Unique. */
+static void pr_collect_free(const Expr* e, Expr** out, size_t* n, size_t cap) {
+    PrBound b;
+    b.n = 0;
+    pr_collect_free_b(e, out, n, cap, &b);
+}
+
+/* Sort tmp[0 .. m) canonically and copy the first `cap` to out. */
+static void pr_vars_out(Expr** tmp, size_t m, Expr** out, size_t cap) {
+    for (size_t i = 1; i < m; i++)
+        for (size_t j = i; j > 0 && expr_compare(tmp[j - 1], tmp[j]) > 0; j--) {
+            Expr* t = tmp[j]; tmp[j] = tmp[j - 1]; tmp[j - 1] = t;
+        }
+    for (size_t i = 0; i < m && i < cap; i++) out[i] = expr_copy(tmp[i]);
+}
+
+/* The free variables of the held body: copies of the symbols in
+ * out[0 .. min(count, cap)); returns the count.  Read from the body evaluated
+ * once (quietly), so that g = Sin[w]; Plot[g] finds w; when that does not
+ * give `want` variables, from the held body instead, so that x = 3; Plot[x^2]
+ * plots in x, as Plot[x^2, {x, -1, 1}] does (the iterator shadows x). */
+static size_t pr_free_vars(Expr* body, Expr** out, size_t cap, size_t want) {
     mth_msg_suppress_push();
     Expr* g = evaluate(body);
     mth_msg_suppress_pop();
     Expr* tmp[8];
     size_t n = 0;
     pr_collect_free(g, tmp, &n, 8);
-    size_t m = n < 8 ? n : 8;
-    for (size_t i = 1; i < m; i++)              /* canonical order */
-        for (size_t j = i; j > 0 && expr_compare(tmp[j - 1], tmp[j]) > 0; j--) {
-            Expr* t = tmp[j]; tmp[j] = tmp[j - 1]; tmp[j - 1] = t;
+    if (n != want) {
+        Expr* held[8];
+        size_t nh = 0;
+        pr_collect_free(body, held, &nh, 8);
+        if (nh == want) {
+            pr_vars_out(held, nh, out, cap);
+            expr_free(g);
+            return nh;
         }
-    for (size_t i = 0; i < m && i < cap; i++) out[i] = expr_copy(tmp[i]);
+    }
+    pr_vars_out(tmp, n < 8 ? n : 8, out, cap);
     expr_free(g);
     return n;
 }
@@ -1507,7 +2381,7 @@ static bool pr_call_vars(const char* head, Expr* res, size_t nvars, Expr** vars)
     }
     if (argc != 1) return false;
     Expr* got[2] = { NULL, NULL };
-    size_t n = pr_free_vars(body, got, 2);
+    size_t n = pr_free_vars(body, got, 2, nvars);
     if (n != nvars) {
         for (size_t i = 0; i < 2; i++) expr_free(got[i]);
         pr_novar(head, body, nvars, n);
@@ -1571,7 +2445,7 @@ Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head) {
         /* no iterator at all: Plot[f] / Plot[f, opts...] */
         if (argc >= 2 && !pr_is_option(res->data.function.args[1])) return NULL;
         Expr* got[2] = { NULL, NULL };
-        size_t n = pr_free_vars(body, got, 2);
+        size_t n = pr_free_vars(body, got, 2, nvars);
         if (n != nvars) {
             for (size_t i = 0; i < 2; i++) expr_free(got[i]);
             pr_novar(head, body, nvars, n);

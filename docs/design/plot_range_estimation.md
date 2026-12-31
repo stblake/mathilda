@@ -2,7 +2,8 @@
 
 Status: implemented 2026-12-31 in `src/graphics/plotrange.c`; tests in
 `tests/test_plot_range.c`. The parameters below are the implemented ones (§9
-lists what tuning changed against the first draft).
+lists what tuning changed against the first draft, §10 the revisions for
+issues #337–#342).
 
 ## 1. Goal and API
 
@@ -188,11 +189,17 @@ No features at all: the default `[-10, 10]`.
 
 | Stage | Budget |
 |-------|--------|
-| each Solve | 0.25 s (`TimeConstrained`) |
-| each NSolve | 0.2 s |
-| symbolic stage total | 1.2 s |
+| each Solve | 0.06 s (`TimeConstrained`) |
+| each NSolve | 0.03 s (the numeric stage covers the same box) |
+| symbolic stage total | 0.3 s |
 | numeric stage | until 2.0 s since entry (checked per sample row) |
-| Plot3D: gradient Solve/NSolve | 0.5 s / 0.3 s; curve bounding Solves 0.2 s each; sections reuse the 1-D stages with half budgets; total 3 s |
+| 40-digit probes (§10.1) | at most 400 per estimate |
+| Plot3D: gradient Solve/NSolve | 0.06 s / 0.036 s; curve bounding Solves 0.03 s each; sections 0.25 s each; total 3 s |
+
+(The first draft had Solve 0.25 s, NSolve 0.2 s, a 1.2 s symbolic stage and
+0.5/0.3/0.2 s in 2-D; a Solve that succeeds is exact and fast, one that times
+out found nothing the sampling does not, so the long budgets only made the
+transcendental inputs slow: `x^x` 450 ms, `Sin[x]/x` 420 ms, `Zeta[x]` 1.3 s.)
 
 All budgets scale with `MATHILDA_TC_SCALE` (`mth_tc_scale`), like every other
 internal TimeConstrained. Typical inputs finish in a few milliseconds: the
@@ -320,3 +327,111 @@ structural period finder (`FunctionPeriod`), the domain-boundary/singularity
 collector (`FunctionSingularities`/`FunctionDiscontinuities`), and the
 curve-bounding solve (`{h == 0, D[h, y] == 0}`, a bounding box of an implicit
 curve).
+
+## 10. Revisions for issues #337–#342
+
+### 10.1 Machine artefacts are not features (#337, #338)
+
+Two kinds of machine sample look like features and are not.
+
+- **Rounding noise in a derivative.** `(x^2 - 1)/(x + 1)` is the line `x - 1`,
+  but its `f''` as `D` writes it is a sum of terms that cancel, and the samples
+  are noise of both signs: 465 "inflections" and the window `{-0.0005, 0.0005}`.
+  Far out, `f''` of `(x^3 + 1)/(x^2 + 1)` and `f'` of `x Sin[1/x]` cancel to an
+  *exact* machine 0 at `10^8`, which the isolated-zero rule read as a root.
+- **Overflow of an intermediate.** `7 (3/7)^x` evaluates as `3^x 7^(1 - x)`,
+  whose `7^(1 - x)` overflows past `x = -364` while the value is about `10^134`;
+  `Log[E^x]` is moderate where `E^x` overflows. The defined side is far below
+  the `1e250` overflow rule, so these were domain ends.
+
+Both are settled by evaluating the same expression with the variables bound to
+40-digit numbers (`pr_hp_eval`): Mathilda's arbitrary-precision reals carry 40
+digits through the cancellation and have a wide exponent range. A value that
+cancels to 0 even at 40 digits (`f''` of `Log[1 + E^(2 x)]` at `x = 60` is
+`10^-52` beside terms of 4) is retried at 150. The rules:
+
+- a sign change of `f'` or `f''` is a feature only when the two ends are not, at
+  40 digits, reals of the same sign (an end that is 0 even at 150 digits is
+  noise); a sign change inside a run of three or more consecutive ones is not
+  probed at all: the samples alternate, so they resolve nothing there (noise,
+  or aliasing of an oscillation faster than the grid);
+- an isolated exact 0 of `f'`/`f''` is a feature only within `|x| <= 100` on
+  the log grid, and only when its 40-digit value is small beside its
+  neighbours' or they change sign;
+- a definedness transition of `f` is a domain end only when the undefined
+  sample, and the next one beyond it, are undefined at 40 digits too (the
+  undefined sample can be the boundary itself: `x^x` at 0); after bisection,
+  the point just past the end is probed again (`E^(1/x)` toward `0+` stops at
+  the overflow at `0.0014`, short of the singularity); a defined sample with
+  nothing defined right beside it (`x^x` at a negative integer) is skipped
+  without probing;
+- the domain trim of §6 does not cut at an end undefined in machine arithmetic
+  only (`E^(100 x)` keeps `{-10, 10}`).
+
+Cheaper first: the derivatives are taken of `Together[f]` when that is no
+larger, and each derivative is replaced by its `Together` when no larger, so
+most cancellations never reach the samples; the denominator as written (not
+only that of `Together[f]`) is solved, so the hole of a removable singularity
+stays a feature. A derivative that neither compiles nor evaluates in under
+50 µs (`Zeta'` is numerical differentiation) is not sampled.
+
+### 10.2 The scale beyond the features (#341)
+
+After the window is chosen from the feature hull (`pr_widen_1d`):
+
+- **Finite limits.** The limit at each infinity is read off `f` at `10^6`,
+  `10^8`, `10^10`, `10^12` (converged when the last step is under 5% of the
+  drift: `Log[x]` has none). Toward a finite limit `L` an end moves out until
+  `|f - L|` is within 2% of the range of `f` over the window (and `L`), found by
+  doubling then bisection, kept only if `f` is monotone over the extension.
+  `20 + 70 E^(-0.05 t)` gets `{-10, 70}`, the half-life `100 (1/2)^(t/5730)`
+  `{-2000, 34000}`, the logistic `500/(1 + 49 E^(-0.03 t))` `{-20, 280}`.
+- **Half-lines.** When the other end of the hull is a domain end (undefined
+  just outside it, at two distances, so not a pole), the free end moves until
+  `f` has changed, beyond the hull, by as much as it varies across it: `Log[x]`
+  gets `{0, 3.6}`, `x^x` `{0, 1}`.
+- A window from a hull of some width grows by at most half that width a side
+  (the half-line end by the full width): the extrema of `x/(1 + x^2)` stay
+  readable. A window from one feature or none is extended freely. A hull of
+  more than ten features is left alone (`Sin[1/x]`).
+- **The origin.** A cluster within three of its widths of the origin is widened
+  to include it (`Sum[x^k/k!, {k, 0, 5}]`: zero and inflection at -2.2, -1.6).
+- **Conditions.** The comparisons in `Piecewise`, `If`, `Which` and `Boole`
+  conditions give equations `a - b == 0`, so the corner of
+  `Piecewise[{{0, x < 100}, {x - 100, x >= 100}}]` at 100 is a feature.
+- **Waves.** A quasi-periodic `f` (all occurrences periodic, no common period)
+  gets two periods of its slowest wave instead of a feature window; an
+  unbounded feature set gets at least two periods of the slowest wave of a
+  linear argument anywhere in `f` (`x Sin[x]`: `{-6.5, 6.5}`).
+
+### 10.3 Plot3D (#339, #340)
+
+- The sections through the origin run the full 1-D stage (sampled too), and a
+  section with infinitely many features makes its axis unbounded:
+  `Sin[x^2 + y^2]` gets `{-5, 5}` per axis (from 102 wide and off centre). On
+  an unbounded axis the ladder asks for 12 features (6 in 1-D): the grid of a
+  surface resolves more. When `f(x, y) = f(y, x)` the y-section is the
+  x-section.
+- Quasi-periodic directions get two periods of the slowest wave
+  (`Sin[Sqrt[2] x] Cos[x - y]`, `Cos[x] + Cos[y] + Cos[Sqrt[2] (x + y)]`); when
+  both directions are periodic nothing else is computed.
+- A grid class within two grid steps is a point at that resolution and
+  contributes its centre; a grid feature within its grid step of an exact
+  (Solve) feature is that feature. The cells around the singular point of
+  `x^2/(x^2 + y^2)` are then one point at the origin, and a single point gets
+  `c ± 10` as in 1-D.
+- An axis in which `f` is even or odd (eight scattered points) gets a window
+  symmetric about 0.
+
+### 10.4 Several curves and the variables (#342)
+
+- `Plot[{f, g, ...}]`: for up to ten pairs, the zeros of `f - g` (Solve and a
+  numeric scan of the difference) give a window that joins the hull; a pair
+  whose difference is periodic or meets infinitely often is skipped (two waves
+  keep their own windows). `{x^2, 100 x}` gets `{-50, 150}`.
+- Free variables exclude the iterator variables of `Sum`, `Product`, `NSum`,
+  `NProduct`, `Integrate`, `NIntegrate`, `Table`, `Do` (their bounds are read)
+  and the locals of `Module`, `Block`, `With`, `Function`.
+- When the evaluated body does not have the needed number of free variables,
+  the held body is read instead: `x = 3; Plot[x^2]` plots in `x`, as
+  `Plot[x^2, {x, -1, 1}]` does; `g = Sin[w]; Plot[g]` still plots in `w`.

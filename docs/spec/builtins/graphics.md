@@ -1173,7 +1173,15 @@ RegionPlot3D[{x < -0.5, x > 0.5}, {x, -1, 1}, {y, 0, 1}, {z, 0, 1}, PlotStyle ->
 
 `Plot`EstimatePlotRange[f, x]` gives a window `{xmin, xmax}` that shows the
 interesting features of `f`; `Plot`EstimatePlotRange[f]` uses the single free
-variable, and a list `{f1, f2, ...}` gives the hull of the windows.
+variable, and a list `{f1, f2, ...}` gives the hull of the windows and of the
+points where the curves meet (the zeros of the pairwise differences, for up to
+ten pairs; two waves meeting infinitely often keep their own windows). The free
+variables are the symbols that are not `Protected`, less the iterator
+variables of `Sum`, `Product`, `NSum`, `NProduct`, `Integrate`, `NIntegrate`,
+`Table`, `Do` and the locals of `Module`, `Block`, `With`, `Function`; they are
+read from the evaluated body (`g = Sin[w]; Plot[g]` plots in `w`) and, when
+that does not give the number needed, from the held body (`x = 3; Plot[x^2]`
+plots in `x`, as `Plot[x^2, {x, -1, 1}]` does).
 `Plot3D`EstimatePlotRange[f, x, y]` gives `{{xmin, xmax}, {ymin, ymax}}`, each
 axis chosen independently. Both are `HoldAll` (the variables are unbound while
 `f` is studied, as in `Plot`) and run quietly: no message leaks or reaches a
@@ -1184,33 +1192,63 @@ Features shown: real zeros, extrema, inflection points, cusps and kinks
 asymptotes (`Denominator[Together[f]]`, `Tan`/`Sec`/`Cot`/`Csc`, negative
 powers), jumps (`UnitStep`, `Sign`, `HeavisideTheta`, sampled jumps) and
 domain endpoints (radicands, `Log`, `ArcSin`/`ArcCos`/`ArcCosh`/`ArcTanh`/
-`ArcCoth` arguments, real/non-real transitions). A periodic `f` (every
+`ArcCoth` arguments, real/non-real transitions), removable singularities
+(the denominator as written) and the switching points of `Piecewise`, `If`,
+`Which` and `Boole` conditions. A periodic `f` (every
 occurrence of `x` inside `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/`Mod`/
 `SawtoothWave`/`SquareWave`/`TriangleWave` of a linear argument, periods
-combined by LCM) gets two periods `{-P, P}`. In 2-D: critical points (maxima,
+combined by LCM) gets two periods `{-P, P}`; a quasi-periodic one
+(`Sin[x] + Sin[Sqrt[2] x]`) two periods of its slowest wave, and an oscillation
+without a period (`x Sin[x]`) at least that. In 2-D: critical points (maxima,
 minima, saddles; `Solve`, then `NSolve` on a box, on the gradient), the
 bounding points of zero, singular and domain-boundary curves (`h == 0` with
-`D[h, y] == 0`), sections through the origin and the critical points, and a
-multi-scale grid scan; a periodic direction gets two periods.
+`D[h, y] == 0`), sections through the origin (sampled too; infinitely many
+features there, as `Sin[x^2]` for `Sin[x^2 + y^2]`, make the axis unbounded)
+and the critical points, and a multi-scale grid scan; a periodic or
+quasi-periodic direction gets two periods, a cluster of grid cells within two
+grid steps is a single point (the singular point of `x^2/(x^2 + y^2)`), and an
+axis in which `f` is even or odd gets a symmetric window.
+
+Machine artefacts are not features: a sign change of `f'` or `f''`, an exact
+zero sample of either, and a real/undefined transition of `f` are checked by
+evaluating at 40 digits (150 when that cancels to 0), so rounding noise in a
+cancelling derivative (`(x^2 - 1)/(x + 1)`, `(x^3 + 1)/(x^2 + 1)` far out) and
+the overflow of an intermediate (`7 (3/7)^x`, `Log[E^x]`, `E^(100 x)`) do not
+count; derivatives are taken of `Together[f]` when that is no larger.
+
+Scale beyond the features: toward a finite limit at an infinity (read off
+`f` at `10^6 ... 10^12`), an end is moved out until `f` is within 2% of it,
+relative to the window's range of `f` (cooling, half-life, logistic growth,
+`ArcTan[x/1000]`); on a half-line (`Log[x]`, `x^x`) the free end until `f` has
+changed by as much as across the features. A window padded from a hull of
+features grows by at most half its width a side; one from a single feature or
+none is extended freely. A narrow cluster within three of its widths of the
+origin is widened to include it.
 
 Method: `Solve[..., Reals]` (then `NSolve` on `|x| < 100`) under
-`TimeConstrained` for each feature equation, a multi-scale sampling of
-`f, f', f''` with bisection as the fallback and complement, a cluster
-selection, and the safeguards. Budgets: 2 s (1-D) and 3 s (2-D) in total,
-scaled by `MATHILDA_TC_SCALE`; typical inputs take a few milliseconds.
+`TimeConstrained` for each feature equation (0.06 s and 0.03 s), a multi-scale
+sampling of `f, f', f''` with bisection as the fallback and complement, a
+cluster selection, the scale step, and the safeguards. Budgets: 2 s (1-D) and
+3 s (2-D) in total, scaled by `MATHILDA_TC_SCALE`; typical inputs take a few
+milliseconds (1-D) to a few tens of milliseconds (2-D).
 
 | Input | Window |
 |-------|--------|
 | `x^2 - 4` | `{-4., 4.}` |
 | `1/(x^2 - 1)` | `{-2., 2.}` |
 | `Sin[x]` / `Tan[x]` / `Sin[x] + Cos[2x/3]` | `{-2Pi, 2Pi}` / `{-Pi, Pi}` / `{-6Pi, 6Pi}` |
-| `Exp[-x^2]` | `{-1.5, 1.5}` |
-| `Log[x]` / `Sqrt[x]` / `Sqrt[1 - x^2]` | `{0., 1.5}` / `{0., 10.}` / `{-1., 1.}` |
+| `Exp[-x^2]` | `{-3., 3.}` |
+| `Log[x]` / `Sqrt[x]` / `Sqrt[1 - x^2]` | `{0., 3.6}` / `{0., 10.}` / `{-1., 1.}` |
+| `(x^2 - 1)/(x + 1)` | `{-2., 2.}` |
+| `20 + 70 E^(-0.05 t)` / `500/(1 + 49 E^(-0.03 t))` | `{-10., 70.}` / `{-20., 280.}` |
+| `x^x` | `{0., 1.}` |
+| `{x^2, 100 x}` | `{-50., 150.}` |
 | `Abs[x - 3]` | `{-7., 13.}` |
 | `(x - 10^8)(x^2 - 1)` | `{-2., 2.}` (the cluster at 0 is not squashed) |
 | `Exp[x]`, `3`, `Sqrt[-x^2 - 1]` | `{-10., 10.}` |
 | `Sqrt[1 - x^2 - y^2]` (3-D) | `{{-1., 1.}, {-1., 1.}}` |
 | `Sin[100 x] + y^2` (3-D) | `{{-0.0628, 0.0628}, {-10., 10.}}` |
+| `Sin[x^2 + y^2]` / `x^2/(x^2 + y^2)` (3-D) | `{{-5., 5.}, {-5., 5.}}` / `{{-10., 10.}, {-10., 10.}}` |
 
 Safeguards: the window is finite, ordered, within `|x| <= 10^15`, at least
 `max(10^-10, 10^-6 |centre|)` wide, trimmed to the domain (`Log[x]` starts at
@@ -1218,7 +1256,8 @@ exactly `0`), and at least 20% of it is real-valued; a single feature `c` gets
 `{c - h, c + h}` with `h = max(10, |c|/10)`; a far-out cluster with fewer
 features is dropped rather than squash the rest; infinitely many features
 (`x Sin[x]`, `Gamma[x]`, `Floor[x]`) give the smallest `{-S, S}` (1-2-5 ladder,
-at most `10^4`) holding six. Any failure falls back to `{-10, 10}`, domain-
+at most `10^4`) holding six (twelve on a 3-D axis), and at least two periods of
+the slowest wave. Any failure falls back to `{-10, 10}`, domain-
 trimmed (`{0, 10}` for `Sqrt[x]`), then `{-10, 10}` itself. Setting
 `MATHILDA_PLOTRANGE_DEBUG` prints the collected features to stderr.
 

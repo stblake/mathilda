@@ -149,7 +149,7 @@ void test_periodic(void) {
     expect_window("Sin[x]^2 Exp[Cos[x]]", -tp, tp, 1e-12);
     expect_window("Cos[3 x + 1]", -tp / 3, tp / 3, 1e-12);
     expect_window("SawtoothWave[x/2]", -2, 2, 1e-12);
-    /* quasi-periodic: not periodic, a bounded window of features instead */
+    /* quasi-periodic: two periods of the slower wave */
     expect_within("Sin[x] + Sin[Sqrt[2] x]", -20, 20);
 }
 
@@ -205,6 +205,75 @@ void test_infinitely_many_features(void) {
     expect_within("Gamma[x]", -10, 10);                /* poles at every -n */
     expect_contains("Gamma[x]", -2, 1.5);
     expect_within("Cos[x] - x", -20, 20);
+}
+
+/* ---- Issues #337, #338, #341: machine artefacts and the scale of a curve ---- */
+
+void test_rounding_noise_is_not_a_feature(void) {
+    /* #337: removable singularities (f'' cancels to rounding noise) */
+    expect_contains("(x^2 - 1)/(x + 1)", -1, 1);           /* the hole at -1, the zero at 1 */
+    expect_within("(x^2 - 1)/(x + 1)", -5, 5);
+    expect_contains("(x^2 - 1)/(x - 1)", -1, 1);
+    expect_contains("(x^2 - 4)/(x - 2)", -2, 2);
+    expect_within("(x^2 - 9)/(x - 3)", -12, 12);
+    /* f'' tends to 0 far out, where its sampled sign is noise */
+    expect_contains("(x^3 + 1)/(x^2 + 1)", -1, 3.7);
+    expect_within("(x^3 + 1)/(x^2 + 1)", -20, 20);
+    expect_contains("(x^4 + 1)/(x^3 + 2)", -1.3, 1.3);      /* the pole at -2^(1/3) */
+    expect_within("(x^4 + 1)/(x^3 + 2)", -20, 20);
+    expect_within("(x^7 + x^2 + 1)/(x^6 + x^2 + 1)", -10, 10);
+    expect_within("x Sin[1/x]", -3, 3);                     /* an exact 0 of f' at 10^8 */
+    expect_contains("x Sin[1/x]", -0.3, 0.3);
+    expect_within("Log[1 + E^(2 x)]", -20, 20);
+}
+
+void test_overflow_is_not_a_domain_end(void) {
+    /* #338: an intermediate overflows or underflows, the value does not */
+    expect_contains("7 (3/7)^x", -1, 1);
+    expect_within("7 (3/7)^x", -50, 50);
+    expect_contains("5 (2/5)^x", -1, 1);
+    expect_within("5 (2/5)^x", -50, 50);
+    expect_contains("Log[E^x]", -1, 1);
+    expect_within("Log[E^x]", -50, 50);
+    expect_within("Log[Cosh[x]]", -50, 50);
+    expect_contains("Log[5 E^(0.02 x)]", -80.5, -80.4);     /* its only zero */
+    expect_within("Log[5 E^(0.02 x)]", -200, 50);
+    expect_window("E^(100 x)", -10, 10, 1e-12);            /* not trimmed at 7.1 */
+    expect_contains("E^(1/x)", -0.5, 0.1);                  /* inflection -1/2, essential 0 */
+    expect_within("E^(1/x)", -5, 5);
+}
+
+void test_scale_beyond_the_features(void) {
+    /* #341: growth and decay toward a limit, from no feature or one */
+    double lo, hi;
+    est1("1000 1.05^x", &lo, &hi);
+    if (!(lo <= -40 && hi >= 5 && lo >= -200)) fail("growth toward its limit 0", "1000 1.05^x", lo, hi);
+    est1("20 + 70 E^(-0.05 x)", &lo, &hi);
+    if (!(hi >= 50 && hi <= 200 && lo <= 0)) fail("cooling toward 20", "20 + 70 E^(-0.05 x)", lo, hi);
+    est1("100 (1/2)^(x/5730)", &lo, &hi);
+    if (!(hi >= 15000 && hi <= 100000)) fail("half-life decay", "100 (1/2)^(x/5730)", lo, hi);
+    expect_contains("500/(1 + 49 E^(-0.03 x))", 40, 220);  /* both bends of the S */
+    expect_within("500/(1 + 49 E^(-0.03 x))", -100, 400);
+    expect_contains("100/(1 + 50 E^(-0.2 x))", 5, 35);
+    expect_contains("1000/(1 + 9 E^(-0.5 x))", -5, 12);
+    expect_contains("ArcTan[x/1000]", -3000, 3000);
+    expect_within("ArcTan[x/1000]", -1e5, 1e5);
+    expect_contains("Exp[-x^2]", -1.9, 1.9);                /* down to 2% of its top */
+    /* the origin beside a narrow cluster */
+    expect_contains("Sum[x^k/k!, {k, 0, 5}]", -2.2, 0);
+    /* a half-line: more than the features next to the domain end */
+    est1("x^x", &lo, &hi);
+    if (!(lo == 0 && hi >= 0.99 && hi <= 3)) fail("x^x should reach x = 1", "x^x", lo, hi);
+    est1("Log[x]", &lo, &hi);
+    if (!(lo == 0 && hi >= 2.5 && hi <= 10)) fail("Log[x] beyond its zero", "Log[x]", lo, hi);
+    /* the switching point of a Piecewise is a feature */
+    expect_contains("Piecewise[{{0, x < 100}, {x - 100, x >= 100}}]", 99, 101);
+    expect_within("Piecewise[{{0, x < 100}, {x - 100, x >= 100}}]", 50, 150);
+    expect_contains("If[x < 3, x, 3]", 2.5, 3.5);
+    /* quasi-periodic: two periods of the slower wave; an oscillation without
+     * a period: at least two periods of its slowest wave */
+    expect_window("Sin[x] + Sin[Sqrt[2] x]", -2 * M_PI, 2 * M_PI, 1e-9);
+    expect_contains("x Sin[x]", -6.2, 6.2);
 }
 
 /* ---- Plot`EstimatePlotRange: the safeguards ---- */
@@ -284,6 +353,31 @@ void test_api_forms(void) {
     assert_eval_eq("Quiet[Plot`EstimatePlotRange[a x + b]]", "Plot`EstimatePlotRange[a x + b]", 0);
     assert_eval_eq("Quiet[Plot`EstimatePlotRange[x^2, 3]]", "Plot`EstimatePlotRange[x^2, 3]", 0);
     assert_eval_eq("Attributes[Plot`EstimatePlotRange]", "{HoldAll, Protected}", 0);
+}
+
+void test_several_curves_and_variables(void) {
+    /* #342: where curves meet is a feature */
+    double lo, hi;
+    lo = eval_real("Plot`EstimatePlotRange[{x^2, 100 x}, x][[1]]");
+    hi = eval_real("Plot`EstimatePlotRange[{x^2, 100 x}, x][[2]]");
+    if (!(lo <= 0 && hi >= 100 && hi <= 300)) fail("intersections at 0 and 100", "{x^2, 100 x}", lo, hi);
+    lo = eval_real("Plot`EstimatePlotRange[{2^x, 1000 x}][[1]]");
+    hi = eval_real("Plot`EstimatePlotRange[{2^x, 1000 x}][[2]]");
+    if (!(lo <= 0 && hi >= 13.8 && hi <= 50)) fail("intersections near 0 and 13.7", "{2^x, 1000 x}", lo, hi);
+    /* two waves meet infinitely often: their own windows stand */
+    assert_eval_eq("Plot`EstimatePlotRange[{Sin[x], Cos[x]}, x] == {-2 Pi, 2 Pi} // N", "True", 0);
+    /* iterator variables are bound, not free */
+    assert_eval_eq("Head[Plot`EstimatePlotRange[NSum[x^k/k!, {k, 0, 20}]]]", "List", 0);
+    assert_eval_eq("Head[Plot`EstimatePlotRange[NIntegrate[E^(-s^2), {s, 0, x}]]]", "List", 0);
+    assert_eval_eq("Head[Plot`EstimatePlotRange[Sum[x^k, {k, 0, 3}] + Module[{u = 2}, u x]]]", "List", 0);
+    assert_eval_eq("Head[Quiet[Plot[NIntegrate[E^(-s^2), {s, 0, x}], PlotPoints -> 10, MaxRecursion -> 0]]]",
+                   "Graphics", 0);
+    /* a variable with a value is still the plot variable, as in Plot[f, {x, a, b}] */
+    assert_eval_eq("x = 3; {Plot`EstimatePlotRange[x^2 - 4], x}", "{{-4.0, 4.0}, 3}", 0);
+    assert_eval_eq("x = 3; Head[Plot[x^2 - 4]]", "Graphics", 0);
+    assert_eval_eq("Clear[x]; Null", "Null", 0);
+    /* a symbol whose value carries the variable is not it */
+    assert_eval_eq("gg = Sin[w]; Plot`EstimatePlotRange[gg] == {-2 Pi, 2 Pi} // N", "True", 0);
 }
 
 /* ---- Plot integration ---- */
@@ -401,6 +495,39 @@ void test_plot3d_periodic_and_anisotropic(void) {
     if (fabs(r[1] - tp) > 1e-9 || fabs(r[3] - tp) > 1e-9) fail("periodic along both axes", "Sin[x + y]", r[0], r[1]);
 }
 
+void test_plot3d_oscillation_without_period(void) {
+    /* #339 */
+    expect2_within("Sin[x^2 + y^2]", -6, 6, -6, 6);
+    expect2_contains("Sin[x^2 + y^2]", -2, 2, -2, 2);
+    expect2_within("Cos[x^2 + y^2]", -6, 6, -6, 6);
+    expect2_within("Cos[Sqrt[x^2 + y^2]]", -20, 20, -20, 20);
+    expect2_contains("Cos[Sqrt[x^2 + y^2]]", -4, 4, -4, 4);
+    expect2_within("Sin[Sqrt[x^2 + y^2]]/Sqrt[x^2 + y^2]", -20, 20, -20, 20);
+    expect2_contains("Sin[Sqrt[x^2 + y^2]]/Sqrt[x^2 + y^2]", -4, 4, -4, 4);
+    double tp = 2 * M_PI;
+    expect2_within("Sin[Sqrt[2] x] Cos[x - y]", -tp - 1e-9, tp + 1e-9, -tp - 1e-9, tp + 1e-9);
+    expect2_contains("Sin[Sqrt[2] x] Cos[x - y]", -4.4, 4.4, -tp + 1e-9, tp - 1e-9);
+    expect2_within("Cos[x] + Cos[y] + Cos[Sqrt[2] (x + y)]", -7, 7, -7, 7);
+    expect2_contains("Cos[x] + Cos[y] + Cos[Sqrt[2] (x + y)]", -4.4, 4.4, -4.4, 4.4);
+    expect2_within("Sin[x] Cos[3 x - y] E^(-x^2/20)", -10, 10, -7, 7);
+    expect2_contains("Sin[x] Cos[3 x - y] E^(-x^2/20)", -6, 6, -6, 6);
+}
+
+void test_plot3d_singular_point(void) {
+    /* #340: a single singular point is a feature as in 1-D, and an even or
+     * odd variable gets a symmetric window */
+    static const char* bodies[] = { "x^2/(x^2 + y^2)", "y^2/(x^2 + y^2)", "(x^2 - y^2)/(x^2 + y^2)",
+                                    "x y (x^2 - y^2)/(x^2 + y^2)", "1/(x^2 + y^2)", "x y/(x^2 + y^2)" };
+    for (size_t i = 0; i < sizeof bodies / sizeof bodies[0]; i++) {
+        double r[4];
+        est2(bodies[i], r);
+        if (!(r[1] - r[0] >= 2 && r[3] - r[2] >= 2)) fail("window at a singular point too small", bodies[i], r[0], r[1]);
+        if (fabs(r[0] + r[1]) > 1e-9 || fabs(r[2] + r[3]) > 1e-9)
+            fail("even/odd variable not symmetric", bodies[i], r[0], r[1]);
+        if (!(r[1] - r[0] <= 40 && r[3] - r[2] <= 40)) fail("window at a singular point too wide", bodies[i], r[0], r[1]);
+    }
+}
+
 void test_plot3d_safeguards(void) {
     double r[4];
     est2("3", r);
@@ -446,6 +573,14 @@ void test_no_leaks(void) {
     assert_eval_leak_free("Plot`EstimatePlotRange[Log[x], x]");
     assert_eval_leak_free("Plot`EstimatePlotRange[Sin[x] + Cos[2 x/3], x]");
     assert_eval_leak_free("Plot3D`EstimatePlotRange[Exp[-x^2 - y^2], x, y]");
+    /* the 40-digit probes, the scale step, intersections, 3-D sections */
+    assert_eval_leak_free("Plot`EstimatePlotRange[(x^2 - 1)/(x + 1), x]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[7 (3/7)^x, x]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[500/(1 + 49 E^(-0.03 x)), x]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[Exp[-x^2] Sin[10 x], x]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[{x^2, 100 x}, x]");
+    assert_eval_leak_free("Plot3D`EstimatePlotRange[x^2/(x^2 + y^2), x, y]");
+    assert_eval_leak_free("Plot3D`EstimatePlotRange[Sin[x^2 + y^2], x, y]");
 }
 
 int main(void) {
@@ -461,6 +596,9 @@ int main(void) {
     TEST(test_domains);
     TEST(test_jumps);
     TEST(test_infinitely_many_features);
+    TEST(test_rounding_noise_is_not_a_feature);
+    TEST(test_overflow_is_not_a_domain_end);
+    TEST(test_scale_beyond_the_features);
     TEST(test_safeguard_constants_and_undefined);
     TEST(test_safeguard_scales);
     TEST(test_safeguard_far_features);
@@ -468,10 +606,13 @@ int main(void) {
     TEST(test_safeguard_defined_fraction);
     TEST(test_no_messages_leak);
     TEST(test_api_forms);
+    TEST(test_several_curves_and_variables);
     TEST(test_plot_without_iterator);
     TEST(test_plot3d_critical_points);
     TEST(test_plot3d_curves_and_domains);
     TEST(test_plot3d_periodic_and_anisotropic);
+    TEST(test_plot3d_oscillation_without_period);
+    TEST(test_plot3d_singular_point);
     TEST(test_plot3d_safeguards);
     TEST(test_plot3d_api_and_integration);
     TEST(test_budget);
