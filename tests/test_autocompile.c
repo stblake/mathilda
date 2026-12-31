@@ -867,6 +867,31 @@ static void test_user_function_inlining(void) {
     expr_free(evaluate(e)); expr_free(e);
 }
 
+/* Integer-iterator Table with an exact quotient the interpreter rounds at
+ * once (compile.c, exq_permit): Table[Sin[1. i/n], {i, n}] was refused by the
+ * exactness check (~6000 ns an element).  N[a/b], x + a/b, x a/b, (a/b)^x
+ * compile as a guarded real division -- bit for bit the interpreter's -- and
+ * a quotient combined with another exact operand still refuses. */
+static void test_exact_quotient_rounded_at_once(void) {
+    ASSERT_MSG(int_body_compiles("Sin[1. i/7]"), "1. i/7 should compile");
+    ASSERT_MSG(int_body_compiles("Sin[N[i/7]]"), "N[i/7] should compile");
+    ASSERT_MSG(int_body_compiles("i/3 + 1/7."), "i/3 + 1/7. should compile");
+    ASSERT_MSG(int_body_compiles("(i/7)^0.5"), "(i/7)^0.5 should compile");
+    ASSERT_MSG(!int_body_compiles("i/3 + 1/2 + 0.1"), "two exact operands must refuse");
+    ASSERT_MSG(!int_body_compiles("Sin[i/7]"), "Sin[i/7] is exact in the interpreter");
+    ASSERT_MSG(!int_body_compiles("i/7"), "i/7 is a Rational");
+    ac_int_same("Table[1. i/1000003, {i, 1, 300000, 7}]");
+    ac_int_same("Table[Sin[N[i/997]], {i, 1, 2000}]");
+    ac_int_same("Table[i/3 + 1/7., {i, -500, 500}]");
+    ac_int_same("Table[0.37 + i/11, {i, 1, 3000}]");
+    ac_int_same("Table[(i/7)^0.5, {i, 1, 400}]");
+    ac_int_same("Table[i/3 + 1/2 + 0.1, {i, 1, 40}]");
+    ac_int_same("Table[1. (2^62 + i)/(i + 1), {i, 1, 40}]");
+    ac_int_same("Table[1. (2^53 - 20 + i)/3, {i, 1, 40}]");
+    ac_int_same("Quiet[Table[1. i/(i - 2), {i, 1, 40}]]");
+    ac_int_same("With[{m = 1000}, Table[Sin[1. i/m], {i, 1, m}]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -878,6 +903,7 @@ int main(void) {
     TEST(test_table_exact_untouched);
     TEST(test_global_array_reads);
     TEST(test_user_function_inlining);
+    TEST(test_exact_quotient_rounded_at_once);
     TEST(test_nonfinite_and_product_order_parity);
     TEST(test_table_real_parity);
     TEST(test_table_result_type_preserved);

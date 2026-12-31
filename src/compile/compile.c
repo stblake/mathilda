@@ -2411,7 +2411,98 @@ static bool value_is_exact_nonmachine(const Expr* e) {
     return false;
 }
 
+/* An integer quotient a/b (Times[a, Power[b, -1]]) or 1/b (Power[b, -1]),
+ * a and b Integer-typed: a Rational in the interpreter.  *num is NULL for 1/b. */
+static bool int_quotient(Ctx* c, const Expr* e, const Expr** num, const Expr** den) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    Expr** A = e->data.function.args;
+    size_t na = e->data.function.arg_count;
+    CompileType t;
+    if (h == SYM_Power && na == 2 && A[1]->type == EXPR_INTEGER && A[1]->data.integer == -1
+        && infer_type(c, A[0], &t) && t == CT_INT) { *num = NULL; *den = A[0]; return true; }
+    if (h == SYM_Times && na == 2) {
+        for (int k = 0; k < 2; k++) {
+            const Expr* p = A[1 - k];
+            const Expr* q = A[k];
+            if (q->type == EXPR_FUNCTION && q->data.function.head->type == EXPR_SYMBOL
+                && q->data.function.head->data.symbol.name == SYM_Power && q->data.function.arg_count == 2
+                && q->data.function.args[1]->type == EXPR_INTEGER && q->data.function.args[1]->data.integer == -1) {
+                CompileType tp, tq;
+                if (infer_type(c, p, &tp) && tp == CT_INT && infer_type(c, q->data.function.args[0], &tq)
+                    && tq == CT_INT) { *num = p; *den = q->data.function.args[0]; return true; }
+            }
+        }
+    }
+    return false;
+}
+
+/* COMPILE_EXACT_INTS refuses an integer quotient (a Rational in the
+ * interpreter) -- but where the interpreter rounds that Rational to a machine
+ * number AT ONCE, the compiled real division gives the same bits: N[a/b],
+ * x + a/b, x a/b, a/b - x, (a/b)^x with x inexact.  The interpreter combines a
+ * Real with a Rational as with N[Rational] (checked: Times, Plus, Subtract,
+ * Power), and N of a Rational is correctly rounded, as is a machine division of
+ * two integers below 2^53 (guarded at run time, exq_emit).  Only when the
+ * quotient is the parent's ONE exact operand: Plus[i/3, 1/2, 0.1] combines the
+ * two exact ones exactly first.  Table[Sin[1. i/n], {i, n}] went to the
+ * interpreter (~6000 ns an element) for want of this. */
+static void exq_permit(Ctx* c, const char* h, Expr** A, size_t na) {
+    if (c->nexq >= (int)(sizeof c->exq_allow / sizeof c->exq_allow[0])) return;
+    const Expr *num, *den;
+    if (h == SYM_N && na == 1) {
+        if (int_quotient(c, A[0], &num, &den)) c->exq_allow[c->nexq++] = A[0];
+        return;
+    }
+    if (!((h == SYM_Plus || h == SYM_Times || h == SYM_Power) && na == 2)) return;
+    for (int k = 0; k < 2; k++) {
+        if (h == SYM_Power && k == 1) break;            /* the base only */
+        CompileType to;
+        if (!int_quotient(c, A[k], &num, &den)) continue;
+        if (!infer_type(c, A[1 - k], &to) || !(to == CT_REAL || to == CT_COMPLEX)) continue;
+        if (exact_nonmachine_leaf(A[1 - k])) continue;
+        c->exq_allow[c->nexq++] = A[k];
+        return;
+    }
+}
+static bool exq_allowed(const Ctx* c, const Expr* e) {
+    for (int i = 0; i < c->nexq; i++) if (c->exq_allow[i] == e) return true;
+    return false;
+}
+
+/* |x| <= 2^53, else the run fails to the interpreter. */
+static void exq_guard(Ctx* c, int reg) {
+    const long long lim = (long long)1 << 53;
+    emit_max_guard(c, reg, lim);
+    Slot z = { 0 }, kl; memset(&kl, 0, sizeof kl); kl.i = -lim;
+    int rl = alloc_temp(c), rc = alloc_temp(c);
+    ins(c, OP_CONST, (uint32_t)rl, 0, 0, kl);
+    ins(c, OP_LT_I, (uint32_t)rc, (uint32_t)reg, (uint32_t)rl, z);
+    size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)rc, 0, z);
+    ins(c, OP_FAIL, 0, 0, 0, z);
+    if (c->ok) c->code[jz].b = (uint32_t)c->n;
+    c->temp_top -= 2;
+}
+
+/* The permitted quotient as a real division of the guarded integers. */
+static bool exq_emit(Ctx* c, const Expr* e, Val* out) {
+    const Expr *num, *den;
+    if (!int_quotient(c, e, &num, &den)) { c->ok = false; return false; }
+    Val a, b;
+    if (num) { if (!emit(c, num, &a)) return false; }
+    else { Slot one; memset(&one, 0, sizeof one); one.i = 1; a = emit_const(c, one, CT_INT); }
+    if (!emit(c, den, &b)) return false;
+    if (a.type != CT_INT || b.type != CT_INT) { c->ok = false; return false; }
+    exq_guard(c, a.reg);
+    exq_guard(c, b.reg);
+    coerce(c, &a, CT_REAL); coerce(c, &b, CT_REAL);
+    *out = binop(c, OP_DIV_R, a, b, CT_REAL);
+    return c->ok;
+}
+
 static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na) {
+    exq_permit(c, h, A, na);
+    if (exq_allowed(c, e)) return true;
     if (h == SYM_N) return true;
     if ((h == SYM_CompoundExpression || h == SYM_Module || h == SYM_Block || h == SYM_With)
         && value_is_exact_nonmachine(e)) return false;
@@ -2512,6 +2603,7 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
     if ((c->flags & COMPILE_EXACT_INTS) && !exact_ints_ok(c, h, e, A, na)) {
         c->ok = false; return false;
     }
+    if ((c->flags & COMPILE_EXACT_INTS) && exq_allowed(c, e)) return exq_emit(c, e, out);
 
     /* Slot[k] inside an inlined Function[body].  An index past the bound frame
      * falls through to the bail below, which is right: the interpreter would

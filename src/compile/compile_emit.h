@@ -189,6 +189,11 @@ typedef struct {
     const Expr** inl_key;
     Expr**       inl_val;
     int          ninl, inl_cap, inl_depth;
+    /* COMPILE_EXACT_INTS: integer quotients a parent let through, because the
+     * interpreter rounds them to a machine number at once (compile.c,
+     * exq_permit). */
+    const Expr*  exq_allow[16];
+    int          nexq;
 } Ctx;
 
 /* The body a call of a user definition or pure function inlines to under
