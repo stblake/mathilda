@@ -153,6 +153,92 @@ static void join_coerce_e(Ctx* c, Val* v, CompileType t, const Expr* src) {
 static void join_coerce(Ctx* c, Val* v, CompileType t) { join_coerce_e(c, v, t, NULL); }
 
 /* ------------------------------------------------------------------ *
+ *  Whole-array rebinding: u = rhs on an owned array local             *
+ * ------------------------------------------------------------------ *
+ * A time-stepping loop -- Module[{u = u0}, Do[u = u + h (u^2 - u), {n}]; u] --
+ * rebinds a whole array local every step.  Without this lowering the Set bailed
+ * and took the whole body (loop, Module, function) to the interpreter.
+ *
+ * The local's register OWNS its buffer uniquely (the Module lowering copies a
+ * borrowed initialiser with OP_A_COPY and adopts a temporary), which is what
+ * lets u[[i]] = x write in place.  Rebinding keeps that invariant:
+ *
+ *   - the right-hand side is evaluated in full first, reading the OLD u (so
+ *     u = RotateLeft[u] - u sees one consistent value), into a fresh buffer;
+ *   - a fresh temporary is MOVED into the local's register (OP_A_XFER frees the
+ *     old buffer and takes the handle -- no copy);
+ *   - anything else (an argument, another local: v = u) is COPIED (OP_A_COPY),
+ *     so the two names never share a buffer and a later in-place write to one
+ *     cannot show through the other.  An argument is only ever read.
+ *
+ * Types: the right-hand side must have the local's rank and element type.  An
+ * Integer local assigned a Real array (or the reverse, or Complex) is a type
+ * change that the interpreter would make silently, so it refuses -- strict or
+ * not, there is no element-type widening of a buffer here.  A change of LENGTH
+ * is fine: the type records rank and element type, never dims, every consumer
+ * reads the dims at run time, and LICM leaves any loop with array ops alone, so
+ * u = Join[u, {1.}] grows the buffer exactly as the interpreter's u does.
+ *
+ * Presentation: Val.built says whether the interpreter would answer a List
+ * whatever the arguments' spelling.  The scope records it once, at the local's
+ * binding; a rebinding that would flip it refuses rather than misreport.
+ *
+ * Returns 0 when the target is not an owned array local (the caller's scalar
+ * path then decides), 1 on success, -1 after a bail. */
+/* Forget the open (not yet assigned) array locals bound at scope depth >= d. */
+static void open_arr_trim(Ctx* c, int d) {
+    int k = 0;
+    for (int i = 0; i < c->nopen_arr; i++)
+        if (c->open_arr[i].sidx < d) c->open_arr[k++] = c->open_arr[i];
+    c->nopen_arr = k;
+}
+
+static int emit_array_rebind(Ctx* c, const Expr* target, const Expr* rhs, Val* out) {
+    if (target->type != EXPR_SYMBOL) return 0;
+    const char* nm = target->data.symbol.name;
+    int sidx = -1;
+    for (int s = c->nscope - 1; s >= 0; s--) if (c->scope[s].name == nm) { sidx = s; break; }
+    if (sidx < 0) return 0;
+    CompileType vt = c->scope[sidx].type;
+    bool vbuilt = c->scope[sidx].built;
+    int vreg = c->scope[sidx].reg;
+    if (!CT_IS_ARRAY(vt) || ct_retain_op(vt)) return 0;
+    /* an argument array is borrowed: never rebind the caller's handle; and a
+     * rebinding inside a strip-mined body would see tiles, not arrays */
+    if (!reg_is_owned_arr(vreg) || c->vector_mode || c->fusing) { c->ok = false; return -1; }
+    Val rv;
+    if (!emit(c, rhs, &rv)) return -1;
+    int open = -1;                       /* looked up after the RHS: a nested scope compacts the table */
+    for (int i = 0; i < c->nopen_arr; i++)
+        if (c->open_arr[i].sidx == sidx && c->open_arr[i].reg == vreg && c->open_arr[i].name == nm)
+            open = i;
+    if (open >= 0 && rv.type == vt) {
+        /* the first assignment of a local declared without a value fixes its
+         * presentation; every later one must agree */
+        vbuilt = c->scope[sidx].built = rv.built;
+        c->open_arr[open] = c->open_arr[--c->nopen_arr];
+    }
+    if (!CT_IS_ARRAY(rv.type) || ct_retain_op(rv.type) || rv.type != vt || rv.built != vbuilt) {
+        free_if_tmp(c, rv); c->ok = false; return -1;
+    }
+    Slot z; memset(&z, 0, sizeof z);
+    if (rv.reg == vreg) {
+        /* u = u: nothing to do */
+    } else if (rv.tmp && reg_is_owned_arr(rv.reg)) {
+        ins(c, OP_A_XFER, (uint32_t)vreg, (uint32_t)rv.reg, 0, z);   /* move the handle */
+        pop_tmp(c, rv);
+    } else {
+        uint16_t f = (uint16_t)(((unsigned)CT_ELEM(vt) & 3u) << AF_R_SHIFT);
+        ins_f(c, OP_A_COPY, f, (uint32_t)vreg, (uint32_t)rv.reg, 0, z);
+        free_if_tmp(c, rv);
+    }
+    /* Set's value is the right-hand side, which now lives in u's register:
+     * handed out borrowed, like a read of u. */
+    out->reg = vreg; out->tmp = false; out->type = vt; out->built = vbuilt;
+    return c->ok ? 1 : -1;
+}
+
+/* ------------------------------------------------------------------ *
  *  Break[] / Continue[]                                               *
  * ------------------------------------------------------------------ *
  * A Do / While / For owns the Break[] and Continue[] its body reaches through
@@ -618,6 +704,8 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
          * scalar register in one run is what makes the single temp_top reset at
          * the end correct whatever mix of kinds the locals are. */
         int arr_entry = c->arr_top, arr_regs[16], narr = 0;
+        int scope_entry = c->nscope;
+        open_arr_trim(c, scope_entry);   /* drop any left by a rolled-back lowering */
         CompileType utypes[64];
         bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && (strcmp(h, "Module") == 0 || strcmp(h, "Block") == 0);
         if (infer_locals && (nl > 64 || !module_uninit_local_types(c, L, A[1], utypes))) {
@@ -704,6 +792,25 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                     continue;
                 }
                 vt = iv.type; ins(c, OP_MOVE, (uint32_t)reg, (uint32_t)iv.reg, 0, z); free_if_tmp(c, iv);
+            } else if (infer_locals && CT_IS_ARRAY(utypes[i])) {
+                /* An array local declared without a value: a register in the
+                 * array bank, NULL until its first assignment (definite
+                 * assignment, compile_locals.c, guarantees no read comes
+                 * first); its presentation is fixed by that assignment. */
+                if (narr >= (int)(sizeof arr_regs / sizeof arr_regs[0])
+                    || c->nopen_arr >= (int)(sizeof c->open_arr / sizeof c->open_arr[0])) {
+                    c->nscope -= pushed; c->ok = false; return -1;
+                }
+                int areg = alloc_arr(c);
+                arr_regs[narr++] = areg;
+                c->open_arr[c->nopen_arr].sidx = c->nscope;
+                c->open_arr[c->nopen_arr].reg = areg;
+                c->open_arr[c->nopen_arr].name = vname;
+                c->nopen_arr++;
+                c->scope[c->nscope].name = vname; c->scope[c->nscope].reg = areg;
+                c->scope[c->nscope].type = utypes[i]; c->scope[c->nscope].built = false;
+                c->nscope++; pushed++;
+                continue;
             } else if (infer_locals) {
                 vt = utypes[i];
                 Slot s; memset(&s, 0, sizeof s);
@@ -715,6 +822,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         }
         Val body; if (!emit(c, A[1], &body)) { c->nscope -= pushed; return -1; }
         c->nscope -= pushed;
+        open_arr_trim(c, scope_entry);
 
         if (ct_is_scope_local(body.type)) {   /* array, list or PVector (not an Association) */
             /* The result has to outlive the frees below, so every array local
@@ -952,6 +1060,12 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (kind == 0 && na == 2) {
             int pr = pvec_emit_assign(c, A[0], A[1], out);
             if (pr != 0) return pr;
+        }
+
+        /* u = rhs on an owned machine-array local: whole-array rebinding. */
+        if (kind == 0 && na == 2) {
+            int ar = emit_array_rebind(c, A[0], A[1], out);
+            if (ar != 0) return ar;
         }
 
         if (kind >= 0) {

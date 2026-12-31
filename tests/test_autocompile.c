@@ -701,6 +701,29 @@ void test_table_integer_iterator(void) {
     for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) ac_int_same(cases[k]);
 }
 
+/* Whole-array rebinding (u = F[u] on an array local) compiles, so a top-level
+ * loop that steps a global packed array runs through the loop write-back and a
+ * user function with such a loop through the DownValue JIT: the answers, their
+ * element types and their presentation (packed List, visible NDArray) must be
+ * the interpreter's exactly.  A type-changing step (Integer -> Rational) stays
+ * interpreted and agrees by construction. */
+void test_array_rebinding_loops(void) {
+    const char* cases[] = {
+        "rbU = N[Range[300]/300]; Do[rbU = rbU + 0.01 (rbU^2 - rbU), {100}];"
+        " {rbU, PackedArrayQ[rbU], Head[rbU]}",
+        "rbH = N[Sin[Range[64]/10]]; Do[rbH = rbH + 0.2 (Join[rbH[[2 ;;]], rbH[[;; 1]]] - 2 rbH"
+        " + Join[rbH[[-1 ;;]], rbH[[;; -2]]]), {40}]; {rbH, PackedArrayQ[rbH]}",
+        "rbA = N[Range[50]]; rbB = 2. rbA; Do[rbT = rbA; rbA = rbB; rbB = rbT + 1., {31}];"
+        " {rbA, rbB, rbT, PackedArrayQ[rbA], PackedArrayQ[rbB]}",
+        "rbI = Range[50]; Do[rbI = 2 rbI - 1, {20}]; {rbI, PackedArrayQ[rbI]}",
+        "rbQ = Range[50]; Do[rbQ = rbQ/2, {20}]; rbQ",
+        "rbN = NDArray[N[Range[40]]]; Do[rbN = rbN + 0.5, {30}]; {rbN, Head[rbN]}",
+        "rbStep[w_, n_] := Module[{u = w}, Do[u = u + 0.01 (u^2 - u), {n}]; u];"
+        " rbW = N[Range[400]/400]; {rbStep[rbW, 50], rbStep[rbW, 60], PackedArrayQ[rbStep[rbW, 20]], rbW}",
+    };
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) ac_int_same(cases[k]);
+}
+
 /* $AutoCompilation / MATHILDA_NO_AUTOCOMPILE gate EVERY automatic compile: the
  * compile_expr / compile_expr_ex entry points (FindMinimum, NMinimize, FindFit,
  * NDSolve, FEM) refuse while it is off, a user Compile[] (compile_expr_prec)
@@ -1247,6 +1270,7 @@ int main(void) {
     TEST(test_multi_iterator_table_compiled);
     TEST(test_compiled_zero_table);
     TEST(test_rotated_while);
+    TEST(test_array_rebinding_loops);
 
     printf("All auto-compile tests passed!\n");
     return 0;

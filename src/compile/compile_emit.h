@@ -82,6 +82,13 @@ typedef struct {
     /* lexically-scoped loop variables (Sum/Product/Nest), innermost last */
     struct { const char* name; int reg; CompileType type; bool built; } scope[CTX_MAX_SCOPE];
     int nscope;
+    /* Array locals declared without a value (Module[{u = u0, v}, v = u; ...]):
+     * their presentation (Val.built) is not known at the binding and is fixed
+     * by the first assignment the emitter meets (emit_array_rebind).  Each entry
+     * names the scope slot, local and register, so an entry left behind by a
+     * rolled-back lowering can never match a later binding. */
+    struct { int sidx; int reg; const char* name; } open_arr[16];
+    int nopen_arr;
 
     /* Live Slot[] bindings for an inlined `Function[body]` (`#`, `#1`, `#2`).
      *
