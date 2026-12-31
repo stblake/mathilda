@@ -1998,13 +1998,17 @@ static double pq_closing_angle(PrScope* s, const Expr* r, const PrFn* fr, bool* 
     return 0;
 }
 
-/* A closed polar curve with one asymptotic direction per closing angle
- * (1/Cos[theta]: the line x == 1, r infinite at Pi/2): the window is moved
- * so that the pole falls at its ends ({-Pi/2, Pi/2}), whose neighbourhoods
- * are then cut where |r| exceeds five times its median -- the curve is
- * drawn whole and the plotter is not handed the infinite stretch.  False
- * when r has no pole, or more than one per closing angle (they cannot all
- * be at the ends). */
+/* A closed polar curve with asymptotic directions (1/Cos[theta]: the line
+ * x == 1, r infinite at Pi/2; Tan[theta]: x == +-1 at Pi/2 and 3 Pi/2): the
+ * window is moved so that the first pole p0 falls at its ends
+ * ({p0, p0 + T}), whose neighbourhoods are then cut where |r| exceeds five
+ * times its median -- the curve is drawn whole and the plotter is not handed
+ * the infinite stretch.  The other poles fall inside the window: ParametricPlot
+ * breaks the curve at each and trims their runaway tails from the band it
+ * shows (plot_pole_exclusions, plot_band_trim), so every asymptotic direction
+ * is cut.  Each end is cut from the point midway to the nearest other pole
+ * (half the closing angle when there is one pole).  False when r has no
+ * pole. */
 static bool pq_pole_window(PrScope* s, Expr* r, const PrFn* fa, double T, double* lo, double* hi) {
     PrPool1 pool;
     DVec cand = DV_INIT;
@@ -2032,14 +2036,17 @@ static bool pq_pole_window(PrScope* s, Expr* r, const PrFn* fa, double T, double
     }
     free(cand.v);
     pp_unique_mod(&poles, T);
-    bool ok = poles.n == 1 && med > 0;
+    bool ok = poles.n >= 1 && med > 0;
     if (ok) {
+        qsort(poles.v, poles.n, sizeof(double), dbl_cmp);
         double p = poles.v[0];
         double k = floor(-p / T - 0.5 + 0.5);
         double a = p + k * T, b = a + T;
+        /* where each end's cut starts: midway to the nearest other pole */
+        double next = poles.n > 1 ? poles.v[1] - p : T, prev = poles.n > 1 ? p + T - poles.v[poles.n - 1] : T;
         /* cut each end where |r| has come down to the cap */
         for (int side = 0; side < 2; side++) {
-            double inner = side == 0 ? a + 0.5 * T : b - 0.5 * T, outer = side == 0 ? a : b, y;
+            double inner = side == 0 ? a + 0.5 * next : b - 0.5 * prev, outer = side == 0 ? a : b, y;
             if (!prfn_at(s, fa, inner, &y) || y > cap) { ok = false; break; }
             for (int it = 0; it < 60; it++) {
                 double m = 0.5 * (inner + outer);
@@ -2048,6 +2055,8 @@ static bool pq_pole_window(PrScope* s, Expr* r, const PrFn* fa, double T, double
             if (side == 0) a = inner; else b = inner;
         }
         if (ok) { *lo = a; *hi = b; }
+        if (pr_debug()) fprintf(stderr, "[plotrange] polar: %zu poles per closing angle, window {%g, %g}\n",
+                                poles.n, *lo, *hi);
     }
     free(poles.v);
     return ok;

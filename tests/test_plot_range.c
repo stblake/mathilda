@@ -1140,6 +1140,15 @@ void test_polar(void) {
     /* one asymptotic direction: moved to the ends and cut there */
     expect_true("With[{r = " PRQ "[1/Cos[t], t]}, -Pi/2 < r[[1]] < -1.2 && r[[2]] == -r[[1]]]");
     expect_true("With[{r = " PRQ "[2/(1 - Cos[t]), t]}, 0 < r[[1]] < 1 && 2 Pi - 1 < r[[2]] < 2 Pi]");
+    /* several asymptotic directions per closing angle: the first pole at the
+     * ends, cut there; the others inside, broken and clipped by the plotter */
+    expect_true("With[{r = " PRQ "[Tan[t], t]}, r[[1]] > -3 Pi/2 && r[[2]] < Pi/2 && "
+                "Abs[r[[2]] - r[[1]] - 2 Pi] < 0.5 && Abs[Tan[r[[1]]]] < 6 && Abs[Tan[r[[2]]]] < 6]");
+    expect_true("With[{r = " PRQ "[1/(1 + 2 Cos[t]), t]}, Abs[r[[2]] - r[[1]] - 2 Pi] < 1 && "
+                "Abs[1/(1 + 2 Cos[r[[1]]])] < 10 && Abs[1/(1 + 2 Cos[r[[2]]])] < 10]");
+    expect_true("With[{r = " PRQ "[1/Sin[2 t], t]}, 0 < r[[1]] < 0.2 && 2 Pi - 0.2 < r[[2]] < 2 Pi]");
+    expect_true("With[{b = First[Cases[PolarPlot[Tan[t]], (PlotRange -> v_) :> v, Infinity]]}, "
+                "Max[Abs[b[[1]]]] <= 1.01 && Max[Abs[b[[2]]]] < 10]");
     /* not periodic: three turns from the lone feature */
     expect_true("prNear[" PRQ "[t, t], {0, 6 Pi}]");
     /* never closing: two turns of the slowest wave */
@@ -1152,6 +1161,7 @@ void test_polar(void) {
     assert_eval_eq("Quiet[PolarPlot[a + b]]", "PolarPlot[a + b]", 0);
     assert_eval_leak_free(PRQ "[1/Cos[t], t]");
     assert_eval_leak_free(PRQ "[Cos[5 t/3], t]");
+    assert_eval_leak_free(PRQ "[Tan[t], t]");
 }
 
 void test_routine_polar(void) {

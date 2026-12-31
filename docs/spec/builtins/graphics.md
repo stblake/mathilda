@@ -1430,9 +1430,11 @@ non-degenerate window; the free variables are found as for
   `r(theta + T) == r(theta)` and `T` a multiple of `2 Pi`, or `r(theta + T) == -r(theta)`
   and `T` an odd multiple of `Pi` (`1 + Cos[theta]` -> `{0, 2 Pi}`, `Cos[3 theta]` ->
   `{0, Pi}`, `Cos[2 theta]` -> `{0, 2 Pi}`, the rose `Cos[5 theta/3]` -> `{0, 3 Pi}`).
-  With one asymptotic direction per closing angle the window is moved to put it at
-  the ends and cut where `|r|` exceeds five times its median (`1/Cos[theta]` ->
-  `{-1.43, 1.43}`, the line `x == 1`). A radius that is periodic but never closes gets
+  With asymptotic directions the window is moved to put the first at the ends, each
+  end cut where `|r|` exceeds five times its median (`1/Cos[theta]` ->
+  `{-1.43, 1.43}`, the line `x == 1`); further directions fall inside the window,
+  where PolarPlot breaks the curve and trims their tails from the drawn range
+  (`Tan[theta]` -> `{-4.51, 1.37}`, drawn `x` in `+-1`). A radius that is periodic but never closes gets
   two turns of its slowest wave (`Cos[Sqrt[2] theta]` -> `{0, 4 Pi}`); a non-periodic one
   the features of `r` (passages through the origin, asymptotic directions, domain
   ends), or three turns from a lone feature (`theta` -> `{0, 6 Pi}`). A list of radii

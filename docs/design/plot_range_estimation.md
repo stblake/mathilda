@@ -839,9 +839,8 @@ Each estimate takes a few milliseconds (the slowest above 36 ms); the routines
 
 - (Fixed in v0.7664, §15.4.) ParametricPlot's automatic `PlotRange` did not clip a
   pole the way Plot's y-band does: `ParametricPlot[{1/t, t}]` drew over a correct
-  window but its x-range was set by the samples next to `t = 0`. The PolarPlot pole window works
-  around this for one asymptotic direction; interior poles (`Tan[theta]`) and
-  parametric poles are left to the plotter.
+  window but its x-range was set by the samples next to `t = 0`. (Several polar
+  asymptotic directions per closing angle: fixed in v0.7665, §15.5.)
 - A disk parametrised as `{r Cos[t], r Sin[t]}` gets `r` in `{-10, 10}` and two
   periods of `t` (the Plot3D windows of the components): the disk is right, but
   covered four times.
@@ -1020,3 +1019,27 @@ sharing `src/graphics/plot.c`):
 
 A curve without poles (`{Cos[t], Sin[t]}`, the cycloid) carries no `PlotRange` and
 samples exactly as before; `PlotRange -> All` keeps everything.
+
+### 15.5 PolarPlot with several asymptotic directions (v0.7665)
+
+`pq_pole_window` required exactly one pole of `r` per closing angle; with more
+(`Tan[theta]`: `Pi/2` and `3 Pi/2` in `{0, 2 Pi}`; the hyperbola
+`1/(1 + 2 Cos[theta])`) the window stayed `{0, T}` and the plotter drew every
+asymptotic direction to `10^5`. Now any number of poles is accepted: the window is
+`{p0, p0 + T}` for the first pole `p0`, each end cut where `|r|` passes five times
+its median, the cut started midway to the nearest other pole (half the closing
+angle when there is one, as before -- the old start `a + T/2` lands on a pole of
+`Tan`). The poles inside the window are cut by the plotter (§15.4): ParametricPlot,
+to which PolarPlot delegates, breaks the curve there and trims the tails from the
+drawn range. One direction (`1/Cos[theta]` `{-1.43, 1.43}`, `2/(1 - Cos[theta])`)
+is unchanged.
+
+| `r` | window | drawn range |
+|---|---|---|
+| `Tan[theta]` | `{0, 2 Pi}` -> `{-4.51, 1.37}` | `{{-1, 0.98}, {-4.9, 4.9}}`: both branches along `x == +-1` |
+| `1/(1 + 2 Cos[theta])` | `{0, 2 Pi}` -> `{-4.07, 1.98}` | `{{-2, 3}, {-4, 4.6}}`: both branches of the hyperbola |
+| `1/Sin[2 theta]` | `{0, 2 Pi}` -> `{0.07, 6.21}` | `{{-7.1, 7.1}, {-6.7, 5.7}}`: four arms along the axes' parallels |
+| `Cot[theta]` | `{0, 2 Pi}` -> `{0.20, 6.09}` | `{{-4.9, 4.9}, {-1, 0.98}}` |
+| `1 + Sec[theta]` | `{0, 2 Pi}` -> `{-4.62, 1.46}` | `{{0, 2}, {-10.2, 10.2}}`: the conchoid |
+
+Rendered and judged by eye: each shows every branch, none a spike.
