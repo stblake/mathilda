@@ -1346,6 +1346,18 @@ In:  Plot3D`EstimatePlotRange`CriticalPoints[x^4 + y^4 - 4 x y, {x, y}]
 Out: <|"Maxima" -> {}, "Minima" -> {{-1., -1.}, {1., 1.}}, "Saddles" -> {{0., 0.}}|>
 ```
 
+## ContourPlot`EstimatePlotRange / RegionPlot`EstimatePlotRange / ParametricPlot`EstimatePlotRange / PolarPlot`EstimatePlotRange
+
+The windows of the curve plots, built on the two estimators above (design §14).
+Each is `HoldAll`, runs quietly, and always returns a finite, ordered,
+non-degenerate window; the free variables are found as for
+`Plot`EstimatePlotRange`.
+
+- `ContourPlot`EstimatePlotRange[f, x, y]` / `[f]` gives `{{xmin, xmax}, {ymin, ymax}}`.
+  For a function `f` (its level sets) it is `Plot3D`EstimatePlotRange[f, x, y]`
+  outright. Used by `ContourPlot[f]` and `ContourPlot[f, x, y]` (and with
+  options).
+
 ## Plot3D
 
 **Automatic ranges.** `Plot3D[f]`, `Plot3D[f, x, y]` (and with options) choose
@@ -1947,7 +1959,12 @@ squares algorithm and returns a `Graphics[...]` object (auto-displayed).
 ```mathematica
 ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}]
 ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]
+ContourPlot[f], ContourPlot[f, x, y], ContourPlot[f, opts...]
 ```
+
+The iterator-less forms choose both ranges with `ContourPlot`EstimatePlotRange`
+(the two free variables of `f` in canonical order; `ContourPlot::novar` and
+unevaluated when there are not two).
 
 `HoldAll`, `Protected`. Uses marching squares with bilinear saddle-cell disambiguation. Options: see **Feature summary** above. Defaults: `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`, `PlotPoints -> 75`. `Contours -> {}` (or `0`) draws no contour lines.
 

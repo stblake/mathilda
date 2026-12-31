@@ -21,6 +21,7 @@
 #include "internal.h"
 #include "fem.h"                   /* ContourPlot over a region */
 #include "plot_common.h"
+#include "plotrange.h"
 #include "graphics_options.h"
 #include "compile/autocompile.h"   /* machine fast path for the grid body */
 #include "show.h"
@@ -791,6 +792,15 @@ done:
 }
 
 Expr* builtin_contourplot(Expr* res) {
+    /* ContourPlot[f], ContourPlot[f, x, y] (and with options): the ranges
+     * are estimated (ContourPlot`EstimatePlotRange) and plotted over. */
+    if (res->data.function.arg_count >= 1 && plot_auto_range_form(res, PR_KIND_CONTOUR)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_CONTOUR, "ContourPlot");
+        if (!rw) return NULL;
+        Expr* out = contour_grid(rw, NULL);
+        expr_free(rw);
+        return out;
+    }
     return contour_grid(res, NULL);
 }
 

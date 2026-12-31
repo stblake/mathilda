@@ -25,6 +25,53 @@ void plot_estimate_range_2d(Expr* body, Expr* xv, Expr* yv, double r[4]);
  * determined (then `head`::novar has been reported). */
 Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head);
 
+/* The plots whose iterators can be left out, each with its estimator. */
+typedef enum {
+    PR_KIND_PLOT,         /* Plot[f, x]: 1 variable                          */
+    PR_KIND_PLOT3D,       /* Plot3D[f, x, y]: 2                              */
+    PR_KIND_CONTOUR,      /* ContourPlot[f | lhs == rhs | {...}, x, y]: 2    */
+    PR_KIND_REGION,       /* RegionPlot[ineq, x, y]: 2                       */
+    PR_KIND_PARAMETRIC,   /* ParametricPlot[{x, y}, t] (1) or [.., u, v] (2) */
+    PR_KIND_POLAR         /* PolarPlot[r, theta]: 1                          */
+} PrPlotKind;
+
+/* plot_auto_range_rewrite for any kind: Head[body], Head[body, opts...],
+ * Head[body, vars..., opts...] rewritten with explicit iterators from the
+ * kind's estimator. */
+Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char* head);
+
+/* True when res (arguments past the body) has the shape of an iterator-less
+ * call for `kind`: no further argument, an option, or the variables as bare
+ * symbols. */
+bool plot_auto_range_form(const Expr* res, PrPlotKind kind);
+
+/* The estimators of the curve plots (plotrange_curves.c).  Same guarantees as
+ * plot_estimate_range_1d/_2d: always a finite, ordered, non-degenerate
+ * window, quietly, under internal budgets. */
+void plot_estimate_range_contour(Expr* body, Expr* xv, Expr* yv, double r[4]);
+void plot_estimate_range_region(Expr* body, Expr* xv, Expr* yv, double r[4]);
+void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi);
+void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]);
+void plot_estimate_range_polar(Expr* body, Expr* tv, double* lo, double* hi);
+
+/* ContourPlot`EstimatePlotRange, RegionPlot`EstimatePlotRange,
+ * ParametricPlot`EstimatePlotRange, PolarPlot`EstimatePlotRange and their
+ * feature routines (plotrange_curves.c). */
+Expr* builtin_contour_estimate_range(Expr* res);
+Expr* builtin_region_estimate_range(Expr* res);
+Expr* builtin_parametric_estimate_range(Expr* res);
+Expr* builtin_polar_estimate_range(Expr* res);
+Expr* builtin_prc_singular_points(Expr* res);
+Expr* builtin_prc_curve_extremes(Expr* res);
+Expr* builtin_prc_asymptotes(Expr* res);
+Expr* builtin_prc_intersections(Expr* res);
+Expr* builtin_prr_bounded(Expr* res);
+Expr* builtin_prp_closing_period(Expr* res);
+Expr* builtin_prp_cusps(Expr* res);
+Expr* builtin_prp_self_intersections(Expr* res);
+Expr* builtin_prq_closing_angle(Expr* res);
+Expr* builtin_prq_origin_passages(Expr* res);
+
 /* Plot`EstimatePlotRange[f, x] / [f] and Plot3D`EstimatePlotRange[f, x, y] / [f]. */
 Expr* builtin_plot_estimate_range(Expr* res);
 Expr* builtin_plot3d_estimate_range(Expr* res);

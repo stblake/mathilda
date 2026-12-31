@@ -233,6 +233,36 @@ bool pr_crowded_outer_decades(const DVec* f);
 bool pr_limit(PrScope* s, const PrFn* f, int side, double* L);
 bool pr_range(PrScope* s, const PrFn* f, double lo, double hi, double* fmin, double* fmax);
 
+/* The feature hull behind a window chosen by pr_select. */
+typedef struct {
+    double a, b;     /* the hull [a, b] (a == b: a single feature) */
+    bool bounded;    /* false: no hull (unbounded features, or none) */
+    bool none;       /* no features at all: the window is the default */
+    size_t n;        /* features in the hull */
+} PrHull;
+
+/* Window selection and the safeguards (plotrange.c, §4.4 and §6 of the
+ * design): shared by the curve estimators (plotrange_curves.c). */
+bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, double* hi,
+               PrHull* hull);
+bool pr_sane(double* lo, double* hi);
+bool pr_finalize_1d(PrScope* s, const PrFn* f, double* lo, double* hi, bool periodic);
+void pr_fallback_1d(PrScope* s, const PrFn* f, double* lo, double* hi);
+void pr_extend_to_limit(PrScope* s, const PrFn* f, int side, double L, double cap,
+                        double* lo, double* hi);
+void pr_widen_1d(PrScope* s, const PrFn* f, const PrHull* h, double* lo, double* hi);
+void pr_verify_features(PrScope* s, const PrFn* f, DVec* feat);
+double pr_wave_scale(PrScope* s, const Expr* g, size_t vi);
+bool pr_finalize_2d(PrScope* s, const PrFn* f, double r[4], const bool periodic[2]);
+/* g /. rule (both owned), evaluated, or substituted under Hold when g calls a
+ * conditional user definition. */
+Expr* pr_replace_body(PrScope* s, Expr* g, Expr* rule);
+/* Small enough and free of heads Solve must not see (Piecewise, Floor, ...). */
+bool pr_solvable(const Expr* h);
+/* The 1-D numeric stage over f (and its derivatives): sign changes, domain
+ * transitions, jumps, each pushed with ktag[k] (fns[k]). */
+void pr_numeric_1d(PrScope* s, const PrFn* fns, const unsigned char* ktag, int nf, DVec* feat);
+
 /* ------------------------------------------------------------------ */
 /* Candidate pools                                                     */
 /* ------------------------------------------------------------------ */
@@ -285,6 +315,12 @@ static inline void pts_push(PrPts* P, double x, double y, unsigned char tag, dou
     P->n++;
 }
 
+/* Sort, snap near-zero coordinates, drop near duplicates (within the larger
+ * of 1e-7 relative and the placement tolerance); the points as a List of
+ * {x, y} (plotrange_features2d.c). */
+void  pts_sort_unique(PrPts* P);
+Expr* pts_list(const PrPts* P);
+
 typedef struct { double x[4], y[4]; int n; } CritPts;
 
 /* The candidates of a function of two variables: the per-axis coordinates
@@ -302,6 +338,12 @@ typedef struct {
     bool    loc_src[PR_SRC_N]; /* per source: a grid class localized on some grid */
     bool    unloc_src[PR_SRC_N]; /* per source: a grid class reaching a grid's edge */
 } PrPool2;
+
+/* Solve (then NSolve on the box |x|, |y| < 100 when `nsolve_too`) a List of
+ * expressions, each == 0 (owned): coordinates to fx / fy with fx->cur's tag,
+ * points to pool->pts when pool is given (plotrange.c). */
+void pr_solve_2d(PrScope* s, Expr* eqs, DVec* fx, DVec* fy, double secs, bool nsolve_too,
+                 CritPts* crit, PrPool2* pool);
 
 void pr_pool2_build(PrScope* s, Expr* g, const PrFn* f, PrPool2* pool);
 /* Is the source unbounded in the pool: a Solve family, or a grid class that
@@ -329,5 +371,26 @@ Expr* pr_period_expr(PrScope* s, const Expr* g, size_t vi);
  * variables of the body; false (with head::novar / head::ivar) when they
  * cannot be determined. */
 bool pr_call_vars(const char* head, Expr* res, size_t nvars, Expr** vars);
+
+/* A point set as the 1-D routines answer it: finite, or infinite with
+ * representatives, a period or an accumulation point (plotrange_features.c). */
+typedef struct {
+    DVec   pts;       /* sorted, unique */
+    bool   infinite;
+    double period;    /* 0: none */
+    double acc;       /* NAN: none */
+} PrSet;
+
+/* The member of a Solve family at C[_] = k (or +-Infinity, kinf = +-1); NAN
+ * when not a real or its condition fails. */
+double pr_family_at(PrScope* s, const Expr* val, int64_t k, int kinf);
+/* A common spacing of the points nearest the origin; 0 when none. */
+double pr_spacing(const DVec* v);
+/* The routine's answer for a set: a List of reals, or the infinite-set
+ * Association (representatives kept); the set's points may be trimmed. */
+Expr* pr_set_result(PrSet* r);
+void  pr_set_union(PrSet* a, PrSet* b, bool first);
+/* The zeros of g in the scope's (single) variable, as Plot`EstimatePlotRange`Zeros. */
+void  pr_zeros_set(PrScope* s, Expr* g, PrSet* out);
 
 #endif /* MATHILDA_GRAPHICS_PLOTRANGE_INTERNAL_H */

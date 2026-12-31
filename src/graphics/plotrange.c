@@ -423,7 +423,7 @@ double pr_period(PrScope* s, const Expr* g, size_t vi) {
  * has none.  For a non-periodic oscillation (x Sin[x], an enveloped wave
  * Sin[x] Cos[3 x - y] E^(-x^2/20)) two of these periods show the slowest
  * wave. */
-static double pr_wave_scale(PrScope* s, const Expr* g, size_t vi) {
+double pr_wave_scale(PrScope* s, const Expr* g, size_t vi) {
     PeriodAcc acc;
     acc.n = 0;
     acc.fail = false;
@@ -621,7 +621,7 @@ Expr* pr_eval_body(PrScope* s, const Expr* body) {
 /* g /. rule (both owned), evaluated -- or, when g calls a conditional user
  * definition, substituted under Hold so the call is not collapsed onto its
  * unconditional rule (pr_eval_body). */
-static Expr* pr_replace_body(PrScope* s, Expr* g, Expr* rule) {
+Expr* pr_replace_body(PrScope* s, Expr* g, Expr* rule) {
     if (!pr_has_conditional_defs(g, 0)) return pr_eval(s, mk2(SYM_ReplaceAll, g, rule));
     Expr* held = pr_eval(s, mk2(SYM_ReplaceAll, mk1(SYM_Hold, g), rule));
     Expr* out = NULL;
@@ -803,7 +803,7 @@ static bool pr_unsafe_head(const Expr* e) {
     return false;
 }
 
-static bool pr_solvable(const Expr* h) {
+bool pr_solvable(const Expr* h) {
     return pr_leaf_count(h, PR_MAX_LEAVES + 1) <= PR_MAX_LEAVES && !pr_unsafe_head(h);
 }
 
@@ -1200,7 +1200,7 @@ static void pr_scan_1d(PrScope* s, const PrFn* fns, const unsigned char* ktag, i
 /* The numeric stage: a log grid +-10^t, t in [-4, 8], and uniform grids on
  * [-S, S], S = 1, 10, 100.  Sets *unbounded when features crowd the outer
  * decades. */
-static void pr_numeric_1d(PrScope* s, const PrFn* fns, const unsigned char* ktag, int nf, DVec* feat) {
+void pr_numeric_1d(PrScope* s, const PrFn* fns, const unsigned char* ktag, int nf, DVec* feat) {
     enum { NLOG = 241 };
     double* xs = malloc(sizeof(double) * (2 * NLOG + 1));
     int n = 0;
@@ -1271,17 +1271,9 @@ bool pr_crowded_outer_decades(const DVec* f) {
     return false;
 }
 
-/* The feature hull behind a window chosen by pr_select. */
-typedef struct {
-    double a, b;     /* the hull [a, b] (a == b: a single feature) */
-    bool bounded;    /* false: no hull (unbounded features, or none) */
-    bool none;       /* no features at all: the window is the default */
-    size_t n;        /* features in the hull */
-} PrHull;
-
 /* Choose a window from the features (sorted, unique).  False when there are
  * none.  `hull` (may be NULL) receives the feature hull the window pads. */
-static bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, double* hi,
+bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double* lo, double* hi,
                       PrHull* hull) {
     if (hull) hull->bounded = hull->none = false;
     if (f->n == 0) return false;
@@ -1364,7 +1356,7 @@ static bool pr_select(DVec* f, bool unbounded, size_t need, double wave, double*
 /* ------------------------------------------------------------------ */
 
 /* Finite, ordered, capped, at least the minimum width. */
-static bool pr_sane(double* lo, double* hi) {
+bool pr_sane(double* lo, double* hi) {
     if (!isfinite(*lo) || !isfinite(*hi) || !(*lo < *hi)) return false;
     if (fabs(*lo) > PR_MAG_CAP || fabs(*hi) > PR_MAG_CAP) return false;
     double c = 0.5 * (*lo + *hi);
@@ -1384,7 +1376,7 @@ static double pr_snap(double x, double W) {
 /* Apply the safeguards to [*lo, *hi] for f: domain trim (unless periodic),
  * defined fraction, nice rounding of untrimmed ends.  False when the window
  * cannot be made acceptable. */
-static bool pr_finalize_1d(PrScope* s, const PrFn* f, double* lo, double* hi, bool periodic) {
+bool pr_finalize_1d(PrScope* s, const PrFn* f, double* lo, double* hi, bool periodic) {
     if (!pr_sane(lo, hi)) return false;
     double xs[PR_GRID];
     unsigned char d[PR_GRID];
@@ -1437,7 +1429,7 @@ static bool pr_finalize_1d(PrScope* s, const PrFn* f, double* lo, double* hi, bo
 }
 
 /* The fallback chain: [-10, 10] domain-trimmed, else [-10, 10]. */
-static void pr_fallback_1d(PrScope* s, const PrFn* f, double* lo, double* hi) {
+void pr_fallback_1d(PrScope* s, const PrFn* f, double* lo, double* hi) {
     *lo = -PR_DEFAULT_HALF;
     *hi = PR_DEFAULT_HALF;
     if (f && f->body && pr_finalize_1d(s, f, lo, hi, false)) return;
@@ -1589,7 +1581,7 @@ bool pr_range(PrScope* s, const PrFn* f, double lo, double hi, double* fmin, dou
  * side's half of the window: cooling 20 + 70 E^(-0.05 t) gets its approach to 20, the half-life
  * 100 (1/2)^(t/5730) its decay instead of a straight line from 100.1 to 99.9.
  * `cap` bounds the new end's distance from the old (INFINITY: none). */
-static void pr_extend_to_limit(PrScope* s, const PrFn* f, int side, double L, double cap,
+void pr_extend_to_limit(PrScope* s, const PrFn* f, int side, double L, double cap,
                                double* lo, double* hi) {
     double end = side > 0 ? *hi : *lo, fe;
     double ymin, ymax, mid = 0.5 * (*lo + *hi);
@@ -1684,7 +1676,7 @@ static void pr_extend_growth(PrScope* s, const PrFn* f, const PrHull* h, int sid
  * across the hull.  A window padded from a hull of some width grows by at most
  * that width per side (x/(1 + x^2) keeps its extrema readable); a window from
  * a single feature or from none has no such scale and is extended freely. */
-static void pr_widen_1d(PrScope* s, const PrFn* f, const PrHull* h, double* lo, double* hi) {
+void pr_widen_1d(PrScope* s, const PrFn* f, const PrHull* h, double* lo, double* hi) {
     bool wide = h->bounded && h->b - h->a > 1e-9 * fmax(1.0, fabs(h->a) + fabs(h->b));
     /* Many features (Sin[1/x] accumulating at 0) are the picture themselves --
      * unless, at a window end, the curve is still farther from its finite limit
@@ -1772,7 +1764,7 @@ static void pr_envelope_1d(PrScope* s, const PrFn* f, double* lo, double* hi) {
  * zero, an extremum, a pole (Gamma at -5) or a domain endpoint all have a
  * defined side; the "transitions" of a function real only at isolated points
  * (x^x at the negative integers, sampled on a coarse grid) do not. */
-static void pr_verify_features(PrScope* s, const PrFn* f, DVec* feat) {
+void pr_verify_features(PrScope* s, const PrFn* f, DVec* feat) {
     size_t m = 0;
     for (size_t i = 0; i < feat->n; i++) {
         double x = feat->v[i], y;
@@ -1985,7 +1977,7 @@ void plot_estimate_range_1d(Expr* body, Expr* var, double* lo, double* hi) {
  * and `nsolve_too`, runs on the box |x|, |y| < 100.  With `pool`, the
  * solutions are also recorded as points, and a Solve answer with a solution
  * family (C[k]) marks the tag unbounded. */
-static void pr_solve_2d(PrScope* s, Expr* eqs /* owned List of h */, DVec* fx, DVec* fy,
+void pr_solve_2d(PrScope* s, Expr* eqs /* owned List of h */, DVec* fx, DVec* fy,
                         double secs, bool nsolve_too, CritPts* crit, PrPool2* pool) {
     size_t n = eqs->data.function.arg_count;
     bool ok = true;
@@ -2312,7 +2304,7 @@ static int pr_defined_2d(PrScope* s, const PrFn* f, const double r[4], double bo
 
 /* The 2-D safeguards: per-axis sanity, domain trim to the defined bounding
  * box (non-periodic axes), defined fraction, nice rounding. */
-static bool pr_finalize_2d(PrScope* s, const PrFn* f, double r[4], const bool periodic[2]) {
+bool pr_finalize_2d(PrScope* s, const PrFn* f, double r[4], const bool periodic[2]) {
     if (!pr_sane(&r[0], &r[1]) || !pr_sane(&r[2], &r[3])) return false;
     double box[4];
     int nd = pr_defined_2d(s, f, r, box);
@@ -2843,17 +2835,46 @@ static bool pr_is_option(Expr* e) {
     return true;
 }
 
-Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head) {
+/* The number of variables a kind's iterator-less call names explicitly in
+ * res (args[1 ..]), or 0 when the variables are left out; ParametricPlot
+ * takes one (a curve) or two (a region).  -1: not the explicit form. */
+static int pr_explicit_vars(const Expr* res, PrPlotKind kind) {
+    size_t argc = res->data.function.arg_count;
+    Expr* const* a = res->data.function.args;
+    if (argc < 2 || a[1]->type != EXPR_SYMBOL) return -1;
+    switch (kind) {
+    case PR_KIND_PLOT:
+    case PR_KIND_POLAR:
+        return 1;
+    case PR_KIND_PARAMETRIC:
+        return (argc >= 3 && a[2]->type == EXPR_SYMBOL) ? 2 : 1;
+    default:
+        return (argc >= 3 && a[2]->type == EXPR_SYMBOL) ? 2 : -1;
+    }
+}
+
+bool plot_auto_range_form(const Expr* res, PrPlotKind kind) {
+    size_t argc = res->data.function.arg_count;
+    if (argc == 1) return true;
+    if (argc >= 2 && pr_is_option(res->data.function.args[1])) return true;
+    return pr_explicit_vars(res, kind) > 0;
+}
+
+/* A ParametricPlot body of two free variables is a region; of one, a curve. */
+static size_t pr_kind_nvars(PrPlotKind kind) {
+    return (kind == PR_KIND_PLOT || kind == PR_KIND_POLAR || kind == PR_KIND_PARAMETRIC) ? 1 : 2;
+}
+
+Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char* head) {
     size_t argc = res->data.function.arg_count;
     if (argc < 1) return NULL;
     Expr* body = res->data.function.args[0];
     Expr* vars[2] = { NULL, NULL };
-    size_t opt_from;
+    size_t opt_from, nvars = pr_kind_nvars(kind);
     /* explicit variables: Plot[f, x, opts...] / Plot3D[f, x, y, opts...] */
-    bool explicit_vars = argc >= 1 + nvars;
-    for (size_t i = 0; i < nvars && explicit_vars; i++)
-        if (res->data.function.args[1 + i]->type != EXPR_SYMBOL) explicit_vars = false;
-    if (explicit_vars) {
+    int ex = pr_explicit_vars(res, kind);
+    if (ex > 0) {
+        nvars = (size_t)ex;
         for (size_t i = 0; i < nvars; i++) vars[i] = expr_copy(res->data.function.args[1 + i]);
         if (nvars == 2 && vars[0]->data.symbol.name == vars[1]->data.symbol.name) {
             expr_free(vars[0]);
@@ -2866,6 +2887,8 @@ Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head) {
         if (argc >= 2 && !pr_is_option(res->data.function.args[1])) return NULL;
         Expr* got[2] = { NULL, NULL };
         size_t n = pr_free_vars(body, got, 2, nvars);
+        /* ParametricPlot[{x(u, v), y(u, v)}] is a region */
+        if (kind == PR_KIND_PARAMETRIC && n == 2) nvars = 2;
         if (n != nvars) {
             for (size_t i = 0; i < 2; i++) expr_free(got[i]);
             pr_novar(head, body, nvars, n);
@@ -2880,8 +2903,17 @@ Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head) {
             return NULL;
         }
     double r[4];
-    if (nvars == 1) plot_estimate_range_1d(body, vars[0], &r[0], &r[1]);
-    else plot_estimate_range_2d(body, vars[0], vars[1], r);
+    switch (kind) {
+    case PR_KIND_PLOT:       plot_estimate_range_1d(body, vars[0], &r[0], &r[1]); break;
+    case PR_KIND_PLOT3D:     plot_estimate_range_2d(body, vars[0], vars[1], r); break;
+    case PR_KIND_CONTOUR:    plot_estimate_range_contour(body, vars[0], vars[1], r); break;
+    case PR_KIND_REGION:     plot_estimate_range_region(body, vars[0], vars[1], r); break;
+    case PR_KIND_POLAR:      plot_estimate_range_polar(body, vars[0], &r[0], &r[1]); break;
+    case PR_KIND_PARAMETRIC:
+        if (nvars == 1) plot_estimate_range_parametric(body, vars[0], &r[0], &r[1]);
+        else plot_estimate_range_parametric2(body, vars[0], vars[1], r);
+        break;
+    }
     size_t nargs = 1 + nvars + (argc - opt_from);
     Expr** args = malloc(sizeof(Expr*) * nargs);
     args[0] = expr_copy(body);
@@ -2892,4 +2924,8 @@ Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head) {
     Expr* out = expr_new_function(expr_copy(res->data.function.head), args, nargs);
     free(args);
     return out;
+}
+
+Expr* plot_auto_range_rewrite(const Expr* res, size_t nvars, const char* head) {
+    return plot_auto_range_rewrite_kind(res, nvars == 1 ? PR_KIND_PLOT : PR_KIND_PLOT3D, head);
 }

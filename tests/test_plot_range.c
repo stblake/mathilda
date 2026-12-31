@@ -842,6 +842,28 @@ void test_routine_estimator_composition(void) {
     assert_eval_leak_free(PR3 "CurvatureRegions[Exp[-x^2 - y^2], {x, y}]");
 }
 
+/* ------------------------------------------------------------------ */
+/* ContourPlot, RegionPlot, ParametricPlot, PolarPlot (plotrange_curves.c) */
+/* ------------------------------------------------------------------ */
+
+#define PRC "ContourPlot`EstimatePlotRange"
+
+void test_contour_function_form(void) {
+    /* the level sets of a surface: the 2-D estimator outright */
+    expect_true(PRC "[Sin[x] Sin[y], x, y] === Plot3D`EstimatePlotRange[Sin[x] Sin[y], x, y]");
+    expect_true(PRC "[x^4 + y^4 - 4 x y, x, y] === Plot3D`EstimatePlotRange[x^4 + y^4 - 4 x y, x, y]");
+    expect_true(PRC "[Exp[-x^2 - y^2]] === Plot3D`EstimatePlotRange[Exp[-x^2 - y^2], x, y]");
+    expect_true(PRC "[Sin[u] + v^2] === Plot3D`EstimatePlotRange[Sin[u] + v^2, u, v]");
+    /* the iterator-less forms plot over the estimate */
+    expect_true("ContourPlot[Sin[x] Sin[y]] === With[{r = " PRC "[Sin[x] Sin[y], x, y]}, "
+                "ContourPlot[Sin[x] Sin[y], {x, r[[1, 1]], r[[1, 2]]}, {y, r[[2, 1]], r[[2, 2]]}]]");
+    expect_true("ContourPlot[x^2 - y^2, x, y, PlotPoints -> 15] === With[{r = " PRC "[x^2 - y^2, x, y]}, "
+                "ContourPlot[x^2 - y^2, {x, r[[1, 1]], r[[1, 2]]}, {y, r[[2, 1]], r[[2, 2]]}, PlotPoints -> 15]]");
+    assert_eval_eq("Quiet[ContourPlot[a x + b y]]", "ContourPlot[a x + b y]", 0);
+    assert_eval_eq("Check[ContourPlot[a x + b y], $Failed]", "$Failed", 0);
+    assert_eval_leak_free(PRC "[Sin[x] Sin[y], x, y]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -892,6 +914,7 @@ int main(void) {
     TEST(test_routine_curvature_regions);
     TEST(test_routine_2d);
     TEST(test_routine_estimator_composition);
+    TEST(test_contour_function_form);
 
     printf("All plot range tests passed!\n");
     symtab_clear();

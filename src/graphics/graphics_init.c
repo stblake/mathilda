@@ -1259,6 +1259,14 @@ void graphics_init(void) {
         "canonical order. Same safeguards and fallback ({-10, 10} per axis) "
         "as Plot`EstimatePlotRange. Used by Plot3D[f] and Plot3D[f, x, y].");
 
+    symtab_add_builtin("ContourPlot`EstimatePlotRange", builtin_contour_estimate_range);
+    symtab_get_def("ContourPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("ContourPlot`EstimatePlotRange",
+        "ContourPlot`EstimatePlotRange[f, x, y]\n\tA window {{xmin, xmax}, {ymin, ymax}} "
+        "for ContourPlot: for a function f, the level sets of its surface, the window of "
+        "Plot3D`EstimatePlotRange. ContourPlot`EstimatePlotRange[f] uses the two free "
+        "variables of f in canonical order. Used by ContourPlot[f] and ContourPlot[f, x, y].");
+
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator
      * reads.  A point-set answer is a sorted list of machine reals; an

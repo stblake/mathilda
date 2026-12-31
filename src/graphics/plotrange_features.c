@@ -341,17 +341,10 @@ static const PrClassifier pk_classify[PK_N] = {
 /* Point sets: finite, or infinite with representatives                */
 /* ------------------------------------------------------------------ */
 
-typedef struct {
-    DVec   pts;       /* sorted, unique */
-    bool   infinite;
-    double period;    /* 0: none */
-    double acc;       /* NAN: none */
-} PrSet;
-
 /* The member of a family (a Solve value with C[k], maybe a
  * ConditionalExpression) at C[_] = k, or at C[_] = +-Infinity (kinf = +-1):
  * NAN when it is not a real or its condition fails. */
-static double pr_family_at(PrScope* s, const Expr* val, int64_t k, int kinf) {
+double pr_family_at(PrScope* s, const Expr* val, int64_t k, int kinf) {
     const Expr* v = val;
     const Expr* cond = NULL;
     if (head_name(val) == SYM_ConditionalExpression && val->data.function.arg_count == 2) {
@@ -376,7 +369,7 @@ static double pr_family_at(PrScope* s, const Expr* val, int64_t k, int kinf) {
 /* A common spacing of the points nearest the origin: x[i + m] - x[i] the
  * same for every i, m = 1 .. 4 (two interleaved families, Sin[x] == 1/2, have
  * m = 2).  0 when there is none. */
-static double pr_spacing(const DVec* v) {
+double pr_spacing(const DVec* v) {
     if (v->n < 4) return 0;
     /* the (at most) 16 points nearest the origin, in order */
     size_t lo = 0, n = v->n;
@@ -479,7 +472,7 @@ static Expr* pr_assoc(Expr** rules, size_t n) {
     return a;
 }
 
-static Expr* pr_set_result(PrSet* r) {
+Expr* pr_set_result(PrSet* r) {
     if (!r->infinite) return pr_real_list(&r->pts);
     pr_representatives(r);
     Expr* rules[4];
@@ -492,7 +485,7 @@ static Expr* pr_set_result(PrSet* r) {
 }
 
 /* Union of b into a (b freed). */
-static void pr_set_union(PrSet* a, PrSet* b, bool first) {
+void pr_set_union(PrSet* a, PrSet* b, bool first) {
     if (first) { *a = *b; return; }
     for (size_t i = 0; i < b->pts.n; i++) dv_push(&a->pts, b->pts.v[i]);
     free(b->pts.v);
@@ -588,6 +581,18 @@ PR_POINTS_BUILTIN(builtin_pr_jumps, PK_JUMPS)
 PR_POINTS_BUILTIN(builtin_pr_domain_boundaries, PK_DOMAIN)
 PR_POINTS_BUILTIN(builtin_pr_vertical_asymptotes, PK_VASYMPTOTES)
 PR_POINTS_BUILTIN(builtin_pr_holes, PK_HOLES)
+
+void pr_zeros_set(PrScope* s, Expr* g, PrSet* out) {
+    out->pts = (DVec)DV_INIT;
+    out->infinite = false;
+    out->period = 0;
+    out->acc = NAN;
+    if (!mentions(g, s->vars[0])) return;
+    PrCtx c;
+    pr_ctx_open(&c, s, g);
+    pr_classify(&c, PK_ZEROS, out);
+    pr_ctx_close(&c);
+}
 
 /* Runs a per-function routine over the body; a List body gives a List. */
 static Expr* pr_each_call(const char* head, Expr* res, PrPerFunction fn) {

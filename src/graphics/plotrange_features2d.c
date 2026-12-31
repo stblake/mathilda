@@ -155,7 +155,7 @@ static int pt_cmp(const void* a, const void* b) {
 
 /* Sort, snap coordinates within 1e-9 of 0 to 0, and drop points within the
  * larger of 1e-7 (relative) and their placement tolerance of a kept one. */
-static void pts_sort_unique(PrPts* P) {
+void pts_sort_unique(PrPts* P) {
     for (size_t i = 0; i < P->n; i++) {
         if (fabs(P->p[i].x) < 1e-9) P->p[i].x = 0.0;
         if (fabs(P->p[i].y) < 1e-9) P->p[i].y = 0.0;
@@ -180,7 +180,7 @@ static void pts_sort_unique(PrPts* P) {
     qsort(P->p, P->n, sizeof(PrPt), pt_cmp);
 }
 
-static Expr* pts_list(const PrPts* P) {
+Expr* pts_list(const PrPts* P) {
     Expr** a = malloc(sizeof(Expr*) * (P->n ? P->n : 1));
     for (size_t i = 0; i < P->n; i++)
         a[i] = mk2(SYM_List, expr_new_real(P->p[i].x), expr_new_real(P->p[i].y));
