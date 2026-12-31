@@ -1150,3 +1150,28 @@ The last two lose a duplicate pole (`+-2.0000022`); the asymmetry of the last is
 (left open). Rendered: every window shows the zero, the pole and both branches;
 the plotter's vertical range still trims the far branch of `x/(x - 3)` near the
 top of the picture.
+
+### 17.2 InterpolatingFunction domains (#345, v0.7670)
+
+`pr_interp_window` walks the body for calls whose head is an
+`InterpolatingFunction` (or `Derivative[n][InterpolatingFunction[...]]`) with an
+argument in the variable and reads the domain from the object's first argument,
+`{{xmin, xmax}, ...}`, dimension by argument position -- no probing of values. The
+argument `x` maps to the domain itself; an affine one (four values, the other
+variable at 0) maps it back (`y[2 x]` on `{0, 10}` -> `{0, 5}`); any other is
+skipped. Several domains intersect; disjoint ones give their hull. The window is
+that interval, exact, before any other stage: `Plot` (also for a List of curves),
+`ParametricPlot` (the `t`-domain), `Plot3D` and `ContourPlot` of a function (both
+axes from a 2-D object; one axis when only it is interpolated).
+
+| body | before | after |
+|---|---|---|
+| `y[x]` of `y' == -y`, `y[0] == 1` on `{0, 10}` | `{-2, 2}` | `{0, 10}` |
+| `y' == y (1 - y)`, `y[0] == 1/10` | `{-2, 2}` | `{0, 10}` |
+| `y'' == -y` on `{0, 12}` | `{-10, 10}` | `{0, 12}` |
+| `Interpolation[Table[{k, k^2}, {k, 2, 10}]][x]` | `{-10, 10}` | `{2, 10}` |
+| `y[2 x]`, `y[x - 3]`, `y'[x]`, `y[x]^2 + 1` | | `{0, 5}`, `{3, 15}`, `{0, 12}`, `{0, 10}` |
+| `ParametricPlot` `{x[t], y[t]}` on `{0, 7}` | | `{0, 7}` |
+| `Plot3D` of a 2-D `Interpolation` on `{0, 4} x {-1, 3}` | | `{{0, 4}, {-1, 3}}` |
+
+Golden table: unchanged.

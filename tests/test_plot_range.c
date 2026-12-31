@@ -1238,6 +1238,36 @@ void test_routine_polar(void) {
     assert_eval_leak_free(PRQ "`OriginPassages[Cos[3 t], t]");
 }
 
+/* Issue #345: an expression that applies an InterpolatingFunction to the
+ * variable (an NDSolve solution, an Interpolation) is shown on its domain,
+ * read from the object; an affine argument maps it back, several domains
+ * intersect (their hull when disjoint), a non-affine argument is skipped. */
+void test_interpolating_domain(void) {
+    define_near();
+    assert_eval_eq("prS1 = NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 10}]; "
+                   "prS2 = NDSolve[{y'[x] == y[x] (1 - y[x]), y[0] == 1/10}, y, {x, 0, 10}]; "
+                   "prS3 = NDSolve[{y''[x] == -y[x], y[0] == 1, y'[0] == 0}, y, {x, 0, 12}]; "
+                   "prS4 = NDSolve[{x'[t] == y[t], y'[t] == -x[t], x[0] == 1, y[0] == 0}, {x, y}, {t, 0, 7}]; "
+                   "prF2 = Interpolation[Flatten[Table[{{i, j}, i + j^2}, {i, 0, 4}, {j, -1, 3}], 1]]; Null",
+                   "Null", 0);
+    expect_true("prNear[Plot`EstimatePlotRange[y[x] /. prS1[[1]], x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[x] /. prS2[[1]], x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[x] /. prS3[[1]], x], {0, 12}]");
+    expect_true("prNear[Plot`EstimatePlotRange[Interpolation[Table[{k, k^2}, {k, 2, 10}]][x], x], {2, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[(y[x]^2 + 1) /. prS1[[1]], x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y'[x] /. prS3[[1]], x], {0, 12}]");
+    expect_true("prNear[Plot`EstimatePlotRange[{y[x] /. prS1[[1]], y[x] /. prS3[[1]]}, x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[2 x] /. prS1[[1]], x], {0, 5}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[x - 3] /. prS3[[1]], x], {3, 15}]");
+    expect_true("prNear[Plot`EstimatePlotRange[(y[x] /. prS1[[1]]) + (y[x - 20] /. prS1[[1]]), x], {0, 30}]");
+    expect_true("prNear[ParametricPlot`EstimatePlotRange[{x[t], y[t]} /. prS4[[1]], t], {0, 7}]");
+    expect_true("prNear[Plot3D`EstimatePlotRange[prF2[x, y], x, y], {{0, 4}, {-1, 3}}]");
+    expect_true("prNear[ContourPlot`EstimatePlotRange[prF2[x, y], x, y], {{0, 4}, {-1, 3}}]");
+    /* y[x^2]: not affine, the usual estimate (sane, not the domain) */
+    double lo, hi;
+    est1("y[x^2] /. prS1[[1]]", &lo, &hi);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -1301,6 +1331,7 @@ int main(void) {
     TEST(test_routine_parametric);
     TEST(test_polar);
     TEST(test_routine_polar);
+    TEST(test_interpolating_domain);
 
     printf("All plot range tests passed!\n");
     symtab_clear();

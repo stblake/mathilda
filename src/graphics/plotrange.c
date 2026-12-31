@@ -183,6 +183,95 @@ double pr_value_at(PrScope* s, const Expr* e, size_t vi, double t, double other)
 }
 
 /* ------------------------------------------------------------------ */
+/* InterpolatingFunction domains (issue #345)                          */
+/* ------------------------------------------------------------------ */
+
+/* The InterpolatingFunction object a call's head applies: the object itself
+ * (InterpolatingFunction[dom, ...][u]), or the one under a Derivative
+ * (Derivative[1][InterpolatingFunction[...]][u]); NULL otherwise. */
+static const Expr* pr_interp_object(const Expr* head) {
+    if (!head || head->type != EXPR_FUNCTION) return NULL;
+    if (head_name(head) == SYM_InterpolatingFunction) return head;
+    const Expr* hh = head->data.function.head;
+    if (hh && hh->type == EXPR_FUNCTION && head_name(hh) == SYM_Derivative
+        && head->data.function.arg_count == 1
+        && head_name(head->data.function.args[0]) == SYM_InterpolatingFunction)
+        return head->data.function.args[0];
+    return NULL;
+}
+
+/* The interval {a, b} of dimension j of the object's domain (its first
+ * argument, {{xmin, xmax}, {ymin, ymax}, ...}); false when it is not one. */
+static bool pr_interp_dim(const Expr* ifun, size_t j, double* a, double* b) {
+    if (ifun->data.function.arg_count < 1) return false;
+    const Expr* dom = ifun->data.function.args[0];
+    if (head_name(dom) != SYM_List || j >= dom->data.function.arg_count) return false;
+    const Expr* p = dom->data.function.args[j];
+    if (head_name(p) != SYM_List || p->data.function.arg_count != 2) return false;
+    return expr_to_real_double(p->data.function.args[0], a) && expr_to_real_double(p->data.function.args[1], b)
+        && isfinite(*a) && isfinite(*b) && *a < *b;
+}
+
+typedef struct { double lo, hi, ulo, uhi; int n; } PrIDom;
+
+static void pr_interp_walk(PrScope* s, const Expr* e, size_t vi, PrIDom* d, int depth) {
+    if (!e || e->type != EXPR_FUNCTION || depth > 64) return;
+    Expr* var = s->vars[vi];
+    const Expr* ifun = pr_interp_object(e->data.function.head);
+    if (ifun) {
+        for (size_t j = 0; j < e->data.function.arg_count; j++) {
+            const Expr* u = e->data.function.args[j];
+            double a, b;
+            if (!mentions(u, var) || !pr_interp_dim(ifun, j, &a, &b)) continue;
+            /* the argument as a function of var: var itself, else an affine
+             * c var + k (read from four values, the other variable at 0), whose
+             * preimage of [a, b] is mapped back; any other argument is skipped */
+            double lo = a, hi = b;
+            if (!sym_is(u, var->data.symbol.name)) {
+                if (s->nvar == 2 && mentions(u, s->vars[1 - vi])) continue;
+                double u0 = pr_value_at(s, u, vi, 0.0, 0.0), u1 = pr_value_at(s, u, vi, 1.0, 0.0);
+                double u2 = pr_value_at(s, u, vi, -2.37, 0.0), u3 = pr_value_at(s, u, vi, 7.13, 0.0);
+                double c = u1 - u0;
+                if (!isfinite(u0) || !isfinite(c) || !isfinite(u2) || !isfinite(u3) || c == 0) continue;
+                double sc = 1e-9 * (fabs(u0) + fabs(c) + 1);
+                if (fabs(u2 - (u0 - 2.37 * c)) > 10 * sc || fabs(u3 - (u0 + 7.13 * c)) > 10 * sc) continue;
+                lo = (a - u0) / c;
+                hi = (b - u0) / c;
+                if (lo > hi) { double t = lo; lo = hi; hi = t; }
+            }
+            if (d->n == 0) { d->lo = d->ulo = lo; d->hi = d->uhi = hi; }
+            else {
+                d->lo = fmax(d->lo, lo); d->hi = fmin(d->hi, hi);
+                d->ulo = fmin(d->ulo, lo); d->uhi = fmax(d->uhi, hi);
+            }
+            d->n++;
+        }
+        return;
+    }
+    pr_interp_walk(s, e->data.function.head, vi, d, depth + 1);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        pr_interp_walk(s, e->data.function.args[i], vi, d, depth + 1);
+}
+
+/* The window of g along the scope's variable vi when g applies an
+ * InterpolatingFunction to it (an NDSolve solution, an Interpolation): the
+ * object's domain, read from its first argument, mapped back through an
+ * affine argument (y[2 x] on {0, 10} is {0, 5}), the intersection of the
+ * domains when several apply (their hull when that is empty); exact, no
+ * padding.  False when g applies none to vi. */
+bool pr_interp_window(PrScope* s, const Expr* g, size_t vi, double* lo, double* hi) {
+    PrIDom d = { 0, 0, 0, 0, 0 };
+    pr_interp_walk(s, g, vi, &d, 0);
+    if (d.n == 0) return false;
+    /* disjoint domains: their hull */
+    double a = d.lo < d.hi ? d.lo : d.ulo, b = d.lo < d.hi ? d.hi : d.uhi;
+    if (!pr_sane(&a, &b)) return false;
+    *lo = a;
+    *hi = b;
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
 /* High-precision probes: telling machine artefacts from features      */
 /* ------------------------------------------------------------------ */
 
@@ -2019,7 +2108,9 @@ void plot_estimate_range_1d(Expr* body, Expr* var, double* lo, double* hi) {
     PrScope s;
     pr_scope_open(&s, &var, 1, PR_BUDGET_1D);
     Expr* g = pr_eval_body(&s, body);
-    if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
+    if (pr_interp_window(&s, g, 0, lo, hi)) {
+        /* an interpolated function is shown on its domain */
+    } else if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
         size_t n = g->data.function.arg_count;
         double per = PR_BUDGET_1D / (double)n;
         if (per < 0.3) per = 0.3;
@@ -2682,7 +2773,12 @@ void plot_estimate_range_2d(Expr* body, Expr* xv, Expr* yv, double r[4]) {
     Expr* vars[2] = { xv, yv };
     pr_scope_open(&s, vars, 2, PR_BUDGET_2D);
     Expr* g = pr_eval_body(&s, body);
-    if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
+    double dom[4];
+    bool has_dom[2] = { pr_interp_window(&s, g, 0, &dom[0], &dom[1]), pr_interp_window(&s, g, 1, &dom[2], &dom[3]) };
+    if (has_dom[0] && has_dom[1]) {
+        /* an interpolated surface is shown on its domain rectangle */
+        for (int a = 0; a < 4; a++) r[a] = dom[a];
+    } else if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
         size_t n = g->data.function.arg_count;
         double per = PR_BUDGET_2D / (double)n;
         if (per < 0.5) per = 0.5;
@@ -2702,6 +2798,9 @@ void plot_estimate_range_2d(Expr* body, Expr* xv, Expr* yv, double r[4]) {
     } else {
         pr_estimate_2d_body(&s, g, r);
     }
+    /* one axis interpolated, the other not: that axis is its domain */
+    for (int a = 0; a < 2; a++)
+        if (has_dom[a] && !(has_dom[0] && has_dom[1])) { r[2 * a] = dom[2 * a]; r[2 * a + 1] = dom[2 * a + 1]; }
     expr_free(g);
     pr_scope_close(&s);
     mth_msg_suppress_pop();

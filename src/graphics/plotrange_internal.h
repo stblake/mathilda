@@ -226,6 +226,10 @@ double pr_period(PrScope* s, const Expr* g, size_t vi);
 Expr*  pr_derivative(PrScope* s, const Expr* g, const Expr* var);
 void   pr_solve_1d(PrScope* s, const Expr* h, const Expr* var, DVec* feat, bool* unbounded);
 bool   pr_has_C(const Expr* e);
+/* The domain of the InterpolatingFunction(s) g applies to the variable vi
+ * (affine arguments mapped back, several intersected); false when none
+ * (plotrange.c, issue #345). */
+bool   pr_interp_window(PrScope* s, const Expr* g, size_t vi, double* lo, double* hi);
 
 /* ------------------------------------------------------------------ */
 /* Window selection helpers                                            */

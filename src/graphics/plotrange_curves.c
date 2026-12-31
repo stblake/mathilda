@@ -1314,7 +1314,9 @@ void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi
     PrScope s;
     pr_scope_open(&s, &tv, 1, PR_BUDGET_1D);
     Expr* g = pr_eval_body(&s, body);
-    if (pp_is_curve(g)) {
+    if (pr_interp_window(&s, g, 0, lo, hi)) {
+        /* an interpolated curve (an NDSolve solution) on its t-domain */
+    } else if (pp_is_curve(g)) {
         pp_window(&s, g, lo, hi);
     } else if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
         /* several curves: the hull of their windows */

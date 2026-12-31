@@ -1183,7 +1183,15 @@ read from the evaluated body (`g = Sin[w]; Plot[g]` plots in `w`) and, when
 that does not give the number needed, from the held body (`x = 3; Plot[x^2]`
 plots in `x`, as `Plot[x^2, {x, -1, 1}]` does).
 `Plot3D`EstimatePlotRange[f, x, y]` gives `{{xmin, xmax}, {ymin, ymax}}`, each
-axis chosen independently. Both are `HoldAll` (the variables are unbound while
+axis chosen independently. When `f` applies an `InterpolatingFunction` (an
+`NDSolve` solution, an `Interpolation`) to the variable, directly or inside an
+expression (`y[x]^2 + 1`, a list of curves), the window is exactly its domain,
+read from the object (an affine argument `y[2 x]`, `y[x - 3]` mapped back; several
+domains intersected, their hull when disjoint; any other argument ignored): the
+solution of `y' == -y` on `{0, 10}` gets `{0, 10}`, `Interpolation[Table[{k, k^2},
+{k, 2, 10}]][x]` `{2, 10}`. Likewise the `t`-window of `ParametricPlot` and the
+rectangle of a 2-D `InterpolatingFunction` in `Plot3D` and `ContourPlot`
+(issue #345). Both are `HoldAll` (the variables are unbound while
 `f` is studied, as in `Plot`) and run quietly: no message leaks or reaches a
 `Check`. Design: [`docs/design/plot_range_estimation.md`](../../design/plot_range_estimation.md).
 
