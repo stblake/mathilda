@@ -331,6 +331,12 @@ static const ArityRow ARITY_ROWS[] = {
     { "Plot`EstimatePlotRange`Intersections", 1, 2, NOOPT },
     { "Plot`EstimatePlotRange`CurvatureRegions", 1, 2, NOOPT },
     { "ContourPlot`EstimatePlotRange", 1, 3, NOOPT },
+    { "RegionPlot`EstimatePlotRange", 1, 3, NOOPT },
+    { "ContourPlot`EstimatePlotRange`SingularPoints", 1, 2, NOOPT },
+    { "ContourPlot`EstimatePlotRange`CurveExtremes", 1, 2, NOOPT },
+    { "ContourPlot`EstimatePlotRange`Asymptotes", 1, 2, NOOPT },
+    { "ContourPlot`EstimatePlotRange`Intersections", 1, 2, NOOPT },
+    { "RegionPlot`EstimatePlotRange`Bounded", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`CriticalPoints", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`ZeroCurves", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`SingularCurves", 1, 2, NOOPT },
@@ -343,7 +349,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "SphericalPlot3D", 3, 3, OPT_NOCHECK },
     { "RevolutionPlot3D", 2, 3, OPT_NOCHECK },
     { "ListPlot",         1, 1, OPT_NOCHECK },
-    { "RegionPlot",       3, 3, OPT_NOCHECK },
+    { "RegionPlot",       1, 3, OPT_NOCHECK },   /* RegionPlot[ineq]: ranges estimated */
     { "DiscretePlot",     2, 2, OPT_NOCHECK },
     /* ---- Wave 5 G2 (structural, data structures, lists) ---- */
     { "Expand",           1, 2, OPT_NOCHECK },   /* Expand[expr, patt]; Modulus, Trig */

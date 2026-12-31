@@ -35,17 +35,943 @@ static Expr* pr_box_list(const double r[4]) {
     return mk2(SYM_List, pr_range_list2(r[0], r[1]), pr_range_list2(r[2], r[3]));
 }
 
-/* ------------------------------------------------------------------ */
-/* ContourPlot                                                          */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* Implicit curves h(x, y) == 0: ContourPlot equations, RegionPlot      */
+/* boundaries                                                           */
+/* ================================================================== */
+
+/* The feature points of a curve, by kind.  The values stay below PR_SRC_N:
+ * pr_solve_2d keeps per-tag bookkeeping indexed by them. */
+enum {
+    PC_XEXT = 1,    /* extremes of x on the curve: h == 0, h_y == 0       */
+    PC_YEXT,        /* extremes of y: h == 0, h_x == 0                    */
+    PC_SING,        /* singular points: h == h_x == h_y == 0              */
+    PC_NEAR,        /* nearest / farthest from the origin: x h_y == y h_x  */
+    PC_AXIS,        /* crossings of the axes: h(x, 0), h(0, y)            */
+    PC_GRID,        /* the extreme crossings of the finest grid that holds
+                       the whole curve                                    */
+    PC_INTER,       /* intersections of two curves                        */
+    PC_ASYM         /* where a branch has come close to its asymptote     */
+};
+
+#define PC_MAX_CURVES  8
+#define PC_MAX_ASYM    16
+#define PC_GRID_N      61      /* nodes per axis of a curve grid */
+#define PC_SOLVE_SECS  0.04
+#define PC_BUDGET      1.0     /* seconds per curve set, scaled */
+
+/* An asymptote of an unbounded branch: y == m x + c, or x == c (vertical);
+ * (ux, uy) the branch's outward direction, delta its offset
+ * ux y - uy x on the line. */
+typedef struct {
+    double m, c;
+    bool vertical;
+    double ux, uy, delta;
+    double theta;      /* the branch's angle on the circle of radius 100 */
+} PcAsym;
+
+typedef struct {
+    Expr*  h;               /* owned: the curve is h == 0 */
+    Expr*  hx, *hy;         /* owned partials (NULL: none) */
+    Expr*  num;             /* owned: Numerator[Together[h]] (NULL: h itself) */
+    PrFn   f, fx, fy, fn;   /* h, its partials, the numerator (the far scans) */
+    PrPts  pts;             /* feature points, tagged PC_* */
+    bool   family;          /* a Solve family: infinitely many features */
+    bool   unbounded;       /* a branch leaves every grid */
+    bool   any;             /* real points were found */
+    double per[2];          /* periods (0: none) */
+    PcAsym asym[PC_MAX_ASYM];
+    int    nasym;
+} PcCurve;
+
+/* h's value at (x, y); false when not a finite real. */
+static bool pc_at(PrScope* s, const PrFn* f, double x, double y, double* v) {
+    double xs[2] = { x, y };
+    return prfn_eval(s, f, xs, v);
+}
+
+/* Solve a system (a List of expressions == 0, owned) and add the solutions
+ * as points tagged `tag`; NSolve on the box |x|, |y| < 100 when Solve
+ * declines.  A family marks the curve. */
+static void pc_solve_pts(PrScope* s, PcCurve* c, Expr* eqs, unsigned char tag, PrPts* out) {
+    PrPool2 tmp;
+    memset(&tmp, 0, sizeof tmp);
+    DVec fx = DV_INIT, fy = DV_INIT;
+    fx.cur = fy.cur = tag;
+    pr_solve_2d(s, eqs, &fx, &fy, PC_SOLVE_SECS, true, NULL, &tmp);
+    for (size_t i = 0; i < tmp.pts.n; i++) pts_push(out, tmp.pts.p[i].x, tmp.pts.p[i].y, tag, 0.0);
+    if (tmp.unb_src[tag] && c) c->family = true;
+    free(tmp.pts.p);
+    free(fx.v);
+    free(fy.v);
+}
+
+/* Is the gradient of h at p negligible beside its size a little way off: a
+ * singular point (the crossing of the lemniscate, a cusp, an isolated point)? */
+static bool pc_singular_at(PrScope* s, const PcCurve* c, double x, double y) {
+    if (!c->fx.body || !c->fy.body) return false;
+    double gx, gy;
+    if (!pc_at(s, &c->fx, x, y, &gx) || !pc_at(s, &c->fy, x, y, &gy)) return false;
+    double g0 = hypot(gx, gy), g1 = 0, d = 1e-3 * fmax(1.0, hypot(x, y));
+    static const double dir[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    for (int k = 0; k < 4; k++) {
+        double ax, ay;
+        if (pc_at(s, &c->fx, x + d * dir[k][0], y + d * dir[k][1], &ax)
+            && pc_at(s, &c->fy, x + d * dir[k][0], y + d * dir[k][1], &ay))
+            g1 = fmax(g1, hypot(ax, ay));
+    }
+    return g1 > 0 && g0 <= 1e-6 * g1;
+}
+
+/* Is the function identically zero (at seven scattered points)? */
+static bool pc_zero_everywhere(PrScope* s, const PrFn* f) {
+    static const double p[7][2] = { { 0.37, 1.13 }, { 1.71, -0.52 }, { -2.9, 3.3 }, { 0.11, -2.4 },
+                                    { 4.7, 0.83 }, { -0.62, -0.29 }, { 7.3, -5.1 } };
+    int n = 0;
+    for (int i = 0; i < 7; i++) {
+        double v;
+        if (!pc_at(s, f, p[i][0], p[i][1], &v)) continue;
+        if (fabs(v) > 1e-12) return false;
+        n++;
+    }
+    return n >= 3;
+}
+
+/* Bisect a sign change of h along the segment p -> q (h(p), h(q) of strict
+ * opposite signs); true, with the crossing in out[], when it is a zero and
+ * not a pole across which h changes sign (|h| must shrink). */
+static bool pc_bisect(PrScope* s, const PrFn* f, const double p0[2], double hp, const double q0[2],
+                      double hq, int iters, double out[2]) {
+    double p[2] = { p0[0], p0[1] }, q[2] = { q0[0], q0[1] }, ha = hp, hb = hq;
+    for (int it = 0; it < iters; it++) {
+        double m[2] = { 0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1]) }, hm;
+        if (!pc_at(s, f, m[0], m[1], &hm)) return false;
+        if (hm == 0) { p[0] = q[0] = m[0]; p[1] = q[1] = m[1]; ha = hb = 0; break; }
+        if ((hm > 0) == (ha > 0)) { p[0] = m[0]; p[1] = m[1]; ha = hm; }
+        else { q[0] = m[0]; q[1] = m[1]; hb = hm; }
+    }
+    if (fmin(fabs(ha), fabs(hb)) > fmax(fabs(hp), fabs(hq))) return false;   /* a pole */
+    out[0] = 0.5 * (p[0] + q[0]);
+    out[1] = 0.5 * (p[1] + q[1]);
+    return true;
+}
+
+/* The curve on grids [-S, S]^2, S = 1, 10, 100: every crossing of h along a
+ * grid line, bisected.  The finest grid whose crossings all stay clear of
+ * its edge holds the whole curve: its extreme crossings become features
+ * (placed to the grid step).  A curve with crossings at the edge of every
+ * grid is unbounded.  Along an axis in which the curve is periodic the grid
+ * spans two periods at every scale and its edges do not count (y == Sin[x]
+ * is held in y by [-1, 1] on the strip). */
+static void pc_grid(PrScope* s, PcCurve* c) {
+    enum { N = PC_GRID_N };
+    static const double scales[3] = { 1.0, 10.0, 100.0 };
+    if (c->per[0] > 0 && c->per[1] > 0) return;
+    double* v = malloc(sizeof(double) * N * N);
+    unsigned char* d = malloc(N * N);
+    bool done_loc = false, any = false;
+    for (int k = 0; k < 3 && !pr_expired(s); k++) {
+        double S[2], hs[2];
+        for (int a = 0; a < 2; a++) {
+            S[a] = c->per[a] > 0 ? c->per[a] : scales[k];
+            hs[a] = 2 * S[a] / (N - 1);
+        }
+        for (int i = 0; i < N; i++)
+            for (int j = 0; j < N; j++)
+                d[i * N + j] = pc_at(s, &c->f, -S[0] + hs[0] * i, -S[1] + hs[1] * j, &v[i * N + j]);
+        double ext[4][2] = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } };   /* min x, max x, min y, max y */
+        int cnt = 0;
+        bool edge = false;
+        for (int i = 0; i < N; i++)
+            for (int j = 0; j < N; j++) {
+                for (int dir = 0; dir < 2; dir++) {
+                    int i2 = i + (dir == 0), j2 = j + (dir == 1);
+                    if (i2 >= N || j2 >= N) continue;
+                    int a = i * N + j, b = i2 * N + j2;
+                    if (!d[a] || !d[b]) continue;
+                    bool cross = (v[a] > 0 && v[b] < 0) || (v[a] < 0 && v[b] > 0);
+                    double pt[2];
+                    if (cross) {
+                        double p[2] = { -S[0] + hs[0] * i, -S[1] + hs[1] * j };
+                        double q[2] = { -S[0] + hs[0] * i2, -S[1] + hs[1] * j2 };
+                        if (!pc_bisect(s, &c->f, p, v[a], q, v[b], 24, pt)) continue;
+                    } else if (v[a] == 0 && dir == 0) {
+                        pt[0] = -S[0] + hs[0] * i;
+                        pt[1] = -S[1] + hs[1] * j;
+                    } else {
+                        continue;
+                    }
+                    if (cnt == 0 || pt[0] < ext[0][0]) { ext[0][0] = pt[0]; ext[0][1] = pt[1]; }
+                    if (cnt == 0 || pt[0] > ext[1][0]) { ext[1][0] = pt[0]; ext[1][1] = pt[1]; }
+                    if (cnt == 0 || pt[1] < ext[2][1]) { ext[2][0] = pt[0]; ext[2][1] = pt[1]; }
+                    if (cnt == 0 || pt[1] > ext[3][1]) { ext[3][0] = pt[0]; ext[3][1] = pt[1]; }
+                    cnt++;
+                    for (int ax = 0; ax < 2; ax++)
+                        if (!(c->per[ax] > 0) && fabs(pt[ax]) > S[ax] - hs[ax]) edge = true;
+                }
+            }
+        if (cnt) any = true;
+        if (cnt && !edge && !done_loc) {
+            done_loc = true;
+            for (int e = 0; e < 4; e++)
+                if (!(c->per[e / 2] > 0))
+                    pts_push(&c->pts, ext[e][0], ext[e][1], PC_GRID, fmax(hs[0], hs[1]));
+        }
+        if (k == 2 && cnt && edge && !done_loc) c->unbounded = true;
+    }
+    if (any) c->any = true;
+    free(v);
+    free(d);
+}
+
+/* The crossings of the curve with the circle of radius rho, as angles, each
+ * bisected to machine precision; at most `max`. */
+static int pc_circle(PrScope* s, const PrFn* f, double rho, double th0, double th1, int M,
+                     double* th, int max) {
+    double* v = malloc(sizeof(double) * (M + 1));
+    unsigned char* d = malloc(M + 1);
+    for (int i = 0; i <= M; i++) {
+        double t = th0 + (th1 - th0) * i / M;
+        d[i] = pc_at(s, f, rho * cos(t), rho * sin(t), &v[i]);
+    }
+    int n = 0;
+    for (int i = 0; i < M && n < max; i++) {
+        if (!d[i] || !d[i + 1]) continue;
+        if (!((v[i] > 0 && v[i + 1] < 0) || (v[i] < 0 && v[i + 1] > 0))) continue;
+        double a = th0 + (th1 - th0) * i / M, b = th0 + (th1 - th0) * (i + 1) / M;
+        double ha = v[i], hb = v[i + 1];
+        for (int it = 0; it < 64; it++) {
+            double m = 0.5 * (a + b), hm;
+            if (!pc_at(s, f, rho * cos(m), rho * sin(m), &hm)) break;
+            if (hm == 0) { a = b = m; ha = hb = 0; break; }
+            if ((hm > 0) == (ha > 0)) { a = m; ha = hm; } else { b = m; hb = hm; }
+        }
+        if (fmin(fabs(ha), fabs(hb)) > fmax(fabs(v[i]), fabs(v[i + 1]))) continue;   /* a pole */
+        th[n++] = 0.5 * (a + b);
+    }
+    free(v);
+    free(d);
+    return n;
+}
+
+static double pc_angdist(double a, double b) {
+    double d = fmod(fabs(a - b), 2 * M_PI);
+    return d > M_PI ? 2 * M_PI - d : d;
+}
+
+static double pc_snap(double v) {
+    if (fabs(v) < 1e-6) return 0.0;
+    double r = floor(v * 1e6 + 0.5) / 1e6;
+    return fabs(r - v) < 1e-6 * fmax(1.0, fabs(v)) ? r : v;
+}
+
+/* The crossings of the curve with the boundary of the square [-rho, rho]^2,
+ * as points: each edge is sampled (M points) and every sign change bisected
+ * in the edge's own coordinate, which keeps a crossing near an axis exact to
+ * machine precision (x y == 1 meets the edge x = 10^8 at y = 10^-8, an angle
+ * no double resolves near Pi/2).  At most `max`. */
+static int pc_square(PrScope* s, const PrFn* f, const PrFn* orig, double rho, int M, double (*pt)[2],
+                     int max) {
+    double* v = malloc(sizeof(double) * (M + 1));
+    unsigned char* d = malloc(M + 1);
+    int n = 0;
+    for (int e = 0; e < 4 && n < max; e++) {
+        /* edge e: x = +-rho (e = 0, 1) with t = y, or y = +-rho (e = 2, 3) with t = x */
+        double fixed = (e % 2) ? -rho : rho;
+#define PC_EDGE_PT(t, X, Y) do { if (e < 2) { X = fixed; Y = (t); } else { X = (t); Y = fixed; } } while (0)
+        for (int i = 0; i <= M; i++) {
+            double t = -rho + 2 * rho * i / M, X, Y;
+            PC_EDGE_PT(t, X, Y);
+            d[i] = pc_at(s, f, X, Y, &v[i]);
+        }
+        for (int i = 0; i <= M && n < max; i++) {
+            /* an exact zero at a sample (the corner of x^2 - y^2 - 1 at
+             * 10^8 evaluates to 0), not one of a run */
+            if (d[i] && v[i] == 0 && (i == 0 || !d[i - 1] || v[i - 1] != 0)
+                && (i == M || !d[i + 1] || v[i + 1] != 0)) {
+                double X, Y;
+                PC_EDGE_PT(-rho + 2 * rho * i / M, X, Y);
+                pt[n][0] = X;
+                pt[n][1] = Y;
+                n++;
+                continue;
+            }
+            if (i == M || !d[i] || !d[i + 1]) continue;
+            if (!((v[i] > 0 && v[i + 1] < 0) || (v[i] < 0 && v[i + 1] > 0))) continue;
+            double a = -rho + 2 * rho * i / M, b = -rho + 2 * rho * (i + 1) / M;
+            double ha = v[i], hb = v[i + 1];
+            for (int it = 0; it < 80; it++) {
+                double m = 0.5 * (a + b), hm, X, Y;
+                if (m == a || m == b) break;
+                PC_EDGE_PT(m, X, Y);
+                if (!pc_at(s, f, X, Y, &hm)) break;
+                if (hm == 0) { a = b = m; ha = hb = 0; break; }
+                if ((hm > 0) == (ha > 0)) { a = m; ha = hm; } else { b = m; hb = hm; }
+            }
+            if (fmin(fabs(ha), fabs(hb)) > fmax(fabs(v[i]), fabs(v[i + 1]))) continue;   /* a pole */
+            double X, Y;
+            PC_EDGE_PT(0.5 * (a + b), X, Y);
+            if (orig && orig != f) {
+                /* a zero of the numerator only (x y - Sin[x] of y - Sin[x]/x
+                 * along x = 0) is not on the curve: h there is not small
+                 * beside h a step of rho/100 along the edge */
+                double h0, h1, X1, Y1, t1 = 0.5 * (a + b) + (0.5 * (a + b) > 0 ? -0.01 : 0.01) * rho;
+                PC_EDGE_PT(t1, X1, Y1);
+                if (!pc_at(s, orig, X, Y, &h0) || !pc_at(s, orig, X1, Y1, &h1)
+                    || !(fabs(h0) <= 1e-6 * fabs(h1)))
+                    continue;
+            }
+            pt[n][0] = X;
+            pt[n][1] = Y;
+            n++;
+        }
+#undef PC_EDGE_PT
+    }
+    free(v);
+    free(d);
+    return n;
+}
+
+/* The asymptotes of the curve's unbounded branches.  Each branch is followed
+ * across the squares of half-width 10^2 .. 10^8 (its crossings matched by
+ * direction); the chord between two consecutive crossings is a line whose
+ * direction and offset settle when the branch has an asymptote (x y == 1:
+ * y == 0) and keep turning or drifting when it does not (a parabola, Log). */
+static void pc_asymptotes(PrScope* s, PcCurve* c) {
+    enum { NR = 7, MAXC = 32 };
+    double pt[NR][MAXC][2];
+    int n[NR];
+    for (int k = 0; k < NR; k++) {
+        if (pr_expired(s)) return;
+        n[k] = pc_square(s, &c->fn, &c->f, pow(10.0, 2 + k), 900, pt[k], MAXC);
+    }
+    for (int i = 0; i < n[0] && c->nasym < PC_MAX_ASYM; i++) {
+        /* follow the branch outward */
+        double px[NR], py[NR], ux[NR], uy[NR], dl[NR];
+        px[0] = pt[0][i][0];
+        py[0] = pt[0][i][1];
+        bool ok = true;
+        for (int k = 1; k < NR && ok; k++) {
+            int best = -1;
+            double bd = 0.1, a0 = atan2(py[k - 1], px[k - 1]);
+            for (int j = 0; j < n[k]; j++) {
+                double dd = pc_angdist(atan2(pt[k][j][1], pt[k][j][0]), a0);
+                if (dd < bd) { bd = dd; best = j; }
+            }
+            if (best < 0) ok = false;
+            else { px[k] = pt[k][best][0]; py[k] = pt[k][best][1]; }
+        }
+        if (!ok) continue;
+        for (int k = 1; k < NR; k++) {
+            double dx = px[k] - px[k - 1], dy = py[k] - py[k - 1], L = hypot(dx, dy);
+            ux[k] = dx / L;
+            uy[k] = dy / L;
+            dl[k] = ux[k] * py[k] - uy[k] * px[k];
+        }
+        /* settled over the last three squares */
+        double dang = fabs(atan2(ux[NR - 1] * uy[NR - 2] - uy[NR - 1] * ux[NR - 2],
+                                 ux[NR - 1] * ux[NR - 2] + uy[NR - 1] * uy[NR - 2]));
+        double dd = fabs(dl[NR - 1] - dl[NR - 2]);
+        if (pr_debug())
+            fprintf(stderr, "[plotrange] branch (%g, %g): dang %g, offsets %g %g\n", px[0], py[0], dang,
+                    dl[NR - 2], dl[NR - 1]);
+        if (!(dang < 1e-4 && dd <= 1e-3 * (1 + fabs(dl[NR - 1])))) continue;
+        PcAsym A;
+        A.ux = ux[NR - 1];
+        A.uy = uy[NR - 1];
+        A.delta = pc_snap(dl[NR - 1]);
+        A.theta = atan2(py[0], px[0]);
+        A.vertical = fabs(A.ux) < 1e-6 * fabs(A.uy);
+        if (A.vertical) { A.m = 0; A.c = pc_snap(-A.delta / A.uy); }
+        else { A.m = pc_snap(A.uy / A.ux); A.c = pc_snap(A.delta / A.ux); }
+        c->asym[c->nasym++] = A;
+    }
+}
+
+/* Open a curve h == 0 (h owned) and find its features. */
+static void pc_curve_open(PrScope* s, Expr* h, PcCurve* c, bool asymptotes) {
+    memset(c, 0, sizeof *c);
+    c->h = h;
+    Expr* x = s->vars[0];
+    Expr* y = s->vars[1];
+    c->hx = pr_derivative(s, h, x);
+    c->hy = pr_derivative(s, h, y);
+    prfn_init(&c->f, s, h);
+    prfn_init(&c->fx, s, c->hx);
+    prfn_init(&c->fy, s, c->hy);
+    /* the far scans read the numerator of Together[h]: a branch hugging a
+     * pole line (y == (2 x^2 + 1)/(x - 1) beside x = 1) crosses an edge
+     * between two samples that straddle the pole too, so h itself shows no
+     * sign change there; its numerator has no pole */
+    Expr* num = pr_guarded(s, mk1(SYM_Numerator, mk1(SYM_Together, expr_copy(h))), 0.05);
+    if (num && pr_mentions_any(s, num) && !expr_eq(num, h)
+        && pr_leaf_count(num, PR_MAX_LEAVES + 1) <= PR_MAX_LEAVES) {
+        c->num = num;
+        prfn_init(&c->fn, s, num);
+    } else {
+        expr_free(num);
+        prfn_init(&c->fn, s, h);
+    }
+    for (int a = 0; a < 2; a++) {
+        bool quasi;
+        c->per[a] = mentions(h, s->vars[a]) ? pr_period_q(s, h, (size_t)a, &quasi) : 0;
+        if (quasi) c->per[a] = 0;
+    }
+    /* the bounding points: the extremes of x (h == 0, h_y == 0) and of y */
+    /* (a partial that vanishes identically -- the vertical lines of
+     * x^2 == 1 -- has no extremes to give: NSolve would invent a y) */
+    if (c->hy && !pc_zero_everywhere(s, &c->fy))
+        pc_solve_pts(s, c, mk2(SYM_List, expr_copy(h), expr_copy(c->hy)), PC_XEXT, &c->pts);
+    if (c->hx && !pc_zero_everywhere(s, &c->fx))
+        pc_solve_pts(s, c, mk2(SYM_List, expr_copy(h), expr_copy(c->hx)), PC_YEXT, &c->pts);
+    /* singular points among them (both partials vanish) */
+    size_t nb = c->pts.n;
+    for (size_t i = 0; i < nb; i++)
+        if (pc_singular_at(s, c, c->pts.p[i].x, c->pts.p[i].y))
+            pts_push(&c->pts, c->pts.p[i].x, c->pts.p[i].y, PC_SING, 0.0);
+    /* the points nearest to (and farthest from) the origin: the vertices of
+     * x y == 1, where its branches turn */
+    if (c->hx && c->hy) {
+        Expr* rad = pr_eval(s, mk2(SYM_Plus, mk2(SYM_Times, expr_copy(x), expr_copy(c->hy)),
+                                   mk2(SYM_Times, expr_new_integer(-1),
+                                       mk2(SYM_Times, expr_copy(y), expr_copy(c->hx)))));
+        PrFn fr;
+        prfn_init(&fr, s, rad);
+        bool zero = !rad || pc_zero_everywhere(s, &fr);
+        prfn_free(&fr);
+        if (!zero) pc_solve_pts(s, c, mk2(SYM_List, expr_copy(h), rad), PC_NEAR, &c->pts);
+        else expr_free(rad);
+    }
+    /* the crossings of the axes */
+    for (int a = 0; a < 2 && !pr_expired(s); a++) {
+        Expr* other = s->vars[1 - a];
+        Expr* sec = pr_replace_body(s, expr_copy(h), mk2(SYM_Rule, expr_copy(other), expr_new_integer(0)));
+        if (sec && mentions(sec, s->vars[a])) {
+            DVec z = DV_INIT;
+            bool u = false;
+            pr_solve_1d(s, sec, s->vars[a], &z, &u);
+            for (size_t i = 0; i < z.n && i < 64; i++)
+                pts_push(&c->pts, a == 0 ? z.v[i] : 0.0, a == 0 ? 0.0 : z.v[i], PC_AXIS, 0.0);
+            if (u) c->family = true;
+            free(z.v);
+        }
+        expr_free(sec);
+    }
+    pc_grid(s, c);
+    if (c->pts.n) c->any = true;
+    if (pr_debug()) fprintf(stderr, "[plotrange] curve: %zu points, unbounded %d, family %d\n", c->pts.n, c->unbounded, c->family);
+    if (asymptotes && c->unbounded) pc_asymptotes(s, c);
+}
+
+static void pc_curve_close(PcCurve* c) {
+    prfn_free(&c->fn);
+    expr_free(c->num);
+    prfn_free(&c->f);
+    prfn_free(&c->fx);
+    prfn_free(&c->fy);
+    expr_free(c->h);
+    expr_free(c->hx);
+    expr_free(c->hy);
+    free(c->pts.p);
+    memset(c, 0, sizeof *c);
+}
+
+/* The curvature of h == 0 at a regular point, from the partials (finite
+ * differences of the symbolic first partials); 0 when unknown. */
+static double pc_curvature(PrScope* s, const PcCurve* c, double x, double y) {
+    if (!c->fx.body || !c->fy.body) return 0;
+    double gx, gy, d = 1e-4 * fmax(1.0, hypot(x, y));
+    double a1, a2, b1, b2, e1, e2;
+    if (!pc_at(s, &c->fx, x, y, &gx) || !pc_at(s, &c->fy, x, y, &gy)) return 0;
+    if (!pc_at(s, &c->fx, x + d, y, &a1) || !pc_at(s, &c->fx, x - d, y, &a2)) return 0;
+    if (!pc_at(s, &c->fy, x, y + d, &b1) || !pc_at(s, &c->fy, x, y - d, &b2)) return 0;
+    if (!pc_at(s, &c->fx, x, y + d, &e1) || !pc_at(s, &c->fx, x, y - d, &e2)) return 0;
+    double hxx = (a1 - a2) / (2 * d), hyy = (b1 - b2) / (2 * d), hxy = (e1 - e2) / (2 * d);
+    double g = hypot(gx, gy);
+    if (!(g > 0)) return 0;
+    return fabs(hxx * gy * gy - 2 * hxy * gx * gy + hyy * gx * gx) / (g * g * g);
+}
+
+/* Where along the branch of asymptote A the curve has come within 5% of the
+ * window's width W of the line: the branch is followed inward from radius
+ * 100 (its crossing on each circle matched by angle) and the innermost point
+ * from which on it stays that close is returned in p (false: none). */
+static bool pc_asym_point(PrScope* s, const PcCurve* c, const PcAsym* A, double W, double p[2]) {
+    enum { K = 48 };
+    double rho = 100, ang = A->theta, pts[K][2];
+    int n = 0;
+    for (int k = 0; k < K && rho > 1e-3 * W && !pr_expired(s); k++, rho /= 1.2) {
+        double th[16];
+        int m = pc_circle(s, &c->fn, rho, ang - 0.6, ang + 0.6, 96, th, 16);
+        int best = -1;
+        double bd = 0.6;
+        for (int j = 0; j < m; j++)
+            if (pc_angdist(th[j], ang) < bd) { bd = pc_angdist(th[j], ang); best = j; }
+        if (best < 0) break;
+        ang = th[best];
+        pts[n][0] = rho * cos(ang);
+        pts[n][1] = rho * sin(ang);
+        n++;
+    }
+    /* pts runs inward: find the innermost index from which every point
+     * outward is within the band */
+    int keep = -1;
+    for (int k = 0; k < n; k++) {
+        double dist = fabs(A->ux * pts[k][1] - A->uy * pts[k][0] - A->delta);
+        double w = fmax(W, 2 * fmax(fabs(pts[k][0]), fabs(pts[k][1])));
+        if (dist <= 0.05 * w) keep = k;
+        else break;
+    }
+    if (keep < 0) return false;
+    p[0] = pts[keep][0];
+    p[1] = pts[keep][1];
+    return true;
+}
+
+/* The equations of a ContourPlot body (evaluated): each lhs == rhs gives
+ * lhs - rhs; with `all`, any other element is read as f == 0. */
+static void pc_collect_equations(PrScope* s, const Expr* g, bool all, Expr** hs, int* n) {
+    if (head_name(g) == SYM_List) {
+        for (size_t i = 0; i < g->data.function.arg_count; i++)
+            pc_collect_equations(s, g->data.function.args[i], all, hs, n);
+        return;
+    }
+    if (*n >= PC_MAX_CURVES) return;
+    if (head_name(g) == SYM_Equal && g->data.function.arg_count == 2) {
+        Expr* h = pr_difference(s, g->data.function.args[0], g->data.function.args[1]);
+        if (h && pr_mentions_any(s, h)) hs[(*n)++] = h;
+        else expr_free(h);
+    } else if (all && pr_mentions_any(s, g)) {
+        hs[(*n)++] = expr_copy((Expr*)g);
+    }
+}
+
+static bool pc_has_equation(const Expr* g) {
+    if (head_name(g) == SYM_Equal) return true;
+    if (head_name(g) != SYM_List) return false;
+    for (size_t i = 0; i < g->data.function.arg_count; i++)
+        if (pc_has_equation(g->data.function.args[i])) return true;
+    return false;
+}
+
+/* The intersections of curves a and b (Solve on {h_a, h_b}). */
+static void pc_intersections(PrScope* s, const PcCurve* a, const PcCurve* b, PrPts* out) {
+    pc_solve_pts(s, NULL, mk2(SYM_List, expr_copy(a->h), expr_copy(b->h)), PC_INTER, out);
+}
+
+/* Round the ends of a window outward to a nice step (non-periodic axes). */
+static void pc_round(double r[4], const bool periodic[2]) {
+    for (int a = 0; a < 2; a++) {
+        if (periodic[a]) continue;
+        double step = gfx_nice_step(r[2 * a + 1] - r[2 * a], 20);
+        r[2 * a] = floor(r[2 * a] / step + 1e-9) * step;
+        r[2 * a + 1] = ceil(r[2 * a + 1] / step - 1e-9) * step;
+    }
+}
+
+/* What a curve window is chosen from. */
+typedef struct {
+    PrPts  pts;            /* the feature points (any tag) */
+    double per[2];         /* common periods (0: none) */
+    bool   unbounded;      /* some curve (or the region) is unbounded */
+    bool   bounded_pad;    /* everything shown is bounded: a 10% margin */
+    double pad;            /* the margin, as a fraction of the hull */
+} PcFeat;
+
+/* The window from the points: per axis the hull (far outliers dropped, as
+ * Plot does), with a margin; a single point gets a scale from the curvature
+ * there (`single`, 0: none); an axis without features takes the other's
+ * width; an unbounded picture is made square (each axis keeps its centre);
+ * then each asymptote extends the window until its branch has come close to
+ * it. */
+static bool pc_window(PrScope* s, PcFeat* F, PcCurve* cv, int ncv, double single, double r[4]) {
+    bool have[2] = { false, false }, periodic[2] = { false, false };
+    for (int a = 0; a < 2; a++) {
+        if (F->per[a] > 0) {
+            r[2 * a] = -F->per[a];
+            r[2 * a + 1] = F->per[a];
+            have[a] = periodic[a] = true;
+            continue;
+        }
+        DVec v = DV_INIT;
+        for (size_t i = 0; i < F->pts.n; i++) dv_push(&v, a == 0 ? F->pts.p[i].x : F->pts.p[i].y);
+        pr_sort_unique(&v);
+        PrHull hl;
+        double lo, hi;
+        if (pr_select(&v, false, 6, 0, &lo, &hi, &hl) && hl.bounded) {
+            double W = hl.b - hl.a;
+            if (W <= 1e-9 * fmax(1.0, fabs(hl.a) + fabs(hl.b))) {
+                /* a lone feature without a curvature scale (the cusp of
+                 * y^2 == x^3) is seen at the unit scale */
+                double half = single > 0 ? single : 2.0;
+                r[2 * a] = hl.a - half;
+                r[2 * a + 1] = hl.a + half;
+            } else {
+                r[2 * a] = hl.a - F->pad * W;
+                r[2 * a + 1] = hl.b + F->pad * W;
+            }
+            have[a] = true;
+        }
+        free(v.v);
+    }
+    for (int a = 0; a < 2; a++)
+        if (!have[a] && have[1 - a]) {
+            double half = 0.5 * (r[2 * (1 - a) + 1] - r[2 * (1 - a)]);
+            r[2 * a] = -half;
+            r[2 * a + 1] = half;
+            have[a] = true;
+        }
+    if (!have[0]) return false;
+    if (F->unbounded && !periodic[0] && !periodic[1]) {
+        double w = fmax(r[1] - r[0], r[3] - r[2]);
+        for (int a = 0; a < 2; a++) {
+            double cc = 0.5 * (r[2 * a] + r[2 * a + 1]);
+            r[2 * a] = cc - w / 2;
+            r[2 * a + 1] = cc + w / 2;
+        }
+    }
+    /* the asymptotes: each branch shown until it has come close */
+    double W = fmax(r[1] - r[0], r[3] - r[2]);
+    double box[4] = { r[0], r[1], r[2], r[3] };
+    for (int i = 0; i < ncv; i++)
+        for (int k = 0; k < cv[i].nasym; k++) {
+            double p[2];
+            if (!pc_asym_point(s, &cv[i], &cv[i].asym[k], W, p)) continue;
+            if (pr_debug()) fprintf(stderr, "[plotrange] asymptote point %g %g\n", p[0], p[1]);
+            for (int a = 0; a < 2; a++) {
+                if (periodic[a]) continue;
+                double m = 0.05 * W;
+                if (p[a] - m < box[2 * a]) box[2 * a] = p[a] - m;
+                if (p[a] + m > box[2 * a + 1]) box[2 * a + 1] = p[a] + m;
+            }
+        }
+    memcpy(r, box, sizeof box);
+    if (F->unbounded && !periodic[0] && !periodic[1]) {
+        double w = fmax(r[1] - r[0], r[3] - r[2]);
+        for (int a = 0; a < 2; a++) {
+            double cc = 0.5 * (r[2 * a] + r[2 * a + 1]);
+            r[2 * a] = cc - w / 2;
+            r[2 * a + 1] = cc + w / 2;
+        }
+    }
+    return true;
+}
+
+/* The single-point scale: eight radii of curvature at the curve's lone
+ * feature point (y == x^2 at its vertex: radius 1/2, window +-4), capped at
+ * the default half-width. */
+static double pc_single_scale(PrScope* s, PcFeat* F, PcCurve* cv, int ncv) {
+    double best = 0;
+    for (int i = 0; i < ncv; i++)
+        for (size_t k = 0; k < F->pts.n; k++) {
+            double kap = pc_curvature(s, &cv[i], F->pts.p[k].x, F->pts.p[k].y);
+            double v;
+            if (kap > 0 && pc_at(s, &cv[i].f, F->pts.p[k].x, F->pts.p[k].y, &v)
+                && fabs(v) <= 1e-8 * (1 + fabs(F->pts.p[k].x) + fabs(F->pts.p[k].y)))
+                best = fmax(best, fmin(PR_DEFAULT_HALF, 8 / kap));
+        }
+    return best;
+}
+
+/* Merge the features of the curves (and their intersections) into F. */
+static void pc_gather(PrScope* s, PcCurve* cv, int ncv, PcFeat* F) {
+    memset(F, 0, sizeof *F);
+    F->bounded_pad = true;
+    for (int a = 0; a < 2; a++) {
+        double P = 0;
+        bool all = ncv > 0;
+        for (int i = 0; i < ncv; i++) {
+            if (!(cv[i].per[a] > 0)) { all = false; break; }
+            if (P == 0 || cv[i].per[a] > P) P = cv[i].per[a];
+        }
+        F->per[a] = all ? P : 0;
+    }
+    for (int i = 0; i < ncv; i++) {
+        for (size_t k = 0; k < cv[i].pts.n; k++)
+            pts_push(&F->pts, cv[i].pts.p[k].x, cv[i].pts.p[k].y, cv[i].pts.p[k].tag, cv[i].pts.p[k].tol);
+        if (cv[i].unbounded || cv[i].family) { F->unbounded = true; F->bounded_pad = false; }
+    }
+    for (int i = 0; i < ncv; i++)
+        for (int j = i + 1; j < ncv && !pr_expired(s); j++) pc_intersections(s, &cv[i], &cv[j], &F->pts);
+    F->pad = F->bounded_pad ? 0.1 : 0.25;
+}
+
+/* The window of the curves hs[0 .. n) == 0 (owned), the curves closed. */
+static void pc_curves_window(PrScope* s, Expr** hs, int n, double r[4]) {
+    PcCurve cv[PC_MAX_CURVES];
+    for (int i = 0; i < n; i++) {
+        s->deadline = pr_now() + PC_BUDGET * s->scale;
+        pc_curve_open(s, hs[i], &cv[i], true);
+    }
+    PcFeat F;
+    pc_gather(s, cv, n, &F);
+    pts_sort_unique(&F.pts);
+    if (pr_debug()) {
+        fprintf(stderr, "[plotrange] curves: %zu points%s:", F.pts.n, F.unbounded ? " (unbounded)" : "");
+        for (size_t i = 0; i < F.pts.n; i++)
+            fprintf(stderr, " (%.4g, %.4g)#%d", F.pts.p[i].x, F.pts.p[i].y, F.pts.p[i].tag);
+        fprintf(stderr, "\n");
+    }
+    double single = pc_single_scale(s, &F, cv, n);
+    bool ok = pc_window(s, &F, cv, n, single, r);
+    bool periodic[2] = { F.per[0] > 0, F.per[1] > 0 };
+    if (ok) {
+        if (n == 1) ok = pr_finalize_2d(s, &cv[0].f, r, periodic);
+        else {
+            pc_round(r, periodic);
+            ok = pr_sane(&r[0], &r[1]) && pr_sane(&r[2], &r[3]);
+        }
+    }
+    if (!ok) {
+        r[0] = r[2] = -PR_DEFAULT_HALF;
+        r[1] = r[3] = PR_DEFAULT_HALF;
+    }
+    free(F.pts.p);
+    for (int i = 0; i < n; i++) pc_curve_close(&cv[i]);
+}
 
 void plot_estimate_range_contour(Expr* body, Expr* xv, Expr* yv, double r[4]) {
-    /* the level sets of a surface: the 2-D estimator outright */
-    plot_estimate_range_2d(body, xv, yv, r);
+    mth_msg_suppress_push();
+    PrScope s;
+    Expr* vars[2] = { xv, yv };
+    pr_scope_open(&s, vars, 2, PR_BUDGET_2D);
+    Expr* g = pr_eval_body(&s, body);
+    if (!pc_has_equation(g)) {
+        /* the level sets of a surface: the 2-D estimator outright */
+        expr_free(g);
+        pr_scope_close(&s);
+        mth_msg_suppress_pop();
+        plot_estimate_range_2d(body, xv, yv, r);
+        return;
+    }
+    pr_hp_budget = PR_HP_MAX_PROBES;
+    Expr* hs[PC_MAX_CURVES];
+    int n = 0;
+    pc_collect_equations(&s, g, true, hs, &n);
+    if (n == 0) {
+        r[0] = r[2] = -PR_DEFAULT_HALF;
+        r[1] = r[3] = PR_DEFAULT_HALF;
+    } else {
+        pc_curves_window(&s, hs, n, r);
+    }
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
+}
+
+/* ------------------------------------------------------------------ */
+/* RegionPlot                                                           */
+/* ------------------------------------------------------------------ */
+
+/* The boundaries of a region: every comparison a < b, a == b, ... in it
+ * (And / Or / Not / Xor / Implies recurse, chains split) gives a - b. */
+static void pc_collect_boundaries(PrScope* s, const Expr* c, Expr** hs, int* n) {
+    if (!c || c->type != EXPR_FUNCTION || *n >= PC_MAX_CURVES) return;
+    const char* hn = head_name(c);
+    size_t argc = c->data.function.arg_count;
+    Expr* const* a = c->data.function.args;
+    if (hn == SYM_And || hn == SYM_Or || hn == SYM_Not || hn == SYM_List || hn == SYM_Xor
+        || hn == SYM_Implies || hn == SYM_Nand || hn == SYM_Nor) {
+        for (size_t i = 0; i < argc; i++) pc_collect_boundaries(s, a[i], hs, n);
+    } else if (hn == SYM_Less || hn == SYM_LessEqual || hn == SYM_Greater || hn == SYM_GreaterEqual
+               || hn == SYM_Equal || hn == SYM_Unequal) {
+        for (size_t i = 0; i + 1 < argc && *n < PC_MAX_CURVES; i++) {
+            Expr* h = pr_difference(s, a[i], a[i + 1]);
+            bool dup = false;
+            for (int k = 0; k < *n; k++) if (expr_eq(hs[k], h)) dup = true;
+            if (h && pr_mentions_any(s, h) && !dup) hs[(*n)++] = h;
+            else expr_free(h);
+        }
+    } else if (hn == SYM_Inequality) {
+        for (size_t i = 0; i + 2 < argc && *n < PC_MAX_CURVES; i += 2) {
+            Expr* h = pr_difference(s, a[i], a[i + 2]);
+            if (h && pr_mentions_any(s, h)) hs[(*n)++] = h;
+            else expr_free(h);
+        }
+    }
+}
+
+/* The region's indicator: 1 inside, 0 outside (If keeps the Boolean
+ * semantics, compiled or interpreted, as RegionPlot samples it). */
+static Expr* pc_indicator(const Expr* g) {
+    Expr* p = head_name(g) == SYM_List ? expr_copy((Expr*)g) : NULL;
+    Expr* cond;
+    if (p) {
+        cond = expr_new_function(expr_new_symbol(SYM_Or), p->data.function.args, p->data.function.arg_count);
+        p->data.function.arg_count = 0;
+        free(p->data.function.args);
+        p->data.function.args = NULL;
+        expr_free(p);
+        Expr* tmp = cond;
+        cond = evaluate(tmp);
+        expr_free(tmp);
+    } else {
+        cond = expr_copy((Expr*)g);
+    }
+    return mk3(SYM_If, cond, expr_new_real(1.0), expr_new_real(0.0));
+}
+
+static bool pc_inside(PrScope* s, const PrFn* ind, double x, double y) {
+    double v;
+    return pc_at(s, ind, x, y, &v) && v > 0.5;
+}
+
+/* Rings of radius 10^k, k = -1 .. 6 (3600 points each): the count of
+ * points inside the region on each. */
+static void pc_rings(PrScope* s, const PrFn* ind, int cnt[8]) {
+    for (int k = 0; k < 8; k++) {
+        double rho = pow(10.0, k - 1);
+        cnt[k] = 0;
+        for (int i = 0; i < 3600; i++) {
+            double t = 2 * M_PI * i / 3600;
+            if (pc_inside(s, ind, rho * cos(t), rho * sin(t))) cnt[k]++;
+        }
+    }
+}
+
+/* Bounded: no point of the region on the three outer rings, but some
+ * point of it found (on a ring or the grids).  An empty region counts as
+ * bounded. */
+static bool pc_region_bounded(PrScope* s, const PrFn* ind) {
+    int cnt[8];
+    pc_rings(s, ind, cnt);
+    return cnt[5] == 0 && cnt[6] == 0 && cnt[7] == 0;
+}
+
+/* Bisect from the inside point p toward the outside point q to the region's
+ * boundary; the last inside point. */
+static void pc_bisect_region(PrScope* s, const PrFn* ind, double p[2], const double q0[2]) {
+    double q[2] = { q0[0], q0[1] };
+    for (int it = 0; it < 40; it++) {
+        double m[2] = { 0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1]) };
+        if (pc_inside(s, ind, m[0], m[1])) { p[0] = m[0]; p[1] = m[1]; }
+        else { q[0] = m[0]; q[1] = m[1]; }
+    }
+}
+
+/* The region on the grids [-S, S]^2: the bounding box of the inside nodes of
+ * the finest grid whose inside nodes stay clear of its edge, each extreme
+ * pushed out to the boundary by bisection toward its outside neighbour;
+ * false when no grid holds the region. */
+static bool pc_region_grid(PrScope* s, const PrFn* ind, PrPts* out, bool* any) {
+    enum { N = PC_GRID_N };
+    static const double scales[3] = { 1.0, 10.0, 100.0 };
+    unsigned char* in = malloc(N * N);
+    bool found = false;
+    for (int k = 0; k < 3 && !pr_expired(s) && !found; k++) {
+        double S = scales[k], hs = 2 * S / (N - 1);
+        int ext[4] = { N, -1, N, -1 };
+        bool edge = false;
+        int cnt = 0;
+        for (int i = 0; i < N; i++)
+            for (int j = 0; j < N; j++) {
+                in[i * N + j] = pc_inside(s, ind, -S + hs * i, -S + hs * j);
+                if (!in[i * N + j]) continue;
+                cnt++;
+                if (i == 0 || j == 0 || i == N - 1 || j == N - 1) edge = true;
+                if (i < ext[0]) ext[0] = i;
+                if (i > ext[1]) ext[1] = i;
+                if (j < ext[2]) ext[2] = j;
+                if (j > ext[3]) ext[3] = j;
+            }
+        if (cnt) *any = true;
+        if (!cnt || edge) continue;
+        found = true;
+        for (int side = 0; side < 4; side++) {
+            int axis = side / 2, dirn = (side % 2) ? 1 : -1, line = ext[side];
+            double best = NAN, other = 0;
+            for (int t = 0; t < N; t++) {
+                int i = axis == 0 ? line : t, j = axis == 0 ? t : line;
+                if (!in[i * N + j]) continue;
+                double p[2] = { -S + hs * i, -S + hs * j }, q[2] = { p[0], p[1] };
+                q[axis] += dirn * hs;
+                pc_bisect_region(s, ind, p, q);
+                if (isnan(best) || dirn * (p[axis] - best) > 0) { best = p[axis]; other = p[1 - axis]; }
+            }
+            if (axis == 0) pts_push(out, best, other, PC_GRID, hs);
+            else pts_push(out, other, best, PC_GRID, hs);
+        }
+    }
+    free(in);
+    return found;
+}
+
+/* Is p on the region's boundary: inside and outside points both within a
+ * small ring around it? */
+static bool pc_on_boundary(PrScope* s, const PrFn* ind, double x, double y) {
+    double e = 1e-4 * (1 + hypot(x, y));
+    bool in = false, out = false;
+    for (int k = 0; k < 16; k++) {
+        double t = 2 * M_PI * (k + 0.5) / 16;
+        if (pc_inside(s, ind, x + e * cos(t), y + e * sin(t))) in = true; else out = true;
+    }
+    return in && out;
 }
 
 void plot_estimate_range_region(Expr* body, Expr* xv, Expr* yv, double r[4]) {
-    plot_estimate_range_2d(body, xv, yv, r);
+    mth_msg_suppress_push();
+    PrScope s;
+    Expr* vars[2] = { xv, yv };
+    pr_scope_open(&s, vars, 2, PR_BUDGET_2D);
+    pr_hp_budget = PR_HP_MAX_PROBES;
+    Expr* g = pr_eval_body(&s, body);
+    Expr* hs[PC_MAX_CURVES];
+    int n = 0;
+    pc_collect_boundaries(&s, g, hs, &n);
+    Expr* indb = pc_indicator(g);
+    PrFn ind;
+    prfn_init(&ind, &s, indb);
+    PcCurve cv[PC_MAX_CURVES];
+    for (int i = 0; i < n; i++) {
+        s.deadline = pr_now() + PC_BUDGET * s.scale;
+        pc_curve_open(&s, hs[i], &cv[i], true);
+    }
+    s.deadline = pr_now() + PC_BUDGET * s.scale;
+    PcFeat F, G;
+    pc_gather(&s, cv, n, &G);
+    memset(&F, 0, sizeof F);
+    memcpy(F.per, G.per, sizeof F.per);
+    /* only the features on the region's boundary */
+    for (size_t i = 0; i < G.pts.n; i++)
+        if (pc_on_boundary(&s, &ind, G.pts.p[i].x, G.pts.p[i].y))
+            pts_push(&F.pts, G.pts.p[i].x, G.pts.p[i].y, G.pts.p[i].tag, G.pts.p[i].tol);
+    free(G.pts.p);
+    bool any = false;
+    bool loc = pc_region_grid(&s, &ind, &F.pts, &any);
+    bool bounded = pc_region_bounded(&s, &ind);
+    bool curves_bounded = !G.unbounded;
+    /* a bounded region is shown as it is, whatever its boundary curves do
+     * beyond it (no square, no asymptotes) */
+    F.unbounded = !bounded;
+    /* a bounded region: a 10% margin; outside a bounded boundary (x^2 + y^2
+     * > 1) the plane beyond it is shown as much as the boundary itself */
+    F.pad = bounded ? 0.1 : curves_bounded ? 0.5 : 0.25;
+    (void)loc;
+    pts_sort_unique(&F.pts);
+    if (pr_debug()) {
+        fprintf(stderr, "[plotrange] region: %d boundaries, %zu points, bounded %d:", n, F.pts.n, bounded);
+        for (size_t i = 0; i < F.pts.n; i++)
+            fprintf(stderr, " (%.4g, %.4g)#%d", F.pts.p[i].x, F.pts.p[i].y, F.pts.p[i].tag);
+        fprintf(stderr, "\n");
+    }
+    double single = pc_single_scale(&s, &F, cv, n);
+    bool periodic[2] = { F.per[0] > 0, F.per[1] > 0 };
+    bool ok = (any || F.pts.n) && pc_window(&s, &F, cv, bounded ? 0 : n, single, r);
+    if (ok) {
+        pc_round(r, periodic);
+        ok = pr_sane(&r[0], &r[1]) && pr_sane(&r[2], &r[3]);
+    }
+    if (!ok) {
+        r[0] = r[2] = -PR_DEFAULT_HALF;
+        r[1] = r[3] = PR_DEFAULT_HALF;
+    }
+    free(F.pts.p);
+    for (int i = 0; i < n; i++) pc_curve_close(&cv[i]);
+    prfn_free(&ind);
+    expr_free(indb);
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
 }
 
 void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi) {
@@ -74,4 +1000,279 @@ Expr* builtin_contour_estimate_range(Expr* res) {
     expr_free(vars[0]);
     expr_free(vars[1]);
     return pr_box_list(r);
+}
+
+Expr* builtin_region_estimate_range(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    if (argc != 1 && argc != 3) return NULL;
+    Expr* vars[2];
+    if (!pr_call_vars("RegionPlot`EstimatePlotRange", res, 2, vars)) return NULL;
+    double r[4];
+    plot_estimate_range_region(res->data.function.args[0], vars[0], vars[1], r);
+    expr_free(vars[0]);
+    expr_free(vars[1]);
+    return pr_box_list(r);
+}
+
+/* ------------------------------------------------------------------ */
+/* The curve routines: ContourPlot`EstimatePlotRange`<Kind>,            */
+/* RegionPlot`EstimatePlotRange`Bounded                                 */
+/* ------------------------------------------------------------------ */
+
+/* The variables of a 2-D curve routine call: [body, {x, y}] or [body] (the
+ * two free variables in canonical order). */
+static bool pc_call_vars(const char* head, Expr* res, Expr* vars[2]) {
+    size_t argc = res->data.function.arg_count;
+    if (argc == 1) return pr_call_vars(head, res, 2, vars);
+    if (argc != 2) return false;
+    Expr* vl = res->data.function.args[1];
+    if (head_name(vl) != SYM_List || vl->data.function.arg_count != 2
+        || vl->data.function.args[0]->type != EXPR_SYMBOL || vl->data.function.args[1]->type != EXPR_SYMBOL
+        || vl->data.function.args[0]->data.symbol.name == vl->data.function.args[1]->data.symbol.name) {
+        char* vs = expr_to_string(vl);
+        mth_message(head, "ivar", "%s is not a list of two distinct variables.", vs ? vs : "?");
+        free(vs);
+        return false;
+    }
+    vars[0] = expr_copy(vl->data.function.args[0]);
+    vars[1] = expr_copy(vl->data.function.args[1]);
+    return true;
+}
+
+typedef Expr* (*PcRoutine)(PrScope* s, PcCurve* cv, int n, Expr* g);
+
+/* Runs a curve routine: the body evaluated in its two variables, its curves
+ * (every lhs == rhs, a non-equation read as f == 0) opened with their
+ * features, quietly, under the budget. */
+static Expr* pc_call(const char* head, Expr* res, PcRoutine fn, bool asymptotes) {
+    size_t argc = res->data.function.arg_count;
+    if (argc < 1 || argc > 2) return NULL;
+    Expr* vars[2];
+    if (!pc_call_vars(head, res, vars)) return NULL;
+    mth_msg_suppress_push();
+    PrScope s;
+    pr_scope_open(&s, vars, 2, PR_BUDGET_2D);
+    pr_hp_budget = PR_HP_MAX_PROBES;
+    Expr* g = pr_eval_body(&s, res->data.function.args[0]);
+    Expr* hs[PC_MAX_CURVES];
+    int n = 0;
+    pc_collect_equations(&s, g, true, hs, &n);
+    PcCurve cv[PC_MAX_CURVES];
+    for (int i = 0; i < n; i++) {
+        s.deadline = pr_now() + PC_BUDGET * s.scale;
+        pc_curve_open(&s, hs[i], &cv[i], asymptotes);
+    }
+    s.deadline = pr_now() + PC_BUDGET * s.scale;
+    Expr* out = fn(&s, cv, n, g);
+    for (int i = 0; i < n; i++) pc_curve_close(&cv[i]);
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
+    expr_free(vars[0]);
+    expr_free(vars[1]);
+    return out;
+}
+
+static Expr* pc_rule(const char* key, Expr* val) {
+    return mk2(SYM_Rule, expr_new_string(key), val);
+}
+
+static Expr* pc_assoc(Expr** rules, size_t n) {
+    Expr* a = assoc_from_rules(rules, n);
+    for (size_t i = 0; i < n; i++) expr_free(rules[i]);
+    return a;
+}
+
+/* A point list, or <|"Points" -> ..., "Infinite" -> True|> for a family. */
+static Expr* pc_points_result(PrPts* P, bool infinite) {
+    pts_sort_unique(P);
+    Expr* l = pts_list(P);
+    if (!infinite) return l;
+    Expr* rules[2] = { pc_rule("Points", l), pc_rule("Infinite", expr_new_symbol(SYM_True)) };
+    return pc_assoc(rules, 2);
+}
+
+static Expr* pc_singular_one(PrScope* s, PcCurve* cv, int n, Expr* g) {
+    (void)g;
+    PrPts P = { NULL, 0, 0 };
+    bool inf = false;
+    for (int i = 0; i < n; i++) {
+        for (size_t k = 0; k < cv[i].pts.n; k++)
+            if (cv[i].pts.p[k].tag == PC_SING) pts_push(&P, cv[i].pts.p[k].x, cv[i].pts.p[k].y, PC_SING, 0.0);
+        /* the system itself, for a singular point the bounding solves missed */
+        if (cv[i].hx && cv[i].hy) {
+            PrPts Q = { NULL, 0, 0 };
+            pc_solve_pts(s, NULL, mk3(SYM_List, expr_copy(cv[i].h), expr_copy(cv[i].hx), expr_copy(cv[i].hy)),
+                         PC_SING, &Q);
+            for (size_t k = 0; k < Q.n; k++)
+                if (pc_singular_at(s, &cv[i], Q.p[k].x, Q.p[k].y)) pts_push(&P, Q.p[k].x, Q.p[k].y, PC_SING, 0.0);
+            free(Q.p);
+        }
+        if (cv[i].family && P.n) inf = true;
+    }
+    Expr* out = pc_points_result(&P, inf);
+    free(P.p);
+    return out;
+}
+
+Expr* builtin_prc_singular_points(Expr* res) {
+    return pc_call("ContourPlot`EstimatePlotRange`SingularPoints", res, pc_singular_one, false);
+}
+
+/* Is the x-extreme (axis 0; y-extreme: axis 1) at p a minimum (-1), a
+ * maximum (+1), or neither (0: an inflection of the curve, an isolated
+ * point)?  The curve is followed a step e to either side along the other
+ * axis (Newton's method in this axis's coordinate from p). */
+static int pc_extreme_kind(PrScope* s, const PcCurve* c, double x0, double y0, int axis) {
+    const PrFn* fd = axis == 0 ? &c->fx : &c->fy;
+    if (!fd->body) return 0;
+    double e = 1e-4 * fmax(1.0, hypot(x0, y0)), d[2];
+    double p0 = axis == 0 ? x0 : y0;
+    for (int sd = 0; sd < 2; sd++) {
+        double q = (axis == 0 ? y0 : x0) + (sd ? e : -e), p = p0;
+        bool ok = false;
+        for (int it = 0; it < 40; it++) {
+            double h, hd;
+            double X = axis == 0 ? p : q, Y = axis == 0 ? q : p;
+            if (!pc_at(s, &c->f, X, Y, &h) || !pc_at(s, fd, X, Y, &hd) || hd == 0) break;
+            double step = h / hd;
+            p -= step;
+            if (fabs(p - p0) > 100 * e) break;
+            if (fabs(step) <= 1e-15 * fmax(1.0, fabs(p))) { ok = true; break; }
+        }
+        if (!ok) return 0;
+        d[sd] = p - p0;
+    }
+    double tol = 1e-13 * fmax(1.0, fabs(p0));
+    if (d[0] > tol && d[1] > tol) return -1;
+    if (d[0] < -tol && d[1] < -tol) return 1;
+    return 0;
+}
+
+static Expr* pc_extremes_one(PrScope* s, PcCurve* cv, int n, Expr* g) {
+    (void)g;
+    PrPts P[4];
+    memset(P, 0, sizeof P);
+    bool inf = false;
+    for (int i = 0; i < n; i++) {
+        if (cv[i].family) inf = true;
+        for (size_t k = 0; k < cv[i].pts.n; k++) {
+            const PrPt* q = &cv[i].pts.p[k];
+            if (q->tag != PC_XEXT && q->tag != PC_YEXT) continue;
+            if (pc_singular_at(s, &cv[i], q->x, q->y)) continue;
+            int axis = q->tag == PC_XEXT ? 0 : 1;
+            int kind = pc_extreme_kind(s, &cv[i], q->x, q->y, axis);
+            if (kind) pts_push(&P[2 * axis + (kind > 0)], q->x, q->y, q->tag, 0.0);
+        }
+    }
+    static const char* const keys[4] = { "XMin", "XMax", "YMin", "YMax" };
+    Expr* rules[5];
+    size_t nr = 0;
+    for (int k = 0; k < 4; k++) {
+        pts_sort_unique(&P[k]);
+        rules[nr++] = pc_rule(keys[k], pts_list(&P[k]));
+        free(P[k].p);
+    }
+    if (inf) rules[nr++] = pc_rule("Infinite", expr_new_symbol(SYM_True));
+    return pc_assoc(rules, nr);
+}
+
+Expr* builtin_prc_curve_extremes(Expr* res) {
+    return pc_call("ContourPlot`EstimatePlotRange`CurveExtremes", res, pc_extremes_one, false);
+}
+
+static int pc_asym_cmp(const void* a, const void* b) {
+    const PcAsym* p = a;
+    const PcAsym* q = b;
+    if (p->vertical != q->vertical) return p->vertical - q->vertical;
+    if (p->m != q->m) return (p->m > q->m) - (p->m < q->m);
+    return (p->c > q->c) - (p->c < q->c);
+}
+
+static Expr* pc_asymptotes_one(PrScope* s, PcCurve* cv, int n, Expr* g) {
+    (void)g;
+    PcAsym L[PC_MAX_CURVES * PC_MAX_ASYM];
+    int nl = 0;
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < cv[i].nasym; k++) {
+            const PcAsym* A = &cv[i].asym[k];
+            bool dup = false;
+            for (int j = 0; j < nl && !dup; j++)
+                if (L[j].vertical == A->vertical && fabs(L[j].m - A->m) <= 1e-6 * fmax(1.0, fabs(A->m))
+                    && fabs(L[j].c - A->c) <= 1e-6 * fmax(1.0, fabs(A->c)))
+                    dup = true;
+            if (!dup) L[nl++] = *A;
+        }
+    qsort(L, (size_t)nl, sizeof(PcAsym), pc_asym_cmp);
+    Expr** a = malloc(sizeof(Expr*) * (nl ? nl : 1));
+    Expr* x = s->vars[0];
+    Expr* y = s->vars[1];
+    for (int j = 0; j < nl; j++) {
+        if (L[j].vertical) { a[j] = mk2(SYM_Equal, expr_copy(x), expr_new_real(L[j].c)); continue; }
+        Expr* rhs;
+        if (L[j].m == 0) rhs = expr_new_real(L[j].c);
+        else {
+            Expr* mx = mk2(SYM_Times, expr_new_real(L[j].m), expr_copy(x));
+            rhs = L[j].c == 0 ? mx : mk2(SYM_Plus, mx, expr_new_real(L[j].c));
+        }
+        a[j] = mk2(SYM_Equal, expr_copy(y), rhs);
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), a, (size_t)nl);
+    free(a);
+    return out;
+}
+
+Expr* builtin_prc_asymptotes(Expr* res) {
+    return pc_call("ContourPlot`EstimatePlotRange`Asymptotes", res, pc_asymptotes_one, true);
+}
+
+static Expr* pc_intersections_one(PrScope* s, PcCurve* cv, int n, Expr* g) {
+    (void)g;
+    PrPts P = { NULL, 0, 0 };
+    bool inf = false;
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n && !pr_expired(s); j++) {
+            PrPool2 tmp;
+            memset(&tmp, 0, sizeof tmp);
+            DVec fx = DV_INIT, fy = DV_INIT;
+            fx.cur = fy.cur = PC_INTER;
+            pr_solve_2d(s, mk2(SYM_List, expr_copy(cv[i].h), expr_copy(cv[j].h)), &fx, &fy,
+                        PC_SOLVE_SECS, true, NULL, &tmp);
+            for (size_t k = 0; k < tmp.pts.n; k++) pts_push(&P, tmp.pts.p[k].x, tmp.pts.p[k].y, PC_INTER, 0.0);
+            if (tmp.unb_src[PC_INTER]) inf = true;
+            free(tmp.pts.p);
+            free(fx.v);
+            free(fy.v);
+        }
+    Expr* out = pc_points_result(&P, inf);
+    free(P.p);
+    return out;
+}
+
+Expr* builtin_prc_intersections(Expr* res) {
+    return pc_call("ContourPlot`EstimatePlotRange`Intersections", res, pc_intersections_one, false);
+}
+
+Expr* builtin_prr_bounded(Expr* res) {
+    const char* head = "RegionPlot`EstimatePlotRange`Bounded";
+    size_t argc = res->data.function.arg_count;
+    if (argc < 1 || argc > 2) return NULL;
+    Expr* vars[2];
+    if (!pc_call_vars(head, res, vars)) return NULL;
+    mth_msg_suppress_push();
+    PrScope s;
+    pr_scope_open(&s, vars, 2, PR_BUDGET_2D);
+    Expr* g = pr_eval_body(&s, res->data.function.args[0]);
+    Expr* indb = pc_indicator(g);
+    PrFn ind;
+    prfn_init(&ind, &s, indb);
+    bool b = pc_region_bounded(&s, &ind);
+    prfn_free(&ind);
+    expr_free(indb);
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
+    expr_free(vars[0]);
+    expr_free(vars[1]);
+    return expr_new_symbol(b ? SYM_True : SYM_False);
 }

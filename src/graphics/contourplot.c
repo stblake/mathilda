@@ -719,6 +719,15 @@ static bool region_option_known(const Expr* key) {
 Expr* builtin_regionplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** a = res->data.function.args;
+    /* RegionPlot[ineq], RegionPlot[ineq, x, y] (and with options): the ranges
+     * are estimated (RegionPlot`EstimatePlotRange) and plotted over. */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_REGION)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_REGION, "RegionPlot");
+        if (!rw) return NULL;
+        Expr* out = builtin_regionplot(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 3) return NULL;
     Expr* flat = plot_splice_option_lists(res, 3);
     if (flat) return flat;

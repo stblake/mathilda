@@ -1264,8 +1264,22 @@ void graphics_init(void) {
     symtab_set_docstring("ContourPlot`EstimatePlotRange",
         "ContourPlot`EstimatePlotRange[f, x, y]\n\tA window {{xmin, xmax}, {ymin, ymax}} "
         "for ContourPlot: for a function f, the level sets of its surface, the window of "
-        "Plot3D`EstimatePlotRange. ContourPlot`EstimatePlotRange[f] uses the two free "
-        "variables of f in canonical order. Used by ContourPlot[f] and ContourPlot[f, x, y].");
+        "Plot3D`EstimatePlotRange; for an equation lhs == rhs or a list of them, the implicit "
+        "curves: their extremes in x and y, singular points, the points nearest the origin, "
+        "axis crossings, intersections, with a 10% margin for bounded curves; an unbounded "
+        "branch is shown until it has come close to its asymptote (x y == 1: {-3.5, 3.5}). "
+        "ContourPlot`EstimatePlotRange[f] uses the two free variables of f in canonical "
+        "order. Used by ContourPlot[f] and ContourPlot[f, x, y].");
+
+    symtab_add_builtin("RegionPlot`EstimatePlotRange", builtin_region_estimate_range);
+    symtab_get_def("RegionPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("RegionPlot`EstimatePlotRange",
+        "RegionPlot`EstimatePlotRange[ineq, x, y]\n\tA window {{xmin, xmax}, {ymin, ymax}} "
+        "for RegionPlot: the features of the boundary curves (every comparison a < b gives "
+        "a - b == 0) that lie on the region's boundary, their intersections, and the region "
+        "on grids; a 10% margin for a bounded region; an unbounded one keeps a finite window "
+        "shaped by its boundary and asymptotes. [ineq] uses the two free variables. Used by "
+        "RegionPlot[ineq] and RegionPlot[ineq, x, y].");
 
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator
@@ -1328,6 +1342,29 @@ void graphics_init(void) {
           "a window width, the nearly straight regions (radius of curvature at least 20 "
           "widths), and the curvature maxima inside the high regions. A periodic f adds "
           "\"Infinite\" -> True and \"Period\" -> P." },
+        { "ContourPlot`EstimatePlotRange`SingularPoints", builtin_prc_singular_points,
+          "ContourPlot`EstimatePlotRange`SingularPoints[eq, {x, y}]\n\tThe singular points "
+          "{x, y} of the curves lhs == rhs (h == h_x == h_y == 0 for h = lhs - rhs): crossings, "
+          "cusps, isolated points. A non-equation f is read as f == 0, a list gives the union, "
+          "[eq] uses the two free variables; a solution family gives <|\"Points\" -> ..., "
+          "\"Infinite\" -> True|>." },
+        { "ContourPlot`EstimatePlotRange`CurveExtremes", builtin_prc_curve_extremes,
+          "ContourPlot`EstimatePlotRange`CurveExtremes[eq, {x, y}]\n\t<|\"XMin\" -> {{x, y}, ...}, "
+          "\"XMax\" -> ..., \"YMin\" -> ..., \"YMax\" -> ...|>: the points where x or y is "
+          "locally extreme along the curves (h == 0 with h_y == 0, resp. h_x == 0), each "
+          "classified by following the curve to either side; singular points excluded." },
+        { "ContourPlot`EstimatePlotRange`Asymptotes", builtin_prc_asymptotes,
+          "ContourPlot`EstimatePlotRange`Asymptotes[eq, {x, y}]\n\tThe asymptotes of the "
+          "unbounded branches, as y == m x + c or x == c (machine reals): each branch is "
+          "followed on circles of radius 10^2 .. 10^8 and its chords settle on the line "
+          "(x y == 1: {y == 0., x == 0.}); a branch that keeps turning (a parabola) has none." },
+        { "ContourPlot`EstimatePlotRange`Intersections", builtin_prc_intersections,
+          "ContourPlot`EstimatePlotRange`Intersections[{eq1, eq2, ...}, {x, y}]\n\tThe points "
+          "where two of the curves meet (Solve, then NSolve on |x|, |y| < 100), sorted." },
+        { "RegionPlot`EstimatePlotRange`Bounded", builtin_prr_bounded,
+          "RegionPlot`EstimatePlotRange`Bounded[ineq, {x, y}]\n\tTrue when the region is "
+          "bounded: none of its points on rings of radius 10^4, 10^5, 10^6 (3600 points each). "
+          "An empty region is bounded." },
         { "Plot3D`EstimatePlotRange`CriticalPoints", builtin_pr3_critical_points,
           "Plot3D`EstimatePlotRange`CriticalPoints[f, {x, y}]\n\t<|\"Maxima\" -> {{x, y}, ...}, "
           "\"Minima\" -> ..., \"Saddles\" -> ...|>: the critical points of f (Solve on the "

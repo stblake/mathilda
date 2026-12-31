@@ -864,6 +864,104 @@ void test_contour_function_form(void) {
     assert_eval_leak_free(PRC "[Sin[x] Sin[y], x, y]");
 }
 
+/* the window r (Flatten'ed {{x0, x1}, {y0, y1}}) contains / lies within the box */
+static void expect_box(const char* call, double x0, double x1, double y0, double y1, bool contains) {
+    char buf[1024];
+    snprintf(buf, sizeof buf,
+             "With[{r = Flatten[%s]}, Length[r] == 4 && %s]", call,
+             contains ? "r[[1]] <= %.17g && r[[2]] >= %.17g && r[[3]] <= %.17g && r[[4]] >= %.17g"
+                      : "r[[1]] >= %.17g && r[[2]] <= %.17g && r[[3]] >= %.17g && r[[4]] <= %.17g");
+    char full[1400];
+    snprintf(full, sizeof full, buf, x0, x1, y0, y1);
+    double t0 = mth_mono_seconds();
+    expect_true(full);
+    if (mth_mono_seconds() - t0 > 4.0) { fprintf(stderr, "FAIL: %s over the time budget\n", call); abort(); }
+}
+
+void test_contour_implicit_curves(void) {
+    define_near();
+    /* a bounded curve: its extent with a 10% margin */
+    expect_true("prNear[" PRC "[x^2 + y^2 == 1, x, y], {{-1.2, 1.2}, {-1.2, 1.2}}]");
+    expect_true("prNear[" PRC "[x^2/9 + y^2 == 1, x, y], {{-4, 4}, {-1.2, 1.2}}]");
+    expect_true("prNear[" PRC "[(x^2 + y^2)^2 == 2 (x^2 - y^2), x, y], {{-1.8, 1.8}, {-0.6, 0.6}}]");
+    expect_true("prNear[" PRC "[(x - 100)^2 + y^2 == 1, x, y], {{98.5, 101.5}, {-1.5, 1.5}}]");
+    expect_box(PRC "[x^2 + y^2 == 10^6, x, y]", -1000, 1000, -1000, 1000, true);
+    expect_box(PRC "[x^2 + y^2 == 10^-6, x, y]", -0.01, 0.01, -0.01, 0.01, false);
+    /* unbounded branches: shown until they come close to their asymptotes */
+    expect_box(PRC "[x y == 1, x, y]", -3, 3, -3, 3, true);
+    expect_box(PRC "[x y == 1, x, y]", -6, 6, -6, 6, false);
+    /* the oval and the branch of an elliptic curve */
+    expect_box(PRC "[y^2 == x^3 - x, x, y]", -1.05, 1.2, -0.65, 0.65, true);
+    expect_box(PRC "[y^2 == x^3 - x, x, y]", -3, 3, -3, 3, false);
+    /* periodic in x: two periods; y held by the strip */
+    expect_true("prNear[" PRC "[y == Sin[x], x, y][[1]], {-2 Pi, 2 Pi}]");
+    expect_box(PRC "[y == Sin[x], x, y]", -6, 6, -1, 1, true);
+    expect_box(PRC "[y == Sin[x], x, y]", -7, 7, -2, 2, false);
+    /* several curves: their intersections inside */
+    expect_box(PRC "[{x^2 + y^2 == 4, y == x^2}, x, y]", -2, 2, -2, 2, true);
+    expect_box(PRC "[x^3 + y^3 == 3 x y, x, y]", 0, 1.6, 0, 1.6, true);      /* the folium's loop */
+    expect_box(PRC "[y == x^2]", -2, 2, 0, 4, true);                          /* the vertex's curvature */
+    /* no real point: the default */
+    expect_true("prNear[" PRC "[x^2 + y^2 == -1, x, y], {{-10, 10}, {-10, 10}}]");
+    /* the iterator-less form plots over the estimate */
+    expect_true("ContourPlot[x^2 + y^2 == 1] === With[{r = " PRC "[x^2 + y^2 == 1, x, y]}, "
+                "ContourPlot[x^2 + y^2 == 1, {x, r[[1, 1]], r[[1, 2]]}, {y, r[[2, 1]], r[[2, 2]]}]]");
+    expect_true("Head[ContourPlot[{x^2 + y^2 == 4, y == x^2}, ContourStyle -> Red]] === Graphics");
+    assert_eval_leak_free(PRC "[x y == 1, x, y]");
+    assert_eval_leak_free(PRC "[{x^2 + y^2 == 4, y == x^2}, x, y]");
+}
+
+void test_routine_contour(void) {
+    define_near();
+    expect_true("prNear[" PRC "`SingularPoints[(x^2 + y^2)^2 == 2 (x^2 - y^2), {x, y}], {{0, 0}}]");
+    expect_true("prNear[" PRC "`SingularPoints[y^2 == x^3], {{0, 0}}]");               /* a cusp */
+    expect_true("prNear[" PRC "`SingularPoints[x^2 + y^2 == 1, {x, y}], {}]");
+    expect_true("With[{r = " PRC "`CurveExtremes[x^2 + y^2 == 1, {x, y}]}, prNear[r[\"XMin\"], {{-1, 0}}] && "
+                "prNear[r[\"XMax\"], {{1, 0}}] && prNear[r[\"YMin\"], {{0, -1}}] && prNear[r[\"YMax\"], {{0, 1}}]]");
+    expect_true("With[{r = " PRC "`CurveExtremes[y^2 == x^3 - x, {x, y}]}, prNear[r[\"XMin\"], {{-1, 0}, {1, 0}}] && "
+                "prNear[r[\"XMax\"], {{0, 0}}] && prNear[r[\"YMax\"], {{-1/Sqrt[3], Sqrt[2/(3 Sqrt[3])]}}]]");
+    expect_true("Sort[" PRC "`Asymptotes[x y == 1, {x, y}]] === Sort[{y == 0., x == 0.}]");
+    expect_true("With[{a = " PRC "`Asymptotes[x^2 - y^2 == 1, {x, y}]}, Length[a] == 2 && "
+                "Sort[Coefficient[a[[All, 2]], x]] == {-1., 1.}]");
+    expect_true("With[{a = " PRC "`Asymptotes[y == (2 x^2 + 1)/(x - 1), {x, y}]}, "
+                "MemberQ[a, x == 1.] && MemberQ[a, y == 2. + 2. x]]");           /* a branch beside a pole */
+    expect_true("With[{a = " PRC "`Asymptotes[x^3 + y^3 == 3 x y, {x, y}]}, a === {y == -1. - 1. x}]");
+    assert_eval_eq(PRC "`Asymptotes[y == x^2, {x, y}]", "{}", 0);                  /* a parabola: none */
+    assert_eval_eq(PRC "`Asymptotes[x^2 + y^2 == 1, {x, y}]", "{}", 0);
+    expect_true("prNear[" PRC "`Intersections[{x^2 + y^2 == 4, y == x^2}, {x, y}], "
+                "{{-Sqrt[(Sqrt[17] - 1)/2], (Sqrt[17] - 1)/2}, {Sqrt[(Sqrt[17] - 1)/2], (Sqrt[17] - 1)/2}}]");
+    expect_true("prNear[" PRC "`Intersections[{x + y == 1, x - y == 1}], {{1, 0}}]");
+    assert_eval_leak_free(PRC "`Asymptotes[x^2 - y^2 == 1, {x, y}]");
+    assert_eval_leak_free(PRC "`CurveExtremes[y^2 == x^3 - x, {x, y}]");
+}
+
+#define PRR "RegionPlot`EstimatePlotRange"
+
+void test_region(void) {
+    define_near();
+    expect_true("prNear[" PRR "[x^2 + y^2 < 4, x, y], {{-2.4, 2.4}, {-2.4, 2.4}}]");
+    expect_true("prNear[" PRR "[y > x^2 && y < 5, x, y], {{-2.8, 2.8}, {-0.6, 5.6}}]");
+    expect_true("prNear[" PRR "[x > 0 && y > 0 && x + y < 1, x, y], {{-0.1, 1.1}, {-0.1, 1.1}}]");
+    expect_true("prNear[" PRR "[(x - 50)^2 + (y - 50)^2 < 4, x, y], {{47.6, 52.4}, {47.6, 52.4}}]");
+    expect_box(PRR "[{x^2 + y^2 < 1, (x - 3)^2 + y^2 < 1}, x, y]", -1, 4, -1, 1, true);
+    /* unbounded regions: a finite window */
+    expect_box(PRR "[x y > 1, x, y]", -3, 3, -3, 3, true);
+    expect_box(PRR "[x y > 1, x, y]", -6, 6, -6, 6, false);
+    expect_box(PRR "[x^2 + y^2 > 1, x, y]", -1.2, 1.2, -1.2, 1.2, true);
+    expect_box(PRR "[x^2 < 1, x, y]", -1, 1, -1, 1, true);
+    expect_true("prNear[" PRR "[x^2 + y^2 < -1, x, y], {{-10, 10}, {-10, 10}}]");   /* empty */
+    assert_eval_eq(PRR "`Bounded[x^2 + y^2 < 4, {x, y}]", "True", 0);
+    assert_eval_eq(PRR "`Bounded[x y > 1]", "False", 0);
+    assert_eval_eq(PRR "`Bounded[x^2 < 1 && y == y, {x, y}]", "False", 0);
+    assert_eval_eq(PRR "`Bounded[x^2 + y^2 < -1, {x, y}]", "True", 0);
+    expect_true("RegionPlot[x^2 + y^2 < 4] === With[{r = " PRR "[x^2 + y^2 < 4, x, y]}, "
+                "RegionPlot[x^2 + y^2 < 4, {x, r[[1, 1]], r[[1, 2]]}, {y, r[[2, 1]], r[[2, 2]]}]]");
+    expect_true("Head[RegionPlot[x y > 1, x, y, PlotPoints -> 20]] === Graphics");
+    assert_eval_eq("Quiet[RegionPlot[x + y + z > 0]]", "RegionPlot[x + y + z > 0]", 0);
+    assert_eval_leak_free(PRR "[y > x^2 && y < 5, x, y]");
+    assert_eval_leak_free(PRR "`Bounded[x y > 1, {x, y}]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -915,6 +1013,9 @@ int main(void) {
     TEST(test_routine_2d);
     TEST(test_routine_estimator_composition);
     TEST(test_contour_function_form);
+    TEST(test_contour_implicit_curves);
+    TEST(test_routine_contour);
+    TEST(test_region);
 
     printf("All plot range tests passed!\n");
     symtab_clear();

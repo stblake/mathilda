@@ -1355,8 +1355,47 @@ non-degenerate window; the free variables are found as for
 
 - `ContourPlot`EstimatePlotRange[f, x, y]` / `[f]` gives `{{xmin, xmax}, {ymin, ymax}}`.
   For a function `f` (its level sets) it is `Plot3D`EstimatePlotRange[f, x, y]`
-  outright. Used by `ContourPlot[f]` and `ContourPlot[f, x, y]` (and with
-  options).
+  outright. For an equation `lhs == rhs`, or a list of them (a non-equation in a
+  list read as `f == 0`), the implicit curves `h == 0`, `h = lhs - rhs`: their
+  extremes in `x` (`h == h_y == 0`) and `y`, singular points, the points nearest
+  the origin (`x h_y == y h_x`, the vertices of `x y == 1`), axis crossings,
+  pairwise intersections, and the extreme crossings of the finest of three grids
+  that holds the whole curve. A bounded curve gets a 10% margin
+  (`x^2 + y^2 == 1` -> `{{-1.2, 1.2}, {-1.2, 1.2}}`, axes chosen independently);
+  an unbounded one 25%, a square window, and each branch with an asymptote is
+  shown until it has come within 5% of the window of it (`x y == 1` ->
+  `{{-4, 4}, {-4, 4}}`). A lone feature takes eight radii of curvature
+  (`y == x^2` -> `{{-4, 4}, {-4, 4}}`), or 2 at a singular point; a periodic
+  direction gets two periods (`y == Sin[x]` -> `{{-2 Pi, 2 Pi}, {-1.5, 1.5}}`).
+  Used by `ContourPlot[f]` and `ContourPlot[f, x, y]` (and with options).
+- `RegionPlot`EstimatePlotRange[ineq, x, y]` / `[ineq]`: every comparison `a < b`
+  (through `And`, `Or`, `Not`, chains, lists) gives a boundary curve `a - b == 0`;
+  the features of the boundaries that lie on the region's boundary, their
+  intersections, and the region's extent on the grids (each extreme bisected to
+  the boundary). A bounded region gets a 10% margin (`y > x^2 && y < 5` ->
+  `{{-2.8, 2.8}, {-0.6, 5.6}}`); an unbounded one a finite square window shaped
+  by its boundary (`x y > 1` -> `{{-4, 4}, {-4, 4}}`, `x^2 + y^2 > 1` ->
+  `{{-2, 2}, {-2, 2}}`); an empty one `{{-10, 10}, {-10, 10}}`. Used by
+  `RegionPlot[ineq]` and `RegionPlot[ineq, x, y]`.
+
+Feature routines (`[body, {x, y}]` or `[body]`; a list gives the union):
+
+| Routine | Answer |
+|---|---|
+| `ContourPlot`EstimatePlotRange`SingularPoints[eq]` | the points `{x, y}` with `h == h_x == h_y == 0` (crossings, cusps, isolated points) |
+| `ContourPlot`EstimatePlotRange`CurveExtremes[eq]` | `<\|"XMin" -> {{x, y}, ...}, "XMax" -> ..., "YMin" -> ..., "YMax" -> ...\|>`: local extremes of `x` / `y` along the curve, each classified by following the curve to both sides |
+| `ContourPlot`EstimatePlotRange`Asymptotes[eq]` | the asymptotes of the unbounded branches as `y == m x + c` or `x == c` (machine reals); each branch is followed across squares of half-width `10^2 .. 10^8` (the numerator of `Together[h]`, so a branch beside a pole line is seen) and kept when its chords settle |
+| `ContourPlot`EstimatePlotRange`Intersections[{eq1, eq2, ...}]` | the points where two curves meet |
+| `RegionPlot`EstimatePlotRange`Bounded[ineq]` | `True` when no point of the region lies on rings of radius `10^4 .. 10^6`; an empty region is bounded |
+
+A solution family (a periodic curve) adds `"Infinite" -> True`.
+
+```
+In:  ContourPlot`EstimatePlotRange`Asymptotes[x^3 + y^3 == 3 x y, {x, y}]
+Out: {y == -1. - 1. x}
+In:  ContourPlot`EstimatePlotRange`SingularPoints[(x^2 + y^2)^2 == 2 (x^2 - y^2)]
+Out: {{0., 0.}}
+```
 
 ## Plot3D
 
@@ -1920,7 +1959,10 @@ Out[10]= -Graphics-   (* dots visibly orbit along each circular streamline *)
 ## RegionPlot
 
 `RegionPlot[pred, {x, xmin, xmax}, {y, ymin, ymax}]` fills the part of the
-rectangle where `pred` evaluates to `True`. Nested lists are flattened. A list of predicates overlays
+rectangle where `pred` evaluates to `True`. `RegionPlot[pred]`,
+`RegionPlot[pred, x, y]` (and with options) choose both ranges with
+`RegionPlot`EstimatePlotRange` (`RegionPlot::novar` when `pred` does not have
+two free variables). Nested lists are flattened. A list of predicates overlays
 several regions in one `Graphics`. The full rectangle is the default plot
 range. The frame is on, the axes are off and the aspect ratio is 1.
 
@@ -1964,7 +2006,8 @@ ContourPlot[f], ContourPlot[f, x, y], ContourPlot[f, opts...]
 
 The iterator-less forms choose both ranges with `ContourPlot`EstimatePlotRange`
 (the two free variables of `f` in canonical order; `ContourPlot::novar` and
-unevaluated when there are not two).
+unevaluated when there are not two): `ContourPlot[x^2 + y^2 == 1]`,
+`ContourPlot[{x^2 + y^2 == 4, y == x^2}]`, `ContourPlot[Sin[x] Sin[y]]`.
 
 `HoldAll`, `Protected`. Uses marching squares with bilinear saddle-cell disambiguation. Options: see **Feature summary** above. Defaults: `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`, `PlotPoints -> 75`. `Contours -> {}` (or `0`) draws no contour lines.
 
