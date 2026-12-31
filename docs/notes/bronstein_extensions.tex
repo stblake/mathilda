@@ -4300,6 +4300,13 @@ is checked on the surface afterwards. A certificate holds for the integrand on a
 around $x_0$ where its branches are analytic. It says nothing about another region where a
 radical of a perfect power changes sign.
 
+\paragraph{Dependent logarithms (\code{brDependentLogRetry}).} If $\log u=\sum r_i\log u_i+c$ with $r_i\in\Q$, then $c$ is locally constant, not
+constant: $\log(2x+1+2\sqrt{x^2+x})-2\log(\sqrt x+\sqrt{x+1})$ is $0$ near $x_0$ and $-2\pi i$ elsewhere. An answer computed with
+the value of $c$ at $x_0$ fails the check on the surface. The engine then writes $\log u=\sum r_i\log u_i+\tau$ with a new constant
+$\tau$, integrates over $C(\tau)$, and puts $\tau=\log u-\sum r_i\log u_i$ back. As $D\tau=0$ on every region, the identity $DF=f$ in the field over
+$C(\tau)$ holds on every region, for every value of $\tau$ outside the zeros of the denominators. A failure in this mode is not a certificate: the
+value of $\tau$ may be special.
+
 \paragraph{Levels.} Let $\theta$ be the top monomial, $k$ the field below it, $n=[K:k(\theta)]$,
 and $\eta=D\theta$ (primitive case) or $\eta=D\theta/\theta$ (exponential case). Take an integer $a$ at
 which the relative curve is unramified and the given elements are regular ($a\neq0$ in the

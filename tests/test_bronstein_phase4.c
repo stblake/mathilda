@@ -111,6 +111,11 @@ static void test_support_split(void) {
     BR_TRUE("brFreeRadicalSplitIntegrate[E^x/Sqrt[1 + x^2] + Log[x + Sqrt[1 + x^2]]/x, x] === None");   /* inside a kernel */
     BR_TRUE("brFreeRadicalSplitIntegrate[E^x/Sqrt[x] + Sqrt[4 x] Log[x + Sqrt[2 + x^2]], x] === None"); /* dependent */
     BR_TRUE("brFreeRadicalSplitIntegrate[Sqrt[x] (1 + x)^x + Log[x + Sqrt[2 + x^2]], x] === None");     /* a hidden kernel */
+    /* another radical in the denominators: the parts were not separated, and the split called itself without end */
+    BR_TRUE("With[{e = brTogetherRadicals[1/(x - zY Sqrt[1 + x]) + 1/(x + zY Sqrt[1 + x])]}, Head[e] =!= Plus && PossibleZeroQ[e - 2 x/(x^2 - zY^2 (1 + x))]]");
+    BR_EQ("brTogetherRadicals[1/Sqrt[x + Sqrt[x]] + Sqrt[x]]", "(1 + Sqrt[x] Sqrt[Sqrt[x] + x])/Sqrt[Sqrt[x] + x]");
+    BR_TRUE("Module[{n = 0}, Block[{BronsteinIntegrate}, BronsteinIntegrate[g_, _] := (n++; {\"implementation incomplete\", \"\"});"
+            " brFreeRadicalSplitIntegrate[D[Log[x + Sqrt[x + Sqrt[E^x + 1]]], x], x]]; n <= 2]");
     BR_TRUE("brFreeRadicalSplitIntegrate[E^x Sqrt[x], x] === None");                                     /* one radical */
     BR_TRUE("With[{f = D[Sqrt[x] E^x + Log[x] Log[x + Sqrt[2 + x^2]], x]}, With[{F = brFreeRadicalSplitOne[f, x, x]}, "
             "F =!= None && !ListQ[F] && Abs[N[(D[F, x] - f) /. x -> 13/10, 20]] < 10^-10]]");

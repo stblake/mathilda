@@ -153,10 +153,13 @@ static const char* review_not_certified[] = {
 
 static void test_review_regressions(void) {
     char buf[1024];
+    /* the dependent-logarithm retry never certifies: a short limit loses nothing here */
+    BR_EQ("brSavedRetryTime = brOption[\"DependentLogTime\"]; brOption[\"DependentLogTime\"] = 2", "2");
     for (int i = 0; review_not_certified[i]; i++) {
         snprintf(buf, sizeof buf, "First[BronsteinIntegrate[%s, x]] =!= \"not elementary\"", review_not_certified[i]);
         BR_TRUE(buf);
     }
+    BR_TRUE("(brOption[\"DependentLogTime\"] = brSavedRetryTime) === 10");
     BR_TRUE("brAlgebraicConstantsOnlyQ[Sqrt[2] E^x Sqrt[Log[x]], x]");
     BR_EQ("brAlgebraicConstantsOnlyQ[Pi^2 Sqrt[Log[x]], x]", "False");
     BR_EQ("brAlgebraicConstantsOnlyQ[Log[2] Sqrt[Log[x]], x]", "False");

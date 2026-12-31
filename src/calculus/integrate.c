@@ -4085,13 +4085,24 @@ static bool cg_has_parameter(const Expr* e, const Expr* x) {
 
 static Expr* try_bronstein_general(Expr* f, Expr* x, bool* nonelem) {
     if (!cascade_gate_bronstein_general(f, x)) return NULL;
-    /* With a parameter the engine works over Q(a) and is several times slower:
-     * ParallelMixedTower first, and its verified answer is taken whatever its
-     * size (benchmark 258: the engine added 9-19 s to a 200-leaf answer without
-     * finding a smaller one). */
-    if (cg_has_parameter(f, x)) {
-        Expr* rp = try_parallelmixedtower_probe(f, x, BRONSTEIN_GENERAL_PARAM_PROBE);
-        if (rp) return rp;
+    /* ParallelMixedTower first, for a few seconds: it answers in under a second
+     * what costs the engine its whole budget (D[Log[x + Sqrt[x + Sqrt[E^x + 1]]], x]).
+     * With a parameter the engine works over Q(a) and is several times slower,
+     * so the answer is taken whatever its size (benchmark 258: the engine added
+     * 9-19 s to a 200-leaf answer without finding a smaller one); without one
+     * a large answer still has the engine's to beat. */
+    bool param = cg_has_parameter(f, x);
+    Expr* rp = try_parallelmixedtower_probe(f, x, param ? BRONSTEIN_GENERAL_PARAM_PROBE : TRAGER_NESTED_PMT_PROBE);
+    if (rp && (param || leaf_count_internal(rp, true) <= BRONSTEIN_GENERAL_LARGE_LEAVES)) return rp;
+    if (rp) {
+        Expr* rb = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
+                                            cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
+                                            nonelem, NULL);
+        *nonelem = false;   /* a verified answer is in hand */
+        if (!rb) return rp;
+        bool keep = leaf_count_internal(rp, true) <= leaf_count_internal(rb, true);
+        expr_free(keep ? rb : rp);
+        return keep ? rp : rb;
     }
     Expr* r = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
                                        cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),

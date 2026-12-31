@@ -2444,3 +2444,16 @@ The simple-radical shapes run first and are untouched. The general engine starts
 - **Open.** Torsion over an algebraic k (`GeneralLogPart:torsion-algebraic`); transcendental constants;
   `"Bronstein"` in `Integrate`$CascadeParameters`; answer size (`Sqrt[1 + Sqrt[Sin[x]]]/Cos[x]`: 9287
   leaves) and speed (`D[Sqrt[1 + Sqrt[Cos[x]]], x]`: 21 s); Part G's adversarial review.
+- **2026-12-31, v0.7656.** Parameters on by default (`Integrate`$CascadeParameters` holds
+  `"BronsteinGeneral"`). The second proof review found certificates that depended on the sign of a
+  parameter; `tragerParamGuard` withdraws them (Lemmas G-branch, G-kummer of the note).
+- **2026-12-31, v0.7662.** Dependent logarithms (`brDependentLogRetry`) and constants that are rational
+  in disguise (`brHiddenRationalRoute`): answers only, never certificates. Algebraic integrands go to
+  Trager's algorithm; `brFreeRadicalSplitOne` ends.
+- **Lower-layer deficiency, routed around.** `Together` may leave a sum uncombined when a radical stands
+  in a denominator: with `g = (1 + (1 + z/(2 Sqrt[1 + z])) Y)/(x + Y)`, `Together[(g + (g /. Y -> -Y))/2]`
+  is still half a sum of two fractions, one over `x - Y` and one over `x + Y`. `brTogetherRadicals`
+  writes the radicals as symbols first. The fault is in `Together`, not repaired.
+- **Open after v0.7662.** Torsion over an algebraic k (as above); `E^x^2` plus a hidden zero constant
+  (undecided, since the zero is only numerical); large answers from Trager's algorithm on a compositum
+  of degree 6 (corpus `E-co-5`, 3888 leaves); `G5-1` (35 s) and `G5-3` (time-out).

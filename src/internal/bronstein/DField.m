@@ -192,6 +192,9 @@ brDFMonoLog[m_Association] := If[m["kind"] === "Log", m["sym"], m["arg"]];
 brDFMonoUnit::usage = "brDFMonoUnit[m] is the exponential of the monomial record m over its field: m[\"arg\"] for Log[u], m[\"sym\"] for E^w.";
 brDFMonoUnit[m_Association] := If[m["kind"] === "Log", m["arg"], m["sym"]];
 
+brDependentLogs::usage = "brDependentLogs is the list of the pairs {Log[u], s} met by brDFAddKernel: Log[u] equal to the combination s of earlier logarithms (on the surface) up to a locally constant function.";
+brDependentLogs = {};
+
 brDFAddKernel::usage = "brDFAddKernel[K, kind, arg, kernel] adds Log[arg] or E^arg to the DField K: <|\"K\", \"root\" (its value in K'), \"old\"|>. A new monomial when the structure theorem proves it (brDFSpanOf False); else the combination of earlier monomials it equals, a root adjoined for a fractional exponent. Unimplemented when it differs from the combination by a constant other than 0 (a logarithm) or 1 (an exponential).";
 brDFAddKernel[K_Association, kind_String, arg_, kernel_] := Module[{F = K["F"], th, sp, ms = Rest[K["monos"]], d, c, r, s},
   If[arg === 0, throwUnimplemented["DField:degenerate-kernel", "a logarithm or exponential of zero"]];
@@ -202,6 +205,7 @@ brDFAddKernel[K_Association, kind_String, arg_, kernel_] := Module[{F = K["F"], 
     With[{km = brDFAddMonomial[K, kind, arg, kernel]}, Return[<|"K" -> km[[1]], "root" -> km[[2]], "old" -> {}|>, Module]]];
   If[kind === "Log",
     r = rc[F, Sum[sp[[i]] brDFMonoLog[ms[[i]]], {i, Length[ms]}]];
+    AppendTo[brDependentLogs, {kernel, brDFSurface[K, r]}];
     c = brDFExact[kernel, K["x"]] - N[r /. K["num"], 60];
     If[!(NumericQ[c] && Abs[c] < 10^-30),
       throwUnimplemented["DField:log-offset", "a logarithm that differs from a combination of the others by a nonzero constant"]];

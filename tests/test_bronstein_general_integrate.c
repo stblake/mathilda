@@ -141,6 +141,27 @@ static void test_route(void) {
           "{True, False, False}");
     BR_EQ("brParamInKernelQ[#, x] & /@ {Sqrt[x^3 + Sqrt[2]]/(x - zb)^2 + zb, Sqrt[x + zb], x^zb, (x + Log[zb x])^2, zb}", "{False, True, True, True, False}");
     BR_EQ("brParameterBranchFreeQ[1/((x - zb) Sqrt[x] Sqrt[x^3 + Sqrt[2]]), x]", "True");
+    /* dependent logarithms: Log[u] - s is locally constant, and the answer keeps it (corpus T-10, T-11, D-1, X-d7) */
+    BR_EQ("Block[{brDependentLogs = {}, tragerParams = {}}, brDFTower[Log[x] Log[x^2], x]; brDependentLogs]", "{{Log[x^2], 2 Log[x]}}");
+    BR_TRUE("Module[{f = D[Sqrt[1 + Log[-x]] Log[x], x], F}, F = brDependentLogRetry[f, x, {{Log[-x], Log[x]}}];"
+            " F =!= None && AllTrue[{23/10, -23/10 + I/3, -5 - 2 I, 1/3 + I}, Function[p, Abs[N[(D[F, x] - f) /. x -> p, 40]] < 10^-25]]]");
+    BR_EQ("brDependentLogRetry[E^(x^2) (Log[x^2] - 2 Log[x]) , x, {{Log[x^2], 2 Log[x]}}]", "None");
+    BR_TRUE("Module[{f = D[Log[x + Sqrt[x^2 - 1]] Log[x - Sqrt[x^2 - 1]], x], F}, F = Integrate`Bronstein[f, x];"
+            " Head[F] =!= List && AllTrue[{23/10, -23/10 + I/3, -5 - 2 I, 1/3 + I}, Function[p, Abs[N[(D[F, x] - f) /. x -> p, 40]] < 10^-25]]]");
+    /* one budget for all retries of a call; none left: no retry */
+    BR_EQ("Block[{brDependentLogLeft = 0}, brDependentLogTimed[1/x, x, {{Log[x^2], 2 Log[x]}}]]", "None");
+    BR_TRUE("Block[{brDependentLogLeft = 5}, brDependentLogTimed[Log[x^2]/x, x, {{Log[x^2], 2 Log[x]}}]; brDependentLogLeft < 5]");
+    /* constants that are rational in disguise (corpus H-6 .. H-17) */
+    BR_EQ("brHiddenRationals[#, x] & /@ {x (Pi/2 - ArcSin[3/5] - ArcSin[4/5]) + 1, E^(x (Log[6] - Log[2] - Log[3])), Sqrt[2] x + Pi, E^(x^2 (Cos[1]^2 + Sin[1]^2)), x/3 + 1/2}",
+          "{1, 1, Pi + Sqrt[2] x, E^x^2, 1/2 + 1/3 x}");
+    BR_EQ("brHiddenRational /@ {Log[8]/Log[2], Pi, Log[2] + 3/2, 2/7}", "{3, Pi, 3/2 + Log[2], 2/7}");
+    BR_EQ("brHiddenRationalRoute[E^(x^2) (Pi/2 - ArcSin[3/5] - ArcSin[4/5]) + 1/x, x]", "Log[x]");
+    BR_EQ("{brHiddenRationalRoute[E^(x^2) Sqrt[2], x], brHiddenRationalRoute[E^(x^2) + Pi/2 - ArcSin[3/5] - ArcSin[4/5], x]}", "{None, None}");
+    /* no kernel: Trager's algorithm */
+    BR_EQ("brAlgebraicBase[E^x Sqrt[1 + Sqrt[x]], x]", "None");
+    BR_EQ("Block[{Bronstein`$GeneralCurves = False}, brAlgebraicBase[Sqrt[1 + Sqrt[x]], x]]", "None");
+    BR_EQ("First[brAlgebraicBase[(1 + Sqrt[x])^(1/3) x^(1/4), x]]", "\"not elementary\"");
+    BR_TRUE("Module[{f = (1 + Sqrt[x])^(1/3) x^(1/3), F}, F = brAlgebraicBase[f, x]; Abs[N[(D[F, x] - f) /. x -> 23/10, 30]] < 10^-20]");
     /* independence of radicals by exponent vectors */
     BR_EQ("brKummerVector[x^3 (x + 1)/(x - 1), {x, x + 1, x - 1}, 2]", "{1, 1, 1}");
     BR_EQ("brKummerIndependentQ[#, {x}] & /@ {{{x, 2}, {x + 1, 2}}, {{x, 2}, {x + 1, 2}, {x (x + 1), 2}}, {{x, 2}, {4 x, 2}}, {{x, 2}, {x, 3}}, {{x^2, 6}}, {}}",
