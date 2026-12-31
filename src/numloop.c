@@ -19,6 +19,8 @@
 #include "checked_int.h"  /* ci_*_i64: overflow-checked int64 for exact loops */
 #include "mth_machine_pow.h"  /* mth_pow_machine: the one machine Power */
 #include "compile/compile_underflow.h"  /* cvm_fpflags_*: IEEE flags around a run */
+#include "compile/autocompile.h"       /* Map through the Compile engine when numloop declines */
+#include "sym_intern.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -812,6 +814,58 @@ Expr* numloop_nestlist(const Expr* f, const Expr* x0, int64_t n) {
 /* ------------------------------------------------------------------------
  *  Map[f, expr] at level {1}
  * ---------------------------------------------------------------------- */
+/* Map[f, packed real list] when numloop's own lowering declines f: a user
+ * definition (f[x_] := ...), a Function its narrow compiler does not take (If,
+ * Mod, a special function).  The Compile engine lowers f[x] -- inlining a user
+ * definition or a pure function (compile.c, inline_user_call) -- and the
+ * buffer is mapped through it: Map[f, v] with f[x_] := Sin[x]^2 + x was ~1100
+ * ns an element, against ~25 for the same body as a pure function.  Every
+ * result is handed back as it is, so the exactness rules of Table apply
+ * (autocompile_new_exact), and a run that raised an IEEE flag or produced a
+ * value the program cannot carry gives the whole Map back to the interpreter,
+ * which then answers exactly as before. */
+static Expr* nl_map_compiled(const Expr* f, const Expr* expr) {
+    if (!is_packed_list(expr) || expr->data.ndarray.rank != 1
+        || expr->data.ndarray.dtype != NDT_FLOAT64) return NULL;
+    size_t n = (size_t)expr->data.ndarray.dims[0];
+    if (n < 4) return NULL;                       /* not worth a compilation */
+    Expr* x = expr_new_symbol(intern_symbol("Numloop`Private`mapx$"));
+    Expr* a1[1] = { expr_copy(x) };
+    Expr* body = expr_new_function(expr_copy((Expr*)f), a1, 1);
+    AutoCompiled* ac = autocompile_new_exact(body, (const Expr* const*)&x, 1);
+    expr_free(body);
+    if (!ac) { expr_free(x); return NULL; }
+    const double* src = (const double*)expr->data.ndarray.data;
+    Expr* out = NULL;
+    cvm_fpflags_clear();
+    if (autocompiled_result_is_real(ac)) {
+        int64_t d1 = (int64_t)n;
+        void* vb = NULL;
+        Expr* packed = ndbuild_open_like(expr, 1, &d1, NDT_FLOAT64, &vb);
+        double* buf = (double*)vb;
+        bool ok = packed != NULL;
+        for (size_t i = 0; ok && i < n; i++)
+            ok = autocompiled_eval_real(ac, &src[i], &buf[i]) && !cvm_subnormal(buf[i]);
+        if (ok && !cvm_fpflags_raised()) out = packed;
+        else if (packed) expr_free(packed);
+    } else {
+        Expr** el = malloc(n * sizeof(Expr*));
+        size_t k = 0;
+        bool ok = el != NULL;
+        for (; ok && k < n; k++) { el[k] = autocompiled_eval_boxed(ac, &src[k]); ok = el[k] != NULL; }
+        if (!ok && k) k--;                        /* el[k] was NULL */
+        if (ok && !cvm_fpflags_raised()) {
+            out = expr_new_function(expr_new_symbol(SYM_List), el, n);
+        } else if (el) {
+            for (size_t i = 0; i < k; i++) expr_free(el[i]);
+        }
+        free(el);
+    }
+    autocompiled_free(ac);
+    expr_free(x);
+    return out;
+}
+
 static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
     if (numloop_off()) return NULL;
 
@@ -840,7 +894,8 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
 
     NumProg p;
     bool body_inexact;
-    if (!compile_function(&p, f, 1, &body_inexact)) return NULL;
+    if (!compile_function(&p, f, 1, &body_inexact))
+        return as_scan ? NULL : nl_map_compiled(f, expr);
 
     /* Every element must be a machine number; note whether they are ALL inexact. */
     double* vals = malloc(n * sizeof(double));

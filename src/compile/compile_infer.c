@@ -238,6 +238,17 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
     /* An applied InterpolatingFunction (compile_interp.c), before the
      * symbol-head gate: its head is the object, or a global holding one. */
     { CompileType it; if (e->type == EXPR_FUNCTION && try_infer_ifn(c, e, &it)) { *out = it; return true; } }
+    /* A call of a user definition or a pure function, inlined (compile.c). */
+    if (e->type == EXPR_FUNCTION) {
+        const Expr* inl = compile_inline_user_call(c, e);
+        if (inl) {
+            if (c->inl_depth >= 8) return false;
+            c->inl_depth++;
+            bool ok = infer_type(c, inl, out);
+            c->inl_depth--;
+            return ok;
+        }
+    }
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
     const char* h = e->data.function.head->data.symbol.name;
     Expr** A = e->data.function.args; size_t na = e->data.function.arg_count;

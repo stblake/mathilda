@@ -27,6 +27,8 @@
 #endif
 #include "../numeric.h"          /* numeric_mpq_to_double — bignum Rational literals */
 #include "../interp.h"           /* interp_native_free — the IFN_R handles */
+#include "../match.h"            /* env_new / replace_bindings_stored: inlining a user rule */
+#include "../purefunc.h"         /* pure_function_beta: inlining a pure function */
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -125,6 +127,197 @@ const CompiledFunction* compiled_callee(const Ctx* c, const char* nm) {
     if (!(c->flags & (COMPILE_FOLD_GLOBALS | COMPILE_INLINE_CALLEES))) return NULL;
     Expr* e = compiled_callee_expr(nm);
     return e ? e->data.compiled : NULL;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Inlining user definitions in automatic compilation                  *
+ * ------------------------------------------------------------------ *
+ * Table[f[x], {x, 0., 10., 0.001}] with f[x_] := Sin[x]^2 + x ran in the
+ * interpreter: a call of a user function has no machine lowering, and the
+ * compilable subset is a cliff (1100-1950 ns an element, 60-90 when the body
+ * is written out).  Under COMPILE_FOLD_GLOBALS -- automatic compilation, whose
+ * program is built and freed inside one builtin call, during which the
+ * definition cannot change, since a body that assigns or defines anything does
+ * not compile -- the call is replaced by what the interpreter would evaluate:
+ *
+ *   - a symbol with ONE DownValue f[p1, ..., pn] :> rhs, each pi a named plain
+ *     blank (x_), a typed blank (x_Real / x_Integer / x_Complex) that the
+ *     argument's compiled type satisfies, or x_?NumericQ with a scalar
+ *     numeric argument -- the rule the interpreter would apply, and the only
+ *     one; substituted as the interpreter substitutes a stored rule;
+ *   - a symbol whose value is a pure function, or a Function[...] head
+ *     applied directly (`(Sin[#]^2 + # &)[x]`), beta-reduced as the
+ *     interpreter applies it.
+ *
+ * Refused: attributes (other than Protected / NumericFunction), UpValues,
+ * SubValues, a builtin, a conditional rule, a variable a pattern names twice,
+ * and a rule whose right side binds a name the arguments mention (capture).
+ * The substituted body is cached per call node, so infer_type and emit see
+ * the same tree; recursion is bounded by depth. */
+#define INL_MAX_DEPTH 8
+
+static bool inl_mentions(const Expr* e, const char* nm) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == nm;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (inl_mentions(e->data.function.head, nm)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (inl_mentions(e->data.function.args[i], nm)) return true;
+    return false;
+}
+
+/* Does rhs bind (Module/With/Block local, iterator, Function parameter) a
+ * name that one of the arguments mentions? */
+static bool inl_captures(const Expr* rhs, Expr* const* A, size_t na) {
+    if (rhs->type != EXPR_FUNCTION) return false;
+    const Expr* hd = rhs->data.function.head;
+    Expr** R = rhs->data.function.args;
+    size_t nr = rhs->data.function.arg_count;
+    if (hd->type == EXPR_SYMBOL && nr >= 1) {
+        const char* h = hd->data.symbol.name;
+        const Expr* binders = NULL;
+        if ((h == SYM_Module || h == SYM_With || h == SYM_Block) && R[0]->type == EXPR_FUNCTION) binders = R[0];
+        if (h == SYM_Function && nr >= 2) binders = R[0];
+        if (binders) {
+            size_t nb = binders->type == EXPR_FUNCTION ? binders->data.function.arg_count : 1;
+            for (size_t b = 0; b < nb; b++) {
+                const Expr* v = binders->type == EXPR_FUNCTION ? binders->data.function.args[b] : binders;
+                if (v->type == EXPR_FUNCTION && v->data.function.arg_count == 2) v = v->data.function.args[0];
+                if (v->type != EXPR_SYMBOL) continue;
+                for (size_t i = 0; i < na; i++) if (inl_mentions(A[i], v->data.symbol.name)) return true;
+            }
+        }
+        if (h == SYM_Table || h == SYM_Sum || h == SYM_Product || h == SYM_Do)
+            for (size_t k = 1; k < nr; k++)
+                if (R[k]->type == EXPR_FUNCTION && R[k]->data.function.arg_count >= 1
+                    && R[k]->data.function.args[0]->type == EXPR_SYMBOL)
+                    for (size_t i = 0; i < na; i++)
+                        if (inl_mentions(A[i], R[k]->data.function.args[0]->data.symbol.name)) return true;
+    }
+    if (inl_captures(hd, A, na)) return true;
+    for (size_t k = 0; k < nr; k++) if (inl_captures(R[k], A, na)) return true;
+    return false;
+}
+
+/* The variable name of pattern argument p if the argument `a` certainly
+ * matches it (decided by the argument's compiled type), else NULL. */
+static const char* inl_param(Ctx* c, const Expr* p, const Expr* a) {
+    const Expr* test = NULL;
+    if (p->type == EXPR_FUNCTION && p->data.function.head->type == EXPR_SYMBOL
+        && p->data.function.head->data.symbol.name == SYM_PatternTest && p->data.function.arg_count == 2) {
+        test = p->data.function.args[1];
+        p = p->data.function.args[0];
+    }
+    if (p->type != EXPR_FUNCTION || p->data.function.head->type != EXPR_SYMBOL
+        || p->data.function.head->data.symbol.name != SYM_Pattern || p->data.function.arg_count != 2
+        || p->data.function.args[0]->type != EXPR_SYMBOL) return NULL;
+    const Expr* b = p->data.function.args[1];
+    if (b->type != EXPR_FUNCTION || b->data.function.head->type != EXPR_SYMBOL
+        || b->data.function.head->data.symbol.name != SYM_Blank || b->data.function.arg_count > 1) return NULL;
+    CompileType t;
+    bool need_type = test || b->data.function.arg_count == 1;
+    if (need_type && !infer_type(c, a, &t)) return NULL;
+    if (b->data.function.arg_count == 1) {
+        const Expr* hh = b->data.function.args[0];
+        if (hh->type != EXPR_SYMBOL) return NULL;
+        const char* hn = hh->data.symbol.name;
+        if (!((hn == SYM_Real && t == CT_REAL) || (hn == SYM_Integer && t == CT_INT)
+              || (hn == SYM_Complex && t == CT_COMPLEX))) return NULL;
+    }
+    if (test) {
+        if (test->type != EXPR_SYMBOL || test->data.symbol.name != SYM_NumericQ) return NULL;
+        if (!(t == CT_REAL || t == CT_INT || t == CT_COMPLEX)) return NULL;
+    }
+    return p->data.function.args[0]->data.symbol.name;
+}
+
+static Expr* inl_build(Ctx* c, const Expr* e) {
+    const Expr* hd = e->data.function.head;
+    Expr** A = e->data.function.args;
+    size_t na = e->data.function.arg_count;
+    if (na > 16) return NULL;
+    /* a pure function: applied directly, or the value of a symbol head */
+    const Expr* fn = NULL;
+    if (hd->type == EXPR_FUNCTION && hd->data.function.head->type == EXPR_SYMBOL
+        && hd->data.function.head->data.symbol.name == SYM_Function) fn = hd;
+    SymbolDef* d = NULL;
+    if (!fn && hd->type == EXPR_SYMBOL) {
+        d = symtab_lookup(hd->data.symbol.name);
+        if (!d || d->builtin_func || d->sub_values) return NULL;
+#if UP_VALUES
+        if (d->up_values) return NULL;
+#endif
+        if (d->attributes & ~(uint32_t)(ATTR_PROTECTED | ATTR_NUMERICFUNCTION)) return NULL;
+        if (!d->down_values) {
+            Rule* o = d->own_values;
+            if (o && !o->next && o->pattern && o->pattern->type == EXPR_SYMBOL && o->replacement
+                && o->replacement->type == EXPR_FUNCTION
+                && o->replacement->data.function.head->type == EXPR_SYMBOL
+                && o->replacement->data.function.head->data.symbol.name == SYM_Function)
+                fn = o->replacement;
+        }
+    }
+    if (fn) {
+        if (fn->data.function.arg_count > 2) return NULL;           /* attributes */
+        /* binders INSIDE the body; the function's own parameters are what
+         * the substitution replaces */
+        if (inl_captures(fn->data.function.args[fn->data.function.arg_count - 1], A, na)) return NULL;
+        return pure_function_beta((Expr*)fn, A, na);
+    }
+    if (!d) return NULL;
+    Rule* r = d->down_values;
+    if (!r || r->next || r->scoped_cond || !r->pattern || !r->replacement) return NULL;
+    const Expr* pat = r->pattern;
+    if (pat->type != EXPR_FUNCTION || pat->data.function.head->type != EXPR_SYMBOL
+        || pat->data.function.head->data.symbol.name != hd->data.symbol.name
+        || pat->data.function.arg_count != na) return NULL;
+    const char* names[16];
+    for (size_t i = 0; i < na; i++) {
+        names[i] = inl_param(c, pat->data.function.args[i], A[i]);
+        if (!names[i]) return NULL;
+        for (size_t j = 0; j < i; j++) if (names[j] == names[i]) return NULL;
+    }
+    if (inl_captures(r->replacement, A, na)) return NULL;
+    MatchEnv* env = env_new();
+    if (!env) return NULL;
+    for (size_t i = 0; i < na; i++) env_set(env, names[i], A[i]);
+    Expr* sub = replace_bindings_stored(r->replacement, env);
+    env_free(env);
+    return sub;
+}
+
+/* The body a user call inlines to (borrowed: owned by the Ctx), or NULL. */
+static const Expr* inline_user_call(Ctx* c, const Expr* e) {
+    if (!(c->flags & COMPILE_FOLD_GLOBALS) || !e || e->type != EXPR_FUNCTION) return NULL;
+    const Expr* hd = e->data.function.head;
+    bool pure = hd->type == EXPR_FUNCTION && hd->data.function.head->type == EXPR_SYMBOL
+                && hd->data.function.head->data.symbol.name == SYM_Function;
+    if (!pure && hd->type != EXPR_SYMBOL) return NULL;
+    for (int i = 0; i < c->ninl; i++) if (c->inl_key[i] == e) return c->inl_val[i];
+    if (c->inl_depth >= INL_MAX_DEPTH) return NULL;
+    c->inl_depth++;
+    Expr* sub = inl_build(c, e);
+    c->inl_depth--;
+    if (!sub) return NULL;
+    if (c->ninl == c->inl_cap) {
+        int nc = c->inl_cap ? 2 * c->inl_cap : 8;
+        const Expr** nk = realloc((void*)c->inl_key, (size_t)nc * sizeof *nk);
+        if (!nk) { expr_free(sub); return NULL; }
+        c->inl_key = nk;
+        Expr** nv = realloc(c->inl_val, (size_t)nc * sizeof *nv);
+        if (!nv) { expr_free(sub); return NULL; }
+        c->inl_val = nv;
+        c->inl_cap = nc;
+    }
+    c->inl_key[c->ninl] = e; c->inl_val[c->ninl] = sub; c->ninl++;
+    return sub;
+}
+
+const Expr* compile_inline_user_call(Ctx* c, const Expr* e) { return inline_user_call(c, e); }
+
+static void ctx_free_inline(Ctx* c) {
+    for (int i = 0; i < c->ninl; i++) expr_free(c->inl_val[i]);
+    free((void*)c->inl_key); free(c->inl_val);
+    c->inl_key = NULL; c->inl_val = NULL; c->ninl = c->inl_cap = 0;
 }
 
 /* Record that the body inlined the CompiledFunction `nm` currently holds.  The
@@ -2507,6 +2700,14 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
  * than at each of the ~40 bail sites means a new bail is diagnosed the day it is
  * written, with no chance of a site being forgotten. */
 bool emit(Ctx* c, const Expr* e, Val* out) {
+    const Expr* inl = inline_user_call(c, e);
+    if (inl) {
+        c->inl_depth++;
+        bool ri = c->inl_depth <= INL_MAX_DEPTH && emit(c, inl, out);
+        c->inl_depth--;
+        if (!ri && !c->bail_node) c->bail_node = e;
+        return ri;
+    }
     bool r = emit_node(c, e, out);
     if (!r && !c->bail_node) c->bail_node = e;
     return r;
@@ -2986,6 +3187,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     nm_free(&c.map);
     if (!ok) {
         bail_record(&c);
+        ctx_free_inline(&c);
         for (int i = 0; i < c.nparts; i++) compile_partspec_free(c.parts[i]);
         free(c.parts);
         for (int i = 0; i < c.nassocs; i++) compile_assocspec_free(c.assocs[i]);
@@ -3040,6 +3242,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
 
     CompiledProgram* p = calloc(1, sizeof(*p));
     if (!p) {
+        ctx_free_inline(&c);
         for (int i = 0; i < c.nparts; i++) compile_partspec_free(c.parts[i]);
         free(c.parts);
         for (int i = 0; i < c.nassocs; i++) compile_assocspec_free(c.assocs[i]);
@@ -3113,6 +3316,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
         }
     }
     free(c.mgd_type);   /* types now live in p->mgd_slots */
+    ctx_free_inline(&c);
 
     extract_par_loops(p);
     return p;

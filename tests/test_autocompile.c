@@ -821,6 +821,52 @@ static void test_global_array_reads(void) {
     expr_free(evaluate(e)); expr_free(e);
 }
 
+/* A call of a user definition or pure function is inlined in automatic
+ * compilation (compile.c, inline_user_call): Table[f[x], ...] with
+ * f[x_] := ... ran in the interpreter (1100-1950 ns an element), and a
+ * ?NumericQ-guarded integrand gained nothing.  Only what the interpreter would
+ * apply is inlined -- one rule, blanks the arguments certainly match -- and
+ * everything else keeps the interpreter's answer. */
+static void test_user_function_inlining(void) {
+    Expr* e = parse_expression(
+        "Clear[acF, acSq, acFq, acFr, acG, acH, acTwo, acRec, acCap, acList, acAttr]; "
+        "acF[x_] := Sin[x]^2 + x; acSq[x_] := x^2; acFq[x_?NumericQ] := Exp[-x^2] Cos[x]; "
+        "acFr[x_Real] := 2 x; acG = Function[x, x^2 + 1.]; acH[x_] := Module[{t = x}, t^2 + 1.]; "
+        "acTwo[0] = 5.; acTwo[x_] := x + 1.; acRec[x_] := If[x < 1, x, acRec[x/2]]; "
+        "acCap[x_] := Module[{t = 2.}, t x]; acList[x_] := {x, 2 x}; "
+        "SetAttributes[acAttr, Listable]; acAttr[x_] := x + 1.;");
+    expr_free(evaluate(e)); expr_free(e);
+    ASSERT_MSG(int_body_compiles("acF[1. i]"), "a user definition was not inlined");
+    ASSERT_MSG(int_body_compiles("acSq[i] + 0.5"), "acSq[i] was not inlined");
+    ASSERT_MSG(int_body_compiles("acFq[0.1 i]"), "a ?NumericQ definition was not inlined");
+    ASSERT_MSG(int_body_compiles("acG[0.1 i]"), "a Function-valued symbol was not inlined");
+    ASSERT_MSG(int_body_compiles("(Sin[#]^2 + # &)[0.1 i]"), "a pure function head was not inlined");
+    ASSERT_MSG(int_body_compiles("acH[0.1 i]"), "a Module body was not inlined");
+    ASSERT_MSG(!int_body_compiles("acTwo[0.1 i]"), "two rules must not be inlined");
+    ASSERT_MSG(!int_body_compiles("acFr[i]"), "x_Real must not take an Integer");
+    ASSERT_MSG(!int_body_compiles("acAttr[0.1 i]"), "Listable must not be inlined");
+    ac_int_same("Table[acF[x], {x, 0., 1., 0.125}]");
+    ac_int_same("Table[acSq[i], {i, 10}]");
+    ac_int_same("Table[acSq[i] + 0.5, {i, 40}]");
+    ac_int_same("Table[acFr[x], {x, 0., 1., 0.5}]");
+    ac_int_same("Table[acFr[i], {i, 3}]");
+    ac_int_same("Table[acG[x], {x, 0., 1., 0.25}]");
+    ac_int_same("Table[(Sin[#]^2 + # &)[x], {x, 0., 1., 0.25}]");
+    ac_int_same("Table[acH[t], {t, 0., 1., 0.5}]");
+    ac_int_same("Table[acTwo[x], {x, 0., 1., 0.5}]");
+    ac_int_same("Table[acRec[x], {x, 0., 4., 1.}]");
+    ac_int_same("Table[acCap[t], {t, 0., 1., 0.5}]");
+    ac_int_same("Table[acList[x], {x, 0., 1., 0.5}]");
+    ac_int_same("Sum[acF[1. i], {i, 100}]");
+    ac_int_same("NIntegrate[acFq[x], {x, 0, 3}]");
+    ac_int_same("Map[acF, Developer`ToPackedArray[Range[0., 2., 0.25]]]");
+    ac_int_same("Map[If[# > 1, #, 0.] &, Developer`ToPackedArray[Range[0., 2., 0.25]]]");
+    ac_int_same("Quiet[Map[acFr, Developer`ToPackedArray[Range[0., 2., 0.25]]]]");
+    ac_int_same("Quiet[Map[If[# > 1, #, 0] &, Developer`ToPackedArray[Range[0., 2., 0.25]]]]");
+    e = parse_expression("Clear[acF, acSq, acFq, acFr, acG, acH, acTwo, acRec, acCap, acList, acAttr]");
+    expr_free(evaluate(e)); expr_free(e);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -831,6 +877,7 @@ int main(void) {
     TEST(test_plot3d_parity);
     TEST(test_table_exact_untouched);
     TEST(test_global_array_reads);
+    TEST(test_user_function_inlining);
     TEST(test_nonfinite_and_product_order_parity);
     TEST(test_table_real_parity);
     TEST(test_table_result_type_preserved);

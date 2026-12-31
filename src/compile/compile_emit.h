@@ -183,7 +183,17 @@ typedef struct {
     uint64_t* mgd_memo_hash;
     Val*     mgd_memo_val;
     int      nmgd_memo, mgd_memo_cap;
+    /* Inlined user calls (compile.c, inline_user_call): call node -> the
+     * substituted body, owned here until the compile ends, so infer_type and
+     * emit walk the SAME tree. */
+    const Expr** inl_key;
+    Expr**       inl_val;
+    int          ninl, inl_cap, inl_depth;
 } Ctx;
+
+/* The body a call of a user definition or pure function inlines to under
+ * COMPILE_FOLD_GLOBALS (compile.c), borrowed from the Ctx; NULL otherwise. */
+const Expr* compile_inline_user_call(Ctx* c, const Expr* e);
 
 /* ------------------------------------------------------------------ *
  *  Compile-time function values, loop specs, integer-closed heads     *

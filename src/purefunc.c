@@ -634,6 +634,40 @@ static Expr* pf_fpct(Expr* head, Expr* params, Expr** args, size_t arg_count) {
     return NULL;
 }
 
+/* Function[...] applied to args, substituted but NOT evaluated: the body the
+ * interpreter would go on to evaluate (with the same capture-avoiding
+ * substitution).  For the compiler's inlining of pure functions; NULL for the
+ * forms it does not take apart (attributes, a parameter count the call cannot
+ * fill, anything else). */
+Expr* pure_function_beta(Expr* head, Expr** args, size_t arg_count) {
+    if (!head || head->type != EXPR_FUNCTION) return NULL;
+    size_t head_argc = head->data.function.arg_count;
+    if (head_argc == 1)
+        return substitute_slots(head->data.function.args[0], args, arg_count, head, true);
+    if (head_argc != 2) return NULL;
+    Expr* params = head->data.function.args[0];
+    Expr* body = head->data.function.args[1];
+    if (params->type == EXPR_SYMBOL) {
+        if (params->data.symbol.name == SYM_Null || arg_count < 1) return NULL;
+        char* name = params->data.symbol.name;
+        Expr* val = args[0];
+        return substitute_names(body, &name, &val, 1, true);
+    }
+    if (params->type == EXPR_FUNCTION && params->data.function.head->type == EXPR_SYMBOL
+        && params->data.function.head->data.symbol.name == SYM_List) {
+        size_t nv = params->data.function.arg_count;
+        if (nv == 0 || nv > arg_count || nv > 16) return NULL;
+        char* names[16]; Expr* vals[16];
+        for (size_t i = 0; i < nv; i++) {
+            Expr* v = params->data.function.args[i];
+            if (v->type != EXPR_SYMBOL) return NULL;
+            names[i] = v->data.symbol.name; vals[i] = args[i];
+        }
+        return substitute_names(body, names, vals, nv, true);
+    }
+    return NULL;
+}
+
 Expr* apply_pure_function(Expr* head, Expr** args, size_t arg_count) {
     if (head->type != EXPR_FUNCTION) return NULL;
 
