@@ -1572,6 +1572,41 @@ static void pr_verify_features(PrScope* s, const PrFn* f, DVec* feat) {
 }
 
 /* g is the evaluated body (borrowed). */
+/* Is f a bounded transition: finite limits at both ends, and no larger on
+ * the window [lo, hi] than ten times the scale of those limits?  Only for
+ * such a curve are the bends of its picture properties of f (the knees of
+ * Tanh, Erf, the logistic curve); the bend of an exponential, or of Sqrt[x]
+ * at its end, is where the window happens to cut a growth, and following it
+ * moves the window away from the curve. */
+static bool pr_bounded_transition(PrScope* s, const PrFn* f, double lo, double hi) {
+    double L0, L1, ymin, ymax;
+    if (!pr_limit(s, f, -1, &L0) || !pr_limit(s, f, 1, &L1)) return false;
+    if (!pr_range(s, f, lo, hi, &ymin, &ymax)) return false;
+    double scale = fmax(fabs(L1 - L0), fmax(fabs(L0), fabs(L1)));
+    return scale > 0 && fmax(fabs(ymin), fabs(ymax)) <= 10 * scale;
+}
+
+/* The window from the (sorted, verified) features: selection, then widening
+ * to the curve's scale (a bounded hull or none) or along its envelope
+ * (infinitely many features), then the safeguards and the fallback chain. */
+static void pr_window_from_features(PrScope* s, const PrFn* f, DVec* feat, bool unbounded, double wave,
+                                    double* lo, double* hi, PrHull* hull) {
+    bool ok = pr_select(feat, unbounded, 6, wave, lo, hi, hull);
+    if (!ok && !unbounded) {
+        /* no feature: the default window, widened to the curve's scale */
+        *lo = -PR_DEFAULT_HALF;
+        *hi = PR_DEFAULT_HALF;
+        hull->a = hull->b = 0;
+        hull->n = 0;
+        hull->bounded = false;
+        hull->none = ok = true;
+    }
+    if (ok && (hull->bounded || hull->none)) pr_widen_1d(s, f, hull, lo, hi);
+    else if (ok) pr_envelope_1d(s, f, lo, hi);     /* infinitely many features */
+    ok = ok && pr_finalize_1d(s, f, lo, hi, false);
+    if (!ok) pr_fallback_1d(s, f, lo, hi);
+}
+
 /* The 1-D estimate of g (borrowed).  `given` (may be NULL) is a candidate
  * pool already built for g, read instead of building one. */
 static void pr_estimate_1d_pool(PrScope* s, Expr* g, const PrPool1* given, double* lo, double* hi) {
@@ -1591,8 +1626,8 @@ static void pr_estimate_1d_pool(PrScope* s, Expr* g, const PrPool1* given, doubl
     PrPool1 own;
     if (!given) pr_pool1_build(s, g, &own, pr_now() + PR_BUDGET_SYM_1D * s->scale);
     DVec feat = DV_INIT;
-    bool unbounded = pr_estimator_candidates_1d(given ? given : &own, &feat);
-    if (!given) pr_pool1_free(&own);
+    const PrPool1* pool = given ? given : &own;
+    bool unbounded = pr_estimator_candidates_1d(pool, &feat);
     pr_sort_unique(&feat);
     pr_verify_features(s, &f, &feat);
     if (pr_debug()) {
@@ -1601,20 +1636,33 @@ static void pr_estimate_1d_pool(PrScope* s, Expr* g, const PrPool1* given, doubl
         fprintf(stderr, "\n");
     }
     PrHull hull;
-    bool ok = pr_select(&feat, unbounded, 6, pr_wave_scale(s, g, 0), lo, hi, &hull);
-    if (!ok && !unbounded) {
-        /* no feature: the default window, widened to the curve's scale */
-        *lo = -PR_DEFAULT_HALF;
-        *hi = PR_DEFAULT_HALF;
-        hull.a = hull.b = 0;
-        hull.n = 0;
-        hull.bounded = false;
-        hull.none = ok = true;
+    double wave = pr_wave_scale(s, g, 0);
+    pr_window_from_features(s, &f, &feat, unbounded, wave, lo, hi, &hull);
+    /* The curvature source (PR_SRC_CURV): the bends of a bounded transition
+     * as drawn in that window, outside the feature hull, join the features
+     * and the window is chosen again.  Tanh[10 x] gets its two bends at
+     * +-0.29 instead of {-10, 10}. */
+    if ((hull.bounded || hull.none) && pr_bounded_transition(s, &f, *lo, *hi)) {
+        DVec pk = DV_INIT;
+        pr_curvature_peaks_1d(s, pool, g, *lo, *hi, 3.0, &pk);
+        size_t added = 0;
+        for (size_t i = 0; i < pk.n; i++)
+            if (hull.none || pk.v[i] < hull.a || pk.v[i] > hull.b) {
+                dv_push(&feat, pk.v[i]);
+                added++;
+            }
+        if (pr_debug()) {
+            fprintf(stderr, "[plotrange] curvature peaks:");
+            for (size_t i = 0; i < pk.n; i++) fprintf(stderr, " %.6g", pk.v[i]);
+            fprintf(stderr, " (%zu added)\n", added);
+        }
+        free(pk.v);
+        if (added) {
+            pr_sort_unique(&feat);
+            pr_window_from_features(s, &f, &feat, unbounded, wave, lo, hi, &hull);
+        }
     }
-    if (ok && (hull.bounded || hull.none)) pr_widen_1d(s, &f, &hull, lo, hi);
-    else if (ok) pr_envelope_1d(s, &f, lo, hi);     /* infinitely many features */
-    ok = ok && pr_finalize_1d(s, &f, lo, hi, false);
-    if (!ok) pr_fallback_1d(s, &f, lo, hi);
+    if (!given) pr_pool1_free(&own);
     free(feat.v);
     prfn_free(&f);
 }

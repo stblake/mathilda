@@ -67,6 +67,9 @@ enum {
     PR_SRC_SECTION,  /* 2-D: features of a 1-D section                       */
     PR_SRC_CRIT,     /* 2-D: critical points (gradient == 0; grid cells)     */
     PR_SRC_RIDGE,    /* 2-D: grid ridges / valleys (f_x or f_y sign changes) */
+    PR_SRC_CURV,     /* curvature peaks of a bounded transition as drawn: found
+                        in the first window, so added after it is chosen
+                        (pr_estimate_1d_pool), then the window is chosen again */
     PR_SRC_N
 };
 #define PR_SRC_BIT(t) (1u << (t))
@@ -250,6 +253,11 @@ bool pr_pool1_collect(const PrPool1* pool, unsigned mask, DVec* out);
 /* The estimator's candidates: the union of every 1-D feature routine's own
  * sources (plotrange_features.c); returns whether any has infinitely many. */
 bool pr_estimator_candidates_1d(const PrPool1* pool, DVec* out);
+/* The peaks of the curvature of g as drawn in [lo, hi] (plotrange_features.c,
+ * CurvatureRegions) where it stands at least `rel` times its median (and
+ * above 1), appended to out. */
+void pr_curvature_peaks_1d(PrScope* s, const PrPool1* pool, Expr* g, double lo, double hi,
+                           double rel, DVec* out);
 /* The estimator's window for g read from a pool built for it. */
 void pr_window_1d(PrScope* s, Expr* g, const PrPool1* pool, double* lo, double* hi);
 

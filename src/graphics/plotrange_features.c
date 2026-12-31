@@ -842,8 +842,8 @@ static Expr* pr_expr_list(Expr** a, size_t n) {
 
 /* The high and low regions of a sampled kappa, and the peaks of the high
  * ones. */
-static void pr_kappa_regions(const PrKappa* K, Expr** high, Expr** low, DVec* peaks) {
-    double hth = fmax(PR_KAPPA_HIGH_REL * K->med, PR_KAPPA_HIGH);
+static void pr_kappa_regions(const PrKappa* K, double rel, Expr** high, Expr** low, DVec* peaks) {
+    double hth = fmax(rel * K->med, PR_KAPPA_HIGH);
     Expr** ha = NULL; size_t hn = 0, hc = 0;
     Expr** la = NULL; size_t ln = 0, lc = 0;
     for (int pass = 0; pass < 2; pass++) {
@@ -913,7 +913,7 @@ static Expr* pr_curvature_one(PrScope* s, Expr* g, void* data) {
         high = mk0_list();
         low = mk1(SYM_List, mk2(SYM_List, expr_new_real(lo), expr_new_real(hi)));
     } else {
-        pr_kappa_regions(K, &high, &low, &peaks);
+        pr_kappa_regions(K, PR_KAPPA_HIGH_REL, &high, &low, &peaks);
     }
     pr_sort_unique(&peaks);
     rules[nr++] = pr_rule("High", high);
@@ -933,4 +933,27 @@ static Expr* pr_curvature_one(PrScope* s, Expr* g, void* data) {
 
 Expr* builtin_pr_curvature_regions(Expr* res) {
     return pr_each_call("Plot`EstimatePlotRange`CurvatureRegions", res, pr_curvature_one);
+}
+
+void pr_curvature_peaks_1d(PrScope* s, const PrPool1* pool, Expr* g, double lo, double hi,
+                           double rel, DVec* out) {
+    PrCtx c;
+    memset(&c, 0, sizeof c);
+    c.s = s;
+    prfn_init(&c.f, s, g);
+    prfn_init(&c.f1, s, pool->g1);
+    prfn_init(&c.f2, s, pool->g2);
+    PrKappa* K = malloc(sizeof(PrKappa));
+    pr_kappa_sample(&c, lo, hi, K);
+    if (K->R > 0) {
+        Expr* high;
+        Expr* low;
+        pr_kappa_regions(K, rel, &high, &low, out);
+        expr_free(high);
+        expr_free(low);
+    }
+    free(K);
+    prfn_free(&c.f);
+    prfn_free(&c.f1);
+    prfn_free(&c.f2);
 }

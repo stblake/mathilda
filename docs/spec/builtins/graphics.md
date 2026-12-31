@@ -1318,7 +1318,7 @@ typical bending, and tighter than a window width); `"Low"`: runs of at least
 5% of the window where `kappa <= 0.05` (a radius of curvature of 20 widths or
 more); `"Peaks"`: the local maxima of `kappa` inside the high runs, refined by a
 parabola. A periodic `f` adds `"Infinite" -> True, "Period" -> P`.
-`Tanh[10 x]` gives peaks at `+-0.29` in its window `{-10, 10}`; a straight line no high region and one
+`Tanh[10 x]` gives peaks at `+-0.15`; a straight line no high region and one
 low region covering the window.
 
 **2-D** (`Plot3D`EstimatePlotRange`…[f, {x, y}]`):

@@ -765,8 +765,15 @@ void test_routine_curvature_regions(void) {
     /* periodic: representatives in two periods */
     expect_true("With[{r = " PR "CurvatureRegions[Sin[x], x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - 2 Pi] < 10^-9 "
                 "&& prNear[r[\"Peaks\"], {-3 Pi/2, -Pi/2, Pi/2, 3 Pi/2}]]");
-    /* the logistic curve: its two bends */
-    expect_true("With[{p = " PR "CurvatureRegions[1/(1 + Exp[-x])][\"Peaks\"]}, Length[p] == 2 && Abs[p[[1]] + p[[2]]] < 10^-6]");
+    /* the logistic curve, framed by its bends ({-6, 6}, the curvature source),
+     * bends evenly: nothing stands three times above the median */
+    assert_eval_eq(PR "CurvatureRegions[1/(1 + Exp[-x])][\"High\"]", "{}", 0);
+    /* the curvature source: a bounded transition is framed by its bends */
+    expect_true("prNear[Plot`EstimatePlotRange[Tanh[10 x], x], {-0.6, 0.6}]");
+    expect_true("prNear[Plot`EstimatePlotRange[Erf[x], x], {-3.5, 3.5}]");
+    /* and an exponential, whose bend is where the window cuts it, is not */
+    expect_true("prNear[Plot`EstimatePlotRange[Exp[x], x], {-10, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[Sqrt[x], x], {0, 10}]");
 }
 
 void test_routine_2d(void) {
