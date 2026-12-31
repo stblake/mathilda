@@ -194,7 +194,7 @@ No features at all: the default `[-10, 10]`.
 | symbolic stage total | 0.3 s |
 | numeric stage | until 2.0 s since entry (checked per sample row) |
 | 40-digit probes (§10.1) | at most 400 per estimate |
-| Plot3D: gradient Solve/NSolve | 0.06 s / 0.036 s; curve bounding Solves 0.03 s each; sections 0.25 s each; total 3 s |
+| Plot3D: gradient Solve/NSolve | 0.04 s / 0.024 s; curve bounding Solves 0.02 s each; sections 0.25 s each; total 3 s |
 
 (The first draft had Solve 0.25 s, NSolve 0.2 s, a 1.2 s symbolic stage and
 0.5/0.3/0.2 s in 2-D; a Solve that succeeds is exact and fast, one that times

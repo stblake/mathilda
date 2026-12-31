@@ -2069,7 +2069,7 @@ static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
     CritPts crit;
     crit.n = 0;
     if (gx && gy)
-        pr_solve_2d(s, mk2(SYM_List, expr_copy(gx), expr_copy(gy)), &feat[0], &feat[1], 0.06, true, &crit);
+        pr_solve_2d(s, mk2(SYM_List, expr_copy(gx), expr_copy(gy)), &feat[0], &feat[1], 0.04, true, &crit);
 
     tst[1] = pr_now();
     /* curves h == 0: their bounding points */
@@ -2088,7 +2088,7 @@ static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
             /* the extremes of vars[a] on the curve: h == 0 and dh/d(other) == 0 */
             Expr* dh = pr_eval(s, mk2(SYM_D, expr_copy(L.e[i]), expr_copy(other)));
             if (!dh) continue;
-            pr_solve_2d(s, mk2(SYM_List, expr_copy(L.e[i]), dh), &feat[0], &feat[1], 0.03, false, NULL);
+            pr_solve_2d(s, mk2(SYM_List, expr_copy(L.e[i]), dh), &feat[0], &feat[1], 0.02, false, NULL);
         }
     }
     eq_free(&L);
