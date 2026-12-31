@@ -665,6 +665,18 @@ Expr* apply_own_values(Expr* expr);
  * before DownValue dispatch. Maintained by the add/remove/set helpers below. */
 extern size_t symtab_up_value_count;
 
+/* Generation of the rules users attach to BUILT-IN heads (Unprotect[Sin];
+ * Sin[x_Real] := 0.): advanced whenever a DownValue, SubValue or UpValue is
+ * added to a symbol with a builtin function, or such a symbol is cleared.
+ * Compiled code lowers a built-in head to its machine operation, so it must
+ * not run once the head carries rules (symtab_builtin_has_rules), and a cached
+ * compiled program built before the rule was added is stale (the JIT keys its
+ * entries on this). */
+extern uint32_t g_symtab_builtin_rules_gen;
+/* True when the built-in head `name` (interned) carries DownValues, SubValues
+ * or UpValues: a compiler must leave its calls to the interpreter. */
+bool symtab_builtin_has_rules(const char* name);
+
 // Add an UpValue rule on `symbol_name` (the tag), with `pattern` the enclosing
 // call to match and `replacement` its rewrite. Bumps the eval clock + rule epoch.
 void symtab_add_up_value(const char* symbol_name, Expr* pattern, Expr* replacement);

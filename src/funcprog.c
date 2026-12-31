@@ -398,7 +398,9 @@ Expr* builtin_apply(Expr* res) {
          * Apply is on pack.c's AWARE list, so a packed matrix arrives as its
          * buffer and is read in place; a plain List of machine rows is packed
          * privately first. */
-        if (res->data.function.arg_count == 3 && level_is_exactly(ls, 1) && autocompile_fn_head_ok(f)) {
+        /* level 1 (levels 1 through 1) is {1}: the same rows */
+        bool lev1 = level_is_exactly(ls, 1) || (ls && ls->type == EXPR_INTEGER && ls->data.integer == 1);
+        if (res->data.function.arg_count == 3 && lev1 && autocompile_fn_head_ok(f)) {
             Expr* pk = NULL;
             const Expr* m = NULL;
             if (is_packed_list(expr)) m = expr;
@@ -425,7 +427,12 @@ Expr* builtin_apply(Expr* res) {
                 args[i] = i == 1 ? ndarray_to_nested_list(expr) : expr_copy(res->data.function.args[i]);
             Expr* rebuilt = expr_new_function(expr_copy(res->data.function.head), args, n);
             free(args);
-            return eval_and_free(rebuilt);
+            Expr* r = eval_and_free(rebuilt);
+            /* f @@@ packed: one result per row, repacked as Map repacks, so the
+             * interpreted answer is the compiled Table's (packed when every
+             * element is a machine number of one type) */
+            if (r && lev1 && n == 3 && head_is(r, SYM_List)) r = pack_repack_like(expr, r);
+            return r;
         }
     }
     /* A visible NDArray is an atom here; see ndarray_visible_delist_retry. */

@@ -1,3 +1,11 @@
+# Compile / auto-compilation adversarial round 3 (user 2026-12-31; plan ~/.claude/plans/let-s-run-another-adversarial-purring-token-of-56edc570-7821-4923-a91c-334c00744e46.md)
+- [x] Step 0: build v0.7672, agent copy at scratchpad/adv3/Mathilda; baseline bench.m in plan
+- [ ] Step 1: agents adv-new, adv-semantics, cov-sweep, eff-vm (reports in scratchpad/adv3/<agent>/report.md)
+- [ ] Step 2: reproduce every claim; triage wrong answers -> cliffs -> efficiency
+- [ ] Step 3: fixes, one commit + bump + tag each, regression tests in their suites
+- [ ] Step 4: Phase 3 dispatch, B2b While rotation, B5 infer_type memo (bench.m before/after)
+- [ ] Verification: compile family + full unit tier, gates, docs, changelog, memory
+
 # Compile[] / auto-compilation review (user 2026-12-30; plan ~/.claude/plans/let-s-do-a-thorough-foamy-brook-of-94b91699-1d42-49ce-ab73-0b91640c79e9.md; review docs/design/compile_review_2026-12.md)
 - [x] Review (4 read-only reviews + measured baseline, docs/design/compile_review/bench.m + bench_ref.c)
 - [x] P1.1 numloop: +=, -=, *=, ++, -- in Do/For/While bodies (1250 -> ~21 ns/iter)

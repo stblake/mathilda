@@ -983,6 +983,88 @@ static void test_entry_points_compile(void) {
     expr_free(evaluate(e)); expr_free(e);
 }
 
+/* Adversarial round 3 (2026-12-31, docs/design/compile_review_2026-12.md):
+ * each case was a compiled answer that differed from the interpreter's. */
+static void ac_run(const char* input) {
+    Expr* e = parse_expression(input);
+    expr_free(evaluate(e)); expr_free(e);
+}
+static void test_round3_findings(void) {
+    /* compound Part assignment on an int64 buffer ran the REAL opcodes on the
+     * integer bit patterns (v[[i]] -= 5 gave -9223372036854775804) */
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] -= 5, {i, 100}]; {acRv, Developer`PackedArrayQ[acRv]})");
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] /= 2, {i, 100}]; {acRv, Developer`PackedArrayQ[acRv]})");
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] += -acRv[[101 - i]], {i, 100}]; acRv)");
+    ac_int_same("(acRv = Range[100] + 2^60; Do[acRv[[i]] += 1, {i, 100}]; acRv)");
+    ac_int_same("(acRv = Range[100] + 2^62; Do[acRv[[i]] += 2^62, {i, 100}]; acRv)");   /* overflow */
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] *= 3, {i, 100}]; {acRv, Developer`PackedArrayQ[acRv]})");
+    ac_int_same("Compile[{{u, _Integer, 1}}, Module[{w = u}, Do[w[[i]] -= 5, {i, Length[w]}]; w]][Range[5]]");
+    /* a Do/Table/Sum body assigning its own iterator: the interpreter keeps
+     * its own count (the compiled loop rewound the counter and never ended) */
+    ac_int_same("(acRs = 0; TimeConstrained[Do[If[i > 3, acRs += i; i = 0], {i, 100}], 5]; acRs)");
+    ac_int_same("(acRs = 0.; Do[acRs += Sin[1. i]; i = i + 1, {i, 1000}]; acRs)");
+    ac_int_same("Table[i = i + 1; i, {i, 20}]");
+    ac_int_same("Sum[i++; 1. i, {i, 100}]");
+    ac_int_same("Compile[{{n, _Integer}}, Module[{s = 0}, Do[If[i > 3, s += i; i = 0], {i, n}]; s]][100]");
+    /* an uninitialised Module/Block local is the bare symbol, never 0. */
+    ac_int_same("Table[Module[{x}, x + i], {i, 1000}][[1]] /. x_Symbol /; StringMatchQ[SymbolName[x], \"x$*\"] -> acRx");
+    ac_int_same("Table[Block[{acRy}, acRy + i], {i, 1000}][[1]]");
+    ac_int_same("Table[Block[{acRy}, If[acRy > 0, 1., 2.]], {i, 1000}][[1]]");
+    ac_int_same("Table[Module[{x}, x = 2. i; x + 1], {i, 50}]");
+    /* exact 0^0 is Indeterminate (numloop's int64 path answered 1) */
+    ac_int_same("Quiet[(acRs = 0; Do[acRs += 0^i, {i, 0, 99}]; acRs)]");
+    ac_int_same("Quiet[(acRs = 0; Do[acRs += i^0, {i, 0, 99}]; acRs)]");
+    ac_int_same("Quiet[Compile[{{n, _Integer}}, Module[{t = 0}, Do[t += 0^i, {i, 0, n}]; t]][5]]");
+    /* a Real over an exact b is x * N[1/b], not the division x/b. */
+    ac_int_same("Table[x/3, {x, 1.37, 3000., 1.37}]");
+    ac_int_same("Table[Round[x/3], {x, 1.37, 3000., 1.37}]");
+    ac_int_same("Table[x/Pi, {x, 1.37, 300., 1.37}]");
+    ac_int_same("(acRn = 3; Table[x/acRn, {x, 1.37, 300., 1.37}])");
+    ac_int_same("Table[(1. i)/(i + 1), {i, 1000}]");
+    ac_int_same("(acRp = N[Range[1000]]; Product[acRp[[i]]/500, {i, 1000}])");
+    ac_int_same("Table[x/y, {x, 1., 3., 0.5}, {y, 0.5, 3., 0.5}]");    /* Real divisor: one division */
+    /* user rules on built-ins are honoured by every automatic path */
+    ac_int_same("(Unprotect[Sin]; Sin[x_Real] := 0.; acRr = {Total[Table[Sin[x], {x, 0., 10., 0.01}]], "
+                "(acRs = 0.; Do[acRs += Sin[1. i]; If[i < 0, acRs = 0.], {i, 1000}]; acRs), "
+                "Sum[Sin[1. i], {i, 1000}], Total[Map[Sin, N[Range[100]]]]}; "
+                "Sin[x_Real] =.; Protect[Sin]; acRr)");
+    ac_int_same("(Unprotect[Times]; Times[3, 3] = 1000; acRr = {Fold[#1 + #2*#2 &, 0, Range[1000]], "
+                "Array[#*# &, 5]}; Times[3, 3] =.; Protect[Times]; acRr)");
+    /* an exact constant branch or Max/Min operand stays exact */
+    ac_int_same("Table[Max[x, 1/2], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("Table[If[x > 0, x, 1/2], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("Table[Min[x, 1/3], {x, -1., 1., 0.001}][[-3 ;;]]");
+    ac_int_same("Table[Max[x, Pi], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("Table[Which[x < 0, 1/2, True, x], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("(Clear[acRm]; acRm[x_] := Max[x, 1/2]; {acRm[0.1], acRm[0.2], acRm[0.3]})");
+    /* Scan does not catch Break[] (its Do rewrite did) */
+    ac_int_same("(acRs = 0.; Scan[(acRs += #; If[# > 500, Break[]]) &, N[Range[1000]]]; acRs)");
+    /* compiled Map / @@@ results packed as the interpreter's */
+    ac_int_same("(acRu = N[Range[1000]] - 500.5; Developer`PackedArrayQ /@ {Map[Floor[#] &, acRu], Map[Round, acRu]})");
+    ac_int_same("(acRq = N[Partition[Range[2000], 2]]; Developer`PackedArrayQ /@ "
+                "{(#1 - #2 &) @@@ acRq, Apply[#1 - #2 &, acRq, {1}], Apply[#1 - #2 &, acRq, 1]})");
+    /* an exact value Part-written into a machine-real array is stored as it is */
+    ac_int_same("(acRv = ConstantArray[0.5, 2000]; Do[acRv[[i]] = i*i, {i, 1, 2000}]; "
+                "{acRv[[;; 3]], Count[acRv, _Integer], Developer`PackedArrayQ[acRv]})");
+    ac_int_same("(acRv = ConstantArray[0.5, 2000]; Do[acRv[[i]] = 2. acRv[[i]] + i, {i, 1, 2000}]; "
+                "{acRv[[;; 3]], Developer`PackedArrayQ[acRv]})");
+    ac_run("Clear[acRv, acRs, acRx, acRy, acRn, acRp, acRr, acRm, acRu, acRq]");
+}
+
+/* A numloop loop stopped by a deadline leaves its variables part-way and ends
+ * with the abort, as the interpreter (it bailed with nothing written, and the
+ * interpreter's re-run aborted at once: s stayed 0). */
+static void test_round3_interrupted_loops_keep_progress(void) {
+    Expr* e = parse_expression("acTs = 0; acTr = TimeConstrained[Do[acTs += 1, {i, 10^11}], 0.3, TO]; "
+                               "acTj = 0; acTk = 0.; TimeConstrained[For[acTj = 1, acTj < 10^11, acTj++, acTk += 0.5], 0.3]; "
+                               "{acTr, acTs > 0, acTj > 1, acTk > 0}");
+    Expr* r = evaluate(e);
+    char* s = expr_to_string_fullform(r);
+    ASSERT_MSG(strcmp(s, "List[TO, True, True, True]") == 0, "interrupted numloop loops: %s", s);
+    free(s); expr_free(r); expr_free(e);
+    ac_run("Clear[acTs, acTr, acTj, acTk]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1038,6 +1120,8 @@ int main(void) {
     TEST(test_table_array_row_no_leak);
     TEST(test_table_integer_iterator);
     TEST(test_autocompile_switch_covers_direct_callers);
+    TEST(test_round3_findings);
+    TEST(test_round3_interrupted_loops_keep_progress);
 
     printf("All auto-compile tests passed!\n");
     return 0;

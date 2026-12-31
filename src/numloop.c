@@ -51,6 +51,32 @@ static bool numloop_off(void) {
     return g_numloop_enabled == 0;
 }
 
+/* Does e reach a built-in head that carries user rules (Unprotect[Times];
+ * Times[3, 3] = 1000), directly or through the definition of a user function
+ * it names (numloop inlines those by name)?  numloop lowers every head it
+ * knows to its machine operation, so such a body must stay in the
+ * interpreter.  Free while no built-in has ever had a rule added. */
+static bool nl_ruled_rec(const Expr* e, int depth) {
+    if (!e || depth > 6) return false;
+    if (e->type == EXPR_SYMBOL) {
+        if (symtab_builtin_has_rules(e->data.symbol.name)) return true;
+        SymbolDef* d = symtab_lookup(e->data.symbol.name);
+        if (d && !d->builtin_func)
+            for (Rule* r = d->down_values; r; r = r->next)
+                if (nl_ruled_rec(r->replacement, depth + 1)) return true;
+        return false;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    if (nl_ruled_rec(e->data.function.head, depth)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nl_ruled_rec(e->data.function.args[i], depth)) return true;
+    return false;
+}
+static bool nl_ruled(const Expr* a, const Expr* b, const Expr* c) {
+    if (!g_symtab_builtin_rules_gen) return false;
+    return nl_ruled_rec(a, 0) || nl_ruled_rec(b, 0) || nl_ruled_rec(c, 0);
+}
+
 /* ------------------------------------------------------------------------
  *  Bytecode
  * ---------------------------------------------------------------------- */
@@ -390,6 +416,15 @@ static bool const_foldable(const Expr* e) {
 
 static void compile_walk(NumProg* p, const VarCtx* vc, const Expr* e) {
     if (!p->ok) return;
+
+    /* A built-in head carrying user rules (Unprotect[Sin]; Sin[x_Real] := 0.)
+     * is not its machine operation any more: leave the loop to the interpreter. */
+    if (g_symtab_builtin_rules_gen && e->type == EXPR_FUNCTION
+        && e->data.function.head->type == EXPR_SYMBOL
+        && symtab_builtin_has_rules(e->data.function.head->data.symbol.name)) {
+        p->ok = false;
+        return;
+    }
 
     /* Indexed array read Part[arr, i1..iR]. Handled before the const-fold check
      * because the array's elements change across iterations, so it must NOT be
@@ -804,10 +839,12 @@ static Expr* numloop_nest_impl(const Expr* f, const Expr* x0, int64_t n, bool as
 }
 
 Expr* numloop_nest(const Expr* f, const Expr* x0, int64_t n) {
+    if (nl_ruled(f, x0, NULL)) return NULL;
     return numloop_nest_impl(f, x0, n, false);
 }
 
 Expr* numloop_nestlist(const Expr* f, const Expr* x0, int64_t n) {
+    if (nl_ruled(f, x0, NULL)) return NULL;
     return numloop_nest_impl(f, x0, n, true);
 }
 
@@ -855,7 +892,9 @@ static Expr* nl_map_compiled(const Expr* f, const Expr* expr) {
         for (; ok && k < n; k++) { el[k] = autocompiled_eval_boxed(ac, &src[k]); ok = el[k] != NULL; }
         if (!ok && k) k--;                        /* el[k] was NULL */
         if (ok && !cvm_fpflags_raised()) {
-            out = expr_new_function(expr_new_symbol(SYM_List), el, n);
+            /* the interpreter's Map over a packed list repacks what it built
+             * (Map[Floor[#] &, v] is a packed Integer array), so this must too */
+            out = pack_repack_like(expr, expr_new_function(expr_new_symbol(SYM_List), el, n));
         } else if (el) {
             for (size_t i = 0; i < k; i++) expr_free(el[i]);
         }
@@ -987,6 +1026,7 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
 }
 
 Expr* numloop_map(const Expr* f, const Expr* expr) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     return numloop_map_impl(f, expr, false);
 }
 
@@ -997,6 +1037,7 @@ Expr* numloop_map(const Expr* f, const Expr* expr) {
  * it goes complex, or divides by zero); running the compiled body keeps that
  * boundary exactly where the interpreter puts it, and hands those cases back. */
 Expr* numloop_scan(const Expr* f, const Expr* expr) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     return numloop_map_impl(f, expr, true);
 }
 
@@ -1440,8 +1481,26 @@ static bool numprog_run_i64(const NumProg* p, const int64_t* regs,
  * of killing the session (review P1.8c).  numloop runs on the main thread
  * only, so one counter serves every loop. */
 static unsigned g_nl_steps = 0;
+/* Set when a step failed because a stop was requested (not a non-finite
+ * value): the loop's variables then hold the state after the last complete
+ * iteration, which the drivers write back before ending with the abort --
+ * the interpreter, stopped there, leaves them part-way too.  Before, they
+ * bailed with nothing written and the interpreter's re-run aborted at its
+ * first step: s = 0; TimeConstrained[Do[s += 1, {i, 10^10}], .5] left s = 0. */
+static bool g_nl_stopped = false;
 static bool nl_stop_requested(void) {
-    return (++g_nl_steps & 1023u) == 0 && tc_deadline_passed();
+    if ((++g_nl_steps & 1023u) == 0 && tc_deadline_passed()) { g_nl_stopped = true; return true; }
+    return false;
+}
+/* End a stopped loop as the interpreter would: with the abort, never NULL
+ * (NULL re-runs the loop in the interpreter from the start). */
+static Expr* nl_interrupted(void) {
+    g_nl_stopped = false;
+    tc_note_deadline();
+    Expr* ab = expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+    Expr* r = evaluate(ab);
+    expr_free(ab);
+    return r;
 }
 
 static bool numblock_step(NumBlock* b, double* stack) {
@@ -1542,6 +1601,10 @@ static bool numprog_run_i64(const NumProg* p, const int64_t* regs,
                            stack[sp++] = r; break; }
             case OP_POW: { int64_t e = stack[--sp], b = stack[--sp], r;
                            if (e < 0) return false;   /* 1/b^|e| is a Rational */
+                           /* 0^0 is Indeterminate (Power::indet), never 1:
+                            * ci_powi_i64 answers 1, and Do[s += 0^i, {i, 0, n}]
+                            * summed it (adversarial round 3) */
+                           if (e == 0 && b == 0) return false;
                            if (ci_powi_i64(b, e, &r)) return false;
                            stack[sp++] = r; break; }
             /* OP_DIV is a Rational unless it divides evenly, and the interpreter
@@ -1771,6 +1834,17 @@ static void partloop_free(PartLoop* pl) {
 /* Build from a single-statement body Set[Part[a, i1..iR], rhs] where a is a bare
  * symbol bound to a rank-R float64 NDArray; counter_name is the loop variable
  * (scalar register 0). The rhs may read a[[j1..jR]] and the counter. */
+/* Does e mention the symbol named nm (interned)? */
+static bool nl_mentions(const Expr* e, const char* nm) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == nm;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (nl_mentions(e->data.function.head, nm)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nl_mentions(e->data.function.args[i], nm)) return true;
+    return false;
+}
+
 static bool partloop_build(PartLoop* pl, const Expr* body, const char* counter_name) {
     memset(pl, 0, sizeof(*pl));
     if (body->type != EXPR_FUNCTION ||
@@ -1788,6 +1862,12 @@ static bool partloop_build(PartLoop* pl, const Expr* body, const char* counter_n
         return false;
     const Expr* asym = lhs->data.function.args[0];
     size_t nidx = lhs->data.function.arg_count - 1;
+    /* The interpreter stores the value as it is: u[[i]] = i i puts the
+     * Integer 1, 4, 9, ... into the list (which unpacks).  A double buffer
+     * holds only an inexact value, so the right side must be one -- an
+     * inexact leaf, or a read of the (machine-real) array itself, by the same
+     * contagion rule the blocks use (has_inexact_leaf). */
+    if (!has_inexact_leaf(rhs) && !nl_mentions(rhs, asym->data.symbol.name)) return false;
 
     Expr* cur = evaluate((Expr*)asym);
     if (!is_f64_ndarray(cur) || cur->data.ndarray.rank < 1 ||
@@ -1869,6 +1949,8 @@ static void partloop_writeback(PartLoop* pl) {
  *  Do[body, {n}] count form  /  Do[body, {i, imin, imax, di}] range form
  * ---------------------------------------------------------------------- */
 Expr* numloop_do_count(const Expr* body, int64_t n) {
+    if (nl_ruled(body, NULL, NULL)) return NULL;
+    g_nl_stopped = false;
     if (numloop_off()) return NULL;
     if (n < 1) return NULL;
 
@@ -1903,9 +1985,10 @@ Expr* numloop_do_count(const Expr* body, int64_t n) {
         bool ibail = false;
         for (int64_t k = 0; k < n; k++)
             if (!numblock_step_i64(&b, iregs, istack)) { ibail = true; break; }
-        if (!ibail) numblock_writeback_i64(&b, iregs);   /* vars untouched on bail */
+        bool istop = ibail && g_nl_stopped;
+        if (!ibail || istop) numblock_writeback_i64(&b, iregs);   /* vars untouched on bail */
         free(iregs); free(istack); numblock_free(&b);
-        return ibail ? NULL : expr_new_symbol(SYM_Null);
+        return istop ? nl_interrupted() : ibail ? NULL : expr_new_symbol(SYM_Null);
     }
 
     /* The double VM writes every assigned variable back as a Real. */
@@ -1918,6 +2001,9 @@ Expr* numloop_do_count(const Expr* body, int64_t n) {
     for (int64_t k = 0; k < n; k++)
         if (!numblock_step(&b, stack)) { bail = true; break; }
     free(stack);
+    if (bail && g_nl_stopped && !nl_fp_raised()) {
+        numblock_writeback(&b); numblock_free(&b); return nl_interrupted();
+    }
     if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }   /* vars untouched; interp re-runs */
 
     numblock_writeback(&b);
@@ -1927,6 +2013,8 @@ Expr* numloop_do_count(const Expr* body, int64_t n) {
 
 Expr* numloop_do_range(const Expr* body, const Expr* var,
                        int64_t imin, int64_t imax, int64_t di) {
+    if (nl_ruled(body, NULL, NULL)) return NULL;
+    g_nl_stopped = false;
     if (numloop_off()) return NULL;
     if (di == 0) return NULL;
 
@@ -1972,9 +2060,10 @@ Expr* numloop_do_range(const Expr* body, const Expr* var,
             if (ci_add_i64(i, di, &inext)) break;   /* i == imax at the int64 edge */
             i = inext;
         }
-        if (!ibail) numblock_writeback_i64(&b, iregs);   /* vars untouched on bail */
+        bool istop = ibail && g_nl_stopped;
+        if (!ibail || istop) numblock_writeback_i64(&b, iregs);   /* vars untouched on bail */
         free(iregs); free(istack); numblock_free(&b);
-        return ibail ? NULL : expr_new_symbol(SYM_Null);
+        return istop ? nl_interrupted() : ibail ? NULL : expr_new_symbol(SYM_Null);
     }
 
     /* The double VM writes every assigned variable back as a Real. */
@@ -1992,6 +2081,9 @@ Expr* numloop_do_range(const Expr* body, const Expr* var,
         i = inext;
     }
     free(stack);
+    if (bail && g_nl_stopped && !nl_fp_raised()) {
+        numblock_writeback(&b); numblock_free(&b); return nl_interrupted();
+    }
     if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }
 
     /* Do localises its iterator: we never touched var's OwnValue, so it is
@@ -2025,6 +2117,8 @@ static bool cmp_eval(double a, double b, int op) {
 
 Expr* numloop_for(const Expr* start, const Expr* test,
                   const Expr* incr, const Expr* body) {
+    if (nl_ruled(start, test, incr) || nl_ruled(body, NULL, NULL)) return NULL;
+    g_nl_stopped = false;
     if (numloop_off()) return NULL;
 
     /* start = Set[i, <int>] */
@@ -2098,12 +2192,13 @@ Expr* numloop_for(const Expr* start, const Expr* test,
             if (!numblock_step_i64(&b, iregs, istack)) { ibail = true; break; }
             ii++;
         }
-        if (!ibail) {
+        bool istop = ibail && g_nl_stopped;
+        if (!ibail || istop) {
             numblock_writeback_i64(&b, iregs);
             writeback_symbol(ivar, expr_new_integer(ii));   /* For keeps its counter */
         }
         free(iregs); free(istack); numblock_free(&b);
-        return ibail ? NULL : expr_new_symbol(SYM_Null);
+        return istop ? nl_interrupted() : ibail ? NULL : expr_new_symbol(SYM_Null);
     }
 
     /* The double VM writes every assigned variable back as a Real. */
@@ -2120,6 +2215,12 @@ Expr* numloop_for(const Expr* start, const Expr* test,
         i++;   /* Increment[i] */
     }
     free(stack);
+    if (bail && g_nl_stopped && !nl_fp_raised()) {
+        numblock_writeback(&b);
+        writeback_symbol(ivar, expr_new_integer(i));
+        numblock_free(&b);
+        return nl_interrupted();
+    }
     if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }
 
     /* For does not localise its counter: leave i at its final integer value and
@@ -2134,6 +2235,8 @@ Expr* numloop_for(const Expr* start, const Expr* test,
  *  While[test, body]
  * ---------------------------------------------------------------------- */
 Expr* numloop_while(const Expr* test, const Expr* body) {
+    if (nl_ruled(test, body, NULL)) return NULL;
+    g_nl_stopped = false;
     if (numloop_off()) return NULL;
 
     /* test = <lhs> <cmp> <rhs> */
@@ -2177,6 +2280,9 @@ Expr* numloop_while(const Expr* test, const Expr* body) {
     }
     free(stack);
     prog_free(&tl); prog_free(&tr);
+    if (bail && g_nl_stopped && !nl_fp_raised()) {
+        numblock_writeback(&b); numblock_free(&b); return nl_interrupted();
+    }
     if (bail || nl_fp_raised()) { numblock_free(&b); return NULL; }
 
     numblock_writeback(&b);
@@ -3074,11 +3180,13 @@ static Expr* numloop_fold_general(const Expr* f, const Expr* x0, const Expr* lis
 }
 
 Expr* numloop_fold(const Expr* f, const Expr* x0, const Expr* list) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     Expr* r = numloop_fold_impl(f, x0, list, false);
     return r ? r : numloop_fold_general(f, x0, list, false);
 }
 
 Expr* numloop_foldlist(const Expr* f, const Expr* x0, const Expr* list) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     Expr* r = numloop_fold_impl(f, x0, list, true);
     return r ? r : numloop_fold_general(f, x0, list, true);
 }
@@ -3140,10 +3248,12 @@ static Expr* numloop_fixedpoint_impl(const Expr* f, const Expr* x0, bool as_list
 }
 
 Expr* numloop_fixedpoint(const Expr* f, const Expr* x0) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     return numloop_fixedpoint_impl(f, x0, false);
 }
 
 Expr* numloop_fixedpointlist(const Expr* f, const Expr* x0) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     return numloop_fixedpoint_impl(f, x0, true);
 }
 
@@ -3233,10 +3343,12 @@ static Expr* numloop_nestwhile_impl(const Expr* f, const Expr* x0, const Expr* t
 }
 
 Expr* numloop_nestwhile(const Expr* f, const Expr* x0, const Expr* test) {
+    if (nl_ruled(f, test, NULL)) return NULL;
     return numloop_nestwhile_impl(f, x0, test, false);
 }
 
 Expr* numloop_nestwhilelist(const Expr* f, const Expr* x0, const Expr* test) {
+    if (nl_ruled(f, test, NULL)) return NULL;
     return numloop_nestwhile_impl(f, x0, test, true);
 }
 
@@ -3529,6 +3641,7 @@ static NumPredNode* pred_compile_node(const Expr* f, const Expr* body,
 }
 
 NumPred* numloop_pred_compile(const Expr* f) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     if (numloop_off()) return NULL;
     if (!f || f->type != EXPR_FUNCTION ||
         f->data.function.head->type != EXPR_SYMBOL ||
@@ -3633,6 +3746,7 @@ struct NumFn {
 };
 
 NumFn* numloop_fn_compile(const Expr* f) {
+    if (nl_ruled(f, NULL, NULL)) return NULL;
     if (numloop_off()) return NULL;
     NumFn* fn = calloc(1, sizeof(*fn));
     if (!fn) return NULL;

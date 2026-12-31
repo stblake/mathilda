@@ -781,6 +781,11 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
     if ((strcmp(h, "Max") == 0 || strcmp(h, "Min") == 0) && na >= 1
         && !any_array_arg(c, A, na)) {
         bool mx = h[1] == 'a';
+        /* Max[x, 1/2] picks an argument, exact or not: an exact constant
+         * operand (1/2, Pi) can be the answer, which no machine value is. */
+        if (c->flags & COMPILE_STRICT_JOIN)
+            for (size_t i = 0; i < na; i++)
+                if (compile_exact_nonmachine_value(A[i])) { c->ok = false; return -1; }
         Val acc; if (!emit(c, A[0], &acc)) return -1;
         for (size_t i = 1; i < na; i++) {
             Val b; if (!emit(c, A[i], &b)) return -1;

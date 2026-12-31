@@ -110,6 +110,7 @@ typedef struct {
 struct JitSlot {
     Rule* rule;                        /* the owner: Rule.jit of no other rule */
     uint32_t gen;
+    uint32_t bgen;                     /* g_symtab_builtin_rules_gen when built */
     unsigned calls;
     int nent;
     JitEntry* ent;                     /* nent of them, JIT_SIGS at most */
@@ -198,10 +199,14 @@ static JitSlot* slot_for(Rule* r) {
         if (!s) return NULL;
         s->rule = r;
         s->gen = r->gen;
+        s->bgen = g_symtab_builtin_rules_gen;
         r->jit = s;
-    } else if (s->gen != r->gen) {
-        slot_reset(s);                 /* the rule was redefined in place */
+    } else if (s->gen != r->gen || s->bgen != g_symtab_builtin_rules_gen) {
+        /* the rule was redefined in place, or a built-in head gained or lost
+         * user rules (a compiled body lowered it to its machine operation) */
+        slot_reset(s);
         s->gen = r->gen;
+        s->bgen = g_symtab_builtin_rules_gen;
     }
     return s;
 }
@@ -395,31 +400,6 @@ static Expr* rw(Rw* w, const Expr* e, int depth);
 
 /* Is `nm` the target of an assignment anywhere in e: x = .., x += .., x++,
  * AppendTo[x, ..], x[[i]] = .., {x, y} = ..? */
-static bool lhs_names(const Expr* t, const char* nm) {
-    if (t->type == EXPR_SYMBOL) return t->data.symbol.name == nm;
-    if (head_is(t, SYM_Part) && t->data.function.arg_count >= 1) return lhs_names(t->data.function.args[0], nm);
-    if (is_list(t))
-        for (size_t i = 0; i < t->data.function.arg_count; i++)
-            if (lhs_names(t->data.function.args[i], nm)) return true;
-    return false;
-}
-static bool assigns_symbol(const Expr* e, const char* nm) {
-    if (!e || e->type != EXPR_FUNCTION) return false;
-    const Expr* hd = e->data.function.head;
-    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count >= 1) {
-        const char* h = hd->data.symbol.name;
-        if ((h == SYM_Set || h == SYM_SetDelayed || h == SYM_AddTo || h == SYM_SubtractFrom ||
-             h == SYM_TimesBy || h == SYM_DivideBy || h == SYM_Increment || h == SYM_Decrement ||
-             h == SYM_PreIncrement || h == SYM_PreDecrement || h == SYM_AppendTo ||
-             h == SYM_PrependTo || h == SYM_Unset)
-            && lhs_names(e->data.function.args[0], nm)) return true;
-    }
-    if (assigns_symbol(hd, nm)) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (assigns_symbol(e->data.function.args[i], nm)) return true;
-    return false;
-}
-
 static Expr* rw_call_inline(Rw* w, const Expr* e, int depth) {
     const Expr* hd = e->data.function.head;
     if (hd->type != EXPR_SYMBOL || rw_bound(w, hd->data.symbol.name) || depth >= JIT_INLINE_DEPTH)
@@ -465,7 +445,7 @@ static Expr* rw(Rw* w, const Expr* e, int depth) {
              * program would write its own copy and the global would never
              * change (For[i = 1, ...] on a global i looped forever).  The
              * body stays with the interpreter. */
-            if (assigns_symbol(w->root, nm)) { w->fail = true; return expr_copy((Expr*)e); }
+            if (compile_assigns_symbol(w->root, nm)) { w->fail = true; return expr_copy((Expr*)e); }
             if (w->ng >= w->maxg) { w->fail = true; return expr_copy((Expr*)e); }
             w->gname[w->ng] = nm; w->gdef[w->ng] = d; w->gtype[w->ng] = t; w->ng++;
         }

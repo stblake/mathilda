@@ -4,6 +4,7 @@
  * one of its heads (result in *out, valid iff c->ok), -1 if it is one but
  * could not be lowered, 0 if `h` belongs to another category. */
 #include "compile_emit.h"
+#include "compile.h"
 #include "../arithmetic.h"
 #include "../symtab.h"
 #include "../sym_names.h"
@@ -122,7 +123,8 @@ int emit_array(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
         int rank = (int)na - 1;
         LoopSpec sp[CT_MAX_RANK];
         for (int j = 0; j < rank; j++)
-            if (!loop_spec_parse(A[j + 1], &sp[j]) || !loop_spec_int_bounds(c, &sp[j]))
+            if (!loop_spec_parse(A[j + 1], &sp[j]) || !loop_spec_int_bounds(c, &sp[j])
+                || (sp[j].var && compile_assigns_symbol(A[0], sp[j].var)))   /* own count */
                 { c->ok = false; return -1; }
         if (c->nscope + rank > CTX_MAX_SCOPE) { c->ok = false; return -1; }
 

@@ -4,6 +4,7 @@
  * one of its heads (result in *out, valid iff c->ok), -1 if it is one but
  * could not be lowered, 0 if `h` belongs to another category. */
 #include "compile_emit.h"
+#include "compile.h"
 #include "../arithmetic.h"
 #include "../symtab.h"
 #include "../sym_names.h"
@@ -136,10 +137,16 @@ static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
 
 /* Widen a branch value to the join type -- or, under COMPILE_STRICT_JOIN, bail
  * when the two differ (see compile.h). */
-static void join_coerce(Ctx* c, Val* v, CompileType t) {
+static void join_coerce_e(Ctx* c, Val* v, CompileType t, const Expr* src) {
     if ((c->flags & COMPILE_STRICT_JOIN) && v->type != t) { c->ok = false; return; }
+    /* An exact constant branch (If[x > 0, x, 1/2], Which[..., Pi]) is the
+     * Rational or symbol itself in the interpreter, never its machine value. */
+    if ((c->flags & COMPILE_STRICT_JOIN) && src && compile_exact_nonmachine_value(src)) {
+        c->ok = false; return;
+    }
     coerce(c, v, t);
 }
+static void join_coerce(Ctx* c, Val* v, CompileType t) { join_coerce_e(c, v, t, NULL); }
 
 /* ------------------------------------------------------------------ *
  *  First-match-wins conditional ladders: Which / Switch / Piecewise    *
@@ -269,7 +276,7 @@ static bool emit_ladder(Ctx* c, int rr, CompileType rt, const Rung* rungs,
         if (rungs[i].value == NULL) { Slot k = { 0 }; v = emit_const(c, k, CT_INT); }  /* default 0 */
         else if (!emit(c, rungs[i].value, &v)) return false;
         if (CT_NOT_SCALAR(v.type)) { c->ok = false; return false; }
-        join_coerce(c, &v, rt);
+        join_coerce_e(c, &v, rt, rungs[i].value);
         ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)v.reg, 0, z);
         free_if_tmp(c, v);
         if (!is_default) {
@@ -339,7 +346,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         int rr = -1;
         if (na == 3) {
             if (CT_NOT_SCALAR(bv.type)) { c->ok = false; return -1; }
-            join_coerce(c, &bv, rt);
+            join_coerce_e(c, &bv, rt, A[0]);
             rr = alloc_temp(c);
             ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)bv.reg, 0, z);
             free_if_tmp(c, bv);
@@ -350,7 +357,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (na == 3) {
             Val fv; if (!emit(c, A[2], &fv)) return -1;
             if (CT_NOT_SCALAR(fv.type)) { c->ok = false; return -1; }
-            join_coerce(c, &fv, rt);
+            join_coerce_e(c, &fv, rt, A[2]);
             ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)fv.reg, 0, z);
             free_if_tmp(c, fv);
             out->reg = rr; out->tmp = true; out->type = rt;
@@ -383,14 +390,14 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         free_if_tmp(c, cond);
         Val th; if (!emit(c, A[1], &th)) return -1;
         if (CT_NOT_SCALAR(th.type)) { c->ok = false; return -1; }
-        join_coerce(c, &th, rt);
+        join_coerce_e(c, &th, rt, A[1]);
         ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)th.reg, 0, z);
         free_if_tmp(c, th);
         size_t jmp = c->n; ins(c, OP_JMP, 0, 0, 0, z);
         if (c->ok) c->code[jz].b = (uint32_t)c->n;   /* else label */
         Val el; if (!emit(c, A[2], &el)) return -1;
         if (CT_NOT_SCALAR(el.type)) { c->ok = false; return -1; }
-        join_coerce(c, &el, rt);
+        join_coerce_e(c, &el, rt, A[2]);
         ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)el.reg, 0, z);
         free_if_tmp(c, el);
         if (c->ok) c->code[jmp].b = (uint32_t)c->n;   /* end label */
@@ -427,6 +434,8 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         /* Named iterator required — see the matching note in infer_type. */
         if (!loop_spec_parse(A[1], &s) || !s.var || !loop_spec_int_bounds(c, &s)
             || c->nscope >= CTX_MAX_SCOPE) { c->ok = false; return -1; }  /* integer iteration only */
+        /* the interpreter keeps its own count; a body assigning i cannot run on it */
+        if (compile_assigns_symbol(A[0], s.var)) { c->ok = false; return -1; }
         /* body type with i bound as INT */
         c->scope[c->nscope].name = s.var; c->scope[c->nscope].reg = 0;
         c->scope[c->nscope].type = CT_INT; c->nscope++;
@@ -739,16 +748,22 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                     if ((c->flags & COMPILE_STRICT_JOIN) && val.type != elem && !CT_NOT_SCALAR(val.type)) {
                         c->ok = false; return -1;
                     }
-                } else {                                 /* AddTo / SubtractFrom / TimesBy */
+                } else {                                 /* AddTo / SubtractFrom / TimesBy / DivideBy */
+                    /* DivideBy on an Integer element makes a Rational (v[[i]] /= 2
+                     * on Range[n] is {1/2, 1, ...}), which no machine buffer holds. */
+                    if (elem == CT_INT && kind != 1 && kind != 2 && kind != 3) { c->ok = false; return -1; }
                     int rold = alloc_temp(c);
                     ins(c,a_load_op(elem),
                         (uint32_t)rold, (uint32_t)arr.reg, (uint32_t)ridx, z);
                     Val cur = { rold, true, elem, false }, rhs;
                     if (!emit(c, A[1], &rhs)) return -1;
                     coerce(c, &rhs, elem);
-                    uint16_t op = kind == 1 ? (elem == CT_COMPLEX ? OP_ADD_C : OP_ADD_R)
-                                : kind == 2 ? (elem == CT_COMPLEX ? OP_SUB_C : OP_SUB_R)
-                                : kind == 3 ? (elem == CT_COMPLEX ? OP_MUL_C : OP_MUL_R)
+                    /* The element type picks the opcode: an int64 buffer needs the
+                     * checked integer ops (overflow declines to the interpreter's
+                     * BigInt); the real ops would add the bit patterns as doubles. */
+                    uint16_t op = kind == 1 ? (elem == CT_INT ? OP_ADD_I : elem == CT_COMPLEX ? OP_ADD_C : OP_ADD_R)
+                                : kind == 2 ? (elem == CT_INT ? OP_SUB_I : elem == CT_COMPLEX ? OP_SUB_C : OP_SUB_R)
+                                : kind == 3 ? (elem == CT_INT ? OP_MUL_I : elem == CT_COMPLEX ? OP_MUL_C : OP_MUL_R)
                                             : (elem == CT_COMPLEX ? OP_DIV_C : OP_DIV_R);
                     val = binop(c, op, cur, rhs, elem);
                 }
@@ -926,6 +941,10 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         LoopSpec s;
         if (!loop_spec_parse(A[1], &s) || !loop_spec_int_bounds(c, &s)
             || c->nscope >= CTX_MAX_SCOPE) { c->ok = false; return -1; }
+        /* Do keeps its own count and rebinds i each step: a body that assigns
+         * i (Do[If[i > 3, i = 0], {i, 100}]) would rewind the counter register
+         * and never end, so it stays in the interpreter. */
+        if (s.var && compile_assigns_symbol(A[0], s.var)) { c->ok = false; return -1; }
         Slot z = { 0 };
         int rhi = alloc_temp(c), ri = alloc_temp(c);
         if (!emit_loop_bound(c, s.lo, ri)) return -1;

@@ -641,11 +641,44 @@ static void loop_neg_add(uint64_t h) {
 
 /* Assignment targets anywhere in e (x = .., x += .., x++, ..., and
  * x[[...]] = .. / x[[...]] += .., whose target is the array x), as symbols. */
-static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, int depth) {
+/* The globals a loop assigns.  A name bound by a With / Module / Block inside
+ * the loop is that scope's own within it, never a global target: Do[With[{u =
+ * k}, s = s + u^2], {k, n}] took the spec u = k for an assignment of a global
+ * u, found it unset, and refused the whole loop (61x).  `lx` holds the names
+ * scoped at this point (nlx of them). */
+#define AC_LOOP_MAX_LX 32
+static void loop_targets_in(const Expr* e, const char** out, size_t* n, bool* bad, int depth,
+                            const char** lx, size_t nlx) {
     if (!e || e->type != EXPR_FUNCTION || depth > 64 || *bad) return;
     const Expr* hd = e->data.function.head;
     if (hd->type == EXPR_SYMBOL && e->data.function.arg_count >= 1) {
         const char* h = hd->data.symbol.name;
+        if ((h == SYM_With || h == SYM_Module || h == SYM_Block) && e->data.function.arg_count == 2
+            && e->data.function.args[0]->type == EXPR_FUNCTION
+            && e->data.function.args[0]->data.function.head->type == EXPR_SYMBOL
+            && e->data.function.args[0]->data.function.head->data.symbol.name == SYM_List) {
+            const Expr* L = e->data.function.args[0];
+            const char* lx2[AC_LOOP_MAX_LX];
+            size_t n2 = nlx;
+            if (nlx + L->data.function.arg_count > AC_LOOP_MAX_LX) { *bad = true; return; }
+            for (size_t i = 0; i < nlx; i++) lx2[i] = lx[i];
+            for (size_t i = 0; i < L->data.function.arg_count; i++) {
+                const Expr* sp = L->data.function.args[i];
+                const Expr* v = sp;
+                if (sp->type == EXPR_FUNCTION && sp->data.function.head->type == EXPR_SYMBOL
+                    && (sp->data.function.head->data.symbol.name == SYM_Set
+                        || sp->data.function.head->data.symbol.name == SYM_SetDelayed)
+                    && sp->data.function.arg_count == 2) {
+                    v = sp->data.function.args[0];
+                    /* the initialiser is evaluated outside the new scope */
+                    loop_targets_in(sp->data.function.args[1], out, n, bad, depth + 1, lx, nlx);
+                }
+                if (v->type != EXPR_SYMBOL) { *bad = true; return; }
+                lx2[n2++] = v->data.symbol.name;
+            }
+            loop_targets_in(e->data.function.args[1], out, n, bad, depth + 1, lx2, n2);
+            return;
+        }
         if (h == SYM_Set || h == SYM_AddTo || h == SYM_SubtractFrom || h == SYM_TimesBy
             || h == SYM_DivideBy || h == SYM_Increment || h == SYM_Decrement
             || h == SYM_PreIncrement || h == SYM_PreDecrement) {
@@ -654,7 +687,8 @@ static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, 
                 && t->data.function.head->data.symbol.name == SYM_Part && t->data.function.arg_count >= 2)
                 t = t->data.function.args[0];
             if (t->type == EXPR_SYMBOL) {
-                if (!ac_name_in(t->data.symbol.name, out, *n)) {
+                if (!ac_name_in(t->data.symbol.name, lx, nlx)
+                    && !ac_name_in(t->data.symbol.name, out, *n)) {
                     if (*n >= AC_LOOP_MAX_G) { *bad = true; return; }
                     /* stop at once on a target whose value cannot qualify (a
                      * symbolic loop: most Do/While in package code), before
@@ -671,9 +705,12 @@ static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, 
             *bad = true; return;
         }
     }
-    loop_targets(hd, out, n, bad, depth + 1);
+    loop_targets_in(hd, out, n, bad, depth + 1, lx, nlx);
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        loop_targets(e->data.function.args[i], out, n, bad, depth + 1);
+        loop_targets_in(e->data.function.args[i], out, n, bad, depth + 1, lx, nlx);
+}
+static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, int depth) {
+    loop_targets_in(e, out, n, bad, depth, NULL, 0);
 }
 
 /* Does For's initialisation assign `nm` unconditionally (i = .. at its top)? */
@@ -1016,10 +1053,32 @@ bool autocompile_machine_matrix(const Expr* e, size_t* n1, size_t* n2) {
     return true;
 }
 
+/* Can e evaluate Break[] or Continue[] -- in the tree, or in the definition
+ * of a user function it names (a few levels deep)? */
+static bool ac_reaches_loop_ctl(const Expr* e, int depth) {
+    if (!e || depth > 6) return false;
+    if (e->type == EXPR_SYMBOL) {
+        if (e->data.symbol.name == SYM_Break || e->data.symbol.name == SYM_Continue) return true;
+        SymbolDef* d = symtab_lookup(e->data.symbol.name);
+        if (d && !d->builtin_func)
+            for (Rule* r = d->down_values; r; r = r->next)
+                if (ac_reaches_loop_ctl(r->replacement, depth + 1)) return true;
+        return false;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    if (ac_reaches_loop_ctl(e->data.function.head, depth)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ac_reaches_loop_ctl(e->data.function.args[i], depth)) return true;
+    return false;
+}
+
 Expr* autocompile_eval_table(Expr* body, int nd, const size_t* n, bool as_do) {
     size_t total = 1;
     for (int k = 0; k < nd; k++) total *= n[k];
     if (total < AC_TABLE_MIN || nd < 1 || nd > 3) { expr_free(body); return NULL; }
+    /* Scan's Do would catch a Break[] or Continue[] its function evaluates;
+     * the interpreter's Scan does not, and visits every element. */
+    if (as_do && ac_reaches_loop_ctl(body, 0)) { expr_free(body); return NULL; }
     Expr* a[4];
     a[0] = body;
     for (int k = 0; k < nd; k++) {

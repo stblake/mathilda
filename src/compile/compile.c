@@ -1467,6 +1467,41 @@ Expr* fn_head_call(const char* head, int n) {
  * A non-literal step also bails — the loop test's direction has to be known when
  * the comparison opcode is chosen. */
 
+/* Does `e` assign the symbol named `nm` (interned pointer) anywhere: Set,
+ * SetDelayed, the compound assignments, Increment/Decrement and their Pre
+ * forms, AppendTo/PrependTo, Unset, with `nm` the target, a Part of it, or an
+ * element of a List target?  Used to keep an iterator read-only: the
+ * interpreter's Do/Table/Sum keep their own count and rebind the variable each
+ * step, so a body that assigns it cannot be lowered onto the counter register
+ * (Do[If[i > 3, i = 0], {i, 100}] never ended compiled), and by the JIT to
+ * refuse capturing a global the body writes. */
+static bool assign_lhs_names(const Expr* t, const char* nm) {
+    if (t->type == EXPR_SYMBOL) return t->data.symbol.name == nm;
+    if (t->type != EXPR_FUNCTION || t->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = t->data.function.head->data.symbol.name;
+    if (h == SYM_Part && t->data.function.arg_count >= 1) return assign_lhs_names(t->data.function.args[0], nm);
+    if (h == SYM_List)
+        for (size_t i = 0; i < t->data.function.arg_count; i++)
+            if (assign_lhs_names(t->data.function.args[i], nm)) return true;
+    return false;
+}
+bool compile_assigns_symbol(const Expr* e, const char* nm) {
+    if (!e || !nm || e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count >= 1) {
+        const char* h = hd->data.symbol.name;
+        if ((h == SYM_Set || h == SYM_SetDelayed || h == SYM_AddTo || h == SYM_SubtractFrom ||
+             h == SYM_TimesBy || h == SYM_DivideBy || h == SYM_Increment || h == SYM_Decrement ||
+             h == SYM_PreIncrement || h == SYM_PreDecrement || h == SYM_AppendTo ||
+             h == SYM_PrependTo || h == SYM_Unset)
+            && assign_lhs_names(e->data.function.args[0], nm)) return true;
+    }
+    if (compile_assigns_symbol(hd, nm)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (compile_assigns_symbol(e->data.function.args[i], nm)) return true;
+    return false;
+}
+
 bool loop_spec_parse(const Expr* spec, LoopSpec* out) {
     out->var = NULL; out->lo = NULL; out->hi = NULL; out->di = 1;
     if (!spec) return false;
@@ -2510,6 +2545,8 @@ static bool value_is_exact_nonmachine(const Expr* e) {
     return false;
 }
 
+bool compile_exact_nonmachine_value(const Expr* e) { return value_is_exact_nonmachine(e); }
+
 /* An integer quotient a/b (Times[a, Power[b, -1]]) or 1/b (Power[b, -1]),
  * a and b Integer-typed: a Rational in the interpreter.  *num is NULL for 1/b. */
 static bool int_quotient(Ctx* c, const Expr* e, const Expr** num, const Expr** den) {
@@ -2581,6 +2618,44 @@ static void exq_guard(Ctx* c, int reg) {
     ins(c, OP_FAIL, 0, 0, 0, z);
     if (c->ok) c->code[jz].b = (uint32_t)c->n;
     c->temp_top -= 2;
+}
+
+/* The factor Power[b, -1] of a product with an INEXACT co-factor, as the
+ * interpreter gives it: b exact, so Power[b, -1] evaluates first to an exact
+ * value (1/3, 1/n for an Integer n, 1/Pi, 1/(i + 1)) and Times then multiplies
+ * by its correctly rounded N.  x/3 is x * N[1/3], not the one-rounding
+ * division x/3. (which differed in the last bit for 2/3 of x, and Round[x/3]
+ * by one).  A variable-free b is evaluated here (N of the exact tree: 1/Pi is
+ * not 1/N[Pi]); an Integer-typed b is 1.0/b, which is N[1/b] for |b| <= 2^53
+ * (guarded: the run fails to the interpreter beyond).  False (no code) when b
+ * is neither. */
+bool emit_exact_reciprocal(Ctx* c, const Expr* b, Val* out) {
+    if (!b) return false;
+    if (b->type == EXPR_INTEGER || b->type == EXPR_BIGINT || exact_nonmachine_leaf(b)) {
+        Expr* a[2] = { expr_copy((Expr*)b), expr_new_integer(-1) };
+        Expr* pw = expr_new_function(expr_new_symbol(SYM_Power), a, 2);
+        Expr* na[1] = { pw };
+        Expr* ne = expr_new_function(expr_new_symbol(SYM_N), na, 1);
+        Expr* v = evaluate(ne);
+        expr_free(ne);
+        bool ok = v && v->type == EXPR_REAL && isfinite(v->data.real);
+        Slot k; memset(&k, 0, sizeof k);
+        if (ok) k.r = v->data.real;
+        expr_free(v);
+        if (!ok) return false;
+        *out = emit_const(c, k, CT_REAL);
+        return true;
+    }
+    CompileType t;
+    if (!infer_type(c, b, &t) || t != CT_INT) return false;
+    Val d; if (!emit(c, b, &d)) return true;          /* c->ok is false: the caller bails */
+    if (d.type != CT_INT) { c->ok = false; return true; }
+    exq_guard(c, d.reg);
+    Slot one; memset(&one, 0, sizeof one); one.r = 1.0;
+    Val n1 = emit_const(c, one, CT_REAL);
+    coerce(c, &d, CT_REAL);
+    *out = binop(c, OP_DIV_R, n1, d, CT_REAL);
+    return true;
 }
 
 /* The permitted quotient as a real division of the guarded integers. */
@@ -2702,6 +2777,13 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
     const char* h = e->data.function.head->data.symbol.name;
     Expr** A = e->data.function.args;
     size_t na = e->data.function.arg_count;
+
+    /* A built-in head the user has attached rules to (Unprotect[Sin];
+     * Sin[x_Real] := 0.) no longer means its machine operation: the interpreter
+     * tries those rules first.  Every automatic path ignored them. */
+    if (g_symtab_builtin_rules_gen && symtab_builtin_has_rules(h)) {
+        c->ok = false; return false;
+    }
 
     if ((c->flags & COMPILE_EXACT_INTS) && !exact_ints_ok(c, h, e, A, na)) {
         c->ok = false; return false;
@@ -3273,7 +3355,9 @@ CompiledProgram* compile_expr_ex(const Expr* body, const char* const* arg_names,
         g_bail_reason = "automatic compilation is off ($AutoCompilation)";
         return NULL;
     }
-    return compile_expr_prec(body, arg_names, arg_types, nargs, flags, 0);
+    /* automatic: a Module local declared without a value has the interpreter's
+     * meaning (the bare symbol until assigned), never the user Compile[] 0. */
+    return compile_expr_prec(body, arg_names, arg_types, nargs, flags | COMPILE_INFER_LOCALS, 0);
 }
 
 /* Does `e` contain a call with head `sym` (an interned name) anywhere? */
@@ -3292,6 +3376,12 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
                                    unsigned flags, long prec_bits) {
     bail_clear();
     if (!body) { g_bail_reason = "empty body"; return NULL; }
+    /* Folding globals marks a program built behind the user's back (autocompile,
+     * the numeric drivers), whose answer must be the interpreter's: a Module or
+     * Block local declared without a value is then the bare symbol until it is
+     * assigned, so it takes COMPILE_INFER_LOCALS' typing (refuse when it may be
+     * read first).  Table[Module[{x}, x + i], {i, 1000}] gave 1. for 1 + x$1. */
+    if (flags & COMPILE_FOLD_GLOBALS) flags |= COMPILE_INFER_LOCALS;
     Ctx c; memset(&c, 0, sizeof(c));
     /* A managed body (arbitrary precision) is lowered by the separate emit_mgd
      * and must skip the optimiser, Expr-CSE, fusion and parallelism, so the

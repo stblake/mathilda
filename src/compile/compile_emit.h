@@ -372,6 +372,13 @@ int  fuse_listable(Ctx* c, const Expr* e);
  * one of ITS heads (then *out is valid iff c->ok), 0 if not handled — emit_node
  * calls them in sequence and falls through to the general kernel dispatch. */
 int emit_arith (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
+/* Power[b, -1] for an exact b (variable-free or Integer-typed) as the
+ * interpreter's value N[1/b]; false when b is neither (compile.c). */
+bool emit_exact_reciprocal(Ctx* c, const Expr* b, Val* out);
+/* The value e hands back (through CompoundExpression / Module / Block / With
+ * tails) is an exact non-integer constant -- 1/2, Pi, Sqrt[2] -- which the
+ * interpreter keeps exact and the compiler would lower to a machine Real. */
+bool compile_exact_nonmachine_value(const Expr* e);
 int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
 int emit_int   (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
 int emit_array (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
