@@ -1124,6 +1124,22 @@ static void test_complex_loop_state(void) {
     ac_run("Clear[acCz, acCk, acCc, acCw, acCs]");
 }
 
+/* A rectangular multi-iterator Table compiles its body once over all the
+ * iterators into one packed buffer (the nested rewrite compiled the inner
+ * level per row); any declined element hands the whole call back. */
+static void test_multi_iterator_table_compiled(void) {
+    ac_int_same("(acMr = Table[If[Mod[z*5 + y*3 + x*7, 23] == 0, 0., 1.], {z, 20}, {y, 20}, {x, 20}]; "
+                "{Total[acMr, 3], Developer`PackedArrayQ[acMr], Dimensions[acMr]})");
+    ac_int_same("(acMr = Table[i^2 + j k, {i, 10}, {j, 0, 9}, {k, 5, 1, -1}]; {acMr, Developer`PackedArrayQ[acMr]})");
+    ac_int_same("(acMr = Table[Sin[0.01 i] Cos[0.02 j], {i, 40}, {j, 40}]; {acMr, Developer`PackedArrayQ[acMr]})");
+    ac_int_same("Table[Sqrt[i - 5.], {i, 10}, {j, 5}]");                    /* complex mid-way */
+    ac_int_same("(acMn = 20; Table[i/j, {i, acMn}, {j, acMn}])");           /* Rational */
+    ac_int_same("Table[If[i == j, 1, 0.], {i, 30}, {j, 30}]");              /* mixed heads */
+    ac_int_same("(i = 7; acMr = Table[i + j, {i, 10}, {j, 10}]; {acMr, i})");   /* global i untouched */
+    ac_int_same("Table[i + j, {i, 10}, {j, i}]");                           /* not rectangular */
+    ac_run("Clear[acMr, acMn, i]");
+}
+
 /* A numloop loop stopped by a deadline leaves its variables part-way and ends
  * with the abort, as the interpreter (it bailed with nothing written, and the
  * interpreter's re-run aborted at once: s stayed 0). */
@@ -1198,6 +1214,7 @@ int main(void) {
     TEST(test_loop_control_compiles);
     TEST(test_integer_table_bodies_compiled);
     TEST(test_complex_loop_state);
+    TEST(test_multi_iterator_table_compiled);
 
     printf("All auto-compile tests passed!\n");
     return 0;
