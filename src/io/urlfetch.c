@@ -10,10 +10,12 @@
 
 #include "urlfetch.h"
 
+#include "eval.h"
 #include "files.h"
 #include "message.h"
 #include "process.h"
 #include "sym_names.h"
+#include "symtab.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -180,16 +182,43 @@ static void first_line(const char* path, char* buf, size_t cap)
     buf[strcspn(buf, "\r\n")] = '\0';
 }
 
+/* The symbol's value is read at each use, not mirrored in a C flag, so that
+ * Block[{$AllowInternet = False}, ...] and Clear count too. */
+bool url_internet_allowed(void)
+{
+    Expr* sym = expr_new_symbol("$AllowInternet");
+    Expr* v = evaluate(sym);
+    bool on = v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
+    expr_free(sym);
+    expr_free(v);
+    return on;
+}
+
+void urlfetch_init(void)
+{
+    Expr* sym = expr_new_symbol("$AllowInternet");
+    Expr* val = expr_new_symbol(SYM_True);
+    symtab_add_own_value("$AllowInternet", sym, val);
+    expr_free(sym);
+    expr_free(val);
+}
+
 char* url_fetch(const char* url, Expr** value)
 {
     char name[84], why[256] = "";
-    char* enc = url_encode(url);
+    char* enc;
     char* path;
     char* log;
     int code = 0;
     ProcessOutcome how;
 
     *value = NULL;
+    if (!url_internet_allowed()) {
+        mth_message("Import", "nfurl", "Unable to retrieve data from %s: $AllowInternet is not True.", url);
+        *value = expr_new_symbol(SYM_DollarFailed);
+        return NULL;
+    }
+    enc = url_encode(url);
     url_file_name(url, name);
     path = temp_file_new(name);
     log = temp_file_new("curl.log");

@@ -562,11 +562,30 @@ Out[3]= {32, 24}
   include and every Linux distribution packages. Without it: `Import::nocurl` and
   `$Failed`. The usual proxy variables (`https_proxy`, ...) apply; `~/.curlrc` is
   not read.
+- Nothing is downloaded while `$AllowInternet` is `False` (below).
 - `TimeConstrained` and Ctrl-C stop a download. The temporary file is deleted.
 
 ```
 StringLength[Import["https://www.gutenberg.org/cache/epub/50591/pg50591.txt"]]     (* 66614 *)
 Import["https://raw.githubusercontent.com/kkkmail/STM/refs/heads/master/STM.m"]    (* Null; loads STM` *)
+```
+
+## $AllowInternet
+Controls whether Mathilda may access the Internet. The default is `True`.
+
+- While it is `False`, or anything but `True`, `Import` and `ImportString` of a URL give `Import::nfurl`
+  and `$Failed` without opening a connection. Files on disk and strings of data
+  are imported as usual.
+- It has no attributes. Assign to it for the session, or use
+  `Block[{$AllowInternet = False}, ...]` for one evaluation.
+- It is a setting, not a sandbox: programs started with `Run` or `RunProcess` are
+  not restricted, and code can set it back to `True`.
+
+```mathematica
+In[1]:= $AllowInternet = False;
+
+In[2]:= Quiet[Import["https://example.com/a.txt"]]
+Out[2]= $Failed
 ```
 
 ## ImportString

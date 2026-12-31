@@ -119,10 +119,22 @@ static void test_bad_calls(void) {
     assert_eval_eq("ImportString[\"a\", xx] === Unevaluated[ImportString[\"a\", xx]]", "True", 0);
 }
 
+static void test_allow_internet_variable(void) {
+    assert_eval_eq("$AllowInternet", "True", 0);
+    assert_eval_eq("Attributes[$AllowInternet]", "{}", 0);
+    /* Refused before any program is started; data and files are unaffected. */
+    assert_eval_eq("$AllowInternet = False; {$AllowInternet, "
+                   "Check[Import[\"http://127.0.0.1:1/a.txt\"], \"msg\", Import::nfurl], "
+                   "Quiet[ImportString[\"http://127.0.0.1:1/a.txt\"]], ImportString[\"1 2\\n3 4\"]}",
+                   "{False, \"msg\", $Failed, {{1, 2}, {3, 4}}}", 0);
+    assert_eval_eq("$AllowInternet = True", "True", 0);
+}
+
 #ifndef _WIN32
 
 /* One request per connection; the paths are the fixtures of test_urls. */
 static void serve(int ls) {
+    alarm(120);              /* do not outlive a failed test */
     for (;;) {
         int c = accept(ls, NULL, NULL);
         char req[4096], path[256] = "", head[512];
@@ -206,6 +218,18 @@ static void test_urls(void) {
     assert_eval_eq("ImportString[URL[u <> \"/a.txt\"], \"Words\"] === {\"one\", \"two\"}", "True", 0);
     assert_eval_eq("ImportString[u <> \"/pkg.m\", \"Package\"]", "42", 0);
 
+    /* $AllowInternet, assigned, in a Block, and restored when one is left early. */
+    assert_eval_eq("ok := Quiet[Import[u <> \"/a.txt\"]] === \"one\\ntwo\"; ok", "True", 0);
+    assert_eval_eq("$AllowInternet = False; {ok, Block[{$AllowInternet = True}, ok], ok}",
+                   "{False, True, False}", 0);
+    assert_eval_eq("$AllowInternet = 5; {ok, Clear[$AllowInternet]; ok}", "{False, False}", 0);
+    assert_eval_eq("$AllowInternet = True; {ok, Block[{$AllowInternet = False}, ok], ok}",
+                   "{True, False, True}", 0);
+    assert_eval_eq("{Catch[Block[{$AllowInternet = False}, Throw[ok]]], ok}", "{False, True}", 0);
+    assert_eval_eq("{TimeConstrained[Block[{$AllowInternet = False}, While[True]], 0.2], ok}",
+                   "{$Aborted, True}", 0);
+    assert_eval_eq("Block[{$AllowInternet = False}, Quiet[Import[u <> \"/moved.txt\"]]]", "$Failed", 0);
+
     /* Failures: an error page is not imported (or executed). */
     assert_eval_eq("Check[Import[u <> \"/none.m\"], \"msg\", Import::nfurl]", "\"msg\"", 0);
     assert_eval_eq("{Quiet[Import[u <> \"/none.m\"]], ValueQ[urlbad]}", "{$Failed, False}", 0);
@@ -239,6 +263,7 @@ int main(void) {
     TEST(test_images);
     TEST(test_package);
     TEST(test_bad_calls);
+    TEST(test_allow_internet_variable);
 #ifndef _WIN32
     TEST(test_urls);
 #endif

@@ -929,6 +929,7 @@ static Expr* builtin_random_image(Expr* res)
 void imageio_init(void)
 {
     sciio_init();
+    urlfetch_init();            /* $AllowInternet */
     symtab_add_builtin("Import", builtin_import);
     symtab_get_def("Import")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Import",

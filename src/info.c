@@ -6261,6 +6261,13 @@ void info_init(void) {
         "changes speed and nothing else; it exists so the two paths can be\n"
         "compared. Reads back False in a session started with the environment\n"
         "variable MATHILDA_NO_AUTOCOMPILE set. Only True or False is accepted.");
+    symtab_set_docstring("$AllowInternet",
+        "$AllowInternet\n"
+        "\tcontrols whether Mathilda may access the Internet. True by default.\n"
+        "\n"
+        "While it is anything but True, Import and ImportString of a URL give Import::nfurl\n"
+        "and $Failed without opening a connection. Programs started with Run or\n"
+        "RunProcess are not restricted.");
     symtab_set_docstring("$AutoArrayPacking",
         "$AutoArrayPacking\n"
         "\tcontrols whether Mathilda stores large lists of machine numbers as\n"

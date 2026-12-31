@@ -18,6 +18,14 @@ bool url_has_scheme(const char* s);
 /* url_has_scheme, and s holds no white space: the whole string is one URL. */
 bool url_is_url(const char* s);
 
+/* Is the value of $AllowInternet True? url_fetch refuses every URL while it is
+ * anything else. A new feature that opens a connection must go through
+ * url_fetch or ask this itself. */
+bool url_internet_allowed(void);
+
+/* Give $AllowInternet its default, True. */
+void urlfetch_init(void);
+
 /* Download url into a new temporary file named after the last part of the
  * URL's path, so its extension still tells the format. Returns the path, to be
  * given to temp_file_release. On failure returns NULL and sets *value to the
