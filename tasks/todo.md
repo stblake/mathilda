@@ -1,10 +1,14 @@
 # Compile / auto-compilation adversarial round 3 (user 2026-12-31; plan ~/.claude/plans/let-s-run-another-adversarial-purring-token-of-56edc570-7821-4923-a91c-334c00744e46.md)
 - [x] Step 0: build v0.7672, agent copy at scratchpad/adv3/Mathilda; baseline bench.m in plan
-- [ ] Step 1: agents adv-new, adv-semantics, cov-sweep, eff-vm (reports in scratchpad/adv3/<agent>/report.md)
-- [ ] Step 2: reproduce every claim; triage wrong answers -> cliffs -> efficiency
-- [ ] Step 3: fixes, one commit + bump + tag each, regression tests in their suites
-- [ ] Step 4: Phase 3 dispatch, B2b While rotation, B5 infer_type memo (bench.m before/after)
-- [ ] Verification: compile family + full unit tier, gates, docs, changelog, memory
+- [x] Step 1: agents adv-new (9), adv-semantics (6), cov-sweep (coverage map + 2 wrong answers), eff-vm (ranked list)
+- [x] Step 2: every claim reproduced (S6 not a bug); triage done
+- [x] Step 3 correctness: v0.7674 (13 fixes + With in loops), v0.7676 (Product interpreter path, worktree agent)
+- [x] Coverage: Break/Continue v0.7677, int Table bodies + complex loop state v0.7678, multi-iterator Table v0.7679
+- [x] Phase 3 cursor v0.7675 (-13..-20%); zero Table v0.7680
+- [ ] B5 + pass_vn + retarget/compact (worktree agent: linear compile time)
+- [ ] whole-array rebinding u = F(u) (worktree agent)
+- [ ] B2b While rotation; superinstructions; index LICM (after the compile-time agent lands: optimize.c)
+- [ ] Verification: full unit tier once at the end, gates, review doc (round 3 section written), memory
 
 # Compile[] / auto-compilation review (user 2026-12-30; plan ~/.claude/plans/let-s-do-a-thorough-foamy-brook-of-94b91699-1d42-49ce-ab73-0b91640c79e9.md; review docs/design/compile_review_2026-12.md)
 - [x] Review (4 read-only reviews + measured baseline, docs/design/compile_review/bench.m + bench_ref.c)

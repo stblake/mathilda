@@ -243,3 +243,61 @@ duplicate `I2R` and the double index of `v[[i]] v[[i]]` — plus compare-and-
 branch and move coalescing) and Phase 3 (keep `pc`/`R` in registers) are the
 two that move those numbers.  Phase 2's LICM must adopt P1.8b's fallible-op
 rule before it starts hoisting.
+
+## Adversarial round 3 (v0.7673-, 2026-12-31 / 2027-01-01)
+
+Four agents against v0.7672 (a frozen copy of the binary): **adv-new** (the
+v0.7640-44 code: hidden global arrays, inlining, loop write-back, entry-point
+rewrites), **adv-semantics** (everything else), **cov-sweep** (295 corpus
+bodies harvested from benchmarks, experiments, the book and the tests, each run
+with and without auto-compilation and against a hand `Compile[]`), and
+**eff-vm** (VM, call path, compile cost, arrays; measured).  Every claim was
+reproduced before acting.
+
+**Wrong answers fixed (v0.7674, v0.7676):** compound Part assignment on an
+Integer array ran the real opcodes on int64 bits; a loop assigning its own
+iterator never ended; an uninitialised Module local was 0. in automatic
+compiles; exact `0^0` was 1 in numloop's int64 path; `x/3` divided where the
+interpreter multiplies by `N[1/3]` (1 ulp, `Round` off by one); user rules on
+built-ins were ignored by every automatic path and the JIT; an exact constant
+branch / Max-Min operand came back Real; `Break[]` in Scan stopped it; compiled
+Map / `@@@` packedness; an exact value Part-written into a real array was
+stored Real; a numloop loop stopped by TimeConstrained lost its writes;
+`CompiledFunction::cfsa` and `Compile::optx` were silent; the interpreter's
+`Product` of a machine body past 10^4 factors was a malformed Times (the
+fallback every declined compiled Product reaches).
+
+**Did not reproduce a wrong answer:** MemoryConstrained of a packed Table (the
+packed result is below the limit; only the boxed one exceeds it).  Not fixed,
+outside the compiler: `Complex[0., 0.]` and `0.5 + 0. I` evaluate to Reals
+(the reference keeps them complex); `N[Product[1 + 1/i^2, {i, 20000}], 40]` is
+1.5e-17 off with a spurious zero imaginary part.
+
+**Coverage (cov-sweep: 75% of corpus bodies compiled, Table 54%):**
+
+| change | version | measured |
+|---|---|---|
+| With / Module / Block inside a top-level loop | v0.7674 | 0.129 -> 0.002 s |
+| `Break[]` / `Continue[]` lower in Do / While / For | v0.7677 | 0.094 -> 0.00098 s; nested 0.25 -> 0.0018 s |
+| Integer-valued Table bodies compiled into int64 ahead of the exact kernel | v0.7678 | `Mod[i^3, 7]` 59 -> 3.9 ms |
+| machine Complex loop state in the write-back path | v0.7678 | Mandelbrot While 1.47 -> 0.0029 s |
+| rectangular multi-iterator Table compiled whole | v0.7679 | 46^3: 0.066 -> 0.0076 s |
+
+Refused on purpose (they would change answers): exact Rational / Pi
+intermediates under an integer iterator (the interpreter rounds the exact value
+once; compiled code would differ in the last bits); If / Which with Integer and
+Real branches, `FoldList[Max, 0, v]`, Clip / Chop (mixed element heads).  Open:
+list-valued Table bodies (`Table[{x, Sin[x]}, ...]`, also absent from
+`Compile[]`), RandomReal in a body (needs the interpreter's stream), a real-step
+Table iterator inside `Compile[]`, short top-level loops recompiled on every run
+(~100-200 us; a positive cache must key the folded globals' values), DIAG lines
+for silent gate declines.
+
+**Efficiency:** Phase 3 instruction cursor (v0.7675): compiled loops 13-20%
+faster (arithmetic loop 9.0 -> 7.5 ns, Sin*Cos 28.2 -> 23.8).  Literal zero
+Table without a store loop (v0.7680): zero-filled build 21.9 -> 12.4 ms.  The
+eff-vm ranked list (whole-array rebinding, compile-time de-quadratisation,
+built-array fusion, index LICM, superinstructions, While rotation, integer
+strip-mining, reduction fusion, call path) is the remaining backlog; compile
+time and whole-array rebinding are in progress.
+
