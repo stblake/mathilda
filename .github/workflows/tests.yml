@@ -158,7 +158,8 @@ jobs:
             [ -f "$c" ] || continue
             exe=$(basename "$c" | sed 's/^core\.//; s/\.[0-9]*$//' | tr '!' '/')
             echo "::group::core $(basename "$exe")"
-            gdb -q -batch -ex bt -ex 'info registers rip' "$exe" "$c" 2>&1 | tail -60
+            # the innermost frames say where it was, the outermost which test
+            gdb -q -batch -ex 'bt 80' -ex 'bt -15' -ex 'info registers rip' "$exe" "$c" 2>&1 | tail -110
             echo "::endgroup::"
           done
           f=Testing/Temporary/LastTestsFailed.log
