@@ -428,7 +428,14 @@ static bool g_square(const GGroup* G, const Expr* x, bool allow_erfi, GSquare* S
      * +-1 at an infinite endpoint needs the principal root. */
     Expr* q = S->erfi ? g_ev(g_neg(g_cp(S->A))) : g_cp(S->A);
     if (allow_erfi) { S->s = rt_even_root(q); expr_free(q); }
-    else S->s = g_ev1("Sqrt", q);
+    else {
+        /* 1/Sqrt[1/A] is Sqrt[A] off the negative axis, so wherever the
+         * integral converges (Re[A] > 0): the simpler of the two, so that
+         * A = 1/(2 v) gives 1/(Sqrt[2] Sqrt[v]), not Sqrt[1/(2 v)]. */
+        Expr* iq = g_ev1("Together", g_inv(g_cp(q)));
+        if (iq && g_leaves(iq) < g_leaves(q)) { S->s = g_ev(g_inv(g_f1("Sqrt", iq))); expr_free(q); }
+        else { expr_free(iq); S->s = g_ev1("Sqrt", q); }
+    }
     S->G = g_ev(g_times(g_f1("Sqrt", g_sym("Pi")), g_inv(g_times(g_int(2), g_cp(S->s)))));
     return true;
 }

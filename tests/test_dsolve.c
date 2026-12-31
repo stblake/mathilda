@@ -1854,6 +1854,16 @@ static void t_heat_kernel(void) {
     check_true("With[{g = 1/(2 Sqrt[Pi k t]) Exp[-(x-y)^2/(4 k t)]}, "
                "PossibleZeroQ[D[g,t] - k D[g,{x,2}]]]");
     /* declines the backward heat equation (k < 0, ill-posed) */
+    /* step data closes with no convergence condition, for a symbolic and a
+     * compound diffusivity too (pde-96), and is the solution at a sample point:
+     * k E^(s^2 t/2 + x - 1) (1 + Erf[(s^2 t + x)/Sqrt[2 s^2 t]])/2 */
+    check_true("With[{v = u[x,t] /. First[DSolve[{D[u[x,t],t] == D[u[x,t],{x,2}], u[x,0] == HeavisideTheta[x]}, u[x,t], {x,t}]]},"
+               " FreeQ[v, ConditionalExpression | Integrate] &&"
+               " PossibleZeroQ[v - (1 + Erf[x/(2 Sqrt[t])])/2]]");
+    check_true("With[{v = u[x,t] /. First[DSolve[{D[u[x,t],t] == s^2 D[u[x,t],{x,2}]/2, u[x,0] == k Exp[x - 1] HeavisideTheta[x]},"
+               " u[x,t], {x,t}, Assumptions -> k > 0]]}, FreeQ[v, ConditionalExpression | Integrate | Abs] &&"
+               " Abs[N[(v - k E^(s^2 t/2 + x - 1) (1 + Erf[(s^2 t + x)/Sqrt[2 s^2 t]])/2)"
+               " /. {k -> 2, s -> -3/2, t -> 1/3, x -> 1/4}, 20]] < 10^-15]");
     check_form("Head[DSolve`HeatKernel[{D[u[x,t],t] == -D[u[x,t],{x,2}], u[x,0] == f[x]}, u, {x,t}]]",
                "DSolve`HeatKernel");
     /* declines a second-order-in-time (wave) equation with one condition */

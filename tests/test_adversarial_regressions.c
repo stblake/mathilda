@@ -193,6 +193,7 @@ static void test_gaussian_root_choice(void) {
     BR_TRUE("Integrate[Exp[a x^2], x] === Sqrt[Pi] Erfi[Sqrt[a] x]/(2 Sqrt[a])");
     /* an infinite endpoint needs the principal root: positive for d < 0 too */
     BR_TRUE("Integrate[Exp[-x^2/(2 d^2)], {x, -Infinity, Infinity}, Assumptions -> d < 0] === -Sqrt[2] d Sqrt[Pi]");
+    BR_TRUE("Integrate[Exp[-x^2/v], {x, 0, Infinity}, Assumptions -> v > 0] === Sqrt[Pi] Sqrt[v]/2");
     /* every form differentiates back, at complex parameters (either root) */
     const char* fs[] = { "Exp[-x^2/(2 d^2) + b x]", "Exp[-x^2/(4 a^2 b^4)]", "Exp[-3 x^2/(2 d^2)]",
                          "Exp[-x^2/(d^2 + 1)]", "Exp[-(x - m)^2/(2 d^2)]", NULL };

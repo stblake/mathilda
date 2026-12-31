@@ -164,35 +164,59 @@ Expr* dsolve_heat_run(DSolveProblem* P) {
                                  (Expr*[]){ integrand, iter }, 2);
             Expr* body = expr_new_function(expr_new_symbol(SYM_Times),
                              (Expr*[]){ heat_prefactor(k, tau), integral }, 2);
-            /* Concrete data: the convolution, under tau > 0 and real space, closes
+            /* Concrete data: the convolution, under tau > 0, a positive diffusivity
+             * (k > 0, the kernel's own premise: without it a symbolic k leaves
+             * the closed form under Re[1/(k tau)] > 0) and real space, closes
              * for Gaussian, trigonometric and polynomial data (e^-x^2 gives
              * e^(-x^2/(1 + 4 k t))/Sqrt[1 + 4 k t]).  Attempted under a time
              * budget; an unclosed integral keeps the kernel form. */
             if (!ds_contains(f_expr, P->fun_names[0])) {
-                Expr* asm_ = ds_call2(SYM_And,
+                /* a compound diffusivity (sigma^2/2) goes through as one positive
+                 * symbol: from sigma^2 t > 0 Simplify reads sigma as real and
+                 * writes Abs[sigma], which is no solution at complex sigma */
+                const char* ks = intern_symbol("DSolve`heatk");
+                Expr* nq = eval_and_free(ds_call1("NumericQ", expr_copy(k)));
+                bool numeric = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+                expr_free(nq);
+                bool compound = k->type == EXPR_FUNCTION && !numeric;
+                Expr* kk = compound ? expr_new_symbol(ks) : expr_copy(k);
+                Expr* asm_ = expr_new_function(expr_new_symbol(SYM_And), (Expr*[]){
                     ds_call2(SYM_Greater, expr_copy(tau), expr_new_integer(0)),
-                    ds_call2(SYM_Element, expr_new_symbol(space), expr_new_symbol(SYM_Reals)));
+                    numeric ? expr_new_symbol(SYM_True)
+                            : ds_call2(SYM_Greater, expr_copy(kk), expr_new_integer(0)),
+                    ds_call2(SYM_Element, expr_new_symbol(space), expr_new_symbol(SYM_Reals)) }, 3);
                 Expr* integ = expr_new_function(expr_new_symbol(SYM_Integrate), (Expr*[]){
-                    expr_copy(body->data.function.args[1]->data.function.args[0]),
+                    mul(ds_subst(expr_copy(f_expr), expr_new_symbol(space), expr_new_symbol(K)),
+                        heat_gaussian(space, expr_new_symbol(K), kk, tau)),
                     expr_copy(body->data.function.args[1]->data.function.args[1]),
                     ds_call2(SYM_Rule, expr_new_symbol(SYM_Assumptions), expr_copy(asm_)) }, 3);
                 Expr* tc = eval_and_free(ds_call2(SYM_CPUTimeConstrained, integ,
                                                   expr_new_integer(10)));
                 if (tc && !ds_contains(tc, SYM_Integrate) && !ds_contains(tc, intern_symbol("$Aborted"))
                     && !ds_contains(tc, SYM_ConditionalExpression)) {
-                    Expr* cl = eval_and_free(ds_call2(SYM_Times, heat_prefactor(k, tau), tc));
+                    Expr* cl = eval_and_free(ds_call2(SYM_Times, heat_prefactor(kk, tau), tc));
                     tc = NULL;
                     Expr* sm = eval_and_free(ds_call2(SYM_Simplify, cl, asm_));
+                    if (compound) sm = ds_subst(sm, expr_new_symbol(ks), expr_copy(k));
                     asm_ = NULL;
                     /* a closed form replaces the kernel only when it solves the
-                     * user's PDE and takes the user's initial value at t0 */
-                    if (ds_pde_body_solves(P, R, sm) && ds_pde_conds_hold(P, sm, pc, npc)) {
+                     * user's PDE and takes the user's initial value at t0.  Step
+                     * data has no pointwise test there (Erf[x/Sqrt[t]] tends to
+                     * the sign of x): the kernel's own convergence vouches for
+                     * it, and the kernel integral left in its place would only
+                     * be evaluated to the same form without the premises above,
+                     * under a condition Re[1/(k tau)] > 0 undefined at t0. */
+                    bool step = ds_contains(f_expr, SYM_HeavisideTheta)
+                             || ds_contains(f_expr, SYM_UnitStep);
+                    if (ds_pde_body_solves(P, R, sm)
+                        && (step || ds_pde_conds_hold(P, sm, pc, npc))) {
                         expr_free(body);
                         body = sm;
                     } else expr_free(sm);
                 }
                 if (tc) expr_free(tc);
                 if (asm_) expr_free(asm_);
+                expr_free(kk);
             }
 
             Expr* lhs; Expr* rhs;
