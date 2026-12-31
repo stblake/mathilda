@@ -33,6 +33,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -3374,6 +3375,52 @@ static bool body_has_head(const Expr* e, const char* sym) {
     return false;
 }
 
+/* MATHILDA_COMPILE_TRACE=<file>: append a record of every compile -- the body,
+ * the flags, and either the finished program (its disassembly plus a hash of
+ * every instruction field that is not a pointer) or the bail.  A diagnostic for
+ * changes to the compiler that must not change its output: run the same corpus
+ * on two binaries and diff the files.  Pointer immediates (kernels, Part specs)
+ * differ between binaries and runs, so they are left out of the hash; the
+ * disassembly names the kernels instead. */
+static void compile_trace(const CompiledProgram* p, const Expr* body,
+                          const char* const* arg_names, size_t nargs,
+                          unsigned flags, long prec_bits) {
+    static int state = 0;            /* 0 unread, 1 off, 2 on */
+    static const char* path = NULL;
+    if (state == 0) { path = getenv("MATHILDA_COMPILE_TRACE"); state = (path && *path) ? 2 : 1; }
+    if (state != 2) return;
+    FILE* f = fopen(path, "a");
+    if (!f) return;
+    char* bs = expr_to_string((Expr*)body);
+    fprintf(f, "=== body %s\n--- nargs %zu flags %#x prec %ld\n", bs ? bs : "?", nargs, flags, prec_bits);
+    free(bs);
+    if (!p) {
+        fprintf(f, "--- FAIL %s | %s\n", g_bail_reason ? g_bail_reason : "-", g_bail_expr ? g_bail_expr : "-");
+    } else {
+        uint64_t h = 1469598103934665603u;
+        #define TRH(x) do { h ^= (uint64_t)(x); h *= 1099511628211u; } while (0)
+        for (size_t i = 0; i < p->n; i++) {
+            const Instr* q = &p->code[i];
+            TRH(q->op); TRH(q->flags); TRH(q->dst); TRH(q->a); TRH(q->b);
+            int k = compile_op_kind[q->op];
+            /* (a managed CONST's immediate points at its container) */
+            bool mg = q->op == OP_MG_RCONST || q->op == OP_MG_ZCONST || q->op == OP_MG_CCONST;
+            if ((k == K_CONST && !mg) || k == K_BINK) {
+                uint64_t w[sizeof(Slot) / sizeof(uint64_t) + 1];
+                memset(w, 0, sizeof w); memcpy(w, &q->imm, sizeof q->imm);
+                for (size_t j = 0; j < sizeof w / sizeof w[0]; j++) TRH(w[j]);
+            } else if (k == K_POWI || k == K_AIDX || k == K_INC) TRH(q->imm.i);
+        }
+        TRH(p->nreg); TRH(p->arr_base); TRH(p->tile_base); TRH(p->result_reg);
+        TRH(p->result_type); TRH(p->ncse);
+        #undef TRH
+        fprintf(f, "--- OK n %zu nreg %d hash %016llx\n", p->n, p->nreg, (unsigned long long)h);
+        char* d = compiled_disassemble(p, arg_names);
+        if (d) { fputs(d, f); free(d); }
+    }
+    fclose(f);
+}
+
 CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_names,
                                    const CompileType* arg_types, size_t nargs,
                                    unsigned flags, long prec_bits) {
@@ -3475,6 +3522,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     nm_free(&c.map);
     if (!ok) {
         bail_record(&c);
+        compile_trace(NULL, body, arg_names, nargs, flags, prec_bits);
         ctx_free_inline(&c);
         for (int i = 0; i < c.nparts; i++) compile_partspec_free(c.parts[i]);
         free(c.parts);
@@ -3607,6 +3655,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     ctx_free_inline(&c);
 
     extract_par_loops(p);
+    compile_trace(p, body, arg_names, nargs, flags, prec_bits);
     return p;
 }
 
