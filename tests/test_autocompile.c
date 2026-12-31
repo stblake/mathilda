@@ -1140,6 +1140,19 @@ static void test_multi_iterator_table_compiled(void) {
     ac_run("Clear[acMr, acMn, i]");
 }
 
+/* A literal zero Table body in Compile is A_NEW's zeroed buffer itself (no
+ * store loop). */
+static void test_compiled_zero_table(void) {
+    Expr* e = parse_expression(
+        "{Compile[{{n, _Integer}}, Module[{v = Table[0., {n}]}, Do[v[[i]] = i 0.5, {i, n}]; v]][6] === 0.5 Range[6], "
+        "Compile[{{n, _Integer}}, Table[0, {i, n}, {j, 3}]][2] === {{0, 0, 0}, {0, 0, 0}}, "
+        "Compile[{{n, _Integer}}, Table[0., {n}]][3] === {0., 0., 0.}}");
+    Expr* r = evaluate(e);
+    char* s2 = expr_to_string_fullform(r);
+    ASSERT_MSG(strcmp(s2, "List[True, True, True]") == 0, "compiled zero Table: %s", s2);
+    free(s2); expr_free(r); expr_free(e);
+}
+
 /* A numloop loop stopped by a deadline leaves its variables part-way and ends
  * with the abort, as the interpreter (it bailed with nothing written, and the
  * interpreter's re-run aborted at once: s stayed 0). */
@@ -1215,6 +1228,7 @@ int main(void) {
     TEST(test_integer_table_bodies_compiled);
     TEST(test_complex_loop_state);
     TEST(test_multi_iterator_table_compiled);
+    TEST(test_compiled_zero_table);
 
     printf("All auto-compile tests passed!\n");
     return 0;

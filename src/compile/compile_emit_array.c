@@ -155,6 +155,18 @@ int emit_array(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
         int rout = alloc_arr(c);
         ins_f(c, OP_A_NEW, (uint16_t)rank, (uint32_t)rout, (uint32_t)base, (uint32_t)base, el);
 
+        /* Table[0., {n}] / Table[0, {i, n}, {j, m}]: A_NEW's buffer is zeroed
+         * (calloc), so a literal zero body of the element type is the answer
+         * already -- the store loop was ~4 VM instructions an element, half
+         * the cost of a zero-filled build followed by Part writes.  (-0. is
+         * not +0.: only a positive zero takes this.) */
+        if ((A[0]->type == EXPR_REAL && A[0]->data.real == 0.0 && !signbit(A[0]->data.real) && et == CT_REAL)
+            || (A[0]->type == EXPR_INTEGER && A[0]->data.integer == 0 && et == CT_INT)) {
+            c->temp_top = base - c->nlocals;
+            out->reg = rout; out->tmp = true; out->type = CT_ARRAY(et, rank); out->built = true;
+            return c->ok ? 1 : -1;
+        }
+
         int rflat = alloc_temp(c);
         ins(c, OP_CONST, (uint32_t)rflat, 0, 0, k0);
 
