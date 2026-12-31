@@ -18,6 +18,8 @@
 #include "../special_functions/dirichlet.h" /* dch_labels_real */
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <stdint.h>
 
 /* Defined below infer_apply, which they all use; declared here because the
  * inference branches for Nest/Fold/FixedPoint/NestWhile need them. */
@@ -218,7 +220,287 @@ bool list_literal_elem_type(Ctx* c, Expr* const* A, size_t na, CompileType* et) 
     return true;
 }
 
+/* ------------------------------------------------------------------ *
+ *  infer_type memo                                                    *
+ * ------------------------------------------------------------------ *
+ * infer_type is a recursive walk, and it is asked about the same node over and
+ * over: the emitter types each operand before lowering it, exact_ints_ok types
+ * every node and its arguments, and the CSE planner types every candidate.
+ * Unmemoised, each of those re-walked the whole subtree, so compiling a body of
+ * n nodes cost O(n * depth) -- quadratic for the long Plus/Times chains Nest,
+ * D and Series produce (3201 leaves: 0.26 s, against 2 ms here).
+ *
+ * The answer is a function of the node and of the INFERENCE STATE: the lexical
+ * scope (names, registers, types), the Slot frame of an inlined Function, the
+ * flags and the inlining / fusion / vector depths, the exact-quotient permits
+ * and the LinkedList guesses.  The state is serialised into a word string and
+ * interned, so a memo key is (node pointer, state id) and two lookups agree
+ * exactly when every input agrees.  Everything else infer_type touches is
+ * either constant for the compile (argument names and types, the symbol table)
+ * or a monotone cache whose content does not depend on who filled it (the
+ * inlined-call table).
+ *
+ * A result is stored only when computing it changed nothing outside the
+ * memo: c->ok stayed true, the state came back as it went in, and no counter
+ * of emitted code or owned side tables moved.  A replay therefore has exactly
+ * the effects the first computation had -- none.  The key node is HELD (one
+ * reference) until the compile ends, so a transient node built by a lowering
+ * and freed again cannot have its address recycled into a false hit; that is
+ * the discipline the inlined-call cache already follows.
+ *
+ * MATHILDA_COMPILE_MEMO_CHECK=1 recomputes every hit and aborts on a mismatch;
+ * MATHILDA_COMPILE_NO_MEMO=1 turns the memo off (for A/B comparison). */
+
+#define IM_NOT_WRITTEN ((CompileType)-0x7ff0)   /* `*out` left untouched */
+#define IM_STATE_MAX   512                      /* words; the state is bounded */
+
+typedef struct {
+    const Expr* node;     /* held; NULL = empty slot */
+    uint32_t    sid;      /* interned state id */
+    bool        r;        /* infer_type's return value */
+    CompileType t;        /* *out afterwards, or IM_NOT_WRITTEN */
+} IMSlot;
+
+struct InferMemo {
+    /* interned states: words[off[i] .. off[i] + len[i]) */
+    uint64_t* words; size_t nwords, capwords;
+    size_t*   st_off; uint32_t* st_len; uint64_t* st_hash;
+    uint32_t  nst, capst;
+    uint32_t* st_tab; uint32_t st_tabcap;     /* open addressing: state id + 1 */
+    /* (node, sid) -> result */
+    IMSlot*   tab; size_t cap, cnt;
+};
+
+/* The counters and flags a side effect of infer_type would move. */
+typedef struct {
+    size_t n; bool ok, uses_llist, pv_plain;
+    int nparts, nassocs, nnatives, nvsites, ncallees, nllrefs, ncfdeps;
+    int temp_top, maxreg, arr_top, arr_max, tile_top, tile_max, nlocals, ncse;
+    int mgd_top, nmgd_consts, nmgd_memo;
+    size_t cse_nocc;
+    const Expr* bail_node;
+    const char* ll_want_name; CompileType ll_want_elem;
+} IMEffects;
+
+static void im_effects(const Ctx* c, IMEffects* f) {
+    memset(f, 0, sizeof *f);
+    f->n = c->n; f->ok = c->ok; f->uses_llist = c->uses_llist; f->pv_plain = c->pv_plain;
+    f->nparts = c->nparts; f->nassocs = c->nassocs; f->nnatives = c->nnatives;
+    f->nvsites = c->nvsites; f->ncallees = c->ncallees; f->nllrefs = c->nllrefs;
+    f->ncfdeps = c->ncfdeps; f->temp_top = c->temp_top; f->maxreg = c->maxreg;
+    f->arr_top = c->arr_top; f->arr_max = c->arr_max; f->tile_top = c->tile_top;
+    f->tile_max = c->tile_max; f->nlocals = c->nlocals; f->ncse = c->ncse;
+    f->mgd_top = c->mgd_top; f->nmgd_consts = c->nmgd_consts; f->nmgd_memo = c->nmgd_memo;
+    f->cse_nocc = c->cse_nocc; f->bail_node = c->bail_node;
+    f->ll_want_name = c->ll_want_name; f->ll_want_elem = c->ll_want_elem;
+}
+
+static bool im_effects_eq(const IMEffects* a, const IMEffects* b) {
+    return a->n == b->n && a->ok == b->ok && a->uses_llist == b->uses_llist
+        && a->pv_plain == b->pv_plain && a->nparts == b->nparts && a->nassocs == b->nassocs
+        && a->nnatives == b->nnatives && a->nvsites == b->nvsites
+        && a->ncallees == b->ncallees && a->nllrefs == b->nllrefs && a->ncfdeps == b->ncfdeps
+        && a->temp_top == b->temp_top && a->maxreg == b->maxreg && a->arr_top == b->arr_top
+        && a->arr_max == b->arr_max && a->tile_top == b->tile_top && a->tile_max == b->tile_max
+        && a->nlocals == b->nlocals && a->ncse == b->ncse && a->mgd_top == b->mgd_top
+        && a->nmgd_consts == b->nmgd_consts && a->nmgd_memo == b->nmgd_memo
+        && a->cse_nocc == b->cse_nocc && a->bail_node == b->bail_node
+        && a->ll_want_name == b->ll_want_name && a->ll_want_elem == b->ll_want_elem;
+}
+
+/* Serialise every input of infer_type that can change during a compile. */
+static size_t im_state(const Ctx* c, uint64_t* w) {
+    size_t k = 0;
+    #define IMW(x) (w[k++] = (uint64_t)(x))
+    IMW(c->nscope);
+    for (int i = 0; i < c->nscope; i++) {
+        IMW((uintptr_t)c->scope[i].name);
+        IMW(((uint64_t)(uint32_t)c->scope[i].reg << 32) | (uint32_t)(int)c->scope[i].type);
+        IMW(c->scope[i].built);
+    }
+    IMW(c->nslot);
+    for (int i = 0; i < c->nslot; i++)
+        IMW(((uint64_t)(uint32_t)c->slot[i].reg << 32) | (uint32_t)(int)c->slot[i].type);
+    IMW(c->flags); IMW((int64_t)c->inlining); IMW((int64_t)c->fusing);
+    IMW(c->vector_mode); IMW(c->array_args); IMW((int64_t)c->inl_depth);
+    IMW((int64_t)c->prec_bits); IMW(c->allow_bigint);
+    IMW((int64_t)c->nexq);
+    for (int i = 0; i < c->nexq && i < 16; i++) IMW((uintptr_t)c->exq_allow[i]);
+    IMW((uintptr_t)c->ll_init_name); IMW((int64_t)c->nll_guess);
+    for (int i = 0; i < c->nll_guess && i < 8; i++) {
+        IMW((uintptr_t)c->ll_guess[i].name); IMW((int64_t)(int)c->ll_guess[i].elem);
+    }
+    IMW((uintptr_t)c->ll_want_name); IMW((int64_t)(int)c->ll_want_elem);
+    #undef IMW
+    return k;
+}
+
+static uint64_t im_hash_words(const uint64_t* w, size_t n) {
+    uint64_t h = 0x9E3779B97F4A7C15u ^ (uint64_t)n;
+    for (size_t i = 0; i < n; i++) {
+        h ^= w[i];
+        h *= 0xff51afd7ed558ccdu;
+        h ^= h >> 32;
+    }
+    h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53u;
+    return h ^ (h >> 33);
+}
+
+static uint64_t im_hash_key(const Expr* e, uint32_t sid) {
+    uint64_t h = (uint64_t)(uintptr_t)e ^ ((uint64_t)sid << 40) ^ ((uint64_t)sid >> 24);
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdu;
+    h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53u;
+    return h ^ (h >> 33);
+}
+
+/* Interned id of the current state, or UINT32_MAX when out of memory. */
+static uint32_t im_state_id(Ctx* c) {
+    struct InferMemo* m = c->imemo;
+    uint64_t w[IM_STATE_MAX];
+    size_t n = im_state(c, w);
+    uint64_t h = im_hash_words(w, n);
+    if (m->st_tabcap) {
+        uint32_t mask = m->st_tabcap - 1;
+        for (uint32_t i = (uint32_t)h & mask; m->st_tab[i]; i = (i + 1) & mask) {
+            uint32_t id = m->st_tab[i] - 1;
+            if (m->st_hash[id] == h && m->st_len[id] == n
+                && memcmp(m->words + m->st_off[id], w, n * sizeof *w) == 0) return id;
+        }
+    }
+    /* new state */
+    if (m->nwords + n > m->capwords) {
+        size_t nc = m->capwords ? 2 * m->capwords : 1024;
+        while (nc < m->nwords + n) nc *= 2;
+        uint64_t* nw = realloc(m->words, nc * sizeof *nw);
+        if (!nw) return UINT32_MAX;
+        m->words = nw; m->capwords = nc;
+    }
+    if (m->nst == m->capst) {
+        uint32_t nc = m->capst ? 2 * m->capst : 64;
+        size_t* no = realloc(m->st_off, nc * sizeof *no);
+        if (!no) return UINT32_MAX;
+        m->st_off = no;
+        uint32_t* nl = realloc(m->st_len, nc * sizeof *nl);
+        if (!nl) return UINT32_MAX;
+        m->st_len = nl;
+        uint64_t* nh = realloc(m->st_hash, nc * sizeof *nh);
+        if (!nh) return UINT32_MAX;
+        m->st_hash = nh;
+        m->capst = nc;
+    }
+    if (2 * (m->nst + 1) > m->st_tabcap) {          /* keep the table half empty */
+        uint32_t nc = m->st_tabcap ? 2 * m->st_tabcap : 128;
+        uint32_t* nt = calloc(nc, sizeof *nt);
+        if (!nt) return UINT32_MAX;
+        for (uint32_t id = 0; id < m->nst; id++) {
+            uint32_t i = (uint32_t)m->st_hash[id] & (nc - 1);
+            while (nt[i]) i = (i + 1) & (nc - 1);
+            nt[i] = id + 1;
+        }
+        free(m->st_tab); m->st_tab = nt; m->st_tabcap = nc;
+    }
+    uint32_t id = m->nst++;
+    memcpy(m->words + m->nwords, w, n * sizeof *w);
+    m->st_off[id] = m->nwords; m->st_len[id] = (uint32_t)n; m->st_hash[id] = h;
+    m->nwords += n;
+    uint32_t mask = m->st_tabcap - 1, i = (uint32_t)h & mask;
+    while (m->st_tab[i]) i = (i + 1) & mask;
+    m->st_tab[i] = id + 1;
+    return id;
+}
+
+static IMSlot* im_find(struct InferMemo* m, const Expr* e, uint32_t sid) {
+    if (!m->cap) return NULL;
+    size_t mask = m->cap - 1;
+    for (size_t i = (size_t)im_hash_key(e, sid) & mask; m->tab[i].node; i = (i + 1) & mask)
+        if (m->tab[i].node == e && m->tab[i].sid == sid) return &m->tab[i];
+    return NULL;
+}
+
+static void im_put(struct InferMemo* m, const Expr* e, uint32_t sid, bool r, CompileType t) {
+    if (2 * (m->cnt + 1) > m->cap) {
+        size_t nc = m->cap ? 2 * m->cap : 256;
+        IMSlot* nt = calloc(nc, sizeof *nt);
+        if (!nt) return;                          /* no memo is still correct */
+        for (size_t j = 0; j < m->cap; j++) {
+            if (!m->tab[j].node) continue;
+            size_t i = (size_t)im_hash_key(m->tab[j].node, m->tab[j].sid) & (nc - 1);
+            while (nt[i].node) i = (i + 1) & (nc - 1);
+            nt[i] = m->tab[j];
+        }
+        free(m->tab); m->tab = nt; m->cap = nc;
+    }
+    size_t mask = m->cap - 1, i = (size_t)im_hash_key(e, sid) & mask;
+    while (m->tab[i].node) i = (i + 1) & mask;
+    m->tab[i].node = expr_copy((Expr*)e);         /* held: see above */
+    m->tab[i].sid = sid; m->tab[i].r = r; m->tab[i].t = t;
+    m->cnt++;
+}
+
+void infer_memo_free(Ctx* c) {
+    struct InferMemo* m = c->imemo;
+    if (!m) return;
+    for (size_t j = 0; j < m->cap; j++)
+        if (m->tab[j].node) expr_free((Expr*)m->tab[j].node);
+    free(m->tab); free(m->words); free(m->st_off); free(m->st_len);
+    free(m->st_hash); free(m->st_tab); free(m);
+    c->imemo = NULL;
+}
+
+/* 0 = unread, 1 = off, 2 = on */
+static int im_env_flag(int* cache, const char* name) {
+    if (!*cache) { const char* v = getenv(name); *cache = (v && *v && *v != '0') ? 2 : 1; }
+    return *cache == 2;
+}
+
+static bool infer_type_core(Ctx* c, const Expr* e, CompileType* out);
+
 bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
+    static int env_off = 0, env_check = 0;
+    /* Leaves are O(1) to type; only calls are worth a slot.  Nothing is
+     * recorded on a failing compile (c->ok false): its answers are moot. */
+    if (!e || e->type != EXPR_FUNCTION || !c->ok || im_env_flag(&env_off, "MATHILDA_COMPILE_NO_MEMO"))
+        return infer_type_core(c, e, out);
+    if (!c->imemo) {
+        c->imemo = calloc(1, sizeof *c->imemo);
+        if (!c->imemo) return infer_type_core(c, e, out);
+    }
+    uint32_t sid = im_state_id(c);
+    if (sid == UINT32_MAX) return infer_type_core(c, e, out);
+    IMSlot* hit = im_find(c->imemo, e, sid);
+    if (hit) {
+        bool r = hit->r; CompileType t = hit->t;
+        if (im_env_flag(&env_check, "MATHILDA_COMPILE_MEMO_CHECK")) {
+            IMEffects pre, post;
+            im_effects(c, &pre);
+            CompileType t2 = IM_NOT_WRITTEN;
+            bool r2 = infer_type_core(c, e, &t2);
+            im_effects(c, &post);
+            if (r2 != r || t2 != t || !im_effects_eq(&pre, &post) || im_state_id(c) != sid) {
+                fprintf(stderr, "compile memo check failed: memo (%d, %d) recomputed (%d, %d)\n",
+                        (int)r, (int)t, (int)r2, (int)t2);
+                abort();
+            }
+        }
+        if (t != IM_NOT_WRITTEN) *out = t;
+        return r;
+    }
+    IMEffects pre, post;
+    im_effects(c, &pre);
+    CompileType t = IM_NOT_WRITTEN;
+    bool r = infer_type_core(c, e, &t);
+    im_effects(c, &post);
+    /* c->imemo may have been created by a nested call only if it was NULL --
+     * it was not; it is never freed mid-compile. */
+    if (im_effects_eq(&pre, &post) && im_state_id(c) == sid)
+        im_put(c->imemo, e, sid, r, t);
+    if (t != IM_NOT_WRITTEN) *out = t;
+    return r;
+}
+
+/* The inference itself.  Recursive calls go through infer_type, so every
+ * subtree is memoised on the way. */
+static bool infer_type_core(Ctx* c, const Expr* e, CompileType* out) {
     if (!e) return false;
     Slot imm; CompileType lt;
     if (literal(e, &imm, &lt)) { *out = lt; return true; }

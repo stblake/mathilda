@@ -411,6 +411,7 @@ static const Expr* inline_user_call(Ctx* c, const Expr* e) {
 const Expr* compile_inline_user_call(Ctx* c, const Expr* e) { return inline_user_call(c, e); }
 
 static void ctx_free_inline(Ctx* c) {
+    infer_memo_free(c);
     for (int i = 0; i < c->ninl; i++) { expr_free(c->inl_val[i]); expr_free((Expr*)c->inl_key[i]); }
     free((void*)c->inl_key); free(c->inl_val);
     c->inl_key = NULL; c->inl_val = NULL; c->ninl = c->inl_cap = 0;
@@ -3046,25 +3047,83 @@ static bool cse_head_is_pure(const char* h) {
     return true;
 }
 
-/* Every free symbol an argument, every head pure.  Also counts nodes. */
-static bool cse_eligible(Ctx* c, const Expr* e, int* nodes) {
+/* Per-node facts of the planner's scan, memoised for one cse_plan.
+ *
+ * cse_scan asks, at EVERY node, whether the subtree there is eligible (and how
+ * big it is) and, under a conditional, whether it can fault.  Each question is
+ * a walk of the whole subtree, so asking it afresh at every node cost
+ * O(n * depth): a quarter of the compile time of a long Plus/Times chain.  Both
+ * answers are functions of the node alone (the argument names are fixed and
+ * the scan runs at the top-level inference state), so each is computed once,
+ * bottom-up, and looked up by pointer afterwards.  Keys are nodes of the body,
+ * which outlives the plan. */
+typedef struct {
+    const Expr* node;      /* NULL = empty slot */
+    int         nodes;     /* subtree size, when eligible */
+    signed char elig;      /* -1 unknown, else cse_eligible's answer */
+    signed char fault;     /* -1 unknown, else cse_may_fault's answer */
+} CseInfo;
+typedef struct { CseInfo* tab; size_t cap, cnt; } CseMemo;
+
+static size_t cse_ptr_hash(const Expr* e) {
+    uint64_t h = (uint64_t)(uintptr_t)e;
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdu;
+    h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53u;
+    return (size_t)(h ^ (h >> 33));
+}
+
+/* The slot for `e`, created (both facts unknown) if absent; NULL when out of
+ * memory, which the callers treat as "compute without the memo".  The pointer
+ * is valid until the next cse_info call. */
+static CseInfo* cse_info(CseMemo* m, const Expr* e) {
+    if (2 * (m->cnt + 1) > m->cap) {
+        size_t nc = m->cap ? 2 * m->cap : 256;
+        CseInfo* nt = calloc(nc, sizeof *nt);
+        if (!nt) return NULL;
+        for (size_t j = 0; j < m->cap; j++) {
+            if (!m->tab[j].node) continue;
+            size_t i = cse_ptr_hash(m->tab[j].node) & (nc - 1);
+            while (nt[i].node) i = (i + 1) & (nc - 1);
+            nt[i] = m->tab[j];
+        }
+        free(m->tab); m->tab = nt; m->cap = nc;
+    }
+    size_t mask = m->cap - 1, i = cse_ptr_hash(e) & mask;
+    for (; m->tab[i].node; i = (i + 1) & mask)
+        if (m->tab[i].node == e) return &m->tab[i];
+    m->tab[i].node = e; m->tab[i].nodes = 0; m->tab[i].elig = -1; m->tab[i].fault = -1;
+    m->cnt++;
+    return &m->tab[i];
+}
+
+/* Every free symbol an argument, every head pure, and at most CSE_MAX_NODES
+ * nodes; *nodes is the subtree size when eligible.  (The walk this replaces
+ * stopped counting at the cap; the answer is the same.) */
+static bool cse_eligible(Ctx* c, CseMemo* m, const Expr* e, int* nodes) {
     if (!e) return false;
-    (*nodes)++;
-    if (*nodes > CSE_MAX_NODES) return false;
     Slot imm; CompileType lt;
-    if (literal(e, &imm, &lt)) return true;
+    if (literal(e, &imm, &lt)) { *nodes = 1; return true; }
     if (e->type == EXPR_SYMBOL) {
         const char* nm = e->data.symbol.name;
+        *nodes = 1;
         if (nm_get(&c->map, nm) >= 0) return true;          /* an argument */
         double cv;
         if (nm == SYM_I || named_const(nm, &cv)) return true;
         return false;                    /* loop var, local, or free symbol */
     }
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
-    if (!cse_head_is_pure(e->data.function.head->data.symbol.name)) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!cse_eligible(c, e->data.function.args[i], nodes)) return false;
-    return true;
+    CseInfo* f = cse_info(m, e);
+    if (f && f->elig >= 0) { *nodes = f->nodes; return f->elig != 0; }
+    bool ok = cse_head_is_pure(e->data.function.head->data.symbol.name);
+    int total = 1;
+    for (size_t i = 0; ok && i < e->data.function.arg_count; i++) {
+        int k = 0;
+        if (!cse_eligible(c, m, e->data.function.args[i], &k)) ok = false;
+        else if ((total += k) > CSE_MAX_NODES) ok = false;
+    }
+    if ((f = cse_info(m, e)) != NULL) { f->elig = ok; f->nodes = ok ? total : 0; }
+    *nodes = total;
+    return ok;
 }
 
 typedef struct { const Expr* rep; uint64_t hash; int nodes; int count; int slot; } CseCand;
@@ -3085,17 +3144,21 @@ static bool cse_arg_conditional(const char* h, size_t i) {
  * overflow-checked, Quotient/Mod fail on a zero divisor, Power on 0^-n, Part on
  * a bad index.  Real and complex arithmetic never faults: a non-finite value
  * in a register nobody reads is harmless. */
-static bool cse_may_fault(Ctx* c, const Expr* e) {
+static bool cse_may_fault(Ctx* c, CseMemo* m, const Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
+    CseInfo* f = cse_info(m, e);
+    if (f && f->fault >= 0) return f->fault != 0;
+    bool r = false;
     if (e->data.function.head->type == EXPR_SYMBOL) {
         const char* h = e->data.function.head->data.symbol.name;
-        if (h == SYM_Quotient || h == SYM_Mod || h == SYM_Part || h == SYM_Power) return true;
+        if (h == SYM_Quotient || h == SYM_Mod || h == SYM_Part || h == SYM_Power) r = true;
     }
     CompileType t;
-    if (infer_type(c, e, &t) && t == CT_INT) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (cse_may_fault(c, e->data.function.args[i])) return true;
-    return false;
+    if (!r && infer_type(c, e, &t) && t == CT_INT) r = true;
+    for (size_t i = 0; !r && i < e->data.function.arg_count; i++)
+        if (cse_may_fault(c, m, e->data.function.args[i])) r = true;
+    if ((f = cse_info(m, e)) != NULL) f->fault = r;
+    return r;
 }
 
 /* Collect eligible subtrees, count structural duplicates, and record where each
@@ -3106,11 +3169,11 @@ static bool cse_may_fault(Ctx* c, const Expr* e) {
  * FAULT is not hoisted: computed at entry, If[n != 0, Quotient[10, n] + ...]
  * failed at n = 0 on a branch that never runs, and the whole call went back to
  * the interpreter (review P1.8b). */
-static void cse_scan(Ctx* c, const Expr* e, CseCand* cand, int* ncand, bool cond) {
+static void cse_scan(Ctx* c, CseMemo* m, const Expr* e, CseCand* cand, int* ncand, bool cond) {
     if (!e || e->type != EXPR_FUNCTION) return;
     int nodes = 0;
-    if (e->data.function.head->type == EXPR_SYMBOL && cse_eligible(c, e, &nodes) && nodes >= 3
-        && !(cond && cse_may_fault(c, e))) {
+    if (e->data.function.head->type == EXPR_SYMBOL && cse_eligible(c, m, e, &nodes) && nodes >= 3
+        && !(cond && cse_may_fault(c, m, e))) {
         CompileType t;
         if (infer_type(c, e, &t) && (int)t >= 0 && !CT_IS_HANDLE(t)) {
             uint64_t h = expr_hash(e);
@@ -3135,7 +3198,7 @@ static void cse_scan(Ctx* c, const Expr* e, CseCand* cand, int* ncand, bool cond
     const char* h = e->data.function.head->type == EXPR_SYMBOL
                   ? e->data.function.head->data.symbol.name : NULL;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        cse_scan(c, e->data.function.args[i], cand, ncand,
+        cse_scan(c, m, e->data.function.args[i], cand, ncand,
                  cond || (h && cse_arg_conditional(h, i)));
 }
 
@@ -3152,7 +3215,9 @@ int cse_lookup(const Ctx* c, const Expr* e) {
 static void cse_plan(Ctx* c, const Expr* body) {
     CseCand cand[CSE_MAX * 4];
     int ncand = 0;
-    cse_scan(c, body, cand, &ncand, false);
+    CseMemo memo = { NULL, 0, 0 };
+    cse_scan(c, &memo, body, cand, &ncand, false);
+    free(memo.tab);
     if (!ncand) { c->cse_nocc = 0; return; }
 
     int chosen[CSE_MAX], nchosen = 0;

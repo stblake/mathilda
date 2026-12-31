@@ -199,7 +199,7 @@ instruction count, dominates the scalar VM, which is Phase 3.  The VM-entry
 flag check costs ~5 ns per compiled call on x86.
 
 Not done in Phase 2: `While` rotation (B2b, needs instruction duplication in
-`pass_rebuild`), `infer_type` memoisation (B5).  Not fixed: the JIT ignores
+`pass_rebuild`), `infer_type` memoisation (B5; done in vNEXT, compile time now linear in the body).  Not fixed: the JIT ignores
 user rules attached to built-ins (`Unprotect[Plus]; Plus[5, 1] = ...`).
 
 **Efficiency findings (the Phase 5 backlog, measured ns/element; auto vs an

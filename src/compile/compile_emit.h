@@ -209,7 +209,15 @@ typedef struct {
      * exq_permit). */
     const Expr*  exq_allow[16];
     int          nexq;
+    /* infer_type memo (compile_infer.c): (node, inference state) -> result.
+     * Without it every emit / exact_ints_ok / cse_scan call re-walked the
+     * whole subtree, so compile time was quadratic in the body.  Freed by
+     * infer_memo_free at the end of the compile. */
+    struct InferMemo* imemo;
 } Ctx;
+
+/* Release the infer_type memo and the node references it holds. */
+void infer_memo_free(Ctx* c);
 
 /* The body a call of a user definition or pure function inlines to under
  * COMPILE_FOLD_GLOBALS (compile.c), borrowed from the Ctx; NULL otherwise. */

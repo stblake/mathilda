@@ -47,6 +47,21 @@ static void ac_report_bail(const Expr* body) {
     free(full);
 }
 
+/* The same diagnostic for a GATE decline, before any compile was tried (the
+ * coverage sweep of round 3 found a third of the refused bodies printed
+ * nothing, so MATHILDA_COMPILE_DIAG could not serve as a coverage detector). */
+static void ac_report_decline(const Expr* body, const char* reason) {
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char* s = getenv("MATHILDA_COMPILE_DIAG");
+        enabled = (s && *s && *s != '0') ? 1 : 0;
+    }
+    if (!enabled) return;
+    char* full = expr_to_string((Expr*)body);
+    fprintf(stderr, "[compile] interpreting: %s\n           declined: %s\n", full ? full : "?", reason);
+    free(full);
+}
+
 #define AC_MAX_GARR 8        /* global arrays a body may read (hidden arguments) */
 
 struct AutoCompiled {
@@ -825,7 +840,11 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
     size_t nt = 0;
     bool bad = false;
     loop_targets(loop, tg, &nt, &bad, 0);
-    if (bad || nt == 0) return NULL;
+    if (bad) {
+        ac_report_decline(loop, "a target is not a machine number, array or Complex (or is not a symbol), or the loop uses AppendTo / SetDelayed / Unset");
+        return NULL;
+    }
+    if (nt == 0) return NULL;
     if (lh == SYM_Do)                              /* Do's iterators are its own */
         for (size_t k = 1; k < lna; k++) {
             const Expr* sp = loop->data.function.args[k];
@@ -842,20 +861,27 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
     const Expr* val[AC_LOOP_MAX_G];
     for (size_t i = 0; i < nt; i++) {
         SymbolDef* d = symtab_lookup(tg[i]);
-        if (d && (d->attributes || d->down_values || d->builtin_func)) return NULL;
+        if (d && (d->attributes || d->down_values || d->builtin_func)) {
+            ac_report_decline(loop, "a target has attributes, DownValues or a builtin definition");
+            return NULL;
+        }
         const Expr* v = NULL;
         if (d) for (Rule* r = d->own_values; r; r = r->next) {
             if (r->pattern && r->pattern->type == EXPR_SYMBOL && r->pattern->data.symbol.name == tg[i]
                 && !r->next) v = r->replacement;
-            else return NULL;
+            else { ac_report_decline(loop, "a target has a conditional or several OwnValues"); return NULL; }
         }
         val[i] = v;
         if (v) {
             if (v->type == EXPR_INTEGER) ty[i] = CT_INT;
             else if (v->type == EXPR_REAL) ty[i] = CT_REAL;
             else if (ac_machine_complex(v, NULL)) ty[i] = CT_COMPLEX;   /* z = z^2 + c */
-            else if (!ac_global_array(tg[i], &ty[i])) return NULL;
+            else if (!ac_global_array(tg[i], &ty[i])) {
+                ac_report_decline(loop, "a target's value is not a machine number, Complex or machine array");
+                return NULL;
+            }
         } else if (!(lh == SYM_For && for_init_assigns(loop->data.function.args[0], tg[i]))) {
+            ac_report_decline(loop, "a target has no value before the loop");
             return NULL;
         } else ty[i] = (CompileType)-1;
     }

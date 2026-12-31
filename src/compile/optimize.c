@@ -292,7 +292,13 @@ static bool liveness(Opt* o) {
 /* ------------------------------------------------------------------ *
  *  Pass 1: value numbering (fold / CSE / copy propagation)            *
  * ------------------------------------------------------------------ */
-typedef struct { unsigned op; uint32_t a, b; Slot imm; uint32_t dst; bool valid; } VNEntry;
+/* A value-numbering entry: the computation `op(a, b, imm)` is available in
+ * register `dst`.  `a` / `b` are 0 when the opcode does not read them. */
+typedef struct {
+    unsigned op; uint32_t a, b; Slot imm; uint32_t dst; bool valid;
+    uint32_t next;          /* next entry in the same hash bucket, or VN_NIL */
+} VNEntry;
+#define VN_NIL UINT32_MAX
 
 /* The immediate form of a binary opcode, or 0 if it has none.
  *
@@ -427,36 +433,106 @@ static bool fold_op(unsigned op, Slot a, Slot b, Slot imm, Slot* out) {
     return true;
 }
 
+/* Hash of the fields value numbering compares: op, the operands the opcode
+ * reads, and the part of the immediate imm_eq looks at.  Two entries imm_eq
+ * calls equal hash equal. */
+static uint64_t vn_hash(unsigned op, uint32_t a, uint32_t b, Slot imm) {
+    uint64_t h = (uint64_t)op * 0x9E3779B97F4A7C15u;
+    h = (h ^ a) * 0xff51afd7ed558ccdu;
+    h = (h ^ b) * 0xc4ceb9fe1a85ec53u;
+    uint64_t w[(sizeof(Slot) + 7) / 8];
+    size_t nw = 0;
+    switch (compile_op_kind[op]) {
+        case K_BINK:
+        case K_CONST: memset(w, 0, sizeof w); memcpy(w, &imm, sizeof imm); nw = sizeof w / 8; break;
+        case K_POWI:
+        case K_AIDX:
+        case K_INC:   w[0] = (uint64_t)imm.i; nw = 1; break;
+        case K_KERN1:
+        case K_KERN2: w[0] = (uint64_t)(uintptr_t)imm.p; nw = 1; break;
+        default:      break;
+    }
+    for (size_t i = 0; i < nw; i++) h = (h ^ w[i]) * 0xff51afd7ed558ccdu;
+    /* full avalanche: the bucket is taken from the LOW bits, and a small
+     * integer constant (2., 3., ...) differs only in its high bits */
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdu;
+    h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53u;
+    return h ^ (h >> 33);
+}
+
+/* Value numbering, per basic block.  Linear in the block: the entries live in a
+ * hash keyed on (op, operands, immediate), and every register keeps a list of
+ * the entries that NAME it (as dst, a or b), so a write kills exactly those
+ * entries instead of scanning the table.  Register renaming gives nearly every
+ * temporary its own register, so entries are almost never killed and the old
+ * linear table grew with the block: search and kill were O(n) per instruction
+ * (97% of the compile time of a 4797-leaf sum).  The decisions are unchanged:
+ * at most one live entry ever has a given key (an instruction whose key is
+ * already present takes the CSE branch and adds none), so a hash hit finds the
+ * same entry the first-match scan did.
+ *
+ * The constant / alias tables are reset at every block start and opaque array
+ * op; a reset now undoes only the registers touched since the last one, rather
+ * than sweeping all nreg -- which made a body of many small blocks quadratic. */
 static bool pass_vn(Opt* o, bool* progress) {
     int nreg = o->nreg;
+    size_t n = o->n ? o->n : 1;
     unsigned char* kk = calloc((size_t)nreg, 1);      /* register holds a constant */
     Slot*  kv  = calloc((size_t)nreg, sizeof(Slot));
     uint32_t* alias = malloc((size_t)nreg * sizeof(uint32_t));
     /* aliased[d]: some other register's alias points at d, so a write to d
-     * must reset those aliases.  Without it every write scanned all nreg
-     * aliases -- O(n * nreg), most of the 1.5 ms an 800-instruction body (the
-     * derivative of a 20-factor product) took to compile. */
+     * must reset those aliases. */
     unsigned char* aliased = calloc((size_t)nreg, 1);
-    VNEntry* vn = calloc(o->n ? o->n : 1, sizeof(VNEntry));
-    if (!kk || !kv || !alias || !aliased || !vn) {
-        free(kk); free(kv); free(alias); free(aliased); free(vn); return false;
+    /* Registers whose kk / alias / aliased entry may differ from the reset
+     * state, each listed once (intouch). */
+    uint32_t* touched = malloc((size_t)(nreg ? nreg : 1) * sizeof(uint32_t));
+    unsigned char* intouch = calloc((size_t)nreg, 1);
+    VNEntry* vn = calloc(n, sizeof(VNEntry));
+    /* hash buckets and per-register entry lists, both stamped with the reset
+     * generation so a reset costs O(1) */
+    size_t nb = 16;
+    while (nb < 2 * n) nb *= 2;
+    uint32_t* bhead = malloc(nb * sizeof(uint32_t));
+    uint32_t* bgen  = calloc(nb, sizeof(uint32_t));
+    uint32_t* rhead = malloc((size_t)(nreg ? nreg : 1) * sizeof(uint32_t));
+    uint32_t* rgen  = calloc((size_t)(nreg ? nreg : 1), sizeof(uint32_t));
+    struct VNLink { uint32_t entry, next; }* links = malloc(3 * n * sizeof *links);
+    if (!kk || !kv || !alias || !aliased || !touched || !intouch || !vn
+        || !bhead || !bgen || !rhead || !rgen || !links) {
+        free(kk); free(kv); free(alias); free(aliased); free(touched); free(intouch);
+        free(vn); free(bhead); free(bgen); free(rhead); free(rgen); free(links);
+        return false;
     }
+    for (int r = 0; r < nreg; r++) alias[r] = (uint32_t)r;
+    size_t ntouched = 0;
+    uint32_t gen = 1;           /* 0 is the calloc'd "never stamped" value */
+    size_t nvn = 0, nlinks = 0;
+
+    #define VN_TOUCH(r) do { if (!intouch[r]) { intouch[r] = 1; touched[ntouched++] = (uint32_t)(r); } } while (0)
+    #define VN_RESET() do {                                                    \
+        for (size_t t_ = 0; t_ < ntouched; t_++) {                             \
+            uint32_t r_ = touched[t_];                                         \
+            kk[r_] = 0; aliased[r_] = 0; alias[r_] = r_; intouch[r_] = 0;      \
+        }                                                                      \
+        ntouched = 0; nvn = 0; nlinks = 0; gen++;                              \
+    } while (0)
+    #define VN_LINK(r, ent) do {                                               \
+        if ((int)(r) < nreg) {                                                 \
+            if (rgen[r] != gen) { rgen[r] = gen; rhead[r] = VN_NIL; }          \
+            links[nlinks].entry = (ent); links[nlinks].next = rhead[r];        \
+            rhead[r] = (uint32_t)nlinks++;                                     \
+        }                                                                      \
+    } while (0)
 
     for (size_t b = 0; b < o->nblk; b++) {
-        memset(kk, 0, (size_t)nreg);
-        memset(aliased, 0, (size_t)nreg);
-        for (int r = 0; r < nreg; r++) alias[r] = (uint32_t)r;
-        size_t nvn = 0;
+        VN_RESET();
 
         for (size_t i = o->blk_start[b]; i < o->blk_end[b]; i++) {
             Instr* c = &o->code[i];
             OpDesc s = op_desc(c->op);
             if (compile_op_kind[c->op] == K_ARR
                 || compile_op_kind[c->op] == K_ARANGE) {    /* opaque: reset state */
-                memset(kk, 0, (size_t)nreg);
-                memset(aliased, 0, (size_t)nreg);
-                for (int r = 0; r < nreg; r++) alias[r] = (uint32_t)r;
-                nvn = 0;
+                VN_RESET();
                 continue;
             }
 
@@ -507,6 +583,7 @@ static bool pass_vn(Opt* o, bool* progress) {
             }
 
             bool want_entry = false;
+            uint64_t key = 0;
             /* common-subexpression elimination.  A redundant computation is
              * rewritten to a MOVE from the register that already holds the
              * value — never deleted outright, so the destination is still
@@ -519,7 +596,9 @@ static bool pass_vn(Opt* o, bool* progress) {
                 && compile_op_kind[c->op] != K_NARY
                 && compile_op_kind[c->op] != K_NARYV) {
                 bool found = false;
-                for (size_t v = 0; v < nvn; v++) {
+                key = vn_hash(c->op, s.ra ? c->a : 0, s.rb ? c->b : 0, c->imm);
+                size_t bk = (size_t)key & (nb - 1);
+                for (uint32_t v = bgen[bk] == gen ? bhead[bk] : VN_NIL; v != VN_NIL; v = vn[v].next) {
                     VNEntry* e = &vn[v];
                     if (!e->valid || e->op != c->op) continue;
                     if (s.ra && e->a != c->a) continue;
@@ -539,19 +618,17 @@ static bool pass_vn(Opt* o, bool* progress) {
             /* record the write, and invalidate everything it kills */
             if (s.wd && (int)c->dst < nreg) {
                 uint32_t d = c->dst;
-                /* Drop the entries the write kills, compacting the table as it
-                 * goes: an invalid entry can never match again, and keeping
-                 * them made both this scan and the CSE search above grow with
-                 * every instruction of the block (O(n^2) per block). */
-                size_t keep = 0;
-                for (size_t v = 0; v < nvn; v++) {
-                    if (!vn[v].valid || vn[v].dst == d || vn[v].a == d || vn[v].b == d)
-                        continue;
-                    vn[keep++] = vn[v];
+                /* Kill every entry that names d -- as its destination or as an
+                 * operand -- through d's list. */
+                if (rgen[d] == gen) {
+                    for (uint32_t l = rhead[d]; l != VN_NIL; l = links[l].next)
+                        vn[links[l].entry].valid = false;
+                    rhead[d] = VN_NIL;
                 }
-                nvn = keep;
                 if (aliased[d]) {
-                    for (int r = 0; r < nreg; r++) if (alias[r] == d) alias[r] = (uint32_t)r;
+                    /* only a touched register can have an alias */
+                    for (size_t t = 0; t < ntouched; t++)
+                        if (alias[touched[t]] == d) alias[touched[t]] = touched[t];
                     aliased[d] = 0;
                 }
                 /* And d's OWN alias.  Without this, `MOVE d <- a` followed by any
@@ -563,10 +640,11 @@ static bool pass_vn(Opt* o, bool* progress) {
                 alias[d] = d;
                 kk[d] = 0;
                 if (compile_op_kind[c->op] == K_CONST && (int)d < o->arr_base) {
-                    kk[d] = 1; kv[d] = c->imm;
+                    kk[d] = 1; kv[d] = c->imm; VN_TOUCH(d);
                 } else if (compile_op_kind[c->op] == K_MOVE && (int)c->a < nreg) {
                     alias[d] = c->a;                     /* d is now a copy of a */
-                    if (c->a != d) aliased[c->a] = 1;
+                    VN_TOUCH(d);
+                    if (c->a != d) { aliased[c->a] = 1; VN_TOUCH(c->a); }
                     if (kk[c->a]) { kk[d] = 1; kv[d] = kv[c->a]; }
                 }
                 /* The value just computed is available in d -- recorded AFTER
@@ -576,14 +654,27 @@ static bool pass_vn(Opt* o, bool* progress) {
                  * d = op(d, ...): the key names the old d. */
                 if (want_entry && nvn < o->n
                     && !(s.ra && c->a == d) && !(s.rb && !s.jump && c->b == d)) {
-                    VNEntry* e = &vn[nvn++];
+                    uint32_t id = (uint32_t)nvn++;
+                    VNEntry* e = &vn[id];
                     e->op = c->op; e->a = s.ra ? c->a : 0; e->b = s.rb ? c->b : 0;
                     e->imm = c->imm; e->dst = d; e->valid = true;
+                    size_t bk = (size_t)key & (nb - 1);
+                    if (bgen[bk] != gen) { bgen[bk] = gen; bhead[bk] = VN_NIL; }
+                    e->next = bhead[bk]; bhead[bk] = id;
+                    /* the stored fields, exactly as the kill test reads them
+                     * (an unread operand is stored as register 0) */
+                    VN_LINK(e->dst, id);
+                    VN_LINK(e->a, id);
+                    VN_LINK(e->b, id);
                 }
             }
         }
     }
-    free(kk); free(kv); free(alias); free(aliased); free(vn);
+    #undef VN_TOUCH
+    #undef VN_RESET
+    #undef VN_LINK
+    free(kk); free(kv); free(alias); free(aliased); free(touched); free(intouch);
+    free(vn); free(bhead); free(bgen); free(rhead); free(rgen); free(links);
     return true;
 }
 
@@ -1090,7 +1181,14 @@ static bool pass_retarget(Opt* o, bool* progress) {
     const int S = o->arr_base;
     int* ndef = calloc((size_t)S, sizeof(int));
     int* nuse = calloc((size_t)S, sizeof(int));
-    if (!ndef || !nuse) { free(ndef); free(nuse); return false; }
+    /* is_target[j]: some branch jumps to j.  Counted once up front -- this
+     * pass rewrites only destinations and turns MOVEs into NOPs, so the jumps
+     * never change -- instead of rescanning the program per candidate. */
+    unsigned char* is_target = calloc(o->n + 1, 1);
+    if (!ndef || !nuse || !is_target) { free(ndef); free(nuse); free(is_target); return false; }
+    for (size_t j = 0; j < o->n; j++)
+        if (kind_branches(compile_op_kind[o->code[j].op]) && o->code[j].b <= o->n)
+            is_target[o->code[j].b] = 1;
     for (size_t i = 0; i < o->n; i++) {
         const Instr* c = &o->code[i];
         OpDesc s = op_desc(c->op);
@@ -1120,16 +1218,13 @@ static bool pass_retarget(Opt* o, bool* progress) {
         if (t >= S || v >= S || t == v) continue;
         if (ndef[t] != 1 || nuse[t] != 1) continue;
         /* a jump INTO the MOVE would arrive without the op */
-        bool target = false;
-        for (size_t j = 0; j < o->n && !target; j++)
-            if (kind_branches(compile_op_kind[o->code[j].op]) && o->code[j].b == i + 1) target = true;
-        if (target) continue;
+        if (is_target[i + 1]) continue;
         c->dst = (uint32_t)v;
         m->op = OP_NOP;
         ndef[t] = 0; nuse[t] = 0;
         *progress = true;
     }
-    free(ndef); free(nuse);
+    free(ndef); free(nuse); free(is_target);
     return true;
 }
 
@@ -1214,31 +1309,51 @@ static bool pass_compact(Opt* o, const unsigned char* pin, int npin, int* result
     #define RR_MARK(r, p) do { if (RR_MOVABLE(r)) { if ((p) < lo[r]) lo[r] = (p); if ((p) > hi[r]) hi[r] = (p); } } while (0)
     for (int r = 0; r < S; r++) { lo[r] = INT32_MAX; hi[r] = -1; phys[r] = -1; }
 
+    /* Each register's interval is [lo, hi] over the points 2i (before
+     * instruction i) and 2i+1 (after it) at which it is live or written.  Only
+     * the extremes matter, and within a block a register is live over unbroken
+     * runs of points, so it is enough to mark where each run STARTS and ENDS
+     * in the backward walk -- rather than marking every live register at every
+     * point, which made this pass O(n * live) (O(n^2) for a long body).
+     * seg_hi[r] is the first (highest) point of r's current run. */
+    int* seg_hi = malloc((size_t)(o->nreg ? o->nreg : 1) * sizeof(int));
+    if (!seg_hi) { free(lo); free(hi); free(phys); free(live); return false; }
+    #define RR_OPEN(r, p) do { if (!bs_get(live, (r))) { bs_set(live, (r)); seg_hi[r] = (p); } } while (0)
+    #define RR_CLOSE(r, p) do { RR_MARK((r), seg_hi[r]); RR_MARK((r), (p)); } while (0)
     for (size_t b = 0; b < o->nblk; b++) {
+        size_t last = o->blk_end[b] - 1;
         memcpy(live, o->live_out + b * o->nw, o->nw * sizeof(uint64_t));
+        for (size_t w = 0; w < o->nw; w++)                     /* runs open at the block end */
+            for (uint64_t m = live[w]; m; m &= m - 1)
+                seg_hi[(int)(w * 64) + rr_ctz64(m)] = 2 * (int)last + 1;
         for (size_t i = o->blk_end[b]; i-- > o->blk_start[b]; ) {
             const Instr* c = &o->code[i];
             OpDesc s = op_desc(c->op);
             int pd = 2 * (int)i + 1, pu = 2 * (int)i;
-            for (size_t w = 0; w < o->nw; w++)                     /* live after i */
-                for (uint64_t m = live[w]; m; m &= m - 1) {
-                    int r = (int)(w * 64) + rr_ctz64(m);
-                    RR_MARK(r, pd);
-                }
-            if (s.wd && (int)c->dst < o->nreg) { RR_MARK((int)c->dst, pd); if (!s.rd) bs_clr(live, (int)c->dst); }
-            if (s.rd && (int)c->dst < o->nreg) bs_set(live, (int)c->dst);
-            if (s.ra && (int)c->a < o->nreg) bs_set(live, (int)c->a);
-            if (s.rb && !s.jump && (int)c->b < o->nreg) bs_set(live, (int)c->b);
+            if (s.wd && (int)c->dst < o->nreg) {
+                int d = (int)c->dst;
+                RR_MARK(d, pd);
+                /* a write that is not also a read ends d's run here: the last
+                 * point it was live at is just after i */
+                if (!s.rd && bs_get(live, d)) { RR_CLOSE(d, pd); bs_clr(live, d); }
+            }
+            if (s.rd && (int)c->dst < o->nreg) RR_OPEN((int)c->dst, pu);
+            if (s.ra && (int)c->a < o->nreg) RR_OPEN((int)c->a, pu);
+            if (s.rb && !s.jump && (int)c->b < o->nreg) RR_OPEN((int)c->b, pu);
             if (op_reads_range(c->op))
                 for (unsigned k = 0; k < instr_run_len(c); k++)
-                    if ((int)c->a + (int)k < o->nreg) bs_set(live, (int)c->a + (int)k);
-            for (size_t w = 0; w < o->nw; w++)                     /* live before i */
-                for (uint64_t m = live[w]; m; m &= m - 1) {
-                    int r = (int)(w * 64) + rr_ctz64(m);
-                    RR_MARK(r, pu);
-                }
+                    if ((int)c->a + (int)k < o->nreg) RR_OPEN((int)c->a + (int)k, pu);
         }
+        int first = 2 * (int)o->blk_start[b];
+        for (size_t w = 0; w < o->nw; w++)                     /* runs still open at the start */
+            for (uint64_t m = live[w]; m; m &= m - 1) {
+                int r = (int)(w * 64) + rr_ctz64(m);
+                RR_CLOSE(r, first);
+            }
     }
+    #undef RR_OPEN
+    #undef RR_CLOSE
+    free(seg_hi);
 
     /* MOVE hints: `MOVE d, s` with s dying there prefers s's slot for d. */
     int* hint = malloc((size_t)S * sizeof(int));
