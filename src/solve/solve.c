@@ -3087,6 +3087,28 @@ static Expr* solve_expand_series_eqs(const Expr* sys, bool* changed) {
     return expr_copy((Expr*)sys);
 }
 
+/* Copy the system before dispatch. A list is a conjunction, so an
+ * identical pair of vector components contributes no equation (#320).
+ * Keep the list shape for the usual one-variable unwrapping below. */
+static Expr* solve_copy_system(Expr* sys) {
+    if (!head_is(sys, SYM_List)) return expr_copy(sys);
+    size_t n = sys->data.function.arg_count, keep = 0;
+    Expr** args = sys->data.function.args;
+    for (size_t i = 0; i < n; i++) {
+        if (is_false(args[i])) return expr_new_symbol(SYM_False);
+        if (!is_true(args[i])) keep++;
+    }
+    if (keep == n) return expr_copy(sys);
+    if (!keep) return expr_new_symbol(SYM_True);
+    Expr** a = malloc(keep * sizeof(*a));
+    size_t j = 0;
+    for (size_t i = 0; i < n; i++)
+        if (!is_true(args[i])) a[j++] = expr_copy(args[i]);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), a, keep);
+    free(a);
+    return out;
+}
+
 static Expr* builtin_solve_impl(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -3364,7 +3386,7 @@ static Expr* builtin_solve_impl(Expr* res) {
         return out_or;
     }
 
-    Expr* expr = expr_copy(res->data.function.args[0]);
+    Expr* expr = solve_copy_system(res->data.function.args[0]);
     /* {eqn} in ONE variable is eqn: it goes down the same path as the bare
      * equation (the List branch is the system dispatch, which has no
      * transcendental solver -- Solve[{Log[y] == 3}, y] stayed unevaluated).
