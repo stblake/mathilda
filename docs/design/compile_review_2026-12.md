@@ -225,7 +225,7 @@ arguments (1: 2500 → 45), user-function and pure-function inlining (2: 1690 �
 whole loops with global write-back (4/5: 2900–8800 → 6–60), the entry points via
 their Table/Do definitions or the Compile engine (6: 1400–7800 → 22–310, `@@@`
 820), Block and real/list `Do` in Compile (7: 5980 → 77; 5000 → 35–57).
-Remaining: `@@@` pays the gate's unpacking (Apply is not packed-aware);
+`@@@` reads a packed matrix in place since v0.7644 (820 → 92). Remaining:
 vector-state Nest assigns a list per step (~200 ns); an interrupted write-back
 loop leaves its globals unchanged where the interpreter leaves them part-way.
 

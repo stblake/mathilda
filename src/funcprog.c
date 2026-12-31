@@ -380,6 +380,10 @@ static Expr* ac_part(const Expr* arr, int nsub, int64_t col) {
     if (nsub == 2) a[n++] = col > 0 ? expr_new_integer(col) : expr_new_symbol(autocompile_iter_name(2));
     return expr_new_function(expr_new_symbol(SYM_Part), a, n);
 }
+/* A machine matrix of at least 16 rows and 1..8 columns. */
+static bool n1_ok_matrix(const Expr* m, size_t* n1, size_t* n2) {
+    return autocompile_machine_matrix(m, n1, n2) && *n1 >= 16 && *n2 >= 1 && *n2 <= 8;
+}
 static Expr* ac_apply(const Expr* f, Expr** args, size_t n) {
     return expr_new_function(expr_copy((Expr*)f), args, n);
 }
@@ -387,27 +391,42 @@ static Expr* ac_apply(const Expr* f, Expr** args, size_t n) {
 Expr* builtin_apply(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
     {
-        /* before the delist below, which unpacks a packed argument */
         Expr* f = res->data.function.args[0];
         Expr* expr = res->data.function.args[1];
         Expr* ls = (res->data.function.arg_count >= 3) ? res->data.function.args[2] : NULL;
-    /* f @@@ m over a machine matrix: Table[f[m[[k, 1]], ..., m[[k, c]]], {k, n}].
-     * Apply is not packed-aware, so the evaluator hands it the rows unpacked:
-     * a private packed copy carries them into the Table's body. */
-    if (res->data.function.arg_count == 3 && level_is_exactly(ls, 1) && autocompile_fn_head_ok(f)
-        && head_is(expr, SYM_List) && expr->data.function.arg_count >= 16) {
-        Expr* pk = pack_force(expr_copy(expr), false, NDT_FLOAT64);
-        if (pk && pk->type == EXPR_NDARRAY) pk->data.ndarray.present_as = NDA_HEAD_LIST;
-        size_t n1, n2;
-        if (pk && autocompile_machine_matrix(pk, &n1, &n2) && n2 >= 1 && n2 <= 8) {
-            Expr* a[8];
-            for (size_t c = 0; c < n2; c++) a[c] = ac_part(pk, 2, (int64_t)c + 1);
-            Expr* r = autocompile_eval_table(ac_apply(f, a, n2), 1, &n1, false);
-            expr_free(pk);
-            if (r) return r;
-        } else if (pk) expr_free(pk);
-    }
-
+        /* f @@@ m over a machine matrix: Table[f[m[[k, 1]], ..., m[[k, c]]], {k, n}].
+         * Apply is on pack.c's AWARE list, so a packed matrix arrives as its
+         * buffer and is read in place; a plain List of machine rows is packed
+         * privately first. */
+        if (res->data.function.arg_count == 3 && level_is_exactly(ls, 1) && autocompile_fn_head_ok(f)) {
+            Expr* pk = NULL;
+            const Expr* m = NULL;
+            if (is_packed_list(expr)) m = expr;
+            else if (head_is(expr, SYM_List) && expr->data.function.arg_count >= 16) {
+                pk = pack_force(expr_copy(expr), false, NDT_FLOAT64);
+                if (pk && pk->type == EXPR_NDARRAY) { pk->data.ndarray.present_as = NDA_HEAD_LIST; m = pk; }
+            }
+            size_t n1, n2;
+            if (m && n1_ok_matrix(m, &n1, &n2)) {
+                Expr* a[8];
+                for (size_t c = 0; c < n2; c++) a[c] = ac_part(m, 2, (int64_t)c + 1);
+                Expr* r = autocompile_eval_table(ac_apply(f, a, n2), 1, &n1, false);
+                if (pk) expr_free(pk);
+                if (r) return r;
+            } else if (pk) expr_free(pk);
+        }
+        /* Every other form takes the elements, as before Apply opted in: the
+         * packed argument is materialised here, as the gate used to. */
+        if (is_packed_list(expr)) {
+            size_t n = res->data.function.arg_count;
+            Expr** args = malloc(sizeof(Expr*) * n);
+            if (!args) return NULL;
+            for (size_t i = 0; i < n; i++)
+                args[i] = i == 1 ? ndarray_to_nested_list(expr) : expr_copy(res->data.function.args[i]);
+            Expr* rebuilt = expr_new_function(expr_copy(res->data.function.head), args, n);
+            free(args);
+            return eval_and_free(rebuilt);
+        }
     }
     /* A visible NDArray is an atom here; see ndarray_visible_delist_retry. */
     { Expr* nd_ = ndarray_visible_delist_retry(res, 1, false); if (nd_) return nd_; }

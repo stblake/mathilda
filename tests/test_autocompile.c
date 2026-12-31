@@ -962,6 +962,14 @@ static void test_entry_points_compile(void) {
     ac_int_same("MapIndexed[#1 #2[[1]] &, acEv]");
     ac_int_same("Map[Sin[#]^2 &, acEm, {2}]");
     ac_int_same("(#1 + 2 #2 &) @@@ acEm2");
+    /* Apply is packed-aware: @@@ reads the buffer; every other form
+     * materialises it in the builtin as the gate did */
+    ac_int_same("Plus @@ acEv");
+    ac_int_same("f @@ acEv[[;;5]]");
+    ac_int_same("Apply[f, acEm2[[;;3]], {2}]");
+    ac_int_same("Plus @@@ acEm2");
+    ac_int_same("(#1 #2 &) @@@ Developer`ToPackedArray[Table[{i, i + 1}, {i, 20}]]");
+    ac_int_same("f @@@ acEm2[[;;3]]");
     ac_int_same("(acEs = 0.; Scan[(acEs += #^2) &, acEv]; acEs)");
     ac_int_same("Count[acEv, _?(# > .5 &)]");
     ac_int_same("Count[Developer`ToPackedArray[{1., 2., 3., 2.}], 2.]");

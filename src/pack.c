@@ -839,6 +839,10 @@ static void pack_mark_aware_heads(void) {
         /* MemberQ[buffer, k] with an atomic literal k scans the machine words
          * (src/patterns.c); every other form materialises in the builtin. */
         "MemberQ",
+        /* Apply joined on 2026-12-31: f @@@ m over a machine matrix reads the
+         * buffer in place (funcprog.c builtin_apply, the Table rewrite); every
+         * other form materialises it in the builtin, as the gate did. */
+        "Apply",
         /* Count joined on 2026-12-31: Count[v, _?test] over a float64 buffer
          * runs the compiled predicate on the machine words (funcprog.c,
          * funcprog_count_pred); every other form materialises the buffer
