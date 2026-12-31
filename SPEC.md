@@ -618,8 +618,9 @@ degrading, with two machine-independent gates (nonzero exit on failure):
 
 1. **Scaling** — the failure mode that matters most is an `O(n)` op quietly
    becoming `O(n^2)`. It times each hash-backed op at size *n* and *2n* and checks
-   the **doubling ratio** `t(2n)/t(n)`: ~2 for `O(n)`, ~4 for `O(n^2)`. Fails if
-   any ratio exceeds 3.3.
+   the **doubling ratio** `t(2n)/t(n)`: ~2 for `O(n)`, ~4 for `O(n^2)`. An op
+   fails when that ratio and every further doubling up to 160k exceed 3.3: a
+   working set outgrowing a cache level steps once or twice, then returns to ~2.
 2. **Absolute cost** — a "much slower" tripwire for constant-factor regressions.
    Absolute wall times are machine-dependent, so each op's per-element time is
    normalized against a runtime calibration (a plain `Total[list]` of the same
