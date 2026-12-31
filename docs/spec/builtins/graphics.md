@@ -1266,7 +1266,7 @@ the slowest wave. Any failure falls back to `{-10, 10}`, domain-
 trimmed (`{0, 10}` for `Sqrt[x]`), then `{-10, 10}` itself. Setting
 `MATHILDA_PLOTRANGE_DEBUG` prints the collected features to stderr.
 
-## Plot`EstimatePlotRange`<Kind> (feature routines)
+## Plot`EstimatePlotRange`<Kind> / Plot3D`EstimatePlotRange`<Kind> (feature routines)
 
 Each feature set the estimators read is also available on its own, found by a
 routine of its own from the **same** candidates (design §12): one candidate
@@ -1277,9 +1277,10 @@ routine's answer is a classified part of what the estimator saw.
 
 All are `HoldAll`, `Protected`, quiet (no message leaks or reaches `Check`),
 and take `[f, x]` or `[f]` (the free variable, found as
-`Plot`EstimatePlotRange[f]` finds it). A point-set answer is a sorted,
-de-duplicated list of machine reals. An infinite set (a `Solve` family with `C[k]`, a Floor-type
-step, features crowding the outer decades) is an
+`Plot`EstimatePlotRange[f]` finds it); 2-D routines take `[f, {x, y}]` or `[f]`.
+A point-set answer is a sorted, de-duplicated list of machine reals (2-D:
+`{x, y}` pairs). An infinite set (a `Solve` family with `C[k]`, a Floor-type
+step, features crowding the outer decades, an unbounded curve) is an
 Association `<|"Points" -> representatives, "Infinite" -> True, ...|>` with
 `"Period" -> P` when the points are equally spaced (two interleaved families
 count: `x[i + m] - x[i]` constant, `m <= 4`) and `"AccumulatesAt" -> x0` for a
@@ -1320,6 +1321,16 @@ parabola. A periodic `f` adds `"Infinite" -> True, "Period" -> P`.
 `Tanh[10 x]` gives peaks at `+-0.29` in its window `{-10, 10}`; a straight line no high region and one
 low region covering the window.
 
+**2-D** (`Plot3D`EstimatePlotRange`…[f, {x, y}]`):
+
+| Routine | Answer |
+|---|---|
+| `CriticalPoints` | `<|"Maxima" -> {{x, y}, ...}, "Minima" -> ..., "Saddles" -> ...|>`: `Solve` on the gradient and the grid's critical cells refined by Newton's method; classified by the Hessian, or by `f` on a ring when it is singular |
+| `ZeroCurves`, `SingularCurves`, `Jumps`, `DomainBoundaries` | the bounding points of the curves (the extremes of `x` and of `y` on them, the estimator's representation), each checked on small rings around it (a sign change; growth toward the point; a jump that does not shrink; defined and undefined points) |
+| `Period` | `{Px, Py}`, each as `Period` above |
+| `Symmetries` | the subset of `"EvenX"`/`"OddX"`, `"EvenY"`/`"OddY"`, `"Swap"` (`f(x, y) = f(y, x)`) |
+| `CurvatureRegions` | `<|"High" -> {{{x0, x1}, {y0, y1}}, ...}, "Low" -> ..., "Peaks" -> {{x, y}, ...}|>`: the larger principal curvature of the surface as drawn (box ratios `{1, 1, 0.4}`) on a 61 x 61 grid, the same thresholds; bounding boxes of the connected high / low regions (low ones of at least 5% of the area) |
+
 ```wl
 In:  Plot`EstimatePlotRange`Holes[(x^2 - 1)/(x + 1), x]
 Out: {-1.}
@@ -1329,6 +1340,8 @@ In:  Plot`EstimatePlotRange`Zeros[Sin[1/x], x]["AccumulatesAt"]
 Out: 0.
 In:  Plot`EstimatePlotRange`HorizontalAsymptotes[Exp[x], x]
 Out: {0., Missing["Unbounded"]}
+In:  Plot3D`EstimatePlotRange`CriticalPoints[x^4 + y^4 - 4 x y, {x, y}]
+Out: <|"Maxima" -> {}, "Minima" -> {{-1., -1.}, {1., 1.}}, "Saddles" -> {{0., 0.}}|>
 ```
 
 ## Plot3D

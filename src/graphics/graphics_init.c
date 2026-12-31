@@ -1320,6 +1320,40 @@ void graphics_init(void) {
           "a window width, the nearly straight regions (radius of curvature at least 20 "
           "widths), and the curvature maxima inside the high regions. A periodic f adds "
           "\"Infinite\" -> True and \"Period\" -> P." },
+        { "Plot3D`EstimatePlotRange`CriticalPoints", builtin_pr3_critical_points,
+          "Plot3D`EstimatePlotRange`CriticalPoints[f, {x, y}]\n\t<|\"Maxima\" -> {{x, y}, ...}, "
+          "\"Minima\" -> ..., \"Saddles\" -> ...|>: the critical points of f (Solve on the "
+          "gradient, grid cells refined by Newton's method), classified by the Hessian or, "
+          "when it is singular, by f on a small ring. Infinitely many add \"Infinite\" -> True "
+          "(and \"Period\" -> {Px, Py}); [f] uses the two free variables of f." },
+        { "Plot3D`EstimatePlotRange`ZeroCurves", builtin_pr3_zero_curves,
+          "Plot3D`EstimatePlotRange`ZeroCurves[f, {x, y}]\n\tThe bounding points {x, y} of the "
+          "curves f == 0 -- the extremes of x and of y on them -- as the estimator reads them; "
+          "an unbounded curve or a family gives <|\"Points\" -> ..., \"Infinite\" -> True|>." },
+        { "Plot3D`EstimatePlotRange`SingularCurves", builtin_pr3_singular_curves,
+          "Plot3D`EstimatePlotRange`SingularCurves[f, {x, y}]\n\tThe bounding points of the "
+          "curves where f blows up (denominators, pole arguments), with the convention of "
+          "ZeroCurves." },
+        { "Plot3D`EstimatePlotRange`Jumps", builtin_pr3_jumps,
+          "Plot3D`EstimatePlotRange`Jumps[f, {x, y}]\n\tThe bounding points of the curves "
+          "across which f jumps (step arguments, Piecewise conditions, grid jumps), with the "
+          "convention of ZeroCurves." },
+        { "Plot3D`EstimatePlotRange`DomainBoundaries", builtin_pr3_domain_boundaries,
+          "Plot3D`EstimatePlotRange`DomainBoundaries[f, {x, y}]\n\tThe bounding points of the "
+          "boundary of the real domain of f, with the convention of ZeroCurves." },
+        { "Plot3D`EstimatePlotRange`Period", builtin_pr3_period,
+          "Plot3D`EstimatePlotRange`Period[f, {x, y}]\n\t{Px, Py}: the period of f along each "
+          "variable, each a machine real, Missing[\"QuasiPeriodic\", P] or None." },
+        { "Plot3D`EstimatePlotRange`Symmetries", builtin_pr3_symmetries,
+          "Plot3D`EstimatePlotRange`Symmetries[f, {x, y}]\n\tThe symmetries of f the estimator "
+          "uses: \"EvenX\" or \"OddX\", \"EvenY\" or \"OddY\", and \"Swap\" for "
+          "f(x, y) = f(y, x)." },
+        { "Plot3D`EstimatePlotRange`CurvatureRegions", builtin_pr3_curvature_regions,
+          "Plot3D`EstimatePlotRange`CurvatureRegions[f, {x, y}]\n\t<|\"High\" -> {{{x0, x1}, "
+          "{y0, y1}}, ...}, \"Low\" -> ..., \"Peaks\" -> {{x, y}, ...}|>: over the estimated "
+          "window, the bounding boxes of the regions where the larger principal curvature of "
+          "the surface as drawn (box ratios {1, 1, 0.4}) is well above its median, of the "
+          "nearly flat regions, and the curvature maxima inside the high regions." },
     };
     for (size_t i = 0; i < sizeof routines / sizeof routines[0]; i++) {
         symtab_add_builtin(routines[i].name, routines[i].fn);

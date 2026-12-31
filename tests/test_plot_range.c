@@ -617,6 +617,7 @@ void test_no_leaks(void) {
 /* ------------------------------------------------------------------ */
 
 #define PR "Plot`EstimatePlotRange`"
+#define PR3 "Plot3D`EstimatePlotRange`"
 
 static void expect_true(const char* e) { assert_eval_eq(e, "True", 0); }
 
@@ -768,6 +769,34 @@ void test_routine_curvature_regions(void) {
     expect_true("With[{p = " PR "CurvatureRegions[1/(1 + Exp[-x])][\"Peaks\"]}, Length[p] == 2 && Abs[p[[1]] + p[[2]]] < 10^-6]");
 }
 
+void test_routine_2d(void) {
+    define_near();
+    assert_eval_eq(PR3 "CriticalPoints[x^2 - y^2, {x, y}]",
+                   "<|\"Maxima\" -> {}, \"Minima\" -> {}, \"Saddles\" -> {{0.0, 0.0}}|>", 0);
+    expect_true("With[{r = " PR3 "CriticalPoints[x^4 + y^4 - 4 x y]}, prNear[r[\"Minima\"], {{-1, -1}, {1, 1}}] "
+                "&& prNear[r[\"Saddles\"], {{0, 0}}] && r[\"Maxima\"] == {}]");
+    expect_true("With[{r = " PR3 "CriticalPoints[x^3 - 3 x + y^2, {x, y}]}, prNear[r[\"Minima\"], {{1, 0}}] "
+                "&& prNear[r[\"Saddles\"], {{-1, 0}}]]");
+    expect_true("TrueQ[" PR3 "CriticalPoints[Sin[x] Cos[2 y], {x, y}][\"Infinite\"]]");
+    assert_eval_eq(PR3 "CriticalPoints[x + y, {x, y}]",
+                   "<|\"Maxima\" -> {}, \"Minima\" -> {}, \"Saddles\" -> {}|>", 0);
+    expect_true("prNear[" PR3 "SingularCurves[1/(x^2 + y^2 - 1), {x, y}], {{-1, 0}, {0, -1}, {0, 1}, {1, 0}}]");
+    expect_true("prNear[" PR3 "SingularCurves[Log[x^2 + y^2], {x, y}], {{0, 0}}]");
+    expect_true("prNear[" PR3 "ZeroCurves[x^2 + y^2 - 4, {x, y}], {{-2, 0}, {0, -2}, {0, 2}, {2, 0}}]");
+    expect_true("TrueQ[" PR3 "ZeroCurves[x - y, {x, y}][\"Infinite\"]]");
+    expect_true("prNear[" PR3 "DomainBoundaries[Sqrt[1 - x^2 - y^2], {x, y}], {{-1, 0}, {0, -1}, {0, 1}, {1, 0}}]");
+    expect_true("prNear[" PR3 "Jumps[UnitStep[x^2 + y^2 - 1], {x, y}], {{-1, 0}, {0, -1}, {0, 1}, {1, 0}}]");
+    expect_true(PR3 "Period[Sin[x] Cos[2 y], {x, y}] == {2 Pi, Pi} // N");
+    assert_eval_eq(PR3 "Period[x^2 + y]", "{None, None}", 0);
+    assert_eval_eq(PR3 "Symmetries[x^2/(x^2 + y^2)]", "{\"EvenX\", \"EvenY\"}", 0);
+    assert_eval_eq(PR3 "Symmetries[x y]", "{\"OddX\", \"OddY\", \"Swap\"}", 0);
+    expect_true("prNear[" PR3 "CurvatureRegions[Exp[-x^2 - y^2], {x, y}][\"Peaks\"], {{0, 0}}]");
+    expect_true("With[{r = " PR3 "CurvatureRegions[x + 2 y, {x, y}]}, r[\"High\"] == {} && Length[r[\"Low\"]] == 1]");
+    /* the call forms */
+    assert_eval_eq("Quiet[" PR3 "ZeroCurves[x y, {x, x}]]", PR3 "ZeroCurves[x y, {x, x}]", 0);
+    assert_eval_eq("Quiet[" PR "Zeros[a x + b]]", PR "Zeros[a x + b]", 0);
+}
+
 void test_routine_estimator_composition(void) {
     /* the estimator reads the routines' candidates: its windows still hold */
     assert_eval_eq("Plot`EstimatePlotRange[x^2 - 4, x]", "{-4.0, 4.0}", 0);
@@ -775,6 +804,8 @@ void test_routine_estimator_composition(void) {
     assert_eval_leak_free(PR "Holes[(x^2 - 1)/(x + 1), x]");
     assert_eval_leak_free(PR "CurvatureRegions[Tanh[10 x], x]");
     assert_eval_leak_free(PR "Intersections[{x^2, 100 x}, x]");
+    assert_eval_leak_free(PR3 "CriticalPoints[x^4 + y^4 - 4 x y, {x, y}]");
+    assert_eval_leak_free(PR3 "CurvatureRegions[Exp[-x^2 - y^2], {x, y}]");
 }
 
 int main(void) {
@@ -824,6 +855,7 @@ int main(void) {
     TEST(test_routine_horizontal_asymptotes_and_period);
     TEST(test_routine_intersections);
     TEST(test_routine_curvature_regions);
+    TEST(test_routine_2d);
     TEST(test_routine_estimator_composition);
 
     printf("All plot range tests passed!\n");

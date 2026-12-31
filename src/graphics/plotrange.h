@@ -44,4 +44,15 @@ Expr* builtin_pr_period(Expr* res);
 Expr* builtin_pr_intersections(Expr* res);
 Expr* builtin_pr_curvature_regions(Expr* res);
 
+/* The feature routines of two variables, Plot3D`EstimatePlotRange`<Kind>[f, {x, y}]
+ * and [f] (plotrange_features2d.c). */
+Expr* builtin_pr3_critical_points(Expr* res);
+Expr* builtin_pr3_zero_curves(Expr* res);
+Expr* builtin_pr3_singular_curves(Expr* res);
+Expr* builtin_pr3_jumps(Expr* res);
+Expr* builtin_pr3_domain_boundaries(Expr* res);
+Expr* builtin_pr3_period(Expr* res);
+Expr* builtin_pr3_symmetries(Expr* res);
+Expr* builtin_pr3_curvature_regions(Expr* res);
+
 #endif /* MATHILDA_GRAPHICS_PLOTRANGE_H */
