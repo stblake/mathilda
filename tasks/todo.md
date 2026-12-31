@@ -18,7 +18,8 @@
 - [x] Phase 2 B2a: OP_LOOP for Sum/Product and LT_I counted loops (v0.7639)
 - [ ] Phase 2 B2b While rotation (needs instruction duplication in pass_rebuild); B5 infer_type memo
 - [ ] JIT ignores user rules on built-ins (Unprotect[Plus]; Plus[5,1] = ...) -- exotic, recorded
-- [ ] Phase 5 backlog from the efficiency agent (review Status): array capture in Table/Sum, user-function inlining, EXACT_INTS i/n, numloop -> Compile fallback, uncompiled entry points (Array, MapThread, ...)
+- [x] Efficiency findings 1-7 (v0.7640-v0.7643): global/literal arrays, inlining, exact quotients, loop write-back, entry points, Block, real/list Do
+- [ ] Pre-existing failures seen in the full tier (not from this work, all fail at v0.7634): adversarial_regressions (Integrate Gaussian ==), integrate_dispatch (ArcCsch form), deriv (Sum closed form), options (Options[Integrate]), lean_golden, trager_presentation/high_index; check-packed-aware flags NIntegrate (issue #316 commit)
 - [ ] Phase 3 VM dispatch
 
 # Plot`EstimatePlotRange (user 2026-12-31; background agent in a worktree) then Plot3D`EstimatePlotRange

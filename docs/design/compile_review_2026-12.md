@@ -219,9 +219,19 @@ explicit `Compile[]` of the same body):**
    level, NestWhile, vector Nest, Count/Cases with a test, Scan, `@@@`.
 7. `Block` in a body; `Do` with real or list iterators (Compile too).
 
+**Efficiency findings fixed (v0.7640–v0.7643):** global arrays as hidden
+arguments (1: 2500 → 45), user-function and pure-function inlining (2: 1690 →
+49; ?NumericQ integrands 80×), exact quotients rounded at once (3: 6000 → 50),
+whole loops with global write-back (4/5: 2900–8800 → 6–60), the entry points via
+their Table/Do definitions or the Compile engine (6: 1400–7800 → 22–310, `@@@`
+820), Block and real/list `Do` in Compile (7: 5980 → 77; 5000 → 35–57).
+Remaining: `@@@` pays the gate's unpacking (Apply is not packed-aware);
+vector-state Nest assigns a list per step (~200 ns); an interrupted write-back
+loop leaves its globals unchanged where the interpreter leaves them part-way.
+
 ### Next
 
-Phase 5 items 1–4 above are the largest measured losses (20–100× each) and
+Phase 5 items 1–4 above were the largest measured losses (20–100× each) and
 come before Phase 3, which is worth 1.5–2× on scalar loops.
 
 ### Next (Phase 2 first, as written before the passes above)
