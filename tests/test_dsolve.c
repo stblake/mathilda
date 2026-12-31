@@ -1839,6 +1839,21 @@ static void t_wave_dalembert(void) {
                "With[{b = u[x,t] /. r[[1]]}, PossibleZeroQ[D[b,{t,2}] - 4 D[b,{x,2}] - Cos[t]]]]");
 }
 
+/* A Riccati initial-value problem at a point where the general family is
+ * singular term by term (Sqrt[x] Bessel[1/4, x^2/2] at 0): the fitted constant
+ * was right for x > 0 only.  Values at +-3/10 are NDSolve's. */
+static void t_riccati_ivp_both_sides(void) {
+    check_true("With[{f = y /. First[DSolve[{y'[t] == t^2 + y[t]^2, y[0] == 1}, y, t]]},"
+               " f[0] === 1 && Abs[N[f[3/10]] - 1.43967] < 10^-5 && Abs[N[f[-3/10]] - 0.761219] < 10^-5]");
+    check_true("With[{f = y /. First[DSolve[{y'[t] == t^2 + y[t]^2, y[0] == 0}, y, t]]},"
+               " f[0] === 0 && Abs[N[f[3/10]] - 0.00900347] < 10^-7 && Abs[N[f[-3/10]] + 0.00900347] < 10^-7]");
+    check_true("With[{f = y /. First[DSolve[{y'[x] == x^2 - y[x]^2, y[0] == 1}, y, x]]},"
+               " f[0] === 1 && Abs[N[f[3/10]] - 0.777238] < 10^-5 && Abs[N[f[-3/10]] - 1.41748] < 10^-5]");
+    /* a regular initial point keeps the fitted Bessel family */
+    check_true("With[{f = y /. First[DSolve[{y'[t] == t^2 + y[t]^2, y[1] == 1}, y, t]]},"
+               " !FreeQ[f, BesselJ] && Abs[N[f[1]] - 1] < 10^-10]");
+}
+
 /* ---- M6 (Phase 2): heat-equation Cauchy problem by the heat kernel (DSolve auto
  * + pinned DSolve`HeatKernel).  The Gaussian convolution is nonelementary, so the
  * solution is the unevaluated heat-kernel integral; the kernel itself is verified
@@ -4403,6 +4418,7 @@ int main(void) {
     TEST(t_pdesep);
     TEST(t_pdeclassify);
     TEST(t_wave_dalembert);
+    TEST(t_riccati_ivp_both_sides);
     TEST(t_heat_kernel);
     TEST(t_sys_pde_pinned_methods);
     TEST(t_pde_quasilinear);
