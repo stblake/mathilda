@@ -841,9 +841,8 @@ Each estimate takes a few milliseconds (the slowest above 36 ms); the routines
   pole the way Plot's y-band does: `ParametricPlot[{1/t, t}]` drew over a correct
   window but its x-range was set by the samples next to `t = 0`. (Several polar
   asymptotic directions per closing angle: fixed in v0.7665, §15.5.)
-- A disk parametrised as `{r Cos[t], r Sin[t]}` gets `r` in `{-10, 10}` and two
-  periods of `t` (the Plot3D windows of the components): the disk is right, but
-  covered four times.
+- (Fixed in v0.7666, §15.6.) A disk parametrised as `{r Cos[t], r Sin[t]}` got `r`
+  in `{-10, 10}` and two periods of `t`: the disk was right, but covered four times.
 - `ContourPlot` draws a pole's sign change as a curve (`y == x + 1/x` shows the
   line `x == 0`); the estimate is not affected.
 
@@ -1043,3 +1042,31 @@ is unchanged.
 | `1 + Sec[theta]` | `{0, 2 Pi}` -> `{-4.62, 1.46}` | `{{0, 2}, {-10.2, 10.2}}`: the conchoid |
 
 Rendered and judged by eye: each shows every branch, none a spike.
+
+### 15.6 A region parametrisation covers each point once (v0.7666)
+
+`ParametricPlot`EstimatePlotRange[{x, y}, u, v]` unioned the Plot3D windows of the
+components, which give a periodic direction two periods and a sign-free radius
+`{-10, 10}`: `{r Cos[t], r Sin[t]}` drew the disk four times. `pp_region_once`
+(`plotrange_curves.c`) now follows the 2-D estimate:
+
+1. **Closing period per parameter.** Plot's structural period of the List of
+   components in `u` (the other parameter a constant, as in §7), checked at nine
+   scattered `(u, v)` -- every component repeats after `P` -- then the least divisor
+   `P/k`, `k <= 24`, that still repeats. Such a parameter gets `{0, T}`.
+2. **Radial partner.** When the other parameter `v` has no period, its window
+   straddles 0, and the point at `(u + T/2, -v)` is the point at `(u, v)` (nine
+   scattered points), `v` and `-v` trace the region twice; `v` is restricted to
+   `{0, max(|vmin|, vmax)}`. (Halving the period instead would keep a sign-free
+   radius; `r >= 0` is the familiar polar picture.)
+
+| region | before | after |
+|---|---|---|
+| `{r Cos[t], r Sin[t]}, r, t` | `{{-10, 10}, {-2 Pi, 2 Pi}}` | `{{0, 10}, {0, 2 Pi}}` |
+| `{r Cos[2 t], r Sin[2 t]}, r, t` | `{{-10, 10}, {-Pi, Pi}}` | `{{0, 10}, {0, Pi}}` |
+| `{r Cos[t], 2 r Sin[t]}, r, t` (ellipse) | `{{-10, 10}, {-2 Pi, 2 Pi}}` | `{{0, 10}, {0, 2 Pi}}` |
+| `{(2 + Cos[v]) Cos[u], (2 + Cos[v]) Sin[u]}, u, v` | `{-2 Pi, 2 Pi}` both | `{0, 2 Pi}` both |
+| `{(1 + r) Cos[t], (1 + r) Sin[t]}, r, t` | `{{-11, 9}, {-2 Pi, 2 Pi}}` | `{{-11, 9}, {0, 2 Pi}}` (the half-turn is `r -> -2 - r`, not `-r`: kept) |
+| `{u, v}, u, v` | `{-10, 10}^2` | unchanged |
+
+Rendered with `Mesh -> 6`: one set of rings and spokes, no doubled lines.

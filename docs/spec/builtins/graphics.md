@@ -1421,7 +1421,12 @@ non-degenerate window; the free variables are found as for
   `x y == 1`: `{1/t, t}` -> `{-4, 4}`.
   A domain end stops the interval (`{Sqrt[t], t}` starts at 0). `[{x, y}, u, v]`
   (or `[{x, y}]` with two free variables) gives `{{umin, umax}, {vmin, vmax}}` for a
-  region: the Plot3D window of each component, unioned. A list of curves gives the
+  region: the Plot3D window of each component, unioned, then each point covered once
+  -- a parameter in which every component is periodic gets one closing period
+  `{0, T}`, and when the half-turn `u + T/2` with the other parameter negated gives
+  the same point, that other (radial) parameter is restricted to `>= 0`
+  (`{r Cos[t], r Sin[t]}` -> `{{0, 10}, {0, 2 Pi}}`; a torus-like
+  `{(2 + Cos[v]) Cos[u], ...}` -> `{0, 2 Pi}` for both). A list of curves gives the
   hull. Used by `ParametricPlot[{x, y}]`, `ParametricPlot[{x, y}, t]` and
   `ParametricPlot[{x, y}, u, v]`.
 

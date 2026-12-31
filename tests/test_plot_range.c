@@ -1070,7 +1070,15 @@ void test_parametric(void) {
     expect_true("" PRP "[{Sqrt[t], t}, t][[1]] == 0");
     /* a region: the 2-D window of each component, unioned */
     expect_true(PRP "[{r Cos[t], r Sin[t]}, r, t] === " PRP "[{r Cos[t], r Sin[t]}]");
-    expect_true("prNear[" PRP "[{r Cos[t], r Sin[t]}, r, t][[2]], {-2 Pi, 2 Pi}]");
+    /* each point covered once: one closing period of the angle, and the radius
+     * (whose sign change is the half-turn) restricted to r >= 0 */
+    expect_true("prNear[" PRP "[{r Cos[t], r Sin[t]}, r, t], {{0, 10}, {0, 2 Pi}}]");
+    expect_true("prNear[" PRP "[{r Cos[t], r Sin[t]}, t, r], {{0, 2 Pi}, {0, 10}}]");
+    expect_true("prNear[" PRP "[{r Cos[2 t], r Sin[2 t]}, r, t], {{0, 10}, {0, Pi}}]");
+    expect_true("prNear[" PRP "[{(2 + Cos[v]) Cos[u], (2 + Cos[v]) Sin[u]}, u, v], {{0, 2 Pi}, {0, 2 Pi}}]");
+    /* a parameter whose negation is not the half-turn keeps its range */
+    expect_true("prNear[" PRP "[{(1 + r) Cos[t], (1 + r) Sin[t]}, r, t], {{-11, 9}, {0, 2 Pi}}]");
+    expect_true("prNear[" PRP "[{u, v}, u, v], {{-10, 10}, {-10, 10}}]");
     /* several curves: the hull */
     expect_true("prNear[" PRP "[{{Cos[t], Sin[t]}, {2 Cos[t], Sin[t]}}, t], {0, 2 Pi}]");
     /* the iterator-less forms plot over the estimate */

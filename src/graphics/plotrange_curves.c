@@ -1340,8 +1340,69 @@ void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi
     mth_msg_suppress_pop();
 }
 
+/* Do the components of g (a List) at (vars[a] + T, other) equal them at
+ * (vars[a], other) -- or, with `flip`, the components at vars[a] + T and the
+ * other variable negated -- at nine scattered points (at least four
+ * defined)? */
+static bool pp_region_repeats(PrScope* s, const Expr* g, int a, double T, bool flip) {
+    static const double ts[9] = { 0.137, 0.71, 1.29, 2.03, 2.77, 3.41, 4.6, 5.33, -1.9 };
+    static const double os[9] = { 0.61, 1.37, 0.23, 2.11, 0.87, 1.73, 0.41, 2.49, 1.07 };
+    int n = 0;
+    for (int i = 0; i < 9; i++) {
+        bool all = true;
+        for (size_t k = 0; k < g->data.function.arg_count; k++) {
+            const Expr* c = g->data.function.args[k];
+            double p = pr_value_at(s, c, (size_t)a, ts[i], os[i]);
+            double q = pr_value_at(s, c, (size_t)a, ts[i] + T, flip ? -os[i] : os[i]);
+            if (isfinite(p) != isfinite(q)) return false;
+            if (!isfinite(p)) { all = false; continue; }
+            if (fabs(p - q) > 1e-7 * (1 + fabs(p) + fabs(q))) return false;
+        }
+        if (all) n++;
+    }
+    return n >= 4;
+}
+
+/* A region parametrisation should cover each point once.  For each
+ * parameter in which every component is periodic (with the other one fixed):
+ * the closing period T -- the least divisor P/k, k <= 24, of the common
+ * period after which the point repeats -- and the window {0, T} (the Plot3D
+ * windows gave two periods, {-2 Pi, 2 Pi}).  When the point at (u + T/2, -v)
+ * is the point at (u, v), a radial v that changes sign covers the region
+ * twice over: it is restricted to v >= 0 ({r Cos[t], r Sin[t]}: r in
+ * {0, 10}, t in {0, 2 Pi}, the disk once). */
+static void pp_region_once(PrScope* s, const Expr* g, double r[4]) {
+    if (head_name(g) != SYM_List || g->data.function.arg_count < 2) return;
+    double T[2] = { 0, 0 };
+    for (int a = 0; a < 2; a++) {
+        if (!mentions(g, s->vars[a])) continue;
+        bool quasi;
+        double P = pr_period_q(s, g, (size_t)a, &quasi);
+        if (!(P > 0) || quasi || !pp_region_repeats(s, g, a, P, false)) continue;
+        T[a] = P;
+        for (int k = 24; k >= 2; k--)
+            if (pp_region_repeats(s, g, a, P / k, false)) { T[a] = P / k; break; }
+    }
+    for (int a = 0; a < 2; a++) {
+        if (!(T[a] > 0)) continue;
+        int b = 1 - a;
+        bool radial = !(T[b] > 0) && r[2 * b] < 0 && r[2 * b + 1] > 0
+                      && pp_region_repeats(s, g, a, 0.5 * T[a], true);
+        if (pr_debug())
+            fprintf(stderr, "[plotrange] region: closing period %g in variable %d%s\n", T[a], a,
+                    radial ? ", the other radial" : "");
+        r[2 * a] = 0;
+        r[2 * a + 1] = T[a];
+        if (radial) {
+            r[2 * b + 1] = fmax(-r[2 * b], r[2 * b + 1]);
+            r[2 * b] = 0;
+        }
+    }
+}
+
 /* ParametricPlot[{x(u, v), y(u, v)}, u, v]: the 2-D estimator per
- * component, the windows unioned per axis. */
+ * component, the windows unioned per axis; then each point covered once
+ * (pp_region_once). */
 void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]) {
     mth_msg_suppress_push();
     Expr* call = mk1(SYM_Flatten, mk1(SYM_Hold, expr_copy(body)));
@@ -1355,6 +1416,16 @@ void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]
     expr_free(fl);
     if (!comps) comps = expr_copy(body);
     plot_estimate_range_2d(comps, uv, vv, r);
+    mth_msg_suppress_push();
+    PrScope s;
+    Expr* vars[2] = { uv, vv };
+    pr_scope_open(&s, vars, 2, PR_BUDGET_1D);
+    Expr* g = pr_eval_body(&s, comps);
+    pr_hp_budget = PR_HP_MAX_PROBES;
+    pp_region_once(&s, g, r);
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
     expr_free(comps);
 }
 
