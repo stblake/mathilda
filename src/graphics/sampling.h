@@ -47,6 +47,17 @@ PlotPoint* plot_sample_adaptive(PlotSampleFn fn, void* ctx,
                                  double yclip_lo, double yclip_hi,
                                  size_t* out_count);
 
+/* As plot_sample_adaptive, which passes break_poles = true: a leaf cell whose
+ * two values differ by more than the displayed height and keep differing down
+ * to floating-point resolution (a pole or jump no sample lands on) opens a
+ * break.  false joins the curve across it, for Exclusions -> None. */
+PlotPoint* plot_sample_adaptive_ex(PlotSampleFn fn, void* ctx,
+                                    double xmin, double xmax,
+                                    long plot_points, int max_recursion,
+                                    long max_plot_points,
+                                    double yclip_lo, double yclip_hi,
+                                    bool break_poles, size_t* out_count);
+
 void plot_points_free(PlotPoint* pts);
 
 /*

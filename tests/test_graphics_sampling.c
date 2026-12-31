@@ -34,6 +34,30 @@ static bool log_fn(double x, void* ctx, double* y) {
     *y = log(x);
     return true;
 }
+/* Poles no sample lands on: 1/(x - p) (odd) and 1/(x - p)^2 (even) with p
+ * off every dyadic grid point, and a pole whose nearest sample is one ulp
+ * away (Gamma at -0.9999999999999999). */
+static double g_pole = 0.3001234567;
+static bool odd_pole_fn(double x, void* ctx, double* y) {
+    (void)ctx; double d = x - g_pole; if (d == 0) return false; *y = 1.0 / d; return true;
+}
+static bool even_pole_fn(double x, void* ctx, double* y) {
+    (void)ctx; double d = x - g_pole; if (d == 0) return false; *y = 1.0 / (d * d); return true;
+}
+/* a narrow but finite peak: no break */
+static bool peak_fn(double x, void* ctx, double* y) {
+    (void)ctx; double d = x - g_pole; *y = 1.0 / (d * d + 1e-8); return true;
+}
+/* steep and continuous up to the closed end: no break */
+static bool exp_fn(double x, void* ctx, double* y) { (void)ctx; *y = exp(x); return true; }
+
+static size_t count_breaks_near(const PlotPoint* pts, size_t n, double x0, double w) {
+    size_t c = 0;
+    for (size_t i = 1; i < n; i++)
+        if (pts[i].break_before && fabs(pts[i].x - x0) < w) c++;
+    return c;
+}
+
 static size_t count_in(const PlotPoint* pts, size_t n, double lo, double hi) {
     size_t c = 0;
     for (size_t i = 0; i < n; i++) if (pts[i].x >= lo && pts[i].x <= hi) c++;
@@ -153,6 +177,32 @@ void test_sampling_chord_density_tracks_steepness(void) {
 
 /* ---- plot_robust_yrange: spike-resistant vertical auto-range ---- */
 
+/* A pole no sample hits leaves only a huge finite step between neighbours:
+ * the sampler must still open a break there (the band trim acts only at
+ * breaks), for odd and even order, and must not break a finite peak or a
+ * steep continuous curve. */
+void test_sampling_breaks_at_unhit_poles(void) {
+    size_t n;
+    PlotPoint* pts = plot_sample_adaptive(odd_pole_fn, NULL, -1.0, 1.0, 50, 6, -1, 0.0, 0.0, &n);
+    ASSERT(pts != NULL);
+    ASSERT_MSG(count_breaks_near(pts, n, g_pole, 1e-3) >= 1, "odd pole: no break near %g", g_pole);
+    ASSERT_MSG(count_breaks_near(pts, n, 0.0, 0.9) == count_breaks_near(pts, n, g_pole, 1e-3),
+               "odd pole: a break away from the pole");
+    plot_points_free(pts);
+    pts = plot_sample_adaptive(even_pole_fn, NULL, -1.0, 1.0, 50, 6, -1, 0.0, 0.0, &n);
+    ASSERT(pts != NULL);
+    ASSERT_MSG(count_breaks_near(pts, n, g_pole, 1e-3) >= 1, "even pole: no break near %g", g_pole);
+    plot_points_free(pts);
+    pts = plot_sample_adaptive(peak_fn, NULL, -1.0, 1.0, 50, 6, -1, 0.0, 0.0, &n);
+    ASSERT(pts != NULL);
+    ASSERT_MSG(count_breaks_near(pts, n, 0.0, 2.0) == 0, "finite peak: spurious break");
+    plot_points_free(pts);
+    pts = plot_sample_adaptive(exp_fn, NULL, 0.0, 10.0, 50, 6, -1, 0.0, 0.0, &n);
+    ASSERT(pts != NULL);
+    ASSERT_MSG(count_breaks_near(pts, n, 5.0, 6.0) == 0, "Exp: spurious break");
+    plot_points_free(pts);
+}
+
 void test_yrange_clips_asymptote_spikes(void) {
     /* Tan-like: a dense bulk in [-1, 1] plus a few enormous spikes (the
      * sampler's climb toward an asymptote). The band must ignore the spikes. */
@@ -208,6 +258,7 @@ int main(void) {
     TEST(test_sampling_clip_band_focuses_on_screen);
     TEST(test_sampling_chord_densifies_steep_region);
     TEST(test_sampling_chord_density_tracks_steepness);
+    TEST(test_sampling_breaks_at_unhit_poles);
     TEST(test_yrange_clips_asymptote_spikes);
     TEST(test_yrange_keeps_legitimate_extrema);
     TEST(test_yrange_few_points_uses_full_extent);

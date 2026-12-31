@@ -275,6 +275,39 @@ void test_plot_essential_singularity_range(void) {
     assert_eval_eq("Clear[ok]", "Null", 0);
 }
 
+/* Representatives of tools/plot_range_sweep.m (one per failure class found,
+ * plus growth that must be shown in full). */
+void test_plot_range_sweep_representatives(void) {
+    assert_eval_eq("ok[f_, r_, lo_, hi_] := Module[{y = PlotRange[Plot[f, r]][[2]]},"
+                   " lo[[1]] <= y[[1]] <= lo[[2]] && hi[[1]] <= y[[2]] <= hi[[2]]]", "Null", 0);
+    /* a pole a sample lands on to within an ulp (Gamma at -0.9999999999999999
+     * is -9.0*10^15; Tan at the range end -Pi/2 is -1.6*10^16): was BLOWN-UP */
+    assert_eval_eq("{ok[Gamma[x], {x,-4,4}, {-10,-5}, {6,30}], ok[Tan[x], {x,-Pi/2,Pi/2}, {-10,-3}, {3,10}],"
+                   " ok[Gamma[x] Gamma[1 - x], {x,-2,2}, {-50,-3}, {3,50}]}",
+                   "{True, True, True}", 0);
+    /* a pole no sample hits, odd and even order, no symbolic exclusion: was BLOWN-UP */
+    assert_eval_eq("{ok[PolyGamma[0, x], {x,-3,3}, {-20,-2}, {1,20}], ok[Beta[x, 2], {x,-3,3}, {-10,-4}, {0.2,10}],"
+                   " ok[Gamma[x]^2, {x,-3,3}, {0.78,0.79}, {12.5,40}]}",
+                   "{True, True, True}", 0);
+    /* a branch between two even-order poles bottoms out above the band, and a
+     * machine kernel that declines x < 0 (left to the interpreter): the left
+     * branches of the trigamma (minima near 9) were missing: was OVER-TRIMMED */
+    assert_eval_eq("ok[PolyGamma[1, x], {x,-3,3}, {0.39,0.4}, {9.6,100}]", "True", 0);
+    assert_eval_eq("Min[Cases[Plot[PolyGamma[1, x], {x,-3,3}], Line[l_] :> l[[All, 1]], Infinity]] < -2.9",
+                   "True", 0);
+    /* the interpreter's fallback is a silent probe: no overflow message */
+    assert_eval_eq("Check[Plot[Exp[1/x^2], {x,-2,2}]; Plot[x^(-1/3), {x,0,2}]; True, False]", "True", 0);
+    /* genuine growth up to a closed end is shown in full */
+    assert_eval_eq("{PlotRange[Plot[x^10, {x,0,3}]][[2]] == {0., 59049.},"
+                   " PlotRange[Plot[2^x, {x,0,20}]][[2]] == {1., 1048576.},"
+                   " PlotRange[Plot[Exp[x^2], {x,-3,3}]][[2, 2]] == Exp[9.],"
+                   " PlotRange[Plot[Sinh[x], {x,-5,5}]][[2]] == {-Sinh[5.], Sinh[5.]},"
+                   " ok[Erfi[x], {x,-3,3}, {-1631,-1629}, {1629,1631}], ok[AiryBi[x], {x,-10,3}, {-0.5,-0.4}, {14,14.1}],"
+                   " ok[Gamma[x], {x,0.5,6}, {0.88,0.89}, {120,120}], ok[x Sin[x], {x,0,20}, {-18,-17}, {17,19}]}",
+                   "{True, True, True, True, True, True, True, True}", 0);
+    assert_eval_eq("Clear[ok]", "Null", 0);
+}
+
 void test_single_curve_styles(void) {
     assert_eval_eq("s = {Thickness[0.03], Red}; "
                    "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
@@ -1248,6 +1281,7 @@ int main(void) {
     TEST(test_lighter_darker);
     TEST(test_plot_pole_range);
     TEST(test_plot_essential_singularity_range);
+    TEST(test_plot_range_sweep_representatives);
     TEST(test_single_curve_styles);
     TEST(test_parametricplot_single_legend_colour);
     TEST(test_plot_style_per_curve);

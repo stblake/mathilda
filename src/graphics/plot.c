@@ -9,6 +9,7 @@
  * that interprets those, whether reached via Plot's auto-display or a
  * later Show[]). */
 
+#include "message.h"
 #include "plot.h"
 #include "plot_common.h"
 #include "plotrange.h"
@@ -83,21 +84,34 @@ static bool plot_eval_fn(double u, void* ctx_, double* y_out) {
     double x = scale_invert(ctx->sf_x, u);
 
     /* Compiled fast path: evaluate the body over machine numbers with no Expr
-     * allocation.  A non-finite / non-real result excludes the point, exactly as
-     * the interpreter path below does, allowing for roundoff. */
+     * allocation.  A point the program cannot answer falls through to the
+     * interpreter, as in ParametricPlot and ContourPlot: a compiled program
+     * declines both where there is no real value (the same exclusion) and
+     * where a machine kernel is outside its covered domain -- PolyGamma[1, x]
+     * for x < 0 is left to the arbitrary-precision path, and reading that as
+     * "no value" dropped the whole left half of Plot[PolyGamma[1, x], {x, -3,
+     * 3}].  Only the interpreter can tell the two apart; it is reached only at
+     * the declining points. */
     if (ctx->ac) {
         double y;
-        if (!plot_sample_compiled(ctx->ac, &x, &y) || !isfinite(y)) return false;
-        if (ctx->region_function && !eval_region(ctx->region_function, x, y)) return false;
-        double wy = scale_apply(ctx->sf_y, y);
-        if (!isfinite(wy)) return false;
-        *y_out = wy;
-        return true;
+        if (plot_sample_compiled(ctx->ac, &x, &y) && isfinite(y)) {
+            if (ctx->region_function && !eval_region(ctx->region_function, x, y)) return false;
+            double wy = scale_apply(ctx->sf_y, y);
+            if (!isfinite(wy)) return false;
+            *y_out = wy;
+            return true;
+        }
     }
 
     Expr* xval = expr_new_real(x);
     symtab_add_own_value(ctx->var->data.symbol.name, ctx->var, xval);
+    /* A point the compiled program declined is a probe the fast path answers
+     * silently: its overflow or 1/0 (Exp[1/x^2], x^(-1/3) at 0) is sampling
+     * noise, neither printed nor seen by an enclosing Check[]. */
+    unsigned long fired = ctx->ac ? mth_msg_fired_count() : 0;
+    if (ctx->ac) mth_msg_suppress_push();
     Expr* result = evaluate(ctx->body);
+    if (ctx->ac) { mth_msg_suppress_pop(); mth_msg_fired_restore(fired); }
 
     double y;
     bool ok = plot_sample_real(result, &y);
@@ -678,13 +692,19 @@ static Expr** build_fill_quads(const PlotPoint* pts, size_t run_start, size_t ru
  * reads each coordinate against t. */
 bool plot_band_trim(const PlotPoint* p, size_t n, bool open_lo, bool open_hi,
                     double* out_lo, double* out_hi) {
-    double lo = p[0].y, hi = lo;
+    /* The extent of what is DRAWN: a sample isolated between two breaks (a
+     * run of one point -- the sampler cut a pole off on both sides of it, as
+     * Tan[x] at a range end of -Pi/2, where it is -1.6*10^16) is no line. */
+    double lo = INFINITY, hi = -INFINITY;
     bool gap = false, clipped = false;
-    for (size_t i = 1; i < n; i++) {
+    for (size_t i = 0; i < n; i++) {
+        if (i > 0 && p[i].break_before) gap = true;
+        bool alone = (i == 0 || p[i].break_before) && (i + 1 == n || p[i+1].break_before);
+        if (alone && n > 1) continue;
         if (p[i].y < lo) lo = p[i].y;
         if (p[i].y > hi) hi = p[i].y;
-        if (p[i].break_before) gap = true;
     }
+    if (lo > hi) { lo = hi = p[0].y; }
     if ((gap || open_lo || open_hi) && n >= 8) {
         enum { BINS = 100 };
         double ys[BINS];
@@ -700,19 +720,33 @@ bool plot_band_trim(const PlotPoint* p, size_t n, bool open_lo, bool open_hi,
         bool trim_lo = false, trim_hi = false;
 #define PBT_RUNAWAY(v, w) (fabs((v) - (w)) > span && ((v) < a - span || (v) > b + span))
 #define PBT_MARK(v) do { if ((v) == lo) trim_lo = true; if ((v) == hi) trim_hi = true; } while (0)
-        for (size_t i = 2; i + 1 < n && span > 0; i++) {
-            if (!p[i].break_before || p[i-1].break_before || p[i+1].break_before) continue;
-            double l = p[i-1].y, r = p[i].y;
-            if (PBT_RUNAWAY(l, p[i-2].y)) PBT_MARK(l);
-            if (PBT_RUNAWAY(r, p[i+1].y)) PBT_MARK(r);
+        /* The first and last drawn samples (an isolated one is no line). */
+        size_t f = 0, g = n - 1;
+        while (f + 1 < n && p[f+1].break_before) f++;
+        while (g > 0 && p[g].break_before) g--;
+        /* Each side of every break, judged on its own: the side's end sample
+         * against its inward neighbour, when that side is drawn (two or more
+         * samples; a lone sample between breaks is skipped). */
+        bool end_lo = false, end_hi = false;   /* an outer end that runs away */
+        for (size_t i = 1; i < n && span > 0; i++) {
+            if (!p[i].break_before) continue;
+            if (i >= 2 && !p[i-1].break_before && PBT_RUNAWAY(p[i-1].y, p[i-2].y)) {
+                PBT_MARK(p[i-1].y);
+                if (i - 1 == g) end_hi = true;
+            }
+            if (i + 1 < n && !p[i+1].break_before && PBT_RUNAWAY(p[i].y, p[i+1].y)) {
+                PBT_MARK(p[i].y);
+                if (i == f) end_lo = true;
+            }
         }
-        bool end_lo = false, end_hi = false;   /* an open end that runs away */
-        if (span > 0 && open_lo && !p[1].break_before && PBT_RUNAWAY(p[0].y, p[1].y)) {
-            PBT_MARK(p[0].y);
+        if (span > 0 && open_lo && f + 1 < n && !p[f+1].break_before
+            && PBT_RUNAWAY(p[f].y, p[f+1].y)) {
+            PBT_MARK(p[f].y);
             end_lo = true;
         }
-        if (span > 0 && open_hi && !p[n-1].break_before && PBT_RUNAWAY(p[n-1].y, p[n-2].y)) {
-            PBT_MARK(p[n-1].y);
+        if (span > 0 && open_hi && g > 0 && !p[g].break_before
+            && PBT_RUNAWAY(p[g].y, p[g-1].y)) {
+            PBT_MARK(p[g].y);
             end_hi = true;
         }
 #undef PBT_MARK
@@ -720,17 +754,23 @@ bool plot_band_trim(const PlotPoint* p, size_t n, bool open_lo, bool open_hi,
         if (trim_lo || trim_hi) {
             /* A pole and a finite peak can occur on the same curve. Keep
              * both outer endpoints (unless one IS the runaway) and every
-             * interior turning point. */
+             * interior turning point, of either kind: a branch between two
+             * even-order poles is a U whose bottom is its one feature, so a
+             * minimum above the band widens the top (PolyGamma[1, x] on
+             * {-3, 3}: the branches on the left bottom out near 9, above the
+             * band of the right half), and a maximum below it the bottom. */
             double e_lo = a, e_hi = b;
-            if (!end_lo) { e_lo = fmin(e_lo, p[0].y);   e_hi = fmax(e_hi, p[0].y); }
-            if (!end_hi) { e_lo = fmin(e_lo, p[n-1].y); e_hi = fmax(e_hi, p[n-1].y); }
+            if (!end_lo) { e_lo = fmin(e_lo, p[f].y); e_hi = fmax(e_hi, p[f].y); }
+            if (!end_hi) { e_lo = fmin(e_lo, p[g].y); e_hi = fmax(e_hi, p[g].y); }
             if (trim_lo) lo = e_lo;
             if (trim_hi) hi = e_hi;
             for (size_t i = 1; i + 1 < n; i++) {
                 if (p[i].break_before || p[i+1].break_before) continue;
                 double y = p[i].y;
-                if (y <= p[i-1].y && y <= p[i+1].y && y < lo) lo = y;
-                if (y >= p[i-1].y && y >= p[i+1].y && y > hi) hi = y;
+                bool turn = (y <= p[i-1].y && y <= p[i+1].y)
+                         || (y >= p[i-1].y && y >= p[i+1].y);
+                if (turn && y < lo) lo = y;
+                if (turn && y > hi) hi = y;
             }
             clipped = true;
         }
@@ -798,10 +838,13 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
             if (share < (double)rpp) rpp = share < 4.0 ? 4 : (long)share;
         }
         size_t rn;
-        PlotPoint* rpts = plot_sample_adaptive(plot_eval_fn, &ctx, slo, shi,
-                                                rpp, sopts->max_recursion,
-                                                sopts->max_plot_points,
-                                                sopts->yclip_lo, sopts->yclip_hi, &rn);
+        /* Exclusions -> None (or a list without Automatic) joins the curve
+         * across a pole it passes, as before automatic detection */
+        PlotPoint* rpts = plot_sample_adaptive_ex(plot_eval_fn, &ctx, slo, shi,
+                                                   rpp, sopts->max_recursion,
+                                                   sopts->max_plot_points,
+                                                   sopts->yclip_lo, sopts->yclip_hi,
+                                                   sopts->auto_exclusions, &rn);
         if (!rpts || rn == 0) { plot_points_free(rpts); continue; }
         for (size_t i = 0; i < rn; i++) {
             if (npts == cap) { cap = cap ? cap * 2 : 64; pts = realloc(pts, sizeof(PlotPoint) * cap); }

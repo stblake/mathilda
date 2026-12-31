@@ -10,6 +10,7 @@ typedef struct {
     size_t     cap;
     long       max_points;     /* <= 0 means unbounded */
     bool       pending_break;  /* a gap is open; next pushed point gets break_before */
+    bool       break_poles;    /* open a break inside a leaf cell that hides a pole */
 } SampleBuf;
 
 static void buf_init(SampleBuf* buf, long max_points) {
@@ -18,6 +19,7 @@ static void buf_init(SampleBuf* buf, long max_points) {
     buf->len = 0;
     buf->max_points = max_points;
     buf->pending_break = false;
+    buf->break_poles = true;
 }
 
 static void buf_push(SampleBuf* buf, double x, double y) {
@@ -81,6 +83,88 @@ static double clamp_band(double y, double lo, double hi) {
     return y;
 }
 
+/* Is there a singularity or a jump inside the cell [a, b] (both ends finite)?
+ * Asked of a leaf cell the recursion could not flatten, whose two samples
+ * differ by more than the displayed height `ythresh`.
+ *
+ * A pole is only seen as a gap when a sample lands EXACTLY on it (the body
+ * returns ComplexInfinity / Indeterminate).  A sample that lands within a few
+ * ulps -- Gamma at -0.9999999999999999, the floating-point image of -1, is
+ * -9.0*10^15 -- is a finite value, and a pole no sample hits (PolyGamma,
+ * Beta, a pole of an uncompiled denominator) leaves only a huge finite step
+ * between two neighbours.  Without a break the curve is drawn straight
+ * through the pole and the band trim, which acts only at breaks, never sees
+ * it: the spike set the vertical range.
+ *
+ * The test is persistence under bisection, which needs no knowledge of the
+ * function: on a continuous stretch the difference across a cell shrinks
+ * with the cell, across a jump or a pole it does not.  Two single-path
+ * descents, both stopping at floating-point resolution:
+ *
+ *   - jump: while the midpoint value lies between the ends, follow the half
+ *     with the larger difference.  A continuous steep stretch (1/x close to,
+ *     but not across, its pole) settles below `ythresh` within a few levels.
+ *   - peak: once the midpoint is more extreme than both ends, the cell holds
+ *     a turning point or a pole (a monotone blow-up on each side, as Gamma
+ *     either side of -1, puts the largest sample next to the pole).  Bracket
+ *     the extreme like a golden-section search -- sample both quarter points,
+ *     keep the most extreme sample with its two neighbours, so the bracket
+ *     halves and always holds the pole.  An even-order pole (Gamma[x]^2) has
+ *     a small difference between its two ends, so the jump rule alone would
+ *     lose it; the peak rule does not.
+ *
+ * At resolution, a difference above `ythresh` between neighbouring samples
+ * (or a sample that is not a finite real) is a discontinuity; a finite peak
+ * (1/(x^2 + 10^-12)) has neighbours that agree.  The descent is bounded by
+ * `*budget` evaluations; running out answers "continuous" (no break), the
+ * old behaviour.  Cost: about a hundred evaluations per pole, nothing for a
+ * cell whose ends differ by less than the displayed height. */
+static bool cell_singular(PlotSampleFn fn, void* ctx, double ax, double ay,
+                          double bx, double by, double ythresh, int* budget) {
+    double mx, my;
+    /* jump descent */
+    for (;;) {
+        if (!(fabs(by - ay) > ythresh)) return false;
+        mx = 0.5 * (ax + bx);
+        if (!(mx > ax && mx < bx)) return true;      /* one ulp wide: a jump */
+        if (--(*budget) < 0) return false;
+        if (!sample_one(fn, ctx, mx, &my)) return true;
+        bool between = (my - ay) * (by - my) >= 0.0;
+        if (!between) break;
+        if (fabs(my - ay) >= fabs(by - my)) { bx = mx; by = my; }
+        else                                { ax = mx; ay = my; }
+    }
+    /* peak descent: a < m < b, f(m) beyond both f(a) and f(b) in direction s */
+    double s = (my > ay) ? 1.0 : -1.0;
+    for (;;) {
+        double qx1 = 0.5 * (ax + mx), qx3 = 0.5 * (mx + bx), qy1, qy3;
+        if (!(qx1 > ax && qx1 < mx && qx3 > mx && qx3 < bx))
+            return fabs(my - ay) > ythresh || fabs(my - by) > ythresh;
+        if ((*budget -= 2) < 0) return false;
+        if (!sample_one(fn, ctx, qx1, &qy1) || !sample_one(fn, ctx, qx3, &qy3)) return true;
+        double xs[5] = { ax, qx1, mx, qx3, bx }, ys[5] = { ay, qy1, my, qy3, by };
+        int k = 2;
+        if (s * (ys[1] - ys[k]) > 0) k = 1;
+        if (s * (ys[3] - ys[k]) > 0) k = 3;
+        ax = xs[k-1]; ay = ys[k-1];
+        mx = xs[k];   my = ys[k];
+        bx = xs[k+1]; by = ys[k+1];
+    }
+}
+
+/* A leaf cell [a, b] the recursion stops at: push b, opening a break before
+ * it when the cell hides a singularity (see cell_singular). */
+static void push_leaf(PlotSampleFn fn, void* ctx, SampleBuf* buf,
+                      double ax, double ay, bool a_valid,
+                      double bx, double by, double yspan) {
+    if (buf->break_poles && a_valid && buf->len > 0) {
+        int budget = 200;
+        if (cell_singular(fn, ctx, ax, ay, bx, by, yspan, &budget))
+            buf->pending_break = true;
+    }
+    buf_push(buf, bx, by);
+}
+
 /* Recursively refine the interval [a, b] (endpoints already classified as
  * valid/invalid by the caller) and append every point on the *right* side
  * of each accepted leaf segment to `buf` (the left endpoint of the very
@@ -115,7 +199,7 @@ static void subdivide(PlotSampleFn fn, void* ctx, SampleBuf* buf,
                        int depth, int max_recursion, double yspan, double xspan,
                        double yclip_lo, double yclip_hi) {
     if (buf_over_budget(buf) || depth >= max_recursion) {
-        if (b_valid) buf_push(buf, bx, by);
+        if (b_valid) push_leaf(fn, ctx, buf, ax, ay, a_valid, bx, by, yspan);
         else buf->pending_break = true;
         return;
     }
@@ -165,6 +249,16 @@ PlotPoint* plot_sample_adaptive(PlotSampleFn fn, void* ctx,
                                  long max_plot_points,
                                  double yclip_lo, double yclip_hi,
                                  size_t* out_count) {
+    return plot_sample_adaptive_ex(fn, ctx, xmin, xmax, plot_points, max_recursion,
+                                   max_plot_points, yclip_lo, yclip_hi, true, out_count);
+}
+
+PlotPoint* plot_sample_adaptive_ex(PlotSampleFn fn, void* ctx,
+                                    double xmin, double xmax,
+                                    long plot_points, int max_recursion,
+                                    long max_plot_points,
+                                    double yclip_lo, double yclip_hi,
+                                    bool break_poles, size_t* out_count) {
     if (out_count) *out_count = 0;
     if (!fn || xmin >= xmax || plot_points < 2) return NULL;
     if (max_recursion < 0) max_recursion = 0;
@@ -223,6 +317,7 @@ PlotPoint* plot_sample_adaptive(PlotSampleFn fn, void* ctx,
 
     SampleBuf buf;
     buf_init(&buf, max_plot_points);
+    buf.break_poles = break_poles;
 
     if (gv[0]) buf_push(&buf, gx[0], gy[0]);
     else buf.pending_break = true;
