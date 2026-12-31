@@ -10,6 +10,7 @@
 #include "numeric.h"         /* numeric_machine_value */
 #include "symtab.h"          /* symtab_lookup */
 
+#include <limits.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -330,4 +331,111 @@ static bool nintegrate_probe_impl(const Expr* f, const Expr* x, const Expr* a,
     if (!ok || !isfinite(r) || !isfinite(i)) return false;
     *re = r; *im = i;
     return true;
+}
+
+/* ---- an integrand that is zero on part of its domain ------------------- */
+
+/* The binary exponent of a numeric leaf (LONG_MIN for zero): magnitudes are
+ * compared by exponent, since a double underflows on E^(-E^9). */
+static bool leaf_exponent(const Expr* e, long* out) {
+#ifdef USE_MPFR
+    if (e && e->type == EXPR_MPFR) {
+        if (mpfr_nan_p(e->data.mpfr) || mpfr_inf_p(e->data.mpfr)) return false;
+        *out = mpfr_zero_p(e->data.mpfr) ? LONG_MIN : (long)mpfr_get_exp(e->data.mpfr);
+        return true;
+    }
+#endif
+    double d;
+    if (!numeric_machine_value(e, &d) || !isfinite(d)) return false;
+    int k = 0;
+    if (d != 0.0) frexp(d, &k);
+    *out = d == 0.0 ? LONG_MIN : (long)k;
+    return true;
+}
+
+/* The exponent of N[value, digits]; false when it is not a finite number. */
+static bool value_exponent(const Expr* value, int digits, long* out) {
+    Expr* v = eval_take(mk_fn2("N", expr_copy((Expr*)value), expr_new_integer(digits)));
+    Expr* rp = NULL; Expr* ip = NULL;
+    long r, i;
+    bool ok;
+    if (v && is_complex(v, &rp, &ip)) {
+        ok = leaf_exponent(rp, &r) && leaf_exponent(ip, &i);
+        if (ok) *out = r > i ? r : i;
+    } else {
+        ok = v && leaf_exponent(v, out);
+    }
+    if (v) expr_free(v);
+    return ok;
+}
+
+/* A power in the numeric value e whose exponent is beyond 2^28, or has no
+ * value: b^exponent may leave MPFR's range, and N[E^(-10^9), n] is then 0. */
+static bool may_underflow(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        long k;
+        if (!value_exponent(e->data.function.args[1], 30, &k) || k > 28) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (may_underflow(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* f at x = re + im I (rationals p/q): 1 zero, 0 nonzero, -1 no number.  Zero
+ * when N at 60 digits gives 0, or a value that shrank with the precision by
+ * more than 60 bits from its 30-digit value (rounding noise), and no power in
+ * the value can have underflowed. */
+static int zero_at(const Expr* f, const Expr* x, int64_t p, int64_t q, int64_t ip, int64_t iq) {
+    Expr* pt = mk_fn2("Rational", expr_new_integer(p), expr_new_integer(q));
+    if (ip != 0)
+        pt = mk_fn2("Complex", pt, mk_fn2("Rational", expr_new_integer(ip), expr_new_integer(iq)));
+    Expr* v = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)f),
+                               mk_fn2("Rule", expr_copy((Expr*)x), pt)));
+    long lo, hi;
+    int r = -1;
+    if (v && value_exponent(v, 30, &lo)) {
+        if (lo != LONG_MIN && lo > -60) r = 0;            /* plainly nonzero */
+        else if (value_exponent(v, 60, &hi))
+            r = hi == LONG_MIN || (lo != LONG_MIN && hi < lo - 60);
+        if (r == 1 && may_underflow(v)) r = -1;
+    }
+    if (v) expr_free(v);
+    return r;
+}
+
+bool integrate_vanishes_on_region(const Expr* f, const Expr* x) {
+    /* x = p/q + (ip/iq) I: the real line on both sides of 0 at several scales,
+     * then points off it, some with a large imaginary part (Log[E^x] - x) */
+    static const int PTS[][4] = {
+        { 5, 13, 0, 1 }, { 19, 11, 0, 1 }, { 47, 9, 0, 1 }, { 211, 7, 0, 1 },
+        { -4, 11, 0, 1 }, { -17, 12, 0, 1 }, { -37, 9, 0, 1 }, { -197, 9, 0, 1 },
+        { 7, 5, 11, 9 }, { 7, 5, -11, 9 }, { -8, 5, 13, 11 }, { -8, 5, -13, 11 },
+        { 3, 10, 29, 4 }, { 3, 10, -29, 4 }, { -2, 9, 47, 4 }, { -2, 9, -47, 4 },
+        { -5, 1, 2, 9 }, { -5, 1, -2, 9 }
+    };
+    const Expr* params[SAMPLE_NCOL + 1];
+    size_t np = integrate_sample_collect_params(f, x, params, SAMPLE_NCOL + 1);
+    if (np > SAMPLE_NCOL) return false;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    bool found = false;
+    /* rows 0-3 of the table: small and larger values of both signs */
+    for (int row = 0; row < (np ? 4 : 1) && !found; row++) {
+        Expr* g = expr_copy((Expr*)f);
+        if (np) g = eval_take(mk_fn2("ReplaceAll", g, table_point(params, np, row)));
+        for (size_t k = 0; g && k < sizeof(PTS) / sizeof(PTS[0]) && !found; k++) {
+            int64_t p = PTS[k][0], q = PTS[k][1], ip = PTS[k][2], iq = PTS[k][3];
+            /* the point and its neighbours at distance 1/(1000 q), 1/(700 q) */
+            found = zero_at(g, x, p, q, ip, iq) == 1
+                 && zero_at(g, x, 1000 * p + 1, 1000 * q, ip, iq) == 1
+                 && zero_at(g, x, 700 * p - 1, 700 * q, ip, iq) == 1;
+        }
+        if (g) expr_free(g);
+    }
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return found;
 }

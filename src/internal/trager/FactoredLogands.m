@@ -255,11 +255,23 @@ answerSamplePoints[f_, x_Symbol] := Module[{d, facs, polys, rts, near},
   near = Take[Flatten[Table[r0 + dx, {r0, Sort[DeleteDuplicates[rts]]}, {dx, {-1/100, 1/100, -1/10, 1/10}}]], UpTo[16]];
   DeleteDuplicates[Join[near, {-3, -2, -1/2, 1/3, 3/2, 5/2}]]];
 
+radicandSaturatedQ::usage = "radicandSaturatedQ[f, x, p0] is True when, at the rational sample point p0, a polynomial radicand R of f differs from its nonzero value at a rational number r0 with |p0 - r0| <= 1/10 (a pole p0 was taken beside) by less than 10^-d |R[r0]|, d = tragerOption[\"FactoredLogandsDigits\"]: machine arithmetic has then rounded that many digits of x out of the radical itself (1 + x^12 at x = 1/100 is 1.), so every antiderivative written in the radical loses them, however its logands are factored.";
+radicandSaturatedQ[f_, x_Symbol, p0_] := With[{near = {p0 - 1/100, p0 + 1/100, p0 - 1/10, p0 + 1/10},
+    rads = Select[DeleteDuplicates[Cases[f, Power[b_, _Rational] /; !FreeQ[b, x] :> b, {0, Infinity}]], PolynomialQ[#, x] &],
+    den = Denominator[Together[f /. Power[b_, _Rational] /; !FreeQ[b, x] :> 1]]},
+  AnyTrue[near, Function[r0, (den /. x -> r0) === 0 && AnyTrue[rads, Function[R,
+    With[{v0 = Quiet[N[R /. x -> r0, 40]], v = Quiet[N[(R /. x -> p0) - (R /. x -> r0), 40]]},
+      NumericQ[v0] && NumericQ[v] && v0 != 0 && Abs[v] < 10^-tragerOption["FactoredLogandsDigits"] Abs[v0]]]]]]];
+
 answerDigitsLost::usage = "answerDigitsLost[f, F, x] is the largest number of decimal digits the antiderivative F loses in machine arithmetic at the sample points of f (answerSamplePoints) where f is real: Log10 of |F(machine x0) - F(x0 to 30 digits)| over 2.2 10^-16 Max[1, |F(x0)|] (0 when they agree; 16 when the machine value is not a number). The measure of FactoredLogands.m's decision; deterministic (fixed rational points).";
 answerDigitsLost[f_, F_, x_Symbol] := Module[{lost = 0, e30, em, fv},
   Do[
     fv = Quiet[N[f /. x -> p0, 20]];
     If[!NumericQ[fv] || Abs[Im[fv]] > 10^-15 Abs[fv], Continue[]];
+    (* digits the radicals have lost already say nothing about the logands:
+       1/(x (x^12 + 1)^(1/12)) was integrated a second time for them, 24 s
+       for an answer that lost as many *)
+    If[radicandSaturatedQ[f, x, p0], Continue[]];
     e30 = Quiet[N[F /. x -> p0, 30]];
     (* a complex value is compared as it is (a constant imaginary part is an
        admissible constant of integration) *)

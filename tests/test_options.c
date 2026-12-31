@@ -54,7 +54,8 @@ int main(void) {
     /* Symbolic builtins now carry their honored options (was empty {}).
      * Integrate carries the measured TimeConstraint -> 3 cascade budget
      * (INTEGRATE_DEFAULT_TIME_CONSTRAINT; registered in src/options_builtin.c). */
-    chk("Options[Integrate]", "{Method -> Automatic, TimeConstraint -> 3, GenerateConditions -> Automatic}");
+    chk("Options[Integrate]", "{Assumptions :> $Assumptions, GenerateConditions -> Automatic, GeneratedParameters -> None, "
+        "PrincipalValue -> False, Method -> Automatic, TimeConstraint -> 3}");
     chk("Options[Limit]", "{Direction -> Automatic, Assumptions -> Automatic, Method -> Automatic}");
     chk("Options[D]", "{NonConstants -> {}}");
     chk("Options[GroebnerBasis]",
@@ -75,8 +76,10 @@ int main(void) {
     /* SetOptions edits a registered default in place. */
     /* SetOptions edits Method in place; the registered TimeConstraint default stays. */
     chk("SetOptions[Integrate, Method -> \"RischTranscendental\"]",
-        "{Method -> \"RischTranscendental\", TimeConstraint -> 3, GenerateConditions -> Automatic}");
-    chk("Options[Integrate]", "{Method -> \"RischTranscendental\", TimeConstraint -> 3, GenerateConditions -> Automatic}");
+        "{Assumptions :> $Assumptions, GenerateConditions -> Automatic, GeneratedParameters -> None, "
+        "PrincipalValue -> False, Method -> \"RischTranscendental\", TimeConstraint -> 3}");
+    chk("Options[Integrate]", "{Assumptions :> $Assumptions, GenerateConditions -> Automatic, GeneratedParameters -> None, "
+        "PrincipalValue -> False, Method -> \"RischTranscendental\", TimeConstraint -> 3}");
 
     /* ---- Options[obj, name] / Options[obj, {names}] ---- */
     chk("Options[fa, a]", "{a -> 1}");

@@ -18,6 +18,8 @@
  * kernel's scale depend on it too.
  */
 
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +38,10 @@
 #include "checked_alloc.h"  /* user-sized RandomImage buffers */
 #include "eval.h"           /* eval_and_free: RandomImage[dist, size] */
 #include "graphics/graphics_export.h"
+#include "io/texttable.h"
+#include "io/urlfetch.h"
+#include "print.h"
+#include "readwrite.h"      /* readwrite_get: Import of a package */
 #include "sciio/sciio.h"    /* HDF5, netCDF, GRIB, Parquet, Matrix Market */
 #include "pack.h"           /* Export is packed-aware: materialise for the text/image writers */
 #include "ndarray.h"
@@ -143,7 +149,7 @@ static const char* canon_format(const char* fmt)
 {
     static const char* known[] = {"Image", "PNG", "JPEG", "JPG", "BMP", "GIF", "TGA", "PNM",
                                   "PDF", "Text", "String", "Lines", "CSV", "TSV", "Package",
-                                  NULL};
+                                  "WL", "Table", "Words", "Plaintext", NULL};
     size_t k, i;
     if (!fmt) return fmt;
     for (k = 0; known[k]; k++) {
@@ -233,13 +239,72 @@ static int is_rule_arg(const Expr* a)
 
 /* ------------------------------------------------------------------- Import */
 
+static bool is_list(const Expr* e)
+{
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_List;
+}
+
+/* Evaluate the file as Get does and give its last value. */
+static Expr* import_package(const char* path)
+{
+    FILE* f = fopen(path, "rb");
+    if (!f) {
+        mth_message("Import", "nffil", "File %s not found during Import.", path);
+        return failed();
+    }
+    fclose(f);
+    return readwrite_get(path);
+}
+
+/* The text formats and "Package", for a format argument that is a name, {name},
+ * {"Text", name}, or either list form followed by a position in the result
+ * ({"Lines", 2}). NULL when it is none of these. */
+static Expr* import_text_spec(const char* path, const Expr* spec)
+{
+    const Expr* pos = NULL;
+    const char* fmt;
+    Expr* v;
+    int64_t i, n;
+    if (is_list(spec)) {
+        Expr* const* a = spec->data.function.args;
+        size_t k = 0, c = spec->data.function.arg_count;
+        if (c > 1 && a[c - 1]->type == EXPR_INTEGER) pos = a[--c];
+        if (c == 2 && a[0]->type == EXPR_STRING) {
+            const char* outer = canon_format(a[0]->data.string);
+            if (strcmp(outer, "Text") == 0 || strcmp(outer, "Plaintext") == 0) k = 1;
+        }
+        if (c != k + 1) return NULL;
+        spec = a[k];
+    }
+    if (spec->type != EXPR_STRING) return NULL;
+    fmt = canon_format(spec->data.string);
+    if (strcmp(fmt, "Package") == 0 || strcmp(fmt, "WL") == 0)
+        return pos ? NULL : import_package(path);
+    if (pos && strcmp(fmt, "Lines") != 0 && strcmp(fmt, "Words") != 0) return NULL;
+    v = files_import_text(path, fmt);
+    if (!v || !pos || !is_list(v)) return v;
+    n = (int64_t)v->data.function.arg_count;
+    i = pos->data.integer;
+    if (i < 0) i += n + 1;
+    if (i >= 1 && i <= n) {
+        Expr* item = expr_copy(v->data.function.args[i - 1]);
+        expr_free(v);
+        return item;
+    }
+    expr_free(v);
+    mth_message("Import", "noelem", "The Import element \"%lld\" is not present when importing as %s.",
+                (long long)pos->data.integer, fmt);
+    return failed();
+}
+
 /* Import[file] / Import[file, "Image"] -- decode a raster file into an Image.
  *
  * Returns $Failed when the file is missing or malformed, and NULL (unevaluated) when the path is
  * not a format this handles at all, which keeps the door open for Import of non-image formats
  * without this function having to claim them.
  */
-static Expr* builtin_import(Expr* res)
+static Expr* import_file(const Expr* res)
 {
     const char* path;
     const char* fmt = NULL;
@@ -262,21 +327,15 @@ static Expr* builtin_import(Expr* res)
     path = path_arg(res, 0);                /* a string or File["s"] */
     if (!path) return NULL;
 
-    /* The text formats: "Text" / "String" / "Lines", also spelled {"Text"}; a
-     * bare ".txt" file imports as "Text". */
+    /* The text formats and packages; a bare ".txt" file imports as "Text", a
+     * ".m" or ".wl" file is evaluated. */
     if (res->data.function.arg_count == 2) {
-        const Expr* f2 = res->data.function.args[1];
-        if (f2->type == EXPR_FUNCTION && f2->data.function.arg_count == 1
-            && f2->data.function.head->type == EXPR_SYMBOL
-            && f2->data.function.head->data.symbol.name == SYM_List)
-            f2 = f2->data.function.args[0];
-        if (f2->type == EXPR_STRING) {
-            Expr* t = files_import_text(path, canon_format(f2->data.string));
-            if (t) return t;
-        }
-    } else {
-        size_t pl = strlen(path);
-        if (pl > 4 && strcmp(path + pl - 4, ".txt") == 0) return files_import_text(path, "Text");
+        Expr* t = import_text_spec(path, res->data.function.args[1]);
+        if (t) return t;
+    } else if (has_ext(path, "txt")) {
+        return files_import_text(path, "Text");
+    } else if (has_ext(path, "m") || has_ext(path, "wl")) {
+        return import_package(path);
     }
 
     /* A second argument is an element or format request. Only the ones that mean "the image
@@ -323,6 +382,213 @@ static Expr* builtin_import(Expr* res)
     out = image_build_real(buf, (size_t)w, (size_t)h, (size_t)n);
     free(buf);
     return out ? out : failed();
+}
+
+/* The format of the bytes b[0, n), told from how they begin; NULL for none. The
+ * image signatures are short ("BM"), so the decoder must agree. */
+static const char* sniff_binary(const unsigned char* b, size_t n)
+{
+    static const struct { const char* sig; size_t len; const char* fmt; } sigs[] = {
+        {"\x89HDF\r\n\x1a\n", 8, "HDF5"}, {"PAR1", 4, "Parquet"}, {"CDF\x01", 4, "NetCDF"},
+        {"CDF\x02", 4, "NetCDF"}, {"CDF\x05", 4, "NetCDF"},
+        {"\x89PNG\r\n\x1a\n", 8, "Image"}, {"\xFF\xD8\xFF", 3, "Image"}, {"GIF8", 4, "Image"},
+        {"BM", 2, "Image"}, {"8BPS", 4, "Image"}, {"#?RADIANCE", 10, "Image"},
+        {"#?RGBE", 6, "Image"}, {"P5", 2, "Image"}, {"P6", 2, "Image"}
+    };
+    size_t i;
+    int w, h, c;
+    /* "GRIB", then the edition number as the eighth byte. */
+    if (n >= 8 && memcmp(b, "GRIB", 4) == 0 && (b[7] == 1 || b[7] == 2)) return "GRIB";
+    for (i = 0; i < sizeof sigs / sizeof sigs[0]; i++) {
+        if (n < sigs[i].len || memcmp(b, sigs[i].sig, sigs[i].len) != 0) continue;
+        if (strcmp(sigs[i].fmt, "Image") != 0) return sigs[i].fmt;
+        return n <= INT_MAX && stbi_info_from_memory(b, (int)n, &w, &h, &c) ? "Image" : NULL;
+    }
+    return NULL;
+}
+
+/* The format to import data of no stated format as; NULL for unknown binary
+ * data. `tables`: text in even columns is a "Table". */
+static const char* sniff_format(const char* path, bool tables)
+{
+    size_t n = 0;
+    char* b = files_slurp_raw(path, &n);
+    const char* fmt;
+    if (!b) return NULL;
+    fmt = sniff_binary((const unsigned char*)b, n);
+    if (!fmt && n >= 14 && memcmp(b, "%%MatrixMarket", 14) == 0) fmt = "MTX";
+    if (!fmt && !memchr(b, '\0', n)) {
+        fmt = "Text";
+        if (tables) {
+            n = files_crlf_normalize(b, n);
+            if (text_is_tabular(b, n)) fmt = "Table";
+        }
+    }
+    free(b);
+    return fmt;
+}
+
+/* A call's arguments after the first: at most one format (a string or a list)
+ * and then options. */
+static bool import_args_ok(const Expr* call)
+{
+    size_t i, n = call->data.function.arg_count;
+    for (i = 1; i < n; i++) {
+        const Expr* a = call->data.function.args[i];
+        if (is_rule_arg(a)) continue;
+        if (i > 1 || (a->type != EXPR_STRING && !is_list(a))) return false;
+    }
+    return n >= 1;
+}
+
+/* A new call Import[path, fmt, rest...], where rest is the arguments of `call`
+ * after its first; no fmt when fmt is NULL. The call is built afresh, never
+ * edited in place: expr_copy only shares the node, so writing into a "copy"
+ * would rewrite the caller's own expression. NULL when out of memory. */
+static Expr* import_call(const char* path, const char* fmt, const Expr* call)
+{
+    size_t n = call->data.function.arg_count, k = 0, i;
+    Expr** a = malloc((n + 1) * sizeof *a);
+    Expr* d;
+    if (!a) return NULL;
+    a[k++] = expr_new_string(path);
+    if (fmt) a[k++] = expr_new_string(fmt);
+    for (i = 1; i < n; i++) a[k++] = expr_copy(call->data.function.args[i]);
+    d = expr_new_function(expr_new_symbol("Import"), a, k);
+    free(a);
+    return d;
+}
+
+/* Import `path`, a temporary file (released here), with the arguments of `call`
+ * after its first; `tables` as for sniff_format. Where Import leaves an unknown
+ * format unevaluated, the format is told from the contents, or, when it was
+ * named, reported and $Failed: the data must not be fetched again each time the
+ * result is evaluated. */
+static Expr* import_temp(const Expr* call, char* path, bool tables)
+{
+    size_t n = call->data.function.arg_count;
+    const Expr* spec = n > 1 && !is_rule_arg(call->data.function.args[1])
+                       ? call->data.function.args[1] : NULL;
+    Expr* c = import_call(path, NULL, call);
+    Expr* out = c ? import_file(c) : NULL;
+    const char* fmt;
+
+    expr_free(c);
+    if (!out && !spec && (fmt = sniff_format(path, tables)) != NULL) {
+        Expr* d = import_call(path, fmt, call);
+        if (d) {
+            out = import_file(d);
+            expr_free(d);
+        }
+    }
+    if (!out) {
+        if (n > (spec ? 2u : 1u)) {
+            mth_message("Import", "optx", "An option in the call is not supported for this format.");
+        } else if (spec) {
+            char* t = expr_to_string_outputform((Expr*)spec);
+            mth_message("Import", "fmtnosup", "%s is not a supported Import format.", t ? t : "");
+            free(t);
+        } else {
+            mth_message("Import", "infer", "Cannot infer the format of the data.");
+        }
+        out = failed();
+    }
+    temp_file_release(path);
+    return out;
+}
+
+/* The s of URL["s"], or NULL. */
+static const char* url_head_arg(const Expr* a)
+{
+    return a->type == EXPR_FUNCTION && a->data.function.head->type == EXPR_SYMBOL &&
+           a->data.function.head->data.symbol.name == SYM_URL && a->data.function.arg_count == 1 &&
+           a->data.function.args[0]->type == EXPR_STRING
+           ? a->data.function.args[0]->data.string : NULL;
+}
+
+static Expr* import_url(const Expr* call, const char* url)
+{
+    Expr* value;
+    char* path = url_fetch(url, &value);
+    return path ? import_temp(call, path, false) : value;
+}
+
+/* Import[file, ...] and Import["https://...", ...] (also URL["..."]): a URL is
+ * downloaded and then imported as the file of that name would be. */
+static Expr* builtin_import(Expr* res)
+{
+    const char* url;
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
+    url = url_head_arg(res->data.function.args[0]);
+    if (!url) url = str_arg(res, 0);
+    if (!url_has_scheme(url)) return import_file(res);
+    return import_args_ok(res) ? import_url(res, url) : NULL;
+}
+
+/* The bytes a String stands for (malloc'd): its UTF-8, with U+0000, held as
+ * C0 80, as a 0 byte. A string of characters below 256 that are the bytes of a
+ * binary format (FromCharacterCode of a file's bytes) gives those bytes. */
+static char* string_bytes(const char* s, size_t* len)
+{
+    size_t n = strlen(s), i, w = 0;
+    unsigned char* b = calloc(n + 1, 1);    /* zeroed: no read of unset bytes (and no gcc -Wmaybe-uninitialized) */
+    if (!b) return NULL;
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i], d = (unsigned char)s[i + 1];
+        if (c < 0x80) b[w++] = c;
+        else if ((c == 0xC0 || c == 0xC2 || c == 0xC3) && (d & 0xC0) == 0x80) {
+            b[w++] = (unsigned char)((c << 6) | (d & 0x3F));
+            i++;
+        } else break;
+    }
+    if (i < n || !sniff_binary(b, w)) {
+        for (i = w = 0; i < n; i++) {
+            if ((unsigned char)s[i] == 0xC0 && (unsigned char)s[i + 1] == 0x80) { b[w++] = 0; i++; }
+            else b[w++] = (unsigned char)s[i];
+        }
+    }
+    b[w] = '\0';
+    *len = w;
+    return (char*)b;
+}
+
+/* ImportString["data"], ImportString["data", fmt] -- the string as the contents
+ * of a file, imported from one. The string is always the data: one that looks
+ * like a URL is not fetched (ImportString["https://..."] is that text), and
+ * nothing in it is executed unless the format "Package" is asked for. */
+static Expr* builtin_importstring(Expr* res)
+{
+    const char* s;
+    char* path;
+    char* b;
+    size_t n = 0;
+    FILE* f;
+    bool ok = false;
+
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
+    s = str_arg(res, 0);
+    if (!s) {
+        char* t = expr_to_string_outputform(res->data.function.args[0]);
+        mth_message("ImportString", "string", "First argument %s is not a string.", t ? t : "");
+        free(t);
+        return NULL;
+    }
+    if (!import_args_ok(res)) return NULL;
+
+    b = string_bytes(s, &n);
+    path = b ? temp_file_new("ImportString") : NULL;
+    f = path ? fopen(path, "wb") : NULL;
+    if (f) {
+        ok = fwrite(b, 1, n, f) == n;
+        ok = fclose(f) == 0 && ok;
+    }
+    free(b);
+    if (!ok) {
+        mth_message("ImportString", "tmpfile", "A temporary file could not be written.");
+        temp_file_release(path);
+        return failed();
+    }
+    return import_temp(res, path, true);
 }
 
 /* ------------------------------------------------------------------- Export */
@@ -669,6 +935,7 @@ static Expr* builtin_random_image(Expr* res)
 void imageio_init(void)
 {
     sciio_init();
+    urlfetch_init();            /* $AllowInternet */
     symtab_add_builtin("Import", builtin_import);
     symtab_get_def("Import")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Import",
@@ -679,7 +946,17 @@ void imageio_init(void)
         "Gives $Failed for a missing or malformed file.\n"
         "Import[\"file\", \"Text\"] gives the file's contents as a string, less one trailing line "
         "break; \"String\" gives them exactly; \"Lines\" gives a list of lines. Line ends are "
-        "normalised to \\n. A \".txt\" file imports as \"Text\" by default.\n"
+        "normalised to \\n. A \".txt\" file imports as \"Text\" by default. \"Words\" gives the list "
+        "of words and \"Table\" the rows of white-space separated fields, numbers as numbers; "
+        "{\"Lines\", n} and {\"Words\", n} give one item.\n"
+        "Import[\"file.m\"], also .wl or the format \"Package\", evaluates the file as Get does and "
+        "gives the last value.\n"
+        "Import[\"https://...\"] and Import[URL[\"...\"]] download the file (http, https or ftp, with "
+        "the curl program) and import it like a file of that name, so a .m URL is executed: use only "
+        "sources you trust, or give \"Text\" to see the code. A name without a known extension is "
+        "imported by its contents. Import::nfurl and $Failed when it cannot be retrieved: an HTTP "
+        "error, a redirect from https to an insecure protocol, a file over 1 GiB, a connection not "
+        "made within 30 seconds, or a transfer slower than 1 byte per second for 60 seconds.\n"
         "Scientific array formats, chosen by extension or by name (Import[\"f\", \"HDF5\"], "
         "Import[\"f\", {\"HDF5\", elem, ...}]): HDF5 (.h5 .hdf5 .he5), NetCDF (.nc .nc4 .cdf), GRIB "
         "editions 1 and 2 (.grib .grb .grib2 .grb2), Parquet (.parquet) and MTX / MatrixMarket "
@@ -716,6 +993,20 @@ void imageio_init(void)
         "Gives $Failed with Import::nffil (missing file), Import::fmterr (not valid in the format), "
         "Import::noelem (no such element or dataset), Import::nolib (the format's library was not "
         "compiled in), or a format-specific message.");
+
+    symtab_add_builtin("ImportString", builtin_importstring);
+    symtab_get_def("ImportString")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("ImportString",
+        "ImportString[\"data\", \"format\"] imports data in the given format from a string, as Import "
+        "does from a file: \"Text\", \"String\", \"Lines\", \"Words\", \"Table\", \"Package\" "
+        "(evaluates the string), \"Image\", \"MTX\", \"HDF5\" and the other formats and elements of "
+        "Import.\n"
+        "ImportString[\"data\"] finds the format from the contents: images, HDF5, NetCDF, GRIB, Parquet "
+        "and Matrix Market data by their signatures, two or more lines with the same number of fields "
+        "as \"Table\", anything else as \"Text\".\n"
+        "The string is always the data itself: ImportString never retrieves a URL "
+        "(ImportString[\"https://...\"] is that text; use Import for a URL), and evaluates "
+        "nothing unless the format \"Package\" is given.");
 
     symtab_add_builtin("Export", builtin_export);
     symtab_get_def("Export")->attributes |= ATTR_PROTECTED;

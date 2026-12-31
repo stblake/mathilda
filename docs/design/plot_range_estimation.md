@@ -1101,3 +1101,204 @@ they cross, and runs the whole 2-D pool.
 
 Rendered before and after. Left open: in the function case one short stub remains
 near `x = 0` where several levels meet within one cell.
+
+## 16. Damped and growing oscillation (v0.7672)
+
+`Plot`EstimatePlotRange`DampedOscillation[f, x]` answers, per end,
+`<|"PseudoPeriod" -> T, "Envelope" -> env, "Kind" -> k, "Rate" -> r,
+"Direction" -> "Decay" | "Growth"|>` or `None`. Code: `pr_damped` in
+`src/graphics/plotrange_asymptotic.c` (the `PrDamped` record in
+`plotrange_internal.h`).
+
+### 16.1 Detection
+
+1. **Gate.** No `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/wave with an argument in `x`:
+   `None` (`E^(-x)`), at no cost to the estimator.
+2. **Symbolic.** `f` less its additive constants (`E^(-x/3) Cos[2 x] + 1`
+   oscillates about 1) must be one product. Each factor in `x` is periodic
+   (`pr_period_q`, not quasi-periodic) or an envelope factor (holding no wave);
+   a wave that is not periodic (`Sin[x^2]`) sends `f` to the numeric route. With
+   at least one of each, the pseudo-period is the period of the periodic part
+   (`Sin[x] + Sin[2 x]` counts, `2 Pi`), the envelope the product of the rest,
+   exact. It is read at `side (1.0731 10^k + 0.37)`, `k = 1 .. 4`, as
+   `ln |env|` (machine, else a 40-digit probe; `10^5` is left out because
+   `E^(-x^2)` there is past even MPFR's exponent range). Not monotone, or not
+   moving: no damping (a constant envelope is a plain oscillation). The kind is
+   the model whose rate over consecutive rungs -- `d ln env/dx`,
+   `d ln env/d(x^2)`, `d ln env/d ln|x|` -- agrees over the last two pairs within
+   1% (`E^(-x) (1 + x)`: `-0.9974`, `-0.9997`, exponential); none: `"Other"`.
+   A Gaussian's centre is `b/(2c)` from `ln env` at `-1, 0, 1`.
+3. **Numeric.** The fastest wave's local period at `10^2` and `10^3` must agree
+   (a steady wave). `f` is sampled along the tail from one period out, 24
+   samples per period, at most 4000, stopping where the swing stays below
+   `1e-250` (underflow) or passes `1e250`. The extrema are refined by a parabola
+   and the half-swings `|y_k - y_(k+1)|/2` between successive extrema are the
+   envelope -- an offset cancels. Each local period must be within 5% of the mean
+   (twice the mean extremum spacing is the pseudo-period), and the log of the
+   half-swings must move by more than 1 over the later two thirds; that stretch is
+   split in two halves and fitted by least squares against `|t|`, `t^2` and
+   `ln|t|`; the model whose two slopes agree within 5% (the closest) is the kind.
+
+| `f` | `-Infinity` | `Infinity` |
+|---|---|---|
+| `E^(-x/10) Sin[x]` | `2 Pi`, `E^(-x/10)`, Exponential 0.1, Growth | `2 Pi`, `E^(-x/10)`, Exponential 0.1, Decay |
+| `E^(-x) Cos[5 x]` | `2 Pi/5`, `E^(-x)`, Exponential 1, Growth | same, Decay |
+| `E^(-x^2) Cos[10 x]` | `Pi/5`, `E^(-x^2)`, Gaussian 1, Decay | same |
+| `E^(x/5) Sin[3 x]` | `2 Pi/3`, `E^(x/5)`, Exponential 0.2, Decay | same, Growth |
+| `Sin[x]/x` | `2 Pi`, `1/x`, Algebraic 1, Decay | same |
+| `E^(-Abs[x]) Sin[2 x]` | `Pi`, `E^(-Abs[x])`, Exponential 1, Decay | same |
+| `E^(-x) (Sin[x] + Sin[2 x])` | `2 Pi`, `E^(-x)`, Exponential 1, Growth | same, Decay |
+| `Exp[-x/10] Sin[x] + 0.1 E^(-x) Cos[x]` (numeric) | `6.2833`, unknown, Exponential 1.0, Growth | `6.2832`, unknown, Exponential 0.100, Decay |
+| `x Sin[x]` | `2 Pi`, `x`, Algebraic 1, Growth | same |
+| `E^(-x)`, `Sin[x]`, `Sin[x^2]` | `None` | `None` |
+
+### 16.2 Readers
+
+- **AsymptoticBehavior.** A side that oscillates and is `"Constant"` (decaying
+  to its limit) or `"OscillatoryUnbounded"` asks `pr_damped`; when the direction
+  agrees, the description gains `"Envelope"`, and a growing side with no leading
+  term takes the envelope as its `"Leading"` (`E^(-x/10) Sin[x]` at `-Infinity`:
+  `E^(-x/10)`; `x Sin[x]`: `x`). Every other answer keeps its four fields.
+- **Zeros, Extrema, InflectionPoints.** A finite answer of at least four points
+  for a damped oscillation is an infinite set with half the pseudo-period as its
+  period: `E^(-x^2) Cos[10 x]`'s extrema (`Tan[10 x] == -x/5`, no `Solve`
+  family) were 80 points running out to `x = -26` where the curve underflows;
+  now `<|"Points" -> {-0.616, -0.308, 0., 0.308, 0.616}, "Infinite" -> True,
+  "Period" -> 0.314|>`.
+
+### 16.3 The window
+
+At the end of the 1-D estimate (`pr_damped_window`), for the sides whose kind is
+Exponential or Gaussian (an algebraic envelope, `Sin[x]/x`, keeps its window, which
+already shows the decay): the anchor is the origin, joined with the envelope's
+peak when it decays on both sides (a Gaussian's centre; the corner of
+`E^(-Abs[x])`, found on the window by sampling and a golden-section search). A
+decaying side ends where the envelope is 5% of its anchor value (`ln 20/lambda`,
+or `sqrt(ln 20/c)` from a Gaussian's centre), at least half a pseudo-period; a
+growing side where it has grown by `e^(1/2)` (`1/(2 lambda)`), at most two
+pseudo-periods -- further, the growth dominates the picture and the decay is a
+flat line. Sides without such an envelope keep their end; the window is then
+finalised (nice rounding). The reading gets its own 0.2 s and 24 probes past a
+spent budget: `E^(-x) (Sin[x] + Sin[2 x])` spends the estimate's 2 s on its 403
+features first.
+
+The task asked for at least three pseudo-periods on a decaying side; with
+`E^(-Abs[x]) Sin[2 x]` that is `+-9.4`, where the curve is flat beyond `+-3`, so
+the floor is half a pseudo-period. Rendered and judged: every case shows the
+decay to the 5% level and the first swings of the growth.
+
+Golden table (205 Plot/Plot3D windows plus the cases of this section and §17,
+regenerated from the v0.7668 binary before the change): four of the 205 changed,
+all damped oscillations.
+
+| `f` | before | after | why |
+|---|---|---|---|
+| `E^(x/10) Sin[x]` | `{-13, 7}` | `{-30, 6}` | decay to 5% at `-30`, growth by `e^(1/2)` to 5 |
+| `Exp[-x^2] Sin[10 x]` | `{-1.3, 1.3}` | `{-1.8, 1.8}` | Gaussian to 5% (`sqrt(ln 20) = 1.73`) |
+| `Exp[-x] Cos[5 x]` | `{-1.3, 1.3}` | `{-0.6, 3}` | decay to 5% at 3, growth to `-0.5` |
+| `Cos[x] Exp[-x^2/100]` | `{-13, 13}` | `{-18, 18}` | Gaussian `c = 0.01`: `sqrt(ln 20/0.01) = 17.3` |
+
+Of the added cases: `E^(-x/10) Sin[x]` `{-7, 13}` -> `{-6, 30}`;
+`E^(-x^2) Cos[10 x]` `{-1.3, 1.3}` -> `{-1.8, 1.8}`; `E^(x/5) Sin[3 x]`
+`{-6.5, 2.5}` -> `{-15, 3}`; `E^(-Abs[x]) Sin[2 x]` `{-5, 5}` -> `{-3, 3}`;
+`E^(-x) (Sin[x] + Sin[2 x])` `{-6.5, 6.5}` -> `{-0.6, 3.2}`;
+`E^(-x/3) Cos[2 x] + 1` `{-3.5, 3.5}` -> `{-1.5, 9}`; `Sin[x]/x` and `E^(-x)`
+unchanged.
+
+## 17. Issues #343–#345 (v0.7669–v0.7671)
+
+### 17.1 A pole and a finite limit collapsed the window (#343, v0.7669)
+
+`x/(x - 3)` got `{2.999995, 3.000023}` (since v0.7646). The trace: the features
+were `0 3 3.00001`. `f''` is sampled as `Together` gives it,
+`6/(-27 + 27 x - 9 x^2 + x^3)`; the expanded cubic is rounding noise within
+`(27 eps)^(1/3) ~ 2e-5` of 3, and the machine bisection of `f''`'s sign change
+stopped at `3.0000092`. The 40-digit check (#337) only confirms that a sign change
+exists on the grid interval -- it does, at the pole -- not where it is. The two
+points beside the pole outnumbered the zero in `pr_select`'s outlier rule
+(the zero was a smaller cluster 3 / 9e-6 hull widths away) and the window was
+padded around them.
+
+- **Placement.** A derivative's sign change whose `|f_k|` just beside the
+  bisected point is undefined or above the smaller bracket value (a pole; at a
+  zero it is below both) is checked at 40 digits at `xz -+ 1e-9 max(1, |xz|)`,
+  and when the signs there agree it is bisected again at 40 digits on the grid
+  interval (`pr_hp_refine_sign`; about 35 probes, a value that is not real ends
+  it at the pole itself). `f''` of `x/(x - 3)` changes sign at `3`.
+- **Weighing.** `pr_select` counts the features of a cluster as distinct points
+  (`1e-4 max(1, |x|)` apart): the same point found to two tolerances can no longer
+  outvote a feature elsewhere.
+
+The golden table did not catch it because it was recorded at v0.7651, after the
+regression, and asserts that windows do not change, not that they are right:
+its one linear quotient with a zero off the pole, `(2 x + 1)/(x - 4)`, was
+recorded collapsed. The issue's cases are now in the table and in
+`test_pole_with_finite_limit`.
+
+| `f` | before | after |
+|---|---|---|
+| `(2 x + 1)/(x - 4)` (in the 205) | `{3.99996, 4.000008}` | `{-7.5, 6.5}` |
+| `x/(x - 3)` | `{2.999995, 3.000023}` | `{-4.5, 4.5}` |
+| `(x + 1)/(x - 3)`, `1 + 4/(x - 3)` | same | `{-7, 5}` |
+| `(x + 1)/(x - 2)` | `{1.999986, 2.000003}` | `{-5.5, 3.5}` |
+| `(x - 1)/(x + 2)` | `{-2.000003, -1.999986}` | `{-3.5, 5.5}` |
+| `(3 x - 1)/(x + 4)` | `{-4.000008, -3.99996}` | `{-6.5, 7}` |
+| `(x + 1)/(x - 1/2)` | `{0.4999985, 0.5000075}` | `{-3.4, 1.4}` |
+| `10/(1 - E^(-x/5)/2)` | `{-3.46579, -3.46563}` | `{-14, 7}` |
+| `x^2/(x^2 - 4)` | `{-4.5, 4.5}` | `{-4, 4}` |
+| `(x^2 - 1)/(x^2 - 9)` | `{-6.5, 6.5}` | `{-6.5, 6}` |
+
+The last two lose a duplicate pole (`+-2.0000022`); the asymmetry of the last is
+`pr_extend_to_limit` reading a sample that lands on the pole on one side only
+(left open). Rendered: every window shows the zero, the pole and both branches;
+the plotter's vertical range still trims the far branch of `x/(x - 3)` near the
+top of the picture.
+
+### 17.2 InterpolatingFunction domains (#345, v0.7670)
+
+`pr_interp_window` walks the body for calls whose head is an
+`InterpolatingFunction` (or `Derivative[n][InterpolatingFunction[...]]`) with an
+argument in the variable and reads the domain from the object's first argument,
+`{{xmin, xmax}, ...}`, dimension by argument position -- no probing of values. The
+argument `x` maps to the domain itself; an affine one (four values, the other
+variable at 0) maps it back (`y[2 x]` on `{0, 10}` -> `{0, 5}`); any other is
+skipped. Several domains intersect; disjoint ones give their hull. The window is
+that interval, exact, before any other stage: `Plot` (also for a List of curves),
+`ParametricPlot` (the `t`-domain), `Plot3D` and `ContourPlot` of a function (both
+axes from a 2-D object; one axis when only it is interpolated).
+
+| body | before | after |
+|---|---|---|
+| `y[x]` of `y' == -y`, `y[0] == 1` on `{0, 10}` | `{-2, 2}` | `{0, 10}` |
+| `y' == y (1 - y)`, `y[0] == 1/10` | `{-2, 2}` | `{0, 10}` |
+| `y'' == -y` on `{0, 12}` | `{-10, 10}` | `{0, 12}` |
+| `Interpolation[Table[{k, k^2}, {k, 2, 10}]][x]` | `{-10, 10}` | `{2, 10}` |
+| `y[2 x]`, `y[x - 3]`, `y'[x]`, `y[x]^2 + 1` | | `{0, 5}`, `{3, 15}`, `{0, 12}`, `{0, 10}` |
+| `ParametricPlot` `{x[t], y[t]}` on `{0, 7}` | | `{0, 7}` |
+| `Plot3D` of a 2-D `Interpolation` on `{0, 4} x {-1, 3}` | | `{{0, 4}, {-1, 3}}` |
+
+Golden table: unchanged.
+
+### 17.3 Close curves and rounding noise (#344, v0.7671)
+
+The zeros of `g - h` join the window of `Plot[{g, h}]` (§10). Curves that stay
+close cancel in `g - h` as written: `2 x` against `((x + 0.1)^2 - x^2)/0.1`
+differ by the constant `0.1`, `x` against `(x^3 + 1)/(x^2 + 1)` by
+`(x - 1)/(x^2 + 1)`, and far out the machine samples of the written difference
+are noise whose sign changes read as crossings near `10^8`.
+`pr_difference_exact` (used by the window and by `Intersections`) rationalizes
+approximate numbers (`Rationalize[_, 0]`: `0.1` is `1/10`) and takes `Together`
+when it is at most twice the size -- the first pair becomes the constant `-1/10`,
+the second a stable quotient -- and every crossing the window keeps must pass
+the 40-digit zero test (`pr_hp_zero` at `x0 -+ 1e-6 max(1, |x0|)`).
+
+| `{f, g}` | before | after |
+|---|---|---|
+| `{2 x, ((x + 0.1)^2 - x^2)/0.1}` (and the `1/10` form) | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` |
+| `{3 x^2, ((x + 0.1)^3 - x^3)/0.1}` | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` (crossing at `-1/30`) |
+| `{3 x^2 - 1, (((x + 0.1)^3 - (x + 0.1)) - (x^3 - x))/0.1}` | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` |
+| `{x, (x^3 + 1)/(x^2 + 1)}` | `{-2*^8, 2*^8}` | `{-10, 11}` (crossing at 1) |
+| `{2 x, (2 x^7 + 5 x^2 + 4 x + 1)/(x^6 + 6 x^2 + 1)}` | `{-1.1*^8, 1.1*^8}` | `{-10, 11}` |
+
+`{Sin[x], Cos[x]}`, `{x, x^2}`, `{x^2, 2 - x^2}`, `{Exp[x], x + 2}` unchanged;
+golden table otherwise unchanged.

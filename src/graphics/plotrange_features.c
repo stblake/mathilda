@@ -424,6 +424,22 @@ static void pr_classify(PrCtx* c, int kind, PrSet* out) {
     if (kind == PK_JUMPS && c->pool.unb[PR_SRC_STEP] && out->pts.n >= 2) out->infinite = true;
     if (pr_crowded_outer_decades(&out->pts)) out->infinite = true;
     if (out->infinite && !isfinite(out->acc)) out->period = pr_spacing(&out->pts);
+    /* the zeros, extrema and inflections of a damped oscillation are infinitely
+     * many even when no Solve family says so (E^(-x^2) Cos[10 x]: tan(10 x) ==
+     * -x/5), spaced by half the pseudo-period, not a list running into the
+     * underflow */
+    if (!out->infinite && out->pts.n >= 4
+        && (kind == PK_ZEROS || kind == PK_EXTREMA || kind == PK_INFLECTIONS)) {
+        for (int side = -1; side <= 1 && !out->infinite; side += 2) {
+            PrDamped d;
+            pr_damped(c->s, c->pool.g, &c->f, side, &d);
+            if (d.found && d.period > 0) {
+                out->infinite = true;
+                out->period = 0.5 * d.period;
+            }
+            pr_damped_free(&d);
+        }
+    }
 }
 
 /* Keep the representatives of an infinite set: those within two periods of
@@ -683,7 +699,7 @@ Expr* builtin_pr_intersections(Expr* res) {
     if (el) {
         for (size_t i = 0; i < n; i++)
             for (size_t j = i + 1; j < n && pairs < PR_MAX_PAIRS_ROUTINE; j++, pairs++) {
-                Expr* d = pr_difference(&s, el[i], el[j]);
+                Expr* d = pr_difference_exact(&s, el[i], el[j]);
                 PrSet r;
                 r.pts = (DVec)DV_INIT;
                 r.infinite = false;

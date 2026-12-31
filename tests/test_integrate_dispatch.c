@@ -731,8 +731,9 @@ static void test_defint_review_f5(void) {
     /* W9: a declined stage's warnings do not stand beside the answer, so
      * Check[] takes the value branch */
     assert_eval_eq("Check[Integrate[Sech[x]^2, {x, -Infinity, Infinity}], \"FAILED\"]", "2", 0);
-    assert_eval_eq("Check[Integrate[1/Sqrt[x^2 + y^2], {x, 0, 1}, {y, 0, 1}], \"FAILED\"]",
-                   "ArcCsch[1] + ArcSinh[1]", 0);
+    /* 2 Log[1 + Sqrt[2]], in whichever spelling the inner stage leaves */
+    assert_eval_eq("With[{v = Check[Integrate[1/Sqrt[x^2 + y^2], {x, 0, 1}, {y, 0, 1}], \"FAILED\"]},"
+                   " FreeQ[v, Integrate] && Abs[N[v - 2 Log[1 + Sqrt[2]], 30]] < 10^-25]", "True", 0);
     assert_eval_eq("Check[Integrate[(1 - x^a)/(1 - x), {x, 0, 1}, Assumptions -> a > -1], \"FAILED\"]",
                    "EulerGamma + PolyGamma[0, 1 + a]", 0);
     /* a declined call keeps its own Integrate::idiv, and only that */

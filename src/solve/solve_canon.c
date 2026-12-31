@@ -779,6 +779,98 @@ Expr* solve_canon_statement(const Expr* stmt, const Expr* vars, bool generic, bo
 }
 
 /* ------------------------------------------------------------------ *
+ *  Poles cancelled between the two sides                              *
+ * ------------------------------------------------------------------ */
+
+static bool sc_negative_rational(const Expr* e) {
+    if (e->type == EXPR_INTEGER) return e->data.integer < 0;
+    if (sc_is(e, SYM_Rational) && e->data.function.arg_count == 2)
+        e = e->data.function.args[0];
+    if (e->type == EXPR_INTEGER) return e->data.integer < 0;
+    return e->type == EXPR_BIGINT && mpz_sgn(e->data.bigint) < 0;
+}
+
+static void sc_singular_walk(const Expr* e, Expr* const* vs, size_t nv,
+                             Expr*** out, size_t* n, size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION || !sc_has_var(e, vs, nv)) return;
+    const Expr* b = NULL;
+    if (sc_is(e, SYM_Power) && e->data.function.arg_count == 2
+        && sc_negative_rational(e->data.function.args[1])) b = e->data.function.args[0];
+    else if (sc_is(e, SYM_Log) && e->data.function.arg_count == 1) b = e->data.function.args[0];
+    if (b && sc_has_var(b, vs, nv)) {
+        bool seen = false;
+        for (size_t i = 0; i < *n && !seen; i++) seen = expr_eq((*out)[i], b);
+        if (!seen) sc_push(out, n, cap, expr_copy((Expr*)b));
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        sc_singular_walk(e->data.function.args[i], vs, nv, out, n, cap);
+}
+
+Expr* solve_canon_singular_bases(const Expr* e, const Expr* vars) {
+    const Expr* holder = NULL;
+    Expr* const* vs;
+    size_t nv, n = 0, cap = 0;
+    Expr** a = NULL;
+    sc_var_array(vars, &holder, &vs, &nv);
+    sc_singular_walk(e, vs, nv, &a, &n, &cap);
+    Expr* l = expr_new_function(expr_new_symbol(SYM_List), a, n);
+    free(a);
+    return l;
+}
+
+Expr* solve_canon_keep_poles(const Expr* stmt, const Expr* vars, bool keep_zero) {
+    if (!stmt || !vars) return NULL;
+    bool conj = sc_is(stmt, SYM_List) || sc_is(stmt, SYM_And);
+    if (!conj && !sc_is(stmt, SYM_Equal)) return NULL;
+    size_t m = conj ? stmt->data.function.arg_count : 1;
+    Expr** a = NULL;
+    size_t n = 0, cap = 0;
+    bool lost = false;
+    for (size_t i = 0; i < m; i++) {
+        const Expr* s = conj ? stmt->data.function.args[i] : stmt;
+        if (sc_is(s, SYM_List)) {            /* a nested list is no system */
+            lost = false;
+            break;
+        }
+        Expr* before = (sc_is(s, SYM_Equal) && s->data.function.arg_count == 2)
+                     ? solve_canon_singular_bases(s, vars) : NULL;
+        if (!before || before->data.function.arg_count == 0) {
+            expr_free(before);
+            sc_push(&a, &n, &cap, expr_copy((Expr*)s));
+            continue;
+        }
+        Expr* r = eval_and_free(sc_fn2(SYM_Plus, expr_copy(s->data.function.args[0]),
+            sc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(s->data.function.args[1]))));
+        Expr* after = solve_canon_singular_bases(r, vars);
+        size_t n0 = n;
+        if (keep_zero || !sc_is_exact_zero(r)) {
+            for (size_t j = 0; j < before->data.function.arg_count; j++) {
+                const Expr* b = before->data.function.args[j];
+                bool kept = false;
+                for (size_t k = 0; k < after->data.function.arg_count && !kept; k++)
+                    kept = expr_eq(after->data.function.args[k], b);
+                if (!kept) sc_push(&a, &n, &cap, sc_fn2(SYM_Unequal, expr_copy((Expr*)b),
+                                                        expr_new_integer(0)));
+            }
+        }
+        if (n > n0) {
+            lost = true;
+            sc_push(&a, &n, &cap, sc_fn2(SYM_Equal, r, expr_new_integer(0)));
+        } else {
+            expr_free(r);
+            sc_push(&a, &n, &cap, expr_copy((Expr*)s));
+        }
+        expr_free(before);
+        expr_free(after);
+    }
+    Expr* out = NULL;
+    if (lost) out = expr_new_function(expr_new_symbol(SYM_And), a, n);
+    else for (size_t i = 0; i < n; i++) expr_free(a[i]);
+    free(a);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
  *  Element conditions as the domain                                   *
  * ------------------------------------------------------------------ */
 

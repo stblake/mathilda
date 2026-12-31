@@ -2036,6 +2036,27 @@ Expr* builtin_reduce(Expr* res) {
             return call;
         }
     }
+    /* A pole both sides of an equation share is kept as an inequation before
+     * anything subtracts the sides; the rewritten call is re-evaluated. */
+    if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 2
+        && !reduce_is_domain_symbol(res->data.function.args[1])
+        && reduce_valid_vars(res->data.function.args[1])) {
+        size_t argc = res->data.function.arg_count;
+        bool modulus = false;
+        for (size_t i = 2; i < argc; i++)
+            if (is_head(res->data.function.args[i], SYM_Rule)
+                && is_sym(res->data.function.args[i]->data.function.args[0], SYM_Modulus)) modulus = true;
+        Expr* kp = modulus ? NULL : solve_canon_keep_poles(res->data.function.args[0],
+                                                           res->data.function.args[1], true);
+        if (kp) {
+            Expr** na = (Expr**)malloc(argc * sizeof(Expr*));
+            na[0] = kp;
+            for (size_t i = 1; i < argc; i++) na[i] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), na, argc);
+            free(na);
+            return call;
+        }
+    }
     /* Element conditions naming every variable are the domain argument when
      * the two mean the same (solve_canon_element_domain); the rewritten call
      * is re-evaluated. */

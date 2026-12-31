@@ -69,4 +69,7 @@ Expr* rde_solve_tower(Expr* f, Expr* g, Expr* x);
  * over a tower with RT_PRIM levels need 1. */
 int rt_tower_prims_certified(RtTower* T, Expr* x);
 
+/* Raised inside rt_region_log_integral (tc_register_unwind_counter). */
+extern int g_rt_in_region_log;
+
 #endif /* MATHILDA_RISCH_FIELD_INTEGRATE_H */

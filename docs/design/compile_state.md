@@ -647,9 +647,15 @@ Shares `ndred_total`'s summation, so rounding is identical.
   head with no array lowering (comparisons, `Max`/`Min`, `Mod`, …) bails the
   moment an array reaches it rather than reinterpreting a handle as a double.
 - **Explicit array bails at every `OP_MOVE` site** (`If` branches, `Sum`/`Product`
-  accumulator, `With`/`Module` locals, `Set` family, `Nest` state): a MOVE
-  duplicates a handle without duplicating ownership, so array values are not in
-  the M3a subset there. Emit-time types are ground truth for these checks —
+  accumulator, `Set` family on scalars, `Nest` state): a MOVE duplicates a
+  handle without duplicating ownership, so array values are not in the M3a
+  subset there.  (`Module`/`Block` array locals own their buffer, M3c; a whole
+  `u = rhs` on one is lowered by `emit_array_rebind` in `compile_emit_ctrl.c`:
+  a fresh right-hand side is moved in with `A_XFER`, a borrowed one copied with
+  `A_COPY`, so two locals never share a buffer.  Same rank and element type
+  required; the length may change.  An array local declared without a value is
+  typed by its assignments, `compile_locals.c`.  `If[c, u = a, u = b]` with
+  array-valued branches is still out: write two one-armed `If`s.) Emit-time types are ground truth for these checks —
   `infer_type` can under-report arrays inside nested expressions, which is fine
   (it only routes; a wrong "false" still ends in a bail).
 - **A borrowed argument array cannot be the whole result** (`compile_expr`

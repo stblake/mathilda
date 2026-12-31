@@ -179,18 +179,49 @@ brDependentLogRetry[f_, x_Symbol, deps0_List] := Module[{g = f, deps = deps0, sa
     {brOption["DependentLogRounds"]}];
   None];
 
-brDependentLogLeft::usage = "brDependentLogLeft is the CPU time left for the dependent-logarithm retries of the current outermost BronsteinIntegrate (brOption[\"DependentLogTime\"] seconds in all), None outside one.";
+brDependentLogBudget::usage = "brDependentLogBudget[] is the CPU time for all dependent-logarithm retries of one call: brOption[\"DependentLogTime\"] seconds when the method is pinned, 3/10 of that in the Automatic cascade.";
+brDependentLogBudget[] := If[TrueQ[Integrate`InsideQ[]] && !TrueQ[Integrate`PinnedMethodQ[]], 3/10, 1] brOption["DependentLogTime"];
+
+brDependentLogLeft::usage = "brDependentLogLeft is the CPU time left for the dependent-logarithm retries of the current outermost BronsteinIntegrate (brDependentLogBudget[] seconds in all), None outside one.";
 brDependentLogLeft = None;
 brDependentLogTimed::usage = "brDependentLogTimed[f, x, deps] is brDependentLogRetry[f, x, deps] within the time left (brDependentLogLeft), which it reduces; None when that is used up.";
-brDependentLogTimed[f_, x_Symbol, deps_List] := Module[{left = If[brDependentLogLeft === None, brOption["DependentLogTime"], brDependentLogLeft], t0 = TimeUsed[], F},
+brDependentLogTimed[f_, x_Symbol, deps_List] := Module[{left = If[brDependentLogLeft === None, brDependentLogBudget[], brDependentLogLeft], t0 = TimeUsed[], F},
   If[left < 1/10, Return[None, Module]];
   F = Quiet[Internal`CPUTimeConstrained[brDependentLogRetry[f, x, deps], left, None]];
   If[brDependentLogLeft =!= None, brDependentLogLeft = left - (TimeUsed[] - t0)];
   F];
 
+brRadicalBase::usage = "brRadicalBase[f, x] is {g, u, n, l}: the integrand g(u) = f dx/du for l = u^n, when the radicals of f whose base is rational in x are all powers of ONE linear polynomial l of x (rational coefficients) and f is not algebraic; None otherwise. u = l^(1/n) generates the same field (Q(x)(Sqrt[x]) = Q(u)), so g is elementary iff f is, and the levels above it stand on a rational function field instead of an algebraic one. Log[l] = n Log[u] holds on the principal branch, since Arg[u] is in (-Pi/n, Pi/n].";
+brRadicalBase[f_, x_Symbol] := Module[{rads, l, n, a, b, g, u = brRadicalVar},
+  rads = DeleteDuplicates[Cases[f, Power[c_, r_Rational] /; !FreeQ[c, x] && brRationalInQ[c, x] :> {c, Denominator[r]}, {0, Infinity}]];
+  If[rads === {} || Length[Union[rads[[All, 1]]]] =!= 1, Return[None, Module]];
+  l = rads[[1, 1]]; n = LCM @@ rads[[All, 2]];
+  If[!PolynomialQ[l, x] || Exponent[l, x] =!= 1, Return[None, Module]];
+  {b, a} = CoefficientList[l, x];
+  If[!rationalNumberQ[a] || !rationalNumberQ[b], Return[None, Module]];
+  g = (f //. {Power[l, r_Rational] :> u^(n r), Log[l] -> n Log[u]}) /. x -> (u^n - b)/a;
+  If[brRationalInQ[g, u], None, {n/a u^(n - 1) g, u, n, l}]];
+brRadicalVar::usage = "brRadicalVar is the variable u of brRadicalBase (one fixed symbol).";
+
+brRationalInQ::usage = "brRationalInQ[e, x] is True when x occurs in e only through sums, products and integer powers.";
+brRationalInQ[e_, x_Symbol] := FreeQ[e, x] || e === x ||
+  (MemberQ[{Plus, Times}, Head[e]] && AllTrue[List @@ e, brRationalInQ[#, x] &]) ||
+  (Head[e] === Power && IntegerQ[e[[2]]] && brRationalInQ[e[[1]], x]);
+
+brRadicalBaseRoute::usage = "brRadicalBaseRoute[f, x] is brGeneralRoute of the integrand in u = l^(1/n) (brRadicalBase), with u put back and the antiderivative verified for f; its certificate is one for f. None when the substitution does not apply or does not decide.";
+brRadicalBaseRoute[f_, x_Symbol] := Module[{s = brRadicalBase[f, x], F, u, n, l},
+  If[s === None, Return[None, Module]];
+  {u, n, l} = Rest[s];
+  brVerbose[1, "general engine: radical of a linear base, l = u^n", "l" -> l, "n" -> n];
+  F = brGeneralRoute[First[s], u];
+  If[F === None || ListQ[F], Return[F, Module]];
+  F = F /. Log[u] -> Log[l]/n /. u -> l^(1/n);
+  If[TrueQ[antiderivativeQ[f, F, x]], brGPresent[f, F, x], None]];
+
 brGeneralRoute::usage = "brGeneralRoute[f, x] is the verified antiderivative of f by the general engine, {\"not elementary\", reason} for a certificate, or None when it does not decide. Constants are elements of the tower's field here, so the constant-field settings of the single-radical routes are switched off. Transcendental constants are hidden behind symbols in a second run (brHideConstants).";
 brGeneralRoute[f_, x_Symbol] := Block[{brDependentLogs = {}}, Module[{F, h, deps},
   If[!brGeneralQ[], Return[None, Module]];
+  F = brRadicalBaseRoute[f, x]; If[F =!= None, Return[F, Module]];
   F = brGeneralTry[f, x, {}, True];
   deps = brDependentLogs;
   If[MatchQ[F, tragerFail["Unimplemented", _, a_Association /; MemberQ[{"DField:constants", "DField:log-offset", "DField:exp-offset"}, a["site"]]]] ||

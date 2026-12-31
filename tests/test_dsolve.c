@@ -1839,6 +1839,30 @@ static void t_wave_dalembert(void) {
                "With[{b = u[x,t] /. r[[1]]}, PossibleZeroQ[D[b,{t,2}] - 4 D[b,{x,2}] - Cos[t]]]]");
 }
 
+/* A Riccati initial-value problem at a point where the general family is
+ * singular term by term (Sqrt[x] Bessel[1/4, x^2/2] at 0): the fitted constant
+ * was right for x > 0 only.  Values at +-3/10 are NDSolve's. */
+static void t_riccati_ivp_both_sides(void) {
+    check_true("With[{f = y /. First[DSolve[{y'[t] == t^2 + y[t]^2, y[0] == 1}, y, t]]},"
+               " f[0] === 1 && Abs[N[f[3/10]] - 1.43967] < 10^-5 && Abs[N[f[-3/10]] - 0.761219] < 10^-5]");
+    check_true("With[{f = y /. First[DSolve[{y'[t] == t^2 + y[t]^2, y[0] == 0}, y, t]]},"
+               " f[0] === 0 && Abs[N[f[3/10]] - 0.00900347] < 10^-7 && Abs[N[f[-3/10]] + 0.00900347] < 10^-7]");
+    check_true("With[{f = y /. First[DSolve[{y'[x] == x^2 - y[x]^2, y[0] == 1}, y, x]]},"
+               " f[0] === 1 && Abs[N[f[3/10]] - 0.777238] < 10^-5 && Abs[N[f[-3/10]] - 1.41748] < 10^-5]");
+    /* a regular initial point keeps the fitted Bessel family */
+    check_true("With[{f = y /. First[DSolve[{y'[t] == t^2 + y[t]^2, y[1] == 1}, y, t]]},"
+               " !FreeQ[f, BesselJ] && Abs[N[f[1]] - 1] < 10^-10]");
+}
+
+/* x is linear in y: the first integral of the swapped equation is fitted to the
+ * condition, where the explicit branches (C[1] + Log[x]) have no value at 0. */
+static void t_inverse_orientation_ivp(void) {
+    check_true("DSolve[{(2 Sin[y[x]] - x) y'[x] == Tan[y[x]], y[0] == 0}, y, x]"
+               " === {{Cos[y[x]]^2 + x Sin[y[x]] == 1}}");
+    check_true("DSolve[{(2 Sin[y[x]] - x) y'[x] == Tan[y[x]], y[0] == Pi/2}, y, x]"
+               " === {{Cos[y[x]]^2 + x Sin[y[x]] == 0}}");
+}
+
 /* ---- M6 (Phase 2): heat-equation Cauchy problem by the heat kernel (DSolve auto
  * + pinned DSolve`HeatKernel).  The Gaussian convolution is nonelementary, so the
  * solution is the unevaluated heat-kernel integral; the kernel itself is verified
@@ -1854,6 +1878,16 @@ static void t_heat_kernel(void) {
     check_true("With[{g = 1/(2 Sqrt[Pi k t]) Exp[-(x-y)^2/(4 k t)]}, "
                "PossibleZeroQ[D[g,t] - k D[g,{x,2}]]]");
     /* declines the backward heat equation (k < 0, ill-posed) */
+    /* step data closes with no convergence condition, for a symbolic and a
+     * compound diffusivity too (pde-96), and is the solution at a sample point:
+     * k E^(s^2 t/2 + x - 1) (1 + Erf[(s^2 t + x)/Sqrt[2 s^2 t]])/2 */
+    check_true("With[{v = u[x,t] /. First[DSolve[{D[u[x,t],t] == D[u[x,t],{x,2}], u[x,0] == HeavisideTheta[x]}, u[x,t], {x,t}]]},"
+               " FreeQ[v, ConditionalExpression | Integrate] &&"
+               " PossibleZeroQ[v - (1 + Erf[x/(2 Sqrt[t])])/2]]");
+    check_true("With[{v = u[x,t] /. First[DSolve[{D[u[x,t],t] == s^2 D[u[x,t],{x,2}]/2, u[x,0] == k Exp[x - 1] HeavisideTheta[x]},"
+               " u[x,t], {x,t}, Assumptions -> k > 0]]}, FreeQ[v, ConditionalExpression | Integrate | Abs] &&"
+               " Abs[N[(v - k E^(s^2 t/2 + x - 1) (1 + Erf[(s^2 t + x)/Sqrt[2 s^2 t]])/2)"
+               " /. {k -> 2, s -> -3/2, t -> 1/3, x -> 1/4}, 20]] < 10^-15]");
     check_form("Head[DSolve`HeatKernel[{D[u[x,t],t] == -D[u[x,t],{x,2}], u[x,0] == f[x]}, u, {x,t}]]",
                "DSolve`HeatKernel");
     /* declines a second-order-in-time (wave) equation with one condition */
@@ -4393,6 +4427,8 @@ int main(void) {
     TEST(t_pdesep);
     TEST(t_pdeclassify);
     TEST(t_wave_dalembert);
+    TEST(t_riccati_ivp_both_sides);
+    TEST(t_inverse_orientation_ivp);
     TEST(t_heat_kernel);
     TEST(t_sys_pde_pinned_methods);
     TEST(t_pde_quasilinear);

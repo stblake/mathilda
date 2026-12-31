@@ -23,6 +23,7 @@
 #include "parse.h"
 #include "print.h"
 #include "test_utils.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -938,9 +939,16 @@ static void test_dep_log_reclaim_linear(void) {
     eval_str_is("bigR[n_, x_] /; (Do[Module[{m}, m = k; m + 1], {k, n}]; False) := 0; "
                 "bigR[3, 0]", "bigR[3, 0]");
     double t1 = dep_reclaim_time(40000, 1), t2 = dep_reclaim_time(80000, 2);
-    if (!(t2 < 3.0 * t1))
-        fprintf(stderr, "  reclaim scaling: t(40000) = %g s, t(80000) = %g s\n", t1, t2);
-    ASSERT(t2 < 3.0 * t1);
+    bool linear = t2 < 3.0 * t1;
+    if (!linear) {
+        /* once more, one doubling up: a quadratic log is near 4 at every
+         * doubling, a cache level or a busy runner is above 3 at one
+         * (0.083 -> 0.263 s on CI, 2026-12-31) */
+        double t3 = dep_reclaim_time(160000, 3);
+        fprintf(stderr, "  reclaim scaling: t(40000) = %g s, t(80000) = %g s, t(160000) = %g s\n", t1, t2, t3);
+        linear = t3 < 3.0 * t2;
+    }
+    ASSERT(linear);
     eval_str_is("Clear[bigR]", "Null");
 }
 

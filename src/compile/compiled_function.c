@@ -938,6 +938,30 @@ static bool cf_thread(const CompiledFunction* cf, Expr* const* args, size_t narg
     return true;
 }
 
+/* CompiledFunction::cfsa: an argument the template does not admit.  The call
+ * still answers -- through the uncompiled body -- but the message is what
+ * Check[] and Quiet[] see, as in the reference: Check[cf["a"], fail] is fail. */
+static void cf_sa_message(const Expr* arg, size_t pos, CompileType t) {
+    const char* what;
+    CompileType et = CT_IS_ARRAY(t) ? CT_ELEM(t) : t;
+    switch (et) {
+        case CT_REAL:    what = "machine-size real number"; break;
+        case CT_INT:     what = "machine-size integer"; break;
+        case CT_COMPLEX: what = "machine-size complex number"; break;
+        case CT_BOOL:    what = "True or False"; break;
+        default:         what = "value of the declared type"; break;
+    }
+    char* as = expr_to_string((Expr*)arg);
+    if (CT_IS_ARRAY(t))
+        mth_message("CompiledFunction", "cfsa",
+                    "Argument %s at position %zu should be a rank %d tensor of %ss.",
+                    as ? as : "?", pos, CT_RANK(t), what);
+    else
+        mth_message("CompiledFunction", "cfsa", "Argument %s at position %zu should be a %s.",
+                    as ? as : "?", pos, what);
+    free(as);
+}
+
 Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, size_t nargs) {
     if (!cf) return NULL;
     if (nargs != cf->nargs) {
@@ -998,6 +1022,7 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
         bool all_numeric = true;
         for (size_t i = 0; i < nargs; i++)
             if (!cf_box(args[i], cf->arg_types[i], &cv[i], &owned_p[i], &kinds_p[i])) {
+                cf_sa_message(args[i], i + 1, cf->arg_types[i]);
                 all_numeric = false; break;
             }
         #define CF_RELEASE_PACKED() do { \
@@ -1380,6 +1405,19 @@ static Expr* builtin_compile(Expr* res) {
              * bytecode VM is the only target, so they are accepted and do not
              * change the object (audit CompiledFunction#3). */
         } else {
+            /* An option Compile does not have (RuntimeErrorHandler belongs to
+             * FunctionCompile): Compile::optx, as the reference says, and the
+             * call stays unevaluated.  It was silent, so Check[] could not see
+             * that nothing was compiled. */
+            if (o->type == EXPR_FUNCTION && o->data.function.arg_count == 2
+                && o->data.function.head->type == EXPR_SYMBOL
+                && (o->data.function.head->data.symbol.name == SYM_Rule
+                    || o->data.function.head->data.symbol.name == SYM_RuleDelayed)) {
+                char* on = expr_to_string(o->data.function.args[0]);
+                char* cs = expr_to_string(res);
+                mth_message("Compile", "optx", "Unknown option %s in %s.", on ? on : "?", cs ? cs : "?");
+                free(on); free(cs);
+            }
             return NULL;
         }
         argc--;

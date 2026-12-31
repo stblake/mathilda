@@ -15,6 +15,7 @@
 #include "ndarray.h"
 #include "print.h"        /* expr_to_string — reporting a structural mismatch */
 #include "compile/compile.h"
+#include "compile/autocompile.h"
 #include <math.h>
 #include <complex.h>
 #include <string.h>
@@ -834,8 +835,152 @@ static void ab_opt(const char* name, const char* body_s, const char* const* name
     compiled_free(po); compiled_free(pr); expr_free(body);
 }
 
+
+/* ---- Whole-array rebinding (u = F[u] on an owned array local) -----------
+ *
+ * The body is compiled as a user Compile[] would (compile_expr_prec, no auto-
+ * compilation flags) over an array argument `u0` and an Integer `n`; the
+ * compiled run must NOT decline, and its answer must equal the interpreter's
+ * (automatic compilation off, so the reference is the plain evaluator) bit for
+ * bit and element type for element type.  The argument buffer must come back
+ * untouched: it is borrowed, never written. */
+static Expr* rb_nested(const Expr* e) {
+    return e->type == EXPR_NDARRAY ? ndarray_to_nested_list(e) : expr_copy((Expr*)e);
+}
+static Expr* rb_vec(size_t len, bool integer) {
+    int64_t dims[1]; dims[0] = (int64_t)len;
+    if (integer) {
+        int64_t* b = malloc(len * sizeof(int64_t));
+        for (size_t k = 0; k < len; k++) b[k] = (int64_t)irand(-9, 9);
+        return expr_new_ndarray_raw(1, dims, b, NDT_INT64);
+    }
+    return make_vec(len, 0.05, 0.95);
+}
+/* expect: 1 compiled and agrees; 0 compiles but must decline the run (the
+ * interpreter answers); -1 must not compile at all. */
+static void rebind_case(const char* name, const char* body_s, CompileType at,
+                        size_t len, long long n, int expect) {
+    Expr* body = parse_expression(body_s);
+    const char* nm[2] = { intern_symbol("u0"), intern_symbol("n") };
+    CompileType ty[2] = { at, CT_INT };
+    CompiledProgram* p = compile_expr_prec(body, nm, ty, 2, 0u, 0);
+    if (expect < 0) {
+        if (p) { printf("FAIL: %-30s -> compiled but should bail\n", name); failures++; compiled_free(p); }
+        else printf("ok:   %-30s bailed\n", name);
+        expr_free(body); return;
+    }
+    if (!p) {
+        printf("FAIL: %-30s -> did not compile (%s: %s)\n", name, compiled_bail_reason(),
+               compiled_bail_expr() ? compiled_bail_expr() : "?");
+        failures++; expr_free(body); return;
+    }
+    Expr* u0 = rb_vec(len, CT_ELEM(at) == CT_INT);
+    Expr* keep = expr_copy(u0); Expr* keepn = ndarray_to_nested_list(keep);
+    CompileValue args[2], outc;
+    args[0].type = at; args[0].v.a = u0;
+    args[1].type = CT_INT; args[1].v.i = n;
+    bool cok = compiled_eval(p, args, &outc);
+    Expr* arg_after = ndarray_to_nested_list(u0);
+    if (!expr_eq(arg_after, keepn)) { printf("FAIL: %-30s -> argument buffer was written\n", name); failures++; }
+    expr_free(arg_after);
+    if (expect == 0) {
+        if (cok) { printf("FAIL: %-30s -> should decline\n", name); failures++; expr_free(aval_to_expr(outc)); }
+        else printf("ok:   %-30s declined\n", name);
+    } else if (!cok) {
+        printf("FAIL: %-30s -> compiled run declined\n", name); failures++;
+    } else {
+        Expr* got = aval_to_expr(outc);
+        Expr* vals[2] = { u0, expr_new_integer((int64_t)n) };
+        bool was = autocompile_enabled();
+        autocompile_set_enabled(false);
+        Expr* want = ref_eval_arr(body, nm, vals, 2);
+        autocompile_set_enabled(was);
+        Expr* g = rb_nested(got); Expr* w = rb_nested(want);
+        bool same = expr_eq(g, w);
+        bool dt_ok = !(got->type == EXPR_NDARRAY && CT_ELEM(at) == CT_INT && CT_IS_ARRAY(outc.type)
+                       && CT_ELEM(outc.type) == CT_INT && got->data.ndarray.dtype != NDT_INT64);
+        if (!same || !dt_ok) {
+            char* gs = expr_to_string(g); char* ws = expr_to_string(w);
+            printf("FAIL: %-30s -> compiled %.160s vs interpreted %.160s\n", name, gs, ws);
+            free(gs); free(ws); failures++;
+        } else printf("ok:   %-30s bit-identical to the interpreter\n", name);
+        expr_free(g); expr_free(w); expr_free(got); expr_free(want); expr_free(vals[1]);
+    }
+    expr_free(keep); expr_free(keepn); expr_free(u0);
+    compiled_free(p); expr_free(body);
+}
+
+static void test_array_rebinding(void) {
+    const CompileType R1 = CT_ARRAY(CT_REAL, 1), I1 = CT_ARRAY(CT_INT, 1);
+    rebind_case("rebind: logistic stepper",
+                "Module[{u = u0}, Do[u = u + 0.01 (u^2 - u), {n}]; u]", R1, 1000, 100, 1);
+    /* periodic heat equation; Join of two slices is RotateLeft / RotateRight */
+    rebind_case("rebind: heat stencil (periodic)",
+                "Module[{u = u0}, Do[u = u + 0.1 (Join[u[[2 ;;]], u[[;; 1]]] - 2 u"
+                " + Join[u[[-1 ;;]], u[[;; -2]]]), {n}]; u]", R1, 200, 50, 1);
+    rebind_case("rebind: v = u keeps v",
+                "Module[{u = u0, v}, v = u; u = 2. u; v[[1]] = -1.; Join[Join[u, v], u0]]", R1, 20, 0, 1);
+    rebind_case("rebind: v = u is a copy",
+                "Module[{u = u0, v}, v = u; v[[1]] = -1.; u[[2]] = -2.; Join[Join[u, v], u0]]", R1, 20, 0, 1);
+    rebind_case("rebind: inner-scope alias",
+                "Module[{u = u0}, Module[{v = u}, u = 2. u; u[[2]] = 7.; Join[Join[u, v], u0]]]", R1, 20, 0, 1);
+    rebind_case("rebind: three-way rotation",
+                "Module[{u = u0, w, t}, w = 2. u0; Do[t = u; u = w; w = t + 1.;"
+                " u[[1]] = u[[1]] + 0.5, {n}]; Join[u, w]]", R1, 30, 9, 1);
+    rebind_case("rebind: Part write after move",
+                "Module[{u = u0}, u[[1]] = 5.; u = u + 1.; u[[2]] = 7.; Join[u, u0]]", R1, 10, 0, 1);
+    rebind_case("rebind: Reverse",
+                "Module[{u = u0}, Do[u = Reverse[u] + 0.5 u, {n}]; u]", R1, 25, 6, 1);
+    rebind_case("rebind: inside If",
+                "Module[{u = u0}, Do[If[i > 2, u = u - 1.]; If[i <= 2, u = 2. u], {i, n}]; u]", R1, 25, 5, 1);
+    rebind_case("rebind: Set value used",
+                "Module[{u = u0}, Total[u = 3. u] + u[[1]]]", R1, 25, 0, 1);
+    rebind_case("rebind: Integer local exact",
+                "Module[{u = u0}, Do[u = 3 u + 1, {n}]; u]", I1, 40, 5, 1);
+    rebind_case("rebind: growing (Join)",
+                "Module[{u = u0}, Do[u = Join[u, {1.}], {n}]; u]", R1, 10, 4, 1);
+    rebind_case("rebind: shrinking (slice)",
+                "Module[{u = u0}, Do[u = u[[2 ;;]], {n}]; u]", R1, 10, 4, 1);
+    rebind_case("rebind: shrunk, then mismatched",
+                "Module[{u = u0}, u = u[[2 ;;]]; u + u0]", R1, 10, 0, 0);
+    /* a three-argument If with array-valued branches is not lowered (its value
+     * would need an array join); two one-armed Ifs are the statement form */
+    rebind_case("rebind: If with array branches",
+                "Module[{u = u0}, Do[If[i > 2, u = u - 1., u = 2. u], {i, n}]; u]", R1, 25, 5, -1);
+    rebind_case("rebind: Integer local <- Real",
+                "Module[{u = u0}, Do[u = 0.5 u, {n}]; u]", I1, 10, 3, -1);
+    rebind_case("rebind: argument is not rebound",
+                "u0 = 2. u0; u0", R1, 10, 0, -1);
+    /* a rank-2 local: matrix power by repeated Dot */
+    {
+        Expr* body = parse_expression("Module[{m = m0}, Do[m = m . m0, {n}]; m]");
+        const char* nm[2] = { intern_symbol("m0"), intern_symbol("n") };
+        CompileType ty[2] = { CT_ARRAY(CT_REAL, 2), CT_INT };
+        CompiledProgram* p = compile_expr_prec(body, nm, ty, 2, 0u, 0);
+        int64_t dims[2] = { 4, 4 };
+        Expr* m0 = make_nd(2, dims, 0.0, 0.5);
+        CompileValue args[2], outc;
+        args[0].type = ty[0]; args[0].v.a = m0; args[1].type = CT_INT; args[1].v.i = 5;
+        if (!p || !compiled_eval(p, args, &outc)) { printf("FAIL: rebind: matrix power -> no compiled run\n"); failures++; }
+        else {
+            Expr* got = aval_to_expr(outc);
+            Expr* vals[2] = { m0, expr_new_integer(5) };
+            autocompile_set_enabled(false);
+            Expr* want = ref_eval_arr(body, nm, vals, 2);
+            autocompile_set_enabled(true);
+            Expr* g = rb_nested(got); Expr* w = rb_nested(want);
+            if (!expr_eq(g, w)) { printf("FAIL: rebind: matrix power -> differs\n"); failures++; }
+            else printf("ok:   %-30s bit-identical to the interpreter\n", "rebind: matrix power (Dot)");
+            expr_free(g); expr_free(w); expr_free(got); expr_free(want); expr_free(vals[1]);
+        }
+        if (p) compiled_free(p);
+        expr_free(m0); expr_free(body);
+    }
+}
+
 int main(void) {
     core_init();
+    test_array_rebinding();
 
     const char* xyz[] = { "x", "y", "z" };
     const char* xy[]  = { "x", "y" };

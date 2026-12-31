@@ -101,6 +101,9 @@ char* files_hold_nuls(char* buf, size_t* len);
  * NULL for any other expression. */
 char* file_arg_path(const Expr* a);
 Expr* files_import_text(const char* path, const char* fmt);
+/* The value of $TemporaryDirectory at startup, from the environment (malloc'd,
+ * no trailing separator); NULL when out of memory. */
+char* files_tempdir_from_env(void);
 /* Export[path, e, fmt] for fmt "Text"/"String"/"Lines": the file name, or
  * $Failed (with a message) when it cannot be written; NULL for any other fmt. */
 Expr* files_export_text(const char* path, const Expr* e, const char* fmt);
@@ -128,5 +131,8 @@ char* mathilda_applications_directory(const char* base);
 
 /* <base>/Kernel/init.m.  Caller frees. */
 char* mathilda_init_file(const char* base);
+
+/* <base>/Kernel/settings.m (settings.c).  Caller frees. */
+char* mathilda_settings_file(const char* base);
 
 #endif /* FILES_H */

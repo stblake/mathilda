@@ -1936,9 +1936,12 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
 (* -------------------------------------------------------------------------- *)
 tragerOption["KummerOwnLogand"] = True;
 
-kummerOwnLogand::usage = "kummerOwnLogand[f, F, x] (over Q(params)) is c Log[L], an antiderivative of f smaller than F (F = None: before any answer), when a radical factor L of a denominator of f has f = c L'/L with c a rational constant (screened at two numeric points, proved by antiderivativeQ); None otherwise.";
-kummerOwnLogand[f_, Fx_, x_Symbol] := Module[{cands, ps = tragerParamsOf[f, x], pt, pts, cv, c, G},
-  If[!TrueQ[tragerOption["KummerOwnLogand"]] || tragerParams === {} || (Fx =!= None && FreeQ[Fx, Log]), Return[None, Module]];
+kummerOwnLogand::usage = "kummerOwnLogand[f, F, x] is ownLogand[f, F, x] over Q(params) with the option KummerOwnLogand on, else None.";
+kummerOwnLogand[f_, Fx_, x_Symbol] := If[!TrueQ[tragerOption["KummerOwnLogand"]] || tragerParams === {}, None, ownLogand[f, Fx, x]];
+
+ownLogand::usage = "ownLogand[f, F, x] is c Log[L], an antiderivative of f smaller than F (F = None: before any answer), when a radical factor L of a denominator of f has f = c L'/L with c a rational constant (screened at two numeric points, proved by antiderivativeQ); None otherwise.";
+ownLogand[f_, Fx_, x_Symbol] := Module[{cands, ps = tragerParamsOf[f, x], pt, pts, cv, c, G},
+  If[Fx =!= None && FreeQ[Fx, Log], Return[None, Module]];
   cands = DeleteDuplicates[Cases[{f}, Power[b_Plus, k_Integer?Negative] /;
       !FreeQ[b, Power[u_, _Rational] /; !FreeQ[u, x]] :> b, {0, Infinity}]];
   pt = Thread[ps -> (N[(17 + 3 #)/(11 + #)] & /@ Range[Length[ps]])];

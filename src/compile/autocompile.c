@@ -47,6 +47,21 @@ static void ac_report_bail(const Expr* body) {
     free(full);
 }
 
+/* The same diagnostic for a GATE decline, before any compile was tried (the
+ * coverage sweep of round 3 found a third of the refused bodies printed
+ * nothing, so MATHILDA_COMPILE_DIAG could not serve as a coverage detector). */
+static void ac_report_decline(const Expr* body, const char* reason) {
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char* s = getenv("MATHILDA_COMPILE_DIAG");
+        enabled = (s && *s && *s != '0') ? 1 : 0;
+    }
+    if (!enabled) return;
+    char* full = expr_to_string((Expr*)body);
+    fprintf(stderr, "[compile] interpreting: %s\n           declined: %s\n", full ? full : "?", reason);
+    free(full);
+}
+
 #define AC_MAX_GARR 8        /* global arrays a body may read (hidden arguments) */
 
 struct AutoCompiled {
@@ -395,6 +410,21 @@ bool autocompiled_int_result_is_real(const AutoCompiled* ac) {
     return ac && ac->arg_type == CT_INT && compiled_result_type(ac->prog) == CT_REAL;
 }
 
+bool autocompiled_eval_int_i(const AutoCompiled* ac, const int64_t* xs, int64_t* out) {
+    if (!ac || ac->arg_type != CT_INT) return false;
+    CompileValue args[AC_MAX_VARS + AC_MAX_GARR], o;
+    for (size_t i = 0; i < ac->nvars; i++) { args[i].type = CT_INT; args[i].v.i = (long long)xs[i]; }
+    ac_fill_globals(ac, args);
+    if (!compiled_eval(ac->prog, args, &o)) return false;
+    if (o.type != CT_INT) { ac_drop(&o); return false; }
+    *out = (int64_t)o.v.i;
+    return true;
+}
+
+bool autocompiled_int_result_is_int(const AutoCompiled* ac) {
+    return ac && ac->arg_type == CT_INT && compiled_result_type(ac->prog) == CT_INT;
+}
+
 size_t autocompiled_num_vars(const AutoCompiled* ac) { return ac->nvars; }
 
 bool autocompiled_result_is_real(const AutoCompiled* ac) {
@@ -641,11 +671,61 @@ static void loop_neg_add(uint64_t h) {
 
 /* Assignment targets anywhere in e (x = .., x += .., x++, ..., and
  * x[[...]] = .. / x[[...]] += .., whose target is the array x), as symbols. */
-static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, int depth) {
+/* A machine Complex value: Complex[re, im] with both parts machine Reals (an
+ * exact Complex stays exact in the interpreter, so it is no machine state). */
+static bool ac_machine_complex(const Expr* v, double complex* z) {
+    if (!v || v->type != EXPR_FUNCTION || v->data.function.head->type != EXPR_SYMBOL
+        || v->data.function.head->data.symbol.name != SYM_Complex || v->data.function.arg_count != 2
+        || v->data.function.args[0]->type != EXPR_REAL || v->data.function.args[1]->type != EXPR_REAL)
+        return false;
+    if (z) *z = v->data.function.args[0]->data.real + v->data.function.args[1]->data.real * I;
+    return true;
+}
+/* The write-back value of a complex target, as the interpreter holds it: a
+ * Complex even when the imaginary part is 0. (it stays machine complex). */
+static Expr* ac_complex_expr(double re, double im) {
+    if (!isfinite(re) || !isfinite(im) || cvm_subnormal(re) || cvm_subnormal(im)) return NULL;
+    return make_complex(expr_new_real(re), expr_new_real(im));
+}
+
+/* The globals a loop assigns.  A name bound by a With / Module / Block inside
+ * the loop is that scope's own within it, never a global target: Do[With[{u =
+ * k}, s = s + u^2], {k, n}] took the spec u = k for an assignment of a global
+ * u, found it unset, and refused the whole loop (61x).  `lx` holds the names
+ * scoped at this point (nlx of them). */
+#define AC_LOOP_MAX_LX 32
+static void loop_targets_in(const Expr* e, const char** out, size_t* n, bool* bad, int depth,
+                            const char** lx, size_t nlx) {
     if (!e || e->type != EXPR_FUNCTION || depth > 64 || *bad) return;
     const Expr* hd = e->data.function.head;
     if (hd->type == EXPR_SYMBOL && e->data.function.arg_count >= 1) {
         const char* h = hd->data.symbol.name;
+        if ((h == SYM_With || h == SYM_Module || h == SYM_Block) && e->data.function.arg_count == 2
+            && e->data.function.args[0]->type == EXPR_FUNCTION
+            && e->data.function.args[0]->data.function.head->type == EXPR_SYMBOL
+            && e->data.function.args[0]->data.function.head->data.symbol.name == SYM_List) {
+            const Expr* L = e->data.function.args[0];
+            const char* lx2[AC_LOOP_MAX_LX];
+            size_t n2 = nlx;
+            if (nlx + L->data.function.arg_count > AC_LOOP_MAX_LX) { *bad = true; return; }
+            for (size_t i = 0; i < nlx; i++) lx2[i] = lx[i];
+            for (size_t i = 0; i < L->data.function.arg_count; i++) {
+                const Expr* sp = L->data.function.args[i];
+                const Expr* v = sp;
+                if (sp->type == EXPR_FUNCTION && sp->data.function.head->type == EXPR_SYMBOL
+                    && (sp->data.function.head->data.symbol.name == SYM_Set
+                        || sp->data.function.head->data.symbol.name == SYM_SetDelayed)
+                    && sp->data.function.arg_count == 2) {
+                    v = sp->data.function.args[0];
+                    /* the initialiser is evaluated outside the new scope */
+                    loop_targets_in(sp->data.function.args[1], out, n, bad, depth + 1, lx, nlx);
+                }
+                if (v->type != EXPR_SYMBOL) { *bad = true; return; }
+                lx2[n2++] = v->data.symbol.name;
+            }
+            loop_targets_in(e->data.function.args[1], out, n, bad, depth + 1, lx2, n2);
+            return;
+        }
         if (h == SYM_Set || h == SYM_AddTo || h == SYM_SubtractFrom || h == SYM_TimesBy
             || h == SYM_DivideBy || h == SYM_Increment || h == SYM_Decrement
             || h == SYM_PreIncrement || h == SYM_PreDecrement) {
@@ -654,7 +734,8 @@ static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, 
                 && t->data.function.head->data.symbol.name == SYM_Part && t->data.function.arg_count >= 2)
                 t = t->data.function.args[0];
             if (t->type == EXPR_SYMBOL) {
-                if (!ac_name_in(t->data.symbol.name, out, *n)) {
+                if (!ac_name_in(t->data.symbol.name, lx, nlx)
+                    && !ac_name_in(t->data.symbol.name, out, *n)) {
                     if (*n >= AC_LOOP_MAX_G) { *bad = true; return; }
                     /* stop at once on a target whose value cannot qualify (a
                      * symbolic loop: most Do/While in package code), before
@@ -662,7 +743,9 @@ static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, 
                     Rule* r = symtab_get_own_values(t->data.symbol.name);
                     const Expr* v = (r && !r->next) ? r->replacement : NULL;
                     if (r && (!v || !(v->type == EXPR_INTEGER || v->type == EXPR_REAL
-                                      || v->type == EXPR_NDARRAY))) { *bad = true; return; }
+                                      || v->type == EXPR_NDARRAY || ac_machine_complex(v, NULL)))) {
+                        *bad = true; return;
+                    }
                     out[(*n)++] = t->data.symbol.name;
                 }
             } else *bad = true;
@@ -671,9 +754,12 @@ static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, 
             *bad = true; return;
         }
     }
-    loop_targets(hd, out, n, bad, depth + 1);
+    loop_targets_in(hd, out, n, bad, depth + 1, lx, nlx);
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        loop_targets(e->data.function.args[i], out, n, bad, depth + 1);
+        loop_targets_in(e->data.function.args[i], out, n, bad, depth + 1, lx, nlx);
+}
+static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, int depth) {
+    loop_targets_in(e, out, n, bad, depth, NULL, 0);
 }
 
 /* Does For's initialisation assign `nm` unconditionally (i = .. at its top)? */
@@ -754,7 +840,11 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
     size_t nt = 0;
     bool bad = false;
     loop_targets(loop, tg, &nt, &bad, 0);
-    if (bad || nt == 0) return NULL;
+    if (bad) {
+        ac_report_decline(loop, "a target is not a machine number, array or Complex (or is not a symbol), or the loop uses AppendTo / SetDelayed / Unset");
+        return NULL;
+    }
+    if (nt == 0) return NULL;
     if (lh == SYM_Do)                              /* Do's iterators are its own */
         for (size_t k = 1; k < lna; k++) {
             const Expr* sp = loop->data.function.args[k];
@@ -771,19 +861,27 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
     const Expr* val[AC_LOOP_MAX_G];
     for (size_t i = 0; i < nt; i++) {
         SymbolDef* d = symtab_lookup(tg[i]);
-        if (d && (d->attributes || d->down_values || d->builtin_func)) return NULL;
+        if (d && (d->attributes || d->down_values || d->builtin_func)) {
+            ac_report_decline(loop, "a target has attributes, DownValues or a builtin definition");
+            return NULL;
+        }
         const Expr* v = NULL;
         if (d) for (Rule* r = d->own_values; r; r = r->next) {
             if (r->pattern && r->pattern->type == EXPR_SYMBOL && r->pattern->data.symbol.name == tg[i]
                 && !r->next) v = r->replacement;
-            else return NULL;
+            else { ac_report_decline(loop, "a target has a conditional or several OwnValues"); return NULL; }
         }
         val[i] = v;
         if (v) {
             if (v->type == EXPR_INTEGER) ty[i] = CT_INT;
             else if (v->type == EXPR_REAL) ty[i] = CT_REAL;
-            else if (!ac_global_array(tg[i], &ty[i])) return NULL;
+            else if (ac_machine_complex(v, NULL)) ty[i] = CT_COMPLEX;   /* z = z^2 + c */
+            else if (!ac_global_array(tg[i], &ty[i])) {
+                ac_report_decline(loop, "a target's value is not a machine number, Complex or machine array");
+                return NULL;
+            }
         } else if (!(lh == SYM_For && for_init_assigns(loop->data.function.args[0], tg[i]))) {
+            ac_report_decline(loop, "a target has no value before the loop");
             return NULL;
         } else ty[i] = (CompileType)-1;
     }
@@ -805,6 +903,7 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
         args[na].type = ty[i];
         if (ty[i] == CT_INT) args[na].v.i = (long long)val[i]->data.integer;
         else if (ty[i] == CT_REAL) args[na].v.r = val[i]->data.real;
+        else if (ty[i] == CT_COMPLEX) ac_machine_complex(val[i], &args[na].v.z);
         else args[na].v.a = (Expr*)val[i];          /* borrowed; copied on bind */
         Expr* sa[2] = { expr_new_symbol(tg[i]), expr_new_symbol(names[na]) };
         specs[i] = expr_new_function(expr_new_symbol(SYM_Set), sa, 2);
@@ -835,14 +934,15 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
         if (!pk) { ok = false; break; }
         rty[i] = compiled_result_type(pk);
         if (CT_IS_ARRAY(rty[i])) { prog[np++] = pk; continue; }
-        if (!(rty[i] == CT_INT || rty[i] == CT_REAL)) { compiled_free(pk); ok = false; break; }
+        if (!(rty[i] == CT_INT || rty[i] == CT_REAL || rty[i] == CT_COMPLEX)) { compiled_free(pk); ok = false; break; }
         sc[nsc++] = i;
         compiled_free(pk);
     }
     size_t sprog = (size_t)-1;
     if (ok && nsc) {
-        bool mixed = false;
-        for (size_t k = 0; k < nsc; k++) if (rty[sc[k]] == CT_REAL) mixed = true;
+        bool mixed = false, anycx = false;
+        for (size_t k = 0; k < nsc; k++) if (rty[sc[k]] == CT_REAL || rty[sc[k]] == CT_COMPLEX) mixed = true;
+        for (size_t k = 0; k < nsc; k++) if (rty[sc[k]] == CT_COMPLEX) anycx = true;
         Expr* res;
         if (nsc == 1) res = expr_new_symbol(tg[sc[0]]);
         else {
@@ -852,6 +952,13 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
                 if (mixed && rty[sc[k]] == CT_INT) {
                     Expr* n1[1] = { ls[k] };
                     ls[k] = expr_new_function(expr_new_symbol(SYM_N), n1, 1);
+                }
+                /* beside a complex target the list is complex: x + 0. I (the
+                 * reader checks the imaginary part is 0.) */
+                if (anycx && rty[sc[k]] != CT_COMPLEX) {
+                    Expr* t2[2] = { expr_new_real(0.0), expr_new_symbol(SYM_I) };
+                    Expr* p2[2] = { ls[k], expr_new_function(expr_new_symbol(SYM_Times), t2, 2) };
+                    ls[k] = expr_new_function(expr_new_symbol(SYM_Plus), p2, 2);
                 }
             }
             res = expr_new_function(expr_new_symbol(SYM_List), ls, nsc);
@@ -904,6 +1011,8 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
             size_t i = sc[0];
             if (o.type == CT_INT) fin[i] = expr_new_integer((int64_t)o.v.i);
             else if (o.type == CT_REAL && isfinite(o.v.r) && !cvm_subnormal(o.v.r)) fin[i] = expr_new_real(o.v.r);
+            else if (o.type == CT_COMPLEX && rty[i] == CT_COMPLEX
+                     && (fin[i] = ac_complex_expr(creal(o.v.z), cimag(o.v.z))) != NULL) { }
             else { ac_drop(&o); good = false; }
             continue;
         }
@@ -912,7 +1021,18 @@ static Expr* ac_run_loop_writeback(const Expr* loop) {
         for (size_t kk = 0; good && kk < nsc; kk++) {
             size_t i = sc[kk];
             double dv; long long iv;
-            if (a->data.ndarray.dtype == NDT_INT64) { iv = ((const int64_t*)a->data.ndarray.data)[kk]; dv = (double)iv; }
+            if (a->data.ndarray.dtype == NDT_COMPLEX64) {
+                /* a complex target among the scalars: the list came back complex */
+                const double* zp = (const double*)a->data.ndarray.data + 2 * kk;
+                if (rty[i] == CT_COMPLEX) {
+                    if (!(fin[i] = ac_complex_expr(zp[0], zp[1]))) { good = false; break; }
+                    continue;
+                }
+                if (zp[1] != 0.0) { good = false; break; }
+                dv = zp[0]; iv = (long long)dv;
+            }
+            else if (rty[i] == CT_COMPLEX) { good = false; break; }
+            else if (a->data.ndarray.dtype == NDT_INT64) { iv = ((const int64_t*)a->data.ndarray.data)[kk]; dv = (double)iv; }
             else if (a->data.ndarray.dtype == NDT_FLOAT64) { dv = ((const double*)a->data.ndarray.data)[kk]; iv = (long long)dv; }
             else { good = false; break; }
             if (rty[i] == CT_INT) {
@@ -1016,10 +1136,32 @@ bool autocompile_machine_matrix(const Expr* e, size_t* n1, size_t* n2) {
     return true;
 }
 
+/* Can e evaluate Break[] or Continue[] -- in the tree, or in the definition
+ * of a user function it names (a few levels deep)? */
+static bool ac_reaches_loop_ctl(const Expr* e, int depth) {
+    if (!e || depth > 6) return false;
+    if (e->type == EXPR_SYMBOL) {
+        if (e->data.symbol.name == SYM_Break || e->data.symbol.name == SYM_Continue) return true;
+        SymbolDef* d = symtab_lookup(e->data.symbol.name);
+        if (d && !d->builtin_func)
+            for (Rule* r = d->down_values; r; r = r->next)
+                if (ac_reaches_loop_ctl(r->replacement, depth + 1)) return true;
+        return false;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    if (ac_reaches_loop_ctl(e->data.function.head, depth)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ac_reaches_loop_ctl(e->data.function.args[i], depth)) return true;
+    return false;
+}
+
 Expr* autocompile_eval_table(Expr* body, int nd, const size_t* n, bool as_do) {
     size_t total = 1;
     for (int k = 0; k < nd; k++) total *= n[k];
     if (total < AC_TABLE_MIN || nd < 1 || nd > 3) { expr_free(body); return NULL; }
+    /* Scan's Do would catch a Break[] or Continue[] its function evaluates;
+     * the interpreter's Scan does not, and visits every element. */
+    if (as_do && ac_reaches_loop_ctl(body, 0)) { expr_free(body); return NULL; }
     Expr* a[4];
     a[0] = body;
     for (int k = 0; k < nd; k++) {

@@ -127,11 +127,28 @@ static void test_symbolic_transcendental_powers_fast(void) {
                "Sin^n Cos differentiates back");
 }
 
+/* (a + b x)^p E^(c x) by the exact shift u = a + b x.  Sqrt[1 + x] E^(-x) took
+ * 11 s and came back unevaluated while Sqrt[x] E^(-x) closed in 8 ms. */
+static void test_shifted_base(void) {
+    const char* fs[] = { "Sqrt[1 + x] E^(-x)", "Sqrt[1 + x] E^(-2 x)", "(a + b x)^(1/3) E^(c x + 1)",
+                         "(a + b x)^k E^(-x)", "E^x/Sqrt[2 - x]", "k E^(-2 x) (3 + x)^(-3/2)", NULL };
+    for (int i = 0; fs[i]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf,
+                 "TimeConstrained[With[{F = Integrate[%s, x]}, FreeQ[F, Integrate] && And @@ Table["
+                 "Abs[N[(D[F, x] - %s) /. {a -> 13/10, b -> 3/5, c -> 2, k -> 1/3, x -> sx}, 20]] < 10^-12,"
+                 " {sx, {7/10, -27/10, 1 + I}}]], 5, $Aborted]", fs[i], fs[i]);
+        if (!eval_is(buf, "True")) fprintf(stderr, "shifted base failed: %s\n", fs[i]);
+        ASSERT_MSG(eval_is(buf, "True"), "a shifted base closes and differentiates back");
+    }
+}
+
 int main(void) {
     core_init();
     TEST(test_trig_power);
     TEST(test_declines);
     TEST(test_symbolic_exponent_every_branch);
+    TEST(test_shifted_base);
     TEST(test_symbolic_transcendental_powers_fast);
     printf("All GammaPower integration tests passed.\n");
     return 0;

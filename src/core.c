@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include "settings.h"
 #include "pvec_ops.h"
 #include "core.h"
 #include "linkedlist.h"
@@ -1371,6 +1372,7 @@ void core_init(void) {
     read_init();
     loadmodule_init();
     files_init();
+    settings_init();
     process_init();
     void indexed_init(void);
     indexed_init();
@@ -1772,6 +1774,9 @@ static Expr* unset_lhs(Expr* lhs) {
         }
         return out;
     }
+
+    /* InitializationValue[$x] =. removes a saved setting (settings.c). */
+    if (head_is(lhs, SYM_InitializationValue)) return settings_unset(lhs);
 
 #if UP_VALUES
     /* Format[lhs] =. / Format[lhs, form] =. removes the display rules that

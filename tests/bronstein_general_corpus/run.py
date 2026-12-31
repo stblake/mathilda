@@ -65,8 +65,8 @@ def classify(expect, d, status):
         if ck in ("OK", "BRANCH"):
             return "ANSWERED-NE" if expect == "nonelementary" else ck
         return "UNVERIFIED"
-    if v == "NonElementary": return "FALSE-CERT" if expect == "elementary" else "OK"
-    if v in ("Unimplemented", "UNEVALUATED"): return "UNIMPL"
+    if v == "NonElementary": return "FALSE-CERT" if expect in ("elementary", "undecided") else "OK"
+    if v in ("Unimplemented", "UNEVALUATED"): return "OK" if expect == "undecided" else "UNIMPL"
     if v == "Internal": return "INTERNAL"
     if v == "Decline": return "DECLINE"
     if v == "TIMEOUT": return "TIMEOUT"

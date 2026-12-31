@@ -141,12 +141,17 @@ typedef struct {
     CompileType* type;          /* current guess per watched local */
     bool* seen;                 /* an assignment fixed it */
     bool changed, bad;
+    /* Two assignments disagreed this round.  Fatal only once the guesses have
+     * settled: while they are still moving, a right-hand side typed from a
+     * stale guess (v = t with t still at its initial Integer guess, after
+     * v = u0 made v an array) disagrees for no reason of its own. */
+    bool conflict;
 } TypeScan;
 
 static void note_type(TypeScan* T, int k, CompileType t) {
     if (k < 0) return;
     if (!T->seen[k]) { T->seen[k] = true; if (T->type[k] != t) { T->type[k] = t; T->changed = true; } }
-    else if (T->type[k] != t) T->bad = true;
+    else if (T->type[k] != t) T->conflict = true;
 }
 
 static void scan_assign_target(Ctx* c, TypeScan* T, const Expr* lhs, const Expr* rhs) {
@@ -155,7 +160,11 @@ static void scan_assign_target(Ctx* c, TypeScan* T, const Expr* lhs, const Expr*
     if (lhs->type == EXPR_SYMBOL) {
         int k = ns_find(T->watch, lhs->data.symbol.name);
         if (k < 0) return;
-        if (rt != CT_INT && rt != CT_REAL && rt != CT_COMPLEX) { T->bad = true; return; }
+        /* A machine array (a plain value-semantics buffer, not a list or
+         * PVector handle) is a type too: the local then lives in the array
+         * bank and every assignment rebinds it whole (emit_array_rebind). */
+        if (rt != CT_INT && rt != CT_REAL && rt != CT_COMPLEX
+            && !(CT_IS_ARRAY(rt) && !ct_retain_op(rt))) { T->bad = true; return; }
         note_type(T, k, rt);
     } else if (is_head(lhs, SYM_List)) {
         if (!CT_IS_ARRAY(rt) || CT_RANK(rt) != 1) {
@@ -276,14 +285,14 @@ bool module_uninit_local_types(Ctx* c, const Expr* L, const Expr* body, CompileT
     bool ok = false;
     for (int round = 0; round < 6; round++) {
         for (int k = 0; k < watch.n; k++) c->scope[base + idx[k]].type = guess[k];
-        TypeScan T = { &watch, guess, seen, false, false };
+        TypeScan T = { &watch, guess, seen, false, false, false };
         memset(seen, 0, sizeof seen);
         scan_types(c, &T, body);
         if (T.bad) break;
         bool all_seen = true;
         for (int k = 0; k < watch.n; k++) if (!seen[k]) all_seen = false;
         if (!all_seen) break;
-        if (!T.changed) { ok = true; break; }
+        if (!T.changed) { ok = !T.conflict; break; }
     }
     c->nscope = base;
     if (!ok) return false;

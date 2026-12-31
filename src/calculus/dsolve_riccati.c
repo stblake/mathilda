@@ -260,6 +260,67 @@ static Expr* ric_from_particular(const Expr* yp, const Expr* q1, const Expr* q2,
     return ds_has_head(body, SYM_Integrate) ? body : ds_simplify(body);   /* never Simplify an inert body */
 }
 
+/* e at x == x0, evaluated without messages.  All borrowed. */
+static Expr* ric_at(const Expr* e, const char* x, const Expr* x0) {
+    return eval_and_free(ds_call1(SYM_Quiet, ds_call2(SYM_ReplaceAll, expr_copy((Expr*)e),
+        ds_call2(SYM_Rule, expr_new_symbol(x), expr_copy((Expr*)x0)))));
+}
+
+static bool ric_finite_at(const Expr* e, const char* x, const Expr* x0) {
+    Expr* v = ric_at(e, x, x0);
+    bool ok = !ds_contains(v, SYM_Indeterminate) && !ds_contains(v, SYM_ComplexInfinity)
+           && !ds_contains(v, SYM_DirectedInfinity) && !ds_contains(v, SYM_Infinity);
+    expr_free(v);
+    return ok;
+}
+
+/* The initial-value problem y(x0) == y0 at an ORDINARY point of the u-ODE where
+ * the general family is not finite.  y' == x^2 + y^2 has u in the span of
+ * Sqrt[x] Bessel[1/4, x^2/2], singular at x == 0 term by term; a constant fitted
+ * to it there by a limit from the right is wrong for x < 0.  The condition is
+ * u(x0) == 1, u'(x0) == -q2(x0) y0, and that linear problem has a solution
+ * analytic at x0 (Hypergeometric1F1).  Returns u, whose value at x0 has been
+ * checked, or NULL.  All borrowed. */
+static Expr* ric_linear_ivp(const DSolveProblem* P, const Expr* ueqn, const char* ufun,
+                            const Expr* family, const Expr* b1, const Expr* b0,
+                            const Expr* q2) {
+    if (P->ncond != 1 || P->conds[0].fi != 0 || P->conds[0].order != 0) return NULL;
+    const char* x  = P->ind_names[0];
+    const Expr* x0 = P->conds[0].point;
+    const Expr* y0 = P->conds[0].value;
+    if (!ds_free_of(x0, x) || !ds_free_of(y0, x) || ric_finite_at(family, x, x0)) return NULL;
+    if (!ric_finite_at(b1, x, x0) || !ric_finite_at(b0, x, x0) || !ric_finite_at(q2, x, x0))
+        return NULL;
+    Expr* slope = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1),
+                      ds_call2(SYM_Times, ric_at(q2, x, x0), expr_copy((Expr*)y0))));
+    Expr* du = expr_new_function(expr_new_function(expr_new_symbol(SYM_Derivative),
+                   (Expr*[]){ expr_new_integer(1) }, 1), (Expr*[]){ expr_new_symbol(ufun) }, 1);
+    Expr* c0 = ds_call2(SYM_Equal, expr_new_function(expr_new_symbol(ufun),
+                   (Expr*[]){ expr_copy((Expr*)x0) }, 1), expr_new_integer(1));
+    Expr* c1 = ds_call2(SYM_Equal, expr_new_function(du,
+                   (Expr*[]){ expr_copy((Expr*)x0) }, 1), expr_copy(slope));
+    Expr* sys = expr_new_function(expr_new_symbol(SYM_List),
+                    (Expr*[]){ expr_copy((Expr*)ueqn), c0, c1 }, 3);
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_DSolve),
+                  (Expr*[]){ sys, ds_make_funcapp(ufun, 0, x), expr_new_symbol(x) }, 3));
+    Expr* u = extract_applied(r, ufun);
+    expr_free(r);
+    if (u) {
+        /* both data by plain substitution: a form that needs a limit at x0 is
+         * the one-sided kind this route replaces */
+        Expr* e0 = eval_and_free(ds_call2(SYM_Subtract, ric_at(u, x, x0), expr_new_integer(1)));
+        Expr* d  = ds_d(expr_copy(u), expr_new_symbol(x));
+        Expr* e1 = eval_and_free(ds_call2(SYM_Subtract, ric_at(d, x, x0), expr_copy(slope)));
+        bool ok = !ds_contains(u, intern_symbol("C")) && !ds_contains(u, SYM_ConditionalExpression)
+               && ric_finite_at(u, x, x0) && ric_finite_at(d, x, x0)
+               && ds_is_zero(e0) && ds_is_zero(e1);
+        expr_free(e0); expr_free(e1); expr_free(d);
+        if (!ok) { expr_free(u); u = NULL; }
+    }
+    expr_free(slope);
+    return u;
+}
+
 Expr** dsolve_riccati_try(DSolveProblem* P, size_t* nbranch) {
     if (P->nfun != 1 || P->neq != 1) return NULL;
     if (P->max_order[0] != 1) return NULL;
@@ -330,6 +391,8 @@ Expr** dsolve_riccati_try(DSolveProblem* P, size_t* nbranch) {
                     ds_call2(SYM_Times, q2p, powneg1(expr_copy(q2)))));           /* q1 + q2'/q2 */
     Expr* b0  = eval_and_free(ds_call2(SYM_Times, expr_copy(q0), expr_copy(q2))); /* q0 q2 */
 
+    Expr* b1k = expr_copy(b1);
+    Expr* b0k = expr_copy(b0);
     Expr* t2 = ds_make_funcapp(ufun, 2, xvar);
     Expr* t1 = ds_call2(SYM_Times,
                    ds_call2(SYM_Times, expr_new_integer(-1), b1),
@@ -341,10 +404,15 @@ Expr** dsolve_riccati_try(DSolveProblem* P, size_t* nbranch) {
 
     /* recurse into the scalar cascade for u (applied form -> {{u[x] -> body}}) */
     Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve),
-                     (Expr*[]){ eqn, ds_make_funcapp(ufun, 0, xvar), expr_new_symbol(xvar) }, 3);
+                     (Expr*[]){ expr_copy(eqn), ds_make_funcapp(ufun, 0, xvar), expr_new_symbol(xvar) }, 3);
     Expr* r = eval_and_free(call);
     Expr* ubody = extract_applied(r, ufun);
     expr_free(r);
+    if (ubody) {
+        Expr* ui = ric_linear_ivp(P, eqn, ufun, ubody, b1k, b0k, q2);
+        if (ui) { expr_free(ubody); ubody = ui; }
+    }
+    expr_free(eqn); expr_free(b1k); expr_free(b0k);
     if (!ubody) { expr_free(q0); expr_free(q1); expr_free(q2); return NULL; }
 
     /* collapse the redundant constant (Riccati has one parameter): C[2] -> 1 */

@@ -2099,6 +2099,27 @@ static void test_issue210_user_stream_untouched(void) {
     free(want);
 }
 
+/* A sample whose machine value is -Infinity (Times[-1, Infinity]) is a point
+ * to climb the ladder with, like +Infinity: it read as a symbolic residue, the
+ * test ended UNKNOWN, and PossibleZeroQ said True.  ArcTanh[Tanh[x]] - x is
+ * -I Pi at x = 1 + 2 I. */
+static void test_negative_infinity_sample(void) {
+    assert_pzq("PossibleZeroQ[ArcTanh[Tanh[x]] - x]", "False");
+    assert_pzq("PossibleZeroQ[x - ArcTanh[Tanh[x]]]", "False");
+    assert_pzq("PossibleZeroQ[ArcCoth[Coth[x]] - x]", "False");
+    assert_pzq("PossibleZeroQ[ArcTanh[Tanh[2 x]] - 2 x]", "False");
+    assert_pzq("PossibleZeroQ[ArcTanh[Tanh[x y]] - x y]", "False");
+    assert_pzq("PossibleZeroQ[ArcTanh[(E^x - E^-x)/(E^x + E^-x)] - x]", "False");
+    assert_pzq("PossibleZeroQ[ArcTanh[Tanh[x]] + ArcTanh[Tanh[y]] - x - y]", "False");
+    assert_pzq("PossibleZeroQ[Log[E^x] - x]", "False");
+    /* zero on the real line, and true identities through the same samples */
+    assert_pzq("PossibleZeroQ[ArcTanh[Tanh[x]] - x, Element[x, Reals]]", "True");
+    assert_pzq("PossibleZeroQ[ArcCoth[Coth[x]] - x, Element[x, Reals]]", "True");
+    assert_pzq("PossibleZeroQ[Log[1 - Tanh[x]] + x + Log[Cosh[x]], Element[x, Reals]]", "True");
+    assert_pzq("PossibleZeroQ[D[ArcTanh[Tanh[x]], x] - 1]", "True");
+    assert_pzq("PossibleZeroQ[ArcTanh[Tanh[x]] - Log[1 + Tanh[x]]/2 + Log[1 - Tanh[x]]/2]", "True");
+}
+
 /* The memo never answers across a change of what the verdict reads. */
 static void test_issue210_memo_invalidation(void) {
     /* assumptions: $Assumptions, the positional argument, Assuming, Block */
@@ -2386,6 +2407,7 @@ int main(void) {
     TEST(test_issue210_points_bit_identical);
     TEST(test_issue210_user_stream_untouched);
     TEST(test_issue210_memo_invalidation);
+    TEST(test_negative_infinity_sample);
 
     printf("\nAll PossibleZeroQ tests passed.\n");
     return 0;

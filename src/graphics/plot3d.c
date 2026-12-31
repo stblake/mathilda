@@ -629,6 +629,217 @@ static bool grid_zrange(const GridPt* grid, long n, double* zlo, double* zhi) {
     return *zlo < *zhi;
 }
 
+/* The automatic vertical range of a surface with a pole. Plot trims a curve's
+ * band at a break with a runaway on both sides (plot_band_trim); the surface
+ * analogue is a grid spike that runs away. A candidate is a value outside the
+ * robust band (plot_robust_yrange: median +- 4 MADs) that is a local extreme
+ * along x or along y (ties allowed, for a pole midway between two samples)
+ * and differs by more than the band's width from at least one neighbour
+ * there (a neighbour outside the domain counts as differing).
+ * That is the sample nearest a singular curve, as x^2 + y^2 == 1 is for
+ * x^2/(1 - x^2 - y^2): 9604 on the 25-point grid, with the surface around it
+ * within a few units. A steep surface that only rises (E^(3 x)) has no
+ * extreme inside the grid, so its full extent is kept.
+ *
+ * A narrow genuine peak (E^(-100 (x^2 + y^2)) on {-2, 2}^2) is a candidate
+ * too, so a candidate must also run away: grid_runaway walks from it along
+ * each axis and diagonal, up to the neighbouring samples, for a value 100
+ * times larger than every value around it (or not finite). A peak is bounded and fails;
+ * a pole passes within a few evaluations. Only the PR3_PROBES most extreme
+ * candidates of each side are probed.
+ *
+ * On a side that runs away, the band reaches the farthest value within one
+ * band width beyond the robust band, so the surface next to the pole is shown
+ * and its spike is not. Returns true when it trimmed. */
+typedef struct { double lo, hi; bool clipped, any; } Plot3DBand;
+
+#define PR3_PROBES 8
+
+static bool grid_runaway(Plot3DEvalCtx* ctx, const GridPt* p, double hx, double hy, double target) {
+    /* Along the axes for a singular curve, and along the diagonals for a
+     * singular point between samples (the origin of 1/(x^2 + y^2)). */
+    static const int dirs[8][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+                                    {1, 1}, {-1, -1}, {1, -1}, {-1, 1} };
+    for (int d = 0; d < 8; d++) {
+        double dx = dirs[d][0] * hx, dy = dirs[d][1] * hy;
+        /* Coarse scan of the segment to the neighbour, then refine around
+         * its largest |f| by shrinking the bracket. */
+        double best_t = 0.0, best = fabs(p->z);
+        for (int k = 1; k <= 9; k++) {
+            double t = k / 10.0, z;
+            if (!plot3d_eval_fn(p->x + t * dx, p->y + t * dy, ctx, &z)) {
+                if (eval_unwind_pending()) return false;
+                continue;
+            }
+            if (!isfinite(z) || fabs(z) > target) return true;
+            if (fabs(z) > best) { best = fabs(z); best_t = t; }
+        }
+        double w = 0.1;
+        /* best_t may stay 0: the sample nearest a pole is usually within a
+         * hundredth of a cell of it, closer than the coarse scan looks. */
+        for (int it = 0; it < 40; it++) {
+            w *= 0.5;
+            for (int side = -1; side <= 1; side += 2) {
+                double t = best_t + side * w, z;
+                if (t <= 0.0 || t >= 1.0) continue;
+                if (!plot3d_eval_fn(p->x + t * dx, p->y + t * dy, ctx, &z)) {
+                    if (eval_unwind_pending()) return false;
+                    continue;
+                }
+                if (!isfinite(z) || fabs(z) > target) return true;
+                if (fabs(z) > best) { best = fabs(z); best_t = t; }
+            }
+        }
+    }
+    return false;
+}
+
+static bool grid_band_trim(Plot3DEvalCtx* ctx, const GridPt* grid, long n,
+                           double xmin, double xmax, double ymin, double ymax,
+                           double* out_lo, double* out_hi) {
+    double lo = INFINITY, hi = -INFINITY;
+    size_t total = (size_t)n * (size_t)n;
+    for (size_t k = 0; k < total; k++) {
+        if (!grid[k].valid) continue;
+        if (grid[k].z < lo) lo = grid[k].z;
+        if (grid[k].z > hi) hi = grid[k].z;
+    }
+    *out_lo = lo;
+    *out_hi = hi;
+    if (!(lo < hi) || n < 4) return false;
+    double a, b;
+    if (!grid_zrange(grid, n, &a, &b)) return false;
+    double span = b - a;
+    if (!(span > 0)) return false;
+    double hx = (xmax - xmin) / (double)(n - 1), hy = (ymax - ymin) / (double)(n - 1);
+    /* The candidates of each side, most extreme first; at most PR3_PROBES
+     * of them are probed. */
+    const GridPt* cand_hi[PR3_PROBES];
+    const GridPt* cand_lo[PR3_PROBES];
+    int nhi_c = 0, nlo_c = 0;
+    for (long i = 0; i < n; i++) {
+        for (long j = 0; j < n; j++) {
+            const GridPt* p = &grid[i * n + j];
+            if (!p->valid || (p->z >= a && p->z <= b)) continue;
+            bool high = p->z > b;
+            bool cand = false;
+            for (int axis = 0; axis < 2 && !cand; axis++) {
+                long i0 = axis ? i : i - 1, j0 = axis ? j - 1 : j;
+                long i1 = axis ? i : i + 1, j1 = axis ? j + 1 : j;
+                if (i0 < 0 || j0 < 0 || i1 >= n || j1 >= n) continue;
+                const GridPt* q = &grid[i0 * n + j0];
+                const GridPt* r = &grid[i1 * n + j1];
+                if (!q->valid && !r->valid) continue;
+                /* An extreme (ties allowed: a pole midway between two
+                 * samples gives two equal spikes) with a jump of more than
+                 * the band width to at least one side. */
+                bool ok = true, jump = false;
+                const GridPt* nb[2] = { q, r };
+                for (int k = 0; k < 2 && ok; k++) {
+                    if (!nb[k]->valid) { jump = true; continue; }
+                    double dz = high ? p->z - nb[k]->z : nb[k]->z - p->z;
+                    if (dz < 0) ok = false;
+                    else if (dz > span) jump = true;
+                }
+                cand = ok && jump;
+            }
+            if (!cand) continue;
+            const GridPt** list = high ? cand_hi : cand_lo;
+            int* cnt = high ? &nhi_c : &nlo_c;
+            /* Insert by extremeness, keeping the PR3_PROBES most extreme. */
+            int at = *cnt;
+            while (at > 0 && (high ? p->z > list[at - 1]->z : p->z < list[at - 1]->z)) at--;
+            if (at >= PR3_PROBES) continue;
+            int last = *cnt < PR3_PROBES ? *cnt : PR3_PROBES - 1;
+            for (int m = last; m > at; m--) list[m] = list[m - 1];
+            list[at] = p;
+            if (*cnt < PR3_PROBES) (*cnt)++;
+        }
+    }
+    /* A runaway exceeds 100 times every value around the candidate (its own
+     * and its eight neighbours'): a pole does within a few evaluations of its
+     * nearest samples, a bounded peak, whose values between samples stay
+     * near theirs, does not. Local, not global: growth elsewhere on the grid
+     * (Gamma[x + y] at x + y = 20) must not hide a pole. */
+    bool trim_lo = false, trim_hi = false;
+    for (int side = 0; side < 2; side++) {
+        const GridPt** list = side ? cand_lo : cand_hi;
+        int cnt = side ? nlo_c : nhi_c;
+        bool* trim = side ? &trim_lo : &trim_hi;
+        for (int m = 0; m < cnt && !*trim; m++) {
+            long k = (long)(list[m] - grid), ci = k / n, cj = k % n;
+            double local = fmax(fabs(list[m]->z), span);
+            for (long di = -1; di <= 1; di++)
+                for (long dj = -1; dj <= 1; dj++) {
+                    long ii = ci + di, jj = cj + dj;
+                    if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+                    const GridPt* q = &grid[ii * n + jj];
+                    if (q->valid && fabs(q->z) > local) local = fabs(q->z);
+                }
+            *trim = grid_runaway(ctx, list[m], hx, hy, 100.0 * local);
+            if (eval_unwind_pending()) return false;
+        }
+    }
+    if (!trim_lo && !trim_hi) return false;
+    double nlo = trim_lo ? a : lo, nhi = trim_hi ? b : hi;
+    for (size_t k = 0; k < total; k++) {
+        if (!grid[k].valid) continue;
+        double z = grid[k].z;
+        if (trim_lo && z < nlo && z >= a - span) nlo = z;
+        if (trim_hi && z > nhi && z <= b + span) nhi = z;
+    }
+    *out_lo = nlo;
+    *out_hi = nhi;
+    return true;
+}
+
+/* Whether the grid edge a-b crosses a pole: the values change sign with a jump
+ * wider than the displayed band, and bisecting toward the sign change makes
+ * |f| grow, where a steep but continuous surface falls toward its zero. Such
+ * an edge is not drawn (grid_pole_cells), the 2-D counterpart of Plot breaking
+ * a curve at a pole; without it the quad across x^2 + y^2 == 1 in
+ * x^2/(1 - x^2 - y^2) stands as a wall from the top of the box to the bottom. */
+static bool grid_pole_edge(Plot3DEvalCtx* ctx, const GridPt* a, const GridPt* b, double width) {
+    if (!a->valid || !b->valid) return false;
+    if ((a->z > 0) == (b->z > 0) || !(fabs(a->z - b->z) > width)) return false;
+    double ta = 0.0, tb = 1.0, za = a->z, zb = b->z;
+    double start = fmax(fabs(a->z), fabs(b->z));
+    for (int it = 0; it < 12; it++) {
+        double t = 0.5 * (ta + tb), z;
+        if (!plot3d_eval_fn(a->x + t * (b->x - a->x), a->y + t * (b->y - a->y), ctx, &z))
+            return !eval_unwind_pending();          /* undefined inside: a break */
+        if (!isfinite(z)) return true;
+        if ((z > 0) == (za > 0)) { ta = t; za = z; } else { tb = t; zb = z; }
+    }
+    return fmax(fabs(za), fabs(zb)) > start;
+}
+
+/* Flags the cells with an edge across a pole: cell (i, j) at i * (n - 1) + j.
+ * NULL when there are none (or no memory, which only leaves the walls). */
+static unsigned char* grid_pole_cells(Plot3DEvalCtx* ctx, const GridPt* grid, long n, double width) {
+    unsigned char* cells = NULL;
+    for (long i = 0; i < n; i++) {
+        for (long j = 0; j < n; j++) {
+            const GridPt* p = &grid[i * n + j];
+            for (int axis = 0; axis < 2; axis++) {
+                long ii = axis ? i : i + 1, jj = axis ? j + 1 : j;
+                if (ii >= n || jj >= n) continue;
+                if (!grid_pole_edge(ctx, p, &grid[ii * n + jj], width)) continue;
+                if (eval_unwind_pending()) { free(cells); return NULL; }
+                if (!cells && !(cells = calloc((size_t)(n - 1) * (size_t)(n - 1), 1))) return NULL;
+                /* The cells on either side of the edge. */
+                long ci[2], cj[2];
+                if (axis) { ci[0] = i - 1; ci[1] = i; cj[0] = cj[1] = j; }
+                else      { cj[0] = j - 1; cj[1] = j; ci[0] = ci[1] = i; }
+                for (int k = 0; k < 2; k++)
+                    if (ci[k] >= 0 && cj[k] >= 0 && ci[k] < n - 1 && cj[k] < n - 1)
+                        cells[ci[k] * (n - 1) + cj[k]] = 1;
+            }
+        }
+    }
+    return cells;
+}
+
 /* Consecutive plain colours replace each other. Other directives (in
  * particular Opacity) can survive a colour change and need a list scope. */
 static bool plain_color(const Expr* s) {
@@ -655,7 +866,7 @@ static bool plain_color(const Expr* s) {
 static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Expr* vary,
                                        double xmin, double xmax, double ymin, double ymax,
                                        const Plot3DSampleOpts* sopts, Expr* single_color,
-                                       Expr* style) {
+                                       Expr* style, Plot3DBand* band) {
     if (nfun == 0 || !(xmin < xmax) || !(ymin < ymax)) return NULL;
 
     IterShadow old_ownx = iter_spec_shadow(varx);
@@ -699,10 +910,27 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                                        sopts->zclip_lo, sopts->zclip_hi, &n);
         Cuts cuts = {0};
         bool collapsed = false;
+        unsigned char* pole_cells = NULL;  /* grid_pole_cells, when trimmed */
+        double rim_lo = 0.0, rim_hi = -1.0;  /* the trimmed band, when trimmed */
         /* Edge cuts of the column of y-edges at x index i (left) and i+1
          * (right), indexed by j; swapped as i advances. */
         EdgeCut* edge_rows = NULL;
         if (!grid || eval_unwind_pending()) goto stop_surface;
+        if (band) {
+            double blo, bhi;
+            if (grid_band_trim(&ctx, grid, n, xmin, xmax, ymin, ymax, &blo, &bhi)) {
+                band->clipped = true;
+                pole_cells = grid_pole_cells(&ctx, grid, n, bhi - blo);
+                rim_lo = blo;
+                rim_hi = bhi;
+            }
+            if (eval_unwind_pending()) goto stop_surface;
+            if (blo <= bhi) {
+                if (!band->any || blo < band->lo) band->lo = blo;
+                if (!band->any || bhi > band->hi) band->hi = bhi;
+                band->any = true;
+            }
+        }
         edge_rows = calloc(2 * (size_t)n, sizeof(EdgeCut));
         if (!edge_rows) goto out_of_memory;
         EdgeCut* left_edges = edge_rows;
@@ -732,7 +960,9 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                 GridPt* p01 = &grid[i * n + j + 1], *p11 = &grid[(i + 1) * n + j + 1];
                 EdgeCut above = {0};
 
-                if (p00->valid && p10->valid && p01->valid && p11->valid) {
+                if (pole_cells && pole_cells[i * (n - 1) + j]) {
+                    /* Across a pole: left out, as Plot breaks a curve. */
+                } else if (p00->valid && p10->valid && p01->valid && p11->valid) {
                     /* Fast path: fully inside the region. */
                     p00->cell = CELL_FULL;
                     any = true;
@@ -745,6 +975,58 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                                                   cx, cy, cz,
                                                   xmin, xmax, ymin, ymax, zlo, zhi,
                                                   sopts->color_function_scaling));
+                    }
+                    /* A cell leaving the trimmed band climbs toward a pole:
+                     * one quad would be a sliver from its low corners to the
+                     * runaway one, so the rim where the surface leaves the
+                     * box is drawn from RIM_SUB x RIM_SUB sub-cells of real
+                     * values instead. */
+                    if (rim_lo < rim_hi
+                        && (fmax(fmax(p00->z, p10->z), fmax(p01->z, p11->z)) > rim_hi
+                            || fmin(fmin(p00->z, p10->z), fmin(p01->z, p11->z)) < rim_lo)) {
+                        enum { RIM_SUB = 4 };
+                        double zz[RIM_SUB + 1][RIM_SUB + 1];
+                        bool ok[RIM_SUB + 1][RIM_SUB + 1];
+                        double x0 = p00->x, x1 = p10->x, y0 = p00->y, y1 = p01->y;
+                        for (int a = 0; a <= RIM_SUB; a++)
+                            for (int b = 0; b <= RIM_SUB; b++) {
+                                double xx = x0 + (x1 - x0) * a / RIM_SUB, yy = y0 + (y1 - y0) * b / RIM_SUB;
+                                if (a % RIM_SUB == 0 && b % RIM_SUB == 0) {
+                                    const GridPt* c = a ? (b ? p11 : p10) : (b ? p01 : p00);
+                                    zz[a][b] = c->z; ok[a][b] = true;
+                                } else {
+                                    ok[a][b] = plot3d_eval_fn(xx, yy, &ctx, &zz[a][b]) && isfinite(zz[a][b]);
+                                }
+                            }
+                        if (eval_unwind_pending()) goto stop_surface;
+                        /* Values past the band are clipped from view anyway;
+                         * held just beyond it, the linear faces cross the
+                         * band's edge near where the surface does, not at the
+                         * low corners of a quad whose other corner is 9604. */
+                        double over = 0.05 * (rim_hi - rim_lo);
+                        for (int a = 0; a <= RIM_SUB; a++)
+                            for (int b = 0; b <= RIM_SUB; b++) {
+                                if (zz[a][b] > rim_hi + over) zz[a][b] = rim_hi + over;
+                                if (zz[a][b] < rim_lo - over) zz[a][b] = rim_lo - over;
+                            }
+                        for (int a = 0; a < RIM_SUB; a++)
+                            for (int b = 0; b < RIM_SUB; b++) {
+                                if (!ok[a][b] || !ok[a+1][b] || !ok[a][b+1] || !ok[a+1][b+1]) continue;
+                                double xa = x0 + (x1 - x0) * a / RIM_SUB, xb = x0 + (x1 - x0) * (a + 1) / RIM_SUB;
+                                double ya = y0 + (y1 - y0) * b / RIM_SUB, yb = y0 + (y1 - y0) * (b + 1) / RIM_SUB;
+                                if (eff_cf)
+                                    PUSH(eval_color_function3(eff_cf, (xa + xb) / 2, (ya + yb) / 2,
+                                                              (zz[a][b] + zz[a+1][b] + zz[a][b+1] + zz[a+1][b+1]) / 4,
+                                                              xmin, xmax, ymin, ymax, zlo, zhi,
+                                                              sopts->color_function_scaling));
+                                Expr* sv[4] = { gfx_point3(xa, ya, zz[a][b]), gfx_point3(xb, ya, zz[a+1][b]),
+                                                gfx_point3(xb, yb, zz[a+1][b+1]), gfx_point3(xa, yb, zz[a][b+1]) };
+                                Expr* sl = expr_new_function(expr_new_symbol(SYM_List), sv, 4);
+                                Expr* sa[1] = { sl };
+                                PUSH(expr_new_function(expr_new_symbol(SYM_Polygon), sa, 1));
+                            }
+                        below = above;
+                        continue;
                     }
                     Expr* verts[4] = { gfx_point3(p00->x, p00->y, p00->z),
                                        gfx_point3(p10->x, p10->y, p10->z),
@@ -820,6 +1102,15 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
             GfxGridPt* gg = malloc(sizeof(GfxGridPt) * (size_t)n * (size_t)n);
             for (long k = 0; k < n * n; k++)
                 gg[k] = (GfxGridPt){ grid[k].x, grid[k].y, grid[k].z, grid[k].valid };
+            /* A mesh line breaks at a pole too: the corners of a left-out
+             * cell end the lines through it. */
+            if (pole_cells)
+                for (long i = 0; i + 1 < n; i++)
+                    for (long j = 0; j + 1 < n; j++)
+                        if (pole_cells[i * (n - 1) + j]) {
+                            gg[i * n + j].valid = gg[(i + 1) * n + j].valid = false;
+                            gg[i * n + j + 1].valid = gg[(i + 1) * n + j + 1].valid = false;
+                        }
             Expr* ms = sopts->mesh_style ? evaluate(sopts->mesh_style) : NULL;
             size_t pcap = cap;
             gfx_mesh_grid_lines_clipped(&sopts->mesh, gg, n, n, xmin, xmax, ymin, ymax,
@@ -893,6 +1184,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
 #undef START_OUTLINE
         }
         free(cuts.cells);
+        free(pole_cells);
         free(grid);
 
         /* Close the face, mesh and outline independently inside this body.
@@ -937,6 +1229,7 @@ stop_surface:
         autocompiled_free(ac);
         free(edge_rows);
         free(cuts.cells);
+        free(pole_cells);
         free(grid);
         any = false;
         break;
@@ -1044,12 +1337,24 @@ Expr* builtin_plot3d(Expr* res) {
         }
     }
 
+    /* An automatic PlotRange trims the vertical band at a pole (grid_band_trim),
+     * as Plot does for a curve. An explicit z range is the user's. */
+    Plot3DBand band = {0};
+    size_t pr = 0;
+    while (pr < passthrough_count) {
+        Expr* lhs = passthrough[pr]->data.function.args[0];
+        if (lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == SYM_PlotRange) break;
+        pr++;
+    }
+    Expr* range = pr < passthrough_count ? passthrough[pr]->data.function.args[1] : NULL;
+    bool band_wanted = !range || (range->type == EXPR_SYMBOL && range->data.symbol.name == SYM_Automatic);
+
     /* Nothing plottable -- Plot3D[{}], an undefined f, a function with no
      * real values on the domain -- is an empty Graphics3D[{}, ...], as in the
      * reference (audit Plot3D#5), not an unevaluated call. */
     Expr* prim_list = nfun == 0 ? NULL
         : build_surface_primitives(bodies, nfun, ix.var, iy.var, xmin, xmax, ymin, ymax,
-                                   &sopts, single_color, boundary);
+                                   &sopts, single_color, boundary, band_wanted ? &band : NULL);
     gfx_mesh_free(&sopts.mesh);
     iter_spec_free(&ix);
     iter_spec_free(&iy);
@@ -1066,6 +1371,20 @@ Expr* builtin_plot3d(Expr* res) {
     {
         double dlo[2] = { xmin, ymin }, dhi[2] = { xmax, ymax };
         gfx_store_plot_range("Plot3D", passthrough, &passthrough_count, prim_list, 3, 2, dlo, dhi);
+    }
+
+    /* Only the displayed range changes; the complete surface is still there
+     * for Show[..., PlotRange -> All]. */
+    if (band.clipped && band.any && band.lo < band.hi) {
+        double lo[3] = { xmin, ymin, band.lo }, hi[3] = { xmax, ymax, band.hi };
+        Expr* a[2] = { expr_new_symbol(SYM_PlotRange), gfx_range_value(lo, hi, 3) };
+        if (pr >= passthrough_count) {
+            passthrough = realloc(passthrough, sizeof(Expr*) * (passthrough_count + 1));
+            pr = passthrough_count++;
+        } else {
+            expr_free(passthrough[pr]);
+        }
+        passthrough[pr] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
     }
 
     size_t gargc = 1 + passthrough_count;

@@ -429,7 +429,7 @@ brScopeBody[f_, x_Symbol] := Module[{r},
 
 (* one budget for the dependent-logarithm retries of the whole call (brDependentLogTimed) *)
 BronsteinIntegrate[f_, x_Symbol] /; brDependentLogLeft === None :=
-  Block[{brDependentLogLeft = brOption["DependentLogTime"]}, BronsteinIntegrate[f, x]];
+  Block[{brDependentLogLeft = brDependentLogBudget[]}, BronsteinIntegrate[f, x]];
 
 (* a certificate over Q(params) must not depend on the sign of a parameter *)
 BronsteinIntegrate[f_, x_Symbol] /; !TrueQ[tragerParamGuardOpen] && tragerParamsOf[f, x] =!= {} :=
@@ -486,6 +486,12 @@ BronsteinIntegrate[f_, x_Symbol] := brVerboseNest["BronsteinIntegrate", brVerbos
      linearity); anything else falls through to the tower. *)
   If[TrueQ[Bronstein`$GeneralCurves],
     With[{gr = brGeneralRoute[g, x]}, Return[If[gr === None, {"implementation incomplete", "general engine: not decided"}, gr], Module]]];
+  (* f = Sum c_i L_i'/L_i for denominators L_i of f itself (D[Log[Sqrt[Log[x]] +
+     (1 + Log[x])^(1/3)], x]: 14 leaves; the tower on the compositum of degree 6
+     takes 16 s and writes 3888) *)
+  With[{ol = brVerboseRoute["the integrand's own logands (ownLogand)", ownLogand[g, None, x]]}, If[ol =!= None,
+    (* Log[A + Sqrt[G]] - Log[A - Sqrt[G]] is one ArcTanh *)
+    Return[If[Head[ol] === Plus, brGPresent[g, ol, x], ol], Module]]];
   With[{ex = brVerboseRoute["split by exact radical sets (brExactSupportSplit)", brExactSupportSplit[g, x]]}, If[ex =!= None, Return[ex, Module]]];
   (* f = h(theta) D theta for ONE kernel theta, h algebraic: Trager in u = theta
      (257 cM: 1-4 s through the tower, FriCAS 0.08 s).  Answers only, verified. *)
@@ -602,7 +608,9 @@ brKernelSubstitution[f_, x_Symbol] := Module[{logs, exps, e0, rs, d, w, th, u = 
      Automatic cascade: it integrates h by this method in u instead *)
   G = Quiet[Internal`CPUTimeConstrained[
     If[TrueQ[Integrate`PinnedMethodQ[]], BronsteinIntegrate[h, u], Integrate[h, u]],
-    If[Head[th] === Log, brOption["KernelSubstitutionTime"], brOption["KernelSubstitutionExpTime"]], $Failed]];
+    (* pinned, the longer time for an exponential too: at 0.6 s the answer of
+       1/(Sqrt[1 + E^x] (1 + E^(2 x))) had 124 or 1117 leaves by the load of the machine *)
+    If[Head[th] === Log || TrueQ[Integrate`PinnedMethodQ[]], brOption["KernelSubstitutionTime"], brOption["KernelSubstitutionExpTime"]], $Failed]];
   If[G === $Failed || ListQ[G] || !FreeQ[G, Integrate | Inactive], Return[None]];
   (* the cascade may answer h with a special function (a binomial's 2F1); only
      an elementary G is a step of the elementary decision *)

@@ -47,7 +47,9 @@
 (* [sum] elementary + non-elementary is non-elementary.                       *)
 (* ========================================================================== *)
 
-SetAttributes[{gcD, gcE, gcN}, HoldAll];
+SetAttributes[{gcD, gcE, gcN, gcU}, HoldAll];
+(* gcU: zero on part of its domain, so Integrate must leave it undecided *)
+gcU[id_, cat_, tags_, f_, why_, src_] := <|"id" -> id, "cat" -> cat, "expect" -> "undecided", "f" -> Hold[f], "F" -> None, "why" -> why, "tags" -> tags, "source" -> src|>;
 gcD[id_, cat_, tags_, F_, src_] := <|"id" -> id, "cat" -> cat, "expect" -> "elementary", "f" -> Hold[D[F, x]], "F" -> Hold[F], "why" -> "derivative", "tags" -> tags, "source" -> src|>;
 gcE[id_, cat_, tags_, f_, F_, why_, src_] := <|"id" -> id, "cat" -> cat, "expect" -> "elementary", "f" -> Hold[f], "F" -> If[Unevaluated[F] === None, None, Hold[F]], "why" -> why, "tags" -> tags, "source" -> src|>;
 gcN[id_, cat_, tags_, f_, why_, src_] := <|"id" -> id, "cat" -> cat, "expect" -> "nonelementary", "f" -> Hold[f], "F" -> None, "why" -> why, "tags" -> tags, "source" -> src|>;
@@ -495,7 +497,7 @@ gcD["X-b1", "edge", {"branch"}, x Sqrt[x^2] , "Sqrt[x^2] = +-x"],
 gcD["X-b2", "edge", {"branch", "log"}, Sqrt[(Log[x] - 2)^2] Log[x], "changes branch at x = E^2"],
 gcD["X-b3", "edge", {"branch"}, Sqrt[x] Sqrt[x - 5] + Sqrt[x^2 - 5 x], "2 Sqrt[x^2 - 5 x] or 0"],
 gcD["X-b4", "edge", {"branch", "log"}, Sqrt[1/Log[x]] Sqrt[Log[x]] x + Log[x], "Sqrt[1/t] Sqrt[t] = +-1"],
-gcN["X-b5", "edge", {"branch", "exp"}, (1 + Sqrt[x^2]/x) E^(x^2), "2 E^(x^2) for x > 0", "corpus"],
+gcU["X-b5", "edge", {"branch", "exp"}, (1 + Sqrt[x^2]/x) E^(x^2), "2 E^(x^2) for x > 0, 0 for x < 0", "corpus"],
 gcD["X-al1", "edge", {"algebraic"}, Sqrt[x + Sqrt[x + 1]], "purely algebraic, nested"],
 gcD["X-al2", "edge", {"algebraic", "logpart"}, Log[x + Sqrt[x + Sqrt[x + 1]]], "purely algebraic, nested"],
 gcE["X-al3", "edge", {"algebraic", "nested", "genus0"}, 1/Sqrt[1 + Sqrt[1 + x]], None, "genus 0", "corpus"],

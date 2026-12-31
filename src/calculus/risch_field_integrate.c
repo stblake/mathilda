@@ -9,6 +9,7 @@
  */
 
 #include "risch_field_integrate.h"
+#include "integrate_risch_transcendental.h"  /* rt_integrate, rt_answer_verified_analytic */
 #include "integrate_risch_rde.h"
 #include "risch_tower.h"
 #include "risch_util.h"
@@ -32,6 +33,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -2575,6 +2577,75 @@ Expr* rt_recursive_tower_case_single(Expr* f, Expr* x) {
     return rt_recursive_tower_case_min(f, x, 1);
 }
 
+/* Dependent logarithms off their sample region.
+ *
+ * rt_dependent_log_rule eliminates Log[v] = S + c with c read off a few sample
+ * points.  Log[v] - S has derivative zero, so it is constant on each region
+ * where the principal branches do not jump, but another constant elsewhere:
+ * Log[E^x] - x is 0 only for |Im x| < Pi.  The tower's exact check D[Q] == F is
+ * about the rewritten integrand and cannot see that; Integrate gave E^x^2/2
+ * for E^x^2 Log[E^x], and 0 for (Log[E^x] - x) E^x^2. */
+
+/* Does the tower hold an eliminated logarithm?  (T->lmk also holds the
+ * eliminated exponentials, whose rules are identities.) */
+static bool rt_tower_has_region_log(const RtTower* T) {
+    for (size_t i = 0; i < T->nlm; i++) if (rt_head_is(T->lmk[i], "Log")) return true;
+    return false;
+}
+
+/* The antiderivative valid on every region: write each eliminated logarithm as
+ * Log[v] = V + K, V its tower value in the kernels and K a new constant symbol,
+ * integrate for symbolic K, and put K = Log[v] - V back.  D[K, x] = 0 wherever
+ * Log[v] is differentiable, so the result differentiates to f there.  NULL when
+ * the integral with K is not found, or the answer does not verify on f. */
+int g_rt_in_region_log = 0;                        /* tc_register_unwind_counter */
+static Expr* rt_region_log_integral(Expr* f, Expr* fx, Expr* x, const RtTower* T) {
+    if (g_rt_in_region_log) return NULL;           /* fK holds no eliminated log */
+    Expr* fK = expr_copy(fx);
+    Expr** back = malloc(T->nlm * sizeof(Expr*));
+    size_t nb = 0;
+    for (size_t i = 0; i < T->nlm; i++) {
+        if (!rt_head_is(T->lmk[i], "Log")) continue;
+        char nm[64];
+        snprintf(nm, sizeof nm, "Risch`Private`regionconst%zu", nb + 1);
+        Expr* V = rt_eval2("ReplaceAll", expr_copy(T->lmv[i]), rt_tower_back_rules(T));
+        Expr* val = expr_new_function(expr_new_symbol(SYM_Plus),
+            (Expr*[]){ expr_copy(V), expr_new_symbol(nm) }, 2);
+        Expr* g = rt_struct_subst(fK, T->lmk[i], val);
+        expr_free(fK); expr_free(val);
+        fK = g;
+        Expr* K = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ expr_copy(T->lmk[i]),
+            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), V }, 2) }, 2);
+        back[nb++] = expr_new_function(expr_new_symbol(SYM_Rule),
+            (Expr*[]){ expr_new_symbol(nm), K }, 2);
+    }
+    Expr* rules = expr_new_function(expr_new_symbol(SYM_List), back, nb);
+    free(back);
+    fK = rt_eval_own(fK);
+    g_rt_in_region_log++;
+    Expr* r = fK ? rt_integrate(fK, x) : NULL;
+    g_rt_in_region_log--;
+    if (fK) expr_free(fK);
+    if (!r) { expr_free(rules); return NULL; }
+    /* the regions with K = 0 count too: an answer singular there (-Log[1 + K/x]/K
+     * for 1/(x (x + K))) is 0/0 on the whole real line for Log[E^x] - x */
+    Expr** z = malloc((nb ? nb : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < nb; i++)
+        z[i] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+            expr_copy(rules->data.function.args[i]->data.function.args[0]), expr_new_integer(0) }, 2);
+    arith_warnings_mute_push();
+    Expr* r0 = rt_eval2("ReplaceAll", expr_copy(r), expr_new_function(expr_new_symbol(SYM_List), z, nb));
+    arith_warnings_mute_pop();
+    free(z);
+    bool regular = r0 && rt_free_of_head(r0, "DirectedInfinity") && rt_free_of_head(r0, "Infinity")
+        && rt_free_of_head(r0, "ComplexInfinity") && rt_free_of_head(r0, "Indeterminate");
+    if (r0) expr_free(r0);
+    if (!regular) { expr_free(r); expr_free(rules); return NULL; }
+    r = rt_eval2("ReplaceAll", r, rules);
+    if (r && !rt_answer_verified_analytic(r, f, x)) { expr_free(r); r = NULL; }
+    return r;
+}
+
 static Expr* rt_recursive_tower_case_min(Expr* f, Expr* x, int min_n) {
     /* Split any evaluator-merged exponential monomial back into an independent
      * tower basis before building the tower (see rt_expand_exp_sums).  Circular/
@@ -2699,6 +2770,13 @@ static Expr* rt_recursive_tower_case_min(Expr* f, Expr* x, int min_n) {
      * Simplify diff-back only if it was not reached (defensive). */
     if (result && !tower_verified && !rt_verify_antideriv(result, f, x)) {
         expr_free(result); result = NULL;
+    }
+
+    if (result && rt_tower_has_region_log(&T) && !rt_answer_verified_analytic(result, f, x)) {
+        expr_free(result);
+        result = rt_region_log_integral(f, fx, x, &T);
+        if (RV_ON(1)) rv_note(0, "dependent logarithm off its region", "%s",
+            result ? "answer rebuilt with Log[v] - S as a constant" : "no antiderivative valid on every region");
     }
 
     rt_tower_free(&T);

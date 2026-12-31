@@ -83,6 +83,9 @@ extern int g_integrate_no_hypergeometric;
  * gating (silent for internal recursion / speculative integration, and at most
  * once per top-level cascade) and the message.  Borrows `f` and `x`. */
 void integrate_announce_nonelementary(Expr* f, Expr* x);
+/* The verdict "undecided" in its place, for an f that is zero on part of its
+ * domain (integrate_vanishes_on_region): Integrate::incomplete. */
+void integrate_announce_zero_region(Expr* f, Expr* x);
 
 /* A definite integral whose limit names its own variable runs with the
  * variable renamed to a fresh t$nnn (issue #225).  A diagnostic that prints

@@ -66,6 +66,9 @@ typedef struct { int reg; bool tmp; CompileType type; bool built; } Val;
 /* ------------------------------------------------------------------ *
  *  Compiler context (the program builder)                             *
  * ------------------------------------------------------------------ */
+#define CTX_MAX_LOOPF 16      /* nested Do/While/For with Break/Continue frames */
+#define CTX_MAX_LOOPJ 64      /* Break / Continue jumps per loop */
+
 typedef struct {
     Instr* code; size_t n, cap;
     int nlocals;        /* registers [0,nlocals) are args/locals */
@@ -79,6 +82,13 @@ typedef struct {
     /* lexically-scoped loop variables (Sum/Product/Nest), innermost last */
     struct { const char* name; int reg; CompileType type; bool built; } scope[CTX_MAX_SCOPE];
     int nscope;
+    /* Array locals declared without a value (Module[{u = u0, v}, v = u; ...]):
+     * their presentation (Val.built) is not known at the binding and is fixed
+     * by the first assignment the emitter meets (emit_array_rebind).  Each entry
+     * names the scope slot, local and register, so an entry left behind by a
+     * rolled-back lowering can never match a later binding. */
+    struct { int sidx; int reg; const char* name; } open_arr[16];
+    int nopen_arr;
 
     /* Live Slot[] bindings for an inlined `Function[body]` (`#`, `#1`, `#2`).
      *
@@ -89,6 +99,18 @@ typedef struct {
      * visible, and emit_apply saves/restores nslot around each body. */
     struct { int reg; CompileType type; } slot[FN_MAX_PARAMS];
     int nslot;
+
+    /* Do / While / For being lowered, innermost last: the jumps their Break[]
+     * and Continue[] emitted, patched once the loop's exit and step are known
+     * (compile_emit_ctrl.c, loopctl_*).  A frame records the inlining state at
+     * entry, so a Break inside an inlined body never jumps out of it. */
+    struct {
+        size_t brk[CTX_MAX_LOOPJ]; int nbrk;
+        size_t cnt[CTX_MAX_LOOPJ]; int ncnt;
+        int nslot, inlining, fusing;
+        bool ctl_ok;                  /* the body's Break/Continue are this loop's */
+    } loopf[CTX_MAX_LOOPF];
+    int nloopf;
     bool ok;
     unsigned flags;     /* COMPILE_FOLD_GLOBALS, ... */
     int inlining;       /* >0 while lowering an inlined CompiledFunction body */
@@ -194,7 +216,15 @@ typedef struct {
      * exq_permit). */
     const Expr*  exq_allow[16];
     int          nexq;
+    /* infer_type memo (compile_infer.c): (node, inference state) -> result.
+     * Without it every emit / exact_ints_ok / cse_scan call re-walked the
+     * whole subtree, so compile time was quadratic in the body.  Freed by
+     * infer_memo_free at the end of the compile. */
+    struct InferMemo* imemo;
 } Ctx;
+
+/* Release the infer_type memo and the node references it holds. */
+void infer_memo_free(Ctx* c);
 
 /* The body a call of a user definition or pure function inlines to under
  * COMPILE_FOLD_GLOBALS (compile.c), borrowed from the Ctx; NULL otherwise. */
@@ -372,6 +402,13 @@ int  fuse_listable(Ctx* c, const Expr* e);
  * one of ITS heads (then *out is valid iff c->ok), 0 if not handled — emit_node
  * calls them in sequence and falls through to the general kernel dispatch. */
 int emit_arith (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
+/* Power[b, -1] for an exact b (variable-free or Integer-typed) as the
+ * interpreter's value N[1/b]; false when b is neither (compile.c). */
+bool emit_exact_reciprocal(Ctx* c, const Expr* b, Val* out);
+/* The value e hands back (through CompoundExpression / Module / Block / With
+ * tails) is an exact non-integer constant -- 1/2, Pi, Sqrt[2] -- which the
+ * interpreter keeps exact and the compiler would lower to a machine Real. */
+bool compile_exact_nonmachine_value(const Expr* e);
 int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
 int emit_int   (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);
 int emit_array (Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out);

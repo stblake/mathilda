@@ -83,10 +83,22 @@ static void test_piecewise_roots(void) {
     check_near("Integrate[Abs[Exp[x]-x^3-2],{x,0,3}]", "7.16446", "10^-3");
 }
 
+/* A regular exponential moment must also be defined at its lower bound. */
+static void test_zero_endpoint(void) {
+    check_eq("Check[Integrate[x^2 Exp[-a x-b x],{x,0,t}]/.t->0,$Failed]", "0");
+    check_eq("cdf = Integrate[(24/125) Exp[-0.3 x y-0.8 x] x^2/"
+             "Integrate[(24/125) Exp[-0.3 x y-0.8 x] x^2,{x,0,Infinity},"
+             "GenerateConditions->False],{x,0,t}]; FreeQ[cdf,Integrate]", "True");
+    check_near("Check[cdf/.{t->0,y->5},$Failed]", "0", "10^-12");
+    check_near("cdf/.{t->1,y->5}", "1-Exp[-23/10] (1+23/10+(23/10)^2/2)", "10^-12");
+    check_eq("Clear[cdf]", "Null");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     test_mute_messages();
+    TEST(test_zero_endpoint);
     TEST(test_decimal_infinite);
     TEST(test_decimal_step_chop);
     TEST(test_decimal_residue);

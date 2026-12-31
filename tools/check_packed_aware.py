@@ -51,6 +51,9 @@ EXEMPT = {
     "SeriesData": "structural (src/calculus/series.c): EXPR_NDARRAY appears only "
                   "in a type switch that treats a buffer as an opaque atom while "
                   "walking a coefficient; no buffer kernel.",
+    "NIntegrate": "no buffer kernel (src/numerical_calculus/nint.c): EXPR_NDARRAY "
+                  "appears only in ni_input_bits_walk's type switch, which reads a "
+                  "buffer's dtype as the precision of the integrand's numbers.",
     "ComposeSeries": "as SeriesData -- the same file and the same atom switch.",
     "Indexed": "structural (src/indexed.c): reads one element of a packed list by "
                "its dims for Part-style indexing; materialising the argument first "

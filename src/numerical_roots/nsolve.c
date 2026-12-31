@@ -39,6 +39,7 @@
  * success (the evaluator frees `res`) or NULL to leave NSolve unevaluated.
  */
 
+#include "../solve/solve_canon.h"   /* solve_canon_keep_poles */
 #include "print.h"
 #include "nroots.h"          /* builtin_nroots */
 
@@ -1532,6 +1533,20 @@ Expr* builtin_nsolve(Expr* res) {
     if (idx < pos_end && is_var_spec(res->data.function.args[idx])) {
         vars = res->data.function.args[idx];
         idx++;
+    }
+    /* A pole both sides of an equation share is kept as an inequation before
+     * anything subtracts the sides (solve_canon_keep_poles). */
+    if (vars) {
+        Expr* kp = solve_canon_keep_poles(expr, vars, false);
+        if (kp) {
+            Expr** a = malloc(sizeof(Expr*) * argc);
+            a[0] = kp;
+            for (size_t i = 1; i < argc; i++) a[i] = expr_copy(res->data.function.args[i]);
+            Expr* again = eval_and_free(expr_new_function(expr_copy(res->data.function.head), a, argc));
+            free(a);
+            if (head_is(again, SYM_NSolve)) { expr_free(again); return NULL; }
+            return again;
+        }
     }
     if (idx < pos_end && is_domain_symbol(res->data.function.args[idx])) {
         dom = res->data.function.args[idx];

@@ -54,6 +54,7 @@
 #endif
 
 #include "files.h"
+#include "io/texttable.h"
 #include "expr.h"
 #include "symtab.h"
 #include "sym_names.h"
@@ -395,6 +396,9 @@ char* files_slurp_text(const char* path, size_t* len) {
  *   "Text"    the contents with line ends (CRLF, CR) normalised to "\n",
  *             less ONE trailing line break
  *   "Lines"   a list of lines, leading and trailing empty lines dropped
+ *   "Words"   a list of the white-space separated words
+ *   "Table"   a list of rows of white-space separated fields (io/texttable.h)
+ * "Plaintext" is another name for "Text".
  * A file that cannot be read gives Import::nffil and $Failed.  Returns NULL
  * for any other fmt.
  */
@@ -421,7 +425,8 @@ char* files_hold_nuls(char* buf, size_t* len) {
 
 Expr* files_import_text(const char* path, const char* fmt) {
     int kind = strcmp(fmt, "Text") == 0 ? 0 : strcmp(fmt, "String") == 0 ? 1
-             : strcmp(fmt, "Lines") == 0 ? 2 : -1;
+             : strcmp(fmt, "Lines") == 0 ? 2 : strcmp(fmt, "Words") == 0 ? 3
+             : strcmp(fmt, "Table") == 0 ? 4 : strcmp(fmt, "Plaintext") == 0 ? 0 : -1;
     if (kind < 0) return NULL;
     size_t len = 0;
     char* buf = kind == 1 ? files_slurp_raw(path, &len) : files_slurp_text(path, &len);
@@ -436,6 +441,10 @@ Expr* files_import_text(const char* path, const char* fmt) {
         out = expr_new_string(buf);
     } else if (kind == 1) {
         out = expr_new_string(buf);
+    } else if (kind == 3) {
+        out = text_words(buf, len);
+    } else if (kind == 4) {
+        out = text_table(buf, len);
     } else {
         while (len > 0 && buf[len - 1] == '\n') buf[--len] = '\0';
         size_t start = 0;                      /* leading empty lines go too */
@@ -1987,7 +1996,7 @@ static char* home_from_env(void) {
 /* $TemporaryDirectory: TMPDIR (POSIX), else TEMP / TMP (Windows), else the
  * host default.  A trailing separator is dropped, so FileNameJoin[{
  * $TemporaryDirectory, "f"}] never doubles it.  Caller frees. */
-static char* tempdir_from_env(void) {
+char* files_tempdir_from_env(void) {
     const char* names[] = { "TMPDIR", "TEMP", "TMP" };
     const char* t = NULL;
     for (size_t i = 0; i < sizeof names / sizeof names[0] && !(t && *t); i++)
@@ -2125,12 +2134,15 @@ char* mathilda_applications_directory(const char* base) {
     return dir_join(base, "Applications");
 }
 
-char* mathilda_init_file(const char* base) {
+static char* kernel_file(const char* base, const char* name) {
     char* kernel = dir_join(base, "Kernel");
-    char* init = kernel ? dir_join(kernel, "init.m") : NULL;
+    char* path = kernel ? dir_join(kernel, name) : NULL;
     free(kernel);
-    return init;
+    return path;
 }
+
+char* mathilda_init_file(const char* base) { return kernel_file(base, "init.m"); }
+char* mathilda_settings_file(const char* base) { return kernel_file(base, "settings.m"); }
 
 bool mathilda_create_base_tree(const char* base) {
     static const char* const folders[] = { "Applications", "Kernel", "Autoload" };
@@ -2315,7 +2327,7 @@ void files_init(void) {
     }
     symtab_get_def("$HomeDirectory")->attributes |= ATTR_PROTECTED;
 
-    char* tmpdir = tempdir_from_env();
+    char* tmpdir = files_tempdir_from_env();
     if (tmpdir) {
         Expr* tsym = expr_new_symbol("$TemporaryDirectory");
         Expr* tval = expr_new_string(tmpdir);

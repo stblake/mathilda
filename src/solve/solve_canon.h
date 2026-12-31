@@ -63,4 +63,16 @@ Expr* solve_canon_statement(const Expr* stmt, const Expr* vars, bool generic, bo
 bool solve_canon_element_domain(const Expr* stmt, const Expr* vars, const Expr* dom,
                                 Expr** stmt_out, Expr** dom_out, bool* real_filter);
 
+/* The bases b (a List, owned) that must not vanish for `e` to have a value:
+ * every Power[b, r] with a negative rational r, and every Log[b], whose b
+ * mentions a variable of `vars`. */
+Expr* solve_canon_singular_bases(const Expr* e, const Expr* vars);
+
+/* lhs - rhs forgets a pole that both sides share: x + 1/(x - 1) == 1 + 1/(x - 1)
+ * is not solved by x == 1.  `stmt` (an Equal, or a flat List/And) with each
+ * such equation replaced by residual == 0 && b != 0 for every singular base b
+ * the subtraction cancelled, as an And (owned); NULL when no equation loses
+ * one.  `keep_zero` also rewrites an equation whose residual is 0. */
+Expr* solve_canon_keep_poles(const Expr* stmt, const Expr* vars, bool keep_zero);
+
 #endif /* SOLVE_CANON_H */

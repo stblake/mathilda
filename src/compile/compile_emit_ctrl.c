@@ -4,6 +4,7 @@
  * one of its heads (result in *out, valid iff c->ok), -1 if it is one but
  * could not be lowered, 0 if `h` belongs to another category. */
 #include "compile_emit.h"
+#include "compile.h"
 #include "../arithmetic.h"
 #include "../symtab.h"
 #include "../sym_names.h"
@@ -20,6 +21,7 @@
  * last clamped to hi -- each operation in the C code's order, so the same bits;
  * a zero step, a NaN or a count past an int64 fails to the interpreter; the
  * step's sign, read once, picks the clamp.  The list form loads list[[k]].  Returns 0 when neither form applies. */
+static bool loopctl_mentions(const Expr* e);
 static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
     const Expr* sp = A[1];
     if (sp->type != EXPR_FUNCTION || sp->data.function.head->type != EXPR_SYMBOL
@@ -36,6 +38,8 @@ static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
         if (!infer_type(c, a[1], &lt) || !CT_IS_ARRAY(lt) || CT_RANK(lt) != 1) return 0;
         CompileType el = CT_ELEM(lt);
         if (!(el == CT_REAL || el == CT_INT || el == CT_COMPLEX)) return 0;
+        /* no frame here: a Break[] / Continue[] would reach an enclosing loop */
+        if (loopctl_mentions(A[0])) { c->ok = false; return -1; }
         Val av; if (!emit(c, a[1], &av)) return -1;
         int rn = alloc_temp(c), rk = alloc_temp(c), rc = alloc_temp(c), rx = alloc_temp(c);
         ins(c, OP_A_SIZE, (uint32_t)rn, (uint32_t)av.reg, 0, z);
@@ -64,6 +68,7 @@ static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
               && (td == CT_REAL || td == CT_INT))) return 0;
         bool real = tl == CT_REAL || th == CT_REAL || td == CT_REAL;
         if (!real) return 0;                          /* the integer Do below */
+        if (loopctl_mentions(A[0])) { c->ok = false; return -1; }   /* as above */
         int rlo = alloc_temp(c), rhi = alloc_temp(c), rcnt = alloc_temp(c), rk = alloc_temp(c);
         int rc = alloc_temp(c), rx = alloc_temp(c), t1 = alloc_temp(c), t2 = alloc_temp(c);
         int rdi = alloc_temp(c), rad = alloc_temp(c), rpos = alloc_temp(c);
@@ -136,9 +141,175 @@ static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
 
 /* Widen a branch value to the join type -- or, under COMPILE_STRICT_JOIN, bail
  * when the two differ (see compile.h). */
-static void join_coerce(Ctx* c, Val* v, CompileType t) {
+static void join_coerce_e(Ctx* c, Val* v, CompileType t, const Expr* src) {
     if ((c->flags & COMPILE_STRICT_JOIN) && v->type != t) { c->ok = false; return; }
+    /* An exact constant branch (If[x > 0, x, 1/2], Which[..., Pi]) is the
+     * Rational or symbol itself in the interpreter, never its machine value. */
+    if ((c->flags & COMPILE_STRICT_JOIN) && src && compile_exact_nonmachine_value(src)) {
+        c->ok = false; return;
+    }
     coerce(c, v, t);
+}
+static void join_coerce(Ctx* c, Val* v, CompileType t) { join_coerce_e(c, v, t, NULL); }
+
+/* ------------------------------------------------------------------ *
+ *  Whole-array rebinding: u = rhs on an owned array local             *
+ * ------------------------------------------------------------------ *
+ * A time-stepping loop -- Module[{u = u0}, Do[u = u + h (u^2 - u), {n}]; u] --
+ * rebinds a whole array local every step.  Without this lowering the Set bailed
+ * and took the whole body (loop, Module, function) to the interpreter.
+ *
+ * The local's register OWNS its buffer uniquely (the Module lowering copies a
+ * borrowed initialiser with OP_A_COPY and adopts a temporary), which is what
+ * lets u[[i]] = x write in place.  Rebinding keeps that invariant:
+ *
+ *   - the right-hand side is evaluated in full first, reading the OLD u (so
+ *     u = RotateLeft[u] - u sees one consistent value), into a fresh buffer;
+ *   - a fresh temporary is MOVED into the local's register (OP_A_XFER frees the
+ *     old buffer and takes the handle -- no copy);
+ *   - anything else (an argument, another local: v = u) is COPIED (OP_A_COPY),
+ *     so the two names never share a buffer and a later in-place write to one
+ *     cannot show through the other.  An argument is only ever read.
+ *
+ * Types: the right-hand side must have the local's rank and element type.  An
+ * Integer local assigned a Real array (or the reverse, or Complex) is a type
+ * change that the interpreter would make silently, so it refuses -- strict or
+ * not, there is no element-type widening of a buffer here.  A change of LENGTH
+ * is fine: the type records rank and element type, never dims, every consumer
+ * reads the dims at run time, and LICM leaves any loop with array ops alone, so
+ * u = Join[u, {1.}] grows the buffer exactly as the interpreter's u does.
+ *
+ * Presentation: Val.built says whether the interpreter would answer a List
+ * whatever the arguments' spelling.  The scope records it once, at the local's
+ * binding; a rebinding that would flip it refuses rather than misreport.
+ *
+ * Returns 0 when the target is not an owned array local (the caller's scalar
+ * path then decides), 1 on success, -1 after a bail. */
+/* Forget the open (not yet assigned) array locals bound at scope depth >= d. */
+static void open_arr_trim(Ctx* c, int d) {
+    int k = 0;
+    for (int i = 0; i < c->nopen_arr; i++)
+        if (c->open_arr[i].sidx < d) c->open_arr[k++] = c->open_arr[i];
+    c->nopen_arr = k;
+}
+
+static int emit_array_rebind(Ctx* c, const Expr* target, const Expr* rhs, Val* out) {
+    if (target->type != EXPR_SYMBOL) return 0;
+    const char* nm = target->data.symbol.name;
+    int sidx = -1;
+    for (int s = c->nscope - 1; s >= 0; s--) if (c->scope[s].name == nm) { sidx = s; break; }
+    if (sidx < 0) return 0;
+    CompileType vt = c->scope[sidx].type;
+    bool vbuilt = c->scope[sidx].built;
+    int vreg = c->scope[sidx].reg;
+    if (!CT_IS_ARRAY(vt) || ct_retain_op(vt)) return 0;
+    /* an argument array is borrowed: never rebind the caller's handle; and a
+     * rebinding inside a strip-mined body would see tiles, not arrays */
+    if (!reg_is_owned_arr(vreg) || c->vector_mode || c->fusing) { c->ok = false; return -1; }
+    Val rv;
+    if (!emit(c, rhs, &rv)) return -1;
+    int open = -1;                       /* looked up after the RHS: a nested scope compacts the table */
+    for (int i = 0; i < c->nopen_arr; i++)
+        if (c->open_arr[i].sidx == sidx && c->open_arr[i].reg == vreg && c->open_arr[i].name == nm)
+            open = i;
+    if (open >= 0 && rv.type == vt) {
+        /* the first assignment of a local declared without a value fixes its
+         * presentation; every later one must agree */
+        vbuilt = c->scope[sidx].built = rv.built;
+        c->open_arr[open] = c->open_arr[--c->nopen_arr];
+    }
+    if (!CT_IS_ARRAY(rv.type) || ct_retain_op(rv.type) || rv.type != vt || rv.built != vbuilt) {
+        free_if_tmp(c, rv); c->ok = false; return -1;
+    }
+    Slot z; memset(&z, 0, sizeof z);
+    if (rv.reg == vreg) {
+        /* u = u: nothing to do */
+    } else if (rv.tmp && reg_is_owned_arr(rv.reg)) {
+        ins(c, OP_A_XFER, (uint32_t)vreg, (uint32_t)rv.reg, 0, z);   /* move the handle */
+        pop_tmp(c, rv);
+    } else {
+        uint16_t f = (uint16_t)(((unsigned)CT_ELEM(vt) & 3u) << AF_R_SHIFT);
+        ins_f(c, OP_A_COPY, f, (uint32_t)vreg, (uint32_t)rv.reg, 0, z);
+        free_if_tmp(c, rv);
+    }
+    /* Set's value is the right-hand side, which now lives in u's register:
+     * handed out borrowed, like a read of u. */
+    out->reg = vreg; out->tmp = false; out->type = vt; out->built = vbuilt;
+    return c->ok ? 1 : -1;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Break[] / Continue[]                                               *
+ * ------------------------------------------------------------------ *
+ * A Do / While / For owns the Break[] and Continue[] its body reaches through
+ * statement heads only (CompoundExpression, If, Which, Switch, Module, Block,
+ * With); a nested Do / While / For owns its own.  Such a loop pushes a frame,
+ * the two heads emit an OP_JMP recorded in it, and the loop patches them when
+ * its step (Continue) and exit (Break) are known.  Loop control under any
+ * other head -- a Table, a Map, an inlined Function, a real or list iterator
+ * -- would leave that construct mid-way, so the loop is refused (it ran
+ * interpreted before: Do[If[i == 3, Continue[]]; x = x + i, {i, 10^5}] was
+ * ~150x slower than its If rewrite). */
+static bool loopctl_mentions(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count == 0
+        && (hd->data.symbol.name == SYM_Break || hd->data.symbol.name == SYM_Continue)) return true;
+    if (loopctl_mentions(hd)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (loopctl_mentions(e->data.function.args[i])) return true;
+    return false;
+}
+static bool loopctl_scan(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    const Expr* hd = e->data.function.head;
+    if (hd->type != EXPR_SYMBOL) return !loopctl_mentions(e);
+    const char* h = hd->data.symbol.name;
+    size_t na = e->data.function.arg_count;
+    if ((h == SYM_Break || h == SYM_Continue) && na == 0) return true;
+    if (h == SYM_Do || h == SYM_While || h == SYM_For) return true;   /* their own */
+    if (h == SYM_CompoundExpression || h == SYM_If || h == SYM_Which || h == SYM_Switch
+        || h == SYM_Module || h == SYM_Block || h == SYM_With) {
+        for (size_t i = 0; i < na; i++)
+            if (!loopctl_scan(e->data.function.args[i])) return false;
+        return true;
+    }
+    return !loopctl_mentions(e);
+}
+/* Open a frame for the loop whose body is `body`; false (c->ok cleared) when
+ * the body's loop control is not this loop's to lower. */
+static bool loopctl_push(Ctx* c, const Expr* body) {
+    if (!loopctl_scan(body) || c->nloopf >= CTX_MAX_LOOPF) { c->ok = false; return false; }
+    int k = c->nloopf++;
+    c->loopf[k].nbrk = c->loopf[k].ncnt = 0;
+    c->loopf[k].nslot = c->nslot;
+    c->loopf[k].inlining = c->inlining;
+    c->loopf[k].fusing = c->fusing;
+    c->loopf[k].ctl_ok = true;
+    return true;
+}
+/* Close the innermost frame: Continue[] goes to `cont`, Break[] to `brk`. */
+static void loopctl_pop(Ctx* c, size_t cont, size_t brk) {
+    if (c->nloopf <= 0) return;
+    int k = --c->nloopf;
+    if (!c->ok) return;
+    for (int i = 0; i < c->loopf[k].nbrk; i++) c->code[c->loopf[k].brk[i]].b = (uint32_t)brk;
+    for (int i = 0; i < c->loopf[k].ncnt; i++) c->code[c->loopf[k].cnt[i]].b = (uint32_t)cont;
+}
+/* Break[] / Continue[] inside the innermost frame: a jump, patched later. */
+static int emit_loopctl(Ctx* c, bool is_break, Val* out) {
+    if (c->nloopf <= 0) { c->ok = false; return -1; }
+    int k = c->nloopf - 1;
+    if (!c->loopf[k].ctl_ok || c->loopf[k].nslot != c->nslot || c->loopf[k].inlining != c->inlining
+        || c->loopf[k].fusing != c->fusing || c->vector_mode) { c->ok = false; return -1; }
+    int* nj = is_break ? &c->loopf[k].nbrk : &c->loopf[k].ncnt;
+    if (*nj >= CTX_MAX_LOOPJ) { c->ok = false; return -1; }
+    (is_break ? c->loopf[k].brk : c->loopf[k].cnt)[(*nj)++] = c->n;
+    Slot z; memset(&z, 0, sizeof z);
+    ins(c, OP_JMP, 0, 0, 0, z);
+    Slot s0; memset(&s0, 0, sizeof s0);
+    *out = emit_const(c, s0, CT_INT);                  /* never reached: a statement */
+    return c->ok ? 1 : -1;
 }
 
 /* ------------------------------------------------------------------ *
@@ -269,7 +440,7 @@ static bool emit_ladder(Ctx* c, int rr, CompileType rt, const Rung* rungs,
         if (rungs[i].value == NULL) { Slot k = { 0 }; v = emit_const(c, k, CT_INT); }  /* default 0 */
         else if (!emit(c, rungs[i].value, &v)) return false;
         if (CT_NOT_SCALAR(v.type)) { c->ok = false; return false; }
-        join_coerce(c, &v, rt);
+        join_coerce_e(c, &v, rt, rungs[i].value);
         ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)v.reg, 0, z);
         free_if_tmp(c, v);
         if (!is_default) {
@@ -285,6 +456,8 @@ static bool emit_ladder(Ctx* c, int rr, CompileType rt, const Rung* rungs,
 }
 
 int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out) {
+    if (na == 0 && (strcmp(h, "Break") == 0 || strcmp(h, "Continue") == 0))
+        return emit_loopctl(c, h[0] == 'B', out);
     (void)e;
     /*
      * If[cond, then] -- no else branch. A STATEMENT, not a value: the
@@ -339,7 +512,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         int rr = -1;
         if (na == 3) {
             if (CT_NOT_SCALAR(bv.type)) { c->ok = false; return -1; }
-            join_coerce(c, &bv, rt);
+            join_coerce_e(c, &bv, rt, A[0]);
             rr = alloc_temp(c);
             ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)bv.reg, 0, z);
             free_if_tmp(c, bv);
@@ -350,7 +523,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (na == 3) {
             Val fv; if (!emit(c, A[2], &fv)) return -1;
             if (CT_NOT_SCALAR(fv.type)) { c->ok = false; return -1; }
-            join_coerce(c, &fv, rt);
+            join_coerce_e(c, &fv, rt, A[2]);
             ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)fv.reg, 0, z);
             free_if_tmp(c, fv);
             out->reg = rr; out->tmp = true; out->type = rt;
@@ -383,14 +556,14 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         free_if_tmp(c, cond);
         Val th; if (!emit(c, A[1], &th)) return -1;
         if (CT_NOT_SCALAR(th.type)) { c->ok = false; return -1; }
-        join_coerce(c, &th, rt);
+        join_coerce_e(c, &th, rt, A[1]);
         ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)th.reg, 0, z);
         free_if_tmp(c, th);
         size_t jmp = c->n; ins(c, OP_JMP, 0, 0, 0, z);
         if (c->ok) c->code[jz].b = (uint32_t)c->n;   /* else label */
         Val el; if (!emit(c, A[2], &el)) return -1;
         if (CT_NOT_SCALAR(el.type)) { c->ok = false; return -1; }
-        join_coerce(c, &el, rt);
+        join_coerce_e(c, &el, rt, A[2]);
         ins(c, OP_MOVE, (uint32_t)rr, (uint32_t)el.reg, 0, z);
         free_if_tmp(c, el);
         if (c->ok) c->code[jmp].b = (uint32_t)c->n;   /* end label */
@@ -427,6 +600,8 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         /* Named iterator required — see the matching note in infer_type. */
         if (!loop_spec_parse(A[1], &s) || !s.var || !loop_spec_int_bounds(c, &s)
             || c->nscope >= CTX_MAX_SCOPE) { c->ok = false; return -1; }  /* integer iteration only */
+        /* the interpreter keeps its own count; a body assigning i cannot run on it */
+        if (compile_assigns_symbol(A[0], s.var)) { c->ok = false; return -1; }
         /* body type with i bound as INT */
         c->scope[c->nscope].name = s.var; c->scope[c->nscope].reg = 0;
         c->scope[c->nscope].type = CT_INT; c->nscope++;
@@ -529,6 +704,8 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
          * scalar register in one run is what makes the single temp_top reset at
          * the end correct whatever mix of kinds the locals are. */
         int arr_entry = c->arr_top, arr_regs[16], narr = 0;
+        int scope_entry = c->nscope;
+        open_arr_trim(c, scope_entry);   /* drop any left by a rolled-back lowering */
         CompileType utypes[64];
         bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && (strcmp(h, "Module") == 0 || strcmp(h, "Block") == 0);
         if (infer_locals && (nl > 64 || !module_uninit_local_types(c, L, A[1], utypes))) {
@@ -615,6 +792,25 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                     continue;
                 }
                 vt = iv.type; ins(c, OP_MOVE, (uint32_t)reg, (uint32_t)iv.reg, 0, z); free_if_tmp(c, iv);
+            } else if (infer_locals && CT_IS_ARRAY(utypes[i])) {
+                /* An array local declared without a value: a register in the
+                 * array bank, NULL until its first assignment (definite
+                 * assignment, compile_locals.c, guarantees no read comes
+                 * first); its presentation is fixed by that assignment. */
+                if (narr >= (int)(sizeof arr_regs / sizeof arr_regs[0])
+                    || c->nopen_arr >= (int)(sizeof c->open_arr / sizeof c->open_arr[0])) {
+                    c->nscope -= pushed; c->ok = false; return -1;
+                }
+                int areg = alloc_arr(c);
+                arr_regs[narr++] = areg;
+                c->open_arr[c->nopen_arr].sidx = c->nscope;
+                c->open_arr[c->nopen_arr].reg = areg;
+                c->open_arr[c->nopen_arr].name = vname;
+                c->nopen_arr++;
+                c->scope[c->nscope].name = vname; c->scope[c->nscope].reg = areg;
+                c->scope[c->nscope].type = utypes[i]; c->scope[c->nscope].built = false;
+                c->nscope++; pushed++;
+                continue;
             } else if (infer_locals) {
                 vt = utypes[i];
                 Slot s; memset(&s, 0, sizeof s);
@@ -626,6 +822,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         }
         Val body; if (!emit(c, A[1], &body)) { c->nscope -= pushed; return -1; }
         c->nscope -= pushed;
+        open_arr_trim(c, scope_entry);
 
         if (ct_is_scope_local(body.type)) {   /* array, list or PVector (not an Association) */
             /* The result has to outlive the frees below, so every array local
@@ -739,16 +936,22 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                     if ((c->flags & COMPILE_STRICT_JOIN) && val.type != elem && !CT_NOT_SCALAR(val.type)) {
                         c->ok = false; return -1;
                     }
-                } else {                                 /* AddTo / SubtractFrom / TimesBy */
+                } else {                                 /* AddTo / SubtractFrom / TimesBy / DivideBy */
+                    /* DivideBy on an Integer element makes a Rational (v[[i]] /= 2
+                     * on Range[n] is {1/2, 1, ...}), which no machine buffer holds. */
+                    if (elem == CT_INT && kind != 1 && kind != 2 && kind != 3) { c->ok = false; return -1; }
                     int rold = alloc_temp(c);
                     ins(c,a_load_op(elem),
                         (uint32_t)rold, (uint32_t)arr.reg, (uint32_t)ridx, z);
                     Val cur = { rold, true, elem, false }, rhs;
                     if (!emit(c, A[1], &rhs)) return -1;
                     coerce(c, &rhs, elem);
-                    uint16_t op = kind == 1 ? (elem == CT_COMPLEX ? OP_ADD_C : OP_ADD_R)
-                                : kind == 2 ? (elem == CT_COMPLEX ? OP_SUB_C : OP_SUB_R)
-                                : kind == 3 ? (elem == CT_COMPLEX ? OP_MUL_C : OP_MUL_R)
+                    /* The element type picks the opcode: an int64 buffer needs the
+                     * checked integer ops (overflow declines to the interpreter's
+                     * BigInt); the real ops would add the bit patterns as doubles. */
+                    uint16_t op = kind == 1 ? (elem == CT_INT ? OP_ADD_I : elem == CT_COMPLEX ? OP_ADD_C : OP_ADD_R)
+                                : kind == 2 ? (elem == CT_INT ? OP_SUB_I : elem == CT_COMPLEX ? OP_SUB_C : OP_SUB_R)
+                                : kind == 3 ? (elem == CT_INT ? OP_MUL_I : elem == CT_COMPLEX ? OP_MUL_C : OP_MUL_R)
                                             : (elem == CT_COMPLEX ? OP_DIV_C : OP_DIV_R);
                     val = binop(c, op, cur, rhs, elem);
                 }
@@ -859,6 +1062,12 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             if (pr != 0) return pr;
         }
 
+        /* u = rhs on an owned machine-array local: whole-array rebinding. */
+        if (kind == 0 && na == 2) {
+            int ar = emit_array_rebind(c, A[0], A[1], out);
+            if (ar != 0) return ar;
+        }
+
         if (kind >= 0) {
             size_t want = IC_UNARY(kind) ? 1 : 2;
             if (na != want || A[0]->type != EXPR_SYMBOL) { c->ok = false; return -1; }
@@ -900,6 +1109,9 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
      * one implementation of the loop and makes the multi-iterator form correct
      * by the same argument as the single one. */
     if (strcmp(h, "Do") == 0 && na > 2) {
+        /* The nested form would let Break[] leave only the innermost level;
+         * the interpreter's leaves the whole Do. */
+        if (loopctl_mentions(A[0])) { c->ok = false; return -1; }
         Expr** ia = malloc((na - 1) * sizeof(Expr*));
         if (!ia) { c->ok = false; return -1; }
         ia[0] = expr_copy((Expr*)A[0]);
@@ -926,6 +1138,10 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         LoopSpec s;
         if (!loop_spec_parse(A[1], &s) || !loop_spec_int_bounds(c, &s)
             || c->nscope >= CTX_MAX_SCOPE) { c->ok = false; return -1; }
+        /* Do keeps its own count and rebinds i each step: a body that assigns
+         * i (Do[If[i > 3, i = 0], {i, 100}]) would rewind the counter register
+         * and never end, so it stays in the interpreter. */
+        if (s.var && compile_assigns_symbol(A[0], s.var)) { c->ok = false; return -1; }
         Slot z = { 0 };
         int rhi = alloc_temp(c), ri = alloc_temp(c);
         if (!emit_loop_bound(c, s.lo, ri)) return -1;
@@ -960,9 +1176,12 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             ins(c, OP_CONST, (uint32_t)rc, 0, 0, one);
             ins_f(c, OP_ADD_I, IF_FORCECHK, (uint32_t)rend, (uint32_t)rhi, (uint32_t)rc, z);
             size_t Lb = c->n;
-            Val bod; if (!emit(c, A[0], &bod)) { c->nscope -= pushed; return -1; }
+            if (!loopctl_push(c, A[0])) { c->nscope -= pushed; return -1; }
+            Val bod; if (!emit(c, A[0], &bod)) { loopctl_pop(c, 0, 0); c->nscope -= pushed; return -1; }
             free_if_tmp(c, bod);
+            size_t Lstep = c->n;                     /* Continue[]: the step */
             ins(c, OP_LOOP, (uint32_t)ri, (uint32_t)rend, (uint32_t)Lb, one);
+            loopctl_pop(c, Lstep, c->n);             /* Break[]: past the loop */
             if (c->ok) c->code[jz].b = (uint32_t)c->n;
             c->temp_top -= 2;                                /* rc, rend */
         } else {
@@ -970,13 +1189,16 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             int rc = alloc_temp(c);
             ins(c, s.di > 0 ? OP_LE_I : OP_GE_I, (uint32_t)rc, (uint32_t)ri, (uint32_t)rhi, z);
             size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)rc, 0, z); c->temp_top--;
-            Val bod; if (!emit(c, A[0], &bod)) { c->nscope -= pushed; return -1; }
+            if (!loopctl_push(c, A[0])) { c->nscope -= pushed; return -1; }
+            Val bod; if (!emit(c, A[0], &bod)) { loopctl_pop(c, 0, 0); c->nscope -= pushed; return -1; }
             free_if_tmp(c, bod);
             /* Force-check the counter step: in wrap mode i += di at the int64
              * edge would wrap and the `i <= hi` test never fails -> non-
              * terminating loop. Bail to the interpreter instead (IF_FORCECHK). */
+            size_t Lstep = c->n;
             Slot step; step.i = s.di; ins_f(c, OP_INC_I, IF_FORCECHK, (uint32_t)ri, 0, 0, step);
             ins(c, OP_JMP, 0, 0, (uint32_t)Lp, z);
+            loopctl_pop(c, Lstep, c->n);
             if (c->ok) c->code[jz].b = (uint32_t)c->n;
         }
         c->nscope -= pushed; c->temp_top -= 2;
@@ -988,14 +1210,30 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
     if ((strcmp(h, "While") == 0 && na == 2) || (strcmp(h, "For") == 0 && na == 4)) {
         bool isfor = h[0] == 'F';
         Slot z = { 0 };
+        /* loop control in the start, test or step is not the loop's */
+        if (loopctl_mentions(A[0]) || (isfor && (loopctl_mentions(A[1]) || loopctl_mentions(A[2])))) {
+            c->ok = false; return -1;
+        }
         if (isfor) { Val s; if (!emit(c, A[0], &s)) return -1; free_if_tmp(c, s); }
-        size_t Lp = c->n;
-        Val t; if (!emit(c, isfor ? A[1] : A[0], &t)) return -1;
+        /* Rotated (B2b): the test is emitted twice, once as the entry guard
+         * and once at the bottom, where a true result branches back to the
+         * body (OP_JNZ) -- one jump per iteration instead of a JZ and a JMP.
+         * The test still runs exactly once per iteration, as the interpreter
+         * evaluates it; lowering it twice is only code. */
+        const Expr* test = isfor ? A[1] : A[0];
+        Val t; if (!emit(c, test, &t)) return -1;
         if (t.type != CT_BOOL) { c->ok = false; return -1; }
         size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)t.reg, 0, z); free_if_tmp(c, t);
-        Val bod; if (!emit(c, isfor ? A[3] : A[1], &bod)) return -1; free_if_tmp(c, bod);
-        if (isfor) { Val ic; if (!emit(c, A[2], &ic)) return -1; free_if_tmp(c, ic); }
-        ins(c, OP_JMP, 0, 0, (uint32_t)Lp, z);
+        size_t Lb = c->n;
+        if (!loopctl_push(c, isfor ? A[3] : A[1])) return -1;
+        Val bod; if (!emit(c, isfor ? A[3] : A[1], &bod)) { loopctl_pop(c, 0, 0); return -1; }
+        free_if_tmp(c, bod);
+        size_t Lstep = c->n;                          /* Continue[]: For's step, While's test */
+        if (isfor) { Val ic; if (!emit(c, A[2], &ic)) { loopctl_pop(c, 0, 0); return -1; } free_if_tmp(c, ic); }
+        Val t2; if (!emit(c, test, &t2)) { loopctl_pop(c, 0, 0); return -1; }
+        if (t2.type != CT_BOOL) { loopctl_pop(c, 0, 0); c->ok = false; return -1; }
+        ins(c, OP_JNZ, 0, (uint32_t)t2.reg, (uint32_t)Lb, z); free_if_tmp(c, t2);
+        loopctl_pop(c, Lstep, c->n);
         if (c->ok) c->code[jz].b = (uint32_t)c->n;
         int r0 = alloc_temp(c); Slot s0; s0.i = 0; ins(c, OP_CONST, (uint32_t)r0, 0, 0, s0);
         out->reg = r0; out->tmp = true; out->type = CT_INT; return c->ok ? 1 : -1;

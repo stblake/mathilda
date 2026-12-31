@@ -1728,6 +1728,31 @@ static void test_campaign_step8_dependent_logs(void) {
                    " Head[F] === Integrate || PossibleZeroQ[D[F, u] - f]]]", "True", 0);
 }
 
+/* An eliminated logarithm holds on one region only (Log[E^x] = x for
+ * |Im x| < Pi): the answer must differentiate to the integrand on the others
+ * too.  Integrate gave 0 for (Log[E^x] - x) E^x^2 and E^x^2/2 for
+ * E^x^2 Log[E^x]. */
+static void test_dependent_log_every_region(void) {
+    static const char* f[] = {
+        "(Log[E^x] - x) E^x^2", "E^x^2 Log[E^x]", "(Log[E^x] - x)/x", "Log[E^x] Sin[x]",
+        "Log[E^(2 x)]/x", "Log[E^x] Log[x]", "(Log[E^(I x)] - I x) E^x^2",
+        "Log[E^x] Log[E^(I x)]/x", "Log[E^x] Log[x^2]" };
+    for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)
+        for (int m = 0; m < 2; m++) {
+            char buf[700];
+            snprintf(buf, sizeof buf,
+                "With[{f = %s}, With[{F = Quiet[Integrate[f, x%s]]}, FreeQ[F, Integrate] &&"
+                " Max[Table[Abs[N[D[F, x] - f /. x -> p]], {p, {1/3, 5, 1/3 + 7 I, 7/3 - 4 I, -5/4 + 9 I/2}}]] < 10^-8]]",
+                f[i], m ? ", Method -> \"RischTranscendental\"" : "");
+            assert_eval_eq(buf, "True", 0);
+        }
+    assert_eval_eq("Integrate[(Log[E^x] - x)/x, x]", "(-x + Log[E^x]) Log[x]", 0);
+    /* singular where Log[E^x] = x (1/(x (x + K)) at K = 0), or right on one
+     * region only: no answer rather than that one */
+    assert_eval_eq("Head[Quiet[Integrate[1/(x Log[E^x]), x]]]", "Integrate", 0);
+    assert_eval_eq("Head[Quiet[Integrate[Log[Log[E^x]]/x, x]]]", "Integrate", 0);
+}
+
 /* C completeness campaign, step 3a: the parametric Risch DE
  * D y + f y = g0 + Sum c_i g_i, solved for y and the constants together
  * (Risch`ParametricRischDE).  Right-hand-side exits drop their term and the
@@ -2221,6 +2246,7 @@ void test_integrate_risch_transcendental(void) {
     TEST(test_campaign_step7_algconst);
     TEST(test_campaign_step2_complex_arctan);
     TEST(test_campaign_step8_dependent_logs);
+    TEST(test_dependent_log_every_region);
     TEST(test_campaign_step3a_param_rde);
     TEST(test_campaign_step3b_prim_top);
     TEST(test_campaign_step3c_monomial);
