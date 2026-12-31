@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include "notation.h"
 #include "settings.h"
 #include "pvec_ops.h"
 #include "core.h"
@@ -1019,6 +1020,7 @@ void core_init(void) {
     symtab_add_builtin("FullForm", builtin_fullform);
     symtab_add_builtin("InputForm", builtin_inputform);
     symtab_add_builtin("TeXForm", builtin_texform);
+    notation_init();
     symtab_add_builtin("MakeBoxes", builtin_makeboxes);
     symtab_add_builtin("ToBoxes", builtin_toboxes);
     symtab_add_builtin("MakeExpression", builtin_makeexpression);
@@ -6713,7 +6715,9 @@ Expr* builtin_syntaxq(Expr* res) {
         }
     }
     int prev_quiet = parse_set_quiet(1);     /* a question, not an error */
+    int reading = notation_set_reading(1);   /* read as ToExpression reads */
     Expr* stmts = parse_statement_sequence(a0->data.string, 1, NULL);
+    notation_set_reading(reading);
     parse_set_quiet(prev_quiet);
     if (!stmts) return expr_new_symbol(SYM_False);
     expr_free(stmts);
@@ -6752,7 +6756,9 @@ Expr* builtin_toexpression(Expr* res) {
             box_form = form;
     } else if (argc == 1 && lb_is_box(input)) box_form = SYM_StandardForm;
     if (box_form) {
+        int reading = notation_set_reading(1);
         Expr* e = lb_read_boxes(input, box_form, true);
+        notation_set_reading(reading);
         if (e) return argc == 3
             ? expr_new_function(expr_copy(res->data.function.args[2]), &e, 1) : e;
         if (lb_is_box(input)) {
@@ -6811,8 +6817,13 @@ Expr* builtin_toexpression(Expr* res) {
     if (argc < 3) {
         ToExprEval st = { expr_new_symbol(SYM_Null) };
         int prev_q = parse_set_quiet(1);
+        /* ToExpression is a user-facing reader: it honours Notation while
+         * reading (parse_statement_each switches it off around each
+         * statement's evaluation). */
+        int reading = notation_set_reading(1);
         int rc = parse_statement_each(input->data.string, line_statements, &err_pos,
                                       toexpr_eval_one, &st);
+        notation_set_reading(reading);
         parse_set_quiet(prev_q);
         if (rc == 0) {
             expr_free(st.last);
@@ -6825,8 +6836,10 @@ Expr* builtin_toexpression(Expr* res) {
     }
 
     int prev_quiet = parse_set_quiet(1);     /* ToExpression::sntx reports it */
+    int reading = notation_set_reading(1);
     Expr* stmts = parse_statement_sequence(input->data.string, line_statements,
                                            &err_pos);
+    notation_set_reading(reading);
     parse_set_quiet(prev_quiet);
     if (stmts) parse_materialize_user_symbols(stmts);
     if (!stmts) {

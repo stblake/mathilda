@@ -32,6 +32,7 @@
 #include "ds_ops.h"
 #include "pvec.h"
 #include "print_latex.h"
+#include "notation.h"
 #include "boxes.h"
 #include "linkedlist.h"
 #include "print.h"          /* expr_to_string, for fallback */
@@ -1109,6 +1110,57 @@ static Expr* user_rule_boxes(LBuf* b, const Expr* e, int ctx_prec, int slot) {
                               (BoxContext)slot);
 }
 
+static void render_notation(LBuf* b, const NotationRule* rule, const Expr* e, int ctx_prec) {
+    Expr** a = e->data.function.args;
+    if (rule->kind == NOTATION_ANGLE || rule->kind == NOTATION_PAREN) {
+        bool angle = rule->kind == NOTATION_ANGLE;
+        lb_cat(b,angle ? "\\left\\langle " : "\\left(");
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            if (i) lb_cat(b,",");
+            to_latex_prec(b,a[i],0);
+        }
+        lb_cat(b,angle ? "\\right\\rangle" : "\\right)");
+        return;
+    }
+    size_t n = e->data.function.arg_count;
+    if (rule->kind == NOTATION_COORDINATE) {     /* a declared atom: its spelling */
+        render_box_token(b,rule->token);
+        return;
+    }
+    /* notation_writer admits a one-argument superscript and prefix and a
+     * two-argument infix/neighbour; any other shape is not this notation's. */
+    bool prefix = rule->kind == NOTATION_PREFIX;
+    bool script = rule->kind == NOTATION_SUPERSCRIPT;
+    if (n < 1 || (!prefix && !script && n < 2)) return;
+    /* The operands' rendering may run user formatting that removes this
+     * declaration, freeing `rule`: read the token first and keep the
+     * declaration tree (which owns the token's text) alive, as print.c does. */
+    const char* token = rule->token;
+    Expr* hold = expr_copy(rule->declaration);
+    int p = prefix ? PREC_MUL + 1 : script ? PREC_POW : rule->precedence > 3500 ? PREC_MUL : PREC_ADD;
+    if (ctx_prec > p) lb_cat(b,"\\left(");
+    if (prefix) {
+        lb_cat(b,"\\nabla ");
+        if (!strcmp(token,"∇·")) lb_cat(b,"\\cdot ");
+        else if (!strcmp(token,"∇×")) lb_cat(b,"\\times ");
+        else if (!strcmp(token,"∇²")) lb_cat(b,"^{2}");
+        to_latex_prec(b,a[0],p);
+    } else if (script) {
+        to_latex_prec(b,a[0],p + 1);
+        lb_cat(b,"^{");
+        render_box_token(b,token);
+        lb_cat(b,"}");
+    } else {
+        to_latex_prec(b,a[0],p);
+        lb_cat(b,"\\mathbin{");
+        render_box_token(b,token);
+        lb_cat(b,"}");
+        to_latex_prec(b,a[1],p+1);
+    }
+    if (ctx_prec > p) lb_cat(b,"\\right)");
+    expr_free(hold);
+}
+
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     if (!b->s || !e) return;
 
@@ -1187,6 +1239,11 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     }
 
     if (e->type != EXPR_FUNCTION) return;
+
+    if (notation_rules) {
+        const NotationRule* rule = notation_writer(e);
+        if (rule) { render_notation(b,rule,e,ctx_prec); return; }
+    }
 
     const Expr* head = e->data.function.head;
     size_t argc = e->data.function.arg_count;

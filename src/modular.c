@@ -1,3 +1,4 @@
+#include "notation.h"
 #include "modular.h"
 #include "symtab.h"
 #include "eval.h"
@@ -1272,6 +1273,7 @@ typedef struct BlockSavedVar {
 } BlockSavedVar;
 
 typedef struct BlockFrame {
+    NotationRule* notation;
     BlockSavedVar*     saved;
     size_t             count;
     struct BlockFrame* next;
@@ -1331,6 +1333,7 @@ static void blk_free_rules_now(Rule* r) {
 /* Put every saved symbol back and release the frame. Idempotent per frame:
  * only ever called once, either by builtin_block or by the unwind drain. */
 static void blk_restore_frame(BlockFrame* f) {
+    if (f->notation || notation_rules) notation_restore(f->notation);
     /* Newest slot first: a frame that saved one symbol twice (a caller of
      * mth_block_enter that does not reject duplicates) holds, in the later
      * slot, the value the earlier slot's initializer installed; restoring in
@@ -1578,7 +1581,8 @@ void mth_block_depth_unwind(int depth) {
  * mth_block_leave pops it. Specs of any other shape are skipped. */
 void* mth_block_enter(Expr* const* specs, size_t n) {
     BlockFrame* frame = malloc(sizeof(BlockFrame));
-    frame->saved = calloc(n ? n : 1, sizeof(BlockSavedVar));
+    frame->notation = notation_rules ? notation_save() : NULL;
+    frame->saved = n ? calloc(n, sizeof(BlockSavedVar)) : NULL;
     frame->count = n;
     frame->thrown = NULL;
     frame->next  = block_stack;

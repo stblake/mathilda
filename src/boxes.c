@@ -1,5 +1,6 @@
 /* Box trees are ordinary expressions. Walk borrowed source nodes and return
  * owned trees. MakeBoxes always walks held input. */
+#include "notation.h"
 #include "boxes.h"
 #include "eval.h"
 #include "attr.h"
@@ -1924,6 +1925,8 @@ static Expr* number_form(Layout* l, Expr* form) {
     return BOX(SYM_TagBox,walk(&inner,args[0],NULL),tag);
 }
 
+static Expr* with_original(Expr*, Expr*, bool, const char*);
+
 static Expr* function_box(Layout* l, Expr* e, int prec) {
     /* An outer hold must not turn formatting into an evaluation of a
      * nested Interpretation display. Leave ordinary layout rules alone. */
@@ -1969,8 +1972,13 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
     }
     if (n && h[0] >= 'A' && h[0] <= 'Z') {
         Expr* layout = NULL;
-        if (n >= 2 && (h == SYM_Integrate || h == SYM_Sum || h == SYM_Product))
-            layout = iterator_boxes(l,h,a,n);
+        if (n >= 2 && (h == SYM_Integrate || h == SYM_Sum || h == SYM_Product)) {
+            Expr* ranged = (call_head_attributes(e) & ATTR_BOOK_RANGES)
+                ? notation_ranges(e,h,true) : NULL;
+            layout = iterator_boxes(l,h,ranged ? ranged->data.function.args : a,n);
+            if (ranged && layout) layout = with_original(layout,e,l->traditional,"MakeBoxes");
+            expr_free(ranged);
+        }
         else if ((n == 2 || n == 3) && h == SYM_Limit)
             layout = limit_boxes(l,a,n);
         else if (h == SYM_D || h == SYM_Dt) layout = differentiation(l,h,a,n);
@@ -2013,6 +2021,18 @@ static Expr* function_box(Layout* l, Expr* e, int prec) {
             if (!strcmp(names[i].head,h+3) && strcmp(h+3,"Exp") && strcmp(h+3,"Log"))
                 return ROW(BOX(SYM_SuperscriptBox,text(names[i].name),ROW(text("-"),text("1"))),
                            text("("),n == 1 ? walk(l,a[0],0) : commas(l,a,n),text(")"));
+    }
+    if (h == SYM_List && n && notation_rules && notation_grid_output()) {
+        /* A list of matrices still has an outer list. Flat and ragged
+         * input retain their ordinary delimiters. */
+        bool matrix = true;
+        for (size_t i = 0; i < n && matrix; i++) {
+            if (!head_is(a[i],SYM_List)) { matrix = false; break; }
+            for (size_t j = 0; j < a[i]->data.function.arg_count; j++)
+                if (head_is(a[i]->data.function.args[j],SYM_List)) { matrix = false; break; }
+        }
+        Expr* rows = matrix ? grid_cells(l,a,n,RECTANGLE,false) : NULL;
+        if (rows) return ROW(text("["),BOX(SYM_GridBox,rows),text("]"));
     }
     if (h == SYM_List && l->traditional) {
         Expr* grid = matrix(l,a,n,false,false,MATRIX_OUTER,NULL);
@@ -2345,6 +2365,27 @@ static Expr* walk(Layout* l, Expr* e, const Parent* parent) {
     MTH_STACK_CHECK();
     Expr* custom = user_boxes(l,e,parent);
     if (custom) return custom;
+    const NotationRule* notation = notation_rules ? notation_writer(e) : NULL;
+    if (notation && notation->kind == NOTATION_COORDINATE)
+        return expr_copy(notation->visual);
+    if (notation) {
+        Expr** a = e->data.function.args;
+        const char* h = notation->head;
+        int p = notation->precedence;
+        Expr* token = text(notation->token);
+        Expr* result;
+        if (notation->kind == NOTATION_PREFIX) {
+            result = ROW(token,operand(l,a[0],h,p,1));
+        } else if (notation->kind == NOTATION_SUPERSCRIPT) {
+            result = BOX(SYM_SuperscriptBox,operand(l,a[0],h,p+1,0),token);
+        } else if (notation->kind == NOTATION_INFIX || notation->kind == NOTATION_NEIGHBOUR) {
+            result = ROW(operand(l,a[0],h,p,0),token,operand(l,a[1],h,p+1,1));
+        } else {
+            return delimit(l,token,a,e->data.function.arg_count,
+                           text(notation->kind == NOTATION_ANGLE ? ">" : ")"));
+        }
+        return parent && parent->precedence > p ? group(result) : result;
+    }
     int prec = box_precedence(e);
     Expr* b = e->type == EXPR_FUNCTION ? function_box(l,e,prec) :
               l->numbers ? number_box(e,l->numbers) : atom(e);
@@ -2609,13 +2650,18 @@ Expr* builtin_makeexpression(Expr* call) {
                 (head_is(layout,SYM_RowBox) && layout->data.function.arg_count == 1 &&
                  list_size(layout->data.function.args[0],5) &&
                  head_is(layout->data.function.args[0]->data.function.args[2],SYM_GridBox))) {
+                int reading = notation_set_reading(1);
                 Expr* base = lb_read_boxes(pair[0],form,false);
+                notation_set_reading(reading);
                 if (base) return BOX(SYM_ErrorBox,BOX(SYM_OverscriptBox,base,expr_copy(pair[1])));
             }
         }
     }
+    /* MakeExpression is a user-facing reader: it honours Notation. */
+    int reading = notation_set_reading(1);
     Expr* diagnostic = NULL;
     Expr* result = lb_read_boxes_checked(a[0],form,false,&diagnostic);
+    notation_set_reading(reading);
     if (!result) return BOX(SYM_ErrorBox,diagnostic);
     return BOX(SYM_HoldComplete, result);
 }

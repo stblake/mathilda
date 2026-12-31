@@ -2,11 +2,37 @@
 #include "core.h"
 #include "boxes.h"
 #include "eval.h"
+#include "modular.h"
 #include "expr.h"
 #include "parse.h"
 #include "print.h"
 #include "print_latex.h"
 #include "symtab.h"
+#include "notation.h"
+
+/* This suite's inputs are TYPED input: Notation declarations are honoured only
+ * by user-facing readers (the REPL, -file, the pipe, ToExpression,
+ * MakeExpression), so the suite reads each input the way the REPL does --
+ * notation on for the parse alone, off while what it read is evaluated. */
+static Expr* typed_parse(const char* s) {
+    int reading = notation_set_reading(1);
+    Expr* e = parse_expression(s);
+    notation_set_reading(reading);
+    return e;
+}
+static Expr* typed_next(const char** s) {
+    int reading = notation_set_reading(1);
+    Expr* e = parse_next_expression(s);
+    notation_set_reading(reading);
+    return e;
+}
+static Expr* typed_sequence(const char* s, int line_statements, const char** err) {
+    int reading = notation_set_reading(1);
+    Expr* e = parse_statement_sequence(s, line_statements, err);
+    notation_set_reading(reading);
+    return e;
+}
+#define TEST_PARSE typed_parse
 #include "test_utils.h"
 
 static void layout(void) {
@@ -401,7 +427,7 @@ static void numeric_display(void) {
 }
 
 static void assert_screen(const char* source, const char* expected) {
-    Expr* e = parse_expression(source);
+    Expr* e = typed_parse(source);
     ASSERT(e != NULL);
     char* tex = expr_to_latex(e);
     ASSERT_STR_EQ(expected,tex);
@@ -955,9 +981,368 @@ static void rule_priority(void) {
                    "{ToBoxes[step[step[2]]],hits}","{\"2\", 2}",0);
 }
 
+static void coordinate_notation(void) {
+    const char* declare = "Notation[RowBox[{\"k\",\"z\"}] ⟺ co[z],\"kz\"]";
+    const char* remove = "RemoveNotation[RowBox[{\"k\",\"z\"}] ⟺ co[z],\"kz\"]";
+    const char* fraction = "Notation[FractionBox[\"k\",RowBox[{\"k\",\"z\"}]] ⟺ base[z],\"k/kz\"]";
+    assert_eval_eq("Quiet[Notation[RowBox[{\"k\",\"z\"}] ⟺ co[x],\"kz\"]]","$Failed",0);
+    assert_eval_eq("Quiet[Notation[RowBox[{\"k\",\"z\"}] ⟺ co[z],\"kq\"]]","$Failed",0);
+    assert_eval_eq(declare,"Null",0);
+    assert_eval_eq("HoldComplete[kz,kz1,Foo`kz]","HoldComplete[co[z], kz1, Foo`kz]",1);
+    assert_eval_eq("Block[{},RemoveNotation[RowBox[{\"k\",\"z\"}] ⟺ co[z],\"kz\"];"
+                   "ToExpression[\"kz\",InputForm,HoldComplete]]","HoldComplete[kz]",1);
+    assert_eval_eq("MakeExpression[ToBoxes[kz]]","HoldComplete[co[z]]",1);
+    assert_eval_eq(fraction,"Null",0);
+    assert_eval_eq("HoldComplete[k/kz,k / kz]","HoldComplete[base[z], Times[k, Power[kz, -1]]]",1);
+    assert_eval_eq("MakeExpression[ToBoxes[k/kz]]","HoldComplete[base[z]]",1);
+    assert_eval_eq("RemoveNotation[FractionBox[\"k\",RowBox[{\"k\",\"z\"}]] ⟺ base[z],\"k/kz\"]","Null",0);
+    assert_eval_eq(remove,"Null",0);
+    assert_eval_eq("HoldComplete[kz]","HoldComplete[kz]",1);
+}
+
+static void ordered_input(void) {
+    const char* grid = "Notation[RowBox[{\"[\",GridBox[g_],\"]\"}] ⟺ g_]";
+    const char* space = "Notation[RowBox[{a_,\" \",b_}] ⟹ beside[a_,b_]]";
+    const char* dot = "Notation[RowBox[{a_,\".\",b_}] ⟹ contract[a_,b_]]";
+    const char* script = "Notation[SuperscriptBox[a_,\"T\"] ⟹ raised[a_]]";
+    const char* plain = "HoldComplete[Times[Power[u, T], v]]";
+    const char* read = "MakeExpression[RowBox[{SuperscriptBox[\"u\",\"T\"],\" \",\"v\"}]]";
+    const char* square = "MakeExpression[RowBox[{\"[\",GridBox[{{\"1\"},{\"2\"}}],\"]\"}]]";
+    assert_eval_eq("HoldComplete[u^T v]",plain,1);
+    assert_eval_eq(read,plain,1);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"[\",GridBox[{{\"1\"}}],\"]\"}]]]",
+                   "ErrorBox",1);
+    assert_eval_eq(grid,"Null",0);
+    assert_eval_eq(space,"Null",0);
+    assert_eval_eq(script,"Null",0);
+    assert_eval_eq(dot,"Null",0);
+    assert_eval_eq("Quiet[Notation[RowBox[{a_,\" \",b_}] ⟹ other[a_,b_]]]","$Failed",0);
+    assert_eval_eq("Quiet[Notation[SuperscriptBox[a_,\"Q\"] ⟹ other[b_]]]","$Failed",0);
+    assert_eval_eq("Quiet[Notation[RowBox[{\"[\",GridBox[g_],\"]\"}] ⟺ h_]]","$Failed",0);
+    assert_eval_eq("HoldComplete[u^T v,v u^T,u^T A v,u (v w)]",
+                   "HoldComplete[beside[raised[u], v], beside[v, raised[u]], "
+                   "beside[beside[raised[u], A], v], beside[u, beside[v, w]]]",1);
+    assert_eval_eq("HoldComplete[u*v,Times[u,v],u.v,Dot[u,v],Power[u,T],u^(T),u^Q]",
+                   "HoldComplete[Times[u, v], Times[u, v], contract[u, v], Dot[u, v], "
+                   "Power[u, T], Power[u, T], Power[u, Q]]",1);
+    assert_eval_eq("HoldComplete[f[x],a[[1]],2u]","HoldComplete[f[x], Part[a, 1], beside[2, u]]",1);
+    assert_eval_eq(read,"HoldComplete[beside[raised[u], v]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"v\",SuperscriptBox[\"u\",\"T\"]}]]",
+                   "HoldComplete[beside[v, raised[u]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\",\".\",\"v\"}]]","HoldComplete[contract[u, v]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\",\"*\",\"v\"}]]","HoldComplete[Times[u, v]]",1);
+    assert_eval_eq(square,"HoldComplete[List[List[1], List[2]]]",1);
+    /* Declared grid literals in flat rows. Only a directly preceding
+     * name, call, derivative or part consumes the grid as an argument. */
+    #define GRID_ONE "\"[\",GridBox[{{\"1\"}}],\"]\""
+    assert_eval_eq("MakeExpression[RowBox[{\"Det\",\"[\"," GRID_ONE ",\"]\"}]]",
+                   "HoldComplete[Det[List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"Dot\",\"[\"," GRID_ONE ",\",\",\" \","
+                   "\"[\",GridBox[{{\"2\"}}],\"]\",\"]\"}]]",
+                   "HoldComplete[Dot[List[List[1]], List[List[2]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"[\",\"[\",\"1\",\"]\",\"]\"}]]",
+                   "HoldComplete[Part[a, 1]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"[\",\"[\",\"1\",\",\",\" \",\"2\",\"]\",\"]\"}]]",
+                   "HoldComplete[Part[a, 1, 2]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"[[\",GridBox[{{\"1\"}}],\"]]\"}]]",
+                   "HoldComplete[Part[a, List[List[1]]]]",1);
+    assert_eval_leak_free("MakeExpression[RowBox[{\"f\",\"[\"," GRID_ONE ",\"]\"}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"f\",\"[\"," GRID_ONE "}]]");
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\" \"," GRID_ONE "}]]",
+                   "HoldComplete[beside[2, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\"," GRID_ONE "}]]",
+                   "HoldComplete[beside[2, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\",\" \"," GRID_ONE "}]]",
+                   "HoldComplete[beside[u, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\"," GRID_ONE "}]]",
+                   "HoldComplete[u[List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"(\",\"a\",\"+\",\"b\",\")\",\" \"," GRID_ONE "}]]",
+                   "HoldComplete[beside[Plus[a, b], List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"(\",\"a\",\"+\",\"b\",\")\"," GRID_ONE "}]]",
+                   "HoldComplete[beside[Plus[a, b], List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"(\",\"u\",\")\"," GRID_ONE "}]]",
+                   "HoldComplete[beside[u, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{RowBox[{\"(\",\"u\",\")\"}]," GRID_ONE "}]]",
+                   "HoldComplete[beside[u, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{RowBox[{\"2\"," GRID_ONE "}]," GRID_ONE "}]]",
+                   "HoldComplete[beside[beside[2, List[List[1]]], List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{RowBox[{\"f\"," GRID_ONE "}]," GRID_ONE "}]]",
+                   "HoldComplete[f[List[List[1]]][List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{RowBox[{\"f\",\"[\",\"x\",\"]\",\"+\",\"g\",\"[\",\"y\",\"]\"}],"
+                   GRID_ONE "}]]","HoldComplete[beside[Plus[f[x], g[y]], List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"sin\"," GRID_ONE "}],TraditionalForm]",
+                   "HoldComplete[Sin[List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{SuperscriptBox[RowBox[{" GRID_ONE "}],\"T\"],\" \"," GRID_ONE "}]]",
+                   "HoldComplete[beside[raised[List[List[1]]], List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{SuperscriptBox[RowBox[{" GRID_ONE "}],\"T\"]," GRID_ONE "}]]",
+                   "HoldComplete[beside[raised[List[List[1]]], List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\" \"," GRID_ONE "}],TraditionalForm]",
+                   "HoldComplete[beside[2, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"-\"," GRID_ONE "}]]",
+                   "HoldComplete[Times[-1, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\"," GRID_ONE ",\" \"," GRID_ONE "}]]",
+                   "HoldComplete[beside[f[List[List[1]]], List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"'\"," GRID_ONE "}]]",
+                   "HoldComplete[Derivative[1][f][List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[[\",\"1\",\"]]\"," GRID_ONE "}]]",
+                   "HoldComplete[Part[f, 1][List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"a\",\"[[\",\"1\",\"]]\"}]]",
+                   "HoldComplete[Part[a, 1]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\",\" \",\"[\",\" \",GridBox[{{\"1\"}}],\" \",\"]\"}]]",
+                   "HoldComplete[beside[u, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"x\",\"+\",\"2\"," GRID_ONE "}]]",
+                   "HoldComplete[Plus[x, beside[2, List[List[1]]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\" \",\"[\",\"x\",\"]\"}]]",
+                   "HoldComplete[f[x]]",1);
+    assert_eval_leak_free("MakeExpression[RowBox[{\"u\",\" \"," GRID_ONE "}]]");
+    assert_eval_leak_free("MakeExpression[RowBox[{\"-\"," GRID_ONE "}]]");
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",GridBox[{{\"1\"}}],\"]\"}]]",
+                   "HoldComplete[f[List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\",GridBox[{{\"1\"}}],\"]\","
+                   "\"[\",GridBox[{{\"2\"}}],\"]\"}]]",
+                   "HoldComplete[f[List[List[1]]][List[List[2]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"[\",GridBox[{{\"1\"}}],\"]\",\" \","
+                   "\"[\",GridBox[{{\"2\"}}],\"]\",\"[\",GridBox[{{\"3\"}}],\"]\"}]]",
+                   "HoldComplete[beside[beside[List[List[1]], List[List[2]]], List[List[3]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"[\",GridBox[{{\"1\"},{\"2\"}}],\"]\","
+                   "\"[\",GridBox[{{\"3\",\"4\"}}],\"]\"}]]",
+                   "HoldComplete[beside[List[List[1], List[2]], List[List[3, 4]]]]",1);
+    assert_eval_eq("Head[MakeExpression[RowBox[{\"[\",GridBox[{{\"1\"},{\"2\",\"3\"}}],\"]\"}]]]",
+                   "ErrorBox",1);
+    assert_eval_eq("MakeExpression[ToBoxes[{{11}}]]","HoldComplete[List[List[11]]]",1);
+    assert_eval_eq("ToBoxes[{{1,2}}]===RowBox[{\"[\",GridBox[{{\"1\",\"2\"}}],\"]\"}]","True",0);
+    assert_eval_eq("MakeExpression[ToBoxes[{{1,2},{3,4}}]]",
+                   "HoldComplete[List[List[1, 2], List[3, 4]]]",1);
+    assert_eval_eq("RemoveNotation[SuperscriptBox[a_,\"T\"] ⟹ raised[a_]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{a_,\".\",b_}] ⟹ contract[a_,b_]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{a_,\" \",b_}] ⟹ beside[a_,b_]]","Null",0);
+    assert_eval_eq("Notation[SuperscriptBox[a_,\"T\"] ⟺ raised[a_]]","Null",0);
+    assert_eval_eq("Notation[RowBox[{a_,\" \",b_}] ⟺ beside[a_,b_]]","Null",0);
+    assert_eval_eq("Notation[RowBox[{a_,\".\",b_}] ⟺ contract[a_,b_]]","Null",0);
+    assert_eval_eq("ToString[p^T q]===\"p^T q\"","True",0);
+    assert_eval_eq("ToExpression[ToString[p^T q],InputForm,HoldComplete]",
+                   "HoldComplete[beside[raised[p], q]]",1);
+    assert_eval_eq("MakeExpression[ToBoxes[p^T q]]","HoldComplete[beside[raised[p], q]]",1);
+    assert_eval_eq("MakeExpression[ToBoxes[(p q)^T (r s)]]",
+                   "HoldComplete[beside[raised[beside[p, q]], beside[r, s]]]",1);
+    assert_eval_eq("ToString[(p q) . r]===\"(p q) . r\"","True",0);
+    assert_eval_eq("RemoveNotation[SuperscriptBox[a_,\"T\"] ⟺ raised[a_]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{a_,\" \",b_}] ⟺ beside[a_,b_]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{a_,\".\",b_}] ⟺ contract[a_,b_]]","Null",0);
+    assert_eval_eq("MakeExpression[RowBox[{\"2\",\" \"," GRID_ONE "}]]",
+                   "HoldComplete[Times[2, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\",\" \"," GRID_ONE "}]]",
+                   "HoldComplete[Times[u, List[List[1]]]]",1);
+    assert_eval_eq("RemoveNotation[RowBox[{\"[\",GridBox[g_],\"]\"}] ⟺ g_]","Null",0);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\",\"[\"," GRID_ONE ",\"]\"}]]",
+                   "HoldComplete[Part[f, List[List[1]]]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"f\"," GRID_ONE ",\" \"," GRID_ONE "}]]",
+                   "HoldComplete[f[List[List[1]]][List[List[1]]]]",1);
+    #undef GRID_ONE
+    assert_eval_eq(read,plain,1);
+    assert_eval_eq("HoldComplete[u^T v]",plain,1);
+    assert_eval_eq("FreeQ[ToBoxes[{{1,2}}],_GridBox]","True",0);
+}
+
+static void declared_notation(void) {
+    const char* install = "Notation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]]";
+    const char* remove = "RemoveNotation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]]";
+    assert_eval_eq("Quiet[ToExpression[\"<1,2>\"]]", "$Failed", 0);
+    assert_eval_eq("HoldComplete[Notation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]]];"
+                   "Quiet[ToExpression[\"<1,2>\"]]", "$Failed", 0);
+    assert_eval_eq("Block[{},Notation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]];"
+                   "ToExpression[\"<1,2>\"]]", "nv[1, 2]", 1);
+    assert_eval_eq("Quiet[ToExpression[\"<1,2>\"]]", "$Failed", 0);
+    assert_eval_eq(install,"Null",0);
+    assert_eval_eq("Quiet[Notation[RowBox[{\"<\",b__,\">\"}] ⟺ other[b__]]]", "$Failed", 0);
+    assert_eval_eq("Quiet[Notation[RowBox[{\"(\",b__,\")\"}] ⟺ nv[b__]]]", "$Failed", 0);
+    assert_eval_eq("Quiet[Notation[RowBox[{\"(\",b__,\")\"}] ⟺ np[a__]]]", "$Failed", 0);
+    assert_eval_eq("HoldComplete[a=1; <x,y>] === HoldComplete[a=1; nv[x,y]]","True",0);
+    assert_eval_eq("HoldComplete[a;(* gap *)<x,y>+b] === HoldComplete[a;nv[x,y]+b]","True",0);
+    assert_eval_eq("HoldComplete[a;\n<x,y>] === HoldComplete[a;nv[x,y]]","True",0);
+    assert_eval_eq("HoldComplete[a; <x,\ny>] === HoldComplete[a;nv[x,y]]","True",0);
+    assert_eval_eq("HoldComplete[a;;<x,y>] === HoldComplete[Span[a,nv[x,y]]]","True",0);
+    assert_eval_eq("HoldComplete[a; < b] === HoldComplete[Less[CompoundExpression[a,Null],b]]","True",0);
+    assert_eval_eq("ToExpression[\"a=1; <x,y>\",InputForm] === nv[x,y]","True",0);
+    assert_eval_eq("Clear[a]","Null",0);
+    const char* stream = "a=1; <x,y>";
+    Expr* first = typed_next(&stream);
+    Expr* second = typed_next(&stream);
+    Expr* expected = typed_parse("nv[x,y]");
+    ASSERT(first && second && expected && expr_eq(second,expected));
+    expr_free(first); expr_free(second); expr_free(expected);
+    assert_eval_eq("3<a,b>+c === 3*nv[a,b]+c", "True", 0);
+    assert_eval_eq("ToExpression[\"3<a,b>+c\",InputForm,HoldComplete] === HoldComplete[3*nv[a,b]+c]", "True", 0);
+    assert_eval_eq("HoldComplete[{3<a,b>c,3<a,b>+c,<1,2>,3<a,b>,x<a,y>=2}] === "
+                   "HoldComplete[{3<a,b>c,3<a,b>+c,nv[1,2],3*nv[a,b],x<a,y>=2}]", "True", 0);
+    assert_eval_eq("HoldComplete[f[3<a,b>-c]]","HoldComplete[f[Less[3, a], Greater[b, Times[-1, c]]]]",1);
+    assert_eval_eq("HoldComplete[f[3<a,b>],{3<a,b>.<c,d>}] === "
+                   "HoldComplete[f[3*nv[a,b]],{3*nv[a,b].nv[c,d]}]", "True", 0);
+    assert_eval_eq("HoldComplete[<<1,2>,<3,4>>]","HoldComplete[nv[nv[1, 2], nv[3, 4]]]",1);
+    assert_eval_eq("HoldComplete[<<file]","HoldComplete[Get[\"file\"]]",1);
+    assert_eval_eq("HoldComplete[f[<<file,a>b,c>d]] === HoldComplete[f[Get[\"file\"],a>b,c>d]]","True",0);
+    assert_eval_eq("HoldComplete[\"a\"<>\"b\",<|a->1|>,a>>file] === "
+                   "HoldComplete[StringJoin[\"a\",\"b\"],Association[a->1],Put[a,\"file\"]]","True",0);
+    assert_eval_eq("Quiet[ToExpression[\"3<a,b>>file\",InputForm,HoldComplete]]","$Failed",0);
+    assert_eval_eq("Quiet[ToExpression[\"<a,,b>\"]]","$Failed",0);
+    assert_eval_eq("Quiet[ToExpression[\"x<a\\n,b>\"]]","$Failed",0);
+    const char* bad = "f[<1,2>,<3,,4>]";
+    const char* error = NULL;
+    ASSERT(typed_sequence(bad,1,&error) == NULL);
+    ASSERT(error == strstr(bad,",,") + 1);
+    assert_eval_eq("nv[x>y,z]","<(x > y), z>",0);
+    assert_eval_eq("nv[1,2]","<1, 2>",0);
+    assert_eval_eq("ToString[nv[1,2],InputForm]","\"nv[1, 2]\"",0);
+    assert_screen("nv[1,2]","\\left\\langle 1,2\\right\\rangle");
+    assert_eval_eq("Notation[RowBox[{\"(\",a__,\")\"}] ⟺ np[a__]]","Null",0);
+    assert_eval_eq("HoldComplete[(a),2(1,3),f[(1,2)],(f[x],y),(3<a,b>),(3<a,b>c,d)] === "
+                   "HoldComplete[a,2*np[1,3],f[np[1,2]],np[f[x],y],3*nv[a,b],np[3<a,b>c,d]]","True",0);
+    assert_eval_eq("Notation[RowBox[{\"∇\",u_}] ⟺ Grad[u_,{x,y}]]","Null",0);
+    assert_eval_eq("Notation[RowBox[{\"∇·\",u_}] ⟺ Div[u_,{x,y}]]","Null",0);
+    assert_eval_eq("Notation[RowBox[{\"∇×\",u_}] ⟺ Curl[u_,{x,y}]]","Null",0);
+    assert_eval_eq("Notation[RowBox[{\"∇²\",u_}] ⟺ Laplacian[u_,{x,y}]]","Null",0);
+    assert_eval_eq("HoldComplete[∇f[x,y]+g,∇(f g),f ∇g,∇·(f F),∇·∇f,∇×∇f,∇·F G,-∇f,∇f.<1,0>,∇²f] === "
+                   "HoldComplete[Grad[f[x,y],{x,y}]+g,Grad[f*g,{x,y}],f*Grad[g,{x,y}],Div[f*F,{x,y}],"
+                   "Div[Grad[f,{x,y}],{x,y}],Curl[Grad[f,{x,y}],{x,y}],Div[F,{x,y}]*G,"
+                   "-Grad[f,{x,y}],Grad[f,{x,y}].nv[1,0],Laplacian[f,{x,y}]]","True",0);
+    assert_eval_eq("ToCharacterCode[\"\\[Nabla]\\[Del]\\[CapitalDelta]\"]", "{8711, 8711, 916}", 0);
+    assert_eval_eq("HoldComplete[\\[Nabla]f,\\[Nabla]\\[Cross]v,\\[Nabla]^2 f] === "
+                   "HoldComplete[Grad[f,{x,y}],Curl[v,{x,y}],Laplacian[f,{x,y}]]","True",0);
+    assert_eval_eq("MakeExpression[RowBox[{\"\\[Nabla]\",\"f\"}]] === "
+                   "HoldComplete[Grad[f,{x,y}]]","True",0);
+    assert_eval_eq("HoldComplete[\\[Del]f^2,\\[Del]\\[Times]v] === "
+                   "HoldComplete[Grad[f^2,{x,y}],Curl[v,{x,y}]]","True",0);
+    assert_eval_eq("HoldComplete[∇\\[Cross]v,∇\uF4A0v,∇^2 f,\\[Del]^2 f] === "
+                   "HoldComplete[Curl[v,{x,y}],Curl[v,{x,y}],Laplacian[f,{x,y}],Laplacian[f,{x,y}]]","True",0);
+    assert_eval_eq("Quiet[ToExpression[\"∇^20 f\",InputForm,HoldComplete]]","$Failed",0);
+    assert_eval_eq("ToString[TeXForm[nv[a,b]]] === \"\\\\langle a, b\\\\rangle\"","True",0);
+    assert_eval_eq("ToString[TeXForm[np[a,b]]] === \"\\\\left(a, b\\\\right)\"","True",0);
+    assert_eval_eq("∇×{-y,x}","2",0);
+    assert_eval_eq("∇·∇(x^2+y^2)","4",0);
+    assert_eval_eq("MakeBoxes[Grad[f,{x,y}]] === RowBox[{\"∇\",\"f\"}]","True",0);
+    assert_eval_eq("Head[MakeBoxes[Grad[f,{x,y,z}]]]","TemplateBox",0);
+    assert_screen("Grad[f,{x,y}]","\\nabla f");
+    assert_eval_eq("Quiet[InfixNotation[\"×\",pair]]","$Failed",0);
+    assert_eval_eq("InfixNotation[\"⊙\",pair]","Null",0);
+    assert_eval_eq("HoldComplete[x⊙y]","HoldComplete[pair[x, y]]",1);
+    assert_eval_eq("MakeExpression[MakeBoxes[nv[np[f[x],y],nv[a,b]]]] === "
+                   "HoldComplete[nv[np[f[x],y],nv[a,b]]]","True",0);
+    assert_eval_eq("MakeExpression[MakeBoxes[nv[np[f[x],y],nv[a,b]],TraditionalForm],TraditionalForm] === "
+                   "HoldComplete[nv[np[f[x],y],nv[a,b]]]","True",0);
+    assert_eval_eq("MakeExpression[MakeBoxes[Div[Grad[f,{x,y}],{x,y}]]] === "
+                   "HoldComplete[Div[Grad[f,{x,y}],{x,y}]]","True",0);
+    assert_eval_eq("MakeExpression[MakeBoxes[pair[x,pair[y,z]]]] === HoldComplete[pair[x,pair[y,z]]]","True",0);
+    /* With several declarations in scope, an ordinary Block must keep
+     * cached values valid. Restoring either direction is a real change. */
+    uint64_t before = eval_clock_get();
+    void* frame = mth_block_enter(NULL, 0);
+    mth_block_leave(frame);
+    ASSERT(eval_clock_get() == before);
+    frame = mth_block_enter(NULL, 0);
+    assert_eval_eq("RemoveNotation[RowBox[{\"<\",a__,\">\"}] ⟹ nv[a__]]","Null",0);
+    before = eval_clock_get();
+    mth_block_leave(frame);
+    ASSERT(eval_clock_get() != before);
+    frame = mth_block_enter(NULL, 0);
+    assert_eval_eq("RemoveNotation[RowBox[{\"<\",a__,\">\"}] ⟸ nv[a__]]","Null",0);
+    before = eval_clock_get();
+    mth_block_leave(frame);
+    ASSERT(eval_clock_get() != before);
+    assert_eval_eq("<1,2>","<1, 2>",0);
+    assert_eval_leak_free("Block[{},RemoveNotation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]]]");
+    assert_eval_eq("Catch[Block[{},RemoveNotation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]];Throw[42]]]","42",0);
+    assert_eval_eq("<1,2>","<1, 2>",0);
+    assert_eval_eq(remove,"Null",0);
+    assert_eval_eq("Notation[RowBox[{\"<\",a__,\">\"}] ⟹ nv[a__]]","Null",0);
+    assert_eval_eq("<1,2>","nv[1, 2]",0);
+    assert_eval_eq("Notation[RowBox[{\"<\",a__,\">\"}] ⟸ nv[a__]]","Null",0);
+    assert_eval_eq("<1,2>","<1, 2>",0);
+    assert_eval_eq(remove,"Null",0);
+    assert_eval_eq("Quiet[ToExpression[\"<1,2>\"]]","$Failed",0);
+    assert_eval_eq("RemoveInfixNotation[\"⊙\",pair]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{\"(\",a__,\")\"}] ⟺ np[a__]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{\"∇\",u_}] ⟺ Grad[u_,{x,y}]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{\"∇·\",u_}] ⟺ Div[u_,{x,y}]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{\"∇×\",u_}] ⟺ Curl[u_,{x,y}]]","Null",0);
+    assert_eval_eq("RemoveNotation[RowBox[{\"∇²\",u_}] ⟺ Laplacian[u_,{x,y}]]","Null",0);
+    assert_eval_eq("nv[1,2]","nv[1, 2]",0);
+}
+
+/* Declarations are honoured only by user-facing readers. A library file loaded
+ * lazily while evaluating (RSolve's, FourierTransform's), a C-side
+ * parse_expression building internal rules, and a user's own Get all read plain
+ * syntax; a lazy load under a declaration once stored its definitions garbled,
+ * and they stayed broken after RemoveNotation. Runs FIRST, so those packages
+ * load here, under every kind of declaration. */
+static const char* const k_every_kind[] = {
+    "Notation[RowBox[{\"<\",a__,\">\"}] ⟺ nv[a__]]",
+    "Notation[RowBox[{\"(\",a__,\")\"}] ⟺ np[a__]]",
+    "Notation[RowBox[{\"∇\",u_}] ⟺ Grad[u_,{x,y}]]",
+    "InfixNotation[\"⊙\",pair]",
+    "Notation[RowBox[{\"[\",GridBox[g_],\"]\"}] ⟺ g_]",
+    "Notation[RowBox[{a_,\" \",b_}] ⟺ beside[a_,b_]]",
+    "Notation[SuperscriptBox[a_,\"T\"] ⟺ raised[a_]]",
+    "Notation[RowBox[{\"k\",\"z\"}] ⟺ co[z],\"kz\"]",
+};
+
+static void notation_scope(void) {
+    size_t kinds = sizeof k_every_kind / sizeof *k_every_kind;
+    for (size_t i = 0; i < kinds; i++) assert_eval_eq(k_every_kind[i],"Null",0);
+    /* The suite's own inputs are typed: the declarations are in force. */
+    assert_eval_eq("HoldComplete[<1,2>, u v]","HoldComplete[nv[1, 2], beside[u, v]]",1);
+    ASSERT(!notation_is_reading());
+    /* Lazy library loads during evaluation read plain syntax. (The inputs
+     * themselves are typed, so they write products with *: a space is
+     * beside[...] here.) */
+    assert_eval_eq("RSolve[{a[n+1]==2*a[n],a[0]==1},a[n],n]","{{a[n] -> 2^n}}",0);
+    assert_eval_eq("FourierTransform[Exp[-x^2],x,w]","1/(Sqrt[2] E^(1/4 w^2))",0);
+    assert_eval_eq("LaplaceTransform[t^2*Exp[t],t,s]","2/(-1 + s)^3",0);
+    /* A C-side parse is plain too: off unless a reader turns it on. */
+    Expr* plain = parse_expression("HoldComplete[u v]");
+    Expr* times = parse_expression("HoldComplete[Times[u, v]]");
+    ASSERT(plain && times && expr_eq(plain,times));
+    expr_free(plain); expr_free(times);
+    /* ToExpression and MakeExpression honour notation; a Get does not, not
+     * even one ToExpression evaluates, and a ToExpression inside the file
+     * honours it again for its own string. */
+    assert_eval_eq("ToExpression[\"HoldComplete[<1,2>]\"]","HoldComplete[nv[1, 2]]",1);
+    assert_eval_eq("MakeExpression[RowBox[{\"u\",\" \",\"v\"}]]","HoldComplete[beside[u, v]]",1);
+    assert_eval_eq("ntf = FileNameJoin[{$TemporaryDirectory,\"mathilda_notation_get.m\"}];"
+                   "WriteString[ntf,\"ntPlain = HoldComplete[u v];\\n\"];"
+                   "WriteString[ntf,\"ntTyped = ToExpression[\\\"HoldComplete[u v]\\\"];\\n\"];"
+                   "Close[ntf]; Get[ntf]; {ntPlain, ntTyped}",
+                   "List[HoldComplete[Times[u, v]], HoldComplete[beside[u, v]]]",1);
+    assert_eval_eq("ntPlain =.; ToExpression[\"Get[ntf]\"]; ntPlain",
+                   "HoldComplete[Times[u, v]]",1);
+    assert_eval_eq("ToExpression[ReadString[ntf]]; ntPlain","HoldComplete[beside[u, v]]",1);
+    assert_eval_eq("DeleteFile[ntf]","Null",0);
+    ASSERT(!notation_is_reading());
+    /* A timeout inside a ToExpression cannot leave the reader switched on. */
+    assert_eval_eq("TimeConstrained[ToExpression[\"While[True]\"],0.2,\"late\"]","\"late\"",0);
+    ASSERT(!notation_is_reading());
+    /* LaTeX of the one-argument kinds reads no second argument. */
+    assert_screen("raised[u]","u^{T}");
+    assert_screen("co[z]","kz");
+    /* Removing a declaration that is not in effect says so. */
+    assert_eval_eq("Quiet[Check[RemoveNotation[RowBox[{\"<\",b__,\">\"}] ⟺ other[b__]],\"msg\"]]","\"msg\"",0);
+    assert_eval_eq("Quiet[RemoveNotation[RowBox[{\"<\",b__,\">\"}] ⟺ other[b__]]]","$Failed",0);
+    for (size_t i = 0; i < kinds; i++) {
+        const char* d = k_every_kind[i];
+        char call[256];
+        snprintf(call, sizeof call, "Remove%s", d);
+        assert_eval_eq(call,"Null",0);
+    }
+    /* Definitions loaded under the declarations are intact after removal. */
+    assert_eval_eq("RSolve[{a[n+1]==3*a[n],a[0]==1},a[n],n]","{{a[n] -> 3^n}}",0);
+    assert_eval_eq("FourierTransform[Exp[-x^2],x,w]","1/(Sqrt[2] E^(1/4 w^2))",0);
+    assert_eval_eq("Quiet[ToExpression[\"<1,2>\"]]","$Failed",0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    test_load_init_m();   /* the production environment: RSolve's lazy loads */
+    TEST(notation_scope);
     TEST(layout);
     TEST(read_back);
     TEST(held_products);
@@ -989,5 +1374,8 @@ int main(void) {
     TEST(nested_rules);
     TEST(review_fixes);
     TEST(rule_priority);
+    TEST(ordered_input);
+    TEST(coordinate_notation);
+    TEST(declared_notation);
     return 0;
 }

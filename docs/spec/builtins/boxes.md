@@ -315,3 +315,6 @@ input path. `make check-box-operators` compares the layout of every parser
 operator, in both forms, with the snapshot in
 `tests/data/box_operator_layouts.txt`; `python3 tools/box_operator_checks.py
 --nested` reads back every ordered pair of operators.
+
+See [Declaring notation](notation.md) for reversible box patterns,
+typed input and declared grids.

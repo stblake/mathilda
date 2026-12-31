@@ -1271,7 +1271,23 @@ Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
     const Expr* body = res->data.function.args[0];
     bool is_list = ev->type == EXPR_FUNCTION && ev->data.function.head->type == EXPR_SYMBOL
                    && ev->data.function.head->data.symbol.name == SYM_List;
-    if (!is_list || expr_eq(ev, body)) { expr_free(ev); return NULL; }
+    if (expr_eq(ev, body)) { expr_free(ev); return NULL; }
+    if (!is_list) {
+#if UP_VALUES
+        /* A held field can evaluate to a custom vector. Give its tag the
+         * same chance to supply components as for a literal vector before
+         * the plot splits the field. Keep the iterator scope above. */
+        if (symtab_up_value_count && ev->type == EXPR_FUNCTION &&
+            (head_named(res, SYM_VectorPlot) || head_named(res, SYM_StreamPlot))) {
+            Expr* call = with_plot_body(res, ev);
+            Expr* result = apply_before_threading(call);
+            expr_free(call);
+            return result;
+        }
+#endif
+        expr_free(ev);
+        return NULL;
+    }
     return with_plot_body(res, ev);
 }
 

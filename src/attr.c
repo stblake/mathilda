@@ -350,6 +350,12 @@ void set_attributes(const char* symbol_name, uint32_t attrs) {
     }
 }
 
+/* Public spellings of the optional notation attributes, shared by
+ * SetAttributes, ClearAttributes and Attributes. */
+static const char book_ranges_name[] = "BookRanges";
+static const char up_before_thread_name[] = "UpValuesBeforeThreading";
+static const char up_for_derivative_name[] = "UpValuesForDerivative";
+
 static uint32_t string_to_attribute(const char* name) {
     if (strcmp(name, "HoldFirst") == 0) return ATTR_HOLDFIRST;
     if (strcmp(name, "HoldRest") == 0) return ATTR_HOLDREST;
@@ -357,6 +363,9 @@ static uint32_t string_to_attribute(const char* name) {
     if (strcmp(name, "HoldAllComplete") == 0) return ATTR_HOLDALLCOMPLETE;
     if (strcmp(name, "Flat") == 0) return ATTR_FLAT;
     if (strcmp(name, "Orderless") == 0) return ATTR_ORDERLESS;
+    if (strcmp(name, book_ranges_name) == 0) return ATTR_BOOK_RANGES;
+    if (strcmp(name, up_before_thread_name) == 0) return ATTR_UP_BEFORE_THREAD;
+    if (strcmp(name, up_for_derivative_name) == 0) return ATTR_UP_FOR_DERIVATIVE;
     if (strcmp(name, "Listable") == 0) return ATTR_LISTABLE;
     if (strcmp(name, "NumericFunction") == 0) return ATTR_NUMERICFUNCTION;
     if (strcmp(name, "Protected") == 0) return ATTR_PROTECTED;
@@ -627,6 +636,7 @@ static Expr* attributes_of(Expr* arg) {
     
     // Count attributes
     size_t count = 0;
+    if (attrs & ATTR_BOOK_RANGES) count++;
     if (attrs & ATTR_CONSTANT) count++;
     if (attrs & ATTR_HOLDFIRST) count++;
     if (attrs & ATTR_HOLDREST) count++;
@@ -645,11 +655,14 @@ static Expr* attributes_of(Expr* arg) {
         if (attrs & ATTR_NHOLDFIRST) count++;
         if (attrs & ATTR_NHOLDREST) count++;
     }
+    if (attrs & ATTR_UP_BEFORE_THREAD) count++;
+    if (attrs & ATTR_UP_FOR_DERIVATIVE) count++;
     if (attrs & ATTR_TEMPORARY) count++;
     if (attrs & ATTR_SEQUENCEHOLD) count++;
 
     Expr** attr_list = malloc(sizeof(Expr*) * count);
     size_t i = 0;
+    if (attrs & ATTR_BOOK_RANGES) attr_list[i++] = expr_new_symbol(book_ranges_name);
     if (attrs & ATTR_CONSTANT) attr_list[i++] = expr_new_symbol(SYM_Constant);
     if (attrs & ATTR_FLAT) attr_list[i++] = expr_new_symbol(SYM_Flat);
     if ((attrs & ATTR_HOLDALL) == ATTR_HOLDALL) {
@@ -675,6 +688,8 @@ static Expr* attributes_of(Expr* arg) {
     if (attrs & ATTR_READPROTECTED) attr_list[i++] = expr_new_symbol(SYM_ReadProtected);
     if (attrs & ATTR_SEQUENCEHOLD) attr_list[i++] = expr_new_symbol(SYM_SequenceHold);
     if (attrs & ATTR_TEMPORARY) attr_list[i++] = expr_new_symbol(SYM_Temporary);
+    if (attrs & ATTR_UP_BEFORE_THREAD) attr_list[i++] = expr_new_symbol(up_before_thread_name);
+    if (attrs & ATTR_UP_FOR_DERIVATIVE) attr_list[i++] = expr_new_symbol(up_for_derivative_name);
     
     Expr* result = expr_new_function(expr_new_symbol(SYM_List), attr_list, i);
     free(attr_list);

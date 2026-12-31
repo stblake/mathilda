@@ -36,6 +36,7 @@
  * \( \) group contributes its contents (x\_\(i,j\) is Subscript[x, i, j]).
  */
 
+#include "notation.h"
 #include "linear_boxes.h"
 #include "boxes.h"
 #include "stack_guard.h"
@@ -155,6 +156,7 @@ typedef struct {
 } ReadMode;
 
 static Expr* read_box(Expr* box, ReadMode mode);
+static Expr* read_operand(Expr* box, ReadMode mode, bool* callable);
 
 static Expr* tree(const char* head, Expr** v, size_t n) {
     return expr_new_function(expr_new_symbol(head), v, n);
@@ -278,6 +280,7 @@ typedef struct {
     Expr** tokens;
     size_t n, pos;
     ReadMode mode;
+    bool callable; /* A nested row must distinguish f[x] from a product or sum. */
 } RowReader;
 
 /* Whitespace and two adjacent operands both denote a product. */
@@ -368,12 +371,45 @@ static bool grouped_arguments(Expr** v, size_t n) {
     return true;
 }
 
+/* Only bracketed grids need this restriction. A plain GridBox can
+ * still carry ragged display rows. Check the boxes before reading cells. */
+static bool rectangular_grid(const Expr* grid) {
+    if (!head_is(grid,SYM_GridBox) || !grid->data.function.arg_count) return false;
+    const Expr* rows = grid->data.function.args[0];
+    if (!head_is(rows,SYM_List) || !rows->data.function.arg_count) return false;
+    size_t width = 0;
+    for (size_t i = 0; i < rows->data.function.arg_count; i++) {
+        const Expr* row = rows->data.function.args[i];
+        if (!head_is(row,SYM_List) || !row->data.function.arg_count) return false;
+        if (i && row->data.function.arg_count != width) return false;
+        width = row->data.function.arg_count;
+    }
+    return true;
+}
+
+/* Also used before spaces inside the brackets have been removed. */
+static bool bracketed_grid(Expr** v, size_t n) {
+    if (!notation_read_rules() || n < 3 || !token(v[0],"[") || !notation_reader("[")) return false;
+    size_t i = 1;
+    while (i < n && row_space(v[i])) i++;
+    if (i == n || !head_is(v[i],SYM_GridBox)) return false;
+    i++;
+    while (i < n && row_space(v[i])) i++;
+    return i < n && token(v[i],"]");
+}
+
 static Expr* read_infix(RowReader* r, int limit) {
     MTH_STACK_CHECK();
     if (r->pos == r->n) return NULL;
-    Expr* token0 = r->tokens[r->pos++];
+    size_t start = r->pos++;
+    Expr* token0 = r->tokens[start];
     Expr* left;
-    if (token(token0, "-") || token(token0, "!") || mark(token0, "Not")) {
+    bool callable = false;
+    if (bracketed_grid(r->tokens+start,r->n-start)) {
+        if (!rectangular_grid(r->tokens[r->pos])) return NULL;
+        left = read_box(r->tokens[r->pos],r->mode);
+        r->pos += 2;
+    } else if (token(token0, "-") || token(token0, "!") || mark(token0, "Not")) {
         int prec;
         bool right;
         bool neg = token(token0, "-");
@@ -390,7 +426,7 @@ static Expr* read_infix(RowReader* r, int limit) {
     } else if (token(token0,"<|")) {
         left = read_group(r,expr_new_symbol(SYM_Association),NULL,"|>");
     } else if (row_end(token0) || token(token0,"[") || token(token0,"[[")) return NULL;
-    else left = read_box(token0, r->mode);
+    else left = read_operand(token0, r->mode, &callable);
     if (!left) return NULL;
     bool bare = false;
     while (r->pos < r->n) {
@@ -408,27 +444,35 @@ static Expr* read_infix(RowReader* r, int limit) {
             Expr* d = TREE(SYM_Derivative,expr_new_integer(order));
             left = expr_new_function(d,&left,1);
             bare = false;
+            callable = true;
             continue;
         }
         /* Traditional calls are complete, grouped rows (see read_row).
          * Inside a flat expression a parenthesis starts another factor. */
         bool part = token(tok,"[[");
-        if (part || token(tok,"[")) {
+        /* A grid after a factor starts an implicit product. A typed
+         * space is already an explicit separator, even after a name. */
+        bool factor = !callable && bracketed_grid(r->tokens+r->pos,r->n-r->pos);
+        if (part || (token(tok,"[") && !factor)) {
             r->pos++;
             if (part) left = read_group(r,expr_new_symbol(SYM_Part),left,"]]");
-            else if (take_token(r,"[")) {
+            /* In f[[grid]], the inner brackets can start the first
+             * argument. A single "[[" token always means Part. */
+            else if (!bracketed_grid(r->tokens+r->pos,r->n-r->pos) && take_token(r,"[")) {
                 left = read_group(r,expr_new_symbol(SYM_Part),left,"]");
                 if (!left) return NULL;
                 if (!take_token(r,"]")) { expr_free(left); return NULL; }
             } else left = read_group(r,left,NULL,"]");
             if (!left) return NULL;
             bare = false;
+            callable = true;
             continue;
         }
         const char* h = infix(tok, &prec, &right);
         bool implicit = !h;
         if (implicit) h = box_operator("*", &prec, &right);
         if (prec < limit) break;
+        callable = false;
         if (!implicit) r->pos++;
         /* Factorials bind to a single factor. The lower precedence of
          * & lets the entire body accumulate before wrapping it. */
@@ -441,12 +485,17 @@ static Expr* read_infix(RowReader* r, int limit) {
         Expr* other = read_infix(r, prec + !right);
         if (!other) { expr_free(left); return NULL; }
         if (token(tok, "-")) other = negative(other);
-        if (token(tok,"@")) left = expr_new_function(left,&other,1);
+        const char* ordered = NULL;
+        if (notation_read_rules() && (implicit || row_space(tok) || token(tok,".")))
+            ordered = notation_binary(token(tok,".") ? "." : " ");
+        if (ordered) left = TREE(ordered,left,other);
+        else if (token(tok,"@")) left = expr_new_function(left,&other,1);
         else if (token(tok,"//")) left = expr_new_function(other,&left,1);
         else if (h == SYM_Divide) left = quotient(left, other);
         else if (!bare || !box_extend_row(&left,h,other)) left = TREE(h, left, other);
         bare = !token(tok,"@") && !token(tok,"//");
     }
+    r->callable = callable;
     return left;
 }
 
@@ -616,10 +665,36 @@ fail:
     return NULL;
 }
 
-static Expr* read_row(Expr** v, size_t n, ReadMode mode) {
+static Expr* read_row(Expr** v, size_t n, ReadMode mode, bool* callable) {
     if (!n) return NULL;
     Expr* last = v[n-1];
-    if (n == 1) return read_box(v[0], mode);
+    if (n == 1) return read_operand(v[0],mode,callable);
+    if (notation_read_rules() && v[0]->type == EXPR_STRING) {
+        const NotationRule* r = notation_reader(v[0]->data.string);
+        if (r && r->kind == NOTATION_PREFIX && n == 2) {
+            Expr* arg = read_box(last,mode);
+            return arg ? notation_prefix(r,arg) : NULL;
+        }
+        if (r && r->kind == NOTATION_ANGLE && n >= 3 && token(last,">"))
+            return application(expr_new_symbol(r->head),NULL,v+1,n-2,mode);
+        if (r && r->kind == NOTATION_PAREN && n >= 3 && token(last,")")) {
+            Expr* inner = n == 3 ? list_contents(v[1]) : NULL;
+            if ((n > 3 && token(v[2],",")) ||
+                (inner && inner->data.function.arg_count >= 3 && token(inner->data.function.args[1],",")))
+                return application(expr_new_symbol(r->head),NULL,v+1,n-2,mode);
+        }
+    }
+    if (notation_read_rules() && n == 3 && v[1]->type == EXPR_STRING) {
+        const NotationRule* r = notation_reader(v[1]->data.string);
+        if (r && r->kind == NOTATION_INFIX) {
+            Expr* x = read_box(v[0],mode);
+            Expr* y = read_box(v[2],mode);
+            if (x && y) return TREE(r->head,x,y);
+            expr_free(x);
+            expr_free(y);
+            return NULL;
+        }
+    }
     if (mark(v[0],"LeftAngleBracket") && mark(last,"RightAngleBracket"))
         return application(expr_new_symbol("AngleBracket"),NULL,v+1,n-2,mode);
     if (n == 2) {
@@ -766,7 +841,11 @@ static Expr* read_row(Expr** v, size_t n, ReadMode mode) {
     bool part = n >= 4 && mark(v[1], "LeftDoubleBracket") && mark(last, "RightDoubleBracket");
     bool call = n >= 3 && ((token(v[1],"[") && token(last,"]")) ||
                           (mode.traditional && n == 4 && token(v[1],"(") && token(last,")")));
-    if (part || (call && grouped_arguments(v+2,n-3))) {
+    /* Let the flat reader distinguish 2[grid] and -[grid] from f[grid]. */
+    bool grid_arg = n == 4 && bracketed_grid(v+1,n-1);
+    if (grid_arg && mode.traditional && v[0]->type == EXPR_STRING && box_traditional_head(v[0]->data.string))
+        grid_arg = false; /* Keep the built-in name mapping for sin, cos, ... */
+    if (part || (call && !grid_arg && grouped_arguments(v+2,n-3))) {
         Expr* power = NULL;
         Expr* name = v[0];
         Expr* base = NULL;
@@ -804,24 +883,30 @@ static Expr* read_row(Expr** v, size_t n, ReadMode mode) {
             expr_free(result);
             result = TREE(SYM_Power,expr_new_symbol(SYM_E),exp);
         }
-        if (!power || !result) return result;
+        if (!power || !result) {
+            if (callable) *callable = result != NULL;
+            return result;
+        }
         Expr* exponent = read_box(power,mode);
         if (!exponent) { expr_free(result); return NULL; }
         return TREE(SYM_Power,result,exponent);
     }
-    RowReader r = {v,n,0,mode};
+    RowReader r = {v,n,0,mode,false};
     Expr* result = read_infix(&r,0);
     if (result && r.pos != n) { expr_free(result); return NULL; }
+    if (callable) *callable = r.callable;
     return result;
 }
 
 /* Leave the original row intact for ErrorBox. A space separates factors
  * only when neither neighbour already separates them. In particular
  * f (x) has an explicit product in TraditionalForm, unlike f(x). */
-static bool product_gap(Expr* a, Expr* b) {
+static bool product_gap(Expr* a, Expr** rest, size_t n) {
+    Expr* b = rest[0];
     if (token(a,"(") || token(a,"[") || token(a,"[[") || token(a,"{") ||
         token(a,"<|") || token(a,",") || integral_sign(a) ||
-        row_end(b) || token(b,"[") || token(b,"[[") || prime_order(b)) return false;
+        row_end(b) || (token(b,"[") && !bracketed_grid(rest,n)) ||
+        token(b,"[[") || prime_order(b)) return false;
     if ((a->type == EXPR_STRING && box_unary_head(a->data.string,true)) ||
         (b->type == EXPR_STRING && box_unary_head(b->data.string,false))) return false;
     int prec;
@@ -829,20 +914,20 @@ static bool product_gap(Expr* a, Expr* b) {
     return !infix(a,&prec,&right) && !infix(b,&prec,&right);
 }
 
-static Expr* read_spaced_row(Expr** v, size_t n, ReadMode mode) {
+static Expr* read_spaced_row(Expr** v, size_t n, ReadMode mode, bool* callable) {
     size_t start = 0;
     while (start < n && !row_space(v[start])) start++;
-    if (start == n || n == 1) return read_row(v,n,mode);
+    if (start == n || n == 1) return read_row(v,n,mode,callable);
     Expr** items = malloc(n*sizeof(*items));
     if (!items) return NULL;
     memcpy(items,v,start*sizeof(*items));
     size_t count = start;
     for (size_t i = start; i < n; i++) {
         if (row_space(v[i]) && (!count || i+1 == n || row_space(v[i+1]) ||
-            !product_gap(items[count-1],v[i+1]))) continue;
+            !product_gap(items[count-1],v+i+1,n-i-1))) continue;
         items[count++] = v[i];
     }
-    Expr* result = read_row(items,count,mode);
+    Expr* result = read_row(items,count,mode,callable);
     free(items);
     return result;
 }
@@ -1190,12 +1275,16 @@ static Expr* diagnostic_layout(Expr* copy, Expr* original) {
     return result;
 }
 
-static Expr* read_one(Expr* b, ReadMode mode);
+static Expr* read_one(Expr* b, ReadMode mode, bool* callable);
+
+static Expr* read_box(Expr* b, ReadMode mode) {
+    return read_operand(b,mode,NULL);
+}
 
 /* Copy only the path to the first bad child. A malformed operator or
  * string token belongs to the enclosing row. Never mark a temporary
  * box constructed by a reader or retain a failed speculative parse. */
-static Expr* read_box(Expr* b, ReadMode mode) {
+static Expr* read_operand(Expr* b, ReadMode mode, bool* callable) {
     if (empty_token(b)) {
         Expr* row = mode.parent ? list_contents(mode.parent) : NULL;
         if (!row || row->data.function.arg_count == 1) return expr_new_symbol(SYM_Null);
@@ -1205,7 +1294,11 @@ static Expr* read_box(Expr* b, ReadMode mode) {
     Expr* marked = NULL;
     mode.parent = b;
     mode.diagnostic = out ? &marked : NULL;
-    Expr* result = read_one(b,mode);
+    Expr* result = read_one(b,mode,callable);
+    if (callable && result && !head_is(b,SYM_RowBox)) {
+        *callable = result->type == EXPR_SYMBOL || head_is(result,SYM_Part) ||
+                    (result->type == EXPR_FUNCTION && head_is(result->data.function.head,SYM_Derivative));
+    }
     if (!result && out && !*out) {
         if (!parent) {
             *out = marked ? marked : TREE(SYM_ErrorBox,expr_copy(b));
@@ -1223,8 +1316,12 @@ static Expr* read_box(Expr* b, ReadMode mode) {
     return result;
 }
 
-static Expr* read_one(Expr* b, ReadMode mode) {
+static Expr* read_one(Expr* b, ReadMode mode, bool* callable) {
     MTH_STACK_CHECK();
+    if (b->type == EXPR_FUNCTION)
+        for (const NotationRule* r = notation_read_rules(); r; r = r->next)
+            if (r->read && r->kind == NOTATION_COORDINATE && expr_eq(b,r->visual))
+                return notation_coordinate(r);
     if (b->type == EXPR_STRING) {
         const char* symbol = lb_box_symbol(b);
         if (symbol) return expr_new_symbol(symbol);
@@ -1243,7 +1340,7 @@ static Expr* read_one(Expr* b, ReadMode mode) {
     if (h == SYM_ErrorBox && n == 1) return read_box(a[0],mode);
     if (h == SYM_RowBox) {
         Expr* list = list_contents(b);
-        return list ? read_spaced_row(list->data.function.args,list->data.function.arg_count,mode) : NULL;
+        return list ? read_spaced_row(list->data.function.args,list->data.function.arg_count,mode,callable) : NULL;
     }
     if (h == SYM_FormBox && n == 2 && a[1]->type == EXPR_SYMBOL) {
         const char* form = a[1]->data.symbol.name;
@@ -1413,7 +1510,14 @@ static Expr* read_one(Expr* b, ReadMode mode) {
     }
     if (h == SYM_FractionBox && n == 2) return quotient(x,y);
     if (h == SYM_RadicalBox && n == 2) return TREE(SYM_Power,x,quotient(expr_new_integer(1),y));
-    if (h == SYM_SuperscriptBox) return TREE(SYM_Power,x,y);
+    if (h == SYM_SuperscriptBox) {
+        const char* script = notation_read_rules() && a[1]->type == EXPR_STRING ? notation_script(y) : NULL;
+        if (script && token(a[1],y->data.symbol.name)) {
+            expr_free(y);
+            return TREE(script,x);
+        }
+        return TREE(SYM_Power,x,y);
+    }
     if (h == SYM_SubsuperscriptBox && n == 3) {
         Expr* z = read_box(a[2],mode);
         if (z) return TREE(SYM_Power,TREE(SYM_Subscript,x,y),z);

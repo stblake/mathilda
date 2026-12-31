@@ -42,6 +42,7 @@
 
 #include "dialog.h"
 #include "parse.h"
+#include "notation.h"
 #include "print.h"
 #include "eval.h"
 #include "symtab.h"
@@ -263,7 +264,9 @@ static bool dlg_eval_line(const char* text, int line, Expr** last) {
     char* cooked = repl_apply_pre_read(text);
     if (!cooked) { dlg_write("Parse error\n\n"); return false; }
     bool suppressed = dlg_ends_with_semicolon(cooked);
+    int reading = notation_set_reading(1);   /* typed input honours Notation */
     Expr* parsed = parse_expression(cooked);
+    notation_set_reading(reading);
     free(cooked);
     if (!parsed) { dlg_write("Parse error\n\n"); return false; }
 
