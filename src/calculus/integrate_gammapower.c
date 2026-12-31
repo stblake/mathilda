@@ -300,6 +300,15 @@ static Expr* gp_gform(Expr* a, Expr* p, Expr* q, Expr* s, Expr* x) {
     return gp_ev2("Times", gp_ev2("Times", pre, wp), gp_ev2("Gamma", expr_copy(s), w));
 }
 
+/* No call with head `name` anywhere in e. */
+static bool gp_free_of_head(const Expr* e, const char* name) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    if (gp_head_is(e, name)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!gp_free_of_head(e->data.function.args[i], name)) return false;
+    return gp_free_of_head(e->data.function.head, name);
+}
+
 static bool gp_is_zero_int(const Expr* e) {
     return e && e->type == EXPR_INTEGER && e->data.integer == 0;
 }
@@ -379,8 +388,62 @@ static Expr* gp_trig_try(Expr* f, Expr* x) {
     return body;
 }
 
+/* K (a + b x)^p E^(e0 + e1 x), a != 0, p a non-integer rational or symbolic: the
+ * exact shift u = a + b x leaves u^p E^(e1 u/b), which the cascade answers at once
+ * (Erf for a half-integer p, Gamma otherwise).  Unshifted, Sqrt[1 + x] E^(-x)
+ * spent 11 s in the search stages and came back unevaluated. */
+static Expr* gp_shifted_try(Expr* f, Expr* x) {
+    if (!gp_head_is(f, "Times")) return NULL;
+    size_t nf = f->data.function.arg_count;
+    Expr* base = NULL; Expr* p = NULL; Expr* arg = NULL;   /* borrowed */
+    for (size_t i = 0; i < nf; i++) {
+        Expr* t = f->data.function.args[i];
+        if (gp_free_of(t, x)) continue;
+        if (!gp_head_is(t, "Power") || t->data.function.arg_count != 2) return NULL;
+        Expr* b = t->data.function.args[0];
+        Expr* e = t->data.function.args[1];
+        if (!arg && b->type == EXPR_SYMBOL && b->data.symbol.name == intern_symbol("E")) arg = e;
+        else if (!base && gp_head_is(b, "Plus") && gp_free_of(e, x)
+                 && (gp_head_is(e, "Rational")
+                     || (gp_has_foreign_symbol(e, x) && !gp_is_number(e)))) { base = b; p = e; }
+        else return NULL;
+    }
+    if (!base || !arg) return NULL;
+    Expr* b  = gp_ev2("D", expr_copy(base), expr_copy(x));
+    Expr* e1 = gp_ev2("D", expr_copy(arg), expr_copy(x));
+    Expr* r = NULL;
+    if (gp_free_of(b, x) && gp_free_of(e1, x) && !gp_is_zero_int(b) && !gp_is_zero_int(e1)) {
+        Expr* u  = gp_sym("Integrate`gpU");
+        Expr* c  = gp_ev2("Divide", e1, expr_copy(b));
+        e1 = NULL;
+        Expr* in = gp_ev2("Times", gp_ev2("Power", expr_copy(u), expr_copy(p)),
+                          gp_ev2("Power", gp_sym("E"), gp_ev2("Times", expr_copy(c), expr_copy(u))));
+        Expr* h  = gp_ev2("Integrate", in, expr_copy(u));
+        if (gp_free_of(h, u) || !gp_free_of_head(h, "Integrate")) expr_free(h);
+        else {
+            /* arg - c base is free of x: the constant left over by the shift */
+            Expr* e0 = gp_ev(gp_fn1("Simplify", gp_ev2("Subtract", expr_copy(arg),
+                           gp_ev2("Times", expr_copy(c), expr_copy(base)))));
+            if (gp_free_of(e0, x)) {
+                Expr* hb = gp_ev2("ReplaceAll", h, gp_fn2("Rule", expr_copy(u), expr_copy(base)));
+                Expr* k  = gp_ev2("Divide", gp_ev2("Power", gp_sym("E"), e0), expr_copy(b));
+                for (size_t i = 0; i < nf; i++)
+                    if (gp_free_of(f->data.function.args[i], x))
+                        k = gp_ev2("Times", k, expr_copy(f->data.function.args[i]));
+                r = gp_ev2("Times", k, hb);
+            } else { expr_free(e0); expr_free(h); }
+        }
+        expr_free(c); expr_free(u);
+    }
+    expr_free(b); if (e1) expr_free(e1);
+    return r;
+}
+
 Expr* integrate_gammapower_try(Expr* f, Expr* x) {
     if (!f || !x || x->type != EXPR_SYMBOL) return NULL;
+
+    Expr* shifted = gp_shifted_try(f, x);
+    if (shifted) return shifted;
 
     Expr* p = NULL; Expr* a = NULL; Expr* K = NULL; long m = 0;
     if (!gp_split(f, x, &p, &a, &m, &K)) return gp_trig_try(f, x);

@@ -1854,6 +1854,15 @@ static void t_riccati_ivp_both_sides(void) {
                " !FreeQ[f, BesselJ] && Abs[N[f[1]] - 1] < 10^-10]");
 }
 
+/* x is linear in y: the first integral of the swapped equation is fitted to the
+ * condition, where the explicit branches (C[1] + Log[x]) have no value at 0. */
+static void t_inverse_orientation_ivp(void) {
+    check_true("DSolve[{(2 Sin[y[x]] - x) y'[x] == Tan[y[x]], y[0] == 0}, y, x]"
+               " === {{Cos[y[x]]^2 + x Sin[y[x]] == 1}}");
+    check_true("DSolve[{(2 Sin[y[x]] - x) y'[x] == Tan[y[x]], y[0] == Pi/2}, y, x]"
+               " === {{Cos[y[x]]^2 + x Sin[y[x]] == 0}}");
+}
+
 /* ---- M6 (Phase 2): heat-equation Cauchy problem by the heat kernel (DSolve auto
  * + pinned DSolve`HeatKernel).  The Gaussian convolution is nonelementary, so the
  * solution is the unevaluated heat-kernel integral; the kernel itself is verified
@@ -4419,6 +4428,7 @@ int main(void) {
     TEST(t_pdeclassify);
     TEST(t_wave_dalembert);
     TEST(t_riccati_ivp_both_sides);
+    TEST(t_inverse_orientation_ivp);
     TEST(t_heat_kernel);
     TEST(t_sys_pde_pinned_methods);
     TEST(t_pde_quasilinear);
