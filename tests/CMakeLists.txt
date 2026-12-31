@@ -1563,6 +1563,8 @@ set(COMMON_SRC
     ../src/graphics/plot.c
     ../src/graphics/plot3d.c
     ../src/graphics/plotrange.c
+    ../src/graphics/plotrange_features.c
+    ../src/graphics/plotrange_features2d.c
     ../src/graphics/implicit3d.c
     ../src/graphics/parametricplot.c
     ../src/graphics/parametricplot3d.c
