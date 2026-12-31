@@ -2147,6 +2147,25 @@ static void test_inverse_principal_ranges(void) {
     run_test("PossibleZeroQ[ArcTan[-I Coth[1]] + Pi/2 + I]", "True");
 }
 
+/* A pole both sides share is not a solution, though lhs - rhs cancels it
+ * (solve_canon_keep_poles); nor is a factor's root at another factor's pole. */
+static void test_shared_poles_excluded(void) {
+    run_test("Solve[x + 1/(x - 1) == 1 + 1/(x - 1), x]", "List[]");
+    run_test("Solve[x^2 + 1/(x - 1) == 1 + 1/(x - 1), x]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[1/x + x == 1/x, x]", "List[]");
+    run_test("Solve[1/x + x == 1/x, x, Reals]", "List[]");
+    run_test("Solve[1/x + x == 1/x, x, Integers]", "List[]");
+    run_test("Solve[a/x + x == a/x, x]", "List[]");
+    run_test("Solve[{1/x + x == 1/x, y == 1}, {x, y}]", "List[]");
+    run_test("Solve[1/x + x^2 == 1/x + x && y == x, {x, y}]", "List[List[Rule[x, 1], Rule[y, 1]]]");
+    run_test("Solve[x^2 + Log[x - 1] == 1 + Log[x - 1], x]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[x^2 + 1/Sqrt[x] == x + 1/Sqrt[x], x]", "List[List[Rule[x, 1]]]");
+    run_test("Solve[(x^2 - 1) (1 + 1/(x - 1)) == 0, x]", "List[List[Rule[x, -1]], List[Rule[x, 0]]]");
+    /* a pole that is no root changes nothing */
+    run_test("Solve[x + 1/(x - a) == 1/(x - a), x]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[x^2 + 1/(x - 2) == 1 + 1/(x - 2), x]", "List[List[Rule[x, -1]], List[Rule[x, 1]]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -2238,6 +2257,7 @@ int main(void) {
     TEST(test_family_with_relations);
     TEST(test_canonical_form_groups);
     TEST(test_piecewise_heads);
+    TEST(test_shared_poles_excluded);
     TEST(test_reals_parametric_offsets);
     TEST(test_rationals_domain);
     TEST(test_modulus_domain);

@@ -2408,12 +2408,21 @@ static void test_principal_branch_ranges(void) {
              "Equal[x, Times[Rational[-1, 2], Power[E, Rational[-1, 2]]]]");
 }
 
+/* As Solve: a pole both sides share stays excluded. */
+static void test_shared_poles_excluded(void) {
+    run_test("Reduce[1/x + x == 1/x, x]", "False");
+    run_test("Reduce[x^2 + 1/(x - 1) == 1 + 1/(x - 1), x]", "Equal[x, -1]");
+    run_test("Reduce[x^2 + 1/(x - 1) == 1 + 1/(x - 1), x, Reals]", "Equal[x, -1]");
+    run_test("Reduce[x^2 + 1/(x - 2) == 1 + 1/(x - 2), x]", "Or[Equal[x, -1], Equal[x, 1]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_cx_default_domain_ineq);
     TEST(test_cx_relations_on_real_functions);
+    TEST(test_shared_poles_excluded);
 
     TEST(test_decides_true);
     TEST(test_decides_false);

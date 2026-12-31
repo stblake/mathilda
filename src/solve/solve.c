@@ -1832,6 +1832,34 @@ static Expr* single_eq_product_split(const Expr* equation, const Expr* vars_list
     return out;
 }
 
+/* The rows of `agg` (consumed) at which no singular base of the product `r`
+ * vanishes: a root of one factor that is a pole of another, x == 1 in
+ * (x^2 - 1) (1 + 1/(x - 1)), is no zero of the product. */
+static Expr* drop_pole_rows(Expr* agg, const Expr* r, const Expr* vars) {
+    Expr* bases = solve_canon_singular_bases(r, vars);
+    size_t nb = bases->data.function.arg_count, n = agg->data.function.arg_count, nk = 0;
+    if (nb == 0 || n == 0) { expr_free(bases); return agg; }
+    Expr** kept = (Expr**)malloc(n * sizeof(Expr*));
+    mth_msg_suppress_push();
+    for (size_t i = 0; i < n; i++) {
+        bool pole = false;
+        for (size_t j = 0; j < nb && !pole; j++) {
+            Expr* z = eval_and_free(sv_fn1(SYM_PossibleZeroQ,
+                sv_fn2(SYM_ReplaceAll, expr_copy(bases->data.function.args[j]),
+                       expr_copy(agg->data.function.args[i]))));
+            pole = sv_is_true(z);
+            expr_free(z);
+        }
+        if (!pole) kept[nk++] = expr_copy(agg->data.function.args[i]);
+    }
+    mth_msg_suppress_pop();
+    expr_free(bases);
+    expr_free(agg);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), kept, nk);
+    free(kept);
+    return out;
+}
+
 /* Solve f1 f2 ... fk == 0 in one variable factor by factor (a product that is
  * not a polynomial: x Sin[x], y Cos[y^2], x^a (1 - x)^b (2 - 3 x)).  Over the
  * Complexes a transcendental factor gives its principal inverse values; over
@@ -1870,6 +1898,7 @@ static Expr* solve_zero_product(const Expr* eq, const Expr* var, const Expr* dom
         agg = eval_and_free(sv_fn2(SYM_Join, agg, s));
     }
     if (complexes && g_solve_principal > 0) g_solve_principal--;
+    if (ok) agg = drop_pole_rows(agg, r, var);
     expr_free(r);
     if (!ok) { expr_free(agg); return NULL; }
     /* The reference lists the union in canonical order. */
@@ -1921,6 +1950,7 @@ static Expr* solve_system_product_split(const Expr* sys, const Expr* vars, const
         agg = eval_and_free(sv_fn2(SYM_Join, agg, s));
     }
     if (complexes && g_solve_principal > 0) g_solve_principal--;
+    if (ok) agg = drop_pole_rows(agg, r, vars);
     expr_free(r);
     if (!ok) { expr_free(agg); return NULL; }
     /* The reference lists the union in canonical order. */
@@ -3177,6 +3207,22 @@ static Expr* builtin_solve_impl(Expr* res) {
     if (!is_valid_solve_vars(vars)) {
         warn_ivar(vars);
         return NULL;
+    }
+
+    /* A pole both sides share is kept as an inequation before anything
+     * subtracts the sides (solve_canon_keep_poles).  Not under Modulus.  A
+     * declined rewrite leaves the call as it was written. */
+    if (!opts.modulus) {
+        Expr* kp = solve_canon_keep_poles(res->data.function.args[0], vars, false);
+        if (kp) {
+            Expr** na = (Expr**)malloc(argc * sizeof(Expr*));
+            na[0] = kp;
+            for (size_t i = 1; i < argc; i++) na[i] = expr_copy(res->data.function.args[i]);
+            Expr* r = eval_and_free(expr_new_function(expr_copy(res->data.function.head), na, argc));
+            free(na);
+            if (head_is(r, SYM_Solve)) { expr_free(r); return NULL; }
+            return r;
+        }
     }
 
     /* Element conditions naming every variable are the domain argument
