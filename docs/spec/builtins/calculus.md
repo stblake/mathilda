@@ -5647,6 +5647,23 @@ Integrate[1/(49/9 + Log[x]^2), {x, 0, 1}]                         (* 0.152514 *)
   inside the window those members span; otherwise the stage declines as before.
   `Integrate[Tan[x], {x, 0, b}, Assumptions -> 0 < b < Pi/2]` is
   `-Log[Cos[b]]`. Under `2 < b < 3` the integral diverges (`Integrate::idiv`).
+- **The hull certificate for a symbolic bound (issue #282).** An
+  antiderivative that needs a numeric continuity check (a polylogarithm ladder
+  in `E^(I x)`, a `RootSum`, a head with unknown cuts, a pole set `Solve`
+  cannot place) used to be refused whenever a bound was symbolic. Every
+  interval the assumptions admit lies inside one numeric interval, the hull:
+  the least and greatest values the bounds can take, by interval arithmetic
+  over the numeric bounds the assumptions put on each parameter. When `F` is
+  a continuous antiderivative on the whole hull, `F(b) - F(a)` holds for every
+  admitted bound. Continuity is checked piece by piece: `F(q) - F(p)` against a
+  Gauss–Legendre value of the integral, with bisection, so a jump of `F`
+  survives and refuses. The value is also compared with `NIntegrate` at sample
+  points of the region. `Integrate[x Tan[x], {x, -1, t}, Assumptions -> 0 < t < 1]`
+  is now the dilogarithm form `F(t) - F(-1)`, with
+  `F = -I x^2/2 - x Log[1 - I E^(-I x)] - x Log[1 + I E^(-I x)] - I PolyLog[2, -I E^(-I x)] - I PolyLog[2, I E^(-I x)]`.
+  A range that reaches a pole (`0 < t < 2`) or a cut of `F`
+  (`x/(2 + Cos[x])` on `{0, t}`, `0 < t < 5`), or a range with no numeric
+  bound (`t > 0`), stays unevaluated.
 
 **A dependent logarithm is a constant away from its value** (v0.7673). `Log[E^x]` is `x`
 only for `|Im x| < Pi`; elsewhere the two differ by a constant. `RischTranscendental` checks

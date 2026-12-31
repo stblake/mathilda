@@ -58,6 +58,7 @@
 #include "integrate_sample.h"   /* integrate_sample_region_point, the numeric probe */
 #include "integrate_converge.h"  /* integrate_conv_point: the shared certificate */
 #include "poly/flint_qqbar.h"     /* flint_qqbar_is_constant_algebraic */
+#include "simp.h"             /* AssumeCtx: the numeric ranges of nl_param_range */
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -1878,6 +1879,233 @@ static int nl_denominator_interior_root_scan(Expr* f, Expr* x, Expr* a, Expr* b)
     return result;
 }
 
+/* -------------------------------------------------------------------------
+ * Symbolic bounds: the hull of the integration range (issue #282).
+ * -------------------------------------------------------------------------
+ * With a symbolic bound (Integrate[x Tan[x], {x, -1, t}, Assumptions ->
+ * 0 < t < 1]) the numeric cross-checks above have no interval to check, so
+ * an antiderivative that needs one (a polylogarithm ladder in E^(I x), a
+ * head with unknown cuts, an undecidable pole set) used to be refused
+ * outright.  But every interval [a, b] the assumptions admit lies inside one
+ * fixed numeric interval, the HULL [L, U]: L the least value a or b can
+ * take, U the greatest, read off the assumptions' numeric bounds on the
+ * parameters by interval arithmetic.  An antiderivative F that is continuous
+ * on the whole hull is a continuous antiderivative on every admitted
+ * [a, b], so F(b) - F(a) is the integral for EVERY admitted parameter value
+ * -- which is exactly the certificate the symbolic answer needs.  F's
+ * continuity on the hull is checked numerically (nl_hull_continuity_ok); a
+ * hull the assumptions do not bound (t > 0) certifies nothing. */
+
+/* The tightest numeric bounds the assumptions `as` state directly on the
+ * symbol p: lo <= p <= hi (-Inf / +Inf when a side is unbounded).  Reads the
+ * normalized facts (chained inequalities already split into pairs); a side
+ * of a relation is a bound when it is a numeric constant (1, Pi/2, E).  Only
+ * facts that entail the bound are read, so the range is sound, though it may
+ * be wider than the true one (a coupling s < t gives t no bound). */
+static void nl_param_range(const Expr* p, Expr* as, double* lo, double* hi) {
+    *lo = -INFINITY; *hi = INFINITY;
+    if (!as) return;
+    AssumeCtx* ctx = assume_ctx_from_expr(as);
+    if (ctx->inconsistent) { assume_ctx_free(ctx); return; }
+    for (size_t i = 0; i < ctx->count; i++) {
+        const Expr* f = ctx->facts[i];
+        if (!f || f->type != EXPR_FUNCTION || f->data.function.arg_count != 2) continue;
+        bool less = head_name_is(f, "Less") || head_name_is(f, "LessEqual");
+        bool greater = head_name_is(f, "Greater") || head_name_is(f, "GreaterEqual");
+        if (!less && !greater) continue;
+        Expr* l = f->data.function.args[0];
+        Expr* r = f->data.function.args[1];
+        Expr* other;
+        bool upper;        /* the fact bounds p from above */
+        if (expr_eq(l, (Expr*)p))      { other = r; upper = less; }
+        else if (expr_eq(r, (Expr*)p)) { other = l; upper = greater; }
+        else continue;
+        if (!expr_is_numeric_quantity(other)) continue;
+        double v;
+        if (nl_numeric(other, &v) != 1) continue;
+        if (upper) { if (v < *hi) *hi = v; }
+        else       { if (v > *lo) *lo = v; }
+    }
+    assume_ctx_free(ctx);
+}
+
+/* The numeric range [lo, hi] of the bound expression e over the parameter
+ * ranges the assumptions give (interval arithmetic: each parameter replaced
+ * by Interval[{lo, hi}] and the whole evaluated numerically).  False when a
+ * parameter is unbounded or the result is not one finite interval. */
+static bool nl_bound_range(Expr* e, Expr* as, double* lo, double* hi) {
+    double v;
+    int k = nl_numeric(e, &v);
+    if (k == 1) { *lo = *hi = v; return true; }
+    if (k != 0 || !as) return false;
+    Expr** ps = NULL; size_t np = 0;
+    nl_collect_param_syms(e, &ps, &np);
+    bool ok = np > 0;
+    Expr* rules = NULL;
+    if (ok) {
+        Expr** rs = malloc(np * sizeof(Expr*));
+        size_t nr = 0;
+        for (size_t i = 0; i < np; i++) {
+            double plo, phi;
+            nl_param_range(ps[i], as, &plo, &phi);
+            if (!ok || !isfinite(plo) || !isfinite(phi) || plo > phi) { ok = false; continue; }
+            rs[nr++] = mk_fn2("Rule", expr_copy(ps[i]),
+                              mk_fn1("Interval", mk_fn2("List", expr_new_real(plo),
+                                                        expr_new_real(phi))));
+        }
+        if (ok) rules = expr_new_function(mk_sym("List"), rs, nr);
+        else { for (size_t i = 0; i < nr; i++) expr_free(rs[i]); }
+        free(rs);
+    }
+    for (size_t i = 0; i < np; i++) expr_free(ps[i]);
+    free(ps);
+    if (!ok) return false;
+    arith_warnings_mute_push();
+    Expr* iv = eval_take(mk_fn1("Quiet", mk_fn1("N",
+                   mk_fn2("ReplaceAll", expr_copy(e), rules))));
+    arith_warnings_mute_pop();
+    ok = iv && head_name_is(iv, "Interval") && iv->data.function.arg_count == 1 &&
+         head_name_is(iv->data.function.args[0], "List") &&
+         iv->data.function.args[0]->data.function.arg_count == 2 &&
+         nl_real_double(iv->data.function.args[0]->data.function.args[0], lo) &&
+         nl_real_double(iv->data.function.args[0]->data.function.args[1], hi) &&
+         isfinite(*lo) && isfinite(*hi) && *lo <= *hi;
+    if (iv) expr_free(iv);
+    return ok;
+}
+
+/* The hull [L, U] of every interval {a, b} the assumptions admit, either
+ * orientation.  False unless both bounds have finite numeric ranges and the
+ * hull is a proper interval.  *Lpar / *Upar: that end of the hull is the end
+ * of a parameter's range (an end the bound approaches, maybe never reaches),
+ * not a fixed numeric bound. */
+static bool nl_symbolic_hull(Expr* a, Expr* b, Expr* as, double* L, double* U,
+                             bool* Lpar, bool* Upar) {
+    double alo, ahi, blo, bhi;
+    if (!nl_bound_range(a, as, &alo, &ahi) || !nl_bound_range(b, as, &blo, &bhi))
+        return false;
+    double v;
+    bool afix = nl_numeric(a, &v) == 1, bfix = nl_numeric(b, &v) == 1;
+    *L = fmin(alo, blo);
+    *U = fmax(ahi, bhi);
+    *Lpar = (!afix && alo == *L) || (!bfix && blo == *L);
+    *Upar = (!afix && ahi == *U) || (!bfix && bhi == *U);
+    return *L < *U;
+}
+
+/* N[e /. x -> xv] as a complex double; false unless finite.  A silent probe. */
+static bool nl_complex_at(Expr* e, Expr* x, double xv, double* re, double* im) {
+    arith_warnings_mute_push();
+    Expr* sub = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", expr_copy(e),
+                                 mk_fn2("Rule", expr_copy(x), expr_new_real(xv)))));
+    bool ok = sub && nl_complex_double(sub, re, im);
+    arith_warnings_mute_pop();
+    if (sub) expr_free(sub);
+    return ok;
+}
+
+/* The continuity walk of nl_hull_continuity_ok over [p, q], F(p) and F(q)
+ * known: the 5-point Gauss-Legendre value of the integral of f over [p, q]
+ * against F(q) - F(p).  A piece where they disagree is bisected; a smooth F
+ * agrees once the pieces are short enough, while a jump of F inside the
+ * piece survives every bisection (the difference tends to the jump), so the
+ * walk fails there at the depth limit.  *budget bounds the evaluations. */
+static bool nl_hull_piece_ok(Expr* F, Expr* f, Expr* x, double p, double q,
+                             double Fpr, double Fpi, double Fqr, double Fqi,
+                             int depth, int* budget) {
+    static const double gx[5] = { 0.0, -0.5384693101056831, 0.5384693101056831,
+                                  -0.9061798459386640, 0.9061798459386640 };
+    static const double gw[5] = { 0.5688888888888889, 0.4786286704993665, 0.4786286704993665,
+                                  0.2369268850561891, 0.2369268850561891 };
+    double c = 0.5 * (p + q), h = 0.5 * (q - p);
+    double qr = 0.0, qi = 0.0;
+    for (int k = 0; k < 5; k++) {
+        double fr, fi;
+        if (--*budget < 0 || !nl_complex_at(f, x, c + h * gx[k], &fr, &fi)) return false;
+        qr += gw[k] * fr;
+        qi += gw[k] * fi;
+    }
+    qr *= h; qi *= h;
+    double dr = Fqr - Fpr, di = Fqi - Fpi;
+    double scale = 1.0 + hypot(dr, di) + hypot(qr, qi) + hypot(Fpr, Fpi) + hypot(Fqr, Fqi);
+    if (hypot(dr - qr, di - qi) <= 1e-8 * scale) return true;
+    if (depth >= 48) return false;
+    double mr, mi;
+    if (--*budget < 0 || !nl_complex_at(F, x, c, &mr, &mi)) return false;
+    return nl_hull_piece_ok(F, f, x, p, c, Fpr, Fpi, mr, mi, depth + 1, budget) &&
+           nl_hull_piece_ok(F, f, x, c, q, mr, mi, Fqr, Fqi, depth + 1, budget);
+}
+
+/* F is a continuous antiderivative of f on the hull [L, U]: F' = f and no
+ * jump anywhere inside, checked piece by piece (nl_hull_piece_ok).  An end
+ * of the hull that is the end of a parameter's range (Lpar / Upar) is moved
+ * inward by 10^-6 of the hull: the range may approach a pole of f there
+ * that it never reaches (Tan[x] on {0, t} with t < Pi/2), and F is read in
+ * machine arithmetic -- next to the pole a Log[1 - I E^(-I x)] term loses
+ * the digits a closer end would need.  A fixed numeric end is kept exact
+ * (moved only where F is not finite at all). */
+static bool nl_hull_continuity_ok(Expr* F, Expr* f, Expr* x, double L, double U,
+                                  bool Lpar, bool Upar) {
+    double w = U - L;
+    if (!(w > 0.0) || !isfinite(w)) return false;
+    if (Lpar) L += 1e-6 * w;
+    if (Upar) U -= 1e-6 * w;
+    double Lr, Li, Ur, Ui;
+    if (!nl_complex_at(F, x, L, &Lr, &Li)) {
+        if (Lpar) return false;
+        L += 1e-6 * w;
+        if (!nl_complex_at(F, x, L, &Lr, &Li)) return false;
+    }
+    if (!nl_complex_at(F, x, U, &Ur, &Ui)) {
+        if (Upar) return false;
+        U -= 1e-6 * w;
+        if (!nl_complex_at(F, x, U, &Ur, &Ui)) return false;
+    }
+    const int NP = 16;
+    int budget = 6000;
+    double pr = Lr, pi = Li, p = L;
+    for (int i = 1; i <= NP; i++) {
+        double q = (i == NP) ? U : L + (U - L) * ((double)i / (double)NP);
+        double qr, qi;
+        if (i == NP) { qr = Ur; qi = Ui; }
+        else if (!nl_complex_at(F, x, q, &qr, &qi)) return false;
+        if (!nl_hull_piece_ok(F, f, x, p, q, pr, pi, qr, qi, 0, &budget)) return false;
+        p = q; pr = qr; pi = qi;
+    }
+    return true;
+}
+
+/* The symbolic value V of Integrate[f, {x, a, b}] at the admissible sample
+ * points of the bounds' parameters against NIntegrate: true iff at least one
+ * point agrees and none disagrees.  A guard on the telescoping itself (the
+ * boundary values are Refined under the assumptions), after the hull
+ * certificate has proved F continuous. */
+static bool nl_symbolic_sample_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V, Expr* as) {
+    /* every parameter -- the bounds', the value's, the integrand's -- sampled
+     * together, from the assumptions' region */
+    Expr* ab = mk_fn4("List", expr_copy(a), expr_copy(b), expr_copy(V), expr_copy(f));
+    const Expr* params[8];
+    size_t np = integrate_sample_collect_params(ab, x, params, 8);
+    int agreed = 0;
+    bool bad = false;
+    for (int k = 0; k < 2 && !bad && np >= 1 && np <= 7; k++) {
+        Expr* pt = integrate_sample_region_point(as, params, np, k);
+        if (!pt) break;
+        Expr* s = eval_take(mk_fn2("ReplaceAll", expr_copy(ab), pt));   /* pt consumed */
+        double vr, vi, nr, ni;
+        if (s && head_name_is(s, "List") && s->data.function.arg_count == 4 &&
+            nl_complex_double(s->data.function.args[2], &vr, &vi) &&
+            integrate_nintegrate_probe(s->data.function.args[3], x, s->data.function.args[0],
+                                       s->data.function.args[1], &nr, &ni)) {
+            if (hypot(vr - nr, vi - ni) <= 1e-6 * (1.0 + hypot(vr, vi))) agreed++;
+            else bad = true;
+        }
+        if (s) expr_free(s);
+    }
+    expr_free(ab);
+    return agreed > 0 && !bad;
+}
+
 /* True if exponent `e` denotes a non-integer power (a radical): a Rational with
  * denominator != 1, or a non-integer real.  A radical's real branch can kink or
  * jump where its radicand vanishes, which is the hazard the scan below looks
@@ -3654,14 +3882,36 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         nl_collect_poles(f_poles, x, a, b, &poles, assumptions);
     }
     bool force_validate = false;
+    /* With a symbolic bound, the hull [hullL, hullU] of every interval the
+     * assumptions admit (nl_symbolic_hull), when it is bounded: the numeric
+     * interval the scans and the continuity certificate work on instead. */
+    double hullL = 0.0, hullU = 0.0;
+    bool sym_bounds, have_hull = false, hullLpar = false, hullUpar = false;
+    {
+        double av_, bv_;
+        sym_bounds = nl_numeric(a, &av_) == 0 || nl_numeric(b, &bv_) == 0;
+        if (sym_bounds && assumptions)
+            have_hull = nl_symbolic_hull(a, b, assumptions, &hullL, &hullU,
+                                         &hullLpar, &hullUpar);
+    }
     if (poles.undecidable) {
         /* Solve could not place the poles symbolically.  Try to settle it
          * numerically: if the denominator has no real root in (a, b) the
          * "poles" were spurious (complex conditional roots of a nowhere-zero
          * trig denominator); proceed but force the numeric cross-check since
          * detection was incomplete.  Any real interior root, or an unscannable
-         * denominator, is left unevaluated. */
-        if (nl_denominator_interior_root_scan(f, x, a, b) != 0) {
+         * denominator, is left unevaluated.  With a symbolic bound the scan
+         * runs over the hull, which contains every admitted interval. */
+        int scan;
+        if (have_hull) {
+            Expr* hl = expr_new_real(hullL);
+            Expr* hu = expr_new_real(hullU);
+            scan = nl_denominator_interior_root_scan(f, x, hl, hu);
+            expr_free(hl); expr_free(hu);
+        } else {
+            scan = nl_denominator_interior_root_scan(f, x, a, b);
+        }
+        if (scan != 0) {
             poleset_free(&poles); expr_free(F);
             if (f_poles != f) expr_free(f_poles);
             return NULL;
@@ -3777,7 +4027,8 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
     }
     if (nl_has_unknown_cut_head(F, x)) {
         double av_, bv_;
-        if (!nl_numeric(a, &av_) || !nl_numeric(b, &bv_)) {
+        /* with a symbolic bound, trusted only through the hull certificate */
+        if (!have_hull && (!nl_numeric(a, &av_) || !nl_numeric(b, &bv_))) {
             poleset_free(&ecuts); poleset_free(&cuts); poleset_free(&poles);
             free(oldv);
             expr_free(F);
@@ -4186,7 +4437,15 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
          * the real check refuses every complex value */
         bool (*check)(Expr*, Expr*, Expr*, Expr*, Expr*, Expr* const*, size_t) =
             contains_head(f, "Complex") ? nl_crosscheck_complex_ok : nl_crosscheck_ok;
-        if (!bounds_num || !check(f, x, a, b, total, split.pts, split.n)) {
+        /* A symbolic bound: F(b) - F(a) holds for every admitted bound when
+         * F is a continuous antiderivative on the hull of the admitted
+         * intervals (nl_hull_continuity_ok), confirmed at sample points of
+         * the assumptions' region (issue #282). */
+        if (!bounds_num && have_hull &&
+            nl_hull_continuity_ok(F, f, x, hullL, hullU, hullLpar, hullUpar) &&
+            nl_symbolic_sample_ok(f, x, a, b, total, assumptions)) {
+            /* certified */
+        } else if (!bounds_num || !check(f, x, a, b, total, split.pts, split.n)) {
             /* as in 4b': a pinned Trager antiderivative's exact jumps */
             Expr* jc = (bounds_num && bpv) ? nl_jump_corrected(F, f, x, bpv, nsp, bjp, nbj, total) : NULL;
             expr_free(total);

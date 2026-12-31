@@ -713,6 +713,67 @@ static void test_nl_periodic_poles_symbolic_bound(void) {
              "\"idiv\"");
 }
 
+/* Issue #282: a symbolic bound whose antiderivative needs the continuity
+ * certificate (a polylogarithm ladder in E^(I x), a RootSum, a head with
+ * unknown cuts) closes when F is continuous on the hull of every admitted
+ * interval -- checked numerically at several admitted values of the bound
+ * and by differentiation -- and stays unevaluated when the admitted range
+ * reaches a pole or a cut of F. */
+static void sym_bound_match(const char* f, const char* a, const char* b,
+                            const char* as, const char* tv) {
+    char buf[4096];
+    /* closed, matches NIntegrate at t = tv, and d/dt of it is the integrand */
+    snprintf(buf, sizeof(buf),
+             "Module[{r = Integrate[%s, {x, %s, %s}, Assumptions -> %s]}, "
+             "FreeQ[r, Integrate] && "
+             "Abs[N[(r /. t -> %s) - NIntegrate[%s, Evaluate[{x, %s, %s} /. t -> %s]]]] < 10^-9 && "
+             "Abs[N[(D[r, t] - D[%s, t] (%s /. x -> %s) + D[%s, t] (%s /. x -> %s)) "
+             "/. t -> %s]] < 10^-9]",
+             f, a, b, as, tv, f, a, b, tv, b, f, b, a, f, a, tv);
+    check_eq(buf, "True");
+}
+
+static void test_nl_symbolic_bound_hull_certificate(void) {
+    /* the issue's integrand and its siblings, several admitted t each */
+    const char* tvs[] = { "1/10", "1/2", "99/100" };
+    for (int i = 0; i < 3; i++) {
+        sym_bound_match("x Tan[x]", "-1", "t", "0 < t < 1", tvs[i]);
+        sym_bound_match("x^2 Tan[x]", "-1", "t", "0 < t < 1", tvs[i]);
+        sym_bound_match("x Sec[x]", "-1", "t", "0 < t < 1", tvs[i]);
+        sym_bound_match("1/(x^5 + x + 3)", "0", "t", "0 < t < 1", tvs[i]);
+    }
+    sym_bound_match("Tan[x]", "-1", "t", "0 < t < 1", "1/2");
+    sym_bound_match("Sec[x]^2", "-1", "t", "0 < t < 1", "1/2");
+    sym_bound_match("x Sec[x]^2", "-1", "t", "0 < t < 1", "1/2");
+    sym_bound_match("1/(x - 2)", "0", "t", "0 < t < 1", "1/2");
+    sym_bound_match("x Cot[x]", "1", "t", "1 < t < 3", "29/10");
+    sym_bound_match("x Cot[x]", "1", "t", "1 < t < 3", "11/10");
+    sym_bound_match("x Tan[x]", "2", "t", "2 < t < 4", "39/10");
+    sym_bound_match("x Tan[x]", "0", "t", "0 < t < Pi/2", "157/100");  /* range reaches the pole */
+    sym_bound_match("x Tan[2 x]", "-1/2", "t", "0 < t < 1/2", "49/100");
+    sym_bound_match("x/(2 + Sin[x])", "0", "t", "0 < t < 3", "29/10");
+    sym_bound_match("1/(2 + Cos[x])", "0", "t", "0 < t < 5", "49/10");
+    /* a symbolic lower bound, and both bounds symbolic */
+    sym_bound_match("x Tan[x]", "t", "1", "-1 < t < 0", "-9/10");
+    sym_bound_match("x Tan[x]", "-t", "t", "0 < t < 1", "99/100");
+    sym_bound_match("x Tan[x]", "-1", "2 t", "0 < t < 1/2", "49/100");
+    /* t -> 1-: the value tends to the integral over {-1, 1} */
+    check_eq("Module[{r = Integrate[x Tan[x], {x, -1, t}, Assumptions -> 0 < t < 1]}, "
+             "Abs[N[(r /. t -> 1) - NIntegrate[x Tan[x], {x, -1, 1}]]] < 10^-9]", "True");
+    /* a pole of the integrand inside the admitted range: no finite value */
+    check_eq("FreeQ[Integrate[x Tan[x], {x, -1, t}, Assumptions -> 0 < t < 2], Integrate]",
+             "False");
+    check_eq("FreeQ[Integrate[x Csc[x]^2, {x, 1, t}, Assumptions -> 1 < t < 4], Integrate]",
+             "False");
+    /* a jump of F (the cut of PolyLog[2, -(2 + Sqrt[3]) E^(-I x)] at x = Pi)
+     * inside the admitted range: refused, never F(t) - F(0) */
+    check_eq("FreeQ[Integrate[x/(2 + Cos[x]), {x, 0, t}, Assumptions -> 0 < t < 5], Integrate]",
+             "False");
+    /* an unbounded range certifies nothing */
+    check_eq("FreeQ[Integrate[x Tan[x], {x, -1, t}, Assumptions -> t > 0], Integrate]",
+             "False");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -756,6 +817,7 @@ int main(void) {
     TEST(test_nl_nonreal_parametric_poles);
     TEST(test_nl_infinite_endpoint_divergence);
     TEST(test_nl_periodic_poles_symbolic_bound);
+    TEST(test_nl_symbolic_bound_hull_certificate);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }
