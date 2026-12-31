@@ -787,6 +787,40 @@ static void test_nonfinite_and_product_order_parity(void) {
     ac_int_same("Table[If[x < 0.5, 0., x], {x, 0., 1., 0.25}]");
 }
 
+/* A global packed array read by the body is a hidden array argument of the
+ * program (autocompile.c, ac_global_array): Table/Sum over pv[[i]] compiled
+ * nothing before (2500 ns an element, 43 with Compile[]).  The answers are
+ * the interpreter's bit for bit, the global cannot be written through, and a
+ * name the body binds is never taken for the global. */
+static void test_global_array_reads(void) {
+    Expr* e = parse_expression("SeedRandom[11]; acGpv = RandomReal[1, 200]; acGiv = RandomInteger[9, 200]; "
+                               "acGm = RandomReal[1, {20, 20}];");
+    expr_free(evaluate(e)); expr_free(e);
+    ASSERT_MSG(int_body_compiles("acGpv[[i]]^2"), "a global array read did not compile");
+    ASSERT_MSG(int_body_compiles("acGiv[[i]] + 0.5"), "a global int64 array read did not compile");
+    ASSERT_MSG(int_body_compiles("acGm[[i, 3]] + acGm[[2, i]]"), "a global matrix read did not compile");
+    ac_int_same("Table[acGpv[[i]]^2, {i, 200}]");
+    ac_int_same("Table[acGiv[[i]] + 0.5, {i, 200}]");
+    ac_int_same("Table[acGiv[[i]]^2, {i, 200}]");
+    ac_int_same("Sum[acGpv[[i]]^2, {i, 200}]");
+    ac_int_same("Sum[acGpv[[i]], {i, 1, 200, 3}]");
+    ac_int_same("Product[1 + acGpv[[i]]/100, {i, 50}]");
+    ac_int_same("Table[acGpv[[i]] acGpv[[i + 1]], {i, 199}]");
+    ac_int_same("Table[Total[acGm[[i]]], {i, 20}]");
+    ac_int_same("Table[acGm[[i, j]], {i, 3}, {j, 3}]");
+    ac_int_same("Table[acGpv[[i]], {i, 0.5 + 1, 5.5}]");
+    ac_int_same("Module[{w = acGpv}, Table[w[[i]] + 1, {i, 10}]]");
+    /* out of range: the interpreter's message and answer */
+    ac_int_same("Quiet[Table[acGpv[[i]], {i, 198, 202}]]");
+    /* a bound name shadows the global */
+    ac_int_same("Table[With[{acGpv = 3.}, acGpv i], {i, 3}]");
+    ac_int_same("Table[Module[{acGpv = {1., 2.}}, acGpv[[1]] i], {i, 3}]");
+    /* the body cannot write the global */
+    ac_int_same("Module[{r = Table[acGpv[[1]] = i; acGpv[[1]], {i, 3}]}, {r, acGpv[[1]]}]");
+    e = parse_expression("Clear[acGpv, acGiv, acGm]");
+    expr_free(evaluate(e)); expr_free(e);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -796,6 +830,7 @@ int main(void) {
     TEST(test_plot_complex_excluded);
     TEST(test_plot3d_parity);
     TEST(test_table_exact_untouched);
+    TEST(test_global_array_reads);
     TEST(test_nonfinite_and_product_order_parity);
     TEST(test_table_real_parity);
     TEST(test_table_result_type_preserved);
