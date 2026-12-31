@@ -319,6 +319,29 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (!emit_loop_bound(c, s.hi, rhi)) return -1;
         c->scope[c->nscope].name = s.var; c->scope[c->nscope].reg = ri;
         c->scope[c->nscope].type = CT_INT; c->nscope++;
+        uint16_t acc = prod ? (T == CT_INT ? OP_MUL_I : T == CT_REAL ? OP_MUL_R : OP_MUL_C)
+                            : (T == CT_INT ? OP_ADD_I : T == CT_REAL ? OP_ADD_R : OP_ADD_C);
+        if (s.di == 1) {
+            /* Unit step: Do's fused shape (compile review P2/B2) -- the entry
+             * guard once, the bound as hi + 1 (force-checked: hi = INT64_MAX
+             * bails rather than wrap), and OP_LOOP's increment-test-branch in
+             * place of INC, LE, JZ and JMP on every iteration. */
+            Slot one; memset(&one, 0, sizeof one); one.i = 1;
+            int rc = alloc_temp(c), rend = alloc_temp(c);
+            ins(c, OP_LE_I, (uint32_t)rc, (uint32_t)ri, (uint32_t)rhi, z);
+            size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)rc, 0, z);
+            ins(c, OP_CONST, (uint32_t)rc, 0, 0, one);
+            ins_f(c, OP_ADD_I, IF_FORCECHK, (uint32_t)rend, (uint32_t)rhi, (uint32_t)rc, z);
+            size_t Lb = c->n;
+            Val rb; if (!emit(c, A[0], &rb)) { c->nscope--; return -1; }
+            if (CT_NOT_SCALAR(rb.type)) { c->nscope--; c->ok = false; return -1; }
+            coerce(c, &rb, T);
+            ins(c, acc, (uint32_t)racc, (uint32_t)racc, (uint32_t)rb.reg, z);
+            free_if_tmp(c, rb);
+            ins(c, OP_LOOP, (uint32_t)ri, (uint32_t)rend, (uint32_t)Lb, one);
+            if (c->ok) c->code[jz].b = (uint32_t)c->n;           /* loop-exit label */
+            c->temp_top -= 2;                                   /* rc, rend */
+        } else {
         size_t L = c->n;
         int rc = alloc_temp(c);
         ins(c, s.di > 0 ? OP_LE_I : OP_GE_I, (uint32_t)rc, (uint32_t)ri, (uint32_t)rhi, z);
@@ -327,8 +350,6 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         Val rb; if (!emit(c, A[0], &rb)) { c->nscope--; return -1; }
         if (CT_NOT_SCALAR(rb.type)) { c->nscope--; c->ok = false; return -1; }
         coerce(c, &rb, T);
-        uint16_t acc = prod ? (T == CT_INT ? OP_MUL_I : T == CT_REAL ? OP_MUL_R : OP_MUL_C)
-                            : (T == CT_INT ? OP_ADD_I : T == CT_REAL ? OP_ADD_R : OP_ADD_C);
         ins(c, acc, (uint32_t)racc, (uint32_t)racc, (uint32_t)rb.reg, z);
         free_if_tmp(c, rb);
         /* Force-check the counter step (Sum/Product), same reason as Do: a
@@ -336,6 +357,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         Slot step; step.i = s.di; ins_f(c, OP_INC_I, IF_FORCECHK, (uint32_t)ri, 0, 0, step);
         ins(c, OP_JMP, 0, 0, (uint32_t)L, z);
         if (c->ok) c->code[jz].b = (uint32_t)c->n;               /* loop-exit label */
+        }
         c->nscope--;
         c->temp_top -= 2;                                       /* free ri, rhi; racc is result */
         out->reg = racc; out->tmp = true; out->type = T;

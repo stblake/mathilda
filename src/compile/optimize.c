@@ -846,10 +846,16 @@ static bool pass_rebuild(Opt* o, const size_t* hoist_to) {
  * at 2i + 1, so an instruction may write the register an operand of it dies
  * in -- every VM handler reads its operands before it writes RD. */
 
+/* The kinds whose register fields op_desc describes exactly.  The array
+ * element ops are impure (a store may sit between two loads, the index carries
+ * a range check), which the scalar passes already honour, but which registers
+ * they read and write is exact: A_STORE reads the index and the value, A_LOAD
+ * writes its result, A_AXIS reads and writes the running flat index. */
 static bool kind_is_core(int k) {
     return k == K_CONST || k == K_MOVE || k == K_UN || k == K_BIN || k == K_BINK
         || k == K_POWI || k == K_KERN1 || k == K_KERN2 || k == K_INC
-        || k == K_JMP || k == K_JZ || k == K_LOOP || k == K_RET || k == K_NOP;
+        || k == K_JMP || k == K_JZ || k == K_LOOP || k == K_RET || k == K_NOP
+        || k == K_ASTORE || k == K_ALOAD || k == K_AIDX;
 }
 
 /* Count trailing zeros of a nonzero word (as arith_ctz64 in arithmetic.c). */
@@ -1127,6 +1133,65 @@ static bool pass_retarget(Opt* o, bool* progress) {
     return true;
 }
 
+/* Counted loops into OP_LOOP (compile review P2/B2).  The emitter lowers the
+ * counted loops of Table, Map, Nest, Array, ... top-tested:
+ *
+ *     t:   LT_I  rc, ri, rn        <- the only jump into t is the back-edge
+ *          JZ    rc, -> x
+ *          body                    (writes neither ri nor rn)
+ *          INC_I ri, 1
+ *     j:   JMP   -> t
+ *     x:
+ *
+ * four control instructions per iteration.  With the test left in place as
+ * the entry guard, the INC and the JMP become one `LOOP ri, rn, -> t + 2`,
+ * which increments, tests ++ri < rn and branches: the same iterations, and ri
+ * leaves the loop with the same value (rn) -- ++ri cannot overflow, since
+ * ri < rn on entry to it.  Requires rc to be dead at x and unread in the body
+ * (it now holds the guard's 1 rather than the last test's 0), and nothing but
+ * the back-edge to jump to t or to j.  Leaves a NOP for pass_rebuild. */
+static bool pass_loopify(Opt* o, bool* progress) {
+    size_t n = o->n;
+    unsigned char* tgt = calloc(n + 1, 1);    /* how many jumps target each index (capped) */
+    if (!tgt) return false;
+    for (size_t i = 0; i < n; i++)
+        if (kind_branches(compile_op_kind[o->code[i].op]) && o->code[i].b <= n && tgt[o->code[i].b] < 2)
+            tgt[o->code[i].b]++;
+    for (size_t j = 3; j < n; j++) {
+        Instr* J = &o->code[j];
+        if (J->op != OP_JMP || J->b >= j) continue;
+        size_t t = J->b;
+        if (j < t + 3) continue;
+        Instr* T = &o->code[t];
+        Instr* Z = &o->code[t + 1];
+        Instr* Inc = &o->code[j - 1];
+        if (T->op != OP_LT_I || Z->op != OP_JZ || Z->a != T->dst || Z->b != j + 1) continue;
+        if (Inc->op != OP_INC_I || Inc->dst != T->a || Inc->imm.i != 1) continue;
+        uint32_t rc = T->dst, ri = T->a, rn = T->b;
+        if (rc == ri || rc == rn || ri == rn) continue;
+        if (tgt[t] != 1 || tgt[j] != 0) continue;            /* only the back-edge enters */
+        bool ok = true;
+        for (size_t q = t + 2; q < j - 1 && ok; q++) {
+            const Instr* c = &o->code[q];
+            OpDesc s = op_desc(c->op);
+            if ((s.wd || s.rd) && (c->dst == ri || c->dst == rn) && s.wd) ok = false;
+            if ((s.ra && c->a == rc) || (s.rb && !s.jump && c->b == rc) || (s.rd && c->dst == rc)) ok = false;
+            if (op_reads_range(c->op))
+                for (unsigned k = 0; k < instr_run_len(c); k++) if (c->a + k == rc) ok = false;
+            /* a jump out of the body to t (a second back-edge) is excluded by
+             * tgt[t] == 1; one into the INC (Continue) is fine */
+        }
+        if (!ok) continue;
+        if (j + 1 < n && bs_get(o->live_in + (size_t)o->blk_of[j + 1] * o->nw, (int)rc)) continue;
+        Slot one; memset(&one, 0, sizeof one); one.i = 1;
+        Inc->op = OP_LOOP; Inc->flags = 0; Inc->dst = ri; Inc->a = rn; Inc->b = (uint32_t)(t + 2); Inc->imm = one;
+        J->op = OP_NOP;
+        *progress = true;
+    }
+    free(tgt);
+    return true;
+}
+
 typedef struct { int reg, lo, hi; } RRIval;
 static int rr_ival_cmp(const void* x, const void* y) {
     const RRIval* a = (const RRIval*)x; const RRIval* b = (const RRIval*)y;
@@ -1284,6 +1349,17 @@ bool compile_optimize(Instr* code, size_t* np, int* nregp, int* arr_basep, int* 
     if (ok) {
         if (!build_cfg(&o)) { opt_free(&o); ok = false; }
         else { ok = pass_rebuild(&o, NULL); opt_free(&o); }
+    }
+    if (ok) {                                      /* counted loops -> OP_LOOP */
+        bool lp = false;
+        if (!build_cfg(&o) || !liveness(&o)) ok = false;
+        else ok = pass_loopify(&o, &lp);
+        opt_free(&o);
+        if (ok && lp) {
+            if (!build_cfg(&o)) ok = false;
+            else ok = pass_rebuild(&o, NULL);
+            opt_free(&o);
+        }
     }
     if (ok && renamed) {
         bool rp = false;

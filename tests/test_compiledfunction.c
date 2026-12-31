@@ -715,6 +715,26 @@ void test_disasm_control_flow(void) {
     char* l = disasm_of("Compile[{{n, _Integer}}, Module[{s = 0.}, "
                         "Do[s = s + 1./k, {k, 1, n}]; s]]");
     has(l, "LOOP", "counted loop closes with the fused increment/test/branch");
+    /* Sum / Product (unit step) and the counted loops of Table and Nest close
+     * with OP_LOOP too (compile review P2/B2): the emitter for Sum, an
+     * optimiser pass (pass_loopify) for the top-tested LT_I loops. */
+    {
+        const char* bodies[] = {
+            "Compile[{{n, _Integer}}, Sum[i 0.5, {i, n}]]",
+            "Compile[{{n, _Integer}}, Product[1. + 1/i, {i, n}]]",
+            "Compile[{{n, _Integer}}, Table[i 0.5, {i, n}]]",
+            "Compile[{{x, _Real}}, Nest[Cos, x, 20]]",
+        };
+        for (size_t b = 0; b < sizeof bodies / sizeof *bodies; b++) {
+            char* d = disasm_of(bodies[b]);
+            has(d, "LOOP", bodies[b]);
+            free(d);
+        }
+        assert_eval_eq("{Compile[{{n, _Integer}}, Sum[i 0.5, {i, n}]] /@ {0, 1, 10}, "
+                       "Compile[{{n, _Integer}}, Table[i 0.5, {i, n}]] /@ {0, 3}, "
+                       "Compile[{{x, _Real}}, Nest[Cos, x, 20]][1.] === Nest[Cos, 1., 20]}",
+                       "{{0.0, 0.5, 27.5}, {{}, {0.5, 1.0, 1.5}}, True}", 0);
+    }
     has(l, "if ++", "OP_LOOP rendered as its increment-and-test");
     /* s's Real 0. is rendered as a Real (the register allocator now writes
      * the constant straight into s's register, so no MOVE carries it). */
