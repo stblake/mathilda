@@ -34,6 +34,7 @@
 #include "plot_common.h"
 #include "iter.h"
 #include "common.h"
+#include "sym_intern.h"
 #include "eval.h"
 #include "core.h"
 #include "attr.h"
@@ -329,6 +330,19 @@ static bool pr_real_sign(const Expr* e, int* sg, double* mag) {
 static int pr_hp_eval_digits(PrScope* s, const Expr* e, const double* xs, int digits, int* sg, double* mag) {
     if (!e || pr_hp_budget <= 0 || pr_expired(s)) return PR_HP_UNKNOWN;
     pr_hp_budget--;
+    /* A machine number in the body caps the whole evaluation at machine
+     * precision, however many digits x carries: E^x/(E^x - 0.5) and its
+     * derivatives were read at 16 digits, so the 40-digit placement of a
+     * derivative's sign change beside the pole (issue #343) saw only rounding
+     * noise and four "features" within 10^-5 of log(1/2) collapsed the window
+     * onto the pole (issue #350).  The body's own numbers are raised to the
+     * same precision first (SetPrecision keeps each binary value exactly). */
+    Expr* raised = NULL;
+    if (common_has_machine_real(e)) {
+        /* with the variables unbound: a caller may have left one bound */
+        raised = pr_eval(s, mk2(SYM_SetPrecision, expr_copy((Expr*)e), expr_new_integer(digits)));
+        e = raised;
+    }
     for (size_t i = 0; i < s->nvar; i++) {
         Expr* c = mk2(SYM_SetPrecision, expr_new_real(xs[i]), expr_new_integer(digits));
         Expr* v = evaluate(c);
@@ -349,6 +363,7 @@ static int pr_hp_eval_digits(PrScope* s, const Expr* e, const double* xs, int di
         }
     }
     expr_free(r);
+    expr_free(raised);
     pr_unbind(s);
     return cls;
 }
@@ -930,7 +945,26 @@ static void pr_collect_jumps(PrScope* s, const Expr* g, const Expr* var, EqList*
         case 8: L->cur = PR_SRC_POLE; eq_add(L, s, u); break;
         case 6: L->cur = PR_SRC_POLE; eq_add(L, s, mk1(SYM_Cos, u)); break;
         case 7: L->cur = PR_SRC_POLE; eq_add(L, s, mk1(SYM_Sin, u)); break;
-        default: *floorlike = true; expr_free(u); break;
+        default:
+            /* A Floor-type step jumps wherever its argument g crosses an
+             * integer (Round: a half-integer); the steps nearest the origin
+             * (g = -1, 0, 1) are features, which put the width of a step on
+             * the window's scale.  The numeric grids alone found only the
+             * jump at 0 of Floor[x/100] -- the others lie at the ends of
+             * [-100, 100] or beyond -- and a lone feature at 0, bisected to
+             * -2*10^-13, gave a window of 10^-10 (issue #351). */
+            *floorlike = true;
+            L->cur = PR_SRC_STEP;
+            if (ja[i].kind == 2) {
+                eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(u), mk2(SYM_Rational, expr_new_integer(-1), expr_new_integer(2)))));
+                eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(u), mk2(SYM_Rational, expr_new_integer(1), expr_new_integer(2)))));
+            } else {
+                if (ja[i].kind != 3) eq_add(L, s, expr_copy(u));
+                eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(u), expr_new_integer(-1))));
+                eq_add(L, s, pr_eval(s, mk2(SYM_Plus, expr_copy(u), expr_new_integer(1))));
+            }
+            expr_free(u);
+            break;
         }
     }
 }
@@ -3120,6 +3154,12 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
         size_t n = pr_free_vars(body, got, 2, nvars);
         /* ParametricPlot[{x(u, v), y(u, v)}] is a region */
         if (kind == PR_KIND_PARAMETRIC && n == 2) nvars = 2;
+        /* PolarPlot[2]: a constant radius is a circle, drawn in one turn of
+         * an angle it does not mention (issue #353; was PolarPlot::novar) */
+        if (kind == PR_KIND_POLAR && n == 0) {
+            got[0] = expr_new_symbol(intern_symbol("Plot`Private`theta"));
+            n = 1;
+        }
         if (n != nvars) {
             for (size_t i = 0; i < 2; i++) expr_free(got[i]);
             pr_novar(head, body, nvars, n);

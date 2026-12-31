@@ -168,6 +168,25 @@ void test_pole_with_finite_limit(void) {
     expect_contains("x^2/(x^2 - 4)", -3, 3);
     expect_contains("(x^2 - 1)/(x^2 - 9)", -4, 4);
     expect_contains("(x^2 + 1)/(x - 3)", -0.5, 6.5);
+    /* issue #350: a decimal inside the exponential; the 40-digit placement
+     * now raises the body's machine numbers too (was {-0.6931525, -0.693138}) */
+    expect_contains("E^x/(E^x - 0.5)", -3, 2);
+    expect_within("E^x/(E^x - 0.5)", -30, 30);
+    expect_contains("1/(1 - 0.5 E^(-x))", -3, 2);
+    expect_contains("(10 E^(0.2 x))/(E^(0.2 x) - 0.5)", -8, 2);
+    expect_within("(10 E^(0.2 x))/(E^(0.2 x) - 0.5)", -50, 50);
+}
+
+/* issue #351: a Floor-type step of wide steps is seen at the width of a step
+ * (the steps nearest the origin are features); was a window of 10^-10. */
+void test_wide_steps(void) {
+    expect_contains("Floor[x/100]", -99, 99);
+    expect_within("Floor[x/100]", -1000, 1000);
+    expect_contains("Ceiling[x/400]", -399, 399);
+    expect_within("Ceiling[x/400]", -4000, 4000);
+    expect_contains("Round[x/50]", -75, 75);           /* unchanged */
+    expect_within("Floor[x]", -3, 3);                   /* unchanged */
+    expect_within("Floor[10 x]", -1, 1);                /* unchanged */
 }
 
 void test_periodic(void) {
@@ -1182,6 +1201,16 @@ void test_region(void) {
                 "RegionPlot[x^2 + y^2 < 4, {x, r[[1, 1]], r[[1, 2]]}, {y, r[[2, 1]], r[[2, 2]]}]]");
     expect_true("Head[RegionPlot[x y > 1, x, y, PlotPoints -> 20]] === Graphics");
     assert_eval_eq("Quiet[RegionPlot[x + y + z > 0]]", "RegionPlot[x + y + z > 0]", 0);
+    /* issue #353: a bounded region is shown whole -- no outlier dropped (the
+     * bottom y = 0 of 0 < y < Sqrt[x] && x < 4 was cut, {1.905, 2.01}), and a
+     * sharp corner on its boundary is kept (the 12.5-degree corner {2, 4} of
+     * x^2 < y < 2 x fell between the 16 directions of the boundary test) */
+    expect_box(PRR "[0 < y < Sqrt[x] && x < 4, x, y]", 0, 4, 0, 2, true);
+    expect_box(PRR "[0 < y < Sqrt[x] && x < 4, x, y]", -1, 5, -1, 3, false);
+    expect_box(PRR "[x^2 < y < 2 x, x, y]", 0, 2, 0, 4, true);
+    expect_box(PRR "[x^2 < y < 2 x, x, y]", -1, 3, -1, 5, false);
+    expect_box(PRR "[x^2 < y && y < 2 x, x, y]", 0, 2, 0, 4, true);
+    expect_true("Check[RegionPlot[0 < y < Sqrt[x] && x < 4]; True, False]");   /* no Less::nord */
     assert_eval_leak_free(PRR "[y > x^2 && y < 5, x, y]");
     assert_eval_leak_free(PRR "`Bounded[x y > 1, {x, y}]");
 }
@@ -1285,6 +1314,11 @@ void test_polar(void) {
     expect_true("prNear[" PRQ "[Cos[5 t/3], t], {0, 3 Pi}]");      /* p q odd: q Pi */
     expect_true("prNear[" PRQ "[Sqrt[Cos[2 t]], t], {0, 2 Pi}]");  /* domain ends inside */
     expect_true("prNear[" PRQ "[2, t], {0, 2 Pi}]");               /* a circle */
+    /* issue #353: an iterator-less constant radius is a circle, one turn
+     * (was PolarPlot::novar) */
+    expect_true("With[{b = PlotRange[PolarPlot[2]]}, Abs[b[[1, 1]] + 2] < 0.01 && Abs[b[[1, 2]] - 2] < 0.01 "
+                "&& Abs[b[[2, 1]] + 2] < 0.01 && Abs[b[[2, 2]] - 2] < 0.01]");
+    expect_true("Head[PolarPlot[{1, 2}]] === Graphics");
     /* one asymptotic direction: moved to the ends and cut there */
     expect_true("With[{r = " PRQ "[1/Cos[t], t]}, -Pi/2 < r[[1]] < -1.2 && r[[2]] == -r[[1]]]");
     expect_true("With[{r = " PRQ "[2/(1 - Cos[t]), t]}, 0 < r[[1]] < 1 && 2 Pi - 1 < r[[2]] < 2 Pi]");
@@ -1397,6 +1431,7 @@ int main(void) {
     TEST(test_routine_inflections);
     TEST(test_routine_cusps);
     TEST(test_routine_jumps);
+    TEST(test_wide_steps);
     TEST(test_conditional_definitions);
     TEST(test_routine_domain_boundaries);
     TEST(test_routine_vertical_asymptotes);

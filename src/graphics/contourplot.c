@@ -309,6 +309,7 @@ typedef struct {
     Expr* yvar;  /* borrowed */
     Expr* body;  /* borrowed */
     AutoCompiled* ac;   /* compiled f(x,y), or NULL → interpreter */
+    bool  quiet;        /* RegionPlot: the predicate is a probe (see eval_at) */
 } GridCtx;
 
 /* Compile the body as f(x, y) once per grid.  NULL simply means the body is
@@ -336,7 +337,16 @@ static double eval_at(const GridCtx* ctx, double x, double y) {
     symtab_add_own_value(ctx->yvar->data.symbol.name, ctx->yvar, yv);
     /* A user callback: a Throw / Abort it raises is parked for this frame,
      * and every later sample returns at once without running user code. */
+    /* A RegionPlot predicate is a probe whose answer is in or out: at a point
+     * where a side is not real (0 < y < Sqrt[x], x < 0) the point is out,
+     * and the Less::nord the comparison raises is sampling noise -- printed,
+     * and seen by an enclosing Check[], it made Check[RegionPlot[...]] take
+     * the failure branch.  So is a node the compiled program declined. */
+    bool quiet = ctx->quiet || ctx->ac;
+    unsigned long fired = quiet ? mth_msg_fired_count() : 0;
+    if (quiet) mth_msg_suppress_push();
     Expr* result = eval_callback(ctx->body);
+    if (quiet) { mth_msg_suppress_pop(); mth_msg_fired_restore(fired); }
     double v;
     bool ok = plot_sample_real(result, &v);
     expr_free(result);
@@ -1046,7 +1056,7 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
             }
 
             /* Evaluate grid for this element (sample uniformly in world space). */
-            GridCtx lctx = { .xvar = xspec.var, .yvar = yspec.var, .body = sub_body };
+            GridCtx lctx = { .xvar = xspec.var, .yvar = yspec.var, .body = sub_body, .quiet = region != NULL };
             IterShadow lox = iter_spec_shadow(xspec.var);
             IterShadow loy = iter_spec_shadow(yspec.var);
             lctx.ac = grid_compile(&lctx);
@@ -1200,7 +1210,7 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
         if (co.levels) { co.levels[0] = 0.0; co.n_levels = 1; }
     }
 
-    GridCtx ctx = { .xvar = xspec.var, .yvar = yspec.var, .body = eval_body };
+    GridCtx ctx = { .xvar = xspec.var, .yvar = yspec.var, .body = eval_body, .quiet = region != NULL };
     IterShadow old_x = iter_spec_shadow(xspec.var);
     IterShadow old_y = iter_spec_shadow(yspec.var);
     ctx.ac = grid_compile(&ctx);

@@ -668,6 +668,8 @@ typedef struct {
     double per[2];         /* common periods (0: none) */
     bool   unbounded;      /* some curve (or the region) is unbounded */
     bool   bounded_pad;    /* everything shown is bounded: a 10% margin */
+    bool   whole;          /* a bounded region: every point is part of it,
+                              so the hull keeps all of them (no outlier) */
     double pad;            /* the margin, as a fraction of the hull */
 } PcFeat;
 
@@ -691,7 +693,19 @@ static bool pc_window(PrScope* s, PcFeat* F, PcCurve* cv, int ncv, double single
         pr_sort_unique(&v);
         PrHull hl;
         double lo, hi;
-        if (pr_select(&v, false, 6, 0, &lo, &hi, &hl) && hl.bounded) {
+        bool sel;
+        if (F->whole && v.n > 0) {
+            /* a bounded region is shown whole: Plot's outlier rule dropped
+             * the bottom of 0 < y < Sqrt[x] && x < 4 (y = 0, one feature
+             * against two near y = 2) and showed {1.905, 2.01} (issue #353) */
+            hl.a = v.v[0];
+            hl.b = v.v[v.n - 1];
+            hl.bounded = true;
+            sel = true;
+        } else {
+            sel = pr_select(&v, false, 6, 0, &lo, &hi, &hl);
+        }
+        if (sel && hl.bounded) {
             double W = hl.b - hl.a;
             if (W <= 1e-9 * fmax(1.0, fabs(hl.a) + fabs(hl.b))) {
                 /* a lone feature without a curvature scale (the cusp of
@@ -991,12 +1005,21 @@ static bool pc_region_grid(PrScope* s, const PrFn* ind, PrPts* out, bool* any) {
 }
 
 /* Is p on the region's boundary: inside and outside points both within a
- * small ring around it? */
+ * small ring around it?  The ring has 128 directions (2.8 degrees apart): a
+ * corner where two boundary curves meet is often sharp, and with 16 the
+ * 12.5-degree wedge of x^2 < y < 2 x at its corner {2, 4} fell between two
+ * directions, so the corner was read as outside the region and dropped
+ * (issue #353).  Stops at the first direction of each kind. */
 static bool pc_on_boundary(PrScope* s, const PrFn* ind, double x, double y) {
+    enum { K = 128 };
     double e = 1e-4 * (1 + hypot(x, y));
     bool in = false, out = false;
-    for (int k = 0; k < 16; k++) {
-        double t = 2 * M_PI * (k + 0.5) / 16;
+    /* coarse directions first (bit-reversed order), so a wide region decides
+     * in a few probes and only a sharp corner pays for the fine ones */
+    for (int k = 0; k < K && !(in && out); k++) {
+        int r = 0;
+        for (int b = 0, v = k; b < 7; b++, v >>= 1) r = (r << 1) | (v & 1);
+        double t = 2 * M_PI * (r + 0.5) / K;
         if (pc_inside(s, ind, x + e * cos(t), y + e * sin(t))) in = true; else out = true;
     }
     return in && out;
@@ -1037,6 +1060,7 @@ void plot_estimate_range_region(Expr* body, Expr* xv, Expr* yv, double r[4]) {
     /* a bounded region is shown as it is, whatever its boundary curves do
      * beyond it (no square, no asymptotes) */
     F.unbounded = !bounded;
+    F.whole = bounded;
     /* a bounded region: a 10% margin; outside a bounded boundary (x^2 + y^2
      * > 1) the plane beyond it is shown as much as the boundary itself */
     F.pad = bounded ? 0.1 : curves_bounded ? 0.5 : 0.25;

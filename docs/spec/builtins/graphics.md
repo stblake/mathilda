@@ -809,6 +809,25 @@ refinement near a pole does not dominate it. Each curve contributes its
 own extent. The lines retain the full data for `Show[p, PlotRange -> All]`.
 This applies to ordinary unscaled line plots without filling or a region mask.
 
+A break is opened at every pole the sampler passes, not only where a sample
+lands exactly on it: a leaf cell whose two values differ by more than the
+displayed height is bisected down to floating-point resolution (following the
+larger difference, or bracketing the extreme when the midpoint is more extreme
+than both ends, as at an even-order pole), and a difference that survives to a
+cell one ulp wide is a discontinuity. So a sample within an ulp of a pole
+(`Gamma` at `-0.9999999999999999` is `-9.0*10^15`; `Tan` at a range end of
+`-Pi/2` is `-1.6*10^16`) and a pole no sample hits (`PolyGamma[0, x]`,
+`Beta[x, 2]`, `Gamma[x]^2`) are trimmed like any other: `Plot[Gamma[x], {x, -4,
+4}]` has the range `{-7.3, 16.4}`, not `{-9.0*10^15, 392}`. A finite peak
+(`1/(x^2 + 10^-8)`) and a steep continuous curve settle under bisection and get
+no break. A sample isolated between two breaks is not drawn and does not count
+toward the range, and every interior turning point of either kind is kept, so
+the left branches of `PolyGamma[1, x]` on `{-3, 3}` (minima near 9, above the
+band of the right half) are shown. A point the compiled body cannot answer (a
+machine kernel outside its covered domain, as `PolyGamma[1, x]` for `x < 0`) is
+evaluated by the interpreter, silently, rather than dropped. `Exclusions ->
+None` (or an explicit list without `Automatic`) opens no such break.
+
 **Automatic vertical range** — with `PlotRange -> Automatic` (the default),
 the y-extent is chosen to frame the visible body of the curve rather than its
 raw min/max. A function with an asymptote (e.g. `Tan`, `Sec`, `1/x`, `Gamma`)
@@ -1300,7 +1319,13 @@ exactly `0`), and at least 20% of it is real-valued; a single feature `c` gets
 features is dropped rather than squash the rest; infinitely many features
 (`x Sin[x]`, `Gamma[x]`, `Floor[x]`) give the smallest `{-S, S}` (1-2-5 ladder,
 at most `10^4`) holding six (twelve on a 3-D axis), and at least two periods of
-the slowest wave. Any failure falls back to `{-10, 10}`, domain-
+the slowest wave. The steps of a Floor-type function nearest the origin (its
+argument `g = -1, 0, 1`; `Round`: `g = -1/2, 1/2`) are features, so a wide step
+sets the scale: `Floor[x/100]` -> `{-100, 100}`, `Ceiling[x/400]` ->
+`{-400, 400}`. The 40-digit checks of a derivative's sign change raise the
+body's own machine numbers to 40 digits too, so a decimal in the body
+(`E^x/(E^x - 0.5)` -> `{-11, 10}`, as with `1/2`) does not cap them at machine
+precision. Any failure falls back to `{-10, 10}`, domain-
 trimmed (`{0, 10}` for `Sqrt[x]`), then `{-10, 10}` itself. Setting
 `MATHILDA_PLOTRANGE_DEBUG` prints the collected features to stderr.
 
@@ -1466,8 +1491,14 @@ non-degenerate window; the free variables are found as for
   the boundary). A bounded region gets a 10% margin (`y > x^2 && y < 5` ->
   `{{-2.8, 2.8}, {-0.6, 5.6}}`); an unbounded one a finite square window shaped
   by its boundary (`x y > 1` -> `{{-4, 4}, {-4, 4}}`, `x^2 + y^2 > 1` ->
-  `{{-2, 2}, {-2, 2}}`); an empty one `{{-10, 10}, {-10, 10}}`. Used by
-  `RegionPlot[ineq]` and `RegionPlot[ineq, x, y]`.
+  `{{-2, 2}, {-2, 2}}`); an empty one `{{-10, 10}, {-10, 10}}`. A bounded
+  region is shown whole -- no point of it is dropped as an outlier
+  (`0 < y < Sqrt[x] && x < 4` -> `{{-0.4, 4.4}, {-0.2, 2.2}}`) -- and a feature
+  is on the boundary when a ring of 128 directions around it holds inside and
+  outside points, so a sharp corner is kept (`x^2 < y < 2 x` ->
+  `{{-0.2, 2.2}, {-0.4, 4.4}}`, corner `{2, 4}`). Used by `RegionPlot[ineq]`
+  and `RegionPlot[ineq, x, y]`; a point where the predicate is not real (a
+  complex `Sqrt[x]`) is outside the region, without a `Less::nord` message.
 
 - `ParametricPlot`EstimatePlotRange[{x, y}, t]` / `[{x, y}]` gives `{tmin, tmax}`.
   A closed curve gets exactly one closing period `{0, T}` (`{Cos[3 t], Sin[2 t]}` ->
@@ -1795,7 +1826,9 @@ Out[9]= -Graphics-  (* with grid lines overlaid *)
 ## PolarPlot
 `PolarPlot[r]` and `PolarPlot[r, theta]` (with or without options) choose the angle
 range with `PolarPlot`EstimatePlotRange` (one closing angle of a closed curve);
-`PolarPlot::novar` (unevaluated) when `r` does not have one free variable.
+`PolarPlot::novar` (unevaluated) when `r` has two or more free variables. A
+constant radius (`PolarPlot[2]`, `PolarPlot[{1, 2}]`) is drawn over one turn,
+`{0, 2 Pi}`, of an angle it does not mention.
 
 `Options[PolarPlot]` lists its defaults (`PlotPoints -> 75`, `AspectRatio -> Automatic`,
 `PolarAxes -> False`, ...). A sample at a singular point (`1/t` at `t = 0`) is
