@@ -18,6 +18,8 @@
 #include "message.h"
 #include "print.h"
 #include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -26,6 +28,29 @@
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
+
+/* A window end rounded to a nice step by floor/ceil times the step carries
+ * the product's rounding (12 * 0.1 = 1.2000000000000002): such an end is
+ * replaced by the short decimal it stands for, when one lies within a few
+ * ulps (an exact period end, Pi, has no short decimal and is kept). */
+static double pc_tidy(double v) {
+    char buf[40];
+    snprintf(buf, sizeof buf, "%.15g", v);
+    int digits = 0;
+    bool lead = true;
+    for (const char* p = buf; *p && *p != 'e' && *p != 'E'; p++) {
+        if (*p < '0' || *p > '9') continue;
+        if (lead && *p == '0') continue;
+        lead = false;
+        digits++;
+    }
+    double w = strtod(buf, NULL);
+    return (digits <= 10 && fabs(w - v) <= 4e-16 * fabs(v)) ? w : v;
+}
+
+static void pc_tidy_box(double r[4]) {
+    for (int i = 0; i < 4; i++) r[i] = pc_tidy(r[i]);
+}
 
 static Expr* pr_range_list2(double lo, double hi) {
     return mk2(SYM_List, expr_new_real(lo), expr_new_real(hi));
@@ -753,6 +778,7 @@ void plot_estimate_range_contour(Expr* body, Expr* xv, Expr* yv, double r[4]) {
         r[1] = r[3] = PR_DEFAULT_HALF;
     } else {
         pc_curves_window(&s, hs, n, r);
+        pc_tidy_box(r);
     }
     expr_free(g);
     pr_scope_close(&s);
@@ -965,6 +991,7 @@ void plot_estimate_range_region(Expr* body, Expr* xv, Expr* yv, double r[4]) {
         r[0] = r[2] = -PR_DEFAULT_HALF;
         r[1] = r[3] = PR_DEFAULT_HALF;
     }
+    pc_tidy_box(r);
     free(F.pts.p);
     for (int i = 0; i < n; i++) pc_curve_close(&cv[i]);
     prfn_free(&ind);
@@ -1180,6 +1207,8 @@ static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
     }
     free(feat.v);
     if (!pr_finalize_1d(s, &c.fd, lo, hi, false)) pr_fallback_1d(s, &c.fd, lo, hi);
+    *lo = pc_tidy(*lo);
+    *hi = pc_tidy(*hi);
     pp_close(&c);
 }
 
@@ -1996,6 +2025,8 @@ static void pq_window(PrScope* s, Expr* r, double* lo, double* hi) {
             *hi = 2 * M_PI;
             if (!pr_finalize_1d(s, &fa, lo, hi, true)) { *lo = 0; *hi = 2 * M_PI; }
         }
+        *lo = pc_tidy(*lo);
+        *hi = pc_tidy(*hi);
     }
     prfn_free(&fa);
     prfn_free(&fr);

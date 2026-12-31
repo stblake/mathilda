@@ -645,7 +645,11 @@ void graphics_init(void) {
         "(default True), RegionFunction (f[x,y] mask), PlotStyle, "
         "AspectRatio, Axes, PlotRange, PlotRangePadding, AxesLabel, "
         "AxesOrigin, Frame, FrameLabel, GridLines, Prolog, Epilog, "
-        "PlotLabel, Background, ImageSize (all passed through to Graphics).");
+        "PlotLabel, Background, ImageSize (all passed through to Graphics). "
+        "ParametricPlot[{fx, fy}], ParametricPlot[{fx, fy}, t] and "
+        "ParametricPlot[{fx, fy}, u, v] (with or without options) choose the "
+        "parameter ranges with ParametricPlot`EstimatePlotRange (one closing "
+        "period of a closed curve).");
 
     symtab_add_builtin("ParametricPlot3D", builtin_parametricplot3d);
     symtab_get_def("ParametricPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
@@ -714,7 +718,9 @@ void graphics_init(void) {
         "Draws the part of a rectangle where pred is True. A list of predicates "
         "overlays multiple regions in one Graphics. PlotStyle sets the fill, "
         "BoundaryStyle the outline. PlotPoints sets the sampling grid and "
-        "MaxRecursion limits refinement of crossings.");
+        "MaxRecursion limits refinement of crossings. RegionPlot[pred] and "
+        "RegionPlot[pred, x, y] (with or without options) choose both ranges with "
+        "RegionPlot`EstimatePlotRange.");
 
     symtab_add_builtin("ContourPlot", builtin_contourplot);
     symtab_get_def("ContourPlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
@@ -723,6 +729,8 @@ void graphics_init(void) {
         "\tGenerates iso-contour lines of f(x,y) using the marching squares algorithm\n"
         "\tand returns a Graphics[...] object (auto-displayed). ContourPlot is HoldAll:\n"
         "\tf is held unevaluated until x and y are bound to numeric values.\n"
+        "ContourPlot[f], ContourPlot[f, x, y] (also lhs == rhs and lists, with or\n"
+        "\twithout options) choose both ranges with ContourPlot`EstimatePlotRange.\n"
         "\n"
         "\tOptions:\n"
         "\t  Contours         - Integer n (n evenly spaced auto levels, default 10), or\n"
@@ -780,6 +788,9 @@ void graphics_init(void) {
         "\tover [tmin, tmax]. Returns a Graphics[...] object (auto-displayed).\n"
         "PolarPlot[{r1, r2, ...}, {theta, tmin, tmax}, opts...]\n"
         "\tMultiple polar curves in distinct palette colours.\n"
+        "PolarPlot[r], PolarPlot[r, theta] (with or without options)\n"
+        "\tchoose the angle range with PolarPlot`EstimatePlotRange (one closing\n"
+        "\tangle of a closed curve: Cos[3 theta] over {0, Pi}).\n"
         "\n"
         "\tNegative r values are plotted in the opposite direction (standard\n"
         "\tpolar convention). Default AspectRatio -> 1 (equal axes).\n"

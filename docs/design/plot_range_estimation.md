@@ -1,9 +1,10 @@
-# Plot range estimation: `Plot`EstimatePlotRange` and `Plot3D`EstimatePlotRange`
+# Plot range estimation: `Plot`EstimatePlotRange`, `Plot3D`EstimatePlotRange` and the curve plots
 
 Status: implemented 2026-12-31 in `src/graphics/plotrange.c`; tests in
 `tests/test_plot_range.c`. The parameters below are the implemented ones (§9
 lists what tuning changed against the first draft, §10 the revisions for
-issues #337–#342).
+issues #337–#342). §14 extends the estimation to ContourPlot, RegionPlot,
+ParametricPlot and PolarPlot (`src/graphics/plotrange_curves.c`).
 
 ## 1. Goal and API
 
@@ -625,3 +626,222 @@ with `Piecewise` got `{330, 410}`.
 - Sequence patterns, `Optional`, `Alternatives` and `Repeated` arguments make
   the positions not line up and the rule is skipped. Other `PatternTest` tests
   (`IntegerQ`, a pure function) carry no switching point.
+
+## 14. The curve plots: ContourPlot, RegionPlot, ParametricPlot, PolarPlot (v0.7657–v0.7661)
+
+Four more estimators, built on the two above, and the iterator-less forms of
+their plots. Code: `src/graphics/plotrange_curves.c`; the shared internals
+(window selection, safeguards, pools, `pr_solve_2d`, the 40-digit probes) are
+reached through `plotrange_internal.h`. Reference:
+`docs/spec/builtins/graphics.md`.
+
+| Call | Result |
+|---|---|
+| `ContourPlot`EstimatePlotRange[f \| lhs == rhs \| {...}, x, y]` / `[f]` | `{{xmin, xmax}, {ymin, ymax}}` |
+| `RegionPlot`EstimatePlotRange[ineq, x, y]` / `[ineq]` | `{{xmin, xmax}, {ymin, ymax}}` |
+| `ParametricPlot`EstimatePlotRange[{x, y}, t]` / `[{x, y}]` | `{tmin, tmax}`; `[{x, y}, u, v]` (or two free variables): `{{umin, umax}, {vmin, vmax}}` |
+| `PolarPlot`EstimatePlotRange[r, theta]` / `[r]` | `{thetamin, thetamax}` |
+
+### 14.1 The rewrite
+
+`plot_auto_range_rewrite_kind(res, kind, head)` replaces the Plot/Plot3D-only
+rewrite (kept as a wrapper, so `Plot` and `Plot3D` call the same code with the
+same arguments as before). A kind fixes the estimator and the number of
+iterators: 1 for Plot and PolarPlot, 2 for Plot3D, ContourPlot and RegionPlot;
+ParametricPlot takes 1 or 2 -- explicitly (`[{x, y}, t]` / `[{x, y}, u, v]`) or by
+the number of free variables of the body (one: a curve; two: a region).
+`plot_auto_range_form` tells a builtin whether its call has the iterator-less
+shape (no further argument, an option, or bare symbols for the variables);
+`builtin_contourplot`, `builtin_regionplot`, `builtin_parametricplot` and
+`builtin_polarplot` then plot the rewritten call, as `builtin_plot` does.
+`ContourPlot[f, {x, y} ∈ reg]` and every explicit-iterator form are untouched.
+The arity table's minimum for ParametricPlot, PolarPlot and RegionPlot is 1.
+
+**Golden table.** The 205 Plot/Plot3D windows of §12 were recorded before the
+rewrite changed and diffed after each step: byte-identical every time
+(2.4–3.7 s over the table, within the machine's noise).
+
+### 14.2 ContourPlot of a function
+
+The level sets of a surface are seen in the surface's window:
+`plot_estimate_range_2d` outright (`Sin[x] Sin[y]` -> two periods each way).
+
+### 14.3 Implicit curves (ContourPlot equations, RegionPlot boundaries)
+
+For each curve `h == 0` (`h = lhs - rhs`, held like the Plot bodies when it
+calls a conditional definition), `pc_curve_open` collects tagged points:
+
+| Tag | Source |
+|---|---|
+| `XEXT` / `YEXT` | `Solve` (NSolve on the box when it declines) of `{h, h_y}` / `{h, h_x}`: the extremes of `x` / `y` on the curve; skipped when the partial vanishes identically (`x^2 == 1`: NSolve would invent a `y`) |
+| `SING` | among those, the points where the gradient is negligible beside its size `1e-3` away: crossings, cusps, isolated points |
+| `NEAR` | `{h, x h_y - y h_x}`: the points nearest the origin (the vertices of `x y == 1`); skipped when that is identically 0 (a circle about the origin) |
+| `AXIS` | the zeros of the sections `h(x, 0)`, `h(0, y)` (`pr_solve_1d`) |
+| `GRID` | on grids `[-S, S]^2`, `S = 1, 10, 100` (61 x 61), every sign change along a grid line bisected -- and dropped when `|h|` grows under bisection (a pole); the finest grid whose crossings stay clear of its edge holds the whole curve, and its four extreme crossings are features. Along a periodic axis the grid spans two periods and its edges do not count (`y == Sin[x]` is held in `y` by the strip) |
+| `INTER` | `Solve` of `{h_i, h_j}` for every pair of curves |
+
+A curve with crossings at the edge of the widest grid is **unbounded**. Its
+**asymptotes** (`pc_asymptotes`): the crossings with the boundaries of the
+squares of half-width `10^2 .. 10^8` -- squares, not circles: each edge is
+bisected in its own coordinate, so `x y == 1` meeting the edge `x = 10^8` at
+`y = 10^-8` is exact, where no double resolves the angle near `Pi/2`; an exact
+zero at a sample (the corner of `x^2 - y^2 - 1`, which rounds to 0) counts. Each
+branch is followed outward by direction; the chord between consecutive
+crossings is a line whose direction and offset `ux y - uy x` settle (angle
+under `1e-4`, offset within `1e-3`) when the branch has an asymptote, and keep
+turning or drifting for a parabola, `Log` or `y^2 == x^3 - x`. These scans read
+the numerator of `Together[h]`: `y == (2 x^2 + 1)/(x - 1)` hugs its pole line
+`x = 1`, so an edge sample interval straddles both the pole and the crossing and
+`h` shows no sign change; a crossing of the numerator is kept only where `h` is
+small beside `h` a step `rho/100` along the edge (`x y - Sin[x]`, the numerator
+of `y - Sin[x]/x`, vanishes along `x = 0`, which is not on the curve).
+
+**Window** (`pc_window`). Per axis, the points' coordinates go through
+`pr_select` (far outliers dropped as in Plot); the hull gets a margin of 10% when
+every curve is bounded (`x^2 + y^2 == 1` -> `{-1.2, 1.2}^2`, the lemniscate
+`{{-1.8, 1.8}, {-0.6, 0.6}}`, axes independent: the ellipse `x^2/9 + y^2 == 1`
+-> `{{-4, 4}, {-1.2, 1.2}}`), else 25%. A lone point takes eight radii of
+curvature (`y == x^2`: radius 1/2 at the vertex, half-width 4), or 2 at a
+singular point (`y^2 == x^3`); an axis without features takes the other's
+width; a periodic axis two periods. An unbounded picture is made square (each
+axis keeps its centre), then every branch with an asymptote is followed inward
+from radius 100 and the window grows to the innermost point from which the
+branch stays within 5% of the window's width of its line (`x y == 1`:
+`(3.7, 0.27)`, window `{-4, 4}^2`); squared again. A single curve then goes
+through `pr_finalize_2d` (domain trim: `Sqrt[x] + Sqrt[y] == 1` -> `{0, 1.1}^2`);
+several are rounded to a nice step. Ends rounded by `floor/ceil x step` are
+replaced by the short decimal they stand for (`pc_tidy`: `1.2`, not
+`1.2000000000000002`; an exact multiple of `Pi` has none and is kept). No real
+point: `{-10, 10}^2`.
+
+**RegionPlot.** Every comparison in the predicate (through `And`, `Or`, `Not`,
+`Xor`, chains, `Inequality`, lists) gives a boundary curve; their features are
+kept only where they lie on the region's boundary (inside and outside points
+within a small ring), plus their intersections and the region's extent on the
+grids (the bounding box of the inside nodes of the finest grid that holds the
+region, each extreme bisected to the boundary). **Bounded**: no point of the
+region on rings of radius `10^4, 10^5, 10^6` (3600 points each). A bounded
+region gets a 10% margin and nothing else (its boundary curves' asymptotes and
+the square are irrelevant: `y > x^2 && y < 5` -> `{{-2.8, 2.8}, {-0.6, 5.6}}`);
+outside a bounded boundary 50% (`x^2 + y^2 > 1` -> `{-2, 2}^2`); an unbounded
+boundary as for curves (`x y > 1` -> `{-4, 4}^2`).
+
+### 14.4 ParametricPlot curves
+
+- **Closing period** (`pp_closing_period`): Plot's structural period read over
+  the List of components (the LCM of every occurrence's period), then the
+  smallest of its divisors `P/k`, `k <= 24`, after which every component repeats
+  at nine scattered `t`. A closed curve is drawn **once**: `{0, T}`
+  (`{Cos[3 t], Sin[2 t]}` -> `{0, 2 Pi}`, `{Cos[2 t], Sin[2 t]}` -> `{0, Pi}`).
+  Incommensurate components (`{Cos[t], Sin[Sqrt[2] t]}`): two periods of the
+  slowest, `{0, 4 Pi}`.
+- Otherwise the **features**: each component's 1-D pool read through the sources
+  that are features of the curve -- zeros (axis crossings), extrema (vertical and
+  horizontal tangents), poles, holes, jumps, domain ends, kinks; not a
+  component's inflections -- and the extrema of `x^2 + y^2` (the vertices: `t = +-1`
+  of `{1/t, t}`). `pr_select` as in Plot; a bounded hull is widened by
+  `pr_widen_1d` applied to the distance from the origin; infinitely many features
+  (the cycloid: `{-10, 10}`, three arches) get Plot's `[-S, S]`, each side then
+  extended toward a finite limit of the distance (`{Cos[t], Sin[t]} Exp[-t/10]`
+  -> `{-8, 40}`: the spiral followed inward). The distance is guarded by the
+  components' realness (`If[Im[x] == 0 && Im[y] == 0, Sqrt[x^2 + y^2]]`, held):
+  `Sqrt[t]^2` evaluates to `t`, real where `Sqrt[t]` is not, and `{Sqrt[t], t}`
+  must start at its domain end 0.
+- A **lone feature** (or none) has no scale of its own; Plot's `c +- 10` would
+  shrink `{t^2, t^3}`'s cusp to a needle (ParametricPlot draws at aspect 1). The
+  curve's own scale: the half-width at which the curve has moved, on each defined
+  side, by four radii of curvature at the feature (`{Sinh[t], Cosh[t]}`: radius 1,
+  `{-2, 2}`), or by 2 at a cusp or on a line (`{t^2, t^3}` -> `{-1.3, 1.3}`).
+- **Regions** `[{x, y}, u, v]`: the Plot3D window of each component, unioned per
+  axis (`{r Cos[t], r Sin[t]}` -> `{{-10, 10}, {-2 Pi, 2 Pi}}`). A list of curves:
+  the hull.
+
+### 14.5 PolarPlot
+
+- **Closing angle** (`pq_closing_angle`): among the half-multiples `j P/2` of the
+  radius's period, the least `T` with `r(theta + T) == r(theta)` and `T` a multiple
+  of `2 Pi`, or `r(theta + T) == -r(theta)` and `T` an odd multiple of `Pi` (the
+  point `(-r, theta + Pi)` is `(r, theta)`). `1 + Cos[theta]`, `Cos[2 theta]`,
+  `Sqrt[Cos[2 theta]]` -> `2 Pi`; `Cos[3 theta]`, `Sin[theta]`, `1/Cos[theta]` ->
+  `Pi`; the rose `Cos[5 theta/3]` -> `3 Pi`. (The plan said `6 Pi`; at `3 Pi`,
+  `r = cos(5 theta/3 + 5 Pi) = -r` and the angle is `Pi` past mod `2 Pi`, so the
+  curve has closed -- the rose `cos(p/q theta)` closes at `q Pi` when `p q` is odd.)
+  A periodic radius whose period has no such multiple (`Cos[Sqrt[2] theta]`) never
+  closes: quasi-periodic, two turns of the slower of its period and `2 Pi`
+  (`{0, 4 Pi}`). A radius free of `theta`: `2 Pi`.
+- **One asymptotic direction** per closing angle (`1/Cos[theta]`, the line
+  `x == 1`; `2/(1 - Cos[theta])`, a parabola): the window is moved so that the
+  pole falls at its ends and each end is cut where `|r|` passes five times its
+  median, so the plotter is not handed the infinite stretch:
+  `{-1.43, 1.43}`, `{0.65, 5.64}`. With more than one per closing angle (`Tan`,
+  the hyperbola `1/(1 + 2 Cos[theta])`) they cannot all be at the ends and the
+  window stays `{0, T}`.
+- Not periodic: the features of `r` (zeros: passages through the origin; poles:
+  asymptotic directions; domain ends), widened by `|r|`; a lone feature or none
+  gives **three turns** from it (the spiral `theta` -> `{0, 6 Pi}`, `Exp[theta/10]`,
+  `1/theta` likewise).
+
+### 14.6 Routines
+
+| Routine | Built on |
+|---|---|
+| `ContourPlot`EstimatePlotRange`SingularPoints` | the `SING` points and `Solve[{h, h_x, h_y}]`, both checked by the gradient test |
+| `ContourPlot`EstimatePlotRange`CurveExtremes` | `XEXT`/`YEXT` points (singular ones excluded), each classified by following the curve a step `1e-4` to both sides (Newton in the extreme's coordinate): both sides beyond it -> min, both before -> max, else neither |
+| `ContourPlot`EstimatePlotRange`Asymptotes` | `pc_asymptotes`, lines deduplicated, `y == m x + c` / `x == c`, coefficients snapped to `1e-6` |
+| `ContourPlot`EstimatePlotRange`Intersections` | `Solve`/`NSolve` of every pair |
+| `RegionPlot`EstimatePlotRange`Bounded` | the ring test |
+| `ParametricPlot`EstimatePlotRange`ClosingPeriod` | `pp_closing_period` |
+| `ParametricPlot`EstimatePlotRange`Cusps` | the zeros of each component's derivative (its pool's `F1` source and `f'`), kept where every derivative is negligible beside its size `1e-3` away; a stationary family (the cycloid's `2 Pi C[1]`) makes the set infinite |
+| `ParametricPlot`EstimatePlotRange`SelfIntersections` | crossings of 2000 sampled segments (bounding boxes first), refined by Newton's method on `p(t1) == p(t2)` |
+| `PolarPlot`EstimatePlotRange`ClosingAngle` | `pq_closing_angle` |
+| `PolarPlot`EstimatePlotRange`OriginPassages` | `Plot`EstimatePlotRange`Zeros` of `r` (`pr_zeros_set`) |
+
+A closed curve answers within one period `[0, T)`: the points already there
+first, as found, then the reductions of the others that fill a gap (a zero
+bisected near 100 keeps an absolute error of `1e-7` that the reduction keeps).
+
+### 14.7 Reference cases (rendered and judged by eye)
+
+| Case | Window | ms | Verdict |
+|---|---|---|---|
+| `ContourPlot[x^2 + y^2 == 1]` | `{-1.2, 1.2}^2` | 3 | whole circle, small margin |
+| `ContourPlot[x y == 1]` | `{-4, 4}^2` | 3 | both branches, approach to both axes visible |
+| `ContourPlot[y^2 == x^3 - x]` | `{-1.5, 1.5}^2` | 5 | oval and the start of the branch |
+| `ContourPlot[(x^2 + y^2)^2 == 2 (x^2 - y^2)]` | `{{-1.8, 1.8}, {-0.6, 0.6}}` | 5 | lemniscate whole, tight |
+| `ContourPlot[Sin[x] Sin[y]]` | `{-2 Pi, 2 Pi}^2` | 0 | two periods each way |
+| `ContourPlot[{x^2 + y^2 == 4, y == x^2}]` | `{-3, 3}^2` | 5 | circle, parabola, both intersections inside |
+| `ContourPlot[x^3 + y^3 == 3 x y]` | `{{-1.8, 2}, {-1.8, 2}}` | 25 | loop and both branches toward `x + y + 1 == 0` |
+| `ContourPlot[y == Sin[x]]` | `{{-2 Pi, 2 Pi}, {-1.5, 1.5}}` | 16 | two periods, no wasted height |
+| `RegionPlot[x^2 + y^2 < 4]` | `{-2.4, 2.4}^2` | 3 | disk, small margin |
+| `RegionPlot[y > x^2 && y < 5]` | `{{-2.8, 2.8}, {-0.6, 5.6}}` | 6 | whole region |
+| `RegionPlot[x y > 1]` | `{-4, 4}^2` | 5 | finite, both parts |
+| `ParametricPlot[{Cos[t], Sin[t]}]` | `{0, 2 Pi}` | 2 | drawn once |
+| `ParametricPlot[{Cos[3 t], Sin[2 t]}]` | `{0, 2 Pi}` | 2 | the Lissajous closes |
+| `ParametricPlot[{Cos[t], Sin[Sqrt[2] t]}]` | `{0, 4 Pi}` | 3 | two loops of a curve that never closes |
+| `ParametricPlot[{t^2, t^3}]` | `{-1.3, 1.3}` | 4 | cusp at the centre, readable |
+| `ParametricPlot[{t - Sin[t], 1 - Cos[t]}]` | `{-10, 10}` | 18 | three arches, cusps at `2 Pi k` |
+| `ParametricPlot[{Sinh[t], Cosh[t]}]` | `{-2, 2}` | 9 | vertex and both arms |
+| `ParametricPlot[{1/t, t}]` | `{-2, 2}` | 4 | window right (vertices at `+-1`); the plotter's own range shows the pole's spike (open issue) |
+| `ParametricPlot[{Cos[t], Sin[t]} Exp[-t/10]]` | `{-8, 40}` | 36 | six turns inward |
+| `PolarPlot[1 + Cos[theta]]` | `{0, 2 Pi}` | 3 | cardioid once |
+| `PolarPlot[Cos[3 theta]]` | `{0, Pi}` | 6 | three petals once |
+| `PolarPlot[Cos[5 theta/3]]` | `{0, 3 Pi}` | 6 | five petals, closed |
+| `PolarPlot[theta]` | `{0, 6 Pi}` | 0 | three turns |
+| `PolarPlot[1/Cos[theta]]` | `{-1.43, 1.43}` | 7 | the line `x == 1`, `y` within `+-7` |
+| `PolarPlot[Sqrt[Cos[2 theta]]]` | `{0, 2 Pi}` | 14 | both lobes |
+
+Each estimate takes a few milliseconds (the slowest above 36 ms); the routines
+5–30 ms. `leaks --atExit` over the reference scripts: 0 leaks.
+
+### 14.8 Open issues
+
+- ParametricPlot's automatic `PlotRange` does not clip a pole the way Plot's
+  y-band does: `ParametricPlot[{1/t, t}]` draws over a correct window but its
+  x-range is set by the samples next to `t = 0`. The PolarPlot pole window works
+  around this for one asymptotic direction; interior poles (`Tan[theta]`) and
+  parametric poles are left to the plotter.
+- A disk parametrised as `{r Cos[t], r Sin[t]}` gets `r` in `{-10, 10}` and two
+  periods of `t` (the Plot3D windows of the components): the disk is right, but
+  covered four times.
+- `ContourPlot` draws a pole's sign change as a curve (`y == x + 1/x` shows the
+  line `x == 0`); the estimate is not affected.

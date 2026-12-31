@@ -837,6 +837,19 @@ void test_review240_histogram_pdf_area(void) {
                    "Rectangle[{a_, _}, {b_, c_}] :> (b - a) c, Infinity]]", "1.0", 0);
 }
 
+/* ContourPlot and RegionPlot without iterators: the call rewritten with the
+ * estimated ranges equals the explicit-iterator call over them. */
+void test_contour_region_without_iterator(void) {
+    assert_eval_eq("ContourPlot[x^2 + y^2 == 1] === ContourPlot[x^2 + y^2 == 1, {x, -1.2, 1.2}, {y, -1.2, 1.2}]",
+                   "True", 0);
+    assert_eval_eq("ContourPlot[Sin[x] Sin[y], x, y, Contours -> 5] === "
+                   "ContourPlot[Sin[x] Sin[y], {x, -2 Pi, 2 Pi}, {y, -2 Pi, 2 Pi}, Contours -> 5] // N",
+                   "True", 0);
+    assert_eval_eq("RegionPlot[x^2 + y^2 < 4] === RegionPlot[x^2 + y^2 < 4, {x, -2.4, 2.4}, {y, -2.4, 2.4}]",
+                   "True", 0);
+    assert_eval_eq("Head[RegionPlot[y > x^2 && y < 5, PlotPoints -> 20]]", "Graphics", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -894,6 +907,7 @@ int main(void) {
     TEST(test_review240_pole_exclusions);
     TEST(test_review240_contour_band_scalar_only);
     TEST(test_review240_histogram_pdf_area);
+    TEST(test_contour_region_without_iterator);
 
     printf("All graphics option tests passed.\n");
     return 0;
