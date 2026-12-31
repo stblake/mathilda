@@ -1506,6 +1506,23 @@ not an option of the result, so `Show` keeps it on this surface only.  A
 numeric `PlotRange` is stored resolved over the `x` and `y` domain:
 `PlotRange -> 1` is `{{xmin, xmax}, {ymin, ymax}, {-1.0, 1.0}}`.
 
+**Automatic vertical range at a pole.** With `PlotRange` absent or `Automatic`,
+the vertical band leaves out the spike of a pole, as `Plot` does for a curve:
+`Plot3D[x^2/(1 - x^2 - y^2)]` shows `z` in about `{-10, 9}`, not
+`{-177, 9604}`. A pole is a sample outside the robust band (median ± 4 MADs)
+that is a local extreme with a jump wider than the band, and from which a
+probe along the axes and diagonals finds values 100 times those around it.
+A surface that only rises (`E^(3 x)`), a narrow peak
+(`Exp[-100 (x^2 + y^2)]`) and a bowl keep their full extent and store no
+range. When a band is trimmed it is stored as
+`PlotRange -> {{xmin, xmax}, {ymin, ymax}, {zmin, zmax}}`, the cells whose edge
+crosses a pole (a sign change that grows under bisection) are left out, so
+no face joins the two sides, and the cells where the surface leaves the band
+are drawn from 4 × 4 sub-cells. The complete surface is kept, so
+`Show[..., PlotRange -> All]` shows the spike. The 3-D window and raster
+export now clip to a numeric `PlotRange` on every axis it fixes; before, they
+framed the data and ignored it.
+
 Samples and displays a function of two real variables as a surface.
 - `Plot3D[f, {x, xmin, xmax}, {y, ymin, ymax}]`: samples `f` over a uniform
   grid on `[xmin,xmax] x [ymin,ymax]`, opens an orbit-camera window showing
