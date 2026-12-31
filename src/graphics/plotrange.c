@@ -1472,8 +1472,29 @@ static void pr_extend_growth(PrScope* s, const PrFn* f, const PrHull* h, int sid
  * a single feature or from none has no such scale and is extended freely. */
 static void pr_widen_1d(PrScope* s, const PrFn* f, const PrHull* h, double* lo, double* hi) {
     bool wide = h->bounded && h->b - h->a > 1e-9 * fmax(1.0, fabs(h->a) + fabs(h->b));
-    /* many features (Sin[1/x] accumulating at 0) are the picture themselves */
-    if (h->bounded && h->n > 10) return;
+    /* Many features (Sin[1/x] accumulating at 0) are the picture themselves --
+     * unless, at a window end, the curve is still farther from its finite limit
+     * than the features' own amplitude: x Sin[1/x] ended at 0.65, mid-way up
+     * its rise to 1, with oscillations of amplitude 0.22.  Then that side
+     * widens toward the limit by at most half the window, so the approach
+     * shows and the oscillation stays readable (+/-1.3); Sin[1/x], whose
+     * tail is no larger than its oscillation, keeps its window. */
+    if (h->bounded && h->n > 10) {
+        double ymin, ymax;
+        if (!pr_range(s, f, h->a, h->b, &ymin, &ymax)) return;
+        double amp = 0.5 * (ymax - ymin), w2[2] = { *lo, *hi };
+        for (int side = -1; side <= 1; side += 2) {
+            double a = *lo, b = *hi, L, fe;
+            double end = side > 0 ? b : a;
+            if (!pr_limit(s, f, side, &L) || !prfn_at(s, f, end, &fe)) continue;
+            if (!(fabs(fe - L) > amp)) continue;
+            pr_extend_to_limit(s, f, side, L, 0.5 * (b - a), &a, &b);
+            if (side < 0) w2[0] = a; else w2[1] = b;
+        }
+        *lo = w2[0];
+        *hi = w2[1];
+        return;
+    }
     double w[2] = { *lo, *hi };     /* each side is judged on the window as chosen */
     for (int side = -1; side <= 1; side += 2) {
         double a = *lo, b = *hi, L;

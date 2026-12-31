@@ -457,3 +457,15 @@ After the window is chosen from the feature hull (`pr_widen_1d`):
 - When the evaluated body does not have the needed number of free variables,
   the held body is read instead: `x = 3; Plot[x^2]` plots in `x`, as
   `Plot[x^2, {x, -1, 1}]` does; `g = Sin[w]; Plot[g]` still plots in `w`.
+
+## 11. Accumulating features and a limit (`x Sin[1/x]`, v0.7649)
+
+A window whose hull holds more than ten features (oscillation accumulating at
+a point) used to skip the scale widening altogether: those features are the
+picture. `x Sin[1/x]` got {-0.65, 0.65}, cut mid-way up its rise to the limit
+1. Now each side of such a window still widens toward a finite limit, but only
+when the curve at the window end is farther from the limit than half the range
+of f over the hull (the features' amplitude), and by at most half the window:
+`x Sin[1/x]` gets {-1.3, 1.3}, the oscillation still readable and the approach
+to 1 shown. `Sin[1/x]`, whose tail is no larger than its oscillation, keeps
+{-2, 2}.

@@ -224,6 +224,12 @@ void test_rounding_noise_is_not_a_feature(void) {
     expect_within("(x^7 + x^2 + 1)/(x^6 + x^2 + 1)", -10, 10);
     expect_within("x Sin[1/x]", -3, 3);                     /* an exact 0 of f' at 10^8 */
     expect_contains("x Sin[1/x]", -0.3, 0.3);
+    /* ... and its rise toward the limit 1, which ended mid-way at +/-0.65: the
+     * accumulating features no longer stop the widening when the curve at the
+     * window end is farther from the limit than their amplitude */
+    expect_contains("x Sin[1/x]", -1.2, 1.2);
+    expect_within("x Sin[1/x]", -2, 2);                     /* the oscillation stays readable */
+    expect_within("Sin[1/x]", -3, 3);                       /* its tail is no larger: unchanged */
     expect_within("Log[1 + E^(2 x)]", -20, 20);
 }
 
