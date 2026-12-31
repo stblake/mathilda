@@ -192,6 +192,9 @@ Expr* pr_eval_body(PrScope* s, const Expr* body);
 bool  pr_has_conditional_defs(const Expr* e, int depth);
 /* g - h, held likewise when either calls such a definition. */
 Expr* pr_difference(PrScope* s, const Expr* g, const Expr* h);
+/* g - h as its zeros are sought: exact where the inputs are approximate,
+ * Together when not much larger (issue #344). */
+Expr* pr_difference_exact(PrScope* s, const Expr* g, const Expr* h);
 Expr* pr_guarded(PrScope* s, Expr* call, double secs);
 bool  pr_mentions_any(PrScope* s, const Expr* e);
 

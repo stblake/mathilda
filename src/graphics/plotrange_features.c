@@ -683,7 +683,7 @@ Expr* builtin_pr_intersections(Expr* res) {
     if (el) {
         for (size_t i = 0; i < n; i++)
             for (size_t j = i + 1; j < n && pairs < PR_MAX_PAIRS_ROUTINE; j++, pairs++) {
-                Expr* d = pr_difference(&s, el[i], el[j]);
+                Expr* d = pr_difference_exact(&s, el[i], el[j]);
                 PrSet r;
                 r.pts = (DVec)DV_INIT;
                 r.infinite = false;

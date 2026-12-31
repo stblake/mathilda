@@ -985,6 +985,7 @@ const char* SYM_SubresultantPolynomialRemainders = NULL;
 const char* SYM_Subtract = NULL;
 const char* SYM_Sum = NULL;
 const char* SYM_Together = NULL;
+const char* SYM_Rationalize = NULL;
 const char* SYM_Variables = NULL;
 const char* SYM_Variance = NULL;
 const char* SYM_Moment = NULL;
@@ -2329,6 +2330,7 @@ void sym_names_init(void) {
     SYM_Subtract                   = intern_symbol("Subtract");
     SYM_Sum                        = intern_symbol("Sum");
     SYM_Together                   = intern_symbol("Together");
+    SYM_Rationalize                = intern_symbol("Rationalize");
     SYM_Variables                  = intern_symbol("Variables");
     SYM_CoefficientRules           = intern_symbol("CoefficientRules");
     SYM_Variance                   = intern_symbol("Variance");

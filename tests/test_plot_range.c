@@ -889,6 +889,32 @@ void test_routine_intersections(void) {
     expect_true("prNear[" PR "Intersections[{x, x + 1}, x], {}]");
     expect_true("prNear[" PR "Intersections[{x^2, 1, 4}], {-2, -1, 1, 2}]");
     expect_true("With[{r = " PR "Intersections[{Sin[x], Cos[x]}, x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9]");
+    /* issue #344: curves that stay close cancel to rounding noise in f - g
+     * far out; the difference is read exact (Rationalize, Together) and every
+     * crossing confirmed at 40 digits */
+    expect_true("prNear[" PR "Intersections[{2 x, ((x + 0.1)^2 - x^2)/0.1}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{2 x, ((x + 1/10)^2 - x^2)/(1/10)}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{3 x^2, ((x + 0.1)^3 - x^3)/0.1}, x], {-1/30}]");
+    expect_true("prNear[" PR "Intersections[{x, (x^3 + 1)/(x^2 + 1)}, x], {1}]");
+    expect_true("prNear[" PR "Intersections[{x, x^2}, x], {0, 1}]");
+}
+
+/* Issue #344: the window of curves that stay close is not set by rounding
+ * noise in their difference (it was 10^8); real crossings still count. */
+void test_close_curves_window(void) {
+    static const char* const c[] = {
+        "{2 x, ((x + 0.1)^2 - x^2)/0.1}", "{2 x, ((x + 1/10)^2 - x^2)/(1/10)}",
+        "{3 x^2, ((x + 0.1)^3 - x^3)/0.1}", "{3 x^2 - 1, (((x + 0.1)^3 - (x + 0.1)) - (x^3 - x))/0.1}",
+        "{x, (x^3 + 1)/(x^2 + 1)}", "{2 x, (2 x^7 + 5 x^2 + 4 x + 1)/(x^6 + 6 x^2 + 1)}",
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        double lo, hi;
+        est1(c[i], &lo, &hi);
+        if (!(lo >= -100 && hi <= 100)) fail("window set by rounding noise", c[i], lo, hi);
+    }
+    expect_contains("{x, (x^3 + 1)/(x^2 + 1)}", 0.5, 1.5);   /* the crossing at 1 */
+    expect_contains("{Sin[x], Cos[x]}", -6, 6);
+    expect_contains("{x, x^2}", -0.5, 1.5);
 }
 
 void test_routine_curvature_regions(void) {
@@ -1318,6 +1344,7 @@ int main(void) {
     TEST(test_routine_asymptotic_behavior);
     TEST(test_asymptote_windows);
     TEST(test_routine_intersections);
+    TEST(test_close_curves_window);
     TEST(test_routine_curvature_regions);
     TEST(test_routine_2d);
     TEST(test_routine_estimator_composition);

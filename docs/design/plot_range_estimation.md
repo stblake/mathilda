@@ -1175,3 +1175,27 @@ axes from a 2-D object; one axis when only it is interpolated).
 | `Plot3D` of a 2-D `Interpolation` on `{0, 4} x {-1, 3}` | | `{{0, 4}, {-1, 3}}` |
 
 Golden table: unchanged.
+
+### 17.3 Close curves and rounding noise (#344, v0.7671)
+
+The zeros of `g - h` join the window of `Plot[{g, h}]` (§10). Curves that stay
+close cancel in `g - h` as written: `2 x` against `((x + 0.1)^2 - x^2)/0.1`
+differ by the constant `0.1`, `x` against `(x^3 + 1)/(x^2 + 1)` by
+`(x - 1)/(x^2 + 1)`, and far out the machine samples of the written difference
+are noise whose sign changes read as crossings near `10^8`.
+`pr_difference_exact` (used by the window and by `Intersections`) rationalizes
+approximate numbers (`Rationalize[_, 0]`: `0.1` is `1/10`) and takes `Together`
+when it is at most twice the size -- the first pair becomes the constant `-1/10`,
+the second a stable quotient -- and every crossing the window keeps must pass
+the 40-digit zero test (`pr_hp_zero` at `x0 -+ 1e-6 max(1, |x0|)`).
+
+| `{f, g}` | before | after |
+|---|---|---|
+| `{2 x, ((x + 0.1)^2 - x^2)/0.1}` (and the `1/10` form) | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` |
+| `{3 x^2, ((x + 0.1)^3 - x^3)/0.1}` | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` (crossing at `-1/30`) |
+| `{3 x^2 - 1, (((x + 0.1)^3 - (x + 0.1)) - (x^3 - x))/0.1}` | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` |
+| `{x, (x^3 + 1)/(x^2 + 1)}` | `{-2*^8, 2*^8}` | `{-10, 11}` (crossing at 1) |
+| `{2 x, (2 x^7 + 5 x^2 + 4 x + 1)/(x^6 + 6 x^2 + 1)}` | `{-1.1*^8, 1.1*^8}` | `{-10, 11}` |
+
+`{Sin[x], Cos[x]}`, `{x, x^2}`, `{x^2, 2 - x^2}`, `{Exp[x], x + 2}` unchanged;
+golden table otherwise unchanged.

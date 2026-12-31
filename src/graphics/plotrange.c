@@ -759,6 +759,42 @@ Expr* pr_difference(PrScope* s, const Expr* g, const Expr* h) {
     return pr_eval(s, d);
 }
 
+static bool pr_has_machine_real(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_REAL) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (pr_has_machine_real(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pr_has_machine_real(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* g - h as its zeros are sought (issue #344): exact where the inputs are
+ * approximate (Rationalize[_, 0]: 0.1 is 1/10), then Together when that is
+ * at most twice the size.  Two curves that stay close cancel in g - h as
+ * written -- 2 x against ((x + 0.1)^2 - x^2)/0.1 differ by the constant 1/10,
+ * x against (x^3 + 1)/(x^2 + 1) by (x - 1)/(x^2 + 1) -- and far out the
+ * machine samples of the written difference are rounding noise whose sign
+ * changes read as intersections near 10^8.  Held like pr_difference when
+ * either calls a conditional definition. */
+Expr* pr_difference_exact(PrScope* s, const Expr* g, const Expr* h) {
+    Expr* d = pr_difference(s, g, h);
+    if (!d || pr_has_conditional_defs(d, 0) || !pr_solvable(d)) return d;
+    if (pr_has_machine_real(d)) {
+        Expr* r = pr_guarded(s, mk2(SYM_Rationalize, expr_copy(d), expr_new_integer(0)), 0.05);
+        if (r && !pr_has_machine_real(r) && head_name(r) != SYM_Rationalize) { expr_free(d); d = r; }
+        else expr_free(r);
+    }
+    Expr* t = pr_guarded(s, mk1(SYM_Together, expr_copy(d)), 0.05);
+    if (t && head_name(t) != SYM_Together
+        && pr_leaf_count(t, PR_MAX_LEAVES + 1) <= 2 * pr_leaf_count(d, PR_MAX_LEAVES + 1)) {
+        expr_free(d);
+        return t;
+    }
+    expr_free(t);
+    return d;
+}
+
 static int pr_rule_depth = 0;
 
 static void pr_collect_rule_conditions(PrScope* s, const Expr* e, EqList* L) {
@@ -2074,7 +2110,7 @@ void pr_scope_close(PrScope* s) {
  * windows already show their periods), or the difference is periodic. */
 static bool pr_intersections_1d(PrScope* s, const Expr* g, const Expr* h, double* lo, double* hi) {
     Expr* var = s->vars[0];
-    Expr* d = pr_difference(s, g, h);
+    Expr* d = pr_difference_exact(s, g, h);
     bool ok = false;
     if (d && mentions(d, var) && pr_period(s, d, 0) == 0) {
         DVec feat = DV_INIT;
@@ -2087,6 +2123,16 @@ static bool pr_intersections_1d(PrScope* s, const Expr* g, const Expr* h, double
         pr_numeric_1d(s, &fd, ftag, 1, &feat);
         pr_sort_unique(&feat);
         pr_verify_features(s, &fd, &feat);
+        /* every crossing confirmed at 40 digits: a sign change of g - h that
+         * vanishes there (same strict sign beside it, the value not small) is
+         * rounding noise in the machine samples, not an intersection */
+        size_t m = 0;
+        for (size_t i = 0; i < feat.n; i++) {
+            double x0 = feat.v[i], H = 1e-6 * fmax(1.0, fabs(x0));
+            if (pr_hp_zero(s, d, x0 - H, x0, x0 + H)) feat.v[m++] = x0;
+            else if (pr_debug()) fprintf(stderr, "[plotrange] intersection %g is rounding noise\n", x0);
+        }
+        feat.n = m;
         if (pr_debug()) {
             fprintf(stderr, "[plotrange] %zu intersections%s:", feat.n, unbounded ? " (unbounded)" : "");
             for (size_t i = 0; i < feat.n; i++) fprintf(stderr, " %.6g", feat.v[i]);

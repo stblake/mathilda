@@ -1175,7 +1175,11 @@ RegionPlot3D[{x < -0.5, x > 0.5}, {x, -1, 1}, {y, 0, 1}, {z, 0, 1}, PlotStyle ->
 interesting features of `f`; `Plot`EstimatePlotRange[f]` uses the single free
 variable, and a list `{f1, f2, ...}` gives the hull of the windows and of the
 points where the curves meet (the zeros of the pairwise differences, for up to
-ten pairs; two waves meeting infinitely often keep their own windows). The free
+ten pairs; two waves meeting infinitely often keep their own windows). A
+difference is read exact (`Rationalize[_, 0]` of approximate inputs, then
+`Together`) and each crossing confirmed at 40 digits, so curves that stay close
+(a derivative beside its difference quotient, a function beside its asymptote)
+are not given crossings from rounding noise far out (issue #344). The free
 variables are the symbols that are not `Protected`, less the iterator
 variables of `Sum`, `Product`, `NSum`, `NProduct`, `Integrate`, `NIntegrate`,
 `Table`, `Do` and the locals of `Module`, `Block`, `With`, `Function`; they are
