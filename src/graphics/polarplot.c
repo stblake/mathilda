@@ -10,6 +10,7 @@
 #include "polarplot.h"
 #include "plot_common.h"
 #include "parametricplot.h"
+#include "plotrange.h"
 #include "expr.h"
 #include "sym_names.h"
 #include <stdlib.h>
@@ -30,6 +31,15 @@ static Expr* make_polar_pair(Expr* r_expr, Expr* theta) {
 
 Expr* builtin_polarplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* PolarPlot[r], PolarPlot[r, theta] (and with options): the angle range
+     * is estimated (PolarPlot`EstimatePlotRange) and plotted over. */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_POLAR)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_POLAR, "PolarPlot");
+        if (!rw) return NULL;
+        Expr* out = builtin_polarplot(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 2) return NULL;
 
     Expr* r_body = res->data.function.args[0];

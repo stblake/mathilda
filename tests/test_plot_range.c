@@ -997,6 +997,7 @@ void test_parametric(void) {
     assert_eval_eq("Quiet[ParametricPlot[{a, b + c}]]", "ParametricPlot[{a, b + c}]", 0);
     assert_eval_leak_free(PRP "[{t - Sin[t], 1 - Cos[t]}, t]");
     assert_eval_leak_free(PRP "[{Sqrt[t], t}, t]");
+    assert_eval_leak_free(PRP "[{r Cos[t], r Sin[t]}, r, t]");
 }
 
 void test_routine_parametric(void) {
@@ -1017,6 +1018,48 @@ void test_routine_parametric(void) {
                 "Max[Abs[(Sin[2 #[[1]]] - Sin[2 #[[2]]]) & /@ p]] < 10^-9 && And @@ (0 <= #[[1]] < #[[2]] < 2 Pi & /@ p)]");
     assert_eval_leak_free(PRP "`SelfIntersections[{Cos[3 t], Sin[2 t]}, t]");
     assert_eval_leak_free(PRP "`Cusps[{t - Sin[t], 1 - Cos[t]}, t]");
+}
+
+#define PRQ "PolarPlot`EstimatePlotRange"
+
+void test_polar(void) {
+    define_near();
+    /* a closed curve: exactly one closing angle */
+    expect_true("prNear[" PRQ "[1 + Cos[t], t], {0, 2 Pi}]");
+    expect_true("prNear[" PRQ "[Cos[3 t], t], {0, Pi}]");
+    expect_true("prNear[" PRQ "[Cos[2 t], t], {0, 2 Pi}]");
+    expect_true("prNear[" PRQ "[Cos[5 t/3], t], {0, 3 Pi}]");      /* p q odd: q Pi */
+    expect_true("prNear[" PRQ "[Sqrt[Cos[2 t]], t], {0, 2 Pi}]");  /* domain ends inside */
+    expect_true("prNear[" PRQ "[2, t], {0, 2 Pi}]");               /* a circle */
+    /* one asymptotic direction: moved to the ends and cut there */
+    expect_true("With[{r = " PRQ "[1/Cos[t], t]}, -Pi/2 < r[[1]] < -1.2 && r[[2]] == -r[[1]]]");
+    expect_true("With[{r = " PRQ "[2/(1 - Cos[t]), t]}, 0 < r[[1]] < 1 && 2 Pi - 1 < r[[2]] < 2 Pi]");
+    /* not periodic: three turns from the lone feature */
+    expect_true("prNear[" PRQ "[t, t], {0, 6 Pi}]");
+    /* never closing: two turns of the slowest wave */
+    expect_true("prNear[" PRQ "[Cos[Sqrt[2] t], t], {0, 4 Pi}]");
+    /* several radii: the hull */
+    expect_true("prNear[" PRQ "[{1, Cos[3 t]}, t], {0, 2 Pi}]");
+    /* the iterator-less forms */
+    expect_true("PolarPlot[Cos[3 t]] === PolarPlot[Cos[3 t], {t, 0, Pi}]");
+    expect_true("PolarPlot[1 + Cos[u], u, PlotStyle -> Red] === PolarPlot[1 + Cos[u], {u, 0, 2 Pi}, PlotStyle -> Red]");
+    assert_eval_eq("Quiet[PolarPlot[a + b]]", "PolarPlot[a + b]", 0);
+    assert_eval_leak_free(PRQ "[1/Cos[t], t]");
+    assert_eval_leak_free(PRQ "[Cos[5 t/3], t]");
+}
+
+void test_routine_polar(void) {
+    define_near();
+    expect_true("prNear[" PRQ "`ClosingAngle[{Cos[3 t], Cos[2 t], Cos[5 t/3], 1 + Cos[t], 1/Cos[t], Sin[t]}, t], "
+                "{Pi, 2 Pi, 3 Pi, 2 Pi, Pi, Pi}]");
+    assert_eval_eq(PRQ "`ClosingAngle[t, t]", "None", 0);
+    expect_true("MatchQ[" PRQ "`ClosingAngle[Cos[Sqrt[2] t], t], Missing[\"QuasiPeriodic\", _Real]]");
+    expect_true("prNear[" PRQ "`OriginPassages[1 + Cos[t], t], {Pi}]");
+    expect_true("prNear[" PRQ "`OriginPassages[Cos[3 t]], {Pi/6, Pi/2, 5 Pi/6}]");
+    expect_true("prNear[" PRQ "`OriginPassages[t, t], {0}]");
+    expect_true("prNear[" PRQ "`OriginPassages[2, t], {}]");
+    expect_true("With[{r = " PRQ "`OriginPassages[t Sin[t], t]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9]");
+    assert_eval_leak_free(PRQ "`OriginPassages[Cos[3 t], t]");
 }
 
 int main(void) {
@@ -1075,6 +1118,8 @@ int main(void) {
     TEST(test_region);
     TEST(test_parametric);
     TEST(test_routine_parametric);
+    TEST(test_polar);
+    TEST(test_routine_polar);
 
     printf("All plot range tests passed!\n");
     symtab_clear();

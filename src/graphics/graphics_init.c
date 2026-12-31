@@ -1296,6 +1296,17 @@ void graphics_init(void) {
         "variables (one: a curve, two: a region); a list of curves gives the hull. Used by "
         "ParametricPlot[{x, y}] and ParametricPlot[{x, y}, t].");
 
+    symtab_add_builtin("PolarPlot`EstimatePlotRange", builtin_polar_estimate_range);
+    symtab_get_def("PolarPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("PolarPlot`EstimatePlotRange",
+        "PolarPlot`EstimatePlotRange[r, theta]\n\tAn angle interval {thetamin, thetamax} for "
+        "the polar curve r(theta): one closing angle {0, T} of a closed curve (1 + Cos[theta]: "
+        "{0, 2 Pi}; Cos[3 theta]: {0, Pi}; Cos[5 theta/3]: {0, 3 Pi}; 1/Cos[theta]: {0, Pi}); "
+        "two turns of the slowest wave when it never closes; otherwise the features of r "
+        "(passages through the origin, asymptotic directions, domain ends), or three turns "
+        "from a lone feature (the spiral theta: {0, 6 Pi}). [r] uses the free variable; a "
+        "list of radii gives the hull. Used by PolarPlot[r] and PolarPlot[r, theta].");
+
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator
      * reads.  A point-set answer is a sorted list of machine reals; an
@@ -1395,6 +1406,17 @@ void graphics_init(void) {
           "t1 < t2, where the curve passes through the same point: within one closing period "
           "[0, T) of a closed curve, else within the estimated interval (crossings of the "
           "sampled curve refined by Newton's method)." },
+        { "PolarPlot`EstimatePlotRange`ClosingAngle", builtin_prq_closing_angle,
+          "PolarPlot`EstimatePlotRange`ClosingAngle[r, theta]\n\tThe least T over which the "
+          "polar curve is drawn whole: r(theta + T) == r(theta) with T a multiple of 2 Pi, or "
+          "r(theta + T) == -r(theta) with T an odd multiple of Pi (Cos[3 theta]: Pi; "
+          "Cos[2 theta]: 2 Pi; Cos[5 theta/3]: 3 Pi); Missing[\"QuasiPeriodic\", P] or None "
+          "when r is not periodic. [r] uses the free variable; a list gives a list." },
+        { "PolarPlot`EstimatePlotRange`OriginPassages", builtin_prq_origin_passages,
+          "PolarPlot`EstimatePlotRange`OriginPassages[r, theta]\n\tThe angles where the curve "
+          "passes through the origin (the zeros of r), within one closing angle [0, T) of a "
+          "closed curve (1 + Cos[theta]: {Pi}); otherwise with the infinite-set convention of "
+          "Plot`EstimatePlotRange`Zeros." },
         { "Plot3D`EstimatePlotRange`CriticalPoints", builtin_pr3_critical_points,
           "Plot3D`EstimatePlotRange`CriticalPoints[f, {x, y}]\n\t<|\"Maxima\" -> {{x, y}, ...}, "
           "\"Minima\" -> ..., \"Saddles\" -> ...|>: the critical points of f (Solve on the "

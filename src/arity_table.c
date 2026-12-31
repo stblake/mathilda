@@ -314,7 +314,7 @@ static const ArityRow ARITY_ROWS[] = {
      * the plotters pass Graphics options through. ---- */
     { "Plot",             1, 2, OPT_NOCHECK },   /* Plot[f]: range estimated */
     { "ParametricPlot",   1, 3, OPT_NOCHECK },   /* ParametricPlot[{x, y}]: range estimated */
-    { "PolarPlot",        2, 2, OPT_NOCHECK },
+    { "PolarPlot",        1, 2, OPT_NOCHECK },   /* PolarPlot[r]: range estimated */
     { "ContourPlot3D",    4, 4, OPT_NOCHECK },
     { "RegionPlot3D",     4, 4, OPT_NOCHECK },
     { "Plot3D",           1, 3, OPT_NOCHECK },   /* Plot3D[f]: ranges estimated */
@@ -333,6 +333,9 @@ static const ArityRow ARITY_ROWS[] = {
     { "ContourPlot`EstimatePlotRange", 1, 3, NOOPT },
     { "RegionPlot`EstimatePlotRange", 1, 3, NOOPT },
     { "ParametricPlot`EstimatePlotRange", 1, 3, NOOPT },
+    { "PolarPlot`EstimatePlotRange", 1, 2, NOOPT },
+    { "PolarPlot`EstimatePlotRange`ClosingAngle", 1, 2, NOOPT },
+    { "PolarPlot`EstimatePlotRange`OriginPassages", 1, 2, NOOPT },
     { "ParametricPlot`EstimatePlotRange`ClosingPeriod", 1, 2, NOOPT },
     { "ParametricPlot`EstimatePlotRange`Cusps", 1, 2, NOOPT },
     { "ParametricPlot`EstimatePlotRange`SelfIntersections", 1, 2, NOOPT },

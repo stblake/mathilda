@@ -744,6 +744,14 @@ void test_parametricplot3d_plotpoints_pair(void) {
 
 /* The iterator-less forms: the call rewritten with the estimated range
  * equals the explicit-iterator call over it. */
+void test_polarplot_without_iterator(void) {
+    assert_eval_eq("PolarPlot[1 + Cos[t]] === PolarPlot[1 + Cos[t], {t, 0, 2 Pi}]", "True", 0);
+    assert_eval_eq("PolarPlot[Cos[3 t], t, PlotPoints -> 40] === PolarPlot[Cos[3 t], {t, 0, Pi}, PlotPoints -> 40]",
+                   "True", 0);
+    assert_eval_eq("PolarPlot[t] === With[{r = PolarPlot`EstimatePlotRange[t, t]}, PolarPlot[t, {t, r[[1]], r[[2]]}]]",
+                   "True", 0);
+}
+
 void test_parametricplot_without_iterator(void) {
     assert_eval_eq("ParametricPlot[{Cos[t], Sin[t]}] === ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 2 Pi}]",
                    "True", 0);
@@ -766,6 +774,7 @@ int main(void) {
 
     TEST(test_parametricplot_returns_graphics_head);
     TEST(test_parametricplot_without_iterator);
+    TEST(test_polarplot_without_iterator);
     TEST(test_parametricplot_invalid_args_unevaluated);
     TEST(test_parametricplot_default_aspectratio_automatic);
     TEST(test_parametricplot_plotly_equal_scale);

@@ -1226,7 +1226,9 @@ void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi
  * component, the windows unioned per axis. */
 void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]) {
     mth_msg_suppress_push();
-    Expr* fl = evaluate(mk1(SYM_Flatten, mk1(SYM_Hold, expr_copy(body))));
+    Expr* call = mk1(SYM_Flatten, mk1(SYM_Hold, expr_copy(body)));
+    Expr* fl = evaluate(call);
+    expr_free(call);
     mth_msg_suppress_pop();
     /* Flatten[Hold[{...}]] keeps the Hold: the components are its List */
     Expr* comps = NULL;
@@ -1238,9 +1240,6 @@ void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]
     expr_free(comps);
 }
 
-void plot_estimate_range_polar(Expr* body, Expr* tv, double* lo, double* hi) {
-    plot_estimate_range_1d(body, tv, lo, hi);
-}
 
 /* ------------------------------------------------------------------ */
 /* Builtins                                                            */
@@ -1630,8 +1629,42 @@ Expr* builtin_prp_closing_period(Expr* res) {
 static double pp_mod(double t, double T) {
     double r = fmod(t, T);
     if (r < 0) r += T;
-    if (r >= T * (1 - 1e-8) || r < 1e-8 * T) r = 0;
+    if (r >= T * (1 - 1e-7) || r < 1e-7 * T) r = 0;
     return r;
+}
+
+/* Sort and merge values reduced modulo T: candidates found far out (a
+ * bisected zero near 100) carry an absolute error the reduction keeps. */
+static void pp_unique_mod(DVec* v, double T) {
+    pr_sort_unique(v);
+    size_t m = 0;
+    for (size_t i = 0; i < v->n; i++)
+        if (m == 0 || v->v[i] - v->v[m - 1] > 1e-6 * fmax(1.0, T)) v->v[m++] = v->v[i];
+    v->n = m;
+}
+
+/* The points of v reduced into [0, T): those already there first (as
+ * found), then the reductions of the others that fill a gap -- a candidate
+ * found far out keeps the absolute error of its bisection. */
+static void pp_reduce_mod(DVec* v, double T) {
+    DVec out = DV_INIT;
+    double tol = 1e-6 * fmax(1.0, T);
+    for (size_t i = 0; i < v->n; i++)
+        if (v->v[i] >= -1e-9 * T && v->v[i] < T * (1 - 1e-7)) dv_push(&out, pp_mod(v->v[i], T));
+    pp_unique_mod(&out, T);
+    size_t keep = out.n;
+    for (size_t i = 0; i < v->n; i++) {
+        double r = pp_mod(v->v[i], T);
+        bool near = false;
+        for (size_t j = 0; j < keep && !near; j++) {
+            double d = fabs(out.v[j] - r);
+            if (d <= tol || T - d <= tol) near = true;
+        }
+        if (!near) dv_push(&out, r);
+    }
+    pp_unique_mod(&out, T);
+    free(v->v);
+    *v = out;
 }
 
 /* Is the velocity of the curve zero at t: every component's derivative
@@ -1681,8 +1714,7 @@ static Expr* pp_cusps_one(PrScope* s, Expr* g) {
     set.acc = NAN;
     pr_sort_unique(&cand);
     for (size_t i = 0; i < cand.n; i++)
-        if (pp_stationary(s, fd, c.n, cand.v[i]))
-            dv_push(&set.pts, T > 0 ? pp_mod(cand.v[i], T) : cand.v[i]);
+        if (pp_stationary(s, fd, c.n, cand.v[i])) dv_push(&set.pts, cand.v[i]);
     for (int k = 0; k < c.n && T == 0; k++)
         for (int j = 0; j < pools[k].fams.n; j++) {
             if (pools[k].fams.tag[j] != PR_SRC_F1) continue;
@@ -1694,7 +1726,8 @@ static Expr* pp_cusps_one(PrScope* s, Expr* g) {
             if (good >= 2) set.infinite = true;
         }
     for (size_t i = 0; i < set.pts.n; i++) if (fabs(set.pts.v[i]) < 1e-9) set.pts.v[i] = 0.0;
-    pr_sort_unique(&set.pts);
+    if (T > 0) pp_reduce_mod(&set.pts, T);
+    else pr_sort_unique(&set.pts);
     if (set.infinite) set.period = pr_spacing(&set.pts);
     Expr* out = pr_set_result(&set);
     free(set.pts.v);
@@ -1814,4 +1847,234 @@ static Expr* pp_self_one(PrScope* s, Expr* g) {
 
 Expr* builtin_prp_self_intersections(Expr* res) {
     return pp_call("ParametricPlot`EstimatePlotRange`SelfIntersections", res, pp_self_one, true);
+}
+
+/* ================================================================== */
+/* PolarPlot r(theta)                                                   */
+/* ================================================================== */
+
+/* The closing angle of the polar curve r(theta): the least T for which the
+ * curve is drawn whole -- r(theta + T) == r(theta) with T a multiple of
+ * 2 Pi, or r(theta + T) == -r(theta) with T an odd multiple of Pi (the point
+ * (-r, theta + Pi) is (r, theta)).  T is sought among the half-multiples of
+ * r's period P: Cos[3 theta] closes at Pi, Cos[2 theta] at 2 Pi, the rose
+ * Cos[5 theta/3] at 3 Pi (p q odd: q Pi).  A radius free of theta (a
+ * circle) closes at 2 Pi.  0: not periodic; *quasi as for the period. */
+static double pq_closing_angle(PrScope* s, const Expr* r, const PrFn* fr, bool* quasi, double* Pq) {
+    *quasi = false;
+    *Pq = 0;
+    if (!mentions(r, s->vars[0])) return 2 * M_PI;
+    double P = pr_period_q(s, r, 0, quasi);
+    *Pq = P;
+    if (!(P > 0) || *quasi) return 0;
+    for (int j = 1; j <= 96; j++) {
+        double T = 0.5 * j * P, m = T / (2 * M_PI);
+        double frac = m - floor(m + 0.5);
+        if (fabs(frac) < 1e-9 && pp_closes(s, fr, 1, T, 1)) return T;
+        double half = m - floor(m) - 0.5;
+        if (fabs(half) < 1e-9 && pp_closes(s, fr, 1, T, -1)) return T;
+    }
+    /* periodic but never closing (Cos[Sqrt[2] theta]: no multiple of its
+     * period is one of 2 Pi): quasi-periodic as a curve */
+    *quasi = true;
+    return 0;
+}
+
+/* A closed polar curve with one asymptotic direction per closing angle
+ * (1/Cos[theta]: the line x == 1, r infinite at Pi/2): the window is moved
+ * so that the pole falls at its ends ({-Pi/2, Pi/2}), whose neighbourhoods
+ * are then cut where |r| exceeds five times its median -- the curve is
+ * drawn whole and the plotter is not handed the infinite stretch.  False
+ * when r has no pole, or more than one per closing angle (they cannot all
+ * be at the ends). */
+static bool pq_pole_window(PrScope* s, Expr* r, const PrFn* fa, double T, double* lo, double* hi) {
+    PrPool1 pool;
+    DVec cand = DV_INIT;
+    pr_pool1_build(s, r, &pool, pr_now() + 0.5 * PR_BUDGET_SYM_1D * s->scale);
+    pr_pool1_collect(&pool, PB(DEN) | PB(POLE), &cand);
+    pr_pool1_free(&pool);
+    /* the median of |r| over the closing angle */
+    enum { M = 201 };
+    double v[M];
+    int nv = 0;
+    for (int i = 0; i < M; i++) {
+        double y;
+        if (prfn_at(s, fa, T * (i + 0.5) / M, &y)) v[nv++] = y;
+    }
+    if (nv < 20) { free(cand.v); return false; }
+    qsort(v, (size_t)nv, sizeof(double), dbl_cmp);
+    double med = v[nv / 2], cap = 5 * med;
+    DVec poles = DV_INIT;
+    for (size_t i = 0; i < cand.n; i++) {
+        double p = cand.v[i], y1, y2, d = 1e-7 * fmax(1.0, fabs(p));
+        if (prfn_at(s, fa, p - d, &y1) && prfn_at(s, fa, p + d, &y2) && fmin(y1, y2) > 1e4 * med)
+            dv_push(&poles, pp_mod(p, T));
+        else if ((prfn_at(s, fa, p - d, &y1) && y1 > 1e4 * med) || (prfn_at(s, fa, p + d, &y2) && y2 > 1e4 * med))
+            dv_push(&poles, pp_mod(p, T));
+    }
+    free(cand.v);
+    pp_unique_mod(&poles, T);
+    bool ok = poles.n == 1 && med > 0;
+    if (ok) {
+        double p = poles.v[0];
+        double k = floor(-p / T - 0.5 + 0.5);
+        double a = p + k * T, b = a + T;
+        /* cut each end where |r| has come down to the cap */
+        for (int side = 0; side < 2; side++) {
+            double inner = side == 0 ? a + 0.5 * T : b - 0.5 * T, outer = side == 0 ? a : b, y;
+            if (!prfn_at(s, fa, inner, &y) || y > cap) { ok = false; break; }
+            for (int it = 0; it < 60; it++) {
+                double m = 0.5 * (inner + outer);
+                if (prfn_at(s, fa, m, &y) && y <= cap) inner = m; else outer = m;
+            }
+            if (side == 0) a = inner; else b = inner;
+        }
+        if (ok) { *lo = a; *hi = b; }
+    }
+    free(poles.v);
+    return ok;
+}
+
+/* The theta-window of one radius r (evaluated). */
+static void pq_window(PrScope* s, Expr* r, double* lo, double* hi) {
+    PrFn fr, fa;
+    prfn_init(&fr, s, r);
+    Expr* ab = mk1(SYM_Abs, expr_copy(r));
+    prfn_init(&fa, s, ab);
+    pr_hp_budget = PR_HP_MAX_PROBES;
+    bool quasi;
+    double P;
+    double T = pq_closing_angle(s, r, &fr, &quasi, &P);
+    bool done = false;
+    if (T > 0) {
+        /* a closed curve is drawn once: one closing angle (its asymptotic
+         * direction, if it has one, at the ends) */
+        *lo = 0;
+        *hi = T;
+        if (pq_pole_window(s, r, &fa, T, lo, hi)) done = pr_sane(lo, hi);
+        else done = pr_finalize_1d(s, &fa, lo, hi, true);
+    } else if (quasi && P > 0) {
+        /* it never closes: two turns of the slowest wave, at least two turns */
+        *lo = 0;
+        *hi = 2 * fmax(P, 2 * M_PI);
+        done = pr_finalize_1d(s, &fa, lo, hi, true);
+    }
+    if (!done) {
+        PrPool1 pool;
+        DVec feat = DV_INIT;
+        pr_pool1_build(s, r, &pool, pr_now() + PR_BUDGET_SYM_1D * s->scale);
+        bool unb = pr_pool1_collect(&pool, PP_MASK, &feat);
+        pr_pool1_free(&pool);
+        pr_sort_unique(&feat);
+        pr_verify_features(s, &fa, &feat);
+        if (pr_debug()) {
+            fprintf(stderr, "[plotrange] polar: %zu features%s:", feat.n, unb ? " (unbounded)" : "");
+            for (size_t i = 0; i < feat.n; i++) fprintf(stderr, " %.6g", feat.v[i]);
+            fprintf(stderr, "\n");
+        }
+        PrHull hull;
+        bool ok = pr_select(&feat, unb, 6, pr_wave_scale(s, r, 0), lo, hi, &hull);
+        if (!ok || (hull.bounded && hull.b - hull.a <= 1e-9 * fmax(1.0, fabs(hull.a) + fabs(hull.b)))) {
+            /* one feature or none (the spiral theta from its passage through
+             * the origin): a few turns from it */
+            double c0 = ok ? hull.a : 0.0;
+            if (fabs(c0) < 1e-9) c0 = 0.0;
+            *lo = c0;
+            *hi = c0 + PP_TURNS * 2 * M_PI;
+        } else if (hull.bounded) {
+            pr_widen_1d(s, &fa, &hull, lo, hi);
+        } else {
+            double W = *hi - *lo, L;
+            for (int side = -1; side <= 1; side += 2)
+                if (pr_limit(s, &fa, side, &L)) pr_extend_to_limit(s, &fa, side, L, 10 * W, lo, hi);
+        }
+        free(feat.v);
+        /* the turns of a lone feature are kept exact; the rest rounded */
+        bool exact = !ok || (hull.bounded && hull.b - hull.a <= 1e-9 * fmax(1.0, fabs(hull.a) + fabs(hull.b)));
+        if (!pr_finalize_1d(s, &fa, lo, hi, exact)) {
+            *lo = 0;
+            *hi = 2 * M_PI;
+            if (!pr_finalize_1d(s, &fa, lo, hi, true)) { *lo = 0; *hi = 2 * M_PI; }
+        }
+    }
+    prfn_free(&fa);
+    prfn_free(&fr);
+    expr_free(ab);
+}
+
+void plot_estimate_range_polar(Expr* body, Expr* tv, double* lo, double* hi) {
+    mth_msg_suppress_push();
+    PrScope s;
+    pr_scope_open(&s, &tv, 1, PR_BUDGET_1D);
+    Expr* g = pr_eval_body(&s, body);
+    if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
+        /* several radii: the hull of their windows */
+        size_t n = g->data.function.arg_count;
+        *lo = INFINITY;
+        *hi = -INFINITY;
+        for (size_t i = 0; i < n; i++) {
+            double a, b;
+            s.deadline = pr_now() + fmax(0.3, PR_BUDGET_1D / (double)n) * s.scale;
+            pq_window(&s, g->data.function.args[i], &a, &b);
+            if (a < *lo) *lo = a;
+            if (b > *hi) *hi = b;
+        }
+        if (!pr_sane(lo, hi)) { *lo = 0; *hi = 2 * M_PI; }
+    } else {
+        pq_window(&s, g, lo, hi);
+    }
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
+}
+
+Expr* builtin_polar_estimate_range(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    if (argc < 1 || argc > 2) return NULL;
+    Expr* var;
+    if (!pr_call_vars("PolarPlot`EstimatePlotRange", res, 1, &var)) return NULL;
+    double lo, hi;
+    plot_estimate_range_polar(res->data.function.args[0], var, &lo, &hi);
+    expr_free(var);
+    return pr_range_list2(lo, hi);
+}
+
+static Expr* pq_closing_one(PrScope* s, Expr* r) {
+    PrFn fr;
+    prfn_init(&fr, s, r);
+    bool quasi;
+    double P, T = pq_closing_angle(s, r, &fr, &quasi, &P);
+    prfn_free(&fr);
+    if (quasi) return pp_period_result(P, true);
+    return pp_period_result(T, false);
+}
+
+Expr* builtin_prq_closing_angle(Expr* res) {
+    return pp_call("PolarPlot`EstimatePlotRange`ClosingAngle", res, pq_closing_one, false);
+}
+
+/* The angles where the curve passes through the origin: the zeros of r (as
+ * Plot`EstimatePlotRange`Zeros), within one closing angle [0, T) of a closed
+ * curve (1 + Cos[theta]: {Pi}). */
+static Expr* pq_origin_one(PrScope* s, Expr* r) {
+    PrFn fr;
+    prfn_init(&fr, s, r);
+    bool quasi;
+    double P, T = pq_closing_angle(s, r, &fr, &quasi, &P);
+    prfn_free(&fr);
+    PrSet set;
+    pr_zeros_set(s, r, &set);
+    if (T > 0 && mentions(r, s->vars[0])) {
+        /* the representatives of a periodic set cover two periods of r,
+         * which span at least the closing angle's half-multiples; reduce */
+        pp_reduce_mod(&set.pts, T);
+        set.infinite = false;
+    }
+    Expr* out = pr_set_result(&set);
+    free(set.pts.v);
+    return out;
+}
+
+Expr* builtin_prq_origin_passages(Expr* res) {
+    return pp_call("PolarPlot`EstimatePlotRange`OriginPassages", res, pq_origin_one, false);
 }

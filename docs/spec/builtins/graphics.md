@@ -1395,6 +1395,19 @@ non-degenerate window; the free variables are found as for
   hull. Used by `ParametricPlot[{x, y}]`, `ParametricPlot[{x, y}, t]` and
   `ParametricPlot[{x, y}, u, v]`.
 
+- `PolarPlot`EstimatePlotRange[r, theta]` / `[r]` gives `{thetamin, thetamax}`. A closed
+  curve gets exactly one closing angle `{0, T}`: the least `T` with
+  `r(theta + T) == r(theta)` and `T` a multiple of `2 Pi`, or `r(theta + T) == -r(theta)`
+  and `T` an odd multiple of `Pi` (`1 + Cos[theta]` -> `{0, 2 Pi}`, `Cos[3 theta]` ->
+  `{0, Pi}`, `Cos[2 theta]` -> `{0, 2 Pi}`, the rose `Cos[5 theta/3]` -> `{0, 3 Pi}`).
+  With one asymptotic direction per closing angle the window is moved to put it at
+  the ends and cut where `|r|` exceeds five times its median (`1/Cos[theta]` ->
+  `{-1.43, 1.43}`, the line `x == 1`). A radius that is periodic but never closes gets
+  two turns of its slowest wave (`Cos[Sqrt[2] theta]` -> `{0, 4 Pi}`); a non-periodic one
+  the features of `r` (passages through the origin, asymptotic directions, domain
+  ends), or three turns from a lone feature (`theta` -> `{0, 6 Pi}`). A list of radii
+  gives the hull. Used by `PolarPlot[r]` and `PolarPlot[r, theta]`.
+
 Feature routines (`[body, {x, y}]` or `[body]`; a list gives the union):
 
 | Routine | Answer |
@@ -1414,6 +1427,13 @@ ParametricPlot routines (`[{x, y}, t]` or `[{x, y}]`; a list of curves gives a l
 | `ParametricPlot`EstimatePlotRange`ClosingPeriod[{x, y}, t]` | the least `T` after which the curve repeats (the components' common period, or its smallest divisor that closes the curve), `Missing["QuasiPeriodic", P]`, or `None` |
 | `ParametricPlot`EstimatePlotRange`Cusps[{x, y}, t]` | the parameters where the velocity vanishes (`x' == y' == 0`): `{t^2, t^3}` -> `{0.}`; within `[0, T)` for a closed curve (the astroid: `{0, Pi/2, Pi, 3 Pi/2}`); infinitely many (the cycloid) with the infinite-set convention |
 | `ParametricPlot`EstimatePlotRange`SelfIntersections[{x, y}, t]` | the pairs `{t1, t2}`, `t1 < t2`, with the same point, within one closing period or the estimated interval (crossings of 2000 sampled segments refined by Newton's method): `{t^2 - 1, t^3 - t}` -> `{{-1., 1.}}`; the 3:2 Lissajous curve has 7 |
+
+PolarPlot routines (`[r, theta]` or `[r]`; a list gives a list):
+
+| Routine | Answer |
+|---|---|
+| `PolarPlot`EstimatePlotRange`ClosingAngle[r, theta]` | the closing angle `T` (as above), `Missing["QuasiPeriodic", P]` for a periodic radius that never closes, or `None` |
+| `PolarPlot`EstimatePlotRange`OriginPassages[r, theta]` | the angles where the curve passes through the origin (zeros of `r`), within one closing angle `[0, T)` (`1 + Cos[theta]` -> `{Pi}`, `Cos[3 theta]` -> `{Pi/6, Pi/2, 5 Pi/6}`); otherwise the infinite-set convention of `Zeros` |
 
 ```
 In:  ContourPlot`EstimatePlotRange`Asymptotes[x^3 + y^3 == 3 x y, {x, y}]
@@ -1641,6 +1661,10 @@ Out[9]= -Graphics-  (* with grid lines overlaid *)
 ```
 
 ## PolarPlot
+`PolarPlot[r]` and `PolarPlot[r, theta]` (with or without options) choose the angle
+range with `PolarPlot`EstimatePlotRange` (one closing angle of a closed curve);
+`PolarPlot::novar` (unevaluated) when `r` does not have one free variable.
+
 `Options[PolarPlot]` lists its defaults (`PlotPoints -> 75`, `AspectRatio -> Automatic`,
 `PolarAxes -> False`, ...). A sample at a singular point (`1/t` at `t = 0`) is
 excluded without a message.
