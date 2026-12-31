@@ -1279,6 +1279,23 @@ Out[3]= {a, b, c}
   as the principal member, `C[k] -> 0` (`InverseFunction[Exp[#] + 1 &]` is
   `Log[-1 + #1] &`). Several solutions (`#^2 &`), none, or one that restates the
   question leaves `InverseFunction[f]` symbolic.
+- A symbol whose whole definition is one unconditional rule `f[x_] := body`
+  (or `f[x_] = body`) is inverted as `Function[x, body]` (issue #346):
+  `f[x_] := 2 x + 1` gives `InverseFunction[f][7]` = `3`, `f[x_] := E^x` gives
+  `Log[y]`. The rule is read from the symbol table. An inverse the user gave
+  (`f /: InverseFunction[f] = g`) still wins; several rules, a condition, a
+  restricted argument (`f[x_Real]`), more than one argument, a body that calls
+  `f` itself, or a kernel (library) definition leave `InverseFunction[f]`
+  symbolic.
+- `f[InverseFunction[f][y]]` is `y` for any `f`, before `f`'s own rules run
+  (`InverseFunction[f][f[y]]` is not simplified: `f` need not be one-to-one);
+  a head that holds its argument is left alone.
+- `InverseFunction[f][y]` with an inexact number `y` (machine, arbitrary
+  precision, or complex) and no closed-form inverse is a numeric root of
+  `f[x] == y` from `FindRoot` at the precision of `y`, starting at `y`, `0`,
+  then `1`, accepted only when `f` at the root reproduces `y`; otherwise it
+  stays unevaluated, quietly (`f[x_] := x + Sin[x]`:
+  `InverseFunction[f][1.]` = `0.510973`).
 - `D` uses the inverse-function rule on a symbolic inverse:
   `Derivative[n][InverseFunction[f]]` is `1/f'[InverseFunction[f][#1]] &`
   differentiated `n - 1` more times, so `D[InverseFunction[f][x], x]` is

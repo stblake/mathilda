@@ -45,6 +45,9 @@ Expr* builtin_identity(Expr* res);
 Expr* builtin_composition(Expr* res);
 Expr* builtin_right_composition(Expr* res);
 Expr* builtin_inverse_function(Expr* res);
+/* InverseFunction[f][y], y an inexact number: the numeric root of f[x] == y
+ * (a new expression), or NULL. Borrows res. */
+Expr* invfn_apply_numeric(const Expr* res);
 Expr* builtin_compose_list(Expr* res);
 Expr* builtin_numberq(Expr* res);
 Expr* builtin_numericq(Expr* res);

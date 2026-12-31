@@ -4675,6 +4675,29 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 }
             }
 
+            /* f[InverseFunction[f][y]] is y, for any f (the defining identity
+             * of the inverse; InverseFunction[f][f[y]] is NOT simplified, as f
+             * need not be one-to-one).  Before f's own UpValues, DownValues and
+             * builtin, so a definition of f cannot expand it first; not for a
+             * head that holds its argument.  A pointer test or two per
+             * one-argument call. */
+            if (res->data.function.arg_count == 1 && !hold_all_complete &&
+                !(attrs & (ATTR_HOLDFIRST | ATTR_HOLDALL))) {
+                Expr* a = res->data.function.args[0];
+                if (a->type == EXPR_FUNCTION && a->data.function.arg_count == 1) {
+                    Expr* ah = a->data.function.head;
+                    if (ah->type == EXPR_FUNCTION && ah->data.function.arg_count == 1 &&
+                        ah->data.function.head->type == EXPR_SYMBOL &&
+                        ah->data.function.head->data.symbol.name == SYM_InverseFunction &&
+                        expr_eq(ah->data.function.args[0], head)) {
+                        Expr* y = expr_copy(a->data.function.args[0]);
+                        expr_free(res);
+                        *changed = true;
+                        return y;
+                    }
+                }
+            }
+
             /* SubValues: a call with a compound head f[a][b] (the head already
              * evaluated) tries UpValues of its arguments, then the SubValue
              * rules of its innermost head symbol f. */
@@ -4708,6 +4731,18 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                         expr_free(res);
                         *changed = true;
                         return dv;
+                    }
+                }
+                /* InverseFunction[f][y], y inexact: a numeric root of
+                 * f[x] == y when f has no closed-form inverse (core.c). */
+                if (inner->type == EXPR_SYMBOL &&
+                    inner->data.symbol.name == SYM_InverseFunction &&
+                    res->data.function.arg_count == 1 && !eval_overflow) {
+                    Expr* iv = invfn_apply_numeric(res);
+                    if (iv) {
+                        expr_free(res);
+                        *changed = true;
+                        return iv;
                     }
                 }
                 if (sdef && sdef->sub_values && !eval_overflow) {   /* see ovf_no_rules */

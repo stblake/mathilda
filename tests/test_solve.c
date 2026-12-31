@@ -109,6 +109,47 @@ static void test_inverse_function(void) {
     run_test("InverseFunction[g[#] &]", "InverseFunction[Function[g[Slot[1]]]]");
 }
 
+/* Issue #346: InverseFunction of a symbol defined by the single rule
+ * f[x_] := body inverts body as the pure function Function[x, body]; a
+ * user-given inverse keeps winning; several rules, a condition, a restricted
+ * or extra argument, or a self-referential body stay symbolic.
+ * f[InverseFunction[f][y]] is y for any f; InverseFunction[f][y] for an
+ * inexact y is a numeric root of f[x] == y. */
+static void test_inverse_function_definition(void) {
+    run_test("ifa[x_] := 2 x + 1; InverseFunction[ifa][7]", "3");
+    run_test("InverseFunction[ifa]", "Function[Times[Rational[1, 2], Plus[-1, Slot[1]]]]");
+    run_test("ifa[InverseFunction[ifa][y]]", "y");
+    run_test("ifb[x_] := E^x; InverseFunction[ifb][y]", "Log[y]");
+    run_test("ifc[x_] := (x + 1)/(x - 2); InverseFunction[ifc][y]",
+             "Times[Power[Plus[-1, y], -1], Plus[1, Times[2, y]]]");
+    run_test("ifd[x_] := x + E^x; InverseFunction[ifd][1.]", "0.0");
+    run_test("ife[x_] = 3 x - 4; InverseFunction[ife][y]", "Times[Rational[1, 3], Plus[4, y]]");
+    run_test("iff[x_] := Module[{t = 2}, t x + 5]; InverseFunction[iff][11]", "3");
+    /* a user-given inverse wins */
+    run_test("ifg /: InverseFunction[ifg] = ifgInv; ifg[x_] := 3 x; InverseFunction[ifg]", "ifgInv");
+    /* not a single unconditional one-argument rule: symbolic */
+    run_test("ifh[x_, y_] := x + y; InverseFunction[ifh]", "InverseFunction[ifh]");
+    run_test("ifi[x_] := 2 x; ifi[0] = 1; InverseFunction[ifi]", "InverseFunction[ifi]");
+    run_test("ifj[x_Real] := 2 x; InverseFunction[ifj]", "InverseFunction[ifj]");
+    run_test("ifk[x_] := x^3 /; x > 0; InverseFunction[ifk]", "InverseFunction[ifk]");
+    run_test("ifl[x_] := ifl[x - 1] + 1; InverseFunction[ifl]", "InverseFunction[ifl]");
+    run_test("ifm[x_] := x^2; InverseFunction[ifm]", "InverseFunction[ifm]");
+    /* f[InverseFunction[f][y]] -> y for any f, not the other order */
+    run_test("ifu[InverseFunction[ifu][y]]", "y");
+    run_test("InverseFunction[ifu][ifu[y]]", "InverseFunction[ifu][ifu[y]]");
+    run_test("Hold[InverseFunction[Hold][y]]", "Hold[InverseFunction[Hold][y]]");
+    /* numeric inversion where no closed form exists */
+    run_test("ifn[x_] := x + Sin[x]; InverseFunction[ifn]", "InverseFunction[ifn]");
+    run_test("Abs[InverseFunction[ifn][1.] - 0.5109734293885691] < 10^-12", "True");
+    run_test("Abs[InverseFunction[ifn][N[1, 30]] - 0.510973429388569109520013971145`30] < 10^-25", "True");
+    run_test("Abs[ifn[InverseFunction[ifn][1.5 + 0.5 I]] - (1.5 + 0.5 I)] < 10^-12", "True");
+    run_test("InverseFunction[ifn][1]", "InverseFunction[ifn][1]");
+    run_test("ifn[InverseFunction[ifn][y]]", "y");
+    run_test("InverseFunction[ifu][1.]", "InverseFunction[ifu][1.0]");
+    run_test("Abs[InverseFunction[ArcTan[#] + # &][2.] - 1.146469886105407] < 10^-12", "True");
+    run_test("ClearAll[ifa, ifb, ifc, ifd, ife, iff, ifg, ifh, ifi, ifj, ifk, ifl, ifm, ifn]", "Null");
+}
+
 /* Multiplicity: (x-1)^2 == 0 emits x -> 1 twice. */
 static void test_multiplicity(void) {
     run_test("Solve[(x-1)^2 == 0, x]",
@@ -2186,6 +2227,7 @@ int main(void) {
     TEST(test_quadratic_complex_and_reals);
     TEST(test_quadratic_content_cancelled);
     TEST(test_inverse_function);
+    TEST(test_inverse_function_definition);
     TEST(test_inverse_principal_ranges);
     TEST(test_inverse_trig_coincident_branches);
     TEST(test_multiplicity);

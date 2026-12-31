@@ -3848,11 +3848,143 @@ static Expr* invfn_pure(const Expr* f) {
     return r;
 }
 
+/* The pure function a symbol's definition makes it: Function[x, body] when f's
+ * whole definition is the single unconditional rule f[x_] := body (or
+ * f[x_] = body) -- one argument, a plain pattern variable with no head, test or
+ * default, so the rule rewrites every f[a] to body /. x -> a, which is exactly
+ * what Function[x, body] does.  NULL for anything else: several rules (a
+ * piecewise or special-cased f), a condition (on either side, or a scoped
+ * `Module[..., v /; c]`), a restricted argument (f[x_Real], f[x_?NumericQ]: f is
+ * then only partly defined), more than one argument, a definition that calls f
+ * itself (no closed body to invert), or a library rule (a kernel definition is
+ * not a user's function to invert).  A new expression; the rule is read from
+ * the symbol table, borrowed, and copied. */
+static Expr* invfn_definition(const Expr* f) {
+    SymbolDef* def = f->data.symbol.def;
+    if (!def) def = symtab_lookup(f->data.symbol.name);
+    if (!def || !def->down_values || def->down_values->next) return NULL;
+    if (def->sub_values) return NULL;
+    if (def->attributes & (ATTR_HOLDFIRST | ATTR_HOLDREST | ATTR_HOLDALL |
+                           ATTR_HOLDALLCOMPLETE))
+        return NULL;
+    const Rule* r = def->down_values;
+    if (r->library || r->scoped_cond) return NULL;
+    const Expr* lhs = r->pattern;
+    while (head_is(lhs, SYM_HoldPattern) && lhs->data.function.arg_count == 1)
+        lhs = lhs->data.function.args[0];
+    if (lhs->type != EXPR_FUNCTION || lhs->data.function.arg_count != 1) return NULL;
+    const Expr* h = lhs->data.function.head;
+    if (h->type != EXPR_SYMBOL || h->data.symbol.name != f->data.symbol.name) return NULL;
+    const Expr* p = lhs->data.function.args[0];
+    if (!head_is(p, SYM_Pattern) || p->data.function.arg_count != 2) return NULL;
+    const Expr* x = p->data.function.args[0];
+    const Expr* b = p->data.function.args[1];
+    if (x->type != EXPR_SYMBOL || !head_is(b, SYM_Blank) || b->data.function.arg_count != 0)
+        return NULL;
+    const Expr* body = r->replacement;
+    if (head_is(body, SYM_Condition)) return NULL;
+    const char* self = f->data.symbol.name;
+    if (expr_mentions_any(body, &self, 1)) return NULL;
+    Expr* fa[2] = { expr_copy((Expr*)x), expr_copy((Expr*)body) };
+    return expr_new_function(expr_new_symbol(SYM_Function), fa, 2);
+}
+
+/* The digits of an inexact real part of InverseFunction's argument: 0 for an
+ * exact number, INVFN_MACHINE for a machine real, the MPFR precision in
+ * decimal digits otherwise. */
+#define INVFN_MACHINE (-1.0)
+static double invfn_num_digits(const Expr* e) {
+    if (e->type == EXPR_REAL) return INVFN_MACHINE;
+    if (e->type == EXPR_MPFR) return (double)mpfr_get_prec(e->data.mpfr) * 0.30102999566398120;
+    return 0;
+}
+
+/* A real number (integer, machine or MPFR real) as a double. */
+static bool invfn_to_double(const Expr* e, double* out) {
+    if (e->type == EXPR_REAL)    { *out = e->data.real; return true; }
+    if (e->type == EXPR_INTEGER) { *out = (double)e->data.integer; return true; }
+    if (e->type == EXPR_MPFR)    { *out = mpfr_get_d(e->data.mpfr, MPFR_RNDN); return true; }
+    return false;
+}
+
+/* InverseFunction[f][y] for an inexact number y, where f has no closed-form
+ * inverse: the root of f[x] == y that FindRoot reaches, at the precision of y.
+ * Starts are tried in turn (y itself, then 0, then 1) and a root is accepted
+ * only when FindRoot returns a number v and Abs[f[v] - y] is within
+ * sqrt(eps) (1 + Abs[y]) at y's precision -- otherwise NULL (left unevaluated,
+ * quietly: FindRoot's messages are Quiet'ed).  Called by the evaluator for a
+ * call whose head is InverseFunction[f]; borrows `res`. */
+Expr* invfn_apply_numeric(const Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 1) return NULL;
+    const Expr* ih = res->data.function.head;
+    if (!head_is(ih, SYM_InverseFunction) || ih->data.function.arg_count != 1) return NULL;
+    const Expr* y = res->data.function.args[0];
+    double digits;
+    if (head_is(y, SYM_Complex) && y->data.function.arg_count == 2) {
+        double a = invfn_num_digits(y->data.function.args[0]);
+        double b = invfn_num_digits(y->data.function.args[1]);
+        digits = (a == INVFN_MACHINE || b == INVFN_MACHINE) ? INVFN_MACHINE
+               : (a == 0 ? b : (b == 0 ? a : (a < b ? a : b)));
+    } else digits = invfn_num_digits(y);
+    if (digits == 0) return NULL;                       /* exact: no numeric root */
+    const Expr* f = ih->data.function.args[0];
+    Expr* x = expr_new_symbol(intern_symbol("InverseFunction`x"));
+    Expr* starts[3] = { expr_copy((Expr*)y), expr_new_integer(0), expr_new_integer(1) };
+    double tol = digits == INVFN_MACHINE ? 1.5e-8 : pow(10.0, -0.5 * digits);
+    Expr* out = NULL;
+    for (int s = 0; s < 3 && !out; s++) {
+        /* Quiet[FindRoot[f[x] == y, {x, x0} (, WorkingPrecision -> d)]] */
+        Expr* xa = expr_copy(x);
+        Expr* fx = expr_new_function(expr_copy((Expr*)f), &xa, 1);
+        Expr* eqa[2] = { fx, expr_copy((Expr*)y) };
+        Expr* spa[2] = { expr_copy(x), expr_copy(starts[s]) };
+        Expr* fra[3] = { expr_new_function(expr_new_symbol(SYM_Equal), eqa, 2),
+                         expr_new_function(expr_new_symbol(SYM_List), spa, 2), NULL };
+        size_t nfr = 2;
+        if (digits != INVFN_MACHINE) {
+            Expr* wpa[2] = { expr_new_symbol(SYM_WorkingPrecision), expr_new_real(digits) };
+            fra[nfr++] = expr_new_function(expr_new_symbol(SYM_Rule), wpa, 2);
+        }
+        Expr* fr = expr_new_function(expr_new_symbol(SYM_FindRoot), fra, nfr);
+        Expr* sol = eval_and_free(expr_new_function(expr_new_symbol(SYM_Quiet), &fr, 1));
+        Expr* v = NULL;                                 /* borrowed from sol */
+        if (sol && head_is(sol, SYM_List) && sol->data.function.arg_count == 1) {
+            Expr* rule = sol->data.function.args[0];
+            if (head_is(rule, SYM_Rule) && rule->data.function.arg_count == 2 &&
+                expr_eq(rule->data.function.args[0], x))
+                v = rule->data.function.args[1];
+        }
+        if (v && (v->type == EXPR_REAL || v->type == EXPR_MPFR ||
+                  (head_is(v, SYM_Complex) && v->data.function.arg_count == 2))) {
+            /* Abs[f[v] - y] and Abs[y], evaluated. */
+            Expr* va = expr_copy(v);
+            Expr* nya[2] = { expr_new_integer(-1), expr_copy((Expr*)y) };
+            Expr* da[2] = { expr_new_function(expr_copy((Expr*)f), &va, 1),
+                            expr_new_function(expr_new_symbol(SYM_Times), nya, 2) };
+            Expr* d = expr_new_function(expr_new_symbol(SYM_Plus), da, 2);
+            Expr* ad = eval_and_free(expr_new_function(expr_new_symbol(SYM_Abs), &d, 1));
+            Expr* ya = expr_copy((Expr*)y);
+            Expr* ay = eval_and_free(expr_new_function(expr_new_symbol(SYM_Abs), &ya, 1));
+            double dd, dy;
+            if (ad && ay && invfn_to_double(ad, &dd) && invfn_to_double(ay, &dy) &&
+                dd <= tol * (1.0 + dy))
+                out = expr_copy(v);
+            expr_free(ad);
+            expr_free(ay);
+        }
+        expr_free(sol);
+    }
+    for (int s = 0; s < 3; s++) expr_free(starts[s]);
+    expr_free(x);
+    return out;
+}
+
 /* InverseFunction[f]: the inverse of f.  A named function with a principal
  * inverse evaluates to it (InverseFunction[Exp] is Log, InverseFunction[Sin]
  * is ArcSin; the table above), a one-variable pure function to the pure
- * function Solve inverts it to (InverseFunction[2 # + 1 &] is (-1 + #1)/2 &);
- * anything else stays symbolic (InverseFunction[f][y] stays as written; Solve
+ * function Solve inverts it to (InverseFunction[2 # + 1 &] is (-1 + #1)/2 &),
+ * and a symbol defined by the single rule f[x_] := body as that pure function
+ * (invfn_definition; issue #346); anything else stays symbolic (InverseFunction[f][y] stays as written; Solve
  * builds on the inert form, and D differentiates it by the inverse-function
  * rule).  The structural identities: InverseFunction[Identity] is Identity
  * (audit Identity#2), InverseFunction[InverseFunction[f]] is f, and the
@@ -3870,6 +4002,17 @@ Expr* builtin_inverse_function(Expr* res) {
     if (head_is(f, SYM_Function)) {
         Expr* g = invfn_pure(f);
         if (g) return g;
+    }
+    if (f->type == EXPR_SYMBOL) {
+        /* f[x_] := body: invert the body as a pure function.  An inverse the
+         * user gave (f /: InverseFunction[f] = g) is an UpValue and has
+         * already fired before this builtin runs. */
+        Expr* pf = invfn_definition(f);
+        if (pf) {
+            Expr* g = invfn_pure(pf);
+            expr_free(pf);
+            if (g) return g;
+        }
     }
     if (head_is(f, SYM_InverseFunction) && f->data.function.arg_count == 1)
         return expr_copy(f->data.function.args[0]);
