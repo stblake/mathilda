@@ -13077,7 +13077,16 @@ exact result.
   polynomial): the objective is minimized exactly over the sign cells of the `Abs`
   arguments — `Minimize[Sum[Abs[x-i^2], {i,1,10}], x]` -> `{275, {x->25}}`,
   `Minimize[x^2+Abs[x-2], x]` -> `{7/4, {x->1/2}}`, with unboundedness detected on
-  the end pieces.
+  the end pieces. With constraints in the one variable (also for `Max`, `Min` and
+  continuous `Piecewise`, rewritten in `Abs`), the constraints are reduced to a
+  union of intervals and the least value over the finite ends, the interior
+  breakpoints and the pieces' stationary points is taken exactly:
+  `Minimize[{Abs[x-1]+Abs[x-2]+Abs[x-6], -20<=x<=20}, x]` -> `{5, {x->2}}`,
+  `Maximize[{Abs[x^2-4]+x, -3<=x<=3}, x]` -> `{8, {x->3}}`,
+  `Minimize[{Abs[x], x<=-2 || x>=1}, x]` -> `{1, {x->1}}`. A semi-infinite
+  interval reads unboundedness off its end piece (`Maximize[{Abs[x], x>=0}, x]`
+  -> `{Infinity, {x->Indeterminate}}` with `::natt`); an infimum reached only at
+  an excluded strict end (`Minimize[{Abs[x-1], x>3}, x]`) is left unevaluated.
 - **Exact `Integers`-domain optimization over a bounded region** (3rd argument
   `Integers`): equality (Diophantine) regions via `Solve[cons, vars, Integers]`,
   inequality regions by enumerating the integer box whose per-variable range is

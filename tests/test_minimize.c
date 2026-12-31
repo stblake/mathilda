@@ -335,6 +335,73 @@ static void test_abs_unbounded(void) {
     check_true("Minimize[2 x + Abs[x], x] === {-Infinity, {x -> Indeterminate}}");
 }
 
+/* Evaluate `input` and `expected` (InputForm) and require SameQ. */
+static void check_same(const char* input, const char* expected) {
+    size_t n = strlen(input) + strlen(expected) + 16;
+    char* q = (char*)malloc(n);
+    snprintf(q, n, "(%s) === (%s)", input, expected);
+    check_true(q);
+    free(q);
+}
+
+/* Issue #355: a univariate Abs / Max / Min / Piecewise objective under
+ * constraints -- the constraints reduce to a union of intervals, and the least
+ * value over breakpoints, piece stationary points and finite ends is exact. */
+static void test_abs_constrained_interval(void) {
+    check_same("Minimize[{Abs[x - 1] + Abs[x - 2] + Abs[x - 6], -20 <= x <= 20}, x]",
+             "{5, {x -> 2}}");
+    check_same("Maximize[{Abs[x - 1] + Abs[x - 2] + Abs[x - 6], -20 <= x <= 20}, x]",
+             "{69, {x -> -20}}");
+    check_same("Minimize[{Abs[x - 1] + Abs[x - 2] + Abs[x - 6], 3 <= x <= 20}, x]",
+             "{6, {x -> 3}}");
+    check_same("MinValue[{Abs[x - 1] + Abs[x - 2] + Abs[x - 6], -20 <= x <= 20}, x]", "5");
+    check_same("ArgMin[{Abs[x - 1] + Abs[x - 2] + Abs[x - 6], -20 <= x <= 20}, x]", "2");
+    check_same("Minimize[{Abs[x - 1/3] + 2 Abs[x + 7/2], -10 <= x <= 10}, x]",
+             "{23/6, {x -> -7/2}}");
+}
+
+/* #355: one-sided, And and Or constraints; an irrational end. */
+static void test_abs_constrained_shapes(void) {
+    check_same("Minimize[{Abs[x - 1], x >= 3}, x]", "{2, {x -> 3}}");
+    check_same("Minimize[{Abs[x - 1], x > 0}, x]", "{0, {x -> 1}}");
+    check_same("Minimize[{Abs[x - 5], x >= 0 && x <= 3}, x]", "{2, {x -> 3}}");
+    check_same("Minimize[{Abs[x], x <= -2 || x >= 1}, x]", "{1, {x -> 1}}");
+    check_same("Minimize[{Abs[x - 1], x == 7}, x]", "{6, {x -> 7}}");
+    check_same("Minimize[{Abs[x - 1], x^2 >= 2 && x >= 0}, x]",
+             "{-1 + Sqrt[2], {x -> Sqrt[2]}}");
+    /* a constant piece on an open interval is attained inside it */
+    check_same("Minimize[{Abs[x - 1] + Abs[x - 3], 0 < x < 4}, x]", "{2, {x -> 1}}");
+}
+
+/* #355: Abs mixed with polynomials; Max / Min / Piecewise via the Abs form. */
+static void test_abs_constrained_mixed(void) {
+    check_same("Minimize[{Abs[x^2 - 4] + x, -3 <= x <= 3}, x]", "{-2, {x -> -2}}");
+    check_same("Maximize[{Abs[x^2 - 4] + x, -3 <= x <= 3}, x]", "{8, {x -> 3}}");
+    check_same("Minimize[{x^4 + Abs[x - 1], x >= 2}, x]", "{17, {x -> 2}}");
+    check_same("Minimize[{Abs[x^3 - 2 x], -2 <= x <= 2}, x]", "{0, {x -> -Sqrt[2]}}");
+    check_same("Minimize[{Max[x - 1, 3 - x], 0 <= x <= 1}, x]", "{2, {x -> 1}}");
+    check_same("Maximize[{Min[x, 4 - x], 0 <= x <= 10}, x]", "{2, {x -> 2}}");
+    check_same("Minimize[{Piecewise[{{x, x < 1}}, 2 - x], -5 <= x <= 5}, x]",
+             "{-5, {x -> -5}}");
+    check_same("Maximize[{x - Abs[x], -1 < x < 1}, x]", "{0, {x -> 0}}");
+}
+
+/* #355: an infimum only at an excluded strict end declines (as the polynomial
+ * engine does); a semi-infinite interval reads unboundedness off the end piece;
+ * multivariate and parametric problems are untouched. */
+static void test_abs_constrained_edges(void) {
+    check_same("Head[Minimize[{Abs[x - 1], x > 3}, x]]", "Minimize");
+    check_same("Head[Minimize[{x - Abs[x], -1 < x < 1}, x]]", "Minimize");
+    check_same("Head[Minimize[{Abs[x - 1] + Abs[x - 2] + Abs[x - 6], "
+             "-20 <= x <= 20, x != 2}, x]]", "Minimize");
+    check_true("Quiet[Minimize[{x - Abs[x - 1], x <= 0}, x]] === "
+               "{-Infinity, {x -> Indeterminate}}");
+    check_true("Quiet[Maximize[{Abs[x], x >= 0}, x]] === "
+               "{Infinity, {x -> Indeterminate}}");
+    check_same("Head[Minimize[{Abs[x - a], 0 <= x <= 1}, x]]", "Minimize");
+    check_same("Minimize[Abs[x - 1] + Abs[x - 2] + Abs[x - 6], x]", "{5, {x -> 2}}");
+}
+
 /* v0.310 equality (Diophantine) integer optimum over x^2 + y^2 == 25. */
 static void test_integer_equality(void) {
     check_eq("First[Minimize[{x + y, x^2 + y^2 == 25}, {x, y}, Integers]]", "-7");
@@ -584,6 +651,10 @@ int main(void) {
     TEST(test_abs_sum_median);
     TEST(test_abs_interior_min);
     TEST(test_abs_unbounded);
+    TEST(test_abs_constrained_interval);
+    TEST(test_abs_constrained_shapes);
+    TEST(test_abs_constrained_mixed);
+    TEST(test_abs_constrained_edges);
     TEST(test_integer_equality);
     TEST(test_integer_box);
     TEST(test_integer_hard_declines);

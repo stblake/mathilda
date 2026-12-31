@@ -73,6 +73,10 @@ void extract_num_den(Expr* expr, Expr** num_out, Expr** den_out);
  * parametric path before its definition near mz_run). */
 static Expr* mz_unconstrained_min(const Expr* f, Expr* const* vars, size_t n,
                                   const char* head, int budget);
+/* Constraint-tree helpers (defined with the KKT engine) that the univariate
+ * piecewise engine also uses to read Reduce's interval output. */
+static Expr* mz_normalize_cons(const Expr* c);
+static void mz_collect_and(const Expr* c, const Expr*** arr, size_t* n, size_t* cap);
 
 /* ------------------------------------------------------------------ *
  *  Small expression builders (the SYM_* names are interned)           *
@@ -860,24 +864,164 @@ static int mz_sign_at(const Expr* g, Expr* x, Expr* tp) {
     return s;
 }
 
-static void mz_push_cand1(Expr**** cand, size_t* nc, size_t* cap, Expr* val) {
-    if (*nc == *cap) { *cap = *cap ? *cap * 2 : 8;
-        *cand = (Expr***)realloc(*cand, sizeof(Expr**) * *cap); }
-    (*cand)[*nc] = (Expr**)malloc(sizeof(Expr*));
-    (*cand)[*nc][0] = val;
-    (*nc)++;
+/* A real interval of the variable: lo/hi NULL mean -Infinity/+Infinity (that
+ * end open); a finite end is excluded when its *_strict flag is set. Bounds are
+ * owned, exact, real constants. */
+typedef struct { Expr* lo; Expr* hi; bool lo_strict, hi_strict; } MzIval;
+
+static void mz_ival_free(MzIval* iv, size_t n) {
+    for (size_t i = 0; i < n; i++) { expr_free(iv[i].lo); expr_free(iv[i].hi); }
+    free(iv);
 }
 
-/* Univariate objective that is piecewise-polynomial through Abs[poly] terms.
- * The objective is smooth on each sign cell of the Abs arguments; its global
- * minimum is attained at a breakpoint (a real root of some Abs argument) or at a
- * stationary point of a piece. We therefore evaluate the ORIGINAL objective at
- * the union {breakpoints} ∪ {real roots of each piece's derivative} and take the
- * exact least — sound because every candidate is a genuine real point and the
- * true minimiser is always in the set. Unboundedness is read off the two end
- * pieces' leading terms. Declines (NULL) if a root solve or an exact sign/compare
- * is not clean, or if an Abs wraps a non-polynomial argument. */
-static Expr* mz_univar_piecewise(const Expr* f, Expr* x, const char* head, int budget) {
+/* Candidate list for the piecewise engine: points (each Expr*[1], owned) and
+ * whether each point lies in the region itself (attained) rather than only in
+ * its closure (an excluded strict endpoint). */
+typedef struct { Expr*** pts; bool* att; size_t n, cap; } MzCands;
+
+static void mz_cands_push(MzCands* c, Expr* val, bool attained) {
+    if (c->n == c->cap) { c->cap = c->cap ? c->cap * 2 : 8;
+        c->pts = (Expr***)realloc(c->pts, sizeof(Expr**) * c->cap);
+        c->att = (bool*)realloc(c->att, sizeof(bool) * c->cap); }
+    c->pts[c->n] = (Expr**)malloc(sizeof(Expr*));
+    c->pts[c->n][0] = val;
+    c->att[c->n] = attained;
+    c->n++;
+}
+
+/* Where t sits relative to the interval: 1 interior or a non-strict finite end
+ * (attained), 2 an excluded strict end (closure only), 0 outside, -2 an
+ * undecidable comparison. */
+static int mz_ival_locate(const MzIval* iv, const Expr* t) {
+    int r = 1;
+    if (iv->lo) {
+        int c = rru_sign_compare(t, iv->lo);
+        if (c == -2) return -2;
+        if (c < 0) return 0;
+        if (c == 0 && iv->lo_strict) r = 2;
+    }
+    if (iv->hi) {
+        int c = rru_sign_compare(t, iv->hi);
+        if (c == -2) return -2;
+        if (c > 0) return 0;
+        if (c == 0 && iv->hi_strict) r = 2;
+    }
+    return r;
+}
+
+/* Candidates of the Abs-piecewise objective f on ONE interval `iv`, given the
+ * sorted global breakpoints bp[0..nbp) (the real roots of the Abs arguments ag).
+ * The breakpoints strictly inside iv cut it into cells on which every Abs
+ * argument has a constant nonzero sign, so f is one polynomial piece there. A
+ * continuous f attains its least value on the closure of iv at a finite end, an
+ * interior breakpoint, or a stationary point of a piece -- all pushed. One
+ * rational sample per cell is pushed too: it is a genuine point of the region,
+ * and it carries the value of a constant piece on an open cell. An infinite end
+ * is read off the end piece's degree and leading sign (*unbounded). Every
+ * candidate is a real point of the closure and is later scored on the ORIGINAL
+ * f, so the set may over-approximate freely. Returns 0 to decline. */
+static int mz_pw_ival_cands(const Expr* f, Expr* x, Expr* const* ag, size_t nag,
+                            Expr* const* bp, size_t nbp, const MzIval* iv,
+                            double t0, int budget, MzCands* C, bool* unbounded) {
+    Expr* vars1[1] = { x };
+    int ok = 0;
+    int* signs = (int*)malloc(sizeof(int) * (nag ? nag : 1));
+    /* Cell boundaries: lo, the breakpoints strictly inside iv, hi (borrowed). */
+    const Expr** b = (const Expr**)malloc(sizeof(Expr*) * (nbp + 2));
+    size_t nb = 0;
+    Expr** samples = (Expr**)malloc(sizeof(Expr*) * (nbp + 1));
+    size_t ns = 0;
+
+    b[nb++] = iv->lo;
+    for (size_t i = 0; i < nbp; i++) {
+        int loc = mz_ival_locate(iv, bp[i]);
+        if (loc == -2) goto done;
+        if (loc == 1) {                 /* exclude the ends themselves */
+            if ((iv->lo && rru_sign_compare(bp[i], iv->lo) == 0) ||
+                (iv->hi && rru_sign_compare(bp[i], iv->hi) == 0)) continue;
+            b[nb++] = bp[i];
+        }
+    }
+    b[nb++] = iv->hi;
+
+    /* A single point {c} (lo == hi): f(c) is the only value. */
+    if (iv->lo && iv->hi && rru_sign_compare(iv->lo, iv->hi) == 0) {
+        if (!iv->lo_strict && !iv->hi_strict)
+            mz_cands_push(C, expr_copy(iv->lo), true);
+        ok = 1;
+        goto done;
+    }
+
+    if (iv->lo) mz_cands_push(C, expr_copy(iv->lo), !iv->lo_strict);
+    for (size_t k = 1; k + 1 < nb; k++) mz_cands_push(C, expr_copy((Expr*)b[k]), true);
+    if (iv->hi) mz_cands_push(C, expr_copy(iv->hi), !iv->hi_strict);
+
+    for (size_t k = 0; k + 1 < nb; k++) {
+        Expr* tp = rru_rational_between(b[k], b[k + 1]);  /* NULL end = unbounded */
+        if (!tp) goto done;
+        bool sbad = false;
+        for (size_t i = 0; i < nag && !sbad; i++) {
+            signs[i] = mz_sign_at(ag[i], x, expr_copy(tp));
+            if (signs[i] == -2 || signs[i] == 0) sbad = true;
+        }
+        samples[ns++] = tp;
+        if (sbad) goto done;
+
+        Expr* piece = eval_and_free(mz_resolve_abs(f, ag, signs, nag));
+        if (!mz_contains_var(piece, vars1, 1)) { expr_free(piece); continue; }
+        int deg = 0, ls = 0;
+        if (!mz_poly_tail(piece, x, &deg, &ls)) { expr_free(piece); goto done; }
+        if (deg >= 1) {
+            /* Unbounded below toward -oo (left end piece) or +oo (right). */
+            if (!b[k] && ((deg % 2 == 1 && ls > 0) || (deg % 2 == 0 && ls < 0)))
+                *unbounded = true;
+            if (!b[k + 1] && ls < 0) *unbounded = true;
+
+            Expr* eqn = fn2(SYM_Equal, mz_deriv(piece, x), mk_int(0));
+            int rem = mz_rem_budget(t0, budget);
+            Expr* L = (rem < 0) ? (expr_free(eqn), NULL) : mz_solve_real(eqn, vars1, 1, rem);
+            Expr*** pts = NULL; size_t npts = 0;
+            int pok = L ? mz_parse_points(L, vars1, 1, vars1, 1, &pts, &npts) : 0;
+            expr_free(L);
+            if (!pok) { expr_free(piece); goto done; }
+            for (size_t p = 0; p < npts && pok; p++) {
+                int loc = mz_ival_locate(iv, pts[p][0]);
+                if (loc == -2) pok = 0;
+                else if (loc != 0)
+                    mz_cands_push(C, expr_copy(pts[p][0]), loc == 1);
+            }
+            mz_free_points(pts, npts, 1);
+            if (!pok) { expr_free(piece); goto done; }
+        }
+        expr_free(piece);
+    }
+    /* Samples last, so a tie keeps a breakpoint or stationary point. */
+    for (size_t s = 0; s < ns; s++) { mz_cands_push(C, samples[s], true); samples[s] = NULL; }
+    ok = 1;
+
+done:
+    for (size_t s = 0; s < ns; s++) expr_free(samples[s]);
+    free(samples);
+    free(b);
+    free(signs);
+    return ok;
+}
+
+/* Univariate objective that is piecewise-polynomial through Abs[poly] terms,
+ * over the union of the intervals iv[0..niv) (the whole line for an
+ * unconstrained problem, else the solution set of the constraints). f is
+ * continuous and smooth on each sign cell of the Abs arguments, so its least
+ * value on each interval is attained at an end, a breakpoint (a real root of an
+ * Abs argument) or a stationary point of a piece (mz_pw_ival_cands). The answer
+ * is the exact least of the ORIGINAL f over all those candidates -- sound
+ * because every candidate is a real point of the region's closure and the true
+ * minimiser is among them. A least value reached only at an excluded strict
+ * end is an un-attained infimum and declines, as in mz_exact_poly.
+ * Unboundedness is read off the semi-infinite end pieces. Declines (NULL) if a
+ * root solve or an exact sign/compare is not clean, or if an Abs wraps a
+ * non-polynomial argument. */
+static Expr* mz_univar_piecewise_on(const Expr* f, Expr* x, const char* head,
+                                    int budget, const MzIval* iv, size_t niv) {
     Expr* vars1[1] = { x };
     Expr** ag = NULL; size_t nag = 0, agcap = 0;
     mz_collect_abs(f, x, &ag, &nag, &agcap);
@@ -886,7 +1030,7 @@ static Expr* mz_univar_piecewise(const Expr* f, Expr* x, const char* head, int b
     Expr* result = NULL;
     int* signs = (int*)malloc(sizeof(int) * nag);
     Expr** bp = NULL; size_t nbp = 0;
-    Expr*** cand = NULL; size_t ncand = 0, candcap = 0;
+    MzCands C = { NULL, NULL, 0, 0 };
     bool unbounded = false;
     double t0 = mth_cpu_seconds();       /* per-call deadline anchor */
 
@@ -928,9 +1072,9 @@ static Expr* mz_univar_piecewise(const Expr* f, Expr* x, const char* head, int b
       if (bad) goto cleanup;
     }
 
-    /* No real breakpoints: the Abs signs are globally constant, so a single
-     * polynomial piece covers the whole line — hand it to the plain engine. */
-    if (nbp == 0) {
+    /* Unconstrained with no real breakpoints: the Abs signs are globally
+     * constant, so one polynomial piece covers the line — the plain engine. */
+    if (nbp == 0 && niv == 1 && !iv[0].lo && !iv[0].hi) {
         for (size_t i = 0; i < nag; i++)
             if ((signs[i] = mz_sign_at(ag[i], x, mk_int(0))) == -2 || signs[i] == 0) goto cleanup;
         Expr* piece = eval_and_free(mz_resolve_abs(f, ag, signs, nag));
@@ -939,55 +1083,9 @@ static Expr* mz_univar_piecewise(const Expr* f, Expr* x, const char* head, int b
         goto cleanup;
     }
 
-    for (size_t i = 0; i < nbp; i++) mz_push_cand1(&cand, &ncand, &candcap, expr_copy(bp[i]));
-
-    /* Each interval j = 0..nbp: resolve its piece and add the piece-derivative's
-     * real roots; read unboundedness off the two unbounded end pieces. */
-    for (size_t j = 0; j <= nbp; j++) {
-        Expr* tp;
-        if (j == 0) {                                   /* bp[0] - 1 */
-            Expr* one = mk_int(1); tp = mz_sub(bp[0], one); expr_free(one);
-        } else if (j == nbp) {                          /* bp[nbp-1] + 1 */
-            tp = eval_and_free(fn2(SYM_Plus, expr_copy(bp[nbp-1]), mk_int(1)));
-        } else {
-            tp = rru_rational_between(bp[j-1], bp[j]);
-        }
-        if (!tp) goto cleanup;
-        bool sbad = false;
-        for (size_t i = 0; i < nag; i++) {
-            signs[i] = mz_sign_at(ag[i], x, expr_copy(tp));
-            if (signs[i] == -2 || signs[i] == 0) sbad = true;
-        }
-        expr_free(tp);
-        if (sbad) goto cleanup;
-
-        Expr* piece = eval_and_free(mz_resolve_abs(f, ag, signs, nag));
-        if (!mz_contains_var(piece, vars1, 1)) { expr_free(piece); continue; }
-        int deg = 0, ls = 0;                       /* constant piece: no crit pts,
-                                                    * bounded; endpoint is a cand */
-        if (!mz_poly_tail(piece, x, &deg, &ls)) { expr_free(piece); goto cleanup; }
-
-        /* unbounded-below detection on the two semi-infinite end pieces */
-        if (deg >= 1) {
-            if (j == 0   && ((deg % 2 == 1 && ls > 0) || (deg % 2 == 0 && ls < 0))) unbounded = true;
-            if (j == nbp && ls < 0) unbounded = true;
-        }
-
-        if (deg >= 1) {           /* non-constant piece: add stationary points */
-            Expr* fp = mz_deriv(piece, x);
-            Expr* eqn = fn2(SYM_Equal, fp, mk_int(0));
-            int rem = mz_rem_budget(t0, budget);
-            Expr* L = (rem < 0) ? (expr_free(eqn), NULL) : mz_solve_real(eqn, vars1, 1, rem);
-            Expr*** pts = NULL; size_t npts = 0;
-            int ok = L ? mz_parse_points(L, vars1, 1, vars1, 1, &pts, &npts) : 0;
-            expr_free(L);
-            if (!ok) { expr_free(piece); goto cleanup; }
-            for (size_t p = 0; p < npts; p++)
-                mz_push_cand1(&cand, &ncand, &candcap, expr_copy(pts[p][0]));
-            mz_free_points(pts, npts, 1);
-        }
-        expr_free(piece);
-    }
+    for (size_t k = 0; k < niv; k++)
+        if (!mz_pw_ival_cands(f, x, ag, nag, bp, nbp, &iv[k], t0, budget, &C, &unbounded))
+            goto cleanup;
 
     if (unbounded) {
         mth_message(head, "natt",
@@ -996,10 +1094,20 @@ static Expr* mz_univar_piecewise(const Expr* f, Expr* x, const char* head, int b
         result = mz_result_indet(mz_neg_inf(), vars1, 1);
         goto cleanup;
     }
+    if (C.n == 0) goto cleanup;
 
-    { Expr* bestv = NULL; size_t bi = 0;
-      if (!mz_pick_min(f, vars1, 1, cand, ncand, &bestv, &bi)) goto cleanup;
-      Expr* pt[1] = { cand[bi][0] };
+    /* Exact least value; among ties prefer an attained point (first listed). */
+    { Expr* bestv = NULL; size_t bi = 0; bool batt = false;
+      for (size_t i = 0; i < C.n; i++) {
+          Expr* v = mz_subst_eval(f, vars1, C.pts[i], 1);
+          int c = bestv ? rru_sign_compare(v, bestv) : -1;
+          if (c == -2) { expr_free(v); expr_free(bestv); goto cleanup; }
+          if (c < 0 || (c == 0 && C.att[i] && !batt)) {
+              expr_free(bestv); bestv = v; bi = i; batt = C.att[i];
+          } else expr_free(v);
+      }
+      if (!batt) { expr_free(bestv); goto cleanup; }   /* un-attained infimum */
+      Expr* pt[1] = { C.pts[bi][0] };
       result = mz_result(bestv, vars1, pt, 1);      /* bestv consumed; pt copied */
     }
 
@@ -1009,8 +1117,117 @@ cleanup:
     free(signs);
     for (size_t i = 0; i < nbp; i++) expr_free(bp[i]);
     free(bp);
-    mz_free_points(cand, ncand, 1);
+    mz_free_points(C.pts, C.n, 1);
+    free(C.att);
     return result;
+}
+
+/* Unconstrained form: the whole real line. */
+static Expr* mz_univar_piecewise(const Expr* f, Expr* x, const char* head, int budget) {
+    MzIval line = { NULL, NULL, false, false };
+    return mz_univar_piecewise_on(f, x, head, budget, &line, 1);
+}
+
+/* Tighten one end of *iv with the bound `v` (borrowed): is_lo selects the lower
+ * end. Returns 0 on an undecidable comparison or a non-constant bound. */
+static int mz_ival_tighten(MzIval* iv, bool is_lo, const Expr* v, bool strict) {
+    if (!expr_is_numeric_quantity((Expr*)v)) return 0;
+    Expr** end = is_lo ? &iv->lo : &iv->hi;
+    bool* st = is_lo ? &iv->lo_strict : &iv->hi_strict;
+    if (*end) {
+        int c = rru_sign_compare(v, *end);
+        if (c == -2) return 0;
+        if (is_lo ? (c < 0) : (c > 0)) return 1;    /* the old bound is tighter */
+        if (c == 0) { *st = *st || strict; return 1; }
+        expr_free(*end);
+    }
+    *end = expr_copy((Expr*)v);
+    *st = strict;
+    return 1;
+}
+
+/* One relation of a conjunct: x op c or c op x, applied to *iv. A relation
+ * chain op[a, b, c, ...] is read pairwise. 0 = any other shape. */
+static int mz_ival_relation(MzIval* iv, const Expr* r, Expr* x) {
+    if (r->type != EXPR_FUNCTION || r->data.function.head->type != EXPR_SYMBOL) return 0;
+    const char* op = r->data.function.head->data.symbol.name;
+    size_t m = r->data.function.arg_count;
+    bool lt = (op == SYM_Less), le = (op == SYM_LessEqual);
+    bool gt = (op == SYM_Greater), ge = (op == SYM_GreaterEqual), eq = (op == SYM_Equal);
+    if (!(lt || le || gt || ge || eq) || m < 2) return 0;
+    for (size_t i = 0; i + 1 < m; i++) {
+        const Expr* a = r->data.function.args[i];
+        const Expr* b = r->data.function.args[i + 1];
+        bool xa = expr_eq((Expr*)a, x), xb = expr_eq((Expr*)b, x);
+        if (xa == xb) return 0;                     /* neither or both sides x */
+        const Expr* c = xa ? b : a;
+        bool strict = lt || gt;
+        if (eq) {
+            if (!mz_ival_tighten(iv, true, c, false) ||
+                !mz_ival_tighten(iv, false, c, false)) return 0;
+            continue;
+        }
+        /* x < c / x <= c / c > x / c >= x bound x above; the rest below. */
+        bool upper = xa ? (lt || le) : (gt || ge);
+        if (!mz_ival_tighten(iv, !upper, c, strict)) return 0;
+    }
+    return 1;
+}
+
+/* The solution set of Reduce[cons, x, Reals] as a union of intervals: True,
+ * a relation, an And of relations, or an Or of those (Reduce's normal form).
+ * Returns the number of intervals (*out owned), or 0 for any other shape
+ * (False, a parametric bound, a non-interval set) -- the caller declines. */
+static size_t mz_interval_set(const Expr* R, Expr* x, MzIval** out) {
+    *out = NULL;
+    if (mz_is_true(R)) {
+        *out = (MzIval*)calloc(1, sizeof(MzIval));
+        return 1;
+    }
+    bool is_or = R->type == EXPR_FUNCTION && mz_is_sym(R->data.function.head, SYM_Or);
+    size_t k = is_or ? R->data.function.arg_count : 1;
+    if (k == 0) return 0;
+    MzIval* iv = (MzIval*)calloc(k, sizeof(MzIval));
+    for (size_t i = 0; i < k; i++) {
+        const Expr* d = is_or ? R->data.function.args[i] : R;
+        Expr* dn = mz_normalize_cons(d);            /* Inequality -> And of pairs */
+        const Expr** conj = NULL; size_t nc = 0, cc = 0;
+        mz_collect_and(dn, &conj, &nc, &cc);
+        bool ok = nc > 0;
+        for (size_t j = 0; j < nc && ok; j++)
+            ok = mz_ival_relation(&iv[i], conj[j], x) == 1;
+        free(conj);
+        expr_free(dn);
+        if (!ok) { mz_ival_free(iv, k); return 0; }
+    }
+    *out = iv;
+    return k;
+}
+
+/* Constrained univariate Abs-piecewise objective: the constraints are reduced
+ * to a union of intervals of x (Reduce over the Reals), on which the piecewise
+ * engine runs. NULL when f has no Abs of a polynomial, or the constraint set is
+ * not a finite union of intervals with constant ends. */
+static Expr* mz_univar_piecewise_cons(const Expr* f, const Expr* cons, Expr* x,
+                                      const char* head, int budget) {
+    Expr** ag = NULL; size_t nag = 0, agcap = 0;
+    mz_collect_abs(f, x, &ag, &nag, &agcap);
+    for (size_t i = 0; i < nag; i++) expr_free(ag[i]);
+    free(ag);
+    if (nag == 0) return NULL;
+
+    mth_msg_suppress_push();                        /* internal probe */
+    Expr* R = mz_beval(expr_new_function(expr_new_symbol(SYM_Reduce),
+                  (Expr*[]){ expr_copy((Expr*)cons), expr_copy(x),
+                             expr_new_symbol(SYM_Reals) }, 3), budget);
+    mth_msg_suppress_pop();
+    MzIval* iv = NULL;
+    size_t niv = mz_interval_set(R, x, &iv);
+    expr_free(R);
+    if (niv == 0) return NULL;
+    Expr* r = mz_univar_piecewise_on(f, x, head, budget, iv, niv);
+    mz_ival_free(iv, niv);
+    return r;
 }
 
 /* ------------------------------------------------------------------ *
@@ -3008,8 +3225,16 @@ static Expr* mz_run_body(Expr* res, const char* head, bool is_max) {
                      * each is bounded by the TimeConstraint total, not 3× it. */
                     double t0c = mth_cpu_seconds();
                     int b1 = mz_rem_budget(t0c, budget);
-                    result = (b1 < 0) ? NULL
-                           : mz_eliminate_solve(fobj, cons, vars, n, head, b1);
+                    /* A univariate Abs-piecewise objective (Abs, or Max / Min /
+                     * Piecewise rewritten to Abs above) over the intervals the
+                     * constraints cut out (issue #355). */
+                    if (n == 1 && b1 >= 0)
+                        result = mz_univar_piecewise_cons(fobj, cons, vars[0], head, b1);
+                    if (!result) {
+                        b1 = mz_rem_budget(t0c, budget);
+                        result = (b1 < 0) ? NULL
+                               : mz_eliminate_solve(fobj, cons, vars, n, head, b1);
+                    }
                     if (!result) {
                         int b2 = mz_rem_budget(t0c, budget);
                         if (b2 >= 0) result = mz_exact_poly(fobj, cons, vars, n, head, b2);
