@@ -8,6 +8,7 @@
  * The main entry point is evaluate(), which calls evaluate_step() in a loop.
  */
 
+#include "settings.h"      /* InitializationValue[$x] = v */
 #include "pvec_ops.h"
 #include "stack_guard.h"            /* mth_stack_low: the shared depth discipline */
 #include "eval.h"
@@ -87,7 +88,6 @@
  * needs.
  */
 #define DEFAULT_RECURSION_LIMIT 1024
-#define MIN_RECURSION_LIMIT     20
 static int  eval_recursion_depth = 0;
 static int  eval_recursion_limit = DEFAULT_RECURSION_LIMIT;
 /* Once the recursion limit is hit anywhere in the evaluation tree, this
@@ -2629,6 +2629,12 @@ static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
             nd->numeric_q = (uint8_t)to_true;
             eval_clock_bump();    /* every NumericQ answer cached on it is stale */
         }
+        return true;
+    }
+    /* InitializationValue[$x] = v saves v for later sessions (settings.c). It is
+     * Protected, so this too is intercepted before the guard. */
+    if (!is_delayed && head_is(lhs, SYM_InitializationValue)) {
+        if (!settings_assign(lhs, rhs)) g_set_refused = true;
         return true;
     }
     /* Options[sym] = {name -> value, ...} redefines the symbol's default

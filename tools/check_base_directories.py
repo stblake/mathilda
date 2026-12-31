@@ -6,7 +6,8 @@ a scratch directory (the real ones are never touched) and checks that a start
 
   * creates Applications/, Autoload/ and Kernel/init.m under both, and never
     rewrites an existing init.m;
-  * evaluates the system-wide Kernel/init.m and then the user's;
+  * evaluates the system-wide Kernel/init.m and then the user's, with the
+    settings saved by InitializationValue applied in between;
   * survives a base directory it cannot create and an init.m that quits,
     aborts, throws or does not parse;
   * keeps text printed by an init.m off the NDJSON protocol channel.
@@ -106,6 +107,27 @@ def main():
         check("both init.m files run, the user's last", r.stdout == "{user, system}\n", r)
         check("an edited init.m is kept",
               (s.user / "Kernel" / "init.m").read_text() == 'x = "user";\n')
+
+        settings = s.user / "Kernel" / "settings.m"
+        s.init(s.base, "$AllowInternet = True; $RecursionLimit = 500;\n")
+        s.init(s.user, "")
+        r = s.script("InitializationValue[$AllowInternet] = False; "
+                     "InitializationValue[$RecursionLimit] = 600; Print[$AllowInternet]")
+        check("saving a setting leaves the session as it is",
+              r.stdout == "True\n" and r.stderr == "" and settings.is_file(), r)
+        show = "Print[{$AllowInternet, $RecursionLimit}]"
+        r = s.script(show)
+        check("the next start has the saved settings, over the system-wide init.m",
+              r.stdout == "{False, 600}\n" and r.stderr == "", r)
+        s.init(s.user, "$RecursionLimit = 700;\n")
+        r = s.script(show)
+        check("the user's init.m comes after the saved settings", r.stdout == "{False, 700}\n", r)
+        settings.write_text('Print["run"];\n$AllowInternet = False;\n')
+        r = s.script(show)
+        check("code in settings.m is reported and not run",
+              r.stdout == "{False, 700}\n" and "Line 1 of the settings file" in r.stderr, r)
+        settings.unlink()
+        s.init(s.base, "")
 
         for name, code in (("Quit[]", "Quit[3];"), ("Abort[]", "Abort[];"),
                            ("Throw", "Throw[1];"), ("a syntax error", "f[1, ;")):

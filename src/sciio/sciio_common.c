@@ -498,7 +498,8 @@ Expr* sio_nolib(const SioRequest* rq, const char* libname)
 static bool is_generic_format(const char* s)
 {
     static const char* const names[] = { "Text", "String", "Lines", "CSV", "TSV", "Table",
-                                         "Package", "Binary", "Byte", "Image", NULL };
+                                         "Package", "WL", "Words", "Plaintext", "Binary", "Byte",
+                                         "Image", NULL };
     int i;
     if (!s) return false;
     for (i = 0; names[i]; i++) if (ieq(s, names[i])) return true;

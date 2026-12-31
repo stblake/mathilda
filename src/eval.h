@@ -1,6 +1,9 @@
 #ifndef EVAL_H
 #define EVAL_H
 
+/* The smallest value $RecursionLimit accepts. */
+#define MIN_RECURSION_LIMIT     20
+
 #include "expr.h"
 #include "attr.h"
 #include <stdint.h>

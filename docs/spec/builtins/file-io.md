@@ -412,6 +412,10 @@ Reads a raster image file and returns an `Image`, or reads a text file.
 - HDF5, netCDF, GRIB, Parquet and Matrix Market files — see **Import / Export:
   scientific array formats** below.
 - `Import[File["file"], ...]` — the same as the string name.
+- `Import["file.m"]`, also `.wl` or `Import["file", "Package"]` — evaluates the
+  file as `Get` does and gives the last value.
+- `Import["https://..."]`, `Import[URL["https://..."], ...]` — see **Import from a
+  URL** below.
 - A missing image file is `Import::nffil` and `$Failed`; one that does not decode is `Import::fmterr` and `$Failed`.
 
 **Text formats.** These also accept the list form `{"Text"}`. A `.txt` file
@@ -422,6 +426,15 @@ with no format given imports as `"Text"`.
 | `"String"` | the contents byte for byte: `"a\r\nb\n\n"` |
 | `"Text"` | the contents with CRLF and lone CR read as `"\n"`, less one trailing line break: `"a\nb\n"` |
 | `"Lines"` | a list of lines (split at LF, CRLF or a lone CR), with leading and trailing empty lines dropped: `{"a", "b"}` |
+| `"Words"` | a list of the white-space separated words: `{"a", "b"}` |
+| `"Table"` | a list of rows, one per line, of the white-space separated fields: `{{"a"}, {"b"}, {}}` |
+
+`"Plaintext"` is another name for `"Text"`. `{"Text", "Lines"}` is `"Lines"`, and
+`{"Lines", n}` or `{"Words", n}` gives item `n` (negative: from the end);
+`Import::noelem` when there is none. In a `"Table"`, a field that spells a number
+is that number (`-3`, `1,000`, `$5`, `1.5e3`, `1.5d3`; more than 17 digits give
+an arbitrary-precision number) and any other field is a string; `"a b"` in double
+quotes is one field.
 
 A file that cannot be read emits `Import::nffil` and gives `$Failed`.
 
@@ -527,6 +540,103 @@ Out[3]= {32, 24}
   NUL: a 0 byte becomes the character U+0000 (held as C0 80, the strings'
   representation), so the string of a binary file is as long as the file. It
   used to end at the first NUL (8 characters of a 71-byte PNG).
+
+### Import from a URL
+
+- `Import["https://..."]` and `Import[URL["https://..."], ...]` download the file
+  and import it exactly as a file of that name on disk. The schemes are `http`,
+  `https`, `ftp` and `ftps`. All formats and elements work.
+- **A URL ending in `.m` or `.wl` is executed**, as `Get` would execute the file:
+  its definitions and contexts stay in the session. Import only code you trust;
+  `Import[url, "Text"]` shows it without running it.
+- The extension is that of the URL's path; a query (`?...`) is ignored. Without a
+  known extension the format is told from the contents: images, HDF5, netCDF,
+  GRIB, Parquet and Matrix Market files by their signatures, other text as
+  `"Text"`. Unknown binary data gives `Import::infer` and `$Failed`.
+- Text is taken to be UTF-8, whatever character set the server names.
+- Redirects are followed (at most 20), only to `http`, `https`, `ftp` or `ftps`;
+  from an `https` or `ftps` URL only to `https` or `ftps`, so a secure transfer
+  is never downgraded. Spaces and non-ASCII characters in the URL are
+  percent-encoded.
+- Limits, chosen so that no legitimate large download is cut off by a total
+  time limit: a file over **1 GiB** is refused; a connection must be made within
+  **30 seconds**; a transfer slower than **1 byte per second for 60 seconds**
+  (a stalled server) is abandoned. Each gives `Import::nfurl` with the reason.
+- `Import::nfurl` and `$Failed` when the file cannot be retrieved. An HTTP error
+  such as 404 is a failure: the server's error page is never imported. A user
+  name and password in the URL (`https://user:pw@host/...`) are not shown in
+  the message.
+- The transfer is made by the `curl` program, which macOS and Windows 10 and later
+  include and every Linux distribution packages. Without it: `Import::nocurl` and
+  `$Failed`. The usual proxy variables (`https_proxy`, ...) apply; `~/.curlrc` is
+  not read.
+- Nothing is downloaded while `$AllowInternet` is `False` (below).
+- `TimeConstrained` and Ctrl-C stop a download. The temporary file is deleted.
+
+```
+StringLength[Import["https://www.gutenberg.org/cache/epub/50591/pg50591.txt"]]     (* 66614 *)
+Import["https://raw.githubusercontent.com/kkkmail/STM/refs/heads/master/STM.m"]    (* Null; loads STM` *)
+```
+
+## $AllowInternet
+Controls whether Mathilda may access the Internet. The default is `True`.
+
+- While it is `False`, or anything but `True`, `Import` of a URL gives `Import::nfurl`
+  and `$Failed` without opening a connection. Files on disk and strings of data
+  are imported as usual (`ImportString` never opens a connection).
+- If `Kernel/settings.m` is damaged (a syntax error, an invalid value) and names
+  `$AllowInternet` but no valid value of it can be read, the start fails closed:
+  `$AllowInternet` is `False` for that session, with
+  `InitializationValue::nointernet`. A syntax error skips only its own line.
+- It has no attributes. Assign to it for the session, or use
+  `Block[{$AllowInternet = False}, ...]` for one evaluation.
+- `InitializationValue[$AllowInternet] = False` turns it off for later sessions.
+- It is a setting, not a sandbox: programs started with `Run` or `RunProcess` are
+  not restricted, and code can set it back to `True`.
+
+```mathematica
+In[1]:= $AllowInternet = False;
+
+In[2]:= Quiet[Import["https://example.com/a.txt"]]
+Out[2]= $Failed
+```
+
+## ImportString
+Imports data from a string.
+- `ImportString["data", "format"]` — the string as the contents of a file in that
+  format: `"Text"`, `"String"`, `"Lines"`, `"Words"`, `"Table"`, `"Package"` (the
+  string is evaluated), `"Image"`, `"MTX"`, `"HDF5"` and every other format and
+  element of `Import`.
+- `ImportString["data"]` — the format is told from the contents (below).
+- The string is always the data. `ImportString` never retrieves anything:
+  `ImportString["https://..."]` is that text (with or without a format such as
+  `"String"` or `"Text"`); use `Import` for a URL. A first argument
+  `URL["..."]` is not a string (below).
+
+**Features**:
+- `Protected`.
+- With no format: images, HDF5, netCDF, GRIB, Parquet and Matrix Market data are
+  recognised by their signatures. Text whose lines, two or more and with no blank
+  line between them, all have the same number of white-space separated fields is a
+  `"Table"`. Anything else is `"Text"`.
+- Binary data may be a string from `Import[file, "String"]`, or have one character
+  (code 0 to 255) per byte.
+- Nothing in the string is evaluated unless the format `"Package"` is given;
+  no format is ever inferred as `"Package"`.
+- A first argument that is not a string gives `ImportString::string` and stays
+  unevaluated. A format that `Import` does not have gives `Import::fmtnosup` and
+  `$Failed`.
+
+```mathematica
+In[1]:= ImportString["1 2\n3 4.5"]
+Out[1]= {{1, 2}, {3, 4.5}}
+
+In[2]:= ImportString["one two\nthree", "Lines"]
+Out[2]= {"one two", "three"}
+
+In[3]:= ImportString["a = 3; a^2", "Package"]
+Out[3]= 9
+```
 
 ## Export
 Writes an `Image` to a raster image file, or a `Graphics` object to an image file.
@@ -1465,6 +1575,7 @@ replaces it. Left unset when there is no home directory. `Protected`.
 | `Applications/` | application packages; on `$Path`, so ``Needs["MyPkg`"]`` finds them |
 | `Autoload/` | reserved for packages to load at startup; nothing reads it yet |
 | `Kernel/init.m` | evaluated at every start |
+| `Kernel/settings.m` | `$UserBaseDirectory` only: settings saved with `InitializationValue`; made by the first save |
 
 - Every start of the `Mathilda` program (interactive, `-file` or pipe mode)
   creates whatever is missing. Existing files are never changed. So does `make`,
@@ -1472,8 +1583,8 @@ replaces it. Left unset when there is no home directory. `Protected`.
   administrator rights, and a failure is silent. `sudo make install` creates it
   (`Mathilda --create-base-directory`), except when staging with `DESTDIR`.
 - A new `init.m` holds one comment and no code.
-- `$BaseDirectory`'s `Kernel/init.m` is evaluated first, then
-  `$UserBaseDirectory`'s. Both run after the kernel's own bootstrap and before
+- `$BaseDirectory`'s `Kernel/init.m` is evaluated first, then the saved settings
+  are applied, then `$UserBaseDirectory`'s `init.m` is evaluated. All run after the kernel's own bootstrap and before
   the interactive session's mods (`~/.mathilda/init.m`).
 - An abort, an uncaught `Throw`, `Quit[]` or a syntax error stops that file only.
   It is reported on stderr and the session goes on.
@@ -1481,6 +1592,45 @@ replaces it. Left unset when there is no home directory. `Protected`.
   protocol.
 - A program that embeds the kernel (`mathilda_ffi.h`) neither creates the folders
   nor evaluates the files.
+
+## InitializationValue
+Saves the value that a setting has at the start of every later session.
+
+- `InitializationValue[$name] = value` saves `value` and returns it.
+- `InitializationValue[$name]` gives the saved value, or
+  `Missing["Nonexistent", "$name"]`.
+- `InitializationValue[$name] =.` removes the saved value.
+
+`$name` can also be a string. `HoldFirst`, `Protected`.
+
+| Setting | Values that can be saved |
+|---|---|
+| `$AllowInternet` | `True`, `False` |
+| `$AutoArrayPacking` | `True`, `False` |
+| `$AutoCompilation` | `True`, `False` |
+| `$MaxExtraPrecision` | a non-negative integer, `Infinity` |
+| `$RecursionLimit` | an integer that is at least 20 |
+
+```mathematica
+In[1]:= InitializationValue[$AllowInternet] = False
+Out[1]= False
+
+In[2]:= $AllowInternet
+Out[2]= True
+```
+
+- The current session does not change, and an ordinary `$AllowInternet = False` is
+  never saved.
+- The values are kept in `Kernel/settings.m` of `$UserBaseDirectory`, one
+  `$name = value;` per line. The user's `init.m` runs after it and can override it.
+- `settings.m` is read, never evaluated. A line that is not a setting with a valid
+  value is skipped with `InitializationValue::badfile`. While there is one, nothing
+  can be saved, so that hand-written text is not lost.
+- `MATHILDA_NO_PACK` and `MATHILDA_NO_AUTOCOMPILE` win over the saved
+  `$AutoArrayPacking` and `$AutoCompilation`.
+- Another variable is `InitializationValue::nosave`, another value `::badval`. A
+  file that cannot be written is `::nowrite`.
+- A program that embeds the kernel does not apply saved settings.
 
 ## $PreferencesDirectory
 The directory in which user preferences are stored, as a string. As on the
