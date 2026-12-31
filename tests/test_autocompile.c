@@ -1165,6 +1165,16 @@ static void test_multi_iterator_table_compiled(void) {
 
 /* A literal zero Table body in Compile is A_NEW's zeroed buffer itself (no
  * store loop). */
+/* An integer quotient beside a Real-TYPED but exact operand stays a Rational:
+ * (i/j)/k is Times[i/j, 1/k], and 1/k was read as an inexact co-factor. */
+static void test_exact_nested_quotient(void) {
+    assert_eval_eq("Table[i/j/(i + j - 1), {i, 10}, {j, 10}] === "
+                   "Outer[Function[{a, b}, a/(b (a + b - 1))], Range[10], Range[10]]", "True", 0);
+    assert_eval_eq("Union[Head /@ Flatten[Table[2/i/j, {i, 3, 12}, {j, 5, 14}]]]", "{Rational}", 0);
+    assert_eval_eq("enq[i_, j_] := i/j/(i + j - 1); Do[enq[2, 3], {2000}]; enq[2, 3]", "1/6", 0);
+    assert_eval_eq("Union[Head /@ Flatten[Table[0.5 i/j, {i, 10}, {j, 10}]]]", "{Real}", 0);
+}
+
 static void test_compiled_zero_table(void) {
     Expr* e = parse_expression(
         "{Compile[{{n, _Integer}}, Module[{v = Table[0., {n}]}, Do[v[[i]] = i 0.5, {i, n}]; v]][6] === 0.5 Range[6], "
@@ -1268,6 +1278,7 @@ int main(void) {
     TEST(test_integer_table_bodies_compiled);
     TEST(test_complex_loop_state);
     TEST(test_multi_iterator_table_compiled);
+    TEST(test_exact_nested_quotient);
     TEST(test_compiled_zero_table);
     TEST(test_rotated_while);
     TEST(test_array_rebinding_loops);

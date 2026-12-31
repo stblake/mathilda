@@ -2578,6 +2578,26 @@ static bool int_quotient(Ctx* c, const Expr* e, const Expr** num, const Expr** d
     return false;
 }
 
+/* Is e exact in the interpreter, whatever machine type the compiler gives it?
+ * An arithmetic tree over Integer-typed and exact constant leaves: 1/k and
+ * i/j + 2/k are typed CT_REAL (they lower to a division) but are Rationals. */
+static bool exact_arith_value(Ctx* c, const Expr* e, int depth) {
+    if (!e || depth > 64) return false;
+    if (exact_const_tree_rec(e, 0)) return true;
+    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.arg_count > 0) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Plus || h == SYM_Times || h == SYM_Power || h == SYM_Subtract
+            || h == SYM_Divide || h == SYM_Minus) {
+            for (size_t i = 0; i < e->data.function.arg_count; i++)
+                if (!exact_arith_value(c, e->data.function.args[i], depth + 1)) return false;
+            return true;
+        }
+    }
+    CompileType t;
+    return infer_type(c, e, &t) && ct_intish(t);
+}
+
 /* COMPILE_EXACT_INTS refuses an integer quotient (a Rational in the
  * interpreter) -- but where the interpreter rounds that Rational to a machine
  * number AT ONCE, the compiled real division gives the same bits: N[a/b],
@@ -2601,7 +2621,10 @@ static void exq_permit(Ctx* c, const char* h, Expr** A, size_t na) {
         CompileType to;
         if (!int_quotient(c, A[k], &num, &den)) continue;
         if (!infer_type(c, A[1 - k], &to) || !(to == CT_REAL || to == CT_COMPLEX)) continue;
-        if (exact_nonmachine_leaf(A[1 - k])) continue;
+        /* a Real-TYPED operand may still be exact: (i/j)/k is Times[i/j, 1/k],
+         * and 1/k is a Rational -- Table[i/j/(i + j - 1), {i, 10}, {j, 10}] and
+         * the JIT's f[i_, j_] := i/j/(i + j - 1) gave machine Reals */
+        if (exact_arith_value(c, A[1 - k], 0)) continue;
         c->exq_allow[c->nexq++] = A[k];
         return;
     }
