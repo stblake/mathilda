@@ -412,6 +412,10 @@ Reads a raster image file and returns an `Image`, or reads a text file.
 - HDF5, netCDF, GRIB, Parquet and Matrix Market files — see **Import / Export:
   scientific array formats** below.
 - `Import[File["file"], ...]` — the same as the string name.
+- `Import["file.m"]`, also `.wl` or `Import["file", "Package"]` — evaluates the
+  file as `Get` does and gives the last value.
+- `Import["https://..."]`, `Import[URL["https://..."], ...]` — see **Import from a
+  URL** below.
 - A missing image file is `Import::nffil` and `$Failed`; one that does not decode is `Import::fmterr` and `$Failed`.
 
 **Text formats.** These also accept the list form `{"Text"}`. A `.txt` file
@@ -422,6 +426,15 @@ with no format given imports as `"Text"`.
 | `"String"` | the contents byte for byte: `"a\r\nb\n\n"` |
 | `"Text"` | the contents with CRLF and lone CR read as `"\n"`, less one trailing line break: `"a\nb\n"` |
 | `"Lines"` | a list of lines (split at LF, CRLF or a lone CR), with leading and trailing empty lines dropped: `{"a", "b"}` |
+| `"Words"` | a list of the white-space separated words: `{"a", "b"}` |
+| `"Table"` | a list of rows, one per line, of the white-space separated fields: `{{"a"}, {"b"}, {}}` |
+
+`"Plaintext"` is another name for `"Text"`. `{"Text", "Lines"}` is `"Lines"`, and
+`{"Lines", n}` or `{"Words", n}` gives item `n` (negative: from the end);
+`Import::noelem` when there is none. In a `"Table"`, a field that spells a number
+is that number (`-3`, `1,000`, `$5`, `1.5e3`, `1.5d3`; more than 17 digits give
+an arbitrary-precision number) and any other field is a string; `"a b"` in double
+quotes is one field.
 
 A file that cannot be read emits `Import::nffil` and gives `$Failed`.
 
@@ -527,6 +540,71 @@ Out[3]= {32, 24}
   NUL: a 0 byte becomes the character U+0000 (held as C0 80, the strings'
   representation), so the string of a binary file is as long as the file. It
   used to end at the first NUL (8 characters of a 71-byte PNG).
+
+### Import from a URL
+
+- `Import["https://..."]` and `Import[URL["https://..."], ...]` download the file
+  and import it exactly as a file of that name on disk. The schemes are `http`,
+  `https`, `ftp` and `ftps`. All formats and elements work.
+- **A URL ending in `.m` or `.wl` is executed**, as `Get` would execute the file:
+  its definitions and contexts stay in the session. Import only code you trust;
+  `Import[url, "Text"]` shows it without running it.
+- The extension is that of the URL's path; a query (`?...`) is ignored. Without a
+  known extension the format is told from the contents: images, HDF5, netCDF,
+  GRIB, Parquet and Matrix Market files by their signatures, other text as
+  `"Text"`. Unknown binary data gives `Import::infer` and `$Failed`.
+- Text is taken to be UTF-8, whatever character set the server names.
+- Redirects are followed. Spaces and non-ASCII characters in the URL are
+  percent-encoded.
+- `Import::nfurl` and `$Failed` when the file cannot be retrieved. An HTTP error
+  such as 404 is a failure: the server's error page is never imported.
+- The transfer is made by the `curl` program, which macOS and Windows 10 and later
+  include and every Linux distribution packages. Without it: `Import::nocurl` and
+  `$Failed`. The usual proxy variables (`https_proxy`, ...) apply; `~/.curlrc` is
+  not read.
+- `TimeConstrained` and Ctrl-C stop a download. The temporary file is deleted.
+
+```
+StringLength[Import["https://www.gutenberg.org/cache/epub/50591/pg50591.txt"]]     (* 66614 *)
+Import["https://raw.githubusercontent.com/kkkmail/STM/refs/heads/master/STM.m"]    (* Null; loads STM` *)
+```
+
+## ImportString
+Imports data from a string.
+- `ImportString["data", "format"]` — the string as the contents of a file in that
+  format: `"Text"`, `"String"`, `"Lines"`, `"Words"`, `"Table"`, `"Package"` (the
+  string is evaluated), `"Image"`, `"MTX"`, `"HDF5"` and every other format and
+  element of `Import`.
+- `ImportString["data"]` — the format is told from the contents (below).
+- `ImportString["https://..."]`, a string that is one URL and nothing else, and
+  `ImportString[URL["https://..."], ...]` — `Import` of that URL.
+
+**Features**:
+- `Protected`.
+- With no format: images, HDF5, netCDF, GRIB, Parquet and Matrix Market data are
+  recognised by their signatures. Text whose lines, two or more and with no blank
+  line between them, all have the same number of white-space separated fields is a
+  `"Table"`. Anything else is `"Text"`.
+- Binary data may be a string from `Import[file, "String"]`, or have one character
+  (code 0 to 255) per byte.
+- **Difference from the reference**: there a string holding a URL is plain data;
+  here it is fetched, and a `.m` or `.wl` URL is executed, as by `Import`. Take
+  care with strings from elsewhere; `StringLength`, `StringSplit` and the other
+  string functions never fetch.
+- A first argument that is not a string gives `ImportString::string` and stays
+  unevaluated. A format that `Import` does not have gives `Import::fmtnosup` and
+  `$Failed`.
+
+```mathematica
+In[1]:= ImportString["1 2\n3 4.5"]
+Out[1]= {{1, 2}, {3, 4.5}}
+
+In[2]:= ImportString["one two\nthree", "Lines"]
+Out[2]= {"one two", "three"}
+
+In[3]:= ImportString["a = 3; a^2", "Package"]
+Out[3]= 9
+```
 
 ## Export
 Writes an `Image` to a raster image file, or a `Graphics` object to an image file.

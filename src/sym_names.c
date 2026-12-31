@@ -779,6 +779,7 @@ const char* SYM_WriteString = NULL;
 const char* SYM_InputStream = NULL;
 const char* SYM_OutputStream = NULL;
 const char* SYM_File = NULL;
+const char* SYM_URL = NULL;
 const char* SYM_SubresultantPolynomials = NULL;
 const char* SYM_Subresultants = NULL;
 const char* SYM_SubspaceSize = NULL;
@@ -2124,6 +2125,7 @@ void sym_names_init(void) {
     SYM_InputStream                = intern_symbol("InputStream");
     SYM_OutputStream               = intern_symbol("OutputStream");
     SYM_File                       = intern_symbol("File");
+    SYM_URL                        = intern_symbol("URL");
     SYM_SubresultantPolynomials    = intern_symbol("SubresultantPolynomials");
     SYM_Subresultants              = intern_symbol("Subresultants");
     SYM_SubspaceSize               = intern_symbol("SubspaceSize");

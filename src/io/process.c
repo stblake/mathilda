@@ -62,6 +62,8 @@
 #include <unistd.h>
 
 extern char** environ;
+#else
+#include <windows.h>
 #endif
 
 /* ------------------------------------------------------------------ Run */
@@ -170,7 +172,50 @@ static bool is_inherited(const Expr* e) {
 
 static Expr* failed(void) { return expr_new_symbol(SYM_DollarFailed); }
 
+#define POLL_MS 50          /* how often a running child is checked for an abort */
+
+/* Must the wait end now?  Records a passed deadline, so the evaluator's next
+ * poll raises the abort. */
+static bool wait_aborted(void) {
+    if (tc_deadline_passed()) tc_note_deadline();
+    return mth_interrupt_should_stop() || cf_abort_actionable();
+}
+
 #ifdef _WIN32
+
+/* No fork here: CreateProcess, which also looks beside Mathilda.exe and in the
+ * system directory before the PATH. */
+ProcessOutcome process_run(const char* const* argv, int* code) {
+    size_t len = 1;
+    for (size_t i = 0; argv[i]; i++) len += strlen(argv[i]) + 3;
+    char* cmd = malloc(len);
+    if (!cmd) return PROCESS_NOT_STARTED;
+    char* w = cmd;
+    for (size_t i = 0; argv[i]; i++) w += sprintf(w, "%s\"%s\"", i ? " " : "", argv[i]);
+
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    memset(&pi, 0, sizeof pi);
+    si.cb = sizeof si;
+    BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    free(cmd);
+    if (!ok) return PROCESS_NOT_STARTED;
+    ProcessOutcome how = PROCESS_EXITED;
+    while (WaitForSingleObject(pi.hProcess, POLL_MS) == WAIT_TIMEOUT) {
+        if (!wait_aborted()) continue;
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        how = PROCESS_ABORTED;
+        break;
+    }
+    DWORD st = 1;
+    GetExitCodeProcess(pi.hProcess, &st);
+    *code = (int)st;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return how;
+}
 
 Expr* builtin_runprocess(Expr* res) {
     (void)res;
@@ -179,8 +224,6 @@ Expr* builtin_runprocess(Expr* res) {
 }
 
 #else /* POSIX */
-
-#define POLL_MS 50          /* how often a running child is checked for an abort */
 
 /* A NULL-terminated vector of owned strings. */
 typedef struct { char** v; size_t n; } StrVec;
@@ -364,13 +407,6 @@ fail:
     _exit(127);
 }
 
-/* Must the wait end now?  Records a passed deadline, so the evaluator's next
- * poll raises the abort. */
-static bool wait_aborted(void) {
-    if (tc_deadline_passed()) tc_note_deadline();
-    return mth_interrupt_should_stop() || cf_abort_actionable();
-}
-
 typedef enum { DONE_OK, DONE_ABORTED, DONE_NOMEM } Done;
 
 /* Feed `in` and drain out / err until both reach end of file.  Closes the
@@ -461,8 +497,9 @@ static void start_failure(const Spec* s, const char* prog, bool as_list, ChildEr
                     strerror(e.err));
 }
 
-/* Start the process, wait for it, and build the value. */
-static Expr* spec_run(const Spec* s, Prop prop, const char* prog, bool as_list) {
+/* Start the process, wait for it, and build the value; NULL, with the reason in
+ * *why, when it could not be started. */
+static Expr* spec_run(const Spec* s, Prop prop, ChildError* why) {
     int in[2], out[2], err[2], st[2];
     bool ok = make_pipe(in);
     ok = make_pipe(out) && ok;
@@ -506,11 +543,29 @@ static Expr* spec_run(const Spec* s, Prop prop, const char* prog, bool as_list) 
         }
     }
     close_fd(&in[1]); close_fd(&out[0]); close_fd(&err[0]); close_fd(&st[0]);
-    if (!result) {
-        start_failure(s, prog, as_list, ce);
-        result = failed();
-    }
+    *why = ce;
     return result;
+}
+
+ProcessOutcome process_run(const char* const* argv, int* code) {
+    Spec s;
+    ChildError why;
+    ProcessOutcome how = PROCESS_NOT_STARTED;
+    memset(&s, 0, sizeof s);
+    bool ok = build_paths(&s, argv[0]);
+    for (size_t i = 0; ok && argv[i]; i++) ok = sv_push(&s.argv, strdup(argv[i]));
+    if (ok) {
+        tc_async_defer_push();
+        Expr* r = spec_run(&s, PROP_EXITCODE, &why);
+        tc_async_defer_pop();
+        if (r && r->type == EXPR_INTEGER) {
+            *code = (int)r->data.integer;
+            how = PROCESS_EXITED;
+        } else if (r) how = PROCESS_ABORTED;
+        expr_free(r);
+    }
+    spec_free(&s);
+    return how;
 }
 
 /*
@@ -585,8 +640,13 @@ Expr* builtin_runprocess(Expr* res) {
     if (!result && oom) result = mth_nomem_abort();
     if (!result) {
         tc_async_defer_push();
-        result = spec_run(&s, prop, prog, as_list);
+        ChildError why;
+        result = spec_run(&s, prop, &why);
         tc_async_defer_pop();
+        if (!result) {
+            start_failure(&s, prog, as_list, why);
+            result = failed();
+        }
     }
     spec_free(&s);
     return result;

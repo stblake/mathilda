@@ -780,6 +780,7 @@ extern const char* SYM_WriteString;
 extern const char* SYM_InputStream;
 extern const char* SYM_OutputStream;
 extern const char* SYM_File;
+extern const char* SYM_URL;
 extern const char* SYM_SubresultantPolynomials;
 extern const char* SYM_Subresultants;
 extern const char* SYM_SubspaceSize;
