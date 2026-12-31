@@ -839,6 +839,11 @@ static void pack_mark_aware_heads(void) {
         /* MemberQ[buffer, k] with an atomic literal k scans the machine words
          * (src/patterns.c); every other form materialises in the builtin. */
         "MemberQ",
+        /* Count joined on 2026-12-31: Count[v, _?test] over a float64 buffer
+         * runs the compiled predicate on the machine words (funcprog.c,
+         * funcprog_count_pred); every other form materialises the buffer
+         * itself (patterns_delist_visible), as the gate did. */
+        "Count",
         /* Signature sorts (value, index) pairs straight off an int64/float64
          * buffer (ndred_signature) -- the gate's 10^6 boxed elements cost more
          * than the sort. */

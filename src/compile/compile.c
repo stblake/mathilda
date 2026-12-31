@@ -198,6 +198,56 @@ static bool inl_captures(const Expr* rhs, Expr* const* A, size_t na) {
     return false;
 }
 
+/* Does the definition body `rhs` mention -- free, not as one of `params`
+ * nor as a name rhs binds itself -- a name the compiler currently has in
+ * scope at the call site?  The compiler scopes locals BY NAME, so an inlined
+ * body would read the caller's Module/With local where the interpreter's
+ * definition reads the global: f[x_] := x + a inside Module[{a = 5.}, f[x]]
+ * (Module renames its a) must not see 5. */
+static bool inl_scope_clash_rec(Ctx* c, const Expr* e, const char* const* params, size_t np,
+                                const char** own, size_t* nown, int depth) {
+    if (!e || depth > 64) return false;
+    if (e->type == EXPR_SYMBOL) {
+        const char* nm = e->data.symbol.name;
+        for (size_t i = 0; i < np; i++) if (params[i] == nm) return false;
+        for (size_t i = 0; i < *nown; i++) if (own[i] == nm) return false;
+        CompileType t;
+        return scope_find(c, nm, &t, NULL) >= 0;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    Expr** R = e->data.function.args;
+    size_t nr = e->data.function.arg_count;
+    if (hd->type == EXPR_SYMBOL && nr >= 1) {        /* names rhs binds itself */
+        const char* h = hd->data.symbol.name;
+        const Expr* b = NULL;
+        if ((h == SYM_Module || h == SYM_With || h == SYM_Block) && R[0]->type == EXPR_FUNCTION) b = R[0];
+        if (h == SYM_Function && nr >= 2) b = R[0];
+        if (b) {
+            size_t nb = b->type == EXPR_FUNCTION ? b->data.function.arg_count : 1;
+            for (size_t i = 0; i < nb && *nown < 64; i++) {
+                const Expr* v = b->type == EXPR_FUNCTION ? b->data.function.args[i] : b;
+                if (v->type == EXPR_FUNCTION && v->data.function.arg_count == 2) v = v->data.function.args[0];
+                if (v->type == EXPR_SYMBOL) own[(*nown)++] = v->data.symbol.name;
+            }
+        }
+        if (h == SYM_Table || h == SYM_Sum || h == SYM_Product || h == SYM_Do)
+            for (size_t k = 1; k < nr && *nown < 64; k++)
+                if (R[k]->type == EXPR_FUNCTION && R[k]->data.function.arg_count >= 1
+                    && R[k]->data.function.args[0]->type == EXPR_SYMBOL)
+                    own[(*nown)++] = R[k]->data.function.args[0]->data.symbol.name;
+    }
+    if (hd->type != EXPR_SYMBOL && inl_scope_clash_rec(c, hd, params, np, own, nown, depth + 1)) return true;
+    for (size_t i = 0; i < nr; i++)
+        if (inl_scope_clash_rec(c, R[i], params, np, own, nown, depth + 1)) return true;
+    return false;
+}
+static bool inl_scope_clash(Ctx* c, const Expr* rhs, const char* const* params, size_t np) {
+    const char* own[64];
+    size_t nown = 0;
+    return inl_scope_clash_rec(c, rhs, params, np, own, &nown, 0);
+}
+
 /* The variable name of pattern argument p if the argument `a` certainly
  * matches it (decided by the argument's compiled type), else NULL. */
 static const char* inl_param(Ctx* c, const Expr* p, const Expr* a) {
@@ -230,6 +280,30 @@ static const char* inl_param(Ctx* c, const Expr* p, const Expr* a) {
     return p->data.function.args[0]->data.symbol.name;
 }
 
+/* The highest Slot index a slot-form body uses (not counting nested
+ * Functions, whose slots are their own); -1 for a SlotSequence. */
+static long inl_max_slot(const Expr* e, int depth) {
+    if (!e || e->type != EXPR_FUNCTION || depth > 64) return 0;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL) {
+        const char* h = hd->data.symbol.name;
+        if (h == SYM_Function) return 0;
+        if (h == SYM_SlotSequence) return -1;
+        if (h == SYM_Slot) {
+            if (e->data.function.arg_count == 1 && e->data.function.args[0]->type == EXPR_INTEGER)
+                return (long)e->data.function.args[0]->data.integer;
+            return -1;
+        }
+    }
+    long m = inl_max_slot(hd, depth + 1);
+    for (size_t i = 0; i < e->data.function.arg_count && m >= 0; i++) {
+        long k = inl_max_slot(e->data.function.args[i], depth + 1);
+        if (k < 0) return -1;
+        if (k > m) m = k;
+    }
+    return m;
+}
+
 static Expr* inl_build(Ctx* c, const Expr* e) {
     const Expr* hd = e->data.function.head;
     Expr** A = e->data.function.args;
@@ -258,9 +332,26 @@ static Expr* inl_build(Ctx* c, const Expr* e) {
     }
     if (fn) {
         if (fn->data.function.arg_count > 2) return NULL;           /* attributes */
+        /* Every slot filled by the call: a lowering that applies a Function
+         * to no arguments (NestWhile binds the slots itself) is not ours. */
+        if (fn->data.function.arg_count == 1) {
+            long ms = inl_max_slot(fn->data.function.args[0], 0);
+            if (ms < 0 || (size_t)ms > na || na == 0) return NULL;
+        } else if (na == 0) return NULL;
         /* binders INSIDE the body; the function's own parameters are what
          * the substitution replaces */
         if (inl_captures(fn->data.function.args[fn->data.function.arg_count - 1], A, na)) return NULL;
+        {
+            const char* ps[16]; size_t np = 0;
+            if (fn->data.function.arg_count == 2) {
+                const Expr* P = fn->data.function.args[0];
+                if (P->type == EXPR_SYMBOL) ps[np++] = P->data.symbol.name;
+                else if (P->type == EXPR_FUNCTION)
+                    for (size_t i = 0; i < P->data.function.arg_count && np < 16; i++)
+                        if (P->data.function.args[i]->type == EXPR_SYMBOL) ps[np++] = P->data.function.args[i]->data.symbol.name;
+            }
+            if (inl_scope_clash(c, fn->data.function.args[fn->data.function.arg_count - 1], ps, np)) return NULL;
+        }
         return pure_function_beta((Expr*)fn, A, na);
     }
     if (!d) return NULL;
@@ -277,6 +368,7 @@ static Expr* inl_build(Ctx* c, const Expr* e) {
         for (size_t j = 0; j < i; j++) if (names[j] == names[i]) return NULL;
     }
     if (inl_captures(r->replacement, A, na)) return NULL;
+    if (inl_scope_clash(c, r->replacement, names, na)) return NULL;
     MatchEnv* env = env_new();
     if (!env) return NULL;
     for (size_t i = 0; i < na; i++) env_set(env, names[i], A[i]);
@@ -308,14 +400,17 @@ static const Expr* inline_user_call(Ctx* c, const Expr* e) {
         c->inl_val = nv;
         c->inl_cap = nc;
     }
-    c->inl_key[c->ninl] = e; c->inl_val[c->ninl] = sub; c->ninl++;
+    /* The key is HELD: lowerings build transient call nodes (NestWhile's
+     * f[x], a Function applied to a placeholder), and a freed node's address
+     * reused by the next one would hit this cache with another call's body. */
+    c->inl_key[c->ninl] = expr_copy((Expr*)e); c->inl_val[c->ninl] = sub; c->ninl++;
     return sub;
 }
 
 const Expr* compile_inline_user_call(Ctx* c, const Expr* e) { return inline_user_call(c, e); }
 
 static void ctx_free_inline(Ctx* c) {
-    for (int i = 0; i < c->ninl; i++) expr_free(c->inl_val[i]);
+    for (int i = 0; i < c->ninl; i++) { expr_free(c->inl_val[i]); expr_free((Expr*)c->inl_key[i]); }
     free((void*)c->inl_key); free(c->inl_val);
     c->inl_key = NULL; c->inl_val = NULL; c->ninl = c->inl_cap = 0;
 }
@@ -2382,6 +2477,10 @@ static bool exact_const_tree_rec(const Expr* e, int depth) {
     }
     case EXPR_FUNCTION:
         if (e->data.function.head->type != EXPR_SYMBOL) return false;
+        /* Slot[1] is a variable (a Function's argument), not a head applied to
+         * the constant 1 */
+        if (e->data.function.head->data.symbol.name == SYM_Slot
+            || e->data.function.head->data.symbol.name == SYM_SlotSequence) return false;
         for (size_t i = 0; i < e->data.function.arg_count; i++)
             if (!exact_const_tree_rec(e->data.function.args[i], depth + 1)) return false;
         return true;
@@ -2501,6 +2600,10 @@ static bool exq_emit(Ctx* c, const Expr* e, Val* out) {
 }
 
 static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na) {
+    /* Slot[k]: the Integer is an index, not an operand -- read as one, every
+     * slot-form Function (# > 0.45 &) refused under these rules, in the JIT,
+     * an Integer-iterator Table and NestWhile alike. */
+    if (h == SYM_Slot || h == SYM_SlotSequence) return true;
     exq_permit(c, h, A, na);
     if (exq_allowed(c, e)) return true;
     if (h == SYM_N) return true;

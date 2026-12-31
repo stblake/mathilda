@@ -737,7 +737,7 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         *out = T; return true;
     }
     if (h == SYM_CompoundExpression && na >= 1) return infer_type(c, A[na - 1], out);
-    if ((h == SYM_With || h == SYM_Module) && na == 2) {
+    if ((h == SYM_With || (h == SYM_Module || h == SYM_Block)) && na == 2) {
         const Expr* L = A[0];
         if (L->type != EXPR_FUNCTION || L->data.function.head->type != EXPR_SYMBOL
             || L->data.function.head->data.symbol.name != SYM_List
@@ -745,10 +745,10 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
             || (int)(c->nscope + L->data.function.arg_count) > CTX_MAX_SCOPE) return false;
         int pushed = 0;
         CompileType utypes[64];
-        bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && h == SYM_Module;
+        bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && (h == SYM_Module || h == SYM_Block);
         if (infer_locals && (L->data.function.arg_count > 64 ||
                              !module_uninit_local_types(c, L, A[1], utypes))) return false;
-        if (!infer_locals && h == SYM_Module && L->data.function.arg_count <= 64 &&
+        if (!infer_locals && (h == SYM_Module || h == SYM_Block) && L->data.function.arg_count <= 64 &&
             module_local_types_opportunistic(c, L, A[1], utypes))
             infer_locals = true;              /* the emitter's choice, exactly */
         for (size_t i = 0; i < L->data.function.arg_count; i++) {

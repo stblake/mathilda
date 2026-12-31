@@ -97,7 +97,7 @@ static bool da_walk(const Expr* e, const NameSet* watch, bool* assigned) {
         for (size_t i = na; i-- > 0; ) if (!da_walk(A[i], watch, assigned)) return false;
         return true;                       /* reads its target first */
     }
-    if (h == SYM_Module || h == SYM_With) {
+    if ((h == SYM_Module || h == SYM_Block) || h == SYM_With) {
         /* A nested scope: its own locals shadow ours (they are not in `watch`
          * unless they share a name, in which case the inner one is a different
          * variable -- refuse rather than reason about shadowing). */
@@ -219,7 +219,7 @@ static void scan_types(Ctx* c, TypeScan* T, const Expr* e) {
         c->nscope -= pushed;
         return;
     }
-    if ((h == SYM_Module || h == SYM_With) && na == 2 && is_head(A[0], SYM_List)) {
+    if (((h == SYM_Module || h == SYM_Block) || h == SYM_With) && na == 2 && is_head(A[0], SYM_List)) {
         int pushed = 0;
         for (size_t i = 0; i < A[0]->data.function.arg_count && c->nscope < CTX_MAX_SCOPE; i++) {
             const Expr* sp = A[0]->data.function.args[i];

@@ -16,6 +16,10 @@
 #include "../symtab.h"       /* symtab_get_own_values — global LinkedLists */
 #include "../sym_names.h"    /* SYM_CompoundExpression */
 #include "../linkedlist.h"   /* ll_length */
+#include "../attr.h"         /* ATTR_HOLD*: a head that holds its arguments */
+#include "../eval.h"         /* evaluate: writing back a loop's globals */
+#include "../core.h"         /* tc_deadline_passed / tc_note_deadline: an interrupted loop */
+#include "compile_underflow.h"  /* cvm_fpflags_*: the user-visible flag policy */
 
 #define AC_MAX_VARS 16       /* boxed fallback path caps here; real path is unbounded */
 
@@ -167,6 +171,50 @@ static void ac_collect_globals(const Expr* body, const char* const* vars, size_t
     ac_scan_globals(body, vars, nvars, g, 0);
 }
 
+/* A LITERAL machine array in the body -- what With[{pv = packed}, ...] or a
+ * rewritten MapThread / Array leaves there -- is lifted the same way: the
+ * node is replaced by a fresh symbol and passed as a hidden array argument.
+ * Returns the rewritten body (owned), or NULL when there is nothing to lift
+ * (or no room). */
+static Expr* ac_lift_rec(const Expr* e, AcGlobals* g, bool* any, int depth) {
+    if (e->type == EXPR_NDARRAY && depth > 0 && g->n < AC_MAX_GARR) {
+        int rank = (int)e->data.ndarray.rank;
+        CompileType el = (CompileType)-1;
+        switch (e->data.ndarray.dtype) {
+            case NDT_FLOAT64: el = CT_REAL; break;
+            case NDT_INT64: el = CT_INT; break;
+            case NDT_COMPLEX64: el = CT_COMPLEX; break;
+            default: break;
+        }
+        if ((int)el >= 0 && rank >= 1 && rank <= CT_MAX_RANK) {
+            char nm[40];
+            snprintf(nm, sizeof nm, "Autocompile`Private`lit%zu", g->n);
+            g->name[g->n] = intern_symbol(nm);
+            g->type[g->n] = CT_ARRAY(el, rank);
+            g->val[g->n] = expr_copy((Expr*)e);
+            g->n++;
+            *any = true;
+            return expr_new_symbol(g->name[g->n - 1]);
+        }
+    }
+    if (e->type != EXPR_FUNCTION || depth > 64) return expr_copy((Expr*)e);
+    size_t na = e->data.function.arg_count;
+    Expr* hd = ac_lift_rec(e->data.function.head, g, any, depth + 1);
+    Expr* stack[16];
+    Expr** a = na <= 16 ? stack : malloc(na * sizeof(Expr*));
+    if (!a) { expr_free(hd); return expr_copy((Expr*)e); }
+    for (size_t i = 0; i < na; i++) a[i] = ac_lift_rec(e->data.function.args[i], g, any, depth + 1);
+    Expr* out = expr_new_function(hd, a, na);
+    if (a != stack) free(a);
+    return out;
+}
+static Expr* ac_lift_literals(const Expr* body, AcGlobals* g) {
+    bool any = false;
+    Expr* r = ac_lift_rec(body, g, &any, 1);
+    if (!any) { expr_free(r); return NULL; }
+    return r;
+}
+
 static void ac_globals_release(AcGlobals* g) {
     for (size_t i = 0; i < g->n; i++) expr_free(g->val[i]);
     g->n = 0;
@@ -217,9 +265,15 @@ static AutoCompiled* ac_make(const Expr* body, const Expr* const* vars, size_t n
     /* Global arrays the body reads, as hidden array arguments (above).  Not
      * for a managed (arbitrary-precision) program, whose arguments are
      * containers. */
+    const Expr* orig_body = body;
     AcGlobals gl;
     memset(&gl, 0, sizeof gl);
-    if (prec_bits <= 0 && nvars <= AC_MAX_VARS) ac_collect_globals(body, names, nvars, &gl);
+    Expr* lifted = NULL;
+    if (prec_bits <= 0 && nvars <= AC_MAX_VARS) {
+        ac_collect_globals(body, names, nvars, &gl);
+        lifted = ac_lift_literals(body, &gl);
+        if (lifted) body = lifted;
+    }
     for (size_t g = 0; g < gl.n; g++) { names[nvars + g] = gl.name[g]; types[nvars + g] = gl.type[g]; }
     /* FOLD_GLOBALS is safe here and nowhere else: an AutoCompiled is built and
      * freed inside one builtin call, so a folded symbol (e.g. the outer
@@ -242,9 +296,10 @@ static AutoCompiled* ac_make(const Expr* body, const Expr* const* vars, size_t n
     unsigned ac_flags = (COMPILE_FOLD_GLOBALS | extra_flags) & ~COMPILE_WRAP_INT;
     CompiledProgram* prog = compile_expr_prec(body, names, types, nvars + gl.n, ac_flags, prec_bits);
     free(names); free(types);
+    if (lifted) expr_free(lifted);
     if (!prog) {
         if (prec_bits > 0) g_prec_bails++;
-        ac_report_bail(body);
+        ac_report_bail(orig_body);
         ac_globals_release(&gl);
         return NULL;
     }
@@ -431,8 +486,10 @@ Expr* autocompile_eval_closed(const Expr* expr) {
      * ac_global_array): Sum[pv[[i]]^2, {i, n}] takes this path. */
     AcGlobals gl;
     ac_collect_globals(expr, NULL, 0, &gl);
-    CompiledProgram* prog = compile_expr_prec(expr, gl.n ? gl.name : NULL, gl.n ? gl.type : NULL,
-                                              gl.n, ac_flags, 0);
+    Expr* lifted = ac_lift_literals(expr, &gl);
+    CompiledProgram* prog = compile_expr_prec(lifted ? lifted : expr, gl.n ? gl.name : NULL,
+                                              gl.n ? gl.type : NULL, gl.n, ac_flags, 0);
+    if (lifted) expr_free(lifted);
     if (!prog) { ac_report_bail(expr); ac_globals_release(&gl); return NULL; }
     /* Only a genuine machine-number total may leave the compiled path.  A CT_INT
      * result is an exact integer sum/product and must stay on the interpreter
@@ -545,10 +602,352 @@ static bool names_global_llist(const Expr* e, bool* empty, int depth) {
 static long g_closed_stmt_runs = 0;
 long autocompile_closed_stmt_runs(void) { return g_closed_stmt_runs; }
 
+/* ---- Whole loops that assign machine-number globals -----------------------
+ * A top-level Do / For / While whose body numloop cannot lower (If, Mod, Min,
+ * a special function, Which, nested control) ran in the interpreter at
+ * 2900-6750 ns an iteration where Compile[] of the same loop takes ~50.  The
+ * loop is compiled whole instead:
+ *
+ *     Module[{g1 = w1, ..., gk = wk}, loop; {g1, ..., gk}]
+ *
+ * where g1..gk are the globals the loop assigns and w1..wk hidden arguments
+ * carrying their current values; every other global is read as automatic
+ * compilation reads one (a folded machine number, a hidden array argument).
+ * Only after the run succeeds are the finals written back, so a run that
+ * declines (an integer overflow, an IEEE flag, a Rational the exactness rules
+ * refuse) leaves every global as it was and the interpreter runs the loop.
+ * The exactness rules are the JIT's (COMPILE_EXACT_INTS | STRICT_JOIN): a
+ * value whose type would change refuses.
+ *
+ * A global qualifies when it holds a machine Integer or Real (or, for For,
+ * when it is unset and assigned by the For's initialisation, which always
+ * runs first) and is not Protected or otherwise attributed.  A loop with
+ * nothing to write back is left to the interpreter.  Loop shapes that did not
+ * compile are remembered (by structural hash), so symbolic code that loops
+ * the same way again does not pay the compiler a second time. */
+#define AC_LOOP_MAX_G 8
+#define AC_LOOP_NEG   64
+static uint64_t g_loop_neg[AC_LOOP_NEG];
+static int g_loop_neg_next;
+
+static bool loop_neg_has(uint64_t h) {
+    for (int i = 0; i < AC_LOOP_NEG; i++) if (g_loop_neg[i] == h) return true;
+    return false;
+}
+static void loop_neg_add(uint64_t h) {
+    g_loop_neg[g_loop_neg_next] = h;
+    g_loop_neg_next = (g_loop_neg_next + 1) % AC_LOOP_NEG;
+}
+
+/* Assignment targets anywhere in e (x = .., x += .., x++, ..., and
+ * x[[...]] = .. / x[[...]] += .., whose target is the array x), as symbols. */
+static void loop_targets(const Expr* e, const char** out, size_t* n, bool* bad, int depth) {
+    if (!e || e->type != EXPR_FUNCTION || depth > 64 || *bad) return;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count >= 1) {
+        const char* h = hd->data.symbol.name;
+        if (h == SYM_Set || h == SYM_AddTo || h == SYM_SubtractFrom || h == SYM_TimesBy
+            || h == SYM_DivideBy || h == SYM_Increment || h == SYM_Decrement
+            || h == SYM_PreIncrement || h == SYM_PreDecrement) {
+            const Expr* t = e->data.function.args[0];
+            if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL
+                && t->data.function.head->data.symbol.name == SYM_Part && t->data.function.arg_count >= 2)
+                t = t->data.function.args[0];
+            if (t->type == EXPR_SYMBOL) {
+                if (!ac_name_in(t->data.symbol.name, out, *n)) {
+                    if (*n >= AC_LOOP_MAX_G) { *bad = true; return; }
+                    /* stop at once on a target whose value cannot qualify (a
+                     * symbolic loop: most Do/While in package code), before
+                     * walking the rest of the body */
+                    Rule* r = symtab_get_own_values(t->data.symbol.name);
+                    const Expr* v = (r && !r->next) ? r->replacement : NULL;
+                    if (r && (!v || !(v->type == EXPR_INTEGER || v->type == EXPR_REAL
+                                      || v->type == EXPR_NDARRAY))) { *bad = true; return; }
+                    out[(*n)++] = t->data.symbol.name;
+                }
+            } else *bad = true;
+        }
+        if (h == SYM_SetDelayed || h == SYM_AppendTo || h == SYM_PrependTo || h == SYM_Unset) {
+            *bad = true; return;
+        }
+    }
+    loop_targets(hd, out, n, bad, depth + 1);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        loop_targets(e->data.function.args[i], out, n, bad, depth + 1);
+}
+
+/* Does For's initialisation assign `nm` unconditionally (i = .. at its top)? */
+static bool for_init_assigns(const Expr* start, const char* nm) {
+    if (start->type != EXPR_FUNCTION || start->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = start->data.function.head->data.symbol.name;
+    if (h == SYM_Set && start->data.function.arg_count == 2)
+        return start->data.function.args[0]->type == EXPR_SYMBOL
+            && start->data.function.args[0]->data.symbol.name == nm;
+    if (h == SYM_CompoundExpression)
+        for (size_t i = 0; i < start->data.function.arg_count; i++)
+            if (for_init_assigns(start->data.function.args[i], nm)) return true;
+    return false;
+}
+
+/* Module[{locals}, loop; res] compiled with the loop's argument list. */
+static CompiledProgram* loop_prog(const Expr* loop, const Expr* locals, Expr* res,
+                                  const char* const* names, const CompileType* types, size_t nargs) {
+    Expr* cs[2] = { expr_copy((Expr*)loop), res };
+    Expr* cb = expr_new_function(expr_new_symbol(SYM_CompoundExpression), cs, 2);
+    Expr* ms[2] = { expr_copy((Expr*)locals), cb };
+    Expr* body = expr_new_function(expr_new_symbol(SYM_Module), ms, 2);
+    unsigned flags = (COMPILE_FOLD_GLOBALS | COMPILE_EXACT_INTS | COMPILE_STRICT_JOIN
+                      | COMPILE_INFER_LOCALS) & ~COMPILE_WRAP_INT;
+    CompiledProgram* p = compile_expr_prec(body, names, types, nargs, flags, 0);
+    expr_free(body);
+    return p;
+}
+
+/* A literal machine Integer, or a symbol whose plain value is one. */
+static bool ac_int_value(const Expr* e, long long* out) {
+    if (e->type == EXPR_INTEGER) { *out = (long long)e->data.integer; return true; }
+    if (e->type != EXPR_SYMBOL) return false;
+    Rule* r = symtab_get_own_values(e->data.symbol.name);
+    if (!r || r->next || !r->replacement || r->replacement->type != EXPR_INTEGER) return false;
+    *out = (long long)r->replacement->data.integer;
+    return true;
+}
+
+/* A closed loop stopped by an interrupt (the back-edge poll saw Ctrl-C, a
+ * TimeConstrained deadline or a MemoryConstrained trip): end the evaluation
+ * there, as the interpreter would, with the abort -- not NULL, which would run
+ * the loop again from the start in the interpreter (a LinkedList pushed its
+ * first elements twice).  A write-back loop leaves its globals as they were;
+ * the interpreter, stopped at the same point, would have left them part-way. */
+static Expr* ac_interrupted(void) {
+    if (!tc_deadline_passed()) return NULL;
+    tc_note_deadline();
+    Expr* ab = expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+    Expr* r = evaluate(ab);
+    expr_free(ab);
+    return r;
+}
+
+static Expr* ac_run_loop_writeback(const Expr* loop) {
+    if (loop->type != EXPR_FUNCTION || loop->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* lh = loop->data.function.head->data.symbol.name;
+    size_t lna = loop->data.function.arg_count;
+    if (!((lh == SYM_Do && lna >= 2) || (lh == SYM_For && lna == 4) || (lh == SYM_While && lna == 2)))
+        return NULL;
+    /* a Do with a known count below 16 is not worth a compilation: a literal
+     * bound, or a symbol holding a machine Integer (Do[..., {i, n}] in a
+     * function called often with a small n) */
+    if (lh == SYM_Do && lna == 2) {
+        const Expr* sp = loop->data.function.args[1];
+        long long cnt = -1, b1 = 1, b2;
+        #define AC_INTVAL(x, out) ac_int_value((x), &(out))
+        if (AC_INTVAL(sp, b2)) cnt = b2;
+        else if (sp->type == EXPR_FUNCTION && sp->data.function.arg_count == 2
+                 && AC_INTVAL(sp->data.function.args[1], b2)) cnt = b2;
+        else if (sp->type == EXPR_FUNCTION && sp->data.function.arg_count == 3
+                 && AC_INTVAL(sp->data.function.args[1], b1)
+                 && AC_INTVAL(sp->data.function.args[2], b2)) cnt = b2 - b1 + 1;
+        #undef AC_INTVAL
+        if (cnt >= 0 && cnt < 16) return NULL;
+    }
+    const char* tg[AC_LOOP_MAX_G];
+    size_t nt = 0;
+    bool bad = false;
+    loop_targets(loop, tg, &nt, &bad, 0);
+    if (bad || nt == 0) return NULL;
+    if (lh == SYM_Do)                              /* Do's iterators are its own */
+        for (size_t k = 1; k < lna; k++) {
+            const Expr* sp = loop->data.function.args[k];
+            if (sp->type == EXPR_FUNCTION && sp->data.function.arg_count >= 1
+                && sp->data.function.args[0]->type == EXPR_SYMBOL) {
+                const char* it = sp->data.function.args[0]->data.symbol.name;
+                for (size_t i = 0; i < nt; i++) if (tg[i] == it) { tg[i] = tg[--nt]; break; }
+            }
+        }
+    if (nt == 0) return NULL;
+    /* each target: a machine Integer/Real, a machine array, or unset and
+     * For-initialised */
+    CompileType ty[AC_LOOP_MAX_G];
+    const Expr* val[AC_LOOP_MAX_G];
+    for (size_t i = 0; i < nt; i++) {
+        SymbolDef* d = symtab_lookup(tg[i]);
+        if (d && (d->attributes || d->down_values || d->builtin_func)) return NULL;
+        const Expr* v = NULL;
+        if (d) for (Rule* r = d->own_values; r; r = r->next) {
+            if (r->pattern && r->pattern->type == EXPR_SYMBOL && r->pattern->data.symbol.name == tg[i]
+                && !r->next) v = r->replacement;
+            else return NULL;
+        }
+        val[i] = v;
+        if (v) {
+            if (v->type == EXPR_INTEGER) ty[i] = CT_INT;
+            else if (v->type == EXPR_REAL) ty[i] = CT_REAL;
+            else if (!ac_global_array(tg[i], &ty[i])) return NULL;
+        } else if (!(lh == SYM_For && for_init_assigns(loop->data.function.args[0], tg[i]))) {
+            return NULL;
+        } else ty[i] = (CompileType)-1;
+    }
+    uint64_t h = expr_hash(loop);
+    if (loop_neg_has(h)) return NULL;
+
+    /* arguments: the targets' current values (w0, w1, ...), then the global
+     * arrays the loop only reads */
+    const char* names[AC_LOOP_MAX_G + AC_MAX_GARR];
+    CompileType types[AC_LOOP_MAX_G + AC_MAX_GARR];
+    CompileValue args[AC_LOOP_MAX_G + AC_MAX_GARR];
+    Expr* specs[AC_LOOP_MAX_G];
+    size_t na = 0;
+    for (size_t i = 0; i < nt; i++) {
+        if (!val[i]) { specs[i] = expr_new_symbol(tg[i]); continue; }
+        char nm[40];
+        snprintf(nm, sizeof nm, "Autocompile`Private`w%zu", na);
+        names[na] = intern_symbol(nm); types[na] = ty[i];
+        args[na].type = ty[i];
+        if (ty[i] == CT_INT) args[na].v.i = (long long)val[i]->data.integer;
+        else if (ty[i] == CT_REAL) args[na].v.r = val[i]->data.real;
+        else args[na].v.a = (Expr*)val[i];          /* borrowed; copied on bind */
+        Expr* sa[2] = { expr_new_symbol(tg[i]), expr_new_symbol(names[na]) };
+        specs[i] = expr_new_function(expr_new_symbol(SYM_Set), sa, 2);
+        na++;
+    }
+    AcGlobals gl;
+    ac_collect_globals(loop, tg, nt, &gl);
+    Expr* lifted = ac_lift_literals(loop, &gl);     /* Scan's rewritten Do, With */
+    if (lifted) loop = lifted;
+    for (size_t g = 0; g < gl.n; g++) {
+        names[na + g] = gl.name[g]; types[na + g] = gl.type[g];
+        args[na + g].type = gl.type[g]; args[na + g].v.a = gl.val[g];
+    }
+    size_t nargs = na + gl.n;
+    Expr* locals = expr_new_function(expr_new_symbol(SYM_List), specs, nt);
+
+    /* Programs: each array target alone; the scalars as one value or a list
+     * (an Integer through N when another is Real; each scalar's own type read
+     * from a one-target compile).  Every program runs the whole loop, which
+     * is deterministic and touches nothing outside it. */
+    CompiledProgram* prog[AC_LOOP_MAX_G + 1];
+    size_t np = 0, nsc = 0;
+    size_t sc[AC_LOOP_MAX_G];
+    CompileType rty[AC_LOOP_MAX_G];
+    bool ok = true;
+    for (size_t i = 0; i < nt && ok; i++) {
+        CompiledProgram* pk = loop_prog(loop, locals, expr_new_symbol(tg[i]), names, types, nargs);
+        if (!pk) { ok = false; break; }
+        rty[i] = compiled_result_type(pk);
+        if (CT_IS_ARRAY(rty[i])) { prog[np++] = pk; continue; }
+        if (!(rty[i] == CT_INT || rty[i] == CT_REAL)) { compiled_free(pk); ok = false; break; }
+        sc[nsc++] = i;
+        compiled_free(pk);
+    }
+    size_t sprog = (size_t)-1;
+    if (ok && nsc) {
+        bool mixed = false;
+        for (size_t k = 0; k < nsc; k++) if (rty[sc[k]] == CT_REAL) mixed = true;
+        Expr* res;
+        if (nsc == 1) res = expr_new_symbol(tg[sc[0]]);
+        else {
+            Expr* ls[AC_LOOP_MAX_G];
+            for (size_t k = 0; k < nsc; k++) {
+                ls[k] = expr_new_symbol(tg[sc[k]]);
+                if (mixed && rty[sc[k]] == CT_INT) {
+                    Expr* n1[1] = { ls[k] };
+                    ls[k] = expr_new_function(expr_new_symbol(SYM_N), n1, 1);
+                }
+            }
+            res = expr_new_function(expr_new_symbol(SYM_List), ls, nsc);
+        }
+        CompiledProgram* pk = loop_prog(loop, locals, res, names, types, nargs);
+        if (!pk) ok = false; else { sprog = np; prog[np++] = pk; }
+    }
+    expr_free(locals);
+    if (!ok) {
+        ac_report_bail(loop);
+        for (size_t k = 0; k < np; k++) compiled_free(prog[k]);
+        ac_globals_release(&gl);
+        loop_neg_add(h);
+        if (lifted) expr_free(lifted);
+        return NULL;
+    }
+    if (lifted) { expr_free(lifted); lifted = NULL; }
+
+    /* run them all; write back only if every one succeeded */
+    Expr* fin[AC_LOOP_MAX_G];
+    for (size_t i = 0; i < nt; i++) fin[i] = NULL;
+    bool good = true;
+    cvm_fpflags_clear();
+    size_t ai = 0;                                    /* array targets, in order */
+    for (size_t k = 0; k < np && good; k++) {
+        CompileValue o;
+        if (!compiled_eval(prog[k], args, &o)) {
+            good = false;
+            Expr* ab = ac_interrupted();
+            if (ab) {
+                for (size_t i = 0; i < nt; i++) if (fin[i]) expr_free(fin[i]);
+                for (size_t q = 0; q < np; q++) compiled_free(prog[q]);
+                ac_globals_release(&gl);
+                return ab;
+            }
+            break;
+        }
+        if (k != sprog) {
+            while (ai < nt && !CT_IS_ARRAY(rty[ai])) ai++;
+            if (ai >= nt || !CT_IS_ARRAY(o.type) || !o.v.a || o.v.a->type != EXPR_NDARRAY) {
+                ac_drop(&o); good = false; break;
+            }
+            /* the global's presentation: a packed List stays one */
+            if (val[ai] && val[ai]->type == EXPR_NDARRAY)
+                o.v.a->data.ndarray.present_as = val[ai]->data.ndarray.present_as;
+            fin[ai++] = o.v.a;
+            continue;
+        }
+        if (nsc == 1) {
+            size_t i = sc[0];
+            if (o.type == CT_INT) fin[i] = expr_new_integer((int64_t)o.v.i);
+            else if (o.type == CT_REAL && isfinite(o.v.r) && !cvm_subnormal(o.v.r)) fin[i] = expr_new_real(o.v.r);
+            else { ac_drop(&o); good = false; }
+            continue;
+        }
+        const Expr* a = (CT_IS_ARRAY(o.type) && o.v.a && o.v.a->type == EXPR_NDARRAY) ? o.v.a : NULL;
+        if (!a || (size_t)a->data.ndarray.dims[0] != nsc) good = false;
+        for (size_t kk = 0; good && kk < nsc; kk++) {
+            size_t i = sc[kk];
+            double dv; long long iv;
+            if (a->data.ndarray.dtype == NDT_INT64) { iv = ((const int64_t*)a->data.ndarray.data)[kk]; dv = (double)iv; }
+            else if (a->data.ndarray.dtype == NDT_FLOAT64) { dv = ((const double*)a->data.ndarray.data)[kk]; iv = (long long)dv; }
+            else { good = false; break; }
+            if (rty[i] == CT_INT) {
+                if (a->data.ndarray.dtype == NDT_FLOAT64
+                    && !(fabs(dv) <= 9007199254740992.0 && dv == (double)(long long)dv)) { good = false; break; }
+                fin[i] = expr_new_integer((int64_t)iv);
+            } else {
+                if (!isfinite(dv) || cvm_subnormal(dv)) { good = false; break; }
+                fin[i] = expr_new_real(dv);
+            }
+        }
+        if (o.v.a && CT_IS_ARRAY(o.type)) expr_free(o.v.a);
+    }
+    for (size_t k = 0; k < np; k++) compiled_free(prog[k]);
+    ac_globals_release(&gl);
+    if (good && cvm_fpflags_raised()) good = false;
+    for (size_t i = 0; i < nt && good; i++) if (!fin[i]) good = false;
+    if (!good) {
+        for (size_t i = 0; i < nt; i++) if (fin[i]) expr_free(fin[i]);
+        return NULL;
+    }
+    for (size_t i = 0; i < nt; i++) {
+        Expr* sa[2] = { expr_new_symbol(tg[i]), fin[i] };
+        Expr* set = expr_new_function(expr_new_symbol(SYM_Set), sa, 2);
+        expr_free(evaluate(set));
+        expr_free(set);
+    }
+    g_closed_stmt_runs++;
+    return expr_new_symbol(SYM_Null);
+}
+
 Expr* autocompile_run_closed_stmt(const Expr* loop) {
     if (!loop || !autocompile_enabled()) return NULL;
     bool empty = false;
-    if (!names_global_llist(loop, &empty, 0)) return NULL;
+    if (!names_global_llist(loop, &empty, 0)) return ac_run_loop_writeback(loop);
     /* A loop is a statement: it lowers to 0 where the interpreter answers Null,
      * which the compiler refuses in result position. Give the program a value
      * of its own and discard it. */
@@ -565,7 +964,137 @@ Expr* autocompile_run_closed_stmt(const Expr* loop) {
     CompileValue o;
     bool ok = compiled_eval(prog, NULL, &o);   /* undo frame: a failure leaves no trace */
     compiled_free(prog);
-    if (!ok) return NULL;
+    if (!ok) return ac_interrupted();          /* NULL unless an interrupt stopped it */
     g_closed_stmt_runs++;
     return expr_new_symbol(SYM_Null);
+}
+
+/* ---- Entry points that never compiled ------------------------------------
+ * Array, MapThread, MapIndexed, Map at level {2}, Apply at level {1} (@@@) and
+ * Scan over machine arrays applied their function through the interpreter per
+ * element -- 1400-7800 ns -- while the same work spelled as a Table compiles.
+ * Each now evaluates exactly that Table (or Do): Array[f, n] IS
+ * Table[f[i], {i, n}] by definition, MapThread[f, {u, v}] over equal-length
+ * vectors is Table[f[u[[i]], v[[i]]], {i, n}], and so on.  Table then decides,
+ * with its own exactness rules, whether to compile -- the literal arrays in
+ * the body are lifted to hidden array arguments (ac_lift_literals) -- and
+ * falls back to the interpreter per element otherwise, so the answer is the
+ * definition's either way.  Only for machine arrays, a function that cannot
+ * hold its arguments, and at least AC_TABLE_MIN elements. */
+#define AC_TABLE_MIN 16
+
+const char* autocompile_iter_name(int k) {
+    char nm[48];
+    snprintf(nm, sizeof nm, "Autocompile`Private`k%d", k);
+    return intern_symbol(nm);
+}
+
+bool autocompile_fn_head_ok(const Expr* f) {
+    if (!f || !autocompile_enabled()) return false;
+    if (f->type == EXPR_SYMBOL) {
+        SymbolDef* d = symtab_lookup(f->data.symbol.name);
+        return !d || !(d->attributes & (ATTR_HOLDFIRST | ATTR_HOLDREST | ATTR_HOLDALL | ATTR_HOLDALLCOMPLETE));
+    }
+    return f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL
+        && f->data.function.head->data.symbol.name == SYM_Function
+        && f->data.function.arg_count <= 2;       /* no attributes */
+}
+
+static bool ac_machine_dt(const Expr* e) {
+    return e && e->type == EXPR_NDARRAY
+        && (e->data.ndarray.dtype == NDT_FLOAT64 || e->data.ndarray.dtype == NDT_INT64
+            || e->data.ndarray.dtype == NDT_COMPLEX64);
+}
+bool autocompile_machine_vector(const Expr* e, size_t* n) {
+    if (!ac_machine_dt(e) || e->data.ndarray.rank != 1 || e->data.ndarray.present_as != NDA_HEAD_LIST) return false;
+    *n = (size_t)e->data.ndarray.dims[0];
+    return true;
+}
+bool autocompile_machine_matrix(const Expr* e, size_t* n1, size_t* n2) {
+    if (!ac_machine_dt(e) || e->data.ndarray.rank != 2 || e->data.ndarray.present_as != NDA_HEAD_LIST) return false;
+    *n1 = (size_t)e->data.ndarray.dims[0]; *n2 = (size_t)e->data.ndarray.dims[1];
+    return true;
+}
+
+Expr* autocompile_eval_table(Expr* body, int nd, const size_t* n, bool as_do) {
+    size_t total = 1;
+    for (int k = 0; k < nd; k++) total *= n[k];
+    if (total < AC_TABLE_MIN || nd < 1 || nd > 3) { expr_free(body); return NULL; }
+    Expr* a[4];
+    a[0] = body;
+    for (int k = 0; k < nd; k++) {
+        Expr* it[3] = { expr_new_symbol(autocompile_iter_name(k + 1)), expr_new_integer(1),
+                        expr_new_integer((int64_t)n[k]) };
+        a[k + 1] = expr_new_function(expr_new_symbol(SYM_List), it, 3);
+    }
+    Expr* t = expr_new_function(expr_new_symbol(as_do ? SYM_Do : SYM_Table), a, (size_t)nd + 1);
+    Expr* r = evaluate(t);
+    expr_free(t);
+    return r;
+}
+
+/* A closed expression (no free variables but globals) compiled under the
+ * exactness rules and run once, its machine value -- a number, or a packed
+ * array -- handed back as the interpreter would hold it; NULL to leave it to
+ * the interpreter.  For NestWhile and vector-state Nest/NestList, which numloop
+ * does not take: NestWhile[f, x, test] with an If or a special function in f
+ * was ~3000 ns a step, Nest over a vector state ~7800.  Shapes that did not
+ * compile are remembered, as the loops' are. */
+Expr* autocompile_eval_closed_exact(const Expr* expr) {
+    if (!expr || !autocompile_enabled()) return NULL;
+    /* Negative-cache key: the head and its function arguments, not the start
+     * value -- Table[NestWhile[f, x, test], {x, ...}] must not try the
+     * compiler again at every element after it failed once. */
+    uint64_t h = 1469598103934665603ULL;
+    if (expr->type == EXPR_FUNCTION) {
+        h ^= expr_hash(expr->data.function.head);
+        for (size_t i = 0; i < expr->data.function.arg_count; i++) {
+            const Expr* a = expr->data.function.args[i];
+            if (a->type == EXPR_REAL || a->type == EXPR_INTEGER || a->type == EXPR_NDARRAY) continue;
+            h = (h ^ expr_hash(a)) * 1099511628211ULL;
+        }
+    } else h = expr_hash(expr);
+    if (loop_neg_has(h)) return NULL;
+    AcGlobals gl;
+    ac_collect_globals(expr, NULL, 0, &gl);
+    Expr* lifted = ac_lift_literals(expr, &gl);
+    unsigned flags = (COMPILE_FOLD_GLOBALS | COMPILE_EXACT_INTS | COMPILE_STRICT_JOIN) & ~COMPILE_WRAP_INT;
+    CompiledProgram* prog = compile_expr_prec(lifted ? lifted : expr, gl.n ? gl.name : NULL,
+                                              gl.n ? gl.type : NULL, gl.n, flags, 0);
+    if (lifted) expr_free(lifted);
+    if (!prog) { ac_report_bail(expr); ac_globals_release(&gl); loop_neg_add(h); return NULL; }
+    CompileValue o, gargs[AC_MAX_GARR];
+    for (size_t g = 0; g < gl.n; g++) { gargs[g].type = gl.type[g]; gargs[g].v.a = gl.val[g]; }
+    cvm_fpflags_clear();
+    bool ok = compiled_eval(prog, gl.n ? gargs : NULL, &o);
+    compiled_free(prog);
+    ac_globals_release(&gl);
+    if (!ok) return NULL;
+    Expr* out = NULL;
+    switch (o.type) {
+        case CT_INT:  out = expr_new_integer((int64_t)o.v.i); break;
+        case CT_REAL: if (isfinite(o.v.r) && !cvm_subnormal(o.v.r)) out = expr_new_real(o.v.r); break;
+        case CT_COMPLEX:
+            if (isfinite(creal(o.v.z)) && isfinite(cimag(o.v.z)))
+                out = cimag(o.v.z) == 0.0 ? expr_new_real(creal(o.v.z))
+                    : make_complex(expr_new_real(creal(o.v.z)), expr_new_real(cimag(o.v.z)));
+            break;
+        default:
+            if (CT_IS_ARRAY(o.type) && o.v.a && o.v.a->type == EXPR_NDARRAY
+                && o.v.a->data.ndarray.dtype != NDT_BOOL) {
+                o.v.a->data.ndarray.present_as = NDA_HEAD_LIST;
+                out = o.v.a;
+                o.v.a = NULL;
+            }
+            ac_drop(&o);
+            break;
+    }
+    if (out && cvm_fpflags_raised()) { expr_free(out); out = NULL; }
+    return out;
+}
+
+/* autocompiled_eval_real for an isosurface field sample (compiled_eval_real_sample). */
+bool autocompiled_eval_real_sample(const AutoCompiled* ac, const double* xs, double* out) {
+    if (ac->real_result) return compiled_eval_real_sample(ac->prog, xs, out);
+    return autocompiled_eval_real(ac, xs, out);
 }

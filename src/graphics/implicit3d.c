@@ -101,7 +101,9 @@ static double iso_eval(Expr* body) {
 
 static double iso_sample(const IsoGrid* g, const double x[3]) {
     double v;
-    if (g->ac && autocompiled_eval_real(g->ac, x, &v) && !isnan(v)) return v;
+    /* a field value: Max[-x, Log[x]] at x = 0 is the limit -0., which puts
+     * the surface where the region ends (compiled_eval_real_sample) */
+    if (g->ac && autocompiled_eval_real_sample(g->ac, x, &v) && !isnan(v)) return v;
     for (int i = 0; i < 3; i++) {
         Expr* value = expr_new_real(x[i]);
         iter_bind(g->var[i], value);

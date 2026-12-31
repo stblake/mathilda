@@ -188,4 +188,20 @@ void autocompiled_free(AutoCompiled* ac);
  * (so the caller interpreted it).  Plain globals: diagnostic only. */
 void autocompile_prec_stats(long* compile_bails, long* eval_declines);
 
+/* Entry points evaluated as their Table/Do definition (autocompile.c). */
+const char* autocompile_iter_name(int k);            /* fresh iterator k = 1, 2, 3 */
+bool autocompile_fn_head_ok(const Expr* f);          /* a head that does not hold */
+bool autocompile_machine_vector(const Expr* e, size_t* n);
+bool autocompile_machine_matrix(const Expr* e, size_t* n1, size_t* n2);
+/* Table[body, {k1, n1}, ...] (Do when as_do), evaluated; takes body; NULL
+ * when there are too few elements to bother. */
+Expr* autocompile_eval_table(Expr* body, int nd, const size_t* n, bool as_do);
+
+/* A closed expression compiled under the exactness rules and run once; its
+ * machine value (number or packed array), or NULL for the interpreter. */
+Expr* autocompile_eval_closed_exact(const Expr* expr);
+
+/* autocompiled_eval_real for a field sample: an absorbed infinity is kept. */
+bool autocompiled_eval_real_sample(const AutoCompiled* ac, const double* xs, double* out);
+
 #endif /* MATHILDA_AUTOCOMPILE_H */

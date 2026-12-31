@@ -1101,8 +1101,26 @@ int64_t ll_descend_expr(Expr* x, int64_t level, int64_t min_l, int64_t max_l,
     return ll_descend(x, level, min_l, max_l, heads, pattern, first_only);
 }
 
+Expr* funcprog_count_pred(const Expr* test, const Expr* v);   /* funcprog.c */
+
 Expr* builtin_count(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    /* Count[v, _?test] over machine Reals (packed: Count is on pack.c's
+     * AWARE list): the compiled predicate on the buffer.  Before the
+     * materialisation below, which every other form still takes. */
+    if (res->data.function.arg_count == 2) {
+        const Expr* pattern = res->data.function.args[1];
+        if (pattern->type == EXPR_FUNCTION && pattern->data.function.head->type == EXPR_SYMBOL
+            && pattern->data.function.head->data.symbol.name == SYM_PatternTest
+            && pattern->data.function.arg_count == 2
+            && pattern->data.function.args[0]->type == EXPR_FUNCTION
+            && pattern->data.function.args[0]->data.function.head->type == EXPR_SYMBOL
+            && pattern->data.function.args[0]->data.function.head->data.symbol.name == SYM_Blank
+            && pattern->data.function.args[0]->data.function.arg_count == 0) {
+            Expr* fast = funcprog_count_pred(pattern->data.function.args[1], res->data.function.args[0]);
+            if (fast) return fast;
+        }
+    }
     /* A visible NDArray is an atom to the matcher; materialise it first.
      * See patterns_delist_visible. */
     { Expr* nd_ = patterns_delist_visible(res); if (nd_) return nd_; }

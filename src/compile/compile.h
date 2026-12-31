@@ -366,6 +366,9 @@ bool compiled_eval(const CompiledProgram* p, const CompileValue* args, CompileVa
  * args/out are plain doubles, no boxing.  Returns false if the signature is not
  * all-Real or the result is non-finite. */
 bool compiled_eval_real(const CompiledProgram* p, const double* args, double* out);
+/* compiled_eval_real for a field SAMPLE: an infinity absorbed along the way
+ * is kept (the limit), a NaN still declines. */
+bool compiled_eval_real_sample(const CompiledProgram* p, const double* args, double* out);
 
 /* Evaluate `nprogs` all-Real programs that share the SAME argument layout
  * (compiled with identical arg_names/arg_types), writing out[i].  The shared

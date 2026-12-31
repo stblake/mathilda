@@ -863,6 +863,16 @@ static void test_user_function_inlining(void) {
     ac_int_same("Map[If[# > 1, #, 0.] &, Developer`ToPackedArray[Range[0., 2., 0.25]]]");
     ac_int_same("Quiet[Map[acFr, Developer`ToPackedArray[Range[0., 2., 0.25]]]]");
     ac_int_same("Quiet[Map[If[# > 1, #, 0] &, Developer`ToPackedArray[Range[0., 2., 0.25]]]]");
+    /* the definition's free symbols are the global ones, not a caller's
+     * Module/With local of the same name (the compiler scopes by name) */
+    e = parse_expression("acA = 1.; acFa[x_] := x + acA; acGa = Function[x, x + acA];");
+    expr_free(evaluate(e)); expr_free(e);
+    ac_int_same("Table[Module[{acA = 5.}, acFa[x]], {x, 0., 1., 0.25}]");
+    ac_int_same("Table[With[{acA = 5.}, acFa[x]], {x, 0., 1., 0.25}]");
+    ac_int_same("Table[Block[{acA = 5.}, acFa[x]], {x, 0., 1., 0.25}]");
+    ac_int_same("Table[Module[{acA = 5.}, acGa[x]], {x, 0., 1., 0.25}]");
+    e = parse_expression("Clear[acA, acFa, acGa]");
+    expr_free(evaluate(e)); expr_free(e);
     e = parse_expression("Clear[acF, acSq, acFq, acFr, acG, acH, acTwo, acRec, acCap, acList, acAttr]");
     expr_free(evaluate(e)); expr_free(e);
 }
@@ -892,6 +902,79 @@ static void test_exact_quotient_rounded_at_once(void) {
     ac_int_same("With[{m = 1000}, Table[Sin[1. i/m], {i, 1, m}]]");
 }
 
+/* A top-level Do/For/While that numloop cannot lower is compiled whole, the
+ * globals it assigns written back only after a clean run (autocompile.c,
+ * ac_run_loop_writeback): If/Mod/Min/Gamma bodies ran at 2900-6750 ns an
+ * iteration.  Every answer -- values, heads, globals afterwards -- is the
+ * interpreter's; a run that declines leaves the globals untouched. */
+static void test_loop_writeback(void) {
+    long before = autocompile_closed_stmt_runs();
+    ac_int_same("(acLs = 0.; Do[If[Mod[i, 3] == 0, acLs += Sin[i 0.001], acLs -= 0.5], {i, 1000}]; acLs)");
+    ASSERT_MSG(autocompile_closed_stmt_runs() > before, "the If loop did not run compiled");
+    ac_int_same("(acLs = 0.; Do[acLs += Gamma[1. + Mod[i, 5]], {i, 200}]; acLs)");
+    ac_int_same("(acLs = 0; Do[acLs += Mod[i^2, 7], {i, 500}]; {acLs, Head[acLs]})");
+    ac_int_same("(acLs = 0.; Do[acLs = Min[acLs + 0.1, 5.], {i, 300}]; acLs)");
+    ac_int_same("(acLs = 0.; acLk = 0; For[acLk = 1, acLk <= 1000, acLk++, If[EvenQ[acLk], acLs += 1./acLk]]; "
+                "{acLs, acLk, Head[acLk]})");
+    ac_int_same("(acLs = 0.; acLm = 0; While[acLm < 1000, acLm++; acLs += If[acLm > 5, 1., 2.]]; {acLs, acLm})");
+    ac_int_same("(Clear[acLj]; acLs = 0.; For[acLj = 1, acLj <= 100, acLj++, acLs += Mod[acLj, 3] 0.5]; {acLs, acLj})");
+    /* declines: the interpreter's exact answers */
+    ac_int_same("(acLp = 1; Do[acLp *= 3, {i, 100}]; acLp)");                  /* bignum */
+    ac_int_same("(acLq = 0; Do[acLq += 1/i, {i, 20}]; acLq)");                 /* Rational */
+    ac_int_same("(acLz = 0; Do[acLz += Sin[1. i], {i, 50}]; {acLz, Head[acLz]})");  /* type change */
+    ac_int_same("(acLs = 0; For[acLk = 5, acLk < 3, acLk++, acLs += 0.5]; {acLs, Head[acLs], acLk})");
+    ac_int_same("(acLs = 0.; Do[If[i > 50, Break[]]; acLs += 1.5, {i, 100}]; acLs)");
+    ac_int_same("(acLs = 0.; Do[acLs += acUndefinedF[i], {i, 100}]; acLs)");
+    ac_int_same("(acLs = 0.; Do[acLs += Sqrt[i - 50.], {i, 100}]; acLs)");     /* complex mid-way */
+    /* Part-assigned global arrays: a copy is written back, packed as before */
+    ac_int_same("(acLa = ConstantArray[0., {30, 30}]; Do[acLa[[i, j]] = i + 0.5 j, {i, 30}, {j, 30}]; "
+                "{acLa, Developer`PackedArrayQ[acLa]})");
+    ac_int_same("(acLv = ConstantArray[0., 500]; Do[acLv[[i]] += Sin[i 0.001], {i, 500}]; "
+                "{acLv, Developer`PackedArrayQ[acLv]})");
+    ac_int_same("(acLv = Range[40]; Do[acLv[[i]] = acLv[[i]]^2 + Mod[i, 3], {i, 40}]; {acLv, Head[acLv[[1]]]})");
+    ac_int_same("(SeedRandom[5]; acLm = RandomReal[1, {40, 40}]; acLs = 0.; Do[acLs += acLm[[i, j]], {i, 40}, {j, 40}]; acLs)");
+    ac_int_same("(acLv = Range[20.]; acLw = acLv; Do[acLv[[i]] = acLv[[i]] + 1., {i, 20}]; {acLv, acLw})");  /* alias */
+    ac_int_same("(acLv = Range[20.]; acLs = 0; Do[acLv[[i]] = 2. i; acLs += i, {i, 20}]; {acLv, acLs, Head[acLs]})");
+    ac_int_same("(acLv = Range[20.]; Do[acLtmp = acLv[[i]]; acLv[[i]] = acLv[[21 - i]]; acLv[[21 - i]] = acLtmp, {i, 10}]; "
+                "{acLv, acLtmp})");
+    ac_int_same("(acLv = Range[20.]; Quiet[Do[acLv[[i]] = 1., {i, 25}]]; acLv)");   /* out of range */
+    ac_int_same("(acLv = Range[20.]; Do[acLv[[i]] = 1, {i, 20}]; acLv)");            /* Integer into Real */
+    {
+        Expr* e = parse_expression("Clear[acLs, acLk, acLm, acLj, acLp, acLq, acLz, acLa, acLv, acLw, acLtmp]");
+        expr_free(evaluate(e)); expr_free(e);
+    }
+}
+
+/* Entry points that never compiled, now evaluated as their Table / Do
+ * definition or through the Compile engine (autocompile.c, funcprog.c,
+ * patterns.c): Array, MapThread, MapIndexed, Map at {2}, @@@, Scan, Count with
+ * a test, NestWhile and vector-state Nest.  Each answer is the interpreter's. */
+static void test_entry_points_compile(void) {
+    Expr* e = parse_expression("SeedRandom[9]; acEv = RandomReal[1, 200]; acEu = RandomReal[1, 200]; "
+                               "acEm = RandomReal[1, {20, 20}]; acEm2 = RandomReal[1, {100, 2}];");
+    expr_free(evaluate(e)); expr_free(e);
+    ac_int_same("Array[Sin[0.01 #]^2 &, 200]");
+    ac_int_same("Array[#1 + 0.5 #2 &, {20, 30}]");
+    ac_int_same("Array[#1 #2 &, {5, 6}]");
+    ac_int_same("Array[f, 20]");
+    ac_int_same("MapThread[#1 #2 + Sin[#1] &, {acEv, acEu}]");
+    ac_int_same("MapThread[f, {acEv, acEu}][[1]]");
+    ac_int_same("MapIndexed[#1 #2[[1]] &, acEv]");
+    ac_int_same("Map[Sin[#]^2 &, acEm, {2}]");
+    ac_int_same("(#1 + 2 #2 &) @@@ acEm2");
+    ac_int_same("(acEs = 0.; Scan[(acEs += #^2) &, acEv]; acEs)");
+    ac_int_same("Count[acEv, _?(# > .5 &)]");
+    ac_int_same("Count[Developer`ToPackedArray[{1., 2., 3., 2.}], 2.]");
+    ac_int_same("Count[Developer`ToPackedArray[{1., 2., 3., 2.}], x_ /; x > 1]");
+    ac_int_same("NestWhile[If[# > 1.*^-3, #/1.01, #] &, 10., # > 1.*^-3 &]");
+    ac_int_same("NestWhile[#/2 &, 100, # > 1 &]");
+    ac_int_same("Nest[{#[[2]], #[[1]] + 0.5 #[[2]] Sin[#[[1]]]} &, {0.1, 0.2}, 200]");
+    ac_int_same("Nest[{#[[1]] + #[[2]], #[[1]] - 0.5 #[[2]], 0.3 #[[3]]} &, {1., 2., 3.}, 50]");
+    ac_int_same("Nest[If[# > 0.5, #/2.001, #] &, 10., 100]");
+    e = parse_expression("Clear[acEv, acEu, acEm, acEm2, acEs]");
+    expr_free(evaluate(e)); expr_free(e);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -904,6 +987,8 @@ int main(void) {
     TEST(test_global_array_reads);
     TEST(test_user_function_inlining);
     TEST(test_exact_quotient_rounded_at_once);
+    TEST(test_loop_writeback);
+    TEST(test_entry_points_compile);
     TEST(test_nonfinite_and_product_order_parity);
     TEST(test_table_real_parity);
     TEST(test_table_result_type_preserved);

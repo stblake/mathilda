@@ -3,6 +3,7 @@
 
 #include "compiled_function.h"
 #include "compile_underflow.h"   /* E9: underflow -> interpreter */
+#include "../core.h"              /* tc_deadline_passed: an interrupted run keeps its list edits */
 #include "ndreduce.h"          /* ndred_result_degenerate */
 #include "ndarray.h"
 #include "compile.h"
@@ -1066,7 +1067,7 @@ Expr* compiled_function_apply(const CompiledFunction* cf, Expr* const* args, siz
                     cv_ok = false;
                 }
             }
-            if (llu && !cv_ok) ll_undo_rollback();
+            if (llu && !cv_ok) { if (tc_deadline_passed()) ll_undo_commit(); else ll_undo_rollback(); }
             if (cv_ok) {
                 Expr* r = cf_unbox(&out);
                 if (llu) { if (r) ll_undo_commit(); else ll_undo_rollback(); }

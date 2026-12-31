@@ -794,6 +794,27 @@ static Expr* do_core(Expr* res, bool nested) {
     Expr* expr = res->data.function.args[0];   /* body, held */
     Expr* spec = res->data.function.args[1];   /* iterator spec, held */
 
+    /* Do[body, {k, list}]: try the compiled loop BEFORE parsing the spec, which
+     * boxes every element of a packed list for the interpreter's walk -- most
+     * of the cost once the body itself is compiled.  A loop that does not
+     * compile has had no effect, and the parse below proceeds as before. */
+    if (spec->type == EXPR_FUNCTION && spec->data.function.head->type == EXPR_SYMBOL
+        && spec->data.function.head->data.symbol.name == SYM_List
+        && spec->data.function.arg_count == 2
+        && spec->data.function.args[0]->type == EXPR_SYMBOL
+        && spec->data.function.args[1]->type == EXPR_SYMBOL) {
+        /* only when the symbol holds a list (not a count: {k, n}) */
+        Rule* ov = symtab_get_own_values(spec->data.function.args[1]->data.symbol.name);
+        if (ov && !ov->next && ov->replacement
+            && (ov->replacement->type == EXPR_NDARRAY
+                || (ov->replacement->type == EXPR_FUNCTION
+                    && ov->replacement->data.function.head->type == EXPR_SYMBOL
+                    && ov->replacement->data.function.head->data.symbol.name == SYM_List))) {
+            Expr* fast = autocompile_run_closed_stmt(res);
+            if (fast) return fast;
+        }
+    }
+
     /* ---- Parse the iterator spec (shared helper) ---- */
     IterSpec s;
     if (!iter_spec_parse_lattice(spec, &s)) return NULL;
@@ -850,8 +871,10 @@ static Expr* do_core(Expr* res, bool nested) {
                                       di_e ? di_e->data.integer : 1);
         if (fast) { iter_spec_free(&s); return fast; }
     }
-    /* A body that works on a global LinkedList: the whole loop compiled. */
-    if (!is_list_iter && !is_inf) {
+    /* The whole loop compiled: a body that works on a global LinkedList, or one
+     * that assigns machine-number globals (autocompile.c) -- over an integer,
+     * a machine-real or a list iterator. */
+    if (!is_inf) {
         Expr* fast = autocompile_run_closed_stmt(res);
         if (fast) { iter_spec_free(&s); return fast; }
     }

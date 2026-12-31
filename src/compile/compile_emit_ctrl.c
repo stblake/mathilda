@@ -9,7 +9,130 @@
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include <string.h>
+#include <math.h>
 #include <stdlib.h>
+
+/* Do[body, {x, lo, hi, di}] over machine reals, and Do[body, {x, list}] over a
+ * rank-1 array: neither lowered, so the whole body went to the interpreter
+ * (~3000-5000 ns an iteration).  The real form runs exactly the interpreter's
+ * iteration (iter.h): count = Floor[(hi - lo)/di + tol] + 1 with
+ * tol = Min[1e-14 (|lo| + |hi| + |di|)/|di|, 1/2], element k = lo + k di, the
+ * last clamped to hi -- each operation in the C code's order, so the same bits;
+ * a zero step, a NaN or a count past an int64 fails to the interpreter; the
+ * step's sign, read once, picks the clamp.  The list form loads list[[k]].  Returns 0 when neither form applies. */
+static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
+    const Expr* sp = A[1];
+    if (sp->type != EXPR_FUNCTION || sp->data.function.head->type != EXPR_SYMBOL
+        || sp->data.function.head->data.symbol.name != SYM_List) return 0;
+    size_t len = sp->data.function.arg_count;
+    Expr* const* a = sp->data.function.args;
+    if (len < 2 || len > 4 || a[0]->type != EXPR_SYMBOL || c->nscope >= CTX_MAX_SCOPE) return 0;
+    const char* var = a[0]->data.symbol.name;
+    Slot z; memset(&z, 0, sizeof z);
+    int saved_top = c->temp_top;
+
+    if (len == 2) {                                   /* {x, list} */
+        CompileType lt;
+        if (!infer_type(c, a[1], &lt) || !CT_IS_ARRAY(lt) || CT_RANK(lt) != 1) return 0;
+        CompileType el = CT_ELEM(lt);
+        if (!(el == CT_REAL || el == CT_INT || el == CT_COMPLEX)) return 0;
+        Val av; if (!emit(c, a[1], &av)) return -1;
+        int rn = alloc_temp(c), rk = alloc_temp(c), rc = alloc_temp(c), rx = alloc_temp(c);
+        ins(c, OP_A_SIZE, (uint32_t)rn, (uint32_t)av.reg, 0, z);
+        Slot k0; memset(&k0, 0, sizeof k0);
+        ins(c, OP_CONST, (uint32_t)rk, 0, 0, k0);
+        ins(c, OP_LT_I, (uint32_t)rc, (uint32_t)rk, (uint32_t)rn, z);
+        size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)rc, 0, z);
+        size_t Lb = c->n;
+        ins(c, a_load_op(el), (uint32_t)rx, (uint32_t)av.reg, (uint32_t)rk, z);
+        c->scope[c->nscope].name = var; c->scope[c->nscope].reg = rx;
+        c->scope[c->nscope].type = el; c->scope[c->nscope].built = false; c->nscope++;
+        Val bod; bool ok = emit(c, A[0], &bod);
+        c->nscope--;
+        if (!ok) return -1;
+        free_if_tmp(c, bod);
+        Slot one; memset(&one, 0, sizeof one); one.i = 1;
+        ins(c, OP_LOOP, (uint32_t)rk, (uint32_t)rn, (uint32_t)Lb, one);
+        if (c->ok) c->code[jz].b = (uint32_t)c->n;
+        c->temp_top = saved_top;
+        free_if_tmp(c, av);
+    } else {                                          /* {x, lo, hi[, di]} */
+        CompileType tl, th, td = CT_INT;
+        if (!infer_type(c, a[1], &tl) || !infer_type(c, a[2], &th)) return 0;
+        if (len == 4 && !infer_type(c, a[3], &td)) return 0;
+        if (!((tl == CT_REAL || tl == CT_INT) && (th == CT_REAL || th == CT_INT)
+              && (td == CT_REAL || td == CT_INT))) return 0;
+        bool real = tl == CT_REAL || th == CT_REAL || td == CT_REAL;
+        if (!real) return 0;                          /* the integer Do below */
+        int rlo = alloc_temp(c), rhi = alloc_temp(c), rcnt = alloc_temp(c), rk = alloc_temp(c);
+        int rc = alloc_temp(c), rx = alloc_temp(c), t1 = alloc_temp(c), t2 = alloc_temp(c);
+        int rdi = alloc_temp(c), rad = alloc_temp(c), rpos = alloc_temp(c);
+        Val lo, hi;
+        if (!emit(c, a[1], &lo)) return -1;
+        coerce(c, &lo, CT_REAL);
+        ins(c, OP_MOVE, (uint32_t)rlo, (uint32_t)lo.reg, 0, z); free_if_tmp(c, lo);
+        if (!emit(c, a[2], &hi)) return -1;
+        coerce(c, &hi, CT_REAL);
+        ins(c, OP_MOVE, (uint32_t)rhi, (uint32_t)hi.reg, 0, z); free_if_tmp(c, hi);
+        if (!c->ok) return -1;
+        Slot k; memset(&k, 0, sizeof k);
+        if (len == 4) {
+            Val dv; if (!emit(c, a[3], &dv)) return -1;
+            coerce(c, &dv, CT_REAL);
+            ins(c, OP_MOVE, (uint32_t)rdi, (uint32_t)dv.reg, 0, z); free_if_tmp(c, dv);
+            if (!c->ok) return -1;
+        } else { k.r = 1.0; ins(c, OP_CONST, (uint32_t)rdi, 0, 0, k); }
+        ins(c, OP_ABS_R, (uint32_t)rad, (uint32_t)rdi, 0, z);
+        k.r = 0.0; ins(c, OP_GT_RK, (uint32_t)rpos, (uint32_t)rdi, 0, k);
+        /* q = (hi - lo)/di */
+        ins(c, OP_SUB_R, (uint32_t)t1, (uint32_t)rhi, (uint32_t)rlo, z);
+        ins(c, OP_DIV_R, (uint32_t)t1, (uint32_t)t1, (uint32_t)rdi, z);
+        /* tol = Min[1e-14 ((|lo| + |hi|) + |di|) / |di|, 0.5] */
+        ins(c, OP_ABS_R, (uint32_t)t2, (uint32_t)rlo, 0, z);
+        ins(c, OP_ABS_R, (uint32_t)rx, (uint32_t)rhi, 0, z);
+        ins(c, OP_ADD_R, (uint32_t)t2, (uint32_t)t2, (uint32_t)rx, z);
+        ins(c, OP_ADD_R, (uint32_t)t2, (uint32_t)t2, (uint32_t)rad, z);
+        k.r = 1e-14;    ins(c, OP_MUL_RK, (uint32_t)t2, (uint32_t)t2, 0, k);
+        ins(c, OP_DIV_R, (uint32_t)t2, (uint32_t)t2, (uint32_t)rad, z);
+        k.r = 0.5;      ins(c, OP_CONST, (uint32_t)rx, 0, 0, k);
+        ins(c, OP_MIN_R, (uint32_t)t2, (uint32_t)t2, (uint32_t)rx, z);
+        /* count = Max[Floor[q + tol] + 1, 0] (FLOOR_R fails past an int64) */
+        ins(c, OP_ADD_R, (uint32_t)t1, (uint32_t)t1, (uint32_t)t2, z);
+        ins(c, OP_FLOOR_R, (uint32_t)rcnt, (uint32_t)t1, 0, z);
+        memset(&k, 0, sizeof k); k.i = 1;
+        ins(c, OP_ADD_IK, (uint32_t)rcnt, (uint32_t)rcnt, 0, k);
+        memset(&k, 0, sizeof k);
+        ins(c, OP_CONST, (uint32_t)rk, 0, 0, k);
+        ins(c, OP_MAX_I, (uint32_t)rcnt, (uint32_t)rcnt, (uint32_t)rk, z);
+        ins(c, OP_LT_I, (uint32_t)rc, (uint32_t)rk, (uint32_t)rcnt, z);
+        size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)rc, 0, z);
+        size_t Lb = c->n;
+        /* x = lo + k di, clamped to hi as iter_real_at (the side by di's sign) */
+        ins(c, OP_I2R, (uint32_t)rx, (uint32_t)rk, 0, z);
+        ins(c, OP_MUL_R, (uint32_t)rx, (uint32_t)rx, (uint32_t)rdi, z);
+        ins(c, OP_ADD_R, (uint32_t)rx, (uint32_t)rlo, (uint32_t)rx, z);
+        size_t jneg = c->n; ins(c, OP_JZ, 0, (uint32_t)rpos, 0, z);
+        ins(c, OP_MIN_R, (uint32_t)rx, (uint32_t)rhi, (uint32_t)rx, z);
+        size_t jend = c->n; ins(c, OP_JMP, 0, 0, 0, z);
+        if (c->ok) c->code[jneg].b = (uint32_t)c->n;
+        ins(c, OP_MAX_R, (uint32_t)rx, (uint32_t)rhi, (uint32_t)rx, z);
+        if (c->ok) c->code[jend].b = (uint32_t)c->n;
+        c->scope[c->nscope].name = var; c->scope[c->nscope].reg = rx;
+        c->scope[c->nscope].type = CT_REAL; c->scope[c->nscope].built = false; c->nscope++;
+        Val bod; bool ok = emit(c, A[0], &bod);
+        c->nscope--;
+        if (!ok) return -1;
+        free_if_tmp(c, bod);
+        Slot one; memset(&one, 0, sizeof one); one.i = 1;
+        ins(c, OP_LOOP, (uint32_t)rk, (uint32_t)rcnt, (uint32_t)Lb, one);
+        if (c->ok) c->code[jz].b = (uint32_t)c->n;
+        c->temp_top = saved_top;
+    }
+    int r0 = alloc_temp(c); Slot s0; memset(&s0, 0, sizeof s0);
+    ins(c, OP_CONST, (uint32_t)r0, 0, 0, s0);
+    out->reg = r0; out->tmp = true; out->type = CT_INT; out->built = false;
+    return c->ok ? 1 : -1;
+}
 
 /* Widen a branch value to the join type -- or, under COMPILE_STRICT_JOIN, bail
  * when the two differ (see compile.h). */
@@ -375,7 +498,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
     /* With[{v=init,...}, body] / Module[{v or v=init,...}, body]: numeric locals
      * as mutable registers.  The body result is relocated onto the first local's
      * register so the locals free cleanly (LIFO). */
-    if ((strcmp(h, "With") == 0 || strcmp(h, "Module") == 0) && na == 2
+    if ((strcmp(h, "With") == 0 || (strcmp(h, "Module") == 0 || strcmp(h, "Block") == 0)) && na == 2
         && !c->ll_module_inner) {
         /* A LinkedList[] local's element type is a guess until a push shows
          * it; a push of another type names the type it wants, and the body is
@@ -391,7 +514,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             emit_rollback(c, mk);
         }
     }
-    if ((strcmp(h, "With") == 0 || strcmp(h, "Module") == 0) && na == 2) {
+    if ((strcmp(h, "With") == 0 || (strcmp(h, "Module") == 0 || strcmp(h, "Block") == 0)) && na == 2) {
         c->ll_module_inner = false;   /* nested Modules run their own retry */
         const Expr* L = A[0];
         if (L->type != EXPR_FUNCTION || L->data.function.head->type != EXPR_SYMBOL
@@ -407,7 +530,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
          * the end correct whatever mix of kinds the locals are. */
         int arr_entry = c->arr_top, arr_regs[16], narr = 0;
         CompileType utypes[64];
-        bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && strcmp(h, "Module") == 0;
+        bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && (strcmp(h, "Module") == 0 || strcmp(h, "Block") == 0);
         if (infer_locals && (nl > 64 || !module_uninit_local_types(c, L, A[1], utypes))) {
             c->ok = false; return -1;
         }
@@ -417,7 +540,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
          * EvenQ/Mod/Quotient on it refused and the WHOLE body ran in the
          * interpreter (review P1.3, Collatz ~3000x).  infer_type below makes
          * the same choice (module_local_types_opportunistic). */
-        if (!infer_locals && strcmp(h, "Module") == 0 && nl <= 64 &&
+        if (!infer_locals && (strcmp(h, "Module") == 0 || strcmp(h, "Block") == 0) && nl <= 64 &&
             module_local_types_opportunistic(c, L, A[1], utypes))
             infer_locals = true;
         for (size_t i = 0; i < nl; i++) {
@@ -794,6 +917,10 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (!r && expr_subtree_of(outer, c->bail_node)) c->bail_node = e;
         expr_free(outer);
         return r;
+    }
+    if (strcmp(h, "Do") == 0 && na == 2) {
+        int rr = emit_do_real_or_list(c, A, out);
+        if (rr != 0) return rr;
     }
     if (strcmp(h, "Do") == 0 && na == 2) {
         LoopSpec s;

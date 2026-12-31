@@ -36,6 +36,8 @@
 #include "symtab.h"
 #include "attr.h"
 #include "compile/autocompile.h"   /* Outer: compiled cells */
+#include "purefunc.h"             /* pure_function_beta: Nest over a vector state */
+#include "sym_intern.h"
 
 typedef struct {
     int64_t min;
@@ -361,8 +363,52 @@ static Expr* apply_at_level(Expr* f, Expr* expr, int64_t current_level, LevelSpe
     return result;
 }
 
+/* ---- Entry points evaluated as their Table / Do definition --------------
+ * (autocompile.c, "Entry points that never compiled"): MapThread, MapIndexed,
+ * Map at level {2}, Apply at level {1} and Scan over machine packed arrays
+ * evaluate the Table (Do) that is their definition, which compiles. */
+static bool level_is_exactly(const Expr* ls, int64_t k) {
+    return ls && head_is(ls, SYM_List) && ls->data.function.arg_count == 1
+        && ls->data.function.args[0]->type == EXPR_INTEGER && ls->data.function.args[0]->data.integer == k;
+}
+/* arr[[k1]] or arr[[k1, k2]] (fresh iterators), or arr[[k1, c]] for c > 0 */
+static Expr* ac_part(const Expr* arr, int nsub, int64_t col) {
+    Expr* a[3];
+    a[0] = expr_copy((Expr*)arr);
+    a[1] = expr_new_symbol(autocompile_iter_name(1));
+    size_t n = 2;
+    if (nsub == 2) a[n++] = col > 0 ? expr_new_integer(col) : expr_new_symbol(autocompile_iter_name(2));
+    return expr_new_function(expr_new_symbol(SYM_Part), a, n);
+}
+static Expr* ac_apply(const Expr* f, Expr** args, size_t n) {
+    return expr_new_function(expr_copy((Expr*)f), args, n);
+}
+
 Expr* builtin_apply(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+    {
+        /* before the delist below, which unpacks a packed argument */
+        Expr* f = res->data.function.args[0];
+        Expr* expr = res->data.function.args[1];
+        Expr* ls = (res->data.function.arg_count >= 3) ? res->data.function.args[2] : NULL;
+    /* f @@@ m over a machine matrix: Table[f[m[[k, 1]], ..., m[[k, c]]], {k, n}].
+     * Apply is not packed-aware, so the evaluator hands it the rows unpacked:
+     * a private packed copy carries them into the Table's body. */
+    if (res->data.function.arg_count == 3 && level_is_exactly(ls, 1) && autocompile_fn_head_ok(f)
+        && head_is(expr, SYM_List) && expr->data.function.arg_count >= 16) {
+        Expr* pk = pack_force(expr_copy(expr), false, NDT_FLOAT64);
+        if (pk && pk->type == EXPR_NDARRAY) pk->data.ndarray.present_as = NDA_HEAD_LIST;
+        size_t n1, n2;
+        if (pk && autocompile_machine_matrix(pk, &n1, &n2) && n2 >= 1 && n2 <= 8) {
+            Expr* a[8];
+            for (size_t c = 0; c < n2; c++) a[c] = ac_part(pk, 2, (int64_t)c + 1);
+            Expr* r = autocompile_eval_table(ac_apply(f, a, n2), 1, &n1, false);
+            expr_free(pk);
+            if (r) return r;
+        } else if (pk) expr_free(pk);
+    }
+
+    }
     /* A visible NDArray is an atom here; see ndarray_visible_delist_retry. */
     { Expr* nd_ = ndarray_visible_delist_retry(res, 1, false); if (nd_) return nd_; }
     
@@ -653,6 +699,16 @@ Expr* builtin_map(Expr* res) {
     Expr* ls = (res->data.function.arg_count >= 3) ? res->data.function.args[2] : NULL;
     if (is_rule2(ls) || options_is_option_arg(ls)) ls = NULL;            /* option in the level-spec slot */
 
+    /* Map[f, m, {2}] over a machine matrix: Table[f[m[[k1, k2]]], {k1, n1}, {k2, n2}]. */
+    if (res->data.function.arg_count == 3 && level_is_exactly(ls, 2) && autocompile_fn_head_ok(f)) {
+        size_t nn[2];
+        if (autocompile_machine_matrix(expr, &nn[0], &nn[1])) {
+            Expr* a[1] = { ac_part(expr, 2, 0) };
+            Expr* r = autocompile_eval_table(ac_apply(f, a, 1), 2, nn, false);
+            if (r) return r;
+        }
+    }
+
     LevelSpec spec;
     if (!parse_level_spec_strict(ls, &spec)) {
         mth_level_spec_message(SYM_Map, ls);
@@ -927,6 +983,17 @@ Expr* builtin_mapindexed(Expr* res) {
     Expr* f    = res->data.function.args[0];
     Expr* expr = res->data.function.args[1];
 
+    /* MapIndexed[f, v] over a machine vector: Table[f[v[[k]], {k}], {k, n}]. */
+    if (argc == 2 && autocompile_fn_head_ok(f)) {
+        size_t n;
+        if (autocompile_machine_vector(expr, &n)) {
+            Expr* idx[1] = { expr_new_symbol(autocompile_iter_name(1)) };
+            Expr* a[2] = { ac_part(expr, 1, 0), expr_new_function(expr_new_symbol(SYM_List), idx, 1) };
+            Expr* r = autocompile_eval_table(ac_apply(f, a, 2), 1, &n, false);
+            if (r) return r;
+        }
+    }
+
     Expr* ls = (argc >= 3) ? res->data.function.args[2] : NULL;
     if (is_rule2(ls) || options_is_option_arg(ls)) ls = NULL;            /* option in the level-spec slot */
     size_t opt_start = ls ? 3 : 2;
@@ -1121,6 +1188,35 @@ static Expr* pred_quantify(const Expr* f, const Expr* v, int mode) {
     else if (mode == 1) val = fired;       /* Any: True iff a True appeared */
     else                val = !fired;      /* None: True unless a True appeared */
     return expr_new_symbol(val ? SYM_True : SYM_False);
+}
+
+/* Count[v, _?test] over machine Reals: the elements for which the compiled
+ * predicate is True (patterns.c builtin_count).  A plain List of at least 16
+ * machine Reals is packed privately first -- Count is not packed-aware, so the
+ * evaluator hands it the elements -- and anything else, or a non-finite
+ * value, returns NULL so the matcher answers as before (1400 ns an element). */
+Expr* funcprog_count_pred(const Expr* test, const Expr* v) {
+    Expr* own = NULL;
+    if (head_is(v, SYM_List)) {
+        size_t n = v->data.function.arg_count;
+        if (n < 16) return NULL;
+        for (size_t i = 0; i < n; i++) if (v->data.function.args[i]->type != EXPR_REAL) return NULL;
+        own = pack_force(expr_copy((Expr*)v), true, NDT_FLOAT64);
+        if (!own || own->type != EXPR_NDARRAY) { if (own) expr_free(own); return NULL; }
+        v = own;
+    }
+    NumPred* p; const double* d; size_t n;
+    if (!pred_open(test, v, &p, &d, &n)) { if (own) expr_free(own); return NULL; }
+    size_t cnt = 0;
+    bool ok = true;
+    for (size_t i = 0; i < n; i++) {
+        bool t;
+        if (!numloop_pred_run(p, d[i], &t)) { ok = false; break; }
+        cnt += t;
+    }
+    numloop_pred_free(p);
+    if (own) expr_free(own);
+    return ok ? expr_new_integer((int64_t)cnt) : NULL;
 }
 
 /* Select[list, crit] with no count limit. */
@@ -1955,6 +2051,16 @@ Expr* builtin_scan(Expr* res) {
         !is_ndarray(expr)) {
         Expr* fast = numloop_scan(f, expr);
         if (fast) return fast;
+    }
+    /* Scan[f, v] over a machine vector: Do[f[v[[k]]], {k, n}] -- the Do then
+     * compiles when f assigns machine-number globals (s += # &). */
+    if (argc == 2 && autocompile_fn_head_ok(f)) {
+        size_t n;
+        if (autocompile_machine_vector(expr, &n)) {
+            Expr* a[1] = { ac_part(expr, 1, 0) };
+            Expr* r = autocompile_eval_table(ac_apply(f, a, 1), 1, &n, true);
+            if (r) return r;
+        }
     }
 
     /* NDArray fast path: NDArray is an atomic value, so the generic traversal
@@ -4323,6 +4429,85 @@ static IterStep nest_step(ExprBuf* hist, void* vctx, Expr** out) {
     return ITER_STEP_CONT;
 }
 
+/* Part[{e1, ..., ek}, j] with a literal j -> ej, everywhere in e (owned). */
+static Expr* fold_literal_parts(Expr* e) {
+    if (e->type != EXPR_FUNCTION) return e;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        e->data.function.args[i] = fold_literal_parts(e->data.function.args[i]);
+    if (head_is(e, SYM_Part) && e->data.function.arg_count == 2
+        && head_is(e->data.function.args[0], SYM_List)
+        && e->data.function.args[1]->type == EXPR_INTEGER) {
+        int64_t j = e->data.function.args[1]->data.integer;
+        size_t k = e->data.function.args[0]->data.function.arg_count;
+        if (j >= 1 && (size_t)j <= k) {
+            Expr* el = expr_copy(e->data.function.args[0]->data.function.args[j - 1]);
+            expr_free(e);
+            return el;
+        }
+    }
+    return e;
+}
+
+/* Nest[f, {a, b, ...}, n] with a short machine-Real state and a pure function
+ * whose body, applied to {x1, ..., xk}, is a literal list of k components (the
+ * state's reads {..}[[j]] folded): the compiled loop
+ *     Module[{x1 = a, ...}, Do[{x1, ...} = body, {n}]; {x1, ...}]
+ * -- every component computed from the same previous state by the same
+ * operations as the interpreter's f[{...}], so the same bits.  Nest over a
+ * vector state cost ~7800 ns a step: the compiler does not rebind a whole
+ * array in a loop. */
+static Expr* nest_vector_compiled(const Expr* f, const Expr* v0, int64_t n) {
+    if (!head_is(f, SYM_Function) || f->data.function.arg_count != 1) return NULL;
+    size_t k = v0->data.function.arg_count;
+    if (k < 1 || k > 8) return NULL;
+    Expr* xs[8];
+    for (size_t i = 0; i < k; i++) {
+        char nm[48];
+        snprintf(nm, sizeof nm, "Autocompile`Private`x%zu", i + 1);
+        xs[i] = expr_new_symbol(intern_symbol(nm));
+    }
+    Expr* xl[8];
+    for (size_t i = 0; i < k; i++) xl[i] = expr_copy(xs[i]);
+    Expr* state = expr_new_function(expr_new_symbol(SYM_List), xl, k);
+    Expr* b = pure_function_beta((Expr*)f, &state, 1);
+    expr_free(state);
+    if (b) b = fold_literal_parts(b);
+    if (!b || !head_is(b, SYM_List) || b->data.function.arg_count != k) {
+        if (b) expr_free(b);
+        for (size_t i = 0; i < k; i++) expr_free(xs[i]);
+        return NULL;
+    }
+    Expr* specs[8];
+    for (size_t i = 0; i < k; i++) {
+        Expr* sa[2] = { expr_copy(xs[i]), expr_copy(v0->data.function.args[i]) };
+        specs[i] = expr_new_function(expr_new_symbol(SYM_Set), sa, 2);
+    }
+    Expr* lhs_el[8];
+    for (size_t i = 0; i < k; i++) lhs_el[i] = expr_copy(xs[i]);
+    Expr* lhs = expr_new_function(expr_new_symbol(SYM_List), lhs_el, k);
+    Expr* asg[2] = { lhs, b };
+    Expr* step = expr_new_function(expr_new_symbol(SYM_Set), asg, 2);
+    Expr* it[1] = { expr_new_integer(n) };
+    Expr* doa[2] = { step, expr_new_function(expr_new_symbol(SYM_List), it, 1) };
+    Expr* loop = expr_new_function(expr_new_symbol(SYM_Do), doa, 2);
+    Expr* res_el[8];
+    for (size_t i = 0; i < k; i++) res_el[i] = expr_copy(xs[i]);
+    Expr* cs[2] = { loop, expr_new_function(expr_new_symbol(SYM_List), res_el, k) };
+    Expr* ma[2] = { expr_new_function(expr_new_symbol(SYM_List), specs, k),
+                    expr_new_function(expr_new_symbol(SYM_CompoundExpression), cs, 2) };
+    Expr* prog = expr_new_function(expr_new_symbol(SYM_Module), ma, 2);
+    Expr* r = autocompile_eval_closed_exact(prog);
+    expr_free(prog);
+    for (size_t i = 0; i < k; i++) expr_free(xs[i]);
+    /* the state stays the List it was (a short list is not packed) */
+    if (r && r->type == EXPR_NDARRAY) {
+        Expr* plain = ndarray_to_nested_list(r);
+        expr_free(r);
+        r = plain;
+    }
+    return r;
+}
+
 static Expr* nest_impl(Expr* res, bool as_list) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
 
@@ -4348,6 +4533,23 @@ static Expr* nest_impl(Expr* res, bool as_list) {
     {
         Expr* fast = as_list ? numloop_nestlist(f, expr, n) : numloop_nest(f, expr, n);
         if (fast) return fast;
+    }
+    /* numloop declined (a vector state, an If or special function in f):
+     * the Compile engine, which lowers Nest/NestList whole. */
+    if (n >= 16 && autocompile_fn_head_ok(f)) {
+        size_t m;
+        bool small_reals = head_is(expr, SYM_List) && expr->data.function.arg_count >= 1
+                           && expr->data.function.arg_count <= 64;
+        for (size_t i = 0; small_reals && i < expr->data.function.arg_count; i++)
+            small_reals = expr->data.function.args[i]->type == EXPR_REAL;
+        if (expr->type == EXPR_REAL || small_reals || autocompile_machine_vector(expr, &m)) {
+            Expr* fast = autocompile_eval_closed_exact(res);
+            if (fast) return fast;
+        }
+        if (!as_list && small_reals) {
+            Expr* fast = nest_vector_compiled(f, expr, n);
+            if (fast) return fast;
+        }
     }
 
     ExprBuf buf;
@@ -4644,6 +4846,11 @@ static Expr* nestwhile_impl(Expr* res, bool as_list) {
     if (argc == 3) {
         Expr* fast = as_list ? numloop_nestwhilelist(f, expr, test)
                              : numloop_nestwhile(f, expr, test);
+        if (fast) return fast;
+    }
+    if (!as_list && autocompile_fn_head_ok(f) && autocompile_fn_head_ok(test)
+        && res->data.function.arg_count == 3 && expr->type == EXPR_REAL) {
+        Expr* fast = autocompile_eval_closed_exact(res);     /* numloop declined */
         if (fast) return fast;
     }
 
@@ -5374,6 +5581,35 @@ Expr* builtin_mapthread(Expr* res) {
     if (argc == 2) {                          /* level 1, the default */
         Expr* fast = nd_mapthread2(f, lists);
         if (fast) return fast;
+        /* equal-length machine vectors: Table[f[u[[k]], v[[k]], ...], {k, n}] */
+        if (autocompile_fn_head_ok(f) && head_is(lists, SYM_List)
+            && lists->data.function.arg_count >= 1 && lists->data.function.arg_count <= 8) {
+            size_t n = 0, m;
+            bool ok = true;
+            for (size_t i = 0; ok && i < lists->data.function.arg_count; i++) {
+                ok = autocompile_machine_vector(lists->data.function.args[i], &m) && (i == 0 || m == n);
+                n = m;
+            }
+            if (ok) {
+                Expr* a[8];
+                size_t k = lists->data.function.arg_count;
+                for (size_t i = 0; i < k; i++) a[i] = ac_part(lists->data.function.args[i], 1, 0);
+                Expr* r = autocompile_eval_table(ac_apply(f, a, k), 1, &n, false);
+                if (r) return r;
+            }
+        }
+        /* {u, v} packed into one k x n matrix: rows lists[[i]] */
+        size_t nr, nc;
+        if (autocompile_fn_head_ok(f) && autocompile_machine_matrix(lists, &nr, &nc) && nr >= 1 && nr <= 8) {
+            Expr* a[8];
+            for (size_t i = 0; i < nr; i++) {
+                Expr* pa[3] = { expr_copy(lists), expr_new_integer((int64_t)i + 1),
+                                expr_new_symbol(autocompile_iter_name(1)) };
+                a[i] = expr_new_function(expr_new_symbol(SYM_Part), pa, 3);
+            }
+            Expr* r = autocompile_eval_table(ac_apply(f, a, nr), 1, &nc, false);
+            if (r) return r;
+        }
     }
 
     /* Sequences of which some is a LinkedList (or a LinkedList of them). */

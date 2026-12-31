@@ -2618,7 +2618,12 @@ bool compiled_eval(const CompiledProgram* p, const CompileValue* args, CompileVa
     if (!p->uses_llist) return compiled_eval_run(p, args, out);
     ll_undo_begin();
     bool ok = compiled_eval_run(p, args, out);
-    if (ok) ll_undo_commit(); else ll_undo_rollback();
+    /* A run stopped by an interrupt (Ctrl-C, TimeConstrained,
+     * MemoryConstrained -- the back-edge poll) keeps what it did: the
+     * interpreter, stopped at the same point, would have, and the fallback
+     * that follows aborts at once rather than re-running the body.  Rolled
+     * back, MemoryConstrained[Do[Push[l, i], {i, 10^8}], ...] left l empty. */
+    if (ok || tc_deadline_passed()) ll_undo_commit(); else ll_undo_rollback();
     return ok;
 }
 
@@ -2681,7 +2686,22 @@ static bool compiled_eval_run(const CompiledProgram* p, const CompileValue* args
     return good;
 }
 
+static bool compiled_eval_real_mask(const CompiledProgram* p, const double* args, double* out,
+                                    bool divbyzero_declines);
+
 bool compiled_eval_real(const CompiledProgram* p, const double* args, double* out) {
+    return compiled_eval_real_mask(p, args, out, true);
+}
+
+/* For a sample a caller interprets as a field value (an isosurface's): an
+ * infinity made and absorbed along the way (Max[-x, Log[x]] at x = 0 is -0.,
+ * the limit) is kept; a NaN still declines (Im of a complex value is never 0). */
+bool compiled_eval_real_sample(const CompiledProgram* p, const double* args, double* out) {
+    return compiled_eval_real_mask(p, args, out, false);
+}
+
+static bool compiled_eval_real_mask(const CompiledProgram* p, const double* args, double* out,
+                                    bool divbyzero_declines) {
     if (!p->all_real) return false;   /* implies no array registers and no tiles */
     Slot stackframe[VM_STACK_SLOTS];
     Slot* heap = NULL;
@@ -2695,7 +2715,11 @@ bool compiled_eval_real(const CompiledProgram* p, const double* args, double* ou
     bool failed = false;
     vm_fpx_clear();
     vm_run(p->code, p->n, R, &failed);
-    if (!failed && vm_fpx_raised()) failed = true;
+#if defined(FE_INVALID) && defined(FE_DIVBYZERO)
+    if (!failed && fetestexcept(divbyzero_declines ? VM_FPX : FE_INVALID)) failed = true;
+#else
+    (void)divbyzero_declines;
+#endif
     *out = R[p->result_reg].r;
     free(heap);
     /* `failed` was computed and dropped here for as long as no opcode an

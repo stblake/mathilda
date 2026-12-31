@@ -96,6 +96,40 @@ int emit_logic(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
         return c->ok ? 1 : -1;
     }
     /* boolean logic */
+    /* And / Or short-circuit, as the interpreter's do: an operand after the
+     * first False (True) is never evaluated.  Not only a saving: a skipped
+     * operand may divide by zero or take Log of a negative, and the IEEE flag
+     * it raised sent the whole run to the interpreter (x > 0 && Log[x] < 0 at
+     * every negative x).  The result register holds the value so far; each
+     * further operand is reached only while it can still change it. */
+    if ((strcmp(h, "And") == 0 || strcmp(h, "Or") == 0) && na >= 2) {
+        bool is_and = h[0] == 'A';
+        Slot z; memset(&z, 0, sizeof z);
+        Val acc; if (!emit(c, A[0], &acc)) return -1;
+        if (acc.type != CT_BOOL) { c->ok = false; return -1; }
+        int r = acc.reg;
+        if (!acc.tmp) { r = alloc_temp(c); ins(c, OP_MOVE, (uint32_t)r, (uint32_t)acc.reg, 0, z); }
+        size_t jumps[64];
+        if (na > 64) { c->ok = false; return -1; }
+        size_t nj = 0;
+        for (size_t i = 1; i < na; i++) {
+            if (is_and) {
+                jumps[nj++] = c->n; ins(c, OP_JZ, 0, (uint32_t)r, 0, z);
+            } else {
+                int t = alloc_temp(c);
+                ins(c, OP_NOT, (uint32_t)t, (uint32_t)r, 0, z);
+                jumps[nj++] = c->n; ins(c, OP_JZ, 0, (uint32_t)t, 0, z);
+                c->temp_top--;
+            }
+            Val b; if (!emit(c, A[i], &b)) return -1;
+            if (b.type != CT_BOOL) { c->ok = false; return -1; }
+            ins(c, OP_MOVE, (uint32_t)r, (uint32_t)b.reg, 0, z);
+            free_if_tmp(c, b);
+        }
+        if (c->ok) for (size_t k = 0; k < nj; k++) c->code[jumps[k]].b = (uint32_t)c->n;
+        out->reg = r; out->tmp = true; out->type = CT_BOOL; out->built = false;
+        return c->ok ? 1 : -1;
+    }
     if ((strcmp(h, "And") == 0 || strcmp(h, "Or") == 0 || strcmp(h, "Xor") == 0) && na >= 1) {
         uint16_t op = h[0] == 'A' ? OP_AND : h[0] == 'O' ? OP_OR : OP_XOR;
         Val acc; if (!emit(c, A[0], &acc)) return -1;

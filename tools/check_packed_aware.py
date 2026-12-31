@@ -224,7 +224,6 @@ EXEMPT = {
     # MemberQ left this list (2026-12-14): it is on AWARE/INT64_OK with a real
     # buffer path (an atomic literal scanned on the machine words) and
     # materialises its packed arguments itself for every other form.
-    "Count": "as Cases",
     "Position": "as Cases",
     "FirstPosition": "as Cases (delegates to Position; added v0.155)",
     "FirstCase": "as Cases",
@@ -233,6 +232,10 @@ EXEMPT = {
     # src/assoc_ops.c (ops_delist_visible): structural heads over arbitrary
     # elements, whose is_ndarray test only materialises a VISIBLE NDArray.
     "Discard": "as Cases (predicate test per element, like Select), in assoc_ops.c",
+    # src/funcprog.c builtin_apply: f @@@ m packs a PRIVATE copy of the rows the
+    # gate has already materialised (pack_force) to evaluate the Table that is
+    # @@@'s definition; it never receives a buffer, so it must not opt in.
+    "Apply": "reads a private packed copy of the materialised rows (f @@@ m), in funcprog.c",
     "CountDistinct": "as Cases, in assoc_ops.c; a Tally-backed buffer path would "
     "need Compile[] lowering too, so it is left to the packed/Compile work",
     "CountDistinctBy": "as Cases (applies an arbitrary f per element), in assoc_ops.c",

@@ -812,16 +812,30 @@ Expr* jit_try_rule(SymbolDef* def, Rule* rule, Expr* call) {
     }
     /* The building call: its initialisers were evaluated by build_entry. */
     if (en->nfirst) {
-        for (size_t h = 0; h < en->nfirst; h++) args[nfix + h] = en->first_hv[h];
+        /* Taken off the entry BEFORE the call runs: the body may call this
+         * same function (rfib[n_] := Module[{a = n}, ... rfib[a - 1] ...]),
+         * and a nested call of the same signature found the building call's
+         * values still parked here, reused a = 15 and recursed until
+         * $RecursionLimit. */
+        Expr* hv0[JIT_MAX_HOIST];
+        const char* nm0[JIT_MAX_ARGS];
+        size_t nf = en->nfirst, nn = en->nfirst_names;
+        Expr* fb = en->first_body;
+        for (size_t h = 0; h < nf; h++) hv0[h] = en->first_hv[h];
+        for (size_t i = 0; i < nn; i++) nm0[i] = en->first_names[i];
+        en->nfirst = 0; en->first_body = NULL; en->nfirst_names = 0;
+        for (size_t h = 0; h < nf; h++) args[nfix + h] = hv0[h];
         Expr* r = NULL;
         bool have = true;
-        for (size_t h = 0; h < en->nfirst; h++) have = have && en->first_hv[h];
-        if (have && en->cf)
-            r = compiled_function_apply(en->cf, args, nfix + en->nfirst);
-        else if (have && en->first_body)
-            r = jit_interpret(en->first_body, en->first_names, args, en->nfirst_names, np, nfix);
-        entry_first_clear(en);
-        if (r && en->cf) g_runs++;
+        for (size_t h = 0; h < nf; h++) have = have && hv0[h];
+        CompiledFunction* cf = en->cf;
+        if (have && cf)
+            r = compiled_function_apply(cf, args, nfix + nf);
+        else if (have && fb)
+            r = jit_interpret(fb, nm0, args, nn, np, nfix);
+        for (size_t h = 0; h < nf; h++) if (hv0[h]) expr_free(hv0[h]);
+        if (fb) expr_free(fb);
+        if (r && cf) g_runs++;
         return r;
     }
     if (!en->cf) return NULL;

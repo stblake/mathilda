@@ -290,6 +290,12 @@ static void test_assigned_globals(void) {
     same("Part-assigned Integer stays exact",
          "(Clear[jmN]; jmN[v_] := Module[{w = v}, w[[1]] = 0; w]; {jmN[{5., 6.}], jmN[{5., 6.}], jmN[{5., 6.}]})");
     run("Clear[jmF, jmG, jmN]");
+    /* a recursive definition whose Module initialiser is finished in the
+     * interpreter on the building call: a nested call of the same signature
+     * reused the building call's initialiser values (v0.7630) */
+    same("recursive Module definition",
+         "(Clear[jmR]; jmR[n_] := Module[{a = n}, If[a < 2, a, jmR[a - 1] + jmR[a - 2]]]; {jmR[15], jmR[10]})");
+    run("Clear[jmR]");
     long before = jit_runs();
     /* real globals: a body naming a Module temporary is never cached */
     run("jitRoA = 2.; jitRoG[x_] := Module[{s = 0.}, Do[s += jitRoA x, {3}]; s]; Table[jitRoG[1.], {5}]");
