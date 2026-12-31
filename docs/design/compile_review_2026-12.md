@@ -178,7 +178,53 @@ Re-checked on 2026-12-31 with and without `MATHILDA_NO_AUTOCOMPILE`: the
 interpreter keeps the packed List at every size, and
 `test_cf_built_array_presentation` now compares the whole result.
 
-### Next (Phase 2 first)
+### Adversarial passes and Phase 2 (v0.7635–v0.7639, 2026-12-31)
+
+Two correctness agents (Compile/auto-compilation; then the JIT, numeric
+routines and messages) and one efficiency agent were run against the binary.
+Every finding was reproduced before fixing; each fix has regression tests.
+
+| version | fix |
+|---|---|
+| v0.7635 | a non-finite intermediate absorbed into a finite answer (`Im[Log[x]]`, `Exp[-1/x]` at 0., literal `x^0` at 0.) now sends the run to the interpreter: IEEE divide-by-zero/invalid join the flag set, numloop checks them, `nd_parallel_for` workers hand flags back; all-machine `Product` multiplies in index order; `NDArray^0` delists |
+| v0.7636 | Phase 2 B1/B3/B4: register renaming + linear-scan compaction, **bytecode CSE had never fired** (fixed), MOVE retargeting, exact sign folding, LICM never hoists a fallible op |
+| v0.7637 | JIT: a global the body assigns is never captured (For on a global looped forever), globals are not frozen when a call finishes in the interpreter; VM entry declines a run that raised divide-by-zero/invalid (NIntegrate/NSum/FindRoot/NDSolve samples, Integer/Boolean results); NDSolve RHS falls back per point; tile pad = last real lane |
+| v0.7638 | exact Integer elements survive Table (real iterator) / Outer / JIT (`If[x<.5, 0, x]`, mixed `Max`/`Min`, `Chop`, `Clip`, `Im`, Part-assigned 0); real ranges near the ulp of their bounds (count slack capped; Do/Sum/Product by count — they looped forever) |
+| v0.7639 | Phase 2 B2a: Sum/Product unit step and the LT_I loops of Table/Map/Nest close with `OP_LOOP` |
+
+Phase 2 instruction counts per iteration: arithmetic loop 7 → 6, Sin·Cos 9 → 8,
+Table 7 → 6, Sum 6 → 4; optimiser A/B 96 bodies, 21% removed (was 14%).
+Time per iteration moved little (9.9 → 9.2, 30.9 → 30.3 ns): dispatch, not
+instruction count, dominates the scalar VM, which is Phase 3.  The VM-entry
+flag check costs ~5 ns per compiled call on x86.
+
+Not done in Phase 2: `While` rotation (B2b, needs instruction duplication in
+`pass_rebuild`), `infer_type` memoisation (B5).  Not fixed: the JIT ignores
+user rules attached to built-ins (`Unprotect[Plus]; Plus[5, 1] = ...`).
+
+**Efficiency findings (the Phase 5 backlog, measured ns/element; auto vs an
+explicit `Compile[]` of the same body):**
+
+1. Table/Sum bodies reading a packed array (`pv[[i]]`): 2300–3000 vs 43 —
+   arrays are not captured as arguments (`autocompile.c`).
+2. User functions in Table/Sum/Map bodies (`f[x_] := ...`): 1100–1950 vs 60–90
+   — not inlined; `?NumericQ`-guarded integrands get no gain at all.
+3. Integer iterator with an exact intermediate (`Sin[1. i/n]`): 5300–7200 vs
+   ~80 — `COMPILE_EXACT_INTS` refuses `i/n` though the result is Real.
+4. `Do` bodies with `If`, `Mod`, `Min`, special functions, `Break`: 2900–6750
+   vs 47–77 — numloop's own lowering, no fallback to the Compile engine.
+5. `While` with a symbol bound, nested `Do`, 2-D Part, `v[[i]] += ...`:
+   3000–8800 vs 46–112 — numloop shapes.
+6. Entry points that never compile: Array, MapThread, MapIndexed, Map at a
+   level, NestWhile, vector Nest, Count/Cases with a test, Scan, `@@@`.
+7. `Block` in a body; `Do` with real or list iterators (Compile too).
+
+### Next
+
+Phase 5 items 1–4 above are the largest measured losses (20–100× each) and
+come before Phase 3, which is worth 1.5–2× on scalar loops.
+
+### Next (Phase 2 first, as written before the passes above)
 
 The scalar VM is now the dominant remaining cost (13.7 ns against 2.85 ns of
 C on the arithmetic loop; 32.8 against 12.5 on Sin·Cos).  Phase 2 (fresh

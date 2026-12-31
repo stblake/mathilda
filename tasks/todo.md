@@ -9,7 +9,17 @@
 - [x] P1.6 top-level read-only Part loop (v0.7628)
 - [x] P1.7 fused Total: pairwise via V_TOTAL, threaded map (was sequential: not bit-exact; v0.7629)
 - [x] P1.8 correctness leads: JIT initialisers once (v0.7630), CSE fallible hoisting (v0.7631), Ctrl-C back-edge poll (v0.7633), kill switch covers direct callers (v0.7634)
-- Review: bench before/after in docs/design/compile_review_2026-12.md (Status). Every P1 item reproduced first; 2 agent claims did not reproduce. Next: Phase 2 (fresh vregs so CSE/LICM fire in loops, compare-and-branch, move coalescing), then Phase 3 (VM register spills).
+- Review: bench before/after in docs/design/compile_review_2026-12.md (Status). Every P1 item reproduced first; 2 agent claims did not reproduce.
+- [x] Open item "interpreter drops packing in a Do Part loop": was the v0.7624 numloop bug (1a48ff082)
+- [x] Adversarial pass 1 (Compile/autocompile): non-finite intermediates, 0.^0, Product order, NDArray^0 (v0.7635)
+- [x] Phase 2 B1/B3/B4: renaming + compaction, VN CSE fixed (never fired), retarget, sign fold, LICM fallible ops (v0.7636)
+- [x] Adversarial pass 2 (JIT/numerics/messages): assigned globals, frozen globals, VM-entry FP flags, Int/Bool results, NDSolve per-point fallback, tile pad (v0.7637)
+- [x] Exactness under STRICT_JOIN (Table real iterator, Outer, JIT); real ranges near ulp (v0.7638)
+- [x] Phase 2 B2a: OP_LOOP for Sum/Product and LT_I counted loops (v0.7639)
+- [ ] Phase 2 B2b While rotation (needs instruction duplication in pass_rebuild); B5 infer_type memo
+- [ ] JIT ignores user rules on built-ins (Unprotect[Plus]; Plus[5,1] = ...) -- exotic, recorded
+- [ ] Phase 5 backlog from the efficiency agent (review Status): array capture in Table/Sum, user-function inlining, EXACT_INTS i/n, numloop -> Compile fallback, uncompiled entry points (Array, MapThread, ...)
+- [ ] Phase 3 VM dispatch
 
 # Plot`EstimatePlotRange (user 2026-12-31; background agent in a worktree) then Plot3D`EstimatePlotRange
 - [x] Plot`EstimatePlotRange + Plot3D`EstimatePlotRange (agent, design docs/design/plot_range_estimation.md; merged v0.7632, M_PI fallback fixed at merge)
