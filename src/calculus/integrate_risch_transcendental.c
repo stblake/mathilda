@@ -16,6 +16,7 @@
 #include "integrate_risch_transcendental.h"
 #include "integrate.h"           /* g_integrate_depth (nonelem-message gating) */
 #include "integrate_risch_rde.h"
+#include "integrate_sample.h"    /* integrate_vanishes_on_region */
 #include "risch_util.h"
 #include "risch_structure.h"  /* risch_constant_transcendence_basis */
 #include "mtime.h"
@@ -399,7 +400,7 @@ static Expr* rt_integrate_core(Expr* f, Expr* x) {
 /* Wrapper: debase any constant-base exponential a^u (a != e) to the base-e form
  * the recursive Risch machinery handles, integrate, then map the opaque Log
  * symbols back so the antiderivative is expressed in the original base. */
-static Expr* rt_integrate(Expr* f, Expr* x) {
+Expr* rt_integrate(Expr* f, Expr* x) {
     Expr* backsub = NULL;
     Expr* fd = rt_debase_exponentials(f, x, &backsub);
     if (!fd) return rt_integrate_core(f, x);      /* no a^u base present */
@@ -1075,7 +1076,8 @@ static RtDecision rt_decide(Expr* f, Expr* x) {
     }
     RtDecision fld = rt_decide_field(f, x);
     if (fld == RT_DEC_ELEMENTARY)    return RT_DEC_ELEMENTARY;
-    if (fld == RT_DEC_NONELEMENTARY) return RT_DEC_NONELEMENTARY;
+    /* zero on part of its domain: elementary there, so no verdict */
+    if (fld == RT_DEC_NONELEMENTARY && !integrate_vanishes_on_region(f, x)) return RT_DEC_NONELEMENTARY;
     return RT_DEC_UNKNOWN;
 }
 
@@ -1220,7 +1222,9 @@ static Expr* builtin_rischtranscendental_body(Expr* res) {
         g_rt_captured_answer = NULL;
         /* the decision verified it against its own rewrite of f (TrigToExp,
          * powers as exponentials): check it against f itself before answering */
-        if (cap && fdec == RT_DEC_ELEMENTARY && rt_answer_verified(cap, f, x)) result = cap;
+        /* (not under PowerExpand: it rewrites Log[E^u] to u in the residual
+         * itself, so Log[Log[E^x]]^2/2 passed for Log[Log[E^x]]/x) */
+        if (cap && fdec == RT_DEC_ELEMENTARY && rt_answer_verified_analytic(cap, f, x)) result = cap;
         else if (cap) expr_free(cap);
     }
     if (!result && fdec == RT_DEC_NONELEMENTARY && RV_ON(1))
@@ -1230,7 +1234,10 @@ static Expr* builtin_rischtranscendental_body(Expr* res) {
          * stay byte-identical and cannot double-print in the Automatic cascade.
          * The cheap depth/quiet gate above stays here to avoid the expensive
          * rt_decide_field call on internal recursions; the helper re-checks it. */
-        integrate_announce_nonelementary(res->data.function.args[0], x);
+        if (integrate_vanishes_on_region(res->data.function.args[0], x))
+            integrate_announce_zero_region(res->data.function.args[0], x);
+        else
+            integrate_announce_nonelementary(res->data.function.args[0], x);
     }
     arith_warnings_mute_pop();
     expr_free(fcanon);
@@ -1578,6 +1585,7 @@ void integrate_risch_transcendental_init(void) {
     tc_register_unwind_counter(&g_rt_capture_answer);
     tc_register_unwind_counter(&rt_in_flat_gate);
     tc_register_unwind_counter(&rt_in_logcombine);
+    tc_register_unwind_counter(&g_rt_in_region_log);
     tc_register_unwind_counter(rde_alg_mode_ptr());   /* the base RDE's algebraic mode */
     tc_register_unwind_counter(rde_talg_mode_ptr());  /* the tower RDE's algebraic mode */
     tc_register_unwind_counter(rde_par_mode_ptr());   /* the parametric RDE (step 3a) */

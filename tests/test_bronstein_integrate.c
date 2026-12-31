@@ -73,6 +73,29 @@ static void test_nf_certificate(void) {
     BR_EQ("First[BronsteinIntegrate[Log[x] Log[1 + x] E^(x Sqrt[x^3 + 1]), x]]", "\"not elementary\"");
 }
 
+/* User report, 2026-12-31: g is a logarithmic derivative, of
+ * x Sqrt[1 - Sqrt[Log[x]]]/(1 - Sqrt[Log[x]]) up to a constant on each branch.
+ * x g is not elementary: with x = E^s^2 it holds E^s^2/(1 - s). */
+static void test_log_derivative_and_x_multiple(void) {
+#define G_NUM "(-1 - 4 Sqrt[Log[x]] + 4 Log[x])"
+#define G_DEN "(-1 + Sqrt[Log[x]]) Sqrt[Log[x]])"
+    BR_EQ("Integrate[" G_NUM "/(4 x " G_DEN ", x, Method -> \"Bronstein\"]",
+          "Log[x] + 1/2 Log[1 + Sqrt[Log[x]]] - 1/2 Log[1 - Log[x]]");
+    BR_ANTIDERIV(G_NUM "/(4 x " G_DEN, "Bronstein");
+    BR_ANTIDERIV(G_NUM "/(4 x " G_DEN, "Automatic");
+    BR_EQ("First[Quiet[Integrate`Bronstein[" G_NUM "/(4 " G_DEN ", x]]]", "\"not elementary\"");
+    /* g plus D[Sqrt[1 - Sqrt[Log[x]]]/x, x]: the nested radical in the numerator */
+#define H "(-x + Sqrt[1 - Sqrt[Log[x]]] - 4 x Sqrt[Log[x]] + 4 Sqrt[1 - Sqrt[Log[x]]] Sqrt[Log[x]]" \
+          " + 4 x Log[x] - 4 Sqrt[1 - Sqrt[Log[x]]] Log[x])/(4 x^2 " G_DEN
+    BR_EQ("Integrate[" H ", x, Method -> \"Bronstein\"]",
+          "Sqrt[1 - Sqrt[Log[x]]]/x + Log[x] + 1/2 Log[1 + Sqrt[Log[x]]] - 1/2 Log[1 - Log[x]]");
+    BR_ANTIDERIV(H, "Bronstein");
+    BR_ANTIDERIV(H, "Automatic");
+#undef H
+#undef G_NUM
+#undef G_DEN
+}
+
 static void test_closes(void) {
     /* Tan[x] Sqrt[Log[x]] was a decline until the trig front end (v0.6554) */
     BR_EQ("First[BronsteinIntegrate[Tan[x] Sqrt[Log[x]], x]]", "\"not elementary\"");
@@ -270,6 +293,7 @@ int main(void) {
     br_init();
     test_nf_certificate();
     test_closes();
+    test_log_derivative_and_x_multiple();
     test_certificates();
     test_declines();
     test_kummer_components();

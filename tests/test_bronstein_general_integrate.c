@@ -149,6 +149,7 @@ static void test_route(void) {
     BR_TRUE("Module[{f = D[Log[x + Sqrt[x^2 - 1]] Log[x - Sqrt[x^2 - 1]], x], F}, F = Integrate`Bronstein[f, x];"
             " Head[F] =!= List && AllTrue[{23/10, -23/10 + I/3, -5 - 2 I, 1/3 + I}, Function[p, Abs[N[(D[F, x] - f) /. x -> p, 40]] < 10^-25]]]");
     /* one budget for all retries of a call; none left: no retry */
+    BR_EQ("brDependentLogBudget[]", "10");
     BR_EQ("Block[{brDependentLogLeft = 0}, brDependentLogTimed[1/x, x, {{Log[x^2], 2 Log[x]}}]]", "None");
     BR_TRUE("Block[{brDependentLogLeft = 5}, brDependentLogTimed[Log[x^2]/x, x, {{Log[x^2], 2 Log[x]}}]; brDependentLogLeft < 5]");
     /* constants that are rational in disguise (corpus H-6 .. H-17) */
@@ -157,6 +158,13 @@ static void test_route(void) {
     BR_EQ("brHiddenRational /@ {Log[8]/Log[2], Pi, Log[2] + 3/2, 2/7}", "{3, Pi, 3/2 + Log[2], 2/7}");
     BR_EQ("brHiddenRationalRoute[E^(x^2) (Pi/2 - ArcSin[3/5] - ArcSin[4/5]) + 1/x, x]", "Log[x]");
     BR_EQ("{brHiddenRationalRoute[E^(x^2) Sqrt[2], x], brHiddenRationalRoute[E^(x^2) + Pi/2 - ArcSin[3/5] - ArcSin[4/5], x]}", "{None, None}");
+    /* the integrand's own logands (corpus E-co-5: 3888 leaves through the tower) */
+    BR_EQ("ownLogand[D[Log[Sqrt[Log[x]] + (1 + Log[x])^(1/3)], x], None, x]", "Log[Sqrt[Log[x]] + (1 + Log[x])^(1/3)]");
+    BR_TRUE("With[{F = 2 Log[Sqrt[Log[x]] + (a + Log[x])^(1/3)] - Log[x + Sqrt[E^x + 1]]/3}, ownLogand[D[F, x], None, x] === F]");
+    BR_EQ("{ownLogand[1/(x + Sqrt[Log[x]]), None, x], ownLogand[Sqrt[Log[x]], None, x]}", "{None, None}");
+    BR_TRUE("LeafCount[Integrate`Bronstein[D[Log[Sqrt[Log[x]] + (1 + Log[x])^(1/3)], x], x]] < 20");
+    /* two conjugate logands are one ArcTanh (corpus L-T4) */
+    BR_TRUE("With[{F = Integrate`Bronstein[D[Log[1 + x Log[x] + Sqrt[Log[x]^5 + (1 + x Log[x])^2]] - Log[1 + x Log[x] - Sqrt[Log[x]^5 + (1 + x Log[x])^2]], x], x]}, Count[F, ArcTanh[_], {0, Infinity}] === 1 && FreeQ[F, Log[_Plus]]]");
     /* no kernel: Trager's algorithm */
     BR_EQ("brAlgebraicBase[E^x Sqrt[1 + Sqrt[x]], x]", "None");
     BR_EQ("Block[{Bronstein`$GeneralCurves = False}, brAlgebraicBase[Sqrt[1 + Sqrt[x]], x]]", "None");
@@ -200,6 +208,21 @@ static void test_route(void) {
     BR_EQ("brGSplitVectors[{1, -1}, {1, 1}, 2]", "{{1, {1, -1}}}");
     BR_EQ("brGSplitVectors[{3, -1}, {1, 3}, 0]", "{{1, {3, -1}}}");
     BR_TRUE("With[{f = ((1 + E^x^2) (1 + E^x^2 + E^(2 x^2))^(3/2) x)/E^x^2}, With[{F = brGeneralIntegrate[f, x]}, LeafCount[F] < 400 && PossibleZeroQ[D[F, x] - f]]]");
+    /* a radical of a linear base below the monomials is made the variable */
+    BR_TRUE("brRadicalBase[Sqrt[x] Log[x], x] === {4 brRadicalVar^2 Log[brRadicalVar], brRadicalVar, 2, x}");
+    BR_TRUE("brRadicalBase[(1 + x)^(1/3) E^Sqrt[1 + x], x] === {6 brRadicalVar^7 E^brRadicalVar^3, brRadicalVar, 6, 1 + x}");
+    BR_EQ("brRadicalBase[#, x] & /@ {Sqrt[x] + x, Sqrt[x] Sqrt[1 + x] Log[x], Sqrt[Log[x]], Sqrt[1 + x^2] Log[x], Sqrt[zq x] Log[x], Log[x]}",
+          "{None, None, None, None, None, None}");
+    BR_EQ("brRationalInQ[#, x] & /@ {x^2/(1 + x), 3, zq x, Sqrt[x], Log[x], x^x}", "{True, True, True, False, False, False}");
+    /* Log[x] = 2 Log[u] on the principal branch, on both sides of the cut */
+    BR_TRUE("With[{h = Sqrt[x] Log[x] Sqrt[Log[x] + Sqrt[x]]}, AllTrue[{-2., 1.3 + I, -1. - 3 I}, Abs[(brRadicalBase[h, x][[1]] /. brRadicalVar -> Sqrt[#]) - 2 Sqrt[#] (h /. x -> #)] < 10^-12 &]]");
+    BR_EQ("brRadicalBaseRoute[Sqrt[Log[x] + Sqrt[Log[x]]], x]", "None");
+    BR_TRUE("With[{h = D[Log[(1 + x)^(1/3) + Sqrt[Log[1 + x]]], x]}, PossibleZeroQ[D[brRadicalBaseRoute[h, x], x] - h]]");
+    BR_EQ("First[brRadicalBaseRoute[Sqrt[Sqrt[x] + Sqrt[Log[x]]], x]]", "\"not elementary\"");
+    /* user report, 2026-12-31: over 100 s in Q(x)(Sqrt[x]) */
+    BR_ANTIDERIV("(2 Sqrt[x] Sqrt[1 - Sqrt[Log[x]]] + x Sqrt[Log[x]] - Sqrt[1 - Sqrt[Log[x]]] Sqrt[Log[x]] - Sqrt[x] Log[x] - 2 x Log[x]"
+                 " - Sqrt[x] Sqrt[1 - Sqrt[Log[x]]] Log[x] + 2 Sqrt[x] Log[x]^(3/2) + 2 x Log[x]^(3/2) - 2 Sqrt[x] Log[x]^2)"
+                 "/(4 x Sqrt[1 - Sqrt[Log[x]]] (-Sqrt[x] + Sqrt[Log[x]]) Log[x])", "Bronstein");
     /* the engine alone agrees with the single-radical routes */
     BR_TRUE("Block[{Bronstein`$GeneralCurves = True}, MatchQ[Bronstein`BronsteinIntegrate[Sqrt[x + Log[x]]/x, x], {\"not elementary\", _}]]");
     BR_TRUE("Block[{Bronstein`$GeneralCurves = True}, With[{f = D[Log[x] Sqrt[x + Log[x]], x]}, PossibleZeroQ[D[Bronstein`BronsteinIntegrate[f, x], x] - f]]]");

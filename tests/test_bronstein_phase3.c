@@ -121,7 +121,7 @@ static void test_reducible_log(void) {
     BR_EQ("brReducibleLogSplit[Log[x]/(1 + Log[x^2]), x]", "None");          /* K in a denominator: a parameter */
     BR_EQ("brReducibleLogSplit[Log[x] Log[Log[x^2]], x]", "None");          /* a monomial above depends on it */
     BR_EQ("brReducibleLogSplit[Log[x] E^(Log[x^2]^2), x]", "None");
-    /* review finding: PossibleZeroQ[Log[E^x] - x] is True, so a zero test may
+    /* review finding: Log[E^x] - x is 0 for |Im x| < Pi, so a zero test may
        never stand for "kappa = 0"; the answer carries kappa and is valid everywhere */
     BR_EQ("BronsteinIntegrate[(Log[E^x] - x) Sqrt[Log[x]] + 1/x, x][[1]]", "\"not elementary\"");
     BR_TRUE("brNonzeroSomewhereQ[Log[E^x] - x, x]");

@@ -88,4 +88,7 @@ bool rt_answer_verified_analytic(Expr* r, Expr* f, Expr* x);
  * reconstruction, an unbounded Simplify) are skipped. */
 bool rt_decision_only(void);
 
+/* The whole transcendental integrator on f (owned result, NULL: declined). */
+Expr* rt_integrate(Expr* f, Expr* x);
+
 #endif /* MATHILDA_INTEGRATE_RISCH_TRANSCENDENTAL_H */

@@ -98,4 +98,14 @@ bool integrate_nintegrate_probe_split(const Expr* f, const Expr* x, const Expr* 
                                       const Expr* b, Expr* const* mids, size_t nmid,
                                       double* re, double* im);
 
+/* True if f vanishes identically on part of its domain: at some sample point,
+ * real or complex, f is zero there and at two neighbours.  f is piecewise
+ * analytic, so zeros that close together are not isolated ones: the integrand
+ * is a branch difference such as (Log[x^2] - 2 Log[x]) E^x^2, zero for x > 0
+ * and not elsewhere.  A free parameter takes generic values of both signs.  A
+ * point where f has no numeric value is skipped.  Numerical evidence, used
+ * only to WITHDRAW a non-elementarity certificate.  Borrowed arguments; a
+ * silent probe, invisible to Check[]. */
+bool integrate_vanishes_on_region(const Expr* f, const Expr* x);
+
 #endif /* MATHILDA_INTEGRATE_SAMPLE_H */

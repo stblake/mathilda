@@ -5641,6 +5641,22 @@ Integrate[1/(49/9 + Log[x]^2), {x, 0, 1}]                         (* 0.152514 *)
   `Integrate[Tan[x], {x, 0, b}, Assumptions -> 0 < b < Pi/2]` is
   `-Log[Cos[b]]`. Under `2 < b < 3` the integral diverges (`Integrate::idiv`).
 
+**A dependent logarithm is a constant away from its value** (v0.7673). `Log[E^x]` is `x`
+only for `|Im x| < Pi`; elsewhere the two differ by a constant. `RischTranscendental` checks
+its answer on the integrand itself, and when it fails integrates with `Log[E^x] = x + K` and
+puts `K = Log[E^x] - x` back: `E^x^2 Log[E^x]` gives
+`E^x^2/2 + 1/2 Sqrt[Pi] Erfi[x] (Log[E^x] - x)`. An answer singular at `K = 0`
+(`1/(x Log[E^x])`) is refused, and the integral stays unevaluated.
+
+**No `Integrate::nonelem` for an integrand that is zero on part of its domain** (v0.7673).
+`(Log[x^2] - 2 Log[x]) E^x^2` is zero for `x > 0` and not elementary for `x < 0`; no single
+verdict fits, so every method that can prove non-elementarity reports `Integrate::incomplete`
+instead, and no `ElementaryIntegralQ` predicate returns `False`. The test is numerical: `f` is
+zero at a sample point, real or complex, and at two neighbours (`integrate_vanishes_on_region`,
+`src/calculus/integrate_sample.c`). It can only withdraw a certificate. The package entries
+``Bronstein`BronsteinIntegrate`` and ``Trager`TragerIntegrate`` return the engine's own certificate,
+which holds on a region.
+
 **No `Integrate::nonelem` from a definite integral.** `Integrate::nonelem` says
 that an *antiderivative* is not elementary, so only the indefinite form issues
 it. A definite integral never does, whatever its Newton-Leibniz probe proved and

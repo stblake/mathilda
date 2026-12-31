@@ -172,4 +172,7 @@ void  rt_decode_mono(long idx, const long* bd, size_t nlv, long* e);  /* flat id
  * rt_free_of_x, rt_class_primitive, rt_find_log_of_x, ...) are declared in
  * risch_util.h, included above. */
 
+/* e with every subexpression equal to k replaced by v, unevaluated (owned). */
+Expr* rt_struct_subst(const Expr* e, const Expr* k, const Expr* v);
+
 #endif /* MATHILDA_RISCH_TOWER_H */

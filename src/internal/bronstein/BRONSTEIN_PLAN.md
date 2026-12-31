@@ -2455,5 +2455,16 @@ The simple-radical shapes run first and are untouched. The general engine starts
   is still half a sum of two fractions, one over `x - Y` and one over `x + Y`. `brTogetherRadicals`
   writes the radicals as symbols first. The fault is in `Together`, not repaired.
 - **Open after v0.7662.** Torsion over an algebraic k (as above); `E^x^2` plus a hidden zero constant
-  (undecided, since the zero is only numerical); large answers from Trager's algorithm on a compositum
-  of degree 6 (corpus `E-co-5`, 3888 leaves); `G5-1` (35 s) and `G5-3` (time-out).
+  (undecided, since the zero is only numerical); large answers on a compositum of
+  degree 6 when `ownLogand` does not apply (corpus `E-co-5` plus `1/x`); `G5-1` (35 s) and `G5-3` (time-out).
+- **2026-12-31, benchmarks on v0.7662** (Mathilda only, 30 s, against the published run of 2026-11-26 on
+  v0.6750). 256: Automatic 302 -> 305 antiderivatives, Bronstein 211 -> 214, nothing lost. 264: 500 of 500
+  in both. 260: 111 antiderivatives and 154 certificates (Bronstein) as before; its 4 undecided cases now
+  run into the time limit. 257: `cM-3-86` lost by Automatic (not by this campaign: v0.7640 does not have it).
+- **2026-12-31, v0.7673.** An integrand that is zero on part of its domain is undecided (user decision):
+  `integrate_vanishes_on_region` withdraws the certificate of every method at the C boundary; the package
+  entries keep the region-local one. Open: integrands elementary but nonzero on a region; Automatic answers
+  `(Log[E^x] - x) E^x^2` by 0, right for real x only (`PossibleZeroQ[Log[E^x] - x]` is True).
+- **2026-12-31, v0.7673.** `brRadicalBaseRoute`: a radical of one linear polynomial below the monomials is
+  the variable of the general engine (user report, over 100 s -> 7 s). Two or more bases (`Sqrt[x]` beside
+  `Sqrt[1 + x]`) or a quadratic one still make the bottom field algebraic.

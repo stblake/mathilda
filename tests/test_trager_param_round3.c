@@ -77,7 +77,11 @@ static void test_param_general_certificates(void) {
     TR_TRUE("Module[{r = t3NonElem[1/Sqrt[a + Sqrt[x^3 + 1]]]}, r[[2]] && r[[1]] < 20]");
     TR_TRUE("Module[{r = t3NonElem[1/(x^2 Sqrt[a + Sqrt[x^3 + 1]])]}, r[[2]] && r[[1]] < 20]");
     /* gp-09: two monomials in one Kummer class, a holomorphic remainder */
-    TR_TRUE("Module[{r = t3NonElem[1/(Sqrt[x] Sqrt[x^3 + a]) + 1/Sqrt[x^4 + a x]]}, r[[2]] && r[[1]] < 20]");
+    TR_TRUE("Module[{t, r}, {t, r} = AbsoluteTiming[TragerIntegrate[1/(Sqrt[x] Sqrt[x^3 + a]) + 1/Sqrt[x^4 + a x], x]];"
+            " MatchQ[r, {\"not elementary\", _String}] && t < 20]");
+    /* it is 0 for x < -a^(1/3), where the two terms cancel: Integrate itself
+     * gives no "not elementary" (v0.7673) */
+    TR_TRUE("!t3NonElem[1/(Sqrt[x] Sqrt[x^3 + a]) + 1/Sqrt[x^4 + a x]][[2]]");
     /* gp-06, gp-07: the trace certificate at a good specialisation (Theorem G) */
     TR_TRUE("Module[{r = t3NonElem[1/((x - b) Sqrt[a + Sqrt[x^3 + 1]])]},"
             " r[[2]] && r[[1]] < 30 && StringContainsQ[r[[3, 2]], \"good specialisation\"]]");

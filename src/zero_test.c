@@ -1376,16 +1376,29 @@ static Expr* numericalize_at(const Expr* e, long bits) {
  * collapse to True). A *cancellation* of infinities such as Gamma[x] - Gamma[x]
  * numericalizes to Indeterminate, not Infinity, so it is correctly NOT caught
  * here and stays UNKNOWN -> True. */
+static bool is_pure_numeric(const Expr* e);
 static bool expr_is_infinity(const Expr* e) {
     if (!e) return false;
     if (e->type == EXPR_SYMBOL)
         return e->data.symbol.name == SYM_Infinity ||
                e->data.symbol.name == SYM_ComplexInfinity;
-    if (e->type == EXPR_FUNCTION && e->data.function.head &&
-        e->data.function.head->type == EXPR_SYMBOL &&
-        e->data.function.head->data.symbol.name == SYM_DirectedInfinity)
-        return true;
-    return false;
+    if (e->type != EXPR_FUNCTION || !e->data.function.head ||
+        e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_DirectedInfinity) return true;
+    /* -Infinity is Times[-1, Infinity], and an infinity may keep a finite
+     * numeric term or factor beside it (Infinity + 2. I).  Missed here, it read
+     * as a symbolic residue and aborted the whole test to UNKNOWN, which
+     * PossibleZeroQ reports as True: ArcTanh[Tanh[x]] - x, whose sample
+     * x = -28.8 is ArcTanh[-1.] = -Infinity in doubles, before any point with
+     * |Im x| > Pi/2 was drawn.  Exactly one infinite part: two may cancel. */
+    if (h != SYM_Times && h != SYM_Plus) return false;
+    size_t inf = 0;
+    for (size_t i = 0; i < e->data.function.arg_count; ++i) {
+        if (expr_is_infinity(e->data.function.args[i])) inf++;
+        else if (!is_pure_numeric(e->data.function.args[i])) return false;
+    }
+    return inf == 1;
 }
 
 /* True iff `e` has finished numericalizing to a definite numeric value

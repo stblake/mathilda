@@ -67,6 +67,7 @@
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "poly/eliminate.h"
+#include "arithmetic.h"          /* arith_warnings_mute_push/pop */
 #include "integrate_jeffrey.h"   /* integrate_jeffrey_backsub_correction */
 
 #include <stdbool.h>
@@ -1137,6 +1138,9 @@ static Expr* dd_core(Expr* f, Expr* x, bool use_eliminate,
     sort_kernels(&kernels);
 
     dd_depth++;
+    /* trial substitutions: a Power::infy raised at a pole of one is not about
+     * the user's integrand */
+    arith_warnings_mute_push();
 
     /* In the cascade the outermost frame bounds every candidate separately
      * (dd_candidate_budget); the overall deadline is restored after each. */
@@ -1171,6 +1175,7 @@ static Expr* dd_core(Expr* f, Expr* x, bool use_eliminate,
 #undef DD_CANDIDATE_BEGIN
 #undef DD_CANDIDATE_END
 
+    arith_warnings_mute_pop();
     dd_depth--;
     vec_free(&kernels);
 
