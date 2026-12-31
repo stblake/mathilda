@@ -26,8 +26,9 @@ void process_set_private_stdin(bool is_private);
  * vector ends with NULL. PROCESS_EXITED sets *code. A Ctrl-C or a passed
  * TimeConstrained deadline kills the program and gives PROCESS_ABORTED; the
  * evaluator's next poll raises the abort. No message is given.
- * Native Windows: no argument may contain a double quote or end in a
- * backslash. */
+ * Native Windows: the program is run by its full path, looked up in the
+ * system directory and then the absolute PATH entries only (never the current
+ * directory); no argument may contain a double quote or end in a backslash. */
 typedef enum { PROCESS_EXITED, PROCESS_NOT_STARTED, PROCESS_ABORTED } ProcessOutcome;
 ProcessOutcome process_run(const char* const* argv, int* code);
 

@@ -128,9 +128,17 @@ static bool take_entry(Expr* e, Saved* s) {
 }
 
 /* Read the file into `s` (empty when there is no file). False, reported, when
- * it holds something that is not a setting; the entries that are, are in `s`. */
-static bool read_settings(const char* path, Saved* s) {
+ * it holds something that is not a setting; the entries that are, are in `s`.
+ *
+ * Statements are read one at a time, and a syntax error skips only to the next
+ * line: one damaged statement must not drop the settings after it (a lost
+ * `$AllowInternet = False;` would quietly turn the network back on).
+ * `*internet_lost` (may be NULL) is set when the file is damaged, names
+ * $AllowInternet, and no valid value of it could be read: the caller then
+ * fails closed. */
+static bool read_settings(const char* path, Saved* s, bool* internet_lost) {
     memset(s, 0, sizeof *s);
+    if (internet_lost) *internet_lost = false;
     FILE* f = fopen(path, "rb");
     if (!f) return true;
     char* text = read_all(f);
@@ -138,6 +146,7 @@ static bool read_settings(const char* path, Saved* s) {
     fclose(f);
     const char* p = text;
     int bad_line = 0;
+    int was_quiet = parse_set_quiet(1);      /* reported below, through the funnel */
     while (ok && *(p = mth_skip_blanks_and_comments(p))) {
         const char* start = p;
         Expr* e = parse_next_expression(&p);
@@ -147,9 +156,17 @@ static bool read_settings(const char* path, Saved* s) {
                 for (const char* q = text; q < start; q++) bad_line += *q == '\n';
             }
         }
-        if (!e) break;     /* a syntax error: nothing after it can be trusted */
-        expr_free(e);
+        if (e) {
+            expr_free(e);
+        } else {                   /* a syntax error: go on at the next line */
+            const char* nl = strchr(start, '\n');
+            p = nl ? nl + 1 : start + strlen(start);
+        }
     }
+    parse_set_quiet(was_quiet);
+    if (ok && bad_line && internet_lost)
+        *internet_lost = !s->v[setting_index("$AllowInternet")] &&
+                         strstr(text, "$AllowInternet") != NULL;
     free(text);
     if (!ok)
         mth_message("InitializationValue", "noread", "Cannot read the settings file %s.", path);
@@ -245,7 +262,7 @@ static bool store(int i, const Expr* v) {
     char* path = path_or_message();
     if (!path) return false;
     Saved s;
-    bool ok = read_settings(path, &s);
+    bool ok = read_settings(path, &s, NULL);
     if (ok) {
         if (s.v[i]) expr_free(s.v[i]);
         s.v[i] = v ? expr_copy((Expr*)v) : NULL;
@@ -278,7 +295,7 @@ static Expr* saved_value(int i) {
     char* path = settings_path();
     if (!path) return NULL;
     Saved s;
-    (void)read_settings(path, &s);
+    (void)read_settings(path, &s, NULL);
     Expr* v = s.v[i];
     s.v[i] = NULL;
     saved_free(&s);
@@ -313,7 +330,16 @@ void settings_load(void) {
     char* path = settings_path();
     if (!path) return;
     Saved s;
-    (void)read_settings(path, &s);
+    bool internet_lost = false;
+    (void)read_settings(path, &s, &internet_lost);
+    if (internet_lost) {
+        /* A damaged file that names $AllowInternet may have been meant to turn
+         * it off: fail closed rather than open. */
+        s.v[setting_index("$AllowInternet")] = expr_new_symbol(SYM_False);
+        mth_message("InitializationValue", "nointernet",
+                    "The settings file %s names $AllowInternet, but no valid value of it could "
+                    "be read; $AllowInternet is False for this session.", path);
+    }
     for (size_t i = 0; i < N_SETTINGS; i++) {
         if (!s.v[i] || (SETTINGS[i].env && getenv(SETTINGS[i].env))) continue;
         /* An ordinary assignment, so the variable's C-side copy follows. */

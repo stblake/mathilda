@@ -9,6 +9,9 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1          /* mkdtemp, INADDR_LOOPBACK under _POSIX_C_SOURCE */
+#endif
 
 #include "test_utils.h"
 #include "expr.h"
@@ -125,8 +128,8 @@ static void test_allow_internet_variable(void) {
     /* Refused before any program is started; data and files are unaffected. */
     assert_eval_eq("$AllowInternet = False; {$AllowInternet, "
                    "Check[Import[\"http://127.0.0.1:1/a.txt\"], \"msg\", Import::nfurl], "
-                   "Quiet[ImportString[\"http://127.0.0.1:1/a.txt\"]], ImportString[\"1 2\\n3 4\"]}",
-                   "{False, \"msg\", $Failed, {{1, 2}, {3, 4}}}", 0);
+                   "ImportString[\"http://127.0.0.1:1/a.txt\"], ImportString[\"1 2\\n3 4\"]}",
+                   "{False, \"msg\", \"http://127.0.0.1:1/a.txt\", {{1, 2}, {3, 4}}}", 0);
     assert_eval_eq("$AllowInternet = True", "True", 0);
 }
 
@@ -134,6 +137,8 @@ static void test_allow_internet_variable(void) {
 
 /* One request per connection; the paths are the fixtures of test_urls. */
 static void serve(int ls) {
+    int served = 0;          /* requests, not counting those for /count */
+    char count[32];
     alarm(120);              /* do not outlive a failed test */
     for (;;) {
         int c = accept(ls, NULL, NULL);
@@ -152,7 +157,11 @@ static void serve(int ls) {
         }
         req[n] = '\0';
         sscanf(req, "GET %255s", path);
-        if (strcmp(path, "/a.txt") == 0) body = "one\r\ntwo\r\n";
+        if (strcmp(path, "/count") != 0) served++;
+        if (strcmp(path, "/count") == 0) {
+            snprintf(count, sizeof count, "%d", served);
+            body = count;
+        } else if (strcmp(path, "/a.txt") == 0) body = "one\r\ntwo\r\n";
         else if (strcmp(path, "/a.txt?x=1&y=[2]") == 0) body = "query";
         else if (strcmp(path, "/a%20%CE%B1.txt") == 0) body = "encoded";
         else if (strcmp(path, "/pkg.m") == 0)
@@ -160,6 +169,14 @@ static void serve(int ls) {
                    "urlf[x_] := x^2;\nEnd[];\nEndPackage[];\nurlfile = FileNameTake[$InputFileName];\n42\n";
         else if (strcmp(path, "/page") == 0 || strcmp(path, "/") == 0) body = "1 2\n3 4\n";
         else if (strcmp(path, "/moved.txt") == 0) { status = "302 Found"; extra = "Location: /a.txt\r\n"; }
+        else if (strcmp(path, "/big.txt") == 0) {
+            /* Announces more than the 1 GiB limit, sends nothing. */
+            snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Length: 2000000000\r\n"
+                     "Connection: close\r\n\r\n");
+            if (write(c, head, strlen(head)) < 0) { }
+            close(c);
+            continue;
+        }
         else if (strcmp(path, "/tofile.txt") == 0) { status = "302 Found"; extra = "Location: file:///etc/passwd\r\n"; }
         else if (strcmp(path, "/empty.txt") == 0) body = "";
         else if (strcmp(path, "/slow.txt") == 0) sleep(20);
@@ -214,9 +231,23 @@ static void test_urls(void) {
     assert_eval_eq("{UrlPkg`urlf[7], First[$ContextPath] === \"UrlPkg`\", $Context === \"Global`\", "
                    "urlfile === \"pkg.m\"}", "{49, True, True, True}", 0);
 
-    assert_eval_eq("ImportString[u <> \"/a.txt\"] === \"one\\ntwo\"", "True", 0);
-    assert_eval_eq("ImportString[URL[u <> \"/a.txt\"], \"Words\"] === {\"one\", \"two\"}", "True", 0);
-    assert_eval_eq("ImportString[u <> \"/pkg.m\", \"Package\"]", "42", 0);
+    /* ImportString never fetches: a URL string is the data itself, with or
+     * without a format, and URL["..."] is not a string. The server sees no
+     * request. */
+    assert_eval_eq("n0 = ToExpression[Import[u <> \"/count\"]]; IntegerQ[n0]", "True", 0);
+    assert_eval_eq("{ImportString[u <> \"/a.txt\"], ImportString[u <> \"/a.txt\", \"String\"], "
+                   "ImportString[u <> \"/a.txt\", \"Text\"], ImportString[u <> \"/pkg.m\"], "
+                   "ImportString[u <> \"/pkg.m\", \"Text\"]} === "
+                   "{u <> \"/a.txt\", u <> \"/a.txt\", u <> \"/a.txt\", u <> \"/pkg.m\", u <> \"/pkg.m\"}",
+                   "True", 0);
+    assert_eval_eq("Check[ImportString[URL[u <> \"/a.txt\"], \"Words\"], \"msg\", ImportString::string]",
+                   "\"msg\"", 0);
+    assert_eval_eq("Head[Quiet[ImportString[URL[u <> \"/a.txt\"]]]]", "ImportString", 0);
+    assert_eval_eq("ToExpression[Import[u <> \"/count\"]] - n0", "0", 0);
+    /* Import of a URL leaves the caller's expression alone. */
+    assert_eval_eq("ic = Hold[Import[u <> \"/a.txt\", \"Lines\"]]; ReleaseHold[ic]; "
+                   "ic === Hold[Import[u <> \"/a.txt\", \"Lines\"]]", "True", 0);
+    assert_eval_eq("iu = u <> \"/page\"; {Import[iu], iu === u <> \"/page\"}", "{\"1 2\\n3 4\", True}", 0);
 
     /* $AllowInternet, assigned, in a Block, and restored when one is left early. */
     assert_eval_eq("ok := Quiet[Import[u <> \"/a.txt\"]] === \"one\\ntwo\"; ok", "True", 0);
@@ -234,6 +265,34 @@ static void test_urls(void) {
     assert_eval_eq("Check[Import[u <> \"/none.m\"], \"msg\", Import::nfurl]", "\"msg\"", 0);
     assert_eval_eq("{Quiet[Import[u <> \"/none.m\"]], ValueQ[urlbad]}", "{$Failed, False}", 0);
     assert_eval_eq("Quiet[Import[u <> \"/tofile.txt\"]]", "$Failed", 0);
+    /* Over the size limit; credentials are not shown in the message. */
+    assert_eval_eq("Check[Import[u <> \"/big.txt\"], \"msg\", Import::nfurl]", "\"msg\"", 0);
+    {
+        /* What the message prints, on standard error. */
+        char log[512], buf[4096];
+        const char* t = getenv("TMPDIR");
+        snprintf(log, sizeof log, "%s/stderr.txt", t);
+        fflush(stderr);
+        int saved = dup(2);
+        FILE* lf = fopen(log, "wb");
+        ASSERT(saved >= 0 && lf != NULL);
+        dup2(fileno(lf), 2);
+        assert_eval_eq("Import[StringReplace[u, \"//\" -> \"//usr:secretpw@\"] <> \"/none.txt\"]",
+                       "$Failed", 0);
+        fflush(stderr);
+        dup2(saved, 2);
+        close(saved);
+        fclose(lf);
+        lf = fopen(log, "rb");
+        ASSERT(lf != NULL);
+        size_t n = fread(buf, 1, sizeof buf - 1, lf);
+        buf[n] = '\0';
+        fclose(lf);
+        remove(log);
+        ASSERT(strstr(buf, "Import::nfurl") != NULL);
+        ASSERT(strstr(buf, "127.0.0.1") != NULL);
+        ASSERT(strstr(buf, "secretpw") == NULL && strstr(buf, "usr") == NULL);
+    }
     assert_eval_eq("Quiet[Import[u <> \"/a.txt\", \"Nonsense\"]]", "$Failed", 0);
     assert_eval_eq("First[AbsoluteTiming[ssr = TimeConstrained[Import[u <> \"/slow.txt\"], 1]]] < 10", "True", 0);
     assert_eval_eq("ssr", "$Aborted", 0);
@@ -254,6 +313,15 @@ static void test_urls(void) {
 #endif
 
 int main(void) {
+#ifndef _WIN32
+    /* A private $TemporaryDirectory, so that counting the "mathilda-*"
+     * folders left behind is not disturbed by other tests running at once. */
+    static char tmp[512];
+    const char* t = getenv("TMPDIR");
+    snprintf(tmp, sizeof tmp, "%s/mth_import_url_XXXXXX", t && *t ? t : "/tmp");
+    if (!mkdtemp(tmp)) { perror("mkdtemp"); return 1; }
+    setenv("TMPDIR", tmp, 1);
+#endif
     symtab_init();
     core_init();
     TEST(test_attributes);
@@ -266,6 +334,9 @@ int main(void) {
     TEST(test_allow_internet_variable);
 #ifndef _WIN32
     TEST(test_urls);
+#endif
+#ifndef _WIN32
+    ASSERT(rmdir(tmp) == 0);                 /* every temporary file was deleted */
 #endif
     printf("All import_url tests passed!\n");
     return 0;

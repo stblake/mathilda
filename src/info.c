@@ -6277,8 +6277,8 @@ void info_init(void) {
         "$AllowInternet\n"
         "\tcontrols whether Mathilda may access the Internet. True by default.\n"
         "\n"
-        "While it is anything but True, Import and ImportString of a URL give Import::nfurl\n"
-        "and $Failed without opening a connection. Programs started with Run or\n"
+        "While it is anything but True, Import of a URL gives Import::nfurl and\n"
+        "$Failed without opening a connection (ImportString never opens one). Programs started with Run or\n"
         "RunProcess are not restricted.");
     symtab_set_docstring("$AutoArrayPacking",
         "$AutoArrayPacking\n"

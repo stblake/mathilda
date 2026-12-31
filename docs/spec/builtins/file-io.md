@@ -554,10 +554,18 @@ Out[3]= {32, 24}
   GRIB, Parquet and Matrix Market files by their signatures, other text as
   `"Text"`. Unknown binary data gives `Import::infer` and `$Failed`.
 - Text is taken to be UTF-8, whatever character set the server names.
-- Redirects are followed. Spaces and non-ASCII characters in the URL are
+- Redirects are followed (at most 20), only to `http`, `https`, `ftp` or `ftps`;
+  from an `https` or `ftps` URL only to `https` or `ftps`, so a secure transfer
+  is never downgraded. Spaces and non-ASCII characters in the URL are
   percent-encoded.
+- Limits, chosen so that no legitimate large download is cut off by a total
+  time limit: a file over **1 GiB** is refused; a connection must be made within
+  **30 seconds**; a transfer slower than **1 byte per second for 60 seconds**
+  (a stalled server) is abandoned. Each gives `Import::nfurl` with the reason.
 - `Import::nfurl` and `$Failed` when the file cannot be retrieved. An HTTP error
-  such as 404 is a failure: the server's error page is never imported.
+  such as 404 is a failure: the server's error page is never imported. A user
+  name and password in the URL (`https://user:pw@host/...`) are not shown in
+  the message.
 - The transfer is made by the `curl` program, which macOS and Windows 10 and later
   include and every Linux distribution packages. Without it: `Import::nocurl` and
   `$Failed`. The usual proxy variables (`https_proxy`, ...) apply; `~/.curlrc` is
@@ -573,9 +581,13 @@ Import["https://raw.githubusercontent.com/kkkmail/STM/refs/heads/master/STM.m"] 
 ## $AllowInternet
 Controls whether Mathilda may access the Internet. The default is `True`.
 
-- While it is `False`, or anything but `True`, `Import` and `ImportString` of a URL give `Import::nfurl`
+- While it is `False`, or anything but `True`, `Import` of a URL gives `Import::nfurl`
   and `$Failed` without opening a connection. Files on disk and strings of data
-  are imported as usual.
+  are imported as usual (`ImportString` never opens a connection).
+- If `Kernel/settings.m` is damaged (a syntax error, an invalid value) and names
+  `$AllowInternet` but no valid value of it can be read, the start fails closed:
+  `$AllowInternet` is `False` for that session, with
+  `InitializationValue::nointernet`. A syntax error skips only its own line.
 - It has no attributes. Assign to it for the session, or use
   `Block[{$AllowInternet = False}, ...]` for one evaluation.
 - `InitializationValue[$AllowInternet] = False` turns it off for later sessions.
@@ -596,8 +608,10 @@ Imports data from a string.
   string is evaluated), `"Image"`, `"MTX"`, `"HDF5"` and every other format and
   element of `Import`.
 - `ImportString["data"]` — the format is told from the contents (below).
-- `ImportString["https://..."]`, a string that is one URL and nothing else, and
-  `ImportString[URL["https://..."], ...]` — `Import` of that URL.
+- The string is always the data. `ImportString` never retrieves anything:
+  `ImportString["https://..."]` is that text (with or without a format such as
+  `"String"` or `"Text"`); use `Import` for a URL. A first argument
+  `URL["..."]` is not a string (below).
 
 **Features**:
 - `Protected`.
@@ -607,10 +621,8 @@ Imports data from a string.
   `"Table"`. Anything else is `"Text"`.
 - Binary data may be a string from `Import[file, "String"]`, or have one character
   (code 0 to 255) per byte.
-- **Difference from the reference**: there a string holding a URL is plain data;
-  here it is fetched, and a `.m` or `.wl` URL is executed, as by `Import`. Take
-  care with strings from elsewhere; `StringLength`, `StringSplit` and the other
-  string functions never fetch.
+- Nothing in the string is evaluated unless the format `"Package"` is given;
+  no format is ever inferred as `"Package"`.
 - A first argument that is not a string gives `ImportString::string` and stays
   unevaluated. A format that `Import` does not have gives `Import::fmtnosup` and
   `$Failed`.

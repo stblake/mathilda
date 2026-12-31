@@ -1,4 +1,4 @@
-/* urlfetch.h -- downloads for Import and ImportString, and the private
+/* urlfetch.h -- downloads for Import (ImportString never fetches), and the private
  * temporary files both read from.
  *
  * The transfer is made by the `curl` program, started directly (no shell).

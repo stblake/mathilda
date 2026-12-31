@@ -441,37 +441,46 @@ static bool import_args_ok(const Expr* call)
     return n >= 1;
 }
 
+/* A new call Import[path, fmt, rest...], where rest is the arguments of `call`
+ * after its first; no fmt when fmt is NULL. The call is built afresh, never
+ * edited in place: expr_copy only shares the node, so writing into a "copy"
+ * would rewrite the caller's own expression. NULL when out of memory. */
+static Expr* import_call(const char* path, const char* fmt, const Expr* call)
+{
+    size_t n = call->data.function.arg_count, k = 0, i;
+    Expr** a = malloc((n + 1) * sizeof *a);
+    Expr* d;
+    if (!a) return NULL;
+    a[k++] = expr_new_string(path);
+    if (fmt) a[k++] = expr_new_string(fmt);
+    for (i = 1; i < n; i++) a[k++] = expr_copy(call->data.function.args[i]);
+    d = expr_new_function(expr_new_symbol("Import"), a, k);
+    free(a);
+    return d;
+}
+
 /* Import `path`, a temporary file (released here), with the arguments of `call`
- * after its first; `tables` as for sniff_format. Where Import leaves an unknown format unevaluated, the format
- * is told from the contents, or, when it was named, reported and $Failed: the
- * data must not be fetched again each time the result is evaluated. */
+ * after its first; `tables` as for sniff_format. Where Import leaves an unknown
+ * format unevaluated, the format is told from the contents, or, when it was
+ * named, reported and $Failed: the data must not be fetched again each time the
+ * result is evaluated. */
 static Expr* import_temp(const Expr* call, char* path, bool tables)
 {
     size_t n = call->data.function.arg_count;
     const Expr* spec = n > 1 && !is_rule_arg(call->data.function.args[1])
                        ? call->data.function.args[1] : NULL;
-    Expr* c = expr_copy((Expr*)call);
-    Expr* out = NULL;
+    Expr* c = import_call(path, NULL, call);
+    Expr* out = c ? import_file(c) : NULL;
     const char* fmt;
 
-    expr_free(c->data.function.args[0]);
-    c->data.function.args[0] = expr_new_string(path);
-    out = import_file(c);
+    expr_free(c);
     if (!out && !spec && (fmt = sniff_format(path, tables)) != NULL) {
-        Expr** a = malloc((n + 1) * sizeof *a);
-        if (a) {
-            size_t i;
-            Expr* d;
-            a[0] = expr_new_string(path);
-            a[1] = expr_new_string(fmt);
-            for (i = 1; i < n; i++) a[i + 1] = expr_copy(call->data.function.args[i]);
-            d = expr_new_function(expr_new_symbol("Import"), a, n + 1);
-            free(a);
+        Expr* d = import_call(path, fmt, call);
+        if (d) {
             out = import_file(d);
             expr_free(d);
         }
     }
-    expr_free(c);
     if (!out) {
         if (n > (spec ? 2u : 1u)) {
             mth_message("Import", "optx", "An option in the call is not supported for this format.");
@@ -522,7 +531,7 @@ static Expr* builtin_import(Expr* res)
 static char* string_bytes(const char* s, size_t* len)
 {
     size_t n = strlen(s), i, w = 0;
-    unsigned char* b = malloc(n + 1);
+    unsigned char* b = calloc(n + 1, 1);    /* zeroed: no read of unset bytes (and no gcc -Wmaybe-uninitialized) */
     if (!b) return NULL;
     for (i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i], d = (unsigned char)s[i + 1];
@@ -544,12 +553,12 @@ static char* string_bytes(const char* s, size_t* len)
 }
 
 /* ImportString["data"], ImportString["data", fmt] -- the string as the contents
- * of a file, imported from one. A string that is one URL, or URL["..."], is
- * Import of that URL. */
+ * of a file, imported from one. The string is always the data: one that looks
+ * like a URL is not fetched (ImportString["https://..."] is that text), and
+ * nothing in it is executed unless the format "Package" is asked for. */
 static Expr* builtin_importstring(Expr* res)
 {
     const char* s;
-    const char* url;
     char* path;
     char* b;
     size_t n = 0;
@@ -557,17 +566,14 @@ static Expr* builtin_importstring(Expr* res)
     bool ok = false;
 
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
-    url = url_head_arg(res->data.function.args[0]);
     s = str_arg(res, 0);
-    if (!s && !url_has_scheme(url)) {
+    if (!s) {
         char* t = expr_to_string_outputform(res->data.function.args[0]);
         mth_message("ImportString", "string", "First argument %s is not a string.", t ? t : "");
         free(t);
         return NULL;
     }
     if (!import_args_ok(res)) return NULL;
-    if (!url && url_is_url(s)) url = s;
-    if (url) return import_url(res, url);
 
     b = string_bytes(s, &n);
     path = b ? temp_file_new("ImportString") : NULL;
@@ -948,7 +954,9 @@ void imageio_init(void)
         "Import[\"https://...\"] and Import[URL[\"...\"]] download the file (http, https or ftp, with "
         "the curl program) and import it like a file of that name, so a .m URL is executed: use only "
         "sources you trust, or give \"Text\" to see the code. A name without a known extension is "
-        "imported by its contents. Import::nfurl and $Failed when it cannot be retrieved.\n"
+        "imported by its contents. Import::nfurl and $Failed when it cannot be retrieved: an HTTP "
+        "error, a redirect from https to an insecure protocol, a file over 1 GiB, a connection not "
+        "made within 30 seconds, or a transfer slower than 1 byte per second for 60 seconds.\n"
         "Scientific array formats, chosen by extension or by name (Import[\"f\", \"HDF5\"], "
         "Import[\"f\", {\"HDF5\", elem, ...}]): HDF5 (.h5 .hdf5 .he5), NetCDF (.nc .nc4 .cdf), GRIB "
         "editions 1 and 2 (.grib .grb .grib2 .grb2), Parquet (.parquet) and MTX / MatrixMarket "
@@ -996,8 +1004,9 @@ void imageio_init(void)
         "ImportString[\"data\"] finds the format from the contents: images, HDF5, NetCDF, GRIB, Parquet "
         "and Matrix Market data by their signatures, two or more lines with the same number of fields "
         "as \"Table\", anything else as \"Text\".\n"
-        "ImportString[\"https://...\"], a string that is just one URL, and ImportString[URL[\"...\"]] "
-        "are Import of that URL; a .m or .wl URL is executed.");
+        "The string is always the data itself: ImportString never retrieves a URL "
+        "(ImportString[\"https://...\"] is that text; use Import for a URL), and evaluates "
+        "nothing unless the format \"Package\" is given.");
 
     symtab_add_builtin("Export", builtin_export);
     symtab_get_def("Export")->attributes |= ATTR_PROTECTED;

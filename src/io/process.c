@@ -183,23 +183,91 @@ static bool wait_aborted(void) {
 
 #ifdef _WIN32
 
-/* No fork here: CreateProcess, which also looks beside Mathilda.exe and in the
- * system directory before the PATH. */
+/* Is p[0, n) an absolute path: "X:\..." / "X:/..." or a UNC "\\server\..."? A
+ * relative PATH entry ("bin", ".", "") is resolved against the current
+ * directory, which is exactly what must never supply the program. */
+static bool win_path_absolute(const char* p, size_t n) {
+    if (n >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) &&
+        p[1] == ':' && (p[2] == '\\' || p[2] == '/'))
+        return true;
+    return n >= 2 && (p[0] == '\\' || p[0] == '/') && (p[1] == '\\' || p[1] == '/');
+}
+
+static bool win_is_file(const char* path) {
+    DWORD a = GetFileAttributesA(path);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+/* dir[0, n) \ name ext, malloc'd; NULL when out of memory. */
+static char* win_join(const char* dir, size_t n, const char* name, const char* ext) {
+    size_t nl = strlen(name), el = strlen(ext);
+    bool sep = n > 0 && dir[n - 1] != '\\' && dir[n - 1] != '/';
+    char* s = malloc(n + 1 + nl + el + 1);
+    if (!s) return NULL;
+    memcpy(s, dir, n);
+    if (sep) s[n++] = '\\';
+    memcpy(s + n, name, nl);
+    memcpy(s + n + nl, ext, el + 1);
+    return s;
+}
+
+/* The full path of program `name` (malloc'd), or NULL when there is none: the
+ * system directory (System32) first, then the ABSOLUTE entries of the PATH, in
+ * order. The current directory and relative PATH entries are never searched --
+ * CreateProcess given no application name would look in the current directory
+ * (and beside Mathilda.exe) first, so a curl.exe planted in the folder a user
+ * works in would run instead. A name without an extension gets ".exe". A name
+ * that is itself a path is used only when absolute. */
+static char* win_find_program(const char* name) {
+    const char* base = name + strcspn(name, "\\/:");
+    if (*base) {
+        size_t n = strlen(name);
+        return win_path_absolute(name, n) && win_is_file(name) ? mathilda_strdup(name) : NULL;
+    }
+    const char* ext = strchr(name, '.') ? "" : ".exe";
+    char sys[MAX_PATH];
+    UINT sn = GetSystemDirectoryA(sys, (UINT)sizeof sys);
+    if (sn > 0 && sn < sizeof sys) {
+        char* c = win_join(sys, sn, name, ext);
+        if (!c || win_is_file(c)) return c;
+        free(c);
+    }
+    const char* path = getenv("PATH");
+    while (path && *path) {
+        const char* end = strchr(path, ';');
+        size_t len = end ? (size_t)(end - path) : strlen(path);
+        const char* d = path;
+        if (len >= 2 && d[0] == '"' && d[len - 1] == '"') { d++; len -= 2; }
+        if (win_path_absolute(d, len)) {
+            char* c = win_join(d, len, name, ext);
+            if (!c || win_is_file(c)) return c;
+            free(c);
+        }
+        path = end ? end + 1 : NULL;
+    }
+    return NULL;
+}
+
+/* No fork here: CreateProcess, given the program's full path as its application
+ * name (win_find_program), so that it searches nowhere itself. */
 ProcessOutcome process_run(const char* const* argv, int* code) {
-    size_t len = 1;
-    for (size_t i = 0; argv[i]; i++) len += strlen(argv[i]) + 3;
+    char* prog = win_find_program(argv[0]);
+    if (!prog) return PROCESS_NOT_STARTED;
+    size_t len = strlen(prog) + 4;
+    for (size_t i = 1; argv[i]; i++) len += strlen(argv[i]) + 3;
     char* cmd = malloc(len);
-    if (!cmd) return PROCESS_NOT_STARTED;
-    char* w = cmd;
-    for (size_t i = 0; argv[i]; i++) w += sprintf(w, "%s\"%s\"", i ? " " : "", argv[i]);
+    if (!cmd) { free(prog); return PROCESS_NOT_STARTED; }
+    char* w = cmd + sprintf(cmd, "\"%s\"", prog);
+    for (size_t i = 1; argv[i]; i++) w += sprintf(w, " \"%s\"", argv[i]);
 
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
     memset(&si, 0, sizeof si);
     memset(&pi, 0, sizeof pi);
     si.cb = sizeof si;
-    BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    BOOL ok = CreateProcessA(prog, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
     free(cmd);
+    free(prog);
     if (!ok) return PROCESS_NOT_STARTED;
     ProcessOutcome how = PROCESS_EXITED;
     while (WaitForSingleObject(pi.hProcess, POLL_MS) == WAIT_TIMEOUT) {

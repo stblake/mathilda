@@ -8,6 +8,9 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1          /* mkdtemp under _POSIX_C_SOURCE */
+#endif
 
 #include "test_utils.h"
 #include "core.h"
@@ -107,13 +110,32 @@ static void test_foreign_file(void) {
                    "\"msg\"", 0);
     assert_eval_eq("Quiet[InitializationValue[$RecursionLimit] =.]", "$Failed", 0);
     ASSERT(file_is(text));
+    /* The $AllowInternet entry is not valid, so loading fails closed. */
     settings_load();
-    assert_eval_eq("{hacked, $AllowInternet, $RecursionLimit}", "{hacked, True, 3000}", 0);
-    assert_eval_eq("$RecursionLimit = 1024", "1024", 0);
-    /* A syntax error keeps what came before it. */
+    assert_eval_eq("{hacked, $AllowInternet, $RecursionLimit}", "{hacked, False, 3000}", 0);
+    assert_eval_eq("$RecursionLimit = 1024; $AllowInternet = True", "True", 0);
+    /* A syntax error skips only its own line: what comes after it is still read. */
     write_file("$RecursionLimit = 3000;\nf[1, ;\n$AllowInternet = False;\n");
-    assert_eval_eq("Quiet[{InitializationValue[$RecursionLimit], Head[InitializationValue[$AllowInternet]]}]",
-                   "{3000, Missing}", 0);
+    assert_eval_eq("Quiet[{InitializationValue[$RecursionLimit], InitializationValue[$AllowInternet]}]",
+                   "{3000, False}", 0);
+    settings_load();
+    assert_eval_eq("{$AllowInternet, $RecursionLimit}", "{False, 3000}", 0);
+    assert_eval_eq("$RecursionLimit = 1024; $AllowInternet = True", "True", 0);
+    /* An unterminated comment before the entry does not hide it either. */
+    write_file("(* note\n$AllowInternet = False;\n");
+    settings_load();
+    assert_eval_eq("$AllowInternet", "False", 0);
+    assert_eval_eq("$AllowInternet = True", "True", 0);
+    /* A damaged file that names $AllowInternet with no valid value fails closed. */
+    write_file("$AllowInternet = Flase;\n$RecursionLimit = 3000;\n");
+    settings_load();
+    assert_eval_eq("{$AllowInternet, $RecursionLimit}", "{False, 3000}", 0);
+    assert_eval_eq("$RecursionLimit = 1024; $AllowInternet = True", "True", 0);
+    /* A damaged file that does not name it leaves it alone. */
+    write_file("junk[;\n$RecursionLimit = 3000;\n");
+    settings_load();
+    assert_eval_eq("{$AllowInternet, $RecursionLimit}", "{True, 3000}", 0);
+    assert_eval_eq("$RecursionLimit = 1024", "1024", 0);
 }
 
 static void test_load(void) {

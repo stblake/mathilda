@@ -182,6 +182,52 @@ static void first_line(const char* path, char* buf, size_t cap)
     buf[strcspn(buf, "\r\n")] = '\0';
 }
 
+/* The URL as it may be shown in a message (malloc'd): without the user name
+ * and password of https://user:pw@host/..., which must not reach a log or a
+ * screen. NULL when out of memory. */
+static char* url_redacted(const char* url)
+{
+    const char* host = strstr(url, "://");
+    const char* end;
+    const char* at = NULL;
+    const char* p;
+    char* out;
+    size_t pre;
+    if (!host) return mathilda_strdup(url);
+    host += 3;
+    end = host + strcspn(host, "/?#");
+    for (p = host; p < end; p++)
+        if (*p == '@') at = p;
+    if (!at) return mathilda_strdup(url);
+    pre = (size_t)(host - url);
+    out = malloc(strlen(url) + 1);
+    if (!out) return NULL;
+    memcpy(out, url, pre);
+    strcpy(out + pre, at + 1);
+    return out;
+}
+
+/* Is the URL's scheme https or ftps (any case)? */
+static bool url_is_secure(const char* url)
+{
+    return url_has_scheme(url) && (url[4] == 's' || url[4] == 'S');
+}
+
+/* Why curl failed, for the exit codes of the limits url_fetch sets; NULL for
+ * any other (curl's own first line of error output is used). */
+static const char* curl_limit_reason(int code)
+{
+    switch (code) {
+    case 1:  return "the protocol is not allowed (a redirect may only lead to http,"
+                    " https, ftp or ftps, and from https or ftps only to https or ftps)";
+    case 28: return "the connection was not made within 30 seconds, or the transfer"
+                    " stalled (under 1 byte per second for 60 seconds)";
+    case 47: return "too many redirects (more than 20)";
+    case 63: return "the file is larger than the limit of 1 GiB";
+    default: return NULL;
+    }
+}
+
 /* The symbol's value is read at each use, not mirrored in a C flag, so that
  * Block[{$AllowInternet = False}, ...] and Clear count too. */
 bool url_internet_allowed(void)
@@ -209,12 +255,15 @@ char* url_fetch(const char* url, Expr** value)
     char* enc;
     char* path;
     char* log;
+    char* shown = url_redacted(url);
+    const char* show = shown ? shown : "the URL";
     int code = 0;
     ProcessOutcome how;
 
     *value = NULL;
     if (!url_internet_allowed()) {
-        mth_message("Import", "nfurl", "Unable to retrieve data from %s: $AllowInternet is not True.", url);
+        mth_message("Import", "nfurl", "Unable to retrieve data from %s: $AllowInternet is not True.", show);
+        free(shown);
         *value = expr_new_symbol(SYM_DollarFailed);
         return NULL;
     }
@@ -223,18 +272,25 @@ char* url_fetch(const char* url, Expr** value)
     path = temp_file_new(name);
     log = temp_file_new("curl.log");
     if (!enc || !path || !log) {
-        mth_message("Import", "nfurl", "Unable to retrieve data from %s: %s.", url,
+        mth_message("Import", "nfurl", "Unable to retrieve data from %s: %s.", show,
                     "no temporary file could be created");
         how = PROCESS_NOT_STARTED;
     } else {
+        /* Limits. No total time limit, which would cut off a large download on
+         * a slow but working line: a connection must be made in 30 s, and a
+         * transfer under 1 byte/s for 60 s has stalled. Files over 1 GiB are
+         * refused. A secure URL may only be redirected to a secure protocol. */
         const char* const argv[] = {
             "curl",
             "--disable",              /* first: no ~/.curlrc, which could redirect the output */
             "--silent", "--show-error", "--stderr", log,
             "--fail",                 /* an HTTP error is a failure, not a page to import */
             "--location", "--max-redirs", "20",
-            "--proto", "=http,https,ftp,ftps", "--proto-redir", "=http,https,ftp,ftps",
+            "--proto", "=http,https,ftp,ftps",
+            "--proto-redir", url_is_secure(url) ? "=https,ftps" : "=http,https,ftp,ftps",
             "--connect-timeout", "30",
+            "--speed-limit", "1", "--speed-time", "60",
+            "--max-filesize", "1073741824",
             "--globoff",              /* [ ] { } in the URL are literal */
             "--output", path, "--url", enc, NULL };
         how = process_run(argv, &code);
@@ -242,10 +298,12 @@ char* url_fetch(const char* url, Expr** value)
             mth_message("Import", "nocurl",
                         "The program curl, which retrieves URLs, was not found or could not be started.");
         else if (how == PROCESS_EXITED && code != 0) {
-            const char* w;
-            first_line(log, why, sizeof why);
-            w = strncmp(why, "curl: ", 6) == 0 ? why + 6 : why;
-            mth_message("Import", "nfurl", "Unable to retrieve data from %s%s%s.", url,
+            const char* w = curl_limit_reason(code);
+            if (!w) {
+                first_line(log, why, sizeof why);
+                w = strncmp(why, "curl: ", 6) == 0 ? why + 6 : why;
+            }
+            mth_message("Import", "nfurl", "Unable to retrieve data from %s%s%s.", show,
                         *w ? ": " : "", w);
         } else if (how == PROCESS_EXITED) {
             /* An empty document may leave no file behind. */
@@ -254,6 +312,7 @@ char* url_fetch(const char* url, Expr** value)
         }
     }
     free(enc);
+    free(shown);
     temp_file_release(log);
     if (how == PROCESS_EXITED && code == 0) return path;
     temp_file_release(path);
