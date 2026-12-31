@@ -804,6 +804,8 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
     }
     if ((h == SYM_Do && na >= 2) || (h == SYM_While && na == 2) || (h == SYM_For && na == 4)
         || (h == SYM_If && na == 2)) { *out = CT_INT; return true; }
+    /* loop control: a statement (the emitter checks it belongs to the loop) */
+    if ((h == SYM_Break || h == SYM_Continue) && na == 0) { *out = CT_INT; return true; }
     if (h == SYM_Nest && na == 3) {
         FnSpec s; CompileType tn, tx;
         if (!fn_resolve(A[0], 1, &s) || !infer_type(c, A[2], &tn) || tn != CT_INT

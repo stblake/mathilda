@@ -66,6 +66,9 @@ typedef struct { int reg; bool tmp; CompileType type; bool built; } Val;
 /* ------------------------------------------------------------------ *
  *  Compiler context (the program builder)                             *
  * ------------------------------------------------------------------ */
+#define CTX_MAX_LOOPF 16      /* nested Do/While/For with Break/Continue frames */
+#define CTX_MAX_LOOPJ 64      /* Break / Continue jumps per loop */
+
 typedef struct {
     Instr* code; size_t n, cap;
     int nlocals;        /* registers [0,nlocals) are args/locals */
@@ -89,6 +92,18 @@ typedef struct {
      * visible, and emit_apply saves/restores nslot around each body. */
     struct { int reg; CompileType type; } slot[FN_MAX_PARAMS];
     int nslot;
+
+    /* Do / While / For being lowered, innermost last: the jumps their Break[]
+     * and Continue[] emitted, patched once the loop's exit and step are known
+     * (compile_emit_ctrl.c, loopctl_*).  A frame records the inlining state at
+     * entry, so a Break inside an inlined body never jumps out of it. */
+    struct {
+        size_t brk[CTX_MAX_LOOPJ]; int nbrk;
+        size_t cnt[CTX_MAX_LOOPJ]; int ncnt;
+        int nslot, inlining, fusing;
+        bool ctl_ok;                  /* the body's Break/Continue are this loop's */
+    } loopf[CTX_MAX_LOOPF];
+    int nloopf;
     bool ok;
     unsigned flags;     /* COMPILE_FOLD_GLOBALS, ... */
     int inlining;       /* >0 while lowering an inlined CompiledFunction body */

@@ -21,6 +21,7 @@
  * last clamped to hi -- each operation in the C code's order, so the same bits;
  * a zero step, a NaN or a count past an int64 fails to the interpreter; the
  * step's sign, read once, picks the clamp.  The list form loads list[[k]].  Returns 0 when neither form applies. */
+static bool loopctl_mentions(const Expr* e);
 static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
     const Expr* sp = A[1];
     if (sp->type != EXPR_FUNCTION || sp->data.function.head->type != EXPR_SYMBOL
@@ -37,6 +38,8 @@ static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
         if (!infer_type(c, a[1], &lt) || !CT_IS_ARRAY(lt) || CT_RANK(lt) != 1) return 0;
         CompileType el = CT_ELEM(lt);
         if (!(el == CT_REAL || el == CT_INT || el == CT_COMPLEX)) return 0;
+        /* no frame here: a Break[] / Continue[] would reach an enclosing loop */
+        if (loopctl_mentions(A[0])) { c->ok = false; return -1; }
         Val av; if (!emit(c, a[1], &av)) return -1;
         int rn = alloc_temp(c), rk = alloc_temp(c), rc = alloc_temp(c), rx = alloc_temp(c);
         ins(c, OP_A_SIZE, (uint32_t)rn, (uint32_t)av.reg, 0, z);
@@ -65,6 +68,7 @@ static int emit_do_real_or_list(Ctx* c, Expr* const* A, Val* out) {
               && (td == CT_REAL || td == CT_INT))) return 0;
         bool real = tl == CT_REAL || th == CT_REAL || td == CT_REAL;
         if (!real) return 0;                          /* the integer Do below */
+        if (loopctl_mentions(A[0])) { c->ok = false; return -1; }   /* as above */
         int rlo = alloc_temp(c), rhi = alloc_temp(c), rcnt = alloc_temp(c), rk = alloc_temp(c);
         int rc = alloc_temp(c), rx = alloc_temp(c), t1 = alloc_temp(c), t2 = alloc_temp(c);
         int rdi = alloc_temp(c), rad = alloc_temp(c), rpos = alloc_temp(c);
@@ -147,6 +151,80 @@ static void join_coerce_e(Ctx* c, Val* v, CompileType t, const Expr* src) {
     coerce(c, v, t);
 }
 static void join_coerce(Ctx* c, Val* v, CompileType t) { join_coerce_e(c, v, t, NULL); }
+
+/* ------------------------------------------------------------------ *
+ *  Break[] / Continue[]                                               *
+ * ------------------------------------------------------------------ *
+ * A Do / While / For owns the Break[] and Continue[] its body reaches through
+ * statement heads only (CompoundExpression, If, Which, Switch, Module, Block,
+ * With); a nested Do / While / For owns its own.  Such a loop pushes a frame,
+ * the two heads emit an OP_JMP recorded in it, and the loop patches them when
+ * its step (Continue) and exit (Break) are known.  Loop control under any
+ * other head -- a Table, a Map, an inlined Function, a real or list iterator
+ * -- would leave that construct mid-way, so the loop is refused (it ran
+ * interpreted before: Do[If[i == 3, Continue[]]; x = x + i, {i, 10^5}] was
+ * ~150x slower than its If rewrite). */
+static bool loopctl_mentions(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count == 0
+        && (hd->data.symbol.name == SYM_Break || hd->data.symbol.name == SYM_Continue)) return true;
+    if (loopctl_mentions(hd)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (loopctl_mentions(e->data.function.args[i])) return true;
+    return false;
+}
+static bool loopctl_scan(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    const Expr* hd = e->data.function.head;
+    if (hd->type != EXPR_SYMBOL) return !loopctl_mentions(e);
+    const char* h = hd->data.symbol.name;
+    size_t na = e->data.function.arg_count;
+    if ((h == SYM_Break || h == SYM_Continue) && na == 0) return true;
+    if (h == SYM_Do || h == SYM_While || h == SYM_For) return true;   /* their own */
+    if (h == SYM_CompoundExpression || h == SYM_If || h == SYM_Which || h == SYM_Switch
+        || h == SYM_Module || h == SYM_Block || h == SYM_With) {
+        for (size_t i = 0; i < na; i++)
+            if (!loopctl_scan(e->data.function.args[i])) return false;
+        return true;
+    }
+    return !loopctl_mentions(e);
+}
+/* Open a frame for the loop whose body is `body`; false (c->ok cleared) when
+ * the body's loop control is not this loop's to lower. */
+static bool loopctl_push(Ctx* c, const Expr* body) {
+    if (!loopctl_scan(body) || c->nloopf >= CTX_MAX_LOOPF) { c->ok = false; return false; }
+    int k = c->nloopf++;
+    c->loopf[k].nbrk = c->loopf[k].ncnt = 0;
+    c->loopf[k].nslot = c->nslot;
+    c->loopf[k].inlining = c->inlining;
+    c->loopf[k].fusing = c->fusing;
+    c->loopf[k].ctl_ok = true;
+    return true;
+}
+/* Close the innermost frame: Continue[] goes to `cont`, Break[] to `brk`. */
+static void loopctl_pop(Ctx* c, size_t cont, size_t brk) {
+    if (c->nloopf <= 0) return;
+    int k = --c->nloopf;
+    if (!c->ok) return;
+    for (int i = 0; i < c->loopf[k].nbrk; i++) c->code[c->loopf[k].brk[i]].b = (uint32_t)brk;
+    for (int i = 0; i < c->loopf[k].ncnt; i++) c->code[c->loopf[k].cnt[i]].b = (uint32_t)cont;
+}
+/* Break[] / Continue[] inside the innermost frame: a jump, patched later. */
+static int emit_loopctl(Ctx* c, bool is_break, Val* out) {
+    if (c->nloopf <= 0) { c->ok = false; return -1; }
+    int k = c->nloopf - 1;
+    if (!c->loopf[k].ctl_ok || c->loopf[k].nslot != c->nslot || c->loopf[k].inlining != c->inlining
+        || c->loopf[k].fusing != c->fusing || c->vector_mode) { c->ok = false; return -1; }
+    int* nj = is_break ? &c->loopf[k].nbrk : &c->loopf[k].ncnt;
+    if (*nj >= CTX_MAX_LOOPJ) { c->ok = false; return -1; }
+    (is_break ? c->loopf[k].brk : c->loopf[k].cnt)[(*nj)++] = c->n;
+    Slot z; memset(&z, 0, sizeof z);
+    ins(c, OP_JMP, 0, 0, 0, z);
+    Slot s0; memset(&s0, 0, sizeof s0);
+    *out = emit_const(c, s0, CT_INT);                  /* never reached: a statement */
+    return c->ok ? 1 : -1;
+}
 
 /* ------------------------------------------------------------------ *
  *  First-match-wins conditional ladders: Which / Switch / Piecewise    *
@@ -292,6 +370,8 @@ static bool emit_ladder(Ctx* c, int rr, CompileType rt, const Rung* rungs,
 }
 
 int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out) {
+    if (na == 0 && (strcmp(h, "Break") == 0 || strcmp(h, "Continue") == 0))
+        return emit_loopctl(c, h[0] == 'B', out);
     (void)e;
     /*
      * If[cond, then] -- no else branch. A STATEMENT, not a value: the
@@ -915,6 +995,9 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
      * one implementation of the loop and makes the multi-iterator form correct
      * by the same argument as the single one. */
     if (strcmp(h, "Do") == 0 && na > 2) {
+        /* The nested form would let Break[] leave only the innermost level;
+         * the interpreter's leaves the whole Do. */
+        if (loopctl_mentions(A[0])) { c->ok = false; return -1; }
         Expr** ia = malloc((na - 1) * sizeof(Expr*));
         if (!ia) { c->ok = false; return -1; }
         ia[0] = expr_copy((Expr*)A[0]);
@@ -979,9 +1062,12 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             ins(c, OP_CONST, (uint32_t)rc, 0, 0, one);
             ins_f(c, OP_ADD_I, IF_FORCECHK, (uint32_t)rend, (uint32_t)rhi, (uint32_t)rc, z);
             size_t Lb = c->n;
-            Val bod; if (!emit(c, A[0], &bod)) { c->nscope -= pushed; return -1; }
+            if (!loopctl_push(c, A[0])) { c->nscope -= pushed; return -1; }
+            Val bod; if (!emit(c, A[0], &bod)) { loopctl_pop(c, 0, 0); c->nscope -= pushed; return -1; }
             free_if_tmp(c, bod);
+            size_t Lstep = c->n;                     /* Continue[]: the step */
             ins(c, OP_LOOP, (uint32_t)ri, (uint32_t)rend, (uint32_t)Lb, one);
+            loopctl_pop(c, Lstep, c->n);             /* Break[]: past the loop */
             if (c->ok) c->code[jz].b = (uint32_t)c->n;
             c->temp_top -= 2;                                /* rc, rend */
         } else {
@@ -989,13 +1075,16 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             int rc = alloc_temp(c);
             ins(c, s.di > 0 ? OP_LE_I : OP_GE_I, (uint32_t)rc, (uint32_t)ri, (uint32_t)rhi, z);
             size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)rc, 0, z); c->temp_top--;
-            Val bod; if (!emit(c, A[0], &bod)) { c->nscope -= pushed; return -1; }
+            if (!loopctl_push(c, A[0])) { c->nscope -= pushed; return -1; }
+            Val bod; if (!emit(c, A[0], &bod)) { loopctl_pop(c, 0, 0); c->nscope -= pushed; return -1; }
             free_if_tmp(c, bod);
             /* Force-check the counter step: in wrap mode i += di at the int64
              * edge would wrap and the `i <= hi` test never fails -> non-
              * terminating loop. Bail to the interpreter instead (IF_FORCECHK). */
+            size_t Lstep = c->n;
             Slot step; step.i = s.di; ins_f(c, OP_INC_I, IF_FORCECHK, (uint32_t)ri, 0, 0, step);
             ins(c, OP_JMP, 0, 0, (uint32_t)Lp, z);
+            loopctl_pop(c, Lstep, c->n);
             if (c->ok) c->code[jz].b = (uint32_t)c->n;
         }
         c->nscope -= pushed; c->temp_top -= 2;
@@ -1007,14 +1096,22 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
     if ((strcmp(h, "While") == 0 && na == 2) || (strcmp(h, "For") == 0 && na == 4)) {
         bool isfor = h[0] == 'F';
         Slot z = { 0 };
+        /* loop control in the start, test or step is not the loop's */
+        if (loopctl_mentions(A[0]) || (isfor && (loopctl_mentions(A[1]) || loopctl_mentions(A[2])))) {
+            c->ok = false; return -1;
+        }
         if (isfor) { Val s; if (!emit(c, A[0], &s)) return -1; free_if_tmp(c, s); }
         size_t Lp = c->n;
         Val t; if (!emit(c, isfor ? A[1] : A[0], &t)) return -1;
         if (t.type != CT_BOOL) { c->ok = false; return -1; }
         size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)t.reg, 0, z); free_if_tmp(c, t);
-        Val bod; if (!emit(c, isfor ? A[3] : A[1], &bod)) return -1; free_if_tmp(c, bod);
-        if (isfor) { Val ic; if (!emit(c, A[2], &ic)) return -1; free_if_tmp(c, ic); }
+        if (!loopctl_push(c, isfor ? A[3] : A[1])) return -1;
+        Val bod; if (!emit(c, isfor ? A[3] : A[1], &bod)) { loopctl_pop(c, 0, 0); return -1; }
+        free_if_tmp(c, bod);
+        size_t Lstep = isfor ? c->n : Lp;             /* Continue[]: For's step, While's test */
+        if (isfor) { Val ic; if (!emit(c, A[2], &ic)) { loopctl_pop(c, 0, 0); return -1; } free_if_tmp(c, ic); }
         ins(c, OP_JMP, 0, 0, (uint32_t)Lp, z);
+        loopctl_pop(c, Lstep, c->n);
         if (c->ok) c->code[jz].b = (uint32_t)c->n;
         int r0 = alloc_temp(c); Slot s0; s0.i = 0; ins(c, OP_CONST, (uint32_t)r0, 0, 0, s0);
         out->reg = r0; out->tmp = true; out->type = CT_INT; return c->ok ? 1 : -1;

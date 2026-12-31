@@ -1051,6 +1051,42 @@ static void test_round3_findings(void) {
     ac_run("Clear[acRv, acRs, acRx, acRy, acRn, acRp, acRr, acRm, acRu, acRq]");
 }
 
+/* Break[] / Continue[] lower in Compile (a frame per Do / While / For, the
+ * jumps patched at the loop's step and exit), so loops using them compile
+ * automatically instead of running interpreted (~100-150x).  Loop control
+ * under any other head (Table, Scan, an inlined Function, a real or list
+ * iterator, a multi-iterator Do) is refused, and answers as before. */
+static void test_loop_control_compiles(void) {
+    long before = autocompile_closed_stmt_runs();
+    ac_int_same("(acBx = 0; Do[If[i == 3, Continue[]]; acBx = acBx + i, {i, 100000}]; acBx)");
+    ASSERT_MSG(autocompile_closed_stmt_runs() > before, "the Continue loop did not run compiled");
+    ac_int_same("(acBs = 0; Do[Do[If[j == 2, Break[]]; acBs = acBs + 1, {j, 5}], {i, 1000}]; acBs)");
+    ac_int_same("(acBs = 0.; Do[If[i > 500, Break[]]; acBs += Sin[1. i], {i, 1000}]; acBs)");
+    ac_int_same("(acBk = 0; acBs = 0.; While[True, acBk++; If[acBk > 1000, Break[]]; "
+                "If[Mod[acBk, 3] == 0, Continue[]]; acBs += 1./acBk]; {acBk, acBs})");
+    ac_int_same("(acBs = 0.; For[acBj = 1, acBj <= 1000, acBj++, If[EvenQ[acBj], Continue[]]; "
+                "If[acBj > 900, Break[]]; acBs += acBj]; {acBs, acBj})");
+    ac_int_same("(acBs = 0; Do[If[i + j > 7, Break[]]; acBs += i j, {i, 10}, {j, 10}]; acBs)");   /* multi-iterator */
+    ac_int_same("(acBs = 0.; Do[Scan[(If[# > 3., Break[]]; acBs += #) &, {1., 2., 3., 4., 5.}], {i, 50}]; acBs)");
+    ac_int_same("(acBs = 0.; Do[Table[If[j > 2, Break[]]; j, {j, 5}]; acBs += 1., {i, 30}]; acBs)");
+    ac_int_same("(acBs = 0.; Do[If[x > 0.5, Break[]]; acBs += x, {x, 0., 1., 0.01}]; acBs)");      /* real iterator */
+    ac_int_same("(acBs = 0; Do[If[i > 50, Break[], acBs += i], {i, 100}]; acBs)");                  /* If[c, Break[], x] */
+    /* user Compile: compiled, and equal to the interpreted body */
+    Expr* e = parse_expression(
+        "acBc = Compile[{{n, _Integer}}, Module[{s = 0, i = 0}, While[True, i++; If[i > n, Break[]]; "
+        "If[OddQ[i], Continue[]]; s += i]; s]]; "
+        "acBd = Compile[{{n, _Integer}}, Module[{s = 0}, Do[If[i == 5, Continue[]]; If[i > 8, Break[]]; s += i, "
+        "{i, 2, n, 2}]; s]]; "
+        "{Table[acBc[n] == Sum[If[EvenQ[k], k, 0], {k, n}], {n, 0, 30}], acBd[100], acBd[3], "
+        "CompileDiagnostics[{{n, _Integer}}, Module[{x = 0}, Do[If[i == 3, Continue[]]; x = x + i, {i, n}]; x]][[1]]}");
+    Expr* r = evaluate(e);
+    char* s2 = expr_to_string_fullform(r);
+    ASSERT_MSG(strstr(s2, "False") == NULL && strstr(s2, ", 20, 2, ") != NULL
+               && strstr(s2, "Rule[\"Compiled\", True]") != NULL, "loop control in Compile: %.300s", s2);
+    free(s2); expr_free(r); expr_free(e);
+    ac_run("Clear[acBx, acBs, acBk, acBj, acBc, acBd]");
+}
+
 /* A numloop loop stopped by a deadline leaves its variables part-way and ends
  * with the abort, as the interpreter (it bailed with nothing written, and the
  * interpreter's re-run aborted at once: s stayed 0). */
@@ -1122,6 +1158,7 @@ int main(void) {
     TEST(test_autocompile_switch_covers_direct_callers);
     TEST(test_round3_findings);
     TEST(test_round3_interrupted_loops_keep_progress);
+    TEST(test_loop_control_compiles);
 
     printf("All auto-compile tests passed!\n");
     return 0;

@@ -2516,6 +2516,9 @@ static bool exact_const_tree_rec(const Expr* e, int depth) {
          * the constant 1 */
         if (e->data.function.head->data.symbol.name == SYM_Slot
             || e->data.function.head->data.symbol.name == SYM_SlotSequence) return false;
+        /* a call with no arguments (Break[], Continue[], RandomReal[]) is not
+         * a constant tree: "every argument exact" holds of it vacuously */
+        if (e->data.function.arg_count == 0) return false;
         for (size_t i = 0; i < e->data.function.arg_count; i++)
             if (!exact_const_tree_rec(e->data.function.args[i], depth + 1)) return false;
         return true;
