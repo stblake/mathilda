@@ -292,12 +292,30 @@ static inline Expr* test_delist(Expr* r) {
 } while(0)
 
 #ifdef __GNUC__
+/* The hang guard ends in abort(), not in SIGALRM's default action, which leaves
+ * no core: CI prints a backtrace from every core, so a hang too rare to
+ * reproduce (trager_adversarial_r6_d03, once in ~3000 runs) names its place.
+ * Only in the suite's own process: the corpus drivers fork a child per record,
+ * and "killed by SIGALRM" is how they recognise a timeout. */
+static pid_t test_hang_guard_pid;
+static void test_hang_guard(int sig) {
+    static const char msg[] = "\nhang guard: the suite outran its alarm(); aborting for a backtrace\n";
+    if (getpid() != test_hang_guard_pid) {
+        signal(sig, SIG_DFL);
+        raise(sig);          /* delivered when this handler returns */
+        return;
+    }
+    (void)!write(2, msg, sizeof msg - 1);
+    abort();
+}
 __attribute__((constructor))
 static void set_timeout() {
     /* Line-buffer stdout: under ctest stdout is a pipe (block-buffered), and a
      * suite killed by SIGALRM loses the buffer -- the log then cannot name the
      * test that was running (dsolve_tests on CI, 2026-11-10). */
     setvbuf(stdout, NULL, _IOLBF, 0);
+    test_hang_guard_pid = getpid();
+    signal(SIGALRM, test_hang_guard);
     alarm(120);
 }
 /* The double a printed machine real stands for. Mathilda prints exponents in

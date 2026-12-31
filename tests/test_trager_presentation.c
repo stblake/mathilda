@@ -245,12 +245,13 @@ static void test_line_logands(void) {
      * the form rational integration (and GeneralisedGoursat) gives */
     TR_TRUE("LoadModule[\"trager/Trager.m\"]");
     /* t^-4 (t^3 - 1)^(-1/3): the logand (1 + y)^3 and the ArcTan of a square
-     * (177 leaves before, GeneralisedGoursat 71) */
+     * (177 leaves before, GeneralisedGoursat 71; 141 without the pass since the
+     * canonical logands of v0.7537) */
     TR_TRUE("Module[{f = x^(-4)/(x^3 - 1)^(1/3), F}, F = prRun[f]; prOK[f, F] && LeafCount[F] <= 75 &&"
             " !FreeQ[F, Log[1 + (-1 + x^3)^(1/3)]] && !FreeQ[F, Log[x]] &&"
             " Cases[F, ArcTan[a_] :> Exponent[a /. (-1 + x^3)^(1/3) -> yy, yy], {0, Infinity}] === {1} &&"
             " Trager`RealJumps[f, F, x] === {}]");
-    TR_TRUE("Trager`WithTragerOptions[{\"LineLogands\" -> False}, LeafCount[prRun[x^(-4)/(x^3 - 1)^(1/3)]] > 150]");
+    TR_TRUE("Trager`WithTragerOptions[{\"LineLogands\" -> False}, LeafCount[prRun[x^(-4)/(x^3 - 1)^(1/3)]] > 100]");
     /* the classic 1/(x^3 - 1)^(1/3) on the uniformiser y/x: Log[x - y]/2 and
      * the ArcTan of (x + 2 y)/(Sqrt[3] x) (111 leaves before) */
     TR_TRUE("Module[{f = 1/(x^3 - 1)^(1/3), F}, F = prRun[f]; prOK[f, F] && LeafCount[F] <= 55 &&"

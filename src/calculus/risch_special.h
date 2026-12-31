@@ -37,6 +37,10 @@ Expr* rt_special_case(Expr* f, Expr* x);
  * route a peeled monomial coefficient by its top kind. */
 Expr* rt_special_case_routed(Expr* f, Expr* x, unsigned top_mask);
 
+/* A square root of q chosen for its form, for functions even in the root
+ * (Erf[r z]/r): radical-free when possible, else Sqrt[q].  Owned; q borrowed. */
+Expr* rt_even_root(const Expr* q);
+
 /* Logarithmic-polynomial case (polynomial in a single Log[u]). */
 Expr* rt_log_poly_case(Expr* f, Expr* x);
 

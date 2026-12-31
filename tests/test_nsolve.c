@@ -63,6 +63,14 @@ static bool system_ok(const char* resids, const char* call, const char* tol) {
 
 /* ---------------------------------------------------------------------- */
 
+/* A pole both sides share is not a solution (solve_canon_keep_poles). */
+static void test_shared_poles_excluded(void) {
+    ASSERT_TRUE("NSolve[1/x + x == 1/x, x] === {}");
+    ASSERT_TRUE("Length[NSolve[x^2 + 1/(x - 1) == 1 + 1/(x - 1), x]] == 1");
+    ASSERT_TRUE("Abs[(x /. First[NSolve[x^2 + 1/(x - 1) == 1 + 1/(x - 1), x]]) + 1] < 10^-12");
+    ASSERT_TRUE("Length[NSolve[x^2 + 1/(x - 2) == 1 + 1/(x - 2), x]] == 2");
+}
+
 static void test_univariate_real(void) {
     /* x^5 - 2x + 3 == 0 : five roots, one real. */
     ASSERT_TRUE("Length[NSolve[x^5-2x+3==0, x]] == 5");
@@ -505,6 +513,7 @@ int main(void) {
     core_init();
 
     TEST(test_univariate_real);
+    TEST(test_shared_poles_excluded);
     TEST(test_univariate_multiplicity);
     TEST(test_univariate_options);
     TEST(test_degenerate);

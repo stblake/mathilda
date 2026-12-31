@@ -24,6 +24,7 @@
 #include "sym_names.h"
 #include "print.h"
 #include "plot_common.h"   /* raylib_verbose_enabled -- $RaylibVerbose */
+#include "graphics_options.h" /* gfx_plot_range_fixed_axes: one PlotRange reader */
 #include <raylib.h>
 #include <raymath.h>
 #include <rlgl.h>
@@ -88,6 +89,8 @@ typedef struct {
                              * a {xspec, yspec, zspec} per-axis list */
     bool have_box_ratios;   /* BoxRatios -> {rx,ry,rz} given? (else Automatic/true-scale) */
     double box_ratios[3];   /* the {rx,ry,rz} display side-length ratios */
+    bool range_fixed[3];    /* PlotRange fixed this axis by itself */
+    double range_lo[3], range_hi[3];
 } Gfx3DOptions;
 
 static void gfx3d_options_parse(const Expr* graphics3d, Gfx3DOptions* o) {
@@ -100,6 +103,7 @@ static void gfx3d_options_parse(const Expr* graphics3d, Gfx3DOptions* o) {
     o->ticks = NULL;
     o->have_box_ratios = false;
     o->box_ratios[0] = o->box_ratios[1] = o->box_ratios[2] = 1.0;
+    for (int k = 0; k < 3; k++) o->range_fixed[k] = false;
 
     size_t argc = graphics3d->data.function.arg_count;
     for (size_t i = 1; i < argc; i++) {
@@ -142,6 +146,14 @@ static void gfx3d_options_parse(const Expr* graphics3d, Gfx3DOptions* o) {
              * Ticks -> {xspec, yspec, zspec}: per-axis, each Automatic/None or a
              *   list of positions / {pos, label} pairs (see draw_box_ticks). */
             o->ticks = rhs;
+        } else if (name == SYM_PlotRange) {
+            /* Read as the notebook export reads it (graphics_json.c), so a
+             * range draws the same in the window, a PNG and a notebook. */
+            bool fx[3] = { false, false, false };
+            double lo[3], hi[3];
+            if (gfx_plot_range_fixed_axes(rhs, 3, fx, lo, hi))
+                for (int k = 0; k < 3; k++)
+                    if (fx[k]) { o->range_fixed[k] = true; o->range_lo[k] = lo[k]; o->range_hi[k] = hi[k]; }
         } else if (name == SYM_BoxRatios) {
             /* BoxRatios -> {rx, ry, rz}: display box side-length ratios.
              * Automatic (or any non-3-list) leaves have_box_ratios false, i.e.
@@ -165,6 +177,13 @@ static void gfx3d_options_parse(const Expr* graphics3d, Gfx3DOptions* o) {
 
     if (o->width < 100) o->width = 100;
     if (o->height < 100) o->height = 100;
+}
+
+/* The axes PlotRange fixed replace the data's extent. */
+static void box3_apply_range(Box3D* bb, const Gfx3DOptions* o) {
+    if (o->range_fixed[0]) { bb->xmin = o->range_lo[0]; bb->xmax = o->range_hi[0]; }
+    if (o->range_fixed[1]) { bb->ymin = o->range_lo[1]; bb->ymax = o->range_hi[1]; }
+    if (o->range_fixed[2]) { bb->zmin = o->range_lo[2]; bb->zmax = o->range_hi[2]; }
 }
 
 /* ---------------- drawing ---------------- */
@@ -325,6 +344,89 @@ static void bm_free(BakedMesh* bm) {
     free(bm->segs); bm->segs = NULL; bm->n_segs = bm->seg_cap = 0;
 }
 
+/* The PlotRange box primitives are clipped to while baking, in display
+ * coordinates (to_v3 is monotone per axis, so the box maps to a box). Only
+ * axes PlotRange fixed are clipped; the others take the data's extent anyway.
+ * A Plot3D with a pole stores its trimmed vertical band here, and without
+ * the clip its spike would draw far outside the box. */
+static struct { bool on[3]; float lo[3], hi[3]; } g_clip3;
+
+static float v3_get(Vector3 v, int k) { return k == 0 ? v.x : k == 1 ? v.y : v.z; }
+
+static void clip3_set(const Gfx3DOptions* o, const Box3D* bb) {
+    Vector3 a = to_v3(bb->xmin, bb->ymin, bb->zmin), b = to_v3(bb->xmax, bb->ymax, bb->zmax);
+    /* to_v3 may send a data axis to another display axis: find where each
+     * fixed data axis went by moving it alone. */
+    for (int k = 0; k < 3; k++) g_clip3.on[k] = false;
+    for (int d = 0; d < 3; d++) {
+        if (!o->range_fixed[d]) continue;
+        Vector3 c = to_v3(d == 0 ? bb->xmax : bb->xmin, d == 1 ? bb->ymax : bb->ymin,
+                          d == 2 ? bb->zmax : bb->zmin);
+        for (int k = 0; k < 3; k++) {
+            if (v3_get(c, k) == v3_get(a, k)) continue;
+            g_clip3.on[k] = true;
+            g_clip3.lo[k] = fminf(v3_get(a, k), v3_get(b, k));
+            g_clip3.hi[k] = fmaxf(v3_get(a, k), v3_get(b, k));
+        }
+    }
+}
+
+static bool clip3_any(void) { return g_clip3.on[0] || g_clip3.on[1] || g_clip3.on[2]; }
+
+static Vector3 v3_lerp(Vector3 p, Vector3 q, float t) {
+    return (Vector3){ p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.z + t * (q.z - p.z) };
+}
+
+/* Sutherland-Hodgman against each clipped plane. `out` holds cnt + 6 points
+ * at least (each plane adds at most one vertex to a convex polygon). */
+static size_t clip3_polygon(const Vector3* in, size_t cnt, Vector3* out, Vector3* tmp) {
+    const Vector3* src = in;
+    Vector3* dst = out;
+    size_t n = cnt;
+    for (int k = 0; k < 3 && n > 0; k++) {
+        if (!g_clip3.on[k]) continue;
+        for (int side = 0; side < 2 && n > 0; side++) {
+            float lim = side ? g_clip3.hi[k] : g_clip3.lo[k];
+            size_t m = 0;
+            for (size_t i = 0; i < n; i++) {
+                Vector3 p = src[i], q = src[(i + 1) % n];
+                float fp = side ? lim - v3_get(p, k) : v3_get(p, k) - lim;
+                float fq = side ? lim - v3_get(q, k) : v3_get(q, k) - lim;
+                if (fp >= 0) dst[m++] = p;
+                if ((fp >= 0) != (fq >= 0)) dst[m++] = v3_lerp(p, q, fp / (fp - fq));
+            }
+            n = m;
+            src = dst;
+            dst = (dst == out) ? tmp : out;
+        }
+    }
+    if (src != out) memcpy(out, src, sizeof(Vector3) * n);
+    return n;
+}
+
+/* Liang-Barsky on the clipped planes; false when nothing is left. */
+static bool clip3_segment(Vector3* p, Vector3* q) {
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int k = 0; k < 3; k++) {
+        if (!g_clip3.on[k]) continue;
+        float a = v3_get(*p, k), d = v3_get(*q, k) - a;
+        float lims[2] = { g_clip3.lo[k], g_clip3.hi[k] };
+        for (int side = 0; side < 2; side++) {
+            float num = side ? lims[1] - a : a - lims[0];
+            float den = side ? d : -d;
+            if (den == 0.0f) { if (num < 0) return false; continue; }
+            float t = num / den;
+            if (den < 0) { if (t > t0) t0 = t; }   /* entering */
+            else         { if (t < t1) t1 = t; }   /* leaving */
+            if (t0 > t1) return false;
+        }
+    }
+    Vector3 a = *p, b = *q;
+    *p = v3_lerp(a, b, t0);
+    *q = v3_lerp(a, b, t1);
+    return true;
+}
+
 /* Walk the expression tree and append primitives to `bm`.  Mirrors
  * draw_primitive3's logic but outputs to flat arrays instead of Raylib calls.
  * `cur_color` carries the mutable colour state across recursive calls. */
@@ -384,6 +486,16 @@ static void bake_node(const Expr* node, Color* cur_color, BakedMesh* bm) {
             for (size_t i = 0; i < m; i++) {
                 if (expr_point3(arg->data.function.args[i], &v[cnt])) cnt++;
             }
+            /* Clipped to the PlotRange box first; a convex polygon stays
+             * convex, so the fan below still holds. */
+            if (clip3_any() && cnt >= 3) {
+                Vector3* cv = (Vector3*)malloc(sizeof(Vector3) * 2 * (cnt + 6));
+                if (cv) {
+                    cnt = clip3_polygon(v, cnt, cv, cv + cnt + 6);
+                    free(v);
+                    v = cv;
+                }
+            }
             /* Fan triangulation from v[0] — valid because every Polygon
              * Plot3D/ParametricPlot3D emits is a convex quad. */
             for (size_t i = 1; i + 1 < cnt; i++)
@@ -400,7 +512,10 @@ static void bake_node(const Expr* node, Color* cur_color, BakedMesh* bm) {
         for (size_t i = 0; i < m; i++) {
             Vector3 cur;
             if (expr_point3(arg->data.function.args[i], &cur)) {
-                if (have_prev) bm_push_seg(bm, prev, cur, *cur_color);
+                if (have_prev) {
+                    Vector3 a = prev, b = cur;
+                    if (!clip3_any() || clip3_segment(&a, &b)) bm_push_seg(bm, a, b, *cur_color);
+                }
                 prev = cur;
                 have_prev = true;
             }
@@ -1017,6 +1132,7 @@ void graphics3d_show(const Expr* graphics3d_expr) {
     if (bb.xmin > bb.xmax) { bb.xmin = -1; bb.xmax = 1; }
     if (bb.ymin > bb.ymax) { bb.ymin = -1; bb.ymax = 1; }
     if (bb.zmin > bb.zmax) { bb.zmin = -1; bb.zmax = 1; }
+    box3_apply_range(&bb, &opts);
 
     /* Configure the box-ratio display transform BEFORE baking the mesh (bake
      * runs to_v3 on every vertex). center/diag come back in transformed space
@@ -1036,7 +1152,9 @@ void graphics3d_show(const Expr* graphics3d_expr) {
      * This converts every Polygon into (n-2) BakedTri entries and every Line
      * into BakedSeg entries — one-time O(n) work that eliminates per-frame
      * malloc/free and recursive tree traversal. */
+    clip3_set(&opts, &bb);
     BakedMesh mesh = bake_mesh(prims, opts.style_color);
+    for (int k = 0; k < 3; k++) g_clip3.on[k] = false;
 
     Camera3D camera = { 0 };
     camera.up = (Vector3){ 0, 1, 0 };
@@ -1308,6 +1426,7 @@ void graphics3d_render_in_region(const Expr* graphics3d_expr,
     if (bb.xmin > bb.xmax) { bb.xmin = -1; bb.xmax = 1; }
     if (bb.ymin > bb.ymax) { bb.ymin = -1; bb.ymax = 1; }
     if (bb.zmin > bb.zmax) { bb.zmin = -1; bb.zmax = 1; }
+    box3_apply_range(&bb, &opts);
 
     /* Configure the box-ratio display transform BEFORE baking the mesh (bake
      * runs to_v3 on every vertex). center/diag come back in transformed space
@@ -1327,7 +1446,9 @@ void graphics3d_render_in_region(const Expr* graphics3d_expr,
         state->initialized = true;
     }
 
+    clip3_set(&opts, &bb);
     BakedMesh mesh = bake_mesh(prims, opts.style_color);
+    for (int k = 0; k < 3; k++) g_clip3.on[k] = false;
 
     int want_w = (int)rw, want_h = (int)rh;
     if (!state->rt_loaded || state->rt_w != want_w || state->rt_h != want_h) {

@@ -1209,11 +1209,12 @@ static void vm_run(const Instr* code, size_t n, Slot* R, bool* failed) {
     /* Equal / Less / ... on reals ignore the last Internal`$EqualTolerance
      * digits, as the interpreter does (equal_tol.h); read once per run, at
      * call time, so Block[{Internal`$EqualTolerance = 0}, cf[...]] applies. */
-    const double eqrel = mth_machine_equal_rel();
+    double eqrel_lazy = -1.0;   /* read on first tolerant comparison only */
+    #define eqrel (eqrel_lazy >= 0.0 ? eqrel_lazy : (eqrel_lazy = mth_machine_equal_rel()))
     *failed = false;
     if (n == 0) return;
-    size_t pc = 0;
-    const Instr* c = &code[pc];
+    const Instr* c = code;
+    #define PC ((size_t)(c - code))
     /* MemoryConstrained handlers of this run (OP_MC_ENTER .. OP_MC_LEAVE). */
     int mc_hsp = 0;
     struct { int frame; uint32_t handler; } mc_hs[VM_MC_MAX_NEST];
@@ -1246,16 +1247,15 @@ static void vm_run(const Instr* code, size_t n, Slot* R, bool* failed) {
     static const void* const tbl[] = { OPLIST };
     #undef X
     #define OP(name) L_##name
-    #define NEXT() do { c = &code[++pc]; goto *tbl[c->op]; } while (0)
-    #define JUMP() do { c = &code[pc]; goto *tbl[c->op]; } while (0)
+    #define NEXT() do { ++c; goto *tbl[c->op]; } while (0)
+    #define JUMPTO(t) do { c = code + (t); goto *tbl[c->op]; } while (0)
     goto *tbl[c->op];
 #else
     #define OP(name) case OP_##name
     #define NEXT() break
-    #define JUMP() continue
+    #define JUMPTO(t) do { c = code + (t); goto vm_loop; } while (0)
 vm_loop:
-    while (pc < n) {
-        c = &code[pc];
+    while (PC < n) {
         switch (c->op) {
 #endif
     #define ARROP() do { if (!vm_array_op(c, &RD, &RA, &RB)) goto vm_fail; } while (0); NEXT()
@@ -1284,8 +1284,8 @@ vm_loop:
 #else
     #define IOP(chk) do { if ((chk) && !(c->flags & IF_NOCHK)) goto vm_fail; } while (0); NEXT()
 #endif
-            OP(JMP): if (c->b <= pc) VM_BACKEDGE_POLL();
-                     pc = c->b; JUMP();
+            OP(JMP): if (c->b <= PC) VM_BACKEDGE_POLL();
+                     JUMPTO(c->b);
             /* MemoryConstrained: see the OPLIST entry. */
             OP(MC_ENTER): {
                 if (RA.i <= 0 || mc_hsp >= VM_MC_MAX_NEST) goto vm_fail;
@@ -1301,9 +1301,13 @@ vm_loop:
                 if (t_ >= 0 && t_ < f_) goto vm_fail;   /* an enclosing budget broke */
                 mc_hsp--;
                 cf_unwind_to(f_);                       /* forgets our own trip */
-                if (t_ == f_) { pc = c->b; JUMP(); }    /* ours: the fail branch */
+                if (t_ == f_) { JUMPTO(c->b); }    /* ours: the fail branch */
             } NEXT();
-            OP(JZ):  pc = RA.i ? pc + 1 : c->b; JUMP();   /* branch if false */
+            OP(JZ):  if (RA.i) NEXT(); JUMPTO(c->b);   /* branch if false */
+            /* branch if true: a rotated loop's back-edge, so it polls */
+            OP(JNZ): if (!RA.i) NEXT();
+                     if (c->b <= PC) VM_BACKEDGE_POLL();
+                     JUMPTO(c->b);
             /* Checked: this is Increment/Decrement's opcode as well as a loop
              * step (compile.c's Increment lowering), and `x = 2^63-1; x++` is a
              * perfectly ordinary thing to write. */
@@ -1319,10 +1323,10 @@ vm_loop:
              * iterations — no terminating run gets close.  The check would
              * otherwise land in the innermost loop of every fused array pass. */
             OP(LOOP): { RD.i += c->imm.i;
-                        if (RD.i < RA.i) { VM_BACKEDGE_POLL(); pc = c->b; JUMP(); } } NEXT();
+                        if (RD.i < RA.i) { VM_BACKEDGE_POLL(); JUMPTO(c->b); } } NEXT();
             /* Run the strip loop that follows across threads and skip past it;
              * on a decline, fall through and run it right here, serially. */
-            OP(APAR): if (vm_par_run((const ParLoop*)c->imm.p, R)) { pc = c->b; JUMP(); }
+            OP(APAR): if (vm_par_run((const ParLoop*)c->imm.p, R)) { JUMPTO(c->b); }
                       NEXT();
             OP(CONST): RD = c->imm; NEXT();
             OP(MOVE):  RD = RA; NEXT();
@@ -2260,7 +2264,7 @@ vm_loop:
 #if !VM_THREADED
             default: return;
         }
-        pc++;
+        ++c;
     }
     return;
 #endif
@@ -2274,11 +2278,10 @@ vm_fail:
             if (mc_hs[h_].frame != t_) continue;
             cf_unwind_to(t_);
             mc_hsp = h_;
-            pc = mc_hs[h_].handler;
 #if VM_THREADED
-            c = &code[pc]; goto *tbl[c->op];
+            c = code + mc_hs[h_].handler; goto *tbl[c->op];
 #else
-            goto vm_loop;
+            c = code + mc_hs[h_].handler; goto vm_loop;
 #endif
         }
         cf_unwind_to(mc_hs[0].frame);
@@ -2288,7 +2291,9 @@ vm_fail:
     return;
     #undef OP
     #undef NEXT
-    #undef JUMP
+    #undef JUMPTO
+    #undef PC
+    #undef eqrel
     #undef ARROP
     #undef VM_BACKEDGE_POLL
 }

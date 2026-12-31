@@ -51,6 +51,7 @@
 #include "integrate_gaussian.h"
 
 #include "integrate_converge.h"
+#include "risch_special.h"   /* rt_even_root */
 #include "arithmetic.h"
 #include "common.h"
 #include "eval.h"
@@ -360,7 +361,8 @@ static void g_square_free(GSquare* S) {
 static Expr* g_collect(Expr* p, const Expr* v);
 
 /* allow_erfi: write a real negative A (a growing E^(+x^2)) with Erfi; false
- * at an infinite endpoint, where the Erf limit is what is wanted. */
+ * at an infinite endpoint, where the Erf limit is what is wanted (and with it
+ * the principal root of A). */
 static bool g_square(const GGroup* G, const Expr* x, bool allow_erfi, GSquare* S) {
     S->A = S->h = S->k = S->R = S->B = S->s = S->G = NULL;
     S->t = g_sym("Integrate`GaussianT");
@@ -421,7 +423,19 @@ static bool g_square(const GGroup* G, const Expr* x, bool allow_erfi, GSquare* S
         }
         expr_free(nq);
     }
-    S->s = g_ev1("Sqrt", S->erfi ? g_neg(g_cp(S->A)) : g_cp(S->A));
+    /* Erf[s t]/s is even in s: at finite endpoints any root does, and a
+     * radical-free one is taken when there is one (issue #293); the limit
+     * +-1 at an infinite endpoint needs the principal root. */
+    Expr* q = S->erfi ? g_ev(g_neg(g_cp(S->A))) : g_cp(S->A);
+    if (allow_erfi) { S->s = rt_even_root(q); expr_free(q); }
+    else {
+        /* 1/Sqrt[1/A] is Sqrt[A] off the negative axis, so wherever the
+         * integral converges (Re[A] > 0): the simpler of the two, so that
+         * A = 1/(2 v) gives 1/(Sqrt[2] Sqrt[v]), not Sqrt[1/(2 v)]. */
+        Expr* iq = g_ev1("Together", g_inv(g_cp(q)));
+        if (iq && g_leaves(iq) < g_leaves(q)) { S->s = g_ev(g_inv(g_f1("Sqrt", iq))); expr_free(q); }
+        else { expr_free(iq); S->s = g_ev1("Sqrt", q); }
+    }
     S->G = g_ev(g_times(g_f1("Sqrt", g_sym("Pi")), g_inv(g_times(g_int(2), g_cp(S->s)))));
     return true;
 }

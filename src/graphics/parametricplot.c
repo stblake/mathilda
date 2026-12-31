@@ -23,6 +23,7 @@
 #include "parametricplot.h"
 #include "plot_common.h"
 #include "plotrange.h"
+#include "plot.h"          /* plot_pole_exclusions, plot_band_trim */
 #include "graphics_options.h"
 #include "compile/autocompile.h"   /* machine fast path for each coordinate */
 #include "iter.h"
@@ -33,6 +34,7 @@
 #include "message.h"
 #include "checked_alloc.h"   /* mth_alloc2_ok: the PlotPoints grid */
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 
 /* ---- Shared evaluation context ---- */
@@ -252,7 +254,7 @@ static void param_subdivide(ParamEvalCtx* ctx, ParamBuf* buf,
 static ParamPt* param_sample(ParamEvalCtx* ctx,
                                double tmin, double tmax,
                                long plot_points, int max_rec, long max_pts,
-                               size_t* out_count) {
+                               double diag_given, size_t* out_count) {
     *out_count = 0;
     if (!ctx || !(tmin < tmax) || plot_points < 2) return NULL;
 
@@ -278,6 +280,9 @@ static ParamPt* param_sample(ParamEvalCtx* ctx,
     double yspan = (yhi > ylo) ? (yhi - ylo) : 1.0;
     double diag  = sqrt(xspan*xspan + yspan*yspan);
     if (diag < 1e-12) diag = 1.0;
+    /* a piece beside a pole: the caller's robust scale, not this piece's
+     * extent (which the pole's values make huge, and the sampling coarse) */
+    if (diag_given > 0) diag = diag_given;
 
     ParamBuf buf;
     buf.cap   = (size_t)plot_points * 4;
@@ -459,10 +464,124 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
 
 /* ---- Primitive assembly: 1-iterator (Line) form ---- */
 
+/* The displayed band of a curve plot (ParametricPlot, PolarPlot): the extent
+ * of every curve, each coordinate's runaway tails at a pole trimmed as Plot
+ * trims its y-band (plot_band_trim, read against the parameter). */
+typedef struct {
+    double lo[2], hi[2];
+    bool   any;
+    bool   clipped;
+} ParamBand;
+
+static void param_add_band(ParamBand* band, const ParamPt* pts, size_t n) {
+    PlotPoint* pp = malloc(sizeof(PlotPoint) * n);
+    for (int a = 0; a < 2; a++) {
+        for (size_t i = 0; i < n; i++) {
+            pp[i].x = pts[i].t;
+            pp[i].y = a == 0 ? pts[i].x : pts[i].y;
+            pp[i].valid = true;
+            pp[i].break_before = pts[i].break_before;
+        }
+        double lo, hi;
+        if (plot_band_trim(pp, n, &lo, &hi)) band->clipped = true;
+        if (!band->any || lo < band->lo[a]) band->lo[a] = lo;
+        if (!band->any || hi > band->hi[a]) band->hi[a] = hi;
+    }
+    band->any = true;
+    free(pp);
+}
+
+/* Sample the curve over [tmin, tmax], broken at the poles of its components
+ * in t (Tan/Sec/Cot/Csc arguments, negative powers: plot_pole_exclusions, as
+ * Plot's Exclusions -> Automatic does), so a pole is a gap, not a stroke
+ * across the picture, and its tails can be trimmed from the band.  Many
+ * pieces share four grids' worth of PlotPoints, as in Plot. */
+static ParamPt* param_sample_split(ParamEvalCtx* ctx, Expr* body, Expr* var1, double tmin, double tmax,
+                                   const ParamSampleOpts* sopts, size_t* out_count) {
+    double* excl = NULL;
+    size_t nexcl = 0;
+    if (body->type == EXPR_FUNCTION && body->data.function.head->type == EXPR_SYMBOL
+        && body->data.function.head->data.symbol.name == SYM_List && !sopts->region_function)
+        for (size_t k = 0; k < body->data.function.arg_count && k < 2; k++)
+            excl = plot_pole_exclusions(body->data.function.args[k], var1, tmin, tmax, excl, &nexcl);
+    /* only the poles inside the range: one at an end is a gap of the
+     * sampler already (PolarPlot[1/t, {t, 0, 2 Pi}] samples as before) */
+    double eps = (tmax - tmin) * 1e-6;
+    size_t m = 0;
+    for (size_t i = 0; i < nexcl; i++)
+        if (excl[i] > tmin + eps && excl[i] < tmax - eps) excl[m++] = excl[i];
+    nexcl = m;
+    if (nexcl == 0) {
+        free(excl);
+        return param_sample(ctx, tmin, tmax, sopts->plot_points, sopts->max_recursion,
+                            sopts->max_plot_points, 0.0, out_count);
+    }
+    /* The flatness scale of every piece: the diagonal of the robust ranges
+     * of the curve over a uniform grid of the whole range (a pole's spike
+     * clipped, as plot_robust_yrange does for the band). */
+    double diag = 0.0;
+    {
+        enum { G = 401 };
+        double* gx = malloc(sizeof(double) * G);
+        double* gy = malloc(sizeof(double) * G);
+        size_t ng = 0;
+        for (int i = 0; i < G; i++) {
+            double t = tmin + (tmax - tmin) * (i + 0.5) / G;
+            if (param_eval(t, ctx, &gx[ng], &gy[ng])) ng++;
+        }
+        if (ng >= 8) {
+            double a, b, c, d;
+            plot_robust_yrange(gx, ng, &a, &b);
+            plot_robust_yrange(gy, ng, &c, &d);
+            diag = sqrt((b - a) * (b - a) + (d - c) * (d - c));
+        }
+        free(gx);
+        free(gy);
+    }
+    /* the pieces between the poles, an epsilon gap at each */
+    double* cut = malloc(sizeof(double) * (2 * nexcl + 2));
+    size_t nc = 0;
+    double lo = tmin;
+    for (size_t i = 0; i < nexcl; i++) {
+        if (excl[i] <= lo + eps) continue;
+        cut[nc++] = lo;
+        cut[nc++] = excl[i] - eps;
+        lo = excl[i] + eps;
+    }
+    cut[nc++] = lo;
+    cut[nc++] = tmax;
+    free(excl);
+    size_t npieces = nc / 2;
+    ParamPt* all = NULL;
+    size_t n = 0, cap = 0;
+    for (size_t r = 0; r < npieces; r++) {
+        double a = cut[2 * r], b = cut[2 * r + 1];
+        if (!(a < b)) continue;
+        long rpp = sopts->plot_points;
+        if (npieces > 4) {
+            double share = ceil(4.0 * (double)rpp * (b - a) / (tmax - tmin));
+            if (share < (double)rpp) rpp = share < 4.0 ? 4 : (long)share;
+        }
+        size_t rn;
+        ParamPt* rp = param_sample(ctx, a, b, rpp, sopts->max_recursion, sopts->max_plot_points, diag, &rn);
+        for (size_t i = 0; i < rn; i++) {
+            if (n == cap) { cap = cap ? 2 * cap : 256; all = realloc(all, sizeof(ParamPt) * cap); }
+            all[n] = rp[i];
+            if (i == 0 && n > 0) all[n].break_before = true;
+            n++;
+        }
+        free(rp);
+    }
+    free(cut);
+    *out_count = n;
+    if (n == 0) { free(all); return NULL; }
+    return all;
+}
+
 static Expr** build_param_curve(Expr* body, Expr* var1,
                                   double tmin, double tmax,
                                   const ParamSampleOpts* sopts,
-                                  Expr* curve_color,
+                                  Expr* curve_color, ParamBand* band,
                                   size_t* out_count) {
     *out_count = 0;
 
@@ -471,9 +590,8 @@ static Expr** build_param_curve(Expr* body, Expr* var1,
     param_ctx_compile(&ctx);
 
     size_t npts;
-    ParamPt* pts = param_sample(&ctx, tmin, tmax,
-                                  sopts->plot_points, sopts->max_recursion,
-                                  sopts->max_plot_points, &npts);
+    ParamPt* pts = param_sample_split(&ctx, body, var1, tmin, tmax, sopts, &npts);
+    if (band && pts && npts > 0) param_add_band(band, pts, npts);
     /* Mesh -> n / {t1, ...} / Full: the curve at those t (n: t_k = tmin +
      * k (tmax - tmin)/(n + 1), k = 1..n). */
     Expr** mesh_pts = NULL;
@@ -777,10 +895,25 @@ static Expr* prescan_plotlegends(Expr* res, size_t opts_start) {
 /* Assemble a Graphics[] expression from a primitives list, pass-through
  * options, and an optional legend metadata node. */
 static Expr* make_graphics(const char* head, Expr* prim_list, Expr** pass, size_t npass,
-                             Expr* legend_meta) {
+                             Expr* legend_meta, const ParamBand* band) {
     /* A numeric PlotRange is stored resolved; there is no domain axis, so
      * PlotRange -> s is {-s, s} on both axes, as on a Graphics (#208). */
     gfx_store_plot_range(head, pass, &npass, prim_list, 2, 0, NULL, NULL);
+    /* An automatic range whose curves break at a pole shows the band, the
+     * runaway tails trimmed (as Plot's y-band); the complete lines stay in
+     * the primitives for Show[..., PlotRange -> All].  `pass` has a spare
+     * slot (split_options_param reserves one). */
+    if (band && band->clipped) {
+        size_t pr = 0;
+        while (pr < npass && !(pass[pr]->type == EXPR_FUNCTION && pass[pr]->data.function.arg_count == 2
+                               && pass[pr]->data.function.args[0]->type == EXPR_SYMBOL
+                               && pass[pr]->data.function.args[0]->data.symbol.name == SYM_PlotRange))
+            pr++;
+        Expr* a[2] = { expr_new_symbol(SYM_PlotRange), gfx_range_value(band->lo, band->hi, 2) };
+        if (pr < npass) expr_free(pass[pr]);
+        else npass++;
+        pass[pr] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
+    }
     size_t g_argc = 1 + npass + (legend_meta ? 1 : 0);
     Expr** g_args = malloc(sizeof(Expr*) * g_argc);
     g_args[0] = prim_list;
@@ -920,7 +1053,7 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
-        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta);
+        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta, NULL);
         free(pass);
         expr_free(color);
         return g;
@@ -962,6 +1095,22 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
 
         IterShadow old1 = iter_spec_shadow(var1);
 
+        /* the band is used for an automatic range only (none given, or
+         * PlotRange -> Automatic) */
+        ParamBand band;
+        memset(&band, 0, sizeof band);
+        bool want_band = true;
+        for (size_t k = 0; k < npass; k++) {
+            const Expr* r = pass[k];
+            if (r->type == EXPR_FUNCTION && r->data.function.arg_count == 2
+                && r->data.function.args[0]->type == EXPR_SYMBOL
+                && r->data.function.args[0]->data.symbol.name == SYM_PlotRange
+                && !(r->data.function.args[1]->type == EXPR_SYMBOL
+                     && r->data.function.args[1]->data.symbol.name == SYM_Automatic))
+                want_band = false;
+        }
+        if (sopts.region_function) want_band = false;
+
         size_t total = 0;
         Expr*** per_prims  = malloc(sizeof(Expr**) * nbodies);
         size_t* per_counts = malloc(sizeof(size_t)  * nbodies);
@@ -981,7 +1130,7 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
             if (bake) styles1[ci] = multi_style(style1, ci, nbodies, &scoped1[ci]);
             Expr* cc = bake ? styles1[ci] : single_color;
             per_prims[ci] = build_param_curve(bodies[ci], var1, t1min, t1max,
-                                               &sopts, cc, &per_counts[ci]);
+                                               &sopts, cc, want_band ? &band : NULL, &per_counts[ci]);
             if (per_counts[ci] > 0) any = true;
             total += per_counts[ci];
         }
@@ -1023,7 +1172,7 @@ Expr* parametricplot_with_head(Expr* res, const char* head) {
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
-        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta);
+        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta, want_band ? &band : NULL);
         free(pass);
         expr_free(single_color);
         return g;

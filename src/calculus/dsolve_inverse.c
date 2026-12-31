@@ -25,8 +25,10 @@
  * Runs LATE in the first-order cascade — it recurses the whole engine, so every
  * cheaper specialist (and the Lie backstop, whose cleaner symmetry form is
  * preferred) is tried first.  Re-entry guarded so the inner solve cannot recurse
- * back into the inverse orientation.  No-IVP only (the implicit relation is fitted
- * by the shared substrate when conditions are present, future work).
+ * back into the inverse orientation.  An initial condition is fitted to the
+ * relation by the shared substrate, which drops a constant that is not finite:
+ * (2 Sin[y] - x) y' == Tan[y], y[0] == Pi/2 gives Cos[y]^2 + x Sin[y] == 0, where
+ * the explicit branches in C[1] + Log[x] have no value at x == 0.
  */
 #include "dsolve_common.h"
 #include "../core.h"
@@ -107,7 +109,6 @@ Expr** dsolve_inverse_try(DSolveProblem* P, size_t* nbranch){
     if (g_dsolve_depth > 1) return NULL;
     if (P->nfun != 1 || P->neq != 1) return NULL;
     if (P->max_order[0] != 1) return NULL;
-    if (P->ncond > 0) return NULL;            /* no-IVP only */
     if (g_inv_active) return NULL;            /* no inverse inside inverse */
 
     const char* yname = P->fun_names[0];      /* original dependent function */

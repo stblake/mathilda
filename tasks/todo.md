@@ -1,3 +1,14 @@
+# Compile / auto-compilation adversarial round 3 (user 2026-12-31; plan ~/.claude/plans/let-s-run-another-adversarial-purring-token-of-56edc570-7821-4923-a91c-334c00744e46.md)
+- [x] Step 0: build v0.7672, agent copy at scratchpad/adv3/Mathilda; baseline bench.m in plan
+- [x] Step 1: agents adv-new (9), adv-semantics (6), cov-sweep (coverage map + 2 wrong answers), eff-vm (ranked list)
+- [x] Step 2: every claim reproduced (S6 not a bug); triage done
+- [x] Step 3 correctness: v0.7674 (13 fixes + With in loops), v0.7676 (Product interpreter path, worktree agent)
+- [x] Coverage: Break/Continue v0.7677, int Table bodies + complex loop state v0.7678, multi-iterator Table v0.7679
+- [x] Phase 3 cursor v0.7675 (-13..-20%); zero Table v0.7680
+- [x] Linear compile time v0.7688; whole-array rebinding v0.7690 (worktree agents); While rotation v0.7689
+- [ ] Backlog: built-array fusion, index LICM, superinstructions, integer strip-mining, reduction fusion, call path
+- [x] Verification: full unit tier (exactness bugs -> v0.7692; rest load/external/pre-existing), gates, review doc + bench
+
 # Compile[] / auto-compilation review (user 2026-12-30; plan ~/.claude/plans/let-s-do-a-thorough-foamy-brook-of-94b91699-1d42-49ce-ab73-0b91640c79e9.md; review docs/design/compile_review_2026-12.md)
 - [x] Review (4 read-only reviews + measured baseline, docs/design/compile_review/bench.m + bench_ref.c)
 - [x] P1.1 numloop: +=, -=, *=, ++, -- in Do/For/While bodies (1250 -> ~21 ns/iter)
@@ -21,6 +32,11 @@
 - [x] Efficiency findings 1-7 (v0.7640-v0.7643): global/literal arrays, inlining, exact quotients, loop write-back, entry points, Block, real/list Do
 - [ ] Pre-existing failures seen in the full tier (not from this work, all fail at v0.7634): adversarial_regressions (Integrate Gaussian ==), integrate_dispatch (ArcCsch form), deriv (Sum closed form), options (Options[Integrate]), lean_golden, trager_presentation/high_index; check-packed-aware flags NIntegrate (issue #316 commit)
 - [ ] Phase 3 VM dispatch
+
+# Plot range: asymptotic behaviour + four curve-plot issues (2026-12-31, agent in a worktree)
+- [x] A: Plot`EstimatePlotRange`AsymptoticBehavior; HorizontalAsymptotes shares it; oblique asymptotes in Plot windows; ContourPlot explicit-graph asymptotes; ParametricPlot t -> +-Infinity (v0.7663; Gruntz dummy-symbol leak fixed on the way)
+- [x] B1 ParametricPlot pole clipping (v0.7664); B2 PolarPlot several asymptotic directions (v0.7665); B3 region covered once (v0.7666); B4 ContourPlot pole crossings (v0.7667)
+- Open: a short stub near a pole in ContourPlot of a function where several levels meet in one cell; PolarPlot's finite-angle directions do not use AsymptoticBehavior
 
 # Plot`EstimatePlotRange (user 2026-12-31; background agent in a worktree) then Plot3D`EstimatePlotRange
 - [x] Plot`EstimatePlotRange + Plot3D`EstimatePlotRange (agent, design docs/design/plot_range_estimation.md; merged v0.7632, M_PI fallback fixed at merge)

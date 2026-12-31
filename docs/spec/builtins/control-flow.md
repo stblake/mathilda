@@ -1466,6 +1466,9 @@ managed body.
 - `Compile[{}, body]` is a compiled constant, called as `cf[]`: `Compile[{}, 3.][]` is `3.`.
 - A numeric constant argument (`Pi`, `Sqrt[2]`) is converted to a machine number on the way in: `Compile[{x}, x][Pi]` is `3.14159`.
 - A call with the wrong number of arguments is `CompiledFunction::cfct` ("Number of arguments 2 does not match the length 1 of the argument template.") and stays unevaluated.
+- An argument the template does not admit (`cf["a"]` for `{x, _Real}`, `1.5` for `_Integer`, a matrix for a rank-1 slot) is `CompiledFunction::cfsa` ("Argument "a" at position 1 should be a machine-size real number."), and the call is answered by the uncompiled body; `Check[cf["a"], fail]` is `fail`.
+- An option `Compile` does not have (`RuntimeErrorHandler`, which belongs to FunctionCompile in the reference) is `Compile::optx`, and `Compile[...]` stays unevaluated.
+- `Break[]` and `Continue[]` compile inside `Do` (integer iterator, one iterator), `While` and `For`, reached through `CompoundExpression`, `If`, `Which`, `Switch`, `Module`, `Block` or `With`; elsewhere (inside a `Table`, a `Scan`, an inlined function, a real or list iterator, a multi-iterator `Do`) the body runs interpreted, with the interpreter's meaning.
 - A CompiledFunction is a value: two built from the same signature, body and options are `SameQ` (and hash alike).
 - `CompilationTarget`, `Parallelization` and `CompilationOptions` are accepted (the bytecode VM is the only target), and so is the third argument, the list of local-variable types `{{y, _Real}, ...}`, which inference does not need.
 

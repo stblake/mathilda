@@ -593,6 +593,34 @@ void test_plot3d_saddle_cell_splits(void) {
         "{6}", 0);
 }
 
+void test_plot3d_automatic_range_trims_poles(void) {
+    /* An automatic vertical range trims the spike of a pole, as Plot does:
+     * x^2/(1 - x^2 - y^2) on {-2, 2}^2 was {-176.6, 9604} (the sample
+     * nearest the circle), now the surface around it. */
+    assert_eval_eq(
+        "pr = First[Cases[Plot3D[x^2/(1 - x^2 - y^2), {x, -2, 2}, {y, -2, 2}],"
+        " (PlotRange -> v_) -> v]]; {Length[pr], -20 < pr[[3, 1]] < -5, 5 < pr[[3, 2]] < 20}",
+        "{3, True, True}", 0);
+    assert_eval_eq(
+        "pr = First[Cases[Plot3D[1/(x - y), {x, -10, 10}, {y, -10, 10}],"
+        " (PlotRange -> v_) -> v]]; Max[Abs[pr[[3]]]] < 5", "True", 0);
+    /* The cells across the pole are left out: no face joins the two sides. */
+    assert_eval_eq(
+        "g = Plot3D[1/(x - y), {x, -1, 1}, {y, -1, 1}, Mesh -> None];"
+        " Count[Cases[g, Polygon[v_] :> v[[All, 3]], Infinity], z_ /; Min[z] < -1 && Max[z] > 1]",
+        "0", 0);
+    /* No pole: a surface that only rises, a narrow peak and a plain bowl keep
+     * their full extent and store no range. */
+    assert_eval_eq(
+        "Cases[Plot3D[#, {x, -2, 2}, {y, -2, 2}], (PlotRange -> v_) -> v] & /@"
+        " {E^(3 x) + 0 y, Exp[-100 (x^2 + y^2)], x^2 + y^2, 1/(1/10 + x^2 + y^2)}",
+        "{{}, {}, {}, {}}", 0);
+    /* An explicit range is the user's. */
+    assert_eval_eq(
+        "First[Cases[Plot3D[x^2/(1 - x^2 - y^2), {x, -2, 2}, {y, -2, 2}, PlotRange -> All],"
+        " (PlotRange -> v_) -> v]]", "All", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -627,6 +655,7 @@ int main(void) {
     TEST(test_plot3d_region_function_2arg_form);
     TEST(test_plot3d_plot_range_stored_in_options);
     TEST(test_plot3d_plot_label_stored_in_options);
+    TEST(test_plot3d_automatic_range_trims_poles);
     TEST(test_plot3d_plotly_json_is_well_formed);
 
     printf("All Plot3D tests passed!\n");

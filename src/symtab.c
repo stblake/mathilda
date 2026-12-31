@@ -2791,9 +2791,21 @@ void symtab_rule_free(Rule* r) {
     free_rule_list(r);
 }
 
+uint32_t g_symtab_builtin_rules_gen = 0;
+
+bool symtab_builtin_has_rules(const char* name) {
+    SymbolDef* d = symtab_lookup(name);
+    if (!d || !d->builtin_func) return false;
+#if UP_VALUES
+    if (d->up_values) return true;
+#endif
+    return d->down_values || d->sub_values;
+}
+
 void symtab_add_down_value_as(const char* symbol_name, Expr* pattern, Expr* replacement,
                               bool delayed) {
     SymbolDef* def = symtab_get_def(symbol_name);
+    if (def->builtin_func) g_symtab_builtin_rules_gen++;
     /* `binding` = def: an INERT fixed point is invalidated only if it relied on
      * this symbol (eval_clock_bump_binding); the rule epoch below still
      * invalidates every GROUND node and every exact-clock stamp. */
@@ -2811,6 +2823,7 @@ void symtab_clear_symbol(const char* symbol_name) {
     eval_rule_epoch_bump();
 
     SymbolDef* def = symtab_get_def(symbol_name);
+    if (def->builtin_func) g_symtab_builtin_rules_gen++;
     Rule* curr = def->own_values;
     while (curr) {
         Rule* next = curr->next;
@@ -3127,6 +3140,7 @@ const char* symtab_innermost_head(const Expr* e) {
 void symtab_add_sub_value(const char* symbol_name, Expr* pattern, Expr* replacement,
                           bool delayed) {
     SymbolDef* def = symtab_get_def(symbol_name);
+    if (def->builtin_func) g_symtab_builtin_rules_gen++;
     add_rule(&def->sub_values, pattern, replacement, delayed);
 }
 
@@ -3606,6 +3620,7 @@ void symtab_add_up_value(const char* symbol_name, Expr* pattern, Expr* replaceme
 void symtab_add_up_value_as(const char* symbol_name, Expr* pattern, Expr* replacement,
                             bool delayed) {
     SymbolDef* def = symtab_get_def(symbol_name);
+    if (def->builtin_func) g_symtab_builtin_rules_gen++;
     /* add_rule either replaces a same-LHS rule in place (no count change) or
      * links a new node (+1). Measure the delta so symtab_up_value_count tracks
      * the real list length rather than assuming an insert. */

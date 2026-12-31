@@ -1745,7 +1745,7 @@ Runs automatically for `n ≥ 3` (after `PDELinearFirstOrder`); pinned for `n = 
 | `DSolve`PDELinearSecondOrder` | constant-coefficient 2nd-order linear PDE `A u_{v1 v1} + B u_{v1 v2} + C u_{v2 v2} + D u_{v1} + E u_{v2} + F u == 0` by operator factoring. **Principal part only** (`D=E=F=0`): the trial `u == f(v2 + λ v1)` gives the characteristic quadratic `A λ² + B λ + C == 0`, covering all three discriminant signs — distinct real roots (hyperbolic) → `C[1][v2+λ1 v1] + C[2][v2+λ2 v1]` (the wave equation `u_tt == c² u_xx → C[1][x-c t] + C[2][x+c t]`, d'Alembert); complex roots (elliptic) → the complex-characteristic form (Laplace `u_xx + u_yy == 0 → C[1][y-I x] + C[2][y+I x]`); a repeated root (parabolic) → `C[1][w] + v1 C[2][w]`, `w == v2 + λ v1`. **With lower-order terms**: when the full symbol factors into two first-order operators `(∂_v1 − λ_i ∂_v2 + m_i)`, each contributes `e^{−m_i v1} C[i][v2 + λ_i v1]` — the exponential-damped form, e.g. the distortionless telegraph `u_tt − c² u_xx + a u_t + (a²/4) u == 0 → e^{−a t/2}(C[1][x+c t] + C[2][x−c t])`, or the pure-mixed `u_xy + u_x == 0 → C[1][y] + e^{−y} C[2][x]`. Declines a non-factorable symbol (the general telegraph `b ≠ a²/4` needs Bessel functions), forcing, and non-constant coefficients |
 | `DSolve`SeparationOfVariables` | separated product solution `u == X(v1) Y(v2)` of a homogeneous, constant-coefficient linear PDE with **no mixed derivative term**. Dividing by `X Y` splits it into two constant-coefficient ODEs in a separation constant λ — `Σ a_i X^(i) − λ X == 0` and `Σ b_j Y^(j) + (e + λ) Y == 0` — each solved by recursing into the scalar cascade; λ becomes a generated constant, and the one redundant overall scale is absorbed. The heat equation `u_t == u_xx` gives `E^(λ t)(C[1] E^(−√λ x) + C[2] E^(√λ x))`; also Helmholtz `u_xx + u_yy + u == 0`. Returns the *representative product mode* (the general solution is a superposition over λ), so **pinned-only** — not in the automatic cascade. Declines mixed-derivative, inhomogeneous, and non-constant-coefficient equations |
 | `DSolve`WaveDAlembert` | the initial-value problem for the 1-D wave equation on the whole line — `u_tt == c² u_xx` with `u(x,t0) == f(x)`, `u_t(x,t0) == g(x)` — by d'Alembert's formula `u = (f(x−cτ) + f(x+cτ))/2 + 1/(2c) Integrate[g(K), {K, x−cτ, x+cτ}]`, `τ = t−t0`. The two initial conditions are two-argument point conditions the shared parser does not split off, so they arrive as ordinary equations; the method identifies the PDE and the two conditions itself (the fixed variable is time, the free one space), and verifies by rebuilding the solution with `f == Cos, g == Sin`. Also solved automatically by `DSolve`. Declines non-hyperbolic equations, problems without the two conditions, and (v0.6498) any PDE with a term beyond `u_tt` and `u_xx` — forcing, lower-order or higher-derivative terms |
-| `DSolve`HeatKernel` | the Cauchy problem for the 1-D heat equation on the whole line — `u_t == k u_xx` with `u(x,t0) == f(x)` — by the heat kernel: `u = 1/Sqrt[4 π k τ] Integrate[f(K) Exp[-(x−K)²/(4 k τ)], {K, -∞, ∞}]`, `τ = t−t0`. The Gaussian convolution is nonelementary, so the integral is kept unevaluated for a general `f`; the solution is verified at the kernel level (the heat kernel `G` solves `G_t == k G_xx`, so the convolution does), the initial condition holding by the kernel's convergence to a delta as `τ → 0+`. Also solved automatically by `DSolve`. Requires `k > 0`; declines backward-heat, second-order-in-time, advection, and reaction equations, and (v0.6498) any PDE with a term beyond `u_t` and `u_xx`, such as forcing or `u_xxxx` |
+| `DSolve`HeatKernel` | the Cauchy problem for the 1-D heat equation on the whole line — `u_t == k u_xx` with `u(x,t0) == f(x)` — by the heat kernel: `u = 1/Sqrt[4 π k τ] Integrate[f(K) Exp[-(x−K)²/(4 k τ)], {K, -∞, ∞}]`, `τ = t−t0`. The Gaussian convolution is nonelementary, so the integral is kept unevaluated for a general `f`; the solution is verified at the kernel level (the heat kernel `G` solves `G_t == k G_xx`, so the convolution does), the initial condition holding by the kernel's convergence to a delta as `τ → 0+`. Also solved automatically by `DSolve`. Requires `k > 0`; declines backward-heat, second-order-in-time, advection, and reaction equations, and (v0.6498) any PDE with a term beyond `u_t` and `u_xx`, such as forcing or `u_xxxx`. Step data closes to an `Erf` form (`HeavisideTheta[x]` gives `1/2 (1 + Erf[x/(2 Sqrt[k t])])`) |
 | `DSolve`EigenvalueProblem` | Sturm-Liouville `y'' + λ y == 0` on `[a,b]` with two homogeneous BCs (Dirichlet `y==0`, Neumann `y'==0`, or mixed) at two distinct points → the eigenvalue family + eigenfunctions: `{{λ -> ConditionalExpression[w_n², Element[C[1],Integers] && C[1]>=1], y -> Function[{x}, C[2] Sin/Cos[w_n(x-a)]]}}`, `w_n == n Pi/(b-a)` (same-type BCs) or `(2n-1)Pi/(2(b-a))` (mixed), `C[1]` the integer index, `C[2]` the amplitude. Every eigenpair is back-substitution verified under `C[1]` integer. **Pinned-only** (never misfires on an ordinary IVP/BVP). Constant weight only; Robin/periodic BCs and the `λ==0` Neumann mode are future |
 
 **PDE substrate (v0.6949).** Every PDE method shares one set of helpers in
@@ -5640,6 +5640,22 @@ Integrate[1/(49/9 + Log[x]^2), {x, 0, 1}]                         (* 0.152514 *)
   inside the window those members span; otherwise the stage declines as before.
   `Integrate[Tan[x], {x, 0, b}, Assumptions -> 0 < b < Pi/2]` is
   `-Log[Cos[b]]`. Under `2 < b < 3` the integral diverges (`Integrate::idiv`).
+
+**A dependent logarithm is a constant away from its value** (v0.7673). `Log[E^x]` is `x`
+only for `|Im x| < Pi`; elsewhere the two differ by a constant. `RischTranscendental` checks
+its answer on the integrand itself, and when it fails integrates with `Log[E^x] = x + K` and
+puts `K = Log[E^x] - x` back: `E^x^2 Log[E^x]` gives
+`E^x^2/2 + 1/2 Sqrt[Pi] Erfi[x] (Log[E^x] - x)`. An answer singular at `K = 0`
+(`1/(x Log[E^x])`) is refused, and the integral stays unevaluated.
+
+**No `Integrate::nonelem` for an integrand that is zero on part of its domain** (v0.7673).
+`(Log[x^2] - 2 Log[x]) E^x^2` is zero for `x > 0` and not elementary for `x < 0`; no single
+verdict fits, so every method that can prove non-elementarity reports `Integrate::incomplete`
+instead, and no `ElementaryIntegralQ` predicate returns `False`. The test is numerical: `f` is
+zero at a sample point, real or complex, and at two neighbours (`integrate_vanishes_on_region`,
+`src/calculus/integrate_sample.c`). It can only withdraw a certificate. The package entries
+``Bronstein`BronsteinIntegrate`` and ``Trager`TragerIntegrate`` return the engine's own certificate,
+which holds on a region.
 
 **No `Integrate::nonelem` from a definite integral.** `Integrate::nonelem` says
 that an *antiderivative* is not elementary, so only the indefinite form issues
@@ -12180,7 +12196,11 @@ half through the convergence gate, and one held half holds the whole product.
 single native multiply-accumulate loop instead of an evaluate-per-factor
 expansion. The same one-term probe keeps exact products exact:
 `Product[i, {i, 1, 20}]` stays the bignum `20!` and an empty range folds to `1`.
-Disable with `$AutoCompilation = False`.
+Disable with `$AutoCompilation = False`. With it disabled (or when the compiled
+loop declines) an inexact body -- machine or arbitrary-precision at the first
+index -- is still multiplied out in index order however long the range, never
+handed to the closed-form cascade, so the answer is the same number:
+`Product[1. + 1./i^2, {i, 10^5}]` is `3.6760411499635275` on both paths.
 
 ```mathematica
 In[1]:= Product[k, {k, 1, n}]

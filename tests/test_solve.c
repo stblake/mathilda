@@ -2081,6 +2081,13 @@ static void test_square_under_content(void) {
  * a non-list member broadcast, lists of unequal length False.  Expected values
  * are the reference kernel's answers. */
 static void test_list_equations_thread(void) {
+    /* A tautology can be explicit or come from threading a vector equality. */
+    assert_eval_eq("Solve[{x^2 - y^2 == 1, x y == 2, True}, {x, y}] === "
+                   "Solve[{x^2 - y^2 == 1, x y == 2}, {x, y}]", "True", 0);
+    assert_eval_eq("Length[Solve[{x^2 - y^2 == 1, {0, x y - 2} == {0, 0}}, {x, y}]]", "4", 0);
+    assert_eval_eq("Solve[{True, Log[y] == 3, True}, y]", "{{y -> E^3}}", 0);
+    assert_eval_eq("Solve[{True, True}, x]", "{{}}", 0);
+    assert_eval_eq("Solve[{x^2 == 1, False}, x]", "{}", 0);
     run_test("Solve[{x, y} == {2 t + 1, t - 3}, {x, y}]",
              "List[List[Rule[x, Plus[1, Times[2, t]]], Rule[y, Plus[-3, t]]]]");
     run_test("Solve[{x + y, x - y} == {3, 1}, {x, y}]", "List[List[Rule[x, 2], Rule[y, 1]]]");
@@ -2145,6 +2152,25 @@ static void test_inverse_principal_ranges(void) {
     /* The roots kept do satisfy the equation. */
     run_test("PossibleZeroQ[ProductLog[-Pi/2] - I Pi/2]", "True");
     run_test("PossibleZeroQ[ArcTan[-I Coth[1]] + Pi/2 + I]", "True");
+}
+
+/* A pole both sides share is not a solution, though lhs - rhs cancels it
+ * (solve_canon_keep_poles); nor is a factor's root at another factor's pole. */
+static void test_shared_poles_excluded(void) {
+    run_test("Solve[x + 1/(x - 1) == 1 + 1/(x - 1), x]", "List[]");
+    run_test("Solve[x^2 + 1/(x - 1) == 1 + 1/(x - 1), x]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[1/x + x == 1/x, x]", "List[]");
+    run_test("Solve[1/x + x == 1/x, x, Reals]", "List[]");
+    run_test("Solve[1/x + x == 1/x, x, Integers]", "List[]");
+    run_test("Solve[a/x + x == a/x, x]", "List[]");
+    run_test("Solve[{1/x + x == 1/x, y == 1}, {x, y}]", "List[]");
+    run_test("Solve[1/x + x^2 == 1/x + x && y == x, {x, y}]", "List[List[Rule[x, 1], Rule[y, 1]]]");
+    run_test("Solve[x^2 + Log[x - 1] == 1 + Log[x - 1], x]", "List[List[Rule[x, -1]]]");
+    run_test("Solve[x^2 + 1/Sqrt[x] == x + 1/Sqrt[x], x]", "List[List[Rule[x, 1]]]");
+    run_test("Solve[(x^2 - 1) (1 + 1/(x - 1)) == 0, x]", "List[List[Rule[x, -1]], List[Rule[x, 0]]]");
+    /* a pole that is no root changes nothing */
+    run_test("Solve[x + 1/(x - a) == 1/(x - a), x]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[x^2 + 1/(x - 2) == 1 + 1/(x - 2), x]", "List[List[Rule[x, -1]], List[Rule[x, 1]]]");
 }
 
 int main(void) {
@@ -2238,6 +2264,7 @@ int main(void) {
     TEST(test_family_with_relations);
     TEST(test_canonical_form_groups);
     TEST(test_piecewise_heads);
+    TEST(test_shared_poles_excluded);
     TEST(test_reals_parametric_offsets);
     TEST(test_rationals_domain);
     TEST(test_modulus_domain);

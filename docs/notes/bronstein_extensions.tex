@@ -1635,6 +1635,39 @@ algebraic. With $\pi$ in a coefficient they fail:
 $((\log(-x)-\log x)^2+\pi^2)\sqrt{\log x}$ is $0$. That hypothesis is now
 checked (\code{brAlgebraicConstantsOnlyQ}).
 
+\paragraph{A radical of a linear polynomial as the variable (v0.7673).} Let the
+radicals of $f$ with base in $\Q(x)$ all be powers of one $l=ax+b$, with
+$a,b\in\Q$, $a\ne0$, and let $n$ be the common denominator of their exponents.
+Put $u=l^{1/n}$ (principal branch). Then $x=(u^n-b)/a$, so
+$\Q(x)(u)=\Q(u)$, and the same tower and curve stand on $\Q(u)$ instead of an
+algebraic extension of $\Q(x)$. Since $dx=(n/a)u^{n-1}du$, the function $f$ has an
+antiderivative in an elementary extension of the field of $f$ if and only if
+$g(u)=(n/a)u^{n-1}f$ has one: it is the same differential on the same field. A
+certificate for $g$ is therefore one for $f$. The rewriting
+$\log l=n\log u$ is an identity on the principal branch, as
+$\arg u\in(-\pi/n,\pi/n]$. (\code{brRadicalBase}, \code{brRadicalBaseRoute}; an
+antiderivative is verified again in $x$. The route is skipped when a second
+base occurs, when $a$ or $b$ holds a parameter, and when $g$ is rational.)
+
+\paragraph{Integrands that vanish on a region (v0.7673).} A region-local
+certificate says that $f$ has no elementary antiderivative on \emph{some} open
+set. On another, $f$ may be $0$: $(\log x^2-2\log x)e^{x^2}$ vanishes for
+$\operatorname{Re}x>0$ and is $\pm2\pi i\,e^{x^2}$ for $\operatorname{Re}x<0$.
+Neither ``elementary'' nor ``not elementary'' then describes the integral, and
+\code{Integrate} reports it as undecided. The test
+(\code{integrate\_vanishes\_on\_region}) evaluates $f$ at fixed points, on the
+real line and off it, and asks for a zero at one of them and at two neighbours.
+An elementary $f$ is analytic off its branch cuts and singularities. By the
+identity theorem it is therefore, on each component of what remains, either $0$ or
+nonzero except at isolated points. Three zeros within $10^{-3}$ of each other are thus
+strong evidence for the first case, though not a proof. None is needed: the test can only
+withdraw a certificate, and never produces one. A region that no sample point
+meets is missed, and the certificate then stands as a region-local one. A value whose
+exponentials may underflow is not counted as a zero.
+
+An integrand that is elementary but not zero on a region, such as
+$(\log x^2-2\log x)e^{x^2}+1/x$, keeps its region-local certificate.
+
 In E6a.3 a constant $\pi$ need not be refused, because $\pi=T/(2i)$ with
 $T=2\pi i$, the transcendental number of the theorem. The certificate expands
 $f=\sum_\alpha(qT)^\alpha\,g_\alpha|_{\pi=T/2i}$ as a polynomial in $T$, and
@@ -4299,6 +4332,17 @@ the integrand: $\sqrt{(x-3)^2}$ is $x-3$ or $3-x$, decided at the point $x_0=37/
 is checked on the surface afterwards. A certificate holds for the integrand on a region
 around $x_0$ where its branches are analytic. It says nothing about another region where a
 radical of a perfect power changes sign.
+
+\paragraph{The integrand's own logands (\code{ownLogand}).} Before any tower is built, the denominators $L_1,\dots,L_m$ ($m\le4$) of $f$ that contain
+a radical are tried: if $f=\sum c_iL_i'/L_i$ with $c_i\in\Q$, then $\int f=\sum c_i\log L_i$. The $c_i$ are found at numerical points and the
+identity is then checked, so this step gives answers only and decides nothing.
+
+\paragraph{Dependent logarithms (\code{brDependentLogRetry}).} If $\log u=\sum r_i\log u_i+c$ with $r_i\in\Q$, then $c$ is locally constant, not
+constant: $\log(2x+1+2\sqrt{x^2+x})-2\log(\sqrt x+\sqrt{x+1})$ is $0$ near $x_0$ and $-2\pi i$ elsewhere. An answer computed with
+the value of $c$ at $x_0$ fails the check on the surface. The engine then writes $\log u=\sum r_i\log u_i+\tau$ with a new constant
+$\tau$, integrates over $C(\tau)$, and puts $\tau=\log u-\sum r_i\log u_i$ back. As $D\tau=0$ on every region, the identity $DF=f$ in the field over
+$C(\tau)$ holds on every region, for every value of $\tau$ outside the zeros of the denominators. A failure in this mode is not a certificate: the
+value of $\tau$ may be special.
 
 \paragraph{Levels.} Let $\theta$ be the top monomial, $k$ the field below it, $n=[K:k(\theta)]$,
 and $\eta=D\theta$ (primitive case) or $\eta=D\theta/\theta$ (exponential case). Take an integer $a$ at

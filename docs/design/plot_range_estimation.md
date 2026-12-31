@@ -4,7 +4,9 @@ Status: implemented 2026-12-31 in `src/graphics/plotrange.c`; tests in
 `tests/test_plot_range.c`. The parameters below are the implemented ones (§9
 lists what tuning changed against the first draft, §10 the revisions for
 issues #337–#342). §14 extends the estimation to ContourPlot, RegionPlot,
-ParametricPlot and PolarPlot (`src/graphics/plotrange_curves.c`).
+ParametricPlot and PolarPlot (`src/graphics/plotrange_curves.c`); §15 adds
+the asymptotic behaviour at `+-Infinity` as a feature
+(`src/graphics/plotrange_asymptotic.c`).
 
 ## 1. Goal and API
 
@@ -835,13 +837,468 @@ Each estimate takes a few milliseconds (the slowest above 36 ms); the routines
 
 ### 14.8 Open issues
 
-- ParametricPlot's automatic `PlotRange` does not clip a pole the way Plot's
-  y-band does: `ParametricPlot[{1/t, t}]` draws over a correct window but its
-  x-range is set by the samples next to `t = 0`. The PolarPlot pole window works
-  around this for one asymptotic direction; interior poles (`Tan[theta]`) and
-  parametric poles are left to the plotter.
-- A disk parametrised as `{r Cos[t], r Sin[t]}` gets `r` in `{-10, 10}` and two
-  periods of `t` (the Plot3D windows of the components): the disk is right, but
-  covered four times.
-- `ContourPlot` draws a pole's sign change as a curve (`y == x + 1/x` shows the
-  line `x == 0`); the estimate is not affected.
+- (Fixed in v0.7664, §15.4.) ParametricPlot's automatic `PlotRange` did not clip a
+  pole the way Plot's y-band does: `ParametricPlot[{1/t, t}]` drew over a correct
+  window but its x-range was set by the samples next to `t = 0`. (Several polar
+  asymptotic directions per closing angle: fixed in v0.7665, §15.5.)
+- (Fixed in v0.7666, §15.6.) A disk parametrised as `{r Cos[t], r Sin[t]}` got `r`
+  in `{-10, 10}` and two periods of `t`: the disk was right, but covered four times.
+- (Fixed in v0.7667, §15.7.) `ContourPlot` drew a pole's sign change as a curve
+  (`y == x + 1/x` showed the line `x == 0`).
+
+## 15. Asymptotic behaviour as a feature (v0.7663)
+
+`Plot`EstimatePlotRange`AsymptoticBehavior[f, x]` describes each end:
+`<|"-Infinity" -> desc, "Infinity" -> desc|>`, desc =
+`<|"Kind" -> k, "Leading" -> term, "Asymptote" -> line, "Oscillates" -> b|>`.
+Code: `src/graphics/plotrange_asymptotic.c` (`pr_asymptotic`, one side at a time,
+declared in `plotrange_internal.h` with the `PrAsym` record).
+
+### 15.1 One side
+
+1. **The ladder.** `f` at `side (1.0731 10^k + 0.37)`, `k = 4 .. 12`: in machine
+   arithmetic, else with 40-digit arguments, keeping `log10 |f|` (MPFR keeps its
+   exponent: `E^x` at `10^12` is a magnitude, not a hole). The rungs are off the
+   integers because `Zeta` vanishes at every negative even integer (at
+   `-10^k` it read as the constant 0). A side where fewer than five rungs are
+   real and some are complex at 40 digits is `"Undefined"` (`Log[x]` at
+   `-Infinity`, `Sqrt[1 - x^2]`); this is decided before `Limit` is asked,
+   which answers `Infinity` for `Log[x]` at `-Infinity`.
+2. **Oscillation.** A `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc` or a wave whose argument
+   `u` grows without bound out there (`|u|` increasing over `10^4, 10^8, 10^12` and
+   at least one more turn), confirmed by `f` less its chord turning at least twice
+   over four local periods `2 Pi/|u'|` near `10^3` (else near `10^6`). Less the
+   chord: `x + Sin[x]` never decreases, but it oscillates about its trend. A band
+   that underflows to 0 (`E^-x Sin[x]` at `10^3`) says nothing.
+3. **The symbolic route** (Mathilda's `Limit`, each call under
+   `TimeConstrained[_, 0.15 s]` within the estimator's budget, quiet; skipped for
+   a body held because it calls a conditional definition (§13), or one `Solve`
+   must not see): `L = lim f` finite is `"Constant"` (leading term `L`, exact).
+   Infinite: `a = lim f/x` finite and non-zero is `"Linear"` (leading `a x`; the
+   asymptote `a x + b` when `b = lim f - a x` is finite); `a = 0`:
+   `q = lim f/Log|x|` finite is `"Logarithmic"` (leading `q Log|x|`; `q = 0`,
+   slower than a logarithm, has no leading term); otherwise the order
+   `p = lim Log|f|/Log|x|`: finite is `"Polynomial"` with leading `c x^p`
+   (`c = lim f/x^p`; `|x|^p` toward `-Infinity` for a non-integer `p`), infinite
+   `"Exponential"` with leading term the summand `t` of `f` with `lim t/f == 1`
+   (`E^x + x`: `E^x`), or `f` itself when it is not a sum. An unbounded side that
+   oscillates and fits none of these (`Limit` answers `Indeterminate` for
+   `x Sin[x]`) is `"OscillatoryUnbounded"`; `x + Sin[x]` is `"Linear"` with no
+   asymptote and `"Oscillates" -> True`.
+4. **The numeric route**, when the symbolic one declines. Oscillating: the range
+   and largest `|f|` over the two bands (decaying to under a tenth: `"Constant"`;
+   growing by 2: `"OscillatoryUnbounded"`; else `"Oscillatory"`), or the ladder's
+   largest `|f|` near and far. Otherwise over the real prefix of the ladder (past
+   it even 40 digits overflow: `Gamma` at `10^8`): settled (the estimator's
+   limit test) is `"Constant"`; the growth per decade `p_k` rising past 3 by half
+   is `"Exponential"`; settling to `0` with equal steps of `f` `"Logarithmic"`;
+   to `1` `"Linear"`, with the asymptote when the offset `f - a x` settles; to
+   another `p` `"Polynomial"`. The numeric route gives no leading term.
+
+| `f` | `-Infinity` | `Infinity` |
+|---|---|---|
+| `x + 1/x` | Linear, `x`, `x` | Linear, `x`, `x` |
+| `(2 x^2 + 1)/x^2` | Constant, `2`, `2.` | Constant, `2`, `2.` |
+| `x^3 - x` | Polynomial, `x^3` | Polynomial, `x^3` |
+| `E^x` | Constant, `0`, `0.` | Exponential, `E^x` |
+| `E^x + x` | Linear, `x`, `x` | Exponential, `E^x` |
+| `Log[x]` | Undefined | Logarithmic, `Log[x]` |
+| `Sqrt[1 - x^2]` | Undefined | Undefined |
+| `Sin[x]` | Oscillatory | Oscillatory |
+| `Sin[x]/x` | Constant, `0`, `0.`, oscillates | Constant, `0`, `0.`, oscillates |
+| `x Sin[x]` | OscillatoryUnbounded | OscillatoryUnbounded |
+| `ArcTan[x]` | Constant, `-Pi/2`, `-1.5708` | Constant, `Pi/2`, `1.5708` |
+| `(x^2 + 1)/(x - 1)` | Linear, `x`, `1. + x` | Linear, `x`, `1. + x` |
+| `x + Sin[x]` | Linear, `x`, none, oscillates | Linear, `x`, none, oscillates |
+| `Sqrt[x]` | Undefined | Polynomial, `Sqrt[x]` |
+| `Log[1 + E^(2 x)]` | Constant, `0` | Linear, `2 x`, `2. x` |
+
+Each answer takes 0–11 ms (`E^x + x`: 10 ms, the summand limits).
+
+The leak test of `E^x + x` found a lower-layer leak: the Gruntz engine behind
+`Limit` interned a fresh dummy symbol (`$gzN$`, `N` ever increasing) for every
+rewrite, nine per `Limit[E^x + x, x -> Infinity]` and hundreds for
+`Limit[x/(E^x + x), x -> Infinity]`, and the symbol table kept them all. The
+counter now restarts at each outermost `gruntz_limit` call (the memo tables are
+cleared there too, and the dummies carry no definitions), so repeated limits
+reuse the same names.
+
+**HorizontalAsymptotes** now reads the same answer (`pr_asym_horizontal`): a
+`"Constant"` side's limit, `Missing["Undefined"]`, `Missing["Unbounded"]` for
+the growing kinds, `Missing["Oscillating"]` for the two oscillating ones,
+`Missing["Unknown"]`. Its previous numeric reading at `10^6 .. 10^12` is gone;
+the five answers its tests pin are unchanged.
+
+### 15.2 The Plot window: oblique asymptotes
+
+After the scale widening (§10.2) of a window chosen from a hull or from no
+features, each side whose curve grows linearly (a cheap gate first: `f/x` at
+`10^6` and `10^8` agree on a non-zero slope) asks for its asymptotic behaviour,
+and a `"Linear"` side with a line `a x + b`, `a != 0`, widens until the curve is
+within 5% of the window's vertical extent of the line, at the end and at 1.25,
+1.6 and 2 times it -- the rule ContourPlot applies to the branches of `x y == 1`
+(§14.3). The vertical extent is the robust range of 201 samples
+(`plot_robust_yrange`, the plotter's own pole clipping) joined with the line's
+value at the end being widened. The end grows by 15% of the window until close,
+then is bisected (the extent is re-measured at every step); at most four window
+widths, unchanged when not reached.
+
+Golden table (205 Plot/Plot3D windows, regenerated from the v0.7662 binary
+before the change): one window changed.
+
+| `f` | before | after | why |
+|---|---|---|---|
+| `Sqrt[x^2 - 4]` | `{-4, 4}` | `{-6.5, 6.5}` | the window from the domain ends `+-2` stopped where the branches still bend; now they are seen straightening along `y = +-x` (rendered: an improvement) |
+
+Every rational function of the table with an oblique asymptote --
+`(x^2 + 1)/(x - 1)`, `(x^3 + 1)/(x^2 + 1)`, `(x^4 + 1)/(x^3 + 2)`,
+`(x - 2)^2/(x + 1)`, `x^3/(x^2 - 1)` -- is unchanged: the pole's clipped spike
+makes the picture tall enough that the curve is already within 5% of its line at
+the window's ends. Outside the table: `x E^(1/x)` `{-0.5, 1.5}` ->
+`{-0.6, 2.8}`, `Sqrt[x^2 + 4 x]` `{-6, 2}` -> `{-8.5, 4.5}`, `x^2/Sqrt[x^2 + 1]`
+`{-3, 3}` -> `{-3.5, 3.5}`. Time over the table: 2.4 s, unchanged.
+
+### 15.3 The curve plots
+
+- **ContourPlot asymptotes** (`pc_explicit_asymptotes`). A curve that is the
+  graph of a function -- `h` linear in `y` with a coefficient free of `y`
+  (`y == f(x)`, `x y == 1`), or likewise in `x` -- has its horizontal and
+  oblique asymptotes from the asymptotic behaviour of
+  `Together[y - h/h_y]` (in a nested one-variable scope). Each line the scan of
+  §14.3 found is replaced by the exact one (the scan's branch angle kept); one it
+  missed is added: `y == x + 1/Log[x^2 + 2]` approaches `y == x` too slowly for
+  the chords to settle by `10^8`, and had none. The reference windows of §14.7
+  are unchanged.
+- **ParametricPlot as `t -> +-Infinity`** (`pr_curve_asymptote`,
+  `pp_asym_widen`). Each component's behaviour gives the curve's asymptote: `x`
+  tends to a constant while `y` grows -- the line `x == c` -- or the reverse; both
+  growing, `y == m x + c` from `m = lim y/x` and `c = lim y - m x`. The t-window
+  (from a hull or a lone feature) widens until the curve is within 5% of its
+  extent along the line (robust, so a pole's spike does not count) of it: the
+  branch runs along the line, and for `x y == 1` in its square window the two
+  measures agree. `{1/t, t}` (the curve `x y == 1`) `{-2, 2}` -> `{-4, 4}`, the
+  reach ContourPlot gives it; `{t, 1/t}` and the hyperbola
+  `{t + 1/t, t - 1/t}` likewise; `{t^2, 1/t}` `{-1.8, 1.8}` -> `{-2.8, 2.8}`.
+  `{Sinh[t], Cosh[t]}` (asymptote `y == x`) and the other references are
+  unchanged.
+- **PolarPlot**'s asymptotic directions are finite angles, where a behaviour at
+  infinity does not apply; the parametric reading of `{r Cos[theta], r Sin[theta]}`
+  does apply to a non-periodic radius as `theta -> +-Infinity` (`r -> 0` is a
+  spiral into the origin, no line), so the polar window is unchanged here.
+
+### 15.4 ParametricPlot clips its poles (v0.7664; open issue 1 of §14.8)
+
+The estimate of `{1/t, t}` was right, but the plotter set the drawn x-range from
+the samples next to `t = 0` and drew the pole as one stroke across the picture.
+Now the plotter does what Plot does with a pole (`src/graphics/parametricplot.c`,
+sharing `src/graphics/plot.c`):
+
+- **Breaks.** `plot_pole_exclusions` -- Plot's `Exclusions -> Automatic` collector
+  restricted to the pole kinds (`Tan`/`Sec`/`Cot`/`Csc` arguments, negative integer
+  powers), each located by bisection on a 400-point grid -- runs over both
+  components; the curve is sampled piece by piece between the poles inside the
+  range (an epsilon gap at each, many pieces sharing four grids' worth of
+  `PlotPoints`). A pole at an end of the range is left to the sampler, which already
+  makes it a gap: the audit pins `PolarPlot[1/t, {t, 0, 2 Pi}]`'s 159 samples, and
+  cutting it there started the curve at `r = 1.6 10^5`.
+- **Scale.** A piece's flatness test is read against the robust diagonal of the whole
+  curve (robust ranges of `x` and `y` over 401 uniform samples), not the piece's own
+  extent, which the pole's values make huge.
+- **Band.** Plot's band (now `plot_band_trim`, shared) is read per coordinate against
+  `t`: at a break where both neighbours run away beyond the robust range, the tail
+  is trimmed to it, the outer endpoints and the interior turning points kept. When
+  any coordinate was trimmed, the Graphics carries `PlotRange -> {{x0, x1}, {y0,
+  y1}}` (only for an automatic range and no `RegionFunction`).
+
+| Plot | drawn range before | after |
+|---|---|---|
+| `ParametricPlot[{1/t, t}]` (t in `{-4, 4}`) | `x` to `+-10^5`, one stroke through the pole | `{{-2.97, 2.97}, {-4, 4}}`, two branches (the picture of `ContourPlot[x y == 1]`) |
+| `ParametricPlot[{t, Tan[t]}, {t, -3, 3}]` | `y` to `+-10^5` | `y` in `+-6.4`, three branches |
+| `PolarPlot[Tan[t], {t, 0, 2 Pi}]` | `y` to `+-10^5` | `{{-1, 1}, {-4.3, 4.3}}` |
+
+A curve without poles (`{Cos[t], Sin[t]}`, the cycloid) carries no `PlotRange` and
+samples exactly as before; `PlotRange -> All` keeps everything.
+
+### 15.5 PolarPlot with several asymptotic directions (v0.7665)
+
+`pq_pole_window` required exactly one pole of `r` per closing angle; with more
+(`Tan[theta]`: `Pi/2` and `3 Pi/2` in `{0, 2 Pi}`; the hyperbola
+`1/(1 + 2 Cos[theta])`) the window stayed `{0, T}` and the plotter drew every
+asymptotic direction to `10^5`. Now any number of poles is accepted: the window is
+`{p0, p0 + T}` for the first pole `p0`, each end cut where `|r|` passes five times
+its median, the cut started midway to the nearest other pole (half the closing
+angle when there is one, as before -- the old start `a + T/2` lands on a pole of
+`Tan`). The poles inside the window are cut by the plotter (§15.4): ParametricPlot,
+to which PolarPlot delegates, breaks the curve there and trims the tails from the
+drawn range. One direction (`1/Cos[theta]` `{-1.43, 1.43}`, `2/(1 - Cos[theta])`)
+is unchanged.
+
+| `r` | window | drawn range |
+|---|---|---|
+| `Tan[theta]` | `{0, 2 Pi}` -> `{-4.51, 1.37}` | `{{-1, 0.98}, {-4.9, 4.9}}`: both branches along `x == +-1` |
+| `1/(1 + 2 Cos[theta])` | `{0, 2 Pi}` -> `{-4.07, 1.98}` | `{{-2, 3}, {-4, 4.6}}`: both branches of the hyperbola |
+| `1/Sin[2 theta]` | `{0, 2 Pi}` -> `{0.07, 6.21}` | `{{-7.1, 7.1}, {-6.7, 5.7}}`: four arms along the axes' parallels |
+| `Cot[theta]` | `{0, 2 Pi}` -> `{0.20, 6.09}` | `{{-4.9, 4.9}, {-1, 0.98}}` |
+| `1 + Sec[theta]` | `{0, 2 Pi}` -> `{-4.62, 1.46}` | `{{0, 2}, {-10.2, 10.2}}`: the conchoid |
+
+Rendered and judged by eye: each shows every branch, none a spike.
+
+### 15.6 A region parametrisation covers each point once (v0.7666)
+
+`ParametricPlot`EstimatePlotRange[{x, y}, u, v]` unioned the Plot3D windows of the
+components, which give a periodic direction two periods and a sign-free radius
+`{-10, 10}`: `{r Cos[t], r Sin[t]}` drew the disk four times. `pp_region_once`
+(`plotrange_curves.c`) now follows the 2-D estimate:
+
+1. **Closing period per parameter.** Plot's structural period of the List of
+   components in `u` (the other parameter a constant, as in §7), checked at nine
+   scattered `(u, v)` -- every component repeats after `P` -- then the least divisor
+   `P/k`, `k <= 24`, that still repeats. Such a parameter gets `{0, T}`.
+2. **Radial partner.** When the other parameter `v` has no period, its window
+   straddles 0, and the point at `(u + T/2, -v)` is the point at `(u, v)` (nine
+   scattered points), `v` and `-v` trace the region twice; `v` is restricted to
+   `{0, max(|vmin|, vmax)}`. (Halving the period instead would keep a sign-free
+   radius; `r >= 0` is the familiar polar picture.)
+
+| region | before | after |
+|---|---|---|
+| `{r Cos[t], r Sin[t]}, r, t` | `{{-10, 10}, {-2 Pi, 2 Pi}}` | `{{0, 10}, {0, 2 Pi}}` |
+| `{r Cos[2 t], r Sin[2 t]}, r, t` | `{{-10, 10}, {-Pi, Pi}}` | `{{0, 10}, {0, Pi}}` |
+| `{r Cos[t], 2 r Sin[t]}, r, t` (ellipse) | `{{-10, 10}, {-2 Pi, 2 Pi}}` | `{{0, 10}, {0, 2 Pi}}` |
+| `{(2 + Cos[v]) Cos[u], (2 + Cos[v]) Sin[u]}, u, v` | `{-2 Pi, 2 Pi}` both | `{0, 2 Pi}` both |
+| `{(1 + r) Cos[t], (1 + r) Sin[t]}, r, t` | `{{-11, 9}, {-2 Pi, 2 Pi}}` | `{{-11, 9}, {0, 2 Pi}}` (the half-turn is `r -> -2 - r`, not `-r`: kept) |
+| `{u, v}, u, v` | `{-10, 10}^2` | unchanged |
+
+Rendered with `Mesh -> 6`: one set of rings and spokes, no doubled lines.
+
+### 15.7 ContourPlot does not draw a pole as a curve (v0.7667)
+
+Marching squares connects every edge whose values change sign; across a pole the
+sign changes without a zero, so `ContourPlot[y == x + 1/x]` drew the line `x == 0`
+(75 of its 213 segments) and `y == Tan[x]` the lines `x == +-Pi/2`. The fix is in
+the plotter (`src/graphics/contourplot.c`, `contour_pole_edges`), not the estimator,
+and uses a magnitude test rather than `Plot3D`EstimatePlotRange`SingularCurves`:
+the singular-curve routine gives bounding points of the curves, not the grid edges
+they cross, and runs the whole 2-D pool.
+
+- Every grid edge whose two values straddle a level (the level nearest the edge's
+  midpoint) is bisected 12 times toward the sign change, in world coordinates. At a
+  zero, `|f - level|` at the bracket ends shrinks; across a pole it grows past both
+  original end values (or `f` is not real at a midpoint). One byte per edge.
+- A segment of a cell with an end on such an edge is not drawn. The other segments
+  keep their linear interpolation, so a curve without poles is byte-identical (the
+  circle keeps its 152 segments).
+- Equations (the single level 0, and each equation of a list) are always scanned;
+  the levels of a function only when it compiled -- an interpreted body would pay a
+  bisection per crossing edge per level. The compiled body is kept until the
+  marching for this.
+
+| Plot | segments before | after |
+|---|---|---|
+| `ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}]` | 213 (75 along `x == 0`) | 138 (none) |
+| `ContourPlot[y == Tan[x], {x, -3, 3}, {y, -3, 3}]` | 355 (two vertical lines) | 205 |
+| `ContourPlot[1/x + y, {x, -3, 3}, {y, -3, 3}]` | 1353 near `x = 0` | 602 (the genuine level curves crowd the pole) |
+
+Rendered before and after. Left open: in the function case one short stub remains
+near `x = 0` where several levels meet within one cell.
+
+## 16. Damped and growing oscillation (v0.7672)
+
+`Plot`EstimatePlotRange`DampedOscillation[f, x]` answers, per end,
+`<|"PseudoPeriod" -> T, "Envelope" -> env, "Kind" -> k, "Rate" -> r,
+"Direction" -> "Decay" | "Growth"|>` or `None`. Code: `pr_damped` in
+`src/graphics/plotrange_asymptotic.c` (the `PrDamped` record in
+`plotrange_internal.h`).
+
+### 16.1 Detection
+
+1. **Gate.** No `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc`/wave with an argument in `x`:
+   `None` (`E^(-x)`), at no cost to the estimator.
+2. **Symbolic.** `f` less its additive constants (`E^(-x/3) Cos[2 x] + 1`
+   oscillates about 1) must be one product. Each factor in `x` is periodic
+   (`pr_period_q`, not quasi-periodic) or an envelope factor (holding no wave);
+   a wave that is not periodic (`Sin[x^2]`) sends `f` to the numeric route. With
+   at least one of each, the pseudo-period is the period of the periodic part
+   (`Sin[x] + Sin[2 x]` counts, `2 Pi`), the envelope the product of the rest,
+   exact. It is read at `side (1.0731 10^k + 0.37)`, `k = 1 .. 4`, as
+   `ln |env|` (machine, else a 40-digit probe; `10^5` is left out because
+   `E^(-x^2)` there is past even MPFR's exponent range). Not monotone, or not
+   moving: no damping (a constant envelope is a plain oscillation). The kind is
+   the model whose rate over consecutive rungs -- `d ln env/dx`,
+   `d ln env/d(x^2)`, `d ln env/d ln|x|` -- agrees over the last two pairs within
+   1% (`E^(-x) (1 + x)`: `-0.9974`, `-0.9997`, exponential); none: `"Other"`.
+   A Gaussian's centre is `b/(2c)` from `ln env` at `-1, 0, 1`.
+3. **Numeric.** The fastest wave's local period at `10^2` and `10^3` must agree
+   (a steady wave). `f` is sampled along the tail from one period out, 24
+   samples per period, at most 4000, stopping where the swing stays below
+   `1e-250` (underflow) or passes `1e250`. The extrema are refined by a parabola
+   and the half-swings `|y_k - y_(k+1)|/2` between successive extrema are the
+   envelope -- an offset cancels. Each local period must be within 5% of the mean
+   (twice the mean extremum spacing is the pseudo-period), and the log of the
+   half-swings must move by more than 1 over the later two thirds; that stretch is
+   split in two halves and fitted by least squares against `|t|`, `t^2` and
+   `ln|t|`; the model whose two slopes agree within 5% (the closest) is the kind.
+
+| `f` | `-Infinity` | `Infinity` |
+|---|---|---|
+| `E^(-x/10) Sin[x]` | `2 Pi`, `E^(-x/10)`, Exponential 0.1, Growth | `2 Pi`, `E^(-x/10)`, Exponential 0.1, Decay |
+| `E^(-x) Cos[5 x]` | `2 Pi/5`, `E^(-x)`, Exponential 1, Growth | same, Decay |
+| `E^(-x^2) Cos[10 x]` | `Pi/5`, `E^(-x^2)`, Gaussian 1, Decay | same |
+| `E^(x/5) Sin[3 x]` | `2 Pi/3`, `E^(x/5)`, Exponential 0.2, Decay | same, Growth |
+| `Sin[x]/x` | `2 Pi`, `1/x`, Algebraic 1, Decay | same |
+| `E^(-Abs[x]) Sin[2 x]` | `Pi`, `E^(-Abs[x])`, Exponential 1, Decay | same |
+| `E^(-x) (Sin[x] + Sin[2 x])` | `2 Pi`, `E^(-x)`, Exponential 1, Growth | same, Decay |
+| `Exp[-x/10] Sin[x] + 0.1 E^(-x) Cos[x]` (numeric) | `6.2833`, unknown, Exponential 1.0, Growth | `6.2832`, unknown, Exponential 0.100, Decay |
+| `x Sin[x]` | `2 Pi`, `x`, Algebraic 1, Growth | same |
+| `E^(-x)`, `Sin[x]`, `Sin[x^2]` | `None` | `None` |
+
+### 16.2 Readers
+
+- **AsymptoticBehavior.** A side that oscillates and is `"Constant"` (decaying
+  to its limit) or `"OscillatoryUnbounded"` asks `pr_damped`; when the direction
+  agrees, the description gains `"Envelope"`, and a growing side with no leading
+  term takes the envelope as its `"Leading"` (`E^(-x/10) Sin[x]` at `-Infinity`:
+  `E^(-x/10)`; `x Sin[x]`: `x`). Every other answer keeps its four fields.
+- **Zeros, Extrema, InflectionPoints.** A finite answer of at least four points
+  for a damped oscillation is an infinite set with half the pseudo-period as its
+  period: `E^(-x^2) Cos[10 x]`'s extrema (`Tan[10 x] == -x/5`, no `Solve`
+  family) were 80 points running out to `x = -26` where the curve underflows;
+  now `<|"Points" -> {-0.616, -0.308, 0., 0.308, 0.616}, "Infinite" -> True,
+  "Period" -> 0.314|>`.
+
+### 16.3 The window
+
+At the end of the 1-D estimate (`pr_damped_window`), for the sides whose kind is
+Exponential or Gaussian (an algebraic envelope, `Sin[x]/x`, keeps its window, which
+already shows the decay): the anchor is the origin, joined with the envelope's
+peak when it decays on both sides (a Gaussian's centre; the corner of
+`E^(-Abs[x])`, found on the window by sampling and a golden-section search). A
+decaying side ends where the envelope is 5% of its anchor value (`ln 20/lambda`,
+or `sqrt(ln 20/c)` from a Gaussian's centre), at least half a pseudo-period; a
+growing side where it has grown by `e^(1/2)` (`1/(2 lambda)`), at most two
+pseudo-periods -- further, the growth dominates the picture and the decay is a
+flat line. Sides without such an envelope keep their end; the window is then
+finalised (nice rounding). The reading gets its own 0.2 s and 24 probes past a
+spent budget: `E^(-x) (Sin[x] + Sin[2 x])` spends the estimate's 2 s on its 403
+features first.
+
+The task asked for at least three pseudo-periods on a decaying side; with
+`E^(-Abs[x]) Sin[2 x]` that is `+-9.4`, where the curve is flat beyond `+-3`, so
+the floor is half a pseudo-period. Rendered and judged: every case shows the
+decay to the 5% level and the first swings of the growth.
+
+Golden table (205 Plot/Plot3D windows plus the cases of this section and §17,
+regenerated from the v0.7668 binary before the change): four of the 205 changed,
+all damped oscillations.
+
+| `f` | before | after | why |
+|---|---|---|---|
+| `E^(x/10) Sin[x]` | `{-13, 7}` | `{-30, 6}` | decay to 5% at `-30`, growth by `e^(1/2)` to 5 |
+| `Exp[-x^2] Sin[10 x]` | `{-1.3, 1.3}` | `{-1.8, 1.8}` | Gaussian to 5% (`sqrt(ln 20) = 1.73`) |
+| `Exp[-x] Cos[5 x]` | `{-1.3, 1.3}` | `{-0.6, 3}` | decay to 5% at 3, growth to `-0.5` |
+| `Cos[x] Exp[-x^2/100]` | `{-13, 13}` | `{-18, 18}` | Gaussian `c = 0.01`: `sqrt(ln 20/0.01) = 17.3` |
+
+Of the added cases: `E^(-x/10) Sin[x]` `{-7, 13}` -> `{-6, 30}`;
+`E^(-x^2) Cos[10 x]` `{-1.3, 1.3}` -> `{-1.8, 1.8}`; `E^(x/5) Sin[3 x]`
+`{-6.5, 2.5}` -> `{-15, 3}`; `E^(-Abs[x]) Sin[2 x]` `{-5, 5}` -> `{-3, 3}`;
+`E^(-x) (Sin[x] + Sin[2 x])` `{-6.5, 6.5}` -> `{-0.6, 3.2}`;
+`E^(-x/3) Cos[2 x] + 1` `{-3.5, 3.5}` -> `{-1.5, 9}`; `Sin[x]/x` and `E^(-x)`
+unchanged.
+
+## 17. Issues #343–#345 (v0.7669–v0.7671)
+
+### 17.1 A pole and a finite limit collapsed the window (#343, v0.7669)
+
+`x/(x - 3)` got `{2.999995, 3.000023}` (since v0.7646). The trace: the features
+were `0 3 3.00001`. `f''` is sampled as `Together` gives it,
+`6/(-27 + 27 x - 9 x^2 + x^3)`; the expanded cubic is rounding noise within
+`(27 eps)^(1/3) ~ 2e-5` of 3, and the machine bisection of `f''`'s sign change
+stopped at `3.0000092`. The 40-digit check (#337) only confirms that a sign change
+exists on the grid interval -- it does, at the pole -- not where it is. The two
+points beside the pole outnumbered the zero in `pr_select`'s outlier rule
+(the zero was a smaller cluster 3 / 9e-6 hull widths away) and the window was
+padded around them.
+
+- **Placement.** A derivative's sign change whose `|f_k|` just beside the
+  bisected point is undefined or above the smaller bracket value (a pole; at a
+  zero it is below both) is checked at 40 digits at `xz -+ 1e-9 max(1, |xz|)`,
+  and when the signs there agree it is bisected again at 40 digits on the grid
+  interval (`pr_hp_refine_sign`; about 35 probes, a value that is not real ends
+  it at the pole itself). `f''` of `x/(x - 3)` changes sign at `3`.
+- **Weighing.** `pr_select` counts the features of a cluster as distinct points
+  (`1e-4 max(1, |x|)` apart): the same point found to two tolerances can no longer
+  outvote a feature elsewhere.
+
+The golden table did not catch it because it was recorded at v0.7651, after the
+regression, and asserts that windows do not change, not that they are right:
+its one linear quotient with a zero off the pole, `(2 x + 1)/(x - 4)`, was
+recorded collapsed. The issue's cases are now in the table and in
+`test_pole_with_finite_limit`.
+
+| `f` | before | after |
+|---|---|---|
+| `(2 x + 1)/(x - 4)` (in the 205) | `{3.99996, 4.000008}` | `{-7.5, 6.5}` |
+| `x/(x - 3)` | `{2.999995, 3.000023}` | `{-4.5, 4.5}` |
+| `(x + 1)/(x - 3)`, `1 + 4/(x - 3)` | same | `{-7, 5}` |
+| `(x + 1)/(x - 2)` | `{1.999986, 2.000003}` | `{-5.5, 3.5}` |
+| `(x - 1)/(x + 2)` | `{-2.000003, -1.999986}` | `{-3.5, 5.5}` |
+| `(3 x - 1)/(x + 4)` | `{-4.000008, -3.99996}` | `{-6.5, 7}` |
+| `(x + 1)/(x - 1/2)` | `{0.4999985, 0.5000075}` | `{-3.4, 1.4}` |
+| `10/(1 - E^(-x/5)/2)` | `{-3.46579, -3.46563}` | `{-14, 7}` |
+| `x^2/(x^2 - 4)` | `{-4.5, 4.5}` | `{-4, 4}` |
+| `(x^2 - 1)/(x^2 - 9)` | `{-6.5, 6.5}` | `{-6.5, 6}` |
+
+The last two lose a duplicate pole (`+-2.0000022`); the asymmetry of the last is
+`pr_extend_to_limit` reading a sample that lands on the pole on one side only
+(left open). Rendered: every window shows the zero, the pole and both branches;
+the plotter's vertical range still trims the far branch of `x/(x - 3)` near the
+top of the picture.
+
+### 17.2 InterpolatingFunction domains (#345, v0.7670)
+
+`pr_interp_window` walks the body for calls whose head is an
+`InterpolatingFunction` (or `Derivative[n][InterpolatingFunction[...]]`) with an
+argument in the variable and reads the domain from the object's first argument,
+`{{xmin, xmax}, ...}`, dimension by argument position -- no probing of values. The
+argument `x` maps to the domain itself; an affine one (four values, the other
+variable at 0) maps it back (`y[2 x]` on `{0, 10}` -> `{0, 5}`); any other is
+skipped. Several domains intersect; disjoint ones give their hull. The window is
+that interval, exact, before any other stage: `Plot` (also for a List of curves),
+`ParametricPlot` (the `t`-domain), `Plot3D` and `ContourPlot` of a function (both
+axes from a 2-D object; one axis when only it is interpolated).
+
+| body | before | after |
+|---|---|---|
+| `y[x]` of `y' == -y`, `y[0] == 1` on `{0, 10}` | `{-2, 2}` | `{0, 10}` |
+| `y' == y (1 - y)`, `y[0] == 1/10` | `{-2, 2}` | `{0, 10}` |
+| `y'' == -y` on `{0, 12}` | `{-10, 10}` | `{0, 12}` |
+| `Interpolation[Table[{k, k^2}, {k, 2, 10}]][x]` | `{-10, 10}` | `{2, 10}` |
+| `y[2 x]`, `y[x - 3]`, `y'[x]`, `y[x]^2 + 1` | | `{0, 5}`, `{3, 15}`, `{0, 12}`, `{0, 10}` |
+| `ParametricPlot` `{x[t], y[t]}` on `{0, 7}` | | `{0, 7}` |
+| `Plot3D` of a 2-D `Interpolation` on `{0, 4} x {-1, 3}` | | `{{0, 4}, {-1, 3}}` |
+
+Golden table: unchanged.
+
+### 17.3 Close curves and rounding noise (#344, v0.7671)
+
+The zeros of `g - h` join the window of `Plot[{g, h}]` (§10). Curves that stay
+close cancel in `g - h` as written: `2 x` against `((x + 0.1)^2 - x^2)/0.1`
+differ by the constant `0.1`, `x` against `(x^3 + 1)/(x^2 + 1)` by
+`(x - 1)/(x^2 + 1)`, and far out the machine samples of the written difference
+are noise whose sign changes read as crossings near `10^8`.
+`pr_difference_exact` (used by the window and by `Intersections`) rationalizes
+approximate numbers (`Rationalize[_, 0]`: `0.1` is `1/10`) and takes `Together`
+when it is at most twice the size -- the first pair becomes the constant `-1/10`,
+the second a stable quotient -- and every crossing the window keeps must pass
+the 40-digit zero test (`pr_hp_zero` at `x0 -+ 1e-6 max(1, |x0|)`).
+
+| `{f, g}` | before | after |
+|---|---|---|
+| `{2 x, ((x + 0.1)^2 - x^2)/0.1}` (and the `1/10` form) | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` |
+| `{3 x^2, ((x + 0.1)^3 - x^3)/0.1}` | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` (crossing at `-1/30`) |
+| `{3 x^2 - 1, (((x + 0.1)^3 - (x + 0.1)) - (x^3 - x))/0.1}` | `{-1.4*^8, 1.4*^8}` | `{-11, 10}` |
+| `{x, (x^3 + 1)/(x^2 + 1)}` | `{-2*^8, 2*^8}` | `{-10, 11}` (crossing at 1) |
+| `{2 x, (2 x^7 + 5 x^2 + 4 x + 1)/(x^6 + 6 x^2 + 1)}` | `{-1.1*^8, 1.1*^8}` | `{-10, 11}` |
+
+`{Sin[x], Cos[x]}`, `{x, x^2}`, `{x^2, 2 - x^2}`, `{Exp[x], x + 2}` unchanged;
+golden table otherwise unchanged.

@@ -427,6 +427,10 @@ brScopeBody[f_, x_Symbol] := Module[{r},
     MemberQ[{"Incomplete", "Unimplemented"}, First[brFailTag[r]]], failToList[r],
     True, "NotApplicable"]];
 
+(* one budget for the dependent-logarithm retries of the whole call (brDependentLogTimed) *)
+BronsteinIntegrate[f_, x_Symbol] /; brDependentLogLeft === None :=
+  Block[{brDependentLogLeft = brDependentLogBudget[]}, BronsteinIntegrate[f, x]];
+
 (* a certificate over Q(params) must not depend on the sign of a parameter *)
 BronsteinIntegrate[f_, x_Symbol] /; !TrueQ[tragerParamGuardOpen] && tragerParamsOf[f, x] =!= {} :=
   tragerParamGuard[BronsteinIntegrate[f, x], f, x];
@@ -482,6 +486,12 @@ BronsteinIntegrate[f_, x_Symbol] := brVerboseNest["BronsteinIntegrate", brVerbos
      linearity); anything else falls through to the tower. *)
   If[TrueQ[Bronstein`$GeneralCurves],
     With[{gr = brGeneralRoute[g, x]}, Return[If[gr === None, {"implementation incomplete", "general engine: not decided"}, gr], Module]]];
+  (* f = Sum c_i L_i'/L_i for denominators L_i of f itself (D[Log[Sqrt[Log[x]] +
+     (1 + Log[x])^(1/3)], x]: 14 leaves; the tower on the compositum of degree 6
+     takes 16 s and writes 3888) *)
+  With[{ol = brVerboseRoute["the integrand's own logands (ownLogand)", ownLogand[g, None, x]]}, If[ol =!= None,
+    (* Log[A + Sqrt[G]] - Log[A - Sqrt[G]] is one ArcTanh *)
+    Return[If[Head[ol] === Plus, brGPresent[g, ol, x], ol], Module]]];
   With[{ex = brVerboseRoute["split by exact radical sets (brExactSupportSplit)", brExactSupportSplit[g, x]]}, If[ex =!= None, Return[ex, Module]]];
   (* f = h(theta) D theta for ONE kernel theta, h algebraic: Trager in u = theta
      (257 cM: 1-4 s through the tower, FriCAS 0.08 s).  Answers only, verified. *)
@@ -504,6 +514,8 @@ BronsteinIntegrate[f_, x_Symbol] := brVerboseNest["BronsteinIntegrate", brVerbos
   If[brFailQ[r] && brFailTag[r] === {"Incomplete", "several radicals generating a non-cyclic Kummer extension (not one simple radical)"},
     With[{k = brVerboseRoute["Kummer split: Galois eigencomponents (brKummerSplitIntegrate)", Block[{Bronstein`$GeneralCurves = False}, brKummerSplitIntegrate[g, x]]]}, If[k =!= None && !ListQ[k], Return[k, Module]];
       If[MatchQ[k, {"not elementary", _}], Return[k, Module]]]];
+  (* constants that are rational in disguise (Pi/2 - ArcSin[3/5] - ArcSin[4/5] = 0): an answer only *)
+  If[brFailQ[r], With[{hr = brHiddenRationalRoute[f, x]}, If[hr =!= None, Return[hr, Module]]]];
   (* terms over different radicals: integrated group by group (D1) *)
   If[brFailQ[r] && MemberQ[{"Incomplete", "Unimplemented"}, First[brFailTag[r]]],
     With[{s = brVerboseRoute["support split: groups of terms by radical (brSupportSplitIntegrate)",
@@ -512,10 +524,41 @@ BronsteinIntegrate[f_, x_Symbol] := brVerboseNest["BronsteinIntegrate", brVerbos
       If[s =!= None && !MatchQ[s, {"implementation incomplete", _}], Return[s, Module]];
       (* a square root outside every kernel: its two Galois components (D2, E8) *)
       With[{fr = brVerboseRoute["free square root: its two Galois components (brFreeRadicalSplitIntegrate)", Block[{Bronstein`$GeneralCurves = False}, brFreeRadicalSplitIntegrate[g, x]]]}, If[fr =!= None, Return[fr, Module]]];
+      (* no kernel at all: the base case of the recursion, which is Trager's algorithm *)
+      With[{ar = brVerboseRoute["algebraic function of x: Trager's algorithm (brAlgebraicBase)", brAlgebraicBase[g, x]]}, If[ar =!= None, Return[If[gt =!= f && !ListQ[ar], brTrigPresentation[f, ar, x], ar], Module]]];
       (* algebraic functions at any level of the tower: [B] Theorems 1 and 2 *)
       With[{gr = brVerboseRoute["general engine: algebraic functions at any level (brGeneralRoute)", brGeneralRoute[g, x]]}, If[gr =!= None, Return[If[gt =!= f && !ListQ[gr], brTrigPresentation[f, gr, x], gr], Module]]];
       If[s =!= None, Return[s, Module]]]];
+  (* an answer of the single-radical routes that failed its check (Log[x + Sqrt[x^2 - 1]] =
+     -Log[x - Sqrt[x^2 - 1]] on one region only): the general engine, whose answer is checked again *)
+  If[brFailQ[r] && First[brFailTag[r]] === "Internal",
+    With[{gr = brGeneralRoute[g, x]}, If[gr =!= None, Return[If[gt =!= f && !ListQ[gr], brTrigPresentation[f, gr, x], gr], Module]]]];
   If[brFailQ[r], failToList[r], r]]];
+
+brHiddenRationals::usage = "brHiddenRationals[f, x] is f with every maximal numeric subexpression free of x, not a rational number, whose value agrees to 60 digits with a rational number of denominator at most 1000 replaced by that number.";
+brHiddenRationals[f_, x_Symbol] := Which[rationalNumberQ[f] || AtomQ[f], f,
+  FreeQ[f, x] && NumericQ[f], brHiddenRational[f],
+  (* the constant part of a sum or a product is one subexpression *)
+  MemberQ[{Plus, Times}, Head[f]],
+    With[{c = Select[List @@ f, FreeQ[#, x] && NumericQ[#] &], r = Select[List @@ f, !(FreeQ[#, x] && NumericQ[#]) &]},
+      Head[f][brHiddenRational[Head[f] @@ c], Head[f] @@ (brHiddenRationals[#, x] & /@ r)]],
+  True, brHiddenRationals[#, x] & /@ f];
+
+brHiddenRational::usage = "brHiddenRational[c] is the rational number of denominator at most 1000 that the numeric constant c agrees with to 60 digits, or c when there is none.";
+brHiddenRational[c_] := If[rationalNumberQ[c], c, With[{v = Quiet[N[c, 80]]},
+  If[!NumericQ[v] || Abs[Im[v]] > 10^-60 || Abs[v] > 10^6, c,
+    With[{q = Rationalize[Re[v], 10^-20]},
+      If[rationalNumberQ[q] && Denominator[q] <= 1000 && Abs[Re[v] - q] < 10^-60, q, c]]]]];
+
+brHiddenRationalRoute::usage = "brHiddenRationalRoute[f, x] integrates brHiddenRationals[f, x] when it differs from f: the antiderivative, verified against f, or None. The replacement is numerical, so a failure or a certificate for the changed integrand gives no verdict for f.";
+brHiddenRationalRoute[f_, x_Symbol] := With[{g = brHiddenRationals[f, x]},
+  If[g === f || !brGeneralQ[], None,
+    With[{F = If[FreeQ[g, x], g x, BronsteinIntegrate[g, x]]},
+      If[ListQ[F] || !FreeQ[F, BronsteinIntegrate] || !TrueQ[antiderivativeQ[f, F, x]], None, F]]]];
+
+brAlgebraicBase::usage = "brAlgebraicBase[f, x] is TragerIntegrate[f, x] (an antiderivative or {\"not elementary\", reason}) for an f without logarithms and exponentials, when the general engine may run (brGeneralQ[]); None otherwise, and when Trager's algorithm does not decide.";
+brAlgebraicBase[f_, x_Symbol] := If[!brGeneralQ[] || !FreeQ[f, Log[_] | Power[_, e_ /; !rationalNumberQ[e]]], None,
+  With[{r = TragerIntegrate[f, x]}, If[MatchQ[r, {"implementation incomplete" | "failed", ___}] || !FreeQ[r, TragerIntegrate], None, r]]];
 
 brSupportSplitIntegrate::usage = "brSupportSplitIntegrate[f, x] integrates f group by group, the groups being its terms (of Expand[f]) joined when they share a radical (a power b^(p/q) with b depending on x, at any depth: inside a logarithm or an exponential too), radical-free terms one group. Each group is integrated by BronsteinIntegrate. Every group elementary: the sum of the antiderivatives, verified against f. All groups but one elementary and that one certified: f is not elementary, since f minus the elementary groups is the certified group (elementary plus non-elementary is non-elementary; the certificate keeps its own strength, on the whole domain or on a region). Two or more non-elementary groups are merged in pairs while a merged pair integrates (its answer verified; each attempt bounded by brOption[\"SupportMergeTime\"] seconds), since two non-elementary groups can add up to an elementary one; two or more left: {\"implementation incomplete\", \"several non-elementary support groups\"} (D2). Any group undecided: None (the caller keeps its own reason). When that leaves a group undecided, the partition by kernels (brSupportGroups[..., True]) is tried: one certified group with the rest elementary is a certificate for every partition. None when f has fewer than two groups or Expand[f] exceeds brOption[\"SupportSplitLeaves\"] leaves (Campaign D1).";
 brSupportSplitIntegrate[f_, x_Symbol] := Module[{e, r},
@@ -565,7 +608,9 @@ brKernelSubstitution[f_, x_Symbol] := Module[{logs, exps, e0, rs, d, w, th, u = 
      Automatic cascade: it integrates h by this method in u instead *)
   G = Quiet[Internal`CPUTimeConstrained[
     If[TrueQ[Integrate`PinnedMethodQ[]], BronsteinIntegrate[h, u], Integrate[h, u]],
-    If[Head[th] === Log, brOption["KernelSubstitutionTime"], brOption["KernelSubstitutionExpTime"]], $Failed]];
+    (* pinned, the longer time for an exponential too: at 0.6 s the answer of
+       1/(Sqrt[1 + E^x] (1 + E^(2 x))) had 124 or 1117 leaves by the load of the machine *)
+    If[Head[th] === Log || TrueQ[Integrate`PinnedMethodQ[]], brOption["KernelSubstitutionTime"], brOption["KernelSubstitutionExpTime"]], $Failed]];
   If[G === $Failed || ListQ[G] || !FreeQ[G, Integrate | Inactive], Return[None]];
   (* the cascade may answer h with a special function (a binomial's 2F1); only
      an elementary G is a step of the elementary decision *)
@@ -663,17 +708,28 @@ brFreeRadicalSplitIntegrate[f_, x_Symbol] := Module[{rads, sq, kern, Y, cands, r
   Do[r = brFreeRadicalSplitOne[f, x, b]; If[r =!= None, Return[r, Module]], {b, cands}];
   None];
 
+brTogetherRadicals::usage = "brTogetherRadicals[e] is Together[e] with every radical of e a symbol (b^(k/n) as w^k, one w per base b). Together may leave a sum uncombined when a radical divides a denominator (Together[g + (g /. Y -> -Y)], g = (1 + (1 + z/(2 Sqrt[1 + z])) Y)/(x + Y)).";
+brTogetherRadicals[e_] := Module[{bs = DeleteDuplicates[Cases[{e}, Power[b_, r_Rational] :> b, Infinity]], rs, g},
+  (* outer radicals first: a base inside another one is hidden with it *)
+  bs = Reverse[SortBy[bs, LeafCount]];
+  rs = Table[{b, LCM @@ Cases[{e}, Power[b, r_Rational] :> Denominator[r], Infinity], Unique["Bronstein`Private`brTw"]}, {b, bs}];
+  g = e;
+  Do[g = g /. With[{b = t[[1]], n = t[[2]], w = t[[3]]}, Power[b, r_Rational] :> w^(n r)], {t, rs}];
+  Together[g] /. (#[[3]] -> #[[1]]^(1/#[[2]]) & /@ rs)];
+
 brFreeRadicalSplitOne::usage = "brFreeRadicalSplitOne[f, x, b] is brFreeRadicalSplitIntegrate along the free square root Sqrt[b]: the components f0, f1 and their integrals, or None.";
 brFreeRadicalSplitOne[f_, x_Symbol, b_] := Module[{Y, g, gs, f0, f1, r0, r1, F},
   Y = Unique["Bronstein`Private`brFreeY"];
   g = f /. Power[b, e_Rational] :> b^Floor[e] Y^(2 (e - Floor[e]));
   If[!FreeQ[g, Power[b, _Rational]], Return[None]];
   gs = g /. Y -> -Y;
-  f0 = Together[(g + gs)/2] /. Y -> Sqrt[b];
-  f1 = Together[(g - gs)/2] /. Y -> Sqrt[b];
+  f0 = brTogetherRadicals[(g + gs)/2] /. Y -> Sqrt[b];
+  f1 = brTogetherRadicals[(g - gs)/2] /. Y -> Sqrt[b];
   f0 = Together[f0]; f1 = Together[f1];
   If[!FreeQ[{f0, f1}, Y], Return[None]];
   If[f0 === 0 || f1 === 0, Return[None]];   (* f is one component: nothing split *)
+  (* the parts must be separated, else the split of a part is f again, without end *)
+  If[!FreeQ[f0, Power[b, _Rational]] || !FreeQ[Together[f1/Sqrt[b]], Power[b, _Rational]], Return[None]];
   r0 = BronsteinIntegrate[f0, x];
   If[MatchQ[r0, {"not elementary", _}], Return[{"not elementary", "a Galois component along Sqrt[" <> ToString[b, InputForm] <> "] (E8): " <> r0[[2]]}]];
   r1 = BronsteinIntegrate[f1, x];

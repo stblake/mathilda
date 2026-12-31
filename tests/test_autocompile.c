@@ -4,6 +4,7 @@
  * to machine precision, that uncompilable bodies fall back cleanly, and that the
  * non-real-exclusion / fallback semantics are preserved. */
 
+#include "mtime.h"
 #include "test_utils.h"
 #include "symtab.h"
 #include "core.h"
@@ -701,6 +702,29 @@ void test_table_integer_iterator(void) {
     for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) ac_int_same(cases[k]);
 }
 
+/* Whole-array rebinding (u = F[u] on an array local) compiles, so a top-level
+ * loop that steps a global packed array runs through the loop write-back and a
+ * user function with such a loop through the DownValue JIT: the answers, their
+ * element types and their presentation (packed List, visible NDArray) must be
+ * the interpreter's exactly.  A type-changing step (Integer -> Rational) stays
+ * interpreted and agrees by construction. */
+void test_array_rebinding_loops(void) {
+    const char* cases[] = {
+        "rbU = N[Range[300]/300]; Do[rbU = rbU + 0.01 (rbU^2 - rbU), {100}];"
+        " {rbU, PackedArrayQ[rbU], Head[rbU]}",
+        "rbH = N[Sin[Range[64]/10]]; Do[rbH = rbH + 0.2 (Join[rbH[[2 ;;]], rbH[[;; 1]]] - 2 rbH"
+        " + Join[rbH[[-1 ;;]], rbH[[;; -2]]]), {40}]; {rbH, PackedArrayQ[rbH]}",
+        "rbA = N[Range[50]]; rbB = 2. rbA; Do[rbT = rbA; rbA = rbB; rbB = rbT + 1., {31}];"
+        " {rbA, rbB, rbT, PackedArrayQ[rbA], PackedArrayQ[rbB]}",
+        "rbI = Range[50]; Do[rbI = 2 rbI - 1, {20}]; {rbI, PackedArrayQ[rbI]}",
+        "rbQ = Range[50]; Do[rbQ = rbQ/2, {20}]; rbQ",
+        "rbN = NDArray[N[Range[40]]]; Do[rbN = rbN + 0.5, {30}]; {rbN, Head[rbN]}",
+        "rbStep[w_, n_] := Module[{u = w}, Do[u = u + 0.01 (u^2 - u), {n}]; u];"
+        " rbW = N[Range[400]/400]; {rbStep[rbW, 50], rbStep[rbW, 60], PackedArrayQ[rbStep[rbW, 20]], rbW}",
+    };
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) ac_int_same(cases[k]);
+}
+
 /* $AutoCompilation / MATHILDA_NO_AUTOCOMPILE gate EVERY automatic compile: the
  * compile_expr / compile_expr_ex entry points (FindMinimum, NMinimize, FindFit,
  * NDSolve, FEM) refuse while it is off, a user Compile[] (compile_expr_prec)
@@ -983,10 +1007,252 @@ static void test_entry_points_compile(void) {
     expr_free(evaluate(e)); expr_free(e);
 }
 
+/* Adversarial round 3 (2026-12-31, docs/design/compile_review_2026-12.md):
+ * each case was a compiled answer that differed from the interpreter's. */
+static void ac_run(const char* input) {
+    Expr* e = parse_expression(input);
+    expr_free(evaluate(e)); expr_free(e);
+}
+static void test_round3_findings(void) {
+    /* compound Part assignment on an int64 buffer ran the REAL opcodes on the
+     * integer bit patterns (v[[i]] -= 5 gave -9223372036854775804) */
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] -= 5, {i, 100}]; {acRv, Developer`PackedArrayQ[acRv]})");
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] /= 2, {i, 100}]; {acRv, Developer`PackedArrayQ[acRv]})");
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] += -acRv[[101 - i]], {i, 100}]; acRv)");
+    ac_int_same("(acRv = Range[100] + 2^60; Do[acRv[[i]] += 1, {i, 100}]; acRv)");
+    ac_int_same("(acRv = Range[100] + 2^62; Do[acRv[[i]] += 2^62, {i, 100}]; acRv)");   /* overflow */
+    ac_int_same("(acRv = Range[100]; Do[acRv[[i]] *= 3, {i, 100}]; {acRv, Developer`PackedArrayQ[acRv]})");
+    ac_int_same("Compile[{{u, _Integer, 1}}, Module[{w = u}, Do[w[[i]] -= 5, {i, Length[w]}]; w]][Range[5]]");
+    /* a Do/Table/Sum body assigning its own iterator: the interpreter keeps
+     * its own count (the compiled loop rewound the counter and never ended) */
+    ac_int_same("(acRs = 0; TimeConstrained[Do[If[i > 3, acRs += i; i = 0], {i, 100}], 5]; acRs)");
+    ac_int_same("(acRs = 0.; Do[acRs += Sin[1. i]; i = i + 1, {i, 1000}]; acRs)");
+    ac_int_same("Table[i = i + 1; i, {i, 20}]");
+    ac_int_same("Sum[i++; 1. i, {i, 100}]");
+    ac_int_same("Compile[{{n, _Integer}}, Module[{s = 0}, Do[If[i > 3, s += i; i = 0], {i, n}]; s]][100]");
+    /* an uninitialised Module/Block local is the bare symbol, never 0. */
+    ac_int_same("Table[Module[{x}, x + i], {i, 1000}][[1]] /. x_Symbol /; StringMatchQ[SymbolName[x], \"x$*\"] -> acRx");
+    ac_int_same("Table[Block[{acRy}, acRy + i], {i, 1000}][[1]]");
+    ac_int_same("Table[Block[{acRy}, If[acRy > 0, 1., 2.]], {i, 1000}][[1]]");
+    ac_int_same("Table[Module[{x}, x = 2. i; x + 1], {i, 50}]");
+    /* exact 0^0 is Indeterminate (numloop's int64 path answered 1) */
+    ac_int_same("Quiet[(acRs = 0; Do[acRs += 0^i, {i, 0, 99}]; acRs)]");
+    ac_int_same("Quiet[(acRs = 0; Do[acRs += i^0, {i, 0, 99}]; acRs)]");
+    ac_int_same("Quiet[Compile[{{n, _Integer}}, Module[{t = 0}, Do[t += 0^i, {i, 0, n}]; t]][5]]");
+    /* a Real over an exact b is x * N[1/b], not the division x/b. */
+    ac_int_same("Table[x/3, {x, 1.37, 3000., 1.37}]");
+    ac_int_same("Table[Round[x/3], {x, 1.37, 3000., 1.37}]");
+    ac_int_same("Table[x/Pi, {x, 1.37, 300., 1.37}]");
+    ac_int_same("(acRn = 3; Table[x/acRn, {x, 1.37, 300., 1.37}])");
+    ac_int_same("Table[(1. i)/(i + 1), {i, 1000}]");
+    ac_int_same("(acRp = N[Range[1000]]; Product[acRp[[i]]/500, {i, 1000}])");
+    ac_int_same("Table[x/y, {x, 1., 3., 0.5}, {y, 0.5, 3., 0.5}]");    /* Real divisor: one division */
+    /* user rules on built-ins are honoured by every automatic path */
+    ac_int_same("(Unprotect[Sin]; Sin[x_Real] := 0.; acRr = {Total[Table[Sin[x], {x, 0., 10., 0.01}]], "
+                "(acRs = 0.; Do[acRs += Sin[1. i]; If[i < 0, acRs = 0.], {i, 1000}]; acRs), "
+                "Sum[Sin[1. i], {i, 1000}], Total[Map[Sin, N[Range[100]]]]}; "
+                "Sin[x_Real] =.; Protect[Sin]; acRr)");
+    ac_int_same("(Unprotect[Times]; Times[3, 3] = 1000; acRr = {Fold[#1 + #2*#2 &, 0, Range[1000]], "
+                "Array[#*# &, 5]}; Times[3, 3] =.; Protect[Times]; acRr)");
+    /* ... also when a user function the loop calls is what names the built-in */
+    ac_int_same("(Clear[acRf, acRg]; acRf[x_] := Sin[x] + 1.; acRg[x_] := 2. acRf[x]; Unprotect[Sin]; Sin[x_Real] := 0.; "
+                "acRr = {Total[Map[acRg, N[Range[100]]]], Total[Map[acRg[#] &, N[Range[100]]]], "
+                "(acRs = 0.; Do[acRs += acRg[1. i], {i, 1000}]; acRs), Fold[#1 + acRg[#2] &, 0., N[Range[100]]], "
+                "Nest[acRg, 0.5, 50], Total[Table[acRg[x], {x, 0., 10., 0.01}]], "
+                "(acRs = 0.; acRn = 1; While[acRn < 500, acRs += acRg[1. acRn]; acRn++]; acRs)}; "
+                "Sin[x_Real] =.; Protect[Sin]; Clear[acRf, acRg]; acRr)");
+    /* an exact constant branch or Max/Min operand stays exact */
+    ac_int_same("Table[Max[x, 1/2], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("Table[If[x > 0, x, 1/2], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("Table[Min[x, 1/3], {x, -1., 1., 0.001}][[-3 ;;]]");
+    ac_int_same("Table[Max[x, Pi], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("Table[Which[x < 0, 1/2, True, x], {x, -1., 1., 0.001}][[;; 3]]");
+    ac_int_same("(Clear[acRm]; acRm[x_] := Max[x, 1/2]; {acRm[0.1], acRm[0.2], acRm[0.3]})");
+    /* Scan does not catch Break[] (its Do rewrite did) */
+    ac_int_same("(acRs = 0.; Scan[(acRs += #; If[# > 500, Break[]]) &, N[Range[1000]]]; acRs)");
+    /* compiled Map / @@@ results packed as the interpreter's */
+    ac_int_same("(acRu = N[Range[1000]] - 500.5; Developer`PackedArrayQ /@ {Map[Floor[#] &, acRu], Map[Round, acRu]})");
+    ac_int_same("(acRq = N[Partition[Range[2000], 2]]; Developer`PackedArrayQ /@ "
+                "{(#1 - #2 &) @@@ acRq, Apply[#1 - #2 &, acRq, {1}], Apply[#1 - #2 &, acRq, 1]})");
+    /* an exact value Part-written into a machine-real array is stored as it is */
+    ac_int_same("(acRv = ConstantArray[0.5, 2000]; Do[acRv[[i]] = i*i, {i, 1, 2000}]; "
+                "{acRv[[;; 3]], Count[acRv, _Integer], Developer`PackedArrayQ[acRv]})");
+    ac_int_same("(acRv = ConstantArray[0.5, 2000]; Do[acRv[[i]] = 2. acRv[[i]] + i, {i, 1, 2000}]; "
+                "{acRv[[;; 3]], Developer`PackedArrayQ[acRv]})");
+    ac_run("Clear[acRv, acRs, acRx, acRy, acRn, acRp, acRr, acRm, acRu, acRq]");
+}
+
+/* Break[] / Continue[] lower in Compile (a frame per Do / While / For, the
+ * jumps patched at the loop's step and exit), so loops using them compile
+ * automatically instead of running interpreted (~100-150x).  Loop control
+ * under any other head (Table, Scan, an inlined Function, a real or list
+ * iterator, a multi-iterator Do) is refused, and answers as before. */
+static void test_loop_control_compiles(void) {
+    long before = autocompile_closed_stmt_runs();
+    ac_int_same("(acBx = 0; Do[If[i == 3, Continue[]]; acBx = acBx + i, {i, 100000}]; acBx)");
+    ASSERT_MSG(autocompile_closed_stmt_runs() > before, "the Continue loop did not run compiled");
+    ac_int_same("(acBs = 0; Do[Do[If[j == 2, Break[]]; acBs = acBs + 1, {j, 5}], {i, 1000}]; acBs)");
+    ac_int_same("(acBs = 0.; Do[If[i > 500, Break[]]; acBs += Sin[1. i], {i, 1000}]; acBs)");
+    ac_int_same("(acBk = 0; acBs = 0.; While[True, acBk++; If[acBk > 1000, Break[]]; "
+                "If[Mod[acBk, 3] == 0, Continue[]]; acBs += 1./acBk]; {acBk, acBs})");
+    ac_int_same("(acBs = 0.; For[acBj = 1, acBj <= 1000, acBj++, If[EvenQ[acBj], Continue[]]; "
+                "If[acBj > 900, Break[]]; acBs += acBj]; {acBs, acBj})");
+    ac_int_same("(acBs = 0; Do[If[i + j > 7, Break[]]; acBs += i j, {i, 10}, {j, 10}]; acBs)");   /* multi-iterator */
+    ac_int_same("(acBs = 0.; Do[Scan[(If[# > 3., Break[]]; acBs += #) &, {1., 2., 3., 4., 5.}], {i, 50}]; acBs)");
+    ac_int_same("(acBs = 0.; Do[Table[If[j > 2, Break[]]; j, {j, 5}]; acBs += 1., {i, 30}]; acBs)");
+    ac_int_same("(acBs = 0.; Do[If[x > 0.5, Break[]]; acBs += x, {x, 0., 1., 0.01}]; acBs)");      /* real iterator */
+    ac_int_same("(acBs = 0; Do[If[i > 50, Break[], acBs += i], {i, 100}]; acBs)");                  /* If[c, Break[], x] */
+    /* user Compile: compiled, and equal to the interpreted body */
+    Expr* e = parse_expression(
+        "acBc = Compile[{{n, _Integer}}, Module[{s = 0, i = 0}, While[True, i++; If[i > n, Break[]]; "
+        "If[OddQ[i], Continue[]]; s += i]; s]]; "
+        "acBd = Compile[{{n, _Integer}}, Module[{s = 0}, Do[If[i == 5, Continue[]]; If[i > 8, Break[]]; s += i, "
+        "{i, 2, n, 2}]; s]]; "
+        "{Table[acBc[n] == Sum[If[EvenQ[k], k, 0], {k, n}], {n, 0, 30}], acBd[100], acBd[3], "
+        "CompileDiagnostics[{{n, _Integer}}, Module[{x = 0}, Do[If[i == 3, Continue[]]; x = x + i, {i, n}]; x]][[1]]}");
+    Expr* r = evaluate(e);
+    char* s2 = expr_to_string_fullform(r);
+    ASSERT_MSG(strstr(s2, "False") == NULL && strstr(s2, ", 20, 2, ") != NULL
+               && strstr(s2, "Rule[\"Compiled\", True]") != NULL, "loop control in Compile: %.300s", s2);
+    free(s2); expr_free(r); expr_free(e);
+    ac_run("Clear[acBx, acBs, acBk, acBj, acBc, acBd]");
+}
+
+/* An Integer-valued Table body over an exact iterator runs compiled into a
+ * packed int64 buffer ahead of the exact-rational kernel (~15x on Mod[i^3, 7]);
+ * an element that overflows int64 is the interpreter's BigInt, a Rational body
+ * stays with the exact kernel. */
+static void test_integer_table_bodies_compiled(void) {
+    ac_int_same("(acIr = Table[i^2 + 3 i, {i, 1000}]; {acIr[[-3 ;;]], Developer`PackedArrayQ[acIr]})");
+    ac_int_same("Total[Table[Mod[i^3, 7], {i, 1000}]]");
+    ac_int_same("Table[Min[i, 500], {i, 1, 1000, 7}]");
+    ac_int_same("Table[i^3, {i, 2097150, 2097160}]");                 /* crosses 2^63 */
+    ac_int_same("(acIr = Table[2^62 + i, {i, -40, 40}]; {acIr[[-1]], Developer`PackedArrayQ[acIr]})");
+    ac_int_same("Table[3037000499 + i^2, {i, 0, 100}]");
+    ac_int_same("Table[i/2, {i, 100}]");
+    ac_int_same("Table[If[EvenQ[i], i, -i], {i, 100, 1, -1}]");
+    ac_run("Clear[acIr]");
+}
+
+/* A machine Complex global assigned in a top-level loop is loop state the
+ * write-back path carries (it took Integer, Real and arrays only): a
+ * Mandelbrot-style While ran ~500x slower interpreted.  Values are the
+ * interpreter's bit for bit; a Real that becomes Complex is a type change and
+ * stays interpreted; an exact Complex stays exact. */
+static void test_complex_loop_state(void) {
+    long before = autocompile_closed_stmt_runs();
+    ac_int_same("(acCz = 0.1 + 0.2 I; acCk = 0; While[Abs[acCz] < 2. && acCk < 5000, "
+                "acCz = acCz^2 + (-0.7 + 0.2 I); acCk++]; {acCk, acCz})");
+    ASSERT_MSG(autocompile_closed_stmt_runs() > before, "the complex While did not run compiled");
+    ac_int_same("(acCc = -0.1 + 0.1 I; acCz = 0.3 + 0.1 I; Do[acCz = acCz^2 + acCc, {i, 1000}]; acCz)");
+    ac_int_same("(acCz = 0.1 + 0.2 I; acCw = 0.5 + 0.1 I; Do[acCz = acCz acCw + 1/(acCz + 2.) - 0.3 I; "
+                "acCw = acCw*0.999999 + 0.000001 I, {i, 1000}]; {acCz, acCw})");
+    ac_int_same("(acCz = 1. + 1. I; acCs = 0.; Do[acCz = acCz (0.5 + 0.5 I); acCs += Abs[acCz], {i, 200}]; "
+                "{acCz, acCs})");
+    ac_int_same("(acCz = 0.3 + 0.2 I; Do[acCz = Sqrt[acCz] + Exp[acCz] I - Log[acCz + 3.], {i, 300}]; acCz)");
+    ac_int_same("(acCz = 0.5; Do[acCz = acCz + (0.1 + 0.1 I), {i, 100}]; acCz)");      /* Real -> Complex */
+    ac_int_same("(acCz = 1 + 2 I; Do[acCz = acCz^2, {i, 20}]; acCz)");                    /* exact */
+    ac_run("Clear[acCz, acCk, acCc, acCw, acCs]");
+}
+
+/* A rectangular multi-iterator Table compiles its body once over all the
+ * iterators into one packed buffer (the nested rewrite compiled the inner
+ * level per row); any declined element hands the whole call back. */
+static void test_multi_iterator_table_compiled(void) {
+    ac_int_same("(acMr = Table[If[Mod[z*5 + y*3 + x*7, 23] == 0, 0., 1.], {z, 20}, {y, 20}, {x, 20}]; "
+                "{Total[acMr, 3], Developer`PackedArrayQ[acMr], Dimensions[acMr]})");
+    ac_int_same("(acMr = Table[i^2 + j k, {i, 10}, {j, 0, 9}, {k, 5, 1, -1}]; {acMr, Developer`PackedArrayQ[acMr]})");
+    ac_int_same("(acMr = Table[Sin[0.01 i] Cos[0.02 j], {i, 40}, {j, 40}]; {acMr, Developer`PackedArrayQ[acMr]})");
+    ac_int_same("Table[Sqrt[i - 5.], {i, 10}, {j, 5}]");                    /* complex mid-way */
+    ac_int_same("(acMn = 20; Table[i/j, {i, acMn}, {j, acMn}])");           /* Rational */
+    ac_int_same("Table[If[i == j, 1, 0.], {i, 30}, {j, 30}]");              /* mixed heads */
+    ac_int_same("(i = 7; acMr = Table[i + j, {i, 10}, {j, 10}]; {acMr, i})");   /* global i untouched */
+    ac_int_same("Table[i + j, {i, 10}, {j, i}]");                           /* not rectangular */
+    /* exact bodies stay exact (found by the full unit tier: iter_tests and
+     * mp_linalg_tests): a nested quotient's compile type is Real, a Rational
+     * global folded to a Real */
+    ac_int_same("Table[i/j/(i + j - 1), {i, 10}, {j, 10}]");
+    ac_int_same("(acMk = 5/3; Table[acMk i + j/acMk, {i, 25}, {j, 30}])");
+    ac_int_same("Table[i/j/(i + j - 1), {i, 40}]");
+    ac_int_same("Table[1. i/(j + 1), {i, 30}, {j, 30}]");                  /* inexact: compiles */
+    ac_run("Clear[acMr, acMn, acMk, i]");
+}
+
+/* A literal zero Table body in Compile is A_NEW's zeroed buffer itself (no
+ * store loop). */
+/* An integer quotient beside a Real-TYPED but exact operand stays a Rational:
+ * (i/j)/k is Times[i/j, 1/k], and 1/k was read as an inexact co-factor. */
+static void test_exact_nested_quotient(void) {
+    assert_eval_eq("Table[i/j/(i + j - 1), {i, 10}, {j, 10}] === "
+                   "Outer[Function[{a, b}, a/(b (a + b - 1))], Range[10], Range[10]]", "True", 0);
+    assert_eval_eq("Union[Head /@ Flatten[Table[2/i/j, {i, 3, 12}, {j, 5, 14}]]]", "{Rational}", 0);
+    assert_eval_eq("enq[i_, j_] := i/j/(i + j - 1); Do[enq[2, 3], {2000}]; enq[2, 3]", "1/6", 0);
+    assert_eval_eq("Union[Head /@ Flatten[Table[0.5 i/j, {i, 10}, {j, 10}]]]", "{Real}", 0);
+}
+
+static void test_compiled_zero_table(void) {
+    Expr* e = parse_expression(
+        "{Compile[{{n, _Integer}}, Module[{v = Table[0., {n}]}, Do[v[[i]] = i 0.5, {i, n}]; v]][6] === 0.5 Range[6], "
+        "Compile[{{n, _Integer}}, Table[0, {i, n}, {j, 3}]][2] === {{0, 0, 0}, {0, 0, 0}}, "
+        "Compile[{{n, _Integer}}, Table[0., {n}]][3] === {0., 0., 0.}}");
+    Expr* r = evaluate(e);
+    char* s2 = expr_to_string_fullform(r);
+    ASSERT_MSG(strcmp(s2, "List[True, True, True]") == 0, "compiled zero Table: %s", s2);
+    free(s2); expr_free(r); expr_free(e);
+}
+
+/* While / For are rotated (B2b): the bottom test branches back with OP_JNZ,
+ * one jump an iteration; answers unchanged, including zero-trip loops and
+ * Break/Continue (Continue reaches the bottom test / For's step). */
+static void test_rotated_while(void) {
+    Expr* e = parse_expression(
+        "acWc = Compile[{{cr, _Real}, {ci, _Real}}, Module[{zr = 0., zi = 0., k = 0, t = 0.}, "
+        "While[zr zr + zi zi < 4. && k < 1000, t = zr zr - zi zi + cr; zi = 2. zr zi + ci; zr = t; k++]; k]]; "
+        "acWz = Compile[{{n, _Integer}}, Module[{k = 0}, While[k < n, k++]; k]]; "
+        "acWf = Compile[{{n, _Integer}}, Module[{s = 0}, For[j = 1, j <= n, j++, If[OddQ[j], Continue[]]; s += j]; s]]; "
+        "{acWc[-0.5, 0.1], acWc[0.5, 0.5], acWz[0], acWz[5], acWf[0], acWf[10]}");
+    Expr* r = evaluate(e);
+    char* s2 = expr_to_string_fullform(r);
+    ASSERT_MSG(strcmp(s2, "List[1000, 5, 0, 5, 0, 30]") == 0, "rotated While/For: %s", s2);
+    free(s2); expr_free(r); expr_free(e);
+    ac_run("Clear[acWc, acWz, acWf, j]");
+}
+
+/* A numloop loop stopped by a deadline leaves its variables part-way and ends
+ * with the abort, as the interpreter (it bailed with nothing written, and the
+ * interpreter's re-run aborted at once: s stayed 0). */
+static void test_round3_interrupted_loops_keep_progress(void) {
+    Expr* e = parse_expression("acTs = 0; acTr = TimeConstrained[Do[acTs += 1, {i, 10^11}], 0.3, TO]; "
+                               "acTj = 0; acTk = 0.; TimeConstrained[For[acTj = 1, acTj < 10^11, acTj++, acTk += 0.5], 0.3]; "
+                               "{acTr, acTs > 0, acTj > 1, acTk > 0}");
+    Expr* r = evaluate(e);
+    char* s = expr_to_string_fullform(r);
+    ASSERT_MSG(strcmp(s, "List[TO, True, True, True]") == 0, "interrupted numloop loops: %s", s);
+    free(s); expr_free(r); expr_free(e);
+    ac_run("Clear[acTs, acTr, acTj, acTk]");
+}
+
+/* Asking whether a loop's body names a ruled built-in costs the body, not the
+ * call graph under it: v0.7674 followed every definition six levels deep before
+ * each Do/While/Map, 26 s of a 30 s Trager integral.  Six layers of functions,
+ * each naming the next one 20 times, are 20^5 paths; 400 loops over the top one
+ * took about half a minute.  (The If keeps the call itself from running.) */
+static void test_ruled_builtin_check_is_linear(void) {
+    ac_run("Unprotect[Sin]; Sin[acQq] = 0; Clear[acL0, acL1, acL2, acL3, acL4, acL5, acL6];"
+           "acL6[x_] := x; Do[With[{f = Symbol[\"acL\" <> ToString[k]], g = Symbol[\"acL\" <> ToString[k + 1]]},"
+           " With[{b = Table[g[j], {j, 20}]}, f[x_] := b]], {k, 0, 5}]");
+    double t0 = mth_mono_seconds();
+    ac_run("Do[Do[If[k < 0, acL0[k]], {k, 2}], {400}]");
+    double t = mth_mono_seconds() - t0;
+    ac_run("Sin[acQq] =.; Protect[Sin]; Clear[acL0, acL1, acL2, acL3, acL4, acL5, acL6]");
+    ASSERT_MSG(t < 5.0, "400 trivial loops took %.1f s: the rule check walks the call graph", t);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_ruled_builtin_check_is_linear);
     TEST(test_plot_parity);
     TEST(test_plot_fallback);
     TEST(test_plot_complex_excluded);
@@ -1038,6 +1304,16 @@ int main(void) {
     TEST(test_table_array_row_no_leak);
     TEST(test_table_integer_iterator);
     TEST(test_autocompile_switch_covers_direct_callers);
+    TEST(test_round3_findings);
+    TEST(test_round3_interrupted_loops_keep_progress);
+    TEST(test_loop_control_compiles);
+    TEST(test_integer_table_bodies_compiled);
+    TEST(test_complex_loop_state);
+    TEST(test_multi_iterator_table_compiled);
+    TEST(test_exact_nested_quotient);
+    TEST(test_compiled_zero_table);
+    TEST(test_rotated_while);
+    TEST(test_array_rebinding_loops);
 
     printf("All auto-compile tests passed!\n");
     return 0;

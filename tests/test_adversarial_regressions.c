@@ -187,10 +187,13 @@ static void test_gaussian_root_choice(void) {
             " Integrate[Exp[-t^2/2]/Sqrt[2 Pi], {t, -s, s}]");
     BR_TRUE("Integrate[Exp[-(x/d)^2/2]/(d Sqrt[2 Pi]), x] === Erf[x/(Sqrt[2] d)]/2");
     BR_TRUE("Integrate[Exp[-x^2/d^2], x] === d Sqrt[Pi] Erf[x/d]/2");
-    BR_TRUE("Integrate[Exp[-x^2/(2 d^2)], {x, a, b}] ==="
-            " Expand[d Sqrt[Pi] (Erf[b/(Sqrt[2] d)] - Erf[a/(Sqrt[2] d)])/Sqrt[2]]");
-    /* PowerExpand would bring in I here: the literal root stays */
-    BR_TRUE("Integrate[Exp[a x^2], x] === -Sqrt[Pi] Erf[a x/Sqrt[-a]]/(2 Sqrt[-a])");
+    BR_TRUE("Expand[Integrate[Exp[-x^2/(2 d^2)], {x, a, b}]"
+            " - d Sqrt[Pi] (Erf[b/(Sqrt[2] d)] - Erf[a/(Sqrt[2] d)])/Sqrt[2]] === 0");
+    /* a growing or symbolic coefficient is written with Erfi, without I */
+    BR_TRUE("Integrate[Exp[a x^2], x] === Sqrt[Pi] Erfi[Sqrt[a] x]/(2 Sqrt[a])");
+    /* an infinite endpoint needs the principal root: positive for d < 0 too */
+    BR_TRUE("Integrate[Exp[-x^2/(2 d^2)], {x, -Infinity, Infinity}, Assumptions -> d < 0] === -Sqrt[2] d Sqrt[Pi]");
+    BR_TRUE("Integrate[Exp[-x^2/v], {x, 0, Infinity}, Assumptions -> v > 0] === Sqrt[Pi] Sqrt[v]/2");
     /* every form differentiates back, at complex parameters (either root) */
     const char* fs[] = { "Exp[-x^2/(2 d^2) + b x]", "Exp[-x^2/(4 a^2 b^4)]", "Exp[-3 x^2/(2 d^2)]",
                          "Exp[-x^2/(d^2 + 1)]", "Exp[-(x - m)^2/(2 d^2)]", NULL };

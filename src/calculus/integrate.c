@@ -2024,6 +2024,28 @@ static bool pmt_is_nonelementary_certificate(const Expr* r) {
         && strcmp(a0->data.string, "not elementary") == 0;
 }
 
+/* The reason of a certificate withdrawn because the integrand is identically
+ * zero on part of its domain (integrate_vanishes_on_region): there 0 is an
+ * antiderivative, so "not elementary" would hold on the other part only, and
+ * the verdict is "undecided". */
+static const char INTG_ZERO_REGION[] =
+    "the integrand is zero on part of its domain and has no elementary antiderivative on another";
+static void integrate_announce_incomplete(Expr* f, Expr* x, const Expr* result);
+static const char* incomplete_reason(const Expr* r);
+/* How often RischTranscendental withdrew its certificate that way; the cascade
+ * compares it around the stage, as it does g_integrate_nonelem_announced. */
+static unsigned long g_integrate_zero_region_count = 0;
+
+/* A method's result `r` (consumed): a {"not elementary", ...} certificate for
+ * an f that is zero on part of its domain becomes {"implementation
+ * incomplete", INTG_ZERO_REGION}; anything else is returned as it is. */
+static Expr* intg_certificate_on_domain(Expr* r, const Expr* f, const Expr* x) {
+    if (!pmt_is_nonelementary_certificate(r) || !integrate_vanishes_on_region(f, x)) return r;
+    expr_free(r);
+    Expr* items[2] = { expr_new_string("implementation incomplete"), expr_new_string(INTG_ZERO_REGION) };
+    return expr_new_function(expr_new_symbol(SYM_List), items, 2);
+}
+
 /* The Integrate`ParallelMixedTower method symbol.  A thin C builtin so the
  * qualified-symbol surface Integrate`ParallelMixedTower[f, x] is callable from a
  * cold session without paying the ~1s package load until it is actually reached:
@@ -2145,9 +2167,11 @@ static Expr* builtin_integrate_pmt(Expr* res) {
      * returned unchanged: the qualified-symbol surface still exposes the raw
      * certificate, and the cascade/Method stage (try_parallelmixedtower) still
      * discards the List to leave Integrate[...] unevaluated. */
+    result = intg_certificate_on_domain(result, res->data.function.args[0], res->data.function.args[1]);
     if (pmt_is_nonelementary_certificate(result))
         integrate_announce_nonelementary(res->data.function.args[0],
                                          res->data.function.args[1]);
+    integrate_announce_incomplete(res->data.function.args[0], res->data.function.args[1], result);
     return result;   /* expression, $Failed, or a List certificate/failure */
 }
 
@@ -2454,6 +2478,7 @@ static Expr* integrate_trager_common(Expr* res, const char* engine) {
     mth_msg_suppress_pop();
     tc_async_defer_pop();
     expr_free(call);
+    result = intg_certificate_on_domain(result, res->data.function.args[0], res->data.function.args[1]);
     if (pmt_is_nonelementary_certificate(result))
         integrate_announce_nonelementary(res->data.function.args[0],
                                          res->data.function.args[1]);
@@ -3001,6 +3026,7 @@ static Expr* builtin_integrate_bronstein_body(Expr* res) {
     mth_msg_suppress_pop();
     tc_async_defer_pop();
     expr_free(call);
+    result = intg_certificate_on_domain(result, res->data.function.args[0], res->data.function.args[1]);
     if (pmt_is_nonelementary_certificate(result))
         integrate_announce_nonelementary(res->data.function.args[0],
                                          res->data.function.args[1]);
@@ -3073,9 +3099,11 @@ static Expr* bertrand_run(Expr* res, bool cascade) {
     mth_msg_suppress_pop();
     tc_async_defer_pop();
     expr_free(call);
+    result = intg_certificate_on_domain(result, res->data.function.args[0], res->data.function.args[1]);
     if (pmt_is_nonelementary_certificate(result))
         integrate_announce_nonelementary(res->data.function.args[0],
                                          res->data.function.args[1]);
+    integrate_announce_incomplete(res->data.function.args[0], res->data.function.args[1], result);
     return result;   /* antiderivative, or a {"not elementary"|"failed", reason} List */
 }
 
@@ -3645,7 +3673,11 @@ static Expr* run_cascade_decider_call(Expr* call, const char* head, double budge
     }
     if (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
         r->data.function.head->data.symbol.name == SYM_List) {
-        if (pmt_is_nonelementary_certificate(r) && nonelem) *nonelem = true;
+        /* a certificate withdrawn on a region ends the elementary stages too:
+         * no later one can close the integrand off that region */
+        const char* why = incomplete_reason(r);
+        if (nonelem && (pmt_is_nonelementary_certificate(r) || (why && strcmp(why, INTG_ZERO_REGION) == 0)))
+            *nonelem = true;
         expr_free(r);
         return NULL;
     }
@@ -4085,13 +4117,24 @@ static bool cg_has_parameter(const Expr* e, const Expr* x) {
 
 static Expr* try_bronstein_general(Expr* f, Expr* x, bool* nonelem) {
     if (!cascade_gate_bronstein_general(f, x)) return NULL;
-    /* With a parameter the engine works over Q(a) and is several times slower:
-     * ParallelMixedTower first, and its verified answer is taken whatever its
-     * size (benchmark 258: the engine added 9-19 s to a 200-leaf answer without
-     * finding a smaller one). */
-    if (cg_has_parameter(f, x)) {
-        Expr* rp = try_parallelmixedtower_probe(f, x, BRONSTEIN_GENERAL_PARAM_PROBE);
-        if (rp) return rp;
+    /* ParallelMixedTower first, for a few seconds: it answers in under a second
+     * what costs the engine its whole budget (D[Log[x + Sqrt[x + Sqrt[E^x + 1]]], x]).
+     * With a parameter the engine works over Q(a) and is several times slower,
+     * so the answer is taken whatever its size (benchmark 258: the engine added
+     * 9-19 s to a 200-leaf answer without finding a smaller one); without one
+     * a large answer still has the engine's to beat. */
+    bool param = cg_has_parameter(f, x);
+    Expr* rp = try_parallelmixedtower_probe(f, x, param ? BRONSTEIN_GENERAL_PARAM_PROBE : TRAGER_NESTED_PMT_PROBE);
+    if (rp && (param || leaf_count_internal(rp, true) <= BRONSTEIN_GENERAL_LARGE_LEAVES)) return rp;
+    if (rp) {
+        Expr* rb = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
+                                            cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
+                                            nonelem, NULL);
+        *nonelem = false;   /* a verified answer is in hand */
+        if (!rb) return rp;
+        bool keep = leaf_count_internal(rp, true) <= leaf_count_internal(rb, true);
+        expr_free(keep ? rb : rp);
+        return keep ? rp : rb;
     }
     Expr* r = run_cascade_decider_call(bronstein_general_call(f, x), "Integrate`Bronstein",
                                        cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
@@ -4414,9 +4457,11 @@ static Expr* builtin_integrate_pms(Expr* res) {
     /* Not a verified pair.  A {"not elementary", ...} certificate is a PROOF, so
      * it warns exactly as ParallelMixedTower's does; {"failed", ...} and
      * {"not in class", ...} prove nothing and stay silent. */
+    raw = intg_certificate_on_domain(raw, res->data.function.args[0], res->data.function.args[1]);
     if (pmt_is_nonelementary_certificate(raw))
         integrate_announce_nonelementary(res->data.function.args[0],
                                          res->data.function.args[1]);
+    integrate_announce_incomplete(res->data.function.args[0], res->data.function.args[1], raw);
     return raw;
 }
 
@@ -7031,6 +7076,10 @@ static void intg_incomplete_message_kind(const char* fs, const char* xs, const c
                     "Method -> \"%s\" stopped on the integrand %s in %s without an antiderivative or a "
                     "non-elementarity certificate: %s.",
                     g_trager_method_label, fs ? fs : "?", xs ? xs : "?", why ? why : "?");
+    else if (why && strcmp(why, INTG_ZERO_REGION) == 0)
+        mth_message("Integrate", "incomplete",
+                    "The integrand %s was not decided in %s: %s.",
+                    fs ? fs : "?", xs ? xs : "?", why);
     else
         mth_message("Integrate", "incomplete",
                     "The integrand %s was not decided in %s: implementation incomplete (%s).",
@@ -8120,6 +8169,11 @@ static Expr* integrate_definite_scoped(Expr* res) {
  * a definite integral it is never said (see g_integrate_definite_depth): the
  * message is about antiderivatives.  Routed through the mth_message funnel, so Quiet[]
  * silences it and Check[] catches it. */
+void integrate_announce_zero_region(Expr* f, Expr* x) {
+    g_integrate_zero_region_count++;
+    integrate_announce_kind(f, x, INTG_ZERO_REGION, 0);
+}
+
 void integrate_announce_nonelementary(Expr* f, Expr* x) {
     if (g_integrate_depth > 1) return;    /* internal recursion: stay silent   */
     if (g_integrate_quiet != 0) return;   /* speculative / DSolve suppression   */
@@ -9428,8 +9482,9 @@ static Expr* builtin_integrate_body(Expr* res) {
             bool risch_early_done = false;
             {
                 int ann0 = g_integrate_nonelem_announced;
+                unsigned long zr0 = g_integrate_zero_region_count;
                 IP_STAGE(IP_RISCHEARLY, try_rischtranscendental_early(effective_f, x, &risch_early_done));
-                if (!result && g_integrate_nonelem_announced != ann0) cascade_nonelem = true;
+                if (!result && (g_integrate_nonelem_announced != ann0 || g_integrate_zero_region_count != zr0)) cascade_nonelem = true;
             }
             IP_STAGE(IP_LINEARITY,    try_linearity(effective_f, x));
             /* Linear-argument substitution before Weierstrass: pull a shared
@@ -9461,8 +9516,9 @@ static Expr* builtin_integrate_body(Expr* res) {
              * 259: x Log[Tan[x]] Tan[x] (1 + Tan[x]^2) timed out there). */
             if (!risch_early_done) {
                 int ann0 = g_integrate_nonelem_announced;
+                unsigned long zr0 = g_integrate_zero_region_count;
                 IP_STAGE(IP_RISCHTRANS,   try_rischtranscendental(effective_f, x));
-                if (!result && g_integrate_nonelem_announced != ann0) cascade_nonelem = true;
+                if (!result && (g_integrate_nonelem_announced != ann0 || g_integrate_zero_region_count != zr0)) cascade_nonelem = true;
             }
             IP_STAGE(IP_CRCTABLE,     try_crctable(effective_f, x));
             /* Log[g] times a trig/hyperbolic kernel -> one integration by parts.

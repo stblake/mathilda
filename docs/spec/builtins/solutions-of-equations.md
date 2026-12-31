@@ -219,6 +219,10 @@ dropped cases.
   (`Solve[x != 0, x]`), or `{}` when one fails identically (`Solve[x != x, x]`).
   Over the Integers, inequations alone give `Solve::nsmet` and stay unevaluated,
   as in the reference. Neither message is issued from inside `Reduce`.
+- A pole that both sides of an equation share is not a solution, though `lhs - rhs`
+  cancels it: `Solve[1/x + x == 1/x, x]` is `{}` and
+  `Solve[x^2 + 1/(x - 1) == 1 + 1/(x - 1), x]` is `{{x -> -1}}`. The same holds for a
+  shared `Log[b]` where `b` is `0`, and for `Reduce` and `NSolve`.
 - An **underdetermined** system keeps its free variables generic:
   `Solve[{x != y, x + y == 2}, {x, y}]` is `{{y -> 2 - x}}` with `Solve::svars`.
 - `Unequal[a, b, c]` means pairwise distinct; `!(x == 1 || x == 2)` is

@@ -242,6 +242,9 @@ shape they could not read:
 - The specialists' exclusions keep poles out. A root of the `u`-equation at
   which an input denominator vanishes is dropped, even when `Together`
   cancelled that denominator.
+- A pole shared by both sides vanishes already in `lhs - rhs`, before any
+  specialist sees it. `solve_canon_keep_poles` runs first, in Solve, Reduce and
+  NSolve, and keeps every singular base the subtraction cancelled as `b != 0`.
 
 ## 6. Cost
 

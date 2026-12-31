@@ -61,10 +61,30 @@ int emit_arith(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
         size_t nrec = 0;
         if (mul) for (size_t i = 0; i < na; i++) nrec += is_reciprocal(A[i]);
         if (nrec > 0 && nrec < na) {
-            Val acc; bool have = false;
+            /* An EXACT b (a literal, 1/Pi, an Integer-typed n or i + 1) beside an
+             * inexact scalar co-factor is no divisor: the interpreter evaluates
+             * Power[b, -1] to an exact value first and multiplies by its N, so
+             * x/3 is x * N[1/3] (emit_exact_reciprocal).  Only a Real or Complex
+             * b divides (one rounding, fused in the interpreter's Times). */
+            bool inexact_co = false, arr_co = false;
             for (size_t i = 0; i < na; i++) {
                 if (is_reciprocal(A[i])) continue;
-                Val b; if (!emit(c, A[i], &b)) return -1;
+                CompileType ft;
+                if (!infer_type(c, A[i], &ft)) { c->ok = false; return -1; }
+                if (CT_IS_ARRAY(ft)) arr_co = true;
+                else if (ft == CT_REAL || ft == CT_COMPLEX) inexact_co = true;
+            }
+            bool exact_rec[64] = { false };
+            if (inexact_co && !arr_co && na <= 64) nrec = 0;   /* recounted: divisors only */
+            Val acc; bool have = false;
+            for (size_t i = 0; i < na; i++) {
+                Val b;
+                if (is_reciprocal(A[i])) {
+                    if (!(inexact_co && !arr_co && na <= 64)) continue;
+                    if (!emit_exact_reciprocal(c, A[i]->data.function.args[0], &b)) { nrec++; continue; }
+                    if (!c->ok) return -1;
+                    exact_rec[i] = true;
+                } else if (!emit(c, A[i], &b)) return -1;
                 if (!have) { acc = b; have = true; continue; }
                 CompileType t = num_common(acc.type, b.type);
                 if ((int)t < 0) { c->ok = false; return -1; }
@@ -72,11 +92,12 @@ int emit_arith(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
                 coerce(c, &acc, t); coerce(c, &b, t);
                 acc = binop(c, t == CT_INT ? OP_MUL_I : t == CT_REAL ? OP_MUL_R : OP_MUL_C, acc, b, t);
             }
+            if (nrec == 0) { *out = acc; return c->ok ? 1 : -1; }
             /* several reciprocals: ONE division by their product, as the
              * interpreter (a/(b c): order-independent under Orderless) */
             Val den; bool hd = false;
             for (size_t i = 0; i < na; i++) {
-                if (!is_reciprocal(A[i])) continue;
+                if (!is_reciprocal(A[i]) || exact_rec[i]) continue;
                 Val d; if (!emit(c, A[i]->data.function.args[0], &d)) return -1;
                 if (!hd) { den = d; hd = true; continue; }
                 CompileType t = num_common(den.type, d.type);

@@ -407,7 +407,7 @@ static void push_segment(Expr** prims, size_t* n, Pt2 a, Pt2 b) {
 static int march_edges(Expr** prims, size_t* n,
                       double xi, double yj, double dx, double dy,
                       double v00, double v10, double v11, double v01, double level,
-                      const Pt2* cuts) {
+                      const Pt2* cuts, unsigned reject) {
     /* Skip any cell with a NaN corner. */
     if (!isfinite(v00) || !isfinite(v10) || !isfinite(v11) || !isfinite(v01)) return 0;
 
@@ -421,50 +421,134 @@ static int march_edges(Expr** prims, size_t* n,
     double ctr = (v00 + v10 + v11 + v01) * 0.25;
 
 #define EP(e) (cuts ? cuts[e] : edge_pt((e), xi, yj, dx, dy, v00, v10, v11, v01, level))
+    /* A segment with an end on a rejected edge (a sign change across a
+     * pole, contour_pole_edges) is not drawn. */
+#define SEG(e1, e2) do { if (!(reject & ((1u << (e1)) | (1u << (e2))))) { \
+        push_segment(prims, n, EP(e1), EP(e2)); drawn++; } } while (0)
 
+    int drawn = 0;
     switch (s) {
         case 0: case 15: return 0;
         /* Single-segment cases. */
-        case  1: push_segment(prims, n, EP(EDGE_B), EP(EDGE_L)); return 1;
-        case  2: push_segment(prims, n, EP(EDGE_B), EP(EDGE_R)); return 1;
-        case  3: push_segment(prims, n, EP(EDGE_L), EP(EDGE_R)); return 1;
-        case  4: push_segment(prims, n, EP(EDGE_R), EP(EDGE_T)); return 1;
-        case  6: push_segment(prims, n, EP(EDGE_B), EP(EDGE_T)); return 1;
-        case  7: push_segment(prims, n, EP(EDGE_T), EP(EDGE_L)); return 1;
-        case  8: push_segment(prims, n, EP(EDGE_T), EP(EDGE_L)); return 1;
-        case  9: push_segment(prims, n, EP(EDGE_B), EP(EDGE_T)); return 1;
-        case 11: push_segment(prims, n, EP(EDGE_R), EP(EDGE_T)); return 1;
-        case 12: push_segment(prims, n, EP(EDGE_L), EP(EDGE_R)); return 1;
-        case 13: push_segment(prims, n, EP(EDGE_B), EP(EDGE_R)); return 1;
-        case 14: push_segment(prims, n, EP(EDGE_B), EP(EDGE_L)); return 1;
+        case  1: SEG(EDGE_B, EDGE_L); break;
+        case  2: SEG(EDGE_B, EDGE_R); break;
+        case  3: SEG(EDGE_L, EDGE_R); break;
+        case  4: SEG(EDGE_R, EDGE_T); break;
+        case  6: SEG(EDGE_B, EDGE_T); break;
+        case  7: SEG(EDGE_T, EDGE_L); break;
+        case  8: SEG(EDGE_T, EDGE_L); break;
+        case  9: SEG(EDGE_B, EDGE_T); break;
+        case 11: SEG(EDGE_R, EDGE_T); break;
+        case 12: SEG(EDGE_L, EDGE_R); break;
+        case 13: SEG(EDGE_B, EDGE_R); break;
+        case 14: SEG(EDGE_B, EDGE_L); break;
         /* Saddle cases: bilinear centre decides which diagonal connects. */
         case  5: /* BL+TR above */
             if (ctr >= level) {
-                push_segment(prims, n, EP(EDGE_B), EP(EDGE_L));
-                push_segment(prims, n, EP(EDGE_R), EP(EDGE_T));
+                SEG(EDGE_B, EDGE_L);
+                SEG(EDGE_R, EDGE_T);
             } else {
-                push_segment(prims, n, EP(EDGE_B), EP(EDGE_R));
-                push_segment(prims, n, EP(EDGE_L), EP(EDGE_T));
+                SEG(EDGE_B, EDGE_R);
+                SEG(EDGE_L, EDGE_T);
             }
-            return 2;
+            break;
         case 10: /* BR+TL above */
             if (ctr >= level) {
-                push_segment(prims, n, EP(EDGE_B), EP(EDGE_R));
-                push_segment(prims, n, EP(EDGE_L), EP(EDGE_T));
+                SEG(EDGE_B, EDGE_R);
+                SEG(EDGE_L, EDGE_T);
             } else {
-                push_segment(prims, n, EP(EDGE_B), EP(EDGE_L));
-                push_segment(prims, n, EP(EDGE_R), EP(EDGE_T));
+                SEG(EDGE_B, EDGE_L);
+                SEG(EDGE_R, EDGE_T);
             }
-            return 2;
+            break;
     }
+#undef SEG
 #undef EP
-    return 0;
+    return drawn;
 }
 
 static int cell_march(Expr** prims, size_t* n,
                       double xi, double yj, double dx, double dy,
-                      double v00, double v10, double v11, double v01, double level) {
-    return march_edges(prims, n, xi, yj, dx, dy, v00, v10, v11, v01, level, NULL);
+                      double v00, double v10, double v11, double v01, double level,
+                      unsigned reject) {
+    return march_edges(prims, n, xi, yj, dx, dy, v00, v10, v11, v01, level, NULL, reject);
+}
+
+/* ------------------------------------------------------------------ */
+/* Sign changes across a pole                                           */
+/* ------------------------------------------------------------------ */
+
+/* The edges of the grid across which f changes sign (about a level) at a
+ * pole rather than a zero: y == x + 1/x changes sign across x = 0, and
+ * marching squares alone would draw that line as part of the curve.  Each
+ * edge whose two values straddle a level is bisected (in world
+ * coordinates) toward the sign change: at a zero |f - level| shrinks, at a
+ * pole it grows past both end values (or the function is not real there).
+ * The array holds one byte per edge, 1 for a pole: the horizontal edges
+ * (ix, iy)-(ix+1, iy) first, (NY + 1) NX of them, then the vertical ones
+ * (ix, iy)-(ix, iy+1), (NX + 1) NY.  The caller has shadowed the variables.
+ * NULL when nothing is rejected. */
+typedef struct {
+    const GridCtx* ctx;
+    const double* grid;
+    int NX, NY;
+    double u_xmin, du_x, u_ymin, du_y;
+    ScaleFnType sf_x, sf_y;
+} PoleScan;
+
+static bool pole_edge(const PoleScan* P, int ix, int iy, bool vertical, double level) {
+    int ix1 = vertical ? ix : ix + 1, iy1 = vertical ? iy + 1 : iy;
+    double fa = P->grid[iy * (P->NX + 1) + ix] - level, fb = P->grid[iy1 * (P->NX + 1) + ix1] - level;
+    if (!isfinite(fa) || !isfinite(fb) || !((fa > 0 && fb < 0) || (fa < 0 && fb > 0))) return false;
+    double m0 = fmax(fabs(fa), fabs(fb)), a = 0, b = 1;
+    double wx = P->u_xmin + ix * P->du_x, wy = P->u_ymin + iy * P->du_y;
+    for (int it = 0; it < 12; it++) {
+        double m = 0.5 * (a + b);
+        double x = scale_invert(P->sf_x, wx + (vertical ? 0 : m * P->du_x));
+        double y = scale_invert(P->sf_y, wy + (vertical ? m * P->du_y : 0));
+        double fm = eval_at(P->ctx, x, y) - level;
+        if (!isfinite(fm)) return true;              /* not real where it changes sign */
+        if (fm == 0) return false;
+        if ((fm > 0) == (fa > 0)) { a = m; fa = fm; } else { b = m; fb = fm; }
+    }
+    return fmin(fabs(fa), fabs(fb)) > m0;
+}
+
+static unsigned char* contour_pole_edges(const PoleScan* P, const double* levels, size_t nl) {
+    size_t nh = (size_t)(P->NY + 1) * (size_t)P->NX, nv = (size_t)(P->NX + 1) * (size_t)P->NY;
+    unsigned char* e = calloc(nh + nv, 1);
+    bool any = false;
+    for (int vert = 0; vert < 2; vert++)
+        for (int iy = 0; iy < P->NY + (vert ? 0 : 1); iy++)
+            for (int ix = 0; ix < P->NX + (vert ? 1 : 0); ix++) {
+                int ix1 = vert ? ix : ix + 1, iy1 = vert ? iy + 1 : iy;
+                double va = P->grid[iy * (P->NX + 1) + ix], vb = P->grid[iy1 * (P->NX + 1) + ix1];
+                if (!isfinite(va) || !isfinite(vb)) continue;
+                /* a level the edge straddles (the nearest its midpoint) */
+                double lo = fmin(va, vb), hi = fmax(va, vb), best = NAN;
+                for (size_t k = 0; k < nl; k++)
+                    if (levels[k] > lo && levels[k] < hi
+                        && (isnan(best) || fabs(levels[k] - 0.5 * (va + vb)) < fabs(best - 0.5 * (va + vb))))
+                        best = levels[k];
+                if (isnan(best) || !pole_edge(P, ix, iy, vert, best)) continue;
+                e[vert ? nh + (size_t)iy * (size_t)(P->NX + 1) + (size_t)ix
+                       : (size_t)iy * (size_t)P->NX + (size_t)ix] = 1;
+                any = true;
+            }
+    if (!any) { free(e); return NULL; }
+    return e;
+}
+
+/* The reject mask of cell (ix, iy) (bits EDGE_B .. EDGE_L). */
+static unsigned cell_reject(const unsigned char* e, int NX, int NY, int ix, int iy) {
+    if (!e) return 0;
+    size_t nh = (size_t)(NY + 1) * (size_t)NX;
+    unsigned r = 0;
+    if (e[(size_t)iy * NX + ix]) r |= 1u << EDGE_B;
+    if (e[(size_t)(iy + 1) * NX + ix]) r |= 1u << EDGE_T;
+    if (e[nh + (size_t)iy * (NX + 1) + ix]) r |= 1u << EDGE_L;
+    if (e[nh + (size_t)iy * (NX + 1) + ix + 1]) r |= 1u << EDGE_R;
+    return r;
 }
 
 static Expr* region_polygon(const Pt2* points, size_t count) {
@@ -530,7 +614,7 @@ static void region_cell(const GridCtx* ctx, const ContourOpts* co, int depth,
     }
     if (line)
         march_edges(line, nl, p[0].x, p[0].y, p[1].x - p[0].x, p[3].y - p[0].y,
-                    in[0], in[1], in[2], in[3], 0.5, cut);
+                    in[0], in[1], in[2], in[3], 0.5, cut, 0);
 }
 
 /* A fill and its outline have independent styles. An explicit fill colour
@@ -984,6 +1068,15 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
                 lprims[lnprim++] = region_primitives(&lctx, &co, region, eq_i, grid,
                                                      u_xmin, u_xmax, u_ymin, u_ymax);
             }
+            /* the sign changes across a pole, which are not the curve */
+            unsigned char* poles = NULL;
+            double zero_level = 0.0;
+            if (!region && !eval_unwind_pending()) {
+                PoleScan P = { &lctx, grid, NX, NY, u_xmin, du_x, u_ymin, du_y, co.sf_x, co.sf_y };
+                bool user_levels = co.levels && co.n_levels > 0;
+                poles = contour_pole_edges(&P, user_levels ? co.levels : &zero_level,
+                                           user_levels ? co.n_levels : 1);
+            }
             autocompiled_free(lctx.ac);
             iter_spec_restore(xspec.var, lox);
             iter_spec_restore(yspec.var, loy);
@@ -1016,10 +1109,11 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
                         double v01 = grid[(iy + 1) * (NX + 1) + ix    ];
                         LENSURE(4);
                         cell_march(lprims, &lnprim, wx0, wy0, du_x, du_y,
-                                   v00, v10, v11, v01, level);
+                                   v00, v10, v11, v01, level, cell_reject(poles, NX, NY, ix, iy));
                     }
                 }
             }
+            free(poles);
         }
 
 #undef LENSURE
@@ -1125,9 +1219,9 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
         }
     }
 
-    autocompiled_free(ctx.ac);
     iter_spec_restore(xspec.var, old_x);
     iter_spec_restore(yspec.var, old_y);
+    /* (ctx.ac is kept for the pole scan before the marching) */
 
     if (co.height_range) { zmin = co.zlo; zmax = co.zhi; }
 
@@ -1250,6 +1344,20 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
 
         double zspan = (zmax > zmin) ? (zmax - zmin) : 1.0;
 
+        /* The sign changes across a pole are not contours (y == x + 1/x
+         * across x = 0).  An equation's single level is always scanned; the
+         * levels of a function only when it compiled -- an interpreted body
+         * would pay a bisection per crossing edge per level. */
+        unsigned char* poles = NULL;
+        if ((is_equation || ctx.ac) && !eval_unwind_pending()) {
+            IterShadow px = iter_spec_shadow(xspec.var);
+            IterShadow py = iter_spec_shadow(yspec.var);
+            PoleScan P = { &ctx, grid, NX, NY, u_xmin, du_x, u_ymin, du_y, co.sf_x, co.sf_y };
+            poles = contour_pole_edges(&P, levels, n_levels);
+            iter_spec_restore(xspec.var, px);
+            iter_spec_restore(yspec.var, py);
+        }
+
         for (size_t li = 0; li < n_levels; li++) {
             double level = levels[li];
             if (co.height_range && (level < zmin || level > zmax)) continue;
@@ -1303,7 +1411,8 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
 
                     ENSURE_CAP(4);
                     size_t before = nprim;
-                    cell_march(prims, &nprim, wx0, wy0, du_x, du_y, v00, v10, v11, v01, level);
+                    cell_march(prims, &nprim, wx0, wy0, du_x, du_y, v00, v10, v11, v01, level,
+                               cell_reject(poles, NX, NY, ix, iy));
 
                     /* Capture first segment for the label. */
                     if (co.contour_labels && !label_done && nprim > before) {
@@ -1333,8 +1442,10 @@ static Expr* contour_grid(Expr* res, const RegionOpts* region) {
                 }
             }
         }
+        free(poles);
     }
 
+    autocompiled_free(ctx.ac);
     free(grid);
     if (levels_owned) free(levels);
     free(co.levels);

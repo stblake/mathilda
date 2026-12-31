@@ -68,6 +68,12 @@ static void test_linear_radicand(void) {
 static void test_reduced(void) {
     TR_TRUE("c03Check[1/(x (x^12 + 1)^(1/12))]");
     TR_TRUE("c03Check[((x + 1)^2 + 1)^(1/13)/(x + 1)]");
+    /* no second integration for digits the radical itself has lost: at x =
+     * 1/100 beside the pole, 1 + x^12 is 1. (24 s of the 30 s budget) */
+    TR_TRUE("radicandSaturatedQ[1/(x (x^12 + 1)^(1/12)), x, 1/100]");
+    TR_TRUE("!radicandSaturatedQ[1/(x (x^12 + 1)^(1/12)), x, 1/3]");
+    TR_TRUE("!radicandSaturatedQ[1/(x (x + 1)^(1/12)), x, 1/100]");
+    TR_TRUE("answerDigitsLost[1/(x (x^12 + 1)^(1/12)), Integrate[1/(x (x^12 + 1)^(1/12)), x, Method -> \"Trager\"], x] <= tragerOption[\"FactoredLogandsDigits\"]");
     /* the shift: c read from the radicand, which must then be a polynomial in
      * (x + c)^k; the answer in the integrand's own radicand */
     TR_TRUE("shiftedPowerReduce[((x + 1)^2 + 1)^(1/13)/(x + 1), x][[{1, 4}]] === {2, 1}");

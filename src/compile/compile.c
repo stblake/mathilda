@@ -33,6 +33,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -104,6 +105,18 @@ bool global_const(const Ctx* c, const char* nm, Slot* imm, CompileType* type) {
     for (Rule* r = symtab_get_own_values(nm); r; r = r->next) {
         if (!r->pattern || r->pattern->type != EXPR_SYMBOL) continue;
         if (strcmp(r->pattern->data.symbol.name, nm) != 0) continue;
+        /* Under the exactness rules a global holding an EXACT non-machine
+         * number (5/3, a bignum, 1 + 2 I) is exact in the interpreter --
+         * kc i + j/kc with kc = 5/3 is a Rational -- so it is no machine
+         * constant: folded, the body passed as Real-valued. */
+        if ((c->flags & COMPILE_EXACT_INTS) && r->replacement
+            && r->replacement->type != EXPR_INTEGER && r->replacement->type != EXPR_REAL) {
+            const Expr* v = r->replacement;
+            bool machine_cplx = v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
+                && v->data.function.head->data.symbol.name == SYM_Complex && v->data.function.arg_count == 2
+                && v->data.function.args[0]->type == EXPR_REAL && v->data.function.args[1]->type == EXPR_REAL;
+            if (!machine_cplx) return false;
+        }
         return r->replacement && literal(r->replacement, imm, type);
     }
     return false;
@@ -410,6 +423,7 @@ static const Expr* inline_user_call(Ctx* c, const Expr* e) {
 const Expr* compile_inline_user_call(Ctx* c, const Expr* e) { return inline_user_call(c, e); }
 
 static void ctx_free_inline(Ctx* c) {
+    infer_memo_free(c);
     for (int i = 0; i < c->ninl; i++) { expr_free(c->inl_val[i]); expr_free((Expr*)c->inl_key[i]); }
     free((void*)c->inl_key); free(c->inl_val);
     c->inl_key = NULL; c->inl_val = NULL; c->ninl = c->inl_cap = 0;
@@ -498,7 +512,7 @@ void ins_f(Ctx* c, uint16_t op, uint16_t flags,
      * that does not, and turns a wrong answer into a clean bail.  Control flow is
      * exempt: JMP/JZ/LOOP carry a jump target in `b`, not a register. */
     if (c->vector_mode && !is_tile_op(op)
-        && op != OP_JMP && op != OP_JZ && op != OP_LOOP) {
+        && op != OP_JMP && op != OP_JZ && op != OP_JNZ && op != OP_LOOP) {
         if (reg_is_tile((int)dst) || reg_is_tile((int)a) || reg_is_tile((int)b)) {
             c->ok = false;
             return;
@@ -1466,6 +1480,41 @@ Expr* fn_head_call(const char* head, int n) {
  * call site, so it bails to the interpreter like any other unsupported form.
  * A non-literal step also bails — the loop test's direction has to be known when
  * the comparison opcode is chosen. */
+
+/* Does `e` assign the symbol named `nm` (interned pointer) anywhere: Set,
+ * SetDelayed, the compound assignments, Increment/Decrement and their Pre
+ * forms, AppendTo/PrependTo, Unset, with `nm` the target, a Part of it, or an
+ * element of a List target?  Used to keep an iterator read-only: the
+ * interpreter's Do/Table/Sum keep their own count and rebind the variable each
+ * step, so a body that assigns it cannot be lowered onto the counter register
+ * (Do[If[i > 3, i = 0], {i, 100}] never ended compiled), and by the JIT to
+ * refuse capturing a global the body writes. */
+static bool assign_lhs_names(const Expr* t, const char* nm) {
+    if (t->type == EXPR_SYMBOL) return t->data.symbol.name == nm;
+    if (t->type != EXPR_FUNCTION || t->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = t->data.function.head->data.symbol.name;
+    if (h == SYM_Part && t->data.function.arg_count >= 1) return assign_lhs_names(t->data.function.args[0], nm);
+    if (h == SYM_List)
+        for (size_t i = 0; i < t->data.function.arg_count; i++)
+            if (assign_lhs_names(t->data.function.args[i], nm)) return true;
+    return false;
+}
+bool compile_assigns_symbol(const Expr* e, const char* nm) {
+    if (!e || !nm || e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd->type == EXPR_SYMBOL && e->data.function.arg_count >= 1) {
+        const char* h = hd->data.symbol.name;
+        if ((h == SYM_Set || h == SYM_SetDelayed || h == SYM_AddTo || h == SYM_SubtractFrom ||
+             h == SYM_TimesBy || h == SYM_DivideBy || h == SYM_Increment || h == SYM_Decrement ||
+             h == SYM_PreIncrement || h == SYM_PreDecrement || h == SYM_AppendTo ||
+             h == SYM_PrependTo || h == SYM_Unset)
+            && assign_lhs_names(e->data.function.args[0], nm)) return true;
+    }
+    if (compile_assigns_symbol(hd, nm)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (compile_assigns_symbol(e->data.function.args[i], nm)) return true;
+    return false;
+}
 
 bool loop_spec_parse(const Expr* spec, LoopSpec* out) {
     out->var = NULL; out->lo = NULL; out->hi = NULL; out->di = 1;
@@ -2481,6 +2530,9 @@ static bool exact_const_tree_rec(const Expr* e, int depth) {
          * the constant 1 */
         if (e->data.function.head->data.symbol.name == SYM_Slot
             || e->data.function.head->data.symbol.name == SYM_SlotSequence) return false;
+        /* a call with no arguments (Break[], Continue[], RandomReal[]) is not
+         * a constant tree: "every argument exact" holds of it vacuously */
+        if (e->data.function.arg_count == 0) return false;
         for (size_t i = 0; i < e->data.function.arg_count; i++)
             if (!exact_const_tree_rec(e->data.function.args[i], depth + 1)) return false;
         return true;
@@ -2510,6 +2562,8 @@ static bool value_is_exact_nonmachine(const Expr* e) {
     return false;
 }
 
+bool compile_exact_nonmachine_value(const Expr* e) { return value_is_exact_nonmachine(e); }
+
 /* An integer quotient a/b (Times[a, Power[b, -1]]) or 1/b (Power[b, -1]),
  * a and b Integer-typed: a Rational in the interpreter.  *num is NULL for 1/b. */
 static bool int_quotient(Ctx* c, const Expr* e, const Expr** num, const Expr** den) {
@@ -2536,6 +2590,26 @@ static bool int_quotient(Ctx* c, const Expr* e, const Expr** num, const Expr** d
     return false;
 }
 
+/* Is e exact in the interpreter, whatever machine type the compiler gives it?
+ * An arithmetic tree over Integer-typed and exact constant leaves: 1/k and
+ * i/j + 2/k are typed CT_REAL (they lower to a division) but are Rationals. */
+static bool exact_arith_value(Ctx* c, const Expr* e, int depth) {
+    if (!e || depth > 64) return false;
+    if (exact_const_tree_rec(e, 0)) return true;
+    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.arg_count > 0) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Plus || h == SYM_Times || h == SYM_Power || h == SYM_Subtract
+            || h == SYM_Divide || h == SYM_Minus) {
+            for (size_t i = 0; i < e->data.function.arg_count; i++)
+                if (!exact_arith_value(c, e->data.function.args[i], depth + 1)) return false;
+            return true;
+        }
+    }
+    CompileType t;
+    return infer_type(c, e, &t) && ct_intish(t);
+}
+
 /* COMPILE_EXACT_INTS refuses an integer quotient (a Rational in the
  * interpreter) -- but where the interpreter rounds that Rational to a machine
  * number AT ONCE, the compiled real division gives the same bits: N[a/b],
@@ -2559,7 +2633,10 @@ static void exq_permit(Ctx* c, const char* h, Expr** A, size_t na) {
         CompileType to;
         if (!int_quotient(c, A[k], &num, &den)) continue;
         if (!infer_type(c, A[1 - k], &to) || !(to == CT_REAL || to == CT_COMPLEX)) continue;
-        if (exact_nonmachine_leaf(A[1 - k])) continue;
+        /* a Real-TYPED operand may still be exact: (i/j)/k is Times[i/j, 1/k],
+         * and 1/k is a Rational -- Table[i/j/(i + j - 1), {i, 10}, {j, 10}] and
+         * the JIT's f[i_, j_] := i/j/(i + j - 1) gave machine Reals */
+        if (exact_arith_value(c, A[1 - k], 0)) continue;
         c->exq_allow[c->nexq++] = A[k];
         return;
     }
@@ -2581,6 +2658,44 @@ static void exq_guard(Ctx* c, int reg) {
     ins(c, OP_FAIL, 0, 0, 0, z);
     if (c->ok) c->code[jz].b = (uint32_t)c->n;
     c->temp_top -= 2;
+}
+
+/* The factor Power[b, -1] of a product with an INEXACT co-factor, as the
+ * interpreter gives it: b exact, so Power[b, -1] evaluates first to an exact
+ * value (1/3, 1/n for an Integer n, 1/Pi, 1/(i + 1)) and Times then multiplies
+ * by its correctly rounded N.  x/3 is x * N[1/3], not the one-rounding
+ * division x/3. (which differed in the last bit for 2/3 of x, and Round[x/3]
+ * by one).  A variable-free b is evaluated here (N of the exact tree: 1/Pi is
+ * not 1/N[Pi]); an Integer-typed b is 1.0/b, which is N[1/b] for |b| <= 2^53
+ * (guarded: the run fails to the interpreter beyond).  False (no code) when b
+ * is neither. */
+bool emit_exact_reciprocal(Ctx* c, const Expr* b, Val* out) {
+    if (!b) return false;
+    if (b->type == EXPR_INTEGER || b->type == EXPR_BIGINT || exact_nonmachine_leaf(b)) {
+        Expr* a[2] = { expr_copy((Expr*)b), expr_new_integer(-1) };
+        Expr* pw = expr_new_function(expr_new_symbol(SYM_Power), a, 2);
+        Expr* na[1] = { pw };
+        Expr* ne = expr_new_function(expr_new_symbol(SYM_N), na, 1);
+        Expr* v = evaluate(ne);
+        expr_free(ne);
+        bool ok = v && v->type == EXPR_REAL && isfinite(v->data.real);
+        Slot k; memset(&k, 0, sizeof k);
+        if (ok) k.r = v->data.real;
+        expr_free(v);
+        if (!ok) return false;
+        *out = emit_const(c, k, CT_REAL);
+        return true;
+    }
+    CompileType t;
+    if (!infer_type(c, b, &t) || t != CT_INT) return false;
+    Val d; if (!emit(c, b, &d)) return true;          /* c->ok is false: the caller bails */
+    if (d.type != CT_INT) { c->ok = false; return true; }
+    exq_guard(c, d.reg);
+    Slot one; memset(&one, 0, sizeof one); one.r = 1.0;
+    Val n1 = emit_const(c, one, CT_REAL);
+    coerce(c, &d, CT_REAL);
+    *out = binop(c, OP_DIV_R, n1, d, CT_REAL);
+    return true;
 }
 
 /* The permitted quotient as a real division of the guarded integers. */
@@ -2651,6 +2766,8 @@ static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t
                 && !(pe->type == EXPR_INTEGER && pe->data.integer >= 0)) { any_int = true; continue; }
         }
         if (!infer_type(c, A[i], &at)) { any_inexact = true; continue; }   /* unknown: not judged */
+        /* Real-typed but exact (1/k, i/j + 2/k): a Rational, not an inexact operand */
+        if (ct_inexact(at) && exact_arith_value(c, A[i], 0)) { any_int = true; continue; }
         if (ct_inexact(at)) any_inexact = true;
         else if (ct_intish(at)) any_int = true;
     }
@@ -2702,6 +2819,13 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
     const char* h = e->data.function.head->data.symbol.name;
     Expr** A = e->data.function.args;
     size_t na = e->data.function.arg_count;
+
+    /* A built-in head the user has attached rules to (Unprotect[Sin];
+     * Sin[x_Real] := 0.) no longer means its machine operation: the interpreter
+     * tries those rules first.  Every automatic path ignored them. */
+    if (g_symtab_builtin_rules_gen && symtab_builtin_has_rules(h)) {
+        c->ok = false; return false;
+    }
 
     if ((c->flags & COMPILE_EXACT_INTS) && !exact_ints_ok(c, h, e, A, na)) {
         c->ok = false; return false;
@@ -2960,25 +3084,83 @@ static bool cse_head_is_pure(const char* h) {
     return true;
 }
 
-/* Every free symbol an argument, every head pure.  Also counts nodes. */
-static bool cse_eligible(Ctx* c, const Expr* e, int* nodes) {
+/* Per-node facts of the planner's scan, memoised for one cse_plan.
+ *
+ * cse_scan asks, at EVERY node, whether the subtree there is eligible (and how
+ * big it is) and, under a conditional, whether it can fault.  Each question is
+ * a walk of the whole subtree, so asking it afresh at every node cost
+ * O(n * depth): a quarter of the compile time of a long Plus/Times chain.  Both
+ * answers are functions of the node alone (the argument names are fixed and
+ * the scan runs at the top-level inference state), so each is computed once,
+ * bottom-up, and looked up by pointer afterwards.  Keys are nodes of the body,
+ * which outlives the plan. */
+typedef struct {
+    const Expr* node;      /* NULL = empty slot */
+    int         nodes;     /* subtree size, when eligible */
+    signed char elig;      /* -1 unknown, else cse_eligible's answer */
+    signed char fault;     /* -1 unknown, else cse_may_fault's answer */
+} CseInfo;
+typedef struct { CseInfo* tab; size_t cap, cnt; } CseMemo;
+
+static size_t cse_ptr_hash(const Expr* e) {
+    uint64_t h = (uint64_t)(uintptr_t)e;
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdu;
+    h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53u;
+    return (size_t)(h ^ (h >> 33));
+}
+
+/* The slot for `e`, created (both facts unknown) if absent; NULL when out of
+ * memory, which the callers treat as "compute without the memo".  The pointer
+ * is valid until the next cse_info call. */
+static CseInfo* cse_info(CseMemo* m, const Expr* e) {
+    if (2 * (m->cnt + 1) > m->cap) {
+        size_t nc = m->cap ? 2 * m->cap : 256;
+        CseInfo* nt = calloc(nc, sizeof *nt);
+        if (!nt) return NULL;
+        for (size_t j = 0; j < m->cap; j++) {
+            if (!m->tab[j].node) continue;
+            size_t i = cse_ptr_hash(m->tab[j].node) & (nc - 1);
+            while (nt[i].node) i = (i + 1) & (nc - 1);
+            nt[i] = m->tab[j];
+        }
+        free(m->tab); m->tab = nt; m->cap = nc;
+    }
+    size_t mask = m->cap - 1, i = cse_ptr_hash(e) & mask;
+    for (; m->tab[i].node; i = (i + 1) & mask)
+        if (m->tab[i].node == e) return &m->tab[i];
+    m->tab[i].node = e; m->tab[i].nodes = 0; m->tab[i].elig = -1; m->tab[i].fault = -1;
+    m->cnt++;
+    return &m->tab[i];
+}
+
+/* Every free symbol an argument, every head pure, and at most CSE_MAX_NODES
+ * nodes; *nodes is the subtree size when eligible.  (The walk this replaces
+ * stopped counting at the cap; the answer is the same.) */
+static bool cse_eligible(Ctx* c, CseMemo* m, const Expr* e, int* nodes) {
     if (!e) return false;
-    (*nodes)++;
-    if (*nodes > CSE_MAX_NODES) return false;
     Slot imm; CompileType lt;
-    if (literal(e, &imm, &lt)) return true;
+    if (literal(e, &imm, &lt)) { *nodes = 1; return true; }
     if (e->type == EXPR_SYMBOL) {
         const char* nm = e->data.symbol.name;
+        *nodes = 1;
         if (nm_get(&c->map, nm) >= 0) return true;          /* an argument */
         double cv;
         if (nm == SYM_I || named_const(nm, &cv)) return true;
         return false;                    /* loop var, local, or free symbol */
     }
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
-    if (!cse_head_is_pure(e->data.function.head->data.symbol.name)) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!cse_eligible(c, e->data.function.args[i], nodes)) return false;
-    return true;
+    CseInfo* f = cse_info(m, e);
+    if (f && f->elig >= 0) { *nodes = f->nodes; return f->elig != 0; }
+    bool ok = cse_head_is_pure(e->data.function.head->data.symbol.name);
+    int total = 1;
+    for (size_t i = 0; ok && i < e->data.function.arg_count; i++) {
+        int k = 0;
+        if (!cse_eligible(c, m, e->data.function.args[i], &k)) ok = false;
+        else if ((total += k) > CSE_MAX_NODES) ok = false;
+    }
+    if ((f = cse_info(m, e)) != NULL) { f->elig = ok; f->nodes = ok ? total : 0; }
+    *nodes = total;
+    return ok;
 }
 
 typedef struct { const Expr* rep; uint64_t hash; int nodes; int count; int slot; } CseCand;
@@ -2999,17 +3181,21 @@ static bool cse_arg_conditional(const char* h, size_t i) {
  * overflow-checked, Quotient/Mod fail on a zero divisor, Power on 0^-n, Part on
  * a bad index.  Real and complex arithmetic never faults: a non-finite value
  * in a register nobody reads is harmless. */
-static bool cse_may_fault(Ctx* c, const Expr* e) {
+static bool cse_may_fault(Ctx* c, CseMemo* m, const Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
+    CseInfo* f = cse_info(m, e);
+    if (f && f->fault >= 0) return f->fault != 0;
+    bool r = false;
     if (e->data.function.head->type == EXPR_SYMBOL) {
         const char* h = e->data.function.head->data.symbol.name;
-        if (h == SYM_Quotient || h == SYM_Mod || h == SYM_Part || h == SYM_Power) return true;
+        if (h == SYM_Quotient || h == SYM_Mod || h == SYM_Part || h == SYM_Power) r = true;
     }
     CompileType t;
-    if (infer_type(c, e, &t) && t == CT_INT) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (cse_may_fault(c, e->data.function.args[i])) return true;
-    return false;
+    if (!r && infer_type(c, e, &t) && t == CT_INT) r = true;
+    for (size_t i = 0; !r && i < e->data.function.arg_count; i++)
+        if (cse_may_fault(c, m, e->data.function.args[i])) r = true;
+    if ((f = cse_info(m, e)) != NULL) f->fault = r;
+    return r;
 }
 
 /* Collect eligible subtrees, count structural duplicates, and record where each
@@ -3020,11 +3206,11 @@ static bool cse_may_fault(Ctx* c, const Expr* e) {
  * FAULT is not hoisted: computed at entry, If[n != 0, Quotient[10, n] + ...]
  * failed at n = 0 on a branch that never runs, and the whole call went back to
  * the interpreter (review P1.8b). */
-static void cse_scan(Ctx* c, const Expr* e, CseCand* cand, int* ncand, bool cond) {
+static void cse_scan(Ctx* c, CseMemo* m, const Expr* e, CseCand* cand, int* ncand, bool cond) {
     if (!e || e->type != EXPR_FUNCTION) return;
     int nodes = 0;
-    if (e->data.function.head->type == EXPR_SYMBOL && cse_eligible(c, e, &nodes) && nodes >= 3
-        && !(cond && cse_may_fault(c, e))) {
+    if (e->data.function.head->type == EXPR_SYMBOL && cse_eligible(c, m, e, &nodes) && nodes >= 3
+        && !(cond && cse_may_fault(c, m, e))) {
         CompileType t;
         if (infer_type(c, e, &t) && (int)t >= 0 && !CT_IS_HANDLE(t)) {
             uint64_t h = expr_hash(e);
@@ -3049,7 +3235,7 @@ static void cse_scan(Ctx* c, const Expr* e, CseCand* cand, int* ncand, bool cond
     const char* h = e->data.function.head->type == EXPR_SYMBOL
                   ? e->data.function.head->data.symbol.name : NULL;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        cse_scan(c, e->data.function.args[i], cand, ncand,
+        cse_scan(c, m, e->data.function.args[i], cand, ncand,
                  cond || (h && cse_arg_conditional(h, i)));
 }
 
@@ -3066,7 +3252,9 @@ int cse_lookup(const Ctx* c, const Expr* e) {
 static void cse_plan(Ctx* c, const Expr* body) {
     CseCand cand[CSE_MAX * 4];
     int ncand = 0;
-    cse_scan(c, body, cand, &ncand, false);
+    CseMemo memo = { NULL, 0, 0 };
+    cse_scan(c, &memo, body, cand, &ncand, false);
+    free(memo.tab);
     if (!ncand) { c->cse_nocc = 0; return; }
 
     int chosen[CSE_MAX], nchosen = 0;
@@ -3273,7 +3461,9 @@ CompiledProgram* compile_expr_ex(const Expr* body, const char* const* arg_names,
         g_bail_reason = "automatic compilation is off ($AutoCompilation)";
         return NULL;
     }
-    return compile_expr_prec(body, arg_names, arg_types, nargs, flags, 0);
+    /* automatic: a Module local declared without a value has the interpreter's
+     * meaning (the bare symbol until assigned), never the user Compile[] 0. */
+    return compile_expr_prec(body, arg_names, arg_types, nargs, flags | COMPILE_INFER_LOCALS, 0);
 }
 
 /* Does `e` contain a call with head `sym` (an interned name) anywhere? */
@@ -3287,11 +3477,63 @@ static bool body_has_head(const Expr* e, const char* sym) {
     return false;
 }
 
+/* MATHILDA_COMPILE_TRACE=<file>: append a record of every compile -- the body,
+ * the flags, and either the finished program (its disassembly plus a hash of
+ * every instruction field that is not a pointer) or the bail.  A diagnostic for
+ * changes to the compiler that must not change its output: run the same corpus
+ * on two binaries and diff the files.  Pointer immediates (kernels, Part specs)
+ * differ between binaries and runs, so they are left out of the hash; the
+ * disassembly names the kernels instead. */
+static void compile_trace(const CompiledProgram* p, const Expr* body,
+                          const char* const* arg_names, size_t nargs,
+                          unsigned flags, long prec_bits) {
+    static int state = 0;            /* 0 unread, 1 off, 2 on */
+    static const char* path = NULL;
+    if (state == 0) { path = getenv("MATHILDA_COMPILE_TRACE"); state = (path && *path) ? 2 : 1; }
+    if (state != 2) return;
+    FILE* f = fopen(path, "a");
+    if (!f) return;
+    char* bs = expr_to_string((Expr*)body);
+    fprintf(f, "=== body %s\n--- nargs %zu flags %#x prec %ld\n", bs ? bs : "?", nargs, flags, prec_bits);
+    free(bs);
+    if (!p) {
+        fprintf(f, "--- FAIL %s | %s\n", g_bail_reason ? g_bail_reason : "-", g_bail_expr ? g_bail_expr : "-");
+    } else {
+        uint64_t h = 1469598103934665603u;
+        #define TRH(x) do { h ^= (uint64_t)(x); h *= 1099511628211u; } while (0)
+        for (size_t i = 0; i < p->n; i++) {
+            const Instr* q = &p->code[i];
+            TRH(q->op); TRH(q->flags); TRH(q->dst); TRH(q->a); TRH(q->b);
+            int k = compile_op_kind[q->op];
+            /* (a managed CONST's immediate points at its container) */
+            bool mg = q->op == OP_MG_RCONST || q->op == OP_MG_ZCONST || q->op == OP_MG_CCONST;
+            if ((k == K_CONST && !mg) || k == K_BINK) {
+                uint64_t w[sizeof(Slot) / sizeof(uint64_t) + 1];
+                memset(w, 0, sizeof w); memcpy(w, &q->imm, sizeof q->imm);
+                for (size_t j = 0; j < sizeof w / sizeof w[0]; j++) TRH(w[j]);
+            } else if (k == K_POWI || k == K_AIDX || k == K_INC) TRH(q->imm.i);
+        }
+        TRH(p->nreg); TRH(p->arr_base); TRH(p->tile_base); TRH(p->result_reg);
+        TRH(p->result_type); TRH(p->ncse);
+        #undef TRH
+        fprintf(f, "--- OK n %zu nreg %d hash %016llx\n", p->n, p->nreg, (unsigned long long)h);
+        char* d = compiled_disassemble(p, arg_names);
+        if (d) { fputs(d, f); free(d); }
+    }
+    fclose(f);
+}
+
 CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_names,
                                    const CompileType* arg_types, size_t nargs,
                                    unsigned flags, long prec_bits) {
     bail_clear();
     if (!body) { g_bail_reason = "empty body"; return NULL; }
+    /* Folding globals marks a program built behind the user's back (autocompile,
+     * the numeric drivers), whose answer must be the interpreter's: a Module or
+     * Block local declared without a value is then the bare symbol until it is
+     * assigned, so it takes COMPILE_INFER_LOCALS' typing (refuse when it may be
+     * read first).  Table[Module[{x}, x + i], {i, 1000}] gave 1. for 1 + x$1. */
+    if (flags & COMPILE_FOLD_GLOBALS) flags |= COMPILE_INFER_LOCALS;
     Ctx c; memset(&c, 0, sizeof(c));
     /* A managed body (arbitrary precision) is lowered by the separate emit_mgd
      * and must skip the optimiser, Expr-CSE, fusion and parallelism, so the
@@ -3382,6 +3624,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     nm_free(&c.map);
     if (!ok) {
         bail_record(&c);
+        compile_trace(NULL, body, arg_names, nargs, flags, prec_bits);
         ctx_free_inline(&c);
         for (int i = 0; i < c.nparts; i++) compile_partspec_free(c.parts[i]);
         free(c.parts);
@@ -3514,6 +3757,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     ctx_free_inline(&c);
 
     extract_par_loops(p);
+    compile_trace(p, body, arg_names, nargs, flags, prec_bits);
     return p;
 }
 

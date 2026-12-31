@@ -853,6 +853,7 @@ def gen_cases(n, seed, medium_frac=0.2, large=0, ops=None, classes=None, kinds=N
                 continue
             k = min(2, max(1, min(mat.rows, mat.cols) - (1 if tier == "large" else 0)))
             cases.append(Case(cid, op, cls, kind, tier, mat, k))
+            cases[-1].seed = seed
             break
     return cases
 
@@ -1639,13 +1640,25 @@ def scipy_tol(case):
     return Tol(min(1e-8 * op.tol * cond, 1e-3 * op.tol))
 
 
+# Rows the reference settled (its own answer fails the check the same way), for
+# a host without it: (seed, case, op, check).  Exact ids of the stress run
+# (-n 1000 --seed 1 --large 6), so any other mismatch still fails there.
+# Re-derive with --oracles ref when the case generator changes.
+ARBITRATED = {
+    (1, 605, "Eigensystem-k", "self"):
+        "the reference's sparse and dense answers differ in the same way (50.10 / 50.24)",
+    (1, 968, "LinearSolveFunction", "inv"):
+        "singular matrix: the reference's answer is Indeterminate too",
+}
+
+
 def inv_tol(case):
     op = case.op
     cond = max(1.0, cond_of(case)) if op.inv_cond else 1.0
     if not math.isfinite(cond):
         cond = 1e12
-    if case.group in ("exact", "sym"):
-        return 1e-30
+    if case.group in ("exact", "sym") and op.id != "LinearSolve-Cholesky":
+        return 1e-30          # Cholesky answers exact input with machine numbers
     if case.group == "mpfr":
         return min(1e-20 * op.tol * cond, 1e-8)
     return min(1e-8 * op.tol * cond, 1e-3)
@@ -1678,6 +1691,10 @@ def evaluate_case(case, mt, crash, ref, sp, mx, leak):
             why = exempt_reason(op.id, case.cls, case.kind, oracle)
             if why:
                 verdict, detail = "SKIP", f"EXEMPT: {why} | {detail}"
+            elif ref is None:
+                why = ARBITRATED.get((case.seed, case.id, op.id, oracle))
+                if why:
+                    verdict, detail = "SKIP", f"ARBITRATED: {why} | {detail}"
         rows.append((oracle, verdict, detail))
 
     if leak:

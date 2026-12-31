@@ -1552,6 +1552,25 @@ static void test_cf_licm_keeps_fallible_ops_in_place(void) {
     assert_eval_eq("Clear[cfq$, cfw$]", "Null", 0);
 }
 
+/* Adversarial round 3: an argument the template does not admit answers
+ * through the uncompiled body WITH CompiledFunction::cfsa (it was silent, so
+ * Check[] took the wrong branch); an option Compile does not have is
+ * Compile::optx, the call left unevaluated. */
+static void test_cf_template_mismatch_messages(void) {
+    Expr* e = parse_expression("cfm$ = Compile[{{x, _Real}}, x^2 + 1]; "
+                               "cfn$ = Compile[{{n, _Integer}}, n + 1]; cfv$ = Compile[{{v, _Real, 1}}, Total[v]]");
+    expr_free(evaluate(e)); expr_free(e);
+    assert_eval_eq("Quiet[cfm$[\"a\"]]", "1 + \"a\"^2", 0);
+    assert_eval_eq("Check[cfm$[\"a\"], \"F\"]", "\"F\"", 0);
+    assert_eval_eq("Check[cfn$[1.5], \"F\"]", "\"F\"", 0);
+    assert_eval_eq("Quiet[cfn$[1.5]]", "2.5", 0);
+    assert_eval_eq("Check[cfv$[{{1., 2.}, {3., 4.}}], \"F\"]", "\"F\"", 0);
+    assert_eval_eq("Check[{cfm$[2.], cfn$[2], cfv$[{1., 2.}]}, \"F\"]", "{5.0, 3, 3.0}", 0);
+    assert_eval_eq("Check[Compile[{{x, _Real}}, x, RuntimeErrorHandler -> ($Failed &)], \"F\"]", "\"F\"", 0);
+    assert_eval_eq("Head[Quiet[Compile[{{x, _Real}}, x, Bogus -> 1]]]", "Compile", 0);
+    assert_eval_eq("Clear[cfm$, cfn$, cfv$]", "Null", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1599,6 +1618,7 @@ int main(void) {
     TEST(test_cf_loops_answer_interrupt);
     TEST(test_cf_nonfinite_intermediate_falls_back);
     TEST(test_cf_licm_keeps_fallible_ops_in_place);
+    TEST(test_cf_template_mismatch_messages);
 
     printf("All CompiledFunction tests passed!\n");
     return 0;

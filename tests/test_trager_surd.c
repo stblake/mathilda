@@ -75,7 +75,9 @@ int main(void) {
 
     /* The other integrators the Automatic cascade reaches decline Surd: no
      * wrong answer. */
-    TR_TRUE("!FreeQ[Integrate[1/(x Surd[x^3 + 1, 3]), x, Method -> \"Bronstein\"], Integrate]");
+    /* (Bronstein hands an algebraic integrand to Trager: right on both sides of x = -1) */
+    TR_TRUE("Module[{f = 1/(x Surd[x^3 + 1, 3]), F}, F = Integrate[f, x, Method -> \"Bronstein\"]; FreeQ[F, Integrate] &&"
+            " AllTrue[{2, -3, -1/2, 1/3}, Function[p, Abs[N[(D[F, x] - f) /. x -> p, 30]] < 10^-20]]]");
     TR_TRUE("!FreeQ[Integrate[1/(x Surd[x^3 + 1, 3]), x, Method -> \"Bertrand\"], Integrate]");
     TR_TRUE("!FreeQ[Integrate[1/(x Surd[x^3 + 1, 3]), x, Method -> \"GeneralisedGunther\"], Integrate]");
     TR_TRUE("!FreeQ[Integrate[1/(x Surd[x^3 + 1, 3]), x, Method -> \"GeneralisedGoursat\"], Integrate]");

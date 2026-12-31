@@ -748,7 +748,7 @@ static void render_meaning(DBuf* b, const CompiledProgram* p, size_t i, ProgList
         case K_CONST: db_catf(b, "%s = ", rd); render_imm(b, p, i, L); return;
         case K_MOVE:  db_catf(b, "%s = %s", rd, ra); return;
         case K_JMP:   db_catf(b, "goto %u", c->b); return;
-        case K_JZ:    db_catf(b, "if !%s goto %u", ra, c->b); return;
+        case K_JZ:    db_catf(b, c->op == OP_JNZ ? "if %s goto %u" : "if !%s goto %u", ra, c->b); return;
         case K_LOOP:  db_catf(b, "if ++%s < %s goto %u", rd, ra, c->b); return;
         case K_APAR:  db_catf(b, "parallel %s over [0, %s), else fall through; join %u",
                               rd, ra, c->b); return;

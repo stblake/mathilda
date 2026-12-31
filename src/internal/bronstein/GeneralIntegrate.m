@@ -151,30 +151,93 @@ brGeneralQ[] := Switch[Bronstein`$GeneralCurves,
   True, True, False, False,
   _, TrueQ[Integrate`PinnedMethodQ[]] || TrueQ[Integrate`$BronsteinGeneralStage] || !TrueQ[Integrate`InsideQ[]]];
 
-brGeneralTry::usage = "brGeneralTry[f, x, rules, cert] is the general engine on f, whose symbols in rules stand for constants: the antiderivative with the constants put back, {\"not elementary\", reason} when cert and the certificate does not depend on the sign of a parameter (brParamBranch), or the tragerFail object.";
-brGeneralTry[f_, x_Symbol, rules_List, cert_] := Block[{brParamBranch = False, tragerSampleValues = rules, tragerConstantI = False, tragerAlgConstants = {}, tragerBaseOverride = None, tragerParams = tragerParamsOf[f, x]},
+brGeneralTry::usage = "brGeneralTry[f, x, rules, cert, back] (back: rules when omitted) is the general engine on f, whose symbols in rules stand for constants: the antiderivative with the constants put back by the rules back, {\"not elementary\", reason} when cert and the certificate does not depend on the sign of a parameter (brParamBranch), or the tragerFail object.";
+brGeneralTry[f_, x_Symbol, rules_List, cert_, back_ : Automatic] := Block[{brParamBranch = False, tragerSampleValues = rules, tragerConstantI = False, tragerAlgConstants = {}, tragerBaseOverride = None, tragerParams = tragerParamsOf[f, x]},
   With[{F = brCatch[brGeneralIntegrate[f, x]]},
     brVerbose[1, "general engine (GeneralIntegrate.m)", "result" -> F];
     Which[
-      !brFailQ[F], F /. rules,
+      !brFailQ[F], F //. If[back === Automatic, rules, back],
       First[brFailTag[F]] === "NonElementary" && TrueQ[cert] && !brParamBranch, AppendTo[tragerParamProved, f /. rules]; failToList[F],
       True, F]]];
 
+brOption["DependentLogRounds"] = 4;
+brOption["DependentLogTime"] = 10;
+brDependentLogRetry::usage = "brDependentLogRetry[f, x, deps] integrates f with every dependent logarithm Log[u] of deps = {{Log[u], s}, ...} written s + tau, tau a new constant with the value of Log[u] - s at the sample point, and tau -> Log[u] - s put back: Log[u] - s is locally constant, so the answer holds on every region, where one found with tau = 0 holds near the sample point only. A verified antiderivative, or None: never a certificate. New dependent logarithms are treated in further rounds (brOption[\"DependentLogRounds\"]). brDependentLogTimed bounds its time.";
+brDependentLogRetry[f_, x_Symbol, deps0_List] := Module[{g = f, deps = deps0, sample = {}, back = {}, F, t, v},
+  Do[
+    If[deps === {}, Return[None, Module]];
+    Do[
+      t = Unique["Bronstein`Private`brKappa"];
+      v = (d[[1]] - d[[2]]) /. sample /. x -> brDFSampleX[];
+      AppendTo[sample, t -> v]; AppendTo[back, t -> d[[1]] - d[[2]]];
+      g = g /. d[[1]] -> d[[2]] + t,
+      {d, DeleteDuplicatesBy[deps, First]}];
+    brDependentLogs = {};
+    F = brGeneralTry[g, x, sample, False, back];
+    If[!brFailQ[F] && !ListQ[F], Return[If[TrueQ[antiderivativeQ[f, F, x]], F, None], Module]];
+    deps = brDependentLogs,
+    {brOption["DependentLogRounds"]}];
+  None];
+
+brDependentLogBudget::usage = "brDependentLogBudget[] is the CPU time for all dependent-logarithm retries of one call: brOption[\"DependentLogTime\"] seconds when the method is pinned, 3/10 of that in the Automatic cascade.";
+brDependentLogBudget[] := If[TrueQ[Integrate`InsideQ[]] && !TrueQ[Integrate`PinnedMethodQ[]], 3/10, 1] brOption["DependentLogTime"];
+
+brDependentLogLeft::usage = "brDependentLogLeft is the CPU time left for the dependent-logarithm retries of the current outermost BronsteinIntegrate (brDependentLogBudget[] seconds in all), None outside one.";
+brDependentLogLeft = None;
+brDependentLogTimed::usage = "brDependentLogTimed[f, x, deps] is brDependentLogRetry[f, x, deps] within the time left (brDependentLogLeft), which it reduces; None when that is used up.";
+brDependentLogTimed[f_, x_Symbol, deps_List] := Module[{left = If[brDependentLogLeft === None, brDependentLogBudget[], brDependentLogLeft], t0 = TimeUsed[], F},
+  If[left < 1/10, Return[None, Module]];
+  F = Quiet[Internal`CPUTimeConstrained[brDependentLogRetry[f, x, deps], left, None]];
+  If[brDependentLogLeft =!= None, brDependentLogLeft = left - (TimeUsed[] - t0)];
+  F];
+
+brRadicalBase::usage = "brRadicalBase[f, x] is {g, u, n, l}: the integrand g(u) = f dx/du for l = u^n, when the radicals of f whose base is rational in x are all powers of ONE linear polynomial l of x (rational coefficients) and f is not algebraic; None otherwise. u = l^(1/n) generates the same field (Q(x)(Sqrt[x]) = Q(u)), so g is elementary iff f is, and the levels above it stand on a rational function field instead of an algebraic one. Log[l] = n Log[u] holds on the principal branch, since Arg[u] is in (-Pi/n, Pi/n].";
+brRadicalBase[f_, x_Symbol] := Module[{rads, l, n, a, b, g, u = brRadicalVar},
+  rads = DeleteDuplicates[Cases[f, Power[c_, r_Rational] /; !FreeQ[c, x] && brRationalInQ[c, x] :> {c, Denominator[r]}, {0, Infinity}]];
+  If[rads === {} || Length[Union[rads[[All, 1]]]] =!= 1, Return[None, Module]];
+  l = rads[[1, 1]]; n = LCM @@ rads[[All, 2]];
+  If[!PolynomialQ[l, x] || Exponent[l, x] =!= 1, Return[None, Module]];
+  {b, a} = CoefficientList[l, x];
+  If[!rationalNumberQ[a] || !rationalNumberQ[b], Return[None, Module]];
+  g = (f //. {Power[l, r_Rational] :> u^(n r), Log[l] -> n Log[u]}) /. x -> (u^n - b)/a;
+  If[brRationalInQ[g, u], None, {n/a u^(n - 1) g, u, n, l}]];
+brRadicalVar::usage = "brRadicalVar is the variable u of brRadicalBase (one fixed symbol).";
+
+brRationalInQ::usage = "brRationalInQ[e, x] is True when x occurs in e only through sums, products and integer powers.";
+brRationalInQ[e_, x_Symbol] := FreeQ[e, x] || e === x ||
+  (MemberQ[{Plus, Times}, Head[e]] && AllTrue[List @@ e, brRationalInQ[#, x] &]) ||
+  (Head[e] === Power && IntegerQ[e[[2]]] && brRationalInQ[e[[1]], x]);
+
+brRadicalBaseRoute::usage = "brRadicalBaseRoute[f, x] is brGeneralRoute of the integrand in u = l^(1/n) (brRadicalBase), with u put back and the antiderivative verified for f; its certificate is one for f. None when the substitution does not apply or does not decide.";
+brRadicalBaseRoute[f_, x_Symbol] := Module[{s = brRadicalBase[f, x], F, u, n, l},
+  If[s === None, Return[None, Module]];
+  {u, n, l} = Rest[s];
+  brVerbose[1, "general engine: radical of a linear base, l = u^n", "l" -> l, "n" -> n];
+  F = brGeneralRoute[First[s], u];
+  If[F === None || ListQ[F], Return[F, Module]];
+  F = F /. Log[u] -> Log[l]/n /. u -> l^(1/n);
+  If[TrueQ[antiderivativeQ[f, F, x]], brGPresent[f, F, x], None]];
+
 brGeneralRoute::usage = "brGeneralRoute[f, x] is the verified antiderivative of f by the general engine, {\"not elementary\", reason} for a certificate, or None when it does not decide. Constants are elements of the tower's field here, so the constant-field settings of the single-radical routes are switched off. Transcendental constants are hidden behind symbols in a second run (brHideConstants).";
-brGeneralRoute[f_, x_Symbol] := Module[{F, h},
+brGeneralRoute[f_, x_Symbol] := Block[{brDependentLogs = {}}, Module[{F, h, deps},
   If[!brGeneralQ[], Return[None, Module]];
+  F = brRadicalBaseRoute[f, x]; If[F =!= None, Return[F, Module]];
   F = brGeneralTry[f, x, {}, True];
+  deps = brDependentLogs;
   If[MatchQ[F, tragerFail["Unimplemented", _, a_Association /; MemberQ[{"DField:constants", "DField:log-offset", "DField:exp-offset"}, a["site"]]]] ||
      (brFailQ[F] && First[brFailTag[F]] =!= "NonElementary" && !FreeQ[f /. Power[E, _] -> 0, E]),
     h = Block[{tragerParams = tragerParamsOf[f, x]}, brHideConstants[f, x]];
     If[h[[2]] =!= {}, F = brGeneralTry[h[[1]], x, h[[2]], h[[3]]]]];
-  If[brFailQ[F], Return[None, Module]];
   If[ListQ[F], Return[F, Module]];
+  (* dependent logarithms: once more with their locally constant differences explicit *)
+  If[deps =!= {} && (brFailQ[F] || !TrueQ[antiderivativeQ[f, F, x]]),
+    F = brDependentLogTimed[f, x, deps]; Return[If[F === None, None, brGPresent[f, F, x]], Module]];
+  If[brFailQ[F], Return[None, Module]];
   If[!TrueQ[antiderivativeQ[f, F, x]],
     brVerbose[1, "general engine: the antiderivative is not confirmed on the surface", "F" -> F]; Return[None, Module]];
-  brGPresent[f, F, x]];
+  brGPresent[f, F, x]]];
 
-brGPresent::usage = "brGPresent[f, F, x] is the real-form presentation of the verified antiderivative F of the general engine (brPresentable, bounded by brOption[\"GeneralPresentationTime\"] seconds), kept when it is no larger than F or removes complex numbers; else F.";
+brGPresent::usage = "brGPresent[f, F, x] is the real-form presentation of the verified antiderivative F of the general engine (brPresentable, bounded by brOption[\"GeneralPresentationTime\"] seconds, 4 times that when the method is pinned), kept when it is no larger than F or removes complex numbers; else F.";
 brOption["GeneralPresentationTime"] = 2;
-brGPresent[f_, F_, x_Symbol] := With[{G = Quiet[Internal`CPUTimeConstrained[brPresentable[f, F, x], Min[brOption["GeneralPresentationTime"], brPresentationTime[]], F]]},
+brGPresent[f_, F_, x_Symbol] := With[{G = Quiet[Internal`CPUTimeConstrained[brPresentable[f, F, x], Min[If[TrueQ[Integrate`PinnedMethodQ[]], 4, 1] brOption["GeneralPresentationTime"], brPresentationTime[]], F]]},
   If[LeafCount[G] <= LeafCount[F] || (!FreeQ[F, _Complex] && FreeQ[G, _Complex]), G, F]];

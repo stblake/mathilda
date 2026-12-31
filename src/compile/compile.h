@@ -386,6 +386,11 @@ size_t compiled_arg_deps(const CompiledProgram* p, int* deps, size_t cap);
 
 void compiled_free(CompiledProgram* p);
 
+/* Does `e` assign the symbol `nm` (interned) anywhere -- Set, the compound
+ * assignments, Increment/Decrement, AppendTo/PrependTo, Unset, on the symbol,
+ * a Part of it or an element of a List target?  (compile.c) */
+bool compile_assigns_symbol(const Expr* e, const char* nm);
+
 /* The number of CompiledFunction calls answered by the interpreter fallback
  * (the program failed or was never built) since startup.  A test reads it
  * before and after a call to prove the compiled path really ran: a fallback is

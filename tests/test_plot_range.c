@@ -140,6 +140,36 @@ void test_rational_functions(void) {
     expect_contains("1/(x - 1) + 1/(x + 3)", -3.2, 1.2);
 }
 
+/* Issue #343: a quotient with a pole and a finite limit collapsed onto the
+ * pole ({2.999995, 3.000023} for x/(x - 3)): the sign change of f'' across
+ * the pole, sampled in its expanded form 6/(-27 + 27 x - 9 x^2 + x^3), was
+ * placed where the cubic is rounding noise (3.000009) and counted as a second
+ * feature, outvoting the zero.  The window must hold the zero and the pole,
+ * with room on both sides. */
+void test_pole_with_finite_limit(void) {
+    static const struct { const char* f; double zero, pole; } c[] = {
+        { "x/(x - 3)", 0, 3 }, { "(x + 1)/(x - 3)", -1, 3 }, { "1 + 4/(x - 3)", -1, 3 },
+        { "(x + 1)/(x - 2)", -1, 2 }, { "(x - 1)/(x + 2)", 1, -2 }, { "(3 x - 1)/(x + 4)", 1.0 / 3, -4 },
+        { "(x + 1)/(x - 1/2)", -1, 0.5 }, { "(2 x + 1)/(x - 4)", -0.5, 4 },
+        /* fine before, and must stay fine */
+        { "(x + 1)/(x - 1)", -1, 1 }, { "x/(x - 1)", 0, 1 }, { "x/(x + 1)", 0, -1 },
+        { "x/(x - 10)", 0, 10 },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        double a = fmin(c[i].zero, c[i].pole), b = fmax(c[i].zero, c[i].pole), lo, hi;
+        est1(c[i].f, &lo, &hi);
+        if (!(lo < a - 0.2 * (b - a) && hi > b + 0.2 * (b - a)))
+            fail("the zero and the pole, with room, should be in the window", c[i].f, lo, hi);
+        if (!(hi - lo < 12 * (b - a) + 10)) fail("window too wide", c[i].f, lo, hi);
+    }
+    /* no zero: the pole at -5 Log[2] with room for both branches */
+    expect_contains("10/(1 - E^(-x/5)/2)", -8, 2);
+    expect_contains("1/(x - 3)", -1, 7);
+    expect_contains("x^2/(x^2 - 4)", -3, 3);
+    expect_contains("(x^2 - 1)/(x^2 - 9)", -4, 4);
+    expect_contains("(x^2 + 1)/(x - 3)", -0.5, 6.5);
+}
+
 void test_periodic(void) {
     double tp = 2 * M_PI;
     expect_window("Sin[x]", -tp, tp, 1e-12);
@@ -769,12 +799,184 @@ void test_routine_horizontal_asymptotes_and_period(void) {
     assert_eval_eq("Length[" PR "Period[{Sin[x], x}, x]]", "2", 0);
 }
 
+/* Plot`EstimatePlotRange`AsymptoticBehavior (plotrange_asymptotic.c):
+ * prAB[f, side] is the side's {Kind, Leading, Asymptote, Oscillates}. */
+#define PAB "Plot`EstimatePlotRange`AsymptoticBehavior"
+
+static void ab_side(const char* f, const char* side, const char* expect) {
+    char in[768];
+    snprintf(in, sizeof in, "Values[" PAB "[%s, x][\"%s\"]] === %s", f, side, expect);
+    assert_eval_eq(in, "True", 0);
+}
+
+void test_routine_asymptotic_behavior(void) {
+    /* an oblique asymptote; the 1/x part is not the leading term */
+    ab_side("x + 1/x", "Infinity", "{\"Linear\", x, x, False}");
+    ab_side("x + 1/x", "-Infinity", "{\"Linear\", x, x, False}");
+    ab_side("(x^2 + 1)/(x - 1)", "Infinity", "{\"Linear\", x, 1. + x, False}");
+    ab_side("(x^2 + 1)/(x - 1)", "-Infinity", "{\"Linear\", x, 1. + x, False}");
+    /* a finite limit, exact as the leading term, real as the asymptote */
+    ab_side("(2 x^2 + 1)/x^2", "Infinity", "{\"Constant\", 2, 2., False}");
+    ab_side("ArcTan[x]", "Infinity", "{\"Constant\", Pi/2, N[Pi/2], False}");
+    ab_side("ArcTan[x]", "-Infinity", "{\"Constant\", -Pi/2, -N[Pi/2], False}");
+    /* polynomial growth: the leading power */
+    ab_side("x^3 - x", "Infinity", "{\"Polynomial\", x^3, None, False}");
+    ab_side("x^3 - x", "-Infinity", "{\"Polynomial\", x^3, None, False}");
+    ab_side("Sqrt[x]", "Infinity", "{\"Polynomial\", Sqrt[x], None, False}");
+    /* exponential: the dominant summand */
+    ab_side("E^x", "Infinity", "{\"Exponential\", E^x, None, False}");
+    ab_side("E^x", "-Infinity", "{\"Constant\", 0, 0., False}");
+    ab_side("E^x + x", "Infinity", "{\"Exponential\", E^x, None, False}");
+    ab_side("E^x + x", "-Infinity", "{\"Linear\", x, x, False}");
+    /* logarithmic, and a domain that ends before -Infinity */
+    ab_side("Log[x]", "Infinity", "{\"Logarithmic\", Log[x], None, False}");
+    ab_side("Log[x]", "-Infinity", "{\"Undefined\", Missing[\"Unknown\"], None, Missing[\"NotApplicable\"]}");
+    ab_side("Sqrt[1 - x^2]", "Infinity", "{\"Undefined\", Missing[\"Unknown\"], None, Missing[\"NotApplicable\"]}");
+    ab_side("Sqrt[1 - x^2]", "-Infinity", "{\"Undefined\", Missing[\"Unknown\"], None, Missing[\"NotApplicable\"]}");
+    /* oscillation: bounded, decaying to a limit, growing */
+    ab_side("Sin[x]", "Infinity", "{\"Oscillatory\", Missing[\"Unknown\"], None, True}");
+    ab_side("Sin[x]", "-Infinity", "{\"Oscillatory\", Missing[\"Unknown\"], None, True}");
+    /* (a damped or growing oscillation adds its envelope; a growing one's
+     * leading term is the envelope) */
+    ab_side("Sin[x]/x", "Infinity", "{\"Constant\", 0, 0., True, 1/x}");
+    ab_side("Sin[x]/x", "-Infinity", "{\"Constant\", 0, 0., True, 1/x}");
+    ab_side("x Sin[x]", "Infinity", "{\"OscillatoryUnbounded\", x, None, True, x}");
+    ab_side("E^-x Sin[x]", "-Infinity", "{\"OscillatoryUnbounded\", E^-x, None, True, E^-x}");
+    ab_side("E^(-x/10) Sin[x]", "-Infinity", "{\"OscillatoryUnbounded\", E^(-x/10), None, True, E^(-x/10)}");
+    ab_side("E^(-x/10) Sin[x]", "Infinity", "{\"Constant\", 0, 0., True, E^(-x/10)}");
+    ab_side("x + Sin[x]", "Infinity", "{\"Linear\", x, None, True}");
+    /* the numeric route: a held conditional definition is never sent to Limit */
+    assert_eval_eq("abG[x_ /; x > 0] := x + 1/x; abG[x_] := x - 1/x; Null", "Null", 0);
+    expect_true("With[{r = " PAB "[abG[x], x]}, {r[\"Infinity\", \"Kind\"], r[\"-Infinity\", \"Kind\"]}] === "
+                "{\"Linear\", \"Linear\"}");
+    assert_eval_eq("Abs[Coefficient[" PAB "[abG[x], x][\"Infinity\", \"Asymptote\"], x] - 1] < 10^-6", "True", 0);
+    /* forms: [f] uses the free variable, a list gives a list */
+    assert_eval_eq(PAB "[x + 1/x] === " PAB "[x + 1/x, x]", "True", 0);
+    assert_eval_eq("Length[" PAB "[{Sin[x], x}, x]]", "2", 0);
+    expect_true("Keys[" PAB "[x^2, x][\"Infinity\"]] === {\"Kind\", \"Leading\", \"Asymptote\", \"Oscillates\"}");
+    /* HorizontalAsymptotes reads the same answer */
+    assert_eval_eq("With[{f = {ArcTan[x], (2 x^2 + 1)/x^2, Sin[x]/x, E^x}}, "
+                   "Table[Plot`EstimatePlotRange`HorizontalAsymptotes[g, x][[2]] === "
+                   "If[" PAB "[g, x][\"Infinity\", \"Kind\"] == \"Constant\", "
+                   PAB "[g, x][\"Infinity\", \"Asymptote\"], Missing[\"Unbounded\"]], {g, f}]]",
+                   "{True, True, True, True}", 0);
+    expect_true("Plot`EstimatePlotRange`HorizontalAsymptotes[x Sin[x], x] === "
+                "{Missing[\"Oscillating\"], Missing[\"Oscillating\"]}");
+    assert_eval_leak_free(PAB "[(x^2 + 1)/(x - 1), x]");
+    assert_eval_leak_free(PAB "[E^x + x, x]");
+    assert_eval_leak_free(PAB "[x Sin[x], x]");
+}
+
+/* Plot`EstimatePlotRange`DampedOscillation and the damped-oscillation
+ * window rule (plotrange_asymptotic.c, design §16). */
+#define PDO "Plot`EstimatePlotRange`DampedOscillation"
+
+/* pdo[f, side] = {PseudoPeriod, Envelope, Kind, Rate, Direction} with the
+ * reals compared to 1e-6. */
+static void do_side(const char* f, const char* side, const char* expect) {
+    char in[1024];
+    snprintf(in, sizeof in,
+             "With[{d = " PDO "[%s, x][\"%s\"], e = %s}, AssociationQ[d] && "
+             "Abs[d[\"PseudoPeriod\"] - e[[1]]] < 10^-6 && d[\"Envelope\"] === e[[2]] && "
+             "d[\"Kind\"] === e[[3]] && Abs[d[\"Rate\"] - e[[4]]] < 10^-6 && d[\"Direction\"] === e[[5]]]",
+             f, side, expect);
+    assert_eval_eq(in, "True", 0);
+}
+
+void test_routine_damped_oscillation(void) {
+    do_side("E^(-x/10) Sin[x]", "Infinity", "{2 Pi, E^(-x/10), \"Exponential\", 1/10, \"Decay\"}");
+    do_side("E^(-x/10) Sin[x]", "-Infinity", "{2 Pi, E^(-x/10), \"Exponential\", 1/10, \"Growth\"}");
+    do_side("E^(-x) Cos[5 x]", "Infinity", "{2 Pi/5, E^(-x), \"Exponential\", 1, \"Decay\"}");
+    do_side("E^(-x) Cos[5 x]", "-Infinity", "{2 Pi/5, E^(-x), \"Exponential\", 1, \"Growth\"}");
+    do_side("E^(-x^2) Cos[10 x]", "Infinity", "{Pi/5, E^(-x^2), \"Gaussian\", 1, \"Decay\"}");
+    do_side("E^(-x^2) Cos[10 x]", "-Infinity", "{Pi/5, E^(-x^2), \"Gaussian\", 1, \"Decay\"}");
+    do_side("E^(x/5) Sin[3 x]", "Infinity", "{2 Pi/3, E^(x/5), \"Exponential\", 1/5, \"Growth\"}");
+    do_side("E^(x/5) Sin[3 x]", "-Infinity", "{2 Pi/3, E^(x/5), \"Exponential\", 1/5, \"Decay\"}");
+    do_side("Sin[x]/x", "Infinity", "{2 Pi, 1/x, \"Algebraic\", 1, \"Decay\"}");
+    do_side("E^(-Abs[x]) Sin[2 x]", "-Infinity", "{Pi, E^(-Abs[x]), \"Exponential\", 1, \"Decay\"}");
+    do_side("E^(-x) (Sin[x] + Sin[2 x])", "Infinity", "{2 Pi, E^(-x), \"Exponential\", 1, \"Decay\"}");
+    do_side("E^(-x/3) Cos[2 x] + 1", "Infinity", "{Pi, E^(-x/3), \"Exponential\", 1/3, \"Decay\"}");
+    /* not an oscillation, not damped, not periodic */
+    expect_true(PDO "[E^(-x), x] === <|\"-Infinity\" -> None, \"Infinity\" -> None|>");
+    expect_true(PDO "[Sin[x], x] === <|\"-Infinity\" -> None, \"Infinity\" -> None|>");
+    expect_true(PDO "[Sin[x^2], x] === <|\"-Infinity\" -> None, \"Infinity\" -> None|>");
+    /* the numeric route: a sum of two damped waves, the slower decay wins */
+    expect_true("With[{d = " PDO "[Exp[-x/10] Sin[x] + 0.1 E^(-x) Cos[x], x][\"Infinity\"]}, "
+                "d[\"Envelope\"] === Missing[\"Unknown\"] && d[\"Kind\"] === \"Exponential\" && "
+                "Abs[d[\"Rate\"] - 0.1] < 10^-3 && Abs[d[\"PseudoPeriod\"] - 2 Pi] < 10^-3]");
+    /* forms */
+    assert_eval_eq("Length[" PDO "[{Sin[x]/x, E^-x Sin[x]}, x]]", "2", 0);
+    assert_eval_eq(PDO "[Sin[x]/x] === " PDO "[Sin[x]/x, x]", "True", 0);
+    /* Gaussian damping: an infinite family spaced by half the pseudo-period,
+     * not a list running into the underflow */
+    expect_true("With[{e = Plot`EstimatePlotRange`Extrema[E^(-x^2) Cos[10 x], x]}, "
+                "AssociationQ[e] && e[\"Infinite\"] && Abs[e[\"Period\"] - Pi/10] < 10^-9 && "
+                "Max[Abs[e[\"Points\"]]] < 1]");
+    /* the window rule */
+    expect_window("E^(-x/10) Sin[x]", -6, 30, 1.01);
+    expect_window("E^(-x) Cos[5 x]", -0.6, 3, 0.11);
+    expect_window("E^(-x^2) Cos[10 x]", -1.8, 1.8, 0.11);
+    expect_window("E^(x/5) Sin[3 x]", -15, 3, 0.6);
+    expect_window("E^(-Abs[x]) Sin[2 x]", -3, 3, 0.6);
+    expect_window("Sin[x]/x", -6.5, 6.5, 0.01);              /* algebraic: kept */
+    expect_window("E^(-x)", -10, 10, 0.01);                  /* no oscillation */
+    assert_eval_leak_free(PDO "[E^(-x/10) Sin[x], x]");
+    assert_eval_leak_free(PDO "[Exp[-x/10] Sin[x] + 0.1 E^(-x) Cos[x], x]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[E^(-x^2) Cos[10 x], x]");
+}
+
+/* The windows that read the asymptotic behaviour: an oblique asymptote in
+ * Plot, a parametric branch along its asymptote, the exact asymptotes of an
+ * explicit graph in ContourPlot. */
+void test_asymptote_windows(void) {
+    define_near();
+    /* Plot: the branches of Sqrt[x^2 - 4] shown until within 5% of y = +-x
+     * (the window from the domain ends alone was {-4, 4}) */
+    expect_true("prNear[Plot`EstimatePlotRange[Sqrt[x^2 - 4], x], {-6.5, 6.5}]");
+    /* a rational function whose window already shows its oblique asymptote is unchanged */
+    expect_true("prNear[Plot`EstimatePlotRange[(x^2 + 1)/(x - 1), x], {-2, 4}]");
+    /* ParametricPlot: {1/t, t} is the curve x y == 1, given the same reach as ContourPlot */
+    expect_true("prNear[ParametricPlot`EstimatePlotRange[{1/t, t}, t], {-4, 4}]");
+    expect_true("prNear[ContourPlot`EstimatePlotRange[x y == 1, x, y], {{-4, 4}, {-4, 4}}]");
+    /* ContourPlot: an asymptote too slow for the scan to settle by 10^8 */
+    expect_true("ContourPlot`EstimatePlotRange`Asymptotes[y == x + 1/Log[x^2 + 2], {x, y}] === {y == 1. x}");
+    expect_true("ContourPlot`EstimatePlotRange`Asymptotes[y == (x^2 + 1)/(x - 1), {x, y}] === {y == 1. + 1. x, x == 1.}");
+    assert_eval_leak_free("ParametricPlot`EstimatePlotRange[{1/t, t}, t]");
+    assert_eval_leak_free("Plot`EstimatePlotRange[Sqrt[x^2 - 4], x]");
+}
+
 void test_routine_intersections(void) {
     define_near();
     expect_true("prNear[" PR "Intersections[{x^2, 100 x}, x], {0, 100}]");
     expect_true("prNear[" PR "Intersections[{x, x + 1}, x], {}]");
     expect_true("prNear[" PR "Intersections[{x^2, 1, 4}], {-2, -1, 1, 2}]");
     expect_true("With[{r = " PR "Intersections[{Sin[x], Cos[x]}, x]}, r[\"Infinite\"] && Abs[r[\"Period\"] - Pi] < 10^-9]");
+    /* issue #344: curves that stay close cancel to rounding noise in f - g
+     * far out; the difference is read exact (Rationalize, Together) and every
+     * crossing confirmed at 40 digits */
+    expect_true("prNear[" PR "Intersections[{2 x, ((x + 0.1)^2 - x^2)/0.1}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{2 x, ((x + 1/10)^2 - x^2)/(1/10)}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{3 x^2, ((x + 0.1)^3 - x^3)/0.1}, x], {-1/30}]");
+    expect_true("prNear[" PR "Intersections[{x, (x^3 + 1)/(x^2 + 1)}, x], {1}]");
+    expect_true("prNear[" PR "Intersections[{x, x^2}, x], {0, 1}]");
+}
+
+/* Issue #344: the window of curves that stay close is not set by rounding
+ * noise in their difference (it was 10^8); real crossings still count. */
+void test_close_curves_window(void) {
+    static const char* const c[] = {
+        "{2 x, ((x + 0.1)^2 - x^2)/0.1}", "{2 x, ((x + 1/10)^2 - x^2)/(1/10)}",
+        "{3 x^2, ((x + 0.1)^3 - x^3)/0.1}", "{3 x^2 - 1, (((x + 0.1)^3 - (x + 0.1)) - (x^3 - x))/0.1}",
+        "{x, (x^3 + 1)/(x^2 + 1)}", "{2 x, (2 x^7 + 5 x^2 + 4 x + 1)/(x^6 + 6 x^2 + 1)}",
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        double lo, hi;
+        est1(c[i], &lo, &hi);
+        if (!(lo >= -100 && hi <= 100)) fail("window set by rounding noise", c[i], lo, hi);
+    }
+    expect_contains("{x, (x^3 + 1)/(x^2 + 1)}", 0.5, 1.5);   /* the crossing at 1 */
+    expect_contains("{Sin[x], Cos[x]}", -6, 6);
+    expect_contains("{x, x^2}", -0.5, 1.5);
 }
 
 void test_routine_curvature_regions(void) {
@@ -911,6 +1113,28 @@ void test_contour_implicit_curves(void) {
     assert_eval_leak_free(PRC "[{x^2 + y^2 == 4, y == x^2}, x, y]");
 }
 
+/* ContourPlot does not draw a sign change across a pole as a curve
+ * (contourplot.c: contour_pole_edges). */
+static const char* CP_NEAR0 =
+    "cpNear0[g_] := Count[Cases[g, Line[{{x1_, _}, {x2_, _}}] :> {x1, x2}, Infinity], "
+    "{a_, b_} /; Abs[a] < 0.2 && Abs[b] < 0.2]; Null";
+
+void test_contour_pole_crossings(void) {
+    assert_eval_eq(CP_NEAR0, "Null", 0);
+    assert_eval_eq("cpNear0[ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}]]", "0", 0);
+    assert_eval_eq("cpNear0[ContourPlot[{y == x + 1/x, y == 5}, {x, -4, 4}, {y, -4, 4}]]", "0", 0);
+    /* Tan's poles: the three branches only (each crossing x = +-Pi/2 used to draw a line) */
+    expect_true("Max[Cases[ContourPlot[y == Tan[x], {x, -3, 3}, {y, -3, 3}], "
+                "Line[{{x1_, _}, {x2_, _}}] /; Abs[Abs[x1] - Pi/2] < 0.05 && Abs[Abs[x2] - Pi/2] < 0.05 :> 1, "
+                "Infinity], 0] == 0");
+    /* a genuine curve keeps every segment; the branches beside the pole are drawn */
+    expect_true("Length[Cases[ContourPlot[x^2 + y^2 == 1, {x, -2, 2}, {y, -2, 2}], Line[_], Infinity]] > 100");
+    expect_true("Count[Cases[ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}], Line[{{x1_, y1_}, _}] :> y1, "
+                "Infinity], v_ /; v > 3.5] > 0");
+    assert_eval_leak_free("ContourPlot[y == x + 1/x, {x, -4, 4}, {y, -4, 4}]");
+    assert_eval_leak_free("ContourPlot[1/x + y, {x, -3, 3}, {y, -3, 3}]");
+}
+
 void test_routine_contour(void) {
     define_near();
     expect_true("prNear[" PRC "`SingularPoints[(x^2 + y^2)^2 == 2 (x^2 - y^2), {x, y}], {{0, 0}}]");
@@ -986,7 +1210,15 @@ void test_parametric(void) {
     expect_true("" PRP "[{Sqrt[t], t}, t][[1]] == 0");
     /* a region: the 2-D window of each component, unioned */
     expect_true(PRP "[{r Cos[t], r Sin[t]}, r, t] === " PRP "[{r Cos[t], r Sin[t]}]");
-    expect_true("prNear[" PRP "[{r Cos[t], r Sin[t]}, r, t][[2]], {-2 Pi, 2 Pi}]");
+    /* each point covered once: one closing period of the angle, and the radius
+     * (whose sign change is the half-turn) restricted to r >= 0 */
+    expect_true("prNear[" PRP "[{r Cos[t], r Sin[t]}, r, t], {{0, 10}, {0, 2 Pi}}]");
+    expect_true("prNear[" PRP "[{r Cos[t], r Sin[t]}, t, r], {{0, 2 Pi}, {0, 10}}]");
+    expect_true("prNear[" PRP "[{r Cos[2 t], r Sin[2 t]}, r, t], {{0, 10}, {0, Pi}}]");
+    expect_true("prNear[" PRP "[{(2 + Cos[v]) Cos[u], (2 + Cos[v]) Sin[u]}, u, v], {{0, 2 Pi}, {0, 2 Pi}}]");
+    /* a parameter whose negation is not the half-turn keeps its range */
+    expect_true("prNear[" PRP "[{(1 + r) Cos[t], (1 + r) Sin[t]}, r, t], {{-11, 9}, {0, 2 Pi}}]");
+    expect_true("prNear[" PRP "[{u, v}, u, v], {{-10, 10}, {-10, 10}}]");
     /* several curves: the hull */
     expect_true("prNear[" PRP "[{{Cos[t], Sin[t]}, {2 Cos[t], Sin[t]}}, t], {0, 2 Pi}]");
     /* the iterator-less forms plot over the estimate */
@@ -998,6 +1230,28 @@ void test_parametric(void) {
     assert_eval_leak_free(PRP "[{t - Sin[t], 1 - Cos[t]}, t]");
     assert_eval_leak_free(PRP "[{Sqrt[t], t}, t]");
     assert_eval_leak_free(PRP "[{r Cos[t], r Sin[t]}, r, t]");
+}
+
+/* ParametricPlot breaks a curve at the poles of its components and trims
+ * their runaway tails from the band it shows, as Plot trims its y-band
+ * (parametricplot.c: plot_pole_exclusions, plot_band_trim). */
+void test_parametric_pole_clipping(void) {
+    define_near();
+    expect_true("With[{r = First[Cases[ParametricPlot[{1/t, t}], (PlotRange -> v_) :> v, Infinity]]}, "
+                "r[[2]] == {-4., 4.} && 2 < r[[1, 2]] < 4 && r[[1, 1]] == -r[[1, 2]]]");
+    /* the pole is a gap: two Lines, not one stroke across the picture */
+    expect_true("Count[ParametricPlot[{1/t, t}, {t, -2, 2}], _Line, Infinity] == 2");
+    /* the y side is the curve's full extent; the x side is clipped */
+    expect_true("With[{r = First[Cases[ParametricPlot[{1/t, t}, {t, -2, 2}], (PlotRange -> v_) :> v, Infinity]]}, "
+                "r[[2]] == {-2., 2.} && 2 < r[[1, 2]] < 10]");
+    /* an explicit PlotRange, or a curve without poles, is left alone */
+    expect_true("Cases[ParametricPlot[{1/t, t}, {t, -2, 2}, PlotRange -> All], (PlotRange -> v_) :> v, Infinity] === {All}");
+    expect_true("Cases[ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 2 Pi}], (PlotRange -> _), Infinity] === {}");
+    /* PolarPlot delegates: the asymptotic directions of Tan are clipped */
+    expect_true("With[{r = First[Cases[PolarPlot[Tan[t], {t, 0, 2 Pi}], (PlotRange -> v_) :> v, Infinity]]}, "
+                "Max[Abs[r[[1]]]] <= 1.01 && Max[Abs[r[[2]]]] < 20]");
+    assert_eval_leak_free("ParametricPlot[{1/t, t}, {t, -2, 2}]");
+    assert_eval_leak_free("PolarPlot[Tan[t], {t, 0, 2 Pi}]");
 }
 
 void test_routine_parametric(void) {
@@ -1034,6 +1288,15 @@ void test_polar(void) {
     /* one asymptotic direction: moved to the ends and cut there */
     expect_true("With[{r = " PRQ "[1/Cos[t], t]}, -Pi/2 < r[[1]] < -1.2 && r[[2]] == -r[[1]]]");
     expect_true("With[{r = " PRQ "[2/(1 - Cos[t]), t]}, 0 < r[[1]] < 1 && 2 Pi - 1 < r[[2]] < 2 Pi]");
+    /* several asymptotic directions per closing angle: the first pole at the
+     * ends, cut there; the others inside, broken and clipped by the plotter */
+    expect_true("With[{r = " PRQ "[Tan[t], t]}, r[[1]] > -3 Pi/2 && r[[2]] < Pi/2 && "
+                "Abs[r[[2]] - r[[1]] - 2 Pi] < 0.5 && Abs[Tan[r[[1]]]] < 6 && Abs[Tan[r[[2]]]] < 6]");
+    expect_true("With[{r = " PRQ "[1/(1 + 2 Cos[t]), t]}, Abs[r[[2]] - r[[1]] - 2 Pi] < 1 && "
+                "Abs[1/(1 + 2 Cos[r[[1]]])] < 10 && Abs[1/(1 + 2 Cos[r[[2]]])] < 10]");
+    expect_true("With[{r = " PRQ "[1/Sin[2 t], t]}, 0 < r[[1]] < 0.2 && 2 Pi - 0.2 < r[[2]] < 2 Pi]");
+    expect_true("With[{b = First[Cases[PolarPlot[Tan[t]], (PlotRange -> v_) :> v, Infinity]]}, "
+                "Max[Abs[b[[1]]]] <= 1.01 && Max[Abs[b[[2]]]] < 10]");
     /* not periodic: three turns from the lone feature */
     expect_true("prNear[" PRQ "[t, t], {0, 6 Pi}]");
     /* never closing: two turns of the slowest wave */
@@ -1046,6 +1309,7 @@ void test_polar(void) {
     assert_eval_eq("Quiet[PolarPlot[a + b]]", "PolarPlot[a + b]", 0);
     assert_eval_leak_free(PRQ "[1/Cos[t], t]");
     assert_eval_leak_free(PRQ "[Cos[5 t/3], t]");
+    assert_eval_leak_free(PRQ "[Tan[t], t]");
 }
 
 void test_routine_polar(void) {
@@ -1062,6 +1326,36 @@ void test_routine_polar(void) {
     assert_eval_leak_free(PRQ "`OriginPassages[Cos[3 t], t]");
 }
 
+/* Issue #345: an expression that applies an InterpolatingFunction to the
+ * variable (an NDSolve solution, an Interpolation) is shown on its domain,
+ * read from the object; an affine argument maps it back, several domains
+ * intersect (their hull when disjoint), a non-affine argument is skipped. */
+void test_interpolating_domain(void) {
+    define_near();
+    assert_eval_eq("prS1 = NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 10}]; "
+                   "prS2 = NDSolve[{y'[x] == y[x] (1 - y[x]), y[0] == 1/10}, y, {x, 0, 10}]; "
+                   "prS3 = NDSolve[{y''[x] == -y[x], y[0] == 1, y'[0] == 0}, y, {x, 0, 12}]; "
+                   "prS4 = NDSolve[{x'[t] == y[t], y'[t] == -x[t], x[0] == 1, y[0] == 0}, {x, y}, {t, 0, 7}]; "
+                   "prF2 = Interpolation[Flatten[Table[{{i, j}, i + j^2}, {i, 0, 4}, {j, -1, 3}], 1]]; Null",
+                   "Null", 0);
+    expect_true("prNear[Plot`EstimatePlotRange[y[x] /. prS1[[1]], x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[x] /. prS2[[1]], x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[x] /. prS3[[1]], x], {0, 12}]");
+    expect_true("prNear[Plot`EstimatePlotRange[Interpolation[Table[{k, k^2}, {k, 2, 10}]][x], x], {2, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[(y[x]^2 + 1) /. prS1[[1]], x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y'[x] /. prS3[[1]], x], {0, 12}]");
+    expect_true("prNear[Plot`EstimatePlotRange[{y[x] /. prS1[[1]], y[x] /. prS3[[1]]}, x], {0, 10}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[2 x] /. prS1[[1]], x], {0, 5}]");
+    expect_true("prNear[Plot`EstimatePlotRange[y[x - 3] /. prS3[[1]], x], {3, 15}]");
+    expect_true("prNear[Plot`EstimatePlotRange[(y[x] /. prS1[[1]]) + (y[x - 20] /. prS1[[1]]), x], {0, 30}]");
+    expect_true("prNear[ParametricPlot`EstimatePlotRange[{x[t], y[t]} /. prS4[[1]], t], {0, 7}]");
+    expect_true("prNear[Plot3D`EstimatePlotRange[prF2[x, y], x, y], {{0, 4}, {-1, 3}}]");
+    expect_true("prNear[ContourPlot`EstimatePlotRange[prF2[x, y], x, y], {{0, 4}, {-1, 3}}]");
+    /* y[x^2]: not affine, the usual estimate (sane, not the domain) */
+    double lo, hi;
+    est1("y[x^2] /. prS1[[1]]", &lo, &hi);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -1069,6 +1363,7 @@ int main(void) {
 
     TEST(test_polynomials);
     TEST(test_rational_functions);
+    TEST(test_pole_with_finite_limit);
     TEST(test_periodic);
     TEST(test_cusps);
     TEST(test_exponentials);
@@ -1108,18 +1403,25 @@ int main(void) {
     TEST(test_routine_holes);
     TEST(test_routine_several_kinds);
     TEST(test_routine_horizontal_asymptotes_and_period);
+    TEST(test_routine_asymptotic_behavior);
+    TEST(test_routine_damped_oscillation);
+    TEST(test_asymptote_windows);
     TEST(test_routine_intersections);
+    TEST(test_close_curves_window);
     TEST(test_routine_curvature_regions);
     TEST(test_routine_2d);
     TEST(test_routine_estimator_composition);
     TEST(test_contour_function_form);
     TEST(test_contour_implicit_curves);
     TEST(test_routine_contour);
+    TEST(test_contour_pole_crossings);
     TEST(test_region);
     TEST(test_parametric);
+    TEST(test_parametric_pole_clipping);
     TEST(test_routine_parametric);
     TEST(test_polar);
     TEST(test_routine_polar);
+    TEST(test_interpolating_domain);
 
     printf("All plot range tests passed!\n");
     symtab_clear();

@@ -413,6 +413,71 @@ static void pc_asymptotes(PrScope* s, PcCurve* c) {
     }
 }
 
+/* Add (or make exact) the asymptote with outward direction (ux, uy) and
+ * offset delta = ux y - uy x on the line, found from the asymptotic
+ * behaviour of an explicit graph. */
+static void pc_merge_asym(PcCurve* c, double ux, double uy, double delta, double theta) {
+    PcAsym A;
+    A.ux = ux;
+    A.uy = uy;
+    A.delta = pc_snap(delta);
+    A.theta = theta;
+    A.vertical = fabs(ux) < 1e-6 * fabs(uy);
+    if (A.vertical) { A.m = 0; A.c = pc_snap(-A.delta / A.uy); }
+    else { A.m = pc_snap(A.uy / A.ux); A.c = pc_snap(A.delta / A.ux); }
+    for (int i = 0; i < c->nasym; i++) {
+        PcAsym* B = &c->asym[i];
+        if (B->ux * ux + B->uy * uy > 1 - 1e-6 && fabs(B->delta - A.delta) <= 1e-3 * (1 + fabs(A.delta))) {
+            A.theta = B->theta;          /* the scan's branch angle is measured */
+            *B = A;
+            return;
+        }
+    }
+    if (c->nasym < PC_MAX_ASYM) c->asym[c->nasym++] = A;
+}
+
+/* A curve that is the graph of a function -- h linear in y with a
+ * coefficient free of y (y == f(x), x y == 1), or likewise in x -- has its
+ * horizontal and oblique asymptotes given exactly by the asymptotic
+ * behaviour of that function (Plot`EstimatePlotRange`AsymptoticBehavior):
+ * each one found by the scan is replaced by it, and one the scan missed (a
+ * slow approach that had not settled by 10^8) is added. */
+static void pc_explicit_asymptotes(PrScope* s, PcCurve* c) {
+    for (int a = 0; a < 2 && !pr_expired(s); a++) {
+        Expr* v = s->vars[1 - a];          /* solved for: y (a = 0), x (a = 1) */
+        Expr* u = s->vars[a];              /* the graph's variable */
+        Expr* hv = a == 0 ? c->hy : c->hx;
+        if (!hv || mentions(hv, v) || pc_zero_everywhere(s, a == 0 ? &c->fy : &c->fx)) continue;
+        Expr* fe = pr_guarded(s, mk1(SYM_Together, mk2(SYM_Plus, expr_copy(v),
+            mk2(SYM_Times, expr_new_integer(-1), mk2(SYM_Times, expr_copy(c->h),
+                                                     mk2(SYM_Power, expr_copy(hv), expr_new_integer(-1)))))),
+            0.05);
+        if (!fe || mentions(fe, v) || !mentions(fe, u)) { expr_free(fe); continue; }
+        PrScope s1;
+        pr_scope_open(&s1, &u, 1, 0);
+        s1.deadline = s->deadline;
+        PrFn ff;
+        prfn_init(&ff, &s1, fe);
+        for (int side = -1; side <= 1; side += 2) {
+            PrAsym A;
+            pr_asymptotic(&s1, fe, &ff, side, &A);
+            if (A.has_line && (A.kind == PA_CONSTANT || A.kind == PA_LINEAR)) {
+                /* v == p u + q along u -> side Infinity */
+                double p = A.a, q = A.b, nrm = hypot(1.0, p);
+                double du = side / nrm, dv = side * p / nrm;          /* outward, in (u, v) */
+                double ux = a == 0 ? du : dv, uy = a == 0 ? dv : du;
+                double X = side * 100 / nrm, Y = p * X + q;           /* the line near radius 100 */
+                double px = a == 0 ? X : Y, py = a == 0 ? Y : X;
+                pc_merge_asym(c, ux, uy, ux * py - uy * px, atan2(py, px));
+            }
+            pr_asym_free(&A);
+        }
+        prfn_free(&ff);
+        pr_scope_close(&s1);
+        expr_free(fe);
+    }
+}
+
 /* Open a curve h == 0 (h owned) and find its features. */
 static void pc_curve_open(PrScope* s, Expr* h, PcCurve* c, bool asymptotes) {
     memset(c, 0, sizeof *c);
@@ -485,7 +550,10 @@ static void pc_curve_open(PrScope* s, Expr* h, PcCurve* c, bool asymptotes) {
     pc_grid(s, c);
     if (c->pts.n) c->any = true;
     if (pr_debug()) fprintf(stderr, "[plotrange] curve: %zu points, unbounded %d, family %d\n", c->pts.n, c->unbounded, c->family);
-    if (asymptotes && c->unbounded) pc_asymptotes(s, c);
+    if (asymptotes && c->unbounded) {
+        pc_asymptotes(s, c);
+        pc_explicit_asymptotes(s, c);
+    }
 }
 
 static void pc_curve_close(PcCurve* c) {
@@ -1161,6 +1229,25 @@ static void pp_features(PrScope* s, PpCurve* c, DVec* feat, bool* unb, double* w
     }
 }
 
+/* A branch that leaves along an asymptote as t -> +-Infinity ({1/t, t}:
+ * the line x == 0) is shown until the curve has come within 5% of the
+ * picture's extent of the line, as ContourPlot shows the branches of
+ * x y == 1 (pr_curve_asymptote: each component's AsymptoticBehavior). */
+static void pp_asym_widen(PrScope* s, PpCurve* c, double* lo, double* hi) {
+    if (c->n < 2) return;
+    double w[2] = { *lo, *hi }, W = *hi - *lo;
+    for (int side = -1; side <= 1; side += 2) {
+        double line[3], l2 = *lo, h2 = *hi;
+        if (!pr_curve_asymptote(s, c->c[0], c->c[1], side, line)) continue;
+        pr_extend_curve_to_line(s, &c->f[0], &c->f[1], side, line, 4 * W, &l2, &h2);
+        if (pr_debug()) fprintf(stderr, "[plotrange] curve asymptote %g x + %g y == %g toward %d: {%g, %g}\n",
+                                line[0], line[1], line[2], side, l2, h2);
+        if (side < 0) w[0] = l2; else w[1] = h2;
+    }
+    *lo = w[0];
+    *hi = w[1];
+}
+
 /* The t-window of one curve g = {x(t), y(t)} (an evaluated List). */
 static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
     PpCurve c;
@@ -1198,7 +1285,9 @@ static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
     } else if (hull.bounded) {
         /* the scale beyond the features, read off the distance from the origin */
         pr_widen_1d(s, &c.fd, &hull, lo, hi);
-    } else {
+    }
+    if (!ok || hull.bounded) pp_asym_widen(s, &c, lo, hi);
+    else {
         /* infinitely many: toward a finite limit of the distance (a spiral
          * converging to the origin), far enough to see it settle */
         double W = *hi - *lo, L;
@@ -1225,7 +1314,9 @@ void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi
     PrScope s;
     pr_scope_open(&s, &tv, 1, PR_BUDGET_1D);
     Expr* g = pr_eval_body(&s, body);
-    if (pp_is_curve(g)) {
+    if (pr_interp_window(&s, g, 0, lo, hi)) {
+        /* an interpolated curve (an NDSolve solution) on its t-domain */
+    } else if (pp_is_curve(g)) {
         pp_window(&s, g, lo, hi);
     } else if (head_name(g) == SYM_List && g->data.function.arg_count > 0) {
         /* several curves: the hull of their windows */
@@ -1251,8 +1342,69 @@ void plot_estimate_range_parametric(Expr* body, Expr* tv, double* lo, double* hi
     mth_msg_suppress_pop();
 }
 
+/* Do the components of g (a List) at (vars[a] + T, other) equal them at
+ * (vars[a], other) -- or, with `flip`, the components at vars[a] + T and the
+ * other variable negated -- at nine scattered points (at least four
+ * defined)? */
+static bool pp_region_repeats(PrScope* s, const Expr* g, int a, double T, bool flip) {
+    static const double ts[9] = { 0.137, 0.71, 1.29, 2.03, 2.77, 3.41, 4.6, 5.33, -1.9 };
+    static const double os[9] = { 0.61, 1.37, 0.23, 2.11, 0.87, 1.73, 0.41, 2.49, 1.07 };
+    int n = 0;
+    for (int i = 0; i < 9; i++) {
+        bool all = true;
+        for (size_t k = 0; k < g->data.function.arg_count; k++) {
+            const Expr* c = g->data.function.args[k];
+            double p = pr_value_at(s, c, (size_t)a, ts[i], os[i]);
+            double q = pr_value_at(s, c, (size_t)a, ts[i] + T, flip ? -os[i] : os[i]);
+            if (isfinite(p) != isfinite(q)) return false;
+            if (!isfinite(p)) { all = false; continue; }
+            if (fabs(p - q) > 1e-7 * (1 + fabs(p) + fabs(q))) return false;
+        }
+        if (all) n++;
+    }
+    return n >= 4;
+}
+
+/* A region parametrisation should cover each point once.  For each
+ * parameter in which every component is periodic (with the other one fixed):
+ * the closing period T -- the least divisor P/k, k <= 24, of the common
+ * period after which the point repeats -- and the window {0, T} (the Plot3D
+ * windows gave two periods, {-2 Pi, 2 Pi}).  When the point at (u + T/2, -v)
+ * is the point at (u, v), a radial v that changes sign covers the region
+ * twice over: it is restricted to v >= 0 ({r Cos[t], r Sin[t]}: r in
+ * {0, 10}, t in {0, 2 Pi}, the disk once). */
+static void pp_region_once(PrScope* s, const Expr* g, double r[4]) {
+    if (head_name(g) != SYM_List || g->data.function.arg_count < 2) return;
+    double T[2] = { 0, 0 };
+    for (int a = 0; a < 2; a++) {
+        if (!mentions(g, s->vars[a])) continue;
+        bool quasi;
+        double P = pr_period_q(s, g, (size_t)a, &quasi);
+        if (!(P > 0) || quasi || !pp_region_repeats(s, g, a, P, false)) continue;
+        T[a] = P;
+        for (int k = 24; k >= 2; k--)
+            if (pp_region_repeats(s, g, a, P / k, false)) { T[a] = P / k; break; }
+    }
+    for (int a = 0; a < 2; a++) {
+        if (!(T[a] > 0)) continue;
+        int b = 1 - a;
+        bool radial = !(T[b] > 0) && r[2 * b] < 0 && r[2 * b + 1] > 0
+                      && pp_region_repeats(s, g, a, 0.5 * T[a], true);
+        if (pr_debug())
+            fprintf(stderr, "[plotrange] region: closing period %g in variable %d%s\n", T[a], a,
+                    radial ? ", the other radial" : "");
+        r[2 * a] = 0;
+        r[2 * a + 1] = T[a];
+        if (radial) {
+            r[2 * b + 1] = fmax(-r[2 * b], r[2 * b + 1]);
+            r[2 * b] = 0;
+        }
+    }
+}
+
 /* ParametricPlot[{x(u, v), y(u, v)}, u, v]: the 2-D estimator per
- * component, the windows unioned per axis. */
+ * component, the windows unioned per axis; then each point covered once
+ * (pp_region_once). */
 void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]) {
     mth_msg_suppress_push();
     Expr* call = mk1(SYM_Flatten, mk1(SYM_Hold, expr_copy(body)));
@@ -1266,6 +1418,16 @@ void plot_estimate_range_parametric2(Expr* body, Expr* uv, Expr* vv, double r[4]
     expr_free(fl);
     if (!comps) comps = expr_copy(body);
     plot_estimate_range_2d(comps, uv, vv, r);
+    mth_msg_suppress_push();
+    PrScope s;
+    Expr* vars[2] = { uv, vv };
+    pr_scope_open(&s, vars, 2, PR_BUDGET_1D);
+    Expr* g = pr_eval_body(&s, comps);
+    pr_hp_budget = PR_HP_MAX_PROBES;
+    pp_region_once(&s, g, r);
+    expr_free(g);
+    pr_scope_close(&s);
+    mth_msg_suppress_pop();
     expr_free(comps);
 }
 
@@ -1909,13 +2071,17 @@ static double pq_closing_angle(PrScope* s, const Expr* r, const PrFn* fr, bool* 
     return 0;
 }
 
-/* A closed polar curve with one asymptotic direction per closing angle
- * (1/Cos[theta]: the line x == 1, r infinite at Pi/2): the window is moved
- * so that the pole falls at its ends ({-Pi/2, Pi/2}), whose neighbourhoods
- * are then cut where |r| exceeds five times its median -- the curve is
- * drawn whole and the plotter is not handed the infinite stretch.  False
- * when r has no pole, or more than one per closing angle (they cannot all
- * be at the ends). */
+/* A closed polar curve with asymptotic directions (1/Cos[theta]: the line
+ * x == 1, r infinite at Pi/2; Tan[theta]: x == +-1 at Pi/2 and 3 Pi/2): the
+ * window is moved so that the first pole p0 falls at its ends
+ * ({p0, p0 + T}), whose neighbourhoods are then cut where |r| exceeds five
+ * times its median -- the curve is drawn whole and the plotter is not handed
+ * the infinite stretch.  The other poles fall inside the window: ParametricPlot
+ * breaks the curve at each and trims their runaway tails from the band it
+ * shows (plot_pole_exclusions, plot_band_trim), so every asymptotic direction
+ * is cut.  Each end is cut from the point midway to the nearest other pole
+ * (half the closing angle when there is one pole).  False when r has no
+ * pole. */
 static bool pq_pole_window(PrScope* s, Expr* r, const PrFn* fa, double T, double* lo, double* hi) {
     PrPool1 pool;
     DVec cand = DV_INIT;
@@ -1943,14 +2109,17 @@ static bool pq_pole_window(PrScope* s, Expr* r, const PrFn* fa, double T, double
     }
     free(cand.v);
     pp_unique_mod(&poles, T);
-    bool ok = poles.n == 1 && med > 0;
+    bool ok = poles.n >= 1 && med > 0;
     if (ok) {
+        qsort(poles.v, poles.n, sizeof(double), dbl_cmp);
         double p = poles.v[0];
         double k = floor(-p / T - 0.5 + 0.5);
         double a = p + k * T, b = a + T;
+        /* where each end's cut starts: midway to the nearest other pole */
+        double next = poles.n > 1 ? poles.v[1] - p : T, prev = poles.n > 1 ? p + T - poles.v[poles.n - 1] : T;
         /* cut each end where |r| has come down to the cap */
         for (int side = 0; side < 2; side++) {
-            double inner = side == 0 ? a + 0.5 * T : b - 0.5 * T, outer = side == 0 ? a : b, y;
+            double inner = side == 0 ? a + 0.5 * next : b - 0.5 * prev, outer = side == 0 ? a : b, y;
             if (!prfn_at(s, fa, inner, &y) || y > cap) { ok = false; break; }
             for (int it = 0; it < 60; it++) {
                 double m = 0.5 * (inner + outer);
@@ -1959,6 +2128,8 @@ static bool pq_pole_window(PrScope* s, Expr* r, const PrFn* fa, double T, double
             if (side == 0) a = inner; else b = inner;
         }
         if (ok) { *lo = a; *hi = b; }
+        if (pr_debug()) fprintf(stderr, "[plotrange] polar: %zu poles per closing angle, window {%g, %g}\n",
+                                poles.n, *lo, *hi);
     }
     free(poles.v);
     return ok;

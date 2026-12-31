@@ -17,6 +17,7 @@
  *    derivative (Int Log[x^2]/x = Log[x^2]^2/4).
  */
 #include "bronstein_test_utils.h"
+#include "calculus/integrate_sample.h"
 
 static void test_sign_merge(void) {
     /* (a) a product of square roots inside one Times */
@@ -103,6 +104,51 @@ static void test_kappa_region(void) {
             " brKappaRegionCertificate[rl[\"kappas\"], rl[\"terms\"], x] === None]");
 }
 
+static bool vanishes(const char* f) {
+    Expr* p = parse_expression(f);
+    Expr* e = evaluate(p);
+    expr_free(p);
+    Expr* x = expr_new_symbol("x");
+    bool r = integrate_vanishes_on_region(e, x);
+    expr_free(e); expr_free(x);
+    return r;
+}
+
+/* An integrand that is zero on part of its domain gets no "not elementary"
+ * (user decision, v0.7673). */
+static void test_zero_region(void) {
+    static const char* ZERO[] = {
+        "(Log[x^2 + 2 x + 1] - 2 Log[1 + x]) E^x^2", "(Log[x^2] - 2 Log[x]) Sqrt[Log[x]]",
+        "(Log[x^2] - 2 Log[x] - 2 Pi I) E^x^2", "(Log[E^x] - x) E^x^2",
+        "(Sqrt[x^2] + x) Sqrt[Log[x]]", "(Sqrt[x] Sqrt[x + 1] - Sqrt[x^2 + x]) E^x^2",
+        "(Log[a x] - Log[a] - Log[x]) E^x^2", "(Sqrt[a^2] + a) E^x^2" };      /* zero for a < 0 only */
+    static const char* NOT[] = {
+        "E^x^2", "Log[x^2] Sqrt[Log[x]]", "(1 + Log[x^2] - 2 Log[x]) E^x^2", "Sin[x]/x",
+        "E^(-E^x)", "E^(-E^(x^2)) Log[x]", "E^(-x^12)/x", "10^-50 E^x^2",                             /* small is not zero */
+        "(13 x - 5) (11 x - 19) (11 x + 4) E^x^2",                            /* isolated zeros at samples */
+        "g[x]", "E^x^2 a b c d e f g h j k", "1/(Log[x^2] - 2 Log[x])" };     /* no value; too many parameters */
+    for (size_t i = 0; i < sizeof ZERO / sizeof *ZERO; i++)
+        ASSERT_MSG(vanishes(ZERO[i]), "zero on a region: %s", ZERO[i]);
+    for (size_t i = 0; i < sizeof NOT / sizeof *NOT; i++)
+        ASSERT_MSG(!vanishes(NOT[i]), "not zero on a region: %s", NOT[i]);
+    BR_EQ("Quiet[Integrate`Bronstein[(Log[x^2] - 2 Log[x]) Sqrt[Log[x]], x]] === {\"implementation incomplete\","
+          " \"the integrand is zero on part of its domain and has no elementary antiderivative on another\"}", "True");
+    BR_TRUE("First[Quiet[Integrate`Trager[(x + Sqrt[x^2])/Sqrt[x^3 + 1], x]]] === \"implementation incomplete\"");
+    BR_TRUE("First[Quiet[Integrate`Bronstein[Log[x^2] Sqrt[Log[x]], x]]] === \"not elementary\"");
+    BR_TRUE("First[Quiet[Integrate`Trager[Sqrt[x^3 + 1], x]]] === \"not elementary\"");
+    /* the messages: incomplete, not nonelem, in the cascade and with the method */
+    BR_EQ("Quiet[Check[Integrate[(Log[x^2] - 2 Log[x]) Sqrt[Log[x]], x]; 0, 1, Integrate::nonelem]]", "0");
+    BR_EQ("Quiet[Check[Integrate[(Log[x^2] - 2 Log[x]) Sqrt[Log[x]], x]; 0, 1, Integrate::incomplete]]", "1");
+    BR_EQ("Quiet[Check[Integrate[Log[x^2] Sqrt[Log[x]], x]; 0, 1, Integrate::nonelem]]", "1");
+    BR_EQ("Quiet[Check[Integrate`RischTranscendental[(Log[x^2 + 2 x + 1] - 2 Log[1 + x]) E^x^2, x]; 0, 1, Integrate::nonelem]]", "0");
+    BR_EQ("Quiet[Check[Integrate[(Log[x^2 + 2 x + 1] - 2 Log[1 + x]) E^x^2, x]; 0, 1, Power::infy]]", "0");
+    /* the predicates give no verdict */
+    BR_EQ("BooleanQ[Quiet[Bronstein`ElementaryIntegralQ[(Log[x^2] - 2 Log[x]) E^x^2, x]]]", "False");
+    BR_FALSE("Quiet[Risch`ElementaryIntegralQ[(Log[x^2 + 2 x + 1] - 2 Log[1 + x]) E^x^2, x]] === False");
+    BR_TRUE("Risch`ElementaryIntegralQ[(Log[x^2] - 2 Log[x]) x, x]");   /* an antiderivative is exhibited */
+    BR_EQ("Quiet[#[E^x^2, x]] & /@ {Risch`ElementaryIntegralQ, Bronstein`ElementaryIntegralQ}", "{False, False}");
+}
+
 static void test_qi_limited(void) {
     /* G-qi-1 */
     BR_EQ("BronsteinIntegrate[Sqrt[I + Log[x]^2], x][[1]]", "\"not elementary\"");
@@ -153,10 +199,13 @@ static const char* review_not_certified[] = {
 
 static void test_review_regressions(void) {
     char buf[1024];
+    /* the dependent-logarithm retry never certifies: a short limit loses nothing here */
+    BR_EQ("brSavedRetryTime = brOption[\"DependentLogTime\"]; brOption[\"DependentLogTime\"] = 2", "2");
     for (int i = 0; review_not_certified[i]; i++) {
         snprintf(buf, sizeof buf, "First[BronsteinIntegrate[%s, x]] =!= \"not elementary\"", review_not_certified[i]);
         BR_TRUE(buf);
     }
+    BR_TRUE("(brOption[\"DependentLogTime\"] = brSavedRetryTime) === 10");
     BR_TRUE("brAlgebraicConstantsOnlyQ[Sqrt[2] E^x Sqrt[Log[x]], x]");
     BR_EQ("brAlgebraicConstantsOnlyQ[Pi^2 Sqrt[Log[x]], x]", "False");
     BR_EQ("brAlgebraicConstantsOnlyQ[Log[2] Sqrt[Log[x]], x]", "False");
@@ -197,6 +246,7 @@ int main(void) {
     test_sign_cut_only();
     test_kappa_unit_order();
     test_kappa_region();
+    test_zero_region();
     test_qi_limited();
     test_trager_qi_rational();
     test_c_dependent_log();

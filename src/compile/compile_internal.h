@@ -514,6 +514,9 @@ enum {
      * literal parameters; the head's own arbitrary-precision evaluator runs.   \
      * See compile_mgd_special.h. */                                            \
     X(MG_SPECIAL, K_NARY)                                                       \
+    /* Branch if TRUE: the bottom test of a rotated While / For (B2b); a K_JZ   \
+     * for the optimiser (reads a, jumps to b).  Appended so no opcode moves. */ \
+    X(JNZ, K_JZ)                                                                \
     X(RET, K_RET)
 
 /* The opcode enum, generated from OPLIST so the two cannot drift apart. */

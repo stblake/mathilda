@@ -2,6 +2,7 @@
 #define MATHILDA_GRAPHICS_PLOT_H
 
 #include "expr.h"
+#include "sampling.h"
 
 /* Plot[f, {x, xmin, xmax}, opts...] -- HoldAll. Adaptively samples f over
  * [xmin, xmax] (see sampling.h), builds a Graphics[{Line[...], ...}, opts]
@@ -62,5 +63,19 @@ typedef struct { const Expr* g; int kind; } PlotJumpArg;
  * kinds (0-5). */
 void plot_collect_jump_args(const Expr* e, const char* var, bool poles,
                             PlotJumpArg* out, size_t* n, size_t cap);
+
+/* Exclusions -> Automatic restricted to poles (Tan/Sec/Cot/Csc arguments,
+ * negative integer powers): appends to excl[0 .. *nexcl) (grown with
+ * realloc, sorted) the x in [xmin, xmax] where body has a pole; returns the
+ * array.  Shared with ParametricPlot, which breaks a curve there. */
+double* plot_pole_exclusions(Expr* body, Expr* var, double xmin, double xmax,
+                             double* excl, size_t* nexcl);
+
+/* The displayed band of one sampled curve p[0 .. n) (x the abscissa, in
+ * order; breaks marked): its extent, with a pole's runaway tails trimmed to
+ * the robust range where the curve breaks with a runaway on both sides.
+ * Returns whether anything was trimmed.  Plot's y-band; ParametricPlot reads
+ * each coordinate against the parameter. */
+bool plot_band_trim(const PlotPoint* p, size_t n, double* lo, double* hi);
 
 #endif /* MATHILDA_GRAPHICS_PLOT_H */

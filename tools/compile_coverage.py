@@ -384,6 +384,9 @@ def fastpath_inventory():
 # deliberately short: everything else is derived, so a head that stops being
 # exempt shows up as a gap by itself rather than staying quietly excused.
 EXEMPT = {
+    # I/O: Export reads a packed buffer in place (pack.c AWARE) to write a file;
+    # its answer is the file name, not a machine value a register holds.
+    "Export": "writes a file; the answer is its name, not a machine value",
     # Signal processing (src/signal/): answers that are not one tensor.
     "PolynomialDeconvolve": "{q, r}: two vectors of different lengths, a ragged List no register holds",
     "FindPeaks": "{{position, value}, ...} mixes exact (half-)integer positions with the data's values",
@@ -560,6 +563,11 @@ BASELINE = {
     # Boolean; the array-shape lowering needs a tensor-compare op Compile lacks.
     "SameQ", "UnsameQ",
     "Scan", "MapAll", "MapAt", "MapIndexed", "MapThread", "SelectFirst",
+    # Apply (f @@@ m) and Count[v, patt] read a packed buffer in place since
+    # v0.7643/4 (pack.c AWARE); the array-shape lowering is the same callback
+    # lowering (a function or pattern applied per row/element) the heads above
+    # wait on.  At top level both already run compiled, as the Table they mean.
+    "Apply", "Count",
     "NestWhile", "NestWhileList",
     # PrimePowerQ: the SCALAR form compiles (OP_PPQ_I, int -> CT_BOOL, the
     # interpreter's own mth_prime_power_base_u64), so loops over PrimePowerQ[k]

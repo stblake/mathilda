@@ -36,7 +36,15 @@
 #define N_LARGE    40000     /* must be 2 * N_SMALL for the ratio to mean 2x */
 /* An O(n) op doubles to ~2.0; allow generous noise headroom but stay well under
  * the 4.0 an accidental O(n^2) would produce. */
+#ifndef RATIO_MAX
 #define RATIO_MAX  3.3
+#endif
+/* A trip must repeat at every further doubling up to N_CONFIRM_MAX, against
+ * the same limit. O(n^2) shows ~4 at all of them; a working set outgrowing a
+ * cache level shows a step at one or two and then ~2 again. Association @@ rules
+ * steps between 20k and 80k (CI, 2026-12: 3.46 and 3.62 at 20k -> 40k; here up
+ * to 3.6 at 40k -> 80k) and is flat per element from 80k to 640k. */
+#define N_CONFIRM_MAX  160000
 
 /* Single-key gate: a FIXED number of single-key probes over an association of
  * size n vs 2n.  With the persistent key index each probe is O(1), so the total
@@ -221,7 +229,7 @@ int main(void) {
     printf("%-22s %10s %10s %8s %6s\n", "operation", "n=" "20k(us)", "n=40k(us)", "ns/elem", "ratio");
     printf("--------------------------------------------------------------------\n");
 
-    int failures = 0;
+    int failures = 0, confirm_ready = 0;
     double us_large_of[N_OPS];   /* remembered for the absolute-cost check below */
     char expr[256];
     for (int i = 0; i < N_OPS; i++) {
@@ -236,9 +244,24 @@ int main(void) {
         /* KeySort is O(n log n): its doubling ratio is a touch above 2, still
          * well under RATIO_MAX. Everything else is hash-backed O(n). */
         int bad = (ratio > RATIO_MAX);
+        double confirm[8];
+        int n_confirm = 0;
+        double us_prev = us_large;
+        for (int n = 2 * N_LARGE; bad && n <= N_CONFIRM_MAX; n *= 2) {
+            if (confirm_ready < n) { setup(n); confirm_ready = n; }
+            format_op(expr, sizeof(expr), OPS[i].fmt, n);
+            double us = median_us(expr);
+            confirm[n_confirm] = us_prev > 0.0 ? us / us_prev : 0.0;
+            bad = (confirm[n_confirm++] > RATIO_MAX);
+            us_prev = us;
+        }
         printf("%-22s %10.1f %10.1f %8.1f %6.2f%s\n",
                OPS[i].label, us_small, us_large, ns_per_elem, ratio,
                bad ? "  <== REGRESSION" : "");
+        for (int c = 0; c < n_confirm; c++)
+            printf("    further doubling to n=%dk: %.2f%s\n", (2 * N_LARGE / 1000) << c,
+                   confirm[c], c + 1 < n_confirm ? ""
+                   : bad ? " (every doubling over the limit)" : " (a step, not a growth rate)");
         if (bad) failures++;
     }
 

@@ -46,6 +46,10 @@ static void test_array_huge_dimension(void) {
     audit_chk("Array#1", "Array[f, 3]", "{f[1], f[2], f[3]}");
     audit_chk("Array#1", "Array[f, {2, 2}, 0]", "{{f[0, 0], f[0, 1]}, {f[1, 0], f[1, 1]}}");
     audit_chk("Array#1", "Array[f, {0, 10^15}]", "{}");
+    /* the compiled shortcut sits behind the size check, and still runs */
+    audit_chk("Array#1", "Quiet[Catch[Array[f, {10^10, 10^10}], _SystemException, aborted &]]", "aborted");
+    audit_chk("Array#1", "Array[Sin[1. #] &, 300] === Table[Sin[1. k], {k, 300}]", "True");
+    audit_chk("Array#1", "Array[g, {2, 2, 2, 2}][[2, 1, 2, 1]]", "g[2, 1, 2, 1]");
     /* The same class in ArrayReshape (List and packed paths). */
     audit_chk("Array#1", "Quiet[Catch[ArrayReshape[{1}, {10^15, 0}], _SystemException, aborted &]]", "aborted");
     audit_chk("Array#1", "Quiet[Catch[ArrayReshape[Range[100], 2^61], _SystemException, aborted &]]", "aborted");

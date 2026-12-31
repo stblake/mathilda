@@ -435,6 +435,9 @@ static void test_genus(void) {
 }
 
 int main(void) {
+    /* the shared alarm(120) of test_utils.h is a wall-clock hang guard, too
+     * short for this suite's ~50 s of work on a slow CI runner */
+    alarm(400);
     tr_init();
     setup_phase0();
     test_failure_protocol();

@@ -87,6 +87,8 @@ Expr* builtin_pr_domain_boundaries(Expr* res);
 Expr* builtin_pr_vertical_asymptotes(Expr* res);
 Expr* builtin_pr_holes(Expr* res);
 Expr* builtin_pr_horizontal_asymptotes(Expr* res);
+Expr* builtin_pr_asymptotic_behavior(Expr* res);
+Expr* builtin_pr_damped_oscillation(Expr* res);
 Expr* builtin_pr_period(Expr* res);
 Expr* builtin_pr_intersections(Expr* res);
 Expr* builtin_pr_curvature_regions(Expr* res);

@@ -1857,7 +1857,7 @@ static bool rt_has_nonint_econst(const Expr* e, Expr* x) {
 
 /* e with every subexpression equal to k replaced by a copy of v, without
  * evaluation (owned result). */
-static Expr* rt_struct_subst(const Expr* e, const Expr* k, const Expr* v) {
+Expr* rt_struct_subst(const Expr* e, const Expr* k, const Expr* v) {
     if (expr_eq((Expr*)e, (Expr*)k)) return expr_copy((Expr*)v);
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
     size_t n = e->data.function.arg_count;

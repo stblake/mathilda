@@ -187,8 +187,14 @@ Expr* pr_eval(PrScope* s, Expr* call);
 /* The body as the estimator reads it: evaluated, or held as written when it
  * calls a user definition whose rules carry conditions. */
 Expr* pr_eval_body(PrScope* s, const Expr* body);
+/* Does e call a user definition whose rules carry conditions (the case in
+ * which pr_eval_body holds the body)? */
+bool  pr_has_conditional_defs(const Expr* e, int depth);
 /* g - h, held likewise when either calls such a definition. */
 Expr* pr_difference(PrScope* s, const Expr* g, const Expr* h);
+/* g - h as its zeros are sought: exact where the inputs are approximate,
+ * Together when not much larger (issue #344). */
+Expr* pr_difference_exact(PrScope* s, const Expr* g, const Expr* h);
 Expr* pr_guarded(PrScope* s, Expr* call, double secs);
 bool  pr_mentions_any(PrScope* s, const Expr* e);
 
@@ -223,6 +229,10 @@ double pr_period(PrScope* s, const Expr* g, size_t vi);
 Expr*  pr_derivative(PrScope* s, const Expr* g, const Expr* var);
 void   pr_solve_1d(PrScope* s, const Expr* h, const Expr* var, DVec* feat, bool* unbounded);
 bool   pr_has_C(const Expr* e);
+/* The domain of the InterpolatingFunction(s) g applies to the variable vi
+ * (affine arguments mapped back, several intersected); false when none
+ * (plotrange.c, issue #345). */
+bool   pr_interp_window(PrScope* s, const Expr* g, size_t vi, double* lo, double* hi);
 
 /* ------------------------------------------------------------------ */
 /* Window selection helpers                                            */
@@ -398,5 +408,100 @@ void  pr_zeros_set(PrScope* s, Expr* g, PrSet* out);
  * head::novar message when they are not as many as wanted (plotrange.c). */
 size_t pr_free_vars(Expr* body, Expr** out, size_t cap, size_t want);
 void   pr_novar(const char* head, Expr* body, size_t want, size_t got);
+
+/* ------------------------------------------------------------------ */
+/* Asymptotic behaviour as x -> +-Infinity (plotrange_asymptotic.c)    */
+/* ------------------------------------------------------------------ */
+
+enum {
+    PA_UNKNOWN = 0, PA_CONSTANT, PA_LINEAR, PA_POLYNOMIAL, PA_EXPONENTIAL, PA_LOGARITHMIC,
+    PA_OSCILLATORY, PA_OSC_UNBOUNDED, PA_UNDEFINED, PA_N
+};
+
+/* One side's behaviour: the kind, the leading term (exact, owned; NULL:
+ * unknown), the asymptote a x + b (Constant: a = 0; Linear with a settling
+ * offset) both as machine reals and as the line expression (owned), whether
+ * f oscillates out there (-1: not known), and the growth order p of a
+ * Polynomial (NAN: unknown). */
+typedef struct {
+    int    kind;
+    Expr*  leading;
+    bool   has_line;
+    double a, b;
+    Expr*  line;
+    int    oscillates;
+    double power;
+    bool   damped;     /* a damped / growing oscillation (pr_damped) */
+    Expr*  envelope;   /* its exact envelope (owned; NULL: unknown) */
+} PrAsym;
+
+/* The behaviour of g (borrowed; f its sampler) toward side * Infinity in the
+ * scope's first variable: Limit under the scope's budget first, the 40-digit
+ * ladder 10^4 .. 10^12 when the symbolic route declines. */
+void  pr_asymptotic(PrScope* s, const Expr* g, const PrFn* f, int side, PrAsym* out);
+void  pr_asym_free(PrAsym* a);
+const char* pr_asym_kind_name(int kind);
+Expr* pr_asym_expr(const PrAsym* a);
+Expr* pr_asym_both(PrScope* s, const Expr* g);
+/* HorizontalAsymptotes' answer for a side: the limit, or Missing[why]. */
+Expr* pr_asym_horizontal(const PrAsym* a);
+/* Extend the window's end on `side` until f is within 5% of the window's
+ * vertical extent of the line a x + b (and stays so beyond); at most `cap`
+ * from the old end, unchanged when not reached. */
+void  pr_extend_to_line(PrScope* s, const PrFn* f, int side, double a, double b, double cap,
+                        double* lo, double* hi);
+
+/* The asymptote of the curve {xc(t), yc(t)} as t -> side * Infinity, from
+ * each component's behaviour: a vertical line (x tends to a constant, y
+ * grows), a horizontal one, or y == m x + c (m = lim y/x, c = lim y - m x).
+ * line = {nx, ny, d}: the line nx x + ny y == d, (nx, ny) a unit normal. */
+bool  pr_curve_asymptote(PrScope* s, const Expr* xc, const Expr* yc, int side, double line[3]);
+/* Extend the t-window's end on `side` until the curve is within 5% of its
+ * drawn extent of the line (and stays so beyond); at most `cap` from the
+ * old end, unchanged when not reached. */
+void  pr_extend_curve_to_line(PrScope* s, const PrFn* fx, const PrFn* fy, int side, const double line[3],
+                              double cap, double* lo, double* hi);
+
+/* ------------------------------------------------------------------ */
+/* Damped and growing oscillation (plotrange_asymptotic.c)             */
+/* ------------------------------------------------------------------ */
+
+enum { PD_EXPONENTIAL = 0, PD_GAUSSIAN, PD_ALGEBRAIC, PD_OTHER, PD_N };
+
+/* One side's pseudo-periodic oscillation under a monotone envelope: the
+ * pseudo-period 2 Pi/omega, the exact envelope (owned; NULL when only the
+ * numeric route saw it), its kind and rate (e-folding rate, coefficient of
+ * x^2, or power; NAN for Other), the direction, and for a Gaussian its
+ * centre. */
+typedef struct {
+    bool   found;
+    double period;
+    Expr*  envelope;
+    int    kind;
+    double rate;
+    bool   growth;
+    double center;
+} PrDamped;
+
+/* g (borrowed, f its sampler) toward side * Infinity in the scope's first
+ * variable: symbolically, an envelope times periodic factors (additive
+ * constants aside); else numerically, from the heights of the oscillation's
+ * half-swings over its tail. */
+void  pr_damped(PrScope* s, const Expr* g, const PrFn* f, int side, PrDamped* out);
+void  pr_damped_free(PrDamped* d);
+/* <|"-Infinity" -> d, "Infinity" -> d|> for g in the scope's variable. */
+Expr* pr_damped_both(PrScope* s, const Expr* g);
+/* The window rule for a damped / growing oscillation (exponential or
+ * Gaussian envelope): a decaying side until the envelope is at 5% of its value
+ * at the anchor (the origin, or the envelope's peak), at least half a
+ * pseudo-period; a growing side until it has grown by e^(1/2), at most two
+ * pseudo-periods.  Sides without one keep their end.  False (the
+ * window untouched) when neither side has one. */
+bool  pr_damped_window(PrScope* s, const Expr* g, const PrFn* f, double* lo, double* hi);
+
+/* Runs a per-function routine over the body of a routine call (1-D, quiet,
+ * budgeted); a List body gives a List (plotrange_features.c). */
+typedef Expr* (*PrPerFunction)(PrScope* s, Expr* g, void* data);
+Expr* pr_each_call(const char* head, Expr* res, PrPerFunction fn);
 
 #endif /* MATHILDA_GRAPHICS_PLOTRANGE_INTERNAL_H */

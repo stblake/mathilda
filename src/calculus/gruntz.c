@@ -2347,6 +2347,13 @@ Expr* gruntz_limit(Expr* f, Expr* x, Expr* point, int dir, int depth) {
         memset(g_cache_lt,    0, sizeof g_cache_lt);
         g_semi_c = 1;
     }
+    /* The dummies are interned symbols: an outermost call numbers them from
+     * 1 again, so repeated limits reuse the same few names instead of adding
+     * new ones to the symbol table on every call ($gz1$ .. , issue found by
+     * the plot-range leak tests: Limit[E^x + x, x -> Infinity] added nine
+     * symbols per call).  Safe: they carry no definitions, the memo tables
+     * are cleared at every outermost entry, and nested calls keep counting. */
+    if (g_gruntz_active == 0) g_dummy_ctr = 0;
     g_gruntz_active++;
     Expr* r = gruntz_limit_impl(f, x, point, dir, depth);
     g_gruntz_active--;

@@ -2004,6 +2004,12 @@ IntegrateTable[E^(-x_), x_] := -E^(-x);
 (* Formula 499 *)
 IntegrateTable[E^(a_. x_), x_] /; FreeQ[a, x] := E^(a x)/a;
 
+(* Collect a homogeneous linear exponent for 500/501. The generic
+   fallback can leave a removable pole at x = 0 in a regular moment. *)
+IntegrateTable[x_^m_. E^u_Plus, x_] /; IntegerQ[m] && m > 0 &&
+    PolynomialQ[u, x] && Exponent[u, x] == 1 && Coefficient[u, x, 0] === 0 :=
+  Integrate`CRCRec[x^m E^(Coefficient[u, x, 1] x), x];
+
 (* Formula 500 *)
 IntegrateTable[x_ E^(a_. x_), x_] /; FreeQ[a, x] := E^(a x)/a^2 (a x - 1);
 

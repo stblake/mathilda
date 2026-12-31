@@ -356,6 +356,12 @@ internal entry `zero_test_decide` asks the same complex question;
 `zero_test_decide_real` is the real-line one, for callers whose contract is
 real values (Reduce over the reals).
 
+A sample whose machine value is `-Infinity` (`ArcTanh[Tanh[x]]` at `x = -28.8`,
+where `Tanh[x]` rounds to `-1.`) is evaluated again at higher precision, as one
+that gives `Infinity` is. Until v0.7673 it ended the test, which then read
+`True`: `PossibleZeroQ[ArcTanh[Tanh[x]] - x]` is `False` (`-I Pi` at
+`x = 1 + 2 I`), and `True` under `Element[x, Reals]`.
+
 **Inert calls are variables.** Before the pipeline runs, the builtin
 replaces each distinct maximal subexpression whose head is not a symbol
 (`Derivative[1][f][x]`) or names neither a builtin nor a `NumericFunction`

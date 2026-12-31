@@ -991,6 +991,7 @@ extern const char* SYM_SubresultantPolynomialRemainders;
 extern const char* SYM_Subtract;
 extern const char* SYM_Sum;
 extern const char* SYM_Together;
+extern const char* SYM_Rationalize;
 extern const char* SYM_Variables;
 extern const char* SYM_Variance;
 extern const char* SYM_Moment;

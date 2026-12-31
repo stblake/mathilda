@@ -479,11 +479,11 @@ static void jump_bisect(int kind, PlotEvalCtx* ctx, double a, double ka, double 
  * where a step changes or a pole separates two branches. The curve is
  * drawn as separate pieces with no vertical connector (audit Plot#4).  A
  * body with no such head costs one tree walk. */
-static double* add_jump_exclusions(Expr* body, Expr* var, double xmin, double xmax,
-                                   double* excl, size_t* nexcl) {
+static double* collect_exclusions(Expr* body, Expr* var, double xmin, double xmax,
+                                  double* excl, size_t* nexcl, bool steps) {
     PlotJumpArg ja[2 * PLOT_MAX_JUMP_ARGS];
     size_t nja = 0;
-    plot_collect_jump_args(body, var->data.symbol.name, false, ja, &nja, PLOT_MAX_JUMP_ARGS);
+    if (steps) plot_collect_jump_args(body, var->data.symbol.name, false, ja, &nja, PLOT_MAX_JUMP_ARGS);
     plot_collect_jump_args(body, var->data.symbol.name, true, ja, &nja, 2 * PLOT_MAX_JUMP_ARGS);
     if (nja == 0) return excl;
     size_t cap = *nexcl;
@@ -518,6 +518,16 @@ static double* add_jump_exclusions(Expr* body, Expr* var, double xmin, double xm
         excl[j] = key;
     }
     return excl;
+}
+
+static double* add_jump_exclusions(Expr* body, Expr* var, double xmin, double xmax,
+                                   double* excl, size_t* nexcl) {
+    return collect_exclusions(body, var, xmin, xmax, excl, nexcl, true);
+}
+
+double* plot_pole_exclusions(Expr* body, Expr* var, double xmin, double xmax,
+                             double* excl, size_t* nexcl) {
+    return collect_exclusions(body, var, xmin, xmax, excl, nexcl, false);
 }
 
 /* Splits [xmin,xmax] into sub-ranges at each in-range exclusion x, leaving a
@@ -651,10 +661,11 @@ static Expr** build_fill_quads(const PlotPoint* pts, size_t run_start, size_t ru
 /* Adaptive samples cluster near a pole. Estimate the visible band from
  * the samples nearest evenly spaced x positions instead, without another
  * evaluation. Only trim a tail at an actual break, with a runaway on both
- * sides. A steep continuous curve or a bounded step keeps its full extent. */
-static void add_plot_band(PlotBand* band, const PlotPoint* p, size_t n) {
+ * sides. A steep continuous curve or a bounded step keeps its full extent.
+ * Shared with ParametricPlot, which reads each coordinate against t. */
+bool plot_band_trim(const PlotPoint* p, size_t n, double* out_lo, double* out_hi) {
     double lo = p[0].y, hi = lo;
-    bool gap = false;
+    bool gap = false, clipped = false;
     for (size_t i = 1; i < n; i++) {
         if (p[i].y < lo) lo = p[i].y;
         if (p[i].y > hi) hi = p[i].y;
@@ -692,9 +703,17 @@ static void add_plot_band(PlotBand* band, const PlotPoint* p, size_t n) {
                 if (y <= p[i-1].y && y <= p[i+1].y && y < lo) lo = y;
                 if (y >= p[i-1].y && y >= p[i+1].y && y > hi) hi = y;
             }
-            band->clipped = true;
+            clipped = true;
         }
     }
+    *out_lo = lo;
+    *out_hi = hi;
+    return clipped;
+}
+
+static void add_plot_band(PlotBand* band, const PlotPoint* p, size_t n) {
+    double lo, hi;
+    if (plot_band_trim(p, n, &lo, &hi)) band->clipped = true;
     gfx_box_add(&band->extent, &lo, 1);
     gfx_box_add(&band->extent, &hi, 1);
 }
