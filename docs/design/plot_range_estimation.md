@@ -384,6 +384,8 @@ After the window is chosen from the feature hull (`pr_widen_1d`):
   drift: `Log[x]` has none). Toward a finite limit `L` an end moves out until
   `|f - L|` is within 2% of the range of `f` over the window (and `L`), found by
   doubling then bisection, kept only if `f` is monotone over the extension.
+  The range is taken over that side's half of the window: a blow-up on the
+  other side (`E^(1/x)` toward `0+`) says nothing about the approach here.
   `20 + 70 E^(-0.05 t)` gets `{-10, 70}`, the half-life `100 (1/2)^(t/5730)`
   `{-2000, 34000}`, the logistic `500/(1 + 49 E^(-0.03 t))` `{-20, 280}`.
 - **Half-lines.** When the other end of the hull is a domain end (undefined
@@ -398,7 +400,19 @@ After the window is chosen from the feature hull (`pr_widen_1d`):
   to include it (`Sum[x^k/k!, {k, 0, 5}]`: zero and inflection at -2.2, -1.6).
 - **Conditions.** The comparisons in `Piecewise`, `If`, `Which` and `Boole`
   conditions give equations `a - b == 0`, so the corner of
-  `Piecewise[{{0, x < 100}, {x - 100, x >= 100}}]` at 100 is a feature.
+  `Piecewise[{{0, x < 100}, {x - 100, x >= 100}}]` at 100 is a feature; so are
+  the limits of `Clip`.
+- **Envelopes.** The `[-S, S]` of an unbounded feature set is set by how
+  densely the features lie (`Exp[-x^2] Sin[10 x]`: `S = 0.65`), not by the
+  envelope. Each side grows by bands of width `S`, at most three, while the
+  oscillation (the range of `f` less its chord) in the next band is at least
+  20% of the window's and at most 80% of the previous band's: decaying but
+  still visible. A steady (`x + Sin[x]`) or growing (`E^-x Cos[5 x]` to the
+  left) oscillation is not followed.
+- **Accumulating families.** A Solve family is outward (unbounded) only when
+  its members far in `C[1]` are also the largest; the one-sided
+  `1/Sqrt[Pi C[1] ...]` families of `Sin[1/x^2]` spread as they accumulate at
+  0, and made the window `{-0.0002, 0.0002}` (now `{-2.2, 2.2}`).
 - **Waves.** A quasi-periodic `f` (all occurrences periodic, no common period)
   gets two periods of its slowest wave instead of a feature window; an
   unbounded feature set gets at least two periods of the slowest wave of a
@@ -422,6 +436,14 @@ After the window is chosen from the feature hull (`pr_widen_1d`):
   `c ± 10` as in 1-D.
 - An axis in which `f` is even or odd (eight scattered points) gets a window
   symmetric about 0.
+- A section through the origin that is free of its variable (`Sin[x] E^(-y^2)`
+  is 0 along `x = 0`; `x^2/(x^2 + y^2)` is 1 along `y = 0`) is replaced by the
+  section through 1.
+- A single feature has no scale of its own (1-D gives it `c ± 10`); on a
+  surface it takes the other axis's width when that axis has a scale from a
+  hull (not a period: `Sin[100 x] + y^2` is a valley along `y` at any scale).
+  The monkey saddle `x^3 - 3 x y^2` gets `{-1.2, 1.2}^2`, `y/(1 + x^2)` the
+  same.
 
 ### 10.4 Several curves and the variables (#342)
 

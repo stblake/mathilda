@@ -274,6 +274,16 @@ void test_scale_beyond_the_features(void) {
      * a period: at least two periods of its slowest wave */
     expect_window("Sin[x] + Sin[Sqrt[2] x]", -2 * M_PI, 2 * M_PI, 1e-9);
     expect_contains("x Sin[x]", -6.2, 6.2);
+    /* a decaying envelope is followed; a steady or growing one is not */
+    expect_contains("Exp[-x^2] Sin[10 x]", -1.2, 1.2);
+    expect_within("Exp[-x^2] Sin[10 x]", -3, 3);
+    expect_within("x + Sin[x]", -12, 12);
+    expect_contains("E^(x/10) Sin[x]", -10, 6);
+    /* an accumulating Solve family is not an unbounded one */
+    expect_contains("Sin[1/x^2]", -0.8, 0.8);
+    expect_within("Sin[1/x^2]", -3, 3);
+    expect_contains("Clip[x, {-1, 1}]", -1.2, 1.2);
+    expect_within("Clip[x, {-1, 1}]", -5, 5);
 }
 
 /* ---- Plot`EstimatePlotRange: the safeguards ---- */
@@ -528,6 +538,19 @@ void test_plot3d_singular_point(void) {
     }
 }
 
+void test_plot3d_degenerate_sections_and_scales(void) {
+    /* the section through the origin vanishes: one through 1 instead */
+    expect2_within("Sin[x] E^(-y^2)", -7, 7, -3, 3);
+    expect2_contains("Sin[x] E^(-y^2)", -6, 6, -0.7, 0.7);
+    /* a single feature borrows the other axis's scale */
+    double r[4];
+    est2("x^3 - 3 x y^2", r);
+    if (!(fabs((r[1] - r[0]) - (r[3] - r[2])) < 1e-9 && r[1] - r[0] <= 10))
+        fail("monkey saddle on a square", "x^3 - 3 x y^2", r[0], r[1]);
+    expect2_within("y/(1 + x^2)", -3, 3, -3, 3);
+    expect2_contains("y/(1 + x^2)", -0.6, 0.6, -0.6, 0.6);
+}
+
 void test_plot3d_safeguards(void) {
     double r[4];
     est2("3", r);
@@ -613,6 +636,7 @@ int main(void) {
     TEST(test_plot3d_periodic_and_anisotropic);
     TEST(test_plot3d_oscillation_without_period);
     TEST(test_plot3d_singular_point);
+    TEST(test_plot3d_degenerate_sections_and_scales);
     TEST(test_plot3d_safeguards);
     TEST(test_plot3d_api_and_integration);
     TEST(test_budget);

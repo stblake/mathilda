@@ -1207,7 +1207,10 @@ features there, as `Sin[x^2]` for `Sin[x^2 + y^2]`, make the axis unbounded)
 and the critical points, and a multi-scale grid scan; a periodic or
 quasi-periodic direction gets two periods, a cluster of grid cells within two
 grid steps is a single point (the singular point of `x^2/(x^2 + y^2)`), and an
-axis in which `f` is even or odd gets a symmetric window.
+axis in which `f` is even or odd gets a symmetric window. A section through
+the origin free of its variable is replaced by one through 1, and an axis
+whose only feature is a single point takes the other axis's width when that
+comes from a hull of features (`x^3 - 3 x y^2`: `{-1.2, 1.2}^2`).
 
 Machine artefacts are not features: a sign change of `f'` or `f''`, an exact
 zero sample of either, and a real/undefined transition of `f` are checked by
@@ -1223,7 +1226,9 @@ relative to the window's range of `f` (cooling, half-life, logistic growth,
 changed by as much as across the features. A window padded from a hull of
 features grows by at most half its width a side; one from a single feature or
 none is extended freely. A narrow cluster within three of its widths of the
-origin is widened to include it.
+origin is widened to include it. For infinitely many features, a decaying
+envelope is followed while the oscillation stays above 20% of the window's
+(`Exp[-x^2] Sin[10 x]`: `{-1.3, 1.3}`).
 
 Method: `Solve[..., Reals]` (then `NSolve` on `|x| < 100`) under
 `TimeConstrained` for each feature equation (0.06 s and 0.03 s), a multi-scale

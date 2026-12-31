@@ -1371,15 +1371,18 @@ static bool pr_range(PrScope* s, const PrFn* f, double lo, double hi, double* fm
 }
 
 /* Extend one end of [*lo, *hi] (side -1: lo, +1: hi) until f is within the
- * band of its finite limit L there, relative to the range of f over the
- * window: cooling 20 + 70 E^(-0.05 t) gets its approach to 20, the half-life
+ * band of its finite limit L there, relative to the range of f over that
+ * side's half of the window: cooling 20 + 70 E^(-0.05 t) gets its approach to 20, the half-life
  * 100 (1/2)^(t/5730) its decay instead of a straight line from 100.1 to 99.9.
  * `cap` bounds the new end's distance from the old (INFINITY: none). */
 static void pr_extend_to_limit(PrScope* s, const PrFn* f, int side, double L, double cap,
                                double* lo, double* hi) {
     double end = side > 0 ? *hi : *lo, fe;
-    double ymin, ymax;
-    if (!prfn_at(s, f, end, &fe) || !pr_range(s, f, *lo, *hi, &ymin, &ymax)) return;
+    double ymin, ymax, mid = 0.5 * (*lo + *hi);
+    /* the range over this side's half of the window: a blow-up on the other
+     * side (E^(1/x) toward 0+) says nothing about the approach here */
+    if (!prfn_at(s, f, end, &fe)
+        || !pr_range(s, f, side > 0 ? mid : *lo, side > 0 ? *hi : mid, &ymin, &ymax)) return;
 #define PR_NEAR(y) (fabs((y) - L) <= PR_LIMIT_BAND * (fmax_(y) - fmin_(y)))
 #define fmax_(y) fmax(fmax(ymax, (y)), L)
 #define fmin_(y) fmin(fmin(ymin, (y)), L)
@@ -1742,6 +1745,13 @@ static void pr_section(PrScope* s, const Expr* g, size_t vi, double value, DVec*
     Expr* var = s->vars[vi];
     Expr* val = (value == 0) ? expr_new_integer(0) : expr_new_real(value);
     Expr* sec = pr_eval(s, mk2(SYM_ReplaceAll, expr_copy((Expr*)g), mk2(SYM_Rule, expr_copy(other), val)));
+    if (value == 0 && sec && !mentions(sec, var)) {
+        /* the section through the origin is degenerate (Sin[x] E^(-y^2) is 0
+         * along x = 0): one through other = 1 instead */
+        expr_free(sec);
+        sec = pr_eval(s, mk2(SYM_ReplaceAll, expr_copy((Expr*)g),
+                             mk2(SYM_Rule, expr_copy(other), expr_new_integer(1))));
+    }
     if (sec && vi == 1)
         sec = pr_eval(s, mk2(SYM_ReplaceAll, sec, mk2(SYM_Rule, expr_copy(var), expr_copy(s->vars[0]))));
     Expr* v0 = s->vars[0];
@@ -2147,13 +2157,26 @@ static void pr_estimate_2d_body(PrScope* s, Expr* g, double r[4]) {
         }
     /* per-axis selection */
     double w[4];
-    bool have[2], periodic[2];
+    bool have[2], periodic[2], single[2] = { false, false };
     for (int a = 0; a < 2; a++) {
         periodic[a] = P[a] > 0;
         if (periodic[a]) { w[2 * a] = -P[a]; w[2 * a + 1] = P[a]; have[a] = true; continue; }
         pr_sort_unique(&feat[a]);
-        have[a] = pr_select(&feat[a], unb[a], 12, pr_wave_scale(s, g, (size_t)a), &w[2 * a], &w[2 * a + 1], NULL);
+        PrHull hl;
+        have[a] = pr_select(&feat[a], unb[a], 12, pr_wave_scale(s, g, (size_t)a), &w[2 * a], &w[2 * a + 1], &hl);
+        single[a] = have[a] && hl.bounded && hl.b - hl.a <= 1e-9 * fmax(1.0, fabs(hl.a) + fabs(hl.b));
     }
+    /* a single feature has no scale of its own (1-D gives it +-10); on a
+     * surface the other axis's scale, if it has one, is the better guess:
+     * the monkey saddle x^3 - 3 x y^2 is seen on a square.  (Not a period:
+     * Sin[100 x] + y^2 is a valley along y at any scale.) */
+    for (int a = 0; a < 2; a++)
+        if (single[a] && have[1 - a] && !single[1 - a] && !periodic[1 - a]) {
+            double half = 0.5 * (w[2 * (1 - a) + 1] - w[2 * (1 - a)]);
+            double c = 0.5 * (w[2 * a] + w[2 * a + 1]);
+            w[2 * a] = c - half;
+            w[2 * a + 1] = c + half;
+        }
     /* an axis with no localized feature takes the other's width, centred at 0 */
     for (int a = 0; a < 2; a++)
         if (!have[a] && have[1 - a]) {
