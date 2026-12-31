@@ -483,7 +483,7 @@ static void param_add_band(ParamBand* band, const ParamPt* pts, size_t n) {
             pp[i].break_before = pts[i].break_before;
         }
         double lo, hi;
-        if (plot_band_trim(pp, n, &lo, &hi)) band->clipped = true;
+        if (plot_band_trim(pp, n, false, false, &lo, &hi)) band->clipped = true;
         if (!band->any || lo < band->lo[a]) band->lo[a] = lo;
         if (!band->any || hi > band->hi[a]) band->hi[a] = hi;
     }

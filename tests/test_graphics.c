@@ -249,6 +249,32 @@ void test_plot_pole_range(void) {
     assert_eval_eq("Clear[f,p,q,r]", "Null", 0);
 }
 
+/* A one-sided super-polynomial blow-up (the essential singularity of
+ * Exp[1/x] at 0+, which tends to 0 from the left) is trimmed like a pole,
+ * both at an interior break and at an end of the range the curve stops short
+ * of.  Before, only a break with a runaway on BOTH sides was trimmed, so the
+ * 10^226 spike set the range and flattened the curve. */
+void test_plot_essential_singularity_range(void) {
+    assert_eval_eq("ok[f_, r_, lo_, hi_] := Module[{y = PlotRange[Plot[f, r]][[2]]},"
+                   " lo[[1]] <= y[[1]] <= lo[[2]] && hi[[1]] <= y[[2]] <= hi[[2]]]", "Null", 0);
+    assert_eval_eq("{ok[Exp[1/x], {x,-2,2}, {0,0}, {2,50}], ok[Exp[1/x], {x,-5,5}, {0,0}, {1.3,50}],"
+                   " ok[Exp[1/x], {x,-1,1}, {0,0}, {2.8,50}], ok[Exp[1/x], {x,0,3}, {1.39,1.4}, {2,50}],"
+                   " ok[x Exp[1/x], {x,-2,2}, {-1.3,-1.2}, {2,50}]}",
+                   "{True, True, True, True, True}", 0);
+    /* An open end with a pole (1/x stops short of 0) is trimmed too. */
+    assert_eval_eq("ok[1/x, {x,0,3}, {0.33,0.34}, {1,50}]", "True", 0);
+    /* Unchanged: genuine growth up to a sampled end, slow divergence (Log),
+     * bounded curves, and two-sided poles. */
+    assert_eval_eq("PlotRange[Plot[Exp[x], {x,0,10}]][[2]] == {1., Exp[10.]}", "True", 0);
+    assert_eval_eq("ok[Log[x], {x,0,5}, {-7,-6}, {1.6,1.61}]", "True", 0);
+    assert_eval_eq("PlotRange[Plot[x^2, {x,-2,2}]][[2]][[2]] == 4.", "True", 0);
+    assert_eval_eq("{ok[Exp[-1/x^2], {x,-2,2}, {0,0}, {0.77,0.78}], ok[Sin[1/x], {x,-1,1}, {-1,-0.99}, {0.99,1}],"
+                   " ok[Exp[1/x^2], {x,-2,2}, {1.28,1.29}, {10,12}], ok[Tan[x], {x,-5,5}, {-8,-5}, {5,8}],"
+                   " ok[1/x, {x,-1,1}, {-15,-8}, {8,15}]}",
+                   "{True, True, True, True, True}", 0);
+    assert_eval_eq("Clear[ok]", "Null", 0);
+}
+
 void test_single_curve_styles(void) {
     assert_eval_eq("s = {Thickness[0.03], Red}; "
                    "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
@@ -1221,6 +1247,7 @@ int main(void) {
     TEST(test_style_directive_symbols);
     TEST(test_lighter_darker);
     TEST(test_plot_pole_range);
+    TEST(test_plot_essential_singularity_range);
     TEST(test_single_curve_styles);
     TEST(test_parametricplot_single_legend_colour);
     TEST(test_plot_style_per_curve);

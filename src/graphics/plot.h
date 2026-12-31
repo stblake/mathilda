@@ -72,10 +72,14 @@ double* plot_pole_exclusions(Expr* body, Expr* var, double xmin, double xmax,
                              double* excl, size_t* nexcl);
 
 /* The displayed band of one sampled curve p[0 .. n) (x the abscissa, in
- * order; breaks marked): its extent, with a pole's runaway tails trimmed to
- * the robust range where the curve breaks with a runaway on both sides.
- * Returns whether anything was trimmed.  Plot's y-band; ParametricPlot reads
- * each coordinate against the parameter. */
-bool plot_band_trim(const PlotPoint* p, size_t n, double* lo, double* hi);
+ * order; breaks marked): its extent, with the runaway tail of a singularity
+ * trimmed to the robust range -- at a break where either side runs away
+ * (a pole, or a one-sided essential singularity such as Exp[1/x] at 0), or
+ * at an end the curve stops short of (open_lo / open_hi: the function is
+ * undefined or excluded at that end of the range).  Returns whether anything
+ * was trimmed.  Plot's y-band; ParametricPlot reads each coordinate against
+ * the parameter. */
+bool plot_band_trim(const PlotPoint* p, size_t n, bool open_lo, bool open_hi,
+                    double* lo, double* hi);
 
 #endif /* MATHILDA_GRAPHICS_PLOT_H */

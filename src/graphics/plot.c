@@ -660,10 +660,24 @@ static Expr** build_fill_quads(const PlotPoint* pts, size_t run_start, size_t ru
 
 /* Adaptive samples cluster near a pole. Estimate the visible band from
  * the samples nearest evenly spaced x positions instead, without another
- * evaluation. Only trim a tail at an actual break, with a runaway on both
- * sides. A steep continuous curve or a bounded step keeps its full extent.
- * Shared with ParametricPlot, which reads each coordinate against t. */
-bool plot_band_trim(const PlotPoint* p, size_t n, double* out_lo, double* out_hi) {
+ * evaluation. Only trim a tail that runs away INTO a singularity: at a break,
+ * or at an open end (open_lo / open_hi: the curve stops short of that end of
+ * the range because the function is undefined or excluded there).
+ *
+ * A side "runs away" when its last sample before the singularity lies far
+ * outside the robust band AND jumps by more than the band's span from its
+ * inward neighbour: the samples cluster at the singularity, so a divergence
+ * shows up as consecutive samples whose values explode.  Each side is judged
+ * on its own.  A pole (1/x, Tan) runs away on both sides; an essential
+ * singularity such as Exp[1/x] at 0 runs away on one side only, its other
+ * side tending to a finite limit (0 from the left), and is trimmed all the
+ * same -- requiring a runaway on both sides is what let its 10^226 spike set
+ * the range.  A steep continuous curve (Exp[x] up to its closed right end), a
+ * slow divergence (Log[x] at 0: the step between samples stays small) or a
+ * bounded step keeps its full extent.  Shared with ParametricPlot, which
+ * reads each coordinate against t. */
+bool plot_band_trim(const PlotPoint* p, size_t n, bool open_lo, bool open_hi,
+                    double* out_lo, double* out_hi) {
     double lo = p[0].y, hi = lo;
     bool gap = false, clipped = false;
     for (size_t i = 1; i < n; i++) {
@@ -671,7 +685,7 @@ bool plot_band_trim(const PlotPoint* p, size_t n, double* out_lo, double* out_hi
         if (p[i].y > hi) hi = p[i].y;
         if (p[i].break_before) gap = true;
     }
-    if (gap && n >= 8) {
+    if ((gap || open_lo || open_hi) && n >= 8) {
         enum { BINS = 100 };
         double ys[BINS];
         size_t k = 0;
@@ -684,19 +698,34 @@ bool plot_band_trim(const PlotPoint* p, size_t n, double* out_lo, double* out_hi
         plot_robust_yrange(ys, BINS, &a, &b);
         double span = b - a;
         bool trim_lo = false, trim_hi = false;
+#define PBT_RUNAWAY(v, w) (fabs((v) - (w)) > span && ((v) < a - span || (v) > b + span))
+#define PBT_MARK(v) do { if ((v) == lo) trim_lo = true; if ((v) == hi) trim_hi = true; } while (0)
         for (size_t i = 2; i + 1 < n && span > 0; i++) {
             if (!p[i].break_before || p[i-1].break_before || p[i+1].break_before) continue;
             double l = p[i-1].y, r = p[i].y;
-            if (fabs(l - p[i-2].y) <= span || fabs(r - p[i+1].y) <= span) continue;
-            if ((l >= a - span && l <= b + span) || (r >= a - span && r <= b + span)) continue;
-            if (l == lo || r == lo) trim_lo = true;
-            if (l == hi || r == hi) trim_hi = true;
+            if (PBT_RUNAWAY(l, p[i-2].y)) PBT_MARK(l);
+            if (PBT_RUNAWAY(r, p[i+1].y)) PBT_MARK(r);
         }
+        bool end_lo = false, end_hi = false;   /* an open end that runs away */
+        if (span > 0 && open_lo && !p[1].break_before && PBT_RUNAWAY(p[0].y, p[1].y)) {
+            PBT_MARK(p[0].y);
+            end_lo = true;
+        }
+        if (span > 0 && open_hi && !p[n-1].break_before && PBT_RUNAWAY(p[n-1].y, p[n-2].y)) {
+            PBT_MARK(p[n-1].y);
+            end_hi = true;
+        }
+#undef PBT_MARK
+#undef PBT_RUNAWAY
         if (trim_lo || trim_hi) {
             /* A pole and a finite peak can occur on the same curve. Keep
-             * both outer endpoints and every interior turning point. */
-            if (trim_lo) lo = fmin(a, fmin(p[0].y, p[n-1].y));
-            if (trim_hi) hi = fmax(b, fmax(p[0].y, p[n-1].y));
+             * both outer endpoints (unless one IS the runaway) and every
+             * interior turning point. */
+            double e_lo = a, e_hi = b;
+            if (!end_lo) { e_lo = fmin(e_lo, p[0].y);   e_hi = fmax(e_hi, p[0].y); }
+            if (!end_hi) { e_lo = fmin(e_lo, p[n-1].y); e_hi = fmax(e_hi, p[n-1].y); }
+            if (trim_lo) lo = e_lo;
+            if (trim_hi) hi = e_hi;
             for (size_t i = 1; i + 1 < n; i++) {
                 if (p[i].break_before || p[i+1].break_before) continue;
                 double y = p[i].y;
@@ -711,9 +740,11 @@ bool plot_band_trim(const PlotPoint* p, size_t n, double* out_lo, double* out_hi
     return clipped;
 }
 
-static void add_plot_band(PlotBand* band, const PlotPoint* p, size_t n) {
+/* `open_lo` / `open_hi`: the curve does not reach that end of the sampled
+ * range (see plot_band_trim). */
+static void add_plot_band(PlotBand* band, const PlotPoint* p, size_t n, bool open_lo, bool open_hi) {
     double lo, hi;
-    if (plot_band_trim(p, n, &lo, &hi)) band->clipped = true;
+    if (plot_band_trim(p, n, open_lo, open_hi, &lo, &hi)) band->clipped = true;
     gfx_box_add(&band->extent, &lo, 1);
     gfx_box_add(&band->extent, &hi, 1);
 }
@@ -784,7 +815,14 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
     autocompiled_free(ac);
 
     if (!pts || npts == 0) { free(pts); return NULL; }
-    if (sopts->band) add_plot_band(sopts->band, pts, npts);
+    if (sopts->band) {
+        /* An end the samples stop short of (the function undefined there, as
+         * Exp[1/x] at x = 0, or an exclusion trimmed it, as 1/x) is a
+         * singularity the band may trim; a sampled end is a genuine value. */
+        double tol = (xmax - xmin) * 1e-9;
+        add_plot_band(sopts->band, pts, npts,
+                      pts[0].x > xmin + tol, pts[npts-1].x < xmax - tol);
+    }
 
     /* Worst case: every point becomes its own colored 2-point segment (2
      * primitives each, ~2*npts) plus Filling's strip (up to 2*(npts-1)

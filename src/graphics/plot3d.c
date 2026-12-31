@@ -630,7 +630,7 @@ static bool grid_zrange(const GridPt* grid, long n, double* zlo, double* zhi) {
 }
 
 /* The automatic vertical range of a surface with a pole. Plot trims a curve's
- * band at a break with a runaway on both sides (plot_band_trim); the surface
+ * band where it runs away into a singularity (plot_band_trim); the surface
  * analogue is a grid spike that runs away. A candidate is a value outside the
  * robust band (plot_robust_yrange: median +- 4 MADs) that is a local extreme
  * along x or along y (ties allowed, for a pole midway between two samples)

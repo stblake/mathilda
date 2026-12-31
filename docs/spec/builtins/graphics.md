@@ -794,8 +794,16 @@ Rendering options (read by `Show`/`Plot`'s renderer, stored as trailing
 | `Epilog` | none | none | extra primitive(s), drawn last in data coordinates (on top of the curve; still pans/zooms with it) |
 | `LabelStyle` | none | none | `RGBColor`/`GrayLevel`/`Hue` fallback seeded into `AxesStyle`/`TicksStyle`/`FrameStyle` before any of those are individually resolved -- a specific one still overrides it, regardless of argument order |
 
-When a sampled curve runs away on both sides of an automatic break,
-`Plot` stores the display range on the returned graphic. The estimate uses
+When a sampled curve runs away into a singularity -- on either side of an
+automatic break, or at an end of the range the curve stops short of because
+the function is undefined or excluded there -- `Plot` stores the display range
+on the returned graphic. A side runs away when its last sample lies far
+outside the robust band and jumps by more than the band's span from its
+neighbour, so a pole (`1/x`, `Tan`) and a one-sided essential singularity
+(`Exp[1/x]` at `0+`, which tends to `0` from the left) are trimmed alike:
+`Plot[Exp[1/x], {x, -2, 2}]` has the range `{0, 6.64}`, not `{0, 3.3*10^226}`.
+Genuine growth up to a sampled end (`Exp[x]` on `{0, 10}`) and a slow
+divergence (`Log[x]` at `0`) keep their full extent. The estimate uses
 the existing samples nearest uniformly spaced x positions so that extra
 refinement near a pole does not dominate it. Each curve contributes its
 own extent. The lines retain the full data for `Show[p, PlotRange -> All]`.
