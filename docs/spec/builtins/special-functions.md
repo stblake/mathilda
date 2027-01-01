@@ -2912,16 +2912,32 @@ returns Ai(z) and Ai′(z) together).
   `tools/sf_accuracy/gen_airy_tables.py`) and the Poincaré expansions beyond,
   with ζ = (2/3)x^{3/2} in double-double; for complex z, the Maclaurin series
   for |z| ≤ 1 and otherwise DLMF 9.6.1–9.6.3 through K and I of order ±1/3, 2/3
-  (one core call), continued across Re ζ < 0. Accuracy: ≤ 4 ulp of the local
-  magnitude on the real line, median ≈ 1 and max ≤ 10 for complex arguments.
-  Values beyond the double range decline to the arbitrary-precision path
-  (`AiryAi[120.] = 2.1575×10^-382`, previously flushed to `0.`).
+  (one core call), continued across Re ζ < 0. In the strip
+  |Im z| sqrt(max(|Re z|, 1)) ≤ 1/4 the complex value is instead the Taylor
+  series in i·Im z about the real point, from the real kernel and the
+  recurrence f⁽ⁿ⁺²⁾ = x f⁽ⁿ⁾ + n f⁽ⁿ⁻¹⁾, so a tiny imaginary part is
+  y f′(x) and not rounding noise (`Im[AiryAi[-5. + 1.*^-300 I]]` is
+  3.27×10^-301). Accuracy (mpmath at 60 digits on the same doubles): ≤ 5 ulp
+  on the real line (of the envelope (Ai² + Bi²)^{1/2} on the oscillatory axis,
+  relative elsewhere); for complex arguments ≤ 5 ulp of |f| + |z f′|, the
+  change one ulp of z makes. Values beyond the double range, and real x below
+  −1.4×10^10 (where a double ζ cannot carry the phase), decline to arb at 53
+  bits with a phase guard: extended-exponent numbers
+  (`AiryAi[120.] = 2.1575×10^-382`) in ~30 µs, `AiryAi[-1.*^300]` to the ulp
+  in ~50 µs. Past MPFR's exponent range the value is `Overflow[]`
+  (`General::ovfl`; `AiryAi[1.*^300 I]`) or `Underflow[]` (`AiryAi[1.*^300]`).
+  The reference flushes an underflowing machine Ai to `0.`; Mathilda keeps the
+  extended number, as it does for `Exp[-1000.]`.
 - **Numerics.** With an inexact argument, machine- and arbitrary-precision
-  (MPFR) real and complex inputs evaluate numerically. At **arbitrary precision**
-  all four Airy heads route through arb's `acb_hypgeom_airy` (`flint_num_airy_*`),
-  ~9× faster than the MPFR core and faster than the reference (Airy is entire, so
-  arb's values match directly); machine `double` keeps the unified `acx` core,
-  which routes on `r = |z|` and the requested precision `P`:
+  (MPFR) real and complex inputs evaluate numerically. At **arbitrary
+  precision**, and for a machine argument the raw-double kernel declines, all
+  four Airy heads route through arb's `acb_hypgeom_airy` (`flint_num_airy_*`)
+  on a dedicated ladder: 1.5 log2|z| guard bits so ζ reaches the target
+  absolutely, and no acceptance of a ball that contains 0 (an Airy function is
+  not 0 at a representable point; `AiryAi[-10^300\`30]` had come back as
+  `0\`\`30`). It is abort-protected and polls the `TimeConstrained` deadline
+  between rungs. The unified `acx` core remains the fallback when arb declines
+  (or without FLINT); it routes on `r = |z|` and the requested precision `P`:
   - a **Maclaurin series** for small/moderate `r` (recurrence
     `a_n = a_{n-3}/(n(n-1))` from Ai″ = z Ai, with `(2/3) r^{3/2}/ln2` guard bits
     to absorb the partial-sum cancellation), and
@@ -3005,13 +3021,17 @@ Bi′(z) together).
   `tools/sf_accuracy/gen_airy_tables.py`) and the Poincaré expansions beyond,
   with ζ = (2/3)x^{3/2} in double-double; for complex z, the Maclaurin series
   for |z| ≤ 1 and otherwise DLMF 9.6.1–9.6.3 through K and I of order ±1/3, 2/3
-  (one core call), continued across Re ζ < 0. Accuracy: ≤ 4 ulp of the local
-  magnitude on the real line, median ≈ 1 and max ≤ 10 for complex arguments.
-  Values beyond the double range decline to the arbitrary-precision path
-  (`AiryAi[120.] = 2.1575×10^-382`, previously flushed to `0.`).
+  (one core call), continued across Re ζ < 0, and near the real axis the
+  Taylor series about the real point (see `AiryAi`). Accuracy as for
+  `AiryAi`. Values beyond the double range, and x below −1.4×10^10, go to
+  arb at 53 bits (`AiryBi[150.] ≈ 1.2805×10^531` in ~40 µs, previously 2.3 ms
+  in the MPFR core); past MPFR's exponent range `AiryBi[1.*^300]` is
+  `Overflow[]` with `General::ovfl`, as in the reference (it stayed
+  unevaluated).
 - **Numerics.** With an inexact argument, machine- and arbitrary-precision
-  (MPFR) real and complex inputs evaluate numerically. The unified core routes
-  on `r = |z|`, `θ = arg z`, and the requested precision `P`:
+  (MPFR) real and complex inputs evaluate numerically, through arb on the
+  ladder described under `AiryAi`. The unified `acx` core is the fallback; it
+  routes on `r = |z|`, `θ = arg z`, and the requested precision `P`:
   - a **Maclaurin series** for small/moderate `r` (recurrence
     `b_n = b_{n-3}/(n(n-1))` from Bi″ = z Bi, seeded by `Bi(0)`/`Bi′(0)`, with
     `(2/3) r^{3/2}/ln2` guard bits to absorb the partial-sum cancellation),
@@ -5889,9 +5909,11 @@ Out[2]= -177.009251046479206825466153442
   `ZetaZero`); a non-integer or non-positive index stays unevaluated.
 - arb's `arb_hypgeom_airy_zero` (the asymptotic expansion of the zero, DLMF
   9.9.6-9.9.9, refined by Newton with a certified enclosure), at the requested
-  precision. Without FLINT they stay unevaluated. Past arb's 62-bit index range
-  (and from `k = 2^40` at up to 300 bits) the same asymptotic expansion is
-  summed directly, its omitted term below the precision.
+  precision (abort-protected, with a `TimeConstrained` poll per rung). Without
+  FLINT they stay unevaluated. Past arb's 62-bit index range (`k ≥ 2^62`) the
+  asymptotic expansion through t^-10 (DLMF 9.9.18–9.9.19) is summed directly;
+  its omitted term is below 2^-760 there, so it answers up to 740 bits
+  (`N[AiryAiZero[2^62], 100]` had stayed unevaluated).
 - The two-argument form `AiryAiZero[k, x0]` (and siblings) is the `k`-th zero
   less than `x0`: `N[AiryBiPrimeZero[1, -3]]` is `-4.07316`.
 - No packed / `NDArray` / `Compile` surface: the argument is an exact index.
