@@ -381,6 +381,40 @@ static void test_polylog_real_kernel_routes(void) {
     assert_eval_eq("Head[PolyLog[2.5, 3.]]", "Complex", 0);
 }
 
+/* Complex order at machine precision: arb's polylog at 53 bits inside the
+ * machine kernel (sf_polylog_c), so the scalar, packed, NDArray and Compile[]
+ * surfaces all answer it.  The MPFR zeta expansion it replaced called the
+ * Zeta and Gamma builtins per term and lost every digit to cancellation once
+ * |Im s| grew: PolyLog[0.5 + 3000. I, 0.9 + 0.1 I] was -1.9*10^18 (0.26 s);
+ * mpmath at 80 digits on the same doubles. */
+static void assert_cclose(const char* in, double er, double ei, double rel) {
+    char buf[512];
+    snprintf(buf, sizeof buf, "Module[{v = %s}, If[MachineNumberQ[Re[v]] && MachineNumberQ[Im[v]], "
+             "Abs[v - (%.17g + %.17g I)]/Abs[%.17g + %.17g I] < %g, v]]", in, er, ei, er, ei, rel);
+    assert_eval_eq(buf, "True", 0);
+}
+static void test_polylog_complex_order_machine(void) {
+    assert_cclose("PolyLog[0.5 + 300. I, 0.9]", 1.1282097528793856932, -0.43037454532502532606, 1e-15);
+    assert_cclose("PolyLog[0.5 + 3000. I, 0.9 + 0.1 I]", 0.89378571469637359157, 0.51773697669047784858, 1e-15);
+    assert_cclose("PolyLog[-2.5 + 7. I, 0.3 - 0.2 I]", 0.6243671206619766856, 0.053156242185172168139, 1e-15);
+    assert_cclose("PolyLog[1.5 - 20. I, -3.]", -169.34366087511400842, 90.958974877785092836, 1e-15);
+    assert_cclose("PolyLog[0.2 + 1. I, 0.5 - 1. I]", -0.089852589662841296517, -0.59586482412106455654, 1e-15);
+    /* on the cut: the value from below, as for a real order */
+    assert_eval_eq("PolyLog[2.5 + 1. I, 3.] == PolyLog[2.5 + 1. I, 3. - 1.*^-14 I]", "True", 0);
+    /* the arbitrary-precision zeta expansion declines where its terms peak
+     * past the guard bits (it returned -1.25*10^744 here; arb: 1.93*10^772) */
+    assert_eval_eq("Abs[N[PolyLog[41/2 + 3000 I, 100 - 10^-12 I], 20] / "
+                   "(1.9263896555401006595`20*^772 + 5.6481096536416189054`20*^771 I) - 1] < 10^-15", "True", 0);
+    /* machine value past the double range: arb, a 53-bit number, in
+     * milliseconds (the MPFR series summed 4*10^6 terms, 4 s) */
+    assert_eval_eq("Abs[PolyLog[-200.3, 0.999] / 2.7790128069029039312`20*^979 - 1] < 10^-15", "True", 0);
+    assert_eval_eq("First[AbsoluteTiming[PolyLog[-200.3, 0.999]]] < 0.5", "True", 0);
+    assert_eval_eq("First[AbsoluteTiming[Do[PolyLog[0.5 + 300. I + k, 0.9], {k, 20}]]] < 0.5", "True", 0);
+    /* every surface, bit for bit */
+    nd_surfaces_install();
+    assert_nd_surfaces("PolyLog[0.5 + 300. I, #] &", "{0.3, 0.9, -0.7, Complex[0.2, 0.6]}");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -405,6 +439,7 @@ int main() {
     TEST(test_polylog_large_z);
     TEST(test_polylog_roots_of_unity);
     TEST(test_polylog_real_kernel_routes);
+    TEST(test_polylog_complex_order_machine);
 
     printf("All PolyLog tests passed.\n");
     return 0;

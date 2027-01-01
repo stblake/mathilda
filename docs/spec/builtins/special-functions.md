@@ -2546,6 +2546,26 @@ Implemented in `src/special_functions/polylog.c`, modelled on `Gamma` / `Zeta`.
   - The dilogarithm and trilogarithm at ½:
     `PolyLog[2, 1/2] = Pi²/12 - Log[2]²/2`,
     `PolyLog[3, 1/2] = Log[2]³/6 - Pi² Log[2]/12 + 7 Zeta[3]/8`.
+- **Complex order at machine precision** (2027-01-02): `sf_polylog_c` answers
+  it with arb's `acb_polylog` at 53 bits on the precision ladder (certified or
+  declined, abort-protected and polled), so every surface (scalar, packed,
+  NDArray, `Compile[]`) evaluates it. The MPFR zeta expansion it replaced
+  called the `Zeta` and `Gamma` builtins per term and lost every digit once
+  `|Im s|` grew: `PolyLog[0.5 + 3000. I, 0.9 + 0.1 I]` was `-1.9*10^18`
+  (0.26 s; true `0.8938 + 0.5177 I`, 45 ms now), `PolyLog[0.5 + 300. I, 0.9]`
+  was off by 3*10⁻¹² (65 ms → 1 ms). On the cut the value is taken from below.
+- **The MPFR kernels** (power series, Jonquière / zeta expansion, Li₂
+  inversion) run abort-protected and poll the deadline per term (2027-01-02),
+  so a `TimeConstrained` Table calling them per element is no longer unwound
+  with its buffer (`Table[PolyLog[-200.3, 0.999 - k*1.*^-9], {k, 10^7}]`
+  leaked 160 MB over three timeouts). The zeta expansion now declines when it
+  cannot keep the output's digits: when its terms peak past 2⁵⁶ of the result
+  (`|s| |log z|/(2 π) > 38.8`) or when it reaches its term cap unconverged —
+  `N[PolyLog[41/2 + 3000 I, 100 - 10^-12 I], 20]` was `-1.25*10^744` (true
+  `1.93*10^772`), `PolyLog[0.5 + 10^5 I, 1.5]` was `-2.1*10^1381`; arb
+  answers both. A machine call the machine kernel declines goes to arb at 53
+  bits before the MPFR series (a value past the double range is a 53-bit
+  number): `PolyLog[-200.3, 0.999]` summed 4*10⁶ terms (4 s), now ~1 ms.
 - **Machine numerics.** A machine-precision call with a real order is answered
   by the raw-`double` kernels of `sf_machine_zeta.c` (`sf_machine_polylog` for
   real z, `sf_polylog_c` for complex z), shared bit for bit with the packed /
@@ -2569,7 +2589,7 @@ Implemented in `src/special_functions/polylog.c`, modelled on `Gamma` / `Zeta`.
   `PolyLog[2, v]` ≈ 5 ms (SciPy `spence` 27 ms).
 - **Arbitrary precision and declines.** With at least one inexact operand,
   arbitrary-precision (MPFR) real and complex inputs — and machine inputs the
-  kernels decline (complex order, |z| out of reach, cancellation) — evaluate
+  kernels and arb decline (|z| out of reach, cancellation) — evaluate
   numerically:
   a direct power series for `|z| ≤ 1/2` (a fast pure-real path for real order and
   real −1 < z < 1), and the Jonquière / zeta expansion

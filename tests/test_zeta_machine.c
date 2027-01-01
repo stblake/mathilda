@@ -154,7 +154,8 @@ void test_zeta_family_declines() {
     /* Re a <= 0: declined, still numeric. */
     ASSERT(eval_num("HurwitzZeta[2., -0.5]", &re, &im));
     ASSERT(fabs(re - 8.934802200544679) < 1e-13);
-    /* Complex order: declined by the kernel, MPFR path. */
+    /* Complex order: arb's polylog at 53 bits inside the kernel (the MPFR
+     * zeta expansion lost every digit at large |Im s|). */
     ASSERT(eval_num("PolyLog[Complex[2.,1.], 0.5]", &re, &im));
     ASSERT(fabs(re - 0.55485354535332032) < 1e-13 && fabs(im - (-0.058049561791697155)) < 1e-13);
     /* LerchPhi at z = 1 is the Hurwitz kernel. */

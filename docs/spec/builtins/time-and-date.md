@@ -155,8 +155,9 @@ Evaluates `expr`, generating an interrupt to abort the evaluation if it has not 
   - the MPFR Bessel evaluators (`src/special_functions/bessel.c`) and the machine-precision arb ladders
     (`src/flint_num_bridge.c`) run abort-protected and poll between steps, so a `Table` or compiled loop
     calling them is never unwound with its buffers;
-  - the MPFR zeta (Euler–Maclaurin) kernel likewise runs abort-protected and polls per term (2027-01-02):
-    `Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]` leaked 240 MB over three 0.2 s timeouts, now nothing;
+  - the MPFR zeta (Euler–Maclaurin) and PolyLog kernels likewise run abort-protected and poll per term
+    (2027-01-02): `Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]` leaked 240 MB over three 0.2 s
+    timeouts and `Table[PolyLog[-200.3, 0.999 - k*1.*^-9], {k, 10^7}]` 160 MB; both now nothing;
   - an arbitrary-precision arb call is left unprotected on purpose: one call can run for tens of seconds
     (`N[GegenbauerC[10^5 + 1/3, 1/7, 3/10], 300]` is one 25 s call), and protected, a 0.2 s budget would
     wait for it. A timeout inside such a call still leaks its temporaries (~2 MB for

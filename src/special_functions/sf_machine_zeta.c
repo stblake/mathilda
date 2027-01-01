@@ -1836,7 +1836,16 @@ static bool sf_polylog_r_core(double s, double x, double* out) {
 bool sf_polylog_c(double sr, double si, double zr, double zi,
                   double* vr, double* vi) {
     if (!isfinite(sr) || !isfinite(si) || !isfinite(zr) || !isfinite(zi)) return false;
-    if (si != 0.0) return false;                       /* complex order: MPFR path */
+    /* A complex order: arb's acb_polylog at 53 bits on the precision ladder
+     * (abort-protected, polled), certified or declined.  The MPFR zeta
+     * expansion this bypassed called the Zeta and Gamma builtins per term
+     * (0.26 s for PolyLog[0.5 + 3000. I, 0.9 + 0.1 I]) and lost every digit
+     * to cancellation once |Im s| grew: that call returned -1.9*10^18 (true
+     * 0.894 + 0.518 I). */
+    if (si != 0.0) {
+        if (zi == 0.0 && zr > 1.0) zi = -0.0;          /* below the cut */
+        return flint_polylog_d(sr, si, zr, zi, vr, vi);
+    }
     double s = sr;
     if (s == 2.0) return sf_dilog_c(zr, zi, vr, vi);
     if (zi == 0.0) {

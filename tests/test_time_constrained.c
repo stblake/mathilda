@@ -473,6 +473,10 @@ void test_tc_special_function_leak_free(void) {
      * loop's own poll) */
     assert_timeout_leak_free("Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]");
     assert_timeout_leak_free("Table[Zeta[0.5 + (10.^5 + k) I], {k, 10^7}]");
+    /* PolyLog's MPFR series at a machine argument the machine kernel and arb
+     * both decline is protected and polled; the arb ladder per element too */
+    assert_timeout_leak_free("Table[PolyLog[-200.3, 0.999 - k*1.*^-9], {k, 10^7}]");
+    assert_timeout_leak_free("Table[PolyLog[0.5 + (3000. + k) I, 0.9 + 0.1 I], {k, 10^7}]");
 }
 
 void test_tc_compiled_loop_leak_free(void) {

@@ -59,6 +59,8 @@
 #include "sf_machine_nielsen.h" /* sf_nielsen_c: PolyLog[n, p, z] at machine precision */
 #include "sf_machine.h"      /* sf_machine_polylog: the real kernel */
 #include "sf_machine_zeta.h" /* sf_polylog_c: the complex kernel */
+#include "core.h"            /* tc_deadline_passed / tc_note_deadline */
+#include "funcprog.h"        /* abort_protect_push / _pop */
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -452,6 +454,48 @@ static bool pl_set_pcx_from_expr(pcx* out, Expr* e) {
 
 /* Gamma(w) into out. Real w uses mpfr_gamma; complex w routes through the
  * Gamma builtin (its arbitrary-precision Spouge kernel). */
+/* TimeConstrained.  The MPFR kernels below (the power series, the Jonquiere
+ * / zeta expansion, the Li_2 inversion) can run for seconds at a machine
+ * argument the machine kernel declined -- PolyLog[-200.3, 0.999] summed
+ * 4*10^6 terms (4 s) -- and TimeConstrained's backstop then unwound them
+ * with their mpfr temporaries and the Table or compiled loop calling
+ * PolyLog per element (80 MB a timeout).  So they run abort-protected
+ * (pl_guard_begin / pl_guard_end) and poll pl_stop() per term; stopped, the
+ * value is discarded, the timeout recorded (no jump) and the call left
+ * unevaluated for the evaluator to abort -- the pattern of bessel.c.  The
+ * Zeta / Gamma builtins the expansion calls per term evaluate numbers only
+ * (no user code) and are short.  arb (flint_num_polylog) stays outside the
+ * protection: above machine precision one call can be long, and its ladder
+ * protects and polls itself at machine precision. */
+static bool     g_pl_stopped = false;
+static unsigned g_pl_tick = 0;
+static int      g_pl_guard = 0;
+static bool pl_stop(void) {
+    if (g_pl_stopped) return true;
+    if ((++g_pl_tick & 7u) == 0 && tc_deadline_passed()) g_pl_stopped = true;
+    return g_pl_stopped;
+}
+static void pl_guard_begin(void) {
+    if (g_pl_guard++ == 0) g_pl_stopped = false;
+    abort_protect_push();
+}
+/* True when the guarded work was stopped (the caller discards its value). */
+static bool pl_guard_end(void) {
+    abort_protect_pop();
+    if (--g_pl_guard > 0) return g_pl_stopped;
+    if (!g_pl_stopped) return false;
+    g_pl_stopped = false;
+    tc_note_deadline();
+    return true;
+}
+
+/* Cancellation guard of the series kernels: they run at wp = out + 64 bits,
+ * so a sum whose largest term exceeds the result by more than 2^56 has lost
+ * the output's digits.  PolyLog[0.5 + 10^5 I, 1.5] came out as -2.1*10^1381
+ * that way (the zeta expansion's terms and Gamma(1 - s) head cancel); it now
+ * declines. */
+#define PL_CANCEL_BITS 56
+
 static bool pl_gamma_cx(pcx* out, const pcx* w) {
     if (mpfr_zero_p(w->im)) {
         mpfr_gamma(out->re, w->re, PRND);
@@ -590,6 +634,7 @@ static Expr* pl_real_series(const Expr* sre, const Expr* zre,
     mpfr_div_2ui(eps, eps, (unsigned long)(wp > 8 ? wp - 6 : 1), PRND);
 
     for (unsigned long k = 1; k < 50000000UL; k++) {
+        if (pl_stop()) break;
         if (k == 1) {
             mpfr_set(term, zk, PRND);             /* 1^-s = 1 */
         } else {
@@ -713,6 +758,7 @@ static Expr* pl_real_jonquiere(long n, const Expr* zre, mpfr_prec_t out_prec,
     mpfr_pow_ui(pw, mu, (unsigned long)(n - 1), PRND);
     mpfr_mul_2ui(pw, pw, 1, PRND);                /* 2 mu^(n-1) */
     for (unsigned long j = 1; j < 100000UL; j++) {
+        if (pl_stop()) break;
         pl_zeta_even(z2j, j);
         mpfr_mul(t, A, z2j, PRND);
         mpfr_mul(t, t, pw, PRND);
@@ -741,16 +787,18 @@ static bool pl_series_cx(pcx* out, const pcx* s, const pcx* Z, mpfr_prec_t wp) {
     pcx S, zk, ks, term, expo;
     pcx_init(&S, wp); pcx_init(&zk, wp); pcx_init(&ks, wp);
     pcx_init(&term, wp); pcx_init(&expo, wp);
-    mpfr_t lnk, eps, at, as;
-    mpfr_inits2(wp, lnk, eps, at, as, (mpfr_ptr)0);
+    mpfr_t lnk, eps, at, as, mx;
+    mpfr_inits2(wp, lnk, eps, at, as, mx, (mpfr_ptr)0);
     mpfr_set_ui(eps, 1, PRND);
     mpfr_div_2ui(eps, eps, (unsigned long)(wp > 8 ? wp - 6 : 1), PRND);
+    mpfr_set_ui(mx, 0, PRND);
 
     mpfr_set_ui(S.re, 0, PRND); mpfr_set_ui(S.im, 0, PRND);
     pcx_set(&zk, Z);                              /* z^1 */
     bool ok = true, done = false;
 
     for (unsigned long k = 1; k < 10000000UL; k++) {
+        if (pl_stop()) break;
         if (k == 1) {
             pcx_set(&term, &zk);                  /* 1^-s = 1 */
         } else {
@@ -763,19 +811,24 @@ static bool pl_series_cx(pcx* out, const pcx* s, const pcx* Z, mpfr_prec_t wp) {
             pcx_mul(&term, &zk, &ks, wp);
         }
         pcx_add(&S, &S, &term);
+        pcx_abs(at, &term);
+        if (mpfr_cmp(at, mx) > 0) mpfr_set(mx, at, PRND);
         if (k >= 3) {
-            pcx_abs(at, &term);
             pcx_abs(as, &S);
             mpfr_mul(as, as, eps, PRND);
             if (mpfr_cmp(at, as) < 0) { done = true; break; }
         }
         pcx_mul(&zk, &zk, Z, wp);
     }
-    if (done && mpfr_number_p(S.re) && mpfr_number_p(S.im)) pcx_set(out, &S);
-    else ok = false;
+    if (done && mpfr_number_p(S.re) && mpfr_number_p(S.im)) {
+        pcx_abs(as, &S);
+        mpfr_mul_2ui(as, as, PL_CANCEL_BITS, PRND);
+        if (mpfr_cmp(mx, as) > 0) ok = false;     /* cancelled past the guard */
+        else pcx_set(out, &S);
+    } else ok = false;
 
     pcx_clear(&S); pcx_clear(&zk); pcx_clear(&ks); pcx_clear(&term); pcx_clear(&expo);
-    mpfr_clears(lnk, eps, at, as, (mpfr_ptr)0);
+    mpfr_clears(lnk, eps, at, as, mx, (mpfr_ptr)0);
     return ok;
 }
 
@@ -787,13 +840,30 @@ static bool pl_zeta_expansion(pcx* out, const pcx* s, const pcx* Z,
     pcx mu, acc, muk, term, w, zk, tmp;
     pcx_init(&mu, wp); pcx_init(&acc, wp); pcx_init(&muk, wp);
     pcx_init(&term, wp); pcx_init(&w, wp); pcx_init(&zk, wp); pcx_init(&tmp, wp);
-    mpfr_t fact, eps, at, as;
-    mpfr_inits2(wp, fact, eps, at, as, (mpfr_ptr)0);
+    mpfr_t fact, eps, at, as, mx;
+    mpfr_inits2(wp, fact, eps, at, as, mx, (mpfr_ptr)0);
     mpfr_set_ui(eps, 1, PRND);
     mpfr_div_2ui(eps, eps, (unsigned long)(wp > 12 ? wp - 8 : 1), PRND);
 
     pcx_log(&mu, Z, wp);                          /* mu = ln z */
     bool ok = true;
+
+    /* |zeta(s - k)| grows like (|s - k|/(2 pi))^k, so the terms peak near
+     * Exp[|s| |mu|/(2 pi)] before they fall: past 2^PL_CANCEL_BITS of that the
+     * sum cannot keep the output's digits however long it runs (at
+     * s = 0.5 + 10^5 I, z = 1.5 the peak is ~10^2800 -- it used to stop at
+     * kmax, unconverged, and return the partial sum, -2.1*10^1381). */
+    {
+        mpfr_t sm;
+        mpfr_init2(sm, 53);
+        if (intord != 0) mpfr_set_si(sm, intord, PRND);
+        else mpfr_hypot(sm, s->re, s->im, PRND);
+        double lim = mpfr_get_d(sm, PRND);
+        mpfr_clear(sm);
+        pcx_abs(at, &mu);
+        lim *= mpfr_get_d(at, PRND) / (2.0 * M_PI);
+        if (!(lim <= PL_CANCEL_BITS * 0.69314718055994531)) ok = false;
+    }
 
     /* At z == 1 (mu == 0) the head term degenerates (0 * log(0)); the limit is
      * 0 and the whole expansion collapses to the k = 0 series term zeta(order).
@@ -847,13 +917,16 @@ static bool pl_zeta_expansion(pcx* out, const pcx* s, const pcx* Z,
         pcx_clear(&negmu); pcx_clear(&lognegmu); pcx_clear(&coef); pcx_clear(&munm1);
     }
 
+    pcx_abs(mx, &acc);                            /* the head */
     if (ok) {
         /* + Sum_{k>=0, k != intord-1} zeta(s-k) mu^k/k!. */
         mpfr_set_ui(muk.re, 1, PRND); mpfr_set_ui(muk.im, 0, PRND); /* mu^0 */
         mpfr_set_ui(fact, 1, PRND);                                 /* 0! */
         unsigned long kmax = (unsigned long)(wp * 4 + 200);
         int patience = 0;
+        bool conv = false;
         for (unsigned long k = 0; k <= kmax; k++) {
+            if (pl_stop()) { ok = false; break; }
             if (!(intord != 0 && (long)k == intord - 1)) {
                 /* w = (order) - k. */
                 if (intord != 0) {
@@ -868,10 +941,11 @@ static bool pl_zeta_expansion(pcx* out, const pcx* s, const pcx* Z,
                 pcx_div_r(&term, &term, fact);
                 pcx_add(&acc, &acc, &term);
                 pcx_abs(at, &term);
+                if (mpfr_cmp(at, mx) > 0) mpfr_set(mx, at, PRND);
                 pcx_abs(as, &acc);
                 mpfr_mul(as, as, eps, PRND);
                 if (mpfr_cmp(at, as) < 0) {
-                    if (++patience >= 2) break;   /* tolerate the zeta(-2j)=0 gaps */
+                    if (++patience >= 2) { conv = true; break; }   /* tolerate the zeta(-2j)=0 gaps */
                 } else {
                     patience = 0;
                 }
@@ -879,12 +953,17 @@ static bool pl_zeta_expansion(pcx* out, const pcx* s, const pcx* Z,
             pcx_mul(&tmp, &muk, &mu, wp); pcx_set(&muk, &tmp);
             mpfr_mul_ui(fact, fact, k + 1, PRND);
         }
+        if (!conv) ok = false;                    /* kmax reached: unconverged */
     }
 
-    if (ok && mpfr_number_p(acc.re) && mpfr_number_p(acc.im)) pcx_set(out, &acc);
-    else ok = false;
+    if (ok && mpfr_number_p(acc.re) && mpfr_number_p(acc.im)) {
+        pcx_abs(as, &acc);
+        mpfr_mul_2ui(as, as, PL_CANCEL_BITS, PRND);
+        if (mpfr_cmp(mx, as) > 0) ok = false;     /* cancelled past the guard */
+        else pcx_set(out, &acc);
+    } else ok = false;
 
-    mpfr_clears(fact, eps, at, as, (mpfr_ptr)0);
+    mpfr_clears(fact, eps, at, as, mx, (mpfr_ptr)0);
     pcx_clear(&mu); pcx_clear(&acc); pcx_clear(&muk);
     pcx_clear(&term); pcx_clear(&w); pcx_clear(&zk); pcx_clear(&tmp);
     return ok;
@@ -947,12 +1026,22 @@ static bool pl_li2_inversion(pcx* out, const pcx* s, const pcx* Z, long intord,
     return got;
 }
 
+/* An arb value at the caller's precision: a machine call answers machine
+ * numbers (an arb ball comes back as a 53-bit MPFR; numericalize keeps it an
+ * MPFR only past the double range).  Consumes v; NULL stays NULL. */
+static Expr* pl_arb_machine(Expr* v, mpfr_prec_t out_prec) {
+    if (!v || out_prec > 53) return v;
+    Expr* m = numericalize(v, numeric_machine_spec());
+    expr_free(v);
+    return m;
+}
+
 /* The arb fallback of polylog_numeric (see there): acb_polylog at the given
  * s and z, with the side of the cut verified for a real order. nre / zre are
  * the real parts of n and z. NULL when arb declines. */
 static Expr* pl_arb_fallback(Expr* n, Expr* z, bool n_real, bool z_on_cut,
                              const Expr* nre, const Expr* zre) {
-    Expr* v = flint_num_polylog(n, z);
+    Expr* v = pl_arb_machine(flint_num_polylog(n, z), pl_out_prec(n, z));
     if (!v || !z_on_cut || !n_real) return v;
     double sv, xv;
     if (!pl_to_double(nre, &sv) || !pl_to_double(zre, &xv) || !(xv > 1.0)) return v;
@@ -1005,14 +1094,24 @@ static Expr* polylog_numeric(Expr* n, Expr* z, long intord) {
          * branch matches. Machine precision keeps the series -> double path; a
          * decline falls through to it too. */
         if (out_prec > 53 && intord >= 2 && zv > 0.5) {
+            pl_guard_begin();
             Expr* v = pl_real_jonquiere(intord, zre, out_prec, wp);
+            if (pl_guard_end()) { if (v) expr_free(v); expr_free(zero); return NULL; }
             if (v) { expr_free(zero); return v; }
         }
-        if (out_prec > 53) {
-            Expr* v = flint_num_polylog(n, z);
+        /* arb at every precision: at machine precision this is reached only
+         * when the machine kernel declined (a value past the double range,
+         * an order far from 0), where the series below is slow --
+         * PolyLog[-200.3, 0.999] needed 4*10^6 terms (4 s) -- and arb takes
+         * milliseconds.  Machine in, machine out. */
+        {
+            Expr* v = pl_arb_machine(flint_num_polylog(n, z), out_prec);
             if (v) { expr_free(zero); return v; }
+            if (out_prec <= 53 && tc_deadline_passed()) { expr_free(zero); return NULL; }
         }
+        pl_guard_begin();
         Expr* out = pl_real_series(nre, zre, out_prec, wp);
+        if (pl_guard_end()) { if (out) expr_free(out); out = NULL; }
         expr_free(zero);
         return out;
     }
@@ -1068,9 +1167,11 @@ static Expr* polylog_numeric(Expr* n, Expr* z, long intord) {
      * term (0.3-0.6 s for PolyLog[2, (1 + I)/2] at 20-40 digits, against
      * milliseconds here) -- the cost every Newton-Leibniz endpoint check of a
      * dilogarithm at a complex point paid. */
-    if (out_prec > 53 && n_real && !z_on_cut && !(z_real && !have_zv)) {
-        Expr* v = flint_num_polylog(n, z);
+    if (n_real && !z_on_cut && !(z_real && !have_zv)) {
+        /* (at machine precision too: the machine kernel declined) */
+        Expr* v = pl_arb_machine(flint_num_polylog(n, z), out_prec);
         if (v) { expr_free(zero); return v; }
+        if (out_prec <= 53 && tc_deadline_passed()) { expr_free(zero); return NULL; }
     }
 
     /* Complex MPFR kernel. */
@@ -1092,6 +1193,7 @@ static Expr* polylog_numeric(Expr* n, Expr* z, long intord) {
         mpfr_inits2(wp, mag, lnmag, (mpfr_ptr)0);
         pcx_abs(mag, &Z);
         bool got = false;
+        pl_guard_begin();
         if (mpfr_cmp_d(mag, 0.5) <= 0) {
             got = pl_series_cx(&res, &s, &Z, wp);
         } else {
@@ -1109,6 +1211,7 @@ static Expr* polylog_numeric(Expr* n, Expr* z, long intord) {
         }
         if (!got && n_real && intord == 2 && mpfr_cmp_ui(mag, 1) > 0)
             got = pl_li2_inversion(&res, &s, &Z, intord, wp);
+        if (pl_guard_end()) { got = false; set = false; }   /* stopped: no arb either */
         if (got) out = pl_result(res.re, res.im, out_prec, real_only);
         mpfr_clears(mag, lnmag, (mpfr_ptr)0);
     }
