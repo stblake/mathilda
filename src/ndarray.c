@@ -20,6 +20,8 @@
 #include <string.h>
 #include <math.h>
 #include <fenv.h>     /* nd_fp_take / nd_fp_give: worker exception flags */
+#include "core.h"     /* tc_deadline_passed / tc_note_deadline: a stopped map */
+#include "mtime.h"    /* mth_mono_seconds: the stop poll's block size */
 
 bool is_ndarray(const Expr* e) {
     return e && e->type == EXPR_NDARRAY;
@@ -1934,7 +1936,9 @@ Expr* ndarray_scalar_power(const Expr* a, double er, double ei) {
 
 /* Arrays smaller than this run serially: below it the thread spawn/join cost
  * dominates the actual kernel work. */
-typedef struct { nd_chunk_fn fn; void* ctx; size_t lo, hi; bool ok; int fpx; } nd_thread_job;
+typedef struct { nd_chunk_fn fn; void* ctx; size_t lo, hi; bool ok; int fpx;
+                 volatile int* stop; } nd_thread_job;
+static bool nd_run_blocks(nd_chunk_fn fn, void* ctx, size_t lo, size_t hi, volatile int* stop);
 
 /* IEEE exception flags are per thread, so a worker's divide-by-zero, invalid,
  * overflow or underflow would vanish at the join -- and the compiled paths
@@ -1963,7 +1967,8 @@ static void nd_fp_give(int fpx) {
 
 static void* nd_thread_run(void* p) {
     nd_thread_job* j = (nd_thread_job*)p;
-    j->ok = j->fn(j->ctx, j->lo, j->hi);
+    j->ok = j->stop ? nd_run_blocks(j->fn, j->ctx, j->lo, j->hi, j->stop)
+                    : j->fn(j->ctx, j->lo, j->hi);
     j->fpx = nd_fp_take();
     return NULL;
 }
@@ -1982,21 +1987,95 @@ static int nd_thread_count(size_t n) {
 }
 #endif /* MATHILDA_THREADS */
 
-/* Run `fn` over [0, n) on `nt` threads (nt <= 1: inline). */
-static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx);
+/* Run `fn` over [0, n) on `nt` threads (nt <= 1: inline); `poll`: the
+ * stoppable form (see below). */
+static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx, bool poll);
+
+/* ---- Stopping a map at a deadline ---------------------------------------
+ *
+ * A kernel map is one C loop over the buffer: 3*10^7 BesselJ lanes are ~1.4 s
+ * of work in which the evaluator never steps, so TimeConstrained[BesselJ[0.3,
+ * v], 0.2] returned after the whole map (and a compiled function over the same
+ * array likewise).  The stoppable forms below (nd_parallel_for_stop /
+ * nd_parallel_for_grain_stop) run each thread's range in blocks and ask
+ * tc_deadline_passed() -- a TimeConstrained deadline, a MemoryConstrained trip
+ * or a Ctrl-C -- before each block; a worker reads it (only the main thread
+ * may record anything) and raises a flag the other workers see at their next
+ * block boundary.  The block size adapts so that a poll falls about every
+ * ND_POLL_TARGET_S of a thread's own work: 65536 lanes of a cheap kernel
+ * (one clock read per 65536 lanes), down to one lane of a millisecond one.
+ *
+ * A stopped map returns false -- as a declined one does -- and leaves
+ * nd_parallel_stop_take() true; the caller frees its buffers and, instead of
+ * degrading to the per-element List path (which would box every element,
+ * unpolled), ends with the abort (nd_stop_result).  Only callers that do
+ * that use the stoppable forms: the kernel maps behind
+ * ndarray_map_kernel_call / ndarray_map_unary / _binary / _nary, the LinkedList
+ * map, and the Compile[] VM's parallel loop.  The cheap arithmetic maps (Plus,
+ * Power, ...; tens of milliseconds over 10^7 lanes) keep the plain form, whose
+ * false still means "degrade". */
+#define ND_POLL_TARGET_S 5e-4
+#define ND_BLOCK_FIRST   256u
+#define ND_BLOCK_MAX     65536u
+/* Below this many elements the stoppable forms run unblocked: 1024 lanes of
+ * a 10 us kernel are 10 ms, well inside TimeConstrained's 50 ms grace. */
+#define ND_POLL_MIN_N    1024u
+static int g_nd_stop = 0;               /* main thread only */
+
+bool nd_parallel_stop_take(void) {
+    bool st = g_nd_stop != 0;
+    g_nd_stop = 0;
+    return st;
+}
+
+/* The end of a stopped map, for a caller that answers an Expr: the timeout
+ * recorded (no jump) and the in-flight Abort[] returned, as
+ * autocompile_stop_result does for a stopped compiled loop. */
+static Expr* nd_stop_result(void) {
+    tc_note_deadline();
+    Expr* ab = expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+    Expr* r = evaluate(ab);
+    expr_free(ab);
+    return r;
+}
+
+/* fn over [lo, hi) in polled blocks.  true unless a block declined (a
+ * stopped range returns true: the caller reads *stop). */
+static bool nd_run_blocks(nd_chunk_fn fn, void* ctx, size_t lo, size_t hi, volatile int* stop) {
+    size_t b = ND_BLOCK_FIRST;
+    double last = mth_mono_seconds();
+    for (size_t i = lo; i < hi; ) {
+        if (*stop) return true;
+        if (tc_deadline_passed()) { *stop = 1; return true; }
+        size_t e = hi - i > b ? i + b : hi;
+        if (!fn(ctx, i, e)) return false;
+        i = e;
+        double now = mth_mono_seconds(), dt = now - last;
+        last = now;
+        if (dt < 0.5 * ND_POLL_TARGET_S) { if (b < ND_BLOCK_MAX) b *= 2; }
+        else if (dt > 2.0 * ND_POLL_TARGET_S && b > 1) b /= 2;
+    }
+    return true;
+}
 
 /* Run `fn` over [0, n), in parallel for large arrays when threads are available,
  * serially otherwise. Returns true iff every chunk returned true. */
-bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx) {
+static int nd_threads_for(size_t n) {
 #ifdef MATHILDA_THREADS
-    int nt = nd_thread_count(n);
+    return nd_thread_count(n);
 #else
-    int nt = 1;
+    (void)n;
+    return 1;
 #endif
-    return nd_parallel_run(n, nt, fn, ctx);
+}
+bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx) {
+    return nd_parallel_run(n, nd_threads_for(n), fn, ctx, false);
+}
+bool nd_parallel_for_stop(size_t n, nd_chunk_fn fn, void* ctx) {
+    return nd_parallel_run(n, nd_threads_for(n), fn, ctx, true);
 }
 
-bool nd_parallel_for_grain(size_t n, size_t grain, nd_chunk_fn fn, void* ctx) {
+static int nd_threads_for_grain(size_t n, size_t grain) {
     int nt = 1;
 #ifdef MATHILDA_THREADS
     if (grain < 1) grain = 1;
@@ -2008,13 +2087,23 @@ bool nd_parallel_for_grain(size_t n, size_t grain, nd_chunk_fn fn, void* ctx) {
     if ((size_t)ncpu > by_work) ncpu = (long)by_work;
     nt = (int)ncpu;
 #else
-    (void)grain;
+    (void)n; (void)grain;
 #endif
-    return nd_parallel_run(n, nt, fn, ctx);
+    return nt;
+}
+bool nd_parallel_for_grain(size_t n, size_t grain, nd_chunk_fn fn, void* ctx) {
+    return nd_parallel_run(n, nd_threads_for_grain(n, grain), fn, ctx, false);
+}
+bool nd_parallel_for_grain_stop(size_t n, size_t grain, nd_chunk_fn fn, void* ctx) {
+    return nd_parallel_run(n, nd_threads_for_grain(n, grain), fn, ctx, true);
 }
 
-static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx) {
-#ifdef MATHILDA_THREADS
+static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx, bool poll) {
+    volatile int stop = 0;
+    if (poll && n < ND_POLL_MIN_N) poll = false;
+#ifndef MATHILDA_THREADS
+    (void)nt;
+#else
     if (nt > 1) {
         pthread_t th[NDARRAY_MAX_THREADS];
         nd_thread_job jb[NDARRAY_MAX_THREADS];
@@ -2031,10 +2120,11 @@ static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx) {
             size_t hi = lo + chunk;
             if (hi > n) hi = n;
             jb[nc].fn = fn; jb[nc].ctx = ctx; jb[nc].lo = lo; jb[nc].hi = hi;
-            jb[nc].ok = true; jb[nc].fpx = 0;
+            jb[nc].ok = true; jb[nc].fpx = 0; jb[nc].stop = poll ? &stop : NULL;
             threaded[nc] = (mth_thread_create_masked(&th[nc], nd_thread_run, &jb[nc]) == 0);
             if (threaded[nc]) mth_progress_workers_add(1);
-            if (!threaded[nc]) jb[nc].ok = fn(ctx, lo, hi); /* spawn failed: inline */
+            if (!threaded[nc])                              /* spawn failed: inline */
+                jb[nc].ok = poll ? nd_run_blocks(fn, ctx, lo, hi, &stop) : fn(ctx, lo, hi);
             nc++;
         }
         bool all = true;
@@ -2044,10 +2134,14 @@ static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx) {
             if (threaded[t]) nd_fp_give(jb[t].fpx);
         }
         tc_async_defer_pop();
+        if (stop) { g_nd_stop = 1; return false; }
         return all;
     }
 #endif
-    return fn(ctx, 0, n);
+    if (!poll) return fn(ctx, 0, n);
+    bool ok = nd_run_blocks(fn, ctx, 0, n, &stop);
+    if (stop) { g_nd_stop = 1; return false; }
+    return ok;
 }
 
 /* Parallel reduction — each chunk folds its range into a private slot; the
@@ -2454,7 +2548,7 @@ static bool nd_op_map_unary_m(const NDOperand* a, const NDUnaryKernel* k, void**
                                                             : NDT_FLOAT32;
         void* out = malloc(ndt_elem_size(dtr) * sz);
         ndu_proj_ctx ctx = { in, out, dta, dtr, k, bad, any_bad };
-        if (!nd_parallel_for(sz, ndu_proj_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_stop(sz, ndu_proj_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtr; return true; }
     }
 
@@ -2465,7 +2559,7 @@ static bool nd_op_map_unary_m(const NDOperand* a, const NDUnaryKernel* k, void**
         void* out = malloc(ndt_elem_size(dta) * sz);
         ndu_map_ctx ctx = { in, out, dta, k, ndk_unary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE,
                             bad, any_bad };
-        if (!nd_parallel_for(sz, ndu_cplx_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_stop(sz, ndu_cplx_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dta; return true; }
     }
 
@@ -2475,10 +2569,10 @@ static bool nd_op_map_unary_m(const NDOperand* a, const NDUnaryKernel* k, void**
         if (dta == NDT_FLOAT64 && k->real) {
             /* Hot path: raw double buffers, no widening. */
             ndu_hot_ctx ctx = { (const double*)in, (double*)out, k, bad, any_bad };
-            if (!nd_parallel_for(sz, ndu_hot_chunk, &ctx)) { free(out); return false; }
+            if (!nd_parallel_for_stop(sz, ndu_hot_chunk, &ctx)) { free(out); return false; }
         } else {
             ndu_map_ctx ctx = { in, out, dta, k, ndk_unary_lane_mode(k), bad, any_bad };
-            if (!nd_parallel_for(sz, ndu_realgen_chunk, &ctx)) { free(out); return false; }
+            if (!nd_parallel_for_stop(sz, ndu_realgen_chunk, &ctx)) { free(out); return false; }
         }
         { *out_buf = out; *out_dt = dta; return true; }
     }
@@ -2489,9 +2583,10 @@ static bool nd_op_map_unary_m(const NDOperand* a, const NDUnaryKernel* k, void**
         /* No mask: a decline here means "take the complex arm below", not
          * "ask the evaluator" -- the complex arm is where lanes are masked. */
         ndu_hot_ctx ctx = { (const double*)in, (double*)out, k, NULL, NULL };
-        if (out && nd_parallel_for(sz, ndu_hot_chunk, &ctx))
+        if (out && nd_parallel_for_stop(sz, ndu_hot_chunk, &ctx))
             { *out_buf = out; *out_dt = dta; return true; }
         free(out);
+        if (g_nd_stop) return false;                    /* stopped, not declined */
     }
 
     /* Real input, function may leave the real axis (Sqrt/Log/ArcSin/...):
@@ -2502,7 +2597,7 @@ static bool nd_op_map_unary_m(const NDOperand* a, const NDUnaryKernel* k, void**
     void* tmp = malloc(ndt_elem_size(dtcplx) * sz);
     int any_imag = 0;
     ndu_esc_ctx ectx = { in, dta, tmp, dtcplx, k, &any_imag, ndk_unary_lane_mode(k), bad, any_bad };
-    if (!nd_parallel_for(sz, ndu_esc_chunk, &ectx)) { free(tmp); return false; }
+    if (!nd_parallel_for_stop(sz, ndu_esc_chunk, &ectx)) { free(tmp); return false; }
     if (any_imag) { *out_buf = tmp; *out_dt = dtcplx; return true; }
     /* Narrow back to the original real dtype. */
     void* out = malloc(ndt_elem_size(dta) * sz);
@@ -2619,7 +2714,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
         ndb_ctx ctx = { in, out, dta, dtc, k, sre, sim, arr_first,
                          ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE,
                          bad, any_bad };
-        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain_stop(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtc; return true; }
     }
 
@@ -2627,7 +2722,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
     if (k->real_closed) {
         void* out = malloc(ndt_elem_size(dta) * sz);
         ndb_ctx ctx = { in, out, dta, dta, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k), bad, any_bad };
-        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain_stop(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dta; return true; }
     }
 
@@ -2641,7 +2736,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
      * otherwise ran on one core here */
     {
         ndb_ctx ctx = { in, tmp, dta, dtcplx, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k), bad, any_bad };
-        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(tmp); return false; }
+        if (!nd_parallel_for_grain_stop(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(tmp); return false; }
     }
     bool any_imag = false;
     for (size_t j = 0; j < sz && !any_imag; j++) {
@@ -2723,7 +2818,7 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
         if (!out) return false;
         ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE,
                          bad, any_bad };
-        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain_stop(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtp; return true; }
     }
 
@@ -2732,7 +2827,7 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
         void* out = malloc(ndt_elem_size(dtp) * (sz ? sz : 1));
         if (!out) return false;
         ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k), bad, any_bad };
-        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain_stop(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtp; return true; }
     }
 
@@ -3400,7 +3495,7 @@ static bool nd_op_map_nary_m(const NDOperand* ops, size_t n, const NDNaryKernel*
     size_t sz = first->sz;
     x.ore = (double*)malloc(sizeof(double) * (sz ? sz : 1));
     x.oim = (double*)malloc(sizeof(double) * (sz ? sz : 1));
-    if (!x.ore || !x.oim || !nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndn_map_chunk, &x)) {
+    if (!x.ore || !x.oim || !nd_parallel_for_grain_stop(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndn_map_chunk, &x)) {
         free(x.ore); free(x.oim);
         return false;  /* an element the kernel declines: the List path answers */
     }
@@ -3670,6 +3765,7 @@ Expr* ndarray_map_kernel_call(const Expr* call, NDMapKind kind, const void* kern
     int any_bad = 0;
     void* out = NULL; NDType dto = NDT_FLOAT64;
     bool ok;
+    (void)nd_parallel_stop_take();       /* a stale flag is not this map's */
     if (kind == ND_MAPK_UNARY)
         ok = nd_op_map_unary_m(&ops[0], (const NDUnaryKernel*)kern, &out, &dto, bad, &any_bad);
     else if (kind == ND_MAPK_BINARY)
@@ -3679,6 +3775,13 @@ Expr* ndarray_map_kernel_call(const Expr* call, NDMapKind kind, const void* kern
     else
         ok = nd_op_map_nary_m(ops, n, (const NDNaryKernel*)kern, &out, &dto, bad, &any_bad);
 
+    if (nd_parallel_stop_take()) {
+        /* Stopped at a deadline (see nd_parallel_for_stop): every buffer is
+         * freed, nothing is boxed, the call answers the abort. */
+        if (ok) free(out);
+        free(bad);
+        return nd_stop_result();
+    }
     if (!ok) {
         free(bad);
         g_nd_lane_whole_fallbacks++;

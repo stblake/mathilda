@@ -1198,8 +1198,11 @@ static bool vm_par_run(const ParLoop* pl, Slot* R) {
      * hence the explicit check first. */
     if (n < (long long)NDARRAY_THREAD_THRESHOLD) return false;
 
+    /* The stoppable form: each worker's range runs in polled blocks, so a
+     * deadline stops the loop within a block, not at its end; APAR then fails
+     * the run (nd_parallel_stop_take) instead of rerunning it serially. */
     ParCtx ctx; ctx.pl = pl; ctx.parent = R;
-    return nd_parallel_for((size_t)n, par_chunk, &ctx);
+    return nd_parallel_for_stop((size_t)n, par_chunk, &ctx);
 #else
     (void)pl; (void)R;
     return false;
@@ -1363,6 +1366,7 @@ vm_loop:
             /* Run the strip loop that follows across threads and skip past it;
              * on a decline, fall through and run it right here, serially. */
             OP(APAR): if (vm_par_run((const ParLoop*)c->imm.p, R)) { JUMPTO(c->b); }
+                      if (nd_parallel_stop_take()) goto vm_fail;   /* stopped, not declined */
                       NEXT();
             OP(CONST): RD = c->imm; NEXT();
             OP(MOVE):  RD = RA; NEXT();

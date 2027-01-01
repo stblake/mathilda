@@ -479,6 +479,30 @@ void test_tc_special_function_leak_free(void) {
     assert_timeout_leak_free("Table[PolyLog[0.5 + (3000. + k) I, 0.9 + 0.1 I], {k, 10^7}]");
 }
 
+/* A buffer map (the ND element-wise kernels, a compiled function over an
+ * array) is one C loop: 3*10^7 BesselJ lanes ran to the end, ~1.4 s, past a
+ * 0.2 s budget.  The map now polls between blocks, frees its buffers and
+ * answers $Aborted -- it never degrades to boxing every element. */
+void test_tc_nd_map_stops(void) {
+    run_setup("tcNdV = RandomReal[1, 3*10^6]; tcNdN = NDArray[tcNdV]; "
+              "tcNdCf = Compile[{{x, _Real, 1}}, BesselJ[0.3, x]];");
+    assert_timeout_leak_free("BesselJ[0.3, tcNdV]");
+    assert_timeout_leak_free("BesselJ[0.3, tcNdN]");
+    assert_timeout_leak_free("Gamma[tcNdV + 0.5] + BesselJ[0.3, tcNdV]");
+    assert_timeout_leak_free("tcNdCf[tcNdV]");
+    /* no whole-buffer fallback to the List path after a stop */
+    char* r = eval_string("Module[{a = \"WholeFallbacks\" /. Internal`NDLaneFallbackStats[]}, "
+                          "TimeConstrained[BesselJ[0.3, tcNdV], 0.05]; "
+                          "(\"WholeFallbacks\" /. Internal`NDLaneFallbackStats[]) - a]");
+    ASSERT_STR_EQ(r, "0");
+    free(r);
+    /* and the normal path is untouched: same values as element by element */
+    r = eval_string("Module[{w = tcNdV[[;; 2000]]}, BesselJ[0.3, w] === Map[BesselJ[0.3, #] &, w]]");
+    ASSERT_STR_EQ(r, "True");
+    free(r);
+    run_setup("Clear[tcNdV, tcNdN, tcNdCf]");
+}
+
 void test_tc_compiled_loop_leak_free(void) {
     /* iterations of ~2 ms: the VM's back-edge poll adapts its stride */
     run_setup("tcLeakCf = Compile[{{n, _Integer}}, Module[{s = 0.}, "
@@ -515,6 +539,12 @@ void test_tc_timeout_is_prompt(void) {
      * arb temporaries (~2 MB under leaks --atExit) by design: see
      * nb_ladder_begin in src/flint_num_bridge.c */
     assert_timeout_prompt("TimeConstrained[N[BesselJ[1/3 + I, 100 + I], 20000], 0.2]");
+    /* a buffer map and a compiled function over 3*10^7 lanes (~1.4 s each) */
+    run_setup("tcPromptV = RandomReal[1, 3*10^7]; "
+              "tcPromptCf = Compile[{{x, _Real, 1}}, BesselJ[0.3, x]];");
+    assert_timeout_prompt("TimeConstrained[BesselJ[0.3, tcPromptV], 0.2]");
+    assert_timeout_prompt("TimeConstrained[tcPromptCf[tcPromptV], 0.2]");
+    run_setup("Clear[tcPromptV, tcPromptCf]");
 }
 
 void test_memory_constrained_and_abort_leak_free(void) {
@@ -670,6 +700,7 @@ int main(void) {
     TEST(test_tc_sum_product_leak_free);
     TEST(test_tc_nintegrate_leak_free);
     TEST(test_tc_special_function_leak_free);
+    TEST(test_tc_nd_map_stops);
     TEST(test_tc_compiled_loop_leak_free);
     TEST(test_tc_timeout_is_prompt);
     TEST(test_memory_constrained_and_abort_leak_free);

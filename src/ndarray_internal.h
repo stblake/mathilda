@@ -45,6 +45,16 @@ bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx);
  * threshold ran on one core. */
 bool nd_parallel_for_grain(size_t n, size_t grain, nd_chunk_fn fn, void* ctx);
 
+/* The stoppable forms (ndarray.c, "Stopping a map at a deadline"): the same
+ * maps, polling tc_deadline_passed() between blocks of each thread's range.
+ * A stopped map returns false and leaves nd_parallel_stop_take() true (it
+ * reads and clears a main-thread flag); its caller must then free its buffers
+ * and end with the abort, NOT degrade to the per-element path.  Only callers
+ * that do so may use these. */
+bool nd_parallel_for_stop(size_t n, nd_chunk_fn fn, void* ctx);
+bool nd_parallel_for_grain_stop(size_t n, size_t grain, nd_chunk_fn fn, void* ctx);
+bool nd_parallel_stop_take(void);
+
 /* Parallel reduction: split [0, n) into up to NDARRAY_MAX_THREADS chunks, each
  * folding its range into a private slot of `ncomp` doubles (no shared writes,
  * so no races); returns the number of chunks used. The caller combines the

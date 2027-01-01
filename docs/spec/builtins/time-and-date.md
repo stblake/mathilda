@@ -158,6 +158,14 @@ Evaluates `expr`, generating an interrupt to abort the evaluation if it has not 
   - the MPFR zeta (Euler–Maclaurin) and PolyLog kernels likewise run abort-protected and poll per term
     (2027-01-02): `Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]` leaked 240 MB over three 0.2 s
     timeouts and `Table[PolyLog[-200.3, 0.999 - k*1.*^-9], {k, 10^7}]` 160 MB; both now nothing;
+  - a buffer map -- the ND element-wise kernel of a special function over a packed list or `NDArray`, and
+    the parallel loop of a compiled function over an array -- polls between blocks of each thread's range
+    (2027-01-02; `nd_parallel_for_stop` in `src/ndarray.c`, the block size adapted so a poll falls about
+    every 0.5 ms of a thread's work). `TimeConstrained[BesselJ[0.3, v], 0.2]` over `3*10^7` reals returned
+    after the whole map, 1.4 s (a `CompiledFunction` over `v` 1.7 s); now after ~0.2 s, with every buffer
+    freed and the answer `$Aborted` -- a stopped map never degrades to the per-element path. No cost to
+    the normal path (measured: `Sin`, `Exp`, `ArcTan` over 10⁷ and `BesselJ` over 9*10⁴, threaded and
+    single-threaded, within noise);
   - an arbitrary-precision arb call is left unprotected on purpose: one call can run for tens of seconds
     (`N[GegenbauerC[10^5 + 1/3, 1/7, 3/10], 300]` is one 25 s call), and protected, a 0.2 s budget would
     wait for it. A timeout inside such a call still leaks its temporaries (~2 MB for
