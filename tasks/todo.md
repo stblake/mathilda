@@ -3464,7 +3464,7 @@ Plan: `src/internal/bronstein/BRONSTEIN_PLAN.md`, section "2027-01-02 -- Campaig
 Start: 68 throwUnimplemented sites (94 places), 26 uncertain C Risch DE paths.
 
 - [~] Phase 0 (v0.7758 witness gate + c2 families done): witness format + `Bronstein`CheckCertificate` (Witness.m), wired at the Integrate boundary; stress families per constant-field kind; baseline timings of 256/257/260/264 + hunts
-- [ ] Phase 1: Ch. 7 in C -- ParamRischDE (risch_param.c), m-term LimitedIntegrate (risch_limited.c), new logs by the structure theorem, CoupledDECancelTan over towers
+- [~] Phase 1: Ch. 7 in C -- part 1 done v0.7761 (linear cancellation, LimitedIntegrate as parametric RDE, Risch`LimitedIntegrate, private rm* symbols); remaining: parametric tangent top + CoupledDECancelTan on towers, new-log certificate beyond Log[u] u in C(x), li / non-adjacent exp bottom coefficient
 - [ ] Phase 2: dependent towers (re-base, offsets, Liouvillian elimination), tangent structure theorem (risch_tan_structure.c), .m logrel/exprel/reducible-log/dependent-*
 - [ ] Phase 3: constant fields -- Constants.m normaliser, transcendental constants under Schanuel, params + Q(i)/radical constants
 - [ ] Phase 4: general engine -- torsion over algebraic k (Lemma G-spec-alg first), residue fields > 24 by RootSum/orbits, pld retry, DField sample/branch, tangents in DField
