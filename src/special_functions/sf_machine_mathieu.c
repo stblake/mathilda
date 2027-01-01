@@ -441,6 +441,15 @@ typedef struct {
                                   * on the first complex-z evaluation (lc_ready):
                                   * the real hot path never reads it */
     int lc_ready;
+    /* eval_hankel's per-plan state: hk_state 0 unset, 1 usable, -1 not;
+     * the connection height y1, h = sqrt q, max |c_k|, and a small cache of
+     * connections (alpha, beta) keyed by (odd, sign Im z, cell of Re z): a
+     * grid column and row at fixed (a, q) pays the one integration per cell */
+    int hk_state;
+    double hk_y1, hk_cmax;
+    mcx hk_h;
+    struct { int valid, ok, odd, j; double sg; mcx al, be; } hk_conn[8];
+    int hk_next;
 } MathieuPlan;
 
 static MATHIEU_TLS MathieuPlan g_plans[2];
@@ -1082,6 +1091,9 @@ static bool build_plan_snap(MathieuPlan* p, mcx a, mcx q, int snap) {
         if (av2 > cmax2) cmax2 = av2;
     }
     p->lc_ready = 0;
+    p->hk_state = 0;
+    p->hk_next = 0;
+    for (int i = 0; i < 8; i++) p->hk_conn[i].valid = 0;
     p->rlo = 0; p->rhi = p->n - 1;
 #define MTH_C2(i) (p->c[i].re * p->c[i].re + p->c[i].im * p->c[i].im)
     while (p->rlo < -p->lo - 1 && MTH_C2(p->rlo) < 1e-40 * cmax2) p->rlo++;
@@ -1524,19 +1536,17 @@ static bool eval_ode(const MathieuPlan* p, int odd, int deriv, mcx z, xcx* out) 
  * along which X keeps clear of the cut (-inf, 0]; alpha, beta come from its
  * value and slope at z1 = Re z + i y1, the height where |X| is large enough for
  * every term of the expansion to converge to rounding (|X| >= mu_max^2/8 + 20,
- * mu_max over the coefficients above 1e-18), computed there by eval_ode; it is
- * used beyond y1 + 1.5 (closer in, eval_ode alone is as cheap). The
- * cost is then that of eval_ode to y1 (~5 - 50 us) plus a few dozen
- * asymptotic terms, whatever |Im z| is: MathieuC[3, 1, 10. + 10. I] (~1e5201)
- * no longer integrates ~15000 steps. Declines (the caller integrates all the
+ * mu_max over the coefficients above 1e-18), computed there by eval_ode. The
+ * cost per point is a few dozen asymptotic terms, whatever |Im z| is:
+ * MathieuC[3, 1, 10. + 10. I] (~1e5201) no longer integrates ~15000 steps. Declines (the caller integrates all the
  * way) when the segment crosses the cut, a series does not converge, or the
  * 2x2 connection is ill-conditioned (an expansion that degenerates, as the odd
- * one at a characteristic value). */
+ * one at a characteristic value). The connections are cached per plan and
+ * cell of Re z (eval_hankel). */
 static bool hankel_sums(const MathieuPlan* p, mcx X, mcx* S1, mcx* S2, mcx* D1, mcx* D2) {
     mcx iX = mc_div(mc(1.0, 0.0), X);
     mcx s1 = mc(0.0, 0.0), s2 = mc(0.0, 0.0), d1 = mc(0.0, 0.0), d2 = mc(0.0, 0.0);
-    double cmax = 0.0;
-    for (int i = p->rlo; i <= p->rhi; i++) cmax = fmax(cmax, mc_abs(p->c[i]));
+    double cmax = p->hk_cmax;
     for (int i = p->rlo; i <= p->rhi; i++) {
         mcx ck = p->c[i];
         double cabs = mc_abs(ck);
@@ -1594,57 +1604,70 @@ static bool hankel_phi(const MathieuPlan* p, mcx h, mcx z, xcx* P1, xcx* P2,
     return mc_finite(P1->m) && mc_finite(P2->m) && mc_finite(Q1->m) && mc_finite(Q2->m);
 }
 
-static bool eval_hankel(const MathieuPlan* p, int odd, int deriv, mcx z, xcx* out) {
+/* Plan constants of the Hankel path (see hk_state). */
+static bool hankel_setup(MathieuPlan* p) {
+    if (p->hk_state) return p->hk_state > 0;
+    p->hk_state = -1;
     if (p->q0 || p->coarse) return false;
     /* at b_n (an antisymmetric vector) the expansion degenerates: the odd
      * function needs the tan z form (mathieu_arb.c far_orders); integrate */
     if (p->integer && p->parity < 0) return false;
-    /* the largest order that matters */
     double cmax = 0.0, mumax = 0.0;
     for (int i = p->rlo; i <= p->rhi; i++) cmax = fmax(cmax, mc_abs(p->c[i]));
     for (int i = p->rlo; i <= p->rhi; i++)
         if (mc_abs(p->c[i]) > 1e-18 * cmax)
             mumax = fmax(mumax, mc_abs(mc_add(p->nu, mc(2.0 * (double)(p->lo + i), 0.0))));
-    mcx h = mc_sqrt(p->q);
-    double ah = mc_abs(h);
+    if (!(cmax > 0.0)) return false;
+    p->hk_cmax = cmax;
+    p->hk_h = mc_sqrt(p->q);
     double Xmin = mumax * mumax / 8.0 + 20.0;
-    double y1 = asinh(Xmin / (2.0 * ah)) + 0.05;
-    double sg = z.im > 0.0 ? 1.0 : -1.0;
-    /* below y1 + 1.5 the integration from y0 costs about as much and is a
-     * few times more accurate (it carries no phase of X) */
-    if (!(fabs(z.im) > y1 + 1.5)) return false;
-    mcx z1 = mc(z.re, sg * y1);
-    /* X(y) along the segment must stay off the cut (-inf, 0]: Im X vanishes at
-     * most once, where tanh y = hi cos x / (hr sin x) */
-    {
-        double cx = cos(z.re), sx = sin(z.re);
-        double A = h.im * cx, B = -h.re * sx;           /* Im X / 2 = A cosh y + B sg sinh y */
-        for (int pass = 0; pass < 2; pass++) {
-            double yy = pass ? fabs(z.im) : y1;
-            double imX = A * cosh(yy) + B * sg * sinh(yy);
-            double reX = h.re * cx * cosh(yy) + h.im * sx * sg * sinh(yy);
-            if (reX < 0.0 && fabs(imX) <= 1e-3 * fabs(reX)) return false;
-        }
-        double ba = B * sg;
-        if (ba != 0.0) {
-            double t = -A / ba;                             /* tanh y = t */
-            if (fabs(t) < 1.0) {
-                double yc = atanh(t);
-                if (yc > y1 && yc < fabs(z.im)) {
-                    double reX = h.re * cx * cosh(yc) + h.im * sx * sg * sinh(yc);
-                    if (reX < 0.0) return false;
-                }
-            }
-        }
+    p->hk_y1 = asinh(Xmin / (2.0 * mc_abs(p->hk_h))) + 0.05;
+    p->hk_state = 1;
+    return true;
+}
+
+/* Is the asymptotic pair usable at z? Near the cut of X (arg X -> +-pi) the
+ * expansion of the dominant Hankel function is off by a multiple of the
+ * recessive one (the Stokes smoothing, ~e^{-|X| (pi - |arg X|)^2 / 2}), which
+ * then is not negligible: demand that this error, relative to the dominant
+ * function, ~e^{-|X| (pi - |arg X|)^2/2 - 2 |Im X|}, be below e^-40. */
+static int hankel_usable(mcx h, mcx z) {
+    mcx cz = mc(cos(z.re) * cosh(z.im), -sin(z.re) * sinh(z.im));
+    mcx X = mc_scale(mc_mul(h, cz), 2.0);
+    double d = M_PI - fabs(atan2(X.im, X.re));
+    return mc_abs(X) * d * d / 2.0 + 2.0 * fabs(X.im) > 40.0;
+}
+
+/* Does X = 2 h cos z cross its cut (-inf, 0] along the segment z0 -> z1?
+ * Sampled at 64 points (|Re z| changes by under pi, the heights are where
+ * |X| >> 1, so X turns by well under a half-turn between samples). */
+static int hankel_crosses(mcx h, mcx z0, mcx z1) {
+    mcx Xp = mc(0.0, 0.0);
+    for (int i = 0; i <= 64; i++) {
+        double t = (double)i / 64.0;
+        mcx z = mc(z0.re + t * (z1.re - z0.re), z0.im + t * (z1.im - z0.im));
+        mcx cz = mc(cos(z.re) * cosh(z.im), -sin(z.re) * sinh(z.im));
+        mcx X = mc_mul(h, cz);
+        if (X.re < 0.0 && fabs(X.im) <= 1e-3 * fabs(X.re)) return 1;
+        if (i > 0 && (X.re < 0.0 || Xp.re < 0.0) &&
+            ((X.im < 0.0) != (Xp.im < 0.0))) return 1;
+        Xp = X;
     }
+    return 0;
+}
+
+/* alpha, beta with y = alpha Phi_1 + beta Phi_2 from the value and slope at
+ * z1 (eval_ode there). */
+static bool hankel_connect(const MathieuPlan* p, int odd, mcx z1, mcx* al, mcx* be) {
     xcx Y1, D1;
     if (!eval_ode(p, odd, 0, z1, &Y1) || !eval_ode(p, odd, 1, z1, &D1)) return false;
     if (Y1.e != 0 || D1.e != 0) return false;
     xcx P1, P2, Q1, Q2;
-    if (!hankel_phi(p, h, z1, &P1, &P2, &Q1, &Q2)) return false;
+    if (!hankel_phi(p, p->hk_h, z1, &P1, &P2, &Q1, &Q2)) return false;
     if (P1.e != 0 || P2.e != 0 || Q1.e != 0 || Q2.e != 0) {
         /* bring to plain doubles (|X1| is moderate: the exponents are small) */
-        if (labs(P1.e) > 900 || labs(P2.e) > 900) return false;
+        if (labs(P1.e) > 900 || labs(P2.e) > 900 || labs(Q1.e) > 900 || labs(Q2.e) > 900)
+            return false;
         P1.m = mc_scale(P1.m, ldexp(1.0, (int)P1.e)); Q1.m = mc_scale(Q1.m, ldexp(1.0, (int)Q1.e));
         P2.m = mc_scale(P2.m, ldexp(1.0, (int)P2.e)); Q2.m = mc_scale(Q2.m, ldexp(1.0, (int)Q2.e));
     }
@@ -1652,8 +1675,56 @@ static bool eval_hankel(const MathieuPlan* p, int odd, int deriv, mcx z, xcx* ou
     mcx det = mc_sub(mc_mul(P1.m, Q2.m), mc_mul(P2.m, Q1.m));
     double dn = mc_abs(mc_mul(P1.m, Q2.m)) + mc_abs(mc_mul(P2.m, Q1.m));
     if (!(mc_abs(det) > 1e-6 * dn)) return false;
-    mcx al = mc_div(mc_sub(mc_mul(Y1.m, Q2.m), mc_mul(P2.m, D1.m)), det);
-    mcx be = mc_div(mc_sub(mc_mul(P1.m, D1.m), mc_mul(Y1.m, Q1.m)), det);
+    *al = mc_div(mc_sub(mc_mul(Y1.m, Q2.m), mc_mul(P2.m, D1.m)), det);
+    *be = mc_div(mc_sub(mc_mul(P1.m, D1.m), mc_mul(Y1.m, Q1.m)), det);
+    return mc_finite(*al) && mc_finite(*be);
+}
+
+/* The connection coefficients are constant on any connected region where
+ * Phi_1, Phi_2 are analytic, i.e. where X = 2 h cos z keeps off its cut: for
+ * Im z of one sign, the band of Re z between two consecutive cut curves (for a
+ * real h, |Re z - 2 pi j| < pi). Each band is connected once, at the point of
+ * height y1 where X is real and positive -- there H^(1) and H^(2) are of the
+ * same size, so alpha and beta are both well conditioned (at a point where one
+ * Hankel function is recessive its coefficient is lost to rounding, and near
+ * the cut it matters) -- and the pair is cached in the plan per (odd, sign
+ * Im z, band). A point uses it when the segment from that connection point
+ * does not cross the cut, and the asymptotics are usable there
+ * (hankel_usable); otherwise the caller integrates. The per-point cost is the
+ * asymptotic sums alone (~3 - 10 us), where the integration up to y1 cost
+ * ~70 us. */
+static bool eval_hankel(MathieuPlan* p, int odd, int deriv, mcx z, xcx* out) {
+    if (!hankel_setup(p)) return false;
+    double y1 = p->hk_y1;
+    double sg = z.im > 0.0 ? 1.0 : -1.0;
+    if (!(fabs(z.im) > y1) || !(fabs(z.re) < 1e6)) return false;
+    mcx h = p->hk_h;
+    if (!hankel_usable(h, z)) return false;
+    /* the band: X real positive at Re z = x0 + 2 pi j, height y1 */
+    double x0 = atan2(sg * h.im * cosh(y1), h.re * sinh(y1));
+    double jd = floor((z.re - x0) / (2.0 * M_PI) + 0.5);
+    int j = (int)jd;
+    mcx zc = mc(x0 + 2.0 * M_PI * jd, sg * y1);
+    if (hankel_crosses(h, zc, z)) return false;
+    mcx al = mc(0.0, 0.0), be = mc(0.0, 0.0);
+    int have = 0;
+    for (int i = 0; i < 8; i++) {
+        if (p->hk_conn[i].valid && p->hk_conn[i].odd == odd && p->hk_conn[i].j == j &&
+            p->hk_conn[i].sg == sg) {
+            if (!p->hk_conn[i].ok) return false;
+            al = p->hk_conn[i].al; be = p->hk_conn[i].be; have = 1;
+            break;
+        }
+    }
+    if (!have) {
+        int ok = hankel_connect(p, odd, zc, &al, &be);
+        int slot = p->hk_next; p->hk_next = (p->hk_next + 1) & 7;
+        p->hk_conn[slot].valid = 1; p->hk_conn[slot].ok = ok;
+        p->hk_conn[slot].odd = odd; p->hk_conn[slot].j = j; p->hk_conn[slot].sg = sg;
+        p->hk_conn[slot].al = al; p->hk_conn[slot].be = be;
+        if (!ok) return false;
+    }
+    xcx P1, P2, Q1, Q2;
     if (!hankel_phi(p, h, z, &P1, &P2, &Q1, &Q2)) return false;
     xcx v = deriv ? xc_add(xc_scale(Q1, al), xc_scale(Q2, be))
                   : xc_add(xc_scale(P1, al), xc_scale(P2, be));

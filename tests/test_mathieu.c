@@ -788,6 +788,14 @@ static void test_mathieu_growth_region(void) {
     assert_true("Abs[Log[Abs[MathieuC[3., 1., 10. + 10. I]]] - 11977.7] < 0.1");
     /* and quick: 60 calls well under a second (each was ~15 ms) */
     assert_true("First[AbsoluteTiming[Do[MathieuC[3., 1., 5. + 7. I + k 10.^-9], {k, 60}]]] < 0.5");
+    /* the connection is cached per band of Re z (finding G5b): a grid at one
+     * (a, q) costs the asymptotic sums per point, and stays accurate right up
+     * to the cut of X (Re z -> pi) and on the imaginary axis */
+    assert_true("First[AbsoluteTiming[Table[MathieuC[3., 1., x + y I], {x, -3., 3., 0.1}, {y, 5., 9., 0.5}]]] < 0.2");
+    assert_true("Max[Table[Abs[MathieuC[3., 1., x + 5. I]/MathieuC[3, 1, SetPrecision[x + 5. I, 30]] - 1],"
+                " {x, {0.2, 1., 2., 2.8, 3., 3.1, 3.2, 4., 5., -3.1, -6.}}]] < 1.*^-13");
+    assert_true("Max[Table[Abs[MathieuS[2.5, 2., x + y I]/MathieuS[5/2, 2, SetPrecision[x + y I, 30]] - 1],"
+                " {x, {0., 1.5, 3.}}, {y, {6., -6.5}}]] < 1.*^-12");
     /* the buffer surfaces agree bit for bit (in range) */
     assert_true("Module[{zs = Flatten[Table[x + y I, {x, -3., 3., 0.75}, {y, -6., 6., 0.8}]]},"
                 " MathieuC[3., 1., ToPackedArray[zs]] === Table[MathieuC[3., 1., z], {z, zs}]]");

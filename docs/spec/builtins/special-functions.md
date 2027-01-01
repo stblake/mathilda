@@ -4899,11 +4899,18 @@ and parameter `q`, the even solution of `y'' + (a - 2 q Cos[2 z]) y = 0`;
     (`Sqrt[q] E^y0 ~ 6`) and integrates the equation up the vertical segment
     (Taylor steps `h w <= 1.5`); beyond the height where
     `|2 Sqrt[q] Cos[z]| >= mu_max^2/8 + 20` it switches to the Hankel form of
-    the Bessel expansion, connected to the integrated value and slope there.
+    the Bessel expansion. Its connection coefficients are constant on each band
+    of `Re z` between two cuts of `2 Sqrt[q] Cos[z]`, so they are computed once
+    per band (at the point where `X` is real and positive, where both Hankel
+    terms are well conditioned) and cached in the `(a, q)` plan; a point costs
+    only the asymptotic sums (~10 µs, ~3x the near-axis cost). Points too close
+    to the cut, where the Stokes smoothing of the dominant Hankel function would
+    show, integrate instead.
     A value past the double range is a machine-precision MPFR number, as
     `Exp[1000.]`: `MathieuC[3, 1, 10. + 10. I] = -6.96699*^5201 + 1.37387*^5200 I`.
-    Per call at `a = 3`, `q = 1`: `3 + 5 I` 5.5 -> 0.08 ms, `5 + 7 I` 16 -> 0.08 ms,
-    `10 + 10 I` 15 -> 0.08 ms; `ComplexPlot3D[MathieuC[3, 1, z]]` 22 -> 5.6 s.
+    Per call at `a = 3`, `q = 1`: `3 + 5 I` 5.5 -> 0.014 ms, `5 + 7 I` 16 -> 0.013 ms,
+    `10 + 10 I` 15 -> 0.013 ms; `ComplexPlot3D[MathieuC[3, 1, z], {z, -8 - 8 I, 8 + 8 I}]`
+    365 -> 0.46 s, over `{-4 - 4 I, 4 + 4 I}` 9.7 -> 0.40 s.
     Accuracy is within the condition number `|z| w` of each point (~10-200 ulp at
     `|Im z| <= 5`, a few thousand at `5 + 7 I`). The packed / NDArray map and
     `Compile[]` use the same helper (in range; an out-of-range element takes
