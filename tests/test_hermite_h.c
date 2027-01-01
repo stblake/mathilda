@@ -123,6 +123,54 @@ void test_hermite_h_highprec() {
                            "-731.08234218869585221");
 }
 
+/* ---- large order ------------------------------------------------------ */
+
+void test_hermite_h_large_order() {
+    /* Past the MPFR exponent range: log|H_nu| ~ (nu/2)(log 2nu - 1) ~ 2.3e202
+     * here. Was an EXACT 0 after two General::ovfl (the 1/Gamma[-nu/2] pole of
+     * the 1F1 form at an integer-valued inexact order). */
+    assert_eval_eq("HermiteH[10^200 + 1/2`30, 1/3`30]", "Overflow[]", 0);
+    assert_eval_eq("Check[HermiteH[10^200 + 1/2`30, 1/3`30], \"fired\"]",
+                   "\"fired\"", 0);
+    assert_eval_eq("HermiteH[1.*^200, 0.3]", "Overflow[]", 0);          /* was 0. */
+    assert_eval_eq("HermiteH[10^10 + 0.5, 0.3]", "Overflow[]", 0);      /* was unevaluated */
+    assert_eval_eq("HermiteH[-10^200 + 1/2`30, 1/3`30]", "Underflow[]", 0);
+    assert_eval_eq("HermiteH[-1.*^10, 0.3]", "Underflow[]", 0);
+    /* Representable large orders, through arb under a precision ladder (mpmath
+     * at 60 digits). An integer order past the recurrence's 2*10^6 cap was left
+     * unevaluated; a non-integer one past ~10^6 came out unevaluated behind
+     * spurious General::ovfl / unfl. */
+    assert_eval_eq("Abs[HermiteH[10^7, 0.3]/(-5.391729914764728512140495*^34333677) - 1] < 10^-14",
+                   "True", 0);
+    assert_eval_eq("Abs[HermiteH[10^7 + 1/2`30, 1/3`30]/"
+                   "2.5494160215849937546198333424287022`35*^34333679 - 1] < 10^-29",
+                   "True", 0);
+    assert_eval_eq("Abs[HermiteH[10^5 + 1/2`30, 1/3`30]/"
+                   "(-1.522236416184644088467327998543687`35*^243338) - 1] < 10^-29",
+                   "True", 0);
+    assert_eval_eq("Abs[HermiteH[-10000.5, -2.5]/1.018777752727112472765264*^-19180 - 1] < 10^-14",
+                   "True", 0);
+    /* A negative order at a positive x past arb's precision cap: the U form
+     * (no cancellation there), as before. */
+    assert_eval_eq("HermiteH[-99999.5, 50.] > 0", "True", 0);
+    /* Non-integer order at a complex argument (mpmath, 50 digits): the 1F1
+     * difference form cancelled by more than its Re(z^2) guard covered. */
+    assert_eval_eq("Abs[HermiteH[-1000.5, 3. + 4. I]/"
+                   "(-9.782166916642264526715*^-1495 + 5.982690148530396107635*^-1495 I) - 1] < 10^-14",
+                   "True", 0);                                   /* 10^76 ulp off */
+    assert_eval_eq("Abs[HermiteH[-5000.5, 3. + 4. I]/"
+                   "(6.348014993099552773533*^-9049 + 7.251347427601421201947*^-9048 I) - 1] < 10^-14",
+                   "True", 0);                                   /* was 0. - 2.6*10^-8881 I */
+    assert_eval_eq("Abs[HermiteH[500.5 + 3. I, 10. I]/"
+                   "(8.442807153404249161844*^757 - 4.449843315258115022921*^757 I) - 1] < 10^-14",
+                   "True", 0);                                   /* one correct digit */
+    assert_eval_eq("Abs[HermiteH[-99999.5, 1. + 2. I]/"
+                   "(3.298775643897506193255*^-243531 - 7.019535132579903995644*^-243532 I) - 1] < 10^-14",
+                   "True", 0);                                   /* was a real 8.9*10^-243237 */
+    /* an inexact call never answers an exact number */
+    assert_eval_eq("Quiet[HermiteH[10^200 + 1/2`30, 1/3`30]] =!= 0", "True", 0);
+}
+
 /* ---- symbolic fall-through ------------------------------------------ */
 
 void test_hermite_h_symbolic() {
@@ -206,6 +254,7 @@ int main(void) {
     TEST(test_hermite_h_machine);
     TEST(test_hermite_h_complex);
     TEST(test_hermite_h_highprec);
+    TEST(test_hermite_h_large_order);
     TEST(test_hermite_h_symbolic);
     TEST(test_hermite_h_derivative);
     TEST(test_hermite_h_series);

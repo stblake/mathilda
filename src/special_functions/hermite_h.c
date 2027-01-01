@@ -19,8 +19,15 @@
  *                                    substituting into the polynomial (whose
  *                                    cancellation ruins accuracy for large n,
  *                                    e.g. HermiteH[100, N[5,16]]).
+ *   large order (|n| >= 10^4 non-integer, or an integer past the
+ *   recurrence's cap), some inexact argument
+ *                                ->  Overflow[] / Underflow[] when the envelope
+ *                                    (n/2)(log 2|n| - 1) is past MPFR's range,
+ *                                    else arb (hermite_large_order).
  *   non-integer / complex / negative order, some inexact argument
- *                                ->  H_n(z) = 2^n Sqrt[Pi] (
+ *                                ->  arb's acb_hypgeom_hermite_h under a
+ *                                    precision ladder (with FLINT), else
+ *                                    H_n(z) = 2^n Sqrt[Pi] (
  *                                        1F1(-n/2; 1/2; z^2) / Gamma[(1-n)/2]
  *                                      - 2z 1F1((1-n)/2; 3/2; z^2) / Gamma[-n/2]),
  *                                    built as an expression over
@@ -53,6 +60,7 @@
 #include "sym_names.h"
 #include "chebyshev_common.h"   /* cheb_* shared substrate (family-agnostic) */
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -69,6 +77,9 @@
 #include "numeric_complex.h" /* ncpx toolkit */
 #include "sf_machine.h"      /* sf_machine_hermite_h[_c] -- raw-double path */
 #include "symtab.h"
+#include "message.h"         /* mth_message_gated: Quiet/Check funnel */
+#include "core.h"            /* tc_deadline_passed, tc_note_deadline */
+#include "funcprog.h"        /* abort_protect_push/pop */
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -78,6 +89,11 @@
 #ifdef USE_FLINT
 #include <flint/fmpz.h>
 #include <flint/fmpz_poly.h>
+#ifdef USE_MPFR
+#include <flint/arb.h>
+#include <flint/acb.h>
+#include <flint/acb_hypgeom.h>
+#endif
 #endif
 
 /* Largest order for which the explicit polynomial is built; beyond this a
@@ -340,7 +356,27 @@ static bool hermite_neg_order_value(const Expr* n_e, double* m) {
 }
 #endif
 
+#if defined(USE_FLINT) && defined(USE_MPFR)
+static bool hermite_approx_d(const Expr* e, double* re, double* im);
+static Expr* hermite_arb(const Expr* n_e, const Expr* x_e, mpfr_prec_t op, double n_d);
+#endif
+
 static Expr* hermite_numeric_hyp(const Expr* n_e, const Expr* x_e) {
+#if defined(USE_FLINT) && defined(USE_MPFR)
+    /* arb first (rigorous balls under a precision ladder; see hermite_arb):
+     * the 1F1 difference below cancels by more than its Re(z^2) guard covers
+     * at a complex argument -- HermiteH[-1000.5, 3. + 4. I] was off by
+     * 10^76 ulp, HermiteH[-5000.5, 3. + 4. I] came out 0. - 2.6*10^-8881 I,
+     * HermiteH[500.5 + 3. I, 10. I] had one correct digit. The closed forms
+     * stay as the fallback. */
+    {
+        double nr, ni;
+        if (hermite_approx_d(n_e, &nr, &ni)) {
+            Expr* r = hermite_arb(n_e, x_e, cheb_out_prec(n_e, x_e), hypot(nr, ni));
+            if (r) return r;
+        }
+    }
+#endif
 #ifndef USE_MPFR
     {
         double m, xr, xi, v; bool real;
@@ -381,12 +417,14 @@ static Expr* hermite_numeric_hyp_form(const Expr* n_e, const Expr* x_e, bool use
     }
     Expr* out = numericalize(hiout, tgt);
     expr_free(hiout);
-    if (out && cheb_is_number_leaf(out)) return out;
+    /* an inexact call never answers an exact number (a 1/Gamma pole or an
+     * overflowed factor collapsing the form to an exact 0) */
+    if (out && cheb_is_number_leaf(out) && cheb_is_inexact(out)) return out;
     expr_free(out);
     return NULL;
 #else
     Expr* out = eval_and_free(cf);
-    if (out && cheb_is_number_leaf(out)) return out;
+    if (out && cheb_is_number_leaf(out) && cheb_is_inexact(out)) return out;
     expr_free(out);
     return NULL;
 #endif
@@ -441,6 +479,195 @@ static Expr* hermite_numeric_recurrence(unsigned long deg, const Expr* x_e,
 #endif /* USE_MPFR */
 
 /* ------------------------------------------------------------------ */
+/* Large order                                                         */
+/* ------------------------------------------------------------------ */
+
+/* A non-integer / negative / complex order of at least this modulus (or an
+ * integer order past the recurrence's CHEB_NUMERIC_DEG_CAP) takes the
+ * large-order route below instead of the closed forms: those cancel or
+ * overflow there. HermiteH[10^200 + 1/2`30, 1/3`30] was an exact 0 after two
+ * General::ovfl, HermiteH[1.*^200, 0.3] was 0., and HermiteH[10^10 + 0.5, 0.3]
+ * stayed unevaluated behind four spurious messages. */
+#define HERMITE_BIG_ORDER 1.0e4
+
+/* Overflow[] / Underflow[] with the matching General message, gated like the
+ * arithmetic's own (an internal numeric probe keeps it invisible to Check[]). */
+static Expr* hermite_range_result(bool over) {
+    if (over) {
+        mth_message_gated(g_arith_warnings_muted, "General", "ovfl",
+                          "Overflow occurred in computation.");
+        return expr_new_function(expr_new_symbol(SYM_Overflow), NULL, 0);
+    }
+    mth_message_gated(g_arith_warnings_muted, "General", "unfl",
+                      "Underflow occurred in computation.");
+    return expr_new_function(expr_new_symbol(SYM_Underflow), NULL, 0);
+}
+
+/* Double approximation of a numeric leaf or Complex (exact or inexact, of any
+ * size; a value past the double range is +-Infinity). False if not numeric. */
+static bool hermite_approx_d(const Expr* e, double* re, double* im) {
+#ifdef USE_MPFR
+    mpfr_t r, i;
+    mpfr_init2(r, 64); mpfr_init2(i, 64);
+    bool inexact = false, ok = get_approx_mpfr(e, r, i, &inexact);
+    if (ok) { *re = mpfr_get_d(r, PRND); *im = mpfr_get_d(i, PRND); }
+    mpfr_clear(r); mpfr_clear(i);
+    return ok;
+#else
+    bool real;
+    int64_t p, q;
+    if (cheb_machine_xy(e, re, im, &real)) return true;
+    if (e->type == EXPR_INTEGER) { *re = (double)e->data.integer; *im = 0.0; return true; }
+    if (e->type == EXPR_BIGINT) { *re = mpz_get_d(e->data.bigint); *im = 0.0; return true; }
+    if (is_rational((Expr*)e, &p, &q)) { *re = (double)p / (double)q; *im = 0.0; return true; }
+    return false;
+#endif
+}
+
+/* Log of the largest / smallest positive number: MPFR's exponent range (the
+ * extended machine numbers live there too), else the double range. */
+static void hermite_log_range(double* lmax, double* lmin) {
+#ifdef USE_MPFR
+    *lmax = (double)mpfr_get_emax() * 0.6931471805599453;
+    *lmin = (double)mpfr_get_emin() * 0.6931471805599453;
+#else
+    *lmax = log(DBL_MAX);
+    *lmin = log(DBL_MIN);
+#endif
+}
+
+/* Range check for a real order nu, |nu| >= HERMITE_BIG_ORDER, and |x|^2 <= |nu|.
+ * The envelope (DLMF 18.15(v) and H_nu(0) = 2^nu Sqrt[Pi]/Gamma[(1-nu)/2],
+ * Stirling on both signs of nu) is
+ *     log|H_nu(x)| = (nu/2) (log(2|nu|) - 1) + O(Sqrt(2|nu|) |x| + |x|^2 + log|nu|),
+ * an oscillating factor aside. When even the envelope with that slack lies
+ * past the exponent range, the value is Overflow[] (nu > 0) or Underflow[]
+ * (nu < 0) -- and no closed form can be evaluated to say so. Returns the
+ * result, or NULL when the value may be representable. */
+static Expr* hermite_range_check(double nr, double ni, double xr, double xi) {
+    if (ni != 0.0 || !isfinite(xr) || !isfinite(xi)) return NULL;
+    double an = fabs(nr), ax2 = xr * xr + xi * xi;
+    if (!(an >= HERMITE_BIG_ORDER) || !(ax2 <= an)) return NULL;
+    double lmax, lmin;
+    hermite_log_range(&lmax, &lmin);
+    double E = isinf(nr) ? nr : 0.5 * nr * (log(2.0 * an) - 1.0);
+    double slack = isinf(nr) ? 0.0
+                 : 2.0 * sqrt(2.0 * an * ax2) + ax2 + 2.0 * log(an) + 50.0;
+    if (E - slack > lmax) return hermite_range_result(true);
+    if (E + slack < lmin) return hermite_range_result(false);
+    return NULL;
+}
+
+#if defined(USE_FLINT) && defined(USE_MPFR)
+/* H_nu(x) by arb's acb_hypgeom_hermite_h (rigorous balls, any complex nu and
+ * x) under a precision ladder: the ball is widened by the ~log2 of the
+ * envelope's cancellation (a few thousand bits at nu ~ 10^7), so the working
+ * precision doubles until the relative accuracy covers the output precision
+ * `op`, up to a cap. The arguments enter as exact balls of their given values
+ * (no significance arithmetic); an exact order of any size is rounded with
+ * enough bits that the phase ~ nu Pi/2 keeps `op` bits. A value past the MPFR
+ * exponent range is Overflow[] / Underflow[]; a machine call whose value lies
+ * outside the normal double range is a 53-bit MPFR (the extended machine
+ * number). NULL when arb does not converge within the cap. */
+static Expr* hermite_arb(const Expr* n_e, const Expr* x_e, mpfr_prec_t op,
+                         double n_d) {
+    long ilog = (isfinite(n_d) && fabs(n_d) >= 1.0) ? (long)ilogb(n_d) : 0;
+    mpfr_prec_t ip = op + 64 + (mpfr_prec_t)ilog;
+    mpfr_t nr, ni, xr, xi;
+    mpfr_inits2(ip, nr, ni, xr, xi, (mpfr_ptr)0);
+    bool inexact = false;
+    Expr* out = NULL;
+    if (!get_approx_mpfr(n_e, nr, ni, &inexact) || !get_approx_mpfr(x_e, xr, xi, &inexact)) {
+        mpfr_clears(nr, ni, xr, xi, (mpfr_ptr)0);
+        return NULL;
+    }
+    bool real = mpfr_zero_p(ni) && mpfr_zero_p(xi);
+    acb_t nu, z, h;
+    acb_init(nu); acb_init(z); acb_init(h);
+    arf_set_mpfr(arb_midref(acb_realref(nu)), nr);
+    arf_set_mpfr(arb_midref(acb_imagref(nu)), ni);
+    arf_set_mpfr(arb_midref(acb_realref(z)), xr);
+    arf_set_mpfr(arb_midref(acb_imagref(z)), xi);
+    slong cap = (slong)(8 * ip) > 65536 ? (slong)(8 * ip) : 65536;
+    /* evaluator-free: abort-protected and polling the deadline between rungs,
+     * so a TimeConstrained timeout never unwinds through (and leaks) the balls */
+    bool ok = false;
+    abort_protect_push();
+    for (slong wp = (slong)ip + 32; wp <= cap; wp *= 2) {
+        if (tc_deadline_passed()) break;
+        acb_hypgeom_hermite_h(h, nu, z, wp);
+        if (real) arb_zero(acb_imagref(h));
+        if (acb_is_finite(h) && acb_rel_accuracy_bits(h) >= (slong)op + 8) { ok = true; break; }
+    }
+    abort_protect_pop();
+    if (tc_deadline_passed()) { tc_note_deadline(); ok = false; }
+    if (ok) {
+        const arf_struct* mr = arb_midref(acb_realref(h));
+        const arf_struct* mi = arb_midref(acb_imagref(h));
+        slong emax = (slong)mpfr_get_emax(), emin = (slong)mpfr_get_emin();
+        bool zr = arf_is_zero(mr), zi = arf_is_zero(mi);
+        bool over = (!zr && arf_cmpabs_2exp_si(mr, emax - 1) >= 0) ||
+                    (!zi && arf_cmpabs_2exp_si(mi, emax - 1) >= 0);
+        bool under = (zr || arf_cmpabs_2exp_si(mr, emin + 1) < 0) &&
+                     (zi || arf_cmpabs_2exp_si(mi, emin + 1) < 0) && !(zr && zi);
+        if (over) {
+            out = hermite_range_result(true);
+        } else if (under) {
+            out = hermite_range_result(false);
+        } else {
+            mpfr_prec_t bp = op < 53 ? 53 : op;
+            mpfr_t vr, vi;
+            mpfr_inits2(bp, vr, vi, (mpfr_ptr)0);
+            arf_get_mpfr(vr, mr, PRND);
+            arf_get_mpfr(vi, mi, PRND);
+            double dr = mpfr_get_d(vr, PRND), di = mpfr_get_d(vi, PRND);
+            bool fits = (mpfr_zero_p(vr) || (isfinite(dr) && fabs(dr) >= DBL_MIN)) &&
+                        (real || mpfr_zero_p(vi) || (isfinite(di) && fabs(di) >= DBL_MIN));
+            if (op <= 53 && fits) {
+                out = real ? expr_new_real(dr)
+                           : make_complex(expr_new_real(dr), expr_new_real(di));
+            } else {
+                Expr* rr = expr_new_mpfr_bits(bp);
+                mpfr_set(rr->data.mpfr, vr, PRND);
+                if (real) out = rr;
+                else {
+                    Expr* ii = expr_new_mpfr_bits(bp);
+                    mpfr_set(ii->data.mpfr, vi, PRND);
+                    out = make_complex(rr, ii);
+                }
+            }
+            mpfr_clears(vr, vi, (mpfr_ptr)0);
+        }
+    }
+    acb_clear(nu); acb_clear(z); acb_clear(h);
+    mpfr_clears(nr, ni, xr, xi, (mpfr_ptr)0);
+    return out;
+}
+#endif
+
+/* The large-order route: the range check, then (with FLINT) arb. A negative
+ * real order at a positive real x, where arb's ball outgrows the precision cap
+ * (HermiteH[-99999.5, 50.]), falls back to the U form 2^nu U(-nu/2, 1/2, x^2),
+ * which does not cancel there (hermite_u_form). NULL otherwise: the caller
+ * then stays symbolic rather than try the 1F1 closed form, which fails
+ * silently wrong or loudly at a large order (HermiteH[-99999.5, 1. + 2. I] was
+ * a real 8.9*10^-243237 for the complex 3.3*10^-243531). */
+static Expr* hermite_large_order(const Expr* n_e, const Expr* x_e,
+                                 double nr, double ni) {
+    double xr, xi;
+    if (!hermite_approx_d(x_e, &xr, &xi)) return NULL;
+    Expr* r = hermite_range_check(nr, ni, xr, xi);
+    if (r) return r;
+#if defined(USE_FLINT) && defined(USE_MPFR)
+    r = hermite_arb(n_e, x_e, cheb_out_prec(n_e, x_e), hypot(nr, ni));
+    if (r) return r;
+#endif
+    if (ni == 0.0 && nr < 0.0 && xi == 0.0 && xr > 0.0)
+        return hermite_numeric_hyp_form(n_e, x_e, true);
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ */
 /* Two-argument driver                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -461,6 +688,20 @@ static Expr* hermite_h_two_arg(Expr* n_e, Expr* x_e) {
         return expr_new_integer(0);
     if (!n_nonneg_int && cheb_is_int(x_e, 0))
         return hermite_value_at_zero(n_e);
+
+    /* Large order, some argument inexact: the range check and arb (see
+     * hermite_large_order), never the closed forms. An integer order within
+     * the recurrence's reach keeps the recurrence below (bit-identical to the
+     * ND / Compile surfaces at machine precision). */
+    if (x_inexact || cheb_is_inexact(n_e)) {
+        double nr, ni;
+        if (hermite_approx_d(n_e, &nr, &ni) &&
+            (hypot(nr, ni) >= HERMITE_BIG_ORDER || !isfinite(nr) || !isfinite(ni))) {
+            bool int_order = ni == 0.0 && nr == floor(nr) && nr >= 0.0 &&
+                             nr <= (double)CHEB_NUMERIC_DEG_CAP;
+            if (!int_order) return hermite_large_order(n_e, x_e, nr, ni);
+        }
+    }
 
 #ifdef USE_MPFR
     /* Numeric non-negative integer order with an inexact argument: the stable

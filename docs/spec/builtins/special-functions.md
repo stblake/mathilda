@@ -4046,6 +4046,30 @@ orthogonal on `(-∞, ∞)` with weight `e^(-x²)` and satisfy `y'' - 2x y' + 2n
   complex: `HermiteH[3., 5] = 940.`, `HermiteH[3. - 4.583 I, 5] = -731.082 +
   940.003 I`, `HermiteH[0.71, 0.87] = 1.55872`, `HermiteH[5.3 + I, .8 + I] =
   4.81841 + 157.49 I`, and `N[HermiteH[2/3, 8/7], 50]` is accurate to 50 digits.
+- **arb first, and large orders (2027-01).** With FLINT, a non-integer,
+  negative or complex order with an inexact argument is computed first by arb's
+  `acb_hypgeom_hermite_h` under a precision ladder (the working precision
+  doubles until the ball's relative accuracy covers the output precision, up to
+  `max(8·p, 65536)` bits; the arguments enter as exact balls of their given
+  values); the closed forms above are the fallback. The `1F1` difference had
+  cancelled by far more than its `Re(z²)` guard at a complex argument:
+  `HermiteH[-1000.5, 3. + 4. I]` was 10⁷⁶ ulp off, `HermiteH[-5000.5, 3. + 4. I]`
+  came out `0. - 2.6*10^-8881 I`, `HermiteH[-99999.5, 1. + 2. I]` a real
+  `8.9*10^-243237` for `3.3*10^-243531 - 7.0*10^-243532 I`. A large order
+  (`|n| ≥ 10⁴` non-integer, or an integer past the recurrence's `2·10⁶` cap)
+  first passes a range check on the envelope
+  `log|H_n(x)| ≈ (n/2)(log(2|n|) - 1)` (both signs of a real `n`, `|x|² ≤ |n|`,
+  with `O(Sqrt(2|n|)|x| + |x|² + log|n|)` slack): past MPFR's exponent range it
+  is `Overflow[]` (`n > 0`) or `Underflow[]` (`n < 0`) with `General::ovfl` /
+  `General::unfl` — `HermiteH[10^200 + 1/2`30, 1/3`30]` had been an **exact** `0`
+  after two `General::ovfl`, and `HermiteH[1.*^200, 0.3]` `0.`. Otherwise arb
+  answers, and the closed forms are not tried (they overflowed loudly there):
+  `HermiteH[10^7, 0.3] = -5.39173*10^34333677` and
+  `HermiteH[10^7 + 1/2`30, 1/3`30]` to 30 digits (both had stayed unevaluated);
+  a negative real order at `x > 0` beyond the ladder's cap falls back to the
+  `U` form (`HermiteH[-99999.5, 50.] = 1.00159*10^-252524`). A machine value
+  outside the double range is the 53-bit MPFR. An inexact call never returns an
+  exact number from the closed forms.
 - **Special values.** `HermiteH[0, x] = 1` and `HermiteH[n, 0] = 2^n
   Sqrt[Pi]/Gamma[(1-n)/2]` (so `HermiteH[1, 0] = 0`, `HermiteH[10, 0] = -30240`).
 - **Derivative.** `D[HermiteH[n, z], z] = 2 n HermiteH[n-1, z]`, which also lets
