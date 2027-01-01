@@ -227,6 +227,27 @@ static bool me_monodromy(mex a, mex q, mex* P1, mex* P2, int* sc_out) {
     return true;
 }
 
+/* See mathieu_exponent.h: cos(pi nu) = P1 - P2 from the same half-period
+ * integration, for the Mathieu-function plan (sf_machine_mathieu.c). */
+bool sf_mathieu_monodromy_cos(double ar, double ai, double qr, double qi,
+                              double* cre, double* cim) {
+    if (!isfinite(ar) || !isfinite(ai) || !isfinite(qr) || !isfinite(qi)) return false;
+    mex P1, P2;
+    int sc;
+    if (!me_monodromy(me_c(ar, ai), me_c(qr, qi), &P1, &P2, &sc)) return false;
+    mex C = me_sub(P1, P2);
+    if (sc > 0) {
+        /* |cos(pi nu)| ~ 2^(2 ME_SCALE_BITS sc): beyond the double range once
+         * sc >= 1 carries past 2^1023 */
+        int e = 2 * ME_SCALE_BITS * sc;
+        if (e > 1000) return false;
+        C = me_scale(C, ldexp(1.0, e));
+    }
+    if (!isfinite(C.re) || !isfinite(C.im)) return false;
+    *cre = C.re; *cim = C.im;
+    return true;
+}
+
 /* ---- the convention -------------------------------------------------------- */
 
 /* In the instability band with real part ru (ru >= 1), is a nearer its upper

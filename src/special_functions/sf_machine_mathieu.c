@@ -55,6 +55,7 @@
  */
 #include "sf_machine_mathieu.h"
 #include "mathieu_char.h"   /* sf_mathieu_char_match */
+#include "mathieu_exponent.h"   /* sf_mathieu_monodromy_cos */
 
 #include <math.h>
 #include <stdint.h>
@@ -146,6 +147,69 @@ static mcx mc_acos(mcx z) {
     return r;
 }
 static inline int mc_finite(mcx a) { return isfinite(a.re) && isfinite(a.im); }
+/* |re| + |im|: the pivoting / argmax magnitude of the inverse iteration
+ * (LAPACK's cabs1). Equal to |a| for real data; no hypot in the O(n) loops. */
+static inline double mc_abs1(mcx a) { return fabs(a.re) + fabs(a.im); }
+
+/* ------------------------------------------------------------------ */
+/* Double-double arithmetic (Dekker / Knuth; no fma, so -ffp-contract=off  */
+/* and every target give the same bits)                                  */
+/* ------------------------------------------------------------------ */
+
+typedef struct { double hi, lo; } mdd;
+
+static inline mdd dd_two_sum(double a, double b) {
+    mdd r; double s = a + b, bb = s - a;
+    r.hi = s; r.lo = (a - (s - bb)) + (b - bb);
+    return r;
+}
+static inline mdd dd_quick(double a, double b) {         /* |a| >= |b| */
+    mdd r; double s = a + b;
+    r.hi = s; r.lo = b - (s - a);
+    return r;
+}
+/* Exact product a*b = hi + lo (Dekker's split; valid well inside the range). */
+static inline mdd dd_two_prod(double a, double b) {
+    const double sp = 134217729.0;                        /* 2^27 + 1 */
+    double p = a * b;
+    double ta = sp * a, ah = ta - (ta - a), al = a - ah;
+    double tb = sp * b, bh = tb - (tb - b), bl = b - bh;
+    mdd r; r.hi = p; r.lo = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+    return r;
+}
+static inline mdd dd_add(mdd a, mdd b) {
+    mdd s = dd_two_sum(a.hi, b.hi);
+    return dd_quick(s.hi, s.lo + a.lo + b.lo);
+}
+static inline mdd dd_sub(mdd a, mdd b) { b.hi = -b.hi; b.lo = -b.lo; return dd_add(a, b); }
+static inline mdd dd_mul(mdd a, mdd b) {
+    mdd p = dd_two_prod(a.hi, b.hi);
+    return dd_quick(p.hi, p.lo + (a.hi * b.lo + a.lo * b.hi));
+}
+static inline mdd dd_div(mdd a, mdd b) {
+    double q1 = a.hi / b.hi;
+    mdd r = dd_sub(a, dd_mul(b, (mdd){ q1, 0.0 }));
+    double q2 = r.hi / b.hi;
+    return dd_quick(q1, q2);
+}
+static inline mdd dd_d(double x) { mdd r; r.hi = x; r.lo = 0.0; return r; }
+
+/* Complex double-double: the exponent correction for a complex nu. */
+typedef struct { mdd re, im; } mcdd;
+static inline mcdd cdd(mdd re, mdd im) { mcdd r; r.re = re; r.im = im; return r; }
+static inline mcdd cdd_d(mcx a) { return cdd(dd_d(a.re), dd_d(a.im)); }
+static inline mcdd cdd_add(mcdd a, mcdd b) { return cdd(dd_add(a.re, b.re), dd_add(a.im, b.im)); }
+static inline mcdd cdd_sub(mcdd a, mcdd b) { return cdd(dd_sub(a.re, b.re), dd_sub(a.im, b.im)); }
+static inline mcdd cdd_mul(mcdd a, mcdd b) {
+    return cdd(dd_sub(dd_mul(a.re, b.re), dd_mul(a.im, b.im)),
+               dd_add(dd_mul(a.re, b.im), dd_mul(a.im, b.re)));
+}
+static inline mcdd cdd_div(mcdd a, mcdd b) {
+    mdd den = dd_add(dd_mul(b.re, b.re), dd_mul(b.im, b.im));
+    mcdd nb = cdd(b.re, dd_sub(dd_d(0.0), b.im));
+    mcdd t = cdd_mul(a, nb);
+    return cdd(dd_div(t.re, den), dd_div(t.im, den));
+}
 
 /* ------------------------------------------------------------------ */
 /* Step 1: Hill's determinant -> cos(pi nu)                            */
@@ -328,9 +392,21 @@ typedef struct {
     int q0;                      /* q == 0: closed form */
     mcx a, q, nu;
     mcx sa;                      /* sqrt(a) for the q == 0 form */
+    mcx nu_lo;                   /* the exponent is nu + nu_lo to ~2^-100 (one
+                                  * double-double Newton step, refine_nu_lo); it
+                                  * enters only the phase nu z, whose rounding
+                                  * otherwise grows like z ulp(nu) */
     int integer;                 /* nu snapped to an integer */
     int m;                       /* dominant coefficient index */
     int lo, n;                   /* coefficients c_{lo .. lo+n-1} (to ~1e-300) */
+    int core_off, core_n;        /* the core window c_{lo+core_off ..}, n = core_n:
+                                  * the same centre, cut where the ratio product
+                                  * is 1e-40. The exponent search (inverse
+                                  * iteration, Newton, the double-double step)
+                                  * runs on it: the continued fractions started
+                                  * there are exact to ~1e-80, and it is 3-4x
+                                  * shorter than the full window, whose 1e-300
+                                  * tail only a complex z needs */
     int rlo, rhi;                /* the |c_k| >= 1e-20 max|c| window (real z) */
     int real;                    /* nu and every c_k real (real hot path) */
     int realpq;                  /* a and q real */
@@ -361,7 +437,10 @@ typedef struct {
     mcx* scratch2;
     mcx* scratch3;
     mcx* scratch4;
-    double* lc;                  /* log|c_k| (-HUGE_VAL for an exact zero) */
+    double* lc;                  /* log|c_k| (-HUGE_VAL for an exact zero); filled
+                                  * on the first complex-z evaluation (lc_ready):
+                                  * the real hot path never reads it */
+    int lc_ready;
 } MathieuPlan;
 
 static MATHIEU_TLS MathieuPlan g_plans[2];
@@ -401,7 +480,7 @@ static int dominant_index(MathieuPlan* p, mcx nu) {
     mcx* d1 = p->scratch3;
     mcx* d2 = p->scratch4;
     mcx mq = mc(-p->q.re, -p->q.im);
-    double scale = mc_abs(p->a) + 2.0 * mc_abs(p->q) + 1.0;
+    double scale = mc_abs1(p->a) + 2.0 * mc_abs1(p->q) + 1.0;
     for (int i = 0; i < n; i++) x[i] = mc(1.0, 0.0);
     int best = 0;
     for (int it = 0; it < 2; it++) {
@@ -417,7 +496,7 @@ static int dominant_index(MathieuPlan* p, mcx nu) {
             /* row i: (d0[i], d1[i], d2[i]) at cols i, i+1, i+2
              * row i+1: (sub, d0[i+1], d1[i+1]) at cols i, i+1, i+2 */
             mcx r1a = sub, r1b = d0[i + 1], r1c = d1[i + 1];
-            if (mc_abs(r1a) > mc_abs(d0[i])) {
+            if (mc_abs1(r1a) > mc_abs1(d0[i])) {
                 mcx ta = d0[i], tb = d1[i], tc = d2[i];
                 d0[i] = r1a; d1[i] = r1b; d2[i] = r1c;
                 r1a = ta; r1b = tb; r1c = tc;
@@ -440,7 +519,7 @@ static int dominant_index(MathieuPlan* p, mcx nu) {
         }
         double mx = 0.0; best = 0;
         for (int i = 0; i < n; i++) {
-            double v = mc_abs(x[i]);
+            double v = mc_abs1(x[i]);
             if (!(v == v)) return INT32_MIN;
             if (v > mx) { mx = v; best = i; }
         }
@@ -653,6 +732,58 @@ static mcx pick_nu(mcx a, mcx C) {
     return best;
 }
 
+/* The double-double correction of a real, converged exponent: g(nu) of the
+ * consistency function above evaluated in double-double at nu = nu.re (exact),
+ * then nu_lo = -g / g'. Newton in double stops with |nu - nu*| ~ ulp(nu), and
+ * the phase nu z carries that times z into the result: MathieuC[56.944..,
+ * 10.03.., 19.15..] was 38000 ulp off (23 ulp of the function's envelope) with
+ * every coefficient right. Complex nu likewise, in complex double-double.
+ * Returns 0 when it cannot help (a zero denominator, or a correction that is
+ * not small). */
+static mcx refine_nu_lo(const MathieuPlan* p) {
+    int lo = p->lo, hi = p->lo + p->n - 1, m = p->m;
+    mcx zero = mc(0.0, 0.0);
+    mcdd Q = cdd_d(p->q), A = cdd_d(p->a), NU = cdd_d(p->nu);
+    mcdd rp = cdd_d(zero);
+    for (int k = hi; k > m; k--) {
+        mcdd t = cdd(dd_two_sum(p->nu.re, 2.0 * (double)k), dd_d(p->nu.im));
+        mcdd den = cdd_sub(cdd_sub(A, cdd_mul(t, t)), cdd_mul(Q, rp));
+        if (den.re.hi == 0.0 && den.im.hi == 0.0) return zero;
+        rp = cdd_div(Q, den);
+    }
+    mcdd rm = cdd_d(zero);
+    for (int k = lo; k < m; k++) {
+        mcdd t = cdd(dd_two_sum(p->nu.re, 2.0 * (double)k), dd_d(p->nu.im));
+        mcdd den = cdd_sub(cdd_sub(A, cdd_mul(t, t)), cdd_mul(Q, rm));
+        if (den.re.hi == 0.0 && den.im.hi == 0.0) return zero;
+        rm = cdd_div(Q, den);
+    }
+    (void)NU;
+    mcdd tm = cdd(dd_two_sum(p->nu.re, 2.0 * (double)m), dd_d(p->nu.im));
+    mcdd g = cdd_sub(cdd_sub(A, cdd_mul(tm, tm)), cdd_mul(Q, cdd_add(rp, rm)));
+    mcx gd, dg;
+    if (!consistency_g(p, p->nu, m, &gd, &dg) || (dg.re == 0.0 && dg.im == 0.0)) return zero;
+    mcx d = mc_div(mc(g.re.hi + g.re.lo, g.im.hi + g.im.lo), dg);
+    d = mc(-d.re, -d.im);
+    if (!mc_finite(d) || !(mc_abs(d) <= 1e-12 * (1.0 + mc_abs(p->nu)))) return zero;
+    if (p->nu.im == 0.0) d.im = 0.0;       /* a real exponent stays real */
+    return d;
+}
+
+/* Switch the plan's window to its core (see core_off) and back. */
+static inline void core_begin(MathieuPlan* p, int* slo, int* sn) {
+    *slo = p->lo; *sn = p->n;
+    p->lo += p->core_off; p->n = p->core_n;
+}
+static inline void core_end(MathieuPlan* p, int slo, int sn) { p->lo = slo; p->n = sn; }
+static int dominant_core(MathieuPlan* p, mcx nu) {
+    int slo, sn;
+    core_begin(p, &slo, &sn);
+    int m = dominant_index(p, nu);
+    core_end(p, slo, sn);
+    return m;
+}
+
 /* snap: which evidence decides "a is a characteristic value" (integer nu).
  *   0 -- the default: for real (a, q) the Sturm count of the characteristic
  *        matrices alone (sf_mathieu_char_match); for complex (a, q) Hill's
@@ -680,19 +811,26 @@ static bool build_plan_snap(MathieuPlan* p, mcx a, mcx q, int snap) {
     p->realpq = (a.im == 0.0 && q.im == 0.0);
     p->imag_kind = 0;
     p->q0 = (q.re == 0.0 && q.im == 0.0);
+    p->nu_lo = mc(0.0, 0.0);
     if (p->q0) {
         p->sa = mc_sqrt(a);
         p->real = (a.im == 0.0 && a.re >= 0.0);
         return true;
     }
     mcx C;
-    double hill_err = 1.0;
-    bool hill_ok = mth_hill_cos(a, q, &C, &hill_err);
-    /* Hill's estimate when its own rounding is small; otherwise (or when it
-     * cannot run) the monodromy, which has no cancellation to lose */
-    if (!hill_ok || hill_err > 1e-11) {
-        mcx Cm;
-        if (mth_monodromy_cos(a, q, &Cm)) { C = Cm; hill_ok = true; }
+    /* cos(pi nu): the half-period Taylor integration of the equation (the
+     * MathieuCharacteristicExponent helper), accurate to a few ulp of
+     * cos^2 + sin^2 of the half angle at any q and 5 - 20x cheaper than the
+     * two estimates below, which remain the fallback: Hill's determinant (when
+     * its own rounding is small) and the RK4 monodromy. */
+    bool hill_ok = sf_mathieu_monodromy_cos(a.re, a.im, q.re, q.im, &C.re, &C.im);
+    if (!hill_ok) {
+        double hill_err = 1.0;
+        hill_ok = mth_hill_cos(a, q, &C, &hill_err);
+        if (!hill_ok || hill_err > 1e-11) {
+            mcx Cm;
+            if (mth_monodromy_cos(a, q, &Cm)) { C = Cm; hill_ok = true; }
+        }
     }
     if (!hill_ok) return false;
     mcx nu = pick_nu(a, C);
@@ -739,23 +877,27 @@ static bool build_plan_snap(MathieuPlan* p, mcx a, mcx q, int snap) {
     /* bound before converting: out-of-range double -> int is UB (G10) */
     if (!(sqrt(aa + 2.0 * aq) / 2.0 <= 1.0e6)) return false;
     int W = (int)(sqrt(aa + 2.0 * aq) / 2.0) + 2;
-    double r = 1.0; int Kx = 0;
+    double r = 1.0; int Kx = 0, Kc = -1;
     while (r > 1e-300 && Kx < MATHIEU_MAXN) {
         double k = (double)(W + 1 + Kx);
         double den = 4.0 * k * k - aa - 2.0 * aq;
         r *= den > aq ? aq / den : 1.0;
         Kx++;
+        if (Kc < 0 && r <= 1e-40) Kc = Kx;
     }
     Kx += 2;
+    Kc = Kc < 0 ? Kx : Kc + 2;
     if (!(fabs(nu.re) <= 1.0e6)) return false;          /* as for W above */
     int kc = (int)floor(-nu.re / 2.0 + 0.5);
     int half = W + Kx;
     if (2 * half + 1 > MATHIEU_MAXN) return false;
     p->lo = kc - half;
     p->n = 2 * half + 1;
+    p->core_off = half - (W + Kc);
+    p->core_n = 2 * (W + Kc) + 1;
     if (!plan_reserve(p, p->n)) return false;
 
-    int m = dominant_index(p, p->integer ? nu_h : nu);
+    int m = dominant_core(p, p->integer ? nu_h : nu);
     if (m == INT32_MIN) return false;
     p->m = m;
 
@@ -770,7 +912,11 @@ static bool build_plan_snap(MathieuPlan* p, mcx a, mcx q, int snap) {
         double g_start = INFINITY, gscale = 1.0;
         for (int it = 0; it < 40; it++) {
             mcx g, dg;
-            if (!consistency_g(p, nu, m, &g, &dg)) break;
+            int slo, sn;
+            core_begin(p, &slo, &sn);
+            bool gok = consistency_g(p, nu, m, &g, &dg);
+            core_end(p, slo, sn);
+            if (!gok) break;
             if (it == 0) {
                 mcx t = mc_add(nu, mc(2.0 * (double)m, 0.0));
                 g_start = mc_abs(g);
@@ -836,7 +982,7 @@ static bool build_plan_snap(MathieuPlan* p, mcx a, mcx q, int snap) {
         if (p->realpq && nu.im == 0.0 && fabs(nu.re) <= 1.0e6) {
             int lo_save = p->lo;
             p->lo = (int)floor(-nu.re / 2.0 + 0.5) - half;
-            int md = dominant_index(p, nu);
+            int md = dominant_core(p, nu);
             if (md == INT32_MIN) return false;
             if ((double)md == J1) nn = cand1;
             else if ((double)md == -J2) nn = cand2;
@@ -847,16 +993,23 @@ static bool build_plan_snap(MathieuPlan* p, mcx a, mcx q, int snap) {
             nu = nn;
             if (!(fabs(nu.re) <= 1.0e6)) return false;  /* as for W above */
             p->lo = (int)floor(-nu.re / 2.0 + 0.5) - half;
-            m = dominant_index(p, nu);
+            m = dominant_core(p, nu);
             if (m == INT32_MIN) return false;
             p->m = m;
         }
     }
     p->nu = nu;
+    p->nu_lo = mc(0.0, 0.0);
     p->parity = 0;
     if (p->integer) {
         if (!glue_integer(p)) return false;
     } else if (!glue_coefficients(p)) return false;
+    if (!p->integer && !p->coarse) {
+        int slo, sn;
+        core_begin(p, &slo, &sn);
+        p->nu_lo = refine_nu_lo(p);
+        core_end(p, slo, sn);
+    }
 
     /* normalize: sum c_k^2 = 1, sign Re(c_0) > 0 */
     mcx S = mc(0.0, 0.0);
@@ -922,15 +1075,18 @@ static bool build_plan_snap(MathieuPlan* p, mcx a, mcx q, int snap) {
                 p->w[i] = mc_scale(p->w[i], -1.0);
             }
     }
-    double cmax = 0.0;
+    /* the real window: |c_k| >= 1e-20 max |c| (squared magnitudes, no hypot) */
+    double cmax2 = 0.0;
     for (int i = 0; i < p->n; i++) {
-        double av = mc_abs(p->c[i]);
-        p->lc[i] = av > 0.0 ? log(av) : -HUGE_VAL;
-        if (av > cmax) cmax = av;
+        double av2 = p->c[i].re * p->c[i].re + p->c[i].im * p->c[i].im;
+        if (av2 > cmax2) cmax2 = av2;
     }
+    p->lc_ready = 0;
     p->rlo = 0; p->rhi = p->n - 1;
-    while (p->rlo < -p->lo - 1 && mc_abs(p->c[p->rlo]) < 1e-20 * cmax) p->rlo++;
-    while (p->rhi > -p->lo && mc_abs(p->c[p->rhi]) < 1e-20 * cmax) p->rhi--;
+#define MTH_C2(i) (p->c[i].re * p->c[i].re + p->c[i].im * p->c[i].im)
+    while (p->rlo < -p->lo - 1 && MTH_C2(p->rlo) < 1e-40 * cmax2) p->rlo++;
+    while (p->rhi > -p->lo && MTH_C2(p->rhi) < 1e-40 * cmax2) p->rhi--;
+#undef MTH_C2
     p->y0 = mc(0.0, 0.0); p->y1 = mc(0.0, 0.0);
     for (int i = 0; i < p->n; i++) {
         p->y0 = mc_add(p->y0, p->c[i]);
@@ -1084,8 +1240,12 @@ static bool eval_plan(const MathieuPlan* p, int odd, int deriv, mcx z, mcx* out)
             Mi = -Mr * sz + Mi * cz;
             Mr = t;
         }
-        double ph = p->nu.re * z.re;
-        double er = cos(ph), ei = sin(ph);
+        /* the phase nu z to double-double: the rounding of the product and
+         * nu's own last bits (nu_lo) enter as a first-order rotation */
+        mdd ph = dd_two_prod(p->nu.re, z.re);
+        double dph = ph.lo + p->nu_lo.re * z.re;
+        double c0 = cos(ph.hi), s0 = sin(ph.hi);
+        double er = c0 - s0 * dph, ei = s0 + c0 * dph;
         double Sr = Pr + Mr, Si = Pi + Mi;
         double vr = er * Sr - ei * Si, vi = er * Si + ei * Sr;
         /* A = e^{i nu z}[P + M] = sum c_k e^{i (nu+2k) z}: Re A = ce, Im A = se;
@@ -1103,6 +1263,16 @@ static bool eval_plan(const MathieuPlan* p, int odd, int deriv, mcx z, mcx* out)
     /* Scan outward from k = 0: log|c_k| falls super-linearly, so once a term is
      * 41.5 below the running maximum AND outside the real window it only falls
      * further -- stop there. */
+    if (!p->lc_ready) {
+        /* the plan cache is thread-local (MATHIEU_TLS), so filling it here is
+         * a private write */
+        MathieuPlan* pm = (MathieuPlan*)p;
+        for (int i = 0; i < n; i++) {
+            double av = mc_abs(p->c[i]);
+            pm->lc[i] = av > 0.0 ? log(av) : -HUGE_VAL;
+        }
+        pm->lc_ready = 1;
+    }
     double lmax = p->lc[i0];
     int top = i0, bot = i0;
     for (int i = i0 + 1; i < n; i++) {
@@ -1147,8 +1317,23 @@ static bool eval_plan(const MathieuPlan* p, int odd, int deriv, mcx z, mcx* out)
         }
         Mw = mc_mul(Mw, w); Mwi = mc_mul(Mwi, wi);
     }
-    mcx inz = mc_mul(mc(0.0, 1.0), mc_mul(p->nu, z));          /* i nu z */
+    /* nu z to double-double, as on the real hot path: P = nu z = Ph + d, and
+     * the residue d (the product's rounding and nu_lo z) enters as
+     * e^{+-i d} ~ 1 +- i d */
+    mcx Ph, d;
+    {
+        mcdd P = cdd_mul(cdd_d(p->nu), cdd_d(z));
+        Ph = mc(P.re.hi, P.im.hi);
+        mcx nz = mc_mul(p->nu_lo, z);
+        d = mc(P.re.lo + nz.re, P.im.lo + nz.im);
+    }
+    mcx inz = mc(-Ph.im, Ph.re);                                 /* i nu z */
     mcx e1 = mc_exp(inz), e2 = mc_exp(mc(-inz.re, -inz.im));
+    {
+        mcx id = mc(-d.im, d.re);
+        e1 = mc_mul(e1, mc(1.0 + id.re, id.im));
+        e2 = mc_mul(e2, mc(1.0 - id.re, -id.im));
+    }
     mcx A = mc_mul(e1, mc_add(Pw, Mwi)), B = mc_mul(e2, mc_add(Pwi, Mw));
     /* A = F(z), B = F(-z), F = sum c_k e^{i (nu+2k) z}:
      *   ce = (A + B)/2, ce' = (i/2)(A_w - B_w), se = -(i/2)(A - B), se' = (A_w + B_w)/2 */

@@ -15,6 +15,15 @@
 bool sf_mathieu_exponent(double ar, double ai, double qr, double qi,
                          double* rr, double* ri);
 
+/* cos(pi nu) = y1(pi) for the even solution y1 (y1(0) = 1, y1'(0) = 0), from
+ * the half-period Taylor integration behind sf_mathieu_exponent: P1 - P2 with
+ * P1 = cos^2(pi nu/2), P2 = sin^2(pi nu/2) each a product of solutions, so no
+ * cancellation beyond the final difference. False when the integration
+ * declines or the value leaves the double range. Used as the exponent
+ * estimate of the Mathieu-function plan (sf_machine_mathieu.c). */
+bool sf_mathieu_monodromy_cos(double ar, double ai, double qr, double qi,
+                              double* cre, double* cim);
+
 #ifdef USE_FLINT
 #include <flint/acb.h>
 /* The same exponent at working precision `prec` (bits): a ball whose radius is

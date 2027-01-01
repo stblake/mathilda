@@ -722,6 +722,28 @@ static void test_mathieu_timeconstrained(void) {
     assert_true("Abs[MathieuCharacteristicA[2, 5`30] - 7.44910973952917781248101626596`30] < 10^-27");
 }
 
+/* Machine accuracy with a non-integer exponent (2027-01 review, finding G2):
+ * nu is refined by one double-double Newton step and the phase nu z is carried
+ * to double-double. Before, nu's last-bit error times z reached the result:
+ * MathieuC[2., 1., 40.] was 9 ulp off, MathieuC[56.944.., 10.03.., 19.15..]
+ * 38000 ulp (23 ulp of the function's envelope). References: mpmath, 50 digits
+ * (Floquet sum and an independent Taylor integration of the equation). */
+static void test_mathieu_machine_phase_accuracy(void) {
+    assert_close("MathieuC[2., 1., 40.]", 0.61973567543620833775, 3e-16);
+    assert_close("MathieuS[2., 1., 40.]", -0.89521115608197266323, 3e-16);
+    assert_close("MathieuC[10., 3., 1.2]", -1.0785245837326283772, 3e-16);
+    assert_close("MathieuS[10., 3., 1.2]", -0.11562007632365403659, 1e-16);
+    assert_close("MathieuCPrime[2., 1., 0.5]", -0.18584922752719628017, 3e-16);
+    assert_close("MathieuC[-0.2, 1., 0.5]", 0.39983183223289844241, 2e-16);
+    /* near a zero: absolute error at the envelope's rounding */
+    assert_true("Abs[MathieuC[56.94412085141127, 10.032664398353091, 19.153792106175782]"
+                " - 0.0035460554109401856] < 1.*^-15");
+    /* an instability band (complex nu, the double-double step in complex
+     * arithmetic): 55 ulp, was 537 (1.2e-13) */
+    assert_true("Abs[MathieuS[6.851058958692747, -38.44136575580855, 13.51947275086924]/"
+                "4.0133753097934331*^16 + 1] < 3.*^-14");
+}
+
 /* MathieuCharacteristicA/B machine kernel (finding G3): Sturm bisection only to
  * isolate the eigenvalue, then Newton on the LDL^T pivots -- 3x faster, and
  * still correct to ~1 ulp, including a small eigenvalue (a_0 ~ -q^2/2) and a
@@ -767,6 +789,7 @@ int main() {
     TEST(test_mathieus_argcount_attributes);
     TEST(test_mathieu_char_q_zero_reference);
     TEST(test_mathieu_timeconstrained);
+    TEST(test_mathieu_machine_phase_accuracy);
     TEST(test_mathieu_char_newton);
 
     printf("All MathieuC / MathieuCPrime / MathieuS / MathieuSPrime tests passed.\n");
