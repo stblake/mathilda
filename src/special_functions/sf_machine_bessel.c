@@ -895,11 +895,414 @@ static double bes_k01(int nu, double x) {             /* x > 0 */
     return exp(-x) * (s / sqrt(x));
 }
 
-/* Integer orders of J and Y on the real line go to the C library's jn / yn
- * (measured <= 2.7 ulp of the local magnitude over the benchmark domain and
- * a wide band, tools/sf_accuracy/bessel.py), reflected by hand so a negative
- * order does not depend on the library's convention. */
-#define BS_LIBM_NMAX 200.0
+/* ---- J_a, Y_a of a real order a >= 0 and a real x > 0 --------------------
+ *
+ * A real-arithmetic kernel for the non-integer orders (the integer orders up
+ * to BS_LIBM_NMAX go to jn / yn below). Routing the real line through the
+ * complex core (u = -i x on the imaginary axis: Miller for I, Steed's complex
+ * CF2 for K, then the J/Y connection) cost ~1.1 us per call below x = 25 and
+ * up to ~20 ulp: its Hankel branch formed the phase x - (a/2 + 1/4) pi in
+ * double, and every complex product on the way rounds twice.
+ *
+ * Two regimes:
+ *   - x >= BSR_HANKEL_X and a^2 <= x: Hankel's expansion (DLMF 10.17.3/4)
+ *       J = sqrt(1/(pi x)) ((P + Q) A + (P - Q) B),
+ *       Y = sqrt(1/(pi x)) ((P + Q) B - (P - Q) A),
+ *     with A = cos(x - a pi/2), B = sin(x - a pi/2) formed from cos x, sin x
+ *     (exact argument) and cospi/sinpi(a/2) (exact reduction): the phase is
+ *     never rounded as a whole, so a zero of J or Y moves by nothing, and a
+ *     point away from one carries a few roundings. (cos w = (A + B)/sqrt 2,
+ *     sin w = (B - A)/sqrt 2 for w = x - (a/2 + 1/4) pi.) P, Q terminate for
+ *     a half-integer order, so there the expansion is exact.
+ *   - otherwise Temme's method as in Numerical Recipes' bessjy (N. M. Temme,
+ *     "On the numerical evaluation of the ordinary Bessel function of the
+ *     second kind", J. Comput. Phys. 21 (1976) 343-350; W. H. Press et al.,
+ *     Numerical Recipes, 2nd ed., 6.7): CF1 (Lentz) gives f = J'_a / J_a and
+ *     the sign; J is recurred DOWN (unnormalised) to mu = a - nl; at mu, Y_mu
+ *     and Y_{mu+1} come from Temme's series (x < 2, |mu| <= 1/2) or from
+ *     Steed's CF2 p + i q = (J' + i Y') / (J + i Y) (x >= 2; nl = max(0,
+ *     floor(a - x + 1.5)), so the oscillatory side x > a recurs not at all);
+ *     the Wronskian J Y' - J' Y = 2/(pi x) normalises J; Y is recurred UP.
+ *     Three departures from bessjy, each a measured error source:
+ *       . every recurrence / CF coefficient 2(mu + k)/x is a fresh division,
+ *         never a running sum of 1/x increments (the drift of `fact -= xi`
+ *         is a systematic perturbation of x, amplified by x J'/J);
+ *       . the normalisation J_a = J_a~ * sign sqrt(W q / ((p J~ - J~')^2 +
+ *         (q J~)^2)) never divides by the unnormalised J~_mu, so a J_mu near
+ *         its zero costs nothing;
+ *       . (x/2)^-mu is pow(), not exp(mu log(x/2)).
+ * The kernel returns false when a CF does not converge or a value leaves the
+ * double range; the caller then tries the complex core. */
+#define BSR_HANKEL_X 18.0           /* Hankel from here ...          */
+#define BSR_HANKEL_A2 4.0           /* ... while a^2 <= 4x (checked)  */
+#define BSR_CF1_MAXIT 100000
+#define BSR_EPS 1.1e-16
+#define BSR_XMIN 2.0              /* Temme's series below, CF2 above */
+
+/* ---- double-double helpers for the real J/Y kernel ----------------------
+ * The exact product uses the hardware fma where the target has one (C99's
+ * FP_FAST_FMA, or the compiler's __FMA__ / __ARM_FEATURE_FMA) and Dekker's
+ * split otherwise -- a software fma() is a slow libm call. The error of a
+ * rounded product is unique, so both give the same bits. */
+typedef struct { double hi, lo; } bsdd;
+
+static inline void bs_two_prod(double a, double b, double* p, double* e) {
+#if defined(FP_FAST_FMA) || defined(__FMA__) || defined(__ARM_FEATURE_FMA)
+    *p = a * b;
+    *e = fma(a, b, -*p);
+#else
+    const double SPLIT = 134217729.0;                      /* 2^27 + 1 */
+    double t = SPLIT * a, ah = t - (t - a), al = a - ah;
+    t = SPLIT * b;
+    double bh = t - (t - b), bl = b - bh;
+    *p = a * b;
+    *e = ((ah * bh - *p) + ah * bl + al * bh) + al * bl;
+#endif
+}
+static inline bsdd bsdd_mk(double hi, double lo) { bsdd r; r.hi = hi; r.lo = lo; return r; }
+static inline bsdd bsdd_norm(double s, double e) {       /* fast two-sum */
+    double h = s + e;
+    return bsdd_mk(h, e - (h - s));
+}
+static inline bsdd bsdd_sub(bsdd a, bsdd b) {
+    double s, e;
+    two_sum(a.hi, -b.hi, &s, &e);
+    return bsdd_norm(s, e + (a.lo - b.lo));
+}
+static inline bsdd bsdd_add(bsdd a, bsdd b) { return bsdd_sub(a, bsdd_mk(-b.hi, -b.lo)); }
+static inline bsdd bsdd_mul(bsdd a, bsdd b) {
+    double p, e;
+    bs_two_prod(a.hi, b.hi, &p, &e);
+    return bsdd_norm(p, e + (a.hi * b.lo + a.lo * b.hi));
+}
+static inline bsdd bsdd_inv(bsdd a) {                    /* 1 / a */
+    double y = 1.0 / a.hi, p, e;
+    bs_two_prod(a.hi, y, &p, &e);
+    double r = ((1.0 - p) - e) - a.lo * y;               /* 1 - a y */
+    return bsdd_norm(y, r * y);
+}
+static inline bsdd bsdd_scale(bsdd a, int k) { return bsdd_mk(ldexp(a.hi, k), ldexp(a.lo, k)); }
+/* (s + t) * (xh + xl) for doubles s, t, with s + t formed exactly and
+ * (xh, xl) = 1/x as a pair: the recurrence coefficient (mu + k)/x. (mu + k
+ * itself rounds in double once k is large.) */
+static inline bsdd bsdd_coef(double s, double t, double xh, double xl) {
+    double nh, nl, p, e;
+    two_sum(s, t, &nh, &nl);
+    bs_two_prod(nh, xh, &p, &e);
+    return bsdd_norm(p, e + (nh * xl + nl * xh));
+}
+
+/* Hankel's expansion at ANY real order a (P, Q depend on a^2 only; the
+ * phase carries the sign), x >= BSR_HANKEL_X: a negative order needs no
+ * reflection, whose J/Y mixture would cost the relative accuracy near a zero. */
+static bool jy_hankel_r(double a, double x, double* J, double* Y) {
+    if (!(x <= 0x1p52)) return false;                    /* k pi/2 exact below */
+    /* The terms t_k = a_k(a) / x^k, t_k = t_{k-1} (4a^2 - (2k-1)^2) / (8 k x),
+     * and the sums P = 1 + P1, Q are carried in double-double: summed in
+     * double, each term's relative error ~k/2 ulp and the roundings of P, Q
+     * against terms as large as ~1 cost up to ~15 ulp in J, Y once a^2 > x. */
+    double a2h, a2l;
+    bs_two_prod(2.0 * a, 2.0 * a, &a2h, &a2l);              /* 4a^2, exactly */
+    bsdd t = bsdd_mk(1.0, 0.0), P1 = bsdd_mk(0.0, 0.0), Qd = P1;
+    double ps = 0.0, qs = 0.0;          /* the tail, once terms are < 2^-10 */
+    double prev = HUGE_VAL;
+    bool conv = false, tail = false;
+    for (int k = 1; k <= 120; k++) {
+        double o = (double)(2 * k - 1), nh, nl;
+        two_sum(a2h, -o * o, &nh, &nl);
+        nl += a2l;                                          /* 4a^2 - (2k-1)^2 */
+        if (nh + nl == 0.0) { conv = true; break; }         /* terminates */
+        double at;
+        if (!tail) {
+            double dh, dl;
+            bs_two_prod(8.0 * (double)k, x, &dh, &dl);      /* 8 k x */
+            t = bsdd_mul(t, bsdd_norm(nh, nl));
+            double q = t.hi / dh;                           /* t / (dh + dl) */
+            bsdd r = bsdd_sub(t, bsdd_mul(bsdd_mk(q, 0.0), bsdd_mk(dh, dl)));
+            t = bsdd_norm(q, r.hi / dh);
+            at = fabs(t.hi);
+            if (at > prev) break;                           /* turned */
+            bsdd st = (k & 2) ? bsdd_mk(-t.hi, -t.lo) : t;  /* signs of P, Q */
+            if (k & 1) Qd = bsdd_add(Qd, st);
+            else       P1 = bsdd_add(P1, st);
+            tail = at < 0x1p-10;
+        } else {
+            /* a term below 2^-10 of 1 carries its ~k/2 ulp of relative
+             * error into far less than an ulp of P or Q: double suffices */
+            t.hi *= (nh + nl) / (8.0 * (double)k * x);
+            at = fabs(t.hi);
+            if (at > prev) break;
+            double st = (k & 2) ? -t.hi : t.hi;
+            if (k & 1) qs += st; else ps += st;
+        }
+        prev = at;
+        double P = 1.0 + P1.hi;
+        if (at < 0x1p-56 * fmin(fabs(P), fabs(P) + fabs(Qd.hi))) { conv = true; break; }
+    }
+    if (!conv) return false;
+    P1 = bsdd_add(P1, bsdd_mk(ps, 0.0));
+    Qd = bsdd_add(Qd, bsdd_mk(qs, 0.0));
+    double Q = Qd.hi;
+    bsdd Pd = bsdd_add(bsdd_mk(1.0, 0.0), P1);
+    /* Modulus and phase: P cos w - Q sin w = M cos(w + th), P sin w + Q cos w
+     * = M sin(w + th), M = hypot(P, Q), th = atan2(Q, P). The whole phase
+     * w + th = x - c pi + th, c = a/2 + 1/4, is reduced in double-double,
+     * r = w + th - k pi/2, |r| <~ pi/4, so J and Y keep their RELATIVE
+     * accuracy up to the zeros themselves (the A/B form, from the rounded
+     * sin x and cos x, had an absolute error ~eps env: ~7 ulp at |J| = env/4). */
+    /* M = sqrt(1 + D), D = 2 P1 + P1^2 + Q^2, as 1 + D / (1 + sqrt(1 + D))
+     * while P1 is small; hypot once it is not (a^2 ~ x) */
+    double M, th = atan2(Q, Pd.hi);
+    if (fabs(P1.hi) < 0.25) {
+        double D = P1.hi * (2.0 + P1.hi) + Q * Q;
+        M = 1.0 + D / (1.0 + sqrt(1.0 + D));
+    } else M = hypot(Pd.hi, Q);
+    double ch, cl;
+    two_sum(0.5 * a, 0.25, &ch, &cl);                       /* c, exactly */
+    double k = nearbyint((x - ch * M_PI + th) * (2.0 / M_PI));
+    double mh, ml;
+    two_sum(ch, 0.5 * k, &mh, &ml);                         /* m = c + k/2 */
+    ml += cl;
+    const double PI_H = 3.141592653589793116, PI_L = 1.2246467991473532e-16;
+    double p1, e1;
+    bs_two_prod(mh, PI_H, &p1, &e1);
+    double p2 = mh * PI_L + ml * PI_H;
+    double s0 = x - p1;                                     /* exact (Sterbenz) */
+    double rh, rl, t1;
+    two_sum(s0, -e1, &rh, &rl);
+    two_sum(rh, -p2, &rh, &t1); rl += t1;
+    two_sum(rh, th, &rh, &t1); rl += t1;
+    double sr = sin(rh), cr = cos(rh);
+    double cw = cr - rl * sr, sw = sr + rl * cr;            /* cos, sin of r */
+    int q = (int)fmod(k, 4.0); if (q < 0) q += 4;
+    double cc, ss;                                          /* cos, sin of r + k pi/2 */
+    switch (q) {
+        case 0:  cc = cw;  ss = sw;  break;
+        case 1:  cc = -sw; ss = cw;  break;
+        case 2:  cc = -cw; ss = -sw; break;
+        default: cc = sw;  ss = -cw; break;
+    }
+    double amp = M * sqrt(2.0 / (M_PI * x));
+    *J = amp * cc;
+    *Y = amp * ss;
+    return isfinite(*J) && isfinite(*Y);
+}
+
+/* Temme's method (see above), order a >= 0, x > 0. */
+static bool jy_temme_r(double a, double x, bool need_y, double* Jo, double* Yo) {
+    /* mu = a - nl: in [-1/2, 1/2) for Temme's series (x < 2); for CF2 only
+     * down to ~3x/4, so the oscillatory side x > a recurs not at all and CF2
+     * takes a large order directly. (bessjy recurs only to ~x - 1/2; CF2's p
+     * then cancels and costs ~10 ulp in J and Y at mu ~ x ~ 50.) */
+    int nl;
+    if (x < BSR_XMIN) nl = (int)(a + 0.5);
+    else { double d = floor(a - 0.75 * x + 1.5); nl = d > 0.0 ? (int)d : 0; }
+    double mu = a - (double)nl;
+    double w = 2.0 / (M_PI * x);
+    /* 1/x as a double-double: every coefficient is then two exact products
+     * and no division */
+    double xh = 1.0 / x, xl;
+    {
+        double p, e;
+        bs_two_prod(xh, x, &p, &e);
+        xl = (((1.0 - p) - e) * xh);
+    }
+
+    /* The depth N of the backward recurrence (Miller's start). Forward from
+     * order a, y_{k+1} = (2(a+k)/x) y_k - y_{k-1}, y_0 = 0, y_1 = 1 grows with
+     * the dominant solution; once |y_N| > 2^60 the minimal solution started
+     * at a + N + 8 has converged at a to far below double rounding (the
+     * ratio error is ~ 1/(y_N y_{N+1})). Three flops a step, no division. */
+    int N;
+    {
+        double y0 = 0.0, y1 = 1.0;
+        int k;
+        for (k = 1; k <= BSR_CF1_MAXIT; k++) {
+            double y2 = ((2.0 * (a + (double)k)) * xh) * y1 - y0;
+            y0 = y1; y1 = y2;
+            if (fabs(y1) > 0x1p60) break;
+        }
+        if (k > BSR_CF1_MAXIT) return false;
+        N = k + 8;
+    }
+
+    /* Backward recurrence J~_{v-1} = (2v/x) J~_v - J~_{v+1} from order a + N
+     * down to mu, in double-double: it is CF1 (the ratio J~_{a+1}/J~_a) and
+     * the downward recurrence to mu in one pass. Forward-summed CF1 in double
+     * (bessjy's Lentz) lost ~25 ulp at x = 20 and ~100 at x = 90, and a double
+     * recurrence through the dominant direction ~1/2 ulp a step. J~_{a+N} > 0
+     * once a + N > x, so the sign of J~_a is the sign of J_a. */
+    bsdd jp = bsdd_mk(0.0, 0.0), jc = bsdd_mk(1e-280, 0.0);   /* J~_{v+1}, J~_v */
+    int scale = 0;                                    /* units: 2^scale */
+    double ja = 0.0;
+    int scale_a = 0;
+    int top = nl + N;                                 /* jc is J~ at order mu + top */
+    /* Above max(x, a) + 4 + x^(1/3) the recurrence is strongly dominant
+     * downward (each step contracts an error in the ratio by ~(x/2v)^2): plain
+     * double suffices there. Below it -- through the turning region
+     * (width ~x^(1/3)), the oscillatory side and the stretch a -> mu -- every
+     * step is double-double. */
+    double margin = 4.0 + cbrt(x);
+    int vdd = (int)fmin((double)top, fmax(x - mu + margin, (double)nl + margin));
+    for (int v = top; v > vdd; v--) {
+        if (v == nl) { ja = jc.hi; scale_a = scale; }
+        double jn = ((2.0 * (mu + (double)v)) * xh) * jc.hi - jp.hi;
+        jp = jc; jc = bsdd_mk(jn, 0.0);
+        if (fabs(jn) > 1e250) {
+            jc = bsdd_scale(jc, -830); jp = bsdd_scale(jp, -830);
+            scale += 830;
+        }
+    }
+    /* the coefficient 2(mu + v)/x as a pair, stepped down by 2/x (an exact
+     * pair subtraction, ~1e-32 relative per step) */
+    bsdd cv = bsdd_coef(2.0 * mu, 2.0 * (double)vdd, xh, xl);
+    bsdd c2 = bsdd_mk(2.0 * xh, 2.0 * xl);
+    for (int v = vdd; v >= 1; v--) {
+        if (v == nl) { ja = jc.hi; scale_a = scale; }
+        bsdd jn = bsdd_sub(bsdd_mul(cv, jc), jp);
+        jp = jc; jc = jn;
+        cv = bsdd_sub(cv, c2);
+        if (fabs(jc.hi) > 1e250) {                    /* only ratios matter */
+            jc = bsdd_scale(jc, -830); jp = bsdd_scale(jp, -830);
+            scale += 830;
+        }
+    }
+    if (nl == 0) { ja = jc.hi; scale_a = scale; }
+    /* jc = J~_mu, jp = J~_{mu+1} (same units) */
+    double jmh = jc.hi, j1h = jp.hi;
+    if (jmh == 0.0 && j1h == 0.0) return false;
+
+    double ymu, ymu1, fact;
+    if (x < BSR_XMIN) {
+        /* Temme's series for Y_mu, Y_{mu+1} */
+        double x2 = 0.5 * x, pimu = M_PI * mu;
+        double fct = (pimu == 0.0) ? 1.0 : pimu / sin(pimu);
+        double dl = -log(x2), e = mu * dl;
+        double fct2;
+        if (fabs(e) < 1e-3) { double e2 = e * e; fct2 = 1.0 + e2 * (1.0 / 6.0 + e2 * (1.0 / 120.0 + e2 / 5040.0)); }
+        else fct2 = sinh(e) / e;
+        double g1, g2, gpl, gmi;
+        temme_gammas(mu, &g1, &g2, &gpl, &gmi);
+        double ff = 2.0 / M_PI * fct * (g1 * cosh(e) + g2 * fct2 * dl);
+        double ee = pow(x2, -mu);                     /* (x/2)^-mu */
+        double p = ee / (gpl * M_PI);
+        double q = 1.0 / (ee * M_PI * gmi);
+        double pimu2 = 0.5 * pimu;
+        double fct3 = (pimu2 == 0.0) ? 1.0 : sin(pimu2) / pimu2;
+        double rr = M_PI * pimu2 * fct3 * fct3;
+        double cc = 1.0, dd = -x2 * x2;
+        double sum = ff + rr * q, sum1 = p;
+        int k;
+        for (k = 1; k <= 500; k++) {
+            double dk = (double)k;
+            ff = (dk * ff + p + q) / ((dk - mu) * (dk + mu));
+            cc *= dd / dk;
+            p /= (dk - mu);
+            q /= (dk + mu);
+            double del = cc * (ff + rr * q);
+            sum += del;
+            double del1 = cc * p - dk * del;
+            sum1 += del1;
+            if (fabs(del) <= 0.5 * BSR_EPS * fabs(sum) && fabs(del1) <= 0.5 * BSR_EPS * fabs(sum1)) break;
+        }
+        if (k > 500) return false;
+        ymu = -sum;
+        ymu1 = -sum1 * (2.0 / x);
+        /* The Wronskian J_{mu+1} Y_mu - J_mu Y_{mu+1} = 2/(pi x) gives
+         * fact = J_mu / J~_mu. (bessjy's W / (Y'_mu - f Y_mu) is the same
+         * quantity, but its two (mu/x) J Y terms cancel: by a factor ~x^-0.8
+         * at tiny x, ~40 ulp at x = 1e-3.) */
+        fact = w / (j1h * ymu - jmh * ymu1);
+    } else {
+        /* Steed's CF2 p + i q = (J' + i Y') / (J + i Y) (NR bessjy), summed
+         * BACKWARD from a depth K: t = a_k / (b_k + t), a_k = (k-1/2)^2 - mu^2,
+         * b_k = 2 (x + k i), then p + i q = -1/(2x) + i (1 + t/x). bessjy's
+         * forward (Steed) product of K rounded factors cost ~40 ulp in p near
+         * x = 2. K = 12 + 96/x + mu^2/(2x) bounds the forward depth at
+         * x >= 2, 0 <= mu <= x (measured: 46 at x = 2; 9 at x = 25 and 41
+         * at x = 100 for mu = 0.1 and mu = x - 0.6). */
+        int K = 12 + (int)(96.0 / x + 0.5 * mu * mu / x);
+        double tr = 0.0, ti = 0.0;
+        for (int m = K; m >= 1; m--) {
+            double am = ((double)m - 0.5 - mu) * ((double)m - 0.5 + mu);
+            double ur = 2.0 * x + tr, ui = 2.0 * (double)m + ti;
+            double s = am / (ur * ur + ui * ui);
+            tr = s * ur; ti = -s * ui;
+        }
+        double p = -0.5 / x - ti / x;
+        double q = 1.0 + tr / x;
+        if (!(q > 0.0)) return false;
+        /* With f = J'_mu/J_mu: J_mu = sign sqrt(W q / ((p - f)^2 + q^2)),
+         * Y_mu = J_mu (p - f)/q, Y'_mu = p Y_mu + q J_mu. Written in J~ (u =
+         * p J~ - J~', v = q J~) so that a J~_mu near its zero costs nothing:
+         * no division by J~_mu. J~'_mu = (mu/x) J~_mu - J~_{mu+1} in dd. */
+        double jpm = bsdd_sub(bsdd_mul(bsdd_coef(mu, 0.0, xh, xl), jc), jp).hi;
+        double u = p * jmh - jpm, v = q * jmh;
+        fact = sqrt(w * q) / hypot(u, v);             /* J_mu / J~_mu > 0 */
+        ymu = u / q * fact;
+        double ymup = p * ymu + q * (jmh * fact);
+        ymu1 = mu * xh * ymu - ymup;
+    }
+    /* upward recurrence of Y from mu to a, in double-double:
+     *   Y_{v+1} = (2v/x) Y_v - Y_{v-1} */
+    if (nl > 0 && need_y) {
+        bsdd y0 = bsdd_mk(ymu, 0.0), y1 = bsdd_mk(ymu1, 0.0);
+        for (int k = 1; k < nl; k++) {
+            bsdd yt = bsdd_sub(bsdd_mul(bsdd_coef(2.0 * mu, 2.0 * (double)k, xh, xl), y1), y0);
+            y0 = y1; y1 = yt;
+            if (!isfinite(yt.hi)) return false;
+        }
+        ymu = y1.hi;
+    }
+    *Yo = ymu;
+    /* J_a = J~_a J_mu / J~_mu, J~_a in units 2^scale_a, J~_mu in 2^scale */
+    double J = ja * fact;
+    if (scale != scale_a) J = ldexp(J, scale_a - scale);
+    *Jo = J;
+    return isfinite(J) && isfinite(ymu);
+}
+
+
+/* J_nu, Y_nu for any real nu, x > 0, by the reflections (DLMF 10.4.7-8)
+ *   J_{-a} = cos(a pi) J_a - sin(a pi) Y_a,  Y_{-a} = sin(a pi) J_a + cos(a pi) Y_a
+ * with sinpi/cospi of the exact order (exact 0 and +-1 at the half-integers,
+ * where J_{-a} = -+Y_a, Y_{-a} = +-J_a exactly). */
+#define JY_WANT_J 1
+#define JY_WANT_Y 2
+static bool jy_real_pair(double nu, double x, int want, double* Jo, double* Yo) {
+    if (!(x > 0.0) || !isfinite(x) || !(fabs(nu) <= BS_MAXNU)) return false;
+    double a = fabs(nu), J, Y;
+    if (x >= BSR_HANKEL_X && a * a <= BSR_HANKEL_A2 * x && jy_hankel_r(nu, x, &J, &Y)) {
+        /* the phase carries the order's sign: no reflection */
+    } else if (!jy_temme_r(a, x, (want & JY_WANT_Y) || nu < 0.0, &J, &Y)) {
+        return false;
+    } else if (nu < 0.0) {
+        double s, c;
+        sincospi(a, &s, &c);
+        double Jn = (s == 0.0) ? c * J : (c == 0.0) ? -s * Y : c * J - s * Y;
+        double Yn = (s == 0.0) ? c * Y : (c == 0.0) ?  s * J : s * J + c * Y;
+        J = Jn; Y = Yn;
+    }
+    if ((want & JY_WANT_J) && !real_ok(J)) return false;
+    if ((want & JY_WANT_Y) && !real_ok(Y)) return false;
+    *Jo = J; *Yo = Y;
+    return true;
+}
+static bool jy_real(double nu, double x, bool want_j, double* out) {
+    double J, Y;
+    if (!jy_real_pair(nu, x, want_j ? JY_WANT_J : JY_WANT_Y, &J, &Y)) return false;
+    *out = want_j ? J : Y;
+    return true;
+}
+
+/* Integer orders |n| <= 10 of J and Y on the real line go to the C library's
+ * jn / yn (measured <= 2.7 ulp of the local magnitude over the benchmark
+ * domain and a wide band, tools/sf_accuracy/bessel.py; <= 5 ulp for n <= 10
+ * against mpmath), reflected by hand so a negative order does not depend on
+ * the library's convention. Above that the library's recurrences drift (Apple
+ * libm: 8 ulp at n = 20, 14 at n = 40) and jy_real, which is <= 5 there,
+ * answers instead. */
+#define BS_LIBM_NMAX 10.0
 
 bool sf_bessel_j_r(double nu, double x, double* out) {
     if (!isfinite(nu) || !isfinite(x)) return false;
@@ -916,6 +1319,7 @@ bool sf_bessel_j_r(double nu, double x, double* out) {
         return false;                             /* pole (or integer: above) */
     }
     if (x < 0.0) return false;                    /* complex */
+    if (jy_real(nu, x, true, out)) return true;
     double re, im;
     if (!sf_bessel_j_c(nu, x, 0.0, &re, &im)) return false;
     *out = re;
@@ -932,10 +1336,22 @@ bool sf_bessel_y_r(double nu, double x, double* out) {
         *out = v;
         return true;
     }
+    if (jy_real(nu, x, false, out)) return true;
     double re, im;
     if (!sf_bessel_y_c(nu, x, 0.0, &re, &im)) return false;
     *out = re;
     return true;
+}
+
+/* J and Y of one real order and argument in one call (HankelH1/H2 on the
+ * positive axis): the shared Hankel / Temme computation yields both. Bit
+ * for bit the values sf_bessel_j_r and sf_bessel_y_r return. */
+bool sf_bessel_jy_r(double nu, double x, double* J, double* Y) {
+    if (!isfinite(nu) || !(x > 0.0) || !isfinite(x)) return false;
+    if (nu == floor(nu) && fabs(nu) <= BS_LIBM_NMAX)
+        return sf_bessel_j_r(nu, x, J) && sf_bessel_y_r(nu, x, Y);
+    if (jy_real_pair(nu, x, JY_WANT_J | JY_WANT_Y, J, Y)) return true;
+    return sf_bessel_j_r(nu, x, J) && sf_bessel_y_r(nu, x, Y);
 }
 
 bool sf_bessel_i_r(double nu, double x, double* out) {

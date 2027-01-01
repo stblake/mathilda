@@ -31,6 +31,9 @@ bool sf_bessel_j_r(double nu, double x, double* out);
 bool sf_bessel_y_r(double nu, double x, double* out);
 bool sf_bessel_i_r(double nu, double x, double* out);
 bool sf_bessel_k_r(double nu, double x, double* out);
+/* J_nu(x) and Y_nu(x) together (x > 0), bit-identical to the two calls
+ * above, at the cost of about one where the order is not a small integer. */
+bool sf_bessel_jy_r(double nu, double x, double* J, double* Y);
 
 /* Real order nu, complex argument z = zr + i zi, principal branch (cut along
  * the negative real axis; zi == 0 with zr < 0 is taken on the upper side,

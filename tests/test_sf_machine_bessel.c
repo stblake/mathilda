@@ -320,6 +320,92 @@ void test_symbolic_rules(void) {
     assert_eval_eq("BesselJ[-3, 2]", "-BesselJ[3, 2]", 0);
 }
 
+/* ---- the real J / Y kernel (jy_real) ----------------------------------
+ *
+ * Worst points of the 2027-01 review of the real non-integer-order J and Y
+ * against mpmath at 60 digits, on the same doubles: the complex-core route
+ * they replaced was up to ~20 ulp in the transition band (BesselY[-1.5, 20.],
+ * BesselY[-0.7, 12.], BesselJ[1.5, 20.] -- StruveH's accuracy floor), ~230 at
+ * x ~ 90, ~1800 at large order, and declined (to a ~0.1 ms MPFR answer) for
+ * BesselY at small x, e.g. the band 1.35 <= x <= 1.85. Columns: kind, order,
+ * x, the value, and M = sqrt(J^2 + Y^2) on the oscillatory side (x > |nu|,
+ * or nu < 0), else 0. The error is measured in ulps of max(|f|, M/2): the
+ * relative error away from a zero, and the absolute error against the
+ * envelope near one (where a relative measure means nothing). The comment
+ * gives that error before and after. */
+typedef struct { int kind; double nu, x, want, env; } JYCase;
+static const JYCase JY_CASES[] = {
+    { SF_BESSEL_Y, -1.5, 20.0, 0.064662866592310355, 0.17863528791905875 }, /* was 19.9, now 0.1 */
+    { SF_BESSEL_Y, -0.7, 12.0, -0.055274645704708094, 0.23042453166377583 }, /* was 10.9, now 0.1 */
+    { SF_BESSEL_J, 1.5, 20.0, -0.064662866592310355, 0.17863528791905875 }, /* was 19.9, now 0.1 */
+    { SF_BESSEL_Y, -3.370256847727037, 3.1406414594763947, 0.0009760339703872084, 0.6544440539781669 }, /* was 3.1, now 0.4 */
+    { SF_BESSEL_J, 374.51571240515915, 814.2125735463275, 0.0090364394439726061, 0.029674329633103153 }, /* was 1417.7, now 0.3 */
+    { SF_BESSEL_Y, -350.94286718552604, 412.647384391368, -0.015511290214290525, 0.054152252293082175 }, /* was 923.5, now 2.0 */
+    { SF_BESSEL_J, 0.3333333333333333, 100000.0, -0.00056549012752551502, 0.0025231325220113994 }, /* was 1.7, now 0.3 */
+    { SF_BESSEL_Y, 1.5, 100000.0, -9.0173739588778401e-5, 0.0025231325221463166 }, /* was 3.5, now 0.0 */
+    { SF_BESSEL_J, -22.004752817541352, 91.1481532111216, -0.029963109976895417, 0.08483618448354252 }, /* was 114.5, now 1.0 */
+    { SF_BESSEL_Y, -18.666666666666668, 56.61306711681664, 0.031003268579944066, 0.10913417269510094 }, /* was 77.1, now 0.9 */
+    { SF_BESSEL_J, 14.333333333333334, 23.872305225734042, 0.053266840025032535, 0.182434213369668 }, /* was 36.0, now 0.0 */
+    { SF_BESSEL_Y, -15.333333333333334, 20.74334968307963, -0.055658666942950606, 0.21256706943618064 }, /* was 26.7, now 1.2 */
+    { SF_BESSEL_J, -47.743691502311606, 0.018911271929319767, -9.8171835608099774e+154, 1.3616425595660003e+155 }, /* was 64.9, now 1.1 */
+    { SF_BESSEL_Y, -47.42620739311175, 0.0019437521162630636, 1.5219713816305579e+200, 6.624312822213973e+200 }, /* was 25.5, now 0.2 */
+    { SF_BESSEL_J, 41.0, 81.66465545906019, -0.027789766402415187, 0.09493720263161436 }, /* was 8.8, now 0.8 */
+    { SF_BESSEL_Y, -40.0, 43.88171501785549, 0.046723964404028098, 0.1845837386894761 }, /* was 8.7, now 2.7 */
+    { SF_BESSEL_J, 31.618364296522714, 0.0011669224203444458, 7.9879529164827308e-138, 0.0 }, /* was 9.4, now 2.6 */
+    { SF_BESSEL_Y, 0.3, 1.5, 0.12573091853294629, 0.6433630148274951 }, /* was declined, now 2.7 */
+    { SF_BESSEL_Y, 0.7, 1.4, -0.2751570006271907, 0.6890426858067121 }, /* was declined, now 1.5 */
+    { SF_BESSEL_Y, 2.6, 1.6, -1.2698331659659764, 0.0 }, /* was declined, now 1.5 */
+    { SF_BESSEL_Y, -0.3, 1.8, 0.58456217931918516, 0.5891629956496102 }, /* was declined, now 0.3 */
+    { SF_BESSEL_J, 0.46224926012006406, 2.2692872043030308, 0.38685948563291047, 0.5288883173835925 }, /* was 1.6, now 1.6 */
+    { SF_BESSEL_Y, 0.46224926012006406, 2.2692872043030308, 0.3606419147030578, 0.5288883173835925 }, /* was 3.8, now 0.2 */
+    { SF_BESSEL_J, 45.56095619956635, 54.351655320961335, -0.12175628980839363, 0.14616159830127157 }, /* was 4.5, now 1.5 */
+    { SF_BESSEL_Y, 10.7, 30.0, 0.14787484639210856, 0.15068989331053567 }, /* was 1.6, now 1.6 */
+    { SF_BESSEL_J, -2.3074180193469935, 27.30154984680429, 0.057931707673292571, 0.1529630563205797 }, /* was 0.2, now 1.3 */
+    { SF_BESSEL_J, 20.5, 5.0, 9.6837382098189262e-12, 0.0 }, /* was 5.8, now 0.8 */
+    { SF_BESSEL_Y, -49.5, 60.0, 0.13300393998389362, 0.13676969941841124 }, /* was 2.9, now 0.1 */
+    { SF_BESSEL_J, -49.5, 60.0, -0.031873227445042088, 0.13676969941841124 }, /* was 6.3, now 0.3 */
+    { SF_BESSEL_J, 0.3, 1000000000000.0, -2.6868937600987975e-7, 7.978845608028654e-07 }, /* was 0.1, now 0.9 */
+};
+
+void test_real_jy_accuracy(void) {
+    size_t n = sizeof(JY_CASES) / sizeof(JY_CASES[0]);
+    for (size_t i = 0; i < n; i++) {
+        const JYCase* c = &JY_CASES[i];
+        double v;
+        bool ok = (c->kind == SF_BESSEL_J) ? sf_bessel_j_r(c->nu, c->x, &v)
+                                           : sf_bessel_y_r(c->nu, c->x, &v);
+        ASSERT_MSG(ok, "kind %d nu %.17g x %.17g declined", c->kind, c->nu, c->x);
+        double sc = fmax(fabs(c->want), 0.5 * c->env);
+        double e = fabs(v - c->want) / ldexp(1.0, ilogb(sc) - 52);
+        ASSERT_MSG(e <= 4.0, "kind %d nu %.17g x %.17g: got %.17g want %.17g (%.1f ulp)",
+                   c->kind, c->nu, c->x, v, c->want, e);
+    }
+    /* the half-integer reflection is exact below the Hankel band (x < 18):
+     * J_{-a} = -sin(a pi) Y_a, Y_{-a} = sin(a pi) J_a */
+    double a, b;
+    ASSERT(sf_bessel_j_r(-1.5, 7.3, &a) && sf_bessel_y_r(1.5, 7.3, &b) && a == b);
+    ASSERT(sf_bessel_y_r(-2.5, 7.3, &a) && sf_bessel_j_r(2.5, 7.3, &b) && a == b);
+    ASSERT(sf_bessel_j_r(-2.5, 3.1, &a) && sf_bessel_y_r(2.5, 3.1, &b) && a == -b);
+    /* J and Y in one call are the two single calls, bit for bit */
+    const double JYP[][2] = { {0.3, 1.5}, {-0.7, 12.0}, {-1.5, 20.0}, {2.0, 3.7},
+                              {41.0, 81.66465545906019}, {10.7, 30.0}, {-22.004752817541352, 91.1} };
+    for (size_t i = 0; i < sizeof(JYP) / sizeof(JYP[0]); i++) {
+        double j1, y1, j2, y2;
+        ASSERT(sf_bessel_jy_r(JYP[i][0], JYP[i][1], &j1, &y1));
+        ASSERT(sf_bessel_j_r(JYP[i][0], JYP[i][1], &j2) && sf_bessel_y_r(JYP[i][0], JYP[i][1], &y2));
+        ASSERT_MSG(j1 == j2 && y1 == y2, "sf_bessel_jy_r(%g, %g) differs", JYP[i][0], JYP[i][1]);
+    }
+    /* and the five surfaces agree at non-integer orders in every regime */
+    const char* xs = "{0.0011669, 0.7, 1.5, 1.85, 2.27, 3.14, 12., 20., 27.3, 60., 91.1, 1.*^5}";
+    five_surfaces("BesselJ[-1.5, #] &", xs);
+    five_surfaces("BesselY[-0.7, #] &", xs);
+    five_surfaces("BesselY[0.3, #] &", xs);
+    five_surfaces("BesselJ[31.618364296522714, #] &", xs);
+    five_surfaces("BesselY[41, #] &", xs);
+    assert_eval_eq("\"Compiled\" /. CompileDiagnostics[{{v, _Real, 1}}, BesselY[-0.7, v]]", "True", 0);
+    assert_eval_eq("\"Compiled\" /. CompileDiagnostics[{{x, _Real}}, BesselJ[1.5, x]]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -329,6 +415,7 @@ int main(void) {
     TEST(test_regime_boundaries);
     TEST(test_declines);
     TEST(test_surfaces);
+    TEST(test_real_jy_accuracy);
     TEST(test_builtin_shapes);
     TEST(test_symbolic_rules);
 

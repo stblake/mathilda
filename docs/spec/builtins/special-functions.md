@@ -3001,18 +3001,37 @@ successor to the file-local `acx`/`ecx`/`gcx` toolkits, so future
   packed, `NDArray` and compiled answers agree bit for bit. A real argument
   gives a `Real` where the value is real (and a `Complex` on the cut, e.g.
   `BesselJ[1/2, -2.]`); a complex argument gives a `Complex`. Regions:
-  - real axis: integer-order J/Y from libm `jn`/`yn`; I₀, I₁, K₀, K₁ from
-    Cephes-style regions (series / piecewise Chebyshev fits of the
+  - real axis: integer-order J/Y with |n| ≤ 10 from libm `jn`/`yn`; I₀, I₁,
+    K₀, K₁ from Cephes-style regions (series / piecewise Chebyshev fits of the
     exponentially scaled function / Hankel), Kₙ by upward recurrence;
+  - real axis, J and Y of any other real order (|ν| ≤ 1000, x > 0): a
+    real-arithmetic kernel (`jy_real`). For x ≥ 18 and ν² ≤ 4x, Hankel's
+    expansion in modulus–phase form, J = M √(2/(πx)) cos φ, Y = … sin φ, with
+    the terms and sums in double-double and the whole phase
+    φ = x − (ν/2 + 1/4)π + atan(Q/P) reduced in double-double (no reflection
+    for a negative order: the phase carries the sign). Otherwise Temme's method
+    (NR `bessjy`) rebuilt for accuracy: Miller's backward recurrence in
+    double-double from a depth found by a division-free forward test gives
+    CF1 and the downward recurrence to μ together; Temme's series (x < 2,
+    |μ| ≤ 1/2) or Steed's CF2 summed backward (x ≥ 2, μ ≤ ~3x/4) gives Y_μ,
+    Y_{μ+1}; the Wronskian normalises J without dividing by J̃_μ; Y is recurred
+    up in double-double. A negative non-integer order reflects with
+    sinpi/cospi of the exact order (exact at half-integers);
   - everything else by Amos's scheme (ACM TOMS 644): J, Y through I and K of
     u = −iz in the right half plane, with K from Temme's series (|u| ≤ 1.25),
     Taylor continuation from tabulated nodes (1.25 ≤ |u| < 21, orders 0 and
     ±1/3 mod 1; Steed's CF2 for other fractional orders) or Hankel's expansion;
     I from Miller's backward recurrence normalised by a Gegenbauer/Neumann sum.
   Accuracy against mpmath (`tools/sf_accuracy/bessel.py`, ulps of the local
-  magnitude): ≤ 3.6 on the real axis, median ≈ 1 and max ≤ 8 for complex
-  arguments on the benchmark domain (≤ 12 in a wide band), and median ≈ 1.5,
-  max ≤ ~20 for non-integer orders. A kernel
+  magnitude): ≤ 3.6 on the real axis at the benchmark orders, median ≈ 1 and
+  max ≤ 8 for complex arguments on the benchmark domain (≤ 12 in a wide band).
+  Real J/Y of real order (27 500 points, ν ∈ [−50, 50] with half-integers,
+  integers and near-integers, x ∈ (0, 100], plus ν up to 400, against mpmath
+  at 60 digits on the same doubles): p99 ≈ 3 ulp, max ≈ 6–9 ulp relative where
+  |f| ≥ M/4 (M = √(J² + Y²) on the oscillatory side), and ≤ ~6 ulp of M near a
+  zero; before 2027-01 the complex route was up to ~230 ulp for |ν| ≤ 50 and
+  ~1800 at large order, and declined (to a ~0.1 ms MPFR answer) for Y at small
+  x and non-integer order. A kernel
   decline (|ν| > 1000, overflow/underflow, a complex order) falls through to
   the MPFR path below, unchanged.
 - **Numerics.** When some argument is inexact, machine- and arbitrary-precision
@@ -3125,18 +3144,37 @@ routine for the modified Bessel functions, so every value is summed from scratch
   packed, `NDArray` and compiled answers agree bit for bit. A real argument
   gives a `Real` where the value is real (and a `Complex` on the cut, e.g.
   `BesselJ[1/2, -2.]`); a complex argument gives a `Complex`. Regions:
-  - real axis: integer-order J/Y from libm `jn`/`yn`; I₀, I₁, K₀, K₁ from
-    Cephes-style regions (series / piecewise Chebyshev fits of the
+  - real axis: integer-order J/Y with |n| ≤ 10 from libm `jn`/`yn`; I₀, I₁,
+    K₀, K₁ from Cephes-style regions (series / piecewise Chebyshev fits of the
     exponentially scaled function / Hankel), Kₙ by upward recurrence;
+  - real axis, J and Y of any other real order (|ν| ≤ 1000, x > 0): a
+    real-arithmetic kernel (`jy_real`). For x ≥ 18 and ν² ≤ 4x, Hankel's
+    expansion in modulus–phase form, J = M √(2/(πx)) cos φ, Y = … sin φ, with
+    the terms and sums in double-double and the whole phase
+    φ = x − (ν/2 + 1/4)π + atan(Q/P) reduced in double-double (no reflection
+    for a negative order: the phase carries the sign). Otherwise Temme's method
+    (NR `bessjy`) rebuilt for accuracy: Miller's backward recurrence in
+    double-double from a depth found by a division-free forward test gives
+    CF1 and the downward recurrence to μ together; Temme's series (x < 2,
+    |μ| ≤ 1/2) or Steed's CF2 summed backward (x ≥ 2, μ ≤ ~3x/4) gives Y_μ,
+    Y_{μ+1}; the Wronskian normalises J without dividing by J̃_μ; Y is recurred
+    up in double-double. A negative non-integer order reflects with
+    sinpi/cospi of the exact order (exact at half-integers);
   - everything else by Amos's scheme (ACM TOMS 644): J, Y through I and K of
     u = −iz in the right half plane, with K from Temme's series (|u| ≤ 1.25),
     Taylor continuation from tabulated nodes (1.25 ≤ |u| < 21, orders 0 and
     ±1/3 mod 1; Steed's CF2 for other fractional orders) or Hankel's expansion;
     I from Miller's backward recurrence normalised by a Gegenbauer/Neumann sum.
   Accuracy against mpmath (`tools/sf_accuracy/bessel.py`, ulps of the local
-  magnitude): ≤ 3.6 on the real axis, median ≈ 1 and max ≤ 8 for complex
-  arguments on the benchmark domain (≤ 12 in a wide band), and median ≈ 1.5,
-  max ≤ ~20 for non-integer orders. A kernel
+  magnitude): ≤ 3.6 on the real axis at the benchmark orders, median ≈ 1 and
+  max ≤ 8 for complex arguments on the benchmark domain (≤ 12 in a wide band).
+  Real J/Y of real order (27 500 points, ν ∈ [−50, 50] with half-integers,
+  integers and near-integers, x ∈ (0, 100], plus ν up to 400, against mpmath
+  at 60 digits on the same doubles): p99 ≈ 3 ulp, max ≈ 6–9 ulp relative where
+  |f| ≥ M/4 (M = √(J² + Y²) on the oscillatory side), and ≤ ~6 ulp of M near a
+  zero; before 2027-01 the complex route was up to ~230 ulp for |ν| ≤ 50 and
+  ~1800 at large order, and declined (to a ~0.1 ms MPFR answer) for Y at small
+  x and non-integer order. A kernel
   decline (|ν| > 1000, overflow/underflow, a complex order) falls through to
   the MPFR path below, unchanged.
 - **Numerics.** When some argument is inexact, machine- and arbitrary-precision
@@ -3218,18 +3256,37 @@ the small-|z| power series is the same `I_μ(z)` series `BesselK` already uses.
   packed, `NDArray` and compiled answers agree bit for bit. A real argument
   gives a `Real` where the value is real (and a `Complex` on the cut, e.g.
   `BesselJ[1/2, -2.]`); a complex argument gives a `Complex`. Regions:
-  - real axis: integer-order J/Y from libm `jn`/`yn`; I₀, I₁, K₀, K₁ from
-    Cephes-style regions (series / piecewise Chebyshev fits of the
+  - real axis: integer-order J/Y with |n| ≤ 10 from libm `jn`/`yn`; I₀, I₁,
+    K₀, K₁ from Cephes-style regions (series / piecewise Chebyshev fits of the
     exponentially scaled function / Hankel), Kₙ by upward recurrence;
+  - real axis, J and Y of any other real order (|ν| ≤ 1000, x > 0): a
+    real-arithmetic kernel (`jy_real`). For x ≥ 18 and ν² ≤ 4x, Hankel's
+    expansion in modulus–phase form, J = M √(2/(πx)) cos φ, Y = … sin φ, with
+    the terms and sums in double-double and the whole phase
+    φ = x − (ν/2 + 1/4)π + atan(Q/P) reduced in double-double (no reflection
+    for a negative order: the phase carries the sign). Otherwise Temme's method
+    (NR `bessjy`) rebuilt for accuracy: Miller's backward recurrence in
+    double-double from a depth found by a division-free forward test gives
+    CF1 and the downward recurrence to μ together; Temme's series (x < 2,
+    |μ| ≤ 1/2) or Steed's CF2 summed backward (x ≥ 2, μ ≤ ~3x/4) gives Y_μ,
+    Y_{μ+1}; the Wronskian normalises J without dividing by J̃_μ; Y is recurred
+    up in double-double. A negative non-integer order reflects with
+    sinpi/cospi of the exact order (exact at half-integers);
   - everything else by Amos's scheme (ACM TOMS 644): J, Y through I and K of
     u = −iz in the right half plane, with K from Temme's series (|u| ≤ 1.25),
     Taylor continuation from tabulated nodes (1.25 ≤ |u| < 21, orders 0 and
     ±1/3 mod 1; Steed's CF2 for other fractional orders) or Hankel's expansion;
     I from Miller's backward recurrence normalised by a Gegenbauer/Neumann sum.
   Accuracy against mpmath (`tools/sf_accuracy/bessel.py`, ulps of the local
-  magnitude): ≤ 3.6 on the real axis, median ≈ 1 and max ≤ 8 for complex
-  arguments on the benchmark domain (≤ 12 in a wide band), and median ≈ 1.5,
-  max ≤ ~20 for non-integer orders. A kernel
+  magnitude): ≤ 3.6 on the real axis at the benchmark orders, median ≈ 1 and
+  max ≤ 8 for complex arguments on the benchmark domain (≤ 12 in a wide band).
+  Real J/Y of real order (27 500 points, ν ∈ [−50, 50] with half-integers,
+  integers and near-integers, x ∈ (0, 100], plus ν up to 400, against mpmath
+  at 60 digits on the same doubles): p99 ≈ 3 ulp, max ≈ 6–9 ulp relative where
+  |f| ≥ M/4 (M = √(J² + Y²) on the oscillatory side), and ≤ ~6 ulp of M near a
+  zero; before 2027-01 the complex route was up to ~230 ulp for |ν| ≤ 50 and
+  ~1800 at large order, and declined (to a ~0.1 ms MPFR answer) for Y at small
+  x and non-integer order. A kernel
   decline (|ν| > 1000, overflow/underflow, a complex order) falls through to
   the MPFR path below, unchanged.
 - **Numerics.** When some argument is inexact, machine- and arbitrary-precision
@@ -3326,18 +3383,37 @@ alongside `BesselJ`/`BesselK`/`BesselI`), reusing the `ncpx` complex-MPFR toolki
   packed, `NDArray` and compiled answers agree bit for bit. A real argument
   gives a `Real` where the value is real (and a `Complex` on the cut, e.g.
   `BesselJ[1/2, -2.]`); a complex argument gives a `Complex`. Regions:
-  - real axis: integer-order J/Y from libm `jn`/`yn`; I₀, I₁, K₀, K₁ from
-    Cephes-style regions (series / piecewise Chebyshev fits of the
+  - real axis: integer-order J/Y with |n| ≤ 10 from libm `jn`/`yn`; I₀, I₁,
+    K₀, K₁ from Cephes-style regions (series / piecewise Chebyshev fits of the
     exponentially scaled function / Hankel), Kₙ by upward recurrence;
+  - real axis, J and Y of any other real order (|ν| ≤ 1000, x > 0): a
+    real-arithmetic kernel (`jy_real`). For x ≥ 18 and ν² ≤ 4x, Hankel's
+    expansion in modulus–phase form, J = M √(2/(πx)) cos φ, Y = … sin φ, with
+    the terms and sums in double-double and the whole phase
+    φ = x − (ν/2 + 1/4)π + atan(Q/P) reduced in double-double (no reflection
+    for a negative order: the phase carries the sign). Otherwise Temme's method
+    (NR `bessjy`) rebuilt for accuracy: Miller's backward recurrence in
+    double-double from a depth found by a division-free forward test gives
+    CF1 and the downward recurrence to μ together; Temme's series (x < 2,
+    |μ| ≤ 1/2) or Steed's CF2 summed backward (x ≥ 2, μ ≤ ~3x/4) gives Y_μ,
+    Y_{μ+1}; the Wronskian normalises J without dividing by J̃_μ; Y is recurred
+    up in double-double. A negative non-integer order reflects with
+    sinpi/cospi of the exact order (exact at half-integers);
   - everything else by Amos's scheme (ACM TOMS 644): J, Y through I and K of
     u = −iz in the right half plane, with K from Temme's series (|u| ≤ 1.25),
     Taylor continuation from tabulated nodes (1.25 ≤ |u| < 21, orders 0 and
     ±1/3 mod 1; Steed's CF2 for other fractional orders) or Hankel's expansion;
     I from Miller's backward recurrence normalised by a Gegenbauer/Neumann sum.
   Accuracy against mpmath (`tools/sf_accuracy/bessel.py`, ulps of the local
-  magnitude): ≤ 3.6 on the real axis, median ≈ 1 and max ≤ 8 for complex
-  arguments on the benchmark domain (≤ 12 in a wide band), and median ≈ 1.5,
-  max ≤ ~20 for non-integer orders. A kernel
+  magnitude): ≤ 3.6 on the real axis at the benchmark orders, median ≈ 1 and
+  max ≤ 8 for complex arguments on the benchmark domain (≤ 12 in a wide band).
+  Real J/Y of real order (27 500 points, ν ∈ [−50, 50] with half-integers,
+  integers and near-integers, x ∈ (0, 100], plus ν up to 400, against mpmath
+  at 60 digits on the same doubles): p99 ≈ 3 ulp, max ≈ 6–9 ulp relative where
+  |f| ≥ M/4 (M = √(J² + Y²) on the oscillatory side), and ≤ ~6 ulp of M near a
+  zero; before 2027-01 the complex route was up to ~230 ulp for |ν| ≤ 50 and
+  ~1800 at large order, and declined (to a ~0.1 ms MPFR answer) for Y at small
+  x and non-integer order. A kernel
   decline (|ν| > 1000, overflow/underflow, a complex order) falls through to
   the MPFR path below, unchanged.
 - **Numeric evaluation** at machine and arbitrary precision, real and complex,
