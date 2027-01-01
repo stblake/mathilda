@@ -4798,6 +4798,67 @@ below, timings included (seconds, \code{Method -> "Bronstein"}, one core).
 \paragraph{Open performance limits.} The last example kept out of the table
 (G-perf-2, 225~s) closed in v0.6570 (E7) and is in it as E45-1.
 
+\part*{Part W. Proof witnesses of certificates (campaign II)}
+\addcontentsline{toc}{part}{Part W}
+
+\section*{W1. What a witness proves}
+
+A certificate is a chain: a reduction of the integrand $f$ to a sub-problem
+(the Hermite remainder of a component, a Risch equation, a residue divisor),
+followed by one theorem of [B]/[SI]/[T] applied to that sub-problem. A
+\emph{witness} records the objects of the last step and the list of facts it
+takes as given (its \emph{hypotheses}). The checker
+(\code{src/internal/trager/Witness.m}) re-derives the theorem's hypotheses on
+those objects with code of its own: the tower derivation
+$D = \partial_x + \sum_i D(t_i)\,\partial_{t_i}$, Bronstein's SplitFactor by
+gcds, the resultant, and a constancy test. It shares nothing with the deciders
+beyond the kernel's arithmetic. A rejection means the decider and its own
+hypotheses disagree: an internal error, never a verdict.
+
+What a witness does \emph{not} re-prove is listed in its hypotheses, for
+example ``tower of monomials (structure theorem)'', ``Hermite reduction and the
+component decomposition'', ``generic parameters'', and, after Phase~3,
+``Schanuel''. The reduction steps are covered by the unit suites, the stress
+families and the adversarial reviews, not by the checker.
+
+\begin{lemma}[W1.1, resultant witness]
+Let $K = C(x)(t_1,\dots,t_r)$ be a tower of monomials over the constant field
+$C$, with $\theta = t_r$. Let $Y^m = G$, $G \in K[\theta]$, and let $c \in K(\theta)$
+have a squarefree normal denominator part $D_n$ in $\theta$. Put
+$B = D_n/\gcd(D_n, G)$ and
+$R(z) = \mathrm{Res}_\theta\bigl((cD_n)^m G - z^m (DD_n)^m,\ B\bigr)$.
+If some coefficient of $R/\mathrm{lc}_z(R)$ is not in $C$, then $cY$ has no
+elementary integral over $K(Y)$ of the form with a zero algebraic part at the
+unramified normal places; in [B]'s setting (Prop.~2.6, 2.9), $f$ is not
+elementary.
+\end{lemma}
+
+\begin{proof}
+At a place $P$ over a simple root of $B$ that is unramified (since $G(P) \ne 0$),
+$(cY)^m = c^m G$ and the residue $\rho$ of $cY\,d\theta$-forms satisfies
+$(\rho\, D_n'/D_n)^m \equiv c^m G \pmod{P}$, so
+$\rho^m (DD_n)^m = (cD_n)^m G$ at the root: the roots of $R$ are the $m$-th
+powers' preimages of the residues ([B] Prop.~2.6). A content of $R$ in $K$
+changes no root. If the integral is elementary, every residue is constant
+([B] Prop.~2.9, Rothstein--Trager in $K(Y)$), so every root of $R$ is in
+$\bar C$ and the monic $R$ has constant coefficients. Over a tower of monomials
+the constants of $K$ are $C$, so a coefficient in $K$ that depends on $x$ or
+on a $t_i$ as a reduced fraction is not constant. The checker confirms the
+dependence at two rational sample points with different values, which is
+positive evidence, independent of the canonical form.
+\end{proof}
+
+\paragraph{Relays.} A certificate re-thrown from an inner one (a Kummer piece,
+the algebraic base, Trager inside Bronstein, a good specialisation) carries the
+inner witness. Replaying the relay replays it. The reduction from the outer
+integrand to the inner one (an identity of functions, or the specialisation
+theorem T4 / Lemma G-spec) is a hypothesis of the relay.
+
+\paragraph{Status.} \code{make check-certificate-witnesses} ratchets the
+certificate sites without a witness (50 of 61 on 2027-01-02). The Risch-equation
+certificates get theirs from the Chapter~7 implementation of Phase~1, which
+emits the degree bounds and the inconsistent linear system it decided on.
+
 \part*{Part D. Known open gaps}
 \addcontentsline{toc}{part}{Part D}
 

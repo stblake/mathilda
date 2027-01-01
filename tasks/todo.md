@@ -3457,3 +3457,17 @@ the Automatic cascade.
 - [x] 6 full recursion (mid-tower, radicals in kernels)
 - [ ] 7 constants: number fields, I, parameters
 - [ ] 8 hardening, benchmarks, book
+
+## Bronstein campaign II: close the ratchet, native tangents (2027-01-02)
+
+Plan: `src/internal/bronstein/BRONSTEIN_PLAN.md`, section "2027-01-02 -- Campaign II".
+Start: 68 throwUnimplemented sites (94 places), 26 uncertain C Risch DE paths.
+
+- [~] Phase 0 (v0.7758 witness gate + c2 families done): witness format + `Bronstein`CheckCertificate` (Witness.m), wired at the Integrate boundary; stress families per constant-field kind; baseline timings of 256/257/260/264 + hunts
+- [ ] Phase 1: Ch. 7 in C -- ParamRischDE (risch_param.c), m-term LimitedIntegrate (risch_limited.c), new logs by the structure theorem, CoupledDECancelTan over towers
+- [ ] Phase 2: dependent towers (re-base, offsets, Liouvillian elimination), tangent structure theorem (risch_tan_structure.c), .m logrel/exprel/reducible-log/dependent-*
+- [ ] Phase 3: constant fields -- Constants.m normaliser, transcendental constants under Schanuel, params + Q(i)/radical constants
+- [ ] Phase 4: general engine -- torsion over algebraic k (Lemma G-spec-alg first), residue fields > 24 by RootSum/orbits, pld retry, DField sample/branch, tangents in DField
+- [ ] Phase 5: special places -- E5 multi-ramified, E6e weights, handoff sites to the general engine, BaseTower I2/OL3/OL5
+- [ ] Phase 6: native Sin/Cos (half-angle), ArcTan/ArcSin as primitive monomials, real continuous presentation
+- [ ] Phase 7: adversarial reviews, performance (G5-1, G5-3, 21 s trig, 9287 leaves), shootout re-run, book, lessons; both BASELINEs empty

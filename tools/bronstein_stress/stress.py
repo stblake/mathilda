@@ -26,12 +26,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # the families whose cases are not elementary by construction (gen.m)
 RANDOM = ("random", "prandom")
 
+# per-child RSS cap (MB): TimeConstrained cannot stop one GMP call, so the
+# driver polls the child's resident size and kills it past the cap
+MEM_CAP_MB = int(os.environ.get("STRESS_MEM_CAP_MB", "4096"))
+
 def run(cmd, env, timeout):
-    try:
-        p = subprocess.run(cmd, env=env, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
-        return p.stdout
-    except subprocess.TimeoutExpired as e:
-        return (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+    import time
+    with tempfile.TemporaryFile("w+") as out:
+        p = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=out, stderr=subprocess.DEVNULL, text=True)
+        t0 = time.time()
+        while p.poll() is None:
+            time.sleep(0.5)
+            try:
+                rss = int(subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)], capture_output=True, text=True).stdout.strip() or 0)
+            except ValueError:
+                rss = 0
+            if rss > MEM_CAP_MB * 1024 or time.time() - t0 > timeout:
+                p.kill(); p.wait()
+                print("  (child killed: %s)" % ("RSS %d MB" % (rss // 1024) if rss > MEM_CAP_MB * 1024 else "timeout"), flush=True)
+                break
+        out.seek(0)
+        return out.read()
 
 def main():
     ap = argparse.ArgumentParser()
@@ -73,7 +88,15 @@ def main():
             # a "not elementary" certificate (CERT) is false on a family that is
             # elementary by construction; on the random family (random/perturb
             # cases) it is a claim for FriCAS to check
-            if r["cls"] == "CERT" and a.family not in RANDOM:
+            # campaign II: c2n-* families are NOT elementary by construction
+            # (D[F] + N): a certificate is right and an answer cannot verify.
+            # A certificate whose witness was rejected is an internal error of
+            # the package, so it never reaches CERT here.
+            if r["cls"] == "CERT" and fam.startswith("c2n-"):
+                r["cls"] = "CERT_OK"
+            elif r["cls"] in ("OK", "SLOWCHECK") and fam.startswith("c2n-"):
+                r["cls"] = "WRONG"
+            elif r["cls"] == "CERT" and a.family not in RANDOM:
                 r["cls"] = "FALSE_CERT"
             r["f"] = f
             results.append(r)
@@ -84,6 +107,10 @@ def main():
     byfam = collections.defaultdict(collections.Counter)
     for r in results: byfam[r["fam"]][r["cls"]] += 1
     for f, c in sorted(byfam.items()): print(f"  {f:8s} {dict(c)}")
+    wit = collections.Counter(r["detail"].rsplit(" [witness: ", 1)[1].rstrip("]")
+                              for r in results if " [witness: " in r["detail"])
+    if wit:
+        print("\ncertificate witnesses: " + ", ".join("%s %d" % kv for kv in sorted(wit.items())))
     why = collections.Counter(r["detail"] for r in results if r["cls"] == "DECLINE")
     print("\nDECLINE reasons:")
     for w, n in why.most_common(): print(f"  {n:4d}  {w}")

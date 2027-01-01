@@ -85,11 +85,19 @@ brNormalResidues[T_Association, cv_Association, c_] := Module[{z = Unique["Brons
   crit = brResultantCriterion[T, R, z];
   brVerbose[1, "residue polynomial R(z) at the normal places (Residues.m, [B] Prop 2.6) and the resultant criterion (Prop 2.9)", "R(z)" -> R, "criterion" -> First[crit] <> If[First[crit] === "Constant", ": the monic R has constant coefficients", ": a coefficient of the monic R is not constant (certificate)"]];
   If[First[crit] === "NonConstant",
-    throwNonElementary["resultant criterion ([B] Prop 2.9): R(z) has non-constant coefficients", <|"R" -> R|>]];
+    throwNonElementary["resultant criterion ([B] Prop 2.9): R(z) has non-constant coefficients",
+      <|"R" -> R, "witness" -> brResultantWitness[T, cv, c]|>]];
   P = brNonzeroResiduePolynomial[crit[[2]], z];
   If[!FreeQ[P, _Real] || (!FreeQ[P, z] && !AllTrue[CoefficientList[P, z], brConstantFieldElementQ]),
     throwUnimplemented["Residues:nonrational", "residue polynomial with non-rational coefficients"]];
   <|"R" -> R, "P" -> P, "z" -> z|>];
+
+brResultantWitness::usage = "brResultantWitness[T, cv, c] is the proof witness (Trager's certificateWitness, kind \"resultant-radical\") of the resultant criterion on the normal component c Y, Y^m = G, of the tower T: the monomials with their derivatives and kernels, theta, m, G, c and the parameters. The checker re-derives R(z) from them ([B] Prop 2.6) and tests its monic coefficients for constancy (Prop 2.9).";
+brResultantWitness[T_Association, cv_Association, c_] := certificateWitness["resultant-radical",
+  <|"x" -> T["x"], "theta" -> T["theta"], "monos" -> ({#["sym"], #["D"], #["kernel"]} & /@ T["monos"]),
+    "m" -> cv["m"], "G" -> cv["G"], "c" -> c, "params" -> tragerParams|>,
+  Join[{"tower of monomials (structure theorem)", "Hermite reduction and the component decomposition of the integrand"},
+    If[tragerParams === {}, {}, {"generic parameters"}]]];
 
 brConstantFieldElementQ::usage = "brConstantFieldElementQ[c] is True when c is an element of the constant field in use (constantFieldNumberQ), or (Phase 4.4) a rational function of the symbolic parameters with rational coefficients: an element of Q(params) such as 1/(a + 8).";
 brConstantFieldElementQ[c_] := constantFieldNumberQ[c] ||

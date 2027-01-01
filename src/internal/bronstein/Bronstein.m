@@ -144,6 +144,16 @@ Bronstein`ElementaryIntegralQ[f_, x_Symbol] := With[{v = brEIQVerdict[f, x]}, v 
 Protect[Bronstein`ElementaryIntegralQ];
 
 
+(* Bronstein`CheckCertificate -- replay a certificate's witness (Witness.m).  *)
+Unprotect[Bronstein`CheckCertificate];
+Bronstein`CheckCertificate::usage = "Bronstein`CheckCertificate[w] replays the proof witness w of a \"not elementary\" certificate (the \"Witness\" of Trager`$LastCertificate) with the independent checker of src/internal/trager/Witness.m: \"accepted\", {\"rejected\", why} or {\"undecided\", why}. Bronstein`CheckCertificate[] replays the witness of the last certificate; \"unwitnessed\" when that certificate came from a site without a witness yet, None when there was none. Integrate runs the same check before it reports a certificate: a rejected one is reported as an internal error, an undecided one as implementation incomplete.";
+Bronstein`CheckCertificate[] := Which[
+  !AssociationQ[Trager`$LastCertificate], None,
+  Trager`$LastCertificate["Witness"] === None, "unwitnessed",
+  True, Trager`Private`certificateCheck[Trager`$LastCertificate["Witness"]]];
+Bronstein`CheckCertificate[w_Association] := Trager`Private`certificateCheck[w];
+Protect[Bronstein`CheckCertificate];
+
 (* the whole library in the public context (Trager`Private`tragerExportLibrary, Common.m) *)
 Trager`Private`tragerExportLibrary["Bronstein`", "Bronstein`Private`"];
 

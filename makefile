@@ -1348,6 +1348,14 @@ check-bertrand-coverage:
 check-bronstein-completeness:
 	python3 tools/check_bronstein_completeness.py
 
+# `make check-certificate-witnesses` -- the certificate-witness ratchet of
+# Bronstein campaign II: every throwNonElementary site of the Bronstein/Trager
+# packages without a replayable proof witness (src/internal/trager/Witness.m),
+# against a BASELINE that only moves down (tools/check_certificate_witnesses.py).
+# Also the push-tier ctest bronstein_certificate_witnesses.
+check-certificate-witnesses:
+	python3 tools/check_certificate_witnesses.py
+
 # `make bench-integrate` -- the integration shootout (benchmarks/256-integration-
 # shootout): every applicable Mathilda Integrate method plus FriCAS, Maxima,
 # sympy and wolframscript (whichever are installed) on the 1151-case corpus;
@@ -1684,7 +1692,7 @@ print-flags:
 print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
-.PHONY: check-box-operators check-base-directories bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
+.PHONY: check-box-operators check-base-directories bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness check-certificate-witnesses bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
         check-messages check-tc-unwind check-option-defaults check-setoptions-isolation check-corpus-indvar check-solve-invariance \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \

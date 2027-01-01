@@ -249,7 +249,23 @@ failToList::usage = "failToList[tragerFail[class, reason, info]] is the list ret
    Integrate`Trager in src/calculus/integrate.c) *)
 failToList[e : tragerFail[cls_, _, info_]] := (
   Trager`$LastOutcome = <|"Class" -> cls, "Outside" -> If[AssociationQ[info], Lookup[info, "outside", None], None]|>;
-  failToListBase[e]);
+  failToListBase[failWitnessGate[e]]);
+(* A certificate with a witness (Witness.m) goes out only when its checker
+   accepts it: a rejection is an internal error (the decider and the replay of
+   its own hypotheses disagree), an undecided check no verdict.  Every
+   certificate, witnessed or not, is recorded in Trager`$LastCertificate. *)
+failWitnessGate::usage = "failWitnessGate[e] is the failure e, except that a NonElementary certificate whose info carries a \"witness\" (certificateWitness) is replayed by certificateCheck first: rejected -> tragerFail[\"Internal\", ...], undecided -> tragerFail[\"Incomplete\", ...]. It records the certificate, its witness and the check in Trager`$LastCertificate.";
+failWitnessGate[e : tragerFail["NonElementary", reason_, info_]] := Module[
+  {w = If[AssociationQ[info], Lookup[info, "witness", None], None], chk},
+  chk = If[w === None, "unwitnessed", certificateCheck[w]];
+  Trager`$LastCertificate = <|"Reason" -> reason, "Witness" -> w, "Check" -> chk|>;
+  Which[
+    chk === "accepted" || chk === "unwitnessed", e,
+    MatchQ[chk, {"rejected", _}],
+      tragerFail["Internal", "certificate witness rejected (" <> chk[[2]] <> "): " <> reason, info],
+    True,
+      tragerFail["Incomplete", "certificate not confirmed by its witness (" <> chk[[2]] <> "): " <> reason, info]]];
+failWitnessGate[e_] := e;
 failToListBase::usage = "failToListBase[tragerFail[class, reason, info]] is the list of failToList, without the record.";
 failToListBase[tragerFail["NonElementary", reason_, _]] := {"not elementary", reason};
 failToListBase[tragerFail["Incomplete", reason_, _]] := {"implementation incomplete", reason};

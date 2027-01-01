@@ -284,7 +284,7 @@ generalParamTraceCertificateRun[B_Association, r_List, Dn_, R_, Z_Symbol, kmax_,
         tragerFailQ[res], "unusable: " <> res[[2]], True, "unusable"]];
     Which[
       tragerFailQ[res] && res[[1]] === "NonElementary",
-        throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], res[[3]]],
+        throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], certificateRelayInfo[res, res[[3]]]],
       (* any other failure on the specialised data (a degenerate point the
          checks above did not see) only makes the point unusable *)
       res === "noverdict", Return[Null, Module],
@@ -925,7 +925,7 @@ generalParamBasisTorsion[ctx_Association, c_List, K_Association, BK_Association,
         True, generalPointWhy]];
     Which[
       tragerFailQ[res] && res[[1]] === "NonElementary",
-        throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], res[[3]]],
+        throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], certificateRelayInfo[res, res[[3]]]],
       IntegerQ[res], N0 = res; Break[],
       (* a degenerate point the checks did not see only makes it unusable *)
       True, Null]];

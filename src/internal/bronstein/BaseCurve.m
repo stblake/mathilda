@@ -193,7 +193,7 @@ brBCIntegrateK0[C_Association, e_] := Module[{x = C["x"], s, r},
   If[FreeQ[e, C["Y"]], Return[brIntegrateTranscendental[s, x]]];
   r = Trager`TragerIntegrate[s, x, "Trager"];
   Which[
-    MatchQ[r, {"not elementary", _}], throwNonElementary["algebraic base (Trager): " <> r[[2]]],
+    MatchQ[r, {"not elementary", _}], throwNonElementary["algebraic base (Trager): " <> r[[2]], certificateRelayInfo[r]],
     MatchQ[r, {"implementation incomplete", _}], throwIncomplete["algebraic base (Trager): " <> r[[2]]],
     MatchQ[r, {"failed", _}], throwUnimplemented["Trager", "algebraic base (Trager): " <> r[[2]]],
     True, r]];

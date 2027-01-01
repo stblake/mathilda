@@ -8475,6 +8475,24 @@ they are in scope, not Incomplete. The completion campaign drives the
 Unimplemented sites to zero; `make check-bronstein-completeness` lists them, with
 the uncertain steps of the C Risch DE, against a ratchet that only moves down.
 
+**Proof witnesses (v0.7758).** A certificate site that can state the hypotheses
+of the theorem it applies attaches a *witness*: the objects the theorem is
+applied to, and the list of facts it takes as given ("tower of monomials",
+"Hermite reduction", "generic parameters"). Before a certificate leaves the
+Trager or Bronstein package it is replayed by an independent checker
+(`src/internal/trager/Witness.m`), which shares no code with the deciders beyond
+the kernel's arithmetic: its own tower derivation, its own normal/special split,
+its own resultant and constancy test. A rejected witness is reported as an
+internal error (`{"failed", "internal: certificate witness rejected ..."}`), an
+unfinished check as `Integrate::incomplete`; neither is ever "not elementary".
+`Trager\`$LastCertificate` records the last certificate with its witness and the
+check; `Bronstein\`CheckCertificate[w]` (or `[]` for the last one) replays a
+witness. Kinds so far: the resultant criterion on a radical component ([B] Prop
+2.6, 2.9) and relays of inner certificates (a Kummer piece, the algebraic base,
+a good specialisation), which replay the inner witness. The sites still without
+a witness are listed by `make check-certificate-witnesses`, a ratchet that only
+moves down.
+
 | Input | Result |
 |---|---|
 | `Integrate[Sqrt[Log[x] + Sqrt[Log[x]]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (general engine) |

@@ -374,7 +374,7 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
     "Algebraic",
       r = Trager`TragerIntegrate[f, x, "Trager"];
       Which[
-        MatchQ[r, {"not elementary", _}], throwNonElementary["Trager: " <> r[[2]]],
+        MatchQ[r, {"not elementary", _}], throwNonElementary["Trager: " <> r[[2]], certificateRelayInfo[r]],
         MatchQ[r, {"implementation incomplete", _}], throwIncomplete["Trager: " <> r[[2]]],
         MatchQ[r, {"failed", _}], throwUnimplemented["Trager", "Trager: " <> r[[2]]],
         True, r],

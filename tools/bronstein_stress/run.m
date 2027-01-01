@@ -12,11 +12,13 @@ budget = ToExpression[Environment["BUDGET"]]; If[!NumberQ[budget], budget = 30];
 lines = Select[ReadList[Environment["CASES"], String], StringLength[#] > 5 && StringTake[#, 5] === "CASE\t" &];
 Do[Module[{parts = StringSplit[ln, "\t"], id, fam, f, t0, res, cls, det = ""},
    {id, fam} = parts[[2 ;; 3]]; f = ToExpression[parts[[4]]];   (* parts[[5]], when present, is the source F *)
-   t0 = AbsoluteTime[];
+   t0 = AbsoluteTime[]; Trager`$LastCertificate = None;
    res = TimeConstrained[Quiet[If[method === "Bronstein", BronsteinIntegrate[f, x], Integrate[f, x]]], budget, $Aborted];
    Which[
      res === $Aborted, cls = "TIMEOUT",
-     ListQ[res] && First[res] === "not elementary", cls = "CERT"; det = res[[2]],
+     ListQ[res] && First[res] === "not elementary", cls = "CERT";
+       det = res[[2]] <> " [witness: " <> If[AssociationQ[Trager`$LastCertificate],
+         With[{c = Trager`$LastCertificate["Check"]}, If[StringQ[c], c, First[c]]], "none"] <> "]",
      ListQ[res], cls = "DECLINE"; det = res[[2]],
      !FreeQ[res, Integrate], cls = "UNEVAL",
      (pz = Quiet[TimeConstrained[PossibleZeroQ[D[res, x] - f], 60, $Aborted]]) === True, cls = "OK",

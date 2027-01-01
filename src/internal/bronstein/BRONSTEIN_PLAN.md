@@ -2468,3 +2468,200 @@ The simple-radical shapes run first and are untouched. The general engine starts
 - **2026-12-31, v0.7673.** `brRadicalBaseRoute`: a radical of one linear polynomial below the monomials is
   the variable of the general engine (user report, over 100 s -> 7 s). Two or more bases (`Sqrt[x]` beside
   `Sqrt[1 + x]`) or a quadratic one still make the bottom field algebraic.
+
+
+## 2027-01-02 -- Campaign II: close the ratchet, native tangents
+
+(Approved plan, copied verbatim; progress log at the end of this section.)
+
+
+### Context
+
+`Method -> "Bronstein"` is meant to be a complete decision procedure: every in-scope integrand ends as a verified antiderivative or a certified "not elementary". Today:
+
+- The ratchet `make check-bronstein-completeness` holds **68 throwUnimplemented sites (94 places) and 26 uncertain C Risch DE paths**. "Done" = both BASELINEs empty.
+- Tangents are native only for `Tan`/`Tanh`. Sin/Cos go through TrigToExp, and several tangents, the parametric RDE with a tangent at the top, and the general engine (DField) still fall back to exponentials.
+
+This campaign closes the seven gap groups from the review:
+
+1. Ch. 7 in C
+2. dependent towers
+3. general-engine torsion and residue fields
+4. special places
+5. constant fields
+6. hardening and performance
+7. independent certificate checks
+
+It also closes the tangent gaps.
+
+**User decisions (2027-01-02):**
+- **Tangents:** the tangent gaps are in scope.
+- **Transcendental constants (Log[2], Pi, E):** certified **under Schanuel's conjecture**. They are treated as independent transcendentals once provable relations are normalised away. `Integrate::nonelem` is issued, and the docs and witness state the hypothesis.
+- **Certificate checks:** an internal replayable **proof witness** per certificate, re-verified by a small independent checker. No external CAS in pipelines.
+- **Performance:** nothing already inside the 10 s cascade budget may leave it. No case over 30 s under `Method -> "Bronstein"`. No regression on benchmarks 256/257/260/264, checked by A/B against the previous tag.
+
+**Reading the exploration.** About 8 of the 26 C marks reduce to one missing piece. C has no Bronstein §7.1 ParamRischDE: `rde_tower_param` (`integrate_risch_rde.c:3566`) runs the ordinary solver with symbolic c_i. It also has no §7.2 m-term LimitedIntegrate with new logarithms reduced by the structure theorem. `rc_limited_integrate_prim` (rde:1929) and `rt_limited_field_integrate_std` (`risch_field_integrate.c:2201`) handle one η only, and the new-log proof `rt_newlog_certificate` (fi:1694) covers only Log[u], u ∈ C(x). The `.m` oracles (`Oracles:rde`, `AlgebraicPart:undecided`, `Special:rde`, `Residues:special-value`, `Pipeline:transcendental`) inherit those undecided answers. So Phase 1 is the keystone.
+
+### Cross-cutting rules (every phase)
+
+- **Theory first.** Each new certificate path gets a lemma with proof in `docs/notes/bronstein_extensions.tex` (new sections T21+, G9+), then an independent adversarial-review subagent, **before** the code issues certificates. Every earlier review round found a false certificate; see the lessons of 2026-11-14 and 11-17 in `tasks/lessons.md`.
+- **Certificates carry witnesses (item 7, built in Phase 0).** The checker must accept a certificate before it is issued. A checker rejection is Internal, never a verdict.
+- **An undecided oracle is Unimplemented, never "no".** A ratchet line is deleted in the same commit as the code that closes it.
+- **Bookkeeping, per release (each phase is one or more releases):**
+  - tests, `docs/spec/builtins/calculus.md`, and the week's changelog `docs/spec/changelog/2026-12-28.md`, or from Jan 4 `2027-01-04.md` plus a row in `Mathilda_spec.md`;
+  - entries in `tests/bronstein_paper/{examples,open_gaps}.m`;
+  - version +0.0001, checking tags right before the bump (ls-remote), then tag and push;
+  - a no-FLINT compile before the push;
+  - stage only our own hunks.
+- **Kernels stay efficient.**
+  - New C goes in new files rather than growing `integrate_risch_rde.c` (3659 lines). Plan: `risch_param.c` (§7.1), `risch_limited.c` (§7.2), `risch_tan_structure.c`.
+  - Evaluator-free kernels poll deadlines and run under `abort_protect_push`, per the memory note on evaluator-free kernels.
+  - Each phase ends with a profile of its corpus against the budget.
+
+### Phase 0: groundwork, witness checker, stress harness
+
+- Append this plan as a dated section to `src/internal/bronstein/BRONSTEIN_PLAN.md`; add a section to `tasks/todo.md`; save the Schanuel decision as a memory.
+- **Witness format.** Certificates go out as `{"not elementary", reason, witness}`, where the witness is an Association with `"kind"`, data and `"hypotheses"` (e.g. `"Schanuel"`, `"generic parameters"`). The sites are `throwNonElementary` in `trager/Common.m` and the C `rde_cert` scopes, which get a witness buffer. Kinds:
+  - `resultant` (R(z) plus a non-constant root factor);
+  - `rde-nosolution` (the equation, the degree bound and the inconsistent linear system);
+  - `torsion` (primes, orders, reductions);
+  - `special-place` (the Puiseux data and the failing RDE or LI);
+  - `limited-integrate`, `structure-span`, `tan-coupled`.
+- **Checker** `Bronstein`CheckCertificate[f, x, witness]`, in the new file `src/internal/bronstein/Witness.m`.
+  - It shares no code with the decider beyond core arithmetic.
+  - It recomputes each claim from f: the tower from f, the resultant, the linear-system rank by `RowReduce`, and the degree bounds from the stated inequalities.
+  - It is wired into both `Integrate` boundaries (`try_bronstein` in `src/calculus/integrate.c`). A failure becomes Internal plus `Integrate::incomplete`.
+  - Existing certificate sites are migrated kind by kind.
+- **Stress harness.** Reuse what exists; don't build new drivers:
+  - `tools/bronstein_stress/{gen.m,run.m,stress.py}`, which exits 1 on FALSE_CERT/WRONG/CRASH;
+  - `tools/bronstein_hunts/run.sh` (16 C-decision hunts, with `solo.py`/`blocking.py` ranking marks);
+  - `tests/bronstein_general_corpus/` (399 cases plus `fuzz.py`).
+
+  Add new `FAMILY=` values to `gen.m`, one per campaign area, and new hunts in `bronstein_hunts/`. Specifically:
+  - **False-certificate hunts:** derivatives of random elementary elements. These must never be certified. One family per constant-field kind: Q, Q(i), number field, params, params+constants, transcendental constants, tangents.
+  - **Non-elementary-by-construction families** with a known verdict.
+  - **Differential tests:** the general engine against the single-radical routes; native tangent against Moebius against TrigToExp.
+  - An RSS cap per probe; at most 8 cores.
+  - Seeded and recorded; a nightly ctest `bronstein_stress_nightly` (label `nightly`, `integrate-family`).
+- **Baseline.** Record benchmarks 256/257/260/264 and the hunts' timings on the current tag. Every later phase is A/B'd against this.
+
+### Phase 1: Ch. 7 in C (item 1, plus the parametric tangent top)
+
+Implement the book's algorithms as written, in `src/calculus/risch_param.c` and `risch_limited.c`:
+
+- **§7.1 ParamRischDE:** ParamRdeNormalDenominator, ParamRdeSpecialDenominator (exp/prim/tan), ParamRdeBoundDegree (base/prim/exp/nonlinear), ParSPDE, ParamPolyRischDENoCancel1/2/3, ParamPolyRischDECancel (prim, exp, **tan**). Constant constraints are solved by exact linear algebra over C. This is what "c_i are constants" demands; we keep `rt_solve_ansatz` semantics. It replaces `rde_tower_param` as the parametric entry point (`rde_solve_param_ext`, fi:2842, keeps its signature).
+- **Tangent top:** a parametric real/imaginary split with the unknowns marked as unknowns (fixes `rc_conj`). `rde_cancel_tan` calls `rc_cancel_tan` (`risch_coupled.c:305`), generalised from C(x) to a tower. That is full CoupledDECancelTan (§8.4), and it closes both CancelTan marks.
+- **§7.2 LimitedIntegrate** with m terms (LimitedIntegrateReduce; the primitive, exponential and tangent cases), used by `rde_bound_degree_prim`, `rde_polyrischde_cancel`, `rt_limited_prim` and `rt_limited_field_integrate_std`.
+- **New logarithms.** `rt_newlog_certificate` is generalised via the structure theorem (`risch_rational_span`, `risch_structure.c:833`): a new log is elementary-admissible iff its derivative is in the Q-span (Thm 9.3.x). Covered cases: a log of a tower variable, exponential towers, non-constant coefficients (which reduce to an LI with a parameter), and li and non-adjacent exponentials at the bottom coefficient.
+- **Closes in BASELINE_C:** PolyRischDECancel, RdeBoundDegreePrim (2), tower D H = c, the three LimitedIntegrate entries, LimitedIntegrate(prim) bottom, parametric: hypertangent top, the two CancelTan entries, "ArcTan over a complex tower" (through the Q(i) span), RdeSpecialDenomTan PLD, RdeBoundDegreeTan.
+- **Closes in BASELINE_M:** Oracles:rde, AlgebraicPart:undecided, RDE:base-undecided, Special:rde, Residues:special-value, Residues:infinity-limited, LimitedIntegrate:logrel, Pipeline:transcendental.
+- **Tests:** a new suite `tests/test_risch_param.c` that runs every book example in Ch. 7 and every subroutine. The C coverage gate is `check-bronstein-coverage`.
+
+### Phase 2: dependent towers and the tangent structure theorem (item 2)
+
+In C, in `risch_tower.c` (`rt_tower_build_elim`, :1886):
+- non-integer exponent coefficients, by re-basing the exponential lattice, with E^(1/n) as a radical level handed to the general engine;
+- rational (non-integer) offsets;
+- region-local log constants, carried as a locally constant symbol (E6a-style κ);
+- elimination of dependent Liouvillian primitives (the analogue of step 8).
+
+Tangent structure theorem, in the new file `risch_tan_structure.c`:
+- tangents Tan[u_j] are dependent iff the 2iu_j and the logs/exponentials are Q-dependent (through θ_j = E^(2iu_j)); `Tan[n u]` is rewritten as a rational function of `Tan[u]` (and Tanh likewise);
+- this removes the restriction "tower: more than one tangent" and "another tangent level below".
+
+In `.m`: `Tower:logrel`, `Tower:exprel`, `Tower:reducible-log` (always κ-mode), and the BaseTower `Tower:dependent-*` / `span-undecided` sites (OL2, OL6), using Phase 1's stronger span. `DField:span` likewise.
+
+C marks closed: tower/decide dependent monomials, Liouvillian level (2), more than one tangent, split tangent, another tangent level below.
+
+### Phase 3: constant fields (item 5, Schanuel)
+
+- **Constant normaliser** (new, `src/internal/bronstein/Constants.m`): rewrite transcendental constants into a basis.
+  - Logs of rationals become Z-combinations of Log[p] for primes p; E^(q Log r) and I Pi relations are applied (E^(I Pi) = -1).
+  - Pi with I is handled through Log[-1].
+  - Root objects become the algebraic generator α.
+  - The remaining constants τ_1..τ_n are **independent transcendental parameters** under Schanuel; the witness's `"hypotheses"` gets "Schanuel".
+- Lemma E2off (tex l.3203) is extended from one constant to n under Schanuel (a new lemma, reviewed).
+- **Parameters together with Q(i)/radical constants:** the base field Q(θ)(p) as `fieldFn` with an extension in the general engine (TRAGER_PARAMETERS §26.4 item 1) and in the C RDE (the exact tower mode `g_rde_talg` over Q(θ)(params)).
+- **Closes:** DField:constants / exp-offset / log-offset, Tower:complex, Tower:algebraic-constant, Tower:not-algebraic, Tower:radicand-not-rational, BaseTower:constants, Trager/Bronstein:parameters-with-constants, Pipeline:parameter-field-value, Residues:gaussian-kappa, the C "decide: transcendental constant", base/tower algebraic-constant marks, G-adv-c1.
+- The docstring and `calculus.md` state that verdicts over transcendental constants assume Schanuel.
+
+### Phase 4: general engine (item 3) and tangents in DField
+
+- **Torsion over an algebraic k = Q(s)(α).** First Lemma G-spec-alg: specialisation at s0 with μ(s0) squarefree and the embedding fixed, then an adversarial review. Then the code: an analogue of `generalParamPointCtx` that maps α to a root over the number field Q(α0), rebuilds the record over `fieldNF` (`paramSpecializedField`, `TorsionModP.m:593`) and runs `generalTorsionOrder`. The exact test is `principalGenerator` of N0·D over k. This replaces the multiples-2..6 fallback (`GeneralLogPart.m:176–183`). Closes `GeneralLogPart:torsion-algebraic` (corpus L-nf9, L-ali).
+- **Residue field above degree 24:** a RootSum / per-orbit log part over the irreducible factors of R(Z), so the splitting field is never formed (`GeneralLogPart:residue-field`).
+- `GeneralRDE:pld` (a) is covered by Phase 1/2's span; (b) retries at other rational points.
+- `DField:sample` and `DField:branch`: resample the point and raise the precision. `DField:degenerate-kernel`: simplify earlier.
+- **Tangent monomials in DField:** kind Tan/Tanh with Dt = a(1+σt²), special places t = ±i (±1), following Hypertangent.m's Shape A/B analysis, generalised to any curve. The general engine then stops sending tangents through TrigToExp.
+
+### Phase 5: special places (item 4)
+
+- `Divisors:multi-ramified` (E5: d = gcd(e, m) places above a special point) and `LogPart:weights` (E6e, weights ≥ 2 at an exponential's special places, Def 2.21): theory sections, then code.
+- **Handover instead of duplication.** The general engine (`brGeneralRoute`, Pipeline.m:520–536) already runs after every Incomplete/Unimplemented/Internal from the single-radical body. When it also fails, the user still sees the original site's reason. So a single-radical site whose class the general engine decides is turned into an explicit `throwHandoff[site]`. The ratchet stops counting it only once:
+  - (a) the general engine's verdict on that class is covered by a proved lemma;
+  - (b) the differential test (single-radical vs `Bronstein`$GeneralCurves = True`) agrees on the site's stress family.
+
+  Candidates: `Curve:radical-content`, `Curve:radical-of-k`, `Residues:radical-value`, `Residues:nonrational`, `LogPart:special-radical`, `Tower:radical-in-kernel`, `Tower:radical-mid-tower`, `Tower:cyclic-compositum`, `Tower:compositum-undecided`, `BaseTower:radicand-in-tower`, `BaseTower:curve-not-reduced`, `BaseTower:radical-spelling`, `BaseCurve/BaseAlgebraic:curve-not-reduced`, `TorsionModP:frame-root`. The early Automatic stage (`brGeneralQ[]` False) keeps its speed: a handoff there defers to `$BronsteinGeneralStage`, as today.
+- **Implemented in the single-radical route, because it is faster there and the general engine hits the same theory:**
+  - the BaseTower I2/OL3/OL5 sites: `irrational-log`, `rootsum-logand`, `pld-irrational-above` (Liouville with RootSum/ArcTan log parts via the Q(α) constant field of Phase 3), `root0`, `pld-undecided` and `li-undecided` (Phase 1/2 span);
+  - `RDEAlgebraic:undecided` (E1choice/E1inf through Phase 1's PRDE).
+- `Residues:infinity-limited`, `Residues:special-value`, `Special:rde` and `AlgebraicPart:undecided` close with Phase 1. `TorsionModP:radical-budget` closes with Phase 4 torsion (the general fallback then decides).
+
+### Phase 6: native Sin/Cos (tangent front end)
+
+- **Half-angle route** in `Hypertangent.m` before TrigToExp: Sin[u] = 2t/(1+t²), Cos[u] = (1−t²)/(1+t²) with t = Tan[u/2], when the arguments share a Q-lattice. Sec/Csc/Cot likewise; the hyperbolic functions by Tanh[u/2].
+- **Presentation:** write the answer back in Sin/Cos where that is smaller, and make it continuous across t = ∞ (poles of Tan[u/2]), reusing the Trager SI II ch15 continuity machinery.
+- ArcTan/ArcSin kept as primitive monomials (D ArcTan[u] = u'/(1+u²)) instead of Log over Q(i), in the C tower and DField.
+- Acceptance: `Sin[x]/(1+Cos[x])` → `-Log[1+Cos[x]]` (or the Tan[x/2] form), real; `1/(2+Sin[x])` real; `Sqrt[1+Sin[x]] Tan[x]` with no exponentials.
+
+### Phase 7: hardening and performance (item 6), close-out
+
+- Adversarial reviews, each by an independent subagent generating elementary-by-construction and certified families:
+  - the general engine (Part G);
+  - Phases 1–6's certificate paths;
+  - the witness checker.
+- **Performance:**
+  - G5-1 (35 s) and G5-3 (time-out);
+  - `D[Sqrt[1+Sqrt[Cos[x]]],x]` (21 s);
+  - the 9287-leaf answer;
+  - `Sqrt[Tan[x]]+Sqrt[Tanh[x]]` (8.6 s);
+  - G-nf-10 (15/40 time-outs).
+  - Profile, then move hot kernels to C: Puiseux, residue-field arithmetic, norms (`kNorm`).
+- Re-run shootout benchmarks 256/257/260/262/263/264 against the Phase 0 baseline. Update the book section and its index. Add lessons.
+- **Done:** BASELINE_M and BASELINE_C are empty except a documented list of genuine CAS failures (`CAS_FAILURE_MARKS`); the throwUnimplemented class is deleted; hunts show 0 wrong and 0 false certificates.
+
+### Execution order
+
+- **Dependencies:** Phase 0 → Phase 1 (the keystone; most later closings depend on its PRDE/LI/span) → Phases 2 and 3 (independent files: C tower / `Constants.m`; these can run as parallel worktree agents, integrated serially with the version bumps) → Phases 4 and 5 → Phase 6 → Phase 7.
+- Each phase ends with its ratchet lines deleted, its hunts green, and the A/B inside the performance bar, then a release.
+- The existing nightly ctests `bronstein_stress`, `bronstein_cascade_stress`, `bronstein_open_gaps_stress` and `integration_compact_stress` gate every phase alongside the new families.
+
+### Critical files
+
+- **C:** `src/calculus/{integrate_risch_rde,risch_field_integrate,risch_tower,risch_structure,risch_coupled,risch_hypertangent,integrate_risch_transcendental,integrate}.c`; new `risch_param.c`, `risch_limited.c`, `risch_tan_structure.c`.
+- **.m:** `src/internal/bronstein/{Tower,BaseTower,DField,GeneralLogPart,GeneralRDE,GeneralIntegrate,Oracles,Hypertangent,Pipeline,Residues,Divisors,LogPart,Special}.m`; new `Witness.m`, `Constants.m`; `src/internal/trager/{Common,TorsionGeneral,TorsionModP,GeneralPipeline,Field}.m`.
+- **Tools and tests:** `tools/check_bronstein_completeness.py` (the ratchet), `tools/bronstein_stress/`, `tools/bronstein_hunts/`, `tests/bronstein_paper/`, new `tests/test_risch_param.c`, `test_bronstein_witness.c`, `test_bronstein_constants.c`, `test_risch_tan_structure.c`.
+- **Theory:** `docs/notes/bronstein_extensions.tex`.
+
+### Verification (per phase)
+
+- `make -j8`, then `make check-c99 check-messages check-bronstein-completeness` (the baseline only shrinks) and `check-bronstein-coverage`.
+- `ctest -L integrate-family -LE nightly -j8`, plus the new suites.
+- Seeded hunts of 2000+ cases per constant-field kind: 0 wrong, 0 false certificates; every certificate accepted by `CheckCertificate`.
+- The differential tests agree.
+- A/B against the previous tag: no lost answers, no larger answers, timings inside the performance bar.
+- `leaks --atExit` on the new suites; a no-FLINT build before each push.
+- The paper examples (`tests/bronstein_paper/run.m`, ctest `bronstein_paper_examples`) still pass.
+
+### Progress log (campaign II)
+
+- **2027-01-02, Phase 0 started.** Plan approved; memory and todo section written.
+- **2027-01-02, v0.7758 (Phase 0, part 1).** Witness gate in `failToList` (`trager/Witness.m`), kinds
+  `resultant-radical` and `relay`; `Trager`$LastCertificate`, `Bronstein`CheckCertificate`; ratchet
+  `make check-certificate-witnesses` (61 sites, 11 witnessed, baseline 50); suite `bronstein_witness_tests`;
+  Part W of the note. Stress families `FAMILY=c2`. **c2 baseline** (seeds 1-3, 54 cases, 30 s):
+  43 OK, 6/6 non-elementary certified (unwitnessed: RDE and special-place certificates), 0 FALSE_CERT,
+  0 WRONG; open: 4 DECLINE `c2e-transc` ("radicand is not rational in the tower (symbolic parameter)":
+  Pi, E, Log[2] in a radicand -> Phase 3), 1 TIMEOUT `c2e-nested` (`(E^x^2 - x - 1)^(1/3) Sqrt[x]`
+  derivative -> Phase 4/7). integrate-family: all pass except the pre-existing
+  `integration_shootout_harness_tests` (local Maxima broken: SBCL core built for another host).
+  Next: Phase 0 part 2 (RDE witnesses come with Phase 1), then Phase 1.

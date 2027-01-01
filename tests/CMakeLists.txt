@@ -8069,6 +8069,9 @@ add_test(NAME bronstein_divisors_torsion_tests COMMAND bronstein_divisors_torsio
 add_executable(bronstein_integrate_tests test_bronstein_integrate.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(bronstein_integrate_tests PRIVATE ../src)
 add_test(NAME bronstein_integrate_tests COMMAND bronstein_integrate_tests)
+add_executable(bronstein_witness_tests test_bronstein_witness.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bronstein_witness_tests PRIVATE ../src)
+add_test(NAME bronstein_witness_tests COMMAND bronstein_witness_tests)
 add_executable(bronstein_completeness_tests test_bronstein_completeness.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(bronstein_completeness_tests PRIVATE ../src)
 add_test(NAME bronstein_completeness_tests COMMAND bronstein_completeness_tests)
@@ -8150,6 +8153,11 @@ if(PYTHON3_EXE)
     # unimplemented branches and uncertain Risch DE steps only go down.
     add_test(NAME bronstein_completeness
              COMMAND ${PYTHON3_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_bronstein_completeness.py
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    # The certificate-witness ratchet (campaign II, 2027-01-02): every
+    # certificate site without a replayable proof witness, only going down.
+    add_test(NAME bronstein_certificate_witnesses
+             COMMAND ${PYTHON3_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_certificate_witnesses.py
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
     # The gap log of the completion campaign (the JSC paper's corpus): every
     # closed gap's examples must keep their verdict (tests/bronstein_paper/).

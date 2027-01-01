@@ -82,7 +82,7 @@ brShapeBBase[cv_Association, c_, Y_Symbol] := Module[{x = cv["x"], r, Yt},
   If[Together[c] === 0, Return[brShapeBResult[0, {}, 0, Y]]];
   r = Trager`TragerIntegrateCurve[Together[c], x, cv["m"], cv["G"], "Trager"];
   Which[
-    MatchQ[r, {"not elementary", _}], throwNonElementary["Trager (algebraic base): " <> r[[2]]],
+    MatchQ[r, {"not elementary", _}], throwNonElementary["Trager (algebraic base): " <> r[[2]], certificateRelayInfo[r]],
     MatchQ[r, {"implementation incomplete", _}], throwIncomplete["Trager (algebraic base): " <> r[[2]]],
     MatchQ[r, {"failed", _}], throwUnimplemented["Trager", "Trager (algebraic base): " <> r[[2]]],
     !AssociationQ[r], throwInternal["brShapeBBaseResult", <|"r" -> r|>]];

@@ -280,7 +280,7 @@ constantGeneralLogPart[ctx_Association, r_List, Y_Symbol] := Module[{B = ctx["B"
     TragerIntegrateCurve[rem, {Expand[Yc^B["m"] - B["G"]], Yc}, w]]];
   tragerVerbose[1, "the general engine returned (constantGeneralLogPart)", "value" -> res];
   Which[
-    MatchQ[res, {"not elementary", _String}], throwNonElementary["general engine over the constant field: " <> res[[2]]],
+    MatchQ[res, {"not elementary", _String}], throwNonElementary["general engine over the constant field: " <> res[[2]], certificateRelayInfo[res]],
     ListQ[res] || !FreeQ[res, Integrate | $Failed | $Aborted], tragerNoteRoute["ConstantGeneralDeclined"]; None,
     True, tragerNoteRoute["ConstantGeneral"]; {{1, res /. Yc -> Y, "RootSum"}}]];
 
@@ -381,7 +381,7 @@ paramTraceCertificate[ctx_Association] := Module[
   If[r === $Aborted, s = goods[[1, 1]]; r = run[goods[[1, 2]]]];
   Which[
     tragerFailQ[r] && r[[1]] === "NonElementary",
-      throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> r[[2]], r[[3]]],
+      throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> r[[2]], certificateRelayInfo[r, r[[3]]]],
     tragerFailQ[r] && r[[1]] === "Internal", Throw[r, "TragerFail"],
     True, Null]];
 
@@ -2266,7 +2266,7 @@ radicalBasisReduce[f_, x_Symbol, method_String] := Module[
   If[!FreeQ[consts, $Failed], Return[None, Module]];
   rcs = Quiet[TragerIntegrate[f1 /. consts, x, method]];
   If[MatchQ[rcs, {"not elementary", _String}], tragerNoteRoute["RadicalBasis"];
-    throwNonElementary["radicands over their irreducible factors (units u^q = c fixed at one root): " <> rcs[[2]]]];
+    throwNonElementary["radicands over their irreducible factors (units u^q = c fixed at one root): " <> rcs[[2]], certificateRelayInfo[rcs]]];
   None];
 
 radicalBasisInterpolate::usage = "radicalBasisInterpolate[f, f1, back, consts, qs, x, method] is radicalBasisReduce's join over the unit values: for every tuple t of roots (u_j^q_j = c_j, at most 16 tuples) f1(x, t) is integrated (constants), and F = Sum_t F_t Prod_j L_(j, t_j)(u_j) with L the Lagrange basis over the roots of u^q_j = c_j and u_j its locally constant expression; verified against f (antiderivativeQ). None when a tuple's integral is not an antiderivative or the check fails.";
@@ -2483,7 +2483,7 @@ wholeCurveIntegral[f_, coeffs_List, n_Integer, g_, yexpr_, x_Symbol, method_Stri
   tragerVerbose[1, "route: the general engine on the whole curve (wholeCurveIntegral)", "value" -> r];
   Which[
     MatchQ[r, {"not elementary", _String}], tragerNoteRoute["WholeCurve"];
-      throwNonElementary["on the whole curve: " <> r[[2]]],
+      throwNonElementary["on the whole curve: " <> r[[2]], certificateRelayInfo[r]],
     ListQ[r] || !FreeQ[r, Integrate | $Failed | $Aborted], tragerNoteRoute["WholeCurveDeclined"]; None,
     True,
       F = r /. Yw -> gd yexpr;
@@ -2585,7 +2585,7 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
                                      tragerIntegrateBody[h, x, method]]]},
                                    If[tragerFailQ[r], failToList[r], r]]]}]},
         Switch[kr,
-          {"not elementary", __}, throwNonElementary["Kummer piece: " <> kr[[2]]],
+          {"not elementary", __}, throwNonElementary["Kummer piece: " <> kr[[2]], certificateRelayInfo[kr]],
           {"failed" | "implementation incomplete", __}, Null,
           _, tragerVerbose[1, "Kummer back: the pieces' answers summed", "antiderivative" -> kr];
              (* the pieces' logarithms may be one logarithm of a factor of
@@ -2761,7 +2761,7 @@ tragerKummerRationalized[f_, x_Symbol, method_String] := Module[{fr, ks, h, r},
       r = Quiet[Internal`CPUTimeConstrained[catchTrager[tragerIntegrateBody[h, x, method]],
             tragerOption["KummerScreenBudget"], $Failed]];
       If[tragerFailQ[r] && r[[1]] === "NonElementary",
-        throwNonElementary["Kummer piece of the rationalised compositum: " <> r[[2]]]]],
+        throwNonElementary["Kummer piece of the rationalised compositum: " <> r[[2]], certificateRelayInfo[r]]]],
     {piece, SortBy[ks, LeafCount]}];
   ks];
 

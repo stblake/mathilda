@@ -91,6 +91,8 @@ $VerboseLevel::usage = "Trager`$VerboseLevel traces Trager's algorithm as Integr
 If[!ValueQ[$VerboseLevel], $VerboseLevel = False];
 $LastOutcome::usage = "Trager`$LastOutcome is the record of the last failure list a Trager call returned: <|\"Class\" -> \"NonElementary\" | \"Incomplete\" | \"Unimplemented\" | \"Decline\" | \"Internal\" | ..., \"Outside\" -> \"Bronstein\" | \"plain\" | None|> (None before any failure).";
 If[!ValueQ[$LastOutcome], $LastOutcome = None];
+$LastCertificate::usage = "Trager`$LastCertificate is the record of the last \"not elementary\" certificate a Trager or Bronstein call let out (or stopped): <|\"Reason\" -> the certificate's reason, \"Witness\" -> its replayable witness (None for a site that has none yet), \"Check\" -> \"accepted\", \"unwitnessed\", {\"rejected\", why} or {\"undecided\", why}|>. A rejected certificate was reported as an internal error and an undecided one as implementation incomplete, never as \"not elementary\". Bronstein`CheckCertificate replays a witness again. None before the first certificate.";
+If[!ValueQ[$LastCertificate], $LastCertificate = None];
 TragerOutsideClass::usage = "TragerOutsideClass[] is \"Bronstein\" when the last Trager failure was a transcendental integrand (outside the class of algebraic functions; Method -> \"Bronstein\" takes Log/Exp towers), \"plain\" when the integrand is not an algebraic function at all (x^Sqrt[2], an unknown function of x, a denominator vanishing on a component), None otherwise. Read by Integrate`Trager for its Integrate::tragerclass warning.";
 TragerOutsideClass[] := If[AssociationQ[$LastOutcome], $LastOutcome["Outside"], None];
 
@@ -150,6 +152,7 @@ Begin["`Private`"];
 (* top-level variable in a LoadModule'd file lands in Global` (functions do    *)
 (* not), so configuration values are zero-argument functions instead.          *)
 LoadModule["trager/Common.m"];
+LoadModule["trager/Witness.m"];    (* replayable proof witnesses of certificates, checked by failToList *)
 LoadModule["trager/Field.m"];
 LoadModule["trager/Constants.m"];
 LoadModule["trager/Validate.m"];
