@@ -35,6 +35,7 @@
 #endif
 
 #include <gmp.h>
+#include <math.h>
 #include <stdbool.h>
 
 static const char* const KELVIN_NAME[4] = { "KelvinBer", "KelvinBei", "KelvinKer", "KelvinKei" };
@@ -58,6 +59,67 @@ static bool kelvin_inexact_zero(const Expr* z) {
     return false;
 }
 
+/* True when e is the exact Rational p/q. */
+static bool kelvin_is_rational(const Expr* e, int64_t p, int64_t q) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 2) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_SYMBOL || h->data.symbol.name != SYM_Rational) return false;
+    const Expr* a = e->data.function.args[0];
+    const Expr* b = e->data.function.args[1];
+    return a->type == EXPR_INTEGER && b->type == EXPR_INTEGER
+        && a->data.integer == p && b->data.integer == q;
+}
+
+/* A real numeric order's value (exact, machine or MPFR). */
+static bool kelvin_order_value(const Expr* nu, double* out) {
+#ifdef USE_MPFR
+    if (nu->type == EXPR_MPFR) { *out = mpfr_get_d(nu->data.mpfr, MPFR_RNDN); return true; }
+#endif
+    return common_machine_real_value(nu, out);
+}
+
+/* The value at z = 0 for a real numeric order, exact (or Infinity /
+ * ComplexInfinity); NULL for a non-numeric order. From the ascending series
+ * (DLMF 10.61.3-4 and the I_{+-nu} / logarithmic forms of ker, kei): the
+ * terms (x/2)^(-+nu+2k) with a negative power diverge unless their phase
+ * factor vanishes. At an order nu the leading phase is cos / sin(3 nu pi/4)
+ * (ber/bei, nu < 0) or cos / sin(3 nu pi/4) of the (x/2)^-nu term of ker/kei
+ * (nu > 0); when it vanishes the next term is (x/2)^(2 - |nu|) and a second
+ * zero cannot follow, so:
+ *   ber: 1 at nu = 0, 0 for nu > 0 or an integer nu, 0 at nu = -2/3; else ComplexInfinity
+ *   bei: 0 for nu >= 0 or an integer nu, 0 at nu = -4/3;            else ComplexInfinity
+ *   ker: Infinity at nu = 0, 1/2 at nu = +-2, 0 at nu = 2/3;         else ComplexInfinity
+ *   kei: -Pi/4 at nu = 0, 0 at nu = 4/3;                             else ComplexInfinity
+ * (ker_nu + i kei_nu at -nu is e^{i nu pi} times its value at nu, so a negative
+ * non-integer order diverges in both.) Checked against mpmath at x = 1e-6,
+ * 1e-12 (the special thirds included; ber_{-2} = ber_2 is entire and 0 at 0). */
+static Expr* kelvin_at_zero(int which, const Expr* nu) {
+    double v;
+    if (!kelvin_order_value(nu, &v) || !isfinite(v)) return NULL;
+    bool integer = v == floor(v);
+    switch (which) {
+    case 0:
+        if (v == 0.0) return mk_int(1);
+        if (v > 0.0 || integer || kelvin_is_rational(nu, -2, 3)) return mk_int(0);
+        break;
+    case 1:
+        if (v >= 0.0 || integer || kelvin_is_rational(nu, -4, 3)) return mk_int(0);
+        break;
+    case 2:
+        if (v == 0.0) return expr_new_symbol(SYM_Infinity);
+        if (fabs(v) == 2.0) return mk_fn2("Rational", mk_int(1), mk_int(2));
+        if (kelvin_is_rational(nu, 2, 3)) return mk_int(0);
+        break;
+    default:
+        if (v == 0.0)
+            return kv_eval(mk_fn2("Times", mk_fn2("Rational", mk_int(-1), mk_int(4)),
+                                  expr_new_symbol(SYM_Pi)));
+        if (kelvin_is_rational(nu, 4, 3)) return mk_int(0);
+        break;
+    }
+    return expr_new_symbol(SYM_ComplexInfinity);
+}
+
 static Expr* kelvin(Expr* res, int which) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -77,25 +139,27 @@ static Expr* kelvin(Expr* res, int which) {
     }
     bool handled;
     Expr* v = sf2_numeric(nu, z, which, sf_machine_kelvin, flint_num_kelvin, &handled);
-    if (handled && (v || !kelvin_inexact_zero(z))) return v;
+    if (handled && (v || !(kelvin_inexact_zero(z) || sf2_exact_zero(z)))) return v;
     if (handled) {
-        /* An inexact zero the kernels decline (an order the machine helper
-         * does not reflect, or arb's non-finite ball at a log/pole): the
-         * value at an exact 0, given z's precision -- KelvinBei[-2, 0.] = 0.,
+        /* A zero the kernels decline (an order the machine helper does not
+         * reflect, or arb's non-finite ball at a log/pole): the value at an
+         * exact 0, given z's precision -- KelvinBei[-2, 0.] = 0.,
          * KelvinKei[0, 0.`20] = -Pi/4 to 20 digits, KelvinKei[1, 0.] =
-         * ComplexInfinity (KelvinBei#1, KelvinKei#1). */
-        Expr* ex = kv_eval(mk_fn2(KELVIN_NAME[which], expr_copy(nu), mk_int(0)));
-        if (ex->type == EXPR_FUNCTION && ex->data.function.head->type == EXPR_SYMBOL &&
-            strcmp(ex->data.function.head->data.symbol.name, KELVIN_NAME[which]) == 0) {
-            expr_free(ex);
-            return NULL;
-        }
+         * ComplexInfinity, KelvinKer[0.5, 0.] = ComplexInfinity (KelvinBei#1,
+         * KelvinKei#1, review #14). */
+        Expr* ex = kelvin_at_zero(which, nu);
+        if (!ex) return NULL;
         if (ex->type == EXPR_INTEGER && ex->data.integer == 0) {
             expr_free(ex);
-            return expr_copy(z);                       /* the inexact zero itself */
+            return kelvin_inexact_zero(z) ? expr_copy(z) : expr_new_real(0.0);
         }
         if (ex->type == EXPR_SYMBOL) return ex;        /* Infinity, ComplexInfinity */
-        long bits = numeric_min_inexact_bits(z);
+        const Expr* pa[2] = { nu, z };
+        long bits = 0;
+        for (int i = 0; i < 2; i++) {
+            long b = numeric_min_inexact_bits(pa[i]);
+            if (b > 0 && (bits == 0 || b < bits)) bits = b;
+        }
         Expr* d = bits > 53 ? expr_new_real(numeric_bits_to_digits(bits))
                             : expr_new_symbol(SYM_MachinePrecision);
         return kv_eval(mk_fn2("N", ex, d));
@@ -116,26 +180,7 @@ static Expr* kelvin(Expr* res, int which) {
         }
         mpz_clear(n);
     }
-    if (sf2_exact_zero(z)) {
-        double nuv;
-        if (!common_machine_real_value(nu, &nuv)) return NULL;
-        bool n0 = sf2_exact_zero(nu);
-        bool n1 = nu->type == EXPR_INTEGER && nu->data.integer == 1;
-        switch (which) {
-        case 0: if (n0) return mk_int(1);
-                if (nuv > 0.0) return mk_int(0);
-                return NULL;
-        case 1: return nuv >= 0.0 ? mk_int(0) : NULL;
-        case 2: if (n0) return expr_new_symbol(SYM_Infinity);
-                if (n1) return expr_new_symbol(SYM_ComplexInfinity);
-                return NULL;
-        default:
-                if (n0) return kv_eval(mk_fn2("Times",
-                              mk_fn2("Rational", mk_int(-1), mk_int(4)), expr_new_symbol(SYM_Pi)));
-                if (n1) return expr_new_symbol(SYM_ComplexInfinity);
-                return NULL;
-        }
-    }
+    if (sf2_exact_zero(z)) return kelvin_at_zero(which, nu);
     return NULL;
 }
 

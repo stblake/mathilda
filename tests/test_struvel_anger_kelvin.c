@@ -313,6 +313,26 @@ void test_kelvin_rays() {
                 " {f, {KelvinKer, KelvinKei}}, {nu, {0, 1, 1/2, -1/2, 23/10, -17/10}}, {s, {1, -1}}]]");
 }
 
+/* Kelvin at z = 0 (review #14): ComplexInfinity where the series diverges, the
+ * finite limits otherwise (checked against mpmath at x = 1e-6, 1e-12). */
+void test_kelvin_zero() {
+    assert_eval_eq("KelvinBer[-1/2, 0]", "ComplexInfinity", 0);
+    assert_eval_eq("KelvinKer[0.5, 0.]", "ComplexInfinity", 0);
+    assert_eval_eq("KelvinBer[-0.5, 0.]", "ComplexInfinity", 0);
+    assert_eval_eq("KelvinBei[-1/3, 0]", "ComplexInfinity", 0);
+    assert_eval_eq("KelvinKei[1/2, 0]", "ComplexInfinity", 0);
+    assert_eval_eq("KelvinKer[2, 0]", "1/2", 0);
+    assert_eval_eq("KelvinKer[-2, 0]", "1/2", 0);
+    assert_eval_eq("KelvinKer[2., 0.]", "0.5", 0);
+    assert_eval_eq("KelvinKer[2/3, 0]", "0", 0);
+    assert_eval_eq("KelvinKei[4/3, 0]", "0", 0);
+    assert_eval_eq("KelvinBer[-2/3, 0]", "0", 0);
+    assert_eval_eq("KelvinBei[-4/3, 0]", "0", 0);
+    assert_eval_eq("KelvinBer[-2, 0]", "0", 0);
+    assert_eval_eq("KelvinKei[1/2, 0.]", "ComplexInfinity", 0);
+    assert_eval_eq("KelvinKer[nu, 0]", "KelvinKer[nu, 0]", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -326,6 +346,7 @@ int main() {
     TEST(test_surfaces);
     TEST(test_attributes);
     TEST(test_kelvin_rays);
+    TEST(test_kelvin_zero);
 
     printf("All StruveL / AngerJ / WeberE / Kelvin tests passed.\n");
     return 0;
