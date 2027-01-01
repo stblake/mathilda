@@ -1,10 +1,18 @@
 # Struve / Anger-Weber / Kelvin / MeijerG fix campaign (user 2027-01-01; review scratchpad/struve_meijer_review/REPORT.md; brief scratchpad/sfcamp/BRIEF.md)
-- [ ] A Struve (sf_machine.c Struve kernel, Struve arb path): #1 middle regime H=Y+K + budget 1e-14; order~z 8e3 ulp; #7 large |z| off-axis (reflection + complex asymptotic); #6 machine complex StruveH/L; StruveH[-5/2,0.]; #9 TC leak (Struve)
-- [ ] B Anger/Weber/Kelvin (sf_machine_angerkelvin.c, Kelvin arb path, BesselK wrap test): #2 Ker/Kei on arg z = +-3Pi/4; #5 WeberE decline band; #8 Kelvin cancellation budget; #6 machine complex AngerJ/WeberE; AngerJ/WeberE[nu, mu, z] (associated) + Compile claim; KelvinBer[-1/2,0]; #9 TC leak (Anger/Weber)
-- [ ] C MeijerG (meijer_g.c): #3 r<1 exact sheet; #10 pole -> Indeterminate; log case near |z|=1 speed; 121 ulp; spurious imaginary on negative axis; #9 TC leak (MeijerG)
-- [ ] D ND map (ndarray.c ~2657): one declined element must not serialise the whole buffer (per-element fallback, keep parallel map)
-- [ ] Integrate serially after release 202653 publishes: bump + tag per commit, changelog, docs
-- [ ] Verify: each head's suite, the review's repro scripts re-run on main, CI green
+- [x] D array map: per-element decline fallback (v0.7716-17)
+- [x] E Bessel J/Y real kernel, complex K recurrence, Hankel (v0.7718-20)
+- [x] A Struve: middle regime, nu~z, complex machine path, large |z| arb, z=0, TC leak (v0.7721-22)
+- [x] B Anger/Weber/Kelvin: rays, z=0, TC leak, WeberE band, complex, AngerJ/WeberE[nu,mu,z] (v0.7723-26; ndkernels conflict resolved, nb_eval2_series removed)
+- [x] F Airy + bridge zero-ball rule + AiryAiZero fast path (v0.7727-31)
+- [x] C MeijerG: r<1 sheet, poles, accuracy, log case, neg axis, TC leak, speed follow-up (v0.7732-36; MG_NO_LD suites pass)
+- [x] G Mathieu: TC leaks, char A/B, accuracy, growth region, exponent, band connection (v0.7737-42)
+- [x] D[AngerJ/WeberE[n,m,z], z], MeijerG docstring, Kelvin comment (v0.7743)
+- [x] Side issues landed: #357 Plot tail (v0.7714), ComplexPlot3D range/box/legend (v0.7715); release 202653 (v0.7715) published, v0.7402 deleted
+- [ ] ComplexPlot estimator (regressed with new Mathieu kernel; agent retuning on estimator-fix2)
+- [ ] H LerchPhi false zeros + HermiteH exact 0 (running)
+- [ ] I TimeConstrained leaks: Table/autocompile 160 MB, compile_vm, nb_ladder3, MPFR BesselJ (running)
+- [ ] Open (not fixed, decided): MathieuCharacteristicA/B complex q (WL labelling unknown); AngerJ/WeberE > 16384 bits timeout leak (uninterruptible arb call); Integrate[AiryAi[x], x]; complex J/Y near zeros ~71 ulp; kernel residuals 0F1/U/2F1 4-8 ulp
+- [ ] CI green on integrated main
 
 # Compile / auto-compilation adversarial round 3 (user 2026-12-31; plan ~/.claude/plans/let-s-run-another-adversarial-purring-token-of-56edc570-7821-4923-a91c-334c00744e46.md)
 - [x] Step 0: build v0.7672, agent copy at scratchpad/adv3/Mathilda; baseline bench.m in plan
