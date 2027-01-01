@@ -3895,7 +3895,9 @@ static Expr* invfn_definition(const Expr* f) {
 #define INVFN_MACHINE (-1.0)
 static double invfn_num_digits(const Expr* e) {
     if (e->type == EXPR_REAL) return INVFN_MACHINE;
+#ifdef USE_MPFR
     if (e->type == EXPR_MPFR) return (double)mpfr_get_prec(e->data.mpfr) * 0.30102999566398120;
+#endif
     return 0;
 }
 
@@ -3903,7 +3905,9 @@ static double invfn_num_digits(const Expr* e) {
 static bool invfn_to_double(const Expr* e, double* out) {
     if (e->type == EXPR_REAL)    { *out = e->data.real; return true; }
     if (e->type == EXPR_INTEGER) { *out = (double)e->data.integer; return true; }
+#ifdef USE_MPFR
     if (e->type == EXPR_MPFR)    { *out = mpfr_get_d(e->data.mpfr, MPFR_RNDN); return true; }
+#endif
     return false;
 }
 
@@ -3954,7 +3958,10 @@ Expr* invfn_apply_numeric(const Expr* res) {
                 expr_eq(rule->data.function.args[0], x))
                 v = rule->data.function.args[1];
         }
-        if (v && (v->type == EXPR_REAL || v->type == EXPR_MPFR ||
+        if (v && (v->type == EXPR_REAL ||
+#ifdef USE_MPFR
+                  v->type == EXPR_MPFR ||
+#endif
                   (head_is(v, SYM_Complex) && v->data.function.arg_count == 2))) {
             /* Abs[f[v] - y] and Abs[y], evaluated. */
             Expr* va = expr_copy(v);

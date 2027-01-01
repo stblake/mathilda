@@ -820,6 +820,11 @@ static void test_nl_radicand_root_endpoints(void) {
 }
 
 int main(void) {
+    /* The shared alarm(120) in test_utils.h is too short for this suite:
+     * ~70 s on an M-series laptop, 89 s on a loaded CI runner and over 120 s
+     * on another (2027-01-01); the radicand-root, degenerate trig-radical and
+     * numeric stress cases are ~45 s of that between them. */
+    alarm(300);
     symtab_init();
     core_init();
     test_load_init_m();   /* production environment: init.m loaded */
