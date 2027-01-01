@@ -3719,7 +3719,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     p->frame_slots = (size_t)nreg + (size_t)c.tile_max * VBLOCK;
     if (p->frame_slots == 0) p->frame_slots = 1;
     if (!p->arg_types) { compiled_free(p); return NULL; }
-    memcpy(p->arg_types, arg_types, nargs * sizeof(CompileType));
+    if (nargs) memcpy(p->arg_types, arg_types, nargs * sizeof(CompileType));  /* arg_types may be NULL */
     p->all_real = (res.type == CT_REAL) && c.arr_max == 0;
     for (size_t k = 0; k < nargs; k++) if (arg_types[k] != CT_REAL) p->all_real = false;
 
