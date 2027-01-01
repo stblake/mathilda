@@ -84,11 +84,13 @@
  *
  * Accuracy. The double Slater sum is accepted only while its terms cancel by at
  * most SF_MG_FAST_LOST_BITS (each term carries a few ulp of its own, which the
- * cancellation multiplies). Past that, the same series is re-summed in
- * double-double from a residue table (the log-case table with one member per
- * class, whose first row is each C_h computed in arb), built lazily the first
- * time a point of the plan needs it. The log case re-sums its classes the same
- * way when they cancel against each other.
+ * cancellation multiplies). Past that, the same series is re-summed in double-double from a residue
+ * table: for a real non-log series the table's first row is each C_h from a
+ * double-double Gamma (a Taylor polynomial of 1/Gamma on [1, 2) and the
+ * recurrence; no arb) and its rows are added on demand; otherwise (complex
+ * parameters, a regularized term) the log-case builder's arb table, built
+ * lazily the first time a point needs it. The log case re-sums its classes
+ * the same way when they cancel against each other.
  *
  * Decline contract: sf_mg_eval_machine returns false when it cannot produce a
  * machine answer it trusts -- a Slater sum that cancels past SF_MG_FAST_LOST_BITS
@@ -145,6 +147,14 @@ typedef struct {
     double  brl, bil;           /* beta's low parts: beta = br + brl + i (bi + bil) */
     size_t  T, K;
     double* c;
+    /* A table grown on demand (a one-member class of a non-log series, real
+     * parameters): rows [0, K) are final, later rows come from the term ratio
+     * prod num(k) / prod den(k), num/den linear in k (f = c0 + dir k), under
+     * the plan lock; done: the remaining rows are zero or beyond the table. */
+    bool    lazy, done;
+    size_t  nnum, nden;
+    double  fnum[2 * SF_MG_MAXP][3];   /* c0.hi, c0.lo, dir */
+    double  fden[2 * SF_MG_MAXP][3];
 } SfMgLogClass;
 
 typedef struct {

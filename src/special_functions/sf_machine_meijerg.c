@@ -24,6 +24,17 @@
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
+
+/* The plan memo's lock, which also guards the lazily built parts of a plan
+ * (the re-sum table, its rows). */
+#ifdef MATHILDA_THREADS
+static pthread_mutex_t g_memo_lock = PTHREAD_MUTEX_INITIALIZER;
+#define MG_LOCK()   pthread_mutex_lock(&g_memo_lock)
+#define MG_UNLOCK() pthread_mutex_unlock(&g_memo_lock)
+#else
+#define MG_LOCK()   ((void)0)
+#define MG_UNLOCK() ((void)0)
+#endif
 #ifndef M_LN2
 #define M_LN2 0.693147180559945309417
 #endif
@@ -170,6 +181,351 @@ static bool prod_value(const Prod* P, double* rr, double* ri) {
     *rr = ldexp(P->r, (int)P->e);
     *ri = ldexp(P->i, (int)P->e);
     return isfinite(*rr) && isfinite(*ri);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Gamma products in double-double (the Slater coefficients, no arb)  */
+/* ------------------------------------------------------------------ */
+
+/* The exponential and the log in double-double (defined with the re-sum below). */
+static sdd mg_dd_exp(sdd a);
+static sdd mg_dd_log(sdd a);
+static void mg_dd_sincos(sdd a, sdd* s, sdd* c);
+
+static const sdd MG_STIRLING[15] = {   /* B_2k / (2k (2k-1)), k = 1..15 */
+    { 0.08333333333333333, 4.625929269271485e-18 },
+    { -0.002777777777777778, 1.0601087908747154e-19 },
+    { 0.0007936507936507937, 6.883823317368282e-22 },
+    { -0.0005952380952380953, 5.36938218754726e-20 },
+    { 0.0008417508417508417, 3.6870174889237694e-20 },
+    { -0.0019175269175269176, 1.0675702776872475e-19 },
+    { 0.00641025641025641, 2.2240044563805217e-19 },
+    { -0.029550653594771242, 4.861760957508855e-19 },
+    { 0.17964437236883057, -6.401600482710946e-19 },
+    { -1.3924322169059011, 1.5837056989230303e-17 },
+    { 13.402864044168393, -6.154114101993966e-16 },
+    { -156.84828462600203, 9.391823141715389e-15 },
+    { 2193.1033333333335, -1.3339255626002948e-13 },
+    { -36108.77125372499, 5.897583353514365e-13 },
+    { 691472.268851313, 2.5585296305158e-11 },
+};
+#define MG_HALF_LN_2PI_HI 0.9189385332046728
+#define MG_HALF_LN_2PI_LO (-3.8782941580672414e-17)
+#define MG_LN_PI_HI 1.1447298858494002
+#define MG_LN_PI_LO 1.0265951162707826e-17
+/* (Large arguments) Stirling's series is summed from y >= 24, where its 15th term is below
+ * 10^-34 and ln Gamma(y) ~ 50: ~2^-108 relative to e^{ln Gamma}. */
+#define MG_STIRLING_Y0 24.0
+
+/* prod Gamma(x_i)^{s_i} carried as e^{lg} * P / Q, with P and Q held as a
+ * double-double mantissa and a binary exponent (the shift products of a few
+ * Gammas reach 10^100). */
+typedef struct { sdd lg, P, Q; long pe, qe; bool zero, ok; } MgGammaAcc;
+
+static void gacc_init(MgGammaAcc* G) {
+    G->lg = sdd_from(0.0); G->P = sdd_from(1.0); G->Q = sdd_from(1.0);
+    G->pe = G->qe = 0; G->zero = false; G->ok = true;
+}
+
+static void gacc_mul(sdd* M, long* e, sdd f) {
+    *M = sdd_mul(*M, f);
+    int k;
+    (void)frexp(M->hi, &k);
+    if (k > 200 || k < -200) { *M = sdd_ldexp(*M, -k); *e += k; }
+}
+
+/* 1/Gamma on [1, 2) in double-double: Taylor polynomials about the midpoints
+ * of the eight sixteenths-wide pieces (|t| <= 1/16, tail below 2^-112
+ * relative), no exp or log. */
+#define MG_RG_DEG 18
+static const sdd MG_RGAMMA[8][MG_RG_DEG + 1] = {   /* 1/Gamma(x0 + t), x0 = 17/16, 19/16, ..., 31/16 */
+  {
+    { 1.0335062011776512, 4.946526838417528e-17 },
+    { 0.4948980514326787, -1.0551687456735207e-17 },
+    { -0.6599553983894505, -7.170098516309668e-18 },
+    { -0.0020595213936873183, 2.140421053905697e-19 },
+    { 0.1528484484261192, -1.2526340866142137e-17 },
+    { -0.04523010857521897, -1.1442885680009728e-19 },
+    { -0.0065951368144824525, -3.715956998672895e-19 },
+    { 0.006609740345130769, 3.60298006122641e-20 },
+    { -0.0012645513823878879, -3.6329380386797325e-20 },
+    { -0.00013959128971714508, -8.146048851268725e-21 },
+    { 0.00011396116857442219, 6.572962013395129e-22 },
+    { -2.0745632393556252e-05, 1.6638527480406212e-21 },
+    { -4.0219380416492405e-07, 1.7742011728152986e-23 },
+    { 9.56248008425423e-07, 1.0398956839527862e-22 },
+    { -1.977464715543341e-07, 7.506138237338632e-24 },
+    { 1.0511744892711971e-08, -4.267182713903123e-25 },
+    { 3.8108420317848934e-09, -2.233549267112098e-25 },
+    { -1.0596736217446283e-09, -1.6009262123875708e-26 },
+    { 1.1100353923873177e-10, -5.660123738534016e-27 },
+  },
+  {
+    { 1.0850885461235458, 1.0118116518615962e-16 },
+    { 0.33095054174143973, 2.3888303548486408e-17 },
+    { -0.6473016307317401, 3.843215242711152e-17 },
+    { 0.06709415602558201, 4.89627151018059e-18 },
+    { 0.1234636733719154, -4.473923395323824e-18 },
+    { -0.04814940474377552, 1.2836052640049423e-18 },
+    { -0.0013822073679153983, -5.577364228953581e-20 },
+    { 0.005291703329465296, -5.1038001693099236e-20 },
+    { -0.0013481615184059081, -8.639075176741933e-20 },
+    { -1.49858628792024e-05, 3.1150694368905295e-22 },
+    { 8.550805982847966e-05, 6.2544475102155194e-21 },
+    { -2.0320118504953523e-05, 1.5623352176200468e-21 },
+    { 8.81381044467945e-07, -4.172758758354795e-23 },
+    { 6.310191820599836e-07, 2.631651371010835e-23 },
+    { -1.722152301355001e-07, -7.701544339207307e-24 },
+    { 1.606056809244715e-08, -3.848125996052336e-25 },
+    { 1.8278449773108456e-09, 6.488894079065966e-26 },
+    { -8.064864152461058e-10, 3.465768546350401e-26 },
+    { 1.1162393680285482e-10, 2.9986474395412562e-27 },
+  },
+  {
+    { 1.1165029893998777, 1.0910559402289572e-16 },
+    { 0.17317583951087684, -5.021889968285897e-18 },
+    { -0.6115088354454783, 2.2308560324785818e-17 },
+    { 0.12129156884216548, 2.735905598480715e-18 },
+    { 0.09338504592498273, 4.813607053939188e-19 },
+    { -0.04759701411121942, 1.7690712854805752e-19 },
+    { 0.0026598548180633004, 2.3194789851731024e-21 },
+    { 0.00395354125383573, 9.666829611187243e-20 },
+    { -0.001311316859002345, 1.0004969162365127e-19 },
+    { 7.491527332246447e-05, 2.183804556371525e-21 },
+    { 5.8788738185426414e-05, 3.827597830236246e-22 },
+    { -1.834586710118731e-05, -6.267023481287852e-23 },
+    { 1.6768589677325475e-06, -1.0468182787103364e-22 },
+    { 3.5755134652197043e-07, -7.834040936935608e-24 },
+    { -1.3966335234625834e-07, 6.857766206326658e-24 },
+    { 1.8177119454062642e-08, -7.86742396428268e-25 },
+    { 3.740278353262144e-10, 2.843731818459439e-27 },
+    { -5.658957981769717e-10, -1.1536354341426531e-26 },
+    { 1.0082371451039305e-10, 7.0983933635720745e-28 },
+  },
+  {
+    { 1.1288533998723642, 6.97081708817256e-17 },
+    { 0.02665622943341622, 2.875747582724004e-19 },
+    { -0.5581871425016812, 1.5851671990100435e-17 },
+    { 0.16068252780150302, 6.62175831591999e-19 },
+    { 0.06450849931197207, -1.1304641404088611e-18 },
+    { -0.04444556759589009, -8.138359134542548e-19 },
+    { 0.005560554665641039, 1.0697194630958635e-19 },
+    { 0.0026967074345304386, 7.115931589846947e-20 },
+    { -0.0011913984402781048, -5.61183511604857e-20 },
+    { 0.00013340997161560765, 1.2160595830088166e-20 },
+    { 3.5459698349327775e-05, -2.0803781378751188e-21 },
+    { -1.5488022656995808e-05, 4.741055178647443e-22 },
+    { 2.0755158856418055e-06, -9.424370620112811e-23 },
+    { 1.430682864712209e-07, -4.402628054932885e-24 },
+    { -1.0555852145006358e-07, 4.227153968782147e-24 },
+    { 1.787710618558495e-08, 6.547316160398546e-26 },
+    { -6.001034997290213e-10, 4.293618925618006e-26 },
+    { -3.572731857354108e-10, 1.6569039071182007e-26 },
+    { 8.398412184095741e-11, 6.269277266663792e-27 },
+  },
+  {
+    { 1.1237920027140587, -4.259481443395603e-17 },
+    { -0.10490775918663613, 9.841803910581888e-19 },
+    { -0.4927296335378362, -4.945966098702231e-18 },
+    { 0.18623041838958865, -6.621411220305291e-18 },
+    { 0.03819779800694641, 2.4494536478607026e-18 },
+    { -0.039516253556426524, -1.0517583180706995e-18 },
+    { 0.007422431475878286, 2.7285186302685278e-19 },
+    { 0.0015874660913985802, 3.321225344712362e-20 },
+    { -0.0010211155895547702, -8.903384986963296e-20 },
+    { 0.00016533526072642847, 3.449751209442672e-21 },
+    { 1.6359780012255016e-05, -9.465837642090417e-23 },
+    { -1.2269567907420223e-05, 8.432879964811085e-22 },
+    { 2.1734693528961323e-06, 6.570125412321231e-23 },
+    { -1.317231031090802e-08, 1.0369491507313096e-25 },
+    { -7.357869397831798e-08, 6.395795504600769e-25 },
+    { 1.6044085565450928e-08, -5.38963972560527e-25 },
+    { -1.1734888818026847e-09, 6.256790806218182e-27 },
+    { -1.8949526982223239e-10, -9.690015339191828e-27 },
+    { 6.506387664424538e-11, -1.30857792255602e-27 },
+  },
+  {
+    { 1.1033515122832158, 5.586600006645188e-18 },
+    { -0.21910903635410386, -8.445641335459686e-18 },
+    { -0.42005589198169835, 1.961866329584699e-17 },
+    { 0.19945671500567438, -5.070831825086954e-18 },
+    { 0.015331486383797858, 7.308629905847082e-19 },
+    { -0.03353503615036493, 1.1966898020793029e-18 },
+    { 0.008392524957406498, -5.387626829945522e-19 },
+    { 0.0006622497264471755, -1.263459164274609e-20 },
+    { -0.0008273031599064599, -3.469175122053323e-20 },
+    { 0.0001761682433597879, 9.367218180304592e-21 },
+    { 1.706607835498888e-06, 1.713023375167357e-23 },
+    { -9.072545182824238e-06, 7.911253353129487e-22 },
+    { 2.061149779402688e-06, -9.537028657061939e-23 },
+    { -1.1699011601638089e-07, 5.990453062229614e-24 },
+    { -4.590220239638623e-08, 8.103087778596468e-25 },
+    { 1.3390645820027335e-08, -4.509635577907445e-25 },
+    { -1.4355315427481628e-09, 7.132081580374279e-26 },
+    { -6.401716897081734e-11, -4.01344790521489e-27 },
+    { 4.673260282132222e-11, 1.879045505550367e-27 },
+  },
+  {
+    { 1.069791825236546, -9.430116264926507e-17 },
+    { -0.31469308357986797, 2.4231235346136296e-17 },
+    { -0.34444620476155896, 2.0788978801996525e-17 },
+    { 0.20221474329139538, 1.342314262611191e-17 },
+    { -0.0036291032732191203, -5.935138594785366e-20 },
+    { -0.02710841088201485, 4.533107720393404e-19 },
+    { 0.00863891768173052, -5.730789516601291e-19 },
+    { -6.62407708159146e-05, -2.1538750381524945e-21 },
+    { -0.0006305936885653406, 8.647926949661341e-21 },
+    { 0.00017136745637953688, -1.2418979083015189e-20 },
+    { -8.717965980793224e-06, 6.486390767196742e-22 },
+    { -6.1517670589269165e-06, -1.524667291679991e-22 },
+    { 1.8170267258561864e-06, -4.515237840658679e-24 },
+    { -1.7694577721736053e-07, 8.7275976088033e-24 },
+    { -2.3539017371896306e-08, -1.561402109649925e-24 },
+    { 1.0451276057226066e-08, -2.2955237022985526e-25 },
+    { -1.473245841141623e-09, 5.154211742706979e-26 },
+    { 2.2462882116747298e-11, 8.394926977173206e-30 },
+    { 3.058914046352883e-11, 1.9393067829207496e-27 },
+  },
+  {
+    { 1.025466488102517, -6.299310785989486e-17 },
+    { -0.3913856846197262, 5.007683586965678e-18 },
+    { -0.2694538358381725, 1.5091311587923637e-17 },
+    { 0.19650037083508165, -7.971975063063025e-18 },
+    { -0.018561767622651736, -3.360913030435598e-19 },
+    { -0.02071473471523676, 3.2138825855977184e-19 },
+    { 0.008332659797292625, 4.42964419647242e-19 },
+    { -0.0006029364397433468, 2.076969903293439e-20 },
+    { -0.00044570522450653453, 7.40520713812701e-21 },
+    { 0.00015593194341073475, 5.4949565178811054e-21 },
+    { -1.5406517179465586e-05, 1.2257885431856573e-21 },
+    { -3.6553263855855148e-06, 2.1159936832076952e-22 },
+    { 1.504659699515938e-06, 8.837812135815029e-23 },
+    { -2.0258336814315653e-07, 1.063606464584298e-23 },
+    { -6.654650348468927e-09, -2.0006536521494065e-25 },
+    { 7.59564294988382e-09, -5.383897326211674e-25 },
+    { -1.363514002461726e-09, 6.5147243321552e-26 },
+    { 7.58700730363203e-11, -1.123464114044474e-27 },
+    { 1.7407689579897668e-11, -9.218994109251141e-28 },
+  },
+};
+
+
+/* Multiply Gamma(x)^s (s = +-1) into G. x is real, a double-double. For
+ * |x| <= 40: x is shifted into [1, 2) by the recurrence (the shift product
+ * goes into P or Q) and 1/Gamma there is a polynomial -- ~0.3 us; beyond, or
+ * where that fails, Stirling's series in the log. */
+static void gacc_gamma_stirling(MgGammaAcc* G, sdd x, int s);
+
+static void gacc_gamma(MgGammaAcc* G, sdd x, int s) {
+    if (!G->ok || G->zero) return;
+    if (x.lo == 0.0 && x.hi <= 0.0 && x.hi == nearbyint(x.hi)) {
+        if (s < 0) G->zero = true;          /* 1/Gamma at a pole */
+        else G->ok = false;                 /* a Gamma pole: no such coefficient */
+        return;
+    }
+    if (!(fabs(x.hi) <= 40.0)) { gacc_gamma_stirling(G, x, s); return; }
+    double n = floor(x.hi);
+    sdd x0 = sdd_add_d(x, -n);                       /* [0, 1) up to rounding */
+    if (x0.hi < 0.0) { x0 = sdd_add_d(x0, 1.0); n -= 1.0; }
+    if (x0.hi >= 1.0) { x0 = sdd_add_d(x0, -1.0); n += 1.0; }
+    x0 = sdd_add_d(x0, 1.0);                         /* [1, 2) */
+    /* Gamma(x) = Gamma(x0) * prod_{i=1}^{n-1} (x0 + i - 1)      (n >= 1)
+     *          = Gamma(x0) / prod_{i=0}^{-n} (x + i)            (n <= 0) */
+    sdd pr = sdd_from(1.0);
+    if (n >= 2.0) {
+        sdd y = x0;
+        for (double i = 1.0; i < n; i += 1.0) { pr = sdd_mul(pr, y); y = sdd_add_d(y, 1.0); }
+        if (s > 0) gacc_mul(&G->P, &G->pe, pr); else gacc_mul(&G->Q, &G->qe, pr);
+    } else if (n <= 0.0) {
+        sdd y = x;
+        for (double i = 0.0; i <= -n; i += 1.0) { pr = sdd_mul(pr, y); y = sdd_add_d(y, 1.0); }
+        if (s > 0) gacc_mul(&G->Q, &G->qe, pr); else gacc_mul(&G->P, &G->pe, pr);
+    }
+    int seg = (int)((x0.hi - 1.0) * 8.0);
+    if (seg < 0) seg = 0;
+    if (seg > 7) seg = 7;
+    sdd t = sdd_add_d(x0, -(1.0625 + 0.125 * seg));
+    sdd r = MG_RGAMMA[seg][MG_RG_DEG];
+    for (int k = MG_RG_DEG - 1; k >= 0; k--) r = sdd_add(sdd_mul(r, t), MG_RGAMMA[seg][k]);
+    /* Gamma(x0) = 1 / r */
+    if (s > 0) gacc_mul(&G->Q, &G->qe, r); else gacc_mul(&G->P, &G->pe, r);
+}
+
+static void gacc_gamma_stirling(MgGammaAcc* G, sdd x, int s) {
+    if (!(fabs(x.hi) < 1.0e6)) { G->ok = false; return; }
+    if (x.hi < 0.5) {
+        /* Gamma(x) = pi / (sin(pi x) Gamma(1 - x)) */
+        double n = nearbyint(x.hi);
+        sdd r = sdd_add_d(x, -n);                             /* |r| <= 1/2, exact */
+        sdd pi = { SDD_PI_HI, SDD_PI_LO }, sn, cs;
+        mg_dd_sincos(sdd_mul(pi, r), &sn, &cs);
+        if (fmod(n, 2.0) != 0.0) sn = sdd_neg(sn);            /* sin(pi x) */
+        sdd lnpi = { MG_LN_PI_HI, MG_LN_PI_LO };
+        G->lg = s > 0 ? sdd_add(G->lg, lnpi) : sdd_sub(G->lg, lnpi);
+        if (s > 0) gacc_mul(&G->Q, &G->qe, sn); else gacc_mul(&G->P, &G->pe, sn);
+        x = sdd_sub(sdd_from(1.0), x);
+        s = -s;
+    }
+    /* Gamma(x) = Gamma(y) / (x (x+1) ... (y-1)),  y = x + N >= Y0 */
+    sdd y = x, pr = sdd_from(1.0);
+    while (y.hi < MG_STIRLING_Y0) { pr = sdd_mul(pr, y); y = sdd_add_d(y, 1.0); }
+    if (pr.hi != 1.0 || pr.lo != 0.0) {
+        if (s > 0) gacc_mul(&G->Q, &G->qe, pr); else gacc_mul(&G->P, &G->pe, pr);
+    }
+    /* ln Gamma(y) = (y - 1/2) ln y - y + ln(2 pi)/2 + sum_k B_2k / (2k (2k-1) y^{2k-1}) */
+    sdd ly = mg_dd_log(y);
+    sdd z = sdd_div(sdd_from(1.0), y), z2 = sdd_mul(z, z);
+    sdd t = MG_STIRLING[14];
+    for (int k = 13; k >= 0; k--) t = sdd_add(sdd_mul(t, z2), MG_STIRLING[k]);
+    sdd h2 = { MG_HALF_LN_2PI_HI, MG_HALF_LN_2PI_LO };
+    sdd lg = sdd_add(sdd_sub(sdd_mul(sdd_add_d(y, -0.5), ly), y), sdd_add(h2, sdd_mul(t, z)));
+    G->lg = s > 0 ? sdd_add(G->lg, lg) : sdd_sub(G->lg, lg);
+}
+
+/* The accumulated product as a double-double; false when it does not exist. */
+static bool gacc_value(const MgGammaAcc* G, sdd* v) {
+    if (!G->ok) return false;
+    if (G->zero) { *v = sdd_from(0.0); return true; }
+    long e = G->pe - G->qe;
+    sdd ex = (G->lg.hi == 0.0 && G->lg.lo == 0.0) ? sdd_from(1.0) : mg_dd_exp(G->lg);
+    if (!isfinite(ex.hi) || ex.hi == 0.0) return false;
+    sdd r = sdd_div(sdd_mul(ex, G->P), G->Q);
+    if (e > 900 || e < -900) return false;
+    r = sdd_ldexp(r, (int)e);
+    *v = r;
+    return isfinite(r.hi) && r.hi != 0.0;
+}
+
+/* S's coefficient C_h in double-double: the textbook route of build_series
+ *   prod_{j<m, j!=h} G(B_j - B_h) prod_{j<n} G(1 + B_h - A_j)
+ *     / ( prod_{j>=n} G(A_j - B_h) prod_{j>=m} G(1 + B_h - B_j) ),
+ * from the exact (double-double) parameters. series_dd_ok: real parameters, a
+ * non-log series, no term with the regularization shift (otherwise the re-sum
+ * table comes from arb). */
+static bool series_dd_ok(const SfMgSeries* S) {
+    if (!S->valid || S->log_case || S->nt == 0) return false;
+    for (size_t j = 0; j < S->gp; j++) if (S->Ai[j] != 0.0) return false;
+    for (size_t j = 0; j < S->gq; j++) if (S->Bi[j] != 0.0) return false;
+    for (size_t h = 0; h < S->nt; h++) if (S->kx[h] != 0) return false;
+    return true;
+}
+
+static bool series_dd_coef(const SfMgSeries* S, size_t h, sdd* v) {
+    size_t n = S->gn, p = S->gp, m = S->gm, q = S->gq;
+    sdd bh = { S->Br[h], S->Brl[h] };
+    MgGammaAcc G; gacc_init(&G);
+    for (size_t j = 0; j < q; j++) {
+        if (j == h) continue;
+        sdd bj = { S->Br[j], S->Brl[j] };
+        if (j < m) gacc_gamma(&G, sdd_sub(bj, bh), +1);
+        else       gacc_gamma(&G, sdd_add_d(sdd_sub(bh, bj), 1.0), -1);
+    }
+    for (size_t j = 0; j < p; j++) {
+        sdd aj = { S->Ar[j], S->Arl[j] };
+        if (j < n) gacc_gamma(&G, sdd_add_d(sdd_sub(bh, aj), 1.0), +1);
+        else       gacc_gamma(&G, sdd_sub(aj, bh), -1);
+    }
+    return gacc_value(&G, v);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1174,40 +1530,57 @@ static void pt_dd_cplx(const MgPt* X, scdd* w, scdd* L) {
  *     take part in the cancellation and need double-double; the common factor
  *     w^{beta_0} multiplies the finished sum and is taken in double;
  *   - Horner runs as two independent chains (even and odd powers). */
-static bool class_scan(const SfMgLogClass* C, double aw, double aL, double* tail,
+/* Initial rows of a lazy class, and the step by which a point that needs
+ * more adds them (each row costs ~0.1 us: build only what is summed). */
+#define MG_LAZY_ROWS0 16
+#define MG_LAZY_STEP 4
+static void class_extend(SfMgLogClass* C, size_t want);
+static size_t class_rows(const SfMgLogClass* C, bool* more);
+
+/* A class's truncation point: the rows up to the first of three consecutive
+ * terms past the peak below bound/8 (the omitted tail is then below the bound:
+ * past their peak the terms decay at least geometrically, with ratio |w| <=
+ * 0.86 when p = q), or below 2^-112 of the largest term when no bound is
+ * given. A lazy class grows as needed. *M: the term mass. False when the table
+ * ends first. */
+static bool class_scan(const SfMgLogClass* Cc, double aw, double aL, double bound,
                        size_t* K, double* M) {
+    SfMgLogClass* C = (SfMgLogClass*)Cc;            /* lazy growth only */
     size_t T = C->T;
     double lp[SF_MG_MAXP];
     for (size_t j = 0; j < T; j++) lp[j] = j ? lp[j - 1] * aL : 1.0;
     double pm = 1.0, mass = 0.0, amax = 0.0;
     int small = 0;
-    size_t kk = C->K;
-    bool conv = false;
-    const double* c = C->c;
-    for (size_t k = 0; k < C->K; k++, c += 4 * T) {
+    bool more;
+    size_t rows = class_rows(C, &more);
+    for (size_t k = 0;; k++) {
+        if (k == rows) {
+            if (!more) break;
+            class_extend(C, rows + MG_LAZY_STEP);
+            rows = class_rows(C, &more);
+            if (k == rows) break;
+        }
+        const double* c = C->c + 4 * k * T;
         double a = 0.0;
         for (size_t j = 0; j < T; j++) a += (fabs(c[4 * j]) + fabs(c[4 * j + 2])) * lp[j];
         a *= pm;
-        tail[k] = a;
         mass += a;
         if (a > amax) amax = a;
-        if (amax > 0.0 && a <= MG_LOG_TOL_DD * amax) {
-            if (++small >= 3) { kk = k + 1; conv = true; break; }
+        double thr = bound > 0.0 ? 0.125 * bound : MG_LOG_TOL_DD * amax;
+        if (amax > 0.0 && a <= thr && a <= 0.0625 * amax) {
+            if (++small >= 3) { *K = k + 1; *M = mass; return isfinite(mass); }
         } else small = 0;
         pm *= aw;
     }
-    if (!conv && amax > 0.0) return false;             /* the table ends first */
-    for (size_t k = kk - 1; k-- > 0;) tail[k] += tail[k + 1];   /* suffix sums */
-    *K = kk; *M = mass;
+    /* a lazy table that is done before its end (a terminating series) ends
+     * the sum exactly; any other table ending first declines */
+    bool exact_end = false;
+    MG_LOCK();
+    exact_end = C->lazy && C->done && C->K < SF_MG_LOG_KMAX;
+    MG_UNLOCK();
+    if (amax > 0.0 && !exact_end) return false;
+    *K = rows; *M = mass;
     return isfinite(mass);
-}
-
-/* The number of terms whose omitted rest stays below `bound` (0: all). */
-static size_t class_cut(const double* tail, size_t K, double bound) {
-    if (!(bound > 0.0)) return K;
-    size_t k = K;
-    while (k > 1 && tail[k - 1] <= bound) k--;
-    return k;
 }
 
 /* sum_{k<K} c[k][j] w^k by Horner in double-double, split into the even and
@@ -1257,7 +1630,6 @@ static bool eval_table_dd(const SfMgLogTab* t, const MgPt* X, bool real_lane,
                           double s_est, double* rr, double* ri) {
     const double lim_dd = ldexp(1.0, (int)SF_MG_DD_MAX_LOST_BITS);
     const double rel = ldexp(1.0, -(int)(53.0 + MG_DD_GUARD_BITS));
-    double tail[SF_MG_LOG_KMAX];
     double mass = 0.0;
     const SfMgLogClass* C0 = &t->cl[0];
     double bound = (s_est > 0.0) ? rel * s_est / (double)t->nc : 0.0;
@@ -1272,11 +1644,11 @@ static bool eval_table_dd(const SfMgLogTab* t, const MgPt* X, bool real_lane,
             const SfMgLogClass* C = &t->cl[c];
             size_t K, T = C->T;
             double M;
-            if (!class_scan(C, fabs(w.hi), fabs(L.hi), tail, &K, &M)) return false;
             sdd bc = { C->br, C->brl };
             sdd d = sdd_sub(bc, b0);
             double dm = pow(fabs(w.hi), d.hi);                /* |w^{beta_c - beta_0}| */
-            K = class_cut(tail, K, (dm > 0.0 && isfinite(dm)) ? cb / dm : 0.0);
+            if (!class_scan(C, fabs(w.hi), fabs(L.hi), (dm > 0.0 && isfinite(dm)) ? cb / dm : 0.0,
+                            &K, &M)) return false;
             sdd V = sdd_from(0.0);
             for (size_t j = T; j-- > 0;) {
                 sdd Sj = horner_real(C, K, j, w);
@@ -1314,12 +1686,12 @@ static bool eval_table_dd(const SfMgLogTab* t, const MgPt* X, bool real_lane,
         const SfMgLogClass* C = &t->cl[c];
         size_t K, T = C->T;
         double M;
-        if (!class_scan(C, aw, aL, tail, &K, &M)) return false;
         scdd bc; bc.re.hi = C->br; bc.re.lo = C->brl; bc.im.hi = C->bi; bc.im.lo = C->bil;
         scdd d; d.re = sdd_sub(bc.re, b0.re); d.im = sdd_sub(bc.im, b0.im);
         /* |w^d| = exp(Re(d log w)) */
         double dm = exp(d.re.hi * L.re.hi - d.im.hi * L.im.hi);
-        K = class_cut(tail, K, (dm > 0.0 && isfinite(dm)) ? cb / dm : 0.0);
+        if (!class_scan(C, aw, aL, (dm > 0.0 && isfinite(dm)) ? cb / dm : 0.0, &K, &M))
+            return false;
         scdd V = scdd_from(0.0, 0.0);
         for (size_t j = T; j-- > 0;) {
             scdd Sj = horner_cplx(C, K, j, w);
@@ -1639,15 +2011,6 @@ double sf_mg_shape_code(size_t n, size_t p, size_t m) {
 typedef struct { size_t len; double key[MG_KEY_MAX]; SfMgPlan* plan; } MgMemo;
 static MgMemo g_memo[MG_MEMO_SLOTS];
 static size_t g_memo_n = 0;
-#ifdef MATHILDA_THREADS
-static pthread_mutex_t g_memo_lock = PTHREAD_MUTEX_INITIALIZER;
-#define MG_LOCK()   pthread_mutex_lock(&g_memo_lock)
-#define MG_UNLOCK() pthread_mutex_unlock(&g_memo_lock)
-#else
-#define MG_LOCK()   ((void)0)
-#define MG_UNLOCK() ((void)0)
-#endif
-
 static const SfMgPlan* memo_find(const double* key, size_t len) {
     const SfMgPlan* hit = NULL;
     MG_LOCK();
@@ -1681,7 +2044,124 @@ static const SfMgPlan* memo_add(const double* key, size_t len, SfMgPlan* P) {
     return c;
 }
 
+/* ---- the lazily grown re-sum table of a non-log series ------------------- */
+
+
+/* One row step of a lazy class: row k -> row k + 1 (caller holds the lock). */
+static void class_step(SfMgLogClass* C) {
+    size_t k = C->K - 1;
+    sdd f = { C->c[4 * k], C->c[4 * k + 1] };
+    sdd num = sdd_from(1.0), den = sdd_from(1.0);
+    for (size_t i = 0; i < C->nnum; i++) {
+        sdd c = sdd_add_d((sdd){ C->fnum[i][0], C->fnum[i][1] }, C->fnum[i][2] * (double)k);
+        num = (c.lo == 0.0) ? sdd_mul_d(num, c.hi) : sdd_mul(num, c);
+    }
+    for (size_t i = 0; i < C->nden; i++) {
+        sdd c = sdd_add_d((sdd){ C->fden[i][0], C->fden[i][1] }, C->fden[i][2] * (double)k);
+        den = (c.lo == 0.0) ? sdd_mul_d(den, c.hi) : sdd_mul(den, c);
+    }
+    if (den.hi == 0.0) { C->done = true; return; }   /* excluded by the build */
+    /* 1/den: the double reciprocal and one Newton step (one division on the
+     * dependency chain, where sdd_div has three) */
+    double i0 = 1.0 / den.hi;
+    sdd e = sdd_add_d(sdd_neg(sdd_mul_d(den, i0)), 1.0);      /* 1 - den i0, ~2^-53 */
+    sdd inv = sdd_add_d(sdd_mul_d(e, i0), i0);
+    f = sdd_mul(sdd_mul(f, num), inv);
+    if (!isfinite(f.hi)) { C->done = true; return; }
+    C->c[4 * (k + 1)] = f.hi; C->c[4 * (k + 1) + 1] = f.lo;
+    C->c[4 * (k + 1) + 2] = 0.0; C->c[4 * (k + 1) + 3] = 0.0;
+    C->K = k + 2;
+    if (f.hi == 0.0 || fabs(f.hi) < 1e-280) C->done = true;   /* terminates / underflows */
+}
+
+/* Append rows to lazy classes until each has `want` (or is done). The classes
+ * are stepped in turn, so their (latency-bound) double-double recurrences
+ * overlap. Rows [0, K) are never written again, so readers of those need no
+ * lock; K itself is read and written under the plan lock. */
+static void class_extend_all(SfMgLogClass* const* cs, size_t nc, size_t want) {
+    MG_LOCK();
+    if (want > SF_MG_LOG_KMAX) want = SF_MG_LOG_KMAX;
+    for (bool any = true; any;) {
+        any = false;
+        for (size_t c = 0; c < nc; c++) {
+            SfMgLogClass* C = cs[c];
+            if (C->lazy && !C->done && C->K < want) { class_step(C); any = true; }
+        }
+    }
+    MG_UNLOCK();
+}
+
+static void class_extend(SfMgLogClass* C, size_t want) { class_extend_all(&C, 1, want); }
+
+static size_t class_rows(const SfMgLogClass* C, bool* more) {
+    MG_LOCK();
+    size_t K = C->K;
+    *more = C->lazy && !C->done && K < SF_MG_LOG_KMAX;
+    MG_UNLOCK();
+    return K;
+}
+
+/* The re-sum table of a real non-log series from its double-double
+ * coefficients (series_dd_coef): one class per term, beta = b_h, row 0 = C_h,
+ * each next row the exact term ratio of the residue series (the one-member
+ * case of build_log_class's F(s+1) = F(s) R(s)), rows added on demand. No arb
+ * (the arb table cost ~0.15 ms a term). NULL when a ratio factor would vanish
+ * in a denominator (a coincidence the non-log series does not have, kept for
+ * safety) -- the arb table is built instead. */
+static SfMgLogTab* build_fast_table(const SfMgSeries* S) {
+    if (!series_dd_ok(S)) return NULL;
+    SfMgLogTab* t = calloc(1, sizeof *t);
+    if (!t) return NULL;
+    size_t n = S->gn, p = S->gp, m = S->gm, q = S->gq;
+    for (size_t h = 0; h < m; h++) {
+        if (S->cr[h] == 0.0 && S->ci[h] == 0.0) continue;
+        sdd ch;
+        if (!series_dd_coef(S, h, &ch)) { log_tab_free(t); return NULL; }
+        if (ch.hi == 0.0) continue;
+        SfMgLogClass* C = &t->cl[t->nc];
+        sdd beta = { S->Br[h], S->Brl[h] };
+        C->br = beta.hi; C->brl = beta.lo; C->bi = 0.0; C->bil = 0.0;
+        C->T = 1;
+        /* rows are written before they are read (class_extend), so no zeroing */
+        C->c = malloc((size_t)SF_MG_LOG_KMAX * 4 * sizeof(double));
+        if (!C->c) { log_tab_free(t); return NULL; }
+        t->nc++;
+        C->lazy = true;
+        /* R(beta + k) = prod_{j<n} (1 - A_j + k) prod_{j>=n} (A_j - 1 - k)
+         *             / ( prod_{j<m} (B_j - 1 - k) prod_{j>=m} (1 - B_j + k) ),
+         * A_j, B_j measured from beta */
+        for (size_t j = 0; j < q; j++) {
+            sdd bj = { S->Br[j], S->Brl[j] };
+            sdd D = (j == h) ? sdd_from(0.0) : sdd_sub(bj, beta);
+            sdd c0 = (j < m) ? sdd_add_d(D, -1.0) : sdd_sub(sdd_from(1.0), D);
+            double dir = (j < m) ? -1.0 : 1.0;
+            /* a zero at some k >= 0: an integer c0 of the opposite sign to dir */
+            if (c0.lo == 0.0 && c0.hi == nearbyint(c0.hi) && c0.hi * dir <= 0.0) {
+                log_tab_free(t); return NULL;
+            }
+            C->fden[C->nden][0] = c0.hi; C->fden[C->nden][1] = c0.lo;
+            C->fden[C->nden][2] = dir; C->nden++;
+        }
+        for (size_t j = 0; j < p; j++) {
+            sdd aj = { S->Ar[j], S->Arl[j] };
+            sdd D = sdd_sub(aj, beta);
+            sdd c0 = (j < n) ? sdd_sub(sdd_from(1.0), D) : sdd_add_d(D, -1.0);
+            C->fnum[C->nnum][0] = c0.hi; C->fnum[C->nnum][1] = c0.lo;
+            C->fnum[C->nnum][2] = (j < n) ? 1.0 : -1.0; C->nnum++;
+        }
+        C->c[0] = ch.hi; C->c[1] = ch.lo; C->c[2] = 0.0; C->c[3] = 0.0;
+        C->K = 1;
+    }
+    if (t->nc == 0) { log_tab_free(t); return NULL; }
+    SfMgLogClass* cs[SF_MG_MAXP];
+    for (size_t c = 0; c < t->nc; c++) cs[c] = &t->cl[c];
+    class_extend_all(cs, t->nc, MG_LAZY_ROWS0);
+    return t;
+}
+
 static const SfMgLogTab* build_log_table_S(const SfMgSeries* S) {
+    SfMgLogTab* f = build_fast_table(S);
+    if (f) return f;
     MgParams A = { S->Ar, S->Ai, S->has_lo ? S->Arl : NULL, NULL };
     MgParams B = { S->Br, S->Bi, S->has_lo ? S->Brl : NULL, NULL };
     return build_log_table(&A, S->gn, S->gp, &B, S->gm, S->gq);
@@ -1744,7 +2224,11 @@ static bool mg_sorted_key(const double* ar_in, const double* ai_in, size_t n, si
 const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t n, size_t p,
                                const double* br_in, const double* bi_in, size_t m, size_t q,
                                double r, bool memo_all, SfMgPlan* scratch) {
-    memset(scratch, 0, sizeof *scratch);
+    /* (no memset of the ~10 KB scratch on a memo hit: sf_mg_plan clears it
+     * when it is built, and callers free it only when it is returned) */
+    scratch->ok = false;
+    scratch->zs.lt = scratch->ds.lt = NULL;
+    scratch->zs.slt = scratch->ds.slt = NULL;
     double ar[SF_MG_MAXP], ai[SF_MG_MAXP], br[SF_MG_MAXP], bi[SF_MG_MAXP];
     double key[MG_KEY_MAX];
     size_t len;
@@ -1764,9 +2248,10 @@ const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t 
 }
 
 /* The evaluator's own plan cache: MG_LRU_SLOTS owned plans, least recently
- * used evicted. The double-double re-sum table a plan builds on first need
- * costs ~0.15 ms per Slater term (arb), so a scalar loop over z, or repeated
- * buffer calls, with one parameter set must not rebuild it per call -- and the
+ * used evicted. The tables a plan builds on first need (the re-sum rows; an
+ * arb table for complex parameters, ~0.15 ms a term) must not be rebuilt per
+ * call by a scalar loop over z or repeated buffer calls with one parameter
+ * set -- and the
  * shared memo is append-only (its plans are read lock-free by the threaded
  * loops), so it cannot take an unbounded stream of parameter sets. Only the
  * evaluator thread calls this; a returned plan stays valid until its next

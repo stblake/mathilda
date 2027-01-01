@@ -5304,12 +5304,14 @@ ordinary function.
   2F1 term near its singular point is read through Pfaff's transformation with
   `1 − x` taken from `z` exactly. Since 2027-01 the double sum is accepted only
   while the terms cancel by at most **1 bit** (it used to be 6 bits, which left
-  up to 239 ulp: `MeijerG[{{1/2},{}},{{0,1/3},{}},2.94]`). Past that the same
-  series is **re-summed in double-double** from a residue table — the log-case
-  table with one member per class, whose row 0 is each `C_h` computed in arb,
-  built lazily the first time a point of the plan needs it — with the common
-  factor `w^β₀` in double and only the relative powers in double-double; only
-  where that cannot absorb the cancellation (past 45 bits) does the point go to
+  up to 239 ulp: `MeijerG[{{1/2},{}},{{0,1/3},{}},2.94]`). Past that the same series is **re-summed in double-double** from a
+  residue table — one member per Slater term, whose row 0 is `C_h` from a
+  double-double Gamma (Taylor polynomials of `1/Γ` on `[1, 2)` and the
+  recurrence; the arb table cost ~0.15 ms a term), rows added on demand — with
+  the common factor `w^β₀` in double and only the relative powers in
+  double-double; complex parameters or a regularized term take the arb table;
+  only where double-double cannot absorb the cancellation (past 45 bits) does
+  the point go to arb.
   arb. Three shapes have a cancellation-free closed form on the shared kernels,
   real parameters only — `G^{2,n}_{2,2}` (the 2F1 connection about the singular
   point: `n = 0, 2` in `1 − w`, `n = 1` in `−1/w`), `G^{2,1}_{1,2}` → U,
@@ -5325,10 +5327,9 @@ ordinary function.
   239). A real `w = e^(ikπ)|w|` at which every term's power `w^(b_h)` is real
   (`k b_h ∈ ℤ`: integer powers on the negative axis) is summed on the real lane
   and answers a Real (`MeijerG[{{},{}},{{0},{}},-12.]` = `E^12.`, which carried
-  −2.4×10⁻¹⁰ I). Cost: 0.3 µs a point where the terms do not cancel, ~3 µs where
-  they are re-summed (a buffer spreads that over threads), plus the re-sum
-  table's one-off ~0.15 ms per Slater term the first time a parameter set
-  needs it.
+  −2.4×10⁻¹⁰ I). Cost: 0.3 µs a point where the terms do not cancel, ~2-3 µs
+  where they are re-summed, plus the re-sum table's few µs the first time a
+  parameter set needs it.
   The **log case** (two of `b1…bm` an integer apart, where the `π/sin` factors
   have cancelling poles) has its own machine kernel (v0.446): the residue series
   of the Mellin–Barnes integrand, `G = Σ_k w^(β+k) Σ_j c[k][j] (log w)^j` per
@@ -5382,8 +5383,8 @@ ordinary function.
   with the plan built once (`nd_parallel_for_grain`, 256 elements a chunk),
   bit-for-bit equal to the scalar path. The scalar builtin and the buffer path
   take their plan from an 8-entry LRU cache of the evaluator thread (the shared
-  memo is append-only), so a parameter set's lazily built re-sum table costs
-  its ~0.15 ms per Slater term once, not per call. The evaluator-free paths (the machine
+  memo is append-only), so a parameter set's lazily built re-sum rows are
+  built once, not per call. The evaluator-free paths (the machine
   kernel, its arb fallback, the MPFR engine) run abort-protected, polling the
   TimeConstrained deadline every 64 machine elements and before every arb call,
   so a timeout is taken between points and unwinds nothing: 12 timeouts leaked
