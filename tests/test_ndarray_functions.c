@@ -577,6 +577,84 @@ static void test_pack_threshold(void) {
     chk_eq("Mean[Range[4]]", "5/2");
 }
 
+/* ---------------------------------------------------------------------------
+ * PER-LANE FALLBACK (ndarray_map_kernel_call): a lane the kernel declines is
+ * answered through the evaluator ALONE; the kernel's other lanes are kept.
+ *
+ * Before, one declined lane abandoned the whole buffer and every element went
+ * the serial List path: StruveL[0.3, xs] over 8e5 points took 0.020 s, and
+ * 0.478 s with a single -1. appended. The witness here is speed-independent --
+ * Internal`NDLaneFallbackStats[] counts the lanes that went the slow way --
+ * and every answer is compared head for head (===) with the List path's.
+ * ------------------------------------------------------------------------- */
+static void chk_lane_delta(const char* expr, const char* partial, const char* lanes,
+                           const char* whole) {
+    char buf[1024];
+    snprintf(buf, sizeof(buf),
+             "Module[{s0 = Internal`NDLaneFallbackStats[][[All, 2]], s1}, %s; "
+             "s1 = Internal`NDLaneFallbackStats[][[All, 2]]; s1 - s0]", expr);
+    char want[128];
+    snprintf(want, sizeof(want), "{%s, %s, %s}", partial, lanes, whole);
+    chk_eq(buf, want);
+}
+
+static void test_lane_fallback(void) {
+    chk_eq("xsLF = Developer`ToPackedArray[Append[N[Range[2000]]/500, -1.]]; "
+           "PackedArrayQ[xsLF]", "True");
+    /* One declined lane (a complex value) out of 2001: one lane goes slow. */
+    chk_lane_delta("StruveL[0.3, xsLF]", "1", "1", "0");
+    /* ... and the answer is the List path's, element for element. A Real beside
+     * a Complex cannot pack without turning the Reals into Complex[x, 0.], so
+     * it is the plain List -- as it always was. */
+    chk_eq("StruveL[0.3, xsLF] === StruveL[0.3, Normal[xsLF]]", "True");
+    chk_eq("PackedArrayQ[StruveL[0.3, xsLF]]", "False");
+    /* The same on a visible NDArray and for the declined lane at the start. */
+    chk_eq("StruveL[0.3, NDArray[Normal[xsLF]]] === StruveL[0.3, Normal[xsLF]]", "True");
+    chk_eq("ysLF = Developer`ToPackedArray[Prepend[N[Range[2000]]/500, -1.]]; "
+           "StruveL[0.3, ysLF] === StruveL[0.3, Normal[ysLF]]", "True");
+    chk_lane_delta("KelvinKei[ysLF]", "1", "1", "0");
+    chk_eq("KelvinKei[ysLF] === KelvinKei[Normal[ysLF]]", "True");
+    /* Several declined lanes of a two-array map. */
+    chk_lane_delta("BesselK[0.3 + 0. xsLF, ReplacePart[xsLF, {5 -> -1., 9 -> -2.}]]",
+                   "1", "3", "0");
+    chk_eq("Module[{b = ReplacePart[xsLF, {5 -> -1., 9 -> -2.}]}, "
+           "BesselK[0.3 + 0. xsLF, b] === BesselK[0.3 + 0. Normal[xsLF], Normal[b]]]", "True");
+    /* A non-machine answer (an MPFR value for an overflowing lane; an
+     * unevaluated call) gives the List path's List too. */
+    chk_eq("Module[{b = ReplacePart[xsLF, 7 -> 800.]}, "
+           "StruveL[0.3, b] === StruveL[0.3, Normal[b]]]", "True");
+    chk_eq("Module[{b = ReplacePart[xsLF, 7 -> 0.]}, Log[b] === Log[Normal[b]]]", "True");
+    /* No decline: untouched, still a packed answer, nothing counted. */
+    chk_lane_delta("StruveL[0.3, Most[xsLF]]", "0", "0", "0");
+    chk_eq("PackedArrayQ[StruveL[0.3, Most[xsLF]]]", "True");
+    /* Every lane declined: the whole-List path, exactly as before. */
+    chk_lane_delta("StruveL[0.3, -Most[xsLF]]", "0", "0", "1");
+    chk_eq("StruveL[0.3, -Most[xsLF]] === StruveL[0.3, -Most[Normal[xsLF]]]", "True");
+    /* Rank 2 keeps its shape. */
+    chk_eq("Module[{m = Developer`ToPackedArray[{{1., -1., 2.}, {0.5, 3., -4.}}]}, "
+           "StruveL[0.3, m] === StruveL[0.3, Normal[m]]]", "True");
+
+    /* Messages: once per declined lane, in lane order, and Quiet / Check see
+     * exactly what the List path shows them. */
+    chk_eq("qLF = Developer`ToPackedArray[{0.5, 0., 2., 0., 1.}]; "
+           "Check[StruveH[-5/2, qLF], \"CHECKED\"]", "\"CHECKED\"");
+    chk_eq("Check[StruveH[-5/2, Normal[qLF]], \"CHECKED\"]", "\"CHECKED\"");
+    chk_eq("Quiet[StruveH[-5/2, qLF]] === Quiet[StruveH[-5/2, Normal[qLF]]]", "True");
+    chk_eq("Check[StruveL[0.3, xsLF], \"CHECKED\"] === StruveL[0.3, Normal[xsLF]]", "True");
+
+    /* An Abort / Throw raised while a declined lane is evaluated propagates
+     * as it does from the List path (and leaks nothing: see the valgrind /
+     * leaks runs in the commit). A user rule on the exact lane call is the
+     * deterministic way to put user code in that lane. */
+    chk_eq("Unprotect[StruveL]; StruveL[0.3, -1.] := Throw[\"lane\"]; "
+           "r = Catch[StruveL[0.3, xsLF]]; StruveL[0.3, -1.] =.; Protect[StruveL]; r",
+           "\"lane\"");
+    chk_eq("Unprotect[StruveL]; StruveL[0.3, -1.] := Abort[]; "
+           "r = CheckAbort[StruveL[0.3, xsLF], \"aborted\"]; StruveL[0.3, -1.] =.; "
+           "Protect[StruveL]; r", "\"aborted\"");
+    chk_eq("StruveL[0.3, xsLF] === StruveL[0.3, Normal[xsLF]]", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -604,6 +682,7 @@ int main(void) {
     TEST(test_flatten_nested_ndarray);
     TEST(test_packed_scalar_ordering);
     TEST(test_pack_threshold);
+    TEST(test_lane_fallback);
 
     printf("All NDArray function tests passed.\n");
     return 0;

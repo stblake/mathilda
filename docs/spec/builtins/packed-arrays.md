@@ -384,8 +384,32 @@ too (v0.479). That covers `LerchPhi`, Nielsen `PolyLog[n, p, z]`,
 `Hypergeometric1F1`/`2F1`, `HypergeometricU`, `WhittakerM`/`W`, `EllipticPi`,
 `LaguerreL[n, a, x]` and `DirichletL`. Any operand may be the array, or several
 may be arrays of one shape, and the others broadcast (`ndarray_map_nary`). The
-values are those of the boxed List. An exact integer buffer, or any element the
-machine kernel declines, takes the List path instead.
+values are those of the boxed List. An exact integer buffer takes the List path
+instead.
+
+An element the machine kernel declines is answered on its own. Examples: a
+negative argument whose value is complex (`StruveL[0.3, -1.]`), a point outside
+the kernel's machine domain, or a result the lane check would recompute in MPFR.
+This holds for every element-wise kernel, unary, binary or n-ary. The kernel's
+values for the other elements are kept. Only the declined elements go through
+the evaluator, one at a time, in element order on the calling thread, so
+messages, `Quiet` and `Check` behave exactly as they do for the List. What comes
+back depends on the values:
+
+- Every element a machine `Real`, or every element a machine `Complex`: the
+  answer is a packed list, or a visible `NDArray` for an `NDArray` operand, as
+  when nothing declined.
+- A `Real` beside a `Complex`, or any value that is not a machine number (an
+  MPFR real, `ComplexInfinity`, an unevaluated call): the same plain List the
+  List path builds. Packing it would turn the `Real`s into `Complex[x, 0.]`.
+
+If every element declines, the whole call takes the List path as before.
+`Internal`NDLaneFallbackStats[]` counts how many maps were completed this way
+and how many elements went the slow way. Previously, one declined element
+sent the whole buffer down the serial List path, and a declined element always
+gave a plain List. For example, `StruveL[0.3, xs]` over 8·10^5 points took
+0.45 s with a single `-1.` appended and now takes 0.11 s; `KelvinKei` over
+(0, 20] took 0.64 s and now takes 0.03 s.
 
 The sign predicates `Positive`/`Negative`/`NonNegative`/`NonPositive` read a
 numeric buffer and return a `"bool"` one — a one-byte-per-element buffer of
