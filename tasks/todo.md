@@ -9,10 +9,11 @@
 - [x] D[AngerJ/WeberE[n,m,z], z], MeijerG docstring, Kelvin comment (v0.7743)
 - [x] Side issues landed: #357 Plot tail (v0.7714), ComplexPlot3D range/box/legend (v0.7715); release 202653 (v0.7715) published, v0.7402 deleted
 - [x] ComplexPlot estimator, retuned for the Mathieu kernel (v0.7744)
-- [ ] H LerchPhi false zeros + HermiteH exact 0 (running)
+- [x] H LerchPhi large-a / series / complex power, HermiteH large orders (v0.7749-52)
 - [x] I TimeConstrained leaks: Table/Array/Map/Sum/Product/NIntegrate, compile VM, Bessel MPFR + arb ladders (v0.7745-47)
 - [x] Log[b, z] kernel at base 0. (v0.7748); UBSan null memcpy in compile.c (no bump)
-- [ ] J Zeta/PolyLog TC leaks + machine Zeta at large Im s, ND map deadline, tc_on_main_thread export (running)
+- [x] J machine Zeta Riemann-Siegel (0.92 s -> 21 us), PolyLog complex order, ND map deadline, remaining arb ladders, tc_on_main_thread; LinkedList stop path (v0.7753-57)
+- [ ] Follow-up (minor): cheb_make_result leaves a below-range machine result subnormal (HermiteH handles it locally)
 - [ ] WATCH: minimize_tests crashed once at exit on CI v0.7747 ("free(): invalid size" after "All Minimize tests passed."); not reproduced in 9 local ASan runs (incl. 8 under load), a Linux ASan/UBSan dispatch (53154328568), or CI v0.7748. If it recurs, compare logs.
 - [ ] Open (not fixed, decided): MathieuCharacteristicA/B complex q (WL labelling unknown); AngerJ/WeberE > 16384 bits timeout leak (uninterruptible arb call); Integrate[AiryAi[x], x]; complex J/Y near zeros ~71 ulp; kernel residuals 0F1/U/2F1 4-8 ulp
 - [x] CI green on integrated main (v0.7748: Tests + Build)
