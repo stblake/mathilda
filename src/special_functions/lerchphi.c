@@ -744,6 +744,13 @@ static int lp_series_cx(lcx* out, const lcx* Z, const lcx* s, const lcx* a,
     mpfr_inits2(wp, eps, mag, at, as, (mpfr_ptr)0);
     mpfr_set_ui(eps, 1, LRND);
     mpfr_div_2ui(eps, eps, (unsigned long)(wp > 12 ? wp - 8 : 1), LRND);
+    /* the tail after a small term is ~1/(1 - |z|) such terms: fold that
+     * factor into the stopping threshold (|z| < 1) */
+    lcx_abs(mag, Z);
+    if (mpfr_cmp_ui(mag, 1) < 0) {
+        mpfr_ui_sub(mag, 1, mag, LRND);
+        mpfr_mul(eps, eps, mag, LRND);
+    }
 
     mpfr_set_ui(S.re, 0, LRND); mpfr_set_ui(S.im, 0, LRND);
     mpfr_set_ui(zk.re, 1, LRND); mpfr_set_ui(zk.im, 0, LRND);   /* z^0 */

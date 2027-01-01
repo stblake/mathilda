@@ -2776,6 +2776,13 @@ keeps the series.
   the double range is the 53-bit MPFR (`LerchPhi[-1., 2., 1.*^300] =
   5.0*10^-601`), not `0.`. A positive real base's power in the machine kernels
   is `pow(w, -Re s)` rather than `exp(-s log w)` (22 ulp at `w = 10^20`).
+  The defining series (machine and MPFR) stops on a bound for its whole
+  geometric tail, `t_k q/(1 - q)`, instead of on a small term: it had left
+  ~`1/(1 - |z|)` terms behind, 30 ulp at `z = 0.999`
+  (`LerchPhi[0.999, 0.5, 7.]`). A machine series that cannot converge within
+  its cap now goes straight to arb instead of first running 10⁵ MPFR terms
+  (0.8 s); arb is asked only for `|a| ≤ 200`, past which its integral takes
+  seconds to minutes and the call stays unevaluated, as before.
 - **`a ≤ 0` on the machine path** (v0.476): the same shifted head as `Zeta`,
   Σ_{k<m} zᵏ |k+a|⁻ˢ + zᵐ Φ(z, s, a+m), in the real kernel (m ≤ 10⁵), so
   `LerchPhi[0.5, 2., -1.5]` no longer goes through MPFR, and `z = 1` is

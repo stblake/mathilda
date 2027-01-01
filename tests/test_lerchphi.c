@@ -287,6 +287,10 @@ void test_lp_large_a() {
     assert_rel("LerchPhi[-1., 2.5, 1.*^10]", "5.000000000625*^-26", "10^-15");
     assert_rel("LerchPhi[I, 2.5, 1.*^10]", "5.00000000125*^-26 + 4.9999999999999999998*^-26 I", "10^-15");
     assert_rel("LerchPhi[-1., -1.5, 2.3]", "1.1732336427105829113", "10^-15");
+    /* The series stopped on a small term with ~1/(1 - |z|) of them still
+     * to come: 30 ulp at z = 0.999 (arb references). */
+    assert_rel("LerchPhi[0.999, 0.5, 7.]", "51.304703249230020", "2*10^-16");
+    assert_rel("LerchPhi[0.999, -1., 30.]", "1028999.9999999982", "2*10^-16");
     /* z within 10^-5 of 1 (series of 10^6+ terms; was unevaluated) */
     assert_rel("LerchPhi[0.99999, 2., 100.]", "0.0099867877387495539931", "10^-15");
     /* 1 < |z| <= 4 at a large a (unevaluated; 2. I ran past 20 s) */

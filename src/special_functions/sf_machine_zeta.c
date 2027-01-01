@@ -724,8 +724,13 @@ static bool zm_lerch_series(double zr, double zi, double sr, double si,
         }
         double at = fabs(tr) + fabs(ti);
         A += at;
-        if (at <= 0.25 * ZM_EPS * (fabs(Sr) + fabs(Si)) &&
-            (sr >= 0.0 || logz - sr * log1p(1.0 / wk) < 0.0)) {
+        /* Stop once the whole geometric tail, bounded by at q/(1 - q) with
+         * q = |z| ((k+1+a)/(k+a))^-Re s the term ratio (non-increasing from
+         * here on), is below 2^-58 of the sum. Testing the term alone left a
+         * tail of ~1/(1 - |z|) terms behind: 30 ulp at z = 0.999
+         * (LerchPhi[0.999, 0.5, 7.]). */
+        double lq = sr >= 0.0 ? logz : logz - sr * log1p(1.0 / wk);
+        if (lq < 0.0 && at <= 0.25 * ZM_EPS * (fabs(Sr) + fabs(Si)) * -expm1(lq)) {
             if (++small >= 2) break;
         } else {
             small = 0;
