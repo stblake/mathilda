@@ -819,6 +819,7 @@ ifeq ($(USE_SNAPPY), 1)
     LDFLAGS += -lsnappy
   else
     $(warning snappy not detected; building with USE_SNAPPY=0 (Snappy-compressed Parquet unavailable))
+    $(warning   macOS (Homebrew): brew install snappy    Ubuntu/Debian: sudo apt install libsnappy-dev)
     override USE_SNAPPY := 0
   endif
 endif
