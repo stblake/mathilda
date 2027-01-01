@@ -69,6 +69,7 @@
 #include "special_functions/carlsonrf.h"      /* sf_machine_carlson_rf */
 #include "special_functions/jacobizeta.h"     /* sf_machine_jacobi_zeta */
 #include "special_functions/sf_machine_nielsen.h" /* Nielsen PolyLog n-ary kernel */
+#include "special_functions/sf_machine_angerkelvin.h" /* AngerJ/WeberE complex + 3-arg */
 #include <complex.h>
 #include <math.h>
 #include <stdbool.h>
@@ -983,11 +984,30 @@ static const NDBinaryKernel NDKB_ExpIntegralE = { .cplx = ndk_ExpIntegralE_c };
 
 /* Anger-Weber and Kelvin: (nu, z) shims over the shared machine helpers of
  * special_functions/sf_machine_angerkelvin.c, which the scalar builtins call
- * too -- so scalar, packed, NDArray and Compile[] agree bit for bit. Each
- * declines where the value is complex (-> List path -> arb). The Kelvin unary
- * kernels are the order-0 one-argument forms KelvinBer[x], ... */
-static bool ndk_anger_r(double nu, double z, double* o) { return sf_machine_anger_weber(0, nu, z, o); }
-static bool ndk_weber_r(double nu, double z, double* o) { return sf_machine_anger_weber(1, nu, z, o); }
+ * too -- so scalar, packed, NDArray and Compile[] agree bit for bit. AngerJ and
+ * WeberE have a machine COMPLEX arm (real order, complex z; a real z gives the
+ * real kernel's answer), and a three-argument n-ary kernel for the associated
+ * functions AngerJ[nu, mu, z] / WeberE[nu, mu, z]. The Kelvin kernels decline
+ * where the value is complex (-> List path -> arb). The Kelvin unary kernels
+ * are the order-0 one-argument forms KelvinBer[x], ... */
+static bool ndk_AngerJ_c(double nre, double nim, double zre, double zim, double* rr, double* ri) {
+    return sf_machine_anger_weber_c(0, nre, nim, zre, zim, rr, ri);
+}
+static bool ndk_WeberE_c(double nre, double nim, double zre, double zim, double* rr, double* ri) {
+    return sf_machine_anger_weber_c(1, nre, nim, zre, zim, rr, ri);
+}
+static const NDBinaryKernel NDKB_AngerJ = { .cplx = ndk_AngerJ_c, .real_closed = true };
+static const NDBinaryKernel NDKB_WeberE = { .cplx = ndk_WeberE_c, .real_closed = true };
+static bool ndk_AngerJ_n(const double* re, const double* im, size_t n, double* rr, double* ri) {
+    if (n != 3) return false;
+    return sf_machine_anger_weber3_c(0, re[0], im[0], re[1], im[1], re[2], im[2], rr, ri);
+}
+static bool ndk_WeberE_n(const double* re, const double* im, size_t n, double* rr, double* ri) {
+    if (n != 3) return false;
+    return sf_machine_anger_weber3_c(1, re[0], im[0], re[1], im[1], re[2], im[2], rr, ri);
+}
+static const NDNaryKernel NDKN_AngerJ = { ndk_AngerJ_n, 3, true, 0, 0 };
+static const NDNaryKernel NDKN_WeberE = { ndk_WeberE_n, 3, true, 0, 0 };
 static bool ndk_ber_r(double nu, double x, double* o) { return sf_machine_kelvin(0, nu, x, o); }
 static bool ndk_bei_r(double nu, double x, double* o) { return sf_machine_kelvin(1, nu, x, o); }
 static bool ndk_ker_r(double nu, double x, double* o) { return sf_machine_kelvin(2, nu, x, o); }
@@ -1015,8 +1035,6 @@ static bool ndk_##NAME##_c(double are, double aim, double bre, double bim,     \
 }                                                                              \
 static const NDBinaryKernel NDKB_##NAME = { .cplx = ndk_##NAME##_c, .real_closed = true };
 NDK_BIN2(QPochhammer,       sf_machine_qpochhammer)
-NDK_BIN2(AngerJ,            ndk_anger_r)
-NDK_BIN2(WeberE,            ndk_weber_r)
 NDK_BIN2(KelvinBer,         ndk_ber_r)
 NDK_BIN2(KelvinBei,         ndk_bei_r)
 NDK_BIN2(KelvinKer,         ndk_ker_r)
@@ -1679,8 +1697,9 @@ void ndkernels_init(void) {
     REG_B(FactorialPower, NDKB_FactorialPower);   /* FactorialPower[x, n] */
     REG_B(StruveH, NDKB_StruveH);   /* real + complex z via sf_struve_nd; Compile[] too */
     REG_B(StruveL, NDKB_StruveL);   /* real + complex z via sf_struve_nd; Compile[] too */
-    REG_B(AngerJ,  NDKB_AngerJ);    /* sf_machine_anger_weber */
+    REG_B(AngerJ,  NDKB_AngerJ);    /* sf_machine_anger_weber(_c) */
     REG_B(WeberE,  NDKB_WeberE);
+    REG_N(AngerJ); REG_N(WeberE);   /* [nu, mu, z]: sf_machine_anger_weber3_c */
     REG_B(KelvinBer, NDKB_KelvinBer); REG_U(KelvinBer);   /* sf_machine_kelvin; */
     REG_B(KelvinBei, NDKB_KelvinBei); REG_U(KelvinBei);   /* REG_U = order-0   */
     REG_B(KelvinKer, NDKB_KelvinKer); REG_U(KelvinKer);   /* one-arg form      */

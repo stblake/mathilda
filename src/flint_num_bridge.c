@@ -3460,45 +3460,6 @@ Expr* flint_num_bessel_order_deriv(char kind, const Expr* nu, const Expr* z) {
     return nb_eval2(nu, z, f);
 }
 
-/* The two-argument ladder with a cancellation allowance for kernels built on a
- * convergent power series in z^2 (Struve, Anger-Weber): read |z| once at a
- * cheap precision and add ~1.45 bits per unit of |z| to the starting working
- * precision, so a large |z| is resolved in the first attempt rather than by
- * repeated doubling. This is a precision heuristic only -- the ladder
- * (nb_should_retry / nb_emit_bits) remains the rigorous backstop, so a wrong
- * estimate costs time, not digits. */
-static Expr* nb_eval2_series(const Expr* nu, const Expr* z, nb_fn2 f) {
-    const Expr* args[2] = { nu, z };
-    slong outb = pick_out_bits(args, 2);
-    slong cancel = 0;
-    {
-        acb_t Z0; acb_init(Z0);
-        if (expr_to_acb(z, Z0, 53)) {
-            arb_t m; arb_init(m);
-            acb_abs(m, Z0, 53);
-            double za = arf_get_d(arb_midref(m), ARF_RND_UP);
-            if (za > 0.0 && za < 1e18) cancel = (slong)(1.45 * za) + 8;
-            arb_clear(m);
-        }
-        acb_clear(Z0);
-    }
-
-    acb_t NU, Z, R;
-    acb_init(NU); acb_init(Z); acb_init(R);
-    Expr* out = NULL;
-    for (int attempt = 0; ; attempt++) {
-        slong wp = (outb + NB_GUARD + cancel) << attempt;
-        if (!expr_to_acb(nu, NU, wp) || !expr_to_acb(z, Z, wp)) break;
-        f(R, NU, Z, wp);
-        if (nb_should_retry(R, outb, attempt)) continue;
-        slong bits = nb_emit_bits(R, outb);
-        if (bits > 0) out = acb_to_expr(R, bits);
-        break;
-    }
-    acb_clear(NU); acb_clear(Z); acb_clear(R);
-    return out;
-}
-
 /* H_nu(z) for real nu and a large real z > 0: H_nu = Y_nu + K_nu (DLMF 11.6.1)
  * with arb's rigorous Y_nu and the asymptotic series
  *     K_nu(z) = (1/pi) sum_{k<l} Gamma(k+1/2) (z/2)^(nu-2k-1) / Gamma(nu+1/2-k) + R_l,
@@ -3721,8 +3682,8 @@ static void nb_struve_l_large(acb_t res, const acb_t nu, const acb_t z, slong pr
     nb_struve_large(res, nu, z, 1, prec);
 }
 
-/* The 1F2 ladder of nb_eval2_series with the cancellation allowance of the
- * Struve series itself: its terms peak near e^|z| while H_nu is of size
+/* The 1F2 ladder, with the cancellation allowance of the Struve series
+ * itself: its terms peak near e^|z| while H_nu is of size
  * e^|Im z| (L_nu: e^|Re z|), so it loses ~1.44 (|z| - |Im z|) bits (L:
  * |z| - |Re z|), not 1.44 |z| -- which started StruveH[0, 10^4 I] at 14500
  * bits where ~64 do. It polls the TimeConstrained deadline between rungs
@@ -4114,8 +4075,8 @@ done:
     acb_clear(&P.nu); acb_clear(&P.z); acb_clear(&P.cpi);
 }
 
-/* The Anger-Weber ladder (two and three arguments). As nb_eval2_series, with
- * its cancellation allowance for the power series read off z (~1.45 |z| bits;
+/* The Anger-Weber ladder (two and three arguments), with a cancellation
+ * allowance for the power series read off z (~1.45 |z| bits;
  * arb's 1F2 needs them even on the imaginary axis, where the terms keep one
  * sign: with (|z| - |Im z|) instead, N[AngerJ[1/3, 10^4 I], 30] came back
  * unevaluated), and:

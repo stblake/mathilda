@@ -347,6 +347,105 @@ void test_anger_weber_large_arb() {
     assert_eval_eq("TimeConstrained[N[AngerJ[1/3, 9000 I], 30], 0.02]", "$Aborted", 0);
 }
 
+/* Kelvin accuracy (review #8): the rotated-Bessel route kept up to 2^20 of
+ * cancellation and fed the kernel a rounded argument. Now a component-wise
+ * series at small x, the rotated kernels with the argument's rounding
+ * corrected, and the Hankel expansion in x itself with a double-double phase
+ * at large x. References: mpmath at 40 digits on the same doubles. */
+void test_kelvin_accuracy() {
+    mclose("KelvinKer[2., 0.01]", 0.49999018316230865925, 4e-16);        /* was 4.1e3 ulp */
+    mclose("KelvinBer[30., 0.01]", -2.8315117618846679058e-108, 4e-16);
+    mclose("KelvinBei[-2.7, 0.5]", -1.9331607237629985365, 8e-16);
+    mclose("KelvinBer[0., 700.]", -3.0201679712197619926e+212, 2e-15);  /* was 515 ulp */
+    /* near a zero of kei (|ker| = 56 |kei|): against the modulus */
+    assert_true("Abs[KelvinKei[10.5, 100.] + 6.490115422166870582*^-34] < 4*10^-16 3.6122*^-32");
+    mclose("KelvinKer[10.5, 100.]", 3.612210531747076843e-32, 1e-15);
+    mclose("KelvinKer[15.]", -1.5143472073472069591e-8, 1e-12);         /* near a zero */
+    /* near a zero of ber (|bei| = 268 |ber|): judged against the modulus */
+    assert_true("Abs[KelvinBer[0.5, 15.] - 15.507957260508741196] < 4*10^-16 4161.50");
+    /* kei_0 at its zero near 26.1: the old kernel declined there, and one
+     * declined element sent the whole packed buffer down the List path */
+    mclose("KelvinKei[0., 26.106599999999997]", -1.1957172895318485752e-15, 1e-3);
+    assert_true("Developer`PackedArrayQ[KelvinKei[Developer`ToPackedArray[{1., 26.106599999999997, 5.}]]]");
+    assert_true("Developer`PackedArrayQ[KelvinKer[0.3, Developer`ToPackedArray[0.001 Range[30000]]]]");
+    assert_true("Developer`PackedArrayQ[KelvinKei[10.5, Developer`ToPackedArray[0.001 Range[30000]]]]");
+}
+
+/* WeberE around z = 1.3 .. 1.9 (review #5): the series is accepted at once
+ * there (the integral form called a BesselY kernel that declines after
+ * ~0.3 ms at a non-integer order for 1.35 <= z <= 1.85). 20000 points took
+ * ~8 s; now milliseconds. */
+void test_weber_band() {
+    mclose("WeberE[0.3, 1.5]", -0.4217374291782216325, 1e-15);
+    mclose("WeberE[0.3, 1.7]", -0.50312541475930517605, 1e-15);
+    assert_true("First[AbsoluteTiming[WeberE[0.3, Subdivide[1.4, 1.8, 19999]]]] < 1.5");
+    assert_true("Developer`PackedArrayQ[WeberE[0.3, Subdivide[0.0001, 3.75, 9999]]]");
+}
+
+/* AngerJ / WeberE at a machine complex z (review #6): a double re/im kernel
+ * (the series, then the Laplace form with a turning phase), shared by the
+ * scalar, packed, NDArray and Compile surfaces bit for bit. */
+void test_anger_weber_complex_machine() {
+    cclose("AngerJ[0.3, 2. + 1. I]", 0.60600848254099524257, -0.57944396722196999265, 1e-14);
+    cclose("WeberE[-0.7, -12. - 3. I]", -1.6569138596378759595, -1.546231725549455993, 1e-14);
+    cclose("AngerJ[2.5, 20. + 2. I]", -0.63196145405205370416, -0.14004711680016370917, 1e-14);
+    cclose("WeberE[0.3, 30. + 10. I]", 918.11793622787895671, 1265.9348173421842991, 1e-14);
+    assert_true("MachineNumberQ[Re[AngerJ[0.3, 2. + 1. I]]]");
+    assert_true("Module[{zs = Flatten[Table[x + y I, {x, -20., 20., 2.5}, {y, {-7., -1., 0.5, 3., 12.}}]], sc, cf, cs},"
+                " And @@ Table[sc = f[0.3, #] & /@ zs;"
+                "  cf = Compile[{{v, _Complex, 1}}, f[0.3, v]]; cs = Compile[{{z, _Complex}}, f[0.3, z]];"
+                "  sc === f[0.3, Developer`FromPackedArray[zs]] && sc === f[0.3, Developer`ToPackedArray[zs]] &&"
+                "  sc === Normal[f[0.3, NDArray[zs]]] && sc === cf[zs] && sc === (cs /@ zs), {f, {AngerJ, WeberE}}]]");
+    assert_true("Lookup[CompileDiagnostics[{{z, _Complex}}, AngerJ[0.3, z]], \"Compiled\"] &&"
+                " Lookup[CompileDiagnostics[{{v, _Complex, 1}}, WeberE[0.3, v]], \"Compiled\"]");
+}
+
+/* The associated functions AngerJ[nu, mu, z] / WeberE[nu, mu, z] (review
+ * #12): (2^mu/Pi) Int_0^Pi Sin[t]^mu {Cos,Sin}[nu t - z Sin[t]] dt. Values:
+ * the series / mpmath quad of that integral, on the same doubles (machine)
+ * and at 30 digits. */
+void test_anger_weber_associated() {
+    assert_eval_eq("AngerJ[nu, 0, z]", "AngerJ[nu, z]", 0);
+    assert_eval_eq("WeberE[nu, 0, z]", "WeberE[nu, z]", 0);
+    assert_eval_eq("AngerJ[nu, mu, z]", "AngerJ[nu, mu, z]", 0);
+    assert_true("AngerJ[nu, mu, 0] === Cos[nu Pi/2] Gamma[1 + mu]/(Gamma[1 + (mu - nu)/2] Gamma[1 + (mu + nu)/2])");
+    assert_true("WeberE[nu, mu, 0] === Sin[nu Pi/2] Gamma[1 + mu]/(Gamma[1 + (mu - nu)/2] Gamma[1 + (mu + nu)/2])");
+    assert_true("Abs[N[AngerJ[1/3, 1/4, 0] - Sqrt[3] Gamma[5/4]/(2 Gamma[23/24] Gamma[31/24]), 30]] < 10^-28");
+    assert_true("Abs[N[WeberE[1/3, 1/4, 0] - Gamma[5/4]/(2 Gamma[23/24] Gamma[31/24]), 30]] < 10^-28");
+    mclose("AngerJ[0.3, 0.4, 0.]", 0.9112641446460631, 4e-16);
+    mclose("AngerJ[0.3, 0.4, 2.]", 0.4817819382489887, 4e-16);
+    mclose("WeberE[0.3, 0.4, 2.]", -0.7449879315909063, 4e-16);
+    mclose("AngerJ[0.3, 0.4, -2.]", -0.3195235791376454, 1e-15);
+    mclose("AngerJ[0.3, -1.4, 2.]", -0.2952166699288185, 1e-15);
+    mclose("AngerJ[0.3, 0.4, 30.]", -0.17205645845629836, 1e-14);      /* arb route */
+    cclose("AngerJ[0.3, 0.4, 2. + 1. I]", 0.5711422626398809, -0.7197522851806027, 1e-15);
+    assert_true("Abs[N[AngerJ[1/3, 1/4, 2], 30] - 0.5214821263343670383854503323145196`32] < 10^-29");
+    assert_true("Abs[N[WeberE[1/3, 1/4, 2], 30] + 0.6582907540120751055173322596875621`32] < 10^-29");
+    assert_true("Abs[N[AngerJ[-7/10, 3/2, 15], 30] + 0.5492303590936937225208707210792255`32] < 10^-29");
+    assert_true("Abs[N[WeberE[-7/10, 3/2, 15], 30] + 0.1907719478930369551367452686574184`32] < 10^-29");
+    /* a timeout inside the 2F3s is taken cleanly (abort-protected arb) */
+    assert_eval_eq("TimeConstrained[N[WeberE[1/3, 1/4, 8000 + 3 I], 30], 0.02]", "$Aborted", 0);
+    /* a negative-integer mu is a pole of Gamma(1 + mu + m): left unevaluated */
+    assert_eval_eq("AngerJ[1/3, -1, 2]", "AngerJ[1/3, -1, 2]", 0);
+    /* surfaces: scalar, unpacked, packed, NDArray, Compile (scalar and rank 1),
+     * real and complex, all bit for bit; CompileDiagnostics truthful */
+    assert_true("Module[{xs = Table[0.13 k - 3., {k, 60}], zs = Table[0.2 k - 4. + 0.7 I, {k, 40}], sc, scc},"
+                " And @@ Table[sc = f[0.3, 0.4, #] & /@ xs; scc = f[0.3, 0.4, #] & /@ zs;"
+                "  sc === f[0.3, 0.4, Developer`FromPackedArray[xs]] && sc === f[0.3, 0.4, Developer`ToPackedArray[xs]] &&"
+                "  sc === Normal[f[0.3, 0.4, NDArray[xs]]] && sc === Compile[{{v, _Real, 1}}, f[0.3, 0.4, v]][xs] &&"
+                "  sc === (Compile[{{x, _Real}}, f[0.3, 0.4, x]] /@ xs) &&"
+                "  scc === f[0.3, 0.4, Developer`ToPackedArray[zs]] && scc === Normal[f[0.3, 0.4, NDArray[zs]]] &&"
+                "  scc === Compile[{{v, _Complex, 1}}, f[0.3, 0.4, v]][zs], {f, {AngerJ, WeberE}}]]");
+    assert_true("Lookup[CompileDiagnostics[{{x, _Real}}, AngerJ[0.3, 0.4, x]], \"Compiled\"] &&"
+                " Lookup[CompileDiagnostics[{{v, _Real, 1}}, WeberE[0.3, 0.4, v]], \"Compiled\"] &&"
+                " Lookup[CompileDiagnostics[{{x, _Complex}}, AngerJ[0.3, 0.4, x]], \"Compiled\"] &&"
+                " Lookup[CompileDiagnostics[{{x, _Real}}, WeberE[0.3, 0.4, x], WorkingPrecision -> 30], \"Compiled\"]");
+    assert_true("Module[{c = Compile[{{x, _Real}}, AngerJ[3/10, 2/5, x], WorkingPrecision -> 30]},"
+                " c[2`30] === AngerJ[3/10, 2/5, 2`30] && c[9`30] === AngerJ[3/10, 2/5, 9`30]]");
+    assert_true("Module[{c = Compile[{{x, _Complex}}, WeberE[3/10, 2/5, x], WorkingPrecision -> 30]},"
+                " c[2`30 + 1`30 I] === WeberE[3/10, 2/5, 2`30 + 1`30 I]]");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -362,6 +461,10 @@ int main() {
     TEST(test_kelvin_rays);
     TEST(test_kelvin_zero);
     TEST(test_anger_weber_large_arb);
+    TEST(test_kelvin_accuracy);
+    TEST(test_weber_band);
+    TEST(test_anger_weber_complex_machine);
+    TEST(test_anger_weber_associated);
 
     printf("All StruveL / AngerJ / WeberE / Kelvin tests passed.\n");
     return 0;

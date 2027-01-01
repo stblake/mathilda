@@ -753,7 +753,16 @@ since `e^z` is past the exponent range).
 - `AngerJ[nu, z]` — the Anger function **J**_ν(z) = (1/π)∫₀^π cos(νθ − z sin θ) dθ.
 - `WeberE[nu, z]` — the Weber function **E**_ν(z) = (1/π)∫₀^π sin(νθ − z sin θ) dθ.
 
-(The three-argument associated forms are not implemented; they stay unevaluated.)
+- `AngerJ[nu, mu, z]`, `WeberE[nu, mu, z]` — the associated Anger-Weber functions
+  **J**_ν^μ(z) = (2^μ/π)∫₀^π sin^μ θ cos(νθ − z sin θ) dθ and
+  **E**_ν^μ(z) = (2^μ/π)∫₀^π sin^μ θ sin(νθ − z sin θ) dθ (Re μ > −1; elsewhere the
+  continuation in μ by the power series, singular at the negative integers μ,
+  where the call stays unevaluated). Checked numerically against the integrals
+  (`AngerJ[0.3, 0.4, 2.] = 0.48178…`, `WeberE[0.3, 0.4, 2.] = −0.74499…`); termwise,
+  **J**_ν^μ = Σ_m Γ(1+μ+m) cos((ν−m)π/2) (z/2)^m / (m! Γ(1+(μ−ν+m)/2) Γ(1+(μ+ν+m)/2))
+  (sin for **E**), two ₂F₃'s. `AngerJ[nu, 0, z] = AngerJ[nu, z]`;
+  `AngerJ[nu, mu, 0] = Cos[nu Pi/2] Gamma[1+mu]/(Gamma[1+(mu-nu)/2] Gamma[1+(mu+nu)/2])`
+  (Sin for WeberE).
 
 **Attributes**: `Listable`, `NumericFunction`, `Protected`.
 
@@ -773,7 +782,11 @@ since `e^z` is past the exponent range).
   likewise for `WeberE` (DLMF 11.10.32-33); the ν-derivative is inert.
 - **Machine precision** (raw-`double`, shared bit for bit with packed /
   `NDArray` / `Compile[]`): the S1/S2 power series of DLMF 11.10.8-9 for small
-  |z| (accepted when its cancellation estimate is within 4 ulp), otherwise
+  |z| (accepted at once when its cancellation estimate is within 16 ulp of the
+  value — at 4 ulp it missed most of z < 2 at ν = 0.3, and the integral form it
+  then tried calls a BesselY kernel that declines, after ~0.3 ms, for a
+  non-integer order at 1.35 ≤ z ≤ 1.85: `WeberE[0.3, Subdivide[0.0001, 3.75,
+  799999]]` took 42 s, now 0.38 s), otherwise
   `J_ν(z) + (sin νπ/π) A(ν)` and `−Y_ν(z) − (A(−ν) + cos νπ A(ν))/π`, with
   `A(μ) = ∫₀^∞ e^(−μt − z sinh t) dt` (DLMF 11.10.4-6) integrated by a 24-point
   Gauss–Legendre rule on [0, T] — the integrand is entire and decays
@@ -782,9 +795,40 @@ since `e^z` is past the exponent range).
   local envelope (both functions oscillate through zeros); measured ≤ 2.1e-15 of
   the envelope against 40-digit arb. An integer-order `AngerJ` is the BesselJ
   kernel itself.
+- **Machine complex z** (real ν; `sf_machine_anger_weber_c`, a spelled-out
+  re/im kernel on the same surfaces): the series where it holds within 16 ulp,
+  else, after the parity reflection to Re z > 0, the same Laplace form with the
+  turning phase `e^(−i Im z sinh t)` (one 24-point panel per ~1.5 turns) and the
+  complex J/Y kernels; ≤ ~20 ulp of the envelope on a 7 × 13 grid to |z| = 40.
+  `AngerJ[0.3, zs]` over 10⁴ complex points: 4.3 µs per element (was 84 µs via arb).
+- **Associated functions at machine precision**: the series, accepted within
+  32 ulp of the envelope (|z| up to ~4–6 on the real axis, further towards the
+  imaginary one); beyond, the arb path answers (machine-demoted).
 - **Arbitrary precision / complex**: two regularized ₁F₂'s in arb,
   `S1 = ₁F̃₂(1; 1+ν/2, 1−ν/2; −z²/4)` and `S2 = (z/2) ₁F̃₂(1; 3/2+ν/2, 3/2−ν/2;
-  −z²/4)`, combined with `sin(νπ/2)`, `cos(νπ/2)`; entire in ν and z.
+  −z²/4)`, combined with `sin(νπ/2)`, `cos(νπ/2)`; entire in ν and z. A large
+  real z (z > 2·prec + 64, z > 4(ν²+1)) uses `J_ν + sin(νπ) A_ν` and
+  `−Y_ν − cos(νπ) A_ν − A_{−ν}` with Watson's expansion
+  `A_ν(z) ~ (1/π) Σ d_k/z^(k+1)`, `d_0 = 1`, `d_1 = −ν`,
+  `d_{k+2} = −((k+1)² − ν²) d_k` (`N[AngerJ[1/3, 10^6], 50]` was a
+  1.4-million-bit ₁F₂; now 0.2 ms). A complex z off the imaginary axis whose series
+  would need more than 2·prec + 64 bits of cancellation uses the same form with
+  `∫₀^∞ e^(−νt − z sinh t) dt` from arb's rigorous integrator and a bounded tail
+  (`N[AngerJ[1/3, 30000 + 7 I], 30]`: 2.8 s → 7 ms). The associated functions use
+  `S1 = Γ(1+μ)Γ(½) ₂F̃₃((1+μ)/2, (2+μ)/2; ½, p, q; −z²/4)`,
+  `S2 = (z/2)Γ(2+μ)Γ(3/2) ₂F̃₃((2+μ)/2, (3+μ)/2; 3/2, p+½, q+½; −z²/4)`,
+  p = 1 + (μ−ν)/2, q = 1 + (μ+ν)/2.
+- **TimeConstrained**: every arb call up to 16384 bits of working precision runs
+  abort-protected, with the deadline polled between rungs and between the two
+  hypergeometric calls of a rung, so a timeout frees everything (12 timeouts:
+  0 bytes leaked, was 2.7 MB) at an overrun of at most one call (~0.15 s). Above
+  16384 bits one ₁F₂ can take minutes (`N[AngerJ[1/3, 10^6 I], 30]`), and such a
+  call stays asynchronously interruptible as before (leaking that call's balls).
+- **Compile[]**: the two-argument forms lower at scalar and rank-1 shapes, real and
+  complex, through the NDBinaryKernel; the associated forms through an
+  NDNaryKernel (3 arguments), and at `WorkingPrecision -> n` through the
+  arbitrary-precision special-function opcode, which evaluates them by this
+  builtin — so `CompileDiagnostics` reports `Compiled -> True` truthfully.
 
 ```mathematica
 In[1]:= {AngerJ[2, z], WeberE[1, z], AngerJ[nu, 0]}
@@ -792,6 +836,9 @@ Out[1]= {BesselJ[2, z], 2/Pi - StruveH[1, z], Sinc[nu Pi]}
 
 In[2]:= {AngerJ[1/3, 2.], WeberE[1/3, 2.]}
 Out[2]= {0.55058, -0.565462}
+
+In[3]:= {AngerJ[0.3, 0.4, 2.], WeberE[0.3, 0.4, 2.], AngerJ[0.3, 2. + 1. I]}
+Out[3]= {0.481782, -0.744988, 0.606008 - 0.579444 I}
 ```
 
 A wrong argument count prints WeberE::argt / ::argtu.
@@ -814,26 +861,51 @@ are unaffected.
 
 **Features**:
 - **Exact values**: `head[-n, z] = (-1)^n head[n, z]` for an integer n
-  (DLMF 10.61.6); `KelvinBer[0, 0] = 1`, `KelvinBer[nu, 0] = 0` (ν > 0),
-  `KelvinBei[nu, 0] = 0` (ν ≥ 0), `KelvinKer[0, 0] = Infinity`,
-  `KelvinKei[0, 0] = -Pi/4`, `KelvinKer[1, 0] = KelvinKei[1, 0] = ComplexInfinity`.
+  (DLMF 10.61.6). At z = 0, exact or inexact, for any real numeric order (from
+  the ascending series: a term (z/2)^(∓ν+2k) with a negative power diverges
+  unless its phase factor vanishes, and two consecutive ones cannot):
+  `KelvinBer[0, 0] = 1`, `KelvinBer[nu, 0] = 0` (ν > 0 or integer, and ν = −2/3),
+  `KelvinBei[nu, 0] = 0` (ν ≥ 0 or integer, and ν = −4/3), `KelvinKer[0, 0] =
+  Infinity`, `KelvinKer[±2, 0] = 1/2`, `KelvinKer[2/3, 0] = 0`, `KelvinKei[0, 0] =
+  -Pi/4`, `KelvinKei[4/3, 0] = 0`, and `ComplexInfinity` otherwise
+  (`KelvinBer[-1/2, 0]`, `KelvinKer[0.5, 0.]`, `KelvinKei[1, 0]`); the finite limits
+  checked with mpmath at x = 10⁻⁶, 10⁻¹² (ber_{−2/3}(x) → 0, and ber_{−2} = ber_2
+  is entire).
 - **Derivative** (DLMF 10.63.1, halved and recombined): with R = ber|ker and
   I = bei|kei, `R'_ν = (R_{ν+1} − R_{ν−1} + I_{ν+1} − I_{ν−1})/(2√2)` and
   `I'_ν = (I_{ν+1} − I_{ν−1} − R_{ν+1} + R_{ν−1})/(2√2)`; so
   `D[KelvinBer[z], z] = (2 KelvinBei[1, z] + 2 KelvinBer[1, z])/(2 Sqrt[2])`.
 - **Machine precision** (raw-`double`, shared bit for bit with packed /
   `NDArray` / `Compile[]`, including the unary order-0 kernels behind
-  `KelvinBer[x]`): the complex Bessel J/K kernels of `sf_machine_bessel.c` at the
-  rotated argument. Measured ≤ 4.4e-15 of the envelope `|ber + i bei|` (resp.
-  `|ker + i kei|`) against 40-digit arb for x ≤ 100 — the residual is the
-  conditioning of the rotated argument, ~x/√2 ulp. A negative x declines (except
-  ber/bei at an integer order: `ber_n(−x) = (−1)^n ber_n(x)`) and is answered by
-  arb (`KelvinBer[1/2, -2.] = 0. − 0.307238 I`).
+  `KelvinBer[x]`), three regimes with their own error estimates: the ascending
+  series component by component at small x (DLMF 10.61.3-4; ker/kei through
+  `I_{±ν}` at a non-integer order and the logarithmic series at an integer one) —
+  `KelvinKer[2., 0.01]` was 4.1e3 ulp off when taken as a part of the rotated `K_2`,
+  ~2e4 in size; the complex Bessel J/K kernels of `sf_machine_bessel.c` at the
+  rotated argument in the middle, with the rounding of `x/√2` corrected to first
+  order by the Debye log-derivative (it moved the value by ~0.35·x ulp, ~1e3 ulp
+  at a zero); and the Hankel expansion (DLMF 10.67.1-4) written in x with a
+  double-double phase for x ≥ max(18, 0.55ν²) (`KelvinBer[0., 700.]` was 515 ulp).
+  Errors are judged against the modulus `|ber + i bei|` (resp. `|ker + i kei|`)
+  where the pair oscillates (x ≥ ~|ν|/2) and against the value below, where one
+  of the pair can be orders smaller. On the review's 12 × 19 grid the worst case
+  fell from 4.1e3 ulp to 549 (ber 1430 → 50, bei 1420 → 76, kei 1140 → 43), the
+  large ones all at near-zeros of the value, ≤ 16 ulp of the modulus everywhere. No
+  element declines over (0, 30] for the orders tested (KelvinKei[xs] declined one
+  point near its zero at 26.1, which sent the whole buffer to the List path:
+  0.9 → 0.09 µs per element). A negative x declines (except ber/bei at an integer
+  order: `ber_n(−x) = (−1)^n ber_n(x)`) and is answered by arb
+  (`KelvinBer[1/2, -2.] = 0. − 0.307238 I`).
 - **Arbitrary precision / complex**: ber/bei from two regularized ₀F₁'s at
   ±i z²/4 times `(z/2)^ν`; ker/kei from `K_ν(z e^(±πi/4))` with the
   DLMF 10.34.2 continuation `K_ν(w e^(±πi)) = e^(∓νπi) K_ν(w) ∓ πi I_ν(w)` where
-  a rotated argument crosses K's cut. A real result (real ν, z > 0) is
-  returned as a Real.
+  a rotated argument crosses K's cut. The wrap includes the rays arg z = ±3π/4
+  themselves and the rotation is exact (sums and differences of the exact parts
+  of z times 1/√2), so on a ray the rotated argument is exactly real positive;
+  with a strict test and a rotation by the ball `e^(iπ/4)` it straddled the cut
+  there (`KelvinKer[0., -1.+1. I]` lost its imaginary part −2.89914,
+  `KelvinKei[0., -0.001+0.001 I]` had the wrong sign, `KelvinKer[1., -1.+1. I]`
+  stayed unevaluated). A real result (real ν, z > 0) is returned as a Real.
 
 ```mathematica
 In[1]:= {KelvinBer[1.5], KelvinKei[0, 1.5]}
