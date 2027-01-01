@@ -637,9 +637,19 @@ static bool ik_q1(double nu, cx z, int need, cx* Iv, cx* Kv, cx* I1, cx* K1) {
         cx km, km1;
         if (!k_mu_pair(mu, z, r, &km, &km1)) return false;
         if (n > 0) {
-            cx zi2 = cscal(cinv(z), 2.0);
+            /* 2/z as a double-double pair (rh + rl), as in i_miller: a 1-ulp
+             * error in a rounded 2/z is a perturbation of z that K_n, which
+             * varies like z^-n, turns into an n-ulp relative error -- ~20 ulp
+             * at n = 18 in HankelH1[-17.6, z] for small |z|. */
+            cx rh = cinv(z);
+            double ph, pl, qh, ql;
+            dd_diff_prod(z.re, rh.re, z.im, rh.im, &ph, &pl);       /* re(z rh) */
+            dd_diff_prod(z.re, rh.im, -z.im, rh.re, &qh, &ql);      /* im(z rh) */
+            cx rl = cmul(rh, cxm((1.0 - ph) - pl, -(qh + ql)));
+            rh = cscal(rh, 2.0); rl = cscal(rl, 2.0);
             for (int k = 1; k <= n; k++) {
-                cx kn = cadd(km, cmul(cscal(zi2, mu + (double)k), km1));
+                double ck = mu + (double)k;
+                cx kn = cadd(km, cscal(cadd(cmul(rh, km1), cmul(rl, km1)), ck));
                 km = km1; km1 = kn;
                 if (!cfinite(km1)) return false;
             }
