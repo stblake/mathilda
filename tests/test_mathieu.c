@@ -758,6 +758,43 @@ static void test_mathieu_char_newton(void) {
                 "Table[MathieuCharacteristicA[2, SetPrecision[q, 30]], {q, -30., 30., 0.5}]]] < 1.*^-13");
 }
 
+/* The modified-Mathieu growth region far from the real axis (finding G5): the
+ * machine path continues by the equation (eval_ode) and, farther out, by the
+ * Hankel expansion of DLMF 28.23 (eval_hankel), with an extended exponent.
+ * Before, every point with |Im z| >~ 2 went to the ball kernel (5 - 17 ms;
+ * ComplexPlot3D[MathieuC[3, 1, z]] took 22 s). References: the ball kernel at
+ * 30 digits; tolerances well inside each point's condition number |z w|. */
+static void test_mathieu_growth_region(void) {
+    const char* hs[4] = { "MathieuC", "MathieuS", "MathieuCPrime", "MathieuSPrime" };
+    const char* zs[5] = { "3. + 5. I", "5. + 7. I", "1.5 - 4.5 I", "0.3 + 6. I", "10. + 10. I" };
+    const double tol[5] = { 1e-13, 1e-12, 1e-13, 1e-12, 1e-11 };
+    char buf[512];
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 5; j++) {
+            snprintf(buf, sizeof buf,
+                     "Module[{v = %s[3., 1., %s], r = %s[3, 1, SetPrecision[%s, 30]]},"
+                     " Precision[v] === MachinePrecision && Abs[v/r - 1] < %g]",
+                     hs[i], zs[j], hs[i], zs[j], tol[j]);
+            assert_true(buf);
+        }
+    /* a generic real exponent, a complex a, and se at a characteristic value
+     * (the odd expansion degenerates there: integrated all the way) */
+    assert_true("Abs[MathieuC[2.5, 2., 5. + 7. I]/MathieuC[5/2, 2, SetPrecision[5. + 7. I, 30]] - 1] < 1.*^-12");
+    assert_true("Abs[MathieuS[1. + 0.5 I, 2., 5. + 7. I]/MathieuS[1 + I/2, 2, SetPrecision[5. + 7. I, 30]] - 1] < 1.*^-12");
+    assert_true("Abs[MathieuS[MathieuCharacteristicB[3, 4.], 4., 3. + 5. I]/"
+                "MathieuS[SetPrecision[MathieuCharacteristicB[3, 4.], 30], 4, SetPrecision[3. + 5. I, 30]] - 1] < 1.*^-12");
+    /* beyond the double range: a machine-precision MPFR number, as Exp[1000.] */
+    assert_true("Abs[Log[Abs[MathieuC[3., 1., 10. + 10. I]]] - 11977.7] < 0.1");
+    /* and quick: 60 calls well under a second (each was ~15 ms) */
+    assert_true("First[AbsoluteTiming[Do[MathieuC[3., 1., 5. + 7. I + k 10.^-9], {k, 60}]]] < 0.5");
+    /* the buffer surfaces agree bit for bit (in range) */
+    assert_true("Module[{zs = Flatten[Table[x + y I, {x, -3., 3., 0.75}, {y, -6., 6., 0.8}]]},"
+                " MathieuC[3., 1., ToPackedArray[zs]] === Table[MathieuC[3., 1., z], {z, zs}]]");
+    assert_true("Module[{zs = Flatten[Table[x + y I, {x, -3., 3., 0.75}, {y, -6., 6., 0.8}]], cf},"
+                " cf = Compile[{{v, _Complex, 1}}, MathieuCPrime[3., 1., v]];"
+                " cf[zs] === Table[MathieuCPrime[3., 1., z], {z, zs}]]");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -791,6 +828,7 @@ int main() {
     TEST(test_mathieu_timeconstrained);
     TEST(test_mathieu_machine_phase_accuracy);
     TEST(test_mathieu_char_newton);
+    TEST(test_mathieu_growth_region);
 
     printf("All MathieuC / MathieuCPrime / MathieuS / MathieuSPrime tests passed.\n");
     return 0;

@@ -48,6 +48,7 @@
  */
 #include "mathieu.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -142,10 +143,28 @@ static Expr* mathieu_machine(Expr* res, int odd, int deriv, bool* declined) {
     *declined = false;
     if (!sf_machine_scalar_args(res, &ma) || ma.n != 3) return NULL;
     double rr, ri;
-    if (!sf_machine_mathieu_fn(odd, deriv, ma.re[0], ma.im[0], ma.re[1], ma.im[1],
-                               ma.re[2], ma.im[2], &rr, &ri)) {
+    long e2 = 0;
+    if (!sf_machine_mathieu_fn_x(odd, deriv, ma.re[0], ma.im[0], ma.re[1], ma.im[1],
+                                 ma.re[2], ma.im[2], &rr, &ri, &e2)) {
         *declined = true;
         return NULL;
+    }
+    if (e2 != 0) {
+        /* beyond the double range (the modified-Mathieu growth far from the
+         * real axis): a machine-precision MPFR number, as Exp[1000.] */
+#ifdef USE_MPFR
+        Expr* re = expr_new_mpfr_bits(DBL_MANT_DIG);
+        mpfr_set_d(re->data.mpfr, rr, MPFR_RNDN);
+        mpfr_mul_2si(re->data.mpfr, re->data.mpfr, e2, MPFR_RNDN);
+        if (!ma.any_complex && ri == 0.0) return re;
+        Expr* im = expr_new_mpfr_bits(DBL_MANT_DIG);
+        mpfr_set_d(im->data.mpfr, ri, MPFR_RNDN);
+        mpfr_mul_2si(im->data.mpfr, im->data.mpfr, e2, MPFR_RNDN);
+        return make_complex(re, im);
+#else
+        *declined = true;
+        return NULL;
+#endif
     }
     return machine_result(rr, ri, ma.any_complex);
 }

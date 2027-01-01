@@ -1354,15 +1354,334 @@ static bool eval_plan(const MathieuPlan* p, int odd, int deriv, mcx z, mcx* out)
     return true;
 }
 
-bool sf_machine_mathieu_fn(int odd, int deriv, double ar, double ai, double qr,
-                           double qi, double zr, double zi, double* rr, double* ri) {
+/* ------------------------------------------------------------------ */
+/* Far from the real axis: continuation by the equation                */
+/* ------------------------------------------------------------------ */
+/* The Fourier (Floquet) sum weights c_k by e^{2|k| |Im z|}: its terms peak near
+ * |k| ~ sqrt|q| e^{|Im z|}/2 at ~e^{2 sqrt|q| e^{|Im z|}/2 ...}, while the
+ * function itself grows only like e^{|Im(2 sqrt q cos z)|} (it behaves like
+ * J_nu(2 sqrt q cos z), DLMF 28.23). At 3 + 5 I (q = 1) the terms reach ~1e64
+ * for a value ~1e8, so eval_plan's cancellation guard (and its 1e-300 window)
+ * declines, and every such point went to the ball kernel: 5 - 17 ms a call,
+ * ComplexPlot3D[MathieuC[3, 1, z]] 22 s.
+ *
+ * Instead the value and slope are taken where the sum is clean, at
+ * z0 = Re z + i y0 with sqrt|q| e^{y0} ~ 6 (y0 <= 1.5; the real axis for a large
+ * q), and the equation y'' = (2 q cos 2z - a) y is integrated to z along the
+ * vertical segment by the high-order Taylor method of
+ * MathieuCharacteristicExponent (steps h w <= 1.5, w = sqrt(|a| + 2|q| cosh 2 Im z),
+ * as many terms as converge to 1e-18). ce, se are solutions that contain the
+ * growing branch (they are combinations of both Hankel-type solutions), so
+ * forward integration is stable: the relative error grows like the step count
+ * times the rounding, well inside the function's own conditioning there
+ * (|z| |d log ce/dz| ~ |z| w ulps). The pair (y, y') is kept as a mantissa and a
+ * binary exponent (xcx), so a value past the double range (1e455 at 5 + 7 I)
+ * comes back in the same time. Cost ~ (e^{|Im z|} - e^{y0}) sqrt|q|: 20 us at
+ * 3 + 5 I, 0.2 ms at 5 + 7 I. */
+
+typedef struct { mcx m; long e; } xcx;               /* m 2^e */
+
+static inline xcx xc(mcx m, long e) { xcx r; r.m = m; r.e = e; return r; }
+static inline xcx xc_norm(xcx x) {
+    double a = fmax(fabs(x.m.re), fabs(x.m.im));
+    if (!(a > 0.0) || !isfinite(a)) return x;
+    int ex;
+    frexp(a, &ex);
+    if (ex > 256 || ex < -256) {
+        x.m = mc(ldexp(x.m.re, -ex), ldexp(x.m.im, -ex));
+        x.e += ex;
+    }
+    return x;
+}
+static inline xcx xc_add(xcx a, xcx b) {
+    if (a.m.re == 0.0 && a.m.im == 0.0) return b;
+    if (b.m.re == 0.0 && b.m.im == 0.0) return a;
+    if (a.e < b.e) { xcx t = a; a = b; b = t; }
+    long d = b.e - a.e;                               /* <= 0 */
+    if (d < -2200) return a;
+    mcx s = mc_add(a.m, mc(ldexp(b.m.re, (int)d), ldexp(b.m.im, (int)d)));
+    return xc_norm(xc(s, a.e));
+}
+static inline xcx xc_scale(xcx a, mcx s) { return xc_norm(xc(mc_mul(a.m, s), a.e)); }
+/* e^{i P} for P = Ph + d (d a small residue), as m 2^e. */
+static xcx xc_expi(mcx Ph, mcx d) {
+    double L = -Ph.im;                                 /* log-magnitude */
+    double e2 = floor(L / 0.69314718055994530942);
+    double fr = L - e2 * 0.69314718055994530942;
+    double mag = exp(fr);
+    mcx v = mc(mag * cos(Ph.re), mag * sin(Ph.re));
+    v = mc_mul(v, mc(1.0 - d.im, d.re));              /* e^{i d} ~ 1 + i d */
+    return xc_norm(xc(v, (long)e2));
+}
+
+#define MATHIEU_ODE_MAXSTEPS 2000000
+#define MATHIEU_ODE_NT 64
+
+static bool eval_ode(const MathieuPlan* p, int odd, int deriv, mcx z, xcx* out) {
+    if (p->q0 || z.im == 0.0) return false;
+    double aq = mc_abs(p->q), aa = mc_abs(p->a);
+    double y0 = log(6.0 / sqrt(aq));
+    if (y0 > 1.5) y0 = 1.5;
+    if (y0 < 0.0) y0 = 0.0;
+    double sg = z.im > 0.0 ? 1.0 : -1.0;
+    if (!(fabs(z.im) > y0) || !(fabs(z.im) < 300.0)) return false;
+    mcx z0 = mc(z.re, sg * y0), Y, D;
+    if (!eval_plan(p, odd, 0, z0, &Y) || !eval_plan(p, odd, 1, z0, &D)) {
+        z0 = mc(z.re, 0.0);
+        if (!eval_plan(p, odd, 0, z0, &Y) || !eval_plan(p, odd, 1, z0, &D)) return false;
+    }
+    long E = 0;
+    double ytop = fabs(z.im), yc = fabs(z0.im);
+    mcx F[MATHIEU_ODE_NT], U[MATHIEU_ODE_NT + 2];
+    const double big = 0x1p300;
+    int steps = 0;
+    while (yc < ytop) {
+        if (++steps > MATHIEU_ODE_MAXSTEPS) return false;
+        /* the step: h w <= 1.5 with w at the step's far end */
+        double w0 = sqrt(aa + 2.0 * aq * cosh(2.0 * yc)) + 1.0;
+        double ye = fmin(ytop, yc + 1.5 / w0);
+        double w = sqrt(aa + 2.0 * aq * cosh(2.0 * ye)) + 1.0;
+        double hl = fmin(ytop - yc, 1.5 / w);
+        /* the step end as a double and the step as the EXACT difference
+         * (Sterbenz): the expansion points then sit exactly where the
+         * solution was advanced to; a rounded yc += hl drifted the path by an
+         * ulp per step, a phase error of (steps) ulp(y) w at the end */
+        double yn = (ytop - yc - hl < 1e-12 * ytop) ? ytop : yc + hl;
+        hl = yn - yc;
+        mcx zc = mc(z.re, sg * yc);
+        mcx h = mc(0.0, sg * hl);                                  /* complex step */
+        /* f(zc + t) = 2q cos 2(zc + t) - a: f_j = 2q 2^j/j! (cos, -sin, -cos, sin)(2zc) */
+        mcx c2 = mc(cos(2.0 * zc.re) * cosh(2.0 * zc.im), -sin(2.0 * zc.re) * sinh(2.0 * zc.im));
+        mcx s2 = mc(sin(2.0 * zc.re) * cosh(2.0 * zc.im), cos(2.0 * zc.re) * sinh(2.0 * zc.im));
+        mcx h2 = mc_mul(h, h);
+        mcx qc = mc_mul(p->q, c2), qs = mc_mul(p->q, s2);
+        double fscale = mc_abs(h2) * (aa + 2.0 * mc_abs(qc) + 2.0 * mc_abs(qs) + 1.0);
+        mcx hp = h2;                                               /* h^(j+2) */
+        double g = 2.0;                                            /* 2 * 2^j / j! */
+        int J = 0;
+        for (; J < MATHIEU_ODE_NT; J++) {
+            mcx base;
+            switch (J & 3) {
+                case 0: base = qc; break;
+                case 1: base = mc(-qs.re, -qs.im); break;
+                case 2: base = mc(-qc.re, -qc.im); break;
+                default: base = qs; break;
+            }
+            mcx fj = mc_scale(base, g);
+            if (J == 0) fj = mc_sub(fj, p->a);
+            F[J] = mc_mul(fj, hp);
+            /* two consecutive small terms: at a point on either axis every
+             * other f_j is exactly 0 (sin 2zc or cos 2zc real) */
+            if (J >= 3 && mc_abs(F[J]) < 1e-20 * fscale && mc_abs(F[J - 1]) < 1e-20 * fscale) {
+                J++;
+                break;
+            }
+            hp = mc_mul(hp, h);
+            g *= 2.0 / (double)(J + 1);
+        }
+        U[0] = Y; U[1] = mc_mul(D, h);
+        mcx S = mc_add(U[0], U[1]), Dh = U[1];
+        double mx = fmax(fabs(U[0].re) + fabs(U[0].im), fabs(U[1].re) + fabs(U[1].im));
+        bool conv = false;
+        for (int n = 0; n < MATHIEU_ODE_NT - 1; n++) {
+            mcx acc = mc(0.0, 0.0);
+            int jm = n < J - 1 ? n : J - 1;
+            for (int j = 0; j <= jm; j++) acc = mc_add(acc, mc_mul(F[j], U[n - j]));
+            U[n + 2] = mc_scale(acc, 1.0 / ((double)(n + 1) * (double)(n + 2)));
+            S = mc_add(S, U[n + 2]);
+            Dh = mc_add(Dh, mc_scale(U[n + 2], (double)(n + 2)));
+            double tt = fabs(U[n + 2].re) + fabs(U[n + 2].im);
+            double tp = fabs(U[n + 1].re) + fabs(U[n + 1].im);
+            if (tt > mx) mx = tt;
+            if (n >= 2 && (tt + tp) * (double)(n + 2) <= 1e-18 * mx) { conv = true; break; }
+        }
+        if (!conv) return false;
+        Y = S;
+        D = mc_div(Dh, h);
+        double m = fmax(fabs(Y.re) + fabs(Y.im), fabs(D.re) + fabs(D.im));
+        if (!(m < big)) {
+            if (!isfinite(m)) return false;
+            Y = mc_scale(Y, 0x1p-300); D = mc_scale(D, 0x1p-300);
+            E += 300;
+        } else if (m < 0x1p-300 && m > 0.0) {
+            Y = mc_scale(Y, 0x1p300); D = mc_scale(D, 0x1p300);
+            E -= 300;
+        }
+        yc = yn;
+    }
+    *out = xc(deriv ? D : Y, E);
+    return mc_finite(out->m);
+}
+
+/* Farther out: the cylinder-function expansion (DLMF 28.23) with Hankel
+ * asymptotics. Phi_j(z) = sum_k (-1)^k c_k H^(j)_{nu+2k}(X), X = 2 h cos z,
+ * h^2 = q, are two solutions of the equation, and with Hankel's expansion
+ *   H^(1,2)_mu(X) ~ sqrt(2/(pi X)) e^{+-i(X - mu pi/2 - pi/4)} sum_m (+-i)^m a_m(mu) X^-m,
+ *   a_m = a_{m-1} (4 mu^2 - (2m-1)^2) / (8m),
+ * the factors (-1)^k e^{-+i mu pi/2} collapse to e^{-+i nu pi/2}, so
+ *   Phi_1,2 = sqrt(2/(pi X)) e^{+-i (X - pi/4 - nu pi/2)} sum_k c_k S_1,2(mu_k).
+ * The requested function is alpha Phi_1 + beta Phi_2 on a vertical segment
+ * along which X keeps clear of the cut (-inf, 0]; alpha, beta come from its
+ * value and slope at z1 = Re z + i y1, the height where |X| is large enough for
+ * every term of the expansion to converge to rounding (|X| >= mu_max^2/8 + 20,
+ * mu_max over the coefficients above 1e-18), computed there by eval_ode; it is
+ * used beyond y1 + 1.5 (closer in, eval_ode alone is as cheap). The
+ * cost is then that of eval_ode to y1 (~5 - 50 us) plus a few dozen
+ * asymptotic terms, whatever |Im z| is: MathieuC[3, 1, 10. + 10. I] (~1e5201)
+ * no longer integrates ~15000 steps. Declines (the caller integrates all the
+ * way) when the segment crosses the cut, a series does not converge, or the
+ * 2x2 connection is ill-conditioned (an expansion that degenerates, as the odd
+ * one at a characteristic value). */
+static bool hankel_sums(const MathieuPlan* p, mcx X, mcx* S1, mcx* S2, mcx* D1, mcx* D2) {
+    mcx iX = mc_div(mc(1.0, 0.0), X);
+    mcx s1 = mc(0.0, 0.0), s2 = mc(0.0, 0.0), d1 = mc(0.0, 0.0), d2 = mc(0.0, 0.0);
+    double cmax = 0.0;
+    for (int i = p->rlo; i <= p->rhi; i++) cmax = fmax(cmax, mc_abs(p->c[i]));
+    for (int i = p->rlo; i <= p->rhi; i++) {
+        mcx ck = p->c[i];
+        double cabs = mc_abs(ck);
+        if (!(cabs > 1e-20 * cmax)) continue;
+        mcx mu = mc_add(p->nu, mc(2.0 * (double)(p->lo + i), 0.0));
+        mcx fm = mc_scale(mc_mul(mu, mu), 4.0);
+        mcx am = mc(1.0, 0.0);                     /* a_m X^-m */
+        mcx t1 = mc(1.0, 0.0), t2 = mc(1.0, 0.0), u1 = mc(0.0, 0.0), u2 = mc(0.0, 0.0);
+        mcx ip = mc(1.0, 0.0);                     /* i^m */
+        double tol = 1e-18 * cmax / cabs, prev = HUGE_VAL;
+        bool conv = false;
+        for (int m = 1; m <= 60; m++) {
+            double odd2 = (double)(2 * m - 1) * (double)(2 * m - 1);
+            am = mc_mul(am, mc_scale(mc_mul(mc_sub(fm, mc(odd2, 0.0)), iX), 1.0 / (8.0 * (double)m)));
+            ip = mc(-ip.im, ip.re);                /* i^m */
+            mcx tp = mc_mul(ip, am);               /* i^m a_m / X^m */
+            mcx tm = (m & 1) ? mc(-tp.re, -tp.im) : tp;   /* (-i)^m a_m / X^m */
+            t1 = mc_add(t1, tp); t2 = mc_add(t2, tm);
+            u1 = mc_add(u1, mc_scale(tp, (double)m)); u2 = mc_add(u2, mc_scale(tm, (double)m));
+            double a = mc_abs(am);
+            if (a <= tol) { conv = true; break; }
+            if (m > 4 && a > prev) break;              /* past the smallest term */
+            prev = a;
+        }
+        if (!conv) return false;
+        s1 = mc_add(s1, mc_mul(ck, t1)); s2 = mc_add(s2, mc_mul(ck, t2));
+        d1 = mc_add(d1, mc_mul(ck, u1)); d2 = mc_add(d2, mc_mul(ck, u2));
+    }
+    *S1 = s1; *S2 = s2; *D1 = d1; *D2 = d2;
+    return true;
+}
+
+/* Phi_1, Phi_2 and their z-derivatives at z, as (m, e) pairs sharing the
+ * exponent part of e^{+-iX}. */
+static bool hankel_phi(const MathieuPlan* p, mcx h, mcx z, xcx* P1, xcx* P2,
+                       xcx* Q1, xcx* Q2) {
+    mcx cz = mc(cos(z.re) * cosh(z.im), -sin(z.re) * sinh(z.im));
+    mcx sz = mc(sin(z.re) * cosh(z.im), cos(z.re) * sinh(z.im));
+    mcx X = mc_scale(mc_mul(h, cz), 2.0);
+    mcx dX = mc_scale(mc_mul(h, sz), -2.0);                      /* dX/dz */
+    mcx S1, S2, D1, D2;
+    if (!hankel_sums(p, X, &S1, &S2, &D1, &D2)) return false;
+    /* sqrt(2/(pi X)) e^{+-i (X - pi/4 - nu pi/2)} */
+    mcx pref = mc_sqrt(mc_div(mc(2.0 / M_PI, 0.0), X));
+    mcx th = mc_sub(X, mc_add(mc(M_PI / 4.0, 0.0), mc_scale(p->nu, M_PI / 2.0)));
+    xcx e1 = xc_expi(th, mc(0.0, 0.0)), e2 = xc_expi(mc(-th.re, -th.im), mc(0.0, 0.0));
+    mcx iX = mc_div(mc(1.0, 0.0), X);
+    /* d/dX: pref e^{+-i th} ( +-i S - (S/2 + D)/X ) */
+    mcx g1 = mc_sub(mc(-S1.im, S1.re), mc_mul(mc_add(mc_scale(S1, 0.5), D1), iX));
+    mcx g2 = mc_sub(mc(S2.im, -S2.re), mc_mul(mc_add(mc_scale(S2, 0.5), D2), iX));
+    *P1 = xc_norm(xc(mc_mul(e1.m, mc_mul(pref, S1)), e1.e));
+    *P2 = xc_norm(xc(mc_mul(e2.m, mc_mul(pref, S2)), e2.e));
+    *Q1 = xc_norm(xc(mc_mul(e1.m, mc_mul(pref, mc_mul(g1, dX))), e1.e));
+    *Q2 = xc_norm(xc(mc_mul(e2.m, mc_mul(pref, mc_mul(g2, dX))), e2.e));
+    return mc_finite(P1->m) && mc_finite(P2->m) && mc_finite(Q1->m) && mc_finite(Q2->m);
+}
+
+static bool eval_hankel(const MathieuPlan* p, int odd, int deriv, mcx z, xcx* out) {
+    if (p->q0 || p->coarse) return false;
+    /* at b_n (an antisymmetric vector) the expansion degenerates: the odd
+     * function needs the tan z form (mathieu_arb.c far_orders); integrate */
+    if (p->integer && p->parity < 0) return false;
+    /* the largest order that matters */
+    double cmax = 0.0, mumax = 0.0;
+    for (int i = p->rlo; i <= p->rhi; i++) cmax = fmax(cmax, mc_abs(p->c[i]));
+    for (int i = p->rlo; i <= p->rhi; i++)
+        if (mc_abs(p->c[i]) > 1e-18 * cmax)
+            mumax = fmax(mumax, mc_abs(mc_add(p->nu, mc(2.0 * (double)(p->lo + i), 0.0))));
+    mcx h = mc_sqrt(p->q);
+    double ah = mc_abs(h);
+    double Xmin = mumax * mumax / 8.0 + 20.0;
+    double y1 = asinh(Xmin / (2.0 * ah)) + 0.05;
+    double sg = z.im > 0.0 ? 1.0 : -1.0;
+    /* below y1 + 1.5 the integration from y0 costs about as much and is a
+     * few times more accurate (it carries no phase of X) */
+    if (!(fabs(z.im) > y1 + 1.5)) return false;
+    mcx z1 = mc(z.re, sg * y1);
+    /* X(y) along the segment must stay off the cut (-inf, 0]: Im X vanishes at
+     * most once, where tanh y = hi cos x / (hr sin x) */
+    {
+        double cx = cos(z.re), sx = sin(z.re);
+        double A = h.im * cx, B = -h.re * sx;           /* Im X / 2 = A cosh y + B sg sinh y */
+        for (int pass = 0; pass < 2; pass++) {
+            double yy = pass ? fabs(z.im) : y1;
+            double imX = A * cosh(yy) + B * sg * sinh(yy);
+            double reX = h.re * cx * cosh(yy) + h.im * sx * sg * sinh(yy);
+            if (reX < 0.0 && fabs(imX) <= 1e-3 * fabs(reX)) return false;
+        }
+        double ba = B * sg;
+        if (ba != 0.0) {
+            double t = -A / ba;                             /* tanh y = t */
+            if (fabs(t) < 1.0) {
+                double yc = atanh(t);
+                if (yc > y1 && yc < fabs(z.im)) {
+                    double reX = h.re * cx * cosh(yc) + h.im * sx * sg * sinh(yc);
+                    if (reX < 0.0) return false;
+                }
+            }
+        }
+    }
+    xcx Y1, D1;
+    if (!eval_ode(p, odd, 0, z1, &Y1) || !eval_ode(p, odd, 1, z1, &D1)) return false;
+    if (Y1.e != 0 || D1.e != 0) return false;
+    xcx P1, P2, Q1, Q2;
+    if (!hankel_phi(p, h, z1, &P1, &P2, &Q1, &Q2)) return false;
+    if (P1.e != 0 || P2.e != 0 || Q1.e != 0 || Q2.e != 0) {
+        /* bring to plain doubles (|X1| is moderate: the exponents are small) */
+        if (labs(P1.e) > 900 || labs(P2.e) > 900) return false;
+        P1.m = mc_scale(P1.m, ldexp(1.0, (int)P1.e)); Q1.m = mc_scale(Q1.m, ldexp(1.0, (int)Q1.e));
+        P2.m = mc_scale(P2.m, ldexp(1.0, (int)P2.e)); Q2.m = mc_scale(Q2.m, ldexp(1.0, (int)Q2.e));
+    }
+    /* alpha P1 + beta P2 = y, alpha Q1 + beta Q2 = y' */
+    mcx det = mc_sub(mc_mul(P1.m, Q2.m), mc_mul(P2.m, Q1.m));
+    double dn = mc_abs(mc_mul(P1.m, Q2.m)) + mc_abs(mc_mul(P2.m, Q1.m));
+    if (!(mc_abs(det) > 1e-6 * dn)) return false;
+    mcx al = mc_div(mc_sub(mc_mul(Y1.m, Q2.m), mc_mul(P2.m, D1.m)), det);
+    mcx be = mc_div(mc_sub(mc_mul(P1.m, D1.m), mc_mul(Y1.m, Q1.m)), det);
+    if (!hankel_phi(p, h, z, &P1, &P2, &Q1, &Q2)) return false;
+    xcx v = deriv ? xc_add(xc_scale(Q1, al), xc_scale(Q2, be))
+                  : xc_add(xc_scale(P1, al), xc_scale(P2, be));
+    if (!mc_finite(v.m)) return false;
+    *out = v;
+    return true;
+}
+
+/* eval_plan, then (a complex z where it declined) eval_ode. */
+static bool eval_plan_x(MathieuPlan* p, int odd, int deriv, mcx z, xcx* out) {
+    mcx v;
+    if (eval_plan(p, odd, deriv, z, &v)) { *out = xc(v, 0); return true; }
+    if (z.im == 0.0) return false;
+    if (eval_hankel(p, odd, deriv, z, out)) return true;
+    return eval_ode(p, odd, deriv, z, out);
+}
+
+bool sf_machine_mathieu_fn_x(int odd, int deriv, double ar, double ai, double qr,
+                             double qi, double zr, double zi, double* rr, double* ri,
+                             long* e2) {
     if (!isfinite(ar) || !isfinite(ai) || !isfinite(qr) || !isfinite(qi) ||
         !isfinite(zr) || !isfinite(zi)) return false;
     MathieuPlan* p = get_plan(ar, ai, qr, qi);
     if (!p || p->coarse) return false;
-    mcx v;
     odd = odd ? 1 : 0;
-    if (!eval_plan(p, odd, deriv ? 1 : 0, mc(zr, zi), &v)) return false;
+    xcx X;
+    if (!eval_plan_x(p, odd, deriv ? 1 : 0, mc(zr, zi), &X)) return false;
+    mcx v = X.m;
     if (p->realpq && zi != 0.0 && zr == 0.0 && !p->q0) {
         /* Imaginary axis: the equation is real along it too, so the even
          * functions (ce, se') are N times a real there and the odd ones
@@ -1384,8 +1703,26 @@ bool sf_machine_mathieu_fn(int odd, int deriv, double ar, double ai, double qr,
         else if (ik) v.re = 0.0;
         else v.im = 0.0;
     }
-    *rr = v.re; *ri = v.im;
+    /* fold the exponent in when the value is an ordinary double */
+    long e = X.e;
+    if (e != 0) {
+        double a = fmax(fabs(v.re), fabs(v.im));
+        int ex;
+        frexp(a, &ex);
+        if (a == 0.0 || ((long)ex + e < 1000 && (long)ex + e > -1000)) {
+            v = mc(ldexp(v.re, (int)e), ldexp(v.im, (int)e));
+            e = 0;
+        }
+    }
+    *rr = v.re; *ri = v.im; *e2 = e;
     return true;
+}
+
+bool sf_machine_mathieu_fn(int odd, int deriv, double ar, double ai, double qr,
+                           double qi, double zr, double zi, double* rr, double* ri) {
+    long e;
+    if (!sf_machine_mathieu_fn_x(odd, deriv, ar, ai, qr, qi, zr, zi, rr, ri, &e)) return false;
+    return e == 0;      /* beyond the double range: the caller's extended path */
 }
 
 bool sf_machine_mathieu(int deriv, double ar, double ai, double qr, double qi,

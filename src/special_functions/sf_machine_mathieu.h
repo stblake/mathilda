@@ -56,6 +56,16 @@ bool sf_machine_mathieu(int deriv, double ar, double ai, double qr, double qi,
 bool sf_machine_mathieu_fn(int odd, int deriv, double ar, double ai, double qr,
                            double qi, double zr, double zi, double* rr, double* ri);
 
+/* The same, with a binary exponent: the value is (*rr + i *ri) 2^(*e2), *e2 = 0
+ * whenever it is an ordinary double (|value| within ~2^+-1000). Far from the
+ * real axis the modified-Mathieu growth takes the value past the double range
+ * (MathieuC[3, 1, 5. + 7. I] ~ 1e455); the scalar builtin then returns a
+ * machine-precision MPFR number, as Exp[1000.] does. sf_machine_mathieu_fn
+ * declines (false) where *e2 would be nonzero. */
+bool sf_machine_mathieu_fn_x(int odd, int deriv, double ar, double ai, double qr,
+                             double qi, double zr, double zi, double* rr, double* ri,
+                             long* e2);
+
 /* The plan data the arbitrary-precision kernel needs as a starting point:
  * the exponent nu (machine estimate), whether it was snapped to an integer
  * (characteristic value) and then its parity (+1: a = a_n, symmetric vector;
