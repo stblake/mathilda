@@ -40,6 +40,8 @@
 #include <flint/acb_dirichlet.h>
 #include "special_functions/mathieu_arb.h"   /* mathieu_acb */
 #include "special_functions/mathieu_exponent.h"  /* mathieu_exponent_acb */
+#include "core.h"        /* tc_deadline_passed, tc_note_deadline (Mathieu kernels) */
+#include "funcprog.h"    /* abort_protect_push / pop (Mathieu kernels) */
 #include "special_functions/weierstrass.h"   /* sf_wp_normalize */
 #include "flint_compat.h"   /* mth_arb_mid_d, mth_arb_mid */
 #include "special_functions/appell.h"        /* appell_acb */
@@ -3438,15 +3440,30 @@ static void nb_mathieu_s(acb_t r, const acb_t a, const acb_t q, const acb_t z, s
 static void nb_mathieu_sp(acb_t r, const acb_t a, const acb_t q, const acb_t z, slong prec) {
     mathieu_acb(r, a, q, z, 1, 1, prec);
 }
+/* The Mathieu kernels never call the evaluator, so the whole ladder runs
+ * abort-protected: TimeConstrained's asynchronous backstop would otherwise
+ * unwind through their FLINT frames at the next allocation and leak every ball
+ * they hold (about 12 MB per timeout at 3000 digits). The kernels poll
+ * tc_deadline_passed themselves and return an indeterminate ball, which ends
+ * the ladder; the timeout is then recorded here and taken by the evaluator. */
+static Expr* nb_mathieu_protected(const Expr* const* args, int n, nb_fn2 f2, nb_fn3 f3) {
+    abort_protect_push();
+    Expr* r = n == 2 ? nb_eval2(args[0], args[1], f2) : nb_eval3(args[0], args[1], args[2], f3);
+    abort_protect_pop();
+    if (tc_deadline_passed()) tc_note_deadline();
+    return r;
+}
 Expr* flint_num_mathieu(const Expr* a, const Expr* q, const Expr* z, int odd, int deriv) {
     nb_fn3 f = odd ? (deriv ? nb_mathieu_sp : nb_mathieu_s)
                    : (deriv ? nb_mathieu_cp : nb_mathieu_c);
-    return nb_eval3(a, q, z, f);
+    const Expr* args[3] = { a, q, z };
+    return nb_mathieu_protected(args, 3, NULL, f);
 }
 /* MathieuCharacteristicExponent[a, q]: the kernel reports the difference of
  * two working precisions as its radius, which is what this ladder climbs on. */
 Expr* flint_num_mathieu_exponent(const Expr* a, const Expr* q) {
-    return nb_eval2(a, q, mathieu_exponent_acb);
+    const Expr* args[2] = { a, q };
+    return nb_mathieu_protected(args, 2, mathieu_exponent_acb, NULL);
 }
 
 static void nb_struve_h(acb_t r, const acb_t nu, const acb_t z, slong prec) {

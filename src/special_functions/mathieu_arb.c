@@ -50,7 +50,7 @@
 
 #include "mathieu_arb.h"
 #include "sf_machine_mathieu.h"
-#include "core.h"            /* tc_async_defer_push / pop, tc_check_deadline */
+#include "core.h"            /* tc_async_defer_push / pop, tc_deadline_passed */
 #include "term/term_progress.h"   /* worker count for the REPL spinner */
 
 #include <math.h>
@@ -78,9 +78,10 @@
  * threads under the discipline of src/numbertheory/factorinteger/fi_par.c:
  * workers start with every signal blocked, the region is bracketed by
  * tc_async_defer_push/pop, and the calling thread only waits in pthread_join, so
- * a TimeConstrained timeout is taken at its next safe point after both workers
- * finish (the guarded GMP/FLINT allocators only jump on the main thread). A
- * worker that cannot be created runs inline after the joins. */
+ * the guarded GMP/FLINT allocators never jump from a worker. The kernel runs
+ * abort-protected (flint_num_mathieu) and polls tc_deadline_passed between its
+ * phases; a jump from here (tc_check_deadline) would skip mathieu_acb's frees.
+ * A worker that cannot be created runs inline after the joins. */
 #define MATHIEU_PAR_BITS 4096
 
 #ifdef MATHILDA_THREADS
@@ -114,7 +115,6 @@ static void mathieu_par2(void (*fn)(void*), void* a0, void* a1, int par) {
         mth_progress_workers_add(-2);
         for (int i = 0; i < 2; i++) if (!started[i]) fn(job[i].arg);
         tc_async_defer_pop();
-        tc_check_deadline();               /* a timeout due now unwinds here */
         return;
     }
 #else
@@ -595,6 +595,7 @@ static int refine_nu(acb_t nu, const acb_t a, const acb_t q, slong m,
         acb_ptr e = _acb_vec_init(n), de = _acb_vec_init(n);
         int lvl_ok = 0;
         for (int it = 0; it < 40; it++) {
+            if (tc_deadline_passed()) break;       /* a timeout: decline */
             MillerCtx M;
             mctx_init(&M, am, qm, nu, pw + 16);
             /* g' itself cancels by 2^-loss: carry it with that much more */
@@ -1065,6 +1066,7 @@ void mathieu_acb(acb_t res, const acb_t a, const acb_t q, const acb_t z,
         mctx_clear(&M);
         acb_clear(am); acb_clear(qm);
     }
+    if (tc_deadline_passed()) { acb_indeterminate(res); goto done; }
     /* S = sum c_k^2: arb's fused dot product (one rounding, the operands' own
      * mantissa lengths), much cheaper than n squarings at the profile. */
     acb_dot(S, NULL, 0, c, 1, c, 1, n, wp);

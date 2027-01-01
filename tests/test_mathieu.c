@@ -705,6 +705,23 @@ static void test_mathieu_char_q_zero_reference(void) {
     assert_eval_eq("Head[Quiet[MathieuCharacteristicB[0, 0.3]]]", "MathieuCharacteristicB", 0);
 }
 
+/* TimeConstrained at arbitrary precision (2027-01 review, finding G1): the arb
+ * / MPFR kernels run abort-protected and poll the deadline, so a timeout is
+ * taken promptly and cooperatively. Before, the asynchronous backstop unwound
+ * through the kernels' FLINT frames and leaked ~12 MB per timeout (seen with
+ * leaks --atExit; the Expr ledger cannot see it). Here: the timeout is
+ * honoured within a bounded overrun and later calls still evaluate. */
+static void test_mathieu_timeconstrained(void) {
+    assert_eval_eq("TimeConstrained[MathieuC[2 + 1/7, 1, 0.5`3000], 0.01]", "$Aborted", 0);
+    assert_eval_eq("TimeConstrained[MathieuCharacteristicExponent[2 + 1/7`2000, 1], 0.01]",
+                   "$Aborted", 0);
+    assert_eval_eq("TimeConstrained[MathieuCharacteristicA[2, 5`5000 + 1], 0.005]", "$Aborted", 0);
+    assert_true("First[AbsoluteTiming[TimeConstrained[MathieuS[1 + I, 1001, 0.5`500], 0.01]]] < 2");
+    assert_true("First[AbsoluteTiming[TimeConstrained[MathieuC[2 + 1/7, 1, 0.5`3000], 0.01]]] < 2");
+    assert_true("Abs[N[MathieuC[2 + 1/7, 1, 1/2], 30] - 1.11334953413678100054577657509`30] < 10^-28");
+    assert_true("Abs[MathieuCharacteristicA[2, 5`30] - 7.44910973952917781248101626596`30] < 10^-27");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -735,6 +752,7 @@ int main() {
     TEST(test_mathieus_derivative);
     TEST(test_mathieus_argcount_attributes);
     TEST(test_mathieu_char_q_zero_reference);
+    TEST(test_mathieu_timeconstrained);
 
     printf("All MathieuC / MathieuCPrime / MathieuS / MathieuSPrime tests passed.\n");
     return 0;

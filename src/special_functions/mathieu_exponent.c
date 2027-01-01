@@ -86,6 +86,7 @@
 #include "attr.h"
 #include "eval.h"
 #include "expr.h"
+#include "core.h"                /* tc_deadline_passed */
 #include "flint_num_bridge.h"    /* flint_num_mathieu_exponent */
 #include "mathieu_char.h"        /* sf_mathieu_char_count_below, sf_mathieu_char_r */
 #include "numeric.h"             /* numeric_min_inexact_bits, arg_is_inexact */
@@ -419,6 +420,9 @@ static bool me_monodromy_acb(acb_t P1, acb_t P2, const acb_t a, const acb_t q,
         bool conv = false;
         int small = 0;
         for (int n = 0; n + 2 < nmax + 2 && n < nmax - 1; n++) {
+            /* a TimeConstrained timeout: decline (the ladder runs
+             * abort-protected, flint_num_mathieu_exponent) */
+            if (tc_deadline_passed()) break;
             acb_zero(x1); acb_zero(x2);
             for (int j = 0; j <= n; j++) {
                 acb_addmul(x1, &F[j], &U1[n - j], wp);

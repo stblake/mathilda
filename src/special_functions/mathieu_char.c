@@ -60,7 +60,9 @@
 #include <stdlib.h>
 
 #include "attr.h"
+#include "core.h"        /* tc_deadline_passed, tc_note_deadline */
 #include "expr.h"
+#include "funcprog.h"    /* abort_protect_push / pop */
 #include "message.h"
 #include "numeric.h"
 #include "sym_names.h"
@@ -425,13 +427,16 @@ static Expr* mc_char_mpfr(int odd, bool r_int, int64_t rint, const mpfr_t r,
     mpfr_set_d(x, seed, MPFR_RNDN);
     bool ok = true;
     double step = 1.0;
+    bool timed_out = false;
     for (mpfr_prec_t p = 96;; p *= 2) {
         if (p > wp) p = wp;
+        if ((timed_out = tc_deadline_passed())) break;
         ok = mc_newton_m(d, e2, n, x, p, &step);
         if (!ok || p == wp) break;
     }
-    for (int it = 0; ok && it < 6 && !(step < ldexp(1.0, -(int)bits - 4)); it++)
+    for (int it = 0; ok && !timed_out && it < 6 && !(step < ldexp(1.0, -(int)bits - 4)); it++)
         ok = mc_newton_m(d, e2, n, x, wp, &step);
+    if (timed_out) ok = false;
 
     /* Certificate: exactly j eigenvalues below x - delta, at least j + 1
      * below x + delta, delta = 2^-(bits + 2) max(|x|, 1). */
@@ -447,7 +452,7 @@ static Expr* mc_char_mpfr(int odd, bool r_int, int64_t rint, const mpfr_t r,
         mpfr_add(xa, x, delta, MPFR_RNDN);
         if (ok) ok = mc_count_m(d, e2, n, xa, t, u, pivmin) >= j + 1;
     }
-    if (!ok) {
+    if (!ok && !timed_out) {
         /* Bisection from the Gershgorin bracket. */
         mpfr_t lo, hi;
         mpfr_inits2(wp, lo, hi, (mpfr_ptr)0);
@@ -460,6 +465,7 @@ static Expr* mc_char_mpfr(int odd, bool r_int, int64_t rint, const mpfr_t r,
         mpfr_set_d(lo, glo - 1.0, MPFR_RNDD);
         mpfr_set_d(hi, ghi + 1.0, MPFR_RNDU);
         for (long it = 0; it < (long)wp + 80; it++) {
+            if ((timed_out = tc_deadline_passed())) break;
             mpfr_add(xa, lo, hi, MPFR_RNDN);
             mpfr_div_2ui(xa, xa, 1, MPFR_RNDN);
             if (mpfr_equal_p(xa, lo) || mpfr_equal_p(xa, hi)) break;
@@ -471,7 +477,7 @@ static Expr* mc_char_mpfr(int odd, bool r_int, int64_t rint, const mpfr_t r,
         mpfr_clears(lo, hi, (mpfr_ptr)0);
     }
     Expr* out = NULL;
-    if (mpfr_number_p(x)) {
+    if (!timed_out && mpfr_number_p(x)) {
         mpfr_t o;
         mpfr_init2(o, (mpfr_prec_t)bits);
         mpfr_set(o, x, MPFR_RNDN);
@@ -595,7 +601,12 @@ static Expr* mc_builtin(Expr* res, int odd) {
         mpfr_t rz;
         mpfr_init2(rz, 64);
         mth_mpfr_set_i64(rz, rint, MPFR_RNDN);
+        /* evaluator-free: abort-protected (a TimeConstrained backstop jump
+         * would leak the MPFR matrix), polling the deadline itself */
+        abort_protect_push();
         out = mc_char_mpfr(odd, r_int, rint, r_int ? rz : rn->data.mpfr, qn->data.mpfr, bits);
+        abort_protect_pop();
+        if (tc_deadline_passed()) tc_note_deadline();
         mpfr_clear(rz);
     }
     if (qn) expr_free(qn);
