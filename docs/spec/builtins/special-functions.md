@@ -5304,14 +5304,22 @@ ordinary function.
   2F1 term near its singular point is read through Pfaff's transformation with
   `1 − x` taken from `z` exactly. Since 2027-01 the double sum is accepted only
   while the terms cancel by at most **1 bit** (it used to be 6 bits, which left
-  up to 239 ulp: `MeijerG[{{1/2},{}},{{0,1/3},{}},2.94]`). Past that the same series is **re-summed in double-double** from a
+  up to 239 ulp: `MeijerG[{{1/2},{}},{{0,1/3},{}},2.94]`). Where `long double`
+  has a 64-bit mantissa in hardware (x86), a real-parameter non-log sum whose
+  term series are short (`|w| ≤ 16` for `p < q`, `≤ 1/2` for `p = q`) is first
+  summed **in extended precision**: each term's pFq by its term ratio (the
+  ratios tabulated per plan, so a point pays two multiplications a term), the
+  coefficients from `tgammal`, the parameters and powers from the exact inputs;
+  11 more bits, so it is accepted up to 9 bits of cancellation (~0.5 µs a
+  point). Past that the same series is **re-summed in double-double** from a
   residue table — one member per Slater term, whose row 0 is `C_h` from a
   double-double Gamma (Taylor polynomials of `1/Γ` on `[1, 2)` and the
   recurrence; the arb table cost ~0.15 ms a term), rows added on demand — with
   the common factor `w^β₀` in double and only the relative powers in
   double-double; complex parameters or a regularized term take the arb table;
   only where double-double cannot absorb the cancellation (past 45 bits) does
-  the point go to arb.
+  the point go to arb. Other targets skip the extended-precision step, with the
+  same accuracy and the double-double cost.
   arb. Three shapes have a cancellation-free closed form on the shared kernels,
   real parameters only — `G^{2,n}_{2,2}` (the 2F1 connection about the singular
   point: `n = 0, 2` in `1 − w`, `n = 1` in `−1/w`), `G^{2,1}_{1,2}` → U,
@@ -5321,15 +5329,18 @@ ordinary function.
   it carries the parameters exactly, while a shape's combined parameters are
   rounded and `G` can amplify that ~100×. The four parameter groups are sorted before the
   plan, so every surface adds the terms in one order. Errors on the review's
-  grid (mpmath, 60 digits, same double inputs): ≤ 4.7 ulp except single-term
-  Bessel (`G^{1,0}_{0,2}`, the 0F1 kernel: 7.9 ulp) — down from 121 ulp; the
-  benchmark shape `G^{2,1}_{1,2}(x | 1/2; 0, 1/3)` on `(0, 30]` ≤ 3.3 ulp (was
-  239). A real `w = e^(ikπ)|w|` at which every term's power `w^(b_h)` is real
-  (`k b_h ∈ ℤ`: integer powers on the negative axis) is summed on the real lane
-  and answers a Real (`MeijerG[{{},{}},{{0},{}},-12.]` = `E^12.`, which carried
-  −2.4×10⁻¹⁰ I). Cost: 0.3 µs a point where the terms do not cancel, ~2-3 µs
-  where they are re-summed, plus the re-sum table's few µs the first time a
-  parameter set needs it.
+  grid (mpmath, 60 digits, same double inputs): max 5.2 ulp (a single-term
+  Bessel point past the extended range, the 0F1 kernel), median 0.30 — down
+  from 121 / 1.15; the benchmark shape `G^{2,1}_{1,2}(x | 1/2; 0, 1/3)` on
+  `(0, 30]` ≤ 1.8 ulp (was 239). A real `w = e^(ikπ)|w|` at which every term's
+  power `w^(b_h)` is real (`k b_h ∈ ℤ`: integer powers on the negative axis) is
+  summed on the real lane and answers a Real (`MeijerG[{{},{}},{{0},{}},-12.]` =
+  `E^12.`, which carried −2.4×10⁻¹⁰ I). Cost per point, one core, against
+  v0.7713 (same machine, same run): the benchmark real vector on `(0, 3]`
+  0.90 µs (1.04), the complex one 1.05 µs (1.67), `G^{3,0}_{0,3}` 3.3 µs (56);
+  a first call with new parameters where the terms cancel
+  (`Table[MeijerG[{{a},{}},{{0,1/3},{}},2.],{a,0,1,0.001}]`) 4.9 µs (22.2), one
+  where they do not 3.4 µs (2.4).
   The **log case** (two of `b1…bm` an integer apart, where the `π/sin` factors
   have cancelling poles) has its own machine kernel (v0.446): the residue series
   of the Mellin–Barnes integrand, `G = Σ_k w^(β+k) Σ_j c[k][j] (log w)^j` per
@@ -5383,8 +5394,9 @@ ordinary function.
   with the plan built once (`nd_parallel_for_grain`, 256 elements a chunk),
   bit-for-bit equal to the scalar path. The scalar builtin and the buffer path
   take their plan from an 8-entry LRU cache of the evaluator thread (the shared
-  memo is append-only), so a parameter set's lazily built re-sum rows are
-  built once, not per call. The evaluator-free paths (the machine
+  memo is append-only), so a parameter set's lazily built tables (the
+  extended-precision term ratios, the re-sum rows) are built once, not per
+  call. The evaluator-free paths (the machine
   kernel, its arb fallback, the MPFR engine) run abort-protected, polling the
   TimeConstrained deadline every 64 machine elements and before every arb call,
   so a timeout is taken between points and unwinds nothing: 12 timeouts leaked

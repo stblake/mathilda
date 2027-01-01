@@ -25,6 +25,13 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+/* Long double with a 64-bit mantissa in hardware (x87): the extended-precision
+ * Slater sum (see eval_series_ld). */
+#if defined(LDBL_MANT_DIG) && LDBL_MANT_DIG == 64 && !defined(MG_NO_LD)
+#define MG_HAVE_LD 1
+static void build_ld(SfMgSeries* S);
+#endif
+
 /* The plan memo's lock, which also guards the lazily built parts of a plan
  * (the re-sum table, its rows). */
 #ifdef MATHILDA_THREADS
@@ -896,6 +903,8 @@ void sf_mg_plan_free(SfMgPlan* P) {
     log_tab_free(P->ds.lt); P->ds.lt = NULL;
     log_tab_free(P->zs.slt); P->zs.slt = NULL; P->zs.slt_state = 0;
     log_tab_free(P->ds.slt); P->ds.slt = NULL; P->ds.slt_state = 0;
+    free(P->zs.ldr); P->zs.ldr = NULL; P->zs.ldr_n = 0;
+    free(P->ds.ldr); P->ds.ldr = NULL; P->ds.ldr_n = 0;
 }
 
 /* Record S's own G parameters (lo: the low parts of a dual's 1 - x, or NULL). */
@@ -936,6 +945,9 @@ bool sf_mg_plan(const double* ar, const double* ai, size_t n, size_t p,
             P->zs.valid = false;
         series_params(&P->zs, P->ar, P->ai, NULL, n, p, P->br, P->bi, NULL, m, q);
         build_shape(&P->zs);
+#ifdef MG_HAVE_LD
+        build_ld(&P->zs);
+#endif
         if (P->zs.valid && P->zs.log_case) {
             MgParams A = { P->ar, P->ai, NULL, NULL }, B = { P->br, P->bi, NULL, NULL };
             P->zs.lt = build_log_table(&A, n, p, &B, m, q);
@@ -953,6 +965,9 @@ bool sf_mg_plan(const double* ar, const double* ai, size_t n, size_t p,
         if (!build_series(&P->ds, Ar, Ai, m, q, Br, Bi, n, p)) P->ds.valid = false;
         series_params(&P->ds, Ar, Ai, Arl, m, q, Br, Bi, Brl, n, p);
         build_shape(&P->ds);
+#ifdef MG_HAVE_LD
+        build_ld(&P->ds);
+#endif
         if (P->ds.valid && P->ds.log_case) {
             MgParams A = { Ar, Ai, Arl, NULL }, B = { Br, Bi, Brl, NULL };
             P->ds.lt = build_log_table(&A, m, q, &B, n, p);
@@ -1800,6 +1815,182 @@ static const SfMgLogTab* series_slt(const SfMgSeries* S);
 static bool eval_expansion_sum(const SfMgPlan* P, const SfMgSeries* S, const MgPt* X,
                                bool real_lane, double* rr, double* ri, bool* is_c);
 
+/* ---- the extended-precision Slater sum (x87 long double) ------------------
+
+ * Where long double carries a 64-bit mantissa (x86: LDBL_MANT_DIG == 64, in
+ * hardware), a Slater sum whose terms cancel by a few bits is summed in it
+ * directly -- the pFq series of each term by its term ratio, the coefficients
+ * from tgammal, the parameters and the powers from the exact inputs -- for
+ * ~0.5 us a point, where double-double costs ~3 us: 11 more bits than double,
+ * so up to MG_LD_BITS of measured cancellation still leaves about an ulp. Other
+ * targets (no extended type, or a slow software quad) skip it: the double sum
+ * and the double-double re-sum then take those points, with the same accuracy. */
+#ifdef MG_HAVE_LD
+#define MG_LD_BITS 9.0
+#define MG_LD_TOL 1.3552527156068805e-20L     /* 2^-66: the series' truncation */
+#define MG_LD_KMAX 200
+
+/* C_h in long double and the eligibility of S (real parameters, non-log, no
+ * regularization shift). */
+static void build_ld(SfMgSeries* S) {
+    S->ld_ok = series_dd_ok(S);
+}
+
+/* C_h in long double (from tgammal), with the first ratio rows; false when a
+ * coefficient overflows (the point then takes the double sum). Under the
+ * plan lock. */
+static bool ld_coefs(SfMgSeries* S) {
+    size_t n = S->gn, p = S->gp, m = S->gm, q = S->gq;
+    for (size_t h = 0; h < m; h++) {
+        long double bh = (long double)S->Br[h] + S->Brl[h], C = 1.0L;
+        bool zero = false;
+        for (size_t j = 0; j < q && !zero; j++) {
+            if (j == h) continue;
+            long double bj = (long double)S->Br[j] + S->Brl[j];
+            if (j < m) C *= tgammal(bj - bh);
+            else {
+                long double x = 1.0L + bh - bj;
+                if (x <= 0.0L && x == nearbyintl(x)) zero = true; else C /= tgammal(x);
+            }
+        }
+        for (size_t j = 0; j < p && !zero; j++) {
+            long double aj = (long double)S->Ar[j] + S->Arl[j];
+            if (j < n) C *= tgammal(1.0L + bh - aj);
+            else {
+                long double x = aj - bh;
+                if (x <= 0.0L && x == nearbyintl(x)) zero = true; else C /= tgammal(x);
+            }
+        }
+        if (zero) C = 0.0L;
+        if (!(fabsl(C) < 1.0e4000L)) return false;
+        S->ldc[h] = C;
+    }
+    return true;
+}
+
+/* The term ratios r_k = prod (u + k) / ((k + 1) prod (l + k)) of each
+ * term's pFq are point-independent: they are tabulated on first need, in
+ * steps, so a point pays two multiplications a term instead of a division
+ * chain (the x87 division is the loop's latency). Rows [0, ldr_n) are final;
+ * ldr_n is read and written under the plan lock; the rows are published with
+ * the count. */
+#define MG_LD_RSTEP 12
+static size_t ld_ratios(const SfMgSeries* Sc, size_t want) {
+    SfMgSeries* S = (SfMgSeries*)Sc;          /* the lazily filled cache */
+    MG_LOCK();
+    size_t have = S->ldr_n;
+    if (want > MG_LD_KMAX) want = MG_LD_KMAX;
+    if (have < want && !S->ldr_done) {
+        if (!S->ldr) {
+            S->ldr = malloc(sizeof(long double) * (S->gm ? S->gm : 1) * MG_LD_KMAX);
+            if (!S->ldr || !ld_coefs(S)) {
+                free(S->ldr); S->ldr = NULL; S->ldr_done = true;   /* never again */
+                MG_UNLOCK(); return 0;
+            }
+        }
+        size_t p = S->gp, q = S->gq, m = S->gm;
+        for (size_t k = have; k < want; k++) {
+            for (size_t h = 0; h < m; h++) {
+                long double bh = (long double)S->Br[h] + S->Brl[h];
+                long double num = 1.0L, den = (long double)(k + 1);
+                for (size_t i = 0; i < p; i++)
+                    num *= 1.0L + bh - ((long double)S->Ar[i] + S->Arl[i]) + (long double)k;
+                for (size_t j = 0; j < q; j++) {
+                    if (j == h) continue;
+                    den *= 1.0L + bh - ((long double)S->Br[j] + S->Brl[j]) + (long double)k;
+                }
+                S->ldr[k * m + h] = num / den;
+            }
+        }
+        S->ldr_n = have = want;
+    }
+    MG_UNLOCK();
+    return have;
+}
+
+/* Is the point within the range where the term series are short? */
+static bool ld_range(const SfMgSeries* S, const MgPt* X) {
+    if (!S->ld_ok) return false;
+    double ax = exp(X->lr);                       /* |x| = |v| */
+    if (S->pu < S->ql + 1) return ax <= 16.0;     /* entire: ~4|x| + 40 terms */
+    return ax <= 0.5;                             /* p == q: geometric */
+}
+
+/* The Slater sum of S at X in long double. lane as in eval_series. *lost: the
+ * cancellation between all the terms of all the series (mass / |sum|). */
+static bool eval_series_ld(const SfMgSeries* S, const MgPt* X, int lane,
+                           double* rr, double* ri, double* lost) {
+    size_t m = S->gm;
+    long double zr = X->zr, zi = X->zi;
+    long double vr, vi, lr = 0.0L, li = 0.0L;     /* v, and log v (lane 0 only) */
+    if (zi == 0.0L) zi = 0.0L;
+    if (X->r == 1.0) {
+        if (X->sl > 0.0) { vr = zr; vi = zi; }
+        else { long double d = zr * zr + zi * zi; vr = zr / d; vi = -zi / d; }
+        if (lane == 0) {
+            lr = X->sl * logl(hypotl(zr, zi)); li = X->sl * atan2l(zi, zr);
+        }
+    } else {
+        lr = X->sl * logl(hypotl(zr, zi)) / X->r; li = X->sl * atan2l(zi, zr) / X->r;
+        long double a = expl(lr);
+        if (X->k != MG_NOSNAP) { vr = (X->k & 1) ? -a : a; vi = 0.0L; }
+        else { vr = a * cosl(li); vi = a * sinl(li); }
+    }
+    bool xreal = (lane != 0) || vi == 0.0L;
+    long double xr = S->sgn * vr, xi = xreal ? 0.0L : S->sgn * vi;
+    long double sr = 0.0L, si = 0.0L, mass = 0.0L;
+    size_t nr = ld_ratios(S, MG_LD_RSTEP);
+    if (nr == 0) return false;
+    for (size_t h = 0; h < m; h++) {
+        long double C = S->ldc[h];
+        if (C == 0.0L) continue;
+        long double bh = (long double)S->Br[h] + S->Brl[h];
+        /* pFq(u; l; x) by its tabulated term ratio */
+        long double tr = 1.0L, ti = 0.0L, fr = 1.0L, fi = 0.0L, fm = 1.0L;
+        int small = 0;
+        bool conv = false;
+        for (size_t k = 0; k < MG_LD_KMAX; k++) {
+            if (k == nr) { nr = ld_ratios(S, nr + MG_LD_RSTEP); if (k == nr) break; }
+            long double rt = S->ldr[k * m + h];
+            if (xreal) tr *= rt * xr;
+            else {
+                long double ar = rt * (tr * xr - ti * xi), ai = rt * (tr * xi + ti * xr);
+                tr = ar; ti = ai;
+            }
+            fr += tr; fi += ti;
+            long double a = fabsl(tr) + fabsl(ti);
+            fm += a;
+            if (rt == 0.0L) { conv = true; break; }          /* a polynomial */
+            if (a <= MG_LD_TOL * fm) { if (++small >= 3) { conv = true; break; } }
+            else small = 0;
+        }
+        if (!conv) return false;
+        /* C v^{b_h} */
+        long double pr, pi;
+        if (lane == 1) { pr = powl(vr, bh); pi = 0.0L; }
+        else if (lane == 2) {
+            pr = powl(fabsl(vr), bh);
+            long double e = (long double)X->k * bh;
+            if (fmodl(e, 2.0L) != 0.0L) pr = -pr;
+            pi = 0.0L;
+        } else {
+            long double mg = expl(bh * lr), ph = bh * li;
+            pr = mg * cosl(ph); pi = mg * sinl(ph);
+        }
+        long double cr = C * pr, ci = C * pi;
+        sr += cr * fr - ci * fi;
+        si += cr * fi + ci * fr;
+        mass += (fabsl(cr) + fabsl(ci)) * fm;
+    }
+    double sa = (double)(fabsl(sr) + fabsl(si));
+    if (!(mass > 0.0L)) { *rr = 0.0; *ri = 0.0; *lost = 0.0; return true; }
+    if (sa == 0.0) return false;
+    *lost = log2((double)mass / sa);
+    *rr = (double)sr; *ri = (double)si;
+    return isfinite(*rr) && isfinite(*ri);
+}
+#endif
+
 /* One expansion S at X. */
 static bool eval_expansion(const SfMgPlan* P, const SfMgSeries* S, const MgPt* X,
                            double* rr, double* ri, bool* is_c) {
@@ -1852,7 +2043,22 @@ static bool eval_expansion_sum(const SfMgPlan* P, const SfMgSeries* S, const MgP
     bool neg_lane = !real_lane && P->real_params && S->real && !S->log_case &&
                     X->k != MG_NOSNAP && X->vi == 0.0 && powers_real(S, X->k);
     int lane = real_lane ? 1 : (neg_lane ? 2 : 0);
-    bool ok = eval_series(S, X, lane, rr, ri, &lost);
+    bool ok;
+#ifdef MG_HAVE_LD
+    /* the extended-precision sum first where its series are short: it cancels
+     * by at most MG_LD_BITS here, or hands the double-double re-sum a value to
+     * truncate against */
+    if (ld_range(S, X) && eval_series_ld(S, X, lane, rr, ri, &lost)) {
+        if (lost <= MG_LD_BITS) {
+            *is_c = (lane == 0) && !neg_lane;
+            if (!*is_c) *ri = 0.0;
+            return true;
+        }
+        ok = true;
+        goto resum;
+    }
+#endif
+    ok = eval_series(S, X, lane, rr, ri, &lost);
     if (!ok && lane == 2) { lane = 0; ok = eval_series(S, X, 0, rr, ri, &lost); }
     if (ok && lost <= MG_LAST_LOST_BITS) {
         *is_c = (lane == 0);
@@ -1861,6 +2067,9 @@ static bool eval_expansion_sum(const SfMgPlan* P, const SfMgSeries* S, const MgP
         return true;
     }
     /* cancellation past the double budget: the same series in double-double */
+#ifdef MG_HAVE_LD
+resum:
+#endif
     if (table_short) return false;
     const SfMgLogTab* t = series_slt(S);
     if (!t) return false;
@@ -2034,6 +2243,8 @@ static const SfMgPlan* memo_add(const double* key, size_t len, SfMgPlan* P) {
             P->zs.lt = NULL; P->ds.lt = NULL;        /* ownership moved */
             P->zs.slt = NULL; P->ds.slt = NULL;
             P->zs.slt_state = 0; P->ds.slt_state = 0;
+            P->zs.ldr = NULL; P->ds.ldr = NULL;
+            P->zs.ldr_n = 0; P->ds.ldr_n = 0;
             g_memo[g_memo_n].len = len;
             memcpy(g_memo[g_memo_n].key, key, len * sizeof(double));
             g_memo[g_memo_n].plan = c;
@@ -2229,6 +2440,7 @@ const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t 
     scratch->ok = false;
     scratch->zs.lt = scratch->ds.lt = NULL;
     scratch->zs.slt = scratch->ds.slt = NULL;
+    scratch->zs.ldr = scratch->ds.ldr = NULL;
     double ar[SF_MG_MAXP], ai[SF_MG_MAXP], br[SF_MG_MAXP], bi[SF_MG_MAXP];
     double key[MG_KEY_MAX];
     size_t len;
@@ -2248,10 +2460,10 @@ const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t 
 }
 
 /* The evaluator's own plan cache: MG_LRU_SLOTS owned plans, least recently
- * used evicted. The tables a plan builds on first need (the re-sum rows; an
- * arb table for complex parameters, ~0.15 ms a term) must not be rebuilt per
- * call by a scalar loop over z or repeated buffer calls with one parameter
- * set -- and the
+ * used evicted. The tables a plan builds on first need (the extended-precision
+ * term ratios, the re-sum rows; an arb table for complex parameters, ~0.15 ms
+ * a term) must not be rebuilt per call by a scalar loop over z or repeated
+ * buffer calls with one parameter set -- and the
  * shared memo is append-only (its plans are read lock-free by the threaded
  * loops), so it cannot take an unbounded stream of parameter sets. Only the
  * evaluator thread calls this; a returned plan stays valid until its next

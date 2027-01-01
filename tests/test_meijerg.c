@@ -745,6 +745,18 @@ void test_mg_accuracy() {
                 "MeijerG[{{1., 1/3}, {}}, {{1/2}, {}}, Developer`ToPackedArray[xs]]]");
 }
 
+/* The accuracy above must not cost the speed: a loop over parameters (each
+ * call a new plan, the terms cancelling at z = 2) built its re-sum table
+ * through arb, ~0.6 ms a call; a double-double Gamma and (on x87) the
+ * extended-precision sum bring it to ~5 us. Generous bound: 1001 calls in 0.3 s. */
+void test_mg_fresh_parameters_speed() {
+    assert_true("First[AbsoluteTiming[Table[MeijerG[{{a},{}},{{0,1/3},{}}, 2.], "
+                "{a, 0.0005, 0.9995, 0.001}];]] < 0.3");
+    /* and those values within a few ulp (mpmath, 40 digits) */
+    check_close("MeijerG[{{0.2505},{}},{{0,1/3},{}}, 2.]", 0.53463572398624946677, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{0.6005},{}},{{0,1/3},{}}, 2.]", 1.8940644951277300013, 0.0, MG_FEW_ULP);
+}
+
 /* Finding 5: real values on the negative axis carried a spurious imaginary
  * part (MeijerG[{{},{}},{{0},{}},-12.] = 162754.79 - 2.4e-10 I). */
 void test_mg_negative_axis_real() {
@@ -812,6 +824,7 @@ int main() {
     TEST(test_mg_log_case_unit);
     TEST(test_mg_accuracy);
     TEST(test_mg_negative_axis_real);
+    TEST(test_mg_fresh_parameters_speed);
     TEST(test_mg_timeout);
     TEST(test_mg_attributes);
 

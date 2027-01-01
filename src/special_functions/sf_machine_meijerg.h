@@ -84,7 +84,11 @@
  *
  * Accuracy. The double Slater sum is accepted only while its terms cancel by at
  * most SF_MG_FAST_LOST_BITS (each term carries a few ulp of its own, which the
- * cancellation multiplies). Past that, the same series is re-summed in double-double from a residue
+ * cancellation multiplies). Where long double has a 64-bit mantissa in
+ * hardware (x87), a real-parameter non-log sum whose term series are short is
+ * first summed in it (eval_series_ld: 11 more bits, term ratios tabulated per
+ * plan, coefficients from tgammal), accepted up to 9 bits of cancellation.
+ * Past that, the same series is re-summed in double-double from a residue
  * table: for a real non-log series the table's first row is each C_h from a
  * double-double Gamma (a Taylor polynomial of 1/Gamma on [1, 2) and the
  * recurrence; no arb) and its rows are added on demand; otherwise (complex
@@ -194,6 +198,14 @@ typedef struct {
      * lock; freed with the plan. */
     SfMgLogTab* slt;
     int    slt_state;
+    /* The extended-precision sum (x87 targets): eligible, and C_h in it. */
+    bool   ld_ok;
+    long double ldc[SF_MG_MAXP];
+    /* its term ratios, tabulated on first need: ldr[k * gm + h],
+     * k < ldr_n (under the plan lock); freed with the plan */
+    long double* ldr;
+    size_t ldr_n;
+    bool   ldr_done;
 } SfMgSeries;
 
 enum { SF_MG_SHAPE_NONE = 0, SF_MG_SHAPE_U, SF_MG_SHAPE_K,
