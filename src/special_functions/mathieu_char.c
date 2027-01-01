@@ -127,11 +127,11 @@ static int64_t mc_count_d(const double* d, const double* e2, int64_t n, double x
 
 /* Fill the class matrix (diagonal d, squared off-diagonal e2) in doubles.
  * Returns the order, or -1. For MC_NONINT `nu` is |r| mod 2. */
-static int64_t mc_build_d(int cls, double nu, double q, int64_t K, double** dp, double** ep) {
-    int64_t n = cls == MC_NONINT ? 2 * K + 2 : K + 1;
-    double* d = (double*)malloc((size_t)n * sizeof(double));
-    double* e2 = (double*)malloc((size_t)n * sizeof(double));
-    if (!d || !e2) { free(d); free(e2); return -1; }
+static int64_t mc_order(int cls, int64_t K) { return cls == MC_NONINT ? 2 * K + 2 : K + 1; }
+
+/* Fill d, e2 (each of length mc_order(cls, K)). */
+static void mc_fill_d(int cls, double nu, double q, int64_t K, double* d, double* e2) {
+    int64_t n = mc_order(cls, K);
     for (int64_t i = 0; i < n; i++) {
         double v;
         switch (cls) {
@@ -146,6 +146,14 @@ static int64_t mc_build_d(int cls, double nu, double q, int64_t K, double** dp, 
     if (cls == MC_A_EVEN && n > 1) e2[0] = 2.0 * q * q;
     if (cls == MC_A_ODD) d[0] += q;
     if (cls == MC_B_ODD) d[0] -= q;
+}
+
+static int64_t mc_build_d(int cls, double nu, double q, int64_t K, double** dp, double** ep) {
+    int64_t n = mc_order(cls, K);
+    double* d = (double*)malloc((size_t)n * sizeof(double));
+    double* e2 = (double*)malloc((size_t)n * sizeof(double));
+    if (!d || !e2) { free(d); free(e2); return -1; }
+    mc_fill_d(cls, nu, q, K, d, e2);
     *dp = d; *ep = e2;
     return n;
 }
@@ -169,6 +177,72 @@ static double mc_bisect_d(const double* d, const double* e2, int64_t n, int64_t 
         if (mc_count_d(d, e2, n, mid, pivmin) <= idx) lo = mid; else hi = mid;
     }
     return 0.5 * (lo + hi);
+}
+
+/* The idx-th smallest eigenvalue, fast: bisection on the Sturm count only
+ * until the bracket ISOLATES it (exactly idx eigenvalues below lo, idx + 1
+ * below hi), then Newton on det(T - x) -- its logarithmic derivative is the
+ * sum of p_i'/p_i over the LDL^T pivots, as in mc_newton_m -- safeguarded by
+ * the bracket: an iterate that leaves it is replaced by a bisection step.
+ * Within one class the eigenvalues are simple and O(1) or more apart (the
+ * nearly equal pairs a_r ~ b_{r+1} lie in DIFFERENT classes), so the isolated
+ * root is the only one in the bracket, and a few bisections plus 3-5 Newton
+ * steps replace ~64 bisections: the MathieuCharacteristicA/B machine path was
+ * 9x scipy's mathieu_a. No convergence in 16 steps finishes by bisection
+ * (mc_bisect_d's answer). */
+static double mc_eig_d(const double* d, const double* e2, int64_t n, int64_t idx) {
+    double emax = 0.0, lo = HUGE_VAL, hi = -HUGE_VAL;
+    for (int64_t i = 0; i < n; i++) {
+        double r = 0.0;
+        if (i > 0) r += sqrt(e2[i - 1]);
+        if (i + 1 < n) r += sqrt(e2[i]);
+        if (d[i] - r < lo) lo = d[i] - r;
+        if (d[i] + r > hi) hi = d[i] + r;
+        if (i + 1 < n && e2[i] > emax) emax = e2[i];
+    }
+    double pivmin = DBL_MIN * (emax > 1.0 ? emax : 1.0);
+    lo -= 1.0; hi += 1.0;
+    int64_t cl = 0, ch = n;                   /* Sturm counts at lo, hi */
+    for (int it = 0; it < 200 && !(cl == idx && ch == idx + 1); it++) {
+        double mid = 0.5 * (lo + hi);
+        if (mid <= lo || mid >= hi) return 0.5 * (lo + hi);
+        int64_t c = mc_count_d(d, e2, n, mid, pivmin);
+        if (c <= idx) { lo = mid; cl = c; } else { hi = mid; ch = c; }
+    }
+    double x = 0.5 * (lo + hi), prev = HUGE_VAL;
+    for (int it = 0; it < 16; it++) {
+        double p = d[0] - x, dp = -1.0, s = 0.0;
+        int ok = 1;
+        for (int64_t i = 0;; ) {
+            if (p == 0.0) { ok = 0; break; }
+            double t = dp / p;
+            s += t;
+            if (++i >= n) break;
+            double u = e2[i - 1] / p;
+            dp = u * t - 1.0;
+            p = d[i] - x - u;
+        }
+        double xn = (ok && s != 0.0 && isfinite(s)) ? x - 1.0 / s : NAN;
+        if (!(xn > lo && xn < hi)) {
+            /* outside the isolating bracket: a bisection step instead */
+            double mid = 0.5 * (lo + hi);
+            if (mid <= lo || mid >= hi) return mid;
+            if (mc_count_d(d, e2, n, mid, pivmin) <= idx) lo = mid; else hi = mid;
+            x = 0.5 * (lo + hi);
+            prev = HUGE_VAL;
+            continue;
+        }
+        double step = fabs(xn - x);
+        /* converged: the step is at the rounding of x, or no longer shrinks
+         * quadratically (the rounding floor of the pivots: a small eigenvalue,
+         * a_0(q) ~ -q^2/2, is then as accurate as the recurrence allows) */
+        if (step <= 4.0 * DBL_EPSILON * fabs(xn) ||
+            (step >= 0.25 * prev && step <= 1e-10 * (hi - lo)))
+            return xn;
+        prev = step;
+        x = xn;
+    }
+    return mc_bisect_d(d, e2, n, idx);
 }
 
 /* Shared classification of (odd, r) for both precisions: the class, the
@@ -198,14 +272,18 @@ bool sf_mathieu_char_r(int odd, double r, double q, double* out) {
     int64_t K = mc_size(fabs(r), fabs(q), 53);
     if (K < 0) return false;
     if (cls != MC_NONINT && K < idx + 2) K = idx + 2;
-    double *d, *e2;
-    int64_t n = mc_build_d(cls, nu, q, K, &d, &e2);
-    if (n < 0) return false;
+    /* small orders on the stack: this is the per-element kernel of the
+     * packed / NDArray map and Compile[] */
+    double ds[256], es[256];
+    double *d = ds, *e2 = es;
+    int64_t n = mc_order(cls, K);
+    if (n <= 256) mc_fill_d(cls, nu, q, K, d, e2);
+    else if (mc_build_d(cls, nu, q, K, &d, &e2) < 0) return false;
     /* For MC_NONINT the rank idx = 2m + [nu > 1] counts the diagonal entries
      * (nu + 2k)^2 < r^2, k in [-(m + 1), m - 1] -- all inside the truncation
      * [-K - 1, K], since K > m + 1 -- so it is the rank in the matrix too. */
-    double v = mc_bisect_d(d, e2, n, idx);
-    free(d); free(e2);
+    double v = mc_eig_d(d, e2, n, idx);
+    if (d != ds) { free(d); free(e2); }
     if (!isfinite(v)) return false;
     *out = v;
     return true;

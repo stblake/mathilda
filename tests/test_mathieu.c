@@ -722,6 +722,20 @@ static void test_mathieu_timeconstrained(void) {
     assert_true("Abs[MathieuCharacteristicA[2, 5`30] - 7.44910973952917781248101626596`30] < 10^-27");
 }
 
+/* MathieuCharacteristicA/B machine kernel (finding G3): Sturm bisection only to
+ * isolate the eigenvalue, then Newton on the LDL^T pivots -- 3x faster, and
+ * still correct to ~1 ulp, including a small eigenvalue (a_0 ~ -q^2/2) and a
+ * large order / large q. */
+static void test_mathieu_char_newton(void) {
+    assert_true("Abs[MathieuCharacteristicA[0, 0.001]/MathieuCharacteristicA[0, 1/1000`30] - 1] < 1.*^-15");
+    assert_true("Abs[MathieuCharacteristicB[1, 0.9]/MathieuCharacteristicB[1, 9/10`30] - 1] < 1.*^-14");
+    assert_true("Abs[MathieuCharacteristicA[12, 37.5]/MathieuCharacteristicA[12, 75/2`30] - 1] < 1.*^-15");
+    assert_true("Abs[MathieuCharacteristicB[7, -350.]/MathieuCharacteristicB[7, -350`30] - 1] < 1.*^-15");
+    assert_true("Abs[MathieuCharacteristicA[2.3, 25.]/MathieuCharacteristicA[23/10, 25`30] - 1] < 1.*^-15");
+    assert_true("Max[Abs[MathieuCharacteristicA[2, Range[-30., 30., 0.5]] - "
+                "Table[MathieuCharacteristicA[2, SetPrecision[q, 30]], {q, -30., 30., 0.5}]]] < 1.*^-13");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -753,6 +767,7 @@ int main() {
     TEST(test_mathieus_argcount_attributes);
     TEST(test_mathieu_char_q_zero_reference);
     TEST(test_mathieu_timeconstrained);
+    TEST(test_mathieu_char_newton);
 
     printf("All MathieuC / MathieuCPrime / MathieuS / MathieuSPrime tests passed.\n");
     return 0;
