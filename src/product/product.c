@@ -321,6 +321,7 @@ static Expr* expand_list(Expr* f, Expr* var, const IterSpec* sp) {
     size_t n = (size_t)iter_list_length(sp);
     Expr** terms = malloc(sizeof(Expr*) * (n ? n : 1));
     size_t count = 0;
+    Expr* unwind = NULL;        /* an in-flight Throw / Abort ends the loop */
 
     IterShadow saved = iter_spec_shadow(var);
     int ptok = mth_progress_push(SYM_Product, (long)n);
@@ -330,10 +331,18 @@ static Expr* expand_list(Expr* f, Expr* var, const IterSpec* sp) {
         Expr* xv = iter_list_element(sp, (int64_t)i, &own);
         iter_bind(var, xv);
         ll_elem_done(xv, own);
-        terms[count++] = evaluate(f);
+        Expr* t = evaluate(f);
+        if (eval_is_inflight_unwind(t)) { unwind = t; break; }
+        if (AUTOCOMPILE_STOP_DUE()) { expr_free(t); unwind = autocompile_stop_result(); break; }
+        terms[count++] = t;
     }
     mth_progress_pop(ptok);
     iter_spec_restore(var, saved);
+    if (unwind) {
+        for (size_t i = 0; i < count; i++) expr_free(terms[i]);
+        free(terms);
+        return unwind;
+    }
 
     return fold_times(terms, count);
 }
@@ -369,6 +378,7 @@ static Expr* expand_range_first(Expr* f, Expr* var, Expr* imin, Expr* imax, Expr
     double val = min_val;
     Expr* curr_e = expr_copy(imin);
     bool overflow = false;
+    Expr* unwind = NULL;
 
     int ptok = mth_progress_push(SYM_Product, mth_progress_range_count(min_val, max_val, di_val));
     bool by_count = is_real && iter_real_by_count(min_val, max_val, di_val);   /* iter.h */
@@ -388,8 +398,16 @@ static Expr* expand_range_first(Expr* f, Expr* var, Expr* imin, Expr* imax, Expr
         } else {
             Expr* i_val = is_real ? expr_new_real(val) : expr_copy(curr_e);
             iter_bind(var, i_val);
-            terms[count++] = evaluate(f);
+            Expr* t = evaluate(f);
             expr_free(i_val);
+            /* An in-flight Throw / Abort (a timeout is one) ends the loop at
+             * once.  Before, every remaining term was still evaluated, and a
+             * timed-out loop ran on until TimeConstrained's backstop unwound
+             * it, leaking every term collected. */
+            if (eval_is_inflight_unwind(t)) { unwind = t; break; }
+            /* a memoised term reaches no evaluator poll */
+            if (AUTOCOMPILE_STOP_DUE()) { expr_free(t); unwind = autocompile_stop_result(); break; }
+            terms[count++] = t;
         }
 
         /* advance curr_e and val */
@@ -409,10 +427,10 @@ static Expr* expand_range_first(Expr* f, Expr* var, Expr* imin, Expr* imax, Expr
     iter_spec_restore(var, saved);
     if (first) expr_free(first);   /* empty range: the probe is not a factor */
 
-    if (overflow) {
+    if (overflow || unwind) {
         for (size_t i = 0; i < count; i++) expr_free(terms[i]);
         free(terms);
-        return NULL;
+        return unwind;
     }
     return fold_times(terms, count);
 }
@@ -528,8 +546,9 @@ static Expr* product_try_compiled_mpfr(Expr* f, const IterSpec* s, long bits,
     mpfr_inits2(p, ar, ai, tr, ti, x, y, (mpfr_ptr)0);
     mpfr_set_ui(ar, 1, MPFR_RNDN);
     mpfr_set_zero(ai, 1);
-    bool ok = true;
+    bool ok = true, stopped = false;
     for (int64_t k = lo; step > 0 ? k <= hi : k >= hi; k += step) {
+        if (AUTOCOMPILE_STOP_DUE()) { ok = false; stopped = true; break; }
         Expr* kv = expr_new_integer(k);
         Expr* v = autocompiled_eval_mpfr(ac, (const Expr* const*)&kv);
         expr_free(kv);
@@ -563,6 +582,7 @@ static Expr* product_try_compiled_mpfr(Expr* f, const IterSpec* s, long bits,
         mpfr_clears(r, i, (mpfr_ptr)0);
     }
     mpfr_clears(ar, ai, tr, ti, x, y, (mpfr_ptr)0);
+    if (stopped) return autocompile_stop_result();
     return out;
 }
 #endif
@@ -633,6 +653,9 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
         Expr* whole = expr_new_function(expr_new_symbol(SYM_Product), whole_args, 2);
         cvm_fpflags_clear();
         Expr* total = autocompile_eval_closed(whole);
+        /* the compiled loop stopped at a timeout / trip / interrupt (its
+         * back-edge poll): end with the abort, not the enumeration */
+        if (!total && autocompile_stop_requested()) { expr_free(whole); return autocompile_stop_result(); }
         expr_free(whole);
         /* Any underflow in the compiled product: the interpreter answers (S6). */
         if (total && cvm_fpflags_raised()) { expr_free(total); return NULL; }
@@ -647,7 +670,9 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
     int64_t count = 0;
     bool ok = iter_real_by_count(min_val, max_val, di_val);   /* by count: iter.h */
     size_t rn = ok ? iter_real_count(min_val, max_val, di_val) : 0;
+    bool stopped = false;
     for (size_t rk = 0; ok && rk < rn; rk++) {
+        if (AUTOCOMPILE_STOP_DUE()) { ok = false; stopped = true; break; }
         val = iter_real_at(min_val, max_val, di_val, rk);
         if (count >= PRODUCT_MAX_COMPILED_TERMS) { ok = false; break; }
         double _Complex y;
@@ -656,6 +681,9 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
         count++;
     }
     autocompiled_free(ac);
+    /* a timeout / trip / interrupt ends the sum with the abort: the
+     * interpreter's enumeration is not started on the same work */
+    if (stopped) return autocompile_stop_result();
     if (!ok) return NULL;
     /* Any underflow -- of a factor or of the running product -- costs the
      * product its relative accuracy (Product[1.*^-100, {i, 5}] was 0.): the

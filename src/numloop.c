@@ -873,6 +873,12 @@ static Expr* nl_map_compiled(const Expr* f, const Expr* expr) {
     if (!ac) { expr_free(x); return NULL; }
     const double* src = (const double*)expr->data.ndarray.data;
     Expr* out = NULL;
+    /* A timeout / MemoryConstrained trip / interrupt ends the map with the
+     * abort (AUTOCOMPILE_STOP_DUE), never NULL: NULL hands the whole map to
+     * the interpreter.  Without the poll TimeConstrained's backstop unwound
+     * this loop and leaked the result buffer and the program (80 MB a
+     * timeout on a 10^7 vector). */
+    bool stopped = false;
     cvm_fpflags_clear();
     if (autocompiled_result_is_real(ac)) {
         int64_t d1 = (int64_t)n;
@@ -880,16 +886,21 @@ static Expr* nl_map_compiled(const Expr* f, const Expr* expr) {
         Expr* packed = ndbuild_open_like(expr, 1, &d1, NDT_FLOAT64, &vb);
         double* buf = (double*)vb;
         bool ok = packed != NULL;
-        for (size_t i = 0; ok && i < n; i++)
+        for (size_t i = 0; ok && i < n; i++) {
+            if (AUTOCOMPILE_STOP_DUE()) { ok = false; stopped = true; break; }
             ok = autocompiled_eval_real(ac, &src[i], &buf[i]) && !cvm_subnormal(buf[i]);
+        }
         if (ok && !cvm_fpflags_raised()) out = packed;
         else if (packed) expr_free(packed);
     } else {
         Expr** el = malloc(n * sizeof(Expr*));
         size_t k = 0;
         bool ok = el != NULL;
-        for (; ok && k < n; k++) { el[k] = autocompiled_eval_boxed(ac, &src[k]); ok = el[k] != NULL; }
-        if (!ok && k) k--;                        /* el[k] was NULL */
+        for (; ok && k < n; k++) {
+            if (AUTOCOMPILE_STOP_DUE()) { ok = false; stopped = true; break; }
+            el[k] = autocompiled_eval_boxed(ac, &src[k]); ok = el[k] != NULL;
+        }
+        if (!ok && !stopped && k) k--;            /* el[k] was NULL */
         if (ok && !cvm_fpflags_raised()) {
             /* the interpreter's Map over a packed list repacks what it built
              * (Map[Floor[#] &, v] is a packed Integer array), so this must too */
@@ -901,7 +912,7 @@ static Expr* nl_map_compiled(const Expr* f, const Expr* expr) {
     }
     autocompiled_free(ac);
     expr_free(x);
-    return out;
+    return stopped ? autocompile_stop_result() : out;
 }
 
 static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {

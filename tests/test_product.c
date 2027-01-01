@@ -115,6 +115,13 @@ int main(void) {
     core_init();
 
     /* ---- Stage 0: finite explicit expansion ---- */
+    /* An in-flight Throw / Abort ends the enumeration at once: the terms
+     * after it are never evaluated (before, every remaining term ran -- and a
+     * TimeConstrained timeout's Abort[] let the loop run on until the
+     * backstop unwound it, leaking every term). */
+    check("Reap[Catch[Product[If[k == 3, Throw[-k], Sow[k]; k], {k, 6}]]]", "{-3, {{1, 2}}}");
+    check("Reap[CheckAbort[Product[If[k == 3, Abort[], Sow[k]; k], {k, 6}], ab]]", "{ab, {{1, 2}}}");
+    check("Reap[Catch[Product[If[k == 3, Throw[-k], Sow[k]; k], {k, {1, 2, 3, 4, 5}}]]]", "{-3, {{1, 2}}}");
     check("Product[k, {k, 1, 5}]", "120");
     check("Product[i^2, {i, 1, 6}]", "518400");
     check("Product[2, {k, 1, 3}]", "8");

@@ -186,6 +186,39 @@ long  autocompile_closed_stmt_runs(void);
 
 void autocompiled_free(AutoCompiled* ac);
 
+/* Stopping a loop that runs a compiled program once per element.
+ *
+ * Each autocompiled_eval_* call is a separate VM run with no back edge, so the
+ * VM's own poll never fires, and the loop around it (Table's fill, Map over a
+ * packed buffer) reaches no evaluator step either.  A TimeConstrained deadline,
+ * a MemoryConstrained trip or a Ctrl-C would then be ignored until the
+ * asynchronous backstop unwinds the whole builtin by siglongjmp, 50 ms of CPU
+ * later -- leaking its packed result buffer, the compiled program and every
+ * element built so far (Table[BesselJ[0.3 + 0.1 k, 1.5 + k], {k, 10^7}] lost
+ * 80 MB per timeout).  Such a loop asks AUTOCOMPILE_STOP_DUE() once per
+ * element, and when it answers true frees everything it holds and returns
+ * autocompile_stop_result() -- never NULL, which would start the interpreter
+ * on the same work, and never another route.
+ *
+ * The poll is a countdown: one decrement per element, and a real poll
+ * (autocompile_poll) only when it reaches zero.  The stride adapts to the
+ * element cost so a poll falls about every millisecond: up to 256 elements of
+ * a cheap body (k^2: a clock read per ~2 us of work), down to every element
+ * of one that costs a millisecond (a large-order Bessel function).  A fixed
+ * stride of 256 let 256 such elements run 50 ms past the deadline, and the
+ * backstop fired anyway.  Main thread only. */
+extern unsigned g_autocompile_poll_countdown;
+#define AUTOCOMPILE_STOP_DUE() (--g_autocompile_poll_countdown == 0u && autocompile_poll())
+/* The countdown's slow half: re-arm it for the measured element cost, then
+ * answer autocompile_stop_requested(). */
+bool  autocompile_poll(void);
+/* tc_deadline_passed(): a timeout, a MemoryConstrained trip or an interrupt is
+ * pending. */
+bool  autocompile_stop_requested(void);
+/* Record the timeout (so the TIME frame is tripped, without the backstop jump)
+ * and return the in-flight Abort[] sentinel for the builtin to hand back. */
+Expr* autocompile_stop_result(void);
+
 /* Diagnostic counters since startup, for tests and the coverage audit: bodies
  * whose arbitrary-precision (autocompile_new_prec / _prec_z) compilation bailed
  * to the interpreter, and autocompiled_eval_mpfr calls that declined a point

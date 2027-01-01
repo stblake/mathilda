@@ -19,6 +19,7 @@
 #include "../attr.h"         /* ATTR_HOLD*: a head that holds its arguments */
 #include "../eval.h"         /* evaluate: writing back a loop's globals */
 #include "../core.h"         /* tc_deadline_passed / tc_note_deadline: an interrupted loop */
+#include "../mtime.h"        /* mth_mono_seconds: the stop poll's stride */
 #include "compile_underflow.h"  /* cvm_fpflags_*: the user-visible flag policy */
 
 #define AC_MAX_VARS 16       /* boxed fallback path caps here; real path is unbounded */
@@ -818,6 +819,38 @@ static bool ac_int_value(const Expr* e, long long* out) {
  * the interpreter, stopped at the same point, would have left them part-way. */
 static Expr* ac_interrupted(void) {
     if (!tc_deadline_passed()) return NULL;
+    return autocompile_stop_result();
+}
+
+bool autocompile_stop_requested(void) { return tc_deadline_passed(); }
+
+/* AUTOCOMPILE_STOP_DUE's countdown (see autocompile.h).  Target: a poll every
+ * AC_POLL_TARGET_S; the stride never exceeds AC_POLL_MAX_STRIDE, so a loop
+ * entered with a stale long stride still polls within 256 elements. */
+#define AC_POLL_TARGET_S   1e-3
+#define AC_POLL_MAX_STRIDE 256u
+unsigned g_autocompile_poll_countdown = 1u;
+static unsigned g_ac_poll_stride = 1u;
+static double   g_ac_poll_last = 0.0;
+
+bool autocompile_poll(void) {
+    double now = mth_mono_seconds();
+    double dt = now - g_ac_poll_last;
+    g_ac_poll_last = now;
+    /* Scale the stride by target / measured: halve or better when the last
+     * stride took too long, at most double when it was quick.  A gap from an
+     * earlier, unrelated loop only shrinks the stride, which then regrows by
+     * doubling -- eight polls to 256. */
+    double s = (dt > 0.0) ? (double)g_ac_poll_stride * (AC_POLL_TARGET_S / dt)
+                          : 2.0 * (double)g_ac_poll_stride;
+    if (s > 2.0 * (double)g_ac_poll_stride) s = 2.0 * (double)g_ac_poll_stride;
+    if (s > (double)AC_POLL_MAX_STRIDE) s = (double)AC_POLL_MAX_STRIDE;
+    g_ac_poll_stride = s < 1.0 ? 1u : (unsigned)s;
+    g_autocompile_poll_countdown = g_ac_poll_stride;
+    return tc_deadline_passed();
+}
+
+Expr* autocompile_stop_result(void) {
     tc_note_deadline();
     Expr* ab = expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
     Expr* r = evaluate(ab);

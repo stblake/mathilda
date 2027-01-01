@@ -11171,6 +11171,13 @@ Out[1]= {1 + x^4, 2 x^3, 2}
 
 ## Sum
 
+**Stopping** (2027-01-02). A term that evaluates to an in-flight `Throw` or
+`Abort[]` ends the enumeration at once (`Reap[Catch[Sum[If[k == 3, Throw[-k],
+Sow[k]; k], {k, 6}]]]` is `{-3, {{1, 2}}}`; every later term used to run), and the
+enumeration and the compiled machine loop poll for a `TimeConstrained` deadline:
+a timed-out `Sum[BesselJ[0.3 + 0.1 k, 1.5 + k], {k, 10^7}]` leaked its collected
+terms (12 MB per timeout). `Product` shares both.
+
 **Adversarial review (2026-12-29).** Each item was a wrong value, hang or leak; truths were derived and checked against partial sums / `NSum`.
 - **Bilateral sums no stage closes are held**, never `Indeterminate`: `Sum[E^(-k^2), {k, -Infinity, Infinity}]`, `Sum[(-1)^k/(k^2 + 1), ...]`, `Sum[Sinc[k], ...]` (the hypergeometric stage shifted `k -> k - Infinity`).
 - **Machine numbers.** A machine geometric ratio is solved symbolically and substituted into the factored (Eulerian) form: `Sum[0.99^k k^10, {k, 0, Infinity}]` is `3.43381...*^28` (was `Indeterminate`). The infinite rational stage declines an inexact summand: `Sum[1/(k^2 + 10.^-20), {k, 1, Infinity}]` is `1.64493...` (was `-5551.1` from the `Coth` form).
@@ -12158,6 +12165,10 @@ Out[2]= -k! + (1 + k)!
 **Wave 5 (2026-11).** `DifferenceDelta[f, i, j, ...]` differences in each variable in turn: `DifferenceDelta[i^2 j^2, i, j]` is `1 + 2 i + 2 j + 4 i j`.
 
 ## Product
+
+**Stopping** (2027-01-02): as `Sum` -- an in-flight `Throw` / `Abort[]` ends the
+enumeration, and the enumeration, the compiled machine loop and the MPFR loop poll
+for a `TimeConstrained` deadline (a timed-out enumeration leaked its factors).
 
 Definite, indefinite, symbolic and convergent-infinite products — the
 multiplicative analogue of `Sum`.  Implemented natively in C under

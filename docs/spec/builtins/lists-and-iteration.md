@@ -210,6 +210,18 @@ replaced by the last exact point of the lattice before the loop runs; `Do`,
 `Sum` and `Product` share the rule. `Range` does not: any inexact argument makes
 every element of `Range` inexact (`Range[1, 3.5]` is `{1., 2., 3.}`).
 
+An element that evaluates to an in-flight `Throw` or `Abort[]` ends the loop at
+once: `Reap[Catch[Table[If[k == 3, Throw[-k], Sow[k]; k], {k, 6}]]]` is
+`{-3, {{1, 2}}}`. Before, every remaining element was still evaluated (a `Print`
+in the body ran for `k = 4, 5, 6`), and an `Abort[]` at element 10^5 of 10^7 cost
+2.5 s of discarded evaluations. Every loop -- the compiled fills (integer and
+real iterators, rank 2 and 3, the exact-rational kernel) and the interpreted ones
+-- polls for a `TimeConstrained` deadline, a `MemoryConstrained` trip or Ctrl-C,
+and stops there with its buffers freed: a timed-out
+`Table[BesselJ[0.3 + 0.1 k, 1.5 + k], {k, 10^7}]` leaked its 80 MB result buffer
+at every timeout, because the compiled loop never reached an evaluator step and
+TimeConstrained's backstop unwound it. `Array` is `Table` and shares all of this.
+
 Generates a list of expressions.
 - `Table[expr, n]`
 - `Table[expr, {i, imax}]`

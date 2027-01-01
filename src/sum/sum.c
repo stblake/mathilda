@@ -312,6 +312,7 @@ static Expr* expand_list(Expr* f, Expr* var, const IterSpec* sp) {
     size_t n = (size_t)iter_list_length(sp);
     Expr** terms = malloc(sizeof(Expr*) * (n ? n : 1));
     size_t count = 0;
+    Expr* unwind = NULL;        /* an in-flight Throw / Abort ends the loop */
 
     IterShadow saved = iter_spec_shadow(var);
     int ptok = mth_progress_push(SYM_Sum, (long)n);
@@ -321,10 +322,18 @@ static Expr* expand_list(Expr* f, Expr* var, const IterSpec* sp) {
         Expr* xv = iter_list_element(sp, (int64_t)i, &own);
         iter_bind(var, xv);
         ll_elem_done(xv, own);
-        terms[count++] = evaluate(f);
+        Expr* t = evaluate(f);
+        if (eval_is_inflight_unwind(t)) { unwind = t; break; }
+        if (AUTOCOMPILE_STOP_DUE()) { expr_free(t); unwind = autocompile_stop_result(); break; }
+        terms[count++] = t;
     }
     mth_progress_pop(ptok);
     iter_spec_restore(var, saved);
+    if (unwind) {
+        for (size_t i = 0; i < count; i++) expr_free(terms[i]);
+        free(terms);
+        return unwind;
+    }
 
     return fold_plus(terms, count);
 }
@@ -361,6 +370,7 @@ static Expr* expand_range_first(Expr* f, Expr* var, Expr* imin, Expr* imax, Expr
     double val = min_val;
     Expr* curr_e = expr_copy(imin);
     bool overflow = false;
+    Expr* unwind = NULL;
 
     int ptok = mth_progress_push(SYM_Sum, mth_progress_range_count(min_val, max_val, di_val));
     bool by_count = is_real && iter_real_by_count(min_val, max_val, di_val);   /* iter.h */
@@ -380,8 +390,16 @@ static Expr* expand_range_first(Expr* f, Expr* var, Expr* imin, Expr* imax, Expr
         } else {
             Expr* i_val = is_real ? expr_new_real(val) : expr_copy(curr_e);
             iter_bind(var, i_val);
-            terms[count++] = evaluate(f);
+            Expr* t = evaluate(f);
             expr_free(i_val);
+            /* An in-flight Throw / Abort (a timeout is one) ends the loop at
+             * once.  Before, every remaining term was still evaluated, and a
+             * timed-out loop ran on until TimeConstrained's backstop unwound
+             * it, leaking every term collected. */
+            if (eval_is_inflight_unwind(t)) { unwind = t; break; }
+            /* a memoised term reaches no evaluator poll */
+            if (AUTOCOMPILE_STOP_DUE()) { expr_free(t); unwind = autocompile_stop_result(); break; }
+            terms[count++] = t;
         }
 
         /* advance curr_e and val: machine integers add directly (the common
@@ -409,10 +427,10 @@ static Expr* expand_range_first(Expr* f, Expr* var, Expr* imin, Expr* imax, Expr
     expr_free(first);   /* unused only on an empty range */
     iter_spec_restore(var, saved);
 
-    if (overflow) {
+    if (overflow || unwind) {
         for (size_t i = 0; i < count; i++) expr_free(terms[i]);
         free(terms);
-        return NULL;
+        return unwind;
     }
     return fold_plus(terms, count);
 }
@@ -633,6 +651,9 @@ static Expr* sum_try_compiled(Expr* f, const IterSpec* s,
         Expr* whole = expr_new_function(expr_new_symbol(SYM_Sum), whole_args, 2);
         cvm_fpflags_clear();
         Expr* total = autocompile_eval_closed(whole);   /* NULL unless CT_REAL/CT_COMPLEX */
+        /* the compiled loop stopped at a timeout / trip / interrupt (its
+         * back-edge poll): end with the abort, not the enumeration */
+        if (!total && autocompile_stop_requested()) { expr_free(whole); return autocompile_stop_result(); }
         expr_free(whole);
         /* An underflowed term matters only when the sum itself is that small
          * (S6; see the accumulating loop below for the bound). The term count
@@ -659,7 +680,9 @@ static Expr* sum_try_compiled(Expr* f, const IterSpec* s,
     int64_t count = 0;
     bool ok = iter_real_by_count(min_val, max_val, di_val);   /* by count: iter.h */
     size_t rn = ok ? iter_real_count(min_val, max_val, di_val) : 0;
+    bool stopped = false;
     for (size_t rk = 0; ok && rk < rn; rk++) {
+        if (AUTOCOMPILE_STOP_DUE()) { ok = false; stopped = true; break; }
         val = iter_real_at(min_val, max_val, di_val, rk);
         if (count >= SUM_MAX_COMPILED_TERMS) { ok = false; break; }
         double _Complex y;
@@ -668,6 +691,9 @@ static Expr* sum_try_compiled(Expr* f, const IterSpec* s,
         count++;
     }
     autocompiled_free(ac);
+    /* a timeout / trip / interrupt ends the sum with the abort: the
+     * interpreter's enumeration is not started on the same work */
+    if (stopped) return autocompile_stop_result();
     if (!ok) return NULL;   /* non-finite point → fall back to the interpreter */
     double re = creal(acc), im = cimag(acc);
     if (!isfinite(re) || !isfinite(im)) return NULL;

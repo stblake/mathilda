@@ -392,6 +392,105 @@ void test_tc_abort_mid_allocation_stress(void) {
     free(s);
 }
 
+/* ---- no memory left behind by a timeout ----
+ * A loop that never reaches an evaluator step -- one compiled program run per
+ * element (Table, Map over a packed list, a compiled Sum), an arb ladder, an
+ * MPFR Bessel series -- used to ignore the deadline until TimeConstrained's
+ * asynchronous backstop unwound it, 50 ms of CPU later, skipping its frees:
+ * Table[BesselJ[0.3 + 0.1 k, 1.5 + k], {k, 10^7}] lost its 80 MB result buffer
+ * on every timeout.  Each case below times out several times over and must
+ * hold no more memory afterwards (the MemoryConstrained ledger of
+ * test_eval_live_delta: Expr nodes, argument arrays, packed buffers and GMP /
+ * MPFR limbs).  Each body runs for seconds uninterrupted, so it is the 0.05 s
+ * budget that ends it on any machine. */
+static void assert_timeout_leak_free(const char* body) {
+    char in[1024];
+    snprintf(in, sizeof in, "TimeConstrained[%s, 0.05]", body);
+    char* r = eval_string(in);
+    if (strcmp(r, "$Aborted") != 0) {
+        fprintf(stderr, "FAIL: %s gave %s, not $Aborted\n", in, r);
+        abort();
+    }
+    free(r);
+    int64_t d = test_eval_live_delta(in, 3);
+    if (d != 0) {
+        fprintf(stderr, "FAIL: %s holds %lld bytes after 3 timeouts\n", in, (long long)d);
+        abort();
+    }
+}
+
+void test_tc_compiled_table_leak_free(void) {
+    /* integer iterator, real result: table_int_compiled's packed buffer */
+    assert_timeout_leak_free("Table[BesselJ[0.3, 0.001 k] + Sin[0.01 k], {k, 10^7}]");
+    /* machine-real iterator: builtin_table's packed fill */
+    assert_timeout_leak_free("Table[BesselJ[0.3, x] + Sin[x], {x, 0., 10.^6, 0.1}]");
+    /* rank-2 rectangular: table_multi_compiled */
+    assert_timeout_leak_free("Table[BesselJ[0.3, 0.001 k + j], {k, 4000}, {j, 4000}]");
+    /* Array is Table */
+    assert_timeout_leak_free("Array[BesselJ[0.3, 0.001 #] &, 10^7]");
+    /* the exact-rational kernel */
+    assert_timeout_leak_free("Table[k^3 + 3 k + Mod[k, 7], {k, 10^7}]");
+}
+
+void test_tc_interpreted_table_leak_free(void) {
+    /* a memoised body reaches no evaluator poll; a symbolic one does */
+    assert_timeout_leak_free("Table[x^2, {10^7}]");
+    assert_timeout_leak_free("Table[x^k, {k, 10^7}]");
+}
+
+void test_tc_map_packed_leak_free(void) {
+    run_setup("tcLeakV = Range[1., 10.^7];");
+    assert_timeout_leak_free("Map[BesselJ[0.3 + Sin[#], #] &, tcLeakV]");
+    run_setup("Clear[tcLeakV]");
+}
+
+void test_tc_sum_product_leak_free(void) {
+    /* the interpreter's enumeration (expand_range_first) */
+    assert_timeout_leak_free("Sum[BesselJ[0.3 + 0.1 k, 1.5 + k], {k, 10^7}]");
+    assert_timeout_leak_free("Product[1. + BesselJ[0.3 + 0.1 k, 1.5 + k]/10^9, {k, 10^7}]");
+    /* the compiled machine loop over a real iterator */
+    assert_timeout_leak_free("Sum[BesselJ[0.3, x], {x, 0., 10.^6, 0.1}]");
+    assert_timeout_leak_free("Product[1. + BesselJ[0.3, x]/10^9, {x, 0., 10.^6, 0.1}]");
+}
+
+void test_tc_nintegrate_leak_free(void) {
+    /* the compiled sampler reaches no evaluator step; the samplers decline
+     * once the deadline has passed and the rule cascade unwinds */
+    assert_timeout_leak_free("NIntegrate[BesselJ[0.3, x] Sin[x^2], {x, 0, 10^5}, "
+                             "MaxRecursion -> 100, MinRecursion -> 12]");
+}
+
+static void assert_timeout_prompt(const char* in) {
+    double t0 = mth_mono_seconds();
+    char* r = eval_string(in);
+    double dt = mth_mono_seconds() - t0;
+    ASSERT_STR_EQ(r, "$Aborted");
+    free(r);
+    if (dt > 1.0) { fprintf(stderr, "FAIL: %s took %.3f s\n", in, dt); abort(); }
+}
+
+void test_tc_timeout_is_prompt(void) {
+    /* The loops above stop at their own poll, not at the backstop's jump 50 ms
+     * of CPU later, and the protected kernels do not hold a timeout up.  Loose
+     * bound (load). */
+    assert_timeout_prompt("TimeConstrained[Table[BesselJ[0.3, 0.001 k] + Sin[0.01 k], {k, 10^7}], 0.2]");
+}
+
+void test_memory_constrained_and_abort_leak_free(void) {
+    /* the same loops, stopped by a MemoryConstrained trip and by Abort[] */
+    int64_t d = test_eval_live_delta(
+        "{MemoryConstrained[Table[x^k, {k, 10^7}], 10^7], "
+        "MemoryConstrained[Map[{#, Sin[#]} &, Range[1., 10.^7]], 10^7]}", 3);
+    ASSERT(d == 0);
+    char* r = eval_string("{CheckAbort[Table[If[k == 10^5, Abort[], k^2 + 0.5], {k, 10^7}], ab], "
+                          "CheckAbort[Sum[If[k == 10^5, Abort[], 1./k], {k, 10^7}], ab], "
+                          "CheckAbort[Product[If[k == 10^5, Abort[], 1. + 1./k^2], {k, 10^7}], ab]}");
+    ASSERT_STR_EQ(r, "{ab, ab, ab}");
+    free(r);
+    d = test_eval_live_delta("CheckAbort[Table[If[k == 10^5, Abort[], k^2 + 0.5], {k, 10^7}], ab]", 3);
+    ASSERT(d == 0);
+}
+
 /* ---- the CPU clock (mth_cpu_seconds) and Internal`CPUTimeConstrained ----
  * The internal-budget twin of TimeConstrained: a budget an algorithm puts on a
  * sub-step, measured in process CPU time so a busy machine cannot move which
@@ -524,6 +623,13 @@ int main(void) {
     TEST(test_tc_nested_time_charged_to_outer);
     TEST(test_tc_cpu_loop_elapsed);
     TEST(test_tc_abort_mid_allocation_stress);
+    TEST(test_tc_compiled_table_leak_free);
+    TEST(test_tc_interpreted_table_leak_free);
+    TEST(test_tc_map_packed_leak_free);
+    TEST(test_tc_sum_product_leak_free);
+    TEST(test_tc_nintegrate_leak_free);
+    TEST(test_tc_timeout_is_prompt);
+    TEST(test_memory_constrained_and_abort_leak_free);
     TEST(test_cpu_clock_monotone_and_counts_work);
     TEST(test_cpu_tc_attributes);
     TEST(test_cpu_tc_sleep_is_not_charged);

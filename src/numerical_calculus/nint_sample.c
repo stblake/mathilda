@@ -72,6 +72,7 @@ bool ni_to_complex(Expr* e, double _Complex* out) {
 void ni_context_init(NiContext* cx) {
     cx->beyond = false;
     cx->escalated = false;
+    cx->stopped = false;
     cx->sample_bits = 0;
     cx->endpoint_bits = 0;
     cx->guard_noise_l2 = -INFINITY;
@@ -88,6 +89,18 @@ void ni_context_init(NiContext* cx) {
 }
 
 int g_ni_probe_depth = 0;
+
+/* The samplers' stop poll (NiContext.stopped): AUTOCOMPILE_STOP_DUE's
+ * countdown, a decrement per sample.  The timeout is recorded
+ * (tc_note_deadline, no jump) so the evaluator aborts once NIntegrate
+ * returns and the cascade's messages are dropped. */
+static bool ni_sample_stop(NiContext* cx) {
+    if (cx->stopped) return true;
+    if (!AUTOCOMPILE_STOP_DUE()) return false;
+    tc_note_deadline();
+    cx->stopped = true;
+    return true;
+}
 
 /* True when the numericalised sample `e` is a number outside the double range
  * (an MPFR value beyond 2^1024) or carries Overflow[] anywhere. */
@@ -453,6 +466,7 @@ static void ni_note_beyond(const NiCtx* c, const Expr* num, double x) {
 /* Machine sample callback: f at a (possibly mapped) real abscissa x. */
 bool ni_sample_machine(void* vctx, double x, double _Complex* out) {
     NiCtx* c = (NiCtx*)vctx;
+    if (ni_sample_stop(c->cx)) return false;
     /* Once a sample has left the double range the machine pass will be
      * discarded (see NiContext.beyond): decline every further sample so the rule
      * cascade unwinds at once instead of running each rule to completion
@@ -827,6 +841,7 @@ static bool ni_sample_mpfr_guarded(NiCtx* c, const mpfr_t xm, mpfr_t out_re, mpf
 
 bool ni_sample_mpfr(void* vctx, const mpfr_t x, mpfr_t out_re, mpfr_t out_im) {
     NiCtx* c = (NiCtx*)vctx;
+    if (ni_sample_stop(c->cx)) return false;
     mpfr_t xm;
     mpfr_init2(xm, mpfr_get_prec(x));
     mpfr_mul_d(xm, x, creal(c->x_scale), MPFR_RNDN);

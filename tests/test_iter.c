@@ -619,6 +619,20 @@ static void test_real_range_near_ulp(void) {
     assert_eval_eq("Sum[x, {x, 0., 1., 0.1}] == Total[Table[x, {x, 0., 1., 0.1}]]", "True", 0);
 }
 
+/* An in-flight Throw / Abort ends Table's loop at once, on every path (the
+ * n-times, list and range loops, the exact kernel's and the compiled paths'
+ * interpreted elements): the elements after it are never evaluated.  Before,
+ * Catch[Table[(If[k == 5, Throw[k]]; Print[k]), {k, 8}]] printed 6, 7 and 8. */
+static void test_table_stops_at_unwind(void) {
+    assert_eval_eq("Reap[Catch[Table[If[k == 3, Throw[-k], Sow[k]; k], {k, 6}]]]", "{-3, {{1, 2}}}", 0);
+    assert_eval_eq("Reap[CheckAbort[Table[If[k == 3, Abort[], Sow[k]; k], {k, 6}], ab]]", "{ab, {{1, 2}}}", 0);
+    assert_eval_eq("Reap[Catch[Table[If[k == 3., Throw[-k], Sow[k]; k], {k, 1., 6.}]]] === {-3., {{1., 2.}}}", "True", 0);
+    assert_eval_eq("Reap[Catch[Table[If[k == 3, Throw[-k], Sow[k]; k], {k, {1, 2, 3, 4}}]]]", "{-3, {{1, 2}}}", 0);
+    assert_eval_eq("tsu = 0; Catch[Table[If[tsu++ == 2, Throw[x], 1], {4}]]; tsu", "3", 0);
+    /* the exact kernel's interpreted element */
+    assert_eval_eq("Reap[Catch[Table[If[k == 40, Throw[-k], Sow[k]; k^2], {k, 100}]]][[1]]", "-40", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -670,6 +684,7 @@ int main() {
     TEST(test_iter_packed_list);
     TEST(test_table_exact_kernel);
     TEST(test_table_exact_kernel_transcendental);
+    TEST(test_table_stops_at_unwind);
 
     printf("All iter tests passed!\n");
     symtab_clear();

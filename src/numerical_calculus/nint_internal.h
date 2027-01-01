@@ -114,6 +114,13 @@ typedef struct NiContext {
      * pass are withheld. */
     bool   beyond;
     bool   escalated;     /* this pass is the MPFR re-run                    */
+    /* A timeout, MemoryConstrained trip or interrupt was seen by the samplers'
+     * poll (ni_sample_stop): every further sample declines, so the rule
+     * cascade unwinds through its own frees within microseconds.  The
+     * compiled sample path reaches no evaluator step, so before this a
+     * timed-out NIntegrate ran on until TimeConstrained's backstop unwound it,
+     * leaking the adaptive heaps (~1.5 MB a timeout). */
+    bool   stopped;
     /* Fewest bits carried by an MPFR-pass sample value (0: none seen).  An
      * integrand that returns machine numbers inside a WorkingPrecision run
      * cannot deliver the requested digits; nintegrate_core reports it (precw). */

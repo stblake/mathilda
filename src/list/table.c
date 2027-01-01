@@ -761,7 +761,10 @@ static Expr* table_exact_int_fn(TxProg* p, Expr* body, Expr* var, int64_t imin,
         return NULL;
     }
     Expr** results = NULL;
-    for (size_t i = 0; i < n; i++) {
+    Expr* stop = NULL;          /* an in-flight Throw / Abort, or a timeout */
+    size_t i = 0;
+    for (; i < n; i++) {
+        if (AUTOCOMPILE_STOP_DUE()) { stop = autocompile_stop_result(); break; }
         int64_t x = (int64_t)((uint64_t)imin + (uint64_t)i * (uint64_t)di);
         double dv;
         if (tx_run_machine(p, x, mstack, &sc, &dv)) {
@@ -774,6 +777,7 @@ static Expr* table_exact_int_fn(TxProg* p, Expr* body, Expr* var, int64_t imin,
         iter_bind(var, xv);
         expr_free(xv);
         Expr* v = evaluate(body);
+        if (eval_is_inflight_unwind(v)) { stop = v; break; }
         if (packed) {
             if (v && v->type == EXPR_REAL) { dbuf[i] = v->data.real; expr_free(v); continue; }
             /* Not a machine real: finish as a boxed List. */
@@ -791,6 +795,11 @@ static Expr* table_exact_int_fn(TxProg* p, Expr* body, Expr* var, int64_t imin,
     free(mstack);
     free(sc.code); free(sc.consts); free(sc.stack);
     tx_free(p);
+    if (stop) {
+        if (packed) expr_free(packed);
+        else { for (size_t j = 0; j < i; j++) expr_free(results[j]); free(results); }
+        return stop;
+    }
     if (packed) return packed;
     Expr* list = expr_new_function(expr_new_symbol(SYM_List), results, n);
     free(results);
@@ -850,6 +859,10 @@ static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t di,
         Expr* packed = ndbuild_open_i64((int64_t)n, &ib);
         if (packed) {
             for (; k < n; k++) {
+                if (AUTOCOMPILE_STOP_DUE()) {
+                    expr_free(packed); mth_progress_pop(ptok); autocompiled_free(ac);
+                    return autocompile_stop_result();
+                }
                 int64_t iv = imin + (int64_t)k * di;
                 if (!autocompiled_eval_int_i(ac, &iv, &ib[k])) break;
             }
@@ -868,6 +881,10 @@ static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t di,
         if (packed) {
             cvm_fpflags_clear();
             for (; k < n; k++) {
+                if (AUTOCOMPILE_STOP_DUE()) {
+                    expr_free(packed); mth_progress_pop(ptok); autocompiled_free(ac);
+                    return autocompile_stop_result();
+                }
                 int64_t iv = imin + (int64_t)k * di;   /* within [imin, imax]: no overflow */
                 if (!autocompiled_eval_real_i(ac, &iv, &buf[k]) || cvm_subnormal(buf[k])) break;
             }
@@ -888,17 +905,27 @@ static Expr* table_int_compiled(Expr* body, Expr* var, int64_t imin, int64_t di,
     }
     for (; k < n; k++) {
         mth_progress_step(ptok, (long)k);
+        Expr* stop = AUTOCOMPILE_STOP_DUE() ? autocompile_stop_result() : NULL;
         int64_t iv = imin + (int64_t)k * di;
-        cvm_fpflags_clear();
-        Expr* e = autocompiled_eval_boxed_i(ac, &iv);
-        if (e && (cvm_fpflags_raised() || (e->type == EXPR_REAL && cvm_subnormal(e->data.real)))) {
-            expr_free(e); e = NULL;
+        Expr* e = NULL;
+        if (!stop) {
+            cvm_fpflags_clear();
+            e = autocompiled_eval_boxed_i(ac, &iv);
+            if (e && (cvm_fpflags_raised() || (e->type == EXPR_REAL && cvm_subnormal(e->data.real)))) {
+                expr_free(e); e = NULL;
+            }
+            if (!e) {                                   /* this element: the interpreter */
+                Expr* i_val = expr_new_integer(iv);
+                iter_bind(var, i_val);
+                e = evaluate(body);
+                expr_free(i_val);
+                if (eval_is_inflight_unwind(e)) { stop = e; e = NULL; }
+            }
         }
-        if (!e) {                                       /* this element: the interpreter */
-            Expr* i_val = expr_new_integer(iv);
-            iter_bind(var, i_val);
-            e = evaluate(body);
-            expr_free(i_val);
+        if (stop) {             /* a timeout, an abort or a Throw: leave now */
+            for (size_t j = 0; j < k; j++) expr_free(results[j]);
+            free(results); mth_progress_pop(ptok); autocompiled_free(ac);
+            return stop;
         }
         results[k] = e;
     }
@@ -973,10 +1000,10 @@ static Expr* table_multi_compiled(Expr* res) {
     Expr* nd = ndbuild_open(r, dims, isint ? NDT_INT64 : NDT_FLOAT64, &buf);
     if (!nd) { autocompiled_free(ac); return NULL; }
     int64_t idx[3] = { 0, 0, 0 }, iv[3];
-    bool ok = true;
+    bool ok = true, stopped = false;
     cvm_fpflags_clear();
     for (uint64_t p = 0; p < total && ok; p++) {
-        if ((p & 4095u) == 4095u && tc_deadline_passed()) { ok = false; break; }
+        if (AUTOCOMPILE_STOP_DUE()) { ok = false; stopped = true; break; }
         for (int k = 0; k < r; k++) iv[k] = lo[k] + idx[k] * di[k];   /* within the bounds */
         if (isint) ok = autocompiled_eval_int_i(ac, iv, &((int64_t*)buf)[p]);
         else ok = autocompiled_eval_real_i(ac, iv, &((double*)buf)[p]) && !cvm_subnormal(((double*)buf)[p]);
@@ -984,7 +1011,12 @@ static Expr* table_multi_compiled(Expr* res) {
     }
     if (ok && !isint && cvm_fpflags_raised()) ok = false;
     autocompiled_free(ac);
-    if (!ok) { expr_free(nd); return NULL; }
+    if (!ok) {
+        expr_free(nd);
+        /* stopped: end with the abort, not NULL -- the nested path would start
+         * the same work over in the interpreter */
+        return stopped ? autocompile_stop_result() : NULL;
+    }
     return nd;
 }
 
@@ -1015,7 +1047,10 @@ static Expr* table_exact_int(Expr* body, Expr* var, int64_t imin, int64_t imax, 
     mpq_t mres;
     mpq_init(mres);
 
-    for (size_t i = 0; i < n; i++) {
+    Expr* stop = NULL;          /* an in-flight Throw / Abort, or a timeout */
+    size_t i = 0;
+    for (; i < n; i++) {
+        if (AUTOCOMPILE_STOP_DUE()) { stop = autocompile_stop_result(); break; }
         /* imin + i*di stays within [imin, imax] (or [imax, imin]): no overflow */
         int64_t x = (int64_t)((uint64_t)imin + (uint64_t)i * (uint64_t)di);
         TxRat r;
@@ -1047,6 +1082,7 @@ static Expr* table_exact_int(Expr* body, Expr* var, int64_t imin, int64_t imax, 
         iter_bind(var, xv);
         expr_free(xv);
         Expr* v = evaluate(body);
+        if (eval_is_inflight_unwind(v)) { stop = v; break; }
         if (packed) {
             if (v && v->type == EXPR_REAL) { dbuf[i] = v->data.real; expr_free(v); continue; }
             /* Not a machine real: finish as a boxed List. */
@@ -1065,6 +1101,11 @@ static Expr* table_exact_int(Expr* body, Expr* var, int64_t imin, int64_t imax, 
     tx_free(&p);
     tx_mpq_stack_free(&mst);
     mpq_clear(mres);
+    if (stop) {
+        if (packed) expr_free(packed);
+        else { for (size_t j = 0; j < i; j++) expr_free(results[j]); free(results); }
+        return stop;
+    }
     if (packed) return packed;
     Expr* list = expr_new_function(expr_new_symbol(SYM_List), results, n);
     free(results);
@@ -1246,6 +1287,13 @@ Expr* builtin_table(Expr* res) {
     size_t results_count = 0;
     Expr** results = malloc(sizeof(Expr*) * results_cap);
     bool overflow = false;   /* element count exceeded TABLE_MAX_FINITE_ELEMENTS */
+    /* An element that evaluated to an in-flight Throw / Abort (a timeout is an
+     * Abort), or the stop of a compiled run: the loop ends there and Table
+     * hands it up at once.  Before, the loop evaluated every remaining element
+     * -- Catch[Table[(If[k == 5, Throw[k]]; Print[k]), {k, 8}]] printed 6, 7
+     * and 8 -- and a timed-out loop ignored the abort until TimeConstrained's
+     * backstop unwound it, leaking every element collected. */
+    Expr* unwind = NULL;
 
     /* Exact-integer range longer than the backstop: decline up front, before
      * allocating a single element. The in-loop guard below (and Sum/Product)
@@ -1316,6 +1364,9 @@ Expr* builtin_table(Expr* res) {
         for (int64_t i = 0; i < n; i++) {
             mth_progress_step(ptok, (long)i);
             Expr* eval_expr = evaluate(expr);
+            if (eval_is_inflight_unwind(eval_expr)) { unwind = eval_expr; break; }
+            /* a memoised body (Table[x^2, {10^7}]) reaches no evaluator poll */
+            if (AUTOCOMPILE_STOP_DUE()) { expr_free(eval_expr); unwind = autocompile_stop_result(); break; }
             if (results_count == results_cap) { results_cap *= 2; results = realloc(results, sizeof(Expr*) * results_cap); }
             results[results_count++] = eval_expr;
         }
@@ -1348,6 +1399,8 @@ Expr* builtin_table(Expr* res) {
                 eval_expr = evaluate(expr);
             }
             ll_elem_done((Expr*)xe, xown);
+            if (eval_is_inflight_unwind(eval_expr)) { unwind = eval_expr; break; }
+            if (AUTOCOMPILE_STOP_DUE()) { expr_free(eval_expr); unwind = autocompile_stop_result(); break; }
             if (results_count == results_cap) { results_cap *= 2; results = realloc(results, sizeof(Expr*) * results_cap); }
             results[results_count++] = eval_expr;
         }
@@ -1412,9 +1465,20 @@ Expr* builtin_table(Expr* res) {
             if (packed) {
                 size_t i = 0;
                 cvm_fpflags_clear();
-                while (i < total && table_ac_real(ac, &val, &buf[i])) {
+                bool stopped = false;
+                while (i < total) {
+                    if (AUTOCOMPILE_STOP_DUE()) { stopped = true; break; }
+                    if (!table_ac_real(ac, &val, &buf[i])) break;
                     i++;
                     val = iter_real_at(min_val, max_val, di_val, i);
+                }
+                if (stopped) {   /* a timeout / trip / interrupt, not a declined element */
+                    expr_free(packed);
+                    autocompiled_free(ac);
+                    iter_spec_restore(var_sym, old_own);
+                    iter_spec_free(&s);
+                    free(results);
+                    return autocompile_stop_result();
                 }
                 /* An underflow anywhere in the buffer: abandon all of it and
                  * let the per-element path below redo the range (rare). */
@@ -1463,6 +1527,10 @@ Expr* builtin_table(Expr* res) {
                 eval_expr = evaluate(expr);
                 expr_free(i_val);
             }
+            if (eval_is_inflight_unwind(eval_expr)) { unwind = eval_expr; break; }
+            /* compiled elements reach no evaluator step, and neither does a
+             * memoised one (Table[x^2, {10^7}]): poll */
+            if (AUTOCOMPILE_STOP_DUE()) { expr_free(eval_expr); unwind = autocompile_stop_result(); break; }
             if (results_count == results_cap) { results_cap *= 2; results = realloc(results, sizeof(Expr*) * results_cap); }
             results[results_count++] = eval_expr;
 
@@ -1489,12 +1557,12 @@ Expr* builtin_table(Expr* res) {
     /* A finite range whose element count exceeded the backstop: free what was
      * collected and leave Table[...] unevaluated, as Sum/Product do on overflow,
      * rather than returning a silently-truncated list. */
-    if (overflow) {
+    if (overflow || unwind) {
         for (size_t i = 0; i < results_count; i++) expr_free(results[i]);
         free(results);
         iter_spec_restore(var_sym, old_own);
         iter_spec_free(&s);
-        return NULL;
+        return unwind;
     }
 
     iter_spec_restore(var_sym, old_own);
