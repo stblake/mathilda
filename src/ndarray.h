@@ -582,6 +582,23 @@ bool nd_op_base_scalar_power(double br, double bi, const NDOperand* exp_arr,
  * `call` (never frees it); caller owns the returned Expr. */
 Expr* ndarray_delist_and_reeval(const Expr* call);
 
+/* The evaluator's element-wise kernel map (eval.c, dispatch step 4b): `call`
+ * is f[...] with at least one NDArray / packed operand and `kern` the head's
+ * NDUnaryKernel (ND_MAPK_UNARY), NDBinaryKernel (ND_MAPK_BINARY) or
+ * NDNaryKernel (ND_MAPK_NARY). Maps the kernel over the buffers (threaded),
+ * and when the kernel declines SOME lanes -- a negative argument with a
+ * complex value, a point outside its machine domain, a result the lane check
+ * sends to MPFR -- answers only those lanes through the evaluator, on the
+ * calling thread, in lane order, keeping every other lane's kernel value.
+ * The answer is the one f[{...}] gives, value for value and in the same
+ * representation: a buffer when every lane is a machine number (promoted to
+ * complex if a declined lane is), else the plain List. A map the kernel cannot
+ * start at all, or in which every lane declines, delists whole
+ * (ndarray_delist_and_reeval), exactly as before. Borrows `call`; the caller
+ * owns the result. NULL: no array operand (not this dispatch). */
+typedef enum { ND_MAPK_UNARY = 1, ND_MAPK_BINARY = 2, ND_MAPK_NARY = 3 } NDMapKind;
+Expr* ndarray_map_kernel_call(const Expr* call, NDMapKind kind, const void* kern);
+
 /* A VISIBLE NDArray[...] reaching a head that walks `data.function.args`.
  *
  * An EXPR_NDARRAY has no args, so a head written for Lists sees an atom with

@@ -2104,8 +2104,34 @@ int nd_parallel_reduce(size_t n, nd_reduce_chunk_fn fn, void* ctx,
     return 1;
 }
 
+/* ---- Per-lane decline masks ---------------------------------------------
+ *
+ * Every chunk callback below used to answer a declined lane (the kernel said
+ * no, or the lane check found a result the scalar net would recompute) by
+ * returning false, which abandoned the WHOLE buffer: one -1. appended to 8e5
+ * StruveL arguments sent all 8e5 through the serial List path (0.020 s ->
+ * 0.478 s).
+ *
+ * A context may now carry a decline mask `bad` (one byte per element, zeroed
+ * by the caller) and a flag `any_bad`. With a mask, a declined lane is recorded
+ * instead -- its output slot zeroed, so the real/complex scans that follow see
+ * a neutral value -- and the chunk carries on; ndarray_map_kernel_call then
+ * answers just those lanes through the evaluator, on the calling thread. With
+ * `bad == NULL` a decline abandons the chunk exactly as before, which is what
+ * the LinkedList surface and the exact (all-or-nothing) arms keep.
+ *
+ * Distinct lanes write distinct bytes, and `*any_bad` is a monotonic 0 -> 1
+ * flag written once per chunk (the same benign pattern as ndu_esc_ctx's
+ * any_imag), read only after every chunk has joined. */
+#define ND_DECLINE_LANE(x, j, flag) do {                                    \
+        if (!(x)->bad) return false;                                        \
+        (x)->bad[j] = 1; (flag) = 1;                                        \
+    } while (0)
+#define ND_DECLINE_FLUSH(x, flag) do { if (flag) *(x)->any_bad = 1; } while (0)
+
 /* Chunk contexts + callbacks for the straight (index-preserving) maps. */
-typedef struct { const double* id; double* od; const NDUnaryKernel* k; } ndu_hot_ctx;
+typedef struct { const double* id; double* od; const NDUnaryKernel* k;
+                 uint8_t* bad; int* any_bad; } ndu_hot_ctx;
 static bool ndu_hot_chunk(void* c, size_t lo, size_t hi) {
     const ndu_hot_ctx* x = (const ndu_hot_ctx*)c;
     /* A head proven unable to leave the machine range (ND_LANE_NONE: Sin, Log,
@@ -2113,58 +2139,73 @@ static bool ndu_hot_chunk(void* c, size_t lo, size_t hi) {
      * elements. Every other head declines a lane the scalar net would have
      * recomputed (ndarray.h, "Lane checks"). */
     int mode = ndk_unary_lane_mode(x->k);
+    int ab = 0;
     if (mode == ND_LANE_NONE) {
         for (size_t j = lo; j < hi; j++)
-            if (!x->k->real(x->id[j], &x->od[j])) return false;
+            if (!x->k->real(x->id[j], &x->od[j])) { ND_DECLINE_LANE(x, j, ab); x->od[j] = 0.0; }
+        ND_DECLINE_FLUSH(x, ab);
         return true;
     }
     for (size_t j = lo; j < hi; j++) {
-        if (!x->k->real(x->id[j], &x->od[j])) return false;
+        if (!x->k->real(x->id[j], &x->od[j])) { ND_DECLINE_LANE(x, j, ab); x->od[j] = 0.0; continue; }
         /* One well-predicted compare per element filters the normal lanes. */
         double y = x->od[j], m = fabs(y);
         if (!(m >= DBL_MIN && m <= DBL_MAX)
-            && nd_lane_degenerate1(mode, x->id[j], 0.0, y, 0.0)) return false;
+            && nd_lane_degenerate1(mode, x->id[j], 0.0, y, 0.0)) { ND_DECLINE_LANE(x, j, ab); x->od[j] = 0.0; }
     }
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 
 /* `mode` is the lane check (ndarray.h): ndk_unary_lane_mode, raised to at least
  * ND_LANE_RANGE for complex input -- a complex part can underflow even for a
  * head whose real values cannot (the imaginary part of Sin[x + 1.*^-300 I]). */
-typedef struct { const void* in; void* out; NDType dt; const NDUnaryKernel* k; int mode; } ndu_map_ctx;
+typedef struct { const void* in; void* out; NDType dt; const NDUnaryKernel* k; int mode;
+                 uint8_t* bad; int* any_bad; } ndu_map_ctx;
 static bool ndu_cplx_chunk(void* c, size_t lo, size_t hi) {
     const ndu_map_ctx* x = (const ndu_map_ctx*)c;
+    int ab = 0;
     for (size_t j = lo; j < hi; j++) {
         double re, im, orr, oii;
         ndt_get(x->in, j, x->dt, &re, &im);
-        if (!x->k->cplx(re, im, &orr, &oii)) return false;
+        if (!x->k->cplx(re, im, &orr, &oii) || nd_lane_degenerate1(x->mode, re, im, orr, oii)) {
+            ND_DECLINE_LANE(x, j, ab); orr = oii = 0.0;
+        }
         ndt_set(x->out, j, x->dt, orr, oii);
-        if (nd_lane_degenerate1(x->mode, re, im, orr, oii)) return false;
     }
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 static bool ndu_realgen_chunk(void* c, size_t lo, size_t hi) {
     const ndu_map_ctx* x = (const ndu_map_ctx*)c;
+    int ab = 0;
     for (size_t j = lo; j < hi; j++) {
         double re, im, orr, oii = 0.0;
         ndt_get(x->in, j, x->dt, &re, &im);
-        if (x->k->real) { if (!x->k->real(re, &orr)) return false; }
-        else if (!x->k->cplx || !x->k->cplx(re, 0.0, &orr, &oii)) return false;
+        bool ok;
+        if (x->k->real) ok = x->k->real(re, &orr);
+        else ok = x->k->cplx && x->k->cplx(re, 0.0, &orr, &oii);
+        if (!ok || nd_lane_degenerate1(x->mode, re, 0.0, orr, oii)) {
+            ND_DECLINE_LANE(x, j, ab); orr = oii = 0.0;
+        }
         ndt_set(x->out, j, x->dt, orr, oii);
-        if (nd_lane_degenerate1(x->mode, re, 0.0, orr, oii)) return false;
     }
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 
-typedef struct { const void* in; void* out; NDType dti, dto; const NDUnaryKernel* k; } ndu_proj_ctx;
+typedef struct { const void* in; void* out; NDType dti, dto; const NDUnaryKernel* k;
+                 uint8_t* bad; int* any_bad; } ndu_proj_ctx;
 static bool ndu_proj_chunk(void* c, size_t lo, size_t hi) {
     const ndu_proj_ctx* x = (const ndu_proj_ctx*)c;
+    int ab = 0;
     for (size_t j = lo; j < hi; j++) {
         double re, im, orr, oii;
         ndt_get(x->in, j, x->dti, &re, &im);
-        if (!x->k->cplx(re, im, &orr, &oii)) return false;
+        if (!x->k->cplx(re, im, &orr, &oii)) { ND_DECLINE_LANE(x, j, ab); orr = 0.0; }
         ndt_set(x->out, j, x->dto, orr, 0.0);
     }
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 
@@ -2172,6 +2213,7 @@ typedef struct {
     const void* in; void* out; NDType dti, dto; const NDBinaryKernel* k;
     double sre, sim; bool arr_first;
     int mode;                                   /* lane check (ndarray.h) */
+    uint8_t* bad; int* any_bad;                 /* decline mask (see above) */
 } ndb_ctx;
 static bool ndb_map_chunk(void* c, size_t lo, size_t hi) {
     const ndb_ctx* x = (const ndb_ctx*)c;
@@ -2183,27 +2225,32 @@ static bool ndb_map_chunk(void* c, size_t lo, size_t hi) {
         const double* in = (const double*)x->in;
         double* o = (double*)x->out;
         double s = x->sre;
+        int ab = 0;
         for (size_t j = lo; j < hi; j++) {
             double orr, oii;
             bool ok = x->arr_first ? x->k->cplx(in[j], 0.0, s, 0.0, &orr, &oii)
                                    : x->k->cplx(s, 0.0, in[j], 0.0, &orr, &oii);
-            if (!ok) return false;
+            if (!ok) { ND_DECLINE_LANE(x, j, ab); o[j] = 0.0; continue; }
             o[j] = orr;
             double m = fabs(orr);
             if (!(m >= DBL_MIN && m <= DBL_MAX)
-                && nd_lane_degenerate2(x->mode, in[j], 0.0, s, 0.0, orr, 0.0)) return false;
+                && nd_lane_degenerate2(x->mode, in[j], 0.0, s, 0.0, orr, 0.0)) { ND_DECLINE_LANE(x, j, ab); o[j] = 0.0; }
         }
+        ND_DECLINE_FLUSH(x, ab);
         return true;
     }
+    int ab = 0;
     for (size_t j = lo; j < hi; j++) {
         double re, im, orr, oii;
         ndt_get(x->in, j, x->dti, &re, &im);
         bool ok = x->arr_first ? x->k->cplx(re, im, x->sre, x->sim, &orr, &oii)
                                : x->k->cplx(x->sre, x->sim, re, im, &orr, &oii);
-        if (!ok) return false;
+        if (!ok || nd_lane_degenerate2(x->mode, re, im, x->sre, x->sim, orr, oii)) {
+            ND_DECLINE_LANE(x, j, ab); orr = oii = 0.0;
+        }
         ndt_set(x->out, j, x->dto, orr, oii);
-        if (nd_lane_degenerate2(x->mode, re, im, x->sre, x->sim, orr, oii)) return false;
     }
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 
@@ -2213,6 +2260,7 @@ typedef struct {
     const void* in0; const void* in1; void* out;
     NDType dt0, dt1, dto; const NDBinaryKernel* k;
     int mode;                                   /* lane check (ndarray.h) */
+    uint8_t* bad; int* any_bad;                 /* decline mask (see above) */
 } ndb2_ctx;
 static bool ndb2_map_chunk(void* c, size_t lo, size_t hi) {
     const ndb2_ctx* x = (const ndb2_ctx*)c;
@@ -2232,24 +2280,30 @@ static bool ndb2_map_chunk(void* c, size_t lo, size_t hi) {
         const double* a = (const double*)x->in0;
         const double* b = (const double*)x->in1;
         double* o = (double*)x->out;
+        int ab = 0;
         for (size_t j = lo; j < hi; j++) {
             double orr, oii;
-            if (!x->k->cplx(a[j], 0.0, b[j], 0.0, &orr, &oii)) return false;
+            if (!x->k->cplx(a[j], 0.0, b[j], 0.0, &orr, &oii)) { ND_DECLINE_LANE(x, j, ab); o[j] = 0.0; continue; }
             o[j] = orr;
             double m = fabs(orr);
             if (!(m >= DBL_MIN && m <= DBL_MAX)
-                && nd_lane_degenerate2(x->mode, a[j], 0.0, b[j], 0.0, orr, 0.0)) return false;
+                && nd_lane_degenerate2(x->mode, a[j], 0.0, b[j], 0.0, orr, 0.0)) { ND_DECLINE_LANE(x, j, ab); o[j] = 0.0; }
         }
+        ND_DECLINE_FLUSH(x, ab);
         return true;
     }
+    int ab = 0;
     for (size_t j = lo; j < hi; j++) {
         double are, aim, bre, bim, orr, oii;
         ndt_get(x->in0, j, x->dt0, &are, &aim);
         ndt_get(x->in1, j, x->dt1, &bre, &bim);
-        if (!x->k->cplx(are, aim, bre, bim, &orr, &oii)) return false;
+        if (!x->k->cplx(are, aim, bre, bim, &orr, &oii) ||
+            nd_lane_degenerate2(x->mode, are, aim, bre, bim, orr, oii)) {
+            ND_DECLINE_LANE(x, j, ab); orr = oii = 0.0;
+        }
         ndt_set(x->out, j, x->dto, orr, oii);
-        if (nd_lane_degenerate2(x->mode, are, aim, bre, bim, orr, oii)) return false;
     }
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 
@@ -2262,19 +2316,22 @@ static bool ndb2_map_chunk(void* c, size_t lo, size_t hi) {
 typedef struct {
     const void* in; NDType dti; void* tmp; NDType dtc; const NDUnaryKernel* k; int* any_imag;
     int mode;                                   /* lane check (ndarray.h) */
+    uint8_t* bad; int* any_bad;                 /* decline mask (see above) */
 } ndu_esc_ctx;
 static bool ndu_esc_chunk(void* c, size_t lo, size_t hi) {
     const ndu_esc_ctx* x = (const ndu_esc_ctx*)c;
-    int ai = 0;
+    int ai = 0, ab = 0;
     for (size_t j = lo; j < hi; j++) {
         double re, im, orr, oii;
         ndt_get(x->in, j, x->dti, &re, &im);
-        if (!x->k->cplx(re, 0.0, &orr, &oii)) return false;
+        if (!x->k->cplx(re, 0.0, &orr, &oii) || nd_lane_degenerate1(x->mode, re, 0.0, orr, oii)) {
+            ND_DECLINE_LANE(x, j, ab); orr = oii = 0.0;
+        }
         if (oii != 0.0) ai = 1;
         ndt_set(x->tmp, j, x->dtc, orr, oii);
-        if (nd_lane_degenerate1(x->mode, re, 0.0, orr, oii)) return false;
     }
     if (ai) *x->any_imag = 1;
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 /* Narrow a complex buffer back to a real dtype (drop the zero imaginary parts). */
@@ -2294,7 +2351,8 @@ static bool ndu_narrow_chunk(void* c, size_t lo, size_t hi) {
  * size, so an NDArray and a LinkedList (src/linkedlist_ops.c) get the same
  * answer to the bit. On success *out is a malloc'd buffer of a->sz elements of
  * *dto, owned by the caller; false declines (the caller's List path answers). */
-bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf, NDType* out_dt) {
+static bool nd_op_map_unary_m(const NDOperand* a, const NDUnaryKernel* k, void** out_buf,
+                              NDType* out_dt, uint8_t* bad, int* any_bad) {
     if (!a->data || !k) return false;
     NDType dta = a->dt;
     /* A bool array is not a numeric one: Sin[True], Floor[False] and the rest are
@@ -2395,7 +2453,7 @@ bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf,
         NDType dtr = (ndt_comp_size(dta) == sizeof(double)) ? NDT_FLOAT64
                                                             : NDT_FLOAT32;
         void* out = malloc(ndt_elem_size(dtr) * sz);
-        ndu_proj_ctx ctx = { in, out, dta, dtr, k };
+        ndu_proj_ctx ctx = { in, out, dta, dtr, k, bad, any_bad };
         if (!nd_parallel_for(sz, ndu_proj_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtr; return true; }
     }
@@ -2405,7 +2463,8 @@ bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf,
     if (ndt_is_complex(dta)) {
         if (!k->cplx) return false;
         void* out = malloc(ndt_elem_size(dta) * sz);
-        ndu_map_ctx ctx = { in, out, dta, k, ndk_unary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE };
+        ndu_map_ctx ctx = { in, out, dta, k, ndk_unary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE,
+                            bad, any_bad };
         if (!nd_parallel_for(sz, ndu_cplx_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dta; return true; }
     }
@@ -2415,10 +2474,10 @@ bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf,
         void* out = malloc(ndt_elem_size(dta) * sz);
         if (dta == NDT_FLOAT64 && k->real) {
             /* Hot path: raw double buffers, no widening. */
-            ndu_hot_ctx ctx = { (const double*)in, (double*)out, k };
+            ndu_hot_ctx ctx = { (const double*)in, (double*)out, k, bad, any_bad };
             if (!nd_parallel_for(sz, ndu_hot_chunk, &ctx)) { free(out); return false; }
         } else {
-            ndu_map_ctx ctx = { in, out, dta, k, ndk_unary_lane_mode(k) };
+            ndu_map_ctx ctx = { in, out, dta, k, ndk_unary_lane_mode(k), bad, any_bad };
             if (!nd_parallel_for(sz, ndu_realgen_chunk, &ctx)) { free(out); return false; }
         }
         { *out_buf = out; *out_dt = dta; return true; }
@@ -2427,7 +2486,9 @@ bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf,
     /* An escaping kernel whose real arm marks its own domain: try it first. */
     if (k->real && dta == NDT_FLOAT64) {
         void* out = malloc(ndt_elem_size(dta) * sz);
-        ndu_hot_ctx ctx = { (const double*)in, (double*)out, k };
+        /* No mask: a decline here means "take the complex arm below", not
+         * "ask the evaluator" -- the complex arm is where lanes are masked. */
+        ndu_hot_ctx ctx = { (const double*)in, (double*)out, k, NULL, NULL };
         if (out && nd_parallel_for(sz, ndu_hot_chunk, &ctx))
             { *out_buf = out; *out_dt = dta; return true; }
         free(out);
@@ -2440,7 +2501,7 @@ bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf,
     NDType dtcplx = ndt_as_complex(dta);
     void* tmp = malloc(ndt_elem_size(dtcplx) * sz);
     int any_imag = 0;
-    ndu_esc_ctx ectx = { in, dta, tmp, dtcplx, k, &any_imag, ndk_unary_lane_mode(k) };
+    ndu_esc_ctx ectx = { in, dta, tmp, dtcplx, k, &any_imag, ndk_unary_lane_mode(k), bad, any_bad };
     if (!nd_parallel_for(sz, ndu_esc_chunk, &ectx)) { free(tmp); return false; }
     if (any_imag) { *out_buf = tmp; *out_dt = dtcplx; return true; }
     /* Narrow back to the original real dtype. */
@@ -2452,6 +2513,10 @@ bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf,
 }
 
 
+bool nd_op_map_unary(const NDOperand* a, const NDUnaryKernel* k, void** out_buf, NDType* out_dt) {
+    return nd_op_map_unary_m(a, k, out_buf, out_dt, NULL, NULL);
+}
+
 Expr* ndarray_map_unary(const Expr* a, const NDUnaryKernel* k) {
     if (!is_ndarray(a) || !k) return NULL;
     NDOperand op = nd_operand_of(a);
@@ -2461,7 +2526,8 @@ Expr* ndarray_map_unary(const Expr* a, const NDUnaryKernel* k) {
 }
 
 static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
-                                    const NDBinaryKernel* k, void** out_buf, NDType* out_dt) {
+                                    const NDBinaryKernel* k, void** out_buf, NDType* out_dt,
+                                    uint8_t* bad, int* any_bad) {
     /* A kernel with no `cplx` is not necessarily a sentinel any more: GCD, LCM
      * and DivisorSigma are defined on the integers and have `to_int_i` only.
      * The test therefore moved down to each branch that actually calls `cplx`,
@@ -2551,7 +2617,8 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
         NDType dtc = ndt_as_complex(dta);
         void* out = malloc(ndt_elem_size(dtc) * sz);
         ndb_ctx ctx = { in, out, dta, dtc, k, sre, sim, arr_first,
-                         ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE };
+                         ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE,
+                         bad, any_bad };
         if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtc; return true; }
     }
@@ -2559,7 +2626,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
     /* Real inputs, real-closed function: real output. */
     if (k->real_closed) {
         void* out = malloc(ndt_elem_size(dta) * sz);
-        ndb_ctx ctx = { in, out, dta, dta, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k) };
+        ndb_ctx ctx = { in, out, dta, dta, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k), bad, any_bad };
         if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dta; return true; }
     }
@@ -2573,7 +2640,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
      * scan for an imaginary part: an expensive kernel (HankelH1 over 10^6 reals)
      * otherwise ran on one core here */
     {
-        ndb_ctx ctx = { in, tmp, dta, dtcplx, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k) };
+        ndb_ctx ctx = { in, tmp, dta, dtcplx, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k), bad, any_bad };
         if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(tmp); return false; }
     }
     bool any_imag = false;
@@ -2610,7 +2677,8 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
  * having existed all along. Fifteen registered kernels were in the same
  * position, so this is the engine gap rather than fifteen head-level ones. */
 static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
-                              const NDBinaryKernel* k, void** out_buf, NDType* out_dt) {
+                              const NDBinaryKernel* k, void** out_buf, NDType* out_dt,
+                              uint8_t* bad, int* any_bad) {
     if (k && k->a0_exact_int) return false;   /* a buffer in the exact-Integer slot */
     if (!k) return false;              /* `cplx` is tested per branch, as above */
     if (a0->sz != a1->sz) return false;  /* the caller checked the shapes */
@@ -2653,7 +2721,8 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
     if (ndt_is_complex(dtp)) {
         void* out = malloc(ndt_elem_size(dtp) * (sz ? sz : 1));
         if (!out) return false;
-        ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE };
+        ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE,
+                         bad, any_bad };
         if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtp; return true; }
     }
@@ -2662,7 +2731,7 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
     if (k->real_closed) {
         void* out = malloc(ndt_elem_size(dtp) * (sz ? sz : 1));
         if (!out) return false;
-        ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k) };
+        ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k), bad, any_bad };
         if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtp; return true; }
     }
@@ -2677,7 +2746,10 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
         double are, bre, im, orr, oii;
         ndt_get(in0, j, dt0, &are, &im);
         ndt_get(in1, j, dt1, &bre, &im);
-        if (!k->cplx(are, 0.0, bre, 0.0, &orr, &oii)) { free(tmp); return false; }
+        if (!k->cplx(are, 0.0, bre, 0.0, &orr, &oii)) {
+            if (!bad) { free(tmp); return false; }
+            bad[j] = 1; *any_bad = 1; orr = oii = 0.0;   /* see "decline masks" */
+        }
         if (oii != 0.0) any_imag = true;
         ndt_set(tmp, j, dtcplx, orr, oii);
     }
@@ -2695,8 +2767,8 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
 
 bool nd_op_map_binary(const NDOperand* a0, const NDOperand* a1, const NDBinaryKernel* k,
                       void** out_buf, NDType* out_dt) {
-    if (a0->data && a1->data) return nd_op_map_binary2(a0, a1, k, out_buf, out_dt);
-    return nd_op_map_binary_scalar(a0, a1, k, out_buf, out_dt);
+    if (a0->data && a1->data) return nd_op_map_binary2(a0, a1, k, out_buf, out_dt, NULL, NULL);
+    return nd_op_map_binary_scalar(a0, a1, k, out_buf, out_dt, NULL, NULL);
 }
 
 Expr* ndarray_map_binary(const Expr* a0, const Expr* a1, const NDBinaryKernel* k) {
@@ -2706,7 +2778,7 @@ Expr* ndarray_map_binary(const Expr* a0, const Expr* a1, const NDBinaryKernel* k
     const Expr* arr = is_ndarray(a0) ? a0 : a1;
     NDOperand o0 = nd_operand_of(a0), o1 = nd_operand_of(a1);
     void* out; NDType dto;
-    if (!nd_op_map_binary_scalar(&o0, &o1, k, &out, &dto)) return NULL;
+    if (!nd_op_map_binary_scalar(&o0, &o1, k, &out, &dto, NULL, NULL)) return NULL;
     return expr_new_ndarray_like(arr, arr->data.ndarray.rank, arr->data.ndarray.dims, out, dto);
 }
 
@@ -2723,7 +2795,7 @@ Expr* ndarray_map_binary2(const Expr* a0, const Expr* a1, const NDBinaryKernel* 
     const Expr* psrc = nd_present_src2(a0, a1);
     NDOperand o0 = nd_operand_of(a0), o1 = nd_operand_of(a1);
     void* out; NDType dto;
-    if (!nd_op_map_binary2(&o0, &o1, k, &out, &dto)) return NULL;
+    if (!nd_op_map_binary2(&o0, &o1, k, &out, &dto, NULL, NULL)) return NULL;
     return expr_new_ndarray_like(psrc, rank, dims, out, dto);
 }
 
@@ -3201,7 +3273,18 @@ Expr* builtin_packedarrayq(Expr* res) {
     return expr_new_symbol(ok ? SYM_True : SYM_False);
 }
 
+static Expr* builtin_nd_lane_stats(Expr* res);
+
 void ndarray_init(void) {
+    symtab_add_builtin("Internal`NDLaneFallbackStats", builtin_nd_lane_stats);
+    symtab_get_def("Internal`NDLaneFallbackStats")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Internal`NDLaneFallbackStats",
+        "Internal`NDLaneFallbackStats[] gives counters since startup for the\n"
+        "\tevaluator's element-wise kernel map over packed / NDArray operands:\n"
+        "\t\"PartialMaps\" (maps the kernel answered except for some lanes),\n"
+        "\t\"DeclinedLanes\" (lanes those maps answered through the evaluator)\n"
+        "\tand \"WholeFallbacks\" (maps that went element by element through the\n"
+        "\tList path in full).");
     symtab_add_builtin("NDArrayQ", builtin_ndarrayq);
     symtab_get_def("NDArrayQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("NDArrayQ",
@@ -3266,27 +3349,33 @@ typedef struct {
     NDType dt[NDN_MAX_ARGS];
     double sre[NDN_MAX_ARGS], sim[NDN_MAX_ARGS];
     double* ore; double* oim;
+    uint8_t* bad; int* any_bad;     /* decline mask (see "decline masks") */
 } ndn_ctx;
 
 static bool ndn_map_chunk(void* c, size_t lo, size_t hi) {
     const ndn_ctx* x = (const ndn_ctx*)c;
     double re[NDN_MAX_ARGS], im[NDN_MAX_ARGS];
+    int ab = 0;
     for (size_t i = 0; i < x->n; i++) { re[i] = x->sre[i]; im[i] = x->sim[i]; }
     for (size_t j = lo; j < hi; j++) {
         for (size_t i = 0; i < x->n; i++)
             if (x->in[i]) ndt_get(x->in[i], j, x->dt[i], &re[i], &im[i]);
-        if (!x->k->cplx(re, im, x->n, &x->ore[j], &x->oim[j])) return false;
+        if (!x->k->cplx(re, im, x->n, &x->ore[j], &x->oim[j])) {
+            ND_DECLINE_LANE(x, j, ab); x->ore[j] = x->oim[j] = 0.0;
+        }
     }
+    ND_DECLINE_FLUSH(x, ab);
     return true;
 }
 
-bool nd_op_map_nary(const NDOperand* ops, size_t n, const NDNaryKernel* k,
-                    void** out_buf, NDType* out_dt) {
+static bool nd_op_map_nary_m(const NDOperand* ops, size_t n, const NDNaryKernel* k,
+                             void** out_buf, NDType* out_dt, uint8_t* bad, int* any_bad) {
     if (!k || !k->cplx || (n != k->nargs && (k->nargs_alt == 0 || n != k->nargs_alt)) ||
         n > NDN_MAX_ARGS) return false;
     ndn_ctx x;
     memset(&x, 0, sizeof x);
     x.k = k; x.n = n;
+    x.bad = bad; x.any_bad = any_bad;
     const NDOperand* first = NULL;
     bool any_cplx = false;
     for (size_t i = 0; i < n; i++) {
@@ -3330,6 +3419,11 @@ bool nd_op_map_nary(const NDOperand* ops, size_t n, const NDNaryKernel* k,
     return true;
 }
 
+bool nd_op_map_nary(const NDOperand* ops, size_t n, const NDNaryKernel* k,
+                    void** out_buf, NDType* out_dt) {
+    return nd_op_map_nary_m(ops, n, k, out_buf, out_dt, NULL, NULL);
+}
+
 Expr* ndarray_map_nary(Expr* const* args, size_t n, const NDNaryKernel* k) {
     if (!k || n > NDN_MAX_ARGS) return NULL;
     NDOperand ops[NDN_MAX_ARGS];
@@ -3348,4 +3442,273 @@ Expr* ndarray_map_nary(Expr* const* args, size_t n, const NDNaryKernel* k) {
     void* out; NDType dto;
     if (!nd_op_map_nary(ops, n, k, &out, &dto)) return NULL;
     return expr_new_ndarray_like(psrc, first->data.ndarray.rank, first->data.ndarray.dims, out, dto);
+}
+
+/* ------------------------------------------------------------------ */
+/* The evaluator's kernel map, with per-lane fallback                  */
+/* ------------------------------------------------------------------ */
+
+/* f[...] at flat lane j: each array operand replaced by its element j, boxed
+ * exactly as ndarray_to_nested_list boxes it (so the call is the one the List
+ * path's Listable threading would make), every other operand copied. */
+static Expr* nd_lane_call(const Expr* call, size_t j) {
+    size_t n = call->data.function.arg_count;
+    Expr* a[NDN_MAX_ARGS];
+    for (size_t i = 0; i < n; i++) {
+        const Expr* x = call->data.function.args[i];
+        a[i] = is_ndarray(x) ? ndarray_buffer_element_to_expr(x->data.ndarray.data, j, x->data.ndarray.dtype)
+                             : expr_copy((Expr*)x);
+    }
+    return expr_new_function(expr_copy(call->data.function.head), a, n);
+}
+
+/* 1: a finite machine Real; 2: Complex[Real, Real] with finite parts; 0: any
+ * other value (an MPFR number, an exact number, DirectedInfinity, an
+ * unevaluated call, ...). Conservative by design: a 0 routes the whole result
+ * through the exact List-path assembly below, which is always faithful. */
+static int nd_machine_number(const Expr* e, double* re, double* im) {
+    if (!e) return 0;
+    if (e->type == EXPR_REAL) {
+        if (!isfinite(e->data.real)) return 0;
+        *re = e->data.real; *im = 0.0;
+        return 1;
+    }
+    if (head_is(e, SYM_Complex) && e->data.function.arg_count == 2 &&
+        e->data.function.args[0]->type == EXPR_REAL && e->data.function.args[1]->type == EXPR_REAL &&
+        isfinite(e->data.function.args[0]->data.real) && isfinite(e->data.function.args[1]->data.real)) {
+        *re = e->data.function.args[0]->data.real; *im = e->data.function.args[1]->data.real;
+        return 2;
+    }
+    return 0;
+}
+
+/* Rebuild the nested List of `flat` (row-major, consumed) over `dims`. */
+static Expr* nd_nest_exprs(const int64_t* dims, int rank, int level, Expr** flat, size_t* idx) {
+    if (level == rank) return flat[(*idx)++];
+    int64_t len = dims[level];
+    Expr** args = malloc(sizeof(Expr*) * (size_t)(len > 0 ? len : 1));
+    for (int64_t i = 0; i < len; i++) args[i] = nd_nest_exprs(dims, rank, level + 1, flat, idx);
+    Expr* r = expr_new_function(expr_new_symbol(SYM_List), args, (size_t)len);
+    free(args);
+    return r;
+}
+
+/* Diagnostic counters, read by NDArray`LaneFallbackStats[] (see below). */
+static uint64_t g_nd_lane_partial_maps;    /* maps completed lane by lane      */
+static uint64_t g_nd_lane_declined;        /* lanes answered by the evaluator  */
+static uint64_t g_nd_lane_whole_fallbacks; /* maps that took the whole-List path */
+
+/* The kernel answered every lane except those marked in `bad`: answer just
+ * those through the evaluator, on this (the calling) thread, in ascending lane
+ * order -- the order in which the List path's threading evaluates them, so
+ * messages are emitted once per lane, in the same order, and Quiet / Check see
+ * the same stream. Takes ownership of `out` and `bad`. `shape` supplies the
+ * rank and dims, `psrc` the presentation; `cplx_in` says an operand was
+ * complex.
+ *
+ * REPRESENTATION. Each lane's value has a head: a kernel lane is a Real when
+ * the buffer is real, a Complex when the buffer is complex and an operand was,
+ * and, for a real-input map that escaped to a complex buffer (Log, Sqrt,
+ * ArcSin on some negative lane), a Real exactly when its imaginary part is 0
+ * -- the element the scalar path returns for that lane. A declined lane's head
+ * is whatever the evaluator returned. If every lane is a machine Real, or
+ * every lane a machine Complex, the buffer is kept (in the no-decline
+ * answer's presentation): unpacking it gives the same elements, head for head.
+ * Otherwise -- a Real beside a Complex, or any non-machine value -- packing
+ * would change an element (a Real would come back as Complex[x, 0.]), so the
+ * answer is the plain List the List path builds, with the same elements. */
+static Expr* nd_finish_declined(const Expr* call, const Expr* shape, const Expr* psrc,
+                                void* out, NDType dto, uint8_t* bad, size_t sz, bool cplx_in) {
+    size_t ndecl = 0;
+    for (size_t j = 0; j < sz; j++) ndecl += bad[j];
+    if (ndecl == sz) {
+        /* Every lane declined: nothing of the kernel's is worth keeping, and
+         * the whole-List path is exactly the old behaviour. */
+        free(out); free(bad);
+        g_nd_lane_whole_fallbacks++;
+        return ndarray_delist_and_reeval(call);
+    }
+    size_t* lanes = malloc(sizeof(size_t) * ndecl);
+    Expr** rv = malloc(sizeof(Expr*) * ndecl);
+    int* kinds = malloc(sizeof(int) * ndecl);
+    double* vre = malloc(sizeof(double) * ndecl);
+    double* vim = malloc(sizeof(double) * ndecl);
+    if (!lanes || !rv || !kinds || !vre || !vim) {
+        free(lanes); free(rv); free(kinds); free(vre); free(vim); free(out); free(bad);
+        g_nd_lane_whole_fallbacks++;
+        return ndarray_delist_and_reeval(call);
+    }
+    for (size_t j = 0, t = 0; j < sz; j++) if (bad[j]) lanes[t++] = j;
+    free(bad);
+
+    /* The declined lanes, through the evaluator, in lane order. */
+    bool any_other = false, d_real = false, d_cplx = false;
+    for (size_t t = 0; t < ndecl; t++) {
+        Expr* r = eval_and_free(nd_lane_call(call, lanes[t]));
+        if (eval_is_inflight_unwind(r)) {
+            /* An Abort / TimeConstrained trip / Throw: the List path's
+             * argument loop passes it straight up. So do we, having released
+             * everything built so far. */
+            for (size_t u = 0; u < t; u++) expr_free(rv[u]);
+            free(lanes); free(rv); free(kinds); free(vre); free(vim); free(out);
+            return r;
+        }
+        rv[t] = r;
+        kinds[t] = nd_machine_number(r, &vre[t], &vim[t]);
+        if (kinds[t] == 0) any_other = true;
+        else if (kinds[t] == 1) d_real = true;
+        else d_cplx = true;
+    }
+    g_nd_lane_partial_maps++;
+    g_nd_lane_declined += ndecl;
+
+    /* The kernel lanes' heads (see REPRESENTATION). `k_mixed` is a real-input
+     * map whose complex buffer holds both real and non-real kernel lanes. */
+    bool dto_c = ndt_is_complex(dto);
+    bool k_real = false, k_cplx = false;
+    if (!dto_c) k_real = true;
+    else if (cplx_in) k_cplx = true;
+    else {
+        size_t t = 0;
+        for (size_t j = 0; j < sz && !(k_real && k_cplx); j++) {
+            if (t < ndecl && lanes[t] == j) { t++; continue; }
+            double re, im;
+            ndt_get(out, j, dto, &re, &im);
+            if (im == 0.0) k_real = true; else k_cplx = true;
+        }
+    }
+
+    int rank = shape->data.ndarray.rank;
+    const int64_t* dims = shape->data.ndarray.dims;
+    Expr* result;
+    bool all_real = !any_other && !k_cplx && !d_cplx;
+    bool all_cplx = !any_other && !k_real && !d_real;
+    if (all_real || all_cplx) {
+        NDType dfin = all_real ? NDT_FLOAT64 : NDT_COMPLEX64;
+        void* buf = out;
+        if (dfin != dto) {
+            /* Defensive: a real buffer always meets all_real and a complex
+             * one all_cplx (a real-input map whose kernel lanes are all real
+             * was narrowed before it got here), but convert if not. */
+            buf = malloc(ndt_elem_size(dfin) * sz);
+            if (buf) for (size_t j = 0; j < sz; j++) {
+                double re, im;
+                ndt_get(out, j, dto, &re, &im);
+                ndt_set(buf, j, dfin, re, im);
+            }
+            free(out);
+            if (!buf) {
+                for (size_t u = 0; u < ndecl; u++) expr_free(rv[u]);
+                free(lanes); free(rv); free(kinds); free(vre); free(vim);
+                g_nd_lane_whole_fallbacks++;
+                return ndarray_delist_and_reeval(call);
+            }
+        }
+        for (size_t t = 0; t < ndecl; t++) ndt_set(buf, lanes[t], dfin, vre[t], vim[t]);
+        result = expr_new_ndarray_like(psrc, rank, dims, buf, dfin);
+        for (size_t u = 0; u < ndecl; u++) expr_free(rv[u]);
+    } else {
+        Expr** flat = malloc(sizeof(Expr*) * sz);
+        for (size_t j = 0, t = 0; j < sz; j++) {
+            if (t < ndecl && lanes[t] == j) { flat[j] = rv[t++]; continue; }
+            double re, im;
+            ndt_get(out, j, dto, &re, &im);
+            if (!dto_c || (!cplx_in && im == 0.0)) flat[j] = expr_new_real(re);
+            else {
+                Expr* ca[2] = { expr_new_real(re), expr_new_real(im) };
+                flat[j] = expr_new_function(expr_new_symbol(SYM_Complex), ca, 2);
+            }
+        }
+        free(out);
+        size_t idx = 0;
+        result = nd_nest_exprs(dims, rank, 0, flat, &idx);
+        free(flat);
+    }
+    free(lanes); free(rv); free(kinds); free(vre); free(vim);
+    return result;
+}
+
+Expr* ndarray_map_kernel_call(const Expr* call, NDMapKind kind, const void* kern) {
+    if (!call || call->type != EXPR_FUNCTION || !kern) return NULL;
+    size_t n = call->data.function.arg_count;
+    Expr* const* args = call->data.function.args;
+    if (n < 1 || n > NDN_MAX_ARGS) return ndarray_delist_and_reeval(call);
+
+    /* Shapes and presentation, exactly as ndarray_map_unary / _binary /
+     * _binary2 / _nary decide them; anything they refuse delists as before. */
+    const Expr* first = NULL;
+    const Expr* psrc = NULL;
+    NDOperand ops[NDN_MAX_ARGS];
+    bool maskable = true;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* a = args[i];
+        ops[i] = nd_operand_of(a);
+        if (!is_ndarray(a)) continue;
+        if (!first) first = a;
+        else if (!same_shape(first, a)) return ndarray_delist_and_reeval(call);
+        /* Lane-by-lane completion only over the machine double buffers: a
+         * float32 / complex32 buffer's List path widens, and an int64 or bool
+         * one never reaches a kernel lane anyway. */
+        NDType dt = a->data.ndarray.dtype;
+        if (dt != NDT_FLOAT64 && dt != NDT_COMPLEX64) maskable = false;
+    }
+    if (!first) return NULL;
+    if (kind == ND_MAPK_UNARY) {
+        if (n != 1) return NULL;
+        psrc = first;
+    } else if (kind == ND_MAPK_BINARY) {
+        if (n != 2) return NULL;
+        psrc = (is_ndarray(args[0]) && is_ndarray(args[1])) ? nd_present_src2(args[0], args[1]) : first;
+    } else {
+        for (size_t i = 0; i < n; i++)
+            if (is_ndarray(args[i]) && (!psrc || (is_packed_list(psrc) && !is_packed_list(args[i]))))
+                psrc = args[i];
+    }
+
+    size_t sz = ndarray_size(first);
+    uint8_t* bad = (maskable && sz > 0) ? (uint8_t*)calloc(sz, 1) : NULL;
+    int any_bad = 0;
+    void* out = NULL; NDType dto = NDT_FLOAT64;
+    bool ok;
+    if (kind == ND_MAPK_UNARY)
+        ok = nd_op_map_unary_m(&ops[0], (const NDUnaryKernel*)kern, &out, &dto, bad, &any_bad);
+    else if (kind == ND_MAPK_BINARY)
+        ok = (ops[0].data && ops[1].data)
+           ? nd_op_map_binary2(&ops[0], &ops[1], (const NDBinaryKernel*)kern, &out, &dto, bad, &any_bad)
+           : nd_op_map_binary_scalar(&ops[0], &ops[1], (const NDBinaryKernel*)kern, &out, &dto, bad, &any_bad);
+    else
+        ok = nd_op_map_nary_m(ops, n, (const NDNaryKernel*)kern, &out, &dto, bad, &any_bad);
+
+    if (!ok) {
+        free(bad);
+        g_nd_lane_whole_fallbacks++;
+        return ndarray_delist_and_reeval(call);
+    }
+    if (!any_bad) {
+        free(bad);
+        return expr_new_ndarray_like(psrc, first->data.ndarray.rank, first->data.ndarray.dims, out, dto);
+    }
+    bool cplx_in = false;
+    for (size_t i = 0; i < n && !cplx_in; i++) {
+        if (ops[i].data) cplx_in = ndt_is_complex(ops[i].dt);
+        else { double re, im; bool c = false; if (scalar_value(args[i], &re, &im, &c)) cplx_in = c; }
+    }
+    return nd_finish_declined(call, first, psrc, out, dto, bad, sz, cplx_in);
+}
+
+/* Internal`NDLaneFallbackStats[] -- the counters above, since startup. A
+ * speed-independent witness that only the declined lanes of a map went the
+ * slow way (tests/test_nd_lane_fallback.c). */
+static Expr* nd_stat_rule(const char* k, uint64_t v) {
+    Expr* a[2] = { expr_new_string(k), expr_new_integer((int64_t)v) };
+    return expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
+}
+static Expr* builtin_nd_lane_stats(Expr* res) {
+    if (res->data.function.arg_count != 0) return NULL;
+    Expr* r[3] = {
+        nd_stat_rule("PartialMaps", g_nd_lane_partial_maps),
+        nd_stat_rule("DeclinedLanes", g_nd_lane_declined),
+        nd_stat_rule("WholeFallbacks", g_nd_lane_whole_fallbacks),
+    };
+    return expr_new_function(expr_new_symbol(SYM_List), r, 3);
 }
