@@ -24,6 +24,9 @@
  *       IncludeSingularTerm->True at a non-positive integer a  ->  ComplexInfinity
  *       DoublyInfinite->True   ->  Phi(z,s,a) + z^-1 Phi(1/z, s, 1-a)
  *   numeric (>= 1 inexact operand):
+ *       large a, 1/4 < |z| <= 4 off the cut
+ *                              ->  the Watson-lemma expansion a^-s Sum d_n (s)_n a^-n
+ *                                  (machine kernel and lp_large_a_cx), first
  *       |z| <= 1               ->  arb (arbitrary precision) / complex-MPFR series
  *       |z| > 1, off [1, Inf)  ->  analytic continuation: arb, else Erdelyi
  *                                  (Re a < 0 shifted to the symmetric convention)
@@ -37,6 +40,7 @@
 #include "lerchphi.h"
 #include "sym_names.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -58,6 +62,7 @@
 #include "flint_num_bridge.h" /* flint_num_lerchphi (arb acb_dirichlet_lerch_phi) */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "options.h"   /* options_parse_bools */
+#include "funcprog.h"  /* abort_protect_push/pop */
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -498,13 +503,23 @@ static mpfr_prec_t lp_out_prec(const Expr* z, const Expr* s, const Expr* a) {
 
 /* Build the numeric result: Real / Complex[Real,Real] at machine precision,
  * MPFR parts at arbitrary precision; `real_only` forces a real result. */
+static bool lp_fits_double(const mpfr_t v) {
+    if (mpfr_zero_p(v)) return true;
+    double d = mpfr_get_d(v, LRND);
+    return isfinite(d) && fabs(d) >= DBL_MIN;
+}
+
 static Expr* lp_result(const mpfr_t re, const mpfr_t im,
                        mpfr_prec_t out_prec, bool real_only) {
-    if (out_prec <= 53) {
+    if (out_prec <= 53 && lp_fits_double(re) && (real_only || lp_fits_double(im))) {
         Expr* rr = expr_new_real(mpfr_get_d(re, LRND));
         if (real_only) return rr;
         return make_complex(rr, expr_new_real(mpfr_get_d(im, LRND)));
     }
+    /* A machine call whose value lies outside the normal double range is a
+     * 53-bit MPFR (the extended-exponent machine number), never a flushed 0.
+     * or a subnormal with its bits truncated. */
+    if (out_prec < 53) out_prec = 53;
     Expr* rr = expr_new_mpfr_bits(out_prec);
     mpfr_set(rr->data.mpfr, re, LRND);
     if (real_only) return rr;
@@ -518,6 +533,186 @@ static void lp_decompose(Expr* v, Expr* zero, Expr** re, Expr** im) {
     Expr *r, *i;
     if (is_complex(v, &r, &i)) { *re = r; *im = i; }
     else { *re = v; *im = zero; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Large-a expansion (arbitrary precision)                             */
+/* ------------------------------------------------------------------ */
+
+/* Most terms of the large-a expansion before it declines. */
+#define LP_LA_NMAX 600
+
+/* Phi(z, s, a) for Re a > 0, |Im a| <= Re a, 1/4 < |z| <= 4, z off [1, Inf), by the
+ * Watson-lemma expansion of DLMF 25.14.5 (the machine kernel's
+ * zm_lerch_large_a, sf_machine_zeta.c, derives it):
+ *     Phi(z, s, a) ~ a^-s Sum_n d_n (s)_n a^-n,
+ *     d_0 = 1/(1 - z),   d_n = z/(1 - z) Sum_{j=1..n} (-1)^j d_(n-j) / j!,
+ * whose optimally truncated error is ~e^(-r Re a), r = |Log z|. Used only
+ * where r Re a already exceeds the target T ~ (wp + 16) log 2 + 3|s| (plus
+ * the terms for a large Re s and a z near the cut), so
+ * the terms fall below 2^-wp of the sum well before they turn: a huge a, where
+ * everything else fails -- the z = -1 digamma / two-Zeta forms and the
+ * positive-integer-a PolyLog reduction cancel catastrophically
+ * (LerchPhi[-1, 1, 10^40`30] was 0``28, LerchPhi[0.5`30, 2, 1000] was
+ * 8.9*10^264 for 2.0*10^-6), and the defining series or arb take 10^2+ terms
+ * or decline. Writes `out` (precision wp) and returns true, or false to
+ * decline (outside the domain, a too small, or no convergence within
+ * LP_LA_NMAX terms). */
+static bool lp_large_a_cx(lcx* out, const lcx* Z, const lcx* s, const lcx* a,
+                          mpfr_prec_t wp) {
+    if (mpfr_sgn(a->re) <= 0) return false;
+    if (mpfr_cmpabs(a->im, a->re) > 0) return false;
+    if (mpfr_cmp_ui(Z->re, 1) == 0 && mpfr_zero_p(Z->im)) return false;
+
+    bool ok = false;
+    mpfr_t t, u, r, eps, mag, prev, pair, pair_prev, smag, rho, fac;
+    mpfr_inits2(wp, t, u, r, eps, mag, prev, pair, pair_prev, smag, rho, fac, (mpfr_ptr)0);
+    lcx L, w, q, c, S, tmp, sn, pw;
+    lcx_init(&L, wp); lcx_init(&w, wp); lcx_init(&q, wp); lcx_init(&c, wp);
+    lcx_init(&S, wp); lcx_init(&tmp, wp); lcx_init(&sn, wp); lcx_init(&pw, wp);
+    lcx* d = NULL;
+    mpfr_t* ifact = NULL;
+    int nd = 0;
+
+    /* domain: 1/4 < |z| <= 4, z off the cut [1, Infinity) */
+    lcx_abs(t, Z);
+    if (mpfr_cmp_d(t, 0.25) <= 0 || mpfr_cmp_ui(t, 4) > 0) goto done;
+    if (mpfr_zero_p(Z->im) && mpfr_cmp_ui(Z->re, 1) >= 0) goto done;
+    /* r Re a >= T: the terms Gamma(n + s)/Gamma(s) (r Re a)^-n reach 2^-wp
+     * before they turn (the (Re s - 1/2) log term covers a large s), with
+     * log(1/dist) for the bound of 1/(1 - z e^-t) along t >= 0 */
+    lcx_log(&L, Z, wp);
+    lcx_abs(r, &L);
+    if (mpfr_zero_p(r)) goto done;
+    {
+        double zr = mpfr_get_d(Z->re, LRND), zi = mpfr_get_d(Z->im, LRND);
+        double zm2 = zr * zr + zi * zi, wfoot = zr / zm2;
+        double dist = fmin(hypot(1.0 - zr, zi), 1.0);
+        if (wfoot > 0.0 && wfoot < 1.0) dist = fmin(dist, fabs(zi) / sqrt(zm2));
+        lcx_abs(t, s);
+        double base = ((double)wp + 16.0) * 0.6931471805599453 + 8.0 + 3.0 * mpfr_get_d(t, LRND);
+        double T = base + fmax(0.0, mpfr_get_d(s->re, LRND) - 0.5) * log(base)
+                 + fmax(0.0, -log(dist));
+        mpfr_mul(u, r, a->re, LRND);
+        if (!(mpfr_cmp_d(u, T) >= 0)) goto done;
+    }
+    /* each term is measured against Re a (the error bound's scale), not |a| */
+    lcx_abs(rho, a);
+    mpfr_div(rho, rho, a->re, LRND);
+    mpfr_set_ui(fac, 1, LRND);
+
+    d = (lcx*)malloc(sizeof(lcx) * LP_LA_NMAX);
+    ifact = (mpfr_t*)malloc(sizeof(mpfr_t) * LP_LA_NMAX);
+    if (!d || !ifact) goto done;
+
+    /* d_0 = 1/(1 - z), w = z d_0 */
+    lcx_init(&d[0], wp); mpfr_init2(ifact[0], wp); nd = 1;
+    mpfr_ui_sub(tmp.re, 1, Z->re, LRND);
+    mpfr_neg(tmp.im, Z->im, LRND);
+    mpfr_sqr(t, tmp.re, LRND);
+    mpfr_sqr(u, tmp.im, LRND);
+    mpfr_add(t, t, u, LRND);                          /* |1 - z|^2 */
+    mpfr_div(d[0].re, tmp.re, t, LRND);
+    mpfr_div(d[0].im, tmp.im, t, LRND);
+    mpfr_neg(d[0].im, d[0].im, LRND);
+    lcx_mul(&w, Z, &d[0], wp);
+    mpfr_set_ui(ifact[0], 1, LRND);
+
+    mpfr_set_ui(eps, 1, LRND);
+    mpfr_div_2ui(eps, eps, (unsigned long)(wp - 4), LRND);
+    mpfr_set_ui(q.re, 1, LRND); mpfr_set_ui(q.im, 0, LRND);     /* (s)_n / a^n */
+    lcx_set(&S, &d[0]);
+    lcx_abs(prev, &S);
+    mpfr_set_inf(pair_prev, 1);
+
+    for (int n = 1; n < LP_LA_NMAX; n++) {
+        if (tc_deadline_passed()) break;               /* cooperative timeout */
+        lcx_init(&d[n], wp); mpfr_init2(ifact[n], wp); nd = n + 1;
+        mpfr_div_ui(ifact[n], ifact[n - 1], (unsigned long)n, LRND);
+        mpfr_set_ui(tmp.re, 0, LRND); mpfr_set_ui(tmp.im, 0, LRND);
+        for (int j = 1; j <= n; j++) {                 /* Sum (-1)^j d_(n-j)/j! */
+            mpfr_mul(t, d[n - j].re, ifact[j], LRND);
+            mpfr_mul(u, d[n - j].im, ifact[j], LRND);
+            if (j & 1) { mpfr_sub(tmp.re, tmp.re, t, LRND); mpfr_sub(tmp.im, tmp.im, u, LRND); }
+            else       { mpfr_add(tmp.re, tmp.re, t, LRND); mpfr_add(tmp.im, tmp.im, u, LRND); }
+        }
+        lcx_mul(&d[n], &w, &tmp, wp);
+        /* q *= (s + n - 1) / a */
+        mpfr_add_ui(sn.re, s->re, (unsigned long)(n - 1), LRND);
+        mpfr_set(sn.im, s->im, LRND);
+        lcx_mul(&tmp, &q, &sn, wp);
+        mpfr_sqr(t, a->re, LRND);
+        mpfr_sqr(u, a->im, LRND);
+        mpfr_add(t, t, u, LRND);                       /* |a|^2 */
+        mpfr_mul(u, tmp.re, a->re, LRND);
+        mpfr_fma(u, tmp.im, a->im, u, LRND);           /* Re(tmp conj a) */
+        mpfr_mul(q.im, tmp.im, a->re, LRND);
+        mpfr_fms(q.im, tmp.re, a->im, q.im, LRND);     /* Re a Im tmp - ... */
+        mpfr_neg(q.im, q.im, LRND);                    /* Im(tmp conj a) */
+        mpfr_div(q.re, u, t, LRND);
+        mpfr_div(q.im, q.im, t, LRND);
+        lcx_mul(&c, &d[n], &q, wp);
+        lcx_add(&S, &S, &c);
+        lcx_abs(mag, &c);
+        mpfr_mul(fac, fac, rho, LRND);
+        mpfr_mul(mag, mag, fac, LRND);
+        mpfr_add(pair, mag, prev, LRND);
+        lcx_abs(smag, &S);
+        mpfr_mul(smag, smag, eps, LRND);
+        if (mpfr_cmp(pair, smag) <= 0) { ok = true; break; }
+        if (n >= 4 && mpfr_cmp(pair, pair_prev) > 0) break;   /* diverging first */
+        mpfr_set(pair_prev, pair, LRND);
+        mpfr_set(prev, mag, LRND);
+    }
+    if (ok) {
+        /* a^-s */
+        mpfr_neg(sn.re, s->re, LRND);
+        mpfr_neg(sn.im, s->im, LRND);
+        lcx_pow(&pw, a, &sn, wp);
+        lcx_mul(out, &pw, &S, wp);
+        ok = mpfr_number_p(out->re) && mpfr_number_p(out->im);
+    }
+
+done:
+    if (d)     for (int i = 0; i < nd; i++) lcx_clear(&d[i]);
+    if (ifact) for (int i = 0; i < nd; i++) mpfr_clear(ifact[i]);
+    free(d); free(ifact);
+    mpfr_clears(t, u, r, eps, mag, prev, pair, pair_prev, smag, rho, fac, (mpfr_ptr)0);
+    lcx_clear(&L); lcx_clear(&w); lcx_clear(&q); lcx_clear(&c);
+    lcx_clear(&S); lcx_clear(&tmp); lcx_clear(&sn); lcx_clear(&pw);
+    return ok;
+}
+
+/* Numeric LerchPhi by the large-a expansion alone (lp_large_a_cx), for the
+ * callers that must try it ahead of a cancelling closed form. Returns the
+ * Real/Complex/MPFR value, or NULL when the expansion does not apply. */
+static Expr* lp_large_a_numeric(Expr* z, Expr* s, Expr* a) {
+    Expr* zero = expr_new_integer(0);
+    Expr *zre, *zim, *sre, *sim, *are, *aim;
+    lp_decompose(z, zero, &zre, &zim);
+    lp_decompose(s, zero, &sre, &sim);
+    lp_decompose(a, zero, &are, &aim);
+    mpfr_prec_t out_prec = lp_out_prec(z, s, a);
+    mpfr_prec_t wp = out_prec + 64;
+    bool real_only = (zim == zero) && (sim == zero) && (aim == zero);
+    lcx Z, sc, ac, res;
+    lcx_init(&Z, wp); lcx_init(&sc, wp); lcx_init(&ac, wp); lcx_init(&res, wp);
+    Expr* out = NULL;
+    if (lp_set_mpfr(Z.re, zre) && lp_set_mpfr(Z.im, zim) &&
+        lp_set_mpfr(sc.re, sre) && lp_set_mpfr(sc.im, sim) &&
+        lp_set_mpfr(ac.re, are) && lp_set_mpfr(ac.im, aim)) {
+        /* evaluator-free: abort-protected, so a TimeConstrained backstop
+         * never unwinds through (and leaks) its MPFR arrays; it polls the
+         * deadline itself and the timeout is taken on the way out */
+        abort_protect_push();
+        bool ok = lp_large_a_cx(&res, &Z, &sc, &ac, wp);
+        abort_protect_pop();
+        if (tc_deadline_passed()) { tc_note_deadline(); ok = false; }
+        if (ok) out = lp_result(res.re, res.im, out_prec, real_only);
+    }
+    lcx_clear(&Z); lcx_clear(&sc); lcx_clear(&ac); lcx_clear(&res);
+    expr_free(zero);
+    return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -863,6 +1058,15 @@ static Expr* lp_numeric(Expr* z, Expr* s, Expr* a, bool include_singular) {
         mpfr_t zmag; mpfr_init2(zmag, wp);
         lcx_abs(zmag, &Z);
         bool diverges = mpfr_cmp_d(zmag, 1.0 + 1e-12) > 0;
+        /* The series needs ~wp log 2 / -log|z| terms (|z| < 1), or terms
+         * k^-Re s below 2^-wp (|z| = 1); past its hard cap it cannot
+         * converge, so the call goes straight to arb instead of first running
+         * 10^5 complex-MPFR terms (0.8 s at machine precision). */
+        double zm_d = mpfr_get_d(zmag, LRND);
+        double cap_d = (double)wp * 64.0 + 100000.0;
+        bool series_hopeless = !include_singular &&
+            (zm_d < 1.0 ? (double)wp * 0.6931471805599453 / -log(zm_d) > cap_d
+                        : mpfr_get_d(sc.re, LRND) * log2(cap_d) < (double)wp);
         mpfr_clear(zmag);
         if (!diverges) {
             /* Arbitrary precision, default convention: arb's acb_dirichlet_lerch_phi
@@ -874,9 +1078,23 @@ static Expr* lp_numeric(Expr* z, Expr* s, Expr* a, bool include_singular) {
             if (fv) {
                 out = fv;
             } else {
-                int code = lp_series_cx(&res, &Z, &sc, &ac, include_singular, wp);
+                int code = series_hopeless ? LP_NOCONV
+                         : lp_series_cx(&res, &Z, &sc, &ac, include_singular, wp);
                 if (code == LP_OK)            out = lp_result(res.re, res.im, out_prec, real_only);
                 else if (code == LP_SINGULAR) out = expr_new_symbol(SYM_ComplexInfinity);
+                /* A machine call whose series did not converge (z within
+                 * ~10^-5 of 1, where it needs 10^6+ terms, and no faster
+                 * machine method applied): arb as well, rather than stay
+                 * unevaluated (LerchPhi[0.99999, 2., 100.], 14 ms). Only for
+                 * |a| <= 200: arb's integral there grows with a -- 4 s at
+                 * a = 1000, minutes at 10^6 -- and cannot be interrupted
+                 * cleanly, so a larger a stays unevaluated as before. */
+                else if (out_prec <= 53 && !include_singular &&
+                         mpfr_cmp_ui(ac.re, 200) <= 0 && mpfr_cmp_si(ac.re, -200) >= 0 &&
+                         mpfr_cmp_ui(ac.im, 200) <= 0 && mpfr_cmp_si(ac.im, -200) >= 0) {
+                    fv = flint_num_lerchphi(z, s, a);
+                    if (fv) out = numeric_lower_mpfr_to_machine(fv);
+                }
             }
         } else {
             /* |z| > 1: arb's continuation, which on the cut (1, Infinity) gives
@@ -944,9 +1162,53 @@ static bool lp_value_is(const Expr* e, long v) {
     return false;
 }
 
+/* Numeric LerchPhi for a call with at least one inexact operand: the shared
+ * double kernel sf_machine_lerchphi when all three are real machine leaves
+ * (also the NDArray / Compile kernel, ~650x faster than the MPFR series; its
+ * declines fall through), then the arbitrary-precision lp_numeric. NULL when
+ * neither answers. The MPFR-free build keeps only the machine kernel. */
+static Expr* lp_inexact_numeric(Expr* z, Expr* s, Expr* a, bool include_singular) {
+    double zd, sd, ad, v;
+    if (!include_singular &&
+        lp_leaf_double(z, &zd) && lp_leaf_double(s, &sd) &&
+        lp_leaf_double(a, &ad) && sf_machine_lerchphi(zd, sd, ad, &v))
+        return expr_new_real(v);
+#ifdef USE_MPFR
+    return lp_numeric(z, s, a, include_singular);
+#else
+    (void)include_singular;
+    return NULL;
+#endif
+}
+
 /* Single-sum dispatch (DoublyInfinite already peeled off). */
 static Expr* lerchphi_single(Expr* z, Expr* s, Expr* a, bool include_singular) {
     long m;
+    bool inexact = lp_has_inexact(z) || lp_has_inexact(s) || lp_has_inexact(a);
+
+#ifdef USE_MPFR
+    /* A large a (r Re a past the precision target, r = |Log z|) goes to the
+     * large-a expansion before anything else: it is exact to the last digit
+     * there, where the closed forms below cancel catastrophically and the
+     * series / arb take 10^2+ terms or decline. */
+    if (inexact) {
+        Expr* r = lp_large_a_numeric(z, s, a);
+        if (r) return r;
+    }
+#endif
+
+    /* An inexact call at exact z = -1 (any s), or at an exact positive integer
+     * a: numerics first. The closed forms these would take -- 2^-s (Zeta[s,
+     * a/2] - Zeta[s, (a+1)/2]), its digamma limit at s = 1, and z^-m
+     * (PolyLog[s, z] - Sum_{j<m} z^j j^-s) -- subtract nearly equal numbers,
+     * losing ~log10(a) and ~m log10(1/|z|) digits while still claiming them
+     * all (LerchPhi[0.5`30, 2, 50] kept 15 correct digits of 30). They remain
+     * the fallback when the numerics decline. */
+    if (inexact && !include_singular &&
+        (lp_value_is(z, -1) || (lp_exact_int(a, &m) && m >= 1))) {
+        Expr* r = lp_inexact_numeric(z, s, a, include_singular);
+        if (r) return r;
+    }
 
     /* z = -1, s = 1 named inexactly: the alternating series converges to
      * the digamma form (psi((a+1)/2) - psi(a/2))/2 that the exact call
@@ -1056,25 +1318,9 @@ static Expr* lerchphi_single(Expr* z, Expr* s, Expr* a, bool include_singular) {
     }
 
     /* Numeric: at least one inexact operand. */
-    if (lp_has_inexact(z) || lp_has_inexact(s) || lp_has_inexact(a)) {
-        /* Machine fast path: all three real machine leaves, default convention.
-         * Uses the shared double kernel sf_machine_lerchphi (also the NDArray /
-         * Compile kernel) -- ~650x faster than the MPFR series per call. Declines
-         * (|z| >= 1, a a non-positive integer, overflow) fall through to the
-         * accurate MPFR path below. The MPFR-free build keeps only this path. */
-        {
-            double zd, sd, ad, v;
-            if (!include_singular &&
-                lp_leaf_double(z, &zd) && lp_leaf_double(s, &sd) &&
-                lp_leaf_double(a, &ad) && sf_machine_lerchphi(zd, sd, ad, &v))
-                return expr_new_real(v);
-        }
-#ifdef USE_MPFR
-        Expr* out = lp_numeric(z, s, a, include_singular);
+    if (inexact) {
+        Expr* out = lp_inexact_numeric(z, s, a, include_singular);
         if (out) return out;
-#else
-        (void)include_singular;
-#endif
     }
 
     return NULL; /* leave symbolic */

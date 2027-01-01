@@ -254,6 +254,46 @@ void test_lp_derivatives() {
                    "{-s LerchPhi[z, 1 + s, a], s (1 + s) LerchPhi[z, 2 + s, a]}", 0);
 }
 
+/* ---- large a, the unit circle, 1 < |z| <= 4 ------------------------- */
+
+/* True when `input` (a numeric expression) is within `rel` of `ref`, both
+ * written in Mathilda syntax. */
+static void assert_rel(const char* input, const char* ref, const char* rel) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "Abs[(%s)/(%s) - 1] < %s", input, ref, rel);
+    assert_eval_eq(buf, "True", 0);
+}
+
+void test_lp_large_a() {
+    /* The z = -1 digamma / two-Zeta forms cancelled catastrophically at a
+     * large a (references: mpmath at 120-700 digits). */
+    assert_rel("LerchPhi[-1., 1, 1.*^300]", "4.9999999999999997375*^-301", "10^-15");  /* was 0. */
+    assert_rel("LerchPhi[-1., 1, 1.*^40]", "4.9999999999999998481*^-41", "10^-15");    /* 2000 ulp */
+    assert_rel("LerchPhi[-1, 1, 10^40`30]", "5*10^-41 + 25*10^-82", "10^-29");       /* 0``28 */
+    assert_rel("LerchPhi[-1, 2, 10^40`30]", "5*10^-81", "10^-29");                  /* 0``70 */
+    assert_eval_eq("Precision[LerchPhi[-1, 1, 10^40`30]] == 30.", "True", 0);
+    /* The positive-integer-a PolyLog reduction cancels at an inexact z:
+     * 8.9*10^264 for 2.0*10^-6, and 15 of 30 digits at a = 50. */
+    assert_rel("LerchPhi[0.5`30, 2, 1000]", "1.9960178967435728149974959991450191`35*^-6", "10^-29");
+    assert_rel("LerchPhi[0.5`30, 2, 50]", "0.00077058825966260915068026998900975564`35", "10^-29");
+    assert_rel("LerchPhi[-1, 1, 10^40`30 + 10^39`30 I]",
+               "4.9504950495049504950495049504950495`35*^-41 - "
+               "4.9504950495049504950495049504950495`35*^-42 I", "10^-29");
+    /* A value below the double range is the 53-bit MPFR, not 0. */
+    assert_rel("LerchPhi[-1., 2., 1.*^300]", "4.999999999999999475*^-601", "10^-15");
+    /* The unit circle, where the defining series is too slow (these stayed
+     * unevaluated), at small and large a, and a complex z. */
+    assert_rel("LerchPhi[-1., 2.5, 3.]", "0.043976584308821019292", "10^-15");
+    assert_rel("LerchPhi[-1., 2.5, 1.*^10]", "5.000000000625*^-26", "10^-15");
+    assert_rel("LerchPhi[I, 2.5, 1.*^10]", "5.00000000125*^-26 + 4.9999999999999999998*^-26 I", "10^-15");
+    assert_rel("LerchPhi[-1., -1.5, 2.3]", "1.1732336427105829113", "10^-15");
+    /* z within 10^-5 of 1 (series of 10^6+ terms; was unevaluated) */
+    assert_rel("LerchPhi[0.99999, 2., 100.]", "0.0099867877387495539931", "10^-15");
+    /* 1 < |z| <= 4 at a large a (unevaluated; 2. I ran past 20 s) */
+    assert_rel("LerchPhi[-2., 1, 1.*^40]", "3.3333333333333332321*^-41", "10^-15");
+    assert_rel("LerchPhi[2. I, 1.5, 1.*^20]", "2*^-31 + 4*^-31 I", "10^-15");
+}
+
 /* ---- symbolic fall-through ------------------------------------------ */
 
 void test_lp_symbolic() {
@@ -300,6 +340,7 @@ int main() {
     TEST(test_lp_machine_complex);
     TEST(test_lp_arbitrary_precision);
     TEST(test_lp_arbitrary_complex);
+    TEST(test_lp_large_a);
     TEST(test_lp_large_z_continuation);
     TEST(test_lp_negative_real_axis);
     TEST(test_lp_large_z_symbolic);

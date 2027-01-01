@@ -2748,6 +2748,34 @@ keeps the series.
   bits), about 3× the reference; `DoublyInfinite` at |z| < 1 adds one such call.
   Without a head shift the operands go to arb at their own precision.
   Exact `z > 1` stays symbolic (`LerchPhi[2, 2, 1/2]`), as in the reference.
+- **Large `a`, the unit circle, and `1 < |z| ≤ 4` (2027-01).** For `Re a > 0`
+  and z off the cut, the integral `Φ = 1/Γ(s) ∫₀^∞ t^(s-1) e^(-at)/(1 - z e^(-t)) dt`
+  (DLMF 25.14.5) gives by Watson's lemma
+  `Φ(z, s, a) ~ a^(-s) Σ_n d_n (s)_n a^(-n)`, `d_0 = 1/(1-z)`,
+  `d_n = z/(1-z) Σ_{j=1..n} (-1)^j d_(n-j)/j!`, with optimally truncated error
+  `~e^(-r Re a)`, `r = |Log z|`. Both kernels use it where `r Re a` passes a
+  precision target: the machine kernel (`zm_lerch_large_a`, so the scalar,
+  packed, `NDArray` and `Compile[]` surfaces agree bit for bit) and the MPFR path
+  (`lp_large_a_cx`, tried before every closed form for an inexact call). Below
+  the target the machine kernel first peels `m ≤ 2·10⁵` head terms,
+  `Φ(z,s,a) = Σ_{k<m} zᵏ (k+a)^(-s) + zᵐ Φ(z,s,a+m)` (`|z| ≤ 1` only), which
+  makes the unit circle `z = e^(iθ)`, `θ ≠ 0`, computable (the defining series
+  is too slow there). This fixes values the `z = -1` digamma / two-Zeta forms
+  and the positive-integer-`a` PolyLog reduction had cancelled away:
+  `LerchPhi[-1., 1, 1.*^300]` was `0.` (now `5.0*^-301`),
+  `LerchPhi[-1., 1, 1.*^40]` was 2000 ulp off, `LerchPhi[-1, 1, 10^40`30]` was
+  `0``28` (now `5.`30*^-41`), `LerchPhi[-1, 2, 10^40`30]` was `0``70`, and
+  `LerchPhi[0.5`30, 2, 1000]` was `8.9*10^264` (now `1.996…*10^-6`). An
+  inexact call at an exact `z = -1` or an exact positive integer `a` now takes
+  the numeric path before those closed forms (they remain the fallback), so
+  `LerchPhi[0.5`30, 2, 50]` keeps all 30 digits instead of 15. Newly evaluated:
+  `LerchPhi[-1., 2.5, 3.] = 0.0439766`, `LerchPhi[I, 2.5, 1.*^10]`,
+  `LerchPhi[-2., 1, 1.*^40] = 3.33333*10^-41`, `LerchPhi[2. I, 1.5, 1.*^20]`
+  (which had run past 20 s), and, through arb after a non-converging machine
+  series, `LerchPhi[0.99999, 2., 100.] = 0.00998679`. A machine value below
+  the double range is the 53-bit MPFR (`LerchPhi[-1., 2., 1.*^300] =
+  5.0*10^-601`), not `0.`. A positive real base's power in the machine kernels
+  is `pow(w, -Re s)` rather than `exp(-s log w)` (22 ulp at `w = 10^20`).
 - **`a ≤ 0` on the machine path** (v0.476): the same shifted head as `Zeta`,
   Σ_{k<m} zᵏ |k+a|⁻ˢ + zᵐ Φ(z, s, a+m), in the real kernel (m ≤ 10⁵), so
   `LerchPhi[0.5, 2., -1.5]` no longer goes through MPFR, and `z = 1` is

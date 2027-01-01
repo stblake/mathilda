@@ -30,7 +30,10 @@
  *    formula (DLMF 25.12.13 / Crandall eq. 1.4)
  *        Li_n(z) = (-1)^(n-1) Li_n(1/z) - (2 pi i)^n/n! B_n(1/2 + log(-z)/(2 pi i)).
  *
- *  - LerchPhi with complex z: the defining series Sum z^k (k+a)^-s, |z| < 1.
+ *  - LerchPhi: the defining series Sum z^k (k+a)^-s, |z| < 1; for a large a
+ *    (and on the unit circle, after peeling head terms) the Watson-lemma
+ *    expansion Phi ~ a^-s Sum d_n (s)_n a^-n of DLMF 25.14.5, which also
+ *    continues to 1 < |z| <= 4 off the cut (zm_lerch_large_a).
  *
  * Branch cut convention (matches the MPFR path and Mathematica): PolyLog's cut
  * is [1, Infinity), and a real z on it takes the value from below the cut.
@@ -240,6 +243,28 @@ static void zm_pow_neg(double wr, double wi, double sr, double si, double* r, do
     double Lr, Li;
     zm_log(wr, wi, &Lr, &Li);
     zm_exp(-(sr * Lr - si * Li), -(sr * Li + si * Lr), r, i);
+}
+
+/* w^-s as zm_pow_neg, for LerchPhi's kernels, with the modulus taken as
+ * pow(|w|, -Re s) e^(Im s Arg w): libm's pow is correctly rounded there, where
+ * exp(-Re s log|w|) carries |Re s log|w|| ulps (70 at w = 10^20, s = 3/2:
+ * LerchPhi[2. I, 1.5, 1.*^20] was off by 22 ulp). The phase of a positive
+ * real w comes from zm_pow_neg's double-double reduction; otherwise it is
+ * -(Re s Arg w + Im s log|w|). The zeta kernels keep zm_pow_neg. */
+static void zm_pow_neg_lp(double wr, double wi, double sr, double si, double* r, double* i) {
+    if (wi == 0.0 && wr > 0.0) {
+        double m = pow(wr, -sr);
+        if (si == 0.0) { *r = m; *i = 0.0; return; }
+        double pr, pi;
+        zm_pow_neg(wr, 0.0, 0.0, si, &pr, &pi);       /* e^(-i Im s log w) */
+        *r = m * pr; *i = m * pi;
+        return;
+    }
+    double mod = hypot(wr, wi), th = atan2(wi, wr);
+    double m = pow(mod, -sr) * (si == 0.0 ? 1.0 : exp(si * th));
+    double ph = -(sr * th + (si == 0.0 ? 0.0 : si * log(mod)));
+    *r = m * cos(ph);
+    *i = m * sin(ph);
 }
 
 /* sin(pi r) and cos(pi r) with exact argument reduction in r (so that the
@@ -680,7 +705,7 @@ static bool zm_lerch_series(double zr, double zi, double sr, double si,
             ti = real_z ? 0.0 : (hi + li) * f;
         } else {
             double fr, fi;
-            zm_pow_neg(wk, ai, sr, si, &fr, &fi);
+            zm_pow_neg_lp(wk, ai, sr, si, &fr, &fi);
             if (e != 0.0) {
                 double qr, qi;
                 zm_div(e * sr, e * si, wk, ai, &qr, &qi);
@@ -716,10 +741,192 @@ static bool zm_lerch_series(double zr, double zi, double sr, double si,
     return true;
 }
 
+/* ------------------------------------------------------------------------ */
+/* LerchPhi, large a: the Watson-lemma expansion                             */
+/* ------------------------------------------------------------------------ */
+
+#define ZM_LA_NMAX  64         /* most terms of the large-a expansion */
+#define ZM_LA_SHIFT 2.0e5      /* most head terms peeled to reach that regime */
+
+/* The first m terms Sum_{k<m} z^k (k+a)^-s (principal powers, Re a > 0) into
+ * H, and z^m into P: (k+a) by TwoSum with the power corrected to first order,
+ * z^k a double-double power, the sum Neumaier-compensated -- the same term
+ * arithmetic as zm_lerch_series. */
+static void zm_lerch_head(double zr, double zi, double sr, double si,
+                          double ar, double ai, double m,
+                          double* Hr, double* Hi, double* Pr, double* Pi, double* A) {
+    bool real = (zi == 0.0 && si == 0.0 && ai == 0.0);
+    double hr = 1.0, hi = 0.0, lr = 0.0, li = 0.0;     /* z^k = h + l */
+    double Sr = 0.0, Si = 0.0, cr = 0.0, ci = 0.0, At = 0.0;
+    for (double k = 0.0; k < m; k += 1.0) {
+        double e, wk = zm_two_sum(k, ar, &e);
+        double tr, ti;
+        if (real) {
+            double f = pow(wk, -sr);
+            if (e != 0.0) f *= 1.0 - sr * e / wk;
+            tr = (hr + lr) * f; ti = 0.0;
+        } else {
+            double fr, fi;
+            zm_pow_neg_lp(wk, ai, sr, si, &fr, &fi);
+            if (e != 0.0) {
+                double qr, qi;
+                zm_div(e * sr, e * si, wk, ai, &qr, &qi);
+                zm_mul(fr, fi, 1.0 - qr, -qi, &fr, &fi);
+            }
+            zm_mul(hr + lr, hi + li, fr, fi, &tr, &ti);
+        }
+        double nr = Sr + tr;
+        cr += fabs(Sr) >= fabs(tr) ? (Sr - nr) + tr : (tr - nr) + Sr;
+        Sr = nr;
+        double ni = Si + ti;
+        ci += fabs(Si) >= fabs(ti) ? (Si - ni) + ti : (ti - ni) + Si;
+        Si = ni;
+        At += fabs(tr) + fabs(ti);
+        zm_dd_mul(&hr, &hi, &lr, &li, zr, zi);
+    }
+    *Hr = Sr + cr; *Hi = Si + ci;
+    *Pr = hr + lr; *Pi = hi + li;
+    *A = At;
+}
+
+/* min over w in (0, 1] of |1 - z w|: the distance of 1/(1 - z e^-t) from its
+ * poles along the integration path t >= 0, which bounds it there. */
+static double zm_lerch_path_dist(double zr, double zi) {
+    double zm2 = zr * zr + zi * zi;
+    double w = zr / zm2;                               /* foot of 1 - z w = 0's line */
+    double d = fmin(hypot(1.0 - zr, zi), 1.0);         /* the ends w = 1, w -> 0 */
+    if (w > 0.0 && w < 1.0) d = fmin(d, fabs(zi) / sqrt(zm2));
+    return d;
+}
+
+/* The target r Re a of the large-a expansion: past it the optimally truncated
+ * terms Gamma(n + s)/Gamma(s) (r Re a)^-n fall below `ln_eps` (a log) of the
+ * sum before they turn -- 45 + 3|s| + (Re s - 1/2) log(...) covers the
+ * Gamma(n + s) growth for a large s -- plus log(1/dist), the bound of
+ * 1/(1 - z e^-t) along the path. */
+static double zm_lerch_target(double sr, double si, double dist, double ln_eps) {
+    double base = ln_eps + 3.0 * hypot(sr, si);
+    return base + fmax(0.0, sr - 0.5) * log(base) + fmax(0.0, -log(dist));
+}
+
+/* LerchPhi for Re a > 0, 0 < |z| <= 4, z off [1, Infinity), by the large-a
+ * expansion. From the integral (DLMF 25.14.5, valid for z in C \ [1, Inf))
+ *     Phi(z, s, a) = 1/Gamma(s) Int_0^Inf t^(s-1) e^(-a t) / (1 - z e^-t) dt
+ * and 1/(1 - z e^-t) = Sum_n d_n t^n (radius r = |Log z|, the nearest pole
+ * t = Log z), Watson's lemma gives the asymptotic expansion
+ *     Phi(z, s, a) ~ a^-s Sum_n d_n (s)_n a^-n             (|a| -> Infinity),
+ * whose optimally truncated error is ~e^(-r Re a). The coefficients follow
+ * from (1 - z e^-t) Sum d_n t^n = 1:
+ *     d_0 = 1/(1 - z),   d_n = z/(1 - z) Sum_{j=1..n} (-1)^j d_(n-j) / j!,
+ * a recurrence whose terms exceed its value by at most ~e^r (stable for the
+ * 1/4 < |z| <= 4 it is used at). When r Re a is below the target
+ * (zm_lerch_target), or |Im a| > Re a, the first m <= max_shift terms are
+ * summed directly first (|z| <= 1 only: for |z| > 1 they would grow and
+ * cancel):
+ *     Phi(z, s, a) = Sum_{k<m} z^k (k+a)^-s + z^m Phi(z, s, a + m).
+ * The stopping test measures each term against Re(a + m), the scale the
+ * error bound uses, not |a + m|. This is what keeps a huge a to an ulp (the
+ * defining series sums 10^2+ terms there, and the z = -1 digamma / two-Zeta
+ * forms cancel to nothing: LerchPhi[-1., 1, 1.*^300] was 0.), and it covers
+ * the unit circle z = e^(i t), t != 0, where the defining series converges
+ * too slowly to be summed (LerchPhi[-1., 2.5, 3.] stayed unevaluated), and
+ * 1 < |z| <= 4 at a large a. False (decline) outside the domain, past
+ * max_shift, when the expansion has not converged within ZM_LA_NMAX terms,
+ * or on a result outside the normal double range (the arbitrary-precision
+ * path answers those). */
+static bool zm_lerch_large_a(double zr, double zi, double sr, double si,
+                             double ar, double ai, double max_shift,
+                             double* vr, double* vi) {
+    if (!(ar > 0.0)) return false;
+    double zm2 = zr * zr + zi * zi;
+    if (!(zm2 <= 16.0) || zm2 == 0.0 || (zi == 0.0 && zr >= 1.0)) return false;
+    if (zm2 > 1.0) max_shift = 0.0;
+    double r = hypot(0.5 * log(zm2), atan2(zi, zr));   /* |Log z| */
+    if (!(r > 0.0)) return false;
+    double T = zm_lerch_target(sr, si, zm_lerch_path_dist(zr, zi), 45.0);
+    double m = fmax(ceil(T / r - ar), ceil(fabs(ai) - ar));
+    if (!(m > 0.0)) m = 0.0;
+    if (!(m <= max_shift)) return false;
+
+    bool real = (zi == 0.0 && si == 0.0 && ai == 0.0);
+    double Hr = 0.0, Hi = 0.0, Pr = 1.0, Pi = 0.0, A = 0.0;
+    if (m > 0.0) zm_lerch_head(zr, zi, sr, si, ar, ai, m, &Hr, &Hi, &Pr, &Pi, &A);
+
+    double eb, br = zm_two_sum(m, ar, &eb), bi = ai;    /* b = a + m */
+    double rho = hypot(br, bi) / br;                    /* |b| / Re b, <= Sqrt[2] */
+
+    /* S = Sum_n d_n (s)_n b^-n */
+    double dr[ZM_LA_NMAX], di[ZM_LA_NMAX], ifact[ZM_LA_NMAX];
+    zm_div(1.0, 0.0, 1.0 - zr, -zi, &dr[0], &di[0]);    /* d_0 = 1/(1 - z) */
+    double wr, wi;
+    zm_mul(zr, zi, dr[0], di[0], &wr, &wi);             /* w = z/(1 - z) */
+    ifact[0] = 1.0;
+    double qr = 1.0, qi = 0.0;                          /* (s)_n / b^n */
+    double Sr = dr[0], Si = di[0], cr = 0.0, ci = 0.0;
+    double prev = hypot(Sr, Si), pair_prev = HUGE_VAL, fac = 1.0;
+    bool done = false;
+    for (int n = 1; n < ZM_LA_NMAX; n++) {
+        ifact[n] = ifact[n - 1] / (double)n;
+        double ur = 0.0, ui = 0.0;
+        for (int j = 1; j <= n; j++) {
+            double f = (j & 1) ? -ifact[j] : ifact[j];
+            ur += f * dr[n - j];
+            ui += f * di[n - j];
+        }
+        zm_mul(wr, wi, ur, ui, &dr[n], &di[n]);
+        double tr, ti;
+        zm_mul(qr, qi, sr + (double)(n - 1), si, &tr, &ti);
+        zm_div(tr, ti, br, bi, &qr, &qi);
+        zm_mul(dr[n], di[n], qr, qi, &tr, &ti);
+        double nr = Sr + tr;
+        cr += fabs(Sr) >= fabs(tr) ? (Sr - nr) + tr : (tr - nr) + Sr;
+        Sr = nr;
+        double ni = Si + ti;
+        ci += fabs(Si) >= fabs(ti) ? (Si - ni) + ti : (ti - ni) + Si;
+        Si = ni;
+        fac *= rho;
+        double mag = hypot(tr, ti) * fac, pair = mag + prev;
+        if (pair <= 0.25 * ZM_EPS * hypot(Sr, Si)) { done = true; break; }
+        if (n >= 4 && pair > pair_prev) return false;   /* diverging first */
+        pair_prev = pair; prev = mag;
+    }
+    if (!done) return false;
+    Sr += cr; Si += ci;
+
+    /* b^-s, corrected to first order for the rounding of a + m */
+    double fr, fi;
+    if (real) {
+        fr = pow(br, -sr); fi = 0.0;
+        if (eb != 0.0) fr *= 1.0 - sr * eb / br;
+    } else {
+        zm_pow_neg_lp(br, bi, sr, si, &fr, &fi);
+        if (eb != 0.0) {
+            double xr, xi;
+            zm_div(eb * sr, eb * si, br, bi, &xr, &xi);
+            zm_mul(fr, fi, 1.0 - xr, -xi, &fr, &fi);
+        }
+    }
+    double tr, ti;
+    zm_mul(fr, fi, Sr, Si, &tr, &ti);
+    if (m > 0.0) zm_mul(Pr, Pi, tr, ti, &tr, &ti);
+    double Vr = Hr + tr, Vi = real ? 0.0 : Hi + ti;
+    if (!isfinite(Vr) || !isfinite(Vi)) return false;
+    /* a head of growing terms (Re s < 0) that cancels: decline, as the series
+     * does (LerchPhi[-1., -1.5, 2.3] lost 6 ulp) */
+    if (A + fabs(tr) + fabs(ti) > ZM_CANCEL_MAX * (fabs(Vr) + fabs(Vi))) return false;
+    if (!(fabs(Vr) >= DBL_MIN || fabs(Vi) >= DBL_MIN)) return false;
+    *vr = Vr; *vi = Vi;
+    return true;
+}
+
 bool sf_lerch_r(double z, double s, double a, double* out) {
     if (!isfinite(z) || !isfinite(s) || !isfinite(a)) return false;
     if (z == 1.0) return sf_zeta2_r(s, a, out);
-    if (!(fabs(z) < 1.0)) return false;
+    if (fabs(z) > 1.0) {                /* the continuation: z < -1, large a only */
+        double vi;
+        return z < 0.0 && a > 0.0 &&
+               zm_lerch_large_a(z, 0.0, s, 0.0, a, 0.0, 0.0, out, &vi);
+    }
     if (!(a > 0.0)) {                 /* a <= 0: the ((k+a)^2)^(s/2) convention */
         double m, H, Hi, P, Pi, T;
         if (!zm_shift_count(a, &m) || m > 1.0e5) return false;
@@ -731,8 +938,14 @@ bool sf_lerch_r(double z, double s, double a, double* out) {
         return true;
     }
     if (z == 0.0) { *out = pow(a, -s); return isfinite(*out); }
+    /* A large a takes the expansion outright (a few terms, exact to an ulp
+     * where the series would sum hundreds); otherwise the defining series,
+     * then the expansion after a shift of a (|z| = 1, or a slow series). */
     double vi;
-    return zm_lerch_series(z, 0.0, s, 0.0, a, 0.0, out, &vi);
+    bool big_z = fabs(z) > 0.25;
+    if (big_z && zm_lerch_large_a(z, 0.0, s, 0.0, a, 0.0, 0.0, out, &vi)) return true;
+    if (fabs(z) < 1.0 && zm_lerch_series(z, 0.0, s, 0.0, a, 0.0, out, &vi)) return true;
+    return big_z && zm_lerch_large_a(z, 0.0, s, 0.0, a, 0.0, ZM_LA_SHIFT, out, &vi);
 }
 
 bool sf_lerch_c(double zr, double zi, double sr, double si, double ar, double ai,
@@ -752,12 +965,17 @@ bool sf_lerch_c(double zr, double zi, double sr, double si, double ar, double ai
     if (zi == 0.0 && zr == 1.0) return sf_zeta2_c(sr, si, ar, ai, vr, vi);
     if (!(ar > 0.0)) return false;
     double zm2 = zr * zr + zi * zi;
-    if (!(zm2 < 1.0)) return false;
+    if (zm2 > 1.0)                                     /* the continuation: large a only */
+        return zm_lerch_large_a(zr, zi, sr, si, ar, ai, 0.0, vr, vi);
     if (zm2 == 0.0) {                                  /* a^-s */
-        zm_pow_neg(ar, ai, sr, si, vr, vi);
+        zm_pow_neg_lp(ar, ai, sr, si, vr, vi);
         return isfinite(*vr) && isfinite(*vi);
     }
-    return zm_lerch_series(zr, zi, sr, si, ar, ai, vr, vi);
+    /* as sf_lerch_r: the large-a expansion, the series, the shifted expansion */
+    bool big_z = zm2 > 0.0625;
+    if (big_z && zm_lerch_large_a(zr, zi, sr, si, ar, ai, 0.0, vr, vi)) return true;
+    if (zm2 < 1.0 && zm_lerch_series(zr, zi, sr, si, ar, ai, vr, vi)) return true;
+    return big_z && zm_lerch_large_a(zr, zi, sr, si, ar, ai, ZM_LA_SHIFT, vr, vi);
 }
 
 /* ------------------------------------------------------------------------ */

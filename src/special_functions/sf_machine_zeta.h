@@ -37,12 +37,13 @@ bool sf_hurwitz_c(double sr, double si, double ar, double ai,
 bool sf_zeta2_r(double s, double a, double* out);
 bool sf_zeta2_c(double sr, double si, double ar, double ai, double* vr, double* vi);
 
-/* LerchPhi(z, s, a) = Sum_{k>=0} z^k / (k+a)^s, real z in (-1, 1) or z = 1,
- * real s; a <= 0 in the symmetric convention. */
+/* LerchPhi(z, s, a) = Sum_{k>=0} z^k / (k+a)^s, real z in [-1, 1], real s;
+ * a <= 0 in the symmetric convention. z = -1, and z in [-4, -1) at a large a,
+ * go through the large-a (Watson) expansion. */
 bool sf_lerch_r(double z, double s, double a, double* out);
-/* LerchPhi(z, s, a) = Sum_{k>=0} z^k / (k+a)^s, complex z (|z| < 1, or z = 1),
- * complex s, complex a with Re a > 0. A wholly real call delegates to the real
- * kernel sf_machine_lerchphi. */
+/* LerchPhi(z, s, a) = Sum_{k>=0} z^k / (k+a)^s, complex z (|z| <= 1, or z = 1,
+ * or |z| <= 4 off [1, Infinity) at a large a), complex s, complex a with
+ * Re a > 0. A wholly real call delegates to the real kernel sf_machine_lerchphi. */
 bool sf_lerch_c(double zr, double zi, double sr, double si, double ar, double ai,
                 double* vr, double* vi);
 
