@@ -9,9 +9,11 @@
  *
  *   exact special values   ->  AiryBi[0] = 1/(3^(1/6) Gamma[2/3]),
  *                              AiryBi[+Infinity] = Infinity, AiryBi[-Infinity] = 0
- *   machine real           ->  unified complex-MPFR core at 53 bits, real part
- *   arbitrary real         ->  unified complex-MPFR core at mpfr_get_prec bits
- *   complex (any precision) ->  unified complex-MPFR core, Complex[..] result
+ *   machine real/complex   ->  the raw-double kernel (sf_machine_bessel.c, shared
+ *                              with ND and Compile[]); where it declines (past
+ *                              the double range, x < -1.4e10) arb at 53 bits
+ *   arbitrary real/complex ->  arb (flint_num_airy_*: phase-guarded ladder)
+ *   arb declined / no FLINT ->  the unified complex-MPFR core below
  *   everything else        ->  stays symbolic (return NULL)
  *
  * The unified core `airy_bi_core` evaluates Bi(z) and Bi'(z) together in a
@@ -848,9 +850,17 @@ static Expr* airybi_one_arg(Expr* arg) {
     if (bi_is_symbol(arg, "Indeterminate")) return expr_new_symbol(SYM_Indeterminate);
 
 #ifdef USE_MPFR
-    /* 2. Machine real. */
-    if (arg->type == EXPR_REAL)
+    /* 2. Machine real that the raw-double kernel declined (the builtin tries it
+     * first): a value past the double range, or |x| past the kernel's phase
+     * reduction. arb at 53 bits, phase-guarded, lowered to a machine Real when
+     * it fits -- microseconds where the MPFR core below took 2-5 ms (x = 150)
+     * to seconds (x = -10.^11: 0.8 s, -10.^300: 4 s). The core answers only
+     * when arb declines (or without FLINT). */
+    if (arg->type == EXPR_REAL) {
+        Expr* v = flint_num_airy_bi(arg);
+        if (v) return numeric_lower_mpfr_to_machine(v);
         return bi_eval_real(arg, 53, false);
+    }
 
     /* 3. Arbitrary-precision real -- via arb (entire, no branch cut). */
     if (arg->type == EXPR_MPFR) {
@@ -865,9 +875,10 @@ static Expr* airybi_one_arg(Expr* arg) {
         if (is_complex(arg, &re, &im) && (bi_is_inexact(re) || bi_is_inexact(im))) {
             long bits = numeric_min_inexact_bits(arg);
             mpfr_prec_t out_prec = (bits && bits > 53) ? (mpfr_prec_t)bits : 53;
-            if (out_prec > 53) {          /* arbitrary precision -> arb */
+            {   /* arb first at every precision; a machine result (the raw-double
+                 * kernel declined: past the double range) is lowered when it fits */
                 Expr* v = flint_num_airy_bi(arg);
-                if (v) return v;
+                if (v) return out_prec > 53 ? v : numeric_lower_mpfr_to_machine(v);
             }
             Expr* out = bi_eval_complex(re, im, out_prec, false);
             if (out) return out;
@@ -894,9 +905,17 @@ static Expr* airybiprime_one_arg(Expr* arg) {
     if (bi_is_symbol(arg, "Indeterminate"))  return expr_new_symbol(SYM_Indeterminate);
 
 #ifdef USE_MPFR
-    /* 2. Machine real. */
-    if (arg->type == EXPR_REAL)
+    /* 2. Machine real that the raw-double kernel declined (the builtin tries it
+     * first): a value past the double range, or |x| past the kernel's phase
+     * reduction. arb at 53 bits, phase-guarded, lowered to a machine Real when
+     * it fits -- microseconds where the MPFR core below took 2-5 ms (x = 150)
+     * to seconds (x = -10.^11: 0.8 s, -10.^300: 4 s). The core answers only
+     * when arb declines (or without FLINT). */
+    if (arg->type == EXPR_REAL) {
+        Expr* v = flint_num_airy_bi_prime(arg);
+        if (v) return numeric_lower_mpfr_to_machine(v);
         return bi_eval_real(arg, 53, true);
+    }
 
     /* 3. Arbitrary-precision real -- via arb (entire, no branch cut). */
     if (arg->type == EXPR_MPFR) {
@@ -911,9 +930,10 @@ static Expr* airybiprime_one_arg(Expr* arg) {
         if (is_complex(arg, &re, &im) && (bi_is_inexact(re) || bi_is_inexact(im))) {
             long bits = numeric_min_inexact_bits(arg);
             mpfr_prec_t out_prec = (bits && bits > 53) ? (mpfr_prec_t)bits : 53;
-            if (out_prec > 53) {          /* arbitrary precision -> arb */
+            {   /* arb first at every precision; a machine result (the raw-double
+                 * kernel declined: past the double range) is lowered when it fits */
                 Expr* v = flint_num_airy_bi_prime(arg);
-                if (v) return v;
+                if (v) return out_prec > 53 ? v : numeric_lower_mpfr_to_machine(v);
             }
             Expr* out = bi_eval_complex(re, im, out_prec, true);
             if (out) return out;

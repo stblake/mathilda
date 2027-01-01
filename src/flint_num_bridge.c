@@ -781,6 +781,11 @@ Expr* flint_num_zeta_zero(const Expr* n, long bits) {
     return out;
 }
 
+/* The Airy kernels below (zeros and values) are evaluator-free and
+ * abort-protected: they poll the TimeConstrained deadline themselves. */
+#include "core.h"       /* tc_deadline_passed, tc_note_deadline */
+#include "funcprog.h"   /* abort_protect_push / pop */
+
 /* The n-th (n >= 1) zero of AiryAi (which = 0), AiryAiPrime (1), AiryBi (2)
  * or AiryBiPrime (3): all four lie on the negative real axis.
  * arb_hypgeom_airy_zero starts from the asymptotic expansion of the zero and
@@ -796,12 +801,20 @@ Expr* flint_num_airy_zero(int which, const Expr* n, long bits) {
     arb_t z;
     arb_init(z);
     Expr* out = NULL;
+    /* Evaluator-free, so abort-protected with a deadline poll per rung: a
+     * TimeConstrained timeout at 30000 digits unwound through arb and leaked
+     * its frames. */
+    bool timed_out = false;
+    abort_protect_push();
     for (slong wp = bits + 8; wp <= 4 * (bits + NB_GUARD); wp *= 2) {   /* certified: the ball says when it is enough */
+        if (tc_deadline_passed()) { timed_out = true; break; }
         arb_hypgeom_airy_zero(which == 0 ? z : NULL, which == 1 ? z : NULL,
                               which == 2 ? z : NULL, which == 3 ? z : NULL, k, wp);
         if (arb_rel_accuracy_bits(z) >= bits) break;
     }
-    out = nb_tight_arb_to_expr(z, bits);
+    abort_protect_pop();
+    if (timed_out) tc_note_deadline();
+    else out = nb_tight_arb_to_expr(z, bits);
     arb_clear(z);
     fmpz_clear(k);
     return out;
@@ -1180,15 +1193,81 @@ bool flint_polylog_d(double sr, double si, double zr, double zi, double* rr, dou
     return ok;
 }
 
-/* Airy Ai/Bi and their derivatives. acb_hypgeom_airy computes all four at once;
- * these adapters pin one output (NULL = skip) so each fits the nb_fn1 shape. The
- * Airy functions are entire -- no branch cuts -- so arb's values match directly. */
-static void nb_airy_ai(acb_t r, const acb_t z, slong prec)  { acb_hypgeom_airy(r, NULL, NULL, NULL, z, prec); }
-static void nb_airy_aip(acb_t r, const acb_t z, slong prec) { acb_hypgeom_airy(NULL, r, NULL, NULL, z, prec); }
-static void nb_airy_bi(acb_t r, const acb_t z, slong prec)  { acb_hypgeom_airy(NULL, NULL, r, NULL, z, prec); }
-static void nb_airy_bip(acb_t r, const acb_t z, slong prec) { acb_hypgeom_airy(NULL, NULL, NULL, r, z, prec); }
+/* Airy Ai/Bi and their derivatives (which: 0 Ai, 1 Ai', 2 Bi, 3 Bi'), through
+ * acb_hypgeom_airy. The functions are entire -- no branch cuts -- so arb's
+ * values match directly. They get their own ladder instead of nb_eval1's:
+ *
+ *  - Phase guard. For large |z| the value is exp(-+zeta) times a slowly
+ *    varying factor, zeta = (2/3) z^(3/2), and an ABSOLUTE error d in zeta is
+ *    a relative error d in the value (and, on the oscillatory rays, a phase
+ *    error d). The first rung therefore carries 1.5 log2|z| extra bits, so
+ *    zeta reaches 2^-outb absolutely; nb_eval1 started at outb + 32 and, at
+ *    z = -10^300 (zeta ~ 7*10^449), its ball covered the whole envelope.
+ *  - No zero-ball acceptance. nb_emit_bits emits the midpoint of a ball that
+ *    contains 0 when its radius is below 2^-outb in ABSOLUTE terms: right for
+ *    a function that may vanish, wrong here. |Ai(-10^300)| ~ 10^-75 is below
+ *    2^-100, so AiryAi[-10^300`30] came back as 0``30 from the envelope-wide
+ *    ball [0 +- 10^-75]. An Airy function at a representable nonzero point
+ *    is not exactly 0, so such a ball is always a shortfall: climb, and on
+ *    exhausting the ladder decline (the caller's MPFR core answers).
+ *  - Abort-protected (evaluator-free) with a deadline poll between rungs: a
+ *    TimeConstrained timeout at 20000 digits otherwise unwound through
+ *    arb's frames and leaked them (11.5 MB over 17 timeouts).
+ *  - Past MPFR's exponent range the value is Overflow[] with General::ovfl
+ *    (AiryBi[10.^300], as the reference), through the nonfinite funnel. */
 
-Expr* flint_num_airy_ai(const Expr* z)       { return nb_eval1(z, nb_airy_ai);  }
+static Expr* nb_airy_eval(const Expr* z, int which) {
+    const Expr* args[1] = { z };
+    slong outb = pick_out_bits(args, 1);
+    acb_t Z, R;
+    acb_init(Z); acb_init(R);
+    Expr* out = NULL;
+    if (!expr_to_acb(z, Z, outb + NB_GUARD)) { acb_clear(Z); acb_clear(R); return NULL; }
+    slong extra = 0;
+    {
+        mag_t m; mag_init(m);
+        acb_get_mag(m, Z);
+        if (mag_cmp_2exp_si(m, 4) > 0) {
+            double l2 = mag_get_d_log2_approx(m);
+            if (l2 > 1.0e6) l2 = 1.0e6;   /* arb's own range bounds it far earlier */
+            extra = (slong)(1.5 * l2) + 8;
+        }
+        mag_clear(m);
+    }
+    abort_protect_push();
+    slong wp = outb + NB_GUARD + extra;
+    for (int attempt = 0; ; attempt++) {
+        if (tc_deadline_passed()) { tc_note_deadline(); break; }
+        if (!expr_to_acb(z, Z, wp)) break;
+        acb_hypgeom_airy(which == 0 ? R : NULL, which == 1 ? R : NULL,
+                         which == 2 ? R : NULL, which == 3 ? R : NULL, Z, wp);
+        if (!acb_is_finite(R)) {
+            if (attempt >= NB_MAX_DOUBLINGS) break;
+            wp *= 2; continue;
+        }
+        if (!acb_contains_zero(R) && acb_rel_accuracy_bits(R) >= outb + 10) {   /* +10: rounds right */
+            out = acb_to_expr(R, outb);
+            break;
+        }
+        if (attempt >= NB_MAX_DOUBLINGS) {
+            slong acc = acb_contains_zero(R) ? 0 : acb_rel_accuracy_bits(R);
+            if (acc > 2) out = acb_to_expr(R, acc);   /* the bits the ball has */
+            break;
+        }
+        wp = nb_next_wp(R, wp, outb);
+    }
+    abort_protect_pop();
+    acb_clear(Z); acb_clear(R);
+    if (out && out->type == EXPR_FUNCTION && out->data.function.arg_count == 0 &&
+        out->data.function.head->type == EXPR_SYMBOL &&
+        out->data.function.head->data.symbol.name == SYM_Overflow) {
+        expr_free(out);                          /* announce it: General::ovfl */
+        out = numeric_sanitize_nonfinite(expr_new_real(HUGE_VAL));
+    }
+    return out;
+}
+
+Expr* flint_num_airy_ai(const Expr* z)       { return nb_airy_eval(z, 0); }
 /* The error functions are entire, so arb's values need no branch adjustment.
  * Used for large complex |z|, where the MPFR Maclaurin series needs |z|^2/ln2
  * guard bits and ~e|z|^2 terms (16 s at |z| = 100 vs milliseconds here). */
@@ -1196,9 +1275,9 @@ Expr* flint_num_erf(const Expr* z)  { return nb_eval1(z, acb_hypgeom_erf);  }
 Expr* flint_num_erfc(const Expr* z) { return nb_eval1(z, acb_hypgeom_erfc); }
 Expr* flint_num_barnesg(const Expr* z) { return nb_eval1(z, acb_barnes_g); }
 Expr* flint_num_erfi(const Expr* z) { return nb_eval1(z, acb_hypgeom_erfi); }
-Expr* flint_num_airy_ai_prime(const Expr* z) { return nb_eval1(z, nb_airy_aip); }
-Expr* flint_num_airy_bi(const Expr* z)       { return nb_eval1(z, nb_airy_bi);  }
-Expr* flint_num_airy_bi_prime(const Expr* z) { return nb_eval1(z, nb_airy_bip); }
+Expr* flint_num_airy_ai_prime(const Expr* z) { return nb_airy_eval(z, 1); }
+Expr* flint_num_airy_bi(const Expr* z)       { return nb_airy_eval(z, 2); }
+Expr* flint_num_airy_bi_prime(const Expr* z) { return nb_airy_eval(z, 3); }
 
 Expr* flint_num_lerchphi(const Expr* z, const Expr* s, const Expr* a) {
     return nb_eval3(z, s, a, acb_dirichlet_lerch_phi);  /* (res, z, s, a, prec) */

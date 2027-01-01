@@ -372,6 +372,53 @@ void test_airybi_attributes() {
     ASSERT_MSG((p->attributes & ATTR_PROTECTED) != 0, "AiryBiPrime not Protected");
 }
 
+/* ==================================================================== */
+/* Regressions from the 2027-01 Airy review                              */
+/* ==================================================================== */
+
+static double bi_ulps_from(const char* input, double want) {
+    Expr* e = parse_expression(input);
+    Expr* r = evaluate(e);
+    expr_free(e);
+    ASSERT_MSG(r->type == EXPR_REAL, "%s: expected a Real result", input);
+    double got = r->data.real;
+    expr_free(r);
+    return fabs(got - want) / (nextafter(fabs(want), INFINITY) - fabs(want));
+}
+
+/* MPFR real, large negative x: |Bi| ~ 10^-75 there, below 2^-100, and the
+ * envelope-wide arb ball was emitted as 0``30 (mpmath, 2000 digits, at the
+ * dyadic value of -10^300`30). */
+void test_airybi_review_mpfr_large_negative() {
+    assert_eval_eq("Abs[AiryBi[-10^300`30]/(-5.23277371542230720103587716209674238`40*^-76) - 1] < 10^-28",
+                   "True", 0);
+    assert_eval_eq("Abs[AiryBiPrime[-10^300`30]/(-2.1092813614035681527467933845188425`40*^74) - 1] < 10^-28",
+                   "True", 0);
+}
+
+/* Machine real past the kernel's phase range: 0.7-4 s in the MPFR core,
+ * microseconds through arb (mpmath at 50 digits). */
+void test_airybi_review_machine_large_negative() {
+    ASSERT_MSG(bi_ulps_from("AiryBi[-1.*^300]", -1.8429625858302522e-76) <= 1.0, "AiryBi[-1.*^300]");
+    ASSERT_MSG(bi_ulps_from("AiryBi[-1.*^11]", -0.0009729292983633836) <= 1.0, "AiryBi[-1.*^11]");
+    assert_eval_eq("TimeConstrained[AiryBi[-1.37*^11] + AiryBiPrime[-2.1*^200], 0.5, slow] =!= slow",
+                   "True", 0);
+}
+
+/* Past MPFR's exponent range: Overflow[] with General::ovfl, as in the
+ * reference (it stayed unevaluated after 0.3 s); below it the extended
+ * number, fast (AiryBi[150.] took 2.3 ms in the MPFR core). */
+void test_airybi_review_overflow() {
+    test_mute_messages();
+    assert_eval_eq("AiryBi[1.*^300]", "Overflow[]", 0);
+    assert_eval_eq("AiryBiPrime[1.*^20]", "Overflow[]", 0);
+    assert_eval_eq("Check[AiryBi[1.*^300], fired]", "fired", 0);
+    assert_eval_eq("Abs[AiryBi[150.]/1.2804607442665579948`20*^531 - 1] < 10^-15", "True", 0);
+    assert_eval_eq("Abs[AiryBiPrime[116.68668100183642 + 69.9025177003099 I]/"
+                   "(1.0017901970199548679`20*^317 - 8.3856087548168369436`20*^316 I) - 1] < 10^-14",
+                   "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -399,6 +446,11 @@ int main() {
     TEST(test_airybiprime_series);
     TEST(test_airybiprime_derivative);
     TEST(test_airybiprime_argcount);
+
+    /* 2027-01 review regressions */
+    TEST(test_airybi_review_mpfr_large_negative);
+    TEST(test_airybi_review_machine_large_negative);
+    TEST(test_airybi_review_overflow);
 
     printf("All AiryBi tests passed.\n");
     return 0;

@@ -364,6 +364,70 @@ void test_airyai_attributes() {
     ASSERT_MSG((p->attributes & ATTR_PROTECTED) != 0, "AiryAiPrime not Protected");
 }
 
+/* ==================================================================== */
+/* Regressions from the 2027-01 Airy review                              */
+/* ==================================================================== */
+
+/* Relative distance of a machine result from a reference, in ulps of the
+ * reference. */
+static double ulps_from(const char* input, double want) {
+    double got = eval_real(input);
+    return fabs(got - want) / (nextafter(fabs(want), INFINITY) - fabs(want));
+}
+
+/* MPFR real, large negative x: arb's ball at the input precision covered the
+ * whole envelope [0 +- 10^-75], below 2^-100 in absolute terms, and the
+ * bridge emitted its midpoint: AiryAi[-10^300`30] was 0``30. The value at
+ * that dyadic point is -2.1092813614035681527467933845188425e-76 (mpmath,
+ * 2000 digits). */
+void test_airyai_review_mpfr_large_negative() {
+    assert_eval_eq("Abs[AiryAi[-10^300`30]/(-2.1092813614035681527467933845188425`40*^-76) - 1] < 10^-28",
+                   "True", 0);
+    assert_eval_eq("Abs[AiryAiPrime[-10^300`30]/(5.23277371542230720103587716209674236`40*^74) - 1] < 10^-28",
+                   "True", 0);
+    assert_eval_eq("AiryAi[-10^300`30] == 0", "False", 0);
+    assert_eval_eq("Precision[AiryAi[-10^300`30]] >= 30", "True", 0);
+}
+
+/* Machine real past the kernel's phase range (x < -1.4e10): the MPFR core
+ * took 0.8 s at -10.^11 and 4 s at -10.^300; arb with a phase guard answers
+ * in microseconds, to the ulp (mpmath at 50 digits). */
+void test_airyai_review_machine_large_negative() {
+    ASSERT_MSG(ulps_from("AiryAi[-1.*^300]", -5.332398852824959e-76) <= 1.0, "AiryAi[-1.*^300]");
+    ASSERT_MSG(ulps_from("AiryAiPrime[-1.*^11]", 307.6672585137824) <= 1.0, "AiryAiPrime[-1.*^11]");
+    assert_eval_eq("TimeConstrained[AiryAi[-1.37*^11] + AiryAiPrime[-2.1*^200], 0.5, slow] =!= slow",
+                   "True", 0);
+}
+
+/* Past MPFR's exponent range the value is Overflow[] (General::ovfl), as in
+ * the reference; it stayed unevaluated after 0.8 s. */
+void test_airyai_review_overflow() {
+    test_mute_messages();
+    assert_eval_eq("AiryAi[1.*^300 I]", "Overflow[]", 0);
+    assert_eval_eq("AiryAiPrime[Complex[-10^300`30, 1`30]]", "Overflow[]", 0);
+    assert_eval_eq("Check[AiryAi[1.*^300 I], fired]", "fired", 0);
+}
+
+/* A machine complex value in the subnormal range: the MPFR core's 53-bit
+ * result was rounded to a subnormal double, 1e13 ulp off. It is now the
+ * extended-exponent number, to 14 digits. */
+void test_airyai_review_subnormal_complex() {
+    assert_eval_eq("Abs[AiryAi[108.51489643186326 - 27.127470791505676 I]/"
+                   "(1.5827056621833879345`20*^-321 + 1.1623799814593035837`20*^-321 I) - 1] < 10^-14",
+                   "True", 0);
+    assert_eval_eq("Abs[AiryAiPrime[116.68668100183642 + 69.9025177003099 I]/"
+                   "(-8.069343332910107121`20*^-318 - 1.1694359159582246908`20*^-317 I) - 1] < 10^-14",
+                   "True", 0);
+}
+
+/* TimeConstrained inside arb: the arb ladder is abort-protected and polls
+ * the deadline, so the timeout is taken cleanly (leaks --atExit: 11.5 MB
+ * over 17 timeouts before) and the session continues. */
+void test_airyai_review_timeconstrained() {
+    assert_eval_eq("TimeConstrained[N[AiryAi[-10^6 + 10^5 I], 20000], 0.02]", "$Aborted", 0);
+    assert_eval_eq("Abs[AiryAi[2.5] - 0.01572592338047049] < 10^-16", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -391,6 +455,13 @@ int main() {
     TEST(test_airyaiprime_series);
     TEST(test_airyaiprime_derivative);
     TEST(test_airyaiprime_argcount);
+
+    /* 2027-01 review regressions */
+    TEST(test_airyai_review_mpfr_large_negative);
+    TEST(test_airyai_review_machine_large_negative);
+    TEST(test_airyai_review_overflow);
+    TEST(test_airyai_review_subnormal_complex);
+    TEST(test_airyai_review_timeconstrained);
 
     printf("All AiryAi tests passed.\n");
     return 0;
