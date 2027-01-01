@@ -2775,7 +2775,10 @@ keeps the series.
   series, `LerchPhi[0.99999, 2., 100.] = 0.00998679`. A machine value below
   the double range is the 53-bit MPFR (`LerchPhi[-1., 2., 1.*^300] =
   5.0*10^-601`), not `0.`. A positive real base's power in the machine kernels
-  is `pow(w, -Re s)` rather than `exp(-s log w)` (22 ulp at `w = 10^20`).
+  is `pow(w, -Re s)` rather than `exp(-s log w)` (22 ulp at `w = 10^20`);
+  a complex base's power forms `|w|²` in double-double and reduces the phase
+  mod 2π (11 ulp at `s = 20`, `a = 10^10 + 10^10 I`, now ≤ 1). Machine grid
+  (1632 points, arb references): worst 6.8 ulp, all at complex `s` or `a`.
   The defining series (machine and MPFR) stops on a bound for its whole
   geometric tail, `t_k q/(1 - q)`, instead of on a small term: it had left
   ~`1/(1 - |z|)` terms behind, 30 ulp at `z = 0.999`

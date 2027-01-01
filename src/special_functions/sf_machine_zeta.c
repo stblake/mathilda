@@ -260,11 +260,46 @@ static void zm_pow_neg_lp(double wr, double wi, double sr, double si, double* r,
         *r = m * pr; *i = m * pi;
         return;
     }
-    double mod = hypot(wr, wi), th = atan2(wi, wr);
-    double m = pow(mod, -sr) * (si == 0.0 ? 1.0 : exp(si * th));
-    double ph = -(sr * th + (si == 0.0 ? 0.0 : si * log(mod)));
+    /* |w|^2 in double-double: hypot's last-bit rounding, raised to the power
+     * -Re s, was |Re s| ulps of the result (12 ulp at s = 20, a = 10^10 +
+     * 10^10 I) */
+    double th = atan2(wi, wr);
+    double p1 = wr * wr, p2 = wi * wi;
+    double e1 = fma(wr, wr, -p1), e2 = fma(wi, wi, -p2);
+    double q = p1 + p2, bb = q - p1;
+    double qe = (p1 - (q - bb)) + (p2 - bb) + e1 + e2;      /* |w|^2 = q + qe */
+    double m, Lh, Ll;                                         /* log|w| = Lh + Ll */
+    if (isfinite(q) && q >= DBL_MIN) {
+        m = pow(q, -0.5 * sr) * (1.0 - 0.5 * sr * qe / q);
+        zm_log_dd(q, &Lh, &Ll);
+        Ll = 0.5 * (Ll + qe / q);
+        Lh *= 0.5;
+    } else {
+        double mod = hypot(wr, wi);
+        m = pow(mod, -sr);
+        Lh = log(mod); Ll = 0.0;
+    }
+    if (si != 0.0) m *= exp(si * th);
+    /* the phase -(Re s Arg w + Im s log|w|), with its products' rounding
+     * errors kept and the sum reduced mod 2 pi before the sin/cos (as
+     * zm_pow_neg does for a real w): a rounded phase of ~10 carried 4 ulp */
+    double a1 = sr * th, a1e = fma(sr, th, -a1);
+    double a2 = si * Lh, a2e = fma(si, Lh, -a2) + si * Ll;
+    double ph = a1 + a2, bv = ph - a1;
+    double phe = (a1 - (ph - bv)) + (a2 - bv) + a1e + a2e;
+    if (fabs(ph) < 6.0e6) {
+        static const double C1 = 6.28318530693650245667e+00;
+        static const double C2 = 2.43084020252158639064e-10;
+        static const double C3 = 8.08906499484466582320e-21;
+        double n = nearbyint(ph * 0.15915494309189533577);
+        double r1 = ph - n * C1;                              /* exact */
+        double w2 = n * C2;                                   /* exact */
+        double r2 = r1 - w2;
+        double e2r = (r1 - r2) - w2;
+        ph = r2 + ((e2r - n * C3) + phe);
+    }
     *r = m * cos(ph);
-    *i = m * sin(ph);
+    *i = -m * sin(ph);
 }
 
 /* sin(pi r) and cos(pi r) with exact argument reduction in r (so that the
