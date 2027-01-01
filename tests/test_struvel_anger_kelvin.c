@@ -333,6 +333,20 @@ void test_kelvin_zero() {
     assert_eval_eq("KelvinKer[nu, 0]", "KelvinKer[nu, 0]", 0);
 }
 
+/* Arbitrary precision: a large real z by the Hankel-type expansion of the
+ * Laplace integral, a large complex z by the integral itself (review #9: the
+ * 1.4-million-bit series behind N[AngerJ[1/3, 10^6], 50] could only be timed
+ * out, and a timeout inside it leaked); TimeConstrained still stops them. */
+void test_anger_weber_large_arb() {
+    assert_true("Abs[N[AngerJ[1/3, 10^6], 50] - (-0.0000760168930438613685174992723958574`40)] < 10^-37");
+    assert_true("Abs[N[WeberE[1/3, 10^6], 50] - 0.0007937512289162244631549122364458618`40] < 10^-36");
+    assert_true("Abs[N[WeberE[2/5, 500], 30] - (-0.02937418381500419927982864809458618`32)] < 10^-30");
+    assert_true("Abs[N[AngerJ[1/3, 30000 + 7 I], 30] - (-2.348355520151103393177405883403422`32 - "
+                "0.9301637716098549320628276714056745`32 I)] < 10^-28");
+    assert_true("First[AbsoluteTiming[N[AngerJ[1/3, 30000 + 7 I], 30]]] < 1.");
+    assert_eval_eq("TimeConstrained[N[AngerJ[1/3, 9000 I], 30], 0.02]", "$Aborted", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -347,6 +361,7 @@ int main() {
     TEST(test_attributes);
     TEST(test_kelvin_rays);
     TEST(test_kelvin_zero);
+    TEST(test_anger_weber_large_arb);
 
     printf("All StruveL / AngerJ / WeberE / Kelvin tests passed.\n");
     return 0;

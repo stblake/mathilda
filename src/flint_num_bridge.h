@@ -266,6 +266,9 @@ Expr* flint_num_struvel(const Expr* nu, const Expr* z);     /* StruveL[nu, z]   
 /* AngerJ[nu, z] (weber == 0) / WeberE[nu, z] (weber == 1) through the two
  * regularized 1F2 series of DLMF 11.10.8-11; whole complex plane. */
 Expr* flint_num_anger_weber(const Expr* nu, const Expr* z, int weber);
+/* AngerJ[nu, mu, z] / WeberE[nu, mu, z] -- the associated functions, through
+ * two regularized 2F3 series; unevaluated (NULL) at a negative-integer mu. */
+Expr* flint_num_anger_weber3(const Expr* nu, const Expr* mu, const Expr* z, int weber);
 /* KelvinBer / KelvinBei / KelvinKer / KelvinKei [nu, z] (which = 0..3): ber/bei
  * from two 0F1~ at +-i z^2/4, ker/kei from K_nu at z e^(+-pi i/4) with the
  * DLMF 10.34.2 continuation, so the only cut is the negative real axis. */

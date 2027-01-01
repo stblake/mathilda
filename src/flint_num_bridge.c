@@ -21,6 +21,8 @@
 #endif
 #include <float.h>
 #include "numeric.h"           /* arg_is_inexact, numeric_lower_mpfr_to_machine */
+#include "core.h"              /* tc_deadline_passed, tc_note_deadline */
+#include "funcprog.h"          /* abort_protect_push/pop: evaluator-free ladders */
 
 #if defined(USE_FLINT) && defined(USE_MPFR)
 
@@ -50,6 +52,8 @@
 #include <flint/acb_hypgeom.h>
 #include <flint/arb_hypgeom.h>
 #include <flint/acb_poly.h>
+#include <flint/acb_calc.h>
+#include <flint/arb_calc.h>        /* ARB_CALC_SUCCESS */
 
 /* ------------------------------------------------------------------ */
 /*  Expr -> acb  (numeric scalars only)                                */
@@ -3805,6 +3809,7 @@ static void nb_anger_weber(acb_t res, const acb_t nu, const acb_t z, int weber, 
     acb_add(&b[0], t, h, prec);            /* 1 + nu/2 */
     acb_sub(&b[1], t, h, prec);            /* 1 - nu/2 */
     acb_hypgeom_pfq(s1, a, 1, b, 2, w, 1, prec);
+    if (tc_deadline_passed()) { acb_indeterminate(res); goto out; }  /* see nb_aw_ladder */
 
     acb_set_d(t, 1.5);
     acb_add(&b[0], t, h, prec);            /* 3/2 + nu/2 */
@@ -3821,19 +3826,386 @@ static void nb_anger_weber(acb_t res, const acb_t nu, const acb_t z, int weber, 
         acb_mul(res, sn, s1, prec);
         acb_submul(res, cs, s2, prec);
     }
-
+out:
     acb_clear(&a[0]); acb_clear(&b[0]); acb_clear(&b[1]);
     acb_clear(w); acb_clear(h); acb_clear(s1); acb_clear(s2);
     acb_clear(sn); acb_clear(cs); acb_clear(t);
 }
-static void nb_anger_j(acb_t r, const acb_t nu, const acb_t z, slong prec) {
-    nb_anger_weber(r, nu, z, 0, prec);
+/* The associated functions AngerJ[nu, mu, z] / WeberE[nu, mu, z] (see
+ * sf_machine_angerkelvin.c for the series): with p = 1 + (mu - nu)/2,
+ * q = 1 + (mu + nu)/2, w = -z^2/4 and the REGULARIZED 2F3 (so a non-positive
+ * integer p or q needs no special case),
+ *   S1 = Gamma(1+mu) Gamma(1/2) 2F3~((1+mu)/2, (2+mu)/2; 1/2, p, q; w)
+ *   S2 = (z/2) Gamma(2+mu) Gamma(3/2) 2F3~((2+mu)/2, (3+mu)/2; 3/2, p+1/2, q+1/2; w)
+ *   J_nu^mu = cos(nu pi/2) S1 + sin(nu pi/2) S2,  E_nu^mu = sin(nu pi/2) S1 - cos(nu pi/2) S2.
+ * Gamma(1+mu) has poles at the negative integers mu: the ball is then not
+ * finite and the call stays unevaluated. */
+static void nb_anger_weber3(acb_t res, const acb_t nu, const acb_t mu, const acb_t z,
+                            int weber, slong prec) {
+    acb_struct a[2], b[3];
+    acb_t w, h, s1, s2, sn, cs, t, g;
+    for (int i = 0; i < 2; i++) acb_init(&a[i]);
+    for (int i = 0; i < 3; i++) acb_init(&b[i]);
+    acb_init(w); acb_init(h); acb_init(s1); acb_init(s2);
+    acb_init(sn); acb_init(cs); acb_init(t); acb_init(g);
+
+    acb_mul(w, z, z, prec);
+    acb_mul_2exp_si(w, w, -2);
+    acb_neg(w, w);                                   /* -z^2/4 */
+    acb_sub(h, mu, nu, prec);
+    acb_mul_2exp_si(h, h, -1);
+    acb_add_ui(&b[1], h, 1, prec);                   /* p */
+    acb_add(h, mu, nu, prec);
+    acb_mul_2exp_si(h, h, -1);
+    acb_add_ui(&b[2], h, 1, prec);                   /* q */
+
+    acb_add_ui(t, mu, 1, prec);
+    acb_mul_2exp_si(&a[0], t, -1);                   /* (1+mu)/2 */
+    acb_add_ui(t, mu, 2, prec);
+    acb_mul_2exp_si(&a[1], t, -1);                   /* (2+mu)/2 */
+    acb_set_d(&b[0], 0.5);
+    acb_hypgeom_pfq(s1, a, 2, b, 3, w, 1, prec);
+    if (tc_deadline_passed()) { acb_indeterminate(res); goto out; }  /* see nb_aw_ladder */
+    acb_add_ui(t, mu, 1, prec);
+    acb_gamma(g, t, prec);                           /* Gamma(1+mu) */
+    acb_mul(s1, s1, g, prec);
+    arb_const_sqrt_pi(acb_realref(t), prec); arb_zero(acb_imagref(t));
+    acb_mul(s1, s1, t, prec);                        /* * Gamma(1/2) */
+
+    acb_set(&a[0], &a[1]);                           /* (2+mu)/2 */
+    acb_add_ui(t, mu, 3, prec);
+    acb_mul_2exp_si(&a[1], t, -1);                   /* (3+mu)/2 */
+    acb_set_d(&b[0], 1.5);
+    acb_set_d(t, 0.5);
+    acb_add(&b[1], &b[1], t, prec);                  /* p + 1/2 */
+    acb_add(&b[2], &b[2], t, prec);                  /* q + 1/2 */
+    acb_hypgeom_pfq(s2, a, 2, b, 3, w, 1, prec);
+    acb_add_ui(t, mu, 2, prec);
+    acb_gamma(g, t, prec);                           /* Gamma(2+mu) */
+    acb_mul(s2, s2, g, prec);
+    arb_const_sqrt_pi(acb_realref(t), prec); arb_zero(acb_imagref(t));
+    acb_mul_2exp_si(t, t, -1);                       /* Gamma(3/2) = sqrt(pi)/2 */
+    acb_mul(s2, s2, t, prec);
+    acb_mul_2exp_si(t, z, -1);
+    acb_mul(s2, s2, t, prec);                        /* * z/2 */
+
+    acb_mul_2exp_si(h, nu, -1);
+    acb_sin_cos_pi(sn, cs, h, prec);
+    if (!weber) { acb_mul(res, cs, s1, prec); acb_addmul(res, sn, s2, prec); }
+    else        { acb_mul(res, sn, s1, prec); acb_submul(res, cs, s2, prec); }
+out:
+    for (int i = 0; i < 2; i++) acb_clear(&a[i]);
+    for (int i = 0; i < 3; i++) acb_clear(&b[i]);
+    acb_clear(w); acb_clear(h); acb_clear(s1); acb_clear(s2);
+    acb_clear(sn); acb_clear(cs); acb_clear(t); acb_clear(g);
 }
-static void nb_weber_e(acb_t r, const acb_t nu, const acb_t z, slong prec) {
-    nb_anger_weber(r, nu, z, 1, prec);
+
+/* Large real z > 0, real nu (DLMF 11.10.4, 11.10.6 with the A_nu of 11.10.?
+ * expanded by Watson's lemma -- u = sinh t turns A_nu(z) = (1/pi) Int_0^inf
+ * e^{-nu t - z sinh t} dt into (1/pi) Int_0^inf e^{-zu} g(u) du, g(u) =
+ * e^{-nu asinh u}/sqrt(1+u^2), whose Taylor coefficients times k! satisfy
+ *   d_0 = 1, d_1 = -nu, d_{k+2} = -((k+1)^2 - nu^2) d_k,
+ * so A_nu(z) ~ (1/pi) Sum_k d_k / z^(k+1), and A_{-nu} flips the odd terms:
+ *   J_nu(z) = J_nu(z) + sin(nu pi) A_nu(z),
+ *   E_nu(z) = -Y_nu(z) - cos(nu pi) A_nu(z) - A_{-nu}(z).
+ * Checked against mpmath at 50 digits. The series route has to start at
+ * ~1.45 z bits, so N[AngerJ[1/3, 10^6], 50] was a 1.4-million-bit 1F2 (a
+ * TimeConstrained timeout inside it leaked); this route costs one J or Y. As
+ * nb_struve_large: only where z is large against the precision and the order,
+ * the first neglected term (past the terms' minimum) added as the error
+ * radius; indeterminate elsewhere, and the caller falls to the series. */
+static void nb_anger_weber_large(acb_t res, const acb_t nu, const acb_t z, int weber,
+                                 slong prec) {
+    if (!acb_is_real(nu) || !acb_is_real(z)) { acb_indeterminate(res); return; }
+    arb_t N, Z, d0, d1, t, zp, Se, So, e, f;
+    arb_init(N); arb_init(Z); arb_init(d0); arb_init(d1); arb_init(t); arb_init(zp);
+    arb_init(Se); arb_init(So); arb_init(e); arb_init(f);
+    acb_get_real(N, nu);
+    acb_get_real(Z, z);
+    double zd = arf_get_d(arb_midref(Z), ARF_RND_DOWN);
+    double nd = arf_get_d(arb_midref(N), ARF_RND_NEAR);
+    int ok = 0;
+    if (!arb_is_positive(Z) || !(zd > 2.0 * (double)prec + 64.0) ||
+        !(zd > 4.0 * (nd * nd + 1.0))) goto done;
+    /* d_k / z^(k+1) for k = 0, 1, carried two at a time (the recurrence steps
+     * by 2): d0 = d_k/z^(k+1), d1 = d_{k+1}/z^(k+2) */
+    arb_inv(d0, Z, prec);                            /* 1/z     */
+    arb_sqr(zp, Z, prec);                            /* z^2     */
+    arb_div(d1, N, zp, prec);
+    arb_neg(d1, d1);                                 /* -nu/z^2 */
+    arb_set(Se, d0);
+    arb_set(So, d1);
+    for (slong k = 0; k < 4 * prec + 1000; k += 2) {
+        /* d_{k+2}/z^(k+3) = -((k+1)^2 - nu^2) d_k/z^(k+1) / z^2, likewise k+3 */
+        arb_sqr(t, N, prec);
+        arb_set_si(e, (k + 1) * (k + 1));
+        arb_sub(e, e, t, prec);
+        arb_mul(d0, d0, e, prec); arb_div(d0, d0, zp, prec); arb_neg(d0, d0);
+        arb_set_si(f, (k + 2) * (k + 2));
+        arb_sub(f, f, t, prec);
+        arb_mul(d1, d1, f, prec); arb_div(d1, d1, zp, prec); arb_neg(d1, d1);
+        if (arb_is_zero(d0) && arb_is_zero(d1)) { ok = 1; break; }   /* terminated */
+        if ((double)(k + 2) >= fabs(nd) + 1.0) {
+            mag_t m0, m1, mk;
+            mag_init(m0); mag_init(m1); mag_init(mk);
+            arb_get_mag(m0, d0);
+            arb_get_mag(m1, d1);
+            mag_max(m0, m0, m1);
+            arb_get_mag_lower(mk, Se);
+            mag_mul_2exp_si(mk, mk, -(prec + 16));
+            int small = mag_cmp(m0, mk) <= 0;
+            if (small) {
+                mag_mul_2exp_si(m0, m0, 1);          /* both parities' next terms */
+                arb_add_error_mag(Se, m0);
+                arb_add_error_mag(So, m0);
+            }
+            mag_clear(m0); mag_clear(m1); mag_clear(mk);
+            if (small) { ok = 1; break; }
+        }
+        arb_add(Se, Se, d0, prec);
+        arb_add(So, So, d1, prec);
+    }
+    if (ok) {
+        arb_t Ap, Am, pi, s, c;
+        arb_init(Ap); arb_init(Am); arb_init(pi); arb_init(s); arb_init(c);
+        arb_const_pi(pi, prec);
+        arb_add(Ap, Se, So, prec); arb_div(Ap, Ap, pi, prec);      /* A_nu  */
+        arb_sub(Am, Se, So, prec); arb_div(Am, Am, pi, prec);      /* A_-nu */
+        arb_sin_cos_pi(s, c, N, prec);
+        if (!weber) {
+            acb_hypgeom_bessel_j(res, nu, z, prec);
+            arb_addmul(acb_realref(res), s, Ap, prec);
+        } else {
+            acb_hypgeom_bessel_y(res, nu, z, prec);
+            acb_neg(res, res);
+            arb_submul(acb_realref(res), c, Ap, prec);
+            arb_sub(acb_realref(res), acb_realref(res), Am, prec);
+        }
+        arb_zero(acb_imagref(res));
+        arb_clear(Ap); arb_clear(Am); arb_clear(pi); arb_clear(s); arb_clear(c);
+    }
+done:
+    if (!ok) acb_indeterminate(res);
+    arb_clear(N); arb_clear(Z); arb_clear(d0); arb_clear(d1); arb_clear(t); arb_clear(zp);
+    arb_clear(Se); arb_clear(So); arb_clear(e); arb_clear(f);
 }
+
+/* A complex z away from the imaginary axis, |z| large: DLMF 11.10.4-6 with the
+ * Laplace-type integral evaluated by arb's rigorous Gauss-Legendre integrator.
+ * After the parity reflection to Re z > 0 (J_nu(-z) = J_{-nu}(z),
+ * E_nu(-z) = -E_{-nu}(z)):
+ *   J_nu(z) = J_nu(z) + (sin(nu pi)/pi) Int_0^inf e^{-nu t - z sinh t} dt,
+ *   E_nu(z) = -Y_nu(z) - (1/pi) Int_0^inf (e^{nu t} + cos(nu pi) e^{-nu t}) e^{-z sinh t} dt.
+ * The integrand is entire (no analytic-continuation checks needed), and past
+ * T -- where e^{|nu| t - x sinh t} (x = Re z) has fallen 2^-(prec+20) -- the tail
+ * is at most 2 e^{|nu| T - x sinh T} / (x cosh T - |nu|) (sinh t >= sinh T +
+ * (t - T) cosh T), added to the ball. The power series needs ~1.45 (|z| -
+ * |Im z|) bits of cancellation: N[AngerJ[1/3, 3 10^4 + 7 I], 30] was a
+ * 43000-bit 1F2 taking 2.8 s (and that one uninterruptible call was the
+ * TimeConstrained overrun); here it is two Bessel functions and one
+ * integral, a few ms. */
+typedef struct { acb_struct nu, z, cpi; int weber; } nb_aw_int_param;
+
+static int nb_aw_integrand(acb_ptr res, const acb_t t, void* param, slong order, slong prec) {
+    nb_aw_int_param* P = (nb_aw_int_param*)param;
+    (void)order;                                   /* entire: holomorphic everywhere */
+    acb_t s, u, e;
+    acb_init(s); acb_init(u); acb_init(e);
+    acb_sinh(s, t, prec);
+    acb_mul(s, s, &P->z, prec);
+    acb_neg(s, s);                                 /* -z sinh t */
+    acb_mul(u, &P->nu, t, prec);                   /* nu t */
+    acb_sub(e, s, u, prec);
+    acb_exp(e, e, prec);                           /* e^{-nu t - z sinh t} */
+    if (!P->weber) {
+        acb_swap(res, e);
+    } else {
+        acb_mul(e, e, &P->cpi, prec);
+        acb_add(u, s, u, prec);
+        acb_exp(u, u, prec);                       /* e^{nu t - z sinh t} */
+        acb_add(res, u, e, prec);
+    }
+    acb_clear(s); acb_clear(u); acb_clear(e);
+    return 0;
+}
+
+static void nb_anger_weber_int(acb_t res, const acb_t nu0, const acb_t z0, int weber,
+                               slong prec) {
+    if (!acb_is_real(nu0)) { acb_indeterminate(res); return; }
+    nb_aw_int_param P;
+    acb_init(&P.nu); acb_init(&P.z); acb_init(&P.cpi);
+    P.weber = weber;
+    int flip = arf_sgn(arb_midref(acb_realref(z0))) < 0;
+    if (flip) { acb_neg(&P.nu, nu0); acb_neg(&P.z, z0); }
+    else      { acb_set(&P.nu, nu0); acb_set(&P.z, z0); }
+    double x = arf_get_d(arb_midref(acb_realref(&P.z)), ARF_RND_DOWN);
+    double an = fabs(arf_get_d(arb_midref(acb_realref(&P.nu)), ARF_RND_UP)) + 1e-300;
+    acb_t I, a, b, sn, cs;
+    arb_t bnd;
+    acb_init(I); acb_init(a); acb_init(b); acb_init(sn); acb_init(cs);
+    arb_init(bnd);
+    int ok = 0;
+    if (!(x > 0.0)) goto done;
+    {
+        /* T: past the peak (cosh t_p = |nu|/x), where |nu| t - x sinh t is
+         * (prec + 20) ln 2 below its peak -- as aw_cutoff */
+        double target = (double)(prec + 20) * 0.6931471805599453;
+        double tp = an > x ? acosh(an / x) : 0.0;
+        double g0 = an * tp - x * sinh(tp);
+        double T = tp + 1.0;
+        for (int i = 0; i < 60; i++) {
+            double g = an * T - x * sinh(T) - (g0 - target), dg = an - x * cosh(T);
+            if (!(dg < 0.0)) { T += 1.0; continue; }
+            double Tn = T - g / dg;
+            if (Tn <= tp) Tn = 0.5 * (T + tp);
+            if (fabs(Tn - T) < 1e-6 * T) { T = Tn; break; }
+            T = Tn;
+        }
+        if (!(T > 0.0) || T > 700.0 || !(x * cosh(T) > an)) goto done;
+        acb_zero(a);
+        acb_set_d(b, T);
+        if (weber) { acb_cos_pi(&P.cpi, &P.nu, prec); }
+        mag_t tol;
+        mag_init(tol);
+        mag_set_ui_2exp_si(tol, 1, -(prec + 10));
+        int st = acb_calc_integrate(I, nb_aw_integrand, &P, a, b, prec, tol, NULL, prec);
+        mag_clear(tol);
+        if (st != ARB_CALC_SUCCESS || !acb_is_finite(I)) goto done;
+        /* the tail, doubled for the weber pair of exponentials */
+        {
+            arb_t tt, u, v;
+            arb_init(tt); arb_init(u); arb_init(v);
+            arb_set_d(tt, T);
+            arb_sinh_cosh(u, v, tt, 53);
+            arb_get_abs_ubound_arf(arb_midref(bnd), acb_realref(&P.nu), 53);  /* |nu| */
+            arb_set_arf(bnd, arb_midref(bnd));
+            arb_mul(tt, tt, bnd, 53);                                       /* |nu| T */
+            arb_set_d(u, x * sinh(T) * (1.0 - 1e-12));
+            arb_sub(tt, tt, u, 53);
+            arb_exp(tt, tt, 53);
+            arb_set_d(v, x * cosh(T) * (1.0 - 1e-12));
+            arb_sub(v, v, bnd, 53);
+            arb_div(tt, tt, v, 53);
+            arb_mul_2exp_si(tt, tt, weber ? 2 : 1);
+            mag_t m; mag_init(m);
+            arb_get_mag(m, tt);
+            acb_add_error_mag(I, m);
+            mag_clear(m);
+            arb_clear(tt); arb_clear(u); arb_clear(v);
+        }
+        acb_const_pi(a, prec);
+        acb_div(I, I, a, prec);                    /* (1/pi) Int */
+        if (!weber) {
+            acb_sin_pi(sn, &P.nu, prec);
+            acb_hypgeom_bessel_j(res, &P.nu, &P.z, prec);
+            acb_addmul(res, sn, I, prec);
+        } else {
+            acb_hypgeom_bessel_y(res, &P.nu, &P.z, prec);
+            acb_add(res, res, I, prec);
+            acb_neg(res, res);
+            if (flip) acb_neg(res, res);           /* E_nu(z) = -E_{-nu}(-z) */
+        }
+        ok = acb_is_finite(res);
+    }
+done:
+    if (!ok) acb_indeterminate(res);
+    acb_clear(I); acb_clear(a); acb_clear(b); acb_clear(sn); acb_clear(cs);
+    arb_clear(bnd);
+    acb_clear(&P.nu); acb_clear(&P.z); acb_clear(&P.cpi);
+}
+
+/* The Anger-Weber ladder (two and three arguments). As nb_eval2_series, with
+ * its cancellation allowance for the power series read off z (~1.45 |z| bits;
+ * arb's 1F2 needs them even on the imaginary axis, where the terms keep one
+ * sign: with (|z| - |Im z|) instead, N[AngerJ[1/3, 10^4 I], 30] came back
+ * unevaluated), and:
+ *  - a large real z tries nb_anger_weber_large first (two arguments), then,
+ *    off the imaginary axis, where the series would need far more bits than
+ *    the answer, nb_anger_weber_int;
+ *  - every kernel call up to NB_AW_PROTECT_BITS of working precision runs
+ *    abort-protected (abort_protect_push/pop, the Permanent pattern):
+ *    TimeConstrained's asynchronous backstop otherwise unwinds out of a long
+ *    acb_hypgeom_pfq at a FLINT allocation safepoint and leaks everything the
+ *    call holds (the review measured 4.5 MB over 12 timeouts). The deadline
+ *    is polled at every rung and between the two hypergeometric calls of a
+ *    rung; once it has passed the balls are freed, tc_note_deadline()
+ *    records the timeout and the call returns NULL -- the overrun is bounded
+ *    by one hypergeometric call, ~0.15 s at the cap. Above the cap one call
+ *    can take minutes (N[AngerJ[1/3, 10^6 I], 30] is a 1.45-million-bit
+ *    1F2), and an uninterruptible minute is worse than the leak of one
+ *    unwound call, so such a call stays interruptible as before.
+ * It never runs evaluator code, as abort protection requires. */
+#define NB_AW_PROTECT_BITS 16384
+#define NB_AW_PROTECT(wp, CALL) do {                                            \
+        int prot_ = (wp) <= NB_AW_PROTECT_BITS;                                \
+        if (prot_) abort_protect_push();                                       \
+        CALL;                                                                  \
+        if (prot_) abort_protect_pop();                                        \
+    } while (0)
+static Expr* nb_aw_ladder(const Expr* nu, const Expr* mu, const Expr* z, int weber) {
+    const Expr* args[3] = { nu, mu ? mu : z, z };
+    slong outb = pick_out_bits(args, 3);
+    Expr* out = NULL;
+    acb_t NU, MU, Z, R;
+    acb_init(NU); acb_init(MU); acb_init(Z); acb_init(R);
+    slong cancel = 0;
+    if (expr_to_acb(z, Z, 53)) {
+        double zr = arf_get_d(arb_midref(acb_realref(Z)), ARF_RND_UP);
+        double zi = arf_get_d(arb_midref(acb_imagref(Z)), ARF_RND_UP);
+        double za = hypot(zr, zi);
+        if (za > 0.0 && za < 1e18) cancel = (slong)(1.45 * za) + 8;
+        if (!mu && zi == 0.0 && zr > 0.0 && za < 1e18) {
+            /* the large-z route: one rung suffices or it declines (indeterminate) */
+            slong wp = outb + NB_GUARD;
+            if (expr_to_acb(nu, NU, wp) && expr_to_acb(z, Z, wp)) {
+                NB_AW_PROTECT(wp, nb_anger_weber_large(R, NU, Z, weber, wp));
+                if (acb_is_finite(R)) {
+                    slong bits = nb_emit_bits(R, outb);
+                    if (bits > 0) out = acb_to_expr(R, bits);
+                }
+            }
+        }
+    }
+    /* the integral route, where the series would need far more bits than
+     * the answer and the rays of the integral do not turn too often */
+    if (!out && !mu && cancel > 2 * outb + 64 && expr_to_acb(z, Z, 53)) {
+        double zr = fabs(arf_get_d(arb_midref(acb_realref(Z)), ARF_RND_NEAR));
+        double zi = fabs(arf_get_d(arb_midref(acb_imagref(Z)), ARF_RND_NEAR));
+        for (int attempt = 0; zr * 8.0 >= zi && attempt < 4 && !out; attempt++) {
+            if (tc_deadline_passed()) { tc_note_deadline(); goto finish; }
+            slong wp = (outb + NB_GUARD) << attempt;
+            if (!expr_to_acb(nu, NU, wp) || !expr_to_acb(z, Z, wp)) break;
+            NB_AW_PROTECT(wp, nb_anger_weber_int(R, NU, Z, weber, wp));
+            if (!acb_is_finite(R)) break;
+            if (nb_should_retry(R, outb, attempt) && attempt < 3) continue;
+            slong bits = nb_emit_bits(R, outb);
+            if (bits > 0) out = acb_to_expr(R, bits);
+        }
+    }
+    for (int attempt = 0; !out; attempt++) {
+        if (tc_deadline_passed()) { tc_note_deadline(); break; }
+        slong wp = (outb + NB_GUARD + cancel) << attempt;
+        if (!expr_to_acb(nu, NU, wp) || !expr_to_acb(z, Z, wp)) break;
+        if (mu && !expr_to_acb(mu, MU, wp)) break;
+        if (mu) NB_AW_PROTECT(wp, nb_anger_weber3(R, NU, MU, Z, weber, wp));
+        else    NB_AW_PROTECT(wp, nb_anger_weber(R, NU, Z, weber, wp));
+        if (tc_deadline_passed()) { tc_note_deadline(); break; }
+        if (nb_should_retry(R, outb, attempt)) continue;
+        slong bits = nb_emit_bits(R, outb);
+        if (bits > 0) out = acb_to_expr(R, bits);
+        break;
+    }
+finish:
+    acb_clear(NU); acb_clear(MU); acb_clear(Z); acb_clear(R);
+    return out;
+}
+
 Expr* flint_num_anger_weber(const Expr* nu, const Expr* z, int weber) {
-    return nb_eval2_series(nu, z, weber ? nb_weber_e : nb_anger_j);
+    return nb_aw_ladder(nu, NULL, z, weber);
+}
+
+Expr* flint_num_anger_weber3(const Expr* nu, const Expr* mu, const Expr* z, int weber) {
+    return nb_aw_ladder(nu, mu, z, weber);
 }
 
 /* ------------------------------------------------------------------ */
@@ -6935,6 +7307,9 @@ Expr* flint_num_struveh(const Expr* nu, const Expr* z) { (void)nu; (void)z; retu
 Expr* flint_num_struvel(const Expr* nu, const Expr* z) { (void)nu; (void)z; return NULL; }
 Expr* flint_num_anger_weber(const Expr* nu, const Expr* z, int weber) {
     (void)nu; (void)z; (void)weber; return NULL;
+}
+Expr* flint_num_anger_weber3(const Expr* nu, const Expr* mu, const Expr* z, int weber) {
+    (void)nu; (void)mu; (void)z; (void)weber; return NULL;
 }
 Expr* flint_num_kelvin(const Expr* nu, const Expr* z, int which) {
     (void)nu; (void)z; (void)which; return NULL;
