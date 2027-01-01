@@ -218,6 +218,10 @@ double pr_value_at(PrScope* s, const Expr* e, size_t vi, double t, double other)
 extern int pr_hp_budget;        /* 40-digit probes left in this estimate */
 int  pr_hp_eval(PrScope* s, const Expr* e, const double* xs, int* sg, double* mag);
 int  pr_hp_at(PrScope* s, const Expr* e, double x, int* sg, double* mag);
+/* Is the machine zero of e at x (neighbours xl, xr) a zero at 40/150 digits?
+ * False when the precise values are reals of one strict sign beside a value
+ * not small, or when every digit cancels at all three points. */
+bool pr_hp_zero(PrScope* s, const Expr* e, double xl, double x, double xr);
 bool pr_hp_undefined(PrScope* s, const Expr* e, const double* xs);
 
 /* ------------------------------------------------------------------ */

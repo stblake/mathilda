@@ -169,15 +169,22 @@ static const PrFn* pr_pick(PrCtx* c, double x, double H) {
 
 /* ---- the classifiers: is the candidate x a feature of the kind? ---- */
 
-/* A zero: f(x) defined and 0, or negligible beside f at x -+ H. */
+/* A zero: f(x) defined and 0, or negligible beside f at x -+ H -- and so at
+ * 40 (or 150) digits too.  A machine 0 can be the cancellation of two large
+ * terms: Cosh[x] - E^(-x)/2 is exactly 0. in machine arithmetic for every
+ * x < -18.5, where it is E^x/2, and those were reported as intersections of
+ * {Cosh[x], E^(-x)/2} (issue #352).  The precise value decides, as for the
+ * zeros the window scan finds. */
 static bool cl_zero(PrCtx* c, double x, double H) {
     double y, yl, yr;
     if (!fat(c, &c->f, x, &y)) return false;
-    if (y == 0) return true;
-    double side = 0;
-    if (fat(c, &c->f, x - H, &yl)) side = fmax(side, fabs(yl));
-    if (fat(c, &c->f, x + H, &yr)) side = fmax(side, fabs(yr));
-    return side > 0 && fabs(y) <= 1e-6 * side;
+    if (y != 0) {
+        double side = 0;
+        if (fat(c, &c->f, x - H, &yl)) side = fmax(side, fabs(yl));
+        if (fat(c, &c->f, x + H, &yr)) side = fmax(side, fabs(yr));
+        if (!(side > 0 && fabs(y) <= 1e-6 * side)) return false;
+    }
+    return pr_hp_zero(c->s, c->f.body, x - H, x, x + H);
 }
 
 /* f continuous at x on both sides: the steps to x -+ H/100 are clearly

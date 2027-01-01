@@ -980,6 +980,32 @@ void test_routine_intersections(void) {
     expect_true("prNear[" PR "Intersections[{x, x^2}, x], {0, 1}]");
 }
 
+/* Issue #352: curves that approach each other while they grow ({Cosh[x],
+ * E^(-x)/2}, apart by E^x/2) cancel in g - h to machine 0s and noise sign
+ * changes far out; 40 digits only move the noise, so a value is confirmed at
+ * 20 more digits, and one cancelled at 150 digits too is no zero.  The window
+ * was {-1100, 400}; real crossings of the family still count. */
+void test_growing_close_curves(void) {
+    define_near();
+    expect_true("prNear[" PR "Intersections[{Cosh[x], E^(-x)/2}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{Sinh[x], -E^(-x)/2}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{Cosh[2 x], E^(-2 x)/2}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{Cosh[x] + 1, E^(-x)/2}, x], {}]");
+    expect_true("prNear[" PR "Intersections[{3 Cosh[x], 3 E^(-x)/2 + 1}, x], {Log[2/3]}]");
+    expect_true("prNear[" PR "Zeros[Cosh[x] - E^(-x)/2, x], {}]");
+    expect_true("prNear[" PR "Zeros[Cosh[x] - E^(-x)/2 - 1, x], {Log[2]}]");
+    static const char* const c[] = {
+        "{Cosh[x], E^(-x)/2}", "{Sinh[x], -E^(-x)/2}", "{E^x/2, -E^(-x)/2, Sinh[x]}",
+        "{Cosh[x], E^x/2}", "{E^x/2, Sinh[x]}",
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        double lo, hi;
+        est1(c[i], &lo, &hi);
+        if (!(lo >= -20 && hi <= 20)) fail("window set by cancellation noise", c[i], lo, hi);
+    }
+    expect_contains("{3 Cosh[x], 3 E^(-x)/2 + 1}", -0.5, 0);   /* the crossing at Log[2/3] */
+}
+
 /* Issue #344: the window of curves that stay close is not set by rounding
  * noise in their difference (it was 10^8); real crossings still count. */
 void test_close_curves_window(void) {
@@ -1443,6 +1469,7 @@ int main(void) {
     TEST(test_asymptote_windows);
     TEST(test_routine_intersections);
     TEST(test_close_curves_window);
+    TEST(test_growing_close_curves);
     TEST(test_routine_curvature_regions);
     TEST(test_routine_2d);
     TEST(test_routine_estimator_composition);

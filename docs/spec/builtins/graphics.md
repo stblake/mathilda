@@ -1357,7 +1357,7 @@ list of answers.
 
 | Routine | Answer | Classifier |
 |---|---|---|
-| `Zeros[f, x]` | real zeros | `f(x0)` defined and 0, or under 1e-6 of `f` beside it |
+| `Zeros[f, x]` | real zeros | `f(x0)` defined and 0, or under 1e-6 of `f` beside it, and so at 40 digits (a machine 0 that cancels, `Cosh[x] - E^(-x)/2` for `x < -18.5`, is not a zero) |
 | `Extrema[f, x]` | local extrema, corners included | `f` continuous, `f(x0)` strictly above or below both sides at two distances |
 | `InflectionPoints[f, x]` | sign changes of `f''` | `f` continuous; `f''` (at 40 digits) of opposite strict signs; `x^3` at 0 counts, `x^4` does not |
 | `Cusps[f, x]` | cusps and corners | `f` continuous, one-sided slopes differing by an amount that does not shrink with the distance; `x^(2/3)` at 0 in the real-root reading; a vertical tangent with one slope sign (`x^(1/3)`) and a domain end (`Sqrt[x]`) are not |
@@ -1374,6 +1374,15 @@ list of answers.
 
 `H` is the probe distance: `1e-3 max(1, abs(x0))`, within a quarter of the
 distance to the nearest other candidate.
+
+The arithmetic of the 40-digit probes is fixed-precision, so a value whose
+digits all cancel is not 0 but rounding noise of any sign and size: a 40-digit
+value is confirmed at 60 digits (the two must agree to 1e-6), else the point is
+evaluated at 150 digits and confirmed at 170; a value unconfirmed there is a
+cancelled 0, which is no evidence of a sign. A zero whose value and both
+neighbours cancel even at 150 digits is not a zero: the difference of
+`{Cosh[x], E^(-x)/2}` is `E^x/2`, and the curves, equal to 150 digits below
+`x = -173`, have no intersection (issue #352).
 
 `AsymptoticBehavior` describes each end. `"Kind"` is `"Constant"` (a finite
 limit), `"Linear"` (growth like `a x`; an oblique asymptote when `f - a x`

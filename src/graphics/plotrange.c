@@ -327,7 +327,14 @@ static bool pr_real_sign(const Expr* e, int* sg, double* mag) {
  * PR_HP_REAL (and *sg, *mag), PR_HP_NONREAL for a genuinely complex value,
  * or PR_HP_UNKNOWN (no numeric value, or the probe budget is spent): the
  * callers then keep the machine verdict. */
+/* Set by every high-precision evaluation: the value was a 0 that is not
+ * exact -- an approximate number whose digits all cancelled (0``acc), as
+ * Cosh[x] - E^(-x)/2 at x = -700 is even at 150 digits.  Such a 0 says
+ * nothing about the sign; an exact 0 (Max[0, x] at x < 0) is a real zero. */
+static bool pr_hp_cancelled = false;
+
 static int pr_hp_eval_digits(PrScope* s, const Expr* e, const double* xs, int digits, int* sg, double* mag) {
+    pr_hp_cancelled = false;
     if (!e || pr_hp_budget <= 0 || pr_expired(s)) return PR_HP_UNKNOWN;
     pr_hp_budget--;
     /* A machine number in the body caps the whole evaluation at machine
@@ -352,8 +359,10 @@ static int pr_hp_eval_digits(PrScope* s, const Expr* e, const double* xs, int di
     }
     Expr* r = evaluate((Expr*)e);
     int cls = PR_HP_UNKNOWN;
-    if (pr_real_sign(r, sg, mag)) cls = PR_HP_REAL;
-    else if (head_name(r) == SYM_Complex && r->data.function.arg_count == 2) {
+    if (pr_real_sign(r, sg, mag)) {
+        cls = PR_HP_REAL;
+        pr_hp_cancelled = *sg == 0 && !expr_is_integer_like(r);
+    } else if (head_name(r) == SYM_Complex && r->data.function.arg_count == 2) {
         int sr, si;
         double mr, mi;
         if (pr_real_sign(r->data.function.args[0], &sr, &mr)
@@ -368,11 +377,38 @@ static int pr_hp_eval_digits(PrScope* s, const Expr* e, const double* xs, int di
     return cls;
 }
 
-/* At 40 digits; a value that cancels to 0 there (f'' of Log[1 + E^(2 x)] at
- * x = 60 is 1e-52 beside terms of 4) is retried at 150 digits. */
+/* e at `digits`, confirmed at digits + PR_HP_CONFIRM: true when both are reals
+ * of one strict sign and agree to 1e-6.  The arithmetic is fixed-precision, so
+ * a value whose digits cancelled is not 0 but rounding noise of any sign and
+ * size -- Cosh[x] - E^(-x)/2 (Together: (-1 + 2 E^x Cosh[x])/(2 E^x)) at
+ * x = -61.5 is E^x/2 = 1e-27, and 40 digits read it as -3.6*10^-19.  Noise
+ * does not survive 20 more digits; a value does.  The confirming evaluation
+ * is not charged to the probe budget: it is part of the same probe. */
+#define PR_HP_CONFIRM 20
+static bool pr_hp_stable(PrScope* s, const Expr* e, const double* xs, int digits, int sg, double mag) {
+    int sg2;
+    double mag2;
+    int c2 = pr_hp_eval_digits(s, e, xs, digits + PR_HP_CONFIRM, &sg2, &mag2);
+    if (c2 != PR_HP_UNKNOWN) pr_hp_budget++;
+    if (c2 != PR_HP_REAL || sg2 != sg) return false;
+    /* past the double range (E^(1/x) beside 0) both read as infinite */
+    if (isinf(mag) || isinf(mag2)) return isinf(mag) && isinf(mag2);
+    return fabs(mag2 - mag) <= 1e-6 * mag2;
+}
+
+/* At 40 digits; a value that cancels there -- to 0 (f'' of Log[1 + E^(2 x)] at
+ * x = 60 is 1e-52 beside terms of 4), or to noise that 60 digits do not
+ * reproduce -- is retried at 150 digits.  Still unconfirmed there, it is
+ * reported as a cancelled 0 (pr_hp_cancelled): no evidence of any sign. */
 int pr_hp_eval(PrScope* s, const Expr* e, const double* xs, int* sg, double* mag) {
     int c = pr_hp_eval_digits(s, e, xs, PR_HP_DIGITS, sg, mag);
-    if (c == PR_HP_REAL && *sg == 0) c = pr_hp_eval_digits(s, e, xs, 150, sg, mag);
+    if (c != PR_HP_REAL || (*sg != 0 && pr_hp_stable(s, e, xs, PR_HP_DIGITS, *sg, *mag))) return c;
+    c = pr_hp_eval_digits(s, e, xs, 150, sg, mag);
+    if (c == PR_HP_REAL && *sg != 0 && !pr_hp_stable(s, e, xs, 150, *sg, *mag)) {
+        *sg = 0;
+        *mag = 0;
+        pr_hp_cancelled = true;
+    }
     return c;
 }
 
@@ -425,10 +461,21 @@ static double pr_hp_refine_sign(PrScope* s, const Expr* e, double a, double b, d
 /* Is an exact zero sample of e at x (grid neighbours xl, xr) a zero?  True
  * unless the 40-digit value is real and not small beside the neighbours'
  * (cancellation to an exact machine 0) and they share its sign. */
-static bool pr_hp_zero(PrScope* s, const Expr* e, double xl, double x, double xr) {
+bool pr_hp_zero(PrScope* s, const Expr* e, double xl, double x, double xr) {
     int s0, sl, sr;
     double m0, ml, mr;
-    if (pr_hp_at(s, e, x, &s0, &m0) != PR_HP_REAL || s0 == 0) return true;
+    if (pr_hp_at(s, e, x, &s0, &m0) != PR_HP_REAL) return true;
+    if (s0 == 0) {
+        /* Every digit cancelled, at x and on both sides, even at 150 digits:
+         * the difference of two curves that agree to more than 150 digits
+         * (Cosh[x] and E^(-x)/2 below x = -173, apart by E^x/2), whose machine
+         * samples are rounding noise with sign changes and exact 0s.  Nothing
+         * there is evidence of a zero (issue #352). */
+        if (!pr_hp_cancelled) return true;
+        if (pr_hp_at(s, e, xl, &sl, &ml) != PR_HP_REAL || sl != 0 || !pr_hp_cancelled) return true;
+        if (pr_hp_at(s, e, xr, &sr, &mr) != PR_HP_REAL || sr != 0 || !pr_hp_cancelled) return true;
+        return false;
+    }
     if (pr_hp_at(s, e, xl, &sl, &ml) != PR_HP_REAL) return true;
     if (pr_hp_at(s, e, xr, &sr, &mr) != PR_HP_REAL) return true;
     if (sl != s0 || sr != s0) return true;

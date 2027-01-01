@@ -161,6 +161,13 @@ casex[RegionPlot[x^2 < y < x + 2], 2, {0, 4}, {-1, 5}];                       (*
 casex[PolarPlot[2], 1, {-1.99, 1.99}, {-2.5, 2.5}];                           (* #353 *)
 casex[PolarPlot[2], 2, {-1.99, 1.99}, {-2.5, 2.5}];                           (* #353 *)
 
+(* ---- the {Cosh[x], E^(-x)/2} family (issue #352): curves that approach each
+   other while they grow cancel to machine noise in their difference, which is
+   no intersection; the window stays the default ---- *)
+casex[Plot[{Cosh[x], E^(-x)/2}], 1, {-9, 9}, {-12, 12}];                       (* #352 *)
+casex[Plot[{Sinh[x], -E^(-x)/2}], 1, {-9, 9}, {-12, 12}];                      (* #352 *)
+casex[Plot[{E^x/2, -E^(-x)/2, Sinh[x]}], 1, {-9, 9}, {-12, 12}];               (* #352 *)
+casex[Plot[{3 Cosh[x], 3 E^(-x)/2 + 1}], 1, {-9, 9}, {-12, 12}];               (* #352 *)
 (* ---- points the compiled sampler cannot answer (issues #348, #349, #354): a
    dot product of vectors, an intermediate overflow, a complex intermediate;
    a truncated curve would leave the low end of the range unshown ---- *)
