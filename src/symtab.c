@@ -2431,6 +2431,17 @@ void symtab_mark_next_rule_rhs_conditions(size_t n) {
     g_add_rule_rhs_conds = (uint8_t)(n > 255 ? 255 : n);
 }
 
+/* The list being put back in its saved order, and its last rule (symtab.h,
+ * symtab_restore_list_begin).  `list` stays NULL when it was not empty. */
+static struct { bool on, decided; Rule** list; Rule* tail; } g_restore;
+
+void symtab_restore_list_begin(void) {
+    memset(&g_restore, 0, sizeof g_restore);
+    g_restore.on = true;
+}
+
+void symtab_restore_list_end(void) { memset(&g_restore, 0, sizeof g_restore); }
+
 void symtab_rule_display_parts(const Rule* r, Expr** lhs, Expr** rhs) {
     const Expr* pat = r->pattern;
     size_t n = r->rhs_conds;
@@ -2503,6 +2514,12 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
     Expr* key = NULL;
     uint8_t scoped = rhs_has_scoped_condition(replacement) ? 1 : 0;
     bool literal = pat_is_literal(canon);
+    if (g_restore.on && !g_restore.decided) {
+        g_restore.decided = true;
+        if (!*list) g_restore.list = list;
+    }
+    /* A pattern rule put back in order: no duplicate to look for, last place. */
+    const bool append = !literal && g_restore.on && g_restore.list == list;
     LitIndex* ix = owner ? litidx_get(owner) : NULL;
     if (ix && ix->multi) { litidx_drop(owner); ix = NULL; }
     Rule* scan_from = *list;
@@ -2534,6 +2551,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
             scan_from = ix->tail ? ix->tail->next : *list;
         }
     }
+    if (append) scan_from = NULL;
     for (Rule* curr = scan_from; curr; curr = curr->next) {
         /* A conditional rule (scoped guard) is not replaced by a same-LHS
          * definition with a different RHS: both are kept, in order. */
@@ -2629,6 +2647,10 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
      * of all, in the order they were made. */
     Rule* prev = ix ? ix->tail : NULL;
     Rule* curr = prev ? prev->next : *list;
+    if (append) {
+        prev = g_restore.tail;
+        curr = NULL;
+    }
     while (curr && curr->literal) {                    /* literal rules lead */
         prev = curr;
         curr = curr->next;
@@ -2663,6 +2685,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
     } else {
         *list = new_rule;
     }
+    if (g_restore.on && g_restore.list == list && !new_rule->next) g_restore.tail = new_rule;
     if (ix) {
         if (literal) {
             if (litidx_put(ix, new_rule)) ix->tail = new_rule;

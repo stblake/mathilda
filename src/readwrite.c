@@ -13,6 +13,7 @@
  */
 
 #include "readwrite.h"
+#include "sciio/mx_format.h"
 #include "files.h"
 #include "sym_names.h"
 #include "loadmodule.h"
@@ -136,6 +137,11 @@ char* readwrite_resolve(const char* spec) {
 Expr* readwrite_get(const char* spec) {
     char* path = readwrite_resolve(spec);
     int opened = 0;
+    if (path && mx_is_mx_file(path)) {       /* binary: DumpSave, Export */
+        Expr* v = mx_get(path, spec);
+        free(path);
+        return v;
+    }
     /* $Input is the name as the caller spelled it (issue #152). */
     Expr* last_eval = path ? mathilda_run_file_as(path, spec, &opened) : NULL;
     free(path);

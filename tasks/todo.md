@@ -3471,3 +3471,14 @@ Start: 68 throwUnimplemented sites (94 places), 26 uncertain C Risch DE paths.
 - [ ] Phase 5: special places -- E5 multi-ramified, E6e weights, handoff sites to the general engine, BaseTower I2/OL3/OL5
 - [ ] Phase 6: native Sin/Cos (half-angle), ArcTan/ArcSin as primitive monomials, real continuous presentation
 - [ ] Phase 7: adversarial reviews, performance (G5-1, G5-3, 21 s trig, 9287 leaves), shootout re-run, book, lessons; both BASELINEs empty
+
+## Binary expression format, MX (2027-01-02)
+
+Design: `docs/design/mx_format.md`.
+- [x] codec: atoms, functions, strings, big numbers, sharing
+- [x] arrays, SparseArray, LinkedList, PVector, CompiledFunction; blobs
+- [x] Export / Import / Get, atomic writing, compression
+- [x] DumpSave and restoring definitions; rules restored in saved order
+- [x] adversarial suite, ASan/UBSan, leaks, golden files, documentation
+- Review: defining n pattern rules on one symbol from source is still O(n^2)
+  (4000 rules: 2.5 s, `add_rule_in`); only restoring avoids it.

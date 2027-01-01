@@ -223,6 +223,11 @@ static void packages_prepend(const char* ctx) {
     publish_own("$Packages", prepend_unique(ctx, own_value("$Packages")));
 }
 
+void context_add_package(const char* ctx) {
+    packages_prepend(ctx);
+    path_prepend(ctx);
+}
+
 /* Rewrite a leading context alias of the qualified name `raw`
  * ("al`x" -> "Pkg`x" when $ContextAliases holds "al`" -> "Pkg`"); the longest
  * matching alias wins.  Returns a malloc'd name, or NULL when no alias

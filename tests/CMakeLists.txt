@@ -1044,6 +1044,7 @@ set(COMMON_SRC
     ../src/settings.c
     ../src/indexed.c
     ../src/internal_utils.c
+    ../src/io/atomicfile.c
     ../src/io/readlist.c
     ../src/io/read.c
     ../src/io/streams.c
@@ -1927,6 +1928,16 @@ add_test(NAME sciio_tests COMMAND sciio_tests)
 add_executable(sciio_adversarial_tests test_sciio_adversarial.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(sciio_adversarial_tests PRIVATE ../src)
 add_test(NAME sciio_adversarial_tests COMMAND sciio_adversarial_tests)
+
+# The MX binary expression format (src/sciio/mx_*.c): round trips, golden
+# files, DumpSave / Get; and damaged or hostile input.
+add_executable(mx_tests test_mx.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(mx_tests PRIVATE ../src)
+target_compile_definitions(mx_tests PRIVATE MX_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/mx")
+add_test(NAME mx_tests COMMAND mx_tests)
+add_executable(mx_adversarial_tests test_mx_adversarial.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(mx_adversarial_tests PRIVATE ../src)
+add_test(NAME mx_adversarial_tests COMMAND mx_adversarial_tests)
 
 # Signal processing (src/signal/): one suite per phase; values from scipy.
 add_executable(signal_core_tests test_signal_core.c $<TARGET_OBJECTS:mathilda_common>)

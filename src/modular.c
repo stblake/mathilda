@@ -111,6 +111,11 @@ static void module_number_peek(void) {
     module_number_sync();
 }
 
+void module_number_reserve(int64_t n) {
+    module_number_sync();
+    if (!g_mn_big_on && n < INT64_MAX && module_number <= n) module_number = n + 1;
+}
+
 static int blk_unwinding;   /* defined with the Block graveyard below */
 static Expr* builtin_inherited_block(Expr* res);
 

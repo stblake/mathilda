@@ -1146,6 +1146,83 @@ parallel with a Grisu2 shortest-digits printer. Against scipy.io (whose backend
 is fast_matrix_market), reading 10^7 nonzeros takes 0.46× its time and writing
 0.48× (see `benchmarks/281-scientific-io/`).
 
+## MX: binary expression files
+
+`Export["file.mx", expr]` writes any expression exactly, in a compact binary
+format that is the same on every platform; `Import["file.mx"]` reads it back.
+Packed lists stay packed, shared subexpressions stay shared, and values that
+have no readable text form (`LinkedList`, `CompiledFunction`, ...) survive. The
+format is Mathilda's own; other systems' `.mx` files are refused with
+`Import::mxfmt`.
+
+- `Export[file, expr, "MX"]` and `Import[file, "MX"]` name the format for a
+  file with another extension.
+- `Import[file, {"MX", "HeldExpression"}]` gives `HoldComplete[expr]`, without
+  evaluating it; `Import[file, "Elements"]` lists the elements.
+- `Get["file.mx"]` gives the expression as well. It knows the format by its
+  first bytes, not by the extension.
+- Options of `Export`, `DumpSave` and `BinarySerialize`: `CompressionMethod ->
+  None` (default), `"ZLIB"` or `"ZSTD"`; `CompressionLevel -> Automatic` or an
+  integer.
+- A damaged file gives `::mxcor`, one from a newer version `::mxver`, and
+  `$Failed`.
+
+```mathematica
+In[1]:= Export["data.mx", {x^2, N[Range[1000]], <|"a" -> 1|>}]
+Out[1]= "data.mx"
+
+In[2]:= Import["data.mx"][[3]]
+Out[2]= <|"a" -> 1|>
+```
+
+Byte-level description: [`docs/design/mx_format.md`](../../design/mx_format.md).
+
+## DumpSave
+
+- `DumpSave["file.mx", symbol]` saves the definitions of a symbol: its values of
+  every kind, attributes, options, default values, messages and usage.
+- `` DumpSave["file.mx", "context`"] `` saves those of every symbol in a context.
+- `DumpSave["file.mx", {spec1, spec2, ...}]` saves several symbols and contexts.
+- `DumpSave["file.mx"]` saves every symbol defined in the session and gives `True`.
+
+The other forms give the list of what was saved. `Get["file.mx"]` restores the
+definitions and gives `Null`.
+
+**Features**
+- `HoldRest`, `Protected`.
+- Restoring adds to existing definitions: a rule replaces one with the same
+  left-hand side and leaves others. Clear the symbol first for an exact copy.
+- A `Protected` symbol is restored; a `Locked` one is left alone with
+  `Get::locked`.
+- Restoring a context puts it on `$Packages` and `$ContextPath`. A package's
+  private context is saved only when it is named too.
+- Definitions the system itself made are not saved.
+
+```mathematica
+In[1]:= f[x_] := x^2; f[1] = 3; DumpSave["f.mx", f]
+Out[1]= {f}
+
+In[2]:= ClearAll[f]; Get["f.mx"]; {f[1], f[5]}
+Out[2]= {3, 25}
+```
+
+## BinarySerialize / BinaryDeserialize
+
+- `BinarySerialize[expr]` gives a `ByteArray` with the bytes an MX file of
+  `expr` would have.
+- `BinaryDeserialize[bytes]` gives the expression back.
+- `BinaryDeserialize[bytes, h]` wraps `h` around it before it is evaluated.
+
+**Features**
+- `Protected`. `BinarySerialize` takes the options `CompressionMethod` and
+  `CompressionLevel`.
+- Data that is not valid gives a message and `$Failed`.
+
+```mathematica
+In[1]:= BinaryDeserialize[BinarySerialize[Unevaluated[1 + 1]], Hold]
+Out[1]= Hold[1 + 1]
+```
+
 ## Put
 Writes one or more expressions to a file, replacing any prior contents.
 - `expr >> "filename"` — shorthand for `Put[expr, "filename"]`.

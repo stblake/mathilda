@@ -37,6 +37,7 @@
 #include "message.h"
 #include "sym_names.h"
 #include "assoc.h"
+#include "io/atomicfile.h"
 #include "checked_alloc.h"
 #include "checked_int.h"
 #include "memacct.h"
@@ -372,95 +373,37 @@ static Expr* run_guarded(const SioRequest* rq)
     return out;
 }
 
-/* Export writes a temporary file beside the target and renames it over the
- * target only once the whole file is written. So a failed Export -- a value a
- * writer refuses halfway through a list of datasets, a library error, an
- * interrupt, TimeConstrained -- leaves an existing file as it was and never
- * leaves a partial one that reads as valid but short. The exception is
- * "OverwriteTarget" -> "Append" (HDF5, netCDF), which by definition changes
- * the existing file in place.
- *
- * The target is resolved through symbolic links (the link stays a link to the
- * rewritten file), an existing target that is not writable is refused as
- * before (a rename would replace a read-only file), and the new file keeps
- * the old one's permission bits. */
-static bool target_writable(const char* path)
-{
-#ifdef _WIN32
-    return _access(path, 2) == 0;
-#else
-    return access(path, W_OK) == 0;
-#endif
-}
-
-static char* temp_beside(const char* target)
-{
-    static unsigned long seq = 0;
-    const char* base = target;
-    const char* s;
-    const char* dot;
-    size_t stem, n = strlen(target);
-    char* t = (char*)malloc(n + 64);
-    unsigned long tag = (unsigned long)(mth_mono_seconds() * 1e6) ^ ((unsigned long)(uintptr_t)t >> 4);
-    if (!t) return NULL;
-    for (s = target; *s; s++) if (*s == '/' || *s == '\\') base = s + 1;
-    dot = strrchr(base, '.');
-    stem = dot && dot != base ? (size_t)(dot - target) : n;
-    /* keep the extension: some writers read it (classic vs netCDF-4, ...) */
-    memcpy(t, target, stem);
-    snprintf(t + stem, n + 64 - stem, ".~sciio%lx_%lu%s", tag & 0xffffffUL, ++seq, target + stem);
-    return t;
-}
-
+/* Export replaces its target only once the whole file is written, so a failed
+ * Export -- a value a writer refuses halfway through a list of datasets, a
+ * library error, an interrupt, TimeConstrained -- leaves an existing file as it
+ * was (io/atomicfile.h). The exception is "OverwriteTarget" -> "Append" (HDF5,
+ * netCDF), which by definition changes the existing file in place. */
 static Expr* export_atomic(SioRequest* rq)
 {
     const char* s;
-    char* target = NULL;
-    char* tmp = NULL;
-    struct stat st;
-    bool existed;
+    AtomicFile af;
     Expr* out;
+    bool wrote;
     bool append = (rq->fmt == SIO_FMT_HDF5 || rq->fmt == SIO_FMT_NETCDF) &&
                   sio_opt_string(rq, "OverwriteTarget", &s) && strcmp(s, "Append") == 0;
 
     rq->write_path = rq->path;
     if (append) return run_guarded(rq);
-#ifndef _WIN32
-    target = realpath(rq->path, NULL);         /* NULL when it does not exist yet */
-#endif
-    if (!target) {
-        size_t n = strlen(rq->path);
-        target = (char*)malloc(n + 1);
-        if (!target) return mth_nomem_abort();
-        memcpy(target, rq->path, n + 1);
-    }
-    existed = stat(target, &st) == 0;
-    if (existed && !target_writable(target)) {
+    switch (atomic_file_begin(&af, rq->path)) {
+    case ATOMIC_OK: break;
+    case ATOMIC_NOMEM: return mth_nomem_abort();
+    case ATOMIC_DENIED:
         mth_message("Export", "noopen", "Cannot open %s.", rq->path);
-        free(target);
         return sio_failed();
     }
-    tmp = temp_beside(target);
-    if (!tmp) { free(target); return mth_nomem_abort(); }
-    rq->write_path = tmp;
+    rq->write_path = af.tmp;
     out = run_guarded(rq);
-    if (out && out->type == EXPR_STRING) {
-        bool ok;
-#ifndef _WIN32
-        if (existed) (void)chmod(tmp, st.st_mode & 07777);
-        ok = rename(tmp, target) == 0;
-#else
-        ok = (!existed || remove(target) == 0) && rename(tmp, target) == 0;
-#endif
-        if (!ok) {
-            mth_message("Export", "noopen", "Cannot write %s.", rq->path);
-            expr_free(out);
-            out = sio_failed();
-        }
+    wrote = out && out->type == EXPR_STRING;
+    if (!atomic_file_end(&af, wrote) && wrote) {
+        mth_message("Export", "noopen", "Cannot write %s.", rq->path);
+        expr_free(out);
+        out = sio_failed();
     }
-    remove(tmp);                               /* nothing there after a rename */
-    free(tmp);
-    free(target);
     rq->write_path = rq->path;
     return out;
 }

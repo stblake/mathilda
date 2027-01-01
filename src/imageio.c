@@ -42,6 +42,7 @@
 #include "io/urlfetch.h"
 #include "print.h"
 #include "readwrite.h"      /* readwrite_get: Import of a package */
+#include "sciio/mx_format.h"
 #include "sciio/sciio.h"    /* HDF5, netCDF, GRIB, Parquet, Matrix Market */
 #include "pack.h"           /* Export is packed-aware: materialise for the text/image writers */
 #include "ndarray.h"
@@ -319,7 +320,8 @@ static Expr* import_file(const Expr* res)
     /* The scientific array formats (by format name or extension) come first;
      * NULL means the call names none of them. */
     {
-        Expr* sci = sciio_import(res);
+        Expr* sci = mx_import(res);             /* whole expressions, *.mx */
+        if (!sci) sci = sciio_import(res);
         if (sci) return sci;
     }
     if (res->data.function.arg_count < 1 || res->data.function.arg_count > 2) return NULL;
@@ -615,7 +617,8 @@ static Expr* builtin_export(Expr* res)
      * they receive packed lists and NDArrays as buffers and write straight
      * from them. */
     {
-        Expr* sci = sciio_export(res);
+        Expr* sci = mx_export(res);
+        if (!sci) sci = sciio_export(res);
         if (sci) return sci;
     }
     /* Every other writer below walks its data as an ordinary expression, so a
@@ -935,6 +938,7 @@ static Expr* builtin_random_image(Expr* res)
 void imageio_init(void)
 {
     sciio_init();
+    mx_init();
     urlfetch_init();            /* $AllowInternet */
     symtab_add_builtin("Import", builtin_import);
     symtab_get_def("Import")->attributes |= ATTR_PROTECTED;
@@ -951,6 +955,8 @@ void imageio_init(void)
         "{\"Lines\", n} and {\"Words\", n} give one item.\n"
         "Import[\"file.m\"], also .wl or the format \"Package\", evaluates the file as Get does and "
         "gives the last value.\n"
+        "Import[\"file.mx\"], or the format \"MX\", gives the expression Export wrote there; "
+        "{\"MX\", \"HeldExpression\"} gives it unevaluated in HoldComplete.\n"
         "Import[\"https://...\"] and Import[URL[\"...\"]] download the file (http, https or ftp, with "
         "the curl program) and import it like a file of that name, so a .m URL is executed: use only "
         "sources you trust, or give \"Text\" to see the code. A name without a known extension is "
@@ -1023,6 +1029,8 @@ void imageio_init(void)
         "characters, a list one element per line, anything else in input form), \"Lines\" (one "
         "element per line) and \"String\" (the bytes exactly) write what Import reads back in the "
         "same format.\n"
+        "Export[\"file.mx\", expr], or the format \"MX\", stores any expression exactly in a binary "
+        "form; options CompressionMethod -> None | \"ZLIB\" | \"ZSTD\", CompressionLevel.\n"
         "Scientific array formats (by extension or name: HDF5, NetCDF, GRIB, Parquet, MTX) are "
         "written straight from the buffer of a packed array or NDArray; a plain List is packed "
         "first. Data must be rectangular machine numbers, Booleans or Strings: ragged data is "

@@ -77,6 +77,11 @@ bool mth_bind_pop(int token);
  * Call only at a top-level statement boundary, with no evaluation in flight. */
 void mth_block_graveyard_flush(void);
 
+/* Move $ModuleNumber past `n`, if it is not already: names x$n with that suffix
+ * have arrived from outside (a loaded MX file), and a Module that minted one
+ * again would bind the loaded symbol. */
+void module_number_reserve(int64_t n);
+
 void modular_init(void);
 
 #endif // MODULAR_H

@@ -1180,6 +1180,8 @@ static void pack_mark_aware_heads(void) {
          * reaches (text, CSV, image, graphics) gets the data materialised by
          * builtin_export itself (src/imageio.c), as the gate did before. */
         "Export",
+        /* writes the buffer itself (src/sciio/mx_write.c), at any depth */
+        "BinarySerialize",
     };
     for (size_t i = 0; i < sizeof(AWARE) / sizeof(AWARE[0]); i++)
         symtab_set_packed_aware(AWARE[i]);
@@ -1273,6 +1275,7 @@ static void pack_mark_aware_heads(void) {
      *     and return values whole (src/assoc.c).
      *   - AbsoluteTiming and Timing pair the value with a time (datetime.c). */
     static const char* const NESTED_PASS[] = {
+        "BinarySerialize",          /* saves the packing with the value */
         "Set", "SetDelayed", "CompoundExpression", "If", "Which", "Module", "Block", "With",
         "Return",
         "Part", "Length", "First", "Last", "PackedArrayQ",
@@ -1348,6 +1351,7 @@ static void pack_mark_aware_heads(void) {
         /* Export writes an int64 buffer as Integer64 (or a narrower integer
          * type, range-checked element by element through the exact int64
          * values): src/sciio/, never through double. */
+        "BinarySerialize",
         "Export",
         /* An int64 buffer becomes typed int64 PVector leaves: exact Integers. */
         "PVector",

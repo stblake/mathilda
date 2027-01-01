@@ -698,6 +698,77 @@ CompiledFunction* compiled_function_new_typed(const char* const* names, const Co
     return cf;
 }
 
+/* ---- what an object was built from (compiled_function.h) ------------------ */
+
+enum { CFP_BIGINT = 1, CFP_WRAP_INT = 2, CFP_INLINE = 4, CFP_ALL = 7 };
+
+static Expr* cf_blank(const char* sym) {
+    Expr* a = expr_new_symbol(sym);
+    return expr_new_function(expr_new_symbol(SYM_Blank), &a, 1);
+}
+
+static const char* cf_scalar_type_name(CompileType t) {
+    switch ((int)t) {
+        case CT_BOOL:                          return SYM_Boolean;
+        case CT_INT: case CT_BIGINT:           return SYM_Integer;
+        case CT_COMPLEX: case CT_BIGCOMPLEX:   return SYM_Complex;
+        default:                               return SYM_Real;
+    }
+}
+
+/* {name, type (, rank or element type)}: the spec cf_parse_argspec reads back
+ * as `t`. An open element type (CT_BOOL in a list or vector handle) is the
+ * two-element form. */
+static Expr* cf_param_spec(const char* name, CompileType t) {
+    Expr* a[3];
+    size_t n = 2;
+    a[0] = expr_new_symbol(name);
+    if (CT_IS_ASSOC(t)) {
+        a[1] = cf_blank(SYM_Association);
+        a[n++] = cf_blank(cf_scalar_type_name(CT_ASSOC_VALTYPE(t)));
+    } else if (CT_IS_LLIST(t) || CT_IS_PVEC(t)) {
+        CompileType el = CT_IS_LLIST(t) ? CT_LLIST_ELEM(t) : CT_PVEC_ELEM(t);
+        a[1] = cf_blank(CT_IS_LLIST(t) ? SYM_LinkedList : SYM_PVector);
+        if (el != CT_BOOL) a[n++] = cf_blank(cf_scalar_type_name(el));
+    } else if (CT_IS_ARRAY(t)) {
+        a[1] = cf_blank(cf_scalar_type_name(CT_ELEM(t)));
+        a[n++] = expr_new_integer(CT_RANK(t));
+    } else {
+        a[1] = cf_blank(cf_scalar_type_name(t));
+    }
+    return expr_new_function(expr_new_symbol(SYM_List), a, n);
+}
+
+Expr* compiled_function_parts(const CompiledFunction* cf) {
+    Expr** ps = malloc((cf->nargs ? cf->nargs : 1) * sizeof(Expr*));
+    Expr* a[5];
+    int64_t flags = 0;
+    if (!ps) return NULL;
+    for (size_t i = 0; i < cf->nargs; i++) ps[i] = cf_param_spec(cf->arg_names[i], cf->arg_types[i]);
+    if (cf->compile_flags & COMPILE_BIGINT)         flags |= CFP_BIGINT;
+    if (cf->compile_flags & COMPILE_WRAP_INT)       flags |= CFP_WRAP_INT;
+    if (cf->compile_flags & COMPILE_INLINE_CALLEES) flags |= CFP_INLINE;
+    a[0] = expr_new_function(expr_new_symbol(SYM_List), ps, cf->nargs);
+    a[1] = expr_copy(cf->body);
+    a[2] = expr_new_integer((cf->runtime_attrs & ATTR_LISTABLE) ? 1 : 0);
+    a[3] = expr_new_integer(flags);
+    a[4] = expr_new_integer(cf->prec_bits);
+    free(ps);
+    return expr_new_function(expr_new_symbol(SYM_List), a, 5);
+}
+
+CompiledFunction* compiled_function_from_parts(const Expr* p) {
+    if (p->type != EXPR_FUNCTION || p->data.function.arg_count != 5) return NULL;
+    Expr* const* a = p->data.function.args;
+    for (int i = 2; i < 5; i++) if (a[i]->type != EXPR_INTEGER) return NULL;
+    int64_t attrs = a[2]->data.integer, fl = a[3]->data.integer, prec = a[4]->data.integer;
+    if (attrs < 0 || attrs > 1 || fl < 0 || fl > CFP_ALL || prec < 0 || prec > INT32_MAX) return NULL;
+    unsigned flags = ((fl & CFP_BIGINT) ? COMPILE_BIGINT : 0u)
+                   | ((fl & CFP_WRAP_INT) ? COMPILE_WRAP_INT : 0u)
+                   | ((fl & CFP_INLINE) ? COMPILE_INLINE_CALLEES : 0u);
+    return compiled_function_new(a[0], a[1], attrs ? ATTR_LISTABLE : ATTR_NONE, flags, (long)prec);
+}
+
 CompiledFunction* compiled_function_ref(CompiledFunction* cf) {
     if (cf) cf->refcount++;
     return cf;

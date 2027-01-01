@@ -616,6 +616,16 @@ void symtab_add_down_value_as(const char* symbol_name, Expr* pattern, Expr* repl
 // consumes and clears it.
 void symtab_mark_next_rule_rhs_conditions(size_t n);
 
+// Between begin and end, the symtab_add_* calls put back ONE rule list of one
+// symbol, in the order it was listed in (a DumpSave file).  When the symbol had
+// no such rules, each pattern rule goes to the end as it comes: its place was
+// decided when it was first defined.  Placing it again would be wrong, since of
+// two patterns that cover each other the newer goes first and the pair would
+// swap, and quadratic in the number of rules.  When the symbol already has
+// rules the calls add to them as usual.  Nothing may be evaluated in between.
+void symtab_restore_list_begin(void);
+void symtab_restore_list_end(void);
+
 // The left- and right-hand sides of `r` as listed by DownValues / UpValues /
 // SubValues / Definition: fresh copies, with the rule's hoisted right-hand
 // side guards moved back onto the replacement (lhs /; c :> v lists as

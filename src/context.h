@@ -119,6 +119,11 @@ void   context_reapply_endpackages(size_t mark);
  * BeginPackage prepends to it).  Needs loads only contexts not yet listed. */
 bool context_packages_contains(const char* ctx);
 
+/* Record `ctx` as a loaded package and make its names visible: it goes to the
+ * front of $Packages and, unless already there, of $ContextPath -- what
+ * EndPackage does, for a package restored from a DumpSave file. */
+void context_add_package(const char* ctx);
+
 /* Produce Expr* copies of current state, for use as $Context/$ContextPath
  * OwnValues. Caller owns the returned expressions. */
 Expr* context_as_string(void);

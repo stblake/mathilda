@@ -95,6 +95,7 @@ EXEMPT = {
     "OrderedQ": "OrderedQ[ll] (one atom) is True; contents order via Sort",
     "OwnValues": "fixture symbol bookkeeping",
     "Nothing": "a symbol, not a function of the fixture",
+    "BinarySerialize": "the bytes record the object, which comes back as a LinkedList",
     "MeanFilter": "image filter: numeric List data is a convenience (v0.6740); a LinkedList is not image data",
     "MedianFilter": "image filter: numeric List data is a convenience (v0.6740); a LinkedList is not image data",
     "GaussianFilter": "image filter: numeric List data is a convenience (v0.6740); a LinkedList is not image data",

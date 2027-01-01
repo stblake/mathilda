@@ -60,6 +60,11 @@ void set_attributes(const char* symbol_name, uint32_t attrs);
 // List of names). False (nothing changed) when a name is not an attribute.
 bool attr_assign(const char* symbol_name, Expr* spec);
 
+// The attributes of a symbol as a List of their names, and one attribute by
+// name (ATTR_NONE when there is no such attribute).
+Expr* attr_list_of(const char* symbol_name);
+uint32_t attr_from_name(const char* name);
+
 // Built-in functions
 Expr* builtin_attributes(Expr* res);
 Expr* builtin_set_attributes(Expr* res);

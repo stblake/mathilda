@@ -124,6 +124,9 @@ src/
                     hypergeometric, rational, zeta, ...)
   product/          Product: finite and infinite product families
                     (telescoping, q-products, Euler, ...)
+  sciio/            Import/Export of scientific arrays (HDF5, netCDF, GRIB, Parquet,
+                    Matrix Market) and of whole expressions and definitions in
+                    the binary MX format (mx_*.c; docs/design/mx_format.md)
   numerical_calculus/  N-prefixed calculus (NIntegrate, NDSolve, NSum, ND, ...)
                     and numerical optimization (NMinimize, FindMinimum family)
   numerical_roots/  NSolve, NRoots, FindRoot

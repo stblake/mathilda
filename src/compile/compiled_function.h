@@ -89,6 +89,16 @@ const CompiledProgram* compiled_function_program(const CompiledFunction* cf);
  * failure.  Implemented in disasm.c. */
 char* compiled_function_disassemble(const CompiledFunction* cf);
 
+/* What the object was built from, as an ordinary (unevaluated) expression
+ *     List[argspec, body, attributes, flags, precision bits]
+ * and the object built from such a list again -- how a CompiledFunction is
+ * stored in a file (src/sciio/mx_*.c). The bytecode is not stored: it is
+ * compiled anew, for the kernel that loads it. `flags` uses its own numbering,
+ * independent of the COMPILE_* bits. from_parts returns NULL for a list of any
+ * other shape. */
+Expr*             compiled_function_parts(const CompiledFunction* cf);
+CompiledFunction* compiled_function_from_parts(const Expr* parts);
+
 /* Registers the `Compile` builtin (attributes + docstring). Called from
  * core_init. */
 void compiled_function_init(void);

@@ -696,6 +696,15 @@ static Expr* attributes_of(Expr* arg) {
     return result;
 }
 
+Expr* attr_list_of(const char* symbol_name) {
+    Expr* s = expr_new_symbol(symbol_name);
+    Expr* l = attributes_of(s);
+    expr_free(s);
+    return l;
+}
+
+uint32_t attr_from_name(const char* name) { return string_to_attribute(name); }
+
 void attr_init(void) {
     symtab_add_builtin("Attributes", builtin_attributes);
     symtab_add_builtin("SetAttributes", builtin_set_attributes);
