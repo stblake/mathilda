@@ -627,9 +627,18 @@ Series of ExpIntegralE[n, u] for an integer 1 <= n <= 64 at a point where u vani
 - **Arbitrary precision** (`N[StruveH[ν, z], p]` with an exact or MPFR argument):
   the rigorous FLINT/arb kernel `H_ν(z) = (z/2)^(ν+1) · ₁F̃₂(1; 3/2, ν+3/2; −z²/4)`
   (the *regularized* ₁F₂, so it is entire in ν — no pole to dodge — and valid for
-  all ν over the whole complex plane). The working precision carries a
-  cancellation allowance (~1.44·|z| bits) so a large |z| is resolved without
-  blind doubling; the ball ladder renders only correct digits. Example:
+  all ν over the whole complex plane). The working precision carries the
+  series' actual cancellation allowance, ~1.44·(|z| − |Im z|) bits (the terms
+  peak near e^|z|, H_ν is of size e^|Im z|), so a large |z| is resolved without
+  blind doubling; the ball ladder renders only correct digits. For a large |z|
+  anywhere off the positive real axis the argument is reflected into Re z ≥ 0
+  (DLMF 11.4.16, the cut taken from above) and `Y_ν` plus the asymptotic `K_ν`
+  answers, with the remainder bounded by `|t_l| / cos(arg(z)/2)^(2l+1)` (the
+  Laplace integral rotated onto the ray arg t = −arg(z)/2):
+  `StruveH[0., 1.*^7 I]` never finished and now takes 0.4 ms,
+  `N[StruveH[3/10, -10^5], 30]` 0.13 ms. The arb ladders run abort-protected
+  and poll the `TimeConstrained` deadline between rungs, so a timeout no longer
+  unwinds through arb (that leaked 44 MB over 12 timeouts). Example:
   `N[StruveH[1, 13/10], 50] = 0.32012314597642023952394039617728160520311127053816`
   (matches mpmath).
 - **Machine precision**: a `double` kernel shared bit for bit by the scalar
@@ -718,8 +727,10 @@ Out[4]= {-0.491294, 0.223925}
   (DLMF 11.2.5) after reflection into Re z ≥ 0 (`StruveL[0.5, -2.] =
   0. − 1.5584 I`; 0.6 µs a complex element, against 35 µs through arb).
 - **Arbitrary precision / complex**: arb's regularized
-  `(z/2)^(ν+1) ₁F̃₂(1; 3/2, ν+3/2; z²/4)`, entire in ν, whole complex plane, with
-  StruveH's cancellation allowance and ball ladder.
+  `(z/2)^(ν+1) ₁F̃₂(1; 3/2, ν+3/2; z²/4)`, entire in ν, whole complex plane,
+  with the cancellation allowance ~1.44·(|z| − |Re z|) bits and StruveH's ball
+  ladder; a large |z| off the positive axis goes through `H_ν(i z)` and
+  StruveH's complex-sector asymptotic (`N[StruveL[1/3, 10^6 I], 30]` in 0.1 ms).
 
 ```mathematica
 In[1]:= StruveL[1, 2.]

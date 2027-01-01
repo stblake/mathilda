@@ -3276,6 +3276,9 @@ bool flint_jacobi_d(int which, double ur, double ui, double mr, double mi,
     return ok;
 }
 
+#include "funcprog.h"   /* abort_protect_push / pop: the Struve ladders */
+#include "core.h"       /* tc_deadline_passed, tc_note_deadline */
+
 /* ------------------------------------------------------------------ */
 /*  Struve function H_nu(z)                                            */
 /* ------------------------------------------------------------------ */
@@ -3507,7 +3510,7 @@ static Expr* nb_eval2_series(const Expr* nu, const Expr* z, nb_fn2 f) {
  * returned; here I_nu ~ e^z / Sqrt[2 Pi z] dominates M_nu by far more than
  * 2^prec in the regime admitted (z > 2 prec + 64), so the truncation bound of
  * M_nu -- the first neglected term, as for K_nu -- only has to be crude. */
-static void nb_struve_large(acb_t res, const acb_t nu, const acb_t z, int modified, slong prec) {
+static void nb_struve_real_large(acb_t res, const acb_t nu, const acb_t z, int modified, slong prec) {
     if (!acb_is_real(nu) || !acb_is_real(z)) { acb_indeterminate(res); return; }
     arb_t N, Z, h, w, t, K, g, e, f;
     arb_init(N); arb_init(Z);
@@ -3570,6 +3573,143 @@ done:
     arb_clear(f);
 }
 
+/* H_nu(w) for real nu and a large w in the closed right half-plane:
+ * Y_nu(w) (arb) + the asymptotic series of K_nu with a rigorous remainder.
+ * Rotating the Laplace integral K_nu(w) = 2 (w/2)^nu / (sqrt(pi)
+ * Gamma(nu+1/2)) Int_0^inf e^(-w t) (1+t^2)^(nu-1/2) dt (DLMF 11.5.2) onto
+ * the ray arg t = -arg(w)/2 keeps t^2 in Re >= 0, where the Taylor remainder
+ * of (1+s)^(nu-1/2) after l > nu - 1/2 terms is at most the first omitted
+ * term; integrating that bound along the ray gives
+ *     |R_l| <= |t_l| / cos(arg(w)/2)^(2l+1),
+ * t_l the first neglected term of the series (= the real-axis bound at
+ * arg w = 0). Applies when |w| cos(arg(w)/2) is large against the precision
+ * and the order; res is indeterminate otherwise. */
+static void nb_struve_h_rhp_large(acb_t res, const acb_t nu, const acb_t w, slong prec) {
+    if (!acb_is_real(nu) || !arb_is_nonnegative(acb_realref(w))) { acb_indeterminate(res); return; }
+    arb_t N, e, f, m;
+    acb_t h, wsq, t, K;
+    mag_t mt, mk, mc;
+    arb_init(N); arb_init(e); arb_init(f); arb_init(m);
+    acb_init(h); acb_init(wsq); acb_init(t); acb_init(K);
+    mag_init(mt); mag_init(mk); mag_init(mc);
+    int ok = 0;
+    acb_get_real(N, nu);
+    double nd = arf_get_d(arb_midref(N), ARF_RND_NEAR);
+    acb_abs(m, w, prec);
+    double wa = arf_get_d(arb_midref(m), ARF_RND_DOWN) * (1.0 - 1e-9);
+    double xr = arf_get_d(arb_midref(acb_realref(w)), ARF_RND_DOWN);
+    double c2 = (wa > 0.0) ? sqrt(0.5 * (1.0 + fmax(0.0, xr) / (wa / (1.0 - 1e-9)))) * (1.0 - 1e-9) : 0.0;
+    if (!(c2 > 0.7) || !(wa * c2 > 2.0 * (double)prec + 64.0) ||
+        !(wa * c2 > 4.0 * (nd * nd + 1.0))) goto done;
+    mag_set_d(mc, 1.0 / c2);                          /* >= 1/cos(arg(w)/2) */
+    acb_mul_2exp_si(h, w, -1);                        /* w/2 */
+    acb_sqr(wsq, h, prec);                            /* (w/2)^2 */
+    /* t_0 = (w/2)^(nu-1) / (sqrt(pi) Gamma(nu+1/2)) */
+    arb_set_d(e, 0.5);
+    arb_add(f, N, e, prec);
+    arb_rgamma(f, f, prec);
+    arb_const_sqrt_pi(m, prec);
+    arb_div(f, f, m, prec);
+    arb_sub_ui(m, N, 1, prec);
+    acb_set_arb(t, m);
+    acb_pow(t, h, t, prec);                           /* principal: Re w >= 0 */
+    acb_mul_arb(t, t, f, prec);
+    acb_set(K, t);
+    for (slong k = 0; k < 4 * prec + 1000; k++) {
+        /* t_{k+1} = t_k (k + 1/2)(nu - 1/2 - k) / (w/2)^2 */
+        arb_set_d(e, (double)k + 0.5);
+        arb_sub(f, N, e, prec);
+        arb_mul(f, f, e, prec);
+        acb_mul_arb(t, t, f, prec);
+        acb_div(t, t, wsq, prec);
+        if (acb_is_zero(t)) { ok = 1; break; }        /* terminated: exact */
+        slong l = k + 1;
+        if ((double)l >= nd - 0.5 + 1.0) {
+            acb_get_mag(mt, t);
+            mag_t mp; mag_init(mp);
+            mag_pow_ui(mp, mc, (ulong)(2 * l + 1));
+            mag_mul(mt, mt, mp);
+            mag_clear(mp);
+            acb_get_mag_lower(mk, K);
+            mag_mul_2exp_si(mk, mk, -(prec + 16));
+            if (mag_cmp(mt, mk) <= 0) { acb_add_error_mag(K, mt); ok = 1; break; }
+        }
+        acb_add(K, K, t, prec);
+    }
+    if (ok) {
+        acb_hypgeom_bessel_y(res, nu, w, prec);
+        acb_add(res, res, K, prec);
+    }
+done:
+    if (!ok) acb_indeterminate(res);
+    arb_clear(N); arb_clear(e); arb_clear(f); arb_clear(m);
+    acb_clear(h); acb_clear(wsq); acb_clear(t); acb_clear(K);
+    mag_clear(mt); mag_clear(mk); mag_clear(mc);
+}
+
+/* res *= e^(s (nu+1) pi i / d) */
+static void nb_struve_turn(acb_t res, const acb_t nu, int s, int d, slong prec) {
+    acb_t p;
+    acb_init(p);
+    acb_add_si(p, nu, 1, prec);
+    if (s < 0) acb_neg(p, p);
+    if (d == 2) acb_mul_2exp_si(p, p, -1);
+    acb_exp_pi_i(p, p, prec);
+    acb_mul(res, res, p, prec);
+    acb_clear(p);
+}
+
+/* The large-|z| route for every z: a real z > 0 takes nb_struve_real_large;
+ * otherwise z is reflected into Re z >= 0 (H_nu(z e^(m pi i)) =
+ * e^(m (nu+1) pi i) H_nu(z), DLMF 11.4.16, likewise L_nu; m = +1 on and above
+ * the cut, -1 below), and L_nu(z) = e^(-(nu+1) pi i/2) H_nu(i z) (DLMF
+ * 11.2.5, -pi < arg z <= pi/2) reduces L to H, reflected again if i z left the
+ * half-plane. StruveH[0., 1.*^7 I] never returned and StruveH[0.3, -1.*^5]
+ * took 0.69 s through the cancelling 1F2. */
+static void nb_struve_large(acb_t res, const acb_t nu, const acb_t z, int modified, slong prec) {
+    if (!acb_is_real(nu)) { acb_indeterminate(res); return; }
+    if (acb_is_real(z) && arb_is_positive(acb_realref(z))) {
+        nb_struve_real_large(res, nu, z, modified, prec);
+        return;
+    }
+    acb_t w, F;
+    acb_init(w); acb_init(F);
+    acb_set(w, z);
+    acb_one(F);
+    int ok = 1;
+    if (arb_is_negative(acb_realref(w))) {
+        int s = arb_is_nonnegative(acb_imagref(w)) ? 1 : arb_is_negative(acb_imagref(w)) ? -1 : 0;
+        if (s == 0) ok = 0;
+        else { acb_neg(w, w); nb_struve_turn(F, nu, s, 1, prec); }
+    } else if (!arb_is_nonnegative(acb_realref(w))) ok = 0;
+    if (ok && modified) {
+        if (acb_is_real(w) && arb_is_positive(acb_realref(w))) {
+            nb_struve_real_large(res, nu, w, 1, prec);
+        } else {
+            nb_struve_turn(F, nu, -1, 2, prec);
+            acb_mul_onei(w, w);                       /* i w */
+            if (arb_is_negative(acb_realref(w))) {
+                acb_neg(w, w);
+                nb_struve_turn(F, nu, 1, 1, prec);
+            } else if (!arb_is_nonnegative(acb_realref(w))) ok = 0;
+            if (ok) nb_struve_h_rhp_large(res, nu, w, prec);
+        }
+    } else if (ok) {
+        if (acb_is_real(w) && arb_is_positive(acb_realref(w)))
+            nb_struve_real_large(res, nu, w, 0, prec);
+        else
+            nb_struve_h_rhp_large(res, nu, w, prec);
+    }
+    if (ok && acb_is_finite(res)) {
+        acb_mul(res, res, F, prec);
+        /* a real z < 0 at an integer order: a real value */
+        if (acb_is_real(z) && arb_is_int(acb_realref(nu))) arb_zero(acb_imagref(res));
+    } else {
+        acb_indeterminate(res);
+    }
+    acb_clear(w); acb_clear(F);
+}
+
 static void nb_struve_h_large(acb_t res, const acb_t nu, const acb_t z, slong prec) {
     nb_struve_large(res, nu, z, 0, prec);
 }
@@ -3577,20 +3717,67 @@ static void nb_struve_l_large(acb_t res, const acb_t nu, const acb_t z, slong pr
     nb_struve_large(res, nu, z, 1, prec);
 }
 
-Expr* flint_num_struveh(const Expr* nu, const Expr* z) {
-    /* large real z: the asymptotic route first (no 1.44 z-bit start); it
-     * declines (indeterminate -> NULL) outside its regime */
-    Expr* v = nb_eval2(nu, z, nb_struve_h_large);
-    if (v) return v;
-    return nb_eval2_series(nu, z, nb_struve_h);
+/* The 1F2 ladder of nb_eval2_series with the cancellation allowance of the
+ * Struve series itself: its terms peak near e^|z| while H_nu is of size
+ * e^|Im z| (L_nu: e^|Re z|), so it loses ~1.44 (|z| - |Im z|) bits (L:
+ * |z| - |Re z|), not 1.44 |z| -- which started StruveH[0, 10^4 I] at 14500
+ * bits where ~64 do. It polls the TimeConstrained deadline between rungs
+ * (the caller runs it abort-protected); *timed_out reports a passed deadline. */
+static Expr* nb_struve_series_ladder(const Expr* nu, const Expr* z, int modified, bool* timed_out) {
+    const Expr* args[2] = { nu, z };
+    slong outb = pick_out_bits(args, 2);
+    slong cancel = 0;
+    {
+        acb_t Z0; acb_init(Z0);
+        if (expr_to_acb(z, Z0, 53)) {
+            double zr = fabs(arf_get_d(arb_midref(acb_realref(Z0)), ARF_RND_NEAR));
+            double zi = fabs(arf_get_d(arb_midref(acb_imagref(Z0)), ARF_RND_NEAR));
+            double za = hypot(zr, zi);
+            double loss = za - (modified ? zr : zi);
+            if (za < 1e18 && loss > 0.0) cancel = (slong)(1.45 * loss) + 8;
+        }
+        acb_clear(Z0);
+    }
+    nb_fn2 f = modified ? nb_struve_l : nb_struve_h;
+    acb_t NU, Z, R;
+    acb_init(NU); acb_init(Z); acb_init(R);
+    Expr* out = NULL;
+    for (int attempt = 0; ; attempt++) {
+        if (tc_deadline_passed()) { *timed_out = true; break; }
+        slong wp = (outb + NB_GUARD + cancel) << attempt;
+        if (!expr_to_acb(nu, NU, wp) || !expr_to_acb(z, Z, wp)) break;
+        f(R, NU, Z, wp);
+        if (nb_should_retry(R, outb, attempt)) continue;
+        slong bits = nb_emit_bits(R, outb);
+        if (bits > 0) out = acb_to_expr(R, bits);
+        break;
+    }
+    acb_clear(NU); acb_clear(Z); acb_clear(R);
+    return out;
 }
 
-Expr* flint_num_struvel(const Expr* nu, const Expr* z) {
-    /* the same asymptotic route first, for large real z */
-    Expr* v = nb_eval2(nu, z, nb_struve_l_large);
-    if (v) return v;
-    return nb_eval2_series(nu, z, nb_struve_l);
+/* Both Struve functions run abort-protected: the ladders call nothing but
+ * arb, so TimeConstrained's asynchronous backstop must not unwind through them
+ * (it leaked every ball they held -- 4.5 MB over 12 timeouts); the deadline is
+ * polled between rungs and taken cooperatively here. */
+static Expr* nb_struve_eval(const Expr* nu, const Expr* z, int modified) {
+    bool timed_out = false;
+    abort_protect_push();
+    /* the asymptotic route first (no 1.44 |z|-bit start); it declines
+     * (indeterminate -> NULL) outside its regime */
+    Expr* v = nb_eval2(nu, z, modified ? nb_struve_l_large : nb_struve_h_large);
+    if (!v && !tc_deadline_passed()) v = nb_struve_series_ladder(nu, z, modified, &timed_out);
+    abort_protect_pop();
+    if (timed_out || tc_deadline_passed()) {
+        expr_free(v);
+        tc_note_deadline();
+        return NULL;
+    }
+    return v;
 }
+
+Expr* flint_num_struveh(const Expr* nu, const Expr* z) { return nb_struve_eval(nu, z, 0); }
+Expr* flint_num_struvel(const Expr* nu, const Expr* z) { return nb_struve_eval(nu, z, 1); }
 
 /* ------------------------------------------------------------------ */
 /*  Anger J_nu(z) and Weber E_nu(z)                                    */

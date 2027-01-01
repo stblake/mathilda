@@ -6,7 +6,8 @@
  * regimes; a closed-form oracle for half-integer order (H_{1/2}, H_{-1/2});
  * the middle band z ~ 8-50 and nu ~ z (few-ulp, vs mpmath on the same doubles);
  * the machine complex path of StruveH and StruveL and its bit-for-bit agreement
- * across scalar / List / packed / NDArray / Compile; z = 0 limits;
+ * across scalar / List / packed / NDArray / Compile; large |z| off the positive
+ * axis; z = 0 limits; TimeConstrained in the arb path;
  * arbitrary-precision real values (vs mpmath, exact arguments)
  * and precision tracking; a genuinely-complex arbitrary-precision value; list
  * threading; argument-count diagnostics; attributes.
@@ -215,6 +216,26 @@ void test_struve_surfaces() {
     }
 }
 
+/* ---- large |z| off the positive real axis (arb and machine) --------- */
+/* Reflection to Re z >= 0 plus the complex-sector asymptotic of K_nu, with the
+ * remainder bound |t_l| / cos(arg(z)/2)^(2l+1). StruveH[0., 1.*^7 I] never
+ * finished; StruveH[0.3, -1.*^5] took 0.69 s through the cancelling 1F2. */
+void test_struve_large_offaxis() {
+    assert_eval_eq("NumberQ[TimeConstrained[StruveH[0., 1.*^7 I], 5, $Aborted]]", "True", 0);
+    assert_complex_rel("StruveH[0.3, -1.*^5]", -0.001572283602992264541, -0.002164062725011829083, 4e-15);
+    assert_eval_startswith("N[Re[StruveH[3/10, -10^5]], 30]", "-0.0015722836029922644914724882");
+    assert_eval_startswith("N[Im[StruveH[3/10, -10^5]], 30]", "-0.0021640627250118291742077718");
+    assert_eval_startswith("N[Re[StruveL[1/3, 10^6 I]], 30]", "0.00035744365992718121194631082");
+    assert_eval_startswith("N[Im[StruveL[1/3, 10^6 I]], 30]", "-0.00061911057983724936123476548");
+    assert_eval_startswith("N[Re[StruveH[0, 10^6 + I]], 30]", "-0.0011195911540071005527863774");
+    assert_eval_startswith("N[Im[StruveH[0, 10^6 + I]], 30]", "0.00038904270437182332679973794");
+    /* the negative real axis stays continuous from above at arbitrary precision */
+    assert_eval_eq("Im[N[StruveH[3/10, -10^5], 20]] < 0 && "
+                   "Abs[N[StruveH[3/10, -10^5], 20] - N[StruveH[3/10, -10^5 + I/10^30], 20]] < 10^-18",
+                   "True", 0);
+    /* an integer order on the negative axis is real */
+    assert_eval_eq("Head[N[StruveH[2, -10^3], 30]]", "Real", 0);
+}
 
 /* ---- z = 0 ------------------------------------------------------------ */
 /* H_nu(0) = L_nu(0): 0 for nu > -1 and nu = -3/2, -5/2, ... (H_{-(n+1/2)} =
@@ -239,6 +260,18 @@ void test_struve_at_zero() {
     assert_eval_eq("Check[StruveH[-5/2, 0.]; StruveH[-3/2, 0]; \"clean\", \"msg\"]", "\"clean\"", 0);
 }
 
+/* ---- TimeConstrained inside the arb path ---------------------------- */
+/* The arb ladders run abort-protected and poll the deadline between rungs,
+ * so a timeout is taken cooperatively (it used to unwind through arb and leak
+ * every ball: 44 MB over 12 timeouts under leaks --atExit). */
+void test_struve_timeconstrained() {
+    assert_eval_eq("TimeConstrained[N[StruveH[1/3, 2000 + 2000 I], 3000], 0.05, $to]", "$to", 0);
+    assert_eval_eq("TimeConstrained[N[StruveL[1/3, 2000 + 2000 I], 3000], 0.05, $to]", "$to", 0);
+    assert_eval_eq("First[AbsoluteTiming[TimeConstrained[N[StruveH[1/3, 2000 + 2000 I], 3000], 0.05]]] < 2",
+                   "True", 0);
+    /* and the kernel still answers afterwards */
+    assert_close("StruveH[0, 1.0]", 0.56865662704828795, 1e-15);
+}
 
 /* ---- closed-form oracle for half-integer order ---------------------- */
 /* H_{1/2}(x) = sqrt(2/(pi x)) (1 - cos x),  H_{-1/2}(x) = sqrt(2/(pi x)) sin x
@@ -458,7 +491,9 @@ int main() {
     TEST(test_struveh_order_near_argument);
     TEST(test_struve_complex_machine);
     TEST(test_struve_surfaces);
+    TEST(test_struve_large_offaxis);
     TEST(test_struve_at_zero);
+    TEST(test_struve_timeconstrained);
 
     printf("All StruveH tests passed.\n");
     return 0;
