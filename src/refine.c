@@ -734,6 +734,29 @@ static int deep_sign(const Expr* p, const AssumeCtx* ctx, const Expr* Aconj,
     return 0;
 }
 
+/* p > 0 under the facts, factor by factor: a product is positive when every
+ * factor is, a real power b^r (r a real number) when its base is; anything
+ * else by the fast prover, then by deep_sign.  Splitting first keeps each
+ * entailment small (Sqrt[a^2 - x^2]/(a b) is three easy questions where the
+ * whole quotient is one Reduce cannot read). */
+static bool rf_proved_positive(const Expr* p, const AssumeCtx* ctx,
+                               const Expr* Aconj, RefineBudget* b) {
+    if (prov_pos(ctx, p)) return true;
+    if (!budget_ok(b)) return false;
+    if (head_is(p, "Times")) {
+        for (size_t i = 0; i < p->data.function.arg_count; i++)
+            if (!rf_proved_positive(p->data.function.args[i], ctx, Aconj, b)) return false;
+        return true;
+    }
+    if (head_is(p, "Power") && p->data.function.arg_count == 2) {
+        const Expr* r = p->data.function.args[1];
+        if (r->type == EXPR_INTEGER || head_is(r, "Rational"))
+            return rf_proved_positive(p->data.function.args[0], ctx, Aconj, b);
+    }
+    if (p->type != EXPR_FUNCTION) return false;
+    return deep_sign(p, ctx, Aconj, b) > 0;
+}
+
 /* Extract perfect-square factors from a Sqrt radicand under proved signs:
  *   Sqrt[Product base_i^(2 k_i) * R] -> (Product |base_i|^k_i) * Sqrt[R],
  * each |base_i| resolved by deep_sign.  A Plus radicand is Together'd first so a
@@ -919,6 +942,46 @@ static Expr* deep_positivity_walk(const Expr* e, const AssumeCtx* ctx,
                 expr_free(rebuilt);
                 return s > 0 ? expr_new_integer(0) : expr_new_symbol(SYM_ComplexInfinity);
             }
+        }
+    }
+
+    /* Log[c p] -> Log[p] + Log[c] for an exact numeric constant c off the
+     * positive axis (negative or complex) and a compound p proved positive: a positive real
+     * factor never moves the branch, Arg[c p] = Arg[c], so the split is exact
+     * and Log[c] evaluates (Log[-2] = I Pi + Log[2], Log[2 I] = Log[2] +
+     * I Pi/2).  The string rules split off a positive SYMBOL only; the
+     * Newton-Leibniz boundary values of a Log-form antiderivative of
+     * Sqrt[c - y^2/b^2] carry Log[-(2 Sqrt[a^2 - x^2])/(a b)] and
+     * Log[(2 I) Sqrt[a^2 - x^2]/(a b)], whose difference is I Pi/2 only once
+     * both are split (issue #312). */
+    if (h == SYM_Log && rebuilt->data.function.arg_count == 1 &&
+        head_is(rebuilt->data.function.args[0], "Times")) {
+        const Expr* t = rebuilt->data.function.args[0];
+        size_t nt = t->data.function.arg_count;
+        const Expr* c = t->data.function.args[0];
+        if (nt >= 2 && expr_is_numeric_quantity(c) && !arg_is_inexact(c) &&
+            !(c->type == EXPR_INTEGER && c->data.integer == 0)) {
+            Expr** rest = (Expr**)malloc((nt - 1) * sizeof(Expr*));
+            for (size_t i = 1; i < nt; i++) rest[i - 1] = expr_copy(t->data.function.args[i]);
+            Expr* p = (nt == 2) ? rest[0]
+                : expr_new_function(expr_new_symbol(SYM_Times), rest, nt - 1);
+            free(rest);
+            /* a positive c moves no branch: Log[2 Sqrt[a]] keeps its form */
+            Expr* argc = eval_and_free(expr_new_function(expr_new_symbol(SYM_Arg),
+                             (Expr*[]){ expr_copy((Expr*)c) }, 1));
+            bool moves = argc && !(argc->type == EXPR_INTEGER && argc->data.integer == 0);
+            if (argc) expr_free(argc);
+            if (moves && p->type == EXPR_FUNCTION && rf_proved_positive(p, ctx, Aconj, b)) {
+                *changed = 1;
+                Expr* out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                    (Expr*[]){
+                        expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ p }, 1),
+                        expr_new_function(expr_new_symbol(SYM_Log),
+                                          (Expr*[]){ expr_copy((Expr*)c) }, 1) }, 2));
+                expr_free(rebuilt);
+                return out;
+            }
+            expr_free(p);
         }
     }
 

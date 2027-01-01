@@ -774,6 +774,51 @@ static void test_nl_symbolic_bound_hull_certificate(void) {
              "False");
 }
 
+/* -------------------------------------------------------------------------
+ * Issue #312: endpoints that are the symbolic roots of a radicand.  The
+ * radicand 225 - 25 x^2 - 9 y^2 at y = (5/3) Sqrt[9 - x^2] substitutes to
+ * 225 - 25 x^2 - 25 (9 - x^2), a zero Plus does not show; the boundary value
+ * read ArcTan[(5 Sqrt[9 - x^2])/Sqrt[<that>]] as finite, a later Expand met
+ * 1/0 (Power::infy) and the triple integral ran on.  Values checked against
+ * NIntegrate and Pi a^2/(2 b) for INT Sqrt[a^2 - b^2 y^2] between its roots.
+ * ---------------------------------------------------------------------- */
+static void test_nl_radicand_root_endpoints(void) {
+    /* the issue's ellipsoid, and the same after the z integration.  Check,
+     * not check_quiet: the cascade's ParallelMixed probe of the outer x
+     * integral raises its own internal message under Quiet, which is
+     * invisible to the user and to Check */
+    check_eq("Check[Integrate[3 x^2 - y, {x, -3, 3}, {y, -(5/3) Sqrt[9 - x^2], "
+             "(5/3) Sqrt[9 - x^2]}, {z, (1/15) (45 - 2 Sqrt[225 - 25 x^2 - 9 y^2]), "
+             "(1/15) (45 + 2 Sqrt[225 - 25 x^2 - 9 y^2])}], \"msg\"]", "216 Pi");
+    check_eq("Check[Integrate[(4/15) (3 x^2 - y) Sqrt[225 - 25 x^2 - 9 y^2], {x, -3, 3}, "
+             "{y, -5/3 Sqrt[9 - x^2], 5/3 Sqrt[9 - x^2]}], \"msg\"]", "216 Pi");
+    /* the inner semicircle integral alone: Pi (225 - 25 x^2)/6 */
+    check_quiet("Simplify[Integrate[Sqrt[225 - 25 x^2 - 9 y^2], {y, -5/3 Sqrt[9 - x^2], "
+                "5/3 Sqrt[9 - x^2]}, Assumptions -> -3 < x < 3] - Pi (225 - 25 x^2)/6, "
+                "-3 < x < 3]", "0");
+    /* the odd part over the symmetric range */
+    check_quiet("Integrate[y Sqrt[225 - 25 x^2 - 9 y^2], {y, -5/3 Sqrt[9 - x^2], "
+                "5/3 Sqrt[9 - x^2]}, Assumptions -> -3 < x < 3]", "0");
+    /* ellipsoids, sphere, a weighted ellipse */
+    check_quiet("Integrate[1, {x, -2, 2}, {y, -3 Sqrt[1 - x^2/4], 3 Sqrt[1 - x^2/4]}, "
+                "{z, -5 Sqrt[1 - x^2/4 - y^2/9], 5 Sqrt[1 - x^2/4 - y^2/9]}]", "40 Pi");
+    check_quiet("Integrate[1, {x, -1, 1}, {y, -Sqrt[1 - x^2], Sqrt[1 - x^2]}, "
+                "{z, -Sqrt[1 - x^2 - y^2], Sqrt[1 - x^2 - y^2]}]", "4/3 Pi");
+    check_quiet("Integrate[(x + 2 y^2) Sqrt[16 - 4 x^2 - y^2], {x, -2, 2}, "
+                "{y, -2 Sqrt[4 - x^2], 2 Sqrt[4 - x^2]}]", "2048/15 Pi");
+    /* symbolic semi-axes: the Log-form antiderivative's boundary values */
+    check_quiet("Integrate[Sqrt[1 - y^2/b^2], {y, -b, b}, Assumptions -> b > 0]",
+                "1/2 b Pi");
+    /* (Check: the residue stage's FindInstance probe compares under Quiet) */
+    check_eq("Check[Integrate[2 c Sqrt[1 - x^2/a^2 - y^2/b^2], {x, -a, a}, "
+             "{y, -b Sqrt[1 - x^2/a^2], b Sqrt[1 - x^2/a^2]}, "
+             "Assumptions -> a > 0 && b > 0 && c > 0], \"msg\"]", "4/3 a b c Pi");
+    /* the plain cases stay as they were */
+    check_quiet("Integrate[Sqrt[r^2 - y^2], {y, -r, r}, Assumptions -> r > 0]",
+                "1/2 Pi r^2");
+    check_quiet("Integrate[y^2 Sqrt[1 - y^2], {y, -1, 1}]", "1/8 Pi");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -818,6 +863,7 @@ int main(void) {
     TEST(test_nl_infinite_endpoint_divergence);
     TEST(test_nl_periodic_poles_symbolic_bound);
     TEST(test_nl_symbolic_bound_hull_certificate);
+    TEST(test_nl_radicand_root_endpoints);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }

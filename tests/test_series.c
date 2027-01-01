@@ -3054,8 +3054,22 @@ static void test_series_bessely_fractional(void) {
                       "-2/Gamma[3/4]");
 }
 
+/* Issue #312: a symbolic leading coefficient that is a hidden zero.  The
+ * radicand 225 - 25 x^2 - 9 y^2 about its root y0 = (5/3) Sqrt[9 - x^2] has
+ * the constant term 225 - 25 x^2 - 25 (9 - x^2), which is 0 though Plus does
+ * not show it; the fractional power and the Log read it as a regular lead
+ * (Taylor series with 1/Sqrt[0]-valued coefficients). */
+static void test_series_hidden_zero_symbolic_lead(void) {
+    check_quiet("{#[[4]], #[[6]]} &[Series[1/Sqrt[225 - 25 x^2 - 9 y^2], "
+                "{y, 5/3 Sqrt[9 - x^2], 0}]]", "{-1, 2}");
+    check_quiet("Series[Log[225 - 25 x^2 - 9 y^2], {y, 5/3 Sqrt[9 - x^2], 1}]",
+                "Log[-30 Sqrt[9 - x^2] (-5/3 Sqrt[9 - x^2] + y)] + "
+                "(3 (y - 5/3 Sqrt[9 - x^2]))/(10 Sqrt[9 - x^2]) + O[y - 5/3 Sqrt[9 - x^2]]^2");
+}
+
 int main(void) {
     TEST(test_series_taylor_exp);
+    TEST(test_series_hidden_zero_symbolic_lead);
     TEST(test_series_large_puiseux_denominator);
     TEST(test_series_machine_product);
     TEST(test_series_inexact_numeric);

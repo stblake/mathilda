@@ -5664,6 +5664,23 @@ Integrate[1/(49/9 + Log[x]^2), {x, 0, 1}]                         (* 0.152514 *)
   A range that reaches a pole (`0 < t < 2`) or a cut of `F`
   (`x/(2 + Cos[x])` on `{0, t}`, `0 < t < 5`), or a range with no numeric
   bound (`t > 0`), stays unevaluated.
+- **Endpoints at the symbolic roots of a radicand** (issue #312). Substituting
+  `y = (5/3) Sqrt[9 - x^2]` into `Sqrt[225 - 25 x^2 - 9 y^2]` gives
+  `Sqrt[225 - 25 x^2 - 25 (9 - x^2)]`. The radicand is zero, but `Plus` does not
+  distribute, so it doesn't look like zero. A boundary value with a reciprocal
+  of such a base is now not taken as a closed form, and a one-sided limit is
+  used instead. `Limit` zeroes a radical or reciprocal base that `Together`
+  proves zero after substituting a symbolic point. `Series` zero-tests a
+  symbolic leading coefficient before a fractional power or a `Log` (as the
+  inverse already did), so it gives the Puiseux expansion there. `Refine`
+  splits `Log[c p]` into `Log[p] + Log[c]` for a negative or complex numeric `c` and a compound `p`
+  that it proves positive factor by factor. The issue's ellipsoid,
+  `Integrate[3 x^2 - y, {x, -3, 3}, {y, -(5/3) Sqrt[9 - x^2], (5/3) Sqrt[9 - x^2]},
+  {z, (45 - 2 Sqrt[225 - 25 x^2 - 9 y^2])/15, (45 + 2 Sqrt[225 - 25 x^2 - 9 y^2])/15}]`,
+  is `216 Pi` in about 3 s with no message. Before, it printed `Power::infy` and
+  ran on. `Integrate[Sqrt[1 - y^2/b^2], {y, -b, b}, Assumptions -> b > 0]` is
+  `b Pi/2`, and the ellipsoid with semi-axes `a, b, c` (as a double integral of
+  `2 c Sqrt[1 - x^2/a^2 - y^2/b^2]`) is `4/3 a b c Pi`.
 
 **A dependent logarithm is a constant away from its value** (v0.7673). `Log[E^x]` is `x`
 only for `|Im x| < Pi`; elsewhere the two differ by a constant. `RischTranscendental` checks

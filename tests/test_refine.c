@@ -336,10 +336,23 @@ static void test_refine_complex_part_assumptions(void) {
     check("Refine[x > 0, x > 1]", "True");
 }
 
+/* Issue #312: Log[c p] splits as Log[p] + Log[c] for a numeric constant c
+ * and a compound p proved positive (factor by factor), so the boundary
+ * values of a Log-form antiderivative cancel; an unproved sign keeps it. */
+static void test_refine_log_constant_times_positive(void) {
+    check_quiet("Refine[Log[-2/b], b > 0]", "I Pi + Log[2] + Log[1/b]");
+    check_quiet("Refine[Log[2 I/b] - Log[-2/b], b > 0]", "(-1/2*I) Pi");
+    check_quiet("Refine[Log[-2 Sqrt[a^2 - x^2]/(a b)], a > 0 && b > 0 && -a < x < a]",
+                "I Pi + Log[2] + Log[Sqrt[a^2 - x^2]/(a b)]");
+    check_quiet("Refine[Log[-2 Sqrt[a^2 - x^2]/(a b)], a > 0 && b > 0]",
+                "Log[-(2 Sqrt[a^2 - x^2])/(a b)]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_refine_complex_part_assumptions);
+    TEST(test_refine_log_constant_times_positive);
     TEST(test_refine_zero_power);
     TEST(test_refine_unconstrained_symbols_not_real);
     TEST(test_refine_arg_complex);

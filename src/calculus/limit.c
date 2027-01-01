@@ -380,12 +380,74 @@ static int64_t leaf_count(Expr* e) {
 /* Substitution                                                            */
 /* ---------------------------------------------------------------------- */
 
+/* ---- hidden zeros at a symbolic point (issue #312) ------------------------
+ *
+ * Substituting a symbolic point can leave a radicand or a denominator that is
+ * identically zero but not visibly so: Sqrt[225 - 25 x^2 - 9 y^2] at
+ * y = (5/3) Sqrt[9 - x^2] is Sqrt[225 - 25 x^2 - 25 (9 - x^2)], because Plus
+ * does not distribute.  Every layer then reads a finite value where f is
+ * singular or not analytic (ArcTan[3 y/Sqrt[...]] substituted to a "closed
+ * form" whose later Expand met 1/0).  So a substituted value has the base of
+ * each radical or reciprocal power that is such a sum replaced by a literal
+ * 0, and the guards that look for a zero base or a divergence see it.
+ * Together decides the zero exactly for a rational function of the
+ * parameters and of their radicals (atoms to it).  Only a non-numeric Plus is
+ * asked; a numeric point substitutes to numbers the evaluator folds itself. */
+static bool lim_is_radical_or_reciprocal_exp(const Expr* p) {
+    if (p->type == EXPR_INTEGER) return p->data.integer < 0;
+    if (p->type == EXPR_BIGINT) return mpz_sgn(p->data.bigint) < 0;
+    return head_is((Expr*)p, SYM_Rational);
+}
+
+/* Collect (as Rule[b, 0], deduplicated) every radical or reciprocal base b
+ * of e that is a hidden zero.  Read-only: the tree may be shared. */
+static void lim_collect_hidden_zero_bases(const Expr* e, Expr*** rules, size_t* n,
+                                          size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        lim_collect_hidden_zero_bases(e->data.function.args[i], rules, n, cap);
+    if (!(head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2 &&
+          lim_is_radical_or_reciprocal_exp(e->data.function.args[1])))
+        return;
+    Expr* b = e->data.function.args[0];
+    if (!head_is(b, SYM_Plus) || expr_is_numeric_quantity(b) || arg_is_inexact(b)) return;
+    for (size_t k = 0; k < *n; k++)
+        if (expr_eq((*rules)[k]->data.function.args[0], b)) return;
+    Expr* t = simp(mk_fn1("Together", expr_copy(b)));
+    bool z = t && is_lit_zero(t);
+    if (t) expr_free(t);
+    if (!z) return;
+    if (*n == *cap) {
+        *cap = *cap ? 2 * *cap : 4;
+        *rules = realloc(*rules, *cap * sizeof(Expr*));
+    }
+    (*rules)[(*n)++] = mk_fn2("Rule", expr_copy(b), mk_int(0));
+}
+
+static bool lim_point_is_symbolic(const Expr* to) {
+    if (!to || (to->type != EXPR_FUNCTION && to->type != EXPR_SYMBOL)) return false;
+    return !expr_is_numeric_quantity(to) && !is_divergent((Expr*)to);
+}
+
 /* ReplaceAll helper: returns evaluated expr with `from` -> `to` everywhere.
- * Caller owns the returned Expr*; inputs are untouched. */
+ * Caller owns the returned Expr*; inputs are untouched.
+ * At a symbolic point, hidden-zero radical / reciprocal bases are zeroed
+ * (see above). */
 static Expr* subst_eval(Expr* e, Expr* from, Expr* to) {
     Expr* rule = mk_fn2("Rule", expr_copy(from), expr_copy(to));
     Expr* ra   = mk_fn2("ReplaceAll", expr_copy(e), rule);
-    return simp(ra);
+    Expr* r = simp(ra);
+    if (r && lim_point_is_symbolic(to)) {
+        Expr** rules = NULL;
+        size_t n = 0, cap = 0;
+        lim_collect_hidden_zero_bases(r, &rules, &n, &cap);
+        if (n > 0) {
+            Expr* rl = expr_new_function(mk_sym("List"), rules, n);
+            r = simp(mk_fn1("Quiet", mk_fn2("ReplaceAll", r, rl)));
+        }
+        free(rules);
+    }
+    return r;
 }
 
 /* subst_eval that consumes `e` and `to` (both may be fresh temporaries). */

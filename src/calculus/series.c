@@ -1114,6 +1114,30 @@ static void so_trim_leading_exact(SeriesObj* s) {
     so_trim_leading(s);
 }
 
+/* so_trim_leading_exact, then zero-test a SYMBOLIC leading coefficient too.
+ * A symbolic lead that is identically zero would be inverted into 1/0
+ * coefficients (Sin[a]^2 + Cos[a]^2 - 1), or taken as the base of a
+ * fractional power or a Log that is regular where it is in fact a branch
+ * point: Sqrt[225 - 25 y^2 - 9 x^2] about the symbolic root x0 = (5/3)
+ * Sqrt[9 - y^2] has the constant term 225 - 25 y^2 - 25 (9 - y^2), which
+ * Plus does not distribute, and was expanded as a Taylor series with
+ * 1/Sqrt[0]-valued coefficients (issue #312).  so_trim_leading_exact settles
+ * only numeric constants; the readers for which a zero lead is a wrong
+ * answer rather than a wasted term (inverse, fractional power, Log) call
+ * this, which tests an x-free symbolic lead as well (memoised, and a bare
+ * symbol or polynomial is decided by the rational stage). */
+static void so_trim_leading_symbolic(SeriesObj* a) {
+    while (a->coef_count > 0) {
+        Expr* c = a->coefs[0];
+        if (c->type != EXPR_FUNCTION || expr_is_numeric_quantity(c) ||
+            internal_contains_inexact(c) || !expr_free_of(c, a->x) ||
+            zero_test_decide(c) != ZERO_TEST_TRUE)
+            break;
+        so_set_coef(a, 0, expr_new_integer(0));
+        so_trim_leading_exact(a);
+    }
+}
+
 /* A copy of a (coefficients shared by reference). */
 static SeriesObj* so_copy(const SeriesObj* a) {
     SeriesObj* c = calloc(1, sizeof(SeriesObj));
@@ -1533,21 +1557,7 @@ static SeriesObj* so_div_sparse(SeriesObj* a_in, SeriesObj* b_in) {
 
 static SeriesObj* so_inv(SeriesObj* a_in) {
     SeriesObj* a = so_copy_trimmed(a_in);
-    /* A symbolic leading coefficient that is identically zero (Sin[a]^2 +
-     * Cos[a]^2 - 1) would be inverted into 1/0 coefficients: the reciprocal
-     * starts at the next term.  so_trim_leading_exact settles only numeric
-     * constants; here, where a zero lead is a wrong answer rather than a
-     * wasted term, an x-free symbolic lead is zero-tested too (memoised,
-     * and a bare symbol or polynomial is decided by the rational stage). */
-    while (a->coef_count > 0) {
-        Expr* c = a->coefs[0];
-        if (c->type != EXPR_FUNCTION || expr_is_numeric_quantity(c) ||
-            internal_contains_inexact(c) || !expr_free_of(c, a->x) ||
-            zero_test_decide(c) != ZERO_TEST_TRUE)
-            break;
-        so_set_coef(a, 0, expr_new_integer(0));
-        so_trim_leading_exact(a);
-    }
+    so_trim_leading_symbolic(a);
     if (a->coef_count == 0) { so_free(a); g_so_vanished = 1; return NULL; }
 
     /* Single-term inversion: 1/(c (x-x0)^nmin) = (1/c) (x-x0)^-nmin.  The
@@ -2183,6 +2193,7 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
     }
 
     SeriesObj* s = so_copy_trimmed(s_in);
+    so_trim_leading_symbolic(s);
     if (s->coef_count == 0) { so_free(s); g_so_vanished = 1; return NULL; }
     Expr* a0 = s->coefs[0];
 
@@ -5563,6 +5574,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
             SeriesObj* as = series_expand_nested(arg, ctx);
             if (!as) return NULL;
             so_trim_leading_exact(as);
+            so_trim_leading_symbolic(as);
             if (as->coef_count == 0) { so_free(as); return NULL; }
             int64_t nmin = as->nmin;
             if (nmin == 0) {

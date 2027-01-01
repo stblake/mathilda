@@ -1407,6 +1407,34 @@ static bool nl_contains_zero_power(const Expr* e) {
     return false;
 }
 
+/* True iff `v` holds a reciprocal power b^p (p < 0) whose base is a symbolic
+ * sum that is identically zero but not visibly so.  A symbolic endpoint that
+ * is a root of a radicand substitutes to such a husk: Sqrt[225 - 25 x^2 -
+ * 9 y^2] at y = (5/3) Sqrt[9 - x^2] is Sqrt[225 - 25 x^2 - 25 (9 - x^2)],
+ * which Plus does not distribute, so ArcTan[3 y/Sqrt[...]] read as a finite
+ * closed form and a later Expand met 1/0 (issue #312).  Together decides
+ * the zero exactly (a radical of the parameters is an atom to it). */
+static bool nl_has_hidden_zero_reciprocal(const Expr* v) {
+    if (!v || v->type != EXPR_FUNCTION) return false;
+    if (head_name_is((Expr*)v, "Power") && v->data.function.arg_count == 2) {
+        const Expr* b = v->data.function.args[0];
+        const Expr* p = v->data.function.args[1];
+        bool neg = (p->type == EXPR_INTEGER && p->data.integer < 0) ||
+                   (head_name_is((Expr*)p, "Rational") &&
+                    p->data.function.args[0]->type == EXPR_INTEGER &&
+                    p->data.function.args[0]->data.integer < 0);
+        if (neg && head_name_is((Expr*)b, "Plus") && !expr_is_numeric_quantity(b)) {
+            Expr* t = eval_take(mk_fn1("Together", expr_copy((Expr*)b)));
+            bool z = t && t->type == EXPR_INTEGER && t->data.integer == 0;
+            if (t) expr_free(t);
+            if (z) return true;
+        }
+    }
+    for (size_t i = 0; i < v->data.function.arg_count; i++)
+        if (nl_has_hidden_zero_reciprocal(v->data.function.args[i])) return true;
+    return false;
+}
+
 /* A boundary value is usable directly only if it is a finite closed form:
  * free of x, and free of any singular sentinel / undecided 0^p / unresolved
  * Limit or Integrate. */
@@ -1417,6 +1445,7 @@ static bool nl_is_finite_closed(Expr* v, const Expr* x) {
     if (head_name_is(v, "Interval")) return false;
     if (contains_head(v, "Limit") || contains_head(v, "Integrate")) return false;
     if (contains_symbol(v, x)) return false;
+    if (nl_has_hidden_zero_reciprocal(v)) return false;
     return true;
 }
 

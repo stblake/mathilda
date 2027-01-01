@@ -1145,17 +1145,17 @@ static Expr* mk_or2(Expr* a, Expr* b) {
 static Expr* apply_radical_table(const char* rel, const Expr* u, const Expr* c) {
     Expr* dom = rel0(SYM_GreaterEqual, u);                 /* u >= 0 */
     if (rel == SYM_Less)                                   /* u>=0 && c>0  && u<c^2  */
-        return mk_and3(dom, rel0(SYM_Greater, c),      rel_copy(SYM_Less, u, mk_sq(c)));
+        return mk_and3(dom, rel0(SYM_Greater, c),      rel2(SYM_Less, expr_copy((Expr*)u), mk_sq(c)));
     if (rel == SYM_LessEqual)                             /* u>=0 && c>=0 && u<=c^2 */
-        return mk_and3(dom, rel0(SYM_GreaterEqual, c), rel_copy(SYM_LessEqual, u, mk_sq(c)));
+        return mk_and3(dom, rel0(SYM_GreaterEqual, c), rel2(SYM_LessEqual, expr_copy((Expr*)u), mk_sq(c)));
     if (rel == SYM_Greater)                              /* u>=0 && (c<0 || u>c^2) */
-        return mk_and2(dom, mk_or2(rel0(SYM_Less, c), rel_copy(SYM_Greater, u, mk_sq(c))));
+        return mk_and2(dom, mk_or2(rel0(SYM_Less, c), rel2(SYM_Greater, expr_copy((Expr*)u), mk_sq(c))));
     if (rel == SYM_GreaterEqual)                         /* u>=0 && (c<0 || u>=c^2) */
-        return mk_and2(dom, mk_or2(rel0(SYM_Less, c), rel_copy(SYM_GreaterEqual, u, mk_sq(c))));
+        return mk_and2(dom, mk_or2(rel0(SYM_Less, c), rel2(SYM_GreaterEqual, expr_copy((Expr*)u), mk_sq(c))));
     if (rel == SYM_Equal)                                /* u>=0 && c>=0 && u==c^2 */
-        return mk_and3(dom, rel0(SYM_GreaterEqual, c), rel_copy(SYM_Equal, u, mk_sq(c)));
+        return mk_and3(dom, rel0(SYM_GreaterEqual, c), rel2(SYM_Equal, expr_copy((Expr*)u), mk_sq(c)));
     /* SYM_Unequal:  u>=0 && (c<0 || u!=c^2)  */
-    return mk_and2(dom, mk_or2(rel0(SYM_Less, c), rel_copy(SYM_Unequal, u, mk_sq(c))));
+    return mk_and2(dom, mk_or2(rel0(SYM_Less, c), rel2(SYM_Unequal, expr_copy((Expr*)u), mk_sq(c))));
 }
 
 /* N[e] to a real; true iff e is a numeric constant (free of variables). */

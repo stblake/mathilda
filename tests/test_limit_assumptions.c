@@ -317,10 +317,25 @@ static void test_power_and_steps(void) {
         assert_eval_eq(cs[i].in, cs[i].out, 0);
 }
 
+/* Issue #312: at a symbolic point that is a root of a radicand, the
+ * substituted radicand 225 - 25 x^2 - 25 (9 - x^2) is a zero Plus does not
+ * show; a reciprocal of it was read as finite. */
+static void test_hidden_zero_radicand_point(void) {
+    struct { const char* in; const char* out; } cs[] = {
+        { "Simplify[Limit[ArcTan[3 y/Sqrt[225 - 25 x^2 - 9 y^2]], y -> 5/3 Sqrt[9 - x^2], "
+          "Direction -> \"FromBelow\", Assumptions -> -3 < x < 3] - Pi/2, -3 < x < 3]", "0" },
+        { "Limit[y Sqrt[225 - 25 x^2 - 9 y^2], y -> 5/3 Sqrt[9 - x^2], "
+          "Direction -> \"FromBelow\", Assumptions -> -3 < x < 3]", "0" },
+    };
+    for (size_t i = 0; i < sizeof cs / sizeof cs[0]; i++)
+        assert_eval_eq(cs[i].in, cs[i].out, 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_power_and_steps);
+    TEST(test_hidden_zero_radicand_point);
 
     TEST(test_bug6_abs_lt_one);
     TEST(test_bug7_abs_gt_one);
