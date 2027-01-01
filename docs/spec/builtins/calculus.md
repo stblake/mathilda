@@ -302,7 +302,10 @@ arb's power series in the order (`flint_num_bessel_order_deriv`).
   DownValue rule expanded into the body) and differentiates that pure
   function via the existing pure-function pipeline. This makes
   `f'[x]` (i.e. `Derivative[1][f][x]`) compute the derivative of a
-  user-defined `f`. When `f` has no matching DownValue the form is
+  user-defined `f`. `f` may be an indexed name defined by
+  `g[1][x_] := x^3` or `Subscript[f, 1][x_] := x^2` (issue #359):
+  `g[1]'[2]` is `12`, `Derivative[1][g[1]]` is `3 #1^2 &`.
+  When `f` has no matching definition the form is
   left unevaluated, matching Mathematica.
 
 **Examples**:

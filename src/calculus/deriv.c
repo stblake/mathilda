@@ -5449,12 +5449,48 @@ Expr* derivative_of_inverse_function(Expr* deriv_head, Expr* inv) {
     return mk_fn_head1(dh, pure);
 }
 
+/* Does e mention Function, Slot or SlotSequence? */
+static bool mentions_slot_scope(const Expr* e) {
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_Function || e->data.symbol.name == SYM_Slot
+            || e->data.symbol.name == SYM_SlotSequence;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (mentions_slot_scope(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mentions_slot_scope(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* A copy of e with the symbol vars[i] replaced by Slot[i + 1]. */
+static Expr* vars_to_slots(const Expr* e, Expr** vars, size_t m) {
+    if (e->type == EXPR_SYMBOL)
+        for (size_t i = 0; i < m; i++)
+            if (e->data.symbol.name == vars[i]->data.symbol.name) return make_slot((int64_t)(i + 1));
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = vars_to_slots(e->data.function.args[i], vars, m);
+    Expr* r = expr_new_function(vars_to_slots(e->data.function.head, vars, m), a, n);
+    free(a);
+    return r;
+}
+
+/* Has f -- a symbol, or a compound head such as g[1] or Subscript[f, 1] --
+ * rules that can rewrite f[t1, ...]: DownValues of the symbol, or SubValues of
+ * the innermost head symbol?  Rules for Derivative itself are not f's. */
+static bool has_call_rules(const Expr* f) {
+    if (f->type == EXPR_SYMBOL) return symtab_get_down_values(f->data.symbol.name) != NULL;
+    while (f->type == EXPR_FUNCTION) f = f->data.function.head;
+    return f->type == EXPR_SYMBOL && f->data.symbol.name != SYM_Derivative
+        && symtab_get_sub_values(f->data.symbol.name) != NULL;
+}
+
 /* See deriv.h for the contract. */
 Expr* derivative_of_symbol(Expr* deriv_head, Expr* fsym) {
     if (!deriv_head || !fsym) return NULL;
     if (deriv_head->type != EXPR_FUNCTION) return NULL;
     if (!is_sym(deriv_head->data.function.head, "Derivative")) return NULL;
-    if (fsym->type != EXPR_SYMBOL) return NULL;
+    if (fsym->type != EXPR_SYMBOL && fsym->type != EXPR_FUNCTION) return NULL;
 
     size_t m = deriv_head->data.function.arg_count;
     if (m == 0) return NULL;
@@ -5471,13 +5507,13 @@ Expr* derivative_of_symbol(Expr* deriv_head, Expr* fsym) {
     /* Derivative[0, ..., 0][f] is f itself (audit Derivative#2). */
     if (all_zero) return expr_copy(fsym);
 
-    /* Only proceed when the symbol carries at least one DownValue. For a
-     * bare symbol with no rules, attempting to substitute would just give
+    /* Only proceed when f carries at least one rule (has_call_rules). For an
+     * f with no rules, attempting to substitute would just give
      * us back f[t1,...,tm] and we would correctly fall through; the
      * early exit here is purely a fast path that avoids the call/eval
      * roundtrip in the common no-definition case. */
-    if (!symtab_get_down_values(fsym->data.symbol.name))
-        return derivative_of_builtin_symbol(deriv_head, fsym);
+    if (!has_call_rules(fsym))
+        return fsym->type == EXPR_SYMBOL ? derivative_of_builtin_symbol(deriv_head, fsym) : NULL;
 
     /* Mint fresh temporary variable symbols. We use a static counter so
      * names are globally unique per process invocation; this avoids the
@@ -5504,13 +5540,12 @@ Expr* derivative_of_symbol(Expr* deriv_head, Expr* fsym) {
     Expr* body = evaluate(call);
     expr_free(call);
 
-    /* If the call did not rewrite (no matching DownValue), abort. We
+    /* If the call did not rewrite (no matching rule), abort. We
      * detect this by checking that the result is still structurally
      * f[t1,...,tm]. */
     bool unchanged = (body->type == EXPR_FUNCTION
-                      && body->data.function.head->type == EXPR_SYMBOL
-                      && body->data.function.head->data.symbol.name == fsym->data.symbol.name
-                      && body->data.function.arg_count == m);
+                      && body->data.function.arg_count == m
+                      && expr_eq(body->data.function.head, fsym));
     if (unchanged) {
         for (size_t i = 0; i < m; i++) {
             if (!expr_eq(body->data.function.args[i], vars[i])) {
@@ -5537,6 +5572,17 @@ Expr* derivative_of_symbol(Expr* deriv_head, Expr* fsym) {
 
     Expr* result = derivative_of_pure_function(deriv_head, pure_fn);
     expr_free(pure_fn);
+
+    /* Show the slot form, 2 #1 &, not the temporaries' names -- unless the
+     * body has a pure function of its own, which would capture the slots. */
+    if (result && result->type == EXPR_FUNCTION && result->data.function.arg_count == 2
+        && !mentions_slot_scope(result->data.function.args[1])) {
+        Expr* sb = eval_and_free(vars_to_slots(result->data.function.args[1], vars, m));
+        if (sb) {
+            expr_free(result);
+            result = mk_fn1("Function", sb);
+        }
+    }
 
     for (size_t i = 0; i < m; i++) expr_free(vars[i]);
     free(vars);

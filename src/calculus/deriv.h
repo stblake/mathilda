@@ -86,7 +86,9 @@ Expr* derivative_of_pure_function(Expr* deriv_head, Expr* pure_fn);
  *
  *   deriv_head -- the Derivative[n1,...,nm] head (must have arity >= 1,
  *                 all arguments must be nonnegative integers)
- *   fsym       -- the wrapped target; must be EXPR_SYMBOL
+ *   fsym       -- the wrapped target: a symbol with DownValues, or a compound
+ *                 head (g[1], Subscript[f, 1]) whose innermost symbol has
+ *                 SubValues (issue #359)
  *
  * A symbol with no DownValues that is a built-in NumericFunction (Exp, Sin,
  * BesselJ, ...) reduces instead to the closed form of D[f[#1..#m], ...] as a
@@ -94,7 +96,7 @@ Expr* derivative_of_pure_function(Expr* deriv_head, Expr* pure_fn);
  * (Derivative[1][Exp] -> Exp, Derivative[1][Log] -> 1/#1 &).
  *
  * Returns a fresh Function[...] (or symbol) on success. Returns NULL when
- *   - fsym is not a symbol,
+ *   - fsym is neither a symbol nor a compound head,
  *   - fsym has no DownValues and is not a built-in with a closed-form
  *     derivative (so Derivative[1][f] for an undefined f stays inert),
  *   - the constructed call f[t1,...,tm] does not rewrite (e.g. arity or

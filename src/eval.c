@@ -4702,6 +4702,21 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
              * evaluated) tries UpValues of its arguments, then the SubValue
              * rules of its innermost head symbol f. */
             if (head->type == EXPR_FUNCTION && !hold_all_complete) {
+                /* g[1][InverseFunction[g[1]][y]] is y, as for a symbol above. */
+                if (res->data.function.arg_count == 1) {
+                    Expr* a = res->data.function.args[0];
+                    Expr* ah = a->type == EXPR_FUNCTION && a->data.function.arg_count == 1
+                             ? a->data.function.head : NULL;
+                    if (ah && ah->type == EXPR_FUNCTION && ah->data.function.arg_count == 1 &&
+                        ah->data.function.head->type == EXPR_SYMBOL &&
+                        ah->data.function.head->data.symbol.name == SYM_InverseFunction &&
+                        expr_eq(ah->data.function.args[0], head)) {
+                        Expr* y = expr_copy(a->data.function.args[0]);
+                        expr_free(res);
+                        *changed = true;
+                        return y;
+                    }
+                }
                 /* The innermost head symbol's def via the node's cached pointer
                  * (no hash): this branch runs for every pure-function call. */
                 Expr* inner = head;
@@ -5539,9 +5554,11 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
             } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
                        head->data.function.head->data.symbol.name == SYM_Derivative &&
                        res->data.function.arg_count == 1 &&
-                       res->data.function.args[0]->type == EXPR_SYMBOL) {
+                       (res->data.function.args[0]->type == EXPR_SYMBOL ||
+                        res->data.function.args[0]->type == EXPR_FUNCTION)) {
                 /* 7b'. Derivative[n1,...,nm][f] where f is a symbol with
-                 * DownValues. Reduce by synthesising
+                 * DownValues, or a compound head such as g[1] or
+                 * Subscript[f, 1] with SubValues. Reduce by synthesising
                  *     Function[{t1,...,tm}, f[t1,...,tm]]
                  * after the DownValue rewrite, then differentiate via the
                  * pure-function pipeline. This is what makes f'[x] work

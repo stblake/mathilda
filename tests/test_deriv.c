@@ -527,6 +527,34 @@ static void test_derivative_with_d_rule(void) {
 }
 #endif
 
+/* Issue #359: Derivative and InverseFunction find the definition of an indexed
+ * name, g[1][x_] := ... (a SubValue), as they find a symbol's. */
+static void test_derivative_of_indexed_name(void) {
+    check("(g359[1][x_] := x^3; Subscript[f359, 1][x_] := x^2; k359[a_][x_, y_] := a x^2 y;"
+          " r359[1][2][x_] := Sin[x]; m359[1][x_Integer] := x; h359[x_] := x^2;"
+          " w359[1][x_] := Map[#^2 &, {x}]; q359[a_][x_] := a x + 1; 0)", "0");
+    check("g359[1]'[2]", "12");
+    check("Derivative[1][g359[1]]", "Function[Times[3, Power[Slot[1], 2]]]");
+    check("h359'", "Function[Times[2, Slot[1]]]");
+    check("{Subscript[f359, 1]'[3], Subscript[f359, 1]'[x], Subscript[f359, 1]''[x]}",
+          "List[6, Times[2, x], 2]");
+    check("Derivative[1, 1][k359[3]][x, y]", "Times[6, x]");
+    check("r359[1][2]''[x]", "Times[-1, Sin[x]]");
+    /* a body with slots of its own keeps its named parameter */
+    check("w359[1]'[x]", "List[Times[2, x]]");
+    check("Derivative[0][g359[1]]", "g359[1]");
+    /* no rule for this index, or none that applies to a symbol: inert */
+    check("g359[2]'[x]", "Derivative[1][g359[2]][x]");
+    check("m359[1]'[x]", "Derivative[1][m359[1]][x]");
+    check("D[g359[2][x], x]", "Derivative[1][g359[2]][x]");
+    /* the user's own rule for the derivative wins */
+    check("(Derivative[1][g359[1]] = Cos; g359[1]'[0])", "1");
+    check("{InverseFunction[q359[2]][7], q359[2][InverseFunction[q359[2]][y]]}", "List[3, y]");
+    check("InverseFunction[q359[a]][y]", "Times[Power[a, -1], Plus[-1, y]]");
+    check("InverseFunction[g359[2]][y]", "InverseFunction[g359[2]][y]");
+    check("InverseFunction[q359[x]][y]", "InverseFunction[q359[x]][y]");   /* x is the rule's variable */
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -555,6 +583,7 @@ int main(void) {
     TEST(test_closed_form_memo_after_abort);
 #if UP_VALUES
     TEST(test_derivative_with_d_rule);
+    TEST(test_derivative_of_indexed_name);
 #endif
 
     printf("All derivative tests passed.\n");

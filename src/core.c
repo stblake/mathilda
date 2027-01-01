@@ -3858,23 +3858,14 @@ static Expr* invfn_pure(const Expr* f) {
  * then only partly defined), more than one argument, a definition that calls f
  * itself (no closed body to invert), or a library rule (a kernel definition is
  * not a user's function to invert).  A new expression; the rule is read from
- * the symbol table, borrowed, and copied. */
-static Expr* invfn_definition(const Expr* f) {
-    SymbolDef* def = f->data.symbol.def;
-    if (!def) def = symtab_lookup(f->data.symbol.name);
-    if (!def || !def->down_values || def->down_values->next) return NULL;
-    if (def->sub_values) return NULL;
-    if (def->attributes & (ATTR_HOLDFIRST | ATTR_HOLDREST | ATTR_HOLDALL |
-                           ATTR_HOLDALLCOMPLETE))
-        return NULL;
-    const Rule* r = def->down_values;
+ * the symbol table, borrowed, and copied.  f may be a compound head, g[1] or
+ * Subscript[f, 1]: then `env` holds the match of the rule's head with f. */
+static Expr* invfn_rule_function(const Rule* r, const Expr* f, const char* self, MatchEnv* env) {
     if (r->library || r->scoped_cond) return NULL;
     const Expr* lhs = r->pattern;
     while (head_is(lhs, SYM_HoldPattern) && lhs->data.function.arg_count == 1)
         lhs = lhs->data.function.args[0];
     if (lhs->type != EXPR_FUNCTION || lhs->data.function.arg_count != 1) return NULL;
-    const Expr* h = lhs->data.function.head;
-    if (h->type != EXPR_SYMBOL || h->data.symbol.name != f->data.symbol.name) return NULL;
     const Expr* p = lhs->data.function.args[0];
     if (!head_is(p, SYM_Pattern) || p->data.function.arg_count != 2) return NULL;
     const Expr* x = p->data.function.args[0];
@@ -3883,10 +3874,54 @@ static Expr* invfn_definition(const Expr* f) {
         return NULL;
     const Expr* body = r->replacement;
     if (head_is(body, SYM_Condition)) return NULL;
-    const char* self = f->data.symbol.name;
     if (expr_mentions_any(body, &self, 1)) return NULL;
-    Expr* fa[2] = { expr_copy((Expr*)x), expr_copy((Expr*)body) };
+    /* k[a_][x_]: the parameters of the head are f's own.  x must be neither
+     * one of them nor a name inside f, which Function would capture. */
+    const char* xn = x->data.symbol.name;
+    if (env && (env_get(env, xn) || expr_mentions_any(f, &xn, 1))) return NULL;
+    Expr* fa[2] = { expr_copy((Expr*)x),
+                    env ? replace_bindings((Expr*)body, env) : expr_copy((Expr*)body) };
     return expr_new_function(expr_new_symbol(SYM_Function), fa, 2);
+}
+
+static Expr* invfn_definition(const Expr* f) {
+    const Expr* s = f;
+    while (s->type == EXPR_FUNCTION) s = s->data.function.head;
+    if (s->type != EXPR_SYMBOL) return NULL;
+    SymbolDef* def = s->data.symbol.def;
+    if (!def) def = symtab_lookup(s->data.symbol.name);
+    if (!def) return NULL;
+    const char* self = s->data.symbol.name;
+    if (f->type == EXPR_SYMBOL) {
+        if (!def->down_values || def->down_values->next || def->sub_values) return NULL;
+        if (def->attributes & (ATTR_HOLDFIRST | ATTR_HOLDREST | ATTR_HOLDALL |
+                               ATTR_HOLDALLCOMPLETE))
+            return NULL;
+        return invfn_rule_function(def->down_values, f, self, NULL);
+    }
+    /* A compound head g[1]: of the SubValues of g, exactly one may have a left
+     * side whose head matches f (g[2][x_] := ... is another function's). */
+    Expr* out = NULL;
+    for (const Rule* r = def->sub_values; r; r = r->next) {
+        const Expr* lhs = r->pattern;
+        while (head_is(lhs, SYM_HoldPattern) && lhs->data.function.arg_count == 1)
+            lhs = lhs->data.function.args[0];
+        if (lhs->type != EXPR_FUNCTION || head_is(lhs, SYM_Condition)) {
+            if (out) expr_free(out);
+            return NULL;
+        }
+        MatchEnv* env = env_new();
+        bool hit = match((Expr*)f, lhs->data.function.head, env);
+        Expr* fn = (hit && !out) ? invfn_rule_function(r, f, self, env) : NULL;
+        env_free(env);
+        if (!hit) continue;
+        if (!fn) {
+            if (out) expr_free(out);
+            return NULL;
+        }
+        out = fn;
+    }
+    return out;
 }
 
 /* The digits of an inexact real part of InverseFunction's argument: 0 for an
@@ -4010,8 +4045,9 @@ Expr* builtin_inverse_function(Expr* res) {
         Expr* g = invfn_pure(f);
         if (g) return g;
     }
-    if (f->type == EXPR_SYMBOL) {
-        /* f[x_] := body: invert the body as a pure function.  An inverse the
+    if (f->type == EXPR_SYMBOL ||
+        (f->type == EXPR_FUNCTION && !head_is(f, SYM_Function))) {
+        /* f[x_] := body, or g[1][x_] := body: invert the body as a pure function.  An inverse the
          * user gave (f /: InverseFunction[f] = g) is an UpValue and has
          * already fired before this builtin runs. */
         Expr* pf = invfn_definition(f);
