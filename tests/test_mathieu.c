@@ -713,11 +713,12 @@ static void test_mathieu_char_q_zero_reference(void) {
  * honoured within a bounded overrun and later calls still evaluate. */
 static void test_mathieu_timeconstrained(void) {
     assert_eval_eq("TimeConstrained[MathieuC[2 + 1/7, 1, 0.5`3000], 0.01]", "$Aborted", 0);
-    assert_eval_eq("TimeConstrained[MathieuCharacteristicExponent[2 + 1/7`2000, 1], 0.01]",
+    assert_eval_eq("TimeConstrained[MathieuCharacteristicExponent[2 + 1/7`20000, 1], 0.01]",
                    "$Aborted", 0);
     assert_eval_eq("TimeConstrained[MathieuCharacteristicA[2, 5`5000 + 1], 0.005]", "$Aborted", 0);
     assert_true("First[AbsoluteTiming[TimeConstrained[MathieuS[1 + I, 1001, 0.5`500], 0.01]]] < 2");
     assert_true("First[AbsoluteTiming[TimeConstrained[MathieuC[2 + 1/7, 1, 0.5`3000], 0.01]]] < 2");
+    assert_true("First[AbsoluteTiming[TimeConstrained[MathieuCharacteristicExponent[2 + 1/7`20000, 1], 0.01]]] < 2");
     assert_true("Abs[N[MathieuC[2 + 1/7, 1, 1/2], 30] - 1.11334953413678100054577657509`30] < 10^-28");
     assert_true("Abs[MathieuCharacteristicA[2, 5`30] - 7.44910973952917781248101626596`30] < 10^-27");
 }

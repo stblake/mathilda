@@ -928,6 +928,34 @@ out:
     return ok;
 }
 
+int mathieu_nu_acb(acb_t nu, const acb_t a, const acb_t q, slong prec) {
+    if (!acb_is_finite(a) || !acb_is_finite(q) || acb_is_zero(q)) return 0;
+    double ar = arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR);
+    double ai = arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR);
+    double qr = arf_get_d(arb_midref(acb_realref(q)), ARF_RND_NEAR);
+    double qi = arf_get_d(arb_midref(acb_imagref(q)), ARF_RND_NEAR);
+    double nur, nui; int integer, parity, mi, lo_m, hi_m, rindex;
+    if (!sf_machine_mathieu_plan_info(ar, ai, qr, qi, &nur, &nui, &integer,
+                                      &parity, &mi, &lo_m, &hi_m, &rindex)) return 0;
+    if (integer) return 0;
+    int real_nu = acb_is_real(a) && acb_is_real(q) && nui == 0.0;
+    slong loss = (slong)ceil(sf_machine_mathieu_plan_loss(ar, ai, qr, qi));
+    acb_set_d_d(nu, nur, real_nu ? 0.0 : nui);
+    if (!refine_nu(nu, a, q, (slong)mi, nur, nui, ar, ai, qr, qi, prec + 48 + 2 * loss,
+                   loss, real_nu)) return 0;
+    /* quadratic convergence: the last level's step <= 2^-(pw/2 - 8) leaves
+     * ~2^-(pw - 16); report 2^-(prec + 24) relative */
+    mag_t e;
+    mag_init(e);
+    acb_get_mag(e, nu);
+    if (mag_cmp_2exp_si(e, 0) < 0) mag_one(e);
+    mag_mul_2exp_si(e, e, -(prec + 24));
+    if (real_nu) arb_add_error_mag(acb_realref(nu), e);
+    else acb_add_error_mag(nu, e);
+    mag_clear(e);
+    return 1;
+}
+
 void mathieu_acb(acb_t res, const acb_t a, const acb_t q, const acb_t z,
                  int odd, int deriv, slong prec) {
     if (!acb_is_finite(a) || !acb_is_finite(q) || !acb_is_finite(z)) {

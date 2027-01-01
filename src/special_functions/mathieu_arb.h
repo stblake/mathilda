@@ -24,6 +24,14 @@
  * degenerate normalization, a non-finite input). */
 void mathieu_acb(acb_t res, const acb_t a, const acb_t q, const acb_t z,
                  int odd, int deriv, slong prec);
+
+/* The characteristic exponent of (a, q) to ~prec bits: the machine plan's nu
+ * refined by the same precision-doubling Newton the functions use. Some
+ * equivalent representative (+-nu + 2k); the caller picks the convention.
+ * Returns 0 (nu untouched) at a characteristic value (integer nu: the two
+ * roots merge and Newton loses half the digits), when the plan cannot be
+ * built, or on a TimeConstrained timeout. */
+int mathieu_nu_acb(acb_t nu, const acb_t a, const acb_t q, slong prec);
 #endif
 
 #endif /* MATHILDA_MATHIEU_ARB_H */

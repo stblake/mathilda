@@ -101,6 +101,7 @@
 #include <flint/acb.h>
 #include <flint/mag.h>
 #include "flint_compat.h"   /* mth_arb_mid_d */
+#include "mathieu_arb.h"    /* mathieu_nu_acb */
 #endif
 
 #ifndef M_PI
@@ -409,6 +410,7 @@ static bool me_monodromy_acb(acb_t P1, acb_t P2, const acb_t a, const acb_t q,
     /* g[j] = 2 (2h)^j / j! h^2 */
     arb_mul_2exp_si(&g[0], h2, 1);
     for (int j = 1; j < nmax; j++) {
+        if ((j & 255) == 0 && tc_deadline_passed()) { ok = false; break; }
         arb_mul(&g[j], &g[j - 1], h, wp);
         arb_mul_2exp_si(&g[j], &g[j], 1);
         arb_div_ui(&g[j], &g[j], (ulong)j, wp);
@@ -560,6 +562,44 @@ static bool me_eval_acb(acb_t res, const acb_t a, const acb_t q, slong wp) {
     return ok && acb_is_finite(res);
 }
 
+/* The fast route: mathieu_nu_acb (the Newton refinement of mathieu_arb.c, ~1 ms
+ * at 100 digits, where the Taylor integration below took 60 ms), mapped to
+ * this function's convention by the machine exponent: the representative
+ * s nu + 2k nearest it. Declines (0) at a characteristic value, when the
+ * machine exponent is not available, or when two representatives are nearly
+ * as close (a band edge) -- the integration then answers. */
+static int me_fast_acb(acb_t res, const acb_t a, const acb_t q, slong prec) {
+    double ar = mth_arb_mid_d(acb_realref(a)), ai = mth_arb_mid_d(acb_imagref(a));
+    double qr = mth_arb_mid_d(acb_realref(q)), qi = mth_arb_mid_d(acb_imagref(q));
+    double mr, mi;
+    if (!sf_mathieu_exponent(ar, ai, qr, qi, &mr, &mi)) return 0;
+    acb_t nu;
+    acb_init(nu);
+    if (!mathieu_nu_acb(nu, a, q, prec)) { acb_clear(nu); return 0; }
+    double nr = mth_arb_mid_d(acb_realref(nu)), ni = mth_arb_mid_d(acb_imagref(nu));
+    double best = HUGE_VAL, second = HUGE_VAL;
+    int bs = 1; double bk = 0.0;
+    for (int s = 1; s >= -1; s -= 2) {
+        double k = floor((mr - s * nr) / 2.0 + 0.5);
+        for (int dk = -1; dk <= 1; dk++) {
+            double cr = s * nr + 2.0 * (k + dk), ci = s * ni;
+            double d = hypot(cr - mr, ci - mi);
+            if (d < best) { second = best; best = d; bs = s; bk = k + dk; }
+            else if (d < second) second = d;
+        }
+    }
+    double sc = 1.0 + hypot(mr, mi);
+    if (!(best < 1e-7 * sc) || !(second > 1e-5 * sc)) { acb_clear(nu); return 0; }
+    if (bs < 0) acb_neg(nu, nu);
+    acb_add_si(nu, nu, (slong)(2.0 * bk), prec + 32);
+    bool real = arb_is_zero(acb_imagref(a)) && arb_is_zero(acb_imagref(q));
+    if (real && mi == 0.0) arb_zero(acb_imagref(nu));
+    if (real && mi != 0.0) arb_set_si(acb_realref(nu), (slong)mr);   /* r + i t */
+    acb_set(res, nu);
+    acb_clear(nu);
+    return acb_is_finite(res);
+}
+
 void mathieu_exponent_acb(acb_t res, const acb_t a_in, const acb_t q_in, slong prec) {
     acb_t a, q, v1, v2, d;
     acb_init(a); acb_init(q); acb_init(v1); acb_init(v2); acb_init(d);
@@ -567,6 +607,10 @@ void mathieu_exponent_acb(acb_t res, const acb_t a_in, const acb_t q_in, slong p
     acb_get_mid(q, q_in);
     if (acb_is_zero(q)) {
         acb_sqrt(res, a, prec);
+    } else if (me_fast_acb(res, a, q, prec)) {
+        /* the Newton refinement of the Floquet consistency function */
+    } else if (tc_deadline_passed()) {
+        acb_indeterminate(res);                 /* timed out: no fallback */
     } else {
         slong wp1 = prec + 16, wp2 = prec + 48 + prec / 8;
         if (me_eval_acb(v1, a, q, wp1) && me_eval_acb(v2, a, q, wp2)) {

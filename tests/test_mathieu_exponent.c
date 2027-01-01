@@ -254,6 +254,20 @@ void test_mce_leaks() {
     assert_eval_leak_free("MathieuCharacteristicExponent[x, 0]");
 }
 
+/* Arbitrary precision by the Newton refinement of the Floquet consistency
+ * function (mathieu_nu_acb), mapped to the convention by the machine exponent
+ * (2027-01 review, finding G6): the same digits as the Taylor integration,
+ * which took 11 ms at 30 digits, 59 ms at 100 and 0.66 s at 300 (the reference
+ * CAS: 1.0 / 1.5 ms). */
+static void test_exponent_fast_mpfr(void) {
+    assert_true("Abs[MathieuCharacteristicExponent[2.0000001`100, 1] - "
+                "1.216576335790868487037287354892505563531558071861851389209875713439295461834033434102391310502919563`100] < 10^-97");
+    assert_true("Abs[MathieuCharacteristicExponent[1`40, 5] - (1 + 0.994388293079397432995994628641049285317715`40 I)] < 10^-37");
+    assert_true("Abs[MathieuCharacteristicExponent[9`40, -10] - (3 - 0.800784000593058550052346249407062699674552`40 I)] < 10^-37");
+    assert_true("Abs[MathieuCharacteristicExponent[I, 1`40] - (0.866959140770341902033441774723743944465769`40 + 0.748265579884985445323435657326088649804`38 I)] < 10^-36");
+    assert_true("First[AbsoluteTiming[Do[MathieuCharacteristicExponent[2.0000001`100 + k/10^9, 1], {k, 10}]]] < 0.1");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -266,6 +280,7 @@ int main() {
     TEST(test_mce_arbitrary);
     TEST(test_mce_surfaces);
     TEST(test_mce_leaks);
+    TEST(test_exponent_fast_mpfr);
 
     printf("All MathieuCharacteristicExponent tests passed.\n");
     return 0;
