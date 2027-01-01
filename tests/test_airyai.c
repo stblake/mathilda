@@ -420,6 +420,29 @@ void test_airyai_review_subnormal_complex() {
                    "True", 0);
 }
 
+/* Near the real axis the Bessel route left rounding noise of the envelope's
+ * size in a tiny imaginary part: Im[AiryAi[-5. + 1.*^-300 I]] was 2.3e-17.
+ * The Taylor series about the real point gives y f'(x) (references: mpmath). */
+void test_airyai_review_near_axis() {
+    ASSERT_MSG(ulps_from("Im[AiryAi[-5. + 1.*^-300 I]]", 3.2719281855444314e-301) <= 2.0,
+               "Im[AiryAi[-5. + 1.*^-300 I]]");
+    ASSERT_MSG(ulps_from("Im[AiryAi[-100. + 1.*^-8 I]]", -2.4229703166058423e-09) <= 4.0,
+               "Im[AiryAi[-100. + 1.*^-8 I]]");
+    ASSERT_MSG(ulps_from("Re[AiryAi[-100. + 1.*^-8 I]]", 0.17675339323955377) <= 4.0,
+               "Re[AiryAi[-100. + 1.*^-8 I]]");
+    ASSERT_MSG(ulps_from("Im[AiryAiPrime[-10000. + 1.*^-300 I]]", -2.705738360464258e-298) <= 4.0,
+               "Im[AiryAiPrime[-10000. + 1.*^-300 I]]");
+    ASSERT_MSG(ulps_from("Im[AiryAi[-0.99 + 9.9000129431329851*^-11 I]]", -1.5333936897569778e-12) <= 4.0,
+               "Im[AiryAi[-0.99 + 9.9*^-11 I]] (Maclaurin disc)");
+    /* every surface runs the same helper: scalar == packed == NDArray == Compile */
+    assert_eval_eq("With[{zs = {-5. + 1.*^-12 I, -100. + 1.*^-8 I, -0.99 + 1.*^-11 I, 3. + 0.01 I, -20. - 0.05 I}},"
+                   " Table[AiryAi[z], {z, zs}] === AiryAi[Developer`ToPackedArray[zs]] ==="
+                   " Normal[AiryAi[NDArray[zs]]] === Compile[{{v, _Complex, 1}}, AiryAi[v]][zs]]", "True", 0);
+    assert_eval_eq("With[{zs = {-5. + 1.*^-12 I, -100. + 1.*^-8 I, -0.99 + 1.*^-11 I, 3. + 0.01 I}},"
+                   " Table[AiryAiPrime[z], {z, zs}] === Compile[{{v, _Complex, 1}}, AiryAiPrime[v]][zs]]",
+                   "True", 0);
+}
+
 /* TimeConstrained inside arb: the arb ladder is abort-protected and polls
  * the deadline, so the timeout is taken cleanly (leaks --atExit: 11.5 MB
  * over 17 timeouts before) and the session continues. */
@@ -461,6 +484,7 @@ int main() {
     TEST(test_airyai_review_machine_large_negative);
     TEST(test_airyai_review_overflow);
     TEST(test_airyai_review_subnormal_complex);
+    TEST(test_airyai_review_near_axis);
     TEST(test_airyai_review_timeconstrained);
 
     printf("All AiryAi tests passed.\n");

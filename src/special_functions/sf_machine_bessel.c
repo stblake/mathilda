@@ -76,6 +76,9 @@
  * yields all four of I_{-1/3}, K_{1/3}, I_{2/3}, K_{2/3}. The double-double
  * zeta's low part is folded back in by first-order Taylor correction,
  * d Ai/d zeta = Ai'/sqrt z, d Ai'/d zeta = sqrt z Ai (from Ai'' = z Ai).
+ * Near the real axis, |Im z| sqrt(max(|Re z|, 1)) <= 1/4, the complex value
+ * is the Taylor series in i Im z about the real point instead (airy_near_axis),
+ * so a tiny imaginary part is y f'(x) rather than envelope-sized noise.
  */
 #include "sf_machine_bessel.h"
 #include "sf_machine_airy_tab.h"
@@ -1713,8 +1716,59 @@ static bool airy_complex(cx z, bool need_b, cx* ai, cx* aip, cx* bi, cx* bip) {
     return true;
 }
 
+/* Near the real axis, |y| sqrt(max(|x|, 1)) <= 1/4: the Taylor series in
+ * i y about the real point x, from the real kernel's f(x), f'(x) (f = Ai or
+ * Bi) and the derivative recurrence of f'' = x f,
+ *     f^(n+2) = x f^(n) + n f^(n-1),
+ * summed as f(x + i y) = sum (i y)^n f^(n)(x) / n! (Ai', Bi': the same
+ * series shifted by one derivative). The Bessel route builds these points
+ * from terms of the size of the envelope, so its tiny imaginary part (and,
+ * near a zero, its real part) came out as rounding noise: AiryAi[-5. +
+ * 1.*^-300 I] had Im = 2.3e-17 where the value is -4.3e-302, and at
+ * -100 + 10^-8 I the imaginary part was 2.6e-9 off in relative terms (the
+ * Maclaurin sum, |z| <= 1, left 40 ulp in a tiny Im as well). Here
+ * each part is a sum of terms that decay by (y sqrt|x|)^2 / n^2, so both
+ * parts carry the real kernel's accuracy. Declines (false) outside the strip
+ * or when the real kernel declines (past the double range). */
+static bool airy_near_axis(int which, double x, double y, double* rr, double* ri) {
+    double ax = fabs(x), ay = fabs(y);
+    double sx = sqrt(fmax(ax, 1.0));
+    if (!(ay * sx <= 0.25)) return false;
+    bool isb = which >= AIRY_BI;
+    double f, fp;
+    if (!airy_real(isb ? AIRY_BI : AIRY_AI, x, &f)) return false;
+    if (!airy_real(isb ? AIRY_BIP : AIRY_AIP, x, &fp)) return false;
+    int shift = (which == AIRY_AIP || which == AIRY_BIP) ? 1 : 0;
+    /* d[n] = f^(n)(x) in a sliding window: dm1 = f^(n-1), d0 = f^(n), d1 = f^(n+1). */
+    double dm1 = 0.0, d0 = f, d1 = fp;
+    for (int s = 0; s < shift; s++) {            /* advance to g = f' */
+        double d2 = x * d0 + (double)s * dm1;    /* f^(s+2) */
+        dm1 = d0; d0 = d1; d1 = d2;
+    }
+    double sre = 0.0, sim = 0.0, t = 1.0;        /* t = y^n / n! */
+    double scale = fabs(d0) + fabs(d1) * sx;
+    for (int n = 0; n < 60; n++) {
+        double term = t * d0;
+        switch (n & 3) {
+            case 0: sre += term; break;
+            case 1: sim += term; break;
+            case 2: sre -= term; break;
+            default: sim -= term; break;
+        }
+        /* converged: the next two terms are negligible against both parts */
+        double nx = fabs(t * y / (n + 1)) * (fabs(d1) + fabs(y) * fabs(x * d0) / (n + 2));
+        if (n >= 2 && nx <= 0x1p-60 * fmin(fabs(sre), fabs(sim)) + 0x1p-110 * scale) break;
+        double d2 = x * d0 + (double)(n + shift) * dm1;   /* f^(n+shift+2) */
+        dm1 = d0; d0 = d1; d1 = d2;
+        t *= y / (double)(n + 1);
+    }
+    *rr = sre; *ri = sim;
+    return isfinite(sre) && isfinite(sim);
+}
+
 static bool airy_c_one(int which, double zr, double zi, double* rr, double* ri) {
     if (!isfinite(zr) || !isfinite(zi)) return false;
+    if (zi != 0.0 && airy_near_axis(which, zr, zi, rr, ri)) return true;
     cx a, ap, b, bp;
     if (!airy_complex(cxm(zr, zi), which >= AIRY_BI, &a, &ap, &b, &bp)) return false;
     cx v = (which == AIRY_AI) ? a : (which == AIRY_AIP) ? ap : (which == AIRY_BI) ? b : bp;

@@ -419,6 +419,18 @@ void test_airybi_review_overflow() {
                    "True", 0);
 }
 
+/* Near the real axis: the imaginary part is y f'(x), not envelope noise. */
+void test_airybi_review_near_axis() {
+    ASSERT_MSG(bi_ulps_from("Im[AiryBi[-100. + 1.*^-8 I]]", 1.767594893234064e-08) <= 4.0,
+               "Im[AiryBi[-100. + 1.*^-8 I]]");
+    assert_eval_eq("With[{zs = {-5. + 1.*^-12 I, -100. + 1.*^-8 I, -0.99 + 1.*^-11 I, 3. + 0.01 I}},"
+                   " Table[AiryBi[z], {z, zs}] === AiryBi[Developer`ToPackedArray[zs]] ==="
+                   " Normal[AiryBi[NDArray[zs]]] === Compile[{{v, _Complex, 1}}, AiryBi[v]][zs]]", "True", 0);
+    assert_eval_eq("With[{zs = {-5. + 1.*^-12 I, -100. + 1.*^-8 I, 3. + 0.01 I}},"
+                   " Table[AiryBiPrime[z], {z, zs}] === Compile[{{v, _Complex, 1}}, AiryBiPrime[v]][zs]]",
+                   "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -451,6 +463,7 @@ int main() {
     TEST(test_airybi_review_mpfr_large_negative);
     TEST(test_airybi_review_machine_large_negative);
     TEST(test_airybi_review_overflow);
+    TEST(test_airybi_review_near_axis);
 
     printf("All AiryBi tests passed.\n");
     return 0;
