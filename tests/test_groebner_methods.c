@@ -1088,6 +1088,11 @@ static void test_abort_leak_free(void) {
         "abK6 = {x0^2+2 x1^2+2 x2^2+2 x3^2+2 x4^2+2 x5^2+2 x6^2-x0, 2 x0 x1+2 x1 x2+2 x2 x3+2 x3 x4+2 x4 x5+2 x5 x6-x1,"
         " 2 x0 x2+x1^2+2 x1 x3+2 x2 x4+2 x3 x5+2 x4 x6-x2, 2 x0 x3+2 x1 x2+2 x1 x4+2 x2 x5+2 x3 x6-x3,"
         " 2 x0 x4+2 x1 x3+2 x1 x5+x2^2+2 x2 x6-x4, 2 x0 x5+2 x1 x4+2 x1 x6+2 x2 x3-x5, x0+2 x1+2 x2+2 x3+2 x4+2 x5+2 x6-1}",
+        /* katsura-8: ~40 ms mod p, 40x the 1 ms deadline below */
+        "abKat8 = Module[{n = 8, u, x = Table[Symbol[\"ak\" <> ToString[i]], {i, 0, 8}]},"
+        " u[l_] := If[Abs[l] <= n, x[[Abs[l] + 1]], 0];"
+        " {Append[Table[Sum[u[l] u[m - l], {l, -n, n}] - u[m], {m, 0, n - 1}],"
+        "  u[0] + 2 Sum[u[l], {l, 1, n}] - 1], x}]",
         NULL
     };
     for (int i = 0; defs[i]; i++) { char* r = eval_str(defs[i]); free(r); }
@@ -1100,9 +1105,12 @@ static void test_abort_leak_free(void) {
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}], 0.05]");
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}, Method -> \"Buchberger\"], 0.02]");
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6}], 0.05]");
-    /* 0.001 s: the whole call takes 2.6-3 ms, and at 0.002 s a few calls in
-     * forty finished before the deadline */
-    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6},"
+    /* The mod-p engine must abort inside the deadline.  katsura-8 mod p takes
+     * ~40 ms, so a 1 ms deadline always fires; katsura-6 (abK6) took 2.6-3 ms
+     * and, after the mod-p engine got faster (v0.7544), sometimes finished
+     * inside 1 ms on a fast runner and failed this check (release gate,
+     * 2027-01-01). */
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abKat8[[1]], abKat8[[2]],"
                                " MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003], 0.001]");
 }
 
