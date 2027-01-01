@@ -20,7 +20,7 @@
  */
 #include "struvel.h"
 #include "sym_names.h"
-#include "struveh.h"          /* struve_negative_integer_order */
+#include "struveh.h"          /* struve_negative_integer_order, struve_machine_value */
 
 #include "symtab.h"
 #include "attr.h"
@@ -145,25 +145,15 @@ Expr* builtin_struvel(Expr* res) {
     Expr* nu = res->data.function.args[0];
     Expr* z  = res->data.function.args[1];
 
-    /* L_nu(0) = 0 for a real nu > -1 (exact). */
-    if (sf2_exact_zero(z)) {
-        double nuv;
-        if (common_machine_real_value(nu, &nuv) && nuv > -1.0) return mk_int(0);
-        /* A negative half-odd order: L_{-(n+1/2)} = I_{n+1/2}, 0 at z = 0
-         * (StruveL#1 of the 2026-11 audit: the Bessel form was evaluated
-         * at 0 term by term, 0 ComplexInfinity -> Indeterminate). */
-        if (nu->type == EXPR_FUNCTION && is_rational_like(nu)
-            && nu->data.function.args[0]->type == EXPR_INTEGER
-            && nu->data.function.args[1]->type == EXPR_INTEGER
-            && nu->data.function.args[1]->data.integer == 2
-            && nu->data.function.args[0]->data.integer < 0)
-            return mk_int(0);
-        /* The same zero for an inexact negative half-odd order, as an
-         * inexact zero (StruveL[-1.5, 0] = 0., StruveL#3). */
-        if (nu->type == EXPR_REAL && nu->data.real < 0.0 &&
-            fabs(fmod(2.0 * nu->data.real, 2.0)) == 1.0)
-            return expr_new_real(0.0);
-    }
+    /* z = 0: L_nu(0) = 0 for nu > -1 and nu = -3/2, -5/2, ... (L_{-(n+1/2)} =
+     * I_{n+1/2}; StruveL#1/#3 of the 2026-11 audit), ComplexInfinity below -1
+     * otherwise; nu = -1 falls through to 2/Pi. */
+    Expr* z0 = struve_at_zero_value(nu, z);
+    if (z0) return z0;
+    /* Machine precision, real or complex z: the shared double kernels
+     * (sf2_numeric below knows only the real one). */
+    Expr* m = struve_machine_value(nu, z, 1);
+    if (m) return m;
     bool handled;
     Expr* v = sf2_numeric(nu, z, 0, sl_machine, sl_arb, &handled);
     if (handled) return v;
@@ -182,9 +172,10 @@ void struvel_init(void) {
         "The modified Struve function L_nu(z), the particular solution of\n"
         "z^2 y'' + z y' - (z^2 + nu^2) y = 4 (z/2)^(nu+1)/(Sqrt[Pi] Gamma[nu+1/2]);\n"
         "L_nu(z) = (z/2)^(nu+1) Sum_k (z/2)^(2k)/(Gamma[k+3/2] Gamma[k+nu+3/2]).\n"
-        "StruveL[nu, 0] = 0 for nu > -1. A half-odd-integer order reduces to\n"
+        "StruveL[nu, 0] = 0 for nu > -1 and nu = -3/2, -5/2, ...; 2/Pi at nu = -1;\n"
+        "ComplexInfinity for other nu < -1. A half-odd-integer order reduces to\n"
         "Sinh, Cosh and powers; a negative integer order -n to StruveL[n, z] plus a\n"
         "Laurent polynomial (StruveL[-1, z] = 2/Pi + StruveL[1, z]). Machine, arbitrary-precision and complex arguments;\n"
-        "fast paths over packed arrays and in Compile[]. D[StruveL[nu, z], z] =\n"
+        "a double kernel for real and complex z, over packed arrays and in Compile[]. D[StruveL[nu, z], z] =\n"
         "((z/2)^nu/(Sqrt[Pi] Gamma[nu+3/2]) + StruveL[nu-1, z] + StruveL[nu+1, z])/2.");
 }

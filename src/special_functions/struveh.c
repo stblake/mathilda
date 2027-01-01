@@ -4,9 +4,12 @@
  *                              1F2(1; 3/2, nu+3/2; -z^2/4)
  *
  * Evaluation:
- *   StruveH[nu, 0] = 0            exact, for a real nu > -1
- *   machine precision, real nu,z  the shared double kernel sf_machine_struve_h
- *                                 (bit-for-bit with NDArray / Compile[])
+ *   StruveH[nu, 0] = 0            for a real nu > -1 or nu = -3/2, -5/2, ...
+ *                                 (exact for an exact 0); ComplexInfinity for
+ *                                 the other nu < -1 (struve_at_zero_value)
+ *   machine precision, real nu    the shared double kernels sf_machine_struve_h
+ *                                 (real z) / sf_struve_nd (complex z), bit for
+ *                                 bit with NDArray / Compile[]
  *   anything else numeric         arb's regularized 1F2 (flint_num_struveh),
  *                                 demoted to machine numbers for machine input;
  *                                 the unregularized 1F2 template only without FLINT
@@ -34,6 +37,7 @@
 #include "flint_num_bridge.h"   /* flint_num_struveh (arb, arbitrary precision) */
 #include "sf_machine.h"         /* sf_machine_struve_h (shared double kernel)   */
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 
@@ -269,16 +273,59 @@ Expr* struve_negative_integer_order(const Expr* nu, const Expr* z, bool modified
     return sh_eval(sum);
 }
 
+Expr* struve_at_zero_value(const Expr* nu, const Expr* z) {
+    double zv, nuv;
+    if (!sh_leaf_d(z, &zv) || zv != 0.0 || !sh_leaf_d(nu, &nuv)) return NULL;
+    bool zexact = !sh_inexact(z);
+    double c = nuv + 0.5;
+    if (nuv > -1.0) return zexact ? mk_int(0) : expr_new_real(0.0);
+    if (nuv < -1.0 && c == floor(c))          /* nu = -(n+1/2): (-1)^n J_{n+1/2}(0) */
+        return (zexact && !sh_inexact(nu)) ? mk_int(0) : expr_new_real(0.0);
+    if (nuv < -1.0) return expr_new_symbol(SYM_ComplexInfinity);   /* ~ z^(nu+1) */
+    return NULL;
+}
+
+Expr* struve_machine_value(const Expr* nu, const Expr* z, int which) {
+    if (!expr_is_numeric_quantity(nu) || !expr_is_numeric_quantity(z)) return NULL;
+    long bnu = sh_inexact_bits(nu), bz = sh_inexact_bits(z);
+    long outb = bnu;
+    if (bz > 0 && (outb == 0 || bz < outb)) outb = bz;
+    if (outb == 0 || outb > 53) return NULL;
+    double nuv, zr, zi = 0.0, rr, ri;
+    if (!sh_leaf_d(nu, &nuv)) return NULL;               /* a complex order: arb */
+    Expr *re, *im;
+    bool zc = false;
+    if (!sh_leaf_d(z, &zr)) {
+        if (!is_complex((Expr*)z, &re, &im) || !sh_leaf_d(re, &zr) || !sh_leaf_d(im, &zi))
+            return NULL;
+        zc = true;
+    }
+    if (!zc) {
+        double v;
+        if (which ? sf_machine_struve_l(nuv, zr, &v) : sf_machine_struve_h(nuv, zr, &v))
+            return expr_new_real(v);
+        if (!(zr < 0.0)) return NULL;                    /* a real value: arb */
+    } else {
+        if (sf_struve_nd(which, nuv, 0.0, zr, zi, &rr, &ri))
+            return make_complex(expr_new_real(rr), expr_new_real(ri));
+        if (zi != 0.0) return NULL;
+    }
+    /* z on the real axis, where the real kernel declined (a complex value at
+     * z < 0): the complex kernel, as the List path of an array does. */
+    if (!(which ? sf_machine_struve_l_c(nuv, zr, 0.0, &rr, &ri)
+                : sf_machine_struve_h_c(nuv, zr, 0.0, &rr, &ri))) return NULL;
+    return make_complex(expr_new_real(rr), expr_new_real(ri));
+}
+
 Expr* builtin_struveh(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     Expr* nu = res->data.function.args[0];
     Expr* z  = res->data.function.args[1];
 
-    /* H_nu(0) = 0 for a real nu > -1 (exact). */
-    if (z->type == EXPR_INTEGER && z->data.integer == 0) {
-        double nuv;
-        if (common_machine_real_value(nu, &nuv) && nuv > -1.0) return mk_int(0);
-    }
+    /* z = 0: H_nu(0) = 0 for nu > -1 and nu = -3/2, -5/2, ...; ComplexInfinity
+     * below -1 otherwise (nu = -1 falls through to 2/Pi). */
+    Expr* z0 = struve_at_zero_value(nu, z);
+    if (z0) return z0;
 
     /* Numeric path: at least one inexact argument, both concrete numbers. */
     if ((sh_inexact(nu) || sh_inexact(z)) &&
@@ -297,18 +344,14 @@ Expr* builtin_struveh(Expr* res) {
             Expr* v = flint_num_struveh(nu, z);
             if (v) return v;
         } else {
-            /* Machine precision: the shared double kernel for real nu, z.
-             * Bit-identical to the NDArray / Compile surfaces. */
-            double nuv, zv;
-            if (common_machine_real_value(nu, &nuv) &&
-                common_machine_real_value(z, &zv)) {
-                double h;
-                if (sf_machine_struve_h(nuv, zv, &h)) return expr_new_real(h);
-            }
-            /* Kernel declined (large nu, a real z < 0 with a complex value, a
-             * complex z, a non-finite double): the rigorous arb kernel at 53 bits,
-             * demoted to machine numbers (machine in -> machine out). arb works
-             * from the REGULARIZED 1F2, so the Gamma(nu+3/2) poles cost nothing. */
+            /* Machine precision: the shared double kernels (real and complex
+             * z), bit-identical to the NDArray / Compile surfaces. */
+            Expr* m = struve_machine_value(nu, z, 0);
+            if (m) return m;
+            /* Kernel declined (large nu, a non-finite double, no regime within
+             * budget): the rigorous arb kernel at 53 bits, demoted to machine
+             * numbers (machine in -> machine out). arb works from the
+             * REGULARIZED 1F2, so the Gamma(nu+3/2) poles cost nothing. */
             Expr* v = flint_num_struveh(nu, z);
             if (v) return sh_demote_machine(v);
             /* No FLINT: the 1F2 template, kept only when it collapsed to a

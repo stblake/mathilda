@@ -4,8 +4,10 @@
  * symbolic/exact passthrough; machine-precision real numerics across the
  * convergent-series (small/moderate z) and Y_nu+K_nu asymptotic (large z)
  * regimes; a closed-form oracle for half-integer order (H_{1/2}, H_{-1/2});
- * the intrinsically ill-conditioned transition band (looser tolerance, the
- * double floor); arbitrary-precision real values (vs mpmath, exact arguments)
+ * the middle band z ~ 8-50 and nu ~ z (few-ulp, vs mpmath on the same doubles);
+ * the machine complex path of StruveH and StruveL and its bit-for-bit agreement
+ * across scalar / List / packed / NDArray / Compile; z = 0 limits;
+ * arbitrary-precision real values (vs mpmath, exact arguments)
  * and precision tracking; a genuinely-complex arbitrary-precision value; list
  * threading; argument-count diagnostics; attributes.
  *
@@ -87,15 +89,156 @@ void test_struveh_asymptotic() {
     assert_close("StruveH[0, 100.0]", -0.070878751689647343, 1e-9);
 }
 
-/* ---- transition band (the intrinsic double floor, ~1e-9 abs) -------- */
-/* z ~ [17, 24] (small nu) is where both elementary series are
- * ill-conditioned in double; the kernel returns the best available value and
- * the surfaces still agree bit-for-bit. A looser tolerance documents the floor
- * (scipy's struve shares this). Arbitrary precision is exact there. */
+/* ---- the middle band, z ~ 8-50 ---------------------------------------- */
+/* Neither the double series (cancelling e^z) nor the asymptotic K_nu reaches
+ * double precision here; the kernel used to accept a 1e-7 predicted error
+ * (StruveH[0., 20.] 4.7e6 ulp off, StruveH[10., 35.] 2.6e7). Now the
+ * double-double series or Y_nu + the Laplace-integral K_nu answers. References:
+ * mpmath at 40 digits on the same doubles, points away from a zero of H
+ * (|Y| + |K| < 2.5 |H|), where the relative error is a few ulp. */
+static double rel_err(double got, double want) { return fabs(got - want) / fabs(want); }
+
 void test_struveh_transition_band() {
-    assert_close("StruveH[0, 16.0]", 0.13544931808186468, 1e-7);
-    assert_close("StruveH[2, 17.0]", 3.75765108226997820, 1e-6);
+    static const struct { double nu, z, h; } T[] = {
+        { 0.0, 8.0, 0.3019881117101377669 },   { 0.0, 12.0, -0.1725341351199887173 },
+        { 0.0, 15.0, 0.2477238309811512424 },  { 0.0, 20.0, 0.0943936980813234509 },
+        { 0.0, 35.0, 0.06397238222066918038 }, { 0.0, 50.0, -0.08533767482611899895 },
+        { 1.0, 10.0, 0.8918324920945381111 },  { 1.0, 20.0, 0.4726881842910428799 },
+        { 1.0, 29.0, 0.7854082170112404996 },  { 2.0, 12.0, 2.816322778697388064 },
+        { 2.0, 35.0, 7.406952634713923805 },   { 5.0, 15.0, 35.77883064137925802 },
+        { 5.0, 35.0, 1018.621365773766367 },   { -0.7, 10.0, -0.2041164612662557809 },
+        { -0.7, 29.0, -0.1291073258516707167 },
+        { 0.3333333333333333, 10.0, 0.340600738587212474 },
+        { 0.3333333333333333, 29.0, 0.1659245594472995426 },
+        { 10.0, 12.0, 6.219218224816653376 },  { 10.0, 20.0, 525.1927521745221582 },
+        { 10.0, 35.0, 77877.17627378677645 },  { 10.0, 50.0, 1913839.858581667481 },
+        { -2.0, 15.0, -0.2021001760040612032 }, { -2.0, 20.0, -0.07895586827059823006 },
+    };
+    char in[96];
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) {
+        snprintf(in, sizeof in, "StruveH[%.17g`, %.17g`]", T[i].nu, T[i].z);
+        double got = eval_real(in);
+        ASSERT_MSG(rel_err(got, T[i].h) <= 3e-15, "%s = %.17g, want %.17g (rel %.2g)",
+                   in, got, T[i].h, rel_err(got, T[i].h));
+    }
+    /* integer order, z < 0: H_n(-x) = (-1)^(n+1) H_n(x), through the same regimes */
+    assert_close("StruveH[0., -20.]", -0.0943936980813234509, 1e-17);
+    assert_close("StruveH[1., -29.]", 0.7854082170112404996, 2e-15);
 }
+
+/* ---- order close to the argument ------------------------------------ */
+/* nu ~ z: the double series loses 60-300x and Y + K cancels outright (and the
+ * asymptotic K is no error bound before l >= nu - 1/2 terms: K_100(50) ~ 3e18
+ * where its truncated series gives 1.5e-19). StruveH[50., 50.] was 7.9e3 ulp
+ * off; StruveH[100., 50.] came back as -3.3e18 from an early build of the
+ * middle regime. */
+void test_struveh_order_near_argument() {
+    static const struct { double nu, z, h; } T[] = {
+        { 50.0, 50.0, 43379.48946341474352 },   { 100.0, 100.0, 97523575911.86112799 },
+        { 50.0, 35.0, 0.001190246326964534528 }, { 100.0, 50.0, 1.67890145991278092e-19 },
+        { 50.0, 31.0, 3.244690708322509273e-6 }, { 25.5, 20.0, 0.1393278293425701308 },
+    };
+    char in[96];
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) {
+        snprintf(in, sizeof in, "StruveH[%.17g`, %.17g`]", T[i].nu, T[i].z);
+        double got = eval_real(in);
+        ASSERT_MSG(rel_err(got, T[i].h) <= 3e-15, "%s = %.17g, want %.17g (rel %.2g)",
+                   in, got, T[i].h, rel_err(got, T[i].h));
+    }
+}
+
+/* ---- the machine complex path --------------------------------------- */
+/* Real order, complex z: a double re/im kernel (reflection to Re z >= 0,
+ * L_nu(z) = e^(-(nu+1) pi i/2) H_nu(i z)), shared by the scalar builtins, the
+ * packed / NDArray kernels and Compile[]. Every complex input used to go to arb
+ * at ~35 us. References: mpmath, 40 digits. */
+static void assert_complex_rel(const char* f, double wr, double wi, double tol) {
+    char in[256];
+    snprintf(in, sizeof in, "Re[%s]", f);
+    double re = eval_real(in);
+    snprintf(in, sizeof in, "Im[%s]", f);
+    double im = eval_real(in);
+    double err = hypot(re - wr, im - wi) / hypot(wr, wi);
+    ASSERT_MSG(err <= tol, "%s = %.17g + %.17g I, want %.17g + %.17g I (rel %.2g)",
+               f, re, im, wr, wi, err);
+}
+
+void test_struve_complex_machine() {
+    assert_complex_rel("StruveH[0.3, 2. + 3. I]", 4.29287438196446708, 1.276502596880696966, 4e-15);
+    assert_complex_rel("StruveL[0.3, 2. + 3. I]", -1.500983959314399606, 1.182829658533115486, 4e-15);
+    assert_complex_rel("StruveH[1., 15. + 20. I]", 20002989.37130621363, 32597852.9185327513, 4e-15);
+    assert_complex_rel("StruveL[2.5, -3. - 7. I]", 0.9000701100701516202, 2.708564627474668719, 4e-15);
+    assert_complex_rel("StruveH[-3.3, 25. I]", -4120842092.905069905, 2099673919.683017064, 4e-15);
+    assert_complex_rel("StruveL[0., 40. + 5. I]", 3310662877549418.503, -14462318138065432.4, 4e-15);
+    /* z < 0 at a non-integer order: complex, on the cut from above */
+    assert_complex_rel("StruveH[0.3, -2.]", -0.4833353185848917726, -0.6652539940254197844, 4e-15);
+    assert_complex_rel("StruveL[0.3, -2.]", -1.016495801849678103, -1.399086443900745319, 4e-15);
+    assert_complex_rel("StruveL[12.2, -2.5]", -6.549124104716604971e-9, -4.75821718326162567e-9, 4e-15);
+    /* hugging the real axis keeps the real kernel's accuracy */
+    assert_complex_rel("StruveH[-0.7, -12. + 1.*^-300 I]", -0.03515674063867517684, -0.04838910219776670623, 4e-15);
+    /* the machine kernel answers: no trip through arb */
+    assert_eval_eq("Precision[StruveH[0.3, 2. + 3. I]]", "MachinePrecision", 0);
+    assert_eval_eq("Precision[StruveL[0.3, -2.]]", "MachinePrecision", 0);
+}
+
+/* scalar == unpacked List == packed List == NDArray == Compile, bit for bit,
+ * for real and complex arguments, and CompileDiagnostics at both shapes. */
+void test_struve_surfaces() {
+    const char* heads[] = { "StruveH", "StruveL" };
+    const char* nus[] = { "0.3", "2.", "-1.5", "10.2" };
+    char buf[2048];
+    for (int h = 0; h < 2; h++) {
+        for (int n = 0; n < 4; n++) {
+            for (int c = 0; c < 2; c++) {
+                const char* xs = c
+                    ? "{0.3 + 0.2 I, 1.7 - 3. I, -4.2 + 1. I, 9.9 + 9.9 I, -15.5 - 2. I, 33. I,"
+                      " -47. + 0.5 I, 120. - 80. I, 2. + 0. I, -3. + 0. I}"
+                    : "{0.3, 1.7, 4.2, 9.9, 15.5, 20., 33., 47., 120., -2.5, -13.}";
+                const char* t = c ? "_Complex" : "_Real";
+                snprintf(buf, sizeof buf,
+                    "Module[{xs = %s, sc, cf, cfa},"
+                    " sc = %s[%s, #] & /@ xs;"
+                    " cf = Compile[{{x, %s}}, %s[%s, x]];"
+                    " cfa = Compile[{{v, %s, 1}}, %s[%s, v]];"
+                    " sc === %s[%s, Developer`FromPackedArray[xs]] &&"
+                    " sc === %s[%s, Developer`ToPackedArray[xs]] &&"
+                    " sc === Normal[%s[%s, NDArray[xs]]] &&"
+                    " sc === (cf /@ xs) && sc === cfa[xs] &&"
+                    " Lookup[CompileDiagnostics[{{x, %s}}, %s[%s, x]], \"Compiled\"] &&"
+                    " Lookup[CompileDiagnostics[{{v, %s, 1}}, %s[%s, v]], \"Compiled\"]]",
+                    xs, heads[h], nus[n], t, heads[h], nus[n], t, heads[h], nus[n],
+                    heads[h], nus[n], heads[h], nus[n], heads[h], nus[n],
+                    t, heads[h], nus[n], t, heads[h], nus[n]);
+                assert_eval_eq(buf, "True", 0);
+            }
+        }
+    }
+}
+
+
+/* ---- z = 0 ------------------------------------------------------------ */
+/* H_nu(0) = L_nu(0): 0 for nu > -1 and nu = -3/2, -5/2, ... (H_{-(n+1/2)} =
+ * (-1)^n J_{n+1/2}), 2/Pi at nu = -1, ComplexInfinity below otherwise.
+ * StruveH[-5/2, 0.] stayed unevaluated with Power::infy messages, and
+ * StruveH[-3/2, 0] gave Indeterminate. */
+void test_struve_at_zero() {
+    assert_eval_eq("StruveH[-5/2, 0.] === 0.", "True", 0);
+    assert_eval_eq("StruveH[-5/2, 0]", "0", 0);
+    assert_eval_eq("StruveH[-3/2, 0]", "0", 0);
+    assert_eval_eq("StruveH[-1.5, 0.] === 0.", "True", 0);
+    assert_eval_eq("StruveH[-2.3, 0.]", "ComplexInfinity", 0);
+    assert_eval_eq("StruveH[-7/3, 0]", "ComplexInfinity", 0);
+    assert_eval_eq("StruveH[-2, 0]", "ComplexInfinity", 0);
+    assert_close("StruveH[-1., 0.]", 2.0 / M_PI, 1e-16);
+    assert_eval_eq("StruveL[-5/2, 0.] === 0.", "True", 0);
+    assert_eval_eq("StruveL[-1.5, 0] === 0.", "True", 0);
+    assert_eval_eq("StruveL[-2.3, 0]", "ComplexInfinity", 0);
+    /* the same limits on the packed / NDArray surface */
+    assert_eval_eq("StruveH[-5/2, {0., 1.}] === {StruveH[-5/2, 0.], StruveH[-5/2, 1.]}", "True", 0);
+    /* no Power::infy / Infinity::indet on the way */
+    assert_eval_eq("Check[StruveH[-5/2, 0.]; StruveH[-3/2, 0]; \"clean\", \"msg\"]", "\"clean\"", 0);
+}
+
 
 /* ---- closed-form oracle for half-integer order ---------------------- */
 /* H_{1/2}(x) = sqrt(2/(pi x)) (1 - cos x),  H_{-1/2}(x) = sqrt(2/(pi x)) sin x
@@ -312,6 +455,10 @@ int main() {
     TEST(test_struveh_halfinteger_elementary);
     TEST(test_struve_derivative);
     TEST(test_struve_negative_integer_order);
+    TEST(test_struveh_order_near_argument);
+    TEST(test_struve_complex_machine);
+    TEST(test_struve_surfaces);
+    TEST(test_struve_at_zero);
 
     printf("All StruveH tests passed.\n");
     return 0;

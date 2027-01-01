@@ -12,6 +12,7 @@
 #include "sf_machine_hyper.h"   /* sf_machine_hyperu_quad */
 #include "sf_machine_bessel.h"  /* sf_bessel_i_r (StruveL asymptotic) */
 #include "../mth_machine_pow.h"   /* mth_sincospi */
+#include "sf_dd.h"              /* double-double: the StruveH series */
 
 #include <math.h>
 #include <complex.h>
@@ -1483,24 +1484,53 @@ bool sf_series_usable(double peak, double result) {
 /* ------------------------------------------------------------------ */
 /* H_nu(z) = (z/2)^(nu+1) sum_{k>=0} (-1)^k (z/2)^(2k)/(Gamma(k+3/2)Gamma(k+nu+3/2))
  *
- * Two elementary regimes, each returning both a value and a PREDICTED relative
- * error, so the dispatcher can pick the more accurate at every z rather than
- * declining in a "hard band":
- *   - the convergent 1F2-form series (DLMF 11.2.1). Accurate for small/moderate
- *     |z|; its error is the measured cancellation maxterm/|sum| * eps.
- *   - the large-|z| asymptotic H_nu = Y_nu + K_nu (DLMF 11.6.1 + 10.17.4), each
- *     an optimally-truncated divergent series whose error is the size of its
- *     smallest (first omitted) term.
- * The two error curves cross near z ~ 12 (nu small), where double precision
- * bottoms out at ~2e-11 -- the intrinsic floor there (scipy's struve loses
- * accuracy in the same band), so the kernel returns the best double answer and
- * declines ONLY when even the better regime is worse than STRUVE_ACCEPT: the
- * large-nu uniform regime, a complex (z<0, non-integer nu+1) prefactor, or a
- * non-finite result. (nu = -3/2, -5/2, ..., where Gamma(nu+3/2) has a pole, is
- * NOT a decline: the series drops its vanishing 1/Gamma terms and K_nu == 0.) The caller then falls to the rigorous
- * arb bridge. Shared bit-for-bit with the NDArray kernel and the Compile VM. */
+ * Three regimes, each returning a value and a PREDICTED error, so the
+ * dispatcher takes the most accurate at every z rather than declining in a
+ * "hard band":
+ *   - the convergent 1F2-form series (DLMF 11.2.1): small/moderate |z|; its
+ *     error is the measured cancellation maxterm/|sum| * eps;
+ *   - H_nu = Y_nu + K_nu (DLMF 11.2.5) with Y_nu from the shared Bessel kernel
+ *     (sf_bessel_y_r) and the Struve K_nu by its large-|z| asymptotic series
+ *     (DLMF 11.6.1), optimally truncated: error = the smallest term;
+ *   - the same Y_nu + K_nu with K_nu from its Laplace integral (DLMF 11.5.2),
+ *     integrated by Gauss-Legendre panels: the middle band (z ~ 5-50) where
+ *     the series has lost to cancellation and the asymptotic series has not
+ *     yet converged. Without it the kernel accepted a 1e-7 predicted error
+ *     there (StruveH[0., 20.] was 4.7e6 ulp off, StruveH[10., 35.] 2.6e7).
+ * A regime answers at once when its predicted relative error is within
+ * STRUVE_GOOD; otherwise the best one is taken if it is within STRUVE_ACCEPT,
+ * or -- in the oscillatory region x > |nu| + 2, where an answer near a zero of
+ * H cannot be relatively accurate -- when its error is only the rounding of
+ * the Y and K components (an envelope judgement, as for BesselY itself).
+ * Otherwise the kernel declines and the caller falls to the arb bridge.
+ * A real z < 0 uses H_n(-x) = (-1)^(n+1) H_n(x) at an integer order; at any
+ * other order the value is complex (sf_machine_struve_h_c). Shared bit for bit
+ * by the scalar builtin, the NDArray kernel and the Compile VM. */
 
-#define STRUVE_ACCEPT 1.0e-7   /* decline if even the better regime exceeds this */
+#define STRUVE_ACCEPT 1.0e-14               /* relative budget; decline above     */
+#define STRUVE_GOOD   (4.0 * DBL_EPSILON)   /* a regime this accurate answers now */
+
+/* psi(x) to ~1e-6: only ever multiplies the rounding error of a Gamma
+ * argument (struve_gamma_shift), so a few digits are plenty. */
+static double struve_digamma_approx(double x) {
+    if (x <= 0.0) return struve_digamma_approx(1.0 - x) - M_PI / tan(M_PI * x);
+    double r = 0.0;
+    while (x < 6.0) { r -= 1.0 / x; x += 1.0; }
+    double ix2 = 1.0 / (x * x);
+    return r + log(x) - 0.5 / x - ix2 * (1.0 / 12.0 - ix2 * (1.0 / 120.0 - ix2 / 252.0));
+}
+
+/* Gamma(nu + s) for the EXACT sum nu + s (s = 1/2 or 3/2): tgamma of the
+ * rounded sum, corrected by psi times the rounding error. Without it the
+ * rounding alone cost psi(c) * ulp(c): 30 ulp at nu = -20.3 (c = -18.8),
+ * 10 ulp at nu = 10.2. */
+static double struve_gamma_shift(double nu, double s) {
+    double c = nu + s;
+    double e = (nu - (c - s)) + (s - (c - (c - s)));   /* two-sum error */
+    double g = tgamma(c);
+    if (e != 0.0 && isfinite(g)) g *= 1.0 + struve_digamma_approx(c) * e;
+    return g;
+}
 
 /* The convergent 1F2-form series. Sets *val and the predicted relative error
  * *relerr (cancellation). Returns false only for a Gamma overflow, a complex
@@ -1530,23 +1560,28 @@ static bool struve_series(double nu, double z, int sgn, double* val, double* rel
         t = 2.0 / sqrt(M_PI);                           /* 1/Gamma(3/2)           */
         for (int j = 1; j <= k0; j++) t *= ws / (j + 0.5);
     } else {
-        double g = tgamma(c);
+        double g = struve_gamma_shift(nu, 1.5);
         if (!isfinite(g) || g == 0.0) return false;     /* overflow / underflow   */
         t = (2.0 / sqrt(M_PI)) / g;                     /* t_0 = 1/(G(3/2)G(nu+3/2)) */
     }
     double sum = t, maxabs = fabs(t);
     int k;
     for (k = k0 + 1; k < 8000; k++) {
-        double denom = (k + 0.5) * (k + nu + 0.5);
+        double denom = (k + 0.5) * (nu + (k + 0.5));
         if (denom == 0.0) return false;                 /* nu a negative half-int */
         t *= ws / denom;
         sum += t;
         double at = fabs(t);
+        /* Overflowed (|z| >~ 700): hopeless, and the loop would otherwise run
+         * all 8000 steps on inf/NaN -- 30 us per call at z = 1000. */
+        if (!isfinite(at)) return false;
         if (at > maxabs) maxabs = at;
         if (at <= fabs(sum) * 1.0e-18 && (double)k > hump) break;   /* converged */
     }
     if (k >= 8000) return false;                        /* did not converge       */
-    double pref = pow(0.5 * z, nu + 1.0);               /* NaN if z<0 & nu+1 non-int */
+    /* (z/2)^(nu+1) as (z/2)^nu (z/2): nu + 1 itself may round (nu = 1/3 loses
+     * two bits, 6 ulp of the power at z = 1e-10) */
+    double pref = pow(0.5 * z, nu) * (0.5 * z);         /* NaN if z<0 & nu non-int */
     double v = pref * sum;
     if (!isfinite(v)) return false;
     *val = v;
@@ -1554,116 +1589,269 @@ static bool struve_series(double nu, double z, int sgn, double* val, double* rel
     return true;
 }
 
-/* The large-|z| asymptotic H_nu(z) = Y_nu(z) + K_nu(z), z > 0.
- *   Y_nu : Hankel asymptotic (DLMF 10.17.4), omega = z - (nu/2 + 1/4) pi.
- *   K_nu : H_nu - Y_nu asymptotic (DLMF 11.6.1); for a half-integer nu >= 1/2 the
- *          (nu+1/2-k) factor hits zero and the series terminates exactly.
- * Both are summed to optimal truncation (smallest term). Sets *val and the
- * predicted relative error *relerr (combined truncation floor / |H|). */
-static bool struve_asymp(double nu, double z, double* val, double* relerr) {
-    if (!(z > 0.0)) return false;
-
-    double mu = 4.0 * nu * nu;
-    double omega = z - (0.5 * nu + 0.25) * M_PI;
-    double a = 1.0, invzk = 1.0, P = 1.0, Q = 0.0;      /* k=0 adds a_0 to P      */
-    double yfloor = 1.0, prevy = 1.0;
-    /* Half-integer nu: the factor mu - (2k-1)^2 vanishes at k = |nu| + 1/2, so the
-     * Hankel series is a FINITE, exact sum (Y_{n+1/2} is elementary). Its terms
-     * may grow before they stop (nu = -13/2 at z = 20), which is not divergence:
-     * sum them all and charge only the rounding, eps * sum |a_k / z^k|. Cutting
-     * at the growth instead left an 8e-10 floor where the elementary form is
-     * exact to the last bit. */
-    double twonu = 2.0 * nu;
-    bool yterm = fabs(nu) < 390.0 && twonu == floor(twonu) && fmod(fabs(twonu), 2.0) == 1.0;
-    double yabs = 1.0;
-    for (int k = 1; k < 400; k++) {
-        a *= (mu - (double)(2 * k - 1) * (2 * k - 1)) / ((double)k * 8.0);
-        invzk /= z;
-        double tk = a * invzk, atk = fabs(tk);          /* a_k / z^k              */
-        if (yterm) {
-            if (tk == 0.0) break;                       /* terminated: exact      */
-            if (!isfinite(tk)) return false;
-            yabs += atk;
-        } else {
-            if (atk > prevy) break;                     /* divergent: smallest term */
-            prevy = atk; yfloor = atk;
-            /* Converged: this term, and every (smaller) one before the
-             * divergence, is below half an ulp of both sums, so adding them
-             * cannot change P or Q. Without this stop the loop ran all 400
-             * steps whenever the divergence point 2z lay beyond them, and for
-             * z >~ 1e3 a_k overflowed while z^-k underflowed: inf * 0 = NaN, a
-             * decline at every large z, and the arb fallback then needed
-             * ~1.44 z bits (StruveH[0, 1.*^8] never returned; audit
-             * StruveH#1). */
-            if (k >= 2 && atk < 1e-18 * fmin(fabs(P), fabs(Q))) break;
-        }
-        int m = k / 2;
-        double sgn = (m % 2 == 0) ? 1.0 : -1.0;         /* (-1)^floor(k/2)        */
-        if (k % 2 == 0) P += sgn * tk;                  /* even k -> P            */
-        else            Q += sgn * tk;                  /* odd k  -> Q            */
-    }
-    if (yterm) yfloor = 2.0 * DBL_EPSILON * yabs;      /* rounding of a finite sum */
-    double scale = sqrt(2.0 / (M_PI * z));
-    double so, co;
-    if (z < 32.0) {
-        so = sin(omega); co = cos(omega);
+/* The series of struve_series with the term recurrence and the sum in
+ * double-double (sf_dd.h): a cancellation L then costs L 2^-104 instead of
+ * L eps, so the result carries the few-ulp error of its double prefactor
+ * while L <~ 1e14 -- z <~ 30 at a small order, and the nu ~ z band where the
+ * double series loses 60-300x and Y + K cancels outright (StruveH[50., 35.],
+ * StruveH[100., 50.]). z > 0. */
+static bool struve_series_dd(double nu, double z, int sgn, double* val, double* relerr) {
+    sdd w = sdd_ldexp(sdd_two_prod(z, z), -2);             /* (z/2)^2, exact */
+    if (sgn < 0) w = sdd_neg(w);
+    double hump = 0.5 * fabs(z), t0;
+    sdd t = sdd_from(1.0);
+    int k0 = 0;
+    double c = nu + 1.5;
+    if (c <= 0.0 && c == floor(c)) {                       /* see struve_series */
+        if (!(-(nu + 0.5) + 0.5 <= 4000.0)) return false;
+        k0 = (int)(-(nu + 0.5) + 0.5);
+        t0 = 2.0 / sqrt(M_PI);
+        for (int j = 1; j <= k0; j++) t = sdd_div_d(sdd_mul(t, w), j + 0.5);
     } else {
-        /* The rounding of omega = z - c is half an ulp of z: 7e-9 radians at
-         * z = 1e8, a relative error of that size in H (and worse near a zero).
-         * z itself is exact, so expand sin/cos(z - c) about it and let libm
-         * reduce z: the error is then that of c, ~1e-16 radians. */
-        double c = (0.5 * nu + 0.25) * M_PI, sz = sin(z), cz = cos(z);
-        double sc = sin(c), cc = cos(c);
-        so = sz * cc - cz * sc;
-        co = cz * cc + sz * sc;
+        double g = struve_gamma_shift(nu, 1.5);
+        if (!isfinite(g) || g == 0.0) return false;
+        t0 = (2.0 / sqrt(M_PI)) / g;
     }
-    double Y = scale * (so * P + co * Q);
-
-    double w = 0.25 * z * z;
-    double c = nu + 0.5;
-    double Ksum = 0.0, kfloor = 0.0;
-    /* K_nu = (1/pi) sum_k Gamma(k+1/2) (z/2)^(nu-2k-1) / Gamma(nu+1/2-k): for
-     * nu+1/2 = 0, -1, ... EVERY 1/Gamma(nu+1/2-k) vanishes, so K_nu == 0 exactly
-     * and H_nu = Y_nu (= (-1)^n J_{n+1/2} for nu = -(n+1/2)). */
-    if (!(c <= 0.0 && c == floor(c))) {
-        double gk = tgamma(c);
-        double term = sqrt(M_PI) * pow(0.5 * z, nu - 1.0) / gk;
-        if (!isfinite(term)) return false;                  /* overflow               */
-        double prevk = fabs(term), kabs = fabs(term);
-        Ksum = term; kfloor = fabs(term);
-        for (int k = 1; k < 400; k++) {
-            term *= (k - 0.5) * (nu + 0.5 - k) / w;
-            if (term == 0.0) {                              /* terminated (half-int nu) */
-                kfloor = 2.0 * DBL_EPSILON * kabs;          /* exact up to rounding     */
-                break;
-            }
-            double at = fabs(term);
-            if (!yterm && at > prevk) break;                /* divergent: smallest term */
-            prevk = at; kfloor = at; kabs += at;
-            Ksum += term;
-        }
+    sdd sum = t;
+    double maxabs = fabs(t.hi), tail = 0.0;
+    int k;
+    for (k = k0 + 1; k < 8000; k++) {
+        sdd den = sdd_mul_d(sdd_two_sum(nu, k + 0.5), k + 0.5);   /* exact nu+k+1/2 */
+        if (den.hi == 0.0) return false;
+        t = sdd_div(sdd_mul(t, w), den);
+        sum = sdd_add(sum, t);
+        double at = fabs(t.hi);
+        if (!isfinite(at)) return false;
+        if (at > maxabs) maxabs = at;
+        /* Past the peak, once the terms are below 1e-3 |sum|, the rest (and
+         * the rounding a double recurrence adds to them) is below eps |sum|:
+         * finish in double, at a fifth of the cost. */
+        if ((double)k > hump && at < maxabs && at <= 1.0e-3 * fabs(sum.hi)) break;
     }
-    double K = Ksum / M_PI;
-
-    double H = Y + K;
-    if (!isfinite(H)) return false;
-    double abserr = scale * yfloor + kfloor / M_PI;     /* each floor in its scale */
-    *val = H;
-    *relerr = (fabs(H) > 0.0) ? abserr / fabs(H) : abserr;
+    if (k >= 8000) return false;
+    double td = t.hi + t.lo, wd = w.hi;
+    for (k++; k < 8000; k++) {
+        td *= wd / ((k + 0.5) * (nu + (k + 0.5)));
+        tail += td;
+        if (fabs(td) <= fabs(sum.hi) * 1.0e-18) break;
+    }
+    if (k >= 8000) return false;
+    double s = sum.hi + (sum.lo + tail);
+    double v = t0 * (pow(0.5 * z, nu) * (0.5 * z)) * s;
+    if (!isfinite(v) || s == 0.0) return false;
+    *val = v;
+    *relerr = 3.0 * DBL_EPSILON + (maxabs / fabs(s)) * (double)k * 5.0e-32;
     return true;
 }
 
-bool sf_machine_struve_h(double nu, double z, double* out) {
-    if (z == 0.0) { *out = 0.0; return nu > -1.0; }
+/* The 24-point Gauss-Legendre rule on [-1, 1]: the positive half of its
+ * symmetric nodes, and their weights. */
+#define ST_GL_N 12
+static const double ST_GL_X[ST_GL_N] = {
+    0.064056892862605626085, 0.191118867473616309159, 0.315042679696163374387,
+    0.433793507626045138487, 0.545421471388839535658, 0.648093651936975569252,
+    0.740124191578554364244, 0.820001985973902921954, 0.886415527004401034213,
+    0.938274552002732758524, 0.974728555971309498198, 0.99518721999702136018 };
+static const double ST_GL_W[ST_GL_N] = {
+    0.127938195346752156974, 0.125837456346828296121, 0.121670472927803391204,
+    0.115505668053725601353, 0.107444270115965634783, 0.0976186521041138882699,
+    0.0861901615319532759172, 0.073346481411080305734, 0.0592985849154367807464,
+    0.0442774388174198061686, 0.0285313886289336631813, 0.0123412297999871995468 };
 
-    double cv, ce; bool cok = struve_series(nu, z, -1, &cv, &ce);
-    double av, ae; bool aok = struve_asymp(nu, z, &av, &ae);
-
-    /* Prefer the regime with the smaller predicted error; accept only if that
-     * error clears the budget (otherwise the arb bridge answers). */
-    if (cok && (!aok || ce <= ae)) { *out = cv; return isfinite(cv) && ce < STRUVE_ACCEPT; }
-    if (aok)                       { *out = av; return isfinite(av) && ae < STRUVE_ACCEPT; }
+/* H_nu(0) = L_nu(0), the limit of the series' leading term
+ * (z/2)^(nu+1) / (Gamma(3/2) Gamma(nu+3/2)): 0 for nu > -1; 2/pi at nu = -1;
+ * 0 at nu = -3/2, -5/2, ..., where 1/Gamma(nu+3/2) = 0 removes that term
+ * (H_{-(n+1/2)} = (-1)^n J_{n+1/2}, L_{-(n+1/2)} = I_{n+1/2}); infinite for
+ * every other nu < -1 (false). */
+static bool struve_at_zero(double nu, double* out) {
+    if (nu > -1.0) { *out = 0.0; return true; }
+    if (nu == -1.0) { *out = 2.0 / M_PI; return true; }
+    double c = nu + 0.5;
+    if (c == floor(c)) { *out = 0.0; return true; }
     return false;
+}
+
+/* K_nu(x), x >= 1, by its asymptotic series (DLMF 11.6.1)
+ *   K_nu(x) ~ (1/pi) sum_k Gamma(k+1/2) (x/2)^(nu-2k-1) / Gamma(nu+1/2-k),
+ * summed to optimal truncation. For nu + 1/2 = 1, 2, ... the factor
+ * (nu+1/2-k) reaches zero and the sum is finite and exact; for
+ * nu + 1/2 = 0, -1, ... every 1/Gamma vanishes and K_nu == 0. Sets *K and its
+ * absolute error *kerr: the smallest term (the remainder is bounded by the
+ * first neglected term for real nu, x > 0, DLMF 11.6(i)) plus the rounding. */
+static bool struve_k_asymp(double nu, double x, double* K, double* kerr) {
+    double c = nu + 0.5;
+    if (c <= 0.0 && c == floor(c)) { *K = 0.0; *kerr = 0.0; return true; }
+    if (!(x >= 1.0)) return false;
+    double g = struve_gamma_shift(nu, 0.5);
+    if (!isfinite(g) || g == 0.0) return false;
+    double term = pow(0.5 * x, nu) / (0.5 * x) / (sqrt(M_PI) * g);  /* k = 0, with 1/pi */
+    if (!isfinite(term)) return false;
+    bool finite_sum = c > 0.0 && c == floor(c) && c < 400.0;
+    double w = 0.25 * x * x, sum = term, kabs = fabs(term), last = fabs(term);
+    int l = 1;                                      /* terms summed */
+    bool diverged = false;
+    for (int k = 1; k < 400; k++) {
+        double t = term * ((k - 0.5) * (nu - (k - 0.5)) / w);
+        if (t == 0.0) { l = 400; break; }           /* finished (or underflowed) */
+        double at = fabs(t);
+        if (!finite_sum && at > last) { diverged = true; break; }   /* smallest term */
+        term = t; sum += t; kabs += at; last = at; l = k + 1;
+        if (!finite_sum && at <= 1.0e-17 * fabs(sum) && l >= nu - 0.5) break;
+    }
+    if (!isfinite(sum)) return false;
+    /* The first neglected term bounds the remainder only once l >= nu - 1/2
+     * (DLMF 11.6(i)). For nu >> x the terms turn before that, and the "smallest
+     * term" is no error bound at all: K_100(50) ~ 3e18, its truncated series
+     * 1.5e-19. */
+    if (!finite_sum && diverged && l < nu - 0.5) return false;
+    *K = sum;
+    *kerr = (finite_sum ? 0.0 : last) + 2.0 * DBL_EPSILON * kabs;
+    return true;
+}
+
+/* g(u) = -u + (nu - 1/2) log(1 + (u/x)^2), the log of the Laplace integrand. */
+static double struve_lg(double u, double a, double x) {
+    double q = u / x;
+    return -u + a * log1p(q * q);
+}
+
+/* The cut-off U of the Laplace integrand exp(g(u)) beyond its peak up, where g
+ * (decreasing there) has fallen 40 below gmax; a bracket doubled outwards,
+ * then eight bisections (U only needs to be right to a few per cent). */
+static bool struve_cutoff(double a, double x, double up, double gmax, double* U) {
+    double target = gmax - 40.0, lo = up, hi = up + 40.0;
+    int it;
+    for (it = 0; it < 40 && struve_lg(hi, a, x) > target; it++) {
+        lo = hi;
+        hi = up + 2.0 * (hi - up);
+    }
+    if (it == 40) return false;
+    for (it = 0; it < 8; it++) {
+        double mid = 0.5 * (lo + hi);
+        if (struve_lg(mid, a, x) > target) lo = mid; else hi = mid;
+    }
+    *U = hi;
+    return true;
+}
+
+/* The peak of g: g'(u) = -1 + 2 a u / (x^2 + u^2) = 0 has real roots when
+ * 2a > 2x; the larger is the maximum. gmax = max(g(0) = 0, g(up)). */
+static void struve_peak(double a, double x, double* up, double* gmax) {
+    double b = 2.0 * a;
+    *up = 0.0; *gmax = 0.0;
+    if (b > 2.0 * x) {
+        *up = 0.5 * (b + sqrt((b - 2.0 * x) * (b + 2.0 * x)));
+        double gp = struve_lg(*up, a, x);
+        if (gp > *gmax) *gmax = gp;
+    }
+}
+
+/* K_nu(x), x >= 1, by the Laplace integral (DLMF 11.5.2, with u = x t)
+ *   K_nu(x) = (x/2)^(nu-1) / (sqrt(pi) Gamma(nu+1/2))
+ *             Int_0^inf e^(-u) (1 + u^2/x^2)^(nu-1/2) du.
+ * The integrand is analytic except at u = +-i x, so 24-point Gauss-Legendre
+ * panels no wider than 1.5 x (and 40, for the e^(-u) factor) reach the double
+ * floor; the range ends where the integrand is e^-40 below its peak. *kerr is
+ * the rounding of the integrand's exponent (nu - 1/2) log(1 + u^2/x^2) where
+ * the mass is. Checked against mpmath at 40 digits for nu in [-20, 100],
+ * x in [3, 80]: within 4 eps for nu <= 25, 40 eps at nu = 100. */
+static bool struve_k_quad(double nu, double x, double* K, double* kerr) {
+    double c = nu + 0.5;
+    if (c <= 0.0 && c == floor(c)) { *K = 0.0; *kerr = 0.0; return true; }
+    if (!(x >= 1.0)) return false;
+    double gm = struve_gamma_shift(nu, 0.5), pw = pow(0.5 * x, nu) / (0.5 * x);
+    if (!isfinite(gm) || gm == 0.0 || !isfinite(pw)) return false;
+    double a = nu - 0.5, up, gmax, U;
+    struve_peak(a, x, &up, &gmax);
+    if (gmax > 600.0) return false;                 /* e^gmax would overflow */
+    if (!struve_cutoff(a, x, up, gmax, &U)) return false;
+    double npd = ceil(U / fmin(1.5 * x, 40.0));
+    if (!(npd <= 64.0)) return false;
+    int np = npd < 1.0 ? 1 : (int)npd;
+    double h = 0.5 * U / np, integral = 0.0;
+    for (int p = 0; p < np; p++) {
+        double cen = (2 * p + 1) * h, s = 0.0;
+        for (int i = 0; i < ST_GL_N; i++) {
+            double d = h * ST_GL_X[i];
+            s += ST_GL_W[i] * (exp(struve_lg(cen - d, a, x)) + exp(struve_lg(cen + d, a, x)));
+        }
+        integral += h * s;
+    }
+    double v = (pw / (sqrt(M_PI) * gm)) * integral;
+    if (!isfinite(v)) return false;
+    double qc = (up + 1.0) / x;
+    *K = v;
+    *kerr = fabs(v) * DBL_EPSILON * (3.0 + fabs(a) * log1p(qc * qc));
+    return true;
+}
+
+/* H_nu(x) for x > 0: the regime choice described above, in order of cost.
+ * The double-double series is the accurate answer wherever the double series
+ * has cancelled (loss <= 1e14), but costs ~1 us per 10 units of x; Y + K is
+ * cheaper past x ~ 18 (the Bessel Y kernel itself costs ~1 us below 25) and as good as the Bessel kernel's Y (measured: within
+ * ~1.5 eps of the envelope at the 90th percentile, 15 eps at worst) unless
+ * Y and K cancel -- near a zero of H, or for nu >~ x -- so there the
+ * double-double series is tried after Y + K, and only when |Y| + |K| > 4 |H|. */
+#define STRUVE_DD_X   18.0    /* below this the double-double series goes first */
+static bool struve_h_pos(double nu, double x, double* out) {
+    double best = 0.0, brel = HUGE_VAL;     /* the most accurate candidate       */
+    double osc = 0.0, oerr = HUGE_VAL;      /* the best envelope-accurate Y + K   */
+    bool have_osc = false, dd_ok = false;
+    double sv, se;
+    if (struve_series(nu, x, -1, &sv, &se)) {
+        if (se <= STRUVE_GOOD) { *out = sv; return true; }
+        best = sv; brel = se;
+        dd_ok = se <= 1.0e14 * DBL_EPSILON;  /* a loss double-double absorbs */
+    }
+    for (int round = 0; round < 2; round++) {
+        /* round 0: x <= STRUVE_DD_X tries double-double first, else Y + K */
+        bool dd_now = (round == 0) == (x <= STRUVE_DD_X);
+        if (dd_now) {
+            if (dd_ok && struve_series_dd(nu, x, -1, &sv, &se)) {
+                if (se <= STRUVE_GOOD) { *out = sv; return true; }
+                if (se < brel) { best = sv; brel = se; }
+            }
+            continue;
+        }
+        double Y;
+        if (!(x >= 1.0 && sf_bessel_y_r(nu, x, &Y) && isfinite(Y))) continue;
+        bool oscill = x > fabs(nu) + 2.0;
+        for (int pass = 0; pass < 2; pass++) {
+            double K, ke;
+            if (!(pass == 0 ? struve_k_asymp(nu, x, &K, &ke)
+                            : struve_k_quad(nu, x, &K, &ke))) continue;
+            double H = Y + K, env = fabs(Y) + fabs(K);
+            if (!isfinite(H)) continue;
+            /* the Bessel kernel's Y is charged 8 eps (see above) */
+            double err = 8.0 * DBL_EPSILON * fabs(Y) + 2.0 * DBL_EPSILON * fabs(K) + ke;
+            double rel = fabs(H) > 0.0 ? err / fabs(H) : HUGE_VAL;
+            if (rel < brel) { best = H; brel = rel; }
+            bool clean = ke <= 8.0 * DBL_EPSILON * env;   /* K itself is good */
+            /* no real cancellation: the typical ~1.5 eps of Y and K, times
+             * env/|H| <= 4, is a few ulp -- take it without the dearer series */
+            if (clean && env <= 4.0 * fabs(H)) { *out = H; return true; }
+            if (oscill && clean && err < oerr) { osc = H; oerr = err; have_osc = true; }
+            if (clean) break;                   /* the quadrature cannot do better */
+        }
+    }
+    if (brel <= STRUVE_ACCEPT) { *out = best; return true; }
+    if (have_osc) { *out = osc; return true; }
+    return false;
+}
+
+bool sf_machine_struve_h(double nu, double z, double* out) {
+    if (!isfinite(nu) || !isfinite(z)) return false;
+    if (z == 0.0) return struve_at_zero(nu, out);
+    if (z < 0.0) {
+        /* H_n(-x) = (-1)^(n+1) H_n(x) (DLMF 11.4.16 at an integer order); any
+         * other order is complex there: sf_machine_struve_h_c. */
+        if (nu != floor(nu) || fabs(nu) > 1.0e15) return false;
+        double v;
+        if (!struve_h_pos(nu, -z, &v)) return false;
+        *out = fmod(fabs(nu), 2.0) == 0.0 ? -v : v;
+        return true;
+    }
+    return struve_h_pos(nu, z, out);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1694,7 +1882,7 @@ static bool struvel_asymp(double nu, double z, double* out) {
     if (!sf_bessel_i_r(-nu, z, &bi) || !isfinite(bi) || !(bi > 0.0)) return false;
     double c = nu + 0.5, sum = 0.0;
     if (!(c <= 0.0 && c == floor(c))) {           /* else every 1/Gamma is 0 */
-        double g = tgamma(c);
+        double g = struve_gamma_shift(nu, 0.5);
         if (!isfinite(g) || g == 0.0) return false;
         double term = -sqrt(M_PI) * pow(0.5 * z, nu - 1.0) / g;
         if (!isfinite(term)) return false;
@@ -1702,7 +1890,7 @@ static bool struvel_asymp(double nu, double z, double* out) {
         sum = term;
         for (int k = 1; ; k++) {
             if (k > 200) return false;
-            term *= -(k - 0.5) * (nu + 0.5 - k) / w;
+            term *= -(k - 0.5) * (nu - (k - 0.5)) / w;
             if (term == 0.0) break;                  /* terminated (half-int nu) */
             double at = fabs(term);
             if (at > prev) return false;             /* divergence before eps    */
@@ -1718,11 +1906,352 @@ static bool struvel_asymp(double nu, double z, double* out) {
 }
 
 bool sf_machine_struve_l(double nu, double z, double* out) {
-    if (z == 0.0) { *out = 0.0; return nu > -1.0; }
+    if (z == 0.0) return struve_at_zero(nu, out);
     if (!isfinite(nu) || !isfinite(z)) return false;
     double v, e;
     if (z > STRUVEL_ASYMP_Z && struvel_asymp(nu, z, &v)) { *out = v; return true; }
     if (!struve_series(nu, z, +1, &v, &e)) return false;
+    /* nu < -3/2: the first terms alternate in sign; the double-double series
+     * absorbs that cancellation (StruveL[-3.3, 29.] was 11 ulp off) */
+    if (e > STRUVE_GOOD && z > 0.0) {
+        double v2, e2;
+        if (struve_series_dd(nu, z, +1, &v2, &e2) && e2 < e) { v = v2; e = e2; }
+    }
     *out = v;
     return isfinite(v) && e < STRUVEL_ACCEPT;
+}
+
+/* ------------------------------------------------------------------ */
+/*  StruveH / StruveL -- complex machine path                          */
+/* ------------------------------------------------------------------ */
+/* Real order nu, complex z, principal branch (the cut on the negative real
+ * axis, a z on it taken from above), in raw (re, im) doubles -- no
+ * <complex.h>. Everything is reduced to H_nu in the closed right half-plane:
+ *   - Re z < 0: H_nu(z e^(m pi i)) = e^(m (nu+1) pi i) H_nu(z) (DLMF 11.4.16),
+ *     and the same for L_nu, with m = +1 for Im z >= 0, -1 below;
+ *   - L_nu(z) = e^(-(nu+1) pi i/2) H_nu(i z) (DLMF 11.2.5), valid for
+ *     -pi < arg z <= pi/2, then the reflection again if i z left the
+ *     right half-plane.
+ * In the right half-plane (struve_h_rhp) the regimes are the real kernel's:
+ * the series (no loss near the imaginary axis, where H behaves like L on the
+ * real one), Y_nu (the shared complex Bessel kernel) + the asymptotic K_nu
+ * (DLMF 11.6.1, |ph z| < pi), and Y_nu + the Laplace-integral K_nu rotated onto
+ * the ray of z (|ph z| <= pi/3, where the integrand's singular points
+ * u = +-i z stay Re z away from the path). A real z takes the real kernel
+ * exactly. Shared bit for bit by the scalar builtins, the NDArray kernels and
+ * the Compile VM (sf_struve_nd). */
+
+#define STRUVE_GOOD_C (16.0 * DBL_EPSILON)  /* complex: the phase costs a few eps */
+
+/* cos and sin of e arg z (th = atan2(zi, zr)), with the axis cases reduced
+ * exactly: on the imaginary axis e arg z = +-e pi/2 goes through mth_sincospi
+ * -- L of a real z < 0 lands there, and cos(13.2 * 1.5707963...) alone cost
+ * 20 eps at nu = 12.2. */
+static void struve_phase(double e, double zr, double zi, double th, double* c, double* s) {
+    if (zr == 0.0) {
+        mth_sincospi(zi < 0.0 ? -0.5 * e : 0.5 * e, s, c);
+        return;
+    }
+    if (zi == 0.0 && zr > 0.0) { *c = 1.0; *s = 0.0; return; }
+    double ph = e * th;
+    *c = cos(ph); *s = sin(ph);
+}
+
+/* H_nu or L_nu (which = 0 / 1) at x + i y, x > 0, |y| (1 + x + |nu|) < 1e-8:
+ * the real kernel plus the first-order term i y F'(x), F' = F_{nu-1} -
+ * (nu/x) F_nu (DLMF 11.4.27; the second-order term is below eps). A packed
+ * complex array hugging the real axis keeps the real kernel's accuracy (the
+ * complex regimes gave 15 eps at StruveH[-0.7, -12. + 1.*^-300 I]). */
+static bool struve_near_real(int which, double nu, double x, double y,
+                             double* rr, double* ri) {
+    double v, vm;
+    if (!(which ? sf_machine_struve_l(nu, x, &v) : sf_machine_struve_h(nu, x, &v)))
+        return false;
+    if (y == 0.0) { *rr = v; *ri = 0.0; return true; }
+    if (!(which ? sf_machine_struve_l(nu - 1.0, x, &vm) : sf_machine_struve_h(nu - 1.0, x, &vm)))
+        return false;
+    *rr = v;
+    *ri = y * (vm - (nu / x) * v);
+    return isfinite(*ri);
+}
+
+/* The series (DLMF 11.2.1 / 11.2.2, sgn -1 / +1) at a complex z with
+ * Re z >= 0, z != 0, as struve_series. *relerr is the cancellation
+ * maxterm/|sum| eps plus the rounding of the prefactor's phase (nu+1) arg z. */
+static bool struve_series_c(double nu, double zr, double zi, int sgn,
+                            double* vr, double* vi, double* relerr) {
+    double wr = 0.25 * (zr - zi) * (zr + zi), wi = 0.5 * zr * zi;   /* z^2/4 */
+    if (sgn < 0) { wr = -wr; wi = -wi; }
+    double az = hypot(zr, zi), hump = 0.5 * az;
+    double tr, ti = 0.0;
+    int k0 = 0;
+    double c = nu + 1.5;
+    if (c <= 0.0 && c == floor(c)) {
+        /* nu = -(n+1/2): the terms k < n vanish (see struve_series) */
+        if (!(-(nu + 0.5) + 0.5 <= 4000.0)) return false;
+        k0 = (int)(-(nu + 0.5) + 0.5);
+        tr = 2.0 / sqrt(M_PI);
+        for (int j = 1; j <= k0; j++) {
+            double nr = (tr * wr - ti * wi) / (j + 0.5);
+            ti = (tr * wi + ti * wr) / (j + 0.5);
+            tr = nr;
+        }
+    } else {
+        double g = struve_gamma_shift(nu, 1.5);
+        if (!isfinite(g) || g == 0.0) return false;
+        tr = (2.0 / sqrt(M_PI)) / g;
+    }
+    double sr = tr, si = ti, maxabs = fabs(tr) + fabs(ti);
+    int k;
+    for (k = k0 + 1; k < 8000; k++) {
+        double denom = (k + 0.5) * (nu + (k + 0.5));
+        if (denom == 0.0) return false;
+        double nr = (tr * wr - ti * wi) / denom;
+        ti = (tr * wi + ti * wr) / denom;
+        tr = nr;
+        sr += tr; si += ti;
+        double at = fabs(tr) + fabs(ti);
+        if (!isfinite(at)) return false;            /* overflowed: hopeless */
+        if (at > maxabs) maxabs = at;
+        if (at <= (fabs(sr) + fabs(si)) * 1.0e-18 && (double)k > hump) break;
+    }
+    if (k >= 8000) return false;
+    /* (z/2)^(nu+1) = |z/2|^(nu+1) e^(i (nu+1) arg z) */
+    double th = atan2(zi, zr), e = nu + 1.0;
+    double m = pow(0.5 * az, nu) * (0.5 * az), pc, ps;
+    struve_phase(nu + 1.0, zr, zi, th, &pc, &ps);
+    double pr = m * pc, pim = m * ps;
+    *vr = pr * sr - pim * si;
+    *vi = pr * si + pim * sr;
+    if (!isfinite(*vr) || !isfinite(*vi)) return false;
+    double asum = hypot(sr, si);
+    *relerr = asum > 0.0
+        ? (maxabs / asum + 2.0 + fabs(e) * (fabs(th) + 1.0)) * DBL_EPSILON : 1.0;
+    return true;
+}
+
+/* K_nu(z), Re z >= 0, |z| >= 1, by the asymptotic series of struve_k_asymp.
+ * Rotating the Laplace integral onto the ray arg t = -arg(z)/2 bounds the
+ * remainder after l terms by |first neglected term| / cos(arg(z)/2)^(2l+1)
+ * (l > nu - 1/2); that factor is carried into *kerr. */
+static bool struve_k_asymp_c(double nu, double zr, double zi,
+                             double* kr, double* ki, double* kerr) {
+    double c = nu + 0.5;
+    if (c <= 0.0 && c == floor(c)) { *kr = *ki = 0.0; *kerr = 0.0; return true; }
+    double az = hypot(zr, zi);
+    if (!(az >= 1.0)) return false;
+    double g = struve_gamma_shift(nu, 0.5);
+    if (!isfinite(g) || g == 0.0) return false;
+    double th = atan2(zi, zr);
+    double m = pow(0.5 * az, nu) / (0.5 * az) / (sqrt(M_PI) * g);   /* |t_0| */
+    if (!isfinite(m)) return false;
+    double pc, ps;
+    struve_phase(nu - 1.0, zr, zi, th, &pc, &ps);
+    double tr = m * pc, ti = m * ps;
+    /* 1/w = (2/z)^2, 2/z = 2 conj(z) / |z|^2 */
+    double ur = 2.0 * (zr / az) / az, ui = -2.0 * (zi / az) / az;
+    double iwr = (ur - ui) * (ur + ui), iwi = 2.0 * ur * ui;
+    bool finite_sum = c > 0.0 && c == floor(c) && c < 400.0;
+    double sr = tr, si = ti, kabs = fabs(tr) + fabs(ti), last = kabs;
+    int l = 1;                                  /* terms summed */
+    bool diverged = false;
+    for (int k = 1; k < 400; k++) {
+        double f = (k - 0.5) * (nu - (k - 0.5));
+        double nr = f * (tr * iwr - ti * iwi), ni = f * (tr * iwi + ti * iwr);
+        if (nr == 0.0 && ni == 0.0) { l = 400; break; }
+        double at = fabs(nr) + fabs(ni);
+        if (!finite_sum && at > last) { diverged = true; break; }
+        tr = nr; ti = ni; sr += tr; si += ti; kabs += at; last = at; l = k + 1;
+        if (!finite_sum && at <= 1.0e-17 * (fabs(sr) + fabs(si)) && l > nu - 0.5) break;
+    }
+    if (!isfinite(sr) || !isfinite(si)) return false;
+    if (!finite_sum && diverged && l <= nu - 0.5) return false;   /* no bound yet */
+    double trunc = 0.0;
+    if (!finite_sum) {
+        double ch = sqrt(0.5 * (1.0 + zr / az));        /* cos(arg(z)/2) */
+        trunc = last * pow(ch, -(2.0 * l + 1.0));
+    }
+    *kr = sr; *ki = si;
+    *kerr = trunc + (2.0 + fabs(nu - 1.0) * (fabs(th) + 1.0)) * DBL_EPSILON * kabs;
+    return isfinite(*kerr);
+}
+
+/* K_nu(z) by the Laplace integral of struve_k_quad on the ray of z:
+ *   K_nu(z) = (z/2)^(nu-1) / (sqrt(pi) Gamma(nu+1/2))
+ *             Int_0^inf e^(-u) (1 + u^2/z^2)^(nu-1/2) du,
+ * valid for |arg z| < pi/2; used for Re z >= 1, |arg z| <= pi/3 (the singular
+ * points u = +-i z lie Re z from the path, and |1 + u^2/z^2| >= sin(pi/3)).
+ * The integrand's modulus is bounded by the real one at x = |z| (nu > 1/2),
+ * or by e^(-u) / sin(pi/3)^(1/2 - nu), so the real cut-off, widened by that
+ * factor, holds. */
+static bool struve_k_quad_c(double nu, double zr, double zi,
+                            double* kr, double* ki, double* kerr) {
+    double c = nu + 0.5;
+    if (c <= 0.0 && c == floor(c)) { *kr = *ki = 0.0; *kerr = 0.0; return true; }
+    if (!(zr >= 1.0) || fabs(zi) > 1.7320508075688772 * zr) return false;
+    double az = hypot(zr, zi), th = atan2(zi, zr);
+    double gm = struve_gamma_shift(nu, 0.5);
+    if (!isfinite(gm) || gm == 0.0) return false;
+    double m = pow(0.5 * az, nu) / (0.5 * az) / (sqrt(M_PI) * gm);
+    if (!isfinite(m)) return false;
+    double a = nu - 0.5, up, gmax, U;
+    struve_peak(a, az, &up, &gmax);
+    if (a < 0.0) gmax += 0.1438410362258904 * -a;        /* -log sin(pi/3) */
+    if (gmax > 600.0) return false;
+    if (!struve_cutoff(a, az, up, gmax, &U)) return false;
+    double npd = ceil(U / fmin(1.5 * zr, 40.0));
+    if (!(npd <= 64.0)) return false;
+    int np = npd < 1.0 ? 1 : (int)npd;
+    double izr = (zr / az) / az, izi = -(zi / az) / az;   /* 1/z */
+    double h = 0.5 * U / np, Ir = 0.0, Ii = 0.0;
+    for (int p = 0; p < np; p++) {
+        double cen = (2 * p + 1) * h, sr = 0.0, si = 0.0;
+        for (int i = 0; i < ST_GL_N; i++) {
+            double d = h * ST_GL_X[i];
+            for (int side = 0; side < 2; side++) {
+                double u = side ? cen + d : cen - d;
+                double pr = u * izr, pim = u * izi;               /* u/z     */
+                double qr = (pr - pim) * (pr + pim), qi = 2.0 * pr * pim;  /* (u/z)^2 */
+                double lr = 0.5 * log1p(2.0 * qr + qr * qr + qi * qi);  /* log|1+q| */
+                double la = atan2(qi, 1.0 + qr);                         /* arg(1+q) */
+                double er = exp(-u + a * lr), ei = a * la;
+                sr += ST_GL_W[i] * er * cos(ei);
+                si += ST_GL_W[i] * er * sin(ei);
+            }
+        }
+        Ir += h * sr; Ii += h * si;
+    }
+    double pc, ps;
+    struve_phase(nu - 1.0, zr, zi, th, &pc, &ps);
+    double pr = m * pc, pim = m * ps;
+    *kr = pr * Ir - pim * Ii;
+    *ki = pr * Ii + pim * Ir;
+    if (!isfinite(*kr) || !isfinite(*ki)) return false;
+    double qc = (up + 1.0) / az;
+    *kerr = hypot(*kr, *ki) * DBL_EPSILON *
+            (8.0 + fabs(a) * (log1p(qc * qc) + 1.0) + fabs(nu - 1.0) * (fabs(th) + 1.0));
+    return true;
+}
+
+/* H_nu(z) for Re z >= 0, z != 0 (zr may be -0.). */
+static bool struve_h_rhp(double nu, double zr, double zi, double* hr, double* hi) {
+    if (zi == 0.0) {                        /* the real axis: the real kernel */
+        double v;
+        if (!struve_h_pos(nu, zr, &v)) return false;
+        *hr = v; *hi = 0.0;
+        return true;
+    }
+    if (zr > 0.0 && fabs(zi) * (1.0 + zr + fabs(nu)) < 1.0e-8 &&
+        struve_near_real(0, nu, zr, zi, hr, hi)) return true;
+    double br = 0.0, bi = 0.0, brel = HUGE_VAL;
+    double orr = 0.0, oi = 0.0, oerr = HUGE_VAL;
+    bool have_osc = false;
+    double az = hypot(zr, zi);
+    double sr, si, se;
+    if (struve_series_c(nu, zr, zi, -1, &sr, &si, &se)) {
+        if (se <= STRUVE_GOOD_C) { *hr = sr; *hi = si; return true; }
+        br = sr; bi = si; brel = se;
+    }
+    double yr, yi;
+    if (az >= 1.0 && sf_bessel_y_c(nu, zr, zi, &yr, &yi) && isfinite(yr) && isfinite(yi)) {
+        bool oscill = az > fabs(nu) + 2.0;
+        double yabs = hypot(yr, yi);
+        for (int pass = 0; pass < 2; pass++) {
+            double kr, ki, ke;
+            if (!(pass == 0 ? struve_k_asymp_c(nu, zr, zi, &kr, &ki, &ke)
+                            : struve_k_quad_c(nu, zr, zi, &kr, &ki, &ke))) continue;
+            double Hr = yr + kr, Hi = yi + ki, env = yabs + hypot(kr, ki);
+            if (!isfinite(Hr) || !isfinite(Hi)) continue;
+            double habs = hypot(Hr, Hi);
+            double err = 6.0 * DBL_EPSILON * env + ke;
+            double rel = habs > 0.0 ? err / habs : HUGE_VAL;
+            if (rel <= STRUVE_GOOD_C) { *hr = Hr; *hi = Hi; return true; }
+            if (rel < brel) { br = Hr; bi = Hi; brel = rel; }
+            bool clean = ke <= 6.0 * DBL_EPSILON * env;
+            if (oscill && clean && err < oerr) { orr = Hr; oi = Hi; oerr = err; have_osc = true; }
+            if (clean) break;
+        }
+    }
+    if (brel <= STRUVE_ACCEPT) { *hr = br; *hi = bi; return true; }
+    if (have_osc) { *hr = orr; *hi = oi; return true; }
+    return false;
+}
+
+/* (pr, pi) *= e^(s (nu+1) pi i / d), s = +-1, d = 1 or 2; the unit phasor from
+ * mth_sincospi, exact at the multiples of 1/2. */
+static void struve_turn(double nu, int s, int d, double* pr, double* pim) {
+    double sn, cs;
+    mth_sincospi(d == 1 ? nu + 1.0 : 0.5 * (nu + 1.0), &sn, &cs);
+    if (s < 0) sn = -sn;
+    double r = *pr * cs - *pim * sn;
+    *pim = *pr * sn + *pim * cs;
+    *pr = r;
+}
+
+bool sf_machine_struve_h_c(double nu, double zr, double zi, double* rr, double* ri) {
+    if (!isfinite(nu) || !isfinite(zr) || !isfinite(zi)) return false;
+    if (zr == 0.0 && zi == 0.0) {
+        double v;
+        if (!struve_at_zero(nu, &v)) return false;
+        *rr = v; *ri = 0.0;
+        return true;
+    }
+    if (zr >= 0.0) return struve_h_rhp(nu, zr, zi, rr, ri);
+    double hr, hi;
+    if (!struve_h_rhp(nu, -zr, -zi, &hr, &hi)) return false;
+    struve_turn(nu, zi < 0.0 ? -1 : 1, 1, &hr, &hi);   /* the cut: from above */
+    *rr = hr; *ri = hi;
+    return isfinite(hr) && isfinite(hi);
+}
+
+bool sf_machine_struve_l_c(double nu, double zr, double zi, double* rr, double* ri) {
+    if (!isfinite(nu) || !isfinite(zr) || !isfinite(zi)) return false;
+    if (zr == 0.0 && zi == 0.0) {
+        double v;
+        if (!struve_at_zero(nu, &v)) return false;
+        *rr = v; *ri = 0.0;
+        return true;
+    }
+    double pr = 1.0, pim = 0.0;                 /* the accumulated phase */
+    if (zr < 0.0) {                             /* into Re z >= 0 */
+        struve_turn(nu, zi < 0.0 ? -1 : 1, 1, &pr, &pim);
+        zr = -zr; zi = -zi;
+    }
+    double lr, li;
+    if (zr > 0.0 && fabs(zi) * (1.0 + zr + fabs(nu)) < 1.0e-8 &&
+        struve_near_real(1, nu, zr, zi, &lr, &li)) {
+        *rr = pr * lr - pim * li;
+        *ri = pr * li + pim * lr;
+        return isfinite(*rr) && isfinite(*ri);
+    }
+    struve_turn(nu, -1, 2, &pr, &pim);          /* e^(-(nu+1) pi i/2) H_nu(i z) */
+    double wr = -zi, wi = zr;                   /* i z, Im(i z) = Re z >= 0 */
+    if (wr < 0.0) {                             /* i z left of the axis: reflect */
+        struve_turn(nu, 1, 1, &pr, &pim);
+        wr = -wr; wi = -wi;
+    }
+    double hr, hi;
+    if (!struve_h_rhp(nu, wr, wi, &hr, &hi)) return false;
+    *rr = pr * hr - pim * hi;
+    *ri = pr * hi + pim * hr;
+    return isfinite(*rr) && isfinite(*ri);
+}
+
+/* The NDArray / Compile kernel (NDBinaryKernel.cplx shape), which = 0 for
+ * StruveH, 1 for StruveL: a complex order declines; a real argument takes the
+ * real kernel (declining where the value is complex -- the real-closed
+ * contract; the List path then answers through the scalar builtin); a complex
+ * argument takes the complex kernel. */
+bool sf_struve_nd(int which, double nre, double nim, double zre, double zim,
+                  double* rr, double* ri) {
+    if (nim != 0.0) return false;
+    if (zim == 0.0) {
+        double v;
+        if (!(which ? sf_machine_struve_l(nre, zre, &v)
+                    : sf_machine_struve_h(nre, zre, &v))) return false;
+        *rr = v; *ri = 0.0;
+        return true;
+    }
+    return which ? sf_machine_struve_l_c(nre, zre, zim, rr, ri)
+                 : sf_machine_struve_h_c(nre, zre, zim, rr, ri);
 }

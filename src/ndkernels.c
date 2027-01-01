@@ -657,6 +657,16 @@ static const NDBinaryKernel NDKB_BesselJ = { .cplx = ndk_BesselJ_c, .real_closed
 static const NDBinaryKernel NDKB_BesselY = { .cplx = ndk_BesselY_c, .real_closed = true };
 static const NDBinaryKernel NDKB_BesselI = { .cplx = ndk_BesselI_c, .real_closed = true };
 static const NDBinaryKernel NDKB_BesselK = { .cplx = ndk_BesselK_c, .real_closed = true };
+/* StruveH / StruveL over real AND complex arrays (real order): sf_struve_nd,
+ * the dispatch the scalar builtins use too, so the surfaces agree bit for bit.
+ * A real element whose value is complex (z < 0, non-integer order) declines
+ * -> List path. */
+static bool ndk_StruveH_c(double nre, double nim, double zre, double zim, double* rr, double* ri)
+{ return sf_struve_nd(0, nre, nim, zre, zim, rr, ri); }
+static bool ndk_StruveL_c(double nre, double nim, double zre, double zim, double* rr, double* ri)
+{ return sf_struve_nd(1, nre, nim, zre, zim, rr, ri); }
+static const NDBinaryKernel NDKB_StruveH = { .cplx = ndk_StruveH_c, .real_closed = true };
+static const NDBinaryKernel NDKB_StruveL = { .cplx = ndk_StruveL_c, .real_closed = true };
 
 /* FactorialPower[x, n] and FactorialPower[x, n, h]: factorialpower_machine,
  * the scalar builtin's helper.  Real arguments only (a complex element, n = 0
@@ -1005,8 +1015,6 @@ static bool ndk_##NAME##_c(double are, double aim, double bre, double bim,     \
 }                                                                              \
 static const NDBinaryKernel NDKB_##NAME = { .cplx = ndk_##NAME##_c, .real_closed = true };
 NDK_BIN2(QPochhammer,       sf_machine_qpochhammer)
-NDK_BIN2(StruveH,           sf_machine_struve_h)
-NDK_BIN2(StruveL,           sf_machine_struve_l)
 NDK_BIN2(AngerJ,            ndk_anger_r)
 NDK_BIN2(WeberE,            ndk_weber_r)
 NDK_BIN2(KelvinBer,         ndk_ber_r)
@@ -1669,8 +1677,8 @@ void ndkernels_init(void) {
     REG_B(BesselY, NDKB_BesselY);
     REG_B(Beta,    NDKB_Beta);
     REG_B(FactorialPower, NDKB_FactorialPower);   /* FactorialPower[x, n] */
-    REG_B(StruveH, NDKB_StruveH);   /* real z via sf_machine_struve_h; Compile[] too */
-    REG_B(StruveL, NDKB_StruveL);   /* real z via sf_machine_struve_l; Compile[] too */
+    REG_B(StruveH, NDKB_StruveH);   /* real + complex z via sf_struve_nd; Compile[] too */
+    REG_B(StruveL, NDKB_StruveL);   /* real + complex z via sf_struve_nd; Compile[] too */
     REG_B(AngerJ,  NDKB_AngerJ);    /* sf_machine_anger_weber */
     REG_B(WeberE,  NDKB_WeberE);
     REG_B(KelvinBer, NDKB_KelvinBer); REG_U(KelvinBer);   /* sf_machine_kelvin; */

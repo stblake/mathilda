@@ -595,7 +595,13 @@ Series of ExpIntegralE[n, u] for an integer 1 <= n <= 64 at a point where u vani
 **Attributes**: `Listable`, `NumericFunction`, `Protected`.
 
 **Features**:
-- Exact value: `StruveH[nu, 0] = 0` for a real ν > −1.
+- Exact value: `StruveH[nu, 0] = 0` for a real ν > −1, and for
+  ν = −3/2, −5/2, … (the leading series term has `1/Γ(ν+3/2) = 0`;
+  `H_{−(n+½)} = (−1)ⁿ J_{n+½}`); `StruveH[-1, 0] = 2/Pi`; `ComplexInfinity` for
+  every other real ν < −1. An inexact zero gives an inexact result
+  (`StruveH[-5/2, 0.] = 0.`, which stayed unevaluated with `Power::infy`
+  messages; `StruveH[-3/2, 0]` gave `Indeterminate`; `StruveH[-2.3, 0.] =
+  ComplexInfinity`).
 - **Half-odd-integer order → elementary** (any exact or symbolic `z`), as the
   reference reduces it: `H_{−(n+½)}(z) = (−1)ⁿ J_{n+½}(z)` and
   `H_{n+½}(z) = Y_{n+½}(z) + (1/π) Σ_{j=0}^n Γ(j+½)(z/2)^(n−2j−½)/(n−j)!`
@@ -626,23 +632,31 @@ Series of ExpIntegralE[n, u] for an integer 1 <= n <= 64 at a point where u vani
   blind doubling; the ball ladder renders only correct digits. Example:
   `N[StruveH[1, 13/10], 50] = 0.32012314597642023952394039617728160520311127053816`
   (matches mpmath).
-- **Machine precision**: a fast real `double` kernel — the convergent ₁F₂-form
-  series for small/moderate |z|, the `Y_ν + K_ν` asymptotic (DLMF 11.6.1 +
-  10.17.4) for large |z| — shared bit-for-bit with the packed/NDArray kernel and
-  `Compile[]` (`StruveH[0, 1.5] = 0.736723`, matching the integral representation
-  (2/π)∫₀^(π/2) sin(z cos θ) dθ). Accurate to the double floor everywhere; in the
-  narrow transition band z ∈ [~17, ~24] (small ν) both elementary series are
-  intrinsically ill-conditioned and the result degrades to ~1e-9 absolute (as it
-  does for every double implementation, scipy included) — the arb path above
-  gives full precision there. A half-integer order makes both Hankel-type
-  series finite, so they are summed whole: `ν = −(n+½)` is exact to rounding at
-  every `z`, where `H_{−(n+½)}(z) = (−1)ⁿ J_{n+½}(z)` (DLMF 11.4.4) — the
-  convergent series drops the terms killed by the `Γ(ν+3/2)` poles and
-  `K_ν ≡ 0` (`StruveH[-3/2, 2.] = -0.491294 = −J_{3/2}(2)`; this returned
-  `0.0 HypergeometricPFQ[…]` previously). An argument the kernel declines —
-  a complex `z`, a real `z < 0` with a complex value — goes to the arb kernel at
-  53 bits and comes back as machine numbers
-  (`StruveH[-3/2, 2. + I] = -0.646752 - 0.172081 I`).
+- **Machine precision**: a `double` kernel shared bit for bit by the scalar
+  path, packed arrays / `NDArray` and `Compile[]` (scalar and rank-1, real and
+  complex), choosing by predicted error among the convergent ₁F₂-form series
+  (in double, and in double-double where the double series has cancelled by up
+  to 1e14 — z ≲ 30 at a small order, and the ν ≈ z band), `Y_ν + K_ν` with `Y_ν`
+  from the Bessel kernel and `K_ν` from its asymptotic series (DLMF 11.6.1,
+  only after l ≥ ν − ½ terms, where its remainder bound holds) or from its
+  Laplace integral (DLMF 11.5.2) by 24-point Gauss–Legendre panels. Within a
+  few ulp of mpmath on the same doubles wherever H is not near a zero; near a
+  zero (and where `H_ν = Y_ν`, at ν = −(n+½)) the error is that of the Bessel
+  kernel's `Y_ν`, a few eps of the envelope. The kernel used to accept a
+  predicted 1e-7 in the band z ≈ 8–50 (`StruveH[0., 20.]` was 4.7e6 ulp off,
+  `StruveH[10., 35.]` 2.6e7, `StruveH[50., 50.]` 7.9e3); over the 588-point
+  review grid the worst case went from 2.6e7 ulp to 106 ulp (a near-zero
+  `Y_ν`), and 122 points above 8 ulp to 18. A real `z < 0` at an integer order
+  uses `H_n(−x) = (−1)^(n+1) H_n(x)`; `Γ(ν + 3/2)` is corrected for the
+  rounding of `ν + 3/2` (that alone was 30 ulp at ν = −20.3).
+  **Complex z** (real order): reflection into Re z ≥ 0 and the same three
+  regimes in `(re, im)` doubles (the Laplace integral on the ray of z for
+  |arg z| ≤ π/3), with a first-order real-axis expansion for a z within 1e-8 of
+  the axis; `StruveH[0.3, 2. + 3. I] = 4.29287 + 1.2765 I`. A real `z < 0` at a
+  non-integer order gives the complex value from above
+  (`StruveH[-3/2, -2.] = 0. + 0.491294 I`). A complex element costs 4 µs (it was
+  35 µs through arb). Only where no regime is within 1e-14 (ν ≳ 170, a value
+  past the double range) does the arb kernel answer at 53 bits.
 - **Large real z** (audit StruveH#1): the `Y_ν + K_ν` sum now stops once its terms
   are below half an ulp (it ran into an `inf · 0` NaN past z ≈ 10^3 and declined,
   sending `StruveH[0, 1.*^8]` to a 1.4·10^8-bit series), the phase is taken from
@@ -677,7 +691,9 @@ Out[4]= {-0.491294, 0.223925}
 **Attributes**: `Listable`, `NumericFunction`, `Protected`.
 
 **Features**:
-- Exact value: `StruveL[nu, 0] = 0` for a real ν > −1 (a symbolic ν stays).
+- Exact value: `StruveL[nu, 0] = 0` for a real ν > −1 and ν = −3/2, −5/2, …;
+  `2/Pi` at ν = −1; `ComplexInfinity` for every other real ν < −1 (a symbolic ν
+  stays).
 - **Negative integer order**: as for StruveH, without the signs,
   `L_{−n}(z) = L_n(z) + Σ_{k=0}^{n−1} (z/2)^(2k−n+1)/(Γ(k+3/2) Γ(k−n+3/2))`:
   `StruveL[-1, x] = 2/Pi + StruveL[1, x]`, and
@@ -695,10 +711,12 @@ Out[4]= {-0.491294, 0.223925}
   auto-compiled `Table`/`Sum`). For ν > −3/2 every series term has one sign, so
   the convergent series is cancellation-free at every real z (measured
   ≤ 1.2e-15 relative against 40-digit arb over ν ∈ [−2.3, 6], z ∈ (0, 100]);
-  for z > 30 it switches to `I_{−ν}(z)` plus the DLMF 11.6.2 asymptotic. It
-  declines where the value is complex (z < 0 with a non-integer ν) or the
-  series cancels (ν < −3/2), and the arb kernel answers at 53 bits
-  (`StruveL[0.5, -2.] = 0. − 1.5584 I`).
+  for z > 30 it switches to `I_{−ν}(z)` plus the DLMF 11.6.2 asymptotic; for
+  ν < −3/2, where the first terms alternate, the double-double series takes
+  over. A complex z, or a real z < 0 with a complex value, goes to the complex
+  machine kernel shared with StruveH, `L_ν(z) = e^(−(ν+1)πi/2) H_ν(i z)`
+  (DLMF 11.2.5) after reflection into Re z ≥ 0 (`StruveL[0.5, -2.] =
+  0. − 1.5584 I`; 0.6 µs a complex element, against 35 µs through arb).
 - **Arbitrary precision / complex**: arb's regularized
   `(z/2)^(ν+1) ₁F̃₂(1; 3/2, ν+3/2; z²/4)`, entire in ν, whole complex plane, with
   StruveH's cancellation allowance and ball ladder.

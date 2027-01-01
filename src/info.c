@@ -1064,16 +1064,18 @@ void info_init(void) {
         "\tgives the Struve function H_nu(z), the particular solution of the\n"
         "\tinhomogeneous Bessel equation with forcing (z/2)^(nu+1).\n"
         "H_nu(z) = (z/2)^(nu+1) (2/(Sqrt[Pi] Gamma[nu+3/2])) 1F2(1; 3/2, nu+3/2; -z^2/4).\n"
-        "StruveH[nu, 0] = 0 for Re nu > -1. A half-odd-integer order nu = n + 1/2\n"
+        "StruveH[nu, 0] = 0 for real nu > -1 and nu = -3/2, -5/2, ...; 2/Pi at\n"
+        "nu = -1; ComplexInfinity for other nu < -1. A half-odd-integer order nu = n + 1/2\n"
         "reduces to elementary functions (sin, cos, powers); a negative integer order\n"
         "-n to (-1)^n StruveH[n, z] plus a Laurent polynomial (StruveH[-1, z] =\n"
         "2/Pi - StruveH[1, z]). D[StruveH[nu, z], z] =\n"
         "((z/2)^nu/(Sqrt[Pi] Gamma[nu+3/2]) + StruveH[nu-1, z] - StruveH[nu+1, z])/2.\n"
         "Numericizes to arbitrary precision via\n"
-        "FLINT/arb (the regularized 1F2, rigorous, all nu and complex z), and at\n"
-        "machine precision via a fast real double kernel (convergent series /\n"
-        "Y_nu+K_nu asymptotic) that also serves the packed/NDArray and Compile[]\n"
-        "paths. Listable.");
+        "FLINT/arb (the regularized 1F2, rigorous, all nu and complex z; Y_nu + K_nu\n"
+        "asymptotic for large |z|), and at machine precision via a double kernel\n"
+        "for real and complex z (series, double-double series, Y_nu + K_nu with K_nu\n"
+        "asymptotic or by its Laplace integral) that also serves the packed/NDArray\n"
+        "and Compile[] paths. Listable.");
     symtab_set_docstring("SinIntegral",
         "SinIntegral[z]\n"
         "\tgives the sine integral Si(z) = Integral_0^z Sin[t]/t dt.\n"

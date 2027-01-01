@@ -120,14 +120,15 @@ bool sf_machine_whittaker_w(double k, double m, double z, double* out);     /* W
 bool sf_machine_hyper2f1(double a, double b, double c, double z, double* out); /* 2F1 */
 bool sf_machine_pfq(const double* a, size_t p, const double* b, size_t q,
                     double z, double* out);                    /* HypergeometricPFQ */
-/* StruveH H_nu(z), real machine path. Two regimes, each self-checking: the
- * convergent 1F2-form series (small/moderate |z|, where the double cancellation
- * budget holds) and the Y_nu + K_nu asymptotic (large |z|). Declines (false) in
- * the uniform regime (moderate |z| with large |nu|), for a nu at/past the
- * 1/Gamma(nu+3/2) pole (nu <= -3/2 half/odd), a negative base with non-integer
- * nu+1 (complex), a series lost to cancellation, or a non-finite result, so the
- * caller falls to the FLINT arb bridge. Shared bit-for-bit with the NDArray
- * kernel (ndk_StruveH_c) and the Compile VM. */
+/* StruveH H_nu(z), real machine path. Three self-checking regimes: the
+ * convergent 1F2-form series (small/moderate |z|), Y_nu + the asymptotic K_nu
+ * (large |z|), and Y_nu + K_nu from its Laplace integral by Gauss-Legendre
+ * panels (the middle band). Declines (false) when no regime is within 1e-14
+ * relative (or, in the oscillatory region, within the rounding of its Y and K
+ * components), for a complex value (z < 0 at a non-integer order), at a pole
+ * (z = 0, nu < -1 not half-odd), or a non-finite result, so the caller falls to
+ * the FLINT arb bridge. Shared bit-for-bit with the NDArray kernel
+ * (sf_struve_nd) and the Compile VM. */
 bool sf_machine_struve_h(double nu, double z, double* out);    /* StruveH */
 /* StruveL L_nu(z), real machine path: the cancellation-free convergent series
  * (DLMF 11.2.2) and, for z > 30, I_{-nu} + the DLMF 11.6.2 asymptotic. Declines
@@ -135,6 +136,18 @@ bool sf_machine_struve_h(double nu, double z, double* out);    /* StruveH */
  * (nu < -3/2), Gamma overflow or a non-finite result. Shared bit for bit by the
  * scalar builtin, the NDArray kernel (ndk_StruveL_c) and the Compile VM. */
 bool sf_machine_struve_l(double nu, double z, double* out);    /* StruveL */
+/* StruveH / StruveL of a real order nu and a complex z = zr + i zi, principal
+ * branch (the cut on the negative real axis, taken from above), raw (re, im)
+ * doubles: reflection to Re z >= 0 (DLMF 11.4.16), L_nu(z) =
+ * e^(-(nu+1) pi i/2) H_nu(i z) (DLMF 11.2.5), and the real kernel's three
+ * regimes in complex arithmetic. Same decline contract as the real kernels. */
+bool sf_machine_struve_h_c(double nu, double zr, double zi, double* rr, double* ri);
+bool sf_machine_struve_l_c(double nu, double zr, double zi, double* rr, double* ri);
+/* The NDArray / Compile kernel (NDBinaryKernel.cplx shape), which = 0 for H,
+ * 1 for L: a complex order declines, a real z takes the real kernel (declining
+ * where the value is complex), a complex z the complex kernel. */
+bool sf_struve_nd(int which, double nre, double nim, double zre, double zim,
+                  double* rr, double* ri);
 /* AngerJ J_nu(z) (which == 0) / WeberE E_nu(z) (which == 1), real machine path
  * (sf_machine_angerkelvin.c): the S1/S2 power series (DLMF 11.10.8-9) for small
  * |z|, else J_nu / -Y_nu plus the Gauss-Legendre-integrated Laplace-type
