@@ -3,6 +3,7 @@
  * the diagonal of their common face. All output is ordinary Graphics3D. */
 #include "plot3d.h"
 #include "plot_common.h"
+#include "plotrange.h"
 #include "checked_alloc.h"
 #include "compile/autocompile.h"
 #include "eval.h"
@@ -872,10 +873,26 @@ static Expr* implicit_plot(Expr* res, bool solid) {
     return result;
 }
 
+/* ContourPlot3D[f], ContourPlot3D[f, x, y, z] and RegionPlot3D[pred],
+ * RegionPlot3D[pred, x, y, z] (with or without options): the ranges are
+ * estimated (ContourPlot3D`EstimatePlotRange, RegionPlot3D`EstimatePlotRange;
+ * docs/design/plot_range_estimation.md §20) and plotted over. */
+static Expr* implicit_plot_auto(Expr* res, bool solid) {
+    PrPlotKind kind = solid ? PR_KIND_REGION3D : PR_KIND_CONTOUR3D;
+    if (res->data.function.arg_count >= 1 && plot_auto_range_form(res, kind)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, kind, solid ? "RegionPlot3D" : "ContourPlot3D");
+        if (!rw) return NULL;
+        Expr* out = implicit_plot(rw, solid);
+        expr_free(rw);
+        return out;
+    }
+    return implicit_plot(res, solid);
+}
+
 Expr* builtin_contourplot3d(Expr* res) {
-    return implicit_plot(res, false);
+    return implicit_plot_auto(res, false);
 }
 
 Expr* builtin_regionplot3d(Expr* res) {
-    return implicit_plot(res, true);
+    return implicit_plot_auto(res, true);
 }

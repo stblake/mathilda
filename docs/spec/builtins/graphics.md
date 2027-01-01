@@ -1132,6 +1132,10 @@ Out[1]= -Graphics3D-
 
 ## ContourPlot3D
 
+**Automatic ranges.** `ContourPlot3D[f]`, `ContourPlot3D[f, x, y, z]` (and with
+options) choose the box with `ContourPlot3D`EstimatePlotRange` (below); `[f]` takes
+the three free variables in canonical order, else `ContourPlot3D::novar`.
+
 `ContourPlot3D[f == g, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}]`
 plots the zero level of `f - g`. A scalar field draws three levels by default. Use
 `Contours -> {c1, c2, ...}` to select levels or specify a count for equally
@@ -1169,6 +1173,10 @@ ContourPlot3D[x y + z, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Contours -> {-0.5, 0.
 ```
 
 ## RegionPlot3D
+
+**Automatic ranges.** `RegionPlot3D[pred]`, `RegionPlot3D[pred, x, y, z]` (and with
+options) choose the box with `RegionPlot3D`EstimatePlotRange`; else
+`RegionPlot3D::novar`.
 
 `RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}]`
 returns one `Graphics3D` containing the boundary of the part of the box
@@ -1716,6 +1724,68 @@ In:  RevolutionPlot3D`EstimatePlotRange[{Cos[t], Sin[t]}, t]
 Out: {-1.5708, 1.5708}
 ```
 
+### The 3-D plots: ContourPlot3D, RegionPlot3D, ParametricPlot3D
+
+Design: `docs/design/plot_range_estimation.md` §20. All `HoldAll`, `Protected`; the
+variables keep their values; messages stay inside.
+
+- `ContourPlot3D`EstimatePlotRange[f, x, y, z]` / `[f]` gives
+  `{{xmin, xmax}, {ymin, ymax}, {zmin, zmax}}`. For an equation (or a list; a
+  non-equation in a list is read as `f == 0`) the implicit surfaces: the extremes
+  of `x`, `y`, `z` on them (`Solve[{h, h_y, h_z}]` ...), singular points, the points
+  nearest the origin, axis crossings, grid scans (`S = 1, 10, 100`), the extremes of
+  their intersection curves; a 10% margin for bounded surfaces
+  (`x^2 + y^2 + z^2 == 1` -> `{-1.2, 1.2}^3`, the ellipsoid `x^2/4 + y^2 + z^2/9 == 1`
+  -> `{{-2.4, 2.4}, {-1.2, 1.2}, {-4, 4}}`); a lone feature point eight radii of
+  curvature; an unbounded picture a cube, grown until a surface approaching an
+  asymptotic cone through the origin stays within 5% of the window of it
+  (`x^2 + y^2 - z^2 == 1` -> `{-2.8, 2.8}^3`, `x y z == 1` -> `{-4, 4}^3`), then trimmed
+  to the surfaces' extent (`z == x^2 + y^2` -> `{{-2.4, 2.4}, {-2.4, 2.4}, {-0.4, 4}}`).
+  For a function, its level surfaces: each axis the hull of the
+  `Plot3D`EstimatePlotRange` windows of the two coordinate sections through the
+  origin containing it, with the 3-D critical points and the zero surface's bounding
+  points; periodic axes two periods (`Sin[x] Sin[y] Sin[z]` -> `{-2 Pi, 2 Pi}^3`). A
+  list of functions gives the hull.
+- `RegionPlot3D`EstimatePlotRange[pred, x, y, z]` / `[pred]`: the boundary surfaces'
+  features that lie on the region's boundary, their intersection curves' extremes,
+  the region on grids; a bounded region whole with 10%
+  (`z > x^2 + y^2 && z < 4` -> `{{-2.4, 2.4}, {-2.4, 2.4}, {-0.4, 4.4}}`), outside a
+  bounded boundary 50% (`x^2 + y^2 + z^2 > 1` -> `{-2, 2}^3`), otherwise a cube with
+  the cones (`x y z > 1` -> `{-4, 4}^3`).
+- `ParametricPlot3D`EstimatePlotRange[{x, y, z}, t]` / `[{x, y, z}]`: ParametricPlot's
+  curve estimator over three components -- one closing period of a closed curve
+  (the trefoil `{0, 2 Pi}`), two turns `{0, 2 T}` of a helix
+  (`r(t + T) == r(t) + shift`: `{Cos[t], Sin[t], t/5}` -> `{0, 4 Pi}`), two periods of
+  the slowest component of a quasi-periodic curve, otherwise the components'
+  features or the curve's own scale (`{t, t^2, t^3}` -> `{-1.1, 1.1}`).
+  `[{x, y, z}, u, v]` (or two free variables) gives `{{umin, umax}, {vmin, vmax}}` for
+  a surface, each point covered once: the sphere
+  `{Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]}` -> `{{0, 2 Pi}, {0, Pi}}`, the torus
+  `{{0, 2 Pi}, {0, 2 Pi}}`, the Moebius strip `u` in `{0, 2 Pi}`. A list of curves
+  gives the hull.
+
+3-D routines (`[body, {x, y, z}]` or `[body]`; ParametricPlot3D's `[{x, y, z}, t]`
+or `[{x, y, z}, {u, v}]`):
+
+| Routine | Answer |
+|---|---|
+| `ContourPlot3D`EstimatePlotRange`SingularPoints[eq]` | the points `{x, y, z}` with `h == 0` and `grad h == 0` (cone vertices, crossings of sheets); a family gives `<\|"Points" -> ..., "Infinite" -> True\|>` |
+| `ContourPlot3D`EstimatePlotRange`SurfaceExtremes[eq]` | `<\|"XMin" -> {{x, y, z}, ...}, "XMax", "YMin", "YMax", "ZMin", "ZMax"\|>`: where a coordinate is locally extreme on the surface, classified by the surface's local graph (saddle-like and singular points excluded) |
+| `ContourPlot3D`EstimatePlotRange`CriticalPoints[f]` | `<\|"Minima", "Maxima", "Saddles", "Degenerate"\|>`: the critical points of the function (Solve on the gradient, NSolve on the box), classified by the Hessian (`x^4 + y^4 + z^4 - 2 (x^2 + y^2 + z^2)`: 8, 1, 18) |
+| `ContourPlot3D`EstimatePlotRange`AsymptoticCone[eq]` | `<\|"Bounded" -> b, "Cone" -> c, "Radius" -> r\|>`: whether the surface approaches an asymptotic cone through the origin (the hyperboloids, `x y z == 1`; not a paraboloid, a cylinder, a plane off the origin) and the radius from which it stays within 5% of the window of it; a list gives a list |
+| `RegionPlot3D`EstimatePlotRange`Bounded[pred]` | `True` when no point of the region lies on spheres of radius `10^4 .. 10^6`; an empty region is bounded |
+| `ParametricPlot3D`EstimatePlotRange`TranslationPeriod[{x, y, z}, t]` | `<\|"Period" -> T, "Shift" -> {dx, dy, dz}\|>` for `r(t + T) == r(t) + shift`, `shift != 0` (a helix), or `None` |
+| `ParametricPlot3D`EstimatePlotRange`CoveringPeriods[{x, y, z}, {u, v}]` | `{Tu, Tv}`: each periodic parameter's extent covering the surface once (the sphere `{2 Pi, Pi}`), `None` for a non-periodic one |
+
+```
+In:  ContourPlot3D`EstimatePlotRange[x^2 + y^2 - z^2 == 1]
+Out: {{-2.8, 2.8}, {-2.8, 2.8}, {-2.8, 2.8}}
+In:  ContourPlot3D`EstimatePlotRange`SurfaceExtremes[z == x^2 + y^2]
+Out: <|"XMin" -> {}, "XMax" -> {}, "YMin" -> {}, "YMax" -> {}, "ZMin" -> {{0., 0., 0.}}, "ZMax" -> {}|>
+In:  ParametricPlot3D`EstimatePlotRange`TranslationPeriod[{Cos[t], Sin[t], t/5}]
+Out: <|"Period" -> 6.28319, "Shift" -> {0., 0., 1.25664}|>
+```
+
 ## Plot3D
 
 **Automatic ranges.** `Plot3D[f]`, `Plot3D[f, x, y]` (and with options) choose
@@ -2021,6 +2091,11 @@ Out[3]= {Symbol, True}
 ```
 
 ## ParametricPlot3D
+**Automatic ranges.** `ParametricPlot3D[{x, y, z}]`, `[{x, y, z}, t]` (a curve) and
+`[{x, y, z}, u, v]` (a surface), with or without options, choose the parameter
+ranges with `ParametricPlot3D`EstimatePlotRange`; a body of one free variable is a
+curve, of two a surface, else `ParametricPlot3D::novar`.
+
 A body never numeric on the range is an empty `Graphics3D[{}, ...]`; a singular
 sample's messages are muted (the point is excluded); equal bounds are
 `ParametricPlot3D::plld`. `Options[ParametricPlot3D]` lists its defaults.

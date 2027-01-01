@@ -777,6 +777,16 @@ static Expr* parametric3d_run(Expr* res, Expr** labels, size_t nlabels);
 
 Expr* builtin_parametricplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* ParametricPlot3D[{x, y, z}], [{x, y, z}, t] (a curve) or [.., u, v] (a
+     * surface), with or without options: the ranges are estimated
+     * (ParametricPlot3D`EstimatePlotRange, §20) and plotted over */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_PARAMETRIC3D)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_PARAMETRIC3D, "ParametricPlot3D");
+        if (!rw) return NULL;
+        Expr* out = builtin_parametricplot3d(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 2) return NULL;
 
     /* First positional arg after the body must be a {var, min, max} iterator. */

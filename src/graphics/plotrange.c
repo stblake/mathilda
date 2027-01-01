@@ -168,16 +168,15 @@ bool prfn_eval(PrScope* s, const PrFn* f, const double* xs, double* out) {
 /* 1-D convenience: f(x) for the scope's first variable (the second, if any,
  * held at `other`). */
 bool prfn_at(PrScope* s, const PrFn* f, double x, double* out) {
-    double xs[2] = { x, 0.0 };
+    double xs[PR_MAX_VARS] = { x, 0.0, 0.0 };
     return prfn_eval(s, f, xs, out);
 }
 
-/* An arbitrary expression at a point: vars[vi] = t, the other variable (if
+/* An arbitrary expression at a point: vars[vi] = t, the other variables (if
  * any) = other.  NAN when not a finite real. */
 double pr_value_at(PrScope* s, const Expr* e, size_t vi, double t, double other) {
-    double xs[2];
+    double xs[PR_MAX_VARS] = { other, other, other };
     xs[vi] = t;
-    if (s->nvar == 2) xs[1 - vi] = other;
     PrFn f = { (Expr*)e, NULL };
     double y;
     return prfn_eval(s, &f, xs, &y) ? y : NAN;
@@ -229,7 +228,10 @@ static void pr_interp_walk(PrScope* s, const Expr* e, size_t vi, PrIDom* d, int 
              * preimage of [a, b] is mapped back; any other argument is skipped */
             double lo = a, hi = b;
             if (!sym_is(u, var->data.symbol.name)) {
-                if (s->nvar == 2 && mentions(u, s->vars[1 - vi])) continue;
+                bool others = false;
+                for (size_t k = 0; k < s->nvar; k++)
+                    if (k != vi && mentions(u, s->vars[k])) others = true;
+                if (others) continue;
                 double u0 = pr_value_at(s, u, vi, 0.0, 0.0), u1 = pr_value_at(s, u, vi, 1.0, 0.0);
                 double u2 = pr_value_at(s, u, vi, -2.37, 0.0), u3 = pr_value_at(s, u, vi, 7.13, 0.0);
                 double c = u1 - u0;
@@ -1128,7 +1130,7 @@ static void pr_family(PrScope* s, const Expr* val, DVec* feat, bool* unbounded) 
  * vars[k] in each solution goes to feat[k] (feat[1] may be NULL in 1-D).
  * Families are expanded when `families` (1-D solves) is set.  Returns false when `r` is not an
  * answer (Solve returned unevaluated). */
-static bool pr_read_solutions(PrScope* s, const Expr* r, DVec* feat[2], bool* unbounded, bool families) {
+bool pr_read_solutions(PrScope* s, const Expr* r, DVec* feat[PR_MAX_VARS], bool* unbounded, bool families) {
     if (head_name(r) != SYM_List) return false;
     size_t nsol = r->data.function.arg_count;
     if (nsol > PR_MAX_SOLUTIONS) nsol = PR_MAX_SOLUTIONS;
@@ -1162,7 +1164,7 @@ static bool pr_read_solutions(PrScope* s, const Expr* r, DVec* feat[2], bool* un
  * declines.  1-D. */
 void pr_solve_1d(PrScope* s, const Expr* h, const Expr* var, DVec* feat, bool* unbounded) {
     if (!mentions(h, var) || !pr_solvable(h) || pr_expired(s)) return;
-    DVec* fv[2] = { NULL, NULL };
+    DVec* fv[PR_MAX_VARS] = { NULL, NULL, NULL };
     for (size_t k = 0; k < s->nvar; k++) if (s->vars[k] == var) fv[k] = feat;
     Expr* eq = mk2(SYM_Equal, expr_copy((Expr*)h), expr_new_integer(0));
     Expr* r = pr_guarded(s, mk3(SYM_Solve, eq, expr_copy((Expr*)var), expr_new_symbol(SYM_Reals)),
@@ -2293,7 +2295,7 @@ void pr_solve_2d(PrScope* s, Expr* eqs /* owned List of h */, DVec* fx, DVec* fy
     Expr* sys = expr_new_function(expr_new_symbol(SYM_List), es, n);
     Expr* vl = mk2(SYM_List, expr_copy(s->vars[0]), expr_copy(s->vars[1]));
     DVec tx = DV_INIT, ty = DV_INIT;
-    DVec* fv[2] = { &tx, &ty };
+    DVec* fv[PR_MAX_VARS] = { &tx, &ty, NULL };
     bool unb = false;
     Expr* r = pr_guarded(s, mk3(SYM_Solve, expr_copy(sys), expr_copy(vl), expr_new_symbol(SYM_Reals)), secs);
     bool got = r && pr_read_solutions(s, r, fv, &unb, false);
@@ -3095,19 +3097,21 @@ bool pr_call_vars(const char* head, Expr* res, size_t nvars, Expr** vars) {
             }
             vars[i] = expr_copy(v);
         }
-        if (nvars == 2 && vars[0]->data.symbol.name == vars[1]->data.symbol.name) {
-            mth_message(head, "ivar", "The two variables must be distinct.");
-            expr_free(vars[0]);
-            expr_free(vars[1]);
-            return false;
-        }
+        for (size_t i = 0; i < nvars; i++)
+            for (size_t j = i + 1; j < nvars; j++)
+                if (vars[i]->data.symbol.name == vars[j]->data.symbol.name) {
+                    mth_message(head, "ivar", "The %s variables must be distinct.",
+                                nvars == 2 ? "two" : "three");
+                    for (size_t k = 0; k < nvars; k++) expr_free(vars[k]);
+                    return false;
+                }
         return true;
     }
     if (argc != 1) return false;
-    Expr* got[2] = { NULL, NULL };
-    size_t n = pr_free_vars(body, got, 2, nvars);
+    Expr* got[PR_MAX_VARS] = { NULL, NULL, NULL };
+    size_t n = pr_free_vars(body, got, PR_MAX_VARS, nvars);
     if (n != nvars) {
-        for (size_t i = 0; i < 2; i++) expr_free(got[i]);
+        for (size_t i = 0; i < PR_MAX_VARS; i++) expr_free(got[i]);
         pr_novar(head, body, nvars, n);
         return false;
     }
@@ -3163,7 +3167,11 @@ static int pr_explicit_vars(const Expr* res, PrPlotKind kind) {
         return 1;
     case PR_KIND_PARAMETRIC:
     case PR_KIND_SPHERICAL:
+    case PR_KIND_PARAMETRIC3D:
         return (argc >= 3 && a[2]->type == EXPR_SYMBOL) ? 2 : 1;
+    case PR_KIND_CONTOUR3D:
+    case PR_KIND_REGION3D:
+        return (argc >= 4 && a[2]->type == EXPR_SYMBOL && a[3]->type == EXPR_SYMBOL) ? 3 : -1;
     default:
         return (argc >= 3 && a[2]->type == EXPR_SYMBOL) ? 2 : -1;
     }
@@ -3178,16 +3186,17 @@ bool plot_auto_range_form(const Expr* res, PrPlotKind kind) {
 
 /* A ParametricPlot body of two free variables is a region; of one, a curve. */
 static size_t pr_kind_nvars(PrPlotKind kind) {
+    if (kind == PR_KIND_CONTOUR3D || kind == PR_KIND_REGION3D) return 3;
     return (kind == PR_KIND_PLOT || kind == PR_KIND_POLAR || kind == PR_KIND_PARAMETRIC
-            || kind == PR_KIND_DISCRETE || kind == PR_KIND_REVOLUTION
-            || kind == PR_KIND_COMPLEX) ? 1 : 2;
+            || kind == PR_KIND_PARAMETRIC3D || kind == PR_KIND_DISCRETE
+            || kind == PR_KIND_REVOLUTION || kind == PR_KIND_COMPLEX) ? 1 : 2;
 }
 
 Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char* head) {
     size_t argc = res->data.function.arg_count;
     if (argc < 1) return NULL;
     Expr* body = res->data.function.args[0];
-    Expr* vars[2] = { NULL, NULL };
+    Expr* vars[PR_MAX_VARS] = { NULL, NULL, NULL };
     size_t opt_from, nvars = pr_kind_nvars(kind);
     /* explicit variables: Plot[f, x, opts...] / Plot3D[f, x, y, opts...] */
     int ex = pr_explicit_vars(res, kind);
@@ -3200,18 +3209,22 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
             vars[1] = expr_new_symbol(intern_symbol("Plot`Private`phi"));
             nvars = 2;
         }
-        if (nvars == 2 && vars[0]->data.symbol.name == vars[1]->data.symbol.name) {
-            expr_free(vars[0]);
-            expr_free(vars[1]);
+        bool distinct = true;
+        for (size_t i = 0; i < nvars; i++)
+            for (size_t j = i + 1; j < nvars; j++)
+                if (vars[i]->data.symbol.name == vars[j]->data.symbol.name) distinct = false;
+        if (!distinct) {
+            for (size_t i = 0; i < nvars; i++) expr_free(vars[i]);
             return NULL;
         }
     } else {
         /* no iterator at all: Plot[f] / Plot[f, opts...] */
         if (argc >= 2 && !pr_is_option(res->data.function.args[1])) return NULL;
-        Expr* got[2] = { NULL, NULL };
-        size_t n = pr_free_vars(body, got, 2, nvars);
-        /* ParametricPlot[{x(u, v), y(u, v)}] is a region */
-        if (kind == PR_KIND_PARAMETRIC && n == 2) nvars = 2;
+        Expr* got[PR_MAX_VARS] = { NULL, NULL, NULL };
+        size_t n = pr_free_vars(body, got, PR_MAX_VARS, nvars);
+        /* ParametricPlot[{x(u, v), y(u, v)}] is a region (ParametricPlot3D:
+         * a surface) */
+        if ((kind == PR_KIND_PARAMETRIC || kind == PR_KIND_PARAMETRIC3D) && n == 2) nvars = 2;
         /* PolarPlot[2]: a constant radius is a circle, drawn in one turn of
          * an angle it does not mention (issue #353; was PolarPlot::novar) */
         if (kind == PR_KIND_POLAR && n == 0) {
@@ -3226,7 +3239,7 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
             n = 2;
         }
         if (n != nvars) {
-            for (size_t i = 0; i < 2; i++) expr_free(got[i]);
+            for (size_t i = 0; i < PR_MAX_VARS; i++) expr_free(got[i]);
             pr_novar(head, body, nvars, n);
             return NULL;
         }
@@ -3238,7 +3251,7 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
             for (size_t j = 0; j < nvars; j++) expr_free(vars[j]);
             return NULL;
         }
-    double r[4];
+    double r[2 * PR_MAX_VARS];
     switch (kind) {
     case PR_KIND_PLOT:       plot_estimate_range_1d(body, vars[0], &r[0], &r[1]); break;
     case PR_KIND_PLOT3D:     plot_estimate_range_2d(body, vars[0], vars[1], r); break;
@@ -3255,6 +3268,12 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
         else plot_estimate_range_parametric2(body, vars[0], vars[1], r);
         break;
     case PR_KIND_COMPLEX:    plot_estimate_range_complex(body, vars[0], r); break;
+    case PR_KIND_CONTOUR3D:  plot_estimate_range_contour3d(body, vars[0], vars[1], vars[2], r); break;
+    case PR_KIND_REGION3D:   plot_estimate_range_region3d(body, vars[0], vars[1], vars[2], r); break;
+    case PR_KIND_PARAMETRIC3D:
+        if (nvars == 1) plot_estimate_range_parametric3d(body, vars[0], &r[0], &r[1]);
+        else plot_estimate_range_parametric3d_surface(body, vars[0], vars[1], r);
+        break;
     }
     size_t nargs = 1 + nvars + (argc - opt_from);
     Expr** args = malloc(sizeof(Expr*) * nargs);

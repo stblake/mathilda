@@ -38,8 +38,11 @@ typedef enum {
     PR_KIND_DISCRETE,     /* DiscretePlot[f, n]: 1 (integer bounds)          */
     PR_KIND_REVOLUTION,   /* RevolutionPlot3D[f | {x, z}, t]: 1              */
     PR_KIND_SPHERICAL,    /* SphericalPlot3D[r, theta, phi]: 2 (canonical)   */
-    PR_KIND_COMPLEX       /* ComplexPlot[f, z] / ComplexPlot3D: 1, iterator
+    PR_KIND_COMPLEX,      /* ComplexPlot[f, z] / ComplexPlot3D: 1, iterator
                              {z, zmin, zmax} with complex corners            */
+    PR_KIND_CONTOUR3D,    /* ContourPlot3D[f | lhs == rhs | {...}, x, y, z]: 3 */
+    PR_KIND_REGION3D,     /* RegionPlot3D[pred, x, y, z]: 3                  */
+    PR_KIND_PARAMETRIC3D  /* ParametricPlot3D[{x, y, z}, t] (1) or [.., u, v] (2) */
 } PrPlotKind;
 
 /* plot_auto_range_rewrite for any kind: Head[body], Head[body, opts...],
@@ -126,6 +129,15 @@ Expr* builtin_prz_branch_points(Expr* res);
 Expr* builtin_prz_branch_cuts(Expr* res);
 Expr* builtin_prz_essential_singularities(Expr* res);
 Expr* builtin_prz_period(Expr* res);
+/* The estimators of the 3-D plots (plotrange_3d.c), r = {xmin, xmax, ymin,
+ * ymax, zmin, zmax} (surface: {umin, umax, vmin, vmax}).  Same guarantees. */
+void plot_estimate_range_contour3d(Expr* body, Expr* xv, Expr* yv, Expr* zv, double r[6]);
+void plot_estimate_range_region3d(Expr* body, Expr* xv, Expr* yv, Expr* zv, double r[6]);
+void plot_estimate_range_parametric3d(Expr* body, Expr* tv, double* lo, double* hi);
+void plot_estimate_range_parametric3d_surface(Expr* body, Expr* uv, Expr* vv, double r[4]);
+/* Registers ContourPlot3D`EstimatePlotRange, RegionPlot3D`EstimatePlotRange,
+ * ParametricPlot3D`EstimatePlotRange and their routines (plotrange_3d.c). */
+void plotrange_3d_init(void);
 
 /* Plot`EstimatePlotRange[f, x] / [f] and Plot3D`EstimatePlotRange[f, x, y] / [f]. */
 Expr* builtin_plot_estimate_range(Expr* res);

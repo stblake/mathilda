@@ -317,8 +317,8 @@ static const ArityRow ARITY_ROWS[] = {
     { "Plot",             1, 2, OPT_NOCHECK },   /* Plot[f]: range estimated */
     { "ParametricPlot",   1, 3, OPT_NOCHECK },   /* ParametricPlot[{x, y}]: range estimated */
     { "PolarPlot",        1, 2, OPT_NOCHECK },   /* PolarPlot[r]: range estimated */
-    { "ContourPlot3D",    4, 4, OPT_NOCHECK },
-    { "RegionPlot3D",     4, 4, OPT_NOCHECK },
+    { "ContourPlot3D",    1, 4, OPT_NOCHECK },   /* ContourPlot3D[f]: ranges estimated */
+    { "RegionPlot3D",     1, 4, OPT_NOCHECK },   /* RegionPlot3D[pred]: ranges estimated */
     { "Plot3D",           1, 3, OPT_NOCHECK },   /* Plot3D[f]: ranges estimated */
     { "Plot`EstimatePlotRange`Zeros", 1, 2, NOOPT },
     { "Plot`EstimatePlotRange`Extrema", 1, 2, NOOPT },
@@ -374,7 +374,17 @@ static const ArityRow ARITY_ROWS[] = {
     { "Plot3D`EstimatePlotRange`Period", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`Symmetries", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`CurvatureRegions", 1, 2, NOOPT },
-    { "ParametricPlot3D", 2, 3, OPT_NOCHECK },
+    { "ParametricPlot3D", 1, 3, OPT_NOCHECK },   /* ParametricPlot3D[{x, y, z}]: range estimated */
+    { "ContourPlot3D`EstimatePlotRange", 1, 4, NOOPT },
+    { "RegionPlot3D`EstimatePlotRange", 1, 4, NOOPT },
+    { "ParametricPlot3D`EstimatePlotRange", 1, 3, NOOPT },
+    { "ContourPlot3D`EstimatePlotRange`SingularPoints", 1, 2, NOOPT },
+    { "ContourPlot3D`EstimatePlotRange`SurfaceExtremes", 1, 2, NOOPT },
+    { "ContourPlot3D`EstimatePlotRange`CriticalPoints", 1, 2, NOOPT },
+    { "ContourPlot3D`EstimatePlotRange`AsymptoticCone", 1, 2, NOOPT },
+    { "RegionPlot3D`EstimatePlotRange`Bounded", 1, 2, NOOPT },
+    { "ParametricPlot3D`EstimatePlotRange`TranslationPeriod", 1, 2, NOOPT },
+    { "ParametricPlot3D`EstimatePlotRange`CoveringPeriods", 1, 2, NOOPT },
     { "SphericalPlot3D", 1, 3, OPT_NOCHECK },   /* SphericalPlot3D[r]: canonical angles */
     { "RevolutionPlot3D", 1, 3, OPT_NOCHECK },  /* RevolutionPlot3D[f]: range estimated */
     { "ListPlot",         1, 1, OPT_NOCHECK },

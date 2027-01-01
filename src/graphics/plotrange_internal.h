@@ -165,10 +165,12 @@ typedef struct {
     int n;
 } PrFamilies;
 
+#define PR_MAX_VARS 3   /* ContourPlot3D / RegionPlot3D scopes have three */
+
 typedef struct {
-    Expr*       vars[2];
+    Expr*       vars[PR_MAX_VARS];
     size_t      nvar;
-    IterShadow  tok[2];
+    IterShadow  tok[PR_MAX_VARS];
     double      deadline;   /* absolute, mth_mono_seconds */
     double      scale;      /* MATHILDA_TC_SCALE */
     PrFamilies* fams;       /* NULL, or where pr_family records families */
@@ -232,6 +234,11 @@ double pr_period_q(PrScope* s, const Expr* g, size_t vi, bool* quasi);
 double pr_period(PrScope* s, const Expr* g, size_t vi);
 Expr*  pr_derivative(PrScope* s, const Expr* g, const Expr* var);
 void   pr_solve_1d(PrScope* s, const Expr* h, const Expr* var, DVec* feat, bool* unbounded);
+/* Read a Solve / NSolve answer: each numeric value of vars[k] pushed to
+ * feat[k] (NULL: skipped; feat has PR_MAX_VARS entries), families expanded
+ * when `families`; false when r is not a List of solutions. */
+bool   pr_read_solutions(PrScope* s, const Expr* r, DVec* feat[PR_MAX_VARS], bool* unbounded,
+                         bool families);
 bool   pr_has_C(const Expr* e);
 /* The domain of the InterpolatingFunction(s) g applies to the variable vi
  * (affine arguments mapped back, several intersected); false when none
@@ -502,6 +509,33 @@ Expr* pr_damped_both(PrScope* s, const Expr* g);
  * pseudo-periods.  Sides without one keep their end.  False (the
  * window untouched) when neither side has one. */
 bool  pr_damped_window(PrScope* s, const Expr* g, const PrFn* f, double* lo, double* hi);
+
+/* ------------------------------------------------------------------ */
+/* Helpers of the curve plots shared with the 3-D plots                */
+/* (plotrange_curves.c)                                                */
+/* ------------------------------------------------------------------ */
+
+#define PC_MAX_CURVES  8
+/* A window end rounded by floor/ceil x step, replaced by the short decimal
+ * it stands for (1.2, not 1.2000000000000002). */
+double pc_tidy(double v);
+/* The equations of a (evaluated) contour body: each lhs == rhs gives
+ * lhs - rhs; with `all`, any other element is read as f == 0.  At most
+ * PC_MAX_CURVES, owned. */
+void   pc_collect_equations(PrScope* s, const Expr* g, bool all, Expr** hs, int* n);
+/* Does the body (or a List in it) hold an equation? */
+bool   pc_has_equation(const Expr* g);
+/* The boundaries of a region: every comparison in it (through And / Or /
+ * Not / Xor / lists, chains split) gives a - b.  At most PC_MAX_CURVES. */
+void   pc_collect_boundaries(PrScope* s, const Expr* c, Expr** hs, int* n);
+/* The region's indicator If[pred, 1., 0.] (owned). */
+Expr*  pc_indicator(const Expr* g);
+/* Is g a single curve (a List of at least two non-Lists)? */
+bool   pp_is_curve(const Expr* g);
+/* The least T > 0 after which the space curve g (a List of components in the
+ * scope's first variable) repeats up to a translation, r(t + T) = r(t) + shift
+ * with shift != 0 (a helix); 0 when none (plotrange_3d.c, §20). */
+double pp_translation_period(PrScope* s, const Expr* g, double shift[3]);
 
 /* Runs a per-function routine over the body of a routine call (1-D, quiet,
  * budgeted); a List body gives a List (plotrange_features.c). */

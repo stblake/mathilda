@@ -661,7 +661,9 @@ void graphics_init(void) {
         "over [tmin, tmax] and returns a Graphics3D[...] object (auto-displayed in "
         "an orbit-camera window). The body may be any expression that evaluates to "
         "a 3-element {x,y,z} list. Multiple curves: "
-        "ParametricPlot3D[{{fx1,fy1,fz1}, ...}, {t,...}].\n"
+        "ParametricPlot3D[{{fx1,fy1,fz1}, ...}, {t,...}]. ParametricPlot3D[{fx, fy, fz}], "
+        "[{fx, fy, fz}, t] and [{fx, fy, fz}, u, v] (with or without options) choose the "
+        "parameter ranges with ParametricPlot3D`EstimatePlotRange.\n"
         "ParametricPlot3D[{fx, fy, fz}, {t, tmin, tmax}, {u, umin, umax}, opts...]\n"
         "\tTwo-iterator form: samples a PlotPoints x PlotPoints grid of (t,u) "
         "pairs, maps each to {x,y,z}, and emits Polygon[] quads — a parametric "
@@ -1225,7 +1227,9 @@ void graphics_init(void) {
         "ContourPlot3D[f == g, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]\n\t"
         "Draws an implicit surface in a box. A scalar field uses Contours to select "
         "levels. A list overlays surfaces. Returns one Graphics3D. Options include "
-        "PlotPoints, MaxRecursion, Mesh, ContourStyle, ColorFunction and BoxRatios.");
+        "PlotPoints, MaxRecursion, Mesh, ContourStyle, ColorFunction and BoxRatios. "
+        "ContourPlot3D[f] and ContourPlot3D[f, x, y, z] (with or without options) choose "
+        "the box with ContourPlot3D`EstimatePlotRange.");
 
     symtab_add_builtin("RegionPlot3D", builtin_regionplot3d);
     symtab_get_def("RegionPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
@@ -1233,7 +1237,9 @@ void graphics_init(void) {
         "RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]\n\t"
         "Plots the boundary of the part of a box where pred is True. A list "
         "overlays regions in one Graphics3D. Options include PlotPoints, "
-        "MaxRecursion, PlotStyle, Mesh, ColorFunction, BoxRatios and Lighting.");
+        "MaxRecursion, PlotStyle, Mesh, ColorFunction, BoxRatios and Lighting. "
+        "RegionPlot3D[pred] and RegionPlot3D[pred, x, y, z] (with or without options) "
+        "choose the box with RegionPlot3D`EstimatePlotRange.");
 
     symtab_add_builtin("Plot3D", builtin_plot3d);
     symtab_get_def("Plot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
@@ -1411,6 +1417,9 @@ void graphics_init(void) {
         "|f(z)| coloured by Arg[f]: the same window as ComplexPlot`EstimatePlotRange (the "
         "surface shows the same zeros, poles, cuts and periods). [f] and lists as there. Used "
         "by ComplexPlot3D[f] and ComplexPlot3D[f, z].");
+    /* ContourPlot3D / RegionPlot3D / ParametricPlot3D`EstimatePlotRange and
+     * their routines (plotrange_3d.c) */
+    plotrange_3d_init();
 
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator

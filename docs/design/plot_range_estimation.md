@@ -9,8 +9,10 @@ the asymptotic behaviour at `+-Infinity` as a feature
 (`src/graphics/plotrange_asymptotic.c`). §18 adds DensityPlot, VectorPlot and
 StreamPlot, whose vector-field window is the phase portrait
 (`src/graphics/plotrange_fields.c`). §19 chooses the rectangle of the complex
-plane for ComplexPlot and ComplexPlot3D (`src/graphics/plotrange_complex.c`). §21 adds DiscretePlot (the sequence
-read at the integers), RevolutionPlot3D and SphericalPlot3D
+plane for ComplexPlot and ComplexPlot3D (`src/graphics/plotrange_complex.c`).
+§20 extends it to ContourPlot3D, RegionPlot3D and ParametricPlot3D
+(`src/graphics/plotrange_3d.c`). §21 adds DiscretePlot (the sequence read at
+the integers), RevolutionPlot3D and SphericalPlot3D
 (`src/graphics/plotrange_discrete.c`).
 
 ## 1. Goal and API
@@ -1742,6 +1744,232 @@ and `builtin_complexplot3d` leaked on every call, is now freed).
   structural walk makes one.
 - `Exp[10^6 z]`: the period check overflows at the probe points and the window
   falls back to `+-10`.
+
+## 20. The 3-D plots: ContourPlot3D, RegionPlot3D, ParametricPlot3D
+
+Three more estimators and the iterator-less forms of their plots. Code:
+`src/graphics/plotrange_3d.c`; tests: `tests/test_plot_range_3d.c`. The 2-D
+machinery is generalised rather than copied: the scope holds up to three
+variables (`PR_MAX_VARS`), `pr_read_solutions`, `pr_value_at`, `pr_call_vars`
+and the rewrite take a third; the curve helpers `pc_collect_equations`,
+`pc_collect_boundaries`, `pc_indicator`, `pc_tidy`, `pp_is_curve` are shared
+from `plotrange_curves.c`; the window selection (`pr_select`), the safeguards
+(`pr_sane`), the Solve/NSolve budgets and the quiet, budgeted, overflow-contained
+evaluation are the existing ones.
+
+| Call | Result |
+|---|---|
+| `ContourPlot3D`EstimatePlotRange[f \| lhs == rhs \| {...}, x, y, z]` / `[f]` | `{{xmin, xmax}, {ymin, ymax}, {zmin, zmax}}` |
+| `RegionPlot3D`EstimatePlotRange[pred, x, y, z]` / `[pred]` | the same |
+| `ParametricPlot3D`EstimatePlotRange[{x, y, z}, t]` / `[{x, y, z}]` | `{tmin, tmax}`; `[{x, y, z}, u, v]` (or two free variables): `{{umin, umax}, {vmin, vmax}}` |
+
+### 20.1 The rewrite
+
+Three kinds join `PrPlotKind`: `PR_KIND_CONTOUR3D` and `PR_KIND_REGION3D` (three
+iterators) and `PR_KIND_PARAMETRIC3D` (one, or two for a surface, explicitly or by
+the number of free variables, exactly as ParametricPlot). `builtin_contourplot3d`,
+`builtin_regionplot3d` and `builtin_parametricplot3d` plot the rewritten call when
+`plot_auto_range_form` accepts theirs; the explicit-iterator forms are untouched.
+The arity minimum of ContourPlot3D, RegionPlot3D and ParametricPlot3D is 1. A body
+without three (one, two) free variables is `<Head>::novar` and stays unevaluated.
+
+### 20.2 Implicit surfaces (ContourPlot3D equations, RegionPlot3D boundaries)
+
+For each surface `h == 0` (`ps_open`), tagged points -- the 3-D analogue of §14.3:
+
+| Tag | Source |
+|---|---|
+| `XEXT` / `YEXT` / `ZEXT` | `Solve` (NSolve on `|x|, |y|, |z| < 100` when it declines) of `{h, h_y, h_z}` etc.: the points where the normal is along an axis, the extremes of that coordinate; skipped when a partial vanishes identically (the cylinder along `z`: the "extreme" is a line, NSolve would invent a point on it) |
+| `SING` | among those, the points where the gradient is negligible beside its size `1e-3` away (cone vertices, crossings of sheets) |
+| `NEAR` | `{h, y h_z - z h_y, z h_x - x h_z, x h_y - y h_x}`: the gradient parallel to the position, the points nearest (farthest from) the origin (the vertices `(1, 1, 1)` ... of `x y z == 1`); skipped when that holds identically (a sphere about the origin) |
+| `AXIS` | the zeros of `h(x, 0, 0)`, `h(0, y, 0)`, `h(0, 0, z)` (`pr_solve_1d`) |
+| `GRID` | on grids `[-S, S]^3`, `S = 1, 10, 100` (25^3 nodes), every sign change along a grid edge, placed by interpolation (dropped when `|h|` at the edge's midpoint exceeds both ends: a pole); the finest grid whose crossings stay clear of its faces holds the surface, and its six extreme crossings, bisected, are features. Periodic axes span two periods and their faces do not count. A surface that reaches the faces of a grid and is held by none is **unbounded** -- not only at `S = 100`: `1/x + 1/y + 1/z == 1` hugs the coordinate planes between the nodes of the widest grid |
+| `INTER` | for two surfaces, `Solve` of `{h_1, h_2, (grad h_1 x grad h_2)_k}`: the extremes of their intersection curve along each axis |
+
+**Asymptotic cone** (`ps_cone`). An unbounded surface is shown until it has come
+close to its asymptotic cone, the 3-D analogue of §14.3's asymptotes. The surface
+is traced on the sphere of radius `rho` (a 48 x 96 grid in the polar and azimuthal
+angles, every crossing of the numerator of `Together[h]` bisected in the angles);
+the distance of the trace from the surface at `R = 10^6`, which stands for the
+cone, is read to first order as `|h(R q)| / (R |grad h(R q)|)` at each scaled
+trace point `q`, and `d(rho)` is `rho` times the largest. The surface approaches a
+cone through the origin when `d` falls toward 0 over `rho = 10^2, 10^3, 10^4`
+(each at most 0.7 of the last). The window then grows to the innermost `rho <= 100`
+from which on `d(rho) <= 0.1 rho`, 5% of the window's width `2 rho`, as a branch in
+§14.3 is followed until it stays within 5% of its line.
+
+Three choices were measured and dropped:
+
+- **A cube's faces as the trace.** A cone meets a cube along its edges
+  (`x^2 + y^2 == z^2` touches the face `x = rho` only at its edge), where the
+  trace degenerates to points; the one-sheet hyperboloid read as having no cone.
+- **Linear interpolation of the crossings.** The cylinder's trace is a circle of
+  angular radius `1/rho` about the poles, far inside a grid step; interpolated
+  it was placed at a fifth of that, and the cylinder read as approaching the
+  `z` axis.
+- **A Hausdorff distance between the traces at `rho` and `10^6`.** Both are
+  samplings on the same grid lines, and where the curve runs along a grid line
+  one trace has points the other lacks: a floor of half a step (`x y z == 1`: `d`
+  rose from 6 to 600). The first-order distance to the far surface itself has no
+  floor.
+
+`d` falls for the hyperboloids (`~1/rho`) and `x y z == 1` (`~rho^(-1/2)`); it is
+constant for a cylinder and for a plane off the origin, and grows for a paraboloid,
+so none of those is extended (a plane's "asymptote" is itself, offset: §20.7). A
+cone through the origin is its own cone (`d = 0`) and is not extended either.
+
+**Window** (`p3_window`). Per axis, the points' coordinates go through
+`pr_select`; the hull gets 10% when every surface is bounded, else 25%. An axis
+whose features share one coordinate (the waist `z = 0` of the hyperboloid), or
+has none (the cylinder along `z`), takes the widest other axis's width, centred on
+that coordinate. A **lone feature point** (every axis at one coordinate) takes
+eight radii of the larger principal curvature there (`ps_curvature`: the Hessian
+restricted to the tangent plane over `|grad h|`; the paraboloid's vertex: radius
+`1/2`, half-width 4), or 2 at a singular point, as §14.3's single point. An
+unbounded picture is made a cube (each axis keeps its centre), extended to its
+cones, cubed again, and then **trimmed to the extent** of the surfaces inside it
+(a 25^3 grid; an axis is shrunk to the crossings' extent plus 5% of the box when
+that is under 90% of it): the paraboloid `z == x^2 + y^2` occupies only `z >= 0`
+of its cube `{-4, 4}^3`, and its disc of radius 2 at `z = 4`, so the box becomes
+`{{-2.4, 2.4}, {-2.4, 2.4}, {-0.4, 4}}`. Ends are rounded to a nice step and tidied
+(`pc_tidy`).
+
+**RegionPlot3D.** Every comparison gives a boundary surface; its features are kept
+only on the region's boundary (inside and outside points on a small sphere: the
+six axis directions, the eight diagonals, then 114 Fibonacci directions, so that a
+wide region decides in a few probes and a sharp corner is still seen), with the
+extremes of the boundaries' intersection curves and the region on the grids (the
+bounding box of the inside nodes of the finest grid that holds it, each extreme
+bisected to the boundary). **Bounded**: no point of the region on the spheres of
+radius `10^4, 10^5, 10^6` (2000 Fibonacci points each). A bounded region is shown
+whole with a 10% margin, whatever its boundaries do beyond it; outside a bounded
+boundary 50% (`x^2 + y^2 + z^2 > 1` -> `{-2, 2}^3`); otherwise 25%, a cube, and
+the cones of the boundaries.
+
+### 20.3 ContourPlot3D of a function
+
+ContourPlot3D draws three level surfaces `f = c`, spaced over the range of `f` in
+the box. What the reader needs to see is where those surfaces are born, vanish and
+change shape -- the critical points of `f` -- and the features of `f` that bend
+them: zero, singular and jump sets, domain boundaries, periods. Each of the three
+coordinate **sections** through the origin (through 1 when the section degenerates:
+`x y z` along `z = 0` is 0) is a function of two variables whose window the 2-D
+estimator already gives (`Plot3D`EstimatePlotRange`: its critical points, zero,
+singular and jump curves, domain, periods, sections, grids); each axis takes the
+hull of its two sections' windows. The 3-D critical points (`Solve` on the gradient,
+NSolve on the box) and the bounding points of the zero surface then join: an axis
+that does not yet contain them grows to them with 10% of their spread. A periodic
+axis keeps two periods `{-P, P}`; an axis `f` does not mention takes the widest
+other's width. A list of functions gives the hull.
+
+### 20.4 ParametricPlot3D
+
+- **Space curves** are ParametricPlot's curve estimator (§14.4) read over three
+  components: `pp_curvature` is `|r' x r''| / |r'|^3` and `pp_scale` measures 3-D
+  distances (plane curves keep their exact 2-D arithmetic), the closing period is
+  read over all three components (the trefoil `{0, 2 Pi}`, Viviani's curve
+  `{1 + Cos[t], Sin[t], 2 Sin[t/2]}` `{0, 4 Pi}`), and a quasi-periodic one gets two
+  periods of its slowest component.
+- **Helix** (`pp_translation_period`): when the curve repeats only up to a
+  translation, `r(t + T) = r(t) + shift` with `shift != 0`, it is drawn for two such
+  turns, `{0, 2 T}`. `T` is the common period of the periodic components, checked
+  (with its divisors `T/k`, `k <= 24`) by the differences `r(t + T) - r(t)` being
+  one constant vector at nine scattered `t`: `{Cos[t], Sin[t], t/5}` and
+  `{Cos[t], Sin[t], t + Sin[3 t]/5}` -> `{0, 4 Pi}`, `{Cos[2 t], Sin[2 t], t}` ->
+  `{0, 2 Pi}`. Only for space curves: the plane cycloid would change from its
+  three arches (`{-10, 10}`, §14.7).
+- **Asymptotes** of a space curve: each coordinate projection's asymptote (§15.3,
+  `pr_curve_asymptote`), each end going as far as the furthest projection asks.
+- **Surfaces** are §15.6's region parametrisation over three components: the Plot3D
+  window of each component, unioned, then each point covered once. `pp_region_once`
+  gains two cases, both from the half-turn symmetry `(u + T/2, -v) ~ (u, v)`: a
+  *periodic* `v` needs only half its period (the sphere
+  `{Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]}` -> `{{0, 2 Pi}, {0, Pi}}`; before, both
+  periods covered it twice); a non-periodic `v` straddling 0 is radial (`v >= 0`,
+  as in §15.6) only when `v = 0` is a single point (a centre: the disk, the
+  paraboloid `{r Cos[t], r Sin[t], r^2}`), otherwise (the Moebius strip, whose
+  `v = 0` is its centre circle) `v` keeps both signs and `u` is halved
+  (`{(1 + v Cos[u/2]) Cos[u], ...}` -> `u` in `{0, 2 Pi}`). The torus has no such
+  symmetry: one period in each angle. The double cone `{r Cos[t], r Sin[t], r}` has
+  none either (`-r` is the other nappe) and keeps `r` in `{-10, 10}`.
+
+### 20.5 Routines
+
+| Routine | Built on |
+|---|---|
+| `ContourPlot3D`EstimatePlotRange`SingularPoints` | the `SING` points and `Solve[{h, h_x, h_y, h_z}]`, both checked by the gradient test |
+| `ContourPlot3D`EstimatePlotRange`SurfaceExtremes` | the `XEXT`/`YEXT`/`ZEXT` points, classified by the surface's local graph `x_k = c + q(others)`, `q = -(Hessian block)/(2 h_k)`: definite -> `Min`/`Max`, indefinite or singular -> dropped (the hyperboloid's waist) |
+| `ContourPlot3D`EstimatePlotRange`CriticalPoints` | the gradient's zeros (as in §20.3), classified by Sylvester's criterion on the Hessian: `Minima`, `Maxima`, `Saddles`, `Degenerate` |
+| `ContourPlot3D`EstimatePlotRange`AsymptoticCone` | `ps_cone`: `<\|"Bounded", "Cone", "Radius"\|>` |
+| `RegionPlot3D`EstimatePlotRange`Bounded` | the sphere test of §20.2 |
+| `ParametricPlot3D`EstimatePlotRange`TranslationPeriod` | `pp_translation_period`: `<\|"Period" -> T, "Shift" -> {dx, dy, dz}\|>` or `None` |
+| `ParametricPlot3D`EstimatePlotRange`CoveringPeriods` | the periodic parameters' extents after `pp_region_once` (`{2 Pi, Pi}` for the sphere) |
+
+Not duplicated: the closing period, cusps and self-intersections of a space curve
+are ParametricPlot's routines, which read a List of components
+(`ParametricPlot`EstimatePlotRange`ClosingPeriod[{Cos[t], Sin[t], Sin[2 t]}]` is
+`2 Pi`); a function's sections are Plot3D's.
+
+### 20.6 Reference cases (rendered and judged by eye)
+
+No OpenGL context was available to `Export` in the session (`Export::nogl`; the GL
+probe crashes), so every case was rendered from the plotter's own `Graphics3D`: its
+polygons and lines written out and drawn by gnuplot (`pm3d depthorder`, lit), in the
+estimated box. Times are single estimates with four builds running on the machine.
+
+| Case | Window | ms | Verdict |
+|---|---|---|---|
+| `ContourPlot3D[x^2 + y^2 + z^2 == 1]` | `{-1.2, 1.2}^3` | 7 | whole sphere, small margin |
+| `ContourPlot3D[x^2/4 + y^2 + z^2/9 == 1]` | `{{-2.4, 2.4}, {-1.2, 1.2}, {-4, 4}}` | 7 | axes independent |
+| `ContourPlot3D[(Sqrt[x^2 + y^2] - 2)^2 + z^2 == 1]` | `{{-4, 4}, {-4, 4}, {-1.2, 1.2}}` | 197 | torus whole, hole visible |
+| `ContourPlot3D[x^2 + y^2 - z^2 == 1]` | `{-2.8, 2.8}^3` | 37 | waist and flare toward the cone |
+| `ContourPlot3D[z^2 - x^2 - y^2 == 1]` | `{-2.8, 2.8}^3` | 33 | both sheets, their vertices and flare |
+| `ContourPlot3D[x y z == 1]` | `{-4, 4}^3` | 38 | four sheets, each seen hugging its planes (2-D `x y == 1`: `{-4, 4}^2`) |
+| `ContourPlot3D[z == x^2 + y^2]` | `{{-2.4, 2.4}, {-2.4, 2.4}, {-0.4, 4}}` | 14 | bowl filling the box |
+| `ContourPlot3D[z == x y]` | `{-8, 8}^3` | 11 | saddle and its hyperbolic cuts; roomy (eight radii at curvature 1) |
+| `ContourPlot3D[x + y + z == 1]` | `{-0.3, 1.3}^3` | 7 | the triangle through the three axis crossings |
+| `ContourPlot3D[x^2 + y^2 == z^2]` | `{-2, 2}^3` | 14 | double cone, vertex at the centre |
+| `ContourPlot3D[x^2 + y^2 == 1, x, y, z]` | `{{-1.2, 1.2}, {-1.2, 1.2}, {-1.5, 1.5}}` | 8 | cylinder, a height of its own scale |
+| `ContourPlot3D[{x^2 + y^2 + z^2 == 4, z == x^2}]` | `{{-2.4, 2.4}, {-3, 3}, {-3, 3}}` | 23 | sphere whole, the parabolic cylinder through it |
+| `ContourPlot3D[x^4 + y^4 + z^4 - 2 (x^2 + y^2 + z^2)]` | `{-3.5, 3.5}^3` | 214 | level surfaces around the 27 critical points |
+| `ContourPlot3D[x Exp[-x^2 - y^2 - z^2]]` | `{{-2.6, 2.6}, {-1.5, 1.5}, {-1.5, 1.5}}` | 200 | the two lobes and the zero plane |
+| `ContourPlot3D[Sin[x] Sin[y] Sin[z]]` | `{-2 Pi, 2 Pi}^3` | 382 | two periods each way |
+| `ContourPlot3D[(x - 3)^2 + (y - 3)^2 + (z - 3)^2]` | `{-7, 13}^3` | 20 | nested spheres about the minimum (the 2-D paraboloid's `{-10, 10}` shifted) |
+| `RegionPlot3D[x^2 + y^2 + z^2 < 1]` | `{-1.2, 1.2}^3` | 7 | ball, small margin |
+| `RegionPlot3D[z > x^2 + y^2 && z < 4]` | `{{-2.4, 2.4}, {-2.4, 2.4}, {-0.4, 4.4}}` | 18 | whole bowl with its lid |
+| `RegionPlot3D[0 < x < 1 && 0 < y < 2 && 0 < z < 3]` | `{{-0.1, 1.1}, {-0.2, 2.2}, {-0.4, 3.4}}` | 60 | the box, each axis its own margin |
+| `RegionPlot3D[x^2 + y^2 + z^2 > 1]` | `{-2, 2}^3` | 8 | the ball's complement around it |
+| `RegionPlot3D[x y z > 1]` | `{-4, 4}^3` | 43 | four unbounded parts |
+| `RegionPlot3D[x^2 + y^2 < 1 && x^2 + z^2 < 1]` | `{-1.2, 1.2}^3` | 14 | Steinmetz solid whole |
+| `ParametricPlot3D[{Cos[t], Sin[t], t/5}]` | `{0, 4 Pi}` | 3 | two turns of the helix |
+| `ParametricPlot3D[{Sin[t] + 2 Sin[2 t], Cos[t] - 2 Cos[2 t], -Sin[3 t]}]` | `{0, 2 Pi}` | 8 | trefoil once |
+| `ParametricPlot3D[{1 + Cos[t], Sin[t], 2 Sin[t/2]}]` | `{0, 4 Pi}` | 7 | Viviani's curve closed |
+| `ParametricPlot3D[{Cos[t], Sin[t], Cos[Sqrt[2] t]}]` | `{0, 4 Pi}` | 7 | two loops of a curve that never closes |
+| `ParametricPlot3D[{t, t^2, t^3}]` | `{-1.1, 1.1}` | 11 | twisted cubic about its flat point |
+| `ParametricPlot3D[{t Cos[t], t Sin[t], t}]` | `{-6.5, 6.5}` | 52 | conical spiral, two turns each side |
+| `ParametricPlot3D[{Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]}]` | `{{0, 2 Pi}, {0, Pi}}` | 12 | sphere once (one set of meridians) |
+| `ParametricPlot3D[{(2 + Cos[v]) Cos[u], (2 + Cos[v]) Sin[u], Sin[v]}]` | `{{0, 2 Pi}, {0, 2 Pi}}` | 12 | torus once |
+| `ParametricPlot3D[{(1 + v Cos[u/2]) Cos[u], ..., v Sin[u/2]}]` | `{{0, 2 Pi}, {-12, 10}}` | 71 | covered once, but far too wide (open issue 1) |
+
+### 20.7 Open issues
+
+1. A surface parameter with no features of its own gets the 2-D estimator's window
+   of the components (`{-10, 10}` for a linear one): the Moebius strip's width
+   `v in {-12, 10}` folds through itself, and the graph `{u, v, u^2 - v^2}` has `z` up
+   to 100. The parametrisation's own scale (where `r_u x r_v` degenerates, or the
+   curvature of the image) would serve better.
+2. An asymptote that is offset from the origin (a plane off it, a cylinder's axis,
+   the planes `x == 1` ... of `1/x + 1/y + 1/z == 1`) is not followed; only cones
+   through the origin are (the 2-D scan of §14.3 follows offset lines).
+3. A space curve whose only features are one axis crossing and the vertex of its
+   distance gets a narrow window: `{Log[t], Sqrt[t], 1/t}` -> `{0.9, 1.26}`, since the
+   domain end and pole at 0 are undefined in the distance and dropped, as for the
+   plane `{Sqrt[t], 1/t}`, which its asymptote rescues.
+4. A tiny surface (`10^20 (x^2 + y^2 + z^2) == 1`) gets `{-2, 2}^3`: the shared
+   per-axis selection collapses coordinates below `1e-9`, as ContourPlot does for
+   the circle.
+5. The saddle `z == x y` at eight radii of curvature (`{-8, 8}^3`) is roomier than
+   the 2-D parabola's `{-4, 4}` at the same rule; a saddle has no "inside" to fill.
 
 ## 21. DiscretePlot, RevolutionPlot3D, SphericalPlot3D (v0.7710)
 

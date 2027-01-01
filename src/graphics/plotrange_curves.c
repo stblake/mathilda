@@ -33,7 +33,7 @@
  * the product's rounding (12 * 0.1 = 1.2000000000000002): such an end is
  * replaced by the short decimal it stands for, when one lies within a few
  * ulps (an exact period end, Pi, has no short decimal and is kept). */
-static double pc_tidy(double v) {
+double pc_tidy(double v) {
     char buf[40];
     snprintf(buf, sizeof buf, "%.15g", v);
     int digits = 0;
@@ -79,7 +79,6 @@ enum {
     PC_ASYM         /* where a branch has come close to its asymptote     */
 };
 
-#define PC_MAX_CURVES  8
 #define PC_MAX_ASYM    16
 #define PC_GRID_N      61      /* nodes per axis of a curve grid */
 #define PC_SOLVE_SECS  0.04
@@ -623,7 +622,7 @@ static bool pc_asym_point(PrScope* s, const PcCurve* c, const PcAsym* A, double 
 
 /* The equations of a ContourPlot body (evaluated): each lhs == rhs gives
  * lhs - rhs; with `all`, any other element is read as f == 0. */
-static void pc_collect_equations(PrScope* s, const Expr* g, bool all, Expr** hs, int* n) {
+void pc_collect_equations(PrScope* s, const Expr* g, bool all, Expr** hs, int* n) {
     if (head_name(g) == SYM_List) {
         for (size_t i = 0; i < g->data.function.arg_count; i++)
             pc_collect_equations(s, g->data.function.args[i], all, hs, n);
@@ -639,7 +638,7 @@ static void pc_collect_equations(PrScope* s, const Expr* g, bool all, Expr** hs,
     }
 }
 
-static bool pc_has_equation(const Expr* g) {
+bool pc_has_equation(const Expr* g) {
     if (head_name(g) == SYM_Equal) return true;
     if (head_name(g) != SYM_List) return false;
     for (size_t i = 0; i < g->data.function.arg_count; i++)
@@ -873,7 +872,7 @@ void plot_estimate_range_contour(Expr* body, Expr* xv, Expr* yv, double r[4]) {
 
 /* The boundaries of a region: every comparison a < b, a == b, ... in it
  * (And / Or / Not / Xor / Implies recurse, chains split) gives a - b. */
-static void pc_collect_boundaries(PrScope* s, const Expr* c, Expr** hs, int* n) {
+void pc_collect_boundaries(PrScope* s, const Expr* c, Expr** hs, int* n) {
     if (!c || c->type != EXPR_FUNCTION || *n >= PC_MAX_CURVES) return;
     const char* hn = head_name(c);
     size_t argc = c->data.function.arg_count;
@@ -901,7 +900,7 @@ static void pc_collect_boundaries(PrScope* s, const Expr* c, Expr** hs, int* n) 
 
 /* The region's indicator: 1 inside, 0 outside (If keeps the Boolean
  * semantics, compiled or interpreted, as RegionPlot samples it). */
-static Expr* pc_indicator(const Expr* g) {
+Expr* pc_indicator(const Expr* g) {
     Expr* p = head_name(g) == SYM_List ? expr_copy((Expr*)g) : NULL;
     Expr* cond;
     if (p) {
@@ -1158,6 +1157,23 @@ static bool pp_point(PrScope* s, const PpCurve* c, double t, double p[2]) {
     return true;
 }
 
+/* The same with up to three components (a space curve; missing ones 0). */
+static bool pp_point3(PrScope* s, const PpCurve* c, double t, double p[3]) {
+    p[1] = p[2] = 0;
+    for (int i = 0; i < c->n && i < 3; i++)
+        if (!prfn_at(s, &c->f[i], t, &p[i])) return false;
+    return true;
+}
+
+static double pp_norm3(const double v[3]) {
+    return sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
+static double pp_dist3(const double a[3], const double b[3]) {
+    double d[3] = { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+    return pp_norm3(d);
+}
+
 /* Does every component repeat after T (sign -1: negated -- the polar
  * r(theta + T) == -r(theta)), at nine scattered t? */
 static bool pp_closes(PrScope* s, const PrFn* fs, int nc, double T, double sign) {
@@ -1195,14 +1211,25 @@ static double pp_closing_period(PrScope* s, Expr* g, PpCurve* c, bool* quasi) {
 /* The curvature of the curve at t (central differences); *singular when its
  * velocity vanishes there (a cusp of {t^2, t^3}). */
 static double pp_curvature(PrScope* s, const PpCurve* c, double t, bool* singular) {
-    double h = 1e-4 * fmax(1.0, fabs(t)), a[2], b[2], m[2];
+    double h = 1e-4 * fmax(1.0, fabs(t)), a[3], b[3], m[3], v1[3], v2[3];
     *singular = false;
-    if (!pp_point(s, c, t - h, a) || !pp_point(s, c, t + h, b) || !pp_point(s, c, t, m)) return 0;
-    double x1 = (b[0] - a[0]) / (2 * h), y1 = (b[1] - a[1]) / (2 * h);
-    double x2 = (b[0] - 2 * m[0] + a[0]) / (h * h), y2 = (b[1] - 2 * m[1] + a[1]) / (h * h);
-    double sp = hypot(x1, y1);
-    if (sp <= 1e-6 * (1 + hypot(m[0], m[1]))) { *singular = true; return 0; }
-    return fabs(x1 * y2 - y1 * x2) / (sp * sp * sp);
+    if (!pp_point3(s, c, t - h, a) || !pp_point3(s, c, t + h, b) || !pp_point3(s, c, t, m)) return 0;
+    for (int i = 0; i < 3; i++) {
+        v1[i] = (b[i] - a[i]) / (2 * h);
+        v2[i] = (b[i] - 2 * m[i] + a[i]) / (h * h);
+    }
+    if (c->n < 3) {
+        /* a plane curve: exactly as before the space curves came */
+        double sp = hypot(v1[0], v1[1]);
+        if (sp <= 1e-6 * (1 + hypot(m[0], m[1]))) { *singular = true; return 0; }
+        return fabs(v1[0] * v2[1] - v1[1] * v2[0]) / (sp * sp * sp);
+    }
+    double sp = pp_norm3(v1);
+    if (sp <= 1e-6 * (1 + pp_norm3(m))) { *singular = true; return 0; }
+    /* |r' x r''| / |r'|^3: in the plane (third components 0) |x' y'' - y' x''| */
+    double cr[3] = { v1[1] * v2[2] - v1[2] * v2[1], v1[2] * v2[0] - v1[0] * v2[2],
+                     v1[0] * v2[1] - v1[1] * v2[0] };
+    return pp_norm3(cr) / (sp * sp * sp);
 }
 
 /* The half-width of a window about a lone feature c0 (or the origin): the
@@ -1210,18 +1237,18 @@ static double pp_curvature(PrScope* s, const PpCurve* c, double t, bool* singula
  * c0 ({Sinh[t], Cosh[t]}: radius 1 at its vertex, t in +-2.1), or by 2 at a
  * cusp or on a straight line ({t^2, t^3}: +-1.2). */
 static double pp_scale(PrScope* s, const PpCurve* c, double c0) {
-    double p0[2];
-    if (!pp_point(s, c, c0, p0)) return PR_DEFAULT_HALF;
+    double p0[3];
+    if (!pp_point3(s, c, c0, p0)) return PR_DEFAULT_HALF;
     bool sing;
     double k = pp_curvature(s, c, c0, &sing);
     double L = (!sing && k > 1e-6) ? fmin(4 / k, 50.0) : 2.0;
     for (double a = 0.02; a <= PR_DEFAULT_HALF; a *= 1.1) {
-        double q[2];
+        double q[3];
         bool any = false, reached = true;
         for (int sd = -1; sd <= 1; sd += 2) {
-            if (!pp_point(s, c, c0 + sd * a, q)) continue;
+            if (!pp_point3(s, c, c0 + sd * a, q)) continue;
             any = true;
-            if (hypot(q[0] - p0[0], q[1] - p0[1]) < L) reached = false;
+            if ((c->n < 3 ? hypot(q[0] - p0[0], q[1] - p0[1]) : pp_dist3(q, p0)) < L) reached = false;
         }
         if (any && reached) return a;
     }
@@ -1259,15 +1286,23 @@ static void pp_features(PrScope* s, PpCurve* c, DVec* feat, bool* unb, double* w
  * x y == 1 (pr_curve_asymptote: each component's AsymptoticBehavior). */
 static void pp_asym_widen(PrScope* s, PpCurve* c, double* lo, double* hi) {
     if (c->n < 2) return;
+    /* a space curve approaching a line: its projection on each coordinate
+     * plane approaches the line's projection (a line, or a point when the
+     * line is normal to the plane); each end goes as far as the furthest of
+     * the three projections asks (§20) */
+    static const int pairs[3][2] = { { 0, 1 }, { 0, 2 }, { 1, 2 } };
+    int np = c->n >= 3 ? 3 : 1;
     double w[2] = { *lo, *hi }, W = *hi - *lo;
-    for (int side = -1; side <= 1; side += 2) {
-        double line[3], l2 = *lo, h2 = *hi;
-        if (!pr_curve_asymptote(s, c->c[0], c->c[1], side, line)) continue;
-        pr_extend_curve_to_line(s, &c->f[0], &c->f[1], side, line, 4 * W, &l2, &h2);
-        if (pr_debug()) fprintf(stderr, "[plotrange] curve asymptote %g x + %g y == %g toward %d: {%g, %g}\n",
-                                line[0], line[1], line[2], side, l2, h2);
-        if (side < 0) w[0] = l2; else w[1] = h2;
-    }
+    for (int side = -1; side <= 1; side += 2)
+        for (int k = 0; k < np; k++) {
+            int i = pairs[k][0], j = pairs[k][1];
+            double line[3], l2 = *lo, h2 = *hi;
+            if (!pr_curve_asymptote(s, c->c[i], c->c[j], side, line)) continue;
+            pr_extend_curve_to_line(s, &c->f[i], &c->f[j], side, line, 4 * W, &l2, &h2);
+            if (pr_debug()) fprintf(stderr, "[plotrange] curve asymptote %g x%d + %g x%d == %g toward %d: {%g, %g}\n",
+                                    line[0], i, line[1], j, line[2], side, l2, h2);
+            if (side < 0) w[0] = fmin(w[0], l2); else w[1] = fmax(w[1], h2);
+        }
     *lo = w[0];
     *hi = w[1];
 }
@@ -1285,6 +1320,17 @@ static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
         *lo = 0;
         *hi = quasi ? 2 * T : T;
         if (pr_finalize_1d(s, &c.fd, lo, hi, true)) { pp_close(&c); return; }
+    }
+    if (c.n >= 3) {
+        /* a space curve that repeats up to a translation (a helix): two of
+         * its turns (docs/design/plot_range_estimation.md §20) */
+        double shift[3];
+        double Tt = pp_translation_period(s, g, shift);
+        if (Tt > 0) {
+            *lo = 0;
+            *hi = 2 * Tt;
+            if (pr_finalize_1d(s, &c.fd, lo, hi, true)) { pp_close(&c); return; }
+        }
     }
     DVec feat = DV_INIT;
     bool unb;
@@ -1306,6 +1352,7 @@ static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
         double a = pp_scale(s, &c, c0);
         *lo = c0 - a;
         *hi = c0 + a;
+        if (pr_debug()) fprintf(stderr, "[plotrange] parametric: lone feature %g, scale %g\n", c0, a);
     } else if (hull.bounded) {
         /* the scale beyond the features, read off the distance from the origin */
         pr_widen_1d(s, &c.fd, &hull, lo, hi);
@@ -1326,7 +1373,7 @@ static void pp_window(PrScope* s, Expr* g, double* lo, double* hi) {
 }
 
 /* Is g a single curve {x, y} (a List of non-Lists)? */
-static bool pp_is_curve(const Expr* g) {
+bool pp_is_curve(const Expr* g) {
     if (head_name(g) != SYM_List || g->data.function.arg_count < 2) return false;
     for (size_t i = 0; i < g->data.function.arg_count; i++)
         if (head_name(g->data.function.args[i]) == SYM_List) return false;
@@ -1389,6 +1436,30 @@ static bool pp_region_repeats(PrScope* s, const Expr* g, int a, double T, bool f
     return n >= 4;
 }
 
+/* Is the image of the other parameter's 0 a single point: the components
+ * at (vars[a] = t, other = 0) the same for every t over the period T (nine
+ * scattered t, at least four defined)? */
+static bool pp_region_collapses(PrScope* s, const Expr* g, int a, double T) {
+    double first[PP_MAX_COMP];
+    size_t nc = g->data.function.arg_count < PP_MAX_COMP ? g->data.function.arg_count : PP_MAX_COMP;
+    int n = 0;
+    for (int i = 0; i < 9; i++) {
+        double t = T * (0.071 + 0.103 * i), p[PP_MAX_COMP];
+        bool ok = true;
+        for (size_t k = 0; k < nc && ok; k++) {
+            p[k] = pr_value_at(s, g->data.function.args[k], (size_t)a, t, 0.0);
+            if (!isfinite(p[k])) ok = false;
+        }
+        if (!ok) continue;
+        if (n == 0) memcpy(first, p, sizeof(double) * nc);
+        else
+            for (size_t k = 0; k < nc; k++)
+                if (fabs(p[k] - first[k]) > 1e-9 * (1 + fabs(p[k]) + fabs(first[k]))) return false;
+        n++;
+    }
+    return n >= 4;
+}
+
 /* A region parametrisation should cover each point once.  For each
  * parameter in which every component is periodic (with the other one fixed):
  * the closing period T -- the least divisor P/k, k <= 24, of the common
@@ -1409,19 +1480,36 @@ static void pp_region_once(PrScope* s, const Expr* g, double r[4]) {
         for (int k = 24; k >= 2; k--)
             if (pp_region_repeats(s, g, a, P / k, false)) { T[a] = P / k; break; }
     }
+    /* the point at (u + T/2, -v) is the point at (u, v): v and -v trace the
+     * same points.  A non-periodic v straddling 0 whose v = 0 is a single
+     * point (a centre: the disk) is radial, restricted to v >= 0; one whose
+     * v = 0 is a curve (the Moebius strip's centre circle) keeps its sign and
+     * u needs only half its period; a periodic v needs only half its period,
+     * {0, T_v/2} (the sphere {Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]}: u in
+     * {0, 2 Pi}, v in {0, Pi}; §20).  At most one variable is halved. */
+    bool radial[2] = { false, false }, half[2] = { false, false };
     for (int a = 0; a < 2; a++) {
         if (!(T[a] > 0)) continue;
         int b = 1 - a;
-        bool radial = !(T[b] > 0) && r[2 * b] < 0 && r[2 * b + 1] > 0
-                      && pp_region_repeats(s, g, a, 0.5 * T[a], true);
-        if (pr_debug())
-            fprintf(stderr, "[plotrange] region: closing period %g in variable %d%s\n", T[a], a,
-                    radial ? ", the other radial" : "");
-        r[2 * a] = 0;
-        r[2 * a + 1] = T[a];
-        if (radial) {
-            r[2 * b + 1] = fmax(-r[2 * b], r[2 * b + 1]);
-            r[2 * b] = 0;
+        bool flip = pp_region_repeats(s, g, a, 0.5 * T[a], true);
+        if (!flip) continue;
+        if (T[b] > 0) {
+            half[b] = !half[a];
+        } else if (r[2 * b] < 0 && r[2 * b + 1] > 0) {
+            if (pp_region_collapses(s, g, a, T[a])) radial[b] = true;
+            else half[a] = !half[b];
+        }
+    }
+    for (int a = 0; a < 2; a++) {
+        if (pr_debug() && T[a] > 0)
+            fprintf(stderr, "[plotrange] region: closing period %g in variable %d%s%s\n", T[a], a,
+                    radial[1 - a] ? ", the other radial" : "", half[1 - a] ? ", the other halved" : "");
+        if (T[a] > 0) {
+            r[2 * a] = 0;
+            r[2 * a + 1] = half[a] ? 0.5 * T[a] : T[a];
+        } else if (radial[a]) {
+            r[2 * a + 1] = fmax(-r[2 * a], r[2 * a + 1]);
+            r[2 * a] = 0;
         }
     }
 }
