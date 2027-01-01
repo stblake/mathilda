@@ -26,6 +26,8 @@
 
 #include "numeric_complex.h"   /* numeric_mpfr_make_complex */
 #include "numeric.h"           /* numeric_min_inexact_bits  */
+#include "core.h"              /* tc_deadline_passed, tc_note_deadline */
+#include "funcprog.h"          /* abort_protect_push / pop */
 #include <gmp.h>
 #include <mpfr.h>
 #include <flint/fmpz.h>
@@ -3046,6 +3048,9 @@ static void nb_hankel(acb_t res, int kind, const acb_t nu, const acb_t z, slong 
 }
 
 static void nb_hankel_sph(acb_t res, const acb_t n, const acb_t z, const acb_t W, slong prec) {
+    /* past a TimeConstrained deadline: an exact zero ends the precision
+     * ladder at once; nb_hankel_run discards it */
+    if (tc_deadline_passed()) { acb_zero(res); return; }
     slong code = arf_get_si(arb_midref(acb_realref(W)), ARF_RND_NEAR);
     if (code <= 1) { nb_hankel(res, (int)code + 1, n, z, prec); return; }
     /* integer order on the negative real axis: the parity relations */
@@ -3077,12 +3082,26 @@ static void nb_hankel_sph(acb_t res, const acb_t n, const acb_t z, const acb_t W
     acb_clear(nu); acb_clear(c); acb_clear(p);
 }
 
+/* The ladder, abort-protected. Nothing in it evaluates user code, so a
+ * TimeConstrained timeout is taken cooperatively: the backstop's forced unwind
+ * out of a long arb call skipped every acb_clear (~5 MB leaked per timeout of
+ * N[HankelH1[1/3, 10^6 + I], 20000]). The overrun is bounded by one arb
+ * Bessel evaluation; past the deadline the result is dropped and the deadline
+ * recorded, so the evaluator raises the Abort[] at its next poll. */
+static slong nb_hankel_run(acb_t R, nb_load3 load, const void* ctx, slong outb) {
+    abort_protect_push();
+    slong bits = nb_ladder3(R, nb_hankel_sph, load, ctx, outb);
+    abort_protect_pop();
+    if (tc_deadline_passed()) { tc_note_deadline(); return -1; }
+    return bits;
+}
+
 Expr* flint_num_hankel_sph(int code, const Expr* n, const Expr* z) {
     Expr* W = expr_new_integer(code);
     const Expr* args[2] = { n, z };
     nb_ex3 ctx = { n, z, W };
     acb_t R; acb_init(R);
-    slong bits = nb_ladder3(R, nb_hankel_sph, nb_load3_expr, &ctx, pick_out_bits(args, 2));
+    slong bits = nb_hankel_run(R, nb_load3_expr, &ctx, pick_out_bits(args, 2));
     Expr* out = bits > 0 ? acb_to_expr(R, bits) : NULL;
     acb_clear(R);
     expr_free(W);
@@ -3095,7 +3114,7 @@ bool flint_hankel_sph_d(int code, double nr, double ni, double zr, double zi,
     for (int i = 0; i < 4; i++) if (!isfinite(ctx.v[i])) return false;
     acb_t R; acb_init(R);
     bool ok = false;
-    if (nb_ladder3(R, nb_hankel_sph, nb_load3_d, &ctx, 53) > 0) {
+    if (nb_hankel_run(R, nb_load3_d, &ctx, 53) > 0) {
         *rr = arf_get_d(arb_midref(acb_realref(R)), ARF_RND_NEAR);
         *ri = arf_get_d(arb_midref(acb_imagref(R)), ARF_RND_NEAR);
         ok = isfinite(*rr) && isfinite(*ri);

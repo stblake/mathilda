@@ -4292,14 +4292,27 @@ Principal branches, cut along the negative real axis.
 - **Numerics.** Machine kernel `sf_machine_hankel_sph` (scalar, packed /
   `NDArray`, `Compile[]`) over the shared machine Bessel kernels: where `J + I Y`
   would cancel (H1 in the upper half plane, H2 in the lower) the Hankel function
-  is `(2/Pi) e^(-+ I Pi (nu+1)/2) K_nu(-+ I z)` (DLMF 10.27.8), elsewhere `J +- I Y`
-  (on the real axis just the real and imaginary parts). Spherical functions of
+  is `(2/Pi) e^(-+ I Pi (nu+1)/2) K_nu(-+ I z)` (DLMF 10.27.8), elsewhere `J +- I Y`.
+  On the positive real axis J and Y come from ONE call (`sf_bessel_jy_r`, one
+  shared recurrence), so `HankelH1[nu, x] === BesselJ[nu, x] + I BesselY[nu, x]`
+  and `HankelH2 === Conjugate[HankelH1]` bit for bit. Spherical functions of
   integer order `n <= 200` and real `z > 0` use the upward recurrence from
-  `j_0, j_1, y_0, y_1` (always for `y`; for `j` where `z > n`). Complex orders and
-  declined points: arb at 53 bits in the kernel. Arbitrary precision: arb, with
-  the same `K` route. Accuracy against mpmath (2400 points): real `z` median
-  0.2-1.5 ulp, max 101 ulp (near a zero of `j`); complex `z` median 1.7-2.5 ulp,
-  p99 51 ulp, max 1483 ulp (the shared complex Bessel kernel, rare).
+  `j_0, j_1, y_0, y_1` (always for `y`; for `j` where `z > n`), each coefficient
+  `(2k+1)/z` a fresh division. The prefactor's principal `Sqrt[2 z]` takes its
+  small part as `Im(2z)/(2t)` (no cancellation next to the cut). Complex orders
+  and declined points: arb at 53 bits in the kernel. Arbitrary precision: arb,
+  with the same `K` route, abort-protected: a `TimeConstrained` timeout is taken
+  cooperatively after the current arb call (no leak; the overrun is one call).
+  Accuracy against mpmath at 60 digits (2027-01, 4800 machine points over 12
+  orders, |z| from 1e-6 to 1e3, 10 arguments, the cut): positive axis max 3.2
+  ulp (spherical 6.2), the cut max 3.7, complex median 1.7 and p99 ~18 ulp of
+  |H|, the larger errors at near-zeros of H1 just below the cut (third quadrant)
+  and of H2 just above it, where they are a few ulp of |J| + |Y|. Every MPFR
+  probe (1472, 30 and 100 digits, real/complex, cut, small and large z) carried
+  all the digits it claimed. Before 2027-01: up to ~9e5 ulp for spherical
+  Hankel just off the cut (`SphericalHankelH1[2.5, -5. + 1.*^-9 I]`), ~27 ulp
+  at small |z| and large order, ~14 on the positive axis at non-integer order,
+  and 9 us per element there (Y declined below x ~ 2), now 0.19 us.
 - **Derivatives.** `D[HankelH1[nu, z], z] = (HankelH1[nu - 1, z] - HankelH1[nu + 1,
   z])/2`; `D[SphericalBesselJ[n, z], z] = -SphericalBesselJ[n, z]/(2 z) +
   (SphericalBesselJ[n - 1, z] - SphericalBesselJ[n + 1, z])/2` (likewise for the

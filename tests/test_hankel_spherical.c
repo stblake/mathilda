@@ -129,8 +129,56 @@ static const char* R(double v, char* buf) {
     return buf;
 }
 
-/* 128 ulp: the shared machine Bessel kernels carry up to ~60 ulp near zeros */
-#define HS_TOL 2.9e-14
+/* 8 ulp of |value| (was 128 while the shared machine Bessel kernels carried
+ * up to ~60 ulp; the 2027-01 J/Y rebuild and the K-recurrence fix) */
+#define HS_TOL 1.8e-15
+
+/* The 2027-01 review's findings (values: mpmath at 60 digits on the same
+ * doubles, rounded). {code, n, Re z, Im z, Re value, Im value}; the comment is
+ * the error before -> after, in ulps of |value|.
+ *   - just off the cut, the spherical prefactor Sqrt[Pi]/Sqrt[2 z] took the
+ *     small real part of Sqrt[2 z] from sqrt((|2z| + 2 Re z)/2), which cancels:
+ *     ~2e3 ulp at z = -2 + 1e-12 I, ~9e5 at -5 + 1e-9 I;
+ *   - at small |z| and large order the K recurrence multiplied by a rounded
+ *     2/z: an n-ulp error at order n (~27 ulp at n = 18);
+ *   - on the positive axis H1/H2 inherit the real J/Y kernel (~14 ulp at
+ *     HankelH1[-1.5, 20.] before it was rebuilt). */
+static const double HS_REV[][6] = {
+    { 4, 0.3, -2.0, 1e-12, 0.27981442740786821, -0.42639180065361416 },      /* 2250 -> 1.5 */
+    { 5, 0.3, -2.0, -1e-12, 0.27981442740786821, 0.42639180065361416 },      /* 2250 -> 1.5 */
+    { 4, 2.5, -5.0, 1e-9, -0.081982616097237626, -0.20448758415703817 },     /* 9.0e5 -> 1.7 */
+    { 0, -17.6, -9.991351502732794e-7, 4.158066243329049e-8, 1.913516594860833e+124, -2.1294864727515244e+124 }, /* 26.9 -> 3.7 */
+    { 0, -17.6, 1.8369701987210297e-17, 0.3, 6.7313751699910954e+27, 9.2649430838843806e+27 },  /* 19.8 -> 2.7 */
+    { 0, 10.25, 0.28660094673768177, 0.08865606199840186, -3858386174907.9261, 56681547603464.455 }, /* 12.1 -> 1.8 */
+    { 1, -17.6, -0.29974054508198383, -0.012474198729987148, 7.6741511678035928e+27, 8.5422326141581938e+27 }, /* 13.9 -> 4.5 */
+    { 0, -1.5, 20.0, 0.0, -0.16652110909428296, 0.064662866592310355 },     /* 13.9 -> 0.4 */
+    { 1, -0.7, 12.0, 0.0, 0.22369662119640838, 0.055274645704708094 },      /* 11.8 -> 0.4 */
+};
+
+void test_hs_review_2027() {
+    char buf[400], b0[64], b1[64], b2[64];
+    for (size_t i = 0; i < sizeof(HS_REV) / sizeof(HS_REV[0]); i++) {
+        const double* c = HS_REV[i];
+        if (c[3] == 0.0)
+            snprintf(buf, sizeof buf, "%s[%s, %s]", NAMES[(int)c[0]], R(c[1], b0), R(c[2], b1));
+        else
+            snprintf(buf, sizeof buf, "%s[%s, Complex[%s, %s]]", NAMES[(int)c[0]],
+                     R(c[1], b0), R(c[2], b1), R(c[3], b2));
+        double re, im;
+        eval_num(buf, &re, &im);
+        double m = hypot(c[4], c[5]);
+        double e = hypot(re - c[4], im - c[5]) / ldexp(1.0, ilogb(m) - 52);
+        ASSERT_MSG(e <= 8.0, "%s: expected %.17g + %.17g I, got %.17g + %.17g I (%.1f ulp)",
+                   buf, c[4], c[5], re, im, e);
+    }
+    /* on the positive axis H1 = J + I Y and H2 = Conjugate[H1], bit for bit
+     * (one J/Y call, shared by both) */
+    assert_true("And @@ Flatten[Table[HankelH1[n, x] === BesselJ[n, x] + I BesselY[n, x] && "
+                "HankelH2[n, x] === Conjugate[HankelH1[n, x]] && "
+                "SphericalHankelH2[n, x] === Conjugate[SphericalHankelH1[n, x]], "
+                "{n, {0, 1, 11, 0.3, -0.7, 2.5, -17.6, 40.2}}, {x, {1.*^-6, 0.3, 1.5, 7.3, 18.5, 60., 1.*^5}}]]");
+    assert_true("With[{v = Developer`ToPackedArray[Range[0.05, 40., 0.05]]}, HankelH2[0.3, v] === Conjugate[HankelH1[0.3, v]]]");
+}
 
 void test_hs_exact() {
     assert_eval_eq("HankelH1[0, 0]", "ComplexInfinity", 0);
@@ -252,6 +300,7 @@ int main() {
     core_init();
     TEST(test_hs_exact);
     TEST(test_hs_machine);
+    TEST(test_hs_review_2027);
     TEST(test_hs_arbitrary);
     TEST(test_hs_identities);
     TEST(test_hs_derivative);

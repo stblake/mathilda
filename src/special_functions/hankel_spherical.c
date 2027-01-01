@@ -91,9 +91,15 @@ static bool hs_hankel(int kind, double nu, double zr, double zi, double* rr, dou
         else           { pr = c * kr - s * ki; pi = c * ki + s * kr; }        /* e^{i t} K */
         return hs_ok((2.0 / M_PI) * pr, (2.0 / M_PI) * pi, rr, ri);
     }
-    double jr, ji, yr, yi;
-    if (!sf_bessel_nd(SF_BESSEL_J, nu, 0.0, zr, zi, &jr, &ji)) return false;
-    if (!sf_bessel_nd(SF_BESSEL_Y, nu, 0.0, zr, zi, &yr, &yi)) return false;
+    double jr, ji = 0.0, yr, yi = 0.0;
+    if (zi == 0.0 && zr > 0.0) {
+        /* the positive axis: J and Y from ONE call (one shared recurrence);
+         * H2 is then exactly the conjugate of H1 */
+        if (!sf_bessel_jy_r(nu, zr, &jr, &yr)) return false;
+    } else {
+        if (!sf_bessel_nd(SF_BESSEL_J, nu, 0.0, zr, zi, &jr, &ji)) return false;
+        if (!sf_bessel_nd(SF_BESSEL_Y, nu, 0.0, zr, zi, &yr, &yi)) return false;
+    }
     double sg = (kind == 1) ? 1.0 : -1.0;
     return hs_ok(jr - sg * yi, ji + sg * yr, rr, ri);
 }
@@ -105,9 +111,15 @@ static void hs_pref(double zr, double zi, double* pr, double* pi) {
      * (SphericalBesselJ[2.5, -2.] = 0.114273 I there, not -0.114273 I) */
     double ar = 2.0 * zr, ai = 2.0 * zi;
     double m = hypot(ar, ai);
-    double sr = sqrt(0.5 * (m + ar));
-    double si = sqrt(0.5 * (m - ar));
-    if (ai < 0.0) si = -si;
+    /* the larger part from sqrt((m + |ar|)/2), the smaller as ai / (2 t): the
+     * textbook sqrt((m - |ar|)/2) cancels next to the real axis, and just off
+     * the cut (z = -2 + 1e-12 I) the prefactor -- so every spherical value --
+     * was ~500 ulp off */
+    double t = sqrt(0.5 * (m + fabs(ar)));
+    double sr, si;
+    if (t == 0.0) { sr = 0.0; si = 0.0; }
+    else if (ar >= 0.0) { sr = t; si = ai / (2.0 * t); }
+    else { sr = fabs(ai) / (2.0 * t); si = (ai < 0.0) ? -t : t; }
     double d = sr * sr + si * si;              /* Sqrt[Pi] / (sr + i si) */
     *pr = 1.77245385090551602729816748334 * sr / d;
     *pi = -1.77245385090551602729816748334 * si / d;
@@ -126,8 +138,11 @@ static bool hs_sph_int(int code, int n, double x, double* out) {
     if (code == 2) { f0 = s * ix; f1 = (s * ix - c) * ix; }
     else           { f0 = -c * ix; f1 = (-c * ix - s) * ix; }
     if (n == 0) { *out = f0; return isfinite(f0); }
+    /* (2k + 1)/x as a fresh division each step: the rounded 1/x is a fixed
+     * perturbation of x, which the dominant y_n (~x^-n-1) turned into an
+     * n-ulp error (16 ulp in SphericalBesselY[30, 5.]) */
     for (int k = 1; k < n; k++) {
-        double f2 = (2.0 * k + 1.0) * ix * f1 - f0;
+        double f2 = ((2.0 * k + 1.0) / x) * f1 - f0;
         f0 = f1; f1 = f2;
     }
     if (!isfinite(f1)) return false;
