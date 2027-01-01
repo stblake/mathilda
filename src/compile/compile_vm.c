@@ -42,6 +42,7 @@
 #include "../mth_machine_elem.h"   /* the one machine elementary function */
 #include "../interp.h"             /* interp_native_eval(_n) — IFN_R / V_IFN */
 #include "../core.h"               /* tc_deadline_passed — the back-edge poll */
+#include "../mtime.h"              /* mth_mono_seconds — the poll's stride */
 #include <math.h>
 #include <complex.h>
 #include <string.h>
@@ -1205,6 +1206,29 @@ static bool vm_par_run(const ParLoop* pl, Slot* R) {
 #endif
 }
 
+/* The back-edge poll's slow half (see vm_run): re-arm the countdown for a poll
+ * about every VM_POLL_TARGET_S of this run's own iterations, and ask whether a
+ * stop is pending.  The first poll of a run has no reference time and keeps
+ * the stride; later ones scale it by target / measured, at most doubling, in
+ * [1, VM_POLL_MAX_STRIDE].  State is the run's own (vm_run also runs on the
+ * parallel map's worker threads, where tc_deadline_passed only reads). */
+#define VM_POLL_FIRST      128u
+#define VM_POLL_MAX_STRIDE 1024u
+#define VM_POLL_TARGET_S   1e-3
+static bool vm_backedge_poll(unsigned* left, unsigned* stride, double* last) {
+    double now = mth_mono_seconds();
+    if (*last > 0.0) {
+        double dt = now - *last;
+        double st = dt > 0.0 ? (double)*stride * (VM_POLL_TARGET_S / dt) : 2.0 * (double)*stride;
+        if (st > 2.0 * (double)*stride) st = 2.0 * (double)*stride;
+        if (st > (double)VM_POLL_MAX_STRIDE) st = (double)VM_POLL_MAX_STRIDE;
+        *stride = st < 1.0 ? 1u : (unsigned)st;
+    }
+    *last = now;
+    *left = *stride;
+    return tc_deadline_passed();
+}
+
 static void vm_run(const Instr* code, size_t n, Slot* R, bool* failed) {
     /* Equal / Less / ... on reals ignore the last Internal`$EqualTolerance
      * digits, as the interpreter does (equal_tol.h); read once per run, at
@@ -1223,18 +1247,30 @@ static void vm_run(const Instr* code, size_t n, Slot* R, bool* failed) {
      * and all three are pinned inside the strip loop because they read the loop
      * index, so this cannot be stranded by a hoist. */
     int vlen = VBLOCK;
-    /* Back-edge poll.  Every 1024th taken backward branch (LOOP, a backward
-     * JMP) asks tc_deadline_passed() whether a Ctrl-C, a TimeConstrained
-     * deadline or a MemoryConstrained trip is pending; if so the run fails and
-     * the caller's interpreter fallback starts, whose first evaluation step
-     * turns the request into the ordinary Abort[] / timeout.  Before v0.7633 a
-     * compiled loop never polled: Ctrl-C could only end it by killing the
-     * session (the second Ctrl-C), and on Windows, where TimeConstrained is
-     * cooperative, not even a deadline stopped it (review P1.8c).  Cost: one
-     * increment and a well-predicted branch per back edge. */
-    unsigned backedges = 0;
+    /* Back-edge poll.  A taken backward branch (LOOP, a backward JMP) counts
+     * down; at zero vm_backedge_poll asks tc_deadline_passed() whether a
+     * Ctrl-C, a TimeConstrained deadline or a MemoryConstrained trip is
+     * pending; if so the run fails and the caller's interpreter fallback
+     * starts, whose first evaluation step turns the request into the ordinary
+     * Abort[] / timeout.  Before v0.7633 a compiled loop never polled: Ctrl-C
+     * could only end it by killing the session (the second Ctrl-C), and on
+     * Windows, where TimeConstrained is cooperative, not even a deadline
+     * stopped it (review P1.8c).
+     *
+     * The stride adapts to the loop: the first poll after VM_POLL_FIRST back
+     * edges, then about every millisecond, at most every 1024.  A fixed 1024
+     * left a loop whose iteration costs ~0.1 ms (a special function per
+     * step) unpolled for 100 ms, past TimeConstrained's 50 ms grace, and the
+     * backstop then unwound the run with its frame and array registers.  The
+     * VM is NOT abort-protected as a whole: it calls the evaluator
+     * (mgd_special_invoke), and one long operation would then stall the
+     * timeout; the machine special-function kernels it calls protect
+     * themselves (bessel.c, nb_ladder3).  Cost: one decrement and a
+     * well-predicted branch per back edge, a clock read per stride. */
+    unsigned bk_left = VM_POLL_FIRST, bk_stride = VM_POLL_FIRST;
+    double bk_last = 0.0;
     #define VM_BACKEDGE_POLL() \
-        do { if ((++backedges & 1023u) == 0 && tc_deadline_passed()) goto vm_fail; } while (0)
+        do { if (--bk_left == 0u && vm_backedge_poll(&bk_left, &bk_stride, &bk_last)) goto vm_fail; } while (0)
     /* Operands are addressed lazily: an opcode pays only for the registers it
      * actually reads.  Computing all three up front in NEXT() cost three
      * shift-and-adds per instruction where the hottest ops (ADD_R, MUL_R) use

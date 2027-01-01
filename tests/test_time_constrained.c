@@ -460,6 +460,16 @@ void test_tc_nintegrate_leak_free(void) {
                              "MaxRecursion -> 100, MinRecursion -> 12]");
 }
 
+void test_tc_compiled_loop_leak_free(void) {
+    /* iterations of ~2 ms: the VM's back-edge poll adapts its stride */
+    run_setup("tcLeakCf = Compile[{{n, _Integer}}, Module[{s = 0.}, "
+              "Do[s += BesselJ[1500.3, 1501.5 + 0.001 i], {i, n}]; s]];");
+    assert_timeout_leak_free("tcLeakCf[10^6]");
+    run_setup("tcLeakCg = Compile[{{n, _Integer}}, Table[BesselJ[0.3 + 0.1 k, 1.5 + k], {k, n}]];");
+    assert_timeout_leak_free("tcLeakCg[10^6]");
+    run_setup("Clear[tcLeakCf, tcLeakCg]");
+}
+
 static void assert_timeout_prompt(const char* in) {
     double t0 = mth_mono_seconds();
     char* r = eval_string(in);
@@ -474,6 +484,13 @@ void test_tc_timeout_is_prompt(void) {
      * of CPU later, and the protected kernels do not hold a timeout up.  Loose
      * bound (load). */
     assert_timeout_prompt("TimeConstrained[Table[BesselJ[0.3, 0.001 k] + Sin[0.01 k], {k, 10^7}], 0.2]");
+    /* a compiled loop of ~2 ms iterations: a fixed back-edge stride of 1024
+     * polled first after ~2 s, and the protected Bessel kernel can no longer
+     * be unwound instead */
+    run_setup("tcPromptCf = Compile[{{n, _Integer}}, Module[{s = 0.}, "
+              "Do[s += BesselJ[1500.3, 1501.5 + 0.001 i], {i, n}]; s]];");
+    assert_timeout_prompt("TimeConstrained[tcPromptCf[10^6], 0.2]");
+    run_setup("Clear[tcPromptCf]");
 }
 
 void test_memory_constrained_and_abort_leak_free(void) {
@@ -628,6 +645,7 @@ int main(void) {
     TEST(test_tc_map_packed_leak_free);
     TEST(test_tc_sum_product_leak_free);
     TEST(test_tc_nintegrate_leak_free);
+    TEST(test_tc_compiled_loop_leak_free);
     TEST(test_tc_timeout_is_prompt);
     TEST(test_memory_constrained_and_abort_leak_free);
     TEST(test_cpu_clock_monotone_and_counts_work);
