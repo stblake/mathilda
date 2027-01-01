@@ -440,7 +440,9 @@ Expr* flint_num_zeta_deriv(long n, const Expr* s) {
     acb_ptr J = _acb_vec_init(n + 1);
     Expr* out = NULL;
     slong wp = outb + NB_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!expr_to_acb(s, S, wp)) break;
         acb_dirichlet_zeta_jet(J, S, 0, n + 1, wp);
         acb_set(R, J + n);
@@ -455,6 +457,7 @@ Expr* flint_num_zeta_deriv(long n, const Expr* s) {
     }
     _acb_vec_clear(J, n + 1);
     acb_clear(S); acb_clear(R);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 
@@ -1504,7 +1507,9 @@ Expr* flint_num_stieltjes(const Expr* n, const Expr* a) {
     acb_t A, R; acb_init(A); acb_init(R);
     Expr* out = NULL;
     slong wp = outb + NB_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (a && !expr_to_acb(a, A, wp)) break;
         if (!a) acb_one(A);
         acb_dirichlet_stieltjes(R, N, A, wp);
@@ -1515,6 +1520,7 @@ Expr* flint_num_stieltjes(const Expr* n, const Expr* a) {
     }
     acb_clear(A); acb_clear(R);
     fmpz_clear(N);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 
@@ -1581,7 +1587,9 @@ Expr* flint_num_dirichlet_l(const Expr* s, uint64_t q, uint64_t den,
     acb_t S, R; acb_init(S); acb_init(R);
     Expr* out = NULL;
     slong wp = outb + NB_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!expr_to_acb(s, S, wp)) break;
         acb_dirichlet_l(R, S, G, x, wp);
         if (neul) nb_dirichlet_euler(R, S, neul, eul_p, eul_num, den, wp);
@@ -1592,6 +1600,7 @@ Expr* flint_num_dirichlet_l(const Expr* s, uint64_t q, uint64_t den,
     }
     acb_clear(S); acb_clear(R);
     dirichlet_char_clear(x); dirichlet_group_clear(G);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 
@@ -2163,7 +2172,9 @@ static Expr* nb_ell_eval(int kind, const Expr* const* args, int nargs, NbEllSide
     acb_init(R);
     Expr* out = NULL;
     slong wp = outb + NB_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         int ok = 1;
         for (int i = 0; i < nargs && ok; i++) ok = expr_to_acb(args[i], A[i], wp);
         if (!ok) break;                            /* non-numeric: decline */
@@ -2176,6 +2187,7 @@ static Expr* nb_ell_eval(int kind, const Expr* const* args, int nargs, NbEllSide
     }
     for (int i = 0; i < 3; i++) acb_clear(A[i]);
     acb_clear(R);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 
@@ -3112,7 +3124,9 @@ Expr* flint_num_wp_halfperiods(const Expr* g2, const Expr* g3) {
     acb_t A, B, w1, w3;
     acb_init(A); acb_init(B); acb_init(w1); acb_init(w3);
     Expr* out = NULL;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; attempt <= NB_MAX_DOUBLINGS; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!expr_to_acb(g2, A, wp) || !expr_to_acb(g3, B, wp)) break;
         if (nb_wp_lattice(w1, w3, A, B, wp) &&
             (acb_is_zero(w1) || acb_rel_accuracy_bits(w1) >= outb) &&
@@ -3130,6 +3144,7 @@ Expr* flint_num_wp_halfperiods(const Expr* g2, const Expr* g3) {
         wp *= 2;
     }
     acb_clear(A); acb_clear(B); acb_clear(w1); acb_clear(w3);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 
@@ -3142,7 +3157,9 @@ Expr* flint_num_wp_invariants(const Expr* e1, const Expr* e3) {
     acb_init(w1); acb_init(w3); acb_init(tau); acb_init(G2); acb_init(G3);
     acb_init(t); acb_init(s);
     Expr* out = NULL;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; attempt <= NB_MAX_DOUBLINGS; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!expr_to_acb(e1, w1, wp) || !expr_to_acb(e3, w3, wp)) break;
         acb_div(tau, w3, w1, wp);
         if (arb_contains_zero(acb_imagref(tau))) break;
@@ -3191,6 +3208,7 @@ Expr* flint_num_wp_invariants(const Expr* e1, const Expr* e3) {
     }
     acb_clear(w1); acb_clear(w3); acb_clear(tau); acb_clear(G2); acb_clear(G3);
     acb_clear(t); acb_clear(s);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 
@@ -4835,7 +4853,9 @@ static int nb_perturbed_ladder(nb_perturbed_fn eval, const void* ctx, slong outb
     int ok = 0, logc = 0, blowups = 0;
     slong wp = outb + NB_GUARD;
     slong E = outb + MG_EPS_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; attempt < MG_MAX_ATTEMPTS; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!eval(ctx, wp, E, res, &logc)) break;
         if (!acb_is_finite(res)) {
             /* A genuine pole stays one; a ball that merely blew up (Gamma near
@@ -4873,6 +4893,8 @@ static int nb_perturbed_ladder(nb_perturbed_fn eval, const void* ctx, slong outb
         E += (slong)((double)outb + 8 - agree);       /* error is O(eps) */
     }
     acb_clear(R2); acb_clear(d);
+    if (stopped) ok = 0;
+    nb_ladder_end(prot, stopped);
     return ok;
 }
 
@@ -4941,7 +4963,9 @@ Expr* flint_num_hyp2f1(const Expr* a, const Expr* b, const Expr* c, const Expr* 
     acb_init(A); acb_init(B); acb_init(C); acb_init(Z); acb_init(R);
     Expr* out = NULL;
     slong wp = outb + NB_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_eval_ex */
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!expr_to_acb(a, A, wp) || !expr_to_acb(b, B, wp) ||
             !expr_to_acb(c, C, wp) || !expr_to_acb(z, Z, wp)) break;
         acb_hypgeom_2f1(R, A, B, C, Z, 0, wp);
@@ -4951,6 +4975,7 @@ Expr* flint_num_hyp2f1(const Expr* a, const Expr* b, const Expr* c, const Expr* 
         break;
     }
     acb_clear(A); acb_clear(B); acb_clear(C); acb_clear(Z); acb_clear(R);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 

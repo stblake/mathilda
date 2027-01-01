@@ -154,7 +154,13 @@ Evaluates `expr`, generating an interrupt to abort the evaluation if it has not 
     adapts the same way (a fixed stride of 1024 left a loop of 2 ms iterations unpolled for 2 s);
   - the MPFR Bessel evaluators (`src/special_functions/bessel.c`) and the machine-precision arb ladders
     (`src/flint_num_bridge.c`) run abort-protected and poll between steps, so a `Table` or compiled loop
-    calling them is never unwound with its buffers;
+    calling them is never unwound with its buffers. Since 2027-01-02 that covers every ladder of the bridge,
+    not only `nb_eval_ex` and the Bessel / PolyLog / Gamma / Hardy-Z ones: the zeta jet (`Derivative[n][Zeta]`),
+    `StieltjesGamma`, the Dirichlet L-functions, the incomplete elliptic integrals, the Weierstrass lattice
+    and invariants, `Hypergeometric2F1` and the perturbed `MeijerG` ladder
+    (`Table[Derivative[2][Zeta][0.5 + (1.*^6 + k) I], {k, 10^6}]` lost 0.43 MB over three timeouts). The
+    price is the 3f134d577 trade: one machine-precision arb call is not interrupted, so a long one holds a
+    timeout for its length (`Derivative[2][Zeta][0.5 + 1.*^7 I]` is one 2.6 s call);
   - the MPFR zeta (Euler–Maclaurin) and PolyLog kernels likewise run abort-protected and poll per term
     (2027-01-02): `Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]` leaked 240 MB over three 0.2 s
     timeouts and `Table[PolyLog[-200.3, 0.999 - k*1.*^-9], {k, 10^7}]` 160 MB; both now nothing;

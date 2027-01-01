@@ -477,6 +477,12 @@ void test_tc_special_function_leak_free(void) {
      * both decline is protected and polled; the arb ladder per element too */
     assert_timeout_leak_free("Table[PolyLog[-200.3, 0.999 - k*1.*^-9], {k, 10^7}]");
     assert_timeout_leak_free("Table[PolyLog[0.5 + (3000. + k) I, 0.9 + 0.1 I], {k, 10^7}]");
+    /* the other machine-precision arb ladders of the bridge (zeta jet,
+     * Stieltjes, Dirichlet L, incomplete elliptic, Weierstrass lattice,
+     * 2F1, the perturbed MeijerG ladder) protect and poll as nb_eval_ex does:
+     * Zeta'' at height 10^6 is one ~0.3 s arb rung, and its Table lost
+     * ~0.4 MB of balls per timeout */
+    assert_timeout_leak_free("Table[Derivative[2][Zeta][0.5 + (1.*^6 + k) I], {k, 10^6}]");
 }
 
 /* A buffer map (the ND element-wise kernels, a compiled function over an
