@@ -4908,9 +4908,10 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                  * registered machine kernel (elementary/special functions) map
                  * directly over an NDArray argument's flat buffer at C speed
                  * instead of falling through to the slow List-threading path
-                 * (which NDArrays don't even trigger). A kernel failure on any
-                 * element (pole/overflow) degrades faithfully to the List path,
-                 * so results always match f[{...}]. Runs after user DownValues
+                 * (which NDArrays don't even trigger). An element the kernel
+                 * declines (pole/overflow/complex value) is answered through the
+                 * evaluator, that lane alone (ndarray_map_kernel_call), so
+                 * results always match f[{...}]. Runs after user DownValues
                  * (so overrides still win) and before the builtin (whose scalar
                  * numeric paths ignore NDArrays anyway). */
                 if (hdef) {
@@ -4918,8 +4919,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     Expr** aa = res->data.function.args;
                     Expr* nd = NULL;
                     if (na == 1 && hdef->ndarray_unary_kernel && is_ndarray(aa[0])) {
-                        nd = ndarray_map_unary(aa[0], hdef->ndarray_unary_kernel);
-                        if (!nd) nd = ndarray_delist_and_reeval(res);
+                        nd = ndarray_map_kernel_call(res, ND_MAPK_UNARY, hdef->ndarray_unary_kernel);
                     } else if (na == 2 && hdef->ndarray_binary_kernel &&
                                (is_ndarray(aa[0]) || is_ndarray(aa[1]))) {
                         /* BOTH operands may be arrays. The test used to be an
@@ -4931,10 +4931,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                          * two. Both stayed unevaluated on a visible NDArray and
                          * boxed every element on a packed List, with NDKB_ArcTan
                          * and NDKB_Beta sitting registered and unused. */
-                        nd = (is_ndarray(aa[0]) && is_ndarray(aa[1]))
-                                 ? ndarray_map_binary2(aa[0], aa[1], hdef->ndarray_binary_kernel)
-                                 : ndarray_map_binary(aa[0], aa[1], hdef->ndarray_binary_kernel);
-                        if (!nd) nd = ndarray_delist_and_reeval(res);
+                        nd = ndarray_map_kernel_call(res, ND_MAPK_BINARY, hdef->ndarray_binary_kernel);
                     } else if (na >= 3 && hdef->ndarray_nary_kernel && (attrs & ATTR_LISTABLE)) {
                         /* An n-ary Listable head (LerchPhi, Hypergeometric2F1,
                          * PolyLog[n, p, z], ...) over one or more array operands
@@ -4943,8 +4940,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                         bool any_nd = false;
                         for (size_t i = 0; i < na && !any_nd; i++) any_nd = is_ndarray(aa[i]);
                         if (any_nd) {
-                            nd = ndarray_map_nary(aa, na, (const NDNaryKernel*)hdef->ndarray_nary_kernel);
-                            if (!nd) nd = ndarray_delist_and_reeval(res);
+                            nd = ndarray_map_kernel_call(res, ND_MAPK_NARY, hdef->ndarray_nary_kernel);
                         }
                     }
                     if (nd) {
