@@ -897,7 +897,7 @@ static Expr* nat_join(const Expr* call) {
     size_t na = n;
     if (n >= 2 && ARG(call, n - 1)->type == EXPR_INTEGER) { level = ARG(call, n - 1)->data.integer; na = n - 1; }
     if (na < 1 || na > 64 || (level != 1 && level != 2)) return NULL;
-    const SparseArray* ops[64];
+    const SparseArray* ops[64] = { NULL };
     for (size_t i = 0; i < na; i++) {
         ops[i] = sp_of(ARG(call, i));
         if (!ops[i]) return NULL;                 /* a dense array makes the answer dense */

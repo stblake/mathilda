@@ -2621,7 +2621,7 @@ static int rn_eval(Nr* N, const Expr* e, RnE* a) {
             rn_clear(N, &t);
             return ok;
         }
-        RnE* Ts = malloc(k * sizeof(RnE));
+        RnE* Ts = calloc(k, sizeof(RnE));   /* calloc: k * sizeof cannot wrap */
         size_t made = 0;
         int ok = Ts != NULL;
         for (size_t i = 0; i < k && ok; i++) {

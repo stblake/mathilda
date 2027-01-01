@@ -1542,22 +1542,19 @@ static bool find_base(const Expr* f, const Expr* x, const Expr* a, const Expr* b
      *    parameter for another tends to CREATE a harder (or engine-hanging)
      *    integral, so it is deliberately excluded here (the zero-integrand
      *    other-parameter base above already covers the q-collapse cases). */
-    Expr* cands[2]; size_t nc = 0;
-    if (base_in_domain(pb, np, p, 0, assumptions)) cands[nc++] = mk_int(0);
-    bool found = false;
-    for (size_t i = 0; i < nc && !found; i++) {
-        Expr* fp0 = subst(f, p, cands[i]);
-        Expr* I0  = fp0 ? inner_definite(fp0, x, a, b, assumptions, pb, np) : NULL;
-        if (fp0) expr_free(fp0);
-        if (I0) { Expr* s = simplify_with(I0, assumptions); expr_free(I0); I0 = s; }
-        if (I0 && !contains_head(I0, "Integrate") && is_finite_value(I0)) {
-            *out_p0 = expr_copy(cands[i]); *out_i0 = I0; found = true;
-        } else if (I0) {
-            expr_free(I0);
-        }
+    if (!base_in_domain(pb, np, p, 0, assumptions)) return false;
+    Expr* p0  = mk_int(0);
+    Expr* fp0 = subst(f, p, p0);
+    Expr* I0  = fp0 ? inner_definite(fp0, x, a, b, assumptions, pb, np) : NULL;
+    if (fp0) expr_free(fp0);
+    if (I0) { Expr* s = simplify_with(I0, assumptions); expr_free(I0); I0 = s; }
+    if (I0 && !contains_head(I0, "Integrate") && is_finite_value(I0)) {
+        *out_p0 = p0; *out_i0 = I0;
+        return true;
     }
-    for (size_t i = 0; i < nc; i++) expr_free(cands[i]);
-    return found;
+    if (I0) expr_free(I0);
+    expr_free(p0);
+    return false;
 }
 
 /* LeafCount of e as a long (large sentinel on failure). */

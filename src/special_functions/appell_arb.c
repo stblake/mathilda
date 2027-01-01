@@ -166,8 +166,9 @@ static void ap_acb_2f1(acb_t r, acb_srcptr a, acb_srcptr b, acb_srcptr c, acb_sr
     acb_hypgeom_2f1(r, a, b, c, z, 0, prec);
 }
 
-/* alpha P_m + beta P_(m+1) + gamma P_(m+2) = 0, the recurrences of appell.c */
-static void ap_rec_acb(int kind, const acb_t A0, const acb_t B0, const acb_t C0, const acb_t z,
+/* alpha P_m + beta P_(m+1) + gamma P_(m+2) = 0, the recurrences of appell.c.
+ * A0, B0, C0 are elements of the caller's parameter vector, hence acb_srcptr. */
+static void ap_rec_acb(int kind, acb_srcptr A0, acb_srcptr B0, acb_srcptr C0, const acb_t z,
                        slong m, acb_t al, acb_t be, acb_t ga, slong prec) {
     acb_t A, B, C, t, u, v;
     acb_init(A); acb_init(B); acb_init(C); acb_init(t); acb_init(u); acb_init(v);

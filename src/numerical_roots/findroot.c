@@ -2982,7 +2982,7 @@ static bool fr_sys_resid_d(const FrSys* S, const double* x, double* F, bool only
     Expr** xv = NULL;
     bool ok = true;
     if (S->opts->eval_monitor) {
-        xv = malloc(sizeof(Expr*) * n);
+        xv = calloc(n, sizeof(Expr*));
         for (size_t q = 0; q < n; q++) xv[q] = expr_new_real(x[q]);
         fr_sys_point_monitor(S, xv);
     }
@@ -3475,7 +3475,7 @@ static void fr_mpfr_release(mpfr_t* a, size_t count) {
 static bool fr_sys_resid_m(const FrSys* S, mpfr_t* x, mpfr_t* F, bool only_fd) {
     size_t n = S->n;
     long bits = S->opts->wp_bits;
-    Expr** xv = malloc(sizeof(Expr*) * (n > 0 ? n : 1));
+    Expr** xv = calloc(n > 0 ? n : 1, sizeof(Expr*));
     for (size_t q = 0; q < n; q++) xv[q] = expr_new_mpfr_copy(x[q]);
     bool ok = true;
     fr_sys_point_monitor(S, xv);

@@ -301,9 +301,9 @@ static double vnorm(size_t n, const double* v) {
  * for conditions that couple the two ends. */
 static bool col_solve(Colloc* S, GSys* G, double* b) {
     if (S->separated) return gsys_solve(G, b);
-    size_t d = S->d, N = G->N;
 #ifdef USE_LAPACK
     if (G->banded) {
+        size_t d = S->d, N = G->N;
         int n = (int)N, kl = G->kl, ku = G->ku, ld = 2 * kl + ku + 1, info = 0;
         dgbtrf_(&n, &n, &kl, &ku, G->A, &ld, G->ipiv, &info);
         if (info != 0) return false;
@@ -340,8 +340,7 @@ static bool col_solve(Colloc* S, GSys* G, double* b) {
         return ok;
     }
 #endif
-    (void)d;
-    return false;
+    return false;   /* without LAPACK nd_bvp_collocation declines coupled ends */
 }
 
 /* damped Newton on the global system; 0 converged, 1 stalled, 2 failed */

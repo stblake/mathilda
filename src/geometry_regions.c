@@ -616,7 +616,7 @@ static Expr* gr_centroid_line(const Expr* g) {
     size_t d;
     if (!gr_is_point_list(p, &d)) return NULL;
     size_t n = gr_len(p);
-    if (n == 1) return gr_c(gr_at(p, 0));
+    if (n < 2) return gr_c(gr_at(p, 0));   /* a point list is never empty */
     Expr** mid = malloc(sizeof(Expr*) * (n - 1));
     Expr** len = malloc(sizeof(Expr*) * (n - 1));
     for (size_t i = 0; i + 1 < n; i++) {
