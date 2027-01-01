@@ -161,4 +161,10 @@ casex[RegionPlot[x^2 < y < x + 2], 2, {0, 4}, {-1, 5}];                       (*
 casex[PolarPlot[2], 1, {-1.99, 1.99}, {-2.5, 2.5}];                           (* #353 *)
 casex[PolarPlot[2], 2, {-1.99, 1.99}, {-2.5, 2.5}];                           (* #353 *)
 
+(* ---- points the compiled sampler cannot answer (issues #348, #349, #354): a
+   dot product of vectors, an intermediate overflow, a complex intermediate;
+   a truncated curve would leave the low end of the range unshown ---- *)
+case[Plot[{Sin[x], 2 Cos[x]} . {Sin[x], 2 Cos[x]}, {x, 0, 2}], {1.01, 3.99}, {0.9, 4.1}];   (* #348 *)
+case[Plot[Sqrt[{Sin[x], 2 Cos[x]} . {Sin[x], 2 Cos[x]}], {x, 0, 2}], {1.01, 1.99}, {0.9, 2.1}];  (* #348 *)
+
 Print["SUMMARY ", Normal[counts]];

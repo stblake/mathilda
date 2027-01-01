@@ -15,6 +15,7 @@
 #include "sym_intern.h"
 #include "eval.h"
 #include <string.h>
+#include <complex.h>
 #include <stdlib.h>
 
 /* A reference body that is guaranteed to run in the interpreter while computing
@@ -1201,6 +1202,53 @@ static void test_compiled_zero_table(void) {
     free(s2); expr_free(r); expr_free(e);
 }
 
+/* Issue #348: a body with a Real result built over array temporaries -- a Dot
+ * of two vectors, written out or a user v[t] inlined to a List -- answered
+ * NOTHING through the unboxed real entry point, which refuses any program that
+ * is not all-Real (array registers).  Plot took every point to the
+ * interpreter (and drew an empty curve before it had that fallback).  The
+ * program must answer each point itself, bit-for-bit the interpreter's value. */
+static void test_real_result_over_array_temps(void) {
+    expr_free(evaluate(parse_expression("Clear[acV, acW]; acV[t_] = {Sin[t], 2 Cos[t]}; acW[t_] = {t, t^2, Exp[-t]};")));
+    const char* bodies[] = {
+        "{Sin[t], 2 Cos[t]} . {Sin[t], 2 Cos[t]}", "acV[t] . acV[t]", "Sqrt[acV[t] . acV[t]]",
+        "{t, t^2} . {t, t^2}", "acW[t] . acW[t] + 1", "Total[{Sin[t], 2 Cos[t]}^2]",
+    };
+    Expr* ts = parse_expression("t");
+    for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++) {
+        Expr* b = parse_expression(bodies[i]);
+        AutoCompiled* ac = autocompile_new(b, (const Expr* const*)&ts, 1);
+        ASSERT_MSG(ac != NULL, "%s did not compile", bodies[i]);
+        for (int k = 0; k <= 8; k++) {
+            double x = 0.25 * k, y = 0, yc = 0;
+            double _Complex z = 0;
+            ASSERT_MSG(autocompiled_eval_real(ac, &x, &y), "%s declined at %g", bodies[i], x);
+            ASSERT_MSG(autocompiled_eval_complex(ac, &x, &z) && cimag(z) == 0, "%s (complex entry) declined at %g", bodies[i], x);
+            ASSERT_MSG(autocompiled_eval_real_sample(ac, &x, &yc) && yc == y, "%s (sample entry) at %g", bodies[i], x);
+            Expr* bx = autocompiled_eval_boxed(ac, &x);
+            ASSERT_MSG(bx && bx->type == EXPR_REAL && bx->data.real == y, "%s (boxed entry) at %g", bodies[i], x);
+            expr_free(bx);
+            /* the interpreter's value, bit for bit */
+            char buf[256];
+            snprintf(buf, sizeof buf, "Block[{t = N[%.17g]}, %s]", x, bodies[i]);
+            Expr* r = evaluate(parse_expression(buf));
+            ASSERT_MSG(r->type == EXPR_REAL && r->data.real == y && creal(z) == y,
+                       "%s at %g: compiled %.17g, interpreter differs", bodies[i], x, y);
+            expr_free(r);
+        }
+        autocompiled_free(ac);
+        expr_free(b);
+    }
+    expr_free(ts);
+    /* end to end: the curve is drawn, every point on it */
+    assert_eval_eq("With[{p = Cases[Plot[acV[t] . acV[t], {t, 0, 2}], Line[q_] :> q, Infinity]}, "
+                   "Length[p] == 1 && Length[p[[1]]] > 20 && "
+                   "Max[Abs[(Sin[#[[1]]]^2 + 4 Cos[#[[1]]]^2) - #[[2]]] & /@ p[[1]]] < 10^-12]", "True", 0);
+    assert_eval_eq("With[{p = Cases[Plot[Sqrt[acW[t] . acW[t]], {t, 0, 2}], Line[q_] :> q, Infinity]}, "
+                   "Length[p] == 1 && Min[p[[1, All, 1]]] == 0. && Max[p[[1, All, 1]]] == 2.]", "True", 0);
+    expr_free(evaluate(parse_expression("Clear[acV, acW]")));
+}
+
 /* While / For are rotated (B2b): the bottom test branches back with OP_JNZ,
  * one jump an iteration; answers unchanged, including zero-trip loops and
  * Break/Continue (Continue reaches the bottom test / For's step). */
@@ -1256,6 +1304,7 @@ int main(void) {
     TEST(test_plot_parity);
     TEST(test_plot_fallback);
     TEST(test_plot_complex_excluded);
+    TEST(test_real_result_over_array_temps);
     TEST(test_plot3d_parity);
     TEST(test_table_exact_untouched);
     TEST(test_global_array_reads);

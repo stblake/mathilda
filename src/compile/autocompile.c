@@ -67,7 +67,9 @@ static void ac_report_decline(const Expr* body, const char* reason) {
 struct AutoCompiled {
     CompiledProgram* prog;
     size_t           nvars;
-    bool             real_result;   /* result type is CT_REAL → all-real fast path */
+    bool             real_result;   /* all-Real signature: a CT_REAL result, Real args */
+    bool             unboxed;       /* real_result AND an all-Real program (no array
+                                     * registers, no tiles): compiled_eval_real runs it */
     CompileType      arg_type;      /* CT_REAL, or CT_COMPLEX for an _z program */
     size_t           ng;            /* hidden array arguments after the nvars */
     Expr*            garr[AC_MAX_GARR];   /* held: the values they are passed */
@@ -330,6 +332,15 @@ static AutoCompiled* ac_make(const Expr* body, const Expr* const* vars, size_t n
      * result — a complex-argument program never qualifies, nor one with
      * hidden array arguments. */
     ac->real_result = (argt == CT_REAL) && ac->ng == 0 && (compiled_result_type(prog) == CT_REAL);
+    /* A Real-signature program may still build array temporaries -- a Dot of
+     * two vectors ({Sin[t], 2 Cos[t]} . {Sin[t], 2 Cos[t]}, or a user v[t]
+     * inlined to such a List) has a Real result over two array registers.
+     * compiled_eval_real refuses any program that is not all_real, so routing
+     * such a program to it declined at EVERY point: Plot then sampled the
+     * whole curve through the interpreter (and, before the interpreter
+     * fallback, drew nothing -- issue #348).  Only an all-Real program takes
+     * the unboxed entry; the rest are boxed, and still answer a real value. */
+    ac->unboxed = ac->real_result && compiled_program_all_real(prog);
     return ac;
 }
 
@@ -440,7 +451,7 @@ static void ac_drop(CompileValue* o) {
 }
 
 bool autocompiled_eval_real(const AutoCompiled* ac, const double* xs, double* out) {
-    if (ac->real_result)
+    if (ac->unboxed)
         return compiled_eval_real(ac->prog, xs, out);   /* all-real: no boxing, self-guards finite */
 
     /* Non-real result type (INT/COMPLEX/BOOL): box the inputs, then accept only a
@@ -461,7 +472,7 @@ bool autocompiled_eval_real(const AutoCompiled* ac, const double* xs, double* ou
 }
 
 bool autocompiled_eval_complex(const AutoCompiled* ac, const double* xs, double _Complex* out) {
-    if (ac->real_result) {
+    if (ac->unboxed) {
         double y;
         if (!compiled_eval_real(ac->prog, xs, &y)) return false;
         *out = y;   /* real result, zero imaginary part */
@@ -481,7 +492,7 @@ bool autocompiled_eval_complex(const AutoCompiled* ac, const double* xs, double 
 }
 
 Expr* autocompiled_eval_boxed(const AutoCompiled* ac, const double* xs) {
-    if (ac->real_result) {                      /* all-real: no boxing, self-guards finite */
+    if (ac->unboxed) {                          /* all-real: no boxing, self-guards finite */
         double y;
         return compiled_eval_real(ac->prog, xs, &y) ? expr_new_real(y) : NULL;
     }
@@ -1237,6 +1248,6 @@ Expr* autocompile_eval_closed_exact(const Expr* expr) {
 
 /* autocompiled_eval_real for an isosurface field sample (compiled_eval_real_sample). */
 bool autocompiled_eval_real_sample(const AutoCompiled* ac, const double* xs, double* out) {
-    if (ac->real_result) return compiled_eval_real_sample(ac->prog, xs, out);
+    if (ac->unboxed) return compiled_eval_real_sample(ac->prog, xs, out);
     return autocompiled_eval_real(ac, xs, out);
 }
