@@ -591,6 +591,67 @@ void test_mg_unit_circle() {
     assert_true("MeijerG[{{1/3, 1/4, 2/7}, {}}, {{}, {1/6, 3/5, 1/11}}, 0.9] == 0");
 }
 
+/* ---- the 2027-01 fix campaign (review of v0.7713) ------------------------ */
+
+/* One machine value against a reference, to a relative tolerance. */
+static void check_close(const char* input, double re, double im, double relt) {
+    double r[4], i[4];
+    int n = eval_vals(input, r, i, 4);
+    ASSERT_MSG(n == 1, "%s: no machine value", input);
+    double err = hypot(r[0] - re, i[0] - im), mag = hypot(re, im);
+    ASSERT_MSG(err <= relt * mag, "%s -> %.17g %+.17g I, want %.17g %+.17g I (%.2g ulp)",
+               input, r[0], i[0], re, im, err / (mag * 1.1102230246251565e-16));
+}
+
+/* A few ulp: the review's accuracy target (2^-53 = 1.11e-16 relative). */
+#define MG_FEW_ULP 6.7e-16
+
+/* Finding 1: MeijerG[.., z, r] with r < 1. The exact rewrites handed
+ * Power[z, 1/r] -- a principal power -- to HypergeometricU, BesselK and the
+ * Bessel normalisation, which read it on the wrong sheet once |arg z| > r pi.
+ * References: mpmath 1.4 at 50 digits. */
+void test_mg_r_branch() {
+    /* the review's repro: the U rewrite at z = -1 + I, r = 1/2 */
+    assert_true("Abs[N[MeijerG[{{1/2},{}},{{0,1/3},{}}, -1 + I, 1/2], 30] - "
+                "(-4.4545848368873851843 - 5.167156713470246404 I)] < 10^-18");
+    assert_true("Abs[N[MeijerG[{{1/2},{}},{{0,1/3},{}}, -2, 1/2], 30] - "
+                "(242.12475359566538401 - 139.25972982609483225 I)] < 10^-16");
+    /* K with r = 1/4 in the third quadrant (w = -4 on the sheet k = -3) */
+    assert_true("Abs[N[MeijerG[{{},{}},{{0,1/3},{}}, -1 - I, 1/4], 30] + "
+                "3.1468748543289547059] < 10^-18");
+    /* the symbolic forms: U / K only for r >= 1 / r >= 1/2, the Slater sum
+     * (entire 1F1 / 0F1 terms) otherwise; the Bessel normalisation on the
+     * Bessel's own argument */
+    assert_true("FreeQ[MeijerG[{{1/2},{}},{{0,1/3},{}}, z, 1/2], HypergeometricU | MeijerG]");
+    assert_true("!FreeQ[MeijerG[{{1/2},{}},{{0,1/3},{}}, z, 2], HypergeometricU]");
+    assert_true("FreeQ[MeijerG[{{},{}},{{0,1/3},{}}, z, 1/4], BesselK | MeijerG]");
+    assert_true("!FreeQ[MeijerG[{{},{}},{{0,1/3},{}}, z, 1/2], BesselK]");
+    assert_true("FreeQ[MeijerG[{{},{}},{{1/3},{0}}, z, 1/3], MeijerG]");
+    /* every rewrite, every quadrant and the negative axis: the closed form
+     * numericized agrees with the arb engine, which carries log z / r */
+    const char* shapes[] = {
+        "{{1/2},{}},{{0,1/3},{}}",       /* U */
+        "{{},{}},{{0,1/3},{}}",          /* K */
+        "{{},{}},{{1/3},{0}}",           /* BesselJ normalisation */
+        "{{1/3},{}},{{0},{}}",           /* 1F0 */
+        "{{1/4},{}},{{0},{1/2}}",        /* 1F1 */
+        "{{1/2,1/3},{}},{{0,1/4},{}}",   /* p = q = 2, two 2F1 terms */
+        "{{1/2},{1}},{{0},{1/3}}",       /* p = q = 2, one 2F1 term */
+    };
+    const char* zs[] = { "1 + I", "-1 + I", "-1 - I", "1 - I", "-2", "3 I", "-1/3 - I/4" };
+    const char* rs[] = { "1/2", "1/3", "1/4", "2/3", "2" };
+    for (size_t a = 0; a < sizeof shapes / sizeof shapes[0]; a++)
+        for (size_t b = 0; b < sizeof zs / sizeof zs[0]; b++)
+            for (size_t c = 0; c < sizeof rs / sizeof rs[0]; c++) {
+                char e[1024];
+                snprintf(e, sizeof e,
+                         "Module[{g = MeijerG[%s, %s, %s], v}, v = MeijerG[%s, N[%s, 30], %s]; "
+                         "FreeQ[g, MeijerG] && Abs[N[g, 25] - v] <= 10^-15 Abs[v]]",
+                         shapes[a], zs[b], rs[c], shapes[a], zs[b], rs[c]);
+                assert_true(e);
+            }
+}
+
 void test_mg_attributes() {
     SymbolDef* d = symtab_get_def("MeijerG");
     ASSERT(d && (d->attributes & ATTR_NUMERICFUNCTION) && (d->attributes & ATTR_PROTECTED));
@@ -622,6 +683,7 @@ int main() {
     TEST(test_mg_function_expand);
     TEST(test_mg_named_closed_forms);
     TEST(test_mg_function_expand_named);
+    TEST(test_mg_r_branch);
     TEST(test_mg_attributes);
 
     printf("All MeijerG tests passed.\n");

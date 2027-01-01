@@ -11,8 +11,12 @@
  *         2 pi i  /  prod_{j>n} G(a_j+rs) prod_{j>m} G(1-b_j-rs)
  *
  * (G = Gamma; r = 1 is the ordinary G-function). Substituting t = r s shows
- * MeijerG[a, b, z, r] = MeijerG[a, b, w] with w = z^(1/r) on the principal
- * branch, which is how every path below treats r.
+ * MeijerG[a, b, z, r] = MeijerG[a, b, w] with log w = log z / r: w lives on
+ * the Riemann surface of the log, and for r < 1 it leaves the principal sheet
+ * when |arg z| > r pi. The numeric paths carry log w; a closed-form rewrite
+ * that hands Power[z, 1/r] to a function with a cut (U, BesselK, the Bessel
+ * normalisation, a 2F1 continued past its circle) is made only where the
+ * principal power is that w (mg_sheet_ok, mg_pq_symbolic_ok).
  *
  * Evaluation order in builtin_meijer_g:
  *
@@ -651,6 +655,32 @@ static Expr* mg_x(const MgExp* E) {
     return mg_sign(E) < 0 ? neg(t) : t;
 }
 
+/* The branch of t^c, t = w^{+-1} = z^{+-1/r}, c = 1 or 1/2. The rewrites hand
+ * Power[z, c/r] -- a principal power, whose log is reduced into (-pi, pi] --
+ * to functions that take their own principal log of it (U, BesselK, a bare
+ * z^{(1-c)/(2r)} beside the Bessel's z^{1/(2r)}). That is G's log w = log z / r
+ * only while c |arg z| / r stays in (-pi, pi], for EVERY arg z in (-pi, pi]
+ * when r >= c (r > c for the dual, whose arg is -arg z / r, so arg z = pi
+ * lands on -pi); past it the rewrite reads the function on the wrong sheet
+ * (MeijerG[{{1/2},{}},{{0,1/3},{}},-1+I,1/2] gave 1.0759 + 0.7791 I for
+ * -4.4546 - 5.1672 I). r must be a positive real number. */
+static bool mg_sheet_ok(const MgExp* E, double c) {
+    if (!E->r) return true;
+    double r;
+    if (!real_value(E->r, &r) || !(r > 0.0)) return false;
+    return E->dual ? (r > c) : (r >= c);
+}
+
+/* p == q, symbolic z: the Slater sum chosen for it has pF(p-1) terms (a 2F1
+ * for p = 2) continued to |x| > 1, single-valued only on the principal sheet
+ * of x; G continued to arg w outside (-pi, pi] crosses x's cut where the terms
+ * jump and G does not. Safe for r >= 1 only (3-argument form included). */
+static bool mg_pq_symbolic_ok(const MgView* g) {
+    if (g->p != g->q || !g->r || is_number(g->z)) return true;
+    double r;
+    return real_value(g->r, &r) && r >= 1.0;
+}
+
 /* An exact non-positive integer: -N, N >= 0. */
 static bool exact_nonpos_int(const Expr* e, long* N) {
     if (e->type == EXPR_INTEGER && e->data.integer <= 0) { *N = (long)(-e->data.integer); return true; }
@@ -773,10 +803,15 @@ static Expr* mg_term_expr(const MgExp* E, const MgTerm* T, bool named) {
         } else if (T->pu == 1 && T->ql == 0) {
             F = pw(sub(I_(1), mg_x(E)), neg(cp(T->u[0])));
         } else if (T->pu == 0 && T->ql == 1) {
-            /* 0F1~(;c;-+t) = t^{(1-c)/2} J/I_{c-1}(2 t^{1/2}). */
+            /* 0F1~(;c;-+t) = t^{(1-c)/2} J/I_{c-1}(2 t^{1/2}). Where the two
+             * powers of t could be read on different sheets (mg_sheet_ok), the
+             * normalisation is spelled y^{1-c} J_{c-1}(2 y) with the Bessel's
+             * own y = t^{1/2}: y^{-nu} J_nu(2y) is even and entire in y, so any
+             * branch of y gives the value of the 0F1 at y^2 = t. */
             const char* bes = (T->sgn < 0) ? SYM_BesselJ : SYM_BesselI;
-            extra = mul(half(), sub(I_(1), cp(T->l[0])));
             F = mk2(bes, sub(cp(T->l[0]), I_(1)), mul(I_(2), tpow(E, half())));
+            if (mg_sheet_ok(E, 0.5)) extra = mul(half(), sub(I_(1), cp(T->l[0])));
+            else F = mul(pw(tpow(E, half()), sub(I_(1), cp(T->l[0]))), F);
         } else if (T->pu == 1 && T->ql == 1) {
             Expr* d = ev(sub(cp(T->l[0]), mul(I_(2), cp(T->u[0]))));
             bool kummer = is_exact_zero(d);
@@ -902,7 +937,7 @@ Expr* meijerg_slater_expand(const Expr* call, bool named) {
     if (!mg_view(call, &g)) return NULL;
     Expr* out = NULL;
     int which = mg_pick(&g);
-    if (which >= 0) {
+    if (which >= 0 && mg_pq_symbolic_ok(&g)) {
         MgExp E;
         mg_exp_init(&g, which == 1, &E);
         if (!mg_log_case(&E)) out = ev(mg_sum_expr(&E, named));
@@ -1014,7 +1049,7 @@ Expr* meijerg_function_expand(const Expr* call) {
             out = mg_unit_jump(&g);
         }
         if (which >= 0) {
-            out = mg_expansion_or_null(&g, which == 1);
+            if (mg_pq_symbolic_ok(&g)) out = mg_expansion_or_null(&g, which == 1);
         } else if (!is_number(g.z)) {
             /* p == q, m + n <= p, symbolic z: G is one expansion inside the
              * unit circle and the other outside -- a Piecewise, the inner one
@@ -1061,12 +1096,15 @@ Expr* meijerg_function_expand(const Expr* call) {
 static Expr* mg_named_shape(const MgView* g, bool dual) {
     MgExp E; mg_exp_init(g, dual, &E);
     Expr* r = NULL;
-    if (E.p == 0 && E.q == 2 && E.m == 2) {
+    /* K reads t^{1/2}, U reads t itself: each only while that power stays on
+     * its principal sheet (mg_sheet_ok); otherwise the Slater sum (entire
+     * 0F1 / 1F1 terms) takes the call. */
+    if (E.p == 0 && E.q == 2 && E.m == 2 && mg_sheet_ok(&E, 0.5)) {
         Expr* s = add(cp(E.B[0]), cp(E.B[1]));
         r = mul(mul(I_(2), tpow(&E, mul(half(), s))),
                 mk2(SYM_BesselK, sub(cp(E.B[0]), cp(E.B[1])),
                     mul(I_(2), tpow(&E, half()))));
-    } else if (E.p == 1 && E.n == 1 && E.q == 2 && E.m == 2) {
+    } else if (E.p == 1 && E.n == 1 && E.q == 2 && E.m == 2 && mg_sheet_ok(&E, 1.0)) {
         const Expr *a = E.A[0], *b = E.B[0], *c = E.B[1];
         r = mul(mul(gam(sub(add(I_(1), cp(b)), cp(a))), gam(sub(add(I_(1), cp(c)), cp(a)))),
                 mul(tpow(&E, cp(b)),
@@ -1094,7 +1132,7 @@ static Expr* mg_try_reduce(const MgView* g) {
         if (!mg_unit_ok(g)) return mg_unit_jump(g);
         if (which < 0) which = 0;
     }
-    if (which < 0) return NULL;
+    if (which < 0 || !mg_pq_symbolic_ok(g)) return NULL;
     MgExp E;
     mg_exp_init(g, which == 1, &E);
     Expr* out = NULL;

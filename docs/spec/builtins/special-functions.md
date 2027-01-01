@@ -5166,9 +5166,21 @@ Meijer G-function `G^{m,n}_{p,q}(z | a; b)`, the Mellin–Barnes integral
     (1/2πi) ∫ Γ(b1+s)…Γ(bm+s) Γ(1-a1-s)…Γ(1-an-s)
               / (Γ(an+1+s)…Γ(ap+s) Γ(1-bm+1-s)…Γ(1-bq-s)) z^-s ds.
 
-`MeijerG[alist, blist, z, r]` is the generalized form (`s → r s`, times `r`); on
-the principal branch it equals `MeijerG[alist, blist, z^(1/r)]`, which is how
-every path evaluates it. `MeijerG[alist, blist, z, 1]` is the ordinary function.
+`MeijerG[alist, blist, z, r]` is the generalized form (`s → r s`, times `r`); it
+equals `MeijerG[alist, blist, w]` with `log w = log z / r`, a point of the log's
+Riemann surface that leaves the principal sheet when `r < 1` and
+`|arg z| > r π`. The numeric paths carry `log w`. A closed-form rewrite that
+hands the principal power `z^(1/r)` to a function with a cut is made only where
+that power is `w` (2027-01): `HypergeometricU` for `r ≥ 1`, `BesselK` for
+`r ≥ 1/2`, the Bessel normalisation spelled `y^(1−c) J_(c−1)(2y)` on the
+Bessel's own `y = z^(1/(2r))` (even and entire in `y`, so any branch is right),
+and a `p = q` Slater sum at symbolic `z` for `r ≥ 1`; otherwise the entire
+`0F1`/`1F1` Slater terms or `MeijerG` stays.
+`MeijerG[{{1/2},{}},{{0,1/3},{}},-1+I,1/2]` used to become
+`Sqrt[Pi] Gamma[5/6] HypergeometricU[1/2,2/3,-2 I]` (1.0759 + 0.7791 I); it is
+now the 1F1 sum, −4.4546 − 5.1672 I. Checked on 245 shape × quadrant × r
+combinations against the arb engine. `MeijerG[alist, blist, z, 1]` is the
+ordinary function.
 
 - **Canonical form.** The parameters are sorted within each of the four groups
   (`MeijerG[{{1},{2}},{{2/3,1/5},{4}},z]` → `MeijerG[{{1},{2}},{{1/5,2/3},{4}},z]`),
