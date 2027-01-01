@@ -827,6 +827,8 @@ void graphics_init(void) {
         "\tfunction value via ColorFunction (default: thermal blue→yellow ramp).\n"
         "\tDensityPlot is HoldAll: f is held unevaluated until x and y are\n"
         "\tbound to numeric values. Returns a Graphics[...] object.\n"
+        "\tDensityPlot[f], DensityPlot[f, x, y] (and with options) choose the\n"
+        "\tranges with DensityPlot`EstimatePlotRange.\n"
         "\n"
         "\tOptions:\n"
         "\t  PlotPoints          grid resolution per axis (default 50)\n"
@@ -1014,6 +1016,8 @@ void graphics_init(void) {
         "\tmagnitude) of the vector field {vx, vy} at each grid point.\n"
         "\tVectorPlot is HoldAll: vx, vy are held unevaluated until x and y\n"
         "\tare bound to numeric values. Returns a Graphics[...] object.\n"
+        "\tVectorPlot[{vx, vy}], VectorPlot[{vx, vy}, x, y] (and with options)\n"
+        "\tchoose the ranges with VectorPlot`EstimatePlotRange.\n"
         "\n"
         "\tOptions:\n"
         "\t  VectorPoints   integer n → n×n grid (default 15); Automatic = 15\n"
@@ -1077,7 +1081,8 @@ void graphics_init(void) {
         "\tLine[...] dashes with small Polygon arrowheads showing the flow direction.\n"
         "\tThe result has Frame -> True and Axes -> False by default. StreamPlot is\n"
         "\tHoldAll: vx, vy, and the iterator specs are held unevaluated until x and y\n"
-        "\tare given numeric values.\n"
+        "\tare given numeric values. StreamPlot[{vx, vy}], StreamPlot[{vx, vy}, x, y]\n"
+        "\t(and with options) choose the ranges with StreamPlot`EstimatePlotRange.\n"
         "\n"
         "\tOptions:\n"
         "\t  StreamPoints  - Integer n: the line density (line spacing = smaller extent / n;\n"
@@ -1318,6 +1323,37 @@ void graphics_init(void) {
         "from a lone feature (the spiral theta: {0, 6 Pi}). [r] uses the free variable; a "
         "list of radii gives the hull. Used by PolarPlot[r] and PolarPlot[r, theta].");
 
+    symtab_add_builtin("DensityPlot`EstimatePlotRange", builtin_density_estimate_range);
+    symtab_get_def("DensityPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("DensityPlot`EstimatePlotRange",
+        "DensityPlot`EstimatePlotRange[f, x, y]\n\tA window {{xmin, xmax}, {ymin, ymax}} for "
+        "DensityPlot: a density plot shows the surface z = f(x, y) as colour, so its window is "
+        "the surface's, Plot3D`EstimatePlotRange[f, x, y] (critical points, zero, singular and "
+        "domain-boundary curves, two periods of a periodic direction). [f] uses the two free "
+        "variables of f in canonical order; a list gives the hull. Used by DensityPlot[f] and "
+        "DensityPlot[f, x, y].");
+
+    symtab_add_builtin("VectorPlot`EstimatePlotRange", builtin_vector_estimate_range);
+    symtab_get_def("VectorPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("VectorPlot`EstimatePlotRange",
+        "VectorPlot`EstimatePlotRange[{vx, vy}, x, y]\n\tA window {{xmin, xmax}, {ymin, ymax}} "
+        "showing the phase portrait of the field: its equilibria, isolated singular points, the "
+        "bounding points of its singular curves and bounded nullclines, its limit cycles and the "
+        "separatrices that connect saddles to equilibria, with a margin of a quarter of the "
+        "larger extent; two periods along a periodic direction; about a lone equilibrium the "
+        "scale at which the direction field stops being self-similar (+-3 for a linear field). "
+        "A field with none of these gets the surface windows of its components. [{vx, vy}] uses "
+        "the two free variables in canonical order; a list of fields gives the hull. Used by "
+        "VectorPlot[{vx, vy}] and VectorPlot[{vx, vy}, x, y].");
+
+    symtab_add_builtin("StreamPlot`EstimatePlotRange", builtin_stream_estimate_range);
+    symtab_get_def("StreamPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("StreamPlot`EstimatePlotRange",
+        "StreamPlot`EstimatePlotRange[{vx, vy}, x, y]\n\tThe window of "
+        "VectorPlot`EstimatePlotRange (the phase portrait of the field: equilibria, singular "
+        "points, limit cycles, separatrices); a list of fields gives the hull. [{vx, vy}] uses "
+        "the two free variables. Used by StreamPlot[{vx, vy}] and StreamPlot[{vx, vy}, x, y].");
+
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator
      * reads.  A point-set answer is a sorted list of machine reals; an
@@ -1480,6 +1516,40 @@ void graphics_init(void) {
           "window, the bounding boxes of the regions where the larger principal curvature of "
           "the surface as drawn (box ratios {1, 1, 0.4}) is well above its median, of the "
           "nearly flat regions, and the curvature maxima inside the high regions." },
+        { "VectorPlot`EstimatePlotRange`Equilibria", builtin_prv_equilibria,
+          "VectorPlot`EstimatePlotRange`Equilibria[{vx, vy}, {x, y}]\n\tThe zeros of the field, "
+          "sorted, each <|\"Point\" -> {x, y}, \"Type\" -> t, \"Eigenvalues\" -> {l1, l2}, "
+          "\"Index\" -> i|>: t from the Jacobian's trace and determinant, \"Saddle\", "
+          "\"StableNode\", \"UnstableNode\", \"StableFocus\", \"UnstableFocus\", \"Center\" "
+          "(a linear centre whose orbits close; otherwise the weak focus it is) or \"Degenerate\" "
+          "(index from the winding number). Infinitely many (a family, a periodic field): "
+          "<|\"Points\" -> those in the estimated window, \"Infinite\" -> True, \"Period\" -> "
+          "{Px, Py}|>. [{vx, vy}] uses the two free variables; a list of fields gives a list." },
+        { "VectorPlot`EstimatePlotRange`Singularities", builtin_prv_singularities,
+          "VectorPlot`EstimatePlotRange`Singularities[{vx, vy}, {x, y}]\n\t<|\"Points\" -> "
+          "{<|\"Point\" -> {x, y}, \"Type\" -> t, \"Index\" -> i|>, ...}, \"Curves\" -> "
+          "{{x, y}, ...}|>: the zeros of the components' denominators, isolated points classified "
+          "by the field about them (\"Source\", \"Sink\", \"Vortex\", \"SpiralSource\", "
+          "\"SpiralSink\", \"Saddle\", \"Other\"), and the bounding points of singular curves "
+          "(<|\"Points\" -> ..., \"Infinite\" -> True|> when one is unbounded)." },
+        { "VectorPlot`EstimatePlotRange`Nullclines", builtin_prv_nullclines,
+          "VectorPlot`EstimatePlotRange`Nullclines[{vx, vy}, {x, y}]\n\t<|\"XNullcline\" -> "
+          "pts, \"YNullcline\" -> pts|>: the bounding points (extremes in x and in y) of the "
+          "curves vx == 0 (the flow is vertical) and vy == 0 (horizontal); an unbounded nullcline "
+          "gives <|\"Points\" -> ..., \"Infinite\" -> True|>." },
+        { "VectorPlot`EstimatePlotRange`LimitCycles", builtin_prv_limit_cycles,
+          "VectorPlot`EstimatePlotRange`LimitCycles[{vx, vy}, {x, y}]\n\tThe isolated closed "
+          "orbits about the equilibria and singular points of index +1 in the estimated window, "
+          "each <|\"Around\" -> {x, y}, \"Point\" -> {x, y}, \"Extent\" -> {{x0, x1}, {y0, y1}}, "
+          "\"Stability\" -> \"Stable\" | \"Unstable\"|>: sign changes of the Poincare return "
+          "map along a ray, refined by bisection (semi-stable cycles are not detected)." },
+        { "VectorPlot`EstimatePlotRange`Separatrices", builtin_prv_separatrices,
+          "VectorPlot`EstimatePlotRange`Separatrices[{vx, vy}, {x, y}]\n\tThe four branches of "
+          "the stable and unstable manifolds of each saddle in the estimated window, each "
+          "<|\"Saddle\" -> {x, y}, \"Manifold\" -> \"Unstable\" | \"Stable\", \"To\" | "
+          "\"From\" -> the equilibrium reached (a connection), Infinity, or "
+          "Missing[\"Unresolved\"], \"Extent\" -> {{x0, x1}, {y0, y1}}|>, followed from the "
+          "eigenvectors." },
     };
     for (size_t i = 0; i < sizeof routines / sizeof routines[0]; i++) {
         symtab_add_builtin(routines[i].name, routines[i].fn);

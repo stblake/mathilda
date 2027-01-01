@@ -5,6 +5,7 @@
  * is returned as a Graphics[...] object (auto-displayed by the REPL). */
 
 #include "streamplot.h"
+#include "plotrange.h"
 #include "plot_common.h"
 #include "compile/autocompile.h"   /* machine fast path for the field components */
 #include "show.h"
@@ -693,6 +694,16 @@ static Expr* stream_multi_field(Expr* res) {
 
 Expr* builtin_streamplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* StreamPlot[{vx, vy}], StreamPlot[{vx, vy}, x, y] (and with options):
+     * the ranges are estimated (StreamPlot`EstimatePlotRange, the phase
+     * portrait's window; a list of fields gives the hull). */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_VECTOR)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_VECTOR, "StreamPlot");
+        if (!rw) return NULL;
+        Expr* out = builtin_streamplot(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 3) return NULL;
 
     /* A field given as a symbol or a call that evaluates to {vx, vy}

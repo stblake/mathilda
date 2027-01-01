@@ -3227,6 +3227,8 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
     case PR_KIND_CONTOUR:    plot_estimate_range_contour(body, vars[0], vars[1], r); break;
     case PR_KIND_REGION:     plot_estimate_range_region(body, vars[0], vars[1], r); break;
     case PR_KIND_POLAR:      plot_estimate_range_polar(body, vars[0], &r[0], &r[1]); break;
+    case PR_KIND_DENSITY:    plot_estimate_range_2d(body, vars[0], vars[1], r); break;
+    case PR_KIND_VECTOR:     plot_estimate_range_vector(body, vars[0], vars[1], r); break;
     case PR_KIND_PARAMETRIC:
         if (nvars == 1) plot_estimate_range_parametric(body, vars[0], &r[0], &r[1]);
         else plot_estimate_range_parametric2(body, vars[0], vars[1], r);

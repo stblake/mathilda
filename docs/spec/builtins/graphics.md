@@ -1590,6 +1590,63 @@ In:  ContourPlot`EstimatePlotRange`SingularPoints[(x^2 + y^2)^2 == 2 (x^2 - y^2)
 Out: {{0., 0.}}
 ```
 
+## DensityPlot`EstimatePlotRange / VectorPlot`EstimatePlotRange / StreamPlot`EstimatePlotRange
+
+The windows of the field plots (design §18). Each is `HoldAll`, `Protected`,
+runs quietly under the 2-D budget, and always returns a finite, ordered,
+non-degenerate `{{xmin, xmax}, {ymin, ymax}}`; `[body]` uses the two free
+variables in canonical order (else `::novar`, unevaluated).
+
+- `DensityPlot`EstimatePlotRange[f, x, y]` / `[f]`: a density plot shows the
+  surface `z = f(x, y)` as colour, so this is `Plot3D`EstimatePlotRange[f, x, y]`
+  outright (`Sin[x] Cos[y]` -> `{{-2 Pi, 2 Pi}, {-2 Pi, 2 Pi}}`). Used by
+  `DensityPlot[f]` and `DensityPlot[f, x, y]`.
+- `VectorPlot`EstimatePlotRange[{vx, vy}, x, y]` / `[{vx, vy}]`: the window of
+  the phase portrait. It holds the equilibria (Solve, NSolve, then Newton's
+  method from the cells of three grids where both components change sign), the
+  isolated singular points (zeros of the components' denominators), the bounding
+  points of the singular curves and of the nullclines `vx == 0`, `vy == 0`, the
+  limit cycles, and the separatrices that connect a saddle to an equilibrium
+  (homoclinic and heteroclinic loops), padded by a quarter of the larger extent;
+  each node, focus and centre is shown with its neighbourhood (out to the scale
+  of its direction field, at most halfway to the nearest other equilibrium). A
+  periodic direction gets two periods (`{y, -Sin[x]}` ->
+  `{{-2 Pi, 2 Pi}, {-3, 3}}`); infinitely many equilibria otherwise the least
+  `[-S, S]^2` on the 1-2-5 ladder holding five of them. About a lone equilibrium
+  or singular point the window's half-width is twice the least radius at which
+  the direction field stops being self-similar (directions at `rho` and `rho/2`
+  differ by 0.3 rad); a linear field, or one homogeneous about the point, has no
+  such scale and gets `+-3` (`{y, -x}`, `{-y, x}/(x^2 + y^2)`). Examples: van der
+  Pol `{y, (1 - x^2) y - x}` -> `{{-3.5, 3.5}, {-4.5, 4.5}}` (the cycle whole),
+  Lotka-Volterra `{x (1 - y), y (x - 1)}` -> `{{-0.3, 1.8}, {-0.3, 1.8}}`,
+  `{y, x - x^3}` -> `{{-2.2, 2.2}, {-1.5, 1.5}}` (both homoclinic loops). A field
+  with none of these gets the surface windows of its components, trimmed to
+  where the whole field is real (`{Log[x], 1/y}` -> `{{0, 10}, {-10, 10}}`). A
+  list of fields gives the hull. Used by `VectorPlot[{vx, vy}]` and
+  `VectorPlot[{vx, vy}, x, y]`.
+- `StreamPlot`EstimatePlotRange[...]`: the same estimator (a stream plot shows
+  the same phase portrait). Used by `StreamPlot[{vx, vy}]` and
+  `StreamPlot[{vx, vy}, x, y]`.
+
+Vector-field routines (`[{vx, vy}, {x, y}]` or `[{vx, vy}]`; a list of fields
+gives a list):
+
+| Routine | Answer |
+|---|---|
+| `VectorPlot`EstimatePlotRange`Equilibria` | the zeros of the field, sorted, each `<\|"Point" -> {x, y}, "Type" -> t, "Eigenvalues" -> {l1, l2}, "Index" -> i\|>`; `t` from the trace and determinant of the Jacobian: `"Saddle"`, `"StableNode"`, `"UnstableNode"`, `"StableFocus"`, `"UnstableFocus"`, `"Center"`, `"Degenerate"` (determinant 0; its index from the winding number: `{x^2 - y^2, 2 x y}` has 2). A linear centre is reported `"Center"` only when the return map shows closed orbits (Lotka-Volterra's `{1, 1}`); otherwise it is the weak focus it is (`{y, -x - x^2 y}`: `"StableFocus"`). Infinitely many: `<\|"Points" -> those in the estimated window, "Infinite" -> True, "Period" -> {Px, Py}\|>` |
+| `VectorPlot`EstimatePlotRange`Singularities` | `<\|"Points" -> {<\|"Point" -> {x, y}, "Type" -> t, "Index" -> i\|>, ...}, "Curves" -> {{x, y}, ...}\|>`: the zeros of the components' denominators; an isolated one (the denominator keeps one sign and stays away from 0 on small circles about it) is classified by the mean radial and tangential parts of `F/\|F\|` around it (`"Source"`, `"Sink"`, `"Vortex"`, `"SpiralSource"`, `"SpiralSink"`, `"Saddle"` for index -1, `"Other"`); a curve gives its bounding points, `<\|"Points" -> ..., "Infinite" -> True\|>` when it crosses circles of radius `10^4`, `10^5` |
+| `VectorPlot`EstimatePlotRange`Nullclines` | `<\|"XNullcline" -> pts, "YNullcline" -> pts\|>`: the bounding points (extremes in `x` and in `y`) of `vx == 0` (the flow is vertical there) and `vy == 0` (horizontal), read from the numerators; an unbounded nullcline gives `<\|"Points" -> ..., "Infinite" -> True\|>` (`{y - x^2, x - 2}`: the parabola's vertex `{0., 0.}`, both infinite) |
+| `VectorPlot`EstimatePlotRange`LimitCycles` | the isolated closed orbits about the equilibria and singular points of index +1 in the estimated window (every closed orbit encloses such a point), each `<\|"Around" -> {x, y}, "Point" -> {x, y}, "Extent" -> {{x0, x1}, {y0, y1}}, "Stability" -> "Stable" \| "Unstable"\|>`: sign changes of the drift of the Poincare return map along a ray, over radii `10^-3 .. 10^2` times the window, refined by bisection; the extent from one turn followed in the direction in which the cycle attracts. Van der Pol: one stable cycle, extent `{{-2.009, 2.009}, {-2.678, 2.678}}`; semi-stable cycles are not detected |
+| `VectorPlot`EstimatePlotRange`Separatrices` | the four branches of the stable and unstable manifolds of each saddle in the estimated window (at most 8 saddles), followed from the eigenvectors: `<\|"Saddle" -> {x, y}, "Manifold" -> "Unstable" \| "Stable", "To" \| "From" -> the equilibrium reached (a connection), Infinity, or Missing["Unresolved"], "Extent" -> {{x0, x1}, {y0, y1}}\|>` |
+
+```
+In:  VectorPlot`EstimatePlotRange`Equilibria[{x (1 - y), y (x - 1)}]
+Out: {<|"Point" -> {0., 0.}, "Type" -> "Saddle", "Eigenvalues" -> {-1., 1.}, "Index" -> -1|>,
+      <|"Point" -> {1., 1.}, "Type" -> "Center", "Eigenvalues" -> {0. - 1. I, 0. + 1. I}, "Index" -> 1|>}
+In:  VectorPlot`EstimatePlotRange`Singularities[{-y, x}/(x^2 + y^2)]
+Out: <|"Points" -> {<|"Point" -> {0., 0.}, "Type" -> "Vortex", "Index" -> 1|>}, "Curves" -> {}|>
+```
+
 ## Plot3D
 
 **Automatic ranges.** `Plot3D[f]`, `Plot3D[f, x, y]` (and with options) choose
@@ -2110,6 +2167,11 @@ DiscretePlot[{x, x^2}, {x, {0, 1, 3}}, PlotStyle -> {Red, Blue}]
 
 ## StreamPlot
 
+**Automatic ranges.** `StreamPlot[{vx, vy}]`, `StreamPlot[{vx, vy}, x, y]` (and
+with options) choose both ranges with `StreamPlot`EstimatePlotRange` (the phase
+portrait's window; a list of fields gives the hull); `StreamPlot[{vx, vy}]`
+takes the two free variables in canonical order, else `StreamPlot::novar`.
+
 Traces **evenly-spaced** streamlines of a 2-D vector field `{vx, vy}`
 (Jobard–Lefebvre placement). Each line is grown in both directions from
 its seed by RK4 integration of the *normalized* field — a fixed arc-length
@@ -2340,6 +2402,12 @@ Out[10]= -Graphics-
 ---
 
 ## DensityPlot
+
+**Automatic ranges.** `DensityPlot[f]`, `DensityPlot[f, x, y]` (and with
+options) choose both ranges with `DensityPlot`EstimatePlotRange` (the surface's
+window); `DensityPlot[f]` takes the two free variables in canonical order, else
+`DensityPlot::novar`.
+
 A `PlotPoints` value too large to allocate (`2^32 + 2`) aborts with
 `General::nomem` rather than being truncated to a small grid; a logarithmic
 `ScalingFunctions` over a range reaching zero keeps its positive part (three
@@ -2656,6 +2724,11 @@ Out[5]= -Graphics-
 ---
 
 ## VectorPlot
+
+**Automatic ranges.** `VectorPlot[{vx, vy}]`, `VectorPlot[{vx, vy}, x, y]` (and
+with options) choose both ranges with `VectorPlot`EstimatePlotRange`;
+`VectorPlot[{vx, vy}]` takes the two free variables in canonical order, else
+`VectorPlot::novar`.
 
 A `ColorFunction` receives `f[x, y, vx, vy, n]` (each scaled to `[0, 1]` under
 `ColorFunctionScaling -> True`); the older `f[vx, vy, n]` and `f[n]` forms are

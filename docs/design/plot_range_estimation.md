@@ -6,7 +6,9 @@ lists what tuning changed against the first draft, §10 the revisions for
 issues #337–#342). §14 extends the estimation to ContourPlot, RegionPlot,
 ParametricPlot and PolarPlot (`src/graphics/plotrange_curves.c`); §15 adds
 the asymptotic behaviour at `+-Infinity` as a feature
-(`src/graphics/plotrange_asymptotic.c`).
+(`src/graphics/plotrange_asymptotic.c`). §18 adds DensityPlot, VectorPlot and
+StreamPlot, whose vector-field window is the phase portrait
+(`src/graphics/plotrange_fields.c`).
 
 ## 1. Goal and API
 
@@ -1302,3 +1304,196 @@ the 40-digit zero test (`pr_hp_zero` at `x0 -+ 1e-6 max(1, |x0|)`).
 
 `{Sin[x], Cos[x]}`, `{x, x^2}`, `{x^2, 2 - x^2}`, `{Exp[x], x + 2}` unchanged;
 golden table otherwise unchanged.
+
+## 18. The field plots: DensityPlot, VectorPlot, StreamPlot (v0.7709)
+
+Three more estimators and the iterator-less forms of their plots. Code:
+`src/graphics/plotrange_fields.c`; the rewrite is §14.1's with two new kinds
+(`PR_KIND_DENSITY`, `PR_KIND_VECTOR`). Tests: `tests/test_plot_range_fields.c`.
+Reference: `docs/spec/builtins/graphics.md`.
+
+| Call | Result |
+|---|---|
+| `DensityPlot`EstimatePlotRange[f, x, y]` / `[f]` / `[{f1, ...}, x, y]` | `{{xmin, xmax}, {ymin, ymax}}`: `Plot3D`EstimatePlotRange` outright |
+| `VectorPlot`EstimatePlotRange[{vx, vy}, x, y]` / `[{vx, vy}]` | `{{xmin, xmax}, {ymin, ymax}}`: the phase portrait |
+| `VectorPlot`EstimatePlotRange[{{vx, vy}, {wx, wy}, ...}, x, y]` | the hull of the fields' windows |
+| `StreamPlot`EstimatePlotRange[...]` | the same as VectorPlot's |
+
+`DensityPlot[f]`, `DensityPlot[f, x, y]`, `VectorPlot[{vx, vy}]`,
+`VectorPlot[{vx, vy}, x, y]`, `StreamPlot[...]` likewise (with options) are
+rewritten through `plot_auto_range_rewrite_kind`; `Head::novar` when the body
+does not have two free variables; explicit iterators are untouched. None of the
+three has an arity-table entry, so no minimum changed.
+
+### 18.1 What the plots show
+
+A density plot colours the surface `z = f(x, y)`: everything a reader needs of
+it is what Plot3D needs, so its window is Plot3D's and it has no routine of its
+own. A vector plot and a stream plot draw the same thing, the **direction
+field** of `F = (P, Q)`, and a reader reads a phase portrait from it: where the
+flow stops and what it does there (the equilibria and their type), where the
+field is singular, the closed orbits that attract or repel the flow, and the
+separatrices that divide the plane into basins. None of these is a feature of
+`P` or `Q` alone -- the surface windows of the components miss the van der Pol
+cycle and the pendulum's separatrices -- so the field has an estimator of its
+own, shared by both plots.
+
+### 18.2 The features (`vf_open`)
+
+- **Equilibria.** `Solve[{P == 0, Q == 0}]` (then NSolve on the box) through
+  `pr_solve_2d`, and on the grids `[-S, S]^2`, `S = 1, 10, 100` (41 x 41),
+  Newton's method from every cell where both components change sign (or vanish),
+  kept within two cells: Solve's declines (`{Cos[x] - y, y - x}`) and its
+  two-parameter families (`{Sin[x y], Cos[x + y]}`) are covered. A point counts
+  when `|F|` there is below `1e-8` of `|F|` a step `1e-3 max(1, |p|)` away (a zero of
+  a numerator at a pole is not one). **Classification** from the Jacobian
+  (symbolic partials, else central differences) by trace and determinant: saddle
+  (`det < 0`), node (real eigenvalues), focus, centre (`tr = 0`, `det > 0`),
+  degenerate (`det = 0`, relative `1e-9`). The **Poincare index** is `sign(det)`
+  for a hyperbolic point and the winding number of `F` on a small circle for a
+  degenerate one (`{x^2 - y^2, 2 x y}`, the field `z^2`: index 2). An equilibrium
+  without a Jacobian (on a domain boundary: `{Sqrt[x], y - 1}` at `(0, 1)`) is
+  degenerate of unknown index.
+- **Periodic directions**: `pr_period_q` of the List `{P, Q}` per variable.
+- **Singular sets**: the zero sets of `Denominator[Together[P]]` and of `Q`'s,
+  read through their bounding points (`{h, h_y}`, `{h, h_x}`, as the 2-D
+  estimator reads a curve). A point is **isolated** when `h` keeps one sign and
+  stays above 1% of its maximum on circles of radius `1e-3` and `1e-2` about it
+  (a curve crosses the circle; a square `(x - y)^2` touches 0 along its line); an
+  isolated singular point gets its index and the mean radial and tangential parts
+  of `F/|F|` on a circle (source, sink, vortex, spiral source/sink, saddle for
+  index -1). A curve is unbounded when `h` changes sign on circles of radius
+  `10^4` and `10^5` (3600 points each).
+- **Nullclines** `vx == 0`, `vy == 0`: the bounding points of the numerators'
+  curves, unbounded by the same ring test.
+
+Then, in the provisional window (the features above through §18.3's rule):
+
+- **Neighbourhoods.** Each node, focus and centre in the window is shown out to
+  the scale of its direction field (below), at most halfway to the nearest other
+  equilibrium; the window is then chosen again. Around a saddle the
+  separatrices carry the structure.
+- **Limit cycles** (`vf_cycles_about`). Every closed orbit of a planar field
+  encloses stationary points of total index +1, so the cycles are sought about
+  the equilibria and isolated singular points of index +1 in the window (at most
+  four, nearest the window's centre first). Along a ray from the point, the
+  **Poincare return map**: from radius `r`, the trajectory is followed (RK4 on
+  the unit direction field, step `0.02` times the distance from the point, halved
+  while the direction turns by more than 0.05 rad in a step -- the bends near a
+  saddle are followed as accurately as the straight stretches) until its winding
+  angle about the point reaches `2 Pi`; the crossing is interpolated, the drift
+  is `(P(r) - r)/r`. 28 radii from `10^-3 L` to `10^2 L` (`L` the window's
+  half-width). A trajectory that leaves the disc of radius `10^3 L` escapes, and so
+  do all from larger radii (a closed orbit enclosing the start would trap it); one
+  that reaches another stationary point, stalls, or has not begun to turn in 1000
+  steps gives no return. A sign change of the drift between neighbouring radii
+  (both above `10^-4`, the integrator's accuracy) is a cycle, refined by bisection
+  in `r` to `10^-9`; its extent is one turn followed in the direction in which it
+  attracts (an unstable cycle repels too fast to be followed forward: the field
+  `r (r^2 - 1) (r^2 - 4)` grows by about `e^150` per turn at `r = 2`). When every
+  return closes to `10^-4` the point is a nonlinear centre; a linear centre whose
+  returns drift near it is reclassified as the weak focus it is (`{y, -x - x^2 y}`:
+  stable focus; Lotka-Volterra's `(1, 1)` stays a centre).
+- **Separatrices** (`vf_follow`). From each saddle in the window (at most
+  eight), along its two eigenvectors, the four branches: the unstable manifold
+  forward, the stable one backward in time, from `1e-4` of the window (or of the
+  nearest equilibrium) off the saddle, with step `0.02` times the distance to the
+  nearest equilibrium (at most `0.01 W`). A branch ends at an equilibrium it
+  comes within `10^-3 W` of (its own saddle only after leaving it: a homoclinic
+  loop), escapes beyond `5 W`, or is unresolved (20000 steps, undefined, out of
+  time). The equilibria checked are those within `1.2 W`, refreshed every 32
+  steps (a periodic field has hundreds).
+
+### 18.3 The window (`vf_choose`)
+
+- **Features**: the equilibria, isolated singular points, the bounding points of
+  singular curves and of bounded nullclines, the limit cycles' extents, and the
+  extents of the separatrices that connect a saddle to an equilibrium (a branch
+  that escapes says nothing about a finite window).
+- **Per axis**: a periodic direction gets two periods `[-P, P]`. Otherwise the
+  hull of the features -- every one, not Plot's outlier rule: an equilibrium far
+  from the others is still part of the portrait (and the rule dropped a saddle
+  behind the cluster of separatrix ends near a node). **Infinitely many**
+  equilibria (a family varying along that axis, or features crowding the outer
+  decades): `[-S, S]`, the least `S` on the 1-2-5 ladder whose *square* holds five
+  equilibria -- counted in the plane, since the zeros of `Sin[x y]` crowd each axis
+  near 0 while lying far out along the other.
+- **Padding**: a quarter of the larger hull width on each side of both axes; an
+  axis with a single coordinate takes the other's width; the neighbourhoods of
+  the nodes, foci and centres are added whole (they are a margin of their own);
+  no axis narrower than a quarter of the other.
+- **A lone point** (one equilibrium or singular point, nothing else): the scale
+  of its **direction field** -- the least radius `rho` (ladder `10^-3 .. 10^4`
+  times `max(1, |p|)`, factor 1.25) at which the directions of `F` at `rho` and at
+  `rho/2` differ by more than 0.3 rad in one of 16 directions; half-width
+  `2 rho`. A field homogeneous about the point (linear; `{-y, x}/(x^2 + y^2)`;
+  the dipole) has the same directions at every radius and no scale: half-width 3.
+- **No feature at all** (`{1, x^2}`, `{Log[x], 1/y}`): the Plot3D windows of the
+  components, unioned, then trimmed like the rest to where the whole field is
+  real.
+- **Safeguards** (`pr_finalize_2d`) on `If[Im[P] == 0 && Im[Q] == 0, P^2 + Q^2]`
+  (held: `Sqrt[x]^2` evaluates to `x`, real where `Sqrt[x]` is not): sanity, the
+  domain trim (`{Sqrt[x], y - 1}` starts at `x = 0`), 20% defined, nice rounding,
+  the default `[-10, 10]^2` (domain-trimmed) as the fallback; ends are tidied to
+  their short decimals (`-0.3`, not `-0.30000000000000004`).
+
+### 18.4 Routines
+
+| Routine | Built on |
+|---|---|
+| `VectorPlot`EstimatePlotRange`Equilibria` | the equilibria with type, eigenvalues and index, sorted; infinitely many: those in the estimated window, `"Infinite" -> True`, `"Period"` |
+| `VectorPlot`EstimatePlotRange`Singularities` | the isolated singular points with type and index, and the singular curves' bounding points (`"Infinite"` by the ring test) |
+| `VectorPlot`EstimatePlotRange`Nullclines` | the bounding points of `vx == 0` and `vy == 0`, `"Infinite"` by the ring test |
+| `VectorPlot`EstimatePlotRange`LimitCycles` | `vf_cycles_about`: centre, a point of the cycle, its extent, stability |
+| `VectorPlot`EstimatePlotRange`Separatrices` | `vf_follow`: per branch the saddle, the manifold, where it goes (`To`) or comes from (`From`), its extent |
+
+No routine for DensityPlot (its features are Plot3D's, which have theirs) and
+none for StreamPlot (its portrait is VectorPlot's). Nullclines overlap
+`Plot3D`EstimatePlotRange`ZeroCurves` of each component as
+`PolarPlot`EstimatePlotRange`OriginPassages` overlaps `Zeros`: the same
+machinery under the field's name, the two curves labelled.
+
+### 18.5 Reference cases (rendered and judged by eye)
+
+Rendered with `Export` to PDF (PNG export needs an OpenGL context, which a
+headless session lacks) and converted to PNG. Times are the estimator's alone.
+
+| Case | Window | ms | Verdict |
+|---|---|---|---|
+| `VectorPlot[{y, -x}]` | `{-3, 3}^2` | 15 | centre, self-similar |
+| `VectorPlot[{x, -y}]` | `{-3, 3}^2` | 8 | saddle, both eigen-directions |
+| `StreamPlot[{y, -x - x^3}]` | `{-5, 5}^2` | 18 | orbits turning from ellipses to lens shapes |
+| `StreamPlot[{y, (1 - x^2) y - x}]` | `{{-3.5, 3.5}, {-4.5, 4.5}}` | 173 | the van der Pol cycle whole, flow onto it from both sides |
+| `StreamPlot[{-y + x (1 - x^2 - y^2), x + y (1 - x^2 - y^2)}]` | `{-1.8, 1.8}^2` | 80 | the unit cycle, spiral inside |
+| `StreamPlot[` two cycles `r = 1, 2]` | `{-3, 3}^2` | 134 | both cycles, stable inside unstable |
+| `StreamPlot[{x (1 - y), y (x - 1)}]` | `{-0.3, 1.8}^2` | 20 | saddle and the centre's orbits |
+| `StreamPlot[{x (3 - x - 2 y), y (2 - x - y)}]` | `{{-0.8, 4.2}, {-1.2, 2.8}}` | 48 | all four equilibria, the saddle's separatrix between the basins |
+| `StreamPlot[{y, x - x^3}]` | `{{-2.2, 2.2}, {-1.5, 1.5}}` | 32 | both homoclinic loops and the centres inside |
+| `StreamPlot[{y, -Sin[x]}]` | `{{-2 Pi, 2 Pi}, {-3, 3}}` | 55 | two periods, the separatrices (`|y| <= 2`) and the rotations above them |
+| `StreamPlot[{y, -Sin[x] - y/5}]` | `{{-2 Pi, 2 Pi}, {-2.6, 2.6}}` | 536 | spirals into the foci, separatrices whole |
+| `VectorPlot[{-y, x}/(x^2 + y^2)]` | `{-3, 3}^2` | 23 | vortex, scale-free |
+| `StreamPlot[{2 x y, y^2 - x^2}/(x^2 + y^2)^2]` | `{-3, 3}^2` | 37 | the dipole's loops |
+| `StreamPlot[{x, y}/(x^2 + y^2 - 1)]` | `{-1.5, 1.5}^2` | 48 | the singular circle and the flow across it |
+| `StreamPlot[{Sqrt[x], y - 1}]` | `{{0, 3}, {-2, 4}}` | 30 | starts at the domain edge, the equilibrium on it |
+| `StreamPlot[{Sin[x y], Cos[x + y]}]` | `{-5, 5}^2` | 1075 | a dozen equilibria of an infinite set |
+| `StreamPlot[{Log[x], 1/y}]` | `{{0, 10}, {-10, 10}}` | 40 | no point feature: surface windows, trimmed to `x > 0` |
+| `DensityPlot[Sin[x] Cos[y]]` | `{-2 Pi, 2 Pi}^2` | 0 | two periods |
+| `DensityPlot[Exp[-(x^2 + y^2)] Sin[3 x]]` | `{{-5, 5}, {-1.5, 1.5}}` | 151 | the wave packet (Plot3D's window) |
+
+Scaling a field's picture scales the window: `{y, (1 - x^2/100) y - x}` is van
+der Pol with `x -> 10 x`, and its window is exactly ten times (`{{-35, 35},
+{-45, 45}}`). `leaks --atExit` over the reference cases and every routine: 0
+leaks.
+
+### 18.6 Open issues
+
+- Semi-stable cycles (the drift touches 0 without changing sign) are not found,
+  and a cycle that encloses no equilibrium in the provisional window is not
+  sought.
+- A weak focus whose drift stays below `10^-4` a turn at every radius tried
+  (cubic in `r` near the point) is reported a centre.
+- A featureless field keeps the components' surface windows, which know nothing
+  of the flow (`{Log[x], 1/y}` is `{0, 10}` wide; its interesting region is near
+  `x = 1`, `y = 0`).
+- Poles written through `Tan`/`Sec` (no denominator after `Together`) are not
+  singular sets of the field; a periodic field still gets two periods.

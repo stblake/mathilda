@@ -16,6 +16,7 @@
  *   Standard Graphics options pass through (Axes, AspectRatio→1, Frame, …) */
 
 #include "densityplot.h"
+#include "plotrange.h"
 #include "plot_common.h"
 #include "compile/autocompile.h"   /* machine fast path for the grid body */
 #include "iter.h"
@@ -189,6 +190,15 @@ static Expr* dp_color(Expr* cfn, double t) {
 
 Expr* builtin_densityplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* DensityPlot[f], DensityPlot[f, x, y] (and with options): the ranges are
+     * estimated (DensityPlot`EstimatePlotRange, the surface's window). */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_DENSITY)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_DENSITY, "DensityPlot");
+        if (!rw) return NULL;
+        Expr* out = builtin_densityplot(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 3) return NULL;
 
     Expr* body = res->data.function.args[0]; /* held */

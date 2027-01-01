@@ -32,7 +32,9 @@ typedef enum {
     PR_KIND_CONTOUR,      /* ContourPlot[f | lhs == rhs | {...}, x, y]: 2    */
     PR_KIND_REGION,       /* RegionPlot[ineq, x, y]: 2                       */
     PR_KIND_PARAMETRIC,   /* ParametricPlot[{x, y}, t] (1) or [.., u, v] (2) */
-    PR_KIND_POLAR         /* PolarPlot[r, theta]: 1                          */
+    PR_KIND_POLAR,        /* PolarPlot[r, theta]: 1                          */
+    PR_KIND_DENSITY,      /* DensityPlot[f, x, y]: 2 (the surface window)    */
+    PR_KIND_VECTOR        /* VectorPlot / StreamPlot[{vx, vy}, x, y]: 2      */
 } PrPlotKind;
 
 /* plot_auto_range_rewrite for any kind: Head[body], Head[body, opts...],
@@ -71,6 +73,23 @@ Expr* builtin_prp_cusps(Expr* res);
 Expr* builtin_prp_self_intersections(Expr* res);
 Expr* builtin_prq_closing_angle(Expr* res);
 Expr* builtin_prq_origin_passages(Expr* res);
+
+/* The field plots (plotrange_fields.c): the phase-portrait window of a
+ * vector field {vx, vy} (or a list of fields: the hull), with the same
+ * guarantees; DensityPlot's window is plot_estimate_range_2d's. */
+void plot_estimate_range_vector(Expr* body, Expr* xv, Expr* yv, double r[4]);
+
+/* DensityPlot`EstimatePlotRange, VectorPlot`EstimatePlotRange,
+ * StreamPlot`EstimatePlotRange and the vector-field routines
+ * VectorPlot`EstimatePlotRange`<Kind> (plotrange_fields.c). */
+Expr* builtin_density_estimate_range(Expr* res);
+Expr* builtin_vector_estimate_range(Expr* res);
+Expr* builtin_stream_estimate_range(Expr* res);
+Expr* builtin_prv_equilibria(Expr* res);
+Expr* builtin_prv_singularities(Expr* res);
+Expr* builtin_prv_nullclines(Expr* res);
+Expr* builtin_prv_limit_cycles(Expr* res);
+Expr* builtin_prv_separatrices(Expr* res);
 
 /* Plot`EstimatePlotRange[f, x] / [f] and Plot3D`EstimatePlotRange[f, x, y] / [f]. */
 Expr* builtin_plot_estimate_range(Expr* res);

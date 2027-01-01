@@ -20,6 +20,7 @@
  *   Standard Graphics options pass through (Axes, AspectRatio→1, Frame, …) */
 
 #include "vectorplot.h"
+#include "plotrange.h"
 #include "plot_common.h"
 #include "compile/autocompile.h"   /* machine fast path for the field components */
 #include "iter.h"
@@ -279,6 +280,16 @@ static Expr* vp_color(Expr* cfn, double speed_norm,
 
 Expr* builtin_vectorplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* VectorPlot[{vx, vy}], VectorPlot[{vx, vy}, x, y] (and with options):
+     * the ranges are estimated (VectorPlot`EstimatePlotRange, the phase
+     * portrait's window). */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_VECTOR)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_VECTOR, "VectorPlot");
+        if (!rw) return NULL;
+        Expr* out = builtin_vectorplot(rw);
+        expr_free(rw);
+        return out;
+    }
     /* VectorPlot[{vx, vy}, {x, xmin, xmax}, {y, ymin, ymax}] is the base form
      * (three arguments); options follow. */
     if (argc < 3) return NULL;
