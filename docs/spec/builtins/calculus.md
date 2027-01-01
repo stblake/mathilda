@@ -11141,6 +11141,48 @@ top-down pass. Over a primitive top it adds a fresh unknown for each homogeneous
 solution. Not covered yet (undecided): a hypertangent top. Derivation:
 `docs/notes/bronstein_extensions.tex`, §T11.
 
+## Risch`LimitedIntegrate — the limited integration problem (v0.7761)
+
+`Risch`LimitedIntegrate[f, {w1, ..., wm}, x]` finds `v` and constants `c1, ..., cm`
+with
+
+    f == D[v] + c1 w1 + ... + cm wm
+
+(Bronstein, *Symbolic Integration I*, §7.2). It is the parametric Risch DE
+`D[v] + 0 v == f - c1 w1 - ... - cm wm` with `c0 = 1` (p. 249), solved by
+`Risch`ParametricRischDE` over the same field, with the same optional kernel and
+constant arguments.
+
+- `{v, {c1, ..., cm}}`: a solution, checked exactly. An undetermined constant is 0.
+  The solution need not be unique: `v` may absorb a `w_i` that is a derivative in
+  the field.
+- `"NoSolution"`: no `v` and constants exist (a proof).
+- `$Failed`: undecided.
+
+| Input | Result |
+|---|---|
+| `Risch`LimitedIntegrate[x/Log[x]^2, {x/Log[x]}, x]` | `{-x^2/Log[x], {2}}` ([SI] Example 7.2.2: `∫x/log(x)² = -x²/log(x) + 2 Li(x²)`) |
+| `Risch`LimitedIntegrate[1/Log[x], {1/x}, x]` | `"NoSolution"` |
+| `Risch`LimitedIntegrate[D[x E^x Log[x], x] + 5 E^x/x, {E^x/x}, x]` | `{E^x x Log[x], {5}}` |
+| `Risch`LimitedIntegrate[Log[x], {}, x]` | `{-x + x Log[x], {}}` |
+
+**Limited integration inside the Risch DE (campaign II, v0.7761).** The Risch DE's
+own limited-integration steps are now this linear problem. Before, they
+integrated in the field with the elementary integrator and then tried to fold or
+prove independent the new logarithms of the answer, which [SI] p. 245 calls
+incomplete. The affected steps:
+- the cancellation case with `-b` a logarithmic derivative;
+- the antidifferentiation `D H = c` after SPDE;
+- `RdeBoundDegreePrim`'s `α = D z + s Dθ`;
+- the field integrator's θ^{≥1} coefficients over a logarithm (§5.8).
+
+The cancellation case runs the parametric top-down pass, with a fresh constant for
+each homogeneous solution, and solves the residual as linear constraints. The old
+route is kept as the fallback when the linear decision is undecided. In the field
+integrator the elementary route runs first and the parametric decision only where
+it is undecided: run first, the parametric equation cost about 10x on integrands
+with symbolic parameters.
+
 ## PolynomialQuotientRemainder
 
 Single-pass companion to `PolynomialQuotient` / `PolynomialRemainder`.

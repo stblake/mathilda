@@ -2665,3 +2665,14 @@ C marks closed: tower/decide dependent monomials, Liouvillian level (2), more th
   derivative -> Phase 4/7). integrate-family: all pass except the pre-existing
   `integration_shootout_harness_tests` (local Maxima broken: SBCL core built for another host).
   Next: Phase 0 part 2 (RDE witnesses come with Phase 1), then Phase 1.
+- **2027-01-02, v0.7761 (Phase 1, part 1).** [SI] §7.2 in the C Risch DE. The cancellation case with
+  `-b` a log-derivative and `D H = c` are decided by `rde_cancel_linear` (Lemma T21.1). RdeBoundDegreePrim's
+  limited integration and the field integrator's theta^{>=1} coefficients over a logarithm are solved as
+  parametric Risch DEs (T21.2). New builtin `Risch`LimitedIntegrate`. The adversarial review found no false
+  certificate in the new decision (about 2,400 cases solvable by construction). It did find name collisions
+  of the internal `rm*` symbols with user symbols, which gave false certificates and wrong answers; they are
+  now `Risch`Private``. Hunts: 26 -> 25 undecided, 0 false certificates. Their blockers are now constant
+  fields (algebraic constants 10, transcendental constants 5: Phase 3) and several tangents (Phase 2). The
+  marks `log-derivative branch integral undecided` / `antidifferentiation D H = c` remain only as the exits
+  where both the linear decision and the fallback are undecided. Coverage limit (review): the field
+  integrator's new parametric branch is never reached by the hunts (the elementary route decides first).

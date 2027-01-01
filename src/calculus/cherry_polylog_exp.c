@@ -84,7 +84,7 @@ Expr* rt_cherry_polylog_exp(Expr* f, Expr* x) {
     Expr* u = NULL;
     Expr* F = rt_exp_kernelize(f, x, &u);
     if (!F || !u) { if (F) expr_free(F); if (u) expr_free(u); return NULL; }
-    Expr* th = mk_sym("rmT");
+    Expr* th = mk_sym(RT_KERNEL_T);
     if (!rt_is_poly(u, x) || rt_degree(u, x) != 1) {
         expr_free(F); expr_free(u); expr_free(th); return NULL;
     }

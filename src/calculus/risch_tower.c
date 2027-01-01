@@ -1233,7 +1233,7 @@ static bool rt_tower_build_core(Expr* f, Expr* x, RtTower* T, size_t min_n,
      * the primitive's post-ordering tower index by matching its exponent. */
     Expr** rules = malloc((6 * n + 2 * T->nm + nx + 1) * sizeof(Expr*)); size_t nr = 0;
     for (size_t i = 0; i < n; i++) {
-        char nm[32]; snprintf(nm, sizeof(nm), "rmR%zu", i);
+        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmR%zu", i);
         T->t[i] = expr_new_symbol(nm);
         if (T->kind[i] == RT_LOG || T->kind[i] == RT_PRIM) {
             rules[nr++] = expr_new_function(expr_new_symbol(SYM_Rule),

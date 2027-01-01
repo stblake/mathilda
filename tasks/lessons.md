@@ -5752,3 +5752,21 @@ write behaviour on its own terms from the start rather than scrubbing later.
 ## 2026-12-28: verify an agent's side-bug list before dispatching fixes
 The Solve canonical-form agent reported four "bugs in other parts of the system"; I relayed them and launched four fix agents without checking. Three were not bugs: `NumberQ[Overflow[]]` is True in the reference (deliberate since v0.6618), `Cases` with shared-name Alternatives was correct (a misread probe), and `Solve[x^(1/3) == -1, x, Reals]` is `{}` in the reference too (principal power; the real gap was Surd).
 Rule: an agent's incidental finding is a hypothesis. Before relaying it as a bug or dispatching a fix, reproduce it on the current binary AND check the reference's answer once (wolframscript, one-off). Say "unverified" when relaying it otherwise.
+
+## 2027-01-02 — Never rewrite test expectations mechanically (campaign II, Phase 1)
+
+- **What happened.** A new suite's expectations were written in InputForm and compared in
+  the printer's form. A loop rewrote each failing `Expected` to the `Actual` it printed.
+  That was right for the formatting mismatches, but the loop then reached three
+  True/False verdicts and flipped them too, matching the first occurrence of the string,
+  which was a different assertion. Caught by reading the diff. One expectation was in
+  fact wrong (`Int Log[x] Log[1 + x]` needs Li2, so False is right), and the others
+  were corrupted by the loop.
+- **Rule.** Automate only formatting fixes (the same value, a different printed form). A
+  change of value (True/False, a number, "NoSolution") is decided by hand, from the
+  mathematics, assertion by assertion. Print all actual values first, then edit.
+- **Second lesson, the same step.** A certificate path that runs an expensive decision
+  FIRST can cost 10x where a cheap route already decides (the parametric Risch DE over
+  Q(a, b): 19-30 s per case against under 1 s). Time the affected suites before and after
+  (the 46 s -> 558 s suite was green only because `TimeConstrained[..] =!= False` passes
+  on a time-out). Put the new decision where the old route ends undecided.

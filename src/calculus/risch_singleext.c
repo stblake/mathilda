@@ -153,7 +153,7 @@ Expr* rt_exp_kernelize(Expr* f, Expr* x, Expr** u_out) {
     Expr** rules = malloc(2 * nw * sizeof(Expr*));
     for (size_t j = 0; j < nw; j++) {
         Expr* tk = expr_new_function(expr_new_symbol(SYM_Power),
-            (Expr*[]){ expr_new_symbol("rmT"), expr_new_integer(kof[j]) }, 2);
+            (Expr*[]){ expr_new_symbol(RT_KERNEL_T), expr_new_integer(kof[j]) }, 2);
         rules[2 * j] = expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Exp),
                 (Expr*[]){ expr_copy(ws[j]) }, 1), expr_copy(tk) }, 2);
@@ -179,7 +179,7 @@ Expr* rt_exp_poly_case(Expr* f, Expr* x) {
     Expr* F = rt_exp_kernelize(f, x, &uexp);
     if (!F) return NULL;
 
-    Expr* tsym = expr_new_symbol("rmT");
+    Expr* tsym = expr_new_symbol(RT_KERNEL_T);
     /* The structural conditions of the acceptance test below first: they are
      * cheap scans, and the Together is not (a whole TrigToExp'd integrand with
      * a Log[u] left in it spent the decision's 30 s budget here; Tanh hunt,
@@ -325,14 +325,14 @@ static bool rt_is_ratl_in_xt(Expr* e, Expr* x, Expr* t) {
  * polynomial part.  Correct by construction — a solution certifies
  * D(sum c_i Log g_i) = num/d exactly. */
 static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
-    Expr* tsym = expr_new_symbol("rmT");
+    Expr* tsym = expr_new_symbol(RT_KERNEL_T);
     Expr* rules; Expr* Dt; Expr* kernel_back;
     if (is_log) {
         Expr* logu = expr_new_function(expr_new_symbol(SYM_Log),
             (Expr*[]){ expr_copy(u) }, 1);
         rules = expr_new_function(expr_new_symbol(SYM_List),
             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
-                (Expr*[]){ logu, expr_new_symbol("rmT") }, 2) }, 1);
+                (Expr*[]){ logu, expr_new_symbol(RT_KERNEL_T) }, 2) }, 1);
         Expr* du = rt_eval2("D", expr_copy(u), expr_copy(x));
         Expr* invu = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(u), expr_new_integer(-1) }, 2);
@@ -347,12 +347,12 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
             (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(u) }, 2);
         rules = expr_new_function(expr_new_symbol(SYM_List),
             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
-                (Expr*[]){ eu, expr_new_symbol("rmT") }, 2),
+                (Expr*[]){ eu, expr_new_symbol(RT_KERNEL_T) }, 2),
               expr_new_function(expr_new_symbol(SYM_Rule),
-                (Expr*[]){ peu, expr_new_symbol("rmT") }, 2) }, 2);
+                (Expr*[]){ peu, expr_new_symbol(RT_KERNEL_T) }, 2) }, 2);
         Expr* up = rt_eval2("D", expr_copy(u), expr_copy(x));
         Dt = expr_new_function(expr_new_symbol(SYM_Times),
-            (Expr*[]){ up, expr_new_symbol("rmT") }, 2);
+            (Expr*[]){ up, expr_new_symbol(RT_KERNEL_T) }, 2);
         kernel_back = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(u) }, 2);
     }
@@ -403,7 +403,7 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
             Expr** negterms = malloc((ng + 1) * sizeof(Expr*));
             negterms[0] = expr_copy(num);
             for (size_t i = 0; i < ng; i++) {
-                char nm[24]; snprintf(nm, sizeof(nm), "rmK%zu", i);
+                char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmK%zu", i);
                 Expr* dgx = rt_eval2("D", expr_copy(g[i]), expr_copy(x));
                 Expr* dgt = rt_eval2("D", expr_copy(g[i]), expr_copy(tsym));
                 Expr* dgi = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
@@ -429,7 +429,7 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
              * (review F1: a/(1 + E^u) gave 0, the a -> 0 solution) */
             Expr** ua = NULL; size_t un = 0, ucap = 0;
             for (size_t i = 0; i < ng; i++) {
-                char nm[24]; snprintf(nm, sizeof(nm), "rmK%zu", i);
+                char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmK%zu", i);
                 rs_unk_push(&ua, &un, &ucap, nm);
             }
             Expr* ulist = rs_unk_list(ua, un);
@@ -463,7 +463,7 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
                 if (const_res) {
                 Expr** rterms = malloc(ng * sizeof(Expr*));
                 for (size_t i = 0; i < ng; i++) {
-                    char nm[24]; snprintf(nm, sizeof(nm), "rmK%zu", i);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmK%zu", i);
                     Expr* gib = rt_eval_own(expr_new_function(
                         expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ expr_copy(g[i]),
@@ -483,7 +483,7 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
                 if (R) {
                     Expr** zero = malloc(ng * sizeof(Expr*));
                     for (size_t i = 0; i < ng; i++) {
-                        char nm[24]; snprintf(nm, sizeof(nm), "rmK%zu", i);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmK%zu", i);
                         zero[i] = expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                     }
@@ -528,7 +528,7 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
  * tower cases — a mis-reduction must decline, never ship a wrong form).
  * Runs only after rt_frac_try declines. */
 static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
-    Expr* tsym = expr_new_symbol("rmT");
+    Expr* tsym = expr_new_symbol(RT_KERNEL_T);
     Expr* Dt = NULL; Expr* kernel_back = NULL; Expr* F = NULL;
     if (is_log) {
         /* Log[u] -> t; Log[u]^k is Power[Log[u], k] so the inner rewrite
@@ -536,7 +536,7 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
         Expr* rules = expr_new_function(expr_new_symbol(SYM_List),
             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Log),
-                    (Expr*[]){ expr_copy(u) }, 1), expr_new_symbol("rmT") }, 2) }, 1);
+                    (Expr*[]){ expr_copy(u) }, 1), expr_new_symbol(RT_KERNEL_T) }, 2) }, 1);
         Expr* du = rt_eval2("D", expr_copy(u), expr_copy(x));
         Expr* invu = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(u), expr_new_integer(-1) }, 2);
@@ -556,7 +556,7 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
         if (Fk && uexp) {
             Expr* up = rt_eval2("D", expr_copy(uexp), expr_copy(x));
             Dt = expr_new_function(expr_new_symbol(SYM_Times),
-                (Expr*[]){ up, expr_new_symbol("rmT") }, 2);   /* u' t */
+                (Expr*[]){ up, expr_new_symbol(RT_KERNEL_T) }, 2);   /* u' t */
             kernel_back = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(uexp) }, 2);
             F = rt_eval1("Together", Fk);
@@ -600,7 +600,7 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
             if (Dd) {
                 Expr* logpart = rt_eval_call("Integrate`TranscendentalLogPart",
                     (Expr*[]){ expr_copy(num), expr_copy(den), expr_copy(tsym),
-                              expr_new_symbol("rmZ"), Dd, expr_copy(x) }, 6);
+                              expr_new_symbol("Risch`Private`rmZ"), Dd, expr_copy(x) }, 6);
                 /* Unevaluated (declined) iff the head is unchanged.  A RootSum
                  * log part (residues of degree >= 3, review F7) is declined here
                  * too: the later cases give it a better form -- the kernelized
@@ -682,7 +682,7 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
  * only when D is coprime to theta (no theta = 0 pole — that Laurent case is
  * left to the hyperexponential path). */
 static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
-    Expr* tsym = expr_new_symbol("rmT");
+    Expr* tsym = expr_new_symbol(RT_KERNEL_T);
     Expr* F = NULL; Expr* Dt = NULL; Expr* kback = NULL; Expr* uu = NULL;
     if (is_log) {
         Expr* u = rt_find_log_of_x(f, x);
@@ -698,7 +698,7 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
         Expr* rl = expr_new_function(expr_new_symbol(SYM_List),
             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Log),
-                    (Expr*[]){ expr_copy(uu) }, 1), expr_new_symbol("rmT") }, 2) }, 1);
+                    (Expr*[]){ expr_copy(uu) }, 1), expr_new_symbol(RT_KERNEL_T) }, 2) }, 1);
         Expr* F0 = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
             (Expr*[]){ expr_copy(f), rl }, 2));
         F = F0 ? rt_eval1("Together", F0) : NULL;
@@ -708,7 +708,7 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
         if (uu) {
             Expr* up = rt_eval2("D", expr_copy(uu), expr_copy(x));
             Dt = expr_new_function(expr_new_symbol(SYM_Times),
-                (Expr*[]){ up, expr_new_symbol("rmT") }, 2);   /* u' t */
+                (Expr*[]){ up, expr_new_symbol(RT_KERNEL_T) }, 2);   /* u' t */
             kback = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(uu) }, 2);
         }
@@ -780,7 +780,7 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
             size_t nt = 0;
             for (long p = 0; p < dH; p++)
                 for (long k = 0; k <= Nx; k++) {
-                    char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHh%ldv%ld", p, k);
                     hterms[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_symbol(nm),
                           expr_new_function(expr_new_symbol(SYM_Power),
@@ -797,7 +797,7 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
             size_t ntq = 0;
             qterms[ntq++] = ratpart;
             for (size_t j = 0; j < ng; j++) {
-                char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
+                char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHc%zu", j);
                 qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_symbol(nm),
                       expr_new_function(expr_new_symbol(SYM_Log),
@@ -826,11 +826,11 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
                 Expr** ua = NULL; size_t un = 0, ucap = 0;
                 for (long p = 0; p < dH; p++)
                     for (long k = 0; k <= Nx; k++) {
-                        char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHh%ldv%ld", p, k);
                         rs_unk_push(&ua, &un, &ucap, nm);
                     }
                 for (size_t j = 0; j < ng; j++) {
-                    char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHc%zu", j);
                     rs_unk_push(&ua, &un, &ucap, nm);
                 }
                 Expr* ulist = rs_unk_list(ua, un);
@@ -852,12 +852,12 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
                     size_t zi = 0;
                     for (long p = 0; p < dH; p++)
                         for (long k = 0; k <= Nx; k++) {
-                            char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
+                            char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHh%ldv%ld", p, k);
                             zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                         }
                     for (size_t j = 0; j < ng; j++) {
-                        char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHc%zu", j);
                         zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                     }
@@ -927,7 +927,7 @@ static bool rt_one_kernel(Expr* f, Expr* x, bool want_log) {
     if (want_log) {
         Expr* ul = rt_find_log_of_x(f, x);          /* borrowed */
         if (!ul) return false;
-        Expr* sym = expr_new_symbol("rmT1K");
+        Expr* sym = expr_new_symbol("Risch`Private`rmT1K");
         F = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ expr_copy(f),
             expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(ul), sym }, 2) }, 2));
     } else {
@@ -990,7 +990,7 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
     if (rt_find_exp_of_x(F, x) != NULL || rt_find_log_of_x(F, x) != NULL) {
         expr_free(F); if (uexp) expr_free(uexp); return NULL;
     }
-    Expr* tsym = expr_new_symbol("rmT");
+    Expr* tsym = expr_new_symbol(RT_KERNEL_T);
     Expr* result = NULL;
 
     Expr* G = rt_eval1("Together", expr_copy(F));
@@ -1080,7 +1080,7 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
             /* Laurent part: sum_i (sum_k rmW.. x^k) t^i. */
             for (long i = ilo; i <= ihi; i++) {
                 for (long k = 0; k <= Nx; k++) {
-                    char nm[32]; snprintf(nm, sizeof(nm), "rmW%ldv%ld", i - ilo, k);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmW%ldv%ld", i - ilo, k);
                     qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_symbol(nm),
                           expr_new_function(expr_new_symbol(SYM_Power),
@@ -1095,7 +1095,7 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
                 size_t nh = 0;
                 for (long p = 0; p < dH; p++)
                     for (long k = 0; k <= Nx; k++) {
-                        char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHh%ldv%ld", p, k);
                         hterms[nh++] = expr_new_function(expr_new_symbol(SYM_Times),
                             (Expr*[]){ expr_new_symbol(nm),
                               expr_new_function(expr_new_symbol(SYM_Power),
@@ -1111,7 +1111,7 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
             }
             /* Log part: sum_j rmHc.. Log(g_j). */
             for (size_t j = 0; j < ng; j++) {
-                char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
+                char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHc%zu", j);
                 qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_symbol(nm),
                       expr_new_function(expr_new_symbol(SYM_Log),
@@ -1142,16 +1142,16 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
                 Expr** ua = NULL; size_t un = 0, ucap = 0;
                 for (long i = ilo; i <= ihi; i++)
                     for (long k = 0; k <= Nx; k++) {
-                        char nm[32]; snprintf(nm, sizeof(nm), "rmW%ldv%ld", i - ilo, k);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmW%ldv%ld", i - ilo, k);
                         rs_unk_push(&ua, &un, &ucap, nm);
                     }
                 for (long p = 0; p < dH; p++)
                     for (long k = 0; k <= Nx; k++) {
-                        char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHh%ldv%ld", p, k);
                         rs_unk_push(&ua, &un, &ucap, nm);
                     }
                 for (size_t j = 0; j < ng; j++) {
-                    char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHc%zu", j);
                     rs_unk_push(&ua, &un, &ucap, nm);
                 }
                 Expr* ulist = rs_unk_list(ua, un);
@@ -1173,18 +1173,18 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
                     size_t zi = 0;
                     for (long i = ilo; i <= ihi; i++)
                         for (long k = 0; k <= Nx; k++) {
-                            char nm[32]; snprintf(nm, sizeof(nm), "rmW%ldv%ld", i - ilo, k);
+                            char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmW%ldv%ld", i - ilo, k);
                             zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                         }
                     for (long p = 0; p < dH; p++)
                         for (long k = 0; k <= Nx; k++) {
-                            char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
+                            char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHh%ldv%ld", p, k);
                             zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                         }
                     for (size_t j = 0; j < ng; j++) {
-                        char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmHc%zu", j);
                         zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                     }

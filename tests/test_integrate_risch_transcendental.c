@@ -1795,7 +1795,7 @@ static void test_campaign_step3a_param_rde(void) {
     assert_eval_eq("Risch`ParametricRischDE[1 + Tan[x]^2, {Tan[x], 1}, x]", "$Failed", 0);
     assert_eval_eq("Risch`RischDECertifiedReason[]", "\"parametric: hypertangent top\"", 0);
     /* an input naming an internal unknown stays unevaluated */
-    assert_eval_eq("Head[Risch`ParametricRischDE[0, {rmPc1, 1}, x]]", "Risch`ParametricRischDE", 0);
+    assert_eval_eq("Head[Risch`ParametricRischDE[0, {Risch`Private`rmPc1, 1}, x]]", "Risch`ParametricRischDE", 0);
 }
 
 /* C completeness campaign, steps 3b and 3c: a Liouvillian primitive top

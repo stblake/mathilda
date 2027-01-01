@@ -3028,6 +3028,9 @@ add_executable(method_elementaryq_tests test_method_elementaryq.c $<TARGET_OBJEC
 target_include_directories(method_elementaryq_tests PRIVATE ../src ../src/calculus)
 add_test(NAME method_elementaryq_tests COMMAND method_elementaryq_tests)
 
+add_executable(risch_param_tests test_risch_param.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(risch_param_tests PRIVATE ../src ../src/calculus)
+add_test(NAME risch_param_tests COMMAND risch_param_tests)
 add_executable(risch_rde_tower_tests test_risch_rde_tower.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(risch_rde_tower_tests PRIVATE ../src ../src/calculus)
 add_test(NAME risch_rde_tower_tests COMMAND risch_rde_tower_tests)

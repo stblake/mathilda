@@ -26,6 +26,10 @@ Expr* rt_hermite_case(Expr* f, Expr* x);    /* Hermite (repeated pole) reduction
 
 /* Kernelize a single-primitive exponential extension (E^(k u) -> rmT^k);
  * sets *u_out to the primitive exponent.  NULL if no single-primitive form. */
+/* The kernel symbol rt_exp_kernelize writes E^(k u) as (RT_KERNEL_T^k): a
+ * private-context name, so no user symbol can be mistaken for it (campaign II
+ * review: a user's rmT, rmR0 or rmPw in the input gave false certificates). */
+#define RT_KERNEL_T "Risch`Private`rmT"
 Expr* rt_exp_kernelize(Expr* f, Expr* x, Expr** u_out);
 
 #endif /* MATHILDA_RISCH_SINGLEEXT_H */

@@ -795,7 +795,7 @@ Expr* rt_cherry_exp_multiterm(Expr* f, Expr* x) {
     Expr* uexp = NULL;
     Expr* F = rt_exp_kernelize(f, x, &uexp);
     if (!F || !uexp) { if (F) expr_free(F); if (uexp) expr_free(uexp); return NULL; }
-    Expr* t = mk_sym("rmT");
+    Expr* t = mk_sym(RT_KERNEL_T);
 
     Expr* G   = rt_eval1("Together", expr_copy(F));
     Expr* num = G ? rt_eval1("Numerator", expr_copy(G)) : NULL;

@@ -4272,6 +4272,85 @@ an exact relation are one class). It is used only when some $h_j$ is not $\pm$ a
 i.e.\ it has a generator the classes lack; otherwise the tower is built as before. f12-elem-7 now has the levels $e^{x/2}$, $e^{x^2}$ and a verified
 antiderivative. Test: \code{test\_campaign\_d5\_exp\_lattice}.
 
+\section*{T21. Limited integration as a linear problem (campaign II, Phase 1)}
+
+Four steps of the C Risch DE asked whether an element of the field has an
+antiderivative in the field, or in the field plus a constant multiple of
+$\theta$:
+\begin{itemize}
+\item the log-derivative branch of PolyRischDECancel;
+\item the antidifferentiation $DH = c$ after SPDE;
+\item RdeBoundDegreePrim's $\alpha = Dz + s\,D\theta$;
+\item the $\theta^{\ge 1}$ coefficients of IntegratePrimitivePolynomial.
+\end{itemize}
+They answered by integrating with the elementary integrator and then folding,
+or proving independent, the new logarithms of the answer. [SI] p.~245 calls this
+approach incomplete, and it was the source of the marks ``log-derivative branch
+integral undecided'', ``antidifferentiation $D H = c$'' and ``limited integration
+undecided''. They are now decided as [SI] \S7.2 does: as a parametric Risch
+equation.
+
+\begin{lemma}[T21.1, linear cancellation]
+Let $K = k(\theta)$, $\theta$ a primitive or hyperexponential monomial with
+$\mathrm{Const}(K) = \mathrm{Const}(k) = C$, $b \in k$ with $-b = Dz/z +
+m\,D\theta/\theta$ for some $z \in k^*$, $m \in \mathbb{Z}$ ($m = 0$ when $\theta$ is
+primitive), $c \in k[\theta]$ and $n \ge 0$. Run the top-down pass of
+\texttt{rde\_polyrischde\_cancel\_par} on $Dq + bq = c$, $\deg q \le n$, with
+\begin{itemize}
+\item every homogeneous coefficient $\lambda_j z\theta^j$ (primitive top) a fresh
+  unknown constant $\lambda_j$;
+\item every coefficient equation over $k$ solved recursively in parametric mode.
+\end{itemize}
+Impose the residual $c - Dq - bq$ and the recorded constraints as linear equations
+over $C$ in the unknowns. Then $Dq + bq = c$ has a solution
+$q \in k[\theta]$ of degree at most $n$ if and only if the system has a solution
+over $C$; every such solution gives one, and an inconsistent system is a proof
+that there is none.
+\end{lemma}
+
+\begin{proof}
+The pass is linear in the right-hand side, and the unknowns enter only through
+the right-hand sides. Every exit on a right-hand side that contains an unknown
+drops the offending part instead of failing ([SI] \S7.1's reduction to a
+constant linear system; T11).
+
+\emph{Exponential top.} $D(s\theta^j) = (Ds + j\eta s)\theta^j$, so the coefficient
+equations decouple. A solution exists iff each one has a solution in $k$, and a
+homogeneous solution at the resonant $j = -m$ never matters.
+
+\emph{Primitive top.} $D(s\theta^j) = Ds\,\theta^j + j\,D\theta\,s\,\theta^{j-1}$.
+Here $s_j$ is determined by the degree-$j$ equation up to a solution
+$\lambda_j z$ of the homogeneous equation ($Dz + bz = 0$). The choice of
+$\lambda_j$ moves the degree $j-1$ coefficient, which is [SI] \S5.8's limited
+integration. Carrying $\lambda_j$ as an unknown covers every choice.
+
+\emph{Completeness.} Let $q^*$ be a solution. At the values $\lambda^*$ of its
+homogeneous parts, every dropped part vanishes (a dropped part is one no solution
+can remove), so the pass computes $q(\lambda^*) = q^*$ and $\lambda^*$ satisfies
+every constraint.
+
+\emph{Soundness.} Conversely, the residual is among the constraints, so any
+constant solution makes $q(\lambda)$ a solution. It is then checked against the
+equation and the degree bound.
+
+A step inside the pass that is not decided (a marked step, or an undecided
+constraint system) makes the whole verdict undecided.
+\end{proof}
+
+\begin{corollary}[T21.2]
+$\alpha \in k$ is $Dz + s\,D\theta$ with $z \in k$ and $s \in C$ iff the parametric
+equation $Dz + 0\cdot z = \alpha - s\,D\theta$ over $k$ has a solution. For a
+$\theta^{\ge 1}$ coefficient $r$ of IntegratePrimitivePolynomial over a logarithm
+$\theta = t_L$, no solution proves $f$ not elementary ([SI] Thm.~5.8.1).
+\end{corollary}
+
+\paragraph{Order and cost.} In the Risch DE the linear decision runs first, with
+the old integral in $K$ as the fallback. In the field integrator it is the
+reverse: the elementary route is fast on the common cases and decides most of
+them, while the parametric equation over $\mathbb{Q}(\text{params})$ cost up to
+30~s per case when run first. \code{Risch`LimitedIntegrate} exposes the $m$-term
+problem. Tests: \code{risch\_param\_tests}.
+
 \part*{Part G. The full algorithm: algebraic functions at any level}
 \addcontentsline{toc}{part}{Part G}
 

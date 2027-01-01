@@ -587,11 +587,11 @@ static int rt_limited_integrate(Expr* r, Expr* x, Expr* u, int is_bottom,
     Expr* logu = expr_new_function(expr_new_symbol(SYM_Log),
         (Expr*[]){ expr_copy(u) }, 1);
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
-        (Expr*[]){ logu, expr_new_symbol("rmT") }, 2);
+        (Expr*[]){ logu, expr_new_symbol("Risch`Private`rmT") }, 2);
     Expr* Rsub = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ R, rule }, 2));   /* adopts R */
     if (!Rsub) return -1;
-    Expr* tsym = expr_new_symbol("rmT");
+    Expr* tsym = expr_new_symbol("Risch`Private`rmT");
     int rc = -1;
     if (rt_free_of_head(Rsub, "Log") && rt_is_poly(Rsub, tsym)
         && rt_degree(Rsub, tsym) <= 1) {
@@ -626,12 +626,12 @@ Expr* rt_log_poly_case(Expr* f, Expr* x) {
     Expr* logu = expr_new_function(expr_new_symbol(SYM_Log),
         (Expr*[]){ expr_copy(u) }, 1);
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
-        (Expr*[]){ logu, expr_new_symbol("rmT") }, 2);
+        (Expr*[]){ logu, expr_new_symbol("Risch`Private`rmT") }, 2);
     Expr* F = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ expr_copy(f), rule }, 2));
     if (!F) return NULL;
 
-    Expr* tsym = expr_new_symbol("rmT");
+    Expr* tsym = expr_new_symbol("Risch`Private`rmT");
     /* Require: pure polynomial in theta, no residual logs (single
      * extension), and genuine theta-dependence. */
     if (!rt_is_poly(F, tsym) || !rt_free_of_head(F, "Log")

@@ -503,7 +503,7 @@ Expr* rt_exp_ratreduce_case(Expr* f, Expr* x) {
     Expr* F = rt_exp_kernelize(f, x, &uexp);
     if (!F || !uexp) { if (F) expr_free(F); if (uexp) expr_free(uexp); return NULL; }
 
-    Expr* t = expr_new_symbol("rmT");
+    Expr* t = expr_new_symbol("Risch`Private`rmT");
     Expr* up = rt_eval2("D", expr_copy(uexp), expr_copy(x));   /* u' = a */
     Expr* result = NULL;
 

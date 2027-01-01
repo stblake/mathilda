@@ -160,7 +160,7 @@ static void rde_par_require(Expr* e) {              /* consumes e */
 /* A fresh unknown constant (a homogeneous coefficient), appended to the
  * unknowns of the running solve.  Returns a new reference to the symbol. */
 static Expr* rde_par_fresh(void) {
-    char nm[32]; snprintf(nm, sizeof(nm), "rmPl%zu", g_rde_par_nfresh++);
+    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmPl%zu", g_rde_par_nfresh++);
     size_t n = g_rde_par_unk->data.function.arg_count;
     Expr** a = malloc((n + 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) a[i] = expr_copy(g_rde_par_unk->data.function.args[i]);
@@ -1928,6 +1928,34 @@ static int rc_integrate_in_K(Expr* F, RdeCtx* C, Expr** Q) {
  * rc_integrate_in_K: a new logarithm in the answer is not a proof). */
 static int rc_limited_integrate_prim(Expr* alpha, RdeCtx* C, Expr** s_out) {
     *s_out = NULL;
+    /* [SI] §7.2 as a parametric Risch DE over k (campaign II, Phase 1): alpha
+     * = D z + s D tau with z in k and s constant is the equation D z + 0 z =
+     * alpha - s D tau for (z, s) -- no integration in K, no new logarithm to
+     * fold.  Its "no" is a proof; an undecided run falls back to the
+     * integral in K below. */
+    if (C->m >= 0 && (C->T->kind[C->m] == RT_LOG || C->T->kind[C->m] == RT_PRIM)) {
+        RdeCtx Clo = { C->T, C->m - 1, C->x, (C->m - 1 >= 0) ? C->T->t[C->m - 1] : C->x };
+        Expr* sym = expr_new_symbol("Risch`Private`rmLIs");
+        Expr* g = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ expr_copy(alpha),
+            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(sym),
+                expr_copy(C->T->Dcoef[C->m]) }, 3) }, 2));
+        Expr* unk = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ sym }, 1);
+        Expr* zero = expr_new_integer(0);
+        Expr* z = NULL; Expr* sol = NULL;
+        RdeCertState s1 = rde_cert_begin();
+        int st = g ? rde_tower_param(zero, g, &Clo, unk, &z, &sol) : -1;
+        rde_cert_end(s1);
+        expr_free(zero); expr_free(unk);
+        if (g) expr_free(g);
+        if (z) expr_free(z);
+        if (st == 1 && sol && rt_head_is(sol, "List") && sol->data.function.arg_count == 1) {
+            *s_out = rde_canon(sol->data.function.args[0]);
+            expr_free(sol);
+            return 1;
+        }
+        if (sol) expr_free(sol);
+        if (st == 0) return 0;                      /* proved: no (z, s) */
+    }
     Expr* Q = NULL;
     int ik = rc_integrate_in_K(alpha, C, &Q);
     if (ik != 1) return ik;                          /* 0: proved no solution */
@@ -2778,6 +2806,92 @@ static Expr* rde_polyrischde_cancel_par(Expr* b, Expr* c, RdeCtx* C, long n) {
     return q;
 }
 
+/* The cancellation case decided LINEARLY (campaign II, Phase 1; [SI] §7.2):
+ * D q + b q = c, q in k[tau] of degree <= n, b in k, with -b a logarithmic
+ * derivative in k (the homogeneous equation has the solution z; b = 0: z = 1).
+ * The old route integrated c/w in K by the elementary integrator and then tried
+ * to fold or prove independent the new logarithms of the answer
+ * (rde_cancel_logderiv, "integration in K"): the approach [SI] p. 245 calls
+ * incomplete, and the source of the "log-derivative branch integral undecided"
+ * and "antidifferentiation D H = c" marks.  Here the same question is the
+ * parametric top-down pass of rde_polyrischde_cancel_par in a scope of its own:
+ * each homogeneous coefficient lambda_m z enters as a fresh CONSTANT unknown
+ * (it only moves the coefficient below: [SI] §5.8's limited integration), every
+ * lower-field equation is solved recursively in parametric mode, and the
+ * residual c - (D q + b q), linear in the unknowns, must vanish.  That is a
+ * linear system over the constants:
+ *   completeness -- a solution q* = q(lambda*) of degree <= n makes every
+ *     dropped part vanish at lambda*, so the pass computes it and lambda*
+ *     satisfies the constraints;
+ *   soundness -- any constant solution of the constraints makes q(lambda) a
+ *     solution (it is the residual), and q is checked against the equation.
+ * Returns 1 with *q_out owned, 0 (proved: no polynomial solution of degree
+ * <= n), -1 undecided (a marked step inside, or an undecided constraint
+ * system).  It marks nothing itself: each caller runs it in a certification
+ * scope of its own and marks its own site when it stays undecided. */
+static int rde_par_solve(Expr** cons, size_t ncons, RdeCtx* C, Expr* unk, Expr** rules);
+static Expr* rde_polyrischde_cancel_par(Expr* b, Expr* c, RdeCtx* C, long n);
+static Expr* rde_par_subst(Expr* e, Expr* rules, Expr* unk);
+static int rde_cancel_linear(Expr* b, Expr* c, RdeCtx* C, long n, Expr** q_out) {
+    *q_out = NULL;
+    /* a scope of its own: save the outer parametric state */
+    int    s_par = g_rde_par;
+    Expr*  s_unk = g_rde_par_unk;
+    Expr** s_cons = g_rde_par_cons;
+    size_t s_n = g_rde_par_ncons, s_cap = g_rde_par_cap;
+    g_rde_par = 1;
+    g_rde_par_unk = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    g_rde_par_cons = NULL; g_rde_par_ncons = g_rde_par_cap = 0;
+
+    RdeCertState saved = rde_cert_begin();
+    bool resid_failed = false;
+    Expr* q = rde_polyrischde_cancel_par(b, c, C, n);
+    if (q) {
+        Expr* res = rc_rde_residual(c, q, b, C);
+        Expr* tog = res ? rde_ev1("Together", res) : NULL;
+        Expr* num = tog ? rde_ev1("Numerator", tog) : NULL;
+        Expr* ex = num ? rde_ev1("Expand", num) : NULL;
+        if (!ex) { expr_free(q); q = NULL; resid_failed = true; }   /* undecided, not a "no" */
+        else if (rt_is_zero(ex)) expr_free(ex);
+        else rde_par_require(ex);        /* linear in the unknowns; c-free: inconsistent */
+    }
+    bool unc = rde_cert_uncertain();
+    rde_cert_end(saved);
+
+    Expr*  unk = g_rde_par_unk;
+    Expr** cons = g_rde_par_cons;
+    size_t ncons = g_rde_par_ncons;
+    g_rde_par = s_par; g_rde_par_unk = s_unk;
+    g_rde_par_cons = s_cons; g_rde_par_ncons = s_n; g_rde_par_cap = s_cap;
+
+    int status = -1;
+    if (!q) status = resid_failed ? -1 : 0;          /* every exit of the pass is c-free */
+    else {
+        Expr* rules = NULL;
+        int ps = rde_par_solve(cons, ncons, C, unk, &rules);
+        if (ps == 0) status = 0;
+        else if (ps == 1) {
+            Expr* q0 = rde_par_subst(q, rules, unk);
+            if (q0 && rc_ispoly(q0, C) && rc_deg(q0, C) <= n) {
+                Expr* r0 = rc_rde_residual(c, q0, b, C);
+                Expr* t0 = r0 ? rde_ev1("Together", r0) : NULL;
+                Expr* n0 = t0 ? rde_ev1("Numerator", t0) : NULL;
+                Expr* e0 = n0 ? rde_ev1("Expand", n0) : NULL;
+                if (e0 && rt_is_zero(e0)) { *q_out = q0; q0 = NULL; status = 1; }
+                if (e0) expr_free(e0);
+            }
+            if (q0) expr_free(q0);
+            expr_free(rules);
+        }
+        expr_free(q);
+    }
+    for (size_t i = 0; i < ncons; i++) expr_free(cons[i]);
+    free(cons);
+    expr_free(unk);
+    if (status == 0 && unc) status = -1;             /* a "no" behind a mark proves nothing */
+    return status;
+}
+
 static Expr* rde_polyrischde_cancel(Expr* b, Expr* c, RdeCtx* C, long n) {
     RtKind kind = C->T->kind[C->m];
     Expr* eta = (kind == RT_EXP) ? C->T->Dcoef[C->m] : NULL;
@@ -2795,8 +2909,21 @@ static Expr* rde_polyrischde_cancel(Expr* b, Expr* c, RdeCtx* C, long n) {
         branch = mb ? rc_param_log_deriv(mb, eta, C, &mm, &z) : -1;
         if (mb) expr_free(mb);
         if (branch == 1) {
+            /* -b = Dw/w, w = z tau^mm: decided linearly ([SI] §7.2, no
+             * integration in K); the old three-way integral in K only as a
+             * fallback when the linear decision is undecided */
             Expr* q = NULL;
-            int r = rde_cancel_logderiv(c, z, mm, C, n, &q);
+            RdeCertState s1 = rde_cert_begin();
+            int r = rde_cancel_linear(b, c, C, n, &q);
+            rde_cert_end(s1);
+            if (r < 0) {
+                RdeCertState s2 = rde_cert_begin();
+                int r2 = rde_cancel_logderiv(c, z, mm, C, n, &q);
+                bool u2 = rde_cert_uncertain();
+                rde_cert_end(s2);
+                if (r2 == 1) r = 1;
+                else if (r2 == 0 && !u2) r = 0;
+            }
             expr_free(z);
             if (r == 1) return q;
             if (r == 0) return NULL;                 /* proved: no solution */
@@ -3471,9 +3598,21 @@ static Expr* rde_tower_impl(Expr* f, Expr* g, RdeCtx* C) {
                     /* D H = c, deg H <= m: the log-derivative branch with w = 1
                      * (three-way integral in K, the constant of integration
                      * fixed by the degree; campaign step 1) */
-                    Expr* one = expr_new_integer(1);
-                    int r = rde_cancel_logderiv(sp.c, one, 0, C, sp.m, &H);
-                    expr_free(one);
+                    Expr* zero = expr_new_integer(0);
+                    RdeCertState s1 = rde_cert_begin();
+                    int r = rde_cancel_linear(zero, sp.c, C, sp.m, &H);   /* [SI] §7.2, linear */
+                    rde_cert_end(s1);
+                    expr_free(zero);
+                    if (r < 0) {
+                        Expr* one = expr_new_integer(1);
+                        RdeCertState s2 = rde_cert_begin();
+                        int r2 = rde_cancel_logderiv(sp.c, one, 0, C, sp.m, &H);
+                        bool u2 = rde_cert_uncertain();
+                        rde_cert_end(s2);
+                        expr_free(one);
+                        if (r2 == 1) r = 1;
+                        else if (r2 == 0 && !u2) r = 0;
+                    }
                     if (r < 0) rde_cert_mark("tower: antidifferentiation D H = c");
                 }
             } else if (tan) {
@@ -3563,6 +3702,44 @@ static Expr* rde_par_subst(Expr* e, Expr* rules, Expr* unk) {
     return out;
 }
 
+/* Solve the constraints of a parametric run (campaign step 3a; factored out
+ * 2027-01-02 for the linear cancellation decision, campaign II Phase 1): the
+ * constraints are polynomials in x and the tower variables, linear in the
+ * unknowns `unk`, each of which must vanish for CONSTANT unknowns.  Returns 1
+ * with *rules owned (a List of Rule; free unknowns are absent), 0 when the
+ * system is inconsistent (a proof: no constants satisfy it), -1 undecided. */
+static int rde_par_solve(Expr** cons, size_t ncons, RdeCtx* C, Expr* unk, Expr** rules) {
+    *rules = NULL;
+    if (ncons == 0) { *rules = expr_new_function(expr_new_symbol(SYM_List), NULL, 0); return 1; }
+    /* one equation sum_k cons_k w^k = 0 in an auxiliary variable w keeps the
+     * constraints apart in CoefficientList */
+    Expr* w = expr_new_symbol("Risch`Private`rmPw");
+    Expr** tm = malloc(ncons * sizeof(Expr*));
+    for (size_t k = 0; k < ncons; k++)
+        tm[k] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(cons[k]),
+            expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_copy(w), expr_new_integer((int64_t)k) }, 2) }, 2);
+    Expr* lhs = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), tm, ncons));
+    free(tm);
+    size_t nv = (C->T ? C->T->n : 0) + 2;
+    Expr** vv = malloc(nv * sizeof(Expr*));
+    vv[0] = expr_copy(C->x);
+    for (size_t i = 0; C->T && i < C->T->n; i++) vv[i + 1] = expr_copy(C->T->t[i]);
+    vv[nv - 1] = w;
+    Expr* vars = expr_new_function(expr_new_symbol(SYM_List), vv, nv);
+    free(vv);
+    if (!lhs) { expr_free(vars); return -1; }
+    Expr* sol = rt_solve_ansatz(expr_new_function(expr_new_symbol(SYM_Equal),
+        (Expr*[]){ lhs, expr_new_integer(0) }, 2), vars, unk);
+    int st = -1;
+    if (sol && rt_head_is(sol, "List")) {
+        if (sol->data.function.arg_count == 0) st = 0;
+        else { *rules = expr_copy(sol->data.function.args[0]); st = 1; }
+    }
+    if (sol) expr_free(sol);
+    return st;
+}
+
 int rde_tower_param(Expr* f, Expr* g, RdeCtx* C, Expr* unknowns,
                     Expr** y_out, Expr** sol_out) {
     *y_out = NULL; *sol_out = NULL;
@@ -3599,37 +3776,8 @@ int rde_tower_param(Expr* f, Expr* g, RdeCtx* C, Expr* unknowns,
     int status = -1;
     Expr* rules = NULL;                              /* List of Rule, or NULL: none */
     if (y) {
-        if (ncons == 0) {
-            rules = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
-        } else {
-            /* the constraints are polynomials in x and the tower variables,
-             * linear in the unknowns; one equation sum_k cons_k w^k = 0 in an
-             * auxiliary variable w keeps them apart in CoefficientList */
-            Expr* w = expr_new_symbol("rmPw");
-            Expr** tm = malloc(ncons * sizeof(Expr*));
-            for (size_t k = 0; k < ncons; k++)
-                tm[k] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(cons[k]),
-                    expr_new_function(expr_new_symbol(SYM_Power),
-                        (Expr*[]){ expr_copy(w), expr_new_integer((int64_t)k) }, 2) }, 2);
-            Expr* lhs = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), tm, ncons));
-            free(tm);
-            size_t nv = (C->T ? C->T->n : 0) + 2;
-            Expr** vv = malloc(nv * sizeof(Expr*));
-            vv[0] = expr_copy(C->x);
-            for (size_t i = 0; C->T && i < C->T->n; i++) vv[i + 1] = expr_copy(C->T->t[i]);
-            vv[nv - 1] = w;
-            Expr* vars = expr_new_function(expr_new_symbol(SYM_List), vv, nv);
-            free(vv);
-            Expr* sol = rt_solve_ansatz(expr_new_function(expr_new_symbol(SYM_Equal),
-                (Expr*[]){ lhs, expr_new_integer(0) }, 2), vars, unk);
-            if (sol && rt_head_is(sol, "List")) {
-                if (sol->data.function.arg_count == 0) status = 0;       /* inconsistent */
-                else {
-                    rules = expr_copy(sol->data.function.args[0]);
-                }
-            }
-            if (sol) expr_free(sol);
-        }
+        int ps = rde_par_solve(cons, ncons, C, unk, &rules);
+        if (ps == 0) status = 0;                     /* inconsistent */
         if (rules) {
             Expr* y0 = rde_par_subst(y, rules, unk);
             Expr* g0 = rde_par_subst(g, rules, unk);

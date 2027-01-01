@@ -109,7 +109,7 @@ Expr* rt_log_tower_case(Expr* f, Expr* x) {
     Expr** ts = malloc(nl * sizeof(Expr*));
     Expr** rules = malloc(nl * sizeof(Expr*));
     for (size_t i = 0; i < nl; i++) {
-        char nm[32]; snprintf(nm, sizeof(nm), "rmtw%zu", i);
+        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmtw%zu", i);
         ts[i] = expr_new_symbol(nm);
         rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_copy(logs[i]), expr_copy(ts[i]) }, 2);
@@ -223,7 +223,7 @@ Expr* rt_log_tower_case(Expr* f, Expr* x) {
             long* ev = malloc(nlv * sizeof(long));
             for (long k = 0; k <= Ntop; k++)
                 for (long m = 0; m < nmono; m++) {
-                    char nm[64]; snprintf(nm, sizeof(nm), "rmLp%ld_%ld", k, m);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmLp%ld_%ld", k, m);
                     rt_decode_mono(m, bd, nlv, ev);
                     Expr* mono = rt_build_monomial(lv, ev, nlv);
                     qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
@@ -232,7 +232,7 @@ Expr* rt_log_tower_case(Expr* f, Expr* x) {
                             (Expr*[]){ expr_copy(top), expr_new_integer(k) }, 2) }, 3);
                 }
             for (size_t j = 0; j < ng; j++) {
-                char nm[32]; snprintf(nm, sizeof(nm), "rmLc%zu", j);
+                char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmLc%zu", j);
                 qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_symbol(nm),
                       expr_new_function(expr_new_symbol(SYM_Log),
@@ -274,11 +274,11 @@ Expr* rt_log_tower_case(Expr* f, Expr* x) {
                 size_t nu = 0;
                 for (long k = 0; k <= Ntop; k++)
                     for (long m = 0; m < nmono; m++) {
-                        char nm[64]; snprintf(nm, sizeof(nm), "rmLp%ld_%ld", k, m);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmLp%ld_%ld", k, m);
                         us[nu++] = expr_new_symbol(nm);
                     }
                 for (size_t j = 0; j < ng; j++) {
-                    char nm[32]; snprintf(nm, sizeof(nm), "rmLc%zu", j);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmLc%zu", j);
                     us[nu++] = expr_new_symbol(nm);
                 }
                 Expr* ulist = expr_new_function(expr_new_symbol(SYM_List), us, nu);
@@ -302,12 +302,12 @@ Expr* rt_log_tower_case(Expr* f, Expr* x) {
                     size_t zi = 0;
                     for (long k = 0; k <= Ntop; k++)
                         for (long m = 0; m < nmono; m++) {
-                            char nm[64]; snprintf(nm, sizeof(nm), "rmLp%ld_%ld", k, m);
+                            char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmLp%ld_%ld", k, m);
                             zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                         }
                     for (size_t j = 0; j < ng; j++) {
-                        char nm[32]; snprintf(nm, sizeof(nm), "rmLc%zu", j);
+                        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmLc%zu", j);
                         zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                     }
@@ -472,7 +472,7 @@ Expr* rt_exp_tower_case(Expr* f, Expr* x) {
     Expr** ts = malloc(nl * sizeof(Expr*));
     Expr** rules = malloc(2 * nl * sizeof(Expr*));
     for (size_t i = 0; i < nl; i++) {
-        char nm[32]; snprintf(nm, sizeof(nm), "rmte%zu", i);
+        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmte%zu", i);
         ts[i] = expr_new_symbol(nm);
         rules[2 * i] = expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Exp),
@@ -613,7 +613,7 @@ Expr* rt_exp_tower_case(Expr* f, Expr* x) {
             long* ev = malloc(nlv * sizeof(long));
             for (long i = ilo; i <= ihi; i++)
                 for (long m = 0; m < nmono; m++) {
-                    char nm[40]; snprintf(nm, sizeof(nm), "rmEp%ld_%ld", i - ilo, m);
+                    char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmEp%ld_%ld", i - ilo, m);
                     rt_decode_mono(m, bd, nlv, ev);
                     for (size_t j = 0; j < nlv; j++) ev[j] += lo[j];  /* Laurent shift */
                     Expr* mono = rt_build_monomial(lv, ev, nlv);
@@ -624,7 +624,7 @@ Expr* rt_exp_tower_case(Expr* f, Expr* x) {
                             (Expr*[]){ expr_copy(top), expr_new_integer(i) }, 2) }, 3);
                 }
             for (size_t j = 0; j < ng; j++) {
-                char nm[40]; snprintf(nm, sizeof(nm), "rmEc%zu", j);
+                char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmEc%zu", j);
                 syms[nsym++] = expr_new_symbol(nm);
                 qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_symbol(nm),
@@ -844,10 +844,10 @@ static Expr* rt_field_lrt_logpart(Expr* Rr, Expr* den, RtTower* T, long L,
      * part is non-elementary, Thm 5.6.1(ii)) instead of declining silently. */
     Expr* logpart = g_rt_decide_mode
         ? rt_eval_call("Integrate`TranscendentalLogPart",
-              (Expr*[]){ a, rad, expr_copy(t), expr_new_symbol("rmZ"), Dd, gate,
+              (Expr*[]){ a, rad, expr_copy(t), expr_new_symbol("Risch`Private`rmZ"), Dd, gate,
                          expr_new_symbol(SYM_True) }, 7)
         : rt_eval_call("Integrate`TranscendentalLogPart",
-              (Expr*[]){ a, rad, expr_copy(t), expr_new_symbol("rmZ"), Dd, gate }, 6);
+              (Expr*[]){ a, rad, expr_copy(t), expr_new_symbol("Risch`Private`rmZ"), Dd, gate }, 6);
     /* Non-constant-residue verdict marker (decision mode): the simple part has no
      * elementary integral — raise the decision and decline the (empty) log part. */
     if (logpart && logpart->type == EXPR_SYMBOL
@@ -2079,7 +2079,7 @@ static Expr* rt_prim_laurent_coeff(Expr* F, RtTower* T, long j, Expr* x, long k)
     Expr* tau = T->t[j];
     if (k > 0) a = rt_coeff(fp, tau, k);
     else {
-        Expr* sg = expr_new_symbol("rmLIs");
+        Expr* sg = expr_new_symbol("Risch`Private`rmLIs");
         Expr* inv = rt_eval1("Together", rt_eval2("ReplaceAll", expr_copy(fs),
             expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(tau),
                 expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(sg), expr_new_integer(-1) }, 2) }, 2)));
@@ -2098,7 +2098,7 @@ static int rt_limited_prim(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
     *s_out = NULL; *c_out = NULL;
     Expr* eta = T->Dcoef[L];
     RdeCtx Clo = { T, L - 1, x, L - 1 >= 0 ? T->t[L - 1] : x };
-    Expr* cs = expr_new_symbol("rmLIc");
+    Expr* cs = expr_new_symbol("Risch`Private`rmLIc");
     Expr* unk = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(cs) }, 1);
     int rc = -1;
     /* the shape eta = g tau^k, tau = t_{L-1} exponential, k != 0 */
@@ -2198,8 +2198,69 @@ static int rt_limited_prim(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
     return rc;
 }
 
+static int rt_limited_field_integrate_elem(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
+                                           Expr** s_out, Expr** c_out);
+/* LimitedIntegrate in the field integrator: the elementary route first
+ * (rt_limited_field_integrate_elem: integrate r over K_{L-1}, fold or prove
+ * independent its new logarithms) -- it is fast on the common cases -- and,
+ * where it ends UNDECIDED on a theta^{>=1} coefficient over a logarithm t_L,
+ * the decision of [SI] §5.8/§7.2 (campaign II, Phase 1): s must lie in
+ * K_{L-1} with no new logarithm and c be constant, i.e. the parametric Risch
+ * DE D s = r - c D t_L over K_{L-1}, whose "no" is the §5.8 certificate.  (Run
+ * first, the parametric equation cost 10x on integrands with symbolic
+ * parameters, where the elementary route decides at once.) */
 static int rt_limited_field_integrate_std(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
                                           Expr** s_out, Expr** c_out) {
+    *s_out = NULL; *c_out = NULL;
+    RdeCertState sc0 = rde_cert_begin();
+    int r0 = rt_limited_field_integrate_elem(r, T, L, x, is_bottom, s_out, c_out);
+    bool unc = rde_cert_uncertain();
+    const char* why = rde_cert_reason();
+    rde_cert_end(sc0);
+    if (r0 == 0 || !unc) return r0;                  /* an answer, or decided (a certificate) */
+    if (*s_out) { expr_free(*s_out); *s_out = NULL; }
+    if (*c_out) { expr_free(*c_out); *c_out = NULL; }
+    /* A theta^{>=1} coefficient over a logarithm t_L ([SI] §5.8,
+     * IntegratePrimitivePolynomial): s must lie in K_{L-1}, with no new
+     * logarithm, and c be constant -- [SI] §7.2's limited integration
+     * r = D s + c D t_L, decided as the parametric Risch DE D s = r - c D t_L
+     * over K_{L-1} (campaign II, Phase 1).  No elementary integration of r, no
+     * new logarithm to fold or prove independent: the route below is the
+     * fallback when this one is undecided.  Its "no" is the §5.8 certificate. */
+    if (!is_bottom && T->kind[L] == RT_LOG) {
+        RdeCtx Clo = { T, L - 1, x, L - 1 >= 0 ? T->t[L - 1] : x };
+        Expr* cs = expr_new_symbol("Risch`Private`rmLIc");
+        Expr* unk = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(cs) }, 1);
+        Expr* g = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ expr_copy(r),
+            expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(-1), expr_copy(cs), expr_copy(T->Dcoef[L]) }, 3) }, 2));
+        Expr* zero = expr_new_integer(0);
+        Expr *sv = NULL, *sol = NULL;
+        RdeCertState sc = rde_cert_begin();
+        int st = g ? rde_tower_param(zero, g, &Clo, unk, &sv, &sol) : -1;
+        rde_cert_end(sc);
+        expr_free(zero); expr_free(cs); expr_free(unk);
+        if (g) expr_free(g);
+        if (st == 1 && sol && rt_head_is(sol, "List") && sol->data.function.arg_count == 1) {
+            *s_out = sv;
+            Expr* cv = expr_copy(sol->data.function.args[0]);
+            if (rt_is_zero(cv)) expr_free(cv); else *c_out = cv;
+            expr_free(sol);
+            return 0;
+        }
+        if (sv) expr_free(sv);
+        if (sol) expr_free(sol);
+        if (st == 0) {
+            rt_dec_nonelem_why("LimitedIntegrate (Sec 5.8, 7.2): no s in K and constant c with D s + c D t = r");
+            return -1;
+        }
+    }
+    rde_cert_mark(why ? why : "LimitedIntegrate: lower integral undecided");
+    return -1;
+}
+
+static int rt_limited_field_integrate_elem(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
+                                           Expr** s_out, Expr** c_out) {
     *s_out = NULL; *c_out = NULL;
     Expr* R = rt_field_integrate(r, T, L - 1, x, NULL);  /* lower field: no partial */
     if (!R) {

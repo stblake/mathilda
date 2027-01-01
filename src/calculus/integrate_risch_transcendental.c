@@ -659,7 +659,7 @@ static bool rt_has_logtrig_of_x(const Expr* e, Expr* x) {
 }
 static bool rt_pi_is_a_parameter(Expr* f, Expr* x) {
     if (rt_has_logtrig_of_x(f, x)) return false;
-    Expr* a = expr_new_symbol("rmPiParam");
+    Expr* a = expr_new_symbol("Risch`Private`rmPiParam");
     Expr* fa = rt_eval2("ReplaceAll", expr_copy(f), expr_new_function(expr_new_symbol(SYM_Rule),
         (Expr*[]){ expr_new_symbol(SYM_Pi), expr_copy(a) }, 2));
     bool only = fa && !rt_has_transcendental_constant(fa, x);
@@ -719,8 +719,8 @@ static RtDecision rt_decide_constants_as_parameters(Expr* f, Expr* x) {
     }
     Expr** rules = malloc(na * sizeof(Expr*));
     for (size_t i = 0; i < na; i++) {
-        char name[32];
-        snprintf(name, sizeof name, "rmTcParam%zu", i);
+        char name[96];
+        snprintf(name, sizeof name, "Risch`Private`rmTcParam%zu", i);
         rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ atoms[i], expr_new_symbol(name) }, 2);    /* adopts atoms[i] */
     }
@@ -1444,13 +1444,13 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
     /* the unknown constants rmPc1..rmPcm, which the input must not mention */
     Expr** us = malloc((m ? m : 1) * sizeof(Expr*));
     for (size_t i = 0; i < m; i++) {
-        char nm[32]; snprintf(nm, sizeof(nm), "rmPc%zu", i + 1);
+        char nm[96]; snprintf(nm, sizeof(nm), "Risch`Private`rmPc%zu", i + 1);
         us[i] = expr_new_symbol(nm);
     }
     Expr* unk = expr_new_function(expr_new_symbol(SYM_List), us, m);
     free(us);
     {   /* argument by argument: FreeQ of the call itself would re-enter it */
-        Expr* w = expr_new_symbol("rmPw");
+        Expr* w = expr_new_symbol("Risch`Private`rmPw");
         bool clash = false;
         for (size_t a = 0; a < ac && !clash; a++) {
             Expr* arg = res->data.function.args[a];
@@ -1516,6 +1516,38 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
     if (y) expr_free(y);
     if (sol) expr_free(sol);
     return st == 0 ? expr_new_string("NoSolution") : expr_new_symbol(SYM_DollarFailed);
+}
+
+/* Risch`LimitedIntegrate[f, {w1, ..., wm}, x] / [..., {kernels}] /
+ * [..., {kernels}, {params}] -- the limited integration problem ([SI] §7.2,
+ * campaign II Phase 1): find v in the field and constants c1..cm with
+ *     f == D[v] + c1 w1 + ... + cm wm.
+ * It is the parametric Risch DE D[v] + 0 v == f + c1 (-w1) + ... + cm (-wm)
+ * ([SI] p. 249, c0 = 1), solved by builtin_risch_parametric_rischde over the
+ * same field: returns {v, {c1, ..., cm}} (a free constant is 0), "NoSolution"
+ * (proved) or $Failed (undecided). */
+static Expr* builtin_risch_limited_integrate(Expr* res) {
+    size_t ac = (res->type == EXPR_FUNCTION) ? res->data.function.arg_count : 0;
+    if (ac < 3 || ac > 5) return NULL;
+    Expr* wl = res->data.function.args[1];
+    if (!rt_head_is(wl, "List") || res->data.function.args[2]->type != EXPR_SYMBOL) return NULL;
+    size_t m = wl->data.function.arg_count;
+    Expr** gs = malloc((m + 1) * sizeof(Expr*));
+    gs[0] = expr_copy(res->data.function.args[0]);
+    for (size_t i = 0; i < m; i++)
+        gs[i + 1] = expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_new_integer(-1), expr_copy(wl->data.function.args[i]) }, 2);
+    Expr* gl = expr_new_function(expr_new_symbol(SYM_List), gs, m + 1);
+    free(gs);
+    Expr** av = malloc(ac * sizeof(Expr*));
+    av[0] = expr_new_integer(0);
+    av[1] = gl;
+    for (size_t a = 2; a < ac; a++) av[a] = expr_copy(res->data.function.args[a]);
+    Expr* call = expr_new_function(expr_new_symbol("Risch`ParametricRischDE"), av, ac);
+    free(av);
+    Expr* r = builtin_risch_parametric_rischde(call);    /* borrows call */
+    expr_free(call);
+    return r;
 }
 
 /* Risch`RischDECertifiedReason[] — the first uncertain path of the last
@@ -1627,6 +1659,15 @@ void integrate_risch_transcendental_init(void) {
         "Risch`RischDECertifiedReason).  Optional 4th and 5th arguments: extra tower\n"
         "kernels {k1, ...} and symbolic constants {a1, ...}, as for\n"
         "Risch`RischDECertified.");
+    rt_install("Risch`LimitedIntegrate", builtin_risch_limited_integrate,
+        "Risch`LimitedIntegrate[f, {w1, ..., wm}, x] solves the limited integration\n"
+        "problem f == D[v] + c1 w1 + ... + cm wm for v and constants c_i together\n"
+        "(Bronstein, Symbolic Integration I, sec. 7.2), in C(x) or the tower of the\n"
+        "Log/Exp/Tan kernels of the inputs, as the parametric Risch DE with f = 0.\n"
+        "Returns {v, {c1, ..., cm}} (a free constant is 0), \"NoSolution\" when no\n"
+        "v and constants exist (proved), or $Failed when undecided (see\n"
+        "Risch`RischDECertifiedReason).  Optional 4th and 5th arguments: extra tower\n"
+        "kernels and symbolic constants, as for Risch`ParametricRischDE.");
     rt_install("Risch`RischDECertifiedReason", builtin_risch_rischde_certified_reason,
         "Risch`RischDECertifiedReason[] names the first undecided path of the last\n"
         "Risch`RischDECertified call that returned $Failed (a String), or None.");
