@@ -825,7 +825,9 @@ toward the range, and every interior turning point of either kind is kept, so
 the left branches of `PolyGamma[1, x]` on `{-3, 3}` (minima near 9, above the
 band of the right half) are shown. A point the compiled body cannot answer (a
 machine kernel outside its covered domain, as `PolyGamma[1, x]` for `x < 0`) is
-evaluated by the interpreter, silently, rather than dropped. `Exclusions ->
+evaluated by the interpreter, silently, rather than dropped. So is a point where
+an intermediate overflows a machine number: `E^(0.4 x)/(E^(0.4 x) + 1)` is 1 at
+`x = 4000`, where `E^(0.4 x)` is past `10^308` (issue #349). `Exclusions ->
 None` (or an explicit list without `Automatic`) opens no such break.
 
 **Automatic vertical range** — with `PlotRange -> Automatic` (the default),

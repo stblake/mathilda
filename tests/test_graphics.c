@@ -308,6 +308,25 @@ void test_plot_range_sweep_representatives(void) {
     assert_eval_eq("Clear[ok]", "Null", 0);
 }
 
+/* Issue #349: a point where an intermediate overflows a machine number
+ * (E^(0.4 x) past x = 1774) has a perfectly ordinary value (1); the compiled
+ * sampler declines it and the interpreter, whose arithmetic leaves the machine
+ * range, answers it.  The curve ran to 1774 only. */
+void test_plot_intermediate_overflow(void) {
+    assert_eval_eq("xs[g_] := With[{l = Cases[g, Line[p_] :> p, Infinity]}, {Min[l[[All, All, 1]]], Max[l[[All, All, 1]]], Min[l[[All, All, 2]]], Max[l[[All, All, 2]]]}]",
+                   "Null", 0);
+    assert_eval_eq("h349[x_] = E^(0.4 x)/(E^(0.4 x) + 1); xs[Plot[h349[x], {x, 0, 4000}]]", "{0.0, 4000.0, 0.5, 1.0}", 0);
+    assert_eval_eq("xs[Plot[E^(0.4 x)/(E^(0.4 x) + 1), {x, 0, 4000}]][[2]]", "4000.0", 0);
+    assert_eval_eq("xs[Plot[E^x/(E^x + 1), {x, 0, 4000}]][[2]]", "4000.0", 0);
+    assert_eval_eq("xs[Plot[2^x/(2^x + x), {x, 0, 4000}]][[2]]", "4000.0", 0);
+    assert_eval_eq("xs[Plot[x^200/(x^200 + 1), {x, 0, 4000}]][[2]]", "4000.0", 0);
+    assert_eval_eq("xs[Plot[1/(1 + E^(-x)), {x, -4000, 4000}]][[{1, 2}]]", "{-4000.0, 4000.0}", 0);
+    assert_eval_eq("xs[Plot[Sinh[x]/Cosh[x], {x, 0, 2000}]][[2]]", "2000.0", 0);
+    /* a declined point is a silent probe: no overflow message, Check sees none */
+    assert_eval_eq("Check[Plot[h349[x], {x, 0, 4000}]; True, False]", "True", 0);
+    assert_eval_eq("Clear[xs, h349]", "Null", 0);
+}
+
 void test_single_curve_styles(void) {
     assert_eval_eq("s = {Thickness[0.03], Red}; "
                    "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
@@ -1282,6 +1301,7 @@ int main(void) {
     TEST(test_plot_pole_range);
     TEST(test_plot_essential_singularity_range);
     TEST(test_plot_range_sweep_representatives);
+    TEST(test_plot_intermediate_overflow);
     TEST(test_single_curve_styles);
     TEST(test_parametricplot_single_legend_colour);
     TEST(test_plot_style_per_curve);

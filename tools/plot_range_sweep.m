@@ -166,5 +166,7 @@ casex[PolarPlot[2], 2, {-1.99, 1.99}, {-2.5, 2.5}];                           (*
    a truncated curve would leave the low end of the range unshown ---- *)
 case[Plot[{Sin[x], 2 Cos[x]} . {Sin[x], 2 Cos[x]}, {x, 0, 2}], {1.01, 3.99}, {0.9, 4.1}];   (* #348 *)
 case[Plot[Sqrt[{Sin[x], 2 Cos[x]} . {Sin[x], 2 Cos[x]}], {x, 0, 2}], {1.01, 1.99}, {0.9, 2.1}];  (* #348 *)
+case[Plot[E^(0.4 x)/(E^(0.4 x) + 1) - x/4000, {x, 0, 4000}], {0.01, 0.99}, {-0.1, 1.1}];  (* #349 *)
+case[Plot[E^x/(E^x + 1) - x/4000, {x, 0, 4000}], {0.01, 0.99}, {-0.1, 1.1}];             (* #349 *)
 
 Print["SUMMARY ", Normal[counts]];
