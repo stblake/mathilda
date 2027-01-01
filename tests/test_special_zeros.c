@@ -137,6 +137,38 @@ void test_airyzero_review() {
     assert_close("N[AiryAiZero[15]]", -16.90563399742994, 1e-14);
 }
 
+
+/* 2027-01 fast path: k <= 64 from a 161-digit table, larger k from the
+ * certified phase equation (DLMF 9.7.9-12), both above machine precision.
+ * The table is checked here against arb's Airy functions: each entry is a
+ * zero of its function to 100 digits, and the companion function alternates
+ * in sign across consecutive entries, so no zero is skipped or doubled. */
+void test_airyzero_fast_path() {
+    static const char* const F[4][2] = {
+        { "AiryAi", "AiryAiPrime" }, { "AiryAiPrime", "AiryAi" },
+        { "AiryBi", "AiryBiPrime" }, { "AiryBiPrime", "AiryBi" } };
+    static const char* const Z[4] = { "AiryAiZero", "AiryAiPrimeZero", "AiryBiZero", "AiryBiPrimeZero" };
+    char buf[512];
+    for (int w = 0; w < 4; w++) {
+        snprintf(buf, sizeof buf,
+                 "With[{zs = Table[N[%s[k], 100], {k, 1, 66}]},"
+                 " Max[Abs[%s /@ zs]/(1 + Abs[zs])] < 10^-94 &&"
+                 " And @@ Negative[Differences[zs]] &&"
+                 " And @@ Negative[Rest[#] Most[#]] &[%s /@ zs]]",
+                 Z[w], F[w][0], F[w][1]);
+        assert_true(buf);
+    }
+    /* phase path, mpmath at 60 digits */
+    assert_true("Abs[N[AiryAiZero[1000], 30] - (-281.031519612521552835336363963709689055717464`45)] < 10^-26");
+    assert_true("Abs[N[AiryBiPrimeZero[777], 30] - (-237.509831229675524930452572023878624348183914`45)] < 10^-26");
+    assert_true("Abs[N[AiryAiPrimeZero[65], 30] - (-45.0895068032710262989326915988563805571448237`45)] < 10^-27");
+    assert_true("Precision[N[AiryAiZero[1000], 30]] == 30.");
+    /* the fast path at 50 digits agrees with arb's zero finder, reached
+     * above the fast path's 512-bit ceiling */
+    assert_true("Abs[N[AiryAiZero[70], 50] - N[AiryAiZero[70], 200]] < 10^-48");
+    assert_true("Abs[N[AiryBiZero[5], 50] - N[AiryBiZero[5], 200]] < 10^-48");
+}
+
 /* ---- Mathieu characteristic values --------------------------------------- */
 
 void test_mathieu_char_exact() {
@@ -294,6 +326,7 @@ int main() {
     TEST(test_airyzero_symbolic);
     TEST(test_airyzero_values);
     TEST(test_airyzero_review);
+    TEST(test_airyzero_fast_path);
     TEST(test_mathieu_char_exact);
     TEST(test_mathieu_char_machine);
     TEST(test_mathieu_char_arbitrary);

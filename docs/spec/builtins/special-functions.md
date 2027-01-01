@@ -5907,9 +5907,20 @@ Out[2]= -177.009251046479206825466153442
 
 - An exact index stays symbolic and `N` gives the value (`NHoldFirst`, as for
   `ZetaZero`); a non-integer or non-positive index stays unevaluated.
-- arb's `arb_hypgeom_airy_zero` (the asymptotic expansion of the zero, DLMF
-  9.9.6-9.9.9, refined by Newton with a certified enclosure), at the requested
-  precision (abort-protected, with a `TimeConstrained` poll per rung). Without
+- Above machine precision and up to 512 bits (`N[..., 30]` and
+  `N[..., 100]` both qualify) a fast path answers: `k <= 64` from a 161-digit
+  table (checked against arb in the test suite), larger `k` from the phase
+  equation ζ − ψ(ζ) = π(4k − c)/4 of DLMF 9.7.9–9.7.12, solved by Newton on
+  the phase series ψ(ζ) = Σ e_j ζ^(1−2j) (from the modulus, DLMF 9.8.20–21)
+  and then certified from the P, Q sums with their DLMF 9.7(iii) bounds: the
+  value is returned only when the certified error is below 2^−(bits+3)
+  relative, otherwise arb answers. At 30 digits this takes ~17 µs for k > 64
+  and ~3 µs from the table (arb took 45–150 µs); at 100 digits 45–70 µs (arb
+  120–185 µs).
+- Otherwise arb's `arb_hypgeom_airy_zero` (the asymptotic expansion of the
+  zero, DLMF 9.9.6-9.9.9, refined by Newton with a certified enclosure), at
+  the requested precision (abort-protected, with a `TimeConstrained` poll per
+  rung); machine precision stays there (~4 µs). Without
   FLINT they stay unevaluated. Past arb's 62-bit index range (`k ≥ 2^62`) the
   asymptotic expansion through t^-10 (DLMF 9.9.18–9.9.19) is summed directly;
   its omitted term is below 2^-760 there, so it answers up to 740 bits
