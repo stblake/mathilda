@@ -275,6 +275,44 @@ void test_attributes() {
     assert_eval_eq("StruveL[1, {0, x}]", "{0, StruveL[1, x]}", 0);
 }
 
+/* ---- 2027-01 review fixes (AngerJ / WeberE / Kelvin) ------------------- */
+
+/* A complex machine value within `rel` (relative to |expected|). */
+static void cclose(const char* input, double er, double ei, double rel) {
+    char buf[512];
+    snprintf(buf, sizeof buf, "Abs[(%s) - (%.17g + %.17g I)] <= %.3g Abs[%.17g + %.17g I]",
+             input, er, ei, rel, er, ei);
+    assert_true(buf);
+}
+
+/* ker/kei on the rays arg z = +-3 Pi/4, where the rotated argument lands on
+ * BesselK's cut: the arb kernel's wrap test was strict and its rotation a
+ * ball, so the value came from the wrong side or not at all (review #2). The
+ * references are mpmath at 50 digits. */
+void test_kelvin_rays() {
+    cclose("KelvinKer[0., -1. + 1. I]", -0.15110610751868642, -2.8991402436369356, 1e-14);
+    cclose("KelvinKei[0., -0.001 + 0.001 I]", -0.78539934149474249, -3.8385566021803180e-6, 1e-14);
+    cclose("KelvinKer[1., -1. + 1. I]", -1.0437813785526998, -0.27052124722990789, 1e-14);
+    assert_true("Abs[N[KelvinKer[1, -1 + I], 30] - (-1.043781378552699830784324902366112`32 - "
+                "0.2705212472299078938657505102072472`32 I)] < 10^-28");
+    assert_true("Abs[N[KelvinKei[0, -1/1000 + I/1000], 30] - (-0.78539934149474249318151884078444`32 - "
+                "0.000003838556602180317973239628382335236`32 I)] < 10^-28");
+    assert_true("Abs[N[KelvinKei[1/3, -2 - 2 I], 30] - (-5.615171825419854454737617424360253`32 - "
+                "2.875292727792525960881244725070709`32 I)] < 10^-28");
+    assert_true("Abs[N[KelvinKer[-7/10, -3 + 3 I], 30] - (18.55552582138257995860315872297594`32 - "
+                "9.264292483248500847109614019886994`32 I)] < 10^-27");
+    /* the whole neighbourhood: just above, on and just below each ray, at
+     * several orders (integer, half-integer, negative, non-integer), is
+     * continuous -- machine and 30 digits */
+    assert_true("And @@ Flatten[Table[Module[{on = f[nu, r (-1 + s I)], off = f[nu, r (-1 + s (1 + d) I)]},"
+                " NumberQ[on] && Abs[on - off] < 10^-6 Abs[on]],"
+                " {f, {KelvinKer, KelvinKei, KelvinBer, KelvinBei}}, {nu, {0., 1., 0.5, -0.5, 2.3, -1.7, 3.}},"
+                " {r, {0.001, 1., 5., 30.}}, {s, {1, -1}}, {d, {10.^-9, -10.^-9}}]]");
+    assert_true("And @@ Flatten[Table[Module[{on = N[f[nu, -1 + s I], 30], off = N[f[nu, -1 + s (1 + 10^-20) I], 30]},"
+                " Abs[on - off] < 10^-18 Abs[on]],"
+                " {f, {KelvinKer, KelvinKei}}, {nu, {0, 1, 1/2, -1/2, 23/10, -17/10}}, {s, {1, -1}}]]");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -287,6 +325,7 @@ int main() {
     TEST(test_derivatives);
     TEST(test_surfaces);
     TEST(test_attributes);
+    TEST(test_kelvin_rays);
 
     printf("All StruveL / AngerJ / WeberE / Kelvin tests passed.\n");
     return 0;

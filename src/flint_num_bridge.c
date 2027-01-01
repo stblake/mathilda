@@ -3883,17 +3883,44 @@ static void nb_kelvin(acb_t res, const acb_t nu, const acb_t z, int which, slong
         acb_mul(res, res, t, prec);
         acb_clear(a); acb_clear(w);
     } else {
-        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        /* The wrap test and the rotation are EXACT. On the rays arg z = +-3 pi/4
+         * the rotated argument lands on K's cut; multiplying by the ball
+         * e^(i pi/4) gave it an imaginary part straddling 0, so arb answered
+         * for the wrong side or not at all (KelvinKer[0., -1.+1. I] lost its
+         * imaginary part -2.89914, KelvinKei[0., -0.001+0.001 I] had the
+         * wrong sign, KelvinKer[1., -1.+1. I] stayed unevaluated). Now the
+         * rays themselves take the wrapped rotation, and
+         *   z e^(+-i pi/4)   = ((zr -+ (-zi)) ... ) / sqrt 2,
+         * written as sums and differences of the exact parts of z times the
+         * real ball 1/sqrt 2, puts u EXACTLY on the positive real axis there
+         * (its imaginary part is zr + zi or zi - zr, an exact 0). */
+        arf_t zr, zi, nzr;
+        arf_init(zr); arf_init(zi); arf_init(nzr);
+        arf_set(zr, arb_midref(acb_realref(z)));
+        arf_set(zi, arb_midref(acb_imagref(z)));
+        int zr_neg = arf_sgn(zr) < 0, zi_sgn = arf_sgn(zi);
+        arf_neg(nzr, zr);                                  /* -zr, exact */
+        arb_t rs, a1, a2, X, Y;
+        arb_init(rs); arb_init(a1); arb_init(a2); arb_init(X); arb_init(Y);
+        acb_get_real(X, z);
+        acb_get_imag(Y, z);
+        arb_set_ui(rs, 2);
+        arb_rsqrt(rs, rs, prec);                           /* 1/sqrt 2 */
         for (int side = 0; side < 2; side++) {
-            /* side 0: A (rotation +pi/4, phase e^(-nu pi i/2)); side 1: B. */
+            /* side 0: A (rotation +pi/4, phase e^(-nu pi i/2)); side 1: B.
+             * A wraps for 3 pi/4 <= arg z <= pi (zi >= 0, zi <= -zr), B for
+             * -pi < arg z <= -3 pi/4 (zi < 0, zi >= zr). */
             acb_ptr out = side == 0 ? P : Q;
-            double sg = side == 0 ? 1.0 : -1.0;
-            int wrap = side == 0 ? (zr < 0.0 && zi >= 0.0 && zi < -zr)
-                                 : (zr < 0.0 && zi < 0.0 && zi > zr);
-            acb_set_d(t, sg * (wrap ? -0.75 : 0.25));
-            acb_exp_pi_i(e, t, prec);
-            acb_mul(u, z, e, prec);                        /* rotated argument */
+            int wrap = side == 0 ? (zr_neg && zi_sgn >= 0 && arf_cmp(zi, nzr) <= 0)
+                                 : (zr_neg && zi_sgn < 0 && arf_cmp(zi, zr) >= 0);
+            /* (X + iY) e^(i theta) sqrt 2 for theta = pi/4, -3 pi/4 (side 0),
+             * -pi/4, 3 pi/4 (side 1): */
+            if (side == 0 && !wrap)     { arb_sub(a1, X, Y, prec); arb_add(a2, X, Y, prec); }
+            else if (side == 0)         { arb_sub(a1, Y, X, prec); arb_add(a2, X, Y, prec); arb_neg(a2, a2); }
+            else if (!wrap)             { arb_add(a1, X, Y, prec); arb_sub(a2, Y, X, prec); }
+            else                        { arb_add(a1, X, Y, prec); arb_neg(a1, a1); arb_sub(a2, X, Y, prec); }
+            arb_mul(acb_realref(u), a1, rs, prec);
+            arb_mul(acb_imagref(u), a2, rs, prec);        /* rotated argument */
             acb_hypgeom_bessel_k(out, nu, u, prec);
             if (wrap) {
                 acb_t Iv;
@@ -3915,6 +3942,8 @@ static void nb_kelvin(acb_t res, const acb_t nu, const acb_t z, int which, slong
             acb_exp_pi_i(e, t, prec);
             acb_mul(out, out, e, prec);
         }
+        arf_clear(zr); arf_clear(zi); arf_clear(nzr);
+        arb_clear(rs); arb_clear(a1); arb_clear(a2); arb_clear(X); arb_clear(Y);
         if (which == 2) acb_add(res, P, Q, prec);
         else { acb_sub(res, P, Q, prec); acb_div_onei(res, res); }
         acb_mul_2exp_si(res, res, -1);
