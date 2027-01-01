@@ -449,7 +449,10 @@ static bool ndk_LogB_c(double bre, double bim, double zre, double zim,
                        double* rr, double* ri) {
     double complex b = bre + bim * I, z = zre + zim * I;
     double complex lb = mth_log_machine_z(b);
-    if (lb == 0.0) return false;
+    /* lb == 0: base 1 (ComplexInfinity). A non-finite lb is base 0: log z /
+     * (-Infinity) would read as 0., but the value is Indeterminate (as the
+     * scalar Log[0., 2.] and the reference give), so decline to the evaluator. */
+    if (lb == 0.0 || !isfinite(creal(lb)) || !isfinite(cimag(lb))) return false;
     double complex w = mth_log_machine_z(z) / lb;
     *rr = creal(w); *ri = cimag(w);
     return isfinite(*rr) && isfinite(*ri);

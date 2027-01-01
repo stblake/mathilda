@@ -636,10 +636,19 @@ static void test_lane_fallback(void) {
 
     /* Messages: once per declined lane, in lane order, and Quiet / Check see
      * exactly what the List path shows them. */
+    /* Mod[1., 0.] declines in the kernel and the evaluator emits Mod::indet
+     * for each 0. lane (StruveH[-5/2, 0.] used to, until v0.7721 gave it its
+     * limit 0. with no message). */
     chk_eq("qLF = Developer`ToPackedArray[{0.5, 0., 2., 0., 1.}]; "
-           "Check[StruveH[-5/2, qLF], \"CHECKED\"]", "\"CHECKED\"");
-    chk_eq("Check[StruveH[-5/2, Normal[qLF]], \"CHECKED\"]", "\"CHECKED\"");
-    chk_eq("Quiet[StruveH[-5/2, qLF]] === Quiet[StruveH[-5/2, Normal[qLF]]]", "True");
+           "Check[Mod[1., qLF], \"CHECKED\"]", "\"CHECKED\"");
+    chk_eq("Check[Mod[1., Normal[qLF]], \"CHECKED\"]", "\"CHECKED\"");
+    chk_eq("Quiet[Mod[1., qLF]] === Quiet[Mod[1., Normal[qLF]]]", "True");
+    /* Log[b, z] at base 0. is Indeterminate on every surface: the kernel used
+     * to read log z / (-Infinity) as 0., which the per-lane fallback exposed. */
+    chk_eq("Module[{b = Developer`ToPackedArray[{0., 0., 0., 0., 1., 2.}],"
+           " z = Developer`ToPackedArray[{2., 0.5, 0., -2., 2., 8.}]},"
+           " Quiet[Log[b, z]] === Quiet[Log[Normal[b], Normal[z]]] ==="
+           " {Indeterminate, Indeterminate, Indeterminate, Indeterminate, ComplexInfinity, 3.}]", "True");
     chk_eq("Check[StruveL[0.3, xsLF], \"CHECKED\"] === StruveL[0.3, Normal[xsLF]]", "True");
 
     /* An Abort / Throw raised while a declined lane is evaluated propagates
