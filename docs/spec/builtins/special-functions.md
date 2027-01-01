@@ -5326,7 +5326,9 @@ ordinary function.
   (`k b_h ∈ ℤ`: integer powers on the negative axis) is summed on the real lane
   and answers a Real (`MeijerG[{{},{}},{{0},{}},-12.]` = `E^12.`, which carried
   −2.4×10⁻¹⁰ I). Cost: 0.3 µs a point where the terms do not cancel, ~3 µs where
-  they are re-summed (a buffer spreads that over threads: grain 1024).
+  they are re-summed (a buffer spreads that over threads), plus the re-sum
+  table's one-off ~0.15 ms per Slater term the first time a parameter set
+  needs it.
   The **log case** (two of `b1…bm` an integer apart, where the `π/sin` factors
   have cancelling poles) has its own machine kernel (v0.446): the residue series
   of the Mellin–Barnes integrand, `G = Σ_k w^(β+k) Σ_j c[k][j] (log w)^j` per
@@ -5377,9 +5379,19 @@ ordinary function.
   points off the circle (log case, `m = 0`, complex parameters, both signs of
   `(−1)^(p−m−n)`, the negative axis).
 - **Buffers and Compile.** A packed List / NDArray `z` is evaluated in one pass
-  with the plan built once (`nd_parallel_for`), bit-for-bit equal to the scalar
-  path; `Compile[]` lowers MeijerG at scalar and rank-1 `z`, real and complex
-  (`OP_KERNN` / the strip-mined `OP_VKERNN_*`), and a real-typed compiled call
+  with the plan built once (`nd_parallel_for_grain`, 256 elements a chunk),
+  bit-for-bit equal to the scalar path. The scalar builtin and the buffer path
+  take their plan from an 8-entry LRU cache of the evaluator thread (the shared
+  memo is append-only), so a parameter set's lazily built re-sum table costs
+  its ~0.15 ms per Slater term once, not per call. The evaluator-free paths (the machine
+  kernel, its arb fallback, the MPFR engine) run abort-protected, polling the
+  TimeConstrained deadline every 64 machine elements and before every arb call,
+  so a timeout is taken between points and unwinds nothing: 12 timeouts leaked
+  1.67 MB through the arb fallback, now 0 (`leaks --atExit`); the overrun is one
+  arb call (~0.2 s for a `p = q = 3` log point, longer for one MPFR evaluation
+  at thousands of digits, which cannot be polled from here). `Compile[]`
+  lowers MeijerG at scalar and rank-1 `z`, real and complex (`OP_KERNN` / the
+  strip-mined `OP_VKERNN_*`), and a real-typed compiled call
   whose value is complex (`z < 0`) falls back to the interpreter rather than
   dropping the imaginary part. `CompileDiagnostics[{{v,_Real,1}}, MeijerG[{{1/3},{}},{{1/2},{1}},v]]`
   reports `Compiled -> True`.

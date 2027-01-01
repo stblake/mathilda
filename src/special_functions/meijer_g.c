@@ -61,6 +61,8 @@
 #include "print.h"              /* expr_to_string */
 #include "loadmodule.h"         /* mathilda_load_module */
 #include "infinity_rules.h"     /* infinity_direction */
+#include "funcprog.h"           /* abort_protect_push / _pop */
+#include "core.h"               /* tc_deadline_passed, tc_note_deadline */
 #include <limits.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -471,17 +473,21 @@ static Expr* mg_machine(const MgView* g) {
     if (!inexact) return NULL;                  /* exact call stays exact */
     /* A log-case plan (residue table) is memoised, so repeated scalar calls
      * with the same parameters pay its build once. */
-    SfMgPlan scratch;
-    const SfMgPlan* P = sf_mg_plan_get(ar, ai, g->n, g->p, br, bi, g->m, g->q, r,
-                                       false, &scratch);
+    /* Evaluator-free from here (plan, double kernels, the arb fallback): run it
+     * abort-protected, so a TimeConstrained timeout is taken when it returns
+     * instead of unwinding through its allocations (which leaked). The plan
+     * comes from the evaluator's cache, so repeated calls with these parameters
+     * pay for its tables once. */
+    abort_protect_push();
+    const SfMgPlan* P = sf_mg_plan_cached(ar, ai, g->n, g->p, br, bi, g->m, g->q, r);
     double rr = 0.0, ri = 0.0; bool is_c = false, ok = false, undef = false;
     if (P) {
         ok = sf_mg_eval(P, zr, zi, &rr, &ri, &is_c);
         /* no value there (a pole, or the unit circle separating two different
          * expansions): Indeterminate */
         if (!ok) undef = sf_mg_point_undefined(P, zr, zi);
-        if (P == &scratch) sf_mg_plan_free(&scratch);
     }
+    abort_protect_pop();
     if (undef) return expr_new_symbol(SYM_Indeterminate);
     if (!ok) return NULL;
     return mg_machine_result(rr, ri, is_c);
@@ -492,12 +498,25 @@ typedef struct {
     const SfMgPlan* P; const void* in; NDType dt; double* out; int any_c;
 } MgNdCtx;
 
+/* Elements per thread chunk: a MeijerG element costs 0.2-5 us (the upper end
+ * where a cancelling Slater sum is re-summed in double-double), far above the
+ * cheap element-wise kernels the default grain is sized for. */
+#define MG_ND_GRAIN 256
+/* Elements between two TimeConstrained deadline polls on the machine path
+ * (the arb fallback polls before every call). */
+#define MG_ND_POLL 64
+
 static bool mg_nd_chunk(void* vctx, size_t lo, size_t hi) {
     MgNdCtx* c = (MgNdCtx*)vctx;
     for (size_t i = lo; i < hi; i++) {
+        if ((i - lo) % MG_ND_POLL == MG_ND_POLL - 1 && tc_deadline_passed()) return false;
         double xr, xi, rr, ri; bool is_c;
         ndt_get(c->in, i, c->dt, &xr, &xi);
-        if (!sf_mg_eval(c->P, xr, xi, &rr, &ri, &is_c)) return false;
+        if (!sf_mg_eval_machine(c->P, xr, xi, &rr, &ri, &is_c)) {
+            /* the arb fallback costs milliseconds: poll before each one */
+            if (tc_deadline_passed()) return false;
+            if (!sf_mg_eval_arb(c->P, xr, xi, &rr, &ri, &is_c)) return false;
+        }
         c->out[2 * i] = rr; c->out[2 * i + 1] = is_c ? ri : 0.0;
         if (is_c && ri != 0.0) c->any_c = 1;   /* benign race: only ever set to 1 */
     }
@@ -512,23 +531,26 @@ static Expr* mg_ndarray(const MgView* g) {
     bool inexact = true;     /* a machine buffer makes every element call inexact */
     if (!mg_machine_params(g, ar, ai, br, bi, &r, &inexact)) return NULL;
     int any_c = 0;
-    SfMgPlan* scratch = malloc(sizeof *scratch);
-    if (!scratch) return NULL;
-    const SfMgPlan* P = sf_mg_plan_get(ar, ai, g->n, g->p, br, bi, g->m, g->q, r,
-                                       false, scratch);
-    if (!P) { free(scratch); return NULL; }
+    /* Evaluator-free (see mg_machine): abort-protected, polling the deadline
+     * every MG_ND_POLL elements and returning cleanly once it has passed. */
+    abort_protect_push();
+    const SfMgPlan* P = sf_mg_plan_cached(ar, ai, g->n, g->p, br, bi, g->m, g->q, r);
+    if (!P) { abort_protect_pop(); return NULL; }
     size_t sz = ndarray_size(z);
     double* buf = malloc(sizeof(double) * 2 * (sz ? sz : 1));
     bool ok = false;
     if (buf) {
         MgNdCtx ctx = { P, z->data.ndarray.data, zdt, buf, ndt_is_complex(zdt) ? 1 : 0 };
-        ok = nd_parallel_for(sz, mg_nd_chunk, &ctx);
+        ok = nd_parallel_for_grain(sz, MG_ND_GRAIN, mg_nd_chunk, &ctx);
         any_c = ctx.any_c;
     }
-    if (P == scratch) sf_mg_plan_free(scratch);
-    free(scratch);
+    abort_protect_pop();
     if (!buf) return NULL;
-    if (!ok) { free(buf); return NULL; }
+    if (!ok) {
+        free(buf);
+        if (tc_deadline_passed()) tc_note_deadline();
+        return NULL;
+    }
     NDType odt = any_c ? ((zdt == NDT_FLOAT32 || zdt == NDT_COMPLEX32) ? NDT_COMPLEX32
                                                                            : NDT_COMPLEX64)
                            : zdt;
@@ -598,7 +620,10 @@ static Expr* mg_arbitrary(const MgView* g) {
     inexact |= leaf_inexact(g->z); machine |= leaf_has_machine_real(g->z);
     if (g->r) { inexact |= leaf_inexact(g->r); machine |= leaf_has_machine_real(g->r); }
     if (!inexact || is_any_zero(g->z)) return NULL;
+    /* the arb engine never evaluates: abort-protected, like mg_machine */
+    abort_protect_push();
     Expr* v = flint_num_meijerg(g->a, g->n, g->p, g->b, g->m, g->q, g->z, g->r);
+    abort_protect_pop();
 #ifdef USE_MPFR
     if (v && machine) { Expr* d = demote_to_machine(v); expr_free(v); v = d; }
 #else
@@ -1619,7 +1644,8 @@ Expr* builtin_meijer_g(Expr* res) {
      * must not reach the scalar steps below, which would leave it unevaluated. */
     if (is_ndarray(g.z)) {
         out = mg_ndarray(&g);
-        if (!out) out = ndarray_delist_and_reeval(res);
+        /* after a timeout the element-wise route would only redo the work */
+        if (!out && !tc_deadline_passed()) out = ndarray_delist_and_reeval(res);
         goto done;
     }
     /* (2b) Thread over a List third argument. */

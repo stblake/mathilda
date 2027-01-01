@@ -1607,6 +1607,11 @@ static bool mg_eval_machine_raw(const SfMgPlan* P, double zr, double zi,
 bool sf_mg_eval(const SfMgPlan* P, double zr, double zi,
                 double* rr, double* ri, bool* is_c) {
     if (sf_mg_eval_machine(P, zr, zi, rr, ri, is_c)) return true;
+    return sf_mg_eval_arb(P, zr, zi, rr, ri, is_c);
+}
+
+bool sf_mg_eval_arb(const SfMgPlan* P, double zr, double zi,
+                    double* rr, double* ri, bool* is_c) {
     if (!P->ok || !isfinite(zr) || !isfinite(zi)) return false;
     if (zr == 0.0 && zi == 0.0) return false;
     /* no value at the point: nothing to ask arb */
@@ -1711,28 +1716,40 @@ static void sort_group(double* re, double* im, size_t lo, size_t hi) {
     }
 }
 
-const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t n, size_t p,
-                               const double* br_in, const double* bi_in, size_t m, size_t q,
-                               double r, bool memo_all, SfMgPlan* scratch) {
-    memset(scratch, 0, sizeof *scratch);
-    if (p > SF_MG_MAXP || q > SF_MG_MAXP || n > p || m > q) return NULL;
-    /* G is symmetric within each of its four parameter groups, but the Slater
-     * sum (and its double-double re-sum) adds the terms in parameter order, so
-     * two orders can differ in the last bit. Every surface meets the same
-     * sorted order here: the buffer path sees the call before the builtin's
-     * canonical sort, the scalar path after it. */
-    double ar[SF_MG_MAXP], ai[SF_MG_MAXP], br[SF_MG_MAXP], bi[SF_MG_MAXP];
+/* The sorted parameters and the memo key of a call (false: shape too big).
+ * G is symmetric within each of its four parameter groups, but the Slater sum
+ * (and its double-double re-sum) adds the terms in parameter order, so two
+ * orders can differ in the last bit. Every surface meets the same sorted order
+ * here: the buffer path sees the call before the builtin's canonical sort,
+ * the scalar path after it. */
+static bool mg_sorted_key(const double* ar_in, const double* ai_in, size_t n, size_t p,
+                          const double* br_in, const double* bi_in, size_t m, size_t q,
+                          double r, double* ar, double* ai, double* br, double* bi,
+                          double* key, size_t* len) {
+    if (p > SF_MG_MAXP || q > SF_MG_MAXP || n > p || m > q) return false;
     for (size_t j = 0; j < p; j++) { ar[j] = ar_in[j]; ai[j] = ai_in ? ai_in[j] : 0.0; }
     for (size_t j = 0; j < q; j++) { br[j] = br_in[j]; bi[j] = bi_in ? bi_in[j] : 0.0; }
     sort_group(ar, ai, 0, n); sort_group(ar, ai, n, p);
     sort_group(br, bi, 0, m); sort_group(br, bi, m, q);
     /* Key: shape code, r, then (re, im) of every parameter; q is implied by
      * the length. */
+    size_t l = 0;
+    key[l++] = sf_mg_shape_code(n, p, m); key[l++] = r;
+    for (size_t j = 0; j < p; j++) { key[l++] = ar[j]; key[l++] = ai[j]; }
+    for (size_t j = 0; j < q; j++) { key[l++] = br[j]; key[l++] = bi[j]; }
+    *len = l;
+    return true;
+}
+
+const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t n, size_t p,
+                               const double* br_in, const double* bi_in, size_t m, size_t q,
+                               double r, bool memo_all, SfMgPlan* scratch) {
+    memset(scratch, 0, sizeof *scratch);
+    double ar[SF_MG_MAXP], ai[SF_MG_MAXP], br[SF_MG_MAXP], bi[SF_MG_MAXP];
     double key[MG_KEY_MAX];
-    size_t len = 0;
-    key[len++] = sf_mg_shape_code(n, p, m); key[len++] = r;
-    for (size_t j = 0; j < p; j++) { key[len++] = ar[j]; key[len++] = ai[j]; }
-    for (size_t j = 0; j < q; j++) { key[len++] = br[j]; key[len++] = bi[j]; }
+    size_t len;
+    if (!mg_sorted_key(ar_in, ai_in, n, p, br_in, bi_in, m, q, r, ar, ai, br, bi, key, &len))
+        return NULL;
     const SfMgPlan* P = memo_find(key, len);
     if (P) return P;
     if (!sf_mg_plan(ar, ai, n, p, br, bi, m, q, r, scratch)) {
@@ -1744,6 +1761,59 @@ const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t 
         if (pub) return pub;
     }
     return scratch;
+}
+
+/* The evaluator's own plan cache: MG_LRU_SLOTS owned plans, least recently
+ * used evicted. The double-double re-sum table a plan builds on first need
+ * costs ~0.15 ms per Slater term (arb), so a scalar loop over z, or repeated
+ * buffer calls, with one parameter set must not rebuild it per call -- and the
+ * shared memo is append-only (its plans are read lock-free by the threaded
+ * loops), so it cannot take an unbounded stream of parameter sets. Only the
+ * evaluator thread calls this; a returned plan stays valid until its next
+ * call (the buffer path's worker threads finish within the call). */
+#define MG_LRU_SLOTS 8
+typedef struct { size_t len; double key[MG_KEY_MAX]; SfMgPlan* plan; unsigned long used; } MgLru;
+static MgLru g_lru[MG_LRU_SLOTS];
+static unsigned long g_lru_clock = 0;
+
+const SfMgPlan* sf_mg_plan_cached(const double* ar_in, const double* ai_in, size_t n, size_t p,
+                                  const double* br_in, const double* bi_in, size_t m, size_t q,
+                                  double r) {
+    double ar[SF_MG_MAXP], ai[SF_MG_MAXP], br[SF_MG_MAXP], bi[SF_MG_MAXP];
+    double key[MG_KEY_MAX];
+    size_t len;
+    if (!mg_sorted_key(ar_in, ai_in, n, p, br_in, bi_in, m, q, r, ar, ai, br, bi, key, &len))
+        return NULL;
+    const SfMgPlan* M = memo_find(key, len);
+    if (M) return M;
+    size_t lru = 0;
+    for (size_t s = 0; s < MG_LRU_SLOTS; s++) {
+        if (g_lru[s].plan && g_lru[s].len == len &&
+            memcmp(g_lru[s].key, key, len * sizeof(double)) == 0) {
+            g_lru[s].used = ++g_lru_clock;
+            return g_lru[s].plan;
+        }
+        if (!g_lru[s].plan || g_lru[s].used < g_lru[lru].used) lru = s;
+        if (!g_lru[lru].plan) break;
+    }
+    SfMgPlan* P = malloc(sizeof *P);
+    if (!P) return NULL;
+    if (!sf_mg_plan(ar, ai, n, p, br, bi, m, q, r, P)) {
+        sf_mg_plan_free(P); free(P);
+        return NULL;
+    }
+    /* a log-case plan (its table built at once) goes to the shared memo, as in
+     * sf_mg_plan_get */
+    if (P->zs.lt || P->ds.lt) {
+        const SfMgPlan* pub = memo_add(key, len, P);
+        if (pub) { sf_mg_plan_free(P); free(P); return pub; }
+    }
+    if (g_lru[lru].plan) { sf_mg_plan_free(g_lru[lru].plan); free(g_lru[lru].plan); }
+    g_lru[lru].plan = P;
+    g_lru[lru].len = len;
+    memcpy(g_lru[lru].key, key, len * sizeof(double));
+    g_lru[lru].used = ++g_lru_clock;
+    return P;
 }
 
 bool sf_mg_eval_flat(const double* re, const double* im, size_t count,

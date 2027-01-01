@@ -764,6 +764,18 @@ void test_mg_negative_axis_real() {
                 "Compile[{{v, _Real, 1}}, MeijerG[{{},{}},{{0.},{}}, v]][xs]]");
 }
 
+/* Finding 6: a TimeConstrained timeout inside the arb fallback unwound through
+ * its allocations (4.49 MB over 12 timeouts). The evaluator-free paths run
+ * abort-protected and poll the deadline before every arb call, so the timeout
+ * is taken between points -- within one arb call of the deadline. (The leak
+ * itself is checked with leaks --atExit; this pins the prompt return.) */
+void test_mg_timeout() {
+    assert_true("First[AbsoluteTiming[r = TimeConstrained[MeijerG[{{1/2,1/2,1/3},{}},"
+                "{{0,0,0},{}}, Range[0.9,1.1,0.0005]], 0.05]]] < 3 && r === $Aborted");
+    /* and the next call is unaffected */
+    check_close("MeijerG[{{},{}},{{0},{}}, -12.]", 162754.79141900392081, 0.0, MG_FEW_ULP);
+}
+
 void test_mg_attributes() {
     SymbolDef* d = symtab_get_def("MeijerG");
     ASSERT(d && (d->attributes & ATTR_NUMERICFUNCTION) && (d->attributes & ATTR_PROTECTED));
@@ -800,6 +812,7 @@ int main() {
     TEST(test_mg_log_case_unit);
     TEST(test_mg_accuracy);
     TEST(test_mg_negative_axis_real);
+    TEST(test_mg_timeout);
     TEST(test_mg_attributes);
 
     printf("All MeijerG tests passed.\n");

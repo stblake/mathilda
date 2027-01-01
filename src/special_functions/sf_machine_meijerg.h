@@ -222,6 +222,15 @@ const SfMgPlan* sf_mg_plan_get(const double* ar, const double* ai, size_t n, siz
                                const double* br, const double* bi, size_t m, size_t q,
                                double r, bool memo_all, SfMgPlan* scratch);
 
+/* The evaluator thread's plan cache (the scalar builtin and its buffer path):
+ * the shared memo's plan, or one of a few owned plans, least recently used
+ * evicted, so a parameter set's lazily built re-sum table survives between
+ * calls. Do not free the result; it stays valid until the next call. NULL when
+ * the plan does not build. Not for worker threads (they use sf_mg_plan_get). */
+const SfMgPlan* sf_mg_plan_cached(const double* ar, const double* ai, size_t n, size_t p,
+                                  const double* br, const double* bi, size_t m, size_t q,
+                                  double r);
+
 /* The pure machine evaluation at z = zr + i zi. *is_c reports whether the
  * value is complex (false only for the all-real lane: real parameters and
  * z > 0). Returns false to decline (see the contract above). */
@@ -234,6 +243,13 @@ bool sf_mg_eval_machine(const SfMgPlan* P, double zr, double zi,
  * without FLINT, when the machine path declined. */
 bool sf_mg_eval(const SfMgPlan* P, double zr, double zi,
                 double* rr, double* ri, bool* is_c);
+
+/* sf_mg_eval's fallback on its own: the point through the arb engine at 53
+ * good bits (false at a point without a value). A buffer loop calls the
+ * machine evaluation first and polls its deadline before this, the one slow
+ * step (~ms). */
+bool sf_mg_eval_arb(const SfMgPlan* P, double zr, double zi,
+                    double* rr, double* ri, bool* is_c);
 
 /* p == q and |w| = 1: does G have no value at the point (Indeterminate)?
  * excess = Re(sum a - sum b); on_ray: w is real, log w = i k pi (else k is
