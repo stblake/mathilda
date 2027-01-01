@@ -61,15 +61,58 @@
  * large |w|. Integer-valued parameter differences are snapped to the exact
  * integer by the same is_int(double difference) rule that detected the case.
  *
+ * Cancellation-free closed forms. Three shapes have one (no cancellation
+ * between terms, and no log case), used where the series cannot be summed --
+ * near |w| = 1 for p = q, where the residue table runs out, or past
+ * double-double's cancellation budget -- and for U past |w| = 30 first:
+ *
+ *   G^{2,1}_{1,2}(w | a; b1, b2) = G(1-a+b1) G(1-a+b2) w^{b1} U(1-a+b1, 1+b1-b2, w)
+ *   G^{2,0}_{0,2}(w | ; b1, b2)  = 2 w^{(b1+b2)/2} K_{b1-b2}(2 sqrt w)
+ *   G^{2,n}_{2,2}, s = a1+a2-b1-b2 (the 2F1 connection about the singular point):
+ *     n = 0, |w| <= 1: w^{b1} (1-w)^{s-1} 2F1~(a2-b2, a1-b2; s; 1-w)
+ *     n = 2:  prod_{i,j} G(1-a_i+b_j) w^{b1} 2F1~(1-a1+b1, 1-a2+b1; 2-s; 1-w)
+ *     n = 1:  G(1+b1-a1) G(1+b2-a1) w^{a1-1} 2F1~(1+b1-a1, 1+b2-a1; 1-a1+a2; -1/w)
+ *
+ * each read off the shared U, BesselK and 2F1 kernels, real parameters only,
+ * and only while log w is on the principal sheet the kernel's own log assumes
+ * (a point past it is reflected, G(conj w) = conj G(w), when that brings it
+ * back). The n = 1 form is the 2F1 connection at infinity applied to the two
+ * Slater terms; the other two are PBM vol. 3, 8.4.49. Elsewhere the series is
+ * the more accurate route: it carries the parameters exactly, where a shape's
+ * combined parameters (2 - a1 - a2 + b1 + b2) are rounded and G can amplify
+ * that ~100x.
+ *
+ * Accuracy. The double Slater sum is accepted only while its terms cancel by at
+ * most SF_MG_FAST_LOST_BITS (each term carries a few ulp of its own, which the
+ * cancellation multiplies). Past that, the same series is re-summed in
+ * double-double from a residue table (the log-case table with one member per
+ * class, whose first row is each C_h computed in arb), built lazily the first
+ * time a point of the plan needs it. The log case re-sums its classes the same
+ * way when they cancel against each other.
+ *
  * Decline contract: sf_mg_eval_machine returns false when it cannot produce a
- * machine answer it trusts -- more than SF_MG_MAX_LOST_BITS of cancellation
- * between the Slater terms (or between the log-case classes), a pFq kernel
- * declining, a log-case series that loses more than SF_MG_DD_MAX_LOST_BITS or
- * runs past its SF_MG_LOG_KMAX tabulated terms (|w| near 1 when p == q), a
- * build without FLINT (no log table), or overflow. sf_mg_eval then retries the
- * same point through the arbitrary-precision arb engine (flint_mg_eval_d) at 53
- * good bits, so the surfaces never disagree and a declined point never becomes
- * a NaN.
+ * machine answer it trusts -- a Slater sum that cancels past SF_MG_FAST_LOST_BITS
+ * and cannot be re-summed (no FLINT, or a table that ends before the series
+ * does), a pFq kernel declining, a log-case series that loses more than
+ * SF_MG_DD_MAX_LOST_BITS or runs past its SF_MG_LOG_KMAX tabulated terms (|w|
+ * near 1 when p == q, outside the closed forms above), or overflow. sf_mg_eval
+ * then retries the same point through the arbitrary-precision arb engine
+ * (flint_mg_eval_d) at 53 good bits, so the surfaces never disagree and a
+ * declined point never becomes a NaN.
+ *
+ * The unit circle (p == q, |w| = 1). With delta = m + n - p, G has no value at
+ * the points sf_mg_unit_undefined names (Indeterminate there): for delta < 0 the whole circle; for delta = 0 every
+ * point but w = 1 (the two expansions are different functions and the circle
+ * separates them), and w = 1 itself when the radial limits diverge; for
+ * delta > 0 only the singular point on the edge of the Mellin-Barnes sector,
+ * w = e^{+-i delta pi}, and only when the parameter excess
+ * Re(sum a - sum b) - 1 <= 0 says its singular part diverges (inside the sector
+ * G is analytic: G^{2,2}_{2,2}(1 | 0, 0; 0, 0) = 1).
+ *
+ * Real values off the positive axis. For real parameters and a real w = e^{i k pi}
+ * |w| (the negative axis for r = 1) at which every Slater term's power w^{b_h}
+ * is real (k b_h an integer), G is real and is summed on the real lane there
+ * (a Real: MeijerG[{{},{}},{{0},{}},-12.] = E^12).
  *
  * Complex arithmetic is spelled out on (re, im) pairs: no <complex.h>.
  */
@@ -82,22 +125,24 @@
 /* Largest p and q handled on the machine path (and by the n-ary kernel). */
 #define SF_MG_MAXP 12
 
-/* Cancellation (bits) between the Slater terms beyond which the machine sum is
- * not trusted and the point is re-evaluated in arb. */
-#define SF_MG_MAX_LOST_BITS 6.0
+/* Cancellation (bits) between the Slater terms (or the log-case classes) up to
+ * which the double sum is accepted; past it the series is re-summed in
+ * double-double (or, when that is not available, in arb). */
+#define SF_MG_FAST_LOST_BITS 1.0
 
 /* Log case: the cancellation a double-double re-sum still certifies to double
  * precision (106 - 53 - 8 guard bits), and the number of residue terms the
  * plan tabulates per class. */
 #define SF_MG_DD_MAX_LOST_BITS 45.0
-#define SF_MG_LOG_D_LOST_BITS 3.0
+#define SF_MG_LOG_D_LOST_BITS 1.0
 #define SF_MG_LOG_KMAX 256
 
 /* One integer-spaced class of b_1..b_m: residues at w^{beta + k}, k < K, each
  * a polynomial of degree < T in log w. c holds K * T complex double-doubles,
  * c[4 (k T + j) + 0..3] = (re.hi, re.lo, im.hi, im.lo) of c[k][j]. */
 typedef struct {
-    double  br, bi;             /* beta */
+    double  br, bi;             /* beta (double) */
+    double  brl, bil;           /* beta's low parts: beta = br + brl + i (bi + bil) */
     size_t  T, K;
     double* c;
 } SfMgLogClass;
@@ -122,7 +167,27 @@ typedef struct {
     double ur[SF_MG_MAXP][SF_MG_MAXP], ui[SF_MG_MAXP][SF_MG_MAXP];  /* upper */
     double lr[SF_MG_MAXP][SF_MG_MAXP], li[SF_MG_MAXP][SF_MG_MAXP];  /* lower */
     bool   real;                /* every coefficient and parameter is real */
+    /* The expansion's own G^{gm,gn}_{gp,gq}(A; B; .): the call's parameters, or
+     * for the dual 1 - b, 1 - a (with the low parts 1 - x lost to rounding). */
+    size_t gn, gp, gm, gq;
+    double Ar[SF_MG_MAXP], Ai[SF_MG_MAXP], Arl[SF_MG_MAXP];
+    double Br[SF_MG_MAXP], Bi[SF_MG_MAXP], Brl[SF_MG_MAXP];
+    bool   has_lo;              /* Arl / Brl are meaningful (the dual) */
+    /* A cancellation-free closed form (SF_MG_SHAPE_*, see the header comment). */
+    int    shape;
+    double sh_pref;             /* constant factor */
+    double sh_e;                /* exponent of w */
+    double sh_u, sh_v, sh_c;    /* kernel parameters: U(u, v), K_u, 2F1(u, v; c) */
+    double sh_s1;               /* G^{2,0}_{2,2}: the power s - 1 of (1 - w) */
+    /* The double-double re-sum table of a non-log series, built on first use
+     * (slt_state 0: not yet, 1: built, 2: failed). Guarded by the plan memo's
+     * lock; freed with the plan. */
+    SfMgLogTab* slt;
+    int    slt_state;
 } SfMgSeries;
+
+enum { SF_MG_SHAPE_NONE = 0, SF_MG_SHAPE_U, SF_MG_SHAPE_K,
+       SF_MG_SHAPE_22N0, SF_MG_SHAPE_22N1, SF_MG_SHAPE_22N2 };
 
 typedef struct {
     size_t n, p, m, q;          /* MeijerG shape */
@@ -169,6 +234,15 @@ bool sf_mg_eval_machine(const SfMgPlan* P, double zr, double zi,
  * without FLINT, when the machine path declined. */
 bool sf_mg_eval(const SfMgPlan* P, double zr, double zi,
                 double* rr, double* ri, bool* is_c);
+
+/* p == q and |w| = 1: does G have no value at the point (Indeterminate)?
+ * excess = Re(sum a - sum b); on_ray: w is real, log w = i k pi (else k is
+ * ignored). See the header comment. */
+bool sf_mg_unit_undefined(size_t n, size_t p, size_t m, size_t q, double excess,
+                          bool on_ray, long k);
+
+/* The same question for a machine point z of plan P. */
+bool sf_mg_point_undefined(const SfMgPlan* P, double zr, double zi);
 
 /* Flattened n-ary layout shared by the ndkernels.c kernel and Compile[]:
  *   v[0] = n + 64 p + 4096 m   (q is implied by the operand count)

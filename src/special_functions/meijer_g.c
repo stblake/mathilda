@@ -35,6 +35,8 @@
  *      shared with the buffer and Compile[] surfaces, before any exact rewrite;
  *   6. arbitrary precision (any MPFR leaf, all leaves numeric): the arb Slater
  *      engine (flint_num_meijerg), at the minimum input precision;
+ *   6b. p == q and an exact (or MPFR +-1) z on the unit circle where G has no
+ *      value (sf_mg_unit_undefined): Indeterminate;
  *   7. z = 0: 0, a finite value, or ComplexInfinity where the expansion decides;
  *   8. automatic reduction to simpler functions (see mg_try_reduce);
  *   9. otherwise unevaluated.
@@ -472,10 +474,15 @@ static Expr* mg_machine(const MgView* g) {
     SfMgPlan scratch;
     const SfMgPlan* P = sf_mg_plan_get(ar, ai, g->n, g->p, br, bi, g->m, g->q, r,
                                        false, &scratch);
-    if (!P) return NULL;
-    double rr, ri; bool is_c;
-    bool ok = sf_mg_eval(P, zr, zi, &rr, &ri, &is_c);
-    if (P == &scratch) sf_mg_plan_free(&scratch);
+    double rr = 0.0, ri = 0.0; bool is_c = false, ok = false, undef = false;
+    if (P) {
+        ok = sf_mg_eval(P, zr, zi, &rr, &ri, &is_c);
+        /* no value there (a pole, or the unit circle separating two different
+         * expansions): Indeterminate */
+        if (!ok) undef = sf_mg_point_undefined(P, zr, zi);
+        if (P == &scratch) sf_mg_plan_free(&scratch);
+    }
+    if (undef) return expr_new_symbol(SYM_Indeterminate);
     if (!ok) return NULL;
     return mg_machine_result(rr, ri, is_c);
 }
@@ -598,6 +605,79 @@ static Expr* mg_arbitrary(const MgView* g) {
     (void)machine;
 #endif
     return v;
+}
+
+/* ------------------------------------------------------------------ */
+/*  The unit circle: points where G has no value                       */
+/* ------------------------------------------------------------------ */
+
+/* p == q, z a non-machine number with |z| = 1 exactly (an exact z, or an MPFR
+ * +-1), every parameter numeric, no r: is z a point where G has no value
+ * (sf_mg_unit_undefined: the unit circle of delta <= 0, the singular point on
+ * the edge of the Mellin-Barnes sector when its singular part diverges)? Such
+ * a point answers Indeterminate, exact or inexact:
+ * MeijerG[{{0},{}},{{0},{}},-1], which is 1/(1 + z) at z = -1. The machine
+ * path asks the same question of its plan (mg_machine). */
+static int mg_abs_cmp_one(const Expr* z);
+
+static bool mg_exact_unit_undefined(const MgView* g) {
+    if (g->p != g->q || g->r) return false;
+    bool on_ray = false; long k = 0;
+    if (is_exact_number(g->z)) {
+        if (mg_abs_cmp_one(g->z) != 0) return false;
+        if (is_int_value(g->z, 1)) { on_ray = true; k = 0; }
+        else if (is_int_value(g->z, -1)) { on_ray = true; k = 1; }
+    } else {
+#ifdef USE_MPFR
+        if (g->z->type != EXPR_MPFR) return false;
+        if (mpfr_cmp_si(g->z->data.mpfr, 1) == 0) k = 0;
+        else if (mpfr_cmp_si(g->z->data.mpfr, -1) == 0) k = 1;
+        else return false;
+        on_ray = true;
+#else
+        return false;
+#endif
+    }
+    Expr* s = I_(0);
+    for (size_t j = 0; j < g->p; j++) {
+        if (!is_number(g->a[j])) { expr_free(s); return false; }
+        s = add(s, cp(g->a[j]));
+    }
+    for (size_t j = 0; j < g->q; j++) {
+        if (!is_number(g->b[j])) { expr_free(s); return false; }
+        s = sub(s, cp(g->b[j]));
+    }
+    s = ev(mk1(SYM_Re, s));
+    double ex;
+    bool ok = real_value(s, &ex);
+    expr_free(s);
+    return ok && sf_mg_unit_undefined(g->n, g->p, g->m, g->q, ex, on_ray, k);
+}
+
+/* p == q, an MPFR z that is exactly +-1, exact numeric parameters, no r: the
+ * exact value at the integer point, numericized at z's precision. At z = +-1
+ * the Slater terms are pF(p-1) at their singular point x = 1 or x = -1; the
+ * exact reduction sums them where they converge (mg_unit_ok) or names the
+ * missing value (Indeterminate), whereas the arb engine meets a ball about a
+ * zero (Gamma(-1/2) 0^{1/2}) and returned a number ~10^-3763799. This is also
+ * the route the evaluator's degenerate-zero check takes: a machine 0 from a
+ * nonzero argument is recomputed at MPFR precision. NULL: not such a point, or
+ * no exact value. */
+static Expr* mg_mpfr_unit_point(const MgView* g) {
+#ifdef USE_MPFR
+    if (g->p != g->q || g->r || g->z->type != EXPR_MPFR) return NULL;
+    int one = mpfr_cmp_si(g->z->data.mpfr, 1) == 0, mone = mpfr_cmp_si(g->z->data.mpfr, -1) == 0;
+    if (!one && !mone) return NULL;
+    for (size_t j = 0; j < g->p; j++) if (!is_exact_number(g->a[j])) return NULL;
+    for (size_t j = 0; j < g->q; j++) if (!is_exact_number(g->b[j])) return NULL;
+    Expr* v = ev(mg_rebuild(g, I_(one ? 1 : -1)));
+    if (v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Indeterminate) return v;
+    if (!v || !is_exact_number(v)) { expr_free(v); return NULL; }
+    return ev(mk2(SYM_N, v, ev(mk1("Precision", cp(g->z)))));
+#else
+    (void)g;
+    return NULL;
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -921,15 +1001,23 @@ static bool mg_param_excess(const MgView* g, double* out) {
  * converges at x = 1 for excess > 0 and at x = -1 for excess > -1; Abel's
  * theorem then makes the sum the radial limit, which is G(1): G is continuous
  * at z = 1 when m + n > p (arg 0 is inside its sector), and for m + n = p the
- * value on the circle is that inner limit. Only z == 1 is admitted: at other
- * points of the circle the term powers z^{b_h} sit on or near their cuts. */
+ * value on the circle is that inner limit. Besides z == 1 only z == -1 with
+ * m + n > p is admitted (see below): at other points of the circle the term
+ * powers z^{b_h} sit on or near their cuts. */
 static bool mg_unit_ok(const MgView* g) {
-    if (g->p != g->q || !is_int_value(g->z, 1) || g->r) return false;
+    if (g->p != g->q || g->r) return false;
+    /* z = -1 only for delta = m + n - p > 0, where arg z = pi is inside (or on
+     * the edge of) the Mellin-Barnes sector: the principal powers (-1)^{b_h}
+     * are then G's own, and the terms are pF(p-1) at x = -(-1)^{p-m-n}.
+     * (For delta <= 0, z = -1 has no value: mg_exact_unit_undefined.) */
+    bool minus = is_int_value(g->z, -1);
+    if (!is_int_value(g->z, 1) && !(minus && g->m + g->n > g->p)) return false;
     double ex;
     if (!mg_param_excess(g, &ex)) return false;
     ex -= 1.0;
     long par = ((long)g->p - (long)g->m - (long)g->n) % 2;
-    return par == 0 ? (ex > 1e-12) : (ex > -1.0 + 1e-12);
+    bool x_is_one = minus ? (par != 0) : (par == 0);
+    return x_is_one ? (ex > 1e-12) : (ex > -1.0 + 1e-12);
 }
 
 Expr* meijerg_slater_expand(const Expr* call, bool named) {
@@ -1569,8 +1657,13 @@ Expr* builtin_meijer_g(Expr* res) {
     /* (5) Machine precision, (6) arbitrary precision. */
     out = mg_machine(&g);
     if (out) goto done;
+    out = mg_mpfr_unit_point(&g);
+    if (out) goto done;
     out = mg_arbitrary(&g);
     if (out) goto done;
+
+    /* (6b) No value at the point (exact or MPFR z on the unit circle). */
+    if (mg_exact_unit_undefined(&g)) { out = expr_new_symbol(SYM_Indeterminate); goto done; }
 
     /* (7) z = 0. */
     if (is_any_zero(g.z)) { out = mg_at_zero(&g); goto done; }

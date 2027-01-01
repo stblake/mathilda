@@ -11,9 +11,12 @@
 #include "sf_machine_gamma.h"  /* sfg_gamma_c, sfg_loggamma_c        */
 #include "flint_num_bridge.h"  /* flint_mg_eval_d (arb fallback), flint_mg_laurent */
 #include "sf_dd.h"             /* double-double: the log-case table and re-sum */
+#include "sf_machine_bessel.h" /* sf_bessel_k_r / _c: the G^{2,0}_{0,2} closed form */
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#include <float.h>
+#include <limits.h>
 #ifdef MATHILDA_THREADS
 #include <pthread.h>
 #endif
@@ -279,6 +282,69 @@ static bool build_series(SfMgSeries* S,
     return true;
 }
 
+/* The cancellation-free closed form of S's shape, if it has one (see the
+ * header). Real parameters only: the U, K and 2F1 kernels' transformations
+ * need real parameters. Constants that do not exist (a Gamma pole in the
+ * prefactor, a 2F1 lower parameter at a pole) leave the shape unset, and the
+ * Slater sum or arb take the point as before. */
+static void build_shape(SfMgSeries* S) {
+    S->shape = SF_MG_SHAPE_NONE;
+    if (!S->valid) return;
+    for (size_t j = 0; j < S->gp; j++) if (S->Ai[j] != 0.0) return;
+    for (size_t j = 0; j < S->gq; j++) if (S->Bi[j] != 0.0) return;
+    const double* A = S->Ar;
+    const double* B = S->Br;
+    size_t n = S->gn, p = S->gp, m = S->gm, q = S->gq;
+    Prod C; prod_init(&C);
+    int shape = SF_MG_SHAPE_NONE;
+    if (p == 1 && n == 1 && m == 2 && q == 2) {
+        if (!prod_gamma(&C, 1.0 - A[0] + B[0], 0.0, false) ||
+            !prod_gamma(&C, 1.0 - A[0] + B[1], 0.0, false)) return;
+        S->sh_u = 1.0 - A[0] + B[0];
+        S->sh_v = 1.0 + B[0] - B[1];
+        S->sh_e = B[0];
+        shape = SF_MG_SHAPE_U;
+    } else if (p == 0 && m == 2 && q == 2) {
+        prod_mul(&C, 2.0, 0.0);
+        S->sh_u = B[0] - B[1];
+        S->sh_e = 0.5 * (B[0] + B[1]);
+        shape = SF_MG_SHAPE_K;
+    } else if (p == 2 && q == 2 && m == 2) {
+        double s = A[0] + A[1] - B[0] - B[1];
+        if (n == 0) {
+            if (is_nonpos_int(s, 0.0)) return;
+            if (!prod_gamma(&C, s, 0.0, true)) return;
+            S->sh_u = A[1] - B[1]; S->sh_v = A[0] - B[1]; S->sh_c = s;
+            S->sh_s1 = s - 1.0;
+            S->sh_e = B[0];
+            shape = SF_MG_SHAPE_22N0;
+        } else if (n == 2) {
+            double c = 2.0 - s;
+            if (is_nonpos_int(c, 0.0)) return;
+            for (size_t i = 0; i < 2; i++)
+                for (size_t j = 0; j < 2; j++)
+                    if (!prod_gamma(&C, 1.0 - A[i] + B[j], 0.0, false)) return;
+            if (!prod_gamma(&C, c, 0.0, true)) return;
+            S->sh_u = 1.0 - A[0] + B[0]; S->sh_v = 1.0 - A[1] + B[0]; S->sh_c = c;
+            S->sh_e = B[0];
+            shape = SF_MG_SHAPE_22N2;
+        } else {
+            double c = 1.0 - A[0] + A[1];
+            if (is_nonpos_int(c, 0.0)) return;
+            if (!prod_gamma(&C, 1.0 + B[0] - A[0], 0.0, false) ||
+                !prod_gamma(&C, 1.0 + B[1] - A[0], 0.0, false) ||
+                !prod_gamma(&C, c, 0.0, true)) return;
+            S->sh_u = 1.0 + B[0] - A[0]; S->sh_v = 1.0 + B[1] - A[0]; S->sh_c = c;
+            S->sh_e = A[0] - 1.0;
+            shape = SF_MG_SHAPE_22N1;
+        }
+    }
+    if (shape == SF_MG_SHAPE_NONE) return;
+    double pi_;
+    if (!prod_value(&C, &S->sh_pref, &pi_) || C.zero || S->sh_pref == 0.0) return;
+    S->shape = shape;
+}
+
 /* ------------------------------------------------------------------ */
 /*  The log case: the residue table                                    */
 /* ------------------------------------------------------------------ */
@@ -377,6 +443,8 @@ static bool build_log_class(SfMgLogClass* C, scdd beta, size_t T,
         f[i].im.hi = f0[4 * i + 2]; f[i].im.lo = f0[4 * i + 3];
     }
     C->br = beta.re.hi + beta.re.lo; C->bi = beta.im.hi + beta.im.lo; C->T = T;
+    C->brl = beta.re.lo - (C->br - beta.re.hi);
+    C->bil = beta.im.lo - (C->bi - beta.im.hi);
     C->c = calloc((size_t)SF_MG_LOG_KMAX * T * 4, sizeof(double));
     if (!C->c) return false;
 
@@ -470,6 +538,23 @@ void sf_mg_plan_free(SfMgPlan* P) {
     if (!P) return;
     log_tab_free(P->zs.lt); P->zs.lt = NULL;
     log_tab_free(P->ds.lt); P->ds.lt = NULL;
+    log_tab_free(P->zs.slt); P->zs.slt = NULL; P->zs.slt_state = 0;
+    log_tab_free(P->ds.slt); P->ds.slt = NULL; P->ds.slt_state = 0;
+}
+
+/* Record S's own G parameters (lo: the low parts of a dual's 1 - x, or NULL). */
+static void series_params(SfMgSeries* S, const double* Ar, const double* Ai,
+                          const double* Arl, size_t n, size_t p,
+                          const double* Br, const double* Bi, const double* Brl,
+                          size_t m, size_t q) {
+    S->gn = n; S->gp = p; S->gm = m; S->gq = q;
+    S->has_lo = (Arl != NULL);
+    for (size_t j = 0; j < p; j++) {
+        S->Ar[j] = Ar[j]; S->Ai[j] = Ai[j]; S->Arl[j] = Arl ? Arl[j] : 0.0;
+    }
+    for (size_t j = 0; j < q; j++) {
+        S->Br[j] = Br[j]; S->Bi[j] = Bi[j]; S->Brl[j] = Brl ? Brl[j] : 0.0;
+    }
 }
 
 bool sf_mg_plan(const double* ar, const double* ai, size_t n, size_t p,
@@ -493,7 +578,9 @@ bool sf_mg_plan(const double* ar, const double* ai, size_t n, size_t p,
     if (p <= q) {
         if (!build_series(&P->zs, P->ar, P->ai, n, p, P->br, P->bi, m, q))
             P->zs.valid = false;
-        else if (P->zs.log_case) {
+        series_params(&P->zs, P->ar, P->ai, NULL, n, p, P->br, P->bi, NULL, m, q);
+        build_shape(&P->zs);
+        if (P->zs.valid && P->zs.log_case) {
             MgParams A = { P->ar, P->ai, NULL, NULL }, B = { P->br, P->bi, NULL, NULL };
             P->zs.lt = build_log_table(&A, n, p, &B, m, q);
         }
@@ -503,12 +590,14 @@ bool sf_mg_plan(const double* ar, const double* ai, size_t n, size_t p,
         double Ar[SF_MG_MAXP], Ai[SF_MG_MAXP], Br[SF_MG_MAXP], Bi[SF_MG_MAXP];
         for (size_t j = 0; j < q; j++) { Ar[j] = 1.0 - P->br[j]; Ai[j] = -P->bi[j]; }
         for (size_t j = 0; j < p; j++) { Br[j] = 1.0 - P->ar[j]; Bi[j] = -P->ai[j]; }
+        /* 1 - x exactly: the rounded double plus what it lost. */
+        double Arl[SF_MG_MAXP], Brl[SF_MG_MAXP];
+        for (size_t j = 0; j < q; j++) Arl[j] = sdd_two_sum(1.0, -P->br[j]).lo;
+        for (size_t j = 0; j < p; j++) Brl[j] = sdd_two_sum(1.0, -P->ar[j]).lo;
         if (!build_series(&P->ds, Ar, Ai, m, q, Br, Bi, n, p)) P->ds.valid = false;
-        else if (P->ds.log_case) {
-            /* 1 - x exactly: the rounded double plus what it lost. */
-            double Arl[SF_MG_MAXP], Brl[SF_MG_MAXP];
-            for (size_t j = 0; j < q; j++) Arl[j] = sdd_two_sum(1.0, -P->br[j]).lo;
-            for (size_t j = 0; j < p; j++) Brl[j] = sdd_two_sum(1.0, -P->ar[j]).lo;
+        series_params(&P->ds, Ar, Ai, Arl, m, q, Br, Bi, Brl, n, p);
+        build_shape(&P->ds);
+        if (P->ds.valid && P->ds.log_case) {
             MgParams A = { Ar, Ai, Arl, NULL }, B = { Br, Bi, Brl, NULL };
             P->ds.lt = build_log_table(&A, m, q, &B, n, p);
         }
@@ -521,20 +610,103 @@ bool sf_mg_plan(const double* ar, const double* ai, size_t n, size_t p,
 /*  Evaluation                                                         */
 /* ------------------------------------------------------------------ */
 
-/* pFq(u; l; x) for one term, real lane. */
-static bool term_pfq_r(const SfMgSeries* S, size_t h, double x, double* F) {
+/* One expansion's point: the series variable v (w, or 1/w for the dual) and
+ * its log on the sheet that log z / r names. For r == 1, v is z itself (or 1/z
+ * by one division), not exp(log z): the round trip costs ulps, and on the real
+ * axis it leaves an imaginary part that the terms then multiply. For r != 1 a
+ * log that is a multiple k of pi to rounding is snapped, so v = +-|v| exactly
+ * (the singular point x = 1 is then met exactly, and integer powers stay real). */
+typedef struct {
+    double vr, vi;      /* v */
+    double lr, li;      /* log v */
+    double zr, zi, r;   /* the caller's z and root (for the double-double log) */
+    double sl;          /* +1: v = w, -1: v = 1/w */
+    long   k;           /* li = k pi exactly (v real), or MG_NOSNAP */
+} MgPt;
+
+#define MG_NOSNAP LONG_MIN
+
+static void mk_pt(MgPt* X, const SfMgPlan* P, double sl, double zr, double zi,
+                  double lr, double li) {
+    X->sl = sl; X->zr = zr; X->zi = zi; X->r = P->r;
+    X->lr = sl * lr; X->li = sl * li;
+    X->k = MG_NOSNAP;
+    if (P->r == 1.0) {
+        if (sl > 0.0) { X->vr = zr; X->vi = zi; }
+        else c_div(1.0, 0.0, zr, zi, &X->vr, &X->vi);
+        if (zi == 0.0) { X->vi = 0.0; X->k = (zr > 0.0) ? 0 : (sl > 0.0 ? 1 : -1); }
+        return;
+    }
+    double kk = nearbyint(X->li / M_PI);
+    if (X->li == 0.0 || (kk != 0.0 && fabs(kk) < 1.0e9 &&
+                         fabs(X->li - kk * M_PI) <= 8.0 * DBL_EPSILON * fabs(X->li))) {
+        double a = exp(X->lr);
+        X->k = (long)kk;
+        X->vr = (fmod(kk, 2.0) == 0.0) ? a : -a;
+        X->vi = 0.0;
+        return;
+    }
+    c_exp(X->lr, X->li, &X->vr, &X->vi);
+}
+
+/* pFq(u; l; x) for one term, real lane. om (when has_om): 1 - x, computed
+ * from z without the rounding of x itself; near the singular point x = 1 a 2F1
+ * term is then read through Pfaff's transformation
+ *   2F1(a, b; c; x) = (1 - x)^{-a} 2F1(a, c - b; c; x / (x - 1)),
+ * whose argument -x / (1 - x) carries only an ulp or two, where the kernel's own
+ * 1 - x (rounded x) would be multiplied by 2F1's condition number there, which
+ * grows like 1 / |1 - x| (MeijerG[{{1/2},{1}},{{0},{1/3}},1.001] lost 20 ulp). */
+/* 1F0(u;;1) = (1 - 1)^{-u}: 0 for Re u < 0, 1 for u = 0, a pole otherwise --
+ * the value of G at its singular point when the excess makes it finite
+ * (MeijerG[{{3/2},{}},{{0},{}},-1.] = Gamma(-1/2) 0^{1/2} = 0). */
+static bool pfq10_at_one(double ur, double ui, double* F) {
+    if (ur < 0.0) { *F = 0.0; return true; }
+    if (ur == 0.0 && ui == 0.0) { *F = 1.0; return true; }
+    return false;
+}
+
+static bool term_pfq_r(const SfMgSeries* S, size_t h, double x, bool has_om, double om,
+                       double* F) {
     if (S->pu == 0 && S->ql == 0) { *F = exp(x); return isfinite(*F); }
+    if (S->pu == 1 && S->ql == 0) {
+        if (x == 1.0) return pfq10_at_one(S->ur[h][0], S->ui[h][0], F);
+        if (!(x < 1.0)) return false;
+        *F = pow(1.0 - x, -S->ur[h][0]);
+        return isfinite(*F);
+    }
+    if (has_om && S->pu == 2 && S->ql == 1 && om > 0.0) {
+        double a = S->ur[h][0], u[2] = { a, S->lr[h][0] - S->ur[h][1] }, l[1] = { S->lr[h][0] };
+        double G;
+        if (!sf_machine_pfq(u, 2, l, 1, -x / om, &G)) return false;
+        *F = pow(om, -a) * G;
+        return isfinite(*F);
+    }
     return sf_machine_pfq(S->ur[h], S->pu, S->lr[h], S->ql, x, F);
 }
 
 /* pFq(u; l; x) for one term, complex lane. */
 static bool term_pfq_c(const SfMgSeries* S, size_t h, double xr, double xi,
-                       double* Fr, double* Fi) {
+                       bool has_om, double omr, double omi, double* Fr, double* Fi) {
     if (S->pu == 0 && S->ql == 0) { c_exp(xr, xi, Fr, Fi); return isfinite(*Fr) && isfinite(*Fi); }
+    if (has_om && S->pu == 2 && S->ql == 1) {          /* Pfaff, as in term_pfq_r */
+        double ur[2] = { S->ur[h][0], S->lr[h][0] - S->ur[h][1] };
+        double ui[2] = { S->ui[h][0], S->li[h][0] - S->ui[h][1] };
+        double yr, yi, Gr, Gi, lr, li, er, ei, pr, pi;
+        c_div(-xr, -xi, omr, omi, &yr, &yi);
+        if (!sf_machine_pfq_c(ur, ui, 2, S->lr[h], S->li[h], 1, yr, yi, &Gr, &Gi)) return false;
+        c_log(omr, omi, &lr, &li);
+        c_mul(-ur[0], -ui[0], lr, li, &er, &ei);
+        c_exp(er, ei, &pr, &pi);
+        c_mul(pr, pi, Gr, Gi, Fr, Fi);
+        return isfinite(*Fr) && isfinite(*Fi);
+    }
     if (S->pu == 1 && S->ql == 0) {
         /* 1F0(u;;x) = (1 - x)^(-u), principal branch: the closed form is valid
          * on the whole plane bar the cut, so |x| = 1 needs no series. */
-        if (xr == 1.0 && xi == 0.0) return false;
+        if (xr == 1.0 && xi == 0.0) {
+            *Fi = 0.0;
+            return pfq10_at_one(S->ur[h][0], S->ui[h][0], Fr);
+        }
         double lr, li, er, ei;
         c_log(1.0 - xr, -xi, &lr, &li);
         c_mul(-S->ur[h][0], -S->ui[h][0], lr, li, &er, &ei);
@@ -545,30 +717,53 @@ static bool term_pfq_c(const SfMgSeries* S, size_t h, double xr, double xi,
                             xr, xi, Fr, Fi);
 }
 
-/* Sum one expansion at log w = (lr, li). */
-static bool eval_series(const SfMgSeries* S, double lr, double li, bool real_lane,
-                        double* rr, double* ri) {
+/* Is every live term's power v^{b_h} real at log v = i k pi + log|v|, i.e.
+ * k b_h an (exactly representable) integer? */
+static bool powers_real(const SfMgSeries* S, long k) {
+    for (size_t h = 0; h < S->nt; h++) {
+        if (S->cr[h] == 0.0 && S->ci[h] == 0.0) continue;
+        double e = (double)k * S->er[h];
+        if (S->ei[h] != 0.0 || e != nearbyint(e) || fabs(e) > 9.0e15) return false;
+    }
+    return true;
+}
+
+/* The Slater sum of one expansion, in double. lane 0: complex; 1: real (v > 0
+ * on the principal sheet); 2: real v on another multiple of pi with every live
+ * power real (powers_real), so v^e = |v|^e (-1)^{k e}. *lost: the
+ * measured cancellation between the terms, in bits. */
+static bool eval_series(const SfMgSeries* S, const MgPt* X, int lane,
+                        double* rr, double* ri, double* lost) {
     if (!S->valid || S->log_case) return false;
+    *lost = 0.0;
     if (S->nt == 0) { *rr = 0.0; *ri = 0.0; return true; }
-    double wr, wi;
-    c_exp(lr, li, &wr, &wi);
-    double xr = S->sgn * wr, xi = S->sgn * wi;
+    double xr = S->sgn * X->vr, xi = S->sgn * X->vi;
+    /* 1 - x from z itself (r = 1): 1 - sgn z, or (z - sgn) / z for the dual --
+     * exact differences where x is near 1 (see term_pfq_r) */
+    bool has_om = false;
+    double omr = 0.0, omi = 0.0;
+    if (S->pu == 2 && S->ql == 1 && X->r == 1.0) {
+        if (X->sl > 0.0) { omr = 1.0 - S->sgn * X->zr; omi = -S->sgn * X->zi; }
+        else c_div(X->zr - S->sgn, X->zi, X->zr, X->zi, &omr, &omi);
+        has_om = c_abs(omr, omi) < 0.5 && c_abs(xr, xi) <= 1.0;
+    }
     double sr = 0.0, si = 0.0, maxabs = 0.0;
     for (size_t h = 0; h < S->nt; h++) {
         if (S->cr[h] == 0.0 && S->ci[h] == 0.0) continue;
         double tr, ti;
-        if (real_lane) {
+        if (lane) {
             double F;
-            if (!term_pfq_r(S, h, xr, &F)) return false;
-            /* w^{e} for real w > 0 and real e. */
-            double pw = exp(S->er[h] * lr);
+            if (!term_pfq_r(S, h, xr, has_om && omi == 0.0, omr, &F)) return false;
+            double pw = pow(fabs(X->vr), S->er[h]);      /* |v|^e */
+            /* e^{i k pi e} = (-1)^{k e}, k e an integer (powers_real) */
+            if (lane == 2 && fmod((double)X->k * S->er[h], 2.0) != 0.0) pw = -pw;
             tr = S->cr[h] * pw * F;
             for (int k = 0; k < S->kx[h]; k++) tr *= xr;
             ti = 0.0;
         } else {
             double Fr, Fi, er, ei, pr, pi;
-            if (!term_pfq_c(S, h, xr, xi, &Fr, &Fi)) return false;
-            c_mul(S->er[h], S->ei[h], lr, li, &er, &ei);
+            if (!term_pfq_c(S, h, xr, xi, has_om, omr, omi, &Fr, &Fi)) return false;
+            c_mul(S->er[h], S->ei[h], X->lr, X->li, &er, &ei);
             c_exp(er, ei, &pr, &pi);
             c_mul(S->cr[h], S->ci[h], pr, pi, &tr, &ti);
             c_mul(tr, ti, Fr, Fi, &tr, &ti);
@@ -582,13 +777,113 @@ static bool eval_series(const SfMgSeries* S, double lr, double li, bool real_lan
     double s = c_abs(sr, si);
     if (maxabs > 0.0) {
         if (s == 0.0) return false;                     /* total cancellation */
-        if (log2(maxabs / s) > SF_MG_MAX_LOST_BITS) return false;
+        *lost = log2(maxabs / s);
     }
     *rr = sr; *ri = si;
     return true;
 }
 
-/* ---- the log case, per point ---------------------------------------------- */
+/* ---- the closed forms ------------------------------------------------------ */
+
+/* S's closed form (S->shape) at X. The kernels take their own principal log of
+ * their argument, so log v must lie on the principal sheet of that argument --
+ * (-pi, pi] for U and the 2F1 forms, (-2 pi, 2 pi] for K (whose argument is
+ * sqrt v); a point past it is reflected (real parameters: G(conj v) =
+ * conj G(v)) when that brings it back, else declined. On the negative axis the
+ * 2F1 in 1 - v is read from below (zi = -0), which is where 1 - v lies for arg v
+ * = +pi; the n = 1 form's -1/v would lie above, so that one point declines. */
+static bool eval_shape(const SfMgSeries* S, const MgPt* X, bool real_lane,
+                       double* rr, double* ri, bool* is_c) {
+    double vr = X->vr, vi = X->vi, lr = X->lr, li = X->li;
+    const double pref = S->sh_pref, e = S->sh_e;
+    bool conj = false;
+    double Fr = 0.0, Fi = 0.0;
+    if (real_lane) {
+        double F;
+        switch (S->shape) {
+            case SF_MG_SHAPE_U:
+                if (!sf_machine_hyperu(S->sh_u, S->sh_v, vr, &F)) return false;
+                break;
+            case SF_MG_SHAPE_K:
+                if (!sf_bessel_k_r(S->sh_u, 2.0 * sqrt(vr), &F)) return false;
+                break;
+            case SF_MG_SHAPE_22N0: {
+                if (!(vr <= 1.0)) return false;
+                double y = 1.0 - vr, g;
+                if (!sf_machine_hyper2f1(S->sh_u, S->sh_v, S->sh_c, y, &F)) return false;
+                if (y == 0.0) {
+                    if (S->sh_s1 < 0.0) return false;
+                    g = (S->sh_s1 == 0.0) ? 1.0 : 0.0;
+                } else g = pow(y, S->sh_s1);
+                F *= g;
+                break;
+            }
+            case SF_MG_SHAPE_22N2:
+                if (!sf_machine_hyper2f1(S->sh_u, S->sh_v, S->sh_c, 1.0 - vr, &F)) return false;
+                break;
+            case SF_MG_SHAPE_22N1:
+                if (!sf_machine_hyper2f1(S->sh_u, S->sh_v, S->sh_c, -1.0 / vr, &F)) return false;
+                break;
+            default: return false;
+        }
+        *rr = pref * pow(vr, e) * F;
+        *ri = 0.0;
+        *is_c = false;
+        return isfinite(*rr);
+    }
+    double lim = (S->shape == SF_MG_SHAPE_K) ? 2.0 * M_PI : M_PI;
+    if (!(li > -lim && li <= lim)) {
+        if (!(-li > -lim && -li <= lim)) return false;
+        conj = true; li = -li; vi = -vi;
+    }
+    if (vi == 0.0) vi = 0.0;                           /* -0 -> +0: arg v = +pi */
+    switch (S->shape) {
+        case SF_MG_SHAPE_U:
+            if (!sf_machine_hyperu_c(S->sh_u, S->sh_v, vr, vi, &Fr, &Fi)) return false;
+            break;
+        case SF_MG_SHAPE_K: {
+            double yr, yi;
+            c_exp(0.5 * lr, 0.5 * li, &yr, &yi);
+            yr *= 2.0; yi *= 2.0;
+            if (li == 2.0 * M_PI) yi = 0.0;            /* arg y = +pi exactly */
+            if (!sf_bessel_k_c(S->sh_u, yr, yi, &Fr, &Fi)) return false;
+            break;
+        }
+        case SF_MG_SHAPE_22N0: {
+            if (!(lr <= 0.0)) return false;
+            double yr = 1.0 - vr, yi = -vi, gl, ga, gr, gi;
+            if (yr == 0.0 && yi == 0.0) return false;
+            if (!sf_machine_hyper2f1_c(S->sh_u, 0.0, S->sh_v, 0.0, S->sh_c, 0.0,
+                                       yr, yi, &Fr, &Fi)) return false;
+            c_log(yr, yi, &gl, &ga);
+            c_exp(S->sh_s1 * gl, S->sh_s1 * ga, &gr, &gi);
+            c_mul(Fr, Fi, gr, gi, &Fr, &Fi);
+            break;
+        }
+        case SF_MG_SHAPE_22N2:
+            if (!sf_machine_hyper2f1_c(S->sh_u, 0.0, S->sh_v, 0.0, S->sh_c, 0.0,
+                                       1.0 - vr, -vi, &Fr, &Fi)) return false;
+            break;
+        case SF_MG_SHAPE_22N1: {
+            if (!(li < M_PI)) return false;
+            double yr, yi;
+            c_div(-1.0, 0.0, vr, vi, &yr, &yi);
+            if (!sf_machine_hyper2f1_c(S->sh_u, 0.0, S->sh_v, 0.0, S->sh_c, 0.0,
+                                       yr, yi, &Fr, &Fi)) return false;
+            break;
+        }
+        default: return false;
+    }
+    double pr, pi, tr, ti;
+    c_exp(e * lr, e * li, &pr, &pi);
+    c_mul(pr * pref, pi * pref, Fr, Fi, &tr, &ti);
+    if (!isfinite(tr) || !isfinite(ti)) return false;
+    *rr = tr; *ri = conj ? -ti : ti;
+    *is_c = true;
+    return true;
+}
+
+/* ---- the residue series, per point ------------------------------------------ */
 
 /* Termination: stop after three consecutive terms below tol times the largest
  * (the series is entire for p < q, geometric for p == q, so once past the peak
@@ -597,70 +892,69 @@ static bool eval_series(const SfMgSeries* S, double lr, double li, bool real_lan
 #define MG_LOG_TOL_DD 1.925929944387236e-34
 
 /* Each class sum V = sum_j (sum_k c[k][j] w^k) L^j, with its term mass
- * M = sum_k |w|^k sum_j |c[k][j]| |L|^j (the cancellation measure). Returns
- * false when the table ends before the terms do. */
-static bool lc_real_d(const SfMgLogClass* C, double w, double L, double* V, double* M) {
+ * M = sum_k |w|^k sum_j |c[k][j]| |L|^j (the cancellation measure). The
+ * magnitudes are scanned first for the truncation point (three consecutive
+ * terms below 2^-60 of the largest), then each polynomial in w is summed by
+ * Horner, whose rounding does not grow with the power as a running w^k does
+ * (MeijerG[{{1/2,1/2},{}},{{0,0},{}},0.5+0.5 I]: 6 -> 1 ulp). Returns false
+ * when the table ends before the terms do. */
+static bool lc_scan_d(const SfMgLogClass* C, double aw, double aL, size_t* K, double* M) {
     size_t T = C->T;
-    double S[SF_MG_MAXP], lp[SF_MG_MAXP];
-    for (size_t j = 0; j < T; j++) { S[j] = 0.0; lp[j] = j ? lp[j - 1] * fabs(L) : 1.0; }
-    double wk = 1.0, mass = 0.0, amax = 0.0;
+    double lp[SF_MG_MAXP];
+    for (size_t j = 0; j < T; j++) lp[j] = j ? lp[j - 1] * aL : 1.0;
+    double pm = 1.0, mass = 0.0, amax = 0.0;
     int small = 0;
-    bool conv = false;
     const double* c = C->c;
     for (size_t k = 0; k < C->K; k++, c += 4 * T) {
         double a = 0.0;
-        for (size_t j = 0; j < T; j++) { S[j] += c[4 * j] * wk; a += fabs(c[4 * j]) * lp[j]; }
-        a *= fabs(wk);
+        for (size_t j = 0; j < T; j++) a += (fabs(c[4 * j]) + fabs(c[4 * j + 2])) * lp[j];
+        a *= pm;
         mass += a;
         if (a > amax) amax = a;
-        if (amax > 0.0 && a <= MG_LOG_TOL_D * amax) { if (++small >= 3) { conv = true; break; } }
-        else small = 0;
-        wk *= w;
+        if (amax > 0.0 && a <= MG_LOG_TOL_D * amax) {
+            if (++small >= 3) { *K = k + 1; *M = mass; return isfinite(mass); }
+        } else small = 0;
+        pm *= aw;
     }
-    if (!conv && amax > 0.0) return false;
-    double v = S[T - 1];
-    for (size_t j = T - 1; j-- > 0;) v = v * L + S[j];
-    *V = v; *M = mass;
-    return isfinite(v) && isfinite(mass);
+    if (amax > 0.0) return false;
+    *K = C->K; *M = mass;
+    return true;
+}
+
+static bool lc_real_d(const SfMgLogClass* C, double w, double L, double* V, double* M) {
+    size_t T = C->T, K;
+    if (!lc_scan_d(C, fabs(w), fabs(L), &K, M)) return false;
+    double v = 0.0;
+    for (size_t j = T; j-- > 0;) {
+        double Sj = 0.0;
+        for (size_t k = K; k-- > 0;) Sj = Sj * w + C->c[4 * (k * T + j)];
+        v = (j == T - 1) ? Sj : v * L + Sj;
+    }
+    *V = v;
+    return isfinite(v);
 }
 
 static bool lc_cplx_d(const SfMgLogClass* C, double wr, double wi, double Lr, double Li,
                       double* Vr, double* Vi, double* M) {
-    size_t T = C->T;
-    double Sr[SF_MG_MAXP], Si[SF_MG_MAXP], lp[SF_MG_MAXP];
-    double aL = c_abs(Lr, Li), aw = c_abs(wr, wi);
-    for (size_t j = 0; j < T; j++) { Sr[j] = Si[j] = 0.0; lp[j] = j ? lp[j - 1] * aL : 1.0; }
-    double pr = 1.0, pi = 0.0, pm = 1.0, mass = 0.0, amax = 0.0;
-    int small = 0;
-    bool conv = false;
-    const double* c = C->c;
-    for (size_t k = 0; k < C->K; k++, c += 4 * T) {
-        double a = 0.0;
-        for (size_t j = 0; j < T; j++) {
-            double cr = c[4 * j], ci = c[4 * j + 2];
-            Sr[j] += cr * pr - ci * pi;
-            Si[j] += cr * pi + ci * pr;
-            a += (fabs(cr) + fabs(ci)) * lp[j];
+    size_t T = C->T, K;
+    if (!lc_scan_d(C, c_abs(wr, wi), c_abs(Lr, Li), &K, M)) return false;
+    double vr = 0.0, vi = 0.0;
+    for (size_t j = T; j-- > 0;) {
+        double sr = 0.0, si = 0.0;
+        for (size_t k = K; k-- > 0;) {
+            const double* cc = C->c + 4 * (k * T + j);
+            c_mul(sr, si, wr, wi, &sr, &si);
+            sr += cc[0]; si += cc[2];
         }
-        a *= pm;
-        mass += a;
-        if (a > amax) amax = a;
-        if (amax > 0.0 && a <= MG_LOG_TOL_D * amax) { if (++small >= 3) { conv = true; break; } }
-        else small = 0;
-        c_mul(pr, pi, wr, wi, &pr, &pi);
-        pm *= aw;
+        if (j == T - 1) { vr = sr; vi = si; }
+        else { c_mul(vr, vi, Lr, Li, &vr, &vi); vr += sr; vi += si; }
     }
-    if (!conv && amax > 0.0) return false;
-    double vr = Sr[T - 1], vi = Si[T - 1];
-    for (size_t j = T - 1; j-- > 0;) {
-        c_mul(vr, vi, Lr, Li, &vr, &vi);
-        vr += Sr[j]; vi += Si[j];
-    }
-    *Vr = vr; *Vi = vi; *M = mass;
-    return isfinite(vr) && isfinite(vi) && isfinite(mass);
+    *Vr = vr; *Vi = vi;
+    return isfinite(vr) && isfinite(vi);
 }
 
-static bool lc_real_dd(const SfMgLogClass* C, sdd w, sdd L, double* V, double* M) {
+/* The class sum in double-double (value kept in double-double). */
+static bool lc_real_dd(const SfMgLogClass* C, sdd w, sdd L, sdd* V, double* M) {
     size_t T = C->T;
     sdd S[SF_MG_MAXP];
     double lp[SF_MG_MAXP];
@@ -687,11 +981,11 @@ static bool lc_real_dd(const SfMgLogClass* C, sdd w, sdd L, double* V, double* M
     if (!conv && amax > 0.0) return false;
     sdd v = S[T - 1];
     for (size_t j = T - 1; j-- > 0;) v = sdd_add(sdd_mul(v, L), S[j]);
-    *V = v.hi + v.lo; *M = mass;
-    return isfinite(*V) && isfinite(mass);
+    *V = v; *M = mass;
+    return isfinite(v.hi) && isfinite(mass);
 }
 
-static bool lc_cplx_dd(const SfMgLogClass* C, scdd w, scdd L, double* Vr, double* Vi, double* M) {
+static bool lc_cplx_dd(const SfMgLogClass* C, scdd w, scdd L, scdd* V, double* M) {
     size_t T = C->T;
     scdd S[SF_MG_MAXP];
     double lp[SF_MG_MAXP];
@@ -721,52 +1015,376 @@ static bool lc_cplx_dd(const SfMgLogClass* C, scdd w, scdd L, double* Vr, double
     if (!conv && amax > 0.0) return false;
     scdd v = S[T - 1];
     for (size_t j = T - 1; j-- > 0;) v = scdd_add(scdd_mul(v, L), S[j]);
-    *Vr = v.re.hi + v.re.lo; *Vi = v.im.hi + v.im.lo; *M = mass;
-    return isfinite(*Vr) && isfinite(*Vi) && isfinite(mass);
+    *V = v; *M = mass;
+    return isfinite(v.re.hi) && isfinite(v.im.hi) && isfinite(mass);
 }
 
-/* The log-case series at the point z (zr, zi) of a plan with root r, sl = +1
- * for the expansion in w, -1 for the one in 1/w; (lr, li) = sl log(z) / r in
- * double. Each class is summed in double first and re-summed in double-double
- * only when its measured cancellation exceeds SF_MG_LOG_D_LOST_BITS (the double
- * sum's error is ~ 2^lost ulp, so this keeps it to a few ulp). */
-static bool eval_log_series(const SfMgSeries* S, double zr, double zi, double r, double sl,
-                            double lr, double li, bool real_lane, double* rr, double* ri) {
+/* e^a, ln a, sin/cos and the complex exp / log in double-double, tuned for the
+ * re-sum's few calls per point. sf_dd.h's versions divide by n in every Taylor
+ * step (a double-double division each) and square ten times; here every series
+ * runs on the double-double 1/k! below by Horner, with no division:
+ *   e^a = 2^k (1 + s)^(2^8), s = expm1(r 2^-8) to degree 10
+ *         ((2^-8 ln2/2)^11 / 11! < 2^-110), eight squarings s <- s (s + 2);
+ *   ln a: one Newton step on log(a.hi);
+ *   sin/cos: reduction by pi/2, Taylor to degree 27/26 on |r| <= pi/4
+ *         ((pi/4)^28 / 28! < 2^-110).
+ * Same accuracy, 1.6-2.5x faster. */
+static const sdd MG_IF[28] = {   /* 1/k!, k = 0..27 */
+    { 1.0, 0.0 },
+    { 1.0, 0.0 },
+    { 0.5, 0.0 },
+    { 0.16666666666666666, 9.25185853854297e-18 },
+    { 0.041666666666666664, 2.3129646346357427e-18 },
+    { 0.008333333333333333, 1.1564823173178714e-19 },
+    { 0.001388888888888889, -5.300543954373577e-20 },
+    { 0.0001984126984126984, 1.7209558293420705e-22 },
+    { 2.48015873015873e-05, 2.1511947866775882e-23 },
+    { 2.7557319223985893e-06, -1.858393274046472e-22 },
+    { 2.755731922398589e-07, 2.3767714622250297e-23 },
+    { 2.505210838544172e-08, -1.448814070935912e-24 },
+    { 2.08767569878681e-09, -1.20734505911326e-25 },
+    { 1.6059043836821613e-10, 1.2585294588752098e-26 },
+    { 1.1470745597729725e-11, 2.0655512752830745e-28 },
+    { 7.647163731819816e-13, 7.03872877733453e-30 },
+    { 4.779477332387385e-14, 4.399205485834081e-31 },
+    { 2.8114572543455206e-15, 1.6508842730861433e-31 },
+    { 1.5619206968586225e-16, 1.1910679660273754e-32 },
+    { 8.22063524662433e-18, 2.2141894119604265e-34 },
+    { 4.110317623312165e-19, 1.4412973378659527e-36 },
+    { 1.9572941063391263e-20, -1.3643503830087908e-36 },
+    { 8.896791392450574e-22, -7.911402614872376e-38 },
+    { 3.868170170630684e-23, -8.843177655482344e-40 },
+    { 1.6117375710961184e-24, -3.6846573564509766e-41 },
+    { 6.446950284384474e-26, -1.9330404233703465e-42 },
+    { 2.4795962632247976e-27, -1.2953730964765229e-43 },
+    { 9.183689863795546e-29, 1.4303150396787322e-45 },
+};
+
+static sdd mg_dd_exp(sdd a) {
+    if (a.hi > 709.0)  { sdd r = { INFINITY, 0.0 }; return r; }
+    if (a.hi < -708.0) { sdd r = { 0.0, 0.0 }; return r; }
+    double k = nearbyint(a.hi / SDD_LN2_HI);
+    sdd ln2 = { SDD_LN2_HI, SDD_LN2_LO };
+    sdd r = sdd_ldexp(sdd_sub(a, sdd_mul_d(ln2, k)), -8);   /* |r| <= 1.4e-3 */
+    sdd t = MG_IF[10];
+    for (int n = 9; n >= 2; n--) t = sdd_add(sdd_mul(t, r), MG_IF[n]);
+    sdd s = sdd_mul(r, sdd_add_d(sdd_mul(t, r), 1.0));       /* expm1(r) */
+    for (int i = 0; i < 8; i++) s = sdd_mul(s, sdd_add_d(s, 2.0));
+    return sdd_ldexp(sdd_add_d(s, 1.0), (int)k);
+}
+
+static sdd mg_dd_log(sdd a) {                               /* a > 0 */
+    double x0 = log(a.hi);
+    sdd e = mg_dd_exp(sdd_from(x0));
+    return sdd_add_d(sdd_div(sdd_sub(a, e), e), x0);
+}
+
+static void mg_dd_sincos(sdd a, sdd* s, sdd* c) {
+    double k = nearbyint(a.hi / SDD_PIO2_HI);
+    sdd pio2 = { SDD_PIO2_HI, SDD_PIO2_LO };
+    sdd r = sdd_sub(a, sdd_mul_d(pio2, k));                 /* |r| <= pi/4 (+ulp) */
+    sdd r2 = sdd_mul(r, r);
+    /* sin r / r = 1/1! - r^2 (1/3! - r^2 (1/5! - ...)), to 1/27!;
+     * cos r     = 1/0! - r^2 (1/2! - r^2 (1/4! - ...)), to 1/26! */
+    sdd ts = MG_IF[27], tc = MG_IF[26];
+    for (int n = 12; n >= 0; n--) {
+        ts = sdd_sub(MG_IF[2 * n + 1], sdd_mul(ts, r2));
+        tc = sdd_sub(MG_IF[2 * n], sdd_mul(tc, r2));
+    }
+    sdd sr = sdd_mul(r, ts), cr = tc;
+    long q = (long)fmod(k, 4.0);
+    if (q < 0) q += 4;
+    switch (q) {
+        case 0:  *s = sr;          *c = cr;          break;
+        case 1:  *s = cr;          *c = sdd_neg(sr); break;
+        case 2:  *s = sdd_neg(sr); *c = sdd_neg(cr); break;
+        default: *s = sdd_neg(cr); *c = sr;          break;
+    }
+}
+
+/* Principal log of the double z, on c_log's branch (zi = 0 reads as +0). */
+static scdd mg_scdd_log_d(double zr, double zi) {
+    scdd L;
+    if (zi == 0.0) {
+        L.re = mg_dd_log(sdd_from(fabs(zr)));
+        L.im = (zr > 0.0) ? sdd_from(0.0) : (sdd){ SDD_PI_HI, SDD_PI_LO };
+        return L;
+    }
+    sdd m2 = sdd_add(sdd_two_prod(zr, zr), sdd_two_prod(zi, zi));
+    L.re = sdd_mul_d(mg_dd_log(m2), 0.5);
+    double t0 = atan2(zi, zr);
+    sdd s, c;
+    mg_dd_sincos(sdd_from(t0), &s, &c);
+    sdd u = sdd_add(sdd_mul_d(c, zr), sdd_mul_d(s, zi));
+    sdd v = sdd_sub(sdd_mul_d(c, zi), sdd_mul_d(s, zr));
+    L.im = sdd_add_d(sdd_div(v, u), t0);
+    return L;
+}
+
+static scdd mg_scdd_exp(scdd a) {
+    sdd m = mg_dd_exp(a.re), s, c;
+    mg_dd_sincos(a.im, &s, &c);
+    scdd r; r.re = sdd_mul(m, c); r.im = sdd_mul(m, s); return r;
+}
+
+/* v and log v of X in double-double (real lane: v > 0). */
+static void pt_dd_real(const MgPt* X, sdd* w, sdd* L) {
+    sdd l = mg_dd_log(sdd_from(X->zr));
+    if (X->r != 1.0) l = sdd_div_d(l, X->r);
+    if (X->sl < 0.0) l = sdd_neg(l);
+    *L = l;
+    if (X->r == 1.0) *w = (X->sl > 0.0) ? sdd_from(X->zr) : sdd_div(sdd_from(1.0), sdd_from(X->zr));
+    else *w = mg_dd_exp(l);
+}
+
+static void pt_dd_cplx(const MgPt* X, scdd* w, scdd* L) {
+    scdd l = mg_scdd_log_d(X->zr, X->zi);
+    if (X->r != 1.0) { l.re = sdd_div_d(l.re, X->r); l.im = sdd_div_d(l.im, X->r); }
+    if (X->sl < 0.0) { l.re = sdd_neg(l.re); l.im = sdd_neg(l.im); }
+    *L = l;
+    if (X->r == 1.0) {
+        scdd z = scdd_from(X->zr, X->zi);
+        *w = (X->sl > 0.0) ? z : scdd_inv(z);
+    } else if (X->k != MG_NOSNAP) {
+        sdd a = mg_dd_exp(l.re);
+        w->re = (X->k & 1) ? sdd_neg(a) : a; w->im = sdd_from(0.0);
+    } else {
+        *w = mg_scdd_exp(l);
+    }
+}
+
+/* Truncation of the double-double re-sum: its omitted tail stays below
+ * 2^-(53 + this) of the value (eval_table_dd). */
+#define MG_DD_GUARD_BITS 8.0
+
+/* Every class of table t summed in double-double and combined in double-double:
+ * the series at ~2^-100 relative to its term mass, so up to
+ * SF_MG_DD_MAX_LOST_BITS of cancellation -- inside a class or between the
+ * classes (the Slater terms) -- still leaves a double-precision answer.
+ *
+ * Cost is what decides where this path can be used, so:
+ *   - each class is truncated where the rest of its terms falls below
+ *     2^-(53 + MG_DD_GUARD_BITS) of the VALUE, |s_est| (the caller's double
+ *     estimate; 0: unknown, truncate at 2^-112 of the class's largest term).
+ *     The term magnitudes come from a scan in double; the value cannot be
+ *     bounded from the double pass's own cancellation measure, which sees
+ *     only the cancellation between the Slater terms, not the one inside a
+ *     term's pFq series (a 2F2 at x = -25);
+ *   - G = w^{beta_0} sum_c w^{beta_c - beta_0} V_c: only the RELATIVE powers
+ *     take part in the cancellation and need double-double; the common factor
+ *     w^{beta_0} multiplies the finished sum and is taken in double;
+ *   - Horner runs as two independent chains (even and odd powers). */
+static bool class_scan(const SfMgLogClass* C, double aw, double aL, double* tail,
+                       size_t* K, double* M) {
+    size_t T = C->T;
+    double lp[SF_MG_MAXP];
+    for (size_t j = 0; j < T; j++) lp[j] = j ? lp[j - 1] * aL : 1.0;
+    double pm = 1.0, mass = 0.0, amax = 0.0;
+    int small = 0;
+    size_t kk = C->K;
+    bool conv = false;
+    const double* c = C->c;
+    for (size_t k = 0; k < C->K; k++, c += 4 * T) {
+        double a = 0.0;
+        for (size_t j = 0; j < T; j++) a += (fabs(c[4 * j]) + fabs(c[4 * j + 2])) * lp[j];
+        a *= pm;
+        tail[k] = a;
+        mass += a;
+        if (a > amax) amax = a;
+        if (amax > 0.0 && a <= MG_LOG_TOL_DD * amax) {
+            if (++small >= 3) { kk = k + 1; conv = true; break; }
+        } else small = 0;
+        pm *= aw;
+    }
+    if (!conv && amax > 0.0) return false;             /* the table ends first */
+    for (size_t k = kk - 1; k-- > 0;) tail[k] += tail[k + 1];   /* suffix sums */
+    *K = kk; *M = mass;
+    return isfinite(mass);
+}
+
+/* The number of terms whose omitted rest stays below `bound` (0: all). */
+static size_t class_cut(const double* tail, size_t K, double bound) {
+    if (!(bound > 0.0)) return K;
+    size_t k = K;
+    while (k > 1 && tail[k - 1] <= bound) k--;
+    return k;
+}
+
+/* sum_{k<K} c[k][j] w^k by Horner in double-double, split into the even and
+ * odd powers (E(w^2) + w O(w^2)): two independent dependency chains, which is
+ * what the latency-bound double-double arithmetic needs (~1.7x here). */
+static sdd horner_real(const SfMgLogClass* C, size_t K, size_t j, sdd w) {
+    size_t T = C->T;
+    sdd w2 = sdd_mul(w, w), E = sdd_from(0.0), O = sdd_from(0.0);
+    size_t k = K;
+    if (k & 1) { k--; const double* cc = C->c + 4 * (k * T + j); E.hi = cc[0]; E.lo = cc[1]; }
+    while (k >= 2) {
+        k -= 2;
+        const double* ce = C->c + 4 * (k * T + j);
+        const double* co = C->c + 4 * ((k + 1) * T + j);
+        sdd ck = { ce[0], ce[1] }, ck1 = { co[0], co[1] };
+        E = sdd_add(sdd_mul(E, w2), ck);
+        O = sdd_add(sdd_mul(O, w2), ck1);
+    }
+    /* K odd: E started with c[K-1] at power (K-1)/2 of w^2, O is one power of
+     * w^2 behind it: the even/odd pairing is by absolute index, so it is exact */
+    return sdd_add(E, sdd_mul(O, w));
+}
+
+static scdd horner_cplx(const SfMgLogClass* C, size_t K, size_t j, scdd w) {
+    size_t T = C->T;
+    scdd w2 = scdd_mul(w, w), E = scdd_from(0.0, 0.0), O = scdd_from(0.0, 0.0);
+    size_t k = K;
+    if (k & 1) {
+        k--;
+        const double* cc = C->c + 4 * (k * T + j);
+        E.re.hi = cc[0]; E.re.lo = cc[1]; E.im.hi = cc[2]; E.im.lo = cc[3];
+    }
+    while (k >= 2) {
+        k -= 2;
+        const double* ce = C->c + 4 * (k * T + j);
+        const double* co = C->c + 4 * ((k + 1) * T + j);
+        scdd ck, ck1;
+        ck.re.hi = ce[0]; ck.re.lo = ce[1]; ck.im.hi = ce[2]; ck.im.lo = ce[3];
+        ck1.re.hi = co[0]; ck1.re.lo = co[1]; ck1.im.hi = co[2]; ck1.im.lo = co[3];
+        E = scdd_add(scdd_mul(E, w2), ck);
+        O = scdd_add(scdd_mul(O, w2), ck1);
+    }
+    return scdd_add(E, scdd_mul(O, w));
+}
+
+static bool eval_table_dd(const SfMgLogTab* t, const MgPt* X, bool real_lane,
+                          double s_est, double* rr, double* ri) {
+    const double lim_dd = ldexp(1.0, (int)SF_MG_DD_MAX_LOST_BITS);
+    const double rel = ldexp(1.0, -(int)(53.0 + MG_DD_GUARD_BITS));
+    double tail[SF_MG_LOG_KMAX];
+    double mass = 0.0;
+    const SfMgLogClass* C0 = &t->cl[0];
+    double bound = (s_est > 0.0) ? rel * s_est / (double)t->nc : 0.0;
+    if (real_lane) {
+        sdd w, L, s = sdd_from(0.0);
+        pt_dd_real(X, &w, &L);
+        sdd b0 = { C0->br, C0->brl };
+        /* |w^beta0|, to put the bound on the classes' scale */
+        double f = pow(fabs(X->vr), C0->br + C0->brl);
+        double cb = (f > 0.0 && isfinite(f)) ? bound / f : 0.0;
+        for (size_t c = 0; c < t->nc; c++) {
+            const SfMgLogClass* C = &t->cl[c];
+            size_t K, T = C->T;
+            double M;
+            if (!class_scan(C, fabs(w.hi), fabs(L.hi), tail, &K, &M)) return false;
+            sdd bc = { C->br, C->brl };
+            sdd d = sdd_sub(bc, b0);
+            double dm = pow(fabs(w.hi), d.hi);                /* |w^{beta_c - beta_0}| */
+            K = class_cut(tail, K, (dm > 0.0 && isfinite(dm)) ? cb / dm : 0.0);
+            sdd V = sdd_from(0.0);
+            for (size_t j = T; j-- > 0;) {
+                sdd Sj = horner_real(C, K, j, w);
+                V = (j == T - 1) ? Sj : sdd_add(sdd_mul(V, L), Sj);
+            }
+            double dpw = 1.0;
+            if (d.hi != 0.0 || d.lo != 0.0) {
+                sdd pw = mg_dd_exp(sdd_mul(d, L));
+                V = sdd_mul(V, pw);
+                dpw = pw.hi;
+            }
+            s = sdd_add(s, V);
+            mass += M * dpw;
+        }
+        double v = s.hi + s.lo;
+        if (!isfinite(v) || !isfinite(mass)) return false;
+        if (mass > 0.0 && !(mass <= fabs(v) * lim_dd)) return false;
+        /* the estimate was the value's magnitude to a few bits; if the sum
+         * came out far smaller, truncate again against the sum itself */
+        if (bound > 0.0 && fabs(v * f) < 0.25 * s_est)
+            return eval_table_dd(t, X, real_lane, fabs(v * f), rr, ri);
+        *rr = v * f; *ri = 0.0;
+        return isfinite(*rr);
+    }
+    scdd w, L, s = scdd_from(0.0, 0.0);
+    pt_dd_cplx(X, &w, &L);
+    scdd b0; b0.re.hi = C0->br; b0.re.lo = C0->brl; b0.im.hi = C0->bi; b0.im.lo = C0->bil;
+    double aw = c_abs(w.re.hi, w.im.hi), aL = c_abs(L.re.hi, L.im.hi);
+    double er, ei, fr, fi;
+    c_mul(C0->br + C0->brl, C0->bi + C0->bil, X->lr, X->li, &er, &ei);
+    c_exp(er, ei, &fr, &fi);
+    double fa = c_abs(fr, fi);
+    double cb = (fa > 0.0 && isfinite(fa)) ? bound / fa : 0.0;
+    for (size_t c = 0; c < t->nc; c++) {
+        const SfMgLogClass* C = &t->cl[c];
+        size_t K, T = C->T;
+        double M;
+        if (!class_scan(C, aw, aL, tail, &K, &M)) return false;
+        scdd bc; bc.re.hi = C->br; bc.re.lo = C->brl; bc.im.hi = C->bi; bc.im.lo = C->bil;
+        scdd d; d.re = sdd_sub(bc.re, b0.re); d.im = sdd_sub(bc.im, b0.im);
+        /* |w^d| = exp(Re(d log w)) */
+        double dm = exp(d.re.hi * L.re.hi - d.im.hi * L.im.hi);
+        K = class_cut(tail, K, (dm > 0.0 && isfinite(dm)) ? cb / dm : 0.0);
+        scdd V = scdd_from(0.0, 0.0);
+        for (size_t j = T; j-- > 0;) {
+            scdd Sj = horner_cplx(C, K, j, w);
+            V = (j == T - 1) ? Sj : scdd_add(scdd_mul(V, L), Sj);
+        }
+        double dpw = 1.0;
+        if (d.re.hi != 0.0 || d.re.lo != 0.0 || d.im.hi != 0.0 || d.im.lo != 0.0) {
+            scdd pw = mg_scdd_exp(scdd_mul(d, L));
+            V = scdd_mul(V, pw);
+            dpw = c_abs(pw.re.hi, pw.im.hi);
+        }
+        s = scdd_add(s, V);
+        mass += M * dpw;
+    }
+    double vr = s.re.hi + s.re.lo, vi = s.im.hi + s.im.lo;
+    if (!isfinite(vr) || !isfinite(vi) || !isfinite(mass)) return false;
+    if (mass > 0.0 && !(mass <= c_abs(vr, vi) * lim_dd)) return false;
+    double va = c_abs(vr, vi) * fa;
+    if (bound > 0.0 && va < 0.25 * s_est)
+        return eval_table_dd(t, X, real_lane, va, rr, ri);
+    c_mul(vr, vi, fr, fi, rr, ri);
+    return isfinite(*rr) && isfinite(*ri);
+}
+
+/* The log-case series at X. Each class is summed in double first and re-summed
+ * in double-double only when its measured cancellation exceeds
+ * SF_MG_LOG_D_LOST_BITS (the double sum's error is ~ 2^lost ulp); the classes
+ * are then combined in double, *lost reporting the cancellation between them
+ * (the caller re-sums everything in double-double past SF_MG_FAST_LOST_BITS). */
+static bool eval_log_series(const SfMgSeries* S, const MgPt* X, bool real_lane,
+                            double* rr, double* ri, double* lost) {
     const SfMgLogTab* t = S->lt;
     if (!S->valid || !t) return false;
     const double lim_d = ldexp(1.0, (int)SF_MG_LOG_D_LOST_BITS);
     const double lim_dd = ldexp(1.0, (int)SF_MG_DD_MAX_LOST_BITS);
-    bool direct = (r == 1.0 && sl > 0.0);              /* w = z exactly */
-    double wr, wi;
-    if (direct) { wr = zr; wi = zi; } else c_exp(lr, li, &wr, &wi);
-    if (real_lane) wi = 0.0;
+    double wr = X->vr, wi = real_lane ? 0.0 : X->vi, lr = X->lr, li = real_lane ? 0.0 : X->li;
     bool have_dd = false;
     sdd wd = sdd_from(0.0), Ld = sdd_from(0.0);
     scdd wc = scdd_from(0.0, 0.0), Lc = scdd_from(0.0, 0.0);
     double sr = 0.0, si = 0.0, smass = 0.0;
+    *lost = 0.0;
     for (size_t c = 0; c < t->nc; c++) {
         const SfMgLogClass* C = &t->cl[c];
         double Vr = 0.0, Vi = 0.0, M = 0.0;
         bool ok = real_lane ? lc_real_d(C, wr, lr, &Vr, &M)
                             : lc_cplx_d(C, wr, wi, lr, li, &Vr, &Vi, &M);
-        if (!(ok && (M == 0.0 || M <= c_abs(Vr, Vi) * lim_d))) {
+        /* the table ends before the terms do (|w| ~ 1 for p = q): so it does
+         * at double-double's tighter tolerance -- decline at once (the 2F1
+         * closed forms or arb take the point) */
+        if (!ok) return false;
+        if (!(M == 0.0 || M <= c_abs(Vr, Vi) * lim_d)) {
             if (!have_dd) {
-                if (real_lane) {
-                    Ld = sdd_log(sdd_from(zr));
-                    if (r != 1.0) Ld = sdd_div_d(Ld, r);
-                    if (sl < 0.0) Ld = sdd_neg(Ld);
-                    wd = direct ? sdd_from(zr)
-                       : (r == 1.0 ? sdd_div(sdd_from(1.0), sdd_from(zr)) : sdd_exp(Ld));
-                } else {
-                    Lc = scdd_log_d(zr, zi);
-                    if (r != 1.0) { Lc.re = sdd_div_d(Lc.re, r); Lc.im = sdd_div_d(Lc.im, r); }
-                    if (sl < 0.0) { Lc.re = sdd_neg(Lc.re); Lc.im = sdd_neg(Lc.im); }
-                    wc = direct ? scdd_from(zr, zi) : scdd_exp(Lc);
-                }
+                if (real_lane) pt_dd_real(X, &wd, &Ld);
+                else pt_dd_cplx(X, &wc, &Lc);
                 have_dd = true;
             }
-            ok = real_lane ? lc_real_dd(C, wd, Ld, &Vr, &M)
-                           : lc_cplx_dd(C, wc, Lc, &Vr, &Vi, &M);
+            if (real_lane) {
+                sdd V;
+                ok = lc_real_dd(C, wd, Ld, &V, &M);
+                Vr = V.hi + V.lo; Vi = 0.0;
+            } else {
+                scdd V;
+                ok = lc_cplx_dd(C, wc, Lc, &V, &M);
+                Vr = V.re.hi + V.re.lo; Vi = V.im.hi + V.im.lo;
+            }
             if (!ok || (M > 0.0 && !(M <= c_abs(Vr, Vi) * lim_dd))) return false;
         }
         /* times w^beta = exp(beta log w) */
@@ -781,72 +1399,209 @@ static bool eval_log_series(const SfMgSeries* S, double zr, double zi, double r,
     double s = c_abs(sr, si);
     if (smass > 0.0) {
         if (s == 0.0) return false;                     /* total cancellation */
-        if (log2(smass / s) > SF_MG_MAX_LOST_BITS) return false;
+        *lost = log2(smass / s);
     }
     *rr = sr; *ri = real_lane ? 0.0 : si;
     return true;
 }
 
-/* One expansion S (sl = +1: the series in w, -1: in 1/w) at z. */
-static bool eval_expansion(const SfMgPlan* P, const SfMgSeries* S, double sl,
-                           double zr, double zi, double lr, double li,
+/* The double-double re-sum table of a non-log series: the residue table with
+ * one member per class (row 0 is each C_h, computed in arb), built the first
+ * time a point needs it. Plans are shared between threads, so the build runs
+ * unlocked and is published under the memo lock (a thread that loses the race
+ * frees its copy); the lock is never held across the arb work. */
+static const SfMgLogTab* build_log_table_S(const SfMgSeries* S);
+
+static const SfMgLogTab* series_slt(const SfMgSeries* S);
+
+/* The last-resort budget of the double Slater sum where no re-sum exists (a
+ * build without FLINT has neither the table nor the arb fallback). */
+#ifdef USE_FLINT
+#define MG_LAST_LOST_BITS SF_MG_FAST_LOST_BITS
+#else
+#define MG_LAST_LOST_BITS 6.0
+#endif
+
+#define MG_U_EARLY_LOG 3.4011973816621555  /* log 30 */
+#define MG_TABLE_LOG_V (-0.15082288973458366) /* log 0.86 */
+
+static bool eval_expansion_sum(const SfMgPlan* P, const SfMgSeries* S, const MgPt* X,
+                               bool real_lane, double* rr, double* ri, bool* is_c);
+
+/* One expansion S at X. */
+static bool eval_expansion(const SfMgPlan* P, const SfMgSeries* S, const MgPt* X,
                            double* rr, double* ri, bool* is_c) {
-    bool real_lane = P->real_params && S->real && li == 0.0 && zi == 0.0 && zr > 0.0;
+    if (!S->valid) return false;
+    bool real_lane = P->real_params && S->real && X->k == 0 && X->li == 0.0 && X->vr > 0.0;
+    /* The closed forms go LAST, where the series cannot be summed: the 2F1
+     * forms near the singular point (|w| ~ 1, where the residue series runs
+     * out of terms), U and K where it cancels past even double-double. The
+     * series is the more accurate route wherever it converges: it carries the
+     * parameters exactly (a shape's combined parameters, 2 - a1 - a2 + b1 + b2,
+     * are rounded, and G can amplify that ~100x: MeijerG[{{1,2},{}},
+     * {{1/3,1/5},{}},5.] came out 16 ulp off), and K's argument 2 sqrt v is
+     * rounded too (~sqrt|v| ulp). The one exception is U past |v| = 30, where
+     * its asymptotic series is fast and exact and the series cancels too far. */
+    bool shape_late = !(S->shape == SF_MG_SHAPE_U && X->lr > MG_U_EARLY_LOG);
+    if (S->shape != SF_MG_SHAPE_NONE && !shape_late && eval_shape(S, X, real_lane, rr, ri, is_c))
+        return true;
+    if (eval_expansion_sum(P, S, X, real_lane, rr, ri, is_c)) return true;
+    return shape_late && eval_shape(S, X, real_lane, rr, ri, is_c);
+}
+
+/* The Slater sum (or the log-case residue series) of S at X, in double while
+ * it cancels by at most SF_MG_FAST_LOST_BITS, else re-summed in double-double. */
+static bool eval_expansion_sum(const SfMgPlan* P, const SfMgSeries* S, const MgPt* X,
+                               bool real_lane, double* rr, double* ri, bool* is_c) {
+    double lost = 0.0;
+    /* p == q: the residue table's SF_MG_LOG_KMAX terms of a geometric series
+     * in |v| reach 2^-60 only for |v| below ~2^(-60/256) = 0.85; past that
+     * the table cannot end the sum, and scanning it to find so cost more than
+     * the closed form that takes the point */
+    bool table_short = (P->p == P->q && X->lr > MG_TABLE_LOG_V);
     if (S->log_case) {
-        if (!eval_log_series(S, zr, zi, P->r, sl, sl * lr, real_lane ? 0.0 : sl * li,
-                             real_lane, rr, ri))
+        if (table_short) return false;
+        bool lok = eval_log_series(S, X, real_lane, rr, ri, &lost);
+        if (lok && lost <= SF_MG_FAST_LOST_BITS) {
+            *is_c = !real_lane;
+            return true;
+        }
+        /* (a failed double pass fails here too: the same table, or more
+         * cancellation than double-double absorbs) */
+        if (!lok || !eval_table_dd(S->lt, X, real_lane, c_abs(*rr, *ri), rr, ri))
             return false;
         *is_c = !real_lane;
         return true;
     }
-    if (real_lane && eval_series(S, sl * lr, 0.0, true, rr, ri)) {
-        *ri = 0.0; *is_c = false; return true;
+    /* real v = e^{i k pi} |v| with every live power v^{b_h} real -- k b_h an
+     * integer: integer powers on the negative axis, or, for r != 1,
+     * MeijerG[{{},{}},{{0,1/3},{}},-1-I,1/4], whose w = -4 sits at k = -3 --
+     * the value is real, and answered as a Real */
+    bool neg_lane = !real_lane && P->real_params && S->real && !S->log_case &&
+                    X->k != MG_NOSNAP && X->vi == 0.0 && powers_real(S, X->k);
+    int lane = real_lane ? 1 : (neg_lane ? 2 : 0);
+    bool ok = eval_series(S, X, lane, rr, ri, &lost);
+    if (!ok && lane == 2) { lane = 0; ok = eval_series(S, X, 0, rr, ri, &lost); }
+    if (ok && lost <= MG_LAST_LOST_BITS) {
+        *is_c = (lane == 0);
+        if (lane) *ri = 0.0;
+        if (lane == 0 && neg_lane) { *ri = 0.0; *is_c = false; }   /* real by construction */
+        return true;
     }
-    if (!eval_series(S, sl * lr, sl * li, false, rr, ri)) return false;
-    *is_c = true;
-    if (real_lane) { *ri = 0.0; *is_c = false; }       /* real by construction */
+    /* cancellation past the double budget: the same series in double-double */
+    if (table_short) return false;
+    const SfMgLogTab* t = series_slt(S);
+    if (!t) return false;
+    bool rl = (lane == 1);
+    if (!eval_table_dd(t, X, rl, ok ? c_abs(*rr, *ri) : 0.0, rr, ri)) return false;
+    *is_c = !(rl || neg_lane);
+    if (!*is_c) *ri = 0.0;
     return true;
 }
 
+/* ---- the unit circle --------------------------------------------------------- */
+
+bool sf_mg_unit_undefined(size_t n, size_t p, size_t m, size_t q, double excess,
+                          bool on_ray, long k) {
+    if (p != q) return false;
+    long delta = (long)m + (long)n - (long)p;
+    if (delta < 0) return true;
+    double e1 = excess - 1.0;
+    if (delta == 0) {
+        if (!(on_ray && k == 0)) return true;
+        /* w = 1: each expansion's terms are pF(p-1) at x = zeta, convergent for
+         * e1 > 0 (x = 1) or e1 > -1 (x = -1); e1 = 0 at x = 1 is the jump case
+         * the evaluators own (G^{0,1}_{1,1}(1 | 1; 0)). */
+        int zeta = ((((long)p - (long)m - (long)n) % 2) != 0) ? -1 : 1;
+        return zeta > 0 ? (e1 < 0.0) : (e1 <= -1.0);
+    }
+    /* delta > 0: the Mellin-Barnes integral converges for |arg w| < delta pi,
+     * so G is analytic at w = e^{i k pi} for |k| < delta (G^{2,2}_{2,2}(1 |
+     * 0, 0; 0, 0) = 1); |k| = delta is the singular point on the edge of that
+     * sector, where G diverges unless the excess makes its singular part
+     * (1 - x)^{e1} vanish (G^{1,1}_{1,1}(-1 | 0; 0) = 1/(1 + z) there). */
+    if (!on_ray) return false;
+    return (k == delta || k == -delta) && e1 <= 0.0;
+}
+
+/* log z / r and where w lies on the unit circle: *on_ray when w is real
+ * (log w = i k pi to rounding), false when |w| != 1. */
+static bool mg_on_circle(const SfMgPlan* P, double zr, double zi, bool* on_ray, long* k) {
+    if (!P->ok || P->p != P->q || !isfinite(zr) || !isfinite(zi)) return false;
+    double lr, li;
+    c_log(zr, zi, &lr, &li);
+    if (lr != 0.0) return false;
+    li /= P->r;
+    MgPt X;
+    mk_pt(&X, P, 1.0, zr, zi, 0.0, li);
+    *on_ray = (X.k != MG_NOSNAP);
+    *k = *on_ray ? X.k : 0;
+    return true;
+}
+
+static double mg_excess(const SfMgPlan* P) {
+    double ex = 0.0;
+    for (size_t j = 0; j < P->p; j++) ex += P->ar[j];
+    for (size_t j = 0; j < P->q; j++) ex -= P->br[j];
+    return ex;
+}
+
+bool sf_mg_point_undefined(const SfMgPlan* P, double zr, double zi) {
+    bool on_ray; long k;
+    if (!mg_on_circle(P, zr, zi, &on_ray, &k)) return false;
+    return sf_mg_unit_undefined(P->n, P->p, P->m, P->q, mg_excess(P), on_ray, k);
+}
+
+static bool mg_eval_machine_raw(const SfMgPlan* P, double zr, double zi,
+                                double* rr, double* ri, bool* is_c);
+
 bool sf_mg_eval_machine(const SfMgPlan* P, double zr, double zi,
                         double* rr, double* ri, bool* is_c) {
+    if (!mg_eval_machine_raw(P, zr, zi, rr, ri, is_c)) return false;
+    /* a zero is +0: a negative coefficient times an exact zero term is -0.0,
+     * which no surface should hand out */
+    *rr += 0.0; *ri += 0.0;
+    return true;
+}
+
+static bool mg_eval_machine_raw(const SfMgPlan* P, double zr, double zi,
+                                double* rr, double* ri, bool* is_c) {
     if (!P->ok || !isfinite(zr) || !isfinite(zi)) return false;
     if (zr == 0.0 && zi == 0.0) return false;           /* the exact path owns z = 0 */
     double lr, li;
     c_log(zr, zi, &lr, &li);
     lr /= P->r; li /= P->r;
-    const SfMgSeries* S;
-    double sl = 1.0;                                    /* +1: w, -1: 1/w */
-    if (P->p < P->q) S = &P->zs;
-    else if (P->p > P->q) { S = &P->ds; sl = -1.0; }
-    else {
-        if (lr < 0.0) S = &P->zs;
-        else if (lr > 0.0) { S = &P->ds; sl = -1.0; }
-        else {
-            /* |w| = 1 exactly: only the shapes whose term function continues
-             * analytically past the unit circle (1F0, 2F1).  With
-             * delta = m + n - p <= 0 the two expansions are different
-             * functions and G is defined on the circle only at w = 1 for
-             * delta = 0, as the mean of the two radial limits (see
-             * mg_eval_at in flint_num_bridge.c); elsewhere it declines. */
-            if (P->p > 2) return false;
-            long delta = (long)P->m + (long)P->n - (long)P->p;
-            if (delta <= 0 && li != 0.0) return false;
-            if (delta == 0) {
-                double ar, ai, br, bi;
-                bool ca, cb;
-                if (!eval_expansion(P, &P->zs, 1.0, zr, zi, lr, li, &ar, &ai, &ca) ||
-                    !eval_expansion(P, &P->ds, -1.0, zr, zi, lr, li, &br, &bi, &cb))
-                    return false;
-                *rr = 0.5 * (ar + br);
-                *ri = 0.5 * ((ca ? ai : 0.0) + (cb ? bi : 0.0));
-                *is_c = ca || cb;
-                return isfinite(*rr) && isfinite(*ri);
-            }
-            S = &P->zs;
-        }
+    MgPt X;
+    if (P->p < P->q) { mk_pt(&X, P, 1.0, zr, zi, lr, li); return eval_expansion(P, &P->zs, &X, rr, ri, is_c); }
+    if (P->p > P->q) { mk_pt(&X, P, -1.0, zr, zi, lr, li); return eval_expansion(P, &P->ds, &X, rr, ri, is_c); }
+    if (lr < 0.0) { mk_pt(&X, P, 1.0, zr, zi, lr, li); return eval_expansion(P, &P->zs, &X, rr, ri, is_c); }
+    if (lr > 0.0) { mk_pt(&X, P, -1.0, zr, zi, lr, li); return eval_expansion(P, &P->ds, &X, rr, ri, is_c); }
+    /* |w| = 1 exactly. Where G has no value (sf_mg_unit_undefined) decline;
+     * otherwise only the shapes whose term functions continue analytically past
+     * the unit circle (1F0, 2F1): with delta = m + n - p = 0 the value at w = 1
+     * is the mean of the two radial limits (the inverse Mellin transform at a
+     * jump; see mg_eval_at in flint_num_bridge.c), for delta > 0 the inner
+     * expansion continued to the circle. */
+    bool on_ray; long k;
+    if (!mg_on_circle(P, zr, zi, &on_ray, &k)) return false;
+    if (sf_mg_unit_undefined(P->n, P->p, P->m, P->q, mg_excess(P), on_ray, k)) return false;
+    if (P->p > 2) return false;
+    long delta = (long)P->m + (long)P->n - (long)P->p;
+    mk_pt(&X, P, 1.0, zr, zi, 0.0, li);
+    if (delta == 0) {
+        MgPt Y;
+        double ar, ai, br, bi;
+        bool ca, cb;
+        mk_pt(&Y, P, -1.0, zr, zi, 0.0, li);
+        if (!eval_expansion(P, &P->zs, &X, &ar, &ai, &ca) ||
+            !eval_expansion(P, &P->ds, &Y, &br, &bi, &cb))
+            return false;
+        *rr = 0.5 * (ar + br);
+        *ri = 0.5 * ((ca ? ai : 0.0) + (cb ? bi : 0.0));
+        *is_c = ca || cb;
+        return isfinite(*rr) && isfinite(*ri);
     }
-    return eval_expansion(P, S, sl, zr, zi, lr, li, rr, ri, is_c);
+    return eval_expansion(P, &P->zs, &X, rr, ri, is_c);
 }
 
 bool sf_mg_eval(const SfMgPlan* P, double zr, double zi,
@@ -854,6 +1609,8 @@ bool sf_mg_eval(const SfMgPlan* P, double zr, double zi,
     if (sf_mg_eval_machine(P, zr, zi, rr, ri, is_c)) return true;
     if (!P->ok || !isfinite(zr) || !isfinite(zi)) return false;
     if (zr == 0.0 && zi == 0.0) return false;
+    /* no value at the point: nothing to ask arb */
+    if (sf_mg_point_undefined(P, zr, zi)) return false;
     return flint_mg_eval_d(P->ar, P->ai, P->n, P->p, P->br, P->bi, P->m, P->q,
                            P->r, zr, zi, rr, ri, is_c);
 }
@@ -907,6 +1664,8 @@ static const SfMgPlan* memo_add(const double* key, size_t len, SfMgPlan* P) {
         if (c) {
             *c = *P;
             P->zs.lt = NULL; P->ds.lt = NULL;        /* ownership moved */
+            P->zs.slt = NULL; P->ds.slt = NULL;
+            P->zs.slt_state = 0; P->ds.slt_state = 0;
             g_memo[g_memo_n].len = len;
             memcpy(g_memo[g_memo_n].key, key, len * sizeof(double));
             g_memo[g_memo_n].plan = c;
@@ -917,18 +1676,63 @@ static const SfMgPlan* memo_add(const double* key, size_t len, SfMgPlan* P) {
     return c;
 }
 
-const SfMgPlan* sf_mg_plan_get(const double* ar, const double* ai, size_t n, size_t p,
-                               const double* br, const double* bi, size_t m, size_t q,
+static const SfMgLogTab* build_log_table_S(const SfMgSeries* S) {
+    MgParams A = { S->Ar, S->Ai, S->has_lo ? S->Arl : NULL, NULL };
+    MgParams B = { S->Br, S->Bi, S->has_lo ? S->Brl : NULL, NULL };
+    return build_log_table(&A, S->gn, S->gp, &B, S->gm, S->gq);
+}
+
+static const SfMgLogTab* series_slt(const SfMgSeries* S) {
+    SfMgSeries* M = (SfMgSeries*)S;      /* the lazily filled cache (see above) */
+    int state;
+    const SfMgLogTab* t;
+    MG_LOCK();
+    state = M->slt_state; t = M->slt;
+    MG_UNLOCK();
+    if (state != 0) return t;
+    SfMgLogTab* nt = (SfMgLogTab*)build_log_table_S(S);
+    MG_LOCK();
+    if (M->slt_state == 0) { M->slt = nt; M->slt_state = nt ? 1 : 2; nt = NULL; }
+    t = M->slt;
+    MG_UNLOCK();
+    log_tab_free(nt);
+    return t;
+}
+
+/* Sort (re[lo..hi), im[lo..hi)) by real part, then imaginary part. */
+static void sort_group(double* re, double* im, size_t lo, size_t hi) {
+    for (size_t i = lo + 1; i < hi; i++) {
+        double r = re[i], m = im[i];
+        size_t j = i;
+        while (j > lo && (re[j - 1] > r || (re[j - 1] == r && im[j - 1] > m))) {
+            re[j] = re[j - 1]; im[j] = im[j - 1]; j--;
+        }
+        re[j] = r; im[j] = m;
+    }
+}
+
+const SfMgPlan* sf_mg_plan_get(const double* ar_in, const double* ai_in, size_t n, size_t p,
+                               const double* br_in, const double* bi_in, size_t m, size_t q,
                                double r, bool memo_all, SfMgPlan* scratch) {
     memset(scratch, 0, sizeof *scratch);
     if (p > SF_MG_MAXP || q > SF_MG_MAXP || n > p || m > q) return NULL;
+    /* G is symmetric within each of its four parameter groups, but the Slater
+     * sum (and its double-double re-sum) adds the terms in parameter order, so
+     * two orders can differ in the last bit. Every surface meets the same
+     * sorted order here: the buffer path sees the call before the builtin's
+     * canonical sort, the scalar path after it. */
+    double ar[SF_MG_MAXP], ai[SF_MG_MAXP], br[SF_MG_MAXP], bi[SF_MG_MAXP];
+    for (size_t j = 0; j < p; j++) { ar[j] = ar_in[j]; ai[j] = ai_in ? ai_in[j] : 0.0; }
+    for (size_t j = 0; j < q; j++) { br[j] = br_in[j]; bi[j] = bi_in ? bi_in[j] : 0.0; }
+    sort_group(ar, ai, 0, n); sort_group(ar, ai, n, p);
+    sort_group(br, bi, 0, m); sort_group(br, bi, m, q);
     /* Key: shape code, r, then (re, im) of every parameter; q is implied by
      * the length. */
     double key[MG_KEY_MAX];
     size_t len = 0;
     key[len++] = sf_mg_shape_code(n, p, m); key[len++] = r;
-    for (size_t j = 0; j < p; j++) { key[len++] = ar[j]; key[len++] = ai ? ai[j] : 0.0; }
-    for (size_t j = 0; j < q; j++) { key[len++] = br[j]; key[len++] = bi ? bi[j] : 0.0; }
+    for (size_t j = 0; j < p; j++) { key[len++] = ar[j]; key[len++] = ai[j]; }
+    for (size_t j = 0; j < q; j++) { key[len++] = br[j]; key[len++] = bi[j]; }
     const SfMgPlan* P = memo_find(key, len);
     if (P) return P;
     if (!sf_mg_plan(ar, ai, n, p, br, bi, m, q, r, scratch)) {

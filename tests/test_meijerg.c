@@ -343,12 +343,16 @@ void test_mg_unit_circle_jump() {
     assert_str("MeijerG[{{1},{}},{{},{0}},1]", "1/2");
     assert_str("MeijerG[{{},{1}},{{0},{}},1]", "1/2");
     assert_str("MeijerG[{{3},{}},{{},{0}},1]", "0");            /* continuous: both limits 0 */
-    assert_str("MeijerG[{{1/2},{}},{{},{0}},1]", "MeijerG[{{1/2}, {}}, {{}, {0}}, 1]");
+    /* a radial limit diverges (excess 1/2 - 1 < 0): no value, Indeterminate
+     * (it stayed unevaluated before 2027-01) */
+    assert_str("MeijerG[{{1/2},{}},{{},{0}},1]", "Indeterminate");
     assert_true("N[MeijerG[{{1},{}},{{},{0}},1]] == 0.5");
     assert_true("N[MeijerG[{{1},{}},{{},{0}},1], 30] == 1/2");
     assert_true("N[MeijerG[{{},{1}},{{0},{}},1]] == 0.5");
-    assert_true("Head[N[MeijerG[{{1/2},{}},{{},{0}},1]]] === MeijerG");
-    assert_true("Head[N[MeijerG[{{1},{}},{{},{0}},I]]] === MeijerG");
+    assert_true("N[MeijerG[{{1/2},{}},{{},{0}},1]] === Indeterminate");
+    /* off z = 1 the circle separates the two expansions (0 inside, 1 outside):
+     * Indeterminate */
+    assert_true("N[MeijerG[{{1},{}},{{},{0}},I]] === Indeterminate");
     assert_true("N[MeijerG[{{1},{}},{{},{0}},1.001]] == 1.");
     assert_true("N[MeijerG[{{1},{}},{{},{0}},0.999]] == 0.");
 }
@@ -516,8 +520,9 @@ void test_mg_named_closed_forms() {
     assert_str("MeijerG[{{1},{1}},{{1/2},{0}},1]", "Sqrt[Pi]");
     check_mg30("Sqrt[Pi]", "{{1},{1}},{{1/2},{0}}", "1");
     check_mg30("MeijerG[{{1},{1}},{{1/3},{0}},1]", "{{1},{1}},{{1/3},{0}}", "1");
-    /* ... and not where they diverge or off z = 1 */
-    assert_str("MeijerG[{{1/2},{1}},{{0,1/2},{}},-1]", "MeijerG[{{1/2}, {1}}, {{0, 1/2}, {}}, -1]");
+    /* ... and not off z = 1, where (m + n = p) the circle separates the two
+     * expansions: no value, Indeterminate */
+    assert_str("MeijerG[{{1/2},{1}},{{0,1/2},{}},-1]", "Indeterminate");
     /* p == q, m + n == p at a numeric z: the expansion that converges there */
     assert_str("MeijerG[{{1},{1}},{{1/2},{0}},4]", "Sqrt[Pi]");
     assert_str("MeijerG[{{1},{1}},{{1/2},{0}},1/4]", "1/3 Sqrt[Pi]");
@@ -582,9 +587,10 @@ void test_mg_unit_circle() {
     /* the machine call and its MPFR twin agree */
     assert_true("Abs[MeijerG[{{1/2, 1/3}, {1/4}}, {{0, 1/5}, {1/6}}, Exp[2. I]] - "
                 "(2.02943143727792305513660992129 - 0.941349461598993167160978674424 I)] < 10^-14");
-    /* the singular point (w = -1 here) and delta <= 0 on the circle stay unevaluated */
-    assert_true("Head[MeijerG[{{1/2, 1/3}, {1/4}}, {{0, 1/5}, {1/6}}, -1.]] === MeijerG");
-    assert_true("Head[MeijerG[{{1/3, 1/4, 2/7}, {}}, {{}, {1/6, 3/5, 1/11}}, 1.*I]] === MeijerG");
+    /* the singular point (w = -1 here: delta = 1, excess 0.72 - 1 < 0) and
+     * delta <= 0 on the circle have no value: Indeterminate */
+    assert_true("MeijerG[{{1/2, 1/3}, {1/4}}, {{0, 1/5}, {1/6}}, -1.] === Indeterminate");
+    assert_true("MeijerG[{{1/3, 1/4, 2/7}, {}}, {{}, {1/6, 3/5, 1/11}}, 1.*I] === Indeterminate");
     /* inside and outside the annulus agree with the Slater sums they replace */
     check_mg_lit("-0.0103674562490505824652101530668",
                  "{{1/3, 1/4, 2/7}, {}}, {{}, {1/6, 3/5, 1/11}}", "6/5");
@@ -616,9 +622,12 @@ void test_mg_r_branch() {
                 "(-4.4545848368873851843 - 5.167156713470246404 I)] < 10^-18");
     assert_true("Abs[N[MeijerG[{{1/2},{}},{{0,1/3},{}}, -2, 1/2], 30] - "
                 "(242.12475359566538401 - 139.25972982609483225 I)] < 10^-16");
-    /* K with r = 1/4 in the third quadrant (w = -4 on the sheet k = -3) */
+    /* K with r = 1/4 in the third quadrant: w = -4 on the sheet k = -3, where
+     * both powers w^0 and w^(1/3) are real -- a Real machine answer */
     assert_true("Abs[N[MeijerG[{{},{}},{{0,1/3},{}}, -1 - I, 1/4], 30] + "
                 "3.1468748543289547059] < 10^-18");
+    check_close("MeijerG[{{},{}},{{0,1/3},{}}, -1. - I, 1/4]", -3.1468748543289547059, 0.0, MG_FEW_ULP);
+    assert_true("Head[MeijerG[{{},{}},{{0,1/3},{}}, -1. - I, 1/4]] === Real");
     /* the symbolic forms: U / K only for r >= 1 / r >= 1/2, the Slater sum
      * (entire 1F1 / 0F1 terms) otherwise; the Bessel normalisation on the
      * Bessel's own argument */
@@ -650,6 +659,109 @@ void test_mg_r_branch() {
                          shapes[a], zs[b], rs[c], shapes[a], zs[b], rs[c]);
                 assert_true(e);
             }
+}
+
+/* Finding 2: the points where G has no value. MeijerG[{{0},{}},{{0},{}},-1.]
+ * (= 1/(1 + z) at z = -1) returned 0.5 - 8.2e15 I. */
+void test_mg_poles() {
+    assert_true("MeijerG[{{0},{}},{{0},{}}, -1.] === Indeterminate");
+    assert_true("MeijerG[{{0},{}},{{0},{}}, -1] === Indeterminate");
+    assert_true("MeijerG[{{0},{}},{{0},{}}, -1`30] === Indeterminate");
+    assert_true("N[MeijerG[{{0},{}},{{0},{}}, -1], 30] === Indeterminate");
+    assert_true("MeijerG[{{1/2},{}},{{0},{}}, -1.] === Indeterminate");
+    /* excess > 1: the singular part vanishes there, Gamma(-1/2) (1 + z)^(1/2) = 0 */
+    assert_true("MeijerG[{{3/2},{}},{{0},{}}, -1] === 0");
+    assert_true("MeijerG[{{3/2},{}},{{0},{}}, -1.] == 0");
+    /* inside the Mellin-Barnes sector (delta = 2): analytic, -Log[z]/(1 - z) -> 1 */
+    assert_true("MeijerG[{{0,0},{}},{{0,0},{}}, 1.] == 1");
+    assert_true("Head[MeijerG[{{0,0},{}},{{0,0},{}}, 1]] === MeijerG");
+    /* delta = 0: the circle separates two different functions */
+    assert_true("MeijerG[{{1/2},{1}},{{0},{1/3}}, -1.] === Indeterminate");
+    assert_true("MeijerG[{{1/2},{1}},{{0},{1/3}}, I] === Indeterminate");
+    assert_true("MeijerG[{{1/2},{1}},{{0},{1/3}}, 3/5 + 4/5 I] === Indeterminate");
+    assert_true("MeijerG[{{1/2},{1}},{{0},{1/3}}, 1] === Sqrt[Pi]/Gamma[2/3]");
+    assert_true("MeijerG[{{},{1/2,2/3}},{{0,1/5},{}}, 1] === Indeterminate");
+    assert_true("MeijerG[{{},{1/2,2/3}},{{0,1/5},{}}, 1.] === Indeterminate");
+    /* delta < 0: the whole circle */
+    assert_true("MeijerG[{{},{1/2,1/3,1/4}},{{0},{1/5,1/6}}, 1.] === Indeterminate");
+    /* r: w = z^2 = -1 is the singular point; w = 1 (z = -1) is not */
+    assert_true("MeijerG[{{0},{}},{{0},{}}, 1. I, 1/2] === Indeterminate");
+    assert_true("MeijerG[{{0},{}},{{0},{}}, -1., 1/2] == 1/2");
+    assert_true("Head[MeijerG[{{0},{}},{{0},{}}, -1., 1/2]] === Real");
+    /* the buffer and compiled surfaces answer the same element */
+    assert_true("MeijerG[{{0},{}},{{0},{}}, {-1., 0.5, -0.5}] === {Indeterminate, 0.6666666666666666, 2.}");
+    assert_true("MeijerG[{{0.},{}},{{0.},{}}, Developer`ToPackedArray[{-1., 0.5, -0.5}]] === "
+                "{Indeterminate, 0.6666666666666666, 2.}");
+    assert_true("Compile[{{v, _Real, 1}}, MeijerG[{{0.},{}},{{0.},{}}, v]][{-1., 0.5, -0.5}] === "
+                "{Indeterminate, 0.6666666666666666, 2.}");
+}
+
+/* Finding 3: the log case near |w| = 1 (p = q = 2) ran out of residue terms and
+ * took every point to arb, 2.5-5.7 ms each; the 2F1 connection about the
+ * singular point is exact there. References: mpmath, 50 digits. */
+void test_mg_log_case_unit() {
+    const char* g = "MeijerG[{{1/2,1/2},{}},{{0,0},{}}, %s]";
+    struct { const char* z; double re, im; } pts[] = {
+        { "0.95",  9.996569524530281583, 0.0 },
+        { "0.999", 9.8720731910673169459, 0.0 },
+        { "1.001", 9.8671383869391139616, 0.0 },
+        { "1.05",  9.7495880831086651979, 0.0 },
+        { "2.5",   7.747261156238981621, 0.0 },
+        { "-0.999", 8.240438862797250121, -8.23855541593236416 },
+        { "0.999 I", 9.4853869648874477297, -3.9284116548107180936 },
+    };
+    for (size_t k = 0; k < sizeof pts / sizeof pts[0]; k++) {
+        char e[256];
+        snprintf(e, sizeof e, g, pts[k].z);
+        check_close(e, pts[k].re, pts[k].im, MG_FEW_ULP);
+    }
+    check_close("MeijerG[{{},{1/2,1/2}},{{0,1},{}}, 0.999]", 0.25003126172485725655, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{1/3},{3/4}},{{0,1},{}}, 0.999]", 0.80906719276190784824, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{1/3},{3/4}},{{0,1},{}}, 1.001]", 0.80859972444850273639, 0.0, MG_FEW_ULP);
+    /* 10^4 points across |w| = 1: 55 s per 10^5 before, ~1 ms now */
+    assert_true("First[AbsoluteTiming[MeijerG[{{1/2,1/2},{}},{{0,0},{}}, "
+                "0.9 + 0.00002 Range[10^4]];]] < 1.0");
+}
+
+/* Finding 4: the Slater terms cancel, and a double sum loses the cancelled bits
+ * (up to 239 ulp at G^{2,1}_{1,2}(2.94 | 1/2; 0, 1/3)); past one bit the
+ * series is re-summed in double-double, and the p = q = 2, m = 2 shapes use
+ * the 2F1 connection. References: mpmath, 50 digits, on the double-rounded
+ * parameters the machine path uses. */
+void test_mg_accuracy() {
+    check_close("MeijerG[{{1/2,1/3},{}},{{0,1/4},{}}, 0.999]", 3.5028768852540426853, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{1/4},{}},{{0,1/2},{1/3}}, 1.001]", 0.1585400067852808288, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{},{}},{{0,1/3,2/3},{}}, -1.]",
+                -0.69278461913855186675, -0.41859411159195806589, MG_FEW_ULP);
+    check_close("MeijerG[{{},{}},{{0,1/3,2/3},{}}, 0.3]", 0.48688470555349903342, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{1/2},{1}},{{0},{1/3}}, 1.001]", 0.96810277504621013812, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{1/2},{}},{{0,1/3},{}}, 5., 2]", 1.170629139193907723, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{1/2},{}},{{0,1/3},{}}, 2.94]", 1.0475279603792409073, 0.0, MG_FEW_ULP);
+    check_close("MeijerG[{{},{1/2,2/3}},{{0,1/5},{}}, 0.999]", 1.2339665759578737996, 0.0, MG_FEW_ULP);
+    /* the parameter order given does not change a bit on any surface (the
+     * buffer path sees the call before the canonical sort, the scalar after) */
+    assert_true("With[{xs = Table[0.173 k, {k, 1, 40}]}, "
+                "Table[MeijerG[{{1., 1/3}, {}}, {{1/2}, {}}, x], {x, xs}] === "
+                "MeijerG[{{1., 1/3}, {}}, {{1/2}, {}}, Developer`ToPackedArray[xs]]]");
+}
+
+/* Finding 5: real values on the negative axis carried a spurious imaginary
+ * part (MeijerG[{{},{}},{{0},{}},-12.] = 162754.79 - 2.4e-10 I). */
+void test_mg_negative_axis_real() {
+    assert_true("Head[MeijerG[{{},{}},{{0},{}}, -12.]] === Real");
+    check_close("MeijerG[{{},{}},{{0},{}}, -12.]", 162754.79141900392081, 0.0, MG_FEW_ULP);
+    assert_true("Head[MeijerG[{{1/2},{}},{{0},{}}, -0.5]] === Real");
+    assert_true("Head[MeijerG[{{},{}},{{1},{}}, -0.5]] === Real");
+    assert_true("Head[MeijerG[{{},{}},{{1},{1/2}}, -0.5]] === Real");
+    check_close("MeijerG[{{},{}},{{1},{1/2}}, -0.5]", -0.77197997076739145717, 0.0, MG_FEW_ULP);
+    /* a non-integer power stays complex */
+    assert_true("Head[MeijerG[{{1/2,1/3},{}},{{0,1/4},{}}, -0.5]] === Complex");
+    /* the surfaces agree element for element */
+    assert_true("With[{xs = {-12., -3., -0.5, 0.5, 2.}}, "
+                "Table[MeijerG[{{},{}},{{0},{}}, x], {x, xs}] === "
+                "MeijerG[{{},{}},{{0},{}}, Developer`ToPackedArray[xs]] && "
+                "Table[MeijerG[{{},{}},{{0},{}}, x], {x, xs}] === "
+                "Compile[{{v, _Real, 1}}, MeijerG[{{},{}},{{0.},{}}, v]][xs]]");
 }
 
 void test_mg_attributes() {
@@ -684,6 +796,10 @@ int main() {
     TEST(test_mg_named_closed_forms);
     TEST(test_mg_function_expand_named);
     TEST(test_mg_r_branch);
+    TEST(test_mg_poles);
+    TEST(test_mg_log_case_unit);
+    TEST(test_mg_accuracy);
+    TEST(test_mg_negative_axis_real);
     TEST(test_mg_attributes);
 
     printf("All MeijerG tests passed.\n");

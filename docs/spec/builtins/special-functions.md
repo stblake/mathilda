@@ -5282,15 +5282,51 @@ ordinary function.
   `ComplexInfinity` when some `Re b_h < 0` (with a non-zero coefficient). This
   answers a few cases the reference leaves unevaluated or returns as `Indeterminate`
   (`MeijerG[{{},{}},{{1/2,1/3},{}},0]` is `0`).
+- **Points without a value** (2027-01). For `p = q` on `|w| = 1`, with
+  `δ = m + n − p`: for `δ < 0` the whole circle, for `δ = 0` every point but
+  `w = 1` (the circle separates two different functions) and `w = 1` itself when
+  a radial limit diverges, for `δ > 0` the singular point on the edge of the
+  Mellin–Barnes sector `w = e^(±iδπ)` when the excess `Re(Σa − Σb) − 1 ≤ 0`.
+  Inside the sector `G` is analytic (`MeijerG[{{0,0},{}},{{0,0},{}},1.]` = 1).
+  These give `Indeterminate` — machine, MPFR and exact `z`, and per element of a
+  List, buffer or compiled loop:
+  `MeijerG[{{0},{}},{{0},{}},-1.]` (= `1/(1+z)` at −1, which returned
+  0.5 − 8.2×10¹⁵ I), `MeijerG[{{1/2},{1}},{{0},{1/3}},I]`. Where the excess makes
+  the singular part vanish the value is exact:
+  `MeijerG[{{3/2},{}},{{0},{}},-1]` = 0 (the Slater sum at `z = −1` is admitted
+  for `δ > 0`; an MPFR `±1` takes the exact value at its precision).
 - **Numerics.** Machine (real and complex) through `sf_machine_meijerg.c`: the
-  Slater sum in `w = z^(1/r)` (`p < q`, or `p = q` with `|w| < 1`) or in `1/w`
-  (`p > q`, or `|w| > 1`), with the regularized pFq of every term from the shared
+  Slater sum in `w` (`p < q`, or `p = q` with `|w| < 1`) or in `1/w` (`p > q`, or
+  `|w| > 1`), with the regularized pFq of every term from the shared
   hypergeometric kernels and the `z`-independent coefficients
   `∏ π/sin(π(b_j−b_h)) ∏Γ(1+b_h−a_j)/∏Γ(a_j−b_h)` precomputed once per parameter
-  set. It declines — and the same point is re-evaluated in arb and rounded — for
-  more than 6 bits of cancellation between terms, or when a term kernel declines,
-  so a machine answer is always within a few ulp (25 reference values agree
-  to ≤ 6×10⁻¹⁵).
+  set. For `r = 1`, `w` is `z` itself (`1/z` for the dual), not `exp(log z)`; a
+  2F1 term near its singular point is read through Pfaff's transformation with
+  `1 − x` taken from `z` exactly. Since 2027-01 the double sum is accepted only
+  while the terms cancel by at most **1 bit** (it used to be 6 bits, which left
+  up to 239 ulp: `MeijerG[{{1/2},{}},{{0,1/3},{}},2.94]`). Past that the same
+  series is **re-summed in double-double** from a residue table — the log-case
+  table with one member per class, whose row 0 is each `C_h` computed in arb,
+  built lazily the first time a point of the plan needs it — with the common
+  factor `w^β₀` in double and only the relative powers in double-double; only
+  where that cannot absorb the cancellation (past 45 bits) does the point go to
+  arb. Three shapes have a cancellation-free closed form on the shared kernels,
+  real parameters only — `G^{2,n}_{2,2}` (the 2F1 connection about the singular
+  point: `n = 0, 2` in `1 − w`, `n = 1` in `−1/w`), `G^{2,1}_{1,2}` → U,
+  `G^{2,0}_{0,2}` → K — used where the series cannot be summed (near `|w| = 1`
+  for `p = q`, where the residue table runs out, or past double-double's budget),
+  and U first past `|w| = 30`. Elsewhere the series is the more accurate route:
+  it carries the parameters exactly, while a shape's combined parameters are
+  rounded and `G` can amplify that ~100×. The four parameter groups are sorted before the
+  plan, so every surface adds the terms in one order. Errors on the review's
+  grid (mpmath, 60 digits, same double inputs): ≤ 4.7 ulp except single-term
+  Bessel (`G^{1,0}_{0,2}`, the 0F1 kernel: 7.9 ulp) — down from 121 ulp; the
+  benchmark shape `G^{2,1}_{1,2}(x | 1/2; 0, 1/3)` on `(0, 30]` ≤ 3.3 ulp (was
+  239). A real `w = e^(ikπ)|w|` at which every term's power `w^(b_h)` is real
+  (`k b_h ∈ ℤ`: integer powers on the negative axis) is summed on the real lane
+  and answers a Real (`MeijerG[{{},{}},{{0},{}},-12.]` = `E^12.`, which carried
+  −2.4×10⁻¹⁰ I). Cost: 0.3 µs a point where the terms do not cancel, ~3 µs where
+  they are re-summed (a buffer spreads that over threads: grain 1024).
   The **log case** (two of `b1…bm` an integer apart, where the `π/sin` factors
   have cancelling poles) has its own machine kernel (v0.446): the residue series
   of the Mellin–Barnes integrand, `G = Σ_k w^(β+k) Σ_j c[k][j] (log w)^j` per
@@ -5299,8 +5335,13 @@ ordinary function.
   expansion about `β` from arb's Γ / 1/Γ series, then the exact step
   `F(s+1) = F(s) R(s)` (a rational `R`) in double-double. A point is summed in
   double, re-summed in double-double (`log w` and `w` included) when the measured
-  cancellation exceeds 3 bits, and handed to arb only past 45 bits or the table's
-  end (`|w|` near 1 for `p = q`, very large `|w|` for `p < q`). The dual's
+  cancellation exceeds 1 bit (3 before 2027-01), the classes combined in
+  double-double when they cancel against each other by more than 1 bit, and
+  handed to arb only past 45 bits or the table's end (`|w|` near 1 for
+  `p = q ≥ 3`, very large `|w|` for `p < q`). For `p = q = 2` the 2F1 closed
+  forms above cover the log case across `|w| = 1`:
+  `MeijerG[{{1/2,1/2},{}},{{0,0},{}},z]` on `z ∈ [0.9, 1.1]` went from 2.5–5.7 ms
+  a point (arb) to ~0.4 µs (10⁴ points: 4 ms), within 3 ulp. The dual's
   parameters `1 − b` are carried exactly, as `G` can amplify their rounding
   ~10²×. Machine log-case values agree with 30-digit references to ≤ 4.5×10⁻¹⁶
   (36 points: triple poles, equal `b`'s, complex parameters, `n > 0`, `p = q`
@@ -5359,7 +5400,8 @@ ordinary function.
 
 Gaps: the general-term `SeriesCoefficient` at `x = 1`; the exponential (Stokes)
 asymptotics at `Infinity` for `p < q`; `p = q ≥ 3` exactly on `|w| = 1` (no
-continuation; stays unevaluated); `Hypergeometric*Regularized` heads do not exist,
+continuation; stays unevaluated, unless a point without a value above); the
+`p = q ≥ 3` log case near `|w| = 1` still goes through arb per point; `Hypergeometric*Regularized` heads do not exist,
 so reduced forms carry `HypergeometricPFQ[…]/Gamma[…]` instead.
 
 Attributes: `NumericFunction`, `Protected`.
