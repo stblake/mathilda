@@ -467,6 +467,12 @@ void test_tc_special_function_leak_free(void) {
     assert_timeout_leak_free("Table[BesselJ[1500.3 + 0.1 k, 1501.5 + k], {k, 10^6}]");
     /* the machine arb ladder (nb_ladder3), per element */
     assert_timeout_leak_free("Table[GegenbauerC[10.^4 + 0.3 + k, 0.7, 0.3], {k, 1000}]");
+    /* the MPFR Euler-Maclaurin zeta kernel (zeta_hurwitz_cx), per element: a
+     * machine Hurwitz zeta at |s| = 10^5 is ~1 s of it (Riemann's zeta there
+     * is the Riemann-Siegel kernel, microseconds, and its Table stops at the
+     * loop's own poll) */
+    assert_timeout_leak_free("Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]");
+    assert_timeout_leak_free("Table[Zeta[0.5 + (10.^5 + k) I], {k, 10^7}]");
 }
 
 void test_tc_compiled_loop_leak_free(void) {

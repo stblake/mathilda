@@ -44,6 +44,7 @@
 #include "flint_num_bridge.h"   /* flint_polylog_d: the last resort */
 #include <math.h>
 #include <float.h>
+#include <stdlib.h>   /* malloc: the Riemann-Siegel sieve above t ~ 4e5 */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -553,6 +554,437 @@ static bool zm_shift_count(double a, double* m) {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Riemann zeta at large |Im s|: the Riemann-Siegel formula                  */
+/* ------------------------------------------------------------------------ */
+
+/* Euler-Maclaurin needs w > |s|/(2 pi), i.e. ~|Im s|/6 head terms, and the
+ * head sum cancels ~t^(1/4)-fold: at height 10^5 it declined to the MPFR
+ * kernel (0.9 s a call).  Above ZM_RS_TMIN the kernel below answers instead,
+ * in ~Sqrt[t/(2 pi)] terms, for any real part in a band around the critical
+ * strip.  It is the formula of J. Arias de Reyna ("High precision computation
+ * of Riemann's zeta function by the Riemann-Siegel formula, I", Math. Comp. 80
+ * (2011) 995-1009), as mpmath's rszeta.py implements it:
+ *
+ *   zeta(s) = R(s) + chi(s) conj(R(1 - conj s)),     s = sigma + i t, t > 0,
+ *   R(s)    = Sum_{n<=N} n^-s + (-1)^(N-1) U a^-sigma Sum_{k<L} C_k(p) a^-k,
+ *   a = Sqrt[t/(2 pi)], N = Floor[a], p = 1 - 2 (a - N),
+ *   U = Exp[-i (t/2 Log[t/(2 pi)] - t/2 - pi/8)],   chi(s) = Exp[-2 i theta(w)],
+ *   w = t - i (sigma - 1/2), theta the Riemann-Siegel theta function;
+ *   C_k(p) = Sum_j d^(k)_j(sigma) F^(3k-2j)(p) / (pi^(2k-j) (2i)^j), with F the
+ *   entire function (Exp[pi i (z^2/2 + 3/8)] - i Sqrt[2] Cos[pi z/2]) /
+ *   (2 Cos[pi z]) (its Taylor coefficients are tabulated) and d the
+ *   sigma-dependent recurrence of op. cit. section 3.17.
+ *
+ * Accuracy.  Every phase is a large number reduced mod 2 pi: t Log[n] reaches
+ * 8*10^8 at t = 10^8, so a phase rounded to a double would be wrong in its
+ * 8th digit.  The phases are therefore formed in double-double from a
+ * logarithm good to ~2^-100 (zm_log_acc) and reduced with a six-part 2 pi;
+ * n^-it is formed at the primes only and multiplied up for composite n (a
+ * product of unit complex numbers loses an ulp per factor, not t ulps); a, p,
+ * theta's leading part and the moduli |chi| = (t/(2 pi))^(1/2 - sigma)(...)
+ * and a^-sigma are carried in double-double as well.  Measured against
+ * mpmath at 60 digits on the same doubles (tests/test_zeta.c). */
+#define ZM_RS_TMIN 500.0
+/* 2 theta(t) ~ t Log[t] must stay inside zm_rem_2pi's range (|x| < 1.3e10). */
+#define ZM_RS_TMAX 5.0e8
+/* The sigma band: |sigma - 1/2| <= this and <= a/2 - 1 (op. cit.). */
+#define ZM_RS_DMAX 300.0
+/* Correction terms; F^(m) is needed for m <= 3 L - 3. */
+#define ZM_RS_LMAX 24
+#define ZM_RS_KMAX (3 * ZM_RS_LMAX / 2 + 2)
+/* N above this takes the heap for the prime sieve (t > ~4e5). */
+#define ZM_RS_NSTACK 256
+
+/* Taylor coefficients c_{2j} of F(z) = Sum_j c_{2j} z^(2j), j = 0..71
+ * (mpmath rszeta.coef at 400 bits, rounded to double). */
+#define ZM_RS_NC 72
+static const double ZM_RS_CRE[ZM_RS_NC] = {
+    0.1913417161825449, 0.21862023403876021, 0.06618828774017176,
+    -0.006802513023837094, -0.0067838109850517905, -0.0008118626615722327,
+    0.00014852676866689845, 3.971650439760735e-05, 2.3278062307252252e-07,
+    -7.163625815477553e-07, -5.177423556156473e-08, 6.178963541930869e-09,
+    8.940541928977453e-10, -1.695707194963518e-11, -8.163316951282953e-12,
+    -1.8925546592706103e-13, 4.6637116296008625e-14, 2.6109215079890685e-15,
+    -1.675336536372132e-16, -1.7062132614058632e-17, 2.8756016707161996e-19,
+    7.447650681605753e-20, 6.282686358510708e-22, -2.360647625071713e-22,
+    -6.63453468151981e-24, 5.526719997560709e-25, 2.7498231887637325e-26,
+    -9.115688251159012e-28, -7.84470186886044e-29, 7.919817544119006e-31,
+    1.717310362718602e-31, 8.510516750158508e-34, -2.9975596524789083e-34,
+    -5.243841377047226e-36, 4.211067589174661e-37, 1.2923519298859778e-38,
+    -4.673819687444993e-40, -2.2847096126218506e-41, 3.772798697382695e-43,
+    3.2309079427925244e-44, -1.3941164374376023e-46, -3.804472338043379e-47,
+    -1.8900728501624485e-49, 3.792813514337617e-50, 5.058014301198256e-52,
+    -3.210106836283472e-53, -7.153223556992548e-55, 2.2776852002593256e-56,
+    7.72711942995603e-58, -1.296707169590812e-59, -6.947468369322094e-61,
+    5.065165097364202e-63, 5.378878022618588e-64, -1.0221163043442099e-67,
+    -3.6430350752206546e-67, -2.1456725718765534e-69, 2.1719539494564496e-70,
+    2.562053528958307e-72, -1.1381775247097441e-73, -2.088877490791468e-75,
+    5.181754316791012e-77, 1.391555004295917e-78, -1.9842907674987158e-80,
+    -8.011165200824642e-82, 5.807215287942161e-84, 4.0855109043042995e-85,
+    -7.751837119306014e-88, -1.8687154219476384e-88, -4.969482402447917e-91,
+    7.71111857096867e-92, 5.355749773003158e-94, -2.8733531026242956e-95
+};
+static const double ZM_RS_CIM[ZM_RS_NC] = {
+    -0.24516701493090415, -0.036933834884962956, 0.06353439385614602,
+    0.027223912663570066, 0.001385760877106652, -0.001189449446101378,
+    -0.00021269820192893323, 1.1171327401990151e-05, 5.87285839865207e-06,
+    2.498212552923518e-07, -7.308700305101552e-08, -7.53679144816402e-09,
+    4.1044257973312284e-10, 9.106559550294084e-11, 4.3480990952496187e-13,
+    -6.52091326154013e-13, -2.574698839194822e-14, 2.9783351960862874e-15,
+    2.241756964196517e-16, -7.993661378773457e-18, -1.1768943516467545e-18,
+    3.424141569957982e-21, 4.354432465678006e-21, 8.042677010875067e-23,
+    -1.187404814328495e-23, -4.533873522499421e-25, 2.3622132419636895e-26,
+    1.524413235942887e-27, -3.0537676963256187e-29, -3.7815907075540576e-30,
+    7.636679842553593e-33, 7.372397943589341e-33, 8.353560735145064e-35,
+    -1.1548379716377026e-35, -2.7493469328542347e-37, 1.448843596340657e-38,
+    5.6106598232391615e-40, -1.3966922082756917e-41, -8.805819031464555e-43,
+    8.689265480319489e-45, 1.1327617267509538e-45, 6.121338093808064e-49,
+    -1.225917996210053e-48, -1.1246051243202504e-50, 1.1266249089369788e-51,
+    1.9868100511680169e-53, -8.755761001690951e-55, -2.4137455694352547e-56,
+    5.614741328593284e-58, 2.364272491307093e-59, -2.7445014476696414e-61,
+    -1.9671118923381142e-62, 6.978457097863818e-65, 1.4226269983009644e-65,
+    4.153189646728057e-68, -9.037304080372613e-69, -7.968349794422301e-71,
+    5.054976427273605e-72, 7.547746755110675e-74, -2.474858441941176e-75,
+    -5.503716364160147e-77, 1.0398061225581512e-78, 3.393710609516791e-80,
+    -3.552200406109772e-82, -1.8349784443240838e-83, 8.133019635897689e-86,
+    8.852994336198969e-87, 3.925697261687537e-90, -3.844562650598094e-90,
+    -1.8487287072971387e-92, 1.5078075857908924e-93, 1.3757628614879677e-95
+};
+
+/* Double-double helpers (h + l, |l| <= ulp(h)/2). */
+static double zm_tsum(double a, double b, double* e) {
+    double s = a + b, bb = s - a;
+    *e = (a - (s - bb)) + (b - bb);
+    return s;
+}
+static void zm_ddmul(double ah, double al, double bh, double bl, double* h, double* l) {
+    double p = ah * bh;
+    double e = fma(ah, bh, -p) + (ah * bl + al * bh);
+    double s = p + e;
+    *l = e - (s - p);
+    *h = s;
+}
+static void zm_ddadd(double ah, double al, double bh, double bl, double* h, double* l) {
+    double e, s = zm_tsum(ah, bh, &e);
+    e += al + bl;
+    double r = s + e;
+    *l = e - (r - s);
+    *h = r;
+}
+
+/* log(x), x > 0 finite and normal, as h + l with an absolute error ~2^-100:
+ * x = 2^e m, m in [1/Sqrt[2], Sqrt[2]), log m = 2 atanh(u), u = (m-1)/(m+1),
+ * the series in u^2 summed in double-double for its first nine terms and in
+ * double beyond (where a double's rounding is below 2^-104 of the total);
+ * e log 2 from a three-part log 2 whose 30-bit leading parts make e*L1 and
+ * e*L2 exact.  zm_log_dd's 2^-70 is not enough once t Log[n] reaches 10^8. */
+static void zm_log_acc(double x, double* hi, double* lo) {
+    static const double L1 = 0x1.62e42ff000000p-1;
+    static const double L2 = -0x1.718432a800000p-35;
+    static const double L3 = 0x1.93c7673007e5fp-65;
+    int e;
+    double m = frexp(x, &e);
+    if (m < 0.70710678118654752440) { m *= 2.0; e--; }
+    double num = m - 1.0;                               /* exact (Sterbenz) */
+    double den = m + 1.0, bb = den - m;
+    double den_lo = (m - (den - bb)) + (1.0 - bb);
+    double uh = num / den;
+    double ul = (fma(-uh, den, num) - uh * den_lo) / den;
+    double u2h, u2l;
+    zm_ddmul(uh, ul, uh, ul, &u2h, &u2l);
+    double t = 1.0 / 45.0;                              /* k = 22 */
+    for (int k = 21; k >= 9; k--) t = t * u2h + 1.0 / (double)(2 * k + 1);
+    double sh = t, sl = 0.0;
+    for (int k = 8; k >= 0; k--) {
+        double ph, pl, d = (double)(2 * k + 1);
+        double ch = 1.0 / d, cl = fma(-ch, d, 1.0) / d;  /* 1/d in double-double */
+        zm_ddmul(sh, sl, u2h, u2l, &ph, &pl);
+        zm_ddadd(ph, pl, ch, cl, &sh, &sl);
+    }
+    double lh, ll;
+    zm_ddmul(uh, ul, sh, sl, &lh, &ll);
+    lh *= 2.0; ll *= 2.0;
+    double E = (double)e, el;
+    double eh = zm_tsum(E * L1, E * L2, &el);           /* both products exact */
+    el += E * L3;
+    zm_ddadd(eh, el, lh, ll, hi, lo);
+}
+
+/* (h + l) mod 2 pi, into about [-pi, pi], for |h| < 1.3e10: 2 pi in six
+ * parts, the first five of 22 bits so that n P_i is exact for n < 2^31, the
+ * partial remainders accumulated in double-double.  Error ~2^-80. */
+static double zm_rem_2pi(double h, double l) {
+    static const double P1 = 0x1.921fb80000000p+2, P2 = -0x1.5ddea00000000p-21;
+    static const double P3 = 0x1.1846980000000p-42, P4 = 0x1.3198a00000000p-67;
+    static const double P5 = 0x1.701b800000000p-90, P6 = 0x1.cd129024e088ap-113;
+    double n = nearbyint(h * 0.15915494309189533577);
+    double r = h - n * P1;                              /* exact */
+    double c = l, e;
+    r = zm_tsum(r, -n * P2, &e); c += e;
+    r = zm_tsum(r, -n * P3, &e); c += e;
+    r = zm_tsum(r, -n * P4, &e); c += e;
+    c -= n * P5 + n * P6;
+    return r + c;
+}
+
+/* Number of correction terms for one side (mpmath rszeta.Rzeta_simul, II
+ * section 3.2): the least L with 3 c Gamma(L/2) (b a)^-L < eps a^sigma / 6.
+ * `slack` (a log) loosens eps for the side that is scaled down in the sum:
+ * zeta = R(s) + chi(s) conj(R(1 - conj s)) with |chi| = a^(1 - 2 sigma)
+ * (1 + O(1/t)), so far from the critical line one side contributes only
+ * a^-|1 - 2 sigma| of the other's size and needs that much less accuracy --
+ * without it sigma = 20.5 asked for L > 30 on the small side. */
+static int zm_rs_terms(double sig, double a, double slack) {
+    double b, lc;
+    if (sig > 0.0) { b = 2.0;     lc = sig * 2.1972245773362196 - 1.4912958634096852; }
+    else           { b = 2.25158; lc = -sig * 0.6931471805599453 - 1.4912958634096852; }
+    double lim = -58.0 * 0.6931471805599453 + sig * log(a) - 0.6931471805599453 - 1.0986122886681098
+               + slack;
+    double lba = log(b * a);
+    for (int L = 1; L <= ZM_RS_LMAX + 1; L++)
+        if (1.0986122886681098 + lc + lgamma(0.5 * L) - L * lba < lim) return L < 2 ? 2 : L;
+    return ZM_RS_LMAX + 1;
+}
+
+/* Sum_{k<L} C_k(p) a^-k for real part `sig` (op. cit. eqs. (3.x); mpmath's
+ * xd / xtcoef / xterm / xrssum), given Fp[m] = F^(m)(p), m <= 3L - 3. */
+static void zm_rs_corr(double sig, int L, double a, const double* Fr, const double* Fi,
+                       double* rr, double* ri) {
+    static const double IPI = 0.31830988618379067154;
+    double d[ZM_RS_LMAX][ZM_RS_KMAX];
+    double fq[ZM_RS_KMAX];                              /* (2j)!/j! */
+    double ps = 1.0 - 2.0 * sig;
+    fq[0] = 1.0;
+    for (int j = 1; j < ZM_RS_KMAX; j++) fq[j] = fq[j - 1] * 2.0 * (2.0 * j - 1.0);
+    for (int n = 0; n < L; n++)
+        for (int k = 0; k < ZM_RS_KMAX; k++) d[n][k] = 0.0;
+    d[0][0] = 1.0;
+    for (int n = 1; n < L; n++) {
+        int kt = 3 * n / 2, kp = 3 * (n - 1) / 2;
+        for (int k = 0; k <= kt; k++) {
+            int m = 3 * n - 2 * k;
+            if (m != 0) {
+                double v = 0.0;
+                if (k >= 2 && k - 2 <= kp) v -= (double)(m + 1) * d[n - 1][k - 2];
+                if (k <= kp)               v += d[n - 1][k] / (4.0 * m);
+                if (k >= 1 && k - 1 <= kp) v += ps * d[n - 1][k - 1] / (2.0 * m);
+                d[n][k] = v;
+            } else {
+                double v = 0.0;
+                for (int r = 0; r < k; r++)
+                    v += (((k - r) & 1) ? -1.0 : 1.0) * d[n][r] * fq[k - r];
+                d[n][k] = -v;
+            }
+        }
+    }
+    double ia = 1.0 / a, sr = 0.0, si = 0.0;
+    for (int n = L - 1; n >= 0; n--) {                  /* small terms first */
+        double tr = 0.0, ti = 0.0;
+        double ip = 1.0;                                /* pi^-(2n-k), from k = 2n down */
+        for (int j = 0; j < 2 * n - 3 * n / 2; j++) ip *= IPI;
+        for (int k = 3 * n / 2; k >= 0; k--) {
+            /* d F^(3n-2k) / (pi^(2n-k) (2i)^k) */
+            double w = d[n][k] * ip * ldexp(1.0, -k);
+            double xr = w * Fr[3 * n - 2 * k], xi = w * Fi[3 * n - 2 * k];
+            switch (k & 3) {                            /* times (-i)^k */
+                case 0: tr += xr; ti += xi; break;
+                case 1: tr += xi; ti -= xr; break;
+                case 2: tr -= xr; ti -= xi; break;
+                default: tr -= xi; ti += xr; break;
+            }
+            ip *= IPI;
+        }
+        double an = pow(ia, (double)n);
+        sr += tr * an; si += ti * an;
+    }
+    *rr = sr; *ri = si;
+}
+
+/* zeta(sigma + i t) for t > 0 by the formula above; false outside its
+ * domain (the caller then takes the Euler-Maclaurin or MPFR path). */
+static bool zm_zeta_rs(double sig, double t, double* vr, double* vi) {
+    static const double IPI2H = 0x1.45f306dc9c883p-3, IPI2L = -0x1.6b01ec5417056p-57;
+    static const double LPI2H = 0x1.d67f1c864beb5p+0, LPI2L = -0x1.65b5a1b7ff5dfp-54;
+    static const double PI_8 = 0x1.921fb54442d18p-2;
+    if (!(t >= ZM_RS_TMIN && t <= ZM_RS_TMAX)) return false;
+    double del = sig - 0.5;
+    if (!(fabs(del) <= ZM_RS_DMAX)) return false;
+
+    /* a = Sqrt[t/(2 pi)] in double-double; N, p. */
+    double qh, ql;
+    zm_ddmul(t, 0.0, IPI2H, IPI2L, &qh, &ql);
+    double ah = sqrt(qh);
+    double al = (fma(-ah, ah, qh) + ql) / (2.0 * ah);
+    double Nf = floor(ah);
+    if (Nf == ah && al < 0.0) Nf -= 1.0;
+    double frac = (ah - Nf) + al;
+    double p = 1.0 - 2.0 * frac;
+    if (fabs(del) > 0.5 * ah - 1.0) return false;
+
+    double la = log(ah), sl = (1.0 - 2.0 * sig) * la;
+    int Lx = zm_rs_terms(sig, ah, sl > 0.0 ? sl : 0.0);
+    int Ly = zm_rs_terms(1.0 - sig, ah, sl < 0.0 ? -sl : 0.0);
+    int L = Lx > Ly ? Lx : Ly;
+    /* Op. cit. also asks 3 L < 2 a^2 / 25, a condition of its error bound's
+     * proof; the expansion is accurate well past it (measured: every point of
+     * t in [200, 3000], sigma in [-3, 10] within 1e-15 absolute of mpmath, at
+     * L up to 24), so only L's own cap applies. */
+    /* ... and 3 L + 2 + sigma >= 0 on each side, which a far-off sigma meets
+     * by taking more terms. */
+    while (3.0 * L + 2.0 + sig < 0.0 || 3.0 * L + 3.0 - sig < 0.0) L++;
+    if (L > ZM_RS_LMAX) return false;
+
+    /* Fp[m] = F^(m)(p), m <= 3L - 3, from the Taylor table. */
+    double Fr[3 * ZM_RS_LMAX], Fi[3 * ZM_RS_LMAX];
+    {
+        double cr[2 * ZM_RS_NC], ci[2 * ZM_RS_NC];
+        int K = 2 * ZM_RS_NC;
+        for (int j = 0; j < ZM_RS_NC; j++) {
+            cr[2 * j] = ZM_RS_CRE[j]; ci[2 * j] = ZM_RS_CIM[j];
+            cr[2 * j + 1] = 0.0;      ci[2 * j + 1] = 0.0;
+        }
+        int M = 3 * L - 3;
+        for (int m = 0; m <= M; m++) {
+            double hr = 0.0, hi = 0.0;
+            for (int k = K - m - 1; k >= 0; k--) { hr = hr * p + cr[k]; hi = hi * p + ci[k]; }
+            Fr[m] = hr; Fi[m] = hi;
+            for (int k = 0; k < K - m - 1; k++) {
+                cr[k] = (double)(k + 1) * cr[k + 1];
+                ci[k] = (double)(k + 1) * ci[k + 1];
+            }
+        }
+    }
+    double cxr, cxi, cyr, cyi;
+    zm_rs_corr(sig, L, ah, Fr, Fi, &cxr, &cxi);
+    zm_rs_corr(1.0 - sig, L, ah, Fr, Fi, &cyr, &cyi);
+
+    /* Log[t/(2 pi)] and theta's leading part phi0 = t/2 Log[t/(2 pi)] - t/2,
+     * in double-double. */
+    double lth, ltl, Dh, Dl, ph0h, ph0l;
+    zm_log_acc(t, &lth, &ltl);
+    zm_ddadd(lth, ltl, -LPI2H, -LPI2L, &Dh, &Dl);
+    zm_ddmul(0.5 * t, 0.0, Dh, Dl, &ph0h, &ph0l);
+    zm_ddadd(ph0h, ph0l, -0.5 * t, 0.0, &ph0h, &ph0l);
+
+    /* U (-1)^(N-1), and a^-sigma, a^-(1-sigma) = Exp[-x Log a], Log a = D/2. */
+    double uph = zm_rem_2pi(-ph0h, -ph0l) + PI_8;
+    double gr = cos(uph), gi = sin(uph);
+    if (fmod(Nf, 2.0) == 0.0) { gr = -gr; gi = -gi; }
+    double exh, exl, axs, ays;
+    zm_ddmul(-sig, 0.0, 0.5 * Dh, 0.5 * Dl, &exh, &exl);
+    axs = exp(exh) * (1.0 + exl);
+    zm_ddmul(sig - 1.0, 0.0, 0.5 * Dh, 0.5 * Dl, &exh, &exl);
+    ays = exp(exh) * (1.0 + exl);
+
+    /* The main sums Sum_{n<=N} n^-sigma e^(-i t Log n) and n^(sigma-1) e^(...):
+     * the phase at each prime from zm_log_acc, reduced; a composite n takes
+     * the product of its smallest prime factor's value and n/p's. */
+    int N = (int)Nf;
+    double sxr = 0.0, sxi = 0.0, syr = 0.0, syi = 0.0;
+    double cxr_ = 0.0, cxi_ = 0.0, cyr_ = 0.0, cyi_ = 0.0;   /* Neumaier */
+    {
+        double sur[ZM_RS_NSTACK + 1], sui[ZM_RS_NSTACK + 1], smx[ZM_RS_NSTACK + 1];
+        int sspf[ZM_RS_NSTACK + 1];
+        double *ur = sur, *ui = sui, *mx = smx;
+        int* spf = sspf;
+        void* heap = NULL;
+        if (N > ZM_RS_NSTACK) {
+            size_t n1 = (size_t)N + 1;
+            heap = malloc(n1 * (3 * sizeof(double) + sizeof(int)));
+            if (!heap) return false;
+            ur = (double*)heap; ui = ur + n1; mx = ui + n1;
+            spf = (int*)(mx + n1);
+        }
+        /* smallest prime factor of each composite n <= N (0 at a prime) */
+        for (int n = 0; n <= N; n++) spf[n] = 0;
+        for (int i = 2; i * i <= N; i++)
+            if (spf[i] == 0)
+                for (int j = i * i; j <= N; j += i)
+                    if (spf[j] == 0) spf[j] = i;
+        ur[1] = 1.0; ui[1] = 0.0; mx[1] = 1.0;
+        for (int n = 1; n <= N; n++) {
+            if (n > 1) {
+                if (spf[n] == 0) {                          /* prime */
+                    double Lh, Ll;
+                    zm_log_acc((double)n, &Lh, &Ll);
+                    double P = t * Lh;
+                    double Pe = fma(t, Lh, -P) + t * Ll;
+                    double ph = zm_rem_2pi(-P, -Pe);
+                    ur[n] = cos(ph); ui[n] = sin(ph);
+                    mx[n] = pow((double)n, -sig);
+                } else {
+                    int q = spf[n], r = n / q;
+                    double a1 = ur[q], b1 = ui[q], a2 = ur[r], b2 = ui[r];
+                    ur[n] = a1 * a2 - b1 * b2;
+                    ui[n] = a1 * b2 + b1 * a2;
+                    mx[n] = mx[q] * mx[r];
+                }
+            }
+            double mxv = mx[n], myv = 1.0 / ((double)n * mxv);
+            double tr = mxv * ur[n], ti = mxv * ui[n];
+            double yr = myv * ur[n], yi = myv * ui[n];
+            double s;
+            s = sxr + tr; cxr_ += fabs(sxr) >= fabs(tr) ? (sxr - s) + tr : (tr - s) + sxr; sxr = s;
+            s = sxi + ti; cxi_ += fabs(sxi) >= fabs(ti) ? (sxi - s) + ti : (ti - s) + sxi; sxi = s;
+            s = syr + yr; cyr_ += fabs(syr) >= fabs(yr) ? (syr - s) + yr : (yr - s) + syr; syr = s;
+            s = syi + yi; cyi_ += fabs(syi) >= fabs(yi) ? (syi - s) + yi : (yi - s) + syi; syi = s;
+        }
+        free(heap);
+    }
+    sxr += cxr_; sxi += cxi_; syr += cyr_; syi += cyi_;
+
+    /* R(sigma + i t) and R(1 - sigma + i t). */
+    double S3r = axs * gr, S3i = axs * gi;
+    double Rxr = sxr + (cxr * S3r - cxi * S3i);
+    double Rxi = sxi + (cxr * S3i + cxi * S3r);
+    S3r = ays * gr; S3i = ays * gi;
+    double Ryr = syr + (cyr * S3r - cyi * S3i);
+    double Ryi = syi + (cyr * S3i + cyi * S3r);
+
+    /* chi(s) = Exp[-2 i theta(w)], w = t - i del:
+     *   Re theta = phi0 + t/4 Log[1 + x^2] + del/2 arg w - pi/8 + Re corr,
+     *   Im theta = -del/2 Log[|w|/(2 pi)] + (t/2 arg w + del/2) + Im corr,
+     * x = del/t, arg w = -ArcTan[x]; corr = 1/(48 w) + 7/(5760 w^3) + ...
+     * (the Stirling tail of theta).  t/2 arg w + del/2 = del/2 (1 - ArcTan[x]/x)
+     * is summed as a series (|x| <= 0.015), so it does not cancel. */
+    double chr, chi_;
+    {
+        double x = del / t, x2 = x * x;
+        double l1p = log1p(x2);
+        double argw = -atan(x);
+        /* 1 - atan(x)/x = x^2/3 - x^4/5 + x^6/7 - ... */
+        double br = 0.5 * del * x2 * (1.0 / 3.0 - x2 * (1.0 / 5.0 - x2 * (1.0 / 7.0 - x2 / 9.0)));
+        /* 1/w = (t + i del) / (t^2 + del^2) */
+        double iw2 = 1.0 / (t * t + del * del);
+        double wr = t * iw2, wi = del * iw2;
+        double zr, zi;                                  /* 1/w^2 */
+        zm_mul(wr, wi, wr, wi, &zr, &zi);
+        double pr = 127.0 / 430080.0, pim = 0.0, tr2, ti2;
+        zm_mul(pr, pim, zr, zi, &tr2, &ti2); pr = tr2 + 31.0 / 80640.0; pim = ti2;
+        zm_mul(pr, pim, zr, zi, &tr2, &ti2); pr = tr2 + 7.0 / 5760.0;   pim = ti2;
+        zm_mul(pr, pim, zr, zi, &tr2, &ti2); pr = tr2 + 1.0 / 48.0;     pim = ti2;
+        double cr, ci;
+        zm_mul(pr, pim, wr, wi, &cr, &ci);
+        /* Im theta, doubled, in double-double: -del Log[|w|/(2 pi)] + ... */
+        double Lwh, Lwl, Yh, Yl;
+        zm_ddadd(Dh, Dl, 0.5 * l1p, 0.0, &Lwh, &Lwl);
+        zm_ddmul(-del, 0.0, Lwh, Lwl, &Yh, &Yl);
+        zm_ddadd(Yh, Yl, 2.0 * (br + ci), 0.0, &Yh, &Yl);
+        double mag = exp(Yh) * (1.0 + Yl);
+        /* phase -2 Re theta */
+        double small = -2.0 * (0.25 * t * l1p + 0.5 * del * argw + cr) + 2.0 * PI_8;
+        double ph = zm_rem_2pi(-2.0 * ph0h, -2.0 * ph0l) + small;
+        chr = mag * cos(ph); chi_ = mag * sin(ph);
+    }
+    /* zeta = R_x + chi conj(R_y) */
+    double zr = Rxr + (chr * Ryr + chi_ * Ryi);
+    double zi = Rxi + (chi_ * Ryr - chr * Ryi);
+    if (!isfinite(zr) || !isfinite(zi)) return false;
+    *vr = zr; *vi = zi;
+    return true;
+}
+
+/* ------------------------------------------------------------------------ */
 /* Riemann zeta                                                              */
 /* ------------------------------------------------------------------------ */
 
@@ -619,6 +1051,15 @@ bool sf_zeta_c(double sr, double si, double* vr, double* vi) {
      * exponent of the Stirling form is large, and every ulp of it is a
      * relative ulp of the result): measured 18 ulp median, 70 max on
      * Re s in [-10, 1/2]. The arbitrary-precision path answers instead. */
+    /* Large |Im s|: the Riemann-Siegel kernel (any real part in its band).
+     * zeta(conj s) = conj zeta(s). */
+    if (fabs(si) >= ZM_RS_TMIN && !(sr >= 20.0)) {
+        double rr, ri;
+        if (zm_zeta_rs(sr, fabs(si), &rr, &ri)) {
+            *vr = rr; *vi = si < 0.0 ? -ri : ri;
+            return true;
+        }
+    }
     if (!(sr >= 0.5)) return false;
     if (sr >= 20.0) {
         /* The Dirichlet series, as sf_zeta_r does: n^-s has modulus n^-Re s,
@@ -630,11 +1071,26 @@ bool sf_zeta_c(double sr, double si, double* vr, double* vi) {
          * stays far below an ulp of the result (~1); a term whose modulus has
          * underflowed is exactly 0 whatever its phase.  Otherwise decline. */
         double Sr = 1.0, Si = 0.0;
+        /* Each phase Im s Log[n] in double-double and reduced (the
+         * Riemann-Siegel kernel's helpers) while it is in zm_rem_2pi's
+         * range; a rounded phase is used only while its error (|Im s Log n|
+         * ulps) times the term's modulus stays far below an ulp of the
+         * result (~1), as before -- at Im s = 10^8 that declined every
+         * Re s < 30 to the arbitrary-precision path (10 s a call). */
+        bool acc = fabs(si) * 2.0794415416798359 < 1.2e10;
         for (int n = 8; n >= 2; n--) {
             double mag = pow((double)n, -sr);
             if (mag == 0.0) continue;
-            double ph = si * log((double)n);
-            if (!(mag * fabs(ph) * DBL_EPSILON <= 0x1p-58)) return false;
+            double ph;
+            if (acc) {
+                double Lh, Ll;
+                zm_log_acc((double)n, &Lh, &Ll);
+                double P = si * Lh;
+                ph = zm_rem_2pi(P, fma(si, Lh, -P) + si * Ll);
+            } else {
+                ph = si * log((double)n);
+                if (!(mag * fabs(ph) * DBL_EPSILON <= 0x1p-58)) return false;
+            }
             Sr += mag * cos(ph);
             Si -= mag * sin(ph);
         }

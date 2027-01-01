@@ -179,6 +179,54 @@ void test_zeta_large_real_part_complex() {
     assert_eval_eq("First[AbsoluteTiming[Do[Zeta[1.*^6 + 5. I], {200}]]] < 0.5", "True", 0);
 }
 
+/* Large |Im s|: the Riemann-Siegel kernel (zm_zeta_rs).  Zeta[0.5 + 10^5 I]
+ * used to decline to the MPFR Euler-Maclaurin kernel (0.9 s a call, and a
+ * TimeConstrained Table over it leaked 160 MB a timeout); it is now ~20 us.
+ * References: mpmath zeta at 60 digits on the same doubles.  The error is
+ * absolute in the size of the main sums (~1), so it is held to 12 ulp of
+ * max(|zeta|, 1) -- measured <= 10 at every point of a 500-point sweep over
+ * t in [500, 4e8], sigma in [-100, 50], away from the zeros. */
+void test_zeta_riemann_siegel() {
+    static const Spot t[] = {
+        { "Zeta[Complex[0.5, 600.25]]", 3.61180473417359920692, 0.916408538137079539841 },
+        { "Zeta[Complex[0.75, 2500.5]]", 0.693249149168204999061, 0.156872421562302059497 },
+        { "Zeta[Complex[-1.5, 10000.75]]", 1083170.53486266911454, 2065627.1601335822945 },
+        { "Zeta[Complex[0.5, 100000.3]]", 7.42209032129471142903, -0.475594982515185703655 },
+        { "Zeta[Complex[3.0, 123456.7]]", 0.862317862213684508944, -0.0422999189975001178167 },
+        { "Zeta[Complex[0.25, 1500000.5]]", -18.3146125124909211067, -5.89292614630964970025 },
+        { "Zeta[Complex[0.5, 10000000.25]]", 0.37800600885602897019, 0.325092693413265099099 },
+        { "Zeta[Complex[-0.5, 33000000.0]]", 5461462.81736595994684, 466335.821047204819883 },
+        { "Zeta[Complex[0.5, 100000000.125]]", -1.62919518240944649042, 11.7266226538043050037 },
+        { "Zeta[Complex[25.5, 100000000.0]]", 1.00000002104872459622, -1.00973734383172548111e-9 },
+        { "Zeta[Complex[0.9, -777777.7]]", 0.700172504143500068164, -0.695546974522273000192 },
+        { "Zeta[Complex[40.5, 100000000.0]]", 1.00000000000064237045, -3.08297089572787816925e-14 },
+    };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        double re, im;
+        ASSERT_MSG(eval_num(t[i].in, &re, &im), "%s: not a machine number", t[i].in);
+        double err = hypot(re - t[i].re, im - t[i].im);
+        double mag = hypot(t[i].re, t[i].im);
+        ASSERT_MSG(err <= 12.0 * 2.220446049250313e-16 * (mag > 1.0 ? mag : 1.0),
+                   "%s: expected %.17g%+.17gI, got %.17g%+.17gI (abs %.3g)",
+                   t[i].in, t[i].re, t[i].im, re, im, err);
+    }
+    /* zeta(conj s) = conj zeta(s), bit for bit */
+    assert_eval_eq("Zeta[0.5 - 100000.3 I] === Conjugate[Zeta[0.5 + 100000.3 I]]", "True", 0);
+    /* Cost: 1000 calls at height 10^5 are ~20 ms (the MPFR path took 0.9 s
+     * EACH); 100 at 10^8 ~25 ms.  Generous bounds, far below the old cost. */
+    assert_eval_eq("First[AbsoluteTiming[Do[Zeta[0.5 + 100000. I], {1000}]]] < 1.0", "True", 0);
+    assert_eval_eq("First[AbsoluteTiming[Do[Zeta[0.5 + 1.*^8 I], {100}]]] < 1.0", "True", 0);
+    /* Past the kernel's height (5e8) a machine s goes to arb, rounded back to
+     * machine numbers; the MPFR Euler-Maclaurin kernel capped its head at 2e5
+     * terms and returned 22.2 + 8.47 I here (true 27.7 + 15.3 I). */
+    double re, im;
+    ASSERT(eval_num("Zeta[0.5 + 5.5*^8 I]", &re, &im));
+    ASSERT(fabs(re - 27.725519561808580) < 1e-12 && fabs(im - 15.268533342397610) < 1e-12);
+    /* ... and a Hurwitz zeta the capped kernel cannot converge declines
+     * instead of answering its partial sum. */
+    assert_eval_eq("Head[Zeta[0.5 + 5.5*^8 I, 0.3]]", "Zeta", 0);
+}
+
 /* scalar == unpacked List == packed List == NDArray == Compile[], bit for bit. */
 void test_zeta_family_surfaces() {
     static const char* real_cases[] = {
@@ -212,7 +260,8 @@ void test_zeta_family_surfaces() {
         "PolyLog[3, #]&", "LerchPhi[#, 2.5, 1.2]&",
     };
     static const char* cplx_data[] = {
-        "{Complex[1.5, -2.9], Complex[2.2, 0.4], Complex[4.9, 2.7], Complex[0.2, 7.5]}",
+        "{Complex[1.5, -2.9], Complex[2.2, 0.4], Complex[4.9, 2.7], Complex[0.2, 7.5],"
+        " Complex[0.5, 100000.3], Complex[-3.2, 2.5*^6], Complex[25.5, 1.1*^8]}",
         "{Complex[0.6, -0.9], Complex[1.4, 0.2], Complex[2.9, 0.95], Complex[8.5, -3.]}",
         "{Complex[-0.7, 0.7], Complex[0.6, -0.2], Complex[0.79, 0.5], Complex[3., -9.]}",
         "{Complex[-0.7, 0.7], Complex[0.6, -0.2], Complex[1.5, 0.5], Complex[12., -9.]}",
@@ -245,6 +294,7 @@ int main() {
     TEST(test_polylog_machine_spots);
     TEST(test_zeta_family_declines);
     TEST(test_zeta_large_real_part_complex);
+    TEST(test_zeta_riemann_siegel);
     TEST(test_zeta_family_surfaces);
 
     printf("All zeta-family machine-kernel tests passed.\n");

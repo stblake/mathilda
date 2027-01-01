@@ -2188,6 +2188,37 @@ Attributes: `Listable`, `NumericFunction`, `Protected`. Options:
   Before, every `|s| >= 10^4` declined: `Zeta[1.*^6 + 5. I]` took 1.7 s
   (now ~60 us), and `Zeta` at `Re s ~ 10^189` did not return. Accurate to
   1 ulp against 40-digit references.
+  - (2027-01-02) Each phase `Im s Log[n]` is now formed in double-double and
+    reduced mod 2π (up to `|Im s| ~ 5*10^9`), so the series no longer declines
+    at a large `Im s`: `Zeta[25.5 + 1.*^8 I]` took ~10 s in arb, now ~1 us.
+- **Machine complex `s` at large `|Im s|`: the Riemann–Siegel formula**
+  (2027-01-02). For `500 <= |Im s| <= 5*10^8` and `|Re s - 1/2| <= min(300,
+  a/2 - 1)`, `a = Sqrt[|Im s|/(2 Pi)]`, the machine kernel evaluates
+  ζ(s) = R(s) + χ(s) conj(R(1 − s̄)) with the correction terms of Arias de
+  Reyna (Math. Comp. 80 (2011), as in mpmath's `rszeta`): ~`a` terms in each
+  main sum and up to 24 correction terms, instead of the ~|s|/(2π) head terms
+  of Euler–Maclaurin. Every phase (`t Log[n]`, θ(t)) is formed in double-double
+  from a logarithm good to ~2⁻¹⁰⁰ and reduced with a six-part 2π; `n^-it` is
+  formed at the primes and multiplied up; |χ|, `a^-σ` and `p` are carried in
+  double-double. Cost: ~20 us at height 10⁵, ~40 us at 10⁶, ~230 us at 10⁸
+  (was 0.9 s at 10⁵ in the MPFR Euler–Maclaurin kernel, 9.5 ms at 10³).
+  Accuracy against mpmath at 60 digits on the same doubles: within ~10 ulp of
+  `max(|ζ|, 1)` over t ∈ [500, 4*10⁸], σ ∈ [−100, 50] (absolute, in the size of
+  the main sums — so relative error grows near the zeros, as for any double
+  evaluation). The scalar, packed, NDArray and `Compile[]` surfaces call the
+  same kernel and agree bit for bit. Beyond its range a machine `s` with
+  `|s| >= 1000` goes to arb (`acb_dirichlet_zeta` at 53 bits, rounded to
+  machine numbers) before the MPFR Euler–Maclaurin kernel.
+- **The MPFR Euler–Maclaurin kernel** (complex `s`, `Zeta[s, a]`) runs
+  abort-protected and polls the deadline per term (2027-01-02): a
+  `TimeConstrained` Table over it used to be unwound by the backstop with its
+  result buffer (`Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]` leaked
+  240 MB over three 0.2 s timeouts; now nothing, overrun ~1 ms). It also
+  declines, rather than answering a partial sum, when its Bernoulli correction
+  never reaches the working precision — past `|s| ~ 2 π N` with `N` capped at
+  2*10⁵ head terms: `Zeta[0.5 + 5.5*^8 I]` was `22.2 + 8.47 I` (true
+  `27.7 + 15.3 I`, which arb now gives), and `Zeta[0.5 + 5.5*^8 I, 0.3]` stays
+  unevaluated.
 - **Exact integer arguments** (via Bernoulli numbers):
   - Even positive integers are rational multiples of πⁿ:
     `Zeta[2] = Pi^2/6`, `Zeta[4] = Pi^4/90`, `Zeta[6] = Pi^6/945`.

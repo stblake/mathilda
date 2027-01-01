@@ -65,6 +65,8 @@
 #include "sf_scalar.h"       /* sf_machine_scalar_args: the machine-scalar gate */
 #include "sf_machine_zeta.h" /* sf_zeta_r/_c, sf_zeta2_r/_c: the shared kernels */
 #include "deriv.h"           /* deriv_register_numeric */
+#include "core.h"            /* tc_deadline_passed / tc_note_deadline */
+#include "funcprog.h"        /* abort_protect_push / _pop */
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -395,6 +397,25 @@ static void zcx_pow(zcx* out, const zcx* base, const zcx* expo, mpfr_prec_t p) {
 /* Euler-Maclaurin Hurwitz zeta kernel                                 */
 /* ------------------------------------------------------------------ */
 
+/* TimeConstrained.  The Euler-Maclaurin kernel below calls no evaluator and
+ * can run for seconds (10^5 head terms at |s| ~ 10^5), so it runs
+ * abort-protected (zeta_numeric): TimeConstrained's backstop never unwinds
+ * it -- that jump skipped every zcx_clear, and the Table or compiled loop
+ * calling Zeta per element lost its buffer with it (160 MB a timeout for
+ * Table[Zeta[0.5 + (10.^5 + k) I], {k, 10^7}]).  Instead its loops poll
+ * zeta_stop() and break; the guard discards the unfinished value, records
+ * the timeout (tc_note_deadline, no jump) and the call is left unevaluated
+ * for the evaluator to abort.  The pattern of bessel.c. */
+static bool     g_zeta_stopped = false;
+static unsigned g_zeta_tick = 0;
+/* Sticky; the clock is read every 8th ask (a complex MPFR power costs far
+ * more than that read). */
+static bool zeta_stop(void) {
+    if (g_zeta_stopped) return true;
+    if ((++g_zeta_tick & 7u) == 0 && tc_deadline_passed()) g_zeta_stopped = true;
+    return g_zeta_stopped;
+}
+
 /* Number of head terms N for working precision wp and |s|. The correction
  * series error falls like (2 pi N)^-(2M); taking N ~ digits + |s| keeps M
  * modest and the head sum cheap. */
@@ -408,7 +429,11 @@ static unsigned long zeta_em_terms(mpfr_prec_t wp, const zcx* s) {
 }
 
 /* zeta(s, a) for complex s, a (the two-argument Zeta convention) into `out`.
- * Returns false on a non-finite result (e.g. the s = 1 pole).
+ * Returns ZH_OK, ZH_POLE on a non-finite result (the s = 1 pole), or
+ * ZH_FAIL when it was stopped (zeta_stop) or the correction series never
+ * reached the working precision: past |s| ~ 2 pi N (N is capped at 2*10^5)
+ * its terms grow from the first, and the sum was returned anyway --
+ * Zeta[0.5 + 5.5*^8 I] came out as 22.2 + 8.47 I (true: 27.7 + 15.3 I).
  *
  * Unlike HurwitzZeta, two-argument Zeta uses the *symmetric* power
  * ((a+k)^2)^(-s/2) (= |a+k|^-s on the real axis), so for Re(a) < 0 the head
@@ -416,7 +441,8 @@ static unsigned long zeta_em_terms(mpfr_prec_t wp, const zcx* s) {
  * (a+k)^-s.  We sum the head with the symmetric power and run the
  * Euler-Maclaurin tail from a+N, where N is forced large enough that Re(a+N) is
  * comfortably positive (there the symmetric and principal powers coincide). */
-static bool zeta_hurwitz_cx(zcx* out, const zcx* s, const zcx* a, mpfr_prec_t wp) {
+enum { ZH_OK = 0, ZH_POLE = 1, ZH_FAIL = 2 };
+static int zeta_hurwitz_cx(zcx* out, const zcx* s, const zcx* a, mpfr_prec_t wp) {
     unsigned long N = zeta_em_terms(wp, s);
     /* Push the tail base a+N safely into the right half-plane for Re(a) < 0. */
     {
@@ -449,6 +475,7 @@ static bool zeta_hurwitz_cx(zcx* out, const zcx* s, const zcx* a, mpfr_prec_t wp
      * a+k == 0 (symmetric power keeps the singular term excluded). */
     mpfr_set_ui(S.re, 0, ZRND); mpfr_set_ui(S.im, 0, ZRND);
     for (unsigned long k = 0; k < N; k++) {
+        if (zeta_stop()) break;
         mpfr_add_ui(base.re, a->re, k, ZRND);
         mpfr_set(base.im, a->im, ZRND);
         zcx_abs(mag, &base);
@@ -496,7 +523,9 @@ static bool zeta_hurwitz_cx(zcx* out, const zcx* s, const zcx* a, mpfr_prec_t wp
     mpz_init(fac);
 
     unsigned long jmax = (unsigned long)wp + 8;
-    for (unsigned long j = 1; j <= jmax; j++) {
+    bool conv = false;
+    for (unsigned long j = 1; j <= jmax && !g_zeta_stopped; j++) {
+        if (zeta_stop()) break;
         /* coeff c_j = B_{2j}/(2j)!. */
         zbern_get_q(bq, (size_t)(2 * j));
         if (mpq_sgn(bq) == 0) {                    /* never (even index), but be safe */
@@ -513,15 +542,23 @@ static bool zeta_hurwitz_cx(zcx* out, const zcx* s, const zcx* a, mpfr_prec_t wp
         zcx_mul_r(&term, &tmp2, cj);
         zcx_abs(mag, &term);
 
-        /* Optimal truncation: stop once the terms start growing again. */
-        if (j > 1 && mpfr_cmp(mag, prevmag) > 0) break;
+        /* Optimal truncation: stop once the terms start growing again.  The
+         * smallest term is then the error; accept it if it is within 2^24 of
+         * eps (still 40 guard bits past the output precision). */
+        if (j > 1 && mpfr_cmp(mag, prevmag) > 0) {
+            zcx_abs(sabs, &S);
+            mpfr_mul(sabs, sabs, eps, ZRND);
+            mpfr_mul_2ui(sabs, sabs, 24, ZRND);
+            conv = mpfr_cmp(prevmag, sabs) <= 0;
+            break;
+        }
         zcx_add(&S, &S, &term);
         mpfr_set(prevmag, mag, ZRND);
 
         /* Converged? |term| < eps * |S|. */
         zcx_abs(sabs, &S);
         mpfr_mul(sabs, sabs, eps, ZRND);
-        if (mpfr_cmp(mag, sabs) < 0) break;
+        if (mpfr_cmp(mag, sabs) < 0) { conv = true; break; }
 
         /* r *= (s + 2j-1)(s + 2j). */
         mpfr_add_ui(tmp.re, s->re, 2 * j - 1, ZRND); mpfr_set(tmp.im, s->im, ZRND);
@@ -536,7 +573,8 @@ static bool zeta_hurwitz_cx(zcx* out, const zcx* s, const zcx* a, mpfr_prec_t wp
     mpz_clear(fac);
     mpq_clear(bq);
     zcx_set(out, &S);
-    bool ok = mpfr_number_p(out->re) && mpfr_number_p(out->im);
+    int ok = !(mpfr_number_p(out->re) && mpfr_number_p(out->im)) ? ZH_POLE
+           : (conv && !g_zeta_stopped) ? ZH_OK : ZH_FAIL;
 
     mpfr_clears(eps, mag, prevmag, sabs, cj, bq_d, (mpfr_ptr)0);
     zcx_clear(&S); zcx_clear(&negs); zcx_clear(&hnegs); zcx_clear(&base);
@@ -643,11 +681,19 @@ static Expr* zeta_numeric(Expr* s, Expr* a) {
               zeta_set_mpfr(ac.re, are) && zeta_set_mpfr(ac.im, aim);
     Expr* out = NULL;
     if (ok) {
-        if (zeta_hurwitz_cx(&res, &sc, &ac, wp)) {
+        /* Abort-protected (see zeta_stop): the kernel calls no evaluator. */
+        g_zeta_stopped = false;
+        abort_protect_push();
+        int st = zeta_hurwitz_cx(&res, &sc, &ac, wp);
+        abort_protect_pop();
+        if (g_zeta_stopped) {
+            g_zeta_stopped = false;
+            tc_note_deadline();                  /* left unevaluated: aborts */
+        } else if (st == ZH_OK) {
             out = zeta_result(res.re, res.im, out_prec, real_only);
-        } else {
+        } else if (st == ZH_POLE) {
             out = expr_new_symbol(SYM_ComplexInfinity);
-        }
+        }                                        /* ZH_FAIL: decline */
     }
     zcx_clear(&sc); zcx_clear(&ac); zcx_clear(&res);
     expr_free(zero);
@@ -658,6 +704,21 @@ static Expr* zeta_numeric(Expr* s, Expr* a) {
 /* ------------------------------------------------------------------ */
 /* Zeta[s]  (Riemann zeta)                                             */
 /* ------------------------------------------------------------------ */
+
+#ifdef USE_MPFR
+/* The parts of a machine complex number (EXPR_REAL / exact parts, no MPFR). */
+static bool zeta_machine_parts(const Expr* re, const Expr* im, double* dr, double* di) {
+    if (!re || !im || re->type == EXPR_MPFR || im->type == EXPR_MPFR) return false;
+    mpfr_t t;
+    mpfr_init2(t, 64);
+    bool ok = zeta_set_mpfr(t, re);
+    *dr = mpfr_get_d(t, ZRND);
+    ok = ok && zeta_set_mpfr(t, im);
+    *di = mpfr_get_d(t, ZRND);
+    mpfr_clear(t);
+    return ok;
+}
+#endif
 
 static Expr* zeta_one_arg(Expr* s) {
     /* 1. Exact integer arguments -> closed forms. */
@@ -726,11 +787,25 @@ static Expr* zeta_one_arg(Expr* s) {
     }
 
     /* 5. Complex argument (Complex[..] with an inexact part) -> EM kernel
-     *    with a = 1. */
+     *    with a = 1.  A machine s the machine kernel declined at a large
+     *    |s| goes to arb first (acb_dirichlet_zeta, Riemann-Siegel inside, at
+     *    53 bits, rounded back to machine numbers): the EM kernel needs
+     *    ~|s|/(2 pi) head terms there (0.9 s at |s| = 10^5) and cannot reach
+     *    |s| > ~10^6 at all. */
     {
         Expr *re, *im;
         if (is_complex(s, &re, &im) &&
             (zeta_is_inexact(re) || zeta_is_inexact(im))) {
+            double dr, di;
+            if (zeta_machine_parts(re, im, &dr, &di) && hypot(dr, di) >= 1000.0) {
+                Expr* v = flint_num_zeta(s);
+                if (v) {
+                    Expr* m = numericalize(v, numeric_machine_spec());
+                    expr_free(v);
+                    return m;
+                }
+                if (tc_deadline_passed()) return NULL;   /* its ladder stopped */
+            }
             Expr* one = expr_new_integer(1);
             Expr* out = zeta_numeric(s, one);
             expr_free(one);
