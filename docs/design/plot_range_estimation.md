@@ -8,7 +8,8 @@ ParametricPlot and PolarPlot (`src/graphics/plotrange_curves.c`); §15 adds
 the asymptotic behaviour at `+-Infinity` as a feature
 (`src/graphics/plotrange_asymptotic.c`). §18 adds DensityPlot, VectorPlot and
 StreamPlot, whose vector-field window is the phase portrait
-(`src/graphics/plotrange_fields.c`). §21 adds DiscretePlot (the sequence
+(`src/graphics/plotrange_fields.c`). §19 chooses the rectangle of the complex
+plane for ComplexPlot and ComplexPlot3D (`src/graphics/plotrange_complex.c`). §21 adds DiscretePlot (the sequence
 read at the integers), RevolutionPlot3D and SphericalPlot3D
 (`src/graphics/plotrange_discrete.c`).
 
@@ -1499,6 +1500,248 @@ leaks.
   `x = 1`, `y = 0`).
 - Poles written through `Tan`/`Sec` (no denominator after `Together`) are not
   singular sets of the field; a periodic field still gets two periods.
+
+## 19. ComplexPlot and ComplexPlot3D: a rectangle of the complex plane
+
+The window of a domain colouring is a rectangle of the z-plane, given like the
+iterator `{z, zmin, zmax}` by two complex corners. The picture shows the phase of
+`f` as hue and its modulus as lightness (`L = |f|/(1 + |f|)`: black at zeros, white
+at poles), so what a reader must see are the points where the phase winds (zeros
+and poles, with their orders), the points where it is discontinuous on every small
+circle (branch points, and the principal cuts that leave them), the points where
+every value is taken (essential singularities, accumulation points of zeros or
+poles), the period of a periodic `f`, and for a lone feature the scale at which the
+modulus is readable. Code: `src/graphics/plotrange_complex.c`; tests:
+`tests/test_plot_range_complex.c`.
+
+| Call | Result |
+|---|---|
+| `ComplexPlot`EstimatePlotRange[f, z]` / `[f]` | `{zmin, zmax}`, the corners `xmin + I ymin`, `xmax + I ymax` |
+| `ComplexPlot`EstimatePlotRange[{f1, f2, ...}, z]` | the hull of the windows, made square about its centre |
+| `ComplexPlot3D`EstimatePlotRange[f, z]` / `[f]` | the same window (delegates: the surface `|f|` coloured by `Arg[f]` has the same features) |
+| `ComplexPlot[f]`, `ComplexPlot[f, z]`, `ComplexPlot3D[f]`, ... with or without options | rewritten to `{z, zmin, zmax}` by `plot_auto_range_rewrite_kind` (`PR_KIND_COMPLEX`); no unique free variable: `ComplexPlot::novar`, unevaluated |
+
+The window is **square**: ComplexPlot draws at `AspectRatio -> 1`, and a domain
+colouring distorted by unequal axes loses the right angles between its phase and
+modulus lines (it is a conformal picture).
+
+### 19.1 Candidates
+
+One pool per function (`cz_pool_build`), as in §12: every candidate tagged with the
+feature it is sought as, then confirmed or dropped by the numbers.
+
+| Kind | Symbolic source | Numeric source |
+|---|---|---|
+| zero | `Solve[f == 0, z]` over the complexes (NSolve when it declines) | argument-principle grids |
+| pole | `Solve[Denominator[Together[f]] == 0]`; `Cos[u] == 0` for `Tan[u]`, `Sec[u]` (and `Sin`, `Cosh`, `Sinh` for `Cot`/`Csc`, `Tanh`/`Sech`, `Coth`/`Csch`); `u == -k` for `Gamma[u]`, `u == 1` for `Zeta[u]` | the grids |
+| branch point | for each multivalued occurrence `h[u]`: `Solve[u == b]` for every branch value `b` of `h`, `Denominator[Together[u]] == 0` for `b = Infinity` | — |
+| essential singularity | the poles of the argument `u` of a transcendental head (`Exp`, `b^u`, the trigonometric and hyperbolic functions, `Gamma`, `Erf`, `Zeta`) | the accumulation points of solution families |
+
+A Solve family (`C[1]`) contributes its members `C = -3 .. 3`, and records its
+value at `C -> Infinity` (an accumulation point when finite: `1/(2 Pi C[1])` at 0).
+
+**Branch values** (`cz_branch_heads`): `Log` 0 and `Infinity` (logarithmic);
+`u^(p/q)` (`Sqrt` included) 0 and `Infinity` (algebraic, exponent `p/q`; an
+irrational or complex exponent is logarithmic); `ArcSin`, `ArcCos` `+-1` (exponent
+1/2) and `Infinity`; `ArcTan`, `ArcCot` `+-I`; `ArcSinh` `+-I`, `ArcCosh` `+-1`
+(1/2), both logarithmic at `Infinity`; `ArcTanh`, `ArcCoth` `+-1`; `ArcSec`,
+`ArcCsc`, `ArcSech` `+-1` (1/2) and 0; `ArcCsch` `+-I` and 0; `ProductLog` `-1/E`
+(1/2); `LogGamma` 0. `u^v` with both in `z` is logarithmic at the zeros of `u`.
+
+**The grids.** On `40 x 40` cells over `[-S, S]^2`, `S = 1, 10` (and 100 when
+nothing at all was found), the phase's wrapped differences around each cell's four
+corners sum to `2 Pi m`; a cell with `m != 0` is refined by Newton's method on `f`
+(`m > 0`) or `1/f` (the derivative by a central difference; at most two cells
+away). This finds the zeros Solve gives up on: `E^z == z` gives Solve one branch,
+`-ProductLog[-1]`, and the grid the branches `k = +-1` (`2.06 +- 7.59 I`). A cell
+crossed by a cut has an arbitrary winding; the circle test drops what it gives. A
+body slower than ~0.1 ms a value (the interpreter's `Zeta`) gets coarser grids,
+each at most 0.4 s.
+
+### 19.2 Confirmation
+
+Each candidate is looked at on circles about it (`cz_ring`, 64 samples), of radius
+`rho = 1e-3 max(1, |z0|)` kept within a quarter of the distance to the nearest
+other candidate, and `rho/4`:
+
+- **Zero / pole of order m**: the same winding number `m != 0` on both circles
+  (argument principle), no discontinuity on either, and `log |f|` growing between
+  them at that rate (`(mean log10|f|(rho) - mean log10|f|(rho/4))/log10 4` within
+  `0.25 |m| + 0.15` of `m`). A denominator root cancelled into a zero is reported as
+  a zero.
+- **Discontinuity** on a circle: a step between neighbouring samples more than six
+  times the median step that keeps at least half its size when its arc is sampled
+  16 times more finely (a smooth step shrinks 16-fold).
+- **Branch point** of occurrence `h[u]` at branch value `b`: `f` discontinuous on
+  both circles, and `h` does branch there -- with `k` the order of `u - b` at `z0`
+  (the winding of `u - b`; of `1/u` for `b = Infinity`), logarithmic when `k != 0`,
+  algebraic `(u - b)^(p/q)` when `k p/q` is not an integer. So `Sqrt[z^2]`, cut along
+  the imaginary axis through 0, has no branch point (`k = 2`), while `Log[z^2]` does.
+  When `u` is itself cut at `z0` the discontinuity of `f` decides alone.
+- **Essential singularity** (Casorati--Weierstrass): the spread `max - min` of
+  `log10 |f|` on a circle of radius `rho` (half the distance to the nearest
+  confirmed feature, at most `max(1, |z0|)/2`) and on one of radius `rho/4`: at
+  least doubled (plus one decade) and above three decades. At a pole or a zero the
+  spread does not depend on the radius; at `Exp[1/z]` it is `0.87/rho` decades.
+  When the values overflow (`E^(1/z)` within `1/709` of 0) the circles grow by 4.
+  An accumulation point of confirmed zeros, poles or branch points (two confirmed
+  members of a family) is reported too: `Tan[1/z]` at 0.
+
+**Infinite sets.** A family with two confirmed members makes its kind infinite.
+The set's period is read from its points (`cz_set_period`): the least translation
+that maps every point whose image stays in the set's bounding box onto another
+point, kept when it divides the period of `f` or when no two points are closer
+(the zeros of `Sin[z]/z` miss 0, and `4 Pi` maps them into themselves inside
+their box; `Tan`'s two pole families `-Pi/2 + 2 Pi k`, `Pi/2 + 2 Pi k` interleave
+into period `Pi`). Representatives (`cz_representatives`): with a period `P` the
+points within `2 |P|` of the origin, as the 1-D routines keep them; accumulating
+at a point, the 12 farthest from it; otherwise the points within four typical
+spacings beyond the one nearest the origin, ties kept (`Gamma`: `0 .. -4`).
+
+**Partial searches.** The grids see `[-10, 10]^2`, and NSolve of a transcendental
+equation returns the roots in a region of its own choosing (`BesselJ[0, z]`:
+twenty zeros out to `-49`, not symmetrically). Their points are marked, and for the
+window a kind with eight or more marked points is read through the representatives
+rule as if it were infinite: `BesselJ[0, z]` `{-55 - 40 I, 25 + 40 I}` ->
+`{-17 - 15 I, 14 + 16 I}`, `AiryAi[z]` `{-31 - 15 I, -1 + 15 I}` -> `{-7.6 - 3 I,
+-1.6 + 3 I}`. Solve's finite answers are never cut (the 100 roots of `z^100 - 1`,
+the roots of a polynomial wherever they are); the routines report everything found.
+
+### 19.3 The period of f
+
+`cz_period_walk`: every occurrence of `z` must lie inside a periodic head whose
+argument is `a z + b` with `a` a nonzero number -- `Sin`, `Cos`, `Sec`, `Csc`:
+`2 Pi/a`; `Tan`, `Cot`: `Pi/a`; `Exp`, `Sinh`, `Cosh`, `Sech`, `Csch`: `2 Pi I/a`;
+`Tanh`, `Coth`: `Pi I/a`; `b^(a z + c)`: `2 Pi I/(a Log[b])` -- and the periods of
+the occurrences must be parallel and commensurate (the ratio `p/q` with `q <= 64`
+to `1e-9`); their common multiple is the candidate. `Sin[z] + Exp[z]` has periods
+`2 Pi` and `2 Pi I` and none in common: not periodic, as it should be (only an
+elliptic function has two independent periods, and none of these heads makes one).
+The candidate is verified at nine scattered points (`|f(z + P) - f(z)| <= 1e-7
+(|f(z)| + 1e-3)`, at least five defined) and reduced to its least divisor `P/k`,
+`k <= 24`, that also holds: `Sin[z]^2` -> `Pi`, `Sin[(1 + I) z]` -> `Pi - Pi I`.
+
+### 19.4 The window
+
+- **Periodic `f`**: two periods along the period's direction, centred on the
+  origin there; across it, the features of the strip (each feature reduced into one
+  period about the origin) at twice their half-extent, centred on the origin when
+  they lie well inside. A real or imaginary period keeps its exact multiples, and
+  the other side of the square matches (`Sin[z]`: `{-2 Pi - 2 Pi I, 2 Pi + 2 Pi I}`;
+  `Exp[z]` likewise, two periods along the imaginary axis).
+- **Several features**: the smallest circle enclosing them (`cz_enclosing`,
+  Welzl's incremental construction), centre `c`, radius `R`; the half-width is
+  `R + min(R, d/2)`, `d` the median distance from a feature to its nearest
+  neighbour: each feature is seen with half a spacing around it, and two features
+  at twice their distance (`z^2 - 1` -> `{-2 - 2 I, 2 + 2 I}`). The circle, not the
+  bounding box, because the roots of unity must be centred on the origin in every
+  orientation.
+- **A lone feature** (or none): the modulus scale. Circles of radius `10^-6 ..
+  10^6` (eight per decade) about the feature; the window's half-width is the end of
+  the first radius range on which `|f|` stays within `[1/2, 2]` on the whole circle
+  (bisected): where the lightness has left the readable middle of the ramp
+  (`z` -> `+-2`, `z^2` -> `+-1.5`, `1/z` -> `+-2`, `Sqrt[z]` -> `+-4`, `5 z` ->
+  `+-0.4`). A run that never ends (`f` tends to a nonzero constant: the essential
+  singularity of `Exp[1/z]` is seen inside the radius where its run starts,
+  `1/Log[2]`) gives its start. With no feature at all the window is twice the end
+  of the run about the origin, so that `f` is seen leaving the band (`Exp[z^2]`:
+  `+-1.8`, its four sectors). No readable circle: `+-10`, or `max(1, |c|/2)` about a
+  lone feature.
+- **Safeguards**: the square is rounded outward to a nice step on both axes and
+  then to equal widths (exact periodic ends kept), each axis through `pr_sane`
+  (finite, ordered, `<= 1e15`, minimum width `max(1e-10, 1e-6 |centre|)`), and at
+  least 20% of a `41 x 41` grid defined (`11 x 11` for a slow body or past the
+  budget); else `{-10 - 10 I, 10 + 10 I}`. A constant body, a body undefined
+  everywhere (`Indeterminate + z`) and a feature beyond `1e12` (`z - 10^20`) take
+  the fallback.
+
+Budgets: the 2-D estimator's (`PR_BUDGET_2D`, 3 s per function, scaled by
+`MATHILDA_TC_SCALE`), each Solve `PR_SOLVE_SECS` and NSolve `PR_NSOLVE_SECS` under
+`pr_guarded` (TimeConstrained, `$RecursionLimit` overflow contained), every probe
+quiet. Typical bodies take 1-10 ms; `Zeta[z]` 1.5 s (about 1 ms per interpreted
+value).
+
+### 19.5 Routines
+
+| Routine | Answer |
+|---|---|
+| `ComplexPlot`EstimatePlotRange`Zeros[f, z]` | `{{z0, m}, ...}`, sorted by real then imaginary part; an infinite set `<|"Points" -> ..., "Infinite" -> True, "Period" -> P, "AccumulatesAt" -> z1|>` |
+| `ComplexPlot`EstimatePlotRange`Poles[f, z]` | `{{z0, m}, ...}`, the same convention (`Gamma[z]`: infinite, no period) |
+| `ComplexPlot`EstimatePlotRange`BranchPoints[f, z]` | the finite branch points, the same convention (`Log[Sin[z]]`: infinite, period `Pi`) |
+| `ComplexPlot`EstimatePlotRange`BranchCuts[f, z]` | per multivalued occurrence `<|"Function" -> h[u], "Cut" -> cond, "Lines" -> {Line[...], ...}|>`: `cond` the principal cut in `u` (`Log`, `Sqrt`: `Im[u] == 0 && Re[u] < 0`; `ArcSin`: `Im[u] == 0 && Abs[Re[u]] >= 1`; `ArcTan`: `Re[u] == 0 && Abs[Im[u]] >= 1`; ...), the lines its preimage in the estimated window |
+| `ComplexPlot`EstimatePlotRange`EssentialSingularities[f, z]` | the essential singularities and accumulation points |
+| `ComplexPlot`EstimatePlotRange`Period[f, z]` | the least period (a machine number, the one with a positive real part, or the positive imaginary one), or `None` |
+
+All take `[f, z]` or `[f]` (the single free variable), and a list gives a list.
+The cut's lines (`cz_trace_cut`): for each segment `s + d t` of the head's cut in
+the `u`-plane, the crossings of `Im[(u - s)/d] == 0` on the edges of a `96 x 96`
+grid over the window, bisected, kept where `u` is continuous (not its pole, nor
+its own cut), `0 <= Re[(u - s)/d] <= len`, and `f` itself jumps across (so a cut
+that the rest of `f` cancels, or a table entry that disagreed with the kernel's
+branch, draws nothing); the crossings are joined cell by cell and chained into
+polylines.
+
+### 19.6 Reference cases (rendered and judged)
+
+PNG export needs an OpenGL context, which the agent session lacks; each case was
+exported with `Export["case.pdf", ComplexPlot[f, PlotPoints -> 150]]` (the same
+Graphics) and converted to PNG for viewing. ComplexPlot3D has no PDF projection;
+its window is the same.
+
+| Case | Window | ms | Verdict |
+|---|---|---|---|
+| `z` | `{-2 - 2 I, 2 + 2 I}` | 1 | the zero, the colour wheel saturated to the edge |
+| `z^2` | `+-1.5` | 1 | double winding, readable |
+| `z^2 - 1` | `+-2` | 1 | both zeros |
+| `(z^2 + 1)/(z^2 - 1)` | `+-1.8` | 1 | two zeros, two poles |
+| `z^5 - z + 1` | `{-2 - 1.8 I, 1.6 + 1.8 I}` | 2 | all five roots |
+| `1/((z - 1)(z + 1)(z - I))` | `+-1.8` | 4 | three poles |
+| `Sin[z]` | `+-2 Pi` (exact) | 1 | two periods; the zeros on the axis, growth toward `+-I Infinity` white |
+| `Tan[z]` | `+-Pi` | 1 | two periods; zeros and poles alternate, `+-I` above and below |
+| `Exp[z]` | `+-2 Pi` | 1 | two periods along the imaginary axis |
+| `Cosh[z]` | `+-2 Pi` | 4 | zeros `+-I Pi/2 + 2 Pi I k` |
+| `Sqrt[z]` | `+-4` | 1 | branch point and cut |
+| `Log[z]` | `{-0.5 - I, 1.5 + I}` | 1 | branch point, cut, the zero at 1 |
+| `Sqrt[z^2 - 1]` | `+-2` | 1 | branch points `+-1`, cuts `[-1, 1]` and the imaginary axis |
+| `ArcTan[z]` | `+-1.5` | 1 | branch points `+-I`, cuts outward |
+| `ArcCosh[z]` | `+-2` | 1 | the cut `(-Infinity, 1]` |
+| `ProductLog[z]` | `{-0.6 - 0.4 I, 0.2 + 0.4 I}` | 4 | branch point `-1/E` and the zero at 0 |
+| `Log[z + 5]` | `{-5.5 - I, -3.5 + I}` | 2 | branch point, zero at `-4` |
+| `Log[Sin[z]]` | `+-2 Pi` | 2 | branch points `Pi k`, the cuts where `Sin` is negative, double zeros |
+| `Exp[1/z]` | `+-1.8` | 4 | the essential singularity's circles |
+| `Sin[1/z]` | `+-0.35` | 1 | zeros crowding 0 |
+| `Tan[1/z]` | `+-0.65` | 2 | zeros and poles crowding 0 |
+| `Exp[z^2]` | `+-1.8` | 7 | no feature: the four sectors |
+| `Gamma[z]` | `{-4.6 - 2.6 I, 0.6 + 2.6 I}` | 4 | poles `0 .. -4` |
+| `Sin[z]/z` | `+-18` | 1 | zeros `+-Pi .. +-5 Pi`; the square leaves much white off the axis (acceptable) |
+| `E^z - z` | `{-9 - 11 I, 13 + 11 I}` | 1 | the three zeros nearest the origin |
+| `BesselJ[0, z]` | `{-17 - 15 I, 14 + 16 I}` | 6 | the zeros to `+-15` (a partial set, cut) |
+| `z^(1/3)` | `+-8` | 1 | branch point; `|z|^(1/3)` reaches 2 at 8 |
+| `Zeta[z]` | `{-9 - 5.5 I, 2 + 5.5 I}` | 1466 | the pole 1 and the trivial zeros to `-8`; the first nontrivial zero (`14.1 I`) is beyond the grids (open issue) |
+
+`leaks --atExit` over the estimator, every routine and the rewritten plots of the
+reference cases: 0 leaks (the plotters' own argument array, which `builtin_complexplot`
+and `builtin_complexplot3d` leaked on every call, is now freed).
+
+### 19.7 Open issues
+
+- The lightness is absolute (`L = |f|/(1 + |f|)`), so a window chosen for its
+  features is black where `|f|` is tiny everywhere (`z^2 - 10^-6`: the two zeros at
+  `+-10^-3` in a window `+-0.002` where `|f| <= 10^-5`). A scale-free shading
+  (log-modulus contours) in ComplexPlot would remove the conflict.
+- Zeros Solve does not give and the grids do not reach stay unseen (`Zeta`'s
+  nontrivial zeros, the far branches of `E^z == z`); a zero set known to be infinite
+  only from the grid is reported as finite.
+- A branch point masked by a pole of larger modulus (`Gamma[z] + Log[z]` at 0) is
+  reported as the pole alone: the jump of the logarithm is too small beside `1/z`
+  for the discontinuity test.
+- The cut tracer joins the four crossings of a cell by the shorter pairing, so two
+  cuts crossing at a critical point of `u` (`Sqrt[z^2 - 1]` at 0) come out as two
+  L-shaped polylines; the set of points is right.
+- Doubly periodic (elliptic) functions are not read as periodic: no head in the
+  structural walk makes one.
+- `Exp[10^6 z]`: the period check overflows at the probe points and the window
+  falls back to `+-10`.
 
 ## 21. DiscretePlot, RevolutionPlot3D, SphericalPlot3D (v0.7710)
 

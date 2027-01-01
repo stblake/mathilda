@@ -909,6 +909,8 @@ void graphics_init(void) {
         "\tramp, and |f(z)| sets an HSL lightness: zeros fade to black, poles to\n"
         "\twhite.  ComplexPlot is HoldAll: f and the iterator spec are held\n"
         "\tunevaluated until z is given a numeric complex value.\n"
+        "\tComplexPlot[f] and ComplexPlot[f, z] (with or without options) choose\n"
+        "\tthe rectangle with ComplexPlot`EstimatePlotRange.\n"
         "\n"
         "\tOptions:\n"
         "\t  PlotPoints          grid resolution per axis (default 400)\n"
@@ -945,7 +947,9 @@ void graphics_init(void) {
         "\tcolour = Arg(f(z)) via the thermal ramp (same default as Plot3D).\n"
         "\tz is bound to Complex[x, y] at each grid point; the result is a\n"
         "\tGraphics3D[...] object rendered in an orbit-camera window.\n"
-        "\tComplexPlot3D is HoldAll.\n"
+        "\tComplexPlot3D is HoldAll.  ComplexPlot3D[f] and ComplexPlot3D[f, z]\n"
+        "\t(with or without options) choose the rectangle with\n"
+        "\tComplexPlot3D`EstimatePlotRange.\n"
         "\n"
         "\tOptions:\n"
         "\t  PlotPoints          grid resolution per axis (default 200)\n"
@@ -1388,6 +1392,25 @@ void graphics_init(void) {
         "direction exactly once, so there is nothing to estimate (a narrower range drops part "
         "of the surface, a wider one repeats it). [r] accepts up to two free variables in "
         "canonical order. Used by SphericalPlot3D[r] and SphericalPlot3D[r, theta, phi].");
+    symtab_add_builtin("ComplexPlot`EstimatePlotRange", builtin_complex_estimate_range);
+    symtab_get_def("ComplexPlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("ComplexPlot`EstimatePlotRange",
+        "ComplexPlot`EstimatePlotRange[f, z]\n\tA rectangle {zmin, zmax} of the complex plane "
+        "(corners, as in the iterator {z, zmin, zmax}) that shows the features of a domain "
+        "colouring of f: its zeros and poles, branch points, essential singularities, two "
+        "periods of a periodic f (Sin[z]: {-2 Pi - 2 Pi I, 2 Pi + 2 Pi I}; Exp[z] along the "
+        "imaginary direction), and for a lone feature the scale at which |f| passes through "
+        "the readable band [1/2, 2] (z: {-2 - 2 I, 2 + 2 I}). The rectangle is square: the "
+        "features' enclosing circle widened by half. [f] uses the single free variable; a list "
+        "{f1, ...} gives the hull. Used by ComplexPlot[f] and ComplexPlot[f, z].");
+
+    symtab_add_builtin("ComplexPlot3D`EstimatePlotRange", builtin_complex3d_estimate_range);
+    symtab_get_def("ComplexPlot3D`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("ComplexPlot3D`EstimatePlotRange",
+        "ComplexPlot3D`EstimatePlotRange[f, z]\n\tThe rectangle {zmin, zmax} for the surface "
+        "|f(z)| coloured by Arg[f]: the same window as ComplexPlot`EstimatePlotRange (the "
+        "surface shows the same zeros, poles, cuts and periods). [f] and lists as there. Used "
+        "by ComplexPlot3D[f] and ComplexPlot3D[f, z].");
 
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator
@@ -1517,6 +1540,45 @@ void graphics_init(void) {
           "passes through the origin (the zeros of r), within one closing angle [0, T) of a "
           "closed curve (1 + Cos[theta]: {Pi}); otherwise with the infinite-set convention of "
           "Plot`EstimatePlotRange`Zeros." },
+        { "ComplexPlot`EstimatePlotRange`Zeros", builtin_prz_zeros,
+          "ComplexPlot`EstimatePlotRange`Zeros[f, z]\n\tThe zeros of f in the complex plane "
+          "with their orders, {{z0, m}, ...} sorted by real then imaginary part (Solve over the "
+          "complexes, then an argument-principle grid refined by Newton's method; each kept when "
+          "the winding number of f on two small circles about it is m). A solution family gives "
+          "<|\"Points\" -> ..., \"Infinite\" -> True, \"Period\" -> P, \"AccumulatesAt\" -> "
+          "z1|> (Sin[z]: period 2 Pi; Sin[1/z]: accumulating at 0). [f] uses the free variable; "
+          "a list gives a list." },
+        { "ComplexPlot`EstimatePlotRange`Poles", builtin_prz_poles,
+          "ComplexPlot`EstimatePlotRange`Poles[f, z]\n\tThe poles of f with their orders, "
+          "{{z0, m}, ...}: from the denominator of Together[f], the pole arguments of Tan, Sec, "
+          "Gamma, ... and the grid, each kept when f winds -m times on two small circles about "
+          "it. Same forms and infinite-set convention as Zeros (Gamma[z]: infinite)." },
+        { "ComplexPlot`EstimatePlotRange`BranchPoints", builtin_prz_branch_points,
+          "ComplexPlot`EstimatePlotRange`BranchPoints[f, z]\n\tThe finite branch points of f: "
+          "where the argument u of a multivalued head (Sqrt and fractional powers, Log, the "
+          "inverse trigonometric and hyperbolic functions, ProductLog) takes a branch value and "
+          "the head does branch there (Log: u - b of nonzero order; u^(p/q): order k with k p/q "
+          "not an integer, so Sqrt[z^2] has none), confirmed by f being discontinuous on every "
+          "small circle about the point. Same forms and infinite-set convention as Zeros." },
+        { "ComplexPlot`EstimatePlotRange`BranchCuts", builtin_prz_branch_cuts,
+          "ComplexPlot`EstimatePlotRange`BranchCuts[f, z]\n\tThe cuts of the principal branches "
+          "in f: one <|\"Function\" -> h[u], \"Cut\" -> cond, \"Lines\" -> {Line[...], ...}|> per "
+          "multivalued occurrence, cond the cut in its argument (Log, Sqrt: Im[u] == 0 && "
+          "Re[u] < 0; ArcSin: Im[u] == 0 && Abs[Re[u]] >= 1; ArcTan: Re[u] == 0 && Abs[Im[u]] "
+          ">= 1; ...), and the lines its preimage in the estimated window, traced where f "
+          "jumps across it." },
+        { "ComplexPlot`EstimatePlotRange`EssentialSingularities", builtin_prz_essential_singularities,
+          "ComplexPlot`EstimatePlotRange`EssentialSingularities[f, z]\n\tThe finite points "
+          "where f takes values both huge and tiny on every small circle (the spread of log |f| "
+          "grows as the circle shrinks: Exp[1/z] at 0), candidates being the poles of the "
+          "arguments of transcendental heads, and the accumulation points of zeros, poles or "
+          "branch points (Tan[1/z] at 0). [f] uses the free variable; a list gives a list." },
+        { "ComplexPlot`EstimatePlotRange`Period", builtin_prz_period,
+          "ComplexPlot`EstimatePlotRange`Period[f, z]\n\tThe least period of f in the complex "
+          "plane, a machine number (Sin[z]: 2 Pi; Tan[z]: Pi; Exp[z]: 2 Pi I; Sin[(1 + I) z]: "
+          "Pi - Pi I, up to sign), or None: every occurrence of z inside a periodic head of a "
+          "linear argument, the periods commensurate, verified at nine points and reduced to "
+          "its least divisor. [f] uses the free variable; a list gives a list." },
         { "Plot3D`EstimatePlotRange`CriticalPoints", builtin_pr3_critical_points,
           "Plot3D`EstimatePlotRange`CriticalPoints[f, {x, y}]\n\t<|\"Maxima\" -> {{x, y}, ...}, "
           "\"Minima\" -> ..., \"Saddles\" -> ...|>: the critical points of f (Solve on the "

@@ -2608,11 +2608,56 @@ Out[6]= -Graphics-
 
 ---
 
+## ComplexPlot`EstimatePlotRange / ComplexPlot3D`EstimatePlotRange
+
+`ComplexPlot`EstimatePlotRange[f, z]` gives a rectangle `{zmin, zmax}` of the complex
+plane (the corners, as in the iterator `{z, zmin, zmax}`) that shows what a domain
+colouring of `f` is about: its zeros and poles, branch points and the cuts that leave
+them, essential singularities, two periods of a periodic `f`, and for a lone feature
+the scale at which `|f|` passes through the readable band `[1/2, 2]` of the lightness
+ramp. The rectangle is square (ComplexPlot draws at `AspectRatio -> 1`): the
+features' enclosing circle widened by half their typical spacing. `[f]` uses the
+single free variable; a list `{f1, ...}` gives the hull. `ComplexPlot3D`EstimatePlotRange`
+gives the same window. Used by `ComplexPlot[f]`, `ComplexPlot[f, z]`, `ComplexPlot3D[f]`
+and `ComplexPlot3D[f, z]` (with or without options). Design:
+`docs/design/plot_range_estimation.md` §19.
+
+```
+In:  ComplexPlot`EstimatePlotRange[z^2 - 1, z]
+Out: {-2. - 2. I, 2. + 2. I}
+In:  ComplexPlot`EstimatePlotRange[Sin[z]]             (* two periods, exact *)
+Out: {-6.28319 - 6.28319 I, 6.28319 + 6.28319 I}
+In:  ComplexPlot`EstimatePlotRange[Log[z]]             (* branch point 0, zero 1 *)
+Out: {-0.5 - 1. I, 1.5 + 1. I}
+In:  ComplexPlot`EstimatePlotRange[Exp[1/z]]
+Out: {-1.8 - 1.8 I, 1.8 + 1.8 I}
+```
+
+Feature routines (`[f, z]` or `[f]`; a list gives a list). A point set is sorted by
+real, then imaginary part; an infinite one is `<|"Points" -> representatives,
+"Infinite" -> True, "Period" -> P, "AccumulatesAt" -> z1|>`.
+
+| Routine | Answer |
+|---|---|
+| `ComplexPlot`EstimatePlotRange`Zeros[f, z]` | `{{z0, m}, ...}`, the zeros with their orders: Solve over the complexes, then argument-principle grids refined by Newton's method, each kept when `f` winds `m` times on two small circles about it (`(z^2 + 1)^3 (z - 2)` -> `{{-I, 3}, {I, 3}, {2., 1}}`; `Sin[z]`: period `Pi`; `Sin[1/z]`: accumulating at 0) |
+| `ComplexPlot`EstimatePlotRange`Poles[f, z]` | `{{z0, m}, ...}`: the denominator of `Together[f]`, the pole arguments of `Tan`, `Sec`, `Gamma`, `Zeta`, ... and the grids, each kept when `f` winds `-m` times (`Gamma[z]`: infinite, no period) |
+| `ComplexPlot`EstimatePlotRange`BranchPoints[f, z]` | where the argument `u` of a multivalued head (`Sqrt` and fractional powers, `Log`, the inverse trigonometric and hyperbolic functions, `ProductLog`) takes a branch value and the head branches there (`Log`: `u - b` of nonzero order; `u^(p/q)`: order `k` with `k p/q` not an integer), `f` discontinuous on every small circle (`Sqrt[z^2 - 1]` -> `{-1., 1.}`; `Sqrt[z^2]` -> `{}`; `Log[z^2]` -> `{0.}`) |
+| `ComplexPlot`EstimatePlotRange`BranchCuts[f, z]` | one `<\|"Function" -> h[u], "Cut" -> cond, "Lines" -> {Line[...], ...}\|>` per multivalued occurrence: the principal cut in `u` (`Sqrt`, `Log`: `Im[u] == 0 && Re[u] < 0`; `ArcSin`: `Im[u] == 0 && Abs[Re[u]] >= 1`; `ArcTan`: `Re[u] == 0 && Abs[Im[u]] >= 1`; ...) and its preimage in the estimated window, traced where `f` jumps across it |
+| `ComplexPlot`EstimatePlotRange`EssentialSingularities[f, z]` | the points where the spread of `log |f|` on a circle grows as the circle shrinks (`Exp[1/z]` -> `{0.}`), from the poles of the arguments of transcendental heads, and the accumulation points of zeros, poles or branch points (`Tan[1/z]` -> `{0.}`) |
+| `ComplexPlot`EstimatePlotRange`Period[f, z]` | the least period in the plane (`Sin[z]` -> `2 Pi`, `Exp[z]` -> `2 Pi I`, `Sin[(1 + I) z]` -> `Pi - Pi I`, `Sin[z]^2` -> `Pi`), or `None` (`Sin[z] + Exp[z]`) |
+
+---
+
 ## ComplexPlot
 
 ```
 ComplexPlot[f, {z, zmin, zmax}, opts...]
+ComplexPlot[f], ComplexPlot[f, z], ComplexPlot[f, opts...]
 ```
+
+**Automatic ranges.** With the iterator left out, the rectangle is chosen by
+`ComplexPlot`EstimatePlotRange` (above); `ComplexPlot[f]` takes the single free
+variable of `f`, else `ComplexPlot::novar` and the call stays unevaluated.
 
 Domain-colouring plot of the complex function `f` over the rectangular region
 in the complex plane with corners `zmin` and `zmax`.  `z` is bound to
@@ -2679,7 +2724,12 @@ clamp, so the surface reaches the true `|f|`.
 
 ```
 ComplexPlot3D[f, {z, zmin, zmax}, opts...]
+ComplexPlot3D[f], ComplexPlot3D[f, z], ComplexPlot3D[f, opts...]
 ```
+
+**Automatic ranges.** With the iterator left out, the rectangle is chosen by
+`ComplexPlot3D`EstimatePlotRange` (the ComplexPlot window); a list of functions gets
+the hull. No unique free variable: `ComplexPlot3D::novar`, unevaluated.
 
 Three-dimensional surface plot of a complex function: **height = `|f(z)|`**,
 **colour = `Arg(f(z))`** via the thermal ramp (same default as `Plot3D`).

@@ -37,7 +37,9 @@ typedef enum {
     PR_KIND_VECTOR,       /* VectorPlot / StreamPlot[{vx, vy}, x, y]: 2      */
     PR_KIND_DISCRETE,     /* DiscretePlot[f, n]: 1 (integer bounds)          */
     PR_KIND_REVOLUTION,   /* RevolutionPlot3D[f | {x, z}, t]: 1              */
-    PR_KIND_SPHERICAL     /* SphericalPlot3D[r, theta, phi]: 2 (canonical)   */
+    PR_KIND_SPHERICAL,    /* SphericalPlot3D[r, theta, phi]: 2 (canonical)   */
+    PR_KIND_COMPLEX       /* ComplexPlot[f, z] / ComplexPlot3D: 1, iterator
+                             {z, zmin, zmax} with complex corners            */
 } PrPlotKind;
 
 /* plot_auto_range_rewrite for any kind: Head[body], Head[body, opts...],
@@ -109,6 +111,21 @@ Expr* builtin_pd_period(Expr* res);
 Expr* builtin_pd_growth(Expr* res);
 Expr* builtin_pd_limit(Expr* res);
 Expr* builtin_rv_mirror_symmetry(Expr* res);
+/* The window of ComplexPlot / ComplexPlot3D (plotrange_complex.c): the
+ * rectangle r = {xmin, xmax, ymin, ymax} of the z-plane (corners xmin + I ymin,
+ * xmax + I ymax), square, with the same guarantees. */
+void plot_estimate_range_complex(Expr* body, Expr* zv, double r[4]);
+
+/* ComplexPlot`EstimatePlotRange, ComplexPlot3D`EstimatePlotRange and the
+ * feature routines ComplexPlot`EstimatePlotRange`<Kind> (plotrange_complex.c). */
+Expr* builtin_complex_estimate_range(Expr* res);
+Expr* builtin_complex3d_estimate_range(Expr* res);
+Expr* builtin_prz_zeros(Expr* res);
+Expr* builtin_prz_poles(Expr* res);
+Expr* builtin_prz_branch_points(Expr* res);
+Expr* builtin_prz_branch_cuts(Expr* res);
+Expr* builtin_prz_essential_singularities(Expr* res);
+Expr* builtin_prz_period(Expr* res);
 
 /* Plot`EstimatePlotRange[f, x] / [f] and Plot3D`EstimatePlotRange[f, x, y] / [f]. */
 Expr* builtin_plot_estimate_range(Expr* res);

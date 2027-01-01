@@ -26,6 +26,7 @@
 
 #include "complexplot.h"
 #include "plot_common.h"
+#include "plotrange.h"
 #include "compile/autocompile.h"   /* machine fast path, complex argument */
 #include "iter.h"
 #include "eval.h"
@@ -586,6 +587,15 @@ static void emit_phase_color_bar(Expr* cfn, Expr*** pt, size_t* pt_n) {
 
 Expr* builtin_complexplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    /* ComplexPlot[f], ComplexPlot[f, z], with options: the window chosen by
+     * ComplexPlot`EstimatePlotRange (docs/design/plot_range_estimation.md §19) */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_COMPLEX)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_COMPLEX, "ComplexPlot");
+        if (!rw) return NULL;
+        Expr* r = evaluate(rw);
+        expr_free(rw);
+        return r;
+    }
     if (argc < 2) return NULL;
     /* Options given as a list, ComplexPlot[f, {z, a, b}, {PlotPoints -> 2}]
      * (audit ComplexPlot#5). */
@@ -691,7 +701,9 @@ Expr* builtin_complexplot(Expr* res) {
     for (size_t i = 0; i < pt_n; i++) gargs[1 + i] = pt[i];
     free(pt);
 
-    return expr_new_function(expr_new_symbol(SYM_Graphics), gargs, gargc);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_Graphics), gargs, gargc);
+    free(gargs);   /* expr_new_function copies the argument array */
+    return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -705,6 +717,13 @@ static Expr* point3d(double x, double y, double z) {
 
 Expr* builtin_complexplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_COMPLEX)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_COMPLEX, "ComplexPlot3D");
+        if (!rw) return NULL;
+        Expr* r = evaluate(rw);
+        expr_free(rw);
+        return r;
+    }
     if (argc < 2) return NULL;
     Expr* flat = plot_splice_option_lists(res, 2);
     if (flat) { Expr* r = evaluate(flat); expr_free(flat); return r; }
@@ -858,5 +877,7 @@ Expr* builtin_complexplot3d(Expr* res) {
     for (size_t i = 0; i < pt_n; i++) gargs[1 + i] = pt[i];
     free(pt);
 
-    return expr_new_function(expr_new_symbol(SYM_Graphics3D), gargs, gargc);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_Graphics3D), gargs, gargc);
+    free(gargs);   /* expr_new_function copies the argument array */
+    return out;
 }
