@@ -1021,6 +1021,38 @@ static void test_towercre(void) {
     tcre_free(T);
 }
 
+/* ------------------------------------------------------------------ */
+/*  The shared ladder's zero-containing balls (2027-01 Airy review).   */
+/*  A ball around 0 was emitted as 0``acc whenever its radius was      */
+/*  below 2^-outb in ABSOLUTE terms, so a value below 2^-outb came     */
+/*  back as zero. Now a ball containing 0 climbs until it excludes 0   */
+/*  or 0 is certain (exact, or radius < 2^(-16 outb)); otherwise the   */
+/*  call declines.                                                     */
+/* ------------------------------------------------------------------ */
+
+static void test_zero_ball_rule(void) {
+    /* tiny nonzero values: Phi(-1, 2, a) = 1/(2 a^2) (1 + O(1/a)); these were
+     * 0``30 (a = 10^200`30 is 10^200 (1 - 2.1*10^-36), inside the tolerance) */
+    check_builtin("Abs[LerchPhi[-1.`30, 2, 10^200`30]/(5`40*^-401) - 1] < 10^-28", "True");
+    check_builtin("Abs[LerchPhi[-1.`30, 2, 10^300`30]/(5`40*^-601) - 1] < 10^-28", "True");
+    check_builtin("LerchPhi[-1.`30, 2, 10^200`30] == 0", "False");
+    /* the same value through the Airy ladder and (below) the plain one */
+    check_builtin("AiryBi[-10^300`30] == 0", "False");
+    /* tiny values with no cancellation are unchanged */
+    check_builtin("Abs[HurwitzZeta[2`30, 10^300`30]/(1`40*^-300) - 1] < 10^-28", "True");
+    check_builtin("Abs[Erf[10^-300`30]/(1.12837916709551257389615890312154517`40*^-300) - 1] < 10^-28", "True");
+    /* genuine zeros still come back as zeros, at the requested accuracy */
+    check_builtin("Zeta[-2`30] == 0 && Precision[Zeta[-2`30]] == 0.", "True");
+    check_builtin("HurwitzZeta[-2`30, 1/2`30] == 0", "True");
+    check_builtin("HurwitzZeta[-2`30, 1`30] == 0", "True");
+    check_builtin("PolyLog[-2`30, -1`30] == 0", "True");
+    check_builtin("Hypergeometric2F1[-3`30, 1`30, 1`30, 1`30] == 0", "True");
+    check_builtin("HypergeometricPFQ[{-3`30, 1`30}, {1`30}, 1`30] == 0", "True");
+    check_builtin("JacobiZeta[0`30, 1/3`30] == 0", "True");
+    check_builtin("BarnesG[-3`30] == 0", "True");
+    check_builtin("Erf[0`30] == 0", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1031,6 +1063,7 @@ int main(void) {
     }
 
     TEST(test_univariate);
+    TEST(test_zero_ball_rule);
     TEST(test_multivariate);
     TEST(test_monic_normalisation);
     TEST(test_rational_coeffs);

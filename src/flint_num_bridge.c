@@ -168,6 +168,10 @@ static Expr* acb_to_expr(const acb_t z, slong out_bits) {
         mpfr_set_zero(im, 1);
     else
         nb_arf_get_mpfr(im, arb_midref(acb_imagref(z)));
+    /* A ball around 0 reaches here only when the ladder certified the zero
+     * (nb_zero_certain): render it as 0, not as its midpoint, which carries no
+     * digit (a 10^-600 midpoint would print as thirty wrong digits). */
+    if (acb_contains_zero(z)) { mpfr_set_zero(re, 1); mpfr_set_zero(im, 1); }
     Expr* out;
     if (mpfr_inf_p(re) || mpfr_inf_p(im))
         out = expr_new_function(expr_new_symbol(SYM_Overflow), NULL, 0);
@@ -230,29 +234,48 @@ static slong pick_out_bits(const Expr* const* args, int n) {
  *   rel accuracy       >= outb -> done. This is the first iteration for every
  *                             well-conditioned argument, so the common path pays
  *                             one extra cheap predicate and nothing else.
- *   contains zero?     yes -> relative accuracy is unattainable (the true value
- *                             may BE zero), so retrying is pure cost. Emit the
- *                             midpoint, as this code always did.
+ *   contains zero?     yes -> the value is 0 only if the ball says so beyond
+ *                             doubt: exactly 0 (radius 0), or a radius below
+ *                             2^(-NB_ZERO_SCALE outb), which a genuine zero reaches
+ *                             within a few doublings and a nonzero value cannot
+ *                             unless it is that small. Then it is rendered as 0.
+ *                             Otherwise climb; a ball that still contains 0 when
+ *                             the ladder is exhausted is undetermined: no digits,
+ *                             the call declines (as for a wide ball). The old
+ *                             rule emitted the midpoint of any ball tight in
+ *                             ABSOLUTE terms (radius < 2^-outb), so a value
+ *                             below 2^-outb came back as 0``acc:
+ *                             LerchPhi[-1, 1, 10^40`30] was 0``28 (5*10^-41),
+ *                             AiryAi[-10^300`30] 0``30 (-2.1*10^-76).
  *   otherwise          climb; on exhausting the ladder emit only the bits the
  *                             ball actually has, which is fewer digits and all
  *                             of them correct.
  */
 
-/* True when the ball's absolute radius (either part) is at least 2^-outb, i.e.
- * the ball is not tight around zero in absolute terms either. */
-static int nb_radius_not_tiny(const acb_t z, slong outb) {
-    return mag_cmp_2exp_si(arb_radref(acb_realref(z)), -outb) >= 0 ||
-           mag_cmp_2exp_si(arb_radref(acb_imagref(z)), -outb) >= 0;
+/* A zero is certain when the ball is exactly 0, or both radii are below
+ * 2^(-NB_ZERO_SCALE outb). A genuine zero computed at working precision wp has
+ * a radius near 2^-wp times the size of the terms, so it gets there after a
+ * few doublings of the ladder; a nonzero value would have to be smaller than
+ * that bound itself. 16 keeps the ladder's worst case bounded (the default
+ * six doublings reach 64 (outb + 32) bits). */
+#define NB_ZERO_SCALE 16
+static int nb_zero_certain(const acb_t z, slong outb) {
+    if (!acb_contains_zero(z)) return 0;
+    if (acb_is_zero(z)) return 1;                  /* exactly 0, radius 0 */
+    slong e = -NB_ZERO_SCALE * (outb > 2 ? outb : 53);
+    return mag_cmp_2exp_si(arb_radref(acb_realref(z)), e) < 0 &&
+           mag_cmp_2exp_si(arb_radref(acb_imagref(z)), e) < 0;
 }
 
 /* Significant bits worth rendering from `z` when `outb` were asked for, or -1 to
- * mean "not finite -- bail". */
+ * mean "no digits -- bail" (not finite, or a ball around 0 that is not certainly
+ * 0). A certain zero renders as 0 (acb_to_expr zeroes a zero-containing part). */
 static slong nb_emit_bits(const acb_t z, slong outb) {
     if (!acb_is_finite(z)) return -1;
     slong acc = acb_rel_accuracy_bits(z);
     if (acc >= outb) return outb;
-    if (acb_contains_zero(z))   /* tight: emit the midpoint; wide: no digits known */
-        return nb_radius_not_tiny(z, outb) ? -1 : outb;
+    if (acb_contains_zero(z))
+        return nb_zero_certain(z, outb) ? outb : -1;
     return acc > 2 ? acc : outb;   /* acc <= 2: nothing to report; keep old shape */
 }
 
@@ -260,13 +283,12 @@ static slong nb_emit_bits(const acb_t z, slong outb) {
 static int nb_should_retry(const acb_t z, slong outb, int attempt) {
     if (attempt >= NB_MAX_DOUBLINGS) return 0;
     if (!acb_is_finite(z)) return 0;              /* pole: hopeless */
-    /* A ball containing zero: relative accuracy is unattainable when the true
-     * value may BE zero, so a TIGHT ball (radius < 2^-outb) is accepted.  A
-     * WIDE one is a cancellation loss, not a zero -- HurwitzZeta[-38.5`25,
-     * 1/2`25] came back from acb_dirichlet_hurwitz at 116 bits as
-     * 2.5e24 +/- 1.1e25 (true value -1.36e14), and emitting that midpoint is
-     * how LerchPhi's |z| > 1 continuation went wrong at 25 digits.  Climb. */
-    if (acb_contains_zero(z)) return nb_radius_not_tiny(z, outb);
+    /* A ball containing zero climbs until it excludes 0 or 0 is certain (see
+     * nb_zero_certain). A wide one is a cancellation loss -- HurwitzZeta[-38.5`25,
+     * 1/2`25] came back from acb_dirichlet_hurwitz at 116 bits as 2.5e24 +/-
+     * 1.1e25 (true value -1.36e14) -- and a tight one may be a value below
+     * 2^-outb: LerchPhi[-1, 1, 10^40`30] ~ 5e-41 sat in [0 +- 2^-100]. */
+    if (acb_contains_zero(z)) return !nb_zero_certain(z, outb);
     return acb_rel_accuracy_bits(z) < outb;
 }
 
@@ -4807,7 +4829,7 @@ Expr* flint_num_pfq(const Expr* const* a, size_t p, const Expr* const* b, size_t
         if (!ok) break;
         acb_hypgeom_pfq(R, A, (slong)p, B, (slong)q, Z, 0, wp);
         if (!acb_is_finite(R)) continue;
-        if (acb_contains_zero(R) ? nb_radius_not_tiny(R, (slong)outb)
+        if (acb_contains_zero(R) ? !nb_zero_certain(R, (slong)outb)
                                  : acb_rel_accuracy_bits(R) < (slong)outb)
             continue;
         out = acb_to_expr(R, (slong)outb);
