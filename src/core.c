@@ -7318,11 +7318,11 @@ static volatile sig_atomic_t tc_poll_seq = 0;
  * next safe point after the workers have finished. */
 static pthread_t tc_main_thread;
 static int       tc_main_thread_set = 0;
-static int tc_on_main_thread(void) {
+int tc_on_main_thread(void) {
     return !tc_main_thread_set || pthread_equal(pthread_self(), tc_main_thread);
 }
 #else
-#define tc_on_main_thread() 1
+int tc_on_main_thread(void) { return 1; }
 #endif
 
 #ifndef _WIN32

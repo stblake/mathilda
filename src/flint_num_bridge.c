@@ -46,9 +46,6 @@
 #include "flint_compat.h"   /* mth_arb_mid_d, mth_arb_mid */
 #include "core.h"           /* tc_deadline_passed / tc_note_deadline: the ladders' stop */
 #include "funcprog.h"       /* abort_protect_push / _pop */
-#ifdef MATHILDA_THREADS
-#include <pthread.h>        /* nb_on_main_thread: the ND maps call the *_d ladders on workers */
-#endif
 #include "special_functions/appell.h"        /* appell_acb */
 #include "special_functions/sf_machine_incgamma.h"  /* sf_igamma_inv: Newton seeds */
 #include "special_functions/sf_machine_incbeta.h"   /* sf_ibeta_inv */
@@ -350,15 +347,7 @@ typedef void (*nb_fn3)(acb_t, const acb_t, const acb_t, const acb_t, slong);
  * and the TIME frame are main-thread state.  A worker just stops between
  * rungs (tc_deadline_passed only reads there); the main thread notices the
  * deadline after the join. */
-#ifdef MATHILDA_THREADS
-static pthread_t nb_main_thread;
-static int       nb_main_thread_set = 0;
-static bool nb_on_main_thread(void) {
-    return !nb_main_thread_set || pthread_equal(pthread_self(), nb_main_thread);
-}
-#else
-#define nb_on_main_thread() true
-#endif
+#define nb_on_main_thread() (tc_on_main_thread() != 0)   /* core.h */
 static bool nb_ladder_stop(bool* stopped) {
     if (!*stopped && tc_deadline_passed()) *stopped = true;
     return *stopped;
@@ -6693,10 +6682,6 @@ int flint_cert_eval_real(const Expr* e, const char* var, const arb_t xball,
 }
 
 void flint_num_bridge_init(void) {
-#ifdef MATHILDA_THREADS
-    nb_main_thread = pthread_self();     /* core_init runs on the main thread */
-    nb_main_thread_set = 1;
-#endif
     symtab_add_builtin(SYM_FLINT_Zeta, builtin_flint_zeta);
     symtab_get_def(SYM_FLINT_Zeta)->attributes |= ATTR_PROTECTED;
     symtab_set_docstring(SYM_FLINT_Zeta,

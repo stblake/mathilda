@@ -144,6 +144,14 @@ void tc_frame_spent(int frame);
  * every top-level-only DSolve method in later calls.  Call once at init. */
 void tc_register_unwind_counter(int* counter);
 
+/* True on the thread that runs the evaluator (the one that installed the
+ * allocation guard), and always when no guard is installed or threads are
+ * off.  TimeConstrained's backstop jump, the protection depth and the TIME
+ * frame are main-thread state: code that the ND maps also run on worker
+ * threads (the *_d special-function ladders) asks this before it protects
+ * itself or records a timeout. */
+int tc_on_main_thread(void);
+
 /* Non-jumping deadline query: true iff an active TimeConstrained deadline has
  * already passed.  Unlike tc_check_deadline it never sets tc_timed_out and never
  * siglongjmp's, so a heavy C routine can poll it and clean-return (freeing its
