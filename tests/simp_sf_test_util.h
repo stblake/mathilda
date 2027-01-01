@@ -46,7 +46,7 @@ static struct { const char* name; int cases; } g_sf_fam[64];
 static int g_sf_nfam = 0;
 static int g_sf_cur  = -1;
 
-/* The harness constructor arms a 120 s alarm for the whole binary (hang
+/* The harness constructor arms a 300 s alarm for the whole binary (hang
  * protection).  These suites run hundreds of cases per family, so the alarm
  * is re-armed per family instead: the hang guard becomes 120 s per family.
  * stdout is line-buffered so a timeout still shows the last family run. */

@@ -324,7 +324,11 @@ static void set_timeout() {
     setvbuf(stdout, NULL, _IOLBF, 0);
     test_hang_guard_pid = getpid();
     signal(SIGALRM, test_hang_guard);
-    alarm(120);
+    /* 300 s, not 120: on a loaded CI runner two dozen suites took 70-130 s
+     * (nint_multi 79 -> 121 s with no code change), so a 120 s guard turned
+     * load into failures.  The guard is for hangs, and ctest's own timeout
+     * (900 s) sits above it; a suite that wants less sets its own alarm(). */
+    alarm(300);
 }
 /* The double a printed machine real stands for. Mathilda prints exponents in
  * the input syntax, 2.22045*^-16 (numeric-tower review C9a), which strtod
