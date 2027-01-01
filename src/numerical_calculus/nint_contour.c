@@ -279,7 +279,10 @@ static Expr* ni_run_contour_mpfr(NiCtx* ctx, NiBind* bind,
             ctx->x_scale = 1.0; ctx->x_shift = 0.0;
             ctx->ep_lo = rev ? b : a; ctx->ep_hi = rev ? a : b;
             NiOpts op = *o;
-            op.mp_abs_floor = (reorder && piece_max > 0.0) ? rel_goal * piece_max : 0.0;
+            /* never below the floor the whole run was handed (the inner
+             * integral of an iterated one, issue #315) */
+            op.mp_abs_floor = fmax(o->mp_abs_floor,
+                                   (reorder && piece_max > 0.0) ? rel_goal * piece_max : 0.0);
             bool pconv = ni_mpfr_finite(ctx, rev ? b : a, rev ? a : b, &op, re, im, &abserr);
             if (op.mp_abs_floor > 0.0 && mpfr_number_p(re) && mpfr_number_p(im)) {
                 double mag = hypot(mpfr_get_d(re, MPFR_RNDN), mpfr_get_d(im, MPFR_RNDN));

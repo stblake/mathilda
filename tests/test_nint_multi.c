@@ -810,6 +810,59 @@ static void test_issue_316(void) {
                "WorkingPrecision -> 26]", "(1/2 + 2^-40) (1 - 2^-40)^2/2", 1e-23);
 }
 
+/* Issue #315: each inner integral of an iterated WorkingPrecision integral
+ * is run to an absolute error floor, its share of the outer goal (the
+ * outer relative tolerance times a machine L1 estimate of the outer
+ * integral, over the outer range's length), not to relative digits of
+ * itself.  The If-defined disk took ~300 s over [0, 1]^2 and over 15 min over
+ * [-1, 1]^2: at outer tanh-sinh nodes near x = 1 the inner integral is ~1e-10
+ * and its jump at y = Sqrt[1 - x^2] is known only to the digits the
+ * cancellation in 1 - x^2 leaves.  The corpus: the issue's two integrals, other
+ * curved regions, weights that vary by orders of magnitude along the outer
+ * axis (the floor must resolve them to the scale of the whole), cancellation,
+ * 3-D, WorkingPrecision 20 and 30.  Time bounds are ~10x the measured time
+ * (at least 5 s); the truths are exact or 30-digit one-dimensional integrals. */
+static const Ni316Case ni315_cases[] = {
+    { "A1 issue quarter disk WP20", "NIntegrate[If[x^2 + y^2 <= 1, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "Pi/4", 1e-18, false, 10 },
+    { "A2 issue disk WP20", "NIntegrate[If[x^2 + y^2 <= 1, 1, 0], {x, -1, 1}, {y, -1, 1}, WorkingPrecision -> 20]", "Pi", 1e-18, false, 30 },
+    { "A3 issue disk WP30", "NIntegrate[If[x^2 + y^2 <= 1, 1, 0], {x, -1, 1}, {y, -1, 1}, WorkingPrecision -> 30]", "Pi", 1e-22, false, 80 },
+    { "B1 disk r^2 = 3/4", "NIntegrate[If[x^2 + y^2 <= 3/4, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "3 Pi/16", 1e-18, false, 10 },
+    { "B2 ellipse", "NIntegrate[If[x^2 + 4 y^2 <= 1, 1, 0], {x, -1, 1}, {y, -1, 1}, WorkingPrecision -> 20]", "Pi/2", 1e-18, false, 10 },
+    { "B3 disk moment", "NIntegrate[If[x^2 + y^2 <= 1, x^2 y^2, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "Pi/96", 1e-18, false, 10 },
+    { "B4 disk past the box", "NIntegrate[If[x^2 + y^2 <= 13/10, 1, 0], {x, -1, 1}, {y, -1, 1}, WorkingPrecision -> 20]", "Integrate[Boole[x^2 + y^2 <= 13/10], {x, -1, 1}, {y, -1, 1}]", 1e-18, false, 10 },
+    { "B5 Piecewise disk", "NIntegrate[Piecewise[{{x + 2, x^2 + y^2 <= 1}}], {x, -1, 1}, {y, -1, 1}, WorkingPrecision -> 20]", "2 Pi", 1e-18, false, 30 },
+    { "C1 decaying weight, triangle", "NIntegrate[Exp[-100 x] If[x + y <= 1, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "Integrate[Exp[-100 x] (1 - x), {x, 0, 1}]", 1e-18, false, 5 },
+    { "C2 decaying weight, disk", "NIntegrate[Exp[-30 x] If[x^2 + y^2 <= 1, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "NIntegrate[Exp[-30 x] Sqrt[1 - x^2], {x, 0, 1}, WorkingPrecision -> 30]", 1e-17, false, 5 },
+    { "C3 growing weight, disk", "NIntegrate[Exp[30 x] If[x^2 + y^2 <= 1, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "NIntegrate[Exp[30 x] Sqrt[1 - x^2], {x, 0, 1}, WorkingPrecision -> 30]", 1e-17, false, 10 },
+    { "C4 smooth, inner varies 1e43", "NIntegrate[Exp[-100 x y], {x, 0, 1}, {y, 1, 2}, WorkingPrecision -> 20]", "Integrate[Exp[-100 x y], {x, 0, 1}, {y, 1, 2}]", 1e-18, false, 5 },
+    { "C5 cancelling weight", "NIntegrate[(Cos[2 Pi x] + 10^-6) If[x + y <= 3/2, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "Integrate[(Cos[2 Pi x] + 10^-6) Min[1, 3/2 - x], {x, 0, 1}]", 1e-18, false, 5 },
+    { "C6 smooth complex", "NIntegrate[Exp[I x y], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]", "Integrate[Exp[I x y], {x, 0, 1}, {y, 0, 1}]", 1e-18, false, 5 },
+    { "D1 3-D simplex", "NIntegrate[If[x + y + z > 1, 0, 1], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, WorkingPrecision -> 20]", "1/6", 1e-18, false, 20 },
+};
+
+static void test_issue_315(void) {
+    char buf[4096];
+    for (size_t i = 0; i < sizeof ni315_cases / sizeof ni315_cases[0]; i++) {
+        const Ni316Case* c = &ni315_cases[i];
+        snprintf(buf, sizeof buf, "{t315, r315} = AbsoluteTiming[Quiet[%s]]; "
+                 "{t315 < %g, NumberQ[r315] && Abs[r315/(TRUTH) - 1] < %.17g}",
+                 c->expr, c->secs, c->tol);
+        char q[4096];
+        const char* p = strstr(buf, "TRUTH");
+        snprintf(q, sizeof q, "%.*s%s%s", (int)(p - buf), buf, c->truth, p + 5);
+        char* s = eval_str(q);
+        if (strcmp(s, "{True, True}") != 0) {
+            char* d = eval_str("{t315, r315}");
+            fprintf(stderr, "  #315 %s: %s  (time, value) = %s\n", c->label, s, d);
+            free(d);
+        }
+        ASSERT_MSG(strcmp(s, "{True, True}") == 0, "#315 case %s", c->label);
+        free(s);
+    }
+    /* the issue's integrals are silent */
+    ASSERT_SILENT("NIntegrate[If[x^2 + y^2 <= 1, 1, 0], {x, 0, 1}, {y, 0, 1}, WorkingPrecision -> 20]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -834,6 +887,7 @@ int main(void) {
     TEST(test_issue_271);
     TEST(test_issue_307);
     TEST(test_issue_316);
+    TEST(test_issue_315);
 
     printf("All tests passed!\n");
     return 0;

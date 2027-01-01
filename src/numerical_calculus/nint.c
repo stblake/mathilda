@@ -110,6 +110,103 @@ static Expr* ni_dispatch_1d_impl(Expr* body, const char* var,
 static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
                                NiOpts* op, Expr* eff_body);
 
+/* ------------------------------------------------------------------ *
+ *  Absolute error floors of an iterated integral's inner integrals    *
+ * ------------------------------------------------------------------ */
+
+/* The iterated path samples its outer integrand, an inner NIntegrate, at
+ * every node of the outer rule.  Run to its own relative PrecisionGoal, an
+ * inner integral that is worth nothing next to the outer total chases digits
+ * no one sees: at an outer tanh-sinh node x within 10^-20 of 1, the inner
+ * integral of If[x^2 + y^2 <= 1, 1, 0] over y is ~10^-10, its jump at
+ * y = Sqrt[1 - x^2] is known only to the digits the cancellation in 1 - x^2
+ * left, and the run to 18 relative digits took 17 s -- five minutes for the
+ * whole integral (issue #315).  So each level of an iterated integral hands
+ * its inner NIntegrate an ABSOLUTE error floor (NiOpts.mp_abs_floor), the
+ * share of its own goal one outer sample may spend:
+ *
+ *     floor = NI_ITER_HEADROOM * max(rel * L1, F) / |b - a|,
+ *
+ * with rel the level's relative tolerance (ni_mpfr_reltol), L1 a machine
+ * estimate of the integral of |inner| over the outer range [a, b]
+ * (ni_mpfr_l1_probe: >= |I|, the magnitude the AccuracyGoal contract also
+ * uses), and F the floor the level itself was handed by an enclosing one.
+ * The outer rule's weights sum to |b - a|, so inner errors within the floor
+ * add at most NI_ITER_HEADROOM * max(rel L1, F) to the outer sum, whatever
+ * the inner integral does along the range: one that decays by orders of
+ * magnitude (Exp[-100 x] inside) is resolved to the scale of the whole, not
+ * of its largest value.  Infinite or complex outer ranges hand no floor.
+ *
+ * The floor is a stack of frames, one per active iterated level, each
+ * claimed only by an NIntegrate entered at that level's call depth
+ * (g_ni_core_depth): the inner call itself, not an NIntegrate an inner
+ * integrand evaluates, nor one an outer-probe machine evaluation starts
+ * (those run at machine precision, where the floor is not used).  Both
+ * counters are TimeConstrained unwind counters. */
+#define NI_ITER_MAX_FRAMES 64
+#define NI_ITER_HEADROOM   0.1
+static double g_ni_iter_floor[NI_ITER_MAX_FRAMES];
+static int    g_ni_iter_level[NI_ITER_MAX_FRAMES];
+static int    g_ni_iter_top = 0;
+static int    g_ni_core_depth = 0;
+
+/* Push a floor for NIntegrate calls entered at the current call depth;
+ * returns whether a frame was pushed (pop it with ni_iter_pop). */
+static bool ni_iter_push(double floor) {
+    if (!(floor > 0.0) || !isfinite(floor) || g_ni_iter_top >= NI_ITER_MAX_FRAMES)
+        return false;
+    g_ni_iter_floor[g_ni_iter_top] = floor;
+    g_ni_iter_level[g_ni_iter_top] = g_ni_core_depth;
+    g_ni_iter_top++;
+    return true;
+}
+
+static void ni_iter_pop(bool pushed) {
+    if (pushed && g_ni_iter_top > 0) g_ni_iter_top--;
+}
+
+/* The floor an NIntegrate entered now inherits (0: none). */
+static double ni_iter_claim(void) {
+    if (g_ni_iter_top > 0 && g_ni_iter_level[g_ni_iter_top - 1] == g_ni_core_depth)
+        return g_ni_iter_floor[g_ni_iter_top - 1];
+    return 0.0;
+}
+
+#ifdef USE_MPFR
+/* The floor the outer axis of an iterated WorkingPrecision integral hands
+ * its inner integral `inner` (see above); 0 when the range is not a finite
+ * real one or the magnitude probe sees nothing. */
+static double ni_iter_inner_floor(Expr* res, Expr* inner, const NiOpts* o) {
+    Expr* spec0 = res->data.function.args[1];
+    size_t nn = spec0->data.function.arg_count;
+    if (nn < 3) return 0.0;
+    double lo = INFINITY, hi = -INFINITY;
+    for (size_t i = 1; i < nn; i++) {
+        Expr* nv = ni_num_endpoint(spec0->data.function.args[i]);
+        double v;
+        bool ok = ni_to_double_real(nv, &v) && isfinite(v);
+        expr_free(nv);
+        if (!ok) return 0.0;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    if (!(hi > lo)) return 0.0;
+    const char* var = spec0->data.function.args[0]->data.symbol.name;
+    NiBind bind;
+    ni_bind_snapshot(&bind, var);
+    NiCtx ctx;
+    ni_ctx_init(&ctx, inner, &bind, numeric_machine_spec(), o->cx);
+    ctx.x_scale = 1.0; ctx.x_shift = 0.0;
+    ctx.ep_lo = lo; ctx.ep_hi = hi;
+    double l1 = ni_mpfr_l1_probe(&ctx, lo, hi);
+    ni_bind_restore(&bind);
+    autocompiled_free(ctx.ac);
+    autocompiled_free(ctx.ac_prec);
+    double scale = fmax(isfinite(l1) ? ni_mpfr_reltol(o) * l1 : 0.0, o->mp_abs_floor);
+    return NI_ITER_HEADROOM * scale / (hi - lo);
+}
+#endif
+
 /* Integrate res = NIntegrate[f, specs..., opts...] with the parsed options:
  * the dispatch onto Monte-Carlo, cubature, iterated, contour and 1-D paths. */
 static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* op) {
@@ -166,7 +263,14 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
      * which carries the call's options and so installs the monitor again with
      * every variable bound: the outer samples themselves are not reported. */
     int shadow = (inner && ni_monitor_active()) ? ni_monitor_push(NULL) : -1;
+    /* the inner integrals' absolute error floor (issue #315) */
+    bool floored = false;
+#ifdef USE_MPFR
+    if (inner && o.prec_mpfr && !o.cx->probe)
+        floored = ni_iter_push(ni_iter_inner_floor(res, inner, &o));
+#endif
     Expr* out = ni_integrate_axis(res, argc, pos_end, &o, eff_body);
+    ni_iter_pop(floored);
     ni_monitor_pop(shadow);
     expr_free(inner);
     return out;
@@ -620,7 +724,7 @@ static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
     return out;
 }
 
-static Expr* nintegrate_core(Expr* res);
+static Expr* nintegrate_core(Expr* res, double inherited_floor);
 
 /* Nonzero while a call that has said NIntegrate::precw for its inputs runs:
  * the NIntegrate calls it makes itself (a region integrand re-dispatched as
@@ -893,7 +997,10 @@ static bool ni_proved_divergent(Expr* res) {
 Expr* builtin_nintegrate(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     (void)ni_proved_divergent(res);   /* a warning: the estimate follows */
-    Expr* r = nintegrate_core(res);
+    double floor = ni_iter_claim();
+    g_ni_core_depth++;
+    Expr* r = nintegrate_core(res, floor);
+    g_ni_core_depth--;
     double d = r ? ni_sub_machine_wp(res) : 0.0;
     if (d > 0.0 && expr_is_numeric_quantity(r)) {
         Expr* sp = expr_new_function(expr_new_symbol(SYM_SetPrecision),
@@ -1153,7 +1260,9 @@ static Expr* ni_fold_nested(Expr* res, size_t argc, size_t pos_end) {
     return r;
 }
 
-static Expr* nintegrate_core(Expr* res) {
+/* inherited_floor: the absolute error floor an enclosing iterated level
+ * hands this call (ni_iter_claim; 0: none). */
+static Expr* nintegrate_core(Expr* res, double inherited_floor) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 2) return NULL;
@@ -1266,7 +1375,10 @@ static Expr* nintegrate_core(Expr* res) {
             for (size_t i = 1; i < argc; i++) args[i] = expr_copy(res->data.function.args[i]);
             Expr* call = expr_new_function(expr_new_symbol(SYM_NIntegrate), args, argc);
             free(args);
+            /* the re-dispatched call inherits this one's floor */
+            bool fp = ni_iter_push(inherited_floor);
             Expr* r = evaluate(call);
+            ni_iter_pop(fp);
             expr_free(call);
             /* still unevaluated: hand back NULL so the original call stays */
             if (r && r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
@@ -1309,6 +1421,9 @@ static Expr* nintegrate_core(Expr* res) {
     else lowered = ni_lower_to_input_precision(res, &o, &round_bits);
 #endif
     cx.wp = o.prec_mpfr;
+    /* the inner integral of an enclosing iterated level: its absolute share
+     * of that level's goal (issue #315); a probe runs at machine precision */
+    if (o.prec_mpfr && !cx.probe && inherited_floor > 0.0) o.mp_abs_floor = inherited_floor;
     ni_check_goals(&o);
     cx.ndim = (int)(pos_end - 1);
     /* Compiled -> False, and an EvaluationMonitor (which must see every
@@ -1396,6 +1511,8 @@ void nintegrate_init(void) {
     ni_monitor_init();
     tc_register_unwind_counter(&g_ni_precw_said);
     tc_register_unwind_counter(&g_ni_probe_depth);
+    tc_register_unwind_counter(&g_ni_iter_top);
+    tc_register_unwind_counter(&g_ni_core_depth);
     /* HoldAll: the integrand and iterator specs must not be pre-evaluated;
      * the variable is Block-localised internally. Not Listable. */
     symtab_get_def("NIntegrate")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
