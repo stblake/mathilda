@@ -1572,6 +1572,7 @@ set(COMMON_SRC
     ../src/graphics/plotrange_asymptotic.c
     ../src/graphics/plotrange_curves.c
     ../src/graphics/plotrange_fields.c
+    ../src/graphics/plotrange_discrete.c
     ../src/graphics/implicit3d.c
     ../src/graphics/parametricplot.c
     ../src/graphics/parametricplot3d.c
@@ -4877,6 +4878,9 @@ add_test(NAME graphics_tests COMMAND graphics_tests)
 add_executable(plot_range_tests test_plot_range.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(plot_range_tests PRIVATE ../src ../src/graphics)
 add_test(NAME plot_range_tests COMMAND plot_range_tests)
+add_executable(plot_range_discrete_tests test_plot_range_discrete.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(plot_range_discrete_tests PRIVATE ../src ../src/graphics)
+add_test(NAME plot_range_discrete_tests COMMAND plot_range_discrete_tests)
 
 add_executable(plot_range_fields_tests test_plot_range_fields.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(plot_range_fields_tests PRIVATE ../src ../src/graphics)

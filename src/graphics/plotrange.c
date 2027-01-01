@@ -3157,8 +3157,11 @@ static int pr_explicit_vars(const Expr* res, PrPlotKind kind) {
     switch (kind) {
     case PR_KIND_PLOT:
     case PR_KIND_POLAR:
+    case PR_KIND_DISCRETE:
+    case PR_KIND_REVOLUTION:
         return 1;
     case PR_KIND_PARAMETRIC:
+    case PR_KIND_SPHERICAL:
         return (argc >= 3 && a[2]->type == EXPR_SYMBOL) ? 2 : 1;
     default:
         return (argc >= 3 && a[2]->type == EXPR_SYMBOL) ? 2 : -1;
@@ -3174,7 +3177,8 @@ bool plot_auto_range_form(const Expr* res, PrPlotKind kind) {
 
 /* A ParametricPlot body of two free variables is a region; of one, a curve. */
 static size_t pr_kind_nvars(PrPlotKind kind) {
-    return (kind == PR_KIND_PLOT || kind == PR_KIND_POLAR || kind == PR_KIND_PARAMETRIC) ? 1 : 2;
+    return (kind == PR_KIND_PLOT || kind == PR_KIND_POLAR || kind == PR_KIND_PARAMETRIC
+            || kind == PR_KIND_DISCRETE || kind == PR_KIND_REVOLUTION) ? 1 : 2;
 }
 
 Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char* head) {
@@ -3188,12 +3192,17 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
     if (ex > 0) {
         nvars = (size_t)ex;
         for (size_t i = 0; i < nvars; i++) vars[i] = expr_copy(res->data.function.args[1 + i]);
+        opt_from = 1 + nvars;
+        /* SphericalPlot3D[r, theta]: an azimuth r does not mention */
+        if (kind == PR_KIND_SPHERICAL && nvars == 1) {
+            vars[1] = expr_new_symbol(intern_symbol("Plot`Private`phi"));
+            nvars = 2;
+        }
         if (nvars == 2 && vars[0]->data.symbol.name == vars[1]->data.symbol.name) {
             expr_free(vars[0]);
             expr_free(vars[1]);
             return NULL;
         }
-        opt_from = 1 + nvars;
     } else {
         /* no iterator at all: Plot[f] / Plot[f, opts...] */
         if (argc >= 2 && !pr_is_option(res->data.function.args[1])) return NULL;
@@ -3206,6 +3215,13 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
         if (kind == PR_KIND_POLAR && n == 0) {
             got[0] = expr_new_symbol(intern_symbol("Plot`Private`theta"));
             n = 1;
+        }
+        /* SphericalPlot3D[r(theta)] is axially symmetric and SphericalPlot3D[1]
+         * a sphere: the missing angles are angles r does not mention */
+        if (kind == PR_KIND_SPHERICAL && n < 2) {
+            if (n == 0) got[0] = expr_new_symbol(intern_symbol("Plot`Private`theta"));
+            got[1] = expr_new_symbol(intern_symbol("Plot`Private`phi"));
+            n = 2;
         }
         if (n != nvars) {
             for (size_t i = 0; i < 2; i++) expr_free(got[i]);
@@ -3229,6 +3245,9 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
     case PR_KIND_POLAR:      plot_estimate_range_polar(body, vars[0], &r[0], &r[1]); break;
     case PR_KIND_DENSITY:    plot_estimate_range_2d(body, vars[0], vars[1], r); break;
     case PR_KIND_VECTOR:     plot_estimate_range_vector(body, vars[0], vars[1], r); break;
+    case PR_KIND_DISCRETE:   plot_estimate_range_discrete(body, vars[0], &r[0], &r[1]); break;
+    case PR_KIND_REVOLUTION: plot_estimate_range_revolution(body, vars[0], &r[0], &r[1]); break;
+    case PR_KIND_SPHERICAL:  plot_estimate_range_spherical(body, vars[0], vars[1], r); break;
     case PR_KIND_PARAMETRIC:
         if (nvars == 1) plot_estimate_range_parametric(body, vars[0], &r[0], &r[1]);
         else plot_estimate_range_parametric2(body, vars[0], vars[1], r);
@@ -3237,8 +3256,22 @@ Expr* plot_auto_range_rewrite_kind(const Expr* res, PrPlotKind kind, const char*
     size_t nargs = 1 + nvars + (argc - opt_from);
     Expr** args = malloc(sizeof(Expr*) * nargs);
     args[0] = expr_copy(body);
-    for (size_t i = 0; i < nvars; i++)
-        args[1 + i] = mk3(SYM_List, vars[i], expr_new_real(r[2 * i]), expr_new_real(r[2 * i + 1]));
+    for (size_t i = 0; i < nvars; i++) {
+        /* DiscretePlot steps through integers: integer bounds; the canonical
+         * angles of SphericalPlot3D are exact (0, Pi, 2 Pi) */
+        Expr* b0, *b1;
+        if (kind == PR_KIND_DISCRETE) {
+            b0 = expr_new_integer((int64_t)r[2 * i]);
+            b1 = expr_new_integer((int64_t)r[2 * i + 1]);
+        } else if (kind == PR_KIND_SPHERICAL) {
+            b0 = expr_new_integer(0);
+            b1 = i == 0 ? expr_new_symbol(SYM_Pi) : mk2(SYM_Times, expr_new_integer(2), expr_new_symbol(SYM_Pi));
+        } else {
+            b0 = expr_new_real(r[2 * i]);
+            b1 = expr_new_real(r[2 * i + 1]);
+        }
+        args[1 + i] = mk3(SYM_List, vars[i], b0, b1);
+    }
     for (size_t i = opt_from; i < argc; i++)
         args[1 + nvars + (i - opt_from)] = expr_copy(res->data.function.args[i]);
     Expr* out = expr_new_function(expr_copy(res->data.function.head), args, nargs);

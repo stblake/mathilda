@@ -183,7 +183,10 @@ void test_revolution_declines_and_bodies(void) {
     assert_eval_eq("Head[Quiet[RevolutionPlot3D[{1, 2, 3, 4}, {t, 0, 1}]]]", "RevolutionPlot3D", 0);
     assert_eval_eq("Quiet[Check[RevolutionPlot3D[t, {t, 0, a}], msg]]", "msg", 0);
     assert_eval_eq("Head[Quiet[RevolutionPlot3D[t, {t, 0, a}]]]", "RevolutionPlot3D", 0);
-    assert_eval_eq("Quiet[Check[RevolutionPlot3D[t], msg]]", "msg", 0);
+    /* RevolutionPlot3D[t] is the iterator-less form (the range estimated,
+     * design §21); a body with no free variable is RevolutionPlot3D::novar */
+    assert_eval_eq("Head[RevolutionPlot3D[t]]", "Graphics3D", 0);
+    assert_eval_eq("Quiet[Check[RevolutionPlot3D[5], msg, RevolutionPlot3D::novar]]", "msg", 0);
     assert_eval_eq("Quiet[Check[RevolutionPlot3D[t, {t, 0, 1}, {p, 0}], msg]]", "msg", 0);
     assert_eval_eq("Head[Quiet[RevolutionPlot3D[t, {t, 0, 1}, {p, 0}]]]", "RevolutionPlot3D", 0);
     assert_eval_eq("Quiet[Check[RevolutionPlot3D[t, {t, 0}], msg]]", "msg", 0);

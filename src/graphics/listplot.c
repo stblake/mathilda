@@ -22,6 +22,7 @@
 #include "internal.h"
 #include "plot.h"
 #include "plot_common.h"
+#include "plotrange.h"
 #include "graphics_options.h"
 #include "eval.h"
 #include "symtab.h"
@@ -714,6 +715,15 @@ Expr* builtin_listplot(Expr* res) {
 Expr* builtin_discreteplot(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** a = res->data.function.args;
+    /* DiscretePlot[f], DiscretePlot[f, n] (and with options): the integer
+     * range is estimated (DiscretePlot`EstimatePlotRange) and plotted over. */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_DISCRETE)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_DISCRETE, "DiscretePlot");
+        if (!rw) return NULL;
+        Expr* out = builtin_discreteplot(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 2 || !is_list(a[1]) || a[1]->data.function.arg_count < 2
         || a[1]->data.function.arg_count > 4
         || a[1]->data.function.args[0]->type != EXPR_SYMBOL) return NULL;

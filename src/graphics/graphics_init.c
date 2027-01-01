@@ -584,7 +584,9 @@ void graphics_init(void) {
         "DiscretePlot[f, {n, nmin, nmax, dn}, opts...]\n\tPlots f at discrete values of n. "
         "The step and lower bound default to 1. An explicit list {n, {x1, x2, ...}} "
         "gives the sample positions. A list of functions gives several series. "
-        "Filling -> None removes the stems and Joined -> True connects adjacent samples.");
+        "Filling -> None removes the stems and Joined -> True connects adjacent samples. "
+        "DiscretePlot[f] and DiscretePlot[f, n] (with or without options) choose the integer "
+        "range with DiscretePlot`EstimatePlotRange.");
 
     symtab_add_builtin("ListPlot", builtin_listplot);
     symtab_get_def("ListPlot")->attributes |= ATTR_PROTECTED;
@@ -687,7 +689,9 @@ void graphics_init(void) {
         "a triple gives {x, y, z}. A list of profiles draws several surfaces.\n"
         "RevolutionPlot3D[f, {t, tmin, tmax}, {p, pmin, pmax}]\n"
         "\tUse the given angle range in radians. RevolutionAxis accepts \"X\", \"Y\", \"Z\" "
-        "or a nonzero direction vector. Other options as for ParametricPlot3D.");
+        "or a nonzero direction vector. Other options as for ParametricPlot3D.\n"
+        "RevolutionPlot3D[f], RevolutionPlot3D[f, t] (with or without options)\n"
+        "\tChoose the profile range with RevolutionPlot3D`EstimatePlotRange.");
     symtab_get_def("RevolutionAxis")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("RevolutionAxis",
         "RevolutionAxis\n\tAxis through the origin for RevolutionPlot3D. Default {0, 0, 1}.");
@@ -698,7 +702,9 @@ void graphics_init(void) {
         "SphericalPlot3D[r, {t, tmin, tmax}, {p, pmin, pmax}]\n"
         "\tPlot radius r at polar angle t from +z and azimuth p from +x toward +y. "
         "A list of radii gives several surfaces in one Graphics3D. "
-        "Options and sampling as for ParametricPlot3D.");
+        "Options and sampling as for ParametricPlot3D.\n"
+        "SphericalPlot3D[r], SphericalPlot3D[r, t, p] (with or without options)\n"
+        "\tUse the canonical ranges {t, 0, Pi}, {p, 0, 2 Pi} (SphericalPlot3D`EstimatePlotRange).");
 
     /* Lighting is an inert option keyword recognised by the renderer. */
     symtab_get_def("Lighting")->attributes |= ATTR_PROTECTED;
@@ -1353,6 +1359,35 @@ void graphics_init(void) {
         "VectorPlot`EstimatePlotRange (the phase portrait of the field: equilibria, singular "
         "points, limit cycles, separatrices); a list of fields gives the hull. [{vx, vy}] uses "
         "the two free variables. Used by StreamPlot[{vx, vy}] and StreamPlot[{vx, vy}, x, y].");
+    symtab_add_builtin("DiscretePlot`EstimatePlotRange", builtin_discrete_estimate_range);
+    symtab_get_def("DiscretePlot`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("DiscretePlot`EstimatePlotRange",
+        "DiscretePlot`EstimatePlotRange[f, n]\n\tAn integer range {nmin, nmax} for the sequence "
+        "f(n), read at the integers only: its domain (Prime[n], n! start at 1 and 0), sign "
+        "changes and extrema of the sequence, two periods of a periodic sequence (Mod[n, 3]: "
+        "{-3, 3}), the approach to a limit, and a growth faster than any power cut where |f| "
+        "has grown 1000-fold (2^n, n!). [f] uses the free variable; a list gives the hull. "
+        "Used by DiscretePlot[f] and DiscretePlot[f, n].");
+
+    symtab_add_builtin("RevolutionPlot3D`EstimatePlotRange", builtin_revolution_estimate_range);
+    symtab_get_def("RevolutionPlot3D`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("RevolutionPlot3D`EstimatePlotRange",
+        "RevolutionPlot3D`EstimatePlotRange[f, t]\n\tA range {tmin, tmax} for the profile of a "
+        "surface of revolution. A height f: t is the radius, {0, R} with R from the axial "
+        "section f(|t|) of the surface ({-R, 0} when f is real only at negative t). A curve "
+        "{x, z}: the ParametricPlot`EstimatePlotRange interval, halved when the profile is "
+        "mirror-symmetric about the axis (the sphere {Cos[t], Sin[t]}: {-Pi/2, Pi/2}). The "
+        "angle stays the full turn. [f] uses the free variable; several profiles give the "
+        "hull. Used by RevolutionPlot3D[f] and RevolutionPlot3D[f, t].");
+
+    symtab_add_builtin("SphericalPlot3D`EstimatePlotRange", builtin_spherical_estimate_range);
+    symtab_get_def("SphericalPlot3D`EstimatePlotRange")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("SphericalPlot3D`EstimatePlotRange",
+        "SphericalPlot3D`EstimatePlotRange[r, theta, phi]\n\t{{0, Pi}, {0, 2 Pi}} (machine reals), "
+        "always: r is a function on the sphere of directions and these ranges cover every "
+        "direction exactly once, so there is nothing to estimate (a narrower range drops part "
+        "of the surface, a wider one repeats it). [r] accepts up to two free variables in "
+        "canonical order. Used by SphericalPlot3D[r] and SphericalPlot3D[r, theta, phi].");
 
     /* The feature routines behind the estimators (plotrange_features.c):
      * each finds one kind of feature from the same candidates the estimator
@@ -1550,6 +1585,43 @@ void graphics_init(void) {
           "\"From\" -> the equilibrium reached (a connection), Infinity, or "
           "Missing[\"Unresolved\"], \"Extent\" -> {{x0, x1}, {y0, y1}}|>, followed from the "
           "eigenvectors." },
+        { "DiscretePlot`EstimatePlotRange`Domain", builtin_pd_domain,
+          "DiscretePlot`EstimatePlotRange`Domain[f, n]\n\tThe integers where f is defined and "
+          "real, as runs {{a, b}, ...} of consecutive integers (+-Infinity for a run that "
+          "continues): every integer of [-64, 64] is read, then blocks at +-2^7 .. +-2^13, a "
+          "change between them bisected to the integer (Prime[n]: {{1, Infinity}}; 1/n: "
+          "{{-Infinity, -1}, {1, Infinity}})." },
+        { "DiscretePlot`EstimatePlotRange`SignChanges", builtin_pd_sign_changes,
+          "DiscretePlot`EstimatePlotRange`SignChanges[f, n]\n\tWhere the sequence f(n) changes "
+          "sign: k + 1/2 for f(k), f(k + 1) of opposite signs, k for a zero f(k) == 0 (not one "
+          "inside a run of zeros). Read at the integers only (Sin[Pi n]: none). An unending "
+          "set gives <|\"Points\" -> ..., \"Infinite\" -> True, \"Period\" -> p|>." },
+        { "DiscretePlot`EstimatePlotRange`Extrema", builtin_pd_extrema,
+          "DiscretePlot`EstimatePlotRange`Extrema[f, n]\n\t<|\"Maxima\" -> {k, ...}, "
+          "\"Minima\" -> {...}|>: the local extrema of the sequence (both neighbours defined; a "
+          "plateau at both its ends), with \"Infinite\" -> True (and \"Period\" -> p) when they "
+          "continue without end." },
+        { "DiscretePlot`EstimatePlotRange`Period", builtin_pd_period,
+          "DiscretePlot`EstimatePlotRange`Period[f, n]\n\tThe least integer p with f(n + p) == "
+          "f(n) at the integers (Mod[n, 3]: 3; (-1)^n: 2; Sin[Pi n/6]: 12; a constant: 1), "
+          "Missing[\"QuasiPeriodic\", P] for a wave whose period P has no integer multiple "
+          "(Sin[n]), or None." },
+        { "DiscretePlot`EstimatePlotRange`Growth", builtin_pd_growth,
+          "DiscretePlot`EstimatePlotRange`Growth[f, n]\n\t<|\"-Infinity\" -> g, \"Infinity\" -> g|> "
+          "with g = <|\"Kind\" -> \"Polynomial\", \"Degree\" -> p|>, <|\"Kind\" -> \"Exponential\", "
+          "\"Base\" -> b|>, <|\"Kind\" -> \"Factorial\", \"Order\" -> c|> (log|f| ~ c n log n), "
+          "\"Bounded\", \"Undefined\" or \"Unknown\": the regime of |f(n)| read from its largest "
+          "values in blocks at n = +-2^10 .. +-2^13." },
+        { "DiscretePlot`EstimatePlotRange`Limit", builtin_pd_limit,
+          "DiscretePlot`EstimatePlotRange`Limit[f, n]\n\t<|\"-Infinity\" -> L, \"Infinity\" -> L|>: "
+          "the limit of the sequence on each side (a machine real), from Limit of f when the "
+          "integers approach it, else from the integers at 2^11 .. 2^13 settling; "
+          "Missing[\"Unbounded\" | \"NotConvergent\" | \"Undefined\"] otherwise." },
+        { "RevolutionPlot3D`EstimatePlotRange`MirrorSymmetry", builtin_rv_mirror_symmetry,
+          "RevolutionPlot3D`EstimatePlotRange`MirrorSymmetry[{x, z}, t]\n\tThe parameters c "
+          "about which the profile is mirror-symmetric, x(c + u) == -x(c - u) and z(c + u) == "
+          "z(c - u): its two halves revolve to the same surface ({Cos[t], Sin[t]}: {Pi/2, "
+          "3 Pi/2}). A height f gives {0.} when f is even, else {}." },
     };
     for (size_t i = 0; i < sizeof routines / sizeof routines[0]; i++) {
         symtab_add_builtin(routines[i].name, routines[i].fn);

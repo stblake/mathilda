@@ -8,7 +8,9 @@ ParametricPlot and PolarPlot (`src/graphics/plotrange_curves.c`); §15 adds
 the asymptotic behaviour at `+-Infinity` as a feature
 (`src/graphics/plotrange_asymptotic.c`). §18 adds DensityPlot, VectorPlot and
 StreamPlot, whose vector-field window is the phase portrait
-(`src/graphics/plotrange_fields.c`).
+(`src/graphics/plotrange_fields.c`). §21 adds DiscretePlot (the sequence
+read at the integers), RevolutionPlot3D and SphericalPlot3D
+(`src/graphics/plotrange_discrete.c`).
 
 ## 1. Goal and API
 
@@ -1497,3 +1499,245 @@ leaks.
   `x = 1`, `y = 0`).
 - Poles written through `Tan`/`Sec` (no denominator after `Together`) are not
   singular sets of the field; a periodic field still gets two periods.
+
+## 21. DiscretePlot, RevolutionPlot3D, SphericalPlot3D (v0.7710)
+
+Three more estimators and the iterator-less forms of their plotters. Code:
+`src/graphics/plotrange_discrete.c`; the shared machinery (scope, guarded
+evaluation, pools, `pr_select`, `pr_widen_1d`, `pr_finalize_1d`, the
+ParametricPlot estimator) through `plotrange_internal.h`. Tests:
+`tests/test_plot_range_discrete.c`. Reference: `docs/spec/builtins/graphics.md`.
+
+| Call | Result |
+|---|---|
+| `DiscretePlot`EstimatePlotRange[f \| {f1, ...}, n]` / `[f]` | `{nmin, nmax}` (integers) |
+| `RevolutionPlot3D`EstimatePlotRange[f \| {x, z} \| {{f1}, ...}, t]` / `[f]` | `{tmin, tmax}` |
+| `SphericalPlot3D`EstimatePlotRange[r, theta, phi]` / `[r]` | `{{0., Pi}, {0., 2 Pi}}`, always |
+
+**Rewrite.** Three kinds join `PrPlotKind` (`PR_KIND_DISCRETE`, `_REVOLUTION`,
+`_SPHERICAL`) and `plot_auto_range_rewrite_kind` as in §14.1:
+`DiscretePlot[f]`, `DiscretePlot[f, n]`, `RevolutionPlot3D[f]`,
+`RevolutionPlot3D[f, t]`, `SphericalPlot3D[r]`, `SphericalPlot3D[r, t]`,
+`SphericalPlot3D[r, t, p]` (each with options) become the explicit calls;
+DiscretePlot's bounds are written as integers, SphericalPlot3D's as the exact
+`0, Pi, 2 Pi`. RevolutionPlot3D keeps its full default turn. The arity minimum
+of all three is 1. No free variable is `<Plotter>::novar` and the call stays
+unevaluated -- except that a spherical radius of one free variable is read as a
+function of the polar angle, and a constant as a sphere (as `PolarPlot[2]` is a
+circle, issue #353); three free variables are `SphericalPlot3D::novar`.
+
+### 21.1 DiscretePlot: the sequence at the integers
+
+`f` is read **at the integers only**. Every value is `f` evaluated at the exact
+integer (the held body with the variable bound, under `TimeConstrained` 0.05 s
+per value, a `$RecursionLimit` overflow contained), never a machine sample of a
+continuous reading: `Prime[n]`, `n!`, `Binomial`, `Mod[n, 3]` and `(-1)^n` have
+no useful one, and the body is evaluated at each integer as written, because
+evaluated once with `n` symbolic `Boole[PrimeQ[n]]` is already 0. A recursive
+definition evaluated once at a symbolic `n` overflows; the overflow is contained
+there too (`pd_eval_body`), or its sticky unwinding mode would keep every user
+rule from firing in the integer evaluations that follow.
+
+**Probes.** Every integer of `[-64, 64]` (read outward from 0, so a spent
+budget loses the far ends first), then blocks of six consecutive integers at
+`+-2^7 .. +-2^13`. Between consecutive probes a change of definedness, of the
+sign of `f`, or of the sign of the forward difference `f(k + 1) - f(k)` is
+bisected to the integer. Values are kept as a double, `log|f|` and a sign, so
+`n!` at 8192 is read; a value past the machine range is read by `N[Log[Abs]]`.
+Equality and zero are relative (`1e-10` of the values plus `1e-13` of the
+median `|f|`; a zero exact, or below `1e-12` of its neighbours): a tolerance
+relative to the largest value would call every `2^n` below `2^24` zero.
+
+**Domain** (`Domain`): the runs of defined integers, `+-Infinity` for a run
+that reaches the outermost probe; a timed-out value is not a domain end.
+
+**Period** (`Period`): the least `p` with `f(k + p) == f(k)` at every dense
+integer (at least two repetitions there) and at the ladder points against their
+representative; for a longer period, the least integer multiple of the
+structural period (Plot's, §4.1) verified at scattered integers (`Sin[Pi n/50]`
+-> 100). 1 is a constant; a structural period with no integer multiple is
+quasi-periodic (`Sin[n]`: `Missing["QuasiPeriodic", 2 Pi]`). `Sin[Pi n]` is
+the constant 0 -- its continuous reading, period 2, never enters.
+
+**Features** (`SignChanges`, `Extrema`): a strict sign change between `k` and
+`k + 1` is placed at `k + 1/2`, a zero at `k` (not one inside a run of zeros:
+the tails of `Binomial[10, n]` are not sign changes); an extremum needs defined
+neighbours on both sides, a plateau counting at both its ends; domain run ends.
+Far features come from the probe transitions, and from the **continuous
+extension** where the probes are sparse: Plot's pool of `f` (its estimator
+candidates) proposes positions beyond the dense range, and each is kept only
+when the integers beside it show the feature (`(n - 1500) (n - 1600)`: both
+zeros lie between the ladder points 1024 and 2048, which see the same sign).
+A kind whose two outermost ladder blocks on a side both hold one continues
+without end (the infinite-set convention).
+
+**Growth** (`Growth`), per side, from the largest `|f|` in the blocks at
+`2^10 .. 2^13`: settled `(L_(j+1) - L_j)/log 2` is a polynomial of that degree
+(near 0: bounded); settled `(L_(j+1) - L_j)/2^j` an exponential of base
+`e^rate`; a rate that grows by a constant `c log 2` per doubling is
+factorial-type, `log|f| ~ c n log n` (`n!`, `n^n`: order 1).
+
+**Limit** (`Limit`), per side: `Limit` of the evaluated body (when the limit of
+`f(x)` exists it is that of `f(n)`) when the ladder values approach it, else
+the ladder values settling (Aitken on `f(2^11), f(2^12), f(2^13)`). Either is
+believed only when 48 integers scattered through `[2^12, 2^13]` stay within
+half the largest deviation over the dense range: `Limit[Boole[PrimeQ[n]]]` of
+the evaluated body is 0, and the primes near 6000 are 1 away.
+
+**Window** (`pd_window`):
+1. Defined nowhere: `{-10, 10}`. A constant: `{-10, 10}` placed in the domain.
+2. Periodic: two periods, `{-p, p}` (from the domain start when it is later).
+3. Otherwise the features through `pr_select` (need 6; the wave scale of a
+   quasi-periodic `f`), a lone feature ten steps to each side (Plot's
+   `c +- |c|/10` zooms for the resolution of doubles, which the integers do not
+   need), placed in the domain.
+4. Per free side: a growth faster than any power ends where `|f|` has grown
+   1000-fold over the features (at least five steps past them) -- the growth
+   shows, the values before it stay readable; a converging side extends until
+   `f` stays within 5% of the visible deviation from its limit, at most ten
+   window widths; an eventually constant tail keeps a margin of one step (10%
+   of the hull).
+5. Each side ends before the first value that cannot be drawn: past the machine
+   range, or over the per-value time (`(n!)!`: `{0, 5}`).
+6. Integers, at least 20 steps (the width of `{-10, 10}`) where an end is free.
+
+### 21.2 RevolutionPlot3D: the profile
+
+**Height `f`.** The profile is `{t, f(t)}`: `t` is the radius. A negative `t`
+revolves to radius `|t|` with height `f(t)`, a second and different surface
+`z = f(-r)` (`t^3` over `{-1, 1}` would draw `z = r^3` and `z = -r^3`), so the
+profile does not need a negative radius and gets none while `f` is real at
+positive `t`. The window is read from the surface's **axial section**, the even
+function `f(|t|)` that a plane through the axis cuts: its features are `f`'s at
+`t > 0` (from `f`'s own pool -- `Abs` would hide the zeros and extrema from
+`Solve`) mirrored, plus the axis `t = 0` where `f` is defined there; Plot's
+selection and widening (on the section's samples) give its window `[-R, R]`,
+and the profile is `{0, R}` through `pr_finalize_1d` (domain trim:
+`Sqrt[t - 1]` starts at 1). A periodic `f` gets `R` = its period: two periods
+across the surface, Plot3D's convention per axis. When `f` is real only at
+negative `t` (`Sqrt[-t]`) the plotter's revolution of `|t|` is the only surface
+there is: `{-R, 0}` from `f(-|t|)`.
+
+**Curve `{x, z}`.** Here the profile may cross the axis as part of the curve
+(the circle that revolves to a sphere), so negative `x` is allowed, as the
+plotter allows it. The window is `ParametricPlot`EstimatePlotRange`'s; then,
+when the profile is **mirror-symmetric** about a parameter `c`
+(`x(c + u) == -x(c - u)`, `z(c + u) == z(c - u)`: its two halves about `c` are
+mirror images across the axis and revolve to the same surface), only one half
+is kept -- the one at positive radius. `c` is a zero of `x` (the profile meets
+the axis there), tested at nine scattered `u`. A closed profile drawn once
+(`{0, T}`) keeps the half period between consecutive centres (the sphere
+`{Cos[t], Sin[t]}` -> `{-Pi/2, Pi/2}`); an open one the side at positive radius
+from the centre, as far as the farther end (`{t, t^2}` -> `{0, 1.4}`). The torus
+(`x` never 0) and `{t, t^3}` (not symmetric: `z = +-r^3` are both drawn) keep
+their whole interval. A triple `{x, y, z}` is a space curve: ParametricPlot's
+interval. Several profiles: the hull.
+
+### 21.3 SphericalPlot3D: nothing to estimate
+
+`r(theta, phi)` is a function on the sphere of directions, and the canonical
+ranges `theta` in `[0, Pi]`, `phi` in `[0, 2 Pi]` cover every direction exactly
+once. A narrower range leaves out part of the surface; a wider one draws part
+of it twice. Neither symmetry nor periodicity helps: a radius of period
+`2 Pi/k` in `phi` has `k` distinct lobes around the axis, each needed; a
+radius not real in some directions (`Sqrt[Cos[theta]]`) is simply absent there,
+which the plotter already does with the canonical ranges (restricting `theta`
+would change the sampling density only, not the picture). So
+`SphericalPlot3D`EstimatePlotRange` returns the canonical ranges for every body
+(the safeguards are trivially met), and exists so that the plotter's
+iterator-less form has the same API as the others.
+
+### 21.4 Routines
+
+| Routine | Built on |
+|---|---|
+| `DiscretePlot`EstimatePlotRange`Domain` | the probes, transitions bisected (`pd_domain`) |
+| `DiscretePlot`EstimatePlotRange`SignChanges` | the dense scan, probe transitions, confirmed continuous candidates; `k + 1/2` or `k` |
+| `DiscretePlot`EstimatePlotRange`Extrema` | the same scan: `<\|"Maxima" -> ..., "Minima" -> ...\|>` |
+| `DiscretePlot`EstimatePlotRange`Period` | `pd_period` |
+| `DiscretePlot`EstimatePlotRange`Growth` | `pd_growth` |
+| `DiscretePlot`EstimatePlotRange`Limit` | `pd_limit` with the scattered-tail check |
+| `RevolutionPlot3D`EstimatePlotRange`MirrorSymmetry` | `rv_mirror_centres` (zeros of `x` via `pr_zeros_set`, nine-point test) |
+
+No routine duplicates an existing one: the continuous Zeros, Extrema, Period and
+HorizontalAsymptotes answer a different question (`Sin[Pi n]` has zeros and
+extrema in every unit interval of `x` and none as a sequence); the zeros of a
+profile's `x` are `Plot`EstimatePlotRange`Zeros`; SphericalPlot3D has no feature
+to find.
+
+### 21.5 Reference cases (rendered and judged)
+
+DiscretePlot (exported to PDF, rasterized, inspected):
+
+| Case | Window | ms | Verdict |
+|---|---|---|---|
+| `Prime[n]` | `{1, 21}` | 16 | starts at the domain, 21 primes |
+| `n!` | `{0, 7}` | 43 | growth shows (5040), earlier values at the axis as they must be |
+| `1/n` | `{-20, 20}` | 3 | 0 skipped, both approaches to 0 |
+| `Binomial[10, n]` | `{-3, 13}` | 24 | the support and a margin of zeros |
+| `n^2 - 10` | `{-10, 10}` | 3 | crossings at `+-3.5`, minimum |
+| `Mod[n, 3]` | `{-3, 3}` | 1 | two periods |
+| `(-1)^n` | `{-2, 2}` | 1 | two periods |
+| `Sin[Pi n/6]` | `{-12, 12}` | 3 | two periods of 12 |
+| `Sin[Pi n]` | `{-10, 10}` | 2 | the constant 0 (not the continuous period) |
+| `Sin[n]` | `{-10, 10}` | 24 | quasi-periodic, three turns of the wave |
+| `2^n` | `{-10, 10}` | 4 | growth to 1024, approach to 0 |
+| `E^n` | `{-13, 7}` | 4 | cut at 1097; the flat side fills the 20 steps |
+| `(1 + 1/n)^n` | `{-23, 21}` | 444 | both approaches to `E` (from above on the left), gap at `-1, 0` |
+| `(-1)^n/n` | `{-20, 20}` | 11 | the damped alternation |
+| `Fibonacci[n]` | `{-10, 10}` | 188 | alternation for `n < 0`, growth for `n > 0` |
+| `(n - 1000)^2 + 5` | `{990, 1010}` | 3 | the far minimum, ten steps each side |
+| `Sqrt[n - 1000]` | `{1000, 1020}` | 23 | starts at the far domain end |
+| `Boole[PrimeQ[n]]` | `{-10, 10}` | 2 | the primes (and their negatives); no false limit |
+| `KroneckerDelta[n]` | `{-2, 2}` | 13 | the spike, one step of margin |
+| `(n!)!` | `{0, 5}` | 387 | ends before 720!, which cannot be drawn |
+| `Sum[1/k^2, {k, 1, n}]` | `{-1, 19}` | 342 | the approach to `Pi^2/6` |
+| `Prime[n] - 1000` | `{1, 253}` | 23 | the far sign change at 168.5 inside, Plot's padding |
+| `n (-1)^n` | `{-10, 10}` | 21 | the widening alternation |
+
+RevolutionPlot3D (the surface drawn as a projected wire mesh over the window
+and the full turn -- Graphics3D does not export in a session without OpenGL --
+and inspected):
+
+| Case | Window | ms | Verdict |
+|---|---|---|---|
+| `t^2` | `{0, 10}` | 1 | paraboloid, Plot's `x^2` scale |
+| `t^3 - 3 t` | `{0, 3.6}` | 2 | the ring trough at `r = 1` and the rise |
+| `Exp[-t^2]` | `{0, 2}` | 3 | the whole bump |
+| `Cos[t]` | `{0, 2 Pi}` | 0 | peak, trough ring, crest ring |
+| `Sqrt[t - 1]` | `{1, 2}` | 3 | the hole of radius 1 and the rise |
+| `Log[t]` | `{0, 2}` | 1 | the funnel and the zero ring at `r = 1` |
+| `t Exp[-t]` | `{0, 7}` | 2 | the crest ring at `r = 1` and the decay |
+| `Sqrt[-t]` | `{-10, 0}` | 2 | real only at negative `t`: revolved `|t|` |
+| `{Cos[t], Sin[t]}` | `{-Pi/2, Pi/2}` | 11 | the sphere once |
+| `{2 Cos[t], Sin[t]}` | `{-Pi/2, Pi/2}` | 13 | the spheroid once |
+| `{2 + Cos[t], Sin[t]}` | `{0, 2 Pi}` | 8 | the torus (no halving) |
+| `{t, t^2}` | `{0, 1.4}` | 5 | the paraboloid once |
+| `{t, t^3}` | `{-1.3, 1.3}` | 5 | both sheets `z = +-r^3` |
+| `{Cosh[t], t}` | `{-2.4, 2.4}` | 124 | the catenoid's waist and flare |
+
+SphericalPlot3D: `1 + Cos[t]^2`, `1 + Sin[3 p] Sin[t]/3`, `Sqrt[Cos[t]]` (the
+upper half, where real) and `2` drawn the same way over the canonical ranges:
+every surface whole, once; 0 ms.
+
+`leaks --atExit` over the reference calls: 0 leaks, except under an evaluation
+that `TimeConstrained` interrupts inside GMP (`(n!)!` at 9 and 10), where
+`TimeConstrained[(10!)!, 0.05]` alone leaks the same way (open issue below).
+
+### 21.6 Open issues
+
+- A recursive user definition without a base case at negative `n`
+  (`a[n_] := a[n] = a[n - 1] + a[n - 2]` with only `a[0]`, `a[1]`) spends 38 ms
+  on every negative probe before `$RecursionLimit`; the budget runs out with
+  the domain read to about `+-40`, and the window is `{0, 40}`.
+- A value capped by `$RecursionLimit` (a deep but terminating recursion) reads
+  as undefined, so the domain ends there (`c[n]` defined by `c[n - 1] + 1`:
+  `{{0, 1019}}`); the plotter cannot evaluate past it either.
+- `TimeConstrained` interrupting a large GMP computation leaks its buffers
+  (pre-existing; seen through the per-value guard of `(n!)!`).
+- The rewritten `DiscretePlot[1/n]` draws over a window that contains 0, and
+  the plotter itself then reports `Power::infy` there (the estimator is quiet;
+  the plotter's sampling is not).
+- `RevolutionPlot3D[f(t, p)]` with the angle in the body, and
+  `RevolutionPlot3D[f, t, {p, a, b}]`, are not rewritten (one free variable, no
+  iterator after it).

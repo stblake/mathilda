@@ -34,7 +34,10 @@ typedef enum {
     PR_KIND_PARAMETRIC,   /* ParametricPlot[{x, y}, t] (1) or [.., u, v] (2) */
     PR_KIND_POLAR,        /* PolarPlot[r, theta]: 1                          */
     PR_KIND_DENSITY,      /* DensityPlot[f, x, y]: 2 (the surface window)    */
-    PR_KIND_VECTOR        /* VectorPlot / StreamPlot[{vx, vy}, x, y]: 2      */
+    PR_KIND_VECTOR,       /* VectorPlot / StreamPlot[{vx, vy}, x, y]: 2      */
+    PR_KIND_DISCRETE,     /* DiscretePlot[f, n]: 1 (integer bounds)          */
+    PR_KIND_REVOLUTION,   /* RevolutionPlot3D[f | {x, z}, t]: 1              */
+    PR_KIND_SPHERICAL     /* SphericalPlot3D[r, theta, phi]: 2 (canonical)   */
 } PrPlotKind;
 
 /* plot_auto_range_rewrite for any kind: Head[body], Head[body, opts...],
@@ -90,6 +93,22 @@ Expr* builtin_prv_singularities(Expr* res);
 Expr* builtin_prv_nullclines(Expr* res);
 Expr* builtin_prv_limit_cycles(Expr* res);
 Expr* builtin_prv_separatrices(Expr* res);
+/* The estimators of DiscretePlot (integer bounds), RevolutionPlot3D (the
+ * profile's parameter) and SphericalPlot3D (the canonical angle ranges), and
+ * their heads and routines (plotrange_discrete.c, design §21). */
+void plot_estimate_range_discrete(Expr* body, Expr* nv, double* lo, double* hi);
+void plot_estimate_range_revolution(Expr* body, Expr* tv, double* lo, double* hi);
+void plot_estimate_range_spherical(Expr* body, Expr* tv, Expr* pv, double r[4]);
+Expr* builtin_discrete_estimate_range(Expr* res);
+Expr* builtin_revolution_estimate_range(Expr* res);
+Expr* builtin_spherical_estimate_range(Expr* res);
+Expr* builtin_pd_domain(Expr* res);
+Expr* builtin_pd_sign_changes(Expr* res);
+Expr* builtin_pd_extrema(Expr* res);
+Expr* builtin_pd_period(Expr* res);
+Expr* builtin_pd_growth(Expr* res);
+Expr* builtin_pd_limit(Expr* res);
+Expr* builtin_rv_mirror_symmetry(Expr* res);
 
 /* Plot`EstimatePlotRange[f, x] / [f] and Plot3D`EstimatePlotRange[f, x, y] / [f]. */
 Expr* builtin_plot_estimate_range(Expr* res);

@@ -24,6 +24,7 @@
 
 #include "parametricplot3d.h"
 #include "plot_common.h"
+#include "plotrange.h"
 #include "graphics_options.h"
 #include "message.h"
 #include "print.h"
@@ -1138,6 +1139,16 @@ static Expr* rotate_profile(Expr* f, Expr* var, Expr* matrix) {
 Expr* builtin_revolutionplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** a = res->data.function.args;
+    /* RevolutionPlot3D[f], RevolutionPlot3D[f, t] (and with options): the
+     * profile's range is estimated (RevolutionPlot3D`EstimatePlotRange); the
+     * angle stays the full turn. */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_REVOLUTION)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_REVOLUTION, "RevolutionPlot3D");
+        if (!rw) return NULL;
+        Expr* out = builtin_revolutionplot3d(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 2) return NULL;
     if (!is_iterator_3d(a[1])) {
         if (!is_rule_arg(a[1])) iterator_message("RevolutionPlot3D", a[1]);
@@ -1223,6 +1234,16 @@ static Expr* spherical_profile(Expr* radius, Expr* t, Expr* p) {
 Expr* builtin_sphericalplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** a = res->data.function.args;
+    /* SphericalPlot3D[r], SphericalPlot3D[r, theta, phi] (and with options):
+     * the canonical ranges {theta, 0, Pi}, {phi, 0, 2 Pi} -- every direction
+     * once (SphericalPlot3D`EstimatePlotRange: nothing to estimate). */
+    if (argc >= 1 && plot_auto_range_form(res, PR_KIND_SPHERICAL)) {
+        Expr* rw = plot_auto_range_rewrite_kind(res, PR_KIND_SPHERICAL, "SphericalPlot3D");
+        if (!rw) return NULL;
+        Expr* out = builtin_sphericalplot3d(rw);
+        expr_free(rw);
+        return out;
+    }
     if (argc < 3) return NULL;
     for (size_t k = 1; k <= 2; k++) {
         if (!is_iterator_3d(a[k])) {

@@ -356,6 +356,16 @@ static const ArityRow ARITY_ROWS[] = {
     { "VectorPlot`EstimatePlotRange`Nullclines", 1, 2, NOOPT },
     { "VectorPlot`EstimatePlotRange`LimitCycles", 1, 2, NOOPT },
     { "VectorPlot`EstimatePlotRange`Separatrices", 1, 2, NOOPT },
+    { "DiscretePlot`EstimatePlotRange", 1, 2, NOOPT },
+    { "DiscretePlot`EstimatePlotRange`Domain", 1, 2, NOOPT },
+    { "DiscretePlot`EstimatePlotRange`SignChanges", 1, 2, NOOPT },
+    { "DiscretePlot`EstimatePlotRange`Extrema", 1, 2, NOOPT },
+    { "DiscretePlot`EstimatePlotRange`Period", 1, 2, NOOPT },
+    { "DiscretePlot`EstimatePlotRange`Growth", 1, 2, NOOPT },
+    { "DiscretePlot`EstimatePlotRange`Limit", 1, 2, NOOPT },
+    { "RevolutionPlot3D`EstimatePlotRange", 1, 2, NOOPT },
+    { "RevolutionPlot3D`EstimatePlotRange`MirrorSymmetry", 1, 2, NOOPT },
+    { "SphericalPlot3D`EstimatePlotRange", 1, 3, NOOPT },
     { "Plot3D`EstimatePlotRange`CriticalPoints", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`ZeroCurves", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`SingularCurves", 1, 2, NOOPT },
@@ -365,11 +375,11 @@ static const ArityRow ARITY_ROWS[] = {
     { "Plot3D`EstimatePlotRange`Symmetries", 1, 2, NOOPT },
     { "Plot3D`EstimatePlotRange`CurvatureRegions", 1, 2, NOOPT },
     { "ParametricPlot3D", 2, 3, OPT_NOCHECK },
-    { "SphericalPlot3D", 3, 3, OPT_NOCHECK },
-    { "RevolutionPlot3D", 2, 3, OPT_NOCHECK },
+    { "SphericalPlot3D", 1, 3, OPT_NOCHECK },   /* SphericalPlot3D[r]: canonical angles */
+    { "RevolutionPlot3D", 1, 3, OPT_NOCHECK },  /* RevolutionPlot3D[f]: range estimated */
     { "ListPlot",         1, 1, OPT_NOCHECK },
     { "RegionPlot",       1, 3, OPT_NOCHECK },   /* RegionPlot[ineq]: ranges estimated */
-    { "DiscretePlot",     2, 2, OPT_NOCHECK },
+    { "DiscretePlot",     1, 2, OPT_NOCHECK },   /* DiscretePlot[f]: range estimated */
     /* ---- Wave 5 G2 (structural, data structures, lists) ---- */
     { "Expand",           1, 2, OPT_NOCHECK },   /* Expand[expr, patt]; Modulus, Trig */
     { "Factor",           1, 1, OPT_NOCHECK },

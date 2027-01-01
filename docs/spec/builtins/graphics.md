@@ -1647,6 +1647,75 @@ In:  VectorPlot`EstimatePlotRange`Singularities[{-y, x}/(x^2 + y^2)]
 Out: <|"Points" -> {<|"Point" -> {0., 0.}, "Type" -> "Vortex", "Index" -> 1|>}, "Curves" -> {}|>
 ```
 
+## DiscretePlot`EstimatePlotRange / RevolutionPlot3D`EstimatePlotRange / SphericalPlot3D`EstimatePlotRange
+
+Estimators for the iterator-less forms of three more plotters, `HoldAll` and
+quiet like the others. Design: §21 of
+[`docs/design/plot_range_estimation.md`](../../design/plot_range_estimation.md).
+
+- `DiscretePlot`EstimatePlotRange[f, n]` / `[f]` gives an integer range `{nmin, nmax}`.
+  `f` is read at the integers only, each value evaluated at the exact integer (every
+  integer of `[-64, 64]`, then blocks of six at `+-2^7 .. +-2^13`, changes between them
+  bisected to the integer), so a sequence with no continuous reading (`Prime[n]`,
+  `n!`, `Mod[n, 3]`, `(-1)^n`) is seen as the plot will draw it, and the continuous
+  extension (Plot's candidates) only proposes far candidates that the integers beside
+  them must confirm (`Sin[Pi n]` is the constant 0). The window: two periods of a
+  periodic sequence (`Mod[n, 3]` -> `{-3, 3}`, `Sin[Pi n/6]` -> `{-12, 12}`); else the
+  sign changes, extrema and domain ends selected as Plot selects (`Prime[n]` ->
+  `{1, 21}`, `n!` starts at 0, `1/n` skips 0, `Sqrt[n - 1000]` -> `{1000, 1020}`), a lone
+  feature ten steps to each side (`(n - 1000)^2 + 5` -> `{990, 1010}`), a converging side
+  extended until the sequence stays within 5% of the visible deviation from its limit
+  (`1/n` -> `{-20, 20}`, `(1 + 1/n)^n` -> `{-23, 21}`), a growth faster than any power
+  (exponential or factorial-type) cut where `|f|` has grown 1000-fold past the features
+  (`n!` -> `{0, 7}`, `E^n` -> `{-13, 7}`), an eventually constant tail given one step
+  of margin (`Binomial[10, n]` -> `{-3, 13}`), and each side ending before a value
+  that cannot be drawn (past the machine range, or over 0.05 s to evaluate: `(n!)!`
+  -> `{0, 5}`). At least 20 steps where an end is free. A list gives the hull.
+- `RevolutionPlot3D`EstimatePlotRange[f, t]` / `[f]` gives `{tmin, tmax}` for the
+  profile; the angle stays the full turn. For a height `f`, `t` is the radius: a
+  negative `t` would revolve to a second, different surface `z = f(-r)`, so the range is
+  `{0, R}` with `[-R, R]` Plot's window of the surface's axial section `f(|t|)` (the
+  features of `f` at `t > 0` mirrored, and the axis) -- `t^3 - 3 t` -> `{0, 3.6}`,
+  `Exp[-t^2]` -> `{0, 2}`, `Log[t]` -> `{0, 2}`; a periodic `f` gets `R` = its period
+  (`Cos[t]` -> `{0, 2 Pi}`); `Sqrt[t - 1]` starts at 1; `f` real only at negative `t`
+  gets `{-R, 0}`. For a curve `{x, z}`, ParametricPlot's interval, halved when the
+  profile is mirror-symmetric about the axis (its two halves revolve to the same
+  surface), keeping the half at positive radius: the sphere `{Cos[t], Sin[t]}` ->
+  `{-Pi/2, Pi/2}`, `{t, t^2}` -> `{0, 1.4}`; the torus `{2 + Cos[t], Sin[t]}` keeps
+  `{0, 2 Pi}`, `{t, t^3}` keeps both halves (`z = r^3` and `z = -r^3`). Several profiles
+  give the hull.
+- `SphericalPlot3D`EstimatePlotRange[r, theta, phi]` / `[r]` is always
+  `{{0., Pi}, {0., 2 Pi}}`: `r` is a function on the sphere of directions and these
+  ranges cover each direction exactly once, so there is nothing to estimate (a
+  narrower range drops part of the surface, a wider one repeats it; a radius of period
+  `2 Pi/k` in `phi` still has `k` distinct lobes; where `r` is not real the plotter
+  leaves the surface out). `[r]` accepts up to two free variables in canonical order
+  (the first is the polar angle); three are `SphericalPlot3D`EstimatePlotRange::novar`.
+
+DiscretePlot routines (`[f, n]` or `[f]`; a list gives a list). Points are exact:
+integers, and `k + 1/2` for a sign change between `k` and `k + 1`. An unending set is
+`<|"Points" -> ..., "Infinite" -> True, "Period" -> p|>` (`"Period"` when the sequence
+is periodic).
+
+| Routine | Answer |
+|---|---|
+| `DiscretePlot`EstimatePlotRange`Domain[f, n]` | runs `{{a, b}, ...}` of consecutive integers where `f` is real (`+-Infinity` for one that continues): `1/n` -> `{{-Infinity, -1}, {1, Infinity}}`, `Sqrt[5000 - n]` -> `{{-Infinity, 5000}}` |
+| `DiscretePlot`EstimatePlotRange`SignChanges[f, n]` | `k + 1/2` where `f(k)`, `f(k + 1)` have opposite signs, `k` where `f(k) == 0` (not inside a run of zeros): `n^2 - 10` -> `{-7/2, 7/2}`, `Binomial[10, n]` -> `{-1, 11}` |
+| `DiscretePlot`EstimatePlotRange`Extrema[f, n]` | `<\|"Maxima" -> {...}, "Minima" -> {...}\|>`, the local extrema of the sequence (a plateau at both ends): `n + Sin[Pi n]` has none |
+| `DiscretePlot`EstimatePlotRange`Period[f, n]` | the least integer period (`Mod[n, 3]` -> 3, `Sin[Pi n/50]` -> 100, a constant -> 1), `Missing["QuasiPeriodic", P]` (`Sin[n]`), or `None` |
+| `DiscretePlot`EstimatePlotRange`Growth[f, n]` | `<\|"-Infinity" -> g, "Infinity" -> g\|>`, `g` one of `<\|"Kind" -> "Polynomial", "Degree" -> p\|>`, `<\|"Kind" -> "Exponential", "Base" -> b\|>`, `<\|"Kind" -> "Factorial", "Order" -> c\|>` (`log\|f\| ~ c n log n`: `n!`, `n^n`), `"Bounded"`, `"Undefined"`, `"Unknown"`, read from the largest `\|f\|` in blocks at `2^10 .. 2^13` |
+| `DiscretePlot`EstimatePlotRange`Limit[f, n]` | `<\|"-Infinity" -> L, "Infinity" -> L\|>`, machine reals, or `Missing["Unbounded" \| "NotConvergent" \| "Undefined"]`; from `Limit` of `f` or the ladder settling, believed only when 48 scattered integers in `[2^12, 2^13]` stay within half the dense deviation (`Boole[PrimeQ[n]]` does not converge) |
+| `RevolutionPlot3D`EstimatePlotRange`MirrorSymmetry[{x, z}, t]` | the parameters `c` with `x(c + u) == -x(c - u)`, `z(c + u) == z(c - u)` (zeros of `x` tested at nine `u`): `{Cos[t], Sin[t]}` -> `{Pi/2, 3 Pi/2}`; a height gives `{0.}` when even |
+
+```
+In:  DiscretePlot`EstimatePlotRange[n!, n]
+Out: {0, 7}
+In:  DiscretePlot`EstimatePlotRange`Growth[2^n, n]
+Out: <|"-Infinity" -> <|"Kind" -> "Exponential", "Base" -> 0.5|>, "Infinity" -> <|"Kind" -> "Exponential", "Base" -> 2.|>|>
+In:  RevolutionPlot3D`EstimatePlotRange[{Cos[t], Sin[t]}, t]
+Out: {-1.5708, 1.5708}
+```
+
 ## Plot3D
 
 **Automatic ranges.** `Plot3D[f]`, `Plot3D[f, x, y]` (and with options) choose
@@ -2063,6 +2132,11 @@ are those of [ParametricPlot3D](#parametricplot3d), so `RegionFunction` and
 radius. `PlotLegends -> "Expressions"` labels each surface with the profile as
 given. A malformed iterator is `RevolutionPlot3D::pllim`.
 
+**Automatic range.** `RevolutionPlot3D[f]`, `RevolutionPlot3D[f, t]` (and with
+options) choose the profile range with `RevolutionPlot3D`EstimatePlotRange` (a height's
+`t` is the radius, `{0, R}`; a mirror-symmetric curve is drawn once up to the mirror)
+and revolve through the full turn. No free variable is `RevolutionPlot3D::novar`.
+
 ```wolfram
 RevolutionPlot3D[x^2, {x, 0, 1}, {p, 0, Pi}, Mesh -> None]
 RevolutionPlot3D[{2 + Cos[t], Sin[t]}, {t, 0, 2 Pi}, PlotPoints -> {31, 61}]
@@ -2081,6 +2155,12 @@ in a single `Graphics3D`. Sampling and options are those of
 receive the Cartesian point and the two angles, not the radius).
 `PlotLegends -> "Expressions"` labels each surface with its radius. A malformed
 iterator is `SphericalPlot3D::pllim`.
+
+**Automatic range.** `SphericalPlot3D[r]`, `SphericalPlot3D[r, t, p]` (and with
+options) use the canonical ranges `{t, 0, Pi}`, `{p, 0, 2 Pi}`, which cover every
+direction once (`SphericalPlot3D`EstimatePlotRange`: nothing to estimate). A radius of
+one free variable is read as a function of the polar angle, a constant as a sphere;
+three free variables are `SphericalPlot3D::novar`.
 
 ```wolfram
 SphericalPlot3D[1 + Cos[t], {t, 0, Pi}, {p, 0, 2 Pi}, Mesh -> None]
@@ -2158,6 +2238,11 @@ legend code is shared with [ListPlot](#listplot). The default filling
 draws stems to the axis. `Joined -> True` connects adjacent samples and
 fills to the axis. `Filling -> None` removes the fill. A missing ordinate
 breaks a joined line. The iterator supplies the horizontal coordinates.
+
+**Automatic range.** `DiscretePlot[f]`, `DiscretePlot[f, n]` (and with options)
+choose an integer range with `DiscretePlot`EstimatePlotRange`, reading `f` at the
+integers only (`DiscretePlot[Prime[n]]` plots `{n, 1, 21}`, `DiscretePlot[Mod[n, 3]]`
+two periods `{n, -3, 3}`). No free variable is `DiscretePlot::novar`.
 
 ```wolfram
 DiscretePlot[n^2, {n, 5}]
