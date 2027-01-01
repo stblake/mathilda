@@ -52,6 +52,8 @@ command -v "$OBJDUMP" >/dev/null 2>&1 || die "$OBJDUMP not found"
 #   libfftw3      SIMD codelets registered only when CPUID reports the ISA.
 #   libgfortran   matmul_*_avx/avx2/avx512f/fma variants chosen at run time.
 #   libprimesieve AVX-512 sieve kernels chosen at run time.
+#   libzstd       DYNAMIC_BMI2 build: the Huffman/FSE decoders are compiled twice,
+#                 the *_bmi2 copies called only when ZSTD_cpuid reports BMI2.
 exempt_evidence() {   # $1 = basename; prints the evidence string, or "-" if not exempt
     case "$1" in
         libopenblas*)   echo "DYNAMIC_ARCH" ;;
@@ -59,6 +61,7 @@ exempt_evidence() {   # $1 = basename; prints the evidence string, or "-" if not
         libfftw3*)      echo "" ;;
         libgfortran*)   echo "" ;;
         libprimesieve*) echo "" ;;
+        libzstd*)       echo "_bmi2" ;;
         *)              echo "-" ;;
     esac
 }

@@ -1,3 +1,11 @@
+# Struve / Anger-Weber / Kelvin / MeijerG fix campaign (user 2027-01-01; review scratchpad/struve_meijer_review/REPORT.md; brief scratchpad/sfcamp/BRIEF.md)
+- [ ] A Struve (sf_machine.c Struve kernel, Struve arb path): #1 middle regime H=Y+K + budget 1e-14; order~z 8e3 ulp; #7 large |z| off-axis (reflection + complex asymptotic); #6 machine complex StruveH/L; StruveH[-5/2,0.]; #9 TC leak (Struve)
+- [ ] B Anger/Weber/Kelvin (sf_machine_angerkelvin.c, Kelvin arb path, BesselK wrap test): #2 Ker/Kei on arg z = +-3Pi/4; #5 WeberE decline band; #8 Kelvin cancellation budget; #6 machine complex AngerJ/WeberE; AngerJ/WeberE[nu, mu, z] (associated) + Compile claim; KelvinBer[-1/2,0]; #9 TC leak (Anger/Weber)
+- [ ] C MeijerG (meijer_g.c): #3 r<1 exact sheet; #10 pole -> Indeterminate; log case near |z|=1 speed; 121 ulp; spurious imaginary on negative axis; #9 TC leak (MeijerG)
+- [ ] D ND map (ndarray.c ~2657): one declined element must not serialise the whole buffer (per-element fallback, keep parallel map)
+- [ ] Integrate serially after release 202653 publishes: bump + tag per commit, changelog, docs
+- [ ] Verify: each head's suite, the review's repro scripts re-run on main, CI green
+
 # Compile / auto-compilation adversarial round 3 (user 2026-12-31; plan ~/.claude/plans/let-s-run-another-adversarial-purring-token-of-56edc570-7821-4923-a91c-334c00744e46.md)
 - [x] Step 0: build v0.7672, agent copy at scratchpad/adv3/Mathilda; baseline bench.m in plan
 - [x] Step 1: agents adv-new (9), adv-semantics (6), cov-sweep (coverage map + 2 wrong answers), eff-vm (ranked list)
