@@ -2621,7 +2621,7 @@ static int rn_eval(Nr* N, const Expr* e, RnE* a) {
             rn_clear(N, &t);
             return ok;
         }
-        RnE* Ts = calloc(k, sizeof(RnE));   /* calloc: k * sizeof cannot wrap */
+        RnE* Ts = malloc(k * sizeof(RnE));
         size_t made = 0;
         int ok = Ts != NULL;
         for (size_t i = 0; i < k && ok; i++) {
@@ -2647,20 +2647,22 @@ static int rn_eval(Nr* N, const Expr* e, RnE* a) {
         int64_t p = x->data.function.args[0]->data.integer;
         int64_t q = x->data.function.args[1]->data.integer;
         if (g->Q % q) return 0;
-        /* g^k = (h / D)^k, D the radicand's denominator pieces */
-        fmpq_mpoly_gen(a->A, g->v, N->ctx);
-        a->nde = 0;
-        for (size_t j = 0; j < g->B.nde; j++) pe_add(&a->de, &a->nde, &a->cde, g->B.de[j].i, g->B.de[j].e);
-        if (!rn_pow(N, a, (slong)(p * (g->Q / q)))) return 0;
-        if (T->s[si].ratio) {
+        /* g^k = (h / D)^k, D the radicand's denominator pieces; built in r,
+         * then exchanged with a */
+        RnE r; rn_init(N, &r);
+        fmpq_mpoly_gen(r.A, g->v, N->ctx);
+        for (size_t j = 0; j < g->B.nde; j++) pe_add(&r.de, &r.nde, &r.cde, g->B.de[j].i, g->B.de[j].e);
+        int ok = rn_pow(N, &r, (slong)(p * (g->Q / q)));
+        if (ok && T->s[si].ratio) {
             Expr* c = rn_ratio_power(T->s[si].ratio, p, q);
             RnE ce; rn_init(N, &ce);
-            int ok = rn_eval_const(N, c, &ce) && rn_mul(N, a, &ce);
+            ok = rn_eval_const(N, c, &ce) && rn_mul(N, &r, &ce);
             rn_clear(N, &ce);
             expr_free(c);
-            return ok;
         }
-        return 1;
+        RnE old = *a; *a = r; r = old;
+        rn_clear(N, &r);
+        return ok;
     }
     return 0;
 }
