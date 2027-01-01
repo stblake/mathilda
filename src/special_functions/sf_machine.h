@@ -87,10 +87,6 @@ bool sf_machine_jacobi_p(double n, double a, double b, double x, double* out);
 /* JacobiP with a machine COMPLEX argument x = xre + i*xim (n, a, b real). */
 bool sf_machine_jacobi_p_c(double n, double a, double b, double xre, double xim,
                            double* rr, double* ri);
-bool sf_machine_airy_ai(double x, double* out);        /* AiryAi */
-bool sf_machine_airy_bi(double x, double* out);        /* AiryBi */
-bool sf_machine_airy_ai_prime(double x, double* out);  /* AiryAiPrime */
-bool sf_machine_airy_bi_prime(double x, double* out);  /* AiryBiPrime */
 bool sf_machine_bessel_i(double nu, double x, double* out);     /* BesselI */
 bool sf_machine_hyper0f1(double a, double z, double* out);      /* Hypergeometric0F1 */
 bool sf_machine_qpochhammer(double a, double q, double* out);   /* QPochhammer, |q|<1 */
