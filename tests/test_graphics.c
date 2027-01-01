@@ -351,6 +351,71 @@ void test_plot_complex_intermediate(void) {
     assert_eval_eq("Clear[xr, a354, c354, e354, f354, ev354]", "Null", 0);
 }
 
+/* Issue #357: a smooth curve whose range is mostly a tiny tail keeps its
+ * peak, in one piece.  The sampler's singularity test compared a one-ulp
+ * difference with the displayed height, which the tail makes tiny, so the
+ * slope near the peak read as a jump and the peak was trimmed away (the
+ * highest point of E^(-x^2) on {-20, 20} was 1.1*10^-31, in 2 pieces).
+ * hp[g] is {highest point of the drawn Lines, number of Line pieces}; bb[h]
+ * hides h from the symbolic Exclusions, so a pole or jump inside it is seen
+ * by the sampler's own test only. */
+void test_plot_tiny_tail_keeps_peak(void) {
+    assert_eval_eq("hp[g_] := With[{ls = Cases[g, Line[l_] :> l, Infinity]},"
+                   " {Max[Flatten[ls, 1][[All, 2]]], Length[ls]}]; bb[h_][x_?NumericQ] := h[x]", "Null", 0);
+    assert_eval_eq("in[{y_, n_}, {lo_, hi_}, m_] := lo <= y <= hi && n == m", "Null", 0);
+    /* the issue's four cases */
+    assert_eval_eq("{in[hp[Plot[E^(-x^2), {x, -20, 20}]], {0.999, 1}, 1],"
+                   " in[hp[Plot[E^(-x), {x, 1, 100}, PlotRange -> All]], {0.3678, 0.3679}, 1],"
+                   " in[hp[Plot[x^3 E^(-x), {x, 0, 100}]], {1.344, 1.345}, 1],"
+                   " in[hp[Plot[E^(-(x - 10.)^2/(2 0.5^2))/(Sqrt[2 Pi] 0.5), {x, -0.4, 16.4}]], {0.7978, 0.7979}, 1]}",
+                   "{True, True, True, True}", 0);
+    /* the boundaries the reporter found (1 to 70 was right, 1 to 80 not;
+     * +-12 right, +-14 not), and the hidden body (no symbolic Exclusions) */
+    assert_eval_eq("{in[hp[Plot[E^(-x), {x, 1, 70}]], {0.3678, 0.3679}, 1],"
+                   " in[hp[Plot[E^(-x), {x, 1, 80}]], {0.3678, 0.3679}, 1],"
+                   " in[hp[Plot[E^(-x^2), {x, -12, 12}]], {0.999, 1}, 1],"
+                   " in[hp[Plot[E^(-x^2), {x, -14, 14}]], {0.999, 1}, 1],"
+                   " in[hp[Plot[bb[E^(-#^2) &][x], {x, -20, 20}]], {0.999, 1}, 1],"
+                   " in[hp[Plot[E^(-x^2), {x, -20, 20}, Exclusions -> None]], {0.999, 1}, 1]}",
+                   "{True, True, True, True, True, True}", 0);
+    /* poles and jumps keep their breaks: symbolic, and hidden from Exclusions */
+    assert_eval_eq("{in[hp[Plot[Tan[x], {x, -5, 5}]], {6, Infinity}, 5],"
+                   " in[hp[Plot[bb[Tan][x], {x, -5, 5}]], {6, Infinity}, 5],"
+                   " in[hp[Plot[1/x, {x, -1, 1}]], {10, Infinity}, 2],"
+                   " in[hp[Quiet[Plot[bb[1/(# - 0.3001234567) &][x], {x, -1, 1}]]], {10, Infinity}, 2],"
+                   " in[hp[Plot[Floor[x], {x, -3, 3}]], {2, 2}, 6],"
+                   " in[hp[Plot[Sign[x], {x, -1, 1}]], {1, 1}, 2],"
+                   " in[hp[Plot[UnitStep[x], {x, -1, 1}]], {1, 1}, 2]}",
+                   "{True, True, True, True, True, True, True}", 0);
+    /* the gamma and polygamma poles of c9c17fe29, hidden from Exclusions */
+    assert_eval_eq("{in[hp[Plot[bb[Gamma][x], {x, -4, 4}]], {16, Infinity}, 5],"
+                   " in[hp[Plot[bb[Gamma[#]^2 &][x], {x, -3, 3}]], {16, Infinity}, 4],"
+                   " in[hp[Plot[bb[PolyGamma[0, #] &][x], {x, -3, 3}]], {8, Infinity}, 4],"
+                   " in[hp[Plot[bb[PolyGamma[1, #] &][x], {x, -3, 3}]], {62, Infinity}, 4]}",
+                   "{True, True, True, True}", 0);
+    /* a pole and a peak with a tiny tail: the pole breaks, the peak stays */
+    assert_eval_eq("{in[hp[Plot[1/(x - 1) + E^(-x^2), {x, -20, 20}]], {1, Infinity}, 2],"
+                   " in[hp[Quiet[Plot[bb[1/(# - 1.0001234567) + E^(-#^2) &][x], {x, -20, 20}]]], {1, Infinity}, 2],"
+                   " in[hp[Quiet[Plot[bb[E^(-#^2) + 10^-40/(# - 15.0001234567) &][x], {x, -20, 20}]]], {0.999, 1}, 2]}",
+                   "{True, True, True}", 0);
+    /* an oscillation under a tiny tail: its extrema scatter by ~45 ulps from
+     * the rounding of x^2 and 50 x, at zero slope -- no break */
+    assert_eval_eq("in[hp[Plot[E^(-x^2) Sin[50 x], {x, -20, 20}]], {0.96, 0.97}, 1]", "True", 0);
+    /* steps taller than the displayed band: a break when the step is more
+     * than 10^-9 of the values beside it (10^-12 on 0, 10^-6 on 1); 10^-12
+     * on a background of 1 is below that resolution and stays joined, as
+     * does a step that is itself the displayed height */
+    assert_eval_eq("{hp[Plot[bb[10^-12 UnitStep[# - 0.3001234567] &][x], {x, -1, 1},"
+                   " PlotRange -> {-10^-13, 10^-13}]][[2]],"
+                   " hp[Plot[bb[1 + 10^-6 UnitStep[# - 0.3001234567] &][x], {x, -1, 1},"
+                   " PlotRange -> {1 - 10^-7, 1 + 2 10^-7}]][[2]],"
+                   " hp[Plot[bb[1 + 10^-12 UnitStep[# - 0.3001234567] &][x], {x, -1, 1},"
+                   " PlotRange -> {1 - 10^-13, 1 + 2 10^-13}]][[2]],"
+                   " hp[Plot[bb[1 + 10^-12 UnitStep[# - 0.3001234567] &][x], {x, -1, 1}]][[2]]}",
+                   "{2, 2, 1, 1}", 0);
+    assert_eval_eq("Clear[hp, bb, in]", "Null", 0);
+}
+
 void test_single_curve_styles(void) {
     assert_eval_eq("s = {Thickness[0.03], Red}; "
                    "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
@@ -1325,6 +1390,7 @@ int main(void) {
     TEST(test_plot_pole_range);
     TEST(test_plot_essential_singularity_range);
     TEST(test_plot_range_sweep_representatives);
+    TEST(test_plot_tiny_tail_keeps_peak);
     TEST(test_plot_intermediate_overflow);
     TEST(test_plot_complex_intermediate);
     TEST(test_single_curve_styles);

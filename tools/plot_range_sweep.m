@@ -8,8 +8,11 @@
    "must not exceed" interval {c, d} (a singular spike blown up).  A range
    outside {c, d} is BLOWN-UP, one not covering {a, b} is OVER-TRIMMED, a
    failed call is OTHER.  The last line counts the verdicts; every case is
-   expected OK.  Regression: tests/test_graphics.c pins the representatives
-   (test_plot_range_sweep_representatives). *)
+   expected OK.  The casep section at the end checks, for a curve, the
+   highest point of its drawn Lines and the number of Line pieces (issue #357:
+   a smooth peak above a tiny tail).  Regression: tests/test_graphics.c pins the
+   representatives (test_plot_range_sweep_representatives,
+   test_plot_tiny_tail_keeps_peak). *)
 
 yr[g_] := Quiet[Check[PlotRange[g][[2]], $Failed]];
 verdict[y_, {a_, b_}, {c_, d_}] := Which[
@@ -178,5 +181,56 @@ case[Plot[E^x/(E^x + 1) - x/4000, {x, 0, 4000}], {0.01, 0.99}, {-0.1, 1.1}];    
 case[Plot[Re[Sqrt[x]] - x, {x, -2, 2}], {-0.58, 1.99}, {-0.7, 2.1}];                     (* #354 *)
 case[Plot[Re[Log[x]] + x, {x, -2, 2}], {-1.5, 2.5}, {-60, 3}];                           (* #354 *)
 case[Plot[Re[Eigenvalues[{{0, 1}, {-1, x}}][[1]]], {x, -1, 4}], {-0.49, 3.73}, {-0.6, 3.8}];  (* #354 *)
+
+(* ---- a smooth curve whose range is mostly a tiny tail (issue #357): the
+   peak must be drawn, in ONE piece.  The singularity test at floating-point
+   resolution compared a one-ulp difference with the displayed height, which
+   the tail makes tiny, so the slope of a steep continuous stretch read as a
+   jump and the peak was cut away.  casep checks the highest point of the
+   drawn Lines (within {lo, hi}) and the number of Line pieces; a piece count
+   that differs is PIECES.  Poles and jumps keep their breaks: bb[h] hides h
+   from the symbolic Exclusions, so only the sampler's own test can see the
+   singularity. ---- *)
+counts["PIECES"] = 0;
+SetAttributes[casep, HoldFirst];
+casep[plot_, {lo_, hi_}, n_] := Module[{g = Quiet[plot], ls, top, v},
+    ls = Cases[g, Line[l_] :> l, Infinity];
+    top = If[ls === {}, $Failed, Max[Flatten[ls, 1][[All, 2]]]];
+    v = Which[!NumericQ[top], "OTHER", top < lo, "OVER-TRIMMED", top > hi, "BLOWN-UP",
+              Length[ls] =!= n, "PIECES", True, "OK"];
+    counts[v] = counts[v] + 1;
+    Print[StringPadRight[v, 13], " ", StringPadRight[ToString[Unevaluated[plot], InputForm], 52], " ",
+          ToString[{If[NumericQ[top], N[top, 4], top], Length[ls]}, InputForm]]];
+bb[h_][x_?NumericQ] := h[x];
+casep[Plot[E^(-x^2), {x, -20, 20}], {0.999, 1}, 1];                                 (* #357 *)
+casep[Plot[E^(-x), {x, 1, 100}, PlotRange -> All], {0.3678, 0.3679}, 1];           (* #357 *)
+casep[Plot[x^3 E^(-x), {x, 0, 100}], {1.344, 1.345}, 1];                            (* #357 *)
+casep[Plot[E^(-(x - 10.)^2/(2 0.5^2))/(Sqrt[2 Pi] 0.5), {x, -0.4, 16.4}], {0.7978, 0.7979}, 1];  (* #357 *)
+casep[Plot[E^(-x), {x, 1, 70}], {0.3678, 0.3679}, 1];
+casep[Plot[E^(-x), {x, 1, 80}], {0.3678, 0.3679}, 1];
+casep[Plot[E^(-x^2), {x, -12, 12}], {0.999, 1}, 1];
+casep[Plot[E^(-x^2), {x, -14, 14}], {0.999, 1}, 1];
+casep[Plot[E^(-x^2), {x, -20, 20}, Exclusions -> None], {0.999, 1}, 1];
+casep[Plot[bb[E^(-#^2) &][x], {x, -20, 20}], {0.999, 1}, 1];
+casep[Plot[E^(-x^2) Sin[50 x], {x, -20, 20}], {0.96, 0.97}, 1];   (* extrema scatter by ~45 ulps *)
+casep[Plot[Exp[x], {x, 0, 700}], {1.01*^304, 1.02*^304}, 1];
+casep[Plot[x^20 E^(-x), {x, 0, 200}], {2.16*^17, 2.17*^17}, 1];
+casep[Plot[AiryAi[x], {x, -10, 60}], {0.535, 0.536}, 1];
+(* breaks kept: poles and jumps, symbolic and hidden, with and without a tail *)
+casep[Plot[Tan[x], {x, -5, 5}], {6, Infinity}, 5];
+casep[Plot[bb[Tan][x], {x, -5, 5}], {6, Infinity}, 5];
+casep[Plot[1/x, {x, -1, 1}], {10, Infinity}, 2];
+casep[Plot[bb[1/(# - 0.3001234567) &][x], {x, -1, 1}], {10, Infinity}, 2];
+casep[Plot[bb[1/(# - 0.3001234567)^2 &][x], {x, -1, 1}], {20, Infinity}, 2];
+casep[Plot[Floor[x], {x, -3, 3}], {2, 2}, 6];
+casep[Plot[Sign[x], {x, -1, 1}], {1, 1}, 2];
+casep[Plot[UnitStep[x], {x, -1, 1}], {1, 1}, 2];
+casep[Plot[bb[Gamma][x], {x, -4, 4}], {16, Infinity}, 5];
+casep[Plot[bb[Gamma[#]^2 &][x], {x, -3, 3}], {16, Infinity}, 4];
+casep[Plot[bb[PolyGamma[0, #] &][x], {x, -3, 3}], {8, Infinity}, 4];
+casep[Plot[bb[PolyGamma[1, #] &][x], {x, -3, 3}], {62, Infinity}, 4];
+casep[Plot[1/(x - 1) + E^(-x^2), {x, -20, 20}], {1, Infinity}, 2];
+casep[Plot[bb[1/(# - 1.0001234567) + E^(-#^2) &][x], {x, -20, 20}], {1, Infinity}, 2];
+casep[Plot[bb[E^(-#^2) + 10^-40/(# - 15.0001234567) &][x], {x, -20, 20}], {0.999, 1}, 2];
 
 Print["SUMMARY ", Normal[counts]];

@@ -83,6 +83,55 @@ static double clamp_band(double y, double lo, double hi) {
     return y;
 }
 
+/* Resolution of the singularity test (cell_singular).
+ *
+ * At floating-point resolution the difference between two neighbouring
+ * samples of a CONTINUOUS f is not zero: it is the slope times the spacing,
+ * plus the error of each evaluation.  Neither has anything to do with the
+ * displayed height, which is tiny when most samples lie in a tail
+ * (E^(-x^2) on {-20, 20}: 4*10^-45), so the floor a one-ulp difference must
+ * clear to be a discontinuity is set by the cell itself:
+ *
+ *     SING_REL * |f|  +  SING_SLOPE_MARGIN * L * h
+ *
+ *   - slope: h is the cell's width and L a slope bound read off the descent
+ *     at the last cell still SING_SLOPE_ULPS spacings wide.  There a
+ *     continuous f is locally linear, so L * h is its difference at
+ *     resolution (E^(-x^2) at x = 8: 3*10^-14 of the value between
+ *     neighbouring doubles).  Across a jump of height J the same estimate is
+ *     J / SING_SLOPE_ULPS per spacing, so the margin of 16 leaves J / 256 and
+ *     the jump stands out.  It is what keeps a steep stretch close to, but
+ *     not across, a pole joined: 10^-10 from it, one ulp changes 1/x by
+ *     ~10^-6 of its value, far above the relative term below.
+ *   - evaluation error: |f| is the values' largest magnitude.  The error of
+ *     evaluating f is eps times a condition number the sampler cannot see:
+ *     at an extremum of E^(-x^2) Sin[50 x] near x = -8 the slope is zero,
+ *     yet the rounding of x^2 and 50 x scatters neighbouring values by ~45
+ *     ulps.  SING_REL = 10^-9 allows condition numbers up to ~4*10^6.  A
+ *     pole at resolution differs from its neighbours by a factor of order
+ *     1, a jump by J / |f|; a jump below 10^-9 of the values either side of
+ *     it is not seen by this test (it is by the symbolic Exclusions when the
+ *     body names a step function), and on a display that shows those values
+ *     it is far below a pixel.  A step of 10^-12 on a background of 0 is
+ *     seen (taller than the displayed band), on a background of 1 it is not. */
+#define SING_SLOPE_ULPS   4096.0
+#define SING_SLOPE_MARGIN 16.0
+#define SING_REL          1e-9
+
+/* The largest spacing of the doubles in [a, b]: at the end of larger
+ * magnitude (a cell straddling 0 has its coarsest spacing at one end). */
+static double cell_ulp(double a, double b) {
+    double m = fmax(fabs(a), fabs(b));
+    return nextafter(m, INFINITY) - m;
+}
+
+/* Is the difference d between two samples h apart, values up to ymag in
+ * magnitude, what a continuous f with slope bound `slope` could show in
+ * floating point? */
+static bool within_rounding(double d, double ymag, double h, double slope) {
+    return d <= SING_REL * ymag + SING_SLOPE_MARGIN * slope * h;
+}
+
 /* Is there a singularity or a jump inside the cell [a, b] (both ends finite)?
  * Asked of a leaf cell the recursion could not flatten, whose two samples
  * differ by more than the displayed height `ythresh`.
@@ -113,20 +162,30 @@ static double clamp_band(double y, double lo, double hi) {
  *     a small difference between its two ends, so the jump rule alone would
  *     lose it; the peak rule does not.
  *
- * At resolution, a difference above `ythresh` between neighbouring samples
- * (or a sample that is not a finite real) is a discontinuity; a finite peak
- * (1/(x^2 + 10^-12)) has neighbours that agree.  The descent is bounded by
- * `*budget` evaluations; running out answers "continuous" (no break), the
- * old behaviour.  Cost: about a hundred evaluations per pole, nothing for a
- * cell whose ends differ by less than the displayed height. */
+ * At resolution, a difference between neighbouring samples that is above
+ * `ythresh` AND not explained by the slope and evaluation error
+ * (within_rounding, see SING_REL), or a sample that is not a finite real, is a
+ * discontinuity; a finite peak (1/(x^2 + 10^-12)) has neighbours that agree,
+ * and a steep continuous stretch differs by its slope times the spacing.
+ * (Against `ythresh` alone, every steep one-ulp cell of E^(-x^2) on
+ * {-20, 20} was a "jump", and the peak was cut away: issue #357.)  The
+ * descent is bounded by `*budget` evaluations; running out answers
+ * "continuous" (no break), the old behaviour.  Cost: about a hundred
+ * evaluations per pole, nothing for a cell whose ends differ by less than
+ * the displayed height. */
 static bool cell_singular(PlotSampleFn fn, void* ctx, double ax, double ay,
                           double bx, double by, double ythresh, int* budget) {
     double mx, my;
+    /* slope bound: the chord of the last cell at least SING_SLOPE_ULPS wide */
+    double slope = fabs(by - ay) / (bx - ax);
     /* jump descent */
     for (;;) {
-        if (!(fabs(by - ay) > ythresh)) return false;
+        double d = fabs(by - ay);
+        if (!(d > ythresh)) return false;
+        if (bx - ax >= SING_SLOPE_ULPS * cell_ulp(ax, bx)) slope = d / (bx - ax);
         mx = 0.5 * (ax + bx);
-        if (!(mx > ax && mx < bx)) return true;      /* one ulp wide: a jump */
+        if (!(mx > ax && mx < bx))                   /* one ulp wide */
+            return !within_rounding(d, fmax(fabs(ay), fabs(by)), bx - ax, slope);
         if (--(*budget) < 0) return false;
         if (!sample_one(fn, ctx, mx, &my)) return true;
         bool between = (my - ay) * (by - my) >= 0.0;
@@ -137,9 +196,13 @@ static bool cell_singular(PlotSampleFn fn, void* ctx, double ax, double ay,
     /* peak descent: a < m < b, f(m) beyond both f(a) and f(b) in direction s */
     double s = (my > ay) ? 1.0 : -1.0;
     for (;;) {
+        double d = fmax(fabs(my - ay), fabs(my - by));
+        if (bx - ax >= SING_SLOPE_ULPS * cell_ulp(ax, bx)) slope = d / (0.5 * (bx - ax));
         double qx1 = 0.5 * (ax + mx), qx3 = 0.5 * (mx + bx), qy1, qy3;
-        if (!(qx1 > ax && qx1 < mx && qx3 > mx && qx3 < bx))
-            return fabs(my - ay) > ythresh || fabs(my - by) > ythresh;
+        if (!(qx1 > ax && qx1 < mx && qx3 > mx && qx3 < bx)) {
+            double ymag = fmax(fabs(my), fmax(fabs(ay), fabs(by)));
+            return d > ythresh && !within_rounding(d, ymag, fmax(mx - ax, bx - mx), slope);
+        }
         if ((*budget -= 2) < 0) return false;
         if (!sample_one(fn, ctx, qx1, &qy1) || !sample_one(fn, ctx, qx3, &qy3)) return true;
         double xs[5] = { ax, qx1, mx, qx3, bx }, ys[5] = { ay, qy1, my, qy3, by };

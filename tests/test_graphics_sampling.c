@@ -2,6 +2,7 @@
  * involved, so these run headless on any build (USE_GRAPHICS on or off). */
 #include "sampling.h"
 #include "test_utils.h"
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -50,6 +51,32 @@ static bool peak_fn(double x, void* ctx, double* y) {
 }
 /* steep and continuous up to the closed end: no break */
 static bool exp_fn(double x, void* ctx, double* y) { (void)ctx; *y = exp(x); return true; }
+
+/* Issue #357: smooth curves whose range is mostly a tiny tail.  The robust
+ * displayed height is then about the size of the tail (4*10^-45 for
+ * E^(-x^2) on {-20, 20}), far below the difference two neighbouring doubles
+ * near the peak show from the slope alone; no break may open. */
+static bool gauss_fn(double x, void* ctx, double* y) { (void)ctx; *y = exp(-x * x); return true; }
+static bool decay_fn(double x, void* ctx, double* y) { (void)ctx; *y = exp(-x); return true; }
+static bool cube_decay_fn(double x, void* ctx, double* y) { (void)ctx; *y = x * x * x * exp(-x); return true; }
+static bool wave_fn(double x, void* ctx, double* y) { (void)ctx; *y = exp(-x * x) * sin(50 * x); return true; }
+static bool normal_fn(double x, void* ctx, double* y) {
+    (void)ctx; double d = x - 10.0; *y = exp(-d * d / (2 * 0.25)) / (sqrt(2 * M_PI) * 0.5); return true;
+}
+/* ... and a pole alongside the tail: the pole keeps its break */
+static double g_tail_pole = 15.0001234567;
+static bool tail_pole_fn(double x, void* ctx, double* y) {
+    (void)ctx; double d = x - g_tail_pole; if (d == 0) return false;
+    *y = exp(-x * x) + 1e-40 / d; return true;
+}
+static double g_near_pole = 1.0001234567;
+static bool near_pole_fn(double x, void* ctx, double* y) {
+    (void)ctx; double d = x - g_near_pole; if (d == 0) return false;
+    *y = exp(-x * x) + 1.0 / d; return true;
+}
+/* a step of height g_step on a background of g_base */
+static double g_step = 1e-12, g_base = 1.0;
+static bool step_fn(double x, void* ctx, double* y) { (void)ctx; *y = g_base + (x > g_pole ? g_step : 0.0); return true; }
 
 static size_t count_breaks_near(const PlotPoint* pts, size_t n, double x0, double w) {
     size_t c = 0;
@@ -203,6 +230,73 @@ void test_sampling_breaks_at_unhit_poles(void) {
     plot_points_free(pts);
 }
 
+/* Issue #357: a steep one-ulp cell of a continuous curve is not a jump when
+ * the displayed height is tiny; the peak stays in one piece. */
+void test_sampling_tiny_tail_no_false_breaks(void) {
+    struct { PlotSampleFn fn; double lo, hi; const char* name; } c[] = {
+        { gauss_fn, -20.0, 20.0, "E^(-x^2) on {-20, 20}" },
+        { gauss_fn, -14.0, 14.0, "E^(-x^2) on {-14, 14}" },
+        { decay_fn, 1.0, 100.0, "E^(-x) on {1, 100}" },
+        { decay_fn, 1.0, 80.0, "E^(-x) on {1, 80}" },
+        { cube_decay_fn, 0.0, 100.0, "x^3 E^(-x) on {0, 100}" },
+        { normal_fn, -0.4, 16.4, "normal density on {-0.4, 16.4}" },
+        /* extrema at zero slope whose values scatter by ~45 ulps (the
+         * rounding of x^2 and 50 x): evaluation error, not a jump */
+        { wave_fn, -20.0, 20.0, "E^(-x^2) Sin[50 x] on {-20, 20}" },
+    };
+    for (size_t k = 0; k < sizeof c / sizeof c[0]; k++) {
+        size_t n;
+        PlotPoint* pts = plot_sample_adaptive(c[k].fn, NULL, c[k].lo, c[k].hi, 50, 6, -1, 0.0, 0.0, &n);
+        ASSERT(pts != NULL);
+        size_t nb = count_breaks_near(pts, n, 0.5 * (c[k].lo + c[k].hi), c[k].hi - c[k].lo);
+        ASSERT_MSG(nb == 0, "%s: %zu spurious breaks", c[k].name, nb);
+        plot_points_free(pts);
+    }
+    /* a pole next to the tail, odd: exactly its own break(s), none elsewhere.
+     * A leaf cell of {-20, 20} at 50 points and 6 levels is 0.0128 wide, and
+     * the break is on the sample after the pole. */
+    size_t n;
+    PlotPoint* pts = plot_sample_adaptive(tail_pole_fn, NULL, -20.0, 20.0, 50, 6, -1, 0.0, 0.0, &n);
+    ASSERT(pts != NULL);
+    ASSERT_MSG(count_breaks_near(pts, n, g_tail_pole, 0.03) >= 1, "tail + pole: no break at the pole");
+    ASSERT_MSG(count_breaks_near(pts, n, 0.0, 21.0) == count_breaks_near(pts, n, g_tail_pole, 0.03),
+               "tail + pole: a break away from the pole");
+    plot_points_free(pts);
+    pts = plot_sample_adaptive(near_pole_fn, NULL, -20.0, 20.0, 50, 6, -1, 0.0, 0.0, &n);
+    ASSERT(pts != NULL);
+    ASSERT_MSG(count_breaks_near(pts, n, g_near_pole, 0.03) >= 1, "peak + pole: no break at the pole");
+    ASSERT_MSG(count_breaks_near(pts, n, 0.0, 21.0) == count_breaks_near(pts, n, g_near_pole, 0.03),
+               "peak + pole: a break away from the pole");
+    plot_points_free(pts);
+}
+
+/* The resolution of the jump test is set by the values, not the displayed
+ * height: a step taller than the displayed band is a jump when it is more
+ * than 10^-9 of the values beside it (SING_REL in sampling.c): 10^-12 on a
+ * background of 0, 10^-6 on a background of 1.  A step of 10^-12 on a
+ * background of 1 is below that, within what evaluation error can scatter,
+ * and stays joined.  (Without a band such a step IS the displayed height, and
+ * the numeric test breaks only at differences taller than that: steps of
+ * Floor, UnitStep, ... are the symbolic Exclusions' job.) */
+static size_t step_breaks(double base, double step, double lo, double hi) {
+    size_t n;
+    g_base = base; g_step = step;
+    PlotPoint* pts = plot_sample_adaptive(step_fn, NULL, -1.0, 1.0, 50, 6, -1, lo, hi, &n);
+    ASSERT(pts != NULL);
+    size_t all = count_breaks_near(pts, n, 0.0, 2.0), at = count_breaks_near(pts, n, g_pole, 1e-3);
+    ASSERT_MSG(all == at, "step %g on %g: a break away from the step", step, base);
+    plot_points_free(pts);
+    g_base = 1.0; g_step = 1e-12;
+    return at;
+}
+
+void test_sampling_step_resolution(void) {
+    ASSERT_MSG(step_breaks(0.0, 1e-12, -1e-13, 1e-13) == 1, "10^-12 step on 0: no break");
+    ASSERT_MSG(step_breaks(1.0, 1e-6, 1.0 - 1e-7, 1.0 + 2e-7) == 1, "10^-6 step on 1: no break");
+    ASSERT_MSG(step_breaks(1.0, 1e-12, 1.0 - 1e-13, 1.0 + 2e-13) == 0, "10^-12 step on 1: a break");
+    ASSERT_MSG(step_breaks(1.0, 2 * DBL_EPSILON, 1.0, 1.0 + DBL_EPSILON) == 0, "2-ulp step on 1: a break");
+}
+
 void test_yrange_clips_asymptote_spikes(void) {
     /* Tan-like: a dense bulk in [-1, 1] plus a few enormous spikes (the
      * sampler's climb toward an asymptote). The band must ignore the spikes. */
@@ -259,6 +353,8 @@ int main(void) {
     TEST(test_sampling_chord_densifies_steep_region);
     TEST(test_sampling_chord_density_tracks_steepness);
     TEST(test_sampling_breaks_at_unhit_poles);
+    TEST(test_sampling_tiny_tail_no_false_breaks);
+    TEST(test_sampling_step_resolution);
     TEST(test_yrange_clips_asymptote_spikes);
     TEST(test_yrange_keeps_legitimate_extrema);
     TEST(test_yrange_few_points_uses_full_extent);

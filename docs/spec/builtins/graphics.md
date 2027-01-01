@@ -814,7 +814,25 @@ lands exactly on it: a leaf cell whose two values differ by more than the
 displayed height is bisected down to floating-point resolution (following the
 larger difference, or bracketing the extreme when the midpoint is more extreme
 than both ends, as at an even-order pole), and a difference that survives to a
-cell one ulp wide is a discontinuity. So a sample within an ulp of a pole
+cell one ulp wide is a discontinuity -- provided the slope and the error of
+evaluating f cannot explain it. Two neighbouring doubles on a steep continuous
+curve differ by the slope times the spacing (and by the error of each value),
+which has nothing to do with the displayed height; that height is tiny when most
+of the range is a tail, so against it alone every steep cell near the peak of
+`E^(-x^2)` on `{-20, 20}` read as a jump and the peak was cut away (issue #357).
+The one-ulp difference must exceed `10^-9 |f| + 16 L h`, with `|f|` the values'
+magnitude, `h` the cell width and `L` the slope of the last cell of the descent
+still 4096 spacings wide -- the local derivative of a continuous curve, but only
+`1/4096` of a jump per spacing. The relative term covers the evaluation's own
+error, eps times a condition number the sampler cannot see (at an extremum of
+`E^(-x^2) Sin[50 x]` near `x = -8` the slope is zero, yet the rounding of `x^2`
+and `50 x` scatters neighbouring values by ~45 ulps). So a pole (a factor of
+order 1 between neighbours) always breaks, and a step taller than the displayed
+band breaks when it is more than `10^-9` of the values beside it: `10^-12` on a
+background of `0` or `10^-6` on a background of `1` does, `10^-12` on a
+background of `1` is within evaluation error and does not. A step no taller
+than the displayed height is left to the symbolic `Exclusions`
+(`Floor`, `UnitStep`, `Sign`, ...). So a sample within an ulp of a pole
 (`Gamma` at `-0.9999999999999999` is `-9.0*10^15`; `Tan` at a range end of
 `-Pi/2` is `-1.6*10^16`) and a pole no sample hits (`PolyGamma[0, x]`,
 `Beta[x, 2]`, `Gamma[x]^2`) are trimmed like any other: `Plot[Gamma[x], {x, -4,
