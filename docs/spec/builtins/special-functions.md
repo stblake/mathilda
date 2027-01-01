@@ -4892,11 +4892,35 @@ and parameter `q`, the even solution of `y'' + (a - 2 q Cos[2 z]) y = 0`;
     `Im z = y0 ≤ 3`, instead of a Fourier sum of ~`sqrt q e^|Im z|` terms:
     `MathieuCPrime[1.5, 2.0, 0.7 + 30 I]` (beyond `$MaxNumber`: `Overflow[]`) and
     `MathieuC[1.5, 2.0, 20. I]` answer in milliseconds; `|Im z| > 2048` declines.
+  - Far from the axis at machine precision (2027-01): where the Fourier sum
+    cancels (its terms peak near `|k| ~ Sqrt[q] E^Abs[Im z]/2`, ~`1e64` at
+    `3 + 5 I` for a value ~`1e8`), the machine path no longer hands the call to
+    the ball kernel. It takes the value and slope where the sum is clean
+    (`Sqrt[q] E^y0 ~ 6`) and integrates the equation up the vertical segment
+    (Taylor steps `h w <= 1.5`); beyond the height where
+    `|2 Sqrt[q] Cos[z]| >= mu_max^2/8 + 20` it switches to the Hankel form of
+    the Bessel expansion, connected to the integrated value and slope there.
+    A value past the double range is a machine-precision MPFR number, as
+    `Exp[1000.]`: `MathieuC[3, 1, 10. + 10. I] = -6.96699*^5201 + 1.37387*^5200 I`.
+    Per call at `a = 3`, `q = 1`: `3 + 5 I` 5.5 -> 0.08 ms, `5 + 7 I` 16 -> 0.08 ms,
+    `10 + 10 I` 15 -> 0.08 ms; `ComplexPlot3D[MathieuC[3, 1, z]]` 22 -> 5.6 s.
+    Accuracy is within the condition number `|z| w` of each point (~10-200 ulp at
+    `|Im z| <= 5`, a few thousand at `5 + 7 I`). The packed / NDArray map and
+    `Compile[]` use the same helper (in range; an out-of-range element takes
+    the scalar path).
+  - Machine accuracy: the exponent carries a double-double correction and the
+    phase `nu z` is formed in double-double, so `nu`'s last bits no longer reach
+    the result at large `z`: over the review grids the error is ~1 ulp median,
+    at most ~9 ulp of the function's envelope (was 125; 38000 ulp next to a
+    zero at `z ~ 19`).
 - **Algorithm.** One plan per `(a, q)`, then a short sum per `z`:
-  - `nu`: Hill's determinant, rewritten without the poles at `a = (2k)^2` (the
-    sinc factor divided out analytically) and with its polynomially convergent
-    tail in closed form, refined by Newton on the continued-fraction consistency
-    function (every root is an equivalent exponent). Hill's determinant is a
+  - `nu`: `Cos[Pi nu]` from the half-period Taylor integration of
+    `MathieuCharacteristicExponent` (products of solutions, no cancellation),
+    refined by Newton on the continued-fraction consistency function (every
+    root is an equivalent exponent) over a core window (ratio product 1e-40),
+    then one double-double Newton step. Hill's determinant and the RK4
+    monodromy below remain as fallbacks. Hill's determinant (rewritten without
+    the poles at `a = (2k)^2`, its tail in closed form) is a
     difference of terms ~`E^(2 Sqrt[q])`; when its own rounding estimate
     exceeds 1e-11 (`q` of a few hundred), `Cos[Pi nu]` comes from the
     monodromy instead, `2 y1(Pi/2) y2'(Pi/2) - 1` by RK4, a product of growing
@@ -4932,8 +4956,8 @@ and parameter `q`, the even solution of `y'' + (a - 2 q Cos[2 z]) y = 0`;
     4 digits, `q` above ~150 at small `a`) takes the ball kernel at machine
     precision: about 1 ms per point instead of 1 µs, for 16 correct digits
     where the machine plan had 6 to 12.
-  - Per point: about 80 ns real and 200 ns complex; a new `(a, q)` plan costs
-    about 28 µs.
+  - Per point: about 40 ns real and 200 ns complex; a new `(a, q)` plan costs
+    about 30 µs (`Table[MathieuC[a, 1., 0.5], {a, ...}]` 93 -> 32-38 µs a call).
 - **Surfaces.** The machine helper `sf_machine_mathieu` is shared bit-for-bit by
   the scalar path, the packed / NDArray map (an n-ary kernel, parallel; a
   complex-valued result widens the buffer), and `Compile[]` at scalar and array
@@ -4959,9 +4983,25 @@ and parameter `q`, the even solution of `y'' + (a - 2 q Cos[2 z]) y = 0`;
   reference returns a nonzero value there that does not satisfy the Mathieu
   equation.
 
-Not yet provided: `MathieuCharacteristicExponent` as a builtin (the exponent is
-computed internally), and asymptotic Series at Infinity. The characteristic
-values are `MathieuCharacteristicA` / `MathieuCharacteristicB` (below).
+- **Conventions against the reference (2027-01 review, wolframscript 14).** In a
+  stability band with real `a`, `q`, and at every characteristic value,
+  Mathilda's values coincide with the reference. In an instability band and
+  for complex `nu` the reference normalizes by `Sum[Abs[c_k]^2] = 1` with a
+  phase rule that is not analytic and not continuous at `q = 0`:
+  `MathieuC[1, q, 0]` tends to `E^(I Pi/4)` as `q -> 0+` while
+  `MathieuC[1, 0, 0] = 1`; `MathieuC[4, q, 0]` tends to a value of modulus
+  `1/Sqrt[3]`; and `MathieuC[1, 10^-6, z]` is not a solution of the equation
+  (`MathieuC[1, 10^-6, 1]/MathieuC[1, 10^-6, 0] = 3.7*^7` for `Cos[1]`).
+  Mathilda keeps the analytic normalization `Sum[c_k^2] = 1` there
+  (continuous in `a`, `q`, equal to the reference's up to a `z`-independent
+  factor). At `a = a_n` the reference's `MathieuS` (and `MathieuC` at `b_n`,
+  machine `a`) is not a multiple of the odd solution: at `a = a_1(1)`,
+  `MathieuS[a, 1, z]/y_o(z)` is 1.5907 at `z = 0.7` and -2.6850 at `z = 2`
+  (mpmath integration); Mathilda returns the limit `0`.
+
+Not yet provided: asymptotic Series at Infinity. The characteristic
+values are `MathieuCharacteristicA` / `MathieuCharacteristicB` (below) and the
+exponent is `MathieuCharacteristicExponent`.
 
 Attributes: `Listable`, `NHoldFirst`, `NumericFunction`, `Protected`.
 
@@ -5002,8 +5042,11 @@ Out[4]= True
   the eigenvalue of fixed rank (the rank of `r^2` on the diagonal at `q = 0`):
   for real `q` the eigenvalues of an unreduced symmetric tridiagonal matrix are
   simple, so the rank never changes.
-- Machine: Sturm-sequence bisection in doubles (`sf_mathieu_char_r`), the one
-  helper behind the scalar path, the packed / `NDArray` map
+- Machine: Sturm-sequence bisection in doubles until the bracket isolates the
+  eigenvalue, then Newton on `det(T - x)` through the `LDL^T` pivots, kept in
+  the bracket (`sf_mathieu_char_r`; 2 µs an element, was 6.3; scipy's
+  `mathieu_a` 0.72), the one helper behind the scalar path, the packed /
+  `NDArray` map
   (`MathieuCharacteristicA[2, v]` over a buffer of `q`) and `Compile[]`
   (`CompileDiagnostics[{{x, _Real}}, MathieuCharacteristicA[2, x]]` compiles), so
   the surfaces agree bit for bit.
@@ -5012,7 +5055,13 @@ Out[4]= True
   precision doubling, then certified by two Sturm counts at `x -+ 2^-(bits+2)`;
   bisection when the certificate fails.
 - Complex `q` or `r`: unevaluated (the eigenvalue curves meet at branch points
-  off the real axis, so the rank argument does not apply).
+  off the real axis, so the rank argument does not apply). The reference does
+  evaluate them, with a labelling that is neither radial nor arc continuation
+  from the real axis: at `q = 10 I + 1/100` its even-class values are
+  `4.1963 - 15.5130 I`, `16.6042`, `34.5296` -- the eigenvalue
+  `4.2319 + 15.5084 I` of the same matrix carries no label at all, while at
+  `q = 2 I +- 1/100` (below the next branch points) both continuations agree
+  with it. A documented difference until that labelling can be stated.
 
 Attributes: `Listable`, `NHoldFirst`, `NumericFunction`, `Protected`.
 
@@ -5069,7 +5118,13 @@ Out[5]= 1.41003 + 0.434455 I
   `Re q < 0` the reference sometimes returns the conjugate of the correct
   exponent: at `(-3 + I, -1)` it gives `0.2995 - 1.7230 I`, whose `Cos[Pi nu]`
   is the conjugate of `y1(Pi)`. `Cos[Pi nu]` is even in `q`, so Mathilda
-  returns the value for `(-3 + I, 1)`, `0.2995 + 1.7230 I`.
+  returns the value for `(-3 + I, 1)`, `0.2995 + 1.7230 I` (likewise
+  `(I, -0.5)`: reference `0.7509 - 0.7101 I`, not an exponent). Its complex
+  representative is also discontinuous in `q` with no branch point between:
+  for `a = I` it follows `Sqrt[a]` (`0.7912 + 0.7181 I` at `q = 0.7`), jumps
+  to `1.1330 - 0.7483 I` at `q = 1` and back to `1.0680 + 0.9699 I` at `q = 2`;
+  Mathilda keeps the nearest-`Sqrt[a]` representative (`0.8670 + 0.7483 I` at
+  `q = 1`, an equivalent exponent).
 - **Method.** A high-order Taylor integration of the equation over a half period
   (step `h sqrt(|a| + 2|q|) <= 1.5`). It yields `P1 = y1 y2'` and
   `P2 = -y1' y2` at `π/2`, which equal `cos^2(π nu/2)` and `sin^2(π nu/2)`.
@@ -5083,8 +5138,13 @@ Out[5]= 1.41003 + 0.434455 I
     (`CompileDiagnostics[{{v, _Real, 1}}, MathieuCharacteristicExponent[v, 3.]]`
     compiles), so all of them agree bit for bit. A real array gives a complex
     result when any element lies in an instability band.
-  - **Arbitrary precision.** The same integration in arb, at two working
-    precisions. Their difference is the radius the precision ladder reads.
+  - **Arbitrary precision.** The machine plan's exponent refined by the
+    precision-doubling Newton of the Mathieu-function kernel
+    (`mathieu_nu_acb`), mapped to the convention by the machine exponent:
+    0.12 ms at 30 digits, 0.38 ms at 100, 0.54 ms at 300 (was 11 ms, 59 ms,
+    0.66 s; the reference 1.0 / 1.5 ms). At a characteristic value or a band
+    edge it falls back to the same integration in arb, at two working
+    precisions, whose difference is the radius the precision ladder reads.
     `WorkingPrecision -> 30` compiles through the generic special-function
     opcode.
   - **Range.** The machine and arb kernels decline beyond
