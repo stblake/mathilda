@@ -1725,7 +1725,73 @@ its window is the same.
 reference cases: 0 leaks (the plotters' own argument array, which `builtin_complexplot`
 and `builtin_complexplot3d` leaked on every call, is now freed).
 
-### 19.7 Open issues
+### 19.7 ComplexPlot3D: the vertical range, the box and the legend
+
+The rectangle above is the horizontal window. The vertical range of the surface
+`|f|` was a 95th-percentile clamp of the sampled heights: every height above the
+percentile was set to it, so any function whose top 5% is genuine growth was cut
+and flattened into plateaus that looked like data (`MathieuC[3, 1, z]` on
+`±2 ± 2 I`: range `{0, 95.65}` where `|f|` reaches 418 at the corners, with flat
+tops over all four corners; `Sin[z]`, `Exp[z]`, `z^2` likewise capped). It is now
+Plot3D's automatic range (§10.3, `grid_band_trim`), through the same routine:
+`plot3d_height_band` (`plot3d.c`, declared in `plot3d.h`) reads a plain height
+grid and calls back for its off-grid probes, and Plot3D and ComplexPlot3D are its
+two callers.
+
+- **Nothing runs away**: the range is `[min, max]` of the heights, whatever the
+  growth. `MathieuC` `{0.012, 418.06}`, `Exp[z]` `{0.135, 7.389}`, `z^2` `{0, 8}`.
+- **A side runs away** (a spike outside the robust band, a local extreme with a
+  jump wider than the band, confirmed by `grid_runaway`): the band is trimmed to
+  one band width past the robust band, as before, and then extended over the
+  smooth part of the surface (`band_extend_smooth`). Each sample is followed up
+  its steepest 8-neighbour to the extreme it climbs to; that extreme is a spike
+  when it borders an undefined sample (a pole on a grid point, an overflow), is
+  not resolved by the grid (`extreme_resolved`: the rise into it is more than
+  three times the rise before it, which the sample nearest a `1/r` pole always
+  shows, `(e + 2h)/e` with `e <= h/sqrt 2`, and smooth growth never does), or
+  runs away; else it is smooth, and the band reaches the highest sample that
+  climbs to a smooth extreme. So the poles are clipped and the rest is kept:
+  `Gamma[z]` on `±4 ± 4 I` `{4.5e-6, 6.0}` (its rise to `Γ(4) = 6` at `Re z = 4`;
+  the trimmed band alone gave 1.83 and clipped it). This applies to Plot3D too.
+- **Past a trimmed band** the heights are held 5% above it (Plot3D's rim), and the
+  renderer clips at `PlotRange` (`render3d.c`, `clip3_polygon`), so a pole leaves
+  through the top of the box; a cell climbing out of the box is redrawn from
+  `4 x 4` sub-cells of real values. No polygon stands inside the box at a false
+  height.
+- A constant modulus gets a box around its level (`3` -> `{1.5, 4.5}`); an
+  explicit `PlotRange` (`All`, a range) is the user's, with the true heights
+  (audit ComplexPlot3D#1); `PlotRange -> Automatic` is the default.
+
+**The box.** The Graphics3D carried no `BoxRatios`, so the renderer drew true
+proportions: `4 x 4 x 418` is a needle. It now gets `BoxRatios -> {1, 1, 0.4}`,
+Plot3D's default, unless the call gives one (`AspectRatio` shapes the image, not
+the box, and passes through beside it).
+
+**The legend.** `PlotLegends -> Automatic` attached ComplexPlot's
+`$StreamColorBar[-Pi, Pi, "Cyclic"]` and the renderer drew it, but the surface
+was coloured by `thermal_rgb` of the phase, so the bar described a different
+colouring (and the thermal ramp has a seam at `Arg = ±Pi`). The surface is now
+coloured by the `"Cyclic"` ramp of the phase (ComplexPlot's hue without its
+lightness), and the bar is its legend; an explicit `ColorFunction` ramp names
+its own bar, as in ComplexPlot.
+
+| Case | PlotRange z before | after | max polygon z after | true max `|f|` |
+|---|---|---|---|---|
+| `MathieuC[3, 1, z]`, `±2 ± 2 I` | `{0, 95.65}` (plateaus) | `{0.012, 418.06}` | 418.06 | 418.06 |
+| `Sin[z]`, `±2 ± 2 I` | `{0, 3.40}` | `{0, 3.762}` | 3.762 | 3.762 |
+| `Exp[z]`, `±2 ± 2 I` | `{0, 6.05}` | `{0.135, 7.389}` | 7.389 | 7.389 |
+| `1/z`, `±2 ± 2 I` | `{0, 1.97}` (plateau) | `{0.354, 2.59}` | 2.70 (clipped) | pole |
+| `1/(z^2 + 1)`, `±2 ± 2 I` | `{0, 1.45}` | `{0.124, 2.53}` | 2.65 (clipped) | poles |
+| `Gamma[z]`, `±4 ± 4 I` | `{0, 2.74}` | `{4.5e-6, 6.0}` | 6.3 (clipped) | poles |
+| `Zeta[z]`, `{-1 - 2 I, 3 + 2 I}` | `{0, 2.13}` | `{0.083, 6.41}` | 6.72 (clipped) | pole |
+| `Tan[z]`, `±2 ± 2 I` | `{0, 2.79}` | `{0, 3.80}` | 3.99 (clipped) | poles |
+| `z^2`, `±2 ± 2 I` | `{0, 5.80}` | `{0, 8}` | 8 | 8 |
+| `3` | `{0, 3}` | `{1.5, 4.5}` | 3 | 3 |
+| `Exp[1/z]`, `±1 ± I` | `{0, 7.19}` | `{3.7e-44, 10.35}` | 10.87 (clipped) | essential |
+
+Tests: `tests/test_plot_range_complex.c` (`test_complexplot3d_*`).
+
+### 19.8 Open issues
 
 - The lightness is absolute (`L = |f|/(1 + |f|)`), so a window chosen for its
   features is black where `|f|` is tiny everywhere (`z^2 - 10^-6`: the two zeros at

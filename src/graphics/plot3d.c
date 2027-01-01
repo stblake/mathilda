@@ -650,12 +650,20 @@ static bool grid_zrange(const GridPt* grid, long n, double* zlo, double* zhi) {
  *
  * On a side that runs away, the band reaches the farthest value within one
  * band width beyond the robust band, so the surface next to the pole is shown
- * and its spike is not. Returns true when it trimmed. */
+ * and its spike is not -- and then the farthest value of the smooth surface
+ * away from the spikes (band_extend_smooth), so growth elsewhere on the grid
+ * is not cut with them. Returns true when it trimmed.
+ *
+ * The routine (plot3d_height_band, declared in plot3d.h) reads a plain height
+ * grid and calls back for the off-grid probes, so every surface plotter with
+ * an automatic vertical range shares it: Plot3D (grid_band_trim below) and
+ * ComplexPlot3D (the modulus |f| over the z-plane, complexplot.c). */
 typedef struct { double lo, hi; bool clipped, any; } Plot3DBand;
 
 #define PR3_PROBES 8
 
-static bool grid_runaway(Plot3DEvalCtx* ctx, const GridPt* p, double hx, double hy, double target) {
+static bool grid_runaway(Plot3DHeightFn fn, void* ud, double px, double py, double pz,
+                         double hx, double hy, double target) {
     /* Along the axes for a singular curve, and along the diagonals for a
      * singular point between samples (the origin of 1/(x^2 + y^2)). */
     static const int dirs[8][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1},
@@ -664,10 +672,10 @@ static bool grid_runaway(Plot3DEvalCtx* ctx, const GridPt* p, double hx, double 
         double dx = dirs[d][0] * hx, dy = dirs[d][1] * hy;
         /* Coarse scan of the segment to the neighbour, then refine around
          * its largest |f| by shrinking the bracket. */
-        double best_t = 0.0, best = fabs(p->z);
+        double best_t = 0.0, best = fabs(pz);
         for (int k = 1; k <= 9; k++) {
             double t = k / 10.0, z;
-            if (!plot3d_eval_fn(p->x + t * dx, p->y + t * dy, ctx, &z)) {
+            if (!fn(ud, px + t * dx, py + t * dy, &z)) {
                 if (eval_unwind_pending()) return false;
                 continue;
             }
@@ -682,7 +690,7 @@ static bool grid_runaway(Plot3DEvalCtx* ctx, const GridPt* p, double hx, double 
             for (int side = -1; side <= 1; side += 2) {
                 double t = best_t + side * w, z;
                 if (t <= 0.0 || t >= 1.0) continue;
-                if (!plot3d_eval_fn(p->x + t * dx, p->y + t * dy, ctx, &z)) {
+                if (!fn(ud, px + t * dx, py + t * dy, &z)) {
                     if (eval_unwind_pending()) return false;
                     continue;
                 }
@@ -694,65 +702,211 @@ static bool grid_runaway(Plot3DEvalCtx* ctx, const GridPt* p, double hx, double 
     return false;
 }
 
-static bool grid_band_trim(Plot3DEvalCtx* ctx, const GridPt* grid, long n,
-                           double xmin, double xmax, double ymin, double ymax,
-                           double* out_lo, double* out_hi) {
-    double lo = INFINITY, hi = -INFINITY;
-    size_t total = (size_t)n * (size_t)n;
+/* The sample coordinate of index i of n on [lo, hi], exactly as build_grid
+ * places it (the last one snapped onto hi). */
+static double grid_coord(double lo, double hi, long i, long n) {
+    return i == n - 1 ? hi : lo + (hi - lo) * (double)i / (double)(n - 1);
+}
+
+/* The magnitude a probe from sample k must exceed to run away: 100 times its
+ * own and its eight neighbours' (and at least the band width), as above. */
+static double runaway_target(const double* z, const unsigned char* valid, long nx, long ny,
+                             size_t k, double span) {
+    long ci = (long)(k / (size_t)ny), cj = (long)(k % (size_t)ny);
+    double local = fmax(fabs(z[k]), span);
+    for (long di = -1; di <= 1; di++)
+        for (long dj = -1; dj <= 1; dj++) {
+            long ii = ci + di, jj = cj + dj;
+            if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+            size_t kq = (size_t)ii * (size_t)ny + (size_t)jj;
+            if (valid[kq] && fabs(z[kq]) > local) local = fabs(z[kq]);
+        }
+    return 100.0 * local;
+}
+
+typedef struct { double v; size_t k; } BandTerminal;
+
+static int cmp_terminal_desc(const void* pa, const void* pb) {
+    double a = ((const BandTerminal*)pa)->v, b = ((const BandTerminal*)pb)->v;
+    return (a < b) - (a > b);
+}
+
+#define PR3_BASIN_PROBES 32
+
+/* Whether the grid resolves the extreme k (side s) as a smooth one. Along
+ * every line through k, the rise into k (d1, from the next sample) is
+ * compared with the rise before it (d2, from the one after): a smooth
+ * extreme, or smooth growth reaching the edge of the domain, rises no faster
+ * than the grid already saw (d1 ~ d2, or less at a rounded top), while the
+ * sample nearest a pole climbs at least three times as fast (1/r sampled at
+ * e from the pole: d1/d2 = (e + 2h)/e, and e <= h/sqrt(2)). A rise smaller
+ * than a quarter of the band width is noise, not a spike. */
+static bool extreme_resolved(const double* z, const unsigned char* valid, long nx, long ny,
+                             size_t k, int s, double span) {
+    long ci = (long)(k / (size_t)ny), cj = (long)(k % (size_t)ny);
+    for (long di = -1; di <= 1; di++)
+        for (long dj = -1; dj <= 1; dj++) {
+            if (di == 0 && dj == 0) continue;
+            long i1 = ci - di, j1 = cj - dj, i2 = ci - 2 * di, j2 = cj - 2 * dj;
+            if (i2 < 0 || j2 < 0 || i2 >= nx || j2 >= ny) continue;
+            size_t k1 = (size_t)i1 * (size_t)ny + (size_t)j1;
+            size_t k2 = (size_t)i2 * (size_t)ny + (size_t)j2;
+            if (!valid[k1] || !valid[k2]) continue;
+            double d1 = s * (z[k] - z[k1]), d2 = s * (z[k1] - z[k2]);
+            if (d1 > 0.25 * span && d1 > 3.0 * fmax(d2, 0.0)) return false;
+        }
+    return true;
+}
+
+/* A trimmed side keeps the smooth part of the surface beyond the band. Once
+ * one spike runs away, the band alone (robust band + one width) would also cut
+ * every smooth value past it -- Gamma[z]'s rise to 6 at Re z = 4, beside its
+ * poles. So each sample is followed uphill (downhill for the low side, s = -1)
+ * along its steepest 8-neighbour to the extreme it climbs to; an extreme
+ * beyond the band is a spike when it borders an undefined sample (a pole on a
+ * grid point, an overflow), is not resolved by the grid (extreme_resolved: the
+ * sample nearest a pole), runs away (grid_runaway), or is past the probe
+ * budget, and smooth otherwise. The edge reaches the farthest value whose
+ * climb ends at a smooth extreme: the surface is clipped only around its
+ * spikes. Returns the new edge (`edge` unchanged when nothing smooth lies
+ * beyond it). */
+static double band_extend_smooth(const double* z, const unsigned char* valid, long nx, long ny,
+                                 double xmin, double xmax, double ymin, double ymax,
+                                 Plot3DHeightFn fn, void* ud,
+                                 double bound, double span, int s, double edge) {
+    size_t total = (size_t)nx * (size_t)ny;
+    size_t* next = malloc(sizeof(size_t) * total);
+    unsigned char* st = calloc(total, 1);    /* per extreme: 1 smooth, 2 spike */
+    BandTerminal* ext = malloc(sizeof(BandTerminal) * total);
+    if (!next || !st || !ext) { free(next); free(st); free(ext); return edge; }
+    /* The steepest strictly higher (s z) valid 8-neighbour, or k itself. */
+    for (long i = 0; i < nx; i++)
+        for (long j = 0; j < ny; j++) {
+            size_t k = (size_t)i * (size_t)ny + (size_t)j;
+            next[k] = k;
+            if (!valid[k]) continue;
+            double best = s * z[k];
+            for (long di = -1; di <= 1; di++)
+                for (long dj = -1; dj <= 1; dj++) {
+                    long ii = i + di, jj = j + dj;
+                    if ((di == 0 && dj == 0) || ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+                    size_t q = (size_t)ii * (size_t)ny + (size_t)jj;
+                    if (valid[q] && s * z[q] > best) { best = s * z[q]; next[k] = q; }
+                }
+        }
+    /* Resolve each chain to its extreme (strictly increasing, so it ends),
+     * compressing the path behind it. */
     for (size_t k = 0; k < total; k++) {
-        if (!grid[k].valid) continue;
-        if (grid[k].z < lo) lo = grid[k].z;
-        if (grid[k].z > hi) hi = grid[k].z;
+        if (!valid[k]) continue;
+        size_t t = k;
+        while (next[t] != t) t = next[t];
+        for (size_t u = k; next[u] != u; ) { size_t w = next[u]; next[u] = t; u = w; }
+    }
+    /* The extremes beyond both the band and the current edge, most extreme
+     * first: only their basins can move the edge. */
+    size_t ne = 0;
+    for (size_t k = 0; k < total; k++)
+        if (valid[k] && next[k] == k && s * z[k] > s * bound && s * z[k] > s * edge)
+            ext[ne].v = s * z[k], ext[ne++].k = k;
+    qsort(ext, ne, sizeof(BandTerminal), cmp_terminal_desc);
+    int probes = 0;
+    double hx = (xmax - xmin) / (double)(nx - 1), hy = (ymax - ymin) / (double)(ny - 1);
+    for (size_t e = 0; e < ne; e++) {
+        size_t k = ext[e].k;
+        long ci = (long)(k / (size_t)ny), cj = (long)(k % (size_t)ny);
+        bool undefined_nb = false;
+        for (long di = -1; di <= 1 && !undefined_nb; di++)
+            for (long dj = -1; dj <= 1; dj++) {
+                long ii = ci + di, jj = cj + dj;
+                if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+                if (!valid[(size_t)ii * (size_t)ny + (size_t)jj]) { undefined_nb = true; break; }
+            }
+        if (undefined_nb || probes >= PR3_BASIN_PROBES
+            || !extreme_resolved(z, valid, nx, ny, k, s, span)) { st[k] = 2; continue; }
+        probes++;
+        bool run = grid_runaway(fn, ud, grid_coord(xmin, xmax, ci, nx), grid_coord(ymin, ymax, cj, ny),
+                                z[k], hx, hy, runaway_target(z, valid, nx, ny, k, span));
+        if (eval_unwind_pending()) { free(next); free(st); free(ext); return edge; }
+        st[k] = run ? 2 : 1;
+    }
+    for (size_t k = 0; k < total; k++)
+        if (valid[k] && st[next[k]] == 1 && s * z[k] > s * edge) edge = z[k];
+    free(next);
+    free(st);
+    free(ext);
+    return edge;
+}
+
+bool plot3d_height_band(const double* z, const unsigned char* valid, long nx, long ny,
+                        double xmin, double xmax, double ymin, double ymax,
+                        Plot3DHeightFn fn, void* ud, double* out_lo, double* out_hi) {
+    double lo = INFINITY, hi = -INFINITY;
+    size_t total = (size_t)nx * (size_t)ny;
+    size_t nvalid = 0;
+    for (size_t k = 0; k < total; k++) {
+        if (!valid[k]) continue;
+        nvalid++;
+        if (z[k] < lo) lo = z[k];
+        if (z[k] > hi) hi = z[k];
     }
     *out_lo = lo;
     *out_hi = hi;
-    if (!(lo < hi) || n < 4) return false;
+    if (!(lo < hi) || nx < 4 || ny < 4) return false;
+    /* The robust band of the valid samples (grid_zrange's). */
     double a, b;
-    if (!grid_zrange(grid, n, &a, &b)) return false;
+    {
+        double* zs = malloc(sizeof(double) * nvalid);
+        if (!zs) return false;
+        size_t zc = 0;
+        for (size_t k = 0; k < total; k++) if (valid[k]) zs[zc++] = z[k];
+        plot_robust_yrange(zs, zc, &a, &b);
+        free(zs);
+        if (!(a < b)) return false;
+    }
     double span = b - a;
     if (!(span > 0)) return false;
-    double hx = (xmax - xmin) / (double)(n - 1), hy = (ymax - ymin) / (double)(n - 1);
-    /* The candidates of each side, most extreme first; at most PR3_PROBES
-     * of them are probed. */
-    const GridPt* cand_hi[PR3_PROBES];
-    const GridPt* cand_lo[PR3_PROBES];
+    double hx = (xmax - xmin) / (double)(nx - 1), hy = (ymax - ymin) / (double)(ny - 1);
+    /* The candidates of each side (grid indices), most extreme first; at most
+     * PR3_PROBES of them are probed. */
+    size_t cand_hi[PR3_PROBES], cand_lo[PR3_PROBES];
     int nhi_c = 0, nlo_c = 0;
-    for (long i = 0; i < n; i++) {
-        for (long j = 0; j < n; j++) {
-            const GridPt* p = &grid[i * n + j];
-            if (!p->valid || (p->z >= a && p->z <= b)) continue;
-            bool high = p->z > b;
+    for (long i = 0; i < nx; i++) {
+        for (long j = 0; j < ny; j++) {
+            size_t kp = (size_t)i * (size_t)ny + (size_t)j;
+            double pz = z[kp];
+            if (!valid[kp] || (pz >= a && pz <= b)) continue;
+            bool high = pz > b;
             bool cand = false;
             for (int axis = 0; axis < 2 && !cand; axis++) {
                 long i0 = axis ? i : i - 1, j0 = axis ? j - 1 : j;
                 long i1 = axis ? i : i + 1, j1 = axis ? j + 1 : j;
-                if (i0 < 0 || j0 < 0 || i1 >= n || j1 >= n) continue;
-                const GridPt* q = &grid[i0 * n + j0];
-                const GridPt* r = &grid[i1 * n + j1];
-                if (!q->valid && !r->valid) continue;
+                if (i0 < 0 || j0 < 0 || i1 >= nx || j1 >= ny) continue;
+                size_t kq = (size_t)i0 * (size_t)ny + (size_t)j0;
+                size_t kr = (size_t)i1 * (size_t)ny + (size_t)j1;
+                if (!valid[kq] && !valid[kr]) continue;
                 /* An extreme (ties allowed: a pole midway between two
                  * samples gives two equal spikes) with a jump of more than
                  * the band width to at least one side. */
                 bool ok = true, jump = false;
-                const GridPt* nb[2] = { q, r };
+                size_t nb[2] = { kq, kr };
                 for (int k = 0; k < 2 && ok; k++) {
-                    if (!nb[k]->valid) { jump = true; continue; }
-                    double dz = high ? p->z - nb[k]->z : nb[k]->z - p->z;
+                    if (!valid[nb[k]]) { jump = true; continue; }
+                    double dz = high ? pz - z[nb[k]] : z[nb[k]] - pz;
                     if (dz < 0) ok = false;
                     else if (dz > span) jump = true;
                 }
                 cand = ok && jump;
             }
             if (!cand) continue;
-            const GridPt** list = high ? cand_hi : cand_lo;
+            size_t* list = high ? cand_hi : cand_lo;
             int* cnt = high ? &nhi_c : &nlo_c;
             /* Insert by extremeness, keeping the PR3_PROBES most extreme. */
             int at = *cnt;
-            while (at > 0 && (high ? p->z > list[at - 1]->z : p->z < list[at - 1]->z)) at--;
+            while (at > 0 && (high ? pz > z[list[at - 1]] : pz < z[list[at - 1]])) at--;
             if (at >= PR3_PROBES) continue;
             int last = *cnt < PR3_PROBES ? *cnt : PR3_PROBES - 1;
             for (int m = last; m > at; m--) list[m] = list[m - 1];
-            list[at] = p;
+            list[at] = kp;
             if (*cnt < PR3_PROBES) (*cnt)++;
         }
     }
@@ -763,34 +917,60 @@ static bool grid_band_trim(Plot3DEvalCtx* ctx, const GridPt* grid, long n,
      * (Gamma[x + y] at x + y = 20) must not hide a pole. */
     bool trim_lo = false, trim_hi = false;
     for (int side = 0; side < 2; side++) {
-        const GridPt** list = side ? cand_lo : cand_hi;
+        const size_t* list = side ? cand_lo : cand_hi;
         int cnt = side ? nlo_c : nhi_c;
         bool* trim = side ? &trim_lo : &trim_hi;
         for (int m = 0; m < cnt && !*trim; m++) {
-            long k = (long)(list[m] - grid), ci = k / n, cj = k % n;
-            double local = fmax(fabs(list[m]->z), span);
-            for (long di = -1; di <= 1; di++)
-                for (long dj = -1; dj <= 1; dj++) {
-                    long ii = ci + di, jj = cj + dj;
-                    if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
-                    const GridPt* q = &grid[ii * n + jj];
-                    if (q->valid && fabs(q->z) > local) local = fabs(q->z);
-                }
-            *trim = grid_runaway(ctx, list[m], hx, hy, 100.0 * local);
+            long ci = (long)(list[m] / (size_t)ny), cj = (long)(list[m] % (size_t)ny);
+            *trim = grid_runaway(fn, ud, grid_coord(xmin, xmax, ci, nx), grid_coord(ymin, ymax, cj, ny),
+                                 z[list[m]], hx, hy, runaway_target(z, valid, nx, ny, list[m], span));
             if (eval_unwind_pending()) return false;
         }
     }
     if (!trim_lo && !trim_hi) return false;
     double nlo = trim_lo ? a : lo, nhi = trim_hi ? b : hi;
     for (size_t k = 0; k < total; k++) {
-        if (!grid[k].valid) continue;
-        double z = grid[k].z;
-        if (trim_lo && z < nlo && z >= a - span) nlo = z;
-        if (trim_hi && z > nhi && z <= b + span) nhi = z;
+        if (!valid[k]) continue;
+        double v = z[k];
+        if (trim_lo && v < nlo && v >= a - span) nlo = v;
+        if (trim_hi && v > nhi && v <= b + span) nhi = v;
     }
+    /* ... and keeps the smooth surface beyond that, clipping only around
+     * the spikes (band_extend_smooth). */
+    if (trim_hi)
+        nhi = band_extend_smooth(z, valid, nx, ny, xmin, xmax, ymin, ymax, fn, ud, b, span, 1, nhi);
+    if (trim_lo && !eval_unwind_pending())
+        nlo = band_extend_smooth(z, valid, nx, ny, xmin, xmax, ymin, ymax, fn, ud, a, span, -1, nlo);
+    if (eval_unwind_pending()) return false;
     *out_lo = nlo;
     *out_hi = nhi;
     return true;
+}
+
+/* plot3d_height_band's evaluator for Plot3D: f and the RegionFunction. */
+static bool plot3d_height_fn(void* ud, double x, double y, double* z) {
+    return plot3d_eval_fn(x, y, (Plot3DEvalCtx*)ud, z);
+}
+
+/* Plot3D's grid through plot3d_height_band: the n x n grid is x-major
+ * (grid[i * n + j] at x_i, y_j), the layout plot3d_height_band reads. */
+static bool grid_band_trim(Plot3DEvalCtx* ctx, const GridPt* grid, long n,
+                           double xmin, double xmax, double ymin, double ymax,
+                           double* out_lo, double* out_hi) {
+    size_t total = (size_t)n * (size_t)n;
+    double* z = malloc(sizeof(double) * (total ? total : 1));
+    unsigned char* valid = malloc(total ? total : 1);
+    if (!z || !valid) {
+        free(z); free(valid);
+        *out_lo = INFINITY; *out_hi = -INFINITY;
+        return false;
+    }
+    for (size_t k = 0; k < total; k++) { z[k] = grid[k].z; valid[k] = grid[k].valid; }
+    bool r = plot3d_height_band(z, valid, n, n, xmin, xmax, ymin, ymax,
+                                plot3d_height_fn, ctx, out_lo, out_hi);
+    free(z);
+    free(valid);
+    return r;
 }
 
 /* Whether the grid edge a-b crosses a pole: the values change sign with a jump

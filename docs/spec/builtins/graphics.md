@@ -2812,8 +2812,18 @@ Out[6]= {PlotPoints -> 400, ColorFunction -> "Cyclic"}
 `ComplexPlot3D[{f1, f2, ...}, ...]` overlays one surface per function (combined by
 `Show`, whose range union covers them all).
 
-An explicit `PlotRange` (`All` or a range) turns off the 95th-percentile height
-clamp, so the surface reaches the true `|f|`.
+**Vertical range.** The automatic `PlotRange` is `Plot3D`'s (shared routine
+`plot3d_height_band`, `src/graphics/plot3d.c`): the full extent of `|f|` when
+nothing runs away, however steep the growth (`MathieuC[3, 1, z]` on `±2 ± 2 I`
+reaches 418 at the corners, and the range is `{0.012, 418.06}`); at a spike that
+runs away (a pole, an essential singularity) the band is trimmed there and
+keeps the smooth surface elsewhere (`Gamma[z]` on `±4 ± 4 I`: its poles clipped,
+its rise to `Γ(4) = 6` at `Re z = 4` kept). Past a trimmed band the surface is
+held 5% above the box and the renderer clips it at `PlotRange`, so a pole leaves
+through the top of the box; cells climbing out of the box are redrawn from
+4 x 4 sub-cells of real values. A constant `|f|` gets a box around its level. An
+explicit `PlotRange` (`All` or a range) is kept as given and the surface
+reaches the true `|f|`; `PlotRange -> Automatic` is the default.
 
 ```
 ComplexPlot3D[f, {z, zmin, zmax}, opts...]
@@ -2825,7 +2835,10 @@ ComplexPlot3D[f], ComplexPlot3D[f, z], ComplexPlot3D[f, opts...]
 the hull. No unique free variable: `ComplexPlot3D::novar`, unevaluated.
 
 Three-dimensional surface plot of a complex function: **height = `|f(z)|`**,
-**colour = `Arg(f(z))`** via the thermal ramp (same default as `Plot3D`).
+**colour = `Arg(f(z))`** on the cyclic `"Cyclic"` ramp (the hue of `ComplexPlot`
+without its lightness, which the height already shows; so the phase legend
+describes the surface). The display box defaults to `BoxRatios -> {1, 1, 0.4}`,
+as `Plot3D`.
 `z` is bound to `Complex[x, y]` at each grid point; the result is a
 `Graphics3D[...]` object rendered in the orbit-camera window.
 `ComplexPlot3D` is `HoldAll`.
@@ -2835,17 +2848,19 @@ Three-dimensional surface plot of a complex function: **height = `|f(z)|`**,
 | Option | Default | Description |
 |--------|---------|-------------|
 | `PlotPoints` | `200` | Grid resolution per axis |
-| `ColorFunction` | thermal by arg | A named ramp string, or a function of the eight arguments `Re[z], Im[z], Abs[z], Arg[z], Re[f], Im[f], Abs[f], Arg[f]` (same convention as `ComplexPlot`; the surface default stays the thermal arg ramp) |
+| `ColorFunction` | `"Cyclic"` by arg | A named ramp string, or a function of the eight arguments `Re[z], Im[z], Abs[z], Arg[z], Re[f], Im[f], Abs[f], Arg[f]` (same convention as `ComplexPlot`) |
 | `ColorFunctionScaling` | `True` | Scale the eight arguments to `[0,1]` before calling a custom `ColorFunction` |
 | `RegionFunction` | `None` | `f[x,y]` mask |
-| `PlotLegends` | `None` | `Automatic` / `True`: draw a vertical phase color scale bar |
+| `PlotLegends` | `None` | `Automatic` / `True`: the vertical phase colour bar of `ComplexPlot` (`$StreamColorBar[-π, π, ramp]`, the surface's own ramp) |
+| `PlotRange` | `Automatic` | see **Vertical range**; `All` or an explicit range is kept |
+| `BoxRatios` | `{1, 1, 0.4}` | as `Plot3D`; a given `BoxRatios` wins (`AspectRatio` shapes the image and passes through beside it) |
 | `Lighting` | `Automatic` | `None` disables Lambertian shading for accurate phase colours |
 | Standard Graphics3D options | — | pass through to the `Graphics3D[...]` result |
 
 **Examples**
 
 ```mathematica
-(* height = |f(z)|, colour = Arg[f(z)] on the thermal ramp *)
+(* height = |f(z)|, colour = Arg[f(z)] on the "Cyclic" ramp *)
 In[1]:= ComplexPlot3D[z^2, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 30]
 Out[1]= -Graphics3D-
 
@@ -2860,6 +2875,11 @@ Out[3]= Graphics3D
 (* a lower grid default than ComplexPlot: this is an N x N polygon mesh, not a raster *)
 In[4]:= Options[ComplexPlot3D, {PlotPoints, Lighting}]
 Out[4]= {PlotPoints -> 200, Lighting -> Automatic}
+
+(* smooth growth keeps its full height; the box is 1:1:0.4 *)
+In[5]:= g = ComplexPlot3D[MathieuC[3, 1, z], {z, -2 - 2 I, 2 + 2 I}];
+        Options[g, {PlotRange, BoxRatios}]
+Out[5]= {PlotRange -> {{-2.0, 2.0}, {-2.0, 2.0}, {0.0119915, 418.059}}, BoxRatios -> {1.0, 1.0, 0.4}}
 ```
 
 ---

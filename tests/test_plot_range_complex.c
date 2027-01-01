@@ -357,6 +357,125 @@ void test_generality(void) {
     expect_window("2^z", -2 * M_PI / log(2.0), 2 * M_PI / log(2.0), -2 * M_PI / log(2.0), 2 * M_PI / log(2.0), 1e-9);
 }
 
+/* ComplexPlot3D's vertical range, box and legend (the plot of |f| over an
+ * explicit rectangle).  The range is Plot3D's automatic one
+ * (plot3d_height_band): the whole extent of a smooth surface, however steep,
+ * and a band trimmed only at a spike that runs away; past a trimmed band the
+ * surface is held just above the box (the renderer clips it there), never
+ * flattened into a plateau inside it. */
+
+/* g = ComplexPlot3D[f, {z, lo, hi}, opts] is evaluated into the session
+ * symbol cp3g; the readers below query it. */
+static void cp3_plot(const char* f, const char* lo, const char* hi, const char* opts) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "cp3g = ComplexPlot3D[%s, {z, %s, %s}%s%s]; Head[cp3g]",
+             f, lo, hi, opts[0] ? ", " : "", opts);
+    assert_eval_eq(buf, "Graphics3D", 0);
+}
+static double cp3_zmax(void) { return eval_real("N[(PlotRange /. Options[cp3g, PlotRange])[[3, 2]]]"); }
+static double cp3_zmin(void) { return eval_real("N[(PlotRange /. Options[cp3g, PlotRange])[[3, 1]]]"); }
+static double cp3_polymax(void) { return eval_real("N[Max[Cases[cp3g, Polygon[p_] :> p[[All, 3]], Infinity]]]"); }
+/* The largest |f| on a 41 x 41 grid of the rectangle (the plot's own grid
+ * includes these corners and edges). */
+static double cp3_truemax(const char* f, const char* lo, const char* hi) {
+    char buf[1024];
+    snprintf(buf, sizeof buf,
+             "Module[{a = N[%s], b = N[%s]}, N[Max[Select[Flatten[Quiet[Table[Abs[N[(%s) /. z -> Re[a] + i (Re[b] - Re[a])/40 "
+             "+ I (Im[a] + j (Im[b] - Im[a])/40)]], {i, 0, 40}, {j, 0, 40}]]], NumericQ]]]]",
+             lo, hi, f);
+    return eval_real(buf);
+}
+
+static void cp3_fail(const char* what, const char* f, double a, double b) {
+    fprintf(stderr, "FAIL: ComplexPlot3D %s for %s: %.17g vs %.17g\n", what, f, a, b);
+    abort();
+}
+
+/* A smooth surface: the range covers its whole extent and no polygon stands
+ * above it (no percentile clamp, no plateau). */
+static void cp3_smooth(const char* f, const char* lo, const char* hi) {
+    cp3_plot(f, lo, hi, "PlotPoints -> 60");
+    double zmax = cp3_zmax(), pmax = cp3_polymax(), tmax = cp3_truemax(f, lo, hi);
+    if (!(pmax <= zmax * (1 + 1e-12))) cp3_fail("polygon above the range", f, pmax, zmax);
+    if (!(zmax >= 0.95 * tmax)) cp3_fail("range short of the true max", f, zmax, tmax);
+    if (!(zmax <= 1.05 * tmax)) cp3_fail("range far past the true max", f, zmax, tmax);
+}
+
+/* A surface with singular points: a finite band well below the spike, the
+ * finite surface visible (most cells below the top), and the spike held
+ * just above the band rather than flattened at or below its top. */
+static void cp3_spiky(const char* f, const char* lo, const char* hi, double zcap) {
+    cp3_plot(f, lo, hi, "PlotPoints -> 60");
+    double zmax = cp3_zmax(), pmax = cp3_polymax(), zmin = cp3_zmin();
+    if (!isfinite(zmax) || !(zmax > zmin) || !(zmax < zcap)) cp3_fail("pole not clipped", f, zmax, zcap);
+    if (!(pmax > zmax)) cp3_fail("spike flattened into the box", f, pmax, zmax);
+    if (!(pmax <= zmax + 0.051 * (zmax - zmin) + 1e-12)) cp3_fail("spike not held at the box", f, pmax, zmax);
+    double frac = eval_real("With[{t = (PlotRange /. Options[cp3g, PlotRange])[[3, 2]]}, "
+                            "N[Count[Cases[cp3g, Polygon[p_] :> Max[p[[All, 3]]], Infinity], h_ /; h <= t] / "
+                            "Length[Cases[cp3g, _Polygon, Infinity]]]]");
+    if (!(frac > 0.5)) cp3_fail("finite surface not visible", f, frac, 0.5);
+}
+
+void test_complexplot3d_vertical_range(void) {
+    /* smooth growth keeps its full extent: MathieuC reaches ~418 at the
+     * corners (the 95th-percentile clamp cut it at 95.65, in plateaus) */
+    cp3_smooth("MathieuC[3, 1, z]", "-2 - 2 I", "2 + 2 I");
+    cp3_smooth("Sin[z]", "-2 - 2 I", "2 + 2 I");
+    cp3_smooth("Exp[z]", "-2 - 2 I", "2 + 2 I");
+    cp3_smooth("z^2", "-2 - 2 I", "2 + 2 I");
+    cp3_smooth("Exp[z^2]", "-2 - 2 I", "2 + 2 I");
+    /* poles and an essential singularity are clipped, the rest is shown */
+    cp3_spiky("1/z", "-2 - 2 I", "2 + 2 I", 10);
+    cp3_spiky("1/(z^2 + 1)", "-2 - 2 I", "2 + 2 I", 10);
+    cp3_spiky("Tan[z]", "-2 - 2 I", "2 + 2 I", 10);
+    cp3_spiky("Gamma[z]", "-4 - 4 I", "4 + 4 I", 20);
+    cp3_spiky("Exp[1/z]", "-1 - I", "1 + I", 100);
+    /* a constant: a box around the level */
+    cp3_plot("3", "-2 - 2 I", "2 + 2 I", "PlotPoints -> 10");
+    if (!(cp3_zmin() < 3 && cp3_zmax() > 3)) cp3_fail("constant outside its box", "3", cp3_zmin(), cp3_zmax());
+    /* an explicit PlotRange is the user's: true heights (audit ComplexPlot3D#1) */
+    cp3_plot("1/z", "-2 - 2 I", "2 + 2 I", "PlotPoints -> 20, PlotRange -> All");
+    expect_eval("PlotRange /. Options[cp3g, PlotRange]", "All");
+    if (fabs(cp3_polymax() - 5.0) > 1e-9) cp3_fail("PlotRange -> All heights", "1/z", cp3_polymax(), 5.0);
+    cp3_plot("1/z", "-2 - 2 I", "2 + 2 I", "PlotPoints -> 20, PlotRange -> {0, 2}");
+    expect_eval("PlotRange /. Options[cp3g, PlotRange]", "{0, 2}");
+    /* PlotRange -> Automatic is the default */
+    expect_eval("ComplexPlot3D[1/z, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 20, PlotRange -> Automatic] === "
+                "ComplexPlot3D[1/z, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 20]", "True");
+}
+
+void test_complexplot3d_zeta_range(void) {
+    /* the pole of Zeta at 1 (interpreted, so a coarse grid) */
+    cp3_spiky("Zeta[z]", "-1 - 2 I", "3 + 2 I", 20);
+}
+
+void test_complexplot3d_box_and_legend(void) {
+    /* BoxRatios 1:1:0.4 as Plot3D, unless given */
+    expect_eval("BoxRatios /. Options[ComplexPlot3D[MathieuC[3, 1, z], {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 4], BoxRatios]",
+                "{1.0, 1.0, 0.4}");
+    expect_eval("BoxRatios /. Options[ComplexPlot3D[z, {z, -1 - I, 1 + I}, PlotPoints -> 4, BoxRatios -> {1, 1, 1}], BoxRatios]",
+                "{1, 1, 1}");
+    expect_eval("Length[Cases[ComplexPlot3D[z, {z, -1 - I, 1 + I}, PlotPoints -> 4, BoxRatios -> Automatic], HoldPattern[BoxRatios -> _], Infinity]]",
+                "1");
+    /* AspectRatio shapes the image, not the box: both are kept */
+    expect_eval("Options[ComplexPlot3D[z, {z, -1 - I, 1 + I}, PlotPoints -> 4, AspectRatio -> 1], {AspectRatio, BoxRatios}]",
+                "{AspectRatio -> 1, BoxRatios -> {1.0, 1.0, 0.4}}");
+    /* PlotLegends -> Automatic: the phase bar, in the surface's own ramp */
+    expect_eval("Cases[ComplexPlot3D[MathieuC[3, 1, z], {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 4, PlotLegends -> Automatic], "
+                "$StreamColorBar[a_, b_, c_] :> {a == -Pi, b == Pi, c}, Infinity]",
+                "{{True, True, \"Cyclic\"}}");
+    expect_eval("Cases[ComplexPlot3D[z, {z, -1 - I, 1 + I}, PlotPoints -> 4], _$StreamColorBar, Infinity]", "{}");
+    expect_eval("Cases[ComplexPlot3D[z, {z, -1 - I, 1 + I}, PlotPoints -> 4, PlotLegends -> Automatic, ColorFunction -> \"Rainbow\"], "
+                "$StreamColorBar[a_, b_, c_] :> {a == -Pi, b == Pi, c}, Infinity]",
+                "{{True, True, \"Rainbow\"}}");
+    /* the default surface colour is that ramp at the phase (it was the
+     * thermal ramp, which the "Cyclic" bar did not describe): at |f| = 1
+     * ComplexPlot's lightness leaves the hue unchanged, so the two agree */
+    expect_eval("Union[Cases[ComplexPlot3D[#, {z, -1 - I, 1 + I}, PlotPoints -> 2], _RGBColor, Infinity]] === "
+                "Union[Cases[ComplexPlot[#, {z, -1 - I, 1 + I}, PlotPoints -> 2], _RGBColor, Infinity]] & /@ {1, -1, I}",
+                "{True, True, True}");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -376,6 +495,9 @@ int main(void) {
     TEST(test_plotters_without_iterator);
     TEST(test_safeguards);
     TEST(test_generality);
+    TEST(test_complexplot3d_vertical_range);
+    TEST(test_complexplot3d_zeta_range);
+    TEST(test_complexplot3d_box_and_legend);
 
     printf("All ComplexPlot range tests passed.\n");
     return 0;

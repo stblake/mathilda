@@ -27,6 +27,7 @@
 #include "complexplot.h"
 #include "plot_common.h"
 #include "plotrange.h"
+#include "plot3d.h"
 #include "compile/autocompile.h"   /* machine fast path, complex argument */
 #include "iter.h"
 #include "eval.h"
@@ -53,6 +54,7 @@ typedef struct {
     bool  color_function_scaling;
     Expr* region_function;        /* borrowed; NULL = none */
     bool  show_legend;            /* PlotLegends -> Automatic / True */
+    bool  explicit_range;         /* PlotRange given, and not Automatic */
 } CPlotOpts;
 
 /* Parse trailing Rule args starting at index `first_opt_idx`.
@@ -67,16 +69,20 @@ static bool split_cplot_options(Expr* res, size_t first_opt_idx, int default_plo
     o->color_function_scaling = true;
     o->region_function        = NULL;
     o->show_legend            = false;
+    o->explicit_range         = false;
 
     size_t argc = res->data.function.arg_count;
     size_t extra = (argc > first_opt_idx ? argc - first_opt_idx : 0);
-    /* +4 headroom: AspectRatio, Axes, PlotRange, $StreamColorBar defaults */
+    /* +5 headroom for the injected defaults: Frame, Axes, AspectRatio (2D);
+     * Axes, BoxRatios (3D). PlotRange and $StreamColorBar are appended by
+     * realloc (embed_plot_range*, emit_phase_color_bar). */
     Expr** pt = malloc(sizeof(Expr*) * (extra + 5));
     size_t n = 0;
 
     bool have_axes   = false;
     bool have_aspect = false;
     bool have_frame  = false;
+    bool have_box    = false;
 
 #define CP_FAIL() do { free(pt); return false; } while (0)
 
@@ -110,12 +116,23 @@ static bool split_cplot_options(Expr* res, size_t first_opt_idx, int default_plo
         } else {
             if      (name == SYM_Axes)        have_axes   = true;
             else if (name == SYM_AspectRatio) have_aspect = true;
+            else if (name == SYM_BoxRatios)   have_box    = true;
             else if (name == SYM_Frame) {
                 /* any explicit Frame, False included, suppresses the injected
                  * Frame -> True (audit ArrayPlot#1, ComplexPlot#1) */
                 have_frame = true;
             }
             Expr* val  = evaluate(rhs);
+            if (name == SYM_PlotRange) {
+                /* PlotRange -> Automatic is the default: dropped here, so the
+                 * plot embeds its own automatic range. Anything else (All, a
+                 * number, a range) is the user's and is kept as given. */
+                if (val->type == EXPR_SYMBOL && val->data.symbol.name == SYM_Automatic) {
+                    expr_free(val);
+                    continue;
+                }
+                o->explicit_range = true;
+            }
             Expr* a[2] = { expr_copy(lhs), val };
             pt[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
         }
@@ -130,6 +147,17 @@ static bool split_cplot_options(Expr* res, size_t first_opt_idx, int default_plo
         if (!have_axes) {
             Expr* aa[2] = { expr_new_symbol(SYM_Axes), expr_new_symbol(SYM_True) };
             pt[n++] = expr_new_function(expr_new_symbol(SYM_Rule), aa, 2);
+        }
+        /* The display box 1:1:0.4, Plot3D's default (plot3d_split_options):
+         * without it the renderer draws true proportions, and a modulus that
+         * reaches 400 over a 4 x 4 square is a needle. A user BoxRatios wins;
+         * AspectRatio, which shapes the image and not the box, passes
+         * through beside it. */
+        if (!have_box) {
+            Expr* r[3] = { expr_new_real(1.0), expr_new_real(1.0), expr_new_real(0.4) };
+            Expr* ba[2] = { expr_new_symbol(SYM_BoxRatios),
+                            expr_new_function(expr_new_symbol(SYM_List), r, 3) };
+            pt[n++] = expr_new_function(expr_new_symbol(SYM_Rule), ba, 2);
         }
         *pt_out   = pt;
         *pt_n_out = n;
@@ -422,37 +450,10 @@ typedef struct {
     bool   valid;   /* evaluation succeeded and RegionFunction passed */
 } CGrid;
 
-/* Height-cap for ComplexPlot3D: sort valid |f(z)| values and return the
- * 95th-percentile so that pole spikes are clipped to a sensible ceiling
- * (matching Mathematica's automatic PlotRange clipping behaviour).
- * A cap of exactly 0 is replaced by 1 to avoid a degenerate surface. */
-static int cmp_double(const void* a, const void* b) {
-    double da = *(const double*)a;
-    double db = *(const double*)b;
-    return (da > db) - (da < db);
-}
-
-static double compute_height_cap(const CGrid* grid, size_t total) {
-    /* Collect valid moduli */
-    double* hs = malloc(sizeof(double) * total);
-    if (!hs) return 1.0;
-    size_t nc = 0;
-    for (size_t k = 0; k < total; k++) {
-        if (!grid[k].valid) continue;
-        double h = sqrt(grid[k].re * grid[k].re + grid[k].im * grid[k].im);
-        if (isfinite(h)) hs[nc++] = h;
-    }
-    if (nc == 0) { free(hs); return 1.0; }
-    qsort(hs, nc, sizeof(double), cmp_double);
-    /* 95th percentile clips the top 5% of heights (pole spikes) */
-    size_t idx = (size_t)(nc * 0.95);
-    if (idx >= nc) idx = nc - 1;
-    double cap = hs[idx];
-    free(hs);
-    return (cap > 1e-10) ? cap : 1.0;
-}
-
-static CGrid* build_cgrid(Expr* zvar, Expr* body, Expr* region_fn,
+/* The grid is sampled with `ac`, the body compiled for a complex argument
+ * (autocompile_new_z; NULL = interpreter only), owned by the caller so that
+ * ComplexPlot3D's off-grid probes (cp_height) reuse it. */
+static CGrid* build_cgrid(const AutoCompiled* ac, Expr* zvar, Expr* body, Expr* region_fn,
                            double xmin, double xmax,
                            double ymin, double ymax, int NX, int NY) {
     CGrid* grid = malloc(sizeof(CGrid) * (size_t)(NX + 1) * (size_t)(NY + 1));
@@ -460,9 +461,6 @@ static CGrid* build_cgrid(Expr* zvar, Expr* body, Expr* region_fn,
 
     double dx = (xmax - xmin) / NX;
     double dy = (ymax - ymin) / NY;
-
-    const Expr* zv[1] = { zvar };
-    AutoCompiled* ac = autocompile_new_z(body, zv, 1);
 
     /* Sampling a function with poles hits 1/0 at grid points on top of a pole
      * (z = 0 for (z^3-3)/z; z = ±i for 1/(z^2+1)).  Those cells are simply
@@ -486,7 +484,6 @@ static CGrid* build_cgrid(Expr* zvar, Expr* body, Expr* region_fn,
         }
     }
     arith_warnings_mute_pop();
-    autocompiled_free(ac);
     return grid;
 }
 
@@ -624,8 +621,11 @@ Expr* builtin_complexplot(Expr* res) {
     size_t stride = (size_t)(NX + 1);
 
     IterShadow old_z = iter_spec_shadow(zvar);
-    CGrid* grid = build_cgrid(zvar, body, opts.region_function,
+    const Expr* zv[1] = { zvar };
+    AutoCompiled* ac = autocompile_new_z(body, zv, 1);
+    CGrid* grid = build_cgrid(ac, zvar, body, opts.region_function,
                                xmin, xmax, ymin, ymax, NX, NY);
+    autocompiled_free(ac);
     iter_spec_restore(zvar, old_z);
 
     if (!grid) {
@@ -715,6 +715,72 @@ static Expr* point3d(double x, double y, double z) {
     return expr_new_function(expr_new_symbol(SYM_List), a, 3);
 }
 
+/* The surface's default colouring is the phase Arg[f] on the "Cyclic" ramp,
+ * the hue wheel of ComplexPlot without its lightness (the height already
+ * shows |f|), so it agrees with the phase legend emit_phase_color_bar draws
+ * (PlotLegends -> Automatic) and has no seam at Arg = +-Pi. An explicit
+ * ColorFunction goes through cp_color, as in ComplexPlot. */
+static Expr* cp3_color(const CPlotOpts* o, const CFRange* cfr,
+                       double x, double y, double re, double im) {
+    if (o->color_function)
+        return cp_color(o->color_function, o->color_function_scaling, cfr, x, y, re, im);
+    double t = (atan2(im, re) + M_PI) / (2.0 * M_PI);
+    double r, g, b;
+    if (!resolve_ramp_to_rgb("Cyclic", t, &r, &g, &b)) thermal_rgb(t, &r, &g, &b);
+    Expr* ca[3] = { expr_new_real(r), expr_new_real(g), expr_new_real(b) };
+    return expr_new_function(expr_new_symbol(SYM_RGBColor), ca, 3);
+}
+
+/* What plot3d_height_band needs to probe |f| between the grid samples. */
+typedef struct {
+    const AutoCompiled* ac;
+    Expr* zvar;
+    Expr* body;
+    Expr* region_fn;
+} CPHeightCtx;
+
+static bool cp_height(void* ud, double x, double y, double* h) {
+    const CPHeightCtx* c = (const CPHeightCtx*)ud;
+    double re, im;
+    if (!cp_eval(c->ac, c->zvar, c->body, x, y, &re, &im)) return false;
+    if (c->region_fn && !eval_region(c->region_fn, x, y)) return false;
+    *h = hypot(re, im);
+    return true;
+}
+
+/* The automatic vertical range of the modulus surface: Plot3D's rule
+ * (plot3d_height_band) over |f| on the sampled grid. The grid is y-major
+ * (grid[iy * (NX + 1) + ix]); plot3d_height_band reads x-major. Returns true
+ * when the band was trimmed at a runaway spike. */
+static bool cp_height_band(CPHeightCtx* hctx, const CGrid* grid, int NX, int NY,
+                           double xmin, double xmax, double ymin, double ymax,
+                           double* lo, double* hi) {
+    long nx = NX + 1, ny = NY + 1;
+    size_t total = (size_t)nx * (size_t)ny;
+    double* z = malloc(sizeof(double) * total);
+    unsigned char* valid = malloc(total);
+    if (!z || !valid) {
+        free(z); free(valid);
+        *lo = INFINITY; *hi = -INFINITY;
+        return false;
+    }
+    for (long ix = 0; ix < nx; ix++)
+        for (long iy = 0; iy < ny; iy++) {
+            const CGrid* p = &grid[(size_t)iy * (size_t)nx + (size_t)ix];
+            size_t k = (size_t)ix * (size_t)ny + (size_t)iy;
+            double h = p->valid ? hypot(p->re, p->im) : 0.0;
+            valid[k] = p->valid && isfinite(h);
+            z[k] = valid[k] ? h : 0.0;
+        }
+    arith_warnings_mute_push();
+    bool trimmed = plot3d_height_band(z, valid, nx, ny, xmin, xmax, ymin, ymax,
+                                      cp_height, hctx, lo, hi);
+    arith_warnings_mute_pop();
+    free(z);
+    free(valid);
+    return trimmed;
+}
+
 Expr* builtin_complexplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
     if (argc >= 1 && plot_auto_range_form(res, PR_KIND_COMPLEX)) {
@@ -771,11 +837,15 @@ Expr* builtin_complexplot3d(Expr* res) {
     size_t stride = (size_t)(NX + 1);
 
     IterShadow old_z = iter_spec_shadow(zvar);
-    CGrid* grid = build_cgrid(zvar, body, opts.region_function,
+    const Expr* zv[1] = { zvar };
+    AutoCompiled* ac = autocompile_new_z(body, zv, 1);
+    CGrid* grid = build_cgrid(ac, zvar, body, opts.region_function,
                                xmin, xmax, ymin, ymax, NX, NY);
-    iter_spec_restore(zvar, old_z);
+    CPHeightCtx hctx = { ac, zvar, body, opts.region_function };
 
     if (!grid) {
+        autocompiled_free(ac);
+        iter_spec_restore(zvar, old_z);
         for (size_t i = 0; i < pt_n; i++) expr_free(pt[i]);
         free(pt);
         return NULL;
@@ -786,23 +856,46 @@ Expr* builtin_complexplot3d(Expr* res) {
     if (opts.color_function)
         grid_cfrange(grid, NX, NY, xmin, xmax, ymin, ymax, &cfr);
 
-    /* Clip heights at the 95th-percentile of |f(z)| so poles appear as
-     * flat-topped cylinders rather than infinite spikes (Mathematica style). */
-    double hcap = compute_height_cap(grid, (size_t)(NX + 1) * (size_t)(NY + 1));
-    /* An explicit PlotRange (All, or a range) asks for the true heights: no
-     * percentile clamp (audit ComplexPlot3D#1). */
-    for (size_t i = 2; i < res->data.function.arg_count; i++) {
-        Expr* a = res->data.function.args[i];
-        if (is_rule_arg(a) && a->data.function.args[0]->type == EXPR_SYMBOL
-            && a->data.function.args[0]->data.symbol.name == SYM_PlotRange)
-            hcap = HUGE_VAL;
+    /* The vertical range. An explicit PlotRange (All, or a range) asks for the
+     * true heights, drawn as they are (audit ComplexPlot3D#1). Automatic is
+     * Plot3D's: the heights' band, trimmed only where a spike runs away
+     * (plot3d_height_band) -- a pole of 1/z or Gamma, an essential singularity
+     * -- so smooth growth (MathieuC, Exp, Sin off the axis) keeps its full
+     * extent. */
+    double zlo = 0.0, zhi = 1.0;
+    bool trimmed = false;
+    if (!opts.explicit_range) {
+        trimmed = cp_height_band(&hctx, grid, NX, NY, xmin, xmax, ymin, ymax, &zlo, &zhi);
+        if (!(zlo <= zhi)) { zlo = 0.0; zhi = 1.0; }    /* nothing valid */
+        else if (!(zhi - zlo > 1e-12 * fmax(1.0, fabs(zhi)))) {
+            /* A constant modulus (|E^(I z)| on the real axis, a constant f):
+             * a box around the level, not a zero-height one. */
+            double m = 0.5 * fmax(fabs(zlo), 1.0);
+            zlo = fmax(0.0, zlo - m);
+            zhi = zhi + m;
+        }
     }
+    /* Past a trimmed band the surface climbs toward a singularity that the box
+     * does not show. The heights there are held just beyond the band, as
+     * Plot3D holds its rim (build_surface_primitives), and the renderer clips
+     * the box at PlotRange, so the surface leaves through the top of the box
+     * instead of standing as a flat plateau inside it. */
+    double over = 0.05 * (zhi - zlo);
+    double hold_hi = zhi + over, hold_lo = zlo - over;
 
-    /* 2 primitives per cell: color + Polygon */
+    /* 2 primitives per cell (colour + Polygon); a rim cell adds up to
+     * 2 * CP_RIM_SUB^2. */
     size_t cap   = (size_t)NX * (size_t)NY * 2 + 2;
     Expr** prims = malloc(sizeof(Expr*) * cap);
     size_t np    = 0;
 
+#define CP_PUSH(e) do { \
+        if (np == cap) { cap *= 2; prims = realloc(prims, sizeof(Expr*) * cap); } \
+        prims[np++] = (e); \
+    } while (0)
+#define CP_HOLD(v) (trimmed ? ((v) > hold_hi ? hold_hi : ((v) < hold_lo ? hold_lo : (v))) : (v))
+
+    arith_warnings_mute_push();
     for (int iy = 0; iy < NY; iy++) {
         for (int ix = 0; ix < NX; ix++) {
             const CGrid* p00 = &grid[ iy      * (int)stride + ix    ];
@@ -813,37 +906,8 @@ Expr* builtin_complexplot3d(Expr* res) {
             if (!p00->valid || !p10->valid || !p11->valid || !p01->valid)
                 continue;
 
-            /* Heights: |f(z)| clamped to hcap so poles become flat cylinders. */
-#define HCLAMP(v) ((v) > hcap ? hcap : (v))
-            double h00 = HCLAMP(sqrt(p00->re*p00->re + p00->im*p00->im));
-            double h10 = HCLAMP(sqrt(p10->re*p10->re + p10->im*p10->im));
-            double h11 = HCLAMP(sqrt(p11->re*p11->re + p11->im*p11->im));
-            double h01 = HCLAMP(sqrt(p01->re*p01->re + p01->im*p01->im));
-#undef HCLAMP
-
-            /* Color at cell center */
-            double re_avg = (p00->re + p10->re + p11->re + p01->re) * 0.25;
-            double im_avg = (p00->im + p10->im + p11->im + p01->im) * 0.25;
-
-            /* For 3D, the default color uses arg of the center but without
-             * modulus-brightness attenuation (same visual weight as Plot3D). */
-            Expr* color;
-            if (!opts.color_function) {
-                double arg = atan2(im_avg, re_avg);
-                double t   = (arg + M_PI) / (2.0 * M_PI);
-                if (t < 0.0) t = 0.0;
-                if (t > 1.0) t = 1.0;
-                double r, g, b;
-                thermal_rgb(t, &r, &g, &b);
-                Expr* ca[3] = { expr_new_real(r), expr_new_real(g), expr_new_real(b) };
-                color = expr_new_function(expr_new_symbol(SYM_RGBColor), ca, 3);
-            } else {
-                double xc = xmin + (ix + 0.5) * (xmax - xmin) / NX;
-                double yc = ymin + (iy + 0.5) * (ymax - ymin) / NY;
-                color = cp_color(opts.color_function, opts.color_function_scaling,
-                                  &cfr, xc, yc, re_avg, im_avg);
-            }
-            prims[np++] = color;
+            double h00 = hypot(p00->re, p00->im), h10 = hypot(p10->re, p10->im);
+            double h11 = hypot(p11->re, p11->im), h01 = hypot(p01->re, p01->im);
 
             /* x axis = Re(z), y axis = Im(z), z axis = |f(z)| */
             double x0 = xmin + ix       * (xmax - xmin) / NX;
@@ -851,21 +915,69 @@ Expr* builtin_complexplot3d(Expr* res) {
             double y0 = ymin + iy       * (ymax - ymin) / NY;
             double y1 = ymin + (iy + 1) * (ymax - ymin) / NY;
 
-            Expr* verts[4] = { point3d(x0, y0, h00),
-                               point3d(x1, y0, h10),
-                               point3d(x1, y1, h11),
-                               point3d(x0, y1, h01) };
+            if (trimmed && fmax(fmax(h00, h10), fmax(h11, h01)) > zhi) {
+                /* A cell leaving the band climbs toward a singularity: one quad
+                 * would be a sliver from its low corners to the runaway one, so
+                 * it is drawn from CP_RIM_SUB x CP_RIM_SUB sub-cells of real
+                 * values (Plot3D's RIM_SUB), each held just beyond the band. */
+                enum { CP_RIM_SUB = 4 };
+                double wr[CP_RIM_SUB + 1][CP_RIM_SUB + 1], wi[CP_RIM_SUB + 1][CP_RIM_SUB + 1];
+                bool ok[CP_RIM_SUB + 1][CP_RIM_SUB + 1];
+                for (int a = 0; a <= CP_RIM_SUB; a++)
+                    for (int b = 0; b <= CP_RIM_SUB; b++) {
+                        double xx = x0 + (x1 - x0) * a / CP_RIM_SUB;
+                        double yy = y0 + (y1 - y0) * b / CP_RIM_SUB;
+                        if (a % CP_RIM_SUB == 0 && b % CP_RIM_SUB == 0) {
+                            const CGrid* c = a ? (b ? p11 : p10) : (b ? p01 : p00);
+                            wr[a][b] = c->re; wi[a][b] = c->im; ok[a][b] = true;
+                        } else {
+                            ok[a][b] = cp_eval(ac, zvar, body, xx, yy, &wr[a][b], &wi[a][b])
+                                    && (!opts.region_function || eval_region(opts.region_function, xx, yy));
+                        }
+                    }
+                for (int a = 0; a < CP_RIM_SUB; a++)
+                    for (int b = 0; b < CP_RIM_SUB; b++) {
+                        if (!ok[a][b] || !ok[a+1][b] || !ok[a][b+1] || !ok[a+1][b+1]) continue;
+                        double xa = x0 + (x1 - x0) * a / CP_RIM_SUB, xb = x0 + (x1 - x0) * (a + 1) / CP_RIM_SUB;
+                        double ya = y0 + (y1 - y0) * b / CP_RIM_SUB, yb = y0 + (y1 - y0) * (b + 1) / CP_RIM_SUB;
+                        double re_c = (wr[a][b] + wr[a+1][b] + wr[a][b+1] + wr[a+1][b+1]) * 0.25;
+                        double im_c = (wi[a][b] + wi[a+1][b] + wi[a][b+1] + wi[a+1][b+1]) * 0.25;
+                        CP_PUSH(cp3_color(&opts, &cfr, 0.5 * (xa + xb), 0.5 * (ya + yb), re_c, im_c));
+                        Expr* sv[4] = { point3d(xa, ya, CP_HOLD(hypot(wr[a][b],     wi[a][b]))),
+                                        point3d(xb, ya, CP_HOLD(hypot(wr[a+1][b],   wi[a+1][b]))),
+                                        point3d(xb, yb, CP_HOLD(hypot(wr[a+1][b+1], wi[a+1][b+1]))),
+                                        point3d(xa, yb, CP_HOLD(hypot(wr[a][b+1],   wi[a][b+1]))) };
+                        Expr* sa[1] = { expr_new_function(expr_new_symbol(SYM_List), sv, 4) };
+                        CP_PUSH(expr_new_function(expr_new_symbol(SYM_Polygon), sa, 1));
+                    }
+                continue;
+            }
+
+            /* Colour at the cell centre */
+            double re_avg = (p00->re + p10->re + p11->re + p01->re) * 0.25;
+            double im_avg = (p00->im + p10->im + p11->im + p01->im) * 0.25;
+            CP_PUSH(cp3_color(&opts, &cfr, 0.5 * (x0 + x1), 0.5 * (y0 + y1), re_avg, im_avg));
+
+            Expr* verts[4] = { point3d(x0, y0, CP_HOLD(h00)),
+                               point3d(x1, y0, CP_HOLD(h10)),
+                               point3d(x1, y1, CP_HOLD(h11)),
+                               point3d(x0, y1, CP_HOLD(h01)) };
             Expr* vlist = expr_new_function(expr_new_symbol(SYM_List), verts, 4);
             Expr* pargs[1] = { vlist };
-            prims[np++] = expr_new_function(expr_new_symbol(SYM_Polygon), pargs, 1);
+            CP_PUSH(expr_new_function(expr_new_symbol(SYM_Polygon), pargs, 1));
         }
     }
+    arith_warnings_mute_pop();
+#undef CP_HOLD
+#undef CP_PUSH
 
+    autocompiled_free(ac);
+    iter_spec_restore(zvar, old_z);
     free(grid);
 
-    /* PlotRange for 3D: supply explicit z-extent so the renderer frames
-     * the surface at the clamped ceiling rather than the raw pole height. */
-    embed_plot_range3(xmin, xmax, ymin, ymax, 0.0, hcap, &pt, &pt_n);
+    /* PlotRange: the domain and the vertical range chosen above (an explicit
+     * PlotRange passed through instead, and embed_plot_range3 keeps it). */
+    embed_plot_range3(xmin, xmax, ymin, ymax, zlo, zhi, &pt, &pt_n);
     if (opts.show_legend) emit_phase_color_bar(opts.color_function, &pt, &pt_n);
 
     Expr* plist  = expr_new_function(expr_new_symbol(SYM_List), prims, np);

@@ -28,6 +28,23 @@ bool plot3d_split_options(Expr* res, size_t dim, Plot3DSampleOpts* sopts,
                             Expr** single_color_out);
 bool eval_region3(Expr* region_fn, double x, double y, double z);
 
+/* The automatic vertical range of a sampled surface: the robust band of the
+ * heights, trimmed only on a side where a grid spike RUNS AWAY (a pole, a
+ * singular curve, an essential singularity) -- smooth growth, however steep,
+ * and bounded peaks keep their full extent. See plot3d.c for the rule.
+ *
+ * z[i * ny + j] is the height at x_i, y_j (x-major), the nx x ny samples
+ * spaced evenly over [xmin, xmax] x [ymin, ymax] with both ends included;
+ * valid[k] is zero where the surface is undefined. `fn(ud, x, y, &h)` returns
+ * the height at an off-grid point (false when undefined), for the runaway
+ * probes. *lo, *hi receive the band: [min, max] of the valid heights when
+ * nothing runs away (the return is then false), else the trimmed band (the
+ * return is true). With no valid height, *lo > *hi. */
+typedef bool (*Plot3DHeightFn)(void* ud, double x, double y, double* z);
+bool plot3d_height_band(const double* z, const unsigned char* valid, long nx, long ny,
+                        double xmin, double xmax, double ymin, double ymax,
+                        Plot3DHeightFn fn, void* ud, double* lo, double* hi);
+
 /* Plot3D[f, {x,xmin,xmax}, {y,ymin,ymax}, opts...] -- HoldAll. Samples f
  * over a uniform (x,y) grid (adaptively refined by MaxRecursion; see
  * plot3d.c), builds a Graphics3D[{Polygon[...], ...}, opts] expression,
