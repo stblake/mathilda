@@ -327,6 +327,30 @@ void test_plot_intermediate_overflow(void) {
     assert_eval_eq("Clear[xs, h349]", "Null", 0);
 }
 
+/* Issue #354: a complex intermediate is no gap when the value is real:
+ * Re[Sqrt[r]] is 0 for r < 0.  The compiled program reads Re of a Real as the
+ * identity and declines Sqrt of a negative; the interpreter answers the point.
+ * The curve started at 0, and the real parts of eigenvalues were empty. */
+void test_plot_complex_intermediate(void) {
+    assert_eval_eq("xr[g_] := With[{l = Cases[g, Line[p_] :> p, Infinity]}, {Min[l[[All, All, 1]]], Max[l[[All, All, 1]]]}]",
+                   "Null", 0);
+    assert_eval_eq("a354[r_] = Re[Sqrt[r]]; c354[r_] = Im[Sqrt[r]]; e354[r_] = Re[(1 + Sqrt[1 - r^2])/2]; "
+                   "f354[r_] = Re[Log[r]]; ev354[r_] = Eigenvalues[{{0, 1}, {-1, r}}];", "Null", 0);
+    assert_eval_eq("{xr[Plot[a354[r], {r, -2, 2}]], xr[Plot[c354[r], {r, -2, 2}]], xr[Plot[e354[r], {r, -2, 2}]]}",
+                   "{{-2.0, 2.0}, {-2.0, 2.0}, {-2.0, 2.0}}", 0);
+    assert_eval_eq("{xr[Plot[f354[r], {r, -2, 2}]], xr[Plot[Re[ev354[r][[1]]], {r, -1, 4}]], xr[Plot[Re[Sqrt[r]], {r, -2, 2}]]}",
+                   "{{-2.0, 2.0}, {-1.0, 4.0}, {-2.0, 2.0}}", 0);
+    assert_eval_eq("xr[Plot[Re[ev354[r]], {r, -1, 4}]]", "{-1.0, 4.0}", 0);
+    /* the values are the real ones: Re[Sqrt[r]] = 0 left of 0, Im[Sqrt[r]] = Sqrt[-r] */
+    assert_eval_eq("With[{l = Cases[Plot[{a354[r], c354[r]}, {r, -2, 2}], Line[p_] :> p, Infinity]}, "
+                   "{Max[Abs[Select[l[[1]], #[[1]] < 0 &][[All, 2]]]], "
+                   "Max[Abs[(Sqrt[-#[[1]]] - #[[2]]) & /@ Select[l[[2]], #[[1]] < 0 &]]] < 10^-12}]",
+                   "{0.0, True}", 0);
+    /* only a final non-real value is a gap */
+    assert_eval_eq("xr[Plot[Sqrt[r], {r, -2, 2}]][[1]] >= 0", "True", 0);
+    assert_eval_eq("Clear[xr, a354, c354, e354, f354, ev354]", "Null", 0);
+}
+
 void test_single_curve_styles(void) {
     assert_eval_eq("s = {Thickness[0.03], Red}; "
                    "a = ParametricPlot[{t, t}, {t,0,1}, PlotStyle -> s, PlotLegends -> {\"a\"}];"
@@ -1302,6 +1326,7 @@ int main(void) {
     TEST(test_plot_essential_singularity_range);
     TEST(test_plot_range_sweep_representatives);
     TEST(test_plot_intermediate_overflow);
+    TEST(test_plot_complex_intermediate);
     TEST(test_single_curve_styles);
     TEST(test_parametricplot_single_legend_colour);
     TEST(test_plot_style_per_curve);
