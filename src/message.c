@@ -382,30 +382,70 @@ static void message_list_set(Expr* val) {
     expr_free(sym);
 }
 
+/* The list the last append installed, with the capacity of its args array.
+ * This holds a reference of its own, so the address cannot be recycled, and a
+ * reference count of 2 (this one and the OwnValue's) proves that nobody else
+ * can see the node: the next append then writes in place.  Rebuilding the list
+ * every time made n messages cost O(n^2) -- 11 s for the 47000 dmval messages
+ * of one Plot past the end of an NDSolve solution (issue #358). */
+static Expr*  g_ml_list = NULL;
+static size_t g_ml_cap = 0;
+#define ML_INPLACE_MIN 16   /* above the pooled args lengths of expr.c, whose
+                             * arrays must hold exactly arg_count slots */
+
 void mth_message_list_reset(void) {
+    if (g_ml_list) { expr_free(g_ml_list); g_ml_list = NULL; g_ml_cap = 0; }
     Expr* empty = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
     message_list_set(empty);
     expr_free(empty);
 }
 
+static Expr* message_list_entry(const char* head, const char* tag) {
+    Expr* mn_args[2] = { expr_new_symbol(head), expr_new_string(tag) };
+    Expr* mn = expr_new_function(expr_new_symbol(SYM_MessageName), mn_args, 2);
+    return expr_new_function(expr_new_symbol(SYM_HoldForm), &mn, 1);
+}
+
+/* Append in place when the current value is g_ml_list, unshared. */
+static int message_list_append_inplace(Expr* cur, const char* head, const char* tag) {
+    if (!cur || cur != g_ml_list || cur->refcount != 2) return 0;
+    size_t n = cur->data.function.arg_count;
+    if (n < ML_INPLACE_MIN) return 0;
+    if (n >= g_ml_cap) {
+        size_t nc = 2 * n;
+        Expr** a = realloc(cur->data.function.args, nc * sizeof(Expr*));
+        if (!a) return 0;
+        cur->data.function.args = a;
+        g_ml_cap = nc;
+    }
+    Expr* item = message_list_entry(head, tag);
+    if (!item) return 0;
+    cur->data.function.args[n] = item;
+    cur->data.function.arg_count = n + 1;
+    cur->last_evaluated_at = 0;
+    expr_invalidate_hash(cur);
+    return 1;
+}
+
 static void message_list_append(const char* head, const char* tag) {
     Rule* r = symtab_get_own_values("$MessageList");
     Expr* cur = (r && r->replacement) ? r->replacement : NULL;
+    if (message_list_append_inplace(cur, head, tag)) return;
     size_t n = (cur && cur->type == EXPR_FUNCTION && cur->data.function.head->type == EXPR_SYMBOL &&
                 cur->data.function.head->data.symbol.name == SYM_List) ? cur->data.function.arg_count : 0;
     Expr** items = malloc((n + 1) * sizeof(Expr*));
     if (!items) return;
     for (size_t i = 0; i < n; i++) items[i] = expr_copy(cur->data.function.args[i]);
-    Expr* mn_args[2] = { expr_new_symbol(head), expr_new_string(tag) };
-    Expr* mn = expr_new_function(expr_new_symbol(SYM_MessageName), mn_args, 2);
-    items[n] = expr_new_function(expr_new_symbol(SYM_HoldForm), &mn, 1);
+    items[n] = message_list_entry(head, tag);
     Expr* l = expr_new_function(expr_new_symbol(SYM_List), items, n + 1);
     free(items);
     /* No clock bump for an append (symtab_set_bookkeeping_value). */
     Expr* sym = expr_new_symbol(SYM_DollarMessageList);
     symtab_set_bookkeeping_value("$MessageList", sym, l);
     expr_free(sym);
-    expr_free(l);
+    if (g_ml_list) expr_free(g_ml_list);
+    g_ml_list = l;                              /* keeps this reference */
+    g_ml_cap = n + 1;
 }
 
 /* ------------------------------------------------------------ General::stop */

@@ -203,6 +203,23 @@ static void test_usage_of_kernel_symbols(void) {
     assert_eval_eq("Sin::nosuchtag", "Sin::nosuchtag", 0);
 }
 
+/* The in-place append (issue #358): a value read earlier keeps its elements,
+ * the order and the count hold across growth, and a list set by the user or
+ * localised by Block is appended to, not the old one.  (The third printing of
+ * a message adds General::stop: one entry more than there are messages.) */
+void test_message_list_append(void) {
+    assert_eval_eq("Block[{$MessageList = {}}, Do[Message[tm::n], {20}]; a = $MessageList; Do[Message[tm::n], {50}]; Message[tm::last];"
+                   " b = $MessageList; Do[Message[tm::n], {3}]; {Length[a], Length[b], Length[$MessageList],"
+                   " a === Take[b, 21], b[[21]] === b[[72]], Last[b] === $MessageList[[72]]}]",
+                   "{21, 72, 75, True, False, True}", 0);
+    assert_eval_eq("Block[{$MessageList = {}}, Do[Message[tm::n], {40}]; c = Block[{$MessageList = {}}, Do[Message[tm::n], {30}];"
+                   " Length[$MessageList]]; Message[tm::n]; d = Length[$MessageList]; $MessageList = Array[q, 20]; Message[tm::n];"
+                   " {c, d, Length[$MessageList], $MessageList[[20]]}]", "{30, 42, 21, q[20]}", 0);
+    /* 200000 messages: 0.1 s, where rebuilding the list took minutes */
+    assert_eval_eq("Block[{$MessageList = {}}, TimeConstrained[Do[Message[tm::n], {200000}]; Length[$MessageList], 20]]",
+                   "200001", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -214,6 +231,7 @@ int main(void) {
     TEST(test_printtemporary);
     TEST(test_style_outputform);
     TEST(test_check_quiet_nesting);
+    TEST(test_message_list_append);
     TEST(test_usage_of_kernel_symbols);
     printf("All message tests passed.\n");
     return 0;

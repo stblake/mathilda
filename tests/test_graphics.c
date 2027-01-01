@@ -351,6 +351,31 @@ void test_plot_complex_intermediate(void) {
     assert_eval_eq("Clear[xr, a354, c354, e354, f354, ev354]", "Null", 0);
 }
 
+/* Issue #358: a Plot past the blow-up of an NDSolve solution.  The last
+ * interval extrapolates to 10^163: such samples are gaps, so the curve ends at
+ * the blow-up and the range is the solution's.  An ordinary extrapolation is
+ * drawn to the end of the range, in one piece.  The time was $MessageList,
+ * rebuilt at each of the 47000 dmval messages (11 s). */
+void test_plot_past_blow_up(void) {
+    assert_eval_eq("s358 = Quiet[NDSolve[{y'[t] == 0.23 y[t] (1 - y[t]/1300) - 100, y[0] == 1000}, y[t], {t, 0, 52}]];"
+                   " f358[t_] = y[t] /. s358[[1]]; p358 = Plot[f358[t], {t, 0, 52}];"
+                   " l358 = Cases[p358, Line[q_] :> q, Infinity];"
+                   " {Length[l358], 34.5 < l358[[1, -1, 1]] < 34.69, l358[[1, 1]],"
+                   " Min[Abs[Cases[p358, (PlotRange -> r_) :> r[[2, 1]], Infinity]]] < 10^4}",
+                   "{1, True, {0.0, 1000.0}, True}", 0);
+    assert_eval_eq("s358 = NDSolve[{y'[t] == -y[t], y[0] == 1}, y[t], {t, 0, 3}]; g358[t_] = y[t] /. s358[[1]];"
+                   " l358 = Cases[Plot[g358[t], {t, 0, 6}], Line[q_] :> q, Infinity]; {Length[l358], l358[[1, -1, 1]]}",
+                   "{1, 6.0}", 0);
+}
+
+/* Issue #360: small jumps open like large ones, also inside a definition. */
+void test_plot_small_jumps_open(void) {
+    assert_eval_eq("np360[g_] := Length[Cases[g, _Line, Infinity]]; f360[t_] = E^(-t/5) (t/2 - Floor[t/2]);"
+                   " {np360[Plot[Mod[t, 2], {t, 0, 8}]], np360[Plot[Cos[Mod[t, 2]], {t, 0, 6}]],"
+                   " np360[Plot[f360[t], {t, 0, 20}]], np360[Plot[E^(-t/5) (t/2 - Floor[t/2]), {t, 0, 20}]]}",
+                   "{4, 3, 10, 10}", 0);
+}
+
 /* Issue #357: a smooth curve whose range is mostly a tiny tail keeps its
  * peak, in one piece.  The sampler's singularity test compared a one-ulp
  * difference with the displayed height, which the tail makes tiny, so the
@@ -1391,6 +1416,8 @@ int main(void) {
     TEST(test_plot_essential_singularity_range);
     TEST(test_plot_range_sweep_representatives);
     TEST(test_plot_tiny_tail_keeps_peak);
+    TEST(test_plot_past_blow_up);
+    TEST(test_plot_small_jumps_open);
     TEST(test_plot_intermediate_overflow);
     TEST(test_plot_complex_intermediate);
     TEST(test_single_curve_styles);

@@ -942,7 +942,7 @@ Expr* interp_eval_mpfr(Expr* domain, Expr* table, size_t m,
     for (size_t k = 0; k < m; k++)
         if (!f.periodic[k] && (mpfr_less_p(p[k], f.grid[k][0])
                                || mpfr_greater_p(p[k], f.grid[k][f.nk[k] - 1])))
-            mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", mpfr_get_d(p[k], RND));
+            interp_note_dmval(mpfr_get_d(p[k], RND));
 
     size_t vshape[16];
     int vrank;

@@ -830,9 +830,14 @@ and `50 x` scatters neighbouring values by ~45 ulps). So a pole (a factor of
 order 1 between neighbours) always breaks, and a step taller than the displayed
 band breaks when it is more than `10^-9` of the values beside it: `10^-12` on a
 background of `0` or `10^-6` on a background of `1` does, `10^-12` on a
-background of `1` is within evaluation error and does not. A step no taller
-than the displayed height is left to the symbolic `Exclusions`
-(`Floor`, `UnitStep`, `Sign`, ...). So a sample within an ulp of a pole
+background of `1` is within evaluation error and does not. A jump smaller than
+the displayed height breaks too, down to the flatness tolerance (`0.0006` of
+that height, less than a pixel), so a damped sawtooth inside a definition `f[t]`
+is open at every step, as when it is written out and the symbolic `Exclusions`
+find them (issue #360). Such a small difference must also exceed four times the
+scatter of the samples beside it, since a body with much cancellation scatters
+visibly at every `x`, and half the difference 4096 spacings wide, since
+`(x - 1)^(1/9)` moves by 2% of its height between two doubles. So a sample within an ulp of a pole
 (`Gamma` at `-0.9999999999999999` is `-9.0*10^15`; `Tan` at a range end of
 `-Pi/2` is `-1.6*10^16`) and a pole no sample hits (`PolyGamma[0, x]`,
 `Beta[x, 2]`, `Gamma[x]^2`) are trimmed like any other: `Plot[Gamma[x], {x, -4,
@@ -848,7 +853,11 @@ an intermediate overflows a machine number: `E^(0.4 x)/(E^(0.4 x) + 1)` is 1 at
 `x = 4000`, where `E^(0.4 x)` is past `10^308` (issue #349). And so is a point where
 an intermediate is complex and the value real: `Re[Sqrt[r]]` is 0 for `r < 0`,
 and the real part of an eigenvalue over a parameter is drawn whole (issue
-#354); only a final non-real value is a gap. `Exclusions ->
+#354); only a final non-real value is a gap. An `InterpolatingFunction` outside its
+domain is drawn extrapolated, except where the value is more than `10^6` times
+the largest sample inside the domain: past the blow-up of an `NDSolve` solution
+the extrapolation reaches `10^163`, so the curve ends at the blow-up and the
+range is the solution's (issue #358). `Exclusions ->
 None` (or an explicit list without `Automatic`) opens no such break.
 
 **Automatic vertical range** — with `PlotRange -> Automatic` (the default),

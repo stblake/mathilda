@@ -106,6 +106,13 @@ Expr* interp_from_packed(double* buf, size_t npts, size_t m);
  */
 Expr* interp_map_1d(const Expr* ifun, const Expr* list);
 
+/* Emit InterpolatingFunction::dmval for the out-of-domain input x, and count
+ * it.  interp_dmval_count is the running count, printed or silenced: a caller
+ * that compares it around an evaluation learns whether the value is an
+ * extrapolation (Plot). */
+void interp_note_dmval(double x);
+unsigned long interp_dmval_count(void);
+
 typedef struct InterpNative InterpNative;
 InterpNative* interp_native_new(const Expr* ifun, int der_extra);
 /* Whether interp_native_new would succeed -- through the evaluation cache, so

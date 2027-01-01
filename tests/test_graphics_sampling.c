@@ -275,9 +275,7 @@ void test_sampling_tiny_tail_no_false_breaks(void) {
  * than 10^-9 of the values beside it (SING_REL in sampling.c): 10^-12 on a
  * background of 0, 10^-6 on a background of 1.  A step of 10^-12 on a
  * background of 1 is below that, within what evaluation error can scatter,
- * and stays joined.  (Without a band such a step IS the displayed height, and
- * the numeric test breaks only at differences taller than that: steps of
- * Floor, UnitStep, ... are the symbolic Exclusions' job.) */
+ * and stays joined. */
 static size_t step_breaks(double base, double step, double lo, double hi) {
     size_t n;
     g_base = base; g_step = step;
@@ -295,6 +293,40 @@ void test_sampling_step_resolution(void) {
     ASSERT_MSG(step_breaks(1.0, 1e-6, 1.0 - 1e-7, 1.0 + 2e-7) == 1, "10^-6 step on 1: no break");
     ASSERT_MSG(step_breaks(1.0, 1e-12, 1.0 - 1e-13, 1.0 + 2e-13) == 0, "10^-12 step on 1: a break");
     ASSERT_MSG(step_breaks(1.0, 2 * DBL_EPSILON, 1.0, 1.0 + DBL_EPSILON) == 0, "2-ulp step on 1: a break");
+}
+
+/* Issue #360: a visible jump opens a break at any size, not only when it is
+ * taller than the displayed height; what is no jump stays joined. */
+static bool sawtooth_fn(double x, void* ctx, double* y) {
+    (void)ctx; *y = exp(-x / 5) * (x / 2 - floor(x / 2)); return true;
+}
+/* exactly 1. on a plateau right of each jump: a flat extremum beside it */
+static bool cos_mod_fn(double x, void* ctx, double* y) { (void)ctx; *y = cos(fmod(x, 2.0)); return true; }
+/* a small jump at 0, where the doubles do not run out */
+static bool jump_at_zero_fn(double x, void* ctx, double* y) { (void)ctx; *y = (x < 0 ? 1.0 : 1.1) + x; return true; }
+/* moves by 2% of its height between neighbouring doubles at 1, yet continuous */
+static bool ninth_root_fn(double x, void* ctx, double* y) {
+    (void)ctx; double d = x - 1.0; *y = d < 0 ? -pow(-d, 1.0 / 9) : pow(d, 1.0 / 9); return true;
+}
+/* rounding noise of 10^-2 at every x, on a smooth curve */
+static bool noisy_fn(double x, void* ctx, double* y) { (void)ctx; *y = x + 1e-2 * sin(1e18 * x); return true; }
+
+static size_t all_breaks(PlotSampleFn fn, double lo, double hi) {
+    size_t n;
+    PlotPoint* pts = plot_sample_adaptive(fn, NULL, lo, hi, 50, 6, -1, 0.0, 0.0, &n);
+    ASSERT(pts != NULL);
+    size_t c = count_breaks_near(pts, n, 0.5 * (lo + hi), hi - lo);
+    plot_points_free(pts);
+    return c;
+}
+
+void test_sampling_small_jumps(void) {
+    size_t c;
+    c = all_breaks(sawtooth_fn, 0.0, 19.9);   ASSERT_MSG(c == 9, "sawtooth: %zu breaks", c);
+    c = all_breaks(cos_mod_fn, 0.0, 5.9);     ASSERT_MSG(c == 2, "Cos[Mod]: %zu breaks", c);
+    c = all_breaks(jump_at_zero_fn, -1.0, 1.0); ASSERT_MSG(c == 1, "jump at 0: %zu breaks", c);
+    c = all_breaks(ninth_root_fn, 0.0, 3.0);  ASSERT_MSG(c == 0, "ninth root: %zu breaks", c);
+    c = all_breaks(noisy_fn, 0.0, 3.0);       ASSERT_MSG(c == 0, "noise: %zu breaks", c);
 }
 
 void test_yrange_clips_asymptote_spikes(void) {
@@ -355,6 +387,7 @@ int main(void) {
     TEST(test_sampling_breaks_at_unhit_poles);
     TEST(test_sampling_tiny_tail_no_false_breaks);
     TEST(test_sampling_step_resolution);
+    TEST(test_sampling_small_jumps);
     TEST(test_yrange_clips_asymptote_spikes);
     TEST(test_yrange_keeps_legitimate_extrema);
     TEST(test_yrange_few_points_uses_full_extent);

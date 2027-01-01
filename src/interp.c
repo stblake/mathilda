@@ -66,6 +66,16 @@
 #include "numeric.h"     /* numericalize, numeric_machine_spec (every build) */
 #include "comparisons.h" /* expr_sameq: periodic end values */
 
+/* InterpolatingFunction::dmval, and the count of extrapolated evaluations. */
+static unsigned long g_dmval_count = 0;
+unsigned long interp_dmval_count(void) { return g_dmval_count; }
+void interp_note_dmval(double x) {
+    g_dmval_count++;
+    mth_message("InterpolatingFunction", "dmval",
+                "Input value %g lies outside the range of data in the interpolating function. "
+                "Extrapolation will be used.", x);
+}
+
 /* Interpolation methods. */
 enum { METHOD_DEFAULT = 0, METHOD_SPLINE = 1, METHOD_HERMITE = 2 };
 
@@ -1556,7 +1566,7 @@ static Expr* interp_eval_double(Expr* domain, Expr* table, size_t m,
             if (u < x0) u += P;
             p[k] = u;
         } else if (f->has_range[k] && (p[k] < f->dmin[k] || p[k] > f->dmax[k])) {
-            mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", p[k]);
+            interp_note_dmval(p[k]);
         }
     }
 
@@ -1931,7 +1941,7 @@ static Expr* interp_vector_1d(Expr* domain, Expr* table, const Expr* arg, size_t
     if (ranged) {
         for (size_t i = 0; i < n; i++)
             if (q[i] < dmin || q[i] > dmax) {
-                mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", q[i]);
+                interp_note_dmval(q[i]);
                 break;
             }
     }
@@ -2390,7 +2400,7 @@ static Expr* interp_apply_fast1(Expr* ifun, const Expr* arg) {
     double x = arg->type == EXPR_REAL ? arg->data.real : (double)arg->data.integer;
     if (!(f->periodic && f->periodic[0]) && f->has_range[0]
         && (x < f->dmin[0] || x > f->dmax[0]))
-        mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", x);
+        interp_note_dmval(x);
     return expr_new_real(if1_eval(f, x, der));
 }
 
@@ -2462,7 +2472,7 @@ void interp_native_free(InterpNative* h) {
 static void interp_native_dmval(const IFun* f, double x) {
     if (!(f->periodic && f->periodic[0]) && f->has_range[0]
         && (x < f->dmin[0] || x > f->dmax[0]))
-        mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", x);
+        interp_note_dmval(x);
 }
 
 double interp_native_eval(InterpNative* h, double x) {
@@ -2499,7 +2509,7 @@ Expr* interp_map_1d(const Expr* ifun, const Expr* list) {
         /* one note per out-of-domain element, as one call per element gives
          * (the message funnel stops repeating them after three) */
         if (ranged && (q[i] < f->dmin[0] || q[i] > f->dmax[0]))
-            mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", q[i]);
+            interp_note_dmval(q[i]);
         out[i] = if1_eval(f, q[i], der);
     }
     int64_t dims[1] = { (int64_t)n };

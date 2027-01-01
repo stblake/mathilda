@@ -17,6 +17,7 @@
 #include "show.h"
 #include "sampling.h"
 #include "iter.h"
+#include "interp.h"
 #include "common.h"
 #include "eval.h"
 #include "compile/autocompile.h"
@@ -69,7 +70,27 @@ static bool plotrange_yband(Expr* rhs, double* lo, double* hi) {
     return false;
 }
 
+/* How far an extrapolated value may go (see plot_extrap_runaway).  Shared by
+ * the sub-ranges of one curve; u_lo/u_hi/n are the grid to read it from. */
 typedef struct {
+    double u_lo, u_hi;
+    long   n;
+    bool   known;
+    double limit;     /* largest |y| an extrapolated sample may have */
+} PlotExtrap;
+
+/* An interpolating function is extrapolated by its last polynomial piece.
+ * Past the blow-up of an NDSolve solution that piece is as narrow as the
+ * doubles allow, so its extrapolation reaches 10^163: no value of anything,
+ * yet it set the vertical range and hid the solution (issue #358).  An
+ * extrapolated sample more than PLOT_EXTRAP_MAX times the largest sample
+ * inside the domain is a gap.  At that ratio the curve inside the domain would
+ * be drawn flat, so nothing visible is lost; an ordinary extrapolation stays
+ * far below it and is drawn. */
+#define PLOT_EXTRAP_MAX 1e6
+
+typedef struct {
+    PlotExtrap*   extrap;          /* borrowed; NULL = draw every extrapolation */
     Expr*         var;             /* iterator symbol, borrowed */
     Expr*         body;            /* f, borrowed */
     Expr*         region_function; /* borrowed; NULL = none */
@@ -78,7 +99,7 @@ typedef struct {
     AutoCompiled* ac;              /* compiled body fast path; NULL = interpreter */
 } PlotEvalCtx;
 
-static bool plot_eval_fn(double u, void* ctx_, double* y_out) {
+static bool plot_eval_raw(double u, void* ctx_, double* y_out) {
     PlotEvalCtx* ctx = (PlotEvalCtx*)ctx_;
     /* u is in world space; invert to get the original x for evaluation */
     double x = scale_invert(ctx->sf_x, u);
@@ -127,6 +148,41 @@ static bool plot_eval_fn(double u, void* ctx_, double* y_out) {
         else *y_out = wy;
     }
     return ok;
+}
+
+/* Is the extrapolated value y beyond PLOT_EXTRAP_MAX times the largest sample
+ * inside the domain?  That scale is read once per curve, silently, and only
+ * when a first extrapolated sample asks for it: a body without an
+ * interpolating function never pays for it.  A curve with no sample inside the
+ * domain has no scale, and is drawn as it is. */
+static bool plot_extrap_runaway(PlotEvalCtx* ctx, double y) {
+    PlotExtrap* ex = ctx->extrap;
+    if (!ex->known) {
+        unsigned long fired = mth_msg_fired_count();
+        double top = 0.0;
+        bool any = false;
+        mth_msg_suppress_push();
+        for (long i = 0; i < ex->n; i++) {
+            double v, u = ex->u_lo + (ex->u_hi - ex->u_lo) * ((double)i / (double)(ex->n - 1));
+            unsigned long before = interp_dmval_count();
+            if (!plot_eval_raw(u, ctx, &v) || interp_dmval_count() != before) continue;
+            any = true;
+            if (fabs(v) > top) top = fabs(v);
+        }
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(fired);
+        ex->limit = any && top > 0.0 ? PLOT_EXTRAP_MAX * top : INFINITY;
+        ex->known = true;
+    }
+    return fabs(y) > ex->limit;
+}
+
+static bool plot_eval_fn(double u, void* ctx_, double* y_out) {
+    PlotEvalCtx* ctx = (PlotEvalCtx*)ctx_;
+    if (!ctx->extrap) return plot_eval_raw(u, ctx, y_out);
+    unsigned long before = interp_dmval_count();
+    if (!plot_eval_raw(u, ctx, y_out)) return false;
+    return interp_dmval_count() == before || !plot_extrap_runaway(ctx, *y_out);
 }
 
 /* ---- Option parsing ---- */
@@ -818,10 +874,13 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
     PlotPoint* pts = NULL;
     size_t npts = 0, cap = 0;
     double wslo = scale_apply(sopts->sf_x, xmin), wshi = scale_apply(sopts->sf_x, xmax);
+    PlotExtrap extrap = { .u_lo = wslo, .u_hi = wshi,
+                          .n = sopts->plot_points > 2 ? sopts->plot_points : 2 };
     for (size_t r = 0; r < nranges; r++) {
         if (!(ranges[r].lo < ranges[r].hi)) continue;
         PlotEvalCtx ctx = { .var = var, .body = body, .region_function = sopts->region_function,
-                            .sf_x = sopts->sf_x, .sf_y = sopts->sf_y, .ac = ac };
+                            .sf_x = sopts->sf_x, .sf_y = sopts->sf_y, .ac = ac,
+                            .extrap = isfinite(wslo) && isfinite(wshi) ? &extrap : NULL };
         /* Sample in world (scaled) space so the grid is uniform on-screen */
         double slo = scale_apply(sopts->sf_x, ranges[r].lo);
         double shi = scale_apply(sopts->sf_x, ranges[r].hi);
