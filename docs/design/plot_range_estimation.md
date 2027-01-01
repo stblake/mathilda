@@ -1556,9 +1556,10 @@ corners sum to `2 Pi m`; a cell with `m != 0` is refined by Newton's method on `
 (`m > 0`) or `1/f` (the derivative by a central difference; at most two cells
 away). This finds the zeros Solve gives up on: `E^z == z` gives Solve one branch,
 `-ProductLog[-1]`, and the grid the branches `k = +-1` (`2.06 +- 7.59 I`). A cell
-crossed by a cut has an arbitrary winding; the circle test drops what it gives. A
-body slower than ~0.1 ms a value (the interpreter's `Zeta`) gets coarser grids,
-each at most 0.4 s.
+crossed by a cut has an arbitrary winding; the circle test drops what it gives. The
+nodes sit `0.12` and `0.23` of a cell off the axes, are evaluated from the origin
+outward, and a nonzero winding is checked on the edges sampled twice (and four
+times) as finely; a slow body gets coarser grids (§19.8).
 
 ### 19.2 Confirmation
 
@@ -1605,7 +1606,7 @@ equation returns the roots in a region of its own choosing (`BesselJ[0, z]`:
 twenty zeros out to `-49`, not symmetrically). Their points are marked, and for the
 window a kind with eight or more marked points is read through the representatives
 rule as if it were infinite: `BesselJ[0, z]` `{-55 - 40 I, 25 + 40 I}` ->
-`{-17 - 15 I, 14 + 16 I}`, `AiryAi[z]` `{-31 - 15 I, -1 + 15 I}` -> `{-7.6 - 3 I,
+`{-17 - 15 I, 14 + 16 I}` (and, cut by its growth, §19.8, `{-12 - 10 I, 8 + 10 I}`), `AiryAi[z]` `{-31 - 15 I, -1 + 15 I}` -> `{-7.6 - 3 I,
 -1.6 + 3 I}`. Solve's finite answers are never cut (the 100 roots of `z^100 - 1`,
 the roots of a polynomial wherever they are); the routines report everything found.
 
@@ -1649,6 +1650,10 @@ The candidate is verified at nine scattered points (`|f(z + P) - f(z)| <= 1e-7
   of the run about the origin, so that `f` is seen leaving the band (`Exp[z^2]`:
   `+-1.8`, its four sectors). No readable circle: `+-10`, or `max(1, |c|/2)` about a
   lone feature.
+- **Growth** (§19.8): a periodic or multi-feature square is cut down, or moved, to
+  where `|f|` stays within 1000-fold of its level across the features, when it
+  grows faster than any power past that (`MathieuC[3, 1, z]` `+-2.2`;
+  `Exp[Exp[z]]` moved to `Re z <= 2`, two periods kept).
 - **Safeguards**: the square is rounded outward to a nice step on both axes and
   then to equal widths (exact periodic ends kept), each axis through `pr_sane`
   (finite, ordered, `<= 1e15`, minimum width `max(1e-10, 1e-6 |centre|)`), and at
@@ -1660,8 +1665,8 @@ The candidate is verified at nine scattered points (`|f(z + P) - f(z)| <= 1e-7
 Budgets: the 2-D estimator's (`PR_BUDGET_2D`, 3 s per function, scaled by
 `MATHILDA_TC_SCALE`), each Solve `PR_SOLVE_SECS` and NSolve `PR_NSOLVE_SECS` under
 `pr_guarded` (TimeConstrained, `$RecursionLimit` overflow contained), every probe
-quiet. Typical bodies take 1-10 ms; `Zeta[z]` 1.5 s (about 1 ms per interpreted
-value).
+quiet. Typical bodies take 1-10 ms (5 000-10 000 compiled values); `Zeta[z]`
+0.6 s (~1 000 values, 0.5 ms each, interpreted; it was 1.5-2 s).
 
 ### 19.5 Routines
 
@@ -1715,11 +1720,11 @@ its window is the same.
 | `Tan[1/z]` | `+-0.65` | 2 | zeros and poles crowding 0 |
 | `Exp[z^2]` | `+-1.8` | 7 | no feature: the four sectors |
 | `Gamma[z]` | `{-4.6 - 2.6 I, 0.6 + 2.6 I}` | 4 | poles `0 .. -4` |
-| `Sin[z]/z` | `+-18` | 1 | zeros `+-Pi .. +-5 Pi`; the square leaves much white off the axis (acceptable) |
-| `E^z - z` | `{-9 - 11 I, 13 + 11 I}` | 1 | the three zeros nearest the origin |
-| `BesselJ[0, z]` | `{-17 - 15 I, 14 + 16 I}` | 6 | the zeros to `+-15` (a partial set, cut) |
+| `Sin[z]/z` | `+-11` | 2 | zeros `+-Pi .. +-3 Pi`; cut by growth from `+-18`, where `|f|` reached `10^6.3` off the axis |
+| `E^z - z` | `{-13 - 11 I, 9 + 11 I}` | 2 | the three zeros nearest the origin; moved left, off the growth of `E^z` |
+| `BesselJ[0, z]` | `{-12 - 10 I, 8 + 10 I}` | 8 | the zeros to `+-8` (a partial set, cut; by growth from `{-17 - 15 I, 14 + 16 I}`, `10^6` at the corners) |
 | `z^(1/3)` | `+-8` | 1 | branch point; `|z|^(1/3)` reaches 2 at 8 |
-| `Zeta[z]` | `{-9 - 5.5 I, 2 + 5.5 I}` | 1466 | the pole 1 and the trivial zeros to `-8`; the first nontrivial zero (`14.1 I`) is beyond the grids (open issue) |
+| `Zeta[z]` | `{-9 - 5.5 I, 2 + 5.5 I}` | 620 | the pole 1 and the trivial zeros to `-8`; the first nontrivial zero (`14.1 I`) is beyond the grids (open issue) |
 
 `leaks --atExit` over the estimator, every routine and the rewritten plots of the
 reference cases: 0 leaks (the plotters' own argument array, which `builtin_complexplot`
@@ -1791,7 +1796,148 @@ its own bar, as in ComplexPlot.
 
 Tests: `tests/test_plot_range_complex.c` (`test_complexplot3d_*`).
 
-### 19.8 Open issues
+### 19.8 Growth and cost (`MathieuC[3, 1, z]`)
+
+`ComplexPlot3D[MathieuC[3, 1, z]]` took ~22 s: the estimate 4 s and `{-10 - 10 I,
+10 + 10 I}`, the grid the rest. `MathieuC` grows double-exponentially in `Im z`
+(`|f|` ~ `10^8` at `3 + 5 I`, `10^455` at `5 + 7 I`, `10^5201` at `10 + 10 I`), so on
+that square the structure -- the zeros on the real axis and the oscillation near
+it -- is a speck in a clipped wall.
+
+**Why the estimate was slow.** Not the number of values (2 400, fewer than a typical
+body's 7 000) but where they came from. The body compiles (`autocompile_new_z`),
+and the compiled machine kernel declines where `|f|` is large; `cz_at` then asked
+the interpreter, which computes an overflowing `MathieuC` at arbitrary precision,
+10-20 ms a value, for a number the estimator cannot read (it reads machine values
+only) -- 246 of them in the `S = 10` grid were 3.15 s of the 4 s. That grid ran the
+3 s budget out, so the classification never ran (no feature confirmed), the lone-
+feature scale found nothing and the window fell back to `+-10`. Three more costs
+showed once that was fixed: Newton's method never met its `1e-13` step test at the
+noise floor of the kernel's values and ran all 40 steps (120 values) from every
+winding cell; a `40 x 40` grid over `[-10, 10]^2` reads a phase that turns by 270
+degrees along a cell edge (where `f` grows) as -90, so cells of an entire function
+showed windings of -1 and Newton's method ran from each; and the real zeros were
+never found by the grid at all: its nodes sat `0.0023` of a cell off the real axis,
+where the phase turns by very nearly `Pi` between two nodes and the sign of the turn
+is decided by rounding (the zeros came from NSolve, on one side only).
+
+**The fixes** (`plotrange_complex.c`):
+
+- *The interpreter's useless values* (`cz_at`). An interpreter value that costs more
+  than 0.2 ms and is no machine number or exceeds `10^15` is recorded; a *survey* of
+  a region (the grids' nodes, the defined-check, the growth transects) does not ask
+  the interpreter within 1.5 sampling steps of a recorded point, and records the
+  skipped point too -- so the skipped set spreads through the region where the
+  kernel declines next to a useless value and stops where the kernel works again.
+  The grid evaluates its nodes from the origin outward, so that region is entered
+  from inside and skipped alike in every direction (row by row it was entered from
+  below, and skipped down to the real axis on one side only). Local evaluations (the
+  circles and Newton steps about a feature) always ask: `MathieuC`'s kernel declines
+  at a real zero too, at a tiny imaginary part, where the interpreter is cheap and
+  right.
+- *Newton's method* stops at a step below `1e-8` of the size that no longer halves.
+- *Cell windings* are checked on 8 boundary points (16 when they disagree); a cell
+  whose readings differ is unresolved and gives 0.
+- *The grid nodes* sit `0.12` and `0.23` of a cell off the axes.
+- *Cost-aware sizes*: each grid is sized from the measured cost per value so far
+  (`CZ_GRID_SECS` = 0.05 s, at least `10 x 10` cells), its Newton refinements run
+  nearest the origin first within the same budget (at least 200 values), a body over
+  20 us a value gets 32-point circles, and the defined-check over 0.1 ms a value a
+  `7 x 7` grid.
+
+**Growth** (`cz_growth_fit`). *Displayable* means `|f|` within `CZ_GROWTH_DECADES =
+3` decades (1000-fold) of its level at the features: DiscretePlot's faster-than-
+power growth cut (`PD_GROWTH`), and what the periodic windows judged readable already
+reach (`Exp[z]` 535 at `2 Pi`, `Sin[z]` and `Cosh[z]` 268). It is one bound for both
+plotters: ComplexPlot's lightness `|f|/(1 + |f|)` is white from `|f|` ~ 20, so a
+growth to 1000 is a white margin round the structure, not its whole picture; and
+ComplexPlot3D's surface runs to the true maximum of `|f|` when nothing runs away
+(`plot3d_height_band`, §19.7), so beyond 1000-fold the structure is a flat floor
+under a wall (`MathieuC` on `+-10`: the band reached `10^5201`).
+
+- The *level* of `|f|` on a transect is the upper quartile of `log10 |f|` over its
+  samples (an undefined value -- an overflow, a skipped value -- counts as above
+  every level): not the median, which is 1 across `Exp[Exp[z]]`'s growth (huge where
+  `Cos[Im z] > 0`, tiny where it is negative), nor the maximum, which a pole on the
+  transect sets.
+- The *features' box* is the bounding box of the features the window was chosen
+  from, padded by half their median spacing (at least `H/8`; `c +- H/4` with none).
+  Its *level* `L0` is read along the two lines through the centre across the box:
+  the larger of those that are calm (largest value within 3 decades of their median),
+  the lower if neither is. The box itself is not read: `MathieuC`'s zeros on the
+  imaginary axis (`+-1.49 I`, `+-2.04 I`, `+-2.39 I`, ...) put its corners at
+  `10^3.5`. A line can be the growth itself (`Erf`'s imaginary axis); and the larger
+  calm line, because `Sin[z]/z` decays along the real axis (`10^-0.9`) and that level
+  would cut off its zeros at `+-3 Pi`.
+- The *features that must stay* are the members of a finite set found whole, and
+  -- whatever set they belong to -- the features nearest the centre: those within
+  one typical spacing beyond the nearest one (`MathieuC`'s real zeros `+-1.207` and
+  its zeros `+-1.49 I`). Representatives of an infinite or partial set farther out
+  may be cut.
+- Each *side* is read outward from the box of the features that must stay, on
+  transects across the box of the nearest features, padded by half their spacing
+  (`MathieuC` grows in `Im z`, not along the real axis; `Exp[Exp[z]]` toward `+Re z`
+  only; a periodic `f`'s box spans a whole period along it): the end and the middle
+  first (a side within the bound there is not cut), then 12 transects and 6
+  bisections to where the level passes `L0 + 3`. A side whose first transect is
+  already past the bound cannot be cut outside what must stay; it waits a round
+  for the other axis to be cut. Each round reads every side across the cuts of
+  the round before, so the order of the sides does not matter. The cut is made only
+  when the growth is faster than any power: the rise over the outer half of the
+  distance at least 1.5 times that over the quarter before (`r^k` rises by
+  `k log10 2` over both, an exponential twice as much over the outer half).
+- The *square* is then the largest inside the cut sides, moved as little as
+  possible (the moved side on a nice step), never smaller than what must stay nor
+  than the features' spacing; exact period multiples survive on the period's axis
+  when the half-width is kept (`Exp[Exp[z]]`: `{-10.57 - 6.28 I, 2 + 6.28 I}`).
+- A growth along the diagonals is seen on the square's own *boundary* (the level of
+  its four edges): while that passes the bound, faster than any power, the square
+  shrinks about its centre (bisected), with the same floor (`AiryBi[z]`, which grows
+  in the sectors `|Arg z| < Pi/3`: `{-5.5 - 5 I, 4.5 + 5 I}`).
+
+**With an accurate kernel (v0.7742).** The first version of this rule read every
+side across the whole features' box, started each at the features that must stay
+(then only the whole finite sets), and applied the sides one after another, each
+across the cuts of the ones before. When `MathieuC`'s machine kernel began to answer
+throughout the growth region (it had declined there, so those values were
+undefined), its sides toward `+-Re z` started on the imaginary axis, which is calm
+(`|f|` = 1.03, 1.13, 0.20, 0.12 at `y` = 0 .. 3) while `|f|` is `10^3` a little off
+it, were cut at `+-0.07`, and the sides toward `+-I Infinity`, then read across that
+sliver, along the calm axis: `{-0.2 - 0.02 I, 0.2 + 0.38 I}`, missing the real zeros
+`+-1.207`; `MathieuS[2, 1, z]` `{-0.03 + 0.29 I, 0.03 + 0.35 I}`. Nothing false had
+been found -- the features were right -- the cut closed in on the centre. The three
+guards above (the nearest features always stay, the transects cross their box only,
+rounds independent of order) and the floor at the features' spacing make the window
+the same with either kernel; the boundary check then catches the diagonal growth the
+narrower transects no longer see.
+
+The lone-feature and no-feature windows are not read: they end where `|f|` leaves
+`[1/2, 2]` (twice that with none), well inside the bound.
+
+On main v0.7742 (accurate Mathieu kernel; before: without this change):
+
+| `f` | window before | after | max `log10 |f|` before -> after | estimate ms before -> after | plot 3D / 2D ms before -> after |
+|---|---|---|---|---|---|
+| `MathieuC[3, 1, z]` | `+-8` | `+-2.2` | 1292 -> 3.3 | 1310-1370 -> 390-405 | 9221 / 3456 -> 778 / 1150 |
+| `MathieuS[2, 1, z]` | `+-4` | `+-2.4` | 22.3 -> 3.8 | 1180-1240 -> 466-497 | 1610 / 3057 -> 767 / 1359 |
+| `Exp[Exp[z]]` | `+-2 Pi` | `{-10.57 - 2 Pi I, 2 + 2 Pi I}` | 232.6 -> 3.2 | 6-9 -> 7 | 1139 / 642 -> 276 / 638 |
+| `BesselJ[0, z]` | `{-17 - 15 I, 14 + 16 I}` | `{-12 - 10 I, 8 + 10 I}` | 6.0 -> 3.4 | 6-8 -> 8 | 230 / 627 -> 277 / 593 |
+| `Sin[z]/z` | `+-18` | `+-11` | 6.3 -> 3.4 | 1 -> 2 | |
+| `Erf[z]` | `+-6.5` | `+-3` | 17.3 -> 3.2 | | |
+| `AiryBi[z]` | `{-7 - 6.5 I, 6.5 + 7 I}` | `{-5.5 - 5 I, 4.5 + 5 I}` | 7.5 -> 4.5 | | |
+| `Zeta[z]` | `{-9 - 5.5 I, 2 + 5.5 I}` | same | 1.0 | 1750-2310 -> 620-650 | (grid interpreted: ~38 s / ~147 s, unchanged) |
+| `Exp[z]`, `Sin[z]`, `Cosh[z]`, `Tan[z]`, `Gamma[z]`, `Exp[z^2]`, `1/(z^2 + 1)`, `Log[z]`, `Sqrt[z]`, `z^5 - 1`, `AiryAi[z]`, `3` | unchanged | unchanged | <= 2.8 | 1-16 -> 3-13 | ~0.2 / 0.4 s |
+
+On the older kernel (v0.7715, which declined in the growth) the estimate was 4 s
+and `+-10` for both `MathieuC` and `MathieuS`, now `+-2.2` in 0.35 s / 0.5 s.
+`MathieuC`'s estimate (~24 000 values) is now the kernel's 15-40 us a value in the
+growth band, and the 60 genuine zeros of `MathieuC` in `[-10, 10]^2` it classifies;
+`Zeta`'s plot grid is interpreted throughout: neither is the window's choice. The
+cost of the last estimate is `plot_estimate_complex_cost` (values, interpreted,
+wasted: interpreter values that gave no machine number), which the tests bound
+instead of the time.
+
+### 19.9 Open issues
 
 - The lightness is absolute (`L = |f|/(1 + |f|)`), so a window chosen for its
   features is black where `|f|` is tiny everywhere (`z^2 - 10^-6`: the two zeros at

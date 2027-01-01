@@ -209,6 +209,103 @@ void test_infinite_sets_without_period(void) {
     if (!(r[0] <= -3 * M_PI && r[1] >= 3 * M_PI && fabs(r[0] + r[1]) < 1e-9)) fail4("Sin[z]/z zeros", "Sin[z]/z", r);
 }
 
+/* ---- growth: the window keeps |f| displayable (§19.4) ---- */
+
+/* The largest log10 |f| on a 41 x 41 grid over the window r of body f. */
+static double max_log_modulus(const char* f, const double r[4]) {
+    char buf[1400];
+    snprintf(buf, sizeof buf,
+             "N[Max[Select[Flatten[Quiet[Table[Log10[Abs[N[(%s) /. z -> x + I y]]], "
+             "{x, %.17g, %.17g, %.17g}, {y, %.17g, %.17g, %.17g}]]], NumericQ]]]",
+             f, r[0], r[1], (r[1] - r[0]) / 40, r[2], r[3], (r[3] - r[2]) / 40);
+    return eval_real(buf);
+}
+
+/* The window of f keeps |f| within `decades` of 1 (the features' level of
+ * these bodies is ~1; the bound is 3 decades, plus the outward rounding and
+ * the corners, which the transects across the features do not read). */
+static void expect_displayable(const char* f, double decades, double r[4]) {
+    est(f, r);
+    double m = max_log_modulus(f, r);
+    if (!(m <= decades)) {
+        fprintf(stderr, "FAIL: max log10|f| = %g over the window of %s (bound %g)\n", m, f, decades);
+        fail4("undisplayable growth", f, r);
+    }
+}
+
+static void expect_cost(const char* f, size_t max_evals, size_t max_interp, size_t max_wasted) {
+    size_t ev = 0, in = 0, wa = 0;
+    double r[4];
+    est(f, r);
+    plot_estimate_complex_cost(&ev, &in, &wa);
+    if (ev == 0 || ev > max_evals || in > max_interp || wa > max_wasted) {
+        fprintf(stderr, "FAIL: estimate of %s cost %zu values (%zu interpreted, %zu wasted); bounds %zu, %zu, %zu\n",
+                f, ev, in, wa, max_evals, max_interp, max_wasted);
+        abort();
+    }
+}
+
+void test_growth_displayable(void) {
+    double r[4];
+    /* MathieuC grows double-exponentially in Im z (10^5201 at 10 + 10 I):
+     * the window was +-10 +-10 I, a black speck of structure on white; it is
+     * now the square where |f| stays within 1000-fold across the features,
+     * with the real zeros +-1.207 inside */
+    expect_displayable("MathieuC[3, 1, z]", 4.0, r);
+    static const double mc[][2] = { { -1.20718, 0 }, { 1.20718, 0 } };
+    expect_contains("MathieuC[3, 1, z]", mc, 2);
+    if (!(r[1] - r[0] >= 3)) fail4("MathieuC window too small", "MathieuC[3, 1, z]", r);
+    /* the features nearest the centre always stay and the square is never
+     * far below their spacing: with a machine kernel accurate throughout the
+     * growth (v0.7742) MathieuC's calm imaginary axis (|f| <= 1.13, 10^3 a
+     * little off it) let the sides toward +-Re z be cut at +-0.07 --
+     * {-0.2 - 0.02 I, 0.2 + 0.38 I}, MathieuS {-0.03 + 0.29 I, 0.03 + 0.35 I} */
+    expect_displayable("MathieuS[2, 1, z]", 4.0, r);
+    static const double ms[][2] = { { -1.92066, 0 }, { 0, 0 }, { 1.92066, 0 } };
+    expect_contains("MathieuS[2, 1, z]", ms, 3);
+    if (!(r[1] - r[0] >= 3)) fail4("MathieuS window too small", "MathieuS[2, 1, z]", r);
+    /* AiryBi grows in the sectors |Arg z| < Pi/3, along neither axis: the
+     * square's boundary reads it */
+    expect_displayable("AiryBi[z]", 5.0, r);
+    static const double ab[][2] = { { -1.17371, 0 }, { -3.27109, 0 } };
+    expect_contains("AiryBi[z]", ab, 2);
+    /* Exp[Exp[z]]: 10^232 at 2 Pi; the two periods along the imaginary axis
+     * stay (exactly), the square moves left, away from the growth */
+    expect_displayable("Exp[Exp[z]]", 4.0, r);
+    if (fabs(r[2] + 2 * M_PI) > 1e-12 || fabs(r[3] - 2 * M_PI) > 1e-12) fail4("Exp[Exp[z]] keeps two periods", "Exp[Exp[z]]", r);
+    if (!(r[0] < -M_PI && r[1] > 1 && r[1] < 3)) fail4("Exp[Exp[z]] moved off its growth", "Exp[Exp[z]]", r);
+    /* Exp[z^2] (no feature: its four sectors) is displayable as it was */
+    expect_displayable("Exp[z^2]", 2.0, r);
+    /* the zeros of BesselJ[0, z] to +-5.5, |f| 10^6 at the old corners */
+    expect_displayable("BesselJ[0, z]", 4.0, r);
+    static const double bj[][2] = { { -5.5201, 0 }, { -2.4048, 0 }, { 2.4048, 0 }, { 5.5201, 0 } };
+    expect_contains("BesselJ[0, z]", bj, 4);
+    /* growth under the bound keeps its window: the periodic ones, a power */
+    expect_window("Sin[z]", -2 * M_PI, 2 * M_PI, -2 * M_PI, 2 * M_PI, 1e-12);
+    expect_window("Exp[z]", -2 * M_PI, 2 * M_PI, -2 * M_PI, 2 * M_PI, 1e-12);
+    expect_window("Cosh[z]", -2 * M_PI, 2 * M_PI, -2 * M_PI, 2 * M_PI, 1e-12);
+    expect_window("z^5 - 1", -1.6, 1.6, -1.6, 1.6, 1e-9);
+    expect_window("Gamma[z]", -4.6, 0.6, -2.6, 2.6, 1e-9);
+}
+
+void test_estimator_cost(void) {
+    /* MathieuC: where its value leaves the machine range the interpreter
+     * used to compute it at arbitrary precision and throw it away; the
+     * estimate ran out of budget before confirming a feature (the window
+     * checks in test_growth_displayable catch that).  The counts hold with a
+     * machine kernel that declines in the growth and with one that does not
+     * (v0.7742): ~10 000 / ~25 000 values, 1 300 .. 1 700 interpreted. */
+    expect_cost("MathieuC[3, 1, z]", 45000, 4000, 1500);
+    expect_cost("MathieuS[2, 1, z]", 45000, 4000, 1500);
+    /* typical bodies: compiled values only, a few thousand of them */
+    expect_cost("Sin[z]", 20000, 0, 0);
+    expect_cost("z^5 - 1", 20000, 0, 0);
+    expect_cost("BesselJ[0, z]", 20000, 0, 0);
+    /* the interpreter's Zeta (~0.5 ms a value) gets coarse grids: ~1000
+     * values, not ~4700 */
+    expect_cost("Zeta[z]", 2500, 2500, 50);
+}
+
 /* ---- the routines ---- */
 
 static void expect_eval(const char* in, const char* out) { assert_eval_eq(in, out, 0); }
@@ -487,6 +584,8 @@ int main(void) {
     TEST(test_branch_points_and_cuts);
     TEST(test_essential_singularities);
     TEST(test_infinite_sets_without_period);
+    TEST(test_growth_displayable);
+    TEST(test_estimator_cost);
     TEST(test_routine_zeros_poles);
     TEST(test_routine_branch_points);
     TEST(test_routine_branch_cuts);

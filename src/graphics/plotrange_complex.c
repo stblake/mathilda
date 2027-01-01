@@ -48,6 +48,15 @@ typedef double _Complex cplx;
 #define CZ_MAX_OCC     24      /* multivalued occurrences read per body */
 #define CZ_BAND        2.0     /* the readable modulus band [1/2, 2] of a lone feature */
 #define CZ_MARGIN      2.0     /* across a period: half-width / half-extent of the strip features */
+#define CZ_GRID_OX     0.1234567   /* the grid nodes' offset from the axes, in cells */
+#define CZ_GRID_OY     0.2345678
+#define CZ_GRID_SECS   0.05    /* a slow body's argument-principle grid costs about this */
+#define CZ_NEWTON_MIN_EVALS 200  /* a grid's Newton refinements: at least this many values */
+#define CZ_GROWTH_DECADES 3.0  /* displayable: |f| within 1000-fold of its level at the features */
+#define CZ_GROWTH_FAST 1.5     /* faster than a power: the outer half rises 1.5x the quarter before */
+#define CZ_GROWTH_PTS  13      /* samples on a growth transect */
+#define CZ_GROWTH_STEPS 12     /* transects per side */
+#define CZ_SLOW_EVAL   2e-5    /* seconds a value above which a body is slow (half the circle samples) */
 
 /* ------------------------------------------------------------------ */
 /* Numbers and the complex sampler                                     */
@@ -93,39 +102,134 @@ static Expr* cz_expr(cplx z) {
 
 /* f(z) for complex z: compiled with a complex argument when possible
  * (autocompile_new_z, as ComplexPlot samples), else the interpreter with the
- * variable bound to Complex[x, y]. */
+ * variable bound to Complex[x, y].
+ *
+ * The interpreter's fallback is needed where the compiled kernel declines
+ * and the value is an ordinary one (MathieuC's machine kernel declines near
+ * a real zero at a tiny imaginary part, 0.1 ms a value; the interpreter's
+ * Zeta is the only one there is, 0.4 ms).  It is useless where f has left
+ * the range any window can show: MathieuC[3, 1, z] is 10^13 .. 10^294 over
+ * most of the rows |Im z| > 4 of [-10, 10]^2, beyond the machine range from
+ * 10 + 10 I, and there the kernel declines and the interpreter takes 2-3 ms
+ * for a huge value and 10-20 ms (arbitrary precision) for an overflowing
+ * one: 246 such values were 3.2 s of MathieuC's 3.7 s estimate, and left the
+ * classification and the window past the budget (the fallback window).
+ * So when a survey of a region samples at step h (the grids' nodes, the
+ * check that the window is defined, the growth transects), a costly
+ * interpreter value (over CZ_INTERP_COSTLY seconds) that is no machine number
+ * or exceeds 10^CZ_HUGE_LOG is recorded, and the survey does not ask the
+ * interpreter again within CZ_SKIP_NEAR h of a recorded point -- where the
+ * skipped point is recorded too, so the skipped set spreads through the
+ * region where the kernel declines next to a useless value and stops where
+ * the kernel works again (the grids evaluate from the origin outward, so it
+ * is entered from inside, alike in every direction).  The circles and
+ * Newton steps about a feature are local and always ask: MathieuC's kernel
+ * declines at the real zeros too, at a tiny imaginary part, where the
+ * interpreter is cheap and right. */
+#define CZ_INTERP_COSTLY 2e-4
+#define CZ_HUGE_LOG      15.0
+#define CZ_SKIP_NEAR     1.5
+
+typedef struct {
+    size_t evals;         /* values asked for */
+    size_t interp;        /* of which by the interpreter */
+    double secs;          /* time spent on the values kept */
+    cplx*  useless;       /* the costly useless interpreter points of surveys ... */
+    double* urad;         /* ... and the radius about each where a survey does not ask */
+    size_t nuseless, capuseless;
+    double survey;        /* > 0: a survey of a region is sampling at this step (the skip applies) */
+} CzCost;
+
 typedef struct {
     Expr*         body;   /* borrowed */
     AutoCompiled* ac;
+    CzCost*       cost;   /* owned; mutable through a const CzFn */
+    int           ring;   /* samples on a probe circle (fewer for a slow body) */
 } CzFn;
+
+/* Evaluations made by the estimate in progress, over every CzFn it opens
+ * (plot_estimate_complex_cost). */
+static size_t cz_total_evals, cz_total_interp, cz_total_wasted;
 
 static void czfn_init(CzFn* f, PrScope* s, Expr* body) {
     f->body = body;
     f->ac = body ? autocompile_new_z(body, (const Expr* const*)s->vars, 1) : NULL;
+    f->cost = calloc(1, sizeof(CzCost));
+    f->ring = CZ_RING;
 }
 
 static void czfn_free(CzFn* f) {
+    if (f->cost) { free(f->cost->useless); free(f->cost->urad); }
     if (f->ac) autocompiled_free(f->ac);
+    free(f->cost);
     f->ac = NULL;
+    f->cost = NULL;
     f->body = NULL;
 }
+
+/* Seconds per value of f so far (0 before the first). */
+static double czfn_per_eval(const CzFn* f) {
+    return f->cost && f->cost->evals ? f->cost->secs / (double)f->cost->evals : 0;
+}
+
+/* Is z within the radius of a recorded useless point? */
+static bool cz_near_useless(const CzCost* c, cplx z) {
+    for (size_t i = c->nuseless; i-- > 0;)     /* newest first: the neighbours */
+        if (cabs(z - c->useless[i]) <= c->urad[i]) return true;
+    return false;
+}
+
+/* Record a useless point met by a survey sampling at step h: no survey
+ * asks the interpreter again within CZ_SKIP_NEAR h of it. */
+static void cz_note_useless(CzCost* c, cplx z, double h) {
+    if (c->nuseless == c->capuseless) {
+        c->capuseless = c->capuseless ? 2 * c->capuseless : 64;
+        c->useless = realloc(c->useless, sizeof(cplx) * c->capuseless);
+        c->urad = realloc(c->urad, sizeof(double) * c->capuseless);
+    }
+    c->useless[c->nuseless] = z;
+    c->urad[c->nuseless++] = CZ_SKIP_NEAR * h;
+}
+
+/* A survey of a region sampling at step h begins (h > 0) or ends (0). */
+static void czfn_survey(const CzFn* f, double h) { if (f->cost) f->cost->survey = h; }
 
 /* True and *w set iff f(z) is a finite complex number. */
 static bool cz_at(PrScope* s, const CzFn* f, cplx z, cplx* w) {
     if (!f->body) return false;
+    CzCost* c = f->cost;
+    double t0 = pr_now();
+    c->evals++;
+    cz_total_evals++;
     if (f->ac) {
         cplx out;
         if (autocompiled_eval_z(f->ac, &z, &out)) {
+            c->secs += pr_now() - t0;
             if (isfinite(creal(out)) && isfinite(cimag(out))) { *w = out; return true; }
             return false;
         }
+        if (c->survey > 0 && cz_near_useless(c, z)) {
+            /* presumed useless too: the skipped set grows through the region
+             * where the kernel declines, and stops where it works again */
+            cz_note_useless(c, z, c->survey);
+            return false;
+        }
     }
+    c->interp++;
+    cz_total_interp++;
     Expr* v = mk2(SYM_Complex, expr_new_real(creal(z)), expr_new_real(cimag(z)));
     iter_bind(s->vars[0], v);
     expr_free(v);
     Expr* r = evaluate(f->body);
     bool ok = cz_number(r, w);
     expr_free(r);
+    double dt = pr_now() - t0;
+    if (!ok) cz_total_wasted++;
+    if (f->ac && dt > CZ_INTERP_COSTLY && (!ok || !(log10(cabs(*w)) <= CZ_HUGE_LOG))) {
+        /* its cost is not the cost per value ahead */
+        if (c->survey > 0) cz_note_useless(c, z, c->survey);
+    } else
+        c->secs += dt;
     return ok;
 }
 
@@ -578,9 +682,14 @@ static void cz_walk(CzWalk* W, const Expr* e, int depth) {
 
 /* Newton's method from z on f (pole: on 1/f), the derivative by a central
  * difference, at most 40 steps and never further than `reach` from the
- * start.  False when it does not converge. */
+ * start.  False when it does not converge.  Converged: a step below 1e-13
+ * of the size, or -- at the noise floor of the values, which a kernel
+ * accurate to a few ulps of a large intermediate reaches well above 1e-13
+ * (MathieuC) -- a step below 1e-8 of the size that no longer halves: every
+ * Newton run there took all 40 steps, 120 values. */
 static bool cz_newton(PrScope* s, const CzFn* f, bool pole, int m, cplx* z, double reach) {
     cplx z0 = *z, x = *z;
+    double prev = INFINITY;
     if (m == 0) m = 1;
     m = abs(m);
     for (int it = 0; it < 40; it++) {
@@ -598,10 +707,56 @@ static bool cz_newton(PrScope* s, const CzFn* f, bool pole, int m, cplx* z, doub
         cplx step = m * w / dw;
         x -= step;
         if (cabs(x - z0) > reach) return false;
-        if (cabs(step) < 1e-13 * fmax(1.0, cabs(x))) { *z = x; return true; }
+        double st = cabs(step), sz = fmax(1.0, cabs(x));
+        if (st < 1e-13 * sz || (st < 1e-8 * sz && st > 0.5 * prev)) { *z = x; return true; }
+        prev = st;
     }
     *z = x;
     return true;
+}
+
+static int cz_abs_cmp(const void* a, const void* b);
+
+/* The winding number of f around the boundary of the square cell of side h
+ * at corner x0 sampled k times per edge (counterclockwise from x0), the
+ * corner values given; 0 with *ok false when a value is undefined. */
+static int cz_cell_boundary(PrScope* s, const CzFn* f, cplx x0, double h, const cplx cw[4], int k, bool* ok) {
+    static const double off[5][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { 0, 0 } };
+    double wind = 0;
+    cplx prev = cw[0];
+    *ok = true;
+    for (int e = 0; e < 4; e++)
+        for (int j = 1; j <= k; j++) {
+            cplx cur;
+            if (j == k) cur = cw[(e + 1) & 3];
+            else {
+                double t = (double)j / k;
+                double ox = off[e][0] + t * (off[e + 1][0] - off[e][0]), oy = off[e][1] + t * (off[e + 1][1] - off[e][1]);
+                if (!cz_at(s, f, x0 + h * (ox + oy * (cplx)I), &cur) || cabs(cur) == 0) { *ok = false; return 0; }
+            }
+            wind += carg(cur * conj(prev));
+            prev = cur;
+        }
+    return (int)lround(wind / (2 * M_PI));
+}
+
+/* The winding number of f around a grid cell from its corner values cw,
+ * trusted only when the edges sampled twice as finely agree: where f
+ * oscillates faster than the grid -- MathieuC[3, 1, z] where it grows: its
+ * phase turns by 270 degrees along one edge of a cell of a 40 x 40 grid over
+ * [-10, 10]^2, which the corners read as -90 -- the corners gave windings of
+ * -1, poles of an entire function, and Newton's method was run from each.
+ * A nonzero reading is checked on 8 boundary points, and on 16 when those
+ * disagree; two readings that differ give 0 (the cell is unresolved). */
+static int cz_cell_winding(PrScope* s, const CzFn* f, cplx x0, double h, const cplx cw[4]) {
+    bool ok;
+    int m4 = cz_cell_boundary(s, f, x0, h, cw, 1, &ok);
+    if (m4 == 0) return 0;
+    int m8 = cz_cell_boundary(s, f, x0, h, cw, 2, &ok);
+    if (!ok) return 0;
+    if (m8 == m4) return m4;
+    int m16 = cz_cell_boundary(s, f, x0, h, cw, 4, &ok);
+    return ok && m16 == m8 ? m8 : 0;
 }
 
 /* On an n x n grid over [-S, S]^2: the cells around which the phase winds
@@ -613,29 +768,67 @@ static void cz_grid_scan(PrScope* s, const CzFn* f, double S, int n, CzCands* ou
     cplx* w = malloc(sizeof(cplx) * N);
     bool* d = malloc(N);
     double h = 2 * S / n;
-    for (int iy = 0; iy <= n && !pr_expired(s); iy++)
-        for (int ix = 0; ix <= n; ix++) {
-            size_t k = (size_t)iy * (n + 1) + ix;
-            /* a slight offset keeps the nodes off the axes, where the
-             * features of the examples sit */
-            cplx z = (-S + ix * h + 1.234567e-3 * h) + (-S + iy * h + 2.345678e-3 * h) * (cplx)I;
-            d[k] = cz_at(s, f, z, &w[k]) && cabs(w[k]) > 0;
-        }
+    /* the nodes are offset from the axes, where the features of the
+     * examples sit, by a good fraction of a cell: a row of nodes a hair
+     * above a zero on the real axis (the offset was 0.0023 of a cell) sees
+     * the phase turn by very nearly Pi between two nodes, and the sign of
+     * that turn -- so the cell's winding -- is decided by rounding: the real
+     * zeros of MathieuC[3, 1, z] and BesselJ[0, z] were all missed.
+     * They are evaluated from the origin outward, so that a region the
+     * interpreter cannot usefully answer (cz_at) is entered from the inside
+     * and skipped alike in every direction (row by row, it was entered from
+     * below and skipped down to the real axis, while the rows above were
+     * evaluated: a lopsided set of zeros). */
+    double (*ord)[2] = malloc(sizeof(double[2]) * N);
+    for (size_t k = 0; k < N; k++) {
+        int ix = (int)(k % (size_t)(n + 1)), iy = (int)(k / (size_t)(n + 1));
+        ord[k][0] = hypot(-S + ix * h + CZ_GRID_OX * h, -S + iy * h + CZ_GRID_OY * h);
+        ord[k][1] = (double)k;
+    }
+    qsort(ord, N, sizeof(double[2]), cz_abs_cmp);
+    czfn_survey(f, h);
+    for (size_t q = 0; q < N && !pr_expired(s); q++) {
+        size_t k = (size_t)ord[q][1];
+        int ix = (int)(k % (size_t)(n + 1)), iy = (int)(k / (size_t)(n + 1));
+        cplx z = (-S + ix * h + CZ_GRID_OX * h) + (-S + iy * h + CZ_GRID_OY * h) * (cplx)I;
+        d[k] = cz_at(s, f, z, &w[k]) && cabs(w[k]) > 0;
+    }
+    free(ord);
+    /* the cells that wind, nearest the origin first (a slow body's Newton
+     * budget is spent on the central ones) */
+    typedef struct { double r; cplx z; int m; } Wc;
+    Wc* wc = NULL;
+    size_t nwc = 0, capwc = 0;
     for (int iy = 0; iy < n && !pr_expired(s); iy++)
         for (int ix = 0; ix < n; ix++) {
             size_t k00 = (size_t)iy * (n + 1) + ix, k10 = k00 + 1, k11 = k10 + (n + 1), k01 = k00 + (n + 1);
             if (!d[k00] || !d[k10] || !d[k11] || !d[k01]) continue;
-            double wind = carg(w[k10] * conj(w[k00])) + carg(w[k11] * conj(w[k10]))
-                        + carg(w[k01] * conj(w[k11])) + carg(w[k00] * conj(w[k01]));
-            int m = (int)lround(wind / (2 * M_PI));
+            cplx x0 = (-S + ix * h + CZ_GRID_OX * h) + (-S + iy * h + CZ_GRID_OY * h) * (cplx)I;
+            cplx cw[4] = { w[k00], w[k10], w[k11], w[k01] };
+            int m = cz_cell_winding(s, f, x0, h, cw);
             if (m == 0) continue;
-            cplx z = (-S + (ix + 0.5) * h + 1.234567e-3 * h) + (-S + (iy + 0.5) * h + 2.345678e-3 * h) * (cplx)I;
-            if (cz_newton(s, f, m < 0, m, &z, 2 * h)) {
-                size_t k = out->n;
-                cands_push(out, z, m > 0 ? CZK_ZERO : CZK_POLE, -1, -1, -1);
-                if (out->n > k) out->c[k].partial = true;
-            }
+            if (nwc == capwc) { capwc = capwc ? 2 * capwc : 16; wc = realloc(wc, sizeof(Wc) * capwc); }
+            wc[nwc].z = x0 + 0.5 * h * (1 + (cplx)I);
+            wc[nwc].r = cabs(wc[nwc].z);
+            wc[nwc].m = m;
+            nwc++;
         }
+    czfn_survey(f, 0);
+    if (nwc > 1) qsort(wc, nwc, sizeof(Wc), cz_abs_cmp);
+    size_t evals0 = f->cost->evals;
+    double per = czfn_per_eval(f);
+    double cap = per > 0 ? fmax(CZ_NEWTON_MIN_EVALS, CZ_GRID_SECS * s->scale / per) : INFINITY;
+    for (size_t i = 0; i < nwc && !pr_expired(s); i++) {
+        if ((double)(f->cost->evals - evals0) > cap) break;
+        cplx z = wc[i].z;
+        int m = wc[i].m;
+        if (cz_newton(s, f, m < 0, m, &z, 2 * h)) {
+            size_t k = out->n;
+            cands_push(out, z, m > 0 ? CZK_ZERO : CZK_POLE, -1, -1, -1);
+            if (out->n > k) out->c[k].partial = true;
+        }
+    }
+    free(wc);
     free(w);
     free(d);
 }
@@ -701,9 +894,9 @@ static double cz_probe_radius(const CzPool* P, cplx z0) {
  * them at the rate of that order.  0 when neither. */
 static int cz_zero_pole_order(PrScope* s, const CzFn* f, cplx z0, double rho) {
     CzRing a, b;
-    cz_ring(s, f, z0, rho, CZ_RING, true, &a);
+    cz_ring(s, f, z0, rho, f->ring, true, &a);
     if (!a.ok || a.jumps || a.winding == 0) return 0;
-    cz_ring(s, f, z0, rho / 4, CZ_RING, true, &b);
+    cz_ring(s, f, z0, rho / 4, f->ring, true, &b);
     if (!b.ok || b.jumps || b.winding != a.winding) return 0;
     double slope = (a.lmean - b.lmean) / log10(4.0);
     if (fabs(slope - a.winding) > 0.25 * abs(a.winding) + 0.15) return 0;
@@ -732,10 +925,11 @@ static int cz_arg_order(PrScope* s, const Expr* u, const CzBVal* bv, cplx z0, do
  * without branching there). */
 static bool cz_is_branch(PrScope* s, const CzPool* P, const CzOcc* o, const CzBVal* bv, cplx z0, double rho) {
     CzRing a, b;
-    cz_ring(s, &P->f, z0, rho, CZ_RING, true, &a);
-    if (a.defined < CZ_RING / 2 || a.jumps == 0) return false;
-    cz_ring(s, &P->f, z0, rho / 4, CZ_RING, true, &b);
-    if (b.defined < CZ_RING / 2 || b.jumps == 0) return false;
+    int n = P->f.ring;
+    cz_ring(s, &P->f, z0, rho, n, true, &a);
+    if (a.defined < n / 2 || a.jumps == 0) return false;
+    cz_ring(s, &P->f, z0, rho / 4, n, true, &b);
+    if (b.defined < n / 2 || b.jumps == 0) return false;
     int k = cz_arg_order(s, o->u, bv, z0, rho);
     if (k == -1000) return true;          /* u itself cut: the numbers decide */
     if (k == 0) return false;
@@ -747,8 +941,8 @@ static bool cz_is_branch(PrScope* s, const CzPool* P, const CzOcc* o, const CzBV
  * NAN when fewer than half the samples are defined. */
 static double cz_spread(PrScope* s, const CzFn* f, cplx z0, double rho) {
     CzRing r;
-    cz_ring(s, f, z0, rho, CZ_RING, false, &r);
-    if (r.defined < CZ_RING / 2) return NAN;
+    cz_ring(s, f, z0, rho, f->ring, false, &r);
+    if (r.defined < f->ring / 2) return NAN;
     return r.lmax - r.lmin;
 }
 
@@ -769,6 +963,19 @@ static bool cz_is_essential(PrScope* s, const CzPool* P, cplx z0) {
         double a = cz_spread(s, &P->f, z0, rho);
         double b = cz_spread(s, &P->f, z0, rho / 4);
         if (!isfinite(a) || !isfinite(b)) continue;
+        /* growing but not yet past the test: smaller circles (at most two
+         * more), where the spread of an essential singularity is larger --
+         * Sin[1/(z - 2)] + Exp[1/(z + 1)] spreads 0.7 and 2.3 decades on
+         * circles of 0.75 and 0.19 about 2, 18 on one of 0.047; at a pole
+         * or a zero the spread stays as it is */
+        double r = rho / 4;
+        for (int down = 0; down < 2 && !(b > 3 && b >= 2 * a + 1) && b >= 1.5 * a + 0.3; down++) {
+            r /= 4;
+            double c = cz_spread(s, &P->f, z0, r);
+            if (!isfinite(c)) break;
+            a = b;
+            b = c;
+        }
         return b > 3 && b >= 2 * a + 1;
     }
     return false;
@@ -1039,6 +1246,17 @@ static cplx cz_period(PrScope* s, const Expr* g, const CzFn* f) {
 /* The pool                                                            */
 /* ------------------------------------------------------------------ */
 
+/* Cells per axis of an argument-principle grid: CZ_GRID, fewer for a slow
+ * body so that the grid's (n + 1)^2 values cost about CZ_GRID_SECS (at
+ * least 10). */
+static int cz_grid_cells(const PrScope* s, const CzFn* f) {
+    double per = czfn_per_eval(f);
+    if (!(per > 0)) return CZ_GRID;
+    double cap = sqrt(CZ_GRID_SECS * s->scale / per) - 1;
+    if (cap >= CZ_GRID) return CZ_GRID;
+    return cap < 10 ? 10 : (int)cap;
+}
+
 static void cz_pool_build(PrScope* s, Expr* g, CzPool* P) {
     memset(P, 0, sizeof *P);
     P->g = g;
@@ -1064,26 +1282,21 @@ static void cz_pool_build(PrScope* s, Expr* g, CzPool* P) {
     /* the argument-principle grids catch the zeros and poles Solve missed
      * (transcendental equations); the widest only when nothing was found */
     size_t before = P->cands.n;
-    /* a slow body (the interpreter's Zeta takes ~1 ms a value) gets coarser
-     * grids: each at most 0.4 s */
-    double t0 = pr_now();
+    /* a slow body (the interpreter's Zeta takes ~0.5 ms a value) gets
+     * coarser grids, each sized to about CZ_GRID_SECS from the cost of the
+     * values so far, and fewer samples on its probe circles */
     for (int k = 0; k < 8; k++) {
         cplx w;
         (void)cz_at(s, &P->f, (0.37 * k - 1.1) + (0.61 - 0.23 * k) * (cplx)I, &w);
     }
-    double per = (pr_now() - t0) / 8;
-    P->per_eval = per;
-    int gn = CZ_GRID;
-    if (per > 0) {
-        double cap = sqrt(0.4 * s->scale / per) - 1;
-        if (cap < gn) gn = cap < 12 ? 12 : (int)cap;
-    }
-    cz_grid_scan(s, &P->f, 1.0, gn, &P->cands);
-    cz_grid_scan(s, &P->f, 10.0, gn, &P->cands);
+    cz_grid_scan(s, &P->f, 1.0, cz_grid_cells(s, &P->f), &P->cands);
+    cz_grid_scan(s, &P->f, 10.0, cz_grid_cells(s, &P->f), &P->cands);
     bool any = false;
     for (size_t i = 0; i < P->cands.n; i++)
         if (P->cands.c[i].kind == CZK_ZERO || P->cands.c[i].kind == CZK_POLE) any = true;
-    if (!any && P->cands.n == before) cz_grid_scan(s, &P->f, 100.0, gn, &P->cands);
+    if (!any && P->cands.n == before) cz_grid_scan(s, &P->f, 100.0, cz_grid_cells(s, &P->f), &P->cands);
+    P->per_eval = czfn_per_eval(&P->f);
+    if (P->per_eval > CZ_SLOW_EVAL) P->f.ring = CZ_RING / 2;
     cz_classify(s, P);
     if (W.pole_family) {
         int np = 0;
@@ -1278,10 +1491,12 @@ static void cz_fallback(double r[4]) {
 }
 
 /* At least PR_MIN_DEFINED of a 41 x 41 grid over the window defined (11 x 11
- * past the budget or for a slow body, as the 1-D safeguards coarsen). */
+ * past the budget or for a slow body, as the 1-D safeguards coarsen; 7 x 7
+ * over 0.1 ms a value). */
 static bool cz_defined_enough(PrScope* s, const CzPool* P, const double r[4]) {
     int good = 0, tot = 0;
-    int G = (pr_expired(s) || P->per_eval * PR_GRID2 * PR_GRID2 > 0.2) ? 11 : PR_GRID2;
+    int G = (pr_expired(s) || P->per_eval * PR_GRID2 * PR_GRID2 > 0.2) ? (P->per_eval > 1e-4 ? 7 : 11) : PR_GRID2;
+    czfn_survey(&P->f, (r[1] - r[0]) / G);
     for (int iy = 0; iy < G; iy++)
         for (int ix = 0; ix < G; ix++) {
             cplx z = (r[0] + (r[1] - r[0]) * (ix + 0.5) / G)
@@ -1289,7 +1504,307 @@ static bool cz_defined_enough(PrScope* s, const CzPool* P, const double r[4]) {
             tot++;
             if (cz_at(s, &P->f, z, &w)) good++;
         }
+    czfn_survey(&P->f, 0);
     return good >= PR_MIN_DEFINED * tot;
+}
+
+/* ------------------------------------------------------------------ */
+/* Growth: the window keeps |f| displayable                            */
+/* ------------------------------------------------------------------ */
+
+/* The level of |f| on a transect: the 90th percentile of log10 |f| over n
+ * points of the segment from a to b (an undefined value -- an overflow, a
+ * value the interpreter was not asked for -- counts as above every level).
+ * A high percentile, not the median: across Exp[Exp[z]]'s growth the modulus
+ * is huge where Cos[Im z] > 0 and tiny where it is negative, and the median
+ * of the two halves is 1 (the upper quartile, Cos = 0.71, let the real axis
+ * reach 10^5.3); and not the maximum, which a pole on the segment sets.
+ * *med and *rise, when asked for: the median, and how far the largest value
+ * stands above it (Infinity with an undefined value). */
+static double cz_level_rise(PrScope* s, const CzFn* f, cplx a, cplx b, int n, double* med, double* rise) {
+    double v[2 * CZ_GROWTH_PTS];
+    if (n > 2 * CZ_GROWTH_PTS) n = 2 * CZ_GROWTH_PTS;
+    for (int i = 0; i < n; i++) {
+        cplx w;
+        cplx z = a + (b - a) * ((n > 1) ? (double)i / (n - 1) : 0.5);
+        bool ok = cz_at(s, f, z, &w);
+        v[i] = !ok ? INFINITY : (cabs(w) > 0 ? log10(cabs(w)) : -INFINITY);
+    }
+    qsort(v, (size_t)n, sizeof(double), dbl_cmp);
+    if (med) *med = v[(n - 1) / 2];
+    if (rise) *rise = v[n - 1] - v[(n - 1) / 2];
+    return v[(9 * (n - 1) + 5) / 10];
+}
+
+static double cz_level(PrScope* s, const CzFn* f, cplx a, cplx b, int n) {
+    return cz_level_rise(s, f, a, b, n, NULL, NULL);
+}
+
+/* The level (90th percentile of log10 |f|, an undefined value above every
+ * level) on the boundary of the square of centre c, half-width H: n samples
+ * on each edge. */
+static double cz_boundary_level(PrScope* s, const CzFn* f, cplx c, double H, int n) {
+    double v[8 * CZ_GROWTH_PTS];
+    if (n > 2 * CZ_GROWTH_PTS) n = 2 * CZ_GROWTH_PTS;
+    static const double cs[5][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } };
+    int k = 0;
+    for (int e = 0; e < 4; e++)
+        for (int i = 0; i < n; i++) {
+            double t = (i + 0.5) / n;
+            cplx z = c + H * ((cs[e][0] + t * (cs[e + 1][0] - cs[e][0])) + (cs[e][1] + t * (cs[e + 1][1] - cs[e][1])) * (cplx)I), w;
+            bool ok = cz_at(s, f, z, &w);
+            v[k++] = !ok ? INFINITY : (cabs(w) > 0 ? log10(cabs(w)) : -INFINITY);
+        }
+    qsort(v, (size_t)k, sizeof(double), dbl_cmp);
+    return v[(9 * (k - 1) + 5) / 10];
+}
+
+/* Keep the modulus of f displayable in the square of centre *c, half-width
+ * *H chosen from the features z[0 .. m) (keep[i]: a member of a finite set
+ * found whole, which must stay inside; the others are representatives of an
+ * infinite or partially searched set, and the periodic strip's).
+ *
+ * The domain colouring's lightness |f|/(1 + |f|) is white from |f| ~ 20,
+ * and ComplexPlot3D's surface is drawn to the true maximum of |f| when
+ * nothing runs away (plot3d_height_band, §19.7): a window in which |f|
+ * rises by many decades past its level at the features shows the features
+ * as a black speck on white, or as a flat floor under a wall.  MathieuC[3, 1,
+ * z] on +-10 +-10 I rises from ~1 on the real axis to 10^5201 at the
+ * corners.  The window is displayable when |f|, read across the features'
+ * box (the upper quartile of log10 |f|: cz_level), stays within
+ * CZ_GROWTH_DECADES of its level along the lines through the centre across
+ * that box -- 1000-fold, DiscretePlot's
+ * faster-than-power growth cut (PD_GROWTH), and what the periodic windows
+ * judged readable already reach (Exp[z] 535 at 2 Pi, Sin[z] and Cosh[z]
+ * 268).
+ *
+ * Each of the four sides is read outward from the features' box along the
+ * axis, on transects across the box (the growth of MathieuC is in Im z and
+ * not along the real axis, where its zeros are; Exp[Exp[z]]'s toward +Re z
+ * only).  A side whose level passes the bound is cut there (bisected) when
+ * the growth is faster than any power: the rise over the outer half of the
+ * distance at least CZ_GROWTH_FAST times that over the quarter before (a
+ * power r^k rises by k log10 2 over both; an exponential twice as much over
+ * the outer; a power-law rise past the bound keeps its window).  The square
+ * is then the largest inside the cut sides, moved as little as possible:
+ * its half-width is reduced to fit (the periodic direction's two periods
+ * too: Exp[Exp[z]] keeps them and moves left, away from its growth), never
+ * below what the whole finite sets need, and it keeps exact period multiples
+ * on an axis it was not cut or moved along. */
+static void cz_growth_fit(PrScope* s, const CzFn* f, const cplx* z, const bool* keep, size_t m, cplx Pd,
+                          cplx* cp, double* Hp, bool* exact) {
+    double H = *Hp;
+    double cc[2] = { creal(*cp), cimag(*cp) };
+    /* the features' box (the core), and the box of those that must stay */
+    double lo[2] = { INFINITY, INFINITY }, hi[2] = { -INFINITY, -INFINITY };
+    double klo[2] = { INFINITY, INFINITY }, khi[2] = { -INFINITY, -INFINITY };
+    for (size_t i = 0; i < m; i++) {
+        double p[2] = { creal(z[i]), cimag(z[i]) };
+        for (int a = 0; a < 2; a++) {
+            if (p[a] < lo[a]) lo[a] = p[a];
+            if (p[a] > hi[a]) hi[a] = p[a];
+            if (keep[i] && p[a] < klo[a]) klo[a] = p[a];
+            if (keep[i] && p[a] > khi[a]) khi[a] = p[a];
+        }
+    }
+    /* The features nearest the centre always stay, whatever set they belong
+     * to: those within one typical spacing beyond the nearest (MathieuC's real
+     * zeros +-1.207 and its zeros +-1.49 I).  Without this floor a cut read
+     * across the whole box could close in on the centre: MathieuC's imaginary
+     * axis is calm (|f| <= 1.13) while |f| is 10^3 a little off it, and the
+     * sides toward +-Re z, whose first transect lay on that axis, were cut at
+     * +-0.07 -- a window of 0.14 about 0.16 I, far below the spacing. */
+    double d = m >= 2 ? cz_median_spacing(z, m) : 0;
+    double r1 = INFINITY;
+    for (size_t i = 0; i < m; i++) if (cabs(z[i] - *cp) < r1) r1 = cabs(z[i] - *cp);
+    double plo[2] = { INFINITY, INFINITY }, phi[2] = { -INFINITY, -INFINITY };
+    for (size_t i = 0; i < m; i++) {
+        if (cabs(z[i] - *cp) > (r1 + d) * (1 + 1e-9) + 1e-12) continue;
+        double p[2] = { creal(z[i]), cimag(z[i]) };
+        for (int a = 0; a < 2; a++) {
+            if (p[a] < plo[a]) plo[a] = p[a];
+            if (p[a] > phi[a]) phi[a] = p[a];
+            if (p[a] < klo[a]) klo[a] = p[a];
+            if (p[a] > khi[a]) khi[a] = p[a];
+        }
+    }
+    /* padded by half the features' spacing, and at least a quarter of the
+     * half-width (the modulus a hair from a zero is no level: Sin[z]^2's
+     * zeros all reduce to 0 in its strip); a periodic f's box spans a whole
+     * period along it.  The features' box (lo, hi) carries the features'
+     * level; the box of the nearest ones (plo, phi) the transects across
+     * which the sides are read -- across the whole box, the sides toward
+     * +-Re z of MathieuC read its growth toward +-I Infinity */
+    double pad = 0.5 * d;
+    if (pad < H / 4) pad = H / 4;
+    double pcross = fmax(0.5 * d, H / 16);
+    int pa = fabs(creal(Pd)) >= fabs(cimag(Pd)) ? 0 : 1;
+    bool axis_period = cabs(Pd) > 0 && fabs(pa == 0 ? cimag(Pd) : creal(Pd)) < 1e-12 * cabs(Pd);
+    for (int a = 0; a < 2; a++) {
+        if (m == 0) { lo[a] = plo[a] = cc[a] - H / 4; hi[a] = phi[a] = cc[a] + H / 4; }
+        else { lo[a] -= pad; hi[a] += pad; plo[a] -= pcross; phi[a] += pcross; }
+        if (axis_period && a == pa) {
+            lo[a] = fmin(lo[a], cc[a] - 0.5 * cabs(Pd));
+            hi[a] = fmax(hi[a], cc[a] + 0.5 * cabs(Pd));
+            plo[a] = fmin(plo[a], cc[a] - 0.5 * cabs(Pd));
+            phi[a] = fmax(phi[a], cc[a] + 0.5 * cabs(Pd));
+        }
+        if (lo[a] < cc[a] - H) lo[a] = cc[a] - H;
+        if (hi[a] > cc[a] + H) hi[a] = cc[a] + H;
+        if (plo[a] < cc[a] - H) plo[a] = cc[a] - H;
+        if (phi[a] > cc[a] + H) phi[a] = cc[a] + H;
+    }
+    double per = czfn_per_eval(f);
+    int np = (per > CZ_SLOW_EVAL) ? 7 : CZ_GROWTH_PTS;
+    /* the features' level: the median of log10 |f| (the typical modulus,
+     * where a side's level is its upper one) along the two lines through the
+     * centre across their box, the larger of those that are calm (their
+     * largest value within CZ_GROWTH_DECADES of their median); of the two,
+     * the lower when neither is.  A line can lie in the growth -- Erf's
+     * imaginary axis (10^10 at 5 I) -- and then says nothing of the
+     * features' level; and the box's corners may be in it too (MathieuC's
+     * zeros on the imaginary axis, at +-1.5 I .. +-2.4 I, put them at
+     * 10^3.5), so the box itself is not read.  The larger calm one: Sin[z]/z
+     * decays along the real axis, and its level there (10^-0.9) would cut
+     * off the zeros at +-3 Pi that its imaginary axis reads at a level of 1. */
+    double rh, rv, Lh, Lv;
+    (void)cz_level_rise(s, f, lo[0] + cc[1] * (cplx)I, hi[0] + cc[1] * (cplx)I, 2 * np, &Lh, &rh);
+    (void)cz_level_rise(s, f, cc[0] + lo[1] * (cplx)I, cc[0] + hi[1] * (cplx)I, 2 * np, &Lv, &rv);
+    bool ch = isfinite(Lh) && rh <= CZ_GROWTH_DECADES, cv = isfinite(Lv) && rv <= CZ_GROWTH_DECADES;
+    double L0 = (ch && cv) ? fmax(Lh, Lv) : ch ? Lh : cv ? Lv
+              : (isfinite(Lh) && isfinite(Lv)) ? fmin(Lh, Lv) : isfinite(Lh) ? Lh : Lv;
+    /* the sides are surveys: an undefined value next to a useless one
+     * (cz_at) is in the growth, and counts as above every level */
+    czfn_survey(f, (H - 0.0) / CZ_GROWTH_STEPS);
+    double bound = L0 + CZ_GROWTH_DECADES;
+    double B[2][2] = { { -INFINITY, INFINITY }, { -INFINITY, INFINITY } };   /* cut bounds per axis */
+    bool cut = false;
+    /* Two rounds: a side whose transects start above the bound reads, across
+     * the box, the growth along the other axis; it waits for that axis to be
+     * cut, and is read again across the narrowed box. */
+    bool done[4] = { false, false, false, false };
+    for (int round = 0; round < 2 && isfinite(L0); round++) {
+    /* a round reads every side across the cuts of the round before, so the
+     * order of the sides does not matter */
+    double Bp[2][2] = { { B[0][0], B[0][1] }, { B[1][0], B[1][1] } };
+    for (int side = 0; side < 4 && !pr_expired(s); side++) {
+        if (done[side]) continue;
+        int a = side / 2, b = 1 - a;
+        double sg = (side & 1) ? 1.0 : -1.0;
+        /* across the nearest features' box, within the other axis's cuts */
+        double xlo = fmax(plo[b], Bp[b][0]), xhi = fmin(phi[b], Bp[b][1]);
+        if (!(xhi > xlo)) { done[side] = true; continue; }
+        /* outward from the features that must stay (the representatives of an
+         * infinite or partial set may be cut: MathieuC's zeros on the
+         * imaginary axis go on, ever closer, where |f| is 10^3 off the axis) */
+        double t0 = 0;
+        if (khi[a] >= klo[a]) t0 = sg > 0 ? khi[a] - cc[a] : cc[a] - klo[a];
+        if (t0 < 0) t0 = 0;
+        if (!(H > t0)) { done[side] = true; continue; }
+#define CZ_AT_T(t) ((a == 0) ? cz_level(s, f, (cc[0] + sg * (t)) + xlo * (cplx)I, (cc[0] + sg * (t)) + xhi * (cplx)I, np) \
+                             : cz_level(s, f, xlo + (cc[1] + sg * (t)) * (cplx)I, xhi + (cc[1] + sg * (t)) * (cplx)I, np))
+        /* cheap first: a side within the bound at its end and half-way is not cut */
+        if (CZ_AT_T(H) <= bound && CZ_AT_T(0.5 * (t0 + H)) <= bound) { done[side] = true; continue; }
+        /* a side whose first transect is already past the bound cannot be
+         * cut outside what must stay: it waits a round for the other axis to
+         * be cut, and is left alone if it was not */
+        double lstart = CZ_AT_T(t0);
+        if (lstart > bound) {
+            if (round == 0) continue;
+            done[side] = true;
+            continue;
+        }
+        done[side] = true;
+        double tin = t0, tout = -1;
+        for (int k = 1; k <= CZ_GROWTH_STEPS; k++) {
+            double t = t0 + (H - t0) * k / CZ_GROWTH_STEPS;
+            if (CZ_AT_T(t) > bound) { tout = t; break; }
+            tin = t;
+        }
+        if (tout < 0) continue;
+        for (int it = 0; it < 6; it++) {
+            double t = 0.5 * (tin + tout);
+            if (CZ_AT_T(t) > bound) tout = t; else tin = t;
+        }
+        /* faster than any power: the rise over the outer half of the
+         * distance against the quarter before (an undefined level -- an
+         * overflow -- is faster than any) */
+        double l1 = CZ_AT_T(tout), lh = CZ_AT_T(0.5 * tout), lq = CZ_AT_T(0.25 * tout);
+#undef CZ_AT_T
+        bool fast = !isfinite(l1) || !isfinite(lh) || l1 - lh >= CZ_GROWTH_FAST * (lh - lq);
+        if (!fast) continue;
+        B[a][sg > 0] = cc[a] + sg * tin;
+        cut = true;
+    }
+    }
+    /* the largest square inside the cut sides, not below what must stay */
+    double Hn = H;
+    bool moved[2] = { false, false };
+    if (cut) {
+        for (int a = 0; a < 2; a++) {
+            double w = B[a][1] - B[a][0];
+            if (0.5 * w < Hn) Hn = 0.5 * w;
+        }
+        for (int a = 0; a < 2; a++)
+            if (khi[a] >= klo[a] && 0.5 * (khi[a] - klo[a]) * 1.05 > Hn) Hn = 0.5 * (khi[a] - klo[a]) * 1.05;
+        /* and never below the features' spacing */
+        if (Hn < d) Hn = fmin(d, H);
+        if (!(Hn > 0)) { czfn_survey(f, 0); return; }
+        double step = gfx_nice_step(2 * Hn, 20);
+        for (int a = 0; a < 2; a++) {
+            double c0 = cc[a];
+            double cmin = B[a][0] + Hn, cmax = B[a][1] - Hn;
+            double tol = 1e-9 * fmax(Hn, fabs(cc[a]));
+            if (cmin > cmax + tol) cc[a] = 0.5 * (B[a][0] + B[a][1]);
+            else if (cc[a] < cmin - tol) {
+                /* moved inward, the cut side on a nice step inside its bound */
+                double e = ceil(B[a][0] / step - 1e-9) * step + Hn;
+                cc[a] = e <= cmax + tol ? e : cmin;
+            } else if (cc[a] > cmax + tol) {
+                double e = floor(B[a][1] / step + 1e-9) * step - Hn;
+                cc[a] = e >= cmin - tol ? e : cmax;
+            }
+            /* the whole finite sets stay inside */
+            if (khi[a] >= klo[a]) {
+                if (cc[a] + Hn < khi[a]) cc[a] = khi[a] - Hn;
+                if (cc[a] - Hn > klo[a]) cc[a] = klo[a] + Hn;
+            }
+            moved[a] = cc[a] != c0;
+        }
+    }
+    /* The sides are read along the axes, across the nearest features; a
+     * growth along the diagonals is seen on the square's own boundary
+     * (AiryBi grows in the sectors |Arg z| < Pi/3, MathieuS toward its
+     * corners): while the boundary's level passes the bound, and the growth
+     * is faster than any power, the square shrinks about its centre -- never
+     * below what must stay and the features' spacing. */
+    if (isfinite(L0) && !pr_expired(s)) {
+        double Hf = fmin(d, Hn);
+        for (int a = 0; a < 2; a++)
+            if (khi[a] >= klo[a]) Hf = fmax(Hf, 1.05 * fmax(khi[a] - cc[a], cc[a] - klo[a]));
+        cplx c2 = cc[0] + cc[1] * (cplx)I;
+        double lb = cz_boundary_level(s, f, c2, Hn, np);
+        if (lb > bound && Hf < Hn) {
+            double lh = cz_boundary_level(s, f, c2, 0.5 * Hn, np), lq = cz_boundary_level(s, f, c2, 0.25 * Hn, np);
+            bool fast = !isfinite(lb) || !isfinite(lh) || lb - lh >= CZ_GROWTH_FAST * (lh - lq);
+            if (fast) {
+                double hin = Hf, hout = Hn;
+                if (cz_boundary_level(s, f, c2, hin, np) <= bound) {
+                    for (int it = 0; it < 8; it++) {
+                        double hm = 0.5 * (hin + hout);
+                        if (cz_boundary_level(s, f, c2, hm, np) > bound) hout = hm; else hin = hm;
+                    }
+                }
+                Hn = hin;
+            }
+        }
+    }
+    czfn_survey(f, 0);
+    /* exact period multiples survive on the period's axis when the half-width
+     * is kept and the square was moved across it only */
+    if (*exact) *exact = Hn == H && !moved[pa];
+    *Hp = Hn;
+    *cp = cc[0] + cc[1] * (cplx)I;
 }
 
 /* The window of one function from its pool. */
@@ -1297,6 +1812,7 @@ static void cz_window(PrScope* s, const CzPool* P, double r[4]) {
     if (!mentions(P->g, s->vars[0])) { cz_fallback(r); return; }
     size_t n = P->feats.n;
     cplx* z = malloc(sizeof(cplx) * (n + 1));
+    bool* keep = malloc(n + 1);    /* a feature of a finite set, found whole: never cut */
     CzFeat* sel = malloc(sizeof(CzFeat) * (n + 1));
     size_t m = 0;
     cplx Pd = P->period;
@@ -1313,6 +1829,7 @@ static void cz_window(PrScope* s, const CzPool* P, double r[4]) {
         size_t npart = 0;
         for (size_t i = 0; i < ns; i++) if (sel[i].partial) npart++;
         if (!periodic) cz_representatives(P, k, sel, &ns, npart >= 8);
+        bool whole = periodic || !(P->infinite[k] || npart >= 8);
         for (size_t i = 0; i < ns; i++) {
             cplx q = sel[i].z;
             if (periodic) {
@@ -1320,6 +1837,7 @@ static void cz_window(PrScope* s, const CzPool* P, double r[4]) {
                 double t = creal(q * conj(u)) / cabs(Pd);
                 q -= round(t) * Pd;
             }
+            keep[m] = whole;
             z[m++] = q;
         }
     }
@@ -1328,7 +1846,7 @@ static void cz_window(PrScope* s, const CzPool* P, double r[4]) {
     double R;
     cz_enclosing(z, m, &c, &R);
     double H = 0;
-    bool exact = false;
+    bool exact = false, fit = false;
     if (periodic) {
         /* two periods along the period's direction, centred on the origin
          * there; across it, the features of the strip (centred on the
@@ -1347,11 +1865,13 @@ static void cz_window(PrScope* s, const CzPool* P, double r[4]) {
         c = ncen * u * (cplx)I;
         /* a real or imaginary period keeps its exact multiples */
         exact = H == hp && (fabs(cimag(Pd)) < 1e-12 * cabs(Pd) || fabs(creal(Pd)) < 1e-12 * cabs(Pd));
+        fit = true;
     } else if (m >= 2 && R > 1e-9 * fmax(1.0, cabs(c))) {
         /* the enclosing circle, widened by half the typical spacing of the
          * features (at most by R: two features are seen at twice their
          * distance) */
         H = R + fmin(R, 0.5 * cz_median_spacing(z, m));
+        fit = true;
     } else {
         /* a lone feature, or none: the scale of f about it */
         bool none = m == 0;
@@ -1359,7 +1879,10 @@ static void cz_window(PrScope* s, const CzPool* P, double r[4]) {
         H = cz_band_radius(s, &P->f, c, none);
         if (!(H > 0)) H = none ? PR_DEFAULT_HALF : fmax(1.0, 0.5 * cabs(c));
     }
+    if (fit && H > 0 && isfinite(H) && cabs(c) + H <= PR_MAG_CAP && !pr_expired(s))
+        cz_growth_fit(s, &P->f, z, keep, m, periodic ? Pd : 0, &c, &H, &exact);
     free(z);
+    free(keep);
     if (!(H > 0) || !isfinite(H) || cabs(c) + H > PR_MAG_CAP) { cz_fallback(r); return; }
     double minw = fmax(1e-10, 1e-6 * cabs(c));
     if (2 * H < minw) H = minw / 2;
@@ -1380,7 +1903,14 @@ static void cz_estimate_body(PrScope* s, Expr* g, double r[4]) {
     cz_pool_free(&P);
 }
 
+void plot_estimate_complex_cost(size_t* evals, size_t* interpreted, size_t* wasted) {
+    if (evals) *evals = cz_total_evals;
+    if (interpreted) *interpreted = cz_total_interp;
+    if (wasted) *wasted = cz_total_wasted;
+}
+
 void plot_estimate_range_complex(Expr* body, Expr* zv, double r[4]) {
+    cz_total_evals = cz_total_interp = cz_total_wasted = 0;
     mth_msg_suppress_push();
     PrScope s;
     pr_scope_open(&s, &zv, 1, PR_BUDGET_2D);

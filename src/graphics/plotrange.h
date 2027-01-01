@@ -118,6 +118,12 @@ Expr* builtin_rv_mirror_symmetry(Expr* res);
  * rectangle r = {xmin, xmax, ymin, ymax} of the z-plane (corners xmin + I ymin,
  * xmax + I ymax), square, with the same guarantees. */
 void plot_estimate_range_complex(Expr* body, Expr* zv, double r[4]);
+/* The cost of the last plot_estimate_range_complex: the values of f (and of
+ * its pieces) it asked for, how many of them the interpreter computed (the
+ * rest ran compiled), and how many of those gave no machine number (an
+ * overflow the interpreter computed at arbitrary precision, to be thrown
+ * away).  A deterministic proxy for its time; any argument may be NULL. */
+void plot_estimate_complex_cost(size_t* evals, size_t* interpreted, size_t* wasted);
 
 /* ComplexPlot`EstimatePlotRange, ComplexPlot3D`EstimatePlotRange and the
  * feature routines ComplexPlot`EstimatePlotRange`<Kind> (plotrange_complex.c). */

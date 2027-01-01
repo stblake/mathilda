@@ -2709,7 +2709,15 @@ colouring of `f` is about: its zeros and poles, branch points and the cuts that 
 them, essential singularities, two periods of a periodic `f`, and for a lone feature
 the scale at which `|f|` passes through the readable band `[1/2, 2]` of the lightness
 ramp. The rectangle is square (ComplexPlot draws at `AspectRatio -> 1`): the
-features' enclosing circle widened by half their typical spacing. `[f]` uses the
+features' enclosing circle widened by half their typical spacing. It keeps `|f|`
+displayable: where `|f|` grows faster than any power to more than 1000 times its
+level across the features, the square is cut down (or moved away from the growth)
+to where it stays within that, keeping every member of a finite set of features
+and the features nearest the centre, and never shrinking below their spacing
+(`MathieuC[3, 1, z]`, 10^1292 at the old corners `+-8 +-8 I`: `+-2.2 +-2.2 I`;
+`Exp[Exp[z]]`: two periods, moved to `Re z <= 2`). The estimate takes a few
+milliseconds for a typical compiled body (MathieuC ~0.4 s); an interpreted one
+(`Zeta`) gets coarser grids (~0.6 s). `[f]` uses the
 single free variable; a list `{f1, ...}` gives the hull. `ComplexPlot3D`EstimatePlotRange`
 gives the same window. Used by `ComplexPlot[f]`, `ComplexPlot[f, z]`, `ComplexPlot3D[f]`
 and `ComplexPlot3D[f, z]` (with or without options). Design:
@@ -2724,6 +2732,10 @@ In:  ComplexPlot`EstimatePlotRange[Log[z]]             (* branch point 0, zero 1
 Out: {-0.5 - 1. I, 1.5 + 1. I}
 In:  ComplexPlot`EstimatePlotRange[Exp[1/z]]
 Out: {-1.8 - 1.8 I, 1.8 + 1.8 I}
+In:  ComplexPlot`EstimatePlotRange[MathieuC[3, 1, z]]  (* growth in Im z cut at 1000-fold *)
+Out: {-2.2 - 2.2 I, 2.2 + 2.2 I}
+In:  ComplexPlot`EstimatePlotRange[Exp[Exp[z]]]        (* two periods, away from the growth *)
+Out: {-10.5664 - 6.28319 I, 2. + 6.28319 I}
 ```
 
 Feature routines (`[f, z]` or `[f]`; a list gives a list). A point set is sorted by

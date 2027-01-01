@@ -1413,7 +1413,9 @@ void graphics_init(void) {
         "periods of a periodic f (Sin[z]: {-2 Pi - 2 Pi I, 2 Pi + 2 Pi I}; Exp[z] along the "
         "imaginary direction), and for a lone feature the scale at which |f| passes through "
         "the readable band [1/2, 2] (z: {-2 - 2 I, 2 + 2 I}). The rectangle is square: the "
-        "features' enclosing circle widened by half. [f] uses the single free variable; a list "
+        "features' enclosing circle widened by half, cut down (or moved) where |f| grows faster "
+        "than any power past 1000 times its level at the features (MathieuC[3, 1, z]: "
+        "{-2.2 - 2.2 I, 2.2 + 2.2 I}). [f] uses the single free variable; a list "
         "{f1, ...} gives the hull. Used by ComplexPlot[f] and ComplexPlot[f, z].");
 
     symtab_add_builtin("ComplexPlot3D`EstimatePlotRange", builtin_complex3d_estimate_range);
