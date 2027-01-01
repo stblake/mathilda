@@ -460,6 +460,15 @@ void test_tc_nintegrate_leak_free(void) {
                              "MaxRecursion -> 100, MinRecursion -> 12]");
 }
 
+void test_tc_special_function_leak_free(void) {
+    /* the MPFR Bessel series / asymptotic expansion (bj_asymp) */
+    assert_timeout_leak_free("N[BesselJ[1/3, 10^6 + I], 20000]");
+    /* machine Bessel of large order: the MPFR recurrence, per element */
+    assert_timeout_leak_free("Table[BesselJ[1500.3 + 0.1 k, 1501.5 + k], {k, 10^6}]");
+    /* the machine arb ladder (nb_ladder3), per element */
+    assert_timeout_leak_free("Table[GegenbauerC[10.^4 + 0.3 + k, 0.7, 0.3], {k, 1000}]");
+}
+
 void test_tc_compiled_loop_leak_free(void) {
     /* iterations of ~2 ms: the VM's back-edge poll adapts its stride */
     run_setup("tcLeakCf = Compile[{{n, _Integer}}, Module[{s = 0.}, "
@@ -491,6 +500,11 @@ void test_tc_timeout_is_prompt(void) {
               "Do[s += BesselJ[1500.3, 1501.5 + 0.001 i], {i, n}]; s]];");
     assert_timeout_prompt("TimeConstrained[tcPromptCf[10^6], 0.2]");
     run_setup("Clear[tcPromptCf]");
+    /* an arbitrary-precision arb call runs outside the protection: a 0.2 s
+     * budget is not held up by a ~17 s call.  The unwind leaks that call's
+     * arb temporaries (~2 MB under leaks --atExit) by design: see
+     * nb_ladder_begin in src/flint_num_bridge.c */
+    assert_timeout_prompt("TimeConstrained[N[BesselJ[1/3 + I, 100 + I], 20000], 0.2]");
 }
 
 void test_memory_constrained_and_abort_leak_free(void) {
@@ -645,6 +659,7 @@ int main(void) {
     TEST(test_tc_map_packed_leak_free);
     TEST(test_tc_sum_product_leak_free);
     TEST(test_tc_nintegrate_leak_free);
+    TEST(test_tc_special_function_leak_free);
     TEST(test_tc_compiled_loop_leak_free);
     TEST(test_tc_timeout_is_prompt);
     TEST(test_memory_constrained_and_abort_leak_free);

@@ -44,6 +44,11 @@
 #include "funcprog.h"    /* abort_protect_push / pop (Mathieu kernels) */
 #include "special_functions/weierstrass.h"   /* sf_wp_normalize */
 #include "flint_compat.h"   /* mth_arb_mid_d, mth_arb_mid */
+#include "core.h"           /* tc_deadline_passed / tc_note_deadline: the ladders' stop */
+#include "funcprog.h"       /* abort_protect_push / _pop */
+#ifdef MATHILDA_THREADS
+#include <pthread.h>        /* nb_on_main_thread: the ND maps call the *_d ladders on workers */
+#endif
 #include "special_functions/appell.h"        /* appell_acb */
 #include "special_functions/sf_machine_incgamma.h"  /* sf_igamma_inv: Newton seeds */
 #include "special_functions/sf_machine_incbeta.h"   /* sf_ibeta_inv */
@@ -317,6 +322,56 @@ typedef void (*nb_fn1)(acb_t, const acb_t, slong);
 typedef void (*nb_fn2)(acb_t, const acb_t, const acb_t, slong);
 typedef void (*nb_fn3)(acb_t, const acb_t, const acb_t, const acb_t, slong);
 
+/* TimeConstrained and the precision ladders.  A ladder asks nb_ladder_stop()
+ * before each rung; stopped, it declines (-1) and records the timeout (no
+ * jump), the builtin is left unevaluated and the evaluator aborts.
+ *
+ * A rung is one arb call, which nothing interrupts but TimeConstrained's
+ * backstop: a siglongjmp at the next FLINT allocation once the call has
+ * outlived the 50 ms grace, which leaks the call's balls and everything its
+ * callers hold.  Whether to let it is a choice between a leak and a stall:
+ *   - a MACHINE-precision ladder (outb <= NB_PROTECT_MAX_OUTB: the *_d entry
+ *     points of the ND kernels, Compile and the scalar machine path) runs
+ *     abort-protected, so the backstop never unwinds it.  It is called per
+ *     element inside Table / Map / compiled loops, whose packed buffers the
+ *     jump leaked with it (80 MB a timeout for a Table), and its rungs are
+ *     short: the overrun is one machine call (0.2 s at worst measured,
+ *     GegenbauerC[10.^4 + 0.3, 0.7, 0.3]).
+ *   - an ARBITRARY-precision ladder (N[f[...], d]) stays unprotected: one
+ *     rung there can run for tens of seconds (N[GegenbauerC[10^5 + 1/3, 1/7,
+ *     3/10], 300] is one 25 s arb call), and protecting it would turn a 0.2 s
+ *     budget into that stall.  A timeout inside such a call still leaks the
+ *     call's own temporaries (~7 MB for that Gegenbauer at 30000 digits); a
+ *     timeout between rungs does not. */
+#define NB_PROTECT_MAX_OUTB 53
+/* Only the main thread is protected and records a timeout: the ND kernels'
+ * parallel maps call the *_d ladders on worker threads, which the backstop
+ * never unwinds (it jumps on the main thread only), and the protection depth
+ * and the TIME frame are main-thread state.  A worker just stops between
+ * rungs (tc_deadline_passed only reads there); the main thread notices the
+ * deadline after the join. */
+#ifdef MATHILDA_THREADS
+static pthread_t nb_main_thread;
+static int       nb_main_thread_set = 0;
+static bool nb_on_main_thread(void) {
+    return !nb_main_thread_set || pthread_equal(pthread_self(), nb_main_thread);
+}
+#else
+#define nb_on_main_thread() true
+#endif
+static bool nb_ladder_stop(bool* stopped) {
+    if (!*stopped && tc_deadline_passed()) *stopped = true;
+    return *stopped;
+}
+static bool nb_ladder_begin(slong outb) {
+    bool prot = outb <= NB_PROTECT_MAX_OUTB && nb_on_main_thread();
+    if (prot) abort_protect_push();
+    return prot;
+}
+static void nb_ladder_end(bool prot, bool stopped) {
+    if (prot) abort_protect_pop();
+    if (stopped && nb_on_main_thread()) tc_note_deadline();
+}
 /* Evaluate `f` at `args`, climbing the precision ladder. The arguments are
  * re-converted on every attempt because scalar_to_arb ROUNDS a Rational at
  * `prec` -- a retry that reused the first conversion would raise the working
@@ -332,7 +387,9 @@ static Expr* nb_eval_ex(const Expr* const* args, int n, slong outb,
     acb_init(R);
     Expr* out = NULL;
     slong wp = outb + NB_GUARD + extra;
+    bool stopped = false, prot = nb_ladder_begin(outb);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         int ok = 1;
         for (int i = 0; i < n && ok; i++) ok = expr_to_acb(args[i], A[i], wp);
         if (!ok) break;                            /* non-numeric: decline */
@@ -347,6 +404,7 @@ static Expr* nb_eval_ex(const Expr* const* args, int n, slong outb,
     }
     for (int i = 0; i < n; i++) acb_clear(A[i]);
     acb_clear(R);
+    nb_ladder_end(prot, stopped);
     return out;
 }
 
@@ -433,6 +491,8 @@ bool flint_bessel_mpfr(char kind, const mpfr_t nu_re, const mpfr_t nu_im,
     arf_set_mpfr(arb_midref(acb_imagref(Z)), z_im);
     bool ok = false;
     for (int attempt = 0; attempt < 5; attempt++) {
+        /* the caller (bessel.c) runs abort-protected: stop between rungs */
+        if (attempt > 0 && tc_deadline_passed()) break;
         slong wp = ((slong)bits + 64) << attempt;
         switch (kind) {
             case 'J': acb_hypgeom_bessel_j(R, NU, Z, wp); break;
@@ -1202,7 +1262,9 @@ bool flint_polylog_d(double sr, double si, double zr, double zi, double* rr, dou
     bool real = si == 0.0 && zi == 0.0 && zr < 1.0;
     bool ok = false;
     slong wp = 53 + NB_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(53);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         acb_polylog(R, S, Z, wp);
         if (real && acb_is_finite(R) && arb_contains_zero(acb_imagref(R))) arb_zero(acb_imagref(R));
         if (nb_should_retry(R, 53, attempt)) { wp = nb_next_wp(R, wp, 53); continue; }
@@ -1214,6 +1276,7 @@ bool flint_polylog_d(double sr, double si, double zr, double zi, double* rr, dou
         break;
     }
     acb_clear(S); acb_clear(Z); acb_clear(R);
+    nb_ladder_end(prot, stopped);
     return ok;
 }
 
@@ -1398,7 +1461,9 @@ bool flint_gamma_upper_d(double ar, double ai, double zr, double zi, double* rr,
     arb_set_d(acb_realref(Z), zr); arb_set_d(acb_imagref(Z), zi);
     bool ok = false;
     slong wp = 53 + NB_GUARD;
+    bool stopped = false, prot = nb_ladder_begin(53);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         nb_gamma_upper(R, A, Z, wp);
         if (nb_should_retry(R, 53, attempt)) { wp = nb_next_wp(R, wp, 53); continue; }
         if (nb_emit_bits(R, 53) > 0) {
@@ -1409,6 +1474,7 @@ bool flint_gamma_upper_d(double ar, double ai, double zr, double zi, double* rr,
         break;
     }
     acb_clear(A); acb_clear(Z); acb_clear(R);
+    nb_ladder_end(prot, stopped);
     return ok;
 }
 
@@ -2273,7 +2339,9 @@ static slong nb_pcfd_ladder(acb_t R, nb_load2 load, const void* ctx, slong outb)
     acb_t NU, Z;
     acb_init(NU); acb_init(Z);
     slong wp = outb + NB_GUARD, bits = -1;
+    bool stopped = false, prot = nb_ladder_begin(outb);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!load(NU, Z, ctx, wp)) break;
         nb_pcfd(R, NU, Z, wp);
         if (!acb_is_finite(R)) {
@@ -2286,6 +2354,7 @@ static slong nb_pcfd_ladder(acb_t R, nb_load2 load, const void* ctx, slong outb)
         break;
     }
     acb_clear(NU); acb_clear(Z);
+    nb_ladder_end(prot, stopped);
     return bits;
 }
 
@@ -2415,7 +2484,9 @@ static slong nb_ladder3(acb_t R, nb_fn3 f, nb_load3 load, const void* ctx, slong
     acb_t A, B, C;
     acb_init(A); acb_init(B); acb_init(C);
     slong wp = outb + NB_GUARD, bits = -1;
+    bool stopped = false, prot = nb_ladder_begin(outb);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!load(A, B, C, ctx, wp)) break;
         f(R, A, B, C, wp);
         if (!acb_is_finite(R)) {
@@ -2437,6 +2508,7 @@ static slong nb_ladder3(acb_t R, nb_fn3 f, nb_load3 load, const void* ctx, slong
         break;
     }
     acb_clear(A); acb_clear(B); acb_clear(C);
+    nb_ladder_end(prot, stopped);
     return bits;
 }
 typedef struct { const Expr* a; const Expr* b; const Expr* c; } nb_ex3;
@@ -2698,7 +2770,9 @@ static slong nb_betareg4_ladder(acb_t R, const Expr* const* e, const double* d, 
     acb_t Z0, Z1, A, B, T;
     acb_init(Z0); acb_init(Z1); acb_init(A); acb_init(B); acb_init(T);
     slong wp = outb + NB_GUARD, bits = -1;
+    bool stopped = false, prot = nb_ladder_begin(outb);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (d) {
             acb_set_d_d(Z0, d[0], d[1]); acb_set_d_d(Z1, d[2], d[3]);
             acb_set_d_d(A, d[4], d[5]);  acb_set_d_d(B, d[6], d[7]);
@@ -2717,6 +2791,7 @@ static slong nb_betareg4_ladder(acb_t R, const Expr* const* e, const double* d, 
         break;
     }
     acb_clear(Z0); acb_clear(Z1); acb_clear(A); acb_clear(B); acb_clear(T);
+    nb_ladder_end(prot, stopped);
     return bits;
 }
 
@@ -2754,7 +2829,9 @@ static slong nb_appell_ladder(acb_t R, int kind, const Expr* const* e, const dou
     int n = APPELL_NARGS(kind);
     acb_ptr P = _acb_vec_init(n);
     slong wp = outb + NB_GUARD, bits = -1;
+    bool stopped = false, prot = nb_ladder_begin(outb);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         int ok = 1;
         for (int k = 0; k < n && ok; k++) {
             if (e) ok = expr_to_acb(e[k], P + k, wp);
@@ -2772,6 +2849,7 @@ static slong nb_appell_ladder(acb_t R, int kind, const Expr* const* e, const dou
         break;
     }
     _acb_vec_clear(P, n);
+    nb_ladder_end(prot, stopped);
     return bits;
 }
 
@@ -2950,7 +3028,9 @@ static slong nb_wp_ladder(acb_t R, const nb_wpctx* x, slong outb) {
     acb_t A, B, C;
     acb_init(A); acb_init(B); acb_init(C);
     slong wp = outb + NB_GUARD, bits = -1;
+    bool stopped = false, prot = nb_ladder_begin(outb);   /* as nb_ladder3 */
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         if (!nb_wp_load(A, B, C, x, wp)) break;
         nb_wp_value(R, x->kind, A, B, C, wp);
         if (!acb_is_finite(R)) {
@@ -2967,6 +3047,7 @@ static slong nb_wp_ladder(acb_t R, const nb_wpctx* x, slong outb) {
         break;
     }
     acb_clear(A); acb_clear(B); acb_clear(C);
+    nb_ladder_end(prot, stopped);
     return bits;
 }
 
@@ -6001,7 +6082,9 @@ bool flint_hardy_d(int theta, double tr, double ti, double* rr, double* ri) {
     arb_set_d(acb_realref(T), tr);
     arb_set_d(acb_imagref(T), ti);
     bool ok = false;
+    bool stopped = false, prot = nb_ladder_begin(53);
     for (int attempt = 0; ; attempt++) {
+        if (nb_ladder_stop(&stopped)) break;
         slong wp = (53 + NB_GUARD) << attempt;
         if (theta) nb_hardy_theta(R, T, wp); else nb_hardy_z(R, T, wp);
         if (nb_should_retry(R, 53, attempt)) continue;
@@ -6017,6 +6100,7 @@ bool flint_hardy_d(int theta, double tr, double ti, double* rr, double* ri) {
         break;
     }
     acb_clear(T); acb_clear(R);
+    nb_ladder_end(prot, stopped);
     return ok;
 }
 
@@ -6609,6 +6693,10 @@ int flint_cert_eval_real(const Expr* e, const char* var, const arb_t xball,
 }
 
 void flint_num_bridge_init(void) {
+#ifdef MATHILDA_THREADS
+    nb_main_thread = pthread_self();     /* core_init runs on the main thread */
+    nb_main_thread_set = 1;
+#endif
     symtab_add_builtin(SYM_FLINT_Zeta, builtin_flint_zeta);
     symtab_get_def(SYM_FLINT_Zeta)->attributes |= ATTR_PROTECTED;
     symtab_set_docstring(SYM_FLINT_Zeta,

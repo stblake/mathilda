@@ -71,6 +71,8 @@
 #include "sf_machine_bessel.h"  /* raw-double J/Y/I/K, shared with ND/Compile */
 #include "deriv.h"              /* deriv_register_numeric */
 #include "flint_num_bridge.h"   /* flint_num_bessel_order_deriv */
+#include "core.h"               /* tc_deadline_passed / tc_note_deadline */
+#include "funcprog.h"           /* abort_protect_push / _pop */
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -82,6 +84,35 @@
 #endif
 #ifndef M_LN2
 #define M_LN2 0.69314718055994530942
+#endif
+
+#ifdef USE_MPFR
+/* ------------------------------------------------------------------ */
+/* TimeConstrained                                                    */
+/*                                                                    */
+/* The four MPFR evaluators (bj/bk/bi/by_eval) run abort-protected    */
+/* (bessel_eval_guarded): TimeConstrained's asynchronous backstop     */
+/* never unwinds through them, because it would skip every ncpx_clear */
+/* -- N[BesselJ[1/3, 10^6 + I], 20000] under a 0.2 s budget leaked    */
+/* 0.4 MB a timeout from bj_asymp's temporaries -- and the Table or   */
+/* Compile loop that called them.  Instead every series, asymptotic   */
+/* and recurrence loop polls bessel_stop() and breaks; the guard then */
+/* discards the unfinished value, records the timeout, and the call   */
+/* is left unevaluated for the evaluator to abort.  Once stopped, no  */
+/* other method is tried (bessel_arb_large declines at once).         */
+/* One arb call (flint_bessel_mpfr) is the only uninterruptible step; */
+/* above machine precision it runs outside the protection (see        */
+/* bessel_arb_large), so a long one is unwound, not waited for.       */
+/* ------------------------------------------------------------------ */
+static bool     g_bessel_stopped = false;
+static unsigned g_bessel_tick = 0;
+/* Sticky for the rest of the evaluation; the clock is read every 8th ask
+ * (an MPFR iteration costs far more than that read). */
+static bool bessel_stop(void) {
+    if (g_bessel_stopped) return true;
+    if ((++g_bessel_tick & 7u) == 0 && tc_deadline_passed()) g_bessel_stopped = true;
+    return g_bessel_stopped;
+}
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -238,6 +269,7 @@ static void bj_series(ncpx* J, const ncpx* nu, const ncpx* z, mpfr_prec_t wp) {
     if (bs_infeasible) { mpfr_set_nan(J->re); mpfr_set_nan(J->im); }
 
     for (unsigned long k = 1; k <= cap; k++) {
+        if (bessel_stop()) break;
         /* m_k = mult / (k (nu+k)). */
         ncpx_set(&tmp, nu);
         mpfr_add_ui(tmp.re, tmp.re, k, BRND);   /* nu + k */
@@ -365,6 +397,7 @@ static void bj_asymp(ncpx* J, const ncpx* nu, const ncpx* z, mpfr_prec_t wp,
     ncpx_set_ui(&B, 0);
 
     for (unsigned long k = 1; k <= kmax; k++) {
+        if (bessel_stop()) break;
         /* a_k = a_{k-1} (mu - (2k-1)^2) / (8k). */
         unsigned long odd = 2 * k - 1;
         ncpx_set(&num, &mu);
@@ -424,8 +457,24 @@ static bool bessel_recur(char kind, const ncpx* nu, const ncpx* z, double rd,
 static bool bessel_arb_large(char kind, const ncpx* nu, const ncpx* z, double rd,
                              ncpx* out, mpfr_prec_t P) {
     if (!(rd > BESSEL_ARB_MIN_ABSZ) && mpfr_zero_p(nu->im)) return false;
-    return flint_bessel_mpfr(kind, nu->re, nu->im, z->re, z->im,
-                             out->re, out->im, (long)P);
+    /* stopped: "done" -- no other method is started, and bessel_eval_guarded
+     * discards the value */
+    if (g_bessel_stopped || tc_deadline_passed()) { g_bessel_stopped = true; return true; }
+    /* An arbitrary-precision arb call runs OUTSIDE the protection: one call
+     * can take many seconds (N[BesselJ[1/3 + I, 100 + I], 20000] is one 17 s
+     * call), and protected, a 0.2 s budget would wait for it.  The backstop
+     * may then unwind it, leaking its temporaries and this evaluation's few
+     * locals (the protection depth is restored by the unwind registry).  A
+     * machine-precision call (milliseconds) stays protected, so a Table or
+     * compiled loop calling it is never unwound with its buffers. */
+    bool unprotect = P > 53;
+    if (unprotect) abort_protect_pop();
+    bool got = flint_bessel_mpfr(kind, nu->re, nu->im, z->re, z->im, out->re, out->im, (long)P);
+    if (unprotect) abort_protect_push();
+    if (got) return true;
+    /* its ladder stopped at the deadline: not a decline to the series */
+    if (tc_deadline_passed()) { g_bessel_stopped = true; return true; }
+    return false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -660,6 +709,7 @@ static void bk_iseries(ncpx* I, const ncpx* mu, const ncpx* z, mpfr_prec_t wp) {
     if (bs_infeasible) { mpfr_set_nan(I->re); mpfr_set_nan(I->im); }
 
     for (unsigned long k = 1; k <= cap; k++) {
+        if (bessel_stop()) break;
         /* t *= (z/2)^2 / (k (mu+k)). */
         ncpx_set(&tmp, mu);
         mpfr_add_ui(tmp.re, tmp.re, k, BRND);
@@ -724,6 +774,7 @@ static void bk_asymp(ncpx* K, const ncpx* nu, const ncpx* z, mpfr_prec_t wp,
     ncpx_set_ui(&S, 1);
 
     for (unsigned long k = 1; k <= kmax; k++) {
+        if (bessel_stop()) break;
         /* a_k = a_{k-1} (mu - (2k-1)^2) / (8k). */
         unsigned long odd = 2 * k - 1;
         ncpx_set(&num, &mu);
@@ -844,6 +895,7 @@ static void bk_logseries(long n, const ncpx* z, ncpx* K, mpfr_prec_t wp) {
                       : (unsigned long)(4.0 * rhd) + (unsigned long)wp + 1000;
     if (bs_infeasible) { mpfr_set_nan((&acc)->re); mpfr_set_nan((&acc)->im); }
     for (unsigned long k = 1; k <= cap; k++) {
+        if (bessel_stop()) break;
         /* base *= (z^2/4) / (k (n+k)). */
         ncpx_mul(&t, &t, &zh2, wp);
         mpfr_set_si(recip, (long)((long)k * (n + (long)k)), BRND);
@@ -1092,6 +1144,7 @@ static void bi_asymp(ncpx* I, const ncpx* nu, const ncpx* z, mpfr_prec_t wp,
     ncpx_set_ui(&B, 1);
 
     for (unsigned long k = 1; k <= kmax; k++) {
+        if (bessel_stop()) break;
         /* a_k = a_{k-1} (mu - (2k-1)^2) / (8k). */
         unsigned long odd = 2 * k - 1;
         ncpx_set(&num, &mu);
@@ -1284,6 +1337,7 @@ static void by_asymp(ncpx* Y, const ncpx* nu, const ncpx* z, mpfr_prec_t wp,
     ncpx_set_ui(&B, 0);
 
     for (unsigned long k = 1; k <= kmax; k++) {
+        if (bessel_stop()) break;
         /* a_k = a_{k-1} (mu - (2k-1)^2) / (8k). */
         unsigned long odd = 2 * k - 1;
         ncpx_set(&num, &mu);
@@ -1507,6 +1561,7 @@ static void by_logseries(long n, const ncpx* z, ncpx* Y, mpfr_prec_t wp) {
                       : (unsigned long)(4.0 * rhd) + (unsigned long)wp + 1000;
     if (bs_infeasible) { mpfr_set_nan((&acc)->re); mpfr_set_nan((&acc)->im); }
     for (unsigned long k = 1; k <= cap; k++) {
+        if (bessel_stop()) break;
         /* base *= (-z^2/4) / (k (n+k)). */
         ncpx_mul(&t, &t, &zh2, wp);
         ncpx_neg(&t, &t);                            /* * (-1): (-z^2/4)^k */
@@ -1686,6 +1741,7 @@ static bool bessel_recur_pos(char kind, const ncpx* nu, const ncpx* z, double rd
         double target = (double)P + 32.0;
         ok = false;
         for (unsigned long k = n + 1; k < n + 20000000UL; k++) {
+            if ((k & 1023u) == 0 && bessel_stop()) break;   /* double steps: poll rarely */
             /* q_{k+1} = (2(mu+k)/z) q_k + sg q_{k-1} */
             double cr = (mr + (double)k) * wr - mi * wi;
             double ci = (mr + (double)k) * wi + mi * wr;
@@ -1728,6 +1784,7 @@ static bool bessel_recur_pos(char kind, const ncpx* nu, const ncpx* z, double rd
         ncpx_set(&fm, &b0);                            /* C_{k-1} */
         ncpx_set(&f, &b1);                             /* C_k, k = 1 */
         for (unsigned long k = 1; k < n; k++) {
+            if (bessel_stop()) break;
             ncpx_set(&c, &mu);
             mpfr_add_ui(c.re, c.re, k, BRND);          /* mu + k */
             ncpx_mul(&c, &c, &rz2, wp);                /* 2(mu+k)/z */
@@ -1742,6 +1799,7 @@ static bool bessel_recur_pos(char kind, const ncpx* nu, const ncpx* z, double rd
         ncpx_set_ui(&fp, 0);                           /* f_{N+1} */
         ncpx_set_ui(&f, 1);                            /* f_N */
         for (unsigned long k = N; k >= 1; k--) {
+            if (bessel_stop()) break;
             ncpx_set(&c, &mu);
             mpfr_add_ui(c.re, c.re, k, BRND);
             ncpx_mul(&c, &c, &rz2, wp);
@@ -1806,7 +1864,7 @@ static bool bessel_recur(char kind, const ncpx* nu, const ncpx* z, double rd,
     char k2 = (kind == 'I') ? 'K' : 'Y';
     bool ok = false;
     mpfr_prec_t extra = 0;
-    for (int attempt = 0; attempt < 4; attempt++) {
+    for (int attempt = 0; attempt < 4 && !bessel_stop(); attempt++) {
         mpfr_prec_t wp = P + extra + 64;
         ncpx A, B, s, c, t1, t2, r;
         ncpx_init(&A, wp); ncpx_init(&B, wp); ncpx_init(&s, wp); ncpx_init(&c, wp);
@@ -2232,6 +2290,29 @@ static Expr* bessel_symbolic_rules(const char* kind, const Expr* order, const Ex
     return NULL;
 }
 
+#ifdef USE_MPFR
+/* Run one of bj/bk/bi/by_eval abort-protected (see bessel_stop): a value
+ * finished after the deadline is kept, one the stop cut short is discarded
+ * and the timeout recorded (tc_note_deadline, no jump), so the caller leaves
+ * the call unevaluated and the evaluator aborts at its next step.  Never
+ * nested: the evaluators call no Bessel function. */
+typedef Expr* (*BesselEvalFn)(const Expr*, const Expr*, mpfr_prec_t);
+static Expr* bessel_eval_guarded(BesselEvalFn ev, const Expr* order, const Expr* z,
+                                 mpfr_prec_t P) {
+    g_bessel_stopped = false;
+    abort_protect_push();
+    Expr* out = ev(order, z, P);
+    abort_protect_pop();
+    if (g_bessel_stopped) {
+        if (out) expr_free(out);
+        out = NULL;
+        g_bessel_stopped = false;
+        tc_note_deadline();
+    }
+    return out;
+}
+#endif
+
 static Expr* besselj_two_arg(Expr* order, Expr* z) {
     /* Exact special value at the origin. */
     if (z->type == EXPR_INTEGER && z->data.integer == 0)
@@ -2244,7 +2325,7 @@ static Expr* besselj_two_arg(Expr* order, Expr* z) {
     if ((bj_is_inexact(order) || bj_is_inexact(z)) &&
         expr_is_numeric_like(order) && expr_is_numeric_like(z)) {
         mpfr_prec_t P = bj_out_prec(order, z);
-        Expr* out = bj_eval(order, z, P);
+        Expr* out = bessel_eval_guarded(bj_eval, order, z, P);
         if (out) return out;
     }
 #endif
@@ -2288,7 +2369,7 @@ static Expr* besselk_two_arg(Expr* order, Expr* z) {
     if ((bj_is_inexact(order) || bj_is_inexact(z)) &&
         expr_is_numeric_like(order) && expr_is_numeric_like(z)) {
         mpfr_prec_t P = bj_out_prec(order, z);
-        Expr* out = bk_eval(order, z, P);
+        Expr* out = bessel_eval_guarded(bk_eval, order, z, P);
         if (out) return out;
     }
 #endif
@@ -2335,7 +2416,7 @@ static Expr* besseli_two_arg(Expr* order, Expr* z) {
     if ((bj_is_inexact(order) || bj_is_inexact(z)) &&
         expr_is_numeric_like(order) && expr_is_numeric_like(z)) {
         mpfr_prec_t P = bj_out_prec(order, z);
-        Expr* out = bi_eval(order, z, P);
+        Expr* out = bessel_eval_guarded(bi_eval, order, z, P);
         if (out) return out;
         /* I_nu(x) ~ e^|Re x| / Sqrt[2 Pi |x|] for a large real part: past the
          * MPFR exponent range the kernels decline, and the call stayed
@@ -2395,7 +2476,7 @@ static Expr* bessely_two_arg(Expr* order, Expr* z) {
     if ((bj_is_inexact(order) || bj_is_inexact(z)) &&
         expr_is_numeric_like(order) && expr_is_numeric_like(z)) {
         mpfr_prec_t P = bj_out_prec(order, z);
-        Expr* out = by_eval(order, z, P);
+        Expr* out = bessel_eval_guarded(by_eval, order, z, P);
         if (out) return out;
     }
 #endif
