@@ -120,6 +120,23 @@ void test_airyzero_values() {
     assert_true("Abs[AiryAi[N[AiryAiZero[3], 40]]] < 10^-37");
 }
 
+/* 2027-01 review: an int64 index past arb's 62-bit range (2^62 <= k < 2^63)
+ * stayed unevaluated above 300 bits; the asymptotic series now carries the
+ * t^-8 and t^-10 terms (DLMF 9.9.18-19) and is exact to 740 bits there.
+ * References: the same series at 300 digits (mpmath); its omitted term is
+ * below 2^-760. Also a timeout inside arb is taken cleanly. */
+void test_airyzero_review() {
+    assert_true("Abs[N[AiryAiZero[2^62], 100]/"
+                "(-7787545108502.721147594013203544315245132401759616742375920031490147907011096014554978774258957169352`110)"
+                " - 1] < 10^-99");
+    assert_true("Abs[N[AiryBiPrimeZero[2^62 + 5], 200]/"
+                "(-7787545108502.7211532228620868559909886448735651264722678581656912091204959749848454419432405038654614150365832915018361946009159120019417107682751974299548774501876108069310991878065836272876401007224`210)"
+                " - 1] < 10^-199");
+    assert_true("Precision[N[AiryBiZero[2^62 + 1], 150]] >= 150");
+    assert_eval_eq("TimeConstrained[N[AiryAiZero[10^6 + 1], 30000], 0.02]", "$Aborted", 0);
+    assert_close("N[AiryAiZero[15]]", -16.90563399742994, 1e-14);
+}
+
 /* ---- Mathieu characteristic values --------------------------------------- */
 
 void test_mathieu_char_exact() {
@@ -276,6 +293,7 @@ int main() {
     TEST(test_zetazero_arbitrary);
     TEST(test_airyzero_symbolic);
     TEST(test_airyzero_values);
+    TEST(test_airyzero_review);
     TEST(test_mathieu_char_exact);
     TEST(test_mathieu_char_machine);
     TEST(test_mathieu_char_arbitrary);

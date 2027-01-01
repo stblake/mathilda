@@ -59,16 +59,26 @@ Expr* builtin_airyzero(Expr* res) {
 }
 
 #ifdef USE_MPFR
-/* The asymptotic zero (DLMF 9.9.6-9.9.9) for an index past arb's 62-bit
- * range: -T(t) for Ai, Bi and -U(t) for Ai', Bi', t = 3 Pi (4k - c)/8 with
- * c = 1 (Ai, Bi'), 3 (Ai', Bi),
- *   T(t) = t^(2/3) (1 + 5/48 t^-2 - 5/36 t^-4 + 77125/82944 t^-6 - ...),
- *   U(t) = t^(2/3) (1 - 7/48 t^-2 + 35/288 t^-4 - 181223/207360 t^-6 + ...).
- * At k >= 2^62 the omitted t^-8 term is below 2^-500 relative, so the value
- * is exact to any precision up to that (AiryAiPrimeZero#1, AiryBiZero#1 of
- * the 2026-11 audit). NULL past that precision. */
+/* The asymptotic zero (DLMF 9.9.6-9.9.9, 9.9.18-9.9.19) for an index past
+ * arb's 62-bit range: -T(t) for Ai, Bi and -U(t) for Ai', Bi', t = 3 Pi
+ * (4k - c)/8 with c = 1 (Ai, Bi'), 3 (Ai', Bi),
+ *   T(t) = t^(2/3) (1 + 5/48 t^-2 - 5/36 t^-4 + 77125/82944 t^-6
+ *                   - 108056875/6967296 t^-8 + 162375596875/334430208 t^-10),
+ *   U(t) = t^(2/3) (1 - 7/48 t^-2 + 35/288 t^-4 - 181223/207360 t^-6
+ *                   + 18683371/1244160 t^-8 - 91145884361/191102976 t^-10).
+ * At k >= 2^62 (t > 2^65) the omitted t^-12 term (coefficient ~2.5*10^4) is
+ * below 2^-760 relative, so the value is exact to any precision up to
+ * AZ_ASYMP_MAX_BITS. The series was cut after t^-6 with a 300-bit ceiling
+ * for an int64 index, so N[AiryAiZero[2^62], 100] stayed unevaluated. NULL
+ * past that precision. */
+#define AZ_ASYMP_MAX_BITS 740
 static Expr* az_asymptotic(int which, const Expr* k, long bits) {
-    if (bits > 480) return NULL;
+    if (bits > AZ_ASYMP_MAX_BITS) return NULL;
+    /* numerators past 2^31: int64_t, never long (32-bit on LLP64 Windows) */
+    static const int64_t TN[5] = { 5, -5, 77125, -108056875, INT64_C(162375596875) };
+    static const int64_t TD[5] = { 48, 36, 82944, 6967296, 334430208 };
+    static const int64_t UN[5] = { -7, 35, -181223, 18683371, INT64_C(-91145884361) };
+    static const int64_t UD[5] = { 48, 288, 207360, 1244160, 191102976 };
     mpfr_prec_t wp = (mpfr_prec_t)bits + 32;
     mpfr_t t, u, v, w;
     mpfr_inits2(wp, t, u, v, w, (mpfr_ptr)0);
@@ -86,18 +96,16 @@ static Expr* az_asymptotic(int which, const Expr* k, long bits) {
     mpfr_sqr(u, t, MPFR_RNDN);
     mpfr_ui_div(u, 1, u, MPFR_RNDN);              /* u = t^-2 */
     bool T = (which == 0 || which == 2);
-    /* Horner in u: 1 + a1 u + a2 u^2 + a3 u^3 */
-    mpfr_set_si(v, T ? 77125 : -181223, MPFR_RNDN);
-    mpfr_div_ui(v, v, T ? 82944 : 207360, MPFR_RNDN);
-    mpfr_mul(v, v, u, MPFR_RNDN);
-    mpfr_set_si(w, T ? -5 : 35, MPFR_RNDN);
-    mpfr_div_ui(w, w, T ? 36 : 288, MPFR_RNDN);
-    mpfr_add(v, v, w, MPFR_RNDN);
-    mpfr_mul(v, v, u, MPFR_RNDN);
-    mpfr_set_si(w, T ? 5 : -7, MPFR_RNDN);
-    mpfr_div_ui(w, w, 48, MPFR_RNDN);
-    mpfr_add(v, v, w, MPFR_RNDN);
-    mpfr_mul(v, v, u, MPFR_RNDN);
+    const int64_t* num = T ? TN : UN;
+    const int64_t* den = T ? TD : UD;
+    /* Horner in u: 1 + a1 u + ... + a5 u^5 */
+    mpfr_set_zero(v, 1);
+    for (int i = 4; i >= 0; i--) {
+        mth_mpfr_set_i64(w, num[i], MPFR_RNDN);    /* exact: every one fits 53 bits */
+        mth_mpfr_div_i64(w, w, den[i], MPFR_RNDN);
+        mpfr_add(v, v, w, MPFR_RNDN);
+        mpfr_mul(v, v, u, MPFR_RNDN);
+    }
     mpfr_add_ui(v, v, 1, MPFR_RNDN);              /* the series */
     mpfr_set_ui(w, 2, MPFR_RNDN);
     mpfr_div_ui(w, w, 3, MPFR_RNDN);
@@ -111,14 +119,13 @@ static Expr* az_asymptotic(int which, const Expr* k, long bits) {
 }
 #endif
 
-/* The k-th zero at `bits`, the asymptotic form past arb's index range. */
+/* The k-th zero at `bits`; the asymptotic form past arb's index range
+ * (arb_hypgeom_airy_zero takes an index of at most 62 bits). */
 static Expr* az_zero(int which, const Expr* k, long bits) {
     Expr* r = flint_num_airy_zero(which, k, bits);
 #ifdef USE_MPFR
-    /* arb declines past a 62-bit index; from k = 2^40 the omitted term is
-     * below 2^-330, so the asymptotic form is exact up to 300 bits */
     if (!r && (k->type == EXPR_BIGINT ||
-               (k->type == EXPR_INTEGER && k->data.integer >= (INT64_C(1) << 40) && bits <= 300)))
+               (k->type == EXPR_INTEGER && k->data.integer >= (INT64_C(1) << 62))))
         r = az_asymptotic(which, k, bits);
 #endif
     return r;
