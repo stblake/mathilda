@@ -1625,7 +1625,7 @@ void info_init(void) {
         "(1/(2 Pi I)) Int prod_{j<=m} Gamma[bj+s] prod_{j<=n} Gamma[1-aj-s] /\n"
         "(prod_{j>n} Gamma[aj+s] prod_{j>m} Gamma[1-bj-s]) z^-s ds.\n"
         "MeijerG[alist, blist, z, r] is the generalized form, s -> r s with a factor r\n"
-        "(equal to MeijerG[alist, blist, z^(1/r)] on the principal branch).\n"
+        "(log w = log z / r: not the principal z^(1/r) when |Arg z| > r Pi).\n"
         "Parameters are sorted within each group. Simple cases reduce automatically\n"
         "to Exp, powers, Bessel functions, HypergeometricU, EllipticK/E and\n"
         "HypergeometricPFQ (Slater's theorem); z = 0 gives 0, a finite value or\n"

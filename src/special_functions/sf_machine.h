@@ -152,10 +152,13 @@ bool sf_struve_nd(int which, double nre, double nim, double zre, double zim,
  * meets its error budget (the arb bridge answers). */
 bool sf_machine_anger_weber(int which, double nu, double z, double* out);
 /* Kelvin functions, real machine path (sf_machine_angerkelvin.c), which =
- * 0 ber, 1 bei, 2 ker, 3 kei. ber+i bei = J_nu(x e^(3 pi i/4)) and
- * ker+i kei = e^(-nu pi i/2) K_nu(x e^(pi i/4)) through the shared complex
- * Bessel kernels. Declines where the value is complex (x < 0 except ber/bei at
- * an integer order) or the kernel declines. */
+ * 0 ber, 1 bei, 2 ker, 3 kei. Three regimes, each with its own error
+ * estimate: a component-wise power series at small x; the rotated Bessel
+ * kernels (ber+i bei = J_nu(x e^(3 pi i/4)), ker+i kei =
+ * e^(-nu pi i/2) K_nu(x e^(pi i/4))) with the rounding of x/Sqrt[2]
+ * corrected; and the large-x asymptotic with a double-double phase.
+ * Declines where the value is complex (x < 0 except ber/bei at an integer
+ * order) or no regime meets its budget. */
 bool sf_machine_kelvin(int which, double nu, double x, double* out);
 
 /* Already-existing double algorithms in inverf.c / inverfc.c, exposed so the

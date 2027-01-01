@@ -2330,6 +2330,44 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             return mk_fn2("Plus", terms[0], terms[1]);
         }
 
+        /* --- AngerJ[N, M, Z] / WeberE[N, M, Z] (associated Anger-Weber,
+         * (2^M/Pi) Integrate[Sin[t]^M {Cos|Sin}[N t - Z Sin[t]], {t, 0, Pi}]):
+         * differentiating under the integral sign,
+         *   d/dZ J(N, M, Z) =  E(N, M + 1, Z) / 2
+         *   d/dZ E(N, M, Z) = -J(N, M + 1, Z) / 2
+         * (checked to 20 digits against central differences). In N and M:
+         * Derivative[1,0,0] / Derivative[0,1,0] (no closed form). */
+        if ((h == SYM_AngerJ || h == SYM_WeberE) && n == 3) {
+            bool anger = h == SYM_AngerJ;
+            const char* hn = anger ? "AngerJ" : "WeberE";
+            Expr* dZ = deriv_of(args[2], x, nonconsts);
+            Expr* terms[3];
+            size_t nt = 0;
+            if (!is_lit_zero(dZ)) {
+                Expr* other = expr_new_function(mk_sym(anger ? "WeberE" : "AngerJ"),
+                    (Expr*[]){ expr_copy(args[0]),
+                               mk_fn2("Plus", mk_int(1), expr_copy(args[1])),
+                               expr_copy(args[2]) }, 3);
+                Expr* half = mk_fn2("Rational", mk_int(anger ? 1 : -1), mk_int(2));
+                terms[nt++] = mk_fn2("Times", mk_fn2("Times", half, other), dZ);
+            } else {
+                expr_free(dZ);
+            }
+            for (int k = 0; k < 2; k++) {          /* the order N, then M */
+                Expr* dk = deriv_of(args[k], x, nonconsts);
+                if (is_lit_zero(dk)) { expr_free(dk); continue; }
+                Expr* op = expr_new_function(mk_sym("Derivative"),
+                    (Expr*[]){ mk_int(k == 0), mk_int(k == 1), mk_int(0) }, 3);
+                Expr* applied = expr_new_function(mk_fn_head1(op, mk_sym(hn)),
+                    (Expr*[]){ expr_copy(args[0]), expr_copy(args[1]),
+                               expr_copy(args[2]) }, 3);
+                terms[nt++] = mk_fn2("Times", applied, dk);
+            }
+            if (nt == 0) return mk_int(0);
+            if (nt == 1) return terms[0];
+            return expr_new_function(mk_sym("Plus"), terms, nt);
+        }
+
         /* --- StruveH[N, Z] / StruveL[N, Z]: chain rule on both args.
          *   d/dZ H_N(Z) = ((Z/2)^N / (Sqrt[Pi] Gamma[N + 3/2])
          *                  + H_(N-1)(Z) - H_(N+1)(Z)) / 2

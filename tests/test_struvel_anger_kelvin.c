@@ -404,6 +404,20 @@ void test_anger_weber_complex_machine() {
  * #12): (2^mu/Pi) Int_0^Pi Sin[t]^mu {Cos,Sin}[nu t - z Sin[t]] dt. Values:
  * the series / mpmath quad of that integral, on the same doubles (machine)
  * and at 30 digits. */
+/* z-derivatives of the associated Anger-Weber functions, from the integral
+ * definition: dJ(n,m,z)/dz = E(n,m+1,z)/2, dE(n,m,z)/dz = -J(n,m+1,z)/2. */
+void test_anger_weber_associated_derivative() {
+    assert_true("D[AngerJ[n, m, z], z] === WeberE[n, 1 + m, z]/2");
+    assert_true("D[WeberE[n, m, z], z] === -AngerJ[n, 1 + m, z]/2");
+    assert_true("D[WeberE[n, m, z^2], z] === -z AngerJ[n, 1 + m, z^2]");
+    assert_true("D[AngerJ[n, m, z], n] === Derivative[1, 0, 0][AngerJ][n, m, z]");
+    /* against central differences at 30 digits */
+    assert_true("With[{h = 10^-15}, Abs[N[(AngerJ[1/3, 7/10, 13/10 + h] - AngerJ[1/3, 7/10, 13/10 - h])/(2 h)"
+                " - (D[AngerJ[1/3, 7/10, z], z] /. z -> 13/10), 30]] < 10^-20]");
+    assert_true("With[{h = 10^-15}, Abs[N[(WeberE[1/3, 7/10, 13/10 + h] - WeberE[1/3, 7/10, 13/10 - h])/(2 h)"
+                " - (D[WeberE[1/3, 7/10, z], z] /. z -> 13/10), 30]] < 10^-20]");
+}
+
 void test_anger_weber_associated() {
     assert_eval_eq("AngerJ[nu, 0, z]", "AngerJ[nu, z]", 0);
     assert_eval_eq("WeberE[nu, 0, z]", "WeberE[nu, z]", 0);
@@ -465,6 +479,7 @@ int main() {
     TEST(test_weber_band);
     TEST(test_anger_weber_complex_machine);
     TEST(test_anger_weber_associated);
+    TEST(test_anger_weber_associated_derivative);
 
     printf("All StruveL / AngerJ / WeberE / Kelvin tests passed.\n");
     return 0;
