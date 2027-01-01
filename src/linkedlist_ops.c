@@ -28,6 +28,7 @@
 #include "common.h"            /* head_is */
 #include "numloop.h"           /* NumFn, NumPred */
 #include "pack.h"              /* pack_enabled, pack_min_elements */
+#include "core.h"              /* tc_note_deadline */
 
 #include <float.h>
 #include <gmp.h>
@@ -437,6 +438,7 @@ static Expr* ll_listable_engine(Expr* res, int64_t len) {
     void* out = NULL;
     NDType dto = NDT_FLOAT64;
     if (ok) {
+        (void)nd_parallel_stop_take();              /* a stale flag is not this map's */
         if (plus_times) {
             bool degenerate = false;
             ok = nd_op_elementwise(ops, argc, name == SYM_Plus, &degenerate, &out, &dto);
@@ -461,6 +463,17 @@ static Expr* ll_listable_engine(Expr* res, int64_t len) {
         }
     }
     for (size_t i = 0; i < got; i++) free(scratch[i]);
+    if (!ok && nd_parallel_stop_take()) {
+        /* A kernel map stopped at a deadline: answer the abort, as
+         * ndarray_map_kernel_call does, rather than re-running every element
+         * on the general path with the timeout already due. */
+        free(out);
+        tc_note_deadline();
+        Expr* ab = expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+        Expr* r = evaluate(ab);
+        expr_free(ab);
+        return r;
+    }
     LLKind k;
     if (!ok || !ll_kind_of_dtype(dto, &k)) { free(out); return NULL; }
     LinkedList* r = ll_from_buffer(k, out, len);
