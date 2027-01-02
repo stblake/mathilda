@@ -411,6 +411,7 @@ Reads a raster image file and returns an `Image`, or reads a text file.
 - `Import["file", "Image"]` — the same, stated explicitly.
 - HDF5, netCDF, GRIB, Parquet and Matrix Market files — see **Import / Export:
   scientific array formats** below.
+- CSV, TSV and XLSX files — see **Import: CSV, TSV and XLSX tables** below.
 - `Import[File["file"], ...]` — the same as the string name.
 - `Import["file.m"]`, also `.wl` or `Import["file", "Package"]` — evaluates the
   file as `Get` does and gives the last value.
@@ -1896,3 +1897,110 @@ Out[3]= {".", False}
 In[4]:= Attributes[$Path]
 Out[4]= {}
 ```
+
+## Import: CSV, TSV and XLSX tables
+
+| format | extensions | format name | library |
+|---|---|---|---|
+| comma-separated text | `.csv` | `"CSV"` | none (native C99) |
+| tab-separated text | `.tsv` | `"TSV"` | none (native C99) |
+| Office Open XML workbook | `.xlsx .xlsm` | `"XLSX"` | miniz, vendored (`src/external/miniz`) |
+
+All three are in every build. `Export` writes CSV and TSV (see `Export`); XLSX is
+read only. The code is `src/sciio/sciio_csv.c` and `src/sciio/sciio_xlsx.c`.
+
+### CSV and TSV
+
+`Import["f.csv"]` is a list of rows.
+
+```mathematica
+In[1]:= Export["/tmp/demo.csv", "city,visits,rate\nOslo,12,0.5\nRome,7,\n", "String"];
+In[2]:= Import["/tmp/demo.csv"]
+Out[2]= {{"city", "visits", "rate"}, {"Oslo", 12, 0.5}, {"Rome", 7, Missing["NotAvailable"]}}
+In[3]:= Import["/tmp/demo.csv", {"Data", All, "visits"}]
+Out[3]= {12, 7}
+In[4]:= Import["/tmp/demo.csv", "ColumnTypes"]
+Out[4]= <|"city" -> "String", "visits" -> "Integer64", "rate" -> "Real64"|>
+```
+
+| element | value |
+|---|---|
+| default, `"Data"` | the rows, under the header row when there is one |
+| `{"Data", rows}`, `{"Data", rows, columns}` | a selection: each a `Part` spec; columns also by name. Positions count data rows. The header stays on top unless one row or one column is taken |
+| `"RawData"` | the same with every cell the text in the file |
+| `"ColumnLabels"` | the column names, or `None` without a header |
+| `"ColumnTypes"` | `"Integer64"`, `"Real64"`, `"Boolean"`, `"Date"`, `"DateTime"`, `"Time"` or `"String"` for each column |
+| `"RowCount"`, `"ColumnCount"`, `"Dimensions"` | sizes, the header not counted |
+
+**A column has one type.** It is the narrowest that every cell of the column reads
+as; integers and reals together are reals, dates and date-times are date-times,
+and any other mixture is a column of strings (so `1` above `x` is `"1"`). Blanks
+around a number are ignored, quoted or not.
+
+- Integer: digits with an optional `-`, or `0x` hexadecimal. A `+` sign, a value
+  past 64 bits, a decimal point or an `e` exponent makes a real.
+- Boolean: `True`, `true`, `TRUE` and the same for false.
+- Date: `YYYY-MM-DD` is `DateObject[{y, m, d}, "Day"]`; with a time after a blank or
+  a `T`, `DateObject[{y, m, d, h, m, s}, "Second", "Gregorian", None]`. A zone
+  (`Z`, `+02:00`) converts to UTC, with `0.` in the last place. `HH:MM` and
+  `HH:MM:SS` are `TimeObject[{h, m, s}, "Second", None]`. Other date layouts stay
+  strings, since `01/02/2024` does not say which number is the month.
+- Missing: an empty cell, and the words `NA`, `N/A`, `NULL`, `NaN`, `inf`, `-`, `?`,
+  `Missing` and their usual spellings, are `Missing["NotAvailable"]`; so is a real
+  outside the double range.
+
+**Header.** The first row is the header when some column is typed below it and has
+text on top. Names are trimmed and made unique: a second `a` is `a-1`, an empty one
+in column 2 is `Column2`. A first row of numbers is data; `"HeaderLines" -> 1` says
+otherwise.
+
+**Text rules.** RFC 4180: a quoted field may hold separators, line breaks and
+doubled quotes. A quote inside a field that no separator or line end follows is a
+character. Lines end in LF, CRLF or CR; blank lines are skipped. Rows may have
+different lengths and none is dropped.
+
+| option | default | effect |
+|---|---|---|
+| `"HeaderLines"` | `Automatic` | `0` no header; `1` the first row is the header; `n > 1` or `{rows, columns}` leaves that many off |
+| `"SkipLines"` | `0` | lines to ignore at the start |
+| `"FieldSeparators"` | `","` or a tab | a character, or a list of them |
+| `"TextDelimiters"` | `"\""` | the quote character, or `None` |
+| `"EmptyField"` | `Automatic` | what an empty cell becomes |
+| `"MissingValues"` | `Automatic` | what every missing cell becomes; `None` keeps the text |
+| `"FillRows"` | `False` | pad short rows with missing cells |
+| `"Numeric"` | `True` | `False` leaves every cell a string |
+| `CharacterEncoding` | `Automatic` | `"UTF8"`, `"ISO8859-1"`, `"WindowsANSI"`, `"UTF16"`, ... By default a byte-order mark decides, else UTF-8, else ISO 8859-1 |
+
+A rectangular table of one numeric type with no header and nothing missing is a
+packed array (`"ArrayType"` as for the array formats).
+
+### XLSX
+
+`Import["f.xlsx"]` is a list with one table per sheet. Each table runs from cell
+A1 to the last row and column stored in the file.
+
+| element | value |
+|---|---|
+| default, `"Data"` | every sheet's rows |
+| `{"Data", sheet}`, `{"Data", sheet, rows, columns}` | one sheet, by name or position, and a part of it |
+| `"Sheets"` | the sheet names; `{"Sheets", sheet, ...}` is `{"Data", sheet, ...}` |
+| `"SheetCount"` | how many |
+| `"Dimensions"` | `<|name -> {rows, columns}, ...|>` |
+| `"Formulas"`, `{"Formulas", sheet, ...}` | the text of each cell's formula, `""` where there is none |
+
+| cell | value |
+|---|---|
+| number | a `Real` (the format does not distinguish integers) |
+| number formatted as a date or time | `DateObject[{y, m, d, h, m, s}, "Instant", "Gregorian", None]`; below one day, `TimeObject[{h, m, s}, "Instant", None]` |
+| text | a `String`, without its formatting |
+| `TRUE`, `FALSE` | `True`, `False` |
+| an error such as `#DIV/0!` | `Missing["NotAvailable"]` |
+| empty | `""`, or the value of `"EmptyField"` |
+| formula | the result the spreadsheet last saved |
+
+`"HeaderLines" -> n` or `{rows, columns}` leaves off heading rows and columns. Both
+the 1900 and the 1904 date systems are read. A sheet that is all numbers is packed.
+
+A file that is not a workbook, or a damaged one, is `Import::fmterr`; one that is
+password-protected or in the older binary `.xls` format is `Import::xlsxenc`. Cell
+styles, images, charts and named ranges are not imported.

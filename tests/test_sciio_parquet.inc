@@ -362,7 +362,9 @@ static void sciio_parquet_tests(void)
     SCIIO_IS("Import[\"$Dnf.parquet\", \"Schema\"][\"C1\"][\"Repetition\"]",
              "\"Required\"");
     SCIIO_TRUE("Module[{x = RandomReal[1, 200000], s = Table[ToString[Mod[k, 9]], {k, 200000}]}, Export[\"$Dc.parquet\", <|\"x\" -> x, \"s\" -> s|>, CompressionMethod -> \"None\"] === \"$Dc.parquet\" && Import[\"$Dc.parquet\"] === <|\"x\" -> x, \"s\" -> s|>]");
+#ifdef USE_SNAPPY
     SCIIO_TRUE("Module[{x = RandomReal[1, 200000], s = Table[ToString[Mod[k, 9]], {k, 200000}]}, Export[\"$Dc.parquet\", <|\"x\" -> x, \"s\" -> s|>, CompressionMethod -> \"Snappy\"] === \"$Dc.parquet\" && Import[\"$Dc.parquet\"] === <|\"x\" -> x, \"s\" -> s|>]");
+#endif
     SCIIO_TRUE("Module[{x = RandomReal[1, 200000], s = Table[ToString[Mod[k, 9]], {k, 200000}]}, Export[\"$Dc.parquet\", <|\"x\" -> x, \"s\" -> s|>, CompressionMethod -> \"ZSTD\"] === \"$Dc.parquet\" && Import[\"$Dc.parquet\"] === <|\"x\" -> x, \"s\" -> s|>]");
     SCIIO_TRUE("Module[{x = RandomReal[1, 200000], s = Table[ToString[Mod[k, 9]], {k, 200000}]}, Export[\"$Dc.parquet\", <|\"x\" -> x, \"s\" -> s|>, CompressionMethod -> \"GZIP\"] === \"$Dc.parquet\" && Import[\"$Dc.parquet\"] === <|\"x\" -> x, \"s\" -> s|>]");
     SCIIO_IS("Import[\"$Dc.parquet\", \"Schema\"][\"x\"][\"Compression\"]",

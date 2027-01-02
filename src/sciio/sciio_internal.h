@@ -72,7 +72,11 @@ typedef enum {
     SIO_FMT_NETCDF,
     SIO_FMT_GRIB,
     SIO_FMT_PARQUET,
-    SIO_FMT_MTX
+    SIO_FMT_MTX,
+    /* tables: read here; written, if at all, by the text exporter (files.c) */
+    SIO_FMT_CSV,
+    SIO_FMT_TSV,
+    SIO_FMT_XLSX
 } SioFormat;
 
 const char* sio_format_name(SioFormat f);   /* "HDF5", "NetCDF", ... */
@@ -375,6 +379,8 @@ Expr* sio_parquet_import(const SioRequest* rq);
 Expr* sio_parquet_export(const SioRequest* rq);
 Expr* sio_mtx_import(const SioRequest* rq);
 Expr* sio_mtx_export(const SioRequest* rq);
+Expr* sio_csv_import(const SioRequest* rq);           /* CSV and TSV */
+Expr* sio_xlsx_import(const SioRequest* rq);
 
 /* Elements of each format, for "Elements" and for Import::noelem. NULL-terminated. */
 extern const char* const sio_hdf5_elements[];
@@ -382,6 +388,8 @@ extern const char* const sio_netcdf_elements[];
 extern const char* const sio_grib_elements[];
 extern const char* const sio_parquet_elements[];
 extern const char* const sio_mtx_elements[];
+extern const char* const sio_csv_elements[];
+extern const char* const sio_xlsx_elements[];
 
 /* Emit Import::noelem for `elem` in format `fmt`; returns $Failed. */
 Expr* sio_noelem(const char* elem, SioFormat fmt);

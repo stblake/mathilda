@@ -581,6 +581,8 @@ extern const char* SYM_NegativeDefiniteMatrixQ;
 extern const char* SYM_NextPrime;
 extern const char* SYM_NonConstants;
 extern const char* SYM_None;
+extern const char* SYM_TimeObject;
+extern const char* SYM_DateObject;
 extern const char* SYM_Normalize;
 extern const char* SYM_NormFunction;
 extern const char* SYM_Not;

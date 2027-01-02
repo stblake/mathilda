@@ -129,11 +129,15 @@ const char* sio_format_name(SioFormat f)
     case SIO_FMT_GRIB: return "GRIB";
     case SIO_FMT_PARQUET: return "Parquet";
     case SIO_FMT_MTX: return "MTX";
+    case SIO_FMT_CSV: return "CSV";
+    case SIO_FMT_TSV: return "TSV";
+    case SIO_FMT_XLSX: return "XLSX";
     default: return "None";
     }
 }
 
-const char* const sciio_format_names[] = { "HDF5", "NetCDF", "GRIB", "Parquet", "MTX", NULL };
+const char* const sciio_format_names[] = { "HDF5", "NetCDF", "GRIB", "Parquet", "MTX",
+                                           "CSV", "TSV", "XLSX", NULL };
 
 /* ============================================================ small Exprs */
 
@@ -212,6 +216,9 @@ static SioFormat format_from_name(const char* s)
     if (ieq(s, "GRIB") || ieq(s, "GRIB1") || ieq(s, "GRIB2")) return SIO_FMT_GRIB;
     if (ieq(s, "Parquet")) return SIO_FMT_PARQUET;
     if (ieq(s, "MTX") || ieq(s, "MatrixMarket")) return SIO_FMT_MTX;
+    if (ieq(s, "CSV")) return SIO_FMT_CSV;
+    if (ieq(s, "TSV")) return SIO_FMT_TSV;
+    if (ieq(s, "XLSX")) return SIO_FMT_XLSX;
     return SIO_FMT_NONE;
 }
 
@@ -224,7 +231,9 @@ static SioFormat format_from_path(const char* path)
         {"grib", SIO_FMT_GRIB}, {"grb", SIO_FMT_GRIB}, {"grib2", SIO_FMT_GRIB},
         {"grb2", SIO_FMT_GRIB}, {"grib1", SIO_FMT_GRIB},
         {"parquet", SIO_FMT_PARQUET}, {"pq", SIO_FMT_PARQUET},
-        {"mtx", SIO_FMT_MTX}, {"mm", SIO_FMT_MTX}
+        {"mtx", SIO_FMT_MTX}, {"mm", SIO_FMT_MTX},
+        {"csv", SIO_FMT_CSV}, {"tsv", SIO_FMT_TSV},
+        {"xlsx", SIO_FMT_XLSX}, {"xlsm", SIO_FMT_XLSX}
     };
     const char* base = path;
     const char* dot;
@@ -346,9 +355,11 @@ typedef Expr* (*SioFn)(const SioRequest*);
 static Expr* run_format(const SioRequest* rq)
 {
     static const SioFn imp[] = { NULL, sio_hdf5_import, sio_netcdf_import, sio_grib_import,
-                                 sio_parquet_import, sio_mtx_import };
+                                 sio_parquet_import, sio_mtx_import,
+                                 sio_csv_import, sio_csv_import, sio_xlsx_import };
     static const SioFn exp_[] = { NULL, sio_hdf5_export, sio_netcdf_export, sio_grib_export,
-                                  sio_parquet_export, sio_mtx_export };
+                                  sio_parquet_export, sio_mtx_export,
+                                  NULL, NULL, NULL };
     return rq->is_export ? exp_[rq->fmt](rq) : imp[rq->fmt](rq);
 }
 
@@ -416,6 +427,9 @@ static const char* const* elements_of(SioFormat f)
     case SIO_FMT_GRIB: return sio_grib_elements;
     case SIO_FMT_PARQUET: return sio_parquet_elements;
     case SIO_FMT_MTX: return sio_mtx_elements;
+    case SIO_FMT_CSV:
+    case SIO_FMT_TSV: return sio_csv_elements;
+    case SIO_FMT_XLSX: return sio_xlsx_elements;
     default: return NULL;
     }
 }
@@ -560,6 +574,8 @@ Expr* sciio_export(const Expr* call)
         fmt = format_from_path(path);
     }
     if (fmt == SIO_FMT_NONE) return NULL;
+    /* CSV and TSV are written by the text exporter; XLSX is read only. */
+    if (fmt == SIO_FMT_CSV || fmt == SIO_FMT_TSV || fmt == SIO_FMT_XLSX) return NULL;
 
     rq.fmt = fmt;
     rq.path = path;
