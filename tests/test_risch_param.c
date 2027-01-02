@@ -147,6 +147,12 @@ static void test_tangent_gaussian(void) {
 }
 
 static void test_li_bottom(void) {
+    /* v0.7765 freed the derivation's rules before the Hermite reduction read
+       them: these recursed without bound, ignored TimeConstrained or grew past
+       5 GB (li over an exponential, li over Tan) */
+    assert_eval_eq("Risch`ElementaryIntegralQ[LogIntegral[x] E^x, x]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[D[-2 + 2 LogIntegral[x] + (1 + x) LogIntegral[x]^2 - 3 Log[1 + Tan[x/2]^2], x], x]",
+                   "True", 0);
     /* undecided before (the c = 0 attempt only) */
     assert_eval_eq("Risch`ElementaryIntegralQ[LogIntegral[x], x]", "False", 0);
     assert_eval_eq("Risch`ElementaryIntegralQ[x LogIntegral[x], x]", "False", 0);

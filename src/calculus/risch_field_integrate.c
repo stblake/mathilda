@@ -2130,12 +2130,12 @@ static int rt_li_pinned_c(Expr* r, RtTower* T, long L, Expr* x, Expr** c_out) {
     if (rt_is_zero(fn)) { h = fn; fn = NULL; }
     else {
         Expr* rules = rt_build_deriv_rules(T, x);
-        RischDeriv d;
+        RischDeriv d;                                /* borrows from rules */
         bool okd = risch_deriv_from_rules(rules, &d);
-        expr_free(rules);
         Expr *G = NULL, *rr = NULL;
         bool ok = okd && risch_hermite_reduce(fn, tau, &d, &G, &h, &rr);
         if (okd) risch_deriv_free(&d);
+        expr_free(rules);                            /* only after d is done */
         if (G) expr_free(G);
         bool rz = rr && rt_is_zero(rr);
         if (rr) expr_free(rr);
