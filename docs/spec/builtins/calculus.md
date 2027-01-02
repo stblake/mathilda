@@ -10200,6 +10200,17 @@ otherwise one integration of `r - c η` decides.
 Still undecided: an exponential with another level between it and `θ`
 (`Log[x] Erf[1 + x]`), and a `LogIntegral` whose logarithm is not directly below it.
 
+**Several new logarithms at once (v0.7768, campaign II Phase 1).** The integral of a
+coefficient can carry several new logarithms. Each is tested against the tower's
+generators, and the ones left over are reduced modulo one another as well: a basis of
+the leftovers, independent modulo the tower, is grown one logarithm at a time, and every
+other leftover is rewritten through that basis and the tower (Lemma T24.1). So
+`Log[1 + 3 E^(2u) + E^(4u)] - 2 Log[1 + E^(2u)]` folds into the level
+`Log[1 + G^2]`, `G = E^u/(1 + E^(2u))`, though neither term alone is in the span.
+Before, any relation among the leftovers left the step undecided. A basis logarithm
+that survives with a nonzero coefficient proves the coefficient's integral is not in
+`K + C` (the IntegratePrimitivePolynomial certificate).
+
 **Dependent logarithms (v0.6609, C completeness campaign step 8).** Two log
 kernels can be dependent: `Log[1 + I x] = Log[x - I] + I Pi/2`,
 `Log[-x] = Log[x] + I Pi`, `Log[2 + 2 x] = Log[1 + x] + Log[2]`. The structure

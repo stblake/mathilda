@@ -2676,6 +2676,11 @@ C marks closed: tower/decide dependent monomials, Liouvillian level (2), more th
   marks `log-derivative branch integral undecided` / `antidifferentiation D H = c` remain only as the exits
   where both the linear decision and the fallback are undecided. Coverage limit (review): the field
   integrator's new parametric branch is never reached by the hunts (the elementary route decides first).
+- **2027-01-02, v0.7766, v0.7768 (Phase 1, part 4).** v0.7766: a use-after-free in rt_li_pinned_c (the RischDeriv
+  borrows the rules it was built from). v0.7767: several new logarithms at once: the leftovers are reduced over a basis
+  grown modulo the tower (Lemma T24.1). The review's two older false-certificate classes are fixed: a RootSum's bound log,
+  and ArcTanh taken for the ArcTan obstruction. Status 0 now requires a pure log/exp tower. The hunts show Phase 1 is no
+  longer the blocker: all 22 undecided cases carry Phase 2/3 marks (constants, tangent levels).
 - **2027-01-02, v0.7765 (Phase 1, part 3).** The θ^0 coefficient over li(u) with Log u directly
   below: the residue at Log u = 0 pins the one candidate c (Lemma T23.1, `rt_li_pinned_c`). If c is not
   constant that is a certificate, otherwise one integration of r - c η decides, in its own decision

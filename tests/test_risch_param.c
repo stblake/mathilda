@@ -146,6 +146,28 @@ static void test_tangent_gaussian(void) {
                    "{1/2 (-1 + Tan[x]^2), {1 + I}}", 0);
 }
 
+/* several new logarithms at once (Lemma T24.1): Log[1 + 3 E^(2u) + E^(4u)]
+   - 2 Log[1 + E^(2u)] is the level Log[1 + G^2], G = E^u/(1 + E^(2u)), though
+   neither logarithm alone is in the tower's span (limhunt, undecided before) */
+static void test_multilog(void) {
+    assert_eval_eq("With[{G = E^u/(1 + E^(2 u))}, Risch`ElementaryIntegralQ[Expand[D[Log[u]^2 Log[1 + G^2] + Log[E^u + u] G^2/(1 + G^2), u]], u]]",
+                   "True", 0);
+    assert_eval_eq("With[{G = E^u/(1 + E^(2 u))}, Risch`ElementaryIntegralQ[Expand[D[Log[u] Log[1 + G^2] + u Log[1 + G^2]^2, u]], u]]",
+                   "True", 0);
+    /* review 2027-01-02, class B: ArcTanh[1 + 2u] is logs of real factors, not the
+       irreducible-quadratic ArcTan of the dilogarithm obstruction (was False) */
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[Log[(1 + E^u u)/(1 + u)] Log[2 + u^2], u]], u]", "True", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[Log[3 + u] (ArcTanh[u] + Log[3 (1 + 2 u)^2/(2 + u)]) + Log[3 + u]^2/2, u]], u]",
+                   "True", 0);
+    /* class A: a RootSum's bound Log[q(Z)] is no new tower logarithm (was False;
+       elementary by construction, so anything but False) */
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[(2 ArcTan[E^u] + Log[(1 - I E^u) (2 + E^u)]) Log[1 + u], u]], u] =!= False",
+                   "True", 0);
+    /* a basis logarithm survives: Int Log[u] E^u/(2 + E^u) needs a dilogarithm */
+    assert_eval_eq("With[{G = E^u/(1 + E^(2 u))}, Risch`ElementaryIntegralQ[Expand[D[Log[u] Log[1 + G^2], u] + Log[u] D[Log[2 + E^u], u]], u]]",
+                   "False", 0);
+}
+
 static void test_li_bottom(void) {
     /* v0.7765 freed the derivation's rules before the Hermite reduction read
        them: these recursed without bound, ignored TimeConstrained or grew past
@@ -176,6 +198,7 @@ int main(void) {
     TEST(test_field_limited);
     TEST(test_tangent_top);
     TEST(test_tangent_gaussian);
+    TEST(test_multilog);
     TEST(test_li_bottom);
     printf("All Chapter 7 tests passed.\n");
     symtab_clear();

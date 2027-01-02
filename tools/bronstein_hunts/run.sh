@@ -9,8 +9,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BIN="${1:-$HERE/../../Mathilda}"
 OUT="${2:-$HERE/out}"
 mkdir -p "$OUT"
-HUNTS="hunt hunt2 hunt_exp f8hunt f9hunt2 f12hunt dephunt rdehunt primhunt primhunt2 tanhhunt tanihunt multitanhunt gausshunt rdetanhunt limhunt"
-WRAP='SetAttributes[eiq, HoldAll]; eiq[f_, x_] := Module[{v}, WriteString["stderr", "CASE\n"]; v = Risch`ElementaryIntegralQ[f, x]; WriteString["stderr", "VERDICT ", If[Head[v] === Risch`ElementaryIntegralQ, "undec", ToString[v]], "\n"]; v];'
+HUNTS="${HUNTS:-hunt hunt2 hunt_exp f8hunt f9hunt2 f12hunt dephunt rdehunt primhunt primhunt2 tanhhunt tanihunt multitanhunt gausshunt rdetanhunt limhunt}"
+WRAP='SetAttributes[eiq, HoldAll]; eiq[f_, x_] := Module[{v}, WriteString["stderr", "CASE\nINTEGRAND ", If[StringContainsQ[ToString[Unevaluated[f], InputForm], "$"], ToString[f, InputForm], ToString[Unevaluated[f], InputForm]], "\n"]; v = Risch`ElementaryIntegralQ[f, x]; WriteString["stderr", "VERDICT ", If[Head[v] === Risch`ElementaryIntegralQ, "undec", ToString[v]], "\n"]; v];'
 # at most JOBS hunts at once (default 8: the machine's build/test core budget)
 JOBS="${JOBS:-8}"
 for h in $HUNTS; do

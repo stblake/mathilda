@@ -4497,6 +4497,74 @@ refused anyway. Other shapes (li over a logarithm that is not directly below)
 keep the $c = 0$ attempt and its mark. Code: \code{rt\_li\_pinned\_c} in
 \code{risch\_field\_integrate.c}.
 
+\section*{T24. Several new logarithms at once (campaign II, Phase 1)}
+
+The integrator writes an antiderivative $R$ of a coefficient in the lower field as
+$v + \sum_k c_k \log q_k$ (Liouville's form, $c_k$ constant, $q_k$ in the tower's
+variables). Until v0.7766 each $\log q_k$ was tested against the tower's
+generators on its own. One inside the span was folded, and a set of leftovers
+with any relation among them left the step undecided. But a combination can be a
+tower level when no single term is one:
+$\log(1 + 3\tau^2 + \tau^4) - 2\log(1 + \tau^2) = \log(1 + G^2)$ for
+$G = \tau/(1 + \tau^2)$, $\tau = e^u$.
+
+\begin{lemma}[T24.1, the new logarithms modulo the tower]
+Let $K_L$ be the tower, with log levels $t_j$ and exponential levels
+$e^{w_j}$ only (no tangent or Liouvillian-primitive level), its monomials
+algebraically independent, and let $R = v + \sum_k c_k \log q_k$ with $v \in K_L$,
+constant $c_k$ and $q_k \in K_L$ (no RootSum, no logarithm under a bound
+variable). Let $g_k = Dq_k/q_k$ for the
+leftover logarithms, in a fixed order. Build $B$ by taking $k$ into $B$ exactly
+when $g_k$ is outside the $\mathbb{Q}$-span $S_k$ of $\{Dt_j, Dw_j\}$ and
+$\{g_b : b \in B\}$ so far. Then:
+\begin{enumerate}
+\item each $k \notin B$ satisfies
+$\log q_k = \sum_j r_j t_j + \sum_j s_j w_j + \sum_{b \in B} a_b \log q_b + \kappa_k$
+with rational $r_j, s_j, a_b$ and a constant $\kappa_k$;
+\item the $\log q_b$, $b \in B$, are algebraically independent over $K_L$;
+\item after folding, $R = v' + \sum_{b \in B} c'_b \log q_b + \text{const}$
+with constant $c'_b$, and $R \in K_L + C$ iff every $c'_b = 0$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(1) $g_k \in S_k$ gives $D(\log q_k - \sum r_j t_j - \sum s_j w_j - \sum a_b \log q_b) = 0$.
+(2) By the choice of $B$, no nontrivial $\mathbb{Q}$-combination of the $g_b$ lies in
+the span of the tower's generators. By the Kolchin--Ostrowski theorem (equivalently
+the structure theorem, [SI] Thm 9.3.x, whose $C$-linear relations among logarithmic
+derivatives reduce to $\mathbb{Q}$-linear ones), the $\log q_b$ are algebraically
+independent over $K_L$. (3) Substituting (1) keeps every coefficient constant,
+and $v' \in K_L$. If some $c'_b \ne 0$ and $R = h + \kappa$ with $h \in K_L$, then
+$\sum c'_b \log q_b \in K_L(\ldots)$ would be algebraic over $K_L$, contradicting (2).
+\end{proof}
+
+\paragraph{The hypotheses in the code.} The adversarial review (about 4,800 cases)
+found two classes of false certificate, both older than T24 and both outside
+these hypotheses.
+\begin{itemize}
+\item \textbf{(A)} The lower integrator returned an unsplit
+\code{RootSum[p, Function[Z, Z Log[q(Z)]]]}, and the log under the bound $Z$ was
+collected as a new tower logarithm.
+\item \textbf{(B)} An \code{ArcTanh} of $x$, which is a difference of logs of real
+factors, was taken for the irreducible-quadratic \code{ArcTan} of the dilogarithm
+obstruction.
+\end{itemize}
+Now the collector skips \code{Function} bodies, and an $R$ holding a
+\code{RootSum}, \code{Function} or \code{Root} is undecided. ArcTanh and ArcCoth are
+rewritten as logarithms, up to a constant, before the fold. Status $0$ additionally
+requires a pure log/exp tower: over $C$,
+$\log(1 + i\tan w) - \log(1 - i\tan w) = 2iw$ is a relation through a tangent level,
+outside the span of $\{Dt_j, Dw_j\}$. Any evaluation failure in the test is
+undecided, never status $0$.
+
+In \code{rt\_reduce\_new\_logs}, status $1$ (every logarithm folded) now also
+covers a fold through $B$ in which the basis coefficients cancel. Status $0$
+($R \notin K_L + C$, the IntegratePrimitivePolynomial certificate) is given only when
+a basis logarithm survives the fold with a nonzero constant coefficient. A span
+that cannot be decided still leaves the step undecided.
+Check: the three limhunt cases above were undecided before and are now \code{True}.
+Stress: \code{tools/bronstein\_stress/multilog.m}.
+
 \part*{Part G. The full algorithm: algebraic functions at any level}
 \addcontentsline{toc}{part}{Part G}
 

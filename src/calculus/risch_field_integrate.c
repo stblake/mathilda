@@ -1833,6 +1833,9 @@ static bool rt_newlog_certificate(Expr* r, Expr* Rs, RtTower* T, long L, Expr* x
  * or one with a non-constant coefficient). */
 static void rt_collect_new_logs(Expr* e, RtTower* T, Expr* x, Expr*** out, size_t* n, size_t* cap) {
     if (!e || e->type != EXPR_FUNCTION) return;
+    /* a Log under a Function binds its variable (RootSum[p, Function[Z, Z Log[q(Z)]]]):
+     * it is no element of the tower, and rt_reduce_new_logs marks R opaque */
+    if (rt_head_is(e, "Function")) return;
     if (rt_head_is(e, "Log") && e->data.function.arg_count == 1) {
         Expr* q = e->data.function.args[0];
         bool tv = !rt_free_of_x(q, x);
@@ -1888,9 +1891,32 @@ static void rt_collect_tv_arctans(Expr* e, RtTower* T, Expr*** out, size_t* n, s
  * non-constant log coefficient, a relation among leftovers, an ArcTan of a
  * real tower, a dependent tower, a span that could not be decided).  Returns
  * the folded expression (owned; Rs is consumed), or NULL on failure. */
+/* Does e hold a head that hides logarithms the fold cannot see (a RootSum, a
+ * Function body, a Root)? */
+static bool rt_has_opaque_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (rt_head_is((Expr*)e, "RootSum") || rt_head_is((Expr*)e, "Function") || rt_head_is((Expr*)e, "Root"))
+        return true;
+    if (rt_has_opaque_head(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rt_has_opaque_head(e->data.function.args[i])) return true;
+    return false;
+}
+/* Lemma T24.1's hypothesis: levels <= L are logarithms and exponentials only
+ * (the generators Dt_j, Dw_j span every relation).  A tangent level
+ * (Log[1 + I Tan w] - Log[1 - I Tan w] = 2 I w) or a Liouvillian primitive
+ * level is a relation outside that span. */
+static bool rt_tower_pure_logexp(const RtTower* T, long L) {
+    for (long j = 0; j <= L && j < (long)T->n; j++)
+        if (T->kind[j] != RT_LOG && T->kind[j] != RT_EXP) return false;
+    return true;
+}
 static Expr* rt_reduce_new_logs(Expr* Rs, RtTower* T, long L, Expr* x, int* status) {
     *status = 1;
     bool undecided = false;
+    /* R must be v + Sum c_k Log[q_k] with q_k in the tower (review 2027-01-02,
+     * class A: a RootSum's bound Log[q(Z)] was taken for a new tower log) */
+    bool opaque = rt_has_opaque_head(Rs);
     bool real_indep = false;   /* the real-tower ArcTan probe proved independence */
     {
         Expr** ats = NULL; size_t na = 0, acap = 0;
@@ -1953,7 +1979,13 @@ static Expr* rt_reduce_new_logs(Expr* Rs, RtTower* T, long L, Expr* x, int* stat
     }
     Expr** logs = NULL; size_t nl = 0, cap = 0;
     rt_collect_new_logs(Rs, T, x, &logs, &nl, &cap);
-    if (nl == 0) { free(logs); if (undecided) *status = real_indep ? 0 : -1; return Rs; }
+    if (nl == 0) {
+        free(logs);
+        if (undecided) *status = real_indep ? 0 : -1;
+        if (*status == 0 && (opaque || !rt_tower_pure_logexp(T, L))) *status = -1;
+        if (opaque && *status == 1) *status = -1;
+        return Rs;
+    }
     size_t ng = 0;
     Expr** gens = malloc(((size_t)L + 2 + nl) * sizeof(Expr*));
     long*  gidx = malloc(((size_t)L + 2) * sizeof(long));
@@ -1967,6 +1999,7 @@ static Expr* rt_reduce_new_logs(Expr* Rs, RtTower* T, long L, Expr* x, int* stat
     free(vv);
     Expr** rules = malloc(nl * sizeof(Expr*));
     Expr** left = malloc(nl * sizeof(Expr*));     /* log-derivatives of leftovers (owned) */
+    size_t* lidx = malloc(nl * sizeof(size_t));   /* their logs' indices in logs[] */
     size_t nr = 0, nleft = 0;
     for (size_t i = 0; i < nl; i++) {
         Expr* q = logs[i]->data.function.args[0];
@@ -1994,7 +2027,7 @@ static Expr* rt_reduce_new_logs(Expr* Rs, RtTower* T, long L, Expr* x, int* stat
         Expr* co = risch_rational_span(g, gens, ng, vars, &failed);
         if (!co) {
             if (failed) { undecided = true; expr_free(g); }
-            else left[nleft++] = g;                   /* a new logarithm */
+            else { lidx[nleft] = i; left[nleft++] = g; }   /* a new logarithm */
             continue;
         }
         expr_free(g);
@@ -2015,28 +2048,85 @@ static Expr* rt_reduce_new_logs(Expr* Rs, RtTower* T, long L, Expr* x, int* stat
         free(terms);
         rules[nr++] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(logs[i]), rhs }, 2);
     }
-    /* leftover new logarithms: independent of one another modulo the tower? */
+    /* Leftover new logarithms, several at once ([SI] §7.2 with m terms, the
+     * structure theorem; Lemma T24.1): a basis B is grown greedily -- a leftover
+     * whose log-derivative is outside the Q-span of the tower's generators and
+     * of B joins B; any other is a relation
+     *   Log[q_k] = Sum_j r_j t_j + Sum_j s_j w_j + Sum_{b in B} a_b Log[q_b] + const
+     * and is folded in place.  Log[1 + 3 E^(2u) + E^(4u)] - 2 Log[1 + E^(2u)]
+     * is the level Log[1 + G^2], G = E^u/(1 + E^(2u)), though neither logarithm
+     * alone is in the span.  The B logarithms left in the folded R are
+     * independent over K_L (Kolchin-Ostrowski): R is then not in K_L + C. */
+    size_t* bidx = malloc((nleft ? nleft : 1) * sizeof(size_t));
+    size_t nb = 0;
     if (nleft && !undecided) {
         if (T->dependent) undecided = true;
         for (size_t k = 0; k < nleft && !undecided; k++) {
             size_t m = ng;
-            for (size_t j = 0; j < nleft; j++) if (j != k) gens[m++] = left[j];
+            for (size_t j = 0; j < nb; j++) gens[m++] = left[bidx[j]];
             bool failed = false;
             Expr* co = risch_rational_span(left[k], gens, m, vars, &failed);
-            if (co || failed) undecided = true;       /* a relation, or undecided */
-            if (co) expr_free(co);
+            if (failed) { undecided = true; break; }
+            if (!co) { bidx[nb++] = k; continue; }    /* independent: joins B */
+            Expr** terms = malloc((m + 1) * sizeof(Expr*));
+            size_t nt = 0;
+            bool bad = false;
+            for (size_t c = 0; c < m && !bad; c++) {
+                Expr* ck = co->data.function.args[c];
+                if (rt_is_zero(ck)) continue;
+                Expr* val;
+                if (c < ng) {
+                    long j = gidx[c];
+                    val = T->kind[j] == RT_LOG ? expr_copy(T->t[j]) : rt_subst_kernels(T->arg[j], T);
+                } else val = expr_copy(logs[lidx[bidx[c - ng]]]);
+                if (!val) { bad = true; break; }
+                terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(ck), val }, 2);
+            }
+            expr_free(co);
+            if (bad) { for (size_t c = 0; c < nt; c++) expr_free(terms[c]); free(terms); undecided = true; break; }
+            Expr* rhs = nt == 0 ? expr_new_integer(0) : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
+            free(terms);
+            rules[nr++] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(logs[lidx[k]]), rhs }, 2);
         }
     }
+    /* the basis logarithms themselves (borrowed from Rs), to test what is left */
+    Expr** blog = malloc((nb ? nb : 1) * sizeof(Expr*));
+    for (size_t j = 0; j < nb; j++) blog[j] = expr_copy(logs[lidx[bidx[j]]]);
     for (size_t k = 0; k < nleft; k++) expr_free(left[k]);
-    free(left);
+    free(left); free(lidx); free(bidx);
     free(logs); free(gens); free(gidx); expr_free(vars);
-    *status = undecided ? -1 : (nleft ? 0 : 1);
-    if (real_indep) *status = 0;   /* the probe saw every log of Rs too */
-    if (nr == 0) { free(rules); return Rs; }
-    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nr);
+    Expr* out = Rs;
+    if (nr) {
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nr);
+        out = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ Rs, rl }, 2));
+        if (out) out = rt_eval1("Expand", out);
+    }
     free(rules);
-    Expr* out = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ Rs, rl }, 2));
-    return out ? rt_eval1("Expand", out) : NULL;
+    bool bleft = false;                              /* a basis logarithm survives the fold */
+    for (size_t j = 0; j < nb; j++) {
+        if (out && !bleft) {
+            /* a cancelled Log[q] can persist in another spelling after Expand */
+            Expr* z = expr_new_symbol("Risch`Private`rtTvLogZ");
+            Expr* sub = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){
+                expr_copy(out), expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(blog[j]), expr_copy(z) }, 2) }, 2));
+            Expr* cz = sub && rt_is_poly(sub, z) ? rt_coeff(sub, z, 1) : NULL;
+            Expr* czt = cz ? rt_eval1("Together", cz) : NULL;
+            if (!sub || !czt) undecided = true;        /* a failure is no proof */
+            else if (!rt_is_zero(czt)) bleft = true;
+            if (czt) expr_free(czt);
+            if (sub) expr_free(sub);
+            expr_free(z);
+        }
+        expr_free(blog[j]);
+    }
+    free(blog);
+    if (!out) { *status = -1; return NULL; }
+    *status = undecided ? -1 : (bleft ? 0 : 1);
+    if (real_indep) *status = 0;   /* the probe saw every log of Rs too */
+    /* status 0 is a certificate: only under Lemma T24.1's hypotheses */
+    if (*status == 0 && (opaque || !rt_tower_pure_logexp(T, L))) *status = -1;
+    if (opaque && *status == 1) *status = -1;
+    return out;
 }
 
 /* Exported for the Risch DE's integrate-in-K (integrate_risch_rde.c). */
@@ -2442,6 +2532,19 @@ static int rt_limited_field_integrate_elem(Expr* r, RtTower* T, long L, Expr* x,
             if (!Rs) { free(br); return -1; }
         }
         free(br);
+    }
+    /* ArcTanh/ArcCoth are logarithms of real factors, not the irreducible-
+     * quadratic ArcTan of the dilogarithm obstruction (review 2027-01-02, class
+     * B: -2 ArcTanh[1 + 2u] + Log[E^u + 1/u] is a tower level).  Written as
+     * logs (up to a constant) they go through the fold like any other. */
+    {
+        Expr* ath = parse_expression("{ArcTanh[Risch`Private`rtAz_] :> (Log[1 + Risch`Private`rtAz] - Log[1 - Risch`Private`rtAz])/2,"
+                                     " ArcCoth[Risch`Private`rtAz_] :> (Log[Risch`Private`rtAz + 1] - Log[Risch`Private`rtAz - 1])/2}");
+        if (ath) {
+            Rs = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ Rs, ath }, 2));
+            if (Rs) Rs = rt_eval1("Expand", Rs);
+            if (!Rs) return -1;
+        }
     }
     /* tower-variable logarithms: fold by the structure theorem (see above) */
     int lstat = 1;

@@ -5785,3 +5785,10 @@ Rule: an agent's incidental finding is a hypothesis. Before relaying it as a bug
   kind test (`if (b == 0) ... else if (tan) ...`). Put a defensive stop in the new routine for
   the excluded kinds, and brief reviewers to build one family per monomial kind for every
   branch the change touches.
+
+## 2027-01-02: A borrowing constructor outlives its source (v0.7765 use-after-free)
+
+- `risch_deriv_from_rules(rules, &d)` BORROWS `rules`' parts. I freed `rules` right after building `d`, and the Hermite reduction then read freed nodes. The result was flaky recursion, ignored TimeConstrained and a 5 GB blow-up, all of which looked like "a hard integrand".
+- **Rule:** for any `*_from_*` view type, free the source only after the view's `*_free`. Copy the pattern of the nearest existing call site rather than tidying the order.
+- **Diagnosis pattern:** a hang that varies from run to run, with a stack that will not unwind, is memory corruption until proved otherwise. Measure the depth of the expression being evaluated (a cyclic `Times` chain is freed-node reuse) before chasing algorithms.
+- The adversarial review of a NEW path also finds OLD false certificates on nearby shapes (RootSum, ArcTanh): always compare against the previous binary, and fix both classes before release.
