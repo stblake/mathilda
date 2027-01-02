@@ -4351,6 +4351,77 @@ them, while the parametric equation over $\mathbb{Q}(\text{params})$ cost up to
 30~s per case when run first. \code{Risch`LimitedIntegrate} exposes the $m$-term
 problem. Tests: \code{risch\_param\_tests}.
 
+\section*{T22. The hypertangent top in the linear decision (campaign II, Phase 1)}
+
+Lemma T21.1 is stated for a primitive or hyperexponential $\theta$. At v0.7761
+the antidifferentiation $DH = c$ after SPDE ran the linear pass for \emph{every}
+top, the hypertangent one included. There $D(s\theta^j)$ has the term
+$j\eta s\,\theta^{j+1}$, which the pass does not see, so its constraint system
+could be inconsistent when a solution existed:
+\code{Risch`RischDECertified[0, D[x Tan[x]\textasciicircum 2], x, \{Tan[x]\}]} was certified
+``NoSolution''. \code{Integrate} did not reach that state: its tangent integrator
+does not call the Risch DE with $b = 0$. The case now goes to NoCancel2, which decides it:
+
+\begin{lemma}[T22.0]
+Let $\theta$ be hypertangent over $k$ ($D\theta = \eta(\theta^2+1)$, $\eta \in k^*$)
+and $b \in k$, possibly $0$. If $q \in k[\theta]$ has degree $d \ge 1$, then
+$Dq + bq$ has degree $d + 1$ and leading coefficient $d\,\eta\,\mathrm{lc}(q)$.
+Hence every coefficient of a solution of degree $\ge 1$ is forced, top down, and
+the remaining degree-$0$ equation is a Risch equation over $k$.
+\end{lemma}
+
+\begin{proof}
+$D(s\theta^d) = Ds\,\theta^d + d\,s\,\eta(\theta^{d+1} + \theta^{d-1})$, and $bq$ has
+degree at most $d$.
+\end{proof}
+
+\begin{lemma}[T22.1, PolyRischDECancelTan: any particular solution decides]
+Let $\theta$ be hypertangent over a real field $k$ ($\sqrt{-1} \notin k$), $b_0 \in k$,
+$n \ge 1$, $c \in k[\theta]$, and let $s \in k(i)$ be \emph{any} solution of
+$Ds + (b_0 - n\eta i)s = c(i)$. Put $q_0 = \mathrm{Im}(s)\,\theta + \mathrm{Re}(s)$ and
+$p = \theta^2 + 1$. Then $Dq + (b_0 - n\eta\theta)q = c$ has a solution $q \in k[\theta]$
+of degree $\le n$ iff $p$ divides $r = c - Dq_0 - (b_0 - n\eta\theta)q_0$ and
+$Dh + (b_0 - (n-2)\eta\theta)h = r/p$ has a solution $h$ of degree $\le n-2$.
+\end{lemma}
+
+\begin{proof}
+If $h$ exists, $q = q_0 + ph$ is a solution
+($D(ph) = p\,(Dh + 2\eta\theta h)$). Conversely, let $q^*$ be a solution. Evaluating
+at $\theta = i$, where $D\theta$ vanishes, shows that $s^* = q^*(i)$ solves the
+$k(i)$ equation, so $s^* - s$ solves its homogeneous part. If $s^* = s$, then
+$q^* \equiv q_0 \pmod p$ and $h = (q^* - q_0)/p$ works. Otherwise
+$s^* - s = \kappa s_h$ with $s_h \in k(i)^*$ homogeneous and $\kappa \in C(i)$.
+Then $W = s_h(\theta + i)^n$ satisfies
+\[ DW = W\bigl(-(b_0 - n\eta i) + n\eta(\theta - i)\bigr) = -(b_0 - n\eta\theta)W, \]
+since $D(\theta + i) = \eta(\theta - i)(\theta + i)$. The equation has real
+coefficients, so the conjugate $\overline W$ (conjugate coefficients, $\theta$ real)
+is homogeneous too. Hence $V = 2\,\mathrm{Re}\bigl(\kappa W/(2i)^n\bigr) \in k[\theta]$
+is a homogeneous solution of degree $\le n$ with $V(i) = \kappa s_h$, because
+$\overline W(i) = 0$. So $q^* - V$ is a solution with value $s$ at $i$, and the
+first case applies.
+\end{proof}
+
+\paragraph{Remark.} When $\theta$ is a monomial over $k$ the homogeneous case does
+not occur. $\mathrm{Im}(Dz/z) = D\arctan(B/A)$ for $z = A + iB$, so $n\eta = D\arctan w$
+with $w \in k$ would put $\tan(nu + \text{const}) = w$ in $k$, where $\eta = Du$.
+That contradicts the transcendence of $\theta = \tan u$ over $k$. The old mark
+``homogeneous solution over $k(i)$ not excluded'' was therefore unreachable.
+Lemma T22.1 is what makes that safe without relying on it.
+
+\paragraph{Parametric mode.} With $c$ linear in real unknown constants (the
+$c_i$ of [SI] \S7.1 over a real $k$), NoCancel2/3 drop every offending top term
+that carries an unknown, as in T11. In CancelTan, the fresh unknowns created
+by the parametric solve over $k(i)$ range over $C(i)$. Each is written as
+$\lambda + i\mu$ with $\lambda$, $\mu$ real, and every constraint recorded there
+is split into its real and imaginary parts (\code{rde\_par\_realify}). All
+unknowns are then real, conjugation is exact on $s$, and the constant system keeps
+real coefficients. The residual $r \bmod p$, which vanishes at every solution, is
+a constraint. T11's completeness and soundness arguments carry over unchanged
+with Lemma T22.1 in place of uniqueness. Check: 360 random parametric equations
+over $\mathbb{Q}(x)(\tan x)$ and over towers with a tangent level gave no false
+certificate and no wrong answer, with every case decided. Tests:
+\code{risch\_param\_tests} (\code{test\_tangent\_top}).
+
 \part*{Part G. The full algorithm: algebraic functions at any level}
 \addcontentsline{toc}{part}{Part G}
 

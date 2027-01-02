@@ -11,7 +11,11 @@
  *  - the field integrator's limited integration at a theta^{>=1} coefficient
  *    over a logarithm (rt_limited_field_integrate_std), elementary route first;
  *  - a cost guard: integrands with symbolic parameters, where running the
- *    parametric route first cost 10x.
+ *    parametric route first cost 10x;
+ *  - the hypertangent top (Phase 1 part 2): D H = c by NoCancel2 (the log/exp
+ *    cancellation pass certified D[x Tan[x]^2] without an antiderivative at
+ *    v0.7761), the parametric Risch DE with a tangent top (NoCancel2/3 and
+ *    PolyRischDECancelTan with the k(i) unknowns split into real parts).
  * Every solution is checked against its equation exactly.
  */
 #include "core.h"
@@ -85,6 +89,45 @@ static void test_field_limited(void) {
                    " - 2 Log[a + u]^2 Log[1 + a u], u]], u], 10, $Aborted]", "True", 0);
 }
 
+static void test_tangent_top(void) {
+    /* D y = g with a hypertangent top: b = 0 is NoCancel2 (regression v0.7761:
+       each of these was certified "NoSolution") */
+    assert_eval_eq("Risch`RischDECertified[0, Together[D[x Tan[x]^2, x]], x, {Tan[x]}]", "x Tan[x]^2", 0);
+    assert_eval_eq("Risch`RischDECertified[0, Together[D[Tan[x]^3/x, x]], x, {Tan[x]}]", "Tan[x]^3/x", 0);
+    assert_eval_eq("Risch`RischDECertified[0, Together[D[x^2 Tan[x] + x Tan[x]^3, x]], x, {Tan[x]}]",
+                   "x^2 Tan[x] + x Tan[x]^3", 0);
+    assert_eval_eq("Risch`RischDECertified[0, Together[D[Tan[x]/x, x]], x, {Tan[x]}]", "Tan[x]/x", 0);
+    /* Int Tan = Log[1 + Tan^2]/2 is outside K: a true "no" */
+    assert_eval_eq("Risch`RischDECertified[0, Tan[x], x, {Tan[x]}]", "\"NoSolution\"", 0);
+    /* LimitedIntegrate over a tangent top (the parametric tangent boxes) */
+    assert_eval_eq("Risch`LimitedIntegrate[D[x Tan[x]^2, x] + 3 Tan[x]/(1 + x^2), {Tan[x]/(1 + x^2)}, x, {Tan[x]}]",
+                   "{x Tan[x]^2, {3}}", 0);
+    assert_eval_eq("Risch`LimitedIntegrate[D[Tan[x]/x, x] + 2 Tan[x], {Tan[x]}, x, {Tan[x]}]", "{Tan[x]/x, {2}}", 0);
+    assert_eval_eq("Risch`LimitedIntegrate[D[x^2 Tan[x]^3, x] - 5 x Tan[x]^2, {x Tan[x]^2}, x, {Tan[x]}]",
+                   "{x^2 Tan[x]^3, {-5}}", 0);
+    assert_eval_eq("Risch`LimitedIntegrate[D[x Tan[x]^2 Log[x], x] + 7 Tan[x]^2/x, {Tan[x]^2/x}, x, {Log[x], Tan[x]}]",
+                   "{x Log[x] Tan[x]^2, {7}}", 0);
+    /* Int (x - c) Tan[x] needs Li2 for every c */
+    assert_eval_eq("Risch`LimitedIntegrate[x Tan[x], {Tan[x]}, x, {Tan[x]}]", "\"NoSolution\"", 0);
+    /* the resonance f = -2 Tan[x] (NoCancel3 -> PolyRischDECancelTan) with
+       parametric right-hand sides: each answer satisfies its identity */
+    assert_eval_eq("With[{gs = {2 x (1 + Tan[x]^2) + 2 Tan[x] - 4 x Tan[x]^2 + 3 (x + (1 + x) Tan[x]), 2, x + (1 + x) Tan[x]}},"
+                   " With[{r = Risch`ParametricRischDE[-2 Tan[x], gs, x, {Tan[x]}]},"
+                   " Together[(D[r[[1]], x] - 2 Tan[x] r[[1]] - gs[[1]] - r[[2]] . Rest[gs]) /. Sec[x] -> Sqrt[1 + Tan[x]^2]]]]",
+                   "0", 0);
+    assert_eval_eq("With[{y0 = x Tan[x]^2 + Tan[x]/x, f = -Tan[x] + 1/x},"
+                   " With[{gs = {Together[D[y0, x] + f y0 + 2 Tan[x]^2 - x], Tan[x]^2, x}},"
+                   " With[{r = Risch`ParametricRischDE[f, gs, x, {Tan[x]}]},"
+                   " Together[(D[r[[1]], x] + f r[[1]] - gs[[1]] - r[[2]] . Rest[gs]) /. Sec[x] -> Sqrt[1 + Tan[x]^2]]]]]", "0", 0);
+    /* a tangent in the middle of the tower: exponential top over Tan[x] */
+    assert_eval_eq("With[{y0 = Tan[x] E^x + x E^(2 x)},"
+                   " With[{gs = {Together[D[y0, x] - Tan[x] y0 - 4 E^x/x], E^x/x}},"
+                   " With[{r = Risch`ParametricRischDE[-Tan[x], gs, x, {Tan[x], E^x}]},"
+                   " {r[[2]], Together[(D[r[[1]], x] - Tan[x] r[[1]] - gs[[1]] - r[[2]] . Rest[gs]) /. Sec[x] -> Sqrt[1 + Tan[x]^2]]}]]]",
+                   "{{4}, 0}", 0);
+}
+
+
 int main(void) {
     symtab_init();
     core_init();
@@ -93,6 +136,7 @@ int main(void) {
     TEST(test_cancellation_linear);
     TEST(test_bound_degree_prim);
     TEST(test_field_limited);
+    TEST(test_tangent_top);
     printf("All Chapter 7 tests passed.\n");
     symtab_clear();
     return 0;

@@ -171,14 +171,6 @@ BASELINE_C = {
     # canonicalisation that does not reduce: the field would have to grow
     # mid-solve
     "tower: algebraic constants (a step left the field Q(theta))",
-    # Phase 2b F8 (v0.6601): the hypertangent top.  a(i) = 0 cannot occur after
-    # the normal denominator (a is special-free) and a residual not divisible by
-    # t^2 + 1 is a normaliser failure; both are defensive.  CancelTan's q(i) must
-    # split into real parts in k, and its k(i) Risch DE is unique only when the
-    # homogeneous equation has no solution there (Bronstein 6.6: the full
-    # CoupledDECancelTan recursion would decide that case).
-    "PolyRischDECancelTan: q(i) not split into real parts",
-    "PolyRischDECancelTan: homogeneous solution over k(i) not excluded",
     # a tower of several tangents needs the tangent structure theorem to prove
     # the monomials independent (Tan[2 x] = 2 Tan[x]/(1 - Tan[x]^2))
     "tower: more than one tangent",
@@ -192,10 +184,6 @@ BASELINE_C = {
     # li (eta = u'/Log u, a normal pole) and an exponential with other levels
     # between it and theta (Log[x] Erf[1 + x]) are the follow-up
     "LimitedIntegrate(prim): bottom coefficient undecided (li, or an exponential not directly below)",
-    # step 3a: the parametric Risch DE does not convert the tangent boxes
-    # (NoCancel2/3 and CancelTan's re/im split, where rc_conj takes every symbol,
-    # the unknowns too, as real); step 4/5 splits the unknowns into re/im parts
-    "parametric: hypertangent top",
     # The decision's UNKNOWN exits (rt_decide_field / rt_decide_tower), silent
     # until 2026-11-19 (32 of the hunts' undecided cases carried no mark at all):
     # Together does not combine a rational function over algebraic constants
@@ -246,6 +234,13 @@ CAS_FAILURE_MARKS = {
     "RdeSpecialDenomTan: a(i) = 0",
     # r(i) = 0 by construction and r is real, so t^2 + 1 divides r
     "PolyRischDECancelTan: residual not divisible by tau^2 + 1",
+    # s in k(i) always splits as Re(s) + i Im(s) over a real k (campaign II
+    # Phase 1: any particular s decides, Lemma T22.1); a Complex left after
+    # conjugation is a canonicalisation failure, not a branch
+    "PolyRischDECancelTan: q(i) not split into real parts",
+    # unreachable: a hypertangent top never enters the log/exp cancellation pass
+    # (b = 0 is NoCancel2 there); a defensive stop, not a branch
+    "parametric: PolyRischDECancel on a hypertangent top",
     # the decision is complete; only a factorisation / linear solve that did not
     # evaluate, or a residue beyond the machine range, leaves it undecided
     "WeakNormalizer: residues not decided",

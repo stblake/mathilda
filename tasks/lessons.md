@@ -5770,3 +5770,18 @@ Rule: an agent's incidental finding is a hypothesis. Before relaying it as a bug
   Q(a, b): 19-30 s per case against under 1 s). Time the affected suites before and after
   (the 46 s -> 558 s suite was green only because `TimeConstrained[..] =!= False` passes
   on a time-out). Put the new decision where the old route ends undecided.
+
+## 2027-01-02 -- Widening a route past its lemma's hypotheses (Bronstein campaign II, v0.7761 -> v0.7764)
+
+- **What happened.** v0.7761 sent `D H = c` after SPDE to the new linear cancellation pass for
+  every top. Its lemma (T21.1) is proved only for primitive and hyperexponential tops. A
+  hypertangent top took the same branch (the b = 0 test came before the tangent dispatch),
+  and there the pass misses the theta^(j+1) term of D(s theta^j). Result: false "NoSolution"
+  certificates (`RischDECertified[0, D[x Tan[x]^2], x, {Tan[x]}]`). The old route behind that
+  branch, an integral in K, had been correct for every top. The adversarial review's families
+  never put a Tan top under b = 0.
+- **Rule.** When a new decision replaces a general route, list the lemma's hypotheses and check
+  them at every call site it now reaches, including branches that dispatch BEFORE the
+  kind test (`if (b == 0) ... else if (tan) ...`). Put a defensive stop in the new routine for
+  the excluded kinds, and brief reviewers to build one family per monomial kind for every
+  branch the change touches.

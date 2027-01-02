@@ -2676,3 +2676,15 @@ C marks closed: tower/decide dependent monomials, Liouvillian level (2), more th
   marks `log-derivative branch integral undecided` / `antidifferentiation D H = c` remain only as the exits
   where both the linear decision and the fallback are undecided. Coverage limit (review): the field
   integrator's new parametric branch is never reached by the hunts (the elementary route decides first).
+- **2027-01-02, v0.7764 (Phase 1, part 2).** The parametric Risch DE over a hypertangent top: NoCancel2/3
+  drop offending top terms that carry unknowns; PolyRischDECancelTan solves its k(i) equation in parametric
+  mode and splits the complex fresh unknowns and their constraints into real and imaginary parts
+  (`rde_par_realify`). Lemma T22.1: any particular k(i) solution decides. So the uniqueness mark is gone; the
+  homogeneous case cannot occur for a monomial anyway. **Regression found and fixed:** v0.7761 sent a tangent
+  top's `D H = c` to the log/exp-only linear pass, which certified `RischDECertified[0, D[x Tan[x]^2], x,
+  {Tan[x]}]` "NoSolution". That case now goes to NoCancel2 (Lemma T22.0), and the pass stops if given a tangent
+  top. `Integrate` did not reach that state. BASELINE_C 26 -> 23. Stress `tools/bronstein_stress/partan.m`:
+  360 parametric equations over tangent towers, all decided, 0 wrong, 0 false certificates.
+  **Lesson:** a lemma's hypotheses (here "primitive or hyperexponential top") must be checked at every
+  call site when a route is widened; the adversarial review missed this one because none of its
+  families put a Tan top under `b = 0`.

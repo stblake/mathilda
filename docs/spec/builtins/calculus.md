@@ -11131,15 +11131,20 @@ power `b^w` (`x^x`, `2^x`) is the kernel `E^(w Log[b])`. Optional
 | `Risch`ParametricRischDE[0, {Log[x]/x + 1/(x Log[x]), 1/(x Log[x])}, x]` | `{1/2 Log[x]^2, {-1}}` |
 | `Risch`ParametricRischDE[0, {1/Log[x], 1/x}, x]` | `"NoSolution"` |
 | `Risch`ParametricRischDE[1, {x^x (2 + Log[x])}, x]` | `{x^x, {}}` |
-| `Risch`ParametricRischDE[1 + Tan[x]^2, {Tan[x], 1}, x]` | `$Failed` |
+| `Risch`ParametricRischDE[1 + Tan[x]^2, {Tan[x], 1}, x]` | `"NoSolution"` (undecided before v0.7764) |
+| `Risch`ParametricRischDE[-2 Tan[x], {Tan[x]^2 + 1, Tan[x]}, x]` | `{x + x Tan[x]^2, {0}}` |
 
 How it works: the ordinary solver runs with the `c_i` as named constants in the
 right-hand side. Bounds are taken over all components. A right-hand-side exit drops
 its part instead of failing, and the residual of the identity becomes a linear
 constraint on the `c_i`, solved at the end. The cancellation case runs a linear
 top-down pass. Over a primitive top it adds a fresh unknown for each homogeneous
-solution. Not covered yet (undecided): a hypertangent top. Derivation:
-`docs/notes/bronstein_extensions.tex`, §T11.
+solution. A hypertangent top (since v0.7764) runs NoCancel2/3 the same way. Its
+cancellation case (PolyRischDECancelTan) solves a parametric Risch DE over `k(i)`;
+the fresh unknowns of that solve are complex, so each is split into real and
+imaginary parts, and so is each constraint it records. Any particular solution
+over `k(i)` decides the case (Lemma T22.1). Derivation:
+`docs/notes/bronstein_extensions.tex`, §T11 and §T22.
 
 ## Risch`LimitedIntegrate — the limited integration problem (v0.7761)
 
@@ -11165,6 +11170,8 @@ constant arguments.
 | `Risch`LimitedIntegrate[1/Log[x], {1/x}, x]` | `"NoSolution"` |
 | `Risch`LimitedIntegrate[D[x E^x Log[x], x] + 5 E^x/x, {E^x/x}, x]` | `{E^x x Log[x], {5}}` |
 | `Risch`LimitedIntegrate[Log[x], {}, x]` | `{-x + x Log[x], {}}` |
+| `Risch`LimitedIntegrate[D[Tan[x]/x, x] + 2 Tan[x], {Tan[x]}, x, {Tan[x]}]` | `{Tan[x]/x, {2}}` (v0.7764) |
+| `Risch`LimitedIntegrate[x Tan[x], {Tan[x]}, x, {Tan[x]}]` | `"NoSolution"` (v0.7764) |
 
 **Limited integration inside the Risch DE (campaign II, v0.7761).** The Risch DE's
 own limited-integration steps are now this linear problem. Before, they

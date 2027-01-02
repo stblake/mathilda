@@ -1792,8 +1792,10 @@ static void test_campaign_step3a_param_rde(void) {
     assert_eval_eq("Risch`RischDECertified[1, x^x, x]", "\"NoSolution\"", 0);
     /* a mark made while the tower is built (a radical outside the field) reaches the verdict */
     assert_eval_eq("Risch`ParametricRischDE[Log[x], {Sqrt[x + 1] E^x}, x]", "$Failed", 0);
-    assert_eval_eq("Risch`ParametricRischDE[1 + Tan[x]^2, {Tan[x], 1}, x]", "$Failed", 0);
-    assert_eval_eq("Risch`RischDECertifiedReason[]", "\"parametric: hypertangent top\"", 0);
+    /* a hypertangent top is decided since v0.7764 (T22): y has no normal pole, the
+       special bound is 0 (nu_p(b) = 1), and a polynomial y of degree n gives degree n + 2 */
+    assert_eval_eq("Risch`ParametricRischDE[1 + Tan[x]^2, {Tan[x], 1}, x]", "\"NoSolution\"", 0);
+    assert_eval_eq("Risch`RischDECertifiedReason[]", "None", 0);
     /* an input naming an internal unknown stays unevaluated */
     assert_eval_eq("Head[Risch`ParametricRischDE[0, {Risch`Private`rmPc1, 1}, x]]", "Risch`ParametricRischDE", 0);
 }

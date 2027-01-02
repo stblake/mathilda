@@ -2117,13 +2117,17 @@ static int rc_re_im(Expr* s, Expr** re, Expr** im) {
     expr_free(sb);
     Expr* half = expr_new_function(expr_new_symbol(SYM_Rational),
         (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }, 2);
-    Expr* r = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+    /* Expand before Together: Together leaves a numeric factor over a sum of
+     * symbols undistributed ((-I/2) (2 I c1 + ...), c1 a parametric unknown) */
+    Expr* r = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ sum, expr_copy(half) }, 2));                        /* adopts sum */
+    if (r) r = rde_ev1("Together", r);
     Expr* i2 = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ half,
         expr_new_function(expr_new_symbol(SYM_Complex),
             (Expr*[]){ expr_new_integer(0), expr_new_integer(-1) }, 2) }, 2);  /* -I/2 */
-    Expr* m = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+    Expr* m = rde_ev1("Expand", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ dif, i2 }, 2));                                     /* (s - sb)/(2I) */
+    if (m) m = rde_ev1("Together", m);
     bool ok = r && m && rt_free_of_head(r, "Complex") && rt_free_of_head(m, "Complex");
     if (!ok) { if (r) expr_free(r); if (m) expr_free(m); return 0; }
     *re = rde_canon(r); *im = rde_canon(m);
@@ -2243,7 +2247,11 @@ static Expr* rde_nocancel2_tan(Expr* b, Expr* c, RdeCtx* C, long n) {
     bool fail = false;
     while (!rt_is_zero(cc)) {
         long dc = rc_deg(cc, C);
-        if (dc == 1 || n < 0) { fail = true; break; }
+        if (dc == 1 || n < 0) {
+            /* parametric: the offending top term must vanish at a solution */
+            if (rde_par_in(cc)) { cc = rde_par_strip_top(cc, C->tau); continue; }
+            fail = true; break;
+        }
         if (dc == 0) {
             RdeCtx Clo = { C->T, C->m - 1, C->x, (C->m - 1 >= 0) ? C->T->t[C->m - 1] : C->x };
             Expr* z = rde_tower(b, cc, &Clo);
@@ -2252,7 +2260,10 @@ static Expr* rde_nocancel2_tan(Expr* b, Expr* c, RdeCtx* C, long n) {
             break;
         }
         long m = dc - 1;
-        if (m > n) { fail = true; break; }
+        if (m > n) {
+            if (rde_par_in(cc)) { cc = rde_par_strip_top(cc, C->tau); continue; }
+            fail = true; break;
+        }
         Expr* lcc = rc_lc(cc, C);
         Expr* me = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(m), expr_copy(eta) }, 2));
@@ -2294,7 +2305,10 @@ static Expr* rde_nocancel3_tan(Expr* b, Expr* c, RdeCtx* C, long n) {
          * degree above M is forced to vanish, so the solution starts at M */
         long m = rc_deg(cc, C) - 1;
         if (M >= 0 && M <= n && M > m) m = M;
-        if (n < 0 || m < 0 || m > n) { fail = true; break; }
+        if (n < 0 || m < 0 || m > n) {
+            if (rde_par_in(cc)) { cc = rde_par_strip_top(cc, C->tau); continue; }
+            fail = true; break;
+        }
         if (m == M) {
             Expr* b0 = rc_coeff(b, 0, C);
             Expr* h = rde_cancel_tan(b0, cc, C, m);
@@ -2321,18 +2335,98 @@ static Expr* rde_nocancel3_tan(Expr* b, Expr* c, RdeCtx* C, long n) {
     return q;
 }
 
+/* Parametric mode, after a sub-solve over k(i) (PolyRischDECancelTan): the
+ * unknowns that sub-solve added (index >= u0: homogeneous coefficients
+ * lambda) range over the constants of k(i), which are C(i); each is written
+ * lambda + I mu with lambda, mu real constants (mu fresh).  Every constraint
+ * the sub-solve recorded (index >= k0) is then split into its real and
+ * imaginary parts: with all unknowns real, E = 0 iff Re E = 0 and Im E = 0, and
+ * the system keeps real coefficients, so it cannot hand a real unknown a
+ * complex value.  *s is substituted as well; afterwards rc_conj, which takes
+ * every symbol as real, is exact on it.  Returns 1, or 0 when a part does not
+ * split (a non-Complex occurrence of I: a canonicalisation failure). */
+static Expr* rde_par_num(Expr* e) {              /* Expand[Numerator[Together[e]]], owned */
+    Expr* tog = rde_ev1("Together", expr_copy(e));
+    Expr* num = tog ? rde_ev1("Numerator", tog) : NULL;
+    return num ? rde_ev1("Expand", num) : NULL;
+}
+static int rde_par_realify(size_t u0, size_t k0, Expr** s) {
+    size_t u1 = g_rde_par_unk->data.function.arg_count;
+    Expr* rules = NULL;
+    if (u1 > u0) {
+        Expr** rr = malloc((u1 - u0) * sizeof(Expr*));
+        for (size_t j = u0; j < u1; j++) {
+            Expr* lam = expr_copy(g_rde_par_unk->data.function.args[j]);
+            Expr* mu = rde_par_fresh();              /* replaces g_rde_par_unk */
+            rr[j - u0] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(lam),
+                expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ lam,
+                    expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_new_symbol(SYM_I), mu }, 2) }, 2) }, 2);
+        }
+        rules = expr_new_function(expr_new_symbol(SYM_List), rr, u1 - u0);
+        free(rr);
+        Expr* s1 = rt_eval2("ReplaceAll", expr_copy(*s), expr_copy(rules));
+        Expr* s2 = s1 ? rde_canon(s1) : NULL;
+        if (s1) expr_free(s1);
+        if (!s2) { expr_free(rules); return 0; }
+        expr_free(*s); *s = s2;
+    }
+    int ok = 1;
+    size_t k1 = g_rde_par_ncons;
+    for (size_t k = k0; ok && k < k1; k++) {
+        Expr* e = rules ? rt_eval2("ReplaceAll", expr_copy(g_rde_par_cons[k]), expr_copy(rules))
+                        : expr_copy(g_rde_par_cons[k]);
+        Expr *re = NULL, *im = NULL;
+        if (!e || !rc_re_im(e, &re, &im)) ok = 0;
+        else {
+            Expr* nre = rde_par_num(re);
+            Expr* nim = rde_par_num(im);
+            if (!nre || !nim) { ok = 0; if (nre) expr_free(nre); if (nim) expr_free(nim); }
+            else {
+                expr_free(g_rde_par_cons[k]);
+                g_rde_par_cons[k] = nre;
+                if (!rt_is_zero(nim)) rde_par_require(nim); else expr_free(nim);
+            }
+        }
+        if (re) expr_free(re);
+        if (im) expr_free(im);
+        if (e) expr_free(e);
+    }
+    if (rules) expr_free(rules);
+    return ok;
+}
+
 /* PolyRischDECancelTan (Bronstein §6.6, p.215): D q + (b0 - n eta tau) q = c,
  * deg q <= n, b0 in k.  At tau = i the equation is the Risch DE
  * D s + (b0 - n eta i) s = c(i) over k(i) for s = q(i) (Bronstein's
  * CoupledDESystem, by the trivial route of risch_coupled.h); then
  * q0 = Im(s) tau + Re(s) agrees with q mod p, p divides c - D q0 - b q0, and
- * q = q0 + p h with D h + (b0 - (n - 2) eta tau) h = (c - D q0 - b q0)/p. */
+ * q = q0 + p h with D h + (b0 - (n - 2) eta tau) h = (c - D q0 - b q0)/p.
+ *   ANY particular s will do (Lemma T22.1 of docs/notes/bronstein_extensions.tex):
+ * if the homogeneous equation has a solution s_h in k(i)*, then
+ * W = s_h (tau + i)^n solves D W + (b0 - n eta tau) W = 0, and for every
+ * kappa in C(i) the real polynomial 2 Re(kappa W/(2i)^n) (degree <= n, value
+ * kappa s_h at tau = i) is a homogeneous solution.  A solution q* with
+ * q*(i) = s + kappa s_h gives the solution q* - 2 Re(kappa W/(2i)^n) with value
+ * s at i, so the recursion from s finds one whenever one exists: a failure is
+ * a proof whatever s the k(i) solve returned.
+ *   Parametric mode (c linear in real unknowns): the k(i) solve's own fresh
+ * unknowns are complex and are split by rde_par_realify; every exit whose
+ * tested quantity carries an unknown is left to the residual constraint. */
 static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
     if (rt_is_zero(c)) return expr_new_integer(0);
-    if (n < 0) return NULL;
+    bool par = rde_par_in(c);
+    if (n < 0) return par ? expr_new_integer(0) : NULL;  /* parametric: c must vanish */
     RdeCtx Clo = { C->T, C->m - 1, C->x, (C->m - 1 >= 0) ? C->T->t[C->m - 1] : C->x };
     if (n == 0) {
-        if (rc_deg(c, C) > 0) return NULL;
+        if (rc_deg(c, C) > 0) {
+            if (!par) return NULL;
+            /* parametric: the tau-part of c must vanish (residual constraint) */
+            Expr* c0 = rc_coeff(c, 0, C);
+            Expr* y = rt_is_zero(c0) ? expr_new_integer(0) : rde_tower(b0, c0, &Clo);
+            expr_free(c0);
+            return y;
+        }
         return rde_tower(b0, c, &Clo);
     }
     Expr* eta = C->T->Dcoef[C->m];
@@ -2340,19 +2434,16 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
         (Expr*[]){ expr_copy(b0), expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-n), expr_copy(eta), expr_new_symbol(SYM_I) }, 3) }, 2));
     Expr* ci = rc_at_i(c, C);
+    bool inpar = g_rde_par && g_rde_par_unk;
+    size_t u0 = inpar ? g_rde_par_unk->data.function.arg_count : 0;
+    size_t k0 = g_rde_par_ncons;
     Expr* s = (bi && ci) ? rde_tower(bi, ci, &Clo) : NULL;
-    /* s is unique unless the homogeneous equation has a solution in k(i)* */
-    int hom = -1;
-    if (bi) {
-        Expr* mb = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Times),
-            (Expr*[]){ expr_new_integer(-1), expr_copy(bi) }, 2));
-        long mm = 0; Expr* z = NULL;
-        hom = mb ? rc_param_log_deriv(mb, NULL, C, &mm, &z) : -1;
-        if (z) expr_free(z);
-        if (mb) expr_free(mb);
-    }
     if (bi) expr_free(bi);
     if (ci) expr_free(ci);
+    if (s && inpar && !rde_par_realify(u0, k0, &s)) {
+        expr_free(s); s = NULL;
+        rde_cert_mark("PolyRischDECancelTan: q(i) not split into real parts");
+    }
     Expr* q = NULL;
     if (s) {
         Expr *re, *im;
@@ -2367,7 +2458,14 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
             expr_free(bt);
             Expr* p = rc_tan_p(C);
             Expr* rr = rc_rem(r, p, C);
-            if (rr && rt_is_zero(rr)) {
+            bool divides = rr && rt_is_zero(rr);
+            if (rr && !divides && inpar && (rde_par_in(r) || rde_par_in(q0))) {
+                /* parametric: r(i) vanishes at every solution (s solves the k(i)
+                 * equation modulo the constraints), so r mod p is a constraint */
+                Expr* nr = rde_par_num(rr);
+                if (nr) { rde_par_require(nr); divides = true; }
+            }
+            if (divides) {
                 Expr* r2 = rc_quot(r, p, C);
                 Expr* h = r2 ? rde_cancel_tan(b0, r2, C, n - 2) : NULL;
                 if (h) {
@@ -2382,8 +2480,6 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
         } else rde_cert_mark("PolyRischDECancelTan: q(i) not split into real parts");
         expr_free(s);
     }
-    if (!q && hom != 0)
-        rde_cert_mark("PolyRischDECancelTan: homogeneous solution over k(i) not excluded");
     return q;
 }
 
@@ -2747,6 +2843,10 @@ static int rde_cancel_logderiv(Expr* c, Expr* z, long mm, RdeCtx* C, long n, Exp
  * constraint.  Returns q (owned) or NULL. */
 static Expr* rde_polyrischde_cancel_par(Expr* b, Expr* c, RdeCtx* C, long n) {
     RtKind kind = C->T->kind[C->m];
+    if (rc_is_tan_top(C)) {                          /* delta = 2: not this pass's lemma */
+        rde_cert_mark("parametric: PolyRischDECancel on a hypertangent top");
+        return NULL;
+    }
     Expr* eta = (kind == RT_EXP) ? C->T->Dcoef[C->m] : NULL;
     Expr* z = NULL;                                  /* homogeneous solution (primitive top) */
     if (kind != RT_EXP) {
@@ -3513,9 +3613,6 @@ static Expr* rde_tower_impl(Expr* f, Expr* g, RdeCtx* C) {
         expr_free(ii);
         return y;
     }
-    /* the parametric conversion covers the log and exponential stacks; the
-     * tangent boxes (NoCancel2/3, CancelTan's re/im split) are not converted */
-    if (tan && rde_par_in(g)) { rde_cert_mark("parametric: hypertangent top"); return NULL; }
     /* Weak normalization (Bronstein §6.1): RdeNormalDenominator's bound, and so
      * every "no solution" below, assumes f weakly normalized in tau.  With
      * q = WeakNormalizer(f), y solves D y + f y = g iff z = q y solves
@@ -3580,7 +3677,7 @@ static Expr* rde_tower_impl(Expr* f, Expr* g, RdeCtx* C) {
                               : "deg_tau b = 0: the cancellation case (PolyRischDECancel, Sec 6.6), recursing into the lower field");
         if (spok) {
             Expr* H = NULL;
-            if (rt_is_zero(sp.b)) {
+            if (rt_is_zero(sp.b) && !tan) {
                 /* D H = sp.c (Gap 2 antidifferentiation).  sp.c == 0 -> H = 0
                  * (q = beta).  Otherwise integrate sp.c within the field K_m via
                  * the integrator (Bronstein IntegratePrimitivePolynomial §5.8 /
@@ -3618,8 +3715,13 @@ static Expr* rde_tower_impl(Expr* f, Expr* g, RdeCtx* C) {
             } else if (tan) {
                 /* delta = 2 (Bronstein §6.5): deg b >= 2 never cancels; deg b = 0
                  * is NoCancel2, deg b = 1 NoCancel3 (with PolyRischDECancelTan at
-                 * the resonant degree). */
-                long dbt = rc_deg(sp.b, C);
+                 * the resonant degree).  b = 0 (D H = c) is NoCancel2 too: a q of
+                 * degree d >= 1 has D q of degree d + 1 with leading coefficient
+                 * d eta lc(q), so every coefficient is forced.  (The linear
+                 * cancellation pass of the log/exp tops assumes delta <= 1: run on
+                 * a tangent top it certified D[x Tan[x]^2] without an
+                 * antiderivative, v0.7761.) */
+                long dbt = rt_is_zero(sp.b) ? 0 : rc_deg(sp.b, C);
                 H = dbt >= 2 ? rde_polyrischde_nocancel_field(sp.b, sp.c, C, sp.m)
                   : dbt == 0 ? rde_nocancel2_tan(sp.b, sp.c, C, sp.m)
                              : rde_nocancel3_tan(sp.b, sp.c, C, sp.m);

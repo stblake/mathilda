@@ -3464,7 +3464,7 @@ Plan: `src/internal/bronstein/BRONSTEIN_PLAN.md`, section "2027-01-02 -- Campaig
 Start: 68 throwUnimplemented sites (94 places), 26 uncertain C Risch DE paths.
 
 - [~] Phase 0 (v0.7758 witness gate + c2 families done): witness format + `Bronstein`CheckCertificate` (Witness.m), wired at the Integrate boundary; stress families per constant-field kind; baseline timings of 256/257/260/264 + hunts
-- [~] Phase 1: Ch. 7 in C -- part 1 done v0.7761 (linear cancellation, LimitedIntegrate as parametric RDE, Risch`LimitedIntegrate, private rm* symbols); remaining: parametric tangent top + CoupledDECancelTan on towers, new-log certificate beyond Log[u] u in C(x), li / non-adjacent exp bottom coefficient
+- [~] Phase 1: Ch. 7 in C -- part 1 done v0.7761 (linear cancellation, LimitedIntegrate as parametric RDE, Risch`LimitedIntegrate, private rm* symbols); part 2 v0.7764 (parametric hypertangent top, CancelTan over towers by Lemma T22.1, false certificate of v0.7761 on Tan tops with b = 0 fixed); remaining: li bottom coefficient (in review); follow-ups: brParamIntegrate (LimitedIntegrate.m) on the C parametric RDE (needs the full solution space, not one solution), the bottom coefficient over a level not directly below (Log[x] Erf[1 + x], li over a lower log)
 - [ ] Phase 2: dependent towers (re-base, offsets, Liouvillian elimination), tangent structure theorem (risch_tan_structure.c), .m logrel/exprel/reducible-log/dependent-*
 - [ ] Phase 3: constant fields -- Constants.m normaliser, transcendental constants under Schanuel, params + Q(i)/radical constants
 - [ ] Phase 4: general engine -- torsion over algebraic k (Lemma G-spec-alg first), residue fields > 24 by RootSum/orbits, pld retry, DField sample/branch, tangents in DField
