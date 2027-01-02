@@ -5,6 +5,7 @@ nav:
   - 02-expressions-and-evaluation.md
   - 03-pattern-matching-and-rules.md
   - 04-arithmetic.md
+  - 21-arithmetic-model.md
   - 05-number-theory.md
   - factorinteger-methods
   - 06-algebra.md

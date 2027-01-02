@@ -30,6 +30,13 @@ Work through them in order if you're new — each one builds on the last.
     arbitrary-precision arithmetic (`N`, `Precision`); the basic operators,
     digit and radix manipulation, and combinatorial functions.
 
+-   :material-ruler: __[21. The arithmetic model](21-arithmetic-model.md)__
+
+    Machine and arbitrary-precision arithmetic specified in full: formats,
+    rounding, precision rules, comparison tolerances, special values, what `N`
+    guarantees, and why there is no significance arithmetic, with the tools for
+    controlling error yourself.
+
 -   :material-key-variant: __[5. Number theory](05-number-theory.md)__
 
     `GCD`, `ExtendedGCD`, modular arithmetic and `PowerMod`, primes

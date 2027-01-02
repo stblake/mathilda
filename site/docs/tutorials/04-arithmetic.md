@@ -581,6 +581,8 @@ Mathilda rests on.
 - **[5. Number theory](05-number-theory.md)** — push these integers further:
   primes and factorisation, GCD and LCM, modular arithmetic, and the
   number-theoretic functions that build directly on the exact arithmetic above.
+- **[The arithmetic model](21-arithmetic-model.md)** — the exact rules for precision,
+  rounding and comparison, and why Mathilda has no significance arithmetic.
 - **[Function reference](../documentation/index.md)** — the full catalogue of
   built-in functions. The
   [arithmetic](../documentation/arithmetic/index.md) section documents every
