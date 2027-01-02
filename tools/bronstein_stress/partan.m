@@ -4,8 +4,11 @@
    answer is checked against its identity, a "NoSolution" on a solvable case is
    a FALSECERT.  Usage:
      SEED=1 N=50 ./Mathilda -file tools/bronstein_stress/partan.m
-   Prints one line per failure and the tally; 0 falsecert / 0 wrong expected. *)
+   Prints one line per failure and the tally; 0 falsecert / 0 wrong expected.
+   COMPLEX=1 puts I into f, the coefficients and the c_i (complex data: the
+   split of rde_par_realify must then complexify the caller's unknowns). *)
 SeedRandom[ToExpression[Environment["SEED"]]];
+cplx = Environment["COMPLEX"] === "1";
 towers = {
   {{Tan[x]}, Tan[x], {0, 1/x, -2 Tan[x], -Tan[x] + 1/x, x Tan[x], -Tan[x], -3 Tan[x] + x, 2/(1+x)}},
   {{Log[x], Tan[x]}, Tan[x], {0, 1/x, -2 Tan[x], -Tan[x] + Log[x], 1/(x Log[x])}},
@@ -16,10 +19,10 @@ towers = {
 cnt = <|"ok"->0, "nosol"->0, "fail"->0, "wrong"->0, "falsecert"->0, "to"->0|>;
 Do[
   {ks, top, fs} = RandomChoice[towers]; low = DeleteCases[ks, top];
-  rp := RandomChoice[Join[{1, x, 1+x, 1/x}, low, {1/(1+x)}]];
+  rp := RandomChoice[Join[{1, x, 1+x, 1/x}, low, {1/(1+x)}, If[cplx, {I, 1 + I x}, {}]]];
   ry := Sum[RandomInteger[{-2, 2}] rp top^k, {k, 0, RandomInteger[{0, 2}]}];
-  f = RandomChoice[fs]; y0 = ry; m = RandomInteger[{1, 2}];
-  gs = Table[ry, {m}]; cs = RandomInteger[{-3, 3}, m];
+  f = RandomChoice[fs] + If[cplx, RandomChoice[{0, I, I/x}], 0]; y0 = ry; m = RandomInteger[{1, 2}];
+  gs = Table[ry, {m}]; cs = RandomInteger[{-3, 3}, m] + If[cplx, I RandomInteger[{-2, 2}, m], 0];
   solvable = RandomReal[] < 0.7;
   g0 = If[solvable, Together[D[y0, x] + f y0 - cs.gs], ry + top^2/(x^2+2)];
   t0 = AbsoluteTime[];

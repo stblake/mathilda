@@ -15,7 +15,10 @@
  *  - the hypertangent top (Phase 1 part 2): D H = c by NoCancel2 (the log/exp
  *    cancellation pass certified D[x Tan[x]^2] without an antiderivative at
  *    v0.7761), the parametric Risch DE with a tangent top (NoCancel2/3 and
- *    PolyRischDECancelTan with the k(i) unknowns split into real parts).
+ *    PolyRischDECancelTan with the k(i) unknowns split into real parts);
+ *  - the theta^0 coefficient over li(u) = Ei(Log u) (Lemma T23.1): the residue
+ *    at Log[u] = 0 pins the only constant c, then one elementary integration
+ *    decides.
  * Every solution is checked against its equation exactly.
  */
 #include "core.h"
@@ -127,6 +130,35 @@ static void test_tangent_top(void) {
                    "{{4}, 0}", 0);
 }
 
+/* PolyRischDECancelTan over data carrying I (sqrt(-1) in k): p = tau^2 + 1
+   splits and q mod p is fixed by q(i) and q(-i) (Lemma T22.2, the CRT route) */
+static void test_tangent_gaussian(void) {
+    assert_eval_eq("Risch`RischDECertified[-2 Tan[x] + I, Together[D[Tan[x]^2 + 3 Tan[x] + I, x] + (-2 Tan[x] + I) (Tan[x]^2 + 3 Tan[x] + I)], x, {Tan[x]}]",
+                   "I + 3 Tan[x] + Tan[x]^2", 0);
+    assert_eval_eq("Risch`RischDECertified[-4 Tan[x] + 2 I, Together[D[Tan[x]^4 + I Tan[x]^2 + 1, x] + (-4 Tan[x] + 2 I) (Tan[x]^4 + I Tan[x]^2 + 1)], x, {Tan[x]}]",
+                   "1 + I Tan[x]^2 + Tan[x]^4", 0);
+    assert_eval_eq("Risch`RischDECertified[-2 Tan[x] + I/x, Together[D[x Tan[x]^2 + I, x] + (-2 Tan[x] + I/x) (x Tan[x]^2 + I)], x, {Tan[x]}]",
+                   "I + x Tan[x]^2", 0);
+    /* (D + 3 I)(D^2 + 1) a = 2/x has no rational solution: a true "no" */
+    assert_eval_eq("Risch`RischDECertified[-2 Tan[x] + I, 1/x, x, {Tan[x]}]", "\"NoSolution\"", 0);
+    /* a complex c forced by a right-hand side outside the image */
+    assert_eval_eq("Risch`ParametricRischDE[-2 Tan[x], {Together[D[Tan[x]^2, x] - 2 Tan[x]^3 - (1 + I)/x], 1/x}, x, {Tan[x]}]",
+                   "{1/2 (-1 + Tan[x]^2), {1 + I}}", 0);
+}
+
+static void test_li_bottom(void) {
+    /* undecided before (the c = 0 attempt only) */
+    assert_eval_eq("Risch`ElementaryIntegralQ[LogIntegral[x], x]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[x LogIntegral[x], x]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[1/Log[x] + LogIntegral[x], x]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Log[x] LogIntegral[x], x]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[x/Log[x] + LogIntegral[x^2], x]", "False", 0);
+    /* elementary: the pinned c is the right one (c != 0 needs the li term) */
+    assert_eval_eq("Risch`ElementaryIntegralQ[LogIntegral[x]/x, x]", "True", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[(1 + Log[x]) LogIntegral[x], x]", "True", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[x^2 LogIntegral[x] + x Log[x], x]], x]", "True", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[(x + Log[x]) LogIntegral[x] - x^2/2 + 3 LogIntegral[x], x]], x]", "True", 0);
+}
 
 int main(void) {
     symtab_init();
@@ -137,6 +169,8 @@ int main(void) {
     TEST(test_bound_degree_prim);
     TEST(test_field_limited);
     TEST(test_tangent_top);
+    TEST(test_tangent_gaussian);
+    TEST(test_li_bottom);
     printf("All Chapter 7 tests passed.\n");
     symtab_clear();
     return 0;

@@ -180,9 +180,11 @@ BASELINE_C = {
     # (the step-8 analogue for logarithms) is the follow-up
     "tower: Liouvillian primitive level not proved a monomial",
     # step 3b: LimitedIntegrate at the bottom coefficient (new logarithms allowed)
-    # is decided when eta = g tau^k with tau the exponential directly below theta;
-    # li (eta = u'/Log u, a normal pole) and an exponential with other levels
-    # between it and theta (Log[x] Erf[1 + x]) are the follow-up
+    # is decided when eta = g tau^k with tau the exponential directly below theta,
+    # and (campaign II Phase 1, Lemma T23.1) when eta = g/tau with tau = Log u the
+    # logarithm directly below (li); a level with other levels between it and
+    # theta (Log[x] Erf[1 + x], li over a lower logarithm) is the follow-up, and
+    # the li route's own integration can stay undecided
     "LimitedIntegrate(prim): bottom coefficient undecided (li, or an exponential not directly below)",
     # The decision's UNKNOWN exits (rt_decide_field / rt_decide_tower), silent
     # until 2026-11-19 (32 of the hunts' undecided cases carried no mark at all):

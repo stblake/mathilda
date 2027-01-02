@@ -2093,6 +2093,86 @@ static Expr* rt_prim_laurent_coeff(Expr* F, RtTower* T, long j, Expr* x, long k)
     return ac;
 }
 
+/* The li shape at the bottom coefficient (campaign II, Phase 1; Lemma T23.1 of
+ * docs/notes/bronstein_extensions.tex): theta = t_L a Liouvillian primitive
+ * with eta = D theta = g/tau, tau = t_{L-1} = Log[u] the logarithm directly
+ * below (li(u) = Ei(Log u): eta = u'/Log u), g free of tau.  Is there a
+ * constant c with r - c eta elementary over K_{L-1}?  Hermite-reduce r in tau:
+ * r = D G + h + (polynomial part), h simple and normal.  The c-term -c g/tau is
+ * simple and normal too, so the simple part of r - c eta is h - c g/tau, and
+ * its residue at tau = 0 is rho - c gamma with rho = (h tau)(0)/D tau and
+ * gamma = g/D tau (Bronstein Thm 5.6.1: every residue of an elementary
+ * integrand's simple part is a constant).  rho - c gamma constant forces
+ * D rho = c D gamma, so when D gamma != 0 the only candidate is
+ * c = D rho/D gamma: no c at all when that is not a constant.
+ * Returns 1 with *c_out owned (the one candidate), 0 (proved: no constant c
+ * makes r - c eta elementary), -1 (not the shape, or undecided). */
+static int rt_li_pinned_c(Expr* r, RtTower* T, long L, Expr* x, Expr** c_out) {
+    *c_out = NULL;
+    if (L < 1 || T->kind[L - 1] != RT_LOG) return -1;
+    Expr* tau = T->t[L - 1];
+    Expr* g = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ expr_copy(T->Dcoef[L]), expr_copy(tau) }, 2));
+    if (!g || rt_is_zero(g) || !rt_free_of_x(g, tau)) { if (g) expr_free(g); return -1; }
+    Expr* gam = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ expr_copy(g), expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_copy(T->Dcoef[L - 1]), expr_new_integer(-1) }, 2) }, 2));
+    expr_free(g);
+    if (!gam) return -1;
+    /* the simple normal part of r in tau */
+    Expr *fp = NULL, *fs = NULL, *fn = NULL;
+    if (!rt_canonical_split(r, T, L - 1, x, &fp, &fs, &fn)) { expr_free(gam); return -1; }
+    expr_free(fp);
+    bool special = !rt_is_zero(fs);                  /* none for a primitive tau */
+    expr_free(fs);
+    if (special) { expr_free(fn); expr_free(gam); return -1; }
+    Expr* h = NULL;
+    if (rt_is_zero(fn)) { h = fn; fn = NULL; }
+    else {
+        Expr* rules = rt_build_deriv_rules(T, x);
+        RischDeriv d;
+        bool okd = risch_deriv_from_rules(rules, &d);
+        expr_free(rules);
+        Expr *G = NULL, *rr = NULL;
+        bool ok = okd && risch_hermite_reduce(fn, tau, &d, &G, &h, &rr);
+        if (okd) risch_deriv_free(&d);
+        if (G) expr_free(G);
+        bool rz = rr && rt_is_zero(rr);
+        if (rr) expr_free(rr);
+        expr_free(fn);
+        if (!ok || !rz) { if (h) expr_free(h); expr_free(gam); return -1; }
+    }
+    /* rho = (h tau)|_{tau = 0} / D tau */
+    Expr* ht = rt_eval1("Cancel", rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ h, expr_copy(tau) }, 2)));             /* adopts h */
+    Expr* h0 = ht ? rt_eval2("ReplaceAll", ht, expr_new_function(expr_new_symbol(SYM_Rule),
+        (Expr*[]){ expr_copy(tau), expr_new_integer(0) }, 2)) : NULL;
+    Expr* rho = h0 ? rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ h0, expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_copy(T->Dcoef[L - 1]), expr_new_integer(-1) }, 2) }, 2)) : NULL;
+    if (!rho || !rt_free_of_x(rho, tau)) { if (rho) expr_free(rho); expr_free(gam); return -1; }
+    Expr* Drho = rt_tower_deriv(rho, T, x);
+    Expr* Dgam = rt_tower_deriv(gam, T, x);
+    expr_free(rho); expr_free(gam);
+    Expr* Dg = Dgam ? rt_eval1("Together", Dgam) : NULL;
+    int st = -1;
+    if (Drho && Dg && !rt_is_zero(Dg)) {
+        Expr* c = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_copy(Drho), expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_copy(Dg), expr_new_integer(-1) }, 2) }, 2));
+        if (c) {
+            bool cconst = rt_free_of_x(c, x);
+            for (size_t j = 0; j < T->n && cconst; j++)
+                if (!rt_free_of_x(c, T->t[j])) cconst = false;
+            if (cconst) { *c_out = c; st = 1; }
+            else { expr_free(c); st = 0; }
+        }
+    }
+    if (Drho) expr_free(Drho);
+    if (Dg) expr_free(Dg);
+    return st;
+}
+
 static int rt_limited_prim(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
                            Expr** s_out, Expr** c_out) {
     *s_out = NULL; *c_out = NULL;
@@ -2183,7 +2263,53 @@ static int rt_limited_prim(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
     } else if (!is_bottom) {
         if (st == 0) rt_dec_nonelem_why("LimitedIntegrate (Sec 5.8): no s in K and constant c with D s + c D t = r");               /* [SI] §5.8: no s in K_{L-1}, no c */
     } else {
-        /* bottom, outside the decoupled shape: c = 0 with new logarithms, in
+        /* bottom, li shape: the residue at tau = 0 pins the only candidate c
+         * (rt_li_pinned_c), and r - c eta is then integrated with new
+         * logarithms allowed: c being unique, its verdict is the verdict */
+        Expr* cp = NULL;
+        int pl = rt_li_pinned_c(r, T, L, x, &cp);
+        if (pl == 0) {
+            rt_dec_nonelem_why("LimitedIntegrate (li shape): the residue at Log[u] = 0 admits no constant c (Thm 5.6.1)");
+            expr_free(cs); expr_free(unk);
+            if (s) expr_free(s);
+            if (sol) expr_free(sol);
+            return -1;
+        }
+        if (pl == 1) {
+            Expr* rest = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ expr_copy(r),
+                expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer(-1), expr_copy(cp), expr_copy(eta) }, 3) }, 2));
+            Expr *s0 = NULL, *c0 = NULL;
+            /* a decision scope of its own: only a "no" raised by THIS call is
+             * the verdict (c is unique, Lemma T23.1); a flag left by an
+             * abandoned path before it must not turn a decline into one */
+            RtDecision save = g_rt_decision;
+            if (save != RT_DEC_TAINTED) g_rt_decision = RT_DEC_UNKNOWN;
+            int r0 = rest ? rt_limited_field_integrate_std(rest, T, L, x, 1, &s0, &c0) : -1;
+            bool inner_no = g_rt_decide_mode && g_rt_decision == RT_DEC_NONELEMENTARY;
+            if (!inner_no) rt_dec_scope_restore(save);
+            if (rest) expr_free(rest);
+            if (r0 == 0) {
+                /* D s0 + c0 D t = r - cp D t: the coefficient is cp + c0 (c0 is
+                 * 0 by uniqueness, kept rather than assumed) */
+                Expr* ct = c0 ? rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+                                    (Expr*[]){ cp, c0 }, 2)) : cp;
+                *s_out = s0;
+                if (!ct || rt_is_zero(ct)) { if (ct) expr_free(ct); } else *c_out = ct;
+                rc = 0;
+            } else {
+                if (s0) expr_free(s0);
+                if (c0) expr_free(c0);
+                expr_free(cp);
+                if (!inner_no)
+                    rde_cert_mark("LimitedIntegrate(prim): bottom coefficient undecided (li, or an exponential not directly below)");
+            }
+            if (s) expr_free(s);
+            if (sol) expr_free(sol);
+            expr_free(cs); expr_free(unk);
+            return rc;
+        }
+        /* bottom, outside the decoupled shapes: c = 0 with new logarithms, in
          * its own decision scope (a "no" for c = 0 says nothing about c != 0) */
         RtDecision save = g_rt_decision;
         Expr *s0 = NULL, *c0 = NULL;

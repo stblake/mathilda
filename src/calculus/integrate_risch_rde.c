@@ -141,7 +141,23 @@ static int     g_rde_par     = 0;      /* tc_register_unwind_counter (integrate_
 static Expr*   g_rde_par_unk = NULL;   /* owned List: the caller's unknowns, then the fresh lambdas */
 static Expr**  g_rde_par_cons = NULL;  /* owned constraints (each must vanish) */
 static size_t  g_rde_par_ncons = 0, g_rde_par_cap = 0, g_rde_par_nfresh = 0;
+/* The scope's data (f, g, the tower's derivations, an enclosing scope's) is
+ * free of I.  Then the real part of any solution (y, c) is a solution, so the
+ * unknowns may be taken real when rde_par_realify splits a constraint into its
+ * real and imaginary parts; otherwise sqrt(-1) is in k and rde_cancel_tan
+ * takes its CRT route (no split).  0 (complex) is the safe default: a stale
+ * value after a TimeConstrained unwind only costs work. */
+static int     g_rde_par_real = 0;
 int* rde_par_mode_ptr(void) { return &g_rde_par; }
+
+/* Is the parametric scope (f, g over the tower C) free of I? */
+static int rde_par_data_real(const Expr* f, const Expr* g, const RdeCtx* C) {
+    if ((f && !rt_free_of_head((Expr*)f, "Complex")) || (g && !rt_free_of_head((Expr*)g, "Complex")))
+        return 0;
+    for (long i = 0; C && C->T && i <= C->m; i++)
+        if (C->T->Dcoef[i] && !rt_free_of_head(C->T->Dcoef[i], "Complex")) return 0;
+    return 1;
+}
 
 /* Does e contain one of the unknowns of the running parametric solve? */
 static bool rde_par_in(const Expr* e) {
@@ -2081,13 +2097,16 @@ static long rc_val_p(Expr* e, Expr* p, RdeCtx* C) {
     return v;
 }
 /* e at tau = I, canonical */
-static Expr* rc_at_i(Expr* e, RdeCtx* C) {
+static Expr* rc_at_pm_i(Expr* e, RdeCtx* C, int sign) {
+    Expr* iv = sign > 0 ? expr_new_symbol(SYM_I)
+                        : expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_I) }, 2);
     Expr* r = rt_eval2("ReplaceAll", expr_copy(e), expr_new_function(
-        expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(C->tau), expr_new_symbol(SYM_I) }, 2));
+        expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(C->tau), iv }, 2));
     if (!r) return NULL;
     Expr* c = rde_canon(r); expr_free(r);
     return c;
 }
+static Expr* rc_at_i(Expr* e, RdeCtx* C) { return rc_at_pm_i(e, C, 1); }
 /* Complex conjugate of an element of k(i) (every tower variable is real):
  * Complex[a, b] -> Complex[a, -b], canonical.  Owned. */
 static Expr* rc_conj(Expr* e) {
@@ -2412,7 +2431,10 @@ static int rde_par_realify(size_t u0, size_t k0, Expr** s) {
  * a proof whatever s the k(i) solve returned.
  *   Parametric mode (c linear in real unknowns): the k(i) solve's own fresh
  * unknowns are complex and are split by rde_par_realify; every exit whose
- * tested quantity carries an unknown is left to the residual constraint. */
+ * tested quantity carries an unknown is left to the residual constraint.
+ *   Over data carrying I (sqrt(-1) in k, Lemma T22.2) p splits: q mod p is fixed
+ * by q(i) and q(-i) (CRT), so the equation is solved at both points and
+ * q0 = (s (tau + i) - sigma (tau - i))/(2i); no real/imaginary split. */
 static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
     if (rt_is_zero(c)) return expr_new_integer(0);
     bool par = rde_par_in(c);
@@ -2435,19 +2457,49 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
             (Expr*[]){ expr_new_integer(-n), expr_copy(eta), expr_new_symbol(SYM_I) }, 3) }, 2));
     Expr* ci = rc_at_i(c, C);
     bool inpar = g_rde_par && g_rde_par_unk;
+    /* sqrt(-1) in k?  The scope's data, and this equation's, free of I */
+    bool kreal = (!g_rde_par || g_rde_par_real) && rde_par_data_real(b0, c, C);
     size_t u0 = inpar ? g_rde_par_unk->data.function.arg_count : 0;
     size_t k0 = g_rde_par_ncons;
     Expr* s = (bi && ci) ? rde_tower(bi, ci, &Clo) : NULL;
     if (bi) expr_free(bi);
     if (ci) expr_free(ci);
-    if (s && inpar && !rde_par_realify(u0, k0, &s)) {
+    Expr* sig = NULL;                                /* q(-i), when i is in k */
+    if (s && !kreal) {
+        Expr* bm = rde_ev1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+            (Expr*[]){ expr_copy(b0), expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(n), expr_copy(eta), expr_new_symbol(SYM_I) }, 3) }, 2));
+        Expr* cm = rc_at_pm_i(c, C, -1);
+        sig = (bm && cm) ? rde_tower(bm, cm, &Clo) : NULL;
+        if (bm) expr_free(bm);
+        if (cm) expr_free(cm);
+        if (!sig) { expr_free(s); s = NULL; }        /* no q(-i): no q */
+    }
+    if (s && kreal && inpar && !rde_par_realify(u0, k0, &s)) {
         expr_free(s); s = NULL;
         rde_cert_mark("PolyRischDECancelTan: q(i) not split into real parts");
     }
     Expr* q = NULL;
     if (s) {
-        Expr *re, *im;
-        if (rc_re_im(s, &re, &im)) {
+        Expr *re = NULL, *im = NULL;
+        bool split;
+        if (kreal) split = rc_re_im(s, &re, &im);
+        else {
+            /* q0 = tau (s - sigma)/(2i) + (s + sigma)/2 */
+            Expr* dif = rde_sub(s, sig);
+            Expr* sum = rde_add(s, sig);
+            Expr* h = expr_new_function(expr_new_symbol(SYM_Rational), (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }, 2);
+            Expr* mh = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1),
+                expr_new_symbol(SYM_I), expr_copy(h) }, 3);
+            im = (dif && sum) ? rde_mul(dif, mh) : NULL;
+            re = (dif && sum) ? rde_mul(sum, h) : NULL;
+            split = im && re;
+            if (!split) { if (im) expr_free(im); if (re) expr_free(re); }
+            if (dif) expr_free(dif);
+            if (sum) expr_free(sum);
+            expr_free(h); expr_free(mh);
+        }
+        if (split) {
             Expr* imt = rde_mul(im, C->tau);
             Expr* q0 = rde_add(imt, re);                /* Im(s) tau + Re(s) */
             expr_free(imt); expr_free(re); expr_free(im);
@@ -2480,6 +2532,7 @@ static Expr* rde_cancel_tan(Expr* b0, Expr* c, RdeCtx* C, long n) {
         } else rde_cert_mark("PolyRischDECancelTan: q(i) not split into real parts");
         expr_free(s);
     }
+    if (sig) expr_free(sig);
     return q;
 }
 
@@ -2939,6 +2992,8 @@ static int rde_cancel_linear(Expr* b, Expr* c, RdeCtx* C, long n, Expr** q_out) 
     Expr*  s_unk = g_rde_par_unk;
     Expr** s_cons = g_rde_par_cons;
     size_t s_n = g_rde_par_ncons, s_cap = g_rde_par_cap;
+    int    s_real = g_rde_par_real;
+    g_rde_par_real = (!s_par || s_real) && rde_par_data_real(b, c, C);
     g_rde_par = 1;
     g_rde_par_unk = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
     g_rde_par_cons = NULL; g_rde_par_ncons = g_rde_par_cap = 0;
@@ -2963,6 +3018,7 @@ static int rde_cancel_linear(Expr* b, Expr* c, RdeCtx* C, long n, Expr** q_out) 
     size_t ncons = g_rde_par_ncons;
     g_rde_par = s_par; g_rde_par_unk = s_unk;
     g_rde_par_cons = s_cons; g_rde_par_ncons = s_n; g_rde_par_cap = s_cap;
+    g_rde_par_real = s_real;
 
     int status = -1;
     if (!q) status = resid_failed ? -1 : 0;          /* every exit of the pass is c-free */
@@ -3859,6 +3915,8 @@ int rde_tower_param(Expr* f, Expr* g, RdeCtx* C, Expr* unknowns,
     Expr*  s_unk = g_rde_par_unk;
     Expr** s_cons = g_rde_par_cons;
     size_t s_n = g_rde_par_ncons, s_cap = g_rde_par_cap;
+    int    s_real = g_rde_par_real;
+    g_rde_par_real = (!s_par || s_real) && rde_par_data_real(f, g, C);
     g_rde_par = 1;
     g_rde_par_unk = expr_copy(unknowns);
     g_rde_par_cons = NULL; g_rde_par_ncons = g_rde_par_cap = 0;
@@ -3874,6 +3932,7 @@ int rde_tower_param(Expr* f, Expr* g, RdeCtx* C, Expr* unknowns,
     size_t ncons = g_rde_par_ncons;
     g_rde_par = s_par; g_rde_par_unk = s_unk;
     g_rde_par_cons = s_cons; g_rde_par_ncons = s_n; g_rde_par_cap = s_cap;
+    g_rde_par_real = s_real;
 
     int status = -1;
     Expr* rules = NULL;                              /* List of Rule, or NULL: none */

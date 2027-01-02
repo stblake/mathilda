@@ -2676,6 +2676,11 @@ C marks closed: tower/decide dependent monomials, Liouvillian level (2), more th
   marks `log-derivative branch integral undecided` / `antidifferentiation D H = c` remain only as the exits
   where both the linear decision and the fallback are undecided. Coverage limit (review): the field
   integrator's new parametric branch is never reached by the hunts (the elementary route decides first).
+- **2027-01-02, v0.7765 (Phase 1, part 3).** The θ^0 coefficient over li(u) with Log u directly
+  below: the residue at Log u = 0 pins the one candidate c (Lemma T23.1, `rt_li_pinned_c`). If c is not
+  constant that is a certificate, otherwise one integration of r - c η decides, in its own decision
+  scope. PolyRischDECancelTan over data carrying I: the CRT route through q(i) and q(-i) (Lemma T22.2).
+  The adversarial review, about 8,400 cases, found no false certificate; its two scope findings are fixed.
 - **2027-01-02, v0.7764 (Phase 1, part 2).** The parametric Risch DE over a hypertangent top: NoCancel2/3
   drop offending top terms that carry unknowns; PolyRischDECancelTan solves its k(i) equation in parametric
   mode and splits the complex fresh unknowns and their constraints into real and imaginary parts

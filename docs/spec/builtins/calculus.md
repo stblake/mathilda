@@ -10186,8 +10186,19 @@ trigonometric kernel.
 | `E^(-x^2)/Sqrt[Pi]` | `False` (undecided before v0.6621) |
 | `Erf[u] Erfc[u]/u` | undecided (`Erfc` is not a monomial over `Erf`) |
 
-Still undecided: `LogIntegral` at `θ^0`, and an exponential with another level between
-it and `θ` (`Log[x] Erf[1 + x]`).
+At `θ^0` for `θ = LogIntegral[u]` with `τ = Log[u]` directly below (v0.7765), only
+the simple pole at `τ = 0` depends on `c`. Its residue must be constant, which pins the
+one candidate `c` (Lemma T23.1). If no constant `c` fits, that is a certificate;
+otherwise one integration of `r - c η` decides.
+
+| Integrand | `Risch`ElementaryIntegralQ` |
+|---|---|
+| `LogIntegral[x]`, `x LogIntegral[x]`, `Log[x] LogIntegral[x]` | `False` (undecided before v0.7765) |
+| `1/Log[x] + LogIntegral[x]`, `x/Log[x] + LogIntegral[x^2]` | `False` (undecided before v0.7765) |
+| `LogIntegral[x]/x`, `(1 + Log[x]) LogIntegral[x]` | `True` |
+
+Still undecided: an exponential with another level between it and `θ`
+(`Log[x] Erf[1 + x]`), and a `LogIntegral` whose logarithm is not directly below it.
 
 **Dependent logarithms (v0.6609, C completeness campaign step 8).** Two log
 kernels can be dependent: `Log[1 + I x] = Log[x - I] + I Pi/2`,

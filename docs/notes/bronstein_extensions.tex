@@ -4408,6 +4408,38 @@ That contradicts the transcendence of $\theta = \tan u$ over $k$. The old mark
 ``homogeneous solution over $k(i)$ not excluded'' was therefore unreachable.
 Lemma T22.1 is what makes that safe without relying on it.
 
+\begin{lemma}[T22.2, CancelTan when $\sqrt{-1} \in k$]
+Let $\theta$ be hypertangent over $k$ with $i \in k$, and let $b_0$, $n$, $c$, $p$ be
+as in Lemma T22.1. Let $s, \sigma \in k$ be any solutions of
+$Ds + (b_0 - n\eta i)s = c(i)$ and $D\sigma + (b_0 + n\eta i)\sigma = c(-i)$, and put
+$q_0 = \bigl(s(\theta + i) - \sigma(\theta - i)\bigr)/(2i)$. Then the equation has
+a solution $q \in k[\theta]$ of degree $\le n$ iff $p$ divides
+$r = c - Dq_0 - (b_0 - n\eta\theta)q_0$ and the degree-$(n-2)$ equation for $r/p$ is
+solvable. If either equation at $\pm i$ has no solution, there is no $q$.
+\end{lemma}
+
+\begin{proof}
+$k[\theta]/(p) \cong k \times k$ by $q \mapsto (q(i), q(-i))$, and $q_0(\pm i)$ is
+$s$, $\sigma$. A solution $q^*$ has $q^*(\pm i)$ solving the two equations (where
+$D\theta = 0$). As in T22.1, $W = s_h(\theta + i)^n$ and
+$W' = \sigma_h(\theta - i)^n$ are homogeneous solutions, now in $k[\theta]$, with
+$W(-i) = 0$ and $W'(i) = 0$. Subtracting the appropriate constant multiples of
+$W$ and $W'$ gives a solution $\equiv q_0 \pmod p$, and $h = (q - q_0)/p$ solves
+the reduced equation.
+\end{proof}
+
+The real/imaginary split of T22.1 is formal (every symbol real), so over $i \in k$
+it would fix $q(-i)$ to a formal conjugate of $s$, which need not solve the
+equation at $-i$. Without unknowns that only reaches the marked ``not divisible''
+branch. In parametric mode, though, $r \bmod p$ becomes a constraint, and a false
+``no'' would follow. \code{rde\_cancel\_tan} therefore takes the CRT route of
+T22.2 whenever the scope's data ($f$, $g$, the tower's derivations) or the
+equation carries $I$. In real data the real part of any solution is a solution,
+so the caller's $c_i$ may be taken real there (\code{g\_rde\_par\_real}).
+Check: the CRT route forced on real data (where it is sound too, since no
+solution over $k(i)[\theta]$ means none over $k[\theta]$) and
+\code{partan.m} with \code{COMPLEX=1}.
+
 \paragraph{Parametric mode.} With $c$ linear in real unknown constants (the
 $c_i$ of [SI] \S7.1 over a real $k$), NoCancel2/3 drop every offending top term
 that carries an unknown, as in T11. In CancelTan, the fresh unknowns created
@@ -4421,6 +4453,49 @@ with Lemma T22.1 in place of uniqueness. Check: 360 random parametric equations
 over $\mathbb{Q}(x)(\tan x)$ and over towers with a tangent level gave no false
 certificate and no wrong answer, with every case decided. Tests:
 \code{risch\_param\_tests} (\code{test\_tangent\_top}).
+
+\section*{T23. The bottom coefficient over a logarithmic integral (campaign II, Phase 1)}
+
+Let $\theta = t_L$ be a Liouvillian primitive monomial over $K_{L-1}$
+($D\theta = \eta \in K_{L-1}$, $\int\eta$ not elementary over $K_{L-1}$, same constants).
+For $F \in K_{L-1}[\theta]$, IntegratePrimitivePolynomial ([SI] Thm.~5.8.1) asks,
+at the $\theta^0$ coefficient $r$, whether $r - c\,\eta$ is elementary over $K_{L-1}$
+for some constant $c$. New logarithms are allowed there. If $c$ exists it is
+unique: two values would make $\int\eta$ elementary. T18 and the Erf shape
+decide it when $\eta = g\tau^k$ with $\tau = t_{L-1}$ exponential. This section
+covers li: $\tau = t_{L-1} = \log u$ and $\eta = g/\tau$ with $g$ free of $\tau$
+($\mathrm{li}(u)$, $\eta = u'/\log u$).
+
+\begin{lemma}[T23.1]
+In that setting, Hermite-reduce $r$ in $\tau$ over $K_{L-2}$:
+$r = DG + h + p$, with $p$ polynomial in $\tau$ and $h$ proper with squarefree
+denominator (all of $K_{L-2}[\tau]$ is normal for a primitive $\tau$). Put
+$\rho = (h\tau)|_{\tau=0}/D\tau$ and $\gamma = g/D\tau$, both in $K_{L-2}$. If
+$D\gamma \ne 0$, then $r - c\eta$ is elementary over $K_{L-1}$ for some constant $c$ only if
+$c = D\rho/D\gamma$; in particular, for no $c$ at all when $D\rho/D\gamma$ is not a
+constant.
+\end{lemma}
+
+\begin{proof}
+$-c\eta = -c g/\tau$ is proper with the simple normal denominator $\tau$, so
+$r - c\eta = DG + (h - cg/\tau) + p$ is a Hermite decomposition of $r - c\eta$. If
+$r - c\eta$ is elementary, every root of the Rothstein--Trager resultant of its
+simple part is a constant ([SI] Thm.~5.6.1). At the linear factor $\tau$ that root
+is the residue $\bigl((h - cg/\tau)\tau\bigr)|_{\tau=0}/D\tau = \rho - c\gamma$.
+If $\tau$ does not divide the denominator of $h$, then $\rho = 0$, and the root
+exists because $c g/\tau$ contributes it. If $c = 0$ and $\tau$ does not divide
+the denominator, the condition holds trivially: the formula gives $c = 0$. So
+$\rho - c\gamma = \kappa \in C$, hence $D\rho = c\,D\gamma$.
+\end{proof}
+
+\paragraph{Use.} With the candidate $c$, the integrator runs on $r - c\eta$ over
+$K_{L-1}$, with new logarithms allowed. Since $c$ is the only candidate, its
+verdict is the verdict of the coefficient: an antiderivative gives $s$ and $c$,
+and a certificate proves that no constant works. $D\gamma = 0$ cannot happen for a
+monomial $\theta$: it would make $\eta = \gamma D\tau/\tau = D(\gamma\log\tau)$. It is
+refused anyway. Other shapes (li over a logarithm that is not directly below)
+keep the $c = 0$ attempt and its mark. Code: \code{rt\_li\_pinned\_c} in
+\code{risch\_field\_integrate.c}.
 
 \part*{Part G. The full algorithm: algebraic functions at any level}
 \addcontentsline{toc}{part}{Part G}
