@@ -1722,6 +1722,18 @@ Expr* builtin_power(Expr* res) {
         if (exp->data.real < 0.0) exp_is_negative = true;
         else if (exp->data.real > 0.0) exp_is_positive = true;
     }
+#ifdef USE_MPFR
+    /* An arbitrary-precision zero to a negative power is the same pole
+     * (mpfr_pow answered with an infinity, printed as Overflow[]). Its
+     * positive powers stay with the MPFR path, which keeps the accuracy. */
+    const bool base_is_mpfr_zero = base->type == EXPR_MPFR && mpfr_zero_p(base->data.mpfr);
+    if (exp->type == EXPR_MPFR) {
+        if (mpfr_sgn(exp->data.mpfr) < 0) exp_is_negative = true;
+        else if (mpfr_sgn(exp->data.mpfr) > 0) exp_is_positive = true;
+    }
+#else
+    const bool base_is_mpfr_zero = false;
+#endif
     int64_t rn, rd;
     if (is_rational(exp, &rn, &rd)) {
         if (rn < 0) exp_is_negative = true;
@@ -1763,7 +1775,7 @@ Expr* builtin_power(Expr* res) {
         }
     }
 
-    if (base_is_zero && exp_is_negative) {
+    if ((base_is_zero || base_is_mpfr_zero) && exp_is_negative) {
         mth_message_gated(g_arith_warnings_muted, "Power", "infy",
                 "Infinite expression 1/0 encountered.");
         return expr_new_symbol(SYM_ComplexInfinity);
@@ -2011,7 +2023,11 @@ Expr* builtin_power(Expr* res) {
                 double r_re = creal(result);
                 double r_im = cimag(result);
                 
-                if (r_im == 0.0 || (fabs(r_im) < 1e-14 && fabs(r_re) > 1e-14)) {
+                /* Only an exactly zero part is dropped. An absolute cutoff
+                 * (|im| < 1e-14) is not scale-free: (1.*^-20 (1 + I))^0.7 lost
+                 * an imaginary part of 0.5 |z|, and the buffer kernel and
+                 * Compile, which have no cutoff, kept it. */
+                if (r_im == 0.0) {
                     return expr_new_real(r_re);
                 }
                 

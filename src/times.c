@@ -1934,6 +1934,9 @@ Expr* builtin_times(Expr* res) {
             for (size_t i = 0; i < n; i++) {
                 Expr* arg = res->data.function.args[i];
                 if ((arg->type == EXPR_INTEGER && arg->data.integer == 0) ||
+#ifdef USE_MPFR
+                    (arg->type == EXPR_MPFR && mpfr_zero_p(arg->data.mpfr)) ||
+#endif
                     (arg->type == EXPR_REAL && arg->data.real == 0.0)) {
                     const char* what = (cinf_count > 0) ? "ComplexInfinity" : "Infinity";
                     mth_message_gated(g_arith_warnings_muted, "Infinity", "indet",

@@ -175,8 +175,24 @@ part is `N`'s own: the numericalization of an exact operand inside an inexact
 `Plus`/`Times` (`N[1, 30] + (Sin[Pi/7]^2 + Cos[Pi/7]^2 - 1)`) keeps it as a
 silent `0.`, since only the partner's precision is needed there. If a higher precision comes
 back worse (`Overflow[]`, a non-finite value) than a lower one, `N` stops and
-keeps the last good result. An expression that cancels nothing is evaluated
-once. A power `b^n` with a huge exact `n` (left unevaluated because it is
+keeps the last good result. An expression that loses nothing is evaluated
+once.
+
+A function call can lose digits with no cancelling sum, so it can start the
+climb too (v0.7767). `Sin[x]` at `x = E^100` multiplies the rounding error of
+`x` by `|x|`, and `Log[x]` at `x = 1 + E^-100` magnifies what the sum
+discarded. `N` estimates this amplification for every numeric function of an
+argument that had to be rounded: from a huge argument, a result much smaller
+than the argument, an argument next to a nonzero integer (where `ArcSin`,
+`EllipticK`, `Gamma` and `Zeta` are singular), and for `b^y` from `|y Log[b]|`.
+Past the guard bits it evaluates again, and the same certificate decides. A
+zero or an infinity obtained from a rounded argument never certifies.
+`N[Log[1 + Exp[-100]], 20]` is `3.7200759760208359630*^-44` (it was
+`3.7221990458...*^-44`, silently), and `N[Log[1 + Exp[-1000]], 20]` gives
+`N::meprec`. The estimate decides only whether to look again: it is a
+heuristic, not an error bound.
+
+A power `b^n` with a huge exact `n` (left unevaluated because it is
 huge) multiplies the base's rounding error by `n`, so `N[b^n, p]` plans
 `log2|n|` extra bits for it. Examples: `N[Cos[10^-20] - 1, 20]` is
 `-4.99999999999999999999*10^-41`; `N[(Exp[10^-30] - 1) 10^30 - 1, 20]` is
@@ -435,7 +451,7 @@ Out[3]= {False, 1}
 **Features**:
 - A settable system variable, not `Protected`, meant for `Block`. `Infinity` means an internal cap of 100000 digits, and any real number is read by value. `$MaxPrecision` also clips the working precision.
 - **Where it applies.** It is the bound in three places:
-  - the adaptive re-evaluation of `N[expr, p]` on a cancelling sum, which raises the working precision until two passes agree to `p` bits and no addition cancelled below `p`;
+  - the adaptive re-evaluation of `N[expr, p]` on a cancelling sum or an ill-conditioned function call, which raises the working precision until two passes agree to `p` bits and no addition cancelled below `p`;
   - the branch-cut side decision for an exact argument on a cut that the exact algebraic test cannot settle;
   - the same decision for the elliptic integrals.
 
@@ -2605,11 +2621,24 @@ the point interval `Interval[{x, x}]`. Endpoints may be exact
 approximate (Real/MPFR). Non-comparable symbolic endpoints are left in place.
 
 **Exactness.** Exact endpoints stay exact/symbolic; only approximate endpoints
-go numeric. Endpoint operations are carried out by the ordinary (correctly
-rounded) kernels, then an inexact result is nudged one ULP *outward* (lower
-bounds down, upper bounds up) so the enclosure stays rigorous — no new
-dependency is required (the widening uses `nextafter` / `mpfr_nextbelow`
-/`mpfr_nextabove`).
+go numeric, and those are rounded *outward* from the true value (lower bounds
+down, upper bounds up), to the narrowest precision among the operands:
+  - `Plus`, `Times`, integer and inexact powers, and the functions MPFR has
+    (`Sin`, `Cos`, `Tan`, `Cot`, `Exp`, `Log`, `Sqrt`, the hyperbolic and
+    inverse functions, `Erf`, `Erfc`, `Gamma`, `LogGamma`, `Zeta`,
+    `ExpIntegralEi` for positive arguments) use MPFR's directed rounding, which
+    is proved correct. The endpoint is the nearest representable number on the
+    outer side, and an exactly representable value is not moved:
+    `Interval[{1., 2.}] + 1` is `Interval[{2., 3.}]`.
+  - Any other function, and a rational power such as `x^(1/3)`, is evaluated at
+    `2 p + 128` bits for endpoints of `p` bits, moved outward by a relative
+    `2^-(p + 32)`, and then rounded outward. That encloses the value as long as
+    the kernel loses fewer than about `p + 90` of those bits.
+
+Before v0.7767 the endpoint was the ordinary machine value moved by one ulp,
+which misses the true value whenever the kernel's error exceeds one ulp: about
+one point argument in ten for `Tan`, `Cot`, `Erfc`, `LogGamma` and
+`ExpIntegralEi`, and every `x^(1/3)` with a large `x`.
 
 **Arithmetic.** `Plus`, `Times`, `Power` (integer and positive-real exponents),
 `Divide`, and `Subtract` thread through intervals, including disjoint-union

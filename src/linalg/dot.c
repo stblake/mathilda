@@ -209,6 +209,31 @@ static Expr* build_tensor(int64_t* dims, int rank, Expr** flat, size_t* idx) {
     return res;
 }
 
+/* The kinds of inexact number among an operand's leaves: bit 0 a machine one
+ * (a Real, a 53-bit MPFR outside the double range, a buffer of machine reals),
+ * bit 1 an arbitrary-precision one. Stops at the first machine number. */
+static int dot_inexact_kinds(const Expr* e) {
+    if (e->type == EXPR_REAL) return 1;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return mpfr_get_prec(e->data.mpfr) == 53 ? 1 : 2;
+#endif
+    if (e->type == EXPR_NDARRAY) return e->data.ndarray.dtype == NDT_INT64 ? 0 : 1;
+    int k = 0;
+    if (e->type == EXPR_FUNCTION)
+        for (size_t i = 0; i < e->data.function.arg_count && !(k & 1); i++)
+            k |= dot_inexact_kinds(e->data.function.args[i]);
+    return k;
+}
+
+/* Arbitrary-precision numbers and no machine number in a . b: nothing makes
+ * the product a machine one, so it must not be packed (dot_mpfr does it).
+ * A 10-digit vector times {1, 1} was rounded to doubles. */
+static bool dot_is_arbitrary(const Expr* a, const Expr* b) {
+    int k = dot_inexact_kinds(a);
+    if (!(k & 1)) k |= dot_inexact_kinds(b);
+    return k == 2;
+}
+
 /* Pack a plain numeric List operand so a mixed pair can take the buffer path.
  * Returns a NEW packed Expr the caller owns, or NULL when `list` is not
  * packable at all (a symbolic list, a Rational, a jagged nesting).
@@ -400,7 +425,9 @@ Expr* dot2(Expr* a, Expr* b, bool* error_printed) {
      * one pointer test. */
     Expr* tmp_a = NULL;
     Expr* tmp_b = NULL;
-    if (a->type == EXPR_NDARRAY && b->type != EXPR_NDARRAY) {
+    if ((a->type != EXPR_NDARRAY || b->type != EXPR_NDARRAY) && dot_is_arbitrary(a, b)) {
+        /* no packing: dot_mpfr below */
+    } else if (a->type == EXPR_NDARRAY && b->type != EXPR_NDARRAY) {
         if (pack_any_created()) tmp_b = dot_pack_operand(b);
     } else if (b->type == EXPR_NDARRAY && a->type != EXPR_NDARRAY) {
         if (pack_any_created()) tmp_a = dot_pack_operand(a);

@@ -215,6 +215,52 @@ int main(void) {
     if (!check("Sinc[Interval[{1, 2}]]", "Sinc[Interval[{1, 2}]]")) failures++;
     if (!check("FractionalPart[Interval[{1/2, 5/2}]]", "FractionalPart[Interval[{1/2, 5/2}]]")) failures++;
 
+    /* --- inexact endpoints enclose the true value --- the ordinary machine
+     * value moved by one ulp does not: libm's Tan is 1.2 ulp off at the first
+     * argument below. The value at the exact binary argument is taken at 60
+     * digits, and everything is compared as exact rationals. */
+    {
+        char* d = eval_str(
+            "ivex[x_] := SetPrecision[x, Infinity]; "
+            "ivin[f_, x_] := Module[{i = f[Interval[x]], ab, t}, If[Head[i] =!= Interval, Return[False]]; "
+            "  ab = ivex /@ (List @@ i)[[1]]; "
+            "  t = ivex[f[SetPrecision[ivex[x], 60]]]; "
+            /* the reference has a rounding error of its own, which shows where
+             * the value is a machine number and the interval a point */
+            "  TrueQ[ab[[1]] - 10^-50 Abs[t] <= t <= ab[[2]] + 10^-50 Abs[t]]]; "
+            "ivall[f_, a_, b_] := And @@ Table[ivin[f, a + (b - a) k/41.], {k, 1, 40}]");
+        free(d);
+    }
+    if (!check("ivin[Tan, 0.44363077687845953]", "True")) failures++;
+    if (!check("ivin[Tan, 2.1993305761859547]", "True")) failures++;
+    if (!check("ivin[#^(1/3) &, 1.*^300]", "True")) failures++;
+    if (!check("ivall[#, 0.1, 3.] & /@ {Sin, Cos, Tan, Cot, Exp, Log, Sqrt, Erf, Erfc, LogGamma}",
+               "{True, True, True, True, True, True, True, True, True, True}")) failures++;
+    if (!check("ivall[#, 0.1, 3.] & /@ {ExpIntegralEi, Erfi, HarmonicNumber, ProductLog, PolyGamma[0, #] &, "
+               "#^(1/3) &, #^2.5 &, 2.5^# &, # + 1/3 &, #/7 &}",
+               "{True, True, True, True, True, True, True, True, True, True}")) failures++;
+    if (!check("ivall[#, 0.02, 0.98] & /@ {ArcSin, ArcCos, ArcTanh, EllipticK, EllipticE, InverseErf}",
+               "{True, True, True, True, True, True}")) failures++;
+    /* directed rounding: an exactly representable endpoint is not moved */
+    if (!check("InputForm[Interval[{1., 2.}] + 1]", "Interval[{2.0, 3.0}]")) failures++;
+    if (!check("InputForm[Interval[3.]^2]", "Interval[{9.0, 9.0}]")) failures++;
+    /* and an inexact one is the next number outward, one ulp wide in all */
+    if (!check("InputForm[1/Interval[3.]]", "Interval[{0.3333333333333333, 0.33333333333333337}]")) failures++;
+
+    /* N rounds the endpoints outward, and takes an exact constant beside an
+     * Interval as an enclosure: N[Pi] is not Pi. */
+    {
+        char* d = eval_str(
+            "ivhas[i_, t_] := Module[{ab = ivex /@ (List @@ i)[[1]]}, TrueQ[ab[[1]] <= t <= ab[[2]]]]");
+        free(d);
+    }
+    if (!check("InputForm[N[Interval[{1/3, Pi}]]]", "Interval[{0.3333333333333333, 3.1415926535897936}]")) failures++;
+    if (!check("InputForm[N[Interval[{1, 2}]]]", "Interval[{1.0, 2.0}]")) failures++;
+    if (!check("ivhas[N[Interval[{Pi, Pi}], 20], Pi]", "True")) failures++;
+    if (!check("And @@ Table[ivhas[N[Pi + Interval[1 + k/41.]], Pi + ivex[1 + k/41.]], {k, 40}]", "True")) failures++;
+    if (!check("And @@ Table[ivhas[N[Pi Interval[1 + k/41.]], Pi ivex[1 + k/41.]], {k, 40}]", "True")) failures++;
+    if (!check("ivhas[N[Interval[2.]^Pi], 2^Pi]", "True")) failures++;
+
     if (failures == 0) {
         printf("All interval tests passed.\n");
         return 0;

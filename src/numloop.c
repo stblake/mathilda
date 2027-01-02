@@ -87,7 +87,8 @@ typedef enum {
     OP_SIN, OP_COS, OP_TAN,
     OP_SINH, OP_COSH, OP_TANH,
     OP_EXP, OP_LOG, OP_SQRT, OP_ABS, OP_ARCTAN,
-    OP_LOAD     /* pop 1-based index -> push arr[a][index] (NaN if out of range) */
+    OP_LOAD,    /* pop 1-based index -> push arr[a][index] (NaN if out of range) */
+    OP_RMUL     /* pop b,a -> push a*(1/b): a divided by an exact b (prog_settle) */
 } NumOp;
 
 typedef struct { uint8_t op; int32_t a; } NInsn;
@@ -103,9 +104,28 @@ typedef struct {
     size_t         count;
 } ArrCtx;
 
+/* A quotient a/b in a program, Times[a, Power[b, -1]].  The interpreter rounds
+ * it once when b is inexact (k1_fuse_quotients, eval.c) and multiplies by the
+ * rounded 1/b when b is exact and a is not, so which operation reproduces it
+ * depends on the exactness of the variables, which the caller knows and the
+ * compiler does not: prog_settle picks it. A mask holds the variables an
+ * operand reads; *_leaf says it has an inexact leaf of its own. */
+#define NL_MAX_QUOTS 16
+#define NL_MAX_DIVISORS 4
+typedef struct {
+    size_t   at;                          /* index of the OP_DIV in code */
+    uint32_t num, den[NL_MAX_DIVISORS];
+    bool     num_leaf, den_leaf[NL_MAX_DIVISORS];
+    bool     num_int;                     /* integer-valued when its variables are */
+    bool     num_rat;                     /* a literal Rational */
+    bool     lone;                        /* no other factor beside the quotient */
+    int      nden;
+} NlQuot;
+
 typedef struct {
     NInsn*  code;   size_t ncode, ccode;
     double* consts; size_t nconsts, cconsts;
+    NlQuot  quot[NL_MAX_QUOTS]; size_t nquot;
     size_t  nvars;
     size_t  max_stack;
     size_t  cur_stack;   /* compile-time bookkeeping */
@@ -257,7 +277,11 @@ static bool const_fold(const Expr* e, double* out) {
      * Unmuted, Nest[#/0 &, 1, 1] printed Power::infy twice (audit Nest#2,
      * Fold#3). */
     arith_warnings_mute_push();
-    Expr* v = numericalize(e, numeric_machine_spec());
+    /* exact arithmetic first, as the interpreter: 2/3 is one Rational, rounded
+     * once, not 2. times the rounded 1/3 */
+    Expr* ev = evaluate((Expr*)e);
+    Expr* v = numericalize(ev, numeric_machine_spec());
+    expr_free(ev);
     arith_warnings_mute_pop();
     bool ok = to_machine_double(v, out);
     expr_free(v);
@@ -320,6 +344,157 @@ static void compile_fold(NumProg* p, const VarCtx* vc, const Expr* e,
         compile_walk(p, vc, e->data.function.args[i]);
         emit(p, binop, 0, -1);   /* pop 2, push 1 */
     }
+}
+
+/* The variables `e` reads, and whether it has an inexact leaf or reads a
+ * float64 array. */
+static void nl_operand_scan(const VarCtx* vc, const Expr* e, uint32_t* mask, bool* leaf) {
+    int vi = resolve_var(vc, e);
+    if (vi >= 0) { if (vi < 32) *mask |= UINT32_C(1) << vi; return; }
+    if (e->type == EXPR_REAL) { *leaf = true; return; }
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) { *leaf = true; return; }
+#endif
+    if (e->type != EXPR_FUNCTION) return;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        if (h->data.symbol.name == SYM_N) { *leaf = true; return; }
+        if (h->data.symbol.name == SYM_Part && e->data.function.arg_count >= 2 &&
+            resolve_arr(vc, e->data.function.args[0]) >= 0) { *leaf = true; return; }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        nl_operand_scan(vc, e->data.function.args[i], mask, leaf);
+}
+
+/* Integer-valued whenever its variables are: + and * of integers, positive
+ * integer powers. */
+static bool nl_integer_closed(const VarCtx* vc, const Expr* e) {
+    if (e->type == EXPR_INTEGER || resolve_var(vc, e) >= 0) return true;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    if (h == SYM_Power)
+        return n == 2 && e->data.function.args[1]->type == EXPR_INTEGER &&
+               e->data.function.args[1]->data.integer > 0 &&
+               nl_integer_closed(vc, e->data.function.args[0]);
+    if (h != SYM_Plus && h != SYM_Times) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!nl_integer_closed(vc, e->data.function.args[i])) return false;
+    return true;
+}
+
+/* A factor Power[b, -1] that may be a machine divisor: b has an inexact leaf
+ * or reads a variable. 1/3 and 1/Pi are constants like any other. */
+static bool nl_is_divisor(const VarCtx* vc, const Expr* x) {
+    if (x->type != EXPR_FUNCTION || x->data.function.arg_count != 2 ||
+        x->data.function.head->type != EXPR_SYMBOL ||
+        x->data.function.head->data.symbol.name != SYM_Power ||
+        x->data.function.args[1]->type != EXPR_INTEGER ||
+        x->data.function.args[1]->data.integer != -1) return false;
+    uint32_t m = 0; bool leaf = false;
+    nl_operand_scan(vc, x->data.function.args[0], &m, &leaf);
+    return leaf || m != 0;
+}
+
+static bool nl_is_rational_literal(const Expr* e) {
+    return e->type == EXPR_FUNCTION && e->data.function.arg_count == 2 &&
+           e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_Rational;
+}
+
+/* x/3 alone: a Rational, rounded once, when x is an Integer, and x N[1/3] when
+ * it is inexact, so the literal divisor too waits for prog_settle. */
+static bool nl_is_integer_quotient(const VarCtx* vc, const Expr* e) {
+    if (e->data.function.arg_count != 2) return false;
+    const Expr* a = e->data.function.args[0];
+    const Expr* x = e->data.function.args[1];
+    uint32_t m = 0; bool leaf = false;
+    nl_operand_scan(vc, a, &m, &leaf);
+    return m != 0 && !leaf && nl_integer_closed(vc, a) &&
+           x->type == EXPR_FUNCTION && x->data.function.arg_count == 2 &&
+           x->data.function.head->type == EXPR_SYMBOL &&
+           x->data.function.head->data.symbol.name == SYM_Power &&
+           x->data.function.args[0]->type == EXPR_INTEGER &&
+           x->data.function.args[0]->data.integer != 0 &&
+           x->data.function.args[1]->type == EXPR_INTEGER &&
+           x->data.function.args[1]->data.integer == -1;
+}
+
+/* Compile a product.  With a divisor in it, the first factor that can be a
+ * machine numerator (one that reads a variable or has an inexact leaf, else an
+ * Integer) is divided by the product of the divisors, where it stands, as the
+ * interpreter does; the other factors multiply as before. */
+static void compile_times(NumProg* p, const VarCtx* vc, const Expr* e) {
+    const size_t n = e->data.function.arg_count;
+    Expr* const* A = e->data.function.args;
+    const bool lit = nl_is_integer_quotient(vc, e);      /* A[1] is the divisor */
+    size_t ndiv = 0, num = n, nrest = 0;
+    for (size_t i = 0; i < n; i++) {
+        if ((lit && i == 1) || nl_is_divisor(vc, A[i])) { ndiv++; continue; }
+        uint32_t m = 0; bool leaf = false;
+        nl_operand_scan(vc, A[i], &m, &leaf);
+        nrest++;
+        if (!m && !leaf && A[i]->type != EXPR_INTEGER && !nl_is_rational_literal(A[i])) continue;
+        if (num == n || ((A[num]->type == EXPR_INTEGER || nl_is_rational_literal(A[num])) &&
+                         (m || leaf))) num = i;
+    }
+    if (ndiv == 0 || num == n) { compile_fold(p, vc, e, OP_MUL, 1.0); return; }
+    if (ndiv > NL_MAX_DIVISORS || p->nquot == NL_MAX_QUOTS) { p->ok = false; return; }
+
+    bool first = true;
+    for (size_t i = 0; i < n; i++) {
+        if ((lit && i == 1) || nl_is_divisor(vc, A[i])) continue;
+        compile_walk(p, vc, A[i]);
+        if (i == num) {
+            NlQuot q;
+            memset(&q, 0, sizeof(q));
+            nl_operand_scan(vc, A[i], &q.num, &q.num_leaf);
+            q.num_int = nl_integer_closed(vc, A[i]);
+            q.num_rat = nl_is_rational_literal(A[i]);
+            q.lone = nrest == 1;
+            for (size_t k = 0; k < n; k++) {
+                if (!(lit && k == 1) && !nl_is_divisor(vc, A[k])) continue;
+                const Expr* b = A[k]->data.function.args[0];
+                nl_operand_scan(vc, b, &q.den[q.nden], &q.den_leaf[q.nden]);
+                compile_walk(p, vc, b);
+                if (q.nden++ > 0) emit(p, OP_MUL, 0, -1);
+            }
+            if (!p->ok || p->nquot == NL_MAX_QUOTS) { p->ok = false; return; }
+            q.at = p->ncode;
+            emit(p, OP_DIV, 0, -1);
+            p->quot[p->nquot++] = q;
+        }
+        if (!first) emit(p, OP_MUL, 0, -1);
+        first = false;
+    }
+}
+
+/* Choose the operation of every quotient, given which variables are inexact
+ * (`inx`), which are exact Integers (`exi`), and which are one or the other on
+ * every pass (`any`, a superset of both). False when that does not decide one:
+ * the caller leaves the loop to the interpreter. */
+static bool prog_settle(NumProg* p, uint32_t inx, uint32_t exi, uint32_t any) {
+    any |= inx | exi;
+    for (size_t k = 0; k < p->nquot; k++) {
+        const NlQuot* q = &p->quot[k];
+        const bool num_inx = q->num_leaf || (q->num & inx);
+        int inexact = 0, exact = 0;
+        for (int i = 0; i < q->nden; i++) {
+            if (q->den_leaf[i] || (q->den[i] & inx)) inexact++;
+            else if (!(q->den[i] & ~exi)) exact++;
+        }
+        if (inexact == q->nden) {
+            /* one rounding, for a numerator that is a Real, an Integer or a
+             * Rational constant (which the walk has rounded) */
+            if (!num_inx && !q->num_rat && !(q->num_int && !(q->num & ~any))) return false;
+            if (!num_inx && !q->lone) return false;      /* a Real factor goes first */
+        } else if (exact == q->nden && q->nden == 1) {
+            if (num_inx) p->code[q->at].op = (uint8_t)OP_RMUL;
+            else if (!q->num_int || (q->num & ~exi) || !q->lone) return false;
+            /* else a Rational of two Integers: converted with one rounding */
+        } else return false;
+    }
+    return true;
 }
 
 static NumOp unary_op_for(const char* head) {
@@ -468,7 +643,7 @@ static void compile_walk(NumProg* p, const VarCtx* vc, const Expr* e) {
     size_t argc = e->data.function.arg_count;
 
     if (head == SYM_Plus)  { compile_fold(p, vc, e, OP_ADD, 0.0); return; }
-    if (head == SYM_Times) { compile_fold(p, vc, e, OP_MUL, 1.0); return; }
+    if (head == SYM_Times) { compile_times(p, vc, e); return; }
 
     if (head == SYM_Power && argc == 2) {
         /* E^x is Exp[x]: the Exp op, not pow(N[E], x), which is a few ulps
@@ -601,6 +776,7 @@ static double numprog_run_ac(const NumProg* p, const double* regs,
             case OP_SUB:   stack[sp-2] = stack[sp-2] - stack[sp-1]; sp--; break;
             case OP_MUL:   stack[sp-2] = stack[sp-2] * stack[sp-1]; sp--; break;
             case OP_DIV:   stack[sp-2] = stack[sp-2] / stack[sp-1]; sp--; break;
+            case OP_RMUL:  stack[sp-2] = stack[sp-2] * (1.0 / stack[sp-1]); sp--; break;
             case OP_POW:   stack[sp-2] = mth_pow_machine(stack[sp-2], stack[sp-1]); sp--; break;
             case OP_NEG:   stack[sp-1] = -stack[sp-1];      break;
             case OP_SIN:   stack[sp-1] = sin(stack[sp-1]);  break;
@@ -696,6 +872,24 @@ static bool eval_to_int(const Expr* e, int64_t* out) {
 /* ------------------------------------------------------------------------
  *  Nest[f, x0, n]
  * ---------------------------------------------------------------------- */
+static bool value_is_inexact(const Expr* v);
+
+/* One more element of a list: still all inexact? all Integers? each of them
+ * one or the other? */
+static void nl_note_element(const Expr* el, bool* inexact, bool* integer, bool* each) {
+    const bool ix = value_is_inexact(el), in = expr_is_integer_like(el);
+    if (!ix) *inexact = false;
+    if (!in) *integer = false;
+    if (!ix && !in) *each = false;
+}
+
+/* prog_settle for x -> f[x] iterated from x0: from a Real every iterate is one;
+ * from an Integer the first application sees an Integer and the later ones a
+ * Real. */
+static bool nl_settle_iterate(NumProg* p, const Expr* x0) {
+    return prog_settle(p, value_is_inexact(x0), 0, expr_is_integer_like(x0));
+}
+
 /* True when a seed value forces the interpreter's result inexact by itself. */
 static bool value_is_inexact(const Expr* v) {
     if (v->type == EXPR_REAL) return true;
@@ -759,7 +953,7 @@ static Expr* numloop_nest_array(const Expr* f, const Expr* x0, int64_t n) {
     NumProg p;
     bool body_inexact;
     if (!compile_function(&p, f, 1, &body_inexact)) return NULL;
-    if (p.nvars != 1) { prog_free(&p); return NULL; }   /* single register per element */
+    if (p.nvars != 1 || !prog_settle(&p, 1, 0, 0)) { prog_free(&p); return NULL; }   /* single register per element */
 
     size_t N = nd_elem_count(x0);
     if (N == 0 || N > NUMLOOP_ARRAY_MAX_ELEMS) { prog_free(&p); return NULL; }
@@ -816,6 +1010,7 @@ static Expr* numloop_nest_impl(const Expr* f, const Expr* x0, int64_t n, bool as
      * does Nest at n = 0, so those need the seed itself to be Real:
      * NestList[# + 0. &, 1, 3] is {1, 1., 1., 1.}, not {1., 1., 1., 1.}. */
     if ((as_list || n == 0) && !value_is_inexact(x0)) { prog_free(&p); return NULL; }
+    if (!nl_settle_iterate(&p, x0)) { prog_free(&p); return NULL; }
 
     double* stack = malloc(p.max_stack * sizeof(double));
     double* out   = as_list ? malloc(((size_t)n + 1) * sizeof(double)) : NULL;
@@ -949,7 +1144,7 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
     /* Every element must be a machine number; note whether they are ALL inexact. */
     double* vals = malloc(n * sizeof(double));
     if (!vals) { prog_free(&p); return NULL; }
-    bool all_inexact = true, ok = true;
+    bool all_inexact = true, all_int = true, each = true, ok = true;
     if (packed_src) {
         /* THE O(1) TYPE DECISION. A buffer's dtype answers for every element at
          * once -- float64 means all of them are inexact machine reals, int64 that
@@ -958,6 +1153,7 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
          * to_machine_double does for an Integer, rounding past 2^53 the same way,
          * because matching the plain List is the contract here. */
         all_inexact = (sdt == NDT_FLOAT64);
+        all_int = !all_inexact;
         if (sdt == NDT_FLOAT64) {
             memcpy(vals, expr->data.ndarray.data, n * sizeof(double));
         } else {
@@ -967,7 +1163,11 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
     } else {
     for (size_t i = 0; i < n; i++) {
         if (!to_machine_double(expr->data.function.args[i], &vals[i])) { ok = false; break; }
-        if (!value_is_inexact(expr->data.function.args[i])) all_inexact = false;
+        const bool ix = value_is_inexact(expr->data.function.args[i]);
+        const bool in = expr_is_integer_like(expr->data.function.args[i]);
+        if (!ix) all_inexact = false;
+        if (!in) all_int = false;
+        if (!ix && !in) each = false;
     }
     }
     /* Every result element must be inexact. Element i's is, if the body carries
@@ -975,7 +1175,10 @@ static Expr* numloop_map_impl(const Expr* f, const Expr* expr, bool as_scan) {
      * itself Real. ALL, not ANY: a body that just returns its argument passes
      * the exact ones straight through, so Map[# &, {1., 2, 3}] is {1., 2, 3} --
      * one Real element does not make the whole result inexact. */
-    if (!ok || (!all_inexact && !body_inexact)) { free(vals); prog_free(&p); return NULL; }
+    if (!ok || (!all_inexact && !body_inexact) ||
+        !prog_settle(&p, all_inexact, all_int && !all_inexact, each)) {
+        free(vals); prog_free(&p); return NULL;
+    }
 
     double* stack = malloc(p.max_stack * sizeof(double));
     if (!stack) { free(vals); prog_free(&p); return NULL; }
@@ -1068,6 +1271,8 @@ Expr* numloop_scan(const Expr* f, const Expr* expr) {
 #define NUMBLOCK_MAXSTMTS 32
 
 typedef struct {
+    bool     quots_settled;               /* prog_settle decided every quotient */
+    uint32_t entry_inexact, entry_integer;  /* the variables' types when a pass starts */
     const char* names[NUMBLOCK_MAXVARS];
     const Expr* syms[NUMBLOCK_MAXVARS];   /* bare-symbol Expr, for writeback */
     bool   assigned[NUMBLOCK_MAXVARS];    /* written by some statement */
@@ -1306,7 +1511,7 @@ static void nb_reads(const Expr* e, const NumBlock* b, uint32_t* mask) {
  * x = 2.5; For[i = 0, i < 3, i++, x = i] the Integer 2 (audit While#1,
  * For#3). */
 static void numblock_types(NumBlock* b, const Expr* const* rhs, const int* lhs, size_t ns,
-                           const bool* seed_inexact) {
+                           const bool* seed_inexact, const bool* seed_integer) {
     uint32_t reads[NUMBLOCK_MAXSTMTS];
     bool leaf[NUMBLOCK_MAXSTMTS];
     int last[NUMBLOCK_MAXVARS];
@@ -1320,6 +1525,7 @@ static void numblock_types(NumBlock* b, const Expr* const* rhs, const int* lhs, 
     bool fin[NUMBLOCK_MAXVARS];           /* inexact at the end of a pass */
     for (size_t v = 0; v < b->nvars; v++) fin[v] = true;
     bool val[NUMBLOCK_MAXSTMTS];
+    uint32_t at[NUMBLOCK_MAXSTMTS];       /* the variables inexact at statement i */
     for (bool changed = true; changed; ) {
         changed = false;
         bool cur[NUMBLOCK_MAXVARS];
@@ -1327,6 +1533,8 @@ static void numblock_types(NumBlock* b, const Expr* const* rhs, const int* lhs, 
             cur[v] = seed_inexact[v] && (last[v] < 0 || fin[v]);
         }
         for (size_t i = 0; i < ns; i++) {
+            at[i] = 0;
+            for (size_t v = 0; v < b->nvars; v++) if (cur[v]) at[i] |= UINT32_C(1) << v;
             bool r = leaf[i];
             for (size_t v = 0; v < b->nvars && !r; v++)
                 if ((reads[i] >> v) & 1u) r = cur[v];
@@ -1373,6 +1581,17 @@ static void numblock_types(NumBlock* b, const Expr* const* rhs, const int* lhs, 
             b->exact_assigned = true;
         }
     }
+    /* Exact Integers on every pass: the counter, the int64 registers, and an
+     * unassigned variable seeded with one. */
+    uint32_t exi = 0;
+    for (size_t v = 0; v < b->nvars; v++)
+        if ((int)v == b->counter_idx || ok[v] ||
+            (!b->assigned[v] && b->seeded[v] && seed_integer[v])) exi |= UINT32_C(1) << v;
+    b->quots_settled = true;
+    for (size_t i = 0; i < ns; i++)
+        if (!prog_settle(&b->progs[i], at[i], exi & ~at[i], 0)) b->quots_settled = false;
+    b->entry_inexact = ns ? at[0] : 0;
+    b->entry_integer = exi & ~b->entry_inexact;
 }
 
 /* Build a compiled block from an imperative body. counter_sym (or NULL) names a
@@ -1429,6 +1648,7 @@ static bool numblock_build(NumBlock* b, const Expr* body,
      * initial value). A var that fails to seed stays undefined until it is first
      * assigned; reading it earlier makes pass 2 bail. */
     bool seed_inexact[NUMBLOCK_MAXVARS] = { false };
+    bool seed_integer[NUMBLOCK_MAXVARS] = { false };
     for (size_t i = 0; i < b->nvars; i++) {
         if ((int)i == b->counter_idx) continue;
         double v; bool inexact = false;
@@ -1437,6 +1657,7 @@ static bool numblock_build(NumBlock* b, const Expr* body,
             b->defined[i] = b->seeded[i] = true;
             if (inexact) b->forces_real = true;
             seed_inexact[i] = inexact;
+            seed_integer[i] = !inexact && v == rint(v);
         }
     }
 
@@ -1469,7 +1690,8 @@ static bool numblock_build(NumBlock* b, const Expr* body,
     }
     b->nstmts = ns;
     if (b->max_stack == 0) b->max_stack = 1;
-    numblock_types(b, rhs_of, lhs_of, ns, seed_inexact);
+    numblock_types(b, rhs_of, lhs_of, ns, seed_inexact, seed_integer);
+    if (!b->quots_settled) { numblock_free(b); nl_owned_free(&own); return false; }
     nl_owned_free(&own);               /* the bytecode no longer needs them */
     if (b->any_int) {
         b->istack = malloc(b->max_stack * sizeof(int64_t));
@@ -1768,6 +1990,7 @@ static bool numblock_build_array(NumBlock* b, const Expr* body) {
         b->defined[lhs_of[i]] = true;
     }
     b->nstmts = ns;
+    for (size_t i = 0; i < ns; i++) (void)prog_settle(&b->progs[i], ~UINT32_C(0), 0, 0);
     if (b->max_stack == 0) b->max_stack = 1;
     nl_owned_free(&own);
     return true;
@@ -1913,6 +2136,14 @@ static bool partloop_build(PartLoop* pl, const Expr* body, const char* counter_n
     }
     if (!numprog_compile(&pl->rhs_prog, rhs, &vc)) {
         for (size_t j = 0; j < nidx; j++) prog_free(&pl->idx_prog[j]);
+        free(pl->buf); return false;
+    }
+    /* variable 0 is the counter, an exact Integer */
+    bool settled = prog_settle(&pl->rhs_prog, 0, 1, 0);
+    for (size_t j = 0; j < nidx; j++) settled = prog_settle(&pl->idx_prog[j], 0, 1, 0) && settled;
+    if (!settled) {
+        for (size_t j = 0; j < nidx; j++) prog_free(&pl->idx_prog[j]);
+        prog_free(&pl->rhs_prog);
         free(pl->buf); return false;
     }
     if (pl->rhs_prog.max_stack > pl->max_stack) pl->max_stack = pl->rhs_prog.max_stack;
@@ -2272,6 +2503,10 @@ Expr* numloop_while(const Expr* test, const Expr* body) {
     if (!numprog_compile(&tr, test->data.function.args[1], &tvc)) {
         prog_free(&tl); numblock_free(&b); return NULL;
     }
+    if (!prog_settle(&tl, b.entry_inexact, b.entry_integer, 0) ||
+        !prog_settle(&tr, b.entry_inexact, b.entry_integer, 0)) {
+        prog_free(&tl); prog_free(&tr); numblock_free(&b); return NULL;
+    }
 
     size_t ms = b.max_stack;
     if (tl.max_stack > ms) ms = tl.max_stack;
@@ -2623,10 +2858,12 @@ static Expr* numloop_fold_impl(const Expr* f, const Expr* x0, const Expr* list,
     double* elems = malloc(mk * sizeof(double));
     if (!elems) { prog_free(&p); return NULL; }
     bool elems_inexact = true;
+    bool elems_int = true, elems_each = true;     /* all Integers; each Real or Integer */
     bool ok = true;
     if (packed) {
         NDType dt = list->data.ndarray.dtype;
         elems_inexact = (dt != NDT_INT64);
+        elems_int = !elems_inexact;
         if (dt == NDT_FLOAT64)
             memcpy(elems, list->data.ndarray.data, mk * sizeof(double));
         else
@@ -2638,7 +2875,7 @@ static Expr* numloop_fold_impl(const Expr* f, const Expr* x0, const Expr* list,
         for (size_t i = 0; i < m; i++) {
             const Expr* el = list->data.function.args[i];
             if (!to_machine_double(el, &elems[i])) { ok = false; break; }
-            if (!value_is_inexact(el)) elems_inexact = false;
+            nl_note_element(el, &elems_inexact, &elems_int, &elems_each);
         }
     } else {
         for (size_t i = 0; i < m && ok; i++) {
@@ -2649,7 +2886,7 @@ static Expr* numloop_fold_impl(const Expr* f, const Expr* x0, const Expr* list,
             for (int64_t j = 0; j < k; j++) {
                 const Expr* el = row->data.function.args[j];
                 if (!to_machine_double(el, &elems[i * (size_t)k + (size_t)j])) { ok = false; break; }
-                if (!value_is_inexact(el)) elems_inexact = false;
+                nl_note_element(el, &elems_inexact, &elems_int, &elems_each);
             }
         }
     }
@@ -2674,7 +2911,12 @@ static Expr* numloop_fold_impl(const Expr* f, const Expr* x0, const Expr* list,
     /* A body every value of which carries the (inexact) accumulator is inexact
      * whatever the elements are: FoldList[#2[[1]] + #2[[2]]/#1 &, 1., pairs]. */
     bool carried = acc_carries && value_is_inexact(x0);
-    if (!(elems_inexact || body_inexact || carried) || !seed_ok) {
+    const uint32_t em = ((UINT32_C(1) << k) - 1) << 1;   /* the element's slots */
+    const bool sx = value_is_inexact(x0);
+    if (!(elems_inexact || body_inexact || carried) || !seed_ok ||
+        !prog_settle(&p, (sx ? 1u : 0u) | (elems_inexact ? em : 0u),
+                     elems_int && !elems_inexact ? em : 0u,
+                     (sx || expr_is_integer_like(x0) ? 1u : 0u) | (elems_each ? em : 0u))) {
         free(elems); prog_free(&p); return NULL;
     }
 
@@ -3073,13 +3315,14 @@ static Expr* numloop_fold_vec_machine(const Expr* f, const Expr* x0, const Expr*
     if (!ok) { for (size_t i = 0; i < ncomp; i++) prog_free(&prog[i]); return NULL; }
     size_t mk = m * (size_t)Ew;
     double* el = malloc(sizeof(double) * mk);
-    bool el_inexact = true;
+    bool el_inexact = true, el_int = true, el_each = true;
     if (!el) ok = false;
     else if (packed) {
         NDType dt = list->data.ndarray.dtype;
         if (ndt_is_complex(dt) || list->data.ndarray.rank != (E ? 2 : 1)) ok = false;
         else {
             el_inexact = (dt != NDT_INT64);
+            el_int = !el_inexact;
             for (size_t i = 0; i < mk; i++) { double im; ndt_get(list->data.ndarray.data, i, dt, &el[i], &im); }
         }
     } else {
@@ -3087,7 +3330,7 @@ static Expr* numloop_fold_vec_machine(const Expr* f, const Expr* x0, const Expr*
             const Expr* r = list->data.function.args[i];
             if (E == 0) {
                 if (!to_machine_double(r, &el[i])) ok = false;
-                else if (!value_is_inexact(r)) el_inexact = false;
+                else nl_note_element(r, &el_inexact, &el_int, &el_each);
                 continue;
             }
             if (!(r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
@@ -3096,12 +3339,19 @@ static Expr* numloop_fold_vec_machine(const Expr* f, const Expr* x0, const Expr*
             for (int64_t j = 0; j < E; j++) {
                 const Expr* x = r->data.function.args[j];
                 if (!to_machine_double(x, &el[i * (size_t)Ew + (size_t)j])) { ok = false; break; }
-                if (!value_is_inexact(x)) el_inexact = false;
+                nl_note_element(x, &el_inexact, &el_int, &el_each);
             }
         }
     }
     for (size_t i = 0; ok && i < nc; i++)
         if (!(el_inexact || binx[i] || carried[i])) ok = false;
+    {
+        /* the accumulator is inexact (checked above) in slots 0..A-1 */
+        const uint32_t am = (UINT32_C(1) << A) - 1, em = ((UINT32_C(1) << Ew) - 1) << A;
+        for (size_t i = 0; ok && i < nc; i++)
+            if (!prog_settle(&prog[i], am | (el_inexact ? em : 0u),
+                             el_int && !el_inexact ? em : 0u, el_each ? em : 0u)) ok = false;
+    }
     size_t ms = 1;
     for (size_t i = 0; i < nc; i++) if (prog[i].max_stack > ms) ms = prog[i].max_stack;
     double* stack = ok ? malloc(sizeof(double) * ms) : NULL;
@@ -3220,6 +3470,7 @@ static Expr* numloop_fixedpoint_impl(const Expr* f, const Expr* x0, bool as_list
      * seed also changes the LENGTH -- the interpreter's SameQ separates 1 from
      * 1., so FixedPointList[# + 0. &, 1] takes one extra step. */
     if (as_list && !value_is_inexact(x0)) { prog_free(&p); return NULL; }
+    if (!nl_settle_iterate(&p, x0)) { prog_free(&p); return NULL; }
 
     double* stack = malloc(p.max_stack * sizeof(double));
     if (!stack) { prog_free(&p); return NULL; }
@@ -3311,6 +3562,10 @@ static Expr* numloop_nestwhile_impl(const Expr* f, const Expr* x0, const Expr* t
     if (!numprog_compile(&tl, tbody->data.function.args[0], &vc)) { prog_free(&pf); return NULL; }
     if (!numprog_compile(&tr, tbody->data.function.args[1], &vc)) {
         prog_free(&pf); prog_free(&tl); return NULL;
+    }
+    if (!nl_settle_iterate(&pf, x0) || !nl_settle_iterate(&tl, x0) ||
+        !nl_settle_iterate(&tr, x0)) {
+        prog_free(&pf); prog_free(&tl); prog_free(&tr); return NULL;
     }
 
     size_t ms = pf.max_stack;

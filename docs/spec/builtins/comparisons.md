@@ -255,10 +255,8 @@ Tests structural identity.
     `False`.
   - Pattern matching (`MemberQ`, `Count`, `Cases`), `Union` and `Gather` stay
     exact, as in the reference.
-  - Known gap: the reference's `DeleteDuplicates` and `Tally` default tests
-    also carry the tolerance (`DeleteDuplicates[{1., 1. + 2^-52}]` is `{1.}`).
-    Mathilda's hash-based dedup is still exact.
-    `DeleteDuplicates[list, SameQ]` applies it.
+  - The default tests of `DeleteDuplicates` and `Tally` carry the tolerance:
+    `DeleteDuplicates[{1., 1. + 2^-52}]` is `{1.}`.
 
 ## UnsameQ
 Tests structural non-identity.

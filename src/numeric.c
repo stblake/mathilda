@@ -9,6 +9,7 @@
  */
 
 #include "numeric.h"
+#include "interval.h"       /* N of an Interval rounds outward */
 #include "infinity_rules.h"
 #include "stack_guard.h"
 
@@ -261,6 +262,10 @@ static void set_zero_accuracy(mpfr_t z, double acc) {
 
 static void cancelled_zero_accuracy(mpfr_t s, const mpfr_t x, const mpfr_t y) {
     if (!mpfr_zero_p(s) || (!mpfr_regular_p(x) && !mpfr_regular_p(y))) return;
+    /* A 53-bit sum is a machine sum whose operands lie outside the double
+     * range; its zero is the machine 0., which has no accuracy to scale
+     * (Exp[1000.] - Exp[1000.] + 1/3 was 0.33 with one bit). */
+    if (mpfr_get_prec(s) == 53) return;
     const mpfr_srcptr big = !mpfr_regular_p(y) ? x
                           : !mpfr_regular_p(x) ? y
                           : (mpfr_cmpabs(x, y) >= 0 ? x : y);
@@ -277,9 +282,9 @@ static void cancelled_zero_accuracy(mpfr_t s, const mpfr_t x, const mpfr_t y) {
  * without this, 0``80 N[10^50, 100] stayed 0``80 (it is 0``30) and
  * 0``80 / 10^35 stayed 0``80 (it is 0``115). Rounded down, so never
  * overstated; `za`/`zb` are the operands as given (a zero's own bits). */
-static void scaled_zero_accuracy(mpfr_t out, const Expr* za, const Expr* zb,
-                                 const mpfr_t x, const mpfr_t y, bool is_div) {
-    if (!mpfr_zero_p(out)) return;
+void numeric_scaled_zero_accuracy(mpfr_ptr out, const Expr* za, const Expr* zb,
+                                  mpfr_srcptr x, mpfr_srcptr y, bool is_div) {
+    if (!mpfr_zero_p(out) || mpfr_get_prec(out) == 53) return;   /* 53: machine */
     const bool x0 = za->type == EXPR_MPFR && mpfr_zero_p(za->data.mpfr);
     const bool y0 = zb->type == EXPR_MPFR && mpfr_zero_p(zb->data.mpfr);
     double acc;
@@ -326,6 +331,16 @@ static long g_numeric_cancel_left = LONG_MAX;
  * doubling (see numericalize_top). */
 static long g_numeric_absorb_bits = 0;
 
+/* The worst amplification of an argument's rounding error by a function call
+ * since the last reset, estimated in bits (note_conditioning): Sin[x] at
+ * x = Exp[100.] multiplies the error of x by |x| ~ 2^144, and Log[x] at
+ * x = 1 + 2^-144 the relative one by 2^144. No sum cancels in the first and
+ * none loses a bit it had in the second, so the records above see neither;
+ * N[Sin[Exp[100]], 20] and N[Log[1 + Exp[-100]], 20] came back with 20 digits,
+ * wrong from the third. `pole`: such a call gave an infinity. */
+static long g_numeric_cond_bits = 0;
+static bool g_numeric_cond_pole = false;
+
 static void note_cancellation(const mpfr_t x, const mpfr_t y, const mpfr_t s) {
     if (!mpfr_regular_p(x) && !mpfr_regular_p(y)) return;
     if (mpfr_regular_p(x) && mpfr_regular_p(y)) {
@@ -354,8 +369,17 @@ void numeric_note_cancellation_bits(long lost, long left) {
     }
 }
 
-static Expr* mpfr_binop(const Expr* a, const Expr* b, long default_bits,
-                        MpfrBinaryOp op) {
+/* Numeric contagion for two operands: the width of a result is that of the
+ * NARROWEST inexact one (a machine Real counts 53), 0 when both are exact.
+ * numeric_combined_bits, the widest, is what the operands are read at. */
+long numeric_contagion_bits(const Expr* a, const Expr* b) {
+    long pa = numeric_min_inexact_bits(a), pb = numeric_min_inexact_bits(b);
+    return pa == 0 ? pb : pb == 0 ? pa : pa < pb ? pa : pb;
+}
+
+/* `rbits` > 0 is the width of the result; 0 keeps the operands' `bits`. */
+static Expr* mpfr_binop_to(const Expr* a, const Expr* b, long default_bits,
+                           MpfrBinaryOp op, long rbits) {
     long bits = numeric_combined_bits(a, b, default_bits);
     /* An MPFR operand already at `bits` is read in place: copying it into a
      * temporary of the same precision is exact, so the result is unchanged,
@@ -382,17 +406,22 @@ static Expr* mpfr_binop(const Expr* a, const Expr* b, long default_bits,
             return NULL;
         }
     }
-    mpfr_init2(out, bits);
+    mpfr_init2(out, rbits > 0 ? rbits : bits);
     op(out, pa, pb, MPFR_RNDN);
     if (op == mpfr_add || op == mpfr_sub) {
         note_cancellation(pa, pb, out);
         cancelled_zero_accuracy(out, pa, pb);
     } else if (op == mpfr_mul || op == mpfr_div) {
-        scaled_zero_accuracy(out, a, b, pa, pb, op == mpfr_div);
+        numeric_scaled_zero_accuracy(out, a, b, pa, pb, op == mpfr_div);
     }
     if (own_a) mpfr_clear(ra);
     if (own_b) mpfr_clear(rb);
     return expr_new_mpfr_move(out);
+}
+
+static Expr* mpfr_binop(const Expr* a, const Expr* b, long default_bits,
+                        MpfrBinaryOp op) {
+    return mpfr_binop_to(a, b, default_bits, op, 0);
 }
 
 Expr* numeric_mpfr_add(const Expr* a, const Expr* b, long default_bits) {
@@ -471,7 +500,10 @@ int numeric_mpfr_pow_fast(mpfr_ptr rop, mpfr_srcptr x, mpfr_srcptr y,
 }
 
 Expr* numeric_mpfr_pow(const Expr* a, const Expr* b, long default_bits) {
-    return mpfr_binop(a, b, default_bits, numeric_mpfr_pow_fast);
+    /* Plus and Times bring their operands to the narrowest width before they
+     * get here; Power does not, and N[Pi, 10]^N[E, 30] kept 30 digits. */
+    return mpfr_binop_to(a, b, default_bits, numeric_mpfr_pow_fast,
+                         numeric_contagion_bits(a, b));
 }
 
 bool numeric_expr_is_mpfr(const Expr* e) {
@@ -721,8 +753,36 @@ Expr* numeric_mpfr_imag_axis(const Expr* arg, const char* partner) {
     return make_complex(expr_new_integer(0), g);
 }
 
+static Expr* mpfr_complex_pow_wide(const Expr* base, const Expr* exp,
+                                   long default_bits);
+
+/* Round an owned MPFR value, or the MPFR parts of a Complex, to `bits`. */
+static Expr* mpfr_value_to_width(Expr* v, long bits) {
+    Expr *re, *im;
+    if (v->type == EXPR_MPFR) {
+        if ((long)mpfr_get_prec(v->data.mpfr) <= bits) return v;
+        Expr* n = expr_new_mpfr_bits((mpfr_prec_t)bits);
+        mpfr_set(n->data.mpfr, v->data.mpfr, MPFR_RNDN);
+        expr_free(v);
+        return n;
+    }
+    if (!is_complex(v, &re, &im)) return v;
+    Expr* nre = mpfr_value_to_width(expr_copy(re), bits);
+    Expr* nim = mpfr_value_to_width(expr_copy(im), bits);
+    expr_free(v);
+    return make_complex(nre, nim);
+}
+
+/* The widest operand sets the working width, the narrowest the result's. */
 Expr* numeric_mpfr_complex_pow(const Expr* base, const Expr* exp,
                                long default_bits) {
+    Expr* r = mpfr_complex_pow_wide(base, exp, default_bits);
+    long w = numeric_contagion_bits(base, exp);
+    return r && w > 0 ? mpfr_value_to_width(r, w) : r;
+}
+
+static Expr* mpfr_complex_pow_wide(const Expr* base, const Expr* exp,
+                                   long default_bits) {
     long bits = numeric_combined_bits(base, exp, default_bits);
     if (bits <= 0) bits = 53;
     {
@@ -1460,6 +1520,9 @@ static void nmemo_pop(void) {
 }
 
 static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec);
+#ifdef USE_MPFR
+static void note_conditioning(const Expr* e, Expr* const* na, const Expr* r);
+#endif
 static Expr* numericalize_pass(const Expr* e, NumericSpec spec);
 static Expr* numericalize_pass_memo(const Expr* e, NumericSpec spec, bool memo);
 
@@ -1827,6 +1890,8 @@ static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec) {
         if (!numeric_head) return expr_copy((Expr*)e);
     }
 
+    if (g_n_held_depth == 0 && is_interval(e)) return interval_numericalize(e, spec);
+
     /* StieltjesGamma[n] has nothing N could numericalize (its order is
      * NHoldFirst), so its value is asked for directly. */
     if (e->data.function.head->type == EXPR_SYMBOL &&
@@ -1864,6 +1929,8 @@ static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec) {
         if (y && y->type == EXPR_MPFR && mpfr_number_p(y->data.mpfr)) {
             Expr* r = numeric_mpfr_apply_unary(y, 0, mpfr_exp);
             if (r && r->type == EXPR_MPFR && mpfr_number_p(r->data.mpfr)) {
+                Expr* na[2] = { NULL, y };
+                if (spec.mode == NUMERIC_MODE_MPFR_CAP) note_conditioning(e, na, r);
                 expr_free(y);
                 return r;
             }
@@ -1882,6 +1949,8 @@ static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec) {
                 (is_complex(r, &rre, &rim) && rre->type == EXPR_MPFR && rim->type == EXPR_MPFR
                  && mpfr_number_p(rre->data.mpfr) && mpfr_number_p(rim->data.mpfr)));
             if (finite) {
+                Expr* na[2] = { NULL, y };
+                if (spec.mode == NUMERIC_MODE_MPFR_CAP) note_conditioning(e, na, r);
                 expr_free(y);
                 return r;
             }
@@ -1976,7 +2045,20 @@ static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec) {
     NbcRec nbc_arg[2] = { { 0, LONG_MAX, 0 }, { 0, LONG_MAX, 0 } };
     if (nbc_head) nbc_before = nbc_rec_take();
 #endif
+    /* An exact operand beside an Interval: its nearest inexact number is not its
+     * value, so it joins as an enclosure (interval_numericalize_operand). */
+    bool beside_interval = false;
+    if (n >= 2 && g_n_held_depth == 0 && e->data.function.head->type == EXPR_SYMBOL) {
+        const char* hn = e->data.function.head->data.symbol.name;
+        if (hn == SYM_Plus || hn == SYM_Times || hn == SYM_Power)
+            for (size_t i = 0; i < n && !beside_interval; i++)
+                beside_interval = is_interval(e->data.function.args[i]);
+    }
     for (size_t i = 0; i < n; ++i) {
+        if (beside_interval) {
+            new_args[i] = interval_numericalize_operand(e->data.function.args[i], spec);
+            if (new_args[i]) continue;
+        }
         if (i < n_label_held || (series_data && i >= 3) || (surd_index && i == 1) ||
             (i == 0 && (nhold & ATTR_NHOLDFIRST)) ||
             (i > 0 && (nhold & ATTR_NHOLDREST))) {
@@ -2031,6 +2113,14 @@ static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec) {
     /* the settled Integrate (see settled_integral): final, not re-integrated */
     if (settled_integral) { eval_mark_fixed_point(rebuilt); return rebuilt; }
 
+#ifdef USE_MPFR
+    if (spec.mode == NUMERIC_MODE_MPFR_CAP) {     /* N[expr, p] only */
+        Expr* v = evaluate(rebuilt);
+        note_conditioning(e, rebuilt->data.function.args, v);
+        expr_free(rebuilt);
+        return v;
+    }
+#endif
     /* eval_and_free consumes `rebuilt` and returns a fresh evaluated Expr. */
     return eval_and_free(rebuilt);
 }
@@ -2597,6 +2687,11 @@ static bool numeric_needs_round(const Expr* e, NumericSpec out) {
  * refcount bump, so the tree may be shared. */
 static Expr* numeric_round_result(Expr* e, NumericSpec out) {
     if (!e || !numeric_needs_round(e, out)) return e;
+    if (is_interval(e)) {                   /* endpoints round outward */
+        Expr* r = interval_numericalize(e, out);
+        expr_free(e);
+        return r;
+    }
 
     if (e->type == EXPR_MPFR) {
         Expr* r;
@@ -3979,6 +4074,130 @@ static Expr* expr_cap_verdict(const Expr* cur, const Expr* ref, const Expr* firs
     return out;
 }
 
+/* ---- Conditioning of function calls (g_numeric_cond_bits) ---- */
+
+static bool nbc_exact(const Expr* e);
+
+/* Exponent of the larger part of a number value, and that it is nonzero. */
+static bool cond_exp(const Expr* v, long* ex) {
+    mpfr_srcptr re, im;
+    if (!v) return false;
+    if (v->type == EXPR_INTEGER || v->type == EXPR_BIGINT) {
+        mpz_t z;
+        expr_to_mpz((Expr*)v, z);
+        bool nz = mpz_sgn(z) != 0;
+        if (nz) *ex = (long)mpz_sizeinbase(z, 2);
+        mpz_clear(z);
+        return nz;
+    }
+    if (!adaptive_num_parts(v, &re, &im)) return false;
+    long t = adaptive_num_exp(re, im);
+    if (t == LONG_MIN) return false;
+    *ex = t;
+    return true;
+}
+
+static bool cond_rational(const Expr* e) {
+    Expr *re, *im;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return true;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    if (e->data.function.head->data.symbol.name == SYM_Rational) return true;
+    return is_complex((Expr*)e, &re, &im) && cond_rational(re) && cond_rational(im);
+}
+
+/* How many leading bits of x agree with a nonzero integer: 2^-60 away from 1
+ * is 60, and an x that IS an integer at its precision counts them all. The
+ * singular points of the elementary and special functions are integers
+ * (ArcSin and EllipticK at 1, Gamma and Zeta at theirs). */
+static long cond_near_integer(const Expr* x) {
+    mpfr_srcptr re, im;
+    if (!adaptive_num_parts(x, &re, &im) || !re || !mpfr_regular_p(re)) return 0;
+    mpfr_t n, d;
+    mpfr_init2(n, mpfr_get_prec(re));
+    mpfr_init2(d, mpfr_get_prec(re));
+    mpfr_rint(n, re, MPFR_RNDN);
+    long k = 0;
+    if (!mpfr_zero_p(n)) {
+        mpfr_sub(d, re, n, MPFR_RNDN);
+        long ed = LONG_MIN;
+        if (mpfr_regular_p(d)) ed = (long)mpfr_get_exp(d);
+        if (im && mpfr_regular_p(im) && (long)mpfr_get_exp(im) > ed) ed = (long)mpfr_get_exp(im);
+        k = ed == LONG_MIN ? (long)mpfr_get_prec(re) : (long)mpfr_get_exp(re) - ed;
+    }
+    mpfr_clears(n, d, (mpfr_ptr)0);
+    return k;
+}
+
+/* Record how far the call `e`, evaluated on the numericalized arguments `na`
+ * to `r`, may have amplified the rounding errors of its arguments. Only an
+ * argument that was rounded counts: an exact Integer or Rational is converted
+ * at a width planned for it, and an inexact one is as good as it will get.
+ * An estimate that is too large costs one more evaluation; the climb in
+ * numericalize_top judges the digits by comparing evaluations. */
+static void note_conditioning(const Expr* e, Expr* const* na, const Expr* r) {
+    const Expr* h = e->data.function.head;
+    const size_t n = e->data.function.arg_count;
+    if (!r || h->type != EXPR_SYMBOL || g_n_held_depth > 0) return;
+    const char* hn = h->data.symbol.name;
+    if (hn == SYM_Plus || hn == SYM_Times || hn == SYM_Abs || hn == SYM_Re
+        || hn == SYM_Im || hn == SYM_Conjugate || hn == SYM_ArcTan
+        || hn == SYM_ArcSinh || hn == SYM_Tanh || hn == SYM_Erf) return;  /* |x f'/f| <= 1 */
+    if (!(get_attributes(hn) & ATTR_NUMERICFUNCTION)) return;
+    Expr* const* ea = e->data.function.args;
+
+    long er = 0, worst = 0;
+    const bool r_num = cond_exp(r, &er);
+    mpfr_srcptr zr, zi;
+    const bool r_zero = !r_num && (adaptive_num_parts(r, &zr, &zi)
+        || (hn == SYM_Log && r->type == EXPR_INTEGER));
+    const bool r_pole = !r_num && !r_zero && (
+        (r->type == EXPR_SYMBOL && (r->data.symbol.name == SYM_ComplexInfinity
+                                    || r->data.symbol.name == SYM_Infinity
+                                    || r->data.symbol.name == SYM_Indeterminate))
+        || is_neg_infinity_form((Expr*)r));
+    if (!r_num && !r_zero && !r_pole) return;
+
+    bool total = false;
+    if (hn == SYM_Power && n == 2) {
+        long ey, eb = 2;
+        if (!cond_exp(na[1], &ey)) return;
+        if (na[0]) (void)cond_exp(na[0], &eb);
+        if (!cond_rational(ea[0]) && ea[0]->type != EXPR_SYMBOL && nbc_exact(ea[0])) worst = ey;
+        if (!cond_rational(ea[1]) && nbc_exact(ea[1])) {
+            /* the exponent's error is multiplied by |y Log[b]| */
+            long a = eb < 0 ? -eb : eb, lb = 0;
+            while (a > 1) { lb++; a >>= 1; }
+            if (ey + lb > worst) worst = ey + lb;
+        }
+    } else {
+        for (size_t i = 0; i < n; i++) {
+            long ex, l;
+            if (cond_rational(ea[i]) || !cond_exp(na[i], &ex)) continue;
+            long k = cond_near_integer(na[i]);
+            if (r_zero || r_pole) l = k > 1 ? k : 1;
+            else if (hn == SYM_Log) l = -er;
+            else {
+                l = ex > ex - er ? ex : ex - er;
+                if (k > l) l = k;
+            }
+            if (l <= 0 || !nbc_exact(ea[i])) continue;
+            if (l > worst) worst = l;
+            if (r_zero || r_pole) total = true;
+        }
+    }
+    if (total) {
+        /* a zero or an infinity of an argument that was rounded keeps nothing:
+         * two of them agreeing prove nothing either */
+        mpfr_srcptr xr, xi;
+        for (size_t i = 0; i < n; i++)
+            if (adaptive_num_parts(na[i], &xr, &xi) && xr && (long)mpfr_get_prec(xr) > worst)
+                worst = (long)mpfr_get_prec(xr);
+        g_numeric_cancel_left = 0;
+        if (r_pole) g_numeric_cond_pole = true;
+    }
+    if (worst > g_numeric_cond_bits) g_numeric_cond_bits = worst;
+}
+
 /* True when `e` contains a Plus: the only way an evaluation can cancel. */
 static bool expr_has_plus(const Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
@@ -4761,9 +4980,14 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
     long saved_cancel = g_numeric_cancel_bits;
     long saved_left = g_numeric_cancel_left;
     long saved_absorb = g_numeric_absorb_bits;
+    const long saved_cond = g_numeric_cond_bits;
+    const bool saved_pole = g_numeric_cond_pole;
+    g_numeric_cond_bits = 0;
+    g_numeric_cond_pole = false;
     g_numeric_cancel_bits = 0;
     g_numeric_absorb_bits = 0;
     Expr* r = numericalize_pass(e, work);
+    const long cond = g_numeric_cond_bits;
     long cancelled = g_numeric_cancel_bits;
     long absorbed = g_numeric_absorb_bits;
     /* Adaptive precision is the promise of the N builtin's N[expr, p] (the
@@ -4778,8 +5002,12 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
     if (amp < 0 || !raised) amp = 0;
     long headroom = (raised ? work.bits : spec.bits) - spec.bits - amp;
     if (headroom < 0) headroom = 0;
-    bool adaptive = spec.mode == NUMERIC_MODE_MPFR_CAP && spec.bits > 0 && r && expr_has_plus(e)
-        && cancelled > headroom;   /* lost past the guard */
+    /* A function call that amplified a rounded argument's error counts too
+     * (g_numeric_cond_bits), against everything above p digits: 10 of the
+     * guard bits a width carries (numeric.h) and all the plan added. */
+    const bool ill = cond > 10 + (raised ? work.bits - spec.bits : 0);
+    bool adaptive = spec.mode == NUMERIC_MODE_MPFR_CAP && spec.bits > 0 && r
+        && ((expr_has_plus(e) && cancelled > headroom) || ill);   /* lost past the guard */
     Expr* r_raw = adaptive ? expr_copy(r) : NULL;   /* the result at W, unrounded */
     if (raised) r = numeric_round_result(r, spec);
 
@@ -4807,7 +5035,8 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
         }
         /* The two most recent results, newest first, with their precisions
          * and pass cancellations; `first` is the shrink reference at the cap. */
-        Expr* prev = r_raw;  long Wp = raised ? work.bits : p;  long Lp = cancelled;
+        Expr* prev = r_raw;  long Wp = raised ? work.bits : p;
+        long Lp = ill && cond > cancelled ? cond : cancelled;
         long Ap = absorbed;
         Expr* prev2 = NULL;  long Wp2 = 0;
         Expr* first = expr_copy(r_raw);
@@ -4857,6 +5086,8 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
                         g_numeric_cancel_bits = 0;
                         g_numeric_cancel_left = LONG_MAX;
                         g_numeric_absorb_bits = 0;
+                        g_numeric_cond_bits = 0;
+                        g_numeric_cond_pole = false;
                         g_numeric_reevaluations++;
                         low = numericalize_pass(e, wl);
                         if (g_numeric_cancel_bits > cancelled) cancelled = g_numeric_cancel_bits;
@@ -4875,6 +5106,7 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
                                                        &vanished, &unsettled);
                             expr_free(prev);
                             prev = z;
+                            if (g_numeric_cond_pole) unsettled = true;
                         }
                     }
                     expr_free(low);
@@ -4892,6 +5124,8 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
             g_numeric_cancel_bits = 0;
             g_numeric_cancel_left = LONG_MAX;
             g_numeric_absorb_bits = 0;
+            g_numeric_cond_bits = 0;
+            g_numeric_cond_pole = false;
             g_numeric_reevaluations++;
             Expr* cur = numericalize_pass(e, w);
             long Lc = g_numeric_cancel_bits;
@@ -4899,6 +5133,7 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
             long Ac = g_numeric_absorb_bits;
             if (Lc > cancelled) cancelled = Lc;
             if (Ac > absorbed) absorbed = Ac;
+            if (ill && g_numeric_cond_bits > Lc) Lc = g_numeric_cond_bits;
             if (!cur) break;
             /* A higher precision that comes back WORSE (a kernel that fails
              * there: N[BarnesG[37/10], 80] was Overflow[]) ends the climb on
@@ -4930,7 +5165,8 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
                  * difference that cancelled to zero at every precision tried
                  * (f[g[x]]/g[f[x]] at x deep in the cancellation): it is not
                  * an answer either. */
-                if (expr_has_nonfinite_real(cur) || expr_has_overflow_or_indeterminate(cur))
+                if (expr_has_nonfinite_real(cur) || expr_has_overflow_or_indeterminate(cur)
+                    || g_numeric_cond_pole)
                     unsettled = true;
                 expr_free(cur);
                 expr_free(prev);
@@ -4959,6 +5195,8 @@ static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
         }
     }
     g_n_target_bits = saved_target;
+    g_numeric_cond_bits = saved_cond;
+    g_numeric_cond_pole = saved_pole;
     /* an enclosing numericalization sees the worst cancellation of any pass */
     g_numeric_cancel_bits = saved_cancel > cancelled ? saved_cancel : cancelled;
     if (saved_left < g_numeric_cancel_left) g_numeric_cancel_left = saved_left;

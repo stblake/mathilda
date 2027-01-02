@@ -12,12 +12,13 @@
  * Exact endpoints (Integer/BigInt/Rational, symbolic values such as Sin[2],
  * and +/-Infinity) are kept exact/symbolic; inexact endpoints (Real/MPFR) are
  * rounded OUTWARD (lower bound down, upper bound up) so a computed interval is
- * always a rigorous enclosure. Outward rounding is done by evaluating the
- * endpoint operation with the ordinary (correctly-rounded) kernels and then
- * nudging the inexact result one ULP outward — see iv_widen() in interval.c.
+ * always a rigorous enclosure: by MPFR's directed rounding where MPFR has the
+ * operation, and from an evaluation at more than twice the width otherwise --
+ * see iv_directed() and iv_outward() in interval.c.
  */
 
 #include "expr.h"
+#include "numeric.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -85,6 +86,16 @@ Expr* interval_polygamma(int64_t n, const Expr* iv);
  * un-provable sign). Called from the evaluator for any NumericFunction whose
  * builtin left an Interval argument unevaluated. */
 Expr* interval_thread_call(Expr* res);
+
+/* N[Interval[...]]: every endpoint numericalized to `spec` and rounded outward,
+ * so the result encloses the exact interval. */
+Expr* interval_numericalize(const Expr* iv, NumericSpec spec);
+
+/* An exact operand beside an Interval under N. An Integer or a Rational stays
+ * exact (the interval kernels take it so); any other real constant becomes the
+ * smallest Interval around it, since its nearest machine number is not its
+ * value. NULL when it has no real value. */
+Expr* interval_numericalize_operand(const Expr* c, NumericSpec spec);
 
 /* Promote a scalar number to the point interval Interval[{x, x}] (copies x). */
 Expr* interval_from_scalar(const Expr* x);

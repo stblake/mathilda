@@ -266,7 +266,7 @@ Out[3]= 5.55112*^-17
 
 ```mathematica
 In[4]:= Interval[0.1] + Interval[0.2] - Interval[0.3]
-Out[4]= Interval[{-1.11022*^-16, 1.66533*^-16}]
+Out[4]= Interval[{0.0, 5.55112*^-17}]
 
 In[5]:= IntervalMemberQ[Interval[0.1] + Interval[0.2] - Interval[0.3], 0]
 Out[5]= True
@@ -282,20 +282,20 @@ Out[6]= True
 ```
 
 **Sensitive dependence on initial conditions.** The logistic map `x → 4x(1-x)` at
-`r = 4` is chaotic. Starting from the point `0.5`, iterate it as an interval and watch
-the enclosure widen — each step roughly quadruples the width (the Lyapunov exponent is
-`ln 4`), making the loss of information to rounding visible and quantified:
+`r = 4` is chaotic. Starting from the point `0.3`, iterate it as an interval and watch the
+width of the enclosure: each step multiplies it by about four, the bound `|f'| <= 4` of the map, which makes the
+loss of information to rounding visible and quantified:
 
 ```mathematica
-In[7]:= NestList[4 # (1 - #) &, Interval[0.5], 5]
-Out[7]= {Interval[{0.5, 0.5}], Interval[{1.0, 1.0}], Interval[{-3.55271*^-15, 2.66454*^-15}], Interval[{-1.42109*^-14, 1.06581*^-14}], Interval[{-5.68434*^-14, 4.26326*^-14}], Interval[{-2.27374*^-13, 1.7053*^-13}]}
+In[7]:= (Max[#] - Min[#] &) /@ NestList[4 # (1 - #) &, Interval[0.3], 5]
+Out[7]= {0.0, 2.22045*^-16, 9.99201*^-16, 4.10783*^-15, 1.64348*^-14, 6.57668*^-14}
 ```
 
 Crucially, every one of those widening intervals still **contains** the true orbit
 value — the enclosure is loosening, but it never lies:
 
 ```mathematica
-In[8]:= IntervalMemberQ[Nest[4 # (1 - #) &, Interval[0.5], 5], 0]
+In[8]:= IntervalMemberQ[Nest[4 # (1 - #) &, Interval[0.3], 5], Nest[4 # (1 - #) &, SetPrecision[0.3, Infinity], 5]]
 Out[8]= True
 ```
 
@@ -303,8 +303,8 @@ Out[8]= True
 
 Under the hood, an `Interval` is a canonical union of endpoint pairs. Exact endpoints
 are computed by the ordinary evaluator, so they stay exact and symbolic; an inexact
-(machine or arbitrary-precision) endpoint is nudged one ULP **outward** — lower bounds
-down, upper bounds up — so the enclosure is always rigorous. Every result you have
+(machine or arbitrary-precision) endpoint is rounded **outward** from the true value — lower bounds
+down, upper bounds up — so the enclosure is rigorous. Every result you have
 seen encloses the truth, and that is checked continuously by a randomised
 containment stress test (`make check-interval`).
 

@@ -214,6 +214,15 @@ bool numeric_constant_machine_value(const char* name, double* out);
  * Rational) contribute no precision and accept the ambient precision. */
 long numeric_combined_bits(const Expr* a, const Expr* b, long default_bits);
 
+/* The width of a RESULT of two operands under numeric contagion: the
+ * narrowest inexact one's (a machine Real is 53 bits), 0 when both are exact. */
+long numeric_contagion_bits(const Expr* a, const Expr* b);
+
+/* When `out` is a zero product or quotient of an approximate zero (za or zb,
+ * with values x and y), give it the accuracy the other operand's size leaves. */
+void numeric_scaled_zero_accuracy(mpfr_ptr out, const Expr* za, const Expr* zb,
+                                  mpfr_srcptr x, mpfr_srcptr y, bool is_div);
+
 /* Governing precision (bits) for a numeric result built from `e`, following
  * Mathematica's precision contagion: the MINIMUM precision among the inexact
  * (Real/MPFR) leaves of `e`, descending into Complex[...]. A machine `Real`

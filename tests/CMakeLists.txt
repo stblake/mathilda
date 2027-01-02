@@ -2954,6 +2954,11 @@ add_executable(numeric_tower_review_tests test_numeric_tower_review.c $<TARGET_O
 target_include_directories(numeric_tower_review_tests PRIVATE ../src)
 add_test(NAME numeric_tower_review_tests COMMAND numeric_tower_review_tests)
 
+# The arithmetic model of the tutorial (site/docs/tutorials/21-arithmetic-model.md)
+add_executable(arithmetic_model_tests test_arithmetic_model.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(arithmetic_model_tests PRIVATE ../src)
+add_test(NAME arithmetic_model_tests COMMAND arithmetic_model_tests)
+
 # Kahan's PARANOIA, ported (numeric-tower review phase 9): every number mode
 # (machine, MPFR 30/50/100 digits, mixed contagion); fails on a FAILURE or
 # SERIOUS DEFECT not on the ratcheted known list in paranoia/paranoia.m.

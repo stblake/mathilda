@@ -62,9 +62,11 @@ touching ranges, so `Interval[{1,3},{2,5}]` collapses to `Interval[{1,5}]`. It i
 
 Arithmetic and elementary functions thread through intervals to produce **rigorous
 enclosures**. The endpoint arithmetic goes through the ordinary evaluator (`Plus`, `Times`,
-`Power`, `Sin`, …), so exact endpoints stay exact or symbolic; only an inexact (Real/MPFR)
-result is nudged one ULP **outward** by `iv_widen` (`nextafter`, or `mpfr_nextbelow`/
-`_nextabove`), which keeps the enclosure sound without any MPFI dependency. The hooks live
+`Power`, `Sin`, …) when the endpoints are exact, so they stay exact or symbolic. An inexact
+(Real/MPFR) endpoint is rounded **outward** from the true value: `iv_directed` uses MPFR's
+directed rounding for `Plus`, `Times`, `Power` and the functions MPFR provides, and
+`iv_outward` evaluates any other function at more than twice the precision, adds a margin, and
+rounds outward. No MPFI dependency is needed. The hooks live
 at the real dispatch sites: `plus.c`/`times.c`/`power.c` for arithmetic, and
 `interval_apply_function` / the general derivative-sign certifier (`interval_thread_call`,
 wired into `eval.c` after a builtin returns `NULL`) for monotone and certified-monotone
@@ -105,8 +107,8 @@ carries `Protected` only, not `Listable` or `NumericFunction`.
 
 Arithmetic and elementary functions thread through to produce **rigorous enclosures**:
 endpoints are computed by the ordinary evaluator, so exact endpoints stay exact (that is why
-`Sqrt[Interval[{1,4}]]` is `Interval[{1,2}]` exactly), and only inexact endpoints are nudged
-one ULP outward so containment is never violated. Non-monotone functions pin an interior
+`Sqrt[Interval[{1,4}]]` is `Interval[{1,2}]` exactly), and inexact endpoints are rounded
+outward from the true value, so the enclosure holds even where the machine function is off by more than one ulp. Non-monotone functions pin an interior
 extremum — `Sin` over `{0, Pi}` reaches its crest at `Pi/2`, giving an upper endpoint of
 exactly `1`. Use `IntervalUnion`, `IntervalIntersection` and `IntervalMemberQ` for set
 operations.

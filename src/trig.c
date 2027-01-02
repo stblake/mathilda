@@ -1840,13 +1840,14 @@ Expr* builtin_arctan(Expr* res) {
          * MPFR precision). Uses mpfr_atan2. */
         if (numeric_expr_is_mpfr(x) || numeric_expr_is_mpfr(y)) {
             long bits = numeric_combined_bits(x, y, 0);
+            const long obits = numeric_contagion_bits(x, y);   /* narrowest */
             mpfr_t rx, ix, ry, iy, out;
             mpfr_init2(rx, bits); mpfr_init2(ix, bits);
             mpfr_init2(ry, bits); mpfr_init2(iy, bits);
             bool ok_x = get_approx_mpfr(x, rx, ix, NULL);
             bool ok_y = get_approx_mpfr(y, ry, iy, NULL);
             if (ok_x && ok_y && mpfr_zero_p(ix) && mpfr_zero_p(iy)) {
-                mpfr_init2(out, bits);
+                mpfr_init2(out, obits > 0 ? obits : bits);
                 mpfr_atan2(out, ry, rx, MPFR_RNDN);
                 mpfr_clear(rx); mpfr_clear(ix);
                 mpfr_clear(ry); mpfr_clear(iy);

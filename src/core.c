@@ -5363,37 +5363,37 @@ static Expr* mod_fast(Expr* res) {
         if (!m_is_num || !n_is_num) return NULL;
 
 #ifdef USE_MPFR
-        /* MPFR-precision Mod: m - n * floor(m / n), computed at the
-         * maximum of the input precisions. */
+        /* Arbitrary-precision Mod. mpfr_fmod is correctly rounded however large
+         * m/n is (m - n floor(m/n) at the operands' width loses log2|m/n|
+         * bits), and its remainder has the sign of m; Mod's has that of n. An
+         * integer operand is read exactly, a Rational 64 bits wider than the
+         * widest operand. The result has the narrowest inexact width. */
         if (m_is_mpfr || n_is_mpfr) {
-            mpfr_prec_t prec = 53;
-            if (m_is_mpfr) prec = mpfr_get_prec(m_expr->data.mpfr);
-            if (n_is_mpfr) {
-                mpfr_prec_t np = mpfr_get_prec(n_expr->data.mpfr);
-                if (np > prec) prec = np;
-            }
-            mpfr_t m, n, q, r;
-            mpfr_init2(m, prec);
-            mpfr_init2(n, prec);
-            mpfr_init2(q, prec);
-            mpfr_init2(r, prec);
-            /* Load both operands, Rational included; a Complex operand makes
-             * mod_set_mpfr fail and we leave the expression symbolic. */
-            if (!mod_set_mpfr(m, m_expr) || !mod_set_mpfr(n, n_expr)) {
-                mpfr_clears(m, n, q, r, (mpfr_ptr)0);
+            long wide = numeric_combined_bits(m_expr, n_expr, 0) + 64;
+            const Expr* ops[2] = { m_expr, n_expr };
+            for (int i = 0; i < 2; i++)
+                if (ops[i]->type == EXPR_BIGINT) {
+                    long zb = (long)mpz_sizeinbase(ops[i]->data.bigint, 2);
+                    if (zb > wide) wide = zb;
+                }
+            mpfr_prec_t prec = (mpfr_prec_t)numeric_contagion_bits(m_expr, n_expr);
+            mpfr_t m, n, r;
+            mpfr_init2(m, (mpfr_prec_t)wide);
+            mpfr_init2(n, (mpfr_prec_t)wide);
+            /* A Complex operand makes mod_set_mpfr fail: stay symbolic. */
+            if (!mod_set_mpfr(m, m_expr) || !mod_set_mpfr(n, n_expr) ||
+                mpfr_zero_p(n) || !mpfr_number_p(m) || !mpfr_number_p(n)) {
+                mpfr_clears(m, n, (mpfr_ptr)0);
                 return NULL;
             }
-            if (mpfr_zero_p(n)) {
-                mpfr_clears(m, n, q, r, (mpfr_ptr)0);
-                return NULL;
-            }
-            mpfr_div(q, m, n, MPFR_RNDN);
-            mpfr_floor(q, q);
-            mpfr_mul(r, q, n, MPFR_RNDN);
-            mpfr_sub(r, m, r, MPFR_RNDN);
+            mpfr_init2(r, (mpfr_prec_t)wide);
+            mpfr_fmod(r, m, n, MPFR_RNDN);
             Expr* out = expr_new_mpfr_bits(prec);
-            mpfr_set(out->data.mpfr, r, MPFR_RNDN);
-            mpfr_clears(m, n, q, r, (mpfr_ptr)0);
+            if (mpfr_zero_p(r)) mpfr_set_zero(out->data.mpfr, +1);
+            else if ((mpfr_sgn(r) < 0) != (mpfr_sgn(n) < 0))
+                mpfr_add(out->data.mpfr, r, n, MPFR_RNDN);
+            else mpfr_set(out->data.mpfr, r, MPFR_RNDN);
+            mpfr_clears(m, n, r, (mpfr_ptr)0);
             return out;
         }
 #endif

@@ -4,11 +4,21 @@
  * SYM_Interval, canonical form = pairs ordered lo<=hi, sorted by lo, and
  * pairwise non-overlapping and non-touching (closed-interval union).
  *
- * Exactness: endpoint operations are performed by the ordinary evaluator, so
- * exact operands yield exact/symbolic endpoints (Integer+Integer -> Integer,
- * Sin[2] stays Sin[2]); an inexact (Real/MPFR) result is then nudged one ULP
- * outward (iv_widen) so the enclosure stays rigorous. -Infinity is the standard
- * Times[-1, Infinity] form.
+ * Exactness: an operation on exact endpoints is performed by the ordinary
+ * evaluator, so it yields an exact/symbolic endpoint (Integer+Integer ->
+ * Integer, Sin[2] stays Sin[2]). One with an inexact endpoint is rounded
+ * OUTWARD from the true value, in one of two ways:
+ *   - Plus, Times, Power and the functions MPFR provides are evaluated by MPFR
+ *     with directed rounding, which is correct rounding: the endpoint is the
+ *     tightest number of the operands' precision that encloses the value, and
+ *     an exactly representable value is itself (iv_directed);
+ *   - any other function is evaluated at more than twice the precision, its
+ *     value moved outward by a margin far above the error expected there, and
+ *     then rounded outward (iv_outward).
+ * The endpoint used to be the ordinary machine value moved by one ulp, which
+ * encloses the true value only if the kernel's error is below one ulp: libm's
+ * Tan is 1.2 ulps off at some arguments, LogGamma and ExpIntegralEi more.
+ * -Infinity is the standard Times[-1, Infinity] form.
  */
 
 #include "interval.h"
@@ -21,6 +31,7 @@
 #include "numeric.h"
 #include "sym_names.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,15 +61,6 @@ static Expr* iv_neg_inf(void) {
 static bool iv_is_pos_inf(Expr* e) { return is_infinity_sym(e); }
 static bool iv_is_neg_inf(Expr* e) { return is_neg_infinity_form(e); }
 static bool iv_is_inf(Expr* e) { return iv_is_pos_inf(e) || iv_is_neg_inf(e); }
-
-static bool iv_is_inexact(const Expr* e) {
-    if (!e) return false;
-    if (e->type == EXPR_REAL) return true;
-#ifdef USE_MPFR
-    if (e->type == EXPR_MPFR) return true;
-#endif
-    return false;
-}
 
 static bool iv_is_exact_zero(Expr* e) {
     if (!e) return false;
@@ -142,9 +144,13 @@ int interval_endpoint_cmp(Expr* a, Expr* b, bool* decidable) {
 #ifdef USE_MPFR
     {
         /* Exact comparison at high precision — 200 bits dwarfs a double's 53,
-         * so endpoints separated by a ULP compare with their true sign. */
+         * so endpoints separated by a ULP compare with their true sign; an
+         * endpoint of more bits is read at its own width. */
+        mpfr_prec_t w = 200;
+        if (a->type == EXPR_MPFR && mpfr_get_prec(a->data.mpfr) > w) w = mpfr_get_prec(a->data.mpfr);
+        if (b->type == EXPR_MPFR && mpfr_get_prec(b->data.mpfr) > w) w = mpfr_get_prec(b->data.mpfr);
         mpfr_t ma, mb;
-        mpfr_inits2((mpfr_prec_t)200, ma, mb, (mpfr_ptr)0);
+        mpfr_inits2(w, ma, mb, (mpfr_ptr)0);
         bool oka = iv_endpoint_to_mpfr(a, ma);
         bool okb = oka && iv_endpoint_to_mpfr(b, mb);
         int c = (oka && okb) ? mpfr_cmp(ma, mb) : 0;
@@ -183,46 +189,319 @@ static int iv_sign(Expr* e) {
     return -2;
 }
 
-/* Nudge an inexact endpoint one ULP outward; exact values pass through. */
+/* Move an inexact endpoint outward by a relative 2^-48, and never by less than
+ * the smallest normal number: for a machine value of a kernel whose error is
+ * not known. Exact values pass through. */
 static Expr* iv_widen(Expr* v, IvRound dir) {
-    if (!v) return v;
-    if (v->type == EXPR_REAL) {
-        double d = v->data.real;
-        if (isfinite(d)) {
-            double w = nextafter(d, dir == RND_DOWN ? -INFINITY : INFINITY);
-            expr_free(v);
-            return expr_new_real(w);
-        }
-        return v;
-    }
+    if (!v || v->type != EXPR_REAL || !isfinite(v->data.real)) return v;
+    double d = v->data.real, m = fabs(d) * 0x1p-48;
+    if (m < DBL_MIN) m = DBL_MIN;
+    d = dir == RND_DOWN ? d - m : d + m;
+    if (!isfinite(d)) d = dir == RND_DOWN ? -DBL_MAX : DBL_MAX;
+    if (fabs(d) < DBL_MIN && d != 0.0)            /* no subnormal endpoints */
+        d = (d < 0) == (dir == RND_DOWN) ? copysign(DBL_MIN, d) : 0.0;
+    expr_free(v);
+    return expr_new_real(d);
+}
+
 #ifdef USE_MPFR
-    if (v->type == EXPR_MPFR) {
-        if (mpfr_number_p(v->data.mpfr)) {
-            if (dir == RND_DOWN) mpfr_nextbelow(v->data.mpfr);
-            else mpfr_nextabove(v->data.mpfr);
+/* The narrowest inexact leaf of a call, in bits (a Real is 53); 0 if none. */
+static long iv_min_bits(const Expr* e) {
+    if (e->type == EXPR_REAL) return 53;
+    if (e->type == EXPR_MPFR) return (long)mpfr_get_prec(e->data.mpfr);
+    if (e->type != EXPR_FUNCTION) return 0;
+    long m = 0;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        long b = iv_min_bits(e->data.function.args[i]);
+        if (b > 0 && (m == 0 || b < m)) m = b;
+    }
+    return m;
+}
+
+/* An endpoint holding `v`: +-Infinity, a machine number when it has 53 bits and
+ * lies in the double range, else an MPFR number. `v` already carries the
+ * outward rounding. */
+static Expr* iv_from_mpfr(mpfr_srcptr v) {
+    if (mpfr_inf_p(v)) return mpfr_sgn(v) > 0 ? iv_pos_inf() : iv_neg_inf();
+    if (mpfr_get_prec(v) == 53) {
+        double d = mpfr_get_d(v, MPFR_RNDN);
+        if (mpfr_zero_p(v)) return expr_new_real(0.0);
+        if (isfinite(d) && fabs(d) >= DBL_MIN) return expr_new_real(d);
+    }
+    Expr* r = expr_new_mpfr_bits(mpfr_get_prec(v));
+    mpfr_set(r->data.mpfr, v, MPFR_RNDN);
+    if (mpfr_zero_p(v)) mpfr_set_zero(r->data.mpfr, +1);
+    return r;
+}
+
+/* The exact value of a real number in `q`; false for an inexact one. */
+static bool iv_get_mpq(const Expr* e, mpq_t q) {
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) {
+        mpz_t z;
+        expr_to_mpz((Expr*)e, z);
+        mpq_set_z(q, z);
+        mpz_clear(z);
+        return true;
+    }
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL ||
+        e->data.function.head->data.symbol.name != SYM_Rational ||
+        e->data.function.arg_count != 2) return false;
+    mpz_t n, d;
+    expr_to_mpz(e->data.function.args[0], n);
+    expr_to_mpz(e->data.function.args[1], d);
+    bool ok = mpz_sgn(d) != 0;
+    if (ok) { mpq_set_num(q, n); mpq_set_den(q, d); mpq_canonicalize(q); }
+    mpz_clear(n); mpz_clear(d);
+    return ok;
+}
+
+/* The functions of one real variable MPFR rounds correctly in any direction.
+ * lngamma is the logarithm of |Gamma|, LogGamma only for x > 0. */
+typedef int (*IvMpfrFn)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t);
+static const struct { const char* name; IvMpfrFn f; bool positive; } kIvFns[] = {
+    { "Sin", mpfr_sin, false },     { "Cos", mpfr_cos, false },
+    { "Tan", mpfr_tan, false },     { "Cot", mpfr_cot, false },
+    { "Exp", mpfr_exp, false },     { "Log", mpfr_log, false },
+    { "Sqrt", mpfr_sqrt, false },   { "Sinh", mpfr_sinh, false },
+    { "Cosh", mpfr_cosh, false },   { "Tanh", mpfr_tanh, false },
+    { "ArcSin", mpfr_asin, false }, { "ArcCos", mpfr_acos, false },
+    { "ArcTan", mpfr_atan, false }, { "ArcSinh", mpfr_asinh, false },
+    { "ArcCosh", mpfr_acosh, false }, { "ArcTanh", mpfr_atanh, false },
+    { "Erf", mpfr_erf, false },     { "Erfc", mpfr_erfc, false },
+    { "Gamma", mpfr_gamma, false }, { "LogGamma", mpfr_lngamma, true },
+    { "Zeta", mpfr_zeta, false },   { "ExpIntegralEi", mpfr_eint, true },
+};
+
+/* head[a] or head[a, b] of real numbers, at least one inexact, correctly
+ * rounded in direction `dir` to the narrowest inexact operand's width. NULL
+ * when MPFR has no such operation, the value is not real, or a pole. */
+static Expr* iv_directed(const Expr* call, IvRound dir) {
+    if (call->type != EXPR_FUNCTION || call->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* h = call->data.function.head->data.symbol.name;
+    const size_t n = call->data.function.arg_count;
+    if (n < 1 || n > 2) return NULL;
+    const mpfr_rnd_t rnd = dir == RND_DOWN ? MPFR_RNDD : MPFR_RNDU;
+    const long p = iv_min_bits(call);
+    if (p == 0) return NULL;
+
+    /* operands: an MPFR view of an inexact one, an mpq of an exact one */
+    mpfr_t own[2], out;
+    mpfr_srcptr x[2] = { NULL, NULL };
+    mpq_t q[2];
+    bool have_own[2] = { false, false }, ok = true;
+    mpq_inits(q[0], q[1], NULL);
+    for (size_t i = 0; i < n && ok; i++) {
+        const Expr* a = call->data.function.args[i];
+        if (a->type == EXPR_REAL) {
+            mpfr_init2(own[i], 53);
+            have_own[i] = true;
+            mpfr_set_d(own[i], a->data.real, MPFR_RNDN);
+            x[i] = own[i];
+        } else if (a->type == EXPR_MPFR) x[i] = a->data.mpfr;
+        else ok = iv_get_mpq(a, q[i]);
+        if (x[i] && !mpfr_number_p(x[i])) ok = false;
+    }
+    mpfr_init2(out, (mpfr_prec_t)p);
+    /* the caller's underflow flag is the evaluator's (D5): keep it */
+    const bool unfl = mpfr_underflow_p() != 0;
+    mpfr_clear_divby0();
+    bool done = false;
+    if (ok && n == 1 && x[0]) {
+        for (size_t k = 0; k < sizeof(kIvFns) / sizeof(kIvFns[0]) && !done; k++) {
+            if (strcmp(h, kIvFns[k].name) != 0) continue;
+            if (kIvFns[k].positive && mpfr_sgn(x[0]) <= 0) break;
+            kIvFns[k].f(out, x[0], rnd);
+            done = true;
         }
+    } else if (ok && n == 2 && (h == SYM_Plus || h == SYM_Times)) {
+        const bool add = h == SYM_Plus;
+        if (x[0] && x[1]) (add ? mpfr_add : mpfr_mul)(out, x[0], x[1], rnd);
+        else {
+            const int i = x[0] ? 0 : 1;
+            (add ? mpfr_add_q : mpfr_mul_q)(out, x[i], q[1 - i], rnd);
+        }
+        done = true;
+    } else if (ok && n == 2 && h == SYM_Power) {
+        if (x[0] && x[1]) { mpfr_pow(out, x[0], x[1], rnd); done = true; }
+        else if (x[0] && mpz_cmp_ui(mpq_denref(q[1]), 1) == 0) {
+            mpfr_pow_z(out, x[0], mpq_numref(q[1]), rnd);
+            done = true;
+        } else if (x[1] && mpz_cmp_ui(mpq_denref(q[0]), 1) == 0) {
+            /* an exact integer base, read at its own length */
+            mpfr_t b;
+            size_t w = mpz_sizeinbase(mpq_numref(q[0]), 2);
+            mpfr_init2(b, (mpfr_prec_t)(w < 2 ? 2 : w));
+            mpfr_set_z(b, mpq_numref(q[0]), MPFR_RNDN);
+            mpfr_pow(out, b, x[1], rnd);
+            mpfr_clear(b);
+            done = true;
+        }
+    }
+    /* Log at 0 and ArcTanh at +-1 end their domain at a pole: the infinity is
+     * the endpoint. Elsewhere a pole has two sides, and the caller decides. */
+    const bool edge = n == 1 && (h == SYM_Log || h == SYM_ArcTanh);
+    Expr* r = done && !mpfr_nan_p(out) && (edge || !mpfr_divby0_p()) ? iv_from_mpfr(out) : NULL;
+    if (unfl) mpfr_set_underflow(); else mpfr_clear_underflow();
+    mpfr_clear(out);
+    for (size_t i = 0; i < 2; i++) if (have_own[i]) mpfr_clear(own[i]);
+    mpq_clears(q[0], q[1], NULL);
+    return r;
+}
+
+/* A copy of `e` with every inexact leaf rewritten, exactly, at `bits`. */
+static Expr* iv_raise(const Expr* e, long bits) {
+    if (e->type == EXPR_REAL || e->type == EXPR_MPFR) {
+        Expr* r = expr_new_mpfr_bits((mpfr_prec_t)bits);
+        if (e->type == EXPR_REAL) mpfr_set_d(r->data.mpfr, e->data.real, MPFR_RNDN);
+        else mpfr_set(r->data.mpfr, e->data.mpfr, MPFR_RNDN);
+        return r;
+    }
+    if (e->type != EXPR_FUNCTION || iv_min_bits(e) == 0) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) args[i] = iv_raise(e->data.function.args[i], bits);
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), args, n);
+    free(args);
+    return r;
+}
+#endif
+
+#ifdef USE_MPFR
+/* `v`, good to about its width, moved outward by a relative 2^-(p + 32) (less
+ * for a narrow v) and rounded outward to p bits. */
+static Expr* iv_margin_out(mpfr_srcptr v, long p, IvRound dir) {
+    long good = (long)mpfr_get_prec(v) - 8;
+    if (good > p + 32) good = p + 32;
+    mpfr_t m, out;
+    mpfr_init2(m, 64);
+    mpfr_init2(out, (mpfr_prec_t)p);
+    mpfr_abs(m, v, MPFR_RNDU);
+    mpfr_mul_2si(m, m, -good, MPFR_RNDU);
+    if (dir == RND_DOWN) mpfr_sub(out, v, m, MPFR_RNDD);
+    else mpfr_add(out, v, m, MPFR_RNDU);
+    Expr* r = iv_from_mpfr(out);
+    mpfr_clears(m, out, (mpfr_ptr)0);
+    return r;
+}
+#endif
+
+/* One endpoint numericalized to `spec`, rounded outward; NULL when it is not a
+ * real number. */
+static Expr* iv_numericalize_endpoint(const Expr* x, NumericSpec spec, IvRound dir) {
+    if (x->type == EXPR_REAL || iv_is_pos_inf((Expr*)x) || iv_is_neg_inf((Expr*)x))
+        return expr_copy((Expr*)x);
+#ifdef USE_MPFR
+    const long p = numeric_spec_is_mpfr(spec) && spec.bits > 0 ? spec.bits : 53;
+    const mpfr_rnd_t rnd = dir == RND_DOWN ? MPFR_RNDD : MPFR_RNDU;
+    mpfr_t out;
+    if (x->type == EXPR_MPFR) {
+        if ((long)mpfr_get_prec(x->data.mpfr) <= p || !mpfr_number_p(x->data.mpfr))
+            return expr_copy((Expr*)x);
+        mpfr_init2(out, (mpfr_prec_t)p);
+        mpfr_set(out, x->data.mpfr, rnd);
+        Expr* r = iv_from_mpfr(out);
+        mpfr_clear(out);
+        return r;
+    }
+    mpq_t q;
+    mpq_init(q);
+    if (iv_get_mpq(x, q)) {
+        mpfr_init2(out, (mpfr_prec_t)p);
+        mpfr_set_q(out, q, rnd);
+        mpq_clear(q);
+        Expr* r = iv_from_mpfr(out);
+        mpfr_clear(out);
+        return r;
+    }
+    mpq_clear(q);
+    NumericSpec wide = { NUMERIC_MODE_MPFR, 2 * p + 128 };
+    Expr* v = numericalize(x, wide);
+    Expr* r = v && v->type == EXPR_MPFR && mpfr_number_p(v->data.mpfr)
+            ? iv_margin_out(v->data.mpfr, p, dir) : NULL;
+    expr_free(v);
+    return r;
+#else
+    Expr* v = numericalize(x, spec);
+    if (v && v->type == EXPR_REAL)
+        return x->type == EXPR_INTEGER && (double)x->data.integer == v->data.real &&
+               x->data.integer >= -(INT64_C(1) << 53) && x->data.integer <= (INT64_C(1) << 53)
+             ? v : iv_widen(v, dir);
+    expr_free(v);
+    return NULL;
+#endif
+}
+
+Expr* interval_numericalize(const Expr* iv, NumericSpec spec) {
+    const size_t n = iv->data.function.arg_count;
+    Expr** pairs = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        const Expr* a = iv->data.function.args[i];
+        if (a->type != EXPR_FUNCTION || a->data.function.arg_count != 2) {
+            pairs[i] = numericalize(a, spec);
+            continue;
+        }
+        Expr* e[2];
+        for (int k = 0; k < 2; k++) {
+            const Expr* x = a->data.function.args[k];
+            e[k] = iv_numericalize_endpoint(x, spec, k ? RND_UP : RND_DOWN);
+            if (!e[k]) e[k] = numericalize(x, spec);     /* a symbolic endpoint */
+        }
+        pairs[i] = expr_new_function(expr_copy(a->data.function.head), e, 2);
+    }
+    Expr* r = expr_new_function(expr_copy(iv->data.function.head), pairs, n);
+    free(pairs);
+    return eval_and_free(r);
+}
+
+Expr* interval_numericalize_operand(const Expr* c, NumericSpec spec) {
+    if (c->type == EXPR_INTEGER || c->type == EXPR_BIGINT ||
+        (c->type == EXPR_FUNCTION && c->data.function.head->type == EXPR_SYMBOL &&
+         c->data.function.head->data.symbol.name == SYM_Rational))
+        return expr_copy((Expr*)c);
+    if (c->type != EXPR_SYMBOL && c->type != EXPR_FUNCTION) return NULL;
+    if (is_interval(c) || iv_is_pos_inf((Expr*)c) || iv_is_neg_inf((Expr*)c)) return NULL;
+    Expr* lo = iv_numericalize_endpoint(c, spec, RND_DOWN);
+    if (!lo) return NULL;
+    Expr* hi = iv_numericalize_endpoint(c, spec, RND_UP);
+    if (!hi) { expr_free(lo); return NULL; }
+    return make_interval_pair(lo, hi);
+}
+
+/* Evaluate `call` (consumed), a function of point endpoints, and round an
+ * inexact value outward. An exact or symbolic value is returned as it is. */
+static Expr* iv_outward(Expr* call, IvRound dir) {
+#ifdef USE_MPFR
+    const long p = iv_min_bits(call);
+    if (p > 0) {
+        Expr* d = iv_directed(call, dir);
+        if (d) { expr_free(call); return d; }
+        /* More than twice the width: the leaves are exact there, and a loss of
+         * 2p/3 + 90 bits in the kernel still leaves the value better than the
+         * margin it is moved by. */
+        const long wp = 2 * p + 128;
+        Expr* r = eval_and_free(iv_raise(call, wp));
+        expr_free(call);
+        if (!r || r->type != EXPR_MPFR) return iv_widen(r, dir);
+        if (!mpfr_number_p(r->data.mpfr)) return r;
+        /* a kernel may have answered with fewer bits than it was given */
+        Expr* v = iv_margin_out(r->data.mpfr, p, dir);
+        expr_free(r);
         return v;
     }
 #endif
-    return v;
+    return iv_widen(eval_and_free(call), dir);
 }
 
-/* Evaluate head[a,b] and widen an inexact result outward. */
+/* head[a, b] of two endpoints, rounded outward. */
 static Expr* iv_binop(const char* head, Expr* a, Expr* b, IvRound dir) {
-    Expr* call = expr_new_function(expr_new_symbol(head),
-                                   (Expr*[]){ expr_copy(a), expr_copy(b) }, 2);
-    Expr* r = eval_and_free(call);
-    if (iv_is_inexact(r)) r = iv_widen(r, dir);
-    return r;
+    return iv_outward(expr_new_function(expr_new_symbol(head),
+                          (Expr*[]){ expr_copy(a), expr_copy(b) }, 2), dir);
 }
 
-/* Evaluate head[x] and widen an inexact result outward. */
+/* head[x] of an endpoint, rounded outward. */
 static Expr* iv_unary(const char* head, Expr* x, IvRound dir) {
-    Expr* call = expr_new_function(expr_new_symbol(head),
-                                   (Expr*[]){ expr_copy(x) }, 1);
-    Expr* r = eval_and_free(call);
-    if (iv_is_inexact(r)) r = iv_widen(r, dir);
-    return r;
+    return iv_outward(expr_new_function(expr_new_symbol(head),
+                          (Expr*[]){ expr_copy(x) }, 1), dir);
 }
 
 /* Owned copy of the smaller / larger of a,b, or NULL if undecidable. */
@@ -906,9 +1185,7 @@ static Expr* iv_fn_endpoint(const char* head, int64_t prefix, bool has_prefix,
                    (Expr*[]){ expr_new_integer(prefix), expr_copy(x) }, 2);
     else
         call = expr_new_function(expr_new_symbol(head), (Expr*[]){ expr_copy(x) }, 1);
-    Expr* r = eval_and_free(call);
-    if (iv_is_inexact(r)) r = iv_widen(r, dir);
-    return r;
+    return iv_outward(call, dir);
 }
 
 /* Thread a function monotone in direction `dir`, but only when every pair's
@@ -1092,11 +1369,10 @@ static Expr* iv_subst(const Expr* e, const char* name, const Expr* repl) {
 }
 
 /* Evaluate `body` with the reserved variable replaced by `val` (borrowed);
- * widen an inexact scalar result one ULP outward when `widen`. */
+ * round an inexact scalar result outward when `widen`. */
 static Expr* iv_eval_at(const Expr* body, const Expr* val, IvRound dir, bool widen) {
-    Expr* r = eval_and_free(iv_subst(body, IV_DVAR, val));
-    if (widen && iv_is_inexact(r)) r = iv_widen(r, dir);
-    return r;
+    Expr* call = iv_subst(body, IV_DVAR, val);
+    return widen ? iv_outward(call, dir) : eval_and_free(call);
 }
 
 /* Sign of the value/interval `d`: +1 if it lies entirely >= 0, -1 if entirely

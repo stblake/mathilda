@@ -1815,9 +1815,15 @@ static bool k1_divisor(const Expr* v) {
     return k1_machine_complex(v, true) || k1_machine_list(v, 0);
 }
 
+static bool k1_rational(const Expr* v) {
+    return v->type == EXPR_FUNCTION && v->data.function.arg_count == 2 &&
+           v->data.function.head->type == EXPR_SYMBOL &&
+           v->data.function.head->data.symbol.name == SYM_Rational;
+}
+
 static bool k1_numerator(const Expr* v) {
     if (v->type == EXPR_REAL) return isfinite(v->data.real);
-    if (v->type == EXPR_INTEGER) return true;
+    if (v->type == EXPR_INTEGER || k1_rational(v)) return true;
 #ifdef USE_MPFR
     if (v->type == EXPR_MPFR) return mpfr_number_p(v->data.mpfr) != 0;
 #endif
@@ -1904,9 +1910,21 @@ static void k1_fuse_quotients(Expr** args, size_t argc) {
             den = evaluate(t);
             expr_free(t);
         }
-        if (!k1_divisor(den) || !k1_shapes_meet(args[num], den)) {
+        /* (2/3)/x is N[2/3]/x for a machine x, as Compile's DIV. At arbitrary
+         * precision the exact Rational multiplies the reciprocal as before. */
+        const bool rat = k1_rational(args[num]);
+#ifdef USE_MPFR
+        const bool rat_wide = rat && den->type == EXPR_MPFR;
+#else
+        const bool rat_wide = false;
+#endif
+        if (!k1_divisor(den) || !k1_shapes_meet(args[num], den) || rat_wide) {
             expr_free(den);
             den = NULL;
+        } else if (rat) {
+            Expr* v = numericalize(args[num], numeric_machine_spec());
+            if (v->type == EXPR_REAL) { expr_free(args[num]); args[num] = v; }
+            else { expr_free(v); expr_free(den); den = NULL; }
         }
     }
     const bool fused = den != NULL;

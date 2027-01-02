@@ -519,6 +519,9 @@ Expr* builtin_divide(Expr* res) {
         }
         mpfr_init2(out, prec);
         mpfr_div(out, own_a ? a : num->data.mpfr, own_b ? b : den->data.mpfr, MPFR_RNDN);
+        /* a zero of accuracy 30 over 10^-20 has accuracy 10, as times 10^20 */
+        numeric_scaled_zero_accuracy(out, num, den, own_a ? a : num->data.mpfr,
+                                     own_b ? b : den->data.mpfr, true);
         if (own_a) mpfr_clear(a);
         if (own_b) mpfr_clear(b);
         return expr_new_mpfr_move(out);

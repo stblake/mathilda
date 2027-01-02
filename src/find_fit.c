@@ -1477,6 +1477,25 @@ static void ff_data_lists(const FfProblem* P, long bits, Expr*** xs, Expr** ys) 
 }
 
 #ifdef USE_MPFR
+/* A List (consumed) with its arbitrary-precision zeros exact. Where the model
+ * does not depend on a parameter the two values of a central difference are
+ * equal, and their zero divided by 2 h would carry the accuracy lost to h into
+ * every sum of the normal equations: the fit lost digits at each iteration. */
+static Expr* ff_exact_zeros(Expr* l) {
+    if (!l || l->type != EXPR_FUNCTION) return l;
+    const size_t n = l->data.function.arg_count;
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        const Expr* x = l->data.function.args[i];
+        a[i] = x->type == EXPR_MPFR && mpfr_zero_p(x->data.mpfr) ? expr_new_integer(0)
+                                                                 : expr_copy((Expr*)x);
+    }
+    Expr* r = expr_new_function(expr_copy(l->data.function.head), a, n);
+    free(a);
+    expr_free(l);
+    return r;
+}
+
 /* e(p, X) at the MPFR values: a List of n numbers, or NULL. */
 static Expr* ff_mpfr_column(const FfProblem* P, Expr* e, Expr* const* pv, Expr* const* xs) {
     MatchEnv* env = env_new();
@@ -1586,7 +1605,8 @@ static bool ff_refine_mpfr(FfProblem* P, const double* p, long bits, Expr** pv_o
                 pv[j] = keep;
                 if (fp && fm)
                     jc[j] = eval_and_free(ff_fn2(SYM_Times,
-                                ff_fn2(SYM_Plus, fp, ff_fn2(SYM_Times, expr_new_integer(-1), fm)),
+                                ff_exact_zeros(eval_and_free(ff_fn2(SYM_Plus, fp,
+                                    ff_fn2(SYM_Times, expr_new_integer(-1), fm)))),
                                 ff_fn2(SYM_Power, ff_fn2(SYM_Times, expr_new_integer(2), sc), expr_new_integer(-1))));
                 else { if (fp) expr_free(fp); if (fm) expr_free(fm); expr_free(sc); jc[j] = NULL; }
             }
